@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk3
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
 import LeanQbe.T.FlatLemmas
@@ -606,6 +607,14 @@ private abbrev SubWorkMem (p0 pC pW : BitVec 64) (in0 cert : List UInt8)
     (wl : WorkLayout) (scrLen : Nat) (ws : CpcWork) (F : Mem 64 → Prop) : Mem 64 → Prop :=
   bytes p0 in0 ⋆ bytes pC cert ⋆ CpcWork.At pW wl scrLen ws ⋆ F
 
+private abbrev SubWorkMemScr (p0 pC pW : BitVec 64) (in0 cert : List UInt8)
+    (wl : WorkLayout) (ws : CpcWork) (ScrPred F : Mem 64 → Prop) : Mem 64 → Prop :=
+  bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW ws.state.toBytes ⋆
+    array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+    array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
+    array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
+    ScrPred ⋆ F
+
 private theorem wp_sub_vmap_call {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hVmap : Γ.Has "cpc_validate_vmap" cpcValidateVmapSpec)
     {wfMode : WfMode} {p0 l0 pC lC lW pW : BitVec 64}
@@ -644,11 +653,11 @@ private theorem wp_sub_vmap_call {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
 
 private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
     (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec)
-    {wfMode : WfMode} {p0 l0 pC lC lW pW stepPtr : BitVec 64}
+    {wfMode : WfMode} {p0 l0 pC lC lW pW stepPtr fmBv : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
     {aSr : Array SmtSort} {aSy : Array (SymKind × FunSig)} {aNd : Array ValidNodeInfo}
     {stepIdx pos vmapOff lpOff lpLen posW nt nVars arithSort : Nat}
-    {ws : CpcWork} {s : StepRec} {premTerms : List TermId} {F : Mem 64 → Prop}
+    {ws : CpcWork} {s : StepRec} {premTerms : List TermId} {ScrPred F : Mem 64 → Prop}
     {aW aStp aVm aNvs aHyp aScr : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont [i64]}
     (hstepPtr : stepPtr = pC + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos))
     (hact : RawStepRuleActiveCtx wfMode p0 l0 pC lC pW lW in0 cert p rom c aSr aSy aNd
@@ -663,7 +672,16 @@ private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : M
     (haScr : aScr.val = pW + BitVec.ofNat 64
       (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
     (hnvsLo : (aNvs.val &&& 0xFFFFFFFF#64).toNat = nVars)
-    (hnvsHi : (aNvs.val >>> 32).toNat = arithSort)
+    (hnvsHi : ((aNvs.val >>> 32) &&& 1#64).toNat = arithSort)
+    (hnvsFm : ((aNvs.val >>> 33) &&& 1#64) = fmBv)
+    (hfm0 : fmBv = 0#64 → ScrPred = region (pW + BitVec.ofNat 64
+      (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff))
+    (hfm1 : fmBv ≠ 0#64 → ∃ htCap remB htWs,
+      ScrPred = LfkFastReady (pW + BitVec.ofNat 64
+        (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) nVars htCap remB htWs ∧
+      LfkFastReadyWf pW lW (pW + BitVec.ofNat 64
+        (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) nVars htCap remB htWs)
     (hnvPos : 1 ≤ nVars) (hnvMax : nVars ≤ 0x04000000) (hasLe1 : arithSort ≤ 1)
     (hvmapBnd : c.header.layout.auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length)
     (hscrGe : 8 * nVars + 64 ≤ lW.toNat -
@@ -672,14 +690,12 @@ private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : M
     (hkindLe : (auxRd64 cert (c.header.layout.auxOff + lpOff + 8 * posW)).toNat % 256 ≤ 2)
     (hntEq : nt = (auxRd64 cert (c.header.layout.auxOff + lpOff + 8 * posW)).toNat / 256)
     (hfitPlen : posW + 1 + 2 * nt ≤ lpLen / 8)
-    (hmL : SubWorkMem p0 pC pW in0 cert
-      (computeWorkLayout p.header.nNodes.toNat c.header)
-      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws F ml)
+    (hmL : SubWorkMemScr p0 pC pW in0 cert
+      (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F ml)
     (hk : ∀ (rJ : BitVec 64) (mlJ : Mem 64) (hyp : Linarith.LinHyp),
       (rJ = 0#64 ∨ rJ = 1#64) →
-      SubWorkMem p0 pC pW in0 cert
-        (computeWorkLayout p.header.nNodes.toNat c.header)
-        (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws F mlJ →
+      SubWorkMemScr p0 pC pW in0 cert
+        (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F mlJ →
       decodeOneLfkHyp?
         ((cert.drop (c.header.layout.auxOff + lpOff + 8 * posW)).take (8 * (1 + 2 * nt))) =
         some hyp →
@@ -693,22 +709,70 @@ private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : M
     (by rw [← hntEq]; exact hfitPlen) with ⟨hyp, hhypLen, hhypDec⟩
   rw [← hntEq] at hhypLen hhypDec
   apply wp_call_of_spec; dsimp only [vals]; rw [haW, haStp, haScr]
-  refine hJust _ ml _ X ⟨wfMode, p0, l0, pC, lC, lW, in0, cert, p, rom, c,
-    aSr, aSy, aNd, stepIdx, pos, ws, s, premTerms, vmapOff,
-    (cert.drop (c.header.layout.auxOff + lpOff + 8 * posW)).take (8 * (1 + 2 * nt)),
-    hyp, lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff, emp, _,
-    hstepPtr, hact,
-    by rw [hnvsLo]; exact hnvPos,
-    by rw [hnvsLo]; exact Nat.le_trans hnvMax (by decide),
-    by rw [hnvsHi]; exact hasLe1,
-    haVm, by rw [hnvsLo]; exact hvmapBnd, hhypDec, by rw [hnvsLo]; exact hscrGe,
-    by rw [hscrBaseNat]; exact Nat.le_refl _,
-    by rw [hscrBaseNat, Nat.add_assoc, Nat.add_sub_of_le hscrOffLe],
-    Or.inr ⟨lpOff + 8 * posW, rfl, haHyp,
-      by rw [hhypLen]; omega, by rw [hhypLen, ← Nat.add_assoc]⟩,
-    sub_work_just_mem.mp hmL, fun rJ mlJ hr01 hmJ' hrOk => ?_⟩
-  refine hk rJ mlJ hyp hr01 (sub_work_just_mem.mpr hmJ') hhypDec fun hr1 => ?_
-  have hj := hrOk hr1; dsimp only at hj; rwa [hnvsLo, hnvsHi] at hj
+  apply hJust; unfold cpcJustifyLfkHypSpec; dsimp only; rw [hnvsFm]
+  by_cases hfm : fmBv = 0#64
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true hfm)]
+    have hScrEq := hfm0 hfm
+    have hmIn : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW ws.state.toBytes ⋆
+        array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).factOff) ws.fact ⋆
+        emp ⋆ region (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+          (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ⋆
+        (array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).scopeOff) ws.scope ⋆
+         array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).markOff) ws.mark ⋆ F)) ml := by
+      dsimp only [SubWorkMemScr] at hmL; rw [hScrEq] at hmL; framecalc using hmL
+    refine ⟨wfMode, p0, l0, pC, lC, lW, in0, cert, p, rom, c,
+      aSr, aSy, aNd, stepIdx, pos, ws, s, premTerms, vmapOff,
+      (cert.drop (c.header.layout.auxOff + lpOff + 8 * posW)).take (8 * (1 + 2 * nt)),
+      hyp, lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff, emp, _,
+      hstepPtr, hact,
+      by rw [hnvsLo]; exact hnvPos,
+      by rw [hnvsLo]; exact Nat.le_trans hnvMax (by decide),
+      by rw [hnvsHi]; exact hasLe1,
+      haVm, by rw [hnvsLo]; exact hvmapBnd, hhypDec, by rw [hnvsLo]; exact hscrGe,
+      by rw [hscrBaseNat]; exact Nat.le_refl _,
+      by rw [hscrBaseNat, Nat.add_assoc, Nat.add_sub_of_le hscrOffLe],
+      Or.inr ⟨lpOff + 8 * posW, rfl, haHyp,
+        by rw [hhypLen]; omega, by rw [hhypLen, ← Nat.add_assoc]⟩,
+      hmIn, fun rJ mlJ hr01 hmJ' hrOk => ?_⟩
+    have hmOut : SubWorkMemScr p0 pC pW in0 cert
+        (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F mlJ := by
+      dsimp only [SubWorkMemScr]; rw [hScrEq]; framecalc using hmJ'
+    refine hk rJ mlJ hyp hr01 hmOut hhypDec fun hr1 => ?_
+    have hj := hrOk hr1; dsimp only at hj; rwa [hnvsLo, hnvsHi] at hj
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hfm)]
+    rcases hfm1 hfm with ⟨htCap, remB, htWs, hScrEq, hreadyWf⟩
+    have hmIn : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW ws.state.toBytes ⋆
+        array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).factOff) ws.fact ⋆
+        emp ⋆ LfkFastReady (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+          (aNvs.val &&& 0xFFFFFFFF#64).toNat htCap remB htWs ⋆
+        (array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).scopeOff) ws.scope ⋆
+         array (t := i32) (pW + BitVec.ofNat 64
+          (computeWorkLayout p.header.nNodes.toNat c.header).markOff) ws.mark ⋆ F)) ml := by
+      dsimp only [SubWorkMemScr] at hmL; rw [hScrEq] at hmL; rw [hnvsLo]; framecalc using hmL
+    refine ⟨wfMode, p0, l0, pC, lC, lW, in0, cert, p, rom, c,
+      aSr, aSy, aNd, stepIdx, pos, ws, s, premTerms, vmapOff,
+      (cert.drop (c.header.layout.auxOff + lpOff + 8 * posW)).take (8 * (1 + 2 * nt)),
+      hyp, htCap, remB, htWs, emp, _,
+      hstepPtr, hact,
+      by rw [hnvsLo]; exact hnvPos,
+      by rw [hnvsLo]; exact Nat.le_trans hnvMax (by decide),
+      by rw [hnvsHi]; exact hasLe1,
+      haVm, by rw [hnvsLo]; exact hvmapBnd, hhypDec, by rw [hnvsLo]; exact hreadyWf,
+      Or.inr ⟨lpOff + 8 * posW, rfl, haHyp,
+        by rw [hhypLen]; omega, by rw [hhypLen, ← Nat.add_assoc]⟩,
+      hmIn, fun rJ mlJ hr01 hmJ' hrOk => ?_⟩
+    have hmOut : SubWorkMemScr p0 pC pW in0 cert
+        (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F mlJ := by
+      dsimp only [SubWorkMemScr]; rw [hScrEq]; rw [hnvsLo] at hmJ'; framecalc using hmJ'
+    refine hk rJ mlJ hyp hr01 hmOut hhypDec fun hr1 => ?_
+    have hj := hrOk hr1; dsimp only at hj; rwa [hnvsLo, hnvsHi] at hj
 
 private theorem wp_sub_lfk_bytes_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
     (hLfk : Γ.Has "lfk_check_bytes" lfkCheckBytesSpec)
@@ -895,9 +959,9 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
     {aSr : Array SmtSort} {aSy : Array (SymKind × FunSig)} {aNd : Array ValidNodeInfo}
     {stepIdx pos : Nat} {ws : CpcWork} {s : StepRec} {premTerms : List TermId}
-    {F : Mem 64 → Prop}
-    {lpOffBv lpLenBv lcOffBv lcLenBv vmapOffBv nVarsBv nHypsBv asBv swBv : BitVec 64}
-    {aW aStp aAuxB aLp aLpL aPlenW aLcO aLcL aVm aNh aNv aAs aScr aSw : Arg Val i64}
+    {ScrPred F : Mem 64 → Prop}
+    {lpOffBv lpLenBv lcOffBv lcLenBv vmapOffBv nVarsBv nHypsBv asBv swBv fmBv : BitVec 64}
+    {aW aStp aAuxB aLp aLpL aPlenW aLcO aLcL aVm aNh aNv aAs aFm aScr aSw : Arg Val i64}
     (hstepPtr : stepPtr = pC + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos))
     (hact : RawStepRuleActiveCtx wfMode p0 l0 pC lC pW lW in0 cert p rom c aSr aSy aNd
       stepIdx pos ws s premTerms)
@@ -944,12 +1008,27 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     (haLcO : aLcO.val = lcOffBv) (haLcL : aLcL.val = lcLenBv)
     (haVm : aVm.val = pC + BitVec.ofNat 64 (c.header.layout.auxOff + vmapOffBv.toNat))
     (haNh : aNh.val = nHypsBv) (haNv : aNv.val = nVarsBv) (haAs : aAs.val = asBv)
+    (haFm : aFm.val = fmBv)
     (haScr : aScr.val = pW + BitVec.ofNat 64
       (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
     (haSw : aSw.val = swBv)
-    (hm : SubWorkMem p0 pC pW in0 cert
-      (computeWorkLayout p.header.nNodes.toNat c.header)
-      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws F m)
+    (hfm01 : fmBv = 0#64 ∨ fmBv = 1#64)
+    (hfm0 : fmBv = 0#64 → ScrPred = region (pW + BitVec.ofNat 64
+      (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff))
+    (hfm1 : fmBv ≠ 0#64 → ∃ htCap remB htWs,
+      ScrPred = LfkFastReady (pW + BitVec.ofNat 64
+        (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+        nVarsBv.toNat htCap remB htWs ∧
+      LfkFastReadyWf pW lW (pW + BitVec.ofNat 64
+        (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+        nVarsBv.toNat htCap remB htWs)
+    (hUncarve : ∀ (m2 : Mem 64) (R2 : Mem 64 → Prop), (ScrPred ⋆ R2) m2 →
+      (region (pW + BitVec.ofNat 64
+        (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+        (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ⋆ R2) m2)
+    (hm : SubWorkMemScr p0 pC pW in0 cert
+      (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F m)
     (hQ : ∀ (r : BitVec 64) (m' : Mem 64), (r = 0#64 ∨ r = 1#64) →
       SubWorkMem p0 pC pW in0 cert
         (computeWorkLayout p.header.nNodes.toNat c.header)
@@ -991,13 +1070,21 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
                                                   .let_ (Op.mk (.or i64)
                                                     (aNv, Arg.var p14.1, ())) fun p15 =>
                                                     .let_ (Op.mk (.shl i64)
-                                                      (Arg.var q.1, Arg.imm 3, ())) fun p16 =>
-                                                      .let_ (Op.mk (.add i64)
-                                                        (aLp, Arg.var p16.1, ())) fun p17 =>
-                                                        .call (as := [i64, i64, i64, i64, i64, i64])
-                                                          (bs := [i64]) "cpc_justify_lfk_hyp"
-                                                          (aW, aStp, aVm, Arg.var p15.1,
-                                                           Arg.var p17.1, aScr, ()) fun p18 =>
+                                                      (aFm, Arg.imm 33, ())) fun p15a =>
+                                                      .let_ (Op.mk (.or i64)
+          (Arg.var p15.1, Arg.var p15a.1, ())) fun p15b =>
+                                                        .let_ (Op.mk (.shl i64)
+          (Arg.var q.2.1, Arg.imm 34, ())) fun p15c =>
+                                                          .let_ (Op.mk (.or i64)
+          (Arg.var p15b.1, Arg.var p15c.1, ())) fun p15d =>
+                                                            .let_ (Op.mk (.shl i64)
+          (Arg.var q.1, Arg.imm 3, ())) fun p16 =>
+                                                              .let_ (Op.mk (.add i64)
+          (aLp, Arg.var p16.1, ())) fun p17 =>
+          .call (as := [i64, i64, i64, i64, i64, i64])
+          (bs := [i64]) "cpc_justify_lfk_hyp"
+                                                                  (aW, aStp, aVm, Arg.var p15d.1,
+          Arg.var p17.1, aScr, ()) fun p18 =>
                                                           .let_ (Op.mk (.cmp .eq i64 .bool hc6)
                                                             (Arg.var p18.1, Arg.imm 0, ()))
                                                             fun p19 =>
@@ -1036,14 +1123,22 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
   let auxOff := c.header.layout.auxOff
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   let scrLen := lW.toNat - wl.scratchOff
-  let MemInv := SubWorkMem p0 pC pW in0 cert wl scrLen ws F
+  let MemInv := SubWorkMemScr p0 pC pW in0 cert wl ws ScrPred F
+  have hUnc : ∀ m', MemInv m' → SubWorkMem p0 pC pW in0 cert wl scrLen ws F m' := by
+    intro m' hm'
+    have h1 := hUncarve m'
+      (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW ws.state.toBytes ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)
+      (sep_cast hm' (by dsimp only [MemInv, SubWorkMemScr]; ac_rfl))
+    dsimp only [SubWorkMem]; rw [cpcWorkAt_eq_loc]; exact sep_cast h1 (by ac_rfl)
   have herr0 : ∀ m', MemInv m' → Q (0#64, ()) m' :=
-    fun m' hm' => hQ 0#64 m' (Or.inl rfl) hm' (fun hc => absurd hc (by decide))
+    fun m' hm' => hQ 0#64 m' (Or.inl rfl) (hUnc m' hm') (fun hc => absurd hc (by decide))
+  have hfmLe : fmBv.toNat ≤ 1 := by rcases hfm01 with rfl | rfl <;> decide
   let plenWBv := lpLenBv >>> (3 : Nat)
   have hplenWN : plenWBv.toNat = lpLenBv.toNat / 8 := by
     dsimp only [plenWBv]; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rcases bv64_pack32_lo_hi (a := nVarsBv) (b := asBv)
-    (Nat.lt_of_le_of_lt hnvMax (by decide)) hasLe1 with ⟨hnvsLo, hnvsHi⟩
   refine wp_loop_inv (ts := [i64, i64])
     (fun (posW, hi, ()) ml =>
       hi.toNat ≤ nHypsBv.toNat ∧ posW.toNat ≤ plenWBv.toNat ∧ MemInv ml ∧
@@ -1081,8 +1176,12 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     have hposLt : posW.toNat < lpLenBv.toNat / 8 := by
       have h1 := lt_of_bv_ule_false hposLtB; rwa [haPlenW, hplenWN] at h1
     have hmCertL : (bytes pC cert ⋆
-        (bytes p0 in0 ⋆ CpcWork.At pW wl scrLen ws ⋆ F)) ml :=
-      sep_cast hmL (by dsimp only [MemInv, SubWorkMem]; ac_rfl)
+        (bytes p0 in0 ⋆ bytes pW ws.state.toBytes ⋆
+          array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+          array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
+          array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
+          ScrPred ⋆ F)) ml :=
+      sep_cast hmL (by dsimp only [MemInv, SubWorkMemScr]; ac_rfl)
     have hposFitCert : (auxOff + lpOffBv.toNat) + 8 * (lpLenBv.toNat / 8) ≤ cert.length := by
       dsimp only [auxOff]; omega
     have hposBnd : (auxOff + lpOffBv.toNat) + 8 * posW.toNat + 8 ≤ cert.length := by omega
@@ -1118,12 +1217,20 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
         apply BitVec.eq_of_toNat_eq
         rw [hp8, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]]
       rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
+    rcases bv64_pack_nv_as_fm_hint (nv := nVarsBv) (asBv := asBv) (fmBv := fmBv) (hintBv := hi)
+      (Nat.lt_of_le_of_lt hnvMax (by decide)) hasLe1 hfmLe with ⟨hnvsLo, hnvsHi, hnvsFm⟩
     srefine wp_sub_just_call hJust hstepPtr hact hscrOffLe hscrBaseNat
       haW haStp haVm hhypPtrEq haScr
-      (by change ((aNv.val ||| (aAs.val <<< 32)) &&& 0xFFFFFFFF#64).toNat = _
-          rw [haNv, haAs]; exact hnvsLo)
-      (by change ((aNv.val ||| (aAs.val <<< 32)) >>> 32).toNat = _
-          rw [haNv, haAs]; exact hnvsHi)
+      (by change (((((aNv.val ||| (aAs.val <<< 32)) ||| (aFm.val <<< 33)) |||
+            (hi <<< 34)) &&& 0xFFFFFFFF#64).toNat) = _
+          rw [haNv, haAs, haFm]; exact hnvsLo)
+      (by change ((((((aNv.val ||| (aAs.val <<< 32)) ||| (aFm.val <<< 33)) |||
+            (hi <<< 34)) >>> 32) &&& 1#64).toNat) = _
+          rw [haNv, haAs, haFm]; exact hnvsHi)
+      (by change ((((((aNv.val ||| (aAs.val <<< 32)) ||| (aFm.val <<< 33)) |||
+            (hi <<< 34)) >>> 33) &&& 1#64)) = _
+          rw [haNv, haAs, haFm]; exact hnvsFm)
+      hfm0 hfm1
       hnvPos hnvMax hasLe1 hvmapEnd hscrGe hposFitCert hkindLe hntEq hfitPlen
       hmL fun rJ mlJ hyp hrJ01 hmJ hhypDec hrJOk => ?_
     have herr0J : Q (0#64, ()) mlJ := herr0 mlJ hmJ
@@ -1169,7 +1276,7 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     srefine wp_sub_lfk_bytes_call hLfk hlpEnd hlcEnd hdisj hcertFit hscrFit hswLeScr
       hlp60 hlc60
       (Nat.lt_of_le_of_lt hswCap (by decide)) haLp (by rw [haLpL]) hlcPtrEq (by rw [haLcL])
-      haScr (by rw [haSw]) hmL fun lr mlF hmF' hlrOk => ?_
+      haScr (by rw [haSw]) (hUnc ml hmL) fun lr mlF hmF' hlrOk => ?_
     refine wp_join_grp_mem (ts := [i64])
       (fun (retV, ()) => (retV = 0#64 ∨ retV = 1#64) ∧ (retV = 1#64 → lr = 1#64))
       (fun ⟨retV, ⟨⟩⟩ ⟨hr01, hrImp⟩ => by
@@ -1187,6 +1294,311 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
           exact hJRet (1#64, ()) ⟨Or.inr rfl, fun _ => of_decide_eq_true hlr1B⟩
         · c0_hfast_nogrp_nobound
           exact hJRet (0#64, ()) ⟨Or.inl rfl, fun h => absurd h (by decide)⟩)
+
+private theorem wp_sub_lfk_flag0_run {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
+    (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
+    (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec)
+    (hLfk : Γ.Has "lfk_check_bytes" lfkCheckBytesSpec)
+    {wfMode : WfMode} {p0 l0 pC lC lW pW stepPtr modeFlags : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {aSr : Array SmtSort} {aSy : Array (SymKind × FunSig)} {aNd : Array ValidNodeInfo}
+    {stepIdx pos : Nat} {ws : CpcWork} {s : StepRec} {premTerms : List TermId}
+    {F : Mem 64 → Prop}
+    {lpOffBv lpLenBv lcOffBv lcLenBv vmapOffBv nVarsBv nHypsBv asBv swBv : BitVec 64}
+    {aW aStp aAuxB aLp aLpL aLcO aLcL aVm aNh aNv aAs aScr aSw : Arg Val i64}
+    (hstepPtr : stepPtr = pC + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos))
+    (hact : RawStepRuleActiveCtx wfMode p0 l0 pC lC pW lW in0 cert p rom c aSr aSy aNd
+      stepIdx pos ws s premTerms)
+    (hcertFit : pC.toNat + cert.length < 2 ^ 64) (hworkFit : pW.toNat + lW.toNat < 2 ^ 64)
+    (hscrOffLe : (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff ≤ lW.toNat)
+    (hscrBaseNat : (pW + BitVec.ofNat 64
+      (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff).toNat =
+      pW.toNat + (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+    (hscrFit : (pW + BitVec.ofNat 64
+      (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff).toNat +
+      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) < 2 ^ 64)
+    (hsArgs4 : s.args.size = 4) (hflags0 : s.header.flags = 0)
+    (harg0Eq : lpOffBv.toNat = (s.args[0]'(by omega)).toNat)
+    (harg1Eq : lpLenBv.toNat = (s.args[1]'(by omega)).toNat)
+    (hlpEnd : c.header.layout.auxOff + lpOffBv.toNat + lpLenBv.toNat ≤ cert.length)
+    (hlcEnd : c.header.layout.auxOff + lcOffBv.toNat + lcLenBv.toNat ≤ cert.length)
+    (hvmapEnd : c.header.layout.auxOff + vmapOffBv.toNat + 4 * (1 + nVarsBv.toNat) ≤ cert.length)
+    (hdisj : lpOffBv.toNat + lpLenBv.toNat ≤ lcOffBv.toNat ∨
+      lcOffBv.toNat + lcLenBv.toNat ≤ lpOffBv.toNat)
+    (hlpGe16 : 16 ≤ lpLenBv.toNat)
+    (hlp60 : lpLenBv.toNat < 2 ^ 60) (hlc60 : lcLenBv.toNat < 2 ^ 60)
+    (hnvPos : 1 ≤ nVarsBv.toNat) (hnvMax : nVarsBv.toNat ≤ 0x04000000)
+    (hnhPos : 1 ≤ nHypsBv.toNat) (hnh32 : nHypsBv.toNat < 2 ^ 32)
+    (hasLe1 : asBv.toNat ≤ 1) (hasRealOk : asBv.toNat = 1 → modeAllowReal modeFlags = true)
+    (hnvHdrEq : (auxRd64 cert (c.header.layout.auxOff + lpOffBv.toNat) >>> 32).toNat =
+      nVarsBv.toNat)
+    (hnhHdrEq : (auxRd64 cert (c.header.layout.auxOff + lpOffBv.toNat + 8) &&& 0xFFFFFFFF#64) =
+      nHypsBv)
+    (hvmapOk : ∀ vt ∈ auxVmapTids
+        (cert.drop (c.header.layout.auxOff + vmapOffBv.toNat)) 1 (nVarsBv.toNat - 1),
+      vt.toNat < (⟨p, c⟩ : DagView).nNodes ∧
+      (if asBv.toNat = 0 then (⟨p, c⟩ : DagView).nodeSortExt vt.toNat = .int
+       else (⟨p, c⟩ : DagView).nodeSortExt vt.toNat = .int ∨
+         (⟨p, c⟩ : DagView).nodeSortExt vt.toNat = .real))
+    (hscrGe : 8 * nVarsBv.toNat + 64 ≤
+      lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+    (hswLeScr : swBv.toNat ≤
+      lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+    (hswCap : swBv.toNat ≤ 0x40000000)
+    (haW : aW.val = pW) (haStp : aStp.val = stepPtr)
+    (haAuxB : aAuxB.val = pC + BitVec.ofNat 64 c.header.layout.auxOff)
+    (haLp : aLp.val = pC + BitVec.ofNat 64 (c.header.layout.auxOff + lpOffBv.toNat))
+    (haLpL : aLpL.val = lpLenBv)
+    (haLcO : aLcO.val = lcOffBv) (haLcL : aLcL.val = lcLenBv)
+    (haVm : aVm.val = pC + BitVec.ofNat 64 (c.header.layout.auxOff + vmapOffBv.toNat))
+    (haNh : aNh.val = nHypsBv) (haNv : aNv.val = nVarsBv) (haAs : aAs.val = asBv)
+    (haScr : aScr.val = pW + BitVec.ofNat 64
+      (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)
+    (haSw : aSw.val = swBv)
+    (hm : SubWorkMem p0 pC pW in0 cert
+      (computeWorkLayout p.header.nNodes.toNat c.header)
+      (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws F m)
+    (hQ : ∀ (r : BitVec 64) (m' : Mem 64), (r = 0#64 ∨ r = 1#64) →
+      SubWorkMem p0 pC pW in0 cert
+        (computeWorkLayout p.header.nNodes.toNat c.header)
+        (lW.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws F m' →
+      (r = 1#64 → RawSubLfkStepOk modeFlags p c s premTerms) → Q (r, ()) m')
+    {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hc0 hc1 hc2 hc3 hc4 hc5 hc6 hc7 hc8 : _} :
+    let scrBase :=
+      pW + BitVec.ofNat 64 (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff
+    let vmPtr := pC + BitVec.ofNat 64 (c.header.layout.auxOff + vmapOffBv.toNat)
+    wp Γ Q X
+      (.group (sig := [[i64]])
+        (fun Jh => .cons (fun (qh : Tup Val [i64]) =>
+          .group (sig := [[]])
+            (fun _ => .cons (fun _ =>
+              .let_ (Op.mk (.shl i64) (Arg.var qh.1, Arg.imm 2, ())) fun qh4 =>
+              .let_ (Op.mk (.add i64) (Arg.imm 1056, Arg.var qh4.1, ())) fun accO =>
+              .group (sig := [[i64]]) (fun _ => .cons (fun (qfm : Tup Val [i64]) =>
+                .let_ (Op.mk (.lshr i64) (aLpL, Arg.imm 3, ())) fun pPlen =>
+                .group (sig := [[i64, i64]])
+                  (fun Js => .cons (fun (q : Tup Val [i64, i64]) =>
+                    .let_ (Op.mk (.cmp .ult i64 .bool hc0) (Arg.var q.2.1, aNh, ())) fun p1 =>
+                      .jnz (Arg.var p1.1)
+          (.let_ (Op.mk (.cmp .uge i64 .bool hc1) (Arg.var q.1, Arg.var pPlen.1, ())) fun p2 =>
+                          .jnz (Arg.var p2.1) (.ret (Arg.imm 0, ()))
+                            (.let_ (Op.mk (.shl i64) (Arg.var q.1, Arg.imm 3, ())) fun p3 =>
+                              .call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd64"
+                                (aLp, Arg.var p3.1, ()) fun p4 =>
+                                .let_ (Op.mk (.lshr i64) (Arg.var p4.1, Arg.imm 8, ())) fun p5 =>
+          .let_ (Op.mk (.and i64) (Arg.var p4.1, Arg.imm 255, ())) fun p6 =>
+                                    .let_ (Op.mk (.cmp .ugt i64 .bool hc2)
+                                      (Arg.var p6.1, Arg.imm 2, ())) fun p7 =>
+                                      .jnz (Arg.var p7.1) (.ret (Arg.imm 0, ()))
+                                        (.let_ (Op.mk (.cmp .uge i64 .bool hc3)
+                                          (Arg.var p5.1, Arg.imm 16777216, ())) fun p8 =>
+                                          .jnz (Arg.var p8.1) (.ret (Arg.imm 0, ()))
+                                            (.let_ (Op.mk (.cmp .ugt i64 .bool hc4)
+                                              (Arg.var p5.1, Arg.var pPlen.1, ())) fun p9 =>
+                                              .jnz (Arg.var p9.1) (.ret (Arg.imm 0, ()))
+                                                (.let_ (Op.mk (.add i64)
+                                                  (Arg.var q.1, Arg.imm 1, ())) fun p10 =>
+                                                  .let_ (Op.mk (.shl i64)
+                                                    (Arg.var p5.1, Arg.imm 1, ())) fun p11 =>
+                                                    .let_ (Op.mk (.add i64)
+          (Arg.var p10.1, Arg.var p11.1, ())) fun p12 =>
+                                                      .let_ (Op.mk (.cmp .ugt i64 .bool hc5)
+          (Arg.var p12.1, Arg.var pPlen.1, ())) fun p13 =>
+          .jnz (Arg.var p13.1) (.ret (Arg.imm 0, ()))
+                                                          (.let_ (Op.mk (.shl i64)
+                                                            (aAs, Arg.imm 32, ())) fun p14 =>
+                                                            .let_ (Op.mk (.or i64)
+                                                              (aNv, Arg.var p14.1, ())) fun p15 =>
+                                                              .let_ (Op.mk (.shl i64)
+          (Arg.var qfm.1, Arg.imm 33, ())) fun p15a =>
+                                                                .let_ (Op.mk (.or i64)
+          (Arg.var p15.1, Arg.var p15a.1, ())) fun p15b =>
+                                                                  .let_ (Op.mk (.shl i64)
+          (Arg.var q.2.1, Arg.imm 34, ())) fun p15c =>
+                                                                    .let_ (Op.mk (.or i64)
+          (Arg.var p15b.1, Arg.var p15c.1, ())) fun p15d =>
+                                                                      .let_ (Op.mk (.shl i64)
+          (Arg.var q.1, Arg.imm 3, ())) fun p16 =>
+                                                                        .let_ (Op.mk (.add i64)
+          (aLp, Arg.var p16.1, ())) fun p17 =>
+          .call (as := [i64, i64, i64, i64, i64, i64])
+          (bs := [i64]) "cpc_justify_lfk_hyp"
+          (aW, aStp, aVm, Arg.var p15d.1,
+          Arg.var p17.1, aScr, ()) fun p18 =>
+          .let_ (Op.mk (.cmp .eq i64 .bool hc6)
+          (Arg.var p18.1, Arg.imm 0, ()))
+                                                                              fun p19 =>
+                                                                              .jnz (Arg.var p19.1)
+          (.ret (Arg.imm 0, ()))
+          (.let_ (Op.mk (.add i64)
+          (Arg.var q.1, Arg.imm 1, ()))
+                                                                                  fun p20 =>
+          .let_ (Op.mk (.shl i64)
+          (Arg.var p5.1, Arg.imm 1, ()))
+                                                                                    fun p21 =>
+          .let_ (Op.mk (.add i64)
+          (Arg.var p20.1, Arg.var p21.1,
+          ())) fun p22 =>
+          .let_ (Op.mk (.add i64)
+          (Arg.var q.2.1, Arg.imm 1,
+          ())) fun p23 =>
+                                                                                        .jump Js.1
+          (Arg.var p22.1,
+          Arg.var p23.1, ()))))))))
+          (.let_ (Op.mk (.cmp .ne i64 .bool hc7) (Arg.var q.1, Arg.var pPlen.1, ())) fun q1 =>
+                          .jnz (Arg.var q1.1) (.ret (Arg.imm 0, ()))
+                            (.let_ (Op.mk (.add i64) (aAuxB, aLcO, ())) fun q2 =>
+          .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "lfk_check_bytes"
+                                (aLp, aLpL, Arg.var q2.1, aLcL, aScr, aSw, ()) fun q3 =>
+                                .group (sig := [[i64]])
+                                  (fun _ => .cons (fun r => .ret (Arg.var r.1, ())) .nil)
+                                  fun Js =>
+                                    .let_ (Op.mk (.cmp .eq i64 .bool hc8)
+                                      (Arg.var q3.1, Arg.imm 1, ())) fun c1 =>
+                                      .jnz (Arg.var c1.1)
+          (.jump Js.1 (Arg.imm 1, ())) (.jump Js.1 (Arg.imm 0, ())))))
+                  .nil)
+                  fun Js => .jump Js.1 (Arg.imm 2, Arg.imm 0, ())) .nil) fun Jfm =>
+                .let_ (Op.mk (.shl i64) (Arg.var nVarsBv, Arg.imm 1, ())) fun nv2b =>
+          .let_ (Op.mk (.cmp .uge i64 .bool h3) (Arg.var qh.1, Arg.var nv2b.1, ())) fun c3 =>
+                .jnz (Arg.var c3.1)
+                  (.let_ (Op.mk (.shl i64) (Arg.var nVarsBv, Arg.imm 3, ())) fun nv8 =>
+                   .let_ (Op.mk (.add i64) (Arg.var accO.1, Arg.var nv8.1, ())) fun s1 =>
+                   .let_ (Op.mk (.add i64) (Arg.var s1.1, Arg.imm 64, ())) fun s2 =>
+          .let_ (Op.mk (.cmp .ule i64 .bool h4) (Arg.var s2.1, Arg.var swBv, ())) fun c4 =>
+                   .jnz (Arg.var c4.1)
+                     (.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun z0 =>
+                      .let_ (Op.mk (.mul i64) (Arg.var z0.1, Arg.imm 8, ())) fun o0 =>
+                      .let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.var o0.1, ())) fun p0 =>
+                      .store (Arg.imm (t := i64) 0) (Arg.var p0.1)
+                        (.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun z1 =>
+                         .let_ (Op.mk (.mul i64) (Arg.var z1.1, Arg.imm 8, ())) fun o1 =>
+                         .let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.var o1.1, ())) fun p1 =>
+                         .store (Arg.imm (t := i64) 0) (Arg.var p1.1)
+                           (.let_ (Op.mk (.sext 32 64) (Arg.imm 2, ())) fun z2 =>
+                            .let_ (Op.mk (.mul i64) (Arg.var z2.1, Arg.imm 8, ())) fun o2 =>
+                            .let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.var o2.1, ())) fun p2 =>
+                            .let_ (Op.mk (.sub i64) (Arg.var qh.1, Arg.imm 1, ())) fun htm =>
+                            .store (Arg.var htm.1) (Arg.var p2.1)
+                              (.let_ (Op.mk (.sext 32 64) (Arg.imm 3, ())) fun z3 =>
+                               .let_ (Op.mk (.mul i64) (Arg.var z3.1, Arg.imm 8, ())) fun o3 =>
+          .let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.var o3.1, ())) fun p3 =>
+                               .store (Arg.var accO.1) (Arg.var p3.1)
+          (.let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.imm 1056, ())) fun htP =>
+                                  .group (sig := [[i64]])
+                                    (fun Jz => .cons (fun qz =>
+                                      .let_ (Op.mk (.cmp .ult i64 .bool h5)
+                                        (Arg.var qz.1, Arg.var qh.1, ())) fun cz =>
+                                      .jnz (Arg.var cz.1)
+          (.let_ (Op.mk (.mul i64) (Arg.var qz.1, Arg.imm 4, ())) fun ho =>
+          .let_ (Op.mk (.add i64) (Arg.var htP.1, Arg.var ho.1, ())) fun hp =>
+                                         .store (Arg.imm (t := i32) 0) (Arg.var hp.1)
+          (.let_ (Op.mk (.add i64) (Arg.var qz.1, Arg.imm 1, ())) fun qz1 =>
+                                            .jump Jz.1 (Arg.var qz1.1, ())))
+          (.let_ (Op.mk (.sub i64) (Arg.var qh.1, Arg.imm 1, ())) fun htm2 =>
+                                         .group (sig := [[i64]])
+                                           (fun Jv => .cons (fun qv =>
+                                             .let_ (Op.mk (.cmp .ult i64 .bool h6)
+                                               (Arg.var qv.1, Arg.var nVarsBv, ())) fun cv =>
+                                             .jnz (Arg.var cv.1)
+          (.let_ (Op.mk (.add i64) (Arg.imm 1, Arg.var qv.1, ())) fun v1 =>
+          .let_ (Op.mk (.shl i64) (Arg.var v1.1, Arg.imm 2, ())) fun vo =>
+          .call (as := [i64, i64]) (bs := [i64]) "cpc_aux_rd32"
+                                                  (Arg.var vmPtr, Arg.var vo.1, ()) fun vtid =>
+                                                .let_ (Op.mk (.mul i64)
+          (Arg.var vtid.1, Arg.imm 2654435761, ())) fun hsh =>
+          .let_ (Op.mk (.lshr i64) (Arg.var hsh.1, Arg.imm 16, ())) fun hsh2 =>
+          .let_ (Op.mk (.and i64) (Arg.var hsh2.1, Arg.var htm2.1, ())) fun sl0 =>
+                                                .group (sig := [[i64, i64]])
+                                                  (fun Jp => .cons (fun qp =>
+                                                    .group (sig := [[]])
+                                                      (fun _ => .cons (fun _ =>
+                                                        .group (sig := [[]])
+                                                          (fun _ => .cons (fun _ =>
+          .let_ (Op.mk (.add i64) (Arg.var qv.1, Arg.imm 1, ())) fun qv1 =>
+                                                            .jump Jv.1 (Arg.var qv1.1, ())) .nil)
+                                                          fun Ji =>
+                                                            .let_ (Op.mk (.cmp .ult i64 .bool h9)
+          (Arg.var qp.2.1, Arg.var qh.1, ())) fun ci =>
+                                                            .jnz (Arg.var ci.1)
+          (.let_ (Op.mk (.mul i64) (Arg.var qp.1, Arg.imm 4, ())) fun io =>
+          .let_ (Op.mk (.add i64) (Arg.var htP.1, Arg.var io.1, ())) fun ip =>
+          .let_ (Op.mk (.trunc 64 32) (Arg.var qv.1, ())) fun vi32 =>
+          .store (Arg.var vi32.1) (Arg.var ip.1) (.jump Ji.1 ()))
+                                                              (.jump Ji.1 ())) .nil)
+                                                      fun Jpe =>
+                                                        .let_ (Op.mk (.cmp .ult i64 .bool h7)
+          (Arg.var qp.2.1, Arg.var qh.1, ())) fun cp1 =>
+                                                        .jnz (Arg.var cp1.1)
+          (.let_ (Op.mk (.mul i64) (Arg.var qp.1, Arg.imm 4, ())) fun so =>
+          .let_ (Op.mk (.add i64) (Arg.var htP.1, Arg.var so.1, ())) fun sp =>
+                                                           .load i32 (Arg.var sp.1) fun hv =>
+          .let_ (Op.mk (.cmp .ne i32 .bool h8) (Arg.var hv, Arg.imm 0, ())) fun cp2 =>
+                                                           .jnz (Arg.var cp2.1)
+          (.let_ (Op.mk (.add i64) (Arg.var qp.1, Arg.imm 1, ())) fun s1 =>
+          .let_ (Op.mk (.and i64) (Arg.var s1.1, Arg.var htm2.1, ())) fun s2 =>
+          .let_ (Op.mk (.add i64) (Arg.var qp.2.1, Arg.imm 1, ())) fun pr1 =>
+          .jump Jp.1 (Arg.var s2.1, Arg.var pr1.1, ()))
+                                                             (.jump Jpe.1 ()))
+                                                          (.jump Jpe.1 ())) .nil)
+          (fun Jp => .jump Jp.1 (Arg.var sl0.1, Arg.imm 0, ())))
+          (.let_ (Op.mk (.add i64) (Arg.var scrBase, Arg.var accO.1, ())) fun accP =>
+                                                .group (sig := [[i64]])
+                                                  (fun Ja => .cons (fun qa =>
+                                                    .let_ (Op.mk (.cmp .ult i64 .bool h10)
+          (Arg.var qa.1, Arg.var nVarsBv, ())) fun ca =>
+                                                    .jnz (Arg.var ca.1)
+          (.let_ (Op.mk (.mul i64) (Arg.var qa.1, Arg.imm 8, ())) fun ao =>
+          .let_ (Op.mk (.add i64) (Arg.var accP.1, Arg.var ao.1, ())) fun ap =>
+          .store (Arg.imm (t := i64) 0) (Arg.var ap.1)
+          (.let_ (Op.mk (.add i64) (Arg.var qa.1, Arg.imm 1, ())) fun qa1 =>
+                                                          .jump Ja.1 (Arg.var qa1.1, ())))
+                                                      (.jump Jfm.1 (Arg.imm 1, ()))) .nil)
+                                                  (fun Ja => .jump Ja.1 (Arg.imm 0, ())))) .nil)
+                                           (fun Jv => .jump Jv.1 (Arg.imm 1, ())))) .nil)
+                                    (fun Jz => .jump Jz.1 (Arg.imm 0, ())))))))
+                     (.jump Jfm.1 (Arg.imm 0, ())))
+                  (.jump Jfm.1 (Arg.imm 0, ()))) .nil)
+            fun Jex =>
+              .let_ (Op.mk (.shl i64) (Arg.var nVarsBv, Arg.imm 1, ())) fun nv2 =>
+              .let_ (Op.mk (.cmp .ult i64 .bool h1) (Arg.var qh.1, Arg.var nv2.1, ())) fun c1 =>
+              .jnz (Arg.var c1.1)
+          (.let_ (Op.mk (.cmp .ult i64 .bool h2) (Arg.var qh.1, Arg.imm 16777216, ())) fun c2 =>
+                 .jnz (Arg.var c2.1)
+                   (.let_ (Op.mk (.shl i64) (Arg.var qh.1, Arg.imm 1, ())) fun qh2 =>
+                    .jump Jh.1 (Arg.var qh2.1, ()))
+                   (.jump Jex.1 ()))
+                (.jump Jex.1 ())) .nil)
+        (fun Jh => .jump Jh.1 (Arg.imm 16, ()))) m := by
+  let wl := computeWorkLayout p.header.nNodes.toNat c.header
+  let scrLen := lW.toNat - wl.scratchOff
+  let scrBase := pW + BitVec.ofNat 64 wl.scratchOff
+  have hmInitCarve : (bytes pC cert ⋆ region scrBase scrLen ⋆
+      (bytes p0 in0 ⋆ bytes pW ws.state.toBytes ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
+        array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
+    dsimp only [SubWorkMem] at hm; rw [cpcWorkAt_eq_loc] at hm
+    exact sep_cast hm (by dsimp only [scrBase]; ac_rfl)
+  refine wp_lfk_fast_init hAux32 (pW := pW) (workLen := lW) (pC := pC)
+    (vmapBase := c.header.layout.auxOff + vmapOffBv.toNat) (scrLen := scrLen)
+    hcertFit rfl hvmapEnd hnvPos (Nat.le_trans hnvMax (by decide)) hswLeScr
+    (by rw [hscrBaseNat]; exact Nat.le_add_right _ _)
+    (by rw [hscrBaseNat]; dsimp only [scrLen, wl]; omega)
+    hworkFit hmInitCarve
+    fun fmBv ScrPred mInit hfm01 hfm0 hfm1 hUncarve hmInit => ?_
+  c0_hstraight
+  exact wp_sub_lfk_hyps_and_bytes (fmBv := fmBv) (ScrPred := ScrPred)
+    hAux64 hJust hLfk hstepPtr hact hcertFit
+    hscrOffLe hscrBaseNat hscrFit hsArgs4 hflags0 harg0Eq harg1Eq
+    hlpEnd hlcEnd hvmapEnd hdisj hlpGe16 hlp60 hlc60 hnvPos hnvMax hnhPos hnh32
+    hasLe1 hasRealOk hnvHdrEq hnhHdrEq hvmapOk hscrGe hswLeScr hswCap
+    haW haStp haAuxB haLp haLpL
+    (by change (aLpL.val >>> (3 : Nat)) = _; rw [haLpL])
+    haLcO haLcL haVm
+    haNh haNv haAs rfl haScr haSw hfm01 hfm0 hfm1 hUncarve
+    (sep_cast hmInit (by dsimp only [SubWorkMemScr]; ac_rfl)) hQ
 
 public section
 
@@ -1513,15 +1925,16 @@ theorem cpc_check_sub_lfk_wp (Γ : Env)
     c0_hstraight
     have hnvHdrEq : (auxRd64 cert (auxOff + lpOffBv.toNat) >>> 32).toNat = nVarsBv.toNat :=
       congrArg BitVec.toNat (by rw [hh0Def, ← hnvDef])
-    refine wp_sub_lfk_hyps_and_bytes hAux64 hJust hLfk hstepPtr hactCopy hcertFit
+    rw [hvmapPtrEq]
+    refine wp_sub_lfk_flag0_run hAux32 hAux64 hJust hLfk hstepPtr hactCopy hcertFit hworkFit
       hscrOffLe hscrBaseNat hscrFit hsArgs4 hflags0 harg0Eq harg1Eq
       (by dsimp only [auxOff, auxBytes] at *; omega)
       (by dsimp only [auxOff, auxBytes] at *; omega)
       (by dsimp only [auxOff, auxBytes] at *; omega)
       hdisj hlpGe16 (by omega) (by omega) hnvPos hnvMax hnhPos hnh32 hasLe1 hasRealOk hnvHdrEq
       (by rw [hh1Def, hnhDef]) hvmapOk hscrGe hswLeScr hswCap
-      rfl rfl rfl (by dsimp only [Arg.val]; exact hlpPtrEq) rfl rfl rfl rfl
-      (by dsimp only [Arg.val]; exact hvmapPtrEq) rfl rfl rfl rfl rfl hm hQ
+      rfl rfl rfl (by dsimp only [Arg.val]; exact hlpPtrEq) rfl rfl rfl
+      rfl rfl rfl rfl rfl rfl hm hQ
   · have hflags1 : s.header.flags = 1 := by
       have hne0 : s.header.flags.toNat ≠ 0 := by
         intro hz

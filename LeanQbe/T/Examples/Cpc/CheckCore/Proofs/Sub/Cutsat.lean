@@ -1689,9 +1689,15 @@ theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     have hnv1Lo : (nv1Bv &&& 0xFFFFFFFF#64).toNat = nv1 := by
       rw [BitVec.toNat_and, hnv1Bv, show (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod]; omega
-    have hnv1Hi : (nv1Bv >>> 32).toNat = 0 := by
-      rw [BitVec.toNat_ushiftRight, hnv1Bv, Nat.shiftRight_eq_div_pow]; omega
-    dsimp only [nv1Bv] at hnv1Lo hnv1Hi
+    have hnv1Hi : ((nv1Bv >>> 32) &&& 1#64).toNat = 0 := by
+      have h0 : nv1Bv >>> 32 = 0#64 := BitVec.eq_of_toNat_eq
+        (by rw [BitVec.toNat_ushiftRight, hnv1Bv, Nat.shiftRight_eq_div_pow]; change _ = 0; omega)
+      rw [h0]; rfl
+    have hnv1Fm : ((nv1Bv >>> 33) &&& 1#64) = 0#64 := by
+      have h0 : nv1Bv >>> 33 = 0#64 := BitVec.eq_of_toNat_eq
+        (by rw [BitVec.toNat_ushiftRight, hnv1Bv, Nat.shiftRight_eq_div_pow]; change _ = 0; omega)
+      rw [h0]; rfl
+    dsimp only [nv1Bv] at hnv1Lo hnv1Hi hnv1Fm
     have hvmPtrSub : vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + (vmapOff - auxOff)) := by
       rw [show auxOff + (vmapOff - auxOff) = vmapOff by omega]; exact hvmPtr
     have hvmDropEq : c.header.layout.auxOff + (vmapOff - auxOff) = vmapOff := by
@@ -1713,6 +1719,7 @@ theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
       · rw [show bBv.toNat = nr.a0.toNat from congrArg UInt32.toNat h0]; exact ha0S
       · rw [show bBv.toNat = nr.a1.toNat from congrArg UInt32.toNat h1]; exact ha1S
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAcc
+    unfold cpcLinAccumExprSpec; dsimp only; rw [ite_eq_left_of_eq_true _ _ (eq_true hnv1Fm)]
     refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
       allSorts, allSyms, allNodes, st, vmapOff - auxOff, acc1, scrLen - 8 * nv1, F,
       hctx, hwFit, hstEq, by rw [hnv1Lo]; dsimp [nv1]; omega,
@@ -1730,6 +1737,7 @@ theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     simp only [↓reduceIte, hnv1Lo, hvmDropEq,
       show nv1 - 1 = nVars from rfl] at hacc2Ev
     c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAcc
+    unfold cpcLinAccumExprSpec; dsimp only; rw [ite_eq_left_of_eq_true _ _ (eq_true hnv1Fm)]
     refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
       allSorts, allSyms, allNodes, st, vmapOff - auxOff, acc2, scrLen - 8 * nv1, F,
       hctx, hwFit, hstEq, by rw [hnv1Lo]; dsimp [nv1]; omega,
