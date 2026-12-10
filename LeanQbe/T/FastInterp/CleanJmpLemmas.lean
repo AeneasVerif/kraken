@@ -57,12 +57,17 @@ public theorem jmpTgtLocal?_none {entry len : Nat} {ins : Instr}
 public theorem jmpTgtLocal?_wf {fns : Array FnInfo} {caller : FnInfo} {ins : Instr}
     (hwf : ins.wf fns caller = true) {tgt : UInt32} (ht : instrTgt? ins = some tgt) :
     caller.entry.toNat ≤ tgt.toNat ∧ tgt.toNat < caller.entry.toNat + caller.codeLen.toNat := by
-  cases ins <;> simp only [instrTgt?] at ht <;> cases ht <;>
-    simp only [Instr.wf, tgtInRange, Bool.and_eq_true, decide_eq_true_eq] at hwf <;> omega
+  cases ins <;> dsimp only [instrTgt?] at ht <;> cases ht <;>
+    (dsimp only [Instr.wf, tgtInRange] at hwf
+     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf; omega)
 
 private theorem jmpSetTgt_id {ins : Instr} {tgt : UInt32}
     (hnone : instrTgt? ins = none) : jmpSetTgt ins tgt = ins := by
-  cases ins <;> simp [instrTgt?] at hnone <;> rfl
+  cases ins <;> dsimp only [instrTgt?] at hnone <;> cases hnone <;> rfl
+
+private theorem jmpSetTgt_self {ins : Instr} {tgt : UInt32}
+    (ht : instrTgt? ins = some tgt) : jmpSetTgt ins tgt = ins := by
+  cases ins <;> dsimp only [instrTgt?] at ht <;> cases ht <;> rfl
 
 public theorem jmpSetTgt_twice (ins : Instr) (t1 t2 : UInt32) :
     jmpSetTgt (jmpSetTgt ins t1) t2 = jmpSetTgt ins t2 := by
@@ -78,7 +83,7 @@ private theorem jmpSetTgt_isTerminator (ins : Instr) (t : UInt32) :
 
 public theorem jmpSetTgt_instrTgt? {ins : Instr} {t0 t1 : UInt32}
     (ht : instrTgt? ins = some t0) : instrTgt? (jmpSetTgt ins t1) = some t1 := by
-  cases ins <;> simp [instrTgt?] at ht <;> rfl
+  cases ins <;> dsimp only [instrTgt?] at ht <;> cases ht <;> rfl
 
 public theorem jmpSetTgt_wf {fns fns' : Array FnInfo} {caller caller' : FnInfo} {ins : Instr}
     {tgt t' : UInt32}
@@ -89,10 +94,9 @@ public theorem jmpSetTgt_wf {fns fns' : Array FnInfo} {caller caller' : FnInfo} 
       t'.toNat < caller'.entry.toNat + caller'.codeLen.toNat) :
     (jmpSetTgt ins t').wf fns' caller' = true := by
   have hns' : caller'.numSlots.toNat = caller.numSlots.toNat := congrArg UInt16.toNat hns
-  cases ins <;> simp only [instrTgt?] at ht <;> cases ht <;>
-    simp only [Instr.wf, jmpSetTgt, tgtInRange, Bool.and_eq_true, decide_eq_true_eq,
-      hns'] at hwf ⊢ <;>
-    omega
+  cases ins <;> dsimp only [instrTgt?] at ht <;> cases ht <;>
+    (dsimp only [Instr.wf, jmpSetTgt, tgtInRange] at hwf ⊢
+     simp only [Bool.and_eq_true, decide_eq_true_eq, hns'] at hwf ⊢; omega)
 
 public theorem instr_wf_reloc_noTgt {fns : Array FnInfo} {caller caller' : FnInfo} {ins : Instr}
     (hwf : ins.wf fns caller = true) (hnone : instrTgt? ins = none)
@@ -102,22 +106,32 @@ public theorem instr_wf_reloc_noTgt {fns : Array FnInfo} {caller caller' : FnInf
   have hrc' : caller'.retCount.toNat = caller.retCount.toNat := congrArg UInt16.toNat hrc
   cases ins with
   | call fnIdx a r =>
-    simp only [Instr.wf, hns'] at hwf ⊢
+    dsimp only [Instr.wf] at hwf ⊢
+    simp only [hns'] at hwf ⊢
     cases hf : fns[fnIdx.toNat]? with
     | none => simp [hf] at hwf
     | some c => simp only [hf] at hwf ⊢; exact hwf
   | ret resBase =>
-    simp only [Instr.wf, decide_eq_true_eq, hns', hrc'] at hwf ⊢; exact hwf
+    dsimp only [Instr.wf] at hwf ⊢
+    simp only [decide_eq_true_eq, hns', hrc'] at hwf ⊢; exact hwf
   | trap => rfl
   | _ =>
-    simp only [instrTgt?] at hnone
+    dsimp only [instrTgt?] at hnone
     try (cases hnone; done)
-    all_goals (simp only [Instr.wf, hns'] at hwf ⊢; exact hwf)
+    all_goals (dsimp only [Instr.wf] at hwf ⊢; simp only [hns'] at hwf ⊢; exact hwf)
 
 public theorem invertCond?_isTerminator {ins inv : Instr} {t : UInt32}
     (h : invertCond? ins t = some inv) :
     ins.isTerminator = false ∧ inv.isTerminator = false := by
-  cases ins <;> simp only [invertCond?] at h <;> (try split at h) <;> cases h <;> exact ⟨rfl, rfl⟩
+  cases ins with
+  | jeqI a imm _ =>
+    dsimp only [invertCond?] at h
+    by_cases himm : (imm == 0) = true
+    · simp only [himm, ↓reduceIte] at h; cases h; exact ⟨rfl, rfl⟩
+    · simp only [himm, Bool.false_eq_true, ↓reduceIte] at h; cases h; exact ⟨rfl, rfl⟩
+  | _ =>
+    dsimp only [invertCond?] at h
+    cases h <;> exact ⟨rfl, rfl⟩
 
 private theorem descrSetTgt_def (ins : Instr) (t : UInt32) :
     (jmpSetTgt ins t).sem =
@@ -147,56 +161,56 @@ public theorem dstep_nonCtrl (P₁ P₂ : Prog) (ins : Instr)
       AVM.dstep P₂ ins.sem s' = .next { s' with pc := s'.pc + 1, frame := f₁, mem := m₁ }) := by
   have hdt : descrTgt? ins.sem = none := by rw [← ins_tgt_descr]; exact hnoTgt
   have hnCall : ∀ fn a r, ins.sem ≠ .call fn a r := by
-    intro fn a r hc; cases ins <;> simp [Instr.sem] at hc
-    exact hnoCall _ _ _ rfl
+    intro fn a r hc
+    cases ins <;> dsimp only [Instr.sem] at hc <;> cases hc <;> exact hnoCall _ _ _ rfl
   have hnCallTbl : ∀ t i a r ar rc, ins.sem ≠ .callTable t i a r ar rc := by
-    intro t i a r ar rc hc; cases ins <;> simp [Instr.sem] at hc
-    exact hnoCallTbl _ _ _ _ _ _ rfl
+    intro t i a r ar rc hc
+    cases ins <;> dsimp only [Instr.sem] at hc <;> cases hc <;> exact hnoCallTbl _ _ _ _ _ _ rfl
   have hnRet : ∀ r, ins.sem ≠ .ret r := by
-    intro r hr; cases ins <;> simp [Instr.sem] at hr
-    exact hnoRet _ rfl
+    intro r hr
+    cases ins <;> dsimp only [Instr.sem] at hr <;> cases hr <;> exact hnoRet _ rfl
   have hnTrap : ins.sem ≠ .trap := by
-    intro ht; cases ins <;> simp [Instr.sem] at ht
-    exact hnoTrap rfl
+    intro ht
+    cases ins <;> dsimp only [Instr.sem] at ht <;> cases ht <;> exact hnoTrap rfl
   cases hsem : ins.sem with
   | const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
   | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
-    right; simp [AVM.dstep, hfr, hmem]
+    right; dsimp only [AVM.dstep]; simp only [hfr, hmem]; exact ⟨_, _, rfl, rfl⟩
   | binTrap f d a b =>
-    simp only [AVM.dstep, hfr]
+    dsimp only [AVM.dstep]; rw [hfr]
     cases hf : f (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
     | none => left; exact ⟨rfl, rfl⟩
     | some v => right; exact ⟨_, s.mem, rfl, by dsimp only; rw [hmem]⟩
   | ld bytes isBool d a mask =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hl : AVM.memLoad s.mem bytes isBool (AVM.frameGet s.frame a) mask with
     | none => left; exact ⟨rfl, rfl⟩
     | some v => right; exact ⟨_, s.mem, rfl, rfl⟩
   | st bytes v a =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hs : AVM.memStore s.mem bytes (AVM.frameGet s.frame a) (AVM.frameGet s.frame v) with
     | none => left; exact ⟨rfl, rfl⟩
     | some m1 => right; exact ⟨s.frame, m1, rfl, rfl⟩
   | ldx bytes scale d b i disp mask =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hl : AVM.memLoad s.mem bytes false
         (AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp) mask with
     | none => left; exact ⟨rfl, rfl⟩
     | some v => right; exact ⟨_, s.mem, rfl, rfl⟩
   | stx bytes scale v b i disp =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hs : AVM.memStore s.mem bytes
         (AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp)
         (AVM.frameGet s.frame v) with
     | none => left; exact ⟨rfl, rfl⟩
     | some m1 => right; exact ⟨s.frame, m1, rfl, rfl⟩
   | ldd bytes d b disp mask =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hl : AVM.memLoad s.mem bytes false (AVM.frameGet s.frame b + disp) mask with
     | none => left; exact ⟨rfl, rfl⟩
     | some v => right; exact ⟨_, s.mem, rfl, rfl⟩
   | std bytes v b disp =>
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hs : AVM.memStore s.mem bytes (AVM.frameGet s.frame b + disp)
         (AVM.frameGet s.frame v) with
     | none => left; exact ⟨rfl, rfl⟩
@@ -225,37 +239,37 @@ public theorem dstep_jmpSetTgt (P₁ P₂ : Prog) (ins : Instr) {t₁ : UInt32} 
   have hterm : isTerm ins = descrIsTerm ins.sem := isTerm_eq_descrIsTerm ins
   cases hsem : ins.sem with
   | br oc tgt =>
-    rw [hsem] at hdt; simp [descrTgt?] at hdt; subst hdt
+    rw [hsem] at hdt; dsimp only [descrTgt?] at hdt; cases hdt
     cases oc with
     | none =>
-      right; exact ⟨s.frame, Or.inl ⟨by simp [AVM.dstep], by simp [AVM.dstep, hfr]⟩⟩
+      right; exact ⟨s.frame, Or.inl ⟨rfl, by dsimp only [AVM.dstep]; rw [hfr]⟩⟩
     | some c =>
       have hnt : isTerm ins = false := by rw [hterm, hsem]; rfl
-      right; simp only [AVM.dstep, hfr]
+      right; dsimp only [AVM.dstep]; rw [hfr]
       by_cases hcv : AVM.frameGet s.frame c != 0
       · exact ⟨s.frame, Or.inl ⟨by simp [hcv], by simp [hcv]⟩⟩
       · simp only [Bool.not_eq_true] at hcv
         exact ⟨s.frame, Or.inr ⟨hnt, by simp [hcv], by simp [hcv]⟩⟩
   | brc p a b tgt =>
-    rw [hsem] at hdt; simp [descrTgt?] at hdt; subst hdt
+    rw [hsem] at hdt; dsimp only [descrTgt?] at hdt; cases hdt
     have hnt : isTerm ins = false := by rw [hterm, hsem]; rfl
-    right; simp only [AVM.dstep, hfr]
+    right; dsimp only [AVM.dstep]; rw [hfr]
     by_cases hp : p (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) = true
     · exact ⟨s.frame, Or.inl ⟨by simp [hp], by simp [hp]⟩⟩
     · simp only [Bool.not_eq_true] at hp
       exact ⟨s.frame, Or.inr ⟨hnt, by simp [hp], by simp [hp]⟩⟩
   | brcI p a imm tgt =>
-    rw [hsem] at hdt; simp [descrTgt?] at hdt; subst hdt
+    rw [hsem] at hdt; dsimp only [descrTgt?] at hdt; cases hdt
     have hnt : isTerm ins = false := by rw [hterm, hsem]; rfl
-    right; simp only [AVM.dstep, hfr]
+    right; dsimp only [AVM.dstep]; rw [hfr]
     by_cases hp : p (AVM.frameGet s.frame a) imm = true
     · exact ⟨s.frame, Or.inl ⟨by simp [hp], by simp [hp]⟩⟩
     · simp only [Bool.not_eq_true] at hp
       exact ⟨s.frame, Or.inr ⟨hnt, by simp [hp], by simp [hp]⟩⟩
   | brv p b i tgt =>
-    rw [hsem] at hdt; simp [descrTgt?] at hdt; subst hdt
+    rw [hsem] at hdt; dsimp only [descrTgt?] at hdt; cases hdt
     have hnt : isTerm ins = false := by rw [hterm, hsem]; rfl
-    simp only [AVM.dstep, hfr, hmem]
+    dsimp only [AVM.dstep]; rw [hfr, hmem]
     cases hl : AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + AVM.frameGet s.frame i) 0xff with
     | none => left; simp
     | some v =>
@@ -265,9 +279,9 @@ public theorem dstep_jmpSetTgt (P₁ P₂ : Prog) (ins : Instr) {t₁ : UInt32} 
       · simp only [Bool.not_eq_true] at hp
         exact ⟨s.frame, Or.inr ⟨hnt, by simp [hp], by simp [hp]⟩⟩
   | incbr i lim tgt =>
-    rw [hsem] at hdt; simp [descrTgt?] at hdt; subst hdt
+    rw [hsem] at hdt; dsimp only [descrTgt?] at hdt; cases hdt
     have hnt : isTerm ins = false := by rw [hterm, hsem]; rfl
-    right; simp only [AVM.dstep, hfr]
+    right; dsimp only [AVM.dstep]; rw [hfr]
     let vi := AVM.frameGet s.frame i + 1
     let f' := AVM.frameSet s.frame i vi
     let vlim := AVM.frameGet f' lim
@@ -302,22 +316,22 @@ public theorem dstep_invertCond (P₁ P₂ : Prog) {ins inv : Instr} {t₁ t₂ 
      AVM.dstep P₂ inv.sem s' = .next { s' with pc := tInv.toNat }) := by
   cases ins with
   | jnz c _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame c = 0
     · right; simp [h]
     · left; simp [h]
   | jeq a b _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame a = AVM.frameGet s.frame b
     · left; simp [h]
     · right; simp [h]
   | jne a b _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame a = AVM.frameGet s.frame b
     · right; simp [h]
     · left; simp [h]
   | jult a b _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame a < AVM.frameGet s.frame b
     · left
       have hnl : ¬ (AVM.frameGet s.frame b ≤ AVM.frameGet s.frame a) :=
@@ -328,7 +342,7 @@ public theorem dstep_invertCond (P₁ P₂ : Prog) {ins inv : Instr} {t₁ t₂ 
         (ui64_not_lt_iff_le _ _).mp h
       simp [h, hle]
   | juge a b _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame b ≤ AVM.frameGet s.frame a
     · left
       have hnl : ¬ (AVM.frameGet s.frame a < AVM.frameGet s.frame b) :=
@@ -339,31 +353,32 @@ public theorem dstep_invertCond (P₁ P₂ : Prog) {ins inv : Instr} {t₁ t₂ 
         Decidable.not_not.mp fun hnt => h ((ui64_not_lt_iff_le _ _).mp hnt)
       simp [h, hlt]
   | jeqI a imm _ =>
-    simp only [invertCond?] at hinv
-    split at hinv
-    · next himm =>
+    dsimp only [invertCond?] at hinv
+    by_cases himm : (imm == 0) = true
+    · simp only [himm, ↓reduceIte] at hinv
       cases hinv
       have heq0 : imm = 0 := beq_iff_eq.mp himm
-      simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr, heq0]
+      dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr, heq0]
       by_cases h : AVM.frameGet s.frame a = 0
       · left; simp [h]
       · right; simp [h]
-    · cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    · simp only [himm, Bool.false_eq_true, ↓reduceIte] at hinv
+      cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
       by_cases h : AVM.frameGet s.frame a = imm
       · left; simp [h]
       · right; simp [h]
   | jneI a imm _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : AVM.frameGet s.frame a = imm
     · right; simp [h]
     · left; simp [h]
   | jtst a imm _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : (AVM.frameGet s.frame a &&& imm) = 0
     · right; simp [h]
     · left; simp [h]
   | jntst a imm _ =>
-    cases hinv; simp only [jmpSetTgt, Instr.sem, AVM.dstep, hfr]
+    cases hinv; dsimp only [jmpSetTgt, Instr.sem, AVM.dstep]; rw [hfr]
     by_cases h : (AVM.frameGet s.frame a &&& imm) = 0
     · left; simp [h]
     · right; simp [h]
@@ -661,7 +676,7 @@ public theorem packSlicesZero_wf_closed {P : Prog} (hwf : P.wf = true)
             rw [hins'_eq]
             cases ins with
             | call fnIdx a r =>
-              simp only [Instr.wf] at hins_wf ⊢
+              dsimp only [Instr.wf] at hins_wf ⊢
               cases hf_p : P.fns[fnIdx.toNat]? with
               | none => simp [hf_p] at hins_wf
               | some c =>
@@ -697,8 +712,7 @@ public theorem packSlicesZero_wf_closed {P : Prog} (hwf : P.wf = true)
             have hlt_tgt' : tgt.toNat < (slices.getD k #[]).size := hlt_tgt
             by_cases hzero : 0 = prefixSliceSum slices k
             · simp only [hzero, ↓reduceIte]
-              have hself : jmpSetTgt ins tgt = ins := by
-                cases ins <;> simp only [instrTgt?] at ht <;> cases ht <;> rfl
+              have hself : jmpSetTgt ins tgt = ins := jmpSetTgt_self ht
               rw [← hself]
               have hq_e : Q.fns[k].entry.toNat = 0 := by rw [he, ← hzero]
               have hq_cl : Q.fns[k].codeLen.toNat = sl.size := hcl
@@ -911,8 +925,7 @@ public theorem initSlices0_wf {P : Prog} (hwf : P.wf = true) (hc : P.closed = tr
               have ⟨hle_t, hlt_t⟩ := jmpTgtLocal?_wf hins_wf ht
               by_cases hz : P.fns[k].entry.toNat = 0
               · simp only [hz, ↓reduceIte]
-                have hself : jmpSetTgt ins tgt = ins := by
-                  cases ins <;> simp only [instrTgt?] at ht <;> cases ht <;> rfl
+                have hself : jmpSetTgt ins tgt = ins := jmpSetTgt_self ht
                 rw [← hself]
                 exact jmpSetTgt_wf hins_wf ht rfl
                   (by simp only [fn0, hcl0, UInt32.toNat_zero]; omega)
@@ -1031,9 +1044,8 @@ private theorem remapFnSlice_double_getElem? (raw : Array Instr) (e1 e2 k : Nat)
       · subst h02
         simp only [↓reduceIte]
         have hself : jmpSetTgt raw[k] (UInt32.ofNat (0 + tgt.toNat)) = raw[k] := by
-          generalize hi : raw[k] = instr at ht ⊢
-          cases instr <;> simp only [instrTgt?] at ht <;> cases ht <;>
-            simp [jmpSetTgt, UInt32.ofNat_toNat]
+          rw [Nat.zero_add, UInt32.ofNat_toNat]
+          exact jmpSetTgt_self ht
         exact congrArg some hself.symm
       · simp only [h02, ↓reduceIte, remapFnSlice_size, ht0, Nat.sub_zero]
     · simp only [h10, ↓reduceIte, ht0]
@@ -1058,7 +1070,7 @@ public theorem isTerminator_false_of_nonCtrl {ins : Instr} (ht : instrTgt? ins =
   | jmp _ | jnz _ _ | jeq _ _ _ | jne _ _ _ | jult _ _ _ | juge _ _ _
   | jeqI _ _ _ | jneI _ _ _ | jtst _ _ _ | jntst _ _ _
   | jvgt _ _ _ | jvge _ _ _ | jsgt8 _ _ | jslt8 _ _ | incjlt _ _ _ =>
-    simp [instrTgt?] at ht
+    dsimp only [instrTgt?] at ht; cases ht
   | _ => rfl
 
 public theorem dstep_instr_frame_length {P : Prog} {ins : Instr} {s s₁ : AVM.State}
@@ -1071,17 +1083,17 @@ public theorem dstep_instr_frame_length {P : Prog} {ins : Instr} {s s₁ : AVM.S
     intro fn a r heq
     cases ins with
     | call fn' a' r' => exact absurd rfl (hnoCall fn' a' r')
-    | _ => simp [Instr.sem] at heq
+    | _ => dsimp only [Instr.sem] at heq; cases heq
   have hnct : ∀ t i a r ar rc, ins.sem ≠ .callTable t i a r ar rc := by
     intro t i a r ar rc heq
     cases ins with
     | callTable t' i' a' r' ar' rc' => exact absurd rfl (hnoCallTbl t' i' a' r' ar' rc')
-    | _ => simp [Instr.sem] at heq
+    | _ => dsimp only [Instr.sem] at heq; cases heq
   have hnr : ∀ r, ins.sem ≠ .ret r := by
     intro r heq
     cases ins with
     | ret r' => exact absurd rfl (hnoRet r')
-    | _ => simp [Instr.sem] at heq
+    | _ => dsimp only [Instr.sem] at heq; cases heq
   exact avm_dstep_frame_length hnc hnct hnr h
 
 private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.closed = true)
@@ -1151,17 +1163,17 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
     rw [hg_sl0, hdbl, he0]
   by_cases h_trap : ins = .trap
   · subst h_trap
-    have htrap : AVM.step P s = .trap := by simp [AVM.step, hget_P, AVM.dstep, Instr.sem]
+    have htrap : AVM.step P s = .trap := by dsimp only [AVM.step]; rw [hget_P]; rfl
     exact absurd hrun (run_step_trap htrap n rs m')
   by_cases h_ret : ∃ resBase, ins = .ret resBase
   · rcases h_ret with ⟨resBase, rfl⟩
     have hsP : AVM.step P s = AVM.dstep P (Instr.ret resBase).sem s := by
       simp [AVM.step, hget_P]
     have hsP0 : AVM.step P0 s' = AVM.dstep P0 (Instr.ret resBase).sem s' := by
-      simp [AVM.step, hget_P0, instrTgt?]
+      dsimp only [AVM.step]; rw [hget_P0]; rfl
     rcases hs_stk : s.stk with _ | ⟨sf, rest⟩ <;>
       rcases hs'_stk : s'.stk with _ | ⟨sf', rest'⟩
-    · simp only [AVM.dstep, Instr.sem] at hsP hsP0
+    · dsimp only [AVM.dstep, Instr.sem] at hsP hsP0
       rw [hs_stk] at hsP
       rw [hs'_stk] at hsP0
       rw [hsfr, hsrc, hmem] at hsP0
@@ -1179,7 +1191,7 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
       | cons hsrel hrest =>
         rcases hsrel with ⟨cIdx, rk, hcidx, hcidx0, hrk,
           hsf_pc, hsf'_pc, hsf_fr, hsf_len, hsf_rb, hsf_rc, hc_rc⟩
-        simp only [AVM.dstep, Instr.sem] at hsP hsP0
+        dsimp only [AVM.dstep, Instr.sem] at hsP hsP0
         rw [hs_stk] at hsP
         rw [hs'_stk] at hsP0
         obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hsP n rs m' hrun
@@ -1200,8 +1212,8 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
     have hsP : AVM.step P s = AVM.dstep P (Instr.call fnIdx argBase retBase).sem s := by
       simp [AVM.step, hget_P]
     have hsP0 : AVM.step P0 s' = AVM.dstep P0 (Instr.call fnIdx argBase retBase).sem s' := by
-      simp [AVM.step, hget_P0, instrTgt?]
-    simp only [Instr.wf] at hins_wf
+      dsimp only [AVM.step]; rw [hget_P0]; rfl
+    dsimp only [Instr.wf] at hins_wf
     cases hcf_p : P.fns[fnIdx.toNat]? with
     | none => simp [hcf_p] at hins_wf
     | some cfn =>
@@ -1218,7 +1230,9 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
       have hcmem : P.fns[fnIdx.toNat] ∈ P.fns.toList :=
         List.getElem_mem (by simpa using hlt_c)
       obtain ⟨_, hcl_pos_c, _, _, _⟩ := prog_wf_fn_props hwf hcmem
-      simp only [AVM.dstep, Instr.sem, hcf_p, hcf_p0] at hsP hsP0
+      dsimp only [AVM.dstep, Instr.sem] at hsP hsP0
+      rw [hcf_p] at hsP
+      rw [hcf_p0] at hsP0
       obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hsP n rs m' hrun
       have hk1' := closed_next_in_range hfn_cl (by omega) (by omega) (by omega) hg_code rfl
       have hk1 : k + 1 < P.fns[idx].codeLen.toNat := by omega
@@ -1254,8 +1268,9 @@ private theorem packSlicesZero_init_aux {P : Prog} (hwf : P.wf = true) (hc : P.c
       simp [AVM.step, hget_P]
     have hsP0 : AVM.step P0 s' =
         AVM.dstep P0 (Instr.callTable tblIdx idxSlot argBase retBase arity retCount).sem s' := by
-      simp [AVM.step, hget_P0, instrTgt?]
-    simp only [AVM.dstep, Instr.sem, hct_eq, hsfr] at hsP hsP0
+      dsimp only [AVM.step]; rw [hget_P0]; rfl
+    dsimp only [AVM.dstep, Instr.sem] at hsP hsP0
+    rw [hct_eq, hsfr] at hsP0
     by_cases hv32 : (AVM.frameGet s.frame idxSlot).toNat < 2 ^ 32
     · simp only [hv32, ↓reduceIte] at hsP hsP0
       cases htbl : P.callTables[tblIdx.toNat]? with
