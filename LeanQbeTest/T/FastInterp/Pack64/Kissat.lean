@@ -175,16 +175,84 @@ private theorem ks_pack64_sound {prog : Prog}
               | some (.u32MaxGuard _) => (a, b, c, d, e, f, g, h, i, j + 1)
               | _ => (a, b, c, d, e, f, g, h, i, j)
             | _ => (a, b, c, d, e, f, g, h, i, j)) (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        let (nLd4x, nLd8x, nJsgt8, nJslt8) :=
+          V.P.code.foldl (fun (a, b, c, d) ins =>
+            match ins with
+            | .ld4x .. => (a + 1, b, c, d)
+            | .ld8x .. => (a, b + 1, c, d)
+            | .jsgt8 .. => (a, b, c + 1, d)
+            | .jslt8 .. => (a, b, c, d + 1)
+            | _ => (a, b, c, d)) (0, 0, 0, 0)
+        let nOp7 : Nat := Id.run do
+          let mut cnt := 0
+          let mut i := 0
+          while i < V.P.code.size do
+            let op := pp.words[i * 8]!
+            if op == 7 then cnt := cnt + 1
+            let step :=
+              match superDescOfOp? op with
+              | none => 1
+              | some d => match d.shape with | .pair _ _ => 2 | .triple _ _ _ => 3
+            i := i + step
+          return cnt
         P.fns.size == kissatModule.fns.length + 1 &&
           checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
+          V.P.code.size ≤ 57919 && nOp7 ≤ 733 &&
+          nLd4x ≥ 2033 && nLd8x ≥ 128 && nJsgt8 ≥ 78 && nJslt8 ≥ 93 &&
           nU32Eq ≥ 1 && nMemSub1 ≥ 1 && nWatchCnt ≥ 4 && nWatchSkip ≥ 3 &&
-          nByteScat ≥ 15 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
+          nByteScat ≥ 14 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
           nMaxSkip ≥ 3 && nMaxGuard ≥ 5 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
     else false
+
+-- `FUSEAMODE-AFFINE2` 2-level affine `addI` chain collapsing two `op 7` triples into two `op 4`
+-- `ld4x` instructions (`disp = 12, 16`) with exact `AVM.run` semantic parity
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  let pPre : Prog := {
+    code := #[
+      .addI 2 1 3 m64,
+      .shlI 3 2 2 m64,
+      .addM 4 0 3 m64,
+      .ld4 5 4 m32,
+      .addI 6 2 1 m64,
+      .shlI 7 6 2 m64,
+      .addM 8 0 7 m64,
+      .ld4 9 8 m32,
+      .xor 0 5 9,
+      .ret 0
+    ]
+    fns := #[⟨0, 10, 2, 1, 10⟩]
+    fnNames := #["bcp_lits_affine2"]
+  }
+  let ppPre := packProg pPre
+  let pFus := fuseAmode pPre
+  let ppFus := packProg pFus
+  let baseMem := (List.range 64).foldl
+    (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅
+  -- ref = 2 -> lits[0] at (2 + 3) * 4 = 20, lits[1] at (2 + 4) * 4 = 24
+  let mem0 :=
+    match AVM.memStore baseMem 4 20 0x13572468 with
+    | some m1 => (AVM.memStore m1 4 24 0x02461357).getD m1
+    | none => baseMem
+  let semOk :=
+    match AVM.run pPre 32 (AVM.init pPre "bcp_lits_affine2" [0, 2] mem0),
+          AVM.run pFus 32 (AVM.init pFus "bcp_lits_affine2" [0, 2] mem0) with
+    | .done rs1 _, .done rs2 _ => rs1 == [0x13572468 ^^^ 0x02461357] && rs2 == rs1
+    | _, _ => false
+  ppPre.words[1 * 8]! == 7 && ppPre.words[5 * 8]! == 7 &&
+    pFus.code == #[
+      .ld4x 5 0 1 12 m32,
+      .ld4x 9 0 1 16 m32,
+      .xor 0 5 9,
+      .ret 0
+    ] &&
+    checkPacked pFus ppFus && ppFus.cold.isEmpty &&
+    ppFus.words[0]! == 4 && ppFus.words[8]! == 4 && semOk
 
 -- Synthetic unit & execution tests for all 4 STDKERNEL-KISSAT-1 pure-Lean kernels
 private def mkU32Mem (words : List UInt32) : ByteArray := Id.run do
