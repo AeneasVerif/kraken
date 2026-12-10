@@ -251,11 +251,16 @@ def mul11CtrlFn : Fn :=
 
 /-! ## 5. Large-Immediate `ccmp` (`|imm| > 31`) & Staged 3-Chunk Constants -/
 
+/-- Guarded short-circuit `||` whose shared `lblTrue` arm loads from `p` (`> 2` ops, so neither
+`IfOpt` nor `TailDup` eliminates the join) and exercises multi-chunk `0x12345` `CCMP_reg`. -/
 def ccmpMultiChunkImmFn : Fn :=
-  ⟨"ccmp_multi_chunk", [i64, i64, i64], [i64], fun _ _ (a, b, r, ()) =>
+  ⟨"ccmp_multi_chunk", [i64, i64, i64], [i64], fun _ _ (a, b, p, ()) =>
     .group (sig := [[]])
       (fun (lblTrue, ()) => .cons (ts := []) (fun () =>
-        .ret (.var r, ())) .nil)
+        .load i64 (.var p) fun v =>
+        .let_ (op2 (.add i64) (.var v) (.imm 1)) fun (v1, ()) =>
+        .let_ (op2 (.xor i64) (.var v1) (.var b)) fun (v2, ()) =>
+        .ret (.var v2, ())) .nil)
       (fun (lblTrue, ()) =>
         .let_ (op2 (.cmp .eq i64) (.var a) (.imm 5)) fun (c1, ()) =>
         .jnz (.var c1)
