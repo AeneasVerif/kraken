@@ -143,7 +143,7 @@ decreasing_by
 /-- Initialize and read a `rt->globals` once-cell, marking the built object persistent. -/
 def readOnceCell (rt : LArg) (slot : Nat) (build : (LArg → LM LExpr) → LM LExpr)
     (k : LArg → LM LExpr) : LM LExpr :=
-  let off := rtGlobalsOff + 8 * slot
+  let off := globalSlotOff slot
   loadAt i64 rt off fun g => withJoin1 i64 k fun j => do
     let init ← build fun r =>
       call0 "lcnf_mark_persistent" [i64, i64] [rt, r] (storeAt i64 r rt off (pure (j r)))
@@ -597,7 +597,7 @@ def lowerModule (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   let strs := dedupStr (allLits.flatMap (·.1))
   let bigNats := dedupNat (allLits.flatMap (·.2))
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let strBase := consts.length
   let natBase := strBase + strs.length
   let env : LEnv :=
@@ -691,7 +691,7 @@ def lowerModuleHo (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := d
   let strs := dedupStr (allLits.flatMap (·.1))
   let bigNats := dedupNat (allLits.flatMap (·.2))
   let totalGlobals := consts.length + strs.length + bigNats.length
-  if totalGlobals > rtGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
+  if totalGlobals > rtMaxGlobalSlots then throw "LeanLCNF: too many closed constants/literals"
   let strBase := consts.length
   let natBase := strBase + strs.length
   let env : LEnv :=

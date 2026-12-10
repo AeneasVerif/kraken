@@ -1305,6 +1305,7 @@ theorem readBigNatLit_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       framecalc
     exact loadVal_cell64 hmCell.choose_spec
   unfold readBigNatLit readOnceCell at hrun
+  rw [globalSlotOff_of_lt hslot] at hrun
   refine lm_loadAt_wp hrun hrt hrtId hloadG ?_
   intro gArg ek1 ρ1 nr1 hnr1 hek1 hgId hagr1 hgEv
   let Inv : BitVec 64 → Mem 64 → Prop := fun rv m1 =>

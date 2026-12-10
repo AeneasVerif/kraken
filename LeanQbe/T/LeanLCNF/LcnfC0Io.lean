@@ -24,6 +24,9 @@ abbrev rtC0IoHostExterns : List Extern := Runtime.Io.rtC0IoHostExterns
 abbrev rtC0IoFns : List Fn := Runtime.Io.rtC0IoFns
 abbrev rtC0IoMod : Module := Runtime.Io.rtC0IoMod
 abbrev linkLcnfWithRtC0Io := Runtime.Io.linkLcnfWithRtC0Io
+abbrev rtC0SelfHostFns : List Fn := Runtime.Io.rtC0SelfHostFns
+abbrev rtC0SelfHostMod : Module := Runtime.Io.rtC0SelfHostMod
+abbrev linkLcnfWithRtC0SelfHost := Runtime.Io.linkLcnfWithRtC0SelfHost
 
 end
 
@@ -56,6 +59,30 @@ theorem rtC0IoMod_rtCalls_sigs_match :
       entry ∈ rtC0IoMod.fns.map Fn.sig) ∧
     (∀ entry ∈ sh3RtCalls, entry ∈ rtC0IoMod.fns.map Fn.sig) :=
   Runtime.Io.rtC0IoMod_rtCalls_sigs_match
+
+theorem rtC0SelfHostMod_fns_wf : ∀ f ∈ rtC0SelfHostMod.fns, f.Wf :=
+  Runtime.Io.rtC0SelfHostMod_fns_wf
+
+theorem rtC0SelfHostMod_allFns_wf : AllFns Fn.Wf rtC0SelfHostMod.fns :=
+  Runtime.Io.rtC0SelfHostMod_allFns_wf
+
+theorem rtC0SelfHostFns_length : rtC0SelfHostFns.length = 152 :=
+  Runtime.Io.rtC0SelfHostFns_length
+
+theorem rtC0SelfHostMod_checkAcyclic : rtC0SelfHostMod.checkAcyclic = true :=
+  Runtime.Io.rtC0SelfHostMod_checkAcyclic
+
+theorem rtC0SelfHostMod_namesNodup : rtC0SelfHostMod.namesNodup :=
+  Runtime.Io.rtC0SelfHostMod_namesNodup
+
+theorem rtC0SelfHostMod_sysv_args_le_6 : ∀ f ∈ rtC0SelfHostMod.fns, f.as.length ≤ 6 :=
+  Runtime.Io.rtC0SelfHostMod_sysv_args_le_6
+
+theorem rtC0SelfHostMod_rtCalls_sigs_match :
+    (∀ entry ∈ rtCalls, entry ∈ rtC0SelfHostMod.fns.map Fn.sig) ∧
+    (∀ entry ∈ sh3RtCalls, entry ∈ rtC0SelfHostMod.fns.map Fn.sig) ∧
+    (∀ entry ∈ sh4RtCalls, entry ∈ rtC0SelfHostMod.fns.map Fn.sig) :=
+  Runtime.Io.rtC0SelfHostMod_rtCalls_sigs_match
 
 end
 
