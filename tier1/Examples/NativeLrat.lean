@@ -13,11 +13,11 @@ public meta import Tier1.Host.None
 public meta import Tier1.PostKit
 
 /-!
-# End-to-End Mechanism-Agnostic LRAT Execution Showcase (`LratDemo`)
+# End-to-End Mechanism-Agnostic LRAT Execution Showcase (`Examples.NativeLrat`)
 
 Arch-free Binary LRAT (`RUP + RAT + deletion`) tactic (`native_lrat_unsat`), audit helper
 (`auditLratDemo`), and `Tier1.Host.None` (`.interp`) showcase theorems (`rup_del_unsat`,
-`non_rup_rat_bytes_unsat`, `nvRatCnf_unsat_attested`), consolidated into `tier1/`.
+`non_rup_rat_bytes_unsat`, `nvRatCnf_unsat_attested`), consolidated into `tier1/Examples/`.
 Native JIT showcases live in `Examples.NativeLratX64` and `Examples.NativeLratArm64`.
 -/
 
@@ -39,15 +39,15 @@ public meta section
 
 partial def evalUInt8List (e : Expr) : MetaM (List UInt8) := do
   let rec go (cur : Expr) : MetaM (List UInt8) := do
-    if cur.isAppOfArity ``List.nil 1 then
-      return []
-    if cur.isAppOfArity ``List.cons 3 then
-      let bNat ← Meta.reduce (mkApp (mkConst ``UInt8.toNat) (cur.getArg! 1))
+    match_expr cur.consumeMData with
+    | List.nil _ => return []
+    | List.cons _ hd tl =>
+      let bNat ← Meta.reduce (mkApp (mkConst ``UInt8.toNat) hd)
       let some n := bNat.rawNatLit?
         | throwError "evalUInt8List: expected concrete UInt8 byte, got {bNat}"
-      let rest ← go (cur.getArg! 2)
+      let rest ← go tl
       return UInt8.ofNat n :: rest
-    throwError "evalUInt8List: expected List UInt8 constructor, got {cur}"
+    | _ => throwError "evalUInt8List: expected List UInt8 constructor, got {cur}"
   go (← Meta.reduce e)
 
 def runExecLrat (workLen : Nat) (cnfBytes prfBytes : ByteArray) :

@@ -2,6 +2,8 @@
 
 This directory holds Tier-1 (`TIER1_ATTEST_OBS`) theorem manifests audited by
 [`scripts/AuditAxioms.lean`](../../AuditAxioms.lean) in opt-in `--allow-attest-obs` mode.
+See [`docs/two_tier_policy.md`](../../../docs/two_tier_policy.md) for the complete two-tier
+architecture, concentric non-circularity invariants, TCB caps, and package topology.
 
 ## Two-Tier Axiom Policy
 

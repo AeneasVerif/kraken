@@ -1,6 +1,6 @@
 # Native Binary LRAT Proof Checker Showcase (`examples/native_lrat`)
 
-Consolidated into the unified `tier1/` workspace ([LratDemo.lean](LratDemo.lean),
+Consolidated into the unified `tier1/` workspace ([NativeLrat.lean](../../tier1/Examples/NativeLrat.lean),
 [NativeLratX64.lean](../../tier1/Examples/NativeLratX64.lean),
 [NativeLratArm64.lean](../../tier1/Examples/NativeLratArm64.lean)):
 
@@ -14,10 +14,11 @@ Consolidated into the unified `tier1/` workspace ([LratDemo.lean](LratDemo.lean)
 ## Build & Run
 
 ```bash
-(cd tier1 && lake build --wfail LratDemo NativeExamplesX64)
+(cd tier1 && lake build --wfail NativeLrat NativeExamplesX64)
 (cd tier1 && lake lean Examples/NativeLratX64.lean)
-(cd tier1 && lake lean ../examples/native_lrat/LratDemo.lean)  # zero-ISA .interp fallback
+(cd tier1 && lake lean Examples/NativeLrat.lean)  # zero-ISA .interp fallback
 ```
 
 Also exercised across native, `.interp`, W^X fallback, 64 KiB page check, and `host/none` in
-`scripts/native_ci.sh`.
+`scripts/native_ci.sh`. See [docs/two_tier_policy.md](../../docs/two_tier_policy.md) for the
+two-tier non-circularity policy.

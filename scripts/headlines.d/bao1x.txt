@@ -293,6 +293,23 @@ LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_sound
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_valid
 LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_parse
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.miterEquiv_of_chunkCecFdPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.quartzComb_eq_elabNetlist_of_cecFdPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.silicon_traceEquiv_of_attested_shards
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore CecCore.quartzSeq_bvTraceEquiv_elabNetlist_of_trim_cover
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge AriscaBridge.aigPair_evalComb_eq_of_ariscaWasmPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge AriscaBridge.mulStage1_uncond_equiv_of_lanes_and_shell
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge AriscaBridge.mulStage1_evalComb_congr_of_lanes_and_shell
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.baochip1x_silicon_correctness
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.trimWitnessOk_of_runExecPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.maskCoverOk_of_runExecPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.mulCutPost_of_runExecPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.tgt_evalLit_eq_of_mulCutPosts
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.baochip1x_silicon_correctness_native_layer4
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.baochip1x_silicon_correctness_native_layer4_live
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.checkElabAigWire_of_runExecPost
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core Layer4Core.miterEquiv_of_cecRunExecPost
 # Turnkey silicon-level 2-trace security noninterference & 1-trace SoC datasheet theorems
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.transfer_state_inv_silicon
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_two_trace_atpg_noninterference

@@ -12,7 +12,7 @@ defaultTargets = [
   "Tier1TestX64",
   "SundanceTactic",
   "NativeExamplesCore",
-  "LratDemo",
+  "NativeLrat",
   "NativeExamplesX64",
   "PolyDenote",
   "Bao1xNetlistCore",
@@ -128,6 +128,7 @@ globs = ["SundanceTacticTest.+"]
 name = "NativeExamplesCore"
 roots = [
   "Examples.NativeCollatz",
+  "Examples.NativeLrat",
   "Examples.NativeLimbs",
   "Examples.NativeCec.FastBvMiter",
   "Examples.NativeCec.CecCore",
@@ -141,9 +142,12 @@ name = "NativeCecInterpDemo"
 roots = ["Examples.NativeCec.NativeCecInterpDemo"]
 
 [[lean_lib]]
-name = "LratDemo"
-srcDir = "../examples/native_lrat"
-roots = ["LratDemo"]
+name = "NativeLrat"
+roots = ["Examples.NativeLrat"]
+
+[[lean_lib]]
+name = "NativeLimbs"
+roots = ["Examples.NativeLimbs"]
 
 [[lean_lib]]
 name = "NativeExamplesX64"
