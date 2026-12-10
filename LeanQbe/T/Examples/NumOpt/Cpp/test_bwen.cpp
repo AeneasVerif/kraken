@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "bwen_solver.h"
+#include "bwen_verified_solver.h"
 
 namespace {
 
@@ -920,6 +921,149 @@ void test_hostile_certificates_rejected() {
   }
 }
 
+void test_proposal_only_and_verified_stage2() {
+  /* 1. Tier-1 LASSO: Stage-1 BWEN_FLAG_PROPOSAL_ONLY -> Stage-2 verified 0-cycle */
+  TestProb tp;
+  tp.init_basic(120, 300, 3101ULL, 0.6);
+  f64 lmax = tp.max_xty();
+  tp.lam_pos.assign(tp.p, 0.15 * lmax);
+  tp.lam_neg.assign(tp.p, 0.15 * lmax);
+
+  std::vector<u8> pbuf = tp.pack_bytes();
+  std::vector<u8> aux(24ULL, 0u);
+  bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+  bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(aux.data(), 16ULL, BWEN_FLAG_PROPOSAL_ONLY | 5ULL);
+
+  u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 rc1 = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                       aux.data(), aux.size(),
+                                       work.data(), work.size());
+  EXPECT(rc1 == 1ULL, "proposal-only Stage-1 rc == 1");
+  EXPECT(bwen_rd_u64(work.data(), 0ULL) == 1ULL, "proposal-only header status == 1");
+  EXPECT(bwen_rd_u64(work.data(), 40ULL) == 0ULL, "proposal-only skips cert_screen");
+  EXPECT(bwen_rd_f64(work.data(), 24ULL) <= 1e-10, "proposal-only gap <= tol");
+
+  /* Feed Stage-1 (beta, theta) into closed Stage-2 verified solver (warm_start == 2u) */
+  std::vector<u8> vaux(24ULL + (tp.p + tp.n) * 8ULL, 0u);
+  bwen_wr_f64(vaux.data(), 0ULL, 1e-10);
+  bwen_wr_u64(vaux.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(vaux.data(), 16ULL, 0ULL);
+  std::memcpy(vaux.data() + 24ULL, work.data() + BWEN_OUT_HDR_BYTES,
+              (tp.p + tp.n) * 8ULL);
+  std::vector<u8> vwork(bwen_vsolv_work_bytes(tp.n, tp.p, tp.n_groups), 0u);
+  u64 rc2 = bwen_vsolv_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                             vaux.data(), vaux.size(),
+                                             vwork.data(), vwork.size());
+  EXPECT(rc2 == 1ULL, "Stage-2 verified solver certified proposal");
+  EXPECT(bwen_rd_u64(vwork.data(), 32ULL) == 0ULL, "Stage-2 certified in 0 cycles");
+  EXPECT(bwen_rd_f64(vwork.data(), 24ULL) <= 1e-10, "Stage-2 cert gap <= tol");
+}
+
+void test_persistent_gram_and_cov_aa() {
+  /* Case A: abalone-like n >> p (512 x 48, correlated) */
+  {
+    TestProb tp;
+    tp.init_basic(512, 48, 3201ULL, 0.85);
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.02 * lmax);
+    tp.lam_neg.assign(tp.p, 0.02 * lmax);
+    SolveOut out = run_solve(tp, 1e-10, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10,
+           "persistent Gram 512x48 certified");
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+           "persistent Gram 512x48 independent check");
+  }
+  /* Case B: lowered n >= 64 gate (96 x 32, correlated) */
+  {
+    TestProb tp;
+    tp.init_basic(96, 32, 3202ULL, 0.80);
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.05 * lmax);
+    tp.lam_neg.assign(tp.p, 0.05 * lmax);
+    SolveOut out = run_solve(tp, 1e-10, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10,
+           "persistent Gram 96x32 certified");
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+           "persistent Gram 96x32 independent check");
+  }
+}
+
+void test_lazy_group_gram_sgl() {
+  TestProb gp;
+  gp.init_basic(200, 200, 3301ULL, 0.4);
+  f64 lmax = gp.max_xty();
+  gp.n_groups = 40ULL;
+  gp.group_ptr.resize(41ULL);
+  for (u64 g = 0ULL; g <= 40ULL; ++g) { gp.group_ptr[g] = (u32)(g * 5ULL); }
+  gp.group_kind.assign(40ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(40ULL, 0.25 * lmax);
+  gp.lam_pos.assign(gp.p, 0.08 * lmax);
+  gp.lam_neg.assign(gp.p, 0.08 * lmax);
+
+  SolveOut fast_out = run_solve(gp, 1e-10, 8000ULL, 5u, true);
+  SolveOut mono_out = run_solve(gp, 1e-10, 8000ULL, 0u, true);
+  EXPECT(fast_out.status == 1ULL && fast_out.gap_hi <= 1e-10,
+         "lazy group Gram SGL fast certified");
+  EXPECT(mono_out.status == 1ULL && mono_out.gap_hi <= 1e-10,
+         "lazy group Gram SGL mono certified");
+  f64 max_diff = 0.0;
+  for (u64 j = 0ULL; j < gp.p; ++j) {
+    f64 d = std::fabs(fast_out.beta[j] - mono_out.beta[j]);
+    if (d > max_diff) { max_diff = d; }
+  }
+  EXPECT(max_diff < 1e-4, "lazy group Gram SGL agrees with monotone solution");
+}
+
+void test_regularization_path_bytes() {
+  TestProb tp;
+  tp.init_basic(120, 300, 3401ULL, 0.6);
+  f64 lmax = tp.max_xty();
+  tp.lam_pos.assign(tp.p, lmax);
+  tp.lam_neg.assign(tp.p, lmax);
+
+  const f64 scales[6] = {0.80, 0.50, 0.30, 0.15, 0.08, 0.04};
+  const u64 n_lams = 6ULL;
+  std::vector<u8> pbuf = tp.pack_bytes();
+  std::vector<u8> path_buf(32ULL + n_lams * 8ULL, 0u);
+  bwen_wr_f64(path_buf.data(), 0ULL, 1e-10);
+  bwen_wr_u64(path_buf.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(path_buf.data(), 16ULL, 5ULL);
+  bwen_wr_u64(path_buf.data(), 24ULL, n_lams);
+  for (u64 t = 0ULL; t < n_lams; ++t) {
+    bwen_wr_f64(path_buf.data(), 32ULL + t * 8ULL, scales[t]);
+  }
+
+  u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, n_lams);
+  EXPECT(pwlen > 0ULL, "bwen_path_work_bytes > 0");
+  std::vector<u8> work(pwlen, 0u);
+  u64 n_cert = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                     path_buf.data(), path_buf.size(),
+                                     work.data(), work.size());
+  EXPECT(n_cert == n_lams, "all 6 path points certified");
+
+  u64 rec_bytes = BWEN_OUT_HDR_BYTES + tp.p * 8ULL;
+  for (u64 t = 0ULL; t < n_lams; ++t) {
+    const u8 *rec = work.data() + t * rec_bytes;
+    EXPECT(bwen_rd_u64(rec, 0ULL) == 1ULL, "path point status == 1");
+    EXPECT(bwen_rd_f64(rec, 24ULL) <= 1e-10, "path point gap_hi <= tol");
+    TestProb pt = tp;
+    pt.lam_pos.assign(pt.p, lmax * scales[t]);
+    pt.lam_neg.assign(pt.p, lmax * scales[t]);
+    std::vector<f64> bt(pt.p);
+    std::memcpy(bt.data(), rec + BWEN_OUT_HDR_BYTES, pt.p * 8ULL);
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(pt, bt, nullptr, 1e-10, &gap, &err) == 1ULL,
+           "path point beta independently certified (flags=0)");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -937,6 +1081,10 @@ int main() {
   RUN_TEST(test_correlated_rank_deficient_p_gt_n);
   RUN_TEST(test_edge_cases_and_warm_start);
   RUN_TEST(test_hostile_certificates_rejected);
+  RUN_TEST(test_proposal_only_and_verified_stage2);
+  RUN_TEST(test_persistent_gram_and_cov_aa);
+  RUN_TEST(test_lazy_group_gram_sgl);
+  RUN_TEST(test_regularization_path_bytes);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

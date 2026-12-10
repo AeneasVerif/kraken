@@ -6,9 +6,10 @@ module
 
 import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
+import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 import LeanQbe.T.Examples.NumOpt.Src.Checker
-import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 import LeanQbe.T.Examples.NumOpt.Src.Solver
+import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 import Bench.NumOpt.Cases
 import Common.ExecJit
 import Common.MetaBench
@@ -37,6 +38,7 @@ set_option autoImplicit false
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 open LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
+open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 open Common.ExecJit Common.MetaBench
 open Bench.NumOpt.Cases
 
@@ -57,6 +59,7 @@ private structure CliOpts where
   certBetaPath? : Option String := none
   bwn1Tol : Float := 1e-10
   bwn1MaxIters : UInt64 := 10000
+  dumpStage1Path? : Option String := none
   deriving Inhabited
 
 private def parseSciFloat (raw : String) : IO Float := do
@@ -118,6 +121,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with bwn1Dir? := some d }; rest := tl
     | "--filter" :: sub :: tl =>
       opts := { opts with bwn1Filter? := some sub }; rest := tl
+    | "--dump-stage1" :: outPath :: tl =>
+      opts := { opts with dumpStage1Path? := some outPath }; rest := tl
     | "--cert-beta" :: f :: tl =>
       opts := { opts with certBetaPath? := some f }; rest := tl
     | "--tol" :: tStr :: tl =>
@@ -406,17 +411,27 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let s1Abi := NativeAbi.buf2Out c.solverWorkBytes c.solverOutSliceBytes
     let s2Abi := NativeAbi.buf2Out c.vsolvWorkBytes 64
     let chkAbi := NativeAbi.buf2Out c.checkWorkBytes 64
+    let s1Aux :=
+      if opts.mode == "solve" then pc.auxBA
+      else encodeBwenAuxBytes c.tol c.maxIters c.andersonM (proposalOnly := true)
+    let (s1Rc, s1Work, _, _) ← runProgOnce s1Jit "bwen_solve_and_check_bytes" s1Abi
+      #[pc.probBA, s1Aux]
+    unless s1Rc == 1 do
+      throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={s1Rc})")
+    let warm2Aux :=
+      if opts.mode == "solve" then pc.warm2AuxBA
+      else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p s1Work
     let s1Ms ← measureProgBestMs s1Jit "bwen_solve_and_check_bytes" s1Abi
-      #[pc.probBA, pc.auxBA] reps 1 1
+      #[pc.probBA, s1Aux] reps 1 1
     let (s2Rc, _, s2Hdr, _) ← runProgOnce vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi
-      #[pc.probBA, pc.warm2AuxBA]
+      #[pc.probBA, warm2Aux]
     unless s2Rc == 1 && s2Hdr.status == 1 do
       throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={s2Rc})")
     unless s2Hdr.itersOrErr == 0 do
       throw (IO.userError
         s!"Table 2 {c.id}: expected 0-cycle Stage-2 warm_start=2u, got iters={s2Hdr.itersOrErr}")
     let s2Ms ← measureProgBestMs vsolvJit "bwen_vsolv_solve_and_check_bytes" s2Abi
-      #[pc.probBA, pc.warm2AuxBA] (max 3 reps) 1 1
+      #[pc.probBA, warm2Aux] (max 3 reps) 1 1
     let chkMs ← measureProgBestMs chkJit "bwen_check_bytes" chkAbi
       #[pc.probBA, pc.certBA] (max 3 reps) 1 1
     let totMs := s1Ms + s2Ms
@@ -564,7 +579,7 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
     let n := (Bench.NumOpt.Cases.readU64LE probBA 16).toNat
     let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
     let ng := (Bench.NumOpt.Cases.readU64LE probBA 32).toNat
-    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5 (proposalOnly := true)
     let sw := bwenSolverWorkBytes n p ng 5
     let outSlice := bwenOutHdrBytes + (p + n) * 8
     let s1Abi := NativeAbi.buf2Out sw outSlice
@@ -657,14 +672,98 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
   summary := summary.push s!"poison_warmstart_rollback(rc=1,iters={recHdr.itersOrErr})"
   IO.println s!"Adversarial sanity checks: OK [{String.intercalate ", " summary.toList}]"
 
+private def stage1HexChar (n : UInt8) : Char :=
+  let d := n.toNat
+  if d < 10 then Char.ofNat (48 + d) else Char.ofNat (87 + d)
+
+private def dumpStage1ImgFile (outPath : String) : IO Unit := do
+  let (s1Img, _, _, s1Jit) ←
+    loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
+      "bwen_solve_and_check_bytes"
+  let bs := s1Img.text
+  let mut lines : Array String := #[
+    "/-",
+    "Copyright (c) 2026 LeanQbe Contributors. All rights reserved.",
+    "Released under Apache 2.0 license as described in the file LICENSE.",
+    "-/",
+    "module",
+    "",
+    "public import LeanQbe.T.Native.Spec",
+    "",
+    "/-!",
+    "# Pre-Compiled x86-64 `CodeImage` for Untrusted Stage-1 Solver (`bwenStage1Img`)",
+    "",
+    s!"Generated natively by `numopt_bench --dump-stage1` ({bs.size} B, " ++
+      s!"{s1Img.entries.length} entries).",
+    "-/",
+    "",
+    "set_option autoImplicit false",
+    "",
+    "namespace LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img",
+    "",
+    "open LeanQbe.T.Native",
+    "",
+    "private def hexNib (c : UInt8) : UInt8 :=",
+    "  if c >= 48 && c <= 57 then c - 48",
+    "  else if c >= 97 && c <= 102 then c - 87",
+    "  else if c >= 65 && c <= 70 then c - 55",
+    "  else 0",
+    "",
+    "private def decodeHex (chunks : Array String) : ByteArray := Id.run do",
+    "  let mut total := 0",
+    "  for s in chunks do total := total + s.utf8ByteSize / 2",
+    "  let mut out := ByteArray.emptyWithCapacity total",
+    "  for s in chunks do",
+    "    let bs := s.toUTF8",
+    "    let mut i := 0",
+    "    while i + 1 < bs.size do",
+    "      let hi := hexNib (bs.get! i)",
+    "      let lo := hexNib (bs.get! (i + 1))",
+    "      out := out.push ((hi <<< 4) ||| lo)",
+    "      i := i + 2",
+    "  return out",
+    "",
+    "private def textChunks : Array String := #["
+  ]
+  let mut off := 0
+  while off < bs.size do
+    let stop := min bs.size (off + 44)
+    let mut row := "  \""
+    let mut j := off
+    while j < stop do
+      let b := bs.get! j
+      row := row.push (stage1HexChar (b >>> 4)) |>.push (stage1HexChar (b &&& (0x0F : UInt8)))
+      j := j + 1
+    row := row ++ if stop < bs.size then "\"," else "\""
+    lines := lines.push row
+    off := stop
+  lines := lines.push "]"
+  lines := lines.push ""
+  lines := lines.push "public def bwenStage1Img : CodeImage :="
+  lines := lines.push "  { arch := .x86_64"
+  lines := lines.push "    text := decodeHex textChunks"
+  lines := lines.push "    entries := ["
+  let entriesArr := s1Img.entries.toArray
+  for idx in [:entriesArr.size] do
+    let (nm, eOff) := entriesArr[idx]!
+    let sep := if idx + 1 < entriesArr.size then "," else ""
+    lines := lines.push s!"      (\"{nm}\", {eOff}){sep}"
+  lines := lines.push "    ] }"
+  lines := lines.push ""
+  lines := lines.push "end LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img"
+  IO.FS.writeFile outPath (String.intercalate "\n" lines.toList ++ "\n")
+  IO.println s!"Dumped Stage1Img ({bs.size} B, compile {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms) -> {outPath}"
+
 public def main (args : List String) : IO UInt32 := do
   let opts ← parseCliOpts args
+  if let some outPath := opts.dumpStage1Path? then
+    dumpStage1ImgFile outPath
+    return 0
   let (_chkCode, _, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
   let (_vsolvCode, _, vsolvJit) ←
     loadX64CodeImage bwenVerifiedSolverImg "bwen_vsolv_solve_and_check_bytes"
-  let (s1Img, _s1Code, _, s1Jit) ←
-    loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
-      "bwen_solve_and_check_bytes"
+  let s1Img := bwenStage1Img
+  let (_s1Code, _, s1Jit) ← loadX64CodeImage s1Img "bwen_solve_and_check_bytes"
   let bwn1Paths ← collectBwn1Paths opts
   let chkInterp? ←
     if opts.enableInterp && bwn1Paths.isEmpty && (opts.mode == "all" || opts.mode == "check") then
@@ -686,8 +785,8 @@ public def main (args : List String) : IO UInt32 := do
     s!"{bwenCheckerImg.text.size} B, load {fmtMs (chkJit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- Closed Verified Solver (`bwenVerifiedSolverImg`, 47 fns): " ++
     s!"{bwenVerifiedSolverImg.text.size} B, load {fmtMs (vsolvJit.initNs.toFloat / 1e6)} ms")
-  IO.println (s!"- Stage-1 Celer v2 JIT (`bwenSolverMod`): " ++
-    s!"{s1Img.text.size} B, compile+load {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms")
+  IO.println (s!"- Stage-1 Celer v2 JIT (`bwenStage1Img`): " ++
+    s!"{s1Img.text.size} B, load {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, vsolv={vsIvMs} ms " ++
     "(FastInterp=UNSUPPORTED(f64))")
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"

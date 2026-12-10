@@ -40,6 +40,10 @@ def bwenErrPrimalInfeas : UInt64 := 2
 def bwenErrGapAboveTol : UInt64 := 6
 
 def bwenAaMaxM : Nat := 5
+def bwenAaMaxWs : Nat := 1024
+def bwenCovMaxCap : Nat := 192
+def bwenFlagNoScreen : UInt64 := 0x100
+def bwenFlagProposalOnly : UInt64 := 0x200
 
 def f64PosInf : Float := Float.ofBits 0x7FF0000000000000
 def f64NegInf : Float := Float.ofBits 0xFFF0000000000000
@@ -79,10 +83,11 @@ def bwenSolverWorkBytes (n p nGroups andersonM : Nat) : Nat :=
     else
       let stdExtra := (2 * (mm + 1) * p + mm * mm + 2 * mm) * 8
       if n > p then
-        let capD := min p 512
-        let covWords := 96 * 96 + 96
+        let capD := min p bwenAaMaxWs
+        let cc := min bwenCovMaxCap (min p (n / 2))
+        let covBytes := (cc * cc + 3 * cc + p) * 8 + align8 (p * 4)
         let aaWords := (2 * (mm + 1) + 2) * capD
-        let nExtra := (3 * p + 35 + 7 * n + covWords + aaWords) * 8
+        let nExtra := (3 * p + 35 + 7 * n + aaWords) * 8 + covBytes
         core + max stdExtra nExtra
       else
         core + stdExtra
@@ -369,15 +374,17 @@ Matches `bwen_solver.h`: `[0..8) tol`, `[8..16) max_iters`, `[16..24) flags_and_
 optional `[24..24+8*p) warm_beta`. -/
 def encodeBwenAuxBytes (tol : Float) (maxIters : UInt64 := 5000) (andersonM : UInt32 := 5)
     (enableScreen : Bool := true) (checkFreq : UInt32 := 0)
-    (warmBeta? : Option (Array Float) := none) : ByteArray := Id.run do
+    (warmBeta? : Option (Array Float) := none) (proposalOnly : Bool := false) :
+    ByteArray := Id.run do
   let extra := match warmBeta? with | some wb => wb.size * 8 | none => 0
   let mut buf := ByteArray.emptyWithCapacity (24 + extra)
   let mField : UInt64 := andersonM.toUInt64 &&& 0xFF
-  let screenBit : UInt64 := if enableScreen then 0 else 0x100
+  let screenBit : UInt64 := if enableScreen then 0 else bwenFlagNoScreen
+  let propBit : UInt64 := if proposalOnly then bwenFlagProposalOnly else 0
   let freqField : UInt64 := (checkFreq.toUInt64 &&& 0xFFFF) <<< 16
   buf := pushF64LE buf tol
   buf := pushU64LE buf maxIters
-  buf := pushU64LE buf (mField ||| screenBit ||| freqField)
+  buf := pushU64LE buf (mField ||| screenBit ||| propBit ||| freqField)
   if let some wb := warmBeta? then
     buf := pushF64ArrayLE buf wb
   return buf
