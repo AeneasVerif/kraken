@@ -18,6 +18,14 @@ namespace LeanQbe.T.Notation
 
 open Lean Elab Command Term Meta
 
+/-- Indirect-call statement syntax (`call_table ⟨tbl⟩[%idx](args)`). -/
+syntax (priority := high) tqbe_opt_param,+ " =" noWs tqbe_ty &"call_table" ppSpace "⟨" term "⟩"
+    "[" tqbe_arg "]" "(" tqbe_arg,* ")" : tqbe_stmt
+syntax (priority := high) tqbe_opt_param,+ " = " &"call_table" ppSpace "⟨" term "⟩"
+    "[" tqbe_arg "]" "(" tqbe_arg,* ")" : tqbe_stmt
+syntax (priority := high) &"call_table" ppSpace "⟨" term "⟩"
+    "[" tqbe_arg "]" "(" tqbe_arg,* ")" : tqbe_stmt
+
 /-! ## Statement, group, and control-flow sugar elaboration -/
 
 meta def contTy (ctx : Ctx) : List Lean.Expr → Lean.Expr
@@ -389,6 +397,31 @@ meta partial def elabStmts (ctx : Ctx) : List (TSyntax `tqbe_stmt) → TermElabM
       let lam ← withTupleVars ctx resBinders fun ctx' => elabStmts ctx' rest
       return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
         #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam]
+    | `(tqbe_stmt| $xs:tqbe_opt_param,* =$k:tqbe_ty call_table ⟨$tbl:term⟩[$idx]($as,*)) => do
+      let lhs ← parseLhsBinders xs.getElems
+      let kt ← elabTy k
+      let resBinders ← resolveCallResultTys s lhs (some kt)
+      let tblExpr ← elabTermEnsuringType tbl (some (Lean.mkConst ``LeanQbe.T.CallTable))
+      let (idxArg, _) ← elabArg ctx (some i32TyExpr) idx
+      let (argTys, argsTup) ← elabArgListOpen ctx as.getElems
+      let bs := resBinders.map (·.2)
+      let asExpr := listLit tyConst argTys
+      let bsExpr := listLit tyConst bs
+      let lam ← withTupleVars ctx resBinders fun ctx' => elabStmts ctx' rest
+      return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callTable)
+        #[ctx.V, ctx.L, ctx.rsExpr, tblExpr, asExpr, bsExpr, idxArg, argsTup, lam]
+    | `(tqbe_stmt| $xs:tqbe_opt_param,* = call_table ⟨$tbl:term⟩[$idx]($as,*)) => do
+      let lhs ← parseLhsBinders xs.getElems
+      let resBinders ← resolveCallResultTys s lhs none
+      let tblExpr ← elabTermEnsuringType tbl (some (Lean.mkConst ``LeanQbe.T.CallTable))
+      let (idxArg, _) ← elabArg ctx (some i32TyExpr) idx
+      let (argTys, argsTup) ← elabArgListOpen ctx as.getElems
+      let bs := resBinders.map (·.2)
+      let asExpr := listLit tyConst argTys
+      let bsExpr := listLit tyConst bs
+      let lam ← withTupleVars ctx resBinders fun ctx' => elabStmts ctx' rest
+      return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callTable)
+        #[ctx.V, ctx.L, ctx.rsExpr, tblExpr, asExpr, bsExpr, idxArg, argsTup, lam]
     | `(tqbe_stmt| $xs:tqbe_opt_param,* =$k:tqbe_ty load $a:tqbe_arg) => do
       let lhs ← parseLhsBinders xs.getElems
       unless lhs.length == 1 do
@@ -446,6 +479,15 @@ meta partial def elabStmts (ctx : Ctx) : List (TSyntax `tqbe_stmt) → TermElabM
       let lam ← withTupleVars ctx [] fun ctx' => elabStmts ctx' rest
       return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
         #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam]
+    | `(tqbe_stmt| call_table ⟨$tbl:term⟩[$idx]($as,*)) => do
+      let tblExpr ← elabTermEnsuringType tbl (some (Lean.mkConst ``LeanQbe.T.CallTable))
+      let (idxArg, _) ← elabArg ctx (some i32TyExpr) idx
+      let (argTys, argsTup) ← elabArgListOpen ctx as.getElems
+      let asExpr := listLit tyConst argTys
+      let bsExpr := listLit tyConst []
+      let lam ← withTupleVars ctx [] fun ctx' => elabStmts ctx' rest
+      return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callTable)
+        #[ctx.V, ctx.L, ctx.rsExpr, tblExpr, asExpr, bsExpr, idxArg, argsTup, lam]
     | `(tqbe_stmt| check $c:tqbe_arg else $tgt:tqbe_target) => do
       let (cArg, _) ← elabArg ctx (some boolTyExpr) c
       let tExpr ← elabStmts ctx rest

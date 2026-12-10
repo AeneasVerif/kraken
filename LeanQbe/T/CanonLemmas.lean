@@ -402,6 +402,13 @@ theorem canon_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [hargs.cnout_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshCanonVals _ r b) r hD (b + _) (hG.freshCanonVals r b) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD b hG m hw
+    dsimp only [wp, canon] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.cnout_val hG, hargs.cnout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshCanonVals _ r b) r hD (b + _) (hG.freshCanonVals r b) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hD b hG m hw
     dsimp only [wp, canon] at hw ⊢
@@ -757,6 +764,10 @@ theorem canon_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   | call f hargs _ ih =>
     intro G' hG b
     exact .call f (TRel.cnout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshCanonVals xs₁ xs₂ b) (b + _)
+  | callTable tbl hidx hargs _ ih =>
+    intro G' hG b
+    exact .callTable tbl (hidx.cnout hG) (TRel.cnout hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshCanonVals xs₁ xs₂ b) (b + _)
   | jnz hc _ _ iht ihe =>
     intro G' hG b

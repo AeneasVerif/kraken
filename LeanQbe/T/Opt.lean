@@ -61,7 +61,7 @@ def Func.opt {as rs : List Ty} (f : Func as rs) : Func as rs :=
 mutual
 /-- Count jumps targeting de Bruijn label index `d` inside a `TFlat` AST. -/
 def tflatJumps {rs : List Ty} (d : Nat) : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatJumps d k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => tflatJumps d k
   | .jnz _ t e => tflatJumps d t + tflatJumps d e
   | .jump j _ => if j == d then 1 else 0
   | .ret _ | .exit _ _ | .hlt => 0
@@ -77,7 +77,7 @@ end
 mutual
 /-- Node count of a `TFlat` AST (linear `O(N)` proxy for `exprSizeJ`). -/
 def tflatSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + tflatSize k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => 1 + tflatSize k
   | .jnz _ t e => 1 + tflatSize t + tflatSize e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
   | .group bodies k => 1 + tblocksSize bodies + tflatSize k
@@ -91,7 +91,7 @@ end
 mutual
 /-- Count self-jumping single-block loops inside a `TFlat` AST. -/
 def tflatLoops {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatLoops k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => tflatLoops k
   | .jnz _ t e => tflatLoops t + tflatLoops e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := [_]) (.cons b .nil) k =>
@@ -227,7 +227,7 @@ end OptConfig
 
 /-- True iff `tf` contains any `.group` node (`false` on loop-free flat leaf functions). -/
 def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasAnyGroup k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasAnyGroup k
   | .jnz _ t e => hasAnyGroup t || hasAnyGroup e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group .. => true
@@ -237,7 +237,7 @@ mutual
 acyclic single-block join group with `0` uses, tail-jump continuation, or single-use splice, or
 a nested candidate inside a multi-block group). -/
 def hasSimpGroup {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasSimpGroup k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasSimpGroup k
   | .jnz _ t e => hasSimpGroup t || hasSimpGroup e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group (sig := []) .nil _ => true
@@ -280,7 +280,7 @@ def Func.peelFast {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) : Func
 mutual
 /-- Count `.ret` sites inside a `TFlat` AST. -/
 def tflatRets {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatRets k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => tflatRets k
   | .jnz _ t e => tflatRets t + tflatRets e
   | .jump _ _ | .exit _ _ | .hlt => 0
   | .ret _ => 1
@@ -322,7 +322,8 @@ mutual
 /-- Collect occurrence counts of all-immediate `.ret` tuples inside a `TFlat` AST. -/
 def collectRetConsts {rs : List Ty} :
     TFlat rs → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
-  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
+  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc
+  | .callTable _ _ _ _ k, acc =>
     collectRetConsts k acc
   | .jnz _ t e, acc => collectRetConsts e (collectRetConsts t acc)
   | .jump _ _, acc | .exit _ _, acc | .hlt, acc => acc
@@ -377,6 +378,7 @@ def TFlat.mergeRetsAux (baseIdx : Nat) {rs : List Ty} (consts : List (Tup Val rs
   | .load t a k => .load t a (k.mergeRetsAux baseIdx consts)
   | .store v a k => .store v a (k.mergeRetsAux baseIdx consts)
   | .call f bs args k => .call f bs args (k.mergeRetsAux baseIdx consts)
+  | .callTable tbl bs idx args k => .callTable tbl bs idx args (k.mergeRetsAux baseIdx consts)
   | .jnz c t e => .jnz c (t.mergeRetsAux baseIdx consts) (e.mergeRetsAux baseIdx consts)
   | .jump j args => .jump j args
   | .ret vs =>

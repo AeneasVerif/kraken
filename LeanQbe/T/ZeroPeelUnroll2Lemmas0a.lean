@@ -158,7 +158,8 @@ public theorem wfCheck_stripJnzTrue {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzTrue k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.1.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h | .jump _ _, _, _, h
+  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 public theorem wfCheck_stripJnzFalse {rs : List Ty} :
     ∀ (tf : TFlat rs) (G : List Ty) (D : List (List Ty)),
@@ -168,7 +169,8 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
     exact ⟨h.1, wfCheck_stripJnzFalse k _ D h.2⟩
   | .jnz _ _ _, _, _, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h; exact h.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h | .jump _ _, _, _, h
+  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .jump _ _, _, _, h
   | .ret _, _, _, h | .exit _ _, _, _, h | .hlt, _, _, h | .group _ _, _, _, h => h
 
 /-! ## Section 2: `inlineJumpTarget2`, `mkUnrollChain2`, `mkDoWhileTail2` WF -/
@@ -189,6 +191,11 @@ public theorem inlineJumpTarget2_call {rs as : List Ty} (nb : TFlat rs) (t0 t1 :
     (tl d : Nat) (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
     inlineJumpTarget2 nb t0 t1 tl d (.call f bs args k) =
       .call f bs args (inlineJumpTarget2 nb t0 t1 tl (d + bs.length) k) := rfl
+public theorem inlineJumpTarget2_callTable {rs as : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
+    (tl d : Nat) (tbl : CallTable) (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    inlineJumpTarget2 nb t0 t1 tl d (.callTable tbl bs idx args k) =
+      .callTable tbl bs idx args (inlineJumpTarget2 nb t0 t1 tl (d + bs.length) k) := rfl
 public theorem inlineJumpTarget2_jnz {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
     (tl d : Nat) (c : Arg K .bool) (t e : TFlat rs) :
     inlineJumpTarget2 nb t0 t1 tl d (.jnz c t e) =
@@ -240,6 +247,13 @@ public theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 :
     exact ⟨h.1, wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k GLocal DLocal h.2⟩
   | .call _ bs _ k, GLocal, DLocal, h => by
     rw [inlineJumpTarget2_call]; rw [wfCheck_call_eq, Bool.and_eq_true] at h ⊢; refine ⟨h.1, ?_⟩
+    have hk := h.2; rw [pushTypes_append] at hk
+    have hRec := wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k (pushTypes bs GLocal)
+      DLocal hk
+    rw [pushTypes_length] at hRec; simpa [pushTypes_append, Nat.add_comm] using hRec
+  | .callTable _ bs _ _ k, GLocal, DLocal, h => by
+    rw [inlineJumpTarget2_callTable]
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h ⊢; refine ⟨h.1, ?_⟩
     have hk := h.2; rw [pushTypes_append] at hk
     have hRec := wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k (pushTypes bs GLocal)
       DLocal hk

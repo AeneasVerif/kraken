@@ -521,6 +521,27 @@ theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               (fun p hp => (List.mem_append.1 hp).elim (none_toOptArgTup_shape_zip r p) (hGs p))
               hDs (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
       | _ => simp [validateInline] at hval
+  | callTable tbl hidx hargs _ ih =>
+    intro G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hwf_s.rhs_callTable with ⟨idx_chk, args_chk, k_chk, rfl, hidx_s, hargs_s, hk_s⟩
+    cases budget with
+    | zero => cases p <;> simp [validateInline] at hval
+    | succ b =>
+      cases p with
+      | node1 pk =>
+        obtain ⟨ri, hri, hvali⟩ := hG.flattenArg hidx
+        obtain ⟨ra, hra, hvals⟩ := trel_toRealArgs?_flattenArgs_wp hG hargs
+        dsimp only [validateInline] at hval
+        cases hsub : validateInline b pk (k_chk (noneArgTup _)) with
+        | none => rw [hsub] at hval; simp at hval
+        | some n' =>
+          dsimp only [rewriteCTInline, wp]
+          rw [hri, hra]; dsimp only [wp]; rw [hvali, hvals]
+          exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
+            ih (toOptArgTup r) r (hk_s (noneArgTup _) (toOptArgTup r)) hsub
+              (fun p hp => (List.mem_append.1 hp).elim (none_toOptArgTup_shape_zip r p) (hGs p))
+              hDs (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
+      | _ => simp [validateInline] at hval
   | jnz hc _ _ iht ihe =>
     intro G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m hw3
     rcases hwf_s.rhs_jnz with ⟨c_chk, t_chk, e_chk', rfl, hc_s, ht_s, he_s⟩
@@ -1012,6 +1033,24 @@ theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           (fun p hp => (List.mem_append.1 hp).elim (toOptArgTup_shape_zip _ _ p) (hGs p)) hDs
           (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
     | _ => dsimp only [validateCTPlan] at hval; cases hval
+  | callTable tbl hidx hargs _ ih =>
+    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hwk.rhs_callTable with ⟨_, _, k_k, rfl, _, _, hk_k⟩
+    rcases hwf_s.rhs_callTable with ⟨_, _, k_s, rfl, _, _, hk_s⟩
+    cases plan with
+    | node1 pk =>
+      obtain ⟨ri, hri, hvali⟩ := hG.flattenArg hidx
+      obtain ⟨ra, hra, hvals⟩ := trel_toRealArgs?_flattenArgs_wp hG hargs
+      dsimp only [validateCTPlan] at hval
+      dsimp only [rewriteCTAux]
+      rw [hri, hra]; dsimp only [wp]; rw [hvali, hvals]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
+        ih (toOptArgTup r) r (hk_k (toOptArgTup (Tup.units _)) (toOptArgTup r))
+          (hk_s (toOptArgTup r) (toOptArgTup r)) pk hval
+          (fun p hp => (List.mem_append.1 hp).elim (toOptArgTup_shape_zip _ _ p) (hGk p)) hDk
+          (fun p hp => (List.mem_append.1 hp).elim (toOptArgTup_shape_zip _ _ p) (hGs p)) hDs
+          (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
+    | _ => dsimp only [validateCTPlan] at hval; cases hval
   | jnz hc _ _ iht ihe =>
     intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
     rcases hwk.rhs_jnz with ⟨c_k, t_k, e_k, rfl, hc_k, ht_k, he_k⟩
@@ -1284,6 +1323,14 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
       | none => trivial
       | some _ => exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
     | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro p hD ⟨hf, hc⟩
+    cases p with
+    | node1 pk =>
+      dsimp only [rewriteCTInline]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨hct, hce⟩
     cases p with
@@ -1528,6 +1575,14 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
       | none => trivial
       | some _ => exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
     | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro p hD ⟨hf, hc⟩
+    cases p with
+    | node1 pk =>
+      dsimp only [rewriteCTAux]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨hct, hce⟩
     cases p with
@@ -1628,6 +1683,11 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs _ with
     | none => trivial
     | some _ => exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callTable _ _ _ _ ih =>
+    intro nv nl vs ls ⟨hf, hc⟩
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
+      first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

@@ -114,7 +114,8 @@ namespace Licm
 mutual
 /-- Collect deduplicated local jump targets in `[shift, shift + m)`, shifted back to `[0, m)`. -/
 @[expose] def collectLocalJumps (shift m : Nat) {rs : List Ty} : TFlat rs → List Nat → List Nat
-  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
+  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc
+  | .callTable _ _ _ _ k, acc =>
     collectLocalJumps shift m k acc
   | .jnz _ t e, acc => collectLocalJumps shift m e (collectLocalJumps shift m t acc)
   | .jump j _, acc =>
@@ -150,7 +151,8 @@ def computeLoopMask {rs : List Ty} {sig : List (List Ty)} (bodies : TBlocks rs s
 mutual
 /-- True iff `tf` contains any `.jump` targeting a label in `mask` (shifted by `shift`). -/
 @[expose] def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasJumpInMask mask shift k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+    hasJumpInMask mask shift k
   | .jnz _ t e => hasJumpInMask mask shift t || hasJumpInMask mask shift e
   | .jump j _ => shift ≤ j && mask.contains (j - shift)
   | .ret _ | .exit _ _ | .hlt => false
@@ -213,6 +215,8 @@ mutual
   | .load _ a k, s => collectOuter (depth + 1) k (addOuterArg depth a s)
   | .store v a k, s => collectOuter depth k (addOuterArg depth v (addOuterArg depth a s))
   | .call _ (bs := bs) args k, s => collectOuter (depth + bs.length) k (addOuterArgs depth args s)
+  | .callTable _ (bs := bs) idx args k, s =>
+    collectOuter (depth + bs.length) k (addOuterArg depth idx (addOuterArgs depth args s))
   | .jnz c t e, s => collectOuter depth e (collectOuter depth t (addOuterArg depth c s))
   | .jump _ args, s => addOuterArgs depth args s
   | .ret vs, s => addOuterArgs depth vs s
@@ -248,7 +252,7 @@ suppressing `.let_` hoist flags on cold-branch comparisons (`jnzD ≥ 2`) when `
     let (rkReach, rk) := buildReachWith highPress jnzD mask k
     let skip := highPress && Nat.ble 2 jnzD && isColdSkipOp op.code
     (rkReach, .node1 (rkReach && !skip) rk)
-  | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
     let (rkReach, rk) := buildReachWith highPress jnzD mask k
     (rkReach, .node1 rkReach rk)
   | .jnz _ t e =>
@@ -385,6 +389,9 @@ backedge-reaching paths into `st.hoistsRev` (in reverse topological order). -/
   | .call _ bs _ k, st =>
     let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
     scanTFlat (pushNones bs.length senv) rk k st
+  | .callTable _ bs _ _ k, st =>
+    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
+    scanTFlat (pushNones bs.length senv) rk k st
   | .jnz _ t e, st =>
     let (rt1, rt2) := match rt with
       | .node2 _ rt1 rt2 => (rt1, rt2)
@@ -436,6 +443,8 @@ outer-loop hoists propagate cleanly into nested loops. -/
   | .load _ _ k => .node1 (analyzeTFlat (next + 1) (next :: env) tbl k)
   | .store _ _ k => .node1 (analyzeTFlat next env tbl k)
   | .call _ bs _ k =>
+    .node1 (analyzeTFlat (next + bs.length) (pushLevels bs.length next env) tbl k)
+  | .callTable _ bs _ _ k =>
     .node1 (analyzeTFlat (next + bs.length) (pushLevels bs.length next env) tbl k)
   | .jnz _ t e => .node2 (analyzeTFlat next env tbl t) (analyzeTFlat next env tbl e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => .leaf
@@ -546,6 +555,11 @@ replaces matching pure-total `.let_` bindings inside loops via `tbl`. -/
     .call f (tupGOut args) fun xs =>
       licmSweep (next + bs.length) (envInsertTup env next xs) tbl kPlan
         (k (freshGVals bs xs next))
+  | .callTable ctbl (bs := bs) idx args k =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    .callTable ctbl idx.gout (tupGOut args) fun xs =>
+      licmSweep (next + bs.length) (envInsertTup env next xs) tbl kPlan
+        (k (freshGVals bs xs next))
   | .jnz c t e =>
     let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
     .jnz c.gout (licmSweep next env tbl pt t) (licmSweep next env tbl pe e)
@@ -620,7 +634,8 @@ namespace Licm
 mutual
 /-- True iff `tf` contains no `.jump j` with `lo ≤ j ∧ j < hi`. -/
 @[expose] def noJumpInRange (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => noJumpInRange lo hi k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+    noJumpInRange lo hi k
   | .jnz _ t e => noJumpInRange lo hi t && noJumpInRange lo hi e
   | .jump j _ => !(Nat.ble lo j && Nat.blt j hi)
   | .ret _ | .exit _ _ | .hlt => true
@@ -639,7 +654,7 @@ mutual
 /-- True iff no `.store` or `.call` in `tf` can reach a `.jump j` with `lo ≤ j ∧ j < hi`. -/
 @[expose] def memCleanReaches (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k => memCleanReaches lo hi k
-  | .store _ _ k | .call _ _ _ k => noJumpInRange lo hi k
+  | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => noJumpInRange lo hi k
   | .jnz _ t e => memCleanReaches lo hi t && memCleanReaches lo hi e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group (sig := sig) bodies k =>
@@ -732,6 +747,9 @@ so cold exit paths never extend live ranges across the loop. -/
     let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
     .node1 (analyzeRoTFlat next env [] inL' k)
   | .call _ (bs := bs) _ k =>
+    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
+    .node1 (analyzeRoTFlat (next + bs.length) (pushLevels bs.length next env) [] inL' k)
+  | .callTable _ (bs := bs) _ _ k =>
     let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
     .node1 (analyzeRoTFlat (next + bs.length) (pushLevels bs.length next env) [] inL' k)
   | .jnz _ t e =>
@@ -837,6 +855,10 @@ mutual
   | .call f (bs := bs) args k =>
     let kPlan := match plan with | .node1 p => p | _ => .leaf
     .call f args fun xs => roSweep (next + bs.length) (envInsertTup env next xs) kPlan (k xs)
+  | .callTable ctbl (bs := bs) idx args k =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    .callTable ctbl idx args fun xs =>
+      roSweep (next + bs.length) (envInsertTup env next xs) kPlan (k xs)
   | .jnz c t e =>
     let (tPlan, ePlan) := match plan with | .node2 tp ep => (tp, ep) | _ => (.leaf, .leaf)
     .jnz c (roSweep next env tPlan t) (roSweep next env ePlan e)

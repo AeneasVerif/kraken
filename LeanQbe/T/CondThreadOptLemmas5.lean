@@ -157,6 +157,21 @@ theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           (next + _) (PEnv.updTup ρ next r) F (hG.freshOptPVals r) (hF.updTup r)
           (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ r hk)) hval m' (hP r m' hp),
         hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    cases hwf_s with
+    | callTable _ _ _ hk_s =>
+      obtain ⟨ri, hri, hvali, _⟩ := argRel_pGoodOpt hG hidx
+      obtain ⟨ra, hra, hvals⟩ := trel_pOut_opt_vals hG hargs
+      unfold validateCrossTail at hval
+      unfold rewriteCrossTail
+      rw [hri, hra]; dsimp only [wp]; rw [hvali, hvals]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+        ih (freshOptPVals _ r next) r (hk_s _ _)
+          (PValShapeEq.append_tup hGs (freshPVals_shape (noneOptTup _) (toOptTup r) next)) hDs
+          (next + _) (PEnv.updTup ρ next r) F (hG.freshOptPVals r) (hF.updTup r)
+          (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ r hk)) hval m' (hP r m' hp),
+        hE⟩
   | jnz hc _ _ iht ihe =>
     intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m hw
     cases hwf_s with
@@ -335,7 +350,8 @@ theorem rewriteCrossInlineHead_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           | true =>
             dsimp only at hval
             exact rewriteCrossTail_wp ht ht_s hGs hDs next ρ F hG hF hD hval m (hw.1 hbv)
-    | load _ _ _ | store _ _ _ | call _ _ _ | jump _ _ | ret _ | exit _ _ | hlt =>
+    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt =>
       cases hwf_s <;> cases hval
 
 /-- Source continuation tuple used for `Closed` in the `.group` case of `rewriteCrossPlan_wp`. -/
@@ -684,6 +700,28 @@ theorem rewriteCrossPlan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           unfold rewriteCrossPlan
           rw [hra]; dsimp only [wp]; rw [hvals]
           exact ⟨P, E, hΓ, fun r m' hp =>
+            ih (freshOptPVals _ r next) r (hk_k _ _) (hk_s _ _)
+              (PValShapeEq.append_tup hGk (freshPVals_shape (noneOptTup _) (toOptTup r) next)) hDk
+              (PValShapeEq.append_tup hGs (freshPVals_shape (toOptTup r) (toOptTup r) next)) hDs
+              (next + _) (PEnv.updTup ρ next r) F pk (hG.freshOptPVals r) (hF.updTup r)
+              (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ r hk'))
+              hval m' (hP r m' hp), hE⟩
+        | _ => cases hval
+  | callTable tbl hidx hargs _ ih =>
+    intro Gk Dk ek hwk G_s D_s e_s hwf_s hGk hDk hGs hDs next ρ F plan hG hF hD hval m
+      ⟨f, hf, P, E, hΓ, hP, hE⟩
+    cases hwk with
+    | callTable _ _ _ hk_k =>
+      cases hwf_s with
+      | callTable _ _ _ hk_s =>
+        cases plan with
+        | node1 pk =>
+          obtain ⟨ri, hri, hvali, _⟩ := argRel_pGoodOpt hG hidx
+          obtain ⟨ra, hra, hvals⟩ := trel_pOut_opt_vals hG hargs
+          unfold validateCrossPlan at hval
+          unfold rewriteCrossPlan
+          rw [hri, hra]; dsimp only [wp]; rw [hvali, hvals]
+          exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
             ih (freshOptPVals _ r next) r (hk_k _ _) (hk_s _ _)
               (PValShapeEq.append_tup hGk (freshPVals_shape (noneOptTup _) (toOptTup r) next)) hDk
               (PValShapeEq.append_tup hGs (freshPVals_shape (toOptTup r) (toOptTup r) next)) hDs

@@ -1212,6 +1212,7 @@ mutual
       let s ← ppAssignCall bs outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)
       pure (s ++ rest)
+    | .callTable _ _ _ _ => pure "  TQBE_C_HLT();\n"
     | .jnz c t e => do
       let st ← ppE symMap t
       let se ← ppE symMap e

@@ -1619,6 +1619,14 @@ theorem pathCondOpt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hD next ρ F hG hF m hw
+    dsimp only [wp, pathCondOpt] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [(argRel_pGood hG hidx).1, trel_pOut_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
+        (hF.updTup r) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hD next ρ F hG hF m hw
     dsimp only [pathCondOpt]

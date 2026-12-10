@@ -1361,6 +1361,9 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
     intro ⟨hmem, hc⟩
     dsimp only [legalExpr, Expr.callsOk]
     exact ⟨List.mem_map.mpr ⟨(f, _, _), hmem, rfl⟩, ih _ (Tup.units _) hc⟩
+  | callTable _ _ _ _ _ =>
+    intro _
+    trivial
   | jnz _ _ _ iht ihe =>
     intro ⟨ht, he⟩
     dsimp only [legalExpr, Expr.callsOk]

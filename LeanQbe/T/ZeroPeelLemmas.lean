@@ -502,7 +502,8 @@ private theorem checkJump0Inc1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         have hv : nextA.val = iVal + 1#64 := sigma_val_eq hNext
         rw [hv] at hwp; exact hwp
     · cases hChk
-  | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+  | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _
+  | hlt | group _ _ =>
     intro _ _ _ _ hChk _ _; cases hChk
 
 private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg K i64} :
@@ -1251,6 +1252,12 @@ private theorem zpeelTFAux_call (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff
     zpeelTFAux cfg cenv hasOff (.call f bs args k) =
       .call f bs args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
         (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
+private theorem zpeelTFAux_callTable (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
+    {rs : List Ty} (tbl : CallTable) {as : List Ty} (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.callTable tbl bs idx args k) =
+      .callTable tbl bs idx args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
 private theorem zpeelTFAux_jnz (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
     {rs : List Ty} (c : Arg K Ty.bool) (t e : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.jnz c t e) =
@@ -1410,6 +1417,10 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
   | cenv, hasOff, .call _ bs _ k, G, D, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_call, wfCheck_call_eq, Bool.and_eq_true]
+    exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
+  | cenv, hasOff, .callTable _ bs _ _ k, G, D, h => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    rw [zpeelTFAux_callTable, wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
   | cenv, hasOff, .jnz _ t e, G, D, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
@@ -1828,6 +1839,21 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       exact ⟨P, E, hPre, fun r m' hp => zpeelTFAux_wp cfg _ _ k (pushTypes bs G) D hwf.2
         (pushTup r vs) ls₁ ls₂ (constEnvMatch_push_nones hC r)
         (CtxTypes_pushTup r hG) hD₁ hD₂ hLs (hPost r m' hp), hEx⟩
+  | cenv, hasOff, .callTable tbl bs idx args k, G, D, hwf, vs, ls₁, ls₂,
+      hC, hG, hD₁, hD₂, hLs, m, hwp => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+    rw [zpeelTFAux_callTable, denote_callTable_eq]; rw [denote_callTable_eq] at hwp
+    cases hdi : denoteArg vs idx with
+    | none => exact absurd (by rw [hdi] at hwp; exact hwp) wp_hlt_false
+    | some _ =>
+      cases hda : denoteArgs vs args with
+      | none => exact absurd (by rw [hdi, hda] at hwp; exact hwp) wp_hlt_false
+      | some _ =>
+        rw [hdi, hda] at hwp; dsimp only [wp] at hwp ⊢
+        obtain ⟨f, hf, P, E, hPre, hPost, hEx⟩ := hwp
+        exact ⟨f, hf, P, E, hPre, fun r m' hp => zpeelTFAux_wp cfg _ _ k (pushTypes bs G) D hwf.2
+          (pushTup r vs) ls₁ ls₂ (constEnvMatch_push_nones hC r)
+          (CtxTypes_pushTup r hG) hD₁ hD₂ hLs (hPost r m' hp), hEx⟩
   | cenv, hasOff, .jnz c t e, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_jnz, denote_jnz_eq]; rw [denote_jnz_eq] at hwp
@@ -2060,6 +2086,9 @@ private theorem zpeelTFAux_callsOk {allowed : List SigEntry} {exits : List Sym}
     exact zpeelTFAux_callsOk cfg cenv hasOff k h
   | _, _, .call _ _ _ k, h => by
     rw [zpeelTFAux_call]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
+    exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
+  | _, _, .callTable _ _ _ _ k, h => by
+    rw [zpeelTFAux_callTable]; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
     exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
   | cenv, hasOff, .jnz _ t e, h => by
     rw [zpeelTFAux_jnz]; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢

@@ -122,6 +122,9 @@ theorem legalExpr_isLegal_wf (target : LegalTarget) (hv : target.valid = true) :
     rw [← hlen]
     exact ih (Tup.levels bs nv₁) (splitParams target bs (Tup.levels (target.legalSig bs) Γ.length))
       (nv₁ + bs.length) nl₁ (CLegal.pushSplit target hv hc bs hs.1.2 _) hd hs.2 hrs
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ _ =>
+    intro _ _ _ _ _ _ hs _
+    simp [toTFlat, TFlat.supportsSource] at hs
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hrel ht he iht ihe =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_jnz] at hs
@@ -130,14 +133,14 @@ theorem legalExpr_isLegal_wf (target : LegalTarget) (hv : target.valid = true) :
     have hcN := legalArg_isNormal hc rfl hrel
     rw [hpc] at hcN
     simp only
-      [legalExpr.eq_5, toTFlat_jnz, TFlat.isLegal_jnz, hpc, hcN.1.checkLegalArg, Bool.true_and,
+      [legalExpr.eq_6, toTFlat_jnz, TFlat.isLegal_jnz, hpc, hcN.1.checkLegalArg, Bool.true_and,
       Bool.and_eq_true]
     exact ⟨iht nv₁ nl₁ hc hd hs.1 hrs, ihe nv₁ nl₁ hc hd hs.2 hrs⟩
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
     intro Γ Δ _ _ hc hd hs _
     rw [toTFlat_jump] at hs
     simp only [TFlat.supportsSource] at hs
-    rw [legalExpr.eq_6, toTFlat_jump, TFlat.isLegal_jump]
+    rw [legalExpr.eq_7, toTFlat_jump, TFlat.isLegal_jump]
     obtain ⟨hlt, hget, hts⟩ := hd ts j₁ j₂ hj
     have hsigT := isLegalSig_legalSig hv hts
     have hArgsN := joinArgs_isNormal hc hts hargs
@@ -147,7 +150,7 @@ theorem legalExpr_isLegal_wf (target : LegalTarget) (hv : target.valid = true) :
     | isFalse hf => exact absurd rfl hf
   | @ret G D vs₁ vs₂ hvs =>
     intro Γ Δ _ _ hc _ _ hrs
-    rw [legalExpr.eq_7, toTFlat_ret, TFlat.isLegal_ret]
+    rw [legalExpr.eq_8, toTFlat_ret, TFlat.isLegal_ret]
     have hsigR := isLegalSig_legalSig hv hrs
     have hArgsN := joinArgs_isNormal hc hrs hvs
     simp [hsigR, hArgsN.checkLegalArgs]
@@ -155,18 +158,18 @@ theorem legalExpr_isLegal_wf (target : LegalTarget) (hv : target.valid = true) :
     intro Γ Δ _ _ hc _ hs _
     rw [toTFlat_exit] at hs
     simp only [TFlat.supportsSource] at hs
-    rw [legalExpr.eq_8, toTFlat_exit, TFlat.isLegal_exit]
+    rw [legalExpr.eq_9, toTFlat_exit, TFlat.isLegal_exit]
     have hsigA := isLegalSig_legalSig hv hs
     have hArgsN := joinArgs_isNormal hc hs hargs
     simp [hsigA, hArgsN.checkLegalArgs]
   | @hlt G D =>
     intro _ _ _ _ _ _ _ _
-    simp [legalExpr.eq_9]
+    simp [legalExpr.eq_10]
   | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_group] at hs
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hs
-    rw [legalExpr.eq_10, toTFlat_group, TFlat.isLegal_group]
+    rw [legalExpr.eq_11, toTFlat_group, TFlat.isLegal_group]
     have hsigAll : (sig.map target.legalSig).all target.isLegalSig = true := by
       rw [List.all_map]
       exact List.all_eq_true.mpr fun ts hts =>

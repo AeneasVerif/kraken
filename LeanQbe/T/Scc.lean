@@ -36,6 +36,9 @@ def Expr.calleesAux {rs : List Ty} :
   | .store _ _ k, cs => Expr.calleesAux k cs
   | .call f (as := as) (bs := bs) _ k, cs =>
       Expr.calleesAux (k (Tup.units bs)) (addCalleeEntry (f, as, bs) cs)
+  | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
+      Expr.calleesAux (k (Tup.units bs))
+        (tbl.targets.foldl (fun acc f => addCalleeEntry (f, as, bs) acc) cs)
   | .jnz _ t e, cs => Expr.calleesAux e (Expr.calleesAux t cs)
   | .jump _ _, cs | .ret _, cs | .hlt, cs | .exit _ _, cs => cs
   | .group (sig := sig) bodies k, cs =>

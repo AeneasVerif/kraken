@@ -58,7 +58,7 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let (s, r, kt) := analyzeMemFlat next nl baseOff immCache' k
     let w : WriteSpan := ⟨ak, t.bytes⟩
     (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     let (_, r, kt) := analyzeMemFlat (next + bs.length) nl baseOff [] k
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
   | .jnz _ t e =>
@@ -180,6 +180,14 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     .call f bs outs
       (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
         (mstNode1 (mstBody mst)) k inEnv')
+  | .callTable tbl bs idx args k, inEnv =>
+    let idxOut := idxArg outDepth (resolveMVal inDepth inEnv idx).out
+    let outs := resolveMOuts inDepth outDepth inEnv args
+    let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
+      inDepth outDepth bs inEnv
+    .callTable tbl bs idxOut outs
+      (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
+        (mstNode1 (mstBody mst)) k inEnv')
   | .jnz c t e, inEnv =>
     let sc := applySeed cache mst
     let mc := resolveMVal inDepth inEnv c
@@ -246,7 +254,7 @@ mutual
 /-- True iff `tf` contains any `udiv`/`urem`/`sdiv`/`srem` operation. -/
 def hasDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeIsDivRem op.code || hasDivRem k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => hasDivRem k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasDivRem k
   | .jnz _ t e => hasDivRem t || hasDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasDivRemB bodies || hasDivRem k

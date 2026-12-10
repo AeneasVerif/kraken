@@ -333,7 +333,7 @@ theorem buildCrossPlan_of_stepCrossSpine {rs : List Ty}
       dsimp only [stepCrossSpine] at hstep
       rw [CondThreadOpt.buildCrossPlan.eq_4]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+    | callTable _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
       nomatch hstep
 
 theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
@@ -349,7 +349,7 @@ theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
     (hk : CondThreadOpt.buildCrossPlan (nl + sig.length) facts k inD inE outD env' = pk) :
     CondThreadOpt.buildCrossPlan nl facts (.group bs k) inD inE outD env =
       .group blkFacts blkInl pbs pk := by
-  rw [CondThreadOpt.buildCrossPlan.eq_10]
+  rw [CondThreadOpt.buildCrossPlan.eq_11]
   dsimp only
   dsimp only [stagedCrossGroupHdr] at hhdr
   injection hhdr with hbf hinl
@@ -374,7 +374,7 @@ theorem buildCrossPlan_jnz_eq {rs : List Ty} {nl : Nat}
     (ht : CondThreadOpt.buildCrossPlan nl ft t inD inE outD env = pt)
     (he : CondThreadOpt.buildCrossPlan nl fe e inD inE outD env = pe) :
     CondThreadOpt.buildCrossPlan nl facts (.jnz c t e) inD inE outD env = .node2 pt pe := by
-  rw [CondThreadOpt.buildCrossPlan.eq_5]
+  rw [CondThreadOpt.buildCrossPlan.eq_6]
   change (let p := stagedCrossJnzFacts facts inD inE c;
     CondThreadOpt.CrossPlan.node2 (CondThreadOpt.buildCrossPlan nl p.1 t inD inE outD env)
       (CondThreadOpt.buildCrossPlan nl p.2 e inD inE outD env)) = .node2 pt pe
@@ -546,7 +546,8 @@ theorem midStage_m5_short_plans_eq
 
 private theorem hasAnyGroup_of_tflatLoops_pos {rs : List Ty} :
     ∀ (tf : TFlat rs), 0 < tflatLoops tf → hasAnyGroup tf = true
-  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h =>
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .callTable _ _ _ _ k, h =>
     hasAnyGroup_of_tflatLoops_pos k h
   | .jnz _ t e, h => by
     dsimp only [tflatLoops] at h

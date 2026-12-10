@@ -258,6 +258,9 @@ def optPublicWalk (prof : DoitProfile) (cfg : OptPublicCfg)
   | .call f bs args k =>
     .call f bs args
       (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs idx args
+      (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
   | .jnz c t e =>
     let pubEnv' := markArgPublic pubEnv c
     .jnz c (optPublicWalk prof cfg pubEnv' blkPub t plan.branchT)
@@ -471,6 +474,18 @@ inductive SimSuffix (prof : DoitProfile) (cfg : OptPublicCfg)
       splitAtMatchingRet 0 afterCall = none →
       SimSuffix prof cfg σCal pubEnv blkPub (.call f bs args k) plan pv benv
         (.call f :: afterCall) (.call f :: σCal f afterCall)
+  | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall Δ_cal Δ_k Δ_tgt} :
+      splitAtMatchingRet 0 afterCall = some (Δ_cal, Δ_k) →
+      SimSuffix prof cfg σCal (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
+        (pushNonePubVals bs pv) benv Δ_k Δ_tgt →
+      SimSuffix prof cfg σCal pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
+        (.call f :: afterCall) (.call f :: (σCal f Δ_cal ++ Δ_tgt))
+  | callTableExit {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall} :
+      splitAtMatchingRet 0 afterCall = none →
+      SimSuffix prof cfg σCal pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
+        (.call f :: afterCall) (.call f :: σCal f afterCall)
   | jnzTrue {pubEnv blkPub c t e plan pv benv rest Δ_tgt} :
       SimSuffix prof cfg σCal (markArgPublic pubEnv c) blkPub t plan.branchT
         (markArgPubVal pv c true) benv rest Δ_tgt →
@@ -603,6 +618,14 @@ theorem SimSuffix.unique {prof : DoitProfile} {cfg : OptPublicCfg}
     cases h₂ with
     | callRet hsp₂ _ => rw [hsp₁] at hsp₂; nomatch hsp₂
     | callExit _ => rfl
+  | callTableRet hsp₁ _ ih =>
+    cases h₂ with
+    | callTableRet hsp₂ h₂ => cases hsp₁.symm.trans hsp₂; rw [ih h₂]
+    | callTableExit hsp₂ => rw [hsp₁] at hsp₂; nomatch hsp₂
+  | callTableExit hsp₁ =>
+    cases h₂ with
+    | callTableRet hsp₂ _ => rw [hsp₁] at hsp₂; nomatch hsp₂
+    | callTableExit _ => rfl
   | jnzTrue _ ih => cases h₂ with | jnzTrue h₂ => exact congrArg _ (ih h₂)
   | jnzFalse _ ih => cases h₂ with | jnzFalse h₂ => exact congrArg _ (ih h₂)
   | jump hr₁ _ ih => cases h₂ with | jump hr₂ h₂ => cases hr₁.symm.trans hr₂; exact ih h₂
@@ -1581,7 +1604,7 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
                   rw [hstepPre]; dsimp only [stepLetRestSim]
                   simp only [hsc, hmB, hc0, hpick, T', F', hnof, Bool.false_eq_true, ↓reduceIte])
                 hcbs hw
-      | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _
+      | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
       | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
         exact fallback fun _ => by dsimp only [stepLetRestSim]; simp only [hsc, hmB, ↓reduceIte]
   · have hscf := Bool.eq_false_iff.mpr hsc
@@ -1775,6 +1798,56 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
             simp [tr_c_tgt, List.append_assoc]
           rw [heq_src] at hx₀; rw [heq_tgt]
           exact hcbs.2 g cs ys m₁ _ _ (.callExit (splitAtMatchingRet_exitTrace hexCal)) hx₀
+    | callTable tbl bs idx args k =>
+      rename_i as_cal; dsimp only
+      have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
+      rw [denote_callTable_eq] at hw ⊢
+      cases hdi : denoteArg vs idx with
+      | none => rw [hdi] at hw; exact False.elim hw
+      | some idx' =>
+        cases hda : denoteArgs vs args with
+        | none => rw [hdi, hda] at hw; exact False.elim hw
+        | some args' =>
+          rw [hdi, hda] at hw; dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
+          rcases hw with ⟨f, hf, P, E, hsp, hk, hex⟩
+          let tr_c_src := tr_src ++ [.call f]
+          let tr_c_tgt := tr_tgt ++ [.call f]
+          have hspB := hΓ.balanced f as_cal bs (vals args') m _ _
+            ((hΓ.shiftInv f as_cal bs (vals args') m tr_c_src [] P E).mp
+              (by simpa [tr_c_src] using hsp))
+          let P_tgt : PostG LeakTrace bs := fun r_cal m₁ w_tgt =>
+            ∃ Δ_cal, w_tgt = tr_c_tgt ++ σCal f Δ_cal ∧ IsRetTrace Δ_cal ∧
+              P r_cal m₁ (tr_c_src ++ Δ_cal)
+          let E_tgt : XPostG LeakTrace := fun g cs ys m₁ w_tgt =>
+            ∃ Δ_cal, w_tgt = tr_c_tgt ++ σCal f Δ_cal ∧ IsExitTrace Δ_cal ∧
+              E g cs ys m₁ (tr_c_src ++ Δ_cal)
+          have hsp_tgt : (Γ.mapLeak σCal).call f as_cal bs (vals args') m tr_c_tgt P_tgt E_tgt :=
+            hΓ.mono f as_cal bs (vals args') m [] _ _ _ _
+              (fun _ _ Δ ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩)
+              (fun _ _ _ _ Δ ⟨he, hx⟩ => ⟨Δ, rfl, he, hx⟩) hspB
+          have hchkK : checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK = true :=
+            by simpa only [checkPubTFlat] using hchk
+          refine ⟨f, hf, P_tgt, E_tgt, hsp_tgt, ?_, ?_⟩
+          · rintro r_cal m₁ _ ⟨Δ_cal, rfl, hretCal, hp⟩
+            have heq_s : tr_c_src ++ Δ_cal = tr_src ++ (.call f :: Δ_cal) := by
+              simp [tr_c_src, List.append_assoc]
+            have heq_t : tr_c_tgt ++ σCal f Δ_cal = tr_tgt ++ (.call f :: σCal f Δ_cal) := by
+              simp [tr_c_tgt, List.append_assoc]
+            rw [heq_t]
+            exact ih k hbK plan.seqK (pushRepeatedBool bs false pubEnv) blkPub hchkK
+              (pushTup r_cal vs) (pushNonePubVals bs pv) (hm.pushNone bs r_cal) benv ls₁ ls₂ hls m₁
+              (tr_src ++ (.call f :: Δ_cal)) (tr_tgt ++ (.call f :: σCal f Δ_cal))
+              (hcbs.step (.call f :: Δ_cal) (.call f :: σCal f Δ_cal) fun Δ_k _ hsim =>
+                .callTableRet (splitAtMatchingRet_retTrace hretCal Δ_k) hsim)
+              (heq_s ▸ hk r_cal m₁ _ hp)
+          · rintro g cs ys m₁ _ ⟨Δ_cal, rfl, hexCal, he⟩
+            have hx₀ := hex g cs ys m₁ _ he
+            have heq_src : tr_c_src ++ Δ_cal = tr_src ++ (.call f :: Δ_cal) := by
+              simp [tr_c_src, List.append_assoc]
+            have heq_tgt : tr_c_tgt ++ σCal f Δ_cal = tr_tgt ++ (.call f :: σCal f Δ_cal) := by
+              simp [tr_c_tgt, List.append_assoc]
+            rw [heq_src] at hx₀; rw [heq_tgt]
+            exact hcbs.2 g cs ys m₁ _ _ (.callTableExit (splitAtMatchingRet_exitTrace hexCal)) hx₀
     | jnz c t e =>
       dsimp only
       have hbT : nodeCountTFlat t ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega

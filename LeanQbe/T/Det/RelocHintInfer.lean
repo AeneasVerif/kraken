@@ -136,6 +136,7 @@ def hasGroupFlat {rs : List Ty} : TFlat rs → Bool
   | .load _ _ k => hasGroupFlat k
   | .store _ _ k => hasGroupFlat k
   | .call _ _ _ k => hasGroupFlat k
+  | .callTable _ _ _ _ k => hasGroupFlat k
   | .jnz _ t e => hasGroupFlat t || hasGroupFlat e
   | .jump _ _ => false
   | .ret _ => false
@@ -176,6 +177,7 @@ def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
   | .load _ _ k => countHidsFlat hid k
   | .store _ _ k => countHidsFlat hid k
   | .call _ _ _ k => countHidsFlat hid k
+  | .callTable _ _ _ _ k => countHidsFlat hid k
   | .jnz _ t e => countHidsFlat (countHidsFlat hid t) e
   | .jump _ _ => hid
   | .ret _ => hid
@@ -230,6 +232,10 @@ def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : 
             if sig.retKinds.length == bs.length then sig.retKinds
             else bs.map fun _ => .scal .any
         | none => bs.map fun _ => .scal .any
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
+        (insertRKinds env nv rks) hid acc changed k
+  | .callTable _ bs _ _ k =>
+      let rks := bs.map fun _ => .scal .any
       inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
         (insertRKinds env nv rks) hid acc changed k
   | .jnz c t e =>

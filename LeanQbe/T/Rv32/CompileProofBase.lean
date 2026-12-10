@@ -60,6 +60,11 @@ def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wpAligned Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m =>
+      ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+        ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
+          (∀ r m', P r m' → wpAligned Γ Q X (k r) m') ∧
+          (∀ g cs xs m', E g cs xs m' → X g cs xs m')
   | .jnz c t e, m =>
       (c.val = true → wpAligned Γ Q X t m) ∧ (c.val = false → wpAligned Γ Q X e m)
   | .jump j args, m => j (vals args) m
@@ -87,6 +92,7 @@ def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .load _ _ k => noStoresFlat k
   | .store _ _ _ => false
   | .call _ _ _ k => noStoresFlat k
+  | .callTable _ _ _ _ k => noStoresFlat k
   | .jnz _ t e => noStoresFlat t && noStoresFlat e
   | .jump _ _ => true
   | .ret _ => true
@@ -139,6 +145,21 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         and_congr_right fun _ => and_congr_left fun _ =>
           forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
             wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m' hns
+  | .callTable tbl bs idx args k, vs, ls, m, hns => by
+    simp only [noStoresFlat] at hns
+    dsimp only [denote]
+    cases hdi : denoteArg vs idx with
+    | none => rfl
+    | some idx' =>
+      cases hda : denoteArgs vs args with
+      | none => rfl
+      | some args' =>
+        dsimp only [wpAligned, wp]
+        exact exists_congr fun f => and_congr_right fun _ =>
+          exists_congr fun P => exists_congr fun E =>
+            and_congr_right fun _ => and_congr_left fun _ =>
+              forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
+                wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m' hns
   | .jnz c t e, vs, ls, m, hns => by
     simp only [noStoresFlat, Bool.and_eq_true] at hns
     dsimp only [denote]

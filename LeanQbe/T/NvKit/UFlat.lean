@@ -728,6 +728,7 @@ def compileU (sigs : List SigEntry) (Δ : List (List Ty)) (Γ : List Ty) {rs : L
       | some uk => some (.call fnId uargs uk)
       | none => none
     | _, _ => none
+  | .callTable _ _ _ _ _ => none
   | .jnz c t e =>
     match compileUArg Γ .bool c, compileU sigs Δ Γ t, compileU sigs Δ Γ e with
     | some uc, some ut, some ue => some (.jnz uc ut ue)

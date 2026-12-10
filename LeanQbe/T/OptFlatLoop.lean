@@ -97,6 +97,15 @@ def licmSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
     .call f bs (idxArgs outD args')
       (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
         (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
+  | .callTable ctbl bs idx args k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    let idx' := (resolveEnvArg inD inE idx).gout
+    let args' := tupGOut (resolveEnvArgs inD inE args)
+    let xs := Tup.levels bs outD
+    let gs := freshGVals bs xs next
+    .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
+      (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
+        (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
   | .jnz c t e, inD, inE, outD =>
     let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
     let c' := (resolveEnvArg inD inE c).gout
@@ -207,6 +216,14 @@ def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan) :
     .call f bs (idxArgs outD args')
       (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
         (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
+  | .callTable ctbl bs idx args k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    let idx' := resolveEnvArg inD inE idx
+    let args' := resolveEnvArgs inD inE args
+    let xs := Tup.levels bs outD
+    .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
+      (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
+        (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
   | .jnz c t e, inD, inE, outD =>
     let (tPlan, ePlan) := match plan with | .node2 tp ep => (tp, ep) | _ => (.leaf, .leaf)
     let c' := resolveEnvArg inD inE c
@@ -291,6 +308,9 @@ def validateLeafFlat {rs : List Ty} :
   | .call _ bs args k, nv, inLD, inLE => do
     let s ← validateLeafFlat k (nv + bs.length) inLD inLE
     pure (addArgKeys (levelArgs nv args) s)
+  | .callTable _ bs idx args k, nv, inLD, inLE => do
+    let s ← validateLeafFlat k (nv + bs.length) inLD inLE
+    pure (addArgKey (levelArg nv idx) (addArgKeys (levelArgs nv args) s))
   | .jnz c t e, nv, inLD, inLE => do
     let st ← validateLeafFlat t nv inLD inLE
     let se ← validateLeafFlat e nv inLD inLE
@@ -361,7 +381,7 @@ def asSingleJoinGroup {rs : List Ty} :
           | .nil => some ⟨tsJoin, joinBody, hdrBody⟩
       | _ :: _ => none
     | [] => none
-  | .let_ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .jnz _ _ _
+  | .let_ _ _ | .load _ _ _ | .store _ _ _ | .call _ _ _ _ | .callTable _ _ _ _ _ | .jnz _ _ _
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => none
 
 /-- Native `TFlat` mirror of `LoopRotate.validateRotPlanWith`
@@ -381,6 +401,9 @@ def validateRotPlanWithFlat {rs : List Ty} (allowHdr : Bool) :
   | .callP p, .call _ bs args k, nv, inLD, inLE => do
     let s ← validateRotPlanWithFlat allowHdr p k (nv + bs.length) inLD inLE
     pure (addArgKeys (levelArgs nv args) s)
+  | .callP p, .callTable _ bs idx args k, nv, inLD, inLE => do
+    let s ← validateRotPlanWithFlat allowHdr p k (nv + bs.length) inLD inLE
+    pure (addArgKey (levelArg nv idx) (addArgKeys (levelArgs nv args) s))
   | .jnzP tp ep, .jnz c t e, nv, inLD, inLE => do
     let st ← validateRotPlanWithFlat allowHdr tp t nv inLD inLE
     let se ← validateRotPlanWithFlat allowHdr ep e nv inLD inLE
@@ -508,6 +531,13 @@ def flatExprFlat {rs : List Ty} :
     let args' := idxArgs outVD (flatOptArgs (resolveEnvArgs inVD inVE args))
     let xs := Tup.levels bs outVD
     .call f bs args'
+      (flatExprFlat k (inVD + bs.length) (insertTupEnv inVD inVE (someVarsToOpt xs))
+        inLD inLE (outVD + bs.length) outLD)
+  | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := idxArg outVD (flatOptArg (resolveEnvArg inVD inVE idx))
+    let args' := idxArgs outVD (flatOptArgs (resolveEnvArgs inVD inVE args))
+    let xs := Tup.levels bs outVD
+    .callTable tbl bs idx' args'
       (flatExprFlat k (inVD + bs.length) (insertTupEnv inVD inVE (someVarsToOpt xs))
         inLD inLE (outVD + bs.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -657,6 +687,14 @@ def rewriteRotWithFlat {rs : List Ty} (allowHdr : Bool) :
     let args' := idxArgs outVD (flatOptArgs (resolveEnvArgs inVD inVE args))
     let xs := Tup.levels bs outVD
     .call f bs args'
+      (rewriteRotWithFlat allowHdr p k
+        (inVD + bs.length) (insertTupEnv inVD inVE (someVarsToOpt xs))
+        inLD inLE (outVD + bs.length) outLD)
+  | .callP p, .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := idxArg outVD (flatOptArg (resolveEnvArg inVD inVE idx))
+    let args' := idxArgs outVD (flatOptArgs (resolveEnvArgs inVD inVE args))
+    let xs := Tup.levels bs outVD
+    .callTable tbl bs idx' args'
       (rewriteRotWithFlat allowHdr p k
         (inVD + bs.length) (insertTupEnv inVD inVE (someVarsToOpt xs))
         inLD inLE (outVD + bs.length) outLD)

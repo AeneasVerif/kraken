@@ -1446,6 +1446,8 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     peekFlagsExpr stepFlags fuel nk k
   | fuel + 1, nk, .call _ (bs := bs) _ k =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
+  | fuel + 1, nk, .callTable _ (bs := bs) _ _ k =>
+    peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | _, _, _ => 0
 
 /-- Step flag predicate detecting unsigned carry test on `sk = ak + bk`. -/
@@ -1550,6 +1552,9 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     .store v.fout a.fout (fold next k)
   | .call f (bs := bs) args k =>
     .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+      fold (next + bs.length) (k (freshFVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl idx.fout (tupMapArg (fun _ => Arg.fout) args) fun xs =>
       fold (next + bs.length) (k (freshFVals bs xs next))
   | .jnz c t e =>
     match c.fout with

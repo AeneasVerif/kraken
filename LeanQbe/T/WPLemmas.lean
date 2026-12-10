@@ -35,6 +35,8 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     motive (.store v a k))
   (call : ∀ (f : Sym) {as bs} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs),
     (∀ xs, motive (k xs)) → motive (.call f args k))
+  (callTable : ∀ (tbl : CallTable) {as bs} (idx : Arg V i32) (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs), (∀ xs, motive (k xs)) → motive (.callTable tbl idx args k))
   (jnz : ∀ c t e, motive t → motive e → motive (.jnz c t e))
   (jump : ∀ {ts} (j : L ts) (args : Tup (Arg V) ts), motive (.jump j args))
   (ret : ∀ vs, motive (.ret vs))
@@ -44,7 +46,7 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     (∀ Js {ts} (i : Member ts sig) xs, motive ((bodies Js).get i xs)) → (∀ Js, motive (k Js)) →
     motive (.group bodies k))
 
-include let_ load store call jnz jump ret exit hlt group
+include let_ load store call callTable jnz jump ret exit hlt group
 
 mutual
 /-- One-motive structural induction on `Expr`, usable with `induction e using Expr.induct`. -/
@@ -53,6 +55,7 @@ theorem Expr.induct : (e : Expr V L rs) → motive e
   | .load t a k => load t a k fun v => Expr.induct (k v)
   | .store v a k => store v a k (Expr.induct k)
   | .call f args k => call f args k fun xs => Expr.induct (k xs)
+  | .callTable tbl idx args k => callTable tbl idx args k fun xs => Expr.induct (k xs)
   | .jnz c t e => jnz c t e (Expr.induct t) (Expr.induct e)
   | .jump j args => jump j args
   | .ret vs => ret vs
@@ -108,6 +111,10 @@ private theorem wp_conseq {Γ Γ' : Env} {rs : List Ty} {Q Q' : Post rs} {X X' :
   | call f args k ih =>
     intro m ⟨P, E, hG, hP, hE⟩
     exact ⟨P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r m' (hP r m' hr),
+      fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | callTable tbl idx args k ih =>
+    intro m ⟨f, hf, P, E, hG, hP, hE⟩
+    exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r m' (hP r m' hr),
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
   | jnz c t e iht ihe =>
     intro m h
@@ -246,6 +253,21 @@ theorem wp_call_ret1 {f : Sym} {as : List Ty} {b : Ty} (args : Tup (Arg Val) as)
     (hk : ∀ r m', Pred r m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (.call f args k) m :=
   ⟨_, _, hcall, fun (r, ()) m' hr => hk r m' hr, fun _ _ _ _ hx => hx.elim⟩
+
+theorem wp_callTable_of_spec {tbl : CallTable} {as bs : List Ty} (idx : Arg Val i32)
+    (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) {f : Sym}
+    (hf : tbl.targets[idx.val.toNat]? = some f)
+    (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.callTable tbl idx args k) m :=
+  ⟨f, hf, _, _, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
+
+theorem wp_callTable_ret1 {tbl : CallTable} {as : List Ty} {b : Ty} (idx : Arg Val i32)
+    (args : Tup (Arg Val) as) (k : Tup Val [b] → Expr Val Cont rs) {f : Sym}
+    (hf : tbl.targets[idx.val.toNat]? = some f) (Pred : Val b → Mem 64 → Prop)
+    (hcall : Γ f as [b] (vals args) m (fun (r, ()) m' => Pred r m') (fun _ _ _ _ => False))
+    (hk : ∀ r m', Pred r m' → wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (.callTable tbl idx args k) m :=
+  ⟨f, hf, _, _, hcall, fun (r, ()) m' hr => hk r m' hr, fun _ _ _ _ hx => hx.elim⟩
 
 /-! ## Named-result operation rules for `addc`, `subb`, `umulw` -/
 

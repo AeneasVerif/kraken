@@ -520,6 +520,9 @@ def pathCondOpt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .call f (bs := bs) args k =>
     .call f (tupPOut args) fun xs =>
       pathCondOpt (next + bs.length) facts (k (freshPVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl (pOut idx) (tupPOut args) fun xs =>
+      pathCondOpt (next + bs.length) facts (k (freshPVals bs xs next))
   | .jnz c t e =>
     match resolveBool? facts c with
     | some true => pathCondOpt next facts t

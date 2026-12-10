@@ -2042,6 +2042,36 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
     exact ⟨P, E, hG', fun r m' hp =>
       addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
         (VEnvAR_pushTup_fresh curD r hV) hL hk m' (hP r m' hp), hE⟩
+  | .callTable _ bs idx args k, curD, next, plan, hV, hL, hwf, m, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hia, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hi, ha⟩ := (Bool.and_eq_true _ _).mp hia
+    obtain ⟨idxVal, hdi⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hi
+    obtain ⟨argsVal, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 ha
+    have hirel := resolveEnvArg_rel hV hi hdi
+    have hrel := resolveEnvArgs_rel hV ha hda
+    have hir := argsARWf_resolveEnvArgs hV.1 (ts := [i32]) (args := (idx, ()))
+      ((Bool.and_eq_true _ _).mpr ⟨hi, rfl⟩)
+    have har := argsARWf_resolveEnvArgs hV.1 ha
+    have hlen := (ctxTypes_len_eq hV.2.2.1).symm.trans hV.1.2.1
+    dsimp only [denote] at hw; rw [hdi, hda] at hw; dsimp only [wp] at hw
+    dsimp only [addrRangeSweepFlat, denote]
+    have hoi : checkArgOut Γ' Γ'.length (resolveEnvArg inVD inVE idx).arOut = true :=
+      hV.1.2.1 ▸ checkArgOut_arOut ((Bool.and_eq_true _ _).mp hir).1
+    have hdi_out := hlen ▸ denoteArg_idxArg_evalKArg hV.2.2.1 hoi
+    have hda_out := hlen ▸
+      denoteArgs_idxArgs_evalKArgs hV.2.2.1 _ (hV.1.2.1 ▸ checkArgs_tupArOut har)
+    rw [hdi_out, hda_out, evalKArgs_tupArOut]
+    have hiev : (evalKArg vs' (resolveEnvArg inVD inVE idx).arOut).val = idxVal.val := by
+      rw [show evalKArg vs' (resolveEnvArg inVD inVE idx).arOut =
+        (mapARArg vs' (resolveEnvArg inVD inVE idx)).arOut by
+        cases resolveEnvArg inVD inVE idx <;> rfl]
+      exact hirel.arOut_val hV.2.2.2
+    dsimp only [wp]; rw [hiev, hrel.arOut_vals hV.2.2.2]
+    rcases hw with ⟨f, hf, P, E, hG', hP, hE⟩
+    exact ⟨f, hf, P, E, hG', fun r m' hp =>
+      addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
+        (VEnvAR_pushTup_fresh curD r hV) hL hk m' (hP r m' hp), hE⟩
   | .jnz c t e, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf
     have ⟨hct, he⟩ := (Bool.and_eq_true _ _).mp hwf

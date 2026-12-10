@@ -563,7 +563,7 @@ private def isCarryMulOp {as rs : List Ty} : OpCode as rs → Bool
 mutual
 private def tflatCarryMulOps {rs : List Ty} : TFlat rs → Nat
   | .let_ op k => (if isCarryMulOp op.code then 1 else 0) + tflatCarryMulOps k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatCarryMulOps k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => tflatCarryMulOps k
   | .jnz _ t e => tflatCarryMulOps t + tflatCarryMulOps e
   | .group bodies k => tblocksCarryMulOps bodies + tflatCarryMulOps k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0

@@ -120,6 +120,9 @@ theorem inlineSite_wp {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
               · exact ⟨P, E, hΓ, fun r m' hr => ih r tk m' (hP r m' hr), hE⟩
       | empty | jnz _ _ | group _ _ =>
           exact ⟨P, E, hΓ, fun r m' hr => ih r .empty m' (hP r m' hr), hE⟩
+  | callTable tbl idx args k ih =>
+      intro t m ⟨f, hf, P, E, hΓ, hP, hE⟩
+      exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r t m' (hP r m' hr), hE⟩
   | jnz c t e iht ihe =>
       intro st m h
       cases st with
@@ -182,6 +185,8 @@ theorem inlineSite_wf {cands : List Fn} (hcands : CandsWfOk cands)
               · exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ tk
       | empty | jnz _ _ | group _ _ =>
           exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ .empty
+  | callTable tbl hidx hargs _ ih =>
+      intro t; exact .callTable tbl hidx hargs fun xs₁ xs₂ => ih xs₁ xs₂ t
   | jnz hc _ _ iht ihe =>
       intro t
       cases t with
@@ -238,6 +243,9 @@ theorem inlineSite_callsOk {allowed : List SigEntry} {exits : List Sym} {cands :
               · exact ⟨hmem, ih (Tup.units _) tk hk⟩
       | empty | jnz _ _ | group _ _ =>
           exact ⟨hmem, ih (Tup.units _) .empty hk⟩
+  | callTable _ _ _ _ ih =>
+      intro t ⟨hmem, hk⟩
+      exact ⟨hmem, ih (Tup.units _) t hk⟩
   | jnz _ _ _ iht ihe =>
       intro t ⟨ht, he⟩
       cases t with
@@ -571,6 +579,10 @@ private theorem siteSpliceRetSupports (target : LegalTarget) {calleeRs callerRs 
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact siteBoolAndKeepLeft hs (ih _ _ _ _ _ _)
+  | callTable _ _ _ _ _ =>
+      intro _ _ _ _ hs
+      dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
+      exact hs
   | jnz _ _ _ iht ihe =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -607,6 +619,10 @@ private theorem inlineExprSiteTree_supportsSource (target : LegalTarget) {cands 
       intro t _ _ _ _ hs
       dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
       exact siteBoolAndKeepLeft hs (ih t _ _ _ _)
+  | callTable _ _ _ _ _ =>
+      intro _ _ _ _ _ hs
+      dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
+      exact hs
   | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
       intro t nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [toTFlat, TFlat.supportsSource] at hs
@@ -942,6 +958,7 @@ private def siteTreeOfCalls {rs : List Ty} (g : Sym → Option Sym) :
   | .load _ _ k => siteTreeOfCalls g (k ())
   | .store _ _ k => siteTreeOfCalls g k
   | .call f (bs := bs) _ k => .call (g f) (siteTreeOfCalls g (k (Tup.units bs)))
+  | .callTable _ (bs := bs) _ _ k => siteTreeOfCalls g (k (Tup.units bs))
   | .jnz _ t e => .jnz (siteTreeOfCalls g t) (siteTreeOfCalls g e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => .empty
   | .group (sig := sig) bodies k =>
@@ -997,6 +1014,7 @@ private theorem splitSiteExpr_map_callSyms (g : Sym → Option Sym) {rs : List T
       intro tail
       simp only [exprCallSyms, List.map_cons, List.cons_append, splitSiteExpr, siteTreeOfCalls]
       rw [ih (Tup.units _) tail]
+  | callTable _ _ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | jnz c t e iht ihe =>
       intro tail
       simp only [exprCallSyms, List.map_append, List.append_assoc, splitSiteExpr, siteTreeOfCalls]
@@ -1038,6 +1056,9 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
       rw [inlineExpr_call, hno f List.mem_cons_self]
       exact congrArg (Expr.call f _) (funext fun xs =>
         ih xs (Tup.units _) (fun g hg => hno g (List.mem_cons_of_mem _ hg)))
+  | callTable tbl _ _ _ ih =>
+      dsimp only [inlineExpr]
+      exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hno)
   | jnz _ _ _ iht ihe =>
       dsimp only [inlineExpr]
       rw [iht (fun g hg => hno g (List.mem_append_left _ hg)),
@@ -1076,6 +1097,9 @@ private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
   | store _ _ _ ih =>
       dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.store _ _) (ih hlook)
+  | callTable tbl _ _ _ ih =>
+      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hlook)
   | @call _ _ f as bs _ _ _ _ _ _ ih =>
       dsimp only [siteTreeOfCalls]
       rw [inlineExprSiteTree_call, inlineExpr_call]

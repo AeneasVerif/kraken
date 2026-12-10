@@ -1832,7 +1832,7 @@ public theorem copyWidenTFAux_group_single (cfg : CopyWidenConfig) (cenv : ZeroP
   | .let_ _ k | .load _ _ k | .store _ _ k => NoCalls k
   | .jnz _ t e => NoCalls t ∧ NoCalls e
   | .jump _ _ | .ret _ | .hlt => True
-  | .call .. | .exit .. => False
+  | .call .. | .callTable .. | .exit .. => False
   | .group bs k => NoCallsB bs ∧ NoCalls k
 where
   NoCallsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Prop
@@ -1844,7 +1844,7 @@ public theorem callsOkTF_of_noCalls {allowed : List SigEntry} {exits : List Sym}
   | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h => callsOkTF_of_noCalls k h
   | .jnz _ t e, ⟨ht, he⟩ => ⟨callsOkTF_of_noCalls t ht, callsOkTF_of_noCalls e he⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
-  | .call .., h | .exit .., h => False.elim h
+  | .call .., h | .callTable .., h | .exit .., h => False.elim h
   | .group bs k, ⟨hbs, hk⟩ => ⟨callsOkBs_of_noCalls bs hbs, callsOkTF_of_noCalls k hk⟩
 where
   callsOkBs_of_noCalls {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
@@ -1883,6 +1883,7 @@ public theorem callsOk_of_noCalls {allowed : List SigEntry} {exits : List Sym} {
   | .ret _, vs, ls, _ => by
     rw [denote_ret_eq]; split <;> trivial
   | .hlt, _, _, _ => trivial
+  | .call .., _, _, h | .callTable .., _, _, h | .exit .., _, _, h => False.elim h
   | .group bs k, vs, ls, ⟨hbs, hk⟩ => by
     rw [denote_group_eq]
     exact ⟨callsOkB_of_noCallsB bs vs _ hbs, callsOk_of_noCalls k vs _ hk⟩
@@ -2166,7 +2167,7 @@ private theorem noCalls_of_noCallsBool {rs : List Ty} :
     dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
     exact ⟨noCalls_of_noCallsBool t h.1, noCalls_of_noCallsBool e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
-  | .call .., h | .exit .., h => by cases h
+  | .call .., h | .callTable .., h | .exit .., h => by cases h
   | .group bs k, h => by
     dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
     exact ⟨noCallsB_of_noCallsBoolB bs h.1, noCalls_of_noCallsBool k h.2⟩
@@ -2189,7 +2190,7 @@ private theorem noCalls_shiftTFlat {rs : List Ty} (cut k : Nat) :
   | .jump _ _, _ => by unfold shiftTFlat; trivial
   | .ret _, _ => by unfold shiftTFlat; trivial
   | .hlt, _ => by unfold shiftTFlat; trivial
-  | .call .., h => False.elim h
+  | .call .., h | .callTable .., h => False.elim h
   | .exit .., h => False.elim h
   | .group bs c, h => by
     unfold shiftTFlat; exact ⟨noCallsB_shiftTBlocks cut k bs h.1, noCalls_shiftTFlat cut k c h.2⟩
@@ -2213,7 +2214,7 @@ private theorem noCalls_unshiftLabelsTFlat {rs : List Ty} (dl : Nat) :
   | .jump _ _, _ => by unfold unshiftLabelsTFlat; trivial
   | .ret _, _ => by unfold unshiftLabelsTFlat; trivial
   | .hlt, _ => by unfold unshiftLabelsTFlat; trivial
-  | .call .., h => False.elim h
+  | .call .., h | .callTable .., h => False.elim h
   | .exit .., h => False.elim h
   | .group (sig := sig) bs c, h => by
     unfold unshiftLabelsTFlat
@@ -2249,8 +2250,8 @@ private theorem noCalls_buildFillVec16Prefix {rs : List Ty} (sp : FillVec16Spec)
     (extraDepth : Nat) :
     ∀ (cut : Nat) (t : TFlat rs), NoCalls (buildFillVec16Prefix sp extraDepth cut t)
   | cut, .let_ (ts := ts) _ k => noCalls_buildFillVec16Prefix sp extraDepth (cut + ts.length) k
-  | cut, .load .. | cut, .store .. | cut, .call .. | cut, .jnz .. | cut, .jump .. |
-    cut, .ret .. | cut, .exit .. | cut, .hlt | cut, .group .. =>
+  | cut, .load .. | cut, .store .. | cut, .call .. | cut, .callTable .. | cut, .jnz ..
+  | cut, .jump .. | cut, .ret .. | cut, .exit .. | cut, .hlt | cut, .group .. =>
     noCalls_mkV4i32StoreChain cut sp.ptrIdx sp.halfN trivial
 
 private theorem noCalls_buildFillVec16Body {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
@@ -2269,8 +2270,9 @@ private theorem noCalls_buildFillVec16Body {rs : List Ty} {w : Nat} {sp : FillVe
         noCalls_shiftTFlat cut extraDepth e
           (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm | _, _, .jump .., hm |
-    _, _, .ret .., hm | _, _, .exit .., hm | _, _, .hlt, hm | _, _, .group .., hm => by
+  | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm | _, _, .callTable .., hm
+  | _, _, .jump .., hm | _, _, .ret .., hm | _, _, .exit .., hm | _, _, .hlt, hm
+  | _, _, .group .., hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm
 
 private theorem noCalls_buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16Spec)
@@ -2278,7 +2280,8 @@ private theorem noCalls_buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16
     (hv : NoCalls vecBody) :
     ∀ (t : TFlat rs), NoCalls (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t)
   | .let_ _ k => noCalls_buildFillVec16EntryPrefix sp initArg extraDepth hv k
-  | .load .. | .store .. | .call .. | .jnz .. | .jump .. | .ret .. | .exit .. | .hlt | .group .. =>
+  | .load .. | .store .. | .call .. | .callTable .. | .jnz .. | .jump .. | .ret .. | .exit ..
+  | .hlt | .group .. =>
     ⟨⟨hv, trivial⟩, trivial⟩
 
 private theorem noCalls_buildFillVec16Entry {rs : List Ty} {w : Nat} {sp : FillVec16Spec}
@@ -2298,8 +2301,8 @@ private theorem noCalls_buildFillVec16Entry {rs : List Ty} {w : Nat} {sp : FillV
         noCalls_unshiftLabelsTFlat 0 e
           (noCalls_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, .load .., hm | _, .store .., hm | _, .call .., hm | _, .jump .., hm |
-    _, .ret .., hm | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by
+  | _, .load .., hm | _, .store .., hm | _, .call .., hm | _, .callTable .., hm
+  | _, .jump .., hm | _, .ret .., hm | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by
     dsimp only [matchFillVec16Header] at hm; cases hm
 
 public theorem callsOkTF_widenFillVec16Single {allowed : List SigEntry} {exits : List Sym}
@@ -2322,6 +2325,7 @@ public theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
   | cenv, benv, .load _ _ k, h => callsOkTF_copyWidenTFAux cfg _ _ k h
   | cenv, benv, .store _ _ k, h => callsOkTF_copyWidenTFAux cfg cenv benv k h
   | cenv, benv, .call _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
+  | cenv, benv, .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | cenv, benv, .jnz _ t e, h =>
     ⟨callsOkTF_copyWidenTFAux cfg cenv benv t h.1, callsOkTF_copyWidenTFAux cfg cenv benv e h.2⟩
   | _, _, .jump _ _, h | _, _, .ret _, h | _, _, .exit _ _, h | _, _, .hlt, h => h

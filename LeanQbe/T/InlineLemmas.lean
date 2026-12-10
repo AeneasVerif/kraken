@@ -89,6 +89,8 @@ theorem Expr.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call _ _ _ ih => intro ⟨hm, hk⟩; exact ⟨hsub _ hm, ih (Tup.units _) hk⟩
+  | callTable _ _ _ _ ih =>
+      intro ⟨hm, hk⟩; exact ⟨fun f hf => hsub _ (hm f hf), ih (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
   | group _ _ ihb ihk =>
@@ -137,6 +139,14 @@ theorem spliceRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
       dsimp only [spliceRet, wp]
       rw [flattenArgs_vals hG hargs]
       exact ⟨P, E, hΓ,
+        fun r m' hr =>
+          ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
+        hE⟩
+  | callTable tbl hidx hargs _ ih =>
+      intro m hG hD ⟨f, hf, P, E, hΓ, hP, hE⟩
+      dsimp only [spliceRet, wp]
+      rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+      exact ⟨f, hf, P, E, hΓ,
         fun r m' hr =>
           ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
         hE⟩
@@ -207,6 +217,11 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       exact .call f (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
+  | callTable tbl hidx hargs _ ih =>
+      intro G D hG hD hjoin
+      exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
   | jnz hc _ _ iht ihe =>
       intro G D hG hD hjoin
       exact .jnz (hc.flattenArg hG) (iht hG hD hjoin) (ihe hG hD hjoin)
@@ -246,6 +261,7 @@ theorem spliceRet_callsOk {allowed : List SigEntry} {exits : List Sym}
   | load _ _ _ ih => exact ih (.var ()) () hcalls
   | store _ _ _ ih => exact ih hcalls
   | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | callTable _ _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | jnz _ _ _ iht ihe => exact ⟨iht hcalls.1, ihe hcalls.2⟩
   | jump _ _ | ret _ | hlt => trivial
   | exit _ _ => exact hcalls
@@ -317,6 +333,9 @@ theorem inline_wp {Γ : Env} {cands : List Fn} (hcands : CandsWpOk Γ cands)
               (fn.body Val Cont (vals args)) m (hspec (vals args) m P E hΓ)
           exact spliceRet_wp (hwf (Arg Val) Val Cont Cont args (vals args)) m
             (ctx_zip_vals args) (fun _ hm => nomatch hm) hbody
+  | callTable tbl idx args k ih =>
+      intro m ⟨f, hf, P, E, hΓ, hP, hE⟩
+      exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
   | jnz c t e iht ihe =>
       intro m h
       exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
@@ -353,6 +372,7 @@ theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
           rcases Js₁ with ⟨j₁, ⟨⟩⟩; rcases Js₂ with ⟨j₂, ⟨⟩⟩
           exact spliceRet_wf (hcands fn hfn (Arg V₁) (Arg V₂) L₁ L₂ _ _)
             (fun _ hp => mem_zip_argRel hargs _ hp) (fun _ h => nomatch h) List.mem_cons_self
+  | callTable tbl hidx hargs _ ih => exact .callTable tbl hidx hargs ih
   | jnz hc _ _ iht ihe => exact .jnz hc iht ihe
   | jump hj hargs => exact .jump hj hargs
   | ret hvs => exact .ret hvs
@@ -386,6 +406,7 @@ theorem inline_callsOk {allowed : List SigEntry} {exits : List Sym} {cands : Lis
           have ⟨hwf, hcalls⟩ := hcands fn hfn
           exact ⟨ih (Tup.units _) hk,
             spliceRet_callsOk (hwf (Arg _) _ _ _ args (Tup.units fn.as)) hcalls⟩
+  | callTable _ _ _ _ ih => intro ⟨hmem, hk⟩; exact ⟨hmem, ih (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
   | group _ _ ihb ihk =>
@@ -738,6 +759,11 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
       intro ⟨hmem, hk⟩
       simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq]
       exact ⟨⟨(f, _, _), hmem, rfl⟩, ih (Tup.units _) hk⟩
+  | callTable tbl _ _ _ ih =>
+      intro ⟨hmem, hk⟩
+      simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
+        SigEntry.beq_iff_eq]
+      exact ⟨fun f hf => ⟨(f, _, _), hmem f hf, rfl⟩, ih (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe =>
       intro ⟨ht, he⟩
       simp only [Expr.checkCallsOk, Bool.and_eq_true]

@@ -209,6 +209,18 @@ theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
     · exact .hlt
     · exact .call f hr fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .callTable tbl _ idx args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    have hi := denoteArg_rel hvs idx
+    have hr := denoteArgs_rel hvs args
+    dsimp only [denote]
+    cases d₁ : denoteArg vs₁ idx <;> cases d₂ : denoteArg vs₂ idx <;> rw [d₁, d₂] at hi <;>
+      dsimp only [ORel] at hi ⊢ <;>
+      cases e₁ : denoteArgs vs₁ args <;> cases e₂ : denoteArgs vs₂ args <;> rw [e₁, e₂] at hr <;>
+      dsimp only [ORel] at hr ⊢ <;>
+      first
+        | exact .hlt
+        | exact .callTable tbl hi hr fun xs₁ xs₂ =>
+            denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
   | .jnz c t e, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs c
     dsimp only [denote]
@@ -378,6 +390,8 @@ inductive Expr.NoHlt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | store {t v a k} : Expr.NoHlt k → Expr.NoHlt (.store (t := t) v a k)
   | call {f as bs args k} : (∀ xs, Expr.NoHlt (k xs)) →
       Expr.NoHlt (.call f (as := as) (bs := bs) args k)
+  | callTable {tbl as bs idx args k} : (∀ xs, Expr.NoHlt (k xs)) →
+      Expr.NoHlt (.callTable tbl (as := as) (bs := bs) idx args k)
   | jnz {c t e} : Expr.NoHlt t → Expr.NoHlt e → Expr.NoHlt (.jnz c t e)
   | jump {ts j args} : Expr.NoHlt (.jump (ts := ts) j args)
   | ret {vs} : Expr.NoHlt (.ret vs)
@@ -426,6 +440,13 @@ theorem denote_noHlt_of_wfCheck {V : Ty → Type} {L : List Ty → Type} {rs : L
     rcases Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1) with ⟨args', ha⟩
     dsimp only [denote]; rw [ha]
     exact .call fun xs => denote_noHlt_of_wfCheck k (CtxTypes.push xs hΓ) hΔ hwf.2 hno
+  | .callTable tbl bs idx args k, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [TFlat.noHlt] at hno
+    rcases Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1) with ⟨idx', hi⟩
+    rcases Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2) with ⟨args', ha⟩
+    dsimp only [denote]; rw [hi, ha]
+    exact .callTable fun xs => denote_noHlt_of_wfCheck k (CtxTypes.push xs hΓ) hΔ hwf.2 hno
   | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf, hno => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [TFlat.noHlt] at hno; simp only [Bool.and_eq_true] at hno
@@ -676,6 +697,24 @@ theorem denote_wp_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       exact hk (hP r m' hr)
     · rintro ⟨P, E, hΓ, hP, hE⟩
       refine ⟨P, E, hΓ, fun r m' hr => ?_, hE⟩
+      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+        (ctxMatch_pushTupV hvs r) hls m').2
+      rw [pushTup_length r vs] at hk
+      exact hk (hP r m' hr)
+  | callTable tbl hidx hargs _ ih =>
+    intro vs ls hvs hls m
+    have hdi := denoteArg_idxArg hvs hidx
+    have hda := denoteArgs_idxArgs hvs hargs
+    dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wp]
+    constructor
+    · rintro ⟨f, hf, P, E, hΓ, hP, hE⟩
+      refine ⟨f, hf, P, E, hΓ, fun r m' hr => ?_, hE⟩
+      have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
+        (ctxMatch_pushTupV hvs r) hls m').1
+      rw [pushTup_length r vs] at hk
+      exact hk (hP r m' hr)
+    · rintro ⟨f, hf, P, E, hΓ, hP, hE⟩
+      refine ⟨f, hf, P, E, hΓ, fun r m' hr => ?_, hE⟩
       have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
         (ctxMatch_pushTupV hvs r) hls m').2
       rw [pushTup_length r vs] at hk

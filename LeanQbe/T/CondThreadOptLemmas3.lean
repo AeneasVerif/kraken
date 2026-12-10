@@ -1010,6 +1010,10 @@ theorem validateCrossTail_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     intro hG hD next F
     exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
       hD (next + _) F
+  | callTable _ _ _ _ ih =>
+    intro hG hD next F
+    exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
+      hD (next + _) F
   | @jnz _ _ c₁ c₂ _ _ _ _ hc _ _ iht ihe =>
     intro hG hD next F
     have hpr := pRelG_of_shape hG
@@ -1093,7 +1097,8 @@ theorem validateCrossInlineHead_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
         cases b with
         | true => exact validateCrossTail_eq ht hG hD next F
         | false => exact validateCrossTail_eq he hG hD next F
-    | load _ _ _ | store _ _ _ | call _ _ _ | jump _ _ | ret _ | exit _ _ | hlt => rfl
+    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt => rfl
 
 /-- Label relation sufficient for `validateCrossPlan` equivalence. -/
 @[expose] def CrossLabelSim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
@@ -1233,6 +1238,13 @@ theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     intro hG hD next F plan
     cases plan with | node1 pk => exact ih hG hD next F pk | _ => rfl
   | call _ _ _ ih =>
+    intro hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
+        hD (next + _) F pk
+    | _ => rfl
+  | callTable _ _ _ _ ih =>
     intro hG hD next F plan
     cases plan with
     | node1 pk =>
@@ -1585,6 +1597,18 @@ theorem rewriteCrossTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
       ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
         (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
         (next + _) F
+  | callTable tbl hidx hargs _ ih =>
+    intro G' D' hG hD next F
+    have hpr := pRelG_of_opt hG
+    have hri := argRel_liftOptCtx_iff.1 (argRel_pRel hpr hidx).1
+    obtain ⟨i₁, i₂, hi₁, hi₂, hi⟩ := hri.toRealArg?
+    obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
+    unfold rewriteCrossTail
+    rw [hi₁, hi₂, hr₁, hr₂]
+    exact .callTable tbl hi hr fun xs₁ xs₂ =>
+      ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
+        (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
+        (next + _) F
   | jnz hc _ _ iht ihe =>
     intro G' D' hG hD next F
     have hpr := pRelG_of_opt hG
@@ -1699,7 +1723,8 @@ theorem rewriteCrossInlineHead_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
         cases b with
         | true => exact rewriteCrossTail_wf ht hG hD next F
         | false => exact rewriteCrossTail_wf he hG hD next F
-    | load _ _ _ | store _ _ _ | call _ _ _ | jump _ _ | ret _ | exit _ _ | hlt => exact .hlt
+    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _ | exit _ _
+    | hlt => exact .hlt
 
 theorem attachCrossInlines_rel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (PVal (CTOptV V₁)) (PVal (CTOptV V₂))}
@@ -1844,6 +1869,21 @@ theorem rewriteCrossPlan_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
       unfold rewriteCrossPlan
       rw [hr₁, hr₂]
       exact .call f hr fun xs₁ xs₂ =>
+        ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
+          (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
+          (next + _) F pk
+    | _ => exact .hlt
+  | callTable tbl hidx hargs _ ih =>
+    intro G' D' hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      have hpr := pRelG_of_opt hG
+      have hri := argRel_liftOptCtx_iff.1 (argRel_pRel hpr hidx).1
+      obtain ⟨i₁, i₂, hi₁, hi₂, hi⟩ := hri.toRealArg?
+      obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
+      unfold rewriteCrossPlan
+      rw [hi₁, hi₂, hr₁, hr₂]
+      exact .callTable tbl hi hr fun xs₁ xs₂ =>
         ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
           (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq))
           (next + _) F pk

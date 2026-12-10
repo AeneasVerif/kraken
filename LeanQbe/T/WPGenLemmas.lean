@@ -144,6 +144,19 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
       exact ih r r (hG.append r) hD m' w'' (hk r m' w'' hp)
     · intro g cs xs m' w'' he
       exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m w hw
+    simp only [wpGen] at hw ⊢
+    rcases hw with ⟨f, hf, hcall⟩
+    refine ⟨f, by rwa [← argRel_val hG hidx], ?_⟩
+    refine hS.call_mono f w _ _ (fun w' hbody => ?_) hcall
+    rcases hbody with ⟨P, E, hsp, hk, hex⟩
+    refine ⟨P, E, hΓ f _ _ _ m w' P E ?_, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · intro r m' w'' hp
+      exact ih r r (hG.append r) hD m' w'' (hk r m' w'' hp)
+    · intro g cs xs m' w'' he
+      exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
   | jnz hc _ _ iht ihe =>
     intro hG hD m w hw
     simp only [wpGen] at hw ⊢
@@ -372,6 +385,19 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       refine ⟨P.toPlain, E.toPlain, hcall,
         fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
         fun g cs xs m' he => hex g cs xs m' () he⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m
+    simp only [wp, wpGen, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    constructor
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toG, E.toG, hcall,
+        fun r m' _ hp => (ih r r (hG.append r) hD m').mp (hk r m' hp),
+        fun g cs xs m' _ he => hex g cs xs m' he⟩
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toPlain, E.toPlain, hcall,
+        fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
+        fun g cs xs m' he => hex g cs xs m' () he⟩
   | jnz hc _ _ iht ihe =>
     intro hG hD m
     simp only [wp, wpGen, ObsSem.plain]
@@ -489,6 +515,19 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     intro hG hD m w hwR hw
     simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
     rcases hw with ⟨P, E, hcall, hk, hex⟩
+    refine hF.mono.call_mono f w _ _ (fun w' hw' => ?_) (hF.call_frame f w hwR)
+    refine ⟨fun r m'' wr => R wr ∧ P r m'', fun g cs xs m'' wr => R wr ∧ E g cs xs m'',
+      ⟨hw', P, E, ?_, fun _ _ _ hr hp => ⟨hr, hp⟩, fun _ _ _ _ _ hr he => ⟨hr, he⟩⟩, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · rintro r m' w'' ⟨hrw, hp⟩
+      exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
+    · rintro g cs xs m' w'' ⟨hrw, he⟩
+      exact ⟨hex g cs xs m' he, hrw⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m w hwR hw
+    simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hcall, hk, hex⟩
+    refine ⟨f, by rwa [← argRel_val hG hidx], ?_⟩
     refine hF.mono.call_mono f w _ _ (fun w' hw' => ?_) (hF.call_frame f w hwR)
     refine ⟨fun r m'' wr => R wr ∧ P r m'', fun g cs xs m'' wr => R wr ∧ E g cs xs m'',
       ⟨hw', P, E, ?_, fun _ _ _ hr hp => ⟨hr, hp⟩, fun _ _ _ _ _ hr he => ⟨hr, he⟩⟩, ?_, ?_⟩

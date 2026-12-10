@@ -51,6 +51,11 @@ def wp (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) : Expr Val Cont rs �
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m =>
+      ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+        ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
+          (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
+          (∀ g cs xs m', E g cs xs m' → X g cs xs m')
   | .jnz c t e, m => (c.val = true → wp Γ Q X t m) ∧ (c.val = false → wp Γ Q X e m)
   | .jump j args, m => j (vals args) m
   | .ret vs, m => Q (vals vs) m

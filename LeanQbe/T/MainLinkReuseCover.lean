@@ -61,6 +61,16 @@ private theorem addCalleeSig_sub {allowed cs : List SigEntry} {g : Sym} {as bs :
   · exact hcs x h
   · exact hg
 
+private theorem addCalleeSigs_sub {allowed : List SigEntry} {as bs : List Ty} :
+    ∀ (tgts : List Sym) (cs : List SigEntry),
+      (∀ x ∈ cs, x ∈ allowed) → (∀ g ∈ tgts, (g, as, bs) ∈ allowed) →
+      ∀ x ∈ tgts.foldl (fun acc g => addCalleeSig g as bs acc) cs, x ∈ allowed
+  | [], _, hcs, _ => hcs
+  | g :: gs, cs, hcs, htgts =>
+    addCalleeSigs_sub gs (addCalleeSig g as bs cs)
+      (addCalleeSig_sub hcs (htgts g List.mem_cons_self))
+      (fun g' hg' => htgts g' (List.mem_cons_of_mem _ hg'))
+
 mutual
 private theorem extAux_callees_sub {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (cs : List SigEntry) (xs : List Sym) :
@@ -76,6 +86,9 @@ private theorem extAux_callees_sub {allowed : List SigEntry} {exits : List Sym} 
   | .call (as := as) (bs := bs) nm _ k, hcs, ⟨hm, hk⟩ =>
     extAux_callees_sub (addCalleeSig nm as bs cs) xs (k (Tup.units _))
       (addCalleeSig_sub hcs hm) hk
+  | .callTable (as := as) (bs := bs) tbl _ _ k, hcs, ⟨hm, hk⟩ =>
+    extAux_callees_sub (tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs) xs
+      (k (Tup.units _)) (addCalleeSigs_sub tbl.targets cs hcs hm) hk
   | .jnz c t e, hcs, ⟨ht, he⟩ => by
     cases c with
     | imm b =>
@@ -132,6 +145,29 @@ theorem fn_mid_ext_callees_sub (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
     ∀ g ∈ (f.mid lt).ext.callees, g ∈ f.rawCalls.map (sigEntryLegal lt) :=
   fn_midWith_ext_callees_sub lt [] hf
 
+private theorem foldl_addCalleeSig_mem {as bs : List Ty} :
+    ∀ (ts : List Sym) (cs : List SigEntry) {g},
+      g ∈ cs → g ∈ ts.foldl (fun acc nm => addCalleeSig nm as bs acc) cs
+  | [], _, _, hg => hg
+  | _ :: ts, _, _, hg => foldl_addCalleeSig_mem ts _ (addCalleeSig_mem.mpr (Or.inl hg))
+
+private theorem foldl_addCalleeEntry_mem_or (lt : LegalTarget) {as bs : List Ty} :
+    ∀ (ts : List Sym) (cs cs' : List SigEntry) {g},
+      g ∈ ts.foldl (fun acc nm => addCalleeEntry (nm, as, bs) acc) cs →
+      g ∈ cs ∨ sigEntryLegal lt g ∈
+        ts.foldl (fun acc nm => addCalleeSig nm (lt.legalSig as) (lt.legalSig bs) acc) cs'
+  | [], _, _, _, hg => Or.inl hg
+  | nm :: ts, cs, cs', _, hg => by
+    rcases foldl_addCalleeEntry_mem_or lt ts (addCalleeEntry (nm, as, bs) cs)
+        (addCalleeSig nm (lt.legalSig as) (lt.legalSig bs) cs') hg with h | h
+    · dsimp only [addCalleeEntry] at h
+      split at h
+      · exact Or.inl h
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact Or.inr (foldl_addCalleeSig_mem ts _ (addCalleeSig_mem.mpr (Or.inr rfl)))
+        · exact Or.inl h
+    · exact Or.inr h
+
 mutual
 private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
     (cs : List SigEntry) :
@@ -142,6 +178,8 @@ private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
   | .store _ _ k, _, hg => rawLegalCallsAux_acc lt cs k hg
   | .call (as := as) (bs := bs) nm _ k, _, hg =>
     rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (addCalleeSig_mem.mpr (Or.inl hg))
+  | .callTable (as := as) (bs := bs) tbl _ _ k, _, hg =>
+    rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (foldl_addCalleeSig_mem tbl.targets _ hg)
   | .jnz _ t e, _, hg => by
     dsimp only [Expr.rawLegalCallsAux]
     exact rawLegalCallsAux_acc lt _ t (rawLegalCallsAux_acc lt cs e hg)
@@ -185,6 +223,13 @@ private theorem calleesAux_mem_or (lt : LegalTarget) {rs : List Ty}
         · exact Or.inr (rawLegalCallsAux_acc lt _ (k (Tup.units bs))
             (addCalleeSig_mem.mpr (Or.inr rfl)))
         · exact Or.inl h
+    · exact Or.inr h
+  | .callTable (as := as) (bs := bs) tbl _ _ k, g, hg => by
+    dsimp only [Expr.calleesAux, Expr.rawLegalCallsAux] at hg ⊢
+    rcases calleesAux_mem_or lt _ _ (k (Tup.units bs)) hg with h | h
+    · rcases foldl_addCalleeEntry_mem_or lt tbl.targets cs cs' h with h1 | h2
+      · exact Or.inl h1
+      · exact Or.inr (rawLegalCallsAux_acc lt _ (k (Tup.units bs)) h2)
     · exact Or.inr h
   | .jnz _ t e, g, hg => by
     dsimp only [Expr.calleesAux, Expr.rawLegalCallsAux] at hg ⊢

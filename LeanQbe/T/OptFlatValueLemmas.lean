@@ -95,6 +95,13 @@ private theorem peekFlagsExpr_denote_eq {rs : List Ty}
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + bs.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
+    | callTable _ bs idx args k =>
+      have ⟨hi, ha, hk⟩ := wf_callTable hwf
+      simp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
+      dsimp only [peekFlagsExpr, peekFlagsFlat]
+      exact ih (nk + bs.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
     | jnz _ _ _ => simp only [denote]; split <;> rfl
     | jump _ _ => simp only [denote]; split <;> rfl
     | ret _ => simp only [denote]; split <;> rfl
@@ -152,7 +159,7 @@ private theorem foldFlatAux_both :
       TrieCtxMatch inD inE vs → tb.wfCheck Γ Δ = true →
       toTBlocks (foldB outD (denoteB (FVal K) KL tb vs ls)) outD ls.length =
         foldFlatRunB tb inD inE outD) := by
-  refine klSim_mutual ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine klSim_mutual ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro rs ts Γ Δ vs ls inD outD inE _ op k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_let hwf
     simp only [denote]
@@ -195,6 +202,14 @@ private theorem foldFlatAux_both :
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
     simp only [tupMapArg_fout_eq, toTFlat]
     exact congrArg (TFlat.call f bs _)
+      (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+  · intro rs as Γ Δ vs ls inD outD inE _ tbl bs idx args k hΓ _ _ hm hwf ih
+    have ⟨hi, ha, hk⟩ := wf_callTable hwf
+    simp only [denote]
+    rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
+      denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
+    simp only [tupMapArg_fout_eq, toTFlat]
+    exact congrArg (TFlat.callTable tbl bs _ _)
       (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ c t e hΓ _ _ hm hwf iht ihe
     have ⟨hc, ht, he⟩ := wf_jnz hwf
@@ -321,6 +336,7 @@ private abbrev copySpec : SweepSim copySweep where
   store_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
   load_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [copy.eq_def]
+  callTable_p _ _ _ _ _ _ := by rw [copy.eq_def]; rfl
   group_p _ _ _ _ := by rw [copy.eq_def]
   nil_p _ _ := by rw [copyB.eq_def]
   cons_p _ _ _ _ := by rw [copyB.eq_def]
@@ -397,6 +413,7 @@ private abbrev canonSpec : SweepSim canonSweep where
   store_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
   load_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [canon.eq_def]
+  callTable_p _ _ _ _ _ _ := by rw [canon.eq_def]; rfl
   group_p _ _ _ _ := by rw [canon.eq_def]
   nil_p _ _ := by rw [canonB.eq_def]
   cons_p _ _ _ _ := by rw [canonB.eq_def]
@@ -486,6 +503,7 @@ private abbrev gvnSpec : SweepSim gvnSweep where
   store_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
   load_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [gvn.eq_def]
+  callTable_p _ _ _ _ _ _ := by rw [gvn.eq_def]; rfl
   group_p _ _ _ _ := by rw [gvn.eq_def]
   nil_p _ _ := by rw [gvnB.eq_def]
   cons_p _ _ _ _ := by rw [gvnB.eq_def]

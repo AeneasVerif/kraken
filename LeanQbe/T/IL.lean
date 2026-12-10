@@ -23,6 +23,20 @@ namespace LeanQbe.T
 /-- Global symbol name (function; later data). -/
 abbrev Sym := String
 
+/-- Indirect-call jump table: symbol name and ordered list of callee targets. -/
+structure CallTable where
+  name    : Sym
+  targets : List Sym
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Kernel-fast structural equality avoiding derived `DecidableEq` overhead. -/
+def CallTable.beq (a b : CallTable) : Bool :=
+  a.name == b.name && a.targets == b.targets
+
+theorem CallTable.beq_iff_eq {a b : CallTable} : CallTable.beq a b = true ↔ a = b := by
+  cases a; cases b
+  simp [CallTable.beq, Bool.and_eq_true]
+
 mutual
 inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   /-- `(%r₁, …, %rₖ) = op(args)`: bind all operation results at once. -/
@@ -33,6 +47,9 @@ inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   | store {t : Ty} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs)
   /-- `(%r₁, …, %rₖ) = call $f(args)` -/
   | call (f : Sym) {as bs : List Ty} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+  /-- `(%r₁, …, %rₖ) = call_table $tbl[%idx](args)` -/
+  | callTable (tbl : CallTable) {as bs : List Ty}
+      (idx : Arg V i32) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
   /-- `jnz c, t, e` -/
   | jnz (c : Arg V .bool) (t e : Expr V L rs)
   /-- `jump j(args)` -/

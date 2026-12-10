@@ -483,6 +483,15 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (fun p hp => (hD p hp).weaken fun _ => id)
     | _ => exact .hlt
+  | callTable tbl hidx hargs _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .callTable tbl (ArgRel.flattenArg hG hidx) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (fun p hp => (hD p hp).weaken fun _ => id)
+    | _ => exact .hlt
   | jnz hc _ _ iht ihe =>
     intro p G' D' hG hD
     cases p with

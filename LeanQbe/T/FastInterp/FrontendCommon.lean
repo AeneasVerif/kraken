@@ -91,6 +91,7 @@ def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .call f (as := as) bs _ k =>
     sigs.any (SigEntry.beq (f, as, bs)) && tflatFiSupported sigs k
+  | .callTable _ _ _ _ _ => false
   | .jnz _ t e => tflatFiSupported sigs t && tflatFiSupported sigs e
   | .jump _ _ => true
   | .ret _ => true
@@ -291,6 +292,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .call f (as := as) bs _ k =>
     if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatErr sigs fnName k
     else .error (.unknownCall fnName f)
+  | .callTable _ _ _ _ _ => .error (.unsupportedConstruct fnName "callTable not supported")
   | .jnz _ t e => do
     checkTFlatErr sigs fnName t
     checkTFlatErr sigs fnName e

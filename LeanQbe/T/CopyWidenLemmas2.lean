@@ -1518,13 +1518,15 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
   | k, .let_ _ (.let_ ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.load ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.call ..), _, _, _, _, _, _, _, hm, _
+  | k, .let_ _ (.callTable ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.jnz ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.ret ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.exit ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ .hlt, _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.group ..), _, _, _, _, _, _, _, hm, _
   | k, .load .., _, _, _, _, _, _, _, hm, _ | k, .store .., _, _, _, _, _, _, _, hm, _
-  | k, .call .., _, _, _, _, _, _, _, hm, _ | k, .jnz .., _, _, _, _, _, _, _, hm, _
+  | k, .call .., _, _, _, _, _, _, _, hm, _ | k, .callTable .., _, _, _, _, _, _, _, hm, _
+  | k, .jnz .., _, _, _, _, _, _, _, hm, _
   | k, .jump .., _, _, _, _, _, _, _, hm, _ | k, .ret .., _, _, _, _, _, _, _, hm, _
   | k, .exit .., _, _, _, _, _, _, _, hm, _ | k, .hlt, _, _, _, _, _, _, _, hm, _
   | k, .group .., _, _, _, _, _, _, _, hm, _ => by
@@ -1769,7 +1771,8 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
               else none) = some sp := hm
             rw [ite_eq_right hptrLt] at h1; cases h1
     · cases hm
-  | .load .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _ | .jnz .., _, _, _, _, hm, _
+  | .load .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _ | .callTable .., _, _, _, _, hm, _
+  | .jnz .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -1817,6 +1820,7 @@ private theorem buildFillVec16Body_wp_sim {Γ : Env} {rs : List Ty} {Q : Post rs
         rw [denote_shiftTFlat Val Cont e vsLocal vsExtra vsOuter]; exact hwp.2 he
     · cases hm
   | .load .., _, _, _, _, hm, _ | .store .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -2104,7 +2108,8 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
               else none) = some sp := hm
             rw [ite_eq_right hptrLt] at h1; cases h1
     · cases hm
-  | .load .., _, _, _, _, _, hm, _ | .call .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
+  | .load .., _, _, _, _, _, hm, _ | .call .., _, _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
   | .jump .., _, _, _, _, _, hm, _ | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -2183,7 +2188,8 @@ private theorem buildFillVec16Entry_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
           simpa using hu.symm ▸ hwp.2 he
     · cases hm
   | .load .., _, _, _, _, _, hm, _ | .store .., _, _, _, _, _, hm, _
-  | .call .., _, _, _, _, _, hm, _ | .jump .., _, _, _, _, _, hm, _
+  | .call .., _, _, _, _, _, hm, _ | .callTable .., _, _, _, _, _, hm, _
+  | .jump .., _, _, _, _, _, hm, _
   | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -2267,6 +2273,12 @@ public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : Li
   | cenv, benv, .call f bs args k, G, D, hBenv, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_call_eq, Bool.and_eq_true]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push_nones hBenv bs) h.2⟩
+  | cenv, benv, .callTable tbl bs idx args k, G, D, hBenv, h => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
       (CopyWiden.baseOffEnvWf_push_nones hBenv bs) h.2⟩
   | cenv, benv, .jnz c t e, G, D, hBenv, h => by

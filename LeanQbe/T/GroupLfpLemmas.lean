@@ -152,6 +152,11 @@ theorem wp_label_mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only [wp]
     rw [← trel_vals hG hargs]
     exact ⟨P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    dsimp only [wp]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hG hD m ⟨ht, he⟩
     dsimp only [wp]

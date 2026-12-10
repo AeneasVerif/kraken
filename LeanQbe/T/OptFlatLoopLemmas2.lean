@@ -86,6 +86,14 @@ theorem flatExprFlat_both {rs : List Ty} :
       exact congrArg (TFlat.call f bs _)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
+    @fun _ _ _ _ _ _ outVD _ _ _ _ _ tbl bs idx args k hΓ _ hm hlr hwf ih => by
+      obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
+      have hidx := denoteArg_eq_some_resolveEnvArg hΓ hm idx hi
+      have hargs := denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha
+      dsimp only [denote, flatExprFlat]; rw [hidx, hargs]; dsimp only [flatExpr, toTFlat]
+      exact congrArg (TFlat.callTable tbl bs _ _)
+        (ih () (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels bs outVD))) hlr hk),
     fun _ c t e hΓ _ hm _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       have hca := denoteArg_eq_some_resolveEnvArg hΓ hm c hc
@@ -748,7 +756,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
         tf inVD inVE inLD inLE outVD outLD := by
   rcases hval with ⟨inLEb, hval⟩
   cases tf with
-  | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+  | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
     dsimp only [validateRotPlanWithFlat] at hval; contradiction
   | group bs k =>
     rename_i sig
@@ -773,7 +781,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
             dsimp only [validateRotPlanWithFlat] at hvalCopy
             rw [has] at hvalCopy; dsimp only at hvalCopy
             cases b with
-            | let_ | load | store | call | jnz | jump | ret | exit | hlt =>
+            | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
               dsimp only [asSingleJoinGroup] at has; contradiction
             | group joinBs hdrBody' =>
               rename_i jSig
@@ -826,7 +834,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                                 RotLFlatMatch tsJoin (mkJoinFlat args) (mkJoinLbl args) :=
                               fun _ _ _ => rfl
                             dsimp only [denote, denoteB, rewriteRotWithFlat, asSingleJoinGroup]
-                            rw [rewriteRotWith.eq_14]; dsimp only
+                            rw [rewriteRotWith.eq_15]; dsimp only
                             simp only [Blocks.get, tysDecEq_self tsJoin]
                             let joinParams := Tup.levels (filterTys ts joinMask ++ tsJoin) outVD
                             let xsLive := (LoopRotate.tupSplit (filterTys ts joinMask) joinParams).1

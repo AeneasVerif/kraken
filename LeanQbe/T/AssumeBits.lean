@@ -398,6 +398,9 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
   | .call f (bs := bs) args k =>
     .call f (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl idx.abOut (tupAOut args) fun xs =>
+      assumeBits (next + bs.length) F (k (freshABVals bs xs next))
   | .jnz c t e =>
     .jnz c.abOut (assumeBits next (c.abInfo.nf ++ F) t) (assumeBits next (c.abInfo.zf ++ F) e)
   | .jump j args => .jump j (tupAOut args)

@@ -61,6 +61,7 @@ de Bruijn indices and lets subsequent `dcePFlat` eliminate dead address computat
   | .load t a k => .load t a (stripPrefetchFlat k)
   | .store v a k => .store v a (stripPrefetchFlat k)
   | .call f bs args k => .call f bs args (stripPrefetchFlat k)
+  | .callTable tbl bs idx args k => .callTable tbl bs idx args (stripPrefetchFlat k)
   | .jnz c t e => .jnz c (stripPrefetchFlat t) (stripPrefetchFlat e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
@@ -78,7 +79,7 @@ end
 mutual
 /-- Maximum `.group` nesting depth of `TFlat` expression `tf`. -/
 @[expose] public def fiGrpDepth {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => fiGrpDepth k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => fiGrpDepth k
   | .jnz _ t e => max (fiGrpDepth t) (fiGrpDepth e)
   | .group bs k => max (1 + fiGrpDepthB bs) (fiGrpDepth k)
   | _ => 0
@@ -106,7 +107,7 @@ mutual
 /-- True iff `tf` contains any `.jump` instruction (used to block deletion cascades across
 non-emittable labels in `fiDecideBlockAct`). -/
 @[expose] public def fiHasAnyJump {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => fiHasAnyJump k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => fiHasAnyJump k
   | .jnz _ t e => fiHasAnyJump t || fiHasAnyJump e
   | .jump _ _ => true
   | .ret _ | .exit _ _ | .hlt => false

@@ -92,6 +92,7 @@ def legalExpr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {r
   | .call f (as := as) (bs := bs) args k =>
     .call f (as := target.legalSig as) (bs := target.legalSig bs) (joinArgs target args) fun res =>
       legalExpr target (k (splitParams target bs res))
+  | .callTable _ _ _ _ => .hlt
   | .jnz c t e => .jnz (legalArg target c).1 (legalExpr target t) (legalExpr target e)
   | .jump j args => .jump j (joinArgs target args)
   | .ret vs => .ret (joinArgs target vs)
@@ -394,6 +395,7 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
   | .call _ (as := as) bs args k =>
     target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
       k.isLegal target (pushNormal bs Γ) Δ
+  | .callTable _ _ _ _ _ => false
   | .jnz c t e =>
     checkLegalArg Γ .bool c && t.isLegal target Γ Δ && e.isLegal target Γ Δ
   | .jump (ts := ts) j args =>
@@ -473,6 +475,7 @@ def TFlat.supportsSource (target : LegalTarget) {rs : List Ty} : TFlat rs → Bo
   | .store (t := t) _ _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSource target
   | .call _ (as := as) bs _ k =>
     as.all target.supportsTy && bs.all target.supportsTy && k.supportsSource target
+  | .callTable _ _ _ _ _ => false
   | .jnz _ t e => t.supportsSource target && e.supportsSource target
   | .jump (ts := ts) _ _ => ts.all target.supportsTy
   | .ret _ => rs.all target.supportsTy

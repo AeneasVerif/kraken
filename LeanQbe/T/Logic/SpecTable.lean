@@ -54,4 +54,58 @@ def Env.ofTable : List SpecEntry → Env
     (∃ h : e.name = f ∧ e.as = as ∧ e.rs = bs, e.cast h.2.1 h.2.2 xs m Q X) ∨
       (¬ (e.name = f ∧ e.as = as ∧ e.rs = bs) ∧ Env.ofTable es f as bs xs m Q X)
 
+/-- Per-index contract table for an indirect `CallTable`: every entry `tbl.targets[i]? = some f`
+satisfies `specs i` in environment `Γ`. -/
+def Env.HasTable (Γ : Env) (tbl : CallTable) {as bs : List Ty}
+    (specs : Nat → Spec as bs) : Prop :=
+  ∀ (i : Nat) (f : Sym), tbl.targets[i]? = some f →
+    ∀ xs m Q X, specs i xs m Q X → Γ f as bs xs m Q X
+
+/-- Uniform polymorphic contract for an indirect `CallTable`: every target in `tbl.targets`
+satisfies the same specification `spec`. -/
+abbrev Env.HasUniformTable (Γ : Env) (tbl : CallTable) {as bs : List Ty}
+    (spec : Spec as bs) : Prop :=
+  Env.HasTable Γ tbl (fun _ => spec)
+
+theorem Env.HasTable.of_sat {Γ : Env} {tbl : CallTable} {as bs : List Ty}
+    {specs : Nat → Spec as bs}
+    (h : ∀ (i : Nat) (f : Sym), tbl.targets[i]? = some f →
+      ∀ xs m Q X, specs i xs m Q X → Γ f as bs xs m Q X) :
+    Γ.HasTable tbl specs :=
+  h
+
+theorem Env.HasTable.lookup {Γ : Env} {tbl : CallTable} {as bs : List Ty}
+    {specs : Nat → Spec as bs} (htbl : Γ.HasTable tbl specs)
+    {i : Nat} {f : Sym} (hf : tbl.targets[i]? = some f)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
+    (hs : specs i xs m Q X) : Γ f as bs xs m Q X :=
+  htbl i f hf xs m Q X hs
+
+theorem Env.HasTable.wp_callTable {Γ : Env} {tbl : CallTable} {as bs rs : List Ty}
+    {specs : Nat → Spec as bs} (htbl : Γ.HasTable tbl specs)
+    {idx : Arg Val i32} {args : Tup (Arg Val) as}
+    {k : Tup Val bs → Expr Val Cont rs} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hlt : idx.val.toNat < tbl.targets.length)
+    (hs : specs idx.val.toNat (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.callTable tbl idx args k) m := by
+  refine ⟨tbl.targets[idx.val.toNat], List.getElem?_eq_getElem hlt, _, _, ?_,
+    fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
+  exact htbl idx.val.toNat tbl.targets[idx.val.toNat] (List.getElem?_eq_getElem hlt)
+    (vals args) m _ X hs
+
+theorem Env.HasUniformTable.of_forall {Γ : Env} {tbl : CallTable} {as bs : List Ty}
+    {spec : Spec as bs}
+    (h : ∀ f ∈ tbl.targets, ∀ xs m Q X, spec xs m Q X → Γ f as bs xs m Q X) :
+    Γ.HasUniformTable tbl spec :=
+  fun _ f hf => h f (List.mem_of_getElem? hf)
+
+theorem Env.HasUniformTable.wp_callTable {Γ : Env} {tbl : CallTable} {as bs rs : List Ty}
+    {spec : Spec as bs} (htbl : Γ.HasUniformTable tbl spec)
+    {idx : Arg Val i32} {args : Tup (Arg Val) as}
+    {k : Tup Val bs → Expr Val Cont rs} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hlt : idx.val.toNat < tbl.targets.length)
+    (hs : spec (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.callTable tbl idx args k) m :=
+  Env.HasTable.wp_callTable htbl hlt hs
+
 end LeanQbe.T

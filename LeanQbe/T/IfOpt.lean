@@ -645,6 +645,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | fuel + 1, bId, _, .load _ _ k => noTagJump fuel bId (k (.imm default, .var 0))
   | fuel + 1, bId, _, .store _ _ k => noTagJump fuel bId k
   | fuel + 1, bId, _, .call _ (bs := bs) _ k => noTagJump fuel bId (k (dummyIVals bs 0))
+  | fuel + 1, bId, _, .callTable _ (bs := bs) _ _ k => noTagJump fuel bId (k (dummyIVals bs 0))
   | fuel + 1, bId, _, .jnz _ t e => noTagJump fuel bId t && noTagJump fuel bId e
   | _ + 1, bId, _, .jump (.tag id _) _ => id != bId
   | _ + 1, _, _, .jump _ _ | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _
@@ -659,6 +660,7 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | fuel + 1, _, .load _ _ k => noGroupExpr fuel (k (.imm default, .var 0))
   | fuel + 1, _, .store _ _ k => noGroupExpr fuel k
   | fuel + 1, _, .call _ (bs := bs) _ k => noGroupExpr fuel (k (dummyIVals bs 0))
+  | fuel + 1, _, .callTable _ (bs := bs) _ _ k => noGroupExpr fuel (k (dummyIVals bs 0))
   | fuel + 1, _, .jnz _ t e => noGroupExpr fuel t && noGroupExpr fuel e
   | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
   | _ + 1, _, .group _ _ => false
@@ -688,6 +690,8 @@ non-recursive fallback block `b0` tagged at `bId`. -/
   | fuel + 1, next, .store _ _ k =>
     hasShortCand bId b0 fuel next k
   | fuel + 1, next, .call _ (bs := bs) _ k =>
+    hasShortCand bId b0 fuel (next + bs.length) (k (dummyIVals bs next))
+  | fuel + 1, next, .callTable _ (bs := bs) _ _ k =>
     hasShortCand bId b0 fuel (next + bs.length) (k (dummyIVals bs next))
   | fuel + 1, next, .jnz c t e =>
     if noTagJump 32 bId t && noTagJump 32 bId e then
@@ -724,6 +728,9 @@ short-circuit guarded diamond. -/
     .store (iout v) (iout a) (ifOptShort bId b0 fuel next k)
   | fuel + 1, next, .call f (bs := bs) args k =>
     .call f (tupIOut args) fun xs =>
+      ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
+  | fuel + 1, next, .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl (iout idx) (tupIOut args) fun xs =>
       ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
   | fuel + 1, next, .jnz c t e =>
     let fallback :=
@@ -908,6 +915,11 @@ that `.select`. -/
   | .call f (bs := bs) args k =>
     matArgs mat args fun mat' args' =>
       .call f args' fun xs => cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    matArg mat idx fun mat₁ idx' =>
+    matArgs mat₁ args fun mat' args' =>
+      .callTable tbl idx' args' fun xs =>
+        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
   | .jnz c t e =>
     matArg mat c fun mat' c' =>
       .jnz c' (cmpSink next mat' t) (cmpSink next mat' e)
@@ -951,6 +963,9 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
     .store (iout v) (iout a) (ifOptWith bitsOnly depth next k)
   | .call f (bs := bs) args k =>
     .call f (tupIOut args) fun xs =>
+      ifOptWith bitsOnly depth (next + bs.length) (k (freshIVals bs xs next))
+  | .callTable tbl (bs := bs) idx args k =>
+    .callTable tbl (iout idx) (tupIOut args) fun xs =>
       ifOptWith bitsOnly depth (next + bs.length) (k (freshIVals bs xs next))
   | .jnz c t e =>
     let fallback :=

@@ -421,6 +421,14 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     rw [hda]
     exact .call f hrels fun xs₁ xs₃ =>
       ih xs₁ (Tup.levels bs nv) (RelCtxMatch.pushTup xs₁ xs₃ hG) hD
+  | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
+    intro nv nl G₁₃ D₁₃ vs ls hG hD
+    obtain ⟨idx', hdi, hreli⟩ := denoteArg_idxArg_rel hG hidx
+    obtain ⟨args', hda, hrels⟩ := denoteArgs_idxArgs_rel hG hargs
+    dsimp only [toTFlat, denote]
+    rw [hdi, hda]
+    exact .callTable tbl hreli hrels fun xs₁ xs₃ =>
+      ih xs₁ (Tup.levels bs nv) (RelCtxMatch.pushTup xs₁ xs₃ hG) hD
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc _ _ iht ihe =>
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     obtain ⟨c', hdc, hrelc⟩ := denoteArg_idxArg_rel hG hc
@@ -486,6 +494,8 @@ mutual
   | .load _ _ k => callsOkTF allowed exits k
   | .store _ _ k => callsOkTF allowed exits k
   | .call f (as := as) bs _ k => (f, as, bs) ∈ allowed ∧ callsOkTF allowed exits k
+  | .callTable tbl (as := as) bs _ _ k =>
+      (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ callsOkTF allowed exits k
   | .jnz _ t e => callsOkTF allowed exits t ∧ callsOkTF allowed exits e
   | .jump _ _ | .ret _ | .hlt => True
   | .exit f _ => f ∈ exits
@@ -510,6 +520,11 @@ end
 @[simp] theorem callsOkTF_call (a : List SigEntry) (e : List Sym) {rs : List Ty} (f : Sym)
     {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
     callsOkTF a e (.call f bs args k) = ((f, as, bs) ∈ a ∧ callsOkTF a e k) := rfl
+@[simp] theorem callsOkTF_callTable (a : List SigEntry) (e : List Sym) {rs : List Ty}
+    (tbl : CallTable) {as : List Ty} (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    callsOkTF a e (.callTable tbl bs idx args k) =
+      ((∀ f ∈ tbl.targets, (f, as, bs) ∈ a) ∧ callsOkTF a e k) := rfl
 @[simp] theorem callsOkTF_jnz (a : List SigEntry) (e : List Sym) {rs : List Ty}
     (c : Arg K .bool) (t k : TFlat rs) :
     callsOkTF a e (.jnz c t k) = (callsOkTF a e t ∧ callsOkTF a e k) := rfl
@@ -581,6 +596,15 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
       refine ⟨h.1, ?_⟩
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
       exact callsOkTF_denote k h.2 _ ls
+  | .callTable tbl bs idx args k, h, vs, ls => by
+    dsimp only [denote]
+    cases denoteArg vs idx <;> cases denoteArgs vs args
+    · trivial
+    · trivial
+    · trivial
+    · refine ⟨h.1, ?_⟩
+      change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
+      exact callsOkTF_denote k h.2 _ ls
   | .jnz c t e, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs c with
@@ -647,6 +671,13 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     dsimp only [denote] at hc
     rw [hda] at hc
     exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 hc.2⟩
+  | .callTable tbl bs idx args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
+    obtain ⟨idx', hdi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', hda⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [denote] at hc
+    rw [hdi, hda] at hc
+    exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 hc.2⟩
   | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨c', hdc⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
@@ -696,6 +727,8 @@ theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : Lis
   | _, _, _, _, .store _ _ hk, nv, nl =>
     callsOkTF_toTFlat hk nv nl
   | _, _, _, _, .call _ _ hk, nv, nl =>
+    and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+  | _, _, _, _, .callTable _ _ _ hk, nv, nl =>
     and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .jnz _ ht he, nv, nl =>
     and_congr (callsOkTF_toTFlat ht nv nl) (callsOkTF_toTFlat he nv nl)
@@ -819,6 +852,12 @@ theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
   | _, _, _, _, .call _ hargs hk, Γ, Δ, hG, hD => by
     simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
     refine ⟨checkArgs_idxArgs_of_lvlsWf hG hargs, ?_⟩
+    simpa [pushTypes_length, Nat.add_comm] using
+      toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
+        (LvlsWf.pushTup (Tup.units _) hG) hD
+  | _, _, _, _, .callTable _ hidx hargs hk, Γ, Δ, hG, hD => by
+    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+    refine ⟨⟨checkArg_idxArg_of_lvlsWf hG hidx, checkArgs_idxArgs_of_lvlsWf hG hargs⟩, ?_⟩
     simpa [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
         (LvlsWf.pushTup (Tup.units _) hG) hD

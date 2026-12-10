@@ -312,6 +312,31 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
       refine ⟨fuel + 1, res_k, ?_, hne_k, hok_k⟩
       dsimp only [interpFlat]; rw [evalArgs_of_denoteArgs hargs, hlook]; dsimp only
       rw [hrun_c']; exact hrun_k'
+  | .callTable tbl bs idx args k, ls_i, ls_d, vs, m, hrel, hwp => by
+    dsimp only [denote] at hwp; peel1 hwp => didx hidx; peel1 hwp => dargs hargs
+    dsimp only [wp] at hwp; rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    obtain ⟨calleeBody, hlook, f_c, res_c, hrun_c, hne_c, hok_c⟩ :=
+      hEnv f _ bs (vals dargs) m P E hΓ
+    cases res_c with
+    | outOfFuel => exact False.elim (hne_c rfl)
+    | ub => exact False.elim hok_c
+    | exit sym eargs m' =>
+      refine ⟨f_c + 1, .exit sym eargs m', ?_, (fun h => by cases h), hE sym _ eargs m' hok_c⟩
+      dsimp only [interpFlat]; rw [evalArg_of_denoteArg hidx, evalArgs_of_denoteArgs hargs]
+      dsimp only; rw [hf]; dsimp only; rw [hlook]; dsimp only; rw [hrun_c]
+    | ok rets m' =>
+      obtain ⟨f_k, res_k, hrun_k, hne_k, hok_k⟩ :=
+        wp_terminates_flat hEnv Q X k ls_i ls_d (pushTup rets vs) m' hrel (hP rets m' hok_c)
+      let fuel := Nat.max f_c f_k
+      have hrun_c' : interpFlat M fuel [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m =
+          .ok rets m' :=
+        (interpFlat_mono (Nat.le_max_left f_c f_k) (hrun_c ▸ hne_c)).trans hrun_c
+      have hrun_k' : interpFlat M fuel ls_i (pushTup rets vs) k m' = res_k :=
+        (interpFlat_mono (Nat.le_max_right f_c f_k) (hrun_k ▸ hne_k)).trans hrun_k
+      refine ⟨fuel + 1, res_k, ?_, hne_k, hok_k⟩
+      dsimp only [interpFlat]; rw [evalArg_of_denoteArg hidx, evalArgs_of_denoteArgs hargs]
+      dsimp only; rw [hf]; dsimp only; rw [hlook]; dsimp only
+      rw [hrun_c']; exact hrun_k'
   | .jnz c t e, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp; peel1 hwp => dc hc; dsimp only [wp] at hwp
     cases hval : dc.val
@@ -728,6 +753,27 @@ theorem interpFlat_complete_bound {M : Module} {Γ : Env} :
             ⟨calleeBody, fuel, .ok rets m1, hlt, hl, by simpa [interpFunc, hvals] using hc,
               (fun h => by cases h), ⟨rfl, rfl⟩⟩, fun r m' ⟨rfl, rfl⟩ => ?_, fun _ _ _ _ hx => hx⟩
           exact ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m' _ hdetTf hFrel' hrun hne hok
+      | callTable tbl bs idx args k =>
+        dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
+        peel1 hrun => vidx hidx; peel1 hrun => vargs ha
+        peel1 hrun => f htgt; peel1 hrun => calleeBody hl
+        obtain ⟨didx, hdidx, hvidx⟩ := denoteArg_of_evalArg hidx
+        obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_evalArgs ha
+        dsimp only [denote]; rw [hdidx, hdargs]; dsimp only [wp]; rw [hvidx, hvals]
+        cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+        | outOfFuel => rw [hc] at hrun; cases hrun
+        | ub => rw [hc] at hrun; cases hrun
+        | exit sym eargs m' =>
+          rw [hc] at hrun; cases hrun
+          try exact ⟨f, htgt, fun _ _ => False, X, hΓ _ _ _ _ _ _ _
+            ⟨calleeBody, fuel, .exit _ _ _, hlt, hl, by simpa [interpFunc, hvals] using hc,
+              (fun h => by cases h), hok⟩, fun _ _ hf => False.elim hf, fun _ _ _ _ hx => hx⟩
+        | ok rets m1 =>
+          rw [hc] at hrun; dsimp only at hrun
+          refine ⟨f, htgt, fun r m' => r = rets ∧ m' = m1, X, hΓ _ _ _ _ _ _ _
+            ⟨calleeBody, fuel, .ok rets m1, hlt, hl, by simpa [interpFunc, hvals] using hc,
+              (fun h => by cases h), ⟨rfl, rfl⟩⟩, fun r m' ⟨rfl, rfl⟩ => ?_, fun _ _ _ _ hx => hx⟩
+          exact ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m' _ hdetTf hFrel' hrun hne hok
       | jnz c t e =>
         dsimp only [TFlat.opsDet] at hdetTf; simp only [Bool.and_eq_true] at hdetTf
         dsimp only [interpFlat] at hrun; peel1 hrun => b hc
@@ -855,7 +901,7 @@ theorem Module.det {Γ : Env} {M : Module}
 mutual
 /-- True iff `tf : TFlat rs` contains no `.exit` node. -/
 def TFlat.noExit {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => k.noExit
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => k.noExit
   | .jnz _ t e => t.noExit && e.noExit
   | .jump _ _ | .ret _ | .hlt => true
   | .exit _ _ => false
@@ -884,6 +930,9 @@ private theorem toTFlat_noExit_of_callsOk {allowed : List SigEntry} {rs : List T
     intro nv nl
     exact toTFlat_noExit_of_callsOk hk hcalls nv nl
   | call _ _ hk =>
+    intro nv nl
+    exact toTFlat_noExit_of_callsOk (hk (Tup.levels _ nv) (Tup.units _)) hcalls.2 (nv + _) nl
+  | callTable _ _ _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk (Tup.levels _ nv) (Tup.units _)) hcalls.2 (nv + _) nl
   | jnz _ ht he =>
@@ -989,6 +1038,35 @@ theorem interpFlat_ne_exit {M : Module}
     | call f bs args k =>
       dsimp only [interpFlat] at h
       peel1 h => vargs ha
+      peel1 h => calleeBody hlk
+      cases hfind : M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as _ &&
+          Ty.listBeq fn.rs bs) with
+      | none =>
+        dsimp only [lookupFn] at hlk
+        rw [hfind] at hlk; cases hlk
+      | some fn =>
+        have hfn_mem : fn ∈ M.fns := List.mem_of_find?_eq_some hfind
+        have hcallee_no : (reifyFunc calleeBody).noExit = true := by
+          dsimp only [lookupFn] at hlk
+          rw [hfind] at hlk; dsimp only at hlk
+          peel1 hlk => heq1 _h1
+          peel1 hlk => heq2 _h2
+          cases hlk; subst heq1; subst heq2
+          exact hno fn hfn_mem
+        cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+        | outOfFuel => rw [hc] at h; cases h
+        | ub => rw [hc] at h; cases h
+        | exit sym' eargs' m'' =>
+          exact interpFlat_ne_exit hno fuel [] (pushTup vargs [])
+            (reifyFunc calleeBody) m hcallee_no (fun _ hp => nomatch hp) sym' eargs' m'' hc
+        | ok rets m1 =>
+          rw [hc] at h
+          exact interpFlat_ne_exit hno fuel ls (pushTup rets vs) k m1 htf hls sym eargs m' h
+    | callTable tbl bs idx args k =>
+      dsimp only [interpFlat] at h
+      peel1 h => vidx hidx
+      peel1 h => vargs ha
+      peel1 h => f htgt
       peel1 h => calleeBody hlk
       cases hfind : M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as _ &&
           Ty.listBeq fn.rs bs) with

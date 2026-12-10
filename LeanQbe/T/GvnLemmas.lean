@@ -485,6 +485,14 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) tbl (hG.freshGVals r)
         (hT.upd_all r) m' (hP r m' hp), hE⟩
+  | callTable ctbl hidx hargs _ ih =>
+    intro hD b ρ tbl hG hT m hw
+    dsimp only [wp, gvn] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [hidx.gout_val hG, hargs.gout_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) tbl (hG.freshGVals r)
+        (hT.upd_all r) m' (hP r m' hp), hE⟩
   | jnz hc _ _ iht ihe =>
     intro hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
@@ -722,6 +730,11 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
   | call f hargs _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .call f (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
+    exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
+      (hT.weaken fun _ hq => List.mem_append_right _ hq)
+  | callTable ctbl hidx hargs _ ih =>
+    intro G' hG b tbl₁ tbl₂ hT
+    refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
       (hT.weaken fun _ hq => List.mem_append_right _ hq)
   | jnz hc _ _ iht ihe =>

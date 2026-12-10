@@ -198,6 +198,20 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     exact ih (someTup bs r) r hD (SomeEq.append_some hG r) (b + bs.length) (kk (Tup.levels bs b))
       (hkk (Tup.levels bs b) (someTup bs r))
       (NoneDead.append_some_addArgKeys argsk b r hnd) m' (hP r m' hp)
+  | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
+    intro hD hG Gk Dk b ek hwk hnd m hw
+    rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep, wp] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey idxk _) hnd
+    have hival := argSweep_val_of_inSet hnd hG hidxk hidx (Arg.InSet.addArgKey idxk _)
+    have hvals := argsSweep_vals_of_inSet hnd' hG hargsk hargs (ArgsInSet.addArgKeys argsk _)
+    rw [hival, hvals]
+    refine ⟨f, hf, P, E, hΓ, fun r m' hp => ?_, hE⟩
+    exact ih (someTup bs r) r hD (SomeEq.append_some hG r) (b + bs.length) (kk (Tup.levels bs b))
+      (hkk (Tup.levels bs b) (someTup bs r))
+      (NoneDead.append_some_addArgKeys argsk b r hnd') m' (hP r m' hp)
   | jnz hc _ _ iht ihe =>
     intro hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
@@ -338,6 +352,19 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂)
       (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁))
       (NoneDead.append_some_addArgKeys argsk b xs₁ hnd)
+  | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
+    intro G' hrel Gk Dk b ek hwk hnd
+    rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep]
+    have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey idxk _) hnd
+    refine .callTable tbl
+      (argSweep_rel_of_inSet hnd hrel hidxk hidx (Arg.InSet.addArgKey idxk _))
+      (TRel.argsSweep_of_inSet hnd' hrel hargsk hargs (ArgsInSet.addArgKeys argsk _))
+      fun xs₁ xs₂ => ?_
+    exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂)
+      (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁))
+      (NoneDead.append_some_addArgKeys argsk b xs₁ hnd')
   | jnz hc _ _ iht ihe =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩

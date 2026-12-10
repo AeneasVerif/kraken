@@ -35,6 +35,7 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .load t a k => sizeLoad t a + size (dctx.pushDepth 1) k
   | .store v a k => sizeStore v a + size dctx k
   | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .callTable _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -67,6 +68,7 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
     max (dctx.depth + 2) (reqSlotsTFlat dctx k)
   | .call _ (as := as) bs _ k =>
     max (dctx.depth + max as.length bs.length) (reqSlotsTFlat (dctx.pushDepth bs.length) k)
+  | .callTable _ _ _ _ _ => dctx.depth
   | .jnz (.imm true) t _ => reqSlotsTFlat dctx t
   | .jnz (.imm false) _ e => reqSlotsTFlat dctx e
   | .jnz (.var _) t e => max dctx.depth (max (reqSlotsTFlat dctx e) (reqSlotsTFlat dctx t))
@@ -120,6 +122,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
     pre ++ [callIns] ++ emit (base + pre.length + 1) (ctx.pushDepth bs.length) k
+  | .callTable _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>

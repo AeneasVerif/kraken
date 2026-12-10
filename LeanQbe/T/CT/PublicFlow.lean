@@ -292,7 +292,7 @@ def checkPubTFlat (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty
   | .let_ op k, plan => checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK
   | .load _ a k, plan => checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK
-  | .call _ bs _ k, plan =>
+  | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
     checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
   | .jnz c t e, plan =>
     let pubEnv' := markArgPublic pubEnv c
@@ -350,7 +350,7 @@ def refineMasksTFlat (pubEnv : List Bool) (blkPub : List (List Bool))
     refineMasksTFlat (false :: markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
   | .store _ a k =>
     refineMasksTFlat (markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     refineMasksTFlat (pushRepeatedBool bs false pubEnv) blkPub depth numBlocks curMasks k
   | .jnz c t e =>
     let pubEnv' := markArgPublic pubEnv c
@@ -406,7 +406,8 @@ def inferPublicPlanAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : Li
   | .let_ op k => .seq (inferPublicPlanAux (stepLetPub pubEnv op) blkPub k)
   | .load _ a k => .seq (inferPublicPlanAux (false :: markArgPublic pubEnv a) blkPub k)
   | .store _ a k => .seq (inferPublicPlanAux (markArgPublic pubEnv a) blkPub k)
-  | .call _ bs _ k => .seq (inferPublicPlanAux (pushRepeatedBool bs false pubEnv) blkPub k)
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
+    .seq (inferPublicPlanAux (pushRepeatedBool bs false pubEnv) blkPub k)
   | .jnz c t e =>
     let pubEnv' := markArgPublic pubEnv c
     .branch (inferPublicPlanAux pubEnv' blkPub t) (inferPublicPlanAux pubEnv' blkPub e)
@@ -449,7 +450,7 @@ def publicReturnMaskAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : L
   | .let_ op k, plan => publicReturnMaskAux (stepLetPub pubEnv op) blkPub k plan.seqK
   | .load _ a k, plan => publicReturnMaskAux (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => publicReturnMaskAux (markArgPublic pubEnv a) blkPub k plan.seqK
-  | .call _ bs _ k, plan =>
+  | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
     publicReturnMaskAux (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
   | .jnz c t e, plan =>
     let pubEnv' := markArgPublic pubEnv c
@@ -721,6 +722,18 @@ inductive TraceRecon (prof : DoitProfile) {rs : List Ty} :
       splitAtMatchingRet 0 afterCall = none →
       TraceRecon prof pubEnv blkPub (.call f bs args k) plan pv benv
         (.call f :: afterCall) ⟨[], []⟩
+  | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall Δ_cal Δ_k out} :
+      splitAtMatchingRet 0 afterCall = some (Δ_cal, Δ_k) →
+      TraceRecon prof (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
+        (pushNonePubVals bs pv) benv Δ_k out →
+      TraceRecon prof pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
+        (.call f :: afterCall) out
+  | callTableExit {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall} :
+      splitAtMatchingRet 0 afterCall = none →
+      TraceRecon prof pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
+        (.call f :: afterCall) ⟨[], []⟩
   | jnzTrue {pubEnv blkPub} {c : Arg K .bool} {t e : TFlat rs} {plan : PubPlan}
       {pv : PubValEnv} {benv} {rest : LeakTrace} {out : ReconOut} :
       TraceRecon prof (markArgPublic pubEnv c) blkPub t plan.branchT
@@ -868,7 +881,8 @@ def buildGroupJs₁ {rs : List Ty}
 
 mutual
 def nodeCountTFlat {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => nodeCountTFlat k + 1
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+    nodeCountTFlat k + 1
   | .jnz _ t e => nodeCountTFlat t + nodeCountTFlat e + 1
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
   | .group bs k => nodeCountTBlocks bs + nodeCountTFlat k + 1
@@ -895,6 +909,9 @@ def noVarRangeTFlat (d count : Nat) {rs : List Ty} : TFlat rs → Bool
     noVarRangeArg d count v && noVarRangeArg d count a && noVarRangeTFlat d count k
   | .call _ bs args k =>
     noVarRangeArgs d count args && noVarRangeTFlat (d + bs.length) count k
+  | .callTable _ bs idx args k =>
+    noVarRangeArg d count idx && noVarRangeArgs d count args &&
+      noVarRangeTFlat (d + bs.length) count k
   | .jnz c t e =>
     noVarRangeArg d count c && noVarRangeTFlat d count t && noVarRangeTFlat d count e
   | .jump _ args => noVarRangeArgs d count args
@@ -927,6 +944,9 @@ def collapseTFlat (d count : Nat) {rs : List Ty} : TFlat rs → TFlat rs
     .store (collapseArg d count v) (collapseArg d count a) (collapseTFlat d count k)
   | .call f bs args k =>
     .call f bs (collapseArgs d count args) (collapseTFlat (d + bs.length) count k)
+  | .callTable tbl bs idx args k =>
+    .callTable tbl bs (collapseArg d count idx) (collapseArgs d count args)
+      (collapseTFlat (d + bs.length) count k)
   | .jnz c t e =>
     .jnz (collapseArg d count c) (collapseTFlat d count t) (collapseTFlat d count e)
   | .jump j args => .jump j (collapseArgs d count args)
@@ -1045,7 +1065,7 @@ theorem checkPubTFlat_leaf_of_allNil {rs : List Ty} (pubEnv : List Bool)
   | .let_ op k => checkPubTFlat_leaf_of_allNil (stepLetPub pubEnv op) blkPub hblk k
   | .load _ a k => checkPubTFlat_leaf_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k => checkPubTFlat_leaf_of_allNil (markArgPublic pubEnv a) blkPub hblk k
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     checkPubTFlat_leaf_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
   | .jnz c t e => by
     dsimp only [checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
@@ -1088,7 +1108,7 @@ theorem inferPublicPlanAux_valid_of_allNil {rs : List Ty} (pubEnv : List Bool)
     inferPublicPlanAux_valid_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k =>
     inferPublicPlanAux_valid_of_allNil (markArgPublic pubEnv a) blkPub hblk k
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     inferPublicPlanAux_valid_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
   | .jnz c t e => by
     dsimp only [inferPublicPlanAux, checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
@@ -1522,18 +1542,20 @@ theorem TraceRecon.unique {prof : DoitProfile} {rs : List Ty}
     | store hsub₂ => exact ih hsub₂
   | callRet hsp₁ _ ih =>
     cases h₂ with
-    | callRet hsp₂ hsub₂ =>
-      cases hsp₁.symm.trans hsp₂
-      exact ih hsub₂
-    | callExit hsp₂ =>
-      rw [hsp₁] at hsp₂
-      nomatch hsp₂
+    | callRet hsp₂ hsub₂ => cases hsp₁.symm.trans hsp₂; exact ih hsub₂
+    | callExit hsp₂ => rw [hsp₁] at hsp₂; nomatch hsp₂
   | callExit hsp₁ =>
     cases h₂ with
-    | callRet hsp₂ _ =>
-      rw [hsp₁] at hsp₂
-      nomatch hsp₂
+    | callRet hsp₂ _ => rw [hsp₁] at hsp₂; nomatch hsp₂
     | callExit _ => rfl
+  | callTableRet hsp₁ _ ih =>
+    cases h₂ with
+    | callTableRet hsp₂ hsub₂ => cases hsp₁.symm.trans hsp₂; exact ih hsub₂
+    | callTableExit hsp₂ => rw [hsp₁] at hsp₂; nomatch hsp₂
+  | callTableExit hsp₁ =>
+    cases h₂ with
+    | callTableRet hsp₂ _ => rw [hsp₁] at hsp₂; nomatch hsp₂
+    | callTableExit _ => rfl
   | jnzTrue _ ih =>
     cases h₂ with
     | jnzTrue hsub₂ => exact ih hsub₂
@@ -1913,6 +1935,35 @@ private abbrev ReconLabelInv (prof : DoitProfile) {rs : List Ty} (retMask : List
     (Q₀ Q_goal : PostG LeakTrace rs) (X₀ X_goal : XPostG LeakTrace) :=
   GroupLabelInv (ReconOblig prof retMask Q₀ Q_goal X₀ X_goal)
 
+private theorem ctWf_call_balanced_post {Γ : WpEnvG LeakTrace} (hΓ : Γ.CtWf)
+    (f : Sym) {as_cal bs : List Ty} (vargs : Tup Val as_cal) (m : Mem 64) (tr_src : LeakTrace)
+    {P : PostG LeakTrace bs} {E : XPostG LeakTrace}
+    (hsp : Γ.call f as_cal bs vargs m (tr_src ++ [.call f]) P E) :
+    ∃ (P' : PostG LeakTrace bs) (E' : XPostG LeakTrace),
+      Γ.call f as_cal bs vargs m (tr_src ++ [.call f]) P' E' ∧
+      (∀ r m' w, P' r m' w → ∃ Δ, w = (tr_src ++ [.call f]) ++ Δ ∧ IsRetTrace Δ ∧ P r m' w) ∧
+      (∀ g cs ys m' w, E' g cs ys m' w →
+        ∃ Δ, w = (tr_src ++ [.call f]) ++ Δ ∧ IsExitTrace Δ ∧ E g cs ys m' w) := by
+  let tr_c := tr_src ++ [.call f]
+  have hspB := hΓ.balanced f as_cal bs vargs m _ _
+    ((hΓ.shiftInv f as_cal bs vargs m tr_c [] P E).mp (by simpa [tr_c] using hsp))
+  let P' : PostG LeakTrace bs := fun r m' w => ∃ Δ, w = tr_c ++ Δ ∧ IsRetTrace Δ ∧ P r m' w
+  let E' : XPostG LeakTrace :=
+    fun g cs ys m' w => ∃ Δ, w = tr_c ++ Δ ∧ IsExitTrace Δ ∧ E g cs ys m' w
+  have hP : (fun r m' Δ => P' r m' (tr_c ++ Δ)) =
+      fun r m' Δ => IsRetTrace Δ ∧ P r m' (tr_c ++ Δ) :=
+    funext fun _ => funext fun _ => funext fun Δ => propext
+      ⟨fun ⟨_, heq, hr, hp⟩ => ⟨List.append_cancel_left heq ▸ hr, hp⟩,
+       fun ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩⟩
+  have hE : (fun g cs ys m' Δ => E' g cs ys m' (tr_c ++ Δ)) =
+      fun g cs ys m' Δ => IsExitTrace Δ ∧ E g cs ys m' (tr_c ++ Δ) :=
+    funext fun _ => funext fun _ => funext fun _ => funext fun _ => funext fun Δ => propext
+      ⟨fun ⟨_, heq, hr, he⟩ => ⟨List.append_cancel_left heq ▸ hr, he⟩,
+       fun ⟨hr, he⟩ => ⟨Δ, rfl, hr, he⟩⟩
+  exact ⟨P', E', by simpa [tr_c] using
+    (hΓ.shiftInv f as_cal bs vargs m tr_c [] P' E').mpr (by rwa [hP, hE]),
+    fun _ _ _ h => h, fun _ _ _ _ _ h => h⟩
+
 mutual
 private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
     {Γ : WpEnvG LeakTrace} (hΓ : Γ.CtWf) {rs : List Ty}
@@ -2031,57 +2082,56 @@ private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
     cases hda : denoteArgs vs args with
     | none => rw [hda] at hw; exact False.elim hw
     | some args' =>
-      rw [hda] at hw
-      dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
+      rw [hda] at hw; dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
       rcases hw with ⟨P, E, hsp, hk, hex⟩
-      let tr_c := tr_src ++ [.call f]
-      have hsp₀ : Γ.call f as_cal bs (vals args') m []
-          (fun r m' Δ => P r m' (tr_c ++ Δ))
-          (fun g cs ys m' Δ => E g cs ys m' (tr_c ++ Δ)) :=
-        (hΓ.shiftInv f as_cal bs (vals args') m tr_c [] P E).mp (by simpa [tr_c] using hsp)
-      have hspB := hΓ.balanced f as_cal bs (vals args') m _ _ hsp₀
-      let P' : PostG LeakTrace bs :=
-        fun r m' w'' => ∃ Δ, w'' = tr_c ++ Δ ∧ IsRetTrace Δ ∧ P r m' w''
-      let E' : XPostG LeakTrace :=
-        fun g cs ys m' w'' => ∃ Δ, w'' = tr_c ++ Δ ∧ IsExitTrace Δ ∧ E g cs ys m' w''
-      have hP_eq : (fun r m' Δ => P' r m' (tr_c ++ Δ)) =
-          (fun r m' Δ => IsRetTrace Δ ∧ P r m' (tr_c ++ Δ)) := by
-        funext r m' Δ
-        exact propext ⟨fun ⟨_, heq, hr, hp⟩ => ⟨List.append_cancel_left heq ▸ hr, hp⟩,
-          fun ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩⟩
-      have hE_eq : (fun g cs ys m' Δ => E' g cs ys m' (tr_c ++ Δ)) =
-          (fun g cs ys m' Δ => IsExitTrace Δ ∧ E g cs ys m' (tr_c ++ Δ)) := by
-        funext g cs ys m' Δ
-        exact propext ⟨fun ⟨_, heq, hr, he⟩ => ⟨List.append_cancel_left heq ▸ hr, he⟩,
-          fun ⟨hr, he⟩ => ⟨Δ, rfl, hr, he⟩⟩
-      have hsp' : Γ.call f as_cal bs (vals args') m tr_c P' E' := by
-        simpa [tr_c] using
-          (hΓ.shiftInv f as_cal bs (vals args') m tr_c [] P' E').mpr (by rwa [hP_eq, hE_eq])
-      refine ⟨P', E', hsp', ?_, ?_⟩
-      · rintro r_cal m₁ _ ⟨Δ_cal, rfl, hretCal, hp⟩
+      obtain ⟨P', E', hsp', hP', hE'⟩ := ctWf_call_balanced_post hΓ f (vals args') m tr_src hsp
+      refine ⟨P', E', hsp', fun r_cal m₁ w hp' => ?_, fun g cs ys m₁ w he' => ?_⟩
+      · obtain ⟨Δ_cal, rfl, hretCal, hp⟩ := hP' r_cal m₁ w hp'
         refine wpCt_traceRecon_of_denote prof hΓ retMask Q₀ Q_goal X₀ X_goal
           k plan.seqK (pushRepeatedBool bs false pubEnv) blkPub hchk hopt
           (pushTup r_cal vs) (pushNonePubVals bs pv) (hm.pushNone bs r_cal)
-          benv ls₁ ls₂ hls m₁ (tr_c ++ Δ_cal) ?_ ?_ (hk r_cal m₁ _ hp)
+          benv ls₁ ls₂ hls m₁ ((tr_src ++ [.call f]) ++ Δ_cal) ?_ ?_ (hk r_cal m₁ _ hp)
         · intro r m' Δ_rem out htr hret hq₀
-          have hsp_ret := splitAtMatchingRet_retTrace hretCal Δ_rem
-          have htr_eq : (tr_c ++ Δ_cal) ++ Δ_rem = tr_src ++ (.call f :: (Δ_cal ++ Δ_rem)) := by
-            simp [tr_c, List.append_assoc]
-          rw [htr_eq] at hq₀ ⊢
-          exact hQ r m' _ out (.callRet hsp_ret htr) hret hq₀
+          simp only [List.append_assoc, List.singleton_append] at hq₀ ⊢
+          exact hQ r m' _ out (.callRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hret hq₀
         · intro g cs ys m' Δ_rem out htr hx₀
-          have hsp_ret := splitAtMatchingRet_retTrace hretCal Δ_rem
-          have htr_eq : (tr_c ++ Δ_cal) ++ Δ_rem = tr_src ++ (.call f :: (Δ_cal ++ Δ_rem)) := by
-            simp [tr_c, List.append_assoc]
-          rw [htr_eq] at hx₀ ⊢
-          exact hX g cs ys m' _ out (.callRet hsp_ret htr) hx₀
-      · rintro g cs ys m₁ _ ⟨Δ_cal, rfl, hexCal, he⟩
-        have hsp_ex := splitAtMatchingRet_exitTrace hexCal
+          simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
+          exact hX g cs ys m' _ out (.callRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hx₀
+      · obtain ⟨Δ_cal, rfl, hexCal, he⟩ := hE' g cs ys m₁ w he'
         have hx₀ := hex g cs ys m₁ _ he
-        have htr_eq : tr_c ++ Δ_cal = tr_src ++ (.call f :: Δ_cal) := by
-          simp [tr_c, List.append_assoc]
-        rw [htr_eq] at hx₀ ⊢
-        exact hX g cs ys m₁ _ ⟨[], []⟩ (.callExit hsp_ex) hx₀
+        simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
+        exact hX g cs ys m₁ _ ⟨[], []⟩ (.callExit (splitAtMatchingRet_exitTrace hexCal)) hx₀
+  | .callTable tbl (as := as_cal) bs idx args k, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm,
+      benv, ls₁, ls₂, hls, m, tr_src, hQ, hX, hw => by
+    dsimp only [denote] at hw ⊢
+    cases hdi : denoteArg vs idx with
+    | none => rw [hdi] at hw; exact False.elim hw
+    | some idx' =>
+      cases hda : denoteArgs vs args with
+      | none => rw [hdi, hda] at hw; exact False.elim hw
+      | some args' =>
+        rw [hdi, hda] at hw; dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
+        rcases hw with ⟨f, hf, P, E, hsp, hk, hex⟩
+        obtain ⟨P', E', hsp', hP', hE'⟩ := ctWf_call_balanced_post hΓ f (vals args') m tr_src hsp
+        refine ⟨f, hf, P', E', hsp', fun r_cal m₁ w hp' => ?_, fun g cs ys m₁ w he' => ?_⟩
+        · obtain ⟨Δ_cal, rfl, hretCal, hp⟩ := hP' r_cal m₁ w hp'
+          refine wpCt_traceRecon_of_denote prof hΓ retMask Q₀ Q_goal X₀ X_goal
+            k plan.seqK (pushRepeatedBool bs false pubEnv) blkPub hchk hopt
+            (pushTup r_cal vs) (pushNonePubVals bs pv) (hm.pushNone bs r_cal)
+            benv ls₁ ls₂ hls m₁ ((tr_src ++ [.call f]) ++ Δ_cal) ?_ ?_ (hk r_cal m₁ _ hp)
+          · intro r m' Δ_rem out htr hret hq₀
+            simp only [List.append_assoc, List.singleton_append] at hq₀ ⊢
+            exact hQ r m' _ out
+              (.callTableRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hret hq₀
+          · intro g cs ys m' Δ_rem out htr hx₀
+            simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
+            exact hX g cs ys m' _ out
+              (.callTableRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hx₀
+        · obtain ⟨Δ_cal, rfl, hexCal, he⟩ := hE' g cs ys m₁ w he'
+          have hx₀ := hex g cs ys m₁ _ he
+          simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
+          exact hX g cs ys m₁ _ ⟨[], []⟩
+            (.callTableExit (splitAtMatchingRet_exitTrace hexCal)) hx₀
   | .jnz c t e, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv, ls₁, ls₂, hls,
       m, tr_src, hQ, hX, hw => by
     dsimp only [denote] at hw ⊢
@@ -2384,6 +2434,12 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     simp only [noVarRangeTFlat, Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTupAbove_collapseArgs d count args h.1,
+      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
+  | .callTable _ bs idx args k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count idx h.1.1,
+      shiftTupAbove_collapseArgs d count args h.1.2,
       shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
   | .jnz c t e, h => by
     simp only [noVarRangeTFlat, Bool.and_eq_true] at h

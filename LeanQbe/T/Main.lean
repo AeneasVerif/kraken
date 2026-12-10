@@ -108,6 +108,9 @@ mutual
   | .store _ _ k, cs, xs => Expr.extAux k cs xs
   | .call g (as := as) (bs := bs) _ k, cs, xs =>
     Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs
+  | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs =>
+    let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
+    Expr.extAux (k (Tup.units bs)) cs₁ xs
   | .jnz (.imm b) t e, cs, xs =>
     if b then Expr.extAux t cs xs else Expr.extAux e cs xs
   | .jnz (.var _) t e, cs, xs =>

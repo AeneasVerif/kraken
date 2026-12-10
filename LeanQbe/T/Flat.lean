@@ -38,6 +38,8 @@ inductive TFlat (rs : List Ty) : Type
   | load (t : Ty) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | call (f : Sym) {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) : TFlat rs
+  | callTable (tbl : CallTable) {as : List Ty} (bs : List Ty)
+      (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs) : TFlat rs
   | jnz (c : Arg K .bool) (t e : TFlat rs) : TFlat rs
   | jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) : TFlat rs
   | ret (vs : Tup (Arg K) rs) : TFlat rs
@@ -85,6 +87,9 @@ def toTFlat {rs : List Ty} : Expr K KL rs → Nat → Nat → TFlat rs
   | .store v a k, nv, nl => .store (idxArg nv v) (idxArg nv a) (toTFlat k nv nl)
   | .call f (bs := bs) args k, nv, nl =>
     .call f bs (idxArgs nv args) (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl)
+  | .callTable tbl (bs := bs) idx args k, nv, nl =>
+    .callTable tbl bs (idxArg nv idx) (idxArgs nv args)
+      (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl)
   | .jnz c t e, nv, nl => .jnz (idxArg nv c) (toTFlat t nv nl) (toTFlat e nv nl)
   | .jump j args, nv, nl => .jump (if j < nl then nl - 1 - j else nl) (idxArgs nv args)
   | .ret vs, nv, _ => .ret (idxArgs nv vs)
@@ -199,6 +204,11 @@ def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
     match denoteArgs vs args with
     | some args' => .call f (bs := bs) args' fun xs => denote V L k (pushTup xs vs) ls
     | none => .hlt
+  | .callTable tbl bs idx args k, vs, ls =>
+    match denoteArg vs idx, denoteArgs vs args with
+    | some idx', some args' =>
+      .callTable tbl (bs := bs) idx' args' fun xs => denote V L k (pushTup xs vs) ls
+    | _, _ => .hlt
   | .jnz c t e, vs, ls =>
     match denoteArg vs c with
     | some c' => .jnz c' (denote V L t vs ls) (denote V L e vs ls)
@@ -251,6 +261,8 @@ def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : TFlat rs
   | .load t a k => checkArg Γ i64 a && k.wfCheck (t :: Γ) Δ
   | .store (t := t) v a k => checkArg Γ t v && checkArg Γ i64 a && k.wfCheck Γ Δ
   | .call _ bs args k => checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
+  | .callTable _ bs idx args k =>
+    checkArg Γ i32 idx && checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
   | .jnz c t e => checkArg Γ .bool c && t.wfCheck Γ Δ && e.wfCheck Γ Δ
   | .jump (ts := ts) j args =>
     (match listGet? Δ j with
@@ -277,6 +289,7 @@ def TFlat.noHlt {rs : List Ty} : TFlat rs → Bool
   | .load _ _ k => k.noHlt
   | .store _ _ k => k.noHlt
   | .call _ _ _ k => k.noHlt
+  | .callTable _ _ _ _ k => k.noHlt
   | .jnz _ t e => t.noHlt && e.noHlt
   | .jump _ _ => true
   | .ret _ => true

@@ -358,6 +358,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
               (fun j hj => hpresRet j (Nat.lt_of_lt_of_le hj (rb64LsDepthOk_mem_le hls f' hf'))))
             hfnt hkCode hsup.2 hinterp
           exact rb64SimCont_of_reachIn hrTot rfl hsimK
+    | callTable _ _ _ _ _ => simp [tflatFiSupported] at hsup
     | jnz c t e =>
       simp only [tflatFiSupported, Bool.and_eq_true] at hsup
       cases c with

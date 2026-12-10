@@ -322,6 +322,15 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     refine ⟨P₀, E₀, hcall, fun r m' hp => ?_, fun g cs ys m' he => ?_⟩
     · exact ih r r (hG.append r) hD m' [] (hk r m' [] (hP₀ r m' [] trivial hp))
     · exact hex g cs ys m' [] (hE₀ g cs ys m' [] trivial he)
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m tr hw
+    dsimp only [wp, wpGen, ObsSem.ctDefault, WpEnvG.ignoreTrace, WpEnvG.liftFrame,
+      Spec.liftFrame] at hw ⊢
+    rw [argRel_val hG hidx, trel_vals hG hargs]
+    rcases hw with ⟨f, hf, P, E, ⟨_, P₀, E₀, hcall, hP₀, hE₀⟩, hk, hex⟩
+    refine ⟨f, hf, P₀, E₀, hcall, fun r m' hp => ?_, fun g cs ys m' he => ?_⟩
+    · exact ih r r (hG.append r) hD m' [] (hk r m' [] (hP₀ r m' [] trivial hp))
+    · exact hex g cs ys m' [] (hE₀ g cs ys m' [] trivial he)
   | jnz hc _ _ iht ihe =>
     intro hG hD m tr hw
     dsimp only [wp, wpGen, ObsSem.ctDefault] at hw ⊢
@@ -469,6 +478,38 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
     intro hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs, List.append_assoc]
+    constructor
+    · rintro ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩
+      refine ⟨fun r m' tr'' => P₁ r m' (tr₀ ++ tr''),
+        fun g cs ys m' tr'' => E₁ g cs ys m' (tr₀ ++ tr''),
+        (hΓ f _ _ _ m tr₀ (tr ++ [.call f]) P₁ E₁).mp hsp₁,
+        fun r m' tr'' hp => (ih r r (hG.append r) hD m' tr'').mp (hk₁ r m' _ hp),
+        fun g cs ys m' tr'' he => hex₁ g cs ys m' _ he⟩
+    · rintro ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩
+      let P₁ : PostG LeakTrace _ := fun r m' w'' => ∃ tr'', w'' = tr₀ ++ tr'' ∧ P₂ r m' tr''
+      let E₁ : XPostG LeakTrace :=
+        fun g cs ys m' w'' => ∃ tr'', w'' = tr₀ ++ tr'' ∧ E₂ g cs ys m' tr''
+      have hP_eq : (fun r m' tr'' => P₁ r m' (tr₀ ++ tr'')) = P₂ := by
+        funext r m' tr''
+        exact propext ⟨fun ⟨_, heq, hp⟩ => List.append_cancel_left heq ▸ hp,
+          fun hp => ⟨tr'', rfl, hp⟩⟩
+      have hE_eq : (fun g cs ys m' tr'' => E₁ g cs ys m' (tr₀ ++ tr'')) = E₂ := by
+        funext g cs ys m' tr''
+        exact propext ⟨fun ⟨_, heq, he⟩ => List.append_cancel_left heq ▸ he,
+          fun he => ⟨tr'', rfl, he⟩⟩
+      refine ⟨P₁, E₁,
+        (hΓ f _ _ _ m tr₀ (tr ++ [.call f]) P₁ E₁).mpr (by rwa [hP_eq, hE_eq]),
+        ?_, ?_⟩
+      · rintro r m' _ ⟨tr'', rfl, hp⟩
+        exact (ih r r (hG.append r) hD m' tr'').mpr (hk₂ r m' tr'' hp)
+      · rintro g cs ys m' _ ⟨tr'', rfl, he⟩
+        exact hex₂ g cs ys m' tr'' he
+  | callTable tbl hidx hargs _ ih =>
+    intro hG hD m tr
+    dsimp only [wpGen, ObsSem.ctDefault]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    refine exists_congr fun f => and_congr_right fun _ => ?_
+    rw [List.append_assoc]
     constructor
     · rintro ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩
       refine ⟨fun r m' tr'' => P₁ r m' (tr₀ ++ tr''),
@@ -667,6 +708,43 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
       simpa [tr_c] using
         (hΓ.shiftInv f as bs (vals args₁) m tr_c [] P' E').mpr (by rwa [hP_eq, hE_eq])
     refine ⟨P', E', hsp', ?_, ?_⟩
+    · rintro r m' _ ⟨Δ, rfl, hret, hp⟩
+      have hbal' : IsBalanced (tr_c ++ Δ) := by
+        simpa [tr_c, List.append_assoc] using hbal.append (IsBalanced.call_ret f hret)
+      exact ih r r (hG.append r) hD m' _ hbal' (hk r m' _ hp)
+    · rintro g cs ys m' _ ⟨Δ, rfl, hexit, he⟩
+      have hex' : IsExitTrace (tr_c ++ Δ) := by
+        simpa [tr_c, List.append_assoc] using
+          IsExitTrace.append_of_balanced hbal (IsExitTrace.call_exit f hexit)
+      exact ⟨hex', hex g cs ys m' _ he⟩
+  | @callTable _ _ tbl as bs idx₁ _ args₁ _ _ _ hidx hargs _ ih =>
+    intro hG hD m tr hbal ⟨f, hf, P, E, hsp, hk, hex⟩
+    dsimp only [wpGen, ObsSem.ctDefault]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    let tr_c := tr ++ [.call f]
+    have hsp₀ : Γ.call f as bs (vals args₁) m []
+        (fun r m' Δ => P r m' (tr_c ++ Δ))
+        (fun g cs ys m' Δ => E g cs ys m' (tr_c ++ Δ)) :=
+      (hΓ.shiftInv f as bs (vals args₁) m tr_c [] P E).mp (by simpa [tr_c] using hsp)
+    have hspB := hΓ.balanced f as bs (vals args₁) m _ _ hsp₀
+    let P' : PostG LeakTrace bs :=
+      fun r m' w'' => ∃ Δ, w'' = tr_c ++ Δ ∧ IsRetTrace Δ ∧ P r m' w''
+    let E' : XPostG LeakTrace :=
+      fun g cs ys m' w'' => ∃ Δ, w'' = tr_c ++ Δ ∧ IsExitTrace Δ ∧ E g cs ys m' w''
+    have hP_eq : (fun r m' Δ => P' r m' (tr_c ++ Δ)) =
+        (fun r m' Δ => IsRetTrace Δ ∧ P r m' (tr_c ++ Δ)) := by
+      funext r m' Δ
+      exact propext ⟨fun ⟨_, heq, hr, hp⟩ => ⟨List.append_cancel_left heq ▸ hr, hp⟩,
+        fun ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩⟩
+    have hE_eq : (fun g cs ys m' Δ => E' g cs ys m' (tr_c ++ Δ)) =
+        (fun g cs ys m' Δ => IsExitTrace Δ ∧ E g cs ys m' (tr_c ++ Δ)) := by
+      funext g cs ys m' Δ
+      exact propext ⟨fun ⟨_, heq, hr, he⟩ => ⟨List.append_cancel_left heq ▸ hr, he⟩,
+        fun ⟨hr, he⟩ => ⟨Δ, rfl, hr, he⟩⟩
+    have hsp' : Γ.call f as bs (vals args₁) m tr_c P' E' := by
+      simpa [tr_c] using
+        (hΓ.shiftInv f as bs (vals args₁) m tr_c [] P' E').mpr (by rwa [hP_eq, hE_eq])
+    refine ⟨f, hf, P', E', hsp', ?_, ?_⟩
     · rintro r m' _ ⟨Δ, rfl, hret, hp⟩
       have hbal' : IsBalanced (tr_c ++ Δ) := by
         simpa [tr_c, List.append_assoc] using hbal.append (IsBalanced.call_ret f hret)

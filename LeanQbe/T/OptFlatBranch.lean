@@ -52,7 +52,7 @@ mutual
 /-- Native `TFlat` mirror of `TailDup.validatePlan`, structurally recursive on `plan`. -/
 def validateDupPlanFlat {rs : List Ty} (plan : TailDup.DupPlan)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
     match plan with
     | .node1 pk => validateDupPlanFlat pk inLD inLE k
     | _ => false
@@ -154,6 +154,16 @@ def rewriteDupFlat {rs : List Ty} (plan : TailDup.DupPlan)
     | .node1 pk =>
       let args' := flattenArgs (resolveEnvArgs inVD inVE args)
       .call f bs (idxArgs outVD args')
+        (rewriteDupFlat pk (inVD + bs.length)
+          (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+          inLD inLE (outVD + bs.length) outLD k)
+    | _ => .hlt
+  | .callTable tbl bs idx args k =>
+    match plan with
+    | .node1 pk =>
+      let idx' := flattenArg (resolveEnvArg inVD inVE idx)
+      let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+      .callTable tbl bs (idxArg outVD idx') (idxArgs outVD args')
         (rewriteDupFlat pk (inVD + bs.length)
           (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
           inLD inLE (outVD + bs.length) outLD k)
@@ -301,7 +311,7 @@ def validateSpecPlanFlat {rs : List Ty} (plan : TailDup.SpecPlan)
     match plan with
     | .node1 pk => validateSpecPlanFlat pk inVD inVE inLD inLE k
     | _ => false
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     match plan with
     | .node1 pk =>
       validateSpecPlanFlat pk (inVD + bs.length)
@@ -458,6 +468,16 @@ def rewriteSpecFlat {rs : List Ty} (plan : TailDup.SpecPlan)
     | .node1 pk =>
       let args' := flattenArgs (resolveEnvArgs inVD inVE args)
       .call f bs (idxArgs outVD args')
+        (rewriteSpecFlat pk (inVD + bs.length)
+          (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+          inLD inLE (outVD + bs.length) outLD k)
+    | _ => .hlt
+  | .callTable tbl bs idx args k =>
+    match plan with
+    | .node1 pk =>
+      let idx' := flattenArg (resolveEnvArg inVD inVE idx)
+      let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+      .callTable tbl bs (idxArg outVD idx') (idxArgs outVD args')
         (rewriteSpecFlat pk (inVD + bs.length)
           (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
           inLD inLE (outVD + bs.length) outLD k)
@@ -685,7 +705,8 @@ def validateInlineFlat {W : Ty → Type} {LFlat : List Ty → Type} {rs : List T
       (inVE.insert inVD ⟨t, .var none⟩) k).map (· + 1)
   | b + 1, .node1 pk, inVD, inVE, .store _ _ k =>
     (validateInlineFlat checkJ inLD inLE b pk inVD inVE k).map (· + 1)
-  | b + 1, .node1 pk, inVD, inVE, .call _ bs _ k =>
+  | b + 1, .node1 pk, inVD, inVE, .call _ bs _ k
+  | b + 1, .node1 pk, inVD, inVE, .callTable _ bs _ _ k =>
     (validateInlineFlat checkJ inLD inLE b pk (inVD + bs.length)
       (insertTupEnv inVD inVE (noneArgTup bs)) k).map (· + 1)
   | b + 1, .node2 pt pe, inVD, inVE, .jnz c t e =>
@@ -761,6 +782,18 @@ def rewriteCTInlineFlat {rs : List Ty}
             (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
             (outVD + bs.length) outLD k)
       | none => .hlt
+    | _ => .hlt
+  | .callTable tbl bs idx args k =>
+    match plan with
+    | .node1 pk =>
+      match toRealArg? (flattenArg (resolveEnvArg inVD inVE idx ctDflt)),
+          toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
+      | some ridx, some rargs =>
+        .callTable tbl bs (idxArg outVD ridx) (idxArgs outVD rargs)
+          (rewriteCTInlineFlat inLD inLE pk (inVD + bs.length)
+            (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
+            (outVD + bs.length) outLD k)
+      | _, _ => .hlt
     | _ => .hlt
   | .jnz c t e =>
     match plan with
@@ -882,7 +915,7 @@ def validateCTPlanFlat {rs : List Ty} (plan : CTPlan)
     match plan with
     | .node1 pk => validateCTPlanFlat pk inVD inVE inLD inLE k
     | _ => false
-  | .call _ bs _ k =>
+  | .call _ bs _ k | .callTable _ bs _ _ k =>
     match plan with
     | .node1 pk =>
       validateCTPlanFlat pk (inVD + bs.length)
@@ -1142,6 +1175,18 @@ def rewriteCTFlat {rs : List Ty} (plan : CTPlan)
             (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
             inLD inLE (outVD + bs.length) outLD k)
       | none => .hlt
+    | _ => .hlt
+  | .callTable tbl bs idx args k =>
+    match plan with
+    | .node1 pk =>
+      match toRealArg? (flattenArg (resolveEnvArg inVD inVE idx ctDflt)),
+          toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
+      | some ridx, some rargs =>
+        .callTable tbl bs (idxArg outVD ridx) (idxArgs outVD rargs)
+          (rewriteCTFlat pk (inVD + bs.length)
+            (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
+            inLD inLE (outVD + bs.length) outLD k)
+      | _, _ => .hlt
     | _ => .hlt
   | .jnz c t e =>
     match plan with

@@ -249,6 +249,9 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .call f (bs := bs) args k =>
     .call f (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .callTable ctbl (bs := bs) idx args k =>
+    .callTable ctbl idx.gout (tupGOut args) fun xs =>
+      gvn (next + bs.length) tbl (k (freshGVals bs xs next))
   | .jnz c t e =>
     .jnz c.gout (gvn next tbl t) (gvn next tbl e)
   | .jump j args => .jump j (tupGOut args)

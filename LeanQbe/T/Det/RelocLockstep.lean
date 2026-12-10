@@ -346,6 +346,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
         obtain ⟨hm', href⟩ := store_reloc_sound hg hm hst hv_rel ha_rel hs1 hs2
         have henv' := henv.refineAddrRef ha1 ha2 href
         exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm' hchk h1 hne2
+      | callTable _ _ _ _ _ => cases hchk
       | call f bs args k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk

@@ -179,6 +179,12 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
       ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
         (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧
         (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m, w =>
+    ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+      S.onCall f w fun w' =>
+        ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
+          (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧
+          (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
   | .jnz c t e, m, w =>
     S.onJnz c.val w fun w' =>
       (c.val = true → wpGen S Γ Q X t m w') ∧ (c.val = false → wpGen S Γ Q X e m w')

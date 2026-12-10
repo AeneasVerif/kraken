@@ -1057,7 +1057,7 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   refine Wf.induct (motive := fun LG' LD' e₁' e₂' _ =>
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG' → DGood target D LD' →
-      Wf G D (legalExpr target e₁') (legalExpr target e₂')) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+      Wf G D (legalExpr target e₁') (legalExpr target e₂')) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro LG LD ts op₁ op₂ k₁ k₂ hop hk ihk G D hc hd
     dsimp only [legalExpr]
     exact legalOp_wf target hc hop fun hG' y₁ y₂ hy =>
@@ -1083,6 +1083,9 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
     exact .call f (joinArgs_rel target hc hargs) fun res₁ res₂ =>
       ihk (splitParams target bs res₁) (splitParams target bs res₂)
         (CGood.pushSplit target hc bs res₁ res₂) hd
+  · intro LG LD tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ _ G D _ _
+    dsimp only [legalExpr]
+    exact .hlt
   · intro LG LD c₁ c₂ t₁ t₂ e₁ e₂ hcd ht he iht ihe G D hc hd
     dsimp only [legalExpr]
     exact .jnz (legalArg_cons_rel target hc hcd rfl rfl rfl) (iht hc hd) (ihe hc hd)

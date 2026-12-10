@@ -475,6 +475,19 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
           | none => none
         | none => none
       | none => none
+    | .callTable ctbl (as := as) bs idx args k =>
+      match slabEvalArg vs idx, slabEvalArgs vs args with
+      | some vidx, some vargs =>
+        match ctbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFlat tbl f as bs with
+          | some calleeTf =>
+            match interp tbl fuel [] (pushTup vargs []) calleeTf s with
+            | some (rets, s') => interp tbl fuel ls (pushTup rets vs) k s'
+            | none => none
+          | none => none
+        | none => none
+      | _, _ => none
     | .jnz c t e =>
       match slabEvalArg vs c with
       | some true => interp tbl fuel ls vs t s
@@ -822,6 +835,36 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
                 calleeTf s s1 rets m .nil hSrel hwp_c hc
               exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
                 (hP rets m1 hPrets) hrun
+      | callTable ctbl bs idx args k =>
+        dsimp only [denote] at hwp
+        cases hi : denoteArg vs idx with
+        | none => rw [hi] at hwp; exact hwp.elim
+        | some didx =>
+          cases ha : denoteArgs vs args with
+          | none => rw [hi, ha] at hwp; exact hwp.elim
+          | some dargs =>
+            rw [hi, ha] at hwp; dsimp only [wp] at hwp
+            rcases hwp with ⟨f, hf, P, E, hG, hP, _⟩
+            dsimp only [interp] at hrun
+            rw [slabEvalArg_of_denoteArg hi, slabEvalArgs_of_denoteArgs ha] at hrun
+            dsimp only at hrun
+            rw [hf] at hrun; dsimp only at hrun
+            cases hl : lookupFlat tbl f _ bs with
+            | none => rw [hl] at hrun; cases hrun
+            | some calleeTf =>
+              rw [hl] at hrun
+              dsimp only at hrun
+              cases hc : interp tbl fuel [] (pushTup (vals dargs) []) calleeTf s with
+              | none => rw [hc] at hrun; cases hrun
+              | some p =>
+                rcases p with ⟨rets, s1⟩
+                rw [hc] at hrun
+                dsimp only at hrun
+                have hwp_c := htbl f _ bs calleeTf hl (vals dargs) m P E hG
+                obtain ⟨m1, hrel1, hPrets⟩ := ih fuel hlt P E [] [] (pushTup (vals dargs) [])
+                  calleeTf s s1 rets m .nil hSrel hwp_c hc
+                exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
+                  (hP rets m1 hPrets) hrun
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with
@@ -1172,6 +1215,38 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
                 fun _ _ _ _ hX => hX⟩
               subst hr
               exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
+      | callTable ctbl bs idx args k =>
+        dsimp only [interp] at hrun
+        cases hi : slabEvalArg vs idx with
+        | none => rw [hi] at hrun; cases hrun
+        | some vidx =>
+          cases ha : slabEvalArgs vs args with
+          | none => rw [hi, ha] at hrun; cases hrun
+          | some vargs =>
+            rw [hi, ha] at hrun; dsimp only at hrun
+            cases htgt : ctbl.targets[vidx.toNat]? with
+            | none => rw [htgt] at hrun; cases hrun
+            | some f =>
+              rw [htgt] at hrun; dsimp only at hrun
+              cases hl : lookupFlat tbl f _ bs with
+              | none => rw [hl] at hrun; cases hrun
+              | some calleeTf =>
+                rw [hl] at hrun; dsimp only at hrun
+                cases hc : interp tbl fuel [] (pushTup vargs []) calleeTf s with
+                | none => rw [hc] at hrun; cases hrun
+                | some p =>
+                  rcases p with ⟨rets, s1⟩
+                  rw [hc] at hrun; dsimp only at hrun
+                  obtain ⟨didx, hdidx, hvidx⟩ := denoteArg_of_slabEvalArg hi
+                  obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_slabEvalArgs ha
+                  dsimp only [denote]; rw [hdidx, hdargs]; dsimp only [wp]; rw [hvidx, hvals]
+                  refine ⟨f, htgt, fun r m1 => r = rets ∧ s1.Rel m1, X,
+                    hΓ _ _ _ _ _ _ _ ⟨calleeTf, fuel, s, s1, rets, hl, hSrel, hc,
+                      fun m1 hm1 => ⟨rfl, hm1⟩⟩,
+                    fun r m1 ⟨hr, hm1⟩ => ?_,
+                    fun _ _ _ _ hX => hX⟩
+                  subst hr
+                  exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
       | jnz c t e =>
         dsimp only [interp] at hrun
         cases hc : slabEvalArg vs c with
