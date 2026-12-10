@@ -63,7 +63,7 @@ theorem x64Vec_metadata_rfl :
     x64Vec.vecSlotWidth v8i32 = some .w256 ∧
     x64Vec.vecSlotWidth v16f32 = some .w512 ∧
     x64Vec.vecSlotWidth i64 = none ∧
-    x64Vec.vecSlotWidth (.float .d) = none ∧
+    x64Vec.vecSlotWidth (.float .d) = some .w64 ∧
     x64Vec.vecSlotWidth .bool = none := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl⟩
@@ -114,6 +114,34 @@ theorem x64Vec_evex_sse_parser_rfl :
     ⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; movups %xmm0, (%r10) ⸩ =
       (x64Vec.vstore v4i32 .mm0 (.baseDisp .rbx 2147483648)).get!.1 := by
   exact ⟨rfl, rfl, rfl⟩
+
+theorem x64Vec_f64_supportsVecOp_rfl :
+    x64Vec.isAbiVec (.float .d) = true ∧
+    x64Vec.supportsVecOp (.copy (.float .d)) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fadd (.float .d)) (.var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fsub (.float .d)) (.var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fmul (.float .d)) (.var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fdiv (.float .d)) (.var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.ffma (.float .d)) (.var (), .var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fsqrt (.float .d)) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fneg (.float .d)) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fabs (.float .d)) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fcmp .lt (.float .d)) (.var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.select (.float .d)) (.var (), .var (), .var (), ()) = true ∧
+    x64Vec.supportsVecOp (.bitcast (.float .d) i64 rfl) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.bitcast i64 (.float .d) rfl) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.sitofp 64 .d) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.uitofp 64 .d) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fptosi .d 64) (.var (), ()) = true ∧
+    x64Vec.supportsVecOp (.fptoui .d 64) (.var (), ()) = true ∧
+    (x64Vec.vop (.ffma (.float .d)) (.vec .mm1, .vec .mm2, .vec .mm0, ())
+      (.vec .mm0, ()) .default).map Prod.fst =
+      some [.instr (.avx .W64 .W128 (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2))))] ∧
+    (x64Vec.vop (.fadd (.float .d)) (.vec .mm1, .vec .mm2, ())
+      (.vec .mm0, ()) .default).map Prod.fst =
+      some [.instr (.avx .W64 .W128 (.vaddsd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2))))] := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## Shared `Host.ofLayout` test layout & stepping glue -/
 

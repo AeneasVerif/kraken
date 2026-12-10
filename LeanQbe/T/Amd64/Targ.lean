@@ -234,9 +234,9 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ([a.pair b].all x64Target.toIsa.hasBank &&
         [a.pair b].all x64Target.toIsa.hasBank &&
-        (false || x64IsPackedWidth (a.pair b))) = true ↔
+        (false || (a.pair b == f64 || x64IsPackedWidth (a.pair b)))) = true ↔
       x64LegalTarget.keepsPacked (a.pair b) = true
-    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hpw, hp]
+    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, hpw, hp, Bool.or_true]
   · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
         [a.pair b].all x64Target.toIsa.hasBank &&
         (false || (x64IsI32Vec (a.pair b) &&
@@ -311,17 +311,19 @@ theorem x64SupportsOp_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true)
     · simp [hsz_mod]
   · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
         [a.pair b].all x64Target.toIsa.hasBank &&
-        (false || (x64IsF32Vec (a.pair b) && (a.pair b).size == 128))) = true ↔
+        (false || (a.pair b == f64 || (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
       (x64LegalTarget.keepsPacked (a.pair b) &&
         (isF32Vec (a.pair b) && (a.pair b).size == 128)) = true
-    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hp,
+    have hnf : (a.pair b == f64) = false := rfl
+    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hp,
       x64IsF32Vec_eq, Bool.true_and]
   · change ([a.pair b, a.pair b].all x64Target.toIsa.hasBank &&
         [a.pair b].all x64Target.toIsa.hasBank &&
-        (false || (x64IsF32Vec (a.pair b) && (a.pair b).size == 128))) = true ↔
+        (false || (a.pair b == f64 || (x64IsF32Vec (a.pair b) && (a.pair b).size == 128)))) = true ↔
       (x64LegalTarget.keepsPacked (a.pair b) &&
         (isF32Vec (a.pair b) && (a.pair b).size == 128)) = true
-    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hp,
+    have hnf : (a.pair b == f64) = false := rfl
+    simp only [List.all_cons, List.all_nil, Bool.and_true, hbank, Bool.false_or, hnf, hp,
       x64IsF32Vec_eq, Bool.true_and]
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
@@ -340,7 +342,7 @@ theorem x64SupportsOp_checks :
     x64LegalTarget.keepsPacked v2i32 = false ∧
     x64LegalTarget.keepsPacked v2f32 = false ∧
     x64LegalTarget.supportsTy (.float .s) = true ∧
-    x64LegalTarget.supportsTy (.float .d) = false ∧
+    x64LegalTarget.supportsTy (.float .d) = true ∧
     x64LegalTarget.isLegalOp .sha256rnds2 false = false ∧
     x64Target.toIsa.supportsOp .sha256rnds2 (.var (), .var (), .var (), ()) = false ∧
     x64LegalTarget.isLegalOp .sha256msg1 false = false ∧

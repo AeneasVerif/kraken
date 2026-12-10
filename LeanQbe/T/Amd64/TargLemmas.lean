@@ -233,10 +233,12 @@ theorem x64InitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
     {ts : List Ty} → Tup (AbiReg Reg64 RegMm) ts → Tup Val ts → Reg64s × RegZmms :=
   setX64AbiRegsAt 0x0ff8#64
 
-private theorem x64AbiVec_size_le_512 {a b : Ty} (h : x64Vec.isAbiVec (.pair a b) = true) :
-    (Ty.pair a b).size ≤ 512 := by
-  simp only [x64IsAbiVec, Bool.and_eq_true, beq_iff_eq] at h
-  omega
+private theorem x64AbiVec_size_le_512 {t : Ty} (h : x64Vec.isAbiVec t = true) :
+    t.size ≤ 512 := by
+  simp only [x64IsAbiVec, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with rfl | ⟨_, h128⟩
+  · decide
+  · omega
 
 private theorem x64SetWidth_512_cancel {n : Nat} (hn : n ≤ 512) (x : BitVec n) :
     (x.setWidth 512).setWidth n = x := by
@@ -250,8 +252,8 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
     match loc with
     | .gpr r => ∃ gs', gs = r :: gs' ∧ x64Target.toIsa.assignSig ts gs' vs = some locs ∧
         (t = .bool ∨ ∃ n, t = .bits n ∧ n ≤ 64)
-    | .vec vr => ∃ vs' a b, t = .pair a b ∧ vs = vr :: vs' ∧
-        x64Target.toIsa.assignSig ts gs vs' = some locs ∧ (Ty.pair a b).size ≤ 512 := by
+    | .vec vr => ∃ vs', vs = vr :: vs' ∧
+        x64Target.toIsa.assignSig ts gs vs' = some locs ∧ t.size ≤ 512 := by
   cases t with
   | bool =>
     cases gs with
@@ -276,7 +278,17 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
+  | float f =>
+    cases vs with
+    | nil => simp [Isa.assignSig] at h
+    | cons vr0 vs' =>
+      dsimp only [Isa.assignSig] at h
+      split at h
+      · simp only [Option.map_eq_some_iff] at h
+        obtain ⟨locs', h', hloc⟩ := h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
+        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 ‹_›⟩
+      · cases h
   | pair a b =>
     cases vs with
     | nil => simp [Isa.assignSig] at h
@@ -286,7 +298,7 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
       · simp only [Option.map_eq_some_iff] at h
         obtain ⟨locs', h', hloc⟩ := h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
-        exact ⟨vs', a, b, rfl, rfl, h', x64AbiVec_size_le_512 ‹_›⟩
+        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 ‹_›⟩
       · cases h
 
 theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64) :
@@ -305,7 +317,7 @@ theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64) :
       rw [Reg64s.get64_set64_of_ne _ _ _ _ hne]
       exact setX64AbiRegsAt_get_rsp sp0 (fun hm => hrsp (List.mem_cons_of_mem _ hm)) h'
     | vec vr =>
-      obtain ⟨vs'', _, _, rfl, rfl, h', _⟩ := hc
+      obtain ⟨vs'', rfl, h', _⟩ := hc
       dsimp only [setX64AbiRegsAt]
       exact setX64AbiRegsAt_get_rsp sp0 hrsp h'
 
@@ -331,7 +343,7 @@ private theorem x64Abi_frame {g g' : Reg64s} {vf vf' : RegZmms} :
         exact .cons (by simpa [hg r List.mem_cons_self] using h1)
           (x64Abi_frame (fun x hm => hg x (List.mem_cons_of_mem _ hm)) hv h' h2)
       | vec vr =>
-        obtain ⟨_, _, _, rfl, rfl, h', _⟩ := hc
+        obtain ⟨_, rfl, h', _⟩ := hc
         exact .cons (by simpa [hv vr List.mem_cons_self] using h1)
           (x64Abi_frame hg (fun x hm => hv x (List.mem_cons_of_mem _ hm)) h' h2)
 
@@ -364,16 +376,16 @@ theorem setX64AbiRegsAt_holds (sp0 : BitVec 64) :
       dsimp only [setX64AbiRegsAt]
       exact Reg64s.get64_set64_of_ne _ _ _ _ (fun e => hnmem (e ▸ hx))
     | vec vr =>
-      obtain ⟨vs'', a, b, rfl, rfl, h', hsz⟩ := hc
+      obtain ⟨vs'', rfl, h', hsz⟩ := hc
       obtain ⟨hnmem, hvs'⟩ := List.nodup_cons.mp hvs
       have hhead :
           VecHolds
-            ((setX64AbiRegsAt sp0 (ts := .pair a b :: ts)
+            ((setX64AbiRegsAt sp0 (ts := t :: ts)
               (AbiReg.vec vr, locs) (v, vs)).2.get512 vr)
-            (.pair a b) v := by
+            t v := by
         dsimp only [setX64AbiRegsAt, VecHolds]
         simp only [RegZmms.get512_set512_same, hsz, true_and]
-        exact x64SetWidth_512_cancel hsz (toBits (.pair a b) v)
+        exact x64SetWidth_512_cancel hsz (toBits t v)
       refine .cons hhead
         (x64Abi_frame (fun _ _ => rfl) ?_ h' (setX64AbiRegsAt_holds sp0 hgs hvs' h'))
       intro x hx

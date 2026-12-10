@@ -28,7 +28,7 @@ def x64SupportsAddrDisp (t : Ty) (d : BitVec 64) : Bool :=
     | .bool => true
     | .bits n => x64BitWidths.contains n
     | .pair _ _ => (x64VecSlotWidth t).isSome
-    | .float _ => false
+    | .float _ => (x64VecSlotWidth t).isSome
   okTy && fitsImm32 d
 
 /-- True iff `x64Load`/`x64Store`/`x64Vload`/`x64Vstore` encodes `[base + idx*scale + disp]`
@@ -64,7 +64,7 @@ def x64SupportsCmpMem : Ty → Bool
 `[128, 256, 512]` packed `[i32, f32]` SIMD, 128-bit SSE shuffle/float ops, no SHA-NI). -/
 def x64LegalTarget : LegalTarget :=
   { LegalTarget.x64 [128, 256, 512] with
-    floatFmts := [.s]
+    floatFmts := [.s, .d]
     vecIntOpSupported := fun {_ _} code t uniformImm =>
       match code with
       | .copy _ => true

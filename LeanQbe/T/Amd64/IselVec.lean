@@ -60,20 +60,23 @@ def x64IsF32Vec : Ty → Bool
 @[reducible] def x64IsVecBits (t : Ty) : Bool :=
   x64IsI32Vec t || x64IsF32Vec t
 
-/-- SysV `__m128i`/`__m128` ABI vector types (`v4i32`, `v4f32`). -/
+/-- SysV `__m128i`/`__m128` ABI vector types (`v4i32`, `v4f32`) and scalar `f64` (`xmm0..xmm7`). -/
 def x64IsAbiVec (t : Ty) : Bool :=
-  x64IsVecBits t && t.size == 128
+  t == f64 || (x64IsVecBits t && t.size == 128)
 
-/-- Stack-slot width for packed SIMD vectors and 64-bit `v2i32`/`v2f32` bridges. -/
+/-- Stack-slot width for scalar `f64`, packed SIMD vectors, and 64-bit `v2i32`/`v2f32` bridges. -/
 def x64VecSlotWidth (t : Ty) : Option SlotWidth :=
-  if x64IsVecBits t then
-    match t.size with
-    | 64 => some .w64
-    | 128 => some .w128
-    | 256 => some .w256
-    | 512 => some .w512
-    | _ => none
-  else none
+  match t with
+  | .float .d => some .w64
+  | _ =>
+    if x64IsVecBits t then
+      match t.size with
+      | 64 => some .w64
+      | 128 => some .w128
+      | 256 => some .w256
+      | 512 => some .w512
+      | _ => none
+    else none
 
 /-- Kraken `AvxWidth` used for moves and EVEX instructions at `SlotWidth`. -/
 @[reducible] def x64AwOf : SlotWidth → AvxWidth
@@ -114,9 +117,11 @@ abbrev x64AtBaseR10 (rb : Reg64) : AddrExpr :=
 
 /-! ## 2. Vector moves, immediates, stack slots, and memory access -/
 
-/-- Internal instruction stream for `x64Vmov` (`movups` at `.w128`, `vmovdqu32` otherwise). -/
+/-- Internal instruction stream for `x64Vmov` (`vmovq` at `.w64`, `movups` at `.w128`,
+`vmovdqu32` at `.w256`/`.w512`). -/
 def x64VmovIns (w : SlotWidth) (vd vs : RegMm) : List Instr :=
   match w with
+  | .w64 => [x64Avx128I (.vmovq (.xmm vd) (.xmm vs))]
   | .w128 => [x64Avx128I (.movups (.avx (.xmm vd)) (.avx (.xmm vs)))]
   | _ => [x64AvxI w (.vmovdqu32 (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs)))]
 
@@ -281,18 +286,25 @@ def x64UniformI32Splat? : (t : Ty) → Val t → Option Nat
 @[reducible] def x64IsBridgeSubVec (t : Ty) : Bool :=
   x64IsVecBits t && t.size == 64
 
-/-- Kernel-`rfl`-safe predicate deciding supported SysV x64 SIMD operations (no SHA-NI). -/
+/-- Kernel-`rfl`-safe predicate deciding supported SysV x64 SIMD and scalar `f64` operations
+(no SHA-NI). -/
 def x64SupportsVecOp {sig rs : List Ty} (code : OpCode sig rs)
     (args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match code, args with
-  | .copy t, _ => x64IsPackedWidth t
+  | .copy t, _ => t == f64 || x64IsPackedWidth t
   | .add t, _ => x64IsI32Vec t && (t.size == 128 || t.size == 256 || t.size == 512)
   | .and t, _ | .or t, _ | .xor t, _ | .not t, _ | .ternlog t _, _ => x64IsPackedWidth t
   | .rotr t, (_, .imm c, ()) | .lshr t, (_, .imm c, ()) =>
     x64IsI32Vec t && (t.size == 128 || t.size == 256 || t.size == 512) &&
       (x64UniformI32Splat? t c).isSome
   | .shufd t _, _ | .shufb t, _ | .alignr t _, _ | .blendw t _, _ => x64Is128Vec t
-  | .fadd t, _ | .fsub t, _ => x64IsF32Vec t && t.size == 128
+  | .fadd t, _ | .fsub t, _ => t == f64 || (x64IsF32Vec t && t.size == 128)
+  | .fmul (.float .d), _ | .fdiv (.float .d), _ | .ffma (.float .d), _
+  | .fsqrt (.float .d), _ | .fneg (.float .d), _ | .fabs (.float .d), _
+  | .fcmp _ (.float .d) _ _, _ | .select (.float .d), _ => true
+  | .bitcast (.float .d) (.bits 64) _, _ | .bitcast (.bits 64) (.float .d) _, _ => true
+  | .sitofp n .d, _ | .uitofp n .d, _ | .fptosi .d n, _ | .fptoui .d n, _ =>
+    n == 8 || n == 16 || n == 32 || n == 64
   | .mkpair (.bits 32) (.bits 32), _ => true
   | .unpair (.bits 32) (.bits 32), _ => true
   | .mkpair a b, _ => a == b && x64IsBridgeSubVec a
@@ -508,6 +520,253 @@ def x64UniformShiftI32Ins {t : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [t, t]
         (x64EmitUnaryIns w t vd pa (mk w cnt)).map (·, maskNone)
     | _, _, _ => none
 
+/-- 8-bit x64 instruction constructor (64-bit address size). -/
+abbrev ins8I (op : Operation .W8) : Instr := .regular .W64 .W8 op
+
+/-- Stage an `f64` operand into XMM register `tmp` if immediate, or keep its register directly. -/
+def x64StageF64Ins (tmp : RegMm) : PArg Reg64 RegMm CondCode f64 → Option (List Instr × RegMm)
+  | .vec vr => some ([], vr)
+  | .imm c => some (x64Movi64Ins tmp c, tmp)
+  | _ => none
+
+/-- Load an `f64` operand's raw 64 bits into GPR `rd` (flag-preserving). -/
+def x64LoadF64ToGprIns (rd : Reg64) : PArg Reg64 RegMm CondCode f64 → Option (List Instr)
+  | .vec vr => some [x64Avx128I (.vmovOut .W64 (.reg (q rd)) (.xmm vr))]
+  | .imm c => some [x64MoviI rd c]
+  | _ => none
+
+/-- Emit 3-operand VEX scalar `f64` binary instruction (`vaddsd`/`vsubsd`/`vmulsd`/`vdivsd`). -/
+def x64EmitF64BinIns (vd : RegMm) (pa pb : PArg Reg64 RegMm CondCode f64)
+    (mk : RegMm → RegMm → RegMm → Instr) : Option (List Instr × FlagMask) := do
+  let (la, ra) ← x64StageF64Ins .mm14 pa
+  let (lb, rb) ← x64StageF64Ins .mm15 pb
+  some (la ++ lb ++ [mk vd ra rb], maskNone)
+
+/-- Emit FMA3 scalar `f64` fused multiply-add (`vfmadd231sd`, `a * b + c`) with aliasing safety. -/
+def x64EmitF64FmaIns (vd : RegMm) (pa pb pc : PArg Reg64 RegMm CondCode f64) :
+    Option (List Instr × FlagMask) := do
+  let (la, ra0) ← x64StageF64Ins .mm14 pa
+  let (lb, rb0) ← x64StageF64Ins .mm15 pb
+  match pc with
+  | .vec vc =>
+    if vc == vd then
+      some (la ++ lb ++ [x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm ra0) (.avx (.xmm rb0)))],
+        maskNone)
+    else
+      let (sa, ra) :=
+        if ra0 == vd then ([x64Avx128I (.vmovq (.xmm .mm14) (.xmm vd))], .mm14) else ([], ra0)
+      let (sb, rb) :=
+        if rb0 == vd then ([x64Avx128I (.vmovq (.xmm .mm15) (.xmm vd))], .mm15) else ([], rb0)
+      some (la ++ lb ++ sa ++ sb ++
+        [ x64Avx128I (.vmovq (.xmm vd) (.xmm vc))
+        , x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm ra) (.avx (.xmm rb)))
+        ], maskNone)
+  | .imm cc =>
+    let (sa, ra) :=
+      if ra0 == vd then ([x64Avx128I (.vmovq (.xmm .mm14) (.xmm vd))], .mm14) else ([], ra0)
+    let (sb, rb) :=
+      if rb0 == vd then ([x64Avx128I (.vmovq (.xmm .mm15) (.xmm vd))], .mm15) else ([], rb0)
+    some (la ++ lb ++ sa ++ sb ++ x64Movi64Ins vd cc ++
+      [x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm ra) (.avx (.xmm rb)))], maskNone)
+  | _ => none
+
+/-- Emit scalar `f64` sign-bit manipulation (`fneg` via `xor`, `fabs` via `and`). -/
+def x64EmitF64BitUnaryIns (vd : RegMm) (pa : PArg Reg64 RegMm CondCode f64)
+    (isAbs : Bool) : Option (List Instr × FlagMask) := do
+  let la ← x64LoadF64ToGprIns .r10 pa
+  let mask : BitVec 64 := if isAbs then 0x7FFFFFFFFFFFFFFF#64 else 0x8000000000000000#64
+  let bitOp := if isAbs then insI (.and (.reg (q .r10)) (.reg (q .r11)))
+    else insI (.xor (.reg (q .r10)) (.reg (q .r11)))
+  some (la ++
+    [ x64MoviI .r11 mask
+    , bitOp
+    , x64Avx128I (.vmovIn .W64 (.xmm vd) (.reg (q .r10)))
+    ], maskAll)
+
+/-- Emit branchless scalar `f64` IEEE-754 comparison via `vucomisd`. -/
+def x64EmitF64CmpIns (o : FCmpOp) (pa pb : PArg Reg64 RegMm CondCode f64)
+    (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
+  match pd with
+  | .gpr rd =>
+    match pa, pb with
+    | .imm ca, .imm cb =>
+      some ([x64MoviI rd (BitVec.ofNat 64 (fcmpLeaf o .d ca cb).toNat)], maskNone)
+    | _, _ => do
+      let (la, ra) ← x64StageF64Ins .mm14 pa
+      let (lb, rb) ← x64StageF64Ins .mm15 pb
+      let ucomi (s1 s2 : RegMm) := x64Avx128I (.vucomisd (.xmm s1) (.avx (.xmm s2)))
+      let tail : List Instr := match o with
+        | .gt  => [ucomi ra rb, ins8I (.setcc .a (.reg (b8 rd)))]
+        | .ge  => [ucomi ra rb, ins8I (.setcc .nc (.reg (b8 rd)))]
+        | .lt  => [ucomi rb ra, ins8I (.setcc .a (.reg (b8 rd)))]
+        | .le  => [ucomi rb ra, ins8I (.setcc .nc (.reg (b8 rd)))]
+        | .ord => [ucomi ra rb, ins8I (.setcc .np (.reg (b8 rd)))]
+        | .uno => [ucomi ra rb, ins8I (.setcc .p (.reg (b8 rd)))]
+        | .eq =>
+          [ ucomi ra rb
+          , ins8I (.setcc .z (.reg (b8 .r10)))
+          , ins32I (.movzx (.reg (d .r10)) (.reg (b8 .r10)))
+          , ins8I (.setcc .np (.reg (b8 .r11)))
+          , ins32I (.movzx (.reg (d .r11)) (.reg (b8 .r11)))
+          , insI (.and (.reg (q .r10)) (.reg (q .r11)))
+          , insI (.mov (.reg (q rd)) (.reg (q .r10)))
+          ]
+        | .ne =>
+          [ ucomi ra rb
+          , ins8I (.setcc .nz (.reg (b8 .r10)))
+          , ins32I (.movzx (.reg (d .r10)) (.reg (b8 .r10)))
+          , ins8I (.setcc .p (.reg (b8 .r11)))
+          , ins32I (.movzx (.reg (d .r11)) (.reg (b8 .r11)))
+          , insI (.or (.reg (q .r10)) (.reg (q .r11)))
+          , insI (.mov (.reg (q rd)) (.reg (q .r10)))
+          ]
+      some (la ++ lb ++ tail, maskAll)
+  | .flag cc => do
+    let (la, ra) ← x64StageF64Ins .mm14 pa
+    let (lb, rb) ← x64StageF64Ins .mm15 pb
+    match o, cc with
+    | .gt, .a | .ge, .nc | .ord, .np | .uno, .p =>
+      some (la ++ lb ++ [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))], maskAll)
+    | .lt, .a | .le, .nc =>
+      some (la ++ lb ++ [x64Avx128I (.vucomisd (.xmm rb) (.avx (.xmm ra)))], maskAll)
+    | _, _ => none
+  | .vec _ => none
+
+/-- Emit branchless scalar `f64` select (`cmovcc` on GPR scratch + `vmovq`). -/
+def x64EmitF64SelectIns (vd : RegMm) (pc : PArg Reg64 RegMm CondCode .bool)
+    (pa pb : PArg Reg64 RegMm CondCode f64) : Option (List Instr × FlagMask) :=
+  match pc with
+  | .imm b =>
+    match if b then pa else pb with
+    | .vec vs => some ([x64Avx128I (.vmovq (.xmm vd) (.xmm vs))], maskNone)
+    | .imm c => some (x64Movi64Ins vd c, maskNone)
+    | _ => none
+  | .flag cc => do
+    let la ← x64LoadF64ToGprIns .r10 pa
+    let lb ← x64LoadF64ToGprIns .r11 pb
+    some (la ++ lb ++
+      [ insI (.cmovcc cc (q .r11) (.reg (q .r10)))
+      , x64Avx128I (.vmovIn .W64 (.xmm vd) (.reg (q .r11)))
+      ], maskNone)
+  | .gpr rc => do
+    let la ← x64LoadF64ToGprIns .r10 pa
+    let lb ← x64LoadF64ToGprIns .r11 pb
+    some (la ++ lb ++
+      [ ins8I (.test (.reg (b8 rc)) (.reg (b8 rc)))
+      , insI (.cmovcc .nz (q .r11) (.reg (q .r10)))
+      , x64Avx128I (.vmovIn .W64 (.xmm vd) (.reg (q .r11)))
+      ], maskAll)
+  | .vec _ => none
+
+/-- Emit signed integer (`i8`/`i16`/`i32`/`i64`) to `f64` conversion via `vcvtsi2sd`. -/
+def x64EmitSitofp64Ins (n : Nat) (vd : RegMm) (pa : PArg Reg64 RegMm CondCode (.bits n)) :
+    Option (List Instr × FlagMask) :=
+  match pa with
+  | .imm c =>
+    if n == 8 || n == 16 || n == 32 || n == 64 then
+      some (x64Movi64Ins vd (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64 c.toInt)),
+        maskNone)
+    else none
+  | .gpr rs =>
+    match n with
+    | 8 =>
+      some ([ ins32I (.movsx (.reg (d .r10)) (.reg (b8 rs)))
+            , x64Avx128I (.vcvtsi2sd .W32 (.xmm vd) (.xmm vd) (.reg (d .r10)))
+            ], maskNone)
+    | 16 =>
+      some ([ ins32I (.movsx (.reg (d .r10)) (.reg (h16 rs)))
+            , x64Avx128I (.vcvtsi2sd .W32 (.xmm vd) (.xmm vd) (.reg (d .r10)))
+            ], maskNone)
+    | 32 => some ([x64Avx128I (.vcvtsi2sd .W32 (.xmm vd) (.xmm vd) (.reg (d rs)))], maskNone)
+    | 64 => some ([x64Avx128I (.vcvtsi2sd .W64 (.xmm vd) (.xmm vd) (.reg (q rs)))], maskNone)
+    | _ => none
+  | _ => none
+
+/-- Emit unsigned integer (`i8`/`i16`/`i32`/`i64`) to `f64` conversion (branchless, exact RN-even
+for all `u64` via `hi * 2^32 + lo` in `vfmadd231sd`). -/
+def x64EmitUitofp64Ins (n : Nat) (vd : RegMm) (pa : PArg Reg64 RegMm CondCode (.bits n)) :
+    Option (List Instr × FlagMask) :=
+  match pa with
+  | .imm c =>
+    if n == 8 || n == 16 || n == 32 || n == 64 then
+      some (x64Movi64Ins vd (packFloat .d (Float.Model.UnpackedFloat.ofInt .binary64 c.toNat)),
+        maskNone)
+    else none
+  | .gpr rs =>
+    match n with
+    | 8 =>
+      some ([ ins32I (.movzx (.reg (d .r10)) (.reg (b8 rs)))
+            , x64Avx128I (.vcvtsi2sd .W64 (.xmm vd) (.xmm vd) (.reg (q .r10)))
+            ], maskNone)
+    | 16 =>
+      some ([ ins32I (.movzx (.reg (d .r10)) (.reg (h16 rs)))
+            , x64Avx128I (.vcvtsi2sd .W64 (.xmm vd) (.xmm vd) (.reg (q .r10)))
+            ], maskNone)
+    | 32 =>
+      some ([ ins32I (.mov (.reg (d .r10)) (.reg (d rs)))
+            , x64Avx128I (.vcvtsi2sd .W64 (.xmm vd) (.xmm vd) (.reg (q .r10)))
+            ], maskNone)
+    | 64 =>
+      some ([ insI (.mov (.reg (q .r10)) (.reg (q rs)))
+            , insI (.shr (.reg (q .r10)) (.imm8 (.int64 32)))
+            , x64Avx128I (.vcvtsi2sd .W64 (.xmm .mm14) (.xmm .mm14) (.reg (q .r10)))
+            , ins32I (.mov (.reg (d .r10)) (.reg (d rs)))
+            , x64Avx128I (.vcvtsi2sd .W64 (.xmm vd) (.xmm vd) (.reg (q .r10)))
+            ] ++ x64Movi64Ins .mm15 0x41F0000000000000#64 ++
+            [ x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm .mm14) (.avx (.xmm .mm15)))
+            ], maskAll)
+    | _ => none
+  | _ => none
+
+/-- Emit `f64` to signed integer (`i8`/`i16`/`i32`/`i64`) truncation via `vcvttsd2si`. -/
+def x64EmitFptosi64Ins (n : Nat) (rd : Reg64) (pa : PArg Reg64 RegMm CondCode f64) :
+    Option (List Instr × FlagMask) := do
+  let (la, ra) ← x64StageF64Ins .mm14 pa
+  match n with
+  | 8 | 16 | 32 =>
+    some (la ++ [x64Avx128I (.vcvttsd2si .W32 (d rd) (.avx (.xmm ra)))], maskNone)
+  | 64 =>
+    some (la ++ [x64Avx128I (.vcvttsd2si .W64 (q rd) (.avx (.xmm ra)))], maskNone)
+  | _ => none
+
+/-- Emit `f64` to unsigned integer (`i8`/`i16`/`i32`/`i64`) truncation (branchless for `u64`). -/
+def x64EmitFptoui64Ins (n : Nat) (rd : Reg64) (pa : PArg Reg64 RegMm CondCode f64) :
+    Option (List Instr × FlagMask) :=
+  match n with
+  | 8 | 16 | 32 => do
+    let (la, ra) ← x64StageF64Ins .mm14 pa
+    some (la ++ [x64Avx128I (.vcvttsd2si .W64 (q rd) (.avx (.xmm ra)))], maskNone)
+  | 64 =>
+    match pa with
+    | .imm ca =>
+      let z := match truncToInt (unpackFloat .d ca) with
+        | some k => BitVec.ofInt 64 k
+        | none => 0#64
+      some ([x64MoviI rd z], maskNone)
+    | .vec va =>
+      some (x64Movi64Ins .mm14 0x43E0000000000000#64 ++
+        [ x64Avx128I (.vsubsd (.xmm .mm15) (.xmm va) (.avx (.xmm .mm14)))
+        , x64Avx128I (.vcvttsd2si .W64 (q .r10) (.avx (.xmm va)))
+        , x64Avx128I (.vcvttsd2si .W64 (q .r11) (.avx (.xmm .mm15)))
+        , x64MoviI rd 0x8000000000000000#64
+        , insI (.xor (.reg (q .r11)) (.reg (q rd)))
+        , x64Avx128I (.vucomisd (.xmm va) (.avx (.xmm .mm14)))
+        , insI (.cmovcc .nc (q .r10) (.reg (q .r11)))
+        , insI (.mov (.reg (q rd)) (.reg (q .r10)))
+        ], maskAll)
+    | _ => none
+  | _ => none
+
+/-- Emit scalar `f64 ↔ i64` bitcast (`vmovq` between XMM and GPR). -/
+def x64EmitF64BitcastIns (t u : Ty) (pas : Tup (PArg Reg64 RegMm CondCode) [t])
+    (dsts : Tup (PDst Reg64 RegMm CondCode) [u]) : Option (List Instr × FlagMask) :=
+  match t, u, pas, dsts with
+  | .float .d, .bits 64, (pa, ()), (.gpr rd, ()) => (x64LoadF64ToGprIns rd pa).map (·, maskNone)
+  | .bits 64, .float .d, (.gpr rs, ()), (.vec vd, ()) =>
+    some ([x64Avx128I (.vmovIn .W64 (.xmm vd) (.reg (q rs)))], maskNone)
+  | .bits 64, .float .d, (.imm c, ()), (.vec vd, ()) => some (x64Movi64Ins vd c, maskNone)
+  | _, _, _, _ => none
+
 /-- Shared dispatcher for 128-bit in-place binary ops (`shufb`/`alignr`/`blendw`/`fadd`/`fsub`). -/
 def x64BinInPlace128Ins {t : Ty} (ok : Bool)
     (pas : Tup (PArg Reg64 RegMm CondCode) [t, t])
@@ -576,11 +835,76 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
     x64BinInPlace128Ins (x64Is128Vec t) pas dsts fun d s =>
       x64Avx128I (.pblendw (.avx (.xmm d)) (.avx (.xmm s)) (.int64 (Int64.ofNat imm.toNat)))
   | .fadd t =>
-    x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
-      x64Avx128I (.addps (.avx (.xmm d)) (.avx (.xmm s)))
+    match t, pas, dsts with
+    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+      x64EmitF64BinIns vd pa pb fun d s1 s2 =>
+        x64Avx128I (.vaddsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
+    | _, _, _ =>
+      x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
+        x64Avx128I (.addps (.avx (.xmm d)) (.avx (.xmm s)))
   | .fsub t =>
-    x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
-      x64Avx128I (.subps (.avx (.xmm d)) (.avx (.xmm s)))
+    match t, pas, dsts with
+    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+      x64EmitF64BinIns vd pa pb fun d s1 s2 =>
+        x64Avx128I (.vsubsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
+    | _, _, _ =>
+      x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
+        x64Avx128I (.subps (.avx (.xmm d)) (.avx (.xmm s)))
+  | .fmul t =>
+    match t, pas, dsts with
+    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+      x64EmitF64BinIns vd pa pb fun d s1 s2 =>
+        x64Avx128I (.vmulsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
+    | _, _, _ => none
+  | .fdiv t =>
+    match t, pas, dsts with
+    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+      x64EmitF64BinIns vd pa pb fun d s1 s2 =>
+        x64Avx128I (.vdivsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
+    | _, _, _ => none
+  | .ffma t =>
+    match t, pas, dsts with
+    | .float .d, (pa, pb, pc, ()), (.vec vd, ()) => x64EmitF64FmaIns vd pa pb pc
+    | _, _, _ => none
+  | .fsqrt t =>
+    match t, pas, dsts with
+    | .float .d, (pa, ()), (.vec vd, ()) => do
+      let (la, ra) ← x64StageF64Ins .mm14 pa
+      some (la ++ [x64Avx128I (.vsqrtsd (.xmm vd) (.xmm ra) (.avx (.xmm ra)))], maskNone)
+    | _, _, _ => none
+  | .fneg t =>
+    match t, pas, dsts with
+    | .float .d, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa false
+    | _, _, _ => none
+  | .fabs t =>
+    match t, pas, dsts with
+    | .float .d, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa true
+    | _, _, _ => none
+  | .fcmp o t m h =>
+    match t, m, h, pas, dsts with
+    | .float .d, .bool, rfl, (pa, pb, ()), (pd, ()) => x64EmitF64CmpIns o pa pb pd
+    | _, _, _, _, _ => none
+  | .select t =>
+    match t, pas, dsts with
+    | .float .d, (pc, pa, pb, ()), (.vec vd, ()) => x64EmitF64SelectIns vd pc pa pb
+    | _, _, _ => none
+  | .bitcast t u _ => x64EmitF64BitcastIns t u pas dsts
+  | .sitofp n f =>
+    match f, pas, dsts with
+    | .d, (pa, ()), (.vec vd, ()) => x64EmitSitofp64Ins n vd pa
+    | _, _, _ => none
+  | .uitofp n f =>
+    match f, pas, dsts with
+    | .d, (pa, ()), (.vec vd, ()) => x64EmitUitofp64Ins n vd pa
+    | _, _, _ => none
+  | .fptosi f n =>
+    match f, pas, dsts with
+    | .d, (pa, ()), (.gpr rd, ()) => x64EmitFptosi64Ins n rd pa
+    | _, _, _ => none
+  | .fptoui f n =>
+    match f, pas, dsts with
+    | .d, (pa, ()), (.gpr rd, ()) => x64EmitFptoui64Ins n rd pa
+    | _, _, _ => none
   | .mkpair _ _ => x64EmitMkpairIns pas dsts
   | .unpair _ _ => x64EmitUnpairIns pas dsts
   | _ => none

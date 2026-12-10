@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.IselVecLemmas2
+public import LeanQbe.T.Amd64.IselVecF64Lemmas
 import LeanQbe.T.Logic.PeelTactics
 import Kraken.X64.Parser
 
@@ -906,7 +907,7 @@ private theorem x64Vop_wideBitwise_wp [Host] {h : Host} {k : Nat} {t : Ty} {imm 
         obtain ⟨c0, hc0, rfl, rfl⟩ := hc
         have ht : t.size = w.bits := (x64VecSlotWidth_bits_eq hw).symm
         have haw : (x64AwOf w).bits = w.bits := x64AwOf_bits_of_ne_w64 hw64
-        have hvb := x64IsVecBits_of_slot hw
+        have hvb := x64IsVecBits_of_slot_ne_w64 hw hw64
         rcases hhold with _ | ⟨hha, _ | ⟨hhb, _⟩⟩
         refine vecOpFallsTo_P (x64VecSlotWidth_le_512 hw) hwp ?_
         refine Program.wp.mono (x64EmitBinInPlace_wp w ht (upd := fun _ x y =>
@@ -1119,7 +1120,7 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
     obtain ⟨w, vd, c0, hw, hw64, rfl, hc0, rfl, rfl⟩ := withWide_elim dsts hc
     have ht : t.size = w.bits := (x64VecSlotWidth_bits_eq hw).symm
     have haw : (x64AwOf w).bits = w.bits := x64AwOf_bits_of_ne_w64 hw64
-    have hvb := x64IsVecBits_of_slot hw
+    have hvb := x64IsVecBits_of_slot_ne_w64 hw hw64
     have hle := x64VecSlotWidth_le_512 hw
     rcases hhold with _ | ⟨hha, _⟩
     refine vecOpFallsTo_P hle hwp ?_
@@ -1141,9 +1142,9 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
   | ternlog t imm =>
     rcases vs with ⟨va, vb, vc, ⟨⟩⟩; rcases pas with ⟨pa, pb, pc, ⟨⟩⟩
     dsimp only [x64VopIns] at hc
-    obtain ⟨w, vd, c0, hw, _, rfl, hc0, rfl, rfl⟩ := withWide_elim dsts hc
+    obtain ⟨w, vd, c0, hw, hw64, rfl, hc0, rfl, rfl⟩ := withWide_elim dsts hc
     have ht : t.size = w.bits := (x64VecSlotWidth_bits_eq hw).symm
-    have hvb := x64IsVecBits_of_slot hw
+    have hvb := x64IsVecBits_of_slot_ne_w64 hw hw64
     have hle := x64VecSlotWidth_le_512 hw
     rcases hhold with _ | ⟨hha, _ | ⟨hhb, _ | ⟨hhc, _⟩⟩⟩
     refine vecOpFallsTo_P hle hwp ?_
@@ -1221,12 +1222,200 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
       (fun h a b => blendWords_cast h a b imm) hc hpaV hdV hhold hwp
   | fadd t =>
     rcases vs with ⟨va, vb, ⟨⟩⟩
-    exact x64FloatBin128_wp (· + ·) Float.Model.UnpackedFloat.add sseBinOp_add_wp
-      x64Addps_fallsTo hc hpaV hdV hhold hwp
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Add_spec hc hpaV (hdV vd (by simp [tupDstVecs])) hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q =>
+        exact x64FloatBin128_wp (· + ·) Float.Model.UnpackedFloat.add sseBinOp_add_wp
+          x64Addps_fallsTo hc hpaV hdV hhold hwp
+    | _ =>
+      exact x64FloatBin128_wp (· + ·) Float.Model.UnpackedFloat.add sseBinOp_add_wp
+        x64Addps_fallsTo hc hpaV hdV hhold hwp
   | fsub t =>
     rcases vs with ⟨va, vb, ⟨⟩⟩
-    exact x64FloatBin128_wp (· - ·) Float.Model.UnpackedFloat.sub sseBinOp_sub_wp
-      x64Subps_fallsTo hc hpaV hdV hhold hwp
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Sub_spec hc hpaV (hdV vd (by simp [tupDstVecs])) hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q =>
+        exact x64FloatBin128_wp (· - ·) Float.Model.UnpackedFloat.sub sseBinOp_sub_wp
+          x64Subps_fallsTo hc hpaV hdV hhold hwp
+    | _ =>
+      exact x64FloatBin128_wp (· - ·) Float.Model.UnpackedFloat.sub sseBinOp_sub_wp
+        x64Subps_fallsTo hc hpaV hdV hhold hwp
+  | fmul t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, vb, ⟨⟩⟩; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Mul_spec hc hpaV (hdV vd (by simp [tupDstVecs])) hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | fdiv t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, vb, ⟨⟩⟩; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Div_spec hc hpaV (hdV vd (by simp [tupDstVecs])) hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | ffma t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, vb, vc, ⟨⟩⟩; rcases pas with ⟨pa, pb, pc, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Fma_spec hc hpaV (hdV vd (by simp [tupDstVecs])) hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | fsqrt t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          peel1 hc => ⟨la, ra⟩ hla
+          simp only [Option.some.injEq, Prod.mk.injEq] at hc
+          rcases hc with ⟨rfl, rfl⟩
+          exact x64EmitF64Sqrt_spec hla hpaV hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | fneg t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64BitUnary_spec (isAbs := false) hc hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | fabs t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64BitUnary_spec (isAbs := true) hc hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | fcmp o t m h =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        subst h; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+        dsimp only [x64VopIns] at hc
+        exact x64EmitF64Cmp_spec o hc hpaV hhold hwp
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | select t =>
+    cases t with
+    | float f =>
+      cases f with
+      | d =>
+        rcases vs with ⟨vc, va, vb, ⟨⟩⟩; rcases pas with ⟨pc, pa, pb, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+        cases d with
+        | vec vd =>
+          dsimp only [x64VopIns] at hc
+          exact x64EmitF64Select_spec hc _hpaG hhold hwp
+        | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+      | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+    | _ => dsimp only [x64VopIns] at hc; cases hc
+  | bitcast t u hsz =>
+    dsimp only [x64VopIns] at hc
+    unfold x64EmitF64BitcastIns at hc
+    split at hc
+    · rename_i pa rd
+      rcases vs with ⟨va, ⟨⟩⟩
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hc
+      obtain ⟨la, hla, rfl, rfl⟩ := hc
+      exact x64EmitF64BitcastToI64_spec hla hhold hwp
+    · rename_i rs vd
+      rcases vs with ⟨va, ⟨⟩⟩
+      exact x64EmitI64BitcastToF64_spec (pa := .gpr rs) hc hhold hwp
+    · rename_i c0 vd
+      rcases vs with ⟨va, ⟨⟩⟩
+      exact x64EmitI64BitcastToF64_spec (pa := .imm c0) hc hhold hwp
+    · cases hc
+  | sitofp n f =>
+    cases f with
+    | d =>
+      rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+      cases d with
+      | vec vd =>
+        dsimp only [x64VopIns] at hc
+        exact x64EmitSitofp64_spec hc hhold hwp
+      | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+    | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+  | uitofp n f =>
+    cases f with
+    | d =>
+      rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+      cases d with
+      | vec vd =>
+        dsimp only [x64VopIns] at hc
+        exact x64EmitUitofp64_spec hc _hpaG (hdV vd (by simp [tupDstVecs])) hhold hwp
+      | gpr _ => dsimp only [x64VopIns] at hc; cases hc
+    | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+  | fptosi f n =>
+    cases f with
+    | d =>
+      rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+      cases d with
+      | gpr rd =>
+        dsimp only [x64VopIns] at hc
+        exact x64EmitFptosi64_spec hc hpaV hhold hwp
+      | vec _ => dsimp only [x64VopIns] at hc; cases hc
+    | h | s | q => dsimp only [x64VopIns] at hc; cases hc
+  | fptoui f n =>
+    cases f with
+    | d =>
+      rcases vs with ⟨va, ⟨⟩⟩; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨d, ⟨⟩⟩
+      cases d with
+      | gpr rd =>
+        dsimp only [x64VopIns] at hc
+        exact x64EmitFptoui64_spec hc hpaV (hdG rd (by simp [tupDstGprs])) hhold hwp
+      | vec _ => dsimp only [x64VopIns] at hc; cases hc
+    | h | s | q => dsimp only [x64VopIns] at hc; cases hc
   | mkpair _ _ =>
     rcases vs with ⟨va, vb, ⟨⟩⟩
     exact x64EmitMkpair_spec hc _hpaG hpaV hdV hhold hwp

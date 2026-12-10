@@ -36,9 +36,17 @@ public theorem x64VecRetRegs_nodup : x64VecRetRegs.Nodup := by decide
 
 public theorem x64AbiVec_slot : ∀ t, x64IsAbiVec t = true → (x64VecSlotWidth t).isSome = true := by
   intro t ht
-  simp only [x64IsAbiVec, Bool.and_eq_true, beq_iff_eq] at ht
-  dsimp only [x64VecSlotWidth]
-  rw [ht.1]; simp only [↓reduceIte, ht.2]; decide
+  dsimp only [x64IsAbiVec] at ht
+  rcases Bool.or_eq_true_iff.mp ht with hfd | hvec
+  · obtain rfl : t = .float .d := beq_iff_eq.mp hfd
+    decide
+  · obtain ⟨hvb, h128⟩ := Bool.and_eq_true_iff.mp hvec
+    have h128' : t.size = 128 := beq_iff_eq.mp h128
+    cases t with
+    | float f => cases f <;> simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec, Ty.size, Fmt.width] at hvb h128'
+    | _ =>
+      dsimp only [x64VecSlotWidth]
+      rw [hvb]; simp only [↓reduceIte, h128']; decide
 
 public theorem ne_of_not_mem_x64VecScratch {r : RegMm} (hr : r ∉ x64VecScratch) :
     r ≠ .mm14 ∧ r ≠ .mm15 := by
@@ -52,10 +60,11 @@ private theorem x64IsI32Vec_bits {n : Nat} : x64IsI32Vec (.bits n) = (n == 32) :
     delta x64IsI32Vec x64IsI32Vec.match_1 x64IsI32Vec._sparseCasesOn_1 x64IsI32Vec._f
     dsimp only; rw [dite_eq_right (fun h => absurd h hn)]
 
-public theorem x64VecSlotWidth_pair {t : Ty} {w : SlotWidth} (hw : x64VecSlotWidth t = some w) :
-    ∃ a b, t = .pair a b := by
+public theorem x64VecSlotWidth_pair_or_f64 {t : Ty} {w : SlotWidth}
+    (hw : x64VecSlotWidth t = some w) :
+    t = .float .d ∨ ∃ a b, t = .pair a b := by
   cases t with
-  | pair a b => exact ⟨a, b, rfl⟩
+  | pair a b => exact Or.inr ⟨a, b, rfl⟩
   | bool => dsimp only [x64VecSlotWidth, x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at hw; cases hw
   | bits n =>
     by_cases hn : n = 32
@@ -65,19 +74,24 @@ public theorem x64VecSlotWidth_pair {t : Ty} {w : SlotWidth} (hw : x64VecSlotWid
     · dsimp only [x64VecSlotWidth, x64IsVecBits, x64IsF32Vec] at hw
       simp only [x64IsI32Vec_bits] at hw; simp [hn] at hw
   | float f =>
-    cases f <;>
+    cases f with
+    | d => exact Or.inl rfl
+    | h | s | q =>
       dsimp only [x64VecSlotWidth, x64IsVecBits, x64IsI32Vec, x64IsF32Vec, Ty.size,
-        Fmt.width] at hw <;> cases hw
+        Fmt.width] at hw
+      cases hw
 
 public theorem x64VecSlotWidth_bits_eq {t : Ty} {w : SlotWidth} (hw : x64VecSlotWidth t = some w) :
     w.bits = t.size := by
-  dsimp only [x64VecSlotWidth] at hw
-  cases hb : x64IsVecBits t
-  · simp [hb] at hw
-  · simp only [hb, ↓reduceIte] at hw
-    cases h64 : (t.size == 64) <;> cases h128 : (t.size == 128) <;>
-      cases h256 : (t.size == 256) <;> cases h512 : (t.size == 512) <;>
-      simp_all [SlotWidth.bits] <;> (cases hw; rfl)
+  rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨a, b, rfl⟩
+  · dsimp only [x64VecSlotWidth] at hw; cases hw; rfl
+  · dsimp only [x64VecSlotWidth] at hw
+    cases hb : x64IsVecBits (.pair a b)
+    · simp [hb] at hw
+    · simp only [hb, ↓reduceIte] at hw
+      cases h64 : ((Ty.pair a b).size == 64) <;> cases h128 : ((Ty.pair a b).size == 128) <;>
+        cases h256 : ((Ty.pair a b).size == 256) <;> cases h512 : ((Ty.pair a b).size == 512) <;>
+        simp_all [SlotWidth.bits] <;> (cases hw; rfl)
 
 public theorem x64VecSlotWidth_le_awBits {t : Ty} {w : SlotWidth}
     (hw : x64VecSlotWidth t = some w) :
@@ -116,18 +130,29 @@ public theorem x64IsF32Vec_size_bytes {t : Ty} (h : x64IsF32Vec t = true) : 8 * 
       exact hab)
     t h
 
-public theorem x64IsVecBits_of_slot {t : Ty} {w : SlotWidth} (hw : x64VecSlotWidth t = some w) :
-    x64IsVecBits t = true := by
-  by_cases h : x64IsVecBits t = true
-  · exact h
-  · dsimp only [x64VecSlotWidth] at hw; simp [h] at hw
+public theorem x64IsVecBits_of_slot_ne_w64 {t : Ty} {w : SlotWidth}
+    (hw : x64VecSlotWidth t = some w) (hne : w ≠ .w64) : x64IsVecBits t = true := by
+  rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨a, b, rfl⟩
+  · dsimp only [x64VecSlotWidth] at hw; cases hw; exact absurd rfl hne
+  · by_cases h : x64IsVecBits (.pair a b) = true
+    · exact h
+    · dsimp only [x64VecSlotWidth] at hw; simp [h] at hw
+
+public theorem x64VecSlotWidth_size_bytes {t : Ty} {w : SlotWidth}
+    (hw : x64VecSlotWidth t = some w) : 8 * t.bytes = t.size := by
+  rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨a, b, rfl⟩
+  · rfl
+  · have hvb : x64IsVecBits (.pair a b) = true := by
+      by_cases h : x64IsVecBits (.pair a b) = true
+      · exact h
+      · dsimp only [x64VecSlotWidth] at hw; simp [h] at hw
+    rcases Bool.or_eq_true_iff.mp hvb with h | h
+    · exact x64IsI32Vec_size_bytes h
+    · exact x64IsF32Vec_size_bytes h
 
 public theorem x64VecSlotWidth_bytes {t : Ty} {w : SlotWidth} (hw : x64VecSlotWidth t = some w) :
     t.bytes = 8 * w.slots := by
-  have hbs : 8 * t.bytes = t.size := by
-    rcases Bool.or_eq_true_iff.mp (x64IsVecBits_of_slot hw) with h | h
-    · exact x64IsI32Vec_size_bytes h
-    · exact x64IsF32Vec_size_bytes h
+  have hbs := x64VecSlotWidth_size_bytes hw
   have hbits := x64VecSlotWidth_bits_eq hw
   rw [SlotWidth.bits_eq_64_mul_slots] at hbits
   omega
@@ -325,17 +350,29 @@ public theorem x64Vmov_wp [Host] (w : SlotWidth) (vd vs : RegMm) (s : MachineDat
         (∀ vr, vr ≠ vd → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
         (s'.zmms.get512 vd).setWidth w.bits = (s.zmms.get512 vs).setWidth w.bits)
       (fun _ _ => False) s := by
-  cases w <;> dsimp only [x64Vmov, x64VmovIns] <;>
-    simp only [emitClean_cons, emitClean_nil] <;>
-    isel_steps <;>
-    refine ⟨rfl, rfl, rfl, fun vr hvr => ?_, ?_⟩
-  all_goals first
-    | exact RegZmms.get512_setLegacy_xmm_of_ne _ hvr.symm _
-    | exact RegZmms.get512_set_avx_of_ne _ _ hvr.symm _
-    | (dsimp only; rw [RegZmms.get512_setLegacy_xmm]; exact setWidth_replaceLow (by decide) _ _)
-    | (dsimp only; rw [RegZmms.get512_set_avx_same,
-         BitVec.setWidth_setWidth_of_le _ (SlotWidth.bits_le_512 _),
-         BitVec.setWidth_setWidth_of_le _ (x64W_bits_le_awBits _)])
+  cases w with
+  | w64 =>
+    dsimp only [x64Vmov, x64VmovIns]; simp only [emitClean_cons, emitClean_nil]
+    refine Program.wp.mono (Directive.FallsTo.wp (IselStep.fallsTo_vmovq_reg vd vs s)) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_set_xmm_of_ne _ hvr.symm _, ?_⟩
+    dsimp only [SlotWidth.bits]
+    rw [RegZmms.get512_set_xmm_same,
+      BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 512),
+      BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq]
+  | w128 =>
+    dsimp only [x64Vmov, x64VmovIns]; simp only [emitClean_cons, emitClean_nil]
+    isel_steps
+    refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_setLegacy_xmm_of_ne _ hvr.symm _, ?_⟩
+    dsimp only; rw [RegZmms.get512_setLegacy_xmm]; exact setWidth_replaceLow (by decide) _ _
+  | w256 | w512 =>
+    dsimp only [x64Vmov, x64VmovIns]; simp only [emitClean_cons, emitClean_nil]
+    isel_steps
+    refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_set_avx_of_ne _ _ hvr.symm _, ?_⟩
+    dsimp only
+    rw [RegZmms.get512_set_avx_same,
+      BitVec.setWidth_setWidth_of_le _ (SlotWidth.bits_le_512 _),
+      BitVec.setWidth_setWidth_of_le _ (x64W_bits_le_awBits _)]
 
 public theorem x64Pshufd_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
     Directive.FallsTo
@@ -855,21 +892,32 @@ public theorem x64Vload_spec {h : Host} {k : Nat} {t : Ty} {vd : RegMm} {a : Add
     x64Mach.FallsTo x64CondReads h k c x64Scratch (vd :: x64VecScratch) clob s
       (fun s' => VecHolds (x64Mach.getVec s' vd) t val ∧ x64Mach.mem s' = x64Mach.mem s) post := by
   obtain ⟨w, hw, rfl, rfl⟩ := x64VmemOp_unpack hv rfl
-  obtain ⟨x, y, rfl⟩ := x64VecSlotWidth_pair hw
   have hbytes := x64VecSlotWidth_bytes hw
   have hbits := x64VecSlotWidth_bits_eq hw
   have hle512 := x64VecSlotWidth_le_512 hw
-  simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
-  obtain ⟨i_mem, hi_mem, rfl⟩ := hload
-  have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
-    rw [← hbytes]; exact hi_mem
-  refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
-    (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
-    fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
-  have hset := congrArg (BitVec.setWidth (Ty.pair x y).size) hvd'
-  rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
-    LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
-  simpa only [toBits_ofBits] using hset
+  rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨x, y, rfl⟩
+  · simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
+    obtain ⟨i_mem, hi_mem, rfl⟩ := hload
+    have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
+      rw [← hbytes]; exact hi_mem
+    refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
+      (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
+      fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
+    have hset := congrArg (BitVec.setWidth (Ty.float .d).size) hvd'
+    rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
+      LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
+    simpa only [toBits_ofBits] using hset
+  · simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
+    obtain ⟨i_mem, hi_mem, rfl⟩ := hload
+    have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
+      rw [← hbytes]; exact hi_mem
+    refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
+      (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
+      fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
+    have hset := congrArg (BitVec.setWidth (Ty.pair x y).size) hvd'
+    rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
+      LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
+    simpa only [toBits_ofBits] using hset
 
 public theorem x64Vstore_spec {h : Host} {k : Nat} {t : Ty} {vs : RegMm} {a : AddrArg Reg64}
     {c : List Directive} {clob : FlagMask} {val : Val t} {s : MachineData}
@@ -883,10 +931,7 @@ public theorem x64Vstore_spec {h : Host} {k : Nat} {t : Ty} {vs : RegMm} {a : Ad
   obtain ⟨w, hw, rfl, rfl⟩ := x64VmemOp_unpack hv rfl
   have hbytes := x64VecSlotWidth_bytes hw
   have hbits := x64VecSlotWidth_bits_eq hw
-  have hb8 : 8 * t.bytes = t.size := by
-    rcases Bool.or_eq_true_iff.mp (x64IsVecBits_of_slot hw) with h' | h'
-    · exact x64IsI32Vec_size_bytes h'
-    · exact x64IsF32Vec_size_bytes h'
+  have hb8 := x64VecSlotWidth_size_bytes hw
   obtain ⟨i_mem, hi_mem⟩ := hsok
   have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
     rw [← hbytes]; exact hi_mem
