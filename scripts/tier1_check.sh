@@ -143,7 +143,6 @@ ensure_audit_axioms() {
 
 echo "== [tier1] 1. static forbidden-token scan & firewall [J1] =="
 timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir tier1 "$ROOT"
-timeout 60 python3 -B "$ROOT/scripts/lean_imports.py" scan-forbidden --dir examples/native_lrat "$ROOT"
 timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" \
   --require-isa --data-proof --purity-ref --modsys
 
@@ -165,7 +164,7 @@ if [ "$RUN_CORE" -eq 1 ]; then
     Tier1QbeCompilerNone
     Tier1Test
     NativeExamplesCore
-    LratDemo
+    NativeLrat
   )
   if [ "$HOST_ARCH" = "arm64" ]; then
     TIER1_TARGETS+=(

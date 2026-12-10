@@ -93,10 +93,11 @@ worker concurrency via Lean options or per-call `ExecConfig` (`policy`, `interpF
 # Run standalone runExec showcases (native JIT, forced .interp, host/none, and .kernelOnly)
 (cd examples/collatz_onefile && lake build --wfail && lake lean CollatzOneFile.lean)
 (cd examples/collatz_onefile && lake env lean -Dleanqbe.exec.policy=interp CollatzOneFile.lean)
-(cd examples/native_collatz  && lake build --wfail && lake lean CollatzDemo.lean)
-(cd examples/native_lrat     && lake build --wfail && lake lean LratDemo.lean)
-(cd examples/native_limbs    && lake build --wfail && lake lean Curve25519LimbsDemo.lean)
-(cd examples/native_cec      && bash check.sh)
+(cd tier1 && lake build --wfail NativeExamplesCore NativeExamplesX64)
+(cd tier1 && lake lean Examples/NativeCollatzX64.lean)
+(cd tier1 && lake lean Examples/NativeLratX64.lean)
+(cd tier1 && lake lean Examples/NativeLimbsX64.lean)
+bash scripts/tier1_check.sh --suite examples
 ```
 
 ### 3. Zero-Axiom Witness Discovery (`probeExec` / `probeExecBatch`)

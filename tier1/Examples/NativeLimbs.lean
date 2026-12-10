@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbeAttest
 public import Tier1.Host.None
+public import Tier1.PostKit
 import LeanQbe.T.FlatLemmas
 public meta import Lean
 public meta import LeanQbeAttest
@@ -11,6 +12,7 @@ public meta import LeanQbe.T.Native.InterpCodec
 public meta import LeanQbe.T.Examples.Bignum
 public meta import LeanQbe.T.Examples.Native.Curve25519Limbs
 public meta import Tier1.Host.None
+public meta import Tier1.PostKit
 
 /-!
 # End-to-End Mechanism-Agnostic Curve25519 Limb Showcase (`Examples.NativeLimbs`)
@@ -104,9 +106,9 @@ def closeMul4x4Goal (aE bE wantE : Expr) : MetaM Expr := do
   let wantNat ← evalNatReduced wantE
   unless outNat == wantNat do
     throwError "native_mul4x4: output {outNat} != expected {wantNat}"
-  let sb0E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba0))
-  let sb1E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba1))
-  let outSbE := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 64) (mkNatLit (encodeByteArray outBa))
+  let sb0E := Tier1.PostKit.mkSbLit ba0
+  let sb1E := Tier1.PostKit.mkSbLit ba1
+  let outSbE := Tier1.PostKit.mkSbLit outBa
   let two256E ← Meta.reduce (← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 256])
   let ha ← mkDecideProof (← mkAppM ``LT.lt #[aE, two256E])
   let hb ← mkDecideProof (← mkAppM ``LT.lt #[bE, two256E])
@@ -131,9 +133,9 @@ def closeMod25519Goal (procName : Name) (aE bE wantE : Expr) : MetaM Expr := do
   let wantNat ← evalNatReduced wantE
   unless outNat == wantNat do
     throwError "native_mod25519: output {outNat} != expected {wantNat}"
-  let sb0E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba0))
-  let sb1E := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray ba1))
-  let outSbE := mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 32) (mkNatLit (encodeByteArray outBa))
+  let sb0E := Tier1.PostKit.mkSbLit ba0
+  let sb1E := Tier1.PostKit.mkSbLit ba1
+  let outSbE := Tier1.PostKit.mkSbLit outBa
   let ha ← mkDecideProof (← mkAppM ``LT.lt #[aE, mkConst ``p25519])
   let hb ← mkDecideProof (← mkAppM ``LT.lt #[bE, mkConst ``p25519])
   let h0 ← mkExpectedTypeHint (← mkEqRefl sb0E)

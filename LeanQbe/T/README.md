@@ -112,10 +112,11 @@ through `LeanQbe.Attest.runExec` (`.auto` native JIT, `.interpOnly` verified VM 
 
 ```bash
 # Run standalone native JIT + W^X / host=none / .kernelOnly showcases
-(cd examples/native_collatz  && lake build --wfail && lake lean CollatzDemo.lean)
-(cd examples/native_lrat     && lake build --wfail && lake lean LratDemo.lean)
-(cd examples/native_limbs    && lake build --wfail && lake lean Curve25519LimbsDemo.lean)
-(cd examples/native_cec      && bash check.sh)
+(cd tier1 && lake build --wfail NativeExamplesCore NativeExamplesX64)
+(cd tier1 && lake lean Examples/NativeCollatzX64.lean)
+(cd tier1 && lake lean Examples/NativeLratX64.lean)
+(cd tier1 && lake lean Examples/NativeLimbsX64.lean)
+bash scripts/tier1_check.sh --suite examples
 (cd examples/collatz_onefile && lake build --wfail && lake lean CollatzOneFile.lean)
 timeout 600 bash scripts/native_ci.sh
 ```

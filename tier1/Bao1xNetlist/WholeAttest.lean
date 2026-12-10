@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import Bao1xNetlist.Sha256Attest
 public import Bao1xNetlist.WrapperAudit
 public import LeanQbe.T.Examples.Cec.Ref.Miter
@@ -115,20 +116,7 @@ def Baochip1xTcbRoot : Prop :=
 
 /-! ## 2. Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`) -/
 
-/-- **Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`):**
-Single front-end contract connecting the physical taped-out `cram_axi` transition function
-`siliconStep` (`11,548` FF, `2,319` connected POs) and unified single-step miter `fullMiter` to
-`SiliconStepEquiv siliconStep rmap invBit` (guarded by `SiliconFunctionalPins` and projected via
-`projSiliconOut`). `BijectiveRMap 11548 rmap` is proved independently in Lean's kernel via
-`PackedPerm16k.bijectiveRMap_of_checkedPerm`. -/
-structure FrontEndLowering (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size) where
-  siliconStep :
-    BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
-    BitVec Baochip1xState.size × BitVec 2319
-  invBit    : Fin Baochip1xState.size → Bool
-  fullMiter : CecMiter
-  miter_implies_step :
-    MiterEquiv fullMiter → SiliconStepEquiv siliconStep rmap invBit
+export Layer4Core (FrontEndLowering)
 
 /-- Top-level auditor-facing Baochip-1x silicon correctness certificate instantiated with
 `Baochip1xTcbRoot` (`CellLibAuditBundle` + `CompositeWrappersRawReactiveVerified`). -/

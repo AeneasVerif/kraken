@@ -1,12 +1,12 @@
 module
 
 public import Tier1.Host.Arm64
-public import LratDemo
+public import Examples.NativeLrat
 public meta import Lean
 public meta import Tier1.Host.Arm64
-public meta import LratDemo
+public meta import Examples.NativeLrat
 
-/-! Native AArch64 Binary LRAT showcase (`Tier1.Host.Arm64` + `LratDemo`). -/
+/-! Native AArch64 Binary LRAT showcase (`Tier1.Host.Arm64` + `Examples.NativeLrat`). -/
 
 set_option autoImplicit false
 

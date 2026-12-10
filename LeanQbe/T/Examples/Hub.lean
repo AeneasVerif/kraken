@@ -1522,7 +1522,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Soc

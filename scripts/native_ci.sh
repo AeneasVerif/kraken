@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end portability CI gate for in-process verified native execution (`LeanQbeNative` +
-# `LeanQbeAttest` + `examples/native_collatz` + `examples/native_lrat`).
+# `LeanQbeAttest` + `tier1/Examples/NativeCollatz{,X64,Arm64}` + `tier1/Examples/NativeLrat{,X64,Arm64}`).
 #
 # Usage: scripts/native_ci.sh [--static-only | --no-pagesize-64k]
 #
@@ -10,26 +10,26 @@
 #   1. Full `native/check.sh` (steps 1-8: static TCB guard, `native_test`, TEXTREL/GNU_STACK,
 #      `#eval` `NativeEvalTest`, `MemoryDenyWriteExecute` W^X check, downstream dual-require build,
 #      and `attest/` positive/tactic/negative/pin tests).
-#   2. Live build & execution of `examples/native_collatz` (`CollatzDemo.lean` via `runAttested`).
-#   3. Live build & execution of `examples/native_lrat` (`LratDemo.lean` RUP+del & non-RUP RAT).
+#   2. Live build & execution of `tier1/Examples/NativeCollatz{X64,Arm64}.lean` (via `runExec`).
+#   3. Live build & execution of `tier1/Examples/NativeLrat{X64,Arm64}.lean` (RUP+del & non-RUP RAT).
 #   4. 64 KiB page-size portability verification (native if `PAGESIZE == 65536`, else `LD_PRELOAD`
 #      64 KiB page-ABI guard enforcing `sysconf(_SC_PAGESIZE) == 65536`, 64 KiB `mmap` alignment,
-#      and `EINVAL` on sub-64 KiB `mprotect(..., PROT_EXEC)` across `native_test`, `CollatzDemo`,
-#      and `LratDemo`).
+#      and `EINVAL` on sub-64 KiB `mprotect(..., PROT_EXEC)` across `native_test`,
+#      `NativeCollatz{X64,Arm64}`, and `NativeLrat{X64,Arm64}`).
 #
 # Verified platform matrix & non-GMP toolchain finding (PR-15):
 #   - Host x86-64 (`x86_64-unknown-linux-gnu`, `leanprover/lean4:nightly-2026-11-08`, Linux):
 #     * `PAGESIZE=4096` native + `65536` via `LD_PRELOAD=libpage64k.so`:
-#       `native/check.sh --full` (steps 1-8 incl. `MemoryDenyWriteExecute`), `CollatzDemo.lean`,
-#       and `LratDemo.lean` all PASS.
+#       `native/check.sh --full` (steps 1-8 incl. `MemoryDenyWriteExecute`),
+#       `NativeCollatzX64.lean`, and `NativeLratX64.lean` all PASS.
 #   - Real AArch64 hardware (`Arm64 Ampere Siryn (xena/siryn)`, DevRez `nkdeg19`, Linux 6.18.35,
 #     `GRTEv5-arm-2.27`, `aarch64-unknown-linux-gnu`, `nightly-2026-11-08`):
 #     * Note: `athena/maple` had `0` READY hosts, so executed on `Arm64 Ampere Siryn (xena/siryn)`.
 #     * `PAGESIZE=4096` native + `65536` via `LD_PRELOAD=libpage64k_arm64.so`:
 #       `LeanQbeNative` (`TEXTREL=0`, `GNU_STACK=RW`), `NativeEvalTest`, `native_test`,
 #       `prctl(PR_SET_MDWE, 1)` W^X deny check, downstream dual-require build, `attest/` (964 jobs:
-#       `AttestTest`, `AttestPinX64Test`, `AttestPinArm64Test`), `examples/native_collatz`
-#       (`CollatzDemo.lean`, 850 jobs), and `examples/native_lrat` (`LratDemo.lean`, 852 jobs)
+#       `AttestTest`, `AttestPinX64Test`, `AttestPinArm64Test`), `NativeCollatzArm64.lean`
+#       (850 jobs), and `NativeLratArm64.lean` (852 jobs)
 #       all PASS with live `__builtin___clear_cache` after `mprotect(..., PROT_EXEC)`.
 #   - Non-GMP toolchain audit finding (`nightly-2026-11-08`):
 #     * NEITHER `linux_x86_64` nor `linux_aarch64` is a non-GMP build. Both statically link
@@ -41,8 +41,8 @@
 # Notes:
 #   - `native/LeanQbeNative.lean` uses `4096` only as intra-arena buffer spacing inside one
 #     anonymous `mmap` (never per-buffer `mprotect` and never an OS page-size assumption).
-#   - Untracked `lake-manifest.json` files created by `lake build` inside `examples/native_*` are
-#     cleaned up on exit unless pre-existing, keeping `git status` clean (`DIRTY=0`).
+#   - Collatz, LRAT, Curve25519 limbs, CEC, and PolyDenote showcases live under `tier1/Examples/`
+#     with tracked `tier1/lake-manifest.json`, keeping `git status` clean (`DIRTY=0`).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -262,7 +262,7 @@ esac
 # Entries: `<label>:<workdir>:<host_file>:<none_file>:<imgs_key>`
 DEMOS=(
   "native_collatz:$ROOT/tier1:Examples/NativeCollatz${HOST_TAG}.lean:Examples/NativeCollatz.lean:loadedImages"
-  "native_lrat:$ROOT/tier1:Examples/NativeLrat${HOST_TAG}.lean:../examples/native_lrat/LratDemo.lean:loadedImages"
+  "native_lrat:$ROOT/tier1:Examples/NativeLrat${HOST_TAG}.lean:Examples/NativeLrat.lean:loadedImages"
   "native_limbs:$ROOT/tier1:Examples/NativeLimbs${HOST_TAG}.lean:Examples/NativeLimbs.lean:shared_mmap_images"
   "regex_c0:$ROOT/examples/regex_c0:RegexDemo.lean:RegexDemo.lean:loadedImages"
 )
@@ -271,7 +271,7 @@ echo "== native_ci: 2. 4 demos default .auto (Native JIT on host arch) =="
 (
   cd "$ROOT/tier1"
   env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake build --wfail \
-    NativeExamplesCore LratDemo "NativeExamples${HOST_TAG}"
+    NativeExamplesCore NativeLrat "NativeExamples${HOST_TAG}"
 )
 for entry in "${DEMOS[@]}"; do
   IFS=":" read -r label workdir file _none_file imgs_key <<<"$entry"
