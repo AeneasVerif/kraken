@@ -945,13 +945,15 @@ static void cdclt_cpcp_handle_dt_cycle(CdclTState * st, TheoryLemma const & lem)
     } else {
       NodeRec const & pn = st->dag->nodes[p_tid];
       u32 na = pn.a1 - 1u;
-      if (node_op(pn) != OP_SYM_APP || na > 8u) { st->cpcp_failed = 1u; return; }
+      if (node_op(pn) != OP_SYM_APP || na > 8u || na > st->cap_vars) {
+        st->cpcp_failed = 1u; return;
+      }
       u32 csym = st->dag->pool[pn.a0];
       for (u32 j = 0u; j < na; j = j + 1u) {
         u32 aj = st->dag->pool[pn.a0 + 1u + j];
-        st->u32_scr[8u + j] = (aj == c_tid) ? cur_tid : aj;
+        st->scratch_tids[j] = (aj == c_tid) ? cur_tid : aj;
       }
-      cur_tid = dag_mk_sym_app(st->dag, csym, &st->u32_scr[8], na, pn.sort_id);
+      cur_tid = dag_mk_sym_app(st->dag, csym, st->scratch_tids, na, pn.sort_id);
       if (cur_tid == CPC_NONE_ID) { st->cpcp_failed = 1u; return; }
     }
     eg_import_dag_term(st->eg, st->dag, cur_tid);
@@ -1085,16 +1087,16 @@ bool cdclt_cpcp_materialize_qi(CdclTState * st) {
   if (item.n_args + 1u > 16u || qtid >= st->dag->n_nodes) {
     st->cpcp_failed = 1u; st->theory_incomplete = 1u; return false;
   }
-  st->u32_scr[0] = qtid;
-  for (u32 j = 0u; j < item.n_args; j = j + 1u) {
-    st->u32_scr[1u + j] = st->dq->qi_arg_pool[item.args_off + j];
-  }
   if (q.is_exists == 0u) {
     u32 inst_tid = item.body_inst_tid; i32 blit = cdclt_cpcp_tseitin_encode(st, inst_tid);
     i32 qpos = (q.quant_lit > 0) ? q.quant_lit : -q.quant_lit;
     u32 concl = cdclt_mk_or2(st->dag, cdclt_mk_not(st->dag, qtid), inst_tid);
     if (blit == 0 || concl == CPC_NONE_ID) {
       st->cpcp_failed = 1u; st->theory_incomplete = 1u; return false;
+    }
+    st->u32_scr[0] = qtid;
+    for (u32 j = 0u; j < item.n_args; j = j + 1u) {
+      st->u32_scr[1u + j] = st->dq->qi_arg_pool[item.args_off + j];
     }
     cdclt_emit_step(st, STEP_INSTANTIATE, concl, st->u32_scr, item.n_args + 1u);
     st->i32_scr[0] = -qpos; st->i32_scr[1] = blit;
@@ -1109,6 +1111,10 @@ bool cdclt_cpcp_materialize_qi(CdclTState * st) {
   u32 concl = cdclt_mk_or2(st->dag, cdclt_mk_not(st->dag, pos_inst), qtid);
   if (ppos == 0 || concl == CPC_NONE_ID) {
     st->cpcp_failed = 1u; st->theory_incomplete = 1u; return false;
+  }
+  st->u32_scr[0] = qtid;
+  for (u32 j = 0u; j < item.n_args; j = j + 1u) {
+    st->u32_scr[1u + j] = st->dq->qi_arg_pool[item.args_off + j];
   }
   cdclt_emit_step(st, STEP_SKOLEMIZE, concl, st->u32_scr, item.n_args + 1u);
   st->i32_scr[0] = -ppos; st->i32_scr[1] = qpos;

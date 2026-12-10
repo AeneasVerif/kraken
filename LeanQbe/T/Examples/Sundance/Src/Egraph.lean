@@ -530,43 +530,81 @@ u32 dag_mk_or(DagView * d, const u32 * lits, u32 n_lits) {
 }
 
 bool dag_term_is_closed(const DagView * d, u32 root_tid, u32 * stk, u32 cap) {
-  if (d == nullptr || root_tid >= d->n_nodes || stk == nullptr || cap == 0u) { return false; }
-  stk[0u] = root_tid;
+  if (d == nullptr || root_tid >= d->n_nodes || stk == nullptr) { return false; }
+  u32 vis_words = (d->n_nodes + 31u) >> 5u;
+  if (cap <= vis_words) { return false; }
+  for (u32 i = 0u; i < vis_words; i = i + 1u) { stk[i] = 0u; }
+  u32 * dfs = stk + vis_words;
+  u32 dfs_cap = cap - vis_words;
+  stk[root_tid >> 5u] |= (1u << (root_tid & 31u));
+  dfs[0u] = root_tid;
   u32 sp = 1u;
-  u32 guard = d->n_nodes * 8u + 64u;
+  u32 guard = d->n_nodes + 16u;
   while (sp > 0u && guard > 0u) {
     guard = guard - 1u;
     sp = sp - 1u;
-    u32 tid = stk[sp];
+    u32 tid = dfs[sp];
     if (tid >= d->n_nodes) { return false; }
     NodeRec const & nd = d->nodes[tid];
     u32 op = node_op(nd);
     u32 ar = node_ar(nd);
     if (op == OP_SYM_REF && ar == AR_SYM_REF) {
       if (nd.a0 >= d->n_syms || sym_kind(d->syms[nd.a0]) == SYM_VAR) { return false; }
-    } else if (op == OP_FORALL || op == OP_EXISTS) {
+    } else if (op == OP_FORALL || op == OP_EXISTS || op == 0x00A2u) {
       return false;
     } else if (ar == AR_INLINE1) {
-      if (sp >= cap) { return false; }
-      stk[sp] = nd.a0; sp = sp + 1u;
+      u32 c = nd.a0;
+      if (c >= d->n_nodes) { return false; }
+      if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+        if (sp >= dfs_cap) { return false; }
+        stk[c >> 5u] |= (1u << (c & 31u));
+        dfs[sp] = c; sp = sp + 1u;
+      }
     } else if (ar == AR_INLINE2) {
       if (op == OP_DT_TESTER) {
-        if (sp >= cap) { return false; }
-        stk[sp] = nd.a1; sp = sp + 1u;
+        u32 c = nd.a1;
+        if (c >= d->n_nodes) { return false; }
+        if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return false; }
+          stk[c >> 5u] |= (1u << (c & 31u));
+          dfs[sp] = c; sp = sp + 1u;
+        }
       } else {
-        if (sp + 2u > cap) { return false; }
-        stk[sp] = nd.a0; stk[sp + 1u] = nd.a1; sp = sp + 2u;
+        u32 c0 = nd.a0; u32 c1 = nd.a1;
+        if (c0 >= d->n_nodes || c1 >= d->n_nodes) { return false; }
+        if ((stk[c0 >> 5u] & (1u << (c0 & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return false; }
+          stk[c0 >> 5u] |= (1u << (c0 & 31u));
+          dfs[sp] = c0; sp = sp + 1u;
+        }
+        if ((stk[c1 >> 5u] & (1u << (c1 & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return false; }
+          stk[c1 >> 5u] |= (1u << (c1 & 31u));
+          dfs[sp] = c1; sp = sp + 1u;
+        }
       }
-    } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
+    } else if (ar == AR_SYM_APP) {
+      if (nd.a1 <= 1u || nd.a0 > d->n_pool || nd.a1 > d->n_pool - nd.a0) { return false; }
       for (u32 j = 1u; j < nd.a1; j = j + 1u) {
-        if (sp >= cap) { return false; }
-        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+        u32 c = d->pool[nd.a0 + j];
+        if (c >= d->n_nodes) { return false; }
+        if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return false; }
+          stk[c >> 5u] |= (1u << (c & 31u));
+          dfs[sp] = c; sp = sp + 1u;
+        }
       }
-    } else if (ar == AR_POOLED && nd.a0 + nd.a1 <= d->n_pool) {
+    } else if (ar == AR_POOLED) {
+      if (nd.a0 > d->n_pool || nd.a1 > d->n_pool - nd.a0) { return false; }
       u32 lo = (op == 0x00A4u) ? 1u : 0u;
       for (u32 j = lo; j < nd.a1; j = j + 1u) {
-        if (sp >= cap) { return false; }
-        stk[sp] = d->pool[nd.a0 + j]; sp = sp + 1u;
+        u32 c = d->pool[nd.a0 + j];
+        if (c >= d->n_nodes) { return false; }
+        if ((stk[c >> 5u] & (1u << (c & 31u))) == 0u) {
+          if (sp >= dfs_cap) { return false; }
+          stk[c >> 5u] |= (1u << (c & 31u));
+          dfs[sp] = c; sp = sp + 1u;
+        }
       }
     }
   }

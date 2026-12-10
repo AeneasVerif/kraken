@@ -2231,7 +2231,7 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     eng = ENG_CDCLT;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
-    if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
+    if ((tmask & THEORY_LIA) != 0u &&
         (rc == 0ULL || (rc == 10ULL && drv_rd32(scpr_buf, 0ULL) == SCPR_MAGIC_U32 &&
           32ULL + static_cast<u64>(drv_rd32(scpr_buf, 12ULL)) <= scpr_cap &&
           static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
@@ -2247,7 +2247,8 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     rc = sundance_lira_solve_cpcp(reinterpret_cast<u64>(fe_buf + fe_poff), fe_plen,
                                   reinterpret_cast<u64>(scpr_buf), scpr_cap,
                                   reinterpret_cast<u64>(eng_work), eng_wcap);
-  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                        THEORY_QUANT | THEORY_DT)) == 0u) {
     eng = ENG_NOP;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_nop_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);

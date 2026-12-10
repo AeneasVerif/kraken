@@ -535,7 +535,7 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
         crc = sundance_cdclt_solve(st_h, fuel32);
       }
     }
-    if (crc != 0ULL || (tmask & THEORY_LIA) == 0u || (tmask & THEORY_DT) != 0u) return crc;
+    if (crc != 0ULL || (tmask & THEORY_LIA) == 0u) return crc;
   }
   if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF)) == 0u) {
     *out_eng = 4u;
@@ -543,7 +543,8 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
     return sundance_lira_solve_fe_only((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                        0ULL, 0ULL, eng_work, eng_wcap);
   }
-  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+  if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                 THEORY_QUANT | THEORY_DT)) == 0u) {
     *out_eng = 5u;
     uint64_t sc_cap = align8_u64(eng_wcap >> 2);
     if (sc_cap < 4096ULL || eng_wcap <= sc_cap + 131072ULL) return 0ULL;
@@ -643,7 +644,7 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
     rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                        (uint64_t)(uintptr_t)out_ptr, capped_out,
                                        eng_work, eng_wcap);
-    if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
+    if ((tmask & THEORY_LIA) != 0u &&
         (rc == 0ULL || (rc == 10ULL && rd32_le(out_ptr, 0) == 0x52504353u &&
                         sundance_validate_model_bytes(
                             (uint64_t)(uintptr_t)(out_ptr + 32), rd32_le(out_ptr, 12),
@@ -659,7 +660,8 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
     rc = sundance_lira_solve_cpcp((uint64_t)(uintptr_t)(fe_buf + poff), plen,
                                   (uint64_t)(uintptr_t)out_ptr, capped_out,
                                   eng_work, eng_wcap);
-  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY | THEORY_QUANT)) == 0u) {
+  } else if ((tmask & ~(THEORY_LIA | THEORY_LRA | THEORY_UF | THEORY_ARRAY |
+                        THEORY_QUANT | THEORY_DT)) == 0u) {
     *out_eng = 5u;
     rc = sundance_nop_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                      (uint64_t)(uintptr_t)out_ptr, capped_out,
@@ -911,6 +913,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/FarkasEmit.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2Base.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2.lean",
+    "LeanQbe/T/Examples/Sundance/Src/NopCombineBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/NopCombine.lean",
     "LeanQbe/T/Examples/Sundance/Src/Driver.lean",
 ]

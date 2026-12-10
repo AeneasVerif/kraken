@@ -1696,6 +1696,7 @@ public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.NopCombine
+public import LeanQbe.T.Examples.Sundance.Src.NopCombineBase
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.Sundance.Tactic.Encode
