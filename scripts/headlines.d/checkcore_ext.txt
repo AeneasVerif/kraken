@@ -1,5 +1,5 @@
 # One per line: <module to import> <fully qualified constant>.
-# Unified 398-fn CheckCoreExt SMT proof checker (210-fn SubLink + 188-fn CheckCore + RulesArray 0x00B0..0x00B3 + SubDispatch 0x0081..0x0088 + Unsat/UnsatDt across Cpc & Sundance, <= std3).
+# Unified 401-fn CheckCoreExt SMT proof checker (210-fn SubLink + 191-fn CheckCore-local + RulesArray 0x00B0..0x00B3 + SubDispatch 0x0081..0x0088 + Unsat/UnsatDt across Cpc & Sundance, <= std3).
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckerFns_len
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckersMod_checkAcyclic
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckerFns_nodup

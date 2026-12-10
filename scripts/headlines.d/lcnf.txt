@@ -49,3 +49,9 @@ LeanQbe.T.Arm64.LcnfC0E2ECertArm64 LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eFactAcc
 LeanQbe.T.Arm64.LcnfC0E2ECertArm64 LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eListSumArm64_fnSpec
 LeanQbe.T.Arm64.LcnfC0E2ECertArm64 LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eTreeSumArm64_fnSpec
 LeanQbe.T.Arm64.LcnfC0E2ECertArm64 LeanQbe.T.Arm64.LcnfC0E2ECertArm64.e2eTreeSizeArm64_fnSpec
+# LP-4 higher-order callTable closures: Tier-P to Tier-H Perceus soundness and first-order agreement.
+LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_ho
+LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_ho_idx
+LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_ho
+LeanQbe.T.LeanLCNF.Sem.Perceus LeanQbe.T.LeanLCNF.Sem.perceus_sound_res_ho_idx
+LeanQbe.T.LeanLCNF.Sem.H LeanQbe.T.LeanLCNF.Sem.lowerModuleHo_eq_lowerModule_of_no_closures
