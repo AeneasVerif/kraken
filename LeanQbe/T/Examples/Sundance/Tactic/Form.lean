@@ -25,7 +25,9 @@ denotation of a shared subterm.
 * `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`), and
   fixed-width bitvectors `bv w` (`BitVec w`).
 * `Node`: the operations; `atom s` is an unconstrained node of sort `s`, `app f args` applies the
-  `f`-th function symbol (`Goal.funs`, `Ctx.funs`).
+  `f`-th function symbol (`Goal.funs`, `Ctx.funs`). `ite s c a b` holds when its value equals
+  `a` if `c` holds and `b` otherwise; stating this as two implications avoids fixing a
+  `Decidable` instance, so `ite_eq_left`/`ite_eq_right` prove it for any instance.
 * `Ctx`: carriers of the uninterpreted sorts (with inhabitants), values of the function symbols,
   and the node values. Lookups at the wrong sort or out of range return defaults, so everything
   is total.
@@ -115,6 +117,8 @@ inductive Node where
   | bvule (w a b : Nat)
   | bvslt (w a b : Nat)
   | bvsle (w a b : Nat)
+  /-- `if c then a else b` at sort `s` (`c` a `bool` node). -/
+  | ite (s : Srt) (c a b : Nat)
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- A reified goal: a hash-consed DAG of nodes and the asserted (root) nodes.
@@ -229,6 +233,8 @@ def Node.Holds (c : Ctx) (funs : List FnSig) (k : Nat) : Node → Prop
   | .bvule w a b => c.get k .bool = ((c.get a (.bv w)).ule (c.get b (.bv w)) = true)
   | .bvslt w a b => c.get k .bool = ((c.get a (.bv w)).slt (c.get b (.bv w)) = true)
   | .bvsle w a b => c.get k .bool = ((c.get a (.bv w)).sle (c.get b (.bv w)) = true)
+  | .ite s p a b =>
+    (c.get p .bool → c.get k s = c.get a s) ∧ (¬ c.get p .bool → c.get k s = c.get b s)
 
 /-- Nodes `k, k+1, …` (the list `ns`) are all consistent, as a right-nested conjunction. -/
 def NodesHold (c : Ctx) (funs : List FnSig) : Nat → List Node → Prop
