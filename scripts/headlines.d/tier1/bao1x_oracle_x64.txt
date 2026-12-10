@@ -1,0 +1,11 @@
+# Tier-1 precomputed-oracle `Bao1xNetlist.SyntheticCec` (`Tier1.Host.CecFdX64`) theorems (`<= std3 + attest_obs`, `--with-oracle`).
+GROUP bao1x_oracle_x64 TIER1_ATTEST_OBS
+Bao1xNetlist.SyntheticCec SyntheticCec.dualPipe_bv_traceEquiv
+Bao1xNetlist.SyntheticCec SyntheticCec.dualPipe_bv_traceEquiv_batch
+Bao1xNetlist.SyntheticCec SyntheticCec.dualPipe_bv_traceEquiv_coi_trimmed
+Bao1xNetlist.SyntheticCec SyntheticCec.fdreCosim_bv_traceEquiv
+Bao1xNetlist.SyntheticCec SyntheticCec.addrMapCrossbar_eq_netlist
+Bao1xNetlist.SyntheticCec SyntheticCec.lsuByteMask_eq_netlist
+Bao1xNetlist.SyntheticCec SyntheticCec.lsuIsMisaligned_eq_netlist
+Bao1xNetlist.SyntheticCec SyntheticCec.fdreCosim_mutant_nonequiv
+Bao1xNetlist.SyntheticCec SyntheticCec.fdreCosim_mutant_equiv_rejected

@@ -4,8 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import WholeAttest
-public import AriscaMulBridge
+public import Bao1xNetlist.WholeAttest
+public import Bao1xNetlist.AriscaMulBridge
+public import Tier1.PostKit
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
@@ -14,8 +15,9 @@ public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
-meta import WholeAttest
-meta import AriscaMulBridge
+meta import Tier1.PostKit
+meta import Bao1xNetlist.WholeAttest
+meta import Bao1xNetlist.AriscaMulBridge
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
@@ -619,41 +621,12 @@ end
 
 /-! ## 4. `MetaM` Live-Silicon Certificate Builders (`declareLiveWholeChipCert*`) -/
 
-private theorem mem_cons_elim {α : Type} {a b : α} {l : List α}
-    (h : a ∈ b :: l) : a = b ∨ a ∈ l :=
-  List.mem_cons.mp h
-
 meta section
 
 private def buildListForallAttested (predName : Name) (packExprs prfExprs : Array Lean.Expr) :
-    MetaM (Lean.Expr × Lean.Expr) := do
-  let sbTy := mkConst ``SizedBytes
-  let listExpr := packExprs.foldr
-    (fun sb acc => mkApp3 (mkConst ``List.cons [.zero]) sbTy sb acc)
-    (mkApp (mkConst ``List.nil [.zero]) sbTy)
-  let rec go (idx : Nat) (rem : Lean.Expr) : MetaM Lean.Expr := do
-    if h : idx < packExprs.size then
-      let hd := packExprs[idx]
-      let tl := rem.getArg! 2
-      let tailPrf ← go (idx + 1) tl
-      withLocalDeclD `sb sbTy fun sbF => do
-        let memTy ← mkAppM ``Membership.mem #[rem, sbF]
-        withLocalDeclD `hsb memTy fun hsbF => do
-          let orPrf ← mkAppM ``mem_cons_elim #[hsbF]
-          let leftCase ← withLocalDeclD `heq (← mkEq sbF hd) fun heqF => do
-            let body ← mkEqMPR (← mkCongrArg (mkConst predName) heqF) prfExprs[idx]!
-            mkLambdaFVars #[heqF] body
-          let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, sbF]) fun htlF =>
-            mkLambdaFVars #[htlF] (mkApp2 tailPrf sbF htlF)
-          mkLambdaFVars #[sbF, hsbF] (← mkAppM ``Or.elim #[orPrf, leftCase, rightCase])
-    else
-      withLocalDeclD `sb sbTy fun sbF => do
-        let memTy ← mkAppM ``Membership.mem #[rem, sbF]
-        withLocalDeclD `hsb memTy fun hsbF => do
-          let goalTy := mkApp (mkConst predName) sbF
-          let falsePrf ← mkAppM ``List.not_mem_nil #[hsbF]
-          mkLambdaFVars #[sbF, hsbF] (← mkAppOptM ``False.elim #[some goalTy, some falsePrf])
-  return (listExpr, ← go 0 listExpr)
+    MetaM (Lean.Expr × Lean.Expr) :=
+  Tier1.PostKit.buildListForallGen (mkConst ``SizedBytes) packExprs prfExprs fun sbF =>
+    pure (mkApp (mkConst predName) sbF)
 
 /-- Declare the live-silicon whole-chip `Baochip1xSiliconCert` theorem from concrete `cecFdProc`
 (`48`) and `shippedAriscaProc` (`4`) attestation proofs (`0` external CLI binaries). -/
@@ -702,68 +675,20 @@ public def declareLiveWholeChipCert (ns : Name) (cecFdPredNm : Name)
 
 /-- Build a `SizedBytes.mk len n` literal expression from a runtime `ByteArray` matching
 `LeanQbe.Attest.mkSizedBytesArray` identically. -/
-public def mkSbLit (ba : ByteArray) : Lean.Expr :=
-  mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit ba.size) (mkRawNatLit (encodeByteArray ba))
+public abbrev mkSbLit : ByteArray → Lean.Expr := Tier1.PostKit.mkSbLit
 
-/-- Build a kernel `Eq.refl` proof cast via `id` for any definitional equality `lhs = rhs`. -/
-private def mkDefEqRefl (ty lhs rhs : Lean.Expr) : Lean.Expr :=
-  mkApp2 (mkConst ``id [.zero]) (mkApp3 (mkConst ``Eq [.succ .zero]) ty lhs rhs)
-    (mkApp2 (mkConst ``Eq.refl [.succ .zero]) ty rhs)
+private abbrev mkDefEqRefl : Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr :=
+  Tier1.PostKit.mkDefEqRefl
 
-/-- Build a proof of `sb.Valid` (`sb.n >>> (8 * sb.len) = 1`) via a single GMP `Nat.shiftRight`. -/
-private def mkSbValidProof (sbE : Lean.Expr) : Lean.Expr :=
-  mkApp2 (mkConst ``id [.zero]) (mkApp (mkConst ``SizedBytes.Valid) sbE)
-    (mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Nat) (mkNatLit 1))
+private abbrev mkSbValidProof : Lean.Expr → Lean.Expr := Tier1.PostKit.mkSbValidProof
 
-private def buildListForallGen (elemTy : Lean.Expr) (elems prfs : Array Lean.Expr)
-    (mkProp : Lean.Expr → MetaM Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
-  let listE := elems.foldr
-    (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) elemTy e acc)
-    (mkApp (mkConst ``List.nil [.zero]) elemTy)
-  let rec go (idx : Nat) (rem : Lean.Expr) : MetaM Lean.Expr := do
-    if h : idx < elems.size then
-      let hd := elems[idx]
-      let tl := rem.getArg! 2
-      let tailPrf ← go (idx + 1) tl
-      withLocalDeclD `x elemTy fun xF => do
-        let memTy ← mkAppM ``Membership.mem #[rem, xF]
-        withLocalDeclD `hx memTy fun hxF => do
-          let orPrf ← mkAppM ``mem_cons_elim #[hxF]
-          let predLam ← withLocalDeclD `y elemTy fun yF => do
-            mkLambdaFVars #[yF] (← mkProp yF)
-          let leftCase ← withLocalDeclD `heq (← mkEq xF hd) fun heqF => do
-            let body ← mkEqMPR (← mkCongrArg predLam heqF) prfs[idx]!
-            mkLambdaFVars #[heqF] body
-          let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, xF]) fun htlF =>
-            mkLambdaFVars #[htlF] (mkApp2 tailPrf xF htlF)
-          mkLambdaFVars #[xF, hxF] (← mkAppM ``Or.elim #[orPrf, leftCase, rightCase])
-    else
-      withLocalDeclD `x elemTy fun xF => do
-        let memTy ← mkAppM ``Membership.mem #[rem, xF]
-        withLocalDeclD `hx memTy fun hxF => do
-          let goalTy ← mkProp xF
-          let falsePrf ← mkAppM ``List.not_mem_nil #[hxF]
-          mkLambdaFVars #[xF, hxF] (← mkAppOptM ``False.elim #[some goalTy, some falsePrf])
-  return (listE, ← go 0 listE)
+private abbrev buildListForallGen := Tier1.PostKit.buildListForallGen
 
 /-- Extract `(inSbs, outsE)` from a `NativeProc.post _ (sizedInputs #[...]) ⟨_, outsE⟩` proof. -/
 public def destructNativePost (hPost : Lean.Expr) (nIns : Nat) :
     MetaM (Array Lean.Expr × Lean.Expr) := do
-  let hPostTy := (← inferType hPost).consumeMData
-  let_expr NativeProc.post _ insE obsE := hPostTy
-    | throwError "Layer4Bridge.destructNativePost: unexpected post type{indentExpr hPostTy}"
-  let_expr sizedInputs arrE := insE.consumeMData
-    | throwError "Layer4Bridge.destructNativePost: expected sizedInputs{indentExpr insE}"
-  let_expr List.toArray _ listE := arrE.consumeMData
-    | throwError "Layer4Bridge.destructNativePost: expected List.toArray{indentExpr arrE}"
-  let mut sbs : Array Lean.Expr := Array.mkEmpty nIns
-  let mut cur := listE
-  for _ in [0:nIns] do
-    sbs := sbs.push (cur.getArg! 1)
-    cur := cur.getArg! 2
-  let_expr NativeObs.mk _ outsE := obsE.consumeMData
-    | throwError "Layer4Bridge.destructNativePost: expected NativeObs.mk{indentExpr obsE}"
-  return (sbs, outsE)
+  let parts ← Tier1.PostKit.destructNativePost hPost nIns
+  return (parts.inSbs, parts.outsE)
 
 /-- Per-shard runtime inputs needed by `declareLiveWholeChipCertNativeLayer4` to discharge
 `hAlign`, `hOrigIdxLen`, `hTrimPosts`, and `hCoverPost` symbolically in `O(1)` per shard. -/
@@ -776,8 +701,9 @@ public structure LiveShardSplitData where
 
 /-- Declare the live-silicon whole-chip `Baochip1xSiliconCert` theorem via
 **`baochip1x_silicon_correctness_native_layer4_live`** (`NativeShardCover` + `NativeMulCut` +
-`CecHost` + `NativeAriscaWasm` + kernel `BijectiveRMap 11548`), discharging `CecFdShardCover`
-and `MulStage1Decomposition` completely and leaving ONLY `NativeLayer4Lowering`. -/
+`Tier1.Host.CecX64` + `Tier1.Host.AriscaWasmX64` + kernel `BijectiveRMap 11548`), discharging
+`CecFdShardCover` and `MulStage1Decomposition` completely and leaving ONLY
+`NativeLayer4Lowering`. -/
 public def declareLiveWholeChipCertNativeLayer4 (ns : Name) (covCap cecWorkCap : Nat)
     (hArtifactsExpr rmapExpr bijPrfExpr : Lean.Expr)
     (origCec2BA : ByteArray) (origOutCount totalEnt : Nat)

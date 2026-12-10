@@ -271,6 +271,28 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel LeanQbe.T.Examples.Quartz.Bao1x
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel.ChipRams18Step.exists_next
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats.canonicalAuditCaveatList_count
 
+# Standard-cell library TCB audit & W2AG v1 modular word-level certificates (Tier-0 <= std3)
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.pinnedArtifactDigests_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.canonicalAssumptions_and_caveats_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.minimal_tcb_root_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.cell_inventory_accounting
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.tsmcEntries_names_nodup
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.stdCells51_all_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.stdCellsSeqPrim_category_counts
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.stdCells51_key_gates_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.cklnqd_icg_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.sdfqd_scan_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.sdfkcsnd_wrapper_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.mb2_daisy_chain_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.mb_cdn_async_vs_vendor_sync
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.sdfsnqoppsbd_async_set_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit CellLibAudit.sdfnd_negedge_truth_table
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec QuartzWordCerts.encodeModWordPkgSized_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec QuartzWordCerts.parseModWordPkg_encodeModWordPkgSized
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xModWordPkg_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts QuartzWordCerts.baochip1xQuartzPkgSb_parse
 # Turnkey silicon-level 2-trace security noninterference & 1-trace SoC datasheet theorems
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.transfer_state_inv_silicon
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems.silicon_two_trace_atpg_noninterference

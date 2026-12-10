@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
-public import StdCells51
-public import StdCellsSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 
 @[expose] public section
 

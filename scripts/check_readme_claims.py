@@ -372,8 +372,6 @@ def valid_modules_for_claim_file(rel_file: str) -> tuple[str, ...]:
         parts = norm.split("/")
         if len(parts) >= 3:
             _add_sub("/".join(parts[2:]))
-            if parts[1] == "_common" and len(parts) >= 5 and parts[2] == "host":
-                _add_sub("/".join(parts[4:]))
     return tuple(out)
 
 

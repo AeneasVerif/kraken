@@ -4,22 +4,22 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Sha256Attest
-public import CellLibAudit
-public import JitCecCore
+public import Bao1xNetlist.Sha256Attest
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import Bao1xNetlist.JitCecCore
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 public import LeanQbeAttest
-import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
-meta import Sha256Attest
-meta import CellLibAudit
-meta import JitCecCore
+meta import Bao1xNetlist.Sha256Attest
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+meta import Bao1xNetlist.JitCecCore
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
-meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+meta import Tier1.Host.X64
 
 /-!
 # In-Kernel Byte-Level Verification of All `12` TSMC 22ULP Composite Sequential Wrappers
@@ -69,7 +69,10 @@ open JitCecCore
 meta section
 
 private def locateWrapperAsset (relPath : String) : IO String := do
-  let cands := [relPath, s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"]
+  let cands :=
+    [ s!"../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
+    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
+    , relPath ]
   for p in cands do
     if ← System.FilePath.pathExists p then return p
   throw <| IO.userError s!"WrapperAudit: could not locate Netlist/{relPath}"

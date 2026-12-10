@@ -14,9 +14,11 @@ public import LeanQbe.T.Examples.Quartz.Backend.CecBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
+public import Tier1.PostKit
 public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
+meta import Tier1.PostKit
 meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 meta import LeanQbe.T.Examples.Cec.Seq.StepMiter
 meta import LeanQbe.T.Examples.Cec.ShardCover
@@ -32,7 +34,7 @@ meta import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 # JIT-Attested Composable CEC Core (`JitCecCore`)
 
 Pure-Lean `<= std3` composable theorem bridges and `LeanQbe.Attest.runExec` / `runExecBatch`
-tactics over LeanQbe's verified 541-function `cecFdProc` (`CecFdHost`):
+tactics over LeanQbe's verified 541-function `cecFdProc` (`Tier1.Host.CecFdX64`):
 
 1. **Fast `SizedBytes` `FDP1` Pack (`encodeFdPairPackSized`, `encodeFdPairPackAigerSized`,
    `encodeFdPairPackCombAigerSized`):** `O(N)` GMP packing via `sbConcat` + `encodeAigerSeqSized`
@@ -1266,17 +1268,8 @@ public def fastEncodeFdPairPackBA (g0 g1 : AigerSeq) (rm : RMap) : ByteArray :=
 
 /-- Extract `(sb0, sb1, outsE)` from a `cecFdPost (sizedInputs #[sb0, sb1]) ⟨rc, outsE⟩` proof. -/
 public def destructCecFdPost (hPost : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
-  let hPostTy := (← inferType hPost).consumeMData
-  let_expr NativeProc.post _ insE obsE := hPostTy
-    | throwError "bao1x_jit_cec: unexpected post type{indentExpr hPostTy}"
-  let_expr sizedInputs arrE := insE.consumeMData
-    | throwError "bao1x_jit_cec: expected sizedInputs{indentExpr insE}"
-  let_expr List.toArray _ listE := arrE.consumeMData
-    | throwError "bao1x_jit_cec: expected array literal{indentExpr arrE}"
-  let sb0 := listE.getArg! 1
-  let sb1 := (listE.getArg! 2).getArg! 1
-  let outsE := obsE.consumeMData.getArg! 1
-  return (sb0, sb1, outsE)
+  let parts ← Tier1.PostKit.destructNativePost hPost 2
+  return (parts.inSbs[0]!, parts.inSbs[1]!, parts.outsE)
 
 /-- Run a parallel batch of `(FDP1 pack, hints)` checks through `LeanQbe.Attest.runExecBatch`
 over `cecFdProc workCap`, asserting every call achieves `expectedRcs[i]` via native execution. -/
@@ -1327,36 +1320,6 @@ private partial def unpackListExpr (e : Lean.Expr) : MetaM (Array Lean.Expr) := 
   | (``List.nil, _) => return #[]
   | (``List.cons, #[_, hd, tl]) => return #[hd] ++ (← unpackListExpr tl)
   | _ => throwError "bao1x_jit_cec: expected concrete list, got{indentExpr w}"
-
-/-- Build a proof of `∀ x ∈ xs, P x` from per-element proofs `prfs[i] : P elems[i]`. -/
-private partial def buildListForallMem (elemTy : Lean.Expr) (elems prfs : Array Lean.Expr)
-    (mkProp : Lean.Expr → MetaM Lean.Expr) (idx : Nat) (remList : Lean.Expr) : MetaM Lean.Expr := do
-  if h : idx < elems.size then
-    let hd := elems[idx]
-    let w ← whnf remList
-    let tl ← match w.consumeMData.getAppFnArgs with
-      | (``List.cons, #[_, _, tl]) => pure tl
-      | _ => throwError "bao1x_jit_cec: internal list tail mismatch"
-    let tailP ← buildListForallMem elemTy elems prfs mkProp (idx + 1) tl
-    withLocalDeclD `x elemTy fun xF => do
-      let memTy ← mkAppM ``Membership.mem #[remList, xF]
-      withLocalDeclD `hx memTy fun hxF => do
-        let orP ← mkAppM ``mem_cons_elim #[hxF]
-        let leftCase ← withLocalDeclD `heq (← mkEq xF hd) fun heqF => do
-          let predLam ← withLocalDeclD `y elemTy fun yF => do
-            mkLambdaFVars #[yF] (← mkProp yF)
-          let body ← mkEqMPR (← mkCongrArg predLam heqF) prfs[idx]!
-          mkLambdaFVars #[heqF] body
-        let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, xF]) fun htlF =>
-          mkLambdaFVars #[htlF] (mkApp2 tailP xF htlF)
-        mkLambdaFVars #[xF, hxF] (← mkAppM ``Or.elim #[orP, leftCase, rightCase])
-  else
-    withLocalDeclD `x elemTy fun xF => do
-      let memTy ← mkAppM ``Membership.mem #[remList, xF]
-      withLocalDeclD `hx memTy fun hxF => do
-        let goalTy ← mkProp xF
-        let falseP ← mkAppM ``List.not_mem_nil #[hxF]
-        mkLambdaFVars #[xF, hxF] (← mkAppOptM ``False.elim #[some goalTy, some falseP])
 
 /-- Audit a list of theorem names in the current environment, verifying each is safe and uses
 strictly `<= std3` + at least `minObs` pinned execution-observation axioms (`_native_obs` when
@@ -1556,9 +1519,9 @@ elab_rules : tactic
       let prf := mkAppN (mkConst ``miterEquiv_of_chunkCecFdPost)
         #[gE, cE, sb0, sb1, oE, hWf, hM, hO, hbd, h0, h1, hsb0, hPost]
       shardPrfs := shardPrfs.push prf
-    let hAllShards ← buildListForallMem listPairTy chunkExprs shardPrfs
+    let hAllShards ← Tier1.PostKit.buildListForallMem listPairTy chunkExprs shardPrfs
       (fun xF => pure (mkApp (mkConst ``MiterEquiv) (mkApp2 (mkConst ``CecMiter.mk) gE xF)))
-      0 chunksE
+      chunksE
     let hCov := mkBoolTrueRefl (mkApp2 (mkConst ``checkChunksCover) outsE chunksE)
     (← getMainGoal).assign <| mkAppN (mkConst ``miterEquiv_of_chunks_checked)
       #[gE, outsE, chunksE, hCov, hAllShards]
@@ -1656,16 +1619,16 @@ elab_rules : tactic
       let tChk := mkAppN (mkConst ``checkTrimWitness)
         #[pOrigE, pOutsE, subProbE, origIdxE, outIdxsE]
       trimPrfs := trimPrfs.push (mkBoolTrueRefl tChk)
-    let hTrimAll ← buildListForallMem shardElemTy shardExprs trimPrfs (fun sF => do
+    let hTrimAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs trimPrfs (fun sF => do
       let subProbE ← mkAppM ``Prod.fst #[sF]
       let sndE ← mkAppM ``Prod.snd #[sF]
       let origIdxE ← mkAppM ``Prod.fst #[sndE]
       let outIdxsE ← mkAppM ``Prod.snd #[sndE]
       mkEq (mkAppN (mkConst ``checkTrimWitness) #[pOrigE, pOutsE, subProbE, origIdxE, outIdxsE])
-        (mkConst ``Bool.true)) 0 shardsE
-    let hMiterAll ← buildListForallMem shardElemTy shardExprs shardPrfs (fun sF => do
+        (mkConst ``Bool.true)) shardsE
+    let hMiterAll ← Tier1.PostKit.buildListForallMem shardElemTy shardExprs shardPrfs (fun sF => do
       let subProbE ← mkAppM ``Prod.fst #[sF]
-      pure (mkApp (mkConst ``MiterEquiv) (mkApp (mkConst ``CecProb.toMiter) subProbE))) 0 shardsE
+      pure (mkApp (mkConst ``MiterEquiv) (mkApp (mkConst ``CecProb.toMiter) subProbE))) shardsE
     let outIdxsLam ← withLocalDeclD `s shardElemTy fun sF => do
       let sndE ← mkAppM ``Prod.snd #[sF]
       mkLambdaFVars #[sF] (← mkAppM ``Prod.snd #[sndE])

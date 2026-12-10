@@ -4,42 +4,36 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import JitCecCore
-public import AriscaMulBridge
-public import Sha256Attest
-public import WrapperAudit
-public import WholeAttest
-public import Layer4Bridge
-public import WholeChipAlign
-public import CellLibAudit
+public import Bao1xNetlist.JitCecCore
+public import Bao1xNetlist.AriscaMulBridge
+public import Bao1xNetlist.Sha256Attest
+public import Bao1xNetlist.WrapperAudit
+public import Bao1xNetlist.WholeAttest
+public import Bao1xNetlist.Layer4Bridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbe.T.Examples.Native.CecProc
-import CecHost
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
-import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
-import LeanQbe.T.Amd64.Examples.NativeElabAig
-import LeanQbe.T.Amd64.Examples.NativeShardCover
-import LeanQbe.T.Amd64.Examples.NativeMulCut
+import Tier1.Host.CecX64
+import Tier1.Host.AriscaWasmX64
+import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
-meta import JitCecCore
-meta import AriscaMulBridge
-meta import Sha256Attest
-meta import WrapperAudit
-meta import WholeAttest
-meta import Layer4Bridge
-meta import WholeChipAlign
-meta import StdCellsSeq
-meta import CellLibAudit
-meta import CecHost
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
-meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
-meta import LeanQbe.T.Amd64.Examples.NativeElabAig
-meta import LeanQbe.T.Amd64.Examples.NativeShardCover
-meta import LeanQbe.T.Amd64.Examples.NativeMulCut
+meta import Bao1xNetlist.JitCecCore
+meta import Bao1xNetlist.AriscaMulBridge
+meta import Bao1xNetlist.Sha256Attest
+meta import Bao1xNetlist.WrapperAudit
+meta import Bao1xNetlist.WholeAttest
+meta import Bao1xNetlist.Layer4Bridge
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+meta import Tier1.Host.CecX64
+meta import Tier1.Host.AriscaWasmX64
+meta import Tier1.Host.X64
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Emit
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
@@ -76,7 +70,7 @@ external CLI binaries**:
    coverage of all `13,867` outputs (`11,548` FF + `2,319` POs).
 5. **`NativeMulCut` (`aigCutSubstCheckProc` × `2`):** certifies Gold and Impl structural
    cut/substitution for the `132`-FF `MulStage1` cone (`NativeWitnessEmit`).
-6. **`CecHost` (`cecProc` × `48` pos + `6` mut) + `NativeAriscaWasm` (`shippedAriscaProc` × `4`):**
+6. **`Tier1.Host.CecX64` (`cecProc` × `48` pos + `6` mut) + `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc` × `4`):**
    - `47` non-Mul1 `CEC2` shards share the EXACT `SizedBytes` `subSb` with `trimWitnessProc`
      (**zero `FDP1`↔`CEC2` gap!**),
    - `1` unconditional `132`-FF `MulStage1` shell `CEC2` + `4` `16×16` `MulStage1` `BVP1` lanes,
@@ -142,8 +136,9 @@ private def locateNetlistPath : IO String := do
 
 private def locateWrappersPath : IO String := do
   let cands :=
-    [ "Cells/tsmc_seq_wrappers.v"
-    , "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v" ]
+    [ "../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
+    , "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v"
+    , "Cells/tsmc_seq_wrappers.v" ]
   for p in cands do if ← System.FilePath.pathExists p then return p
   throw <| IO.userError "LiveWholeChip: could not locate Netlist/Cells/tsmc_seq_wrappers.v"
 

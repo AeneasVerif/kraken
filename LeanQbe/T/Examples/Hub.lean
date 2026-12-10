@@ -1516,6 +1516,15 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Codec
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.Soc
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexComb
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts.VexSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.WholeChipAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit

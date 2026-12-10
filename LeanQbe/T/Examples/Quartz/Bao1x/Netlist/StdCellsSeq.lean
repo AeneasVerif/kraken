@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
-public import StdCells51
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
 
 /-!
 # Canonical Sequential / ICG / Latch / SRAM Standard-Cell Library

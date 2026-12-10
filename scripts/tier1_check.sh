@@ -46,6 +46,7 @@ if [ "${#SUITES[@]}" -eq 0 ]; then
 fi
 
 RUN_CORE=0
+RUN_BAO1X=0
 RUN_SUNDANCE=0
 RUN_EXAMPLES=0
 RUN_BENCH=0
@@ -68,10 +69,11 @@ for s in "${SUITES[@]}"; do
       ;;
     tier1)
       RUN_CORE=1
+      RUN_BAO1X=1
       RUN_SUNDANCE=1
       RUN_EXAMPLES=1
       RUN_BENCH=1
-      for opt_m in bao1x sundance examples; do
+      for opt_m in sundance examples; do
         add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
       ;;
@@ -92,18 +94,19 @@ for s in "${SUITES[@]}"; do
       ;;
     bao1x)
       RUN_CORE=1
-      add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x.txt"
+      RUN_BAO1X=1
       ;;
     bv_decide|bv_decide_qbe)
       RUN_BV_DECIDE=1
       ;;
     all)
       RUN_CORE=1
+      RUN_BAO1X=1
       RUN_SUNDANCE=1
       RUN_EXAMPLES=1
       RUN_BENCH=1
       RUN_BV_DECIDE=1
-      for opt_m in bao1x sundance examples bench; do
+      for opt_m in sundance examples bench; do
         add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
       ;;
@@ -187,6 +190,21 @@ if [ "$RUN_CORE" -eq 1 ]; then
     if [ "$WITH_ORACLE" -eq 1 ]; then
       TIER1_TARGETS+=(Tier1HostOracleX64 NativeCecX64)
       add_manifest "$ROOT/scripts/headlines.d/tier1/tier1_oracle_x64.txt"
+    fi
+  fi
+  if [ "$RUN_BAO1X" -eq 1 ]; then
+    TIER1_TARGETS+=(Bao1xNetlistCore)
+    if [ "$HOST_ARCH" = "x64" ]; then
+      TIER1_TARGETS+=(Bao1xNetlist)
+      add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x.txt"
+      if [ "$WITH_ORACLE" -eq 1 ]; then
+        TIER1_TARGETS+=(Bao1xSyntheticCec)
+        add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x_oracle_x64.txt"
+        BAO1X_NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
+        if [ -f "${BAO1X_NETLIST_DIR}/vex-redacted-clean.v" ]; then
+          TIER1_TARGETS+=(Bao1xLiveWholeChip)
+        fi
+      fi
     fi
   fi
   if [ "$RUN_SUNDANCE" -eq 1 ]; then

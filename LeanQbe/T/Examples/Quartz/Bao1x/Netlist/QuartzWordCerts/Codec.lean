@@ -133,73 +133,6 @@ theorem sbPackWords_eq_ofList {ws : List Nat} (hbd : ∀ w ∈ ws, w < 2 ^ 32) :
     List.reverse_reverse, Nat.one_mul, u32sLE_length, List.length_reverse,
     show 8 * (4 * ws.length) = 32 * ws.length by omega]
 
-private theorem sbPairPass_valid : ∀ (xs : List SizedBytes),
-    (∀ x ∈ xs, x.Valid) → ∀ y ∈ sbPairPass xs, y.Valid
-  | [], _, _, hy => nomatch hy
-  | [a], h, y, hy => by
-    simp only [sbPairPass, List.mem_singleton] at hy
-    subst hy; exact h y List.mem_cons_self
-  | a :: b :: rest, h, y, hy => by
-    simp only [sbPairPass, List.mem_cons] at hy
-    rcases hy with rfl | hy'
-    · exact sbConcat_valid (h a List.mem_cons_self)
-        (h b (List.mem_cons_of_mem _ List.mem_cons_self))
-    · exact sbPairPass_valid rest
-        (fun x hx => h x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))) y hy'
-
-private theorem sbPairPass_flatten : ∀ (xs : List SizedBytes),
-    (∀ x ∈ xs, x.Valid) →
-    ((sbPairPass xs).map SizedBytes.toList).flatten = (xs.map SizedBytes.toList).flatten
-  | [], _ => rfl
-  | [_], _ => rfl
-  | a :: b :: rest, h => by
-    have ha := h a List.mem_cons_self
-    have hb := h b (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hrest : ∀ x ∈ rest, x.Valid :=
-      fun x hx => h x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))
-    dsimp only [sbPairPass]
-    rw [List.map_cons, List.flatten_cons, toList_sbConcat ha hb,
-      sbPairPass_flatten rest hrest, List.map_cons, List.map_cons,
-      List.flatten_cons, List.flatten_cons, List.append_assoc]
-
-theorem sbConcatBalancedAux_valid : ∀ (d : Nat) (xs : List SizedBytes),
-    (∀ x ∈ xs, x.Valid) → (sbConcatBalancedAux d xs).Valid
-  | 0, [], _ => sbEmpty_valid
-  | _ + 1, [], _ => sbEmpty_valid
-  | 0, [a], h => h a List.mem_cons_self
-  | _ + 1, [a], h => h a List.mem_cons_self
-  | 0, a :: b :: rest, h =>
-    sbConcat_valid (h a List.mem_cons_self)
-      (sbConcatList_valid (b :: rest) fun x hx => h x (List.mem_cons_of_mem _ hx))
-  | d + 1, a :: b :: rest, h =>
-    sbConcatBalancedAux_valid d (sbPairPass (a :: b :: rest))
-      (sbPairPass_valid (a :: b :: rest) h)
-
-theorem toList_sbConcatBalancedAux : ∀ (d : Nat) (xs : List SizedBytes),
-    (∀ x ∈ xs, x.Valid) →
-    (sbConcatBalancedAux d xs).toList = (xs.map SizedBytes.toList).flatten
-  | 0, [], _ => rfl
-  | _ + 1, [], _ => rfl
-  | 0, [a], _ => by simp [sbConcatBalancedAux]
-  | _ + 1, [a], _ => by simp [sbConcatBalancedAux]
-  | 0, a :: b :: rest, h => by
-    have ha := h a List.mem_cons_self
-    have hbr : ∀ x ∈ b :: rest, x.Valid := fun x hx => h x (List.mem_cons_of_mem _ hx)
-    simp only [sbConcatBalancedAux, toList_sbConcat ha (sbConcatList_valid _ hbr),
-      toList_sbConcatList _ hbr, List.map_cons, List.flatten_cons]
-  | d + 1, a :: b :: rest, h => by
-    dsimp only [sbConcatBalancedAux]
-    rw [toList_sbConcatBalancedAux d _ (sbPairPass_valid _ h), sbPairPass_flatten _ h]
-
-private theorem flatten_map_u32sLE : ∀ (ops : List ModWordOp),
-    (ops.map fun op => u32sLE (encodeModWordOpWords op)).flatten =
-      u32sLE (ops.flatMap encodeModWordOpWords)
-  | [] => rfl
-  | op :: ops => by
-    rw [List.map_cons, List.flatten_cons, List.flatMap_cons, flatten_map_u32sLE ops]
-    unfold u32sLE
-    rw [List.flatMap_append]
-
 private theorem u32Lt_sound {n : Nat} (h : u32Lt n = true) : n < 2 ^ 32 := by
   simpa [u32Lt, Nat.blt_eq] using h
 
@@ -270,70 +203,9 @@ private theorem modWordOpWordsU32_sound {op : ModWordOp} (h : modWordOpWordsU32 
       · exact u32Lt_sound h3
       · exact u32Lt_sound h4
 
-theorem encodeModWordOpSized_eq_ofList {op : ModWordOp} (h : modWordOpWordsU32 op = true) :
-    encodeModWordOpSized op = SizedBytes.ofList (u32sLE (encodeModWordOpWords op)) :=
-  sbPackWords_eq_ofList (modWordOpWordsU32_sound h)
-
-theorem encodeModWordFnSized_valid {f : ModWordFn} (h : modWordFnWordsU32 f = true) :
-    (encodeModWordFnSized f).Valid := by
-  simp only [modWordFnWordsU32, Bool.and_eq_true, List.all_eq_true] at h
-  rcases h with ⟨⟨⟨⟨hIn, hOut⟩, hSlot⟩, hSz⟩, hOps⟩
-  have hIn' := u32Lt_sound hIn; have hOut' := u32Lt_sound hOut
-  have hSlot' := u32Lt_sound hSlot; have hSz' := u32Lt_sound hSz
-  have hHdr :
-      (⟨16, packWordsRev 1 [f.stmts.size, f.outSlot, f.outW, f.inW]⟩ : SizedBytes).Valid := by
-    have heq := sbPackWords_eq_ofList (ws := [f.inW, f.outW, f.outSlot, f.stmts.size]) (by
-      intro w hw
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-      rcases hw with rfl | rfl | rfl | rfl <;> assumption)
-    change (⟨4 * [f.inW, f.outW, f.outSlot, f.stmts.size].length,
-      packWordsRev 1 [f.inW, f.outW, f.outSlot, f.stmts.size].reverse⟩ : SizedBytes).Valid
-    rw [heq]
-    exact SizedBytes.ofList_valid _
-  have hOpsV : ∀ x ∈ f.stmts.toList.map encodeModWordOpSized, x.Valid := by
-    intro x hx
-    rcases List.mem_map.mp hx with ⟨op, hop, rfl⟩
-    rw [encodeModWordOpSized_eq_ofList (hOps op hop)]
-    exact SizedBytes.ofList_valid _
-  exact sbConcat_valid hHdr (sbConcatBalancedAux_valid 20 _ hOpsV)
-
-theorem toList_encodeModWordFnSized {f : ModWordFn} (h : modWordFnWordsU32 f = true) :
+theorem toList_encodeModWordFnSized (f : ModWordFn) :
     (encodeModWordFnSized f).toList = encodeModWordFn f := by
-  simp only [modWordFnWordsU32, Bool.and_eq_true, List.all_eq_true] at h
-  rcases h with ⟨⟨⟨⟨hIn, hOut⟩, hSlot⟩, hSz⟩, hOps⟩
-  have hIn' := u32Lt_sound hIn; have hOut' := u32Lt_sound hOut
-  have hSlot' := u32Lt_sound hSlot; have hSz' := u32Lt_sound hSz
-  have hHdrEq :
-      (⟨16, packWordsRev 1 [f.stmts.size, f.outSlot, f.outW, f.inW]⟩ : SizedBytes) =
-      SizedBytes.ofList (u32sLE [f.inW, f.outW, f.outSlot, f.stmts.size]) :=
-    sbPackWords_eq_ofList (ws := [f.inW, f.outW, f.outSlot, f.stmts.size]) (by
-      intro w hw
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-      rcases hw with rfl | rfl | rfl | rfl <;> assumption)
-  have hHdrV :
-      (⟨16, packWordsRev 1 [f.stmts.size, f.outSlot, f.outW, f.inW]⟩ : SizedBytes).Valid := by
-    rw [hHdrEq]; exact SizedBytes.ofList_valid _
-  have hOpsV : ∀ x ∈ f.stmts.toList.map encodeModWordOpSized, x.Valid := by
-    intro x hx
-    rcases List.mem_map.mp hx with ⟨op, hop, rfl⟩
-    rw [encodeModWordOpSized_eq_ofList (hOps op hop)]
-    exact SizedBytes.ofList_valid _
-  unfold encodeModWordFnSized encodeModWordFn encodeModWordFnWords
-  rw [toList_sbConcat hHdrV (sbConcatBalancedAux_valid 20 _ hOpsV), hHdrEq,
-    SizedBytes.toList_ofList, toList_sbConcatBalancedAux 20 _ hOpsV]
-  have hFlat : ((f.stmts.toList.map encodeModWordOpSized).map SizedBytes.toList).flatten =
-      u32sLE (f.stmts.toList.flatMap encodeModWordOpWords) := by
-    rw [List.map_map]
-    have hMap : f.stmts.toList.map (SizedBytes.toList ∘ encodeModWordOpSized) =
-        f.stmts.toList.map (fun op => u32sLE (encodeModWordOpWords op)) := by
-      apply List.map_congr_left
-      intro op hop
-      dsimp only [Function.comp]
-      rw [encodeModWordOpSized_eq_ofList (hOps op hop), SizedBytes.toList_ofList]
-    rw [hMap, flatten_map_u32sLE]
-  rw [hFlat]
-  unfold u32sLE
-  rw [List.flatMap_append]
+  rw [encodeModWordFnSized_eq_ofList, SizedBytes.toList_ofList]
 
 theorem encodeModWordPkgHdrSized_eq_ofList {nFns : Nat} (hSz : nFns < 2 ^ 32) :
     encodeModWordPkgHdrSized nFns = SizedBytes.ofList (encodeModWordPkgHdr nFns) := by
@@ -348,34 +220,34 @@ theorem encodeModWordPkgHdrSized_eq_ofList {nFns : Nat} (hSz : nFns < 2 ^ 32) :
 
 theorem encodeModWordPkgSized_valid (pkg : ModWordPkg)
     (hSz : pkg.fns.size < 2 ^ 32)
-    (hFns : ∀ f ∈ pkg.fns.toList, modWordFnWordsU32 f = true) :
+    (_hFns : ∀ f ∈ pkg.fns.toList, modWordFnWordsU32 f = true) :
     (encodeModWordPkgSized pkg).Valid := by
   have hHdrV : (encodeModWordPkgHdrSized pkg.fns.size).Valid := by
     rw [encodeModWordPkgHdrSized_eq_ofList hSz]; exact SizedBytes.ofList_valid _
   have hBodyV : ∀ x ∈ pkg.fns.toList.map encodeModWordFnSized, x.Valid := by
     intro x hx
-    rcases List.mem_map.mp hx with ⟨f, hf, rfl⟩
-    exact encodeModWordFnSized_valid (hFns f hf)
+    rcases List.mem_map.mp hx with ⟨f, _, rfl⟩
+    exact encodeModWordFnSized_valid f
   exact sbConcat_valid hHdrV (sbConcatList_valid _ hBodyV)
 
 theorem toList_encodeModWordPkgSized (pkg : ModWordPkg)
     (hSz : pkg.fns.size < 2 ^ 32)
-    (hFns : ∀ f ∈ pkg.fns.toList, modWordFnWordsU32 f = true) :
+    (_hFns : ∀ f ∈ pkg.fns.toList, modWordFnWordsU32 f = true) :
     (encodeModWordPkgSized pkg).toList = encodeModWordPkg pkg := by
   have hHdrV : (encodeModWordPkgHdrSized pkg.fns.size).Valid := by
     rw [encodeModWordPkgHdrSized_eq_ofList hSz]; exact SizedBytes.ofList_valid _
   have hBodyV : ∀ x ∈ pkg.fns.toList.map encodeModWordFnSized, x.Valid := by
     intro x hx
-    rcases List.mem_map.mp hx with ⟨f, hf, rfl⟩
-    exact encodeModWordFnSized_valid (hFns f hf)
+    rcases List.mem_map.mp hx with ⟨f, _, rfl⟩
+    exact encodeModWordFnSized_valid f
   unfold encodeModWordPkgSized encodeModWordPkg
   rw [toList_sbConcat hHdrV (sbConcatList_valid _ hBodyV),
     encodeModWordPkgHdrSized_eq_ofList hSz, SizedBytes.toList_ofList,
     toList_sbConcatList _ hBodyV, List.map_map]
   congr 2
   apply List.map_congr_left
-  intro f hf
-  exact toList_encodeModWordFnSized (hFns f hf)
+  intro f _
+  exact toList_encodeModWordFnSized f
 
 /-! ## 3. Symbolic `parseModWordPkg (encodeModWordPkg pkg) = some pkg` Roundtrip -/
 
