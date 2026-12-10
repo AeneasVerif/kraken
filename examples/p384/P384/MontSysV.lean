@@ -55,17 +55,17 @@ private theorem saved6_pbp {m : DataMem} {sp a b c d e f : BitVec 64} {R : DataM
       Word64At (sp - 32#64) d ⋆ Word64At (sp - 24#64) c ⋆ Word64At (sp - 16#64) b ⋆ R) :=
   sep_mp (by dsimp only [Saved6At]; ac_rfl) h
 
-private theorem step_push_owned {prog : Program} [WellFormedLayout prog] {k : Nat} {r : Reg64}
-    {R : DataMem → Prop}
+private theorem step_push_owned {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog]
+    {k : Nat} {r : Reg64} {R : DataMem → Prop}
     (hd : prog[k]? = some (.instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low r .W64)))))))
     {s : MachineData} {post : @Post MachineState}
     (hmem : s.dmem =⋆ Owned 8 (s.regs.get64 .rsp - 8#64) ⋆ R)
     (hk : ∀ (m' : DataMem),
       (m' =⋆ Word64At (s.regs.get64 .rsp - 8#64) (s.regs.get64 r) ⋆ R) →
-      Eventually (step1 prog.toExecutable) post
+      Eventually (step1 prog.toExecutable L) post
         ⟨{ s with regs := s.regs.set64 .rsp (s.regs.get64 .rsp - 8#64), dmem := m' },
          prog.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   rcases Owned.elim hmem with ⟨bs, hl, hbs⟩
   exact step_push_r hd hbs hl (hk _ (storeInt_bytes hbs hl))
 
@@ -90,18 +90,17 @@ def restore6AndRetProg (epilogueLabel : Label) : Program := [
   .instr (.regular .W64 .W64 .ret)
 ]
 
-theorem step_push6_callee_saved {prog : Program} [WellFormedLayout prog] {k : Nat}
-    (hk : push6CalleeSavedProg.IsInfixAt prog k)
-    {s : MachineData} {R : DataMem → Prop} {post : @Post MachineState}
-    (hmem : s.dmem =⋆ Owned 48 (s.regs.rsp.toBitVec - 48#64) ⋆ R)
-    (hcont : ∀ (m' : DataMem),
-      (m' =⋆ Saved6At s.regs.rsp.toBitVec
-        s.regs.rbp.toBitVec s.regs.rbx.toBitVec s.regs.r12.toBitVec
-        s.regs.r13.toBitVec s.regs.r14.toBitVec s.regs.r15.toBitVec ⋆ R) →
-      Eventually (step1 prog.toExecutable) post
-        ⟨{ s with regs := s.regs.set64 .rsp (s.regs.rsp.toBitVec - 48#64), dmem := m' },
-         prog.toExecutable.addrOf (k + 6)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+theorem push6_callee_saved_spec {L : Kraken.Labels} [WellFormedLayout push6CalleeSavedProg]
+    {R : DataMem → Prop} :
+    FragmentSpec push6CalleeSavedProg
+      (fun s => s.dmem =⋆ Owned 48 (s.regs.rsp.toBitVec - 48#64) ⋆ R)
+      (fun s s' =>
+        ∃ m' : DataMem,
+          s' = { s with regs := s.regs.set64 .rsp (s.regs.rsp.toBitVec - 48#64), dmem := m' } ∧
+          m' =⋆ Saved6At s.regs.rsp.toBitVec
+            s.regs.rbp.toBitVec s.regs.rbx.toBitVec s.regs.r12.toBitVec
+            s.regs.r13.toBitVec s.regs.r14.toBitVec s.regs.r15.toBitVec ⋆ R) L := by
+  refine FragmentSpec.of_addrOf_zero fun s hmem => ?_
   have h16 : s.regs.rsp.toBitVec - 8#64 - 8#64 = s.regs.rsp.toBitVec - 16#64 := by
     rw [BitVec.sub_sub]; rfl
   have h24 : s.regs.rsp.toBitVec - 16#64 - 8#64 = s.regs.rsp.toBitVec - 24#64 := by
@@ -113,8 +112,7 @@ theorem step_push6_callee_saved {prog : Program} [WellFormedLayout prog] {k : Na
   have h48 : s.regs.rsp.toBitVec - 40#64 - 8#64 = s.regs.rsp.toBitVec - 48#64 := by
     rw [BitVec.sub_sub]; rfl
   rw [owned48_sub_eq] at hmem
-  rw [show k = k + 0 from rfl]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 0) rfl
     (R := Owned 8 (s.regs.rsp.toBitVec - 48#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 40#64) ⋆
           Owned 8 (s.regs.rsp.toBitVec - 32#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 24#64) ⋆
           Owned 8 (s.regs.rsp.toBitVec - 16#64) ⋆ R)
@@ -124,31 +122,27 @@ theorem step_push6_callee_saved {prog : Program} [WellFormedLayout prog] {k : Na
            Owned 8 (s.regs.rsp.toBitVec - 16#64) ⋆ R)
         exact sep_mp (by ac_rfl) hmem) ?_
   intro m0 hm0; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm0 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 1) rfl
     (R := Owned 8 (s.regs.rsp.toBitVec - 48#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 40#64) ⋆
           Owned 8 (s.regs.rsp.toBitVec - 32#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 24#64) ⋆
           Word64At (s.regs.rsp.toBitVec - 8#64) s.regs.rbp.toBitVec ⋆ R)
     (by dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec]; rw [h16]; exact sep_mp (by ac_rfl) hm0) ?_
   intro m1 hm1; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm1 ⊢; rw [h16] at hm1 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 2) rfl
     (R := Owned 8 (s.regs.rsp.toBitVec - 48#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 40#64) ⋆
           Owned 8 (s.regs.rsp.toBitVec - 32#64) ⋆
           Word64At (s.regs.rsp.toBitVec - 16#64) s.regs.rbx.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 8#64) s.regs.rbp.toBitVec ⋆ R)
     (by dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec]; rw [h24]; exact sep_mp (by ac_rfl) hm1) ?_
   intro m2 hm2; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm2 ⊢; rw [h24] at hm2 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 3) rfl
     (R := Owned 8 (s.regs.rsp.toBitVec - 48#64) ⋆ Owned 8 (s.regs.rsp.toBitVec - 40#64) ⋆
           Word64At (s.regs.rsp.toBitVec - 24#64) s.regs.r12.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 16#64) s.regs.rbx.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 8#64) s.regs.rbp.toBitVec ⋆ R)
     (by dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec]; rw [h32]; exact sep_mp (by ac_rfl) hm2) ?_
   intro m3 hm3; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm3 ⊢; rw [h32] at hm3 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 4) rfl
     (R := Owned 8 (s.regs.rsp.toBitVec - 48#64) ⋆
           Word64At (s.regs.rsp.toBitVec - 32#64) s.regs.r13.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 24#64) s.regs.r12.toBitVec ⋆
@@ -156,8 +150,7 @@ theorem step_push6_callee_saved {prog : Program} [WellFormedLayout prog] {k : Na
           Word64At (s.regs.rsp.toBitVec - 8#64) s.regs.rbp.toBitVec ⋆ R)
     (by dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec]; rw [h40]; exact sep_mp (by ac_rfl) hm3) ?_
   intro m4 hm4; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm4 ⊢; rw [h40] at hm4 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_push_owned (get_step hk (by decide) rfl)
+  refine step_push_owned (k := 5) rfl
     (R := Word64At (s.regs.rsp.toBitVec - 40#64) s.regs.r14.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 32#64) s.regs.r13.toBitVec ⋆
           Word64At (s.regs.rsp.toBitVec - 24#64) s.regs.r12.toBitVec ⋆
@@ -165,8 +158,7 @@ theorem step_push6_callee_saved {prog : Program} [WellFormedLayout prog] {k : Na
           Word64At (s.regs.rsp.toBitVec - 8#64) s.regs.rbp.toBitVec ⋆ R)
     (by dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec]; rw [h48]; exact sep_mp (by ac_rfl) hm4) ?_
   intro m5 hm5; dsimp only [Reg64s.get64, Reg64s.set64, UInt64.toBitVec_ofBitVec] at hm5 ⊢; rw [h48] at hm5 ⊢
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  exact hcont m5 (sep_mp (by dsimp only [Saved6At]; ac_rfl) hm5)
+  exact Eventually.done _ ⟨rfl, m5, rfl, sep_mp (by dsimp only [Saved6At]; ac_rfl) hm5⟩
 
 theorem saved6_to_owned48 {m : DataMem} {sp a b c d e f : BitVec 64} {R : DataMem → Prop}
     (h : m =⋆ Saved6At sp a b c d e f ⋆ R) : m =⋆ Owned 48 (sp - 48#64) ⋆ R := by
@@ -178,24 +170,25 @@ theorem saved6_to_owned48 {m : DataMem} {sp a b c d e f : BitVec 64} {R : DataMe
   exact words6_to_owned48 (a := sp - 48#64) (v0 := f) (v1 := e) (v2 := d) (v3 := c) (v4 := b) (v5 := a) (R := R)
     (by rw [h1, h2, h3, h4, h5]; exact h)
 
-theorem step_restore6_and_ret {prog : Program} [WellFormedLayout prog] {k : Nat} {lbl : Label}
-    (hk : (restore6AndRetProg lbl).IsInfixAt prog k)
-    {s t0 : MachineData} {ra : Int64} {R : DataMem → Prop}
-    (hrsi : s.regs.rsi.toBitVec = t0.regs.rsp.toBitVec)
-    (hdf : s.df = false)
-    (hmem : s.dmem =⋆ RetCell ra t0.regs.rsp.toBitVec ⋆
-      Saved6At t0.regs.rsp.toBitVec
-        t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
-        t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆ R) :
-    Eventually (step1 prog.toExecutable)
-      (fun st =>
-        st.pc = ra ∧
-        st.data.regs.rsp.toBitVec = t0.regs.rsp.toBitVec + 8#64 ∧
-        st.data.df = false ∧
-        SysV.SavedRegs t0 st.data ∧
-        st.data.dmem =⋆ Owned 8 t0.regs.rsp.toBitVec ⋆
-          Owned 48 (t0.regs.rsp.toBitVec - 48#64) ⋆ R)
-      ⟨s, prog.toExecutable.addrOf k⟩ := by
+theorem restore6_and_ret_spec {L : Kraken.Labels} {lbl : Label}
+    [WellFormedLayout (restore6AndRetProg lbl)]
+    {t0 : MachineData} {ra : Int64} {R : DataMem → Prop} :
+    CallSpec (restore6AndRetProg lbl) ra
+      (fun s =>
+        s.regs.rsi.toBitVec = t0.regs.rsp.toBitVec ∧
+        s.df = false ∧
+        s.dmem =⋆ RetCell ra t0.regs.rsp.toBitVec ⋆
+          Saved6At t0.regs.rsp.toBitVec
+            t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
+            t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆ R)
+      (fun _ s' =>
+        s'.regs.rsp.toBitVec = t0.regs.rsp.toBitVec + 8#64 ∧
+        s'.df = false ∧
+        SysV.SavedRegs t0 s' ∧
+        s'.dmem =⋆ Owned 8 t0.regs.rsp.toBitVec ⋆
+          Owned 48 (t0.regs.rsp.toBitVec - 48#64) ⋆ R) (L := L) := by
+  refine CallSpec.of_addrOf_zero ?_
+  rintro s ⟨hrsi, hdf, hmem⟩
   have hm48 : t0.regs.rsp.toBitVec + (-48 : Int64).toBitVec = t0.regs.rsp.toBitVec - 48#64 := by
     rw [show (-48 : Int64).toBitVec = -48#64 from rfl, BitVec.sub_eq_add_neg]
   have hm40 : t0.regs.rsp.toBitVec + (-40 : Int64).toBitVec = t0.regs.rsp.toBitVec - 40#64 := by
@@ -212,30 +205,28 @@ theorem step_restore6_and_ret {prog : Program} [WellFormedLayout prog] {k : Nat}
         t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
         t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆
         (RetCell ra t0.regs.rsp.toBitVec ⋆ R) := sep_mp (by ac_rfl) hmem
-  rw [show k = k + 0 from rfl]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.r15.toBitVec)
+  refine step_mov_rm (k := 0) rfl (val := t0.regs.r15.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm48]; exact saved6_p15 hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.r14.toBitVec)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_rm (k := 1) rfl (val := t0.regs.r14.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm40]; exact saved6_p14 hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.r13.toBitVec)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_rm (k := 2) rfl (val := t0.regs.r13.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm32]; exact saved6_p13 hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.r12.toBitVec)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_rm (k := 3) rfl (val := t0.regs.r12.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm24]; exact saved6_p12 hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.rbx.toBitVec)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_rm (k := 4) rfl (val := t0.regs.rbx.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm16]; exact saved6_pbx hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_rm (get_step hk (by simp [restore6AndRetProg]) rfl) (val := t0.regs.rbp.toBitVec)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_rm (k := 5) rfl (val := t0.regs.rbp.toBitVec)
     (by dsimp only [Reg64s.get64]; rw [hrsi, hm8]; exact saved6_pbp hmem_s) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_lea_disp (get_step hk (by simp [restore6AndRetProg]) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_label (get_step hk (by simp [restore6AndRetProg]) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_ret (get_step hk (by simp [restore6AndRetProg]) rfl) (ra := ra)
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_lea_disp (k := 6) rfl ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_label (k := 7) rfl ?_
+  refine step_ret (k := 8) rfl (ra := ra)
     (R := Saved6At t0.regs.rsp.toBitVec
             t0.regs.rbp.toBitVec t0.regs.rbx.toBitVec t0.regs.r12.toBitVec
             t0.regs.r13.toBitVec t0.regs.r14.toBitVec t0.regs.r15.toBitVec ⋆ R)

@@ -1,5 +1,6 @@
 import P384.AsmB
 import P384.MontInstrRules
+import Lean
 
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
@@ -11,30 +12,6 @@ open Kraken.X64
 open Kraken.X64.Stack
 
 namespace P384.MontCommon
-
-theorem isInfixAt_split_drop {p host : List Directive} {k m : Nat} (hm : m ≤ p.length)
-    (hk : p.IsInfixAt host k) : (p.drop m).IsInfixAt host (k + m) := by
-  have heq : p.take m ++ p.drop m = p := List.take_append_drop m p
-  rw [← heq] at hk
-  have h2 := hk.append.2
-  rwa [List.length_take, Nat.min_eq_left hm] at h2
-
-theorem isInfixAt_split_take {p host : List Directive} {k len : Nat}
-    (hk : p.IsInfixAt host k) : (p.take len).IsInfixAt host k := by
-  have heq : p.take len ++ p.drop len = p := List.take_append_drop len p
-  rw [← heq] at hk
-  exact hk.append.1
-
-theorem isInfixAt_slice {p sub host : List Directive} {k m len : Nat}
-    (hm : m ≤ p.length) (hsub : (p.drop m).take len = sub)
-    (hk : p.IsInfixAt host k) : sub.IsInfixAt host (k + m) := by
-  rw [← hsub]
-  exact isInfixAt_split_take (isInfixAt_split_drop hm hk)
-
-theorem get_step {prog p : Program} {k i : Nat} {d : Directive}
-    (hk : p.IsInfixAt prog k) (hi : i < p.length) (hd : p[i] = d) :
-    prog[k + i]? = some d :=
-  List.IsInfixAt.getElem?_eq hk hi hd
 
 theorem sep_mp {m : DataMem} {P Q : DataMem → Prop} (heq : P = Q) (h : P m) : Q m :=
   heq ▸ h
@@ -106,14 +83,6 @@ theorem norm_add8_16 (x : BitVec 64) : x + ((8 : Int64) + 16).toBitVec = x + 24#
 theorem norm_add8_24 (x : BitVec 64) : x + ((8 : Int64) + 24).toBitVec = x + 32#64 := rfl
 theorem norm_add8_32 (x : BitVec 64) : x + ((8 : Int64) + 32).toBitVec = x + 40#64 := rfl
 theorem norm_add8_40 (x : BitVec 64) : x + ((8 : Int64) + 40).toBitVec = x + 48#64 := rfl
-
-theorem word64_to_owned {m : DataMem} {a v : BitVec 64} {R : DataMem → Prop}
-    (h : m =⋆ Word64At a v ⋆ R) : m =⋆ Owned 8 a ⋆ R :=
-  Owned.intro h (Int.toBytes_length 8 v.toInt)
-
-theorem retcell_to_owned {m : DataMem} {ra : Int64} {a : BitVec 64} {R : DataMem → Prop}
-    (h : m =⋆ RetCell ra a ⋆ R) : m =⋆ Owned 8 a ⋆ R :=
-  Owned.intro h (Int.toBytes_length 8 ra.toBitVec.toInt)
 
 theorem owned48_eq (a : BitVec 64) :
     Owned 48 a =
@@ -202,17 +171,17 @@ theorem reserve160_eq (sp : BitVec 64) :
   rw [h1, h2, h3, h4]
   ac_rfl
 
-theorem step_mov_mr_owned {prog : Program} [WellFormedLayout prog] {k : Nat} {base src : Reg64}
-    {off : Int64} {R : DataMem → Prop}
+theorem step_mov_mr_owned {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
+    {base src : Reg64} {off : Int64} {R : DataMem → Prop}
     (hd : prog[k]? = some (.instr (.regular .W64 .W64
       (.mov (.mem ⟨some (.reg base), none, .int64 off⟩)
         (.regOrMem (.reg (.low src .W64)))))))
-    {s : MachineData} {post : @Post MachineState}
+    {s : MachineData} {post : MachineState → Prop}
     (hmem : s.dmem =⋆ Owned 8 (s.regs.get64 base + off.toBitVec) ⋆ R)
     (hk : ∀ (m' : DataMem),
       (m' =⋆ Word64At (s.regs.get64 base + off.toBitVec) (s.regs.get64 src) ⋆ R) →
-      Eventually (step1 prog.toExecutable) post ⟨{ s with dmem := m' }, prog.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+      Eventually (step1 prog.toExecutable L) post ⟨{ s with dmem := m' }, prog.toExecutable.addrOf (k + 1)⟩) :
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   rcases Owned.elim hmem with ⟨bs, hlen, hbs⟩
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
@@ -221,17 +190,17 @@ theorem step_mov_mr_owned {prog : Program} [WellFormedLayout prog] {k : Nat} {ba
   simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
   exact store64_bytes hbs hlen (hk _ (storeInt_bytes hbs hlen))
 
-theorem step_mov_mr_add_owned {prog : Program} [WellFormedLayout prog] {k : Nat}
+theorem step_mov_mr_add_owned {L : Kraken.Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {base src : Reg64} {c1 c2 : Int64} {R : DataMem → Prop}
     (hd : prog[k]? = some (.instr (.regular .W64 .W64
       (.mov (.mem ⟨some (.reg base), none, .add (.int64 c1) (.int64 c2)⟩)
         (.regOrMem (.reg (.low src .W64)))))))
-    {s : MachineData} {post : @Post MachineState}
+    {s : MachineData} {post : MachineState → Prop}
     (hmem : s.dmem =⋆ Owned 8 (s.regs.get64 base + (c1 + c2).toBitVec) ⋆ R)
     (hk : ∀ (m' : DataMem),
       (m' =⋆ Word64At (s.regs.get64 base + (c1 + c2).toBitVec) (s.regs.get64 src) ⋆ R) →
-      Eventually (step1 prog.toExecutable) post ⟨{ s with dmem := m' }, prog.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+      Eventually (step1 prog.toExecutable L) post ⟨{ s with dmem := m' }, prog.toExecutable.addrOf (k + 1)⟩) :
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   rcases Owned.elim hmem with ⟨bs, hlen, hbs⟩
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp,
@@ -243,5 +212,212 @@ theorem step_mov_mr_add_owned {prog : Program} [WellFormedLayout prog] {k : Nat}
 theorem ne_of_nodup {l : List Reg64} (h : l.Nodup) {i j : Nat}
     (hi : i < l.length) (hj : j < l.length) (hij : i ≠ j) : l[i] ≠ l[j] :=
   fun heq => hij ((List.Nodup.getElem_inj_iff h).mp heq)
+
+private theorem prog_split_of_slice {p sub : Program} {k : Nat}
+    (hdrop : (p.drop k).take sub.length = sub) :
+    p = (p.take k ++ sub) ++ p.drop (k + sub.length) := by
+  have h1 : sub ++ p.drop (k + sub.length) = p.drop k := by
+    rw [← List.drop_drop]
+    exact congrArg (· ++ _) hdrop.symm |>.trans (List.take_append_drop sub.length (p.drop k))
+  rw [List.append_assoc, h1, List.take_append_drop]
+
+private theorem addrOf_take_len_add {p : Program} [WellFormedLayout p] {k i : Nat}
+    (h : k ≤ p.length ∨ i = 0) :
+    p.toExecutable.addrOf ((p.take k).length + i) = p.toExecutable.addrOf (k + i) := by
+  by_cases hk : k ≤ p.length
+  · rw [List.length_take_of_le hk]
+  · have hi : i = 0 := h.resolve_left hk
+    subst hi
+    rw [List.take_of_length_le (by omega), Nat.add_zero, Nat.add_zero]
+    simp only [Kraken.Executable.addrOf, Kraken.Executable.sizeBefore]
+    have hlen : p.toExecutable.program.length = p.length := by simp [Kraken.Layout.apply]
+    rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega)]
+
+theorem embed_slice (pre sub post : Program)
+    [layout : WellFormedLayout ((pre ++ sub) ++ post)] {L : Kraken.Labels}
+    (Q : MachineState → Prop) (init : MachineState)
+    (h : letI := (layout.take (pre ++ sub)).drop pre
+         Eventually (step1 sub.toExecutable L) Q init) :
+    Eventually (step1 ((pre ++ sub) ++ post).toExecutable L) Q init :=
+  letI := layout.take (pre ++ sub)
+  Eventually.append_left (pre ++ sub) post Q init
+    (Eventually.append_right pre sub Q init h)
+
+private theorem embed_split_start {L : Kraken.Labels} {p₁ sub p₃ : Program}
+    [layout : WellFormedLayout ((p₁ ++ sub) ++ p₃)]
+    {s : MachineData} {Q : MachineState → Prop}
+    (h : letI l₂ := (layout.take (p₁ ++ sub)).drop p₁
+         Eventually (step1 sub.toExecutable L) Q ⟨s, l₂.start⟩) :
+    Eventually (step1 ((p₁ ++ sub) ++ p₃).toExecutable L) Q
+      ⟨s, ((p₁ ++ sub) ++ p₃).toExecutable.addrOf p₁.length⟩ := by
+  let l₁₂ : WellFormedLayout (p₁ ++ sub) := layout.take (p₁ ++ sub)
+  let l₂ : WellFormedLayout sub := l₁₂.drop p₁
+  have hstart : l₂.start = ((p₁ ++ sub) ++ p₃).toExecutable.addrOf p₁.length := by
+    have h1 := Kraken.Program.addrOf_drop p₁ sub 0 (l := l₁₂.toLayout)
+    have h2 := Kraken.Program.addrOf_take (p₁ ++ sub) p₃ p₁.length (by simp) (l := layout.toLayout)
+    rw [Kraken.Executable.addrOf_zero, Nat.add_zero] at h1
+    exact h1.trans h2
+  exact embed_slice p₁ sub p₃ Q _ (hstart ▸ h)
+
+private theorem step_fragment_split {L : Kraken.Labels} {p₁ sub p₃ : Program}
+    [layout : WellFormedLayout ((p₁ ++ sub) ++ p₃)]
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hs : ∀ [WellFormedLayout sub], FragmentSpec sub Pre Post L)
+    (hp : Pre s)
+    (hcont : ∀ s₁, Post s s₁ →
+      Eventually (step1 ((p₁ ++ sub) ++ p₃).toExecutable L) post
+        ⟨s₁, ((p₁ ++ sub) ++ p₃).toExecutable.addrOf (p₁.length + sub.length)⟩) :
+    Eventually (step1 ((p₁ ++ sub) ++ p₃).toExecutable L) post
+      ⟨s, ((p₁ ++ sub) ++ p₃).toExecutable.addrOf p₁.length⟩ := by
+  let l₁₂ : WellFormedLayout (p₁ ++ sub) := layout.take (p₁ ++ sub)
+  let l₂ : WellFormedLayout sub := l₁₂.drop p₁
+  have hend : sub.toExecutable.addrOf sub.length =
+      ((p₁ ++ sub) ++ p₃).toExecutable.addrOf (p₁.length + sub.length) :=
+    (Kraken.Program.addrOf_drop p₁ sub sub.length (l := l₁₂.toLayout)).trans
+      (Kraken.Program.addrOf_take (p₁ ++ sub) p₃ (p₁.length + sub.length)
+        (by simp) (l := layout.toLayout))
+  refine eventually_trans _ _ _ _ (embed_split_start (@hs l₂ s hp)) ?_
+  rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
+  dsimp only at hpc₁ hp₁
+  rw [hpc₁, hend]
+  exact hcont s₁ hp₁
+
+theorem step_fragment_slice {L : Kraken.Labels} {p sub : Program} [layout : WellFormedLayout p]
+    {k k' : Nat}
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hs : ∀ [WellFormedLayout sub], FragmentSpec sub Pre Post L)
+    (hp : Pre s)
+    (hcont : ∀ s₁, Post s s₁ →
+      Eventually (step1 p.toExecutable L) post ⟨s₁, p.toExecutable.addrOf k'⟩)
+    (hk' : k + sub.length = k' := by rfl)
+    (hdrop : (p.drop k).take sub.length = sub := by rfl) :
+    Eventually (step1 p.toExecutable L) post ⟨s, p.toExecutable.addrOf k⟩ := by
+  subst hk'
+  have h0 : p.toExecutable.addrOf ((p.take k).length) = p.toExecutable.addrOf k :=
+    addrOf_take_len_add (i := 0) (Or.inr rfl)
+  have hlen : p.toExecutable.addrOf ((p.take k).length + sub.length) =
+      p.toExecutable.addrOf (k + sub.length) := by
+    refine addrOf_take_len_add ?_
+    by_cases hk : k ≤ p.length
+    · exact Or.inl hk
+    · right
+      have : p.drop k = [] := List.drop_eq_nil_of_le (by omega)
+      rw [this, List.take_nil] at hdrop
+      simp [← hdrop]
+  rw [← h0]
+  have hcont' : ∀ s₁, Post s s₁ →
+      Eventually (step1 p.toExecutable L) post
+        ⟨s₁, p.toExecutable.addrOf ((p.take k).length + sub.length)⟩ := by
+    rw [hlen]; exact hcont
+  have hsplit := prog_split_of_slice hdrop
+  generalize hp₁ : p.take k = p₁ at hsplit hcont' ⊢
+  generalize hp₃ : p.drop (k + sub.length) = p₃ at hsplit
+  clear hdrop hp₁ hp₃ h0 hlen
+  subst hsplit
+  exact step_fragment_split hs hp hcont'
+
+private theorem step_call_split {L : Kraken.Labels} {p₁ sub p₃ : Program}
+    [layout : WellFormedLayout ((p₁ ++ sub) ++ p₃)] {ra : Int64}
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hs : ∀ [WellFormedLayout sub], CallSpec sub ra Pre Post (L := L))
+    (hp : Pre s)
+    (hcont : ∀ s₁, Post s s₁ → post ⟨s₁, ra⟩) :
+    Eventually (step1 ((p₁ ++ sub) ++ p₃).toExecutable L) post
+      ⟨s, ((p₁ ++ sub) ++ p₃).toExecutable.addrOf p₁.length⟩ := by
+  let l₂ : WellFormedLayout sub := (layout.take (p₁ ++ sub)).drop p₁
+  refine eventually_weaken _ _ _ _ ?_ (embed_split_start (@hs l₂ s hp))
+  rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
+  dsimp only at hpc₁ hp₁
+  rw [hpc₁]
+  exact hcont s₁ hp₁
+
+theorem step_call_slice {L : Kraken.Labels} {p sub : Program} [layout : WellFormedLayout p]
+    {k : Nat} {ra : Int64}
+    {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hs : ∀ [WellFormedLayout sub], CallSpec sub ra Pre Post (L := L))
+    (hp : Pre s)
+    (hcont : ∀ s₁, Post s s₁ → post ⟨s₁, ra⟩)
+    (hdrop : (p.drop k).take sub.length = sub := by rfl) :
+    Eventually (step1 p.toExecutable L) post ⟨s, p.toExecutable.addrOf k⟩ := by
+  have h0 : p.toExecutable.addrOf ((p.take k).length) = p.toExecutable.addrOf k :=
+    addrOf_take_len_add (i := 0) (Or.inr rfl)
+  rw [← h0]
+  have hsplit := prog_split_of_slice hdrop
+  generalize hp₁ : p.take k = p₁ at hsplit ⊢
+  generalize hp₃ : p.drop (k + sub.length) = p₃ at hsplit
+  clear hdrop hp₁ hp₃ h0
+  subst hsplit
+  exact step_call_split hs hp hcont
+
+private partial def evalListLen (l : Lean.Expr) (acc : Nat := 0) : Lean.MetaM (Option Nat) := do
+  let l ← Lean.Meta.whnf l
+  match_expr l with
+  | List.nil _ => return some acc
+  | List.cons _ _ tl => evalListLen tl (acc + 1)
+  | List.append _ a b =>
+    let some na ← evalListLen a 0 | return none
+    evalListLen b (acc + na)
+  | _ => return none
+
+private partial def evalNatExpr (e : Lean.Expr) : Lean.MetaM (Option Nat) := do
+  match_expr e with
+  | HAdd.hAdd _ _ _ _ a b =>
+    let some na ← evalNatExpr a | return none
+    let some nb ← evalNatExpr b | return none
+    return some (na + nb)
+  | _ =>
+  let e ← Lean.Meta.whnf e
+  if let some n := e.rawNatLit? then return some n
+  match_expr e with
+  | Nat.zero => return some 0
+  | Nat.succ a => return (← evalNatExpr a).map (· + 1)
+  | Nat.add a b =>
+    let some na ← evalNatExpr a | return none
+    let some nb ← evalNatExpr b | return none
+    return some (na + nb)
+  | List.length _ xs => evalListLen xs
+  | _ => return none
+
+private def extractGoalPcIdx (goalTy : Lean.Expr) : Lean.MetaM Nat := do
+  let goalTy ← Lean.Meta.whnfR (← Lean.instantiateMVars goalTy)
+  let args := goalTy.getAppArgs
+  unless goalTy.isAppOf ``Eventually && args.size ≥ 4 do
+    Lean.throwError m!"kfrag/kret: expected Eventually goal, got {goalTy}"
+  let init ← Lean.Meta.whnf (args[args.size - 1]!)
+  let some pcExpr := init.find? (fun e => e.isAppOfArity ``Kraken.Executable.addrOf 4)
+    | Lean.throwError m!"kfrag/kret: could not find Executable.addrOf in init state {init}"
+  let some kVal ← evalNatExpr (pcExpr.getArg! 3)
+    | Lean.throwError m!"kfrag/kret: could not reduce index {pcExpr.getArg! 3} to a Nat literal"
+  return kVal
+
+private def normalizeGoalPcIdx (mvarId : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
+  mvarId.withContext do
+    let ty ← Lean.instantiateMVars (← mvarId.getType)
+    let ty' ← Lean.Meta.transform ty (pre := fun e => do
+      if e.isAppOfArity ``Kraken.Executable.addrOf 4 then
+        if let some kVal ← evalNatExpr (e.getArg! 3) then
+          return .done (e.withApp fun fn args => Lean.mkAppN fn (args.set! 3 (Lean.mkNatLit kVal)))
+      return .continue)
+    mvarId.change ty'
+
+scoped elab "kfrag " hs:term:max hp:term:max : tactic => Lean.Elab.Tactic.withMainContext do
+  let goal ← Lean.Elab.Tactic.getMainGoal
+  let kVal ← extractGoalPcIdx (← goal.getType)
+  let kStx := Lean.Syntax.mkNumLit (toString kVal)
+  Lean.Elab.Tactic.evalTactic (← `(tactic|
+    refine step_fragment_slice (k := $kStx) $hs $hp ?_))
+  let goal' ← Lean.Elab.Tactic.getMainGoal
+  Lean.Elab.Tactic.replaceMainGoal [← normalizeGoalPcIdx goal']
+
+scoped elab "kret " hs:term:max hp:term:max : tactic => Lean.Elab.Tactic.withMainContext do
+  let goal ← Lean.Elab.Tactic.getMainGoal
+  let kVal ← extractGoalPcIdx (← goal.getType)
+  let kStx := Lean.Syntax.mkNumLit (toString kVal)
+  Lean.Elab.Tactic.evalTactic (← `(tactic|
+    refine step_call_slice (k := $kStx) $hs $hp ?_))
 
 end P384.MontCommon

@@ -1,6 +1,5 @@
 import P384.FieldSpec
 import Mathlib.Tactic.LinearCombination
-import Kraken.Data.List.Infix
 import Kraken.X64.OmniSemantics
 import Kraken.X64.Sep
 import Kraken.X64.SysV
@@ -34,10 +33,50 @@ def RegLimbs (r : Reg64s) : Limbs6 :=
   ⟨r.r14.toBitVec, r.r15.toBitVec, r.r8.toBitVec,
    r.r9.toBitVec, r.r10.toBitVec, r.r11.toBitVec⟩
 
+namespace InternalCC
+
+abbrev SavedAddRegs (t s : MachineData) : Prop :=
+  s.regs.rdi = t.regs.rdi ∧ s.regs.rbp = t.regs.rbp ∧
+  s.df = t.df ∧ s.zmms = t.zmms
+
+abbrev SavedSubRegs (t s : MachineData) : Prop :=
+  SavedAddRegs t s ∧
+  s.regs.rbx = t.regs.rbx ∧ s.regs.rsi = t.regs.rsi ∧ s.regs.r13 = t.regs.r13
+
+abbrev Call (a : Limbs6) (R : DataMem → Prop) (ra : Int64) (t : MachineData) : Prop :=
+  a.Canonical ∧ RegLimbs t.regs = a ∧
+  (t.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ R)
+
+abbrev CallMul (b0Reg : Reg64) (b0 : BitVec 64) (R : DataMem → Prop) (ra : Int64) (t : MachineData) : Prop :=
+  t.regs.get64 b0Reg = b0 ∧
+  (t.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ Owned 48 (t.regs.rsp.toBitVec + 8#64) ⋆ R)
+
+abbrev RetAdd (res : Limbs6) (R : DataMem → Prop) (ra : Int64) (t s : MachineData) : Prop :=
+  res.Canonical ∧ RegLimbs s.regs = res ∧
+  s.regs.rsp.toBitVec = t.regs.rsp.toBitVec + 8#64 ∧
+  SavedAddRegs t s ∧
+  (s.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ R)
+
+abbrev RetSub (res : Limbs6) (R : DataMem → Prop) (ra : Int64) (t s : MachineData) : Prop :=
+  res.Canonical ∧ RegLimbs s.regs = res ∧
+  s.regs.rsp.toBitVec = t.regs.rsp.toBitVec + 8#64 ∧
+  SavedSubRegs t s ∧
+  (s.dmem =⋆ RetCell ra t.regs.rsp.toBitVec ⋆ R)
+
+end InternalCC
+
 theorem reserve16_eq (r : BitVec 64) :
     Reserve 16 r = Owned 8 (r - 8#64 - 8#64) ⋆ Owned 8 (r - 8#64) := by
   rw [Reserve, show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 _ (by omega)]
   congr 2 <;> bv_omega
+
+theorem word64_to_owned {m : DataMem} {a v : BitVec 64} {R : DataMem → Prop}
+    (h : m =⋆ Word64At a v ⋆ R) : m =⋆ Owned 8 a ⋆ R :=
+  Owned.intro h (Int.toBytes_length 8 v.toInt)
+
+theorem retcell_to_owned {m : DataMem} {ra : Int64} {a : BitVec 64} {R : DataMem → Prop}
+    (h : m =⋆ RetCell ra a ⋆ R) : m =⋆ Owned 8 a ⋆ R :=
+  Owned.intro h (Int.toBytes_length 8 ra.toBitVec.toInt)
 
 theorem add64_cf_eq (a b : BitVec 64) :
     let v := a + b

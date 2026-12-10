@@ -6,7 +6,7 @@ set_option exponentiation.threshold 512
 set_option maxRecDepth 8192
 
 open Std.ExtHashMap
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels)
 open Kraken.X64
 open Kraken.X64.Stack
 open P384.MontCommon
@@ -17,9 +17,12 @@ open P384.PointAddAffine
 
 namespace P384.PointAddProceed
 
-theorem step_mul_mont_stack_in_b {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {lpoly llone : Int64}
+local macro "reg64_rw" : tactic =>
+  `(tactic| repeat (first | rw [get64_set64_self] | rw [get64_set64_ne _ (by decide)]))
+
+private theorem step_mul_mont_stack_in_b {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {lpoly llone : Int64}
     {oa ob : Int64} {oabv obbv : BitVec 64}
-    (ops : AffineFieldOps (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+    (ops : AffineFieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
     (hoa : oa.toBitVec = oabv) (hob : ob.toBitVec = obbv)
     (h0 : prog[k + 0]? = some (.instr (.regular .W64 .W64 (.mov (.reg (.low v.mulArgReg .W64)) (.regOrMem (.mem ⟨some (.reg .rsp), none, .int64 ob⟩))))))
     (h1 : prog[k + 1]? = some (.instr (.regular .W64 .W64 (.lea (.low .rbp .W64) ⟨some (.reg .rsp), none, .int64 ob⟩))))
@@ -41,8 +44,8 @@ theorem step_mul_mont_stack_in_b {prog : Program} [WellFormedLayout prog] {k : N
         LpolyAt lpoly.toBitVec ⋆
         Limbs6At (s.regs.rsp.toBitVec + oabv) a ⋆
         Limbs6At (s.regs.rsp.toBitVec + obbv) res ⋆ R) →
-      Eventually (step1 prog.toExecutable) post ⟨st, prog.toExecutable.addrOf (k + 5)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf (k + 0)⟩ := by
+      Eventually (step1 prog.toExecutable L) post ⟨st, prog.toExecutable.addrOf (k + 5)⟩) :
+    Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf (k + 0)⟩ := by
   rcases hv with ⟨hnsp, hnsi, hnbp, hndi⟩
   let sp := s.regs.rsp.toBitVec
   have hbl0 : s.dmem =⋆ Word64At (sp + obbv) b.l0 ⋆
@@ -51,71 +54,42 @@ theorem step_mul_mont_stack_in_b {prog : Program} [WellFormedLayout prog] {k : N
        Word64At (sp + obbv + 40#64) b.l5 ⋆
        Owned 8 (sp - 8#64) ⋆ Owned 48 sp ⋆ LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ R) := by
     have h1' : s.dmem =⋆ Limbs6At (sp + obbv) b ⋆
-        (Owned 8 (sp - 8#64) ⋆ Owned 48 sp ⋆ LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ R) :=
-      sep_mp (by dsimp only [sp]; sep_ac) hmem
-    rw [Limbs6At] at h1'; exact sep_mp (by sep_ac) h1'
+        (Owned 8 (sp - 8#64) ⋆ Owned 48 sp ⋆ LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ R) := by
+      dsimp only [sp]; ecancel using hmem
+    rw [Limbs6At] at h1'; ecancel using h1'
   refine step_mov_rm h0 (val := b.l0) (by dsimp only [Reg64s.get64]; rw [hob]; exact hbl0) ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   refine step_lea_disp h1 ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   refine step_lea_disp h2 ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   refine step_lea_disp h3 ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
+  set g := (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _
   have hsp1 : (s.regs.set64 v.mulArgReg b.l0).get64 .rsp = sp := by
     rw [get64_set64_ne _ hnsp]; rfl
-  have hsp_eq (v1 v2 v3 : BitVec 64) :
-      ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp v1).set64 .rsi v2).set64 .rdi v3).rsp = s.regs.rsp := by
-    apply UInt64.eq_of_toBitVec_eq
-    change ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp v1).set64 .rsi v2).set64 .rdi v3).get64 .rsp = sp
-    rw [get64_set64_ne _ (by decide), get64_set64_ne _ (by decide), get64_set64_ne _ (by decide), hsp1]
-  have hsi_eq : ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-      ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-      (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).set64 .rdi
-      ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-        (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-          ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).get64 .rsp +
-        ob.toBitVec)).rsi.toBitVec = sp + oabv := by
-    change ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _).get64 .rsi = sp + oabv
-    rw [get64_set64_ne _ (by decide), get64_set64_self, get64_set64_ne _ (by decide), hsp1, hoa]
-  have hbp_eq : ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-      ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-      (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).set64 .rdi
-      ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-        (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-          ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).get64 .rsp +
-        ob.toBitVec)).rbp.toBitVec = sp + obbv := by
-    change ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _).get64 .rbp = sp + obbv
-    rw [get64_set64_ne _ (by decide), get64_set64_ne _ (by decide), get64_set64_self, hsp1, hob]
-  have hdi_eq : ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-      ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-      (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).set64 .rdi
-      ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-        ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).set64 .rsi
-        (((s.regs.set64 v.mulArgReg b.l0).set64 .rbp
-          ((s.regs.set64 v.mulArgReg b.l0).get64 .rsp + ob.toBitVec)).get64 .rsp + oa.toBitVec)).get64 .rsp +
-        ob.toBitVec)).rdi.toBitVec = sp + obbv := by
-    change ((((s.regs.set64 v.mulArgReg b.l0).set64 .rbp _).set64 .rsi _).set64 .rdi _).get64 .rdi = sp + obbv
-    rw [get64_set64_self, get64_set64_ne _ (by decide), get64_set64_ne _ (by decide), hsp1, hob]
+  have hsp_eq : g.rsp = s.regs.rsp := by
+    apply UInt64.eq_of_toBitVec_eq; show g.get64 .rsp = sp; dsimp only [g]; reg64_rw; exact hsp1
+  have hsi_eq : g.rsi.toBitVec = sp + oabv := by
+    show g.get64 .rsi = sp + oabv; dsimp only [g]; reg64_rw; rw [hsp1, hoa]
+  have hbp_eq : g.rbp.toBitVec = sp + obbv := by
+    show g.get64 .rbp = sp + obbv; dsimp only [g]; reg64_rw; rw [hsp1, hob]
+  have hdi_eq : g.rdi.toBitVec = sp + obbv := by
+    show g.get64 .rdi = sp + obbv; dsimp only [g]; reg64_rw; rw [hsp1, hob]
   refine ops.call_mul_mont h4 ha hb
-    (by dsimp only; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnsi.symm,
+    (by dsimp only [g]; rw [get64_set64_ne _ hndi.symm, get64_set64_ne _ hnsi.symm,
           get64_set64_ne _ hnbp.symm, get64_set64_self])
     (P := LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ Limbs6At (sp + obbv) b ⋆ R)
     (R_poly := Limbs6At (sp + oabv) a ⋆ Limbs6At (sp + obbv) b ⋆ R)
     (R_a := LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + obbv) b ⋆ R)
     (R_b := LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ R)
     (R_write := LpolyAt lpoly.toBitVec ⋆ Limbs6At (sp + oabv) a ⋆ R)
-    (by dsimp only; rw [hsp_eq]; exact sep_mp (by dsimp only [sp]; sep_ac) hmem)
-    (fun _ h => sep_mp (by sep_ac) h)
-    (fun _ h => by dsimp only; rw [hsi_eq]; exact sep_mp (by sep_ac) h)
-    (fun _ h => by dsimp only; rw [hbp_eq]; exact sep_mp (by sep_ac) h)
-    (fun _ h => by dsimp only; rw [hdi_eq]; exact sep_mp (by sep_ac) h)
+    (by dsimp only; rw [hsp_eq]; dsimp only [sp]; ecancel using hmem)
+    (fun _ h => by ecancel using h)
+    (fun _ h => by dsimp only; rw [hsi_eq]; ecancel using h)
+    (fun _ h => by dsimp only; rw [hbp_eq]; ecancel using h)
+    (fun _ h => by dsimp only; rw [hdi_eq]; ecancel using h)
     fun res st hrc hrm hrl hrsp' _ _ hdf' hzmms' hm' => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   rw [hsp_eq, hdi_eq] at hm'
-  exact hk res st hrc hrm hrl (hrsp'.trans (hsp_eq _ _ _)) hdf' hzmms' (sep_mp (by sep_ac) hm')
+  exact hk res st hrc hrm hrl (hrsp'.trans hsp_eq) hdf' hzmms' (by ecancel using hm')
 
 theorem reserve1024_eq (sp : BitVec 64) :
     let sp_b := sp - 1016#64
@@ -298,36 +272,19 @@ theorem pointAddProg_adx_eq :
 theorem pointAddProg_len (v : FieldVariant) (L : PointAddLabels) :
     (pointAddProg v L).length = 355 := rfl
 
-theorem pointAddProg_get {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {L : PointAddLabels}
-    (hk : (pointAddProg v L).IsInfixAt prog k)
+theorem pointAddProg_get {prog : Program} {k : Nat} {v : FieldVariant} {lp : PointAddLabels}
+    (hk : (prog.drop k).take (pointAddProg v lp).length = pointAddProg v lp)
     (i : Nat) (hi : i < 355) :
-    prog[k + i]? = some (pointAddDir v L i (AsmE.point_add_nohw[i]'hi)) := by
-  have hlen : (pointAddProg v L).length = 355 := pointAddProg_len v L
-  have h1 := List.IsInfixAt.getElem?_eq hk (i := i) (by rw [hlen]; exact hi) rfl
-  rw [h1]
+    prog[k + i]? = some (pointAddDir v lp i (AsmE.point_add_nohw[i]'hi)) := by
+  have h1 : ((prog.drop k).take (pointAddProg v lp).length)[i]? =
+      (pointAddProg v lp)[i]? := congrArg (·[i]?) hk
+  rw [List.getElem?_take_of_lt (by rw [pointAddProg_len]; exact hi), List.getElem?_drop] at h1
+  rw [h1, List.getElem?_eq_getElem (by rw [pointAddProg_len]; exact hi)]
   simp only [pointAddProg, List.getElem_map, List.getElem_zipIdx, Nat.zero_add]; rfl
 
-theorem pointAddProg_push6 {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {L : PointAddLabels}
-    (hk : (pointAddProg v L).IsInfixAt prog k) :
-    push6CalleeSavedProg.IsInfixAt prog (k + 1) := by
-  have hsub : ((pointAddProg v L).drop 1).take 6 = push6CalleeSavedProg := rfl
-  exact isInfixAt_slice (m := 1) (len := 6) (by rw [pointAddProg_len]; omega) hsub hk
-
-theorem pointAddProg_mul2 {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {L : PointAddLabels}
-    (hk : (pointAddProg v L).IsInfixAt prog k) :
-    inlineMulBy2Prog.IsInfixAt prog (k + 195) := by
-  have hsub : ((pointAddProg v L).drop 195).take 27 = inlineMulBy2Prog := rfl
-  exact isInfixAt_slice (m := 195) (len := 27) (by rw [pointAddProg_len]; omega) hsub hk
-
-theorem pointAddProg_rest6 {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {L : PointAddLabels}
-    (hk : (pointAddProg v L).IsInfixAt prog k) :
-    (restore6AndRetProg L.epilogue).IsInfixAt prog (k + 346) := by
-  have hsub : (pointAddProg v L).drop 346 = restore6AndRetProg L.epilogue := rfl
-  exact hsub ▸ isInfixAt_split_drop (m := 346) (by rw [pointAddProg_len]; omega) hk
-
-theorem point_add_done_core {prog : Program} [WellFormedLayout prog] {k : Nat} {v : FieldVariant} {L : PointAddLabels}
-    {lpoly llone ra : Int64}
-    (hk : (pointAddProg v L).IsInfixAt prog k)
+theorem point_add_done_core {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
+    {v : FieldVariant} {lp : PointAddLabels} {lpoly llone ra : Int64}
+    (hk : (prog.drop k).take (pointAddProg v lp).length = pointAddProg v lp)
     {s t0 : MachineData} {res : RawJacobianPoint} {R_out : DataMem → Prop}
     (hrsp : s.regs.rsp.toBitVec = t0.regs.rsp.toBitVec - 1016#64)
     (hdf : s.df = false)
@@ -360,7 +317,7 @@ theorem point_add_done_core {prog : Program} [WellFormedLayout prog] {k : Nat} {
       Owned 8 ((t0.regs.rsp.toBitVec - 1016#64) + 960#64) ⋆
       LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
       JacAt t0.regs.rdi.toBitVec res ⋆ R_out) :
-    Eventually (step1 prog.toExecutable)
+    Eventually (step1 prog.toExecutable L)
       (fun st =>
         st.pc = ra ∧
         st.data.regs.rsp.toBitVec = t0.regs.rsp.toBitVec + 8#64 ∧
@@ -374,8 +331,8 @@ theorem point_add_done_core {prog : Program} [WellFormedLayout prog] {k : Nat} {
   have hstep := pointAddProg_get hk
   refine step_label (hstep 344 (by omega)) ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   refine step_lea_disp (hstep 345 (by omega)) ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine eventually_weaken _ _ _ _ ?_
-    (step_restore6_and_ret (pointAddProg_rest6 hk) (t0 := t0) (ra := ra)
+  refine step_call_slice (sub := restore6AndRetProg lp.epilogue) (k := k + 346)
+    (restore6_and_ret_spec (t0 := t0) (ra := ra)
       (R := Owned 8 ((t0.regs.rsp.toBitVec - 1016#64) - 8#64) ⋆
         Owned 48 (t0.regs.rsp.toBitVec - 1016#64) ⋆
         Owned 48 ((t0.regs.rsp.toBitVec - 1016#64) + 48#64) ⋆
@@ -399,19 +356,19 @@ theorem point_add_done_core {prog : Program} [WellFormedLayout prog] {k : Nat} {
         Owned 48 ((t0.regs.rsp.toBitVec - 1016#64) + 912#64) ⋆
         Owned 8 ((t0.regs.rsp.toBitVec - 1016#64) + 960#64) ⋆
         LpolyAt lpoly.toBitVec ⋆ LONE_montAt llone.toBitVec ⋆
-        JacAt t0.regs.rdi.toBitVec res ⋆ R_out)
-      (by dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
-          rw [hrsp, show (1016 : Int64).toBitVec = 1016#64 from rfl, BitVec.sub_add_cancel])
-      hdf (sep_mp (by sep_ac) hmem))
-  rintro st ⟨hpc', hrsp', hdf', hsaved', hm'⟩
-  refine ⟨hpc', hrsp', hdf', hsaved', ?_⟩
-  rw [reserve1024_eq t0.regs.rsp.toBitVec]
-  exact sep_mp (by sep_ac) hm'
+        JacAt t0.regs.rdi.toBitVec res ⋆ R_out))
+    ⟨by dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+        rw [hrsp, show (1016 : Int64).toBitVec = 1016#64 from rfl, BitVec.sub_add_cancel],
+     hdf, by ecancel using hmem⟩
+    (fun s' ⟨hrsp', hdf', hsaved', hm'⟩ =>
+      ⟨rfl, hrsp', hdf', hsaved', by rw [reserve1024_eq t0.regs.rsp.toBitVec]; ecancel using hm'⟩)
+    (slice_of_slice hk (sub := restore6AndRetProg lp.epilogue) (off := 346) rfl
+      (by rw [pointAddProg_len]; exact Nat.le_refl 355))
 
-theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.Prime] {k : Nat}
-    {v : FieldVariant} {L : PointAddLabels} {lpoly llone ra : Int64}
-    (hk : (pointAddProg v L).IsInfixAt prog k)
-    (ops : AffineFieldOps (prog := prog) v lpoly llone) (hv : ValidMulReg v)
+theorem point_add_proceed_core {L : Labels} {prog : Program} [WellFormedLayout prog] [Fact p.Prime] {k : Nat}
+    {v : FieldVariant} {lp : PointAddLabels} {lpoly llone ra : Int64}
+    (hk : (prog.drop k).take (pointAddProg v lp).length = pointAddProg v lp)
+    (ops : AffineFieldOps (L := L) (prog := prog) v lpoly llone) (hv : ValidMulReg v)
     {s t0 : MachineData} {raw1 raw2 old : RawJacobianPoint} {P Q : JacobianPoint}
     {H Z1Z1 R_v Z2Z2 s288 U1 U2 S1 S2 s528 s576 s624 : Limbs6}
     {R_out : DataMem → Prop}
@@ -459,7 +416,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At ((t0.regs.rsp.toBitVec - 1016#64) + 864#64) raw2.Y ⋆
       Limbs6At ((t0.regs.rsp.toBitVec - 1016#64) + 912#64) raw2.Z ⋆
       JacAt t0.regs.rdi.toBitVec old ⋆ R_out) :
-    Eventually (step1 prog.toExecutable)
+    Eventually (step1 prog.toExecutable L)
       (fun st =>
         st.pc = ra ∧
         ∃ res : RawJacobianPoint,
@@ -496,7 +453,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆
       Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) s624 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hrsp]; dsimp only [F_in, sv, sp, sp_b, out_ptr]; exact sep_mp (by sep_ac) hmem)
+    (by rw [hrsp]; dsimp only [F_in, sv, sp, sp_b, out_ptr]; ecancel using hmem)
     fun R2 s1 hR2c hR2m _ hs1_sp hs1_df hs1_z hm1 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs1_sp_bv : s1.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs1_sp).trans hrsp
@@ -512,7 +469,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 336#64) U1 ⋆ Limbs6At (sp_b + 384#64) U2 ⋆ Limbs6At (sp_b + 432#64) S1 ⋆
       Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆ Limbs6At (sp_b + 576#64) s576 ⋆
       Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs1_sp_bv]; exact sep_mp (by sep_ac) hm1)
+    (by rw [hs1_sp_bv]; ecancel using hm1)
     fun HZ1 s2 hHZ1c hHZ1m _ hs2_sp _ _ hs2_df hs2_z hm2 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs2_sp_bv : s2.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs2_sp).trans hs1_sp_bv
@@ -528,7 +485,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆
       Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) HZ1 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs2_sp_bv]; exact sep_mp (by sep_ac) hm2)
+    (by rw [hs2_sp_bv]; ecancel using hm2)
     fun H2 s3 hH2c hH2m _ hs3_sp hs3_df hs3_z hm3 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs3_sp_bv : s3.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs3_sp).trans hs2_sp_bv
@@ -543,7 +500,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 288#64) s288 ⋆ Limbs6At (sp_b + 336#64) U1 ⋆ Limbs6At (sp_b + 384#64) U2 ⋆
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆
       Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆ F_in)
-    (by rw [hs3_sp_bv]; exact sep_mp (by sep_ac) hm3)
+    (by rw [hs3_sp_bv]; ecancel using hm3)
     fun Z3 s4 hZ3c hZ3m _ hs4_sp _ _ hs4_df hs4_z hm4 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs4_sp_bv : s4.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs4_sp).trans hs3_sp_bv
@@ -559,7 +516,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆
       Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs4_sp_bv]; exact sep_mp (by sep_ac) hm4)
+    (by rw [hs4_sp_bv]; ecancel using hm4)
     fun H3 s5 hH3c hH3m _ hs5_sp _ _ hs5_df hs5_z hm5 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs5_sp_bv : s5.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs5_sp).trans hs4_sp_bv
@@ -575,22 +532,26 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) s528 ⋆
       Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs5_sp_bv]; exact sep_mp (by sep_ac) hm5)
+    (by rw [hs5_sp_bv]; ecancel using hm5)
     fun U1H2 s6 hU1H2c hU1H2m hU1H2_rl hs6_sp _ _ hs6_df hs6_z hm6 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs6_sp_bv : s6.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs6_sp).trans hs5_sp_bv
   rw [hs5_sp_bv] at hm6
-  refine step_inline_mul_by_2 (pointAddProg_mul2 hk) ops.hlpoly hU1H2c hU1H2_rl
-    (R := Owned 8 (sp_b - 8#64) ⋆ Owned 48 sp_b ⋆ Owned 48 (sp_b + 48#64) ⋆ LONE_montAt llone.toBitVec ⋆
-      Limbs6At (sp_b + 96#64) H ⋆ Limbs6At (sp_b + 144#64) H2 ⋆ Limbs6At (sp_b + 192#64) R_v ⋆
-      Limbs6At (sp_b + 240#64) R2 ⋆ Limbs6At (sp_b + 288#64) H3 ⋆ Limbs6At (sp_b + 336#64) U1 ⋆
-      Limbs6At (sp_b + 384#64) U1H2 ⋆ Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆
-      Limbs6At (sp_b + 528#64) s528 ⋆ Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
-      Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (sep_mp (by sep_ac) hm6)
-    fun twoU1H2 g7 _ h2Uc _ h2Um h2U_rl hg7_sp => ?_
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  have hg7_sp_bv : g7.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hg7_sp).trans hs6_sp_bv
+  refine step_fragment_slice
+    (sub := inlineMulBy2Prog) (k := k + 195) (k' := k + 222)
+    (inlineMulBy2_spec U1H2 lpoly
+      (Owned 8 (sp_b - 8#64) ⋆ Owned 48 sp_b ⋆ Owned 48 (sp_b + 48#64) ⋆ LONE_montAt llone.toBitVec ⋆
+        Limbs6At (sp_b + 96#64) H ⋆ Limbs6At (sp_b + 144#64) H2 ⋆ Limbs6At (sp_b + 192#64) R_v ⋆
+        Limbs6At (sp_b + 240#64) R2 ⋆ Limbs6At (sp_b + 288#64) H3 ⋆ Limbs6At (sp_b + 336#64) U1 ⋆
+        Limbs6At (sp_b + 384#64) U1H2 ⋆ Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆
+        Limbs6At (sp_b + 528#64) s528 ⋆ Limbs6At (sp_b + 576#64) s576 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
+        Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
+      ops.hlpoly)
+    ⟨hU1H2c, hU1H2_rl, by ecancel using hm6⟩
+    (fun s7 ⟨twoU1H2, h2Uc, _, h2Um, h2U_rl, hs7_sp, _, _, hs7_df, hs7_z, hs7_m⟩ => ?_)
+    (by rw [show inlineMulBy2Prog.length = 27 from rfl])
+    (slice_of_slice hk (sub := inlineMulBy2Prog) (off := 195) rfl (by rw [pointAddProg_len]; decide))
+  have hs7_sp_bv : s7.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs7_sp).trans hs6_sp_bv
   refine step_sub_stack_out (k := k + 222) ops (oa := 240) (od := 528) (oabv := 240#64) (odbv := 528#64) rfl rfl
     (hstep 222 (by omega)) (by rw [Nat.add_assoc]; exact hstep 223 (by omega))
     (by rw [Nat.add_assoc]; exact hstep 224 (by omega))
@@ -601,11 +562,11 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 576#64) s576 ⋆
       Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆
       Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by dsimp only; rw [hg7_sp_bv]; exact sep_mp (by sep_ac) hm6)
+    (by rw [hs7_sp_bv, hs7_m]; ecancel using hm6)
     fun X3t s8 hX3tc hX3tm hX3t_rl hs8_sp hs8_df hs8_z hm8 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  have hs8_sp_bv : s8.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs8_sp).trans hg7_sp_bv
-  rw [hg7_sp_bv] at hm8
+  have hs8_sp_bv : s8.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs8_sp).trans hs7_sp_bv
+  rw [hs7_sp_bv] at hm8
   refine step_sub_from_stack_out (k := k + 225) ops (ob := 288) (od := 528) (obbv := 288#64) (odbv := 528#64) rfl rfl
     (hstep 225 (by omega)) (by rw [Nat.add_assoc]; exact hstep 226 (by omega))
     (by rw [Nat.add_assoc]; exact hstep 227 (by omega))
@@ -616,7 +577,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 576#64) s576 ⋆
       Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆
       Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs8_sp_bv]; exact sep_mp (by sep_ac) hm8)
+    (by rw [hs8_sp_bv]; ecancel using hm8)
     fun X3 s9 hX3c hX3m hX3_rl hs9_sp hs9_df hs9_z hm9 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs9_sp_bv : s9.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs9_sp).trans hs8_sp_bv
@@ -631,7 +592,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 480#64) S2 ⋆ Limbs6At (sp_b + 528#64) X3 ⋆
       Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆
       Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs9_sp_bv]; exact sep_mp (by sep_ac) hm9)
+    (by rw [hs9_sp_bv]; ecancel using hm9)
     fun UmX s10 hUmXc hUmXm _ hs10_sp hs10_df hs10_z hm10 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs10_sp_bv : s10.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs10_sp).trans hs9_sp_bv
@@ -647,7 +608,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 336#64) U1 ⋆ Limbs6At (sp_b + 384#64) U1H2 ⋆ Limbs6At (sp_b + 528#64) X3 ⋆
       Limbs6At (sp_b + 576#64) UmX ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs10_sp_bv]; exact sep_mp (by sep_ac) hm10)
+    (by rw [hs10_sp_bv]; ecancel using hm10)
     fun S1H3 s11 hS1H3c hS1H3m _ hs11_sp _ _ hs11_df hs11_z hm11 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs11_sp_bv : s11.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs11_sp).trans hs10_sp_bv
@@ -662,7 +623,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 336#64) U1 ⋆ Limbs6At (sp_b + 384#64) U1H2 ⋆ Limbs6At (sp_b + 432#64) S1 ⋆
       Limbs6At (sp_b + 480#64) S1H3 ⋆ Limbs6At (sp_b + 528#64) X3 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆
       Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs11_sp_bv]; exact sep_mp (by sep_ac) hm11)
+    (by rw [hs11_sp_bv]; ecancel using hm11)
     fun Rm s12 hRmc hRmm hRm_rl hs12_sp hs12_df hs12_z hm12 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs12_sp_bv : s12.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs12_sp).trans hs11_sp_bv
@@ -677,17 +638,17 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
       Limbs6At (sp_b + 384#64) U1H2 ⋆ Limbs6At (sp_b + 432#64) S1 ⋆ Limbs6At (sp_b + 528#64) X3 ⋆
       Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆
       Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_in)
-    (by rw [hs12_sp_bv]; exact sep_mp (by sep_ac) hm12)
+    (by rw [hs12_sp_bv]; ecancel using hm12)
     fun Y3 s13 hY3c hY3m _ hs13_sp hs13_df hs13_z hm13 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hs13_sp_bv : s13.regs.rsp.toBitVec = sp_b := (congrArg UInt64.toBitVec hs13_sp).trans hs12_sp_bv
   rw [hs12_sp_bv] at hm13
   have hs13_z_eq : s13.zmms = s.zmms :=
     hs13_z.trans (hs12_z.trans (hs11_z.trans (hs10_z.trans (hs9_z.trans (hs8_z.trans
-      (hs6_z.trans (hs5_z.trans (hs4_z.trans (hs3_z.trans (hs2_z.trans hs1_z))))))))))
+      (hs7_z.trans (hs6_z.trans (hs5_z.trans (hs4_z.trans (hs3_z.trans (hs2_z.trans hs1_z)))))))))))
   have hs13_df_eq : s13.df = false :=
     hs13_df.trans (hs12_df.trans (hs11_df.trans (hs10_df.trans (hs9_df.trans (hs8_df.trans
-      (hs6_df.trans (hs5_df.trans (hs4_df.trans (hs3_df.trans (hs2_df.trans (hs1_df.trans hdf)))))))))))
+      (hs7_df.trans (hs6_df.trans (hs5_df.trans (hs4_df.trans (hs3_df.trans (hs2_df.trans (hs1_df.trans hdf))))))))))))
   refine step_movq_xmm_r64 (hstep 244 (by omega)) ?_; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   have hdi_245 : (s13.regs.set64 .rdi ((s13.zmms.get (.xmm .mm0)).take 64)).rdi.toBitVec = out_ptr := by
     dsimp only [Reg64s.set64, UInt64.toBitVec_ofBitVec]; rw [hs13_z_eq]; exact hz0
@@ -732,7 +693,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
     (by rw [hrsp_245, hdi_245, show (624 : Int64).toBitVec = 624#64 from rfl,
             show (912 : Int64).toBitVec = 912#64 from rfl, show (768 : Int64).toBitVec = 768#64 from rfl,
             show (96 : Int64).toBitVec = 96#64 from rfl]
-        dsimp only [F_in, JacAt] at hm13; dsimp only [F_ct]; exact sep_mp (by sep_ac) hm13)
+        dsimp only [F_in, JacAt] at hm13; dsimp only [F_ct]; ecancel using hm13)
     fun z14 m14 hz14_5 hz14_4 hm14 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   rw [hrsp_245, hdi_245, show (624 : Int64).toBitVec = 624#64 from rfl,
@@ -769,7 +730,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
     (by rw [hrsp_245, hdi_245, show (528 : Int64).toBitVec = 528#64 from rfl,
             show (816 : Int64).toBitVec = 816#64 from rfl, show (672 : Int64).toBitVec = 672#64 from rfl,
             show (0 : Int64).toBitVec = 0#64 from rfl, BitVec.add_zero]
-        dsimp only [resZ]; exact sep_mp (by sep_ac) hm14)
+        dsimp only [resZ]; ecancel using hm14)
     fun z15 m15 hz15_5 hz15_4 hm15 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   rw [hrsp_245, hdi_245, show (528 : Int64).toBitVec = 528#64 from rfl,
@@ -806,7 +767,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
     (by rw [hrsp_245, hdi_245, show (576 : Int64).toBitVec = 576#64 from rfl,
             show (864 : Int64).toBitVec = 864#64 from rfl, show (720 : Int64).toBitVec = 720#64 from rfl,
             show (48 : Int64).toBitVec = 48#64 from rfl]
-        dsimp only [resX]; exact sep_mp (by sep_ac) hm15)
+        dsimp only [resX]; ecancel using hm15)
     fun z16 m16 _ _ hm16 => ?_
   rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   rw [hrsp_245, hdi_245, show (576 : Int64).toBitVec = 576#64 from rfl,
@@ -852,7 +813,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 672#64) raw1.X ⋆ Limbs6At (sp_b + 720#64) raw1.Y ⋆
         Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 816#64) raw2.X ⋆ Limbs6At (sp_b + 864#64) raw2.Y ⋆
         Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_rest)
-      (by dsimp only [F_rest, resY]; exact sep_mp (by sep_ac) hm16)
+      (by dsimp only [F_rest, resY]; ecancel using hm16)
     have h10 := limbs6_to_owned48_5
       (a1 := sp_b + 336#64) (a2 := sp_b + 384#64) (a3 := sp_b + 432#64) (a4 := sp_b + 480#64) (a5 := sp_b + 528#64)
       (x1 := U1) (x2 := U1H2) (x3 := S1) (x4 := S1H3) (x5 := X3)
@@ -861,7 +822,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Limbs6At (sp_b + 576#64) Y3 ⋆ Limbs6At (sp_b + 624#64) Z3 ⋆ Limbs6At (sp_b + 672#64) raw1.X ⋆
         Limbs6At (sp_b + 720#64) raw1.Y ⋆ Limbs6At (sp_b + 768#64) raw1.Z ⋆ Limbs6At (sp_b + 816#64) raw2.X ⋆
         Limbs6At (sp_b + 864#64) raw2.Y ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_rest)
-      (sep_mp (by sep_ac) h05)
+      (by ecancel using h05)
     have h15 := limbs6_to_owned48_5
       (a1 := sp_b + 576#64) (a2 := sp_b + 624#64) (a3 := sp_b + 672#64) (a4 := sp_b + 720#64) (a5 := sp_b + 768#64)
       (x1 := Y3) (x2 := Z3) (x3 := raw1.X) (x4 := raw1.Y) (x5 := raw1.Z)
@@ -870,7 +831,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Owned 48 (sp_b + 384#64) ⋆ Owned 48 (sp_b + 432#64) ⋆ Owned 48 (sp_b + 480#64) ⋆
         Owned 48 (sp_b + 528#64) ⋆
         Limbs6At (sp_b + 816#64) raw2.X ⋆ Limbs6At (sp_b + 864#64) raw2.Y ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_rest)
-      (sep_mp (by sep_ac) h10)
+      (by ecancel using h10)
     have h16 := limbs6_to_owned48 (a := sp_b + 816#64) (x := raw2.X)
       (R := Owned 48 (sp_b + 96#64) ⋆ Owned 48 (sp_b + 144#64) ⋆ Owned 48 (sp_b + 192#64) ⋆
         Owned 48 (sp_b + 240#64) ⋆ Owned 48 (sp_b + 288#64) ⋆ Owned 48 (sp_b + 336#64) ⋆
@@ -878,7 +839,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Owned 48 (sp_b + 528#64) ⋆ Owned 48 (sp_b + 576#64) ⋆ Owned 48 (sp_b + 624#64) ⋆
         Owned 48 (sp_b + 672#64) ⋆ Owned 48 (sp_b + 720#64) ⋆ Owned 48 (sp_b + 768#64) ⋆
         Limbs6At (sp_b + 864#64) raw2.Y ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_rest)
-      (sep_mp (by sep_ac) h15)
+      (by ecancel using h15)
     have h17 := limbs6_to_owned48 (a := sp_b + 864#64) (x := raw2.Y)
       (R := Owned 48 (sp_b + 96#64) ⋆ Owned 48 (sp_b + 144#64) ⋆ Owned 48 (sp_b + 192#64) ⋆
         Owned 48 (sp_b + 240#64) ⋆ Owned 48 (sp_b + 288#64) ⋆ Owned 48 (sp_b + 336#64) ⋆
@@ -886,7 +847,7 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Owned 48 (sp_b + 528#64) ⋆ Owned 48 (sp_b + 576#64) ⋆ Owned 48 (sp_b + 624#64) ⋆
         Owned 48 (sp_b + 672#64) ⋆ Owned 48 (sp_b + 720#64) ⋆ Owned 48 (sp_b + 768#64) ⋆
         Owned 48 (sp_b + 816#64) ⋆ Limbs6At (sp_b + 912#64) raw2.Z ⋆ F_rest)
-      (sep_mp (by sep_ac) h16)
+      (by ecancel using h16)
     have h18 := limbs6_to_owned48 (a := sp_b + 912#64) (x := raw2.Z)
       (R := Owned 48 (sp_b + 96#64) ⋆ Owned 48 (sp_b + 144#64) ⋆ Owned 48 (sp_b + 192#64) ⋆
         Owned 48 (sp_b + 240#64) ⋆ Owned 48 (sp_b + 288#64) ⋆ Owned 48 (sp_b + 336#64) ⋆
@@ -894,10 +855,10 @@ theorem point_add_proceed_core {prog : Program} [WellFormedLayout prog] [Fact p.
         Owned 48 (sp_b + 528#64) ⋆ Owned 48 (sp_b + 576#64) ⋆ Owned 48 (sp_b + 624#64) ⋆
         Owned 48 (sp_b + 672#64) ⋆ Owned 48 (sp_b + 720#64) ⋆ Owned 48 (sp_b + 768#64) ⋆
         Owned 48 (sp_b + 816#64) ⋆ Owned 48 (sp_b + 864#64) ⋆ F_rest)
-      (sep_mp (by sep_ac) h17)
+      (by ecancel using h17)
     dsimp only [F_rest] at h18
     dsimp only [JacAt, res]
-    exact sep_mp (by sep_ac) h18
+    ecancel using h18
   refine eventually_weaken _ _ _ _ ?_
     (point_add_done_core hk (t0 := t0) (lpoly := lpoly) (llone := llone) (ra := ra)
       hrsp_245 hs13_df_eq hm16_own)
