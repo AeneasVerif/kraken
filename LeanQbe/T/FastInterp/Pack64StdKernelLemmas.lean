@@ -296,7 +296,8 @@ private theorem execLimbAddAVM_isSome {desc : LimbAddDesc} {fnEntry : Nat} {s : 
   simp only [hsz, ↓reduceDIte, Bool.and_eq_true] at hb
   obtain ⟨⟨⟨hA1, hB1⟩, hO1⟩, hTail⟩ := hb
   have hrA := readLimbAddMem64_isSome_ok1 hsz htot (AVM.frameGet s.frame desc.sAbase)
-    (desc.sAlen?.map (AVM.frameGet s.frame)) (by simpa [Option.isSome_map] using hA1)
+    (desc.sAlen?.map (AVM.frameGet s.frame))
+    (by simpa [Option.isSome_map] using (limbAddSrc1ModeOkU64_to_src1 hA1))
   have hrB := readLimbAddMem64_isSome_ok1 hsz htot (AVM.frameGet s.frame desc.sBbase)
     (desc.sBlen?.map (AVM.frameGet s.frame)) (by simpa [Option.isSome_map] using hB1)
   unfold execLimbAddAVM stepLimbAddMem64
