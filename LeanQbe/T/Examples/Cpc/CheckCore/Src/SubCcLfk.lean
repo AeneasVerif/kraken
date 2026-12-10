@@ -609,9 +609,17 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
   u64 in0_ptr = st->in0_ptr;
   u64 cert_ptr = st->cert_ptr;
   u64 n_vars = nv_and_sort & 0xFFFFFFFFULL;
-  u64 arith_sort = nv_and_sort >> 32ULL;
+  u64 arith_sort = (nv_and_sort >> 32ULL) & 1ULL;
+  u64 fast_mode = (nv_and_sort >> 33ULL) & 1ULL;
   u64 work_end = work_ptr + st->work_len;
-  u64 stk_base = scratch_ptr + (n_vars << 3ULL);
+  u64 acc_base = scratch_ptr;
+  u64 ht_mask = 0ULL;
+  if (fast_mode != 0ULL) {
+    const u64 *fhdr = (const u64 *)scratch_ptr;
+    ht_mask = fhdr[2];
+    acc_base = scratch_ptr + fhdr[3];
+  }
+  u64 stk_base = acc_base + (n_vars << 3ULL);
   if (stk_base > work_end) {
     return 0ULL;
   }
@@ -619,7 +627,7 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
   if (stk_cap < 4ULL) {
     return 0ULL;
   }
-  i64 *acc = (i64 *)scratch_ptr;
+  i64 *acc = (i64 *)acc_base;
   u64 *stk = (u64 *)stk_base;
   stk[0] = (u64)root_tid;
   stk[1] = (u64)scale;
@@ -630,22 +638,54 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
     sp = sp - 1ULL;
     u32 tid = (u32)stk[sp << 1ULL];
     i64 sc = (i64)stk[(sp << 1ULL) + 1ULL];
-    if (sc <= -0x10000000000000LL || sc >= 0x10000000000000LL) {
+    if ((u64)(sc + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
       return 0ULL;
     }
     u32 matched_var = 0u;
-    u64 v = 1ULL;
-    while (v < n_vars) {
-      if (cpc_aux_rd32(vmap_ptr, (1ULL + v) << 2ULL) == (u64)tid) {
-        i64 nv = acc[v] + sc;
-        if (nv <= -0x10000000000000LL || nv >= 0x10000000000000LL) {
-          return 0ULL;
+    if (fast_mode != 0ULL) {
+      const u32 *ht = (const u32 *)(scratch_ptr + 1056ULL);
+      u64 slot = (((u64)tid * 2654435761ULL) >> 16ULL) & ht_mask;
+      u64 probes = 0ULL;
+      while (probes <= ht_mask) {
+        u64 hv = (u64)ht[slot];
+        if (hv == 0ULL) {
+          probes = ht_mask + 1ULL;
+        } else if (hv < n_vars && cpc_aux_rd32(vmap_ptr, (1ULL + hv) << 2ULL) == (u64)tid) {
+          i64 nv = acc[hv] + sc;
+          if ((u64)(nv + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
+            return 0ULL;
+          }
+          acc[hv] = nv;
+          u64 *fhdr = (u64 *)scratch_ptr;
+          u64 nd = fhdr[0];
+          if (nd < 256ULL) {
+            u32 *dirty = (u32 *)(scratch_ptr + 32ULL);
+            dirty[nd] = (u32)hv;
+            fhdr[0] = nd + 1ULL;
+          } else {
+            fhdr[1] = 1ULL;
+          }
+          matched_var = 1u;
+          probes = ht_mask + 1ULL;
+        } else {
+          slot = (slot + 1ULL) & ht_mask;
+          probes = probes + 1ULL;
         }
-        acc[v] = nv;
-        matched_var = 1u;
-        v = n_vars;
-      } else {
-        v = v + 1ULL;
+      }
+    } else {
+      u64 v = 1ULL;
+      while (v < n_vars) {
+        if (cpc_aux_rd32(vmap_ptr, (1ULL + v) << 2ULL) == (u64)tid) {
+          i64 nv = acc[v] + sc;
+          if ((u64)(nv + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
+            return 0ULL;
+          }
+          acc[v] = nv;
+          matched_var = 1u;
+          v = n_vars;
+        } else {
+          v = v + 1ULL;
+        }
       }
     }
     if (matched_var == 0u) {
@@ -653,7 +693,7 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
       if ((penc & 1ULL) == 1ULL) {
         i64 prod = (i64)(penc >> 1ULL) - 0x10000000000000LL;
         i64 nv = acc[0] + prod;
-        if (nv <= -0x10000000000000LL || nv >= 0x10000000000000LL) {
+        if ((u64)(nv + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
           return 0ULL;
         }
         acc[0] = nv;
@@ -738,6 +778,7 @@ u64 cpc_match_lfk_atom(u64 work_ptr, u32 atom_tid, u64 neg_and_sort,
   u64 cert_ptr = st->cert_ptr;
   u64 neg = neg_and_sort & 1ULL;
   u64 arith_sort = (neg_and_sort >> 1ULL) & 1ULL;
+  u64 fast_mode = (neg_and_sort >> 2ULL) & 1ULL;
   u64 n_vars = neg_and_sort >> 32ULL;
   u32 cur_tid = atom_tid;
   u32 inner = cpc_unwrap_not(in0_ptr, cert_ptr, cur_tid);
@@ -799,36 +840,47 @@ u64 cpc_match_lfk_atom(u64 work_ptr, u32 atom_tid, u64 neg_and_sort,
   } else {
     return 0ULL;
   }
+  u64 acc_base = scratch_ptr;
+  if (fast_mode != 0ULL) {
+    const u64 *fhdr = (const u64 *)scratch_ptr;
+    acc_base = scratch_ptr + fhdr[3];
+  }
   i64 scale = 1LL;
   if (is_int_atom == 0u && arith_sort != 0ULL) {
-    u64 sa = cpc_lin_expr_lcm(work_ptr, a, vmap_ptr, n_vars, scratch_ptr);
+    u64 lcm_scr = (fast_mode != 0ULL) ? (acc_base + (n_vars << 3ULL)) : scratch_ptr;
+    u64 sa = cpc_lin_expr_lcm(work_ptr, a, vmap_ptr, n_vars, lcm_scr);
     if (sa == 0ULL) { return 0ULL; }
-    u64 sb = cpc_lin_expr_lcm(work_ptr, b, vmap_ptr, n_vars, scratch_ptr);
+    u64 sb = cpc_lin_expr_lcm(work_ptr, b, vmap_ptr, n_vars, lcm_scr);
     if (sb == 0ULL) { return 0ULL; }
     u64 g_ab = cpc_gcd64(sa, sb);
     u64 q_b = sb / g_ab;
     if (q_b >= 0x04000000ULL || sa * q_b >= 0x04000000ULL) { return 0ULL; }
     scale = (i64)(sa * q_b);
   }
-  i64 *acc = (i64 *)scratch_ptr;
-  u64 v = 0ULL;
-  while (v < n_vars) {
-    acc[v] = 0LL;
-    v = v + 1ULL;
+  i64 *acc = (i64 *)acc_base;
+  if (fast_mode == 0ULL) {
+    u64 v = 0ULL;
+    while (v < n_vars) {
+      acc[v] = 0LL;
+      v = v + 1ULL;
+    }
   }
   if (tight_add == 1u) {
     acc[0] = 1LL;
   }
-  u64 nv_sort = n_vars | (arith_sort << 32ULL);
+  u64 nv_sort = n_vars | (arith_sort << 32ULL) | (fast_mode << 33ULL);
+  u64 ok = 1ULL;
   if (cpc_lin_accum_expr(work_ptr, a, scale, vmap_ptr, nv_sort, scratch_ptr) == 0ULL) {
-    return 0ULL;
+    ok = 0ULL;
   }
-  if (cpc_lin_accum_expr(work_ptr, b, -scale, vmap_ptr, nv_sort, scratch_ptr) == 0ULL) {
-    return 0ULL;
+  if (ok == 1ULL) {
+    if (cpc_lin_accum_expr(work_ptr, b, -scale, vmap_ptr, nv_sort, scratch_ptr) == 0ULL) {
+      ok = 0ULL;
+    }
   }
-  if (scale > 1LL) {
+  if (ok == 1ULL && scale > 1LL) {
     u64 g = (u64)scale;
-    v = 0ULL;
+    u64 v = 0ULL;
     while (v < n_vars) {
       i64 av = acc[v];
       u64 mag = (av < 0LL) ? (u64)(-av) : (u64)av;
@@ -848,18 +900,72 @@ u64 cpc_match_lfk_atom(u64 work_ptr, u32 atom_tid, u64 neg_and_sort,
       }
     }
   }
-  u64 j = 0ULL;
-  while (j < nt) {
-    u64 tv = cpc_aux_rd64(hyp_ptr, (1ULL + (j << 1ULL)) << 3ULL);
-    i64 tc = (i64)cpc_aux_rd64(hyp_ptr, (2ULL + (j << 1ULL)) << 3ULL);
-    if (tv >= n_vars) { return 0ULL; }
-    if (tc <= -0x10000000000000LL || tc >= 0x10000000000000LL) { return 0ULL; }
-    i64 nv = acc[tv] - tc;
-    if (nv <= -0x10000000000000LL || nv >= 0x10000000000000LL) { return 0ULL; }
-    acc[tv] = nv;
-    j = j + 1ULL;
+  if (ok == 1ULL) {
+    u64 j = 0ULL;
+    while (j < nt && ok == 1ULL) {
+      u64 tv = cpc_aux_rd64(hyp_ptr, (1ULL + (j << 1ULL)) << 3ULL);
+      i64 tc = (i64)cpc_aux_rd64(hyp_ptr, (2ULL + (j << 1ULL)) << 3ULL);
+      if (tv >= n_vars || (u64)(tc + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
+        ok = 0ULL;
+      } else {
+        i64 nv = acc[tv] - tc;
+        if ((u64)(nv + 0xFFFFFFFFFFFFFLL) > 0x1FFFFFFFFFFFFEULL) {
+          ok = 0ULL;
+        } else {
+          acc[tv] = nv;
+          if (fast_mode != 0ULL && tv != 0ULL) {
+            u64 *fhdr = (u64 *)scratch_ptr;
+            u64 nd = fhdr[0];
+            if (nd < 256ULL) {
+              u32 *dirty = (u32 *)(scratch_ptr + 32ULL);
+              dirty[nd] = (u32)tv;
+              fhdr[0] = nd + 1ULL;
+            } else {
+              fhdr[1] = 1ULL;
+            }
+          }
+        }
+      }
+      j = j + 1ULL;
+    }
   }
-  v = 0ULL;
+  if (fast_mode != 0ULL) {
+    u64 *fhdr = (u64 *)scratch_ptr;
+    u64 nd = fhdr[0];
+    u64 ovf = fhdr[1];
+    if (acc[0] != 0LL) {
+      ok = 0ULL;
+      acc[0] = 0LL;
+    }
+    if (ovf == 0ULL) {
+      const u32 *dirty = (const u32 *)(scratch_ptr + 32ULL);
+      u64 di = 0ULL;
+      while (di < nd) {
+        u64 dv = (u64)dirty[di];
+        if (dv < n_vars && acc[dv] != 0LL) {
+          ok = 0ULL;
+          acc[dv] = 0LL;
+        }
+        di = di + 1ULL;
+      }
+    } else {
+      u64 v = 1ULL;
+      while (v < n_vars) {
+        if (acc[v] != 0LL) {
+          ok = 0ULL;
+          acc[v] = 0LL;
+        }
+        v = v + 1ULL;
+      }
+    }
+    fhdr[0] = 0ULL;
+    fhdr[1] = 0ULL;
+    return ok;
+  }
+  if (ok == 0ULL) {
+    return 0ULL;
+  }
+  u64 v = 0ULL;
   while (v < n_vars) {
     if (acc[v] != 0LL) { return 0ULL; }
     v = v + 1ULL;
@@ -881,13 +987,15 @@ u64 cpc_justify_lfk_hyp(u64 work_ptr, u64 step_ptr, u64 vmap_ptr,
   u64 in0_ptr = st->in0_ptr;
   u64 cert_ptr = st->cert_ptr;
   u64 n_vars = nv_and_sort & 0xFFFFFFFFULL;
-  u64 arith_sort = nv_and_sort >> 32ULL;
+  u64 arith_sort = (nv_and_sort >> 32ULL) & 1ULL;
+  u64 fast_mode = (nv_and_sort >> 33ULL) & 1ULL;
+  u64 hint_k = nv_and_sort >> 34ULL;
   const CpcStepHdr *sh = (const CpcStepHdr *)step_ptr;
   u32 concl = sh->concl;
   u32 np = sh->n_prem;
   const u32 *fact_arr = (const u32 *)(work_ptr + st->fact_off);
-  u64 tag_pos = (arith_sort << 1ULL) | (n_vars << 32ULL);
-  u64 tag_neg = 1ULL | (arith_sort << 1ULL) | (n_vars << 32ULL);
+  u64 tag_pos = (arith_sort << 1ULL) | (fast_mode << 2ULL) | (n_vars << 32ULL);
+  u64 tag_neg = 1ULL | (arith_sort << 1ULL) | (fast_mode << 2ULL) | (n_vars << 32ULL);
   u32 p = 0u;
   while (p < np) {
     u32 pid = cpc_rd_u32(step_ptr, 4ULL + (u64)p);
@@ -919,6 +1027,12 @@ u64 cpc_justify_lfk_hyp(u64 work_ptr, u64 step_ptr, u64 vmap_ptr,
       cur = nr->a1;
     } else if (ar == CPC_AR_POOLED) {
       u64 pbase = cpc_node_pool_base(in0_ptr, cert_ptr, cur);
+      if (hint_k < (u64)nr->a1) {
+        u32 hlk = cpc_rd_u32(pbase, (u64)nr->a0 + hint_k);
+        if (cpc_match_lfk_atom(work_ptr, hlk, tag_neg, vmap_ptr, hyp_ptr, scratch_ptr) == 1ULL) {
+          return 1ULL;
+        }
+      }
       u32 k = 0u;
       while (k < nr->a1) {
         u32 lk = cpc_rd_u32(pbase, (u64)nr->a0 + (u64)k);
@@ -958,11 +1072,55 @@ u64 cpc_validate_vmap(u64 work_ptr, u64 vmap_ptr, u64 n_vars, u64 start_idx, u64
 
 u64 cpc_check_ord_edges(u64 work_ptr, u64 step_ptr, u64 ord_ptr,
                         u64 vmap_ptr, u64 nv_and_sort, u64 scratch_ptr) {
+  const CpcState *st = (const CpcState *)work_ptr;
   u64 n_vars = nv_and_sort & 0xFFFFFFFFULL;
   u64 arith_sort = nv_and_sort >> 32ULL;
   u64 n_edges = cpc_aux_rd64(ord_ptr, 8ULL);
   u64 *tmp_hyp = (u64 *)scratch_ptr;
   u64 sub_scr = scratch_ptr + 64ULL;
+  u64 nv1 = n_vars + 1ULL;
+  u64 avail = (work_ptr + st->work_len) - sub_scr;
+  u64 ht_cap = 16ULL;
+  while (ht_cap < (nv1 << 1ULL) && ht_cap < 0x1000000ULL) {
+    ht_cap = ht_cap << 1ULL;
+  }
+  u64 acc_off = 1056ULL + (ht_cap << 2ULL);
+  u64 fast_mode = 0ULL;
+  if (ht_cap >= (nv1 << 1ULL) && acc_off + (nv1 << 3ULL) + 64ULL <= avail) {
+    fast_mode = 1ULL;
+    u64 *fhdr = (u64 *)sub_scr;
+    fhdr[0] = 0ULL;
+    fhdr[1] = 0ULL;
+    fhdr[2] = ht_cap - 1ULL;
+    fhdr[3] = acc_off;
+    u32 *ht = (u32 *)(sub_scr + 1056ULL);
+    u64 hi0 = 0ULL;
+    while (hi0 < ht_cap) {
+      ht[hi0] = 0u;
+      hi0 = hi0 + 1ULL;
+    }
+    u64 ht_mask = ht_cap - 1ULL;
+    u64 vi = 1ULL;
+    while (vi < nv1) {
+      u64 vtid = cpc_aux_rd32(vmap_ptr, (1ULL + vi) << 2ULL);
+      u64 slot = ((vtid * 2654435761ULL) >> 16ULL) & ht_mask;
+      u64 pr = 0ULL;
+      while (pr < ht_cap && ht[slot] != 0u) {
+        slot = (slot + 1ULL) & ht_mask;
+        pr = pr + 1ULL;
+      }
+      if (pr < ht_cap) {
+        ht[slot] = (u32)vi;
+      }
+      vi = vi + 1ULL;
+    }
+    i64 *acc = (i64 *)(sub_scr + acc_off);
+    u64 ai = 0ULL;
+    while (ai < nv1) {
+      acc[ai] = 0LL;
+      ai = ai + 1ULL;
+    }
+  }
   u64 e = 0ULL;
   while (e < n_edges) {
     u64 uv = cpc_aux_rd64(ord_ptr, (2ULL + (e << 1ULL)) << 3ULL);
@@ -971,7 +1129,6 @@ u64 cpc_check_ord_edges(u64 work_ptr, u64 step_ptr, u64 ord_ptr,
     i64 ek = (i64)cpc_aux_rd64(ord_ptr, (3ULL + (e << 1ULL)) << 3ULL);
     if (eu >= n_vars || ev >= n_vars) { return 0ULL; }
     if (ek <= -0x10000000000000LL || ek >= 0x10000000000000LL) { return 0ULL; }
-    u64 nv1 = n_vars + 1ULL;
     tmp_hyp[0] = (3ULL << 8ULL);
     tmp_hyp[1] = eu + 1ULL;
     tmp_hyp[2] = 1ULL;
@@ -979,8 +1136,8 @@ u64 cpc_check_ord_edges(u64 work_ptr, u64 step_ptr, u64 ord_ptr,
     tmp_hyp[4] = (u64)(-1LL);
     tmp_hyp[5] = 0ULL;
     tmp_hyp[6] = (u64)(-ek);
-    if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr,
-                            nv1 | (arith_sort << 32ULL), (u64)tmp_hyp, sub_scr) == 0ULL) {
+    u64 nvs = nv1 | (arith_sort << 32ULL) | (fast_mode << 33ULL) | (e << 34ULL);
+    if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr, nvs, (u64)tmp_hyp, sub_scr) == 0ULL) {
       return 0ULL;
     }
     e = e + 1ULL;
@@ -1061,6 +1218,47 @@ u64 cpc_check_sub_lfk(u64 work_ptr, u64 step_ptr, u64 mode_flags) {
     if (sub_wlen < (n_vars << 3ULL) + 64ULL) {
       return 0ULL;
     }
+    u64 ht_cap = 16ULL;
+    while (ht_cap < (n_vars << 1ULL) && ht_cap < 0x1000000ULL) {
+      ht_cap = ht_cap << 1ULL;
+    }
+    u64 acc_off = 1056ULL + (ht_cap << 2ULL);
+    u64 fast_mode = 0ULL;
+    if (ht_cap >= (n_vars << 1ULL) && acc_off + (n_vars << 3ULL) + 64ULL <= sub_wlen) {
+      fast_mode = 1ULL;
+      u64 *fhdr = (u64 *)scr_base;
+      fhdr[0] = 0ULL;
+      fhdr[1] = 0ULL;
+      fhdr[2] = ht_cap - 1ULL;
+      fhdr[3] = acc_off;
+      u32 *ht = (u32 *)(scr_base + 1056ULL);
+      u64 hi0 = 0ULL;
+      while (hi0 < ht_cap) {
+        ht[hi0] = 0u;
+        hi0 = hi0 + 1ULL;
+      }
+      u64 ht_mask = ht_cap - 1ULL;
+      u64 vi = 1ULL;
+      while (vi < n_vars) {
+        u64 vtid = cpc_aux_rd32(vmap_ptr, (1ULL + vi) << 2ULL);
+        u64 slot = ((vtid * 2654435761ULL) >> 16ULL) & ht_mask;
+        u64 pr = 0ULL;
+        while (pr < ht_cap && ht[slot] != 0u) {
+          slot = (slot + 1ULL) & ht_mask;
+          pr = pr + 1ULL;
+        }
+        if (pr < ht_cap) {
+          ht[slot] = (u32)vi;
+        }
+        vi = vi + 1ULL;
+      }
+      i64 *acc = (i64 *)(scr_base + acc_off);
+      u64 ai = 0ULL;
+      while (ai < n_vars) {
+        acc[ai] = 0LL;
+        ai = ai + 1ULL;
+      }
+    }
     u64 pos_w = 2ULL;
     u64 plen_w = lp_len >> 3ULL;
     u64 hi = 0ULL;
@@ -1072,7 +1270,8 @@ u64 cpc_check_sub_lfk(u64 work_ptr, u64 step_ptr, u64 mode_flags) {
           pos_w + 1ULL + (nt << 1ULL) > plen_w) {
         return 0ULL;
       }
-      if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr, n_vars | (arith_sort << 32ULL),
+      u64 nvs = n_vars | (arith_sort << 32ULL) | (fast_mode << 33ULL) | (hi << 34ULL);
+      if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr, nvs,
                               lp_ptr + (pos_w << 3ULL), scr_base) == 0ULL) {
         return 0ULL;
       }

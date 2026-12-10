@@ -272,7 +272,56 @@ public section
           region scratchPtr scrLen ⋆ F) m' →
         Q (r, ()) m'
 
-@[expose] def cpcLinAccumExprSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+/-- Dirty-trail coverage invariant for fast-mode `SubCcLfk`: whenever `ovf = 0`, every nonzero
+variable slot `1 ≤ v < accWs.length` appears in `dirtyWs[0 ..< nDirty)`. -/
+@[expose] def LfkDirtyCovers (accWs : List (BitVec 64)) (dirtyWs : List (BitVec 32))
+    (nDirty ovf : Nat) : Prop :=
+  ovf = 0 →
+    ∀ v, 1 ≤ v → v < accWs.length → accWs.getD v 0#64 ≠ 0#64 →
+      ∃ i < nDirty, (dirtyWs.getD i 0#32).toNat = v
+
+/-- Spatial layout of the fast-mode `SubCcLfk` scratch buffer at `fscr`:
+`fhdr[4]` (`32 B`), `dirty[256]` (`1024 B`), `ht[htCap]` (`4 * htCap B`),
+`acc[nVars]` (`8 * nVars B`), and trailing stack `region` (`remBytes B`). -/
+@[expose] def LfkFastScrAt (fscr : BitVec 64) (nVars htCap nDirty ovf remBytes : Nat)
+    (dirtyWs htWs : List (BitVec 32)) (accWs : List (BitVec 64)) : Mem 64 → Prop :=
+  let accOff := 1056 + 4 * htCap
+  array (t := i64) fscr
+    [BitVec.ofNat 64 nDirty, BitVec.ofNat 64 ovf,
+     BitVec.ofNat 64 (htCap - 1), BitVec.ofNat 64 accOff] ⋆
+  array (t := i32) (fscr + 32#64) dirtyWs ⋆
+  array (t := i32) (fscr + 1056#64) htWs ⋆
+  array (t := i64) (fscr + BitVec.ofNat 64 accOff) accWs ⋆
+  region (fscr + BitVec.ofNat 64 (accOff + 8 * nVars)) remBytes
+
+/-- Pure size and alignment bounds for `LfkFastScrAt`. -/
+@[expose] def LfkFastScrWf (workPtr workLen fscr : BitVec 64)
+    (nVars htCap nDirty ovf remBytes : Nat)
+    (dirtyWs htWs : List (BitVec 32)) (accWs : List (BitVec 64)) : Prop :=
+  16 ≤ htCap ∧ htCap ≤ 0x1000000 ∧
+  nDirty ≤ 256 ∧ ovf ≤ 1 ∧
+  dirtyWs.length = 256 ∧ htWs.length = htCap ∧ accWs.length = nVars ∧
+  fscr.toNat ≥ workPtr.toNat ∧
+  fscr.toNat + (1056 + 4 * htCap + 8 * nVars) + remBytes = workPtr.toNat + workLen.toNat
+
+/-- Clean (`nDirty = 0`, `ovf = 0`, all-zero `acc`) fast-mode scratch predicate, existentially
+quantifying `dirtyWs` and `accWs` while fixing read-only `htWs` and layout `(htCap, remBytes)`. -/
+@[expose] def LfkFastReady (fscr : BitVec 64) (nVars htCap remBytes : Nat)
+    (htWs : List (BitVec 32)) : Mem 64 → Prop :=
+  fun m => ∃ (dirtyWs : List (BitVec 32)) (accWs : List (BitVec 64)),
+    dirtyWs.length = 256 ∧ accWs.length = nVars ∧
+    (∀ i < nVars, accWs.getD i 0#64 = 0#64) ∧
+    LfkFastScrAt fscr nVars htCap 0 0 remBytes dirtyWs htWs accWs m
+
+/-- Pure layout bounds for `LfkFastReady`. -/
+@[expose] def LfkFastReadyWf (workPtr workLen fscr : BitVec 64)
+    (nVars htCap remBytes : Nat) (htWs : List (BitVec 32)) : Prop :=
+  16 ≤ htCap ∧ htCap ≤ 0x1000000 ∧
+  htWs.length = htCap ∧ 64 ≤ remBytes ∧
+  fscr.toNat ≥ workPtr.toNat ∧
+  fscr.toNat + (1056 + 4 * htCap + 8 * nVars) + remBytes = workPtr.toNat + workLen.toNat
+
+@[expose] def cpcLinAccumExprSlowSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
   fun (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q _ =>
     ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
       (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
@@ -281,7 +330,7 @@ public section
       (vmapOff : Nat) (accWs : List (BitVec 64)) (remBytes : Nat) (F : Mem 64 → Prop),
       let d : DagView := ⟨p, c⟩
       let nVars := (nvAndSort &&& 0xFFFFFFFF#64).toNat
-      let arithSort := (nvAndSort >>> 32).toNat
+      let arithSort := ((nvAndSort >>> 32) &&& 1#64).toNat
       let auxOff := c.header.layout.auxOff
       RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
       workPtr.toNat + workLen.toNat < 2 ^ 64 ∧
@@ -326,7 +375,68 @@ public section
                   RealField.ofInt scale.toInt * nval rootTid.toNat)) →
         Q (r, ()) m'
 
-@[expose] def cpcMatchLfkAtomSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+@[expose] def cpcLinAccumExprFastSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
+      (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (st : CpcState)
+      (vmapOff htCap nDirty ovf remBytes : Nat)
+      (dirtyWs htWs : List (BitVec 32)) (accWs : List (BitVec 64)) (F : Mem 64 → Prop),
+      let d : DagView := ⟨p, c⟩
+      let nVars := (nvAndSort &&& 0xFFFFFFFF#64).toNat
+      let arithSort := ((nvAndSort >>> 32) &&& 1#64).toNat
+      let auxOff := c.header.layout.auxOff
+      RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
+      workPtr.toNat + workLen.toNat < 2 ^ 64 ∧
+      st = mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c st.cur_depth ∧
+      0 < nVars ∧ nVars ≤ 0x04000001 ∧ arithSort ≤ 1 ∧
+      rootTid.toNat < d.nNodes ∧
+      (if arithSort = 0 then d.nodeSortExt rootTid.toNat = .int
+       else d.nodeSortExt rootTid.toNat = .int ∨ d.nodeSortExt rootTid.toNat = .real) ∧
+      vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + vmapOff) ∧
+      auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length ∧
+      LfkFastScrWf workPtr workLen scratchPtr nVars htCap nDirty ovf remBytes dirtyWs htWs accWs ∧
+      LfkDirtyCovers accWs dirtyWs nDirty ovf ∧
+      (∀ w ∈ accWs, -0x10000000000000 < w.toInt ∧ w.toInt < 0x10000000000000) ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+        LfkFastScrAt scratchPtr nVars htCap nDirty ovf remBytes dirtyWs htWs accWs ⋆ F) m ∧
+      ∀ (r : BitVec 64) (nDirty' ovf' : Nat) (dirtyWs' : List (BitVec 32))
+        (accWs' : List (BitVec 64)) (m' : Mem 64),
+        (r = 0#64 ∨ r = 1#64) →
+        nDirty' ≤ 256 → ovf' ≤ 1 → dirtyWs'.length = 256 → accWs'.length = nVars →
+        LfkDirtyCovers accWs' dirtyWs' nDirty' ovf' →
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+          LfkFastScrAt scratchPtr nVars htCap nDirty' ovf' remBytes dirtyWs' htWs accWs' ⋆ F) m' →
+        (r = 1#64 →
+          (∀ w ∈ accWs', -0x10000000000000 < w.toInt ∧ w.toInt < 0x10000000000000) ∧
+          let vmapTids := auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)
+          (if arithSort = 0 then
+            ∀ ival, IsIntHom d ival →
+              linAccEvalInt (fun v => ival (vmapTids.getD (v - 1) 0).toNat)
+                (accWs'.map BitVec.toInt) =
+                linAccEvalInt (fun v => ival (vmapTids.getD (v - 1) 0).toNat)
+                  (accWs.map BitVec.toInt) + scale.toInt * ival rootTid.toNat
+          else
+            ∀ (R : Type) [RealField R] (ival : Nat → Int) (rval : Nat → R),
+              IsRealHom d ival rval →
+              let nval (tid : Nat) : R :=
+                if d.nodeSortExt tid == .int then RealField.ofInt (ival tid) else rval tid
+              linAccEvalReal (fun v => nval (vmapTids.getD (v - 1) 0).toNat)
+                (accWs'.map BitVec.toInt) =
+                linAccEvalReal (fun v => nval (vmapTids.getD (v - 1) 0).toNat)
+                  (accWs.map BitVec.toInt) +
+                  RealField.ofInt scale.toInt * nval rootTid.toNat)) →
+        Q (r, ()) m'
+
+@[expose] def cpcLinAccumExprSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q X =>
+    if ((nvAndSort >>> 33) &&& 1#64) = 0#64 then
+      cpcLinAccumExprSlowSpec (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q X
+    else
+      cpcLinAccumExprFastSpec (workPtr, rootTid, scale, vmapPtr, nvAndSort, scratchPtr, ()) m Q X
+
+@[expose] def cpcMatchLfkAtomSlowSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
   fun (workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ()) m Q _ =>
     ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
       (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
@@ -371,7 +481,53 @@ public section
           DagAtomImpliesLinHyp d arithSort vmapTids neg atomTid.toNat h) →
         Q (r, ()) m'
 
-@[expose] def cpcJustifyLfkHypSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def cpcMatchLfkAtomFastSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
+      (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (st : CpcState)
+      (vmapOff : Nat) (hypBs : List UInt8) (h : Linarith.LinHyp)
+      (htCap remBytes : Nat) (htWs : List (BitVec 32)) (R_hyp F : Mem 64 → Prop),
+      let d : DagView := ⟨p, c⟩
+      let neg := (negAndSort &&& 1#64) != 0#64
+      let arithSort := ((negAndSort >>> 1) &&& 1#64).toNat
+      let nVars := (negAndSort >>> 32).toNat
+      let auxOff := c.header.layout.auxOff
+      RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
+      workPtr.toNat + workLen.toNat < 2 ^ 64 ∧
+      st = mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c st.cur_depth ∧
+      0 < nVars ∧ nVars ≤ 0x04000001 ∧
+      atomTid.toNat < d.nNodes ∧
+      vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + vmapOff) ∧
+      auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length ∧
+      decodeOneLfkHyp? hypBs = some h ∧
+      LfkFastReadyWf workPtr workLen scratchPtr nVars htCap remBytes htWs ∧
+      ((hypPtr.toNat + hypBs.length < 2 ^ 64 ∧ R_hyp = bytes hypPtr hypBs) ∨
+       (∃ hypOff : Nat,
+          R_hyp = emp ∧
+          hypPtr = certPtr + BitVec.ofNat 64 (auxOff + hypOff) ∧
+          auxOff + hypOff + hypBs.length ≤ cert.length ∧
+          hypBs = (cert.drop (auxOff + hypOff)).take hypBs.length)) ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+        R_hyp ⋆ LfkFastReady scratchPtr nVars htCap remBytes htWs ⋆ F) m ∧
+      ∀ (r : BitVec 64) (m' : Mem 64),
+        (r = 0#64 ∨ r = 1#64) →
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr st.toBytes ⋆
+          R_hyp ⋆ LfkFastReady scratchPtr nVars htCap remBytes htWs ⋆ F) m' →
+        (r = 1#64 →
+          let vmapTids := auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)
+          DagAtomImpliesLinHyp d arithSort vmapTids neg atomTid.toNat h) →
+        Q (r, ()) m'
+
+@[expose] def cpcMatchLfkAtomSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ()) m Q X =>
+    if ((negAndSort >>> 2) &&& 1#64) = 0#64 then
+      cpcMatchLfkAtomSlowSpec (workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ()) m Q X
+    else
+      cpcMatchLfkAtomFastSpec (workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ()) m Q X
+
+@[expose] def cpcJustifyLfkHypSlowSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q _ =>
     ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
       (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
@@ -383,7 +539,7 @@ public section
       let d : DagView := ⟨p, c⟩
       let wl := computeWorkLayout p.header.nNodes.toNat c.header
       let nVars := (nvAndSort &&& 0xFFFFFFFF#64).toNat
-      let arithSort := (nvAndSort >>> 32).toNat
+      let arithSort := ((nvAndSort >>> 32) &&& 1#64).toNat
       let auxOff := c.header.layout.auxOff
       stepPtr = certPtr + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos) ∧
       RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen
@@ -415,6 +571,56 @@ public section
           let vmapTids := auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)
           DagLinHypJustified d premTerms s.header.concl arithSort vmapTids h) →
         Q (r, ()) m'
+
+@[expose] def cpcJustifyLfkHypFastSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q _ =>
+    ∃ (wfMode : WfMode) (in0Ptr in0Len certPtr certLen workLen : BitVec 64)
+      (in0 cert : List UInt8) (p : Prob) (rom : List UInt8) (c : Cert)
+      (allSorts : Array SmtSort) (allSyms : Array (SymKind × FunSig))
+      (allNodes : Array ValidNodeInfo) (stepIdx pos : Nat)
+      (ws : CpcWork) (s : StepRec) (premTerms : List TermId)
+      (vmapOff : Nat) (hypBs : List UInt8) (h : Linarith.LinHyp)
+      (htCap remBytes : Nat) (htWs : List (BitVec 32)) (R_hyp F : Mem 64 → Prop),
+      let d : DagView := ⟨p, c⟩
+      let wl := computeWorkLayout p.header.nNodes.toNat c.header
+      let nVars := (nvAndSort &&& 0xFFFFFFFF#64).toNat
+      let arithSort := ((nvAndSort >>> 32) &&& 1#64).toNat
+      let auxOff := c.header.layout.auxOff
+      stepPtr = certPtr + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos) ∧
+      RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen
+        in0 cert p rom c allSorts allSyms allNodes stepIdx pos ws s premTerms ∧
+      0 < nVars ∧ nVars ≤ 0x04000001 ∧ arithSort ≤ 1 ∧
+      vmapPtr = certPtr + BitVec.ofNat 64 (auxOff + vmapOff) ∧
+      auxOff + vmapOff + 4 * (1 + nVars) ≤ cert.length ∧
+      decodeOneLfkHyp? hypBs = some h ∧
+      LfkFastReadyWf workPtr workLen scratchPtr nVars htCap remBytes htWs ∧
+      ((hypPtr.toNat + hypBs.length < 2 ^ 64 ∧ R_hyp = bytes hypPtr hypBs) ∨
+       (∃ hypOff : Nat,
+          R_hyp = emp ∧
+          hypPtr = certPtr + BitVec.ofNat 64 (auxOff + hypOff) ∧
+          auxOff + hypOff + hypBs.length ≤ cert.length ∧
+          hypBs = (cert.drop (auxOff + hypOff)).take hypBs.length)) ∧
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
+        bytes workPtr ws.state.toBytes ⋆
+        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+        R_hyp ⋆ LfkFastReady scratchPtr nVars htCap remBytes htWs ⋆ F) m ∧
+      ∀ (r : BitVec 64) (m' : Mem 64),
+        (r = 0#64 ∨ r = 1#64) →
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
+          bytes workPtr ws.state.toBytes ⋆
+          array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
+          R_hyp ⋆ LfkFastReady scratchPtr nVars htCap remBytes htWs ⋆ F) m' →
+        (r = 1#64 →
+          let vmapTids := auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)
+          DagLinHypJustified d premTerms s.header.concl arithSort vmapTids h) →
+        Q (r, ()) m'
+
+@[expose] def cpcJustifyLfkHypSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q X =>
+    if ((nvAndSort >>> 33) &&& 1#64) = 0#64 then
+      cpcJustifyLfkHypSlowSpec (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q X
+    else
+      cpcJustifyLfkHypFastSpec (workPtr, stepPtr, vmapPtr, nvAndSort, hypPtr, scratchPtr, ()) m Q X
 
 @[expose] def cpcValidateVmapSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (workPtr, vmapPtr, nVars, startIdx, arithSort, ()) m Q _ =>
