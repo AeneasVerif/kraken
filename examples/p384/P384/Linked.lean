@@ -735,6 +735,24 @@ theorem ecp_nistz384_mul_mont_nohw_inplace_b_spec [WellFormedLayout fullProg]
         (fun ra' R' => hk_q (FieldMulMontNohw.mul_montq_inplace_b_spec _ a b _ ra' R' hlpoly))),
     fullRodata_lpoly
 
+theorem ecp_nistz384_mul_mont_nohw_alias_ab_spec [WellFormedLayout fullProg]
+    (a old : Limbs6) (ra : Int64) (R : DataMem → Prop) :
+    CallSpec fullProg ra
+      (fun t => a.Canonical ∧ t.regs.rsi = t.regs.rdx ∧
+        SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
+      (fun t st => ∃ res : Limbs6,
+        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
+        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
+      "ecp_nistz384_mul_mont_nohw" (mem_labels_of_hasSlice fullSlices.hk_mul_nohw rfl) := by
+  link_ro (callSpec_of_split fullSlices.hk_mul_nohw fullSlices.hk_mul_q rfl
+    fun pre post [WellFormedLayout _] hk_q hmem_q hlpoly _ =>
+      FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_alias_ab_spec _ pre post a old _ ra (roRestLpoly ⋆ R) hmem_q rfl
+        (fun ra' R' => hk_q (FieldMulMontNohw.mul_montq_alias_ab_spec _ a old _ ra' R' hlpoly))),
+    fullRodata_lpoly
+
 theorem ecp_nistz384_mul_mont_nohw_inplace_ab_spec [WellFormedLayout fullProg]
     (a : Limbs6) (ra : Int64) (R : DataMem → Prop) :
     CallSpec fullProg ra
@@ -803,6 +821,24 @@ theorem ecp_nistz384_mul_mont_adx_inplace_b_spec [WellFormedLayout fullProg]
     fun pre post [WellFormedLayout _] hk_x hmem_x hlpoly _ =>
       FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_b_spec _ pre post a b _ ra (roRestLpoly ⋆ R) hmem_x rfl
         (fun ra' R' => hk_x (FieldMulMontADX.mul_montx_inplace_b_spec _ a b _ ra' R' hlpoly))),
+    fullRodata_lpoly
+
+theorem ecp_nistz384_mul_mont_adx_alias_ab_spec [WellFormedLayout fullProg]
+    (a old : Limbs6) (ra : Int64) (R : DataMem → Prop) :
+    CallSpec fullProg ra
+      (fun t => a.Canonical ∧ t.regs.rsi = t.regs.rdx ∧
+        SysV.Call 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec old) ⋆ R) ra t)
+      (fun t st => ∃ res : Limbs6,
+        res.Canonical ∧ res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
+        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        SysV.Ret 112 (fullRodata ⋆ (Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec res) ⋆ R) ra t st)
+      "ecp_nistz384_mul_mont_adx" (mem_labels_of_hasSlice fullSlices.hk_mul_adx rfl) := by
+  link_ro (callSpec_of_split fullSlices.hk_mul_adx fullSlices.hk_mul_x rfl
+    fun pre post [WellFormedLayout _] hk_x hmem_x hlpoly _ =>
+      FieldMulMontADX.ecp_nistz384_mul_mont_adx_alias_ab_spec _ pre post a old _ ra (roRestLpoly ⋆ R) hmem_x rfl
+        (fun ra' R' => hk_x (FieldMulMontADX.mul_montx_alias_ab_spec _ a old _ ra' R' hlpoly))),
     fullRodata_lpoly
 
 theorem ecp_nistz384_mul_mont_adx_inplace_ab_spec [WellFormedLayout fullProg]

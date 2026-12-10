@@ -46,6 +46,7 @@ import P384.Linked
 #print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_spec
 #print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_a_spec
 #print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_b_spec
+#print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_alias_ab_spec
 #print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_ab_spec
 
 #print axioms P384.FieldMulMontNohw.mul_montq_body_core
@@ -53,6 +54,7 @@ import P384.Linked
 #print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_spec
 #print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_a_spec
 #print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_b_spec
+#print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_alias_ab_spec
 #print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_ab_spec
 
 #print axioms P384.FieldSqrMontADX.sqr_montx_body_core
@@ -129,10 +131,12 @@ import P384.Linked
 #print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_a_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_alias_ab_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_ab_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_adx_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_a_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_adx_alias_ab_spec
 #print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_ab_spec
 #print axioms P384.Linked.ecp_nistz384_sqr_mont_nohw_spec
 #print axioms P384.Linked.ecp_nistz384_sqr_mont_nohw_inplace_spec

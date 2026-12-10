@@ -524,6 +524,26 @@ theorem mul_montx_inplace_b_spec (L : Labels) [WellFormedLayout AsmB.mul_montx]
     fun _ _ => by ecancel, fun _ _ => by ecancel, fun _ _ => by rw [← heq]; ecancel,
     fun _ _ => by ecancel, fun _ _ _ => by ecancel⟩
 
+theorem mul_montx_alias_ab_spec (L : Labels) [WellFormedLayout AsmB.mul_montx]
+    (a old : Limbs6) (lpoly ra : Int64) (R : DataMem → Prop)
+    (hlpoly : L.label? ".Lpoly" = some lpoly) :
+    CallSpec AsmB.mul_montx ra
+      (fun t => a.Canonical ∧ t.regs.rsi = t.regs.rbp ∧
+        InternalCC.CallMul .rdx a.l0
+          (LpolyAt lpoly.toBitVec ⋆ Limbs6At t.regs.rsi.toBitVec a ⋆
+            Limbs6At t.regs.rdi.toBitVec old ⋆ R) ra t)
+      (fun t st => ∃ res : Limbs6,
+        res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
+        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        InternalCC.RetAdd res
+          (Owned 48 (t.regs.rsp.toBitVec + 8#64) ⋆ LpolyAt lpoly.toBitVec ⋆
+            Limbs6At t.regs.rsi.toBitVec a ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "__ecp_nistz384_mul_montx" (L := L) := by
+  refine mul_montx_call_spec (old := old) hlpoly fun _ ⟨ha, heq, hcall⟩ => ?_
+  exact ⟨ha, ha, _, _, _, _, _, hcall,
+    fun _ _ => by ecancel, fun _ _ => by ecancel, fun _ _ => by rw [← heq]; ecancel,
+    fun _ _ => by ecancel, fun _ _ _ => by ecancel⟩
+
 theorem mul_montx_inplace_ab_spec (L : Labels) [WellFormedLayout AsmB.mul_montx]
     (a : Limbs6) (lpoly ra : Int64) (R : DataMem → Prop)
     (hlpoly : L.label? ".Lpoly" = some lpoly) :
@@ -791,6 +811,45 @@ theorem ecp_nistz384_mul_mont_adx_inplace_b_spec (L : Labels) (pre post : Progra
         (fun st ⟨hpc, res, hfp, hfm, hcan, hrl, hrsp, hsaved, hm'⟩ =>
           ⟨hpc, res, hfp, hfm, hcan, hrl, hrsp, hsaved, by rw [hdi, hsi] at hm'; ecancel⟩)
         (hcallee ra' (R ⋆ R') s ⟨ha, hb, by rw [hdi, hbp, heq], hrdx, by rw [hdi, hsi]; ecancel⟩))
+    hdf hmem (fun _ _ => by rw [← heq]; ecancel)
+
+theorem ecp_nistz384_mul_mont_adx_alias_ab_spec (L : Labels) (pre post : Program)
+    [WellFormedLayout ((pre ++ AsmB.mul_mont_adx) ++ post)]
+    (a old : Limbs6) (lpoly ra : Int64) (R : DataMem → Prop)
+    (hcallee_mem : "__ecp_nistz384_mul_montx" ∈ Kraken.Program.labels ((pre ++ AsmB.mul_mont_adx) ++ post))
+    (hcallee_lbl : L.label? "__ecp_nistz384_mul_montx" =
+      ((pre ++ AsmB.mul_mont_adx) ++ post).toExecutable.labels.label? "__ecp_nistz384_mul_montx")
+    (hcallee : ∀ (ra' : Int64) (R' : DataMem → Prop),
+      CallSpec ((pre ++ AsmB.mul_mont_adx) ++ post) ra'
+        (fun t => a.Canonical ∧ t.regs.rsi = t.regs.rbp ∧
+          InternalCC.CallMul .rdx a.l0
+            (LpolyAt lpoly.toBitVec ⋆ Limbs6At t.regs.rsi.toBitVec a ⋆
+              Limbs6At t.regs.rdi.toBitVec old ⋆ R') ra' t)
+        (fun t st => ∃ res : Limbs6,
+          res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
+          res.toFpMont = a.toFpMont * a.toFpMont ∧
+          InternalCC.RetAdd res
+            (Owned 48 (t.regs.rsp.toBitVec + 8#64) ⋆ LpolyAt lpoly.toBitVec ⋆
+              Limbs6At t.regs.rsi.toBitVec a ⋆ Limbs6At t.regs.rdi.toBitVec res ⋆ R') ra' t st)
+        "__ecp_nistz384_mul_montx" hcallee_mem L) :
+    CallSpec ((pre ++ AsmB.mul_mont_adx) ++ post) ra
+      (fun t => a.Canonical ∧ t.regs.rsi = t.regs.rdx ∧
+        SysV.Call 112 (LpolyAt lpoly.toBitVec ⋆ Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec old ⋆ R) ra t)
+      (fun t st => ∃ res : Limbs6,
+        res.Canonical ∧
+        res.toFp = a.toFp * a.toFp * (R_inv_p : Fp) ∧
+        res.toFpMont = a.toFpMont * a.toFpMont ∧
+        SysV.Ret 112 (LpolyAt lpoly.toBitVec ⋆ Limbs6At t.regs.rsi.toBitVec a ⋆
+          Limbs6At t.regs.rdi.toBitVec res ⋆ R) ra t st)
+      "ecp_nistz384_mul_mont_adx" (mul_mont_adx_mem_labels pre post) L := by
+  rintro t ⟨ha, heq, -, hdf, hmem⟩
+  exact mul_mont_adx_core (R_b := _) hcallee_mem hcallee_lbl
+    (fun ra' R' s ⟨hdi, hsi, hbp, hrdx, hm⟩ =>
+      eventually_weaken _ _ _ _
+        (fun st ⟨hpc, res, hfp, hfm, hcan, hrl, hrsp, hsaved, hm'⟩ =>
+          ⟨hpc, res, hfp, hfm, hcan, hrl, hrsp, hsaved, by rw [hdi, hsi] at hm'; ecancel⟩)
+        (hcallee ra' (R ⋆ R') s ⟨ha, by rw [hsi, hbp, heq], hrdx, by rw [hdi, hsi]; ecancel⟩))
     hdf hmem (fun _ _ => by rw [← heq]; ecancel)
 
 theorem ecp_nistz384_mul_mont_adx_inplace_ab_spec (L : Labels) (pre post : Program)
