@@ -393,6 +393,7 @@ public import LeanQbe.T.Native.ByteSemCommon
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.Native.CtMem
 public import LeanQbe.T.Native.CtTrace
+public import LeanQbe.T.Native.EffectsSem
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.ExecConfigElab
 public import LeanQbe.T.Native.Image

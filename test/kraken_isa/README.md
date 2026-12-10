@@ -4,7 +4,7 @@ Differential validation of Kraken's x86-64 and AArch64 semantics, printer, and p
 
 ## Directory Layout
 
-- `run.sh` — top-level entry point (`tier1 x64 | tier1 arm64 | tier2 | diff-fuzz | all`), auto-provisioning `krakenrunner_{x64,aarch64}` via `IsaDiffFuzzRunner{X64,Arm64}` when absent, managing `/tmp/kisa.*` temp directories and bounded timeouts.
+- `run.sh` — top-level entry point (`tier1 x64 | tier1 arm64 | tier2 | diff-fuzz | all`), building `krakenrunner_{x64,aarch64}` when absent, managing `/tmp/kisa.*` temp directories and bounded timeouts.
 - `common.py` — binary root resolution (`ROOT` or fallback `KISA_BIN_ROOT`), crosstool LLVM tool discovery, `cwd=BIN_ROOT` canary check, `asm_tests`/`fuzz` loader, and chunked parallel Kraken/hardware runners.
 - `harvest.py` — emits every `leanqbe` / `leanqbe-arm64` `--list` program into `$OUT`, deduplicates straight-line vs control-flow lines, and abstracts instruction shapes.
 - `vectors.py` — seeded boundary/dirty-upper/bitcnt/safe-div/flag-state generators.
