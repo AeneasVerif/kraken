@@ -27,7 +27,16 @@ from typing import Any, Iterable
 
 sys.dont_write_bytecode = True
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+PERF_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = PERF_DIR.parents[1]
+if str(PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(PERF_DIR))
+
+from _lockstep_common import (  # noqa: E402
+    c_fnv1a_64_helpers,
+    diff_record_fields,
+    parse_kv_trace_line,
+)
 DEFAULT_WORK_DIR = pathlib.Path("/tmp/kis2_diff")
 DEFAULT_WORK_BYTES = 512 * 1024 * 1024
 DEFAULT_FUEL = 10**15
@@ -76,7 +85,8 @@ SCALAR_COMPARE_KEYS: tuple[str, ...] = (
 )
 
 
-KIS2_COMMON_C_SNIPPET = r"""
+KIS2_COMMON_C_SNIPPET = (
+    r"""
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -92,19 +102,9 @@ static uint64_t kis2_dump_seq_a = ~0ULL;
 static uint64_t kis2_dump_seq_b = ~0ULL;
 static FILE *kis2_dump_fp = NULL;
 
-static inline uint64_t kis2_fnv_init(void) {
-  return 14695981039346656037ULL;
-}
-
-static inline uint64_t kis2_fnv_u64(uint64_t h, uint64_t v) {
-  for (int b = 0; b < 8; b++) {
-    h ^= (v & 0xFFULL);
-    h *= 1099511628211ULL;
-    v >>= 8;
-  }
-  return h;
-}
-
+"""
+    + c_fnv1a_64_helpers("kis2", include_bytes_str=False)
+    + r"""
 static void kis2_ensure_init(void) {
   if (kis2_inited) return;
   kis2_inited = 1;
@@ -159,6 +159,7 @@ static inline void kis2_maybe_stop_after(uint64_t seq) {
   }
 }
 """
+)
 
 
 KIS2_C0_HEADER = (
@@ -1278,36 +1279,17 @@ INT_TRACE_FIELDS = {
 
 
 def parse_trace_line(line: str) -> dict[str, Any] | None:
-    s = line.strip()
-    if not s.startswith("KIS2\t"):
-        return None
-    rec: dict[str, Any] = {}
-    for tok in s.split("\t")[1:]:
-        if "=" not in tok:
-            continue
-        k, v = tok.split("=", 1)
-        if k in INT_TRACE_FIELDS:
-            rec[k] = int(v)
-        else:
-            rec[k] = v
-    return rec
+    """Parse one `KIS2\\t...` trace line into a typed dictionary; ignore non-trace lines."""
+    return parse_kv_trace_line(line, prefix="KIS2\t", int_fields=INT_TRACE_FIELDS)
 
 
 def compare_trace_records(c1: dict[str, Any], c0: dict[str, Any]) -> list[dict[str, Any]]:
     """Return ordered list of field mismatches between one C1 and one C0 trace record."""
-    diffs: list[dict[str, Any]] = []
     if c1.get("ev") == "SOLVE_END" and c0.get("ev") == "SOLVE_END":
-        for k in ("ev", "res", "cfl", "ticks"):
-            if c1.get(k) != c0.get(k):
-                diffs.append({"field": k, "c1": c1.get(k), "c0": c0.get(k)})
-        return diffs
-    for k in SCALAR_COMPARE_KEYS:
-        if c1.get(k) != c0.get(k):
-            diffs.append({"field": k, "c1": c1.get(k), "c0": c0.get(k)})
+        return diff_record_fields(c1, c0, ("ev", "res", "cfl", "ticks"), "c1", "c0")
+    diffs = diff_record_fields(c1, c0, SCALAR_COMPARE_KEYS, "c1", "c0")
     if c1.get("hashed") == 1 and c0.get("hashed") == 1:
-        for hk in HASH_KEYS:
-            if c1.get(hk) != c0.get(hk):
-                diffs.append({"field": hk, "c1": c1.get(hk), "c0": c0.get(hk)})
+        diffs.extend(diff_record_fields(c1, c0, HASH_KEYS, "c1", "c0"))
     return diffs
 
 

@@ -248,6 +248,38 @@ class TestLeanLexerUnit(unittest.TestCase):
             self.assertIn("sorry", cleaned)
             self.assertNotIn("hidden", cleaned)
 
+    def test_r54_p1_1_trace_line_comment_expose_holes_and_controls(self) -> None:
+        cases = [
+            ("trace_paren_cmt", 'trace[ -- (\n foo] "{let _ := "x"; sorry}"', "sorry"),
+            ("trace_rbrack_cmt", 'trace[foo -- ]\n ] "{let _ := "x"; sorry}"', "sorry"),
+            ("macro_trace_cmt", 'Macro.trace[ -- (\n foo] "{let _ := "x"; native_decide}"', "native_decide"),
+            ("trace_goal_cmt", 'trace_goal[ -- (\n foo] "{let _ := "x"; sorry}"', "sorry"),
+            ("mixed_cmts_in_trace", 'trace[foo /- ( -- -/ -- ]\n /- [ -/ bar] "{let _ := "x"; sorry}"', "sorry"),
+            ("guill_dash_then_cmt", 'trace[«foo--bar» -- (\n baz] "{let _ := "x"; sorry}"', "sorry"),
+            ("cmt_with_rguill", 'trace[foo -- »\n bar] "{let _ := "x"; sorry}"', "sorry"),
+            ("nested_in_s_interp", 's!"{trace[foo -- (\n bar] "{let _ := "x"; sorry}"}"', "sorry"),
+            ("cmt_then_line_with_open", 'trace[foo -- /-\n bar -/ ] "{let _ := "x"; sorry}"', "sorry"),
+        ]
+        for label, expr, expected_tok in cases:
+            with self.subTest(label=label):
+                cleaned, err = lx.strip_lean_code_checked(f"def t := {expr}\n")
+                self.assertIsNone(err, (label, cleaned))
+                self.assertIn(expected_tok, cleaned, (label, cleaned))
+
+        controls = (
+            'def a := trace[ -- (\n ] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def b := foo.trace[ -- (\n bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def c := trace /- c -/[ -- (\n bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def d := trace -- (\n[bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def e := -- trace[\narr[0] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def f := trace[ -- (\n "foo"] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+        )
+        for ctrl in controls:
+            cleaned, err = lx.strip_lean_code_checked(ctrl)
+            self.assertIsNone(err, (ctrl, cleaned))
+            self.assertIn("sorry", cleaned, (ctrl, cleaned))
+            self.assertNotIn("hidden", cleaned, (ctrl, cleaned))
+
 
 class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
     """Covers lexer/interpolatedStr/`decide` bans, R53 P1-1 across all 4 static guards, and polyfill allowlists."""
@@ -301,6 +333,7 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
             ("thr_idx_bang", 'def f arr := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n'),
             ("thr_anon", 'def f a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorry}"\n'),
             ("thr_long_trace", f'def f := trace[{long_tag}] "hi {{let _ := "a"; sorry}}"\n'),
+            ("thr_trace_lcmt", 'def f := trace[ -- (\n foo] "{let _ := "x"; sorry}"\n'),
             ("unclosed_str", 'def s := "unclosed\n'),
         ]
         res_bad = self._repo.run(
@@ -331,15 +364,9 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
-    def test_r53_p1_1_caught_across_all_four_static_guards(self) -> None:
-        long_tag = "Meta.Elab." + ("t" * 135)
-        r53_payloads = {
-            "ProjRaw": 'def e (f : Nat → Syntax) x := throwErrorAt (f x).raw "hi {let _ := "a"; sorry}"\n',
-            "IdxBang": 'def e (arr : Array Syntax) := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n',
-            "AnonCtor": 'def e a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorryAx False false}"\n',
-            "TwoArgProj": 'def e (f : Nat → Syntax) x := throwNamedErrorAt (f x).raw `id "hi {let _ := "a"; sorry}"\n',
-            "LongTrace": f'def e := trace[{long_tag}] "hi {{let _ := "a"; by decide +native}}"\n',
-        }
+    def _assert_caught_across_all_four_static_guards(
+        self, prefix: str, payloads: dict[str, str]
+    ) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             shutil.copy2(SCRIPTS_DIR / "_lean_lexer.py", _write_files(root, {"scripts/_x": ""}) / "scripts" / "_lean_lexer.py")
@@ -356,10 +383,10 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                     "attest/LeanQbeAttest.lean": _attest_hook(),
                 },
             )
-            for name, body in r53_payloads.items():
-                t0_rel = f"LeanQbe/T/R53_{name}.lean"
-                claims_rel = f"LeanQbe/Claims/Core/R53_{name}.lean"
-                att_rel = f"attest/Test/R53_{name}.lean"
+            for name, body in payloads.items():
+                t0_rel = f"LeanQbe/T/{prefix}_{name}.lean"
+                claims_rel = f"LeanQbe/Claims/Core/{prefix}_{name}.lean"
+                att_rel = f"attest/Test/{prefix}_{name}.lean"
                 _write_files(
                     root,
                     {
@@ -389,10 +416,10 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
             )
             self.assertNotEqual(nat_res.returncode, 0, nat_res.stdout + nat_res.stderr)
 
-            for name, body in r53_payloads.items():
-                t0_rel = f"LeanQbe/T/R53_{name}.lean"
-                claims_rel = f"LeanQbe/Claims/Core/R53_{name}.lean"
-                att_rel = f"attest/Test/R53_{name}.lean"
+            for name, body in payloads.items():
+                t0_rel = f"LeanQbe/T/{prefix}_{name}.lean"
+                claims_rel = f"LeanQbe/Claims/Core/{prefix}_{name}.lean"
+                att_rel = f"attest/Test/{prefix}_{name}.lean"
                 with self.subTest(guard="lean_imports", case=name):
                     rep = li.audit_lean_source(t0_rel, f"module\n{body}")
                     self.assertTrue(rep["banned_hits"])
@@ -407,6 +434,26 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                     )
                 with self.subTest(guard="native_check_static", case=name):
                     self.assertIn(f"{att_rel}:", nat_res.stderr)
+
+    def test_r53_p1_1_caught_across_all_four_static_guards(self) -> None:
+        long_tag = "Meta.Elab." + ("t" * 135)
+        r53_payloads = {
+            "ProjRaw": 'def e (f : Nat → Syntax) x := throwErrorAt (f x).raw "hi {let _ := "a"; sorry}"\n',
+            "IdxBang": 'def e (arr : Array Syntax) := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n',
+            "AnonCtor": 'def e a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorryAx False false}"\n',
+            "TwoArgProj": 'def e (f : Nat → Syntax) x := throwNamedErrorAt (f x).raw `id "hi {let _ := "a"; sorry}"\n',
+            "LongTrace": f'def e := trace[{long_tag}] "hi {{let _ := "a"; by decide +native}}"\n',
+        }
+        self._assert_caught_across_all_four_static_guards("R53", r53_payloads)
+
+    def test_r54_p1_1_caught_across_all_four_static_guards(self) -> None:
+        r54_payloads = {
+            "TraceLineCmt": 'def e := trace[ -- (\n foo] "{let _ := "x"; sorry}"\n',
+            "TraceRbrackCmt": 'def e := trace[foo -- ]\n ] "{let _ := "x"; by native_decide}"\n',
+            "MacroTraceLineCmt": 'def e := Macro.trace[ -- (\n foo] "{let _ := "x"; sorryAx False false}"\n',
+            "TraceGoalLineCmt": 'def e := trace_goal[ -- (\n foo] "{let _ := "x"; by decide +native}"\n',
+        }
+        self._assert_caught_across_all_four_static_guards("R54", r54_payloads)
 
     def test_allowlisted_extern_c_inline_passes_and_rejects_banned_constructs(self) -> None:
         rep = li.audit_lean_source(self._POLYFILL_REL, self._GOOD_POLYFILL_SRC)

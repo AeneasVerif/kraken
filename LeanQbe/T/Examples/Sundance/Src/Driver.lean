@@ -2224,6 +2224,7 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
     if ((tmask & THEORY_LIA) != 0u && (tmask & THEORY_DT) == 0u &&
         (rc == 0ULL || (rc == 10ULL && drv_rd32(scpr_buf, 0ULL) == SCPR_MAGIC_U32 &&
+          32ULL + static_cast<u64>(drv_rd32(scpr_buf, 12ULL)) <= scpr_cap &&
           static_cast<u64>(drv_rd32(scpr_buf, 16ULL)) +
             static_cast<u64>(drv_rd32(scpr_buf, 20ULL)) <= scpr_cap &&
           sundance_validate_model_bytes(scpr_buf + 32ULL, drv_rd32(scpr_buf, 12ULL),
