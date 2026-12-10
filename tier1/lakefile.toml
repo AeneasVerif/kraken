@@ -50,9 +50,19 @@ roots = ["Tier1.Host"]
 name = "Tier1HostX64"
 roots = ["Tier1.Host.X64", "Tier1.Host.SundanceX64"]
 
+# Opt-in x86-64 native realization of the `CheckCoreExt` checker used by `by sundance`.
+[[lean_lib]]
+name = "Tier1HostCheckCoreExtX64"
+roots = ["Tier1.Host.CheckCoreExtX64"]
+
 [[lean_lib]]
 name = "Tier1HostArm64"
 roots = ["Tier1.Host.Arm64", "Tier1.Host.SundanceArm64"]
+
+# Opt-in AArch64 native realization of the `CheckCoreExt` checker used by `by sundance`.
+[[lean_lib]]
+name = "Tier1HostCheckCoreExtArm64"
+roots = ["Tier1.Host.CheckCoreExtArm64"]
 
 [[lean_lib]]
 name = "Tier1HostOracleX64"
@@ -114,6 +124,7 @@ roots = [
   "SundanceTactic.Checker",
   "SundanceTactic.Datatypes",
   "SundanceTactic.Derive",
+  "SundanceTactic.IteLemmas",
   "SundanceTactic.Model",
   "SundanceTactic.Preprocess",
   "SundanceTactic.Reify",
@@ -125,6 +136,12 @@ roots = [
 name = "SundanceTacticTest"
 srcDir = "Test"
 globs = ["SundanceTacticTest.+"]
+
+# Opt-in `by sundance` tests on the native x86-64 checker (builds `Tier1HostCheckCoreExtX64`).
+[[lean_lib]]
+name = "SundanceTacticNativeTest"
+srcDir = "Test"
+globs = ["SundanceTacticNativeTest.+"]
 
 # Arch-free Tier-1 native execution showcases (`Tier1.Host.None` -> `.interp` + shared tactics).
 [[lean_lib]]

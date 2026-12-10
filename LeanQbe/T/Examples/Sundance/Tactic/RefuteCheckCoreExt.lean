@@ -127,9 +127,14 @@ theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UI
   | .intPos | .intNeg | .bvLit => true
   | _ => false
 
+/-- Pooled `NodeOp`s emitted by `encode g` (`ArityCode.pooled`). -/
+@[expose] def isTacticPooledOp : NodeOp → Bool
+  | .ite => true
+  | _ => false
+
 /-- Node-level structural invariant for every node emitted by `encode g`. -/
 @[expose] def TacticNodeOk (r : NodeRec) : Prop :=
-  r.ar ≠ .pooled ∧
+  (r.ar = .pooled → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticPooledOp op = true) ∧
   (r.ar = .symApp → NodeOp.ofUInt16? r.op = some .symApp ∧ 2 ≤ r.a1.toNat) ∧
   (r.ar = .inline1 → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticUnaryOp op = true) ∧
   (r.ar = .inline2 → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticBinaryOp op = true) ∧
@@ -188,6 +193,12 @@ private theorem tacticNodeOk_inline2 {op : NodeOp} (hop : isTacticBinaryOp op = 
   intro _
   exact ⟨op, by simp [mkNodeRec, NodeOp.ofUInt16?_toUInt16], hop⟩
 
+private theorem tacticNodeOk_ite (a0 : Nat) (s : Srt) (nU : Nat) (bvs : List Nat) :
+    TacticNodeOk (mkNodeRec .ite .pooled a0 3 s nU bvs) := by
+  refine ⟨fun _ => ⟨.ite, ?_, rfl⟩, by simp [mkNodeRec], by simp [mkNodeRec],
+    by simp [mkNodeRec], by simp [mkNodeRec]⟩
+  simp [mkNodeRec, NodeOp.ofUInt16?_toUInt16]
+
 private theorem encState_push_wf {st st' : EncState} {r : NodeRec}
     (h : st.push r = some st') (hwf : EncStateWf st) (hr : TacticNodeOk r) :
     EncStateWf st' := by
@@ -243,6 +254,14 @@ private theorem encState_pushApp_wf {st st' : EncState} {m : Nat} {ids : List Na
   · rename_i hlt
     have h32 : ids.length + 1 < 2 ^ 32 := by unfold sizeBound at hlt; omega
     exact encState_push_wf h hwf (tacticNodeOk_symApp _ (ids.length + 1) (by omega) h32 s _ _)
+  · cases h
+
+private theorem encState_pushPooled_ite_wf {st st' : EncState} {ids : List Nat} {s : Srt}
+    (hwf : EncStateWf st) (h3 : ids.length = 3) (h : st.pushPooled .ite ids s = some st') :
+    EncStateWf st' := by
+  cases st; simp only [EncState.pushPooled, withNat_eq] at h
+  split at h
+  · rw [h3] at h; exact encState_push_wf h hwf (tacticNodeOk_ite _ s _ _)
   · cases h
 
 private theorem encState_addFuns_wf :
@@ -345,6 +364,11 @@ private theorem encNode_wf {g : Goal} {L k : Nat} {st st' : EncState} {nd : Node
   | bvudiv _ _ _ | bvurem _ _ _ | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _
   | bvshl _ _ _ | bvlshr _ _ _ | bvashr _ _ _ => exact encBvBin_wf rfl hwf h
   | bvult _ _ _ | bvule _ _ _ | bvslt _ _ _ | bvsle _ _ _ => exact encBvCmp_wf rfl hwf h
+  | ite _ _ _ _ =>
+    simp only [encNode] at h
+    split at h
+    · exact encState_pushPooled_ite_wf hwf rfl h
+    · cases h
 
 private theorem encNodes_wf :
     ∀ {g : Goal} {L k n : Nat} {ns : List Node} {st st' : EncState},
@@ -389,6 +413,13 @@ private theorem encState_cfg_pushBvLit {st st' : EncState} {w val : Nat}
 private theorem encState_cfg_pushApp {st st' : EncState} {m : Nat} {ids : List Nat}
     {s : Srt} (h : st.pushApp m ids s = some st') : st'.nU = st.nU ∧ st'.bvs = st.bvs := by
   cases st; simp only [EncState.pushApp, withNat_eq] at h
+  split at h
+  · simpa using encState_cfg_push h
+  · cases h
+
+private theorem encState_cfg_pushPooled {st st' : EncState} {op : NodeOp} {ids : List Nat}
+    {s : Srt} (h : st.pushPooled op ids s = some st') : st'.nU = st.nU ∧ st'.bvs = st.bvs := by
+  cases st; simp only [EncState.pushPooled, withNat_eq] at h
   split at h
   · simpa using encState_cfg_push h
   · cases h
@@ -484,6 +515,11 @@ private theorem encNode_cfg {g : Goal} {L k : Nat} {st st' : EncState} {nd : Nod
     simp only [encNode, encBvCmp, EncState.push2] at h
     split at h
     · exact encState_cfg_push h
+    · cases h
+  | ite _ _ _ _ =>
+    simp only [encNode] at h
+    split at h
+    · exact encState_cfg_pushPooled h
     · cases h
 
 private theorem encNodes_cfg :
@@ -1045,6 +1081,30 @@ private theorem poolSymInv_pushApp {st st' : EncState} {m : Nat} {ids : List Nat
     exact poolSymInv_push hpa hst'
   · cases hpa
 
+private theorem poolSymInv_pushPooled {st st' : EncState} {op : NodeOp} {ids : List Nat}
+    {s : Srt} (hp : PoolSymInv st) (hpa : st.pushPooled op ids s = some st') :
+    PoolSymInv st' := by
+  cases st with | mk sy nsy ns nn po np li nl nU bvs mls mi =>
+  simp only [EncState.pushPooled, withNat_eq] at hpa
+  split at hpa
+  · let po' := ids.foldl (fun po i => UInt32.ofNat i :: po) po
+    have hrev : po'.reverse = po.reverse ++ ids.map UInt32.ofNat := by
+      dsimp only [po']; rw [foldl_cons_reverse]
+    have hpfx : (EncState.mk sy nsy ns nn po np li nl nU bvs mls mi).pool.toList <+:
+        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.toList := by
+      simp only [EncState.pool, List.toList_toArray, hrev]
+      exact List.prefix_append _ _
+    have hnp' : np + ids.length =
+        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.size := by
+      have hnp0 := hp.1
+      simp only [EncState.pool, List.size_toArray] at hnp0 ⊢
+      rw [hrev, List.length_append, List.length_map, ← hnp0]
+    have hst' := poolSymInv_mono
+      (st' := EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi)
+      hp rfl rfl rfl hpfx hnp'
+    exact poolSymInv_push hpa hst'
+  · cases hpa
+
 private theorem poolSymInv_addSym {st st' : EncState} {src : SymSrc} {sig : FnSig}
     (hp : PoolSymInv st) (hdecl : FnSig.DeclOk st.nU st.bvs sig) (ht : BvTabOk st.nU st.bvs)
     (ha : st.addSym src sig = some st') : PoolSymInv st' := by
@@ -1200,6 +1260,11 @@ private theorem poolSymInv_encNode {g : Goal} {L k : Nat} {st st' : EncState} {n
     simp only [encNode, encBvCmp, EncState.push2] at he
     split at he
     · exact poolSymInv_push he hp
+    · cases he
+  | ite _ _ _ _ =>
+    simp only [encNode] at he
+    split at he
+    · exact poolSymInv_pushPooled hp he
     · cases he
 
 private theorem poolSymInv_encNodes {g : Goal} :
@@ -1510,6 +1575,79 @@ private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
     dsimp only [castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
 
+private theorem evalPooledOp_ite_some {sig : Sig} {dag : DagTable} {M : Model sig}
+    {rs : SmtSort} {ids : List Nat} {vals : List (Option (DynVal M.R M.U M.D))}
+    {dv : DynVal M.R M.U M.D} (h : evalPooledOp dag M .ite rs ids vals = some dv) :
+    ∃ (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ),
+      vals = [some ⟨.bool, c⟩, some ⟨σ, t⟩, some ⟨σ, e⟩] ∧ dv = ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  rcases vals with _ | ⟨_ | ⟨σc, c⟩, _ | ⟨_ | ⟨σ₁, t⟩, _ | ⟨_ | ⟨σ₂, e⟩, _ | ⟨_, _⟩⟩⟩⟩ <;>
+    try (simp [evalPooledOp] at h; done)
+  cases σc <;> try (simp [evalPooledOp] at h; done)
+  by_cases hσ : σ₁ = σ₂
+  · subst hσ
+    simp only [evalPooledOp, ↓reduceDIte, Option.some.injEq] at h
+    exact ⟨c, σ₁, t, e, rfl, h.symm⟩
+  · simp [evalPooledOp, hσ] at h
+
+private theorem evalDagPureOp?_ite {sig : Sig} (d : DagView) (M : Model sig) (declSort : SmtSort)
+    (children : List Nat) (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ) :
+    evalDagPureOp? d M .ite declSort children [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] =
+      some ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+  simp [castDynVal?, bind, Option.bind]
+
+/-- The pooled children of a node evaluate in the checker as in `evalDagNode`, when every child
+evaluates in `evalDagNode` (`f`) and the checker (`g`) agrees with it below `i`. -/
+private theorem poolChildren_bridge {R : Type} {U D : Nat → Type} {i : Nat}
+    (pp qp xp : Array UInt32) (hxp : qp = pp ++ xp)
+    (f g : Nat → Option (DynVal R U D))
+    (hfg : ∀ m < i, ∀ v, f m = some v → g m = some v) :
+    ∀ (off cnt : Nat), off + cnt ≤ pp.size →
+      (∀ x ∈ ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none), x.isSome = true) →
+      ∃ (bArgs : List { c : Nat // c < i }) (dvs : List (DynVal R U D)),
+        extractBoundedPoolChildren? qp i off cnt = some bArgs ∧
+        evalBoundedList? (fun y _ => g y) bArgs = some dvs ∧
+        ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none) = dvs.map Option.some := by
+  intro off cnt
+  induction cnt generalizing off with
+  | zero =>
+    intro _ _
+    exact ⟨[], [], rfl, rfl, by
+      have he : pp.extract off (off + 0) = #[] := Array.extract_eq_empty_iff.mpr (by omega)
+      rw [he]; rfl⟩
+  | succ cnt ihc =>
+    intro hle hall
+    have hOffLt : off < pp.size := by omega
+    have hOffLtQ : off < qp.size := by rw [hxp, Array.size_append]; omega
+    have hExtSplit : (pp.extract off (off + (cnt + 1))).toList =
+        pp[off] :: (pp.extract (off + 1) (off + 1 + cnt)).toList := by
+      rw [Array.toList_extract, Array.toList_extract]
+      simp only [List.extract_eq_take_drop, show off + (cnt + 1) - off = cnt + 1 by omega,
+        show off + 1 + cnt - (off + 1) = cnt by omega]
+      rw [List.drop_eq_getElem_cons (by simpa using hOffLt), List.take_succ_cons]
+      rfl
+    rw [hExtSplit, List.map_cons] at hall ⊢
+    have hhead := hall _ List.mem_cons_self
+    have hcidLt : pp[off].toNat < i := by
+      by_cases hlt : pp[off].toNat < i
+      · exact hlt
+      · simp [hlt] at hhead
+    simp only [hcidLt, ↓reduceDIte] at hhead ⊢
+    cases hv0 : f pp[off].toNat with
+    | none => rw [hv0] at hhead; cases hhead
+    | some v0 =>
+      have hih0 := hfg pp[off].toNat hcidLt v0 hv0
+      obtain ⟨bRest, dvsRest, hExtR, hEvR, hMapR⟩ :=
+        ihc (off + 1) (by omega) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      have hqGet : qp[off] = pp[off] := by
+        simp [hxp, Array.getElem_append_left hOffLt]
+      refine ⟨⟨qp[off].toNat, hqGet ▸ hcidLt⟩ :: bRest, v0 :: dvsRest, ?_, ?_, ?_⟩
+      · simp [extractBoundedPoolChildren?, hOffLtQ, hqGet, hcidLt, hExtR]
+      · simp only [evalBoundedList?, hqGet, hih0, hEvR, bind, Option.bind]
+      · exact congrArg (List.cons (some v0)) hMapR
+
 private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs ds : List Nat}
     {p q : SundanceProb} (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
     (hSig : q.toProb.sigExt = probToSig p) (M : Model (probToSig p)) :
@@ -1666,7 +1804,42 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs ds : List Nat}
             rw [hwf.sorts] at hsort; simp [hsort]
           simp only [bind, Option.bind, hnd, hop, hdeclSort, hd_pool i hi, hd_lits i hi]
           cases har : r.ar with
-          | pooled => exact absurd har hrWf.1
+          | pooled =>
+            rw [har] at hev; dsimp only at hev ⊢
+            obtain ⟨op', hop', hPooled⟩ := hrWf.1 har
+            rw [hop] at hop'; cases hop'
+            have hpoolDag : (probToDag p).pool = p.pool := rfl
+            rw [hpoolDag] at hev
+            cases op with
+            | ite =>
+              split at hev
+              · rename_i hPoolOk
+                dsimp only at hev
+                obtain ⟨c, σ, t, e, hvals, rfl⟩ := evalPooledOp_ite_some hev
+                obtain ⟨bArgs, dvs, hExtB, hEvB, hMapB⟩ :=
+                  poolChildren_bridge p.pool q.pool xp hxp
+                    (fun m => evalDagNode (probToDag p) M (defaultVarEnv M) m)
+                    (fun m => d.evalNodeExt? (d.liftModelExt Mq) m VarEnv.empty)
+                    (fun m hm v hv => ih m hm (by omega) v hv) r.a0.toNat r.a1.toNat hPoolOk
+                    (by rw [hvals]; simp)
+                rw [hvals] at hMapB
+                have hdvs : dvs = [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := by
+                  rcases dvs with _ | ⟨d0, _ | ⟨d1, _ | ⟨d2, _ | _⟩⟩⟩ <;> simp at hMapB
+                  obtain ⟨rfl, rfl, rfl⟩ := hMapB; rfl
+                subst hdvs
+                have hne1 : (NodeOp.ite == NodeOp.dtUpdater) = false := by decide
+                have hne2 :
+                    (NodeOp.ite == NodeOp.forallOp || NodeOp.ite == NodeOp.existsOp) = false := by
+                  decide
+                simp only [hne1, hne2, Bool.false_eq_true, ↓reduceIte, hExtB]
+                have hEvB' : evalBoundedList?
+                    (fun y _ => d.evalNodeExt? (d.liftModelExt Mq) y VarEnv.empty) bArgs =
+                    some [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := hEvB
+                rw [hEvB']
+                exact evalDagPureOp?_ite d (d.liftModelExt Mq) resSort (bArgs.map Subtype.val)
+                  c σ t e
+              · cases hev
+            | _ => simp [isTacticPooledOp] at hPooled
           | inline0 =>
             rw [har] at hev; dsimp only at hev
             cases op with

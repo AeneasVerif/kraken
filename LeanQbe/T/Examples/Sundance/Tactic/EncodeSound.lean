@@ -656,6 +656,34 @@ theorem ev_symApp {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel
   have := hids x hx
   simp [toNat_ofNat32 (show x < 2 ^ 32 by omega), this]
 
+/-- Unfolding of `evalDagNode` on a pooled `ite` node with pool segment `[p, a, b]`. -/
+theorem ev_ite {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F dts))
+    {k off p a b : Nat} {s : Srt}
+    (hk : F.nodes[k]? = some (mkNodeRec .ite .pooled off 3 s F.nU F.bvs))
+    (hseg : Seg F.pool off [UInt32.ofNat p, UInt32.ofNat a, UInt32.ofNat b])
+    (hp : p < k) (ha : a < k) (hb : b < k) (hs : Srt.DeclOk F.nU F.bvs s)
+    (hsd : s.dtOk (dts.map (·.slot)) = true) :
+    evalDagNode (F.dag dts) (encModel c F dts) ρ k =
+      evalPooledOp (F.dag dts) (encModel c F dts) .ite s.toSmt [p, a, b]
+        [evalDagNode (F.dag dts) (encModel c F dts) ρ p,
+          evalDagNode (F.dag dts) (encModel c F dts) ρ a,
+          evalDagNode (F.dag dts) (encModel c F dts) ρ b] := by
+  have hbd := hseg.bound
+  simp only [reduceCtorEq, List.length_cons, List.length_nil, false_or] at hbd
+  have hpool := hF.pool
+  have hk32 := node_lt32 hF hk
+  unfold sizeBound at hpool
+  have hext := Seg.extract hseg
+  simp only [List.length_cons, List.length_nil] at hext
+  conv => lhs; unfold evalDagNode
+  simp only [EncState.dag] at hk ⊢
+  simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (Srt.sid_lt hs hF.tab),
+    resolveSort_mkSorts hs hF.tab hsd, toNat_ofNat32 (show off < 2 ^ 32 by omega),
+    toNat_ofNat32 (show (3 : Nat) < 2 ^ 32 by omega), hext]
+  simp only [show off + 3 ≤ F.pool.size by omega, ↓reduceIte, List.map_cons, List.map_nil,
+    toNat_ofNat32 (show p < 2 ^ 32 by omega), toNat_ofNat32 (show a < 2 ^ 32 by omega),
+    toNat_ofNat32 (show b < 2 ^ 32 by omega), hp, ha, hb, ↓reduceDIte]
+
 theorem decodeLimbsNat_limbsOf {lits : Array UInt64} :
     ∀ {fuel n off : Nat} {ls : List UInt64}, limbsOf fuel n = some ls → Seg lits off ls →
       decodeLimbsNat lits off ls.length = n
@@ -914,6 +942,35 @@ theorem pushApp_spec {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt} (h
     · rw [EncState.size_pool]; dsimp only; rw [← h3]; exact hn2
     · rw [EncState.size_pool]; dsimp only
       exact Seg.mono l2.pool (seg_foldl_cons UInt32.ofNat (m :: ids) po)
+  · cases h
+
+theorem pushPooled_spec {st st' : EncState} {op : NodeOp} {ids : List Nat} {s : Srt}
+    (hi : st.Inv) (h : st.pushPooled op ids s = some st') :
+    st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧
+      st'.nodes[st.nodes.size]? =
+        some (mkNodeRec op .pooled st.pool.size ids.length s st.nU st.bvs) ∧
+      Seg st'.pool st.pool.size (ids.map UInt32.ofNat) ∧
+      st'.nodes.size = st.nodes.size + 1 ∧ st'.nU = st.nU ∧ st'.bvs = st.bvs ∧
+      st'.mls = st.mls ∧ st'.mi = st.mi := by
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
+  simp only [EncState.pushPooled, withNat_eq] at h
+  split at h
+  · rename_i hb
+    obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
+    dsimp only at h1 h2 h3 h4
+    let st1 : EncState := ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po,
+      np + ids.length, li, nl, nU, bvs, mls, mi⟩
+    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ st1 :=
+      ⟨List.prefix_refl _, List.prefix_refl _, prefix_foldl_cons _ ids po,
+        List.prefix_refl _, rfl, rfl⟩
+    have hi1 : st1.Inv :=
+      ⟨fun m e he => (hsy m e he).mono hle, hin, h1, h2,
+        by dsimp only [st1]; rw [length_foldl_cons]; omega, h4, b1, b2, hb, b4⟩
+    obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hbv2, hm2, hi2⟩ := push_spec hi1 h
+    refine ⟨i2, hle.trans l2, hs2, ?_, ?_, hsz2, hu2, hbv2, hm2, hi2⟩
+    · rw [EncState.size_pool]; dsimp only; rw [← h3]; exact hn2
+    · rw [EncState.size_pool]; dsimp only
+      exact Seg.mono l2.pool (seg_foldl_cons UInt32.ofNat ids po)
   · cases h
 
 theorem pushLit_spec {st st' : EncState} {z : Int} (hi : st.Inv) (h : st.pushLit z = some st') :
@@ -1363,6 +1420,38 @@ theorem step_mulLit {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
       dsimp only [st1]
       rwa [show mi + (j + 1) = mi + 1 + j by omega] at this
 
+/-- `smtIte` agrees with the two-implication semantics of `Node.ite`. -/
+theorem smtIte_of_guards {α : Type} {P : Prop} {v x y : α} (h₁ : P → v = x) (h₂ : ¬ P → v = y) :
+    Ops.Core.smtIte P x y = v := by
+  unfold Ops.Core.smtIte
+  by_cases hP : P
+  · rw [ite_eq_left hP, h₁ hP]
+  · rw [ite_eq_right hP, h₂ hP]
+
+theorem step_ite {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k p a b : Nat} {s : Srt}
+    (hs : StInv g L st k)
+    (hc : g.srts.get k = s ∧ g.child k .bool p = true ∧ g.child k s a = true ∧
+      g.child k s b = true)
+    (hH : (Node.ite s p a b).Holds c g.funs k)
+    (h : st.pushPooled .ite [Goal.nid L p, Goal.nid L a, Goal.nid L b] s = some st') :
+    Step c g L st st' k := by
+  obtain ⟨hsk, hp, ha, hb⟩ := hc
+  obtain ⟨hp, hsp⟩ := child_spec hp
+  obtain ⟨ha, hsa⟩ := child_spec ha
+  obtain ⟨hb, hsb⟩ := child_spec hb
+  obtain ⟨i1, l, -, hnode, hseg, hsz, -, -, hm, hi⟩ := pushPooled_spec hs.inv h
+  refine Step.of hs i1 l hsz hm hi fun F hF hiF hsF prev => GEv.of hsk fun ρ => ?_
+  have hle := l.trans hF
+  have hk : F.nodes[Goal.nid L k]? =
+      some (mkNodeRec .ite .pooled st.pool.size 3 s F.nU F.bvs) := by
+    rw [← hs.size, ← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode
+  rw [Ev, ev_ite hsF ρ hk (Seg.mono hF.pool hseg) (nid_lt hp hs.k2) (nid_lt ha hs.k2)
+    (nid_lt hb hs.k2) (hs.declOk hle hsk) (hs.dtOk hsk), (prev p hp).at hsp ρ, (prev a ha).at hsa ρ,
+    (prev b hb).at hsb ρ]
+  simp only [Srt.toSmt, evalPooledOp, ↓reduceDIte]
+  exact congrArg (fun v => (some ⟨s.toSmt, v⟩ : Option (Σ σ, (encModel c F g.dts).Val σ)))
+    (smtIte_of_guards (fun h => congrArg s.up (hH.1 h)) (fun h => congrArg s.up (hH.2 h)))
+
 theorem encNode_spec {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     (hs : StInv g L st k) : ∀ {n : Node}, n.Holds c g.funs k → encNode g L st k n = some st' →
       Step c g L st st' k
@@ -1474,6 +1563,9 @@ theorem encNode_spec {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat
     step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
   | .bvsle w a b, hH, h =>
     step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .ite s p a b, hH, h => by
+    obtain ⟨hc, h⟩ := ite_none_eq_some h
+    exact step_ite hs hc hH h
 
 theorem encNodes_spec (c : Ctx) (g : Goal) (L : Nat) :
     ∀ (ns : List Node) (st F : EncState) (k n : Nat), StInv g L st k → NodesHold c g.funs k ns →
@@ -2096,6 +2188,16 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     rw [lowerUfliaCore_get_bool hk hsk,
       lowerUfliaCore_get_bv (Nat.lt_trans ha hk) hsa,
       lowerUfliaCore_get_bv (Nat.lt_trans hb hk) hsb, hH]
+  | ite s p a b =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    obtain ⟨⟨⟨hsk, hp⟩, ha⟩, hb⟩ := hsort
+    obtain ⟨hp, hsp⟩ := child_spec hp
+    obtain ⟨ha, hsa⟩ := child_spec ha
+    obtain ⟨hb, hsb⟩ := child_spec hb
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bool (Nat.lt_trans hp hk) hsp, lowerUfliaCore_get hk hsk,
+      lowerUfliaCore_get (Nat.lt_trans ha hk) hsa, lowerUfliaCore_get (Nat.lt_trans hb hk) hsb]
+    exact ⟨fun h => congrArg _ (hH.1 h), fun h => congrArg _ (hH.2 h)⟩
 
 private theorem lowerUfliaCore_nodesHold {g : Goal} {c : Ctx} :
     ∀ (ns : List Node) (k : Nat),
@@ -2180,7 +2282,7 @@ private theorem collectReuseEq_valid {g : Goal} {c : Ctx} {N : Nat} :
     | bvadd _ _ _ | bvsub _ _ _ | bvmul _ _ _ | bvudiv _ _ _ | bvurem _ _ _
     | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _ | bvshl _ _ _ | bvlshr _ _ _
     | bvashr _ _ _ | bvconcat _ _ _ _ | bvult _ _ _ | bvule _ _ _
-    | bvslt _ _ _ | bvsle _ _ _ =>
+    | bvslt _ _ _ | bvsle _ _ _ | ite _ _ _ _ =>
       simp only [collectReuseEq, withNat_eq] at hm
       exact hih item hm
 
@@ -2300,6 +2402,13 @@ private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
     have hbN := Nat.lt_trans (child_spec hsort.2).1 hk
     dsimp only [Node.Holds] at hH ⊢
     rwa [extVals_get_lt hk, extVals_get_lt haN, extVals_get_lt hbN]
+  | ite _ p a b =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
+    have hpN := Nat.lt_trans (child_spec hsort.1.1.2).1 hk
+    have haN := Nat.lt_trans (child_spec hsort.1.2).1 hk
+    have hbN := Nat.lt_trans (child_spec hsort.2).1 hk
+    dsimp only [Node.Holds] at hH ⊢
+    rwa [extVals_get_lt hk, extVals_get_lt hpN, extVals_get_lt haN, extVals_get_lt hbN]
 
 private theorem extVals_nodesHold {g : Goal} {c : Ctx} {N : Nat} {vs : List (SVal c.sorts.U)} :
     ∀ (ns : List Node) (k : Nat),

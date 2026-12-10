@@ -94,6 +94,36 @@ theorem r1f (f : Int × Int → Int) (p : Int × Int) (a b : Int) (h : p = (a, b
 theorem r1h (o : Option Int) (g : Option Int → Int) (h : g o = 3) : g o + 1 = 4 := by sundance
 #assert_sundance_axioms r1h
 
+/-! ## `if-then-else` at a datatype sort -/
+
+theorem ite_dt (c : Bool) (x y : Option Int) (h : x = some 1) (h2 : y = some 1) :
+    (if c then x else y) ≠ none := by sundance
+#assert_sundance_axioms ite_dt
+
+/-! ## Expected failures: case splits on a datatype
+
+These goals need appended-assertion support (see `asserts.M0`-`M3`, parked). The solver proves
+them with datatypes but appends a tester case split `dtTester x C ∨ ¬dtTester x C` to the
+problem, which the exact kernel prefix check `checkProbPrefixExtNat` rejects. `by sundance` then
+retries without datatypes, where they are satisfiable. -/
+
+structure P2 where
+  x : Int
+  y : Int
+  deriving SmtDatatype
+
+/-- note: retried without datatypes -/
+#guard_msgs (substring := true) in
+example (p : Int × Int) : p = (p.1, p.2) := by sundance
+
+/-- note: retried without datatypes -/
+#guard_msgs (substring := true) in
+example (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance
+
+/-- note: retried without datatypes -/
+#guard_msgs (substring := true) in
+example (a b c d : Int) (h : Shape.rect a b = .rect c d) : a + b = c + d := by sundance
+
 /-! ## Mutual inductives -/
 
 mutual

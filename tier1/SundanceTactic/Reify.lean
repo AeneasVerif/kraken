@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Sundance.Tactic.Form
 public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
 public import LeanQbe.T.Examples.Sundance.Tactic.Datatype
+public import SundanceTactic.IteLemmas
 public meta import Lean
 public meta import LeanQbe.T.Examples.Sundance.Tactic.Form
 public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
@@ -38,6 +39,14 @@ side of `=`). A maximal
 application of a constant or local function to explicit, non-dependent arguments of fragment sorts
 becomes a function symbol; any other subterm of a fragment sort becomes an atom. Every
 uninterpreted sort is inhabited by the first term of that sort met during reification.
+
+`if c then a else b`, non-dependent `dite`, `cond`/`bif` (condition `p` for `bif decide p`), and `max`/`min` on `Int` and `BitVec w`
+(`IteView`) are reified at every fragment sort. At `Prop` and `BitVec` sorts, which the solver
+handles natively, they become `Node.ite`. At `Int` and uninterpreted sorts, where the solver
+gives up on `ite`, the term becomes an atom `v` with two extra roots `c → v = a` and
+`¬c → v = b` (at `Int` stated as `v ≤ a ∧ a ≤ v`: `Int` equalities make `Goal.lowerUflia` add a
+trichotomy clause each). All proofs use `ite_eq_left`/`ite_eq_right` (or the `IteLemmas`), so any
+`Decidable` instance is accepted.
 -/
 
 set_option autoImplicit false
@@ -140,6 +149,8 @@ structure State where
   noDtInsts : Array Expr := #[]
   /-- Reify types with a `SmtDatatype` instance as datatypes (else as uninterpreted sorts). -/
   useDts : Bool := true
+  /-- Roots added by the reifier (`(node, proof)`), asserted after the hypotheses. -/
+  extraRoots : Array (Nat × Expr) := #[]
 
 abbrev ReifyM := StateRefT State Sym.SymM
 
@@ -344,13 +355,78 @@ def arrows? (t : Expr) : Nat → ReifyM (Option (List Expr × Expr))
     let some (ds, r) ← arrows? b k | return none
     return some (d :: ds, r)
 
+/-- An `if-then-else`-like term `e`: condition `c`, branches `a` and `b`, and the proofs
+`pos h : e = a` (for `h : c`) and `neg h : e = b` (for `h : ¬c`). -/
+structure IteView where
+  c : Expr
+  a : Expr
+  b : Expr
+  pos : Expr → Expr
+  neg : Expr → Expr
+
+/-- `e` of sort `s` as an `IteView`: `ite`, `dite` with branches that ignore the hypothesis,
+`cond`, and `max`/`min` on `Int` and `BitVec w`. -/
+def iteView? (s : Srt) (e : Expr) : ReifyM (Option IteView) := do
+  let us := if e.getAppFn.isConst then e.getAppFn.constLevels! else []
+  let le (α a b : Expr) : ReifyM Expr := do
+    let leInst ← synthInstance (mkApp (mkConst ``LE [Level.zero]) α)
+    Sym.share (mkApp4 (mkConst ``LE.le [Level.zero]) α leInst a b)
+  match_expr e with
+  | ite α c inst a b =>
+    return some { c, a, b
+                  pos := fun h => mkAppN (mkConst ``ite_eq_left us) #[c, inst, h, α, a, b]
+                  neg := fun h => mkAppN (mkConst ``ite_eq_right us) #[c, inst, h, α, a, b] }
+  | dite α c inst t f =>
+    let (.lam _ _ a _, .lam _ _ b _) := (t, f) | return none
+    if a.hasLooseBVars || b.hasLooseBVars then return none
+    return some { c, a, b
+                  pos := fun h => mkAppN (mkConst ``dite_eq_left us) #[c, inst, h, α, t, f]
+                  neg := fun h => mkAppN (mkConst ``dite_eq_right us) #[c, inst, h, α, t, f] }
+  | cond α bE x y =>
+    if let some (p, inst) := (match_expr bE with
+        | Decidable.decide p inst => some (p, inst)
+        | _ => none) then
+      return some { c := p, a := x, b := y
+                    pos := fun h => mkAppN (mkConst ``cond_decide_pos us) #[α, p, inst, x, y, h]
+                    neg := fun h => mkAppN (mkConst ``cond_decide_neg us) #[α, p, inst, x, y, h] }
+    let c ← Sym.share (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool) bE (mkConst ``Bool.true))
+    return some { c, a := x, b := y
+                  pos := fun h => mkAppN (mkConst ``cond_pos_of us) #[α, bE, x, y, h]
+                  neg := fun h => mkAppN (mkConst ``cond_neg_of us) #[α, bE, x, y, h] }
+  | Max.max α inst a b =>
+    unless ← instOk inst do return none
+    if s == .int && isInt α then
+      return some { c := ← le α a b, a := b, b := a
+                    pos := fun h => mkApp3 (mkConst ``int_max_pos) a b h
+                    neg := fun h => mkApp3 (mkConst ``int_max_neg) a b h }
+    if let .bv w := s then
+      if (← bvWidth? α) == some w then
+        return some { c := ← le α a b, a := b, b := a
+                      pos := fun h => mkApp4 (mkConst ``bv_max_pos) (mkNatLit w) a b h
+                      neg := fun h => mkApp4 (mkConst ``bv_max_neg) (mkNatLit w) a b h }
+    return none
+  | Min.min α inst a b =>
+    unless ← instOk inst do return none
+    if s == .int && isInt α then
+      return some { c := ← le α a b, a, b
+                    pos := fun h => mkApp3 (mkConst ``int_min_pos) a b h
+                    neg := fun h => mkApp3 (mkConst ``int_min_neg) a b h }
+    if let .bv w := s then
+      if (← bvWidth? α) == some w then
+        return some { c := ← le α a b, a, b
+                      pos := fun h => mkApp4 (mkConst ``bv_min_pos) (mkNatLit w) a b h
+                      neg := fun h => mkApp4 (mkConst ``bv_min_neg) (mkNatLit w) a b h }
+    return none
+  | _ => return none
+
 mutual
 
 /-- Reify the shared term `e` of sort `s`. -/
 partial def reify (s : Srt) (e : Expr) : ReifyM Nat := do
   if let some k := (← get).cache[(⟨e⟩ : Sym.ExprPtr)]? then
     if (← get).srts[k]! == s then return k
-  let k ← match s with
+  let k ← if let some v ← iteView? s e then reifyIte s e v else
+    match s with
     | .bool => reifyP e
     | .int => reifyI e
     | .usort _ => reifyApp s e
@@ -358,6 +434,66 @@ partial def reify (s : Srt) (e : Expr) : ReifyM Nat := do
     | .dt _ => reifyApp s e
   modify fun st => { st with cache := st.cache.insert ⟨e⟩ k }
   return k
+
+/-- Reify the `if-then-else`-like term `e` of sort `s` (see the module docstring). -/
+partial def reifyIte (s : Srt) (e : Expr) (v : IteView) : ReifyM Nat := do
+  let propT := mkSort Level.zero
+  let imp (p q : Expr) : Expr := .forallE `h p q .default
+  let nat := mkNatLit
+  let notC := mkApp (mkConst ``Not) v.c
+  let pfPos := Expr.lam `h v.c (v.pos (.bvar 0)) .default
+  let pfNeg := Expr.lam `h notC (v.neg (.bvar 0)) .default
+  let impNode (c a : Nat) (val : Expr) : ReifyM Nat :=
+    mkNode (.imp c a) (mkApp2 (mkConst ``Node.imp) (nat c) (nat a)) .bool val (refl1 propT val)
+  let notNode (c : Nat) : ReifyM Nat :=
+    mkNode (.not c) (mkApp (mkConst ``Node.not) (nat c)) .bool notC (refl1 propT notC)
+  match s with
+  | .bv _ | .bool =>
+    let (c, a, b) := (← reify .bool v.c, ← reify s v.a, ← reify s v.b)
+    let T ← carrierE s
+    let eqE (x : Expr) := mkApp3 (mkConst ``Eq [Level.one]) T e x
+    let pf := mkApp4 (mkConst ``And.intro) (imp v.c (eqE v.a)) (imp notC (eqE v.b)) pfPos pfNeg
+    mkNode (.ite s c a b) (mkApp4 (mkConst ``Node.ite) (srtE s) (nat c) (nat a) (nat b)) s e pf
+  | .int =>
+    let k ← atom s e
+    let (c, a, b) := (← reify .bool v.c, ← reify s v.a, ← reify s v.b)
+    let leInst ← synthInstance (mkApp (mkConst ``LE [Level.zero]) Int.mkType)
+    let leE (x y : Expr) := mkApp4 (mkConst ``LE.le [Level.zero]) Int.mkType leInst x y
+    let leNode (x y : Nat) (xE yE : Expr) : ReifyM Nat :=
+      mkNode (.le x y) (mkApp2 (mkConst ``Node.le) (nat x) (nat y)) .bool (leE xE yE)
+        (refl1 propT (leE xE yE))
+    let bothNode (x : Nat) (xE : Expr) : ReifyM (Nat × Expr) := do
+      let val := mkApp2 (mkConst ``And) (leE e xE) (leE xE e)
+      let (l₁, l₂) := (← leNode k x e xE, ← leNode x k xE e)
+      return (← mkNode (.and l₁ l₂) (mkApp2 (mkConst ``Node.and) (nat l₁) (nat l₂)) .bool val
+        (refl1 propT val), val)
+    let (ea, eaE) ← bothNode a v.a
+    let ia ← impNode c ea (imp v.c eaE)
+    let nc ← notNode c
+    let (eb, ebE) ← bothNode b v.b
+    let ib ← impNode nc eb (imp notC ebE)
+    let lePos := Expr.lam `h v.c
+      (mkApp3 (mkConst ``int_le_ge_of_eq) e v.a (v.pos (.bvar 0))) .default
+    let leNeg := Expr.lam `h notC
+      (mkApp3 (mkConst ``int_le_ge_of_eq) e v.b (v.neg (.bvar 0))) .default
+    modify fun st => { st with extraRoots := (st.extraRoots.push (ia, lePos)).push (ib, leNeg) }
+    return k
+  | .usort _ | .dt _ =>
+    let k ← atom s e
+    let (c, a, b) := (← reify .bool v.c, ← reify s v.a, ← reify s v.b)
+    let T ← carrierE s
+    let eqNode (x : Nat) (xE : Expr) : ReifyM (Nat × Expr) := do
+      let val := mkApp3 (mkConst ``Eq [Level.one]) T e xE
+      let id ← mkNode (.eq s k x) (mkApp3 (mkConst ``Node.eq) (srtE s) (nat k) (nat x)) .bool val
+        (refl1 propT val)
+      return (id, val)
+    let (ea, eaE) ← eqNode a v.a
+    let ia ← impNode c ea (imp v.c eaE)
+    let nc ← notNode c
+    let (eb, ebE) ← eqNode b v.b
+    let ib ← impNode nc eb (imp notC ebE)
+    modify fun st => { st with extraRoots := (st.extraRoots.push (ia, pfPos)).push (ib, pfNeg) }
+    return k
 
 /-- `e` as a function symbol applied to its maximal suffix of fragment-sorted arguments, else
 an atom. -/
@@ -847,7 +983,7 @@ def reifyHyps (g : MVarId) (useDts : Bool := true) : MetaM Reified := g.withCont
       let mut roots := #[]
       for (ty, hE) in shared do
         roots := roots.push (← reify .bool ty, hE)
-      return roots.toList
+      return roots.toList ++ (← get).extraRoots.toList
   let (roots, st) ← Sym.SymM.run do
     let shared ← hyps.mapM fun (ty, hE) => return (← Sym.shareCommon ty, hE)
     let (roots, st) ← runPass shared false

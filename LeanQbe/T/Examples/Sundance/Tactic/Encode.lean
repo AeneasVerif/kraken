@@ -35,6 +35,7 @@ Layout, following the conventions of the SMT-LIB2 front end (`sundance_frontend_
 * symbol `f` is function `f` of `g.funs` (argument sort ids in the pool), followed by one
   nullary symbol per `atom` node; constants are `symRef` nodes and applications `symApp` nodes
   (pool segment `[f, arg₁, …, argₖ]`);
+* `ite s c a b` is the pooled node `ite` with pool segment `[c, a, b]`;
 * `iff` and equality are `eq`, `imp` is `implies`, `neg` is `intNegOp`, `mulLit z a` is
   `intMul` of its literal node and `a`; integer literals are `intPos`/`intNeg` with
   little-endian `u64` limbs of the magnitude (no limbs for `0`); `BitVec w` literals are `bvLit`
@@ -221,6 +222,17 @@ def EncState.pushApp : EncState → Nat → List Nat → Srt → Option EncState
           (mkNodeRec .symApp .symApp np (ids.length + 1) s nU bvs)
       else none
 
+/-- Append the pooled node `op` with children `ids` (pool segment `[ids…]`). -/
+def EncState.pushPooled : EncState → NodeOp → List Nat → Srt → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩, op, ids, s =>
+    withNat (np + ids.length) fun np' =>
+      if np' < sizeBound then
+        EncState.push
+          ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po, np', li, nl, nU, bvs,
+            mls, mi⟩
+          (mkNodeRec op .pooled np ids.length s nU bvs)
+      else none
+
 /-- Append a unary node. -/
 def EncState.push1 (st : EncState) (op : NodeOp) (a : Nat) (s : Srt) : Option EncState :=
   st.push (mkNodeRec op .inline1 a 0 s st.nU st.bvs)
@@ -363,6 +375,11 @@ def encNode (g : Goal) (L : Nat) (st : EncState) (k : Nat) : Node → Option Enc
   | .bvule w a b => encBvCmp g L st k .bvule w a b
   | .bvslt w a b => encBvCmp g L st k .bvslt w a b
   | .bvsle w a b => encBvCmp g L st k .bvsle w a b
+  | .ite s p a b =>
+    if g.srts.get k = s ∧ g.child k .bool p = true ∧ g.child k s a = true ∧
+        g.child k s b = true then
+      st.pushPooled .ite [Goal.nid L p, Goal.nid L a, Goal.nid L b] s
+    else none
 
 /-- Encode the nodes `ns`, the first of which is node `k` of `g`; returns the final state and the
 index after the last node. -/
@@ -567,6 +584,8 @@ def Goal.nodeSorted (g : Goal) (k : Nat) : Node → Bool
     decide (g.srts.get k = .bv (w₁ + w₂)) && g.child k (.bv w₁) a && g.child k (.bv w₂) b
   | .bvult w a b | .bvule w a b | .bvslt w a b | .bvsle w a b =>
     decide (g.srts.get k = .bool) && g.child k (.bv w) a && g.child k (.bv w) b
+  | .ite s p a b =>
+    decide (g.srts.get k = s) && g.child k .bool p && g.child k s a && g.child k s b
 
 /-- Nodes `ns` (starting at index `k`) and all roots of `g` are well-sorted. -/
 def Goal.nodesSorted (g : Goal) (k : Nat) : List Node → Bool
@@ -591,6 +610,7 @@ def FnSig.lowerUflia (sig : FnSig) : FnSig :=
 def Node.lowerUflia : Node → Node
   | .atom s => .atom s.lowerUflia
   | .eq s a b => .eq s.lowerUflia a b
+  | .ite s p a b => .ite s.lowerUflia p a b
   | n => n
 
 /-- Map `Srt.lowerUflia` across a sort `RArray`. -/
