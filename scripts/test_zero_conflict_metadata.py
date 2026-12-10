@@ -290,7 +290,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             repo = root / "repo"
             repo.mkdir()
             (repo / "scripts").mkdir()
-            for name in ("sync_hubs.py", "lean_imports.py"):
+            for name in ("sync_hubs.py", "_lean_lexer.py", "lean_imports.py"):
                 shutil.copy2(SCRIPTS_DIR / name, repo / "scripts" / name)
             (repo / "scripts/check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (repo / "scripts/preflight.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
@@ -368,7 +368,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
             repo = Path(td)
             shutil.copy2(REPO_ROOT / ".gitattributes", repo / ".gitattributes")
             (repo / "scripts").mkdir()
-            for name in ("sync_hubs.py", "lean_imports.py", "setup_git_merge_drivers.sh"):
+            for name in ("sync_hubs.py", "_lean_lexer.py", "lean_imports.py", "setup_git_merge_drivers.sh"):
                 shutil.copy2(SCRIPTS_DIR / name, repo / "scripts" / name)
             (repo / "docs/claims.d").mkdir(parents=True)
             (repo / "docs/claims_meta.json").write_text(

@@ -365,7 +365,7 @@ def _setup_synthetic_build_workspace(td: pathlib.Path) -> dict[str, object]:
         "stage_fi_8suite_static.py",
     ):
         (repo / "scripts/perf" / fname).symlink_to(ROOT / "scripts/perf" / fname)
-    for fname in ("_common.py", "lean_imports.py"):
+    for fname in ("_common.py", "_lean_lexer.py", "lean_imports.py"):
         (repo / "scripts" / fname).symlink_to(ROOT / "scripts" / fname)
     if (ROOT / "lean-toolchain").is_file():
         (repo / "lean-toolchain").symlink_to(ROOT / "lean-toolchain")

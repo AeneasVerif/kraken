@@ -38,6 +38,7 @@ def _stage_preflight_scripts(root: Path) -> Path:
     scripts.mkdir(parents=True, exist_ok=True)
     for name in (
         "preflight.sh",
+        "_lean_lexer.py",
         "lean_imports.py",
         "c0_layout.py",
     ):
