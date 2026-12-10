@@ -50,6 +50,10 @@ private theorem analyzeMemFlat_both :
       dsimp only [analyzeMem]
       have hk := ih (stepBaseOff vs.length baseOff op.code (lvlArgs vs.length op.args), immCache)
       rw [pushTup_length] at hk; rw [hk],
+    fun ⟨baseOff, immCache⟩ _ k _ _ _ _ ih => by
+      dsimp only [analyzeMemFlat, denote, analyzeMem]
+      have hk := ih (baseOff, immCache)
+      rw [List.length_cons] at hk; rw [hk],
     fun ⟨baseOff, immCache⟩ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -182,6 +186,12 @@ private theorem memLoadSweepFlat_both :
           (stepBaseOff inD baseOff op.code (tupMKey (resolveMArgVals inD inE op.args)),
             (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
+    @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_roAddr hwf
+      simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
+          (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
@@ -341,6 +351,7 @@ private abbrev assumeBitsSpec : SweepSim assumeBitsSweep where
   exit_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
   jump_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
   store_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [assumeBits.eq_def]
   load_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [assumeBits.eq_def]
   callTable_p _ _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
@@ -497,6 +508,11 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     refine congrArg (Expr.let_ _) (funext fun xs => ?_)
     rw [liftEnv_pushTup]
     exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv.2
+  | .roAddr sym k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+    have hk := wf_roAddr hwf
+    dsimp only [denote, LeanQbe.T.divConst]
+    exact congrArg (Expr.roAddr sym)
+      (funext fun v => denote_divConst_eq_of_noDivRem k (.cons hΓ) hΔ hk hdiv)
   | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
     obtain ⟨ha, hk⟩ := wf_load hwf
     obtain ⟨a', h1, h2⟩ := denoteArg_liftEnv hΓ a ha
@@ -772,6 +788,7 @@ private abbrev divConstSpec : SweepSim divConstSweep where
   exit_p _ _ _ _ := by dsimp only [divConstSweep, LeanQbe.T.divConst]; rw [flattenArgs_eq]
   jump_p _ _ _ _ := by dsimp only [divConstSweep, LeanQbe.T.divConst]; rw [flattenArgs_eq]
   store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
   load_p _ _ _ _ _ := rfl
   call_p _ _ _ _ _ := rfl
   callTable_p _ _ _ _ _ _ := rfl

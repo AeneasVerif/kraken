@@ -1447,6 +1447,8 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | fuel + 1, nk, .let_ (ts := ts) op k =>
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) op.args) |||
       peekFlagsExpr stepFlags fuel (nk + ts.length) (k (dummyFVals ts nk))
+  | fuel + 1, nk, .roAddr _ k =>
+    peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .load _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .store _ _ k =>
@@ -1553,6 +1555,8 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       | none =>
         let step := op.foldEmit next k
         .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
   | .load t a k =>
     .load t a.fout fun v => fold (next + 1) (k (FVal.fresh v next))
   | .store v a k =>

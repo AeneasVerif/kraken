@@ -62,7 +62,7 @@ def p256SelectznzLimbsFn : Fn :=
 
 def p256AddSubNativeMod : Module :=
   ⟨[p256AddFn, p256SubFn, p256OppFn, p256SelectznzFn,
-    p256AddLimbsFn, p256SubLimbsFn, p256OppLimbsFn, p256SelectznzLimbsFn], [], []⟩
+    p256AddLimbsFn, p256SubLimbsFn, p256OppLimbsFn, p256SelectznzLimbsFn], [], [], []⟩
 
 def p256ASBinAbi : NativeAbi := fiatBinAbi 32
 def p256ASUnaryAbi : NativeAbi := fiatUnaryAbi 32

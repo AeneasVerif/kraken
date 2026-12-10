@@ -66,6 +66,11 @@ public theorem flatExprFlat_both {rs : List Ty} :
       exact congrArg (TFlat.let_ _)
         (ih () (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (someVarsToOpt (Tup.levels ts outVD))) hlr hk),
+    @fun _ _ _ _ _ outVD _ _ _ _ _ sym k hΓ _ hm hlr hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote, flatExprFlat, flatExpr, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih () (.cons hΓ) (hm.cons i64 (some (.var outVD))) hlr hk),
     @fun _ _ _ _ _ outVD _ _ _ _ _ t a k hΓ _ hm hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       have ha' := denoteArg_eq_some_resolveEnvArg hΓ hm a ha
@@ -776,7 +781,7 @@ public theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : H
         tf inVD inVE inLD inLE outVD outLD := by
   rcases hval with ⟨inLEb, hval⟩
   cases tf with
-  | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
+  | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
     dsimp only [validateRotPlanWithFlat] at hval; contradiction
   | group bs k =>
     rename_i sig
@@ -801,7 +806,7 @@ public theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : H
             dsimp only [validateRotPlanWithFlat] at hvalCopy
             rw [has] at hvalCopy; dsimp only at hvalCopy
             cases b with
-            | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
+            | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
               dsimp only [asSingleJoinGroup] at has; contradiction
             | group joinBs hdrBody' =>
               rename_i jSig

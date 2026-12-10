@@ -47,9 +47,9 @@ def subMod25519Spec : Spec [i64, i64, i64] [] := fun (out, pa, pb, ()) m Q _ =>
                      else limbsVal as + p25519 - limbsVal bs) →
       limbsVal rs < p25519 → (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs ⋆ R) m' → Q () m'
 
-def mul4x4Module : Module := ⟨[mul4x4Fn], [], []⟩
-def addMod25519Module : Module := ⟨[addMod25519Fn], [], []⟩
-def subMod25519Module : Module := ⟨[subMod25519Fn], [], []⟩
+def mul4x4Module : Module := ⟨[mul4x4Fn], [], [], []⟩
+def addMod25519Module : Module := ⟨[addMod25519Fn], [], [], []⟩
+def subMod25519Module : Module := ⟨[subMod25519Fn], [], [], []⟩
 
 def bignumEnv : Env
   | "mul4x4",      [.bits 64, .bits 64, .bits 64], [] => mul4x4Spec
@@ -350,7 +350,7 @@ private theorem single_moduleOk {fn : Fn}
     (hacyc : ({ fns := [fn], externs := [], exits := [] } : Module).checkAcyclic = true)
     (hwf : fn.Wf) (hcorr : ∀ xs m Q X,
       bignumEnv fn.name fn.as fn.rs xs m Q X → Func.wp bignumEnv fn.body xs m Q X) :
-    ModuleOk bignumEnv ⟨[fn], [], []⟩ := Module.moduleOk_of_checkAcyclic hacyc
+    ModuleOk bignumEnv ⟨[fn], [], [], []⟩ := Module.moduleOk_of_checkAcyclic hacyc
   (fun _ h => by simp at h; subst h; exact hwf) (fun _ h => by simp at h; subst h; exact hcorr)
 theorem mul4x4_moduleOk : ModuleOk bignumEnv mul4x4Module :=
   single_moduleOk mul4x4Module_checkAcyclic mul4x4_wf (mul4x4_correct bignumEnv)

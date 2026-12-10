@@ -78,7 +78,7 @@ private def memLoadFn : Fn :=
   }
 
 private def memLoadMod : Module :=
-  ⟨[memLoadFn], [], []⟩
+  ⟨[memLoadFn], [], [], []⟩
 
 private def memLoadExpected (l1 l2 n : BitVec 64) : BitVec 64 :=
   if BitVec.ult n 16#64 then 0#64 else (l1 + 42#64) + (l1 + 42#64) + (l2 + 100#64)
@@ -210,7 +210,7 @@ private def assumeBitsFn : Fn :=
   }
 
 private def assumeBitsMod : Module :=
-  ⟨[assumeBitsFn], [], []⟩
+  ⟨[assumeBitsFn], [], [], []⟩
 
 private def assumeBitsExpected (l1 l2 : BitVec 64) : BitVec 64 :=
   (l1 &&& 255#64) + l2

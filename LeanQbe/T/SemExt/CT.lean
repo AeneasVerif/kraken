@@ -157,6 +157,7 @@ mutual
 /-- Computable syntactic check that every `.let_` opcode in `TFlat rs` satisfies `isDoitSafe`. -/
 def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => OpCode.isDoitSafe op.code && tflatIsDoitSafe k
+  | .roAddr _ k => tflatIsDoitSafe k
   | .load _ _ k => tflatIsDoitSafe k
   | .store _ _ k => tflatIsDoitSafe k
   | .call _ _ _ k => tflatIsDoitSafe k

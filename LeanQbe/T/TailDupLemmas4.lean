@@ -391,6 +391,9 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 (hGk p))
               hDk hD m hpost
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
     intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩
@@ -607,6 +610,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
         | none => exact ih _ (Tup.units _) pk hc
         | some out => exact ih out (Tup.units _) pk hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hc
+    cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
   | load _ _ _ ih =>
     intro p hc
     cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial

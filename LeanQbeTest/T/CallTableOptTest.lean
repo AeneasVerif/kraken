@@ -108,7 +108,7 @@ theorem callStoreLoadTag_wf : callStoreLoadTag.Wf := by t_wf_reify
 mutual
 /-- Syntactic predicate checking whether a `TFlat` term contains any `.callTable` node. -/
 def hasCallTableFlat {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasCallTableFlat k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasCallTableFlat k
   | .callTable _ _ _ _ _ => true
   | .jnz _ t e => hasCallTableFlat t || hasCallTableFlat e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false

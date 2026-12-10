@@ -185,6 +185,11 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     · exact .hlt
     · exact .let_ (.mk op.code hr) fun xs₁ xs₂ =>
         denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .roAddr sym k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .roAddr sym fun v₁ v₂ =>
+      denote_wf k
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp)) hls
   | .load t a k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs a
     dsimp only [denote]

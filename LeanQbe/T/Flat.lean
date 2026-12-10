@@ -35,6 +35,7 @@ mutual
 /-- Typed first-order mirror of `Expr` with de Bruijn indices (`0` = newest binder). -/
 inductive TFlat (rs : List Ty) : Type
   | let_ {ts : List Ty} (op : Op K ts) (k : TFlat rs) : TFlat rs
+  | roAddr (sym : Sym) (k : TFlat rs) : TFlat rs
   | load (t : Ty) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | call (f : Sym) {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) : TFlat rs
@@ -83,6 +84,7 @@ mutual
 def toTFlat {rs : List Ty} : Expr K KL rs → Nat → Nat → TFlat rs
   | .let_ (ts := ts) op k, nv, nl =>
     .let_ ⟨op.code, idxArgs nv op.args⟩ (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl)
+  | .roAddr sym k, nv, nl => .roAddr sym (toTFlat (k nv) (nv + 1) nl)
   | .load t a k, nv, nl => .load t (idxArg nv a) (toTFlat (k nv) (nv + 1) nl)
   | .store v a k, nv, nl => .store (idxArg nv v) (idxArg nv a) (toTFlat k nv nl)
   | .call f (bs := bs) args k, nv, nl =>
@@ -192,6 +194,8 @@ def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
     match denoteArgs vs op.args with
     | some args' => .let_ ⟨op.code, args'⟩ fun xs => denote V L k (pushTup xs vs) ls
     | none => .hlt
+  | .roAddr sym k, vs, ls =>
+    .roAddr sym fun p => denote V L k (⟨i64, p⟩ :: vs) ls
   | .load t a k, vs, ls =>
     match denoteArg vs a with
     | some a' => .load t a' fun v => denote V L k (⟨t, v⟩ :: vs) ls
@@ -258,6 +262,7 @@ mutual
 context `Δ`. -/
 def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : TFlat rs → Bool
   | .let_ (ts := ts) op k => checkArgs Γ op.args && k.wfCheck (pushTypes ts Γ) Δ
+  | .roAddr _ k => k.wfCheck (i64 :: Γ) Δ
   | .load t a k => checkArg Γ i64 a && k.wfCheck (t :: Γ) Δ
   | .store (t := t) v a k => checkArg Γ t v && checkArg Γ i64 a && k.wfCheck Γ Δ
   | .call _ bs args k => checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
@@ -286,6 +291,7 @@ mutual
 /-- True iff `TFlat rs` contains no explicit `.hlt` node. -/
 def TFlat.noHlt {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => k.noHlt
+  | .roAddr _ k => k.noHlt
   | .load _ _ k => k.noHlt
   | .store _ _ k => k.noHlt
   | .call _ _ _ k => k.noHlt

@@ -465,6 +465,7 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.checkCallsOk al₁ exits = true → e.checkCallsOk al₂ exits = true
   | .let_ _ k, h => expr_checkCallsOk_mono hmono (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .load _ _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .store _ _ k, h => expr_checkCallsOk_mono hmono k h
   | .call f (as := as) (bs := bs) _ k, h => by

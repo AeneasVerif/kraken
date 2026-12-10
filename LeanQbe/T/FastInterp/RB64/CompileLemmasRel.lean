@@ -216,6 +216,7 @@ private theorem rb64_emit_ctTable_irrel (base : Nat) (ctx1 ctx2 : Ctx)
     congr 1; exact rb64_emit_ctTable_irrel _ (ctx1.pushDepth bs.length) (ctx2.pushDepth bs.length)
       (by simp [Ctx.pushDepth, hd]) hl hf k
   | .callTable _ _ _ _ _ => rfl
+  | .roAddr _ _ => rfl
   | .jnz (.imm true) t _ => rb64_emit_ctTable_irrel base ctx1 ctx2 hd hl hf t
   | .jnz (.imm false) _ e => rb64_emit_ctTable_irrel base ctx1 ctx2 hd hl hf e
   | .jnz (.var i) t e => by

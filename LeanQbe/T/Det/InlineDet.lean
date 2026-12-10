@@ -63,6 +63,9 @@ private theorem spliceRet_opsDet {calleeRs callerRs : List Ty} (j₁ : Unit)
     intro h; cases hop
     dsimp only [spliceRet, flattenOp, Expr.opsDet] at h ⊢
     exact bool_and_left_det h (ih _ _)
+  | roAddr _ _ ih =>
+    intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | load _ _ _ ih =>
     intro h; dsimp only [spliceRet, Expr.opsDet] at h ⊢
     exact ih _ _ h
@@ -99,6 +102,9 @@ private theorem inlineExpr_opsDet {cands : List Fn}
     intro h; cases hop
     dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact bool_and_left_det h (ih _ _)
+  | roAddr _ _ ih =>
+    intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
+    exact ih _ _ h
   | load _ _ _ ih =>
     intro h; dsimp only [inlineExpr, Expr.opsDet] at h ⊢
     exact ih _ _ h

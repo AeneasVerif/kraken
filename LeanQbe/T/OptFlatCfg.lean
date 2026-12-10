@@ -40,6 +40,9 @@ mutual
       (addArgKeys (levelArgs b op.args) s, .letNode true kt)
     else
       (s, .letNode false kt)
+  | .roAddr _ k =>
+    let (s, kt) := liveVarsFlat dropLets dropLoads (b + 1) k
+    (s, .node1 kt)
   | .load _ a k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + 1) k
     if !dropLoads || (s.find? b).isSome then
@@ -91,6 +94,11 @@ mutual
         (dceSweepFlat kt' k (inD + ts.length) (insertTupEnv inD inE wrapped) (outD + ts.length))
     | .letNode false kt' =>
       dceSweepFlat kt' k (inD + ts.length) (insertTupEnv inD inE (noneTup ts)) outD
+    | _ => .hlt
+  | .roAddr sym k, inD, inE, outD =>
+    match kt with
+    | .node1 kt' =>
+      .roAddr sym (dceSweepFlat kt' k (inD + 1) (inE.insert inD ⟨i64, some outD⟩) (outD + 1))
     | _ => .hlt
   | .load t a k, inD, inE, outD =>
     match kt with
@@ -199,6 +207,9 @@ plan, mirroring `DceParam.liveVarsP`. -/
       (addArgKeys (levelArgs b op.args) s, .letNode true kt, ok)
     else
       (s, .letNode false kt, ok)
+  | .roAddr _ k =>
+    let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + 1) inLD inLE k
+    (s, .node1 kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + 1) inLD inLE k
     if !dropLoads || (s.find? b).isSome then
@@ -262,6 +273,13 @@ mutual
     | .letNode false kt' =>
       dceSweepPFlat kt' k (inVD + ts.length) (insertTupEnv inVD inVE (noneTup ts))
         inLD inLE outVD outLD
+    | _ => .hlt
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match kt with
+    | .node1 kt' =>
+      .roAddr sym
+        (dceSweepPFlat kt' k (inVD + 1) (inVE.insert inVD ⟨i64, some outVD⟩)
+          inLD inLE (outVD + 1) outLD)
     | _ => .hlt
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     match kt with
@@ -893,6 +911,7 @@ termination_by structural tf
     Nat → Nat → Nat → Trie ((ts : List Ty) × JLabel KL ts) → {rs : List Ty} → TFlat rs → Bool
   | 0, _, _, _, _, _ => false
   | fuel + 1, bId, inLD, inLE, _, .let_ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .roAddr _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .load _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .store _ _ k => noTagJumpFlat fuel bId inLD inLE k
   | fuel + 1, bId, inLD, inLE, _, .call _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
@@ -911,6 +930,7 @@ termination_by structural tf
 @[expose] def noGroupFlat : Nat → {rs : List Ty} → TFlat rs → Bool
   | 0, _, _ => false
   | fuel + 1, _, .let_ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .roAddr _ k => noGroupFlat fuel k
   | fuel + 1, _, .load _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .store _ _ k => noGroupFlat fuel k
   | fuel + 1, _, .call _ _ _ k => noGroupFlat fuel k
@@ -995,6 +1015,10 @@ termination_by structural tf
     .let_ ⟨op.code, idxArgs outVD (tupIOut args')⟩
       (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
         (inVD + ts.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + ts.length) outLD)
+  | fuel + 1, .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let inVE' := inVE.insert inVD ⟨i64, (.var outVD, .var outVD)⟩
+    .roAddr sym
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k (inVD + 1) inVE' inLD inLE (outVD + 1) outLD)
   | fuel + 1, .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := iout (resolveEnvArg inVD inVE a)
     let inVE' := inVE.insert inVD ⟨t, (.var outVD, .var outVD)⟩
@@ -1051,6 +1075,10 @@ mutual
     .let_ ⟨op.code, idxArgs outVD (tupIOut args')⟩
       (ifOptWithFlat bitsOnly depth k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
         inLD inLE (outVD + ts.length) outLD)
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let inVE' := inVE.insert inVD ⟨i64, (.var outVD, .var outVD)⟩
+    .roAddr sym
+      (ifOptWithFlat bitsOnly depth k (inVD + 1) inVE' inLD inLE (outVD + 1) outLD)
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := iout (resolveEnvArg inVD inVE a)
     let inVE' := inVE.insert inVD ⟨t, (.var outVD, .var outVD)⟩
@@ -1276,6 +1304,9 @@ mutual
         .let_ ⟨code, idxArgs od' margs⟩
           (cmpSinkWithFlat k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
             (od' + ts.length) mat')
+  | .roAddr sym k, inVD, inVE, outVD, mat =>
+    let inVE' := inVE.insert inVD ⟨i64, .val (.var outVD) inVD⟩
+    .roAddr sym (cmpSinkWithFlat k (inVD + 1) inVE' (outVD + 1) mat)
   | .load t a k, inVD, inVE, outVD, mat =>
     matArgFlat outVD mat (resolveEnvArg inVD inVE a) fun od' mat' a' =>
       let inVE' := inVE.insert inVD ⟨t, .val (.var od') inVD⟩

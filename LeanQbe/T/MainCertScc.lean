@@ -311,6 +311,7 @@ private theorem exprCheckCallsOk_of_exits_nil {allowed : List SigEntry} {exits' 
     ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
       e.checkCallsOk allowed [] = true → e.checkCallsOk allowed exits' = true
   | .let_ _ k, h => exprCheckCallsOk_of_exits_nil (k (Tup.units _)) h
+  | .roAddr _ k, h => exprCheckCallsOk_of_exits_nil (k ()) h
   | .load _ _ k, h => exprCheckCallsOk_of_exits_nil (k ()) h
   | .store _ _ k, h => exprCheckCallsOk_of_exits_nil k h
   | .call _ _ k, h => by
@@ -346,6 +347,7 @@ private theorem exprCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exi
     ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
       e.checkCallsOk allowed exits = true → e.checkCallsOk allowed exits' = true
   | .let_ _ k, h => exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h
+  | .roAddr _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .load _ _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .store _ _ k, h => exprCheckCallsOk_mono_exits hsub k h
   | .call _ _ k, h => by
@@ -952,17 +954,22 @@ theorem recBudgetChunk_sem_of_budgetSemScc {extCallees : List (SigEntry × Nat)}
     {extSigs : List SigEntry} {Γ₀ : Env} {bfn : BudgetFn} (hbfn : bfn ∈ bfs) {sb : Nat}
     (hsb : sb ≤ budgetBound exportBounds maxB bfn.toFn.name)
     {xs : Tup Val bfn.toFn.as} {m : Mem 64} {Q : Post bfn.toFn.rs} {X : XPost}
-    (hsem : BudgetEnv.semScc ⟨bfs, externsOfSigs extSigs, exits⟩ Γ₀ sb
+    (hsem : BudgetEnv.semScc
+      { fns := bfs, externs := externsOfSigs extSigs, exits := exits } Γ₀ sb
       bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs m Q X) :
     (Chunk.recBudgetSCC extCallees bfs hints maxB exportBounds cbr).sem extSigs Γ₀
       bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs m Q X :=
   Or.inl ⟨List.mem_map_of_mem hbfn,
-    BudgetEnv.semScc_budget_mono ⟨bfs, externsOfSigs extSigs, exits⟩ Γ₀ hsb _ _ _ _ _ _ _ hsem⟩
+    BudgetEnv.semScc_budget_mono
+      { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
+      Γ₀ hsb _ _ _ _ _ _ _ hsem⟩
 
 theorem acycChunk_sem_of_semScc (cc : CompiledChunk T lt exits nX)
     {extSigs : List SigEntry} {Γ₀ : Env} {f : Fn} (hf : f ∈ cc.fs)
     {xs : Tup Val f.as} {m : Mem 64} {Q : Post f.rs} {X : XPost}
-    (hsem : Env.semScc ⟨cc.fs, externsOfSigs extSigs, exits⟩ Γ₀ f.name f.as f.rs xs m Q X) :
+    (hsem : Env.semScc
+      { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
+      Γ₀ f.name f.as f.rs xs m Q X) :
     (Chunk.acyc cc).sem extSigs Γ₀ f.name f.as f.rs xs m Q X :=
   Or.inl ⟨List.mem_map_of_mem hf, hsem⟩
 
@@ -1529,17 +1536,22 @@ theorem recBudgetChunkTables_sem_of_budgetSemScc {extCallees : List (SigEntry ×
     {extSigs : List SigEntry} {Γ₀ : Env} {bfn : BudgetFn} (hbfn : bfn ∈ bfs) {sb : Nat}
     (hsb : sb ≤ budgetBound exportBounds maxB bfn.toFn.name)
     {xs : Tup Val bfn.toFn.as} {m : Mem 64} {Q : Post bfn.toFn.rs} {X : XPost}
-    (hsem : BudgetEnv.semScc ⟨bfs, externsOfSigs extSigs, exits⟩ Γ₀ sb
+    (hsem : BudgetEnv.semScc
+      { fns := bfs, externs := externsOfSigs extSigs, exits := exits } Γ₀ sb
       bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs m Q X) :
     (ChunkTables.recBudgetSCC extCallees bfs hints maxB exportBounds cbr).sem extSigs Γ₀
       bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs m Q X :=
   Or.inl ⟨List.mem_map_of_mem hbfn,
-    BudgetEnv.semScc_budget_mono ⟨bfs, externsOfSigs extSigs, exits⟩ Γ₀ hsb _ _ _ _ _ _ _ hsem⟩
+    BudgetEnv.semScc_budget_mono
+      { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
+      Γ₀ hsb _ _ _ _ _ _ _ hsem⟩
 
 theorem acycChunkTables_sem_of_semScc (cc : CompiledChunkTables T lt tables exits nX)
     {extSigs : List SigEntry} {Γ₀ : Env} {f : Fn} (hf : f ∈ cc.fs)
     {xs : Tup Val f.as} {m : Mem 64} {Q : Post f.rs} {X : XPost}
-    (hsem : Env.semScc ⟨cc.fs, externsOfSigs extSigs, exits⟩ Γ₀ f.name f.as f.rs xs m Q X) :
+    (hsem : Env.semScc
+      { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
+      Γ₀ f.name f.as f.rs xs m Q X) :
     (ChunkTables.acyc cc).sem extSigs Γ₀ f.name f.as f.rs xs m Q X :=
   Or.inl ⟨List.mem_map_of_mem hf, hsem⟩
 

@@ -202,6 +202,15 @@ theorem rewriteExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
     | _ => exact .hlt
+  | roAddr sym _ ih =>
+    intro G' D' plan hG hD
+    cases plan with
+    | node1 pk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) pk
+          (ctx_argRel_cons_var hG v₁ v₂)
+          (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro G' D' plan hG hD
     cases plan with
@@ -449,6 +458,11 @@ theorem rewriteExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : L
     cases p with
     | node1 pk => exact ih (toArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var ()) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -548,6 +562,10 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    dsimp only [toTFlat, denote]
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]

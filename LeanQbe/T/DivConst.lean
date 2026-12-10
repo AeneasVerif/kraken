@@ -255,6 +255,7 @@ mutual
 def divConst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr (Arg V) L rs → Expr V L rs
   | .let_ op k => divConstOp op fun res => divConst (k res)
+  | .roAddr sym k => .roAddr sym fun p => divConst (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => divConst (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (divConst k)
   | .call f args k =>

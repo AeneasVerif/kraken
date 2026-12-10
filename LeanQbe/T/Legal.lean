@@ -83,6 +83,11 @@ def legalExpr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {r
     Expr V L (target.legalSig rs) :=
   match e with
   | .let_ op k => legalOp target op fun res => legalExpr target (k res) allowTables
+  | .roAddr sym k =>
+    if h64 : target.widenWidth 64 = 64 then
+      .roAddr sym fun p =>
+        legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables
+    else .hlt
   | .load t a k =>
     if h64 : target.widenWidth 64 = 64 then
       legalLoad target t (castArgBits h64 (legalArg target a).1) fun res =>
@@ -440,6 +445,8 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
     | _ =>
       target.isLegalOp code (isUniformImmShift op.code op.args) && target.isLegalSig ts &&
         checkLegalArgs Γ args && k.isLegal target (pushNormal ts Γ) Δ
+  | .roAddr _ k =>
+    target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ
   | .load t a k =>
     target.isLegalTy t && checkLegalArg Γ i64 a && k.isLegal target ((t, .normal) :: Γ) Δ
   | .store (t := t) v a k =>
@@ -531,6 +538,7 @@ mutual
 /-- Check that every type/operation in a `TFlat` is within `target`'s legalizable domain. -/
 def TFlat.supportsSource (target : LegalTarget) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => target.supportsOpCode op.code && k.supportsSource target
+  | .roAddr _ k => k.supportsSource target
   | .load t _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSource target
   | .store (t := t) _ _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSource target
   | .call _ (as := as) bs _ k =>
@@ -562,6 +570,7 @@ mutual
 (`32 ∈ target.bitWidths` plus supported argument/return signatures and continuation). -/
 def TFlat.supportsSourceTables (target : LegalTarget) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => target.supportsOpCode op.code && k.supportsSourceTables target
+  | .roAddr _ k => k.supportsSourceTables target
   | .load t _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceTables target
   | .store (t := t) _ _ k =>
     target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceTables target

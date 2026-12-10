@@ -449,7 +449,7 @@ linking the 6 merged field kernels from `P256ADXProg` and `P256AddSub`. -/
 def p256EccMod : Module :=
   ⟨[p256MulFn, p256SqrFn, p256AddFn, p256SubFn, p256OppFn, p256SelectznzFn,
     p256FeSqrNFn, p256FeInvFn, p256PointNegFn, p256PointDoubleFn, p256PointAddFn,
-    p256ScalarmultFn, p256ScalarmultBytesFn], [], []⟩
+    p256ScalarmultFn, p256ScalarmultBytesFn], [], [], []⟩
 
 end
 

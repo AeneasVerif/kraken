@@ -33,6 +33,7 @@ matching `Rega.lowerFlatExpr` traversal (pruning the dead arm of `.jnz (.imm b)`
 def TFlat.extAux {rs : List Ty} :
     TFlat rs → List SigEntry → List Sym → List SigEntry × List Sym
   | .let_ _ k, cs, xs => k.extAux cs xs
+  | .roAddr _ k, cs, xs => k.extAux cs xs
   | .load _ _ k, cs, xs => k.extAux cs xs
   | .store _ _ k, cs, xs => k.extAux cs xs
   | .call g (as := as) bs _ k, cs, xs => k.extAux (addCalleeSig g as bs cs) xs

@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Module
+import LeanQbe.T.RodataLemmas
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Generic Acyclic Module Linking, Prefix Restriction, and Environment Extension (`ModuleLink`)
@@ -36,6 +38,7 @@ private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.callsOk s₁ ex → e.callsOk s₂ ex
   | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
+  | .roAddr _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
   | .call _ _ k, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
@@ -101,9 +104,11 @@ private theorem name_mem_of_sig_mem_module {M : Module} {f : Sym} {as bs : List 
 
 /-! ## 2. Module Linking (`Module.link`, `Env.linkUnion`, `ModuleOk.link`) -/
 
-/-- Linked module concatenating `M₁.fns ++ M₂.fns`, keeping `M₁.externs` and `exits := []`. -/
+/-- Linked module concatenating `M₁.fns ++ M₂.fns` and `M₁.rodata ++ M₂.rodata`, keeping
+`M₁.externs` and `exits := []`. -/
 @[expose] def Module.link (M₁ M₂ : Module) : Module :=
-  { fns := M₁.fns ++ M₂.fns, externs := M₁.externs, exits := [] }
+  { fns := M₁.fns ++ M₂.fns, externs := M₁.externs, exits := [],
+    rodata := M₁.rodata ++ M₂.rodata }
 
 /-- Signature-disjoint environment union for `M₁.link M₂`: uses `Γ₁` on `M₁.sigs` and `Γ₂` on
 `M₂.fns.map Fn.sig`. -/
@@ -265,5 +270,163 @@ theorem ModuleOk.wp_mem {Γ : Env} {M : Module} (hM : ModuleOk Γ M) {fn : Fn} (
     Func.wp Γ fn.body xs m Q X := by
   obtain ⟨pre, post, hsp⟩ := List.append_of_mem hfn
   exact (hM.fnsOk pre fn post hsp).2.2 xs m Q X hs
+
+/-! ## 4. SLRO Acyclic Module Linking (`ModuleOkRo.link`) -/
+
+mutual
+private theorem expr_roOk_mono {r₁ r₂ : List Sym} (hsub : ∀ s ∈ r₁, s ∈ r₂) {rs : List Ty} :
+    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → e.roOk r₁ → e.roOk r₂
+  | .let_ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
+  | .roAddr sym k, h => ⟨hsub sym h.1, expr_roOk_mono hsub (k ()) h.2⟩
+  | .load _ _ k, h => expr_roOk_mono hsub (k ()) h
+  | .store _ _ k, h => expr_roOk_mono hsub k h
+  | .call _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
+  | .callTable _ _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
+  | .jnz _ t e, h => ⟨expr_roOk_mono hsub t h.1, expr_roOk_mono hsub e h.2⟩
+  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => trivial
+  | .group bodies k, h =>
+    ⟨blocks_roOk_mono hsub (bodies (Tup.units _)) h.1,
+     expr_roOk_mono hsub (k (Tup.units _)) h.2⟩
+
+private theorem blocks_roOk_mono {r₁ r₂ : List Sym} (hsub : ∀ s ∈ r₁, s ∈ r₂) {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
+    bs.roOk r₁ → bs.roOk r₂
+  | _, .nil, _ => trivial
+  | _, .cons b bs, h =>
+    ⟨expr_roOk_mono hsub (b (Tup.units _)) h.1, blocks_roOk_mono hsub bs h.2⟩
+end
+
+private theorem fn_roOk_mono {fn : Fn} {r₁ r₂ : List Sym}
+    (hsub : ∀ s ∈ r₁, s ∈ r₂) (h : fn.roOk r₁) : fn.roOk r₂ :=
+  expr_roOk_mono hsub _ h
+
+/-- Signature-disjoint `RoState`-indexed environment union for `M₁.link M₂`. -/
+@[expose] def EnvRo.linkUnion (M₁ : Module) (Γ₁ : RoState → Env)
+    (M₂ : Module) (Γ₂ : RoState → Env) : RoState → Env :=
+  fun ro => Env.linkUnion M₁ (Γ₁ ro) M₂ (Γ₂ ro)
+
+/-- Acyclic SLRO module linking: composes `ModuleOkRo Γ₁ M₁` and `ModuleOkRo Γ₂ M₂` into
+`ModuleOkRo (EnvRo.linkUnion M₁ Γ₁ M₂ Γ₂) (M₁.link M₂)` without re-proving any function. -/
+theorem ModuleOkRo.link {Γ₁ Γ₂ : RoState → Env} {M₁ M₂ : Module}
+    (hOk₁ : ModuleOkRo Γ₁ M₁) (hOk₂ : ModuleOkRo Γ₂ M₂)
+    (hEx₁ : M₁.exits = []) (hEx₂ : M₂.exits = [])
+    (hDisjFns : ∀ s ∈ M₂.fns.map Fn.name, s ∉ M₁.allNames)
+    (hDisjRo : ∀ s ∈ M₂.roNames, s ∉ M₁.allNames)
+    (hExtSub : ∀ s ∈ M₂.externs.map Extern.sig, s ∈ M₁.sigs)
+    (hExtRef : ∀ ro, RoState.Conforms (M₁.link M₂) ro → ∀ e ∈ M₂.externs, ∀ xs m Q X,
+      Γ₂ ro e.name e.as e.rs xs m Q X → Γ₁ ro e.name e.as e.rs xs m Q X) :
+    ModuleOkRo (EnvRo.linkUnion M₁ Γ₁ M₂ Γ₂) (M₁.link M₂) := by
+  have hndAll₁ := List.nodup_append.mp hOk₁.allNodup
+  obtain ⟨hndNames₁, hndRo₁, hdisjNameRo₁⟩ := hndAll₁
+  obtain ⟨hndF₁, hndE₁, hdisjFE₁⟩ := List.nodup_append.mp hndNames₁
+  have hndAll₂ := List.nodup_append.mp hOk₂.allNodup
+  obtain ⟨hndNames₂, hndRo₂, hdisjNameRo₂⟩ := hndAll₂
+  have hndF₂ : (M₂.fns.map Fn.name).Nodup := (List.nodup_append.mp hndNames₂).1
+  have hroMono : RoEnvMono (EnvRo.linkUnion M₁ Γ₁ M₂ Γ₂) := by
+    intro ro₁ ro₂ hext f as bs xs m Q X h
+    rcases h with ⟨hsig, h1⟩ | ⟨hsig, h2⟩
+    · exact Or.inl ⟨hsig, hOk₁.roMono ro₁ ro₂ hext f as bs xs m Q X h1⟩
+    · exact Or.inr ⟨hsig, hOk₂.roMono ro₁ ro₂ hext f as bs xs m Q X h2⟩
+  have hallNodup : (M₁.link M₂).allNamesNodup := by
+    change (((M₁.fns ++ M₂.fns).map Fn.name ++ M₁.externs.map Extern.name) ++
+      (M₁.rodata ++ M₂.rodata).map RodataDef.name).Nodup
+    rw [List.map_append, List.map_append, List.nodup_append]
+    refine ⟨?_, ?_, fun a ha b hb hab => ?_⟩
+    · rw [List.nodup_append]
+      refine ⟨?_, hndE₁, fun a ha b hb hab => ?_⟩
+      · rw [List.nodup_append]
+        exact ⟨hndF₁, hndF₂, fun a ha b hb hab =>
+          hDisjFns b hb (hab ▸ List.mem_append_left _ (List.mem_append_left _ ha))⟩
+      · rcases List.mem_append.mp ha with ha₁ | ha₂
+        · exact hdisjFE₁ a ha₁ b hb hab
+        · exact hDisjFns a ha₂ (hab ▸ List.mem_append_left _ (List.mem_append_right _ hb))
+    · rw [List.nodup_append]
+      exact ⟨hndRo₁, hndRo₂, fun a ha b hb hab =>
+        hDisjRo b hb (hab ▸ List.mem_append_right _ ha)⟩
+    · rcases List.mem_append.mp ha with hfn | hex
+      · rcases List.mem_append.mp hfn with hf₁ | hf₂
+        · rcases List.mem_append.mp hb with hr₁ | hr₂
+          · exact hdisjNameRo₁ a (List.mem_append_left _ hf₁) b hr₁ hab
+          · exact hDisjRo b hr₂ (hab ▸ List.mem_append_left _ (List.mem_append_left _ hf₁))
+        · rcases List.mem_append.mp hb with hr₁ | hr₂
+          · exact hDisjFns a hf₂ (hab ▸ List.mem_append_right _ hr₁)
+          · exact hdisjNameRo₂ a (List.mem_append_left _ hf₂) b hr₂ hab
+      · rcases List.mem_append.mp hb with hr₁ | hr₂
+        · exact hdisjNameRo₁ a (List.mem_append_right _ hex) b hr₁ hab
+        · exact hDisjRo b hr₂ (hab ▸ List.mem_append_left _ (List.mem_append_right _ hex))
+  have hroWf : (M₁.link M₂).rodataWf := by
+    intro d hd
+    rcases List.mem_append.mp hd with h1 | h2
+    · exact hOk₁.roWf d h1
+    · exact hOk₂.roWf d h2
+  refine ⟨hallNodup, hroWf, hroMono, fun ro hconf pre fn post hsplit => ?_⟩
+  rcases hconf.2 with ⟨R, hroSplit⟩
+  change (rodataMem ro.addr (M₁.rodata ++ M₂.rodata) ⋆ R) ro.mem at hroSplit
+  rw [rodataMem_append] at hroSplit
+  have hconf₁ : RoState.Conforms M₁ ro :=
+    ⟨hndRo₁, rodataMem ro.addr M₂.rodata ⋆ R, by rwa [← Std.ExtHashMap.sep_assoc]⟩
+  have hconf₂ : RoState.Conforms M₂ ro :=
+    ⟨hndRo₂, rodataMem ro.addr M₁.rodata ⋆ R, by
+      rw [Std.ExtHashMap.sep_comm (rodataMem ro.addr M₁.rodata)] at hroSplit
+      rwa [← Std.ExtHashMap.sep_assoc]⟩
+  change M₁.fns ++ M₂.fns = pre ++ fn :: post at hsplit
+  rcases split_append_elem hsplit with ⟨post₁, hM₁, _⟩ | ⟨pre₂, hM₂, rfl⟩
+  · have hfnOk := hOk₁.fnsOk ro hconf₁ pre fn post₁ hM₁
+    have hcalls : fn.callsOk (pre.map Fn.sig ++ M₁.externs.map Extern.sig) [] :=
+      hEx₁ ▸ hfnOk.2.1
+    have hroOk : fn.roOk (M₁.link M₂).roNames :=
+      fn_roOk_mono (fun s hs => by
+        change s ∈ (M₁.rodata ++ M₂.rodata).map RodataDef.name
+        rw [List.map_append]; exact List.mem_append_left _ hs) hfnOk.2.2.1
+    have hfnName₁ : fn.name ∈ M₁.allNames :=
+      List.mem_append_left _ (List.mem_append_left _
+        (by rw [hM₁, List.map_append]; exact List.mem_append_right _ List.mem_cons_self))
+    refine ⟨hfnOk.1, hcalls, hroOk, fun xs m Q X hs => ?_⟩
+    have hsp₁ : Γ₁ ro fn.name fn.as fn.rs xs m Q X :=
+      hs.elim And.right fun ⟨h2, _⟩ =>
+        absurd hfnName₁ (hDisjFns fn.name (name_mem_of_sig_mem_fns h2))
+    have hwp := hOk₁.wpRo_restrict hconf₁ hM₁ hsp₁
+    refine wpRo_env_agree_of_callsOk
+      (hfnOk.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as))
+      hfnOk.2.1 (fun g as bs hg ys m' P' E hG => ?_) m hwp
+    rcases List.mem_append.mp hg with hpre | hext
+    · have hgsig : (g, as, bs) ∈ M₁.sigs :=
+        List.mem_append_left _ (by rw [hM₁, List.map_append]; exact List.mem_append_left _ hpre)
+      exact Or.inl ⟨hgsig, hG.2⟩
+    · exact Or.inl ⟨List.mem_append_right _ hext, hG.2⟩
+  · have hfnOk := hOk₂.fnsOk ro hconf₂ pre₂ fn post hM₂
+    have hfnName₂ : fn.name ∈ M₂.fns.map Fn.name := by
+      rw [hM₂, List.map_append]
+      exact List.mem_append_right _ List.mem_cons_self
+    have hcalls : fn.callsOk ((M₁.fns ++ pre₂).map Fn.sig ++ M₁.externs.map Extern.sig) [] := by
+      refine fn_callsOk_mono (fun s hs => ?_) (hEx₂ ▸ hfnOk.2.1)
+      rw [List.map_append]
+      rcases List.mem_append.mp hs with hpre | hext
+      · exact List.mem_append_left _ (List.mem_append_right _ hpre)
+      · rcases List.mem_append.mp (hExtSub s hext) with hM₁f | hM₁e
+        · exact List.mem_append_left _ (List.mem_append_left _ hM₁f)
+        · exact List.mem_append_right _ hM₁e
+    have hroOk : fn.roOk (M₁.link M₂).roNames :=
+      fn_roOk_mono (fun s hs => by
+        change s ∈ (M₁.rodata ++ M₂.rodata).map RodataDef.name
+        rw [List.map_append]; exact List.mem_append_right _ hs) hfnOk.2.2.1
+    refine ⟨hfnOk.1, hcalls, hroOk, fun xs m Q X hs => ?_⟩
+    have hsp₂ : Γ₂ ro fn.name fn.as fn.rs xs m Q X :=
+      hs.elim (fun ⟨h1, _⟩ =>
+        absurd (List.mem_append_left _ (name_mem_of_sig_mem_module h1)) (hDisjFns fn.name hfnName₂))
+        And.right
+    have hwp := hOk₂.wpRo_restrict hconf₂ hM₂ hsp₂
+    refine wpRo_env_agree_of_callsOk
+      (hfnOk.1 Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as))
+      hfnOk.2.1 (fun g as bs hg ys m' P' E hG => ?_) m hwp
+    rcases List.mem_append.mp hg with hpre | hext
+    · have hgsig : (g, as, bs) ∈ M₂.fns.map Fn.sig := by
+        rw [hM₂, List.map_append]
+        exact List.mem_append_left _ hpre
+      exact Or.inr ⟨hgsig, hG.2⟩
+    · obtain ⟨e, he, hsig⟩ := List.mem_map.mp hext
+      rcases Prod.mk.inj hsig with ⟨rfl, hrest⟩
+      rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
+      exact Or.inl ⟨hExtSub e.sig hext, hExtRef ro hconf e he ys m' P' E hG.2⟩
 
 end LeanQbe.T

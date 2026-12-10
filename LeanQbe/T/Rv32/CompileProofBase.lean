@@ -53,6 +53,7 @@ programs (`TFlat.noStores = true`), `wpAligned` is equivalent to standard `LeanQ
 def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wpAligned Γ Q X (k r) m)
+  | .roAddr _ _, _ => False
   | .load t a k, m => ∃ v, loadVal m t a.val = some v ∧ wpAligned Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ a.val.toNat % 4 = 0 ∧ wpAligned Γ Q X k (storeMem m t a.val v.val)
@@ -89,6 +90,7 @@ mutual
 /-- Kernel-reducible check verifying `tf` contains no heap `.store` instructions. -/
 def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => noStoresFlat k
+  | .roAddr _ k => noStoresFlat k
   | .load _ _ k => noStoresFlat k
   | .store _ _ _ => false
   | .call _ _ _ k => noStoresFlat k
@@ -124,6 +126,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mp hr) h,
               fun h => Op.wp_mono
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mpr hr) h⟩
+  | .roAddr _ _, _, _, _, _ => Iff.rfl
   | .load t a k, vs, ls, m, hns => by
     simp only [noStoresFlat] at hns
     dsimp only [denote]

@@ -266,6 +266,7 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
     simp only [interpFlat, evalOp, evalArgs_of_denoteArgs hargs,
       Option.bind_eq_bind, Option.bind_some, heval_op]
     exact hrun
+  | .roAddr _ _, _, _, _, _, _, hwp => hwp.elim
   | .load t a k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
     peel1 hwp => da ha
@@ -719,6 +720,7 @@ theorem interpFlat_complete_bound {M : Module} {Γ : Env} :
         dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
         exact opCode_wp_of_det_eval? op.code vargs _ hdetTf.1 hop
           (ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m _ hdetTf.2 hFrel' hrun hne hok)
+      | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
       | load t a k =>
         dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
         peel1 hrun => av ha; peel1 hrun => v hv
@@ -901,7 +903,8 @@ theorem Module.det {Γ : Env} {M : Module}
 mutual
 /-- True iff `tf : TFlat rs` contains no `.exit` node. -/
 def TFlat.noExit {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => k.noExit
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k | .callTable _ _ _ _ k => k.noExit
   | .jnz _ t e => t.noExit && e.noExit
   | .jump _ _ | .ret _ | .hlt => true
   | .exit _ _ => false
@@ -923,6 +926,9 @@ private theorem toTFlat_noExit_of_callsOk {allowed : List SigEntry} {rs : List T
   | let_ _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk (Tup.levels _ nv) (Tup.units _)) hcalls (nv + _) nl
+  | roAddr _ hk =>
+    intro nv nl
+    exact toTFlat_noExit_of_callsOk (hk nv ()) hcalls (nv + 1) nl
   | load _ _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk nv ()) hcalls (nv + 1) nl
@@ -1027,6 +1033,7 @@ theorem interpFlat_ne_exit {M : Module}
       dsimp only [interpFlat] at h
       peel_det h
       exact interpFlat_ne_exit hno fuel ls (pushTup _ vs) k m htf hls sym eargs m' h
+    | roAddr _ _ => dsimp only [interpFlat] at h; cases h
     | load t a k =>
       dsimp only [interpFlat] at h
       peel_det h

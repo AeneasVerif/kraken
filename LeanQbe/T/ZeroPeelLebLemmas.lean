@@ -92,6 +92,9 @@ private theorem remapTFlat2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
   | extra, .let_ (ts := ts) op k => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + ts.length) k]; rfl
+  | extra, .roAddr _ k => by
+    unfold remapTFlat2 remapTFlatWith
+    rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]
   | extra, .load _ _ k => by
     unfold remapTFlat2 remapTFlatWith
     rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]; rfl
@@ -242,6 +245,7 @@ private theorem wfCheck_outlineSpine {rs : List Ty} {ts0 : List Ty} {GOuter : Li
           rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
           exact ⟨hd, ⟨hwf.1.1, ht.trans hwf.1.2⟩, he'⟩
       · cases ho
+  | .roAddr _ _, _, _, _, ho, _
   | .call _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
   | .jump _ _, _, _, _, ho, _
   | .ret _, _, _, _, ho, _ | .exit _ _, _, _, _, ho, _
@@ -256,7 +260,7 @@ private theorem hasGroup_letBindTup {rs : List Ty} {body : TFlat rs} (hb : hasGr
 
 private theorem hasGroup_shiftTFlat {rs : List Ty} (cut k : Nat) :
     (tf : TFlat rs) → hasGroup (shiftTFlat cut k tf) = hasGroup tf
-  | .let_ _ cont | .load _ _ cont | .store _ _ cont | .call _ _ _ cont
+  | .let_ _ cont | .roAddr _ cont | .load _ _ cont | .store _ _ cont | .call _ _ _ cont
   | .callTable _ _ _ _ cont => by
     unfold shiftTFlat; dsimp only [hasGroup]; exact hasGroup_shiftTFlat _ k cont
   | .jnz _ t e => by
@@ -270,6 +274,7 @@ private theorem hasGroup_inlineJump0 {rs : List Ty} {body : TFlat rs} {ts0 : Lis
     ∀ (d : Nat) (k : TFlat rs), hasGroup k = false →
       hasGroup (inlineJump0 body ts0 d k) = false
   | d, .let_ (ts := ts) _ cont, hk => hasGroup_inlineJump0 hb (d + ts.length) cont hk
+  | d, .roAddr _ cont, hk => hasGroup_inlineJump0 hb (d + 1) cont hk
   | d, .load _ _ cont, hk => hasGroup_inlineJump0 hb (d + 1) cont hk
   | d, .store _ _ cont, hk => hasGroup_inlineJump0 hb d cont hk
   | d, .call _ bs _ cont, hk => hasGroup_inlineJump0 hb (d + bs.length) cont hk
@@ -350,8 +355,8 @@ private theorem unrollBoundedStep_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
     · cases j
       · exact absurd rfl hj0
       · cases hu
-  | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _ | jnz _ _ _ | ret _
-  | exit _ _ | hlt | group _ _ => cases hu
+  | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+  | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => cases hu
 
 public theorem unrollBoundedStep_wf {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
     {rs ts0 : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)} {body k res : TFlat rs}
@@ -617,6 +622,7 @@ private theorem outlineSpine_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X :
             exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
               fun hf => outlineSpine_wp hDoneClosed e localTys vsLoc hCtx hRec (hwp.2 hf)⟩
       · cases ho
+  | .roAddr _ _, _, _, _, _, _, ho, _
   | .call _ _ _ _, _, _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, _, _, ho, _
   | .jump _ _, _, _, _, _, _, ho, _
   | .ret _, _, _, _, _, _, ho, _ | .exit _ _, _, _, _, _, _, ho, _
@@ -817,6 +823,7 @@ private theorem outlineSpine_callsOk {allowed : List SigEntry} {exits : List Sym
           obtain ⟨hd, he'⟩ := outlineSpine_callsOk e localTys hRec h.2
           exact ⟨hd, by simp [he', callsOk_shiftLabelsTFlat 1 1 t h.1]⟩
       · cases ho
+  | .roAddr _ _, _, _, _, ho, _
   | .call _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
   | .jump _ _, _, _, _, ho, _
   | .ret _, _, _, _, ho, _ | .exit _ _, _, _, _, ho, _

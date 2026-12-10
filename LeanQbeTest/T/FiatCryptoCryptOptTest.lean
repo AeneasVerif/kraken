@@ -153,7 +153,7 @@ def mul4x4CryptOptFn : Fn :=
   applySchedPermPhoasFn mul4x4CryptOptPerm mul4x4Fn
 
 def mul4x4CryptOptModule : Module :=
-  ⟨[mul4x4CryptOptFn], [], []⟩
+  ⟨[mul4x4CryptOptFn], [], [], []⟩
 
 /-- Parametric well-formedness (`Func.Wf`) of `mul4x4CryptOpt` (`<= std3`). -/
 theorem mul4x4CryptOpt_wf : Func.Wf mul4x4CryptOpt :=

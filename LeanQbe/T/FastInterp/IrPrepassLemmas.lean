@@ -285,6 +285,9 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
     · exact stripPrefetchFlat_wfCheck k hwf.2
     · simp only [TFlat.wfCheck, Bool.and_eq_true]
       exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .roAddr _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck] at hwf ⊢
+    exact stripPrefetchFlat_wfCheck k hwf
   | .load _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
@@ -328,6 +331,7 @@ private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : L
     dsimp only [PassFlatKit.callsOkTF] at hc
     dsimp only [stripPrefetchFlat]
     split <;> exact stripPrefetchFlat_callsOkTF k hc
+  | .roAddr _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .load _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .call _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
@@ -378,6 +382,7 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post rs}
           (stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m).1 hr) h,
         fun h => OpCode.wp_mono op.code _ (fun r hr =>
           (stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m).2 hr) h⟩
+  | .roAddr _ _, _, _, _, _, _, _, _, _ => Iff.rfl
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -1101,7 +1106,7 @@ public theorem fiPrepassTFlat_wfCheck {Γ : Env} {M : Module} (plan : InlPlan)
   fiPrepassNoInlTFlat_wfCheck (Module.inlinePlan_ok plan hM)
 
 private theorem module_of_fiPrepassNoInlTFlat (M : Module) :
-    (⟨(fiPrepassNoInlTFlat M).map TFlatFn.toFn, M.externs, M.exits⟩ : Module) =
+    (⟨(fiPrepassNoInlTFlat M).map TFlatFn.toFn, M.externs, M.exits, M.rodata⟩ : Module) =
       fiPrepassNoInl M := by
   cases M
   simp only [fiPrepassNoInl, Module.mapFns, fiPrepassNoInlTFlat, List.map_map]
@@ -1131,7 +1136,7 @@ via `compileFlat` (`0` `denoteFunc`/`reifyFunc` round-trips and `0` pre-pass rec
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : compileFlat M.externs fns = .ok P) : Verified6 :=
-  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits⟩
+  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits, M.rodata⟩
   have hMod : M' = fiPrepassNoInl M := by
     subst hEq; exact module_of_fiPrepassNoInlTFlat M
   Verified6.ofPrepassNoInlEq (M' := M') hMod hM hext hfn hspec
@@ -1156,7 +1161,7 @@ via `compileFlat` (`0` `denoteFunc`/`reifyFunc` round-trips and `0` pre-pass rec
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : compileFlat M.externs fns = .ok P) : Verified6 :=
-  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits⟩
+  let M' : Module := ⟨fns.map TFlatFn.toFn, M.externs, M.exits, M.rodata⟩
   have hMod : M' = fiPrepass plan M := by
     subst hEq; exact module_of_fiPrepassNoInlTFlat (M.inlinePlan plan)
   Verified6.ofPrepassEq plan (M' := M') hMod hM hext hfn hspec

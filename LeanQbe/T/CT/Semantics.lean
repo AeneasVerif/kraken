@@ -306,6 +306,9 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     dsimp only [wp, wpGen, Op.wp, ObsSem.ctDefault] at hw ⊢
     rw [trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hG.append vs) hD m _ hvs) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ hw
+    exact hw
   | load _ ha _ ih =>
     intro hG hD m tr ⟨v, hv, hk⟩
     dsimp only [wp]
@@ -465,6 +468,9 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
     rw [← trel_vals hG hargs, List.append_assoc]
     exact ⟨OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mp h,
            OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mpr h⟩
+  | roAddr _ _ _ =>
+    intro _ _ _ _
+    exact Iff.rfl
   | load _ ha _ ih =>
     intro hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
@@ -674,6 +680,9 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs =>
       ih vs vs (hG.append vs) hD m _ (hbal.append (IsBalanced.leakEvents prof code _)) hvs) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ hw
+    exact hw
   | load _ ha _ ih =>
     intro hG hD m tr hbal ⟨v, hv, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]

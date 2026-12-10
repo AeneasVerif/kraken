@@ -516,6 +516,9 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     rw [hmap]
     exact ih vs vs (hG.append vs) hD m _
       (hbal.append (IsBalanced.leakEvents prof code _)) hvs
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ hw
+    exact hw
   | load t ha _ ih =>
     intro hG hD m tr_src hbal ⟨v, hv, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]

@@ -401,6 +401,10 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
       rw [hda]
       exact .let_ (.mk _ hrels) fun xs₁ xs₃ =>
         ih xs₁ (Tup.levels ts nv) (RelCtxMatch.pushTup xs₁ xs₃ hG) hD
+  | @roAddr G D sym k₁ k₂ _ ih =>
+    intro nv nl G₁₃ D₁₃ vs ls hG hD
+    dsimp only [toTFlat, denote]
+    exact .roAddr sym fun p₁ p₃ => ih p₁ nv (RelCtxMatch.cons p₁ p₃ hG) hD
   | @load G D t a₁ a₂ k₁ k₂ ha _ ih =>
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     obtain ⟨a', hda, hrel⟩ := denoteArg_idxArg_rel hG ha
@@ -491,6 +495,7 @@ mutual
 @[expose] def callsOkTF (allowed : List SigEntry) (exits : List Sym)
     {rs : List Ty} : TFlat rs → Prop
   | .let_ _ k => callsOkTF allowed exits k
+  | .roAddr _ k => callsOkTF allowed exits k
   | .load _ _ k => callsOkTF allowed exits k
   | .store _ _ k => callsOkTF allowed exits k
   | .call f (as := as) bs _ k => (f, as, bs) ∈ allowed ∧ callsOkTF allowed exits k
@@ -511,6 +516,9 @@ end
 @[simp] theorem callsOkTF_let (a : List SigEntry) (e : List Sym) {rs ts : List Ty}
     (op : Op K ts) (k : TFlat rs) :
     callsOkTF a e (.let_ op k) = callsOkTF a e k := rfl
+@[simp] theorem callsOkTF_roAddr (a : List SigEntry) (e : List Sym) {rs : List Ty}
+    (sym : Sym) (k : TFlat rs) :
+    callsOkTF a e (.roAddr sym k) = callsOkTF a e k := rfl
 @[simp] theorem callsOkTF_load (a : List SigEntry) (e : List Sym) {rs : List Ty} (t : Ty)
     (ptr : Arg K i64) (k : TFlat rs) :
     callsOkTF a e (.load t ptr k) = callsOkTF a e k := rfl
@@ -579,6 +587,9 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     | some _ =>
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units _) vs) ls).callsOk _ _
       exact callsOkTF_denote k h _ ls
+  | .roAddr _ k, h, vs, ls => by
+    dsimp only [denote, Expr.callsOk]
+    exact callsOkTF_denote k h (⟨i64, ()⟩ :: vs) ls
   | .load t a k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs a with
@@ -652,6 +663,10 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     dsimp only [denote] at hc
     rw [hda] at hc
     exact callsOkTF_of_denote k (CtxTypes.push (Tup.units _) hΓ) hΔ hwf.2 hc
+  | .roAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, Expr.callsOk] at hc
+    exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -722,6 +737,8 @@ theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : Lis
   | _, _, _, _, .let_ hop hk, nv, nl => by
     cases hop
     exact callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+  | _, _, _, _, .roAddr _ hk, nv, nl =>
+    callsOkTF_toTFlat (hk () nv) (nv + 1) nl
   | _, _, _, _, .load _ _ hk, nv, nl =>
     callsOkTF_toTFlat (hk () nv) (nv + 1) nl
   | _, _, _, _, .store _ _ hk, nv, nl =>
@@ -841,6 +858,9 @@ theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
       simpa [pushTypes_length, Nat.add_comm] using
         toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
           (LvlsWf.pushTup (Tup.units _) hG) hD
+  | _, _, _, _, .roAddr _ hk, Γ, Δ, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]
+    exact toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD
   | _, _, _, _, .load _ ha hk, Γ, Δ, hG, hD => by
     simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨checkArg_idxArg_of_lvlsWf hG ha,

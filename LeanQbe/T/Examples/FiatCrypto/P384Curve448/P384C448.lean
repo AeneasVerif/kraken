@@ -266,7 +266,7 @@ def c448SubFn : Fn := ⟨"c448_sub", [i64, i64, i64], [], c448Sub⟩
 
 /-- Core `6`-function wide-limb module (`p384_{mul,add,sub}` + `c448_{mul,add,sub}`). -/
 def p384C448Module : Module :=
-  ⟨[p384MulFn, p384AddFn, p384SubFn, c448MulFn, c448AddFn, c448SubFn], [], []⟩
+  ⟨[p384MulFn, p384AddFn, p384SubFn, c448MulFn, c448AddFn, c448SubFn], [], [], []⟩
 
 end
 

@@ -160,6 +160,8 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     match op.copyLet next with
     | .elim res => copy next (k res)
     | .emit op' next' wrap => .let_ op' fun xs => copy next' (k (wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => copy (next + 1) (k (CVal.fresh p next))
   | .load t a k =>
     .load t a.cout fun v => copy (next + 1) (k (CVal.fresh v next))
   | .store v a k =>

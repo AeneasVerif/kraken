@@ -411,6 +411,7 @@ private theorem matchAffineBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Li
             · cases hm; intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
             · exact matchAffineBodyTail_wf cont hAll hwf htf.2 hm
       · rw [dite_eq_right ht] at hm; cases hm
+  | .roAddr _ _, _, _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
@@ -478,6 +479,7 @@ public theorem matchAffineBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (L
     | loopI | loopZext64 | aff32 _ _ _ | outer64 _ | outer32 _ | const64 _ | const32 _
     | add64 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
+  | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
   | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
@@ -1475,7 +1477,7 @@ public theorem widenAffine_wf_core {rs : List Ty} {GOuter : List Ty} {DOuter : L
 /-! ## `CallsOk` (`widenAffine_callsOk`) -/
 
 private def noCallExit {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => noCallExit k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallExit k
   | .jnz _ t e => noCallExit t && noCallExit e
   | .jump _ _ | .ret _ | .hlt => true
   | .call _ _ _ _ | .callTable _ _ _ _ _ | .exit _ _ | .group _ _ => false
@@ -1483,6 +1485,7 @@ private def noCallExit {rs : List Ty} : TFlat rs → Bool
 private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} : (tf : TFlat rs) → noCallExit tf = true → PassFlatKit.callsOkTF allowed exits tf
   | .let_ _ k, h => by rw [PassFlatKit.callsOkTF_let]; exact callsOk_of_noCallExit k h
+  | .roAddr _ k, h => callsOk_of_noCallExit k h
   | .load _ _ k, h => by rw [PassFlatKit.callsOkTF_load]; exact callsOk_of_noCallExit k h
   | .store _ _ k, h => by rw [PassFlatKit.callsOkTF_store]; exact callsOk_of_noCallExit k h
   | .jnz _ t e, h => by

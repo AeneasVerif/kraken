@@ -68,12 +68,20 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       hval, hΓ, hm, hΔ, hrl, hwf => by
     rcases hval with ⟨inLEb, hval⟩
     cases tf with
+    | roAddr sym k =>
+      have hk := wf_roAddr hwf
+      dsimp only [validateRotPlanWithFlat] at hval
+      have hval' : ValEx allowHdr p k (inVD + 1) inLD := ⟨inLEb, hval⟩
+      dsimp only [denote, rewriteRotWithFlat]
+      rw [rewriteRotWith.eq_3]; dsimp only [toTFlat]
+      exact congrArg (TFlat.roAddr sym) (rewriteRotWithFlat_eq allowHdr p k hval' (.cons hΓ)
+        (hm.cons i64 (some (.var outVD))) hΔ hrl hk)
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [validateRotPlanWithFlat] at hval
       have hval' : ValEx allowHdr p k (inVD + 1) inLD := ⟨inLEb, isSome_bind hval⟩
       dsimp only [denote, rewriteRotWithFlat]
-      rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha, rewriteRotWith.eq_3]; dsimp only [toTFlat]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha, rewriteRotWith.eq_4]; dsimp only [toTFlat]
       exact congrArg (TFlat.load t _) (rewriteRotWithFlat_eq allowHdr p k hval' (.cons hΓ)
         (hm.cons t (some (.var outVD))) hΔ hrl hk)
     | _ => rot_miss
@@ -87,7 +95,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       have hval' : ValEx allowHdr p k inVD inLD := ⟨inLEb, isSome_bind hval⟩
       dsimp only [denote, rewriteRotWithFlat]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm v hv,
-        denoteArg_eq_some_resolveEnvArg hΓ hm a ha, rewriteRotWith.eq_4]
+        denoteArg_eq_some_resolveEnvArg hΓ hm a ha, rewriteRotWith.eq_5]
       dsimp only [toTFlat]
       exact congrArg (TFlat.store _ _) (rewriteRotWithFlat_eq allowHdr p k hval' hΓ hm hΔ hrl hk)
     | _ => rot_miss
@@ -100,7 +108,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       dsimp only [validateRotPlanWithFlat] at hval
       have hval' : ValEx allowHdr p k (inVD + bs.length) inLD := ⟨inLEb, isSome_bind hval⟩
       dsimp only [denote, rewriteRotWithFlat]
-      rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, rewriteRotWith.eq_5]
+      rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, rewriteRotWith.eq_6]
       dsimp only [toTFlat]
       exact congrArg (TFlat.call f bs _)
         (rewriteRotWithFlat_eq allowHdr p k hval' (CtxTypes.push _ hΓ)
@@ -111,7 +119,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       have hval' : ValEx allowHdr p k (inVD + bs.length) inLD := ⟨inLEb, isSome_bind hval⟩
       dsimp only [denote, rewriteRotWithFlat]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
-        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, rewriteRotWith.eq_6]
+        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, rewriteRotWith.eq_7]
       dsimp only [toTFlat]
       exact congrArg (TFlat.callTable tbl bs _ _)
         (rewriteRotWithFlat_eq allowHdr p k hval' (CtxTypes.push _ hΓ)
@@ -127,7 +135,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       have htval : ValEx allowHdr tp t inVD inLD := ⟨inLEb, isSome_bind hval⟩
       have heval : ValEx allowHdr ep e inVD inLD := ⟨inLEb, isSome_bind2 hval⟩
       dsimp only [denote, rewriteRotWithFlat]
-      rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc, rewriteRotWith.eq_7]; dsimp only [toTFlat]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc, rewriteRotWith.eq_8]; dsimp only [toTFlat]
       exact congr
         (congrArg (TFlat.jnz _) (rewriteRotWithFlat_eq allowHdr tp t htval hΓ hm hΔ hrl ht))
         (rewriteRotWithFlat_eq allowHdr ep e heval hΓ hm hΔ hrl he)
@@ -144,10 +152,10 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
           · dsimp only [ite_false]; rw [rewriteRotWith.eq_def]; rfl
           · dsimp only [ite_true]; rw [hres]
             cases w₁ <;> cases w₂ <;> simp only [RotLFlatMatch] at hmrel
-            · subst hmrel; rw [rewriteRotWith.eq_10]; rfl
-            · rw [rewriteRotWith.eq_9]; exact (hmrel outVD outLD _).symm
-            · rcases hmrel with ⟨rfl, _⟩; rw [rewriteRotWith.eq_8]; rfl
-            · rw [rewriteRotWith.eq_11]; rfl
+            · subst hmrel; rw [rewriteRotWith.eq_11]; rfl
+            · rw [rewriteRotWith.eq_10]; exact (hmrel outVD outLD _).symm
+            · rcases hmrel with ⟨rfl, _⟩; rw [rewriteRotWith.eq_9]; rfl
+            · rw [rewriteRotWith.eq_12]; rfl
         | _ => rot_miss
       | _ => rot_miss
     | _ => rot_miss
@@ -161,7 +169,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       dsimp only [validateRotPlanWithFlat] at hval
       have hbsval : ValExB allowHdr bsP bs inVD (inLD + sig.length) := ⟨_, isSome_bind hval⟩
       have hkval : ValEx allowHdr kP k inVD (inLD + sig.length) := ⟨_, isSome_bind2 hval⟩
-      dsimp only [denote, rewriteRotWithFlat]; rw [rewriteRotWith.eq_12]; dsimp only [toTFlat]
+      dsimp only [denote, rewriteRotWithFlat]; rw [rewriteRotWith.eq_13]; dsimp only [toTFlat]
       have hrl' : TrieRelMatch (RotLFlatMatch (rs := rs)) (inLD + sig.length)
           (insertTupEnv inLD inLE (wrapKeepLabelsFlat (Tup.levels sig outLD)))
           (pushTup (wrapKeepLabels (Tup.levels sig outLD)) ls) :=
@@ -342,7 +350,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
               cases exitMode with
               | inline =>
                 dsimp only [denote, denoteB, rewriteRotWithFlat]
-                rw [rewriteRotWith.eq_13]; simp only [Blocks.get, exitLabels, pushTup]
+                rw [rewriteRotWith.eq_14]; simp only [Blocks.get, exitLabels, pushTup]
                 refine emitLoopOk outLD
                   (fun J_rot args => hdrEmit dir args args hdr contMasks []
                     (denote (OptArg K) (RotL K KL rs) b (pushTup (someArgsToOpt args) vs)
@@ -364,7 +372,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
                 exact rewriteRotWithFlat_eq allowHdr exitP _ hsx_val hΓ' hm' hΔ_b hrl_dead hwf'
               | wrap xsMask hMasks =>
                 dsimp only [denote, denoteB, rewriteRotWithFlat]
-                rw [rewriteRotWith.eq_14]; dsimp only [toTFlat, toTBlocks, Tup.levels]
+                rw [rewriteRotWith.eq_15]; dsimp only [toTFlat, toTBlocks, Tup.levels]
                 let J_exit := outLD
                 let exitParams := Tup.levels (exitSig hdr hMasks xsMask ts) outVD
                 let xsTail := splitTail hdr hMasks exitParams

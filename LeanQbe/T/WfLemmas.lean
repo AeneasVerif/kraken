@@ -92,6 +92,10 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (hk : ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)),
     (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
     motive G D (.let_ op₁ k₁) (.let_ op₂ k₂) (.let_ hop hk))
+  (roAddr : ∀ {G D} (sym : Sym) {k₁ : V₁ i64 → Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (hk : ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)),
+    (∀ v₁ v₂, motive _ _ _ _ (hk v₁ v₂)) →
+    motive G D (.roAddr sym k₁) (.roAddr sym k₂) (.roAddr sym hk))
   (load : ∀ {G D} (t : Ty) {a₁ a₂} {k₁ : V₁ t → Expr V₁ L₁ rs} {k₂ : V₂ t → Expr V₂ L₂ rs}
     (ha : ArgRel G i64 a₁ a₂)
     (hk : ∀ v₁ v₂, Wf (⟨t, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)),
@@ -136,7 +140,7 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (∀ Js₁ Js₂, motive _ _ _ _ (hk Js₁ Js₂)) →
     motive G D (.group (sig := sig) b₁ k₁) (.group b₂ k₂) (.group hb hk))
 
-include let_ load store call callTable jnz jump ret exit hlt group
+include let_ roAddr load store call callTable jnz jump ret exit hlt group
 
 mutual
 /-- Dependent one-motive induction on `Wf`, usable with `induction hwf using Wf.induct`. -/
@@ -144,6 +148,7 @@ theorem Wf.induct : {G : Ctx V₁ V₂} → {D : Ctx L₁ L₂} →
     {e₁ : Expr V₁ L₁ rs} → {e₂ : Expr V₂ L₂ rs} →
     (h : Wf G D e₁ e₂) → motive G D e₁ e₂ h
   | _, _, _, _, .let_ hop hk => let_ hop hk fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂)
+  | _, _, _, _, .roAddr sym hk => roAddr sym hk fun v₁ v₂ => Wf.induct (hk v₁ v₂)
   | _, _, _, _, .load t ha hk => load t ha hk fun v₁ v₂ => Wf.induct (hk v₁ v₂)
   | _, _, _, _, .store hv ha hk => store hv ha hk (Wf.induct hk)
   | _, _, _, _, .call f hargs hk => call f hargs hk fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂)
@@ -178,6 +183,9 @@ theorem Wf.weaken {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
   | let_ hop _ ih =>
     intro G' D' hG hD
     exact .let_ (hop.weaken hG) fun xs₁ xs₂ => ih xs₁ xs₂ (append_sub_left _ hG) hD
+  | roAddr sym _ ih =>
+    intro G' D' hG hD
+    exact .roAddr sym fun v₁ v₂ => ih v₁ v₂ (cons_sub hG) hD
   | load t ha _ ih =>
     intro G' D' hG hD
     exact .load t (ha.weaken hG) fun v₁ v₂ => ih v₁ v₂ (cons_sub hG) hD
@@ -344,6 +352,8 @@ theorem Wf.symm {rs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
   | let_ hop _ ih =>
     exact .let_ hop.symm fun xs₂ xs₁ => by
       simpa [Ctx.flip_append, Tup.zip_flip] using ih xs₁ xs₂
+  | roAddr sym _ ih =>
+    exact .roAddr sym fun v₂ v₁ => ih v₁ v₂
   | load t ha _ ih =>
     exact .load t ha.symm fun v₂ v₁ => ih v₁ v₂
   | store hv ha _ ih =>
@@ -450,6 +460,14 @@ theorem Wf.call_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
   cases h with
   | call _ hargs hk => exact ⟨hargs, hk⟩
 
+theorem Wf.roAddr_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {sym : Sym}
+    {k₁ : V₁ i64 → Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (h : Wf G D (.roAddr sym k₁) (.roAddr sym k₂)) :
+    ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂) := by
+  cases h with
+  | roAddr _ hk => exact hk
+
 theorem Wf.callTable_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {tbl : CallTable} {as bs : List Ty}
     {idx₁ : Arg V₁ i32} {idx₂ : Arg V₂ i32}
@@ -503,6 +521,14 @@ theorem Wf.rhs_let {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {ts : List Ty}
       ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | let_ hop hk => exact ⟨_, _, rfl, hop, hk⟩
+
+theorem Wf.rhs_roAddr {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {sym : Sym}
+    {e₁ : Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (h : Wf G D e₁ (.roAddr sym k₂)) :
+    ∃ k₁, e₁ = .roAddr sym k₁ ∧
+      ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂) := by
+  cases h with
+  | roAddr _ hk => exact ⟨_, rfl, hk⟩
 
 theorem Wf.rhs_load {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : Ty}
     {e₁ : Expr V₁ L₁ rs} {a₂ : Arg V₂ i64} {k₂ : V₂ t → Expr V₂ L₂ rs}

@@ -50,6 +50,9 @@ private theorem validateLeafFlat_both :
       have hargs := denoteArgs_eq_some_levelArgs hΓ hvl op.args ha
       dsimp only [denote, validateLeafFlat]; rw [hargs]; dsimp only [validateLeaf, addArgsSet]
       have hk := ih (); rw [pushTup_length _ _] at hk; rw [hk],
+    fun _ _ _ _ _ _ _ ih => by
+      dsimp only [denote, validateLeafFlat, validateLeaf]
+      have hk := ih (); dsimp only [List.length] at hk; rw [hk],
     fun _ _ a _ hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       have ha' := denoteArg_eq_some_levelArg hΓ hvl a ha
@@ -118,32 +121,32 @@ private theorem validateHdr_nil_none {rs : List Ty} (nv : Nat) :
     {e : Expr K BoolL rs} → (match e with | .jnz _ _ _ => False | _ => True) →
     validateHdr [] e nv = none
   | .jnz _ _ _, h => False.elim h
-  | .let_ _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .callTable _ _ _ _, _
-  | .jump _ _, _ | .ret _, _
+  | .let_ _ _, _ | .roAddr _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _
+  | .callTable _ _ _ _, _ | .jump _ _, _ | .ret _, _
   | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
 
 private theorem validateHdr_let_none {rs : List Ty} (dts : List Ty) (ss : HdrPlan) (nv : Nat) :
     {e : Expr K BoolL rs} → (match e with | .let_ _ _ => False | _ => True) →
     validateHdr (.let_ dts :: ss) e nv = none
   | .let_ _ _, h => False.elim h
-  | .jnz _ _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .callTable _ _ _ _, _
-  | .jump _ _, _ | .ret _, _
+  | .jnz _ _ _, _ | .roAddr _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _
+  | .callTable _ _ _ _, _ | .jump _ _, _ | .ret _, _
   | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
 
 private theorem validateHdr_load_none {rs : List Ty} (t : Ty) (ss : HdrPlan) (nv : Nat) :
     {e : Expr K BoolL rs} → (match e with | .load _ _ _ => False | _ => True) →
     validateHdr (.load t :: ss) e nv = none
   | .load _ _ _, h => False.elim h
-  | .jnz _ _ _, _ | .let_ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .callTable _ _ _ _, _
-  | .jump _ _, _ | .ret _, _
+  | .jnz _ _ _, _ | .let_ _ _, _ | .roAddr _ _, _ | .store _ _ _, _ | .call _ _ _, _
+  | .callTable _ _ _ _, _ | .jump _ _, _ | .ret _, _
   | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
 
 private theorem validateHdr_test_none {rs : List Ty} (tdir : Bool) (ss : HdrPlan) (nv : Nat) :
     {e : Expr K BoolL rs} → (match e with | .jnz _ _ _ => False | _ => True) →
     validateHdr (.test tdir :: ss) e nv = none
   | .jnz _ _ _, h => False.elim h
-  | .let_ _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _ | .callTable _ _ _ _, _
-  | .jump _ _, _ | .ret _, _
+  | .let_ _ _, _ | .roAddr _ _, _ | .load _ _ _, _ | .store _ _ _, _ | .call _ _ _, _
+  | .callTable _ _ _ _, _ | .jump _ _, _ | .ret _, _
   | .exit _ _, _ | .hlt, _ | .group _ _, _ => rfl
 
 private inductive ValidateHdrSpec {rs : List Ty} (hdr : HdrPlan) (tf : TFlat rs)
@@ -359,7 +362,7 @@ private theorem validateRotPlanWith_groupRotJoin_not_group {rs : List Ty}
   rw [validateRotPlanWith.eq_def]; dsimp only
   cases he : (bs (true, ())).get .here (Tup.levels ts nv) with
   | group _ _ => exact absurd he (h1 _ _)
-  | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt => rfl
+  | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt => rfl
 
 mutual
 theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
@@ -385,10 +388,17 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
     | _ => val_rot_mismatch
   | .loadP p, tf, Γ, Δ, vs, ls, inLD, inLE, hΓ, hvl, hΔ, hlm, hwf => by
     cases tf with
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, validateRotPlanWithFlat]
+      rw [validateRotPlanWith.eq_3]
+      have hk' := validateRotPlanWithFlat_eq allowHdr p k (.cons hΓ)
+        (CtxLevels_cons_k hvl) hΔ hlm hk
+      dsimp only [List.length] at hk'; rw [hk']
     | load _ a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote, validateRotPlanWithFlat]
-      rw [denoteArg_eq_some_levelArg hΓ hvl a ha, validateRotPlanWith.eq_3]
+      rw [denoteArg_eq_some_levelArg hΓ hvl a ha, validateRotPlanWith.eq_4]
       have hk' := validateRotPlanWithFlat_eq allowHdr p k (.cons hΓ)
         (CtxLevels_cons_k hvl) hΔ hlm hk
       dsimp only [List.length] at hk'; rw [hk']
@@ -399,7 +409,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       obtain ⟨hv, ha, hk⟩ := wf_store hwf
       dsimp only [denote, validateRotPlanWithFlat]
       rw [denoteArg_eq_some_levelArg hΓ hvl v hv, denoteArg_eq_some_levelArg hΓ hvl a ha,
-        validateRotPlanWith.eq_4]
+        validateRotPlanWith.eq_5]
       rw [validateRotPlanWithFlat_eq allowHdr p k hΓ hvl hΔ hlm hk]
     | _ => val_rot_mismatch
   | .callP p, tf, Γ, Δ, vs, ls, inLD, inLE, hΓ, hvl, hΔ, hlm, hwf => by
@@ -407,7 +417,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
     | call _ bs args k =>
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote, validateRotPlanWithFlat]
-      rw [denoteArgs_eq_some_levelArgs hΓ hvl args ha, validateRotPlanWith.eq_5]
+      rw [denoteArgs_eq_some_levelArgs hΓ hvl args ha, validateRotPlanWith.eq_6]
       dsimp only [addArgsSet]
       have hk' := validateRotPlanWithFlat_eq allowHdr p k (CtxTypes.push _ hΓ)
         (CtxLevels_pushTup_k hvl) hΔ hlm hk
@@ -416,7 +426,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
       dsimp only [denote, validateRotPlanWithFlat]
       rw [denoteArg_eq_some_levelArg hΓ hvl idx hi,
-        denoteArgs_eq_some_levelArgs hΓ hvl args ha, validateRotPlanWith.eq_6]
+        denoteArgs_eq_some_levelArgs hΓ hvl args ha, validateRotPlanWith.eq_7]
       dsimp only [addArgsSet]
       have hk' := validateRotPlanWithFlat_eq allowHdr p k (CtxTypes.push _ hΓ)
         (CtxLevels_pushTup_k hvl) hΔ hlm hk
@@ -427,7 +437,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
     | jnz c t e =>
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       dsimp only [denote, validateRotPlanWithFlat]
-      rw [denoteArg_eq_some_levelArg hΓ hvl c hc, validateRotPlanWith.eq_7,
+      rw [denoteArg_eq_some_levelArg hΓ hvl c hc, validateRotPlanWith.eq_8,
         validateRotPlanWithFlat_eq allowHdr tp t hΓ hvl hΔ hlm ht,
         validateRotPlanWithFlat_eq allowHdr ep e hΓ hvl hΔ hlm he]
     | jump j args =>
@@ -438,7 +448,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
           obtain ⟨hj, ha⟩ := wf_jump hwf
           obtain ⟨b, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hlm hj
           dsimp only [denote, validateRotPlanWithFlat]
-          rw [hlk, denoteArgs_eq_some_levelArgs hΓ hvl args ha, hres, validateRotPlanWith.eq_8]
+          rw [hlk, denoteArgs_eq_some_levelArgs hΓ hvl args ha, hres, validateRotPlanWith.eq_9]
           dsimp only [addArgsSet]; cases allowHdr <;> cases b <;> rfl
         | _ => val_rot_mismatch
       | _ => val_rot_mismatch
@@ -447,7 +457,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
     cases tf with
     | group bs k =>
       rename_i sig; obtain ⟨hb, hk⟩ := wf_group hwf
-      dsimp only [denote, validateRotPlanWithFlat]; rw [validateRotPlanWith.eq_9]; dsimp only
+      dsimp only [denote, validateRotPlanWithFlat]; rw [validateRotPlanWith.eq_10]; dsimp only
       rw [validateKeepBFlat_eq allowHdr bsP bs hΓ hvl (CtxTypes.push _ hΔ)
           (trieCtxMatch_insertTupEnv hlm (trueLabels sig)) hb,
         validateRotPlanWithFlat_eq allowHdr kP k hΓ hvl (CtxTypes.push _ hΔ)
@@ -469,7 +479,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
             cases bs'
             obtain ⟨hb0, hk0⟩ := wf_group hwf; obtain ⟨hb1, _⟩ := wf_cons hb0
             dsimp only [denote, denoteB, validateRotPlanWithFlat]
-            rw [validateRotPlanWith.eq_10]; simp only [Blocks.get]
+            rw [validateRotPlanWith.eq_11]; simp only [Blocks.get]
             have hspecF := validateHdrFlat_spec hdr b (CtxTypes.push _ hΓ)
               (CtxLevels_pushTup_k hvl) hb1
               (inLD := inLD + 1) (inLE := inLE.insert inLD ⟨ts, false⟩)
@@ -528,7 +538,7 @@ theorem validateRotPlanWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
             cases bs'
             obtain ⟨hb0, hk0⟩ := wf_group hwf; obtain ⟨hb1, _⟩ := wf_cons hb0
             cases b with
-            | let_ | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
+            | let_ | roAddr | load | store | call | callTable | jnz | jump | ret | exit | hlt =>
               dsimp only [denote, denoteB, validateRotPlanWithFlat, asSingleJoinGroup]
               refine validateRotPlanWith_groupRotJoin_not_group _ _ _ _ _ _ _ _ _ _ ?_
               intro _ _ _ h; simp only [Blocks.get] at h

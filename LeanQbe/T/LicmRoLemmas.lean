@@ -197,6 +197,15 @@ private theorem roSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     exact ih xs₁ xs₂ (append_sub_left (Tup.zip xs₁ xs₂) hsub)
       (b + ts.length) (envInsertTup env₁ b xs₁) (envInsertTup env₂ b xs₂) _
       (hE.insertTup xs₁ xs₂ b)
+  | roAddr sym _ ih =>
+    intro G' hsub b env₁ env₂ plan hE
+    dsimp only [roSweep]
+    refine .roAddr sym fun v₁ v₂ => ?_
+    have hsub' : ∀ p ∈ G', p ∈ (⟨i64, v₁, v₂⟩ :: G') :=
+      fun _ hq => List.mem_cons_of_mem _ hq
+    exact ih v₁ v₂ (cons_sub hsub) (b + 1)
+      (env₁.insert b ⟨i64, v₁⟩) (env₂.insert b ⟨i64, v₂⟩) _
+      ((hE.weaken hsub').insert b List.mem_cons_self)
   | @load G D t a₁ a₂ k₁ k₂ ha _ ih =>
     intro G' hsub b env₁ env₂ plan hE
     rw [roSweep_load, roSweep_load]
@@ -332,7 +341,8 @@ private theorem scanPrefixLoads_supports (target : LegalTarget) {rs : List Ty} :
         · rfl
         · simp only [List.all, HoistLoad.supports, Bool.and_eq_true]
           exact ⟨hsupp.1, scanPrefixLoads_supports target k _ _ _ _ hsupp.2⟩
-  | .store _ _ _, _, _, _, _, _ | .call _ _ _ _, _, _, _, _, _ | .jnz _ _ _, _, _, _, _, _
+  | .roAddr _ _, _, _, _, _, _ | .store _ _ _, _, _, _, _, _ | .call _ _ _ _, _, _, _, _, _
+  | .jnz _ _ _, _, _, _, _, _
   | .jump _ _, _, _, _, _, _ | .ret _, _, _, _, _, _ | .exit _ _, _, _, _, _, _
   | .hlt, _, _, _, _, _ | .group _ _, _, _, _, _, _ => rfl
 
@@ -401,6 +411,9 @@ private theorem analyzeRoTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .let_ _ k, next, env, ldTbl, inLoop, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeRoTFlat_supports target k _ _ ldTbl _ hsupp.2
+  | .roAddr _ k, next, env, ldTbl, inLoop, hsupp => by
+    dsimp only [TFlat.supportsSource] at hsupp
+    exact analyzeRoTFlat_supports target k _ _ ldTbl _ hsupp
   | .load t a k, next, env, ldTbl, inLoop, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     dsimp only [Licm.analyzeRoTFlat]
@@ -488,6 +501,12 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       exact ⟨hsupp.1,
         ih (Tup.levels ts nv₁) (Tup.levels ts nv₂) (b + ts.length) _ _
           (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 (RoPlan.supports_node1 hplan)⟩
+  | roAddr _ _ ih =>
+    intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
+    dsimp only [toTFlat, TFlat.supportsSource] at hsupp
+    dsimp only [roSweep, toTFlat, TFlat.supportsSource]
+    exact ih nv₁ nv₂ (b + 1) _ _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp
+      (RoPlan.supports_node1 hplan)
   | @load _ _ t _ _ k₁ k₂ _ _ ih =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
@@ -975,6 +994,7 @@ private theorem scanPrefixLoads_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         rw [hda] at hw
         exact ⟨next, envV, .nil, heb, hld, fun j' hj' => by
           cases hj'; exact ⟨ts, vals vArgs, J, hJ, hw⟩⟩
+  | .roAddr _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .store _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .call _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .callTable _ _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
@@ -997,7 +1017,7 @@ mutual
 private theorem noJumpInRange_mono (lo₁ hi₁ lo₂ hi₂ : Nat) (hlo : lo₁ ≤ lo₂) (hhi : hi₂ ≤ hi₁)
     {rs : List Ty} : (tf : TFlat rs) →
     Licm.noJumpInRange lo₁ hi₁ tf = true → Licm.noJumpInRange lo₂ hi₂ tf = true
-  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
   | .callTable _ _ _ _ k, h =>
     noJumpInRange_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
   | .jnz _ t e, h => by
@@ -1027,7 +1047,8 @@ mutual
 private theorem memCleanReaches_mono (lo₁ hi₁ lo₂ hi₂ : Nat) (hlo : lo₁ ≤ lo₂) (hhi : hi₂ ≤ hi₁)
     {rs : List Ty} : (tf : TFlat rs) →
     Licm.memCleanReaches lo₁ hi₁ tf = true → Licm.memCleanReaches lo₂ hi₂ tf = true
-  | .let_ _ k, h | .load _ _ k, h => memCleanReaches_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h =>
+    memCleanReaches_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
   | .store _ _ k, h | .call _ _ _ k, h | .callTable _ _ _ _ k, h =>
     noJumpInRange_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
   | .jnz _ t e, h => by
@@ -1512,6 +1533,7 @@ private theorem roSweep_denote_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         (inLoop.map (fun rt => (Licm.roRtStep1 rt).2)) ls_src ls_out m
         (hm.push xs) (heb.insertTup xs) (hld.mono (Nat.le_add_right _ _) hkeep)
         (hSafe.mono_ctrl (fun _ h => h) (fun _ h => h)) hxs
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw => False.elim hw
   | .load t a k, next, vs, envK, envV, ldTbl, inLoop, ls_src, ls_out, m,
       hm, heb, hld, hSafe, hw => by
     dsimp only [denote] at hw ⊢

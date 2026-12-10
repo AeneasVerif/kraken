@@ -997,6 +997,7 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
               (insertVarInfos env nv vis) hid k hdrOnly
           else none
       | none => none
+  | .roAddr _ _ => none
   | .load t a k =>
       match argInfo nv env i64 a with
       | some ai =>
@@ -1189,6 +1190,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         rw [hdet, Bool.true_and]
         exact relocCheckFlatAux_opsDet k h
       · cases h
+  | .roAddr _ _, h => by cases h
   | .load _ a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h

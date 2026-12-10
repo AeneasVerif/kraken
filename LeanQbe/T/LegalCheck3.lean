@@ -78,6 +78,27 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
     refine legalOp_isLegal target hv hc hop hs.1 nv₁ fun Γ' res hExt hres => ?_
     exact ih (Tup.levels ts nv₁) res (nv₁ + ts.length) nl₁ (hc.mono hExt |>.pushTRel hres) hd hs.2
       hrs
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro Γ Δ nv₁ nl₁ hc hd hs hrs
+    rw [toTFlat_roAddr] at hs
+    simp only [TFlat.supportsSourceTables] at hs
+    have h64 := valid_mem64 hv
+    have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
+    have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64]
+    dsimp only [legalExpr]
+    rw [dite_eq_left h64w, toTFlat_roAddr, TFlat.isLegal_roAddr]
+    simp only [hleg64, Bool.true_and]
+    let Γ' : List (Ty × VarKind) := (i64, .normal) :: Γ
+    have hres : ArgsNormal target Γ' (ts := [Ty.bits (target.widenWidth 64)])
+        (castArgBits h64w.symm (.var Γ.length), ()) :=
+      ⟨ArgNormal.cast h64w.symm (ArgNormal.head target Γ hleg64), trivial⟩
+    have hc' :
+        CLegal target Γ' (⟨i64, nv₁, (castArgBits h64w.symm (.var Γ.length), ())⟩ :: G) := by
+      intro t' lv₁ lv₂ hm
+      rcases List.mem_cons.1 hm with ⟨rfl, rfl, rfl⟩ | htail
+      · exact hres
+      · exact (hc t' lv₁ lv₂ htail).mono (CtxExtends.cons (i64, .normal) Γ)
+    exact ih nv₁ (castArgBits h64w.symm (.var Γ.length), ()) (nv₁ + 1) nl₁ hc' hd hs hrs
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_load] at hs

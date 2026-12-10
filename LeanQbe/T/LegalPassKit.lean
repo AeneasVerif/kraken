@@ -62,6 +62,11 @@ theorem TFlat.supportsSource_let {target : LegalTarget} {rs ts : List Ty}
       target.supportsOpCode op.code = true ∧ k.supportsSource target = true := by
   simp [TFlat.supportsSource]
 
+theorem TFlat.supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : TFlat rs} :
+    (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true := by
+  simp [TFlat.supportsSource]
+
 theorem TFlat.supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSource target = true ↔
@@ -108,6 +113,12 @@ theorem toTFlat_supportsSource_let {target : LegalTarget} {rs ts : List Ty}
       target.supportsOpCode op.code = true ∧
         (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true :=
   TFlat.supportsSource_let
+
+theorem toTFlat_supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.roAddr sym k) nv nl).supportsSource target = true ↔
+      (toTFlat (k nv) (nv + 1) nl).supportsSource target = true :=
+  TFlat.supportsSource_roAddr
 
 theorem toTFlat_supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :

@@ -240,6 +240,7 @@ def optPublicWalk (prof : DoitProfile) (cfg : OptPublicCfg)
     (tf : TFlat rs) (plan : PubPlan) : TFlat rs :=
   match tf with
   | .let_ op k => optPublicWalkLetRest prof cfg pubEnv blkPub op k plan
+  | .roAddr sym k => .roAddr sym (optPublicWalk prof cfg (true :: pubEnv) blkPub k plan.seqK)
   | .load t a k =>
     if cfg.ctScan then
       match matchCtScanRoot? prof pubEnv t a k plan with
@@ -548,6 +549,106 @@ private theorem castListTy_self_eq {L : List Ty → Type} (ts : List Ty) (l : L 
   cases h : listTyDecEq ts ts with
   | isFalse hne => exact absurd rfl hne
   | isTrue heq => have h' : heq = rfl := rfl; rw [h']
+
+theorem shiftArgAbove_collapseArg (d count : Nat) {t : Ty} :
+    (a : Arg K t) → noVarRangeArg d count a = true →
+    TFlatShiftKit.shiftArgAbove d count (collapseArg d count a) = a
+  | .imm _, _ => rfl
+  | .var i, h => by
+    let n : Nat := i
+    change noVarRangeArg d count (.var n : Arg K t) = true at h
+    change TFlatShiftKit.shiftArgAbove d count (collapseArg d count (.var n : Arg K t)) = .var n
+    dsimp only [noVarRangeArg, collapseArg, TFlatShiftKit.shiftArgAbove] at h ⊢
+    have hor : n < d ∨ d + count ≤ n := of_decide_eq_true h
+    rcases hor with hlt | hge_sum
+    · have hnge : ¬ (n ≥ d) := by omega
+      simp only [hlt, hnge, ↓reduceIte]
+    · have hnlt : ¬ (n < d) := by omega
+      have hge : n - count ≥ d := by omega
+      simp only [hnlt, hge, ↓reduceIte]
+      exact congrArg Arg.var (Nat.sub_add_cancel (by omega))
+
+theorem shiftTupAbove_collapseArgs (d count : Nat) :
+    {ts : List Ty} → (args : Tup (Arg K) ts) → noVarRangeArgs d count args = true →
+    TFlatShiftKit.shiftTupAbove d count (collapseArgs d count args) = args
+  | [], (), _ => rfl
+  | _ :: _, (a, as), h => by
+    simp only [noVarRangeArgs, Bool.and_eq_true] at h
+    dsimp only [collapseArgs, TFlatShiftKit.shiftTupAbove]
+    rw [shiftArgAbove_collapseArg d count a h.1, shiftTupAbove_collapseArgs d count as h.2]
+
+mutual
+theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
+    (tf : TFlat rs) → noVarRangeTFlat d count tf = true →
+    TFlatShiftKit.shiftTFlat d count (collapseTFlat d count tf) = tf
+  | .let_ (ts := ts) ⟨code, args⟩ k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; dsimp only
+    rw [shiftTupAbove_collapseArgs d count args h.1,
+      shiftTFlat_collapseTFlat (d + ts.length) count k h.2]
+  | .roAddr _ k, h => by
+    dsimp only [noVarRangeTFlat] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTFlat_collapseTFlat (d + 1) count k h]
+  | .load _ a k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count a h.1, shiftTFlat_collapseTFlat (d + 1) count k h.2]
+  | .store v a k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count v h.1.1, shiftArgAbove_collapseArg d count a h.1.2,
+      shiftTFlat_collapseTFlat d count k h.2]
+  | .call _ bs args k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTupAbove_collapseArgs d count args h.1,
+      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
+  | .callTable _ bs idx args k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count idx h.1.1,
+      shiftTupAbove_collapseArgs d count args h.1.2,
+      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
+  | .jnz c t e, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count c h.1.1,
+      shiftTFlat_collapseTFlat d count t h.1.2, shiftTFlat_collapseTFlat d count e h.2]
+  | .jump _ args, h => by
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTupAbove_collapseArgs d count args h]
+  | .ret vs, h => by
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTupAbove_collapseArgs d count vs h]
+  | .exit _ args, h => by
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTupAbove_collapseArgs d count args h]
+  | .hlt, _ => by dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; rfl
+  | .group bs k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTBlocks_collapseTBlocks d count bs h.1, shiftTFlat_collapseTFlat d count k h.2]
+
+theorem shiftTBlocks_collapseTBlocks (d count : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → noVarRangeTBlocks d count bs = true →
+    TFlatShiftKit.shiftTBlocks d count (collapseTBlocks d count bs) = bs
+  | _, .nil, _ => by dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks; rfl
+  | _, .cons (ts := ts) b bs, h => by
+    simp only [noVarRangeTBlocks, Bool.and_eq_true] at h
+    dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks
+    rw [shiftTFlat_collapseTFlat (d + ts.length) count b h.1,
+      shiftTBlocks_collapseTBlocks d count bs h.2]
+end
+
+theorem denote_collapseTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    (pre mid post : List ((u : Ty) × V u)) (ls : List ((ts : List Ty) × L ts))
+    (tf : TFlat rs) (hno : noVarRangeTFlat pre.length mid.length tf = true) :
+    denote V L (collapseTFlat pre.length mid.length tf) (pre ++ post) ls =
+      denote V L tf (pre ++ (mid ++ post)) ls := by
+  have hsh := TFlatShiftKit.denote_shiftTFlat V L
+    (collapseTFlat pre.length mid.length tf) pre mid post ls
+  simpa [shiftTFlat_collapseTFlat pre.length mid.length tf hno] using hsh.symm
 
 /-! ## 4. `substVar0Args`, `SimSuffix.unique`, and Per-Optimization Soundness Lemmas -/
 
@@ -1619,7 +1720,7 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
                   rw [hstepPre]; dsimp only [stepLetRestSim]
                   simp only [hsc, hmB, hc0, hpick, T', F', hnof, Bool.false_eq_true, ↓reduceIte])
                 hcbs hw
-      | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+      | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
       | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
         exact fallback fun _ => by dsimp only [stepLetRestSim]; simp only [hsc, hmB, ↓reduceIte]
   · have hscf := Bool.eq_false_iff.mpr hsc
@@ -1686,6 +1787,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       exact sim_optPublicWalkLetRest prof cfg σCal Q₀ Q X₀ X ih op k hbK plan pubEnv blkPub
         hchk vs pv hm benv ls₁ ls₂ hls m tr_src tr_tgt (fun _ => rfl) hcbs hw
+    | roAddr _ _ => dsimp only; exact False.elim hw
     | load t a k =>
       dsimp only
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega

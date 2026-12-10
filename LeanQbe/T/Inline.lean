@@ -36,6 +36,7 @@ mutual
 /-- Count IR nodes of a unit-erased expression (`0`-cost PHOAS traversal). -/
 def exprSize {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => 1 + exprSize (k (Tup.units _))
+  | .roAddr _ k => 1 + exprSize (k ())
   | .load _ _ k => 1 + exprSize (k ())
   | .store _ _ k => 1 + exprSize k
   | .call _ (bs := bs) _ k => 1 + exprSize (k (Tup.units bs))
@@ -71,6 +72,7 @@ returning `callerRs`, turning every `.ret vs` into `.jump joinLbl (flattenArgs v
 def spliceRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
     (joinLbl : L calleeRs) : Expr (Arg V) L calleeRs → Expr V L callerRs
   | .let_ op k => .let_ (flattenOp op) fun xs => spliceRet joinLbl (k (toArgTup xs))
+  | .roAddr sym k => .roAddr sym fun p => spliceRet joinLbl (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => spliceRet joinLbl (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (spliceRet joinLbl k)
   | .call f args k => .call f (flattenArgs args) fun xs => spliceRet joinLbl (k (toArgTup xs))
@@ -112,6 +114,7 @@ mutual
 def inlineExpr (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExpr cands (k xs)
+  | .roAddr sym k => .roAddr sym fun p => inlineExpr cands (k p)
   | .load t a k => .load t a fun v => inlineExpr cands (k v)
   | .store v a k => .store v a (inlineExpr cands k)
   | .call f (as := as) (bs := bs) args k =>
@@ -165,6 +168,7 @@ mutual
 def exprCallSites {rs : List Ty} (acc : List (Sym × Nat)) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List (Sym × Nat)
   | .let_ _ k => exprCallSites acc (k (Tup.units _))
+  | .roAddr _ k => exprCallSites acc (k ())
   | .load _ _ k => exprCallSites acc (k ())
   | .store _ _ k => exprCallSites acc k
   | .call f (bs := bs) _ k =>
@@ -195,6 +199,7 @@ mutual
 /-- Count `.call` nodes in `Expr`. -/
 def exprNumCalls {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => exprNumCalls (k (Tup.units _))
+  | .roAddr _ k => exprNumCalls (k ())
   | .load _ _ k => exprNumCalls (k ())
   | .store _ _ k => exprNumCalls k
   | .call _ (bs := bs) _ k => 1 + exprNumCalls (k (Tup.units bs))
@@ -224,6 +229,7 @@ mutual
 def exprJumpsTo (target : Nat) {rs : List Ty} (nl : Nat) :
     Expr (fun _ => Unit) (fun _ => Nat) rs → Bool
   | .let_ _ k => exprJumpsTo target nl (k (Tup.units _))
+  | .roAddr _ k => exprJumpsTo target nl (k ())
   | .load _ _ k => exprJumpsTo target nl (k ())
   | .store _ _ k => exprJumpsTo target nl k
   | .call _ (bs := bs) _ k => exprJumpsTo target nl (k (Tup.units bs))
@@ -247,6 +253,7 @@ mutual
 /-- Count self-jumping single-block loop `.group`s in `Expr`. -/
 def exprLoopsAux {rs : List Ty} (nl : Nat) : Expr (fun _ => Unit) (fun _ => Nat) rs → Nat
   | .let_ _ k => exprLoopsAux nl (k (Tup.units _))
+  | .roAddr _ k => exprLoopsAux nl (k ())
   | .load _ _ k => exprLoopsAux nl (k ())
   | .store _ _ k => exprLoopsAux nl k
   | .call _ (bs := bs) _ k => exprLoopsAux nl (k (Tup.units bs))
@@ -278,6 +285,7 @@ mutual
 def exprLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym × Nat)) :
     Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Nat)
   | .let_ _ k => exprLoopSitesAux nl inLoop acc (k (Tup.units _))
+  | .roAddr _ k => exprLoopSitesAux nl inLoop acc (k ())
   | .load _ _ k => exprLoopSitesAux nl inLoop acc (k ())
   | .store _ _ k => exprLoopSitesAux nl inLoop acc k
   | .call f (bs := bs) _ k =>
@@ -412,6 +420,8 @@ def toInlCNode {rs : List Ty} (nv nl : Nat) :
   | .let_ (ts := ts) op k =>
       let c := if isZeroCostInlOp op.code then 0 else 1
       .step c nv (inlOpVars op) (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
+  | .roAddr _ k =>
+      .step 1 nv [] (toInlCNode (nv + 1) nl (k nv))
   | .load _ a k =>
       .step 1 nv (inlArgVars a) (toInlCNode (nv + 1) nl (k nv))
   | .store v a k =>
@@ -918,6 +928,7 @@ mutual
 def exprTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) :
     Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Bool)
   | .let_ _ k => exprTrivGuardCalls nl inTriv (k (Tup.units _))
+  | .roAddr _ k => exprTrivGuardCalls nl inTriv (k ())
   | .load _ _ k => exprTrivGuardCalls nl inTriv (k ())
   | .store _ _ k => exprTrivGuardCalls nl inTriv k
   | .call f (bs := bs) _ k =>

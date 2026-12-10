@@ -323,6 +323,7 @@ def validateLeaf {rs : List Ty} : Expr K BoolL rs → Nat → Option (Trie Unit)
   | .let_ (ts := ts) op k, nv => do
     let s ← validateLeaf (k (Tup.levels ts nv)) (nv + ts.length)
     pure (addArgsSet op.args s)
+  | .roAddr _ k, nv => validateLeaf (k nv) (nv + 1)
   | .load _ a k, nv => do
     let s ← validateLeaf (k nv) (nv + 1)
     pure (addArgKey a s)
@@ -426,6 +427,7 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
   | .letP p, .let_ (ts := ts) op k, nv => do
     let s ← validateRotPlanWith allowHdr p (k (Tup.levels ts nv)) (nv + ts.length)
     pure (addArgsSet op.args s)
+  | .loadP p, .roAddr _ k, nv => validateRotPlanWith allowHdr p (k nv) (nv + 1)
   | .loadP p, .load _ a k, nv => do
     let s ← validateRotPlanWith allowHdr p (k nv) (nv + 1)
     pure (addArgKey a s)
@@ -525,6 +527,7 @@ def validateRotPlan {rs : List Ty} (plan : RotPlan) (ek : Expr K BoolL rs) (nv :
 def flatExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr (OptArg V) (RotL V L rs) rs → Expr V L rs
   | .let_ op k => .let_ (flatOptOp op) fun xs => flatExpr (k (someVarsToOpt xs))
+  | .roAddr sym k => .roAddr sym fun p => flatExpr (k (some (.var p)))
   | .load t a k => .load t (flatOptArg a) fun v => flatExpr (k (some (.var v)))
   | .store v a k => .store (flatOptArg v) (flatOptArg a) (flatExpr k)
   | .call f args k => .call f (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
@@ -657,6 +660,8 @@ def rewriteRotWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _, .leaf, e => flatExpr e
   | allowHdr, .letP p, .let_ op k =>
     .let_ (flatOptOp op) fun xs => rewriteRotWith allowHdr p (k (someVarsToOpt xs))
+  | allowHdr, .loadP p, .roAddr sym k =>
+    .roAddr sym fun v => rewriteRotWith allowHdr p (k (some (.var v)))
   | allowHdr, .loadP p, .load t a k =>
     .load t (flatOptArg a) fun v => rewriteRotWith allowHdr p (k (some (.var v)))
   | allowHdr, .storeP p, .store v a k =>
@@ -906,7 +911,8 @@ def countTrues (ms : List (List Bool)) : Nat :=
 mutual
 /-- Whether `tf` contains at least one `.jump` targeting label index `tgt`. -/
 def hasBackJump (tgt : Nat) : {rs : List Ty} → TFlat rs → Bool
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k | _, .callTable _ _ _ _ k =>
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .callTable _ _ _ _ k =>
     hasBackJump tgt k
   | _, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
   | _, .jump j _ => j == tgt
@@ -923,7 +929,8 @@ end
 mutual
 /-- Count `.jump` occurrences targeting label `tgt` inside `tf`. -/
 def countBackJumps (tgt : Nat) : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k | _, .callTable _ _ _ _ k =>
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .callTable _ _ _ _ k =>
     countBackJumps tgt k
   | _, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
   | _, .jump j _ => if j == tgt then 1 else 0
@@ -960,7 +967,7 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let pk := match p with | .letP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .letP k' kp, e, kp)
-  | .load _ _ k, p =>
+  | .roAddr _ k, p | .load _ _ k, p =>
     let pk := match p with | .loadP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .loadP k' kp, e, kp)
@@ -1170,6 +1177,11 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
       let cands := if isSafeHdrOp op.code then prependStepCands (.let_ ts) opCap kcands else []
       let p := if kr then .letP kp else .leaf
       ⟨p, kr, 1 + ksz, kng, kmc, addIdxArgs nv op.args kl, kj, kcj, cands, none⟩
+  | .roAddr _ k =>
+    match analyzeTFlat cfg (nv + 1) k with
+    | ⟨kp, kr, ksz, kng, kmc, kl, kj, kcj, _, _⟩ =>
+      let p := if kr then .loadP kp else .leaf
+      ⟨p, kr, 1 + ksz, kng, kmc, kl, kj, kcj, [], none⟩
   | .load t a k =>
     match analyzeTFlat cfg (nv + 1) k with
     | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, kcands, _⟩ =>

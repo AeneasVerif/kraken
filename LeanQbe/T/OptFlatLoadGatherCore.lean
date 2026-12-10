@@ -201,6 +201,9 @@ def planLoadGather {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap)
         (addUsedArgs inD op.args live, .letNode false kPlan, kAny)
     else
       (live, .letNode false kPlan, kAny)
+  | .roAddr _ k =>
+    let (live, kPlan, kAny) := planLoadGather (inD + 1) baseOff .empty k
+    (live, .node1 kPlan, kAny)
   | .load t a k =>
     let gatherMap' :=
       match t with
@@ -330,6 +333,10 @@ def loadGatherSweepFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)
       let o := outD + ts.length
       .let_ ⟨op.code, args'⟩
         (loadGatherSweepFlat d o baseOff' gatherMap' kPlan k inEnv')
+  | .roAddr sym k, inEnv =>
+    let kPlan := match plan with | .node1 kp => kp | _ => .leaf
+    let inEnv' := inEnv.insert inD ⟨i64, outD⟩
+    .roAddr sym (loadGatherSweepFlat (inD + 1) (outD + 1) baseOff .empty kPlan k inEnv')
   | .load t a k, inEnv =>
     let kPlan := match plan with | .node1 kp => kp | _ => .leaf
     let gatherMap' := stepGatherLoadMap inD baseOff gatherMap t a

@@ -623,6 +623,7 @@ mutual
     (targetL d : Nat) : TFlat rs → TFlat rs
   | .let_ (ts := ts) op k =>
     .let_ op (inlineJumpTarget2 nextBody t0 t1 targetL (d + ts.length) k)
+  | .roAddr sym k => .roAddr sym (inlineJumpTarget2 nextBody t0 t1 targetL (d + 1) k)
   | .load t a k => .load t a (inlineJumpTarget2 nextBody t0 t1 targetL (d + 1) k)
   | .store v a k => .store v a (inlineJumpTarget2 nextBody t0 t1 targetL d k)
   | .call f bs args k =>

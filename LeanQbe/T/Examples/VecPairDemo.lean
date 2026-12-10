@@ -597,12 +597,12 @@ def vecArxBridgeFn : Fn where
 
 /-- Source `.pair`-vector module containing both kernels. -/
 def vecPairDemoMod : Module :=
-  ⟨[vecMixStreamFn, vecArxBridgeFn], [], []⟩
+  ⟨[vecMixStreamFn, vecArxBridgeFn], [], [], []⟩
 
 /-- FastInterp-scalarized module obtained via the verified `LegalTarget.scalar64` pass
 (`Fn.legal LegalTarget.scalar64`). -/
 def vecPairDemoScalarMod : Module :=
-  ⟨vecPairDemoMod.fns.map (Fn.legal LegalTarget.scalar64), [], []⟩
+  ⟨vecPairDemoMod.fns.map (Fn.legal LegalTarget.scalar64), [], [], []⟩
 
 /-! ## 4. Address-Polymorphic `Func.wp` Verification (`≤ std3`) -/
 

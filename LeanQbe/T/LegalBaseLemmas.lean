@@ -390,6 +390,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
   | .let_ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
+  | .roAddr _ k, h => k.supportsSourceTables_of_supportsSource target h
   | .load _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩

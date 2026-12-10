@@ -1557,6 +1557,13 @@ theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry} {exit
     intro hc
     dsimp only [legalExpr]
     exact legalOp_callsOk target _ _ fun res => ih res (Tup.units _) hc
+  | roAddr _ _ ih =>
+    intro hc
+    dsimp only [legalExpr]
+    split
+    · dsimp only [Expr.callsOk]
+      exact ih _ () hc
+    · trivial
   | load t _ _ ih =>
     intro hc
     dsimp only [legalExpr]

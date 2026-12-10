@@ -111,15 +111,15 @@ private theorem hoistStoreTail_callsOk {allowed : List SigEntry} {exits : List S
     · exact hcont _ _
   | .let_ rest, next, .let_ _ _, cont, hcont =>
     hoistStoreTail_callsOk jTs rest _ hcont
-  | .jump, _, .let_ _ _, _, _ | .jump, _, .load _ _ _, _, _ | .jump, _, .store _ _ _, _, _
-  | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _ | .jump, _, .jnz _ _ _, _, _
-  | .jump, _, .ret _, _, _
+  | .jump, _, .let_ _ _, _, _ | .jump, _, .roAddr _ _, _, _ | .jump, _, .load _ _ _, _, _
+  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _
+  | .jump, _, .jnz _ _ _, _, _ | .jump, _, .ret _, _, _
   | .jump, _, .exit _ _, _, _ | .jump, _, .hlt, _, _ | .jump, _, .group _ _, _, _
-  | .ret, _, .let_ _ _, _, _ | .ret, _, .load _ _ _, _, _ | .ret, _, .store _ _ _, _, _
-  | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _ | .ret, _, .jnz _ _ _, _, _
-  | .ret, _, .jump _ _, _, _
+  | .ret, _, .let_ _ _, _, _ | .ret, _, .roAddr _ _, _, _ | .ret, _, .load _ _ _, _, _
+  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
+  | .ret, _, .jnz _ _ _, _, _ | .ret, _, .jump _ _, _, _
   | .ret, _, .exit _ _, _, _ | .ret, _, .hlt, _, _ | .ret, _, .group _ _, _, _
-  | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _
+  | .let_ _, _, .roAddr _ _, _, _ | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _
   | .let_ _, _, .call _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, .jnz _ _ _, _, _ | .let_ _, _, .jump _ _, _, _
   | .let_ _, _, .ret _, _, _ | .let_ _, _, .exit _ _, _, _ | .let_ _, _, .hlt, _, _
@@ -155,25 +155,29 @@ private theorem hoistStoreStep_callsOk {allowed : List SigEntry} {exits : List S
     | isFalse _ => exact trivial
     | isTrue _ =>
       exact hoistStoreTail_callsOk jTs tail next fun next' args => hcont next' loads _ _ args
-  | .let_ _, _, _, .load _ _ _, _, _ | .let_ _, _, _, .store _ _ _, _, _
+  | .let_ _, _, _, .roAddr _ _, _, _ | .let_ _, _, _, .load _ _ _, _, _
+  | .let_ _, _, _, .store _ _ _, _, _
   | .let_ _, _, _, .call _ _ _, _, _ | .let_ _, _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, _, .jnz _ _ _, _, _
   | .let_ _, _, _, .jump _ _, _, _ | .let_ _, _, _, .ret _, _, _
   | .let_ _, _, _, .exit _ _, _, _ | .let_ _, _, _, .hlt, _, _
   | .let_ _, _, _, .group _ _, _, _
-  | .loadEmit _, _, _, .let_ _ _, _, _ | .loadEmit _, _, _, .store _ _ _, _, _
+  | .loadEmit _, _, _, .let_ _ _, _, _ | .loadEmit _, _, _, .roAddr _ _, _, _
+  | .loadEmit _, _, _, .store _ _ _, _, _
   | .loadEmit _, _, _, .call _ _ _, _, _ | .loadEmit _, _, _, .callTable _ _ _ _, _, _
   | .loadEmit _, _, _, .jnz _ _ _, _, _
   | .loadEmit _, _, _, .jump _ _, _, _ | .loadEmit _, _, _, .ret _, _, _
   | .loadEmit _, _, _, .exit _ _, _, _ | .loadEmit _, _, _, .hlt, _, _
   | .loadEmit _, _, _, .group _ _, _, _
-  | .loadReuse _ _, _, _, .let_ _ _, _, _ | .loadReuse _ _, _, _, .store _ _ _, _, _
+  | .loadReuse _ _, _, _, .let_ _ _, _, _ | .loadReuse _ _, _, _, .roAddr _ _, _, _
+  | .loadReuse _ _, _, _, .store _ _ _, _, _
   | .loadReuse _ _, _, _, .call _ _ _, _, _ | .loadReuse _ _, _, _, .callTable _ _ _ _, _, _
   | .loadReuse _ _, _, _, .jnz _ _ _, _, _
   | .loadReuse _ _, _, _, .jump _ _, _, _ | .loadReuse _ _, _, _, .ret _, _, _
   | .loadReuse _ _, _, _, .exit _ _, _, _ | .loadReuse _ _, _, _, .hlt, _, _
   | .loadReuse _ _, _, _, .group _ _, _, _
-  | .store _, _, _, .let_ _ _, _, _ | .store _, _, _, .load _ _ _, _, _
+  | .store _, _, _, .let_ _ _, _, _ | .store _, _, _, .roAddr _ _, _, _
+  | .store _, _, _, .load _ _ _, _, _
   | .store _, _, _, .call _ _ _, _, _ | .store _, _, _, .callTable _ _ _ _, _, _
   | .store _, _, _, .jnz _ _ _, _, _
   | .store _, _, _, .jump _ _, _, _ | .store _, _, _, .ret _, _, _
@@ -215,19 +219,19 @@ private theorem hoistArm_callsOk {allowed : List SigEntry} {exits : List Sym} {r
     hoistArm_callsOk jTs pT next (e := t) fun next₁ _ =>
       hoistArm_callsOk jTs pE next₁ (e := e) fun next₂ _ =>
         emitSelectTupIVal_callsOk (iout c) jTs next₂ _ _ hcont
-  | .jump, _, .let_ _ _, _, _ | .jump, _, .load _ _ _, _, _ | .jump, _, .store _ _ _, _, _
-  | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _ | .jump, _, .jnz _ _ _, _, _
-  | .jump, _, .ret _, _, _
+  | .jump, _, .let_ _ _, _, _ | .jump, _, .roAddr _ _, _, _ | .jump, _, .load _ _ _, _, _
+  | .jump, _, .store _ _ _, _, _ | .jump, _, .call _ _ _, _, _ | .jump, _, .callTable _ _ _ _, _, _
+  | .jump, _, .jnz _ _ _, _, _ | .jump, _, .ret _, _, _
   | .jump, _, .exit _ _, _, _ | .jump, _, .hlt, _, _ | .jump, _, .group _ _, _, _
-  | .ret, _, .let_ _ _, _, _ | .ret, _, .load _ _ _, _, _ | .ret, _, .store _ _ _, _, _
-  | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _ | .ret, _, .jnz _ _ _, _, _
-  | .ret, _, .jump _ _, _, _
+  | .ret, _, .let_ _ _, _, _ | .ret, _, .roAddr _ _, _, _ | .ret, _, .load _ _ _, _, _
+  | .ret, _, .store _ _ _, _, _ | .ret, _, .call _ _ _, _, _ | .ret, _, .callTable _ _ _ _, _, _
+  | .ret, _, .jnz _ _ _, _, _ | .ret, _, .jump _ _, _, _
   | .ret, _, .exit _ _, _, _ | .ret, _, .hlt, _, _ | .ret, _, .group _ _, _, _
-  | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _ | .let_ _, _, .call _ _ _, _, _
-  | .let_ _, _, .callTable _ _ _ _, _, _
+  | .let_ _, _, .roAddr _ _, _, _ | .let_ _, _, .load _ _ _, _, _ | .let_ _, _, .store _ _ _, _, _
+  | .let_ _, _, .call _ _ _, _, _ | .let_ _, _, .callTable _ _ _ _, _, _
   | .let_ _, _, .jnz _ _ _, _, _ | .let_ _, _, .jump _ _, _, _ | .let_ _, _, .ret _, _, _
   | .let_ _, _, .exit _ _, _, _ | .let_ _, _, .hlt, _, _ | .let_ _, _, .group _ _, _, _
-  | .jnz _ _, _, .let_ _ _, _, _ | .jnz _ _, _, .load _ _ _, _, _
+  | .jnz _ _, _, .let_ _ _, _, _ | .jnz _ _, _, .roAddr _ _, _, _ | .jnz _ _, _, .load _ _ _, _, _
   | .jnz _ _, _, .store _ _ _, _, _ | .jnz _ _, _, .call _ _ _, _, _
   | .jnz _ _, _, .callTable _ _ _ _, _, _
   | .jnz _ _, _, .jump _ _, _, _ | .jnz _ _, _, .ret _, _, _ | .jnz _ _, _, .exit _ _, _, _
@@ -256,49 +260,43 @@ private theorem hoistDiamond_callsOk {allowed : List SigEntry} {exits : List Sym
     | jnz _ _ _ =>
       dsimp only [hoistDiamond]
       exact hoistJnzArms_callsOk jTs pT pE next _ _ _ fun _ => trivial
-    | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => trivial
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => trivial
   | .jnzStore sp, next, _, _, _, _, hwf, _, _ => by
     cases hwf with
     | jnz _ _ _ =>
       dsimp only [hoistDiamond]
       exact hoistStoreArms_callsOk jTs sp next _ _ _ fun _ => trivial
-    | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => trivial
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => trivial
   | .let_ rest, next, _, _, _, _, hwf, hsh, hc => by
     cases hwf with
     | let_ _ hk =>
       exact hoistDiamond_callsOk jLbl rest (next + _)
         (hk (freshIVals _ (Tup.units _) next) (Tup.units _))
         (hsh (Tup.units _)) hc
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsh
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .load rest, next, _, _, _, _, hwf, hsh, hc => by
     cases hwf with
     | load _ _ hk =>
       exact hoistDiamond_callsOk jLbl rest (next + 1)
         (hk (.var (), .var next) ()) (hsh ()) hc
-    | let_ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsh
+    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .store rest, next, _, _, _, _, hwf, hsh, hc => by
     cases hwf with
     | store _ _ hk => exact hoistDiamond_callsOk jLbl rest next hk hsh hc
-    | let_ _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsh
+    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
   | .call rest, next, _, _, _, _, hwf, hsh, hc => by
     cases hwf with
     | call _ _ hk =>
       exact ⟨hc.1, hoistDiamond_callsOk jLbl rest (next + _)
         (hk (freshIVals _ (Tup.units _) next) (Tup.units _))
         (hsh (Tup.units _)) hc.2⟩
-    | let_ _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsh
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsh
 
 private theorem ifOptB_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (bitsOnly : Bool) (depth next : Nat) :
@@ -327,18 +325,16 @@ theorem hoistDiamond_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {jTs
       rcases hsp with ⟨hsel, hspT, hspE⟩
       dsimp only [hoistDiamond]
       exact hoistJnzArms_wp (.jump j) hsel pT pE next hc ht he hspT hspE hG hwp fun sel hs => hs
-    | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .jnzStore sp, next, ρ, _, _, _, _, hwf, hsp, hG, m, hwp => by
     cases hwf with
     | jnz hc ht he =>
       rcases hsp with ⟨hsel, hsp'⟩
       dsimp only [hoistDiamond]
       exact hoistStoreArms_wp (.jump j) hsel sp next hc ht he hsp' hG hwp fun sel _ hs => hs
-    | let_ _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .let_ rest, next, ρ, _, _, _, _, hwf, hsp, hG, m, hwp => by
     cases hwf with
     | let_ hop hk =>
@@ -349,9 +345,8 @@ theorem hoistDiamond_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {jTs
         exact OpCode.wp_mono code (vals args₂) (fun r hr =>
           hoistDiamond_wp j rest (next + _) (hk (freshIVals _ r next) r)
             (hsp r) (hG.freshIVals r) m hr) hwp
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .load rest, next, ρ, _, _, _, _, hwf, hsp, hG, m, hwp => by
     cases hwf with
     | load t ha hk =>
@@ -360,18 +355,16 @@ theorem hoistDiamond_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {jTs
       rw [argRel_iout_val hG ha]
       exact ⟨v, hv, hoistDiamond_wp j rest (next + 1) (hk (.var v, .var next) v)
         (hsp v) (hG.freshOne v) m hk2⟩
-    | let_ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | let_ _ _ | roAddr _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .store rest, next, ρ, _, _, _, _, hwf, hsp, hG, m, hwp => by
     cases hwf with
     | store hv ha hk =>
       dsimp only [hoistDiamond, wp] at hwp ⊢
       rw [argRel_iout_val hG hv, argRel_iout_val hG ha]
       exact ⟨hwp.1, hoistDiamond_wp j rest next hk hsp hG _ hwp.2⟩
-    | let_ _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | let_ _ _ | roAddr _ _ | load _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
   | .call rest, next, ρ, _, _, _, _, hwf, hsp, hG, m, hwp => by
     cases hwf with
     | call f hargs hk =>
@@ -381,9 +374,8 @@ theorem hoistDiamond_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {jTs
       exact ⟨P, E, hΓ, fun r m' hp =>
         hoistDiamond_wp j rest (next + _) (hk (freshIVals _ r next) r)
           (hsp r) (hG.freshIVals r) m' (hP r m' hp), hE⟩
-    | let_ _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _ | hlt
-    | group _ _ => exact False.elim hsp
+    | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => exact False.elim hsp
 
 theorem ifOpt_jump_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (rs : List Ty)
     {G : Ctx (IVal V₁) (IVal V₂)} {D : Ctx (JLabel L₁) (JLabel L₂)}
@@ -696,6 +688,7 @@ private theorem hasShortCand_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : Lis
         (iKeyEq_dummyIVals hKey _ next)
         (hb0.weaken_G fun _ h => List.mem_append_right _ h)
         (hk (dummyIVals _ next) (dummyIVals _ next))
+    | roAddr _ _ => rfl
     | load _ _ hk =>
       exact hasShortCand_eq_of_wf bId hD fuel (next + 1)
         (IKeyEq.oneSame hKey _ _ (.var next))
@@ -742,6 +735,12 @@ private theorem ifOptShort_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
             (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next)
             (hb0.weaken_G fun _ h => List.mem_append_right _ h)
             (hk (freshIVals _ xs₁ next) (freshIVals _ xs₂ next))
+    | roAddr sym hk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ifOptShort_wf bId hD fuel (next + 1)
+          (IKeyEq.oneSame hKey _ _ (.var next)) (hG.freshOne v₁ v₂ next)
+          (hb0.weaken_G fun _ h => List.mem_cons_of_mem _ h)
+          (hk (.var v₁, .var next) (.var v₂, .var next))
     | load t ha hk =>
       exact .load t (argRel_iout hG ha) fun v₁ v₂ =>
         ifOptShort_wf bId hD fuel (next + 1)
@@ -821,6 +820,10 @@ private theorem ifOptWith_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
       exact .let_ (.mk code (trel_iout hG hargs)) fun xs₁ xs₂ =>
         ih _ _ (iKeyEq_freshIVals hKey _ xs₁ xs₂ next) (hG.freshIVals xs₁ xs₂ next) hD depth
           (next + _)
+  | roAddr sym _ ih =>
+    intro hKey G' D' hG hD depth next
+    exact .roAddr sym fun v₁ v₂ =>
+      ih _ _ (IKeyEq.oneSame hKey _ _ (.var next)) (hG.freshOne v₁ v₂ next) hD depth (next + 1)
   | load t ha _ ih =>
     intro hKey G' D' hG hD depth next
     exact .load t (argRel_iout hG ha) fun v₁ v₂ =>
@@ -1086,6 +1089,9 @@ private theorem ifOptWith_wp_aux {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       exact OpCode.wp_mono code (vals args₂) (fun r hr =>
         ih (freshIVals _ r next) r hD (next + _) (fupdTup ρ next r)
           (hG.freshIVals r) m hr) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro depth hD next ρ hG m ⟨v, hv, hk⟩
     dsimp only [ifOptWith, wp]
@@ -1422,9 +1428,8 @@ private theorem shouldDeferCmp_eq_of_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : L
           | false =>
             exact shouldDeferCmp_eq_of_wf cid fuel (saw || isCmpClobberOp _) (next + _)
               (hG.dummySVals _ next) (hk (dummySVals _ next) (dummySVals _ next))
-    | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _ | jump _ _ | ret _
-    | exit _ _
-    | hlt | group _ _ => rfl
+    | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ | callTable _ _ _ _ | jnz _ _ _
+    | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => rfl
 
 private inductive MatRel {V₁ V₂ : Ty → Type} (G' : Ctx V₁ V₂) :
     List (Nat × V₁ .bool) → List (Nat × V₂ .bool) → Prop
@@ -1585,6 +1590,17 @@ private theorem cmpSink_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
             ih (freshSVals _ xs₁ next) (freshSVals _ xs₂ next) (next + _)
               (hG.weaken hsub |>.freshSVals xs₁ xs₂ next)
               (hmat'.weaken fun _ h => List.mem_append_right _ h)
+  | roAddr sym _ ih =>
+    intro next G' mat₁ mat₂ hG hmat
+    dsimp only [cmpSink]
+    exact .roAddr sym fun v₁ v₂ =>
+      ih (.val (.var v₁) next) (.val (.var v₂) next) (next + 1)
+        (by
+          intro p hp
+          cases hp with
+          | head => exact .val next (.var List.mem_cons_self)
+          | tail _ hp => exact (hG _ hp).weaken fun _ h => List.mem_cons_of_mem _ h)
+        (hmat.weaken fun _ h => List.mem_cons_of_mem _ h)
   | load t ha _ ih =>
     intro next G' mat₁ mat₂ hG hmat
     dsimp only [cmpSink]
@@ -1842,6 +1858,9 @@ private theorem cmpSink_wp_aux {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         exact OpCode.wp_mono _ (vals args₂) (fun r hr =>
           ih (freshSVals _ r next) r hD (next + _) env mat'
             (hG.freshSVals r) (hmat'.mono (Nat.le_add_right _ _) fun _ _ => rfl) m hr) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD next env mat hG hmat m ⟨v, hv, hk⟩
     dsimp only [cmpSink]
@@ -1994,6 +2013,9 @@ private theorem cmpSink_callsOk_aux {allowed : List SigEntry} {exits : List Sym}
         dsimp only [cmpSink]
         exact matArgs_callsOk mat args₁ fun mat' _ =>
           ih (freshSVals _ (Tup.units _) next) (Tup.units _) (next + _) mat' hc
+  | roAddr _ _ ih =>
+    intro next mat hc
+    exact ih (.val (.var ()) next) () (next + 1) mat hc
   | load _ _ _ ih =>
     intro next mat hc
     dsimp only [cmpSink]
@@ -2223,6 +2245,8 @@ private theorem ifOptShort_callsOk {allowed : List SigEntry} {exits : List Sym} 
     | let_ _ hk =>
       exact ifOptShort_callsOk bId b0 fuel (hk (freshIVals _ (Tup.units _) next) (Tup.units _))
         (next + _) hc
+    | roAddr _ hk =>
+      exact ifOptShort_callsOk bId b0 fuel (hk (.var (), .var next) ()) (next + 1) hc
     | load _ _ hk =>
       exact ifOptShort_callsOk bId b0 fuel (hk (.var (), .var next) ()) (next + 1) hc
     | store _ _ hk =>
@@ -2275,6 +2299,9 @@ theorem ifOptWith_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Lis
   | let_ _ _ ih =>
     intro depth next hc
     exact ih (freshIVals _ (Tup.units _) next) (Tup.units _) depth (next + _) hc
+  | roAddr _ _ ih =>
+    intro depth next hc
+    exact ih (.var (), .var next) () depth (next + 1) hc
   | load _ _ _ ih =>
     intro depth next hc
     exact ih (.var (), .var next) () depth (next + 1) hc

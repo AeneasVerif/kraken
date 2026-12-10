@@ -1780,6 +1780,8 @@ def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     Expr VNat LNat rs → Nat → Nat → Bool
   | .let_ (ts := ts) op k, nv, nl =>
     !argsHaveVar op.args x && exprFreeOfVarL h x (k (Tup.levels ts nv)) (nv + ts.length) nl
+  | .roAddr _ k, nv, nl =>
+    exprFreeOfVarL h x (k nv) (nv + 1) nl
   | .load _ a k, nv, nl =>
     !argHasVar a x && exprFreeOfVarL h x (k nv) (nv + 1) nl
   | .store v a k, nv, nl =>
@@ -1916,6 +1918,7 @@ def deferScan {I : Isa} (h : I.Hints) {rs : List Ty} :
         else acc.2
       | _, _ => acc.2
     deferScan h k' (nv + ts.length) nl (ip + 1) (accJ, accL)
+  | .roAddr _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .load _ _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .store _ _ k, nv, nl, ip, acc => deferScan h k nv nl (ip + 1) acc
   | .call (bs := bs) _ _ k, nv, nl, ip, acc =>
@@ -2136,6 +2139,7 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | some (c, st2) =>
         prepend (mc ++ c)
           (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
+  | .roAddr _ _ => .error "roAddr: unsupported"
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"

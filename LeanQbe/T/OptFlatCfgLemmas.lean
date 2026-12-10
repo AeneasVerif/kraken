@@ -845,6 +845,10 @@ private theorem noTagJumpFlat_eq {rs : List Ty} (bId : Nat) :
       obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
       exact noTagJumpFlat_eq bId fuel k (CtxTypes.push _ hΓ) hΔ hmL hk
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, noTagJump, noTagJumpFlat]
+      exact noTagJumpFlat_eq bId fuel k (.cons hΓ) hΔ hmL hk
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noTagJump, noTagJumpFlat]
@@ -890,6 +894,10 @@ private theorem noGroupFlat_eq {rs : List Ty} :
       obtain ⟨ha, hk⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
       exact noGroupFlat_eq fuel k (CtxTypes.push _ hΓ) hΔ hk
+    | roAddr _ k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, noGroupExpr, noGroupFlat]
+      exact noGroupFlat_eq fuel k (.cons hΓ) hΔ hk
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
       dsimp only [denote]; rw [ha']; dsimp only [noGroupExpr, noGroupFlat]
@@ -1045,6 +1053,11 @@ private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
       exact congrArg (TFlat.let_ _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
         (outVD + _) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+    | roAddr sym k =>
+      have hk := wf_roAddr hwf
+      dsimp only [denote, ifOptShort, ifOptShortFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+        (outVD + 1) (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hk)
     | load t a k =>
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
@@ -1120,6 +1133,11 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
       exact congrArg (TFlat.let_ _)
         (ih depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun depth sym k hΓ _ hmV hmL hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote, ifOptWith, ifOptWithFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih depth (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hmL hk),
     fun depth t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
@@ -1374,6 +1392,7 @@ private theorem shouldDeferCmpFlat_eq :
       | false =>
         simpa [pushTup_length, Nat.add_comm] using
           shouldDeferCmpFlat_eq fuel k cid _ (CtxTypes.push _ hΓ) hΔ (hIds.dummySVals _) hk
+  | _ + 1, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _ => rfl
   | _ + 1, _, .load _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     ival_denote_close hΓ hΔ hwf rfl
   | _ + 1, _, .store _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
@@ -1495,6 +1514,13 @@ private theorem cmpSinkWithFlat_both :
           exact ih (outD' := 0) mat' (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hm (freshSVals _ (Tup.levels _ od') inD)) hk
             _ (by simpa [hlen] using hIds.freshSVals (Tup.levels _ od')),
+    @fun _ _ _ vs _ inD _ _ mat sym k hΓ _ _ hm hwf ih outD hIds => by
+      have hk := wf_roAddr hwf
+      have hlen : inD = vs.length := hm.1
+      dsimp only [denote, cmpSink, cmpSinkWithFlat, toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih (outD' := 0) mat (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk (outD + 1)
+          (hIds.cons _ (by simp [svalId, hlen]))),
     @fun _ _ _ vs _ inD _ _ mat t a k hΓ _ _ hm hwf ih outD hIds => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       have hlen : inD = vs.length := hm.1

@@ -420,6 +420,10 @@ theorem flatExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     exact fun hG hD => .let_ (flatOptOp_opRel hG hop) fun x₁ x₂ => ih (someVarsToOpt x₁)
       (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
       (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD)
+  | roAddr sym _ ih =>
+    exact fun hG hD => .roAddr sym fun v₁ v₂ => ih (some (.var v₁))
+      (some (.var v₂)) (OptWfRel.cons_var hG v₁ v₂)
+      (RotLRel.weaken (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ h => h) hD)
   | load t ha _ ih =>
     exact fun hG hD => .load t (flatOptArg_argRel hG ha) fun v₁ v₂ => ih (some (.var v₁))
       (some (.var v₂)) (OptWfRel.cons_var hG v₁ v₂)
@@ -846,6 +850,9 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact OpCode.wp_mono code _ (fun r hr => ih _ r (hkk _ _) hvk (NoneDeadOpt.append_someVars
       (NoneDeadOpt.sub (TrieSub.addArgKeys _ _) hnd) _ _) (SomeValEq.append_someVars hG r)
       hDk hD m hr) hw2
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
     intro _ _ _ _ _ hwk hval hnd hG hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, _, rfl, hak, hkk⟩; dsimp only [validateLeaf] at hval
@@ -1201,6 +1208,7 @@ theorem flatExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact fun hD hc => ih _ _ hD hc
   | store _ _ _ ih => exact fun hD hc => ih hD hc
+  | roAddr _ _ ih => exact fun hD hc => ih (some (.var ())) () hD hc
   | load _ _ _ ih => exact fun hD hc => ih (some (.var ())) () hD hc
   | call _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩
   | callTable _ _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩

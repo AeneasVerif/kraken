@@ -49,7 +49,7 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let baseOff' := stepBaseOff next baseOff op.code (lvlArgs next op.args)
     let (s, r, kt) := analyzeMemFlat (next + ts.length) nl baseOff' immCache k
     (s, r, .node1 kt)
-  | .load _ _ k =>
+  | .roAddr _ k | .load _ _ k =>
     let (s, r, kt) := analyzeMemFlat (next + 1) nl baseOff immCache k
     (s, r, .node1 kt)
   | .store (t := t) v a k =>
@@ -149,6 +149,11 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     .let_ ⟨op.code, outs⟩
       (memLoadSweepFlat (inDepth + ts.length) (outDepth + ts.length) baseOff' sc.1
         (mstNode1 sc.2) k inEnv')
+  | .roAddr sym k, inEnv =>
+    let sc := applySeed cache mst
+    let inEnv' := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
+    .roAddr sym
+      (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff sc.1 (mstNode1 sc.2) k inEnv')
   | .load t a k, inEnv =>
     let sc := applySeed cache mst
     let ma := resolveMVal inDepth inEnv a
@@ -254,7 +259,7 @@ mutual
 /-- True iff `tf` contains any `udiv`/`urem`/`sdiv`/`srem` operation. -/
 def hasDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeIsDivRem op.code || hasDivRem k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasDivRem k
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k => hasDivRem k
   | .jnz _ t e => hasDivRem t || hasDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasDivRemB bodies || hasDivRem k

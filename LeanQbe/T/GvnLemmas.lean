@@ -465,6 +465,9 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           rw [tupGev_fupdTup ρ xs hlt, hkev, ← hargs.gout_vals hG] at hP
           rw [gvalVals_freshGVals]
           exact hself P hP
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
@@ -719,6 +722,11 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
             fun _ hq => List.mem_append_right _ hq
           refine ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length) _ _ ?_
           exact (hT.weaken hsub).insert (TRel.freshGVals_rel xs₁ xs₂ b)
+  | roAddr sym _ ih =>
+    intro G' hG b tbl₁ tbl₂ hT
+    refine .roAddr sym fun v₁ v₂ => ?_
+    exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) tbl₁ tbl₂
+      (hT.weaken fun _ hq => List.mem_cons_of_mem _ hq)
   | load t ha _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_

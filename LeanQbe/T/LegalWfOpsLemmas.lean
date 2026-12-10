@@ -1638,11 +1638,20 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG' → DGood target D LD' →
       Wf G D (legalExpr target e₁' allowTables) (legalExpr target e₂' allowTables))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro LG LD ts op₁ op₂ k₁ k₂ hop hk ihk G D hc hd
     dsimp only [legalExpr]
     exact legalOp_wf target hc hop fun hG' y₁ y₂ hy =>
       ihk y₁ y₂ (CGood.pushTRel target (CGood.weaken target hG' hc) hy) hd
+  · intro LG LD sym k₁ k₂ hk ihk G D hc hd
+    dsimp only [legalExpr]
+    split
+    · next h64 =>
+      exact .roAddr sym fun p₁ p₂ =>
+        ihk (castArgBits h64.symm (.var p₁), ()) (castArgBits h64.symm (.var p₂), ())
+          (CGood.cons target (CGood.weaken target (fun _ h => List.mem_cons_of_mem _ h) hc)
+            (.cons (castArgBits_rel h64.symm (.var List.mem_cons_self)) .nil)) hd
+    · exact .hlt
   · intro LG LD t a₁ a₂ k₁ k₂ ha hk ihk G D hc hd
     dsimp only [legalExpr]
     split

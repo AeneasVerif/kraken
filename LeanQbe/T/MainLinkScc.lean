@@ -883,8 +883,10 @@ theorem externsOfSigs_map_sig (sigs : List SigEntry) :
 @[expose] def Chunk.callsOk {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (extSigs : List SigEntry) (c : Chunk T lt exits nX) : Bool :=
   Chunk.casesOn c
-    (fun m => Module.checkAcyclic ⟨m.fs, externsOfSigs extSigs, exits⟩)
-    (fun _ bfs _ _ _ _ => LinkRec.checkCyclic ⟨bfs.map BudgetFn.toFn, externsOfSigs extSigs, exits⟩)
+    (fun m => Module.checkAcyclic { fns := m.fs, externs := externsOfSigs extSigs, exits := exits })
+    (fun _ bfs _ _ _ _ =>
+      LinkRec.checkCyclic
+        { fns := bfs.map BudgetFn.toFn, externs := externsOfSigs extSigs, exits := exits })
 @[expose] def checkChunksCalls {T : Target} {lt : LegalTarget} {nX : Nat} (exits : List Sym) :
     List SigEntry → List (Chunk T lt exits nX) → Bool
   | _, [] => true
@@ -1052,10 +1054,10 @@ theorem sccBound_eq_chunk {T : Target} {lt : LegalTarget} {exits : List Sym} {nX
 @[expose] def Chunk.sem {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (extSigs : List SigEntry) : Chunk T lt exits nX → Env → Env
   | .acyc c, Γprev =>
-      let M : Module := ⟨c.fs, externsOfSigs extSigs, exits⟩
+      let M : Module := { fns := c.fs, externs := externsOfSigs extSigs, exits := exits }
       Env.sccStep M (Env.semScc M Γprev) Γprev
   | .recBudgetSCC _ bfs _ maxB exportBounds _, Γprev =>
-      let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+      let BM : BudgetModule := { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
       BudgetEnv.sccStep BM (fun f as bs xs m Q X =>
         BudgetEnv.semScc BM Γprev (budgetBound exportBounds maxB f) f as bs xs m Q X) Γprev
 
@@ -1148,7 +1150,7 @@ private theorem chunk_step_wp {T : Target} [PostPairOk T] {lt : LegalTarget}
       (c.bound g.name) nX := by
   cases c with
   | acyc cc =>
-      let M : Module := ⟨cc.fs, externsOfSigs extSigs, exits⟩
+      let M : Module := { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
       let Γnext : Env := Env.sccStep M (Env.semScc M Γcur) Γcur
       have hMnd : M.namesNodup := by
         rw [Module.namesNodup, Module.names,
@@ -1189,7 +1191,7 @@ private theorem chunk_step_wp {T : Target} [PostPairOk T] {lt : LegalTarget}
       exact ⟨g.as, g.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀,
         List.mem_append_left _ (List.mem_map_of_mem hg), hΓn⟩
   | recBudgetSCC ext bfs hints maxB expB cbr =>
-      let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+      let BM : BudgetModule := { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
       have hdisj_b : ∀ p ∈ acc, p.1.1 ∉ bfs.map (fun b => b.toFn.name) := fun p hp hm =>
         hdisj_c_ext p hp (by dsimp only [Chunk.fns]; rwa [List.map_map])
       let M_acc : CompiledBudgetRec T lt acc exits nX bfs hints maxB expB :=
@@ -1848,17 +1850,19 @@ variable {T : Target} {lt : LegalTarget} {tables : List CallTable} {exits : List
 
 @[expose] def callsOk (extSigs : List SigEntry) : ChunkTables T lt tables exits nX → Bool
   | .legacy c _ => c.callsOk extSigs
-  | .acyc m => Module.checkAcyclic ⟨m.fs, externsOfSigs extSigs, exits⟩
+  | .acyc m =>
+      Module.checkAcyclic { fns := m.fs, externs := externsOfSigs extSigs, exits := exits }
   | .recBudgetSCC _ bfs _ _ _ _ =>
-      LinkRec.checkCyclic ⟨bfs.map BudgetFn.toFn, externsOfSigs extSigs, exits⟩
+      LinkRec.checkCyclic
+        { fns := bfs.map BudgetFn.toFn, externs := externsOfSigs extSigs, exits := exits }
 
 @[expose] def sem (extSigs : List SigEntry) : ChunkTables T lt tables exits nX → Env → Env
   | .legacy c _, Γprev => c.sem extSigs Γprev
   | .acyc c, Γprev =>
-      let M : Module := ⟨c.fs, externsOfSigs extSigs, exits⟩
+      let M : Module := { fns := c.fs, externs := externsOfSigs extSigs, exits := exits }
       Env.sccStep M (Env.semScc M Γprev) Γprev
   | .recBudgetSCC _ bfs _ maxB exportBounds _, Γprev =>
-      let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+      let BM : BudgetModule := { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
       BudgetEnv.sccStep BM (fun f as bs xs m Q X =>
         BudgetEnv.semScc BM Γprev (budgetBound exportBounds maxB f) f as bs xs m Q X) Γprev
 
@@ -2243,7 +2247,7 @@ private theorem chunkTables_step_wp {T : Target} [PostPairOkTables T] {lt : Lega
     exact chunk_step_wp h lc k₀ acc extSigs Γcur hinf_c hu hcompat hcalls_c hnd_fns hnd_ext
       hdisj_fns_ext hwf hsupp0 hacc hacc_uniq hdisj_c_ext hexits
   | acyc cc =>
-    let M : Module := ⟨cc.fs, externsOfSigs extSigs, exits⟩
+    let M : Module := { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
     let Γnext : Env := Env.sccStep M (Env.semScc M Γcur) Γcur
     have hMnd : M.namesNodup := by
       rw [Module.namesNodup, Module.names,
@@ -2290,7 +2294,7 @@ private theorem chunkTables_step_wp {T : Target} [PostPairOkTables T] {lt : Lega
     exact ⟨g.as, g.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀,
       List.mem_append_left _ (List.mem_map_of_mem hg), hΓn⟩
   | recBudgetSCC ext bfs hints maxB expB cbr =>
-    let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+    let BM : BudgetModule := { fns := bfs, externs := externsOfSigs extSigs, exits := exits }
     have hdisj_b : ∀ p ∈ acc, p.1.1 ∉ bfs.map (fun b => b.toFn.name) := fun p hp hm =>
       hdisj_c_ext p hp (by dsimp only [ChunkTables.fns]; rwa [List.map_map])
     let M_acc : BudgetRecChunkTables T lt tables acc exits nX bfs hints maxB expB :=

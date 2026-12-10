@@ -85,6 +85,10 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
       .let_ { sig := op.sig, code := op.code, args := idxArgs nv op.args }
         (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl) := rfl
 
+@[simp] theorem toTFlat_roAddr {rs : List Ty} (sym : Sym) (k : K i64 → Expr K KL rs)
+  (nv nl : Nat) :
+    toTFlat (.roAddr sym k) nv nl = .roAddr sym (toTFlat (k nv) (nv + 1) nl) := rfl
+
 @[simp] theorem toTFlat_load {rs : List Ty} (t : Ty) (a : Arg K i64) (k : K t → Expr K KL rs)
   (nv nl : Nat) :
     toTFlat (.load t a k) nv nl = .load t (idxArg nv a) (toTFlat (k nv) (nv + 1) nl) := rfl
@@ -166,6 +170,12 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
         k.isLegal target
           ((.pair a b, if target.isLegalTy (.pair a b) then .normal else .packedBridge) :: Γ) Δ) :=
           rfl
+
+@[simp] theorem TFlat.isLegal_roAddr (target : LegalTarget) (Γ : List (Ty × VarKind))
+  (Δ : List (List Ty))
+    {rs : List Ty} (sym : Sym) (k : TFlat rs) :
+    (TFlat.roAddr sym k).isLegal target Γ Δ =
+      (target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ) := rfl
 
 @[simp] theorem TFlat.isLegal_load (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))

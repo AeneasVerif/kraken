@@ -155,6 +155,6 @@ def fe51CarryFn : Fn := ⟨"fe51_carry", [i64, i64],      [], fe51Carry⟩
 
 /-- Core 5-function Curve25519 5×51 QBE module. -/
 def fe51Module : Module :=
-  ⟨[fe51MulFn, fe51SqrFn, fe51AddFn, fe51SubFn, fe51CarryFn], [], []⟩
+  ⟨[fe51MulFn, fe51SqrFn, fe51AddFn, fe51SubFn, fe51CarryFn], [], [], []⟩
 
 end LeanQbe.T.Examples.FiatCrypto.Curve25519

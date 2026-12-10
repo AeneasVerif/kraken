@@ -190,6 +190,7 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
+  | _, .roAddr _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
   | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -683,7 +684,7 @@ public theorem fuse_entryInfo {P : Prog} {name : String} {idx : Nat} {info : FnI
 `compile ⟨fns.map TFlatFn.toFn, externs, exits⟩` whenever all `fns` pass `TFlatFn.wfCheck`. -/
 public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
     (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
-    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits⟩ :=
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits, []⟩ :=
   compileFlat_eq_compile externs exits fns hwf
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime

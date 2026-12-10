@@ -384,6 +384,7 @@ arms of every `.jnz` and every block of every `.group`. -/
 @[expose] def Expr.rawLegalCallsAux (lt : LegalTarget) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List SigEntry → List SigEntry
   | .let_ (ts := ts) _ k, cs => Expr.rawLegalCallsAux lt (k (Tup.units ts)) cs
+  | .roAddr _ k, cs => Expr.rawLegalCallsAux lt (k ()) cs
   | .load _ _ k, cs => Expr.rawLegalCallsAux lt (k ()) cs
   | .store _ _ k, cs => Expr.rawLegalCallsAux lt k cs
   | .call g (as := as) (bs := bs) _ k, cs =>

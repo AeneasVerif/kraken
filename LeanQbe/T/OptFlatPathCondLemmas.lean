@@ -76,6 +76,7 @@ private abbrev pathCondSpec : SweepSim pathCondSweep where
   exit_p _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]; rfl
   jump_p _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]; rfl
   store_p _ _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]; rfl
+  roAddr_p _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]
   load_p _ _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]; rfl
   call_p _ _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]
   callTable_p _ _ _ _ _ _ := by rw [CondThreadOpt.pathCondOpt.eq_def]; rfl
@@ -300,6 +301,11 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
       | emit _ wrap =>
         exact ih (outVD' := outD + ts.length) (outLD' := 0) facts
           (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk,
+    fun facts _ k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      rw [validateCrossTailFlat.eq_def, validateCrossTail.eq_def]; simp only
+      exact ih (outVD' := _ + 1) (outLD' := 0) facts (.cons hΓ) (hmV.cons i64 _) hlr hk,
     fun facts t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]
@@ -415,6 +421,8 @@ private theorem validateCrossInlineHeadFlat_eq {W : Ty → Type} {L : List Ty �
         cases b with
         | true => exact validateCrossTailFlat_both.1 t (_outLD := 0) facts hΓ hΔ hmV ⟨hΔ, hmL⟩ ht
         | false => exact validateCrossTailFlat_both.1 e (_outLD := 0) facts hΓ hΔ hmV ⟨hΔ, hmL⟩ he
+    | roAddr _ _ =>
+      rw [validateCrossInlineHeadFlat.eq_def, denote.eq_def, validateCrossInlineHead.eq_def]
     | load _ a _ =>
       have ha := (wf_load hwf).1
       rw [denote.eq_def]; simp only
@@ -494,6 +502,12 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
           exact congrArg (TFlat.let_ ⟨rop'.code, idxArgs outD rop'.args⟩)
             (ih (outVD' := outD + ts.length) (outLD' := outLD) facts
               (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk),
+    fun facts sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      rw [rewriteCrossTail.eq_def, rewriteCrossTailFlat.eq_def]; simp only [toTFlat]
+      exact congrArg (TFlat.roAddr sym)
+        (ih (outVD' := _ + 1) facts (.cons hΓ) (hmV.cons i64 _) hlr hk),
     fun facts t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]
@@ -644,6 +658,8 @@ private theorem rewriteCrossInlineHeadFlat_eq {rs : List Ty} : (fuel : Nat) → 
         cases b with
         | true => exact rewriteCrossTailFlat_both.1 t facts hΓ hΔ hmV ⟨hΔ, hmL⟩ ht
         | false => exact rewriteCrossTailFlat_both.1 e facts hΓ hΔ hmV ⟨hΔ, hmL⟩ he
+    | roAddr _ _ =>
+      rw [rewriteCrossInlineHead.eq_def, denote.eq_def, rewriteCrossInlineHeadFlat.eq_def]; rfl
     | load _ a _ =>
       have ha := (wf_load hwf).1
       rw [denote.eq_def]; simp only
@@ -821,6 +837,15 @@ private theorem validateCrossPlanFlat_both {rs : List Ty} :
           exact ih (outVD' := outD + ts.length) (outLD' := 0) (pk, facts)
             (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk inLE_tgt htgt
       | _ => rw [validateCrossPlanFlat.eq_def, validateCrossPlan.eq_def],
+    fun ⟨plan, facts⟩ _ k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        rw [validateCrossPlanFlat.eq_def, validateCrossPlan.eq_def]; simp only
+        exact ih (outVD' := _ + 1) (outLD' := 0) (pk, facts)
+          (.cons hΓ) (hmV.cons i64 _) hlr hk inLE_tgt htgt
+      | _ => rw [validateCrossPlanFlat.eq_def, validateCrossPlan.eq_def],
     fun ⟨plan, facts⟩ t a k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]
@@ -989,6 +1014,15 @@ private theorem rewriteCrossPlanFlat_both {rs : List Ty} :
               (ih (outVD' := outD + ts.length) (outLD' := outLD) (pk, facts)
                 (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk
                 inLE_tgt htgt)
+      | _ => rw [rewriteCrossPlan.eq_def, rewriteCrossPlanFlat.eq_def]; rfl,
+    fun ⟨plan, facts⟩ sym k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        rw [rewriteCrossPlan.eq_def, rewriteCrossPlanFlat.eq_def]; simp only [toTFlat]
+        exact congrArg (TFlat.roAddr sym)
+          (ih (outVD' := _ + 1) (pk, facts) (.cons hΓ) (hmV.cons i64 _) hlr hk inLE_tgt htgt)
       | _ => rw [rewriteCrossPlan.eq_def, rewriteCrossPlanFlat.eq_def]; rfl,
     fun ⟨plan, facts⟩ t a k hΓ _ hmV hlr hwf ih inLE_tgt htgt => by
       obtain ⟨ha, hk⟩ := wf_load hwf

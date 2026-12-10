@@ -258,7 +258,7 @@ private def gatherFiFn : Fn :=
   }
 
 private def gatherFiMod : Module :=
-  ⟨[gatherFiFn], [], []⟩
+  ⟨[gatherFiFn], [], [], []⟩
 
 private def gatherFiExpected (bs1 : List UInt8) : BitVec 64 :=
   match bs1 with

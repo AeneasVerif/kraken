@@ -43,6 +43,7 @@ mutual
       (ha : ∀ s ∈ a₁, s ∈ a₂) {rs : List Ty} :
       ∀ (e : QExpr UV UL rs), e.callsOk a₁ ex → e.callsOk a₂ ex
     | .let_ _ k, h => expr_callsOk_mono ha (k _) h
+    | .roAddr _ k, h => expr_callsOk_mono ha (k ()) h
     | .load _ _ k, h => expr_callsOk_mono ha (k ()) h
     | .store _ _ k, h => expr_callsOk_mono ha k h
     | .call _ _ k, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩

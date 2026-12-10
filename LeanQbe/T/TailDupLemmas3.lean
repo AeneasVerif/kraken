@@ -461,6 +461,13 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
         · rw [he₁, he₂]
           exact ih o₁ o₂ pk (ctx_argRel_append_same (mem_zip_argRel ho) hG) hD
     | _ => exact .hlt
+  | roAddr sym _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .roAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) pk (ctx_argRel_cons_var hG v₁ v₂) hD
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro p G' D' hG hD
     cases p with

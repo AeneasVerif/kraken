@@ -871,7 +871,7 @@ structure FillVec16Spec where
 mutual
 /-- True iff `tf` contains no `.call` or `.exit` nodes. -/
 @[expose] def noCallsBool {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => noCallsBool k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
   | .jnz _ t e => noCallsBool t && noCallsBool e
   | .jump _ _ | .ret _ | .hlt => true
   | .call .. | .callTable .. | .exit .. => false
@@ -1315,6 +1315,7 @@ mutual
   | .let_ op k =>
     .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
       (benv ++ (evalBaseOffOp benv op).toArray) k)
+  | .roAddr sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
   | .call f bs args k =>

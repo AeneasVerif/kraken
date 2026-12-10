@@ -103,6 +103,9 @@ mutual
         (sp.run k (inD + ts.length) (insertTupEnv inD inE res) outD' s')
     | .wrap wrapF res s' outD' =>
       wrapF (sp.run k (inD + ts.length) (insertTupEnv inD inE res) outD' s')
+  | .roAddr sym k, inD, inE, outD, s =>
+    .roAddr sym
+      (sp.run k (inD + 1) (inE.insert inD ⟨i64, sp.freshLoad outD i64⟩) (outD + 1) s)
   | .load t a k, inD, inE, outD, s =>
     let a' := sp.argOut (resolveEnvArg inD inE a sp.dflt)
     .load t (idxArg outD a')
@@ -201,7 +204,8 @@ mutual
 /-- Generic `O(N)` `TFlat` `BoolL` plan validator matching `validateBoolLPhoas`. -/
 @[expose] def validateBoolLFlat {rs : List Ty} (plan : BoolLPlan GroupBoolSpec)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × SgpImpl.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
     match plan with | .node1 pk => validateBoolLFlat pk inLD inLE k | _ => false
   | .jnz _ t e => match plan with
     | .node2 pt pe =>
@@ -236,6 +240,7 @@ mutual
     Expr SgpImpl.UnitV SgpImpl.BoolL rs → Bool
   | .let_ (ts := ts) _ k =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units ts)) | _ => false
+  | .roAddr _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .load _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .store _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk k | _ => false
   | .call _ (bs := bs) _ k =>

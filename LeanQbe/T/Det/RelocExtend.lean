@@ -746,6 +746,7 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       dsimp only [relocCheckFlatAux] at h ⊢
       peel1 h => vis hcop; rw [checkOp_extendRegions (extra := extra) op hcop]; dsimp only at h ⊢
       peel1 h => _ hl; simp only [hl, ↓reduceIte]; exact relocCheckFlatAux_extendRegions k h
+  | .roAddr _ _, h => by cases h
   | .load t a k, h => by
       dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => ai hai
       cases hdrOnly

@@ -78,6 +78,7 @@ mutual
 /-- Collect callee symbols of all `.call` sites in `Expr` in exact DFS preorder. -/
 def exprCallSyms {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List Sym
   | .let_ _ k => exprCallSyms (k (Tup.units _))
+  | .roAddr _ k => exprCallSyms (k ())
   | .load _ _ k => exprCallSyms (k ())
   | .store _ _ k => exprCallSyms k
   | .call f (bs := bs) _ k => f :: exprCallSyms (k (Tup.units bs))
@@ -104,6 +105,7 @@ returning the tree and any unconsumed trailing decisions. -/
 def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree × List (Option Sym)
   | .let_ _ k => splitSiteExpr ds (k (Tup.units _))
+  | .roAddr _ k => splitSiteExpr ds (k ())
   | .load _ _ k => splitSiteExpr ds (k ())
   | .store _ _ k => splitSiteExpr ds k
   | .call _ (bs := bs) _ k =>
@@ -141,6 +143,7 @@ Only splices at a `.call f` when the tree node carries `some nm` with `nm == f` 
 def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (t : SiteTree) : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExprSiteTree cands t (k xs)
+  | .roAddr sym k => .roAddr sym fun v => inlineExprSiteTree cands t (k v)
   | .load ty a k => .load ty a fun v => inlineExprSiteTree cands t (k v)
   | .store v a k => .store v a (inlineExprSiteTree cands t k)
   | .call f (as := as) (bs := bs) args k =>
@@ -345,6 +348,8 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
   | .let_ (ts := ts) op k =>
       let c := if isZeroCostInlOp op.code then 0 else 1
       .step c nv (inlOpVars op) (toInlSiteCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
+  | .roAddr _ k =>
+      .step 1 nv [] (toInlSiteCNode (nv + 1) nl (k nv))
   | .load _ a k =>
       .step 1 nv (inlArgVars a) (toInlSiteCNode (nv + 1) nl (k nv))
   | .store v a k =>

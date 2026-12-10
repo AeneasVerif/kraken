@@ -41,6 +41,8 @@ mutual
 inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   /-- `(%r₁, …, %rₖ) = op(args)`: bind all operation results at once. -/
   | let_ {ts : List Ty} (op : Op V ts) (k : Tup V ts → Expr V L rs)
+  /-- `%p = roaddr $sym`: materialize the 64-bit address of read-only data symbol `sym`. -/
+  | roAddr (sym : Sym) (k : V i64 → Expr V L rs)
   /-- `%x = load t, a` -/
   | load (t : Ty) (a : Arg V i64) (k : V t → Expr V L rs)
   /-- `store t v, a` -/

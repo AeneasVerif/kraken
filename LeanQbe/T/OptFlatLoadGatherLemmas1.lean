@@ -251,6 +251,9 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact fallback .leaf
+  | .roAddr _ k, Γ, _, _, inD, _, _, _, _, _, he, _, hwf =>
+    loadGatherSweepFlat_wfCheck k (he.cons_fresh i64)
+      (GatherMapWf.empty (i64 :: Γ) (inD + 1)) hwf
   | .load t a k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, hgm, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [loadGatherSweepFlat]
@@ -347,6 +350,7 @@ private theorem loadGatherSweepFlat_callsOkTF {allowed : List SigEntry} {exits :
     | leaf | node1 _ | node2 _ _ | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact loadGatherSweepFlat_callsOkTF k hc
+  | .roAddr _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .load _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .store _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .call _ _ _ k, _, _, _, _, _, _, hc =>
@@ -605,6 +609,8 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} {Q : Post r
     | groupNode _ _ =>
       dsimp only [loadGatherSweepFlat]; simp only [Bool.false_eq_true, ↓reduceIte]
       exact fallback .leaf
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [loadGatherSweepFlat, denote, wp]; rfl
   | .load t a k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, hgmWf, hwf, m, hgm => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf

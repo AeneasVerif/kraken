@@ -707,6 +707,7 @@ def compileU (sigs : List SigEntry) (Δ : List (List Ty)) (Γ : List Ty) {rs : L
       | some uk => some (mk uk)
       | none => none
     | none => none
+  | .roAddr _ _ => none
   | .load t a k =>
     match scalarMemCode t, compileUArg Γ i64 a with
     | some nb, some ua =>

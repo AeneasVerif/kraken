@@ -446,6 +446,7 @@ mutual
 during `Rega.lowerFlatExpr` traversal (pruning the dead arm of `.jnz (.imm b)`). -/
 def TFlat.tablesAux {rs : List Ty} : TFlat rs → List CallTable → List CallTable
   | .let_ _ k, acc => k.tablesAux acc
+  | .roAddr _ k, acc => k.tablesAux acc
   | .load _ _ k, acc => k.tablesAux acc
   | .store _ _ k, acc => k.tablesAux acc
   | .call _ _ _ k, acc => k.tablesAux acc

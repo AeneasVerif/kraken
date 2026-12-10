@@ -307,7 +307,7 @@ def lfkFns : List Fn :=
   [bn_trim, bn_copy, bn_zero, bn_cmp_fixed, bn_cmp, bn_add, bn_mul] ++ lfkCore_fns
 
 /-- Complete self-contained `LFK1` QBE module (`0` externs, `0` exits, acyclic). -/
-def lfkModule : Module := ⟨lfkFns, [], []⟩
+def lfkModule : Module := ⟨lfkFns, [], [], []⟩
 
 /-! ## Specifications & Contracts -/
 

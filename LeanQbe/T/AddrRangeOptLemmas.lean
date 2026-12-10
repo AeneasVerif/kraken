@@ -1968,6 +1968,7 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
       (fun xs hV' hwk =>
         addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1 hV' hL hk m hwk)
       hw
+  | .roAddr _ _, _, _, _, _, _, _, _, hw => False.elim hw
   | .load t a k, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
     have hc : checkArgs (ts := [.bits 64]) Γ (a, ()) = true :=

@@ -464,6 +464,9 @@ theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                 (fun p hp => (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ho p) (hGs p))
                 hDs (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
           | _ => simp [validateInline] at hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m ⟨v, hv, hw3⟩
     rcases hwf_s.rhs_load with ⟨a_chk, k_chk, rfl, ha_s, hk_s⟩
@@ -987,6 +990,9 @@ theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                   (fun p hp => (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip hos p) (hGs p))
                   hDs (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
           | _ => dsimp only [validateCTPlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨v, hv, hw3⟩
     rcases hwk.rhs_load with ⟨_, k_k, rfl, _, hk_k⟩
@@ -1298,6 +1304,11 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var (some ())) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -1550,6 +1561,11 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var (some ())) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -1667,6 +1683,9 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]

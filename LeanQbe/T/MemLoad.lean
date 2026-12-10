@@ -529,7 +529,7 @@ def analyzeMem {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let baseOff' := stepBaseOff next baseOff op.code op.args
     let (s, r, kt) := analyzeMem (next + ts.length) nl baseOff' immCache (k (Tup.levels ts next))
     (s, r, .node1 kt)
-  | .load _ _ k =>
+  | .roAddr _ k | .load _ _ k =>
     let (s, r, kt) := analyzeMem (next + 1) nl baseOff immCache (k next)
     (s, r, .node1 kt)
   | .store (t := t) v a k =>
@@ -619,6 +619,10 @@ def memLoadSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       let baseOff' := stepBaseOff next baseOff op.code (tupMKey op.args)
       memLoadSweep (next + ts.length) baseOff' sc.1 (mstNode1 sc.2)
         (k (letMVals ts xs next op.code op.args))
+  | .roAddr sym k =>
+    .roAddr sym fun p =>
+      let sc := applySeed cache mst
+      memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next))
   | .load t a k =>
     let sc := applySeed cache mst
     let ak := resolveKey baseOff a.mkey
@@ -699,6 +703,7 @@ mutual
 /-- Eliminate impossible branches leading to `.hlt` anywhere in `Expr`. -/
 def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => assumeElim (k xs)
+  | .roAddr sym k => .roAddr sym fun p => assumeElim (k p)
   | .load t a k => .load t a fun v => assumeElim (k v)
   | .store v a k =>
     let k' := assumeElim k
@@ -741,6 +746,7 @@ def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k =>
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .let_ op k'
+  | .roAddr sym k => .roAddr sym k.assumeElim
   | .load t a k =>
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .load t a k'

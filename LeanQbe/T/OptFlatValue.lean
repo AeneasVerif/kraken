@@ -44,6 +44,8 @@ def peekFlagsFlat {rs : List Ty}
     stepFlags op.code (tupMapArg (fun _ => Arg.fkey) argsW) |||
       peekFlagsFlat stepFlags fuel (nk + ts.length) (inD + ts.length)
         (insertTupEnv inD inE (dummyFVals ts nk)) k
+  | fuel + 1, nk, inD, inE, .roAddr _ k =>
+    peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨i64, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .load t _ k =>
     peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨t, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .store _ _ k =>
@@ -103,6 +105,9 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
           (foldFlatRun k (inD + ts.length)
             (insertTupEnv inD inE (step.wrap (Tup.levels step.ts' outD)))
             (outD + step.ts'.length))
+  | .roAddr sym k, inD, inE, outD =>
+    .roAddr sym
+      (foldFlatRun k (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
   | .load t a k, inD, inE, outD =>
     let a' := (resolveEnvArg inD inE a).fout
     .load t (idxArg outD a')

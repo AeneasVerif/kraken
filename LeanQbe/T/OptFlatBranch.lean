@@ -52,7 +52,8 @@ mutual
 /-- Native `TFlat` mirror of `TailDup.validatePlan`, structurally recursive on `plan`. -/
 def validateDupPlanFlat {rs : List Ty} (plan : TailDup.DupPlan)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .callTable _ _ _ _ k =>
     match plan with
     | .node1 pk => validateDupPlanFlat pk inLD inLE k
     | _ => false
@@ -132,6 +133,13 @@ def rewriteDupFlat {rs : List Ty} (plan : TailDup.DupPlan)
         (rewriteDupFlat pk (inVD + ts.length)
           (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
           inLD inLE (outVD + ts.length) outLD k)
+    | _ => .hlt
+  | .roAddr sym k =>
+    match plan with
+    | .node1 pk =>
+      .roAddr sym
+        (rewriteDupFlat pk (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+          inLD inLE (outVD + 1) outLD k)
     | _ => .hlt
   | .load t a k =>
     match plan with
@@ -302,6 +310,11 @@ def validateSpecPlanFlat {rs : List Ty} (plan : TailDup.SpecPlan)
         | none => toArgTup (Tup.units ts)
       validateSpecPlanFlat pk (inVD + ts.length) (insertTupEnv inVD inVE vs') inLD inLE k
     | _ => false
+  | .roAddr _ k =>
+    match plan with
+    | .node1 pk =>
+      validateSpecPlanFlat pk (inVD + 1) (inVE.insert inVD ⟨i64, .var ()⟩) inLD inLE k
+    | _ => false
   | .load t _ k =>
     match plan with
     | .node1 pk =>
@@ -446,6 +459,13 @@ def rewriteSpecFlat {rs : List Ty} (plan : TailDup.SpecPlan)
           (rewriteSpecFlat pk (inVD + ts.length)
             (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
             inLD inLE (outVD + ts.length) outLD k)
+    | _ => .hlt
+  | .roAddr sym k =>
+    match plan with
+    | .node1 pk =>
+      .roAddr sym
+        (rewriteSpecFlat pk (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+          inLD inLE (outVD + 1) outLD k)
     | _ => .hlt
   | .load t a k =>
     match plan with
@@ -700,6 +720,9 @@ def validateInlineFlat {W : Ty → Type} {LFlat : List Ty → Type} {rs : List T
     | none =>
       (validateInlineFlat checkJ inLD inLE b pk (inVD + dts.length)
         (insertTupEnv inVD inVE (noneArgTup dts)) k).map (· + 1)
+  | b + 1, .node1 pk, inVD, inVE, .roAddr _ k =>
+    (validateInlineFlat checkJ inLD inLE b pk (inVD + 1)
+      (inVE.insert inVD ⟨i64, .var none⟩) k).map (· + 1)
   | b + 1, .node1 pk, inVD, inVE, .load t _ k =>
     (validateInlineFlat checkJ inLD inLE b pk (inVD + 1)
       (inVE.insert inVD ⟨t, .var none⟩) k).map (· + 1)
@@ -750,6 +773,13 @@ def rewriteCTInlineFlat {rs : List Ty}
               (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD dts inVE)
               (outVD + dts.length) outLD k)
         | none => .hlt
+    | _ => .hlt
+  | .roAddr sym k =>
+    match plan with
+    | .node1 pk =>
+      .roAddr sym
+        (rewriteCTInlineFlat inLD inLE pk (inVD + 1)
+          (inVE.insert inVD ⟨i64, .var (some outVD)⟩) (outVD + 1) outLD k)
     | _ => .hlt
   | .load t a k =>
     match plan with
@@ -905,6 +935,11 @@ def validateCTPlanFlat {rs : List Ty} (plan : CTPlan)
       | none =>
         validateCTPlanFlat pk (inVD + dts.length)
           (insertTupEnv inVD inVE (toOptArgTup (Tup.units dts))) inLD inLE k
+    | _ => false
+  | .roAddr _ k =>
+    match plan with
+    | .node1 pk =>
+      validateCTPlanFlat pk (inVD + 1) (inVE.insert inVD ⟨i64, .var (some ())⟩) inLD inLE k
     | _ => false
   | .load t _ k =>
     match plan with
@@ -1143,6 +1178,13 @@ def rewriteCTFlat {rs : List Ty} (plan : CTPlan)
               (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD dts inVE)
               inLD inLE (outVD + dts.length) outLD k)
         | none => .hlt
+    | _ => .hlt
+  | .roAddr sym k =>
+    match plan with
+    | .node1 pk =>
+      .roAddr sym
+        (rewriteCTFlat pk (inVD + 1) (inVE.insert inVD ⟨i64, .var (some outVD)⟩)
+          inLD inLE (outVD + 1) outLD k)
     | _ => .hlt
   | .load t a k =>
     match plan with

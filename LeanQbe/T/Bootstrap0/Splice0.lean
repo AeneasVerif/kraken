@@ -98,6 +98,9 @@ partial def spliceTFlat (rsE : Lean.Expr) {rs : List Ty} : TFlat rs → Except S
     let opE ← spliceOpK op
     let kE ← spliceTFlat rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.let_) #[rsE, tsE, opE, kE]
+  | .roAddr sym k => do
+    let kE ← spliceTFlat rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) #[rsE, mkStrLit sym, kE]
   | .load t a k => do
     let tE := tyExpr0 t
     let aE := spliceArgK i64TyExpr a
@@ -173,7 +176,7 @@ def spliceTFlatFn (tf : Frontend.C0.TFlatFn) : Except String Lean.Expr := do
 mutual
 /-- Collect direct call targets from `TFlat`. -/
 partial def collectCallsTFlat {rs : List Ty} : TFlat rs → List String
-  | .let_ _ k | .load _ _ k | .store _ _ k => collectCallsTFlat k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => collectCallsTFlat k
   | .call f _ _ k => f :: collectCallsTFlat k
   | .callTable tbl _ _ _ k => tbl.targets ++ collectCallsTFlat k
   | .jnz _ t e => collectCallsTFlat t ++ collectCallsTFlat e

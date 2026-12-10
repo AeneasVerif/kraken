@@ -513,6 +513,8 @@ def pathCondOpt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match pcStep op facts next with
     | .elim res => pathCondOpt next facts (k res)
     | .emit op' wrap => .let_ op' fun xs => pathCondOpt (next + ts.length) facts (k (wrap xs))
+  | .roAddr sym k =>
+    .roAddr sym fun p => pathCondOpt (next + 1) facts (k (PVal.fresh i64 p next))
   | .load t a k =>
     .load t (pOut a) fun v => pathCondOpt (next + 1) facts (k (PVal.fresh t v next))
   | .store v a k =>

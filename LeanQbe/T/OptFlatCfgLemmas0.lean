@@ -77,6 +77,9 @@ private theorem liveVarsFlat_both (dl dld : Bool) :
         liveVarsBFlat dl dld vs.length tb) := by
   refine scanSim_mutual (L₁ := KL0) (L₂ := KL0) ⟨
     lv_let liveVarsWith, liveVarsFlat, (fun _ => ()),
+    @fun _ _ _ vs _ _ _ _ _ k _ _ _ _ ih => by
+      dsimp only [denote, liveVarsWith, liveVarsFlat]
+      have hk := ih (); rw [List.length_cons] at hk; rw [hk],
     @fun _ _ _ vs _ _ _ _ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -143,6 +146,11 @@ private theorem dceSweepFlat_both :
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args ha]
       dce_keep kt, dceSweep, dceSweepFlat, TFlat.let_ _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk),
+    fun kt sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      dce_node1 kt, dceSweep, dceSweepFlat, TFlat.roAddr sym,
+        (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
     fun kt t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
@@ -270,6 +278,9 @@ private theorem liveVarsPFlat_both (dl dld : Bool) :
         liveVarsBPFlat dl dld gb vs.length inLD inLE tb) := by
   refine scanSim_mutual (L₁ := Mask) (L₂ := KLM) ⟨
     lv_let liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
+    fun g _ k _ _ _ _ ih => by
+      dsimp only [denote, liveVarsP, liveVarsPFlat]
+      have hk := ih g.sub1; rw [List.length_cons] at hk; rw [hk],
     fun g t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -337,6 +348,11 @@ private theorem dceSweepPFlat_both {rs : List Ty} :
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV op.args ha]
       dce_keep kt, dceSweepP, dceSweepPFlat, TFlat.let_ _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun kt sym k hΓ _ hmV hmL hwf ih => by
+      have hk := wf_roAddr hwf
+      dsimp only [denote]
+      dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.roAddr sym,
+        (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hmL hk),
     fun kt t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]

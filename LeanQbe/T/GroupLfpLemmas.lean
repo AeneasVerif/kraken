@@ -137,6 +137,7 @@ theorem wp_label_mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only [wp, Op.wp] at h ⊢
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun r hr => ih r r (hG.append r) hD m hr) h
+  | roAddr _ _ _ => intro _ _ _ h; exact h
   | load t ha _ ih =>
     intro hG hD m ⟨v, hv, h⟩
     dsimp only [wp]
