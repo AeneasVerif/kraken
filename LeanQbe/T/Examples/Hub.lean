@@ -971,6 +971,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk2
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk3
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk4
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LfkScale
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaBb
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaReplay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lrat

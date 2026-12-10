@@ -126,6 +126,9 @@ theorem cpcJustifyEqSpec_xfree : cpcJustifyEqSpec.XFree := by xfree
 theorem cpcCheckSubCcSpec_xfree : cpcCheckSubCcSpec.XFree := by xfree
 theorem cpcLinMulI64Spec_xfree : cpcLinMulI64Spec.XFree := by xfree
 theorem cpcLinReadConstSpec_xfree : cpcLinReadConstSpec.XFree := by xfree
+theorem cpcLinScaleConstSpec_xfree : cpcLinScaleConstSpec.XFree := by xfree
+theorem cpcLinConstDenSpec_xfree : cpcLinConstDenSpec.XFree := by xfree
+theorem cpcLinExprLcmSpec_xfree : cpcLinExprLcmSpec.XFree := by xfree
 theorem cpcLinAccumExprSpec_xfree : cpcLinAccumExprSpec.XFree := by xfree
 theorem cpcMatchLfkAtomSpec_xfree : cpcMatchLfkAtomSpec.XFree := by xfree
 theorem cpcJustifyLfkHypSpec_xfree : cpcJustifyLfkHypSpec.XFree := by xfree
@@ -488,6 +491,21 @@ theorem has_cpc_lin_read_const {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "cpc_lin_read_const" cpcLinReadConstSpec :=
   h.has (e := ⟨"cpc_lin_read_const", [i64, i64, i32, i64], [i64], cpcLinReadConstSpec, true⟩)
     (by simp [subCcLfkSpecs]) cpcLinReadConstSpec_xfree
+
+theorem has_cpc_lin_scale_const {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "cpc_lin_scale_const" cpcLinScaleConstSpec :=
+  h.has (e := ⟨"cpc_lin_scale_const", [i64, i64, i32, i64, i64], [i64],
+    cpcLinScaleConstSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinScaleConstSpec_xfree
+
+theorem has_cpc_lin_const_den {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "cpc_lin_const_den" cpcLinConstDenSpec :=
+  h.has (e := ⟨"cpc_lin_const_den", [i64, i64, i32], [i64],
+    cpcLinConstDenSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinConstDenSpec_xfree
+
+theorem has_cpc_lin_expr_lcm {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "cpc_lin_expr_lcm" cpcLinExprLcmSpec :=
+  h.has (e := ⟨"cpc_lin_expr_lcm", [i64, i32, i64, i64, i64], [i64],
+    cpcLinExprLcmSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinExprLcmSpec_xfree
 
 theorem has_cpc_lin_accum_expr {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec :=

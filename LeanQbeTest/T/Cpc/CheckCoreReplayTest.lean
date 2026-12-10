@@ -124,6 +124,10 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 cpc_check_tseitin_wp
 #assert_std3 cpc_check_dt_quant_wp
 #assert_std3 cpc_check_sub_cc_wp
+#assert_std3 cpc_lin_scale_const_wp
+#assert_std3 cpc_lin_const_den_wp
+#assert_std3 cpc_lin_expr_lcm_wp
+#assert_std3 cpc_match_lfk_atom_wp
 #assert_std3 cpc_check_sub_lfk_wp
 #assert_std3 cpc_check_sub_lia_bb_wp
 #assert_std3 cpc_check_sub_bvp_wp
@@ -1205,7 +1209,170 @@ private def runSuite : Lean.MetaM Unit := do
   -- 7. SUN-CC-5a: Theory of Arrays Pass-1 validation & `cpc_sort_pack` collision guards
   runArraySuite
 
-run_meta runSuite
+/-- Regression tests for RC-3 (`SUB_LRAT` mode 4 `OR(INLINE2)` Tseitin-mapped right spine),
+RC-8 (canonical multi-limb `REAL_LIT` accept/reject), and RC-9 (fractional `REAL_LIT` + `REAL_MUL`
++ GCD-normalized `SUB_LFK` scaling). -/
+private def runRc3Rc8Rc9Suite : Lean.MetaM Unit := do
+  -- RC-8: Canonical & non-canonical multi-limb `REAL_LIT` (`a1 > 3`)
+  let realMlPosNum := mkRealLitProb #[4, 137, 512, 8]
+  let realMlNegNum := mkRealLitProb #[5, 137, 512, 8]
+  let realMlPosDen := mkRealLitProb #[2, 3, 1, 1]
+  let realMlBadGcdNum := mkRealLitProb #[4, 136, 512, 8]
+  let realMlBadGcdDen := mkRealLitProb #[2, 3, 2, 1]
+  let realMlBadZeroTopNum := mkRealLitProb #[4, 137, 0, 8]
+  let realMlBadZeroTopDen := mkRealLitProb #[2, 3, 1, 0]
+  assertEqRc "rc8_ml_pos_num"
+    (← runProbMode "rc8_ml_pos_num" realMlPosNum 1) 1
+  assertEqRc "rc8_ml_neg_num"
+    (← runProbMode "rc8_ml_neg_num" realMlNegNum 1) 1
+  assertEqRc "rc8_ml_pos_den"
+    (← runProbMode "rc8_ml_pos_den" realMlPosDen 1) 1
+  assertEqRc "rc8_ml_bad_gcd_num"
+    (← runProbMode "rc8_ml_bad_gcd_num" realMlBadGcdNum 1) 0
+  assertEqRc "rc8_ml_bad_gcd_den"
+    (← runProbMode "rc8_ml_bad_gcd_den" realMlBadGcdDen 1) 0
+  assertEqRc "rc8_ml_bad_zero_top_num"
+    (← runProbMode "rc8_ml_bad_zero_top_num" realMlBadZeroTopNum 1) 0
+  assertEqRc "rc8_ml_bad_zero_top_den"
+    (← runProbMode "rc8_ml_bad_zero_top_den" realMlBadZeroTopDen 1) 0
+
+  -- RC-3: `SUB_LRAT` mode 4 `OR(INLINE2)` Tseitin-mapped right-spine entailment
+  let baseSorts := #[{ self := 0, kind := .bool, a := 0, b := 0 }]
+  let rc3Syms : Array SymRec := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 0, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 0, argPoolOff := 0 },
+    { self := 2, kind := .funSym, arity := 0, retSort := 0, argPoolOff := 0 }
+  ]
+  -- Nodes: 0:p0, 1:p1, 2:p2, 3:or1=OR(p1,p2), 4:or0=OR(p0,or1), 5:!p0, 6:!or1, 7:false
+  let rc3Nodes : Array NodeRec := #[
+    { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 0 },
+    { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 0 },
+    { a0 := 2, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 0 },
+    { a0 := 1, a1 := 2, op := NodeOp.or.toUInt16,        ar := .inline2, sortId := 0 },
+    { a0 := 0, a1 := 3, op := NodeOp.or.toUInt16,        ar := .inline2, sortId := 0 },
+    { a0 := 0, a1 := 0, op := NodeOp.not.toUInt16,       ar := .inline1, sortId := 0 },
+    { a0 := 3, a1 := 0, op := NodeOp.not.toUInt16,       ar := .inline1, sortId := 0 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }
+  ]
+  let rc3Prob := (mkProb baseSorts rc3Syms rc3Nodes #[] #[] #[4, 5, 6]).toByteArray
+  -- LitMap maps var 1 -> node 0 (p0), var 2 -> node 3 (or1 = OR(p1, p2) INLINE2!)
+  let rc3Lm : List UInt8 := pushU32sLE #[1, 0, 2, 3]
+  let rc3Dim : List UInt8 := "p cnf 2 3\n1 2 0\n-1 0\n-2 0\n".toUTF8.toList
+  let rc3Lrat : List UInt8 := [0x61, 8, 0, 4, 6, 2, 0]
+  let rc3DimOff : UInt32 := UInt32.ofNat rc3Lm.length
+  let rc3LratOff : UInt32 := UInt32.ofNat (rc3Lm.length + rc3Dim.length)
+  let rc3Aux : List UInt8 := rc3Lm ++ rc3Dim ++ rc3Lrat
+  let rc3CertOk := (mkCert
+    #[ mkStep .assume 4 #[] #[0]
+     , mkStep .assume 5 #[] #[1]
+     , mkStep .assume 6 #[] #[2]
+     , mkStep .subLrat 7 #[0, 1, 2]
+         #[0, 2, rc3DimOff, UInt32.ofNat rc3Dim.length, rc3LratOff, UInt32.ofNat rc3Lrat.length] ]
+    0 #[] #[] #[] #[] #[] rc3Aux).toByteArray
+  let rc3CertMissingPrem := (mkCert
+    #[ mkStep .assume 4 #[] #[0]
+     , mkStep .assume 5 #[] #[1]
+     , mkStep .assume 6 #[] #[2]
+     , mkStep .subLrat 7 #[0, 1]
+         #[0, 2, rc3DimOff, UInt32.ofNat rc3Dim.length, rc3LratOff, UInt32.ofNat rc3Lrat.length] ]
+    0 #[] #[] #[] #[] #[] rc3Aux).toByteArray
+  assertEqRc "rc3_lrat_or_right_spine_sun"
+    (← runSundanceCore "rc3_lrat_or_right_spine_sun" rc3Prob rc3CertOk) 1
+  assertEqRc "rc3_lrat_or_right_spine_p1"
+    (← runPhase1Core "rc3_lrat_or_right_spine_p1" rc3Prob rc3CertOk) 1
+  assertEqRc "rc3_lrat_missing_prem_rej"
+    (← runSundanceCore "rc3_lrat_missing_prem_rej" rc3Prob rc3CertMissingPrem) 0
+
+  -- RC-9: `SUB_LFK` on `Real` atoms with fractional `REAL_LIT` (`1/2`), `REAL_MUL`, & GCD norm
+  let realSorts : Array SortRec := #[
+    { self := 0, kind := .bool, a := 0, b := 0 },
+    { self := 1, kind := .real, a := 0, b := 0 }
+  ]
+  let realXSyms : Array SymRec := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  -- 9A. `x <= 1/2` /\ `1 <= x` -> `false` (scale = 2 clears 1/2 -> `2*x - 1 <= 0`)
+  -- Lits: [0..2]: 1/2 = [2, 1, 2]; [3..5]: 1/1 = [2, 1, 1]
+  let rc9ProbA := (mkProb realSorts realXSyms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 3, op := NodeOp.realLit.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 3, a1 := 3, op := NodeOp.realLit.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 0, a1 := 1, op := NodeOp.realLe.toUInt16,    ar := .inline2, sortId := 0 }
+     , { a0 := 2, a1 := 0, op := NodeOp.realLe.toUInt16,    ar := .inline2, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 } ]
+    #[] #[2, 1, 2,  2, 1, 1] #[3, 4]).toByteArray
+  let u64Neg (k : Nat) : UInt64 := UInt64.ofNat (2 ^ 64 - k)
+  let mkLfkAux (hyps : Array UInt64) (weights : Array UInt64) (xTid : UInt32) :
+      List UInt8 × UInt32 × UInt32 × UInt32 × UInt32 :=
+    let lpBs := pushU64sLE hyps
+    let lcBs := pushU64sLE (#[UInt64.ofNat weights.size, 0] ++ weights)
+    let vmBs := pushU32sLE #[1, 0, xTid]
+    (lpBs ++ lcBs ++ vmBs, 0, UInt32.ofNat lpBs.length,
+     UInt32.ofNat lpBs.length, UInt32.ofNat lcBs.length)
+  let pack64 (lo hi sh : UInt64) : UInt64 := lo ||| (hi <<< sh)
+  -- Hyp0 (le, 2): -1 + 2*x <= 0; Hyp1 (le, 2): 1 - x <= 0; Hyp2 (lt, 1): -1 < 0; weights [1, 2, 1]
+  let rc9HypsOk : Array UInt64 := #[
+    pack64 0x314B464C 2 32, pack64 3 5 32,
+    pack64 0 2 8, 0, u64Neg 1, 1, 2,
+    pack64 0 2 8, 0, 1, 1, u64Neg 1,
+    pack64 1 1 8, 0, u64Neg 1
+  ]
+  let (rc9AuxOk, lpO, lpL, lcO, lcL) := mkLfkAux rc9HypsOk #[1, 2, 1] 0
+  let rc9CertOk := (mkCert
+    #[ mkStep .assume 3 #[] #[0]
+     , mkStep .assume 4 #[] #[1]
+     , mkStep .subLfk 5 #[0, 1] #[lpO, lpL, lcO, lcL] ]
+    0 #[] #[] #[] #[] #[] rc9AuxOk).toByteArray
+  -- Negative: wrong scale hyp0 claims `-1 + x <= 0` instead of `-1 + 2*x <= 0`
+  let rc9HypsBad : Array UInt64 := #[
+    pack64 0x314B464C 2 32, pack64 3 5 32,
+    pack64 0 2 8, 0, u64Neg 1, 1, 1,
+    pack64 0 2 8, 0, 1, 1, u64Neg 1,
+    pack64 1 1 8, 0, u64Neg 1
+  ]
+  let (rc9AuxBad, lpOb, lpLb, lcOb, lcLb) := mkLfkAux rc9HypsBad #[1, 1, 0] 0
+  let rc9CertBad := (mkCert
+    #[ mkStep .assume 3 #[] #[0]
+     , mkStep .assume 4 #[] #[1]
+     , mkStep .subLfk 5 #[0, 1] #[lpOb, lpLb, lcOb, lcLb] ]
+    0 #[] #[] #[] #[] #[] rc9AuxBad).toByteArray
+  assertEqRc "rc9_lfk_frac_half_ok"
+    (← runSundanceCore "rc9_lfk_frac_half_ok" rc9ProbA rc9CertOk) 1
+  assertEqRc "rc9_lfk_frac_wrong_scale_rej"
+    (← runSundanceCore "rc9_lfk_frac_wrong_scale_rej" rc9ProbA rc9CertBad) 0
+
+  -- 9B. `REAL_MUL` fractional cancellation + GCD normalization: `x <= (-14 * 1/2)` /\ `-6 <= x`
+  -- Lits: [0..2]: -14 = [3, 14, 1]; [3..5]: 1/2 = [2, 1, 2]; [6..8]: -6 = [3, 6, 1]
+  let rc9ProbB := (mkProb realSorts realXSyms
+    #[ { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 1 }
+     , { a0 := 0, a1 := 3, op := NodeOp.realLit.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 3, a1 := 3, op := NodeOp.realLit.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 1, a1 := 2, op := NodeOp.realMul.toUInt16,   ar := .inline2, sortId := 1 }
+     , { a0 := 6, a1 := 3, op := NodeOp.realLit.toUInt16,   ar := .literal, sortId := 1 }
+     , { a0 := 0, a1 := 3, op := NodeOp.realLe.toUInt16,    ar := .inline2, sortId := 0 }
+     , { a0 := 4, a1 := 0, op := NodeOp.realLe.toUInt16,    ar := .inline2, sortId := 0 }
+     , { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 } ]
+    #[] #[3, 14, 1,  2, 1, 2,  3, 6, 1] #[5, 6]).toByteArray
+  -- Raw scale = 2 -> `acc = [14, 2]`, GCD divides by g = 2 -> `[7, 1]` (`7 + x <= 0`)!
+  -- Hyp0: 7 + x <= 0; Hyp1: -6 - x <= 0; Hyp2: -1 < 0; weights [1, 1, 1]
+  let rc9HypsMul : Array UInt64 := #[
+    pack64 0x314B464C 2 32, pack64 3 5 32,
+    pack64 0 2 8, 0, 7, 1, 1,
+    pack64 0 2 8, 0, u64Neg 6, 1, u64Neg 1,
+    pack64 1 1 8, 0, u64Neg 1
+  ]
+  let (rc9AuxMul, lpOm, lpLm, lcOm, lcLm) := mkLfkAux rc9HypsMul #[1, 1, 1] 0
+  let rc9CertMul := (mkCert
+    #[ mkStep .assume 5 #[] #[0]
+     , mkStep .assume 6 #[] #[1]
+     , mkStep .subLfk 7 #[0, 1] #[lpOm, lpLm, lcOm, lcLm] ]
+    0 #[] #[] #[] #[] #[] rc9AuxMul).toByteArray
+  assertEqRc "rc9_lfk_frac_mul_gcd_ok"
+    (← runSundanceCore "rc9_lfk_frac_mul_gcd_ok" rc9ProbB rc9CertMul) 1
+
+run_meta do
+  runSuite
+  runRc3Rc8Rc9Suite
 
 end
 

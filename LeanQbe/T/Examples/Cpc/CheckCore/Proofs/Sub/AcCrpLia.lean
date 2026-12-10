@@ -327,7 +327,7 @@ theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
   have hIsFalse := has_cpc_is_false_node_local hL
   have h1 : TableImpl Γ cpcValidateExtFns extSpecs := cpcValidateExt_tableImpl Γ hExt
   have h2 := cpcRules_tableImpl Γ hExt hR
-  have h3 := cpcSubCcLfk_tableImpl Γ hAgree hV hR hC
+  have h3 := cpcSubCcLfk_tableImpl Γ hAgree hExt hV hR hC
   have h3a := cpcRulesArray_tableImpl Γ hV hR hC hArr
   have h4 := cpcSubBvpLrat_tableImpl Γ hAgree hV hR hC hB
   have h4a := cpcSubArt_tableImpl Γ hAgree hV hR hC hArt
@@ -386,10 +386,10 @@ theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · exact cpcCoreEntryFns_wf fn h8
 
-theorem checkCoreExtMod_len : checkCoreExtMod.fns.length = 398 := by
-  change checkCoreExtFns.length = 398
+theorem checkCoreExtMod_len : checkCoreExtMod.fns.length = 401 := by
+  change checkCoreExtFns.length = 401
   rw [checkCoreExtFns_eq_append, List.length_append, sharedSubCheckerFns_len]
-  have hloc : checkCoreLocalFns.length = 188 := by
+  have hloc : checkCoreLocalFns.length = 191 := by
     have h1 := congrArg List.length checkCoreLocalSpecs_sigs
     rw [List.length_map, List.length_map] at h1
     rw [← h1]
