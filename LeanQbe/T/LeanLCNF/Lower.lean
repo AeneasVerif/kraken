@@ -510,6 +510,157 @@ def arrayPrim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LExpr)
   | "propagateMark", [_, _, _, ys] => k ys
   | _, _ => lfail s!"LeanLCNF: unsupported Array primitive Array.{op}/{as.length}"
 
+/-- Argument selector for table-driven SH-3 runtime primitives (`extPrimSpec?`). -/
+inductive ExtArgSpec where
+  | arg (idx : Nat)
+  | imm (val : Nat)
+  deriving DecidableEq, Repr
+
+/-- Lowering action for table-driven SH-3 runtime primitives (`extPrimSpec?`). -/
+inductive ExtPrimAction where
+  | rtCall (fn : Sym) (args : List ExtArgSpec) (resW : Nat)
+  | rtSpill0Call (spillIdx : Nat) (fn : Sym) (args : List ExtArgSpec) (resW : Nat)
+  | constImm (w val : Nat)
+  deriving DecidableEq, Repr
+
+/-- Evaluate an `ExtArgSpec` against lowered argument list `as`. -/
+def evalExtArgSpec (as : List LArg) : ExtArgSpec → LArg
+  | .arg idx => as.getD idx (imm64 1)
+  | .imm val => imm64 val
+
+/-- Table of SH-3 `Init`/`Std` and standalone `IO` extern primitives keyed by `(parts, arity)`. -/
+def extPrimSpec? (parts : List String) (arity : Nat) : Option ExtPrimAction :=
+  match parts, arity with
+  | ["mixHash"], 2 => some (.rtCall "lcnf_mix_hash" [.arg 0, .arg 1] 64)
+  | ["String", "hash"], 1 => some (.rtCall "lcnf_string_hash" [.arg 0] 64)
+  | ["String", "Slice", "hash"], 1 => some (.rtCall "lcnf_slice_hash" [.arg 0] 64)
+  | ["ByteArray", "hash"], 1 => some (.rtCall "lcnf_ba_hash" [.arg 0] 64)
+  | ["String", "toByteArray"], 1 | ["String", "toUTF8"], 1 =>
+    some (.rtCall "lcnf_string_to_ba" [.arg 0] 64)
+  | ["String", "ofByteArray"], 2 =>
+    some (.rtCall "lcnf_string_of_ba" [.arg 0] 64)
+  | ["ByteArray", "validateUTF8"], 1 =>
+    some (.rtCall "lcnf_ba_validate_utf8" [.arg 0] 8)
+  | ["ByteArray", "copySlice"], 6 =>
+    some (.rtSpill0Call 5 "lcnf_ba_copy_slice" [.arg 0, .arg 1, .arg 2, .arg 3, .arg 4] 64)
+  | ["String", "Slice", "Pattern", "Internal", "memcmpStr"], 7 =>
+    some (.rtCall "lcnf_string_memcmp" [.arg 0, .arg 1, .arg 2, .arg 3, .arg 4] 8)
+  | ["String", "Pos", "Raw", "set"], 3 | ["String", "set"], 3
+  | ["String", "Internal", "set"], 3 =>
+    some (.rtCall "lcnf_string_utf8_set" [.arg 0, .arg 1, .arg 2, .imm 0] 64)
+  | ["String", "Pos", "set"], 4 =>
+    some (.rtCall "lcnf_string_utf8_set" [.arg 0, .arg 1, .arg 2, .imm 1] 64)
+  | ["String", "Pos", "Raw", "prev"], 2 | ["String", "Pos", "prev"], 2
+  | ["String", "prev"], 2 | ["String", "Internal", "prev"], 2 =>
+    some (.rtCall "lcnf_string_utf8_prev" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "offsetOfPos"], 2 =>
+    some (.rtCall "lcnf_string_offset_of_pos" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "posOf"], 2 =>
+    some (.rtCall "lcnf_string_pos_of" [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "pushn"], 3 =>
+    some (.rtCall "lcnf_string_pushn" [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "isPrefixOf"], 2 =>
+    some (.rtCall "lcnf_string_is_prefix_of" [.arg 0, .arg 1] 8)
+  | ["Int64", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 64)
+  | ["Int32", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 32)
+  | ["Int16", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 16)
+  | ["Int8", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 8)
+  | ["Int32", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 32, .arg 0] 64)
+  | ["Int16", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 16, .arg 0] 64)
+  | ["Int8", "toInt"], 1 => some (.rtCall "lcnf_sint_to_int" [.imm 8, .arg 0] 64)
+  | ["Int64", "div"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 0, .arg 0, .arg 1] 64)
+  | ["Int64", "mod"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 1, .arg 0, .arg 1] 64)
+  | ["Int64", "shiftLeft"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 2, .arg 0, .arg 1] 64)
+  | ["Int64", "shiftRight"], 2 => some (.rtCall "lcnf_int64_bin" [.imm 3, .arg 0, .arg 1] 64)
+  | ["panicCore"], 3 => some (.rtCall "lcnf_panic_core" [.arg 1, .arg 2] 64)
+  | ["panic"], 2 => some (.rtCall "lcnf_panic_core" [.imm 1, .arg 1] 64)
+  | ["IO", "FS", "Handle", "mk"], 3 =>
+    some (.rtCall "lcnf_io_handle_mk" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "read"], 3 =>
+    some (.rtCall "lcnf_io_handle_read" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "write"], 3 =>
+    some (.rtCall "lcnf_io_handle_write" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "flush"], 2 =>
+    some (.rtCall "lcnf_io_handle_flush" [.arg 0] 64)
+  | ["IO", "FS", "Handle", "getLine"], 2 =>
+    some (.rtCall "lcnf_io_handle_get_line" [.arg 0] 64)
+  | ["IO", "FS", "Handle", "putStr"], 3 =>
+    some (.rtCall "lcnf_io_handle_put_str" [.arg 0, .arg 1] 64)
+  | ["IO", "FS", "Handle", "isTty"], 2 =>
+    some (.rtCall "lcnf_io_handle_is_tty" [.arg 0] 8)
+  | ["System", "FilePath", "metadata"], 2 =>
+    some (.rtCall "lcnf_io_metadata" [.arg 0] 64)
+  | ["IO", "getStdin"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 1] 64)
+  | ["IO", "getStdout"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 3] 64)
+  | ["IO", "getStderr"], 1 =>
+    some (.rtCall (mangleLc "IO.FS.Stream.ofHandle") [.imm 5] 64)
+  | ["IO", "getArgs"], 1 =>
+    some (.rtCall "lcnf_io_get_args" [] 64)
+  | ["IO", "Process", "exit"], 3 | ["IO", "Process", "forceExit"], 3 =>
+    some (.rtCall "lcnf_io_exit" [.arg 1] 64)
+  | ["IO", "monoMsNow"], 1 =>
+    some (.rtCall "lcnf_io_mono_ms_now" [] 64)
+  | ["IO", "monoNanosNow"], 1 =>
+    some (.rtCall "lcnf_io_mono_nanos_now" [] 64)
+  | ["IO", "initializing"], 1 =>
+    some (.constImm 8 0)
+  | _, _ => none
+
+/-- Lower an SH-3 extended `Init`/`Std`/`IO` primitive via `extPrimSpec?`, or fail loudly.
+Marked `@[irreducible]` so `Meta.isDefEq` never unfolds the 40-entry `extPrimSpec?` table on
+non-matching `lfail` goals while kernel reduction (`t_kernel_rfl`) and `unfold runExtPrim` work
+transparently. -/
+@[irreducible] def runExtPrim (rt : LArg) (parts : List String) (as : List LArg)
+    (k : LArg → LM LExpr) : LM LExpr :=
+  match extPrimSpec? parts as.length with
+  | some (.rtCall fn specs rw) =>
+    rtCall1 rt fn (specs.map (evalExtArgSpec as)) rw k
+  | some (.rtSpill0Call sidx fn specs rw) =>
+    let sarg := as.getD sidx (imm64 0)
+    convW (argBitsWidth sarg) 64 sarg fun s64 =>
+      storeAt i64 s64 rt 0 (rtCall1 rt fn (specs.map (evalExtArgSpec as)) rw k)
+  | some (.constImm w v) =>
+    k (imm w v)
+  | none =>
+    let nm := String.intercalate "." parts
+    lfail s!"LeanLCNF: unsupported imported callee '{nm}/{as.length}'"
+
+/-- Runtime call signatures (`(name, params, results)`) added by SH-3 (`rtC0IoMod`). -/
+def sh3RtCalls : List (Sym × List Ty × List Ty) :=
+  [ ("lcnf_mix_hash", [i64, i64, i64], [i64])
+  , ("lcnf_string_hash", [i64, i64], [i64])
+  , ("lcnf_slice_hash", [i64, i64], [i64])
+  , ("lcnf_ba_hash", [i64, i64], [i64])
+  , ("lcnf_string_to_ba", [i64, i64], [i64])
+  , ("lcnf_ba_validate_utf8", [i64, i64], [i64])
+  , ("lcnf_string_of_ba", [i64, i64], [i64])
+  , ("lcnf_ba_copy_slice", [i64, i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_memcmp", [i64, i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_utf8_set", [i64, i64, i64, i64, i64], [i64])
+  , ("lcnf_string_utf8_prev", [i64, i64, i64], [i64])
+  , ("lcnf_string_offset_of_pos", [i64, i64, i64], [i64])
+  , ("lcnf_string_pos_of", [i64, i64, i64], [i64])
+  , ("lcnf_string_pushn", [i64, i64, i64, i64], [i64])
+  , ("lcnf_string_is_prefix_of", [i64, i64, i64], [i64])
+  , ("lcnf_int64_of_int", [i64, i64], [i64])
+  , ("lcnf_sint_to_int", [i64, i64, i64], [i64])
+  , ("lcnf_int64_bin", [i64, i64, i64, i64], [i64])
+  , ("lcnf_panic_core", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_mk", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_read", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_write", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_put_str", [i64, i64, i64], [i64])
+  , ("lcnf_io_handle_flush", [i64, i64], [i64])
+  , ("lcnf_io_handle_get_line", [i64, i64], [i64])
+  , ("lcnf_io_handle_is_tty", [i64, i64], [i64])
+  , ("lcnf_io_metadata", [i64, i64], [i64])
+  , ("lcnf_io_get_args", [i64], [i64])
+  , ("lcnf_io_mono_ms_now", [i64], [i64])
+  , ("lcnf_io_mono_nanos_now", [i64], [i64])
+  , ("lcnf_io_exit", [i64, i64], [i64]) ]
+
 /-- Inline/runtime `String.*` externs. -/
 def stringPrim (rt : LArg) (parts : List String) (as : List LArg) (k : LArg → LM LExpr) :
     LM LExpr :=
@@ -517,9 +668,7 @@ def stringPrim (rt : LArg) (parts : List String) (as : List LArg) (k : LArg → 
   let cmp (c : Nat) (s1 s2 : LArg) := rtCall1 rt "lcnf_string_cmp_op" [imm64 c, s1, s2] 8 k
   let pos (c rw : Nat) (s a1 : LArg) (a2 := imm64 0) :=
     rtCall1 rt "lcnf_string_pos_op" [imm64 c, s, a1, a2] rw k
-  let fail (_ : Unit) :=
-    let p := String.intercalate "." parts
-    lfail s!"LeanLCNF: unsupported String primitive String.{p}/{as.length}"
+  let fail (_ : Unit) := runExtPrim rt ("String" :: parts) as k
   match as with
   | [s] => match parts with
     | ["length"] | ["Internal", "length"] => loadAt i64 s 24 fun n => boxSmall n k
@@ -569,6 +718,8 @@ def byteArrayPrim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LE
   | "decidableLT", [a, b] => rtCall1 rt "lcnf_ba_cmp_op" [imm64 1, a, b] 8 k
   | "compare", [a, b] => rtCall1 rt "lcnf_ba_cmp_op" [imm64 2, a, b] 8 k
   | "propagateMark", [_, b] => k b
+  | "hash", [_] | "validateUTF8", [_] | "copySlice", [_, _, _, _, _, _] =>
+    runExtPrim rt ["ByteArray", op] as k
   | _, _ => lfail s!"LeanLCNF: unsupported ByteArray primitive ByteArray.{op}/{as.length}"
 
 /-- `Float.*` operation code and result bit width. -/
@@ -672,7 +823,7 @@ def int64Prim (rt : LArg) (op : String) (as : List LArg) (k : LArg → LM LExpr)
       let slow ← intCall rt "ofInt64" x (imm64 1) 64 fun r => pure (j r)
       let fast ← boxSmall x fun r => pure (j r)
       intFitsSmall x fun ok => pure (.jnz ok fast slow)
-  | _, _ => lfail s!"LeanLCNF: unsupported Int64 primitive Int64.{op}/{as.length}"
+  | _, _ => runExtPrim rt ["Int64", op] as k
 
 /-- `getObjTagNat {α} (x : @& α) : Nat` (`lean_obj_tag_nat`): a tagged scalar is its own tag,
 else `box m_tag`. -/
@@ -714,8 +865,8 @@ def externPrim (rt : LArg) (name : String) (as : List LArg) (k : LArg → LM LEx
   | [ty, op] =>
     match uintWidth? ty with
     | some w => uintPrim rt w op as k
-    | none => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
-  | _ => lfail s!"LeanLCNF: unsupported imported callee '{name}'"
+    | none => runExtPrim rt [ty, op] as k
+  | parts => runExtPrim rt parts as k
 
 end
 
