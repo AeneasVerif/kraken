@@ -207,14 +207,14 @@ theorem dbody_all [Labels] [AddressSize] (w : Width) (dst : Dst w) (s : MachineD
       FlagOut.val, Option.getD]
     exact (forall_const _).symm
   · by_cases hgt : w.bits < n
-    · simp only [dbody, h0, beq_iff_eq, ite_false, gt_iff_lt, hgt, ite_true, Effects.All, dOut, ShiftOut.undefAll,
+    · simp only [dbody, h0, beq_iff_eq, ite_false, gt_iff_lt, hgt, ite_true, Kraken.Effects.All, dOut, ShiftOut.undefAll,
         ShiftOut.status, ShiftOut.value, FlagOut.val, Option.getD, ShiftOut.forall_iff]
       exact ⟨fun h res of sf zf af pf cf => h ⟨cf, pf, af, zf, sf, of⟩ res,
         fun h st x => h x st.of st.sf st.zf st.af st.pf st.cf⟩
-    · simp only [dbody, h0, beq_iff_eq, ite_false, gt_iff_lt, hgt, Effects.All, dOut, ShiftOut.ofResult,
+    · simp only [dbody, h0, beq_iff_eq, ite_false, gt_iff_lt, hgt, Kraken.Effects.All, dOut, ShiftOut.ofResult,
         ShiftOut.status, ShiftOut.value, FlagOut.val, Option.getD, ShiftOut.forall_iff, StatusFlags.from_result]
       by_cases h1 : n = 1 <;> (try simp only [h1]) <;>
-        simp only [ite_true, ite_false, Effects.All] <;>
+        simp only [ite_true, ite_false, Kraken.Effects.All] <;>
         constructor <;> intro h <;> intros <;>
         first | exact h _ | exact h _ _ | (apply h <;> exact default)
 
@@ -383,7 +383,7 @@ theorem interp_rcl [Labels] (w : Width) (d r : Reg64) (s : MachineData) (p : Std
     (Kraken.run (.regular .W64 w (D.kop (.reg (.low d w)) (.low r w) .cl)) s p).All post ↔
     ∀ c, post (Shift.K w d (D.O w (s.regs.get (.low d w)) (s.regs.get (.low r w))
       (maskCount w (s.regs.rcx.toBitVec.take 8))) s p.upper c) := by
-  simp only [Kraken.run, Instr.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq D _ ⟨.W64⟩]
   exact D.body_reg w d s p _ _ post
 
@@ -392,7 +392,7 @@ theorem interp_ri [Labels] (w : Width) (d r : Reg64) (k : ConstExpr) (s : Machin
     (Kraken.run (.regular .W64 w (D.kop (.reg (.low d w)) (.low r w) (.imm8 k))) s p).All post ↔
       ∀ c, post (Shift.K w d (D.O w (s.regs.get (.low d w)) (s.regs.get (.low r w))
         (maskCount w (v.toBitVec.take 8))) s p.upper c) := by
-  simp only [Kraken.run, Instr.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq D _ ⟨.W64⟩]
   simp only [RegOrMem.interp, Reg.interp, ShiftCountExpr.interpMasked, ShiftCountExpr.interp,
     hv]
@@ -550,8 +550,8 @@ theorem body_mem [Labels] (aw w : Width) (m : AddrExpr) (s : MachineData) (p : S
   rw [@dbody_all _ ⟨aw⟩]
   apply forall_congr'; intro c
   simp only [MachineData.set, MachineData.store]
-  simp only [interp_addrA hd, Effects.All_require_write_access, zeroExtend_memAddr,
-    BitVec.truncate_eq_setWidth, hload, Effects.All]
+  simp only [interp_addrA hd, Kraken.Effects.All_require_write_access, zeroExtend_memAddr,
+    BitVec.truncate_eq_setWidth, hload, Kraken.Effects.All]
   rfl
 
 theorem interp_mcl [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (s : MachineData) (p : Std.Rco Int64)
@@ -561,13 +561,13 @@ theorem interp_mcl [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (s : Machi
       ∀ c, post (Shift.KM w (memAddrA aw s.regs.get64 p.upper.toBitVec m d)
         (D.O w (BitVec.ofInt w.bits i) (s.regs.get (.low r w)) (maskCount w (s.regs.rcx.toBitVec.take 8)))
         s p.upper c) := by
-  simp only [Kraken.run, Instr.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq D _ ⟨aw⟩]
   simp only [RegOrMem.interp, MachineData.load]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left']
     exact D.body_mem aw w m s p d hd _ _ _ i h post
@@ -579,13 +579,13 @@ theorem interp_mi [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (k : ConstE
     ∃ i, Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       ∀ c, post (Shift.KM w (memAddrA aw s.regs.get64 p.upper.toBitVec m d)
         (D.O w (BitVec.ofInt w.bits i) (s.regs.get (.low r w)) (maskCount w (v.toBitVec.take 8))) s p.upper c) := by
-  simp only [Kraken.run, Instr.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq D _ ⟨aw⟩]
   simp only [RegOrMem.interp, MachineData.load]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left', Reg.interp, ShiftCountExpr.interpMasked, ShiftCountExpr.interp,
       hv]

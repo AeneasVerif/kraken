@@ -693,12 +693,12 @@ theorem interp_vmov_load128 [Labels] (c : VCopy) (a : Width) (d : RegMm) (m : Ad
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ := by
   rw [VCopy.run_eq]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 16 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- Kraken's `vmovdqu xmm, mem` matches Intel's spec, for registers 0 to 15 and every memory
@@ -796,12 +796,12 @@ theorem interp_vmov_store128 [Labels] (c : VCopy) (a : Width) (m : AddrExpr) (s 
       (∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 16 = some j) ∧
         post (storeKN 16 (memAddrA a st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) := by
   rw [VCopy.run_eq]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_write_access]
+  rw [Kraken.Effects.All_require_write_access]
   cases hl : Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 16 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- Kraken's `vmovdqu mem, xmm` matches Intel's spec, for registers 0 to 15 and every memory
@@ -904,12 +904,12 @@ theorem interp_vmov_load256 [Labels] (c : VCopy) (a : Width) (d : RegMm) (m : Ad
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 32 = some i ∧
         post ⟨st.setAvxReg (.ymm d) (BitVec.ofInt 256 i), p.upper⟩ := by
   rw [VCopy.run_eq]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 32 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- Kraken's `vmovdqu ymm, mem` matches Intel's spec, for registers 0 to 15 and every memory
@@ -1007,12 +1007,12 @@ theorem interp_vmov_store256 [Labels] (c : VCopy) (a : Width) (m : AddrExpr) (s 
       (∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 32 = some j) ∧
         post (storeKN 32 (memAddrA a st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.ymm s)) st p.upper) := by
   rw [VCopy.run_eq]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_write_access]
+  rw [Kraken.Effects.All_require_write_access]
   cases hl : Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) 32 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- Kraken's `vmovdqu mem, ymm` matches Intel's spec, for registers 0 to 15 and every memory

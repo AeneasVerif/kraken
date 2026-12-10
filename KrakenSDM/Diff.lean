@@ -10,7 +10,7 @@ public import Kraken.X64.PrintATT
 Runs the same instruction from the same state through Kraken's `Instr.interp` and through the
 spec form that decodes its encoding, and compares the results.
 
-Both sides are nondeterministic (`Effects.undefined`, `UNSPECIFIED`). Each side runs twice, with
+Both sides are nondeterministic (`Kraken.Effects.undefined`, `UNSPECIFIED`). Each side runs twice, with
 every unspecified value all zeros and then all ones; a state component is *determined* on a side
 when both runs agree. Soundness (Kraken's claims hold of every spec behaviour) requires:
 
@@ -121,11 +121,13 @@ partial def runEffects (h : UInt64) : Effects → Except String MachineState
   | .done st => .ok st
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     runEffects h (ok ())
-  | @Effects.undefined _ t cont => runEffects h (cont (t.from_hash h))
+  | @Kraken.Effects.undefined _ _ t cont => runEffects h (cont (t.from_hash h))
   | .unimplemented msg => .error s!"unimplemented: {msg}"
   | .gp_unaligned a _ => .error s!"#GP unaligned {hex a}"
   | .nonmem_load _ a _ _ => .error s!"load outside memory {hex a}"
   | .nonmem_store _ a _ _ => .error s!"store outside memory {hex a}"
+  | .divide_error => .error "#DE"
+  | .unaligned_sp sp => .error s!"unaligned sp {hex sp}"
 
 /-- The instruction's span, at `pc` with `len` bytes. -/
 def span (pc : BitVec 64) (len : Nat) : Std.Rco Int64 :=

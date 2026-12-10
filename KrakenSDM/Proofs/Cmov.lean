@@ -94,7 +94,7 @@ theorem interp_cmov_rr [Labels] (cc : CondCode) (w : Width) (d s : Reg64) (st : 
     (Kraken.run (.regular .W64 w (.cmovcc cc (.low d w) (.reg (.low s w)))) st p).All post ↔
       post ⟨st.setReg (.low d w) (if cc.interp st.status then st.regs.get (.low s w) else st.regs.get (.low d w)),
         p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Kraken.Effects.All]
 
 /-- The spec's `cmovcc r, r/m`, register form. -/
 theorem CMOV_RR_run (cc : CondCode) (w : Width) (hw : Wide w) (d s : Reg64) (σ : St) (h : Inv σ) (pc : BitVec 64)
@@ -146,12 +146,12 @@ theorem interp_cmov_rm [Labels] (cc : CondCode) (aw w : Width) (d : Reg64) (m : 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg (.low d w)
         (if cc.interp st.status then BitVec.ofInt w.bits i else st.regs.get (.low d w)), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
-  | some i => simp only [Effects.All, Pick.all, Option.some.injEq, exists_eq_left']; rfl
+  | none => simp [Kraken.Effects.All]
+  | some i => simp only [Kraken.Effects.All, Pick.all, Option.some.injEq, exists_eq_left']; rfl
 
 /-- What `cmovcc r, m` does once the operand has been read. -/
 def cmovMemTail (cc : CondCode) (w : Width) (d : Reg64) (nip : BitVec 64) (a v : Bits) : M Unit := do

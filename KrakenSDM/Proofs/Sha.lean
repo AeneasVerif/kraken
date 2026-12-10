@@ -195,7 +195,7 @@ theorem interp_sha_rr [Labels] (o : ShaOp) (d s : RegMm) (st : MachineData) (p :
     (Kraken.run (.avx .W64 .W128 (o.kop (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         (o.f (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s)) (st.zmms.get (.xmm .mm0))), p.upper⟩ := by
-  cases o <;> simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All,
+  cases o <;> simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All,
     ShaOp.kop, ShaOp.f, BitVec.setWidth_eq] <;> rfl
 
 theorem interp_sha_rm [Labels] (aw : Width) (o : ShaOp) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
@@ -206,16 +206,16 @@ theorem interp_sha_rm [Labels] (aw : Width) (o : ShaOp) (d : RegMm) (m : AddrExp
         post ⟨st.setAvxLegacyReg (.xmm d)
           (o.f (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i) (st.zmms.get (.xmm .mm0))), p.upper⟩ := by
   cases o <;>
-  · simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All, ShaOp.kop, ShaOp.f]
+  · simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All, ShaOp.kop, ShaOp.f]
     simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]
-      rw [Effects.All_require_read_access]
+      rw [Kraken.Effects.All_require_read_access]
       cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp_all [Effects.All]
+    · simp_all [Kraken.Effects.All]
 
 /-- The spec's SHA register form. -/
 theorem sha_rr_run (o : ShaOp) (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St) (h : Inv σ)

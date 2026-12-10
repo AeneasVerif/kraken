@@ -458,7 +458,7 @@ Interrupts and other events between iterations are out of scope. What this relie
 represent self-modifying code or reading instruction bytes as data: a write never changes
 `St.code` (soundness theorems state `σ'.code = σ.code`), and Kraken's `require_exec_access` and
 `require_write_access` effects, which a client can use to keep the two apart, are ignored by
-`Effects.All` and so by the theorems.
+`Kraken.Effects.All` and so by the theorems.
 
 ## Proof dependencies on Kraken internals
 

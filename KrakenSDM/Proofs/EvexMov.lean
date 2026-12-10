@@ -996,41 +996,41 @@ theorem interp_ecopy_load [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (d : 
         post ⟨st.setAvxReg d (BitVec.ofInt aw.bits i), p.upper⟩ := by
   cases c <;>
   simp only [ECopy.op, ECopy.align, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, Effects.All] <;>
+    MachineData.setAvx, Kraken.Effects.All] <;>
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.true_and, Bool.false_eq_true, ite_false, isAligned]
-  · rw [Effects.All_require_read_access]
+  · rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_read_access]
+      rw [Kraken.Effects.All_require_read_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
-  · rw [Effects.All_require_read_access]
+    · simp [hal, Kraken.Effects.All]
+  · rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_read_access]
+      rw [Kraken.Effects.All_require_read_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
+    · simp [hal, Kraken.Effects.All]
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_read_access]
+      rw [Kraken.Effects.All_require_read_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
-  · rw [Effects.All_require_read_access]
+    · simp [hal, Kraken.Effects.All]
+  · rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
 
 /-- Kraken's EVEX move to memory: the store's address must be loadable, and for `vmovdqa32`
@@ -1045,41 +1045,41 @@ theorem interp_ecopy_store [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (m :
           p.upper⟩ := by
   cases c <;>
   simp only [ECopy.op, ECopy.align, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, Effects.All] <;>
+    MachineData.setAvx, Kraken.Effects.All] <;>
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, Bool.false_and,
     Bool.true_and, Bool.false_eq_true, ite_false, isAligned]
-  · rw [Effects.All_require_write_access]
+  · rw [Kraken.Effects.All_require_write_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_write_access]
+      rw [Kraken.Effects.All_require_write_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
-  · rw [Effects.All_require_write_access]
+    · simp [hal, Kraken.Effects.All]
+  · rw [Kraken.Effects.All_require_write_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_write_access]
+      rw [Kraken.Effects.All_require_write_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
+    · simp [hal, Kraken.Effects.All]
   · by_cases hal : (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0
     · simp only [hal, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      rw [Effects.All_require_write_access]
+      rw [Kraken.Effects.All_require_write_access]
       cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-      | none => simp [Effects.All]
+      | none => simp [Kraken.Effects.All]
       | some i => simp; rfl
-    · simp [hal, Effects.All]
-  · rw [Effects.All_require_write_access]
+    · simp [hal, Kraken.Effects.All]
+  · rw [Kraken.Effects.All_require_write_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
 
 theorem ECopy.rows_load (c : ECopy) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (val : Val)

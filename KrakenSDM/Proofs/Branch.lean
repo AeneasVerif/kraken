@@ -286,8 +286,8 @@ theorem interp_jmp_rel [Labels] (w : Width) (c : ConstExpr) (st : MachineData) (
     (Kraken.run (.regular .W64 w (.jmp (.rel c))) st p).All post ↔
       post ⟨st, p.upper + v⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All]
-  simp [Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Kraken.Effects.All]
+  simp [Kraken.Effects.All]
 
 /-- `jmp rel`'s step in the spec, for any encoding: a jump to `p.upper + v`, `v` the operand's
 value, or #GP if that is not canonical. -/
@@ -495,7 +495,7 @@ theorem interp_call_rel [Labels] (w : Width) (c : ConstExpr) (st : MachineData) 
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧
         post (pushK .W64 p.upper.toBitVec st (p.upper + v)) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Kraken.Effects.All]
   simp only [Int64.ofBitVec_toBitVec]
   exact push_store_all .W64 p.upper.toBitVec st (p.upper + c.interp! p) post
 
@@ -556,11 +556,11 @@ theorem interp_ret [Labels] (w : Width) (st : MachineData) (p : Std.Rco Int64) (
     (Kraken.run (.regular .W64 w .ret) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (st.regs.get64 .rsp) 8 = some i ∧
       post ⟨{ st with regs := st.regs.set64 .rsp (st.regs.get64 .rsp + 8) }, .ofBitVec (BitVec.ofInt 64 i)⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load, Effects.All]
-  rw [Effects.All_require_read_access]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load, Kraken.Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (st.regs.get64 .rsp) 8 with
-  | none => simp [Effects.All]
-  | some i => simp only [Effects.All, Option.some.injEq, exists_eq_left']
+  | none => simp [Kraken.Effects.All]
+  | some i => simp only [Kraken.Effects.All, Option.some.injEq, exists_eq_left']
 
 /-- `Instr_RET_NEAR` at 64 bits once the return address `r` is read, `rsp` the old `RSP`. -/
 def retBody (rsp : BitVec 64) (r : Bits) : M Unit := do
@@ -747,7 +747,7 @@ theorem interp_branch_reg [Labels] (w : Width) (d : Reg64) (st : MachineData) (p
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.jmp (.reg (.low d .W64)))) st p).All post ↔
       post ⟨st, .ofBitVec (st.regs.get64 d)⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All, Reg64s.get_low,
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Kraken.Effects.All, Reg64s.get_low,
     BitVec.setWidth_eq]
 
 theorem jmp_reg_matches (w : Width) (d : Reg64) : MatchesSDM (.regular .W64 w (.jmp (.reg (.low d .W64)))) :=
@@ -809,7 +809,7 @@ theorem interp_call_reg [Labels] (w : Width) (d : Reg64) (st : MachineData) (p :
     (Kraken.run (.regular .W64 w (.call (.reg (.low d .W64)))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧
         post (pushK .W64 p.upper.toBitVec st (.ofBitVec (st.regs.get64 d))) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All, Reg64s.get_low,
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Kraken.Effects.All, Reg64s.get_low,
     BitVec.setWidth_eq]
   exact push_store_all .W64 p.upper.toBitVec st (.ofBitVec (st.regs.get64 d)) post
 
@@ -955,12 +955,12 @@ theorem interp_jmp_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mach
     (Kraken.run (.regular aw w (.jmp (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       post ⟨st, .ofBitVec (BitVec.ofInt 64 i)⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 with
-  | none => simp [Effects.All]
-  | some i => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
+  | some i => simp [Kraken.Effects.All]
 
 /-- Kraken's `call m` at address size `aw`: the load of the target must succeed, then the store
 below `rsp`. -/
@@ -970,11 +970,11 @@ theorem interp_call_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mac
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧
       post (pushK .W64 p.upper.toBitVec st (.ofBitVec (BitVec.ofInt 64 i))) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left']
     exact push_store_all .W64 p.upper.toBitVec st _ post

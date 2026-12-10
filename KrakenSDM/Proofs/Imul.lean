@@ -232,7 +232,7 @@ theorem interp_imul1_r [Labels] (w : Width) (r : Reg w) (st : MachineData) (p : 
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.imul1 (.reg r))) st p).All post ↔
       ∀ f : Flags4, post (imul1KW w (st.regs.get r) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Kraken.Effects.All]
   exact ⟨fun h f => h f.1 f.2.1 f.2.2.1 f.2.2.2, fun h sf zf af pf => h (sf, zf, af, pf)⟩
 
 /-- Kraken's `imul r` matches Intel's spec at every width, for every register an assembler accepts. -/
@@ -356,13 +356,13 @@ theorem interp_imul1_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Ma
     (Kraken.run (.regular aw w (.imul1 (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       ∀ f : Flags4, post (imul1KW w (BitVec.ofInt w.bits i) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
-    simp only [Effects.All, Option.some.injEq, exists_eq_left']
+    simp only [Kraken.Effects.All, Option.some.injEq, exists_eq_left']
     exact ⟨fun h f => h f.1 f.2.1 f.2.2.1 f.2.2.2, fun h sf zf af pf => h (sf, zf, af, pf)⟩
 
 /-- Kraken's `imul m` matches Intel's spec at every width, for every memory operand in scope, at

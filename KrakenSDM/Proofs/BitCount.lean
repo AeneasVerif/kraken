@@ -186,7 +186,7 @@ theorem cnt_K [Labels] (c : Cnt) (w : Width) (d : Reg64) (a : BitVec w.bits) (s 
           k { (if a == 0 then s else s.setReg (.low d w) (BitVec.ofNat w.bits (w.bits - 1) - a.clz)) with
             status := { status with zf := a == 0 } })).All post ↔
     ∀ f, post (cntK c w d a s pc f) := by
-  cases c <;> simp only [Effects.All, hk, cntK, Cnt.res, Cnt.fl]
+  cases c <;> simp only [Kraken.Effects.All, hk, cntK, Cnt.res, Cnt.fl]
   · exact ⟨fun h _ => h, fun h => h ⟨false, false, false, false, false, false⟩⟩
   · cases a == 0 <;> rfl
 
@@ -205,11 +205,11 @@ theorem interp_cnt_rm [Labels] (c : Cnt) (aw w : Width) (d : Reg64) (m : AddrExp
   have hK := fun (a : BitVec w.bits) =>
     cnt_K c w d a st p.upper post (fun s' => .done ⟨s', p.upper⟩) (fun _ => rfl)
   cases c <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Cnt.op, Effects.All]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Cnt.op, Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i =>
       simp only [Option.some.injEq, exists_eq_left']
       exact hK _

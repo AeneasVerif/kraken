@@ -63,7 +63,7 @@ theorem interp_set_r [Labels] (cc : CondCode) (d : Reg .W8) (st : MachineData) (
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 .W8 (.setcc cc (.reg d))) st p).All post ↔
       post ⟨st.setReg d (setVal (cc.interp st.status)), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.set, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.set, Kraken.Effects.All]
   rfl
 
 theorem encode_set_r (cc : CondCode) (d : Reg .W8) (choice : Nat) (val : Val) (e : Enc)
@@ -254,12 +254,12 @@ theorem interp_set_m [Labels] (cc : CondCode) (aw : Width) (m : AddrExpr) (st : 
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) Width.W8.bytes = some j) ∧
       Pick.all false (fun _ => post (setMemK (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
         (setVal (cc.interp st.status)) st p.upper)) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.set, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   split
-  · rename_i j hj; simp only [Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
-  · rename_i hj; simp [Effects.All, hj]
+  · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
+  · rename_i hj; simp [Kraken.Effects.All, hj]
 
 /-- Kraken's `setcc m` matches Intel's spec, for every condition and every memory operand in scope,
 at either address size: the store faults on both sides or on neither. -/

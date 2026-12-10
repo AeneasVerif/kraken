@@ -60,7 +60,7 @@ theorem interp_cmp_rr [Labels] (C : Cmpish) (w : Width) (d s : Reg w) (st : Mach
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (C.kop (.reg d) (.regOrMem (.reg s)))) st p).All post ↔
     Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get d) (st.regs.get s) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair_reg_reg, kpick_all, Effects.All]
+  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair_reg_reg, kpick_all, Kraken.Effects.All]
   rfl
 
 /-- The spec's `r/m, r` register form (`CMP` `39 /r`, `TEST` `85 /r`) at a wide width, with any
@@ -339,12 +339,12 @@ theorem interp_cmp_mr [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (BitVec.ofInt w.bits i) (st.regs.get r) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
-    Effects.All, ite_true]
+    Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
-  | some i => simp only [Effects.All, kpick_all, Option.some.injEq, exists_eq_left']; rfl
+  | none => simp [Kraken.Effects.All]
+  | some i => simp only [Kraken.Effects.All, kpick_all, Option.some.injEq, exists_eq_left']; rfl
 
 /-- Kraken's flag-only `C` of a register and memory. -/
 theorem interp_cmp_rm [Labels] (C : Cmpish) (aw : Width) (w : Width) (r : Reg w) (m : AddrExpr) (st : MachineData)
@@ -353,12 +353,12 @@ theorem interp_cmp_rm [Labels] (C : Cmpish) (aw : Width) (w : Width) (r : Reg w)
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get r) (BitVec.ofInt w.bits i) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
-    Effects.All, ite_true]
+    Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
-  | some i => simp only [Effects.All, kpick_all, Option.some.injEq, exists_eq_left']; rfl
+  | none => simp [Kraken.Effects.All]
+  | some i => simp only [Kraken.Effects.All, kpick_all, Option.some.injEq, exists_eq_left']; rfl
 
 /-- `MemStep` for a form that reads memory at `A`, in segment `seg`, and then runs `cmpTail` on
 `x v` and `y v` for the loaded value `v`, where Kraken's side ends in `cmpK` of the same values. -/
@@ -808,8 +808,8 @@ theorem interp_cmp_ri [Labels] (C : Cmpish) (w : Width) (r : Reg w) (c : ConstEx
     (Kraken.run (.regular .W64 w (C.kop (.reg r) (.imm c))) st p).All post ↔
     Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get r) (v.toBitVec.truncate w.bits) st p.upper a)) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair_reg_imm, Effects.All]
-  simp only [kpick_all, Effects.All]
+  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair_reg_imm, Kraken.Effects.All]
+  simp only [kpick_all, Kraken.Effects.All]
   rfl
 
 /-- The spec's `r/m, imm8` register form (`CMP` `83 /7 ib`) at a wide width, with any `/digit`. -/
@@ -1263,11 +1263,11 @@ theorem interp_cmp_mi [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (BitVec.ofInt w.bits i) (v.toBitVec.setWidth w.bits) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
-    Effects.All, ite_true]
+    Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     rw [hv]
     simp only [Option.some.injEq, exists_eq_left', kpick_all, hv]

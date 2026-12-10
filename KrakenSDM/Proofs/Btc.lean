@@ -136,7 +136,7 @@ theorem interp_btc_rr [Labels] (w : Width) (d r : Reg64) (st : MachineData) (p :
     (Kraken.run (.regular .W64 w (.btc (.reg (.low d w)) (.regOrMem (.reg (.low r w))))) st p).All post ↔
       ∀ f, post (btcRK w d (st.regs.get (.low d w)) ((st.regs.get (.low r w)).toNat % w.bits) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    Effects.All]
+    Kraken.Effects.All]
   rfl
 
 theorem interp_btc_ri [Labels] (w : Width) (d : Reg64) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
@@ -144,7 +144,7 @@ theorem interp_btc_ri [Labels] (w : Width) (d : Reg64) (c : ConstExpr) (st : Mac
     (Kraken.run (.regular .W64 w (.btc (.reg (.low d w)) (.imm c))) st p).All post ↔
       ∀ f, post (btcRK w d (st.regs.get (.low d w)) ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    Effects.All, hv, BitVec.truncate_eq_setWidth]
+    Kraken.Effects.All, hv, BitVec.truncate_eq_setWidth]
   rfl
 
 theorem interp_btc_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
@@ -154,13 +154,13 @@ theorem interp_btc_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st
       ∀ f, post (btcMK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (BitVec.ofInt w.bits i)
         ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
-    MachineData.set, MachineData.store, Effects.All, hv, BitVec.truncate_eq_setWidth]
+    MachineData.set, MachineData.store, Kraken.Effects.All, hv, BitVec.truncate_eq_setWidth]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
-    simp only [Option.some.injEq, exists_eq_left', Effects.All_require_write_access, Effects.All]
+    simp only [Option.some.injEq, exists_eq_left', Kraken.Effects.All_require_write_access, Kraken.Effects.All]
     rfl
 
 /-- The address Kraken's `btc m, r` toggles a bit at: the operand's address `addr` plus the offset's
@@ -183,14 +183,14 @@ theorem interp_btc_mr [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (st : M
     congr 2
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_setWidth, hi]; omega
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
-    MachineData.store, Effects.All]
+    MachineData.store, Kraken.Effects.All]
   simp only [interp_addrA hd, memAddrA, ha]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem ((((memAddr st.regs.get64 p.upper.toBitVec m dp).setWidth aw.bits) +
       BitVec.ofInt aw.bits ((st.regs.get (.low r w)).toInt.fdiv w.bits * w.bytes)).zeroExtend 64) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
-    simp only [Option.some.injEq, exists_eq_left', Effects.All_require_write_access, Effects.All]
+    simp only [Option.some.injEq, exists_eq_left', Kraken.Effects.All_require_write_access, Kraken.Effects.All]
     rfl
 
 /-- The spec's `btc` once the operands are read, from `Next_IP` on, for a register destination. -/

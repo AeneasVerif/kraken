@@ -30,7 +30,7 @@ def pick {α} (u : Bool) (f : Bool → Outcome α) : Outcome α :=
 
 /-- Kraken's choice of a bit when `u` (`undefined`), else `false`. -/
 def kpick (u : Bool) (f : Bool → Effects) : Effects :=
-  if u then Effects.undefined f else f false
+  if u then Kraken.Effects.undefined f else f false
 
 /-- `P` holds of every bit `pick u` or `kpick u` may choose. -/
 def Pick.all (u : Bool) (P : Bool → Prop) : Prop := if u then ∀ a, P a else P false
@@ -97,7 +97,7 @@ abbrev DetStep [Labels] := DetStepG Sdm.runAt
 /-- `DetStepG` for the spec's step on a legacy encoding of either address size (`Sdm.runAtA`). -/
 abbrev DetStepA [Labels] := DetStepG Sdm.runAtA
 
-theorem _root_.Effects.All.imp {post post' : MachineState → Prop} (x : Effects) (h : x.All post)
+theorem _root_.Kraken.Effects.All.imp {post post' : MachineState → Prop} (x : Effects) (h : x.All post)
     (hp : ∀ st, post st → post' st) : x.All post' := by
   induction x with
   | done => exact hp _ h
@@ -125,7 +125,7 @@ theorem matches_of_stepG (run : Enc → BitVec 64 → St → Outcome (Unit × St
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨u, σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc, hrun]
@@ -186,7 +186,7 @@ theorem matches_of_memG (run : Enc → BitVec 64 → St → Outcome (Unit × St)
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨τ, w, seg, A, acc, tail, Q, u, σ', k, hτ, hτr, hseg, hacc, hrun, hK, ht⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc] at ⊢
@@ -235,7 +235,7 @@ theorem matches_of_faultG (run : Enc → BitVec 64 → St → Outcome (Unit × S
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → FaultStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨Q, u, σ', k, hK, _, ht⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc]
@@ -278,7 +278,7 @@ theorem matches_of_stepAllG (run : Enc → BitVec 64 → St → Outcome (Unit ×
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc, hrun]
@@ -313,7 +313,7 @@ theorem matches_of_memAllG (run : Enc → BitVec 64 → St → Outcome (Unit × 
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨τ, w, seg, A, acc, tail, σ', k, hτ, hτr, hseg, hacc, hrun, hK, ht⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc]
@@ -381,7 +381,7 @@ theorem matches_of_stepWithG (run : Enc → BitVec 64 → St → Outcome (Unit �
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨u, σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs hPσ).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc, hrun]
@@ -396,7 +396,7 @@ theorem matches_of_memWithG (run : Enc → BitVec 64 → St → Outcome (Unit ×
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨τ, w, seg, A, acc, tail, Q, u, σ', k, hτ, hτr, hseg, hacc, hrun, hK, ht⟩ := (h p choice e he s σ hs hPσ).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc] at ⊢
@@ -429,7 +429,7 @@ theorem matches_of_faultWithG (run : Enc → BitVec 64 → St → Outcome (Unit 
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨Q, u, σ', k, hK, _, ht⟩ := (h p choice e he s σ hs hPσ).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc]
@@ -470,7 +470,7 @@ theorem matches_of_stepSomeG (run : Enc → BitVec 64 → St → Outcome (Unit �
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepSomeG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun hni _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc, hrun]
@@ -506,7 +506,7 @@ theorem matches_of_memSomeG (run : Enc → BitVec 64 → St → Outcome (Unit ×
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepSomeG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun hni _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨τ, w, seg, A, acc, tail, σ', k, hτ, hτr, hseg, hacc, hrun, hK, ht⟩ := (h p choice e he s σ hs).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc]
@@ -644,7 +644,7 @@ theorem matches_of_stepAllWithG (run : Enc → BitVec 64 → St → Outcome (Uni
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs hPσ).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc, hrun]
@@ -659,7 +659,7 @@ theorem matches_of_memAllWithG (run : Enc → BitVec 64 → St → Outcome (Unit
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨τ, w, seg, A, acc, tail, σ', k, hτ, hτr, hseg, hacc, hrun, hK, ht⟩ := (h p choice e he s σ hs hPσ).run
     rw [hrs p choice e he σ hs.inv hs.placed hs.rel.pc]

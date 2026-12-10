@@ -231,23 +231,23 @@ theorem packedBinOp_128_32 (op : BitVec 32 → BitVec 32 → BitVec 32) (x y : B
       BitVec.setWidth 128 ((BitVec.setWidth 96 ((BitVec.setWidth 64 ((op (x.extractLsb' 96 32) (y.extractLsb' 96 32)).append
         (op (x.extractLsb' 64 32) (y.extractLsb' 64 32)))).append (op (x.extractLsb' 32 32) (y.extractLsb' 32 32)))).append
         (op (x.extractLsb' 0 32) (y.extractLsb' 0 32))) := by
-  rw [BitVec.packedBinOp]
-  simp only [show ¬ (32 = 0 ∨ 128 < 32) by omega, dite_false]
-  rw [BitVec.packedBinOp]
-  simp only [show ¬ (32 = 0 ∨ 128 - 32 < 32) by omega, dite_false]
-  rw [BitVec.packedBinOp]
-  simp only [show ¬ (32 = 0 ∨ 128 - 32 - 32 < 32) by omega, dite_false]
-  rw [BitVec.packedBinOp]
-  simp only [show ¬ (32 = 0 ∨ 128 - 32 - 32 - 32 < 32) by omega, dite_false]
-  rw [BitVec.packedBinOp]
-  simp only [show (32 = 0 ∨ 128 - 32 - 32 - 32 - 32 < 32) by omega, dite_true]
-  simp only [BitVec.take, BitVec.drop]
-  simp (disch := omega) only [extractLsb'_extractLsb'', Nat.add_zero, Nat.reduceAdd, Nat.reduceSub]
+  simp only [BitVec.packedBinOp, BitVec.ofLanes, BitVec.lane, Nat.reduceDiv, List.range_succ, List.range_zero,
+    List.nil_append, List.cons_append, List.foldl_cons, List.foldl_nil, Nat.reduceMul]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   have hap : ∀ {m n} (u : BitVec m) (v : BitVec n), u.append v = u ++ v := fun _ _ => rfl
-  simp only [hap, BitVec.getLsbD_append, BitVec.getLsbD_setWidth]
-  by_cases h1 : i < 32 <;> by_cases h2 : i < 64 <;> by_cases h3 : i < 96 <;> simp (disch := omega) [h1, h2, h3, hi, Nat.sub_lt_iff_lt_add] <;> omega
+  simp only [hap, BitVec.getLsbD_append, BitVec.getLsbD_setWidth, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_zero]
+  obtain ⟨k, j, hj, rfl⟩ : ∃ k j, j < 32 ∧ i = 32 * k + j := ⟨i / 32, i % 32, Nat.mod_lt _ (by omega), by omega⟩
+  obtain _|_|_|_|k := k
+  all_goals try omega
+  all_goals simp (disch := omega) [Nat.sub_lt_iff_lt_add]
+  all_goals simp [hj, show j < 128 by omega, show j < 96 by omega, show 32 + j < 128 by omega,
+    show ¬ 32 + j < 32 by omega, show 32 + j < 64 by omega, show 64 + j < 96 by omega,
+    show ¬ 64 + j < 64 by omega, show 64 + j < 128 by omega, show ¬ 64 + j < 32 by omega,
+    show ¬ 96 + j < 96 by omega, show 96 + j < 128 by omega, show ¬ 96 + j < 64 by omega,
+    show ¬ 96 + j < 32 by omega, show 64 + j - 32 - 32 = j by omega, show 96 + j - 32 - 32 - 32 = j by omega]
+  all_goals omega
 
 /-- The low 128 bits of a 512-bit register replaced, as the spec's `XMM` write leaves it. -/
 theorem setSlice_xmm (x : BitVec 512) (v : BitVec 128) :

@@ -635,12 +635,12 @@ theorem interp_shufps_mem [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw
         post ⟨st.setAvxReg d ((st.zmms.get a).shuffleDwordPairs (BitVec.ofInt aw.bits i) (v.toBitVec.take 8)),
           p.upper⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp only [Option.some.injEq, exists_eq_left']; exact Iff.rfl
 
 /-- Kraken's `vshufps` with a memory source matches Intel's spec's EVEX form, in the shapes VEX does

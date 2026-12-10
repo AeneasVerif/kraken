@@ -185,10 +185,10 @@ theorem push_store_all [Labels] (w : Width) (v : BitVec w.bits) (st : MachineDat
         (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) (w := w) v (fun s => .done ⟨s, pc⟩)).All post ↔
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) w.bytes = some j) ∧
         post (pushK w v st pc) := by
-  simp only [MachineData.store, Effects.All_require_write_access]
+  simp only [MachineData.store, Kraken.Effects.All_require_write_access]
   split
-  · rename_i j hj; simp only [Effects.All, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
-  · rename_i hj; simp [Effects.All, hj]
+  · rename_i j hj; simp only [Kraken.Effects.All, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
+  · rename_i hj; simp [Kraken.Effects.All, hj]
 
 theorem interp_push_r [Labels] (w : Width) (d : Reg64) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
@@ -393,7 +393,7 @@ theorem interp_push_i [Labels] (w : Width) (c : ConstExpr) (st : MachineData) (p
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) w.bytes = some j) ∧
           post (pushK w (v.toBitVec.truncate w.bits) st p.upper) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Kraken.Effects.All]
   exact push_store_all w _ st p.upper post
 
 /-- Kraken's `push imm` matches Intel's spec, at 64 and 16 bits, for every constant (literal or
@@ -485,11 +485,11 @@ theorem interp_push_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mac
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) w.bytes = some j) ∧
       Pick.all false (fun _ => post (pushK w (BitVec.ofInt w.bits i) st p.upper)) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
-    Effects.All]
+    Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Pick.all, Option.some.injEq, exists_eq_left']
     exact push_store_all w _ st p.upper post

@@ -307,16 +307,16 @@ theorem interp_palignr_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : 
       post ⟨st.setAvxLegacyReg (.xmm d)
           ((st.zmms.get (.xmm d)).alignBytes (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp only [Option.some.injEq, exists_eq_left']; exact Iff.rfl
-  · simp_all [Effects.All]
+  · simp_all [Kraken.Effects.All]
 
 /-- The register form of the spec's `op xmm, xmm, imm8`, with its prefix check `bad` and element loop `lanes`. -/
 def sseImmRR (bad : Instruction_Context → Bool) (lanes : Int → Int → Bits → Bits → Bits → M Bits) (es : Int)
@@ -642,16 +642,16 @@ theorem interp_pblendw_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : 
       post ⟨st.setAvxLegacyReg (.xmm d)
           ((st.zmms.get (.xmm d)).blendWords (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp only [Option.some.injEq, exists_eq_left']; exact Iff.rfl
-  · simp_all [Effects.All]
+  · simp_all [Kraken.Effects.All]
 
 theorem pblendw_rr_matches (d s : RegMm) (c : ConstExpr) :
     MatchesSDM (.avx .W64 .W128 (.pblendw (.avx (.xmm d)) (.avx (.xmm s)) c)) := by

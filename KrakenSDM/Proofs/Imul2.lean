@@ -100,7 +100,7 @@ theorem interp_imul_rr [Labels] (w : Width) (d s : Reg64) (st : MachineData) (p 
     (Kraken.run (.regular .W64 w (.imul none (.reg (.low d w)) (.regOrMem (.reg (.low s w))))) st p).All post ↔
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low d w)) (st.regs.get (.low s w)) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.set,
-    Effects.All]
+    Kraken.Effects.All]
   exact flags4_all _
 
 /-- The spec's `imul r, r/m` (`0F AF /r`), register form. -/
@@ -169,13 +169,13 @@ theorem interp_imul_rm [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrEx
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low d w)) (BitVec.ofInt w.bits i) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load,
-    MachineData.set, Effects.All]
+    MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
-    simp only [Effects.All, Option.some.injEq, exists_eq_left']
+    simp only [Kraken.Effects.All, Option.some.injEq, exists_eq_left']
     exact flags4_all _
 
 /-- The spec's `imul r, m` (`0F AF /r`), up to the memory read. -/
@@ -306,8 +306,8 @@ theorem ImulRI.interp [Labels] {w d s c i} (h : ImulRI w d s c i) (st : MachineD
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low s w)) (v.toBitVec.setWidth w.bits) st p.upper f) := by
   rw [← hv]
   rcases h with rfl | ⟨rfl, rfl⟩ <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, Effects.All]
-    simp only [MachineData.set, Effects.All]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, Kraken.Effects.All]
+    simp only [MachineData.set, Kraken.Effects.All]
     exact flags4_all _
 
 theorem encode_imul_ri {w d s c i} (h : ImulRI w d s c i) (hw : Wide w) (choice : Nat) (val : Val) (e : Enc)
@@ -451,14 +451,14 @@ theorem interp_imul_rmi [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrE
       ∀ f : Flags4, post (imul2K w d (BitVec.ofInt w.bits i) (v.toBitVec.setWidth w.bits) st p.upper f) := by
   rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load,
-    Effects.All]
+    Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
-    simp only [Effects.All, Option.some.injEq, exists_eq_left']
-    simp only [MachineData.set, Effects.All]
+    simp only [Kraken.Effects.All, Option.some.injEq, exists_eq_left']
+    simp only [MachineData.set, Kraken.Effects.All]
     exact flags4_all _
 
 /-- The spec's `imul r, m, imm8` (`6B /r ib`), up to the memory read. -/

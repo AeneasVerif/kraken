@@ -104,7 +104,7 @@ theorem interp_alu_rr8 [Labels] (A : Alu) (d s : Reg .W8) (st : MachineData) (p 
     (Kraken.run (.regular .W64 .W8 (A.kop (.reg d) (.regOrMem (.reg s)))) st p).All post ↔
     Pick.all A.afU (fun a => post (alu8K A d (st.regs.get s) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_reg, kpick_all, MachineData.set,
-    MachineData.setReg, Effects.All]
+    MachineData.setReg, Kraken.Effects.All]
   rfl
 
 /-- The REX flag an 8-bit form passes to `Read_GPR8` and `Write_GPR8`. -/
@@ -321,8 +321,8 @@ theorem interp_alu_ri8 [Labels] (A : Alu) (d : Reg .W8) (c : ConstExpr) (st : Ma
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) st p).All post ↔
     Pick.all A.afU (fun a => post (alu8K A d (v.toBitVec.truncate 8) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Effects.All]
-  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Kraken.Effects.All]
+  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Kraken.Effects.All]
   rfl
 
 theorem imm8 (v : Int64) :

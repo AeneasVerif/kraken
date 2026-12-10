@@ -108,7 +108,7 @@ theorem interp_xchg_rr [Labels] (w : Width) (d s : Reg w) (st : MachineData) (p 
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.xchg (.reg d) s)) st p).All post ↔
       post ⟨(st.setReg d (st.regs.get s)).setReg s (st.regs.get d), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.set, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.set, Kraken.Effects.All]
 
 /-- The registers after the spec's two writes of an `xchg` at 16, 32 or 64 bits: `s` gets `d`'s
 value, then `d` gets `s`'s. -/

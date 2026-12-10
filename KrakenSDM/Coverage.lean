@@ -80,7 +80,9 @@ def opCoverage : List (Name × Coverage) :=
    (`setcc, .proved), (`cmovcc, .proved), (`movs, .tested), (`stos, .tested), (`lea, .proved),
    (`add, .proved), (`adc, .proved), (`adcx, .proved), (`adox, .proved), (`inc, .proved),
    (`dec, .proved), (`neg, .proved), (`sub, .proved), (`sbb, .proved), (`cmp, .proved),
-   (`mul, .proved), (`mulx, .proved), (`imul1, .proved), (`imul, .proved), (`test, .proved),
+   (`mul, .proved), (`mulx, .proved), (`imul1, .proved), (`imul, .proved),
+   -- `div`, `idiv` (kraken#337): not yet mapped.
+   (`div, .unmapped), (`idiv, .unmapped), (`test, .proved),
    (`and, .proved), (`not, .proved), (`or, .proved), (`xor, .proved), (`shl, .proved),
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),

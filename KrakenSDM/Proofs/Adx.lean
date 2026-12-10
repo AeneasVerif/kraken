@@ -79,7 +79,7 @@ theorem interp_adx_rr [Labels] (ox : Bool) (w : Width) (d s : Reg64) (st : Machi
     (Kraken.run (.regular .W64 w (adxOp ox (.low d w) (.reg (.low s w)))) st p).All post ↔
       post (adxK ox w d (st.regs.get (.low s w)) (st.regs.get (.low d w)) st p.upper) := by
   cases ox <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All, adxOp]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Kraken.Effects.All, adxOp]
     rfl
 
 /-- What `adcx`/`adox` do once both operands are read. -/
@@ -355,11 +355,11 @@ theorem interp_adx_rm [Labels] (ox : Bool) (aw : Width) (w : Width) (d : Reg64) 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post (adxK ox w d (BitVec.ofInt w.bits i) (st.regs.get (.low d w)) st p.upper) := by
   cases ox <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Effects.All, adxOp]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All, adxOp]
     simp only [interp_addrA hd, zeroExtend_memAddr]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i =>
       simp only [Option.some.injEq, exists_eq_left']
       rfl

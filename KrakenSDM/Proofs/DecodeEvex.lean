@@ -770,7 +770,7 @@ theorem matches_of_stepEvex (i : Instr)
       EvexLayout e)
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepE i e s p σ) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨u, σ', k, hrun, hr, hK⟩ := (h p choice e he s σ hs hPσ).run
     rw [Sdm.run_eq_evex e p σ hs.inv hs.placed hs.rel.pc (hl p choice e he), hrun]
@@ -786,7 +786,7 @@ theorem matches_of_faultEvex (i : Instr)
       EvexLayout e)
     (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepE i e s p σ) : MatchesSDM i := by
-  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
   · obtain ⟨Q, u, σ', k, hK, _, ht⟩ := (h p choice e he s σ hs hPσ).run
     rw [Sdm.run_eq_evex e p σ hs.inv hs.placed hs.rel.pc (hl p choice e he)]

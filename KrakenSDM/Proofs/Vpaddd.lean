@@ -24,43 +24,12 @@ of the result is `op` on lane `j / c` of the operands. -/
 theorem getLsbD_packedBinOp (c : Nat) (hc : 0 < c) (op : BitVec c → BitVec c → BitVec c) :
     ∀ (k w : Nat) (_ : w = c * k) (a b : BitVec w) (j : Nat),
       (BitVec.packedBinOp c op a b).getLsbD j =
-        (decide (j < w) && (op (a.extractLsb' (c * (j / c)) c) (b.extractLsb' (c * (j / c)) c)).getLsbD (j % c))
-  | 0, w, hw, a, b, j => by
-    subst hw
-    simp only [Nat.mul_zero, Nat.not_lt_zero, decide_false, Bool.false_and]
-    exact BitVec.getLsbD_of_ge _ _ (Nat.zero_le _)
-  | k + 1, w, hw, a, b, j => by
-    rw [BitVec.packedBinOp]
-    simp only [show ¬ (c = 0 ∨ w < c) by subst hw; rw [Nat.mul_succ]; omega, dite_false]
-    have ih := getLsbD_packedBinOp c hc op k (w - c) (by subst hw; rw [Nat.mul_succ]; omega)
-      (a.drop c) (b.drop c)
-    have hap : ∀ {m n} (u : BitVec m) (v : BitVec n), u.append v = u ++ v := fun _ _ => rfl
-    simp only [hap, BitVec.getLsbD_setWidth, BitVec.getLsbD_append, ih]
-    by_cases hj : j < c
-    · simp [hj, Nat.div_eq_of_lt hj, Nat.mod_eq_of_lt hj, BitVec.take, show j < w by subst hw; rw [Nat.mul_succ]; omega]
-    · obtain ⟨q, r, hr, rfl, hq, hm⟩ := divmod_split c hc j
-      have hq0 : 0 < q := by
-        rcases Nat.eq_zero_or_pos q with h | h
-        · subst h; omega
-        · exact h
-      have e1 : (c * q + r - c) / c = q - 1 := by
-        rw [show c * q + r - c = c * (q - 1) + r by rw [Nat.mul_sub, Nat.mul_one]; have := Nat.mul_le_mul_left c hq0; omega]
-        rw [Nat.mul_add_div hc, Nat.div_eq_of_lt hr, Nat.add_zero]
-      have e2 : (c * q + r - c) % c = r := by
-        rw [show c * q + r - c = c * (q - 1) + r by rw [Nat.mul_sub, Nat.mul_one]; have := Nat.mul_le_mul_left c hq0; omega]
-        rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr]
-      simp only [hj, ite_false, e1, e2, hq, hm]
-      by_cases hw' : c * q + r < w
-      · have h1 : c * q + r - c < w - c := by omega
-        simp only [h1, hw', decide_true, Bool.true_and]
-        have e3 : c + c * (q - 1) = c * q := by
-          rw [Nat.mul_sub, Nat.mul_one]; have := Nat.mul_le_mul_left c hq0; omega
-        have e4 : c * q + c ≤ w := by
-          have hqk : q < k + 1 := Nat.lt_of_mul_lt_mul_left (a := c) (by subst hw; omega)
-          have := Nat.mul_le_mul_left c (show q + 1 ≤ k + 1 by omega)
-          subst hw; rw [Nat.mul_add, Nat.mul_one] at this; exact this
-        congr 2 <;> ext i hi <;> simp [BitVec.drop, BitVec.getLsbD_extractLsb', ← Nat.add_assoc, e3] <;> omega
-      · simp [hw', show ¬ c * q + r - c < w - c by omega]
+        (decide (j < w) && (op (a.extractLsb' (c * (j / c)) c) (b.extractLsb' (c * (j / c)) c)).getLsbD (j % c)) := by
+  intro k w hw a b j
+  rw [BitVec.packedBinOp, BitVec.ofLanes, getLsbD_laneFold w c hc]
+  subst hw
+  simp only [BitVec.lane, Nat.mul_div_cancel_left _ hc]
+  by_cases h : j < c * k <;> simp [h]
 
 /-- The spec's `PADDD` loop is Kraken's `packedBinOp`, at any width that is a multiple of 32. -/
 theorem Instr_PADD_run_k (σ : St) (k : Nat) (x y : BitVec (k * 32)) :
@@ -405,12 +374,12 @@ theorem interp_vpaddd_m128 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxReg (.xmm d) (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (BitVec.ofInt 128 i)),
           p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- The rows of `vpaddd xmm, xmm, m` at address size `aw`: its VEX row, with a `67` at 32 bits. -/
@@ -554,12 +523,12 @@ theorem interp_vpaddd_m256 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 32 = some i ∧
         post ⟨st.setAvxReg (.ymm d) (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (BitVec.ofInt 256 i)),
           p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 32 with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i => simp; rfl
 
 /-- The rows of `vpaddd ymm, ymm, m` at address size `aw`: its VEX row, with a `67` at 32 bits. -/

@@ -116,16 +116,16 @@ theorem interp_pshufd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : C
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
       post ⟨st.setAvxLegacyReg (.xmm d) ((BitVec.ofInt 128 i).shuffleDwords (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp only [Option.some.injEq, exists_eq_left']; exact Iff.rfl
-  · simp_all [Effects.All]
+  · simp_all [Kraken.Effects.All]
 
 /-- The spec's `pshufd xmm, xmm, imm8`. -/
 theorem pshufd_rr_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St) (h : Inv σ) (pc : BitVec 64)
@@ -379,16 +379,16 @@ theorem interp_pshufb_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
           ((st.zmms.get (.xmm d)).shuffleBytes (BitVec.ofInt 128 i)), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
-    | none => simp [Effects.All]
+    | none => simp [Kraken.Effects.All]
     | some i => simp; rfl
-  · simp_all [Effects.All]
+  · simp_all [Kraken.Effects.All]
 
 /-- The spec's `pshufb xmm, xmm`. -/
 theorem PSHUFB_RR_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St) (h : Inv σ) (pc : BitVec 64)

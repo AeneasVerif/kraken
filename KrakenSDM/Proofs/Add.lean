@@ -82,7 +82,7 @@ theorem interp_alu_rr [Labels] (A : Alu) (w : Width) (d s : Reg64) (st : Machine
     (Kraken.run (.regular .W64 w (A.kop (.reg (.low d w)) (.regOrMem (.reg (.low s w))))) st p).All post ↔
     Pick.all A.afU (fun a => post (aluK A w d (st.regs.get (Reg.low s w)) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_reg, kpick_all, MachineData.set,
-    MachineData.setReg, Effects.All]
+    MachineData.setReg, Kraken.Effects.All]
   rfl
 
 /-- The spec's `op r, r/m` (`base+3 /r`), register form, at width `w`. -/

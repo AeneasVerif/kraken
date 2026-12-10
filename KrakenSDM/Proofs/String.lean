@@ -97,23 +97,23 @@ theorem stepString64 (s : MachineData) (r : Reg64) (n : Int) :
 theorem movsK_all [Labels] (a32 : Bool) (w : Width) (δ : Int) (s : MachineData) (next : MachineData → Effects)
     (post : MachineState → Prop) :
     (movsK a32 w δ s next).All post ↔ movsOk a32 w s ∧ (next (movsNext a32 w δ s)).All post := by
-  simp only [movsK, MachineData.load, MachineData.store, stringPtrA, Effects.All_require_read_access, movsOk]
+  simp only [movsK, MachineData.load, MachineData.store, stringPtrA, Kraken.Effects.All_require_read_access, movsOk]
   cases hi : Mem.loadInt s.dmem (sptr a32 (s.regs.get64 .rsi)) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     cases hj : Mem.loadInt s.dmem (sptr a32 (s.regs.get64 .rdi)) w.bytes with
-    | none => simp [Effects.All, Effects.All_require_write_access]
+    | none => simp [Kraken.Effects.All, Kraken.Effects.All_require_write_access]
     | some j =>
-      rw [Effects.All_require_write_access]
+      rw [Kraken.Effects.All_require_write_access]
       simp only [stepStringA, Reg64s.get64_set64, movsNext, hi, Option.getD_some, reduceCtorEq, ite_false,
         Option.some.injEq, exists_eq', and_self, true_and]
 
 theorem stosK_all [Labels] (a32 : Bool) (w : Width) (δ : Int) (s : MachineData) (next : MachineData → Effects)
     (post : MachineState → Prop) :
     (stosK a32 w δ s next).All post ↔ stosOk a32 w s ∧ (next (stosNext a32 w δ s)).All post := by
-  simp only [stosK, MachineData.store, stringPtrA, Effects.All_require_write_access, stosOk]
+  simp only [stosK, MachineData.store, stringPtrA, Kraken.Effects.All_require_write_access, stosOk]
   cases hj : Mem.loadInt s.dmem (sptr a32 (s.regs.get64 .rdi)) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some j =>
     simp only [stepStringA, stosNext, Reg64s.get_low, Option.some.injEq, exists_eq', true_and]
 
@@ -389,7 +389,7 @@ theorem interp_str [Labels] (a32 movs : Bool) (w : Width) (s : MachineData) (p :
     (post : MachineState → Prop) :
     (Kraken.run (.regular (aW a32) w (strOp movs false)) s p).All post ↔
       ((strIter a32 movs w).kstep (strDelta w s.df) s (fun s' => .done ⟨s', p.upper⟩)).All post := by
-  cases movs <;> simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All, strOp, strIter] <;> rfl
+  cases movs <;> simp only [Kraken.run, Instr.interp, Operation.interp, Kraken.Effects.All, strOp, strIter] <;> rfl
 
 theorem encode_str (movs rep : Bool) (w : Width) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (strOp movs rep)) choice val = some e) :
@@ -609,7 +609,7 @@ theorem interp_rep [Labels] (a32 movs : Bool) (w : Width) (s : MachineData) (p :
     · have := h0 rfl
       simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
       exact .inl fun h => this (BitVec.eq_of_toNat_eq (by simpa using h))
-  cases movs <;> simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All, strOp, strIter, ite_true,
+  cases movs <;> simp only [Kraken.run, Instr.interp, Operation.interp, Kraken.Effects.All, strOp, strIter, ite_true,
     MachineData.repString, Bool.false_eq_true, ↓reduceIte, address_size_asz, hrcx, hz] at this ⊢ <;>
   exact this
 
@@ -701,7 +701,7 @@ theorem matches_of_tracks (i : Instr)
         (∀ post, (Kraken.run i s p).All post ↔ ok ∧ post k) ∧
         Tracks (Sdm.runAt e p.lower.toBitVec σ) ok (fun r => Inv r.2 ∧ r.2.fixed = σ.fixed ∧ Rel k r.2))
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i := by
-  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
+  refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hspec => ?_)
   · obtain ⟨ok, k, hK, ht⟩ := h p choice e he s σ hs
     rw [Sdm.run_eq _ _ _ e he p σ hs.inv hs.placed hs.rel.pc]
@@ -1143,7 +1143,7 @@ theorem rep32_matches_ecx [Labels] (movs : Bool) (w : Width) (p : Std.Rco Int64)
       (Sdm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') →
       (Kraken.run (.regular .W32 w (strOp movs true)) s p).All post) := by
   refine ⟨fun s σ post hs hc hk' => ?_, fun s σ post hs hc hspec => ?_⟩
-  · have hk := Effects.All.imp _ hk' fun _ h => h.2
+  · have hk := Kraken.Effects.All.imp _ hk' fun _ h => h.2
     obtain ⟨ok, k, hK, ht⟩ := rep32_tracks movs w p choice e he s σ hs hc
     obtain ⟨hok, hk⟩ := (hK post).mp hk
     exact (ht.1 hok).imp fun _ ⟨hi, hf, hr⟩ => ⟨hi, hf, k, hr, hk⟩

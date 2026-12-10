@@ -254,7 +254,7 @@ theorem interp_movx_r [Labels] (sx : Bool) {w w' : Width} (d : Reg w) (s : Reg w
       post ⟨st.setReg d (xt sx w (st.regs.get s)), p.upper⟩ := by
   cases sx <;>
   simp only [movxOp, xt, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.set,
-    Effects.All, Bool.false_eq_true, ite_false, ite_true, BitVec.zeroExtend_eq_setWidth]
+    Kraken.Effects.All, Bool.false_eq_true, ite_false, ite_true, BitVec.zeroExtend_eq_setWidth]
 
 theorem movxExt_eq (sx : Bool) (w w' : Width) (hw' : Wide w')
     (hN : movxN sx w' w.bits = w'.bits) (x : BitVec w'.bits) :
@@ -378,12 +378,12 @@ theorem interp_movx_m [Labels] (sx : Bool) (aw : Width) {w w' : Width} (dr : Reg
       Pick.all false fun _ => post ⟨st.setReg dr (xt sx w (BitVec.ofInt w'.bits i)), p.upper⟩ := by
   cases sx <;>
   · simp only [movxOp, xt, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load,
-      MachineData.set, Effects.All, Bool.false_eq_true, ite_false, ite_true, BitVec.zeroExtend_eq_setWidth]
+      MachineData.set, Kraken.Effects.All, Bool.false_eq_true, ite_false, ite_true, BitVec.zeroExtend_eq_setWidth]
     simp only [interp_addrA hd, zeroExtend_memAddr]
-    rw [Effects.All_require_read_access]
+    rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w'.bytes with
-    | none => simp [Effects.All]
-    | some i => simp only [Effects.All, Pick.all, Option.some.injEq, exists_eq_left', Bool.false_eq_true, ite_false]
+    | none => simp [Kraken.Effects.All]
+    | some i => simp only [Kraken.Effects.All, Pick.all, Option.some.injEq, exists_eq_left', Bool.false_eq_true, ite_false]
 
 /-- The form of a `movsx` (`sx`) or `movzx` from 8-bit memory. -/
 def movxF0 : Bool → FormName

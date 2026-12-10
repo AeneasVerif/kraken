@@ -311,7 +311,7 @@ theorem UN_GPRv_run_w (U : Unary) (w : Width) (hw : Wide w) (d : Reg64) (σ : St
 theorem interp_un_r [Labels] (U : Unary) (w : Width) (d : Reg64) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (U.kop (.reg (.low d w)))) st p).All post ↔ post (unK U w d st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.set, MachineData.setReg, Kraken.Effects.All]
   rfl
 
 /-- What `encode` gives for `U r` at a wide width: `opc+1 /digit`, with `66` for 16 bits and `REX.W`
@@ -434,7 +434,7 @@ theorem UN_GPR8_run (U : Unary) (d : Reg .W8) (σ : St) (h : Inv σ) (regs : Reg
 theorem interp_un_r8 [Labels] (U : Unary) (d : Reg .W8) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 .W8 (U.kop (.reg d))) st p).All post ↔ post (un8K U d st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.set, MachineData.setReg, Kraken.Effects.All]
   rfl
 
 /-- Kraken's 8-bit `U r8` matches Intel's spec, for every 8-bit register an assembler accepts. -/
@@ -469,15 +469,15 @@ theorem interp_un_m [Labels] (U : Unary) (aw : Width) {w : Width} (m : AddrExpr)
       Pick.all false (fun _ => post (unMemK U w (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
         (BitVec.ofInt w.bits i) st p.upper)) := by
   simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.load, MachineData.set,
-    MachineData.store, Effects.All]
+    MachineData.store, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left']
-    simp only [Effects.All_require_write_access,
-      Effects.All]
+    simp only [Kraken.Effects.All_require_write_access,
+      Kraken.Effects.All]
     rfl
 
 /-- The state after Intel's `U` at width `w` into memory at `addr`, which held `x`. -/

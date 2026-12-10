@@ -109,7 +109,7 @@ theorem interp_jcc [Labels] (w : Width) (cc : CondCode) (l : Label) {a : Int64} 
     (st : MachineData) (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.jcc cc l)) st p).All post ↔
       if cc.interp st.status then post ⟨st, a⟩ else post ⟨st, p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All, ha]
+  simp only [Kraken.run, Instr.interp, Operation.interp, Kraken.Effects.All, ha]
   split <;> rfl
 
 /-- The constant the encoder writes is the label's offset from the end of the instruction. -/

@@ -172,8 +172,8 @@ theorem interp_alu_ri [Labels] (A : Alu) (w : Width) (d : Reg64) (c : ConstExpr)
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) st p).All post ↔
     Pick.all A.afU (fun a => post (aluK A w d (v.toBitVec.truncate w.bits) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Effects.All]
-  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Kraken.Effects.All]
+  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Kraken.Effects.All]
   rfl
 
 theorem imm_full16 (v : Int64) :

@@ -582,12 +582,12 @@ theorem interp_vmovIn_mem [Labels] (a n : Width) (d : RegMm) (m : AddrExpr) (st 
     (Kraken.run (.avx a .W128 (.vmovIn n (.xmm d) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) n.bytes = some i ∧
         post ⟨st.setAvxReg (.xmm d) ((BitVec.ofInt n.bits i).zeroExtend 128), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, RegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) n.bytes with
-  | none => simp [Effects.All]
-  | some i => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
+  | some i => simp [Kraken.Effects.All]
 
 /-- Kraken's `vmovd xmm, m32` and `vmovq xmm, m64` match Intel's spec, for `xmm0` to `xmm15` and every
 memory operand in scope: both fault when the address is unmapped, and both zero-extend the value into
@@ -790,12 +790,12 @@ theorem interp_vmovOut_mem [Labels] (a n : Width) (m : AddrExpr) (s : RegMm) (st
     (Kraken.run (.avx a .W128 (.vmovOut n (.mem m) (.xmm s))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) n.bytes = some j) ∧
       post (movMemK n (memAddrA a st.regs.get64 p.upper.toBitVec m dp) ((st.zmms.get (.xmm s)).take n.bits) st p.upper) := by
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, MachineData.set, Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   split
-  · rename_i j hj; simp only [Effects.All, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
-  · rename_i hj; simp [Effects.All, hj]
+  · rename_i j hj; simp only [Kraken.Effects.All, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
+  · rename_i hj; simp [Kraken.Effects.All, hj]
 
 /-- Kraken's `vmovd m32, xmm` and `vmovq m64, xmm` match Intel's spec, for `xmm0` to `xmm15` and every
 memory operand in scope: both store the low 32 or 64 bits, and fault when the address is unmapped. -/

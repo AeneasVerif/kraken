@@ -182,7 +182,7 @@ theorem interp_mov_rr [Labels] {w : Width} (d s : Reg w) (st : MachineData) (p :
     (Kraken.run (.regular .W64 w (.mov (.reg d) (.regOrMem (.reg s)))) st p).All post ↔
       post ⟨st.setReg d (st.regs.get s), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    Effects.All]
+    Kraken.Effects.All]
 
 /-- Kraken's `mov r, r` matches Intel's spec at 16, 32 and 64 bits, in both encodings (`89 /r`,
 `8B /r`). At 32 bits both sides zero the destination's upper half. -/
@@ -432,8 +432,8 @@ theorem interp_mov_ri [Labels] {w : Width} (d : Reg w) (c : ConstExpr) (st : Mac
     (Kraken.run (.regular .W64 w (.mov (.reg d) (.imm c))) st p).All post ↔
       post ⟨st.setReg d (v.toBitVec.setWidth w.bits), p.upper⟩ := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
-  simp only [MachineData.set, Effects.All, BitVec.truncate]
+  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Kraken.Effects.All]
+  simp only [MachineData.set, Kraken.Effects.All, BitVec.truncate]
 
 /-- The spec's step for any encoding of `mov r, imm` at a wide width. -/
 theorem mov_ri_step [Labels] (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (p : Std.Rco Int64)
@@ -667,12 +667,12 @@ theorem interp_mov_rm [Labels] {aw w : Width} (dr : Reg w) (m : AddrExpr) (st : 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg dr (BitVec.ofInt w.bits i), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
-    MachineData.set, Effects.All]
+    MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
-  | some i => simp only [Effects.All, Pick.all, Option.some.injEq, exists_eq_left', Bool.false_eq_true, ite_false]
+  | none => simp [Kraken.Effects.All]
+  | some i => simp only [Kraken.Effects.All, Pick.all, Option.some.injEq, exists_eq_left', Bool.false_eq_true, ite_false]
 
 theorem encode_mov_rm {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (d : Reg64) (m : AddrExpr)
     (choice : Nat) (val : Val) (e : Enc)
@@ -918,12 +918,12 @@ theorem interp_mov_mr [Labels] {aw w : Width} (m : AddrExpr) (r : Reg w) (st : M
       Pick.all false (fun _ => post (movMemK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.regs.get r) st
         p.upper)) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    Effects.All]
+    Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
-    Effects.All_require_write_access]
+    Kraken.Effects.All_require_write_access]
   split
-  · rename_i j hj; simp only [Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
-  · rename_i hj; simp [Effects.All, hj]
+  · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
+  · rename_i hj; simp [Kraken.Effects.All, hj]
 
 theorem encode_mov_mr {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (m : AddrExpr) (s : Reg64)
     (choice : Nat) (val : Val) (e : Enc)
@@ -1133,13 +1133,13 @@ theorem interp_mov_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st
       Pick.all false (fun _ => post (movMemK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp)
         (v.toBitVec.setWidth w.bits) st p.upper)) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Kraken.Effects.All]
   simp only [MachineData.set]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
-    Effects.All_require_write_access, BitVec.truncate]
+    Kraken.Effects.All_require_write_access, BitVec.truncate]
   split
-  · rename_i j hj; simp only [Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
-  · rename_i hj; simp [Effects.All, hj]
+  · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
+  · rename_i hj; simp [Kraken.Effects.All, hj]
 
 /-- The spec's `mov r/m, imm` (`C7 /0 iz`) memory form, up to the store. -/
 theorem MOV_MEMv_IMMz_step (w : Width) (σ : St) (pc : BitVec 64) (e : Enc) (md rm : Nat)

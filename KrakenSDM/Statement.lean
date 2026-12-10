@@ -12,7 +12,7 @@ This file is the whole statement. The headline, proved in `Proofs/Headline.lean`
     theorem kraken_matches_sdm (i : Instr) (h : i.excluded = false) : MatchesSDM i ∧ Placeable i
 
 and everything it mentions is defined here, in terms of Kraken's semantics (`Instr.interp`,
-`Effects.All`), the generated model of Intel's spec (`Spec.step`, the forms), and the encoder
+`Kraken.Effects.All`), the generated model of Intel's spec (`Spec.step`, the forms), and the encoder
 (`encode`), with the encoder's scope in `Encodable.lean` (`Instr.inScope`, `AddrExpr.inScope`,
 `Instr.isEncodable`). It is meant to be read by a person; proofs live elsewhere.
 

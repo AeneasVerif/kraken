@@ -43,7 +43,7 @@ theorem interp_mulx_rr [Labels] (w : Width) (hi lo s : Reg64) (st : MachineData)
     (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.mulx (.low hi w) (.low lo w) (.reg (.low s w)))) st p).All post ↔
       post (mulxK w hi lo (st.regs.get (.low s w)) st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Kraken.Effects.All]
   rfl
 
 theorem interp_mulx_rm [Labels] (a w : Width) (hi lo : Reg64) (m : AddrExpr) (st : MachineData)
@@ -51,11 +51,11 @@ theorem interp_mulx_rm [Labels] (a w : Width) (hi lo : Reg64) (m : AddrExpr) (st
     (Kraken.run (.regular a w (.mulx (.low hi w) (.low lo w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (mulxK w hi lo (BitVec.ofInt w.bits i) st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes with
-  | none => simp [Effects.All]
+  | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left']
     rfl
