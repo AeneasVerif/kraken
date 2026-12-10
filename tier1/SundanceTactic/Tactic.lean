@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 public import SundanceTactic.Checker
+public import SundanceTactic.Preprocess
 public import Tier1.PostKit
 public meta import Lean
 public meta import LeanQbeAttest
@@ -13,6 +14,7 @@ public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public meta import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 public meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public meta import LeanQbe.T.Examples.Sundance.Ref.Wire
+public meta import SundanceTactic.Preprocess
 public meta import SundanceTactic.Reify
 public meta import SundanceTactic.Solve
 public meta import Tier1.PostKit
@@ -22,7 +24,8 @@ public meta import Tier1.PostKit
 
 `sundance` closes a goal whose negation, together with the hypotheses, is unsatisfiable in the
 fragment of `SundanceTactic.Reify`:
-1. `negateGoal` and `reifyHyps` give the DAG `g : Goal`, `c : Ctx` and `hc : g.Holds c`;
+1. `negateGoal` and `reifyWithNatPreprocess` (`Preprocess.lean` + `reifyHyps`) give the DAG
+   `g : Goal`, `c : Ctx` and `hc : g.Holds c`;
 2. the PROB bytes `encodeProbBytes p` of `p := encode g` (evaluated on the reifier's `Goal`
    value) go to the untrusted solver (`SundanceTactic.solve`), which returns a PROB `q`
    extending `p` and a certificate;
@@ -85,7 +88,7 @@ def solveWorkCap : Nat := 1 <<< 26
 def sundanceCore (g : MVarId) : MetaM Unit := do
   let g ← negateGoal g
   g.withContext do
-  let r ← reifyHyps g
+  let r ← reifyWithNatPreprocess g
   let some p := encode r.value
     | throwError "sundance: internal error: `encode` failed on the reified goal"
   let input := ByteArray.mk (encodeProbBytes p).toArray
