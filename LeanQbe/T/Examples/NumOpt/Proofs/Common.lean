@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import Init.Grind
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Common`: Shared IEEE-754 Bridge, LP64 Struct Layouts & Certified Witnesses
@@ -268,6 +269,24 @@ theorem f64IsFinite_operands_of_fmul {a b : BitVec 64}
     | infinity _ =>
       rw [hb] at hf; unfold UnpackedFloat.mul at hf; rw [f64IsFinite_pack_inf] at hf; cases hf
     | zero _ | finite _ _ _ _ => exact ⟨rfl, rfl⟩
+
+/-- Non-finiteness propagates monotonically through `f64Fma`: if `f64Fma a b c` is finite, all
+three operands `a`, `b`, and `c` MUST be finite. -/
+theorem f64IsFinite_operands_of_ffma {a b c : BitVec 64}
+    (hf : f64IsFinite (f64Fma a b c) = true) :
+    f64IsFinite a = true ∧ f64IsFinite b = true ∧ f64IsFinite c = true := by
+  rw [f64IsFinite_iff_isFinite a, f64IsFinite_iff_isFinite b, f64IsFinite_iff_isFinite c]
+  unfold f64Fma at hf
+  cases ha : unpackFloat .d a <;> cases hb : unpackFloat .d b <;> cases hc : unpackFloat .d c <;>
+    rw [ha, hb, hc] at hf
+  all_goals try exact ⟨rfl, rfl, rfl⟩
+  all_goals
+    dsimp only [UnpackedFloat.fma] at hf
+    try (rw [f64IsFinite_pack_nan] at hf; cases hf)
+    try (rw [f64IsFinite_pack_inf] at hf; cases hf)
+    try (split at hf <;> first
+      | (rw [f64IsFinite_pack_inf] at hf; cases hf)
+      | (rw [f64IsFinite_pack_nan] at hf; cases hf))
 
 /-- Exact maximum finite binary64 value: `((2^53 - 1) : Rat) * pow2Z 971`. -/
 theorem f64ValRat_maxFinP :
@@ -586,6 +605,148 @@ public theorem le_ivNextUp_of_nearestOrOverflow {x : Rat} {z : BitVec 64}
       rw [h1, h2] at hmin; grind
   · rw [ivNextUp_pinf, f64IsFinite_pinf] at hf; cases hf
   · rw [ivNextUp_ninf]; exact hle
+
+public theorem f64IsFinite_of_nearestOrOverflow_lt {x : Rat} {z : BitVec 64}
+    (h : NearestOrOverflow x z) (hbd : x.abs < f64ValRat ivMaxFinP) :
+    f64IsFinite z = true := by
+  rcases h with ⟨hfin, _⟩ | ⟨_, hge⟩ | ⟨_, hle⟩
+  · exact hfin
+  · exfalso; have := rat_le_abs x; grind
+  · exfalso; have := rat_neg_le_abs x
+    rw [f64ValRat_maxFinN] at hle; rw [f64ValRat_maxFinP] at hbd; grind
+
+/-- Any finite nearest `binary64` approximation to `x ≥ 0` is nonnegative (`<= std3`). -/
+public theorem isNearestF64_nonneg_of_nonneg {x : Rat} {z : BitVec 64}
+    (hnear : IsNearestF64 x z) (hx : 0 ≤ x) : 0 ≤ f64ValRat z := by
+  have h0 := hnear.2 0#64 f64IsFinite_zero
+  rw [f64ValRat_zero] at h0
+  have h0abs : ((0 : Rat) - x).abs = x := by
+    rw [show (0 : Rat) - x = -x by grind, rat_abs_neg, rat_abs_eq]; simp [hx]
+  rw [h0abs, rat_abs_le_iff] at h0
+  grind
+
+public theorem fadd_nonneg_of_nonneg {a b : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
+    (hfin : f64IsFinite (f64Add a b) = true)
+    (haNN : 0 ≤ f64ValRat a) (hbNN : 0 ≤ f64ValRat b) :
+    0 ≤ f64ValRat (f64Add a b) :=
+  isNearestF64_nonneg_of_nonneg (fadd_isNearestF64 ha hb hfin) (by grind)
+
+public theorem ffma_nonneg_of_nonneg {a b c : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true) (hc : f64IsFinite c = true)
+    (hfin : f64IsFinite (f64Fma a b c) = true)
+    (hnn : 0 ≤ f64ValRat a * f64ValRat b + f64ValRat c) :
+    0 ≤ f64ValRat (f64Fma a b c) :=
+  isNearestF64_nonneg_of_nonneg (ffma_isNearestF64 ha hb hc hfin) hnn
+
+/-- `ivNextUp b` is finite for every finite `b` strictly below `ivMaxFinP`. -/
+public theorem ivNextUp_finite_of_bound {b : BitVec 64}
+    (hb : f64IsFinite b = true) (hlt : f64ValRat b < f64ValRat ivMaxFinP) :
+    f64IsFinite (ivNextUp b) = true := by
+  have hneMax : b ≠ ivMaxFinP := fun h => by rw [h] at hlt; grind
+  have hnan : isFloatNaN .d b = false := isFloatNaN_of_f64IsFinite_true hb
+  have hnotNan : ¬(0x7FF0000000000000#64 < (b &&& 0x7FFFFFFFFFFFFFFF#64)) := fun h => by
+    have := (f64IsNaN_iff b).mpr h; rw [hnan] at this; cases this
+  have hexpLt : f64Exp b < 2047 := (f64IsFinite_iff_exp_lt b).mp hb
+  have hmantLt : f64Mant b < 2 ^ 52 := f64Mant_lt b
+  have hmagEq : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = f64Exp b * 2 ^ 52 + f64Mant b :=
+    f64AbsBits_eq_exp_mant b
+  have h2pow52 : 0 < 2 ^ 52 := Nat.two_pow_pos 52
+  have hmagLt : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat < 2047 * 2 ^ 52 := by
+    have h1 := Nat.mul_le_mul_right (2 ^ 52) (show f64Exp b ≤ 2046 by omega)
+    omega
+  have hnotPinf : (b == 0x7FF0000000000000#64) = false := by
+    rw [beq_eq_false_iff_ne]; intro heq; rw [heq] at hb; exact absurd hb (by decide)
+  unfold ivNextUp
+  simp only [hnotNan, hnotPinf, Bool.false_eq_true, ↓reduceIte]
+  by_cases hz : ((b &&& 0x7FFFFFFFFFFFFFFF#64) == 0#64) = true
+  · simp only [hz, ↓reduceIte]; decide
+  · simp only [hz, Bool.false_eq_true, ↓reduceIte]
+    have hmagPos : 0 < (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat := by
+      have hne : (b &&& 0x7FFFFFFFFFFFFFFF#64) ≠ 0#64 := fun h => hz (beq_iff_eq.mpr h)
+      have : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat ≠ 0 := fun ht => hne (BitVec.eq_of_toNat_eq ht)
+      omega
+    have hdecomp := f64_toNat_decomp b
+    have h2047lt : 2047 * 2 ^ 52 < 2 ^ 63 := by
+      have : 2 ^ 63 = 2048 * 2 ^ 52 := by change 2 ^ 63 = 2 ^ 11 * 2 ^ 52; rw [← Nat.pow_add]
+      omega
+    by_cases hneg : ((b &&& 0x8000000000000000#64) != 0#64) = true
+    · simp only [hneg, ↓reduceIte]
+      by_cases hnu0 : (b - 1#64 == 0x8000000000000000#64) = true
+      · simp only [hnu0, ↓reduceIte]; exact f64IsFinite_zero
+      · simp only [hnu0, Bool.false_eq_true, ↓reduceIte]
+        have hs : f64Sign b = true := (f64Sign_iff_mask b).mpr (bne_iff_ne.mp hneg)
+        simp only [hs, ↓reduceIte] at hdecomp
+        have hsubNat : (b - 1#64).toNat = 2 ^ 63 + (f64Exp b * 2 ^ 52 + f64Mant b - 1) := by
+          rw [BitVec.toNat_sub]; change (2 ^ 64 - 1 + b.toNat) % 2 ^ 64 = _
+          have : 2 ^ 64 = 2 ^ 63 + 2 ^ 63 := by omega
+          omega
+        rw [f64IsFinite_iff_exp_lt]
+        unfold f64Exp
+        rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hsubNat]
+        have hdiv : (2 ^ 63 + (f64Exp b * 2 ^ 52 + f64Mant b - 1)) / 2 ^ 52 =
+            2048 + (f64Exp b * 2 ^ 52 + f64Mant b - 1) / 2 ^ 52 := by
+          have : 2 ^ 63 = 2 ^ 52 * 2048 := by
+            change 2 ^ 63 = 2 ^ 52 * 2 ^ 11; rw [← Nat.pow_add]
+          rw [this, Nat.mul_add_div h2pow52]
+        have hqLt : (f64Exp b * 2 ^ 52 + f64Mant b - 1) / 2 ^ 52 < 2047 :=
+          Nat.div_lt_of_lt_mul (by omega)
+        have hmod : (2048 + (f64Exp b * 2 ^ 52 + f64Mant b - 1) / 2 ^ 52) &&& 0x7FF =
+            (f64Exp b * 2 ^ 52 + f64Mant b - 1) / 2 ^ 52 := by
+          rw [show (0x7FF : Nat) = 2 ^ 11 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+          change (2048 + _) % 2048 = _
+          rw [Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+        rw [hdiv]; change (2048 + (f64Exp b * 2 ^ 52 + f64Mant b - 1) / 2 ^ 52) &&& 0x7FF < 2047
+        rw [hmod]; exact hqLt
+    · simp only [hneg, Bool.false_eq_true, ↓reduceIte]
+      have hs : f64Sign b = false := by
+        cases h : f64Sign b
+        · rfl
+        · exfalso; exact hneg (bne_iff_ne.mpr ((f64Sign_iff_mask b).mp h))
+      simp only [hs, Bool.false_eq_true, ↓reduceIte, Nat.zero_add] at hdecomp
+      have hneMaxNat : b.toNat ≠ 2047 * 2 ^ 52 - 1 := fun h => hneMax (BitVec.eq_of_toNat_eq (by
+        rw [h]; decide))
+      have hbLtMax : b.toNat + 1 < 2047 * 2 ^ 52 := by omega
+      have haddNat : (b + 1#64).toNat = b.toNat + 1 := by
+        rw [BitVec.toNat_add]; change (b.toNat + 1) % 2 ^ 64 = b.toNat + 1
+        have : 2 ^ 63 < 2 ^ 64 := by decide
+        exact Nat.mod_eq_of_lt (by omega)
+      rw [f64IsFinite_iff_exp_lt]
+      unfold f64Exp
+      rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, haddNat]
+      have hqLt : (b.toNat + 1) / 2 ^ 52 < 2047 := Nat.div_lt_of_lt_mul (by omega)
+      have hmod : ((b.toNat + 1) / 2 ^ 52) &&& 0x7FF = (b.toNat + 1) / 2 ^ 52 := by
+        rw [show (0x7FF : Nat) = 2 ^ 11 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+        exact Nat.mod_eq_of_lt (by omega)
+      change ((b.toNat + 1) / 2 ^ 52) &&& 0x7FF < 2047
+      rw [hmod]; exact hqLt
+
+/-- `ivNextDn b` is finite for every finite `b` strictly above `ivMaxFinN`. -/
+public theorem ivNextDn_finite_of_bound {b : BitVec 64}
+    (hb : f64IsFinite b = true) (hgt : f64ValRat ivMaxFinN < f64ValRat b) :
+    f64IsFinite (ivNextDn b) = true := by
+  let nb := b ^^^ 0x8000000000000000#64
+  have hnbFin : f64IsFinite nb = true := by dsimp only [nb]; rwa [f64IsFinite_fneg]
+  have hnbLt : f64ValRat nb < f64ValRat ivMaxFinP := by
+    dsimp only [nb]; rw [f64ValRat_neg]
+    rw [f64ValRat_maxFinN] at hgt; rw [f64ValRat_maxFinP]; grind
+  have hupFin := ivNextUp_finite_of_bound hnbFin hnbLt
+  have hupFin' : f64IsFinite (f64NextUp nb) = true := by
+    rwa [← f64IsFinite_ivNextUp nb (isFloatNaN_of_f64IsFinite_true hnbFin)]
+  rw [f64IsFinite_ivNextDn b (isFloatNaN_of_f64IsFinite_true hb)]
+  unfold f64NextDn
+  rw [f64IsFinite_fneg]
+  exact hupFin'
+
+/-- Nonnegative square-root monotonicity over `Rat` (`<= std3`):
+`0 ≤ a → 0 ≤ b → a² ≤ b² → a ≤ b`. -/
+public theorem rat_le_of_ratSq_le_of_nonneg {a b : Rat}
+    (_ha : 0 ≤ a) (hb : 0 ≤ b) (hsq : ratSq a ≤ ratSq b) : a ≤ b := by
+  by_cases h : a ≤ b
+  · exact h
+  · exfalso
+    have hm := rat_mul_pos (by grind : 0 < a - b) (by grind : 0 < a + b)
+    unfold ratSq at hsq; grind
 
 /-- `f64Add`, `f64Sub`, `f64Mul`, `f64Div` all satisfy `NearestOrOverflow` on finite inputs! -/
 public theorem fadd_nearestOrOverflow {a b : BitVec 64}
@@ -1015,6 +1176,191 @@ public theorem fdiv_nearestOrOverflow {a b : BitVec 64}
         · exact Or.inr (Or.inl ⟨hpack, by
             have h1 : signRat (UnpackedFloat.Sign.positive / UnpackedFloat.Sign.positive) = 1 := rfl
             rw [h1] at hquot; grind⟩)
+
+public theorem ffma_nearestOrOverflow {a b c : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true) (hc : f64IsFinite c = true) :
+    (UnpackedFloat.fma .binary64
+      (unpackFloat .d a) (unpackFloat .d b) (unpackFloat .d c)).isNaN = false ∧
+    NearestOrOverflow (f64ValRat a * f64ValRat b + f64ValRat c) (f64Fma a b c) := by
+  have hfa : (unpackFloat .d a).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hfb : (unpackFloat .d b).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hfc : (unpackFloat .d c).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hnotNan :
+      (UnpackedFloat.fma .binary64
+        (unpackFloat .d a) (unpackFloat .d b) (unpackFloat .d c)).isNaN = false := by
+    cases hua : unpackFloat .d a <;> cases hub : unpackFloat .d b <;>
+      cases huc : unpackFloat .d c <;>
+      simp [hua, hub, huc, UnpackedFloat.isFinite] at hfa hfb hfc ⊢
+    all_goals dsimp only [UnpackedFloat.fma]
+    all_goals try rfl
+    all_goals try (split <;> rfl)
+    · exact roundWithAccuracy_isNaN_false _ _ _ _
+    · dsimp only [UnpackedFloat.decreaseExponent, UnpackedFloat.normalize]
+      split
+      · exact roundWithAccuracy_isNaN_false _ _ _ _
+      · rfl
+      · exact roundWithAccuracy_isNaN_false _ _ _ _
+  refine ⟨hnotNan, ?_⟩
+  by_cases hfin : f64IsFinite (f64Fma a b c) = true
+  · exact Or.inl ⟨hfin, ffma_isNearestF64 ha hb hc hfin⟩
+  · have hfinF := Bool.eq_false_iff.mpr hfin
+    have hva := unpacked_finite_val_eq a (unpackFloat .d a) rfl hfa
+    have hvb := unpacked_finite_val_eq b (unpackFloat .d b) rfl hfb
+    have hvc := unpacked_finite_val_eq c (unpackFloat .d c) rfl hfc
+    unfold f64Fma at hfinF ⊢
+    cases hua : unpackFloat .d a <;> cases hub : unpackFloat .d b <;>
+      cases huc : unpackFloat .d c <;>
+      simp [hua, hub, huc, UnpackedFloat.isFinite] at hfa hfb hfc hfinF ⊢
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      split at hfinF <;> (rw [(pack_zero_props _).1] at hfinF; cases hfinF)
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      rw [← huc, (pack_unpack_props hc).1] at hfinF; cases hfinF
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      split at hfinF <;> (rw [(pack_zero_props _).1] at hfinF; cases hfinF)
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      rw [← huc, (pack_unpack_props hc).1] at hfinF; cases hfinF
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      split at hfinF <;> (rw [(pack_zero_props _).1] at hfinF; cases hfinF)
+    · exfalso; dsimp only [UnpackedFloat.fma] at hfinF
+      rw [← huc, (pack_unpack_props hc).1] at hfinF; cases hfinF
+    · rename_i sa ma ea hma sb mb eb hmb sc
+      rw [hua] at hva; rw [hub] at hvb; rw [huc] at hvc
+      simp only [unpackedToRat?, Option.some.injEq] at hva hvb hvc
+      have hbda := unpacked_bounds_of_unpack a sa ma ea hma hua
+      have hbdb := unpacked_bounds_of_unpack b sb mb eb hmb hub
+      have hle : ea + eb ≤
+          Format.binary64.targetExponent (totalExponent (ma * mb) (ea + eb)) := by
+        rw [targetExponent_b64]
+        rcases hbda with ⟨rfl, _⟩ | ⟨hma52, _, _, _⟩
+        · rcases hbdb with ⟨rfl, _⟩ | ⟨hmb52, _, _, _⟩
+          · omega
+          · have := (Nat.le_log2 (Nat.ne_of_gt (Nat.mul_pos hma hmb))).mpr
+              (Nat.le_trans hmb52 (Nat.le_mul_of_pos_left mb hma)); omega
+        · have := (Nat.le_log2 (Nat.ne_of_gt (Nat.mul_pos hma hmb))).mpr
+            (Nat.le_trans hma52 (Nat.le_mul_of_pos_right ma hmb)); omega
+      have hprod : signRat (sa * sb) * (((ma * mb : Nat) : Rat) * pow2Z (ea + eb)) =
+          f64ValRat a * f64ValRat b + f64ValRat c := by
+        rw [← hva, ← hvb, ← hvc, signRat_mul, Rat.natCast_mul, pow2Z_add]; grind
+      unfold UnpackedFloat.fma at hfinF ⊢
+      obtain ⟨hpack, hge⟩ := roundWithAccuracy_overflow_bound hle
+        (acc := .exact) (x := ((ma * mb : Nat) : Rat) * pow2Z (ea + eb))
+        (by unfold AccBracket; rfl) hfinF
+      cases sa <;> cases sb
+      · exact Or.inr (Or.inl ⟨hpack, by
+          have h1 : signRat (UnpackedFloat.Sign.negative * UnpackedFloat.Sign.negative) = 1 := rfl
+          rw [h1] at hprod; grind⟩)
+      · exact Or.inr (Or.inr ⟨hpack, by
+          have h1 : signRat (UnpackedFloat.Sign.negative * UnpackedFloat.Sign.positive) = -1 := rfl
+          rw [h1] at hprod; rw [f64ValRat_maxFinN]; rw [f64ValRat_maxFinP] at hge; grind⟩)
+      · exact Or.inr (Or.inr ⟨hpack, by
+          have h1 : signRat (UnpackedFloat.Sign.positive * UnpackedFloat.Sign.negative) = -1 := rfl
+          rw [h1] at hprod; rw [f64ValRat_maxFinN]; rw [f64ValRat_maxFinP] at hge; grind⟩)
+      · exact Or.inr (Or.inl ⟨hpack, by
+          have h1 : signRat (UnpackedFloat.Sign.positive * UnpackedFloat.Sign.positive) = 1 := rfl
+          rw [h1] at hprod; grind⟩)
+    · rename_i sa ma ea hma sb mb eb hmb sc mc ec hmc
+      rw [hua] at hva; rw [hub] at hvb; rw [huc] at hvc
+      simp only [unpackedToRat?, Option.some.injEq] at hva hvb hvc
+      unfold UnpackedFloat.fma UnpackedFloat.decreaseExponent at hfinF ⊢; dsimp only at hfinF ⊢
+      let se := min (ea + eb) ec
+      let mant : Int :=
+        (sa * sb).apply ((ma * mb) <<< (ea + eb - se).toNat) +
+        sc.apply (mc <<< (ec - se).toNat)
+      have hsum_eq : (mant : Rat) * pow2Z se = f64ValRat a * f64ValRat b + f64ValRat c := by
+        dsimp only [mant]
+        rw [Rat.intCast_add, signRat_apply, signRat_apply, ← hva, ← hvb, ← hvc]
+        have h1 := shiftLeft_pow2Z (ma * mb) (ea + eb) se (by omega)
+        have h2 := shiftLeft_pow2Z mc ec se (by omega)
+        calc (signRat (sa * sb) * (((ma * mb) <<< (ea + eb - se).toNat : Nat) : Rat) +
+              signRat sc * ((mc <<< (ec - se).toNat : Nat) : Rat)) * pow2Z se
+            = signRat (sa * sb) *
+                ((((ma * mb) <<< (ea + eb - se).toNat : Nat) : Rat) * pow2Z se) +
+              signRat sc * (((mc <<< (ec - se).toNat : Nat) : Rat) * pow2Z se) := by grind
+          _ = signRat (sa * sb) * (((ma * mb : Nat) : Rat) * pow2Z (ea + eb)) +
+              signRat sc * ((mc : Rat) * pow2Z ec) := by rw [h1, h2]
+          _ = _ := by rw [signRat_mul, Rat.natCast_mul, pow2Z_add]; grind
+      unfold UnpackedFloat.normalize at hfinF ⊢
+      generalize hcmp :
+        compare ((sa * sb).apply ((ma * mb) <<< (ea + eb - se).toNat) +
+          sc.apply (mc <<< (ec - se).toNat)) 0 = ord
+        at hfinF ⊢
+      cases ord with
+      | lt =>
+        have hcmp' : compare mant 0 = .lt := hcmp
+        have hmpos : 0 < (-mant).toNat := by
+          simp only [Ord.compare, compareOfLessAndEq] at hcmp'
+          split at hcmp'
+          · omega
+          · split at hcmp' <;> cases hcmp'
+        let te := min se (Format.binary64.targetExponent (totalExponent (-mant).toNat se))
+        let sh := (se - te).toNat
+        have hfinF' : f64IsFinite (packFloat .d
+            (UnpackedFloat.roundWithAccuracy .binary64 .negative
+              ((-mant).toNat <<< sh) te .exact)) = false :=
+          (congrArg (fun u => f64IsFinite (packFloat .d u))
+            (round_eq_roundWithAccuracy .negative (-mant).toNat se)).symm.trans hfinF
+        have hte_le : te ≤ Format.binary64.targetExponent
+            (totalExponent ((-mant).toNat <<< sh) te) := by
+          rw [targetExponent_b64]
+          have hlog : ((-mant).toNat <<< sh).log2 = (-mant).toNat.log2 + sh := by
+            rw [Nat.shiftLeft_eq]; exact log2_mul_two_pow hmpos sh
+          rw [hlog]; dsimp only [te, sh]; rw [targetExponent_b64]; omega
+        have hx_eq : (((-mant).toNat <<< sh : Nat) : Rat) * pow2Z te =
+            -(f64ValRat a * f64ValRat b + f64ValRat c) := by
+          rw [← hsum_eq, Nat.shiftLeft_eq, Rat.natCast_mul, ← pow2Z_ofNat_eq]
+          have hpe : pow2Z (sh : Int) * pow2Z te = pow2Z se := by
+            rw [← pow2Z_add]; congr 1; dsimp only [sh, te]; omega
+          have hnegm : (((-mant).toNat : Nat) : Rat) = -(mant : Rat) := by
+            rw [← Rat.intCast_natCast, Int.toNat_of_nonneg (by omega), Rat.intCast_neg]
+          grind
+        obtain ⟨hpack, hge⟩ := roundWithAccuracy_overflow_bound (s := .negative) (acc := .exact)
+          hte_le (x := -(f64ValRat a * f64ValRat b + f64ValRat c))
+          (by unfold AccBracket; exact hx_eq.symm) hfinF'
+        have hpack' : packFloat .d (UnpackedFloat.round .binary64 .negative (-mant).toNat se) =
+            ivInfOfSign .negative :=
+          (congrArg (packFloat .d)
+            (round_eq_roundWithAccuracy .negative (-mant).toNat se)).trans hpack
+        exact Or.inr (Or.inr ⟨hpack',
+          by rw [f64ValRat_maxFinN]; rw [f64ValRat_maxFinP] at hge; grind⟩)
+      | eq => rw [(pack_zero_props _).1] at hfinF; cases hfinF
+      | gt =>
+        have hcmp' : compare mant 0 = .gt := hcmp
+        have hmpos : 0 < mant.toNat := by
+          simp only [Ord.compare, compareOfLessAndEq] at hcmp'
+          split at hcmp'
+          · cases hcmp'
+          · split at hcmp'
+            · cases hcmp'
+            · omega
+        let te := min se (Format.binary64.targetExponent (totalExponent mant.toNat se))
+        let sh := (se - te).toNat
+        have hfinF' : f64IsFinite (packFloat .d
+            (UnpackedFloat.roundWithAccuracy .binary64 .positive
+              (mant.toNat <<< sh) te .exact)) = false :=
+          (congrArg (fun u => f64IsFinite (packFloat .d u))
+            (round_eq_roundWithAccuracy .positive mant.toNat se)).symm.trans hfinF
+        have hte_le : te ≤ Format.binary64.targetExponent
+            (totalExponent (mant.toNat <<< sh) te) := by
+          rw [targetExponent_b64]
+          have hlog : (mant.toNat <<< sh).log2 = mant.toNat.log2 + sh := by
+            rw [Nat.shiftLeft_eq]; exact log2_mul_two_pow hmpos sh
+          rw [hlog]; dsimp only [te, sh]; rw [targetExponent_b64]; omega
+        have hx_eq : ((mant.toNat <<< sh : Nat) : Rat) * pow2Z te =
+            f64ValRat a * f64ValRat b + f64ValRat c := by
+          rw [← hsum_eq, Nat.shiftLeft_eq, Rat.natCast_mul, ← pow2Z_ofNat_eq]
+          have hpe : pow2Z (sh : Int) * pow2Z te = pow2Z se := by
+            rw [← pow2Z_add]; congr 1; dsimp only [sh, te]; omega
+          have hposm : ((mant.toNat : Nat) : Rat) = (mant : Rat) := by
+            rw [← Rat.intCast_natCast, Int.toNat_of_nonneg (by omega)]
+          grind
+        obtain ⟨hpack, hge⟩ := roundWithAccuracy_overflow_bound (s := .positive) (acc := .exact)
+          hte_le (x := f64ValRat a * f64ValRat b + f64ValRat c)
+          (by unfold AccBracket; exact hx_eq.symm) hfinF'
+        have hpack' : packFloat .d (UnpackedFloat.round .binary64 .positive mant.toNat se) =
+            ivInfOfSign .positive :=
+          (congrArg (packFloat .d)
+            (round_eq_roundWithAccuracy .positive mant.toNat se)).trans hpack
+        exact Or.inr (Or.inl ⟨hpack', hge⟩)
 
 /-- `f64Sqrt` on any finite `x ≥ 0` is NEVER NaN and NEVER overflows! -/
 public theorem fsqrt_finite_of_nonneg {x : BitVec 64}
@@ -1526,5 +1872,30 @@ public theorem allFns_of_mem {P : Fn → Prop} :
   | _ :: _, h => ⟨h _ (by simp), allFns_of_mem (fun _ hf => h _ (by simp [hf]))⟩
 
 end
+
+/-! ## 5. `#assert_std3` Kernel Axiom Audits for Tier-0 Convergence & FMA Bridge -/
+
+#assert_std3 BwenProblem.gap_safe_lower_sat_cert
+#assert_std3 contractive_floor_step
+#assert_std3 certifiedPreGuardedStep_contraction
+#assert_std3 certifiedPreGuarded_contractive_floor
+#assert_std3 reciprocal_trapping_step
+#assert_std3 reciprocal_trapping_last_iterate_le
+#assert_std3 BwenProblem.actualStepSq_le_of_step_slack
+#assert_std3 BwenProblem.coord_obj_lipschitz_excess
+#assert_std3 BwenProblem.obj_sub_le_of_coord_err
+#assert_std3 BwenProblem.correlationLipschitz_of_entry_bound
+#assert_std3 BwenProblem.perturbed_ccd_cycle_reciprocal
+#assert_std3 rat_le_ratCeilNat
+#assert_std3 bwenCodeIterBound_hit
+#assert_std3 bwenCodeIterBoundRho0_fuel
+#assert_std3 f64IsFinite_operands_of_ffma
+#assert_std3 ffma_nearestOrOverflow
+#assert_std3 f64IsFinite_of_nearestOrOverflow_lt
+#assert_std3 ffma_nonneg_of_nonneg
+#assert_std3 fadd_nonneg_of_nonneg
+#assert_std3 ivNextUp_finite_of_bound
+#assert_std3 ivNextDn_finite_of_bound
+#assert_std3 rat_le_of_ratSq_le_of_nonneg
 
 end LeanQbe.T.Examples.NumOpt.Proofs

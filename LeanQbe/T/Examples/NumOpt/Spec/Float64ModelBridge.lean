@@ -27,5 +27,10 @@ namespace LeanQbe.T.Examples.NumOpt.Spec
 #assert_std3 sqrt_bracket_rat
 #assert_std3 iv_dot_rump_enclosure
 #assert_std3 bwen_primal_res_rump_enclosure
+#assert_std3 bwen_primal_res_rump_lower
+#assert_std3 ffma_props
+#assert_std3 fmaSeq_err
+#assert_std3 fmaAdd_combine_err
+#assert_std3 fsub_eq_zero_iff_valRat_eq
 
 end LeanQbe.T.Examples.NumOpt.Spec

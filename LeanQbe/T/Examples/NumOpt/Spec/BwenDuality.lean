@@ -881,6 +881,70 @@ public theorem gap_safe_upper_sat_cert {βstar β : RVec n} {θ : RVec m} {G : R
     unfold curv at hle_b; grind
   · have := (hstar j).2; grind
 
+/-- **Certified Gap-Safe Lower Box-Saturation Theorem (`<= std3`, zero `sqrt`!):**
+When `X_jᵀ θ < -lamNeg j + rho j * lo j` with squared margin exceeding
+`2 * G * colSq j`, EVERY global minimizer `β*` is guaranteed saturated at `β* j = lo j`! -/
+public theorem gap_safe_lower_sat_cert {βstar β : RVec n} {θ : RVec m} {G : Rat}
+    (hstar : P.BoxFeas βstar) (hmin : ∀ γ, P.BoxFeas γ → P.obj βstar ≤ P.obj γ)
+    (hβ : P.BoxFeas β) (hG : P.dualGap β θ ≤ G)
+    (j : Fin n)
+    (hlt : P.xtVec θ j < -P.lamNeg j + P.rho j * P.lo j)
+    (hsq : 2 * G * P.colSq j < ratSq ((-P.lamNeg j + P.rho j * P.lo j) - P.xtVec θ j)) :
+    βstar j = P.lo j := by
+  have hsph := P.universal_dual_sphere (θ := θ) hstar hmin hβ
+  have hcs := cauchy_schwarz_sq (P.col j) (vecSub (P.res βstar) θ)
+  have hdiff_eq : dot (P.col j) (vecSub (P.res βstar) θ) = P.corr βstar j - P.xtVec θ j := by
+    unfold corr xtVec dot vecSub; rw [← finSum_sub]; exact finSum_congr fun i => by grind
+  rw [hdiff_eq] at hcs
+  have hbd : ratSq (P.corr βstar j - P.xtVec θ j) ≤ 2 * G * P.colSq j := by
+    have hm := Rat.mul_le_mul_of_nonneg_left (by grind : normSq (vecSub (P.res βstar) θ) ≤ 2 * G)
+      (normSq_nonneg (P.col j))
+    unfold colSq at *; grind
+  have hcorr_lt : P.corr βstar j < -P.lamNeg j + P.rho j * P.lo j := by
+    by_cases h : P.corr βstar j < -P.lamNeg j + P.rho j * P.lo j
+    · exact h
+    · exfalso
+      have habs : ((-P.lamNeg j + P.rho j * P.lo j) - P.xtVec θ j).abs ≤
+          (P.corr βstar j - P.xtVec θ j).abs := by
+        rw [rat_abs_eq, rat_abs_eq]; split <;> split <;> grind
+      have := rat_sq_le_sq_of_abs_le habs; grind
+  have hgain0 : P.coordGain βstar j = 0 := by
+    have h1 := P.coordGain_nonneg hstar j
+    have h2 : P.obj βstar ≤ P.obj (setCoord βstar j (P.coordTarget βstar j)) :=
+      hmin _ (P.setCoord_boxFeas hstar j (P.coordTarget_boxFeas βstar j))
+    unfold coordGain at h1 ⊢; grind
+  have hfix : P.coordTarget βstar j = βstar j := by
+    have hq := P.coordGain_ge_half_quad hstar j; rw [hgain0] at hq
+    have hsq0 : ratSq (P.coordTarget βstar j - βstar j) = 0 := by
+      have hnn := ratSq_nonneg (P.coordTarget βstar j - βstar j)
+      by_cases hz : ratSq (P.coordTarget βstar j - βstar j) = 0
+      · exact hz
+      · have hpos' : 0 < ratSq (P.coordTarget βstar j - βstar j) := by grind
+        have hmul := rat_mul_pos
+          (rat_div_pos (P.curv_pos j) (by decide : (0 : Rat) < 2)) hpos'; grind
+    have := (ratSq_eq_zero_iff _).mp hsq0; grind
+  by_cases hgt : P.lo j < βstar j
+  · exfalso
+    have hge_b : βstar j ≤ ratSoftAsym (P.lamPos j) (P.lamNeg j)
+        (P.colSq j * βstar j + P.corr βstar j) / P.curv j := by
+      have hcl_eq : βstar j = ratClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j)
+          (P.colSq j * βstar j + P.corr βstar j) / P.curv j) := hfix.symm
+      unfold ratClamp at hcl_eq; split at hcl_eq
+      · grind
+      · split at hcl_eq <;> grind
+    rw [rat_le_div_iff (P.curv_pos j)] at hge_b
+    have hsoft_le : ratSoftAsym (P.lamPos j) (P.lamNeg j)
+        (P.colSq j * βstar j + P.corr βstar j) ≤
+        P.colSq j * βstar j + P.corr βstar j + P.lamNeg j := by
+      unfold ratSoftAsym; have := P.hlam j
+      split
+      · grind
+      · split <;> grind
+    have hrho_le : P.rho j * P.lo j ≤ P.rho j * βstar j :=
+      Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hgt) (P.hrho j)
+    unfold curv at hge_b; grind
+  · have := (hstar j).1; grind
+
 end
 end BwenProblem
 

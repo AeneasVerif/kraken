@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Src.Checker
-public import LeanQbe.T.Examples.NumOpt.Proofs.Common
+public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -40,140 +39,12 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Src.Checker
 open LeanQbe.T.Examples.NumOpt.Proofs
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
 
-/-! ## 1. Canonical Contracts (`Spec`) for All 14 `iv64.h` Functions -/
-
-@[expose] public section
-
-def f64NextUpSpec : Spec [f64] [f64] :=
-  fun (x, ()) m Q _ => Q (ivNextUp x, ()) m
-
-def f64NextDnSpec : Spec [f64] [f64] :=
-  fun (x, ()) m Q _ => Q (ivNextDn x, ()) m
-
-def f64AddLoSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat r ≤ f64ValRat a + f64ValRat b) →
-      Q (r, ()) m
-
-def f64AddHiSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat a + f64ValRat b ≤ f64ValRat r) →
-      Q (r, ()) m
-
-def f64SubLoSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat r ≤ f64ValRat a - f64ValRat b) →
-      Q (r, ()) m
-
-def f64SubHiSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat a - f64ValRat b ≤ f64ValRat r) →
-      Q (r, ()) m
-
-def f64MulLoSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat r ≤ f64ValRat a * f64ValRat b) →
-      Q (r, ()) m
-
-def f64MulHiSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧
-        f64ValRat a * f64ValRat b ≤ f64ValRat r) →
-      Q (r, ()) m
-
-def f64DivLoSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧ f64ValRat b ≠ 0 ∧
-        f64ValRat r ≤ f64ValRat a / f64ValRat b) →
-      Q (r, ()) m
-
-def f64DivHiSpec : Spec [f64, f64] [f64] :=
-  fun (a, b, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite a = true ∧ f64IsFinite b = true ∧ f64ValRat b ≠ 0 ∧
-        f64ValRat a / f64ValRat b ≤ f64ValRat r) →
-      Q (r, ()) m
-
-def f64SqrtLoSpec : Spec [f64] [f64] :=
-  fun (x, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite x = true ∧ 0 ≤ f64ValRat x ∧ 0 ≤ f64ValRat r ∧
-        ratSq (f64ValRat r) ≤ f64ValRat x) →
-      Q (r, ()) m
-
-def f64SqrtHiSpec : Spec [f64] [f64] :=
-  fun (x, ()) m Q _ =>
-    ∀ r : BitVec 64,
-      (f64IsFinite r = true →
-        f64IsFinite x = true ∧ 0 ≤ f64ValRat x ∧ 0 ≤ f64ValRat r ∧
-        f64ValRat x ≤ ratSq (f64ValRat r)) →
-      Q (r, ()) m
-
-/-- Alias-tolerant contract for `iv_dot_f64(a, b, n, lo_out, hi_out)`: read-only vectors `a` and
-`b` live inside `R` (so `a = b` aliasing in `iv_norm2_sq_f64` works seamlessly) while `lo_out` and
-`hi_out` are separated writable 64-bit cells. -/
-def ivDotF64Spec : Spec [i64, i64, i64, i64, i64] [.bool] :=
-  fun (aPtr, bPtr, n, loPtr, hiPtr, ()) m Q _ =>
-    ∃ (as bs : List (BitVec 64)) (lo0 hi0 : BitVec 64) (R : Mem 64 → Prop),
-      (cell64 loPtr lo0 ⋆ cell64 hiPtr hi0 ⋆ R) m ∧
-      (∀ mR, R mR → (∃ Ra, (array64 aPtr as ⋆ Ra) mR) ∧ (∃ Rb, (array64 bPtr bs ⋆ Rb) mR)) ∧
-      as.length = n.toNat ∧ bs.length = n.toNat ∧ n.toNat < 2 ^ 58 ∧
-      ∀ (ok : Bool) (lo' hi' : BitVec 64) (m' : Mem 64),
-        (cell64 loPtr lo' ⋆ cell64 hiPtr hi' ⋆ R) m' →
-        (ok = true →
-          f64IsFinite lo' = true ∧ f64IsFinite hi' = true ∧
-          (∀ i : Fin n.toNat,
-            f64IsFinite (as.getD i.val 0#64) = true ∧
-            f64IsFinite (bs.getD i.val 0#64) = true) ∧
-          let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
-          let bVec : RVec n.toNat := fun i => f64ValRat (bs.getD i.val 0#64)
-          f64ValRat lo' ≤ dot aVec bVec ∧ dot aVec bVec ≤ f64ValRat hi') →
-        Q (ok, ()) m'
-
-/-- Contract for `iv_norm2_sq_f64(a, n, lo_out, hi_out)`. -/
-def ivNorm2SqF64Spec : Spec [i64, i64, i64, i64] [.bool] :=
-  fun (aPtr, n, loPtr, hiPtr, ()) m Q _ =>
-    ∃ (as : List (BitVec 64)) (lo0 hi0 : BitVec 64) (R : Mem 64 → Prop),
-      (cell64 loPtr lo0 ⋆ cell64 hiPtr hi0 ⋆ array64 aPtr as ⋆ R) m ∧
-      as.length = n.toNat ∧ n.toNat < 2 ^ 58 ∧
-      ∀ (ok : Bool) (lo' hi' : BitVec 64) (m' : Mem 64),
-        (cell64 loPtr lo' ⋆ cell64 hiPtr hi' ⋆ array64 aPtr as ⋆ R) m' →
-        (ok = true →
-          f64IsFinite lo' = true ∧ f64IsFinite hi' = true ∧
-          0 ≤ f64ValRat lo' ∧
-          (∀ i : Fin n.toNat, f64IsFinite (as.getD i.val 0#64) = true) ∧
-          let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
-          f64ValRat lo' ≤ normSq aVec ∧ normSq aVec ≤ f64ValRat hi') →
-        Q (ok, ()) m'
-
-end
-
-/-! ## 2. Pure 4-Way Unrolled Rump Dot-Product Helpers -/
+/-! ## 1. Pure 4-Way Unrolled Rump Dot-Product Helpers -/
 
 private theorem lane_sum_depth_le (q rem : Nat) (hq : 1 ≤ q) :
     q + 1 + rem ≤ 4 * q + rem - 1 := by omega
@@ -1407,30 +1278,7 @@ public theorem iv_norm2_sq_f64_wp (Γ : Env)
         · tactic =>
             exact hQ false lo' hi' m1 (sep_cast hm1 (by ac_rfl)) (fun h => nomatch h)
 
-/-! ## 4. Canonical `iv64` Segment Table & Certificate -/
-
-@[expose] public def iv64Fns : List Fn :=
-  [f64_next_up, f64_next_dn, f64_add_lo, f64_add_hi, f64_sub_lo, f64_sub_hi,
-   f64_mul_lo, f64_mul_hi, f64_div_lo, f64_div_hi, f64_sqrt_lo, f64_sqrt_hi,
-   iv_dot_f64, iv_norm2_sq_f64]
-
-@[expose] public def iv64Specs : List SpecEntry :=
-  [⟨"f64_next_up", [f64], [f64], f64NextUpSpec, true⟩,
-   ⟨"f64_next_dn", [f64], [f64], f64NextDnSpec, true⟩,
-   ⟨"f64_add_lo", [f64, f64], [f64], f64AddLoSpec, true⟩,
-   ⟨"f64_add_hi", [f64, f64], [f64], f64AddHiSpec, true⟩,
-   ⟨"f64_sub_lo", [f64, f64], [f64], f64SubLoSpec, true⟩,
-   ⟨"f64_sub_hi", [f64, f64], [f64], f64SubHiSpec, true⟩,
-   ⟨"f64_mul_lo", [f64, f64], [f64], f64MulLoSpec, true⟩,
-   ⟨"f64_mul_hi", [f64, f64], [f64], f64MulHiSpec, true⟩,
-   ⟨"f64_div_lo", [f64, f64], [f64], f64DivLoSpec, true⟩,
-   ⟨"f64_div_hi", [f64, f64], [f64], f64DivHiSpec, true⟩,
-   ⟨"f64_sqrt_lo", [f64], [f64], f64SqrtLoSpec, true⟩,
-   ⟨"f64_sqrt_hi", [f64], [f64], f64SqrtHiSpec, true⟩,
-   ⟨"iv_dot_f64", [i64, i64, i64, i64, i64], [.bool], ivDotF64Spec, true⟩,
-   ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩]
-
-public theorem iv64Specs_sigs : iv64Specs.map SpecEntry.sig = iv64Fns.map Fn.sig := rfl
+/-! ## 3. Canonical `iv64` Segment Certificate -/
 
 public theorem iv64Cert : SegCert [] iv64Fns iv64Specs := by
   intro Γ _ hSat

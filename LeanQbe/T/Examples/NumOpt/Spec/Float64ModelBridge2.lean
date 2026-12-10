@@ -37,6 +37,10 @@ public abbrev f64Sub (a b : BitVec 64) : BitVec 64 :=
 public abbrev f64Mul (a b : BitVec 64) : BitVec 64 :=
   packFloat .d (UnpackedFloat.mul .binary64 (unpackFloat .d a) (unpackFloat .d b))
 
+public abbrev f64Fma (a b c : BitVec 64) : BitVec 64 :=
+  packFloat .d (UnpackedFloat.fma .binary64
+    (unpackFloat .d a) (unpackFloat .d b) (unpackFloat .d c))
+
 public abbrev f64Div (a b : BitVec 64) : BitVec 64 :=
   packFloat .d (UnpackedFloat.div .binary64 (unpackFloat .d a) (unpackFloat .d b))
 
@@ -259,6 +263,41 @@ public theorem fsub_exact_subnormal_relErr {a b : BitVec 64} (ha : f64IsFinite a
     (f64ValRat (f64Sub a b) - (f64ValRat a - f64ValRat b)).abs ≤
       u64 * (f64ValRat a - f64ValRat b).abs := (fsub_props ha hb hfin).2.2
 
+/-- Exact zero-cancellation characterization for IEEE-754 subtraction (`<= std3`):
+for finite `a, b` with finite `f64Sub a b`,
+`f64ValRat (f64Sub a b) = 0 ↔ f64ValRat a = f64ValRat b`.
+(Direct corollary of Sterbenz/Hauser exact subnormal subtraction.) -/
+public theorem fsub_eq_zero_iff_valRat_eq {a b : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
+    (hfin : f64IsFinite (f64Sub a b) = true) :
+    f64ValRat (f64Sub a b) = 0 ↔ f64ValRat a = f64ValRat b := by
+  have herr := fsub_exact_subnormal_relErr ha hb hfin
+  have hu_lt : u64 < 1 := by
+    have hle : u64 ≤ 1 / 2 := by
+      unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
+    grind
+  constructor
+  · intro hz
+    rw [hz] at herr
+    have hneg : (0 - (f64ValRat a - f64ValRat b)).abs = (f64ValRat a - f64ValRat b).abs := by
+      rw [show (0 : Rat) - (f64ValRat a - f64ValRat b) = -(f64ValRat a - f64ValRat b) by grind,
+        rat_abs_neg]
+    rw [hneg] at herr
+    have hnn := rat_abs_nonneg (f64ValRat a - f64ValRat b)
+    by_cases heq : f64ValRat a = f64ValRat b
+    · exact heq
+    · exfalso
+      have hpos : 0 < (f64ValRat a - f64ValRat b).abs := by
+        rw [rat_abs_eq]; split <;> grind
+      have hmul := rat_mul_pos (by grind : 0 < 1 - u64) hpos
+      grind
+  · intro heq
+    rw [heq, show f64ValRat b - f64ValRat b = 0 by grind,
+      show f64ValRat (f64Sub a b) - 0 = f64ValRat (f64Sub a b) by grind,
+      show (0 : Rat).abs = 0 by decide] at herr
+    rw [rat_abs_eq] at herr
+    split at herr <;> grind
+
 /-- **IEEE-754 Multiplication Properties (`<= std3`):** -/
 public theorem fmul_props {a b : BitVec 64}
     (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
@@ -319,6 +358,139 @@ public theorem fmul_mixedRnErr {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) (hfin : f64IsFinite (f64Mul a b) = true) :
     MixedRnErr u64 eta64 (f64ValRat a * f64ValRat b) (f64ValRat (f64Mul a b)) :=
   (fmul_props ha hb hfin).2
+
+/-- **IEEE-754 Fused Multiply-Add (`fma`) Properties (`<= std3`):**
+For finite `a, b, c` with finite `f64Fma a b c`, proves `IsNearestF64` and `MixedRnErr` against
+the exact rational value `f64ValRat a * f64ValRat b + f64ValRat c`. -/
+public theorem ffma_props {a b c : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true) (hc : f64IsFinite c = true)
+    (hfin : f64IsFinite (f64Fma a b c) = true) :
+    IsNearestF64 (f64ValRat a * f64ValRat b + f64ValRat c) (f64Fma a b c) ∧
+    MixedRnErr u64 eta64 (f64ValRat a * f64ValRat b + f64ValRat c) (f64ValRat (f64Fma a b c)) := by
+  have hfa : (unpackFloat .d a).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hfb : (unpackFloat .d b).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hfc : (unpackFloat .d c).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
+  have hva := unpacked_finite_val_eq a (unpackFloat .d a) rfl hfa
+  have hvb := unpacked_finite_val_eq b (unpackFloat .d b) rfl hfb
+  have hvc := unpacked_finite_val_eq c (unpackFloat .d c) rfl hfc
+  unfold f64Fma at hfin ⊢
+  cases hua : unpackFloat .d a with
+  | notANumber | infinity _ => rw [hua] at hfa; cases hfa
+  | zero sa =>
+    rw [hua] at hva; simp only [unpackedToRat?, Option.some.injEq] at hva
+    cases hub : unpackFloat .d b with
+    | notANumber | infinity _ => rw [hub] at hfb; cases hfb
+    | zero sb | finite sb _ _ _ =>
+      cases huc : unpackFloat .d c with
+      | notANumber | infinity _ => rw [huc] at hfc; cases hfc
+      | zero sc =>
+        rw [hua, hub, huc] at hfin; rw [huc] at hvc
+        simp only [unpackedToRat?, Option.some.injEq] at hvc
+        rw [show f64ValRat a * f64ValRat b + f64ValRat c = 0 by rw [← hva, ← hvc]; grind]
+        unfold UnpackedFloat.fma at hfin ⊢
+        have hz := (pack_zero_props (if sa * sb == sc then sc else .positive)).2.1
+        have hzero : packFloat .d (if sa * sb == sc then .zero sc else .zero .positive) =
+            packFloat .d (.zero (if sa * sb == sc then sc else .positive)) := by
+          split <;> rfl
+        rw [hzero] at hfin ⊢
+        exact ⟨hz ▸ isNearestF64_exact hfin, hz ▸ mixedRnErr_exact 0⟩
+      | finite sc mc ec hmc =>
+        rw [hua, hub, huc] at hfin
+        have hpack : packFloat .d (UnpackedFloat.fma .binary64
+            (.zero sa) (unpackFloat .d b) (.finite sc mc ec hmc)) =
+            packFloat .d (unpackFloat .d c) := by rw [hub, huc]; rfl
+        rw [← hub] at hfin ⊢; rw [hpack] at hfin ⊢
+        have hv : f64ValRat (packFloat .d (unpackFloat .d c)) =
+            f64ValRat a * f64ValRat b + f64ValRat c := by
+          rw [(pack_unpack_props hc).2, ← hva]; grind
+        exact ⟨hv ▸ isNearestF64_exact hfin, hv ▸ mixedRnErr_exact _⟩
+  | finite sa ma ea hma =>
+    cases hub : unpackFloat .d b with
+    | notANumber | infinity _ => rw [hub] at hfb; cases hfb
+    | zero sb =>
+      rw [hub] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
+      cases huc : unpackFloat .d c with
+      | notANumber | infinity _ => rw [huc] at hfc; cases hfc
+      | zero sc =>
+        rw [hua, hub, huc] at hfin; rw [huc] at hvc
+        simp only [unpackedToRat?, Option.some.injEq] at hvc
+        rw [show f64ValRat a * f64ValRat b + f64ValRat c = 0 by rw [← hvb, ← hvc]; grind]
+        unfold UnpackedFloat.fma at hfin ⊢
+        have hz := (pack_zero_props (if sa * sb == sc then sc else .positive)).2.1
+        have hzero : packFloat .d (if sa * sb == sc then .zero sc else .zero .positive) =
+            packFloat .d (.zero (if sa * sb == sc then sc else .positive)) := by
+          split <;> rfl
+        rw [hzero] at hfin ⊢
+        exact ⟨hz ▸ isNearestF64_exact hfin, hz ▸ mixedRnErr_exact 0⟩
+      | finite sc mc ec hmc =>
+        rw [hua, hub, huc] at hfin
+        have hpack : packFloat .d (UnpackedFloat.fma .binary64
+            (.finite sa ma ea hma) (.zero sb) (.finite sc mc ec hmc)) =
+            packFloat .d (unpackFloat .d c) := by rw [huc]; rfl
+        rw [hpack] at hfin ⊢
+        have hv : f64ValRat (packFloat .d (unpackFloat .d c)) =
+            f64ValRat a * f64ValRat b + f64ValRat c := by
+          rw [(pack_unpack_props hc).2, ← hvb]; grind
+        exact ⟨hv ▸ isNearestF64_exact hfin, hv ▸ mixedRnErr_exact _⟩
+    | finite sb mb eb hmb =>
+      cases huc : unpackFloat .d c with
+      | notANumber | infinity _ => rw [huc] at hfc; cases hfc
+      | zero sc =>
+        rw [hua, hub, huc] at hfin; rw [hua] at hva; rw [hub] at hvb; rw [huc] at hvc
+        simp only [unpackedToRat?, Option.some.injEq] at hva hvb hvc
+        have hbda := unpacked_bounds_of_unpack a sa ma ea hma hua
+        have hbdb := unpacked_bounds_of_unpack b sb mb eb hmb hub
+        have hle : ea + eb ≤
+            Format.binary64.targetExponent (totalExponent (ma * mb) (ea + eb)) := by
+          rw [targetExponent_b64]
+          rcases hbda with ⟨rfl, _⟩ | ⟨hma52, _, _, _⟩
+          · rcases hbdb with ⟨rfl, _⟩ | ⟨hmb52, _, _, _⟩
+            · omega
+            · have hge := Nat.le_trans hmb52 (Nat.le_mul_of_pos_left mb hma)
+              have := (Nat.le_log2 (Nat.ne_of_gt (Nat.mul_pos hma hmb))).mpr hge; omega
+          · have hge := Nat.le_trans hma52 (Nat.le_mul_of_pos_right ma hmb)
+            have := (Nat.le_log2 (Nat.ne_of_gt (Nat.mul_pos hma hmb))).mpr hge; omega
+        have hprod : signRat (sa * sb) * (((ma * mb : Nat) : Rat) * pow2Z (ea + eb)) =
+            f64ValRat a * f64ValRat b + f64ValRat c := by
+          rw [← hva, ← hvb, ← hvc, signRat_mul, Rat.natCast_mul, pow2Z_add]; grind
+        unfold UnpackedFloat.fma at hfin ⊢; rw [← hprod]
+        exact ⟨roundWithAccuracy_isNearestF64 hle rfl hfin,
+          roundWithAccuracy_mixedRnErr hle rfl hfin⟩
+      | finite sc mc ec hmc =>
+        rw [hua, hub, huc] at hfin; rw [hua] at hva; rw [hub] at hvb; rw [huc] at hvc
+        simp only [unpackedToRat?, Option.some.injEq] at hva hvb hvc
+        unfold UnpackedFloat.fma UnpackedFloat.decreaseExponent at hfin ⊢; dsimp only at hfin ⊢
+        let se := min (ea + eb) ec
+        let mant : Int :=
+          (sa * sb).apply ((ma * mb) <<< (ea + eb - se).toNat) +
+          sc.apply (mc <<< (ec - se).toNat)
+        have hsum_eq : (mant : Rat) * pow2Z se = f64ValRat a * f64ValRat b + f64ValRat c := by
+          dsimp only [mant]
+          rw [Rat.intCast_add, signRat_apply, signRat_apply, ← hva, ← hvb, ← hvc]
+          have h1 := shiftLeft_pow2Z (ma * mb) (ea + eb) se (by omega)
+          have h2 := shiftLeft_pow2Z mc ec se (by omega)
+          calc (signRat (sa * sb) * ((((ma * mb) <<< (ea + eb - se).toNat : Nat) : Rat)) +
+                signRat sc * ((mc <<< (ec - se).toNat : Nat) : Rat)) * pow2Z se
+              = signRat (sa * sb) *
+                  ((((ma * mb) <<< (ea + eb - se).toNat : Nat) : Rat) * pow2Z se) +
+                signRat sc * (((mc <<< (ec - se).toNat : Nat) : Rat) * pow2Z se) := by grind
+            _ = signRat (sa * sb) * (((ma * mb : Nat) : Rat) * pow2Z (ea + eb)) +
+                signRat sc * ((mc : Rat) * pow2Z ec) := by rw [h1, h2]
+            _ = _ := by rw [signRat_mul, Rat.natCast_mul, pow2Z_add]; grind
+        have ⟨h1, h2, _⟩ := normalize_props mant se .positive hfin
+        rw [hsum_eq] at h1 h2; exact ⟨h1, h2⟩
+
+public theorem ffma_isNearestF64 {a b c : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true) (hc : f64IsFinite c = true)
+    (hfin : f64IsFinite (f64Fma a b c) = true) :
+    IsNearestF64 (f64ValRat a * f64ValRat b + f64ValRat c) (f64Fma a b c) :=
+  (ffma_props ha hb hc hfin).1
+
+public theorem ffma_mixedRnErr {a b c : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true) (hc : f64IsFinite c = true)
+    (hfin : f64IsFinite (f64Fma a b c) = true) :
+    MixedRnErr u64 eta64 (f64ValRat a * f64ValRat b + f64ValRat c) (f64ValRat (f64Fma a b c)) :=
+  (ffma_props ha hb hc hfin).2
 
 /-- **IEEE-754 Division Properties (`<= std3`):** -/
 public theorem fdiv_props {a b : BitVec 64}
@@ -1231,6 +1403,197 @@ public theorem bwen_primal_res_rump_enclosure {nnz : Nat} (hnnz1 : 1 ≤ nnz)
   rw [rat_abs_eq (f64ValRat r_abs_hi)]
   have hnn : 0 ≤ f64ValRat r_abs_hi := by have := rat_abs_nonneg exact_r; grind
   simp [hnn, hex_le]
+
+/-- **Verbatim `bwen_primal_lower` (`bwen_checker.h`) Residual Lower Enclosure (`<= std3`):**
+For `1 ≤ nnz` with `nnz + 1 < 2 ^ 51`, concludes `f64ValRat r_abs_lo ≤ exact_r.abs` and
+`0 ≤ f64ValRat r_abs_lo → ratSq (f64ValRat r_abs_lo) ≤ ratSq exact_r`! -/
+public theorem bwen_primal_res_rump_lower {nnz : Nat} (hnnz1 : 1 ≤ nnz)
+    (hnnz_max : nnz + 1 < 2 ^ 51)
+    {r_hat abs_hat ku_hi two_ku_hi denom_lo coeff_hi eta_term_hi err_i r_abs_lo : BitVec 64}
+    {S_p exact_r P : Rat} (hP : 0 ≤ P) (habs_nn : 0 ≤ f64ValRat abs_hat)
+    (hsum : (f64ValRat r_hat - S_p).abs ≤ (ratPow (1 + u64) nnz - 1) * P)
+    (habs : (1 - (nnz : Rat) * u64) * P ≤ f64ValRat abs_hat)
+    (hprod : (S_p - exact_r).abs ≤ (u64 / (1 - u64)) * P + ((nnz : Rat) / (1 - u64)) * eta64)
+    (hku : ((nnz + 1 : Nat) : Rat) * u64 ≤ f64ValRat ku_hi)
+    (h2ku : 2 * f64ValRat ku_hi ≤ f64ValRat two_ku_hi)
+    (hden : f64ValRat denom_lo ≤ 1 - f64ValRat two_ku_hi)
+    (hden_pos : 0 < f64ValRat denom_lo)
+    (hcoeff : f64ValRat ku_hi / f64ValRat denom_lo ≤ f64ValRat coeff_hi)
+    (heta_hi : (nnz : Rat) * (2 * eta64) ≤ f64ValRat eta_term_hi)
+    (herr : f64ValRat coeff_hi * f64ValRat abs_hat + f64ValRat eta_term_hi ≤ f64ValRat err_i)
+    (hrabs : f64ValRat r_abs_lo ≤ (f64ValRat r_hat).abs - f64ValRat err_i) :
+    f64ValRat r_abs_lo ≤ exact_r.abs ∧
+    (0 ≤ f64ValRat r_abs_lo → ratSq (f64ValRat r_abs_lo) ≤ ratSq exact_r) := by
+  have hu_half : u64 ≤ 1 / 2 := by
+    unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
+  have ⟨h2ku_lt1, hcf⟩ := rump_coeff_hi_bound hnnz_max hku h2ku hden hden_pos hcoeff
+  have hrump := rump_enclosure (k := nnz + 1) (m_prod := nnz)
+    (Rat.le_of_lt u64_pos) hu_half (Rat.le_of_lt eta64_pos)
+    (by omega) h2ku_lt1 hP habs_nn (by simpa using hsum) (by simpa using habs) hprod
+  have := Rat.mul_le_mul_of_nonneg_right hcf habs_nn
+  have herr_bd : (f64ValRat r_hat - exact_r).abs ≤ f64ValRat err_i := by grind
+  have hlo_le : f64ValRat r_abs_lo ≤ exact_r.abs := by
+    have h1 := rat_abs_add_le exact_r (f64ValRat r_hat - exact_r)
+    rw [show exact_r + (f64ValRat r_hat - exact_r) = f64ValRat r_hat by grind] at h1
+    grind
+  refine ⟨hlo_le, fun hnn => rat_sq_le_sq_of_abs_le ?_⟩
+  rw [rat_abs_eq (f64ValRat r_abs_lo)]
+  simp [hnn, hlo_le]
+
+/-! ## 4. Sequential & Tree FMA Rounding Bounds (`bwen_fast_dot`, `bwen_refresh_residual`) -/
+
+/-- Accumulation coefficient for subnormal `eta` across `k` sequential FMA steps:
+`fmaEtaCoeff u 0 = 0`, `fmaEtaCoeff u (k + 1) = (1 + u) * fmaEtaCoeff u k + 1`. -/
+@[expose] public def fmaEtaCoeff (u : Rat) : Nat → Rat
+  | 0 => 0
+  | k + 1 => (1 + u) * fmaEtaCoeff u k + 1
+
+public theorem fmaEtaCoeff_nonneg {u : Rat} (hu : 0 ≤ u) : ∀ k : Nat, 0 ≤ fmaEtaCoeff u k
+  | 0 => by unfold fmaEtaCoeff; decide
+  | k + 1 => by
+    unfold fmaEtaCoeff
+    have ih := fmaEtaCoeff_nonneg hu k
+    have hm := Rat.mul_nonneg (by grind : 0 ≤ 1 + u) ih
+    grind
+
+public theorem fmaEtaCoeff_le {u : Rat} (hu : 0 ≤ u) :
+    ∀ k : Nat, fmaEtaCoeff u k ≤ (k : Rat) * ratPow (1 + u) k
+  | 0 => by unfold fmaEtaCoeff; rw [ratPow_zero]; change (0 : Rat) ≤ (0 : Rat) * 1; grind
+  | k + 1 => by
+    unfold fmaEtaCoeff
+    rw [ratPow_succ, Rat.natCast_add]
+    have ih := fmaEtaCoeff_le hu k
+    have hm := Rat.mul_le_mul_of_nonneg_left ih (by grind : 0 ≤ 1 + u)
+    have hge1 : 1 ≤ ratPow (1 + u) (k + 1) := by
+      have := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.zero_le (k + 1))
+      rwa [ratPow_zero] at this
+    rw [ratPow_succ] at hge1; grind
+
+/-- Single FMA step error propagation from an accumulator with depth `d0` and `eta`-coeff `c0`. -/
+public theorem fmaStep_err {u eta s0 E0 A0 term s1 c0 : Rat} {d0 : Nat}
+    (hu : 0 ≤ u) (_heta : 0 ≤ eta) (_hA0 : 0 ≤ A0) (hE0 : E0.abs ≤ A0)
+    (h0 : (s0 - E0).abs ≤ (ratPow (1 + u) d0 - 1) * A0 + c0 * eta)
+    (hf : MixedRnErr u eta (term + s0) s1) :
+    (s1 - (E0 + term)).abs ≤
+      (ratPow (1 + u) (d0 + 1) - 1) * (A0 + term.abs) + ((1 + u) * c0 + 1) * eta := by
+  unfold MixedRnErr at hf
+  have hge1 : 1 ≤ ratPow (1 + u) d0 := by
+    have := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.zero_le d0)
+    rwa [ratPow_zero] at this
+  have hs0 : s0.abs ≤ ratPow (1 + u) d0 * A0 + c0 * eta := by
+    have h1 := rat_abs_add_le (s0 - E0) E0
+    rw [show s0 - E0 + E0 = s0 by grind] at h1; grind
+  have hts : (term + s0).abs ≤ ratPow (1 + u) d0 * (A0 + term.abs) + c0 * eta := by
+    have h1 := rat_abs_add_le term s0
+    have h2 := Rat.mul_le_mul_of_nonneg_right hge1 (rat_abs_nonneg term)
+    grind
+  have htri : (s1 - (E0 + term)).abs ≤ (s1 - (term + s0)).abs + (s0 - E0).abs := by
+    have h1 := rat_abs_add_le (s1 - (term + s0)) (s0 - E0)
+    rwa [show s1 - (term + s0) + (s0 - E0) = s1 - (E0 + term) by grind] at h1
+  have hu_ts := Rat.mul_le_mul_of_nonneg_left hts hu
+  have hterm_nn := Rat.mul_nonneg (by grind : 0 ≤ ratPow (1 + u) d0 - 1) (rat_abs_nonneg term)
+  rw [ratPow_succ]; grind
+
+/-- Sequential FMA accumulation bound from an arbitrary initial accumulator `(s 0, E0, A0)`
+with depth `d0` and `eta`-coeff `c0` (handles the tail loop of `bwen_fast_dot` directly). -/
+public theorem fmaSeq_from_err {u eta E0 A0 c0 : Rat} {d0 : Nat}
+    (hu : 0 ≤ u) (heta : 0 ≤ eta) (hA0 : 0 ≤ A0) (hE0 : E0.abs ≤ A0)
+    (term s : Nat → Rat)
+    (h0 : (s 0 - E0).abs ≤ (ratPow (1 + u) d0 - 1) * A0 + c0 * eta)
+    (hstep : ∀ k, MixedRnErr u eta (term k + s k) (s (k + 1))) :
+    ∀ m : Nat,
+      let E := E0 + (List.range m).foldl (fun acc i => acc + term i) 0
+      let A := A0 + (List.range m).foldl (fun acc i => acc + (term i).abs) 0
+      (s m - E).abs ≤
+        (ratPow (1 + u) (d0 + m) - 1) * A +
+        (ratPow (1 + u) m * c0 + fmaEtaCoeff u m) * eta := by
+  have hAnn : ∀ m, 0 ≤ (List.range m).foldl (fun acc i => acc + (term i).abs) 0 := fun m => by
+    induction m with
+    | zero => simp
+    | succ k ih => rw [foldl_range_succ]; have := rat_abs_nonneg (term k); grind
+  have hEabs : ∀ m, ((List.range m).foldl (fun acc i => acc + term i) 0).abs ≤
+      (List.range m).foldl (fun acc i => acc + (term i).abs) 0 := fun m => by
+    induction m with
+    | zero => simp [rat_abs_eq]
+    | succ k ih =>
+      rw [foldl_range_succ, foldl_range_succ]
+      have := rat_abs_add_le ((List.range k).foldl (fun acc i => acc + term i) 0) (term k); grind
+  intro m; induction m with
+  | zero =>
+    simp only [List.range_zero, List.foldl_nil, Nat.add_zero, ratPow_zero, fmaEtaCoeff]
+    grind
+  | succ k ih =>
+    dsimp only at ih ⊢
+    rw [foldl_range_succ term k, foldl_range_succ (fun i => (term i).abs) k]
+    have hst := fmaStep_err hu heta
+      (by have := hAnn k; grind)
+      (by have := rat_abs_add_le E0 ((List.range k).foldl (fun acc i => acc + term i) 0)
+          have := hEabs k; grind)
+      ih (hstep k)
+    rw [show d0 + (k + 1) = (d0 + k) + 1 by omega, ratPow_succ (1 + u) k,
+      show fmaEtaCoeff u (k + 1) = (1 + u) * fmaEtaCoeff u k + 1 from rfl]
+    have he1 : E0 + ((List.range k).foldl (fun acc i => acc + term i) 0 + term k) =
+        (E0 + (List.range k).foldl (fun acc i => acc + term i) 0) + term k := by grind
+    have he2 : A0 + ((List.range k).foldl (fun acc i => acc + (term i).abs) 0 + (term k).abs) =
+        (A0 + (List.range k).foldl (fun acc i => acc + (term i).abs) 0) + (term k).abs := by grind
+    have he3 : (1 + u) * ratPow (1 + u) k * c0 + ((1 + u) * fmaEtaCoeff u k + 1) =
+        (1 + u) * (ratPow (1 + u) k * c0 + fmaEtaCoeff u k) + 1 := by grind
+    rw [he1, he2, he3]; exact hst
+
+/-- Sequential FMA accumulation bound from exact initial `s 0` over `m` steps:
+covers each lane of `bwen_fast_dot` (`s 0 = 0`) and `bwen_refresh_residual` (`s 0 = y[i]`). -/
+public theorem fmaSeq_err {u eta : Rat} (hu : 0 ≤ u) (heta : 0 ≤ eta)
+    (term s : Nat → Rat)
+    (hstep : ∀ k, MixedRnErr u eta (term k + s k) (s (k + 1))) :
+    ∀ m : Nat,
+      let E := s 0 + (List.range m).foldl (fun acc i => acc + term i) 0
+      let A := (s 0).abs + (List.range m).foldl (fun acc i => acc + (term i).abs) 0
+      (s m - E).abs ≤ (ratPow (1 + u) m - 1) * A + fmaEtaCoeff u m * eta := by
+  intro m
+  have h := fmaSeq_from_err (d0 := 0) (c0 := 0) (E0 := s 0) (A0 := (s 0).abs)
+    hu heta (rat_abs_nonneg (s 0)) Rat.le_refl term s
+    (by rw [ratPow_zero, show s 0 - s 0 = 0 by grind, rat_abs_eq]; simp; grind) hstep m
+  dsimp only at h ⊢
+  rw [Nat.zero_add] at h
+  have h0 : (ratPow (1 + u) m * 0 + fmaEtaCoeff u m) * eta = fmaEtaCoeff u m * eta := by grind
+  rwa [h0] at h
+
+/-- Binary pure-relative-error addition-tree combination step for accumulators carrying an
+additive `eta` floor (combines the 4 FMA lanes of `bwen_fast_dot` via `f64Add`). -/
+public theorem fmaAdd_combine_err {u eta sL sR E_L E_R A_L A_R cL cR s : Rat} {dL dR : Nat}
+    (hu : 0 ≤ u) (_heta : 0 ≤ eta) (hAL : 0 ≤ A_L) (hAR : 0 ≤ A_R)
+    (hEL : E_L.abs ≤ A_L) (hER : E_R.abs ≤ A_R)
+    (hL : (sL - E_L).abs ≤ (ratPow (1 + u) dL - 1) * A_L + cL * eta)
+    (hR : (sR - E_R).abs ≤ (ratPow (1 + u) dR - 1) * A_R + cR * eta)
+    (hadd : (s - (sL + sR)).abs ≤ u * (sL + sR).abs) :
+    (s - (E_L + E_R)).abs ≤
+      (ratPow (1 + u) (max dL dR + 1) - 1) * (A_L + A_R) +
+      (1 + u) * (cL + cR) * eta := by
+  let d := max dL dR
+  have hpL := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.le_max_left dL dR)
+  have hpR := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.le_max_right dL dR)
+  have hL' : (sL - E_L).abs ≤ (ratPow (1 + u) d - 1) * A_L + cL * eta := by
+    have := Rat.mul_le_mul_of_nonneg_right (by grind : ratPow (1 + u) dL - 1 ≤ ratPow (1 + u) d - 1)
+      hAL
+    grind
+  have hR' : (sR - E_R).abs ≤ (ratPow (1 + u) d - 1) * A_R + cR * eta := by
+    have := Rat.mul_le_mul_of_nonneg_right (by grind : ratPow (1 + u) dR - 1 ≤ ratPow (1 + u) d - 1)
+      hAR
+    grind
+  have hsL : sL.abs ≤ ratPow (1 + u) d * A_L + cL * eta := by
+    have h1 := rat_abs_add_le (sL - E_L) E_L
+    rw [show sL - E_L + E_L = sL by grind] at h1; grind
+  have hsR : sR.abs ≤ ratPow (1 + u) d * A_R + cR * eta := by
+    have h1 := rat_abs_add_le (sR - E_R) E_R
+    rw [show sR - E_R + E_R = sR by grind] at h1; grind
+  have hsum : (sL + sR).abs ≤ ratPow (1 + u) d * (A_L + A_R) + (cL + cR) * eta := by
+    have h1 := rat_abs_add_le sL sR; grind
+  have htri : (s - (E_L + E_R)).abs ≤ (s - (sL + sR)).abs + (sL - E_L).abs + (sR - E_R).abs := by
+    have h1 := rat_abs_add_le (s - (sL + sR)) ((sL - E_L) + (sR - E_R))
+    have h2 := rat_abs_add_le (sL - E_L) (sR - E_R)
+    rw [show s - (sL + sR) + (sL - E_L + (sR - E_R)) = s - (E_L + E_R) by grind] at h1; grind
+  have hu_sum := Rat.mul_le_mul_of_nonneg_left hsum hu
+  rw [show max dL dR + 1 = d + 1 from rfl, ratPow_succ]; grind
 
 end
 

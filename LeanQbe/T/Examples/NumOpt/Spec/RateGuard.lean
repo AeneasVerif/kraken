@@ -145,6 +145,130 @@ theorem reciprocal_last_iterate_le (h : Nat → Rat) {eps b H0 : Rat} {N : Nat}
         have h1 := (rat_div_le_iff hb).mp hN; grind
       grind
 
+/-- Single-step trapping & reciprocal progress invariant for the perturbed implicit-quadratic
+recurrence `E_w < y → y ≤ x - a * (y - E_w)² + E_fl` (`<= std3`).
+Allows direct maintenance inside `wp_loop_inv` without constructing a `Nat → S` ghost trace! -/
+public theorem reciprocal_trapping_step {a E_w E_fl tol H0 b x y : Rat} {k : Nat}
+    (ha : 0 < a) (htol : 0 < tol)
+    (hbH0 : b ≤ 1 / H0) (hba : b ≤ (5 / 32) * a)
+    (hEw : 4 * E_w ≤ tol) (hEfl : 4 * E_fl ≤ a * ratSq tol)
+    (hstep : E_w < y → y ≤ x - a * ratSq (y - E_w) + E_fl)
+    (hinv : x ≤ tol ∨ (tol < x ∧ x ≤ H0 ∧ 1 / H0 + b * (k : Rat) ≤ 1 / x)) :
+    y ≤ tol ∨ (tol < y ∧ y ≤ H0 ∧ 1 / H0 + b * ((k + 1 : Nat) : Rat) ≤ 1 / y) := by
+  have hstrict : tol < y → y < x - (5 / 16) * a * ratSq y := by
+    intro hy
+    have hEw_lt : E_w < y := by grind
+    have hrec := hstep hEw_lt
+    have hy34 : (3 / 4) * y < y - E_w := by grind
+    have hsq1 : ratSq ((3 / 4) * y) < ratSq (y - E_w) := by
+      unfold ratSq
+      have hm := rat_mul_pos (by grind : 0 < (y - E_w) - (3 / 4) * y)
+        (by grind : 0 < (y - E_w) + (3 / 4) * y)
+      grind
+    have hsq1' : (9 / 16) * ratSq y < ratSq (y - E_w) := by
+      have heq : ratSq ((3 / 4) * y) = (9 / 16) * ratSq y := by unfold ratSq; grind
+      rwa [heq] at hsq1
+    have hsq2 : ratSq tol < ratSq y := by
+      unfold ratSq
+      have hm := rat_mul_pos (by grind : 0 < y - tol) (by grind : 0 < y + tol)
+      grind
+    have h1 : a * ((9 / 16) * ratSq y) < a * ratSq (y - E_w) := by
+      have hm := rat_mul_pos ha (by grind : 0 < ratSq (y - E_w) - (9 / 16) * ratSq y); grind
+    have h2 : a * ratSq tol < a * ratSq y := by
+      have hm := rat_mul_pos ha (by grind : 0 < ratSq y - ratSq tol); grind
+    grind
+  rcases hinv with hxLe | ⟨hxGt, hxH0, hxInv⟩
+  · left
+    by_cases hy : y ≤ tol
+    · exact hy
+    · exfalso
+      have hs := hstrict (by grind)
+      have hnn := Rat.mul_nonneg (by grind : 0 ≤ (5 / 16) * a) (ratSq_nonneg y)
+      grind
+  · by_cases hy : y ≤ tol
+    · exact Or.inl hy
+    · right
+      have hyGt : tol < y := by grind
+      have hs := hstrict hyGt
+      have hnn := Rat.mul_nonneg (by grind : 0 ≤ (5 / 16) * a) (ratSq_nonneg y)
+      have hyx : y < x := by grind
+      have hyPos : 0 < y := by grind
+      have hxPos : 0 < x := by grind
+      have hprog : 1 / x + b ≤ 1 / y := by
+        by_cases hhalf : y ≤ x / 2
+        · have h2x : 2 / x ≤ 1 / y := by
+            rw [rat_le_div_iff hyPos]
+            have h1 := (rat_div_le_iff hxPos).mpr (by grind : 2 * y ≤ 1 * x)
+            have heq : (2 / x) * y = (2 * y) / x := by grind
+            rw [heq]; exact h1
+          have hH0inv := rat_one_div_le_one_div hxPos hxH0
+          have heq2 : 2 / x = 1 / x + 1 / x := by grind
+          grind
+        · have hxyPos : 0 < x * y := rat_mul_pos hxPos hyPos
+          have hsub : (5 / 16) * a * ratSq y ≤ x - y := by grind
+          have hdiv := rat_div_le_div_of_nonneg_right hsub hxyPos
+          have hdiff : (x - y) / (x * y) = 1 / y - 1 / x := by
+            have hxne : x ≠ 0 := by grind
+            have hyne : y ≠ 0 := by grind
+            grind
+          have hlhs : (5 / 16) * a * ratSq y / (x * y) = (5 / 16) * a * (y / x) := by
+            unfold ratSq
+            have hxne : x ≠ 0 := by grind
+            have hyne : y ≠ 0 := by grind
+            grind
+          have hyOverX : 1 / 2 ≤ y / x := by
+            rw [rat_le_div_iff hxPos]; grind
+          have hmul := Rat.mul_le_mul_of_nonneg_left hyOverX (by grind : 0 ≤ (5 / 16) * a)
+          rw [hdiff, hlhs] at hdiv
+          grind
+      have hcast : ((k + 1 : Nat) : Rat) = (k : Rat) + 1 := by simp [Rat.natCast_add]
+      refine ⟨hyGt, by grind, ?_⟩
+      rw [hcast]; grind
+
+/-- Exit deduction from the trapping-reciprocal loop invariant (`<= std3`). -/
+public theorem reciprocal_trapping_exit_le {tol H0 b x : Rat} {N : Nat}
+    (htol : 0 < tol) (hbPos : 0 < b)
+    (hinv : x ≤ tol ∨ (tol < x ∧ x ≤ H0 ∧ 1 / H0 + b * (N : Rat) ≤ 1 / x))
+    (hfuel : H0 ≤ tol ∨ (1 / tol - 1 / H0) / b ≤ (N : Rat)) :
+    x ≤ tol := by
+  rcases hinv with hle | ⟨hgt, hxH0, hrec⟩
+  · exact hle
+  · exfalso
+    rcases hfuel with hinit | hN
+    · grind
+    · have hinvLt := rat_one_div_lt_one_div htol hgt
+      have hbN : 1 / tol - 1 / H0 ≤ b * (N : Rat) := by
+        have h1 := (rat_div_le_iff hbPos).mp hN; grind
+      grind
+
+/-- **Perturbed Implicit-Quadratic Trapping & Reciprocal Hitting-Time Theorem (`<= std3`):**
+For any sequence `h : Nat → Rat` (not necessarily monotone below `tol`!) satisfying
+`E_w < h (k + 1) → h (k + 1) ≤ h k - a * (h (k + 1) - E_w)² + E_fl` with
+`4 * E_w ≤ tol` and `4 * E_fl ≤ a * tol²`, proves `h N ≤ tol` whenever `H0 ≤ tol` or
+`(1 / tol - 1 / H0) / b ≤ N` for any `0 < b ≤ min (1 / H0) ((5 / 32) * a)`! -/
+public theorem reciprocal_trapping_last_iterate_le (h : Nat → Rat)
+    {a E_w E_fl tol H0 b : Rat} {N : Nat}
+    (ha : 0 < a) (htol : 0 < tol) (hH0 : h 0 ≤ H0)
+    (hbPos : 0 < b) (hbH0 : b ≤ 1 / H0) (hba : b ≤ (5 / 32) * a)
+    (hEw : 4 * E_w ≤ tol) (hEfl : 4 * E_fl ≤ a * ratSq tol)
+    (hstep : ∀ k, E_w < h (k + 1) → h (k + 1) ≤ h k - a * ratSq (h (k + 1) - E_w) + E_fl)
+    (hfuel : H0 ≤ tol ∨ (1 / tol - 1 / H0) / b ≤ (N : Rat)) :
+    h N ≤ tol := by
+  have hinv : ∀ k : Nat, h k ≤ tol ∨ (tol < h k ∧ h k ≤ H0 ∧ 1 / H0 + b * (k : Rat) ≤ 1 / h k) := by
+    intro k
+    induction k with
+    | zero =>
+      by_cases h0 : h 0 ≤ tol
+      · exact Or.inl h0
+      · right
+        have h0gt : tol < h 0 := by grind
+        have h0inv := rat_one_div_le_one_div (by grind : 0 < h 0) hH0
+        refine ⟨h0gt, hH0, ?_⟩
+        change 1 / H0 + b * (0 : Rat) ≤ 1 / h 0; grind
+    | succ k ih =>
+      exact reciprocal_trapping_step ha htol hbH0 hba hEw hEfl (hstep k) ih
+  exact reciprocal_trapping_exit_le htol hbPos (hinv N) hfuel
+
 /-! ## 3. Geometric Contractive-with-Floor Engine (`ContractiveFloor`) -/
 
 @[expose] public def ratPow (q : Rat) : Nat → Rat
@@ -256,6 +380,33 @@ public theorem contractive_floor_le (h : Nat → Rat) {q E : Rat}
         _ = q * ratPow q C * h 0 + E / (1 - q) := by rw [hqE]
     grind
 
+/-- Single inductive step for geometric contraction with constant additive floor `E`:
+avoids constructing a `Nat → S` ghost trace inside `wp_loop_inv`! -/
+public theorem contractive_floor_step {q E H0 x y : Rat} {k : Nat}
+    (hq0 : 0 ≤ q) (hq1 : q < 1)
+    (hx : x ≤ ratPow q k * H0 + E / (1 - q))
+    (hstep : y ≤ q * x + E) :
+    y ≤ ratPow q (k + 1) * H0 + E / (1 - q) := by
+  have hmul := Rat.mul_le_mul_of_nonneg_left hx hq0
+  have halg : q * (ratPow q k * H0 + E / (1 - q)) + E =
+      ratPow q (k + 1) * H0 + E / (1 - q) := by
+    rw [ratPow_succ]
+    have hqE : q * (E / (1 - q)) + E = E / (1 - q) := by
+      have h1ne : 1 - q ≠ 0 := by grind
+      have hmul' : (q * (E / (1 - q)) + E) * (1 - q) = E := by
+        have : E / (1 - q) * (1 - q) = E := by grind
+        calc (q * (E / (1 - q)) + E) * (1 - q)
+            = q * (E / (1 - q) * (1 - q)) + E * (1 - q) := by grind
+          _ = q * E + E * (1 - q) := by rw [this]
+          _ = E := by grind
+      have hdiv := congrArg (· / (1 - q)) hmul'
+      have hl : (q * (E / (1 - q)) + E) * (1 - q) / (1 - q) = q * (E / (1 - q)) + E := by grind
+      rwa [hl] at hdiv
+    calc q * (ratPow q k * H0 + E / (1 - q)) + E
+        = q * ratPow q k * H0 + (q * (E / (1 - q)) + E) := by grind
+      _ = q * ratPow q k * H0 + E / (1 - q) := by rw [hqE]
+  grind
+
 /-- Concrete hitting-time theorem for geometric contraction with error floor:
 for any `eps > E / (1 - q)`, `h C ≤ eps` whenever `q^C * H0 ≤ eps - E / (1 - q)`. -/
 public theorem contractive_floor_hit_le (h : Nat → Rat) {q E H0 eps : Rat} {C : Nat}
@@ -316,6 +467,55 @@ public theorem certifiedSafeguarded_contractive_floor {S : Type}
   have hb := hBase (orbit k)
   change P (step (orbit k)) - Pstar ≤ _
   grind
+
+/-- **Pattern-2 Pre-Guarded Hybrid Step (Fast-then-Monotone-Guard, `<= std3`):**
+Evaluates the untrusted fast proposal `fast x`, gates it via certified interval monotonicity
+`P_hi (fast x) ≤ P_lo x` (rolling back to `x` on failure), and then applies the verified
+monotone base sweep `base mid`! -/
+@[expose] def certifiedPreGuardedStep {S : Type} (P_lo P_hi : S → Rat)
+    (base fast : S → S) (x : S) : S :=
+  let mid := if P_hi (fast x) ≤ P_lo x then fast x else x
+  base mid
+
+/-- One-step contraction for Pattern-2 (`certifiedPreGuardedStep`): inherits `base`'s exact
+contraction factor `q` and additive floor `E` with ZERO assumptions on `fast`! -/
+public theorem certifiedPreGuardedStep_contraction {S : Type}
+    (P P_lo P_hi : S → Rat) (Pstar q E : Rat)
+    (hLo : ∀ s, P_lo s ≤ P s) (hHi : ∀ s, P s ≤ P_hi s)
+    (hq0 : 0 ≤ q)
+    (base fast : S → S)
+    (hBase : ∀ s, P (base s) - Pstar ≤ q * (P s - Pstar) + E)
+    (x : S) :
+    P (certifiedPreGuardedStep P_lo P_hi base fast x) - Pstar ≤
+      q * (P x - Pstar) + E := by
+  unfold certifiedPreGuardedStep
+  dsimp only
+  have hmid : P (if P_hi (fast x) ≤ P_lo x then fast x else x) ≤ P x := by
+    split
+    · rename_i hle
+      exact Rat.le_trans (hHi (fast x)) (Rat.le_trans hle (hLo x))
+    · exact Rat.le_refl
+  have hb := hBase (if P_hi (fast x) ≤ P_lo x then fast x else x)
+  have hm := Rat.mul_le_mul_of_nonneg_left
+    (by grind : P (if P_hi (fast x) ≤ P_lo x then fast x else x) - Pstar ≤ P x - Pstar) hq0
+  grind
+
+/-- Multi-cycle contractive-with-floor trajectory bound for Pattern-2
+(`certifiedPreGuardedStep`). -/
+public theorem certifiedPreGuarded_contractive_floor {S : Type}
+    (P P_lo P_hi : S → Rat) (Pstar q E : Rat)
+    (hLo : ∀ s, P_lo s ≤ P s) (hHi : ∀ s, P s ≤ P_hi s)
+    (hq0 : 0 ≤ q) (hq1 : q < 1) (hE : 0 ≤ E)
+    (base fast : S → S)
+    (hBase : ∀ s, P (base s) - Pstar ≤ q * (P s - Pstar) + E)
+    (x0 : S) :
+    let step := certifiedPreGuardedStep P_lo P_hi base fast
+    let orbit : Nat → S := fun k => Nat.rec x0 (fun _ s => step s) k
+    ∀ C : Nat, P (orbit C) - Pstar ≤ ratPow q C * (P x0 - Pstar) + E / (1 - q) := by
+  intro step orbit C
+  exact contractive_floor_le (fun k => P (orbit k) - Pstar) hq0 hq1 hE
+    (fun k => certifiedPreGuardedStep_contraction P P_lo P_hi Pstar q E hLo hHi hq0 base fast
+      hBase (orbit k)) C
 
 end
 
