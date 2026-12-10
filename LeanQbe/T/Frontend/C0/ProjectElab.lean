@@ -272,6 +272,342 @@ theorem c0_wf_of_denote {as rs : List Ty} {f : Func as rs} (tf : TFlat rs)
   exact denote_wf tf
     ((ctxRel_pushTup xs₁ xs₂ (.nil (G := []))).mono fun _ hp => by simpa using hp) .nil
 
+end
+
+@[expose] public section
+
+/-- First-order `TFlat` denotation into `Func as rs` (`0` continuation lambdas in LCNF,
+definitionally equal by kernel `rfl` to the direct PHOAS function body). -/
+def c0_denote_func (as : List Ty) {rs : List Ty} (tf : TFlat rs) : Func as rs :=
+  fun V L xs => denote V L tf (pushTup xs []) []
+
+/-! ### Compact ASCII-64 Structural `TFlat` Decoder (`1` Literal Node in `.olean.private`/LCNF) -/
+
+namespace C0TFlatCodec
+
+def readVarNatAux : Nat → Nat → Nat → List Char → Nat × List Char
+  | 0, acc, _, cs => (acc, cs)
+  | _ + 1, acc, _, [] => (acc, [])
+  | k + 1, acc, mult, c :: cs =>
+    let b := c.toNat - 48
+    let acc' := acc + (b % 32) * mult
+    if b < 32 then (acc', cs)
+    else readVarNatAux k acc' (mult * 32) cs
+
+def readNat (cs : List Char) : Nat × List Char :=
+  readVarNatAux 28 0 1 cs
+
+def takeChars : Nat → List Char → List Char → List Char × List Char
+  | 0, acc, cs => (acc.reverse, cs)
+  | _ + 1, acc, [] => (acc.reverse, [])
+  | k + 1, acc, c :: cs => takeChars k (c :: acc) cs
+
+def readSym (cs : List Char) : String × List Char :=
+  let (len, cs1) := readNat cs
+  let (chars, cs2) := takeChars len [] cs1
+  (String.ofList chars, cs2)
+
+def readFmt (cs : List Char) : Fmt × List Char :=
+  let (tag, cs1) := readNat cs
+  let f := match tag with | 0 => .h | 1 => .s | 2 => .d | _ => .q
+  (f, cs1)
+
+def readTyAux : Nat → List Char → Ty × List Char
+  | 0, cs => (.bool, cs)
+  | fuel + 1, cs =>
+    let (tag, cs1) := readNat cs
+    match tag with
+    | 0 => (.bool, cs1)
+    | 1 => (i8, cs1)
+    | 2 => (i16, cs1)
+    | 3 => (i32, cs1)
+    | 4 => (i64, cs1)
+    | 5 => let (w, cs2) := readNat cs1; (.bits w, cs2)
+    | 6 => let (f, cs2) := readFmt cs1; (.float f, cs2)
+    | _ =>
+      let (a, cs2) := readTyAux fuel cs1
+      let (b, cs3) := readTyAux fuel cs2
+      (.pair a b, cs3)
+
+def readTy (cs : List Char) : Ty × List Char :=
+  readTyAux 16 cs
+
+def readTyListAux : Nat → List Ty → List Char → List Ty × List Char
+  | 0, acc, cs => (acc.reverse, cs)
+  | k + 1, acc, cs =>
+    let (t, cs1) := readTy cs
+    readTyListAux k (t :: acc) cs1
+
+def readTyList (cs : List Char) : List Ty × List Char :=
+  let (n, cs1) := readNat cs
+  readTyListAux n [] cs1
+
+def readGroupSigAux : Nat → List (List Ty) → List Char → List (List Ty) × List Char
+  | 0, acc, cs => (acc.reverse, cs)
+  | k + 1, acc, cs =>
+    let (ts, cs1) := readTyList cs
+    readGroupSigAux k (ts :: acc) cs1
+
+def readGroupSig (cs : List Char) : List (List Ty) × List Char :=
+  let (n, cs1) := readNat cs
+  readGroupSigAux n [] cs1
+
+def readVal : (t : Ty) → List Char → Val t × List Char
+  | .bool, cs => let (n, cs1) := readNat cs; (n != 0, cs1)
+  | .bits w, cs => let (n, cs1) := readNat cs; (BitVec.ofNat w n, cs1)
+  | .float f, cs => let (n, cs1) := readNat cs; (BitVec.ofNat f.width n, cs1)
+  | .pair a b, cs =>
+    let (va, cs1) := readVal a cs
+    let (vb, cs2) := readVal b cs1
+    ((va, vb), cs2)
+
+def readArg (t : Ty) (cs : List Char) : Arg K t × List Char :=
+  let (tag, cs1) := readNat cs
+  if tag % 2 == 0 then
+    (.var (tag / 2), cs1)
+  else
+    let (v, cs2) := readVal t cs1
+    (.imm v, cs2)
+
+def readArgs : (ts : List Ty) → List Char → Tup (Arg K) ts × List Char
+  | [], cs => ((), cs)
+  | t :: ts, cs =>
+    let (a, cs1) := readArg t cs
+    let (as, cs2) := readArgs ts cs1
+    ((a, as), cs2)
+
+def decodeCmpOp : Nat → CmpOp
+  | 0 => .eq | 1 => .ne | 2 => .ult | 3 => .ule | 4 => .ugt
+  | 5 => .uge | 6 => .slt | 7 => .sle | 8 => .sgt | _ => .sge
+
+def decodeFCmpOp : Nat → FCmpOp
+  | 0 => .eq | 1 => .ne | 2 => .lt | 3 => .le
+  | 4 => .gt | 5 => .ge | 6 => .ord | _ => .uno
+
+def readTy1Op (mk : ∀ t, OpCode [t] [t]) (cs : List Char) :
+    ((ts : List Ty) × Op K ts) × List Char :=
+  let (t, cs1) := readTy cs
+  let (args, cs2) := readArgs [t] cs1
+  (⟨[t], ⟨mk t, args⟩⟩, cs2)
+
+def readTy2Op (mk : ∀ t, OpCode [t, t] [t]) (cs : List Char) :
+    ((ts : List Ty) × Op K ts) × List Char :=
+  let (t, cs1) := readTy cs
+  let (args, cs2) := readArgs [t, t] cs1
+  (⟨[t], ⟨mk t, args⟩⟩, cs2)
+
+def readNat1Op (mk : ∀ n, OpCode [.bits n] [.bits n]) (cs : List Char) :
+    ((ts : List Ty) × Op K ts) × List Char :=
+  let (n, cs1) := readNat cs
+  let (args, cs2) := readArgs [.bits n] cs1
+  (⟨[.bits n], ⟨mk n, args⟩⟩, cs2)
+
+def readNatBinOp (mk : ∀ n, OpCode [.bits n, .bits n] [.bits n]) (cs : List Char) :
+    ((ts : List Ty) × Op K ts) × List Char :=
+  let (n, cs1) := readNat cs
+  let (args, cs2) := readArgs [.bits n, .bits n] cs1
+  (⟨[.bits n], ⟨mk n, args⟩⟩, cs2)
+
+def readNat2Op (mk : ∀ m n, OpCode [.bits m] [.bits n]) (cs : List Char) :
+    ((ts : List Ty) × Op K ts) × List Char :=
+  let (m, cs1) := readNat cs
+  let (n, cs2) := readNat cs1
+  let (args, cs3) := readArgs [.bits m] cs2
+  (⟨[.bits n], ⟨mk m n, args⟩⟩, cs3)
+
+def decodeOp (cs : List Char) : ((ts : List Ty) × Op K ts) × List Char :=
+  let (tag, cs1) := readNat cs
+  match tag with
+  | 0 => readTy1Op .copy cs1
+  | 1 => readTy2Op .add cs1
+  | 2 => readTy2Op .sub cs1
+  | 3 => readTy2Op .mul cs1
+  | 4 => readTy1Op .neg cs1
+  | 5 => readTy2Op .and cs1
+  | 6 => readTy2Op .or cs1
+  | 7 => readTy2Op .xor cs1
+  | 8 => readTy1Op .not cs1
+  | 9 => readTy2Op .shl cs1
+  | 10 => readTy2Op .lshr cs1
+  | 11 => readTy2Op .ashr cs1
+  | 12 => readTy2Op .rotl cs1
+  | 13 => readTy2Op .rotr cs1
+  | 14 => readTy2Op .fadd cs1
+  | 15 => readTy2Op .fsub cs1
+  | 16 => readTy2Op .fmul cs1
+  | 17 => readTy2Op .fdiv cs1
+  | 18 => readTy1Op .fneg cs1
+  | 19 => readNat1Op .clz cs1
+  | 20 => readNat1Op .ctz cs1
+  | 21 => readNat1Op .popcnt cs1
+  | 22 =>
+    let (n, cs2) := readNat cs1
+    let (args, cs3) := readArgs [.bool] cs2
+    (⟨[.bits n], ⟨.ofBool n, args⟩⟩, cs3)
+  | 23 =>
+    let (n, cs2) := readNat cs1
+    let (args, cs3) := readArgs [.bits n, .bits n, .bool] cs2
+    (⟨[.bits n, .bool], ⟨.addc n, args⟩⟩, cs3)
+  | 24 =>
+    let (n, cs2) := readNat cs1
+    let (args, cs3) := readArgs [.bits n, .bits n, .bool] cs2
+    (⟨[.bits n, .bool], ⟨.subb n, args⟩⟩, cs3)
+  | 25 =>
+    let (n, cs2) := readNat cs1
+    let (args, cs3) := readArgs [.bits n, .bits n] cs2
+    (⟨[.bits n, .bits n], ⟨.umulw n, args⟩⟩, cs3)
+  | 26 => readNatBinOp .udiv cs1
+  | 27 => readNatBinOp .sdiv cs1
+  | 28 => readNatBinOp .urem cs1
+  | 29 => readNatBinOp .srem cs1
+  | 30 => readNat2Op .zext cs1
+  | 31 => readNat2Op .sext cs1
+  | 32 => readNat2Op .trunc cs1
+  | 33 =>
+    let (oIdx, cs2) := readNat cs1
+    let (t, cs3) := readTy cs2
+    let (args, cs4) := readArgs [t, t] cs3
+    (⟨[t.mask], ⟨.cmp (decodeCmpOp oIdx) t t.mask rfl, args⟩⟩, cs4)
+  | 34 =>
+    let (oIdx, cs2) := readNat cs1
+    let (t, cs3) := readTy cs2
+    let (args, cs4) := readArgs [t, t] cs3
+    (⟨[t.mask], ⟨.fcmp (decodeFCmpOp oIdx) t t.mask rfl, args⟩⟩, cs4)
+  | 35 =>
+    let (t, cs2) := readTy cs1
+    let (u, cs3) := readTy cs2
+    let (args, cs4) := readArgs [t] cs3
+    if h : t.size = u.size then
+      (⟨[u], ⟨.bitcast t u h, args⟩⟩, cs4)
+    else
+      (⟨[], ⟨.prefetch .t0, (.imm 0#64, ())⟩⟩, cs4)
+  | 36 =>
+    let (f, cs2) := readFmt cs1
+    let (n, cs3) := readNat cs2
+    let (args, cs4) := readArgs [.float f] cs3
+    (⟨[.bits n], ⟨.fptoui f n, args⟩⟩, cs4)
+  | 37 =>
+    let (f, cs2) := readFmt cs1
+    let (n, cs3) := readNat cs2
+    let (args, cs4) := readArgs [.float f] cs3
+    (⟨[.bits n], ⟨.fptosi f n, args⟩⟩, cs4)
+  | 38 =>
+    let (n, cs2) := readNat cs1
+    let (f, cs3) := readFmt cs2
+    let (args, cs4) := readArgs [.bits n] cs3
+    (⟨[.float f], ⟨.uitofp n f, args⟩⟩, cs4)
+  | 39 =>
+    let (n, cs2) := readNat cs1
+    let (f, cs3) := readFmt cs2
+    let (args, cs4) := readArgs [.bits n] cs3
+    (⟨[.float f], ⟨.sitofp n f, args⟩⟩, cs4)
+  | _ =>
+    let (hIdx, cs2) := readNat cs1
+    let (args, cs3) := readArgs [i64] cs2
+    (⟨[], ⟨.prefetch (if hIdx == 0 then .t0 else .t1), args⟩⟩, cs3)
+
+inductive FlatStep : Type
+  | let_ {ts : List Ty} (op : Op K ts)
+  | load (t : Ty) (a : Arg K i64)
+  | store (t : Ty) (v : Arg K t) (a : Arg K i64)
+  | call (f : Sym) (as bs : List Ty) (args : Tup (Arg K) as)
+
+def FlatStep.apply {rs : List Ty} (k : TFlat rs) : FlatStep → TFlat rs
+  | .let_ op => .let_ op k
+  | .load t a => .load t a k
+  | .store _ v a => .store v a k
+  | .call f _ bs args => .call f bs args k
+
+def decodeStep (cs : List Char) : FlatStep × List Char :=
+  let (tag, cs1) := readNat cs
+  match tag with
+  | 0 =>
+    let (⟨_, op⟩, cs2) := decodeOp cs1
+    (.let_ op, cs2)
+  | 1 =>
+    let (t, cs2) := readTy cs1
+    let (a, cs3) := readArg i64 cs2
+    (.load t a, cs3)
+  | 2 =>
+    let (t, cs2) := readTy cs1
+    let (v, cs3) := readArg t cs2
+    let (a, cs4) := readArg i64 cs3
+    (.store t v a, cs4)
+  | _ =>
+    let (f, cs2) := readSym cs1
+    let (as, cs3) := readTyList cs2
+    let (bs, cs4) := readTyList cs3
+    let (args, cs5) := readArgs as cs4
+    (.call f as bs args, cs5)
+
+def decodeSteps : Nat → List FlatStep → List Char → List FlatStep × List Char
+  | 0, acc, cs => (acc, cs)
+  | k + 1, acc, cs =>
+    let (st, cs1) := decodeStep cs
+    decodeSteps k (st :: acc) cs1
+
+def decodeBlocks {rs : List Ty} (dec : List Char → TFlat rs × List Char) :
+    (s : List (List Ty)) → List Char → TBlocks rs s × List Char
+  | [], cIn => (.nil, cIn)
+  | ts :: rest, cIn =>
+    let (b, c1) := dec cIn
+    let (bs, c2) := decodeBlocks dec rest c1
+    (.cons (ts := ts) b bs, c2)
+
+def decodeTFlat : Nat → (rs : List Ty) → List Char → TFlat rs × List Char
+  | 0, _, cs => (.hlt, cs)
+  | fuel + 1, rs, cs =>
+    let (nSteps, cs1) := readNat cs
+    let (revSteps, cs2) := decodeSteps nSteps [] cs1
+    let (termTag, cs3) := readNat cs2
+    let (term, csEnd) : TFlat rs × List Char :=
+      match termTag with
+      | 0 =>
+        let (vs, cs4) := readArgs rs cs3
+        (.ret vs, cs4)
+      | 1 =>
+        let (ts, cs4) := readTyList cs3
+        let (j, cs5) := readNat cs4
+        let (args, cs6) := readArgs ts cs5
+        (.jump (ts := ts) j args, cs6)
+      | 2 =>
+        let (f, cs4) := readSym cs3
+        let (as, cs5) := readTyList cs4
+        let (args, cs6) := readArgs as cs5
+        (.exit f (as := as) args, cs6)
+      | 3 => (.hlt, cs3)
+      | 4 =>
+        let (cond, cs4) := readArg .bool cs3
+        let (tBranch, cs5) := decodeTFlat fuel rs cs4
+        let (eBranch, cs6) := decodeTFlat fuel rs cs5
+        (.jnz cond tBranch eBranch, cs6)
+      | _ =>
+        let (sig, cs4) := readGroupSig cs3
+        let (bodies, cs5) := decodeBlocks (decodeTFlat fuel rs) sig cs4
+        let (k, cs6) := decodeTFlat fuel rs cs5
+        (.group (sig := sig) bodies k, cs6)
+    (revSteps.foldl FlatStep.apply term, csEnd)
+
+end C0TFlatCodec
+
+/-- Decode a compact ASCII-64 `TFlat rs` literal in `O(|s|)` tail-recursive steps (`<= std3`). -/
+def c0_decode_tflat (rs : List Ty) (fuel : Nat) (s : String) : TFlat rs :=
+  (C0TFlatCodec.decodeTFlat fuel rs s.toList).1
+
+end
+
+public section
+
+/-- Immediate `O(1)` `Func.Wf` proof for `c0_denote_func as tf` (`0` kernel `denote` unfolding). -/
+theorem c0_wf_denote_func (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+    Func.Wf (c0_denote_func as tf) :=
+  c0_wf_of_denote tf rfl
+
+/-- `O(1)` `Func.Wf` proof for a compact-decoded `c0_denote_func` definition. -/
+theorem c0_wf_decode_func (as rs : List Ty) (fuel : Nat) (s : String) :
+    Func.Wf (c0_denote_func as (c0_decode_tflat rs fuel s)) :=
+  c0_wf_denote_func as (c0_decode_tflat rs fuel s)
+
 /-- A closed function equal to the denotation of its own `toTFlat` reification is well-formed. -/
 theorem c0_wf_of_reify {as rs : List Ty} {f : Func as rs}
     (h : f = fun V L xs => denote V L (toTFlat (f K KL (Tup.levels as 0)) as.length 0)
@@ -363,7 +699,7 @@ private def flatArgsToTupExpr (c : FastTFlatCtx) (ts : List Ty) (args : List LAr
   if ts.length != args.length then throw "lFnToTFlatExpr: arity mismatch"
   let tys := ts.map tyToExpr
   let vals ← (ts.zip args).mapM fun (t, a) => flatArgToExpr c t a
-  pure (mkTupElems tyConst argKApp tys vals)
+  pure (mkTupElemsFast tyConst argKApp tys vals)
 
 private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Lean.Expr) :
     LExpr → Except String Lean.Expr
@@ -418,28 +754,214 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
     pure <| mkApp (Lean.mkConst ``LeanQbe.T.TFlat.hlt) rsE
   | .group blocks k => do
     let c' := blocks.foldl (fun acc (lid, ps, _) => acc.pushLbl lid (ps.map (·.ty))) c
-    let sigList := blocks.map fun (_, ps, _) => listLit tyConst (ps.map fun v => tyToExpr v.ty)
-    let sigE := listLit listTyConst sigList
-    let bodiesE ← mkTBlocksExpr c' rs rsE blocks
+    let blockSpecs := blocks.map fun b@(_, ps, _) =>
+      (b, listLit tyConst (ps.map fun v => tyToExpr v.ty))
+    let (sigE, bodiesE) ← mkTBlocksExpr c' rs rsE blockSpecs
     let kE ← lExprToTFlatExpr c' rs rsE k
     pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.group) rsE sigE bodiesE kE
 where
   mkTBlocksExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Lean.Expr) :
-      List (Nat × List LVar × LExpr) → Except String Lean.Expr
-    | [] => pure <| mkApp (Lean.mkConst ``LeanQbe.T.TBlocks.nil) rsE
-    | (_, ps, body) :: rest => do
-      let tsE := listLit tyConst (ps.map fun v => tyToExpr v.ty)
-      let restSigE := listLit listTyConst
-        (rest.map fun (_, rps, _) => listLit tyConst (rps.map fun v => tyToExpr v.ty))
+      List ((Nat × List LVar × LExpr) × Lean.Expr) → Except String (Lean.Expr × Lean.Expr)
+    | [] =>
+      pure (mkApp (Lean.mkConst ``List.nil [.zero]) listTyConst,
+        mkApp (Lean.mkConst ``LeanQbe.T.TBlocks.nil) rsE)
+    | ((_, ps, body), tsE) :: rest => do
       let bE ← lExprToTFlatExpr (c.pushVars ps) rs rsE body
-      let bsE ← mkTBlocksExpr c rs rsE rest
-      pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TBlocks.cons) #[rsE, tsE, restSigE, bE, bsE]
+      let (restSigE, bsE) ← mkTBlocksExpr c rs rsE rest
+      let fullSigE := mkApp3 (Lean.mkConst ``List.cons [.zero]) listTyConst tsE restSigE
+      let consE := mkAppN (Lean.mkConst ``LeanQbe.T.TBlocks.cons) #[rsE, tsE, restSigE, bE, bsE]
+      pure (fullSigE, consE)
+
+/-- Build `(asExpr, rsExpr)` (`List Ty` literals) directly from lowered `LFn`. -/
+def lFnSigExprs (lfn : LFn) : Lean.Expr × Lean.Expr :=
+  (listLit tyConst (lfn.params.map fun v => tyToExpr v.ty),
+    listLit tyConst (lfn.rs.map tyToExpr))
 
 /-- Build a `Lean.Expr` of type `TFlat lfn.rs` directly from lowered `LFn` in `O(|lfn|)`. -/
 def lFnToTFlatExpr (lfn : LFn) : Except String Lean.Expr :=
   let c0 := ({} : FastTFlatCtx).pushVars lfn.params
   let rsE := listLit tyConst (lfn.rs.map tyToExpr)
   lExprToTFlatExpr c0 lfn.rs rsE lfn.body
+
+/-! ### Meta Encoder for `c0_decode_tflat` (`LFn → (fuel : Nat) × (blob : String)`) -/
+
+private partial def pushNat (buf : String) (n : Nat) : String :=
+  let lo := n % 32
+  let hi := n / 32
+  if hi == 0 then
+    buf.push (Char.ofNat (48 + lo))
+  else
+    pushNat (buf.push (Char.ofNat (48 + 32 + lo))) hi
+
+private def pushSym (buf : String) (s : String) : String :=
+  pushNat buf s.toList.length ++ s
+
+private def pushFmt (buf : String) : Fmt → String
+  | .h => pushNat buf 0 | .s => pushNat buf 1 | .d => pushNat buf 2 | .q => pushNat buf 3
+
+private partial def pushTy (buf : String) : Ty → String
+  | .bool => pushNat buf 0
+  | .bits 8 => pushNat buf 1
+  | .bits 16 => pushNat buf 2
+  | .bits 32 => pushNat buf 3
+  | .bits 64 => pushNat buf 4
+  | .bits w => pushNat (pushNat buf 5) w
+  | .float f => pushFmt (pushNat buf 6) f
+  | .pair a b => pushTy (pushTy (pushNat buf 7) a) b
+
+private def pushTyList (buf : String) (ts : List Ty) : String :=
+  ts.foldl pushTy (pushNat buf ts.length)
+
+private def pushVal (buf : String) : (t : Ty) → Val t → String
+  | .bool, b => pushNat buf (if b then 1 else 0)
+  | .bits _, v => pushNat buf v.toNat
+  | .float _, v => pushNat buf v.toNat
+  | .pair a b, (va, vb) => pushVal (pushVal buf a va) b vb
+
+private def pushArg (c : FastTFlatCtx) (buf : String) (t : Ty) : LArg → Except String String
+  | .var id t' => do
+    if t' != t then throw s!"encodeLFnTFlat: var {id} type mismatch"
+    let some (lvl, tv) := c.vars.get? id | throw s!"encodeLFnTFlat: unbound var {id}"
+    if tv != t then throw s!"encodeLFnTFlat: var {id} scope type mismatch"
+    pure (pushNat buf ((c.vdepth - 1 - lvl) * 2))
+  | .imm t' v =>
+    if h : t' = t then
+      pure (pushVal (pushNat buf 1) t (h ▸ v))
+    else throw "encodeLFnTFlat: imm type mismatch"
+
+private def pushArgs (c : FastTFlatCtx) (buf : String) (ts : List Ty) (args : List LArg) :
+    Except String String := do
+  if ts.length != args.length then throw "encodeLFnTFlat: arity mismatch"
+  (ts.zip args).foldlM (fun b (t, a) => pushArg c b t a) buf
+
+private def encodeCmpOpIdx : CmpOp → Nat
+  | .eq => 0 | .ne => 1 | .ult => 2 | .ule => 3 | .ugt => 4
+  | .uge => 5 | .slt => 6 | .sle => 7 | .sgt => 8 | .sge => 9
+
+private def encodeFCmpOpIdx : FCmpOp → Nat
+  | .eq => 0 | .ne => 1 | .lt => 2 | .le => 3
+  | .gt => 4 | .ge => 5 | .ord => 6 | .uno => 7
+
+private def pushOpCode {sig rs : List Ty} (buf : String) : OpCode sig rs → Except String String
+  | .copy t => pure (pushTy (pushNat buf 0) t)
+  | .add t => pure (pushTy (pushNat buf 1) t)
+  | .sub t => pure (pushTy (pushNat buf 2) t)
+  | .mul t => pure (pushTy (pushNat buf 3) t)
+  | .neg t => pure (pushTy (pushNat buf 4) t)
+  | .and t => pure (pushTy (pushNat buf 5) t)
+  | .or t => pure (pushTy (pushNat buf 6) t)
+  | .xor t => pure (pushTy (pushNat buf 7) t)
+  | .not t => pure (pushTy (pushNat buf 8) t)
+  | .shl t => pure (pushTy (pushNat buf 9) t)
+  | .lshr t => pure (pushTy (pushNat buf 10) t)
+  | .ashr t => pure (pushTy (pushNat buf 11) t)
+  | .rotl t => pure (pushTy (pushNat buf 12) t)
+  | .rotr t => pure (pushTy (pushNat buf 13) t)
+  | .fadd t => pure (pushTy (pushNat buf 14) t)
+  | .fsub t => pure (pushTy (pushNat buf 15) t)
+  | .fmul t => pure (pushTy (pushNat buf 16) t)
+  | .fdiv t => pure (pushTy (pushNat buf 17) t)
+  | .fneg t => pure (pushTy (pushNat buf 18) t)
+  | .clz n => pure (pushNat (pushNat buf 19) n)
+  | .ctz n => pure (pushNat (pushNat buf 20) n)
+  | .popcnt n => pure (pushNat (pushNat buf 21) n)
+  | .ofBool n => pure (pushNat (pushNat buf 22) n)
+  | .addc n => pure (pushNat (pushNat buf 23) n)
+  | .subb n => pure (pushNat (pushNat buf 24) n)
+  | .umulw n => pure (pushNat (pushNat buf 25) n)
+  | .udiv n => pure (pushNat (pushNat buf 26) n)
+  | .sdiv n => pure (pushNat (pushNat buf 27) n)
+  | .urem n => pure (pushNat (pushNat buf 28) n)
+  | .srem n => pure (pushNat (pushNat buf 29) n)
+  | .zext m n => pure (pushNat (pushNat (pushNat buf 30) m) n)
+  | .sext m n => pure (pushNat (pushNat (pushNat buf 31) m) n)
+  | .trunc m n => pure (pushNat (pushNat (pushNat buf 32) m) n)
+  | .cmp o t m _ =>
+    if m == t.mask then
+      pure (pushTy (pushNat (pushNat buf 33) (encodeCmpOpIdx o)) t)
+    else throw "encodeLFnTFlat: non-canonical cmp mask"
+  | .fcmp o t m _ =>
+    if m == t.mask then
+      pure (pushTy (pushNat (pushNat buf 34) (encodeFCmpOpIdx o)) t)
+    else throw "encodeLFnTFlat: non-canonical fcmp mask"
+  | .bitcast t u _ => pure (pushTy (pushTy (pushNat buf 35) t) u)
+  | .fptoui f n => pure (pushNat (pushFmt (pushNat buf 36) f) n)
+  | .fptosi f n => pure (pushNat (pushFmt (pushNat buf 37) f) n)
+  | .uitofp n f => pure (pushFmt (pushNat (pushNat buf 38) n) f)
+  | .sitofp n f => pure (pushFmt (pushNat (pushNat buf 39) n) f)
+  | .prefetch .t0 => pure (pushNat (pushNat buf 40) 0)
+  | .prefetch .t1 => pure (pushNat (pushNat buf 40) 1)
+  | _ => throw "encodeLFnTFlat: unsupported OpCode"
+
+private partial def countLinearSteps (acc : Nat) : LExpr → Nat
+  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k | .call _ _ _ _ _ k =>
+    countLinearSteps (acc + 1) k
+  | _ => acc
+
+private partial def encodeLinearSteps (c : FastTFlatCtx) (buf : String) :
+    LExpr → Except String (FastTFlatCtx × String × LExpr)
+  | .let_ op binders k => do
+    let b1 ← pushOpCode (pushNat buf 0) op.code
+    let b2 ← pushArgs c b1 op.sig op.args
+    encodeLinearSteps (c.pushVars binders) b2 k
+  | .load t addr binder k => do
+    let b1 ← pushArg c (pushTy (pushNat buf 1) t) i64 addr
+    encodeLinearSteps (c.pushVar binder) b1 k
+  | .store t val addr k => do
+    let b1 ← pushArg c (pushTy (pushNat buf 2) t) t val
+    let b2 ← pushArg c b1 i64 addr
+    encodeLinearSteps c b2 k
+  | .call f as bs args binders k => do
+    let b1 := pushTyList (pushTyList (pushSym (pushNat buf 3) f) as) bs
+    let b2 ← pushArgs c b1 as args
+    encodeLinearSteps (c.pushVars binders) b2 k
+  | term => pure (c, buf, term)
+
+private partial def encodeBlock (c : FastTFlatCtx) (rs : List Ty) (buf : String) (e : LExpr) :
+    Except String (Nat × String) := do
+  let nSteps := countLinearSteps 0 e
+  let (cTerm, buf1, term) ← encodeLinearSteps c (pushNat buf nSteps) e
+  match term with
+  | .ret rs' args =>
+    if rs' != rs then throw "encodeLFnTFlat: return sig mismatch"
+    let buf2 ← pushArgs cTerm (pushNat buf1 0) rs args
+    pure (1, buf2)
+  | .jump lid ts args =>
+    let some (lvl, ts') := cTerm.lbls.get? lid | throw s!"encodeLFnTFlat: unbound label {lid}"
+    if ts' != ts then throw s!"encodeLFnTFlat: label {lid} sig mismatch"
+    let b2 := pushNat (pushTyList (pushNat buf1 1) ts) (cTerm.ldepth - 1 - lvl)
+    let b3 ← pushArgs cTerm b2 ts args
+    pure (1, b3)
+  | .exit f as args =>
+    let b2 := pushTyList (pushSym (pushNat buf1 2) f) as
+    let b3 ← pushArgs cTerm b2 as args
+    pure (1, b3)
+  | .hlt =>
+    pure (1, pushNat buf1 3)
+  | .jnz cond tBranch eBranch =>
+    let b2 ← pushArg cTerm (pushNat buf1 4) .bool cond
+    let (ft, b3) ← encodeBlock cTerm rs b2 tBranch
+    let (fe, b4) ← encodeBlock cTerm rs b3 eBranch
+    pure (Nat.max ft fe + 1, b4)
+  | .group blocks k =>
+    let c' := blocks.foldl (fun acc (lid, ps, _) => acc.pushLbl lid (ps.map (·.ty))) cTerm
+    let b2 := blocks.foldl
+      (fun acc (_, ps, _) => pushTyList acc (ps.map (·.ty)))
+      (pushNat (pushNat buf1 5) blocks.length)
+    let mut curBuf := b2
+    let mut maxSub := 0
+    for (_, ps, body) in blocks do
+      let (fb, bNext) ← encodeBlock (c'.pushVars ps) rs curBuf body
+      maxSub := Nat.max maxSub fb
+      curBuf := bNext
+    let (fk, bEnd) ← encodeBlock c' rs curBuf k
+    pure (Nat.max maxSub fk + 1, bEnd)
+  | _ => throw "encodeLFnTFlat: unexpected non-terminator"
+
+/-- Encode lowered `LFn` into `(fuel, ascii64Blob)` for `c0_decode_tflat`. -/
+def encodeLFnTFlat (lfn : LFn) : Except String (Nat × String) :=
+  let c0 := ({} : FastTFlatCtx).pushVars lfn.params
+  encodeBlock c0 lfn.rs "" lfn.body
 
 private partial def extractFnListConsts (e : Lean.Expr) (acc : Array Name := #[]) :
     Except String (Array Name) :=
@@ -484,7 +1006,8 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
   let pfxFnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
   let env ← getEnv
   if !env.contains fnsDefName then
-    liftCoreM <| addExposedDecl fnsDefName fnsTy (Lean.mkConst pfxFnsName) (forceExpose := true)
+    let (fnsTyS, fnsValS) ← c0ShareCommon (fnsTy, Lean.mkConst pfxFnsName)
+    liftCoreM <| addExposedDecl fnsDefName fnsTyS fnsValS (forceExpose := true)
   let env ← getEnv
   let some pfxInfo := env.find? pfxFnsName
     | throwError "{tag}: missing `{pfxFnsName}`"
@@ -514,6 +1037,7 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
           mkAppN (Lean.mkConst ``c0_wf_of_denote) #[asE, rsE, bodyC, tfExpr, reflPf]
         | none =>
           mkApp4 (Lean.mkConst wfOfReifyName) asE rsE bodyC reflPf
+      let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
       withCurrHeartbeats do
         addDecl <| .thmDecl {
           name := wfName, levelParams := [], type := wfTy, value := wfVal
@@ -525,6 +1049,7 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
       let bodyTy := Lean.mkApp (Lean.mkConst ``Fn.Wf) f
       mkForallFVars #[f] (← mkArrow memTy bodyTy)
     let (_, fnsWfVal) := buildFnsWfTree fnType fnsTy wfEntries 0 wfEntries.size
+    let (fnsWfTy, fnsWfVal) ← c0ShareCommon (fnsWfTy, fnsWfVal)
     withCurrHeartbeats do
       addDecl <| .thmDecl {
         name := ns ++ `fns_wf, levelParams := [], type := fnsWfTy, value := fnsWfVal
