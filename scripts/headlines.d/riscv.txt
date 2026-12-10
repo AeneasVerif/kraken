@@ -5,7 +5,6 @@
 # so their in-file `#guard_msgs in #print axioms` checks are their std3 audit and they are not listed here.
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xQuartz_sound_of_kraken_eventually
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xSilicon_sound_of_kraken_eventually
-LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xSilicon_kraken_of_cert
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.CoreRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.bao1xCore_sound_of_kraken_eventually
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.CoreRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.bao1xVexCore_sound_of_kraken_eventually
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.CoreRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.coreBusStep_refines_kraken_step

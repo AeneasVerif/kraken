@@ -872,7 +872,8 @@ theorem callFn_reg_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPo
         LExpr.wp Γ QT XT ek (ρ.set n ret rv) J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold callFn at hrun
-  have hnot : ¬ (args.length > regArgs + rtExtraSlots) := by unfold rtExtraSlots; omega
+  have hnot : ¬ (args.length > regArgs + rtMaxExtraSlots) := by
+    unfold rtMaxExtraSlots rtExtraSlots rtHiExtraSlots; omega
   rw [ite_eq_right hnot] at hrun
   have hdrop : args.drop regArgs = [] := List.drop_eq_nil_of_le hlen
   have htake : args.take regArgs = args := List.take_of_length_le hlen

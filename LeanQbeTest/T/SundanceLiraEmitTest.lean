@@ -108,9 +108,88 @@ private def asanDriverMainC : String := "
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include \"sundance_solver_c0.h\"
 
+static uint32_t rd32(const uint8_t *p, size_t off) {
+  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) |
+         ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
+}
+
+static int run_r66_bounds(void) {
+  size_t psz = 4u * 1024u * 1024u;
+  uint8_t *pool = (uint8_t *)calloc(1, psz);
+  if (!pool) return 2;
+  /* P1-1: >= 65 shared/vmap vars hitting a 2-edge ORD1 conflict */
+  uint64_t ctx = sundance_lira_ctx_new(
+    (uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 1024u, 10000u);
+  if (ctx == 0ULL) { free(pool); return 3; }
+  for (uint32_t i = 0u; i < 72u; i++) {
+    uint32_t v = sundance_lira_add_var(ctx, 1u, 100u + i, 0u);
+    if (v != i) { free(pool); return 4; }
+    if (i >= 2u) sundance_lira_mark_var_vmap(ctx, v);
+  }
+  uint32_t vs0[2] = {0u, 1u}; int64_t cs0[2] = {1, -1};
+  uint32_t vs1[2] = {1u, 0u}; int64_t cs1[2] = {1, -1};
+  uint32_t h0 = sundance_lira_add_hyp_i64(ctx, 0u, 1ULL,
+    (uint64_t)(uintptr_t)vs0, (uint64_t)(uintptr_t)cs0, 2u);
+  uint32_t h1 = sundance_lira_add_hyp_i64(ctx, 0u, 0ULL,
+    (uint64_t)(uintptr_t)vs1, (uint64_t)(uintptr_t)cs1, 2u);
+  sundance_lira_set_hyp_meta(ctx, h0, 1, 500u);
+  sundance_lira_set_hyp_meta(ctx, h1, 2, 501u);
+  sundance_lira_assert_hyp(ctx, h0);
+  sundance_lira_assert_hyp(ctx, h1);
+  if (sundance_lira_check_lra(ctx) != 20ULL) { free(pool); return 5; }
+  uint8_t wbuf[8192];
+  uint64_t wlen = sundance_lira_emit_witness(ctx, (uint64_t)(uintptr_t)wbuf, sizeof(wbuf), 1u);
+  if (wlen < 40ULL || rd32(wbuf, 0) != 1u ||
+      rd32(wbuf, 24) != 0x3144524Fu || rd32(wbuf, 28) != 72u) {
+    free(pool); return 6;
+  }
+  /* P2-1: 64-entry conflict (== cap_conf) with cap_hyps == 128 must fail closed */
+  memset(pool, 0, psz);
+  ctx = sundance_lira_ctx_new((uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 1024u, 20000u);
+  if (ctx == 0ULL) { free(pool); return 7; }
+  for (uint32_t i = 0u; i < 64u; i++) {
+    if (sundance_lira_add_var(ctx, 1u, 10u + i, 0u) != i) { free(pool); return 8; }
+  }
+  for (uint32_t i = 0u; i < 64u; i++) {
+    uint32_t vs[2] = {i, (i + 1u) & 63u};
+    int64_t cs[2] = {1, -1};
+    uint64_t c0 = (i == 63u) ? 1ULL : 0ULL;
+    uint32_t h = sundance_lira_add_hyp_i64(ctx, 0u, c0,
+      (uint64_t)(uintptr_t)vs, (uint64_t)(uintptr_t)cs, 2u);
+    sundance_lira_set_hyp_meta(ctx, h, (int32_t)(i + 1u), 300u + i);
+    sundance_lira_assert_hyp(ctx, h);
+  }
+  uint32_t vst[1] = {0u}; int64_t cst[1] = {1};
+  uint32_t ht = sundance_lira_add_hyp_i64(ctx, 0u, 0ULL,
+    (uint64_t)(uintptr_t)vst, (uint64_t)(uintptr_t)cst, 1u);
+  sundance_lira_set_hyp_meta(ctx, ht, 65, 400u);
+  if (sundance_lira_check_lra(ctx) != 20ULL) { free(pool); return 9; }
+  if (sundance_lira_subst_conf_taut(ctx, ht) != 0u) { free(pool); return 10; }
+  /* P2-2: u32-wrapping cl_len sum in sundance_lira_close_cpcp_lrat fails closed */
+  memset(pool, 0, psz);
+  uint64_t heap = c0_heap_init((uint64_t)(uintptr_t)pool, (uint64_t)psz);
+  if (heap == 0ULL) { free(pool); return 11; }
+  uint32_t cl_off[2] = {0u, 0u}, cl_len[2] = {0x80000000u, 0x80000000u};
+  struct {
+    const uint32_t *a, *b, *c; const int32_t *d; const uint32_t *e; const uint8_t *f;
+    uint32_t g, h, i, j, k, l;
+  } req;
+  memset(&req, 0, sizeof(req));
+  req.b = cl_off; req.c = cl_len; req.h = 2u; req.i = 2u;
+  uint8_t obuf[128];
+  if (sundance_lira_close_cpcp_lrat(heap, (uint64_t)(uintptr_t)&req,
+        (uint64_t)(uintptr_t)obuf, sizeof(obuf)) != 0ULL) {
+    free(pool); return 12;
+  }
+  free(pool);
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 2 && strcmp(argv[1], \"--r66-bounds\") == 0) return run_r66_bounds();
   if (argc != 4) return 2;
   FILE *fi = fopen(argv[1], \"rb\");
   if (!fi) return 2;
@@ -154,12 +233,16 @@ int main(int argc, char **argv) {
     IO.FS.writeFile mFile asanDriverMainC
     let cc ← IO.Process.output
       { cmd := "/usr/bin/gcc"
-      , args := #["-std=c99", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                  "-Wno-unused-function", "-Wno-unused-label", "-Wno-unused-but-set-variable",
-                  "-I", dir.toString, "-I", "LeanQbe/T/Runtime",
+      , args := #["-std=c99", "-O1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                  "-fno-sanitize-recover=all", "-Wno-unused-function", "-Wno-unused-label",
+                  "-Wno-unused-but-set-variable", "-I", dir.toString, "-I", "LeanQbe/T/Runtime",
                   cFile.toString, mFile.toString, "-o", binFile.toString] }
     if cc.exitCode != 0 then
       throw (IO.userError s!"gcc ASan compile failed:\n{cc.stderr}")
+    let pBounds ← IO.Process.output { cmd := binFile.toString, args := #["--r66-bounds"] }
+    if pBounds.exitCode != 0 then
+      throw (IO.userError
+        s!"r66-bounds ASan test failed (rc={pBounds.exitCode}): {pBounds.stdout} {pBounds.stderr}")
 
     let fm := FlatModule.ofModule sundanceSolverMod
     let abi : NativeAbi :=
@@ -230,6 +313,34 @@ int main(int argc, char **argv) {
       ("(set-logic QF_AUFLIA)\n(declare-const a (Array Int Int)) (declare-const i Int)\n" ++
        "(assert (and true (not false) (= i i) (< 0 1) (distinct (select (store a i 5) i) 5)))\n" ++
        "(check-sat)\n") 5
+
+    --    (f) Audit R66 `P1-1`: `>= 65` cancelled/vmap vars hitting a 2-edge `ORD1` conflict!
+    let mkOrd1Shared72 (logic : String) (withUf : Bool) : String := Id.run do
+      let mut s := s!"(set-logic {logic})\n"
+      if withUf then s := s ++ "(declare-fun g (Int) Int)\n"
+      s := s ++ "(declare-const x Int) (declare-const y Int)\n"
+      for i in [:70] do s := s ++ s!"(declare-const z{i} Int)\n"
+      s := s ++ "(assert (<= (+ (- x y)"
+      for i in [:70] do s := s ++ s!" (- z{i} z{i})"
+      s := s ++ ") (- 1)))\n(assert (<= (- y x) 0))\n"
+      if withUf then s := s ++ "(assert (= (g x) (g x)))\n"
+      return s ++ "(check-sat)\n"
+    let checkOrd1Vmap72 (label smt2 : String) : IO Unit := do
+      let sund ← runBoth label smt2.toUTF8 20
+      unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 20 &&
+             rdU32Le sund 12 == 4 && rdU32Le sund 28 == 1 && (rdU32Le sund 16 &&& 1) != 0 do
+        throw (IO.userError s!"{label}: bad certified UNSAT SUND header")
+      let cOff := rdU32Le sund 44; let cLen := rdU32Le sund 48
+      let mut foundOrd72 := false
+      let mut pos := cOff
+      while pos + 8 <= cOff + cLen do
+        if rdU32Le sund pos == 0x3144524F && rdU32Le sund (pos + 4) >= 72 then
+          foundOrd72 := true
+        pos := pos + 4
+      unless foundOrd72 do
+        throw (IO.userError s!"{label}: expected ORD1 magic with n_ord_vars >= 72 in cert")
+    checkOrd1Vmap72 "lira_ord1_72_vmap_unsat" (mkOrd1Shared72 "QF_LIA" false)
+    checkOrd1Vmap72 "ufidl_ord1_72_vmap_unsat" (mkOrd1Shared72 "QF_UFIDL" true)
 
     -- 2. Validated SAT (`LRMD` & `UFMD` `kind = 5` on unmodified `PROB`):
     checkSat "lira_bignum_mul_sat"

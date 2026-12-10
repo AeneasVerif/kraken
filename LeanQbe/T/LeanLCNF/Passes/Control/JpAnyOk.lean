@@ -62,7 +62,65 @@ private theorem by_len_step (h0 : ∀ y, Ok (f₁ []) y)
   intro h; cases as₁ with
   | nil => exact h0 _
   | cons a₁ t₁ => cases as₂ with | nil => cases h | cons a₂ t₂ => exact hc (Nat.succ.inj h)
+private theorem by_len_step' (h0 : Ok (f₁ []) (f₂ []))
+    (hc : ∀ {a₁ t₁ a₂ t₂}, t₁.length = t₂.length → Ok (f₁ (a₁ :: t₁)) (f₂ (a₂ :: t₂))) :
+    as₁.length = as₂.length → Ok (f₁ as₁) (f₂ as₂) := by
+  intro h; cases as₁ with
+  | nil => cases as₂ with | nil => exact h0 | cons _ _ => cases h
+  | cons a₁ t₁ => cases as₂ with | nil => cases h | cons a₂ t₂ => exact hc (Nat.succ.inj h)
+private theorem by_len_nil'
+    (hc : ∀ {a₁ t₁ a₂ t₂}, t₁.length = t₂.length → Ok (f₁ (a₁ :: t₁)) (f₂ (a₂ :: t₂)))
+    (h0 : Ok (f₁ []) (f₂ [])) : as₁.length = as₂.length → Ok (f₁ as₁) (f₂ as₂) :=
+  by_len_step' h0 hc
 end LenDispatch
+
+private theorem tagBin_cat (rt : LArg) (slowFn : Sym) (code resW : Nat) (a b : LArg)
+    {fast : LM LExpr → (LArg → LExpr) → LM LExpr}
+    (hfast : ∀ lbl (slow : LM LExpr), LMTotal slow →
+      LMTotal (fast slow (fun r => .jump lbl [.bits resW] [r]))) :
+    CAT1 (tagBin rt slowFn code resW a b fast) :=
+  ⟨fun k m e m' h => by
+    unfold tagBin and64 at h
+    obtain ⟨ab, m1, e1, m1', h1⟩ := (op1_cat i64 (.and i64) [a, b]).1 _ m e m' h
+    obtain ⟨both, m2, e2, m2', h2⟩ := (isScalarObj_cat ab).1 _ m1 e1 m1' h1
+    exact (withJoin1_cat (.bits resW) fun lbl => by
+      have hsl : LMTotal
+          (call1 slowFn [i64, i64, i64, i64] i64 [rt, imm64 code, a, b] fun r =>
+            convW 64 resW r fun r' => pure (.jump lbl [.bits resW] [r'])) :=
+        call1_total _ _ _ _ fun r => convW_total 64 resW r fun r' =>
+          LMTotal.pure (.jump lbl [.bits resW] [r'])
+      exact LMTotal.bind_expr (hfast lbl _ hsl) fun ef =>
+        LMTotal.bind_expr hsl fun es => LMTotal.pure (.jnz both ef es)).1 k m2 e2 m2' h2,
+   tagBin_total rt slowFn code resW a b hfast⟩
+
+private theorem uintOfNat_cat (rt : LArg) (w : Nat) (a : LArg) : CAT1 (uintOfNat rt w a) :=
+  ⟨fun k m e m' h => by
+    unfold uintOfNat at h
+    obtain ⟨s, m1, e1, m1', h1⟩ := (isScalarObj_cat a).1 _ m e m' h
+    exact (withJoin1_cat (.bits w) fun lbl =>
+      LMTotal.bind_expr
+        (call1_total _ _ _ _ fun r => convW_total 64 w r fun r' =>
+          LMTotal.pure (.jump lbl [.bits w] [r'])) fun es =>
+        LMTotal.bind_expr
+          (op1_total i64 _ _ fun x => convW_total 64 w x fun r' =>
+            LMTotal.pure (.jump lbl [.bits w] [r'])) fun ef =>
+          LMTotal.pure (.jnz s ef es)).1 k m1 e1 m1' h1,
+   uintOfNat_total rt w a⟩
+
+private theorem uintToNat_cat (rt : LArg) (w : Nat) (a : LArg) : CAT1 (uintToNat rt w a) := by
+  unfold uintToNat
+  by_cases hw : w < 64
+  · simp only [hw, ↓reduceIte]
+    exact CAT1.bind (convW_cat w 64 a) boxSmall_cat
+  · simp only [hw, ↓reduceIte]
+    exact CAT1.bind (convW_cat w 64 a) fun x =>
+      withJoin1_cat i64 fun lbl =>
+        LMTotal.bind_expr
+          (call1_total _ _ _ _ fun r => LMTotal.pure (.jump lbl [i64] [r])) fun es =>
+          LMTotal.bind_expr
+            (boxSmall_total x fun r => LMTotal.pure (.jump lbl [i64] [r])) fun ef =>
+          op1_total i64 _ _ fun _ => op1_total .bool _ _ fun ok =>
+            LMTotal.pure (.jnz ok ef es)
 
 private theorem natBin_ok {rt₁ rt₂ a₁ a₂ b₁ b₂ : LArg} {op : String} {resW : Nat}
     {f₁ f₂ : LM LExpr → (LArg → LExpr) → LM LExpr}
@@ -286,13 +344,46 @@ public theorem arrayPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ :
     | exact Ok.mk (CAT1.toAnyOk (loadAt_cat i64 _ 8) (loadAt_cat i64 _ 8) hk)
     | exact Ok.mk (hk _ _)
 
+private theorem runExtPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as₁ as₂ : List LArg}
+    (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
+    (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
+    LMAnyOk (runExtPrim rt₁ parts as₁ k₁) (runExtPrim rt₂ parts as₂ k₂) := by
+  unfold runExtPrim; rw [hlen]
+  cases extPrimSpec? parts as₂.length with
+  | none => dsimp only; exact LMAnyOk.lfail _ _
+  | some act =>
+    cases act with
+    | rtCall fn specs rw =>
+      dsimp only
+      exact CAT1.toAnyOk (rtCall1_cat rt₁ fn _ rw) (rtCall1_cat rt₂ fn _ rw) hk
+    | rtSpill0Call sidx fn specs rw =>
+      dsimp only
+      have hc (rt : LArg) (as : List LArg) :
+          CAT1 (fun k =>
+            convW (argBitsWidth (as.getD sidx (imm64 0))) 64 (as.getD sidx (imm64 0)) fun s64 =>
+              storeAt i64 s64 rt 0
+                (rtCall1 rt fn (specs.map (evalExtArgSpec as)) rw k)) :=
+        CAT1.bind (convW_cat _ 64 _) fun s64 =>
+          ⟨fun k n e n' h => by
+            obtain ⟨m, eg, m', hg⟩ := (storeAt_cat i64 s64 rt 0).1 _ n e n' h
+            exact (rtCall1_cat rt fn _ rw).1 k m eg m' hg,
+           fun hk' => (storeAt_cat i64 s64 rt 0).2 ((rtCall1_cat rt fn _ rw).2 hk')⟩
+      exact fun {_ _ _} h => CAT1.toAnyOk (hc rt₁ as₁) (hc rt₂ as₂) hk h
+    | constImm w v =>
+      dsimp only
+      exact hk (imm w v) (imm w v)
+
 public theorem stringPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
     (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (stringPrim rt₁ parts as₁ k₁) (stringPrim rt₂ parts as₂ k₂) := by
   apply Ok.out
+  have hx {bs₁ bs₂ : List LArg} (h : bs₁.length = bs₂.length) :
+      Ok (runExtPrim rt₁ ("String" :: parts) bs₁ k₁) (runExtPrim rt₂ ("String" :: parts) bs₂ k₂) :=
+    Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ h hk)
   rcases as₁ with _ | ⟨s₁, _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩⟩
-  · exact Ok.lf
+  · rcases as₂ with _ | _ <;> try cases hlen
+    exact hx rfl
   · rcases as₂ with _ | ⟨s₂, _ | _⟩ <;> try cases hlen
     let g := eqOk (stringPrim rt₁ · [s₁] k₁) (stringPrim rt₂ · [s₂] k₂) parts
     refine g ["length"] ?_ fun h1 => g ["Internal", "length"] ?_ fun h2 =>
@@ -312,7 +403,7 @@ public theorem stringPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as�
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd]
         · simp only [dite_hd, dite_hd2]
-      unfold stringPrim; dsimp only; rw [hm]; exact Ok.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
     all_goals first
       | exact Ok.rt hk
       | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 s₁ 24) boxSmall_cat)
@@ -357,7 +448,7 @@ public theorem stringPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as�
             · simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact Ok.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
     all_goals first | exact Ok.rt hk | exact Ok.mk (hk a₁ a₂)
   · rcases as₂ with _ | ⟨s₂, _ | ⟨a₂, _ | ⟨b₂, _ | _⟩⟩⟩ <;> try cases hlen
     let g := eqOk (stringPrim rt₁ · [s₁, a₁, b₁] k₁) (stringPrim rt₂ · [s₂, a₂, b₂] k₂) parts
@@ -393,9 +484,10 @@ public theorem stringPrim_anyOk (rt₁ rt₂ : LArg) (parts : List String) {as�
             · simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact Ok.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx rfl
     all_goals exact Ok.rt hk
-  · exact Ok.lf
+  · rcases as₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;> try cases hlen
+    exact hx hlen
 
 public theorem byteArrayPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ : List LArg}
     (hlen : as₁.length = as₂.length) {k₁ k₂ : LArg → LM LExpr}
@@ -407,18 +499,20 @@ public theorem byteArrayPrim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as�
     g "data" ?_ fun _ => g "push" ?_ fun _ => g "size" ?_ fun _ => g "usize" ?_ fun _ =>
     g "get!" ?_ fun _ => g "get" ?_ fun _ => g "uget" ?_ fun _ => g "set!" ?_ fun _ =>
     g "set" ?_ fun _ => g "uset" ?_ fun _ => g "beq" ?_ fun _ => g "decEq" ?_ fun _ =>
-    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ => ?_
+    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ =>
+    g "hash" ?_ fun _ => g "validateUTF8" ?_ fun _ => g "copySlice" ?_ fun _ => ?_
   rotate_right 1
   · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19} :
+        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
         byteArrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-          h15 h16 h17 h18 h19 = h19 op as₁ := by
+          h15 h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
       unfold byteArrayPrim.match_1; simp only [*, dite_false]
     unfold byteArrayPrim; rw [hm]; exact Ok.lf
   all_goals revert hlen
   all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
   all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
   all_goals first
+    | exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by rfl) hk)
     | exact Ok.rt hk
     | exact Ok.mk (CAT1.toAnyOk (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat)
         (CAT1.bind (loadAt_cat i64 _ 8) boxSmall_cat) hk)
@@ -563,15 +657,18 @@ public theorem int64Prim_anyOk (rt₁ rt₂ : LArg) (op : String) {as₁ as₂ :
     g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "neg" ?_ fun _ => g "complement" ?_ fun _ =>
     g "toInt" ?_ fun _ => ?_
   rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
-        int64Prim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
-          h14 op as₁ := by
+  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
+        int64Prim.match_1 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
+          h14 op as := by
       unfold int64Prim.match_1; simp only [*, dite_false]
-    unfold int64Prim; rw [hm]; exact Ok.lf
+    unfold int64Prim; rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
   all_goals try exact Ok.mk (uintPrim_anyOk rt₁ rt₂ 64 _ hlen hk)
   all_goals revert hlen
-  all_goals repeat (apply by_len_step; exact fun _ => Ok.lf; intro _ _ _ _)
-  all_goals (apply by_len_nil; exact fun _ _ _ => Ok.lf)
+  all_goals repeat
+    (apply by_len_step'; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by rfl) hk); intro _ _ _ _)
+  all_goals
+    apply by_len_nil'
+    exact fun h => Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ (by simp only [List.length_cons, h]) hk)
   all_goals first
     | exact Ok.mk (CAT1.toAnyOk (uintOfNat_cat rt₁ 64 _) (uintOfNat_cat rt₂ 64 _) hk)
     | exact Ok.mk (CAT1.toAnyOk (int64ToInt_cat rt₁ _) (int64ToInt_cat rt₂ _) hk)
@@ -593,7 +690,7 @@ public theorem externPrim_anyOk (rt₁ rt₂ : LArg) (name : String) {as₁ as�
   apply Ok.out; unfold externPrim
   generalize splitDot name = sp
   rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩
-  · exact Ok.lf
+  · exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [] hlen hk)
     by_cases h1 : p0 = "getObjTagNat"
     · subst h1; rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
@@ -608,7 +705,7 @@ public theorem externPrim_anyOk (rt₁ rt₂ : LArg) (name : String) {as₁ as�
             f13 [p0] := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd]
-      rw [hm]; exact Ok.lf
+      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
   · by_cases h0 : p0 = "Nat"; · subst h0; exact Ok.mk (natPrim_anyOk rt₁ rt₂ p1 hlen hk)
     by_cases h1 : p0 = "Array"; · subst h1; exact Ok.mk (arrayPrim_anyOk rt₁ rt₂ p1 hlen hk)
     by_cases h2 : p0 = "String"; · subst h2; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [p1] hlen hk)
@@ -631,7 +728,7 @@ public theorem externPrim_anyOk (rt₁ rt₂ : LArg) (name : String) {as₁ as�
         · simp only [*, dite_false, dite_f2, dite_f2r]
       rw [hm, hm]
       cases uintWidth? p0 with
-      | none => exact Ok.lf
+      | none => exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
       | some w => exact Ok.mk (uintPrim_anyOk rt₁ rt₂ w p1 hlen hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ [p1, p2] hlen hk)
     by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
@@ -647,14 +744,14 @@ public theorem externPrim_anyOk (rt₁ rt₂ : LArg) (name : String) {as₁ as�
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_true, String.reduceEq]
         · simp only [*, dite_false, dite_hd, dite_hd2]
-      rw [hm]; exact Ok.lf
+      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Ok.mk (stringPrim_anyOk rt₁ rt₂ _ hlen hk)
     · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
           externPrim.match_5 (fun _ => α) (p0 :: p1 :: p2 :: p3 :: ps) f1 f2 f3 f4 f5 f6 f7 f8 f9
             f10 f11 f12 f13 = f13 (p0 :: p1 :: p2 :: p3 :: ps) := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd, dite_hd2, dite_hd3]
-      rw [hm]; exact Ok.lf
+      rw [hm, hm]; exact Ok.mk (runExtPrim_anyOk rt₁ rt₂ _ hlen hk)
 
 /-! ## `LCtxSameTypes`, `lowerVal_anyOk`, `lowerCases_anyOk`, and `lowerCode_sameTypes_ok` -/
 
@@ -774,14 +871,14 @@ private theorem spillExtras_cat (rt : LArg) :
     exact CAT0.id
   | i, (a, t) :: rest => by
     conv => arg 1; ext k; unfold spillExtras
-    exact CAT0.comp (storeAt_cat t a rt (rtExtraOff + 8 * i)) (spillExtras_cat rt (i + 1) rest)
+    exact CAT0.comp (storeAt_cat t a rt (extraSlotOff i)) (spillExtras_cat rt (i + 1) rest)
 
 private theorem callFn_anyOk (rt₁ rt₂ : LArg) (sym : Sym)
     {args₁ args₂ : List (LArg × Ty)} (hlen : args₁.length = args₂.length) (ret : Ty)
     {k₁ k₂ : LArg → LM LExpr} (hk : ∀ r₁ r₂, LMAnyOk (k₁ r₁) (k₂ r₂)) :
     LMAnyOk (callFn rt₁ sym args₁ ret k₁) (callFn rt₂ sym args₂ ret k₂) := by
   unfold callFn; rw [← hlen]
-  by_cases hgt : args₁.length > regArgs + rtExtraSlots
+  by_cases hgt : args₁.length > regArgs + rtMaxExtraSlots
   · simp only [hgt, ↓reduceIte]; exact LMAnyOk.lfail _ _
   · simp only [hgt, ↓reduceIte]
     have hc (rt : LArg) (args : List (LArg × Ty)) :

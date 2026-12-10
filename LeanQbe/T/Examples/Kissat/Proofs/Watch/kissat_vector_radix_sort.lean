@@ -168,7 +168,7 @@ public theorem kissat_vector_radix_sort_wp (Γ : Env) :
   refine rdx_jnz_ult (fun hsh_lt => ?_) (fun hsh_ge => ?_)
   · change shift.toNat < 32 at hsh_lt
     have hsh64 : shift.toNat < 64 := Nat.lt_trans hsh_lt (by decide)
-    rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+    rw [wp_let_lshr_eq]
     refine rdx_jnz_ne (fun _ => ?_) (fun hzero => ?_)
     · have hn_wsS : n.toNat ≤ wsS.length := hwsS_len ▸ hn_ws
       have hn_tmpS : n.toNat ≤ tmpS.length := htmpS_len ▸ hn_tmp

@@ -779,6 +779,7 @@ private theorem int64Prim_mono {rt : LArg} {op : String} {args : List LArg} {k :
   dsimp only
   repeat (
     first
+    | exact runExtPrim_mono hk
     | exact lfail_mono
     | exact uintPrim_mono hk
     | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
@@ -788,6 +789,7 @@ private theorem int64Prim_mono {rt : LArg} {op : String} {args : List LArg} {k :
        | exact uintOfNat_mono hk
        | exact uintPrim_mono hk
        | exact cmpOp_mono fun _ => boolToU8_mono hk
+       | exact runExtPrim_mono hk
        | exact lfail_mono
        | (refine convW_mono fun _ => withJoin1_mono hk fun _ => ?_
           unfold intCall intFitsSmall
@@ -807,10 +809,11 @@ public theorem externPrim_mono {rt : LArg} {name : String} {args : List LArg} {k
   unfold externPrim externPrim.match_5
   rcases splitDot name with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩⟩ <;>
     dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-  · exact lfail_mono
+  · exact runExtPrim_mono hk
   all_goals
     repeat (
       first
+      | exact runExtPrim_mono hk
       | exact lfail_mono
       | exact natPrim_mono hk
       | exact arrayPrim_mono hk
@@ -821,7 +824,9 @@ public theorem externPrim_mono {rt : LArg} {name : String} {args : List LArg} {k
       | exact intPrim_mono hk
       | exact int64Prim_mono hk
       | exact hk _
-      | (cases uintWidth? p0 with | none => exact lfail_mono | some _ => exact uintPrim_mono hk)
+      | (cases uintWidth? p0 with
+         | none => exact runExtPrim_mono hk
+         | some _ => exact uintPrim_mono hk)
       | (rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
          dsimp only [call1._sparseCasesOn_2] <;>
          first | exact objTagNat_mono hk | exact rtCall1_mono hk | exact lfail_mono)

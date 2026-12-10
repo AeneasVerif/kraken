@@ -160,15 +160,11 @@ public theorem kissat_vivify_sift_counts_wp (Γ : Env) :
       have hret : wp Γ Q X (.ret (rs := []) PUnit.unit) mL := by rw [wp_ret]; exact hRet
       have hc1_eq : (r <<< (1 : Nat) + 1#64).toNat = 2 * r.toNat + 1 :=
         bv64_shl1_nat_add1_toNat (by pruned_omega)
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-      rw [wp_let_shl_eq, wp_let_add_eq]
-      dsimp only [Ty.hasFloat, lift2, Arg.val]
-      rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+      rw [wp_let_sext_eq, wp_let_shl_eq, wp_let_add_eq]
+      dsimp only [lift2, Arg.val]
       refine bv_jnz_ult (fun hc1_lt => ?_) (fun _ => hret)
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-      rw [wp_let_shl_eq, wp_let_add_eq]
-      dsimp only [Ty.hasFloat, lift2, Arg.val]
-      rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+      rw [wp_let_sext_eq, wp_let_shl_eq, wp_let_add_eq]
+      dsimp only [lift2, Arg.val]
       let c1 := r <<< (1 : Nat) + 1#64
       have hc1_nat : c1.toNat = 2 * r.toNat + 1 := hc1_eq
       change c1.toNat < n.toNat at hc1_lt
@@ -179,7 +175,7 @@ public theorem kissat_vivify_sift_counts_wp (Γ : Env) :
       refine bv_load_u32 (sm_tmp hmL) hc1_len ?_
       refine sift_load_cnt (sm_cnt hmL) hl1_bd fun wc1 => ?_
       have hc2_eq : (c1 + 1#64).toNat = c1.toNat + 1 := bv64_add1_toNat (by pruned_omega)
-      rw [wp_let_add_eq]; dsimp only [Ty.hasFloat, lift2, Arg.val]; rw [ite_eq_right (by decide)]
+      rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
       refine wp_join_group (ts := [i64, i32, i32])
         (fun (wIdx, wLit, _wCnt, ()) m1 =>
           m1 = mL ∧ r.toNat < wIdx.toNat ∧ wIdx.toNat < n.toNat ∧

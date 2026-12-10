@@ -202,16 +202,28 @@ private theorem lmMono_lrec2 {α : Type} {xs : List α} {t : LM LExpr}
   | nil => exact ht
   | cons hd tl => exact he _
 
+public theorem runExtPrim_mono {rt : LArg} {parts : List String} {args : List LArg}
+    {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) : LMMono (runExtPrim rt parts args k) := by
+  unfold runExtPrim
+  cases extPrimSpec? parts args.length with
+  | none => exact lfail_mono
+  | some act =>
+    cases act with
+    | rtCall _ _ _ => exact rtCall1_mono hk
+    | rtSpill0Call _ _ _ _ => exact convW_mono fun _ => storeAt_mono (rtCall1_mono hk)
+    | constImm _ _ => exact hk _
+
 public theorem stringPrim_mono {rt : LArg} {parts : List String} {args : List LArg}
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (stringPrim rt parts args k) := by
   unfold stringPrim stringPrim.match_1 stringPrim.match_3 stringPrim.match_5 stringPrim.match_7
   rcases args with _ | ⟨s, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
   dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
-  · exact lfail_mono
+  · exact runExtPrim_mono hk
   all_goals
     repeat (
       first
+      | exact runExtPrim_mono hk
       | exact lfail_mono
       | exact hk _
       | exact loadAt_mono fun _ => boxSmall_mono hk
@@ -553,12 +565,14 @@ public theorem byteArrayPrim_mono {rt : LArg} {op : String} {args : List LArg} {
   dsimp only
   repeat (
     first
+    | exact runExtPrim_mono hk
     | exact lfail_mono
     | refine lmMono_dite (fun h => ?_) (fun _ => ?_)
     | (subst h
-       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
+       rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;>
        dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2] <;>
        first
+       | exact runExtPrim_mono hk
        | exact lfail_mono
        | exact hk _
        | exact loadAt_mono fun _ => boxSmall_mono hk

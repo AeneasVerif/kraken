@@ -831,6 +831,7 @@ theorem spillExtras_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XP
     let σ1 : HState := { σ with st := { σ.st with extraArgs := extraArgs1, extraLen := hlen1 } }
     have hinv1 : HInv rt σ1 := hinv.withExtraArgs extraArgs1 hlen1
     dsimp only [spillExtras] at hrun
+    rw [extraSlotOff_of_lt hi] at hrun
     refine storeAt_wp hrun haEv haId hrtEv hrtId hok ?_
     intro ek1 ρ1 n1 hn1 hrun1 hagr1
     have hrtId1 : argIdsBelow rtArg n1 := argIdsBelow_mono hn1 hrtId
@@ -934,7 +935,8 @@ theorem callFn_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
           LExpr.wp Γ QT XT ek ρ' J m')) :
     LExpr.wp Γ QT XT e ρ J mem := by
   unfold callFn at hrun
-  have hnot : ¬ (args.length > regArgs + rtExtraSlots) := by omega
+  have hnot : ¬ (args.length > regArgs + rtMaxExtraSlots) := by
+    unfold rtMaxExtraSlots rtHiExtraSlots; omega
   rw [ite_eq_right hnot] at hrun
   obtain ⟨h1, h2⟩ := map_snd_take_drop_eq args regArgs
   have hev' := evalArgs_congr_eq h1.symm h2.symm hev

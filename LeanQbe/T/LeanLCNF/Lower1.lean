@@ -82,23 +82,24 @@ def argOwn (c : LCtx) (a : LcArg) : LM LArg :=
   | .erased => pure (imm64 1)
   | .var x => do pure (← c.var x).1
 
-/-! ## Calls with `extra_args` spilling -/
+/-! ## Calls with `extra_args` + `extra_hi` spilling -/
 
-/-- Store arguments `5..` into `rt->extra_args`. -/
+/-- Store arguments `5..` into `rt->extra_args` (`0..31`) and `rt->extra_hi` (`32..`). -/
 def spillExtras (rt : LArg) : Nat → List (LArg × Ty) → LM LExpr → LM LExpr
   | _, [], k => k
-  | i, (a, t) :: rest, k => storeAt t a rt (rtExtraOff + 8 * i) (spillExtras rt (i + 1) rest k)
+  | i, (a, t) :: rest, k => storeAt t a rt (extraSlotOff i) (spillExtras rt (i + 1) rest k)
 
-/-- Reload parameters `5..` from `rt->extra_args`. -/
+/-- Reload parameters `5..` from `rt->extra_args` (`0..31`) and `rt->extra_hi` (`32..`). -/
 def loadExtras (rt : LArg) : Nat → List Ty → (List LArg → LM LExpr) → LM LExpr
   | _, [], k => k []
-  | i, t :: ts, k => loadAt t rt (rtExtraOff + 8 * i) fun v =>
+  | i, t :: ts, k => loadAt t rt (extraSlotOff i) fun v =>
     loadExtras rt (i + 1) ts fun vs => k (v :: vs)
 
 /-- Call a lowered function `sym(rt, args...)`. -/
 def callFn (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
     (k : LArg → LM LExpr) : LM LExpr := do
-  if args.length > regArgs + rtExtraSlots then lfail s!"LeanLCNF: too many arguments to {sym}"
+  if args.length > regArgs + rtMaxExtraSlots then
+    lfail s!"LeanLCNF: too many arguments to {sym}"
   let regs := args.take regArgs
   spillExtras rt 0 (args.drop regArgs) <|
     call1 sym (i64 :: regs.map (·.2)) ret (rt :: regs.map (·.1)) k
@@ -110,10 +111,10 @@ def callTable1 (tbl : CallTable) (as : List Ty) (b : Ty) (idx : LArg) (args : Li
   let body ← k (vArg r)
   pure (.callTable tbl as [b] idx args [r] body)
 
-/-- Indirect call `tbl[idx](rt, args...)` with `extra_args` spilling (`args.drop regArgs`). -/
+/-- Indirect call `tbl[idx](rt, args...)` with `extra_args`/`extra_hi` spilling. -/
 def callTableFn (rt : LArg) (tbl : CallTable) (idx : LArg) (args : List (LArg × Ty))
     (ret : Ty) (k : LArg → LM LExpr) : LM LExpr := do
-  if args.length > regArgs + rtExtraSlots then
+  if args.length > regArgs + rtMaxExtraSlots then
     lfail s!"LeanLCNF: too many arguments to {tbl.name}"
   let regs := args.take regArgs
   spillExtras rt 0 (args.drop regArgs) <|
@@ -446,7 +447,7 @@ def applyTbl (k : Nat) (targets : List CloTarget) : CallTable :=
 
 /-- Shared panic stub `lcnf_apply_panic_k` matching `lcnf_apply_k`'s exact ABI signature. -/
 def genApplyPanic (k : Nat) : Except String Frontend.C0.TFlatFn := do
-  if k + 1 > regArgs + rtExtraSlots then
+  if k + 1 > regArgs + rtMaxExtraSlots then
     throw s!"LeanLCNF: apply_panic_{k} exceeds extra_args"
   let act := withParams (List.replicate (k + 1) i64) fun rt _ =>
     pure (.exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure])
@@ -460,7 +461,7 @@ loads `nfix = arity - k` captures from `f[24 + 8*i]`, releases `f` inline (exclu
 and tail-calls `sym(rt, cs ++ as)`. -/
 def genCloThunk (k : Nat) (t : CloTarget) : Except String Frontend.C0.TFlatFn := do
   let (fid, sym, arity) := t
-  if k + 1 > regArgs + rtExtraSlots then
+  if k + 1 > regArgs + rtMaxExtraSlots then
     throw s!"LeanLCNF: clo_apply_{k}_{fid} exceeds extra_args"
   let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
     let f := pargs.headD (imm64 1)
@@ -494,14 +495,11 @@ def genApplyHelpers (k : Nat) (targets : List CloTarget) :
   let thunks ← exactTs.mapM (genCloThunk k)
   pure (panicFn :: thunks)
 
-/-- `lcnf_apply_k`: reloads `a_5..a_k` into SSA variables via `withParams` *before* spilling to
-`rt->extra_args`, and dispatches exact application in O(1) via `LExpr.callTable` over
-`applyTbl k targets`. -/
-def genApply (k : Nat) (targets : List CloTarget) :
-    Except String Frontend.C0.TFlatFn := do
+/-- Named-SSA builder action for `lcnf_apply_k` (shared between `genApply` and `genApplyFast`). -/
+def genApplyAct (k : Nat) (targets : List CloTarget) : LM (List LVar × LExpr) :=
   let panic (rt : LArg) : LExpr := .exit "lcnf_panic" [i64, i64] [rt, imm64 panicBadClosure]
   let tbl := applyTbl k targets
-  let act := withParams (List.replicate (k + 1) i64) fun rt pargs => do
+  withParams (List.replicate (k + 1) i64) fun rt pargs => do
     let f := pargs.headD (imm64 1)
     let as := pargs.drop 1
     let rec over (rem : LArg) : Nat → LM LExpr
@@ -532,7 +530,15 @@ def genApply (k : Nat) (targets : List CloTarget) :
         storeFields base 24 as (pure (.ret [i64] [c2]))
       let ov ← over rem (k - 1)
       pure (.jnz isEq exact (.jnz isUnder under ov))
-  let ((ps, body), _) ← act.run 1
+
+/-- `lcnf_apply_k`: reloads `a_5..a_k` into SSA variables via `withParams` *before* spilling to
+`rt->extra_args`, and dispatches exact application in O(1) via `LExpr.callTable` over
+`applyTbl k targets`. -/
+def genApply (k : Nat) (targets : List CloTarget) :
+    Except String Frontend.C0.TFlatFn := do
+  if k + 1 > regArgs + rtMaxExtraSlots then
+    throw s!"LeanLCNF: apply_{k} exceeds extra_args"
+  let ((ps, body), _) ← (genApplyAct k targets).run 1
   finishFn (applySym k) ps i64 body
 
 /-! ## Modules -/
@@ -611,9 +617,73 @@ def lowerModule (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
   pure all
 
+mutual
+/-- Accumulate `(direct fap callees, hasAp)` of a code tree in `O(|code|)` (`0` list appends). -/
+def collectFapsAndAp : LcCode → List String × Bool → List String × Bool
+  | .let_ _ _ v k, acc =>
+    let (fs, ha) := collectFapsAndAp k acc
+    match v with
+    | .fap g _ => (g :: fs, ha)
+    | .ap _ _ => (fs, true)
+    | _ => (fs, ha)
+  | .jp _ _ b k, acc => collectFapsAndAp b (collectFapsAndAp k acc)
+  | .cases _ alts, acc => collectAltsFapsAndAp alts acc
+  | .oset _ _ _ k, acc | .uset _ _ _ k, acc | .sset _ _ _ _ _ k, acc | .setTag _ _ k, acc
+  | .inc _ _ _ k, acc | .dec _ _ _ k, acc | .del _ k, acc => collectFapsAndAp k acc
+  | .jmp _ _, acc | .ret _, acc | .unreach, acc => acc
+
+/-- `collectFapsAndAp` over `cases` alternatives. -/
+def collectAltsFapsAndAp : List (LcPat × LcCode) → List String × Bool → List String × Bool
+  | [], acc => acc
+  | (_, b) :: rest, acc => collectFapsAndAp b (collectAltsFapsAndAp rest acc)
+end
+
+/-- Extract `(decl.name, direct fap callees, hasAp)` once per declaration in `O(|module|)`. -/
+def declFapInfos (decls : List LcDecl) : List (String × List String × Bool) :=
+  decls.map fun d =>
+    let (faps, hasAp) := collectFapsAndAp d.body ([], false)
+    (d.name, faps, hasAp)
+
+/-- One fixed-point pass marking declarations that contain `.ap` or `.fap`-call an already marked
+declaration. -/
+def apReachingStep (infos : List (String × List String × Bool)) (marked : List String) :
+    List String × Bool :=
+  infos.foldl (fun (acc, chg) (nm, faps, hasAp) =>
+    if acc.contains nm then (acc, chg)
+    else if hasAp || faps.any (fun g => acc.contains g) then (nm :: acc, true)
+    else (acc, chg)) (marked, false)
+
+/-- Fixed-point loop computing the list of `.ap`-reaching declaration names in `infos`. -/
+def apReachingLoop (infos : List (String × List String × Bool)) :
+    Nat → List String → List String
+  | 0, marked => marked
+  | fuel + 1, marked =>
+    let (marked', chg) := apReachingStep infos marked
+    if chg then apReachingLoop infos fuel marked' else marked'
+
+/-- Compute the list of declaration names in `decls` that transitively reach an `.ap` site via
+direct `fap` calls, so `lowerModuleHo` places non-`.ap`-reaching callees before `lcnf_clo_apply_*`
+and `.ap`-reaching callers after `lcnf_apply_*` (preserving `Module.checkAcyclic` on acyclic
+higher-order programs). -/
+def apReachingDecls (decls : List LcDecl) : List String :=
+  let infos := declFapInfos decls
+  apReachingLoop infos decls.length []
+
+/-- Partition lowered `fns` (paired 1:1 with `decls`) into `(preFns, postFns)` around
+`helperGroups ++ applies` using `marked` (`.ap`-reaching declaration names). -/
+def partitionHoFns (marked : List String) :
+    List LcDecl → List Frontend.C0.TFlatFn →
+    List Frontend.C0.TFlatFn × List Frontend.C0.TFlatFn
+  | d :: ds, f :: fs =>
+    let (pre, post) := partitionHoFns marked ds fs
+    if marked.contains d.name then (pre, f :: post) else (f :: pre, post)
+  | _, fs => (fs, [])
+
 /-- Lower a whole impure LCNF module including all O(1) `callTable` closure saturation thunks
 (`lcnf_clo_apply_<k>_<fid>`), shared panic stubs (`lcnf_apply_panic_<k>`), and dispatchers
-(`lcnf_apply_1..k`). Coincides with `lowerModule` on closure-free modules. -/
+(`lcnf_apply_1..k`), topologically splitting non-`.ap`-reaching callees before `lcnf_clo_apply_*`
+and `.ap`-reaching callers after `lcnf_apply_*`. Coincides with `lowerModule` on closure-free
+modules. -/
 def lowerModuleHo (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := do
   let targets ← m.cloTargets
   let consts := m.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar
@@ -636,9 +706,13 @@ def lowerModuleHo (m : LcModule) : Except String (List Frontend.C0.TFlatFn) := d
         (fun s (x, i) => (x, natBase + i) :: s) [] }
   let fns ← m.decls.mapM (lowerDecl env)
   let maxK := if targets.isEmpty then m.maxAp else Nat.max 1 m.maxAp
-  let helperGroups ← (List.range maxK).mapM fun i => genApplyHelpers (i + 1) targets
-  let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
-  let all := fns ++ helperGroups.flatten ++ applies
+  let all ←
+    if maxK == 0 then pure fns
+    else do
+      let helperGroups ← (List.range maxK).mapM fun i => genApplyHelpers (i + 1) targets
+      let applies ← (List.range maxK).mapM fun i => genApply (i + 1) targets
+      let (preFns, postFns) := partitionHoFns (apReachingDecls m.decls) m.decls fns
+      pure (preFns ++ helperGroups.flatten ++ applies ++ postFns)
   if !symsNodup (all.map (·.name)) then throw "LeanLCNF: mangled symbol collision"
   pure all
 

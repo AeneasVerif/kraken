@@ -243,7 +243,7 @@ theorem spillExtras_sim {noPanic : Bool} :
       CPS0Sim noPanic P n₁ n₂ (spillExtras rt₁ i xs₁) (spillExtras rt₂ i xs₂)
   | _, [], [], _, _, _, _, _, _, _ => CPS0Sim.id
   | i, (_, t) :: _, (_, _) :: _, _, _, _, _, _, hrt, ⟨rfl, ha, hr⟩ =>
-    CPS0Sim.comp (storeAt_sim t (rtExtraOff + 8 * i) ha hrt) fun _ _ _ _ _ hA _ =>
+    CPS0Sim.comp (storeAt_sim t (extraSlotOff i) ha hrt) fun _ _ _ _ _ hA _ =>
       spillExtras_sim (i + 1) (hA hrt) (hr.lift hA)
   | _, [], _ :: _, _, _, _, _, _, _, h | _, _ :: _, [], _, _, _, _, _, _, h => False.elim h
 
@@ -252,7 +252,7 @@ theorem callFn_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (hargs : TypedArgsSim P n₁ n₂ args₁ args₂) :
     CPS1Sim noPanic P n₁ n₂ (callFn rt₁ sym args₁ ret) (callFn rt₂ sym args₂ ret) := by
   intro k₁ k₂ hk; dsimp only [callFn]; rw [hargs.length]
-  by_cases hgt : args₂.length > regArgs + rtExtraSlots
+  by_cases hgt : args₂.length > regArgs + rtMaxExtraSlots
   · simp only [hgt, ↓reduceIte]; exact LMSim.lfail _ _
   · simp only [hgt, ↓reduceIte]
     obtain ⟨htys, hregs, hdrop⟩ := hargs.take_drop regArgs; rw [htys]

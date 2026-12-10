@@ -632,7 +632,7 @@ public theorem rdx_zero_cnt64_wp {cnt_ptr : BitVec 64} {cnt : List (BitVec 64)}
   exact rdx_zero_cnt_w_wp (by decide) (fun b => (bv64_mul8_eq b).symm) hcnt hm
     fun b cnt1 m1 hb hlen hz hm1 => hnext b cnt1 m1 hb hlen hz (by rwa [array64_eq_array])
 private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
-    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (hf_no : (Ty.bits w).hasFloat = false)
+    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (_hf_no : (Ty.bits w).hasFloat = false)
     (hmul : ∀ b : BitVec 64, b * stride = BitVec.ofNat 64 ((Ty.bits w).bytes * b.toNat))
     {f : Nat → Nat} {n : Nat} {cnt_ptr : BitVec 64} {cnt : List (BitVec w)}
     {Frame : Mem 64 → Prop} {m : Mem 64} {next : Tup Val [i64, .bits w] → Expr Val Cont []}

@@ -1157,11 +1157,32 @@ theorem arrayPrim_track (rt : LArg) (op : String) (as : List LArg) :
       hbad (by intros; prim_fl arrayPrim.match_1)
   · exact hbad (by intros; prim_fl0 arrayPrim.match_1)
 
+private theorem runExtPrim_track (rt : LArg) (parts : List String) (as : List LArg) :
+    CPS1Track (runExtPrim rt parts as) := by
+  intro cfg base m k₁ k₂ hk; unfold runExtPrim
+  cases extPrimSpec? parts as.length with
+  | none => exact LMTrack.lfail _ _
+  | some act =>
+    cases act with
+    | rtCall fn specs rw =>
+      exact rtCall1_track rt fn (specs.map (evalExtArgSpec as)) rw cfg base m k₁ k₂ hk
+    | rtSpill0Call sidx fn specs rw =>
+      let sarg := as.getD sidx (imm64 0)
+      refine convW_track (argBitsWidth sarg) 64 sarg cfg base m _ _ fun u₁ hu₁ s64 => ?_
+      refine storeAt_track i64 s64 rt 0 cfg base u₁ _ _ fun u₂ hu₂ => ?_
+      exact rtCall1_track rt fn (specs.map (evalExtArgSpec as)) rw cfg base u₂ k₁ k₂
+        fun u₃ hu₃ r => hk u₃ (Nat.le_trans hu₁ (Nat.le_trans hu₂ hu₃)) r
+    | constImm w v =>
+      exact hk m (Nat.le_refl _) (imm w v)
+
 theorem stringPrim_track (rt : LArg) (parts : List String) (as : List LArg) :
     CPS1Track (stringPrim rt parts as) := by
   intro cfg base m k₁ k₂ hk; apply LTrk.out
+  have hx {bs} : LTrk cfg base m (runExtPrim rt ("String" :: parts) bs k₁)
+      (runExtPrim rt ("String" :: parts) bs k₂) :=
+    LTrk.mk (runExtPrim_track rt _ bs cfg base m k₁ k₂ hk)
   rcases as with _ | ⟨s, _ | ⟨a, _ | ⟨b, _ | _⟩⟩⟩
-  · exact LTrk.lf
+  · exact hx
   · let g := eqLTrk cfg base m (stringPrim rt · [s] k₁) (stringPrim rt · [s] k₂) parts
     refine g ["length"] ?_ fun h1 => g ["Internal", "length"] ?_ fun h2 =>
       g ["utf8ByteSize"] ?_ fun h3 => g ["toListImpl"] ?_ fun h4 => g ["data"] ?_ fun h5 =>
@@ -1180,7 +1201,7 @@ theorem stringPrim_track (rt : LArg) (parts : List String) (as : List LArg) :
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd]
         · simp only [dite_hd, dite_hd2]
-      unfold stringPrim; dsimp only; rw [hm]; exact LTrk.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx
     all_goals dsimp only [stringPrim]
     all_goals first
       | exact LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)
@@ -1222,7 +1243,7 @@ theorem stringPrim_track (rt : LArg) (parts : List String) (as : List LArg) :
             · simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact LTrk.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx
     all_goals dsimp only [stringPrim]
     all_goals first
       | exact LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)
@@ -1260,26 +1281,30 @@ theorem stringPrim_track (rt : LArg) (parts : List String) (as : List LArg) :
             · simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact LTrk.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]; exact hx
     all_goals exact LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)
-  · exact LTrk.lf
+  · exact hx
 
 theorem byteArrayPrim_track (rt : LArg) (op : String) (as : List LArg) :
     CPS1Track (byteArrayPrim rt op as) := by
   intro cfg base m k₁ k₂ hk; apply LTrk.out
   have hbad : ∀ {bs}, (∀ {α : Type}
-      {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19},
+      {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22},
       byteArrayPrim.match_1 (fun _ _ => α) op bs h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-        h15 h16 h17 h18 h19 = h19 op bs) →
+        h15 h16 h17 h18 h19 h20 h21 h22 = h22 op bs) →
       LTrk cfg base m (byteArrayPrim rt op bs k₁) (byteArrayPrim rt op bs k₂) :=
     fun hm => by unfold byteArrayPrim; rw [hm]; exact LTrk.lf
-  rcases as with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨_, _⟩⟩⟩⟩⟩
+  have hx {o bs} : LTrk cfg base m (runExtPrim rt ["ByteArray", o] bs k₁)
+      (runExtPrim rt ["ByteArray", o] bs k₂) :=
+    LTrk.mk (runExtPrim_track rt _ bs cfg base m k₁ k₂ hk)
+  rcases as with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩
   · let g := eqLTrk cfg base m (byteArrayPrim rt · [] k₁) (byteArrayPrim rt · [] k₂) op
     exact g "empty" (LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)) fun _ =>
       hbad (by intros; prim_fl byteArrayPrim.match_1)
   · let g := eqLTrk cfg base m (byteArrayPrim rt · [a] k₁) (byteArrayPrim rt · [a] k₂) op
     refine g "emptyWithCapacity" ?_ fun _ => g "mk" ?_ fun _ => g "data" ?_ fun _ =>
-      g "size" ?_ fun _ => g "usize" ?_ fun _ => hbad (by intros; prim_fl byteArrayPrim.match_1)
+      g "size" ?_ fun _ => g "usize" ?_ fun _ => g "hash" hx fun _ => g "validateUTF8" hx fun _ =>
+      hbad (by intros; prim_fl byteArrayPrim.match_1)
     all_goals dsimp only [byteArrayPrim]
     all_goals first
       | exact LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)
@@ -1304,6 +1329,10 @@ theorem byteArrayPrim_track (rt : LArg) (op : String) (as : List LArg) :
     exact g "set" (LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)) fun _ =>
       g "uset" (LTrk.mk (rtCall1_track _ _ _ _ cfg base m k₁ k₂ hk)) fun _ =>
         hbad (by intros; prim_fl byteArrayPrim.match_1)
+  · exact hbad (by intros; prim_fl0 byteArrayPrim.match_1)
+  · let g := eqLTrk cfg base m
+      (byteArrayPrim rt · [a, b, c, d, e, f] k₁) (byteArrayPrim rt · [a, b, c, d, e, f] k₂) op
+    exact g "copySlice" hx fun _ => hbad (by intros; prim_fl byteArrayPrim.match_1)
   · exact hbad (by intros; prim_fl0 byteArrayPrim.match_1)
 
 theorem floatPrim_track (rt : LArg) (op : String) (as : List LArg) :
@@ -1476,7 +1505,9 @@ theorem int64Prim_track (rt : LArg) (op : String) (as : List LArg) :
   have hbad : ∀ {bs}, (∀ {α : Type} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14},
       int64Prim.match_1 (fun _ _ => α) op bs h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
         h14 op bs) → LTrk cfg base m (int64Prim rt op bs k₁) (int64Prim rt op bs k₂) :=
-    fun hm => by unfold int64Prim; rw [hm]; exact LTrk.lf
+    fun hm => by
+      unfold int64Prim; rw [hm, hm]
+      exact LTrk.mk (runExtPrim_track rt _ _ cfg base m k₁ k₂ hk)
   rcases as with _ | ⟨a, _ | ⟨b, _ | _⟩⟩
   · exact hbad (by intros; prim_fl int64Prim.match_1)
   · let g := eqLTrk cfg base m (int64Prim rt · [a] k₁) (int64Prim rt · [a] k₂) op
@@ -1513,7 +1544,7 @@ theorem externPrim_track (rt : LArg) (name : String) (as : List LArg) :
     LTrk.mk (hp cfg base m k₁ k₂ hk)
   generalize splitDot name = sp
   rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩
-  · exact LTrk.lf
+  · exact tr (runExtPrim_track rt _ as)
   · by_cases h0 : p0 = "String"; · subst h0; exact tr (stringPrim_track rt [] as)
     by_cases h1 : p0 = "getObjTagNat"
     · subst h1; rcases as with _ | ⟨a, _ | ⟨b, _ | _⟩⟩
@@ -1526,7 +1557,7 @@ theorem externPrim_track (rt : LArg) (name : String) (as : List LArg) :
             f13 [p0] := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd]
-      rw [hm]; exact LTrk.lf
+      rw [hm, hm]; exact tr (runExtPrim_track rt _ as)
   · by_cases h0 : p0 = "Nat"; · subst h0; exact tr (natPrim_track rt p1 as)
     by_cases h1 : p0 = "Array"; · subst h1; exact tr (arrayPrim_track rt p1 as)
     by_cases h2 : p0 = "String"; · subst h2; exact tr (stringPrim_track rt [p1] as)
@@ -1549,7 +1580,7 @@ theorem externPrim_track (rt : LArg) (name : String) (as : List LArg) :
           simp only [*, dite_false, dite_true, String.reduceEq]
         · simp only [*, dite_false, dite_f2, dite_f2r]
       rw [hm, hm]; cases uintWidth? p0 with
-      | none => exact LTrk.lf | some w => exact tr (uintPrim_track rt w p1 as)
+      | none => exact tr (runExtPrim_track rt _ as) | some w => exact tr (uintPrim_track rt w p1 as)
   · by_cases h0 : p0 = "String"; · subst h0; exact tr (stringPrim_track rt [p1, p2] as)
     by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
     · rcases hsys with ⟨rfl, rfl, rfl⟩; exact tr (CPS1Track.pure (imm64 (2 * 64 + 1)))
@@ -1564,7 +1595,7 @@ theorem externPrim_track (rt : LArg) (name : String) (as : List LArg) :
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_true, String.reduceEq]
         · simp only [*, dite_false, dite_hd, dite_hd2]
-      rw [hm]; exact LTrk.lf
+      rw [hm, hm]; exact tr (runExtPrim_track rt _ as)
   · by_cases h0 : p0 = "String"
     · subst h0; exact LTrk.mk (stringPrim_track rt _ as cfg base m k₁ k₂ hk)
     · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
@@ -1572,7 +1603,7 @@ theorem externPrim_track (rt : LArg) (name : String) (as : List LArg) :
             f10 f11 f12 f13 = f13 (p0 :: p1 :: p2 :: p3 :: ps) := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd, dite_hd2, dite_hd3]
-      rw [hm]; exact LTrk.lf
+      rw [hm, hm]; exact tr (runExtPrim_track rt _ as)
 end PrimTrack
 
 /-! ### `Lower1.lean` `CPS1Track` (`callFn`, `lowerVal`, `dispatchAlts`, `lowerCases`) -/
@@ -1581,7 +1612,7 @@ theorem spillExtras_track (rt : LArg) :
     ∀ (i : Nat) (args : List (LArg × Ty)), CPS0Track (spillExtras rt i args)
   | _, [] => fun _ _ m _ _ hk => hk m (Nat.le_refl _)
   | i, (a, t) :: rest => fun cfg base m k₁ k₂ hk =>
-    storeAt_track t a rt (rtExtraOff + 8 * i) cfg base m _ _ fun u hu =>
+    storeAt_track t a rt (extraSlotOff i) cfg base m _ _ fun u hu =>
       spillExtras_track rt (i + 1) rest cfg base u k₁ k₂ fun v hv => hk v (Nat.le_trans hu hv)
 
 theorem callFn_track (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty) :
@@ -2447,53 +2478,5 @@ theorem emitDec_cat (rt x : LArg) (ty : LcTy) :
   | n + 1, chk => by
     conv => arg 1; ext k; unfold emitDec
     exact CAT0.comp (emitDec1_cat rt x ty chk) (emitDec_cat rt x ty n chk)
-
-theorem tagBin_cat (rt : LArg) (slowFn : Sym) (code resW : Nat) (a b : LArg)
-    {fast : LM LExpr → (LArg → LExpr) → LM LExpr}
-    (hfast : ∀ lbl (slow : LM LExpr), LMTotal slow →
-      LMTotal (fast slow (fun r => .jump lbl [.bits resW] [r]))) :
-    CAT1 (tagBin rt slowFn code resW a b fast) :=
-  ⟨fun k m e m' h => by
-    unfold tagBin and64 at h
-    obtain ⟨ab, m1, e1, m1', h1⟩ := (op1_cat i64 (.and i64) [a, b]).1 _ m e m' h
-    obtain ⟨both, m2, e2, m2', h2⟩ := (isScalarObj_cat ab).1 _ m1 e1 m1' h1
-    exact (withJoin1_cat (.bits resW) fun lbl => by
-      have hsl : LMTotal
-          (call1 slowFn [i64, i64, i64, i64] i64 [rt, imm64 code, a, b] fun r =>
-            convW 64 resW r fun r' => pure (.jump lbl [.bits resW] [r'])) :=
-        call1_total _ _ _ _ fun r => convW_total 64 resW r fun r' =>
-          LMTotal.pure (.jump lbl [.bits resW] [r'])
-      exact LMTotal.bind_expr (hfast lbl _ hsl) fun ef =>
-        LMTotal.bind_expr hsl fun es => LMTotal.pure (.jnz both ef es)).1 k m2 e2 m2' h2,
-   tagBin_total rt slowFn code resW a b hfast⟩
-
-theorem uintOfNat_cat (rt : LArg) (w : Nat) (a : LArg) : CAT1 (uintOfNat rt w a) :=
-  ⟨fun k m e m' h => by
-    unfold uintOfNat at h
-    obtain ⟨s, m1, e1, m1', h1⟩ := (isScalarObj_cat a).1 _ m e m' h
-    exact (withJoin1_cat (.bits w) fun lbl =>
-      LMTotal.bind_expr
-        (call1_total _ _ _ _ fun r => convW_total 64 w r fun r' =>
-          LMTotal.pure (.jump lbl [.bits w] [r'])) fun es =>
-        LMTotal.bind_expr
-          (op1_total i64 _ _ fun x => convW_total 64 w x fun r' =>
-            LMTotal.pure (.jump lbl [.bits w] [r'])) fun ef =>
-          LMTotal.pure (.jnz s ef es)).1 k m1 e1 m1' h1,
-   uintOfNat_total rt w a⟩
-
-theorem uintToNat_cat (rt : LArg) (w : Nat) (a : LArg) : CAT1 (uintToNat rt w a) := by
-  unfold uintToNat
-  by_cases hw : w < 64
-  · simp only [hw, ↓reduceIte]
-    exact CAT1.bind (convW_cat w 64 a) boxSmall_cat
-  · simp only [hw, ↓reduceIte]
-    exact CAT1.bind (convW_cat w 64 a) fun x =>
-      withJoin1_cat i64 fun lbl =>
-        LMTotal.bind_expr
-          (call1_total _ _ _ _ fun r => LMTotal.pure (.jump lbl [i64] [r])) fun es =>
-          LMTotal.bind_expr
-            (boxSmall_total x fun r => LMTotal.pure (.jump lbl [i64] [r])) fun ef =>
-          op1_total i64 _ _ fun _ => op1_total .bool _ _ fun ok =>
-            LMTotal.pure (.jnz ok ef es)
 
 end LeanQbe.T.LeanLCNF.Passes.Control
