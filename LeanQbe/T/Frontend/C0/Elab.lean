@@ -607,6 +607,10 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
   | .fmul t => mkTyOp ``LeanQbe.T.OpCode.fmul t
   | .fdiv t => mkTyOp ``LeanQbe.T.OpCode.fdiv t
   | .fneg t => mkTyOp ``LeanQbe.T.OpCode.fneg t
+  | .fabs t => mkTyOp ``LeanQbe.T.OpCode.fabs t
+  | .fsqrt t => mkTyOp ``LeanQbe.T.OpCode.fsqrt t
+  | .ffma t => mkTyOp ``LeanQbe.T.OpCode.ffma t
+  | .select t => mkTyOp ``LeanQbe.T.OpCode.select t
   | .clz n => mkNatOp ``LeanQbe.T.OpCode.clz n
   | .ctz n => mkNatOp ``LeanQbe.T.OpCode.ctz n
   | .popcnt n => mkNatOp ``LeanQbe.T.OpCode.popcnt n
