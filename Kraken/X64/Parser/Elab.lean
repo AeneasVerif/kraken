@@ -621,7 +621,6 @@ def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   match stx with
   | `(x64_avx_op| movdqu)      => pure (mkConst ``AvxOperation.movdqu)
   | `(x64_avx_op| movdqa)      => pure (mkConst ``AvxOperation.movdqa)
-  | `(x64_avx_op| paddd)       => pure (mkConst ``AvxOperation.paddd)
   | `(x64_avx_op| pshufb)      => pure (mkConst ``AvxOperation.pshufb)
   | `(x64_avx_op| sha256msg1)  => mkXmmOp ``AvxOperation.sha256msg1
   | `(x64_avx_op| sha256msg2)  => mkXmmOp ``AvxOperation.sha256msg2
@@ -666,6 +665,16 @@ def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef st
   | "q" => return (stem, .W64)
   | sfx => throwError "invalid lane width suffix '{sfx}'"
 
+/-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_op`. -/
+def elabAvxLaneOp : String → TermElabM Expr
+  | "padd" => pure (mkConst ``AvxOperation.padd)
+  | stem   => throwError "invalid packed mnemonic '{stem}'"
+
+/-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_op`. -/
+def elabAvx3LaneOp : String → TermElabM Expr
+  | "vpadd" => pure (mkConst ``AvxOperation.vpadd)
+  | stem    => throwError "invalid packed 3-operand mnemonic '{stem}'"
+
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_imm_op`. -/
 def elabAvxLaneImmOp : String → TermElabM Expr
   | "vpror" => pure (mkConst ``AvxOperation.vpror)
@@ -680,7 +689,6 @@ def elabAvxShiftOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor of an `x64_avx3_op`. -/
 def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx3_op| vpaddd)   => pure (mkConst ``AvxOperation.vpaddd)
   | `(x64_avx3_op| vpshufb)  => pure (mkConst ``AvxOperation.vpshufb)
   | `(x64_avx3_op| vpermi2q) => pure (mkConst ``AvxOperation.vpermi2q)
   | `(x64_avx3_op| vpermi2d) => pure (mkConst ``AvxOperation.vpermi2d)
@@ -879,6 +887,18 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[dst, src, imm]
+  | `(x64_instr| $op:x64_avx_lane_op $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabAvxLaneOp stem
+      let src ← elabAvxRegOrMem src
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth mk #[toExpr n, dst, src]
+  | `(x64_instr| $op:x64_avx3_lane_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabAvx3LaneOp stem
+      mkAppWidth mk (#[toExpr n] ++ (← elabAvx3Operands src2 src1 dst))
   | `(x64_instr| $op:x64_avx_lane_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do

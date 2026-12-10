@@ -871,10 +871,10 @@ match i with
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .paddd dst src =>
+  | .padd n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (· + ·) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp n.toLaneWidth (· + ·) b a) p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -913,10 +913,10 @@ match i with
   | .vmovdqa32 dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  | .vpaddd dst src1 src2 =>
+  | .vpadd n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.packedBinOp .W32 (· + ·) a b) p next))
+      s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
   | .vpror n dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
