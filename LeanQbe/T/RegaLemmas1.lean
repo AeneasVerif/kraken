@@ -297,8 +297,8 @@ variable (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData) (ra : T.mach
 
 abbrev frameZ (zl : Bool) : Nat := if zl then 0 else T.frame.frameSize hints.totalSlots
 
-theorem effFrame_le (I : Isa) (h : I.Hints) (E : Ext) :
-    effFrame I h E ≤ I.frame.frameSize h.totalSlots := by
+theorem effFrame_le (I : Isa) (h : I.Hints) (E : Ext) (tables : List CallTable := []) :
+    effFrame I h E tables ≤ I.frame.frameSize h.totalSlots := by
   unfold effFrame; split
   · exact Nat.zero_le _
   · exact Nat.le_refl _

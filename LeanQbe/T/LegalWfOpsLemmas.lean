@@ -1029,7 +1029,8 @@ theorem CGood.pushTRel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
   | _ :: _, (_, _), (_, _), .cons hx hxs =>
     CGood.cons target (CGood.pushTRel hc hxs) hx
 
-theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {allowTables : Bool} :
     ∀ {sig : List (List Ty)}
       {b₁ : Blocks (LVar target V₁) (LLab target L₁) rs sig}
       {b₂ : Blocks (LVar target V₂) (LLab target L₂) rs sig}
@@ -1037,9 +1038,9 @@ theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (∀ {ts} (i : Member ts sig) (ys₁ : Tup V₁ (target.legalSig ts))
         (ys₂ : Tup V₂ (target.legalSig ts)),
         Wf (ys₁.zip ys₂ ++ G) D
-          (legalExpr target (b₁.get i (splitParams target ts ys₁)))
-          (legalExpr target (b₂.get i (splitParams target ts ys₂)))) →
-      WfB G D (legalBlocks target b₁) (legalBlocks target b₂)
+          (legalExpr target (b₁.get i (splitParams target ts ys₁)) allowTables)
+          (legalExpr target (b₂.get i (splitParams target ts ys₂)) allowTables)) →
+      WfB G D (legalBlocks target b₁ allowTables) (legalBlocks target b₂ allowTables)
   | [], .nil, .nil, _, _, _ => .nil
   | _ :: _, .cons _ _, .cons _ _, _, _, ih => by
     dsimp only [legalBlocks]
@@ -1047,17 +1048,19 @@ theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (legalBlocks_wf_aux fun i ys₁ ys₂ => ih (.there i) ys₁ ys₂)
 
 theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {allowTables : Bool}
     {LG : Ctx (LVar target V₁) (LVar target V₂)} {LD : Ctx (LLab target L₁) (LLab target L₂)}
     {e₁ : Expr (LVar target V₁) (LLab target L₁) rs}
     {e₂ : Expr (LVar target V₂) (LLab target L₂) rs}
     (hwf : Wf LG LD e₁ e₂) :
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG → DGood target D LD →
-      Wf G D (legalExpr target e₁) (legalExpr target e₂) := by
+      Wf G D (legalExpr target e₁ allowTables) (legalExpr target e₂ allowTables) := by
   refine Wf.induct (motive := fun LG' LD' e₁' e₂' _ =>
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG' → DGood target D LD' →
-      Wf G D (legalExpr target e₁') (legalExpr target e₂')) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+      Wf G D (legalExpr target e₁' allowTables) (legalExpr target e₂' allowTables))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro LG LD ts op₁ op₂ k₁ k₂ hop hk ihk G D hc hd
     dsimp only [legalExpr]
     exact legalOp_wf target hc hop fun hG' y₁ y₂ hy =>
@@ -1083,9 +1086,18 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
     exact .call f (joinArgs_rel target hc hargs) fun res₁ res₂ =>
       ihk (splitParams target bs res₁) (splitParams target bs res₂)
         (CGood.pushSplit target hc bs res₁ res₂) hd
-  · intro LG LD tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ _ _ _ _ G D _ _
+  · intro LG LD tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs hk ihk G D hc hd
     dsimp only [legalExpr]
-    exact .hlt
+    split
+    · split
+      · next h32 =>
+        exact .callTable tbl
+          (castArgBits_rel h32 (legalArg_cons_rel target hc hidx rfl rfl rfl))
+          (joinArgs_rel target hc hargs) fun res₁ res₂ =>
+            ihk (splitParams target bs res₁) (splitParams target bs res₂)
+              (CGood.pushSplit target hc bs res₁ res₂) hd
+      · exact .hlt
+    · exact .hlt
   · intro LG LD c₁ c₂ t₁ t₂ e₁ e₂ hcd ht he iht ihe G D hc hd
     dsimp only [legalExpr]
     exact .jnz (legalArg_cons_rel target hc hcd rfl rfl rfl) (iht hc hd) (ihe hc hd)
@@ -1112,8 +1124,9 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
 
 end LegalWf
 
-theorem Func.legal_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
-    (f.legal target).Wf := by
+theorem Func.legal_wf_with (target : LegalTarget) (allowTables : Bool)
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (f.legal target allowTables).Wf := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   have hc0 : CGood target (Tup.zip xs₁ xs₂) [] := fun _ _ _ hm => by cases hm
   have hc1 := CGood.pushSplit target hc0 as xs₁ xs₂
@@ -1130,8 +1143,20 @@ theorem Func.legal_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs} 
   exact legalExpr_wf target (hf (LVar target V₁) (LVar target V₂) (LLab target L₁) (LLab target L₂)
     (splitParams target as xs₁) (splitParams target as xs₂)) hc hd
 
+theorem Func.legal_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (f.legal target).Wf :=
+  Func.legal_wf_with target false hf
+
+theorem Func.legal_tables_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (f.legal target true).Wf :=
+  Func.legal_wf_with target true hf
+
 theorem Fn.legal_wf (target : LegalTarget) {fn : Fn} (hfn : fn.Wf) :
     (fn.legal target).Wf :=
   Func.legal_wf target hfn
+
+theorem Fn.legal_tables_wf (target : LegalTarget) {fn : Fn} (hfn : fn.Wf) :
+    (fn.legal target true).Wf :=
+  Func.legal_tables_wf target hfn
 
 end LeanQbe.T

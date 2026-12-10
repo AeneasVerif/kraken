@@ -410,6 +410,21 @@ theorem expr_call_heq {V : Ty → Type} {L : List Ty → Type}
   subst this
   exact HEq.rfl
 
+theorem expr_callTable_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (tbl : CallTable)
+    {as₁ as₂ bs₁ bs₂ : List Ty} (has : as₁ = as₂) (hbs : bs₁ = bs₂)
+    {idx₁ idx₂ : Arg V i32} (hidx : idx₁ = idx₂)
+    {args₁ : Tup (Arg V) as₁} {args₂ : Tup (Arg V) as₂} (hargs : HEq args₁ args₂)
+    {k₁ : Tup V bs₁ → Expr V L rs₁} {k₂ : Tup V bs₂ → Expr V L rs₂}
+    (hk : ∀ xs₁ xs₂, HEq xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
+    HEq (Expr.callTable tbl (as := as₁) (bs := bs₁) idx₁ args₁ k₁)
+        (Expr.callTable tbl (as := as₂) (bs := bs₂) idx₂ args₂ k₂) := by
+  subst hrs; subst has; subst hbs; subst hidx
+  cases eq_of_heq hargs
+  have : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
+  subst this
+  exact HEq.rfl
+
 theorem expr_jnz_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {c₁ c₂ : Arg V .bool} (hc : c₁ = c₂)
     {t₁ : Expr V L rs₁} {t₂ : Expr V L rs₂} (ht : HEq t₁ t₂)

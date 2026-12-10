@@ -98,6 +98,12 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
     toTFlat (.call (bs := bs) f args k) nv nl =
       .call f bs (idxArgs nv args) (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
 
+@[simp] theorem toTFlat_callTable {rs : List Ty} (tbl : CallTable) {as bs : List Ty}
+    (idx : Arg K i32) (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
+    toTFlat (.callTable (bs := bs) tbl idx args k) nv nl =
+      .callTable tbl bs (idxArg nv idx) (idxArgs nv args)
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+
 @[simp] theorem toTFlat_jnz {rs : List Ty} (c : Arg K .bool) (t e : Expr K KL rs) (nv nl : Nat) :
     toTFlat (.jnz c t e) nv nl = .jnz (idxArg nv c) (toTFlat t nv nl) (toTFlat e nv nl) := rfl
 
@@ -179,6 +185,15 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
     {rs as : List Ty} (f : String) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
     (TFlat.call f bs args k).isLegal target Γ Δ =
       (target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ) := rfl
+
+@[simp] theorem TFlat.isLegal_callTable (target : LegalTarget) (Γ : List (Ty × VarKind))
+    (Δ : List (List Ty))
+    {rs as : List Ty} (tbl : CallTable) (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ =
+      (target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
+        checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
         k.isLegal target (pushNormal bs Γ) Δ) := rfl
 
 @[simp] theorem TFlat.isLegal_jnz (target : LegalTarget) (Γ : List (Ty × VarKind))

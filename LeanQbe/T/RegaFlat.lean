@@ -659,7 +659,8 @@ mutual
 def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (tf : TFlat rs) (vDepth : Nat) (vEnv : Trie Nat) (lEnv : List Nat)
     (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
-    (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty) : Res I :=
+    (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
+    (tables : List CallTable := []) : Res I :=
   match tf with
   | .let_ (ts := ts) op k =>
     match stepPre I h ip st with
@@ -675,7 +676,8 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | none => .error "let: op"
       | some (c, st2) =>
         prepend (mc ++ c)
-          (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts)
+          (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts
+            tables)
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"
@@ -687,7 +689,7 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | none => .error "load: dst/addr"
       | some (c, st2) =>
         prepend (mc ++ c)
-          (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts)
+          (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables)
   | .store (t := t) v a k =>
     match stepPre I h ip st with
     | none => .error "store: pre"
@@ -698,7 +700,7 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | none => .error "store: op/addr"
       | some (c, st2) =>
         prepend (mc ++ c)
-          (lowerFlatExpr I h E fn k vDepth vEnv lEnv nv nl (ip + 1) st2 ft fwd fwdTgts)
+          (lowerFlatExpr I h E fn k vDepth vEnv lEnv nv nl (ip + 1) st2 ft fwd fwdTgts tables)
   | .call f (as := as) bs args k =>
     match stepPre I h ip st with
     | none => .error "call: pre"
@@ -720,17 +722,51 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
                     canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args' argLocs) ++
                     I.frame.call f)
                   (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4 ft
-                    fwd fwdTgts)
+                    fwd fwdTgts tables)
         | _, _ => .error "call: abi"
-  | .callTable _ _ _ _ _ => .error "callTable: unsupported"
+  | .callTable tbl (as := as) bs idx args k =>
+    match stepPre I h ip st with
+    | none => .error "callTable: pre"
+    | some (mc, st1) =>
+      match I.frame.callIdxReg? with
+      | none => .error "callTable: target"
+      | some idxReg =>
+        if !(I.isLegalTy i32 && tables.any (CallTable.beq tbl) &&
+            tbl.targets.all (fun f => calleeAllowed E f as bs)) then
+          .error "callTable: table"
+        else
+          let idx' := flatArg vDepth vEnv idx
+          let args' := flatArgs vDepth vEnv args
+          match I.assignArgs as, I.assignRets bs, toSymArg I i32 idx' with
+          | some argLocs, some retLocs, some idxSa => match abiTargets I args' argLocs with
+            | none => .error "callTable: imm"
+            | some tgts =>
+              match shuffle I h.nslots h.saved st1 ((idxSa, .gpr idxReg) :: tgts)
+                  (h.deadFlags.getD ip false) with
+              | none => .error "callTable: shuffle"
+              | some (sc, st2) =>
+                match bindAbiParams I retLocs nv (afterCallState I h.saved st2) with
+                | none => .error "callTable: ret bind"
+                | some st4 =>
+                  let vd' := vDepth + bs.length
+                  let ve' := insertVLevels bs.length vDepth nv vEnv
+                  let idxCanon :=
+                    if abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa then []
+                    else (I.frame.canonAbi i32 idxReg).1
+                  prepend (mc ++ sc ++
+                      canonAbiCode I argLocs (abiSkips I st2.regs st2.zeroExt32 args' argLocs) ++
+                      idxCanon ++ I.frame.callTable tbl.name idxReg)
+                    (lowerFlatExpr I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4 ft
+                      fwd fwdTgts tables)
+          | _, _, _ => .error "callTable: abi"
   | .jnz (.imm b) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"
     | some (mc, st1) =>
       prepend mc (if b then
-        lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts
+        lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts tables
       else
-        lowerFlatExpr I h E fn e vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts)
+        lowerFlatExpr I h E fn e vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts tables)
   | .jnz (.var cx) t e =>
     match stepPre I h ip st with
     | none => .error "jnz: pre"
@@ -744,10 +780,10 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
           prepend (mc ++ c0)
             (if wantTrue then
               lowerCcmpChainFlat I h E fn e vDepth vEnv lEnv nv (nl + 1) ipRest st0 br0
-                targetJ ipEx0 ft fwd fwdTgts
+                targetJ ipEx0 ft fwd fwdTgts tables
              else
               lowerCcmpChainFlat I h E fn t vDepth vEnv lEnv nv (nl + 1) ipRest st0 br0
-                targetJ ipEx0 ft fwd fwdTgts)
+                targetJ ipEx0 ft fwd fwdTgts tables)
         | none =>
           match jnzSetupFlat I h fn nl (jnzIpTFlat nv nl ip t e) (ip + 1) st1
               vDepth vEnv lEnv t e ft cond fwd with
@@ -756,11 +792,11 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
             let ftT := match tgt? with | some j => some (tgtLab fwd j) | none => ft
             let ftF := match tgt? with | some _ => ft | none => none
             match lowerFlatExpr I h E fn e vDepth vEnv lEnv nv (nl + 1) (ip + 1) stBr
-                (if inv then ftT else ftF) fwd fwdTgts with
+                (if inv then ftT else ftF) fwd fwdTgts tables with
             | .error err => .error err
             | .ok (ce, nv1, nl1, ip1) =>
               match lowerFlatExpr I h E fn t vDepth vEnv lEnv nv1 nl1 ip1 stBr
-                  (if inv then ftF else ftT) fwd fwdTgts with
+                  (if inv then ftF else ftT) fwd fwdTgts tables with
               | .error err => .error err
               | .ok (ct, nv2, nl2, ip2) =>
                 prepend mc (if inv then
@@ -789,13 +825,14 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
   | .ret vs =>
     match stepPre I h ip st, I.assignRets rs with
     | some (mc, st1), some retLocs =>
-      lowerTail I h E st1 mc I.frame.ret (flatArgs vDepth vEnv vs) retLocs nv nl ip
+      lowerTail I h E st1 mc I.frame.ret (flatArgs vDepth vEnv vs) retLocs nv nl ip tables
     | _, _ => .error "ret: pre/abi"
   | .exit f (as := as) args =>
     match stepPre I h ip st, I.assignArgs as with
     | some (mc, st1), some argLocs =>
       if !E.exits.contains f then .error "exit: target"
       else lowerTail I h E st1 mc (I.frame.exitJmp f) (flatArgs vDepth vEnv args) argLocs nv nl ip
+        tables
     | _, _ => .error "exit: pre/abi"
   | .hlt => .ok ([], nv, nl, ip + 1)
   | .group (sig := sig) bodies k =>
@@ -804,19 +841,20 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       findGroupFwdsFlat I h st vDepth vEnv lEnv' bodies k nv nl ip fwd fwdTgts
     let ftK := firstNonFwdFlat fwd' bodies nl ft
     match lowerFlatExpr I h E fn k vDepth vEnv lEnv' nv (nl + sig.length) ip st
-        ftK fwd' tgts' with
+        ftK fwd' tgts' tables with
     | .error err => .error err
     | .ok (ck, nv1, nl1, ip1) =>
       prepend ck
         (lowerFlatBlocks I h E fn bodies nl vDepth vEnv lEnv' nv1 nl1 ip1
-          st.defs st.vecWidths ft fwd' tgts')
+          st.defs st.vecWidths ft fwd' tgts' tables)
 termination_by structural tf
 
 /-- Mutual companion to `lowerFlatExpr` over `TBlocks rs sig`. -/
 def lowerFlatBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     {sig : List (List Ty)} (bs : TBlocks rs sig) (lid vDepth : Nat) (vEnv : Trie Nat)
     (lEnv : List Nat) (nv nl ip : Nat) (defs : Trie DefFact) (vw : Trie SlotWidth)
-    (ft : Option Nat) (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty) : Res I :=
+    (ft : Option Nat) (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
+    (tables : List CallTable := []) : Res I :=
   match bs with
   | .nil => .ok ([], nv, nl, ip)
   | .cons (ts := ts) b bs =>
@@ -826,7 +864,7 @@ def lowerFlatBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | some j' =>
         if !(Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) then .error "block: fwd"
         else lowerFlatBlocks I h E fn bs (lid + 1) vDepth vEnv lEnv
-          (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts
+          (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts tables
       | none => .error "block: fwd"
     | none =>
       match h.entry.find? lid with
@@ -843,18 +881,19 @@ def lowerFlatBlocks (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
               let vd' := vDepth + ts.length
               let ve' := insertVLevels ts.length vDepth nv vEnv
               match lowerFlatExpr I h E fn b vd' ve' lEnv (nv + ts.length) nl ip initSt ftB
-                  fwd fwdTgts with
+                  fwd fwdTgts tables with
               | .error err => .error err
               | .ok (cb, nv1, nl1, ip1) =>
                 prepend (I.frame.label (lname fn lid) :: cb)
                   (lowerFlatBlocks I h E fn bs (lid + 1) vDepth vEnv lEnv nv1 nl1 ip1
-                    defs vw ft fwd fwdTgts)
+                    defs vw ft fwd fwdTgts tables)
 termination_by structural bs
 
 def lowerCcmpChainFlat (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (tf : TFlat rs) (vDepth : Nat) (vEnv : Trie Nat) (lEnv : List Nat)
     (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond) (targetJ ipExtra : Nat)
-    (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) : Res I :=
+    (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (tables : List CallTable := []) : Res I :=
   match tf with
   | .let_ (ts := [.bool]) op k =>
     let op' := flatOp vDepth vEnv op
@@ -864,7 +903,7 @@ def lowerCcmpChainFlat (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List T
     | some ⟨_, co, a, b⟩ =>
       if !(h.deferJnz.getD ip false && preEmpty h ip) then .error "ccmp: step"
       else lowerCcmpJnzFlat I h E fn k vd' ve' lEnv (nv + 1) nl (ip + 1) st
-        brCond targetJ ipExtra ft fwd fwdTgts nv co a b
+        brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables
     | none => .error "ccmp: step"
   | .jnz (.var cx) t eArm =>
     if !preEmpty h ip then .error "ccmp: step"
@@ -881,22 +920,24 @@ def lowerCcmpChainFlat (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List T
             if ccmpCanStep?Flat I h nv nl1 ipRest st1 targetJ br1 false
                 vDepth vEnv lEnv eArm then
               lowerCcmpChainFlat I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 br1
-                targetJ ipEx' ft fwd fwdTgts
+                targetJ ipEx' ft fwd fwdTgts tables
             else match ccmpTailJcc?Flat I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd
                 vDepth vEnv lEnv eArm with
               | some res => .ok res
               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerFlatExpr I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts)
+                  (lowerFlatExpr I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts
+                    tables)
           else
             if ccmpCanStep?Flat I h nv nl1 ipRest st1 targetJ br1 false
                 vDepth vEnv lEnv t then
               lowerCcmpChainFlat I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 br1
-                targetJ ipEx' ft fwd fwdTgts
+                targetJ ipEx' ft fwd fwdTgts tables
             else match ccmpTailJcc?Flat I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd
                 vDepth vEnv lEnv t with
               | some res => .ok res
               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                  (lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts))
+                  (lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts
+                    tables))
       | _ => .error "ccmp: step"
   | _ => .error "ccmp: step"
 termination_by structural tf
@@ -905,7 +946,8 @@ def lowerCcmpJnzFlat (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
     (tf : TFlat rs) (vDepth : Nat) (vEnv : Trie Nat) (lEnv : List Nat)
     (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond) (targetJ ipExtra : Nat)
     (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
-    (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w)) : Res I :=
+    (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w))
+    (tables : List CallTable := []) : Res I :=
   match tf with
   | .jnz (.var cx) t eArm =>
     if !(Nat.beq (flatVar vDepth vEnv cx) reqCx && preEmpty h ipJnz) then .error "ccmp: step"
@@ -917,28 +959,30 @@ def lowerCcmpJnzFlat (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend code (if wantTrue then
           if ccmpCanStep?Flat I h nv nl1 ipRest st1 targetJ br1 false vDepth vEnv lEnv eArm then
             lowerCcmpChainFlat I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 br1
-              targetJ ipEx' ft fwd fwdTgts
+              targetJ ipEx' ft fwd fwdTgts tables
           else match ccmpTailJcc?Flat I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd
               vDepth vEnv lEnv eArm with
             | some res => .ok res
             | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                (lowerFlatExpr I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts)
+                (lowerFlatExpr I h E fn eArm vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts
+                  tables)
         else
           if ccmpCanStep?Flat I h nv nl1 ipRest st1 targetJ br1 false vDepth vEnv lEnv t then
             lowerCcmpChainFlat I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 br1
-              targetJ ipEx' ft fwd fwdTgts
+              targetJ ipEx' ft fwd fwdTgts tables
           else match ccmpTailJcc?Flat I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd
               vDepth vEnv lEnv t with
             | some res => .ok res
             | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
-                (lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts))
+                (lowerFlatExpr I h E fn t vDepth vEnv lEnv nv nl1 ipRest st1 ft fwd fwdTgts tables))
   | _ => .error "ccmp: step"
 termination_by structural tf
 end
 
-/-- Direct `TFlatFn` entry point for `Rega` lowering, matching `Rega.lowerFn`. -/
-def lowerFlatFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn) :
-    Except String (List I.Directive) :=
+/-- Table-aware direct `TFlatFn` entry point for `Rega` lowering,
+matching `Rega.lowerFn ... tables`. -/
+def lowerFlatFnTables (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn)
+    (tables : List CallTable) : Except String (List I.Directive) :=
   if !(listNodup h.saved && h.saved.all (I.frame.calleeSaved.contains ·)) then .error "fn: saved"
   else match I.assignArgs f.as, I.assignRets f.rs with
     | some argLocs, some _ =>
@@ -947,11 +991,17 @@ def lowerFlatFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn) :
       | none => .error "fn: abi bind"
       | some st0 =>
         let vEnv0 := insertVLevels f.as.length 0 0 .empty
-        match lowerFlatExpr I h E f.name f.body f.as.length vEnv0 [] f.as.length 0 0 st0 none with
+        match lowerFlatExpr I h E f.name f.body f.as.length vEnv0 [] f.as.length 0 0 st0 none
+            .empty .empty tables with
         | .ok (c, _, _, _) =>
-          .ok (I.frame.label f.name :: (fnPrologueSave I h E ++ c))
+          .ok (I.frame.label f.name :: (fnPrologueSave I h E tables ++ c))
         | .error e => .error e
     | _, _ => .error "fn: abi"
+
+/-- Direct `TFlatFn` entry point for `Rega` lowering, matching `Rega.lowerFn`. -/
+def lowerFlatFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn) :
+    Except String (List I.Directive) :=
+  lowerFlatFnTables I h E f []
 
 end Rega
 end LeanQbe.T
