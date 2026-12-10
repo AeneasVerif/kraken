@@ -60,7 +60,7 @@ end
 
 meta section
 
-private def buildListForallAttested (predName : Name) (packExprs prfExprs : Array Lean.Expr) :
+public def buildListForallAttested (predName : Name) (packExprs prfExprs : Array Lean.Expr) :
     MetaM (Lean.Expr × Lean.Expr) :=
   Tier1.PostKit.buildListForallGen (mkConst ``SizedBytes) packExprs prfExprs fun sbF =>
     pure (mkApp (mkConst predName) sbF)

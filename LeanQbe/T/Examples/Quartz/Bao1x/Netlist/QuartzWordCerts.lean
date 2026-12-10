@@ -251,7 +251,9 @@ private theorem baochip1x_callees_and_sound :
     (∀ (st : Baochip1xState.interp) (wInp : Baochip1xSiliconWrapIn.interp),
       baochip1xModWordPkg.evalFn (baochip1xModWordPkg.fns.size - 1)
         ((QType.pair Baochip1xState Baochip1xSiliconWrapIn).pack (st, wInp)) =
-      (QType.pair Baochip1xState Baochip1xOut).pack (qBaochip1xSiliconWrap.stepFn st wInp)) := by
+      (QType.pair Baochip1xState Baochip1xOut).pack (qBaochip1xSiliconWrap.stepFn st wInp)) ∧
+    CalleesOk baochip1xModWordPkg (baochip1xModWordPkg.fns.size - 1)
+      baochip1xSiliconWrapCallees (qBaochip1xSiliconWrap.step QType.interp QType.interpFn) := by
   let pkg := baochip1xModWordPkg
   have ⟨hSocWf, hs18⟩ := soc_wf_and_sound pkg
     rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -411,7 +413,7 @@ private theorem baochip1x_callees_and_sound :
       hs60 trivial
   have hs61 := flattenModQFnsOpt_sound pkg 61 baochip1xSiliconWrapCallees
     qBaochip1xSiliconWrap.step rfl qBaochip1xSiliconWrap_wf.1 hCal61
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, hCal61⟩
   · refine ModWordPkg.checkWf_of_forall pkg fun i hi => ?_
     have hi62 : i < 62 := hi
     have hAt : pkg.fns[i]'hi =
@@ -488,7 +490,24 @@ theorem baochip1xModWordPkg_sound (st : Baochip1xState.interp)
     baochip1xModWordPkg.evalFn (baochip1xModWordPkg.fns.size - 1)
       ((QType.pair Baochip1xState Baochip1xSiliconWrapIn).pack (st, wInp)) =
     (QType.pair Baochip1xState Baochip1xOut).pack (qBaochip1xSiliconWrap.stepFn st wInp) :=
-  baochip1x_callees_and_sound.2 st wInp
+  baochip1x_callees_and_sound.2.1 st wInp
+
+/-- Public `CalleesOk` witness for the top function `fn61_baochip1xSiliconWrap` of
+`baochip1xModWordPkg`, feeding `SiliconMiterBridge.ModWordLeftBundle` directly (`<= std3`). -/
+theorem baochip1xModWordPkg_calleesOk :
+    CalleesOk baochip1xModWordPkg (baochip1xModWordPkg.fns.size - 1)
+      baochip1xSiliconWrapCallees (qBaochip1xSiliconWrap.step QType.interp QType.interpFn) :=
+  baochip1x_callees_and_sound.2.2
+
+/-- Public root-function identity for `baochip1xModWordPkg` (`<= std3`). -/
+theorem baochip1xModWordPkg_root :
+    baochip1xModWordPkg.fns[baochip1xModWordPkg.fns.size - 1]? =
+      some (flattenModQSeq baochip1xSiliconWrapCallees qBaochip1xSiliconWrap) :=
+  rfl
+
+/-- info: 'QuartzWordCerts.baochip1xModWordPkg_calleesOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms baochip1xModWordPkg_calleesOk
 
 /-- info: 'QuartzWordCerts.baochip1xModWordPkg_wf' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/

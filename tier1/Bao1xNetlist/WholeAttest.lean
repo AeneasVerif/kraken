@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
+public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
 public import Bao1xNetlist.Sha256Attest
 public import Bao1xNetlist.WrapperAudit
 public import LeanQbe.T.Examples.Cec.Ref.Miter
@@ -41,12 +42,15 @@ namespace WholeAttest
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.ElabAigNative
+open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
-open StdCells51 StdCellsSeq CellLibAudit Sha256Attest WrapperAudit
+open StdCells51 StdCellsSeq CellLibAudit Sha256Attest WrapperAudit ZeroGapCore
 
 /-! ## 1. Canonical `52`-Shard Plan, `CellLibAuditBundle`, & `Baochip1xTcbRoot` -/
 
@@ -123,6 +127,12 @@ export Layer4Core (FrontEndLowering)
 abbrev Baochip1xSiliconCert :=
   Baochip1xSiliconCorrectness Baochip1xTcbRoot
 
+/-- **Zero-Gap Ground Baochip-1x Silicon Certificate (`Baochip1xZeroGapSiliconCert`):**
+Zero-hypothesis conjunction of `Baochip1xSiliconCert` on concrete `siliconStepOfElabWire` AND
+raw-Verilog `ByteSpanNetlistSat` directly over SHA-256-pinned `nlBs` (`vex-redacted-clean.v`). -/
+abbrev Baochip1xZeroGapSiliconCert :=
+  Baochip1xZeroGapCert Baochip1xTcbRoot
+
 end
 
 /-! ## 3. Main Auditor-Facing Construction Theorems (`<= std3`) -/
@@ -177,6 +187,29 @@ theorem baochip1xSiliconCert_of_siliconStep
     Baochip1xSiliconCert lo.siliconStep rmap lo.invBit :=
   baochip1xSiliconCorrectness_of_siliconStepEquiv hArtifacts hBij hStep
 
+/-- Construct `Baochip1xZeroGapSiliconCert` directly from `SiliconMiterBridge` verified native
+postconditions (`<= std3`), eliminating `FrontEndLowering` and `NativeLayer4Lowering` completely.
+-/
+theorem baochip1xZeroGapSiliconCert_of_posts
+    {nlBs elabBs origBs mapBs vspWitBs wordWitBs : List UInt8}
+    {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
+    (encodePhysPi : Baochip1xSiliconWrapIn.interp → Bits w.nPi)
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (invBit : Fin Baochip1xState.size → Bool)
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (hOrigParse : parseCecProb origBs = some origProb)
+    (hFlopSz : w.nFlop = Baochip1xState.size)
+    (hConnPo : emap.nConnPo = 2319)
+    (hLeft : ModWordLeftBundle qBaochip1xSiliconWrap origBs origProb 2319 wordWitBs)
+    (hRight : ElabRightBundle nlBs elabBs origBs mapBs vspWitBs w emap)
+    (hMiter : FullMiterNativeBundle origBs origProb)
+    (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs w emap
+      encodePhysPi rmap invBit) :
+    Baochip1xZeroGapSiliconCert nlBs vspWitBs w emap.poMap hFlopSz encodePhysPi rmap invBit :=
+  ZeroGapCore.baochip1xZeroGapCert_of_posts encodePhysPi rmap invBit hArtifacts hBij hOrigParse
+    hFlopSz hConnPo hLeft hRight hMiter hBound
+
 /-- info: 'WholeAttest.canonical_cellLibAuditBundle' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms canonical_cellLibAuditBundle
@@ -184,6 +217,10 @@ theorem baochip1xSiliconCert_of_siliconStep
 /-- info: 'WholeAttest.baochip1xSiliconCert_of_siliconStep' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms baochip1xSiliconCert_of_siliconStep
+
+/-- info: 'WholeAttest.baochip1xZeroGapSiliconCert_of_posts' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms baochip1xZeroGapSiliconCert_of_posts
 
 end
 
