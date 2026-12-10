@@ -1287,8 +1287,11 @@ private theorem rawNodeSpack_inj_of_sortInj {in0Ptr certPtr : BitVec 64} {in0 ce
     FunSig)} {allNodes : Array ValidNodeInfo} (hctx : RawDagCtx .fullDtQuant in0Ptr certPtr in0 cert
     p rom c allSorts allSyms allNodes) (hsortInj : ∀ i j (hi : i < allSorts.size) (hj : j <
     allSorts.size), rawSortPack in0 cert p.sorts.size i = rawSortPack in0 cert p.sorts.size j →
+    ((rawSortPack in0 cert p.sorts.size i >>> 32) = 4#64 → i = j) →
     allSorts[i]'hi = allSorts[j]'hj) {w u : Nat} (hw : w < p.nodes.size + c.nodesX.size) (hu : u <
-    p.nodes.size + c.nodesX.size) (hsp : rawNodeSpack in0 cert w = rawNodeSpack in0 cert u) : (⟨p,
+    p.nodes.size + c.nodesX.size) (hsp : rawNodeSpack in0 cert w = rawNodeSpack in0 cert u)
+    (harr : (rawNodeSpack in0 cert w >>> 32) = 4#64 →
+      (rawNodeRec in0 cert w).sort_id.toNat = (rawNodeRec in0 cert u).sort_id.toNat) : (⟨p,
     c⟩ : DagView).nodeSortExt w = (⟨p, c⟩ : DagView).nodeSortExt u := by
   rcases rawDagCtx_inv hctx with ⟨_, _, hpHdr, hcHdr, hsP, _, _, _, _, _, hsC, _, _, _, _, _,
     haSortsEq, _, haSortsSz, _, haNodesSz, _, hnodePack⟩
@@ -1308,7 +1311,8 @@ private theorem rawNodeSpack_inj_of_sortInj {in0Ptr certPtr : BitVec 64} {in0 ce
     rw [← hsidEq, Array.getElem?_eq_getElem hsidLt]; rfl
   rcases hnsAt w hw with ⟨hsw, hnsw⟩; rcases hnsAt u hu with ⟨hsu, hnsu⟩
   rw [hnsw, hnsu]; apply hsortInj _ _ hsw hsu
-  unfold rawNodeSpack at hsp; dsimp only at hsp; rwa [← hpHdr, ← hsP] at hsp
+  · unfold rawNodeSpack at hsp; dsimp only at hsp; rwa [← hpHdr, ← hsP] at hsp
+  · intro h4; apply harr; unfold rawNodeSpack; dsimp only; rwa [← hpHdr, ← hsP]
 private theorem splitInitLast?_mem_init {α : Type} :
     ∀ (xs init : List α) (last : α),
       splitInitLast? xs = some (init, last) →
@@ -2182,8 +2186,8 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
     c0_refine wp_call_node_addr_ctx hAddr hctx hmDagK rfl rfl hvtidLt (UInt32.toNat_toBitVec vtid)
       fun vnr _ hvnr hmVnr => ?_; let rawV := rawNodeRec in0 cert vtid.toNat
     have hva0Eq := (nodeRec_bounds_of_rawDagCtx hctx hvtidLt hvnr).2.2.2.2.1
-    step_node_load rawV, hmVnr; clear hmVnr
-    have hbvarK : bvarSym kW.toNat = vnr.a0.toNat := hbvarOf kW.toNat (by omega) hvnr
+    step_node_load rawV, hmVnr; have hbvarK : bvarSym kW.toNat = vnr.a0.toNat := hbvarOf kW.toNat
+      (by omega) hvnr
     have htidxAddK : (targsIdx + BitVec.setWidth 64 kW).toNat = targsIdx.toNat + kW.toNat := by
       rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat]; omega), bv32_setWidth64_toNat]
     c0_refine wp_call_rd_targ_at hRd32 rfl hstepBase4 hcertFit htargsBnd htargsEq hkLt htidxAddK
@@ -2194,12 +2198,23 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
       have h1 : ¬ ws.state.total_nodes.toNat ≤ (targs.getD kW.toNat 0).toBitVec.toNat := by
         simpa [BitVec.ule] using htkLtB
       rw [hstTotNodes, UInt32.toNat_toBitVec] at h1; dsimp only [targAt]; omega
+    c0_refine wp_call_node_addr_ctx hAddr hctx hmDagK rfl rfl htkLt (UInt32.toNat_toBitVec
+      (targs.getD kW.toNat 0)) fun _ _ _ hmTnr => ?_; let rawT := rawNodeRec in0 cert (targAt
+      kW.toNat)
     c0_refine wp_call_spack_ctx hSpack hctx hmDagK rfl rfl htkLt (UInt32.toNat_toBitVec (targs.getD
       kW.toNat 0)) ?_
     c0_refine wp_call_spack_ctx hSpack hctx hmDagK rfl rfl hvtidLt (UInt32.toNat_toBitVec vtid) ?_
     c0_guard_f (hret0Work hmK), hspEqB
+    c0_refine wp_join0_same ((rawNodeSpack in0 cert (targAt kW.toNat) >>> 32) = 4#64 →
+      rawT.sort_id.toNat = rawV.sort_id.toNat) (fun _ harrK => ?_) (fun _ hJarrK => ?_)
+    rotate_left
+    { c0_refine wp_jnz_split' (fun _ => ?_) (fun hn4B => by
+        c0_done hJarrK fun h4 => absurd h4 (beq_eq_false_iff_ne.mp hn4B))
+      step_node_load rawT, hmTnr; step_node_load rawV, hmVnr; c0_guard_f (hret0Work hmK), hsidKeqB
+      c0_done hJarrK fun _ => congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hsidKeqB) }
+    clear hmTnr hmVnr; (try dsimp only [Blocks.get])
     have hsortK : d.nodeSortExt (targAt kW.toNat) = d.nodeSortExt vtid.toNat :=
-      rawNodeSpack_inj_of_sortInj hctx hsortInj htkLt hvtidLt (bne_eq_false_iff_eq.mp hspEqB)
+      rawNodeSpack_inj_of_sortInj hctx hsortInj htkLt hvtidLt (bne_eq_false_iff_eq.mp hspEqB) harrK
     (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals]; apply hClosed
     refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms,
       allNodes, ws, F, hctx, hwFit, hwlLe, hstEq, htkLt, hmK, fun rCl mK' hrCl01 hmK' hrClOk => ?_⟩;
@@ -2357,15 +2372,24 @@ public theorem cpc_check_subst_iter_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr
       have hwnb := nodeRec_bounds_of_rawDagCtx hctx hwLt hwnr; dsimp only at hwnb
       rcases hwnb with ⟨_, _, _, _, hwa0Eq, hwa1Eq, _, hwopEq, hwarEq, _, _, hwInl1B, hwInl2B,
         hwPoolB, _, _, hwAppB⟩; rcases raw_op_ar_decode3 hwopEq hwarEq with ⟨hwExact, _, _⟩
+      c0_refine wp_call_spack_ctx hSpack hctx hmDagL rfl rfl hwLt rfl ?_
       step_node_load rawW, hmWnr; step_node_load rawU, hmUnr
       c0_guard_f (hret0 hstkLen hmL), hopArEqB
       have hwuOpAr : wnr.ar = unr.ar ∧ wnr.op = unr.op := (hwExact unr.op unr.ar).mp
         ((bne_eq_false_iff_eq.mp hopArEqB).trans (((raw_op_ar_decode3 huopEq huarEq).1 unr.op
-        unr.ar).mpr ⟨rfl, rfl⟩)); c0_refine wp_call_spack_ctx hSpack hctx hmDagL rfl rfl hwLt rfl ?_
-      c0_refine wp_call_spack_ctx hSpack hctx hmDagL rfl rfl huLt rfl ?_
+        unr.ar).mpr ⟨rfl, rfl⟩)); c0_refine wp_call_spack_ctx hSpack hctx hmDagL rfl rfl huLt rfl ?_
       c0_guard_f (hret0 hstkLen hmL), hspWUeqB
+      c0_refine wp_join0_same ((rawNodeSpack in0 cert wW.toNat >>> 32) = 4#64 →
+        rawW.sort_id.toNat = rawU.sort_id.toNat) (fun _ harrWU => ?_) (fun _ hJarrWU => ?_)
+      rotate_left
+      { c0_refine wp_jnz_split' (fun _ => ?_) (fun hn4B => by
+          c0_done hJarrWU fun h4 => absurd h4 (beq_eq_false_iff_ne.mp hn4B))
+        step_node_load rawW, hmWnr; step_node_load rawU, hmUnr
+        c0_guard_f (hret0 hstkLen hmL), hsidWUeqB
+        c0_done hJarrWU fun _ => congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hsidWUeqB) }
+      (try dsimp only [Blocks.get])
       have hwuSort : d.nodeSortExt wW.toNat = d.nodeSortExt uW.toNat := rawNodeSpack_inj_of_sortInj
-        hctx hsortInj hwLt huLt (bne_eq_false_iff_eq.mp hspWUeqB)
+        hctx hsortInj hwLt huLt (bne_eq_false_iff_eq.mp hspWUeqB) harrWU
       peel_p_group Psp, hJsp2, hJspC1; c0_refine wp_jnz_split' (fun huar1B => ?_) (fun _ => ?_)
       · have huar1 : unr.ar = .inline1 := (huarIff .inline1).mp (of_decide_eq_true huar1B)
         have hwar1 : wnr.ar = .inline1 := hwuOpAr.1.trans huar1; step_node_load rawU, hmUnr

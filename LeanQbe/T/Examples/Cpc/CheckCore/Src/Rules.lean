@@ -934,7 +934,12 @@ u64 cpc_check_subst_iter(u64 work_ptr, u32 q_tid, u32 inst_tid,
     if (tk >= st->total_nodes) {
       return 0ULL;
     }
-    if (cpc_node_spack(in0_ptr, cert_ptr, tk) != cpc_node_spack(in0_ptr, cert_ptr, vtid)) {
+    const CpcNodeRec *tnr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, tk);
+    u64 tk_sp = cpc_node_spack(in0_ptr, cert_ptr, tk);
+    if (tk_sp != cpc_node_spack(in0_ptr, cert_ptr, vtid)) {
+      return 0ULL;
+    }
+    if ((tk_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && tnr->sort_id != vnr->sort_id) {
       return 0ULL;
     }
     if (cpc_term_is_closed(work_ptr, tk) == 0ULL) {
@@ -994,8 +999,11 @@ u64 cpc_check_subst_iter(u64 work_ptr, u32 q_tid, u32 inst_tid,
       }
     } else {
       const CpcNodeRec *wnr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, w);
-      if (wnr->op_ar != unr->op_ar ||
-          cpc_node_spack(in0_ptr, cert_ptr, w) != cpc_node_spack(in0_ptr, cert_ptr, u)) {
+      u64 w_sp = cpc_node_spack(in0_ptr, cert_ptr, w);
+      if (wnr->op_ar != unr->op_ar || w_sp != cpc_node_spack(in0_ptr, cert_ptr, u)) {
+        return 0ULL;
+      }
+      if ((w_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && wnr->sort_id != unr->sort_id) {
         return 0ULL;
       }
       if (uar == CPC_AR_INLINE1) {

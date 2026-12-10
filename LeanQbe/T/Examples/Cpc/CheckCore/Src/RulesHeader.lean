@@ -12,8 +12,9 @@ import LeanQbe.T.Frontend.C0.Elab
 
 Zero-theorem, zero-proof-import (`[M1]`/`[M3]` clean) C0 header extension `"cpc_rules_internal.h"`
 defining all shared `StepOp` wire constants (`0x0040..0x0054` Tseitin CNF, `0x0081..0x0088`
-sub-checker engines, `0x00C0..0x00C2` quantifiers/Skolem, `0x00D0..0x00D8` algebraic datatypes)
-and sub-checker magic words (`AC01`, `CC01`, `LFK1`, `ORD1`, `BVP1`, `CRP1`, `LIA1`).
+sub-checker engines, `0x00B0..0x00B3` theory of arrays, `0x00C0..0x00C2` quantifiers/Skolem,
+`0x00D0..0x00D8` algebraic datatypes) and sub-checker magic words (`AC01`, `CC01`, `LFK1`, `ORD1`,
+`BVP1`, `CRP1`, `LIA1`).
 -/
 
 set_option autoImplicit false
@@ -59,6 +60,12 @@ c0_header! "cpc_rules_internal.h" "
 #define CPC_STEP_SUB_CRP           0x0086u
 #define CPC_STEP_SUB_LIA           0x0087u
 #define CPC_STEP_SUB_ART           0x0088u
+
+/* Theory of Arrays StepOp wire codes (0x00B0..0x00B3). */
+#define CPC_STEP_ARRAYS_ROW        0x00B0u
+#define CPC_STEP_ARRAYS_ROW_CONTRA 0x00B1u
+#define CPC_STEP_ARRAYS_ROW1       0x00B2u
+#define CPC_STEP_ARRAYS_EXT        0x00B3u
 
 /* Quantifier & Skolem StepOp wire codes (0x00C0..0x00C2). */
 #define CPC_STEP_INSTANTIATE       0x00C0u

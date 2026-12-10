@@ -568,23 +568,42 @@ public theorem cpc_check_one_sort_mode_wp (Γ : Env) :
           have hselfEq : sr.self_id = baseId + idx := by assumption
           have hselfNat : sr.self_id.toNat = baseId.toNat + idx.toNat := by
             rw [hselfEq, BitVec.toNat_add, Nat.mod_eq_of_lt hbid]
-          have hb0 : sr.b = 0#32 := by assumption
-          refine hQ 1#64 (Or.inr rfl) (fun _ => ⟨hselfNat, hb0, ?_⟩)
+          refine hQ 1#64 (Or.inr rfl) (fun _ => ?_)
           first
-          | exact Or.inl ⟨by assumption, by assumption⟩
-          | exact Or.inr (Or.inl ⟨by assumption, by assumption⟩)
-          | exact Or.inr (Or.inr (Or.inl ⟨by assumption,
-              bne_iff_ne.mpr (by assumption), by assumption⟩))
-          | (have hge1 : 1 ≤ sr.a.toNat := by
-               have h : (1#32 : BitVec 32).toNat ≤ sr.a.toNat := by assumption
-               simpa using h
-             have hltMax : sr.a.toNat < maxBvWidth := by
-               have h : sr.a.toNat < (0x10000000#32 : BitVec 32).toNat := by assumption
-               simpa [maxBvWidth] using h
-             exact Or.inr (Or.inr (Or.inr (Or.inl ⟨by assumption, hge1, hltMax⟩))))
-          | exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by assumption)))))
-          | exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨by assumption,
-              bne_iff_ne.mpr (by assumption)⟩))))
+          | (have hsub : modeAllowSubExt mode = true := bne_iff_ne.mpr (by assumption)
+             have haLt : sr.a.toNat < baseId.toNat + idx.toNat := by
+               rw [← hselfNat]; dsimp only [sr] at *; bv_omega
+             have hbLt : sr.b.toNat < baseId.toNat + idx.toNat := by
+               rw [← hselfNat]; dsimp only [sr] at *; bv_omega
+             unfold RawOneSortOkMode; simp only [hsub, ↓reduceIte]
+             exact ⟨hselfNat, Or.inr ⟨by assumption, haLt, hbLt⟩⟩)
+          | (have hb0 : sr.b = 0#32 := by assumption
+             have hnonArr :
+                 (sr.kind = 0#32 ∧ sr.a = 0#32) ∨
+                 (sr.kind = 1#32 ∧ sr.a = 0#32) ∨
+                 (sr.kind = 2#32 ∧ modeAllowReal mode = true ∧ sr.a = 0#32) ∨
+                 (sr.kind = 3#32 ∧ 1 ≤ sr.a.toNat ∧ sr.a.toNat < maxBvWidth) ∨
+                 sr.kind = 5#32 ∨
+                 (sr.kind = 9#32 ∧ modeAllowDtQuant mode = true) := by
+               first
+               | exact Or.inl ⟨by assumption, by assumption⟩
+               | exact Or.inr (Or.inl ⟨by assumption, by assumption⟩)
+               | exact Or.inr (Or.inr (Or.inl ⟨by assumption,
+                   bne_iff_ne.mpr (by assumption), by assumption⟩))
+               | (have hge1 : 1 ≤ sr.a.toNat := by
+                    have h : (1#32 : BitVec 32).toNat ≤ sr.a.toNat := by assumption
+                    simpa using h
+                  have hltMax : sr.a.toNat < maxBvWidth := by
+                    have h : sr.a.toNat < (0x10000000#32 : BitVec 32).toNat := by assumption
+                    simpa [maxBvWidth] using h
+                  exact Or.inr (Or.inr (Or.inr (Or.inl ⟨by assumption, hge1, hltMax⟩))))
+               | exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by assumption)))))
+               | exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨by assumption,
+                   bne_iff_ne.mpr (by assumption)⟩))))
+             unfold RawOneSortOkMode
+             cases modeAllowSubExt mode
+             · exact ⟨hselfNat, hb0, hnonArr⟩
+             · exact ⟨hselfNat, Or.inl ⟨hb0, hnonArr⟩⟩)
 
 public theorem cpc_check_sort_table_mode_wp (Γ : Env)
     (hOne : Γ.Has "cpc_check_one_sort_mode" cpcCheckOneSortModeSpec) :

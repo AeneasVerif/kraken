@@ -101,6 +101,10 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 #assert_std3 limbsToRat?_isSome_of_rawRealLitOk
 #assert_std3 probValidMode_bridge
 #assert_std3 decodeCert_of_rawCertTablesValidMode
+#assert_std3 certTablesValidMode_bridge
+#assert_std3 rawDagCtx_of_rawCertTablesValidMode
+#assert_std3 checkOpTypingB_of_rawOpCore_ext
+#assert_std3 checkOpTypingB_of_rawOpArrayOk
 
 -- Closed 47-fn Pass-2 Replay spine WP theorems & semantic UNSAT corollary
 #assert_std3 cpc_dispatch_rule_fail_wp
@@ -329,6 +333,221 @@ private def mkQuantProb (mismatchVarSortId : Bool) : ByteArray :=
     { a0 := 0, a1 := 2, op := NodeOp.forallOp.toUInt16, ar := .pooled, sortId := 0 }
   ]
   (mkProb sorts syms nodes pool #[] #[2]).toByteArray
+
+/-- Colliding array sorts: sort 2 = `(Array Int Bool)`, sort 3 = `(Array Int Int)` (both pack to
+`(4 << 32) | 1`), sort 4 = `(Array (Array Int Bool) (Array Int Int))`,
+sort 5 = `(Array Int (Array Int Int))`. -/
+private def arrCollSorts : Array SortRec := #[
+  { self := 0, kind := .bool,  a := 0, b := 0 },
+  { self := 1, kind := .int,   a := 0, b := 0 },
+  { self := 2, kind := .array, a := 1, b := 0 },
+  { self := 3, kind := .array, a := 1, b := 1 },
+  { self := 4, kind := .array, a := 2, b := 3 },
+  { self := 5, kind := .array, a := 1, b := 3 }
+]
+
+private def runArraySuite : Lean.MetaM Unit := do
+  -- Positive Theory of Arrays fixture exercising `CPC_SORT_ARRAY`, `ARRAY_SELECT` (0x0080),
+  -- `ARRAY_STORE` (0x0081), `ARRAY_CONST` (0x0082), `ARRAY_DEQ_DIFF` (0x0094), and polymorphic
+  -- `ITE`, `PURIFY`, `EQ`, `DISTINCT`, `SYM_REF`, `SYM_APP`.
+  let posSyms : Array SymRec := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 3, argPoolOff := 0 },
+    { self := 2, kind := .funSym, arity := 1, retSort := 0, argPoolOff := 0 },
+    { self := 3, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 }
+  ]
+  -- pool[0]: sym 2 dom=2; pool[1..3]: store(1, 3, 3); pool[4..6]: ite(2, 0, 5); pool[7..8]: f(0)
+  let posPool : Array UInt32 := #[2,  1, 3, 3,  2, 0, 5,  2, 0]
+  let posNodes : Array NodeRec := #[
+    { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 2 },
+    { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 3 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolTrue.toUInt16,     ar := .inline0, sortId := 0 },
+    { a0 := 3, a1 := 0, op := NodeOp.symRef.toUInt16,       ar := .symRef,  sortId := 1 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16,    ar := .inline0, sortId := 0 },
+    { a0 := 2, a1 := 0, op := NodeOp.arrayConst.toUInt16,   ar := .inline1, sortId := 2 },
+    { a0 := 0, a1 := 3, op := NodeOp.arraySelect.toUInt16,  ar := .inline2, sortId := 0 },
+    { a0 := 1, a1 := 3, op := NodeOp.arrayStore.toUInt16,   ar := .pooled,  sortId := 3 },
+    { a0 := 1, a1 := 7, op := NodeOp.arrayDeqDiff.toUInt16, ar := .inline2, sortId := 1 },
+    { a0 := 4, a1 := 3, op := NodeOp.ite.toUInt16,          ar := .pooled,  sortId := 2 },
+    { a0 := 9, a1 := 0, op := NodeOp.purify.toUInt16,       ar := .inline1, sortId := 2 },
+    { a0 := 0, a1 := 10, op := NodeOp.eq.toUInt16,          ar := .inline2, sortId := 0 },
+    { a0 := 1, a1 := 7, op := NodeOp.distinct.toUInt16,     ar := .inline2, sortId := 0 },
+    { a0 := 7, a1 := 2, op := NodeOp.symApp.toUInt16,       ar := .symApp,  sortId := 0 }
+  ]
+  let arrPosProb :=
+    (mkProb arrCollSorts posSyms posNodes posPool #[] #[4, 6, 11, 12, 13]).toByteArray
+  let emptyCertBA := (mkCert #[]).toByteArray
+  assertEqRc "arr_pos_mode4"     (← runProbMode "arr_pos_mode4" arrPosProb 4) 1
+  assertEqRc "arr_pos_mode7"     (← runProbMode "arr_pos_mode7" arrPosProb 7) 1
+  assertEqRc "arr_reject_mode3"  (← runProbMode "arr_reject_mode3" arrPosProb 3) 0
+  assertEqRc "arr_reject_mode0"  (← runProbMode "arr_reject_mode0" arrPosProb 0) 0
+  assertEqRc "arr_pos_dag_sun"   (← runDagSundance "arr_pos_dag_sun" arrPosProb emptyCertBA) 1
+  let certAssume4 := (mkCert #[mkStep .assume 4 #[] #[0]]).toByteArray
+  assertEqRc "arr_pos_core_sun"  (← runSundanceCore "arr_pos_core_sun" arrPosProb certAssume4) 1
+  assertEqRc "arr_rej_core_p1"   (← runPhase1Core "arr_rej_core_p1" arrPosProb certAssume4) 0
+
+  -- Array sorts & ops in `CERT.SORTX` / `CERT.NODEX`
+  let certArrX := (mkCert #[mkStep .assume 4 #[] #[0]] 0
+    #[{ self := 6, kind := .array, a := 0, b := 2 }]
+    #[]
+    #[{ a0 := 0, a1 := 0, op := NodeOp.arrayConst.toUInt16,
+        ar := .inline1, sortId := 6 }]).toByteArray
+  assertEqRc "arr_pos_cert_x"    (← runDagSundance "arr_pos_cert_x" arrPosProb certArrX) 1
+
+  -- Negative `cpc_sort_pack` collision suite: `(Array Int Bool)` (2) vs `(Array Int Int)` (3)
+  let baseSyms : Array SymRec := #[
+    { self := 0, kind := .funSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 3, argPoolOff := 0 },
+    { self := 2, kind := .funSym, arity := 1, retSort := 0, argPoolOff := 0 },
+    { self := 3, kind := .funSym, arity := 1, retSort := 2, argPoolOff := 1 },
+    { self := 4, kind := .funSym, arity := 0, retSort := 1, argPoolOff := 0 },
+    { self := 5, kind := .funSym, arity := 0, retSort := 4, argPoolOff := 0 }
+  ]
+  -- Nodes 0..4 shared across collision fixtures:
+  -- 0: a_ib (sort 2), 1: a_ii (sort 3), 2: true (sort 0), 3: i0 (sort 1), 4: a_nest (sort 4)
+  let base5 : Array NodeRec := #[
+    { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 2 },
+    { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 3 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolTrue.toUInt16, ar := .inline0, sortId := 0 },
+    { a0 := 4, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 1 },
+    { a0 := 5, a1 := 0, op := NodeOp.symRef.toUInt16,   ar := .symRef,  sortId := 4 }
+  ]
+  let mkCollProb (extraNodes : Array NodeRec) (extraPool : Array UInt32 := #[]) : ByteArray :=
+    (mkProb arrCollSorts baseSyms (base5 ++ extraNodes) (#[2, 1] ++ extraPool)).toByteArray
+
+  -- 1. `EQ` collision (`a_ib = a_ii`)
+  let pCollEq := mkCollProb
+    #[{ a0 := 0, a1 := 1, op := NodeOp.eq.toUInt16, ar := .inline2, sortId := 0 }]
+  assertEqRc "neg_arr_coll_eq" (← runProbMode "neg_arr_coll_eq" pCollEq 7) 0
+
+  -- 2. `DISTINCT` inline2 & pooled collisions
+  let pCollDist2 := mkCollProb
+    #[{ a0 := 0, a1 := 1, op := NodeOp.distinct.toUInt16, ar := .inline2, sortId := 0 }]
+  let pCollDistP := mkCollProb
+    #[{ a0 := 2, a1 := 3, op := NodeOp.distinct.toUInt16, ar := .pooled, sortId := 0 }] #[0, 0, 1]
+  assertEqRc "neg_arr_coll_dist2" (← runProbMode "neg_arr_coll_dist2" pCollDist2 7) 0
+  assertEqRc "neg_arr_coll_distP" (← runProbMode "neg_arr_coll_distP" pCollDistP 7) 0
+
+  -- 3. `ITE` branch & return sort collisions
+  let pCollIteBr := mkCollProb
+    #[{ a0 := 2, a1 := 3, op := NodeOp.ite.toUInt16, ar := .pooled, sortId := 2 }] #[2, 0, 1]
+  let pCollIteRet := mkCollProb
+    #[{ a0 := 2, a1 := 3, op := NodeOp.ite.toUInt16, ar := .pooled, sortId := 2 }] #[2, 1, 1]
+  assertEqRc "neg_arr_coll_ite_br"  (← runProbMode "neg_arr_coll_ite_br" pCollIteBr 7) 0
+  assertEqRc "neg_arr_coll_ite_ret" (← runProbMode "neg_arr_coll_ite_ret" pCollIteRet 7) 0
+
+  -- 4. `PURIFY` sort collision (`purify(a_ii)` declared as sort 2)
+  let pCollPur := mkCollProb
+    #[{ a0 := 1, a1 := 0, op := NodeOp.purify.toUInt16, ar := .inline1, sortId := 2 }]
+  assertEqRc "neg_arr_coll_purify" (← runProbMode "neg_arr_coll_purify" pCollPur 7) 0
+
+  -- 5. `SYM_REF` sort collision (`sym 0 : sort 2` referenced with `sortId = 3`)
+  let pCollSymRef := mkCollProb
+    #[{ a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16, ar := .symRef, sortId := 3 }]
+  assertEqRc "neg_arr_coll_sym_ref" (← runProbMode "neg_arr_coll_sym_ref" pCollSymRef 7) 0
+
+  -- 6. `SYM_APP` arg & return sort collisions
+  let pCollAppArg := mkCollProb
+    #[{ a0 := 2, a1 := 2, op := NodeOp.symApp.toUInt16, ar := .symApp, sortId := 0 }] #[2, 1]
+  let pCollAppRet := mkCollProb
+    #[{ a0 := 2, a1 := 2, op := NodeOp.symApp.toUInt16, ar := .symApp, sortId := 3 }] #[3, 3]
+  assertEqRc "neg_arr_coll_sym_app_arg" (← runProbMode "neg_arr_coll_sym_app_arg" pCollAppArg 7) 0
+  assertEqRc "neg_arr_coll_sym_app_ret" (← runProbMode "neg_arr_coll_sym_app_ret" pCollAppRet 7) 0
+
+  -- 7. `ARRAY_SELECT`, `ARRAY_STORE`, `ARRAY_CONST`, `ARRAY_DEQ_DIFF` collisions
+  let pCollSelIdx := mkCollProb
+    #[{ a0 := 4, a1 := 1, op := NodeOp.arraySelect.toUInt16, ar := .inline2, sortId := 3 }]
+  let pCollSelRet := mkCollProb
+    #[{ a0 := 4, a1 := 0, op := NodeOp.arraySelect.toUInt16, ar := .inline2, sortId := 2 }]
+  let pCollStoSelf := mkCollProb
+    #[{ a0 := 2, a1 := 3, op := NodeOp.arrayStore.toUInt16, ar := .pooled, sortId := 3 }] #[0, 3, 2]
+  let pCollStoVal := mkCollProb
+    #[{ a0 := 2, a1 := 3, op := NodeOp.arrayStore.toUInt16, ar := .pooled, sortId := 4 }] #[4, 0, 0]
+  let pCollConst := mkCollProb
+    #[{ a0 := 0, a1 := 0, op := NodeOp.arrayConst.toUInt16, ar := .inline1, sortId := 5 }]
+  let pCollDeq := mkCollProb
+    #[{ a0 := 0, a1 := 1, op := NodeOp.arrayDeqDiff.toUInt16, ar := .inline2, sortId := 1 }]
+  assertEqRc "neg_arr_coll_sel_idx"  (← runProbMode "neg_arr_coll_sel_idx" pCollSelIdx 7) 0
+  assertEqRc "neg_arr_coll_sel_ret"  (← runProbMode "neg_arr_coll_sel_ret" pCollSelRet 7) 0
+  assertEqRc "neg_arr_coll_sto_self" (← runProbMode "neg_arr_coll_sto_self" pCollStoSelf 7) 0
+  assertEqRc "neg_arr_coll_sto_val"  (← runProbMode "neg_arr_coll_sto_val" pCollStoVal 7) 0
+  assertEqRc "neg_arr_coll_const"    (← runProbMode "neg_arr_coll_const" pCollConst 7) 0
+  assertEqRc "neg_arr_coll_deq"      (← runProbMode "neg_arr_coll_deq" pCollDeq 7) 0
+
+  -- 8. Datatype + Array: `Box = MkBox(sel : (Array Int Bool))` positive, cyclic `LoopArr`
+  --    uninhabited via array-unwrap, `DT_CTOR` collision, and `DT_UPDATER` collision!
+  let dtArrSorts : Array SortRec := #[
+    { self := 0, kind := .bool,  a := 0, b := 0 },
+    { self := 1, kind := .int,   a := 0, b := 0 },
+    { self := 2, kind := .array, a := 1, b := 0 },
+    { self := 3, kind := .array, a := 1, b := 1 },
+    { self := 4, kind := .dt,    a := 0, b := 0 }
+  ]
+  let mkBoxSyms (selRet : UInt32) : Array SymRec := #[
+    { self := 0, kind := .ctorSym, arity := 1, retSort := 4, argPoolOff := 0 },
+    { self := 1, kind := .selSym,  arity := 1, retSort := selRet, argPoolOff := 1 },
+    { self := 2, kind := .funSym,  arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 3, kind := .funSym,  arity := 0, retSort := 3, argPoolOff := 0 }
+  ]
+  let boxDtWords : Array UInt32 := #[4, 1, 0, 1, 1]
+  -- pool[0]=2 (MkBox dom), pool[1]=4 (sel dom), pool[2..3]=MkBox(node 0),
+  -- pool[4..6]=dtUpdater(sel=1, box=node 2, newVal)
+  let mkBoxProb (selRet newValNode : UInt32) : ByteArray :=
+    let pool : Array UInt32 := #[2, 4,  0, 0,  1, 2, newValNode]
+    let nodes : Array NodeRec := #[
+      { a0 := 2, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef, sortId := 2 },
+      { a0 := 3, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef, sortId := 3 },
+      { a0 := 2, a1 := 2, op := NodeOp.symApp.toUInt16,    ar := .symApp, sortId := 4 },
+      { a0 := 4, a1 := 3, op := NodeOp.dtUpdater.toUInt16, ar := .pooled, sortId := 4 }
+    ]
+    (mkProb dtArrSorts (mkBoxSyms selRet) nodes pool #[] #[] #[] boxDtWords).toByteArray
+  assertEqRc "pos_dt_arr_upd"       (← runProbMode "pos_dt_arr_upd" (mkBoxProb 2 0) 7) 1
+  assertEqRc "neg_dt_ctor_arr_coll" (← runProbMode "neg_dt_ctor_arr_coll" (mkBoxProb 3 0) 7) 0
+  assertEqRc "neg_dt_upd_arr_coll"  (← runProbMode "neg_dt_upd_arr_coll" (mkBoxProb 2 1) 7) 0
+
+  -- Uninhabited `LoopArr = MkLoop(sel : (Array Int LoopArr))` rejected by array-unwrap in `S4-04`
+  let loopArrSorts : Array SortRec := #[
+    { self := 0, kind := .int,   a := 0, b := 0 },
+    { self := 1, kind := .dt,    a := 0, b := 0 },
+    { self := 2, kind := .array, a := 0, b := 1 }
+  ]
+  let loopArrSyms : Array SymRec := #[
+    { self := 0, kind := .ctorSym, arity := 1, retSort := 1, argPoolOff := 0 },
+    { self := 1, kind := .selSym,  arity := 1, retSort := 2, argPoolOff := 1 }
+  ]
+  let pLoopArr :=
+    (mkProb loopArrSorts loopArrSyms #[] #[2, 1] #[] #[] #[] #[1, 1, 0, 1, 1]).toByteArray
+  assertEqRc "neg_dt_loop_arr_uninhab" (← runProbMode "neg_dt_loop_arr_uninhab" pLoopArr 7) 0
+
+  -- 9. Quantifier `INSTANTIATE` (`cpc_check_subst_iter`) array sort-pack collision test
+  let qArrSyms : Array SymRec := #[
+    { self := 0, kind := .varSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 1, kind := .funSym, arity := 0, retSort := 2, argPoolOff := 0 },
+    { self := 2, kind := .funSym, arity := 0, retSort := 3, argPoolOff := 0 }
+  ]
+  let qArrNodes : Array NodeRec := #[
+    { a0 := 0, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 2 },
+    { a0 := 1, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 2 },
+    { a0 := 2, a1 := 0, op := NodeOp.symRef.toUInt16,    ar := .symRef,  sortId := 3 },
+    { a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 },
+    { a0 := 0, a1 := 0, op := NodeOp.eq.toUInt16,        ar := .inline2, sortId := 0 },
+    { a0 := 4, a1 := 3, op := NodeOp.and.toUInt16,       ar := .inline2, sortId := 0 },
+    { a0 := 0, a1 := 2, op := NodeOp.forallOp.toUInt16,  ar := .pooled,  sortId := 0 }
+  ]
+  let qArrProb := (mkProb arrCollSorts qArrSyms qArrNodes #[0, 5] #[] #[6]).toByteArray
+  let mkQCert (targ : UInt32) : ByteArray :=
+    (mkCert
+      #[ mkStep .assume      6 #[] #[0]
+       , mkStep .instantiate 8 #[0] #[targ]
+       , mkStep .cnfAndPos   3 #[1] #[1] ]
+      0 #[] #[]
+      #[ { a0 := targ, a1 := targ, op := NodeOp.eq.toUInt16,  ar := .inline2, sortId := 0 }
+       , { a0 := 7,    a1 := 3,    op := NodeOp.and.toUInt16,
+           ar := .inline2, sortId := 0 } ]).toByteArray
+  assertEqRc "pos_quant_inst_arr_ib"
+    (← runSundanceCore "pos_quant_inst_arr_ib" qArrProb (mkQCert 1)) 1
+  assertEqRc "neg_quant_inst_arr_ii"
+    (← runSundanceCore "neg_quant_inst_arr_ii" qArrProb (mkQCert 2)) 0
 
 private def runSuite : Lean.MetaM Unit := do
   -- 0. Verify all three closed modules compile cleanly under `FastInterp.compile`
@@ -598,6 +817,9 @@ private def runSuite : Lean.MetaM Unit := do
     (← runSundanceCore "core_sundance_crp_int_flags1_ok" probCrpInt certCrpInt) 1
   assertEqRc "core_phase1_crp_int_flags1_reject"
     (← runPhase1Core "core_phase1_crp_int_flags1_reject" probCrpInt certCrpInt) 0
+
+  -- 7. SUN-CC-5a: Theory of Arrays Pass-1 validation & `cpc_sort_pack` collision guards
+  runArraySuite
 
 run_meta runSuite
 

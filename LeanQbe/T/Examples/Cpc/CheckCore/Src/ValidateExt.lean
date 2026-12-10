@@ -52,6 +52,7 @@ extern u64 cpc_check_pool_lt(u64 pool_base, u32 off, u32 count, u32 bound);
 extern u64 cpc_node_addr(u64 in0_ptr, u64 cert_ptr, u32 nid);
 extern u64 cpc_node_spack(u64 in0_ptr, u64 cert_ptr, u32 nid);
 extern u64 cpc_local_pool_base(u64 in0_ptr, u64 cert_ptr, u32 is_cert);
+extern u32 cpc_op_child_at(u64 pool_base, u32 ar, u32 a0, u32 a1, u32 j);
 extern u64 cpc_check_node_lit(u64 lit_base, u32 n_lit, u32 op, u64 decl_sp, u32 a0, u32 a1);
 extern u64 cpc_check_sym_app_args(u64 in0_ptr, u64 cert_ptr,
                                   u64 node_args_addr, u64 sym_args_addr, u32 arg_cnt);
@@ -152,11 +153,18 @@ u64 cpc_prob_hdr_ok_mode(u64 in0_ptr, u64 in0_len, u64 mode_flags) {
 
 u64 cpc_check_one_sort_mode(u64 sort_base, u32 idx, u32 base_id, u64 mode_flags) {
   const CpcSortRec *sr = (const CpcSortRec *)(sort_base + ((u64)idx << 4ULL));
-  if (sr->self_id != base_id + idx || sr->b != 0u) {
+  if (sr->self_id != base_id + idx) {
     return 0ULL;
   }
   u32 kind = sr->kind;
   u32 a = sr->a;
+  if (kind == CPC_SORT_ARRAY) {
+    return ((mode_flags & CPC_MODE_ALLOW_SUB_EXT) != 0ULL &&
+            a < sr->self_id && sr->b < sr->self_id) ? 1ULL : 0ULL;
+  }
+  if (sr->b != 0u) {
+    return 0ULL;
+  }
   if (kind == CPC_SORT_BOOL || kind == CPC_SORT_INT) {
     return (a == 0u) ? 1ULL : 0ULL;
   }
@@ -357,8 +365,11 @@ u64 cpc_dt_check_ctor(u64 in0_ptr, u64 dt_base, u32 n_dt, u32 dt_id, u64 cpos) {
       return 0ULL;
     }
     u32 ctor_arg_sid = cpc_rd_u32(pool_base, (u64)cyr->arg_pool_off + (u64)j);
-    if (cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, syr->ret_sort) !=
-        cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, ctor_arg_sid)) {
+    u64 sel_ret_sp = cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, syr->ret_sort);
+    if (sel_ret_sp != cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, ctor_arg_sid)) {
+      return 0ULL;
+    }
+    if ((sel_ret_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && syr->ret_sort != ctor_arg_sid) {
       return 0ULL;
     }
     j = j + 1u;
@@ -376,6 +387,15 @@ u64 cpc_dt_ctor_inhab(u64 in0_ptr, u64 dt_base, u32 n_dt, u32 ctor_sym, u64 inha
   while (j < arity) {
     u32 arg_sid = cpc_rd_u32(pool_base, (u64)cyr->arg_pool_off + (u64)j);
     u64 sp = cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, arg_sid);
+    while ((sp >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+      const CpcSortRec *asr =
+        (const CpcSortRec *)(in0_ptr + CPC_PROB_HDR_BYTES + ((u64)arg_sid << 4ULL));
+      if (asr->b >= arg_sid) {
+        return 0ULL;
+      }
+      arg_sid = asr->b;
+      sp = cpc_sort_pack(in0_ptr, in0_ptr, ph->n_sorts, arg_sid);
+    }
     if ((sp >> 32ULL) == CPC_SPACK_DT_TAG) {
       u64 idx = cpc_dt_find_decl_idx(in0_ptr, dt_base, n_dt, (u32)sp);
       if (idx >= (u64)CPC_MAX_DT_DECLS || ((inhab_mask >> idx) & 1ULL) == 0ULL) {
@@ -627,9 +647,17 @@ u64 cpc_check_node_dt_quant(u64 in0_ptr, u64 cert_ptr, u32 is_cert, u32 self_id)
     if (cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, sel_arg_sid) != scrut_sp) {
       return 0ULL;
     }
-    return (cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, yr->ret_sort) ==
-            cpc_node_spack(in0_ptr, cert_ptr, new_val))
-      ? 1ULL : 0ULL;
+    u64 sel_ret_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, yr->ret_sort);
+    if (sel_ret_sp != cpc_node_spack(in0_ptr, cert_ptr, new_val)) {
+      return 0ULL;
+    }
+    if ((sel_ret_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+      const CpcNodeRec *nvr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, new_val);
+      if (yr->ret_sort != nvr->sort_id) {
+        return 0ULL;
+      }
+    }
+    return 1ULL;
   }
   if (op == CPC_OP_FORALL || op == CPC_OP_EXISTS) {
     if (ar != CPC_AR_POOLED || nr->a1 < 2u ||
@@ -685,8 +713,13 @@ u64 cpc_check_node_sym_mode(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
     if (skind == CPC_SYM_VAR && yr->ret_sort != nr->sort_id) {
       return 0ULL;
     }
-    return (cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, yr->ret_sort) == decl_sp)
-      ? 1ULL : 0ULL;
+    if (cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, yr->ret_sort) != decl_sp) {
+      return 0ULL;
+    }
+    if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && yr->ret_sort != nr->sort_id) {
+      return 0ULL;
+    }
+    return 1ULL;
   }
   u64 node_pool_base = cpc_local_pool_base(in0_ptr, cert_ptr, is_cert);
   if (op != CPC_OP_SYM_APP || nr->a1 < 2u ||
@@ -723,14 +756,33 @@ u64 cpc_check_node_sym_mode(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
   if (cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, yr->ret_sort) != decl_sp) {
     return 0ULL;
   }
+  if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && yr->ret_sort != nr->sort_id) {
+    return 0ULL;
+  }
   if (cpc_check_pool_lt(node_pool_base, nr->a0 + 1u, arg_cnt, self_id) == 0ULL) {
     return 0ULL;
   }
-  return cpc_check_sym_app_args(
-    in0_ptr, cert_ptr,
-    node_pool_base + (((u64)nr->a0 + 1ULL) << 2ULL),
-    sym_pool_base + ((u64)yr->arg_pool_off << 2ULL),
-    arg_cnt);
+  if (cpc_check_sym_app_args(
+        in0_ptr, cert_ptr,
+        node_pool_base + (((u64)nr->a0 + 1ULL) << 2ULL),
+        sym_pool_base + ((u64)yr->arg_pool_off << 2ULL),
+        arg_cnt) == 0ULL) {
+    return 0ULL;
+  }
+  u32 j = 0u;
+  while (j < arg_cnt) {
+    u32 dom_sid = cpc_rd_u32(sym_pool_base, (u64)yr->arg_pool_off + (u64)j);
+    u64 dom_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, dom_sid);
+    if ((dom_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+      u32 cid = cpc_rd_u32(node_pool_base, (u64)nr->a0 + 1ULL + (u64)j);
+      const CpcNodeRec *cnr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, cid);
+      if (cnr->sort_id != dom_sid) {
+        return 0ULL;
+      }
+    }
+    j = j + 1u;
+  }
+  return 1ULL;
 }
 
 u64 cpc_check_one_node_mode(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
@@ -802,7 +854,42 @@ u64 cpc_check_one_node_mode(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
     }
   }
   if (op <= CPC_OP_ITE || op == CPC_OP_PURIFY) {
-    return cpc_check_op_core(in0_ptr, cert_ptr, is_cert, self_id, op, decl_sp);
+    if (cpc_check_op_core(in0_ptr, cert_ptr, is_cert, self_id, op, decl_sp) == 0ULL) {
+      return 0ULL;
+    }
+    if (op == CPC_OP_PURIFY) {
+      if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+        const CpcNodeRec *c0r = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a0);
+        if (c0r->sort_id != nr->sort_id) {
+          return 0ULL;
+        }
+      }
+    } else if (op == CPC_OP_ITE) {
+      if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+        u32 c1 = cpc_rd_u32(pool_base, (u64)nr->a0 + 1ULL);
+        u32 c2 = cpc_rd_u32(pool_base, (u64)nr->a0 + 2ULL);
+        const CpcNodeRec *c1r = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, c1);
+        const CpcNodeRec *c2r = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, c2);
+        if (c1r->sort_id != nr->sort_id || c2r->sort_id != nr->sort_id) {
+          return 0ULL;
+        }
+      }
+    } else if (op == CPC_OP_EQ || op == CPC_OP_DISTINCT) {
+      u32 cnt = (ar == CPC_AR_POOLED) ? nr->a1 : ar;
+      u32 c0 = cpc_op_child_at(pool_base, ar, nr->a0, nr->a1, 0u);
+      if ((cpc_node_spack(in0_ptr, cert_ptr, c0) >> 32ULL) == CPC_SPACK_ARRAY_TAG) {
+        u32 want_sid = ((const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, c0))->sort_id;
+        u32 j = 1u;
+        while (j < cnt) {
+          u32 cj = cpc_op_child_at(pool_base, ar, nr->a0, nr->a1, j);
+          if (((const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, cj))->sort_id != want_sid) {
+            return 0ULL;
+          }
+          j = j + 1u;
+        }
+      }
+    }
+    return 1ULL;
   }
   if ((op >= CPC_OP_INT_NEG_OP && op <= CPC_OP_INT_IS_POW2) ||
       op == CPC_OP_INT_DIV_ZERO || op == CPC_OP_MOD_BY_ZERO) {
@@ -819,6 +906,122 @@ u64 cpc_check_one_node_mode(u64 in0_ptr, u64 cert_ptr, u32 is_cert,
   }
   if (op >= CPC_OP_BV_NOT && op <= CPC_OP_BV_SIZE) {
     return cpc_check_op_bv_simple(in0_ptr, cert_ptr, is_cert, self_id, op, decl_sp);
+  }
+  if ((op >= CPC_OP_ARRAY_SELECT && op <= CPC_OP_ARRAY_CONST) || op == CPC_OP_ARRAY_DEQ_DIFF) {
+    if ((mode_flags & CPC_MODE_ALLOW_SUB_EXT) == 0ULL) {
+      return 0ULL;
+    }
+    if (op == CPC_OP_ARRAY_SELECT) {
+      if (ar != CPC_AR_INLINE2) {
+        return 0ULL;
+      }
+      const CpcNodeRec *arr_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a0);
+      const CpcNodeRec *idx_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a1);
+      u32 arr_sid = arr_nr->sort_id;
+      u64 asr_addr = (arr_sid < ph->n_sorts)
+        ? (in0_ptr + CPC_PROB_HDR_BYTES + ((u64)arr_sid << 4ULL))
+        : (cert_ptr + CPC_CERT_HDR_BYTES + ((u64)(arr_sid - ph->n_sorts) << 4ULL));
+      const CpcSortRec *asr = (const CpcSortRec *)asr_addr;
+      if (asr->kind != CPC_SORT_ARRAY) {
+        return 0ULL;
+      }
+      u64 idx_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, idx_nr->sort_id);
+      if (idx_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, asr->a)) {
+        return 0ULL;
+      }
+      if ((idx_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && idx_nr->sort_id != asr->a) {
+        return 0ULL;
+      }
+      if (decl_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, asr->b)) {
+        return 0ULL;
+      }
+      if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && nr->sort_id != asr->b) {
+        return 0ULL;
+      }
+      return 1ULL;
+    }
+    if (op == CPC_OP_ARRAY_STORE) {
+      if (ar != CPC_AR_POOLED || nr->a1 != 3u) {
+        return 0ULL;
+      }
+      u32 arr_c = cpc_rd_u32(pool_base, (u64)nr->a0);
+      u32 idx_c = cpc_rd_u32(pool_base, (u64)nr->a0 + 1ULL);
+      u32 val_c = cpc_rd_u32(pool_base, (u64)nr->a0 + 2ULL);
+      const CpcNodeRec *arr_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, arr_c);
+      const CpcNodeRec *idx_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, idx_c);
+      const CpcNodeRec *val_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, val_c);
+      u32 arr_sid = arr_nr->sort_id;
+      if (nr->sort_id != arr_sid) {
+        return 0ULL;
+      }
+      u64 asr_addr = (arr_sid < ph->n_sorts)
+        ? (in0_ptr + CPC_PROB_HDR_BYTES + ((u64)arr_sid << 4ULL))
+        : (cert_ptr + CPC_CERT_HDR_BYTES + ((u64)(arr_sid - ph->n_sorts) << 4ULL));
+      const CpcSortRec *asr = (const CpcSortRec *)asr_addr;
+      if (asr->kind != CPC_SORT_ARRAY) {
+        return 0ULL;
+      }
+      u64 idx_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, idx_nr->sort_id);
+      if (idx_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, asr->a)) {
+        return 0ULL;
+      }
+      if ((idx_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && idx_nr->sort_id != asr->a) {
+        return 0ULL;
+      }
+      u64 val_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, val_nr->sort_id);
+      if (val_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, asr->b)) {
+        return 0ULL;
+      }
+      if ((val_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && val_nr->sort_id != asr->b) {
+        return 0ULL;
+      }
+      return 1ULL;
+    }
+    if (op == CPC_OP_ARRAY_CONST) {
+      if (ar != CPC_AR_INLINE1) {
+        return 0ULL;
+      }
+      const CpcNodeRec *val_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a0);
+      u32 self_sid = nr->sort_id;
+      u64 ssr_addr = (self_sid < ph->n_sorts)
+        ? (in0_ptr + CPC_PROB_HDR_BYTES + ((u64)self_sid << 4ULL))
+        : (cert_ptr + CPC_CERT_HDR_BYTES + ((u64)(self_sid - ph->n_sorts) << 4ULL));
+      const CpcSortRec *ssr = (const CpcSortRec *)ssr_addr;
+      if (ssr->kind != CPC_SORT_ARRAY) {
+        return 0ULL;
+      }
+      u64 val_sp = cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, val_nr->sort_id);
+      if (val_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, ssr->b)) {
+        return 0ULL;
+      }
+      if ((val_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && val_nr->sort_id != ssr->b) {
+        return 0ULL;
+      }
+      return 1ULL;
+    }
+    if (ar != CPC_AR_INLINE2) {
+      return 0ULL;
+    }
+    const CpcNodeRec *a_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a0);
+    const CpcNodeRec *b_nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, nr->a1);
+    u32 a_sid = a_nr->sort_id;
+    if (a_sid != b_nr->sort_id) {
+      return 0ULL;
+    }
+    u64 asr_addr = (a_sid < ph->n_sorts)
+      ? (in0_ptr + CPC_PROB_HDR_BYTES + ((u64)a_sid << 4ULL))
+      : (cert_ptr + CPC_CERT_HDR_BYTES + ((u64)(a_sid - ph->n_sorts) << 4ULL));
+    const CpcSortRec *asr = (const CpcSortRec *)asr_addr;
+    if (asr->kind != CPC_SORT_ARRAY) {
+      return 0ULL;
+    }
+    if (decl_sp != cpc_sort_pack(in0_ptr, cert_ptr, ph->n_sorts, asr->a)) {
+      return 0ULL;
+    }
+    if ((decl_sp >> 32ULL) == CPC_SPACK_ARRAY_TAG && nr->sort_id != asr->a) {
+      return 0ULL;
+    }
+    return 1ULL;
   }
   return 0ULL;
 }
