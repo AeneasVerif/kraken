@@ -134,7 +134,7 @@ example (P : Bool → Prop) (h1 : P true) (h2 : P false) : ∀ b, P b := by sund
 -- A positive `∃` below `∨`. Over `Int`, the solver appends assertions that the prefix check
 -- rejects; over a usort, it gives up.
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (P : Int → Prop) (h : (∃ x : Int, P x) ∨ False) (h2 : ∀ x, ¬ P x) : False := by sundance
@@ -152,51 +152,51 @@ These are true. The solver adds assertions (instances, arithmetic lemmas) to the
 prefix check rejects a problem that does not extend the encoded goal. -/
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Int → Int) (h : ∀ x, f x > x) (a : Int) : f a > a := by sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Int → Int) (h : ∀ x, 2 * f x = x) : f 2 = 1 := by sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Int → Int) (h : ∀ x, f x = 3 * x - (-x) + 1) : f 2 = 9 := by sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Int → Int) (h : ∀ x, f x = -3 * x) : f 2 = -6 := by sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (P : Int → Prop) (h : ∀ x, P x) : ∀ y, P (y + 1) := by sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (R : Int → Int → Prop) (h1 : ∀ x, ∃ y, R x y) (h2 : ∀ x y, ¬ R x y) : False := by
   sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Int → Int) (h : ∀ x y, x ≤ y → f x ≤ f y) (a b : Int) (hab : a ≤ b) : f a ≤ f b := by
   sundance
 
 /--
-error: sundance: the certificate's problem does not extend the encoded goal (prefix check failed)
+error: sundance: the solver's problem extension is not accepted by the kernel check `checkProbPrefixExtNat` (it appends assertions the check does not support)
 -/
 #guard_msgs in
 example (f : Nat → Int) (h : ∀ n : Nat, f n ≥ 0) : f 3 ≥ 0 := by sundance

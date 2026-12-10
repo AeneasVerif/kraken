@@ -35,6 +35,7 @@ Layout, following the conventions of the SMT-LIB2 front end (`sundance_frontend_
 * symbol `f` is function `f` of `g.funs` (argument sort ids in the pool), followed by one
   nullary symbol per `atom` node; constants are `symRef` nodes and applications `symApp` nodes
   (pool segment `[f, arg₁, …, argₖ]`);
+* `ite s c a b` is the pooled node `ite` with pool segment `[c, a, b]`;
 * `iff` and equality are `eq`, `imp` is `implies`, `neg` is `intNegOp`, `mulLit z a` is
   `intMul` of its literal node and `a`; integer literals are `intPos`/`intNeg` with
   little-endian `u64` limbs of the magnitude (no limbs for `0`); `BitVec w` literals are `bvLit`
@@ -60,6 +61,7 @@ def Srt.sid? (nU : Nat) (bvs : List Nat := []) : Srt → Option Nat
   | .int => some 1
   | .usort j => if j < nU then some (j + 3) else none
   | .bv w => (bvIdx? w bvs).map (nU + 3 + ·)
+  | .dt j => if j < nU then some (j + 3) else none
 
 /-- `CPC1` sort id of a goal sort (totalized on declared sorts). -/
 def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
@@ -67,10 +69,12 @@ def Srt.sid (nU : Nat := 0) (bvs : List Nat := []) : Srt → Nat
   | .int => 1
   | .usort j => j + 3
   | .bv w => nU + 3 + (bvIdx? w bvs).getD 0
+  | .dt j => j + 3
 
 /-- Number of uninterpreted sorts that must be declared for `s` to resolve. -/
 def Srt.need : Srt → Nat
   | .usort j => j + 1
+  | .dt j => j + 1
   | _ => 0
 
 /-- Number of uninterpreted sorts that must be declared for all sorts of `sig` to resolve. -/
@@ -100,11 +104,6 @@ inductive SymSrc where
   | bvar
   | qf (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm)
   | sk (funs : List FnSig) (all : Bool) (ss : List Srt) (b : QTerm) (i : Nat)
-
-/-- The Sundance symbol kind of a symbol standing for `src`. -/
-def SymSrc.kind : SymSrc → SymKind
-  | .bvar => .varSym
-  | _ => .funSym
 
 /-- An entry of the encoder's symbol table. -/
 structure SymEntry where
@@ -167,7 +166,7 @@ pool); its id is `st.nSyms`. -/
 def EncState.addSym : EncState → SymSrc → FnSig → Option EncState
   | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩, src, sig =>
     let r : SymRec :=
-      { self := UInt32.ofNat nsy, kind := src.kind,
+      { self := UInt32.ofNat nsy, kind := .funSym,
         arity := UInt32.ofNat sig.args.length, retSort := UInt32.ofNat (sig.ret.sid nU bvs),
         argPoolOff := UInt32.ofNat np }
     withNat (nsy + 1) fun nsy' => withNat (np + sig.args.length) fun np' =>
@@ -226,6 +225,17 @@ def EncState.pushApp : EncState → Nat → List Nat → Srt → Option EncState
           ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) (UInt32.ofNat m :: po),
             np', li, nl, nU, bvs, mls, mi⟩
           (mkNodeRec .symApp .symApp np (ids.length + 1) s nU bvs)
+      else none
+
+/-- Append the pooled node `op` with children `ids` (pool segment `[ids…]`). -/
+def EncState.pushPooled : EncState → NodeOp → List Nat → Srt → Option EncState
+  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩, op, ids, s =>
+    withNat (np + ids.length) fun np' =>
+      if np' < sizeBound then
+        EncState.push
+          ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po, np', li, nl, nU, bvs,
+            mls, mi⟩
+          (mkNodeRec op .pooled np ids.length s nU bvs)
       else none
 
 /-- Append a unary node. -/
@@ -370,6 +380,11 @@ def encNode (g : Goal) (L : Nat) (st : EncState) (k : Nat) : Node → Option Enc
   | .bvule w a b => encBvCmp g L st k .bvule w a b
   | .bvslt w a b => encBvCmp g L st k .bvslt w a b
   | .bvsle w a b => encBvCmp g L st k .bvsle w a b
+  | .ite s p a b =>
+    if g.srts.get k = s ∧ g.child k .bool p = true ∧ g.child k s a = true ∧
+        g.child k s b = true then
+      st.pushPooled .ite [Goal.nid L p, Goal.nid L a, Goal.nid L b] s
+    else none
   | .qall _ _ _ _ | .qex _ _ _ _ =>
     if g.srts.get k = .bool then
       match st.addSym (.atom k) ⟨[], .bool⟩ with
@@ -434,11 +449,16 @@ def mkBvSorts (base : Nat) : List Nat → List SortRec
   | [] => []
   | w :: ws => ⟨UInt32.ofNat base, .bv, UInt32.ofNat w, 0⟩ :: mkBvSorts (base + 1) ws
 
-/-- Sort table declaring `nU` uninterpreted sorts followed by `BitVec` widths `bvs`. -/
-def mkSorts (nU : Nat) (bvs : List Nat := []) : Array SortRec :=
+/-- Kind of the sort record of slot `j`: a datatype if `j` is in `ds`, else uninterpreted. -/
+def slotKind (ds : List Nat) (j : Nat) : SortKind :=
+  if ds.contains j then .dt else .usort
+
+/-- Sort table declaring `nU` slots (datatypes for the slots in `ds`, uninterpreted sorts
+otherwise) followed by `BitVec` widths `bvs`. -/
+def mkSorts (nU : Nat) (bvs : List Nat := []) (ds : List Nat := []) : Array SortRec :=
   #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
     ((List.range nU).map fun j =>
-      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
+      (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).toArray ++
     (mkBvSorts (nU + 3) bvs).toArray
 
 /-- The final checks of `encode`, with `n` the number of nodes of `g`. -/
@@ -448,6 +468,67 @@ def Goal.finalOk (g : Goal) (n : Nat) : Bool :=
     g.bvWidths.all (fun w => decide (0 < w) && decide (w < maxBvWidth)) &&
     srtsBvOk g.bvWidths g.srts && g.funs.all (FnSig.bvOk g.bvWidths) &&
     decide (g.nU + 3 + g.bvWidths.length < sizeBound)
+
+/-- Whether `s` uses slots as declared: `dt j` exactly for the datatype slots `ds`. -/
+def Srt.dtOk (ds : List Nat) : Srt → Bool
+  | .usort j => !ds.contains j
+  | .dt j => ds.contains j
+  | _ => true
+
+/-- Whether all sorts of `sig` use slots as declared. -/
+def FnSig.dtOk (ds : List Nat) (sig : FnSig) : Bool :=
+  sig.ret.dtOk ds && sig.args.all (Srt.dtOk ds)
+
+/-- Whether all sorts of `a` use slots as declared. -/
+def srtsDtOk (ds : List Nat) : Lean.RArray Srt → Bool
+  | .leaf s => s.dtOk ds
+  | .branch _ l r => srtsDtOk ds l && srtsDtOk ds r
+
+/-- The selectors `sels` of a constructor with argument sorts `args` of datatype `.dt j`:
+selector `i` has signature `[.dt j] → args[i]`. -/
+def selsOk (funs : List FnSig) (j : Nat) : List Srt → List Nat → Bool
+  | [], [] => true
+  | a :: as, s :: ss => decide (funs[s]? = some ⟨[.dt j], a⟩) && selsOk funs j as ss
+  | _, _ => false
+
+/-- Constructor `ct` of datatype `.dt j` has signature `ct.args → .dt j` and matching
+selectors. -/
+def CtorSpec.ok (funs : List FnSig) (j : Nat) (ct : CtorSpec) : Bool :=
+  decide (funs[ct.fn]? = some ⟨ct.args, .dt j⟩) && selsOk funs j ct.args ct.sels
+
+/-- The datatype slots of `g`. -/
+def Goal.ds (g : Goal) : List Nat := g.dts.map (·.slot)
+
+/-- The constructor and selector function indices of `g.dts` (constructors first). -/
+def Goal.dtSyms (g : Goal) : List Nat :=
+  g.dts.flatMap (fun d => d.ctors.map (·.fn)) ++ g.dts.flatMap (fun d => d.ctors.flatMap (·.sels))
+
+/-- The datatype declarations of `g` are consistent with its sorts and signatures, declare
+distinct slots with non-empty constructor lists, and use distinct constructor and selector
+functions. -/
+def Goal.dtsOk (g : Goal) : Bool :=
+  srtsDtOk g.ds g.srts && g.funs.all (FnSig.dtOk g.ds) &&
+    g.dts.all (fun d => decide (d.slot < g.nU) && d.ctors.all (CtorSpec.ok g.funs d.slot)) &&
+    g.dts.all (fun d => !d.ctors.isEmpty) && natListNodupB g.ds && natListNodupB g.dtSyms
+
+/-- Kind of the symbol standing for `src`: constructors and selectors of `dts` get their own
+kinds. -/
+def symKind (dts : List DtSpec) : SymSrc → SymKind
+  | .fn f =>
+    if dts.any (fun d => d.ctors.any (·.fn == f)) then .ctorSym
+    else if dts.any (fun d => d.ctors.any (·.sels.contains f)) then .selSym
+    else .funSym
+  | .atom _ | .qf .. | .sk .. => .funSym
+  | .bvar => .varSym
+
+/-- The symbol record of `e` with its kind. -/
+def SymEntry.wireRec (dts : List DtSpec) (e : SymEntry) : SymRec :=
+  { e.symRec with kind := symKind dts e.src }
+
+/-- `PROB.DT` entry of a datatype declaration (sort id `slot + 3`). -/
+def DtSpec.toWire (d : DtSpec) : DtDeclWire :=
+  ⟨UInt32.ofNat (d.slot + 3), (d.ctors.map fun ct =>
+    (⟨UInt32.ofNat ct.fn, (ct.sels.map UInt32.ofNat).toArray⟩ : DtCtorWire)).toArray⟩
 
 /-! ## Quantifier bodies
 
@@ -459,17 +540,6 @@ assertions
 * `∃`: `∀x̄ȳ. H ∨ ¬φ` and `∀x̄. H ⇒ φ(x̄, sk(x̄))`,
 with fresh Skolem symbols `sk`. Bound variables are fresh `varSym` symbols; `forall` nodes are
 `pooled` nodes `[x₁, …, xₙ, body]`. -/
-
-/-- Append the `pooled` node `op` with children `ids`. -/
-def EncState.pushPooled : EncState → NodeOp → List Nat → Srt → Option EncState
-  | ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩, op, ids, s =>
-    withNat (np + ids.length) fun np' =>
-      if np' < sizeBound then
-        EncState.push
-          ⟨sy, nsy, ns, nn, ids.foldl (fun po i => UInt32.ofNat i :: po) po, np', li, nl, nU, bvs,
-            mls, mi⟩
-          (mkNodeRec op .pooled np ids.length s nU bvs)
-      else none
 
 /-- Append symbol `m` applied to `ids` (a `symRef` node if `ids = []`). -/
 def EncState.pushSymApp (st : EncState) (m : Nat) (ids : List Nat) (s : Srt) :
@@ -710,6 +780,37 @@ def encQuants (g : Goal) (L n : Nat) (σ : QSt) : List QItem → Option QSt
       | none => none
     else none
 
+/-- A binder sort of a quantifier: not a datatype, and no datatype slot as `usort`. -/
+def qBinderOk (ds : List Nat) : Srt → Bool
+  | .dt _ => false
+  | s => s.dtOk ds
+
+mutual
+/-- `t` has binder sorts accepted by `qBinderOk` and applies no constructor or selector `syms`. -/
+def QTerm.dtFree (ds syms : List Nat) : QTerm → Bool
+  | .gnd _ | .bvar _ => true
+  | .app f as => !syms.contains f && QArgs.dtFree ds syms as
+  | .not a | .neg a | .mulLit _ a => a.dtFree ds syms
+  | .and a b | .or a b | .imp a b | .iff a b | .eq _ a b | .add a b | .sub a b | .le a b
+  | .lt a b => a.dtFree ds syms && b.dtFree ds syms
+  | .qall ss b | .qex ss b => ss.all (qBinderOk ds) && b.dtFree ds syms
+  termination_by structural t => t
+/-- `QTerm.dtFree` on argument lists. -/
+def QArgs.dtFree (ds syms : List Nat) : QArgs → Bool
+  | .nil => true
+  | .cons a as => a.dtFree ds syms && QArgs.dtFree ds syms as
+  termination_by structural as => as
+end
+
+/-- A quantifier node has `qBinderOk` binder sorts and a `QTerm.dtFree` body. -/
+def Node.quantDtOk (ds syms : List Nat) : Node → Bool
+  | .qall _ _ ss b | .qex _ _ ss b => ss.all (qBinderOk ds) && b.dtFree ds syms
+  | _ => true
+
+/-- The quantifier nodes of `g` satisfy `Node.quantDtOk` (datatype binders are not supported). -/
+def Goal.quantDtOk (g : Goal) : Bool :=
+  g.nodes.all (Node.quantDtOk g.ds g.dtSyms)
+
 /-- The `CPC1` problem asserting the roots of `g` (`none` if `g` violates the conventions of
 `Goal`, a table would overflow `u32` ids, or a literal exceeds the limb bound). -/
 def encode (g : Goal) : Option SundanceProb :=
@@ -722,11 +823,13 @@ def encode (g : Goal) : Option SundanceProb :=
       | some (st1, n) =>
         match encQuants g L n (st1, []) (quantNodes 2 rest) with
         | some (st, qas) =>
-          if g.finalOk n then
-            some (mkSundanceProb (mkSorts st.nU st.bvs) (st.symsR.reverse.map (·.symRec)).toArray
+          if g.finalOk n && g.dtsOk && g.quantDtOk then
+            some (mkSundanceProb (mkSorts st.nU st.bvs g.ds)
+              (st.symsR.reverse.map (·.wireRec g.dts)).toArray
               st.nodes st.pool st.lits
               ((g.roots.map fun r => UInt32.ofNat (Goal.nid L r)) ++
-                qas.reverse.map UInt32.ofNat).toArray #[])
+                qas.reverse.map UInt32.ofNat).toArray #[]
+              (g.dts.map DtSpec.toWire).toArray)
           else none
         | none => none
       | none => none
@@ -779,6 +882,8 @@ def Goal.nodeSorted (g : Goal) (k : Nat) : Node → Bool
     decide (g.srts.get k = .bv (w₁ + w₂)) && g.child k (.bv w₁) a && g.child k (.bv w₂) b
   | .bvult w a b | .bvule w a b | .bvslt w a b | .bvsle w a b =>
     decide (g.srts.get k = .bool) && g.child k (.bv w) a && g.child k (.bv w) b
+  | .ite s p a b =>
+    decide (g.srts.get k = s) && g.child k .bool p && g.child k s a && g.child k s b
   | .qall _ _ _ _ | .qex _ _ _ _ => false
 
 /-- Nodes `ns` (starting at index `k`) and all roots of `g` are well-sorted. -/
@@ -804,6 +909,7 @@ def FnSig.lowerUflia (sig : FnSig) : FnSig :=
 def Node.lowerUflia : Node → Node
   | .atom s => .atom s.lowerUflia
   | .eq s a b => .eq s.lowerUflia a b
+  | .ite s p a b => .ite s.lowerUflia p a b
   | n => n
 
 /-- Map `Srt.lowerUflia` across a sort `RArray`. -/
@@ -812,9 +918,10 @@ def srtsLowerUflia : Lean.RArray Srt → Lean.RArray Srt
   | .branch p l r => .branch p (srtsLowerUflia l) (srtsLowerUflia r)
 
 /-- Lower all uninterpreted sorts of a mixed `QF_UFLIA` goal `g` to `.int` (identity when
-`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged). -/
+`g.mixUflia = false`, so pure `UF + Prop`, pure `LIA`, and `BitVec` goals are unchanged, and on
+goals with datatypes). -/
 def Goal.lowerUfliaRaw (g : Goal) : Goal :=
-  if g.mixUflia then
+  if g.mixUflia && g.dts.isEmpty then
     { funs := g.funs.map FnSig.lowerUflia
       nodes := g.nodes.map Node.lowerUflia
       srts := srtsLowerUflia g.srts
@@ -928,11 +1035,10 @@ def Goal.addIntTri (g : Goal) : Goal :=
     | [] => g
     | items =>
       let (extraNs, extraRs) := buildTriNodes N items
-      { funs := g.funs
+      { g with
         nodes := g.nodes ++ extraNs
         srts := .branch N g.srts (.leaf .bool)
-        roots := g.roots ++ extraRs
-        bvWidths := g.bvWidths }
+        roots := g.roots ++ extraRs }
   else g
 
 /-- Lower uninterpreted sorts of a mixed `QF_UFLIA` goal to `.int` and pre-assert any needed

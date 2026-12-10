@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
+public import LeanQbe.T.Examples.Sundance.Tactic.DatatypeSound
 public import LeanQbe.T.Examples.Sundance.Tactic.Extends
 public import LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode
 public import LeanQbe.T.Examples.Sundance.Tactic.RefuteWireBridge
@@ -59,7 +60,7 @@ def checkProbExtNat (g : Goal) (len n : Nat) : Bool :=
   | _, _ => false
 
 /-- `O(|p| log |p|)` prefix-only kernel check for `checkCoreExtSundanceProc`: encodes `g` to `p`
-and verifies `p`'s prefix, header, and lemma/datatype emptiness directly from `(len, n)` without
+and verifies `p`'s prefix, header, and lemma emptiness directly from `(len, n)` without
 decoding solver-appended `q` sections. -/
 def checkProbPrefixExtNat (g : Goal) (len n : Nat) : Bool :=
   match encode g with
@@ -126,9 +127,14 @@ theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UI
   | .intPos | .intNeg | .bvLit => true
   | _ => false
 
+/-- Pooled `NodeOp`s emitted by `encode g` (`ArityCode.pooled`). -/
+@[expose] def isTacticPooledOp : NodeOp → Bool
+  | .ite => true
+  | _ => false
+
 /-- Node-level structural invariant for every node emitted by `encode g`. -/
 @[expose] def TacticNodeOk (r : NodeRec) : Prop :=
-  r.ar ≠ .pooled ∧
+  (r.ar = .pooled → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticPooledOp op = true) ∧
   (r.ar = .symApp → NodeOp.ofUInt16? r.op = some .symApp ∧ 2 ≤ r.a1.toNat) ∧
   (r.ar = .inline1 → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticUnaryOp op = true) ∧
   (r.ar = .inline2 → ∃ op, NodeOp.ofUInt16? r.op = some op ∧ isTacticBinaryOp op = true) ∧
@@ -146,10 +152,9 @@ and is asserted. -/
     ∃ a ∈ p.asserts.toList, a.toNat = j
 
 /-- Structural invariants satisfied by every `SundanceProb` produced by `encode g`. -/
-structure TacticProbWf (nU : Nat) (bvs : List Nat) (p : SundanceProb) : Prop where
+structure TacticProbWf (nU : Nat) (bvs ds : List Nat) (p : SundanceProb) : Prop where
   tab : BvTabOk nU bvs
-  sorts : p.sorts = mkSorts nU bvs
-  symsKind : ∀ sr ∈ p.syms.toList, sr.kind = .funSym ∨ sr.kind = .varSym
+  sorts : p.sorts = mkSorts nU bvs ds
   nodesOk : ∀ r ∈ p.nodes.toList,
     TacticNodeOk r ∨ (r.ar = .pooled ∧ NodeOp.ofUInt16? r.op = some .forallOp)
   forallOk : ∀ j r, p.nodes[j]? = some r → r.ar = .pooled →
@@ -197,6 +202,12 @@ private theorem tacticNodeOk_inline2 {op : NodeOp} (hop : isTacticBinaryOp op = 
   intro _
   exact ⟨op, by simp [mkNodeRec, NodeOp.ofUInt16?_toUInt16], hop⟩
 
+private theorem tacticNodeOk_ite (a0 : Nat) (s : Srt) (nU : Nat) (bvs : List Nat) :
+    TacticNodeOk (mkNodeRec .ite .pooled a0 3 s nU bvs) := by
+  refine ⟨fun _ => ⟨.ite, ?_, rfl⟩, by simp [mkNodeRec], by simp [mkNodeRec],
+    by simp [mkNodeRec], by simp [mkNodeRec]⟩
+  simp [mkNodeRec, NodeOp.ofUInt16?_toUInt16]
+
 private theorem encState_push_wf {st st' : EncState} {r : NodeRec}
     (h : st.push r = some st') (hwf : EncStateWf st) (hr : TacticNodeOk r) :
     EncStateWf st' := by
@@ -210,14 +221,14 @@ private theorem encState_push_wf {st st' : EncState} {r : NodeRec}
   · cases h
 
 private theorem encState_addSym_wf {st st' : EncState} {src : SymSrc} {sig : FnSig}
-    (hwf : EncStateWf st) (h : st.addSym src sig = some st') (hk : src.kind = .funSym := by rfl) :
+    (hwf : EncStateWf st) (h : st.addSym src sig = some st') :
     EncStateWf st' := by
   cases st; simp only [EncState.addSym, withNat_eq] at h
   split at h
   · cases h
     refine ⟨fun e he => ?_, hwf.2⟩
     rcases List.mem_cons.mp he with rfl | he
-    · exact hk
+    · rfl
     · exact hwf.1 e he
   · cases h
 
@@ -252,6 +263,14 @@ private theorem encState_pushApp_wf {st st' : EncState} {m : Nat} {ids : List Na
   · rename_i hlt
     have h32 : ids.length + 1 < 2 ^ 32 := by unfold sizeBound at hlt; omega
     exact encState_push_wf h hwf (tacticNodeOk_symApp _ (ids.length + 1) (by omega) h32 s _ _)
+  · cases h
+
+private theorem encState_pushPooled_ite_wf {st st' : EncState} {ids : List Nat} {s : Srt}
+    (hwf : EncStateWf st) (h3 : ids.length = 3) (h : st.pushPooled .ite ids s = some st') :
+    EncStateWf st' := by
+  cases st; simp only [EncState.pushPooled, withNat_eq] at h
+  split at h
+  · rw [h3] at h; exact encState_push_wf h hwf (tacticNodeOk_ite _ s _ _)
   · cases h
 
 private theorem encState_addFuns_wf :
@@ -354,6 +373,11 @@ private theorem encNode_wf {g : Goal} {L k : Nat} {st st' : EncState} {nd : Node
   | bvudiv _ _ _ | bvurem _ _ _ | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _
   | bvshl _ _ _ | bvlshr _ _ _ | bvashr _ _ _ => exact encBvBin_wf rfl hwf h
   | bvult _ _ _ | bvule _ _ _ | bvslt _ _ _ | bvsle _ _ _ => exact encBvCmp_wf rfl hwf h
+  | ite _ _ _ _ =>
+    simp only [encNode] at h
+    split at h
+    · exact encState_pushPooled_ite_wf hwf rfl h
+    · cases h
   | qall _ _ _ _ | qex _ _ _ _ =>
     simp only [encNode] at h
     split at h
@@ -406,6 +430,13 @@ private theorem encState_cfg_pushBvLit {st st' : EncState} {w val : Nat}
 private theorem encState_cfg_pushApp {st st' : EncState} {m : Nat} {ids : List Nat}
     {s : Srt} (h : st.pushApp m ids s = some st') : st'.nU = st.nU ∧ st'.bvs = st.bvs := by
   cases st; simp only [EncState.pushApp, withNat_eq] at h
+  split at h
+  · simpa using encState_cfg_push h
+  · cases h
+
+private theorem encState_cfg_pushPooled {st st' : EncState} {op : NodeOp} {ids : List Nat}
+    {s : Srt} (h : st.pushPooled op ids s = some st') : st'.nU = st.nU ∧ st'.bvs = st.bvs := by
+  cases st; simp only [EncState.pushPooled, withNat_eq] at h
   split at h
   · simpa using encState_cfg_push h
   · cases h
@@ -502,6 +533,11 @@ private theorem encNode_cfg {g : Goal} {L k : Nat} {st st' : EncState} {nd : Nod
     split at h
     · exact encState_cfg_push h
     · cases h
+  | ite _ _ _ _ =>
+    simp only [encNode] at h
+    split at h
+    · exact encState_cfg_pushPooled h
+    · cases h
   | qall _ _ _ _ | qex _ _ _ _ =>
     simp only [encNode] at h
     split at h
@@ -524,6 +560,29 @@ private theorem encNodes_cfg :
       exact ⟨h2a.trans h1a, h2b.trans h1b⟩
     · cases h
 
+/-- The `PROB.DT` table of `encode g` lists the datatypes of `g`. -/
+theorem encode_dts {g : Goal} {p : SundanceProb} (h : encode g = some p) :
+    p.dts = (g.dts.map DtSpec.toWire).toArray := by
+  unfold encode at h
+  split at h
+  · split at h
+    · dsimp only at h
+      split at h
+      · split at h
+        · split at h
+          · cases h
+            simp only [mkSundanceProb]
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
+theorem encode_dts_nil {g : Goal} {p : SundanceProb} (h : encode g = some p) (hp : p.dts = #[]) :
+    g.dts = [] := by
+  rw [encode_dts h] at hp
+  simpa using hp
+
 /-! ### Sort-table & signature agreement (`q.toProb.sigExt = probToSig p`) -/
 
 private theorem resolveSortsTotalMode_append :
@@ -534,13 +593,38 @@ private theorem resolveSortsTotalMode_append :
   | [], _, _ => rfl
   | _ :: xs, ys, _ => resolveSortsTotalMode_append xs ys _
 
-private theorem resolveSortsTotalMode_usorts (nU : Nat) (hnU : nU < sizeBound) :
+/-- The sort of slot `j`: a datatype if `j ∈ ds`, an uninterpreted sort otherwise. -/
+private def slotSort (ds : List Nat) (j : Nat) : SmtSort :=
+  if ds.contains j then .dt j else .usort j
+
+private theorem slotRec_eq (ds : List Nat) {k : Nat} {acc : Array SmtSort}
+    (hsz : acc.size = k + 3) (h32 : k + 3 < 2 ^ 32) :
+    resolveSortRecMode? .fullDtQuant acc
+      ⟨UInt32.ofNat (k + 3), slotKind ds k, UInt32.ofNat k, 0⟩ = some (slotSort ds k) := by
+  have h32k0 : k < 2 ^ 32 := by omega
+  unfold slotKind slotSort
+  split <;>
+  simp only [resolveSortRecMode?, resolveSortRec?, hsz,
+    UInt32.toNat_ofNat_of_lt' h32, UInt32.toNat_ofNat_of_lt' h32k0,
+    bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
+
+private theorem bvRec_eq {base w : Nat} {acc : Array SmtSort} (hsz : acc.size = base)
+    (hbase32 : base < 2 ^ 32) (hwPos : 0 < w) (hwMax : w < maxBvWidth) :
+    resolveSortRecMode? .fullDtQuant acc ⟨UInt32.ofNat base, .bv, UInt32.ofNat w, 0⟩ =
+      some (.bv w) := by
+  have hw32 : w < 2 ^ 32 := by unfold maxBvWidth at hwMax; omega
+  simp only [resolveSortRecMode?, resolveSortRec?, hsz,
+    UInt32.toNat_ofNat_of_lt' hbase32, UInt32.toNat_ofNat_of_lt' hw32,
+    bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+    show 1 ≤ w by omega, hwMax, decide_true, Bool.and_self]
+
+private theorem resolveSortsTotalMode_usorts (nU : Nat) (ds : List Nat) (hnU : nU < sizeBound) :
     ∀ (k : Nat), k ≤ nU →
       resolveSortsTotalMode .fullDtQuant
         ((List.range k).map fun j =>
-          (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec))
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec))
         #[.bool, .int, .real] =
-      #[.bool, .int, .real] ++ ((List.range k).map SmtSort.usort).toArray := by
+      #[.bool, .int, .real] ++ ((List.range k).map (slotSort ds)).toArray := by
   intro k hk
   induction k with
   | zero => simp [resolveSortsTotalMode]
@@ -548,17 +632,11 @@ private theorem resolveSortsTotalMode_usorts (nU : Nat) (hnU : nU < sizeBound) :
     rw [List.range_succ, List.map_append, List.map_singleton, resolveSortsTotalMode_append,
       ih (by omega)]
     have hsz : (#[SmtSort.bool, .int, .real] ++
-        ((List.range k).map SmtSort.usort).toArray).size = k + 3 := by
+        ((List.range k).map (slotSort ds)).toArray).size = k + 3 := by
       simp only [Array.size_append, List.size_toArray, List.length_map, List.length_range]
       show 3 + k = k + 3; omega
     have h32k : k + 3 < 2 ^ 32 := by unfold sizeBound at hnU; omega
-    have h32k0 : k < 2 ^ 32 := by omega
-    have hrec : resolveSortRecMode? .fullDtQuant
-        (#[SmtSort.bool, .int, .real] ++ ((List.range k).map SmtSort.usort).toArray)
-        ⟨UInt32.ofNat (k + 3), .usort, UInt32.ofNat k, 0⟩ = some (.usort k) := by
-      simp only [resolveSortRecMode?, resolveSortRec?, hsz,
-        UInt32.toNat_ofNat_of_lt' h32k, UInt32.toNat_ofNat_of_lt' h32k0,
-        bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
+    have hrec := slotRec_eq ds hsz h32k
     simp only [resolveSortsTotalMode, hrec, Option.getD_some]
     apply Array.toList_inj.mp
     simp
@@ -575,13 +653,7 @@ private theorem resolveSortsTotalMode_bvs :
     obtain ⟨hwPos, hwMax⟩ := hwOk w List.mem_cons_self
     have hbase32 : base < 2 ^ 32 := by
       simp only [List.length_cons] at hlt; unfold sizeBound at hlt; omega
-    have hw32 : w < 2 ^ 32 := by unfold maxBvWidth at hwMax; omega
-    have hrec : resolveSortRecMode? .fullDtQuant acc
-        ⟨UInt32.ofNat base, .bv, UInt32.ofNat w, 0⟩ = some (.bv w) := by
-      simp only [resolveSortRecMode?, resolveSortRec?, hsz,
-        UInt32.toNat_ofNat_of_lt' hbase32, UInt32.toNat_ofNat_of_lt' hw32,
-        bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
-        show 1 ≤ w by omega, hwMax, decide_true, Bool.and_self]
+    have hrec := bvRec_eq hsz hbase32 hwPos hwMax
     simp only [mkBvSorts, resolveSortsTotalMode, hrec, Option.getD_some]
     rw [resolveSortsTotalMode_bvs ws (base + 1) (acc.push (.bv w))
       (by simp [hsz]) (by simp only [List.length_cons] at hlt; omega)
@@ -589,34 +661,34 @@ private theorem resolveSortsTotalMode_bvs :
     apply Array.toList_inj.mp
     simp
 
-private theorem resolvedSortsExt_mkSorts {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs) :
-    resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[] =
-      #[.bool, .int, .real] ++ ((List.range nU).map SmtSort.usort).toArray ++
+private theorem resolvedSortsExt_mkSorts {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs) :
+    resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[] =
+      #[.bool, .int, .real] ++ ((List.range nU).map (slotSort ds)).toArray ++
         (bvs.map SmtSort.bv).toArray := by
   have hnU : nU < sizeBound := by have := ht.1; omega
-  have hlist : (mkSorts nU bvs).toList =
+  have hlist : (mkSorts nU bvs ds).toList =
       (⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
         (List.range nU).map fun j =>
-          (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)) ++
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)) ++
       mkBvSorts (nU + 3) bvs := by
     simp [mkSorts]
   rw [hlist, resolveSortsTotalMode_append]
   have hus : resolveSortsTotalMode .fullDtQuant
       (⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
         (List.range nU).map fun j =>
-          (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)) #[] =
-      #[.bool, .int, .real] ++ ((List.range nU).map SmtSort.usort).toArray :=
-    resolveSortsTotalMode_usorts nU hnU nU (Nat.le_refl _)
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)) #[] =
+      #[.bool, .int, .real] ++ ((List.range nU).map (slotSort ds)).toArray :=
+    resolveSortsTotalMode_usorts nU ds hnU nU (Nat.le_refl _)
   rw [hus]
   exact resolveSortsTotalMode_bvs bvs (nU + 3) _
     (by simp only [Array.size_append, List.size_toArray, List.length_map, List.length_range];
         show 3 + nU = nU + 3; omega)
     ht.1 ht.2
 
-private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs : List Nat}
+private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs ds : List Nat}
     (ht : BvTabOk nU bvs) (sid : Nat) :
-    (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[])[sid]? =
-      resolveSort (mkSorts nU bvs) sid := by
+    (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[])[sid]? =
+      resolveSort (mkSorts nU bvs ds) sid := by
   rw [resolvedSortsExt_mkSorts ht]
   match sid with
   | 0 =>
@@ -638,16 +710,18 @@ private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs : List Nat}
     by_cases hj : j < nU
     · have h32 : j < 2 ^ 32 := by have := ht.1; unfold sizeBound at this; omega
       have h1 : ((#[SmtSort.bool, .int, .real] ++
-          ((List.range nU).map SmtSort.usort).toArray) ++
-          (bvs.map SmtSort.bv).toArray)[j + 3]? = some (.usort j) := by
+          ((List.range nU).map (slotSort ds)).toArray) ++
+          (bvs.map SmtSort.bv).toArray)[j + 3]? = some (slotSort ds j) := by
         rw [Array.getElem?_append_left (by simp; omega), Array.getElem?_append_right (by simp)]
         simp [List.getElem?_range hj]
-      have h2 : (mkSorts nU bvs)[j + 3]? =
-          some ⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ := by
+      have h2 : (mkSorts nU bvs ds)[j + 3]? =
+          some ⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ := by
         rw [mkSorts, Array.getElem?_append_left (by simp; omega),
           Array.getElem?_append_right (by simp)]
         simp [List.getElem?_range hj]
-      rw [h1]; unfold resolveSort; simp [h2, UInt32.toNat_ofNat_of_lt' h32]
+      rw [h1]; unfold resolveSort; simp only [h2]
+      unfold slotKind slotSort
+      split <;> simp [UInt32.toNat_ofNat_of_lt' h32]
     · by_cases hjbv : j - nU < bvs.length
       · let i := j - nU
         have hjEq : j + 3 = nU + 3 + i := by dsimp [i]; omega
@@ -657,10 +731,10 @@ private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs : List Nat}
         obtain ⟨hwPos, hwMax⟩ := ht.2 w (List.getElem_mem hiLt)
         have hw32 : w < 2 ^ 32 := by unfold maxBvWidth at hwMax; omega
         have h1 : ((#[SmtSort.bool, .int, .real] ++
-            ((List.range nU).map SmtSort.usort).toArray) ++
+            ((List.range nU).map (slotSort ds)).toArray) ++
             (bvs.map SmtSort.bv).toArray)[j + 3]? = some (.bv w) := by
           let pre1 : Array SmtSort :=
-            #[SmtSort.bool, .int, .real] ++ ((List.range nU).map SmtSort.usort).toArray
+            #[SmtSort.bool, .int, .real] ++ ((List.range nU).map (slotSort ds)).toArray
           have hpre1 : pre1.size = 3 + nU := by
             simp only [pre1, Array.size_append, List.size_toArray, List.length_map,
               List.length_range]
@@ -668,12 +742,12 @@ private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs : List Nat}
           change (pre1 ++ (bvs.map SmtSort.bv).toArray)[j + 3]? = _
           rw [hjEq, Array.getElem?_append_right (by rw [hpre1]; omega)]
           simp [hpre1, show nU + 3 + i - (3 + nU) = i by omega, hbi]
-        have h2 : (mkSorts nU bvs)[j + 3]? =
+        have h2 : (mkSorts nU bvs ds)[j + 3]? =
             some ⟨UInt32.ofNat (nU + 3 + i), .bv, UInt32.ofNat w, 0⟩ := by
           let pre2 : Array SortRec :=
             #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
               ((List.range nU).map fun j =>
-                (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray
+                (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).toArray
           have hpre2 : pre2.size = 3 + nU := by
             simp only [pre2, Array.size_append, List.size_toArray, List.length_map,
               List.length_range]
@@ -684,12 +758,90 @@ private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} {bvs : List Nat}
         rw [h1]; unfold resolveSort
         simp [h2, UInt32.toNat_ofNat_of_lt' hw32, hwPos]
       · have h1 : ((#[SmtSort.bool, .int, .real] ++
-            ((List.range nU).map SmtSort.usort).toArray) ++
+            ((List.range nU).map (slotSort ds)).toArray) ++
             (bvs.map SmtSort.bv).toArray)[j + 3]? = none :=
           Array.getElem?_eq_none (by simp; omega)
-        have h2 : (mkSorts nU bvs)[j + 3]? = none :=
+        have h2 : (mkSorts nU bvs ds)[j + 3]? = none :=
           Array.getElem?_eq_none (by simp [mkSorts, mkBvSorts_length]; omega)
         rw [h1]; unfold resolveSort; simp [h2]
+
+private theorem tableMode_append : ∀ (xs ys : List SortRec) (acc : Array SmtSort),
+    resolveSortTableMode? .fullDtQuant (xs ++ ys) acc =
+      (resolveSortTableMode? .fullDtQuant xs acc).bind
+        (fun a => resolveSortTableMode? .fullDtQuant ys a)
+  | [], _, _ => rfl
+  | r :: xs, ys, acc => by
+    simp only [List.cons_append, resolveSortTableMode?]
+    cases resolveSortRecMode? .fullDtQuant acc r with
+    | none => rfl
+    | some _ => exact tableMode_append xs ys _
+
+private theorem tableMode_slots (nU : Nat) (ds : List Nat) (hnU : nU < sizeBound) :
+    ∀ (k : Nat), k ≤ nU →
+      resolveSortTableMode? .fullDtQuant
+        ((List.range k).map fun j =>
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec))
+        #[.bool, .int, .real] =
+      some (#[.bool, .int, .real] ++ ((List.range k).map (slotSort ds)).toArray) := by
+  intro k hk
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [List.range_succ, List.map_append, List.map_singleton, tableMode_append, ih (by omega)]
+    have hsz : (#[SmtSort.bool, .int, .real] ++
+        ((List.range k).map (slotSort ds)).toArray).size = k + 3 := by
+      simp only [Array.size_append, List.size_toArray, List.length_map, List.length_range]
+      show 3 + k = k + 3; omega
+    have h32k : k + 3 < 2 ^ 32 := by unfold sizeBound at hnU; omega
+    simp only [Option.bind_some, resolveSortTableMode?, slotRec_eq ds hsz h32k]
+    congr 1
+    apply Array.toList_inj.mp
+    simp
+
+private theorem tableMode_bvs :
+    ∀ (bvs : List Nat) (base : Nat) (acc : Array SmtSort),
+      acc.size = base →
+      base + bvs.length < sizeBound →
+      (∀ w ∈ bvs, 0 < w ∧ w < maxBvWidth) →
+      resolveSortTableMode? .fullDtQuant (mkBvSorts base bvs) acc =
+        some (acc ++ (bvs.map SmtSort.bv).toArray)
+  | [], _, acc, _, _, _ => by simp [mkBvSorts, resolveSortTableMode?]
+  | w :: ws, base, acc, hsz, hlt, hwOk => by
+    obtain ⟨hwPos, hwMax⟩ := hwOk w List.mem_cons_self
+    have hbase32 : base < 2 ^ 32 := by
+      simp only [List.length_cons] at hlt; unfold sizeBound at hlt; omega
+    simp only [mkBvSorts, resolveSortTableMode?, bvRec_eq hsz hbase32 hwPos hwMax]
+    rw [tableMode_bvs ws (base + 1) (acc.push (.bv w))
+      (by simp [hsz]) (by simp only [List.length_cons] at hlt; omega)
+      (fun w' hw' => hwOk w' (List.mem_cons_of_mem _ hw'))]
+    congr 1
+    apply Array.toList_inj.mp
+    simp
+
+/-- The sort table of `mkSorts nU bvs ds` validates under `.fullDtQuant`. -/
+private theorem tableMode_mkSorts {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs) :
+    resolveSortTableMode? .fullDtQuant (mkSorts nU bvs ds).toList #[] =
+      some (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[]) := by
+  have hnU : nU < sizeBound := by have := ht.1; omega
+  rw [resolvedSortsExt_mkSorts ht]
+  have hlist : (mkSorts nU bvs ds).toList =
+      (⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
+        (List.range nU).map fun j =>
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)) ++
+      mkBvSorts (nU + 3) bvs := by
+    simp [mkSorts]
+  rw [hlist, tableMode_append]
+  have hus : resolveSortTableMode? .fullDtQuant
+      (⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
+        (List.range nU).map fun j =>
+          (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)) #[] =
+      some (#[.bool, .int, .real] ++ ((List.range nU).map (slotSort ds)).toArray) :=
+    tableMode_slots nU ds hnU nU (Nat.le_refl _)
+  rw [hus, Option.bind_some]
+  exact tableMode_bvs bvs (nU + 3) _
+    (by simp only [Array.size_append, List.size_toArray, List.length_map, List.length_range];
+        show 3 + nU = nU + 3; omega)
+    ht.1 ht.2
 
 private theorem foldl_sortBound_bvs (f : SmtSort → Nat) (hf : ∀ w, f (.bv w) = 0) :
     ∀ (bvs : List Nat) (acc : Nat),
@@ -706,104 +858,76 @@ private theorem foldl_sortKind_mkBvSorts (k : SortKind) (hk : (SortKind.bv == k)
   | _ :: ws, base, acc => by
     simp [mkBvSorts, List.foldl_cons, hk, foldl_sortKind_mkBvSorts k hk ws (base + 1) acc]
 
-private theorem maxUsortBound_mkSorts {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs) :
-    maxUsortBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[]).toList = nU := by
-  rw [resolvedSortsExt_mkSorts ht]
-  have hfold : ∀ k, ((List.range k).map SmtSort.usort).foldl
-      (fun acc s => max acc (sortUsortBound s)) 0 = k := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      simp [sortUsortBound]
-  simp only [maxUsortBound, Array.toList_append, List.foldl_append]
-  change (bvs.map SmtSort.bv).foldl _ (((List.range nU).map SmtSort.usort).foldl _ 0) = nU
-  rw [hfold nU, foldl_sortBound_bvs sortUsortBound (fun _ => rfl)]
-
-private theorem countSortKindMax_usort_mkSorts {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs) :
-    countSortKindMax (mkSorts nU bvs) .usort = nU := by
-  have hfold : ∀ k (hk : k ≤ nU),
+private theorem foldl_slots {nU : Nat} {ds : List Nat} (hnU : nU < 2 ^ 32) (f : SmtSort → Nat)
+    (kk : SortKind) (hf : ∀ j, f (slotSort ds j) = if slotKind ds j == kk then j + 1 else 0) :
+    ∀ k ≤ nU, ((List.range k).map (slotSort ds)).foldl (fun acc s => max acc (f s)) 0 =
       ((List.range k).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl
-        (fun acc r => if r.kind == .usort then Nat.max acc (r.a.toNat + 1) else acc) 0 = k := by
-    intro k hk
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      have h32 : k < 2 ^ 32 := by have := ht.1; unfold sizeBound at this; omega
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih (by omega)]
-      have heqU : (SortKind.usort == SortKind.usort) = true := rfl
-      simp only [List.foldl_cons, List.foldl_nil, heqU, ↓reduceIte,
-        UInt32.toNat_ofNat_of_lt' h32, Nat.max_def]
-      split <;> omega
-  rw [countSortKindMax, ← Array.foldl_toList]
-  simp only [mkSorts, Array.toList_append, List.foldl_append]
-  change (mkBvSorts (nU + 3) bvs).foldl _
-    (((List.range nU).map fun j =>
-      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl _ 0) = nU
-  rw [hfold nU (Nat.le_refl _), foldl_sortKind_mkBvSorts .usort rfl]
+        (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).foldl
+        (fun acc r => if r.kind == kk then Nat.max acc (r.a.toNat + 1) else acc) 0 := by
+  intro k hk
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have h32 : k < 2 ^ 32 := by omega
+    rw [List.range_succ, List.map_append, List.map_append, List.map_singleton,
+      List.map_singleton, List.foldl_append, List.foldl_append, ih (by omega)]
+    simp only [List.foldl_cons, List.foldl_nil, hf, UInt32.toNat_ofNat_of_lt' h32]
+    split
+    · rfl
+    · exact Nat.max_zero _
 
-private theorem maxDtBound_mkSorts {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs) :
-    maxDtBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[]).toList = 0 := by
-  rw [resolvedSortsExt_mkSorts ht]
-  have hfold : ∀ k, ((List.range k).map SmtSort.usort).foldl
-      (fun acc s => max acc (sortDtBound s)) 0 = 0 := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      simp [sortDtBound]
-  simp only [maxDtBound, Array.toList_append, List.foldl_append]
-  change (bvs.map SmtSort.bv).foldl _ (((List.range nU).map SmtSort.usort).foldl _ 0) = 0
-  rw [hfold nU, foldl_sortBound_bvs sortDtBound (fun _ => rfl)]
+private theorem maxUsortBound_mkSorts {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs) :
+    maxUsortBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[]).toList =
+      countSortKindMax (mkSorts nU bvs ds) .usort := by
+  have h32 : nU < 2 ^ 32 := by have := ht.1; unfold sizeBound at this; omega
+  rw [resolvedSortsExt_mkSorts ht, countSortKindMax, ← Array.foldl_toList]
+  simp only [maxUsortBound, mkSorts, Array.toList_append, List.foldl_append]
+  change (bvs.map SmtSort.bv).foldl _ (((List.range nU).map (slotSort ds)).foldl _ 0) =
+    (mkBvSorts (nU + 3) bvs).foldl _ (((List.range nU).map fun j =>
+      (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).foldl _ 0)
+  rw [foldl_sortBound_bvs sortUsortBound (fun _ => rfl), foldl_sortKind_mkBvSorts .usort rfl]
+  exact foldl_slots h32 sortUsortBound .usort
+    (fun j => by unfold slotSort slotKind; split <;> rfl) nU (Nat.le_refl _)
 
-private theorem countSortKindMax_dt_mkSorts {nU : Nat} {bvs : List Nat} :
-    countSortKindMax (mkSorts nU bvs) .dt = 0 := by
-  have hfold : ∀ k,
-      ((List.range k).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl
-        (fun acc r => if r.kind == .dt then Nat.max acc (r.a.toNat + 1) else acc) 0 = 0 := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      rfl
-  rw [countSortKindMax, ← Array.foldl_toList]
-  simp only [mkSorts, Array.toList_append, List.foldl_append]
-  change (mkBvSorts (nU + 3) bvs).foldl _
-    (((List.range nU).map fun j =>
-      (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl _ 0) = 0
-  rw [hfold nU, foldl_sortKind_mkBvSorts .dt rfl]
+private theorem maxDtBound_mkSorts {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs) :
+    maxDtBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[]).toList =
+      countSortKindMax (mkSorts nU bvs ds) .dt := by
+  have h32 : nU < 2 ^ 32 := by have := ht.1; unfold sizeBound at this; omega
+  rw [resolvedSortsExt_mkSorts ht, countSortKindMax, ← Array.foldl_toList]
+  simp only [maxDtBound, mkSorts, Array.toList_append, List.foldl_append]
+  change (bvs.map SmtSort.bv).foldl _ (((List.range nU).map (slotSort ds)).foldl _ 0) =
+    (mkBvSorts (nU + 3) bvs).foldl _ (((List.range nU).map fun j =>
+      (⟨UInt32.ofNat (j + 3), slotKind ds j, UInt32.ofNat j, 0⟩ : SortRec)).foldl _ 0)
+  rw [foldl_sortBound_bvs sortDtBound (fun _ => rfl), foldl_sortKind_mkBvSorts .dt rfl]
+  exact foldl_slots h32 sortDtBound .dt
+    (fun j => by unfold slotSort slotKind; split <;> rfl) nU (Nat.le_refl _)
 
-private theorem resolveSortList_isSome {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs)
+private theorem resolveSortList_isSome {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs)
     {pool : Array UInt32} :
     ∀ {off k : Nat}, off + k ≤ pool.size →
       (∀ j < k, ((pool[off + j]?).getD 0).toNat < nU + 3 + bvs.length) →
-      ∃ rs, resolveSortList (mkSorts nU bvs) pool off k = some rs
+      ∃ rs, resolveSortList (mkSorts nU bvs ds) pool off k = some rs
   | _, 0, _, _ => ⟨[], rfl⟩
   | off, k + 1, hle, hlt => by
     have h0 : off < pool.size := by omega
     have hsid : pool[off].toNat < nU + 3 + bvs.length := by
       have := hlt 0 (by omega); simpa [h0] using this
-    have hres : ∃ s, resolveSort (mkSorts nU bvs) pool[off].toNat = some s := by
+    have hres : ∃ s, resolveSort (mkSorts nU bvs ds) pool[off].toNat = some s := by
       rw [← resolvedSortsExt_mkSorts_getElem? ht, resolvedSortsExt_mkSorts ht]
       exact ⟨_, Array.getElem?_eq_getElem (by simp; omega)⟩
     obtain ⟨s, hs⟩ := hres
-    obtain ⟨rs, hrs⟩ := resolveSortList_isSome ht (pool := pool) (off := off + 1) (k := k)
-      (by omega) (fun j hj => by
+    obtain ⟨rs, hrs⟩ := resolveSortList_isSome (ds := ds) ht (pool := pool) (off := off + 1)
+      (k := k) (by omega) (fun j hj => by
         have := hlt (j + 1) (by omega)
         rwa [show off + (j + 1) = off + 1 + j by omega] at this)
     exact ⟨s :: rs, by simp [resolveSortList, h0, hs, hrs]⟩
 
-private theorem resolveSortList_eq_map_range {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs)
+private theorem resolveSortList_eq_map_range {nU : Nat} {bvs ds : List Nat} (ht : BvTabOk nU bvs)
     {pool : Array UInt32} :
     ∀ {off k : Nat}, off + k ≤ pool.size →
       (∀ j < k, ((pool[off + j]?).getD 0).toNat < nU + 3 + bvs.length) →
-      (resolveSortList (mkSorts nU bvs) pool off k).getD [] =
-        let rs := resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[]
+      (resolveSortList (mkSorts nU bvs ds) pool off k).getD [] =
+        let rs := resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[]
         (List.range k).map fun j => (rs[((pool[off + j]?).getD 0).toNat]?).getD .bool := by
   intro off k
   induction k generalizing off with
@@ -814,7 +938,7 @@ private theorem resolveSortList_eq_map_range {nU : Nat} {bvs : List Nat} (ht : B
     have hsid : pool[off].toNat < nU + 3 + bvs.length := by
       have := hlt 0 (by omega)
       simpa [h0] using this
-    have hres : ∃ s, resolveSort (mkSorts nU bvs) pool[off].toNat = some s := by
+    have hres : ∃ s, resolveSort (mkSorts nU bvs ds) pool[off].toNat = some s := by
       rw [← resolvedSortsExt_mkSorts_getElem? ht, resolvedSortsExt_mkSorts ht]
       exact ⟨_, Array.getElem?_eq_getElem (by simp; omega)⟩
     obtain ⟨s, hs⟩ := hres
@@ -823,7 +947,8 @@ private theorem resolveSortList_eq_map_range {nU : Nat} {bvs : List Nat} (ht : B
         have := hlt (j + 1) (by omega)
         rwa [show off + (j + 1) = off + 1 + j by omega] at this
     have hih := ih (off := off + 1) (by omega) hltRest
-    obtain ⟨rs, hrs⟩ := resolveSortList_isSome ht (off := off + 1) (k := k) (by omega) hltRest
+    obtain ⟨rs, hrs⟩ := resolveSortList_isSome (ds := ds) ht (off := off + 1) (k := k) (by omega)
+      hltRest
     rw [hrs] at hih
     simp only [Option.getD_some] at hih
     have hrange : List.range (k + 1) = 0 :: (List.range k).map (· + 1) := by
@@ -912,6 +1037,30 @@ private theorem poolSymInv_pushApp {st st' : EncState} {m : Nat} {ids : List Nat
       rw [hrev, List.length_append, List.length_cons, List.length_map, ← hnp0]
     have hst' := poolSymInv_mono
       (st' := EncState.mk sy nsy ns nn po' (np + (ids.length + 1)) li nl nU bvs mls mi)
+      hp rfl rfl rfl hpfx hnp'
+    exact poolSymInv_push hpa hst'
+  · cases hpa
+
+private theorem poolSymInv_pushPooled {st st' : EncState} {op : NodeOp} {ids : List Nat}
+    {s : Srt} (hp : PoolSymInv st) (hpa : st.pushPooled op ids s = some st') :
+    PoolSymInv st' := by
+  cases st with | mk sy nsy ns nn po np li nl nU bvs mls mi =>
+  simp only [EncState.pushPooled, withNat_eq] at hpa
+  split at hpa
+  · let po' := ids.foldl (fun po i => UInt32.ofNat i :: po) po
+    have hrev : po'.reverse = po.reverse ++ ids.map UInt32.ofNat := by
+      dsimp only [po']; rw [foldl_cons_reverse]
+    have hpfx : (EncState.mk sy nsy ns nn po np li nl nU bvs mls mi).pool.toList <+:
+        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.toList := by
+      simp only [EncState.pool, List.toList_toArray, hrev]
+      exact List.prefix_append _ _
+    have hnp' : np + ids.length =
+        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.size := by
+      have hnp0 := hp.1
+      simp only [EncState.pool, List.size_toArray] at hnp0 ⊢
+      rw [hrev, List.length_append, List.length_map, ← hnp0]
+    have hst' := poolSymInv_mono
+      (st' := EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi)
       hp rfl rfl rfl hpfx hnp'
     exact poolSymInv_push hpa hst'
   · cases hpa
@@ -1072,6 +1221,11 @@ private theorem poolSymInv_encNode {g : Goal} {L k : Nat} {st st' : EncState} {n
     split at he
     · exact poolSymInv_push he hp
     · cases he
+  | ite _ _ _ _ =>
+    simp only [encNode] at he
+    split at he
+    · exact poolSymInv_pushPooled hp he
+    · cases he
   | qall _ _ _ _ | qex _ _ _ _ =>
     simp only [encNode] at he
     split at he
@@ -1163,7 +1317,7 @@ private theorem encNode_inv {g : Goal} {L k : Nat} {st st' : EncState} {nd : Nod
   | intLit _ =>
     simp only [encNode] at h
     split at h
-    · exact (pushLit_spec hi h).1
+    · exact (pushLit_spec (dts := []) hi h).1
     · cases h
   | mulLit _ _ =>
     rcases st with ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, _ | ⟨z', mls⟩, mi⟩
@@ -1178,7 +1332,7 @@ private theorem encNode_inv {g : Goal} {L k : Nat} {st st' : EncState} {nd : Nod
     simp only [encNode] at h
     split at h
     · rename_i hsEq
-      exact (pushBvLit_spec hi
+      exact (pushBvLit_spec (dts := []) hi
         ⟨by rw [hnEq, ← hsEq]; exact g.need_srt k, by rw [hbvEq, ← hsEq]; exact srtsBvOk_get hbvSrt k⟩
         h).1
     · cases h
@@ -1199,6 +1353,11 @@ private theorem encNode_inv {g : Goal} {L k : Nat} {st st' : EncState} {nd : Nod
     split at h
     · exact (push_spec hi h).1
     · cases h
+  | ite _ _ _ _ =>
+    simp only [encNode] at h
+    split at h
+    · exact (pushPooled_spec hi h).1
+    · cases h
 
 private theorem encNodes_inv {g : Goal} :
     ∀ {L k n' : Nat} {ns : List Node} {st st' : EncState},
@@ -1217,6 +1376,11 @@ private theorem encNodes_inv {g : Goal} :
 /-- A `forall` node record. -/
 private def IsForallRec (r : NodeRec) : Prop :=
   r.ar = .pooled ∧ NodeOp.ofUInt16? r.op = some .forallOp
+
+private theorem TacticNodeOk.not_forall {r : NodeRec} (h : TacticNodeOk r) (hfa : IsForallRec r) :
+    False := by
+  obtain ⟨op, hop, hp⟩ := h.1 hfa.1
+  rw [hfa.2] at hop; cases hop; cases hp
 
 /-- The `forall` node `r` at index `j` of `st` has at least two children, all earlier nodes. -/
 private def ForallSt (st : EncState) (j : Nat) (r : NodeRec) : Prop :=
@@ -1263,7 +1427,7 @@ private theorem qwf_ext {σ : QSt} {st' : EncState} {qs' : List Nat} (h : QWf σ
     · obtain ⟨h1, h2⟩ := h.fa j r (hold j r hj hlt) hfa
       exact ⟨h1.mono hl.pool, hqs _ h2⟩
     · rcases hnew j r (by omega) hj with h1 | h1
-      · exact absurd hfa.1 h1.1
+      · exact (h1.not_forall hfa).elim
       · exact h1.2
 
 private theorem qwf_cons {σ : QSt} (h : QWf σ) (a : Nat) : QWf (σ.1, a :: σ.2) :=
@@ -1313,7 +1477,7 @@ private theorem pushLit_rec {st st' : EncState} {z : Int} (h : st.pushLit z = so
 
 private theorem qwf_pushLit {σ : QSt} {st' : EncState} {z : Int} (h : QWf σ)
     (hp : σ.1.pushLit z = some st') : QWf (st', σ.2) ∧ σ.1.Le st' := by
-  obtain ⟨i1, l1, -, hsz, -⟩ := pushLit_spec h.inv hp
+  obtain ⟨i1, l1, -, hsz, -⟩ := pushLit_spec (dts := []) h.inv hp
   obtain ⟨r, hr, hn⟩ := pushLit_rec hp
   refine ⟨qwf_ext h i1 l1 (poolSymInv_pushLit h.pool hp) (fun _ hx => hx) fun j r' hj hr' => .inl ?_, l1⟩
   have hjlt := lt_of_getElem? hr'
@@ -1343,30 +1507,6 @@ private theorem qwf_pushSymApp {σ : QSt} {st' : EncState} {m : Nat} {ids : List
     simp only [EncState.pushSymApp] at hp
     exact qwf_pushApp h (by simp) hp
 
-private theorem poolSymInv_pushPooled {st st' : EncState} {op : NodeOp} {ids : List Nat}
-    {s : Srt} (hp : PoolSymInv st) (hpa : st.pushPooled op ids s = some st') :
-    PoolSymInv st' := by
-  cases st with | mk sy nsy ns nn po np li nl nU bvs mls mi =>
-  simp only [EncState.pushPooled, withNat_eq] at hpa
-  split at hpa
-  · let po' := ids.foldl (fun po i => UInt32.ofNat i :: po) po
-    have hrev : po'.reverse = po.reverse ++ ids.map UInt32.ofNat := by
-      dsimp only [po']; rw [foldl_cons_reverse]
-    have hpfx : (EncState.mk sy nsy ns nn po np li nl nU bvs mls mi).pool.toList <+:
-        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.toList := by
-      simp only [EncState.pool, List.toList_toArray, hrev]
-      exact List.prefix_append _ _
-    have hnp' : np + ids.length =
-        (EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi).pool.size := by
-      have hnp0 := hp.1
-      simp only [EncState.pool, List.size_toArray] at hnp0 ⊢
-      rw [hrev, List.length_append, List.length_map, ← hnp0]
-    have hst' := poolSymInv_mono
-      (st' := EncState.mk sy nsy ns nn po' (np + ids.length) li nl nU bvs mls mi)
-      hp rfl rfl rfl hpfx hnp'
-    exact poolSymInv_push hpa hst'
-  · cases hpa
-
 private theorem seg_getElem? {α : Type} {pool : Array α} :
     ∀ {off : Nat} {seg : List α}, Seg pool off seg →
       ∀ (t : Nat) (ht : t < seg.length), pool[off + t]? = some seg[t]
@@ -1391,7 +1531,7 @@ private theorem qwf_forallOver {σ : QSt} {xs : List Nat} {b : Nat} {st' : EncSt
       obtain ⟨st₁, h₁, he⟩ := Option.map_eq_some_iff.mp h
       simp only [Prod.mk.injEq] at he
       obtain ⟨rfl, rfl⟩ := he
-      obtain ⟨i1, l1, -, hnode, hseg, hsz, -⟩ := qPushPooled_spec hq.inv h₁
+      obtain ⟨i1, l1, -, hnode, hseg, hsz, -⟩ := pushPooled_spec hq.inv h₁
       have hnn : σ.1.nNodes = σ.1.nodes.size := by rw [hq.inv.nNodes, ← EncState.size_nodes]
       have h32 : ((y :: ys ++ [b]).map UInt32.ofNat).length < 2 ^ 32 :=
         hseg.len_lt (by rw [EncState.size_pool, ← i1.nPool]; exact i1.poolB)
@@ -1818,22 +1958,14 @@ private theorem qwf_encQuants {g : Goal} {L n : Nat} :
       · cases h
     · cases h
 
-private theorem symRec_kind_of_inv {st : EncState} (hi : st.Inv) {e : SymEntry} (he : e ∈ st.symsR) :
-    e.symRec.kind = .funSym ∨ e.symRec.kind = .varSym := by
-  have hmem : e ∈ st.syms.toList := by simp [EncState.syms, he]
-  obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp hmem
-  obtain ⟨-, off, hr, -⟩ := hi.syms m e (by rw [← Array.getElem?_toList]; exact hm)
-  rw [hr]
-  cases e.src <;> simp [SymSrc.kind]
-
 /-- The final state of `encode g` satisfies `QWf`. -/
 private theorem encode_qwf {g : Goal} {p : SundanceProb} (h : encode g = some p) :
     ∃ (st : EncState) (qas : List Nat) (L : Nat), QWf (st, qas) ∧ st.nU = g.nU ∧
       st.bvs = g.bvWidths ∧
-      p = mkSundanceProb (mkSorts st.nU st.bvs) (st.symsR.reverse.map (·.symRec)).toArray
+      p = mkSundanceProb (mkSorts st.nU st.bvs g.ds) (st.symsR.reverse.map (·.wireRec g.dts)).toArray
         st.nodes st.pool st.lits
         ((g.roots.map fun r => UInt32.ofNat (Goal.nid L r)) ++ qas.reverse.map UInt32.ofNat).toArray
-        #[] := by
+        #[] (g.dts.map DtSpec.toWire).toArray := by
   unfold encode at h
   split at h
   · rename_i rest _
@@ -1847,6 +1979,10 @@ private theorem encode_qwf {g : Goal} {p : SundanceProb} (h : encode g = some p)
           split at h
           · rename_i hok
             cases h
+            rw [Bool.and_eq_true, Bool.and_eq_true] at hok
+            obtain ⟨⟨hok, hdts⟩, -⟩ := hok
+            simp only [Goal.dtsOk, Bool.and_eq_true, List.all_eq_true] at hdts
+            obtain ⟨⟨⟨⟨⟨hdtSrt, hdtFun⟩, -⟩, -⟩, -⟩, -⟩ := hdts
             simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
             obtain ⟨⟨⟨⟨_, hbvW⟩, hbvSrt⟩, hbvFun⟩, hsz⟩ := hok
             have ht : BvTabOk g.nU g.bvWidths := ⟨hsz, hbvW⟩
@@ -1881,7 +2017,7 @@ private theorem encode_qwf {g : Goal} {p : SundanceProb} (h : encode g = some p)
                     (fun sig hs => ⟨g.need_fun hs, hbvFun sig hs⟩) ht h1) hstart
               · cases hstart
             have hst0Inv : st0.Inv :=
-              (start_spec (⟨[], [], .leaf ⟨.bool, True⟩⟩ : Ctx) hbvSrt hbvFun hstart).1.inv
+              (start_spec (⟨[], [], .leaf ⟨.bool, True⟩⟩ : Ctx) hbvSrt hbvFun hdtSrt hdtFun hstart).1.inv
             have hFWf := encNodes_wf hst0Wf hF
             obtain ⟨hFnU, hFbvs⟩ := encNodes_cfg hF
             have hFnU' : F.nU = g.nU := hFnU.trans hst0Cfg.1
@@ -1894,7 +2030,7 @@ private theorem encode_qwf {g : Goal} {p : SundanceProb} (h : encode g = some p)
                 simpa [EncState.nodes] using this)
             have hq0 : QWf (F, []) :=
               ⟨hFInv, fun j r hj => .inl (hok0 j r hj),
-                fun j r hj hfa => absurd hfa.1 (hok0 j r hj).1, hFP,
+                fun j r hj hfa => ((hok0 j r hj).not_forall hfa).elim, hFP,
                 by rw [hFnU', hFbvs']; exact ht⟩
             obtain ⟨hq, hl⟩ := qwf_encQuants _ (F, []) (st, qas) hq0 hQ
             exact ⟨st, qas, _, hq, hl.nU.symm.trans hFnU', hl.bvs.symm.trans hFbvs', rfl⟩
@@ -1906,17 +2042,13 @@ private theorem encode_qwf {g : Goal} {p : SundanceProb} (h : encode g = some p)
 
 /-- Every problem returned by `encode g` satisfies `TacticProbWf g.nU g.bvWidths`. -/
 theorem encode_tacticWf {g : Goal} {p : SundanceProb} (h : encode g = some p) :
-    TacticProbWf g.nU g.bvWidths p := by
+    TacticProbWf g.nU g.bvWidths g.ds p := by
   obtain ⟨st, qas, L, hq, hnU, hbvs, rfl⟩ := encode_qwf h
   have hn32 : st.nodes.size < 2 ^ 32 := by
     have h1 : st.nNodes < sizeBound := hq.inv.nodesB
     have h2 : st.nNodes = st.nodesR.length := hq.inv.nNodes
     rw [EncState.size_nodes]; unfold sizeBound at h1; omega
-  refine ⟨by rw [← hnU, ← hbvs]; exact hq.tab, by simp [mkSundanceProb, hnU, hbvs], ?_, ?_, ?_⟩
-  · intro sr hsr
-    simp only [mkSundanceProb, List.toList_toArray, List.mem_map, List.mem_reverse] at hsr
-    obtain ⟨e, he, rfl⟩ := hsr
-    exact symRec_kind_of_inv hq.inv he
+  refine ⟨by rw [← hnU, ← hbvs]; exact hq.tab, by simp [mkSundanceProb, hnU, hbvs], ?_, ?_⟩
   · intro r hr
     simp only [mkSundanceProb] at hr
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hr
@@ -1937,23 +2069,22 @@ private theorem encode_syms_argSorts_lt {g : Goal} {p : SundanceProb} (h : encod
   intro sr hsr j hj
   simp only [mkSundanceProb, List.toList_toArray, List.mem_map, List.mem_reverse] at hsr
   obtain ⟨e, he, rfl⟩ := hsr
-  simpa [mkSundanceProb, hnU, hbvs] using (hq.pool.2 e he).2 j hj
+  simpa [mkSundanceProb, hnU, hbvs, SymEntry.wireRec] using (hq.pool.2 e he).2 j hj
 
-private theorem sigExt_eq_probToSig {nU : Nat} {bvs : List Nat} {p q : SundanceProb}
-    (hwf : TacticProbWf nU bvs p) (hf : ProbExtendsFacts p q)
+private theorem sigExt_eq_probToSig {nU : Nat} {bvs ds : List Nat} {p q : SundanceProb}
+    (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
     (hargLt : ∀ sr ∈ p.syms.toList, ∀ j < sr.arity.toNat,
       ((p.pool[sr.argPoolOff.toNat + j]?).getD 0).toNat < nU + 3 + bvs.length) :
     q.toProb.sigExt = probToSig p := by
   obtain ⟨xp, hxp⟩ := hf.pool
-  have hqs : q.toProb.sorts = mkSorts nU bvs := by
+  have hqs : q.toProb.sorts = mkSorts nU bvs ds := by
     simp [SundanceProb.toProb, hf.sorts, hwf.sorts]
   have hresEq : q.toProb.resolvedSortsExt =
-      resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs).toList #[] := by
+      resolveSortsTotalMode .fullDtQuant (mkSorts nU bvs ds).toList #[] := by
     simp [Prob.resolvedSortsExt, hqs]
   unfold Prob.sigExt probToSig dagToSig probToDag
   dsimp only
-  rw [hresEq, maxUsortBound_mkSorts hwf.tab, maxDtBound_mkSorts hwf.tab,
-    hwf.sorts, countSortKindMax_usort_mkSorts hwf.tab, countSortKindMax_dt_mkSorts]
+  rw [hresEq, maxUsortBound_mkSorts hwf.tab, maxDtBound_mkSorts hwf.tab, hwf.sorts]
   congr 1
   simp only [SundanceProb.toProb, hf.syms]
   apply List.map_congr_left
@@ -2180,6 +2311,79 @@ private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
+
+private theorem evalPooledOp_ite_some {sig : Sig} {dag : DagTable} {M : Model sig}
+    {rs : SmtSort} {ids : List Nat} {vals : List (Option (DynVal M.R M.U M.D))}
+    {dv : DynVal M.R M.U M.D} (h : evalPooledOp dag M .ite rs ids vals = some dv) :
+    ∃ (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ),
+      vals = [some ⟨.bool, c⟩, some ⟨σ, t⟩, some ⟨σ, e⟩] ∧ dv = ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  rcases vals with _ | ⟨_ | ⟨σc, c⟩, _ | ⟨_ | ⟨σ₁, t⟩, _ | ⟨_ | ⟨σ₂, e⟩, _ | ⟨_, _⟩⟩⟩⟩ <;>
+    try (simp [evalPooledOp] at h; done)
+  cases σc <;> try (simp [evalPooledOp] at h; done)
+  by_cases hσ : σ₁ = σ₂
+  · subst hσ
+    simp only [evalPooledOp, ↓reduceDIte, Option.some.injEq] at h
+    exact ⟨c, σ₁, t, e, rfl, h.symm⟩
+  · simp [evalPooledOp, hσ] at h
+
+private theorem evalDagPureOp?_ite {sig : Sig} (d : DagView) (M : Model sig) (declSort : SmtSort)
+    (children : List Nat) (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ) :
+    evalDagPureOp? d M .ite declSort children [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] =
+      some ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+  simp [castDynVal?, bind, Option.bind]
+
+/-- The pooled children of a node evaluate in the checker as in `evalDagNode`, when every child
+evaluates in `evalDagNode` (`f`) and the checker (`g`) agrees with it below `i`. -/
+private theorem poolChildren_bridge {R : Type} {U D : Nat → Type} {i : Nat}
+    (pp qp xp : Array UInt32) (hxp : qp = pp ++ xp)
+    (f g : Nat → Option (DynVal R U D))
+    (hfg : ∀ m < i, ∀ v, f m = some v → g m = some v) :
+    ∀ (off cnt : Nat), off + cnt ≤ pp.size →
+      (∀ x ∈ ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none), x.isSome = true) →
+      ∃ (bArgs : List { c : Nat // c < i }) (dvs : List (DynVal R U D)),
+        extractBoundedPoolChildren? qp i off cnt = some bArgs ∧
+        evalBoundedList? (fun y _ => g y) bArgs = some dvs ∧
+        ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none) = dvs.map Option.some := by
+  intro off cnt
+  induction cnt generalizing off with
+  | zero =>
+    intro _ _
+    exact ⟨[], [], rfl, rfl, by
+      have he : pp.extract off (off + 0) = #[] := Array.extract_eq_empty_iff.mpr (by omega)
+      rw [he]; rfl⟩
+  | succ cnt ihc =>
+    intro hle hall
+    have hOffLt : off < pp.size := by omega
+    have hOffLtQ : off < qp.size := by rw [hxp, Array.size_append]; omega
+    have hExtSplit : (pp.extract off (off + (cnt + 1))).toList =
+        pp[off] :: (pp.extract (off + 1) (off + 1 + cnt)).toList := by
+      rw [Array.toList_extract, Array.toList_extract]
+      simp only [List.extract_eq_take_drop, show off + (cnt + 1) - off = cnt + 1 by omega,
+        show off + 1 + cnt - (off + 1) = cnt by omega]
+      rw [List.drop_eq_getElem_cons (by simpa using hOffLt), List.take_succ_cons]
+      rfl
+    rw [hExtSplit, List.map_cons] at hall ⊢
+    have hhead := hall _ List.mem_cons_self
+    have hcidLt : pp[off].toNat < i := by
+      by_cases hlt : pp[off].toNat < i
+      · exact hlt
+      · simp [hlt] at hhead
+    simp only [hcidLt, ↓reduceDIte] at hhead ⊢
+    cases hv0 : f pp[off].toNat with
+    | none => rw [hv0] at hhead; cases hhead
+    | some v0 =>
+      have hih0 := hfg pp[off].toNat hcidLt v0 hv0
+      obtain ⟨bRest, dvsRest, hExtR, hEvR, hMapR⟩ :=
+        ihc (off + 1) (by omega) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      have hqGet : qp[off] = pp[off] := by
+        simp [hxp, Array.getElem_append_left hOffLt]
+      refine ⟨⟨qp[off].toNat, hqGet ▸ hcidLt⟩ :: bRest, v0 :: dvsRest, ?_, ?_, ?_⟩
+      · simp [extractBoundedPoolChildren?, hOffLtQ, hqGet, hcidLt, hExtR]
+      · simp only [evalBoundedList?, hqGet, hih0, hEvR, bind, Option.bind]
+      · exact congrArg (List.cons (some v0)) hMapR
 
 /-! ### Environments, `forall` nodes and environment-independence of evaluation -/
 
@@ -2761,9 +2965,35 @@ private theorem evalDagNode_forall {sig : Sig} {dag : DagTable} {M : Model sig}
       · cases h
     · cases h
 
+private theorem map_children_shape {sig : Sig} {M : Model sig} {i : Nat}
+    (f f' : Nat → Option (DynVal M.R M.U M.D))
+    (hff : ∀ m < i, ∀ σ v, f m = some ⟨σ, v⟩ → ∃ v', f' m = some ⟨σ, v'⟩) :
+    ∀ (l : List UInt32) (ws : List (DynVal M.R M.U M.D)),
+      l.map (fun cid => if _ : cid.toNat < i then f cid.toNat else none) = ws.map some →
+      ∃ ws' : List (DynVal M.R M.U M.D),
+        l.map (fun cid => if _ : cid.toNat < i then f' cid.toNat else none) = ws'.map some ∧
+          ws'.map (·.1) = ws.map (·.1)
+  | [], ws, h => by
+    cases ws with
+    | nil => exact ⟨[], rfl, rfl⟩
+    | cons => simp at h
+  | c :: l, ws, h => by
+    cases ws with
+    | nil => simp at h
+    | cons w ws =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      obtain ⟨h1, h2⟩ := h
+      obtain ⟨ws', h', hs'⟩ := map_children_shape f f' hff l ws h2
+      by_cases hc : c.toNat < i
+      · simp only [hc, ↓reduceDIte] at h1
+        obtain ⟨σ, v⟩ := w
+        obtain ⟨v', hv'⟩ := hff _ hc σ v h1
+        exact ⟨⟨σ, v'⟩ :: ws', by simp only [List.map_cons, hc, ↓reduceDIte, hv', h'], by simp [hs']⟩
+      · simp [hc] at h1
+
 /-- Whether evaluation of a node succeeds, and at which sort, does not depend on the environment. -/
-private theorem evalDagNode_shape {nU : Nat} {bvs : List Nat} {p : SundanceProb}
-    (hwf : TacticProbWf nU bvs p) (M : Model (probToSig p)) :
+private theorem evalDagNode_shape {nU : Nat} {bvs ds : List Nat} {p : SundanceProb}
+    (hwf : TacticProbWf nU bvs ds p) (M : Model (probToSig p)) :
     ∀ (i : Nat) (ρ ρ' : Spec.VarEnv M) (σ : SmtSort) (v : M.Val σ),
       evalDagNode (probToDag p) M ρ i = some ⟨σ, v⟩ →
       ∃ v', evalDagNode (probToDag p) M ρ' i = some ⟨σ, v'⟩ := by
@@ -2789,7 +3019,30 @@ private theorem evalDagNode_shape {nU : Nat} {bvs : List Nat} {p : SundanceProb}
             rw [hsort] at hev
             dsimp only at hev ⊢
             cases har : r.ar with
-            | pooled => exact absurd har hrOk.1
+            | pooled =>
+              obtain ⟨op', hop', hPooled⟩ := hrOk.1 har
+              rw [hop] at hop'; cases hop'
+              rw [har] at hev; dsimp only at hev ⊢
+              cases op with
+              | ite =>
+                split at hev
+                · rename_i hPoolOk
+                  simp only [hPoolOk, ↓reduceIte]
+                  obtain ⟨c, σ', t, e, hvals, hdv⟩ := evalPooledOp_ite_some hev
+                  obtain ⟨ws', hws', hsrt⟩ := map_children_shape
+                    (fun m => evalDagNode (probToDag p) M ρ m)
+                    (fun m => evalDagNode (probToDag p) M ρ' m)
+                    (fun m hm σ v hv => ih m hm ρ ρ' σ v hv) _ [⟨.bool, c⟩, ⟨σ', t⟩, ⟨σ', e⟩]
+                    (by rw [hvals]; rfl)
+                  rcases ws' with _ | ⟨⟨s0, c'⟩, _ | ⟨⟨s1, t'⟩, _ | ⟨⟨s2, e'⟩, _ | _⟩⟩⟩ <;>
+                    simp at hsrt
+                  obtain ⟨rfl, rfl, rfl⟩ := hsrt
+                  injection hdv with h1 _
+                  subst h1
+                  rw [hws']
+                  exact ⟨Ops.Core.smtIte c' t' e', by simp [evalPooledOp]⟩
+                · cases hev
+              | _ => simp [isTacticPooledOp] at hPooled
             | inline0 => rw [har] at hev; exact ⟨v, hev⟩
             | literal => rw [har] at hev; exact ⟨v, hev⟩
             | symRef =>
@@ -3027,8 +3280,8 @@ private theorem resolveBinders_of_decode {p q : SundanceProb} (d : DagView)
                   Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self,
                   Option.bind_eq_bind, Option.bind_some]
 
-private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs : List Nat} {p q : SundanceProb}
-    (hwf : TacticProbWf nU bvs p) (hf : ProbExtendsFacts p q)
+private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs ds : List Nat}
+    {p q : SundanceProb} (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
     (hSig : q.toProb.sigExt = probToSig p) (M : Model (probToSig p))
     (hBody : ∀ (j : Nat) (r : NodeRec), p.nodes[j]? = some r → r.ar = .pooled →
       NodeOp.ofUInt16? r.op = some .forallOp → ∀ ρ : Spec.VarEnv M, ∃ P,
@@ -3199,48 +3452,80 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs : List Nat} {p 
           simp only [bind, Option.bind, hnd, hop, hdeclSort, hd_pool i hi, hd_lits i hi]
           cases har : r.ar with
           | pooled =>
-            have hfop : NodeOp.ofUInt16? r.op = some .forallOp := by
-              rcases hrWf' with hrOk | ⟨_, hf'⟩
-              · exact absurd har hrOk.1
-              · exact hf'
-            have hopF : op = .forallOp := Option.some.inj (hop.symm.trans hfop)
-            subst hopF
-            obtain ⟨vs, ha1, hleP, hbodyLt, hdec, _, hall⟩ :=
-              evalDagNode_forall (dag := probToDag p) hndSome har hfop hev0
-            obtain ⟨_, _, hch, _⟩ := hwf.forallOk i r hndSome har hfop
-            rw [hall ρ] at hev0
-            cases hev0
-            have hleQ : r.a0.toNat + r.a1.toNat ≤ q.pool.size := by
-              rw [hxp, Array.size_append]; omega
-            obtain ⟨bs, hbs⟩ := extractBounded_exists q.pool i r.a1.toNat r.a0.toNat hleQ
-              (fun t ht => by rw [hpoolEq _ (by omega)]; exact hch t ht)
-            have hk1 : r.a1.toNat - 1 + 1 = r.a1.toNat := by omega
-            obtain ⟨init, last, hsp, hextI, hlast⟩ :=
-              extractBounded_split q.pool i (r.a1.toNat - 1) r.a0.toNat bs (by rw [hk1]; exact hbs)
-            have hres := resolveBinders_of_decode d hd_node hd_sym hdSort hpoolEq
-              (Nat.le_of_lt hi) _ _ init vs hextI hdec (by omega)
-            have hlastEq : last.val = (p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat := by
-              rw [hlast, hpoolEq _ (by omega)]
-            have hTot : ∀ env' : Cpc.Wire.VarEnv Mq.R Mq.U Mq.D, ∃ P : Prop,
-                d.evalNodeExt? (d.liftModelExt Mq) last.1 env' = some ⟨.bool, P⟩ := by
-              intro env'
-              obtain ⟨P, hP⟩ := hBody i r hndSome har hfop (fun v σ => (env' v σ).getD (M.defaultVal σ))
-              exact ⟨P, ih last.1 last.2 (by omega) _ env' (VarRel.ofEnv M env') _
-                (by rw [hlastEq]; exact hP)⟩
-            have hnu : (NodeOp.forallOp == NodeOp.dtUpdater) = false := rfl
-            have hfa : (NodeOp.forallOp == NodeOp.forallOp) = true := rfl
-            simp only [hnu, hfa, Bool.false_eq_true, Bool.true_or, ↓reduceIte, hbs, hsp, hres]
-            simp only [eq_true hTot, ↓reduceIte]
-            refine congrArg (fun P : Prop => (some ⟨.bool, P⟩ : Option (DynVal M.R M.U M.D)))
-              (propext ?_)
-            refine (evalForall_iff_vars vs _ _ ρ env hrel (fun ρ' env' hr' => ?_)).symm
-            obtain ⟨P, hP⟩ := hBody i r hndSome har hfop ρ'
-            have hc := ih last.1 last.2 (by omega) ρ' env' hr' _ (by rw [hlastEq]; exact hP)
-            have hP' : evalDagNode (probToDag p) M ρ'
-                (((probToDag p).pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
-                  some ⟨.bool, P⟩ := hP
-            rw [hP', hc]
-            exact Iff.rfl
+            rcases hrWf' with hrWf | ⟨_, hfop⟩
+            · rw [har] at hev; dsimp only at hev ⊢
+              obtain ⟨op', hop', hPooled⟩ := hrWf.1 har
+              rw [hop] at hop'; cases hop'
+              have hpoolDag : (probToDag p).pool = p.pool := rfl
+              rw [hpoolDag] at hev
+              cases op with
+              | ite =>
+                split at hev
+                · rename_i hPoolOk
+                  dsimp only at hev
+                  obtain ⟨c, σ, t, e, hvals, rfl⟩ := evalPooledOp_ite_some hev
+                  obtain ⟨bArgs, dvs, hExtB, hEvB, hMapB⟩ :=
+                    poolChildren_bridge p.pool q.pool xp hxp
+                      (fun m => evalDagNode (probToDag p) M ρ m)
+                      (fun m => d.evalNodeExt? (d.liftModelExt Mq) m env)
+                      (fun m hm v hv => ih m hm (by omega) ρ env hrel v hv) r.a0.toNat r.a1.toNat hPoolOk
+                      (by rw [hvals]; simp)
+                  rw [hvals] at hMapB
+                  have hdvs : dvs = [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := by
+                    rcases dvs with _ | ⟨d0, _ | ⟨d1, _ | ⟨d2, _ | _⟩⟩⟩ <;> simp at hMapB
+                    obtain ⟨rfl, rfl, rfl⟩ := hMapB; rfl
+                  subst hdvs
+                  have hne1 : (NodeOp.ite == NodeOp.dtUpdater) = false := by decide
+                  have hne2 :
+                      (NodeOp.ite == NodeOp.forallOp || NodeOp.ite == NodeOp.existsOp) = false := by
+                    decide
+                  simp only [hne1, hne2, Bool.false_eq_true, ↓reduceIte, hExtB]
+                  have hEvB' : evalBoundedList?
+                      (fun y _ => d.evalNodeExt? (d.liftModelExt Mq) y env) bArgs =
+                      some [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := hEvB
+                  rw [hEvB']
+                  exact evalDagPureOp?_ite d (d.liftModelExt Mq) resSort (bArgs.map Subtype.val)
+                    c σ t e
+                · cases hev
+              | _ => simp [isTacticPooledOp] at hPooled
+            · have hopF : op = .forallOp := Option.some.inj (hop.symm.trans hfop)
+              subst hopF
+              obtain ⟨vs, ha1, hleP, hbodyLt, hdec, _, hall⟩ :=
+                evalDagNode_forall (dag := probToDag p) hndSome har hfop hev0
+              obtain ⟨_, _, hch, _⟩ := hwf.forallOk i r hndSome har hfop
+              rw [hall ρ] at hev0
+              cases hev0
+              have hleQ : r.a0.toNat + r.a1.toNat ≤ q.pool.size := by
+                rw [hxp, Array.size_append]; omega
+              obtain ⟨bs, hbs⟩ := extractBounded_exists q.pool i r.a1.toNat r.a0.toNat hleQ
+                (fun t ht => by rw [hpoolEq _ (by omega)]; exact hch t ht)
+              have hk1 : r.a1.toNat - 1 + 1 = r.a1.toNat := by omega
+              obtain ⟨init, last, hsp, hextI, hlast⟩ :=
+                extractBounded_split q.pool i (r.a1.toNat - 1) r.a0.toNat bs (by rw [hk1]; exact hbs)
+              have hres := resolveBinders_of_decode d hd_node hd_sym hdSort hpoolEq
+                (Nat.le_of_lt hi) _ _ init vs hextI hdec (by omega)
+              have hlastEq : last.val = (p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat := by
+                rw [hlast, hpoolEq _ (by omega)]
+              have hTot : ∀ env' : Cpc.Wire.VarEnv Mq.R Mq.U Mq.D, ∃ P : Prop,
+                  d.evalNodeExt? (d.liftModelExt Mq) last.1 env' = some ⟨.bool, P⟩ := by
+                intro env'
+                obtain ⟨P, hP⟩ := hBody i r hndSome har hfop (fun v σ => (env' v σ).getD (M.defaultVal σ))
+                exact ⟨P, ih last.1 last.2 (by omega) _ env' (VarRel.ofEnv M env') _
+                  (by rw [hlastEq]; exact hP)⟩
+              have hnu : (NodeOp.forallOp == NodeOp.dtUpdater) = false := rfl
+              have hfa : (NodeOp.forallOp == NodeOp.forallOp) = true := rfl
+              simp only [hnu, hfa, Bool.false_eq_true, Bool.true_or, ↓reduceIte, hbs, hsp, hres]
+              simp only [eq_true hTot, ↓reduceIte]
+              refine congrArg (fun P : Prop => (some ⟨.bool, P⟩ : Option (DynVal M.R M.U M.D)))
+                (propext ?_)
+              refine (evalForall_iff_vars vs _ _ ρ env hrel (fun ρ' env' hr' => ?_)).symm
+              obtain ⟨P, hP⟩ := hBody i r hndSome har hfop ρ'
+              have hc := ih last.1 last.2 (by omega) ρ' env' hr' _ (by rw [hlastEq]; exact hP)
+              have hP' : evalDagNode (probToDag p) M ρ'
+                  (((probToDag p).pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
+                    some ⟨.bool, P⟩ := hP
+              rw [hP', hc]
+              exact Iff.rfl
           | inline0 =>
             rw [har] at hev; dsimp only at hev
             cases op with
@@ -3291,10 +3576,8 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs : List Nat} {p 
                     rw [hdeclSort, ← hev]
                     exact congrArg (fun x => (some ⟨resSort, x⟩ : Option (DynVal M.R M.U M.D)))
                       (hrel r.a0.toNat resSort)
-                  have hsrFun : sr.kind = .funSym :=
-                    (hwf.symsKind sr (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hsrec))).resolve_right
-                      hsrVar
-                  have hnotVar : (sr.kind == .varSym) = false := by rw [hsrFun]; rfl
+                  have hnotVar : (sr.kind == .varSym) = false := by
+                    cases hk : sr.kind <;> first | exact absurd hk hsrVar | decide
                   simp only [hnotVar, Bool.false_eq_true, ↓reduceIte] at hev
                   obtain ⟨hSym, hAppEq⟩ := hEvalSym r.a0.toNat [] dv hev
                   simp only [hnotBad.1, hnotBad.2, bne_self_eq_false, Bool.or_self,
@@ -3495,31 +3778,40 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs : List Nat} {p 
               exact (hFinEq _ _ _ _ (hIdxEq (d.poolForNode i) _ (hd_pool i hi))).trans hAppEq
             · cases hev
 
-private theorem wireProbToDtDecls_nil {q : SundanceProb}
-    (hdts : decodeDtTable? q.dtRaw = some #[]) :
-    Cpc.Wire.probToDtDecls q.toProb = [] := by
-  unfold Cpc.Wire.probToDtDecls
-  simp only [SundanceProb.toProb, hdts]
-  cases resolveSortTableMode? .fullDtQuant q.sorts.toList #[] <;> simp
+/-- The checker's datatype declarations of `q` are the raw declarations of `p`. -/
+private theorem wireProbToDtDecls_eq {nU : Nat} {bvs ds : List Nat} {p q : SundanceProb}
+    (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
+    (hdts : decodeDtTable? q.dtRaw = some q.dts) :
+    Cpc.Wire.probToDtDecls q.toProb = probToDtDeclsRaw p := by
+  unfold Cpc.Wire.probToDtDecls probToDtDeclsRaw
+  simp only [SundanceProb.toProb, hf.sorts, hwf.sorts, tableMode_mkSorts hwf.tab, hdts, hf.dts,
+    resolvedSortsExt_mkSorts_getElem? hwf.tab]
+  rfl
 
-/-- Semantic transfer from the unified `CheckCoreExt` postcondition (`q.toProb.UnsatDt`)
-to `SundanceUnsat p` for any encoded goal `p` extended by a lemma-free `q`. -/
-theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
+private theorem dtModelAxioms_transport {s1 s2 : Sig} (h : s1 = s2) {dts : List DtDecl}
+    {M : Model s1} (hM : DtModelAxioms s1 dts M) : DtModelAxioms s2 dts (transportModel h M) := by
+  cases h; exact hM
+
+/-- Semantic transfer against the raw datatype declarations: a model of `p`'s asserts satisfying
+the datatype axioms of `probToDtDeclsRaw p` contradicts `q.toProb.UnsatDt`. -/
+theorem probExtends_unsatDt_raw {g : Goal} {p q : SundanceProb}
     (he : encode g = some p) (hext : probExtends p q = true)
-    (hlems : q.lemmas = #[]) (hdts : decodeDtTable? q.dtRaw = some #[])
-    (hunsat : q.toProb.UnsatDt) : SundanceUnsat p := by
-  have hwf := encode_tacticWf he
+    (hlems : q.lemmas = #[]) (hdts : decodeDtTable? q.dtRaw = some q.dts)
+    (hunsat : q.toProb.UnsatDt) (M : Model (probToSig p))
+    (hMdt : DtModelAxioms (probToSig p) (probToDtDeclsRaw p) M)
+    (hMas : ∀ tid ∈ p.asserts.toList, evalBoolNode (probToDag p) M (defaultVarEnv M) tid) :
+    False := by
   have hf := probExtends_facts hext
+  have hwf := encode_tacticWf he
   have hargLt := encode_syms_argSorts_lt he
   have hSig := sigExt_eq_probToSig hwf hf hargLt
-  intro M hM
   have hBody : ∀ (j : Nat) (r : NodeRec), p.nodes[j]? = some r → r.ar = .pooled →
       NodeOp.ofUInt16? r.op = some .forallOp → ∀ ρ : Spec.VarEnv M, ∃ P,
         evalDagNode (probToDag p) M ρ ((p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
           some ⟨.bool, P⟩ := by
     intro j r hr har hfop ρ
     obtain ⟨_, _, _, a, ha, haj⟩ := hwf.forallOk j r hr har hfop
-    have hb := hM.2 a ha
+    have hb := hMas a ha
     unfold evalBoolNode at hb
     rw [haj] at hb
     cases hev : evalDagNode (probToDag p) M (defaultVarEnv M) j with
@@ -3541,8 +3833,8 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
         | _ => rw [hb1] at hX; exact hX.elim
   let Mq : Model q.toProb.sigExt := transportModel hSig.symm M
   refine hunsat Mq ?_ ⟨?_, ?_⟩
-  · rw [wireProbToDtDecls_nil hdts]
-    exact dtModelAxioms_nil _ _
+  · rw [wireProbToDtDecls_eq hwf hf hdts]
+    exact dtModelAxioms_transport hSig.symm hMdt
   · intro tid htid
     have htidP : tid ∈ p.asserts.toList := by
       simpa [SundanceProb.toProb, hf.asserts] using htid
@@ -3551,7 +3843,7 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
     have hltQ : tid.toNat < q.toProb.nodes.size := by
       simp [SundanceProb.toProb, hxn]; omega
     refine ⟨hltQ, ?_⟩
-    have hbool := hM.2 tid htidP
+    have hbool := hMas tid htidP
     unfold evalBoolNode at hbool
     cases hev : evalDagNode (probToDag p) M (defaultVarEnv M) tid.toNat with
     | none => rw [hev] at hbool; cases hbool
@@ -3572,6 +3864,26 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
   · intro tid htid
     simp [SundanceProb.toProb, hlems] at htid
 
+private theorem wireProbToDtDecls_nil {q : SundanceProb}
+    (hdts : decodeDtTable? q.dtRaw = some #[]) :
+    Cpc.Wire.probToDtDecls q.toProb = [] := by
+  unfold Cpc.Wire.probToDtDecls
+  simp only [SundanceProb.toProb, hdts]
+  cases resolveSortTableMode? .fullDtQuant q.sorts.toList #[] <;> simp
+
+/-- Semantic transfer from the unified `CheckCoreExt` postcondition (`q.toProb.UnsatDt`)
+to `SundanceUnsat p` for any encoded goal `p` without datatypes extended by a lemma-free `q`. -/
+theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
+    (he : encode g = some p) (hext : probExtends p q = true)
+    (hlems : q.lemmas = #[]) (hpd : p.dts = #[]) (hdts : decodeDtTable? q.dtRaw = some #[])
+    (hunsat : q.toProb.UnsatDt) : SundanceUnsat p := by
+  intro M hM
+  have hqd : q.dts = #[] := by rw [(probExtends_facts hext).dts, hpd]
+  refine probExtends_unsatDt_raw he hext hlems (by rw [hqd]; exact hdts) hunsat M ?_ hM.2
+  have hnil : probToDtDeclsRaw p = [] := by simp [probToDtDeclsRaw, hpd]
+  rw [hnil]
+  exact dtModelAxioms_nil _ _
+
 /-! ## 2. Unified `CheckCoreExt` Refutation Soundness (`<= std3`) -/
 
 /-- **Unified `CheckCoreExt` refutation soundness for `by sundance` (`<= std3`)**:
@@ -3579,7 +3891,8 @@ a verified run of the `checkCoreExtSundanceProc` checker returning `rc = 1#64` r
 `g.Holds c` whenever `checkProbExt g ins[0] = true`. -/
 theorem checkCoreExt_refute (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
-    (hchk : checkProbExt g ins[0] = true) (c : Ctx) (hc : g.Holds c) : False := by
+    (hchk : checkProbExt g ins[0] = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False := by
   obtain ⟨_, _, pCpc, rom, _, hsp, _, _, hunsat⟩ := hpost.2 hrc
   cases he : encode g with
   | none => simp [checkProbExt, he] at hchk
@@ -3592,43 +3905,41 @@ theorem checkCoreExt_refute (g : Goal) (ins : NativeInputs) (obs : NativeObs)
       have hlems : q.lemmas = #[] := Array.toList_inj.mp (by simpa using hlemsL)
       obtain ⟨hpEq, _⟩ := splitIn0_eq_decodeProbBytes? hsp hdec
       subst hpEq
-      have hdts : decodeDtTable? q.dtRaw = some #[] := by
-        have h1 := decodeProbBytes?_dtRaw hdec
-        rw [(probExtends_facts hext).qdts] at h1
-        exact h1
-      exact encode_sound he c hc (probExtends_unsatDt he hext hlems hdts hunsat)
+      obtain ⟨M, hMdt, hMas⟩ := encode_model he c hc hdt.encDtOk
+      exact probExtends_unsatDt_raw he hext hlems (decodeProbBytes?_dtRaw hdec) hunsat M hMdt hMas
 
 /-- `checkCoreExt_refute` with the kernel-fast `checkProbExtNat` check for a `SizedBytes` input
 `ins[0] = ⟨len, n⟩` (`<= std3`). -/
 theorem checkCoreExt_refute_sized (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
     (len n : Nat) (hins : ins[0] = SizedBytes.toList ⟨len, n⟩)
-    (hchk : checkProbExtNat g len n = true) (c : Ctx) (hc : g.Holds c) : False :=
+    (hchk : checkProbExtNat g len n = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False :=
   checkCoreExt_refute g ins obs hpost hrc h0
-    (by rw [hins, ← checkProbExtNat_eq]; exact hchk) c hc
+    (by rw [hins, ← checkProbExtNat_eq]; exact hchk) c hc hdt
 
 /-- `checkCoreExt_refute` with the `O(|p| log |p|)` prefix-only `checkProbPrefixExtNat` check for
 a `SizedBytes` input `ins[0] = ⟨len, n⟩` (`<= std3`). -/
 theorem checkCoreExt_refute_prefix_sized (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
     (len n : Nat) (hins : ins[0] = SizedBytes.toList ⟨len, n⟩)
-    (hchk : checkProbPrefixExtNat g len n = true) (c : Ctx) (hc : g.Holds c) : False := by
+    (hchk : checkProbPrefixExtNat g len n = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False := by
   obtain ⟨_, _, pCpc, rom, _, hsp, _, _, hunsat⟩ := hpost.2 hrc
   cases he : encode g with
   | none => simp [checkProbPrefixExtNat, he] at hchk
   | some p =>
     simp only [checkProbPrefixExtNat, he] at hchk
     rw [hins] at hsp
-    obtain ⟨q, hdec, hqEq, hdtsNil⟩ := decodeProbBytes?_of_splitIn0_prefix hsp hchk
+    obtain ⟨q, hdec, hqEq, _⟩ := decodeProbBytes?_of_splitIn0_prefix hsp hchk
     obtain ⟨hext, hlems⟩ := checkProbPrefixNat_of_decodeProbBytes? hdec hchk
-    have hdts : decodeDtTable? q.dtRaw = some #[] := by
-      have h1 := decodeProbBytes?_dtRaw hdec
-      rwa [hdtsNil] at h1
     rw [← hqEq] at hunsat
-    exact encode_sound he c hc (probExtends_unsatDt he hext hlems hdts hunsat)
+    obtain ⟨M, hMdt, hMas⟩ := encode_model he c hc hdt.encDtOk
+    exact probExtends_unsatDt_raw he hext hlems (decodeProbBytes?_dtRaw hdec) hunsat M hMdt hMas
 
 #assert_std3 splitIn0_eq_decodeProbBytes?
 #assert_std3 encode_tacticWf
+#assert_std3 probExtends_unsatDt_raw
 #assert_std3 probExtends_unsatDt
 #assert_std3 checkCoreExt_refute
 #assert_std3 checkCoreExt_refute_sized

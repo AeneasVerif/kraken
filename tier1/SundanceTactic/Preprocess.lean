@@ -20,6 +20,9 @@ when `sundance.preprocessNat` is `true` (the default), emitting zero new `CPC1` 
 * unary `f : Nat → Nat`, `f : Nat → Int`, and `P : Nat → Prop` applications lift to `Int → Int`
   function symbols (`@natLiftNatFn f`, `@natLiftIntFn f`, `@natLiftPred P`) with implicit heads so
   `Reify.reifyApp` registers zero `usort`s;
+* `ite`, non-dependent `dite` and `cond` have their condition and branches lifted (`cond (decide p)`
+  and `Nat`-valued `ite`/`dite` become an `Int` `ite` with instance `liftDec`); `max`/`min`
+  on `Int` lift their arguments. None of these is recorded as a UF call;
 * remaining `Nat` terms and `Nat`-domain propositions/terms become `@natAtom`, `@natPropAtom`, or
   `@natIntAtom` atoms (with deduplicated `0 ≤ @natAtom e`), keeping `Nat` out of `Goal.sorts`.
 -/
@@ -139,6 +142,46 @@ public theorem congr_imp {a₁ a₂ b₁ b₂ : Prop} (ha : a₁ = a₂) (hb : b
 public theorem hyp_cast {p p' : Prop} (h : p = p') (hp : p) : p' :=
   h ▸ hp
 
+universe u
+
+/-- A `Decidable` instance transported along a rewrite `c = c'` of an `if` condition. -/
+public def liftDec {c c' : Prop} (h : c = c') (i : Decidable c) : Decidable c' := h ▸ i
+
+public theorem lift_ite {α : Sort u} {c c' : Prop} {i : Decidable c} {a a' b b' : α}
+    (hc : c = c') (ha : a = a') (hb : b = b') :
+    @ite α c i a b = @ite α c' (liftDec hc i) a' b' := by
+  subst hc ha hb; rfl
+
+public theorem lift_dite {α : Sort u} {c c' : Prop} {i : Decidable c} {a a' b b' : α}
+    (hc : c = c') (ha : a = a') (hb : b = b') :
+    @dite α c i (fun _ => a) (fun _ => b) = @ite α c' (liftDec hc i) a' b' := by
+  subst hc ha hb; rfl
+
+public theorem lift_condDecide {α : Sort u} {p p' : Prop} {i : Decidable p} {a a' b b' : α}
+    (hp : p = p') (ha : a = a') (hb : b = b') :
+    cond (@decide p i) a b = @ite α p' (liftDec hp i) a' b' := by
+  subst hp ha hb; cases i <;> rfl
+
+public theorem lift_natIte {c c' : Prop} {i : Decidable c} {a b : Nat} {za zb : Int}
+    (hc : c = c') (ha : Int.ofNat a = za) (hb : Int.ofNat b = zb) :
+    Int.ofNat (@ite Nat c i a b) = @ite Int c' (liftDec hc i) za zb := by
+  subst hc ha hb; cases i <;> rfl
+
+public theorem lift_natCondDecide {p p' : Prop} {i : Decidable p} {a b : Nat} {za zb : Int}
+    (hp : p = p') (ha : Int.ofNat a = za) (hb : Int.ofNat b = zb) :
+    Int.ofNat (cond (@decide p i) a b) = @ite Int p' (liftDec hp i) za zb := by
+  subst hp ha hb; cases i <;> rfl
+
+public theorem lift_natCond {c : Bool} {a b : Nat} {za zb : Int}
+    (ha : Int.ofNat a = za) (hb : Int.ofNat b = zb) :
+    Int.ofNat (cond c a b) = cond c za zb := by
+  subst ha hb; cases c <;> rfl
+
+public theorem lift_natDite {c c' : Prop} {i : Decidable c} {a b : Nat} {za zb : Int}
+    (hc : c = c') (ha : Int.ofNat a = za) (hb : Int.ofNat b = zb) :
+    Int.ofNat (@dite Nat c i (fun _ => a) (fun _ => b)) = @ite Int c' (liftDec hc i) za zb := by
+  subst hc ha hb; cases i <;> rfl
+
 /-! ## MetaM `Nat → Int` preprocessor -/
 
 public meta section
@@ -175,6 +218,7 @@ structure PreprocessState where
   sideSeen : Std.HashSet Expr := {}
   sideHyps : Array (Expr × Expr) := #[]
   ufCalls : Array UfCall := #[]
+  otherCache : Std.HashMap Sym.ExprPtr (Option (Expr × Expr)) := {}
 
 abbrev PreprocessM := StateRefT PreprocessState Sym.SymM
 
@@ -406,6 +450,21 @@ partial def liftNatTermUncached (e : Expr) : PreprocessM (Expr × Expr) := do
       (mkAppN (mkConst ``natSub_spec) #[a, b, za, zb, pfa, pfb])
     addSideHyp (← mkIntLe intZeroE s) (mkApp (mkConst ``natAtom_nonneg) e)
     return (s, mkApp (mkConst ``natAtom_eq) e)
+  match_expr e with
+  | ite _ c inst a b => return ← liftNatIte ``lift_natIte c inst a b
+  | dite _ c inst t f =>
+    if let (.lam _ _ a _, .lam _ _ b _) := (t, f) then
+      if !a.hasLooseBVars && !b.hasLooseBVars then
+        return ← liftNatIte ``lift_natDite c inst a b
+  | cond _ bE a b =>
+    match_expr bE with
+    | Decidable.decide p inst => return ← liftNatIte ``lift_natCondDecide p inst a b
+    | _ =>
+      let (za, pfa) ← liftNatTerm a
+      let (zb, pfb) ← liftNatTerm b
+      return (mkApp4 (mkConst ``cond [Level.one]) Int.mkType bE za zb,
+        mkAppN (mkConst ``lift_natCond) #[bE, a, b, za, zb, pfa, pfb])
+  | _ => pure ()
   if let some (head, [d], [a]) ← maxExplicitApp? e isNat then
     if isNat d then
       let (za, pfa) ← liftNatTerm a
@@ -453,7 +512,14 @@ partial def liftIntTermUncached (e : Expr) : PreprocessM (Option (Expr × Expr))
       if let some (a', pfa) ← liftIntTerm a then
         return some (mkApp e.appFn! a', ← mkCongrArg e.appFn! pfa)
       return none
+  | Max.max α _ a b =>
+    if isInt α then
+      return ← liftBinCongr e.appFn!.appFn! a b (← liftIntTerm a) (← liftIntTerm b)
+  | Min.min α _ a b =>
+    if isInt α then
+      return ← liftBinCongr e.appFn!.appFn! a b (← liftIntTerm a) (← liftIntTerm b)
   | _ => pure ()
+  if let some r ← liftIteLike liftIntTerm e then return r
   if let some (head, doms, as) ← maxExplicitApp? e isInt then
     match doms, as with
     | [d], [a] =>
@@ -515,7 +581,7 @@ partial def liftPropUncached (e : Expr) : PreprocessM (Option (Expr × Expr)) :=
         return some (leConj, mkAppN (mkConst ``lift_intEq) #[a, a', b, b', pfa, pfb])
     if α.isProp then
       return ← liftBinCongr e.appFn!.appFn! a b (← liftProp a) (← liftProp b)
-    return none
+    return ← liftBinCongr e.appFn!.appFn! a b (← liftOtherTerm a) (← liftOtherTerm b)
   | LE.le α inst a b =>
     if isNat α && (← preInstOk inst) then
       let (za, pfa) ← liftNatTerm a
@@ -539,6 +605,7 @@ partial def liftPropUncached (e : Expr) : PreprocessM (Option (Expr × Expr)) :=
     let (zb, pfb) ← liftNatTerm b
     return some (← mkIntLt za zb, mkAppN (mkConst ``lift_natLt) #[a, b, za, zb, pfa, pfb])
   | _ => pure ()
+  if let some r ← liftIteLike liftProp e then return r
   if let .forallE nm d b bi := e then
     if !b.hasLooseBVars && (← Sym.inferType d).isProp then
       let cd? ← liftProp d
@@ -566,6 +633,51 @@ partial def liftPropUncached (e : Expr) : PreprocessM (Option (Expr × Expr)) :=
       return some (mkApp (mkConst ``natPropAtom) e, mkApp (mkConst ``natPropAtom_eq) e)
     return ← liftAppCongr head doms as
   return none
+
+/-- `Int.ofNat` of a `Nat`-valued `if c then a else b` (`lem` is `lift_natIte`/`lift_natDite`)
+as an `Int` `if` over the lifted condition and branches. -/
+partial def liftNatIte (lem : Name) (c inst a b : Expr) : PreprocessM (Expr × Expr) := do
+  let (c', pc) := (← liftProp c).getD (c, refl1 (mkSort Level.zero) c)
+  let (za, pfa) ← liftNatTerm a
+  let (zb, pfb) ← liftNatTerm b
+  let inst' := mkApp4 (mkConst ``liftDec) c c' pc inst
+  return (mkApp5 (mkConst ``ite [Level.one]) Int.mkType c' inst' za zb,
+    mkAppN (mkConst lem) #[c, c', inst, a, b, za, zb, pc, pfa, pfb])
+
+/-- Lift the condition and the branches (with `liftBr`) of `ite`, non-dependent `dite`, and
+`cond`; `none` if `e` has none of these heads, `some none` if nothing changed. The result is an
+`ite` (instance `liftDec`) or a `cond` with lifted branches; no UF call is recorded. -/
+partial def liftIteLike (liftBr : Expr → PreprocessM (Option (Expr × Expr))) (e : Expr) :
+    PreprocessM (Option (Option (Expr × Expr))) := do
+  let us := if e.getAppFn.isConst then e.getAppFn.constLevels! else []
+  let toIte (lem α c inst a b : Expr) : PreprocessM (Option (Expr × Expr)) := do
+    let (cc, ca, cb) := (← liftProp c, ← liftBr a, ← liftBr b)
+    if cc.isNone && ca.isNone && cb.isNone then return none
+    let (c', pc) := cc.getD (c, refl1 (mkSort Level.zero) c)
+    let (a', pa) := ca.getD (a, mkApp2 (mkConst ``Eq.refl us) α a)
+    let (b', pb) := cb.getD (b, mkApp2 (mkConst ``Eq.refl us) α b)
+    let inst' := mkApp4 (mkConst ``liftDec) c c' pc inst
+    return some (mkApp5 (mkConst ``ite us) α c' inst' a' b',
+      mkAppN lem #[α, c, c', inst, a, a', b, b', pc, pa, pb])
+  match_expr e with
+  | ite α c inst a b => return some (← toIte (mkConst ``lift_ite us) α c inst a b)
+  | dite α c inst t f =>
+    let (.lam _ _ a _, .lam _ _ b _) := (t, f) | return none
+    if a.hasLooseBVars || b.hasLooseBVars then return none
+    return some (← toIte (mkConst ``lift_dite us) α c inst a b)
+  | cond α bE x y =>
+    match_expr bE with
+    | Decidable.decide p inst => return some (← toIte (mkConst ``lift_condDecide us) α p inst x y)
+    | _ => return some (← liftBinCongr (mkApp2 (mkConst ``cond us) α bE) x y
+        (← liftBr x) (← liftBr y))
+  | _ => return none
+
+/-- Lift `Nat` inside `ite`/`dite`/`cond` terms of a sort other than `Nat`, `Int`, `Prop`. -/
+partial def liftOtherTerm (e : Expr) : PreprocessM (Option (Expr × Expr)) := do
+  if let some res := (← get).otherCache[(⟨e⟩ : Sym.ExprPtr)]? then return res
+  let res := (← liftIteLike liftOtherTerm e).join
+  modify fun st => { st with otherCache := st.otherCache.insert ⟨e⟩ res }
+  return res
 
 /-- Lift any `Int` or `Prop` arguments in `head a₁ … aₖ` (`!doms.any isNat`) by congruence. -/
 partial def liftAppCongr (head : Expr) (doms : List Expr) (as : List Expr) :
@@ -672,20 +784,21 @@ def hasQuantNatHyp (g : MVarId) : MetaM Bool := g.withContext do
 /-- Preprocess `Nat` arithmetic in `g` (when `sundance.preprocessNat` is enabled and no quantified
 hypothesis mentions `Nat`) and reify via `reifyHyps`, returning a `Reified` bundle valid in `g`'s
 local context. -/
-def reifyWithNatPreprocess (g : MVarId) : MetaM Reified := g.withContext do
+def reifyWithNatPreprocess (g : MVarId) (useDts : Bool := true) : MetaM Reified :=
+    g.withContext do
   unless sundance.preprocessNat.get (← getOptions) do
-    return ← reifyHyps g
+    return ← reifyHyps g useDts
   if ← hasQuantNatHyp g then
-    return ← reifyHyps g
+    return ← reifyHyps g useDts
   let some (hyps, origFVars) ← preprocessNatHyps g
-    | return ← reifyHyps g
+    | return ← reifyHyps g useDts
   let lctxHidden := origFVars.foldl (fun lc id => lc.setKind id .implDetail) (← getLCtx)
   let decls := hyps.mapIdx fun i (ty, _) => (Name.mkSimple s!"_snat{i}", ty)
   let proofs := hyps.map (·.2)
   withLCtx lctxHidden (← getLocalInstances) do
     withHypDecls decls fun hs => do
       let tmp ← mkFreshExprMVar (mkConst ``False)
-      let r ← reifyHyps tmp.mvarId!
+      let r ← reifyHyps tmp.mvarId! useDts
       return { r with pf := substRootProofs r.pf hs proofs }
 
 end

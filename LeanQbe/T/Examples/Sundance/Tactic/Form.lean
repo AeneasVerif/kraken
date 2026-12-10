@@ -22,10 +22,13 @@ local rewrite such as `Int.mul_comm a k`) and `hᵢ` are the hypotheses. The ker
 each shared node once, with `O(log n)` lookups (`Lean.RArray`), and never re-evaluates the
 denotation of a shared subterm.
 
-* `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`), and
-  fixed-width bitvectors `bv w` (`BitVec w`).
+* `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`),
+  fixed-width bitvectors `bv w` (`BitVec w`), and datatypes `dt j` (carrier `UTab` slot `j`,
+  declared in `Goal.dts`).
 * `Node`: the operations; `atom s` is an unconstrained node of sort `s`, `app f args` applies the
-  `f`-th function symbol (`Goal.funs`, `Ctx.funs`).
+  `f`-th function symbol (`Goal.funs`, `Ctx.funs`). `ite s c a b` holds when its value equals
+  `a` if `c` holds and `b` otherwise; stating this as two implications avoids fixing a
+  `Decidable` instance, so `ite_eq_left`/`ite_eq_right` prove it for any instance.
 * `Ctx`: carriers of the uninterpreted sorts (with inhabitants), values of the function symbols,
   and the node values. Lookups at the wrong sort or out of range return defaults, so everything
   is total.
@@ -46,6 +49,8 @@ inductive Srt where
   | int
   | usort (j : Nat)
   | bv (w : Nat)
+  /-- An algebraic datatype; its carrier is uninterpreted-sort slot `j` (see `Goal.dts`). -/
+  | dt (j : Nat)
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- Carrier of a sort, given carriers `U` of the uninterpreted sorts. -/
@@ -54,6 +59,7 @@ abbrev Srt.carrier (U : Nat → Type) : Srt → Type
   | .int => Int
   | .usort j => U j
   | .bv w => BitVec w
+  | .dt j => U j
 
 /-- Signature of a function symbol: argument sorts and result sort. -/
 structure FnSig where
@@ -146,6 +152,8 @@ inductive Node where
   | bvule (w a b : Nat)
   | bvslt (w a b : Nat)
   | bvsle (w a b : Nat)
+  /-- `if c then a else b` at sort `s` (`c` a `bool` node). -/
+  | ite (s : Srt) (c a b : Nat)
   /-- `∀ x₁ … xₙ, body` with `xᵢ` of sort `ss[i]` (a closed formula). `pos`/`neg`: whether the
   node may occur positively/negatively below the roots. They select which axioms the encoder
   emits and affect completeness only: soundness holds for every value. -/
@@ -153,6 +161,20 @@ inductive Node where
   /-- `∃ x₁ … xₙ, body` with `xᵢ` of sort `ss[i]` (a closed formula), with polarity hints as for
   `qall`. -/
   | qex (pos neg : Bool) (ss : List Srt) (body : QTerm)
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+/-- A datatype constructor: function symbol `fn` of the goal with argument sorts `args`, and one
+selector function symbol per argument. -/
+structure CtorSpec where
+  fn : Nat
+  args : List Srt
+  sels : List Nat
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+/-- A datatype declaration for the sort `.dt slot`. -/
+structure DtSpec where
+  slot : Nat
+  ctors : List CtorSpec
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- A reified goal: a hash-consed DAG of nodes and the asserted (root) nodes.
@@ -172,6 +194,8 @@ structure Goal where
   roots : List Nat
   /-- Declared `BitVec` widths (in sort-table order after uninterpreted sorts). -/
   bvWidths : List Nat := []
+  /-- Datatype declarations (constructors and selectors are function symbols of `funs`). -/
+  dts : List DtSpec := []
 
 /-- Carriers of the uninterpreted sorts, each with an inhabitant. -/
 abbrev UTab := List (Σ α : Type, α)
@@ -190,6 +214,7 @@ def Srt.dflt (tab : UTab) : (s : Srt) → s.carrier tab.U
   | .int => 0
   | .usort j => tab.dflt j
   | .bv w => 0#w
+  | .dt j => tab.dflt j
 
 /-- Default (constant) function of a signature. -/
 def FnSig.dfltFun (tab : UTab) : (args : List Srt) → (r : Srt) → FnSig.funCarrier tab.U args r
@@ -324,6 +349,8 @@ def Node.Holds (c : Ctx) (funs : List FnSig) (k : Nat) : Node → Prop
   | .bvule w a b => c.get k .bool = ((c.get a (.bv w)).ule (c.get b (.bv w)) = true)
   | .bvslt w a b => c.get k .bool = ((c.get a (.bv w)).slt (c.get b (.bv w)) = true)
   | .bvsle w a b => c.get k .bool = ((c.get a (.bv w)).sle (c.get b (.bv w)) = true)
+  | .ite s p a b =>
+    (c.get p .bool → c.get k s = c.get a s) ∧ (¬ c.get p .bool → c.get k s = c.get b s)
   | .qall _ _ ss b => c.get k .bool = c.sorts.qAll ss (fun env => b.eval c funs env .bool) []
   | .qex _ _ ss b => c.get k .bool = c.sorts.qEx ss (fun env => b.eval c funs env .bool) []
 

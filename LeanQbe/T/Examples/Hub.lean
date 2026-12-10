@@ -1699,6 +1699,8 @@ public import LeanQbe.T.Examples.Sundance.Src.NopCombine
 public import LeanQbe.T.Examples.Sundance.Src.NopCombineBase
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
+public import LeanQbe.T.Examples.Sundance.Tactic.Datatype
+public import LeanQbe.T.Examples.Sundance.Tactic.DatatypeSound
 public import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
 public import LeanQbe.T.Examples.Sundance.Tactic.Extends

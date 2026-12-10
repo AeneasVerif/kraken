@@ -11,7 +11,7 @@ import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
 
 1. Layout of `encode` on hand-built goals, by `decide +kernel`: propositional atoms, uninterpreted
    functions and sorts (symbol table, pool), `mulLit` literal nodes (node ids shifted by the
-   number of `mulLit` nodes), and integer literals.
+   number of `mulLit` nodes), integer literals, and pooled `ite` nodes.
 2. `encode` rejects goals that break the conventions of `Goal`.
 2b. Quantifier nodes: assertion, node, symbol and bound-variable counts for `∀`, nested `∀∃`, a
    usort binder and all four polarity flag combinations, and rejected quantifier nodes.
@@ -104,6 +104,58 @@ theorem liaLit_nodes :
     (encode liaLit).map (fun p => (p.nodes[3]?, p.nodes[5]?)) =
       some (some (mkNodeRec .intNeg .literal 0 1 .int),
         some (mkNodeRec .intPos .literal 1 0 .int)) := by
+  decide +kernel
+
+/-- `ite c x y = x` at `Int`: one pooled `ite` node with pool segment `[c, x, y]`. -/
+def intIte : Goal :=
+  mkGoal [] [.atom .bool, .atom .int, .atom .int, .ite .int 2 3 4, .eq .int 5 3]
+    [.bool, .int, .int, .int, .bool] [6]
+
+theorem intIte_shape : shape intIte = some ⟨3, 3, 7, [2, 3, 4], [], [6]⟩ := by decide +kernel
+
+theorem intIte_node :
+    (encode intIte).map (·.nodes[5]?) = some (some (mkNodeRec .ite .pooled 0 3 .int)) := by
+  decide +kernel
+
+/-- `ite c x y = x` at `BitVec 8`. -/
+def bvIte : Goal :=
+  { mkGoal [] [.atom .bool, .atom (.bv 8), .atom (.bv 8), .ite (.bv 8) 2 3 4, .eq (.bv 8) 5 3]
+      [.bool, .bv 8, .bv 8, .bv 8, .bool] [6] with bvWidths := [8] }
+
+theorem bvIte_shape : shape bvIte = some ⟨4, 3, 7, [2, 3, 4], [], [6]⟩ := by decide +kernel
+
+theorem bvIte_node :
+    (encode bvIte).map (·.nodes[5]?) =
+      some (some (mkNodeRec .ite .pooled 0 3 (.bv 8) 0 [8])) := by
+  decide +kernel
+
+/-- `ite c p q` at `Prop`. -/
+def boolIte : Goal :=
+  mkGoal [] [.atom .bool, .atom .bool, .atom .bool, .ite .bool 2 3 4]
+    [.bool, .bool, .bool, .bool] [5]
+
+theorem boolIte_shape : shape boolIte = some ⟨3, 3, 6, [2, 3, 4], [], [5]⟩ := by decide +kernel
+
+theorem boolIte_node :
+    (encode boolIte).map (·.nodes[5]?) = some (some (mkNodeRec .ite .pooled 0 3 .bool)) := by
+  decide +kernel
+
+/-- `ite` whose condition is not a `bool` node is rejected. -/
+theorem rejects_ite_cond_sort :
+    encode (mkGoal [] [.atom .bool, .atom .int, .atom .int, .ite .int 3 3 4, .eq .int 5 3]
+      [.bool, .int, .int, .int, .bool] [6]) = none := by
+  decide +kernel
+
+/-- `ite` whose sort hint differs from its sort is rejected. -/
+theorem rejects_ite_node_sort :
+    encode (mkGoal [] [.atom .bool, .atom .int, .atom .int, .ite .int 2 3 4, .eq .int 5 3]
+      [.bool, .int, .int, .bool, .bool] [6]) = none := by
+  decide +kernel
+
+/-- `ite` whose branch has the wrong sort is rejected. -/
+theorem rejects_ite_branch_sort :
+    encode (mkGoal [] [.atom .bool, .atom .int, .atom .bool, .ite .int 2 3 4, .eq .int 5 3]
+      [.bool, .int, .bool, .int, .bool] [6]) = none := by
   decide +kernel
 
 /-! ## 2. Rejected goals -/
