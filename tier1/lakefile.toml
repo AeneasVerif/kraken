@@ -38,6 +38,10 @@ path = "../native"
 name = "leanqbe_attest"
 path = "../attest"
 
+[[require]]
+name = "tier1_numopt_gpu"
+path = "Tier1/Gpu/c"
+
 [[lean_lib]]
 name = "Tier1PostKit"
 roots = ["Tier1.PostKit"]
@@ -66,6 +70,23 @@ roots = [
 [[lean_lib]]
 name = "Tier1HostNumOptX64"
 roots = ["Tier1.Host.NumOptX64"]
+
+# Optional zero-TCB Vulkan GPU Stage-1 proposal backend (`dlopen("libvulkan.so.1")`, zero SDK dep).
+[[lean_lib]]
+name = "Tier1GpuNumOpt"
+roots = ["Tier1.Gpu.NumOptGpu"]
+precompileModules = true
+moreLinkLibs = ["tier1_numopt_gpu/libnumopt_gpu:dynlib"]
+moreLinkArgs = ["-ldl", "-lm"]
+
+[[lean_lib]]
+name = "NativeNumOptGpu"
+roots = ["Examples.NativeNumOptGpu"]
+
+[[lean_exe]]
+name = "native_numopt_gpu"
+root = "Examples.NativeNumOptGpu"
+moreLinkArgs = ["-ldl", "-lm"]
 
 [[lean_lib]]
 name = "Tier1HostOracleArm64"
