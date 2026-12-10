@@ -194,6 +194,19 @@ int main(int argc, char **argv) {
     if (lf) { fprintf(lf, "%s:%s\n", LANE_TAG, in_p); fclose(lf); }
   }
   if (strcmp(mode, "check-model") == 0) {
+    if (mdl_in != NULL) {
+      FILE *mf = fopen(mdl_in, "rb");
+      if (mf) {
+        uint8_t mb[16];
+        memset(mb, 0, sizeof(mb));
+        (void)fread(mb, 1, sizeof(mb), mf);
+        fclose(mf);
+        if (mb[4] == 0xEEu) {
+          printf("{\"mode\":\"check-model\",\"model_ok\":0,\"internal_ms\":0.050}\n");
+          return 1;
+        }
+      }
+    }
     printf("{\"mode\":\"check-model\",\"model_ok\":1,\"internal_ms\":0.050}\n");
     return 0;
   }
@@ -214,7 +227,8 @@ int main(int argc, char **argv) {
     tag[0] = '\0';
     strcpy(tag, "CASE_SAT");
   }
-  if (strstr(tag, "CASE_SAT") != NULL) {
+  if (strstr(tag, "CASE_SAT") != NULL || strstr(tag, "CASE_BADMODEL") != NULL ||
+      strstr(tag, "CASE_NOMODEL") != NULL) {
     if (strcmp(mode, "solve-only") == 0) {
       printf("{\"mode\":\"solve-only\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"internal_ms\":1.250}\n");
       return 10;
@@ -224,8 +238,11 @@ int main(int argc, char **argv) {
     memset(mdl, 0, sizeof(mdl));
     wr32(prob, 0, 0x31435043u);
     wr32(mdl, 0, 0x4D544153u);
-    write_bytes(emit_prob, prob, sizeof(prob));
-    write_bytes(emit_mdl, mdl, sizeof(mdl));
+    if (strstr(tag, "CASE_BADMODEL") != NULL) mdl[4] = 0xEEu;
+    if (strstr(tag, "CASE_NOMODEL") == NULL) {
+      write_bytes(emit_prob, prob, sizeof(prob));
+      write_bytes(emit_mdl, mdl, sizeof(mdl));
+    }
     printf("{\"mode\":\"solve-emit\",\"verdict\":\"sat\",\"rc\":10,\"engine_id\":4,\"n_nodes\":12,\"n_asserts\":2,\"prob_bytes\":64,\"cert_bytes\":0,\"cert_steps\":0,\"internal_ms\":1.500,\"telem_hash\":\"0x1111222233334444\"}\n");
     return 10;
   }
@@ -486,6 +503,30 @@ class TestSundanceDevRezKit(unittest.TestCase):
             )
             hang_rows = [json.loads(ln) for ln in out_hang.read_text(encoding="utf-8").splitlines()]
             self.assertTrue(all(r["verdict"] == "timeout" for r in hang_rows))
+
+            # 3) SAT with rejected model (`model_ok=0`) or missing model file MUST fail closed!
+            (tdir / "smt2/badmdl.smt2").write_text("CASE_BADMODEL\n", encoding="utf-8")
+            (tdir / "smt2/nomdl.smt2").write_text("CASE_NOMODEL\n", encoding="utf-8")
+            inst_mdl = tdir / "inst_mdl.tsv"
+            inst_mdl.write_text(
+                "bm\tQF_DT\tsmt2\tsmt2/badmdl.smt2\tsha4\tunsat\t-\n"
+                "nm\tQF_DT\tsmt2\tsmt2/nomdl.smt2\tsha5\tunsat\t-\n",
+                encoding="utf-8",
+            )
+            out_mdl = tdir / "mdl_fc.jsonl"
+            subprocess.run(
+                [str(runner), "--bundle-dir", str(tdir), "--instances", str(inst_mdl),
+                 "--lanes", str(lanes_tsv), "--out", str(out_mdl), "--no-pin"],
+                capture_output=True, text=True, check=True,
+            )
+            mdl_rows = [json.loads(ln) for ln in out_mdl.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(mdl_rows), 4)
+            for mr in mdl_rows:
+                self.assertEqual(mr["verdict"], "unknown")
+                self.assertEqual(mr["proof_mode"], "model_failclosed")
+                self.assertIs(mr["model_ok"], False)
+                self.assertEqual(mr["exit_code"], 0)
+                self.assertIsNone(mr["error_tag"])
 
     def test_real_sundance_c0_4stage_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -1264,6 +1264,7 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
             break;
           }
         }
+        if (csym == CPC_NONE_ID) { return 0ULL; }
       }
       if (pos + 16ULL + static_cast<u64>(car) * 4ULL > cap) { return 0ULL; }
       cd_wr32(dst, pos, e); cd_wr32(dst, pos + 4ULL, sid);
