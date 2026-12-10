@@ -288,6 +288,7 @@ public import LeanQbe.T.Logic.FrameCalc.Registry
 public import LeanQbe.T.Logic.FrameCalc.Repack
 public import LeanQbe.T.Logic.FrameCalc.Rules
 public import LeanQbe.T.Logic.FrameCalc.Session
+public import LeanQbe.T.Logic.FrameCalc.SessionTactics
 public import LeanQbe.T.Logic.FrameCalc.Std
 public import LeanQbe.T.Logic.FrameCalc.Std.Addr
 public import LeanQbe.T.Logic.FrameCalc.Std.AddrCanon
@@ -314,8 +315,17 @@ public import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics
 public import LeanQbe.T.Logic.FrameCalcExt.StateLens
+public import LeanQbe.T.Logic.FrameCalcExt.StateLensLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.StateLensSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.StateLensTactics
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+public import LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.SubExprTactics
 public import LeanQbe.T.Logic.LimbGrind
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas

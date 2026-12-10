@@ -759,6 +759,7 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.FastPropLemmas",
   "LeanQbe.T.Logic.FrameCalc.FastPropBv",
   "LeanQbe.T.Logic.FrameCalc.FastProp",
+  "LeanQbe.T.Logic.FrameCalc.SessionTactics",
   "LeanQbe.T.Logic.FrameCalc.Session",
   "LeanQbe.T.Logic.FrameCalc.Heap",
   "LeanQbe.T.Logic.FrameCalc.Match",
@@ -856,9 +857,43 @@ globs = ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"]
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoopSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcExtLoop"
 roots = []
 globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprLemmas"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas"]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExprSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax"]
 precompileLibrary = true
 
 [[lean_lib]]
@@ -875,7 +910,13 @@ roots = []
 globs = []
 needs = [
   "LeanQbeFrameCalcExtListSimp",
+  "LeanQbeFrameCalcExtLoopLemmas",
+  "LeanQbeFrameCalcExtLoopTactics",
+  "LeanQbeFrameCalcExtLoopSyntax",
   "LeanQbeFrameCalcExtLoop",
+  "LeanQbeFrameCalcExtSubExprLemmas",
+  "LeanQbeFrameCalcExtSubExprTactics",
+  "LeanQbeFrameCalcExtSubExprSyntax",
   "LeanQbeFrameCalcExtSubExpr",
 ]
 defaultFacets = ["extraDep"]
