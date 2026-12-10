@@ -1701,6 +1701,7 @@ public import LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode
 public import LeanQbe.T.Examples.Sundance.Tactic.Form
 public import LeanQbe.T.Examples.Sundance.Tactic.Refute
 public import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
+public import LeanQbe.T.Examples.Sundance.Tactic.RefuteWireBridge
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg

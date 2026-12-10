@@ -22,7 +22,8 @@ local rewrite such as `Int.mul_comm a k`) and `hᵢ` are the hypotheses. The ker
 each shared node once, with `O(log n)` lookups (`Lean.RArray`), and never re-evaluates the
 denotation of a shared subterm.
 
-* `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`).
+* `Srt`: `bool` (denoting `Prop`), `int` (`Int`), uninterpreted sorts `usort j` (`UTab`), and
+  fixed-width bitvectors `bv w` (`BitVec w`).
 * `Node`: the operations; `atom s` is an unconstrained node of sort `s`, `app f args` applies the
   `f`-th function symbol (`Goal.funs`, `Ctx.funs`).
 * `Ctx`: carriers of the uninterpreted sorts (with inhabitants), values of the function symbols,
@@ -44,6 +45,7 @@ inductive Srt where
   | bool
   | int
   | usort (j : Nat)
+  | bv (w : Nat)
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- Carrier of a sort, given carriers `U` of the uninterpreted sorts. -/
@@ -51,6 +53,7 @@ abbrev Srt.carrier (U : Nat → Type) : Srt → Type
   | .bool => Prop
   | .int => Int
   | .usort j => U j
+  | .bv w => BitVec w
 
 /-- Signature of a function symbol: argument sorts and result sort. -/
 structure FnSig where
@@ -90,6 +93,28 @@ inductive Node where
   | mulLit (k : Int) (a : Nat)
   | le (a b : Nat)
   | lt (a b : Nat)
+  | bvLit (w val : Nat)
+  | bvnot (w a : Nat)
+  | bvneg (w a : Nat)
+  | bvand (w a b : Nat)
+  | bvor (w a b : Nat)
+  | bvxor (w a b : Nat)
+  | bvadd (w a b : Nat)
+  | bvsub (w a b : Nat)
+  | bvmul (w a b : Nat)
+  | bvudiv (w a b : Nat)
+  | bvurem (w a b : Nat)
+  | bvsdiv (w a b : Nat)
+  | bvsrem (w a b : Nat)
+  | bvsmod (w a b : Nat)
+  | bvshl (w a b : Nat)
+  | bvlshr (w a b : Nat)
+  | bvashr (w a b : Nat)
+  | bvconcat (w₁ w₂ a b : Nat)
+  | bvult (w a b : Nat)
+  | bvule (w a b : Nat)
+  | bvslt (w a b : Nat)
+  | bvsle (w a b : Nat)
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- A reified goal: a hash-consed DAG of nodes and the asserted (root) nodes.
@@ -107,6 +132,8 @@ structure Goal where
   srts : Lean.RArray Srt
   /-- Asserted nodes (the reified hypotheses). -/
   roots : List Nat
+  /-- Declared `BitVec` widths (in sort-table order after uninterpreted sorts). -/
+  bvWidths : List Nat := []
 
 /-- Carriers of the uninterpreted sorts, each with an inhabitant. -/
 abbrev UTab := List (Σ α : Type, α)
@@ -124,6 +151,7 @@ def Srt.dflt (tab : UTab) : (s : Srt) → s.carrier tab.U
   | .bool => False
   | .int => 0
   | .usort j => tab.dflt j
+  | .bv w => 0#w
 
 /-- Default (constant) function of a signature. -/
 def FnSig.dfltFun (tab : UTab) : (args : List Srt) → (r : Srt) → FnSig.funCarrier tab.U args r
@@ -179,6 +207,28 @@ def Node.Holds (c : Ctx) (funs : List FnSig) (k : Nat) : Node → Prop
   | .mulLit z a => c.get k .int = z * c.get a .int
   | .le a b => c.get k .bool = (c.get a .int ≤ c.get b .int)
   | .lt a b => c.get k .bool = (c.get a .int < c.get b .int)
+  | .bvLit w val => c.get k (.bv w) = BitVec.ofNat w val
+  | .bvnot w a => c.get k (.bv w) = ~~~ c.get a (.bv w)
+  | .bvneg w a => c.get k (.bv w) = - c.get a (.bv w)
+  | .bvand w a b => c.get k (.bv w) = (c.get a (.bv w) &&& c.get b (.bv w))
+  | .bvor w a b => c.get k (.bv w) = (c.get a (.bv w) ||| c.get b (.bv w))
+  | .bvxor w a b => c.get k (.bv w) = (c.get a (.bv w) ^^^ c.get b (.bv w))
+  | .bvadd w a b => c.get k (.bv w) = c.get a (.bv w) + c.get b (.bv w)
+  | .bvsub w a b => c.get k (.bv w) = c.get a (.bv w) - c.get b (.bv w)
+  | .bvmul w a b => c.get k (.bv w) = c.get a (.bv w) * c.get b (.bv w)
+  | .bvudiv w a b => c.get k (.bv w) = BitVec.smtUDiv (c.get a (.bv w)) (c.get b (.bv w))
+  | .bvurem w a b => c.get k (.bv w) = BitVec.umod (c.get a (.bv w)) (c.get b (.bv w))
+  | .bvsdiv w a b => c.get k (.bv w) = BitVec.smtSDiv (c.get a (.bv w)) (c.get b (.bv w))
+  | .bvsrem w a b => c.get k (.bv w) = BitVec.srem (c.get a (.bv w)) (c.get b (.bv w))
+  | .bvsmod w a b => c.get k (.bv w) = BitVec.smod (c.get a (.bv w)) (c.get b (.bv w))
+  | .bvshl w a b => c.get k (.bv w) = (c.get a (.bv w) <<< (c.get b (.bv w)).toNat)
+  | .bvlshr w a b => c.get k (.bv w) = (c.get a (.bv w) >>> (c.get b (.bv w)).toNat)
+  | .bvashr w a b => c.get k (.bv w) = (c.get a (.bv w)).sshiftRight (c.get b (.bv w)).toNat
+  | .bvconcat w₁ w₂ a b => c.get k (.bv (w₁ + w₂)) = c.get a (.bv w₁) ++ c.get b (.bv w₂)
+  | .bvult w a b => c.get k .bool = ((c.get a (.bv w)).ult (c.get b (.bv w)) = true)
+  | .bvule w a b => c.get k .bool = ((c.get a (.bv w)).ule (c.get b (.bv w)) = true)
+  | .bvslt w a b => c.get k .bool = ((c.get a (.bv w)).slt (c.get b (.bv w)) = true)
+  | .bvsle w a b => c.get k .bool = ((c.get a (.bv w)).sle (c.get b (.bv w)) = true)
 
 /-- Nodes `k, k+1, …` (the list `ns`) are all consistent, as a right-nested conjunction. -/
 def NodesHold (c : Ctx) (funs : List FnSig) : Nat → List Node → Prop

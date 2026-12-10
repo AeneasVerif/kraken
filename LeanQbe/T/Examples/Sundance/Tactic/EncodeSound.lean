@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public import LeanQbe.T.Examples.Sundance.Spec.SmtExt
 import LeanQbe.T.Examples.Cpc.Wire.FormatLemmas
+import Init.Data.BitVec.Lemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Soundness of the goal encoder (`Sundance/Tactic/EncodeSound.lean`)
@@ -38,6 +41,7 @@ def Srt.toSmt : Srt → SmtSort
   | .bool => .bool
   | .int => .int
   | .usort j => .usort j
+  | .bv w => .bv w
 
 /-- The SMT signature of a goal signature. -/
 def FnSig.toFunSig (sig : FnSig) : FunSig :=
@@ -48,12 +52,14 @@ def Srt.up {R : Type} {U D : Nat → Type} : (s : Srt) → s.carrier U → Value
   | .bool, x => x
   | .int, x => x
   | .usort _, x => x
+  | .bv _, x => x
 
 /-- An SMT value as a goal value (the identity). -/
 def Srt.down {R : Type} {U D : Nat → Type} : (s : Srt) → Value R U D s.toSmt → s.carrier U
   | .bool, x => x
   | .int, x => x
   | .usort _, x => x
+  | .bv _, x => x
 
 /-- A goal function as an SMT function value. -/
 def FnSig.up {R : Type} {U D : Nat → Type} :
@@ -96,24 +102,108 @@ theorem FnSig.apply_up {R : Type} {D : Nat → Type} (c : Ctx) {r : Srt} :
 theorem toNat_ofNat32 {n : Nat} (h : n < 2 ^ 32) : (UInt32.ofNat n).toNat = n :=
   UInt32.toNat_ofNat_of_lt' h
 
-/-- `s` resolves once `nU` uninterpreted sorts are declared. -/
-theorem resolveSort_mkSorts {nU : Nat} {s : Srt} (hs : s.need ≤ nU) (hn : nU < sizeBound) :
-    resolveSort (mkSorts nU) s.sid = some s.toSmt := by
+theorem bvIdx?_some {w : Nat} :
+    ∀ {bvs : List Nat} {i : Nat}, bvIdx? w bvs = some i → bvs[i]? = some w
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    unfold bvIdx? at h
+    split at h
+    · rename_i heq; cases h; simp [heq]
+    · obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp h
+      simpa using bvIdx?_some hj
+
+theorem mkBvSorts_length :
+    ∀ (base : Nat) (bvs : List Nat), (mkBvSorts base bvs).length = bvs.length
+  | _, [] => rfl
+  | base, _ :: ws => by simp [mkBvSorts, mkBvSorts_length (base + 1) ws]
+
+theorem mkBvSorts_getElem? :
+    ∀ (base : Nat) (bvs : List Nat) (i : Nat),
+      (mkBvSorts base bvs)[i]? =
+        (bvs[i]?).map fun w => (⟨UInt32.ofNat (base + i), .bv, UInt32.ofNat w, 0⟩ : SortRec)
+  | _, [], _ => by simp [mkBvSorts]
+  | base, _ :: _, 0 => by simp [mkBvSorts]
+  | base, _ :: ws, i + 1 => by
+    simp only [mkBvSorts, List.getElem?_cons_succ, mkBvSorts_getElem? (base + 1) ws i]
+    rw [show base + 1 + i = base + (i + 1) by omega]
+
+/-- `s` is declared in `(nU, bvs)`. -/
+def Srt.DeclOk (nU : Nat) (bvs : List Nat) (s : Srt) : Prop :=
+  s.need ≤ nU ∧ s.bvOk bvs = true
+
+/-- All sorts of `sig` are declared in `(nU, bvs)`. -/
+def FnSig.DeclOk (nU : Nat) (bvs : List Nat) (sig : FnSig) : Prop :=
+  sig.need ≤ nU ∧ sig.bvOk bvs = true
+
+/-- `(nU, bvs)` forms a bounded, valid `BitVec`-width sort table. -/
+def BvTabOk (nU : Nat) (bvs : List Nat) : Prop :=
+  nU + 3 + bvs.length < sizeBound ∧ ∀ w ∈ bvs, 0 < w ∧ w < maxBvWidth
+
+/-- `s` resolves once `nU` uninterpreted sorts and `bvs` bitvector widths are declared. -/
+theorem resolveSort_mkSorts {nU : Nat} {bvs : List Nat} {s : Srt}
+    (hs : Srt.DeclOk nU bvs s) (ht : BvTabOk nU bvs) :
+    resolveSort (mkSorts nU bvs) (s.sid nU bvs) = some s.toSmt := by
   cases s with
-  | bool => unfold resolveSort; simp [mkSorts, Srt.sid, Srt.toSmt]
-  | int => unfold resolveSort; simp [mkSorts, Srt.sid, Srt.toSmt]
+  | bool =>
+    unfold resolveSort
+    rw [mkSorts, Array.getElem?_append_left (by simp [Srt.sid]),
+      Array.getElem?_append_left (by simp [Srt.sid])]
+    simp [Srt.sid, Srt.toSmt]
+  | int =>
+    unfold resolveSort
+    rw [mkSorts, Array.getElem?_append_left (by simp [Srt.sid]),
+      Array.getElem?_append_left (by simp [Srt.sid])]
+    simp [Srt.sid, Srt.toSmt]
   | usort j =>
-    simp only [Srt.need] at hs
-    have hj : (mkSorts nU)[j + 3]? =
+    have hneed := hs.1
+    simp only [Srt.need] at hneed
+    have hj : (mkSorts nU bvs)[j + 3]? =
         some ⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ := by
-      simp [mkSorts, List.getElem?_range (show j < nU by omega)]
+      rw [mkSorts, Array.getElem?_append_left (by simp; omega),
+        Array.getElem?_append_right (by simp)]
+      simp [List.getElem?_range (show j < nU by omega)]
     unfold resolveSort
     simp only [Srt.sid, hj, Srt.toSmt]
-    rw [toNat_ofNat32 (by unfold sizeBound at hn; omega)]
+    rw [toNat_ofNat32 (by have := ht.1; unfold sizeBound at this; omega)]
+  | bv w =>
+    have hbv := hs.2
+    simp only [Srt.bvOk, Option.isSome_iff_exists] at hbv
+    obtain ⟨i, hi⟩ := hbv
+    have hbi := bvIdx?_some hi
+    have hiLt : i < bvs.length := (List.getElem?_eq_some_iff.mp hbi).1
+    obtain ⟨hwPos, hwMax⟩ := ht.2 w (List.mem_of_getElem? hbi)
+    have hw32 : w < 2 ^ 32 := by unfold maxBvWidth at hwMax; omega
+    have hget : (mkSorts nU bvs)[nU + 3 + i]? =
+        some ⟨UInt32.ofNat (nU + 3 + i), .bv, UInt32.ofNat w, 0⟩ := by
+      let pre : Array SortRec :=
+        #[⟨0, .bool, 0, 0⟩, ⟨1, .int, 0, 0⟩, ⟨2, .real, 0, 0⟩] ++
+          ((List.range nU).map fun j =>
+            (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).toArray
+      have hpreSz : pre.size = 3 + nU := by
+        simp only [pre, Array.size_append, List.size_toArray, List.length_map, List.length_range]
+        rfl
+      change (pre ++ (mkBvSorts (nU + 3) bvs).toArray)[nU + 3 + i]? = _
+      rw [Array.getElem?_append_right (by rw [hpreSz]; omega)]
+      simp [hpreSz, show nU + 3 + i - (3 + nU) = i by omega, mkBvSorts_getElem?, hbi]
+    unfold resolveSort
+    simp only [Srt.sid, hi, Option.getD_some, hget, Srt.toSmt, toNat_ofNat32 hw32, hwPos,
+      ↓reduceIte]
 
-theorem Srt.sid_lt {s : Srt} {nU : Nat} (hs : s.need ≤ nU) (hn : nU < sizeBound) :
-    s.sid < 2 ^ 32 := by
-  unfold sizeBound at hn; cases s <;> simp only [Srt.sid, Srt.need] at hs ⊢ <;> omega
+theorem Srt.sid_lt_size {s : Srt} {nU : Nat} {bvs : List Nat} (hs : Srt.DeclOk nU bvs s) :
+    s.sid nU bvs < nU + 3 + bvs.length := by
+  cases s with
+  | bool | int => simp only [Srt.sid]; omega
+  | usort j => have := hs.1; simp only [Srt.sid, Srt.need] at this ⊢; omega
+  | bv w =>
+    have hbv := hs.2
+    simp only [Srt.bvOk, Option.isSome_iff_exists] at hbv
+    obtain ⟨i, hi⟩ := hbv
+    have hiLt : i < bvs.length := (List.getElem?_eq_some_iff.mp (bvIdx?_some hi)).1
+    simp only [Srt.sid, hi, Option.getD_some]; omega
+
+theorem Srt.sid_lt {s : Srt} {nU : Nat} {bvs : List Nat} (hs : Srt.DeclOk nU bvs s)
+    (ht : BvTabOk nU bvs) : s.sid nU bvs < 2 ^ 32 := by
+  have := Srt.sid_lt_size hs; have := ht.1; unfold sizeBound at this; omega
 
 theorem need_foldr_ge {s : Srt} :
     ∀ {l : List Srt} (r : Nat), s ∈ l → s.need ≤ l.foldr (fun s n => max s.need n) r
@@ -129,6 +219,18 @@ theorem FnSig.need_ret (sig : FnSig) : sig.ret.need ≤ sig.need :=
 
 theorem FnSig.need_arg {sig : FnSig} {s : Srt} (hs : s ∈ sig.args) : s.need ≤ sig.need :=
   need_foldr_ge _ hs
+
+theorem FnSig.declOk_ret {nU : Nat} {bvs : List Nat} {sig : FnSig}
+    (h : FnSig.DeclOk nU bvs sig) : Srt.DeclOk nU bvs sig.ret := by
+  obtain ⟨h1, h2⟩ := h
+  simp only [FnSig.bvOk, Bool.and_eq_true] at h2
+  exact ⟨Nat.le_trans (FnSig.need_ret _) h1, h2.1⟩
+
+theorem FnSig.declOk_arg {nU : Nat} {bvs : List Nat} {sig : FnSig} {s : Srt}
+    (h : FnSig.DeclOk nU bvs sig) (hs : s ∈ sig.args) : Srt.DeclOk nU bvs s := by
+  obtain ⟨h1, h2⟩ := h
+  simp only [FnSig.bvOk, Bool.and_eq_true, List.all_eq_true] at h2
+  exact ⟨Nat.le_trans (FnSig.need_arg hs) h1, h2.2 s hs⟩
 
 /-! ## Pool segments, state extension, and invariants -/
 
@@ -213,35 +315,39 @@ structure EncState.Le (st st' : EncState) : Prop where
   pool : st.pool.toList <+: st'.pool.toList
   lits : st.lits.toList <+: st'.lits.toList
   nU : st.nU = st'.nU
+  bvs : st.bvs = st'.bvs
 
 theorem EncState.Le.refl (st : EncState) : st.Le st :=
-  ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, rfl⟩
+  ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, rfl, rfl⟩
 
 theorem EncState.Le.trans {a b c : EncState} (h₁ : a.Le b) (h₂ : b.Le c) : a.Le c :=
   ⟨h₁.syms.trans h₂.syms, h₁.nodes.trans h₂.nodes, h₁.pool.trans h₂.pool,
-    h₁.lits.trans h₂.lits, h₁.nU.trans h₂.nU⟩
+    h₁.lits.trans h₂.lits, h₁.nU.trans h₂.nU, h₁.bvs.trans h₂.bvs⟩
 
-/-- Final states: all ids fit in a `u32`. -/
+/-- Final states: all ids fit in a `u32` and all declared `BitVec` widths are valid. -/
 structure EncState.Small (F : EncState) : Prop where
   nodes : F.nodes.size < sizeBound
   pool : F.pool.size < sizeBound
   lits : F.lits.size < sizeBound
   syms : F.syms.size < sizeBound
-  nU : F.nU < sizeBound
+  tab : BvTabOk F.nU F.bvs
 
 /-- Entry `e` is symbol `m`: its record matches its signature, whose argument sorts are in the
 pool and whose sorts are declared. -/
 def SymOk (st : EncState) (m : Nat) (e : SymEntry) : Prop :=
-  e.sig.need ≤ st.nU ∧ ∃ off,
+  FnSig.DeclOk st.nU st.bvs e.sig ∧ ∃ off,
     e.symRec =
       { self := UInt32.ofNat m, kind := .funSym,
-        arity := UInt32.ofNat e.sig.args.length, retSort := UInt32.ofNat e.sig.ret.sid,
+        arity := UInt32.ofNat e.sig.args.length,
+        retSort := UInt32.ofNat (e.sig.ret.sid st.nU st.bvs),
         argPoolOff := UInt32.ofNat off } ∧
-    Seg st.pool off (e.sig.args.map fun s => UInt32.ofNat s.sid)
+    Seg st.pool off (e.sig.args.map fun s => UInt32.ofNat (s.sid st.nU st.bvs))
 
 theorem SymOk.mono {st st' : EncState} {m : Nat} {e : SymEntry} (h : st.Le st')
-    (he : SymOk st m e) : SymOk st' m e :=
-  ⟨h.nU ▸ he.1, he.2.imp fun _ ⟨h1, h2⟩ => ⟨h1, Seg.mono h.pool h2⟩⟩
+    (he : SymOk st m e) : SymOk st' m e := by
+  obtain ⟨hdecl, off, hrec, hseg⟩ := he
+  rw [h.nU, h.bvs] at hdecl hrec hseg
+  exact ⟨hdecl, off, hrec, Seg.mono h.pool hseg⟩
 
 theorem EncState.size_syms (st : EncState) : st.syms.size = st.symsR.length := by
   simp [EncState.syms]
@@ -269,49 +375,51 @@ structure EncState.Inv (st : EncState) : Prop where
   poolB : st.nPool < sizeBound
   litsB : st.nLits < sizeBound
 
-theorem EncState.Inv.small {F : EncState} (hi : F.Inv) (hn : F.nU < sizeBound) : F.Small :=
+theorem EncState.Inv.small {F : EncState} (hi : F.Inv) (ht : BvTabOk F.nU F.bvs) : F.Small :=
   ⟨by rw [F.size_nodes, ← hi.nNodes]; exact hi.nodesB,
     by rw [F.size_pool, ← hi.nPool]; exact hi.poolB,
     by rw [F.size_lits, ← hi.nLits]; exact hi.litsB,
     by rw [F.size_syms, ← hi.nSyms]; exact hi.symsB,
-    hn⟩
+    ht⟩
 
 /-- Sorts of the arguments `args` resolve from their pool segment. -/
-theorem resolveSortList_seg {nU : Nat} (hn : nU < sizeBound) (pool : Array UInt32) :
-    ∀ (args : List Srt) (off : Nat), (∀ s ∈ args, s.need ≤ nU) →
-      Seg pool off (args.map fun s => UInt32.ofNat s.sid) →
-      resolveSortList (mkSorts nU) pool off args.length = some (args.map Srt.toSmt)
+theorem resolveSortList_seg {nU : Nat} {bvs : List Nat} (ht : BvTabOk nU bvs)
+    (pool : Array UInt32) :
+    ∀ (args : List Srt) (off : Nat), (∀ s ∈ args, Srt.DeclOk nU bvs s) →
+      Seg pool off (args.map fun s => UInt32.ofNat (s.sid nU bvs)) →
+      resolveSortList (mkSorts nU bvs) pool off args.length = some (args.map Srt.toSmt)
   | [], _, _, _ => rfl
-  | a :: as, off, hneed, ⟨h1, h2⟩ => by
-    have ha := hneed a (List.mem_cons_self ..)
+  | a :: as, off, hdecl, ⟨h1, h2⟩ => by
+    have ha := hdecl a (List.mem_cons_self ..)
     simp only [List.length_cons, resolveSortList, h1, Option.bind_eq_bind, Option.bind_some,
-      toNat_ofNat32 (Srt.sid_lt ha hn), resolveSort_mkSorts ha hn,
-      resolveSortList_seg hn pool as (off + 1) (fun s hs => hneed s (List.mem_cons_of_mem _ hs)) h2,
+      toNat_ofNat32 (Srt.sid_lt ha ht), resolveSort_mkSorts ha ht,
+      resolveSortList_seg ht pool as (off + 1)
+        (fun s hs => hdecl s (List.mem_cons_of_mem _ hs)) h2,
       List.map_cons]
 
 theorem decodeSymFunSig_ok {F : EncState} (hF : F.Small) {m : Nat} {e : SymEntry}
-    (h : SymOk F m e) : decodeSymFunSig (mkSorts F.nU) F.pool e.symRec = e.sig.toFunSig := by
-  obtain ⟨hneed, off, hrec, hseg⟩ := h
+    (h : SymOk F m e) : decodeSymFunSig (mkSorts F.nU F.bvs) F.pool e.symRec = e.sig.toFunSig := by
+  obtain ⟨hdecl, off, hrec, hseg⟩ := h
   have hlen : e.sig.args.length < 2 ^ 32 := by
     simpa using hseg.len_lt hF.pool
+  have hret := FnSig.declOk_ret hdecl
   rw [hrec]
   simp only [decodeSymFunSig, toNat_ofNat32 hlen,
-    toNat_ofNat32 (Srt.sid_lt (Nat.le_trans (FnSig.need_ret _) hneed) hF.nU),
-    resolveSort_mkSorts (Nat.le_trans (FnSig.need_ret _) hneed) hF.nU]
-  have hargs : ∀ s ∈ e.sig.args, s.need ≤ F.nU := fun s hs =>
-    Nat.le_trans (FnSig.need_arg hs) hneed
+    toNat_ofNat32 (Srt.sid_lt hret hF.tab), resolveSort_mkSorts hret hF.tab]
+  have hargs : ∀ s ∈ e.sig.args, Srt.DeclOk F.nU F.bvs s :=
+    fun s hs => FnSig.declOk_arg hdecl hs
   rcases hseg.bound with h | h
   · simp [FnSig.toFunSig, List.map_eq_nil_iff.mp h, resolveSortList]
   · rw [toNat_ofNat32 (by have := hF.pool; unfold sizeBound at this; omega),
-      resolveSortList_seg hF.nU F.pool e.sig.args off hargs hseg]
+      resolveSortList_seg hF.tab F.pool e.sig.args off hargs hseg]
     rfl
 
 /-! ## The model -/
 
 /-- The DAG of the problem of a final state. -/
 def EncState.dag (st : EncState) : DagTable :=
-  { sorts := mkSorts st.nU, syms := (st.symsR.reverse.map (·.symRec)).toArray, nodes := st.nodes,
-    pool := st.pool, lits := st.lits }
+  { sorts := mkSorts st.nU st.bvs, syms := (st.symsR.reverse.map (·.symRec)).toArray,
+    nodes := st.nodes, pool := st.pool, lits := st.lits }
 
 theorem syms_getElem? (st : EncState) (m : Nat) : st.syms[m]? = st.symsR.reverse[m]? := by
   simp [EncState.syms]
@@ -417,33 +525,36 @@ theorem node_lt32 {F : EncState} (hF : F.Small) {k : Nat} {r : NodeRec}
     (h : F.nodes[k]? = some r) : k < 2 ^ 32 := by
   have := lt_of_getElem? h; have := hF.nodes; unfold sizeBound at this; omega
 
-theorem resolveSort_rec {F : EncState} (hF : F.Small) {s : Srt} (hs : s.need ≤ F.nU) :
-    resolveSort F.dag.sorts (UInt32.ofNat s.sid).toNat = some s.toSmt := by
-  rw [toNat_ofNat32 (Srt.sid_lt hs hF.nU)]
-  exact resolveSort_mkSorts hs hF.nU
+theorem resolveSort_rec {F : EncState} (hF : F.Small) {s : Srt}
+    (hs : Srt.DeclOk F.nU F.bvs s) :
+    resolveSort F.dag.sorts (UInt32.ofNat (s.sid F.nU F.bvs)).toNat = some s.toSmt := by
+  rw [toNat_ofNat32 (Srt.sid_lt hs hF.tab)]
+  exact resolveSort_mkSorts hs hF.tab
 
 theorem ev_inline1 {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F))
-    {k a : Nat} {op : NodeOp} {s : Srt} (hk : F.nodes[k]? = some (mkNodeRec op .inline1 a 0 s))
-    (ha : a < k) (hs : s.need ≤ F.nU) {v0 : Σ σ : SmtSort, (encModel c F).Val σ}
+    {k a : Nat} {op : NodeOp} {s : Srt}
+    (hk : F.nodes[k]? = some (mkNodeRec op .inline1 a 0 s F.nU F.bvs))
+    (ha : a < k) (hs : Srt.DeclOk F.nU F.bvs s) {v0 : Σ σ : SmtSort, (encModel c F).Val σ}
     (hv0 : evalDagNode F.dag (encModel c F) ρ a = some v0) :
     evalDagNode F.dag (encModel c F) ρ k = evalUnaryOp (encModel c F) op s.toSmt 0 v0 := by
   have h32 := node_lt32 hF hk
-  rw [evalDagNode_inline1 F.dag _ ρ (n := mkNodeRec op .inline1 a 0 s) (resSort := s.toSmt) hk
-    (NodeOp.ofUInt16?_toUInt16 op) (resolveSort_rec hF hs) rfl
+  rw [evalDagNode_inline1 F.dag _ ρ (n := mkNodeRec op .inline1 a 0 s F.nU F.bvs)
+    (resSort := s.toSmt) hk (NodeOp.ofUInt16?_toUInt16 op) (resolveSort_rec hF hs) rfl
     (by simp only [mkNodeRec, toNat_ofNat32 (show a < 2 ^ 32 by omega)]; exact ha)]
   simp only [mkNodeRec, toNat_ofNat32 (show a < 2 ^ 32 by omega), hv0]
   rfl
 
 theorem ev_inline2 {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F))
-    {k a b : Nat} {op : NodeOp} {s : Srt} (hk : F.nodes[k]? = some (mkNodeRec op .inline2 a b s))
-    (ha : a < k) (hb : b < k) (hs : s.need ≤ F.nU) (hidx : isIndexedInline2Op op = false)
+    {k a b : Nat} {op : NodeOp} {s : Srt}
+    (hk : F.nodes[k]? = some (mkNodeRec op .inline2 a b s F.nU F.bvs))
+    (ha : a < k) (hb : b < k) (hs : Srt.DeclOk F.nU F.bvs s) (hidx : isIndexedInline2Op op = false)
     {v0 v1 : Σ σ : SmtSort, (encModel c F).Val σ}
     (hv0 : evalDagNode F.dag (encModel c F) ρ a = some v0)
     (hv1 : evalDagNode F.dag (encModel c F) ρ b = some v1) :
     evalDagNode F.dag (encModel c F) ρ k = evalBinaryOp (encModel c F) op v0 v1 := by
   have h32 := node_lt32 hF hk
-  rw [evalDagNode_inline2 F.dag _ ρ (n := mkNodeRec op .inline2 a b s) (resSort := s.toSmt) hk
-    (NodeOp.ofUInt16?_toUInt16 op) (resolveSort_rec hF hs) rfl
+  rw [evalDagNode_inline2 F.dag _ ρ (n := mkNodeRec op .inline2 a b s F.nU F.bvs)
+    (resSort := s.toSmt) hk (NodeOp.ofUInt16?_toUInt16 op) (resolveSort_rec hF hs) rfl
     (by simp only [mkNodeRec, toNat_ofNat32 (show a < 2 ^ 32 by omega)]; exact ha)
     (by simp only [mkNodeRec, toNat_ofNat32 (show b < 2 ^ 32 by omega)]; exact hb) hidx]
   simp only [mkNodeRec, toNat_ofNat32 (show a < 2 ^ 32 by omega),
@@ -451,14 +562,15 @@ theorem ev_inline2 {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encMode
 
 theorem ev_symRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
     (ρ : VarEnv (encModel c F)) {k m : Nat} {e : SymEntry} {s : Srt}
-    (hk : F.nodes[k]? = some (mkNodeRec .symRef .symRef m 0 s)) (he : F.syms[m]? = some e)
-    (hargs : e.sig.args = []) (hret : e.sig.ret = s) :
+    (hk : F.nodes[k]? = some (mkNodeRec .symRef .symRef m 0 s F.nU F.bvs))
+    (he : F.syms[m]? = some e) (hargs : e.sig.args = []) (hret : e.sig.ret = s) :
     evalDagNode F.dag (encModel c F) ρ k = evalSymApply (encModel c F) m [] := by
-  obtain ⟨hneed, off, hrec, -⟩ := hi.syms m e he
+  obtain ⟨hdecl, off, hrec, -⟩ := hi.syms m e he
   have hm : m < 2 ^ 32 := by
     have := lt_of_getElem? he; have := hF.syms; unfold sizeBound at this; omega
-  have hs : s.need ≤ F.nU := hret ▸ Nat.le_trans (FnSig.need_ret _) hneed
-  have := evalDagNode_symRef_fun F.dag (encModel c F) ρ (n := mkNodeRec .symRef .symRef m 0 s)
+  have hs : Srt.DeclOk F.nU F.bvs s := hret ▸ FnSig.declOk_ret hdecl
+  have := evalDagNode_symRef_fun F.dag (encModel c F) ρ
+    (n := mkNodeRec .symRef .symRef m 0 s F.nU F.bvs)
     (sr := e.symRec) (resSort := s.toSmt) hk
     (NodeOp.ofUInt16?_toUInt16 .symRef) (resolveSort_rec hF hs)
     rfl rfl (by simp [dag_syms_getElem?, mkNodeRec, toNat_ofNat32 hm, he])
@@ -469,9 +581,9 @@ theorem ev_symRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
 /-- Unfolding of `evalDagNode` on a `symApp` node with pool segment `[m, ids…]`. -/
 theorem ev_symApp {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F))
     {k off m : Nat} {ids : List Nat} {s : Srt}
-    (hk : F.nodes[k]? = some (mkNodeRec .symApp .symApp off (ids.length + 1) s))
+    (hk : F.nodes[k]? = some (mkNodeRec .symApp .symApp off (ids.length + 1) s F.nU F.bvs))
     (hseg : Seg F.pool off (UInt32.ofNat m :: ids.map UInt32.ofNat)) (hids : ∀ x ∈ ids, x < k)
-    (hs : s.need ≤ F.nU) (hm : m < 2 ^ 32) :
+    (hs : Srt.DeclOk F.nU F.bvs s) (hm : m < 2 ^ 32) :
     evalDagNode F.dag (encModel c F) ρ k =
       evalSymApply (encModel c F) m (ids.map fun x => evalDagNode F.dag (encModel c F) ρ x) := by
   have hb := hseg.bound
@@ -483,8 +595,8 @@ theorem ev_symApp {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel
   simp only [List.length_map] at hext
   conv => lhs; unfold evalDagNode
   simp only [EncState.dag] at hk ⊢
-  simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (Srt.sid_lt hs hF.nU),
-    resolveSort_mkSorts hs hF.nU,
+  simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (Srt.sid_lt hs hF.tab),
+    resolveSort_mkSorts hs hF.tab,
     toNat_ofNat32 (show off < 2 ^ 32 by omega),
     toNat_ofNat32 (show ids.length + 1 < 2 ^ 32 by omega),
     show off + (ids.length + 1) = off + 1 + ids.length by omega, hext]
@@ -516,10 +628,36 @@ theorem decodeLimbsNat_limbsOf {lits : Array UInt64} :
       rw [UInt64.toNat_ofNat_of_lt' (Nat.mod_lt _ (by decide))]
       exact Nat.mod_add_div n _
 
+theorem fixedLimbsLE_length : ∀ (cnt n : Nat), (fixedLimbsLE cnt n).length = cnt
+  | 0, _ => rfl
+  | cnt + 1, n => by simp [fixedLimbsLE, fixedLimbsLE_length cnt]
+
+theorem decodeLimbsNat_fixedLimbsLE {lits : Array UInt64} :
+    ∀ {cnt n off : Nat}, n < 2 ^ (64 * cnt) → Seg lits off (fixedLimbsLE cnt n) →
+      decodeLimbsNat lits off cnt = n
+  | 0, n, _, hn, _ => by
+    have : n = 0 := by simpa using hn
+    subst this; rfl
+  | cnt + 1, n, off, hn, ⟨h1, h2⟩ => by
+    have hpow : 2 ^ (64 * (cnt + 1)) = 2 ^ 64 * 2 ^ (64 * cnt) := by
+      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
+    have hdiv : n / 2 ^ 64 < 2 ^ (64 * cnt) :=
+      Nat.div_lt_of_lt_mul (by rwa [← hpow])
+    simp only [decodeLimbsNat, Array.getD_eq_getD_getElem?, h1, Option.getD_some,
+      decodeLimbsNat_fixedLimbsLE hdiv h2]
+    rw [UInt64.toNat_ofNat_of_lt' (Nat.mod_lt _ (by decide))]
+    exact Nat.mod_add_div n _
+
+theorem declOk_bool (nU : Nat) (bvs : List Nat) : Srt.DeclOk nU bvs .bool :=
+  ⟨Nat.zero_le _, rfl⟩
+
+theorem declOk_int (nU : Nat) (bvs : List Nat) : Srt.DeclOk nU bvs .int :=
+  ⟨Nat.zero_le _, rfl⟩
+
 theorem ev_intLit {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F))
     {k off : Nat} {z : Int} {ls : List UInt64}
     (hk : F.nodes[k]? = some
-      (mkNodeRec (if z < 0 then .intNeg else .intPos) .literal off ls.length .int))
+      (mkNodeRec (if z < 0 then .intNeg else .intPos) .literal off ls.length .int F.nU F.bvs))
     (hl : limbsOf maxLimbs z.natAbs = some ls) (hseg : Seg F.lits off ls)
     (hoff : off ≤ F.lits.size) :
     Ev c F ρ k .int z := by
@@ -534,9 +672,9 @@ theorem ev_intLit {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel
   unfold Ev
   conv => lhs; unfold evalDagNode
   simp only [EncState.dag] at hk ⊢
-  have hsort := resolveSort_mkSorts (s := .int) (Nat.zero_le F.nU) hF.nU
+  have hsort := resolveSort_mkSorts (declOk_int F.nU F.bvs) hF.tab
   simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (show off < 2 ^ 32 by omega),
-    toNat_ofNat32 hlen, hdec, toNat_ofNat32 (Srt.sid_lt (s := .int) (Nat.zero_le F.nU) hF.nU),
+    toNat_ofNat32 hlen, hdec, toNat_ofNat32 (Srt.sid_lt (declOk_int F.nU F.bvs) hF.tab),
     hsort, Srt.toSmt, show off + ls.length ≤ F.lits.size by rcases hb with h | h <;> simp_all,
     ↓reduceIte]
   by_cases hz : z < 0
@@ -544,6 +682,49 @@ theorem ev_intLit {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel
     rw [show -(z.natAbs : Int) = z by omega]; rfl
   · simp only [hz, ↓reduceIte]
     rw [show (z.natAbs : Int) = z by omega]; rfl
+
+theorem ev_bvLit {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel c F))
+    {k off w val : Nat}
+    (hk : F.nodes[k]? = some
+      (mkNodeRec .bvLit .literal off ((w + 63) / 64) (.bv w) F.nU F.bvs))
+    (hs : Srt.DeclOk F.nU F.bvs (.bv w))
+    (hseg : Seg F.lits off (fixedLimbsLE ((w + 63) / 64) (val % 2 ^ w)))
+    (hoff : off ≤ F.lits.size) :
+    Ev c F ρ k (.bv w) (BitVec.ofNat w val) := by
+  let cnt := (w + 63) / 64
+  have hb := hseg.bound
+  rw [fixedLimbsLE_length] at hb
+  have hlits := hF.lits
+  unfold sizeBound at hlits
+  have hcnt32 : (w + 63) / 64 < 2 ^ 32 := by
+    rcases hb with h | h
+    · have := congrArg List.length h
+      rw [fixedLimbsLE_length, List.length_nil] at this
+      omega
+    · omega
+  have hmodLt : val % 2 ^ w < 2 ^ (64 * cnt) :=
+    Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos w))
+      (Nat.pow_le_pow_right (by decide) (by dsimp [cnt]; omega))
+  have hdec := decodeLimbsNat_fixedLimbsLE hmodLt hseg
+  have hleSz : off + (w + 63) / 64 ≤ F.lits.size := by
+    rcases hb with h | h
+    · have := congrArg List.length h
+      rw [fixedLimbsLE_length, List.length_nil] at this
+      omega
+    · exact h
+  have hoff32 : off < 2 ^ 32 := by omega
+  have hev := evalDagNode_bvLit F.dag (encModel c F) ρ hk
+    (NodeOp.ofUInt16?_toUInt16 .bvLit) (resolveSort_rec hF hs) rfl
+    (by simp only [EncState.dag, mkNodeRec, toNat_ofNat32 hoff32, toNat_ofNat32 hcnt32]
+        exact hleSz)
+  unfold Ev
+  rw [hev]
+  simp only [EncState.dag, mkNodeRec, toNat_ofNat32 hoff32, toNat_ofNat32 hcnt32]
+  rw [hdec]
+  have hbvEq : BitVec.ofNat w (val % 2 ^ w) = BitVec.ofNat w val := by
+    apply BitVec.eq_of_toNat_eq
+    simp
+  rw [hbvEq]; rfl
 
 theorem size_le {α : Type} {a b : Array α} (h : a.toList <+: b.toList) : a.size ≤ b.size := by
   simpa using h.length_le
@@ -571,14 +752,13 @@ theorem ev_tt {c : Ctx} {F : EncState} (hi : F.Inv) (hF : F.Small) (ρ : VarEnv 
     Ev c F ρ 0 .bool True :=
   evalDagNode_boolTrue F.dag _ ρ (n := mkNodeRec .boolTrue .inline0 0 0 .bool)
     (init_node hi rfl) (NodeOp.ofUInt16?_toUInt16 .boolTrue) rfl
-    (resolveSort_rec hF (Nat.zero_le _))
+    (resolveSort_rec hF (declOk_bool F.nU F.bvs))
 
 theorem ev_ff {c : Ctx} {F : EncState} (hi : F.Inv) (hF : F.Small) (ρ : VarEnv (encModel c F)) :
     Ev c F ρ 1 .bool False :=
   evalDagNode_boolFalse F.dag _ ρ (n := mkNodeRec .boolFalse .inline0 0 0 .bool)
     (init_node hi rfl) (NodeOp.ofUInt16?_toUInt16 .boolFalse) rfl
-    (resolveSort_rec hF (Nat.zero_le _))
-
+    (resolveSort_rec hF (declOk_bool F.nU F.bvs))
 
 /-! ## Encoder steps -/
 
@@ -604,8 +784,8 @@ theorem seg_foldl_cons {α β : Type} (f : α → β) (l : List α) (acc : List 
 theorem push_spec {st st' : EncState} {r : NodeRec} (hi : st.Inv) (h : st.push r = some st') :
     st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧ st'.nodes[st.nodes.size]? = some r ∧
       st'.nodes.size = st.nodes.size + 1 ∧ st'.nSyms = st.nSyms ∧ st'.nU = st.nU ∧
-      st'.mls = st.mls ∧ st'.mi = st.mi := by
-  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ := st
+      st'.bvs = st.bvs ∧ st'.mls = st.mls ∧ st'.mi = st.mi := by
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
   simp only [EncState.push, withNat_eq] at h
   split at h
   · rename_i hb
@@ -613,32 +793,33 @@ theorem push_spec {st st' : EncState} {r : NodeRec} (hi : st.Inv) (h : st.push r
     obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
     have hn := prefix_reverse_cons r ns
     refine ⟨⟨hsy, hin.trans hn, h1, by simp only [List.length_cons] at h2 ⊢; omega, h3, h4, b1,
-      hb, b3, b4⟩, ⟨List.prefix_refl _, hn, List.prefix_refl _, List.prefix_refl _, rfl⟩, rfl,
-      by simp [EncState.nodes], by simp [EncState.nodes], rfl, rfl, rfl, rfl⟩
+      hb, b3, b4⟩, ⟨List.prefix_refl _, hn, List.prefix_refl _, List.prefix_refl _, rfl, rfl⟩,
+      rfl, by simp [EncState.nodes], by simp [EncState.nodes], rfl, rfl, rfl, rfl, rfl⟩
   · cases h
 
 theorem addSym_spec {st st' : EncState} {src : SymSrc} {sig : FnSig} (hi : st.Inv)
-    (hneed : sig.need ≤ st.nU) (h : st.addSym src sig = some st') :
-    st'.Inv ∧ st.Le st' ∧ st'.nodes = st.nodes ∧ st'.nU = st.nU ∧ st'.mls = st.mls ∧
-      st'.mi = st.mi ∧ st'.syms.size = st.syms.size + 1 ∧
+    (hdecl : FnSig.DeclOk st.nU st.bvs sig) (h : st.addSym src sig = some st') :
+    st'.Inv ∧ st.Le st' ∧ st'.nodes = st.nodes ∧ st'.nU = st.nU ∧ st'.bvs = st.bvs ∧
+      st'.mls = st.mls ∧ st'.mi = st.mi ∧ st'.syms.size = st.syms.size + 1 ∧
       ∃ r, st'.syms[st.syms.size]? = some ⟨src, sig, r⟩ := by
-  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ := st
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
   simp only [EncState.addSym, withNat_eq] at h
   split at h
   · rename_i hb
     cases h
     obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
-    dsimp only at h1 h2 h3 h4 hneed
+    dsimp only at h1 h2 h3 h4 hdecl
     let e0 : SymEntry := ⟨src, sig, ⟨UInt32.ofNat nsy, .funSym, UInt32.ofNat sig.args.length,
-      UInt32.ofNat sig.ret.sid, UInt32.ofNat np⟩⟩
-    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩
-        ⟨e0 :: sy, nsy + 1, ns, nn, sig.args.foldl (fun po s => UInt32.ofNat s.sid :: po) po,
-          np + sig.args.length, li, nl, nU, mls, mi⟩ :=
+      UInt32.ofNat (sig.ret.sid nU bvs), UInt32.ofNat np⟩⟩
+    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩
+        ⟨e0 :: sy, nsy + 1, ns, nn,
+          sig.args.foldl (fun po s => UInt32.ofNat (s.sid nU bvs) :: po) po,
+          np + sig.args.length, li, nl, nU, bvs, mls, mi⟩ :=
       ⟨prefix_reverse_cons e0 sy, List.prefix_refl _, prefix_foldl_cons _ sig.args po,
-        List.prefix_refl _, rfl⟩
+        List.prefix_refl _, rfl, rfl⟩
     refine ⟨⟨fun m e he => ?_, hin, by dsimp only; simp only [List.length_cons]; omega, h2,
       by dsimp only; rw [length_foldl_cons]; omega,
-      h4, hb.1, b2, hb.2, b4⟩, hle, rfl, rfl, rfl, rfl,
+      h4, hb.1, b2, hb.2, b4⟩, hle, rfl, rfl, rfl, rfl, rfl,
       by simp [EncState.syms], _, by simp [EncState.syms]; rfl⟩
     rw [syms_getElem?, List.reverse_cons] at he
     rcases Nat.lt_or_ge m sy.length with hm | hm
@@ -651,8 +832,9 @@ theorem addSym_spec {st st' : EncState} {src : SymSrc} {sig : FnSig} (hi : st.In
         · exact ⟨by omega, by cases he; rfl⟩
         · cases he
       obtain ⟨rfl, rfl⟩ := hm'
-      refine ⟨hneed, np, by rw [← h1], ?_⟩
-      show Seg (sig.args.foldl (fun po s => UInt32.ofNat s.sid :: po) po).reverse.toArray np _
+      refine ⟨hdecl, np, by rw [← h1], ?_⟩
+      show Seg (sig.args.foldl (fun po s => UInt32.ofNat (s.sid nU bvs) :: po) po).reverse.toArray
+        np _
       rw [h3]
       exact seg_foldl_cons _ sig.args po
   · cases h
@@ -660,26 +842,28 @@ theorem addSym_spec {st st' : EncState} {src : SymSrc} {sig : FnSig} (hi : st.In
 theorem pushApp_spec {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt} (hi : st.Inv)
     (h : st.pushApp m ids s = some st') :
     st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧
-      st'.nodes[st.nodes.size]? = some (mkNodeRec .symApp .symApp st.pool.size (ids.length + 1) s) ∧
+      st'.nodes[st.nodes.size]? =
+        some (mkNodeRec .symApp .symApp st.pool.size (ids.length + 1) s st.nU st.bvs) ∧
       Seg st'.pool st.pool.size (UInt32.ofNat m :: ids.map UInt32.ofNat) ∧
-      st'.nodes.size = st.nodes.size + 1 ∧ st'.nU = st.nU ∧ st'.mls = st.mls ∧ st'.mi = st.mi := by
-  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ := st
+      st'.nodes.size = st.nodes.size + 1 ∧ st'.nU = st.nU ∧ st'.bvs = st.bvs ∧
+      st'.mls = st.mls ∧ st'.mi = st.mi := by
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
   simp only [EncState.pushApp, withNat_eq] at h
   split at h
   · rename_i hb
     obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
     dsimp only at h1 h2 h3 h4
     let st1 : EncState := ⟨sy, nsy, ns, nn, (m :: ids).foldl (fun po i => UInt32.ofNat i :: po) po,
-      np + (ids.length + 1), li, nl, nU, mls, mi⟩
-    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ st1 :=
+      np + (ids.length + 1), li, nl, nU, bvs, mls, mi⟩
+    have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ st1 :=
       ⟨List.prefix_refl _, List.prefix_refl _, prefix_foldl_cons _ (m :: ids) po,
-        List.prefix_refl _, rfl⟩
+        List.prefix_refl _, rfl, rfl⟩
     have hi1 : st1.Inv :=
       ⟨fun m e he => (hsy m e he).mono hle, hin, h1, h2,
         by dsimp only [st1]; rw [length_foldl_cons]; simp only [List.length_cons]; omega, h4, b1,
         b2, hb, b4⟩
-    obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hm2, hi2⟩ := push_spec hi1 h
-    refine ⟨i2, hle.trans l2, hs2, ?_, ?_, hsz2, hu2, hm2, hi2⟩
+    obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hbv2, hm2, hi2⟩ := push_spec hi1 h
+    refine ⟨i2, hle.trans l2, hs2, ?_, ?_, hsz2, hu2, hbv2, hm2, hi2⟩
     · rw [EncState.size_pool]; dsimp only; rw [← h3]; exact hn2
     · rw [EncState.size_pool]; dsimp only
       exact Seg.mono l2.pool (seg_foldl_cons UInt32.ofNat (m :: ids) po)
@@ -687,9 +871,9 @@ theorem pushApp_spec {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt} (h
 
 theorem pushLit_spec {st st' : EncState} {z : Int} (hi : st.Inv) (h : st.pushLit z = some st') :
     st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧ st'.nodes.size = st.nodes.size + 1 ∧
-      st'.nU = st.nU ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
+      st'.nU = st.nU ∧ st'.bvs = st.bvs ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
       ∀ (c : Ctx) (F : EncState), st'.Le F → F.Small → ∀ ρ, Ev c F ρ st.nodes.size .int z := by
-  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ := st
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
   simp only [EncState.pushLit] at h
   split at h
   · rename_i ls hl
@@ -699,15 +883,15 @@ theorem pushLit_spec {st st' : EncState} {z : Int} (hi : st.Inv) (h : st.pushLit
       obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
       dsimp only at h1 h2 h3 h4
       let st1 : EncState := ⟨sy, nsy, ns, nn, po, np, ls.foldl (fun li l => l :: li) li,
-        nl + ls.length, nU, mls, mi⟩
-      have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi⟩ st1 :=
+        nl + ls.length, nU, bvs, mls, mi⟩
+      have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ st1 :=
         ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _,
-          prefix_foldl_cons (fun l => l) ls li, rfl⟩
+          prefix_foldl_cons (fun l => l) ls li, rfl, rfl⟩
       have hi1 : st1.Inv :=
         ⟨hsy, hin, h1, h2, h3, by dsimp only [st1]; rw [length_foldl_cons (fun l => l)]; omega, b1,
           b2, b3, hb⟩
-      obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hm2, hi2⟩ := push_spec hi1 h
-      refine ⟨i2, hle.trans l2, hs2, hsz2, hu2, hm2, hi2, fun c F hF hsF ρ => ?_⟩
+      obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hbv2, hm2, hi2⟩ := push_spec hi1 h
+      refine ⟨i2, hle.trans l2, hs2, hsz2, hu2, hbv2, hm2, hi2, fun c F hF hsF ρ => ?_⟩
       have hseg := seg_foldl_cons (fun l : UInt64 => l) ls li
       rw [List.map_id'] at hseg
       refine ev_intLit hsF ρ (getElem?_of_prefix hF.nodes hn2) hl ?_ ?_
@@ -716,6 +900,53 @@ theorem pushLit_spec {st st' : EncState} {z : Int} (hi : st.Inv) (h : st.pushLit
         rw [EncState.size_lits] at this
         dsimp only [st1] at this
         rw [length_foldl_cons (fun l => l)] at this
+        omega
+    · cases h
+  · cases h
+
+theorem pushBvLit_spec {st st' : EncState} {w val : Nat} (hi : st.Inv)
+    (hs : Srt.DeclOk st.nU st.bvs (.bv w)) (h : st.pushBvLit w val = some st') :
+    st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧ st'.nodes.size = st.nodes.size + 1 ∧
+      st'.nU = st.nU ∧ st'.bvs = st.bvs ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
+      ∀ (c : Ctx) (F : EncState), st'.Le F → F.Small →
+        ∀ ρ, Ev c F ρ st.nodes.size (.bv w) (BitVec.ofNat w val) := by
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ := st
+  simp only [EncState.pushBvLit] at h
+  split at h
+  · rw [withNat_eq] at h
+    split at h
+    · rename_i hb
+      obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hi
+      dsimp only at h1 h2 h3 h4 hs
+      let cnt := (w + 63) / 64
+      let ls := fixedLimbsLE cnt (val % 2 ^ w)
+      let st1 : EncState := ⟨sy, nsy, ns, nn, po, np, ls.foldl (fun li l => l :: li) li,
+        nl + cnt, nU, bvs, mls, mi⟩
+      have hle : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi⟩ st1 :=
+        ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _,
+          prefix_foldl_cons (fun l => l) ls li, rfl, rfl⟩
+      have hlsLen : ls.length = cnt := fixedLimbsLE_length cnt _
+      have hi1 : st1.Inv :=
+        ⟨hsy, hin, h1, h2, h3,
+          by dsimp only [st1]; rw [length_foldl_cons (fun l => l), hlsLen]; omega,
+          b1, b2, b3, hb⟩
+      obtain ⟨i2, l2, hs2, hn2, hsz2, -, hu2, hbv2, hm2, hi2⟩ := push_spec hi1 h
+      refine ⟨i2, hle.trans l2, hs2, hsz2, hu2, hbv2, hm2, hi2, fun c F hF hsF ρ => ?_⟩
+      have hseg := seg_foldl_cons (fun l : UInt64 => l) ls li
+      rw [List.map_id'] at hseg
+      have hleAll := hle.trans (l2.trans hF)
+      have hn2' : F.nodes[st1.nodes.size]? =
+          some (mkNodeRec .bvLit .literal nl cnt (.bv w) F.nU F.bvs) := by
+        rw [← hleAll.nU, ← hleAll.bvs]
+        exact getElem?_of_prefix hF.nodes hn2
+      have hsF' : Srt.DeclOk F.nU F.bvs (.bv w) := by
+        rw [← hleAll.nU, ← hleAll.bvs]; exact hs
+      refine ev_bvLit hsF ρ hn2' hsF' ?_ ?_
+      · rw [h4]; exact Seg.mono (l2.trans hF).lits hseg
+      · have := size_le (l2.trans hF).lits
+        rw [EncState.size_lits] at this
+        dsimp only [st1] at this
+        rw [length_foldl_cons (fun l => l), hlsLen] at this
         omega
     · cases h
   · cases h
@@ -738,7 +969,6 @@ theorem child_spec {g : Goal} {k a : Nat} {s : Srt} (h : g.child k s a = true) :
 theorem nid_lt {L a k : Nat} (ha : a < k) (hk : 2 ≤ k) : Goal.nid L a < Goal.nid L k := by
   unfold Goal.nid; split <;> split <;> omega
 
-
 theorem GEv.of {c : Ctx} {F : EncState} {g : Goal} {L k : Nat} {s : Srt} (hs : g.srts.get k = s)
     (h : ∀ ρ, Ev c F ρ (Goal.nid L k) s (c.get k s)) : GEv c F g L k := by
   unfold GEv; rw [hs]; exact h
@@ -754,7 +984,6 @@ theorem children_lt {g : Goal} {k : Nat} :
     · exact children_lt h.2 a ha
   | [], _ :: _, h | _ :: _, [], h => by simp [Goal.children] at h
 
-
 theorem ite_none_eq_some {α : Type} {p : Prop} [Decidable p] {x : Option α} {y : α}
     (h : (if p then x else none) = some y) : p ∧ x = some y := by
   split at h
@@ -769,6 +998,18 @@ theorem srtsNeed_get : ∀ (a : Lean.RArray Srt) (k : Nat), (a.get k).need ≤ s
     rw [Lean.RArray.get_eq_getImpl] at hl hr ⊢
     simp only [Lean.RArray.getImpl, srtsNeed]
     split <;> omega
+
+theorem srtsBvOk_get :
+    ∀ {bvs : List Nat} {a : Lean.RArray Srt}, srtsBvOk bvs a = true →
+      ∀ (k : Nat), (a.get k).bvOk bvs = true
+  | _, .leaf _, h, _ => h
+  | _, .branch _ l r, h, k => by
+    simp only [srtsBvOk, Bool.and_eq_true] at h
+    have hl := srtsBvOk_get h.1 k
+    have hr := srtsBvOk_get h.2 k
+    rw [Lean.RArray.get_eq_getImpl] at hl hr ⊢
+    simp only [Lean.RArray.getImpl]
+    split <;> assumption
 
 theorem foldl_max_ge_init :
     ∀ (l : List FnSig) (n : Nat), n ≤ l.foldl (fun n sig => max n sig.need) n
@@ -794,6 +1035,8 @@ structure StInv (g : Goal) (L : Nat) (st : EncState) (k : Nat) : Prop where
   size : st.nodes.size = Goal.nid L k
   mls : st.mi + st.mls.length = L + 2
   nU : st.nU = g.nU
+  bvs : st.bvs = g.bvWidths
+  bvSrt : srtsBvOk g.bvWidths g.srts = true
   funs : ∀ f sig, g.funs[f]? = some sig → ∃ r, st.syms[f]? = some (SymEntry.mk (.fn f) sig r)
 
 /-- In final state `F`, the nodes before `k` and the remaining literal nodes of `st` evaluate to
@@ -825,27 +1068,31 @@ theorem Step.of {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat} (hs
     Step c g L st st' k :=
   ⟨⟨hi, Nat.le_succ_of_le hs.k2, by rw [hsz, hs.size, nid_succ hs.k2],
     by rw [hmls, hmi]; exact hs.mls,
-    hle.nU.symm.trans hs.nU,
+    hle.nU.symm.trans hs.nU, hle.bvs.symm.trans hs.bvs, hs.bvSrt,
     fun f sig hf => (hs.funs f sig hf).imp fun _ hr => getElem?_of_prefix hle.syms hr⟩, hle,
     fun F hF hiF hsF hsem => ⟨prev_succ hsem.prev (hev F hF hiF hsF hsem.prev),
       by rw [hmls, hmi]; exact hsem.lits⟩⟩
 
 /-- Sort `s` of node `k` is declared in every final state. -/
-theorem StInv.need {g : Goal} {L : Nat} {st F : EncState} {k : Nat} {s : Srt} (hs : StInv g L st k)
-    (hF : st.Le F) (hsk : g.srts.get k = s) : s.need ≤ F.nU := by
-  rw [← hF.nU, hs.nU, ← hsk]; exact g.need_srt k
+theorem StInv.declOk {g : Goal} {L : Nat} {st F : EncState} {k : Nat} {s : Srt}
+    (hs : StInv g L st k) (hF : st.Le F) (hsk : g.srts.get k = s) :
+    Srt.DeclOk F.nU F.bvs s :=
+  ⟨by rw [← hF.nU, hs.nU, ← hsk]; exact g.need_srt k,
+   by rw [← hF.bvs, hs.bvs, ← hsk]; exact srtsBvOk_get hs.bvSrt k⟩
 
-/-- A step that appends the node `r` of sort `s`. -/
+/-- A step that appends the node `f st.nU st.bvs` of sort `s`. -/
 theorem Step.push {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat} (hs : StInv g L st k)
-    {r : NodeRec} {s : Srt} (hsk : g.srts.get k = s) (h : st.push r = some st')
+    {f : Nat → List Nat → NodeRec} {s : Srt} (hsk : g.srts.get k = s)
+    (h : st.push (f st.nU st.bvs) = some st')
     (hev : ∀ F, st.Le F → F.Inv → F.Small → (∀ a < k, GEv c F g L a) →
-      F.nodes[Goal.nid L k]? = some r → s.need ≤ F.nU →
+      F.nodes[Goal.nid L k]? = some (f F.nU F.bvs) → Srt.DeclOk F.nU F.bvs s →
       ∀ ρ, Ev c F ρ (Goal.nid L k) s (c.get k s)) :
     Step c g L st st' k := by
-  obtain ⟨i1, l, -, hnode, hsz, -, -, hm, hi⟩ := push_spec hs.inv h
+  obtain ⟨i1, l, -, hnode, hsz, -, -, -, hm, hi⟩ := push_spec hs.inv h
   refine Step.of hs i1 l hsz hm hi fun F hF hiF hsF prev => GEv.of hsk ?_
-  refine hev F (l.trans hF) hiF hsF prev ?_ (hs.need (l.trans hF) hsk)
-  rw [← hs.size]; exact getElem?_of_prefix hF.nodes hnode
+  have hle := l.trans hF
+  refine hev F hle hiF hsF prev ?_ (hs.declOk hle hsk)
+  rw [← hs.size, ← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode
 
 theorem step_un {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     (hs : StInv g L st k) {op : NodeOp} {s sa : Srt} {a : Nat} (hsk : g.srts.get k = s)
@@ -854,7 +1101,8 @@ theorem step_un {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
       some ⟨s.toSmt, s.up (c.get k s)⟩) :
     Step c g L st st' k := by
   obtain ⟨ha, hsa⟩ := child_spec ha
-  refine Step.push hs hsk h fun F _ _ hsF prev hr hn ρ => ?_
+  refine Step.push (f := fun nU bvs => mkNodeRec op .inline1 (Goal.nid L a) 0 s nU bvs)
+    hs hsk h fun F _ _ hsF prev hr hn ρ => ?_
   rw [Ev, ev_inline1 hsF ρ hr (nid_lt ha hs.k2) hn ((prev a ha).at hsa ρ)]
   exact hval F
 
@@ -868,10 +1116,41 @@ theorem step_bin {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     Step c g L st st' k := by
   obtain ⟨ha, hsa⟩ := child_spec ha
   obtain ⟨hb, hsb⟩ := child_spec hb
-  refine Step.push hs hsk h fun F _ _ hsF prev hr hn ρ => ?_
+  refine Step.push (f := fun nU bvs => mkNodeRec op .inline2 (Goal.nid L a) (Goal.nid L b) s nU bvs)
+    hs hsk h fun F _ _ hsF prev hr hn ρ => ?_
   rw [Ev, ev_inline2 hsF ρ hr (nid_lt ha hs.k2) (nid_lt hb hs.k2) hn hidx
     ((prev a ha).at hsa ρ) ((prev b hb).at hsb ρ)]
   exact hval F
+
+theorem step_bvUn {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k w a : Nat}
+    {op : NodeOp} (hs : StInv g L st k)
+    (h : encBvUn g L st k op w a = some st')
+    (hval : ∀ F : EncState,
+      evalUnaryOp (encModel c F) op (.bv w) 0 ⟨.bv w, c.get a (.bv w)⟩ =
+        some ⟨.bv w, c.get k (.bv w)⟩) :
+    Step c g L st st' k := by
+  obtain ⟨⟨hsk, ha⟩, h⟩ := ite_none_eq_some h
+  exact step_un hs hsk ha h hval
+
+theorem step_bvBin {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k w a b : Nat}
+    {op : NodeOp} (hs : StInv g L st k) (hidx : isIndexedInline2Op op = false)
+    (h : encBvBin g L st k op w a b = some st')
+    (hval : ∀ F : EncState,
+      evalBinaryOp (encModel c F) op ⟨.bv w, c.get a (.bv w)⟩ ⟨.bv w, c.get b (.bv w)⟩ =
+        some ⟨.bv w, c.get k (.bv w)⟩) :
+    Step c g L st st' k := by
+  obtain ⟨⟨hsk, ha, hb⟩, h⟩ := ite_none_eq_some h
+  exact step_bin hs hsk ha hb hidx h hval
+
+theorem step_bvCmp {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k w a b : Nat}
+    {op : NodeOp} (hs : StInv g L st k) (hidx : isIndexedInline2Op op = false)
+    (h : encBvCmp g L st k op w a b = some st')
+    (hval : ∀ F : EncState,
+      evalBinaryOp (encModel c F) op ⟨.bv w, c.get a (.bv w)⟩ ⟨.bv w, c.get b (.bv w)⟩ =
+        some ⟨.bool, c.get k .bool⟩) :
+    Step c g L st st' k := by
+  obtain ⟨⟨hsk, ha, hb⟩, h⟩ := ite_none_eq_some h
+  exact step_bin hs hsk ha hb hidx h hval
 
 /-- The arguments of an application evaluate to `Ctx.upArgs`. -/
 theorem buildArgs_ok {c : Ctx} {F : EncState} {g : Goal} {L k : Nat}
@@ -892,19 +1171,19 @@ theorem funs_getD {g : Goal} {f : Nat} {sig : FnSig} (hf : g.funs[f]? = some sig
     g.funs.getD f default = sig := by
   simp [List.getD_eq_getElem?_getD, hf]
 
-
 theorem step_app0 {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat} {sig : FnSig}
     (hs : StInv g L st k) (hf : g.funs[f]? = some sig)
     (hc : g.srts.get k = sig.ret ∧ g.children k sig.args [] = true)
     (hH : c.get k sig.ret = c.applyArgs sig.args [] (c.funVal f sig))
-    (h : st.push (mkNodeRec .symRef .symRef f 0 sig.ret) = some st') :
+    (h : st.push (mkNodeRec .symRef .symRef f 0 sig.ret st.nU st.bvs) = some st') :
     Step c g L st st' k := by
   obtain ⟨r, hr⟩ := hs.funs f sig hf
   obtain ⟨sargs, sret⟩ := sig
   cases sargs with
   | cons => simp [Goal.children] at hc
   | nil =>
-    refine Step.push hs hc.1 h fun F hF hiF hsF _ hk _ ρ => ?_
+    refine Step.push (f := fun nU bvs => mkNodeRec .symRef .symRef f 0 sret nU bvs)
+      hs hc.1 h fun F hF hiF hsF _ hk _ ρ => ?_
     have he := getElem?_of_prefix hF.syms hr
     obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hsF hiF he
     rw [Ev, ev_symRef hsF hiF ρ hk he rfl rfl, evalSymApply_of _ hm hG _ hv (xs := .nil) rfl, hH]
@@ -917,12 +1196,14 @@ theorem step_app {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat} 
     (h : st.pushApp f (args.map (Goal.nid L)) sig.ret = some st') :
     Step c g L st st' k := by
   obtain ⟨r, hr⟩ := hs.funs f sig hf
-  obtain ⟨i1, l, -, hnode, hseg, hsz, -, hm, hi⟩ := pushApp_spec hs.inv h
+  obtain ⟨i1, l, -, hnode, hseg, hsz, -, -, hm, hi⟩ := pushApp_spec hs.inv h
   refine Step.of hs i1 l hsz hm hi fun F hF hiF hsF prev => GEv.of hc.1 fun ρ => ?_
-  have hk := hnode
-  rw [hs.size] at hk
-  have hk := getElem?_of_prefix hF.nodes hk
-  have he := getElem?_of_prefix (l.trans hF).syms hr
+  have hle := l.trans hF
+  have hk : F.nodes[Goal.nid L k]? =
+      some (mkNodeRec .symApp .symApp st.pool.size ((args.map (Goal.nid L)).length + 1) sig.ret
+        F.nU F.bvs) := by
+    rw [← hs.size, ← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode
+  have he := getElem?_of_prefix hle.syms hr
   have hf32 : f < 2 ^ 32 := by
     have := lt_of_getElem? he; have := hsF.syms; unfold sizeBound at this; omega
   have hids : ∀ x ∈ args.map (Goal.nid L), x < Goal.nid L k := by
@@ -930,7 +1211,7 @@ theorem step_app {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat} 
     rintro _ ⟨a, ha, rfl⟩
     exact nid_lt (children_lt hc.2 a ha) hs.k2
   obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hsF hiF he
-  rw [Ev, ev_symApp hsF ρ hk (Seg.mono hF.pool hseg) hids (hs.need (l.trans hF) hc.1) hf32,
+  rw [Ev, ev_symApp hsF ρ hk (Seg.mono hF.pool hseg) hids (hs.declOk hle hc.1) hf32,
     evalSymApply_of _ hm hG _ hv (buildArgs_ok prev ρ hc.2)]
   have := FnSig.apply_up (R := Rat) (D := fun _ => PUnit) c sig.args args (c.funVal f sig)
   exact congrArg (fun v => (some ⟨sig.ret.toSmt, v⟩ : Option (Σ σ, (encModel c F).Val σ)))
@@ -939,18 +1220,24 @@ theorem step_app {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k f : Nat} 
 theorem step_atom {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat} {s : Srt}
     (hs : StInv g L st k) (hsk : g.srts.get k = s)
     (h : (match st.addSym (.atom k) ⟨[], s⟩ with
-      | some st' => st'.push (mkNodeRec .symRef .symRef st.nSyms 0 s)
+      | some st' => st'.push (mkNodeRec .symRef .symRef st.nSyms 0 s st.nU st.bvs)
       | none => none) = some st') :
     Step c g L st st' k := by
   split at h
   · rename_i st1 h1
-    obtain ⟨i1, l1, hn1, -, hm1, hi1, -, r, hr⟩ :=
-      addSym_spec hs.inv (by rw [hs.nU, ← hsk]; exact g.need_srt k) h1
-    obtain ⟨i2, l2, -, hnode2, hsz2, -, -, hm2, hi2⟩ := push_spec i1 h
+    have hsDecl : FnSig.DeclOk st.nU st.bvs ⟨[], s⟩ := by
+      refine ⟨by rw [hs.nU, ← hsk]; exact g.need_srt k, ?_⟩
+      simp only [FnSig.bvOk, List.all_nil, Bool.and_true]
+      rw [hs.bvs, ← hsk]
+      exact srtsBvOk_get hs.bvSrt k
+    obtain ⟨i1, l1, hn1, -, -, hm1, hi1, -, r, hr⟩ := addSym_spec hs.inv hsDecl h1
+    obtain ⟨i2, l2, -, hnode2, hsz2, -, -, -, hm2, hi2⟩ := push_spec i1 h
     refine Step.of hs i2 (l1.trans l2) (by rw [hsz2, hn1]) (hm2.trans hm1)
       (hi2.trans hi1) fun F hF hiF hsF _ => GEv.of hsk fun ρ => ?_
-    have hk : F.nodes[Goal.nid L k]? = some (mkNodeRec .symRef .symRef st.nSyms 0 s) := by
-      rw [← hs.size, ← hn1]; exact getElem?_of_prefix hF.nodes hnode2
+    have hle := l1.trans (l2.trans hF)
+    have hk : F.nodes[Goal.nid L k]? =
+        some (mkNodeRec .symRef .symRef st.nSyms 0 s F.nU F.bvs) := by
+      rw [← hs.size, ← hn1, ← hle.nU, ← hle.bvs]; exact getElem?_of_prefix hF.nodes hnode2
     rw [hs.inv.nSyms, ← EncState.size_syms] at hk
     have he := getElem?_of_prefix (l2.trans hF).syms hr
     obtain ⟨hm, hG, hv⟩ := encModel_sym (c := c) hsF hiF he
@@ -962,7 +1249,7 @@ theorem step_mulLit {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     {a : Nat} (hs : StInv g L st k) (hH : c.get k .int = z * c.get a .int)
     (h : encNode g L st k (.mulLit z a) = some st') :
     Step c g L st st' k := by
-  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls0, mi⟩ := st
+  obtain ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls0, mi⟩ := st
   cases mls0 with
   | nil => cases h
   | cons z' mls =>
@@ -970,27 +1257,28 @@ theorem step_mulLit {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     obtain ⟨⟨rfl, hsk, ha⟩, hp⟩ := ite_none_eq_some h
     rw [EncState.push2] at hp
     obtain ⟨ha, hsa⟩ := child_spec ha
-    let st1 : EncState := ⟨sy, nsy, ns, nn, po, np, li, nl, nU, mls, mi + 1⟩
-    have hle1 : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, z' :: mls, mi⟩ st1 :=
-      ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, rfl⟩
+    let st1 : EncState := ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, mls, mi + 1⟩
+    have hle1 : EncState.Le ⟨sy, nsy, ns, nn, po, np, li, nl, nU, bvs, z' :: mls, mi⟩ st1 :=
+      ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, rfl, rfl⟩
     obtain ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ := hs.inv
-    obtain ⟨i2, l2, -, hnode, hsz, -, hu2, hm2, hi2⟩ :=
+    obtain ⟨i2, l2, -, hnode, hsz, -, hu2, hbv2, hm2, hi2⟩ :=
       push_spec (st := st1) ⟨hsy, hin, h1, h2, h3, h4, b1, b2, b3, b4⟩ hp
     have hmi : mi < Goal.nid L k := by
       have := hs.mls; have := hs.k2; simp only [List.length_cons] at *
       unfold Goal.nid; split <;> omega
     refine ⟨⟨i2, Nat.le_succ_of_le hs.k2,
       by rw [hsz]; exact (congrArg (· + 1) hs.size).trans (nid_succ hs.k2), ?_,
-      hu2.trans hs.nU,
+      hu2.trans hs.nU, hbv2.trans hs.bvs, hs.bvSrt,
       fun f sig hf =>
         (hs.funs f sig hf).imp fun _ hr => getElem?_of_prefix (hle1.trans l2).syms hr⟩,
       hle1.trans l2, fun F hF hiF hsF hsem => ⟨prev_succ hsem.prev (GEv.of hsk fun ρ => ?_), ?_⟩⟩
     · have := hs.mls; rw [hm2, hi2]; simp only [List.length_cons] at this
       dsimp only [st1]; omega
     · have hk : F.nodes[Goal.nid L k]? =
-          some (mkNodeRec .intMul .inline2 mi (Goal.nid L a) .int) := by
+          some (mkNodeRec .intMul .inline2 mi (Goal.nid L a) .int F.nU F.bvs) := by
         rw [← hs.size]; exact getElem?_of_prefix hF.nodes hnode
-      rw [Ev, ev_inline2 hsF ρ hk hmi (nid_lt ha hs.k2) (hs.need (hle1.trans (l2.trans hF)) hsk) rfl
+      rw [Ev, ev_inline2 hsF ρ hk hmi (nid_lt ha hs.k2)
+        (hs.declOk (hle1.trans (l2.trans hF)) hsk) rfl
         (hsem.lits 0 z' rfl ρ) ((hsem.prev a ha).at hsa ρ), hH]
       rfl
     · intro j y hj ρ
@@ -1043,7 +1331,7 @@ theorem encNode_spec {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat
       (Srt.up_eq_up (R := Rat) (D := fun _ => PUnit) s (c.get a s) (c.get b s))
   | .intLit z, hH, h => by
     obtain ⟨hsk, h⟩ := ite_none_eq_some h
-    obtain ⟨i1, l, -, hsz, -, hm, hi, hev⟩ := pushLit_spec hs.inv h
+    obtain ⟨i1, l, -, hsz, -, -, hm, hi, hev⟩ := pushLit_spec hs.inv h
     refine Step.of hs i1 l hsz hm hi fun F hF _ hsF _ => GEv.of hsk fun ρ => ?_
     rw [hH, ← hs.size]
     exact hev c F hF hsF ρ
@@ -1063,6 +1351,54 @@ theorem encNode_spec {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat
   | .lt a b, hH, h => by
     obtain ⟨⟨hsk, ha, hb⟩, h⟩ := ite_none_eq_some h
     exact step_bin hs hsk ha hb rfl h fun _ => by rw [hH]; rfl
+  | .bvLit w val, hH, h => by
+    obtain ⟨hsk, h⟩ := ite_none_eq_some h
+    obtain ⟨i1, l, -, hsz, -, -, hm, hi, hev⟩ :=
+      pushBvLit_spec hs.inv (hs.declOk (.refl st) hsk) h
+    refine Step.of hs i1 l hsz hm hi fun F hF _ hsF _ => GEv.of hsk fun ρ => ?_
+    rw [hH, ← hs.size]
+    exact hev c F hF hsF ρ
+  | .bvnot w a, hH, h => step_bvUn hs h fun _ => by rw [hH]; rfl
+  | .bvneg w a, hH, h => step_bvUn hs h fun _ => by rw [hH]; rfl
+  | .bvand w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvor w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvxor w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvadd w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvsub w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvmul w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvudiv w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvurem w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvsdiv w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvsrem w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvsmod w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvshl w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvlshr w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvashr w a b, hH, h =>
+    step_bvBin hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvconcat w₁ w₂ a b, hH, h => by
+    obtain ⟨⟨hsk, ha, hb⟩, h⟩ := ite_none_eq_some h
+    exact step_bin hs hsk ha hb rfl h fun _ => by rw [hH]; rfl
+  | .bvult w a b, hH, h =>
+    step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvule w a b, hH, h =>
+    step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvslt w a b, hH, h =>
+    step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
+  | .bvsle w a b, hH, h =>
+    step_bvCmp hs rfl h fun _ => by unfold evalBinaryOp; simp only [↓reduceDIte]; rw [hH]; rfl
 
 theorem encNodes_spec (c : Ctx) (g : Goal) (L : Nat) :
     ∀ (ns : List Node) (st F : EncState) (k n : Nat), StInv g L st k → NodesHold c g.funs k ns →
@@ -1085,20 +1421,20 @@ theorem encNodes_spec (c : Ctx) (g : Goal) (L : Nat) :
 
 theorem addFuns_spec :
     ∀ (sigs : List FnSig) (st st' : EncState) (f : Nat), st.Inv → st.syms.size = f →
-      (∀ sig ∈ sigs, sig.need ≤ st.nU) → st.addFuns f sigs = some st' →
+      (∀ sig ∈ sigs, FnSig.DeclOk st.nU st.bvs sig) → st.addFuns f sigs = some st' →
       st'.Inv ∧ st.Le st' ∧ st'.nodes = st.nodes ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
         ∀ i sig, sigs[i]? = some sig →
           ∃ r, st'.syms[f + i]? = some (SymEntry.mk (.fn (f + i)) sig r)
   | [], st, st', _, hi, _, _, h => by
     cases h; exact ⟨hi, .refl st, rfl, rfl, rfl, by simp⟩
-  | sig :: sigs, st, st', f, hi, hf, hneed, h => by
+  | sig :: sigs, st, st', f, hi, hf, hdecl, h => by
     rw [EncState.addFuns] at h
     split at h
     · rename_i st1 h1
-      obtain ⟨i1, l1, hn1, hu1, hm1, hi1, hsz1, r, hr⟩ :=
-        addSym_spec hi (hneed sig (List.mem_cons_self ..)) h1
+      obtain ⟨i1, l1, hn1, hu1, hbv1, hm1, hi1, hsz1, r, hr⟩ :=
+        addSym_spec hi (hdecl sig (List.mem_cons_self ..)) h1
       obtain ⟨i2, l2, hn2, hm2, hi2, h2⟩ := addFuns_spec sigs st1 st' (f + 1) i1 (by rw [hsz1, hf])
-        (fun s hs => hu1 ▸ hneed s (List.mem_cons_of_mem _ hs)) h
+        (fun s hs => by rw [hu1, hbv1]; exact hdecl s (List.mem_cons_of_mem _ hs)) h
       refine ⟨i2, l1.trans l2, hn2.trans hn1, hm2.trans hm1, hi2.trans hi1, ?_⟩
       rintro (_ | i) sig' h
       · simp only [List.getElem?_cons_zero, Option.some.injEq] at h
@@ -1111,19 +1447,19 @@ theorem addFuns_spec :
 theorem addLits_spec (c : Ctx) :
     ∀ (zs : List Int) (st st' : EncState), st.Inv → st.addLits zs = some st' →
       st'.Inv ∧ st.Le st' ∧ st'.syms = st.syms ∧ st'.nodes.size = st.nodes.size + zs.length ∧
-        st'.nU = st.nU ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
+        st'.nU = st.nU ∧ st'.bvs = st.bvs ∧ st'.mls = st.mls ∧ st'.mi = st.mi ∧
         ∀ F, st'.Le F → F.Small → ∀ j z, zs[j]? = some z → ∀ ρ,
           Ev c F ρ (st.nodes.size + j) .int z
   | [], st, st', hi, h => by
-    cases h; exact ⟨hi, .refl st, rfl, rfl, rfl, rfl, rfl, by simp⟩
+    cases h; exact ⟨hi, .refl st, rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
   | z :: zs, st, st', hi, h => by
     rw [EncState.addLits] at h
     split at h
     · rename_i st1 h1
-      obtain ⟨i1, l1, hs1, hz1, hu1, hm1, hi1, e1⟩ := pushLit_spec hi h1
-      obtain ⟨i2, l2, hs2, hz2, hu2, hm2, hi2, e2⟩ := addLits_spec c zs st1 st' i1 h
+      obtain ⟨i1, l1, hs1, hz1, hu1, hbv1, hm1, hi1, e1⟩ := pushLit_spec hi h1
+      obtain ⟨i2, l2, hs2, hz2, hu2, hbv2, hm2, hi2, e2⟩ := addLits_spec c zs st1 st' i1 h
       refine ⟨i2, l1.trans l2, hs2.trans hs1, by rw [hz2, hz1, List.length_cons]; omega,
-        hu2.trans hu1, hm2.trans hm1, hi2.trans hi1, ?_⟩
+        hu2.trans hu1, hbv2.trans hbv1, hm2.trans hm1, hi2.trans hi1, ?_⟩
       intro F hF hsF j y hj ρ
       cases j with
       | zero =>
@@ -1136,23 +1472,26 @@ theorem addLits_spec (c : Ctx) :
     · cases h
 
 theorem start_spec (c : Ctx) {g : Goal} {mls : List Int} {st : EncState}
-    (h : EncState.start g.nU g.funs mls = some st) :
+    (hBvSrt : srtsBvOk g.bvWidths g.srts = true)
+    (hBvFun : ∀ sig ∈ g.funs, sig.bvOk g.bvWidths = true)
+    (h : EncState.start g.nU g.funs mls g.bvWidths = some st) :
     StInv g mls.length st 2 ∧
       ∀ F, st.Le F → F.Small → ∀ j z, st.mls[j]? = some z → ∀ ρ, Ev c F ρ (st.mi + j) .int z := by
   unfold EncState.start at h
   split at h
   · rename_i st1 h1
-    have hi0 : EncState.Inv ⟨[], 0, initNodes.reverse, 2, [], 0, [], 0, g.nU, mls, 2⟩ :=
+    have hi0 : EncState.Inv ⟨[], 0, initNodes.reverse, 2, [], 0, [], 0, g.nU, g.bvWidths, mls, 2⟩ :=
       ⟨fun m e he => by simp [EncState.syms] at he, by simp [EncState.nodes], rfl, rfl, rfl, rfl,
         by simp [sizeBound], by simp [sizeBound], by simp [sizeBound], by simp [sizeBound]⟩
     obtain ⟨i1, l1, hn1, hm1, hi1, hf1⟩ := addFuns_spec g.funs _ st1 0 hi0 rfl
-      (fun sig hs => g.need_fun hs) h1
-    obtain ⟨i2, l2, hs2, hz2, hu2, hm2, hi2, e2⟩ := addLits_spec c mls _ st i1 h
+      (fun sig hs => ⟨g.need_fun hs, hBvFun sig hs⟩) h1
+    obtain ⟨i2, l2, hs2, hz2, hu2, hbv2, hm2, hi2, e2⟩ := addLits_spec c mls _ st i1 h
     rw [hn1] at hz2 e2
     rw [hm1] at hm2
     rw [hi1] at hi2
     refine ⟨⟨i2, Nat.le_refl _, by rw [hz2]; simp [EncState.nodes, Goal.nid, initNodes],
-      by rw [hm2, hi2]; simp; omega, hu2.trans (l1.nU.symm), fun f sig hf => ?_⟩, ?_⟩
+      by rw [hm2, hi2]; simp; omega, hu2.trans l1.nU.symm, hbv2.trans l1.bvs.symm, hBvSrt,
+      fun f sig hf => ?_⟩, ?_⟩
     · obtain ⟨r, hr⟩ := hf1 f sig hf
       simp only [Nat.zero_add] at hr
       exact ⟨r, getElem?_of_prefix l2.syms hr⟩
@@ -1176,24 +1515,26 @@ theorem encode_sound {g : Goal} {p : SundanceProb} (h : encode g = some p) (c : 
     obtain ⟨⟨h0, h1, hrest⟩, hroots⟩ := hc
     split at h
     · rename_i st0 hst
-      obtain ⟨s0, e0⟩ := start_spec c hst
-      have hL : st0.nNodes - 2 = (mulLits rest).length := by
-        have := s0.size; rw [s0.inv.nNodes, ← EncState.size_nodes, this]; simp [Goal.nid]
       dsimp only at h
-      rw [hL] at h
       split at h
       · rename_i F n hF
         split at h
         · rename_i hok
           cases h
           simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
-          obtain ⟨⟨⟨hs0, hs1⟩, hr⟩, hu⟩ := hok
+          obtain ⟨⟨⟨⟨⟨⟨hs0, hs1⟩, hr⟩, hbvW⟩, hbvSrt⟩, hbvFun⟩, hsz⟩ := hok
+          obtain ⟨s0, e0⟩ := start_spec c hbvSrt hbvFun hst
+          have hL : st0.nNodes - 2 = (mulLits rest).length := by
+            have := s0.size; rw [s0.inv.nNodes, ← EncState.size_nodes, this]; simp [Goal.nid]
+          rw [hL] at hF ⊢
           obtain ⟨rfl, sF, l0, eF⟩ := encNodes_spec c g _ rest st0 F 2 n s0 hrest hF
-          have hsF : F.Small := sF.inv.small (sF.nU ▸ hu)
+          have htab : BvTabOk F.nU F.bvs := by
+            rw [sF.nU, sF.bvs]; exact ⟨hsz, hbvW⟩
+          have hsF : F.Small := sF.inv.small htab
           have hsem := eF F (.refl F) sF.inv hsF ⟨fun a ha => ?_, e0 F l0 hsF⟩
           · intro hunsat
             refine hunsat (encModel c F) ⟨?_, fun tid htid => ?_⟩
-            · have : probToDtDecls (mkSundanceProb (mkSorts F.nU)
+            · have : probToDtDecls (mkSundanceProb (mkSorts F.nU F.bvs)
                   (F.symsR.reverse.map (·.symRec)).toArray F.nodes F.pool F.lits
                   ((g.roots.map fun r => UInt32.ofNat (Goal.nid (mulLits rest).length r)).toArray)
                   #[]) = [] := by
@@ -1300,24 +1641,26 @@ private noncomputable def Srt.upUflia (c : Ctx) (N : Nat) :
   | .bool, x => x
   | .int, x => x
   | .usort j, x => encU c N j x
+  | .bv _, x => x
 
 private def Srt.downUflia (c : Ctx) (N : Nat) :
     (s : Srt) → s.lowerUflia.carrier (UTab.U []) → s.carrier c.sorts.U
   | .bool, x => x
   | .int, x => x
   | .usort j, x => decU c N j x
+  | .bv _, x => x
 
 private theorem Srt.downUflia_upUflia_node {c : Ctx} {N a : Nat} (ha : a < N) (s : Srt) :
     Srt.downUflia c N s (Srt.upUflia c N s (c.get a s)) = c.get a s := by
   cases s with
-  | bool | int => rfl
+  | bool | int | bv _ => rfl
   | usort j => exact decU_encU_on_nodes ha
 
 private theorem Srt.upUflia_eq_node {c : Ctx} {N a b : Nat} (ha : a < N) (hb : b < N) (s : Srt) :
     (Srt.upUflia c N s (c.get a s) = Srt.upUflia c N s (c.get b s)) =
       (c.get a s = c.get b s) := by
   cases s with
-  | bool | int => rfl
+  | bool | int | bv _ => rfl
   | usort j => exact propext (encU_inj_on_nodes ha hb)
 
 private noncomputable def FnSig.lowerFun (c : Ctx) (N : Nat) :
@@ -1417,6 +1760,11 @@ private theorem lowerUfliaCore_get_bool {g : Goal} {c : Ctx} {k : Nat}
 private theorem lowerUfliaCore_get_int {g : Goal} {c : Ctx} {k : Nat}
     (hk : k < g.nodes.length) (hs : g.srts.get k = .int) :
     (c.lowerUfliaCore g).get k .int = c.get k .int :=
+  lowerUfliaCore_get hk hs
+
+private theorem lowerUfliaCore_get_bv {g : Goal} {c : Ctx} {k w : Nat}
+    (hk : k < g.nodes.length) (hs : g.srts.get k = .bv w) :
+    (c.lowerUfliaCore g).get k (.bv w) = c.get k (.bv w) :=
   lowerUfliaCore_get hk hs
 
 private theorem lowerUfliaCore_funVal {g : Goal} {c : Ctx} {f : Nat} {sig : FnSig}
@@ -1526,6 +1874,45 @@ private theorem lowerUfliaCore_nodeHolds {g : Goal} {c : Ctx} {k : Nat} {nd : No
     rw [lowerUfliaCore_get_bool hk hsk,
       lowerUfliaCore_get_int (Nat.lt_trans ha hk) hsa,
       lowerUfliaCore_get_int (Nat.lt_trans hb hk) hsb, hH]
+  | bvLit w val =>
+    simp only [Goal.nodeSorted, decide_eq_true_eq] at hsort
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bv hk hsort, hH]
+  | bvnot w a | bvneg w a =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    obtain ⟨ha, hsa⟩ := child_spec hsort.2
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bv hk hsort.1,
+      lowerUfliaCore_get_bv (Nat.lt_trans ha hk) hsa, hH]
+  | bvand w a b | bvor w a b | bvxor w a b | bvadd w a b | bvsub w a b | bvmul w a b
+  | bvudiv w a b | bvurem w a b | bvsdiv w a b | bvsrem w a b | bvsmod w a b
+  | bvshl w a b | bvlshr w a b | bvashr w a b =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    obtain ⟨⟨hsk, ha⟩, hb⟩ := hsort
+    obtain ⟨ha, hsa⟩ := child_spec ha
+    obtain ⟨hb, hsb⟩ := child_spec hb
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bv hk hsk,
+      lowerUfliaCore_get_bv (Nat.lt_trans ha hk) hsa,
+      lowerUfliaCore_get_bv (Nat.lt_trans hb hk) hsb, hH]
+  | bvconcat w₁ w₂ a b =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    obtain ⟨⟨hsk, ha⟩, hb⟩ := hsort
+    obtain ⟨ha, hsa⟩ := child_spec ha
+    obtain ⟨hb, hsb⟩ := child_spec hb
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bv hk hsk,
+      lowerUfliaCore_get_bv (Nat.lt_trans ha hk) hsa,
+      lowerUfliaCore_get_bv (Nat.lt_trans hb hk) hsb, hH]
+  | bvult w a b | bvule w a b | bvslt w a b | bvsle w a b =>
+    simp only [Goal.nodeSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    obtain ⟨⟨hsk, ha⟩, hb⟩ := hsort
+    obtain ⟨ha, hsa⟩ := child_spec ha
+    obtain ⟨hb, hsb⟩ := child_spec hb
+    dsimp only [Node.lowerUflia, Node.Holds] at hH ⊢
+    rw [lowerUfliaCore_get_bool hk hsk,
+      lowerUfliaCore_get_bv (Nat.lt_trans ha hk) hsa,
+      lowerUfliaCore_get_bv (Nat.lt_trans hb hk) hsb, hH]
 
 private theorem lowerUfliaCore_nodesHold {g : Goal} {c : Ctx} :
     ∀ (ns : List Node) (k : Nat),
@@ -1601,11 +1988,16 @@ private theorem collectReuseEq_valid {g : Goal} {c : Ctx} {N : Nat} :
             exact ⟨hk, Nat.lt_trans (child_spec ha).1 hk,
               Nat.lt_trans (child_spec hb).1 hk, hH.1⟩
           · exact hih item hm
-      | bool | usort _ =>
+      | bool | usort _ | bv _ =>
         simp only [collectReuseEq, withNat_eq] at hm
         exact hih item hm
     | atom _ | app _ _ | tt | ff | not _ | and _ _ | or _ _ | imp _ _ | iff _ _
-    | intLit _ | add _ _ | sub _ _ | neg _ | mulLit _ _ | le _ _ | lt _ _ =>
+    | intLit _ | add _ _ | sub _ _ | neg _ | mulLit _ _ | le _ _ | lt _ _
+    | bvLit _ _ | bvnot _ _ | bvneg _ _ | bvand _ _ _ | bvor _ _ _ | bvxor _ _ _
+    | bvadd _ _ _ | bvsub _ _ _ | bvmul _ _ _ | bvudiv _ _ _ | bvurem _ _ _
+    | bvsdiv _ _ _ | bvsrem _ _ _ | bvsmod _ _ _ | bvshl _ _ _ | bvlshr _ _ _
+    | bvashr _ _ _ | bvconcat _ _ _ _ | bvult _ _ _ | bvule _ _ _
+    | bvslt _ _ _ | bvsle _ _ _ =>
       simp only [collectReuseEq, withNat_eq] at hm
       exact hih item hm
 
@@ -1707,15 +2099,19 @@ private theorem extVals_nodeHolds {g : Goal} {c : Ctx} {N k : Nat} {vs : List (S
       rw [extVals_get_lt hk sig.ret,
         extVals_applyArgs (Nat.le_of_lt hk) sig.args args _ hsort.2, extVals_funVal]
       exact hH
-  | tt | ff | intLit _ =>
+  | tt | ff | intLit _ | bvLit _ _ =>
     dsimp only [Node.Holds] at hH ⊢
     rwa [extVals_get_lt hk]
-  | not a | neg a | mulLit _ a =>
+  | not a | neg a | mulLit _ a | bvnot _ a | bvneg _ a =>
     simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
     have haN := Nat.lt_trans (child_spec hsort.2).1 hk
     dsimp only [Node.Holds] at hH ⊢
     rwa [extVals_get_lt hk, extVals_get_lt haN]
-  | and a b | or a b | imp a b | iff a b | eq _ a b | add a b | sub a b | le a b | lt a b =>
+  | and a b | or a b | imp a b | iff a b | eq _ a b | add a b | sub a b | le a b | lt a b
+  | bvand _ a b | bvor _ a b | bvxor _ a b | bvadd _ a b | bvsub _ a b | bvmul _ a b
+  | bvudiv _ a b | bvurem _ a b | bvsdiv _ a b | bvsrem _ a b | bvsmod _ a b
+  | bvshl _ a b | bvlshr _ a b | bvashr _ a b | bvconcat _ _ a b
+  | bvult _ a b | bvule _ a b | bvslt _ a b | bvsle _ a b =>
     simp only [Goal.nodeSorted, Bool.and_eq_true] at hsort
     have haN := Nat.lt_trans (child_spec hsort.1.2).1 hk
     have hbN := Nat.lt_trans (child_spec hsort.2).1 hk
@@ -1857,7 +2253,7 @@ private theorem buildTriNodes_holds {c : Ctx} {funs : List FnSig} {N : Nat}
     · rw [hg4]; exact int_tri (c.get a .int) (c.get b .int)
 
 private def Ctx.addIntTri (g : Goal) (c : Ctx) : Ctx :=
-  if decide (g.nU = 0) && g.hasInt && g.nodesSorted 0 g.nodes then
+  if g.bvWidths.isEmpty && decide (g.nU = 0) && g.hasInt && g.nodesSorted 0 g.nodes then
     let N := g.nodes.length
     match g.triItems N with
     | [] => c
@@ -1900,6 +2296,9 @@ noncomputable def Ctx.lowerUflia (g : Goal) (c : Ctx) : Ctx :=
 theorem lowerUflia_holds (g : Goal) (c : Ctx) (hc : g.Holds c) :
     g.lowerUflia.Holds (c.lowerUflia g) :=
   addIntTri_holds g.lowerUfliaRaw (c.lowerUfliaRaw g) (lowerUfliaRaw_holds g c hc)
+
+#assert_std3 encode_sound
+#assert_std3 lowerUflia_holds
 
 end -- public section
 
