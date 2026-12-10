@@ -394,7 +394,6 @@ def bwenCheckCertValidatedSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
       (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆
         array64 work2nPtr w2nWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) m ∧
       ValidatedProb ps pb P ∧
-      betaPtr ≠ 0#64 ∧ thetaPtr ≠ 0#64 ∧ work2nPtr ≠ 0#64 ∧
       betaWs.length = P.p ∧ thetaWs.length = P.n ∧ w2nWs.length = 2 * P.n ∧
       ∀ (ok : Bool) (w2nWs' : List (BitVec 64)) (out' : BwenCertOutStruct) (m' : Mem 64),
         w2nWs'.length = 2 * P.n →
@@ -419,7 +418,7 @@ def bwenCheckCertSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
       (betaWs thetaWs w2nWs : List (BitVec 64)) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
       (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆
         array64 work2nPtr w2nWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) m ∧
-      probPtr ≠ 0#64 ∧ betaPtr ≠ 0#64 ∧ thetaPtr ≠ 0#64 ∧ work2nPtr ≠ 0#64 ∧
+      probPtr ≠ 0#64 ∧
       (ps.n.toNat ≤ bwenMaxDim → ps.p.toNat ≤ bwenMaxDim →
         pb.xWs.length = ps.n.toNat * ps.p.toNat ∧ pb.yWs.length = ps.n.toNat ∧
         pb.lpWs.length = ps.p.toNat ∧ pb.lnWs.length = ps.p.toNat ∧

@@ -392,12 +392,12 @@ BWEN_FN bool bwen_vsolv_precompute_norms(const BwenProb *prob,
       return false;
     }
     st->col_norm2[j] = c2;
-    if (!iv_norm2_sq_f64(xj, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
-      return false;
-    }
-    f64 cn_hi = f64_sqrt_hi(st->cert.tmp_hi);
-    if (!iv_is_finite(cn_hi)) {
-      return false;
+    f64 cn_hi = iv_pinf();
+    if (iv_norm2_sq_f64(xj, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+      f64 s_hi = f64_sqrt_hi(st->cert.tmp_hi);
+      if (iv_is_finite(s_hi)) {
+        cn_hi = s_hi;
+      }
     }
     st->col_norm_hi[j] = cn_hi;
     j = j + 1ULL;
@@ -414,12 +414,9 @@ BWEN_FN bool bwen_vsolv_precompute_norms(const BwenProb *prob,
       f64 cn = st->col_norm_hi[j];
       f64 sq_hi = f64_mul_hi(cn, cn);
       frob_hi = f64_add_hi(frob_hi, sq_hi);
-      if (!iv_is_finite(frob_hi)) {
-        return false;
-      }
       j = j + 1ULL;
     }
-    st->grp_frob[g] = frob_hi;
+    st->grp_frob[g] = iv_is_finite(frob_hi) ? frob_hi : iv_pinf();
     g = g + 1ULL;
   }
   return true;

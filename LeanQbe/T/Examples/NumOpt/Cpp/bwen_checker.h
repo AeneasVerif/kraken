@@ -218,7 +218,7 @@ BWEN_FN bool bwen_validate_prob(const BwenProb *prob) {
  * Returns +Inf on dual infeasibility (rho_j == 0, b == +Inf, bar_c > 0).
  */
 BWEN_FN f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
-  if (!iv_is_finite(bar_c) || !iv_is_finite(rho_j) ||
+  if (!iv_is_finite(bar_c) || !iv_is_finite(rho_j) || !(rho_j >= 0.0) ||
       !iv_is_finite(a) || iv_is_nan(b) || !(a >= 0.0) || !(a <= b)) {
     return iv_pinf();
   }
@@ -241,7 +241,7 @@ BWEN_FN f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
   }
   /* rho_j > 0.0: strictly concave quadratic on [a, b] */
   f64 ra_lo = f64_mul_lo(rho_j, a);
-  if (bar_c <= ra_lo) {
+  if (iv_is_finite(ra_lo) && bar_c <= ra_lo) {
     if (a == 0.0) { return 0.0; }
     f64 lin_hi = f64_mul_hi(bar_c, a);
     f64 quad_lo = f64_mul_lo(0.5, f64_mul_lo(rho_j, f64_mul_lo(a, a)));
@@ -249,7 +249,7 @@ BWEN_FN f64 bwen_half_conj_hi(f64 bar_c, f64 rho_j, f64 a, f64 b) {
   }
   if (iv_is_finite(b)) {
     f64 rb_hi = f64_mul_hi(rho_j, b);
-    if (bar_c >= rb_hi) {
+    if (iv_is_finite(rb_hi) && bar_c >= rb_hi) {
       f64 lin_hi = f64_mul_hi(bar_c, b);
       f64 quad_lo = f64_mul_lo(0.5, f64_mul_lo(rho_j, f64_mul_lo(b, b)));
       return f64_sub_hi(lin_hi, quad_lo);
@@ -504,8 +504,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
         }
         f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);
         f64 sn = f64_sub_hi(-out->tmp_lo, prob->lam_neg[j]);
+        if (!iv_is_finite(sp) || !iv_is_finite(sn)) { return iv_pinf(); }
         f64 sj = iv_max(0.0, iv_max(sp, sn));
-        if (!iv_is_finite(sj)) { return iv_pinf(); }
         m_hi = iv_max(m_hi, sj);
         j = j + 1ULL;
       }
@@ -564,8 +564,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
       }
       f64 sp = f64_sub_hi(out->tmp_hi, prob->lam_pos[j]);
       f64 sn = f64_sub_hi(-out->tmp_lo, prob->lam_neg[j]);
+      if (!iv_is_finite(sp) || !iv_is_finite(sn)) { return iv_pinf(); }
       f64 sj = iv_max(0.0, iv_max(sp, sn));
-      if (!iv_is_finite(sj)) { return iv_pinf(); }
       sq_hi = f64_add_hi(sq_hi, f64_mul_hi(sj, sj));
       j = j + 1ULL;
     }
@@ -615,7 +615,8 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
       usq_chk = f64_add_hi(usq_chk, f64_mul_hi(uj, uj));
       j = j + 1ULL;
     }
-    if (!(f64_sqrt_hi(usq_chk) <= gw)) {
+    f64 unorm_chk = f64_sqrt_hi(usq_chk);
+    if (!iv_is_finite(unorm_chk) || !(unorm_chk <= gw)) {
       scale = 0.0;
     }
   } else {
@@ -636,8 +637,9 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
     f64 sm_norm = f64_sqrt_hi(sm_sq);
     if (iv_is_finite(sm_norm) && sm_norm > 0.0) {
       scale = (sm_norm <= gw) ? 1.0 : f64_next_dn(f64_div_lo(gw, sm_norm));
-      /* Verify certified L2 norm <= gw */
+      /* Single-pass certified L2 norm <= gw and coordinate conjugate sum */
       f64 usq_chk = 0.0;
+      f64 h2_try = 0.0;
       j = g0;
       while (j < g1) {
         if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
@@ -649,9 +651,17 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
         else if (vm < -prob->lam_neg[j]) { sm = vm + prob->lam_neg[j]; }
         f64 uj = scale * sm;
         usq_chk = f64_add_hi(usq_chk, f64_mul_hi(uj, uj));
+        f64 w_lo = f64_sub_lo(out->tmp_lo, uj);
+        f64 w_hi = f64_sub_hi(out->tmp_hi, uj);
+        f64 cj = bwen_coord_conj_hi_p(prob, j, w_lo, w_hi);
+        h2_try = f64_add_hi(h2_try, cj);
         j = j + 1ULL;
       }
-      if (!(f64_sqrt_hi(usq_chk) <= gw)) { scale = 0.0; }
+      f64 unorm_chk = f64_sqrt_hi(usq_chk);
+      if (iv_is_finite(unorm_chk) && unorm_chk <= gw) {
+        return iv_is_finite(h2_try) ? h2_try : iv_pinf();
+      }
+      scale = 0.0;
     }
   }
 
@@ -664,12 +674,6 @@ BWEN_FN f64 bwen_group_conj_hi(const BwenProb *prob, u64 g,
     f64 uj = 0.0;
     if (use_beta_dir) {
       uj = scale * beta[j];
-    } else if (scale > 0.0) {
-      f64 vm = 0.5 * (out->tmp_lo + out->tmp_hi);
-      f64 sm = 0.0;
-      if (vm > prob->lam_pos[j]) { sm = vm - prob->lam_pos[j]; }
-      else if (vm < -prob->lam_neg[j]) { sm = vm + prob->lam_neg[j]; }
-      uj = scale * sm;
     }
     f64 w_lo = f64_sub_lo(out->tmp_lo, uj);
     f64 w_hi = f64_sub_hi(out->tmp_hi, uj);
