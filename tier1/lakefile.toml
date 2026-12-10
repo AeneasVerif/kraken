@@ -110,6 +110,7 @@ name = "SundanceTactic"
 roots = [
   "SundanceTactic",
   "SundanceTactic.Checker",
+  "SundanceTactic.Preprocess",
   "SundanceTactic.Reify",
   "SundanceTactic.Solve",
   "SundanceTactic.Tactic",
