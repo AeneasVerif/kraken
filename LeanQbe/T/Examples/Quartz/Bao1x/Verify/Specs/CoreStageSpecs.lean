@@ -112,9 +112,9 @@ Directly on `qShiftStage1` and `qShiftStage2`, composing Stage 1 and Stage 2 pro
 RV32I shift by `shamt.toNat` (using `qRev32` involution on `SLL` and passthrough on `disable`). -/
 theorem shift_involution_spec (shCtrl : ShiftCtrl) (src1 : BitVec 32)
     (shamt : BitVec 5) (exRfData : BitVec 32) :
-    let s1 := qShiftStage1.eval ({ shCtrl := shCtrl, src1 := src1, shamt := shamt } :
+    let s1 := evalQFns shiftStage1Fn ({ shCtrl := shCtrl, src1 := src1, shamt := shamt } :
       ShiftStage1In).toQ
-    let s2 := qShiftStage2.eval ({ shCtrl := shCtrl, shiftRight := s1, exRfData := exRfData } :
+    let s2 := evalQFns shiftStage2Fn ({ shCtrl := shCtrl, shiftRight := s1, exRfData := exRfData } :
       ShiftStage2In).toQ
     s2 = match shCtrl with
       | .sll     => src1 <<< shamt.toNat
@@ -134,8 +134,8 @@ Directly on live `qMemResultMux`:
 - When `memValid = 1#1`: `isCsr = 1` selects `csrRead`; else `isDiv = 1` selects `divResult`;
   else selects `shiftStage2Core`. -/
 theorem memResultMux_priority_spec (inp : MemResultMuxIn) :
-    let out := qMemResultMux.eval inp.toQ
-    let shOut := qShiftStage2.eval
+    let out := evalQFns memResultMuxFn inp.toQ
+    let shOut := evalQFns shiftStage2Fn
       ({ shCtrl := inp.shCtrl, shiftRight := inp.shiftRight, exRfData := inp.exRfData } :
         ShiftStage2In).toQ
     (inp.memValid = 0#1 → out = inp.exRfData) ∧
@@ -143,7 +143,7 @@ theorem memResultMux_priority_spec (inp : MemResultMuxIn) :
     (inp.memValid = 1#1 → inp.isCsr = 0#1 → inp.isDiv = 1#1 → out = inp.divResult) ∧
     (inp.memValid = 1#1 → inp.isCsr = 0#1 → inp.isDiv = 0#1 → out = shOut) := by
   rcases inp with ⟨mv, shCtrl, isDiv, isCsr, shR, exRf, divR, csrR⟩
-  dsimp only [QCombModule.eval, qMemResultMux, qShiftStage2, mkCombE, memResultMuxCore,
+  dsimp only [evalQFns, memResultMuxFn, shiftStage2Fn, memResultMuxCore,
     shiftStage2Core, MemResultMuxIn.toQ, ShiftStage2In.toQ,
     MemResultMuxIn.qtype, ShiftStage2In.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,

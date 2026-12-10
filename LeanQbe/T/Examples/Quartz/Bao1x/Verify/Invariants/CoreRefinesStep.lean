@@ -190,7 +190,7 @@ theorem regFileNext_regs_fire_ne_zero (rf : RegFile.RegFileState.interp)
 Directly on live `RegFile.qWbStageComb`, `wbValid = 0#1 ∨ wbRfWe = 0#1 → wbFire = 0#1`. -/
 theorem wbStageComb_noFire_of_invalid_or_noWe (wbIn : RegFile.WbStageIn.interp)
     (h : wbIn.1 = 0#1 ∨ wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1) :
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 = 0#1 := by
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 = 0#1 := by
   let wbV := wbIn.1
   let wbWe := wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   let wbMem := wbV &&& wbIn.2.2.2.2.2.2.2.2.1
@@ -200,7 +200,7 @@ theorem wbStageComb_noFire_of_invalid_or_noWe (wbIn : RegFile.WbStageIn.interp)
      (wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ||| wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)))
   let stk := wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 &&&
     (wbMem ||| wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
-  have hDef : (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+  have hDef : (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       (wbWe &&& (wbV &&& BitVec.ofBool ((redo ||| (stk ||| exc)) == 0#1))) := rfl
   rw [hDef]
   rcases h with hv0 | hw0
@@ -216,14 +216,14 @@ theorem wbStageComb_alu_spec (wbIn : RegFile.WbStageIn.interp)
     (hNoMul : wbIn.2.2.2.2.2.1 = 0#1)
     (hNoMem : wbIn.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoPtw : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1) :
-    (RegFile.qWbStageComb.eval wbIn).1 = wbIn.2.2.1 ∧
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).1 = wbIn.2.2.1 ∧
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
   rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
     dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
   dsimp only at hV hNoAes hNoMul hNoMem hNoPtw
   subst hV; subst hNoAes; subst hNoMul; subst hNoMem; subst hNoPtw
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, mkCombE, RegFile.wbStageComb,
+  dsimp only [evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -233,7 +233,7 @@ theorem wbStageComb_alu_spec (wbIn : RegFile.WbStageIn.interp)
 /-- **`WbStageComb` RV32M Multiplier Exact WriteBack Spec:**
 Directly on live `RegFile.qWbStageComb`, for a valid `MUL`/`MULH`/`MULHSU`/`MULHU` instruction
 (`wbValid = 1`, `wbIsAes = 0`, `wbIsMul = 1`, `wbMemEn = 0`, `wbIsDbusSharing = 0`),
-`wbFinal` equals `MulDiv.qMulWbResult.eval (wbFunct3[1:0], wbMulLow, wbMulHh, ())` and
+`wbFinal` equals `evalQFns MulDiv.mulWbResultFn (wbFunct3[1:0], wbMulLow, wbMulHh, ())` and
 `wbFire = wbRfWe`. -/
 theorem wbStageComb_mul_spec (wbIn : RegFile.WbStageIn.interp)
     (hV : wbIn.1 = 1#1)
@@ -241,16 +241,16 @@ theorem wbStageComb_mul_spec (wbIn : RegFile.WbStageIn.interp)
     (hMul : wbIn.2.2.2.2.2.1 = 1#1)
     (hNoMem : wbIn.2.2.2.2.2.2.2.2.1 = 0#1)
     (hNoPtw : wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1) :
-    (RegFile.qWbStageComb.eval wbIn).1 =
-      MulDiv.qMulWbResult.eval
+    (evalQFns RegFile.wbStageCombFn wbIn).1 =
+      evalQFns MulDiv.mulWbResultFn
         (wbIn.2.1.extractLsb' 0 2, wbIn.2.2.2.2.2.2.1, wbIn.2.2.2.2.2.2.2.1, ()) ∧
-    (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 =
+    (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
   rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
     dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
   dsimp only at hV hNoAes hMul hNoMem hNoPtw
   subst hV; subst hNoAes; subst hMul; subst hNoMem; subst hNoPtw
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, MulDiv.qMulWbResult, mkCombE,
+  dsimp only [evalQFns, RegFile.wbStageCombFn, MulDiv.mulWbResultFn,
     RegFile.wbStageComb, MulDiv.mulWbResultCore,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     MulDiv.MulWbResultIn, MulDiv.MulWbResultIn.qtype,
@@ -620,7 +620,7 @@ theorem coreStep_stutter_refines_rv32
   obtain ⟨hCpu, _⟩ := hStep
   have hFeedRst : (feedRamsToCpuAclk s.2 inp).1 = 0#1 :=
     (feedRamsToCpuAclk_rst s.2 inp).trans hNoRst
-  have hWbFire0 : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 = 0#1 := by
+  have hWbFire0 : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 = 0#1 := by
     apply wbStageComb_noFire_of_invalid_or_noWe
     rcases hNoRfFire with hv0 | hw0
     · left; exact v.hWbIn.1.trans hv0
@@ -715,9 +715,9 @@ theorem coreStep_alu_commit_refines_rv32
     (v.hWbIn.2.2.2.1.trans hNoMul)
     (v.hWbIn.2.2.2.2.1.trans hNoMem)
     hNoWbPtw
-  have hWbFin : (RegFile.qWbStageComb.eval v.wbIn).1 = (cpuStages s.1).2.2.1.2.2.2.2.1 :=
+  have hWbFin : (evalQFns RegFile.wbStageCombFn v.wbIn).1 = (cpuStages s.1).2.2.1.2.2.2.2.1 :=
     hWbSpec.1.trans v.hWbIn.2.1
-  have hWbFire : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 =
+  have hWbFire : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 =
       (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.2.2.2.1 :=
     hWbSpec.2.trans v.hWbIn.2.2.2.2.2
   have hRegs : (absIsa s'.1 mem).regs =
@@ -852,7 +852,7 @@ theorem coreStep_trap_xret_refines_rv32
     rw [v.hCsrNextIn.2.2.1]
     exact (csrTrapEarly_effPriv_of_noGodmode v.csrEIn (v.hCsrEIn.2.trans hFeedGod)).trans
       (by rw [v.hCsrEIn.1])
-  have hWbFire0 : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 = 0#1 := by
+  have hWbFire0 : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 = 0#1 := by
     apply wbStageComb_noFire_of_invalid_or_noWe
     rcases hNoRfFire with hv0 | hw0
     · left; exact v.hWbIn.1.trans hv0
@@ -965,8 +965,8 @@ theorem coreStep_rv32i_alu_retire_refines
     (hNoMTrap : v.csrNextIn.2.2.1.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1)
     (hNoSTrap : v.csrNextIn.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1)
     (hRfDataAlu : (cpuStages s.1).2.2.1.2.2.2.2.1 =
-      AluBranchShift.qIntAlu.eval (AluCtrl.addSub.toQ, AluBitwiseCtrl.xorOp.toQ,
-        AluBranchShift.qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25,
+      evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, AluBitwiseCtrl.xorOp.toQ,
+        evalQFns AluBranchShift.srcPluginFn (0#1, s1, s2, 0#32, 0#25,
           Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 0#1, 0#1, ()), ()))
     (hPcNext : absPc s'.1 = (nextPc &&& 0xfffffffe#32))
     (hStep : CoreBridge.CoreWithRamsStep s inp s') :
@@ -1030,10 +1030,10 @@ theorem coreStep_rv32m_mul_retire_refines
   have hWbSpec := wbStageComb_mul_spec v.wbIn
     (v.hWbIn.1.trans hWbValid) (v.hWbIn.2.2.1.trans hNoAes)
     (v.hWbIn.2.2.2.1.trans hIsMul) (v.hWbIn.2.2.2.2.1.trans hNoMem) hNoWbPtw
-  have hMulRes : (RegFile.qWbStageComb.eval v.wbIn).1 = rv32mMulSpec op a b := by
+  have hMulRes : (evalQFns RegFile.wbStageCombFn v.wbIn).1 = rv32mMulSpec op a b := by
     rw [hWbSpec.1, hMulF3, hMulRegs.1, hMulRegs.2]
     exact mul_3stage_eq_rv32m op a b s1Init wbInit
-  have hWbFire : (RegFile.qWbStageComb.eval v.wbIn).2.2.2.2.1 =
+  have hWbFire : (evalQFns RegFile.wbStageCombFn v.wbIn).2.2.2.2.1 =
       (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.2.2.2.1 :=
     hWbSpec.2.trans v.hWbIn.2.2.2.2.2
   have hRegs : (absIsa s'.1 mem).regs =
@@ -1139,9 +1139,9 @@ theorem coreStep_rv32i_branch_retire_refines
     (hNoMTrap : v.csrNextIn.2.2.1.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1)
     (hNoSTrap : v.csrNextIn.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1)
     (hPcJalr : absPc s'.1 =
-      let mkSrc := AluBranchShift.qSrcPlugin.eval (0#1, s1, s2, 0#32, 0#25,
+      let mkSrc := evalQFns AluBranchShift.srcPluginFn (0#1, s1, s2, 0#32, 0#25,
         Src1Ctrl.rs1.toQ, Src2Ctrl.rs2.toQ, 0#1, 0#1, 1#1, ())
-      let hi := (AluBranchShift.qBranchUnit.eval
+      let hi := (evalQFns AluBranchShift.branchUnitFn
         (BranchCtrl.jalr.toQ, pred, isRvcB, rs1, pcHi, instHi, mkSrc, ())).2.1
       BitVec.cast (by decide : 31 + 1 = 32) (hi ++ 0#1))
     (hStep : CoreBridge.CoreWithRamsStep s inp s') :

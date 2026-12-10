@@ -252,8 +252,8 @@ theorem dbusAxi_write_before_read_fence (st : DbusAxiStateRec)
   have hNe : (pend == 0#3) = false := beq_eq_false_iff_ne.mpr hPend
   dsimp only [dbusAxiFullOutEval, dbusAxiFullOut, mkCombE, dbusAxiFullOutBody, haltWhen,
     DbusAxiStateRec.toQ, DbusCmdStageRec.toQ, DbusCmdPayloadRec.toQ,
-    DbusAxiOutRec.ofQ, DbusAxiAddrOutRec.ofQ,
-    DbusAxiOut, DbusAxiOutRec.qtype, DbusAxiAddrOut, DbusAxiAddrOutRec.qtype,
+    DbusAxiOutRec.ofQ, Soc.AxiTypes.AxiSlaveAddrChan.ofQ,
+    DbusAxiOut, DbusAxiOutRec.qtype, Soc.AxiTypes.AxiSlaveAddrChan.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
@@ -270,8 +270,8 @@ theorem dbusAxi_aw_ar_mutex (st : DbusAxiStateRec) :
   rcases st with ⟨⟨mv, mp⟩, ⟨sv, ⟨swr, saddr, sdat, smask, ssz, slast⟩⟩, pend, inB, fa, fd, rsp⟩
   dsimp only [dbusAxiFullOutEval, dbusAxiFullOut, mkCombE, dbusAxiFullOutBody, haltWhen,
     DbusAxiStateRec.toQ, DbusCmdStageRec.toQ, DbusCmdPayloadRec.toQ,
-    DbusAxiOutRec.ofQ, DbusAxiAddrOutRec.ofQ,
-    DbusAxiOut, DbusAxiOutRec.qtype, DbusAxiAddrOut, DbusAxiAddrOutRec.qtype,
+    DbusAxiOutRec.ofQ, Soc.AxiTypes.AxiSlaveAddrChan.ofQ,
+    DbusAxiOut, DbusAxiOutRec.qtype, Soc.AxiTypes.AxiSlaveAddrChan.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]

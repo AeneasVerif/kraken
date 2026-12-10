@@ -303,9 +303,10 @@ def decompNext {var : QType → Type} {fn : QType → QType → Type}
 
 -- 4. Standalone Module Wrappers (`QCombModule` / `QSeqModule`)
 
-/-- Standalone next-PC selector (`QCombModule`). -/
-def qNextPc : QCombModule NextPcIn (.bits 32) :=
-  mkCombE "vex_next_pc" fun inpVar => (quartz|
+/-- Standalone next-PC selector (`QFns`). -/
+def nextPcFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn NextPcIn (.bits 32) :=
+  .retFn "vex_next_pc" "inp" fun inpVar => (quartz|
     let i : NextPcIn := $(.var inpVar)
     $nextPc(i.pcReg, i.inc, i.s2Pc, i.throw2Reg, i.redoFetch, i.jumpValid, i.jumpPc))
 
@@ -335,7 +336,7 @@ theorem fetchState_dims :
     DecompState.hasNoPadding = true ∧
     FetchDecompState.hasNoPadding = true := by decide
 
-theorem qNextPc_wf : qNextPc.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem nextPcFn_wf : QFns.Wf nextPcFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qFetchStep_wf : qFetchStep.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 theorem qDecompStep_wf : qDecompStep.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)

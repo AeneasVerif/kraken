@@ -295,7 +295,7 @@ theorem qBaochip1xSiliconWrap_step_soc
   generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
   generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
   generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-  generalize (qStepVexCacheSrams.body QType.interp QType.interpFn).interp = fSram
+  generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     mkSocInFromMoore, mkVexInFromSocOut, QVec.getD, QVec.replicate, QVec.modify]
@@ -344,7 +344,7 @@ theorem qCramAxiSoc_step_decompose
       FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
       FastWf.bindQFns_interp]
   generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-  generalize (qCrossbarAsyncRst.body QType.interp QType.interpFn).interp = cbAsyncFn
+  generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
   generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
   generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
   generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn

@@ -184,12 +184,12 @@ theorem icache_flush_done_bridges_coreInv (st : ICacheState.interp)
   fun _ => Or.inl hDone
 
 /-- **Theorem 2 (`icache_reset_establishes`):** Holding `inp.rst = 1#1` for 1 cycle on
-`qICacheNext` establishes `ICacheResetState st'` from any arbitrary state `st`. -/
+`icacheNextFn` establishes `ICacheResetState st'` from any arbitrary state `st`. -/
 theorem icache_reset_establishes (inp : ICacheNextModIn.interp)
     (hRst : inp.1 = 1#1) :
-    ICacheResetState (qICacheNext.eval inp).1 := by
+    ICacheResetState (evalQFns icacheNextFn inp).1 := by
   rcases inp with ⟨rst, ⟨dec, ⟨vld, laddr, herr, fpend, fcnt, frdy, cmdS, wayA, widx, ⟨⟩⟩, ⟨⟩⟩,
-                   hit, mmu, ⟨fl, ppc, fv, fst, dst, fvl, fad, mcr, mrv, mrd, mre, ⟨⟩⟩, ⟨⟩⟩
+                   hit, mmu, ⟨fl, ppc, fv, fst, dst, fvl, mcr, mrv, mrd, mre, ⟨⟩⟩, ⟨⟩⟩
   dsimp only at hRst; subst hRst
   have hNot1 : BitVec.ofBool ((1#1 : BitVec 1) == 0#1) = 0#1 := by decide
   have h0And : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
@@ -201,11 +201,11 @@ theorem icache_reset_establishes (inp : ICacheNextModIn.interp)
   · change (BitVec.ofBool ((1#1 ||| _) == 0#1) &&& _) = 0#1; rw [hOr1L, hNot1, h0And]
 
 /-- **Theorem 3 (`icache_flushing_halts_prefetch`):** Whenever `flushCounter[7] = 0#1`
-(`flushingTags`), Wave-2 `qICacheLookup` forces `prefetchHalt = 1#1`, discharging the
+(`flushingTags`), Wave-2 `icacheLookupFn` forces `prefetchHalt = 1#1`, discharging the
 `ICache` SRAM RDW discard invariant. -/
 theorem icache_flushing_halts_prefetch (inp : ICacheLookupIn.interp)
     (hFlushing : (icLdrFlushCounter (icLoader inp.1)).extractLsb' 7 1 = 0#1) :
-    (qICacheLookup.eval inp).1 = 1#1 := by
+    (evalQFns icacheLookupFn inp).1 = 1#1 := by
   rcases inp with ⟨⟨dec, ⟨vld, laddr, herr, fpend, fcnt, frdy, cmdS, wayA, widx, ⟨⟩⟩, ⟨⟩⟩,
                    fl, fpc, mmu, brd, trd, ⟨⟩⟩
   dsimp only [icLoader, icLdrFlushCounter, QPath.get, QType.structGetAt] at hFlushing

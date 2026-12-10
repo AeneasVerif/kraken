@@ -223,8 +223,10 @@ def aesPostBody {var fn} (rotlBytes : fn (.pair (.bits 2) (.bits 32)) (.bits 32)
 
 /-! ## 4. Standalone Primitives & Sequential Modules (`64` FF Exact) -/
 
-def qRomAddr : QCombModule AesRomAddrIn.qtype (.bits 9) :=
-  mkComb "aes_rom_addr" fun inp => romAddrExpr (quartz| inp.op) (quartz| inp.bs) (quartz| inp.rs2)
+def romAddrFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn AesRomAddrIn.qtype (.bits 9) :=
+  .retFn "aes_rom_addr" "inp" fun inp =>
+    .ret (romAddrExpr (quartz| inp.op) (quartz| inp.bs) (quartz| inp.rs2))
 
 /-- Stage-2 `romSeq` (`32` FF): preserves silicon's unconditional reload (`.en(1'h1)`). -/
 def qRomSeq : QSeqModule (.bits 9) (.bits 32) (.bits 32) :=
@@ -236,13 +238,12 @@ def qRomSeq : QSeqModule (.bits 9) (.bits 32) (.bits 32) :=
           let nextRom := $aesRomWordBody(xtime8, gfInv8, addr)
           (nextRom, curRom))
 
-def qAesPost : QCombModule AesPostIn.qtype (.bits 32) where
-  name := "aes_post"
-  body := fun _ _ =>
-    withRotl32Bytes fun rotlBytes =>
-      (quartz|
-        fn aes_post (inp : AesPostIn) : .bits 32 :=
-          $aesPostBody(rotlBytes, inp.op, inp.bs, inp.rs1, inp.romData))
+def aesPostFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn AesPostIn.qtype (.bits 32) :=
+  withRotl32Bytes fun rotlBytes =>
+    (quartz|
+      fn aes_post (inp : AesPostIn) : .bits 32 :=
+        $aesPostBody(rotlBytes, inp.op, inp.bs, inp.rs1, inp.romData))
 
 /-- Unified `AesZkn` sequential pipeline (`64` FF exact: unconditional `romOut` + `!wbStuck`-gated
   `m2wCalc`). -/
@@ -272,9 +273,9 @@ theorem aesZkn_layout_checks :
     AesZknState.qtype.hasNoPadding = true := by
   decide
 
-theorem qRomAddr_wf : qRomAddr.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem romAddrFn_wf : QFns.Wf romAddrFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qRomSeq_wf : qRomSeq.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
-theorem qAesPost_wf : qAesPost.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem aesPostFn_wf : QFns.Wf aesPostFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qAesZkn_wf : qAesZkn.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end

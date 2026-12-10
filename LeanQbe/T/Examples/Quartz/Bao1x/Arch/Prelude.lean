@@ -83,6 +83,12 @@ def mkSeq {In State Out : QType} (name : String)
   initState := .undef State
   step := fun _ _ => step
 
+/-- Evaluate a closed `QFns` denotationally under `QType.interp`. -/
+abbrev evalQFns {In Out : QType}
+    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In Out)
+    (x : In.interp) : Out.interp :=
+  (f QType.interp QType.interpFn).interp x
+
 /-! ## 3. Shared `(quartz|...)` Hardware Combinators -/
 
 section Combinators

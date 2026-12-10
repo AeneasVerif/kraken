@@ -100,8 +100,6 @@ quartz_struct! ICacheHitOutRec where
 
 quartz_struct! ICacheLookupOutRec where
   prefetchHalt       : BitVec 1
-  fetchData          : BitVec 32
-  fetchPhysAddr      : BitVec 32
   decodePhysAddr     : BitVec 32
   decodeData         : BitVec 32
   decodeCacheMiss    : BitVec 1
@@ -121,7 +119,6 @@ quartz_struct! ICacheNextCtrlInRec where
   fetchStuck  : BitVec 1
   decodeStuck : BitVec 1
   fillValid   : BitVec 1
-  fillAddr    : BitVec 32
   memCmdReady : BitVec 1
   memRspValid : BitVec 1
   memRspData  : BitVec 64
@@ -221,8 +218,6 @@ def icacheLookup {var : QType → Type} {fn : QType → QType → Type}
       else if decErr then FetchOutcome.error
       else FetchOutcome.ok
     { prefetchHalt       := prefetchHalt
-    , fetchData          := hit.word
-    , fetchPhysAddr      := i.mmu.tlb.ppn ++ i.mmu.pageOff
     , decodePhysAddr     := dec.mmu.tlb.ppn ++ dec.mmu.pageOff
     , decodeData         := dec.fetchData
     , decodeCacheMiss    := decMiss
@@ -265,9 +260,10 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     let flCntNext    := $stepFlushCounter(icacheCfg, r, startFlush, false, 0#7, ldr.flushCounter)
     let wayNext      := $victimStep(icacheCfg.victimMode, r, ldr.valid, ldr.wayToAllocate)
     let wordNext     := $beatStep(icacheCfg, r, c.memRspValid, ldr.wordIndex)
+    let fillLineAddr := dec.mmu.tlb.ppn ++ (dec.mmu.pageOff)[11:5]
     let ldrNext : ICacheLoaderState :=
       { valid          := !r && (c.fillValid || (!lastBeat && ldr.valid))
-      , lineAddr       := if c.fillValid then (c.fillAddr)[31:5] else ldr.lineAddr
+      , lineAddr       := if c.fillValid then fillLineAddr else ldr.lineAddr
       , hadError       := !r && ((c.memRspValid && c.memRspError) || (!lastBeat && ldr.hadError))
       , flushPending   := r || (!startFlush && (c.flush || ldr.flushPending))
       , flushCounter   := flCntNext
@@ -296,17 +292,19 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
                         tagWrData, tagRd)
     (stNext, (banksOut, tagsOut)))
 
--- 5. Standalone Module Wrappers (`QCombModule`)
+-- 5. Standalone `QFns` Exports
 
-/-- Standalone Wave-2 `ICache` lookup module (`QCombModule`). -/
-def qICacheLookup : QCombModule ICacheLookupIn ICacheLookupOut :=
-  mkCombE "vex_icache_lookup" fun inpVar => (quartz|
+/-- Standalone Wave-2 `ICache` lookup function (`QFns`). -/
+def icacheLookupFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ICacheLookupIn ICacheLookupOut :=
+  .retFn "vex_icache_lookup" "inp" fun inpVar => (quartz|
     let i : ICacheLookupIn := $(.var inpVar)
     $icacheLookup(i))
 
-/-- Standalone Wave-4 `ICache` next-state + SRAM command module (`QCombModule`). -/
-def qICacheNext : QCombModule ICacheNextModIn ICacheNextOut :=
-  mkCombE "vex_icache_next" fun inpVar => (quartz|
+/-- Standalone Wave-4 `ICache` next-state + SRAM command function (`QFns`). -/
+def icacheNextFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ICacheNextModIn ICacheNextOut :=
+  .retFn "vex_icache_next" "inp" fun inpVar => (quartz|
     let i : ICacheNextModIn := $(.var inpVar)
     $icacheNext(i.rst, i.state, i.hit, i.mmu, i.ctrl))
 
@@ -322,8 +320,8 @@ theorem icacheState_exact_114 :
     icacheCfg.victimMode.width = 2 ∧
     icacheCfg.beatW = 2 := by decide
 
-theorem qICacheLookup_wf : qICacheLookup.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qICacheNext_wf : qICacheNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem icacheLookupFn_wf : QFns.Wf icacheLookupFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem icacheNextFn_wf : QFns.Wf icacheNextFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

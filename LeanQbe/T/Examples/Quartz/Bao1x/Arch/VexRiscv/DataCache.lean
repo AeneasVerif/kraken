@@ -112,11 +112,9 @@ quartz_struct! DCacheCpuOutRec where
   wbMmuException    : BitVec 1
   wbUnalignedAccess : BitVec 1
   wbAccessError     : BitVec 1
-  wbKeepMemRspData  : BitVec 1
   wbExclusiveOk     : BitVec 1
   redo              : BitVec 1
   flushReady        : BitVec 1
-  writesPending     : BitVec 1
 
 -- `75`-bit DataCache → DBus memory command bundle (`camelCase`).
 quartz_struct! DCacheMemCmdOutRec where
@@ -316,11 +314,9 @@ def dcacheWbCombBody {var : QType → Type} {fn : QType → QType → Type}
       , wbMmuException    := wbMmuExc
       , wbUnalignedAccess := wbUnalign
       , wbAccessError     := wbAccessErr
-      , wbKeepMemRspData  := false
       , wbExclusiveOk     := ctrl.lrScReserved
       , redo              := cpuRedo
-      , flushReady        := flushReady
-      , writesPending     := false }
+      , flushReady        := flushReady }
     let memOut : DCacheMemCmdOut :=
       { cmdValid    := memCmdValid
       , cmdWr       := !isRefillCmd && sBReq.wr

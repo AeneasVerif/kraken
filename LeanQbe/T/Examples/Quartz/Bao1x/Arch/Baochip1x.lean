@@ -329,33 +329,32 @@ def mkRbs1kx32 {var fn} (rb : QExpr var fn Rbif1kx32In.qtype) :
 
 /-- Step all `16` cut `VexRiscvAxi4` cache SRAM wrappers (`4× 512×64`, `4× 128×22` ICache tags,
 `4× 128×22` DCache tags, `4× 1024×32Mask4` DCache data) using `.array`-indexed `0..3` per group. -/
-def qStepVexCacheSrams : QCombModule VexCacheSramsStepIn VexCacheSramsStepOut where
-  name := "step_vex_cache_srams"
-  body := fun _ _ =>
-    (quartz|
-      use fRam512   := qRam512x64
-      use fRam128   := qRam128x22
-      use fRam1024m := qRam1024x32Mask4
-      fn step_vex_cache_srams (inp : VexCacheSramsStepIn) : VexCacheSramsStepOut :=
-        let tkNeg := inp.tickAclkNeg
-        let st := inp.state; let cmds := inp.cmds; let ext := inp.ext
-        let aclk := ext.aclk; let trm := ext.sramTrm; let bist := ext.cmBist; let atpg := ext.cmAtpg
-        let (icBSt, icBOut) := $stepRamWay4(geom512x64, fRam512, mkRbs512x64, tkNeg, aclk, bist,
-          atpg, trm, st.icacheBanks, cmds.icacheBanks, ext.icBankRbif, ext.icBankQa)
-        let (icTSt, icTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
-          atpg, trm, st.icacheTags, cmds.icacheTags, ext.icTagRbif, ext.icTagQa)
-        let (dcTSt, dcTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
-          atpg, trm, st.dcacheTags, cmds.dcache.tagWays, ext.dcTagRbif, ext.dcTagQa)
-        let (dcDSt, dcDOut) := $stepRamWay4(geom1024x32m4, fRam1024m, mkRbs1kx32, tkNeg, aclk, bist,
-          atpg, trm, st.dcacheData, cmds.dcache.dataWays, ext.dcDataRbif, ext.dcDataQa)
-        { state := { icacheBanks := icBSt, icacheTags := icTSt, dcacheTags := dcTSt,
-                     dcacheData := dcDSt },
-          out   := { icacheBanks := icBOut, icacheTags := icTOut, dcacheTags := dcTOut,
-                     dcacheData := dcDOut } })
+def stepVexCacheSramsFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn VexCacheSramsStepIn VexCacheSramsStepOut :=
+  (quartz|
+    use fRam512   := qRam512x64
+    use fRam128   := qRam128x22
+    use fRam1024m := qRam1024x32Mask4
+    fn step_vex_cache_srams (inp : VexCacheSramsStepIn) : VexCacheSramsStepOut :=
+      let tkNeg := inp.tickAclkNeg
+      let st := inp.state; let cmds := inp.cmds; let ext := inp.ext
+      let aclk := ext.aclk; let trm := ext.sramTrm; let bist := ext.cmBist; let atpg := ext.cmAtpg
+      let (icBSt, icBOut) := $stepRamWay4(geom512x64, fRam512, mkRbs512x64, tkNeg, aclk, bist,
+        atpg, trm, st.icacheBanks, cmds.icacheBanks, ext.icBankRbif, ext.icBankQa)
+      let (icTSt, icTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
+        atpg, trm, st.icacheTags, cmds.icacheTags, ext.icTagRbif, ext.icTagQa)
+      let (dcTSt, dcTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
+        atpg, trm, st.dcacheTags, cmds.dcache.tagWays, ext.dcTagRbif, ext.dcTagQa)
+      let (dcDSt, dcDOut) := $stepRamWay4(geom1024x32m4, fRam1024m, mkRbs1kx32, tkNeg, aclk, bist,
+        atpg, trm, st.dcacheData, cmds.dcache.dataWays, ext.dcDataRbif, ext.dcDataQa)
+      { state := { icacheBanks := icBSt, icacheTags := icTSt, dcacheTags := dcTSt,
+                   dcacheData := dcDSt },
+        out   := { icacheBanks := icBOut, icacheTags := icTOut, dcacheTags := dcTOut,
+                   dcacheData := dcDOut } })
 
-theorem qStepVexCacheSrams_wf : qStepVexCacheSrams.Wf := by
+theorem stepVexCacheSramsFn_wf : QFns.Wf stepVexCacheSramsFn := by
   intro var1 var2 fn1 fn2
-  dsimp only [qStepVexCacheSrams]
+  dsimp only [stepVexCacheSramsFn]
   refine FastWf.QFnsRel.bindClosed qRam512x64_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qRam128x22_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qRam1024x32Mask4_wf.1 fun _ _ => ?_
@@ -379,7 +378,7 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
     use dbgMooreFn  := Debug.debugAclkMooreOut
     use socFn       := qCramAxiSoc
     use vexFn       := qVexRiscvCore
-    use cacheSramFn := qStepVexCacheSrams
+    use cacheSramFn := stepVexCacheSramsFn
     fn step_baochip1x_core (arg) :=
       let (st, tksInp) := arg
       let (tks, inp) := tksInp
@@ -420,31 +419,13 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let dbgMoore := dbgMooreFn(vexSt.debugAclk)
       let cpuMoore := $Core.vexCoreMooreOut(cpuSt, dbgMoore.cpuCtrl.godmode)
 
-      let dbusAw : AxiSlaveAddrChan := {
-        id := axiOut.axiAw.id, addr := axiOut.axiAw.addr, len := axiOut.axiAw.len,
-        size := axiOut.axiAw.size, burst := axiOut.axiAw.burst, lock := axiOut.axiAw.lock,
-        cache := axiOut.axiAw.cache, prot := axiOut.axiAw.prot, qos := axiOut.axiAw.qos,
-        user := false, valid := axiOut.axiAw.valid
-      }
-      let dbusW : AxiWChan := {
-        payload := { data := axiOut.axiWPayload.data, strb := axiOut.axiWPayload.strb,
-                     last := axiOut.axiWPayload.last },
-        user := false, valid := axiOut.axiWValid
-      }
-      let dbusAr : AxiSlaveAddrChan := {
-        id := axiOut.axiAr.id, addr := axiOut.axiAr.addr, len := axiOut.axiAr.len,
-        size := axiOut.axiAr.size, burst := axiOut.axiAr.burst, lock := axiOut.axiAr.lock,
-        cache := axiOut.axiAr.cache, prot := axiOut.axiAr.prot, qos := axiOut.axiAr.qos,
-        user := false, valid := axiOut.axiAr.valid
-      }
-
       -- Phase 2: `CramAxiSoc` (`5,803` FF, with exact 3-domain gating & async-reset overlay)
       let socIn : CramAxiSocIn := {
         ticks := { tickAclkPos := tks.aclkPos, tickAonPos := tks.aonPos,
                    tickAclkNeg := tks.aclkNeg },
         rst := inp.rst, jtagTrstN := inp.jtagTrstN,
-        dbusAw := dbusAw, dbusW := dbusW, dbusBready := axiOut.axiBReady,
-        dbusAr := dbusAr, dbusRready := axiOut.axiRReady,
+        dbusAw := axiOut.axiAw, dbusW := axiOut.axiW, dbusBready := axiOut.axiBReady,
+        dbusAr := axiOut.axiAr, dbusRready := axiOut.axiRReady,
         pAxiRsp := inp.pAxiRsp, m2WrIn := inp.m2WrIn, m2RdIn := inp.m2RdIn,
         irqBanks := inp.irqBanks, extMbox := inp.extMbox,
         coreUserExt := { satpAsid := cpuMoore.satpAsid, privilege := cpuMoore.effPriv,
@@ -465,9 +446,7 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
         externalResetVector := socOut.externalResetVector, extIrq := socOut.cpuIrq,
         jtag := inp.jtag, ibusRsp := inp.ibusRsp,
         dbusAxi := { awReady := socOut.dbusAwready, wReady := socOut.dbusWready,
-                     bValid := socOut.dbusB.valid, arReady := socOut.dbusArready,
-                     rValid := socOut.dbusR.valid, rResp := socOut.dbusR.resp,
-                     rData := socOut.dbusR.data },
+                     b := socOut.dbusB, arReady := socOut.dbusArready, r := socOut.dbusR },
         sramRd := sramRd
       }
       let (vexNext, vexOut) := vexFn((vexSt, vexIn))
@@ -532,7 +511,7 @@ theorem baochip1xCoreStepFn_wf : QFns.Wf baochip1xCoreStepFn := by
   refine FastWf.QFnsRel.bindClosed Debug.debugAclkMooreOut_wf fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qCramAxiSoc_wf.1 fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qVexRiscvCore_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qStepVexCacheSrams_wf fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed stepVexCacheSramsFn_wf fun _ _ => ?_
   fast_quartz_wf
 
 /-- O(1) modular `.Wf` certificate for `qBaochip1x` (`11,548` FF, `<= std3`). -/
