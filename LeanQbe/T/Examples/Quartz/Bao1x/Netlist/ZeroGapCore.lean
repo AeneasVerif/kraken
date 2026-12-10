@@ -43,6 +43,7 @@ set_option autoImplicit false
 namespace ZeroGapCore
 
 open LeanQbe.T.Native
+open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
@@ -1296,8 +1297,8 @@ theorem canonicalBaochipPiLit_ok (k : Nat) (hk : k < Baochip1xSiliconWrapIn.size
 
 /-- **Zero-Gap Ground Baochip-1x Silicon Certificate (`Baochip1xZeroGapCert`):**
 Zero-hypothesis conjunction of `Baochip1xSiliconCorrectness tcbProp` on concrete
-`siliconStepOfElabWire` AND raw-Verilog `ByteSpanNetlistSat` directly over SHA-256-pinned `nlBs`.
--/
+`siliconStepOfElabWire`, direct SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`, AND
+raw-Verilog `ByteSpanNetlistSat` directly over that same SHA-256-pinned `nlBs`. -/
 abbrev Baochip1xZeroGapCert (tcbProp : Prop)
     (nlBs vspWitBs : List UInt8)
     (w : ElabAigWire) (poMap : Array Nat) (hFlopSz : w.nFlop = Baochip1xState.size)
@@ -1306,6 +1307,7 @@ abbrev Baochip1xZeroGapCert (tcbProp : Prop)
     (invBit : Fin Baochip1xState.size → Bool) : Prop :=
   Baochip1xSiliconCorrectness tcbProp (siliconStepOfElabWire w poMap hFlopSz encodePhysPi)
     rmap invBit ∧
+  sha256Digest nlBs = hexToBytes32Spec sha256HexVexRedactedClean ∧
   (∃ v : VerilogSpanWire,
     parseVerilogSpanWire vspWitBs = some v ∧
     ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
@@ -1313,7 +1315,7 @@ abbrev Baochip1xZeroGapCert (tcbProp : Prop)
       ByteSpanNetlistSat nlBs w v (fun id => w.toAig.evalLit ρ (w.netToLit.getD id 0)))
 
 /-- Construct `Baochip1xZeroGapCert tcbProp` directly from `SiliconMiterBridge` verified native
-postconditions (`<= std3`). -/
+postconditions and the SHA-256 digest proof on `nlBs` (`<= std3`). -/
 theorem baochip1xZeroGapCert_of_posts {tcbProp : Prop}
     {nlBs elabBs origBs mapBs vspWitBs wordWitBs : List UInt8}
     {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
@@ -1321,6 +1323,7 @@ theorem baochip1xZeroGapCert_of_posts {tcbProp : Prop}
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (invBit : Fin Baochip1xState.size → Bool)
     (hArtifacts : SiliconArtifactRoot tcbProp)
+    (hVexSha : sha256Digest nlBs = hexToBytes32Spec sha256HexVexRedactedClean)
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (hOrigParse : parseCecProb origBs = some origProb)
     (hFlopSz : w.nFlop = Baochip1xState.size)
@@ -1331,8 +1334,10 @@ theorem baochip1xZeroGapCert_of_posts {tcbProp : Prop}
     (hBound : BoundaryAlign SiliconFunctionalPins projSiliconOut origProb wordWitBs w emap
       encodePhysPi rmap invBit) :
     Baochip1xZeroGapCert tcbProp nlBs vspWitBs w emap.poMap hFlopSz encodePhysPi rmap invBit :=
-  baochip1xSiliconCorrectness_of_zero_gap_posts encodePhysPi rmap invBit hArtifacts hBij
-    hOrigParse hFlopSz hConnPo hLeft hRight hMiter hBound
+  let ⟨hCert, hVsp⟩ :=
+    baochip1xSiliconCorrectness_of_zero_gap_posts encodePhysPi rmap invBit hArtifacts hBij
+      hOrigParse hFlopSz hConnPo hLeft hRight hMiter hBound
+  ⟨hCert, hVexSha, hVsp⟩
 
 /-- **Master Zero-Gap Live Composition Theorem (`baochip1x_zero_gap_live`, `<= std3`):**
 Composes ALL `8` verified x86-64 JIT checkers (`sha256HashProc`, `verilogSpanCheckProc`,
@@ -1401,6 +1406,7 @@ theorem baochip1x_zero_gap_live
       (NativeObs.mk 1#64 oM))
     (hVspPost : NativeProc.post verilogSpanCheckProc (sizedInputs #[nlSb, elabSb, vspSb])
       (NativeObs.mk 1#64 oV))
+    (hVexSha : sha256Digest nlSb.toList = hexToBytes32Spec sha256HexVexRedactedClean)
     (hEmapDims : rdWord emapSb.toList 3 = Baochip1xState.size ∧ rdWord emapSb.toList 4 = 2319)
     (hOrigA : Baochip1xSiliconWrapIn.size + Baochip1xState.size ≤ (rdU32At origSb.toList 8).toNat)
     (hMwwInPi : ∀ k < Baochip1xSiliconWrapIn.size,
@@ -1547,7 +1553,7 @@ theorem baochip1x_zero_gap_live
       (fun out j => by rw [hPoIdxEq j]; exact projSiliconOut_getLsbD_eq_srcBit out j)
   exact ⟨w, emap, hFlopSz, hElabParse, hMapParse,
     baochip1xZeroGapCert_of_posts (encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit
-      hArtifacts hBij hOrigParse hFlopSz hConnPoEq hLeft hRight hMiter hBound⟩
+      hArtifacts hVexSha hBij hOrigParse hFlopSz hConnPoEq hLeft hRight hMiter hBound⟩
 
 /-- info: 'ZeroGapCore.canonicalBaochipPiLit_ok' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/

@@ -93,7 +93,8 @@ external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` h
 7. **`NativeMulCut` (`aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` × `1`):** certifies
    Gold/Impl `MulStage1` structural cut/substitution and `MCL1` linkage to `mul1Sub`, `mul1Shell`,
    and the `4` `16×16` `BVP1` lanes.
-8. **`Tier1.Host.CecX64` (`cecProc` × `48` pos + `6` mut) + `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc` × `4`):**
+8. **`Tier1.Host.CecX64` (`cecProc` × `48` pos + `6` mut) +
+   `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc` × `4`):**
    discharges all `47` non-`MulStage1` shards, the `MulStage1` shell, all `4` `BVP1` multiplier
    lanes, and `6` negative-control mutants.
 9. Invokes **`ZeroGapBridge.declareLiveWholeChipCertZeroGap`** to declare the **100% CLOSED,
@@ -737,14 +738,21 @@ private def runAttestBaochip1xWholeChip : MetaM Unit := do
   let nonMul1Splits := Array.ofFn (n := 47) fun i => mkSplitData i.val (by omega)
   let mul1Split := mkSplitData 47 (by decide)
   let nonMul1CecPrfs := (Array.range 47).map fun i => (cecResults[i]!).2
-  let vexBytesListE :=
-    mkApp (mkConst ``SizedBytes.toList) (mkConst (liveNs ++ `vexRedactedClean_bytes))
+  let vexSbC := mkConst (liveNs ++ `vexRedactedClean_bytes)
+  let vexBytesListE := mkApp (mkConst ``SizedBytes.toList) vexSbC
+  let hVexShaRawC := mkConst (liveNs ++ `vexRedactedClean_sha256_verified)
   let hArtifactsE := mkApp2 (mkConst ``WholeAttest.mkSiliconArtifactRoot)
-    vexBytesListE (mkConst (liveNs ++ `vexRedactedClean_sha256_verified))
+    vexBytesListE hVexShaRawC
+  let hVexShaSpecE := mkApp2 (mkConst ``WholeAttest.vexNetlist_sha256_to_spec)
+    vexBytesListE hVexShaRawC
+  let elabSbC := mkConst (liveNs ++ `elabAigWire_bytes)
   declareLiveWholeChipCertZeroGap liveNs
     { covCap := maskCoverCapWholeChip
     , cecWorkCap := cecWorkCapWholeChip
     , hArtifactsExpr := hArtifactsE
+    , nlSbExpr := vexSbC
+    , hVexShaExpr := hVexShaSpecE
+    , elabSbExpr := elabSbC
     , rmapExpr := rmapC
     , bijPrfExpr := bijC
     , rmapFwdExpr := rmapFwdC

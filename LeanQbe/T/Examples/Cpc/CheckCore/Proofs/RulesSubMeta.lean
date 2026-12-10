@@ -31,8 +31,8 @@ import Init.Omega
 # Unified CheckCore Rules + SubDispatch Meta-Theorems (`Cpc.CheckCore.Proofs.RulesSubMeta`)
 
 Houses all `*_xfree` theorems, signature alignment (`checkCoreLocalSpecs_sigs`), name uniqueness
-(`checkCoreLocalSpecs_nodup`), unified verification environment `checkCoreExtEnv` (`147` reused
-sub-checker functions + `145` CheckCore functions = `292` verified C0 functions),
+(`checkCoreLocalSpecs_nodup`), unified verification environment `checkCoreExtEnv` (`210` reused
+sub-checker functions + `188` CheckCore functions = `398` verified C0 functions),
 `agreesSharedSubs_checkCoreExtEnv`, and `has_cpc_*` lookup extractors outside `Spec/` to preserve
 100% `[P-Spec]` purity.
 -/
@@ -278,12 +278,12 @@ private theorem local_names_disj_shared :
   intro s hs hsh
   exact (List.nodup_append.mp hnodupAll).2.2 s hsh s hs rfl
 
-/-- Unified verification environment for the closed 292-function `checkCoreExtMod`. -/
+/-- Unified verification environment for the closed 398-function `checkCoreExtMod`. -/
 @[expose] noncomputable def checkCoreExtEnv : Env :=
   Env.override (sharedSubCheckerFns.map Fn.name) sharedSubEnv
     (Env.ofTable checkCoreLocalSpecs)
 
-/-- `checkCoreExtEnv` agrees identically with `sharedSubEnv` on all 147 sub-checker functions. -/
+/-- `checkCoreExtEnv` agrees identically with `sharedSubEnv` on all 210 sub-checker functions. -/
 theorem agreesSharedSubs_checkCoreExtEnv : AgreesSharedSubs checkCoreExtEnv := by
   intro fn hfn xs m Q X
   unfold checkCoreExtEnv

@@ -31,8 +31,8 @@ meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
 # Baochip-1x Tier-1 `MetaM` Zero-Gap Ground Certificate Builder (`ZeroGapBridge`)
 
 Thin Tier-1 `MetaM` declaration builder (`LiveZeroGapBundle`, `declareLiveWholeChipCertZeroGap`)
-wiring the pure `<= std3` Tier-0 core
-[`LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore`](../../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/ZeroGapCore.lean)
+wiring the pure `<= std3` Tier-0 core `ZeroGapCore`
+([`ZeroGapCore.lean`](../../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/ZeroGapCore.lean))
 and `WholeAttest.Baochip1xTcbRoot` into the 100% closed zero-hypothesis ground theorems
 `Live.baochip1x_silicon_verified` and `Live.silicon_correctness`.
 -/
@@ -82,6 +82,9 @@ public structure LiveZeroGapBundle where
   covCap            : Nat
   cecWorkCap        : Nat
   hArtifactsExpr    : Lean.Expr
+  nlSbExpr          : Lean.Expr
+  hVexShaExpr       : Lean.Expr
+  elabSbExpr        : Lean.Expr
   rmapExpr          : Lean.Expr
   bijPrfExpr        : Lean.Expr
   rmapFwdExpr       : Lean.Expr
@@ -350,7 +353,8 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
         sm.hOrigSplit,
         ← mkDecideProof (← mkLe (mkNatLit 12) (mkApp (mkConst ``SizedBytes.len) sm.origHdr20Sb))]
     let hEq8N ← mkCongrArg (mkConst ``UInt32.toNat) hEq8
-    let leLam := mkLambda `x .default natTy (← mkLe (← mkAdd inSzE stateSzE) (mkBVar 0))
+    let leLam ← withLocalDeclD `x natTy fun xF => do
+      mkLambdaFVars #[xF] (← mkLe (← mkAdd inSzE stateSzE) xF)
     mkEqMPR (← mkCongrArg leLam hEq8N) hGe
   let hEmapSp0 := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) eHdr24Sb eRest0Sb) emapSb
   let mkEmapRdWordEq (idx want : Nat) : MetaM Lean.Expr := do
@@ -361,7 +365,8 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
           (mkApp (mkConst ``SizedBytes.len) eHdr24Sb))]
     let hLenE ← mkDecideProof (← mkLe (mkNatLit (4 * idx + 4))
       (mkApp (mkConst ``SizedBytes.len) emapSb))
-    let leLam := mkLambda `l .default natTy (← mkLe (mkNatLit (4 * idx + 4)) (mkBVar 0))
+    let leLam ← withLocalDeclD `l natTy fun lF => do
+      mkLambdaFVars #[lF] (← mkLe (mkNatLit (4 * idx + 4)) lF)
     let hLenList ← mkEqMPR
       (← mkCongrArg leLam (mkApp (mkConst ``SizedBytes.toList_length) emapSb)) hLenE
     let h32 := mkAppN (mkConst ``rd32At_eq_rdU32At)
@@ -465,7 +470,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
       mkLambdaFVars #[kF, wF] (← mkAppM ``BEq.beq #[wF, mkApp (mkConst ``canonicalBaochipPiLit) kF])
     let chkE := mkAppN (mkConst ``checkSbWords) #[wPiSb, pred, mkNatLit 0, inSzE]
     pure <| mkAppN (mkConst ``mwwRootInPi_of_slice)
-      #[ wPrePiSb, wPiSb, wPostPiSb, wordWitSb
+      #[ wordWitSb, wPrePiSb, wPiSb, wPostPiSb
        , mkSbValidProof wPrePiSb, mkSbValidProof wPiSb, mkSbValidProof wPostPiSb
        , mkMidSp wPrePiSb wPiSb wPostPiSb wordWitSb, hPiOffEq
        , ← mkDecideProof
@@ -477,7 +482,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
       mkLambdaFVars #[gF, wF] (← mkAppM ``BEq.beq #[wF, mkApp (mkConst ``UInt32.ofNat) idx])
     let chkE := mkAppN (mkConst ``checkSbWords) #[wStSb, pred, mkNatLit 0, stateSzE]
     pure <| mkAppN (mkConst ``mwwRootInSt_of_slice)
-      #[ wPreStSb, wStSb, wPostStSb, wordWitSb
+      #[ wordWitSb, wPreStSb, wStSb, wPostStSb
        , mkSbValidProof wPreStSb, mkSbValidProof wStSb, mkSbValidProof wPostStSb
        , mkMidSp wPreStSb wStSb wPostStSb wordWitSb, hStOffEq
        , ← mkDecideProof
@@ -489,7 +494,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
         mkApp (mkConst ``siliconOutSrcBit) jF])
     let chkE := mkAppN (mkConst ``checkSbWords) #[wPoSb, pred, mkNatLit 0, mkNatLit 2319]
     pure <| mkAppN (mkConst ``mwwPoIdx_of_slice)
-      #[ wPrePoSb, wPoSb, wRmSb, wordWitSb
+      #[ wordWitSb, wPrePoSb, wPoSb, wRmSb
        , mkSbValidProof wPrePoSb, mkSbValidProof wPoSb, mkSbValidProof wRmSb
        , mkMidSp wPrePoSb wPoSb wRmSb wordWitSb, hPoOffEq
        , ← mkDecideProof (← mkLe (mkNatLit (4 * 2319)) (mkApp (mkConst ``SizedBytes.len) wPoSb))
@@ -515,7 +520,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
     let pred ← withLocalDeclD `i natTy fun iF => withLocalDeclD `w (mkConst ``UInt32) fun wF => do
       let c1 ← mkAppM ``BEq.beq #[wF, mkApp (mkConst ``UInt32.ofNat) (mkNatLit 0xFFFFFFFF)]
       let sh ← mkAppM ``HShiftRight.hShiftRight #[wF, mkApp (mkConst ``UInt32.ofNat) (mkNatLit 1)]
-      let c2 ← mkAppM ``decide #[← mkLe (mkApp (mkConst ``UInt32.toNat) sh) inSzE]
+      let c2 ← mkDecide (← mkLe (mkApp (mkConst ``UInt32.toNat) sh) inSzE)
       mkLambdaFVars #[iF, wF] (mkApp2 (mkConst ``or) c1 c2)
     let chkE := mkAppN (mkConst ``checkSbWords) #[ePiSb, pred, mkNatLit 0, mkNatLit eNPi]
     pure <| mkAppN (mkConst ``emapPiBnd_of_slice)
@@ -565,8 +570,8 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
     , hints := .abbrev, safety := .safe }
   let invMaskC := mkConst invMaskNm
   let invBitNm := ns ++ `invBit
-  let invBitVal ← withLocalDeclD `u finStTy fun uF =>
-    mkLambdaFVars #[uF] (mkApp2 (mkConst ``Nat.testBit) invMaskC (mkApp (mkConst ``Fin.val) uF))
+  let invBitVal ← withLocalDeclD `u finStTy fun uF => do
+    mkLambdaFVars #[uF] (mkApp2 (mkConst ``Nat.testBit) invMaskC (← mkAppM ``Fin.val #[uF]))
   addDecl <| .defnDecl
     { name := invBitNm, levelParams := [], type := ← mkArrow finStTy boolTy, value := invBitVal
     , hints := .abbrev, safety := .safe }
@@ -578,32 +583,29 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
   let (linkSbs, oL) ← destructNativePost b.hMulLinkPost 3
   let (shCecSbs, oShell) ← destructNativePost b.hMul1ShellCecPost 2
   let (mwSbs, oW) ← destructNativePost b.hModWordPost 3
-  let (elabSbs, oE) ← destructNativePost b.hElabPost 1
+  let (_, oE) ← destructNativePost b.hElabPost 1
   let (emapSbs, oM) ← destructNativePost b.hEmapPost 3
   let (vspSbs, oV) ← destructNativePost b.hVspPost 3
   let coverSb := covSbs[0]!; let goldCutSb := gCutSbs[0]!; let implCutSb := iCutSbs[0]!
   let cutsAndSubSb := linkSbs[0]!; let bvpLanesSb := linkSbs[1]!; let linkWitSb := linkSbs[2]!
   let mul1ShellSb := shCecSbs[0]!; let mul1ShellHintsSb := shCecSbs[1]!
-  let origSb := mwSbs[1]!; let wordWitSb := mwSbs[2]!
-  let elabSb := elabSbs[0]!; let emapSb := emapSbs[2]!
-  let nlSb := vspSbs[0]!; let vspSb := vspSbs[2]!
   let addSbDef (suffix : Name) (val : Lean.Expr) : MetaM Lean.Expr := do
     let nm := ns ++ suffix
     addDecl <| .defnDecl
       { name := nm, levelParams := [], type := sbTy, value := val
       , hints := .abbrev, safety := .safe }
     return mkConst nm
-  let _ ← addSbDef `origCec2Bytes origSb
-  let _ ← addSbDef `wordWitBytes wordWitSb
-  let _ ← addSbDef `emapWireBytes emapSb
-  let _ ← addSbDef `vspWitBytes vspSb
-  let sm ← buildZeroGapShardAndMulProofs b origSb coverSb goldCutSb implCutSb mul1ShellSb
+  let origC ← addSbDef `origCec2Bytes mwSbs[1]!
+  let wordWitC ← addSbDef `wordWitBytes mwSbs[2]!
+  let emapC ← addSbDef `emapWireBytes emapSbs[2]!
+  let vspC ← addSbDef `vspWitBytes vspSbs[2]!
+  let sm ← buildZeroGapShardAndMulProofs b origC coverSb goldCutSb implCutSb mul1ShellSb
     cutsAndSubSb bvpLanesSb arListE
-  let bp ← buildZeroGapBoundaryProofs b invMaskC origSb wordWitSb emapSb sm
+  let bp ← buildZeroGapBoundaryProofs b invMaskC origC wordWitC emapC sm
   let hExPrf := mkAppN (mkConst ``ZeroGapCore.baochip1x_zero_gap_live)
     #[ mkConst ``Baochip1xTcbRoot, mkNatLit b.covCap, mkNatLit b.cecWorkCap
      , b.hArtifactsExpr, b.rmapExpr, invBitC, b.bijPrfExpr
-     , nlSb, elabSb, origSb, emapSb, vspSb, wordWitSb, coverSb
+     , b.nlSbExpr, b.elabSbExpr, origC, emapC, vspC, wordWitC, coverSb
      , sm.origHdr20Sb, sm.origBodySb, mkNatLit b.origOutCount, mkNatLit b.totalEnt
      , sm.nonMul1ListE, sm.mul1Triple
      , goldCutSb, implCutSb, mul1ShellSb, mul1ShellHintsSb
@@ -613,9 +615,9 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
      , sm.hOutValid, sm.hAlign, sm.hOrigIdxLen, sm.hTrimAll, sm.hEntEq, sm.hCovSplit
      , b.hCoverPost, sm.hNonMul1All, sm.hMulBufLens, sm.hCutsValid, sm.hCutsFrame, sm.hLanesFrame
      , b.hGoldCutPost, b.hImplCutPost, b.hMulLinkPost, b.hMul1ShellCecPost, hArAll
-     , b.hModWordPost, bp.hWordHdr, b.hElabPost, b.hEmapPost, b.hVspPost, bp.hEmapDims
-     , bp.hOrigAVal, bp.hMwwInPi, bp.hMwwInSt, bp.hEmapPiBnd, bp.hEmapFlop, bp.hRmapAgree
-     , bp.hPoIdxEq ]
+     , b.hModWordPost, bp.hWordHdr, b.hElabPost, b.hEmapPost, b.hVspPost, b.hVexShaExpr
+     , bp.hEmapDims, bp.hOrigAVal, bp.hMwwInPi, bp.hMwwInSt, bp.hEmapPiBnd, bp.hEmapFlop
+     , bp.hRmapAgree, bp.hPoIdxEq ]
   let exNm := ns ++ `zeroGap_exists
   addDecl <| .thmDecl
     { name := exNm, levelParams := [], type := ← inferType hExPrf, value := hExPrf }
@@ -638,7 +640,8 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
     { name := hFlopNm, levelParams := [], type := ← inferType hFlopVal, value := hFlopVal }
   let exSpec3 ← mkAppM ``Classical.choose_spec #[exSpec2]
   let encNm := ns ++ `siliconEncodePhysPi
-  let encVal := mkApp2 (mkConst ``encodePhysPiOfEmap)
+  let encVal := mkApp3 (mkConst ``encodePhysPiOfEmap)
+    (mkConst ``Baochip1xSiliconWrapIn)
     (mkApp (mkConst ``ElabToMiterMap.piMap) (mkConst emapNm))
     (mkApp (mkConst ``ElabAigWire.nPi) (mkConst wNm))
   addDecl <| .defnDecl
