@@ -10,7 +10,7 @@ public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.RegaLemmas4
-import Kraken.AArch64.Regs
+import LeanQbe.T.Arm64.Regs
 import Kraken.SeparationMem
 import Kraken.Mem
 import LeanQbe.T.OpsLemmas

@@ -8,7 +8,6 @@ module
 
 public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.Parser
-public import Kraken.AArch64.Regs
 public import Kraken.AArch64.Semantics
 public import Kraken.AArch64.Sep
 public import Kraken.AArch64.WP

@@ -25,6 +25,7 @@ public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode
+public import LeanQbe.T.CodeLayout
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptBase
@@ -497,6 +498,7 @@ public import LeanQbe.T.SemExt.Mmio
 public import LeanQbe.T.SemExt.TrapLayout
 public import LeanQbe.T.SimplifyGroupPlan
 public import LeanQbe.T.SimplifyGroupPlanLemmas
+public import LeanQbe.T.Slice
 public import LeanQbe.T.Spill
 public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillEmit

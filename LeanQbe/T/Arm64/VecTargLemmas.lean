@@ -9,7 +9,7 @@ import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.IselVecLemmas2
 import LeanQbe.T.Arm64.FrameLemmas
-import Kraken.AArch64.Neon
+import LeanQbe.T.Arm64.NeonLemmas
 
 /-!
 # AAPCS64 Arm64 NEON `LabelClean`, `TargetLayout`, `TargetInit`, & `d8..d15` Preservation

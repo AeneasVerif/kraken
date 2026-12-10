@@ -1,6 +1,5 @@
 module
 
-import Kraken.AArch64.Regs
 import Kraken.AArch64.WP
 
 /-! Tests for `Kraken.AArch64.WP`: `Host`, `Program.wp` combinators, and `Host.step1_iff_interp`. -/
@@ -16,10 +15,17 @@ private def movX1X0 : Directive :=
 
 private def prog : Program := [.label "L", movX1X0, .label "done"]
 
-@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
-  { start := 0x1000, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
+@[instance_reducible] private def wfl : Kraken.WellFormedLayout prog where
+  start := 0x1000
+  instrSize _ := 4
+  instrSize_pos _ := by decide
+  no_overflow := by decide
+  unique_labels := by decide
 
-private abbrev host : Host := .ofLayout prog layout (by decide)
+private abbrev host : Host where
+  prog := prog
+  layout := wfl.toLayout
+  addr_determines_offset _ _ h := @Kraken.Program.sizeBefore_eq_of_addrOf_eq _ _ prog wfl _ _ h
 
 attribute [local instance] host
 
@@ -41,7 +47,9 @@ private theorem step_mov_at_start (s : MachineData) :
         st.data = { s with regs := s.regs.setXReg .X1 (s.regs.getXReg .X0).toBitVec })
       ⟨s, Host.addrOf 0⟩ := by
   refine Host.eventually_label (i := 0) (l := "L") rfl ?_
-  exact Program.step1_of_wp_at (k := 1) (List.isInfixAt_singleton.mpr rfl)
+  exact Program.step1_of_wp_at (k := 1) (List.isInfixAt_iff_getElem?.mpr fun j hj => by
+      obtain rfl : j = 0 := by simpa using hj
+      rfl)
     (wp_mov s) (fun _ h => ⟨rfl, h⟩) (fun _ _ h => False.elim h)
 
 end WPTests
@@ -53,10 +61,17 @@ private def bSelf : Directive :=
 
 private def prog : Program := [.label "L", bSelf, .label "done"]
 
-@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
-  { start := 0x2000, instrSize := fun _ => 4, instrSize_pos := fun _ => by decide }
+@[instance_reducible] private def wfl : Kraken.WellFormedLayout prog where
+  start := 0x2000
+  instrSize _ := 4
+  instrSize_pos _ := by decide
+  no_overflow := by decide
+  unique_labels := by decide
 
-private abbrev host : Host := .ofLayout prog layout (by decide)
+private abbrev host : Host where
+  prog := prog
+  layout := wfl.toLayout
+  addr_determines_offset _ _ h := @Kraken.Program.sizeBefore_eq_of_addrOf_eq _ _ prog wfl _ _ h
 
 attribute [local instance] host
 

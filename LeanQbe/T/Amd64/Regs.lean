@@ -3,8 +3,10 @@ module
 public import Kraken.X64.Semantics
 
 /-!
-# Lemmas about the general-purpose register file
+# Lemmas about the x86-64 General-Purpose Register File
 -/
+
+set_option autoImplicit false
 
 @[expose] public section
 

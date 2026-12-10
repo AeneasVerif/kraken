@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Arm64.BlockLayout
 public import LeanQbe.T.Arm64.IselPairLemmas5
 public import LeanQbe.T.BlockLayoutTarget
-import Kraken.LayoutSpec
+import LeanQbe.T.CodeLayout
 import LeanQbe.T.OpsLemmas
 
 /-!

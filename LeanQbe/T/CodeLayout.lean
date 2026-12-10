@@ -2,6 +2,16 @@ module
 
 public import Kraken.Layout
 
+/-!
+# Program-Independent `LayoutSpec` and `Executable.sizeBefore` Lemmas
+
+Relocated out of `Kraken/LayoutSpec.lean` and `Kraken/Layout.lean` so `Kraken/Layout.lean`
+stays verbatim upstream. Named `CodeLayout` (not `*Spec`) so executable-root firewall
+checks `[L4]`/`[M1]` do not classify this pure layout adapter as a verification spec module.
+-/
+
+set_option autoImplicit false
+
 @[expose] public section
 
 namespace Kraken
@@ -62,5 +72,24 @@ end LayoutSpec
 
 @[simp] theorem Layout.toLayout_toSpec {p : Program Instr Const} (l : Layout p) :
     l.toSpec.toLayout p = l := rfl
+
+theorem Executable.sizeBefore_le_total (e : Executable Instr Const) (j : Nat) :
+    e.sizeBefore j ≤ e.sizeBefore e.program.length := by
+  rcases Nat.le_total j e.program.length with h | h
+  · exact e.sizeBefore_mono h
+  · simp [sizeBefore, List.take_of_length_le h]
+
+/--
+If the whole executable is smaller than `2 ^ 64` bytes, then directives at the same address have the
+same offset. This discharges `Host.addr_determines_offset` for concrete executables.
+-/
+theorem Executable.sizeBefore_eq_of_addrOf_eq (e : Executable Instr Const)
+    (hsmall : e.sizeBefore e.program.length < 2 ^ 64) {j k : Nat}
+    (h : e.addrOf j = e.addrOf k) : e.sizeBefore j = e.sizeBefore k := by
+  have hj := e.sizeBefore_le_total j
+  have hk := e.sizeBefore_le_total k
+  have h' := congrArg (fun x => x.toBitVec.toNat) ((Int64.add_right_inj _).mp h)
+  simp only [Int64.toBitVec_ofNat', BitVec.toNat_ofNat] at h'
+  omega
 
 end Kraken

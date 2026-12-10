@@ -127,7 +127,10 @@ public theorem Host.eventually_of_interp_cps {i : Nat} {d : Directive} {post : @
         (fun st => Eventually (step1 Host.exe) post st)) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
   eventually_trans _ _ _ _
-    (Host.eventually_of_interp (p := []) (List.isInfixAt_singleton.mpr hi) h) (fun _ h => h)
+    (Host.eventually_of_interp (p := [])
+      (List.isInfixAt_iff_getElem?.mpr fun j hj => by
+        obtain rfl : j = 0 := by simpa using hj
+        simpa using hi) h) (fun _ h => h)
 
 /--
 One step at a directive of positive size is exactly the interpretation of that directive. This is
@@ -173,11 +176,11 @@ public theorem Program.wp_singleton [Host] {d : Directive} {Q : MachineData → 
         (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All
           (fun st => (st.pc = Host.addrOf (k + 1) ∧ Q st.data) ∨ E st.pc st.data)) :
     Program.wp [d] Q E s :=
-  fun k hk => Host.eventually_of_interp hk (h k (List.isInfixAt_singleton.mp hk))
+  fun k hk => Host.eventually_of_interp hk (h k hk.cons.1)
 
 public theorem Program.wp_label [Host] {l : Label} {Q : MachineData → Prop}
     {E : Int64 → MachineData → Prop} {s : MachineData} (h : Q s) : Program.wp [.label l] Q E s :=
-  fun _ hk => Host.eventually_label (List.isInfixAt_singleton.mp hk) (.done _ (Or.inl ⟨rfl, h⟩))
+  fun _ hk => Host.eventually_label hk.cons.1 (.done _ (Or.inl ⟨rfl, h⟩))
 
 public theorem Program.wp_append [Host] {p q : Program} {Q : MachineData → Prop}
     {E : Int64 → MachineData → Prop} {s : MachineData}

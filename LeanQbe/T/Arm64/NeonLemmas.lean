@@ -40,7 +40,7 @@ theorem set128_set128_comm (h : r ≠ r') :
 
 end RegVs
 
-namespace Kraken.AArch64.Neon
+namespace LeanQbe.T.Arm64.Neon
 
 theorem getLsbD_lane {w c : Nat} (x : BitVec w) (k i : Nat) (hi : i < c) :
     (x.lane c k).getLsbD i = x.getLsbD (c * k + i) := by
@@ -87,4 +87,4 @@ theorem getLsbD_ofLanes {w c : Nat} (f : Nat → BitVec c) (hpos : 0 < c) (hdvd 
     rw [hk, Nat.mul_comm c k] at hi; exact hi
   simp [hlt]
 
-end Kraken.AArch64.Neon
+end LeanQbe.T.Arm64.Neon

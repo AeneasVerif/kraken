@@ -1,6 +1,5 @@
 module
 
-import Kraken.X64.Regs
 import Kraken.X64.WP
 
 /-! Tests for `Kraken.X64.WP`: `Host`, `Program.wp` combinators, and `Host.step1_iff_interp`. -/
@@ -12,10 +11,17 @@ private def movRaxRbx : Directive :=
 
 private def prog : Program := [.label "L", movRaxRbx, .label "done"]
 
-@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
-  { start := 0x1000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
+@[instance_reducible] private def wfl : Kraken.WellFormedLayout prog where
+  start := 0x1000
+  instrSize _ := 2
+  instrSize_pos _ := by decide
+  no_overflow := by decide
+  unique_labels := by decide
 
-private abbrev host : Host := .ofLayout prog layout (by decide)
+private abbrev host : Host where
+  prog := prog
+  layout := wfl.toLayout
+  addr_determines_offset _ _ h := @Kraken.Program.sizeBefore_eq_of_addrOf_eq _ _ prog wfl _ _ h
 
 attribute [local instance] host
 
@@ -26,7 +32,9 @@ private theorem wp_mov (s : MachineData) :
   refine Program.wp_append (Program.wp_nil (Program.wp_singleton fun _ _ => ?_))
   simp only [movRaxRbx, Directive.interp, Instr.interp, Operation.interp, Operand.interp,
     Effects.All]
-  rw [← Reg64s.get_low64]
+  have hget : s.regs.get (.low .rax .W64) = s.regs.get64 .rax := by
+    simp [Reg64s.get, BitVec.take, BitVec.drop, Reg.base, Reg.offset]
+  rw [← hget]
   exact Or.inl ⟨rfl, rfl⟩
 
 private theorem step_mov_at_start (s : MachineData) :
@@ -35,7 +43,9 @@ private theorem step_mov_at_start (s : MachineData) :
         st.data = s.setReg (.low .rbx .W64) (s.regs.get64 .rax))
       ⟨s, Host.addrOf 0⟩ := by
   refine Host.eventually_label (i := 0) (l := "L") rfl ?_
-  exact Program.step1_of_wp_at (k := 1) (List.isInfixAt_singleton.mpr rfl)
+  exact Program.step1_of_wp_at (k := 1) (List.isInfixAt_iff_getElem?.mpr fun j hj => by
+      obtain rfl : j = 0 := by simpa using hj
+      rfl)
     (wp_mov s) (fun _ h => ⟨rfl, h⟩) (fun _ _ h => False.elim h)
 
 end WPTests
@@ -47,10 +57,17 @@ private def jmpSelf : Directive :=
 
 private def prog : Program := [.label "L", jmpSelf, .label "done"]
 
-@[instance_reducible] private def layout : Kraken.LayoutSpec Instr ConstExpr :=
-  { start := 0x2000, instrSize := fun _ => 2, instrSize_pos := fun _ => by decide }
+@[instance_reducible] private def wfl : Kraken.WellFormedLayout prog where
+  start := 0x2000
+  instrSize _ := 2
+  instrSize_pos _ := by decide
+  no_overflow := by decide
+  unique_labels := by decide
 
-private abbrev host : Host := .ofLayout prog layout (by decide)
+private abbrev host : Host where
+  prog := prog
+  layout := wfl.toLayout
+  addr_determines_offset _ _ h := @Kraken.Program.sizeBefore_eq_of_addrOf_eq _ _ prog wfl _ _ h
 
 attribute [local instance] host
 

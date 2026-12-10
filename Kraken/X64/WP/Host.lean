@@ -1,6 +1,5 @@
 module
 
-public import Kraken.LayoutSpec
 public import Kraken.X64.Semantics
 public import Kraken.Data.List.Infix
 
@@ -22,7 +21,7 @@ private theorem exists_least_le {P : Nat → Prop} {n : Nat} (h : P n) :
   induction n using Nat.strongRecOn with
   | ind n ih => grind
 
-open Kraken (Layout LayoutSpec)
+open Kraken (Layout)
 
 public class Host where
   prog : Program
@@ -220,18 +219,3 @@ private theorem eq_of_nodup_definedLabels {p : Program} (h : (Program.definedLab
 public theorem Host.labelsUnique_of_nodup [Host] (h : (Program.definedLabels Host.prog).Nodup) :
     Host.LabelsUnique :=
   eq_of_nodup_definedLabels h
-
-/-! ## Concrete hosts -/
-
-/--
-A `Host` from a program and a layout that keeps the executable below `2 ^ 64` bytes.
-For concrete programs `hsmall` is decidable.
--/
-@[reducible, expose] public def Host.ofLayout (prog : Program)
-    (layout : LayoutSpec Instr ConstExpr)
-    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : Host where
-  prog := prog
-  layout := layout.toLayout prog
-  addr_determines_offset _ _ h :=
-    Kraken.Executable.sizeBefore_eq_of_addrOf_eq _
-      (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
