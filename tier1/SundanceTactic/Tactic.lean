@@ -30,7 +30,8 @@ fragment of `SundanceTactic.Reify`:
 2. the PROB bytes `encodeProbBytes p` of `p := encode g` (evaluated on the reifier's `Goal`
    value) go to the untrusted solver (`SundanceTactic.solve`), which returns a PROB `q`
    extending `p` and a certificate;
-3. `LeanQbe.Attest.runExec` runs the verified 398-function `CheckCoreExt` checker
+3. `LeanQbe.Attest.runExec` runs the verified `CheckCoreExt` checker (all 401 functions of
+   `checkCoreExtMod`, including the 210 linked sub-checker functions)
    `checkCoreExtSundanceProc` on `#[q, cert]`, giving `hpost : checkCoreExtSundancePost ins obs`;
 4. `checkCoreExt_refute_prefix_sized` closes the goal; its `checkProbPrefixExtNat g len n = true`
    premise (`encode g` and `O(|p| log |p|)` prefix check of `(len, n)` via `checkProbPrefixNat`,
@@ -45,7 +46,11 @@ The checker runs through the realizations of `checkCoreExtUnit` (`checkCoreExtIn
 * `auto` (default): the interpreter when `q` and the certificate together are smaller than
   `sundance.checkerInterpMaxBytes` (default 0) bytes, else the native realization, falling
   back to the interpreter when no native realization is imported for the host (`runExec` policy
-  `auto`).
+  `auto`). The native realizations `checkCoreExtRealX64` / `checkCoreExtRealArm64` come from
+  importing `Tier1.Host.CheckCoreExtX64` / `Tier1.Host.CheckCoreExtArm64`.
+
+The checker workspace is `checkWorkLen` bytes; after a native rejection `runChecker` probes the
+larger workspaces of `checkWorkLens` (unattested) and attests only an accepting one.
 
 Either way the proof has exactly one observation axiom (`_interp_obs_*` or `_native_obs_*`).
 -/
@@ -84,12 +89,45 @@ def checkerPolicy (opts : Options) (bytes : Nat) : MetaM ExecPolicy :=
     return if bytes < sundance.checkerInterpMaxBytes.get opts then .interpOnly else .auto
   | s => throwError "sundance.checker: invalid value `{s}` (expected auto, interp, native)"
 
-/-- Scratch workspace of the verified checker (bytes). -/
+/-- Scratch workspace of the verified checker (bytes): the first size tried. -/
 def checkWorkLen : Nat := 1 <<< 20
+
+/-- Checker workspaces tried in order while a native run rejects (`rc ≠ 1`), headed by
+`checkWorkLen` (see `runChecker`); certificates such as `uf_nested32/16` exhaust `2^20` (it needs
+`2^23`). Interpreted runs are not retried: their time grows with the workspace (6 s at `2^20`,
+20 s at `2^24` on a 30 KB certificate). -/
+def checkWorkLens : List Nat := [checkWorkLen, 1 <<< 24, 1 <<< 26]
 
 /-- Solver workspace (bytes): the `SolveConfig` default (16 MiB) makes the solver give up on
 ~2000-node goals (`x_i ≤ x_{i+1}` chain, n = 1000); 64 MiB solves them. -/
 def solveWorkCap : Nat := 1 <<< 26
+
+/-- Outcome of `runChecker`: the `post` proof of the accepting run, if any, and the
+`(workspace, rc)` of every attempt in order. -/
+structure CheckerRun where
+  hpost? : Option Expr
+  tried : Array (Nat × UInt64)
+
+/-- Run the verified checker `checkCoreExtSundanceProc` on `#[q, cert]` under `policy`: first an
+attested `runExec` at `checkWorkLen`. After a rejected native run, the remaining `checkWorkLens`
+are tried with the unattested `probeExec` (no observation axiom), and only an accepting
+workspace is re-run with `runExec`. Interpreted runs are not retried. -/
+def runChecker (q cert : ByteArray) (policy : ExecPolicy) : MetaM CheckerRun := do
+  let proc (w : Nat) := mkApp (mkConst ``checkCoreExtSundanceProc) (mkNatLit w)
+  let (res, hpost) ← LeanQbe.Attest.runExec (proc checkWorkLen) #[q, cert] { policy }
+  let mut tried := #[(checkWorkLen, res.rc)]
+  if res.rc == 1 then return { hpost? := some hpost, tried }
+  unless res.mechanism matches .native _ do return { hpost? := none, tried }
+  for w in checkWorkLens.drop 1 do
+    let p ← LeanQbe.Attest.probeExec (proc w) #[q, cert] (c := { policy })
+    tried := tried.push (w, p.rc)
+    if p.rc == 1 then
+      let (res, hpost) ← LeanQbe.Attest.runExec (proc w) #[q, cert] { policy }
+      unless res.rc == 1 do
+        throwError "sundance: checker probe accepted but the attested run returned \
+          rc = {res.rc} at workspace {w}"
+      return { hpost? := some hpost, tried }
+  return { hpost? := none, tried }
 
 /-- Close `g` with `sundance`. -/
 def sundanceCore (g : MVarId) : MetaM Unit := do
@@ -110,10 +148,10 @@ def sundanceCore (g : MVarId) : MetaM Unit := do
   | .unknown _ why => throwError "sundance: the solver gave up: {why}"
   | .unsat q cert =>
     let policy ← checkerPolicy (← getOptions) (q.size + cert.size)
-    let (res, hpost) ← LeanQbe.Attest.runExec
-      (mkApp (mkConst ``checkCoreExtSundanceProc) (mkNatLit checkWorkLen)) #[q, cert] { policy }
-    unless res.rc == 1 do
-      throwError "sundance: the verified checker rejected the certificate (rc = {res.rc})"
+    let run ← runChecker q cert policy
+    let some hpost := run.hpost?
+      | throwError "sundance: the verified checker rejected the certificate \
+          ((workspace, rc) tried: {run.tried.toList})"
     -- `hpost : (checkCoreExtSundanceProc w).post ins obs`
     let parts ← Tier1.PostKit.destructNativePost hpost 1
     let (insE, obsE, sb, bs) := (parts.insE, parts.obsE, parts.inSbs[0]!, parts.inListTail)
