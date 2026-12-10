@@ -16,8 +16,7 @@ stages plus pure-Lean assembly:
 2. **Target legalization ([`Legal.lean`](Legal.lean), [`LegalFlat.lean`](LegalFlat.lean)):**
    Lowers source types and operations to each target's `LegalTarget` (`x64LegalTarget`: `[8, 16,
    32, 64]` scalar + `[128, 256, 512]` packed `i32`/`f32` SIMD; `armLegalTarget`: `[8, 16, 32, 64]`
-   scalar only, `VReg := Empty`, with experimental `armNeonTarget` / `armNeonLegalTarget` adding
-   `128`-bit NEON `v4i32` / `.pair` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean)), gated by
+   scalar only, `VReg := Empty`), gated by
    `supportsSource`.
 3. **Late mid-end optimization ([`Opt.lean`](Opt.lean), [`Main.lean`](Main.lean), [`MainFlat.lean`](MainFlat.lean)):**
    `divConst`, `memLoad`, `loadGather`, `assumeBits`, `ifOptBits`, `simplifyGroupFast`,
@@ -178,8 +177,7 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
   `Isa.isLegalTy`/`hasBank`; only 128-bit packed `f32` `fadd`/`fsub` exist on x64 `IselVec`, and
   `abiClean` rejects SSE FP `addps`/`subps` on `byteSem`). `Amd64/AsmV2/Codec` excludes
   `AvxOperation` and high-byte `%ah..%dh`; `Arm64/AsmV2/Encode` is scalar-only (`armLegalTarget`,
-  `VReg := Empty`; experimental `armNeonTarget` in [`Arm64/VecTarg.lean`](Arm64/VecTarg.lean) is
-  separate from `AsmV2`) and excludes `BFM`/`BIC_s`/`BICS_s`/`EON_s`. The IR has no syscalls,
+  `VReg := Empty`) and excludes `BFM`/`BIC_s`/`BICS_s`/`EON_s`. The IR has no syscalls,
   threads, exceptions, or heap allocator — all memory enters as caller-provided flat byte buffers
   or declared `exit`s.
 - **Execution runtime & Lean kernel:** Lean 4's kernel is trusted everywhere; `runExec` native JIT
@@ -260,7 +258,7 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
 | Path | Contents |
 | :--- | :--- |
 | [`LeanQbe/T/`](.) (`289` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`), `Target`, staged mid-end (`Opt*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
-| [`Amd64/`](Amd64/) (`443` files) & [`Arm64/`](Arm64/) (`420` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends (`Arm64/VecTarg` adds experimental NEON), `AsmV2/` (`29` x64 XED + `10` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
+| [`Amd64/`](Amd64/) (`443` files) & [`Arm64/`](Arm64/) (`412` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`29` x64 XED + `8` Arm64 XML modules), `Native/` (`6` each: `ByteSem*`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
 | [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`22`), [`Det/`](Det/) (`23`), [`Xcap/`](Xcap/) (`4`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, and XCAP `TargetSafe` bridges |
 | [`Main.lean`](../../Main.lean), [`MainArm64.lean`](../../MainArm64.lean), [`tools/leanqbe_run/`](../../tools/leanqbe_run/README.md) | Standalone `leanqbe` / `leanqbe-arm64` CLI binaries and unified multi-frontend Python driver |
 | [`test/kraken_isa/`](../../test/kraken_isa/README.md), [`test/asm_elf64/`](../../test/asm_elf64/), [`examples/native_collatz/`](../../examples/native_collatz/README.md) | Kraken ISA differential-fuzzing suite, ELF64 GAS/LLVM link+exec tests, and `runExec` `byteSem` showcases |

@@ -105,13 +105,6 @@ def groupForOp : ArmXmlOp → ArmXmlGroup
   | .udiv | .sdiv | .lslv | .lsrv | .asrv | .rorv => grpDp2Src
   | .rbit | .rev16 | .rev | .clz | .cls => grpDp1Src
   | .madd | .msub | .smaddl | .umaddl | .smulh | .umulh => grpDp3Src
-  | .vstr64Pos | .vldr64Pos | .vstr128Pos | .vldr128Pos => grpSimdLdStPos
-  | .vstr64Reg | .vldr64Reg | .vstr128Reg | .vldr128Reg => grpSimdLdStReg
-  | .vstur64 | .vldur64 | .vstur128 | .vldur128 => grpSimdLdStUnscaled
-  | .vadd4s | .vadd2d | .vsub4s | .vsub2d | .vand16b | .vorr16b | .veor16b
-  | .bsl16b | .vmvn16b | .zip12d | .ext16b | .insD1X | .umovWS | .umovXD1 => grpSimdReg
-  | .vshl4s | .vshl2d | .vushr4s | .vushr2d => grpSimdShift
-  | .fmovDX | .fmovXD => grpFloat2Int
 
 def findRow (op : ArmXmlOp) (w : RegWidth) : Option ArmXmlRow :=
   (groupForOp op).rows.find? fun r => r.op == op && r.width == w
@@ -176,7 +169,6 @@ def encodeMemSBit (scale : Nat) (amt : MemExtendAmount) : Except String Nat :=
   | 4, .E2 => .ok 1
   | 8, .E0 => .ok 0
   | 8, .E3 => .ok 1
-  | 16, .E0 => .ok 0
   | _, _ => .error s!"mem reg extend amount invalid for scale {scale}"
 
 def selectAddSubE (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
@@ -261,59 +253,6 @@ def selectPairMem (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth)
     emitRow (pairMemOpForIndex offOp preOp postOp index) w [(.imm7, imm7), (.rt2, t2),
       (.rn, rn), (.rt, t1)]
   | .reg _ => .error "LDP/STP only supports immediate offsets"
-
-def selectNeonEncoding (op : NeonOp) : Except String (ArmXmlRow × FieldEnv) :=
-  match op with
-  | .VLDR .w64 vt a => selectMemScalar .vldr64Pos .vldr64Reg .W64 8 (vRegCode vt) a
-  | .VLDR .w128 vt a => selectMemScalar .vldr128Pos .vldr128Reg .W64 16 (vRegCode vt) a
-  | .VSTR .w64 vt a => selectMemScalar .vstr64Pos .vstr64Reg .W64 8 (vRegCode vt) a
-  | .VSTR .w128 vt a => selectMemScalar .vstr128Pos .vstr128Reg .W64 16 (vRegCode vt) a
-  | .VLDUR .w64 vt u => selectMemUnscaled .vldur64 .W64 (vRegCode vt) u
-  | .VLDUR .w128 vt u => selectMemUnscaled .vldur128 .W64 (vRegCode vt) u
-  | .VSTUR .w64 vt u => selectMemUnscaled .vstur64 .W64 (vRegCode vt) u
-  | .VSTUR .w128 vt u => selectMemUnscaled .vstur128 .W64 (vRegCode vt) u
-  | .VADD arr vd vn vm =>
-    let xmlOp := match arr with | .v4s => .vadd4s | .v2d => .vadd2d
-    emitRow xmlOp .W64 [(.rm, vRegCode vm), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .VSUB arr vd vn vm =>
-    let xmlOp := match arr with | .v4s => .vsub4s | .v2d => .vsub2d
-    emitRow xmlOp .W64 [(.rm, vRegCode vm), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .VBIT2 bitOp vd vn vm =>
-    let xmlOp := match bitOp with | .and => .vand16b | .orr => .vorr16b | .eor => .veor16b
-    emitRow xmlOp .W64 [(.rm, vRegCode vm), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .VMVN vd vn =>
-    emitRow .vmvn16b .W64 [(.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .SHL_I .v4s vd vn sh => do
-    if sh >= 32 then throw s!"NEON SHL 4s shift {sh} >= 32"
-    emitRow .vshl4s .W64 [(.imm5, sh), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .SHL_I .v2d vd vn sh => do
-    if sh >= 64 then throw s!"NEON SHL 2d shift {sh} >= 64"
-    emitRow .vshl2d .W64 [(.imm6, sh), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .USHR_I .v4s vd vn sh => do
-    if sh < 1 || sh > 32 then throw s!"NEON USHR 4s shift {sh} out of [1, 32]"
-    emitRow .vushr4s .W64 [(.imm5, 32 - sh), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .USHR_I .v2d vd vn sh => do
-    if sh < 1 || sh > 64 then throw s!"NEON USHR 2d shift {sh} out of [1, 64]"
-    emitRow .vushr2d .W64 [(.imm6, 64 - sh), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .FMOV_D_X vd xn =>
-    emitRow .fmovDX .W64 [(.rn, regZrCode xn), (.rd, vRegCode vd)]
-  | .FMOV_X_D xd vn =>
-    emitRow .fmovXD .W64 [(.rn, vRegCode vn), (.rd, regZrCode xd)]
-  | .INS_D1_X vd xn =>
-    emitRow .insD1X .W64 [(.rn, regZrCode xn), (.rd, vRegCode vd)]
-  | .UMOV_W_S xd vn idx => do
-    if idx >= 4 then throw s!"NEON UMOV s[{idx}] >= 4"
-    emitRow .umovWS .W64 [(.idx2, idx), (.rn, vRegCode vn), (.rd, regZrCode xd)]
-  | .UMOV_X_D1 xd vn =>
-    emitRow .umovXD1 .W64 [(.rn, vRegCode vn), (.rd, regZrCode xd)]
-  | .ZIP1_2D vd vn vm =>
-    emitRow .zip12d .W64 [(.rm, vRegCode vm), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .EXT_16B vd vn vm imm4 => do
-    if imm4 >= 16 then throw s!"NEON EXT imm4 {imm4} >= 16"
-    emitRow .ext16b .W64
-      [(.rm, vRegCode vm), (.imm4, imm4), (.rn, vRegCode vn), (.rd, vRegCode vd)]
-  | .BSL_16B vd vn vm =>
-    emitRow .bsl16b .W64 [(.rm, vRegCode vm), (.rn, vRegCode vn), (.rd, vRegCode vd)]
 
 /-! ## 4. Direct `Kraken.AArch64.Instr` Table-Driven Encoder -/
 
@@ -480,7 +419,6 @@ def selectEncoding (resolveLabel : String → Except String Int)
     emitRow .umulh .W64 [(.rm, regZrCode rm), (.rn, regZrCode rn), (.rd, regZrCode rd)]
   | ⟨_, .PRFM prfop a⟩ =>
     selectMemScalar .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a
-  | ⟨.W64, .NEON op⟩ => selectNeonEncoding op
   | _ => .error "unsupported Kraken.AArch64 operation in Arm64 AsmV2"
 
 /-- Encode one `Kraken.AArch64.Instr` directly into its 32-bit machine word via `ArmXmlSpec`. -/

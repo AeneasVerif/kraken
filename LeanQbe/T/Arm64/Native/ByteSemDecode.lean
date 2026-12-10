@@ -682,41 +682,6 @@ private theorem memScalarGpr_norm_decode {posOp regOp : ArmXmlOp} {w rw : RegWid
     rw [hrt, decRegOrZr_regZrCode]
     exact ⟨rfl, rfl⟩
 
-private theorem memScalarVreg_norm_decode {posOp regOp : ArmXmlOp}
-    {scale : Nat} {vt : VReg} {a : AddrExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : VReg → AddrExpr → NeonOp)
-    (hm : memScalarMatches posOp regOp .W64 scale (vRegCode vt) a dec)
-    (hlhs : lhs = ((normAddrExpr a >>= fun a' => some (mk vt a')) >>=
-      fun nop => some ⟨.W64, .NEON nop⟩))
-    (hpos : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, posOp, .W64, vals⟩ =
-      some ⟨.W64, .NEON (mk (decVReg (vals.fget .rt)) {
-        base := decRegOrSp .W64 (vals.fget .rn)
-        off := .imm { imm := .int64 (Int64.ofNat (vals.fget .imm12 * scale)), index := none }
-      })⟩)
-    (hreg : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, regOp, .W64, vals⟩ =
-      (decMemExtendType (vals.fget .option) >>= fun extType =>
-        decMemExtendAmt scale (vals.fget .sBit) >>= fun amt =>
-          let regW := expectedMemRegWidth extType
-          some ⟨.W64, .NEON (mk (decVReg (vals.fget .rt)) {
-            base := decRegOrSp .W64 (vals.fget .rn)
-            off := .reg { reg := ⟨regW, decRegOrZr regW (vals.fget .rm)⟩, ext := ⟨extType, amt⟩ }
-          })⟩)) :
-    lhs = decodeToKrakenWith readPool dec ∧
-    (decodeToKrakenWith readPool dec).isSome = true := by
-  rcases dec with ⟨raw, dop, dw, vals⟩
-  obtain ⟨hw, hrt, ⟨hop, hnorm⟩ | ⟨hop, extType, amt, ht, ha, hnorm⟩⟩ := decodeMemScalar_pos hm
-  · dsimp only at hw hrt hop hnorm; subst dw; subst dop
-    rw [hlhs, hnorm, hpos, hrt, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
-  · dsimp only at hw hrt hop ht ha hnorm; subst dw; subst dop
-    rw [hlhs, hnorm, hreg, ht]
-    dsimp only [bind, Option.bind]
-    rw [ha]
-    dsimp only [Option.bind]
-    rw [hrt, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
-
 private theorem memUnscaledGpr_norm_decode {xmlOp : ArmXmlOp} {w rw : RegWidth}
     {rt : RegOrZr rw} {u : UnscaledAddrExpr} {dec : ArmXmlDecoded}
     {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
@@ -734,26 +699,6 @@ private theorem memUnscaledGpr_norm_decode {xmlOp : ArmXmlOp} {w rw : RegWidth}
   obtain ⟨hop, hw, hrt, hnorm⟩ := normUnscaledAddrExpr_of_matches hm
   dsimp only at hop hw hrt hnorm; subst dop; subst dw
   rw [hlhs, hnorm, hrhs, hrt, decRegOrZr_regZrCode]
-  exact ⟨rfl, rfl⟩
-
-private theorem memUnscaledVreg_norm_decode {xmlOp : ArmXmlOp}
-    {vt : VReg} {u : UnscaledAddrExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : VReg → UnscaledAddrExpr → NeonOp)
-    (hm : memUnscaledMatches xmlOp .W64 (vRegCode vt) u dec)
-    (hlhs : lhs = ((normUnscaledAddrExpr u >>= fun u' => some (mk vt u')) >>=
-      fun nop => some ⟨.W64, .NEON nop⟩))
-    (hrhs : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, .W64, vals⟩ =
-      some ⟨.W64, .NEON (mk (decVReg (vals.fget .rt)) {
-        base := decRegOrSp .W64 (vals.fget .rn)
-        imm := .int64 (Int64.ofInt (signedUnscaledImm (vals.fget .imm9)))
-      })⟩) :
-    lhs = decodeToKrakenWith readPool dec ∧
-    (decodeToKrakenWith readPool dec).isSome = true := by
-  rcases dec with ⟨raw, dop, dw, vals⟩
-  obtain ⟨hop, hw, hrt, hnorm⟩ := normUnscaledAddrExpr_of_matches hm
-  dsimp only at hop hw hrt hnorm; subst dop; subst dw
-  rw [hlhs, hnorm, hrhs, hrt, decVReg_vRegCode]
   exact ⟨rfl, rfl⟩
 
 private theorem shiftRegNoRor_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
@@ -900,119 +845,6 @@ private theorem ccmpImm_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
   rw [hlhs, hrhs, himm5, hnzcv, ite_eq_left ⟨hlt1, hlt2⟩,
     hrn, hcc, decRegOrZr_regZrCode, decCondCode_condCode]
   exact ⟨rfl, rfl⟩
-
-private theorem vreg3_norm_decode {xmlOp : ArmXmlOp}
-    {vd vn vm : VReg} {dec : ArmXmlDecoded} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : VReg → VReg → VReg → _root_.Instr)
-    (hm : dec.op = xmlOp ∧ dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm)
-    (hlhs : lhs = some (mk vd vn vm))
-    (hrhs : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, .W64, vals⟩ =
-      some (mk (decVReg (vals.fget .rd)) (decVReg (vals.fget .rn)) (decVReg (vals.fget .rm)))) :
-    lhs = decodeToKrakenWith readPool dec ∧
-    (decodeToKrakenWith readPool dec).isSome = true := by
-  rcases dec with ⟨raw, dop, dw, vals⟩
-  rcases hm with ⟨hop, hw, hrd, hrn, hrm⟩
-  dsimp only at hop hw hrd hrn hrm; subst hop; subst hw
-  rw [hlhs, hrhs, hrd, hrn, hrm, decVReg_vRegCode, decVReg_vRegCode, decVReg_vRegCode]
-  exact ⟨rfl, rfl⟩
-
-private theorem normInstr_eq_of_neon {dec : ArmXmlDecoded}
-    {nop : NeonOp} {pcOff off : Nat} {labelsNat : String → Option Nat}
-    {poolAddr : UInt64 → Option Nat} {readPool : Nat → Option UInt64}
-    (hm : ArmMatchesKraken dec ⟨.W64, .NEON nop⟩ pcOff labelsNat poolAddr) :
-    normInstr off labelsNat ⟨.W64, .NEON nop⟩ = decodeToKrakenWith readPool dec ∧
-    (decodeToKrakenWith readPool dec).isSome = true := by
-  cases nop with
-  | VLDR mw _ _ =>
-    cases mw <;> exact memScalarVreg_norm_decode (.VLDR _) hm rfl (fun _ _ => rfl) (fun _ _ => rfl)
-  | VSTR mw _ _ =>
-    cases mw <;> exact memScalarVreg_norm_decode (.VSTR _) hm rfl (fun _ _ => rfl) (fun _ _ => rfl)
-  | VLDUR mw _ _ =>
-    cases mw <;> exact memUnscaledVreg_norm_decode (.VLDUR _) hm rfl (fun _ _ => rfl)
-  | VSTUR mw _ _ =>
-    cases mw <;> exact memUnscaledVreg_norm_decode (.VSTUR _) hm rfl (fun _ _ => rfl)
-  | VADD arr _ _ _ =>
-    cases arr <;>
-      exact vreg3_norm_decode (fun a b c => ⟨.W64, .NEON (.VADD _ a b c)⟩) hm rfl (fun _ _ => rfl)
-  | VSUB arr _ _ _ =>
-    cases arr <;>
-      exact vreg3_norm_decode (fun a b c => ⟨.W64, .NEON (.VSUB _ a b c)⟩) hm rfl (fun _ _ => rfl)
-  | VBIT2 bitOp _ _ _ =>
-    cases bitOp <;>
-      exact vreg3_norm_decode (fun a b c => ⟨.W64, .NEON (.VBIT2 _ a b c)⟩) hm rfl (fun _ _ => rfl)
-  | ZIP1_2D _ _ _ =>
-    exact vreg3_norm_decode (fun a b c => ⟨.W64, .NEON (.ZIP1_2D a b c)⟩) hm rfl (fun _ _ => rfl)
-  | BSL_16B _ _ _ =>
-    exact vreg3_norm_decode (fun a b c => ⟨.W64, .NEON (.BSL_16B a b c)⟩) hm rfl (fun _ _ => rfl)
-  | VMVN _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    rcases hm with ⟨hop, hw, hrd, hrn⟩
-    dsimp only at hop hw hrd hrn; subst hop; subst hw
-    dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith, wrapNeon64]
-    rw [hrd, hrn, decVReg_vRegCode, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
-  | SHL_I arr _ _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    cases arr <;> (
-      rcases hm with ⟨hop, hw, hlt, himm, hrd, hrn⟩
-      dsimp only at hop hw himm hrd hrn; subst hop; subst hw
-      dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith]
-      rw [himm, ite_eq_left ⟨rfl, hlt⟩, hrd, hrn, decVReg_vRegCode, decVReg_vRegCode]
-      exact ⟨rfl, rfl⟩)
-  | USHR_I arr _ _ sh =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    cases arr with
-    | v4s =>
-      rcases hm with ⟨hop, hw, hlo, _, hsum, hrd, hrn⟩
-      dsimp only at hop hw hsum hrd hrn; subst hop; subst hw
-      have hlt : vals.fget .imm5 < 32 :=
-        Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hlo) (Nat.le_of_eq hsum)
-      have hsub : 32 - vals.fget .imm5 = sh :=
-        Nat.sub_eq_of_eq_add (hsum.symm.trans (Nat.add_comm _ _))
-      dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith]
-      rw [ite_eq_left ⟨rfl, hlt⟩, hsub, hrd, hrn, decVReg_vRegCode, decVReg_vRegCode]
-      exact ⟨rfl, rfl⟩
-    | v2d =>
-      rcases hm with ⟨hop, hw, hlo, _, hsum, hrd, hrn⟩
-      dsimp only at hop hw hsum hrd hrn; subst hop; subst hw
-      have hlt : vals.fget .imm6 < 64 :=
-        Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hlo) (Nat.le_of_eq hsum)
-      have hsub : 64 - vals.fget .imm6 = sh :=
-        Nat.sub_eq_of_eq_add (hsum.symm.trans (Nat.add_comm _ _))
-      dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith]
-      rw [ite_eq_left ⟨rfl, hlt⟩, hsub, hrd, hrn, decVReg_vRegCode, decVReg_vRegCode]
-      exact ⟨rfl, rfl⟩
-  | FMOV_D_X _ _ | INS_D1_X _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    rcases hm with ⟨hop, hw, hrd, hrn⟩
-    dsimp only at hop hw hrd hrn; subst hop; subst hw
-    dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith, wrapNeon64]
-    rw [hrd, hrn, decVReg_vRegCode, decRegOrZr_regZrCode]
-    exact ⟨rfl, rfl⟩
-  | FMOV_X_D _ _ | UMOV_X_D1 _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    rcases hm with ⟨hop, hw, hrd, hrn⟩
-    dsimp only at hop hw hrd hrn; subst hop; subst hw
-    dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith, wrapNeon64]
-    rw [hrd, hrn, decRegOrZr_regZrCode, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
-  | UMOV_W_S _ _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    rcases hm with ⟨hop, hw, hlt, hidx, hrd, hrn⟩
-    dsimp only at hop hw hidx hrd hrn; subst hop; subst hw
-    dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith]
-    rw [hidx, ite_eq_left ⟨rfl, hlt⟩, hrd, hrn, decRegOrZr_regZrCode, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
-  | EXT_16B _ _ _ _ =>
-    rcases dec with ⟨raw, dop, dw, vals⟩
-    rcases hm with ⟨hop, hw, hlt, himm, hrd, hrn, hrm⟩
-    dsimp only at hop hw himm hrd hrn hrm; subst hop; subst hw
-    dsimp only [normInstr, normNeonOp, bind, Option.bind, decodeToKrakenWith]
-    rw [himm, ite_eq_left ⟨rfl, hlt⟩, hrd, hrn, hrm,
-      decVReg_vRegCode, decVReg_vRegCode, decVReg_vRegCode]
-    exact ⟨rfl, rfl⟩
 
 /-- Every instruction satisfying `ArmMatchesKraken` (with `noLitAddrInstr`) normalizes to the
 canonical output of `decodeToKrakenWith readPool dec`, provided `readPool` agrees with `poolAddr`
@@ -1247,7 +1079,6 @@ public theorem normInstr_eq_decodeToKrakenWith
     exact gpr3_norm_decode (fun a b c => ⟨.W64, .SMULH a b c⟩) hm rfl (fun _ _ => rfl)
   | UMULH _ _ _ =>
     exact gpr3_norm_decode (fun a b c => ⟨.W64, .UMULH a b c⟩) hm rfl (fun _ _ => rfl)
-  | NEON _ => exact normInstr_eq_of_neon hm
   | _ => exact False.elim hm
 
 /-- **Decode determinism of `ArmMatchesKraken`**: at any instruction `pcOff`, `labelsNat`, and

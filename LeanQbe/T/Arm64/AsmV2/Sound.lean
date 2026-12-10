@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Arm64.AsmV2.SoundCore
-import LeanQbe.T.Arm64.AsmV2.Neon
 import Std.Data.HashMap.Lemmas
 
 /-!
@@ -279,6 +278,110 @@ private theorem selectPairMem_sound {isLoad : Bool} {offOp preOp postOp : ArmXml
                   by simp [FieldEnv.fget], hldpNe, immE, idx, off, rfl, hwbNe, hop, hev,
                   by simpa [FieldEnv.fget] using hmul⟩
           exact hsc (if w == .W64 then 8 else 4) rfl h
+
+private theorem encodeMemSBit_sound {scale sBit : Nat} {amt : MemExtendAmount}
+    (h : encodeMemSBit scale amt = .ok sBit) :
+    sBit < 2 ∧ memExtendSBitMatches scale sBit amt := by
+  unfold encodeMemSBit at h
+  split at h <;> first
+    | contradiction
+    | (simp only [Except.ok.injEq] at h; subst h; simp [memExtendSBitMatches])
+
+private theorem selectMemScalar_sound (posOp regOp : ArmXmlOp) (w : RegWidth) (scale : Nat)
+    {rtCode : Nat}
+    (hpos : ∃ r, findRow posOp w = some r ∧ r.op = posOp ∧ r.width = w ∧
+      r.fields = [⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] ∧ r.cond = .none)
+    (hreg : ∃ r, findRow regOp w = some r ∧ r.op = regOp ∧ r.width = w ∧
+      r.fields = [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.sBit, 12, 1⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] ∧
+      r.cond = .memExtOpt)
+    (hscale : 0 < scale) (hrt : rtCode < 32)
+    {a : AddrExpr} {row : ArmXmlRow} {env : FieldEnv}
+    (h : selectMemScalar posOp regOp w scale rtCode a = .ok (row, env)) :
+    ∃ dec, decodeWord (packWord row env) = some dec ∧
+      memScalarMatches posOp regOp w scale rtCode a dec := by
+  unfold selectMemScalar at h
+  rcases a with ⟨base, offA⟩
+  dsimp only at h
+  cases offA with
+  | imm im =>
+    rcases im with ⟨immE, idx⟩
+    cases idx with
+    | some _ => simp at h
+    | none =>
+      simp only [bind, Except.bind] at h
+      cases hev : evalConstInt immE with
+      | error _ => simp [hev] at h
+      | ok off =>
+        simp only [hev] at h
+        split at h
+        · contradiction
+        · rename_i hok
+          simp only [Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, Int.ofNat_eq_natCast] at hok
+          have hge0 : 0 ≤ off := by omega
+          have hle : off ≤ Int.ofNat (4095 * scale) := by simp only [Int.ofNat_eq_natCast]; omega
+          have hmod : off % Int.ofNat scale = 0 := by
+            simp only [Int.ofNat_eq_natCast]
+            by_cases h0 : off % (scale : Int) = 0
+            · exact h0
+            · exact absurd (Or.inr h0) hok
+          rcases hpos with ⟨r, hf, hop, hw, hfields, hcond⟩
+          have hdiv : off.toNat / scale < 4096 := by
+            have hmul : off.toNat ≤ 4095 * scale := by omega
+            exact Nat.lt_succ_of_le ((Nat.div_le_iff_le_mul_add_pred hscale).mpr (by omega))
+          have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
+          have hrec : off = Int.ofNat (off.toNat / scale * scale) := by
+            simp only [Int.ofNat_eq_natCast] at hmod ⊢
+            have hoffN : (off.toNat : Int) = off := by omega
+            have hmodI : ((off.toNat % scale : Nat) : Int) = 0 := by
+              rw [Int.natCast_emod, hoffN]; exact hmod
+            have hm : off.toNat % scale = 0 := Int.ofNat.inj hmodI
+            have hd := Nat.div_add_mod off.toNat scale
+            rw [hm, Nat.add_zero, Nat.mul_comm] at hd; omega
+          exact ⟨_, hdec, hw, by simp [FieldEnv.fget], Or.inl ⟨hop, by simp [FieldEnv.fget],
+            immE, off, rfl, hev, by simpa [FieldEnv.fget] using hrec⟩⟩
+  | reg re =>
+    simp only [bind, Except.bind] at h
+    by_cases hwm : (re.reg.w != expectedMemRegWidth re.ext.type) = true
+    · simp [hwm] at h
+    · simp only [hwm, Bool.false_eq_true, ↓reduceIte] at h
+      have hweq : re.reg.w = expectedMemRegWidth re.ext.type := by
+        cases hq : re.reg.w == expectedMemRegWidth re.ext.type
+        · simp [bne, hq] at hwm
+        · exact regWidth_eq_of_beq hq
+      cases hs : encodeMemSBit scale re.ext.amount with
+      | error _ => simp [hs] at h
+      | ok sBit =>
+        simp only [hs] at h
+        have ⟨hs2, hsMatch⟩ := encodeMemSBit_sound hs
+        have ⟨hopt8, hoptOk⟩ := memExtendTypeCode_mem re.ext.type
+        rcases hreg with ⟨r, hf, hop, hw, hfields, hcond⟩
+        have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
+          (by simpa [hcond, evalCond, FieldEnv.fget] using hoptOk)
+        exact ⟨_, hdec, hw, by simp [FieldEnv.fget], Or.inr ⟨hop, by simp [FieldEnv.fget],
+          re.reg, re.ext, rfl, hweq, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
+          by simpa [FieldEnv.fget] using hsMatch⟩⟩
+
+private theorem selectMemUnscaled_sound (op : ArmXmlOp) (w : RegWidth) {rtCode : Nat}
+    (hrow : ∃ r, findRow op w = some r ∧ r.op = op ∧ r.width = w ∧
+      r.fields = [⟨.imm9, 12, 9⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] ∧ r.cond = .none)
+    (hrt : rtCode < 32) {u : UnscaledAddrExpr} {row : ArmXmlRow} {env : FieldEnv}
+    (h : selectMemUnscaled op w rtCode u = .ok (row, env)) :
+    ∃ dec, decodeWord (packWord row env) = some dec ∧
+      memUnscaledMatches op w rtCode u dec := by
+  unfold selectMemUnscaled at h; simp only [bind, Except.bind] at h
+  cases hev : evalConstInt u.imm with
+  | error _ => simp [hev] at h
+  | ok off =>
+    simp only [hev] at h
+    cases hchk : checkSignedBits "unscaled mem offset" 9 off with
+    | error _ => simp [hchk] at h
+    | ok imm9 =>
+      simp only [hchk] at h
+      have ⟨hlt, hse⟩ := checkSignedBits_sound (by omega) hchk
+      rcases hrow with ⟨r, hf, hop, hw, hfields, hcond⟩
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
+      exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
+        off, hev, by simpa [FieldEnv.fget, signedUnscaledImm] using hse.symm⟩
 
 private theorem resolveAdrTarget_sound {pc : Nat} {labels : String → Option Nat}
     {resolveLabel : String → Except String Int}
@@ -789,8 +892,6 @@ public theorem encodeInstr_sound
       have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
       exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         by simp [FieldEnv.fget]⟩
-    | NEON op =>
-      exact selectNeonEncoding_sound hsel
     | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
     | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
     | CCMN_reg _ _ _ _ =>

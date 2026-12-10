@@ -1877,7 +1877,6 @@ public structure AluStepSpec (d : Directive) (rds : List XRegOrSp) (wr? : Option
     (d.interp s p next jmp).All post ↔ (next (step s)).All post
   dmem_eq : ∀ s, (step s).dmem = s.dmem
   dmem_upd : ∀ s m, step { s with dmem := m } = { step s with dmem := m }
-  vregs_eq : ∀ s, (step s).vregs = s.vregs
   sp_eq : ∀ s, (step s).regs.SP = s.regs.SP
   other_reg : ∀ s r, wr? ≠ some r → (step s).regs.getXReg r = s.regs.getXReg r
   congr : ∀ s1 s2, s1.status = s2.status →
@@ -1944,10 +1943,9 @@ private theorem mkAlu {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h6 : ∀ s1 s2, s1.status = s2.status →
       (∀ r ∈ rds, s1.regs.getRegOrSp64 r = s2.regs.getRegOrSp64 r) →
       (aluStep d s1).status = (aluStep d s2).status ∧
-      (∀ r, wr? = some r → (aluStep d s1).regs.getXReg r = (aluStep d s2).regs.getXReg r))
-    (h7 : ∀ s, (aluStep d s).vregs = s.vregs := by intro _; rfl) :
+      (∀ r, wr? = some r → (aluStep d s1).regs.getXReg r = (aluStep d s2).regs.getXReg r)) :
     Nonempty (AluStepSpec d rds wr?) :=
-  ⟨⟨aluStep d, h1, h2, h3, h7, h4, h5, h6⟩⟩
+  ⟨⟨aluStep d, h1, h2, h3, h4, h5, h6⟩⟩
 
 local macro "dsimp_alu_step" : tactic =>
   `(tactic| (
@@ -2197,12 +2195,10 @@ public theorem aluSpec_comm_setXReg {d : Directive} {rds : List XRegOrSp} {wr? :
       · exact hwr r hrw
       · rw [sp.other_reg _ _ hrw, sp.other_reg _ _ hrw,
           Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
-  have hvregs : (sp.step (wr s x v)).vregs = (wr (sp.step s) x v).vregs := by
-    rw [sp.vregs_eq]; exact (sp.vregs_eq s).symm
-  rcases h1 : sp.step (wr s x v) with ⟨regs1, vregs1, st1, m1⟩
-  rcases h2 : wr (sp.step s) x v with ⟨regs2, vregs2, st2, m2⟩
-  rw [h1, h2] at hst' hvregs hsp_eq hdmem hx; dsimp only at hst' hvregs hsp_eq hdmem hx
-  subst hvregs; subst hst'; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, st1, m1⟩
+  rcases h2 : wr (sp.step s) x v with ⟨regs2, st2, m2⟩
+  rw [h1, h2] at hst' hsp_eq hdmem hx; dsimp only at hst' hsp_eq hdmem hx
+  subst hst'; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
 
 public theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (x : XReg) (v : BitVec 64)
@@ -2224,12 +2220,10 @@ public theorem aluSpec_kill_setXReg {d : Directive} {rds : List XRegOrSp} {wr? :
     · have hnw : wr? ≠ some r := by rw [hw]; exact fun e => hrx (Option.some.inj e).symm
       rw [sp.other_reg _ _ hnw, sp.other_reg _ _ hnw,
         Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm hrx)]
-  have hvregs : (sp.step (wr s x v)).vregs = (sp.step s).vregs := by
-    rw [sp.vregs_eq, sp.vregs_eq]
-  rcases h1 : sp.step (wr s x v) with ⟨regs1, vregs1, st1, m1⟩
-  rcases h2 : sp.step s with ⟨regs2, vregs2, st2, m2⟩
-  rw [h1, h2] at hst hvregs hsp_eq hdmem hx; dsimp only at hst hvregs hsp_eq hdmem hx
-  subst hvregs; subst hst; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
+  rcases h1 : sp.step (wr s x v) with ⟨regs1, st1, m1⟩
+  rcases h2 : sp.step s with ⟨regs2, st2, m2⟩
+  rw [h1, h2] at hst hsp_eq hdmem hx; dsimp only at hst hsp_eq hdmem hx
+  subst hst; subst hdmem; congr 1; exact reg64s_ext hsp_eq hx
 
 public theorem aluSpec_getRegOrSp {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (sp : AluStepSpec d rds wr?) (s : MachineData) (b : RegOrSp .W64)

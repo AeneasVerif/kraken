@@ -1,35 +1,29 @@
 module
 
 import LeanQbe.T.Amd64.AsmV2.VexSimd0
-import LeanQbe.T.Arm64.AsmV2.NeonSimd0
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.VexSimd0
-meta import LeanQbe.T.Arm64.AsmV2.NeonSimd0
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Dual-Arch `SIMD-0` Verified SSE4.2/AVX2 VEX & AArch64 NEON `AsmV2` Parity Test (`<= std3`)
+# x86-64 `SIMD-0` Verified SSE4.2/AVX2 VEX `AsmV2` Parity Test (`<= std3`)
 
 M6 private-import leaf test verifying:
-1. Closed `<= std3` (`0` `bv_decide`, `0` `native_decide`, `0` `sorry`, `0` `unsafe`) dual-arch
+1. Closed `<= std3` (`0` `bv_decide`, `0` `native_decide`, `0` `sorry`, `0` `unsafe`) x86-64
    soundness witnesses guarded by `#assert_std3` and `checkAllowedAxioms`:
-   - x86-64: 71 Intel XED vector rules (`SSE/SSE2/SSSE3/SSE4.1/SHA` + `VEX AVX/AVX2` `W128`/`W256`,
+   - 71 Intel XED vector rules (`SSE/SSE2/SSSE3/SSE4.1/SHA` + `VEX AVX/AVX2` `W128`/`W256`,
      2-byte `0xC5` & 3-byte `0xC4`), 65 standalone round-trip encode/decode samples, 19 fail-closed
      negative tests, and universal `XedDecodes` refinement across the 70-instruction RIP-relative
      vector suite (`x64_simd0_suite_refines_sound`).
-   - AArch64: 32 official Arm `ISA_A64_xml` NEON & FP-GPR `<regdiagram>` rows (`205` total mutually
-     disjoint rows across `25` groups), 40 round-trip encode/decode samples across all 18 `NeonOp`
-     constructors, 12 fail-closed negative tests, and universal `assembleArm64_sound` word-level
-     decode refinement (`arm64_simd0_neon_suite_sound`).
 2. Verbatim substring check of all 30 `XedSubsetTextVec` blocks against vendored Intel XED
    `third_party/xed-v2026.08.23/dgen/all-dec-instructions.txt`.
 3. Byte-exact differential parity against `clang` + `llvm-objcopy` AND clean `llvm-objdump -d`
-   disassembly of both `clang` objects and `LeanQbe.T.Asm.serializeElf64` objects on **both**
-   `x86_64-linux-gnu` and `aarch64-linux-gnu`.
+   disassembly of both `clang` objects and `LeanQbe.T.Asm.serializeElf64` objects on
+   `x86_64-linux-gnu`.
 -/
 
 set_option autoImplicit false
@@ -40,38 +34,26 @@ open Lean Meta
 open LeanQbe.T.Asm
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.VexSimd0
-open LeanQbe.T.Arm64.AsmV2.NeonSimd0
 open LeanQbeTest.T.Common.StrUtil (strContains)
 open LeanQbeTest.T.Common.AxiomAudit (checkAllowedAxioms)
 
-/-! ## 1. Dual-Arch `<= std3` Soundness Witnesses -/
+/-! ## 1. x86-64 `<= std3` Soundness Witnesses -/
 
-/-- Combined dual-arch `<= std3` theorem over all x86-64 XED vector rules, AArch64 `ArmXmlSpec`
-NEON rows (`205` mutually disjoint rows), round-trip encode/decode samples, and fail-closed
-negative tests. -/
-theorem simd0_dual_arch_tables_and_negatives_sound :
+/-- Closed `<= std3` theorem over all x86-64 XED vector rules, round-trip encode/decode samples,
+and fail-closed negative tests. -/
+theorem simd0_x64_tables_and_negatives_sound :
     x64VecRuleCount = 71 ∧
     x64Simd0Samples.length = 65 ∧
     (x64Simd0Samples.all fun s => s.encodedBytes.isSome) = true ∧
-    x64Simd0NegativesOk = true ∧
-    arm64AllTableCount = 205 ∧
-    arm64NeonTableIds.length = 32 ∧
-    arm64AllGroupsDisjoint = true ∧
-    (arm64NeonSamples.all fun s =>
-      s.encodedWord.isSome && s.decodedEncId == some s.expectedEncId) = true ∧
-    arm64NeonNegativesOk = true := by
-  have ⟨hx1, hx2, hx3, hx4⟩ := x64_simd0_rules_and_negatives_sound
-  have ⟨ha1, ha2, ha3, ha4, ha5⟩ := arm64_simd0_table_and_negatives_sound
-  exact ⟨hx1, hx2, hx3, hx4, ha1, ha2, ha3, ha4, ha5⟩
+    x64Simd0NegativesOk = true :=
+  x64_simd0_rules_and_negatives_sound
 
-/-- Combined dual-arch `<= std3` universal `CodeBlob` refinement theorem for both the x86-64
-70-instruction SSE4.2/SHA/VEX suite and the AArch64 41-word NEON suite. -/
-theorem simd0_dual_arch_suites_sound
-    (xBlob aBlob : CodeBlob) (xAsm aAsm : String)
-    (hx : assembleX64Simd0Suite = .ok (xBlob, xAsm))
-    (ha : assembleArm64NeonSuite = .ok (aBlob, aAsm)) :
+/-- Closed `<= std3` universal `CodeBlob` refinement theorem for the x86-64 70-instruction
+SSE4.2/SHA/VEX suite. -/
+theorem simd0_x64_suites_sound
+    (xBlob : CodeBlob) (xAsm : String)
+    (hx : assembleX64Simd0Suite = .ok (xBlob, xAsm)) :
     xBlob.arch = .x86_64 ∧ xBlob.verifyDigest = true ∧
-    aBlob.arch = .aarch64 ∧ aBlob.bytes.size = 164 ∧ aBlob.verifyDigest = true ∧
     (∃ slices : List (Nat × Nat),
       slices.length = 70 ∧
       ∀ p ∈ slices,
@@ -80,30 +62,19 @@ theorem simd0_dual_arch_suites_sound
           ∃ x : XedDecodedInst,
             XedDecodes (ByteArray.mk ((xBlob.bytes.extract p.1 (p.1 + p.2)).data.toList ++
               tail).toArray) x ∧
-            x.len = p.2) ∧
-    (∀ k, k < 41 → (decodeArm64EncIdAt aBlob.bytes (4 * k)).isSome = true) := by
-  obtain ⟨hxArch, hxDig, hxSlices⟩ := x64_simd0_suite_refines_sound xBlob xAsm hx
-  obtain ⟨haArch, haSz, haDig, haDec⟩ := arm64_simd0_neon_suite_sound aBlob aAsm ha
-  exact ⟨hxArch, hxDig, haArch, haSz, haDig, hxSlices, haDec⟩
+            x.len = p.2) :=
+  x64_simd0_suite_refines_sound xBlob xAsm hx
 
-/-- Master closed `<= std3` dual-arch soundness theorem combining both table/rule/negative
-verification and universal `CodeBlob` decode refinement across x86-64 and AArch64. -/
-theorem simd0_dual_arch_all_sound :
+/-- Master closed `<= std3` x86-64 SIMD-0 soundness theorem combining both rule/negative
+verification and universal `CodeBlob` decode refinement. -/
+theorem simd0_x64_all_sound :
     (x64VecRuleCount = 71 ∧
      x64Simd0Samples.length = 65 ∧
      (x64Simd0Samples.all fun s => s.encodedBytes.isSome) = true ∧
-     x64Simd0NegativesOk = true ∧
-     arm64AllTableCount = 205 ∧
-     arm64NeonTableIds.length = 32 ∧
-     arm64AllGroupsDisjoint = true ∧
-     (arm64NeonSamples.all fun s =>
-       s.encodedWord.isSome && s.decodedEncId == some s.expectedEncId) = true ∧
-     arm64NeonNegativesOk = true) ∧
-    (∀ (xBlob aBlob : CodeBlob) (xAsm aAsm : String),
+     x64Simd0NegativesOk = true) ∧
+    (∀ (xBlob : CodeBlob) (xAsm : String),
       assembleX64Simd0Suite = .ok (xBlob, xAsm) →
-      assembleArm64NeonSuite = .ok (aBlob, aAsm) →
       xBlob.arch = .x86_64 ∧ xBlob.verifyDigest = true ∧
-      aBlob.arch = .aarch64 ∧ aBlob.bytes.size = 164 ∧ aBlob.verifyDigest = true ∧
       (∃ slices : List (Nat × Nat),
         slices.length = 70 ∧
         ∀ p ∈ slices,
@@ -112,11 +83,10 @@ theorem simd0_dual_arch_all_sound :
             ∃ x : XedDecodedInst,
               XedDecodes (ByteArray.mk ((xBlob.bytes.extract p.1 (p.1 + p.2)).data.toList ++
                 tail).toArray) x ∧
-              x.len = p.2) ∧
-      (∀ k, k < 41 → (decodeArm64EncIdAt aBlob.bytes (4 * k)).isSome = true)) :=
-  ⟨simd0_dual_arch_tables_and_negatives_sound, simd0_dual_arch_suites_sound⟩
+              x.len = p.2)) :=
+  ⟨simd0_x64_tables_and_negatives_sound, simd0_x64_suites_sound⟩
 
-#assert_std3 simd0_dual_arch_all_sound
+#assert_std3 simd0_x64_all_sound
 
 /-! ## 2. Cross-Assembler (`clang` + `llvm-objcopy` + `llvm-objdump`) Differential Checks -/
 
@@ -269,54 +239,18 @@ run_meta do
     IO.FS.writeBinFile x64OwnObj x64OwnElf
     checkDisasmClean tools "x64_suite_own_elf" "x86_64-linux-gnu" x64OwnObj
 
-    -- 3. AArch64 NEON 32/32 ArmXmlSpec row coverage + byte-exact parity vs clang/llvm-objdump
-    let mut seenNeonIds : Std.HashSet String := {}
-    for s in arm64NeonSamples do
-      let some _ := s.encodedWord
-        | throwError "arm64 NEON sample '{s.asmText}' failed to encode"
-      let some decId := s.decodedEncId
-        | throwError "arm64 NEON sample '{s.asmText}' failed decodeWord"
-      if decId != s.expectedEncId then
-        throwError "arm64 NEON sample '{s.asmText}' decoded {decId}, expected {s.expectedEncId}"
-      seenNeonIds := seenNeonIds.insert decId
-    for rowId in arm64NeonTableIds do
-      if !seenNeonIds.contains rowId then
-        throwError "ArmXmlSpec NEON row '{rowId}' not covered by arm64NeonSamples"
-    if seenNeonIds.size != 32 || arm64NeonTableIds.length != 32 then
-      throwError "expected 32/32 NEON ArmXmlSpec rows, got {seenNeonIds.size}"
-
-    let (a64Blob, a64SuiteAsm) ← expectOk "assembleArm64NeonSuite" assembleArm64NeonSuite
-    checkCodeBlobBinRoundtrip "arm64_simd0_suite" a64Blob
-    let (a64ClangObj, a64ClangBin) ←
-      assembleWithClang tools outDir "arm64_neon_suite" "aarch64-linux-gnu" a64SuiteAsm
-    assertByteArrayEq "arm64_simd0_neon_suite" a64Blob.bytes a64ClangBin
-    checkDisasmClean tools "arm64_neon_clang" "aarch64-linux-gnu" a64ClangObj
-    let a64OwnElf ← expectOk "arm64_own_elf"
-      (serializeElf64
-        { mach := .aarch64
-          text := a64Blob.bytes
-          syms := [{ name := "neon_simd0_entry", textOff := 0, isGlobal := true,
-                     isDefined := true, size := a64Blob.bytes.size, isFunc := true }]
-          mapSyms := [{ name := "$x", textOff := 0 }] })
-    let a64OwnObj := outDir / "arm64_neon_suite.own.o"
-    IO.FS.writeBinFile a64OwnObj a64OwnElf
-    checkDisasmClean tools "arm64_neon_own_elf" "aarch64-linux-gnu" a64OwnObj
-
-    -- 4. Axiom audit (`<= std3`) across all per-arch & dual-arch SIMD-0 theorems
+    -- 3. Axiom audit (`<= std3`) across all x86-64 SIMD-0 theorems
     checkAllowedAxioms
       [ ``LeanQbe.T.Amd64.AsmV2.VexSimd0.x64_simd0_rules_and_negatives_sound
       , ``LeanQbe.T.Amd64.AsmV2.VexSimd0.x64_simd0_suite_refines_sound
-      , ``LeanQbe.T.Arm64.AsmV2.NeonSimd0.arm64_simd0_table_and_negatives_sound
-      , ``LeanQbe.T.Arm64.AsmV2.NeonSimd0.arm64_simd0_neon_suite_sound
-      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_dual_arch_tables_and_negatives_sound
-      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_dual_arch_suites_sound
-      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_dual_arch_all_sound
+      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_x64_tables_and_negatives_sound
+      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_x64_suites_sound
+      , ``LeanQbeTest.T.Simd0AsmV2Test.simd0_x64_all_sound
       ]
     IO.println <|
       s!"OK (Simd0AsmV2Test): xedVecBlocks={nXedBlocks}/30 verbatim, " ++
       s!"x64Samples={x64Simd0Samples.length} ({x64SamplesClangBin.size}B exact), " ++
       s!"x64Suite={x64Blob.bytes.size}B exact, " ++
-      s!"arm64NeonRows={seenNeonIds.size}/32 (205 disjoint, {a64Blob.bytes.size}B exact), " ++
       s!"<= std3 PASS"
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()

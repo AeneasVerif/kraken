@@ -190,8 +190,6 @@ public import LeanQbe.T.Arm64.AsmV2.Encode
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Arm64.AsmV2.NativeBridge
-public import LeanQbe.T.Arm64.AsmV2.Neon
-public import LeanQbe.T.Arm64.AsmV2.NeonSimd0
 public import LeanQbe.T.Arm64.AsmV2.Sound
 public import LeanQbe.T.Arm64.AsmV2.SoundCore
 public import LeanQbe.T.Arm64.Base
@@ -420,9 +418,6 @@ public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
-public import LeanQbe.T.Arm64.IselVec
-public import LeanQbe.T.Arm64.IselVecLemmas1
-public import LeanQbe.T.Arm64.IselVecLemmas2
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Arm64.KissatFidelity
 public import LeanQbe.T.Arm64.KissatFidelityNvCdcl
@@ -490,7 +485,6 @@ public import LeanQbe.T.Arm64.Native.CtOpSound
 public import LeanQbe.T.Arm64.Native.CtSem
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.Native.RealizeElab
-public import LeanQbe.T.Arm64.NeonLemmas
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.Regs
 public import LeanQbe.T.Arm64.SemExt
@@ -498,8 +492,6 @@ public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLegal
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
-public import LeanQbe.T.Arm64.VecTarg
-public import LeanQbe.T.Arm64.VecTargLemmas
 public import LeanQbe.T.Arm64.WasmBulkOracle
 public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
