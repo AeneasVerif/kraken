@@ -1,6 +1,7 @@
 module
 
 public import Lean
+import LeanQbe.T.Native.Std3GuardElab
 
 /-!
 Single-session compiled `.olean` axiom and `isUnsafe` auditor (`audit_axioms`).
@@ -24,9 +25,16 @@ Reads a manifest with `GROUP <name> [STD3 | TIER1_ATTEST_OBS]` headers followed 
 set_option autoImplicit false
 
 open Lean
-
-private def allowedAxioms : Array Name :=
-  #[``propext, ``Classical.choice, ``Quot.sound]
+open LeanQbe.T.Native.Std3Guard (
+  allowedStd3Axioms
+  classifySpecialImpl
+  isImpureInitDecl
+  isPanicLeaf
+  isPartialPanicSiteName
+  isPureInitStubModule
+  isTrustedMetaName
+  isTrustedOpaqueName
+)
 
 private def parseName (s : String) : Name :=
   (s.splitOn ".").foldl (fun acc part => Name.str acc part) Name.anonymous
@@ -62,109 +70,53 @@ private def sigFingerprintLine (env : Environment) (modNm resolvedNm : Name) : S
     s!"SIG {modNm} {resolvedNm} missing 0"
 
 private def getModuleName? (env : Environment) (c : Name) : Option Name :=
-  match env.getModuleIdxFor? c with
-  | some modIdx => env.header.moduleNames[modIdx.toNat]?
-  | none => none
+  (env.getModuleIdxFor? c).bind (env.header.moduleNames[·.toNat]?)
 
 private def collectInitModules (env : Environment) : Std.HashSet Name := Id.run do
-  let modNames := env.header.moduleNames
-  let modData := env.header.moduleData
+  let (modNames, modData) := (env.header.moduleNames, env.header.moduleData)
   let some initIdx := modNames.idxOf? `Init | return {}
   let mut idxMap : Std.HashMap Name Nat := {}
-  for i in [:modNames.size] do
-    idxMap := idxMap.insert modNames[i]! i
-  let mut mods : Std.HashSet Name := {}
-  let mut stk : Array Name := #[modNames[initIdx]!]
+  for i in [:modNames.size] do idxMap := idxMap.insert modNames[i]! i
+  let mut mods : Std.HashSet Name := {}; let mut stk : Array Name := #[modNames[initIdx]!]
   while !stk.isEmpty do
-    let some m := stk.back? | break
-    stk := stk.pop
-    if mods.contains m then continue
-    mods := mods.insert m
-    if let some i := idxMap[m]? then
-      if h : i < modData.size then
-        for imp in modData[i].imports do
-          if !mods.contains imp.module then stk := stk.push imp.module
+    let m := stk.back!; stk := stk.pop
+    if !mods.contains m then
+      mods := mods.insert m
+      if let some i := idxMap[m]? then if h : i < modData.size then
+        for d in modData[i].imports do if !mods.contains d.module then stk := stk.push d.module
   return mods
 
 private def isInitModule (initMods : Std.HashSet Name) (env : Environment) (c : Name) : Bool :=
   (getModuleName? env c).any initMods.contains
 
-private def isPureInitStubModule (m : Name) : Bool :=
-  let s := m.toString
-  m == `Init.Prelude || m == `Init.Core || m == `Init.WFComputable || m == `Init.WFExtrinsicFix ||
-    s.startsWith "Init.Data." || s.startsWith "Init.Grind." || s.startsWith "Init.Control.Lawful" ||
-    m == `Init.Control.Basic || m == `Init.Control.Id || m == `Init.Control.Option ||
-    m == `Init.Control.Except || m == `Init.Control.State || m == `Init.Control.Reader
-
-private def isImpureInitDecl (c : Name) : Bool :=
-  c == ``dbgTrace || c == ``dbgSleep || c == ``dbgStackTrace || c == ``dbgTraceVal ||
-    c == ``dbgTraceIfShared || c == ``panicCore || c == ``withIsExclusive ||
-    c == ``withIsExclusiveUnsafe || c == ``Lean.Order.fix ||
-    c.getRoot == `ShareCommon || c.getRoot == `IO || c.getRoot == `ST ||
-    c.getRoot == `EIO || c.getRoot == `BaseIO || c.getRoot == `Task
-
 private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bool :=
-  match ci with
-  | .opaqueInfo _ => true
-  | _ => Lean.getOriginalConstKind? env c == some .opaque
+  (ci matches .opaqueInfo _) || Lean.getOriginalConstKind? env c == some .opaque
 
-private def mkPriv (m d : Name) : Name := ((Name.mkSimple "_private" ++ m).num 0) ++ d
-private def stdIterIdOpaque : Name := mkPriv `Init.Data.Iterators.Basic `Std.Internal.idOpaque
-private def wfOpaqueFix1 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix
-private def wfOpaqueFix2 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix₂
-private def listAttachWithImpl : Name := mkPriv `Init.Data.List.Attach `List.attachWithImpl
-
-private def isTrustedInitOpaqueExtern (initMods : Std.HashSet Name) (env : Environment)
+private def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment) (alsoWF : Bool)
     (c : Name) (ci : ConstantInfo) : Bool :=
-  if ci.isUnsafe || env.contains (c ++ `_unsafe_rec) ||
-      (Lean.Compiler.getImplementedBy? env c).isSome then false
-  else if !Lean.isExtern env c then
-    (c == `Kraken.unresolvedLabel && getModuleName? env c == some `Kraken.Layout) ||
-    (c == ``Lean.opaqueId && isInitModule initMods env c) ||
-    (c == stdIterIdOpaque && getModuleName? env c == some `Init.Data.Iterators.Basic &&
-      initMods.contains `Init.Data.Iterators.Basic)
-  else match getModuleName? env c with
-    | some m =>
-      if !initMods.contains m then false
-      else match m with
-      | `Init.Prelude =>
-        c == ``mixHash || c == ``mixHash32 || c == ``String.hash ||
-          c == ``System.Platform.getNumBits
-      | `Init.Data.ByteArray.Basic => c == ``ByteArray.hash
-      | `Init.Data.String.Bootstrap =>
-        c.getPrefix == `String.Internal || c.getPrefix == `Substring.Raw.Internal ||
-          c.getPrefix == `String.Pos.Raw.Internal
-      | _ => false
-    | none => false
+  !ci.isUnsafe && (Lean.Compiler.getImplementedBy? env c).isNone &&
+    isTrustedOpaqueName initMods.contains (getModuleName? env) alsoWF
+      (env.contains (c ++ `_unsafe_rec)) (Lean.isExtern env c) c
 
-private def isWFExtrinsicFixOpaque (initMods : Std.HashSet Name) (env : Environment)
-    (c : Name) (ci : ConstantInfo) : Bool :=
-  !ci.isUnsafe && !Lean.isExtern env c && (Lean.Compiler.getImplementedBy? env c).isNone &&
-    getModuleName? env c == some `Init.WFExtrinsicFix && initMods.contains `Init.WFExtrinsicFix &&
-    (c == wfOpaqueFix1 || c == wfOpaqueFix2 || c == ``WellFounded.opaqueFix₃)
-
-private def isWFExtrinsicFixImpl (initMods : Std.HashSet Name) (env : Environment)
+private def isAllowedNonCtorImpl (initMods : Std.HashSet Name) (env : Environment)
     (isPriv : Bool) (c imp : Name) (ci : ConstantInfo) : Bool :=
-  !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c &&
-    ((c == ``List.attachWith && imp == listAttachWithImpl &&
-      getModuleName? env c == some `Init.Data.List.Attach &&
-      getModuleName? env imp == some `Init.Data.List.Attach &&
-      initMods.contains `Init.Data.List.Attach &&
-      !Lean.isExtern env imp && (Lean.Compiler.getImplementedBy? env imp).isNone) ||
-     (getModuleName? env c == some `Init.WFExtrinsicFix &&
-      getModuleName? env imp == some `Init.WFExtrinsicFix &&
-      initMods.contains `Init.WFExtrinsicFix &&
-      ((c == ``WellFounded.extrinsicFix && imp == wfOpaqueFix1) ||
-       (c == ``WellFounded.extrinsicFix₂ && imp == wfOpaqueFix2) ||
-       (c == ``WellFounded.extrinsicFix₃ && imp == ``WellFounded.opaqueFix₃)) &&
-      match env.find? imp with
-      | some impCi => isWFExtrinsicFixOpaque initMods env imp impCi
-      | none => !isPriv))
+  !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c && !Lean.isExtern env imp &&
+    (Lean.Compiler.getImplementedBy? env imp).isNone &&
+    match classifySpecialImpl initMods.contains (getModuleName? env) c imp with
+    | 1 => true
+    | 2 => match env.find? imp with
+      | some impCi => isTrustedOpaque initMods env true imp impCi
+      | none => !isPriv
+    | 3 => match env.find? imp with
+      | some (.defnInfo impVal) =>
+        impVal.levelParams == ci.levelParams && impVal.type == ci.type
+      | _ => false
+    | _ => false
 
 private def isTrustedInitDef (initMods : Std.HashSet Name) (env : Environment) (c : Name)
     (ci : ConstantInfo) : Bool :=
   !ci.isUnsafe && !isImpureInitDecl c && isInitModule initMods env c &&
-    (!isOpaqueDecl env c ci || isTrustedInitOpaqueExtern initMods env c ci)
+    (!isOpaqueDecl env c ci || isTrustedOpaque initMods env false c ci)
 
 private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Environment)
     (c impName : Name) (ci : ConstantInfo) : Bool := Id.run do
@@ -173,29 +125,14 @@ private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Envi
   let mut cur := impName
   let mut seen : Std.HashSet Name := ({} : Std.HashSet Name).insert c
   for _ in [:32] do
-    if seen.contains cur then return false
+    if seen.contains cur || !isInitModule initMods env cur || isImpureInitDecl cur then return false
     seen := seen.insert cur
-    if !isInitModule initMods env cur || isImpureInitDecl cur then return false
     let some curCi := env.find? cur | return false
-    if isOpaqueDecl env cur curCi && !isTrustedInitOpaqueExtern initMods env cur curCi then
-      return false
+    if isOpaqueDecl env cur curCi && !isTrustedOpaque initMods env false cur curCi then return false
     match Lean.Compiler.getImplementedBy? env cur with
     | some nxt => cur := nxt
     | none => return true
   return false
-
-private def bvDecideBasicMod : Name := `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
-
-private def bvDecideHashConsTargets : Array Name :=
-  #[`Std.Tactic.BVDecide.BVExpr.var, `Std.Tactic.BVDecide.BVExpr.const,
-    `Std.Tactic.BVDecide.BVExpr.extract, `Std.Tactic.BVDecide.BVExpr.bin,
-    `Std.Tactic.BVDecide.BVExpr.un, `Std.Tactic.BVDecide.BVExpr.append,
-    `Std.Tactic.BVDecide.BVExpr.replicate, `Std.Tactic.BVDecide.BVExpr.shiftLeft,
-    `Std.Tactic.BVDecide.BVExpr.shiftRight, `Std.Tactic.BVDecide.BVExpr.arithShiftRight,
-    `Std.Tactic.BVDecide.BVExpr.casesOn, `Std.Tactic.BVDecide.BVLogicalExpr.literal,
-    `Std.Tactic.BVDecide.BVLogicalExpr.const, `Std.Tactic.BVDecide.BVLogicalExpr.not,
-    `Std.Tactic.BVDecide.BVLogicalExpr.gate, `Std.Tactic.BVDecide.BVLogicalExpr.ite,
-    `Std.Tactic.BVDecide.BVLogicalExpr.casesOn]
 
 private def isGenuineCtorIdxImpl (env : Environment) (c impName : Name) (ci : ConstantInfo) :
     Bool :=
@@ -215,46 +152,16 @@ private def isGenuineCtorIdxImpl (env : Environment) (c impName : Name) (ci : Co
       | _, _, _ => false
   | _ => false
 
-private def isGenuineBVDecideOverride (env : Environment) (c impName : Name) (ci : ConstantInfo) :
-    Bool :=
-  !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c &&
-    bvDecideHashConsTargets.contains c && impName == Name.str c "_override" &&
-    getModuleName? env c == some bvDecideBasicMod &&
-    getModuleName? env impName == some bvDecideBasicMod &&
-    match env.find? impName with
-    | some (.defnInfo impVal) =>
-      impVal.levelParams == ci.levelParams && impVal.type == ci.type &&
-        !Lean.isExtern env impName && (Lean.Compiler.getImplementedBy? env impName).isNone
-    | _ => false
-
 private def hasUnboundLevelParam (allowed : List Name) (e : Expr) : Bool :=
   e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)
 
 private def isTrustedMeta (env : Environment) (isRoot : Bool) (c : Name) (ci : ConstantInfo) :
     Bool :=
-  !isRoot && !ci.isUnsafe &&
-    ((ci.type == Expr.const ``Lean.Syntax [] &&
-      match c with | .str _ s => s == "_autoParam" || s.startsWith "_auto_" | _ => false) ||
-     ((c == `gimmickId || c == `gimmick || c == `gimmickInv) &&
-      getModuleName? env c == some `Kraken.Tactics))
-
-private def isPanicLeaf (d : Name) : Bool :=
-  d == ``panicCore || d == ``panic || d == ``panicWithPos || d == ``panicWithPosWithDecl
+  isTrustedMetaName (getModuleName? env) isRoot ci.isUnsafe (ci.type == .const ``Lean.Syntax []) c
 
 private def isPartialPanicSite (initMods : Std.HashSet Name) (env : Environment) (c : Name) :
     Bool :=
-  let isBang := match c with
-    | .str (.str _ p) "_f" | .str (.str _ p) "_sunfold" => p.endsWith "!"
-    | .str _ s => s.endsWith "!"
-    | _ => false
-  (getModuleName? env c).any fun m =>
-    let ms := m.toString
-    (initMods.contains m && (c == ``List.get!Internal ||
-      c == Name.str ``List.get!Internal "_f" || c == ``outOfBounds ||
-      c == ``String.Slice.Pos.sliceOrPanic ||
-      ((m == `Init.GetElem || ms.startsWith "Init.Data.") && isBang))) ||
-    ((ms.startsWith "Std.Data." || ms.startsWith "Std.Internal.List.") && isBang) ||
-    (m == `Kraken.Layout && c == `Kraken.unresolvedLabel)
+  isPartialPanicSiteName initMods.contains (getModuleName? env) c
 
 private abbrev AuditCSimpMap := Std.HashMap Name (Array Lean.Compiler.CSimp.Entry)
 
@@ -309,8 +216,7 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
       if isPartialDef then
         errs := errs.push s!"partial decl {c} (from {root})"
       else if isOp then
-        if !(isTrustedInitOpaqueExtern initMods env c ci ||
-            isWFExtrinsicFixOpaque initMods env c ci) then
+        if !isTrustedOpaque initMods env true c ci then
           errs := errs.push s!"partial/opaque decl {c} (from {root})"
       else if isDefStub then
         let initStubOk := !isImpureInitDecl c &&
@@ -332,9 +238,8 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
         errs := errs.push s!"impure Init decl {c} (from {root})"
       if let some impName := Lean.Compiler.getImplementedBy? env c then
         let impOk := isTrustedInitImplementedBy initMods env c impName ci ||
-          isWFExtrinsicFixImpl initMods env isPriv c impName ci ||
           isGenuineCtorIdxImpl env c impName ci ||
-          isGenuineBVDecideOverride env c impName ci
+          isAllowedNonCtorImpl initMods env isPriv c impName ci
         if !impOk then
           if !isPriv && (c matches .str _ "ctorIdx") && impName == Name.str c "_impl" then
             needsPriv := true
@@ -353,7 +258,7 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
         let thmAxs : Array Name :=
           (Lean.collectAxioms ent.thmName : AuditReadM (Array Name)).run env
         for ax in thmAxs do
-          if !allowedAxioms.contains ax then
+          if !allowedStd3Axioms.contains ax then
             errs := errs.push s!"disallowed @[csimp] axiom {ax} via {ent.thmName} (from {root})"
         if !vis.contains ent.thmName then stack := stack.push ent.thmName
         if !vis.contains ent.toDeclName then stack := stack.push ent.toDeclName
@@ -680,7 +585,7 @@ private def verifyAttestObsAxiom (env : Environment) (initMods : Std.HashSet Nam
   for c in typeRoots do
     let cAxs : Array Name := (Lean.collectAxioms c : AuditReadM (Array Name)).run qEnv
     for cax in cAxs do
-      if !allowedAxioms.contains cax then
+      if !allowedStd3Axioms.contains cax then
         st := { st with
           errs := st.errs.push (s!"observation axiom {ax} type depends on non-std3 axiom " ++
             s!"{cax} via {c} (from {thmLabel})") }
@@ -739,11 +644,11 @@ private def runAuditEntries (env : Environment) (isPriv allowDeferPriv : Bool) (
         match tier with
         | .std3 =>
           for ax in axs do
-            if !allowedAxioms.contains ax then
+            if !allowedStd3Axioms.contains ax then
               st := { st with errs := st.errs.push s!"disallowed axiom {ax} (from {nm})" }
         | .attestObs =>
           for ax in axs do
-            if !allowedAxioms.contains ax then
+            if !allowedStd3Axioms.contains ax then
               st := verifyAttestObsAxiom qEnv initMods csimpMap isPriv allowDeferPriv
                 nm.toString ax st
         let (vis', errs', np) :=
@@ -1256,7 +1161,7 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
               let axs : Array Name :=
                 (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run qEnv
               for ax in axs do
-                if !allowedAxioms.contains ax then
+                if !allowedStd3Axioms.contains ax then
                   st := { st with
                     errs := st.errs.push s!"disallowed axiom {ax} (from {resolvedNm})" }
               let (vis', errs', np) :=
@@ -1272,7 +1177,7 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
                 let axs : Array Name :=
                   (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run qEnv
                 for ax in axs do
-                  if !allowedAxioms.contains ax then
+                  if !allowedStd3Axioms.contains ax then
                     st := verifyAttestObsAxiom qEnv initMods csimpMap priv allowDefer
                       s!"{c.id}:{resolvedNm}" ax st
                 let (vis', errs', np) :=

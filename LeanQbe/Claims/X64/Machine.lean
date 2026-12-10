@@ -13,8 +13,8 @@ Arch-specific `KeyDefinitions` for the Kraken x86-64 omnisemantic machine model 
 adapter (`x64Mach`, `x64Frame`, `x64FramePreds`, `x64Target`):
 1. **Kraken x86-64 step & effects (`step1`, `Effects.All`, `Host.exe`)**: Restates via
    `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `gp_unaligned`, `divide_error`,
-   `nonmem_load`, `nonmem_store`) evaluates to `False`, `undefined` universally quantifies over
-   all nondeterministic values, and memory/exec access checks are no-ops.
+   `unaligned_sp`, `nonmem_load`, `nonmem_store`) evaluates to `False`, `undefined` universally
+   quantifies over all nondeterministic values, and memory/exec access checks are no-ops.
 2. **SysV x86-64 calling convention (`ArgsIn`, `RetsIn`, `Restored`, `Entry`, `Exit`)**:
    - `argRegs = [rdi, rsi, rdx, rcx, r8, r9]`, `retRegs = [rax, rdx, rcx, rsi, rdi, r8, r9]`
      (extended multi-value return bank beyond standard 2-register SysV C ABI);
@@ -72,6 +72,9 @@ theorem Effects.All_gp_unaligned_def (post : MachineState → Prop) (a : BitVec 
 
 theorem Effects.All_divide_error_def (post : MachineState → Prop) :
     Kraken.Effects.All post (.divide_error : Effects) ↔ False := Iff.rfl
+
+theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) (sp : BitVec 64) :
+    Kraken.Effects.All post (.unaligned_sp sp) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_load_def (post : MachineState → Prop) (dmem : DataMem)
     (addr : BitVec 64) (bits : Nat) (ret : BitVec bits → DataMem → Effects) :
