@@ -17,8 +17,10 @@ extern "C" {
 
 typedef uint64_t u64;
 
-#define LCNF_EXTRA_SLOTS 32
-#define LCNF_GLOBAL_SLOTS 4096
+#define LCNF_EXTRA_SLOTS    32
+#define LCNF_GLOBAL_SLOTS   4096
+#define LCNF_HI_EXTRA_OFF   33688
+#define LCNF_HI_EXTRA_SLOTS 256
 #define LCNF_RT_T_BYTES (8 * (LCNF_EXTRA_SLOTS + LCNF_GLOBAL_SLOTS))
 #define LCNF_NUM_CLASSES 64 /* size classes of 8..504 bytes (index = bytes / 8) */
 #define LCNF_CLOSURE_TAG 245
@@ -57,16 +59,14 @@ typedef struct {
   LcnfState s;                      /* C-only */
 } LcnfRt;
 
-/* Extended runtime block (`33688` bytes) matching `LcnfC0FullRt` (`scratch` + `scratch_cap`). */
-#ifdef LCNF_C0RT
+/* Extended runtime block matching `LcnfC0FullRt` (`scratch` + `scratch_cap` at `33672..33687`)
+ * followed by overflow `extra_hi[256]` (`33688..35735`, parameters `37..292`). */
 typedef struct {
   LcnfRt base;
   u64 scratch;
   u64 scratch_cap;
+  u64 extra_hi[LCNF_HI_EXTRA_SLOTS];
 } LcnfC0RtBlock;
-#else
-typedef LcnfRt LcnfC0RtBlock;
-#endif
 
 /* Entry points called from LeanQbe.T code (all arguments / results are 64-bit). */
 u64 lcnf_alloc(u64 rt, u64 sz);
