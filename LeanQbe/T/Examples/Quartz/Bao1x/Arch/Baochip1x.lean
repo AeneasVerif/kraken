@@ -123,6 +123,87 @@ quartz_struct! VexCacheSramExtIn where
 quartz_struct! IBusExtMonIn where
   rlast : BitVec 1
 
+-- `1,120`-FF `aclk↓` state for all `16` `VexRiscvAxi4` cut cache SRAM wrappers (`.array` `0..3`
+-- per group).
+quartz_struct! VexCacheSramsStateRec where
+  icacheBanks : QVec (RamObsState geom512x64.dataW) 4
+  icacheTags  : QVec (RamObsState geom128x22.dataW) 4
+  dcacheTags  : QVec (RamObsState geom128x22.dataW) 4
+  dcacheData  : QVec (RamObsState geom1024x32m4.dataW) 4
+
+-- Outputs of all `16` `VexRiscvAxi4` cut cache SRAM wrappers (`RamOut` bundles).
+quartz_struct! VexCacheSramsOutRec where
+  icacheBanks : QVec (RamOut geom512x64) 4
+  icacheTags  : QVec (RamOut geom128x22) 4
+  dcacheTags  : QVec (RamOut geom128x22) 4
+  dcacheData  : QVec (RamOut geom1024x32m4) 4
+
+-- Canonical disjoint `11,548`-FF whole-chip Baochip-1x state.
+quartz_struct! Baochip1xStateRec where
+  vexCore    : VexCoreStateRec
+  cacheSrams : VexCacheSramsStateRec
+  soc        : CramAxiSocStateRec
+
+-- Top-level functional inputs to closed-loop `qBaochip1x` (true external `cram_axi` pins only).
+quartz_struct! Baochip1xInRec where
+  rst           : BitVec 1
+  jtagTrstN     : BitVec 1
+  jtag          : Debug.JtagDataPinsInRec
+  ibusRsp       : IBusMemRspInRec
+  ibusMon       : IBusExtMonIn
+  pAxiRsp       : Soc.CramAxiSoc.AxiLiteRsp
+  m2WrIn        : AxiMasterWrIn
+  m2RdIn        : AxiMasterRdIn
+  irqBanks      : QVec (BitVec 16) 20
+  extMbox       : SocExtMboxIn
+  defaultUser   : BitVec 2
+  defaultMm     : BitVec 1
+  trimmingReset : BitVec 8
+  cacheSramExt  : VexCacheSramExtIn
+  mboxSramExt   : MboxSramExtIn
+
+-- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,166` silicon POs).
+quartz_struct! Baochip1xOutRec where
+  ibusCmd       : IBusMemCmdOutRec
+  jtagTdo       : BitVec 1
+  pAxiReq       : Soc.CramAxiSoc.AxiLiteReq
+  m2Aw          : AxiAddrChan
+  m2W           : AxiWChan
+  m2Bready      : BitVec 1
+  m2Ar          : AxiAddrChan
+  m2Rready      : BitVec 1
+  coreuserVex   : BitVec 8
+  vexMm         : BitVec 1
+  sleepReq      : BitVec 1
+  mboxWReady    : BitVec 1
+  mboxRValid    : BitVec 1
+  mboxRDone     : BitVec 1
+  mboxRAbort    : BitVec 1
+  mboxRDat      : BitVec 32
+  testSo122     : BitVec 1
+  testSo123     : BitVec 1
+  cacheSramsOut : VexCacheSramsOutRec
+  mboxRam0      : RamOut geom1024x32
+  mboxRam1      : RamOut geom1024x32
+
+-- Silicon-boundary wrapper input adding `ClockTicks5` and functional/scan select `testSe`.
+quartz_struct! Baochip1xSiliconWrapInRec where
+  ticks  : ClockTicks5
+  testSe : BitVec 1
+  func   : Baochip1xInRec
+
+-- Input bundle for `qStepVexCacheSrams`.
+quartz_struct! VexCacheSramsStepInRec where
+  tickAclkNeg : BitVec 1
+  state       : VexCacheSramsStateRec
+  cmds        : CacheSramCmdOutRec
+  ext         : VexCacheSramExtIn
+
+-- Output bundle for `qStepVexCacheSrams`.
+quartz_struct! VexCacheSramsStepOutRec where
+  state : VexCacheSramsStateRec
+  out   : VexCacheSramsOutRec
+
 end
 
 @[expose] public section
@@ -136,75 +217,25 @@ def ClockTicks5.allActive : ClockTicks5.qtype.interp :=
 /-- `1,120`-FF `aclk↓` state for all `16` `VexRiscvAxi4` cut cache SRAM wrappers (`.array` `0..3`
   per
   group). -/
-abbrev VexCacheSramsState : QType := .struct "VexCacheSramsState"
-  [ ("icacheBanks", .array (RamObsState geom512x64.dataW) 4)
-  , ("icacheTags",  .array (RamObsState geom128x22.dataW) 4)
-  , ("dcacheTags",  .array (RamObsState geom128x22.dataW) 4)
-  , ("dcacheData",  .array (RamObsState geom1024x32m4.dataW) 4) ]
+abbrev VexCacheSramsState : QType := VexCacheSramsStateRec.qtype
 
 /-- Outputs of all `16` `VexRiscvAxi4` cut cache SRAM wrappers (`RamOut` bundles). -/
-abbrev VexCacheSramsOut : QType := .struct "VexCacheSramsOut"
-  [ ("icacheBanks", .array (RamOut geom512x64) 4)
-  , ("icacheTags",  .array (RamOut geom128x22) 4)
-  , ("dcacheTags",  .array (RamOut geom128x22) 4)
-  , ("dcacheData",  .array (RamOut geom1024x32m4) 4) ]
+abbrev VexCacheSramsOut : QType := VexCacheSramsOutRec.qtype
 
 /-- Canonical disjoint `11,548`-FF whole-chip Baochip-1x state:
 - `vexCore` (`4,625` FF = `4,213 CpuAclk` + `327 DebugAclk` + `84 JtagTckPos` + `1 JtagTckNeg`)
 - `cacheSrams` (`1,120` FF `aclk↓` = `4×128 + 4×44 + 4×44 + 4×64`)
 - `soc` (`5,803` FF = `1,250 AxiFabric` + `129 SocSramWrappers` + `4,424 CsrSubsys`) -/
-abbrev Baochip1xState : QType := .struct "Baochip1xState"
-  [ ("vexCore",    VexCoreState)
-  , ("cacheSrams", VexCacheSramsState)
-  , ("soc",        CramAxiSocState) ]
+abbrev Baochip1xState : QType := Baochip1xStateRec.qtype
 
 /-- Top-level functional inputs to closed-loop `qBaochip1x` (true external `cram_axi` pins only). -/
-abbrev Baochip1xIn : QType := .struct "Baochip1xIn"
-  [ ("rst",           .bool)
-  , ("jtagTrstN",     .bool)
-  , ("jtag",          Debug.JtagDataPinsInRec.qtype)
-  , ("ibusRsp",       IBusMemRspIn)
-  , ("ibusMon",       IBusExtMonIn.qtype)
-  , ("pAxiRsp",       Soc.CramAxiSoc.AxiLiteRsp.qtype)
-  , ("m2WrIn",        AxiMasterWrIn.qtype)
-  , ("m2RdIn",        AxiMasterRdIn.qtype)
-  , ("irqBanks",      .array (.bits 16) 20)
-  , ("extMbox",       SocExtMboxIn.qtype)
-  , ("defaultUser",   .bits 2)
-  , ("defaultMm",     .bool)
-  , ("trimmingReset", .bits 8)
-  , ("cacheSramExt",  VexCacheSramExtIn.qtype)
-  , ("mboxSramExt",   MboxSramExtIn.qtype) ]
+abbrev Baochip1xIn : QType := Baochip1xInRec.qtype
 
 /-- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,166` silicon POs). -/
-abbrev Baochip1xOut : QType := .struct "Baochip1xOut"
-  [ ("ibusCmd",       IBusMemCmdOut)
-  , ("jtagTdo",       .bool)
-  , ("pAxiReq",       Soc.CramAxiSoc.AxiLiteReq.qtype)
-  , ("m2Aw",          AxiAddrChan.qtype)
-  , ("m2W",           AxiWChan.qtype)
-  , ("m2Bready",      .bool)
-  , ("m2Ar",          AxiAddrChan.qtype)
-  , ("m2Rready",      .bool)
-  , ("coreuserVex",   .bits 8)
-  , ("vexMm",         .bool)
-  , ("sleepReq",      .bool)
-  , ("mboxWReady",    .bool)
-  , ("mboxRValid",    .bool)
-  , ("mboxRDone",     .bool)
-  , ("mboxRAbort",    .bool)
-  , ("mboxRDat",      .bits 32)
-  , ("testSo122",     .bool)
-  , ("testSo123",     .bool)
-  , ("cacheSramsOut", VexCacheSramsOut)
-  , ("mboxRam0",      RamOut geom1024x32)
-  , ("mboxRam1",      RamOut geom1024x32) ]
+abbrev Baochip1xOut : QType := Baochip1xOutRec.qtype
 
 /-- Silicon-boundary wrapper input adding `ClockTicks5` and functional/scan select `testSe`. -/
-abbrev Baochip1xSiliconWrapIn : QType := .struct "Baochip1xSiliconWrapIn"
-  [ ("ticks",  ClockTicks5.qtype)
-  , ("testSe", .bool)
-  , ("func",   Baochip1xIn) ]
+abbrev Baochip1xSiliconWrapIn : QType := Baochip1xSiliconWrapInRec.qtype
 
 /-! ## 3. Exact `11,548`-FF Accounting & Schema Well-Formedness Proofs (`<= std3`) -/
 
@@ -233,16 +264,10 @@ theorem baochip1x_schemas_wf_noPadding :
 /-! ## 4. `16`-Macro VexCache SRAM Wrapper Array Stepper (`1,120` FF, `aclk↓`) -/
 
 /-- Input bundle for `qStepVexCacheSrams`. -/
-abbrev VexCacheSramsStepIn : QType := .struct "VexCacheSramsStepIn"
-  [ ("tickAclkNeg", .bool)
-  , ("state",       VexCacheSramsState)
-  , ("cmds",        CacheSramCmdOut)
-  , ("ext",         VexCacheSramExtIn.qtype) ]
+abbrev VexCacheSramsStepIn : QType := VexCacheSramsStepInRec.qtype
 
 /-- Output bundle for `qStepVexCacheSrams`. -/
-abbrev VexCacheSramsStepOut : QType := .struct "VexCacheSramsStepOut"
-  [ ("state", VexCacheSramsState)
-  , ("out",   VexCacheSramsOut) ]
+abbrev VexCacheSramsStepOut : QType := VexCacheSramsStepOutRec.qtype
 
 /-- Step a 4-way array of identical cut SRAM wrappers (`0..3`), returning `(states', outs)`. -/
 def stepRamWay4 {var fn} (g : SramGeom) {RbifT : QType}

@@ -113,6 +113,34 @@ quartz_struct! CsrSubsysOut where
   mboxRAbort        : BitVec 1
   coreuserProtectCe : BitVec 1
 
+-- Complete closed-loop `4,424`-FF CSR subsystem state (`3,062 aclk↑` + `1,362 always_on↑`).
+quartz_struct! CsrSubsysStateRec where
+  bridge          : CsrBridgeState
+  irqBanks        : QVec IrqBankStateRec 20
+  mailbox         : MailboxSubsysStateRec
+  ticktimerSusres : TicktimerSusresStateRec
+  cramsocTimer    : CramsocTimerState
+  d11cTime        : D11cTimeState
+  coreUser        : CoreUserState
+  idleSleep       : IdleSleepState
+  resetStatus     : ResetStatusState
+  debugResetSync  : DebugResetSyncState
+  csrWtest        : CsrWtestState
+
+-- Input bundle for `irqClusterFn`.
+quartz_struct! IrqClusterInRec where
+  ticks    : CsrSubsysTicks
+  rst      : BitVec 1
+  txn      : CsrTxn
+  irqBanks : QVec (BitVec 16) 20
+  state    : QVec IrqBankStateRec 20
+
+-- Output bundle for `irqClusterFn` (`next` gated banks + `irq20` bitmask + `datR16` OR-reduction).
+quartz_struct! IrqClusterOutRec where
+  state  : QVec IrqBankStateRec 20
+  irq20  : BitVec 20
+  datR16 : BitVec 16
+
 end
 
 @[expose] public section
@@ -120,18 +148,7 @@ end
 /-! ## 2. Canonical `4,424`-FF State Type & Exact Flop Accounting -/
 
 /-- Complete closed-loop `4,424`-FF CSR subsystem state (`3,062 aclk↑` + `1,362 always_on↑`). -/
-abbrev CsrSubsysState : QType := .struct "CsrSubsysState"
-  [ ("bridge",          CsrBridgeState.qtype)
-  , ("irqBanks",        .array IrqBankState 20)
-  , ("mailbox",         MailboxSubsysState)
-  , ("ticktimerSusres", TicktimerSusresState)
-  , ("cramsocTimer",    CramsocTimerState.qtype)
-  , ("d11cTime",        D11cTimeState.qtype)
-  , ("coreUser",        CoreUserState.qtype)
-  , ("idleSleep",       IdleSleepState.qtype)
-  , ("resetStatus",     ResetStatusState.qtype)
-  , ("debugResetSync",  DebugResetSyncState.qtype)
-  , ("csrWtest",        CsrWtestState.qtype) ]
+abbrev CsrSubsysState : QType := CsrSubsysStateRec.qtype
 
 /-- Exact `4,424`-FF accounting (`3,062 aclk↑` + `1,362 always_on↑`) and zero padding. -/
 theorem csrSubsys_exact_4424 :
@@ -162,19 +179,11 @@ theorem csrSubsys_exact_4424 :
 /-! ## 4. Table-Driven 20-Bank IRQ Cluster (`irqClusterFn`, `2,600` FF) -/
 
 /-- Input bundle for `irqClusterFn`. -/
-abbrev IrqClusterIn : QType := .struct "IrqClusterIn"
-  [ ("ticks",    CsrSubsysTicks.qtype)
-  , ("rst",      .bool)
-  , ("txn",      CsrTxn.qtype)
-  , ("irqBanks", .array (.bits 16) 20)
-  , ("state",    .array IrqBankState 20) ]
+abbrev IrqClusterIn : QType := IrqClusterInRec.qtype
 
 /-- Output bundle for `irqClusterFn` (`next` gated banks + `irq20` bitmask + `datR16` OR-reduction).
 -/
-abbrev IrqClusterOut : QType := .struct "IrqClusterOut"
-  [ ("state",  .array IrqBankState 20)
-  , ("irq20",  .bits 20)
-  , ("datR16", .bits 16) ]
+abbrev IrqClusterOut : QType := IrqClusterOutRec.qtype
 
 /-- Combinational OR-reduction of all `20` registered `16`-bit `irqarray` readback banks. -/
 def orIrqReadBanks {var fn} (banks : QExpr var fn (.array IrqBankState 20)) :

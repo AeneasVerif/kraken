@@ -141,16 +141,16 @@ def stepCoreUser {var fn}
     let ctrl := csr.control; let mapLo := csr.mapLo; let mapHi := csr.mapHi
     let uval := csr.userValue
     let map64 := mapHi ++ mapLo
-    let lut' := $(qMapArray 3
+    let lut' := $(qMapArray
       (fun i cur =>
         let slice : QExpr var fn (.bits 8) := .unop (.slice (8 * i) 8) (quartz| map64)
         .ret (protNext (quartz| rst) (quartz| prot) cur slice))
-      8 (quartz| cam.lut))
-    let users' := $(qMapArray 3
+      (quartz| cam.lut))
+    let users' := $(qMapArray
       (fun i cur =>
         let slice : QExpr var fn (.bits 2) := .unop (.slice (2 * i) 2) (quartz| uval)
         .ret (protNext (quartz| rst) (quartz| prot) cur slice))
-      8 (quartz| cam.users))
+      (quartz| cam.users))
     let fb'   := $protNext(rst, prot, cam.fallbackUser, uval[17:16])
     let en1'  := $protNext(rst, prot, pipe.enable1, ctrl[0])
     let inv1' := $protNext(rst, prot, pipe.invertPriv1, ctrl[1])

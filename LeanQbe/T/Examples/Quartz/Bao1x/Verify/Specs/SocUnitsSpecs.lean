@@ -185,6 +185,10 @@ theorem mailbox_reset_establishes
     c'.2.1 = 0#1 := by
   dsimp only [mailboxSubsysFn, withAbortFsm, withSyncFifo, stepMailboxSubsysBody,
     stepMboxEndpoint, stepAbortFsmCore, stepSyncFifoCore,
+    MailboxSubsysState, MailboxSubsysStateRec.qtype,
+    MailboxState, MailboxStateRec.qtype, MbClientState, MbClientStateRec.qtype,
+    MboxEndpointState, MboxEndpointStateRec.qtype,
+    MboxEndCsrState, MboxEndCsrStateRec.qtype, MboxEndEvState, MboxEndEvStateRec.qtype,
     MailboxStepIn.toQ, SyncFifoState.ofQ, AbortFsmState.ofQ, AbortFsmPhase.ofQ,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -294,7 +298,8 @@ theorem coreUser_protect_freezes_cam (st : CoreUserState) (txn : CsrTxn) (side :
     st'.pipe.enable1 = st.pipe.enable1 ∧
     st'.pipe.invertPriv1 = st.pipe.invertPriv1 := by
   rcases st with ⟨csr, ⟨lut, users, fb⟩, pipe, rb⟩
-  dsimp only [QSeqModule.stepFn, qCoreUser, mkSeq, stepCoreUser, protNext, qMapArray,
+  dsimp only [QSeqModule.stepFn, qCoreUser, mkSeq, stepCoreUser, protNext, qMapArray, qMapArrayGo,
+    arrayIdxWidth,
     CoreUserIn.toQ, CoreUserSideIn.toQ, CoreUserState.toQ, CoreUserState.ofQ,
     CoreUserCamState.ofQ, CoreUserPipeState.ofQ, CoreUserCamState.toQ, CoreUserPipeState.toQ,
     CoreUserState.qtype, CoreUserCamState.qtype, CoreUserPipeState.qtype, CoreUserCsrState.qtype,
@@ -407,7 +412,8 @@ private theorem stepOneIrqBankInArr_quiescent
       (.var rst) (.var txn) (.var rawIrqs) (.var arr)).interp.1
     (tkAclk = 0#1 → QVec.qvecMap Prod.fst arr' = QVec.qvecMap Prod.fst arr) ∧
     (tkAon  = 0#1 → QVec.qvecMap (fun x => x.2.1) arr' = QVec.qvecMap (fun x => x.2.1) arr) := by
-  dsimp only [stepOneIrqBankInArr, qClockGate, QEExpr.interp, QExpr.interp,
+  dsimp only [stepOneIrqBankInArr, qClockGate, IrqBankState, IrqBankStateRec.qtype,
+    IrqBankAclkState, IrqBankAclkStateRec.qtype, QEExpr.interp, QExpr.interp,
     QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]
   constructor
@@ -451,7 +457,8 @@ private theorem irqCluster_quiescent (inp : IrqClusterIn.interp) :
     (inp.1.2.1 = 0#1 → QVec.qvecMap (fun x => x.2.1) out.1 = QVec.qvecMap (fun x =>
       x.2.1) inp.2.2.2.2.1) := by
   rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, txn, irqBs, st, ⟨⟩⟩
-  dsimp only [irqClusterFn]
+  dsimp only [irqClusterFn, IrqClusterIn, IrqClusterInRec.qtype,
+    IrqClusterOut, IrqClusterOutRec.qtype]
   rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
@@ -504,22 +511,14 @@ theorem csrSubsys_aclk_aon_quiescent
   repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp, qClockGate]
-  have hIrq := irqCluster_quiescent
-    ((tkAclk, tkAon, ()), rst,
-      ((csrBridgeFn QType.interp QType.interpFn).interp
-        (rst, st.1, bus,
-         (BitVec.cast (by decide) (0#16 ++ (orIrqReadBanks (.const st.2.1) 20).interp) |||
-           st.2.2.2.2.2.2.1.2.2.2.1 ||| st.2.2.2.2.2.2.2.2.2.2.1.2.1 |||
-           st.2.2.2.2.2.1.2.2.1 ||| st.2.2.1.1.2.2.2.2.1.1 |||
-           st.2.2.1.2.1.2.2.1.1 ||| st.2.2.2.2.2.2.2.2.1.2.1 |||
-           st.2.2.2.1.1.2.2.1.1 ||| st.2.2.2.1.1.2.2.2.1.1 |||
-           st.2.2.2.2.1.2.2.1), ())).2.1,
-      irqBs, st.2.1, ())
+    QType.default, QType.defaultStruct, QType.interp, qClockGate,
+    CsrSubsysState, CsrSubsysStateRec.qtype,
+    IrqClusterIn, IrqClusterInRec.qtype, IrqClusterOut, IrqClusterOutRec.qtype,
+    TicktimerSusresState, TicktimerSusresStateRec.qtype]
   constructor
   · intro hAclk
     subst hAclk
-    refine ⟨rfl, hIrq.1 rfl, rfl, rfl, rfl, ?_, ?_, rfl, ?_, rfl, rfl, rfl⟩
+    refine ⟨rfl, (irqCluster_quiescent _).1 rfl, rfl, rfl, rfl, ?_, ?_, rfl, ?_, rfl, rfl, rfl⟩
     · dsimp only [qD11cTime, mkSeq, stepD11cTime, QFns.interp, QEExpr.interp, QExpr.interp,
         QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp]; rfl
@@ -531,7 +530,7 @@ theorem csrSubsys_aclk_aon_quiescent
         QType.default, QType.defaultStruct, QType.interp]; rfl
   · intro hAon
     subst hAon
-    refine ⟨hIrq.2 rfl, rfl, ?_, ?_⟩
+    refine ⟨(irqCluster_quiescent _).2 rfl, rfl, ?_, ?_⟩
     · dsimp only [qD11cTime, mkSeq, stepD11cTime, QFns.interp, QEExpr.interp, QExpr.interp,
         QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
         QType.default, QType.defaultStruct, QType.interp]; rfl

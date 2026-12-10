@@ -161,6 +161,34 @@ quartz_struct! VexCoreMooreOutRec where
   inWfi       : BitVec 1
   ibusArValid : BitVec 1
 
+-- External `16`-macro cache SRAM command bundle (`4` ICache banks + `4` ICache tags + `4` DCache
+-- data + `4` DCache tags).
+quartz_struct! CacheSramCmdOutRec where
+  icacheBanks : ICache.ICacheBanksOut
+  icacheTags  : ICache.ICacheTagsOut
+  dcache      : DataCache.DCacheSramCmdsRec
+
+-- Taped-out external `VexRiscvAxi4` output pins (`satpAsid`, `privilege`,
+-- `inWfi`, `dbgResetOut`, `jtagTdo`, `ibusCmd`, `dbusAxi`, and all `16` cache SRAM cmds).
+quartz_struct! VexCoreOutRec where
+  satpAsid    : BitVec 9
+  privilege   : PrivMode
+  inWfi       : BitVec 1
+  dbgResetOut : BitVec 1
+  jtagTdo     : BitVec 1
+  ibusCmd     : IBusMemCmdOutRec
+  dbusAxi     : DbusAxi.DbusAxiOutRec
+  sramCmd     : CacheSramCmdOutRec
+
+-- Output of the tick-free `stepCpuAclk` (`4,213` FF next-state + `VexCoreOut` + `DebugCoreTapIn` +
+-- decode handshakes).
+quartz_struct! CpuAclkStepOutRec where
+  cpuNext     : CpuAclkStateRec
+  coreOut     : VexCoreOutRec
+  dbgTap      : Debug.DebugCoreTapInRec
+  decIsStuck  : BitVec 1
+  decIsFiring : BitVec 1
+
 end
 
 @[expose] public section
@@ -177,31 +205,15 @@ abbrev VexCoreMooreOut : QType := VexCoreMooreOutRec.qtype
 
 /-- External `16`-macro cache SRAM command bundle (`4` ICache banks + `4` ICache tags + `4` DCache
   data + `4` DCache tags). -/
-abbrev CacheSramCmdOut : QType := .struct "CacheSramCmdOut"
-  [ ("icacheBanks", ICache.ICacheBanksOut)
-  , ("icacheTags",  ICache.ICacheTagsOut)
-  , ("dcache",      DataCache.DCacheSramCmds) ]
+abbrev CacheSramCmdOut : QType := CacheSramCmdOutRec.qtype
 
 /-- Taped-out external `VexRiscvAxi4` output pins (`satpAsid`, `privilege`,
 `inWfi`, `dbgResetOut`, `jtagTdo`, `ibusCmd`, `dbusAxi`, and all `16` cache SRAM cmds). -/
-abbrev VexCoreOut : QType := .struct "VexCoreOut"
-  [ ("satpAsid",    .bits 9)
-  , ("privilege",   .bits 2)
-  , ("inWfi",       .bool)
-  , ("dbgResetOut", .bool)
-  , ("jtagTdo",     .bool)
-  , ("ibusCmd",     IBusMemCmdOut)
-  , ("dbusAxi",     DbusAxi.DbusAxiOut)
-  , ("sramCmd",     CacheSramCmdOut) ]
+abbrev VexCoreOut : QType := VexCoreOutRec.qtype
 
 /-- Output of the tick-free `stepCpuAclk` (`4,213` FF next-state + `VexCoreOut` + `DebugCoreTapIn` +
   decode handshakes). -/
-abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
-  [ ("cpuNext",     CpuAclkState)
-  , ("coreOut",     VexCoreOut)
-  , ("dbgTap",      Debug.DebugCoreTapIn)
-  , ("decIsStuck",  .bool)
-  , ("decIsFiring", .bool) ]
+abbrev CpuAclkStepOut : QType := CpuAclkStepOutRec.qtype
 
 /-! ## 2. Tick-Free 4-Wave Acyclic `stepCpuAclk` (`4,213` FF) -/
 

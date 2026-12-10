@@ -669,8 +669,11 @@ theorem ticktimer_lockout_suppresses_alarm
     out.ticktimerIrq = 0#1 := by
   dsimp only [ticktimerSusresStepFn, withTicktimerCdcFns, ticktimerAlarm,
     TicktimerSusresOut.ofQ, TicktimerSusresOut.qtype,
-    TicktimerSusresState, TicktimerSusresAclkState, TicktimerSusresAonState,
-    TicktimerCsrState, TicktimerCoreAonState.qtype, TicktimerCdcState.qtype,
+    TicktimerSusresState, TicktimerSusresStateRec.qtype,
+    TicktimerSusresAclkState, TicktimerSusresAclkStateRec.qtype,
+    TicktimerSusresAonState, TicktimerSusresAonStateRec.qtype,
+    TicktimerCsrState, TicktimerCsrStateRec.qtype,
+    TicktimerCoreAonState.qtype, TicktimerCdcState.qtype,
     BusSync64State.qtype, QFns.interp, QEExpr.interp, QExpr.interp,
     QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]
@@ -702,7 +705,9 @@ theorem ticktimer_msleepLo_write_sets_lockout
   dsimp only at hWe hAdr
   subst hWe; subst hAdr
   dsimp only [stepTicktimerCsr, stepTicktimerSusresAon, qStepSrLatch, CsrTxn.toQ,
-    TicktimerSusresAclkState, TicktimerSusresAonState, TicktimerCsrState,
+    TicktimerSusresAclkState, TicktimerSusresAclkStateRec.qtype,
+    TicktimerSusresAonState, TicktimerSusresAonStateRec.qtype,
+    TicktimerCsrState, TicktimerCsrStateRec.qtype,
     TicktimerCoreAonState.qtype, TicktimerCdcState.qtype, CsrTxn.qtype,
     QExpr.bfalse, QExpr.btrue,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
@@ -731,8 +736,11 @@ theorem ticktimer_alarm_iff
       st.1.2.1.2.1 ≤ st.2.1.2.2.1.2.2.2.2.2.2.1.1 := by
   dsimp only [ticktimerSusresStepFn, withTicktimerCdcFns, ticktimerAlarm,
     TicktimerSusresOut.ofQ, TicktimerSusresOut.qtype,
-    TicktimerSusresState, TicktimerSusresAclkState, TicktimerSusresAonState,
-    TicktimerCsrState, TicktimerCoreAonState.qtype, TicktimerCdcState.qtype,
+    TicktimerSusresState, TicktimerSusresStateRec.qtype,
+    TicktimerSusresAclkState, TicktimerSusresAclkStateRec.qtype,
+    TicktimerSusresAonState, TicktimerSusresAonStateRec.qtype,
+    TicktimerCsrState, TicktimerCsrStateRec.qtype,
+    TicktimerCoreAonState.qtype, TicktimerCdcState.qtype,
     BusSync64State.qtype, QFns.interp, QEExpr.interp, QExpr.interp,
     QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp]

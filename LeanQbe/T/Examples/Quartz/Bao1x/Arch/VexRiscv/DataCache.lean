@@ -201,6 +201,16 @@ quartz_struct! DCacheNextInRec where
   flushMem : DCacheFlushMemInRec
   sramRd   : DCacheSramRdInRec
 
+-- 4-way DataCache SRAM command bundle (`4 × 58` data + `4 × 38` tags = `384` bits).
+quartz_struct! DCacheSramCmdsRec where
+  dataWays : QVec (Ram1w1rsCmd 10 32 4) 4
+  tagWays  : QVec (Ram1w1rsCmd 7 22 0) 4
+
+-- Wave-4 DataCache output bundle (`(DataCacheState, DCacheSramCmds)`).
+quartz_struct! DCacheNextOutRec where
+  state : DataCacheStateRec
+  sram  : DCacheSramCmdsRec
+
 end
 
 @[expose] public section
@@ -229,14 +239,10 @@ abbrev DCacheDataRamCmd : QType := Ram1w1rsCmd 10 32 4
 abbrev DCacheTagRamCmd  : QType := Ram1w1rsCmd 7 22 0
 
 /-- 4-way DataCache SRAM command bundle (`4 × 58` data + `4 × 38` tags = `384` bits). -/
-abbrev DCacheSramCmds : QType := .struct "DCacheSramCmds"
-  [ ("dataWays", .array DCacheDataRamCmd 4)
-  , ("tagWays",  .array DCacheTagRamCmd 4) ]
+abbrev DCacheSramCmds : QType := DCacheSramCmdsRec.qtype
 
 /-- Wave-4 DataCache output bundle (`(DataCacheState, DCacheSramCmds)`). -/
-abbrev DCacheNextOut : QType := .struct "DCacheNextOut"
-  [ ("state", DataCacheState)
-  , ("sram",  DCacheSramCmds) ]
+abbrev DCacheNextOut : QType := DCacheNextOutRec.qtype
 
 /-! ## 2. Wave 2 (`dcacheWbCombBody` / `dcacheWbCombFn`) & Wave 4 (`dcacheNextBody` /
   `dcacheNextFn`)

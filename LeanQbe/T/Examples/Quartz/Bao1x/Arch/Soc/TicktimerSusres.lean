@@ -74,6 +74,41 @@ quartz_struct! TicktimerSusresOut where
   datR26       : BitVec 32
   datR27       : BitVec 32
 
+-- `susres` `aclk↑` CSR storage (`3 + 64 + 2 + 2 + 2 + 1 = 74` FF).
+quartz_struct! SusresCsrStateRec where
+  control    : CsrPulseReg 2
+  resumeTime : BitVec 64
+  state      : BitVec 2
+  interrupt  : CsrPulseReg 1
+  pendingWr  : CsrPulseReg 1
+  enable     : BitVec 1
+
+-- `ticktimer` `aclk↑` CSR storage (`2 + 64 + 1 + 1 + 32 = 100` FF).
+quartz_struct! TicktimerCsrStateRec where
+  control        : CsrPulseReg 1
+  msleepTarget   : BitVec 64
+  msleepTargetRe : BitVec 1
+  enable         : BitVec 1
+  clocksPerTick  : BitVec 32
+
+-- Complete `aclk↑` domain state (`74 + 100 + 32 + 32 = 238` FF).
+quartz_struct! TicktimerSusresAclkStateRec where
+  susres     : SusresCsrStateRec
+  ticktimer  : TicktimerCsrStateRec
+  readBank26 : CsrReadBankState 32
+  readBank27 : CsrReadBankState 32
+
+-- Complete `always_on↑` domain state (`2 + 98 + 588 = 688` FF).
+quartz_struct! TicktimerSusresAonStateRec where
+  susresEv  : EventFlexState 1
+  ticktimer : TicktimerCoreAonState
+  cdc       : TicktimerCdcState
+
+-- Complete closed `susres` + `ticktimer` + `multiregimpl0..15` + `interface26..27` (`926` FF).
+quartz_struct! TicktimerSusresStateRec where
+  aclk : TicktimerSusresAclkStateRec
+  aon  : TicktimerSusresAonStateRec
+
 end
 
 @[expose] public section
@@ -106,28 +141,19 @@ def offTtClocksPerTick : Nat := 8
 def defaultClocksPerTick : Nat := 800000
 
 /-- `susres` `aclk↑` CSR storage (`3 + 64 + 2 + 2 + 2 + 1 = 74` FF). -/
-abbrev SusresCsrState : QType := .struct "SusresCsrState"
-  [ ("control", CsrPulseReg 2), ("resumeTime", .bits 64), ("state", .bits 2)
-  , ("interrupt", CsrPulseReg 1), ("pendingWr", CsrPulseReg 1), ("enable", .bool) ]
+abbrev SusresCsrState : QType := SusresCsrStateRec.qtype
 
 /-- `ticktimer` `aclk↑` CSR storage (`2 + 64 + 1 + 1 + 32 = 100` FF). -/
-abbrev TicktimerCsrState : QType := .struct "TicktimerCsrState"
-  [ ("control", CsrPulseReg 1), ("msleepTarget", .bits 64), ("msleepTargetRe", .bool)
-  , ("enable", .bool), ("clocksPerTick", .bits 32) ]
+abbrev TicktimerCsrState : QType := TicktimerCsrStateRec.qtype
 
 /-- Complete `aclk↑` domain state (`74 + 100 + 32 + 32 = 238` FF). -/
-abbrev TicktimerSusresAclkState : QType := .struct "TicktimerSusresAclkState"
-  [ ("susres", SusresCsrState), ("ticktimer", TicktimerCsrState)
-  , ("readBank26", CsrReadBankState 32), ("readBank27", CsrReadBankState 32) ]
+abbrev TicktimerSusresAclkState : QType := TicktimerSusresAclkStateRec.qtype
 
 /-- Complete `always_on↑` domain state (`2 + 98 + 588 = 688` FF). -/
-abbrev TicktimerSusresAonState : QType := .struct "TicktimerSusresAonState"
-  [ ("susresEv", EventFlexState 1), ("ticktimer", TicktimerCoreAonState.qtype)
-  , ("cdc", TicktimerCdcState.qtype) ]
+abbrev TicktimerSusresAonState : QType := TicktimerSusresAonStateRec.qtype
 
 /-- Complete closed `susres` + `ticktimer` + `multiregimpl0..15` + `interface26..27` (`926` FF). -/
-abbrev TicktimerSusresState : QType := .struct "TicktimerSusresState"
-  [ ("aclk", TicktimerSusresAclkState), ("aon", TicktimerSusresAonState) ]
+abbrev TicktimerSusresState : QType := TicktimerSusresStateRec.qtype
 
 /-- Exact flop accounting & zero-padding checks matching `CsrPeriphs.lean` 1:1 (`926` FF). -/
 theorem ticktimerSusres_layout_checks :

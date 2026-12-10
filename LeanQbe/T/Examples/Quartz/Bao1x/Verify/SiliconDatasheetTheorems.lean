@@ -269,24 +269,28 @@ theorem qBaochip1xSiliconWrap_step_soc
     qget(rOut.sleepReq) = qget(sOut.sleepReq) ∧
     baochip1xOutMboxRam0 rOut = socOutMboxRam0 sOut ∧
     baochip1xOutMboxRam1 rOut = socOutMboxRam1 sOut := by
+  rcases wInp with ⟨tks, testSe, func, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hSe
+  subst hSe
+  dsimp only [socOf]
+  rw [qBaochip1xSiliconWrap_stepFn_of_testSe0]
   rcases q with ⟨vexSt, sramSt, socSt, ⟨⟩⟩
-  rcases wInp with ⟨tks, testSe, ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
+  rcases func with ⟨rst, jtagTrstN, jtag, ibusRsp, ibusMon, pAxiRsp,
     m2WrIn, m2RdIn, irqBanks, extMbox, defaultUser, defaultMm, trimmingReset,
     ⟨aclk, sramTrm, cBist, cAtpg, icBR, icTR, dcTR, dcDR, icBQ, icTQ, dcTQ, dcDQ, ⟨⟩⟩,
-    mExt, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QPath.get, QType.structGetAt] at hSe hAtpg
-  subst hSe; subst hAtpg
+    mExt, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hAtpg
+  subst hAtpg
   match icBQ, icTQ, dcTQ, dcDQ with
   | .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
     .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
     .cons g0 (.cons g1 (.cons g2 (.cons g3 .nil))),
     .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) =>
-  dsimp only [socOf]
-  rw [qBaochip1xSiliconWrap_stepFn_of_testSe0]
-  dsimp only [baochip1xCoreStepFn, QSeqModule.stepFn, vexInOfBaochip1x, socInOfBaochip1x,
+  dsimp only [baochip1xCoreStepFn]
+  erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+       FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  dsimp only [QSeqModule.stepFn, vexInOfBaochip1x, socInOfBaochip1x,
     baochip1xOutMboxRam0, baochip1xOutMboxRam1, socOutMboxRam0, socOutMboxRam1, combEval]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp]
   generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
   generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
   generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc

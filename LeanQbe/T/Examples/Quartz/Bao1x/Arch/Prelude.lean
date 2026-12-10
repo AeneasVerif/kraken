@@ -150,18 +150,31 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 @[reducible] def qRev32 (x : QExpr var fn (.bits 32)) : QExpr var fn (.bits 32) :=
   qRevSlice 0 32 x
 
-/-- Apply a per-element update function to every index `0..len-1` of a `QType.array`. -/
-def qMapArray {t : QType} {len : Nat} (idxW : Nat)
+/-- Index bit-width needed to address an array of length `len` (`≥ 1`). -/
+@[reducible] def arrayIdxWidth (len : Nat) : Nat :=
+  if len ≤ 1 then 1 else Nat.log2 (len - 1) + 1
+
+/-- Recursive helper for `qMapArray`: updates indices `0..k-1` using `arrayIdxWidth len`-bit
+constant indices. -/
+def qMapArrayGo {t : QType} {len : Nat}
     (updElem : Nat → QExpr var fn t → QEExpr var fn t) :
     Nat → QExpr var fn (.array t len) → QEExpr var fn (.array t len)
   | 0, arr => .ret arr
   | k + 1, arr =>
+    let idxW := arrayIdxWidth len
     let idx : QExpr var fn (.bits idxW) := .const (BitVec.ofNat idxW k)
     (quartz|
       let cur := $arr[$idx]
       let nxt := $(updElem k (quartz| cur))
       let arr' := $arr[$idx := nxt]
-      $(qMapArray idxW updElem k (quartz| arr')))
+      $(qMapArrayGo updElem k (quartz| arr')))
+
+/-- Apply a per-element update function to every index `0..len-1` of a `QType.array`,
+automatically deriving both index bit-width (`arrayIdxWidth len`) and bound (`len`). -/
+@[reducible] def qMapArray {t : QType} {len : Nat}
+    (updElem : Nat → QExpr var fn t → QEExpr var fn t)
+    (arr : QExpr var fn (.array t len)) : QEExpr var fn (.array t len) :=
+  qMapArrayGo updElem len arr
 
 end Combinators
 
