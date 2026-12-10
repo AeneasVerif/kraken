@@ -1254,7 +1254,22 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
         dsimp only
         rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + ts.length) nl (ip + 1)
           q.2 ft fwd fwdTgts]
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .roAddr sym k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [lowerFlatExpr, denote, lowerExpr]
+    cases stepPre I h ip st with
+    | none => rfl
+    | some p =>
+      dsimp only
+      have hΓ' := CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ
+      have hvm' := hvm.cons i64 (nv : VNat i64)
+      cases lowerRoAddr I h nv p.2 sym with
+      | none => rfl
+      | some q =>
+        dsimp only
+        rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf (nv + 1) nl (ip + 1)
+          q.2 ft fwd fwdTgts]
   | .load t a k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
       nv, nl, ip, st, ft, fwd, fwdTgts => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf

@@ -1658,7 +1658,10 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
   exitJmp_spec := fun {h} {_} {_} {_} {_} hc hk => letI := h; armExitJmp_spec hc hk,
   ret_spec := fun {h} {_} {_} {_} {_} {_} hc hra _ hk => letI := h; armRet_spec hc hra hk,
   callIdxReg_disj := fun hr => by cases hr; simp [armScratch],
-  callTable_spec := fun hr hc hidx hm hk => armCallTable_spec hr hc hidx hm hk }
+  callTable_spec := fun hr hc hidx hm hk => armCallTable_spec hr hc hidx hm hk,
+  roAddr_spec := fun {fn h k rd sym s post} hfn hns hnsp => by
+    cases hfn
+    exact armSymAddrReg_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s) ⟨hnsp, hns⟩ }
 
 @[expose] public def armFrameSpec : FrameTarget armMach armFrame armCondReads where
   toFramePreds := armFramePreds; spec := armFrameSpec_spec
@@ -1895,6 +1898,13 @@ public theorem armCallTable_nonpair (tblName : Sym) {r : Reg}
     (fun i hi => by
       simp only [armCallTableIns, List.mem_cons, List.not_mem_nil, or_false] at hi
       rcases hi with rfl | rfl | rfl <;> rfl) rfl
+
+public theorem armSymAddrReg_nonpair (sym : Sym) (rd : Reg) (hnsp : rd ≠ armFrame.sp) :
+    NonPair (armSymAddrReg sym rd) := by
+  cases rd with | SP => exact absurd rfl hnsp | reg x =>
+    exact ⟨by simp [armSymAddrReg, armSymAddr], fun d hd => by
+      simp only [armSymAddrReg, armSymAddr, List.mem_cons, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | rfl <;> rfl, fun _ => rfl⟩
 
 /-! ## 7. `ParserChecks` (`Kraken.AArch64.Parser`) -/
 

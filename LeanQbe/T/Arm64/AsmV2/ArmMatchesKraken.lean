@@ -135,10 +135,13 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
   | .int64 i => signedAdrDelta immhi immlo = i.toInt
   | _ => False
 
-/-- PC-relative `ADRP` 4KB-page target matcher. Only accepts explicit page-aligned `.int64`
-offsets (`.label` targets depend on `baseAddr % 4096` and require ELF relocation). -/
-def adrpTargetMatches (immhi immlo _pc : Nat) (_labels : String → Option Nat) : ConstExpr → Prop
+/-- PC-relative `ADRP` 4KB-page target matcher. Accepts explicit page-aligned `.int64`
+offsets as well as `.label l` targets resolved relative to 4 KiB page-aligned image base. -/
+def adrpTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
   | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
+  | .label l =>
+    ∃ tgtPc : Nat, labels l = some tgtPc ∧
+      signedAdrDelta immhi immlo = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096)
   | _ => False
 
 /-- Signed word-scaled byte delta decoded from a `bits`-wide PC-relative field
@@ -245,14 +248,18 @@ def pairMemMatches (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth
     evalConstInt imm = .ok off ∧
     off = signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)
 
-/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5). -/
+/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5), including `:lo12:sym`
+for 4 KiB page-aligned `.rodata` addressing. -/
 def addSubEMatches (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
-    (rhs : ExtOrImmReg) (dec : ArmXmlDecoded) : Prop :=
+    (rhs : ExtOrImmReg) (dec : ArmXmlDecoded)
+    (labels : String → Option Nat := fun _ => none) : Prop :=
   dec.width = w ∧ dec.vals.fget .rd = rdCode ∧ dec.vals.fget .rn = rnCode ∧
   match rhs with
   | .imm { imm, shift } =>
     dec.op = immOp ∧ dec.vals.fget .sh = immShiftCode shift ∧
-    ∃ v, evalConstInt imm = .ok v ∧ v = Int.ofNat (dec.vals.fget .imm12)
+    ((∃ v, evalConstInt imm = .ok v ∧ v = Int.ofNat (dec.vals.fget .imm12)) ∨
+     (shift = .S0 ∧ ∃ l tgtPc, imm = .lo12 (.label l) ∧ labels l = some tgtPc ∧
+       dec.vals.fget .imm12 = tgtPc % 4096))
   | .ext { reg, ext } =>
     dec.op = extOp ∧
     reg.w = expectedExtRegWidth w ext.type ∧
@@ -279,7 +286,8 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
   match ins with
   -- Class 1 & Class 4 (`_e` imm/ext)
-  | ⟨w, .ADD_e rd rn rhs⟩ => addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec
+  | ⟨w, .ADD_e rd rn rhs⟩ =>
+    addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec labels
   | ⟨w, .ADDS_e rd rn rhs⟩ =>
     addSubEMatches .addsImm .addsExt w (regZrCode rd) (regSpCode rn) rhs dec
   | ⟨w, .SUB_e rd rn rhs⟩ => addSubEMatches .subImm .subExt w (regSpCode rd) (regSpCode rn) rhs dec

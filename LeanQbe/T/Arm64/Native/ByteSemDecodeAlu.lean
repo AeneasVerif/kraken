@@ -28,7 +28,39 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
   | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
   | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
   | ⟨_, .ADRP _ (.label _)⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), _⟩)⟩ => false
   | _ => true
+
+/-- True iff `ins` is valid for 4 KiB page-aligned AArch64 NX `byteSemRo`: rules out PC-relative
+data-memory `.lit (.addr _)` while permitting `ADRP (.label sym)` and `ADD :lo12:sym` (`.S0`). -/
+@[expose] public def noLitAddrInstrRo : _root_.Instr → Bool
+  | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
+  | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), .S12⟩)⟩ => false
+  | _ => true
+
+/-- True iff directive `d` is valid for AArch64 NX `byteSemRo` code sections. -/
+@[expose] public def noLitAddrDirRo : _root_.Directive → Bool
+  | .instr ins => noLitAddrInstrRo ins && opClean ins.operation
+  | .label _ => true
+  | .byteArray bs => bs.size % 4 == 0
+  | .word n _ => n % 4 == 0
+
+/-- True iff every directive in `prog` satisfies `noLitAddrDirRo`. -/
+@[expose] public def noLitAddrProgRo (prog : _root_.Program) : Bool :=
+  prog.all noLitAddrDirRo
+
+public theorem noLitAddrInstrRo_of_getElem? {prog : _root_.Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+    (hk : prog[k]? = some (.instr ins)) : noLitAddrInstrRo ins = true := by
+  have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
+  exact (Bool.and_eq_true _ _).mp hd |>.1
+
+public theorem opClean_of_noLitAddrProgRo_getElem? {prog : _root_.Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+    (hk : prog[k]? = some (.instr ins)) : opClean ins.operation = true := by
+  have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
+  exact (Bool.and_eq_true _ _).mp hd |>.2
 
 /-- True iff directive `d` is valid for AArch64 `byteSem`: no `.lit (.addr _)` / `.ADRP (.label _)`,
 ABI-clean (`opClean`, ruling out `x18`/`d8–d15` writes), and 4-byte aligned size for data blocks. -/

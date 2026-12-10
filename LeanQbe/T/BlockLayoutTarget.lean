@@ -178,6 +178,11 @@ structure LayoutHostSpec (T : Target) {C : Type} (ops : LayoutOps T.Directive C)
     ∀ tblName, ∃ d ∈ T.frame.callTable tblName r,
       ops.isRelocatable d = false ∧ ops.labelOf? d = none ∧ d ≠ padDir :=
     by intros; contradiction
+  roAddr_not_reloc : ∀ {fn}, T.frame.roAddr? = some fn →
+    ∀ rd sym, rd ∉ T.frame.scratch → rd ≠ T.frame.sp →
+      ∃ d ∈ fn rd sym,
+        ops.isRelocatable d = false ∧ ops.labelOf? d = none ∧ d ≠ padDir :=
+    by intros; contradiction
 
 /-! ## 3. Generic Structural & Address Lemmas -/
 
@@ -613,6 +618,15 @@ private theorem layoutFrameSpec (S : LayoutHostSpec T ops) :
     let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
     ⟨vClob, fun {_ _ _ _} =>
       S.lift_fallsTo (S.labelClean.preCallVzero _ hvz) (fun _ _ _ => hft)⟩
+  roAddr_spec {fn hl k rd sym _ _} hfn hns hnsp hc _ := by
+    obtain ⟨d, hd_mem, hnot_rel, hnl, hnp⟩ := S.roAddr_not_reloc hfn rd sym hns hnsp
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hd_mem
+    have hget_o : (origProg S.padDir hl)[k + i]? = some (fn rd sym)[i] :=
+      List.isInfixAt_iff_getElem?.mp hc i hi
+    obtain ⟨_, hget_c⟩ := origProg_getElem?_in_orig S hl hget_o hnl hnp
+    have hrel_true := hl.hrel _ (List.mem_of_getElem? hget_c)
+    rw [hnot_rel] at hrel_true
+    cases hrel_true
 
 @[reducible] private def layoutFrameTarget (S : LayoutHostSpec T ops) :
     FrameTarget (layoutMach T ops S.padDir) T.frame T.gpr.condReads where
@@ -1111,6 +1125,63 @@ private theorem layout_fnSpec_iff (S : LayoutHostSpec T ops) (hl : LayoutHost T 
       rcases hst with hret | ⟨sym', cs', xs', m', hX, hdef, hrest⟩
       · exact Or.inl hret
       · exact Or.inr ⟨sym', cs', xs', m', hX, (layout_defined_iff S hl sym').mpr hdef, hrest⟩
+
+private theorem layout_fnSpecRo_iff (S : LayoutHostSpec T ops) (hl : LayoutHost T ops)
+    {ro : RoState} {sym : Sym} {as bs : List Ty} {spec : Spec as bs} {n nX : Nat} :
+    (layoutTarget S).FnSpecRo hl ro sym spec n nX ↔ T.FnSpecRo hl.base ro sym spec n nX := by
+  constructor <;> intro h args m Q X hsp s ra R hargs hra hspE hmem
+  · exact eventually_mono (h args m Q X hsp s ra R hargs hra hspE hmem) fun st hst => by
+      rcases hst with hret | ⟨sym', cs', xs', m', hX, hdef, hrest⟩
+      · exact Or.inl hret
+      · exact Or.inr ⟨sym', cs', xs', m', hX, (layout_defined_iff S hl sym').mp hdef, hrest⟩
+  · exact eventually_mono (h args m Q X hsp s ra R hargs hra hspE hmem) fun st hst => by
+      rcases hst with hret | ⟨sym', cs', xs', m', hX, hdef, hrest⟩
+      · exact Or.inl hret
+      · exact Or.inr ⟨sym', cs', xs', m', hX, (layout_defined_iff S hl sym').mpr hdef, hrest⟩
+
+/-- **Main generic soundness theorem (with call tables & SLRO `.rodata`):** if `Rega.lowerFn`
+emits `origCode` with `tables` and `layoutDirs ops origCode` appears at `k₀` inside `host`, then
+`host` satisfies `T.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX`. -/
+theorem layoutDirs_lowerFn_tables_ro_correct (S : LayoutHostSpec T ops)
+    (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext) (tables : List CallTable)
+    (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl_fn : Rega.lowerFn T.toIsa hints E f tables = .ok origCode)
+    (hc : (layoutDirs ops origCode).IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host) (hfr : Rega.effFrame T.toIsa hints E tables ≤ n)
+    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      T.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host tables) (hro : T.RoAddrOk host ro) :
+    T.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
+  by_cases hact : layoutDirs ops origCode = origCode
+  · rw [hact] at hc
+    exact Rega.lowerFn_tables_ro_correct T host hints E tables ro f Γ n nX bound hwf hl_fn hc hu
+      hfr hn hcal hex htables hro
+  · obtain ⟨him⟩ := layoutDirs_indexMap S.opsLaw origCode
+    rcases him with heq | ⟨mapIdx, hmapLe, hmapEnd, hp1, hp2, hp3, hp4, hrel, hlen⟩
+    · exact absurd heq hact
+    · let hl : LayoutHost T ops :=
+        { base := host, origCode := origCode, k0 := k₀, hInfix := hc, hu := hu,
+          hactive := hact, mapIdx := mapIdx, hmapLe := hmapLe, hmapEnd := hmapEnd,
+          hp1 := hp1, hp2 := hp2, hp3 := hp3, hp4 := hp4, hrel := hrel, hlen := hlen }
+      have hc_orig : origCode.IsInfixAt ((layoutTarget S).mach.prog hl) 0 := by
+        show origCode.IsInfixAt (origProg S.padDir hl) 0
+        exact ⟨[S.padDir] ++ (extLabels hl).flatMap (fun l => [ops.mkLabel l, S.padDir]), by
+          simp [origProg, List.append_assoc, hl]⟩
+      have hspec_l :=
+        Rega.lowerFn_tables_ro_correct (layoutTarget S) hl hints E tables ro f Γ n nX bound
+          hwf hl_fn hc_orig (layout_labelsUnique S hl) hfr hn
+          (fun g as bs hmem =>
+            let ⟨hfs, hbd⟩ := hcal g as bs hmem
+            ⟨(layout_fnSpecRo_iff S hl).mpr hfs, hbd⟩)
+          (fun g hmem =>
+            let ⟨hdef, hle⟩ := hex g hmem
+            ⟨(layout_defined_iff S hl g).mpr hdef, hle⟩)
+          htables hro
+      exact (layout_fnSpecRo_iff S hl).mp hspec_l
 
 /-- **Main generic soundness theorem (with call tables):** if `Rega.lowerFn` emits `origCode`
 with `tables` and `layoutDirs ops origCode` appears at `k₀` inside `host`, then `host` satisfies

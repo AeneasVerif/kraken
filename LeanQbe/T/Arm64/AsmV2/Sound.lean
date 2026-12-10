@@ -30,6 +30,57 @@ local macro_rules
 
 /-! ## 4. Direct Per-Instruction Soundness (`encodeInstr_sound`) -/
 
+private theorem resolveAddSubImm12_sound
+    {resolvePage? : Option (String → Except String (Int × Nat))}
+    {labels : String → Option Nat} {pc : Nat}
+    (hPage : ∀ rp l pg lo, resolvePage? = some rp → rp l = .ok (pg, lo) →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧
+        pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
+    {shift : ImmShift} {c : ConstExpr} {imm12 : Nat}
+    (h : resolveAddSubImm12 resolvePage? shift c = .ok imm12) :
+    imm12 < 4096 ∧
+      ((∃ v, evalConstInt c = .ok v ∧ v = Int.ofNat imm12) ∨
+       (shift = .S0 ∧ ∃ l tgtPc, c = .lo12 (.label l) ∧ labels l = some tgtPc ∧
+         imm12 = tgtPc % 4096)) := by
+  cases c with
+  | lo12 inner =>
+    cases inner with
+    | label l =>
+      unfold resolveAddSubImm12 at h
+      cases hgp : resolvePage? with
+      | none =>
+        rw [hgp] at h
+        have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound h
+        exact ⟨hlt, Or.inl ⟨v, hv, hveq⟩⟩
+      | some rp =>
+        rw [hgp] at h
+        cases shift with
+        | S12 =>
+          have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound h
+          exact ⟨hlt, Or.inl ⟨v, hv, hveq⟩⟩
+        | S0 =>
+          dsimp only [bind, Except.bind] at h
+          cases hrp : rp l with
+          | error _ => simp [hrp] at h
+          | ok pair =>
+            rcases pair with ⟨pg, lo⟩
+            simp only [hrp] at h
+            split at h
+            · rename_i hlt
+              simp only [Except.ok.injEq] at h
+              subst h
+              obtain ⟨tgtPc, hlab, _, hlo⟩ := hPage rp l pg lo hgp hrp
+              exact ⟨hlt, Or.inr ⟨rfl, l, tgtPc, rfl, hlab, hlo⟩⟩
+            · cases h
+    | _ =>
+      unfold resolveAddSubImm12 at h
+      have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound h
+      exact ⟨hlt, Or.inl ⟨v, hv, hveq⟩⟩
+  | _ =>
+    unfold resolveAddSubImm12 at h
+    have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound h
+    exact ⟨hlt, Or.inl ⟨v, hv, hveq⟩⟩
+
 private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
     (himm : ∀ w, ∃ r, findRow immOp w = some r ∧ r.op = immOp ∧ r.width = w ∧
       r.fields = [⟨.sh, 22, 1⟩, ⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] ∧ r.cond = .none)
@@ -38,21 +89,29 @@ private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
       r.cond = .imm3Le4)
     {w : RegWidth} {rdCode rnCode : Nat} (hrd : rdCode < 32) (hrn : rnCode < 32)
     {rhs : ExtOrImmReg} {row : ArmXmlRow} {env : FieldEnv}
-    (h : selectAddSubE immOp extOp w rdCode rnCode rhs = .ok (row, env)) :
+    {resolvePage? : Option (String → Except String (Int × Nat))}
+    {labels : String → Option Nat} {pc : Nat}
+    (hPage : ∀ rp l pg lo, resolvePage? = some rp → rp l = .ok (pg, lo) →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧
+        pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
+    (h : selectAddSubE immOp extOp w rdCode rnCode rhs resolvePage? = .ok (row, env)) :
     ∃ dec, decodeWord (packWord row env) = some dec ∧
-      addSubEMatches immOp extOp w rdCode rnCode rhs dec := by
+      addSubEMatches immOp extOp w rdCode rnCode rhs dec labels := by
   cases rhs with
   | imm im =>
     unfold selectAddSubE at h; simp only [bind, Except.bind] at h
-    cases hu : resolveUImm "add/sub imm12" 4096 im.imm with
+    cases hu : resolveAddSubImm12 resolvePage? im.shift im.imm with
     | error _ => simp [hu] at h
     | ok imm12 =>
       simp only [hu] at h
-      have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound hu
+      have ⟨hlt, hmatch⟩ := resolveAddSubImm12_sound hPage hu
       rcases himm w with ⟨r, hf, hop, hw, hfields, hcond⟩
       have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
-      exact ⟨_, hdec, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget], hop,
-        by simp [FieldEnv.fget], v, hv, by simpa [FieldEnv.fget] using hveq⟩
+      refine ⟨_, hdec, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget], hop,
+        by simp [FieldEnv.fget], ?_⟩
+      rcases hmatch with ⟨v, hv, hveq⟩ | ⟨hsh, l, tgtPc, himmEq, hlab, hlo⟩
+      · exact Or.inl ⟨v, hv, by simpa [FieldEnv.fget] using hveq⟩
+      · exact Or.inr ⟨hsh, l, tgtPc, himmEq, hlab, by simpa [FieldEnv.fget] using hlo⟩
   | ext er =>
     unfold selectAddSubE at h; simp only [bind, Except.bind] at h
     by_cases hwm : (er.reg.w != expectedExtRegWidth w er.ext.type) = true
@@ -409,9 +468,14 @@ private theorem resolveAdrTarget_sound {pc : Nat} {labels : String → Option Na
     unfold adrTargetMatches signedAdrDelta; rw [hrec, hse]
   | _ => simp [resolveAdrTarget] at h
 
-private theorem resolveAdrpTarget_sound {pc : Nat} {labels : String → Option Nat}
+private theorem resolveAdrpTarget_sound
+    {resolvePage? : Option (String → Except String (Int × Nat))}
+    {pc : Nat} {labels : String → Option Nat}
+    (hPage : ∀ rp l pg lo, resolvePage? = some rp → rp l = .ok (pg, lo) →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧
+        pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
     {tgt : ConstExpr} {raw : Nat}
-    (h : resolveAdrpTarget tgt = .ok raw) :
+    (h : resolveAdrpTarget resolvePage? tgt = .ok raw) :
     raw < 2 ^ 21 ∧ adrpTargetMatches (raw / 4) (raw % 4) pc labels tgt := by
   have hrec : (raw / 4) * 4 + raw % 4 = raw := by omega
   cases tgt with
@@ -427,6 +491,21 @@ private theorem resolveAdrpTarget_sound {pc : Nat} {labels : String → Option N
       have ⟨hlt, hse⟩ := checkSignedBits_sound (by omega) h
       refine ⟨hlt, ?_⟩
       unfold adrpTargetMatches signedAdrDelta; rw [hrec, hse]; omega
+  | label l =>
+    unfold resolveAdrpTarget at h
+    cases hgp : resolvePage? with
+    | none => rw [hgp] at h; cases h
+    | some rp =>
+      rw [hgp] at h; dsimp only [bind, Except.bind] at h
+      cases hrp : rp l with
+      | error _ => simp [hrp] at h
+      | ok pair =>
+        rcases pair with ⟨pg, lo⟩
+        simp only [hrp] at h
+        have ⟨hlt, hse⟩ := checkSignedBits_sound (by omega) h
+        obtain ⟨tgtPc, hlab, hpg, _⟩ := hPage rp l pg lo hgp hrp
+        refine ⟨hlt, tgtPc, hlab, ?_⟩
+        unfold signedAdrDelta; rw [hrec, hse, hpg]
   | _ => simp [resolveAdrpTarget] at h
 
 private theorem selectMovWide_sound (op : ArmXmlOp)
@@ -584,11 +663,12 @@ private theorem selectDp4Reg_sound (op : ArmXmlOp) (w : RegWidth)
   exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
     by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
 
-/-- Every 32-bit word emitted by `encodeInstr` decodes under `ArmXmlSpec` and directly satisfies
-`ArmMatchesKraken` against `Kraken.AArch64.Instr`. -/
-public theorem encodeInstr_sound
+/-- General per-instruction soundness with optional 4 KiB page-relative target resolver
+(`resolvePage?`) for `ADRP (.label sym)` and `ADD :lo12:sym`. -/
+public theorem encodeInstr_sound_withPage
     (resolveLabel : String → Except String Int)
     (resolvePool : ConstExpr → Except String Int)
+    (resolvePage? : Option (String → Except String (Int × Nat)))
     (pc : Nat) (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat)
     (hLbl : ∀ l d, resolveLabel l = .ok d →
       ∃ tgtPc : Nat, labels l = some tgtPc ∧ d = (tgtPc : Int) - (pc : Int))
@@ -596,32 +676,39 @@ public theorem encodeInstr_sound
       ∃ v : Int, evalConstInt expr = .ok v ∧
         ∃ addr : Nat, poolAddr (UInt64.ofBitVec (BitVec.ofInt 64 v)) = some addr ∧
           d = (addr : Int) - (pc : Int))
+    (hPage : ∀ rp l pg lo, resolvePage? = some rp → rp l = .ok (pg, lo) →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧
+        pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
     (ins : Instr) (w32 : BitVec 32)
-    (henc : encodeInstr resolveLabel resolvePool ins = .ok w32) :
+    (henc : encodeInstr resolveLabel resolvePool ins resolvePage? = .ok w32) :
     ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKraken dec ins pc labels poolAddr := by
   unfold encodeInstr at henc; simp only [bind, Except.bind] at henc
-  cases hsel : selectEncoding resolveLabel resolvePool ins with
+  cases hsel : selectEncoding resolveLabel resolvePool ins resolvePage? with
   | error _ => simp [hsel] at henc
   | ok re =>
     rcases re with ⟨row, env⟩; simp only [hsel, Except.ok.injEq] at henc; subst henc
     rcases ins with ⟨w, op⟩
     cases op with
     | ADD_e rd rn rhs =>
-      refine selectAddSubE_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+      refine selectAddSubE_sound (pc := pc)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regSpCode_lt32 rd) (regSpCode_lt32 rn) hsel
+        (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+        (regSpCode_lt32 rd) (regSpCode_lt32 rn) hPage hsel
     | ADDS_e rd rn rhs =>
-      refine selectAddSubE_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+      refine selectAddSubE_sound (pc := pc)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regZrCode_lt32 rd) (regSpCode_lt32 rn) hsel
+        (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+        (regZrCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
     | SUB_e rd rn rhs =>
-      refine selectAddSubE_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+      refine selectAddSubE_sound (pc := pc)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regSpCode_lt32 rd) (regSpCode_lt32 rn) hsel
+        (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+        (regSpCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
     | SUBS_e rd rn rhs =>
-      refine selectAddSubE_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+      refine selectAddSubE_sound (pc := pc)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regZrCode_lt32 rd) (regSpCode_lt32 rn) hsel
+        (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
+        (regZrCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
     | AND_i rd rn c =>
       refine selectLogImm_sound .andImm ⟨_, rfl, rfl, rfl, rfl, rfl⟩ ⟨_, rfl, rfl, rfl, rfl, rfl⟩
         (regSpCode_lt32 rd) (regZrCode_lt32 rn) hsel
@@ -679,11 +766,11 @@ public theorem encodeInstr_sound
         exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | ADRP dst tgt =>
       dsimp only [selectEncoding, bind, Except.bind] at hsel
-      cases ht : resolveAdrpTarget tgt with
+      cases ht : resolveAdrpTarget resolvePage? tgt with
       | error _ => simp [ht] at hsel
       | ok raw =>
         simp only [ht] at hsel
-        have ⟨hlt, hm⟩ := resolveAdrpTarget_sound (pc := pc) (labels := labels) ht
+        have ⟨hlt, hm⟩ := resolveAdrpTarget_sound hPage ht
         have hdec := emitRow_decode_ok (r := _) rfl hsel
           (SlotsFit.cons rfl (by dsimp only; omega)
             (.cons rfl (by dsimp only; omega) (.cons rfl (regZrCode_lt32 _) .nil)))
@@ -898,6 +985,24 @@ public theorem encodeInstr_sound
       dsimp only [selectEncoding] at hsel
       cases hsel
 
+/-- Every 32-bit word emitted by `encodeInstr` decodes under `ArmXmlSpec` and directly satisfies
+`ArmMatchesKraken` against `Kraken.AArch64.Instr`. -/
+public theorem encodeInstr_sound
+    (resolveLabel : String → Except String Int)
+    (resolvePool : ConstExpr → Except String Int)
+    (pc : Nat) (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat)
+    (hLbl : ∀ l d, resolveLabel l = .ok d →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧ d = (tgtPc : Int) - (pc : Int))
+    (hPool : ∀ expr d, resolvePool expr = .ok d →
+      ∃ v : Int, evalConstInt expr = .ok v ∧
+        ∃ addr : Nat, poolAddr (UInt64.ofBitVec (BitVec.ofInt 64 v)) = some addr ∧
+          d = (addr : Int) - (pc : Int))
+    (ins : Instr) (w32 : BitVec 32)
+    (henc : encodeInstr resolveLabel resolvePool ins = .ok w32) :
+    ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKraken dec ins pc labels poolAddr :=
+  encodeInstr_sound_withPage resolveLabel resolvePool none pc labels poolAddr hLbl hPool
+    (fun _ _ _ _ h => by cases h) ins w32 henc
+
 /-! ## 6. Pass 1 & Pass 2 Invariants and End-to-End `assembleArm64_sound` -/
 
 /-- Lookup a label offset in `blob.labels`. -/
@@ -1047,13 +1152,14 @@ private theorem pass1Aux_label_recorded (choices : RelaxChoices) :
     | byteArray _ => simp [pass1Aux] at h
     | word _ _ => simp [pass1Aux] at h
 
-private theorem pass1Aux_pc_eq (choices : RelaxChoices) :
+private theorem pass1Aux_pc_eq (choices : RelaxChoices)
+    (rPage? : Option (Nat → String → Except String (Int × Nat)) := none) :
     ∀ (dirs : List Directive) (st st' : Pass1State)
       (resolveLabelAt : Nat → String → Except String Int)
       (resolvePoolAt : Nat → ConstExpr → Except String Int)
       (buf buf' : ByteArray) (endPc : Nat),
       pass1Aux choices dirs st = .ok st' →
-      pass2Aux choices resolveLabelAt resolvePoolAt dirs st.pc buf = .ok (endPc, buf') →
+      pass2Aux choices resolveLabelAt resolvePoolAt dirs st.pc buf rPage? = .ok (endPc, buf') →
       buf.size = st.pc →
       endPc = st'.pc ∧ buf'.size = st'.pc
   | [], st, st', _, _, buf, buf', endPc, h1, h2, hsz => by
@@ -1067,11 +1173,11 @@ private theorem pass1Aux_pc_eq (choices : RelaxChoices) :
       split at h1; · contradiction
       split at h1; · contradiction
       simp only [pass2Aux] at h2
-      exact pass1Aux_pc_eq choices rest _ st' rLbl rPool _ buf' endPc h1 h2
+      exact pass1Aux_pc_eq choices rPage? rest _ st' rLbl rPool _ buf' endPc h1 h2
         (by rw [size_pushNops, hsz])
     | instr ins =>
       simp only [pass2Aux] at h2; simp only [bind, Except.bind] at h2
-      cases henc : encodeInstr (rLbl st.pc) (rPool st.pc) ins with
+      cases henc : encodeInstr (rLbl st.pc) (rPool st.pc) ins (rPage?.map fun f => f st.pc) with
       | error _ => simp [henc] at h2
       | ok word =>
         simp only [henc] at h2
@@ -1079,7 +1185,7 @@ private theorem pass1Aux_pc_eq (choices : RelaxChoices) :
         cases hp : isPoolLoad ins with
         | none =>
           simp only [hp] at h1
-          exact pass1Aux_pc_eq choices rest _ st' rLbl rPool _ buf' endPc h1 h2
+          exact pass1Aux_pc_eq choices rPage? rest _ st' rLbl rPool _ buf' endPc h1 h2
             (by rw [size_pushU32LE, hsz])
         | some expr =>
           simp only [hp, bind, Except.bind] at h1
@@ -1088,16 +1194,17 @@ private theorem pass1Aux_pc_eq (choices : RelaxChoices) :
           | ok _ =>
             simp only [hev] at h1
             split at h1 <;>
-              exact pass1Aux_pc_eq choices rest _ st' rLbl rPool _ buf' endPc h1 h2
+              exact pass1Aux_pc_eq choices rPage? rest _ st' rLbl rPool _ buf' endPc h1 h2
                 (by rw [size_pushU32LE, hsz])
     | byteArray _ => simp [pass1Aux] at h1
     | word _ _ => simp [pass1Aux] at h1
 
 private theorem pass2Aux_read_lt (choices : RelaxChoices)
     (rLbl : Nat → String → Except String Int)
-    (rPool : Nat → ConstExpr → Except String Int) :
+    (rPool : Nat → ConstExpr → Except String Int)
+    (rPage? : Option (Nat → String → Except String (Int × Nat)) := none) :
     ∀ (dirs : List Directive) (curPc : Nat) (buf buf' : ByteArray) (endPc off : Nat),
-      pass2Aux choices rLbl rPool dirs curPc buf = .ok (endPc, buf') →
+      pass2Aux choices rLbl rPool dirs curPc buf rPage? = .ok (endPc, buf') →
       off + 4 ≤ buf.size →
       readU32LE buf' off = readU32LE buf off
   | [], _, buf, buf', _, _, h, _ => by
@@ -1107,15 +1214,15 @@ private theorem pass2Aux_read_lt (choices : RelaxChoices)
     cases d with
     | label l =>
       simp only [pass2Aux] at h
-      rw [pass2Aux_read_lt choices rLbl rPool rest _ _ buf' endPc off h
+      rw [pass2Aux_read_lt choices rLbl rPool rPage? rest _ _ buf' endPc off h
         (by rw [size_pushNops]; omega), readU32LE_pushNops_lt _ buf hle]
     | instr ins =>
       simp only [pass2Aux] at h; simp only [bind, Except.bind] at h
-      cases henc : encodeInstr (rLbl curPc) (rPool curPc) ins with
+      cases henc : encodeInstr (rLbl curPc) (rPool curPc) ins (rPage?.map fun f => f curPc) with
       | error _ => simp [henc] at h
       | ok word =>
         simp only [henc] at h
-        rw [pass2Aux_read_lt choices rLbl rPool rest _ _ buf' endPc off h
+        rw [pass2Aux_read_lt choices rLbl rPool rPage? rest _ _ buf' endPc off h
           (by rw [size_pushU32LE]; omega), readU32LE_pushU32LE_lt buf word hle]
     | byteArray _ => simp [pass2Aux] at h
     | word _ _ => simp [pass2Aux] at h
@@ -1147,6 +1254,7 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
     (stEnd : Pass1State)
     (rLbl : Nat → String → Except String Int)
     (rPool : Nat → ConstExpr → Except String Int)
+    (rPage? : Option (Nat → String → Except String (Int × Nat)))
     (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat)
     (hLabelsMem : ∀ l off, (l, off) ∈ stEnd.labelsRev → labels l = some off)
     (hLbl : ∀ pc l d, rLbl pc l = .ok d →
@@ -1154,10 +1262,13 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
     (hPool : ∀ pc expr d, rPool pc expr = .ok d →
       ∃ v : Int, evalConstInt expr = .ok v ∧
         ∃ addr : Nat, poolAddr (UInt64.ofBitVec (BitVec.ofInt 64 v)) = some addr ∧
-          d = (addr : Int) - (pc : Int)) :
+          d = (addr : Int) - (pc : Int))
+    (hPage : ∀ pc rp l pg lo, rPage? = some rp → rp pc l = .ok (pg, lo) →
+      ∃ tgtPc : Nat, labels l = some tgtPc ∧
+        pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096) :
     ∀ (dirs : List Directive) (st : Pass1State) (buf buf' : ByteArray) (endPc : Nat),
       pass1Aux choices dirs st = .ok stEnd →
-      pass2Aux choices rLbl rPool dirs st.pc buf = .ok (endPc, buf') →
+      pass2Aux choices rLbl rPool dirs st.pc buf rPage? = .ok (endPc, buf') →
       buf.size = st.pc →
       DirsBytesSound choices buf' labels poolAddr dirs st.pc
   | [], _, _, _, _, _, _, _ => trivial
@@ -1174,31 +1285,39 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
       · intro k hk
         have hlt : st.pc + 4 * k + 4 ≤ (pushNops (choices.padNopsBeforeLabel l) buf).size := by
           rw [size_pushNops, hsz]; omega
-        rw [pass2Aux_read_lt choices rLbl rPool rest _ _ buf' endPc _ h2 hlt,
+        rw [pass2Aux_read_lt choices rLbl rPool rPage? rest _ _ buf' endPc _ h2 hlt,
           ← hsz, readU32LE_pushNops_slot _ buf hk]
         exact nopWord_decode
-      · exact pass2Aux_sound choices stEnd rLbl rPool labels poolAddr hLabelsMem hLbl hPool
-          rest _ _ buf' endPc h1 h2 (by rw [size_pushNops, hsz])
+      · exact pass2Aux_sound choices stEnd rLbl rPool rPage? labels poolAddr hLabelsMem hLbl hPool
+          hPage rest _ _ buf' endPc h1 h2 (by rw [size_pushNops, hsz])
     | instr ins =>
       simp only [pass2Aux] at h2; simp only [bind, Except.bind] at h2
-      cases henc : encodeInstr (rLbl st.pc) (rPool st.pc) ins with
+      cases henc : encodeInstr (rLbl st.pc) (rPool st.pc) ins (rPage?.map fun f => f st.pc) with
       | error _ => simp [henc] at h2
       | ok word =>
         simp only [henc] at h2
         have hread : readU32LE buf' st.pc = word := by
           have hlt : st.pc + 4 ≤ (pushU32LE buf word).size := by
             rw [size_pushU32LE, hsz]; exact Nat.le_refl _
-          rw [pass2Aux_read_lt choices rLbl rPool rest _ _ buf' endPc st.pc h2 hlt,
+          rw [pass2Aux_read_lt choices rLbl rPool rPage? rest _ _ buf' endPc st.pc h2 hlt,
             ← hsz, readU32LE_pushU32LE_eq]
-        have hins := encodeInstr_sound (rLbl st.pc) (rPool st.pc) st.pc labels poolAddr
-          (hLbl st.pc) (hPool st.pc) ins word henc
+        have hins := encodeInstr_sound_withPage (rLbl st.pc) (rPool st.pc)
+          (rPage?.map fun f => f st.pc) st.pc labels poolAddr (hLbl st.pc) (hPool st.pc)
+          (fun rp l pg lo hmap hrp => by
+            cases hrP : rPage? with
+            | none => simp [hrP] at hmap
+            | some f =>
+              simp only [hrP, Option.map_some, Option.some.injEq] at hmap
+              subst hmap
+              exact hPage st.pc f l pg lo hrP hrp)
+          ins word henc
         refine ⟨by rwa [hread], ?_⟩
         simp only [pass1Aux] at h1
         cases hp : isPoolLoad ins with
         | none =>
           simp only [hp] at h1
-          exact pass2Aux_sound choices stEnd rLbl rPool labels poolAddr hLabelsMem hLbl hPool
-            rest _ _ buf' endPc h1 h2 (by rw [size_pushU32LE, hsz])
+          exact pass2Aux_sound choices stEnd rLbl rPool rPage? labels poolAddr hLabelsMem hLbl hPool
+            hPage rest _ _ buf' endPc h1 h2 (by rw [size_pushU32LE, hsz])
         | some expr =>
           simp only [hp, bind, Except.bind] at h1
           cases hev : evalConstInt expr with
@@ -1206,8 +1325,8 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
           | ok _ =>
             simp only [hev] at h1
             split at h1 <;>
-              exact pass2Aux_sound choices stEnd rLbl rPool labels poolAddr hLabelsMem hLbl
-                hPool rest _ _ buf' endPc h1 h2 (by rw [size_pushU32LE, hsz])
+              exact pass2Aux_sound choices stEnd rLbl rPool rPage? labels poolAddr hLabelsMem hLbl
+                hPool hPage rest _ _ buf' endPc h1 h2 (by rw [size_pushU32LE, hsz])
     | byteArray _ => simp [pass1Aux] at h1
     | word _ _ => simp [pass1Aux] at h1
 
@@ -1392,8 +1511,8 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
     · contradiction
     · rename_i res h2
       rcases res with ⟨endPc, codeBuf⟩
-      have ⟨hendPc, hcodeSz⟩ := pass1Aux_pc_eq choices dirs {} st _ _ ByteArray.empty codeBuf endPc
-        h1 h2 rfl
+      have ⟨hendPc, hcodeSz⟩ := pass1Aux_pc_eq choices none dirs {} st _ _ ByteArray.empty codeBuf
+        endPc h1 h2 rfl
       subst hendPc
       simp only [bne_self_eq_false, hcodeSz, Bool.false_or, Bool.false_eq_true,
         ↓reduceIte, Except.ok.injEq] at h
@@ -1447,9 +1566,10 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
           poolEntries := st.poolVals.toList, labels := st.labelsRev.reverse }
       have hcodeSound : DirsBytesSound choices codeBuf (lookupLabel st.labelsRev.reverse)
           (lookupPoolAddr finalBlob) dirs 0 := by
-        refine pass2Aux_sound choices st _ _ _ _
+        refine pass2Aux_sound choices st _ _ none _ _
           (fun l off hm => lookupLabel_of_mem_nodup hnd (List.mem_reverse.mpr hm))
-          ?hrLbl ?hrPool dirs {} ByteArray.empty codeBuf st.pc h1 h2 rfl
+          ?hrLbl ?hrPool (fun _ _ _ _ _ h => by cases h) dirs {} ByteArray.empty codeBuf st.pc
+          h1 h2 rfl
         · intro pc l d hr
           cases hg : st.labelsMap.get? l with
           | none =>
@@ -1491,5 +1611,398 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
             (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
               else codeBuf) s hs
           rwa [hpadSz] at this⟩
+
+/-- Lookup the byte address of a literal-pool constant in an `Arm64RoBlob`. -/
+@[expose] public def lookupPoolAddrRo (blob : Arm64RoBlob) (u : UInt64) : Option Nat :=
+  (blob.poolEntries.idxOf? u).map fun slot => blob.poolStart + 8 * slot
+
+private theorem byteAt_append_lt (a b : ByteArray) {i : Nat} (hi : i < a.size) :
+    byteAt (a ++ b) i = byteAt a i := by
+  have hi' : i < (a ++ b).size := by rw [ByteArray.size_append]; omega
+  unfold byteAt
+  simp only [hi, hi', ↓reduceDIte]
+  exact congrArg UInt8.toNat (ByteArray.getElem_append_left hi)
+
+private theorem readU32LE_append_lt (a b : ByteArray) {off : Nat} (h : off + 4 ≤ a.size) :
+    readU32LE (a ++ b) off = readU32LE a off := by
+  unfold readU32LE
+  rw [byteAt_append_lt a b (by omega), byteAt_append_lt a b (by omega),
+    byteAt_append_lt a b (by omega), byteAt_append_lt a b (by omega)]
+
+private theorem readU64LE_append_lt (a b : ByteArray) {off : Nat} (h : off + 8 ≤ a.size) :
+    readU64LE (a ++ b) off = readU64LE a off := by
+  unfold readU64LE
+  rw [readU32LE_append_lt a b (by omega), readU32LE_append_lt a b (by omega)]
+
+private theorem size_appendZeroBytes (buf : ByteArray) (n : Nat) :
+    (LeanQbe.T.appendZeroBytes buf n).size = buf.size + n := by
+  unfold LeanQbe.T.appendZeroBytes
+  by_cases h0 : n = 0
+  · subst h0; simp
+  · have hne : (n == 0) = false := beq_false_of_ne h0
+    simp only [hne, Bool.false_eq_true, ↓reduceIte, ByteArray.size_append]
+    change buf.size + (Array.replicate n 0).size = buf.size + n
+    rw [Array.size_replicate]
+
+private theorem readU32LE_appendZeroBytes_lt (buf : ByteArray) (n : Nat) {off : Nat}
+    (h : off + 4 ≤ buf.size) :
+    readU32LE (LeanQbe.T.appendZeroBytes buf n) off = readU32LE buf off := by
+  unfold LeanQbe.T.appendZeroBytes
+  split
+  · rfl
+  · exact readU32LE_append_lt buf _ h
+
+private theorem readU64LE_appendZeroBytes_lt (buf : ByteArray) (n : Nat) {off : Nat}
+    (h : off + 8 ≤ buf.size) :
+    readU64LE (LeanQbe.T.appendZeroBytes buf n) off = readU64LE buf off := by
+  unfold LeanQbe.T.appendZeroBytes
+  split
+  · rfl
+  · exact readU64LE_append_lt buf _ h
+
+private theorem byteArray_extract_append_suffix (a b : ByteArray) :
+    (a ++ b).extract a.size (a.size + b.size) = b := by
+  apply ByteArray.ext
+  apply Array.ext
+  · change ((a ++ b).extract a.size (a.size + b.size)).size = b.size
+    rw [ByteArray.size_extract, ByteArray.size_append]; omega
+  · intro i hiL hiR
+    have hiR' : i < b.size := hiR
+    have hiL' : i < ((a ++ b).extract a.size (a.size + b.size)).size := hiL
+    change ((a ++ b).extract a.size (a.size + b.size))[i] = b[i]
+    rw [ByteArray.getElem_extract hiL']
+    have hge : a.size ≤ a.size + i := Nat.le_add_right _ _
+    have hlt : a.size + i < (a ++ b).size := by rw [ByteArray.size_append]; omega
+    rw [ByteArray.getElem_append_right hge]
+    congr 1; omega
+
+private theorem foldl_insert_get? (xs : List (String × Nat)) (m : Std.HashMap String Nat)
+    (hnd : (xs.map Prod.fst).Nodup)
+    (hdisj : ∀ p ∈ xs, m.contains p.1 = false) :
+    ∀ k, (xs.foldl (fun acc p => acc.insert p.1 p.2) m).get? k =
+      match m.get? k with
+      | some v => some v
+      | none => lookupLabel xs k := by
+  induction xs generalizing m with
+  | nil =>
+    intro k
+    simp only [List.foldl_nil, lookupLabel, List.find?, Option.map_none]
+    cases m.get? k <;> rfl
+  | cons p rest ih =>
+    intro k
+    simp only [List.foldl_cons]
+    rw [List.map_cons, List.nodup_cons] at hnd
+    have hdisj' : ∀ q ∈ rest, (m.insert p.1 p.2).contains q.1 = false := by
+      intro q hq
+      rw [Std.HashMap.contains_insert, Bool.or_eq_false_iff]
+      refine ⟨?_, hdisj q (List.mem_cons_of_mem _ hq)⟩
+      rw [beq_eq_false_iff_ne]
+      intro heq
+      exact hnd.1 (heq ▸ List.mem_map_of_mem hq)
+    rw [ih (m.insert p.1 p.2) hnd.2 hdisj' k]
+    have hpNotM : m.get? p.1 = none := by
+      have hc := hdisj p List.mem_cons_self
+      cases hg : m.get? p.1 with
+      | none => rfl
+      | some v =>
+        have : m.contains p.1 = true := by
+          have h1 : m[p.1]? = some v := hg
+          rw [Std.HashMap.contains_eq_isSome_getElem?, h1]; rfl
+        rw [this] at hc; cases hc
+    rw [Std.HashMap.get?_insert]
+    simp only [lookupLabel, List.find?]
+    by_cases hpk : (p.1 == k) = true
+    · have heq : p.1 = k := beq_iff_eq.mp hpk
+      subst heq
+      simp only [hpk, ↓reduceIte, hpNotM, Option.map_some]
+    · have hpkf : (p.1 == k) = false := Bool.eq_false_iff.mpr hpk
+      simp only [hpkf, Bool.false_eq_true, ↓reduceIte]
+
+private theorem lookupLabel_append (xs ys : List (String × Nat)) (k : String) :
+    lookupLabel (xs ++ ys) k =
+      match lookupLabel xs k with
+      | some v => some v
+      | none => lookupLabel ys k := by
+  induction xs with
+  | nil => simp [lookupLabel]
+  | cons p rest ih =>
+    simp only [List.cons_append, lookupLabel, List.find?]
+    cases h : (p.1 == k)
+    · simp only; exact ih
+    · simp
+
+private theorem alignUp_ge_local (n a : Nat) : n ≤ LeanQbe.T.alignUp n a := by
+  unfold LeanQbe.T.alignUp
+  by_cases ha0 : (a == 0) = true
+  · simp [ha0]
+  · simp only [ha0, Bool.false_eq_true, ↓reduceIte]
+    by_cases hr0 : (n % a == 0) = true
+    · simp [hr0]
+    · simp only [hr0, Bool.false_eq_true, ↓reduceIte]
+      have hpos : 0 < a := Nat.pos_of_ne_zero (by simpa using ha0)
+      have hmod : n % a < a := Nat.mod_lt n hpos
+      omega
+
+private theorem packRodataImageAux_names :
+    ∀ (maxAl : Nat) (buf : ByteArray) (acc : List LeanQbe.T.RodataEntry)
+      (ds : List LeanQbe.T.RodataDef) (pr : LeanQbe.T.PackedRodata),
+      LeanQbe.T.packRodataImageAux maxAl buf acc ds = .ok pr →
+      pr.entries.map (·.name) = (acc.reverse.map (·.name)) ++ ds.map (·.name)
+  | _, _, acc, [], pr, h => by
+    simp only [LeanQbe.T.packRodataImageAux, Except.ok.injEq] at h
+    subst h; simp
+  | maxAl, buf, acc, d :: ds, pr, h => by
+    unfold LeanQbe.T.packRodataImageAux at h
+    split at h; · cases h
+    have ih := packRodataImageAux_names _ _ _ ds pr h
+    simpa [List.reverse_cons, List.map_append, List.append_assoc] using ih
+
+private theorem packRodataImage_names_nodup {ds : List LeanQbe.T.RodataDef}
+    {pr : LeanQbe.T.PackedRodata} (h : LeanQbe.T.packRodataImage ds = .ok pr) :
+    (pr.entries.map (·.name)).Nodup := by
+  unfold LeanQbe.T.packRodataImage at h
+  split at h; · cases h
+  rename_i hnd
+  split at h; · cases h
+  have hnames := packRodataImageAux_names 1 ByteArray.empty [] ds pr h
+  simp only [List.reverse_nil, List.map_nil, List.nil_append] at hnames
+  rw [hnames]
+  simp only [Bool.not_eq_true'] at hnd
+  have htrue : LeanQbe.T.listNodup (ds.map LeanQbe.T.RodataDef.name) = true := by
+    cases hb : LeanQbe.T.listNodup (ds.map LeanQbe.T.RodataDef.name) <;> simp_all
+  have rec_nodup : ∀ (xs : List String), LeanQbe.T.listNodup xs = true → xs.Nodup := by
+    intro xs; induction xs with
+    | nil => intro _; exact List.nodup_nil
+    | cons x rest ih =>
+      intro h0
+      simp only [LeanQbe.T.listNodup, Bool.and_eq_true, Bool.not_eq_true'] at h0
+      refine List.nodup_cons.mpr ⟨?_, ih h0.2⟩
+      intro hmem
+      have hc : rest.contains x = true := List.contains_iff_mem.mpr hmem
+      rw [h0.1] at hc; cases hc
+  exact rec_nodup _ htrue
+
+/-- End-to-end soundness of `assembleArm64Ro`: every code instruction in `dirs` decodes under
+official Arm `ISA_A64_xml` (`ArmXmlSpec`) and satisfies `ArmMatchesKraken` against `blob.allLabels`
+(covering both `.text` labels and `.rodata` symbols for `ADRP + ADD :lo12:`), every pool entry is
+preserved verbatim, and `blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes`. -/
+public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (choices : RelaxChoices) (blob : Arm64RoBlob)
+    (h : assembleArm64Ro dirs rodata choices = .ok blob) :
+    blob.codeEnd ≤ blob.poolStart ∧
+    blob.poolStart + 8 * blob.poolEntries.length ≤ blob.roStart ∧
+    blob.bytes.size = blob.roStart + blob.roBytes.size ∧
+    blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes ∧
+    blob.codeEnd % 4 = 0 ∧
+    (blob.allLabels.map Prod.fst).Nodup ∧
+    DirsBytesSound choices blob.bytes (lookupLabel blob.allLabels) (lookupPoolAddrRo blob) dirs 0 ∧
+    (∀ (s : Nat) (hs : s < blob.poolEntries.length),
+      readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) := by
+  unfold assembleArm64Ro at h; simp only [bind, Except.bind] at h
+  cases hpk : LeanQbe.T.packRodataImage rodata with
+  | error _ => simp [hpk] at h
+  | ok packed =>
+    simp only [hpk] at h
+    cases h1 : pass1Aux choices dirs {} with
+    | error _ => simp [h1] at h
+    | ok st =>
+      simp only [h1] at h
+      let poolStart :=
+        if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then st.pc + 4 else st.pc
+      let poolEnd := poolStart + 8 * st.poolVals.size
+      let roStart := LeanQbe.T.alignUp poolEnd (max 8 packed.maxAlign)
+      let roLabels := packed.entries.map fun e => (e.name, roStart + e.offset)
+      by_cases hCol : roLabels.any (fun p => st.labelsMap.contains p.1) = true
+      · simp only [poolStart, poolEnd, roStart, roLabels, hCol, ↓reduceIte,
+          throw, throwThe, MonadExceptOf.throw] at h
+        cases h
+      · have hnoCol : roLabels.any (fun p => st.labelsMap.contains p.1) = false :=
+          Bool.eq_false_iff.mpr hCol
+        simp only [poolStart, poolEnd, roStart, roLabels] at hnoCol
+        simp only [hnoCol, Bool.false_eq_true, ↓reduceIte] at h
+        have hinv0 : Pass1Inv {} :=
+          ⟨by decide, List.nodup_nil, (fun _ _ hm => nomatch hm), fun l => by simp [lookupLabel]⟩
+        have hinv := pass1Aux_inv choices dirs {} st hinv0 h1
+        have hpinv := pass1Aux_poolInv choices dirs {} st ⟨List.nodup_nil, fun u => by simp⟩ h1
+        rcases hinv with ⟨hpc4, hndRev, hoffsRev, hmapEq⟩
+        split at h
+        · contradiction
+        · rename_i res h2
+          rcases res with ⟨endPc, codeBuf⟩
+          have ⟨hendPc, hcodeSz⟩ := pass1Aux_pc_eq choices (some _) dirs {} st _ _ ByteArray.empty
+            codeBuf endPc h1 h2 rfl
+          subst hendPc
+          simp only [bne_self_eq_false, hcodeSz, Bool.false_or, Bool.false_eq_true,
+            ↓reduceIte, Except.ok.injEq] at h
+          subst h
+          have hpadSz :
+              (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                else codeBuf).size = poolStart := by
+            dsimp only [poolStart]
+            cases (!st.poolVals.isEmpty && (st.pc % 8 != 0))
+            · simp [hcodeSz]
+            · simp [size_pushU32LE, hcodeSz]
+          have hpoolBufSz :
+              (emitPool st.poolVals.toList
+                (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                  else codeBuf)).size = poolEnd := by
+            rw [size_emitPool, hpadSz]; simp [poolEnd]
+          have hroLe : poolEnd ≤ roStart := alignUp_ge_local poolEnd (max 8 packed.maxAlign)
+          have hpreSz :
+              (LeanQbe.T.appendZeroBytes
+                (emitPool st.poolVals.toList
+                  (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                    else codeBuf)) (roStart - poolEnd)).size = roStart := by
+            rw [size_appendZeroBytes, hpoolBufSz]; omega
+          have hbytesSz :
+              (LeanQbe.T.appendZeroBytes
+                (emitPool st.poolVals.toList
+                  (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                    else codeBuf)) (roStart - poolEnd) ++ packed.bytes).size =
+                roStart + packed.bytes.size := by
+            rw [ByteArray.size_append, hpreSz]
+          have hroExt :
+              (LeanQbe.T.appendZeroBytes
+                (emitPool st.poolVals.toList
+                  (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                    else codeBuf)) (roStart - poolEnd) ++ packed.bytes).extract roStart
+                (roStart + packed.bytes.size) = packed.bytes := by
+            have h1 := byteArray_extract_append_suffix
+              (LeanQbe.T.appendZeroBytes
+                (emitPool st.poolVals.toList
+                  (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                    else codeBuf)) (roStart - poolEnd))
+              packed.bytes
+            rwa [hpreSz] at h1
+          have hndCode : (st.labelsRev.reverse.map Prod.fst).Nodup := by
+            rw [List.map_reverse]
+            exact List.pairwise_reverse.mpr (hndRev.imp fun hne => Ne.symm hne)
+          have hndRo : (roLabels.map Prod.fst).Nodup := by
+            have := packRodataImage_names_nodup hpk
+            simpa [roLabels, List.map_map, Function.comp_def] using this
+          have hdisjMap : ∀ p ∈ roLabels, st.labelsMap.contains p.1 = false := by
+            intro p hp
+            by_cases hc : st.labelsMap.contains p.1 = true
+            · exact absurd (List.any_eq_true.mpr ⟨p, hp, hc⟩) hCol
+            · exact Bool.eq_false_iff.mpr hc
+          have hndAll : ((st.labelsRev.reverse ++ roLabels).map Prod.fst).Nodup := by
+            rw [List.map_append, List.nodup_append]
+            refine ⟨hndCode, hndRo, fun x hxCode y hyRo heq => ?_⟩
+            subst heq
+            obtain ⟨p, hpMem, rfl⟩ := List.mem_map.mp hyRo
+            obtain ⟨q, hqMem, hqEq⟩ := List.mem_map.mp hxCode
+            have hlk := lookupLabel_of_mem_nodup hndCode hqMem
+            rw [hqEq] at hlk
+            have hget : st.labelsMap.get? p.1 = some q.2 := (hmapEq p.1).trans hlk
+            have hcont : st.labelsMap.contains p.1 = true := by
+              have h1 : st.labelsMap[p.1]? = some q.2 := hget
+              rw [Std.HashMap.contains_eq_isSome_getElem?, h1]; rfl
+            have hfalse := hdisjMap p hpMem
+            rw [hcont] at hfalse; cases hfalse
+          have hallMapEq : ∀ k,
+              (roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap).get? k =
+                lookupLabel (st.labelsRev.reverse ++ roLabels) k := by
+            intro k
+            rw [foldl_insert_get? roLabels st.labelsMap hndRo hdisjMap k, hmapEq k,
+              lookupLabel_append]
+          have hcodeLePool : st.pc ≤ poolStart := by
+            dsimp only [poolStart]
+            cases (!st.poolVals.isEmpty && (st.pc % 8 != 0)) <;> simp
+          have hpoolLePoolEnd : poolStart ≤ poolEnd := by dsimp only [poolEnd]; omega
+          have hreadFinal : ∀ off, off + 4 ≤ st.pc →
+              readU32LE (LeanQbe.T.appendZeroBytes
+                (emitPool st.poolVals.toList
+                  (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                    else codeBuf)) (roStart - poolEnd) ++ packed.bytes) off =
+                readU32LE codeBuf off := by
+            intro off hoff
+            rw [readU32LE_append_lt _ _ (by rw [hpreSz]; omega)]
+            rw [readU32LE_appendZeroBytes_lt _ _ (by rw [hpoolBufSz]; omega)]
+            rw [readU32LE_emitPool_lt _ _ (by rw [hpadSz]; omega)]
+            cases (!st.poolVals.isEmpty && (st.pc % 8 != 0))
+            · rfl
+            · exact readU32LE_pushU32LE_lt codeBuf 0#32 (by rw [hcodeSz]; omega)
+          let finalBlob : Arm64RoBlob :=
+            { core := LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64
+                (LeanQbe.T.appendZeroBytes
+                  (emitPool st.poolVals.toList
+                    (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then
+                      pushU32LE codeBuf 0#32
+                      else codeBuf)) (roStart - poolEnd) ++ packed.bytes),
+              codeEnd := st.pc,
+              poolStart,
+              needPadWord := !st.poolVals.isEmpty && (st.pc % 8 != 0),
+              poolEntries := st.poolVals.toList,
+              roStart,
+              roBytes := packed.bytes,
+              codeLabels := st.labelsRev.reverse,
+              roEntries :=
+                packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align),
+              allLabels := st.labelsRev.reverse ++ roLabels }
+          have hcodeSound : DirsBytesSound choices codeBuf
+              (lookupLabel (st.labelsRev.reverse ++ roLabels))
+              (lookupPoolAddrRo finalBlob) dirs 0 := by
+            refine pass2Aux_sound choices st _ _ (some _) _ _
+              (fun l off hm => lookupLabel_of_mem_nodup hndAll
+                (List.mem_append_left _ (List.mem_reverse.mpr hm)))
+              ?hrLbl ?hrPool ?hrPage dirs {} ByteArray.empty codeBuf st.pc h1 h2 rfl
+            · intro pc l d hr
+              change (match (roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap).get? l with
+                | some tgtPc => Except.ok ((tgtPc : Int) - (pc : Int))
+                | none => _) = Except.ok d at hr
+              cases hg : (roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap).get? l with
+              | none => rw [hg] at hr; cases hr
+              | some tgt =>
+                rw [hg] at hr; simp only [Except.ok.injEq] at hr
+                exact ⟨tgt, (hallMapEq l).symm.trans hg, hr.symm⟩
+            · intro pc expr d hr
+              cases hev : evalConstInt expr with
+              | error _ => simp [hev] at hr
+              | ok v =>
+                simp only [hev] at hr
+                split at hr; · contradiction
+                · rename_i slot hg
+                  split at hr
+                  · rename_i hslt
+                    split at hr
+                    · rename_i hequ
+                      simp only [Except.ok.injEq] at hr
+                      have heq' : st.poolVals[slot] = UInt64.ofBitVec (BitVec.ofInt 64 v) :=
+                        beq_iff_eq.mp hequ
+                      have hidx := idxOf?_getElem_of_nodup_pool st.poolVals hpinv.1 hslt heq'
+                      refine ⟨v, rfl, poolStart + 8 * slot, ?_, ?_⟩
+                      · simp [lookupPoolAddrRo, finalBlob, hidx]
+                      · rw [← hr]
+                        change Int.ofNat (poolStart + slot * 8) - Int.ofNat pc =
+                          Int.ofNat (poolStart + 8 * slot) - Int.ofNat pc
+                        rw [Nat.mul_comm]
+                    · contradiction
+                  · contradiction
+            · intro pc rp l pg lo hopt hr
+              simp only [Option.some.injEq] at hopt; subst hopt
+              change (match (roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap).get? l with
+                | some tgtPc =>
+                  Except.ok (Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096), tgtPc % 4096)
+                | none => _) = Except.ok (pg, lo) at hr
+              cases hg : (roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap).get? l with
+              | none => rw [hg] at hr; cases hr
+              | some tgt =>
+                rw [hg] at hr; simp only [Except.ok.injEq, Prod.mk.injEq] at hr
+                exact ⟨tgt, (hallMapEq l).symm.trans hg, hr.1.symm, hr.2.symm⟩
+          refine ⟨hcodeLePool, by change poolStart + 8 * st.poolVals.size ≤ roStart; exact hroLe,
+            hbytesSz, ?_, hpc4, hndAll,
+            dirsBytesSound_ext choices codeBuf _ _ _ st.pc hreadFinal dirs {} st h1 (Nat.le_refl _)
+              hcodeSound,
+            fun s hs => ?_⟩
+          · dsimp only [Arm64RoBlob.bytes, LeanQbe.T.Asm.CodeBlob.mkChecked]
+            rw [hbytesSz]; exact hroExt
+          · dsimp only [Arm64RoBlob.bytes, LeanQbe.T.Asm.CodeBlob.mkChecked]
+            have hs' : s < st.poolVals.size := by simpa using hs
+            rw [readU64LE_append_lt _ _ (by rw [hpreSz]; dsimp only [poolEnd] at hroLe ⊢; omega)]
+            rw [readU64LE_appendZeroBytes_lt _ _ (by rw [hpoolBufSz]; dsimp only [poolEnd]; omega)]
+            have hslot := readU64LE_emitPool_slot st.poolVals.toList
+              (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
+                else codeBuf) s hs
+            rwa [hpadSz] at hslot
 
 end LeanQbe.T.Arm64.AsmV2

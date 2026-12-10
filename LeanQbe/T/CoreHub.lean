@@ -430,6 +430,7 @@ public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.RealizeCommonElab
+public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Native.Std3GuardElab

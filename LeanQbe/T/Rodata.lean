@@ -181,4 +181,51 @@ def packRodata (base : BitVec 64) (ds : List RodataDef) : Except String RoState 
     | .error e => .error e
     | .ok (ro, _) => .ok ro
 
+/-- Metadata for one packed `.rodata` symbol inside a contiguous `.rodata` byte image. -/
+structure RodataEntry where
+  name : Sym
+  offset : Nat
+  size : Nat
+  align : Nat
+  isGlobal : Bool := false
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Contiguous little-endian `.rodata` byte image packed with per-symbol alignment padding. -/
+structure PackedRodata where
+  bytes : ByteArray
+  entries : List RodataEntry
+  maxAlign : Nat
+  deriving Inhabited
+
+/-- Append `n` zero bytes to `buf`. -/
+def appendZeroBytes (buf : ByteArray) (n : Nat) : ByteArray :=
+  if n == 0 then buf else buf ++ ByteArray.mk (Array.replicate n 0)
+
+/-- Linearly pack `ds` starting at byte offset `0` into a contiguous `PackedRodata` image. -/
+def packRodataImageAux (maxAl : Nat) (buf : ByteArray) (acc : List RodataEntry) :
+    List RodataDef → Except String PackedRodata
+  | [] => .ok { bytes := buf, entries := acc.reverse, maxAlign := maxAl }
+  | d :: ds =>
+    if !d.alignOk then
+      .error s!"packRodataImage: invalid alignment {d.align} for {d.name}"
+    else
+      let aligned := alignUp buf.size d.align
+      let pad := aligned - buf.size
+      let bs := d.evalByteArray
+      let buf' := appendZeroBytes buf pad ++ bs
+      let ent : RodataEntry :=
+        { name := d.name, offset := aligned, size := bs.size, align := d.align,
+          isGlobal := d.isGlobal }
+      packRodataImageAux (max maxAl d.align) buf' (ent :: acc) ds
+
+/-- Pack a list of `RodataDef`s with distinct non-empty names into a contiguous `PackedRodata`
+byte image suitable for both ELF64 `.rodata` emission and NX `RoCodeImage` construction. -/
+def packRodataImage (ds : List RodataDef) : Except String PackedRodata :=
+  if !listNodup (ds.map RodataDef.name) then
+    .error "packRodataImage: duplicate rodata symbol name"
+  else if ds.any (fun d => d.name.isEmpty) then
+    .error "packRodataImage: empty rodata symbol name"
+  else
+    packRodataImageAux 1 ByteArray.empty [] ds
+
 end LeanQbe.T

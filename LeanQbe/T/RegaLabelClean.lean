@@ -218,6 +218,9 @@ structure LabelClean (I : Isa) : Prop where
   preCallVzero : ∀ vz,
     I.frame.preCallVzero? = some vz → NoLab I vz :=
     by intro _ h; cases h
+  roAddr : ∀ fn rd sym,
+    I.frame.roAddr? = some fn → NoLab I (fn rd sym) :=
+    by intro _ _ _ h; cases h
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
   postPair_label_mem : ∀ (ds : List I.Directive) (fn l : Sym),
     ds.head? = some (I.frame.label fn) →

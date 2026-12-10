@@ -1650,6 +1650,24 @@ def lowerLoad (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) (t : Ty) 
               scrAddr := none })
     | _ => none
 
+def lowerRoAddr (I : Isa) (h : I.Hints) (nv : Nat) (st1 : SymState I) (sym : Sym) :
+    Option (List I.Directive × SymState I) :=
+  match I.frame.roAddr? with
+  | none => none
+  | some emit =>
+    match h.dest.find? nv with
+    | some (.gpr d) =>
+      if !(isAllocGpr I h.saved d && isGprTy I i64) then none
+      else
+        some (emit d sym,
+          { st1 with
+            regs := (.var nv, .gpr d) :: killRegs I (d :: I.frame.scratch) [] FlagMask.none st1.regs
+            zeroExt32 := killZeroExt (d :: I.frame.scratch) st1.zeroExt32
+            flags := killFlags I FlagMask.none st1.flags
+            scrConsts := []
+            scrAddr := none })
+    | _ => none
+
 /-- `true` when target `I` elides the stack frame completely for a 0-slot leaf function.
 Checks `E.callees.isEmpty && tables.isEmpty` so functions with `callTable` (even an empty
 target list) never elide their stack frame. -/
@@ -2139,7 +2157,15 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | some (c, st2) =>
         prepend (mc ++ c)
           (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
-  | .roAddr _ _ => .error "roAddr: unsupported"
+  | .roAddr sym k =>
+    match stepPre I h ip st with
+    | none => .error "roAddr: pre"
+    | some (mc, st1) =>
+      match lowerRoAddr I h nv st1 sym with
+      | none => .error "roAddr: target/dst"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm)
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"
