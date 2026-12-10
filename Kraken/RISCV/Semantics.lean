@@ -1,6 +1,7 @@
 module
 
 public import Kraken.RISCV.Syntax
+public meta import Kraken.RISCV.Syntax
 
 public section
 
@@ -110,12 +111,28 @@ structure MachineState (w : Nat) where
   regs : Regs w := {}
   pc : BitVec w := 0
 
-def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w -> MachineState w) : MachineState w :=
+def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w -> MachineState w) (jump : Nat -> MachineState w): MachineState w :=
   match op with
+  -- Arithmetic
     | .ADD dst src1 src2 =>
       let result := state.regs.readReg src1 + state.regs.readReg src2
       let updated_regs := state.regs.writeReg dst result
       next updated_regs
+    | .ADDI dst src imm =>
+      let result := state.regs.readReg src + imm
+      let updated_regs := state.regs.writeReg dst result
+      next updated_regs
+  -- Branching
+    | .BEQ rs1 rs2 off =>
+      if state.regs.readReg rs1 = state.regs.readReg rs2 then
+        jump off
+      else
+        next state.regs
+    | .BNE rs1 rs2 off =>
+      if state.regs.readReg rs1 != state.regs.readReg rs2 then
+        jump off
+      else
+        next state.regs
   --| TODO: model the rest of the instructions...
 
 
@@ -124,23 +141,50 @@ def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
     state with
     regs := updatedRegs
     pc := state.pc + 4
+  }) (fun offset => {
+    state with
+    regs := state.regs
+    pc := state.pc + offset
   })
 
 
--- SMALL ADD TESTING
-
-/-- info: 12 -/
+-- TESTING
+/-- info: (12, 4100) -/
 #guard_msgs in
 #eval
   let initialState : MachineState 32 :=
     { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
   let afterAdd := step (.ADD .X3 .X2 .X1) initialState
-  afterAdd.regs.X3.toNat
+  (afterAdd.regs.X3.toNat, afterAdd.pc.toNat)
 
-/-- info: 0 -/
+/-- info: (0, 4100) -/
 #guard_msgs in
 #eval
   let initialState : MachineState 32 :=
     { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
   let afterAdd := step (.ADD .X0 .X2 .X1) initialState
-  afterAdd.regs.X0.toNat
+  (afterAdd.regs.X0.toNat, afterAdd.pc.toNat)
+
+/-- info: (7, 5, 4100) -/
+#guard_msgs in
+#eval
+  let initialState : MachineState 32 :=
+    { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
+  let afterBranch := step (.BEQ .X0 .X2 8) initialState
+  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+
+/-- info: (7, 7, 4104) -/
+#guard_msgs in
+#eval
+  let initialState : MachineState 32 :=
+    { regs := { X1 := 7, X2 := 7 }, pc := 0x1000 }
+  let afterBranch := step (.BEQ .X1 .X2 8) initialState
+  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+
+/-- info: (5, 7, 4104) -/
+#guard_msgs in
+#eval
+  let initialState : MachineState 32 :=
+    { regs := { X1 := 5, X2 := 7 }, pc := 0x1000 }
+  let afterBranch := step (.BNE .X1 .X2 8) initialState
+  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
