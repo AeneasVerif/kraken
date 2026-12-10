@@ -1,32 +1,39 @@
 # VibeBV (`tools/vibebv/`)
 
-Standalone zero-external-dependency SMT-LIB2 `QF_BV` solver CLI front door for
-LeanQbe, wiring:
+A standalone SMT-LIB2 `QF_BV` solver CLI built on LeanQbe's verified
+bit-vector solver kernels, with no Python dependencies outside the standard
+library. It has three parts:
 
-1. `smt2_to_bvp1.py` — iterative SMT-LIB 2.6 `QF_BV` parser, typechecker,
-   hash-consed DAG lowerer, `BVP1` binary wire-format codec, and independent
-   arbitrary-width `QF_BV` reference evaluator / SAT model checker.
-2. `build_vibebv_cli.sh` + `vibebv_bvp1_cli.c` — native ELF64 object builder
-   and guarded-`mmap` C99 runner compiling LeanQbe's verified `Bitblast + Kissat`
-   (`bv_solve_bytes`) and verified `Bitblast + WasmFull ARiSCA`
-   (`bv_solve_bytes_arisca`) IR kernels into `/tmp` (no binaries written into
-   the repository). Note that `build_vibebv_cli.sh` compiles the verified IR
-   dynamically via `Driver.compileFnFlatWith { copyWiden := false }` +
-   `AsmV2.emitElf64` rather than the pre-checked `KEmitData`/`AEmitData`
-   certificates, and `smt2_to_bvp1.py`, `vibebv_bvp1_cli.c`, ELF64 container
-   serialization, and host linking sit outside kernel proofs (every `sat` model
-   is checked at runtime against the original SMT-LIB2 AST).
-3. `vibebv.py` — end-to-end SMT-LIB2 `QF_BV` CLI supporting `--mode auto`
-   (polynomial miter fast-path via `ARiSCA` with automatic fallback to
-   `Bitblast + Kissat`), `--mode kissat`, `--mode arisca`, `--model`,
-   incremental `push`/`pop`/`get-model`/`get-value`, `--stats`, and `--json`.
+1. [`smt2_to_bvp1.py`](smt2_to_bvp1.py): iterative SMT-LIB 2.6 `QF_BV` parser
+   and typechecker, hash-consed DAG lowering to the `BVP1` binary wire format,
+   a `BVP1` validator/evaluator, and an independent arbitrary-width `QF_BV`
+   reference evaluator used to check SAT models.
+2. [`build_vibebv_cli.sh`](build_vibebv_cli.sh) and
+   [`vibebv_bvp1_cli.c`](vibebv_bvp1_cli.c): compile LeanQbe's verified IR for
+   `bv_solve_bytes` (Bitblast + Kissat) and, unless `--no-arisca` is given,
+   `bv_solve_bytes_arisca` (Bitblast + the WasmFull ARiSCA guest, from
+   `LeanQbe.T.Examples.Bitblast.Src.ArtSolver` and
+   `LeanQbe.T.Examples.Arisca.Build.GuestEmit`) into ELF64 objects. The objects
+   are then linked with the C99 runner, which maps its buffers between
+   `PROT_NONE` guard pages. Everything is written under `/tmp`, never into the
+   repository.
+3. [`vibebv.py`](vibebv.py): end-to-end SMT-LIB2 CLI with incremental
+   `push`/`pop`, `get-model`/`get-value`, model verification, and JSON output.
+
+Trust boundary: `build_vibebv_cli.sh` compiles the IR on the fly with
+`Driver.compileFnFlatWith { copyWiden := false }`, then
+`AsmV2.lowerDirectives` + `AsmV2.emitElf64`. It does not reuse the pre-checked
+`KEmitData`/`AEmitData` certificates under `LeanQbe/T/Examples/Bitblast/Build/`.
+`smt2_to_bvp1.py`, `vibebv_bvp1_cli.c`, ELF64 serialization, and host linking
+are outside the kernel proofs. Every `sat` model is checked at runtime against
+the original SMT-LIB2 AST unless you pass `--no-verify-model`.
 
 ---
 
-## Quick Start
+## Quick start
 
-Solve an SMT-LIB2 `QF_BV` file (first run builds and caches the native solver
-artifacts under `/tmp/vibebv-cache-*`):
+Solve an SMT-LIB2 `QF_BV` file. The first run builds the native solver and
+caches it under `${TMPDIR:-/tmp}/vibebv-cache-*`:
 
 ```bash
 python3 -B tools/vibebv/vibebv.py problem.smt2
@@ -45,8 +52,7 @@ python3 -B tools/vibebv/vibebv.py - --model --stats <<'SMT'
 SMT
 ```
 
-Prove a 64-bit multiplier commutativity miter using the verified `ARiSCA`
-algebraic polynomial engine:
+Prove a 64-bit multiplier commutativity miter with the ARiSCA algebraic engine:
 
 ```bash
 python3 -B tools/vibebv/vibebv.py - --mode arisca --stats <<'SMT'
@@ -58,8 +64,9 @@ python3 -B tools/vibebv/vibebv.py - --mode arisca --stats <<'SMT'
 SMT
 ```
 
-Compile SMT-LIB2 directly to a standalone `.bvp1` binary and invoke the native
-C runner (`exit 10` = SAT, `exit 20` = UNSAT, `exit 0` = UNKNOWN):
+Compile SMT-LIB2 to a standalone `.bvp1` file and run the native C runner.
+Exit code 10 means SAT, 20 means UNSAT, 0 means unknown/timeout, and 1 means a
+usage, I/O, or `mmap` error:
 
 ```bash
 python3 -B tools/vibebv/smt2_to_bvp1.py problem.smt2 -o /tmp/problem.bvp1 --stats
@@ -67,101 +74,129 @@ bash tools/vibebv/build_vibebv_cli.sh -o /tmp/vibebv_bvp1_cli
 /tmp/vibebv_bvp1_cli /tmp/problem.bvp1 --mode auto --dump-model
 ```
 
-Run the differential test & mini-benchmark suite:
+Run the differential tests and the mini-benchmark:
 
 ```bash
 python3 -B -m unittest tools/vibebv/test_vibebv.py
 python3 -B tools/vibebv/test_vibebv.py --bench-table
 ```
 
+The native solver tests are skipped when `RUN_VIBEBV_NATIVE=0` is set, or when
+`CHECK_NO_LAKE_TESTS=1` is set without prebuilt `VIBEBV_CLI_PATH` /
+`VIBEBV_SO_PATH` artifacts.
+
 ---
 
-## CLI Options (`vibebv.py`)
+## CLI options
+
+### `vibebv.py`
 
 | Option | Description |
 | :--- | :--- |
-| `<input.smt2 \| ->` | Input SMT-LIB2 `QF_BV` script path or `-` for `stdin` |
-| `--mode auto\|kissat\|arisca` | Dispatch mode (`auto` tries `ARiSCA` on `1..128`-bit mul miters, then `Kissat`) |
-| `-m`, `--model` | Print `(define-fun ...)` model block after each `sat` result |
-| `--no-verify-model` | Skip independent Python `QF_BV` model verification on `sat` |
-| `--backend ctypes\|cli` | In-process `libvibebv_qbe.so` (`ctypes`, default) or `vibebv_bvp1_cli` subprocess |
-| `--timeout SEC` | Per-query Kissat fuel timeout in seconds (default: `10.0`, `1.5e7` ticks/s) |
-| `--fuel N` | Explicit deterministic Kissat search/propagation fuel budget |
-| `--work-mb N` | Initial scratch arena size in MiB (`0` = auto-sized from `BVP1` DAG stats) |
-| `--max-work-mb N` | Maximum scratch arena size in MiB on `2x` OOM retry (default: `1024`) |
-| `--emit-bvp1 PATH` | Save the serialized `BVP1` wire-format payload to `PATH` |
-| `--stats` | Print encoding, native kernel time, engine, and arena metrics to `stderr` |
-| `--json` | Emit structured JSON result(s) to `stdout` |
+| `<input.smt2 \| ->` | Input SMT-LIB2 script path, or `-` for `stdin` |
+| `--mode auto\|kissat\|arisca` | Dispatch mode (default `auto`: tries ARiSCA on 1..128-bit miters that contain a multiplication and no division, then falls back to Kissat) |
+| `-m`, `--model` | Print a `(define-fun ...)` model after each `sat` result |
+| `--no-verify-model` | Skip the independent Python `QF_BV` model check on `sat` |
+| `--backend ctypes\|cli` | In-process `libvibebv_qbe.so` via `ctypes` (default) or a `vibebv_bvp1_cli` subprocess |
+| `--timeout SEC` | Per-`check-sat` budget in seconds, converted to Kissat fuel at 15,000,000 per second (default `10.0`) |
+| `--fuel N` | Explicit deterministic Kissat fuel budget (overrides `--timeout`) |
+| `--work-mb N` | Initial scratch arena in MiB (`0`, the default, estimates it from the `BVP1` DAG) |
+| `--max-work-mb N` | Maximum scratch arena in MiB when retrying after running out of space (default `1024`) |
+| `--emit-bvp1 PATH` | Save the serialized `BVP1` payload to `PATH` |
+| `--stats` | Print encoding time, native time, engine, and arena metrics to `stderr` |
+| `--json` | Emit structured JSON results on `stdout` |
+
+### `build_vibebv_cli.sh`
+
+`[--arch x64|arm64] [--no-arisca] [--rebuild-objs] [-o OUTPUT_BIN] [--shared OUTPUT_SO]`.
+`--arch` defaults to the host (from `uname -m`), and `-o` defaults to
+`/tmp/vibebv_bvp1_cli` (with an `-arm64` suffix for arm64). Verified objects are
+cached in `${TMPDIR:-/tmp}/vibebv-objs-<uid>-<arch>-<fingerprint>`, keyed on the
+git tree hashes of `LeanQbe/T/Examples/{Bitblast,Kissat,Arisca}`. Set
+`STAGE_LEAN_PATH` to reuse prebuilt `.olean` files instead of running
+`scripts/build_bounded.sh`.
+
+### `vibebv_bvp1_cli`
+
+`<problem.bvp1 | -> [--mode auto|kissat|arisca] [--work-mb N] [--max-work-mb N] [--timeout SEC] [--fuel N] [--dump-model] [-q|--quiet]`.
 
 ---
 
-## Supported SMT-LIB2 `QF_BV` Subset
+## Supported SMT-LIB2 `QF_BV` subset
 
 ### Commands
-- `(set-logic QF_BV)` (also accepts `ALL`, `QF_ABV`, `QF_UFBV` when restricted to
-  0-ary `Bool` / `BitVec` declarations)
+
+- `(set-logic QF_BV)` (also accepts `ALL`, `QF_ABV`, and `QF_UFBV` when
+  restricted to 0-ary `Bool` / `BitVec` declarations)
 - `(set-info :keyword value)` and `(set-option :keyword value)`
 - `(declare-const x Sort)` and 0-ary `(declare-fun x () Sort)`
-- `(define-const x Sort body)` and 0-ary / parameterized `(define-fun f ((p Sort) ...) Sort body)`
+- `(define-const x Sort body)`, and 0-ary or parameterized
+  `(define-fun f ((p Sort) ...) Sort body)`
 - `(assert term)`
 - `(push [n])`, `(pop [n])`, `(reset-assertions)`, `(reset)`
 - `(check-sat)`, `(get-model)`, `(get-value (t1 ...))`, `(echo "...")`, `(exit)`
 
-### Sorts, Literals & Scoping
+### Sorts, literals, and scoping
+
 - Sorts: `Bool` and `(_ BitVec w)` for `1 <= w < 2^28`
 - Literals: `true`, `false`, `#b...`, `#x...`, `(_ bv<N> <w>)`
-- Identifiers: bare symbols, quoted symbols `|...|`, `;` line comments, term
+- Identifiers: bare symbols, quoted symbols `|...|`, `;` line comments, and term
   annotations `(! term :named sym)`
-- Parallel `(let ((v1 e1) ... (vk ek)) body)` with hash-consed `O(|DAG|)` sharing
-  and iterative stack-safe elaboration
+- Parallel `(let ((v1 e1) ... (vk ek)) body)`, with hash-consed sharing and
+  iterative (stack-safe) elaboration
 
 ### Operators
+
 - **Core Boolean**: `not`, `and`, `or`, `xor`, `=>` (right-associative),
   `=` (chainable), `distinct` (pairwise), `ite`
-- **BitVec Arithmetic**: `bvadd`, `bvsub`, `bvmul`, `bvneg`, `bvudiv`, `bvurem`,
+- **BitVec arithmetic**: `bvadd`, `bvsub`, `bvmul`, `bvneg`, `bvudiv`, `bvurem`,
   `bvsdiv`, `bvsrem`, `bvsmod`
-- **BitVec Bitwise**: `bvand`, `bvor`, `bvxor`, `bvnot`, `bvnand`, `bvnor`,
+- **BitVec bitwise**: `bvand`, `bvor`, `bvxor`, `bvnot`, `bvnand`, `bvnor`,
   `bvxnor`, `bvcomp`
-- **BitVec Shifts & Rotates**: `bvshl`, `bvlshr`, `bvashr`,
+- **BitVec shifts and rotates**: `bvshl`, `bvlshr`, `bvashr`,
   `(_ rotate_left n)`, `(_ rotate_right n)`
-- **BitVec Slicing & Extensions**: `concat` (variadic left-associative),
+- **BitVec slicing and extensions**: `concat` (variadic, left-associative),
   `(_ extract hi lo)`, `(_ zero_extend k)`, `(_ sign_extend k)`, `(_ repeat n)`
-- **BitVec Predicates**: `=`, `distinct`, `bvult`, `bvule`, `bvugt`, `bvuge`,
-  `bvslt`, `bvsle`, `bvsgt`, `bvsge`
-- **Overflow & Bit-Count Extensions**: `bvnego`, `bvuaddo`, `bvsaddo`,
+- **BitVec predicates**: `bvult`, `bvule`, `bvugt`, `bvuge`, `bvslt`, `bvsle`,
+  `bvsgt`, `bvsge`
+- **Overflow and bit-count extensions**: `bvnego`, `bvuaddo`, `bvsaddo`,
   `bvusubo`, `bvssubo`, `bvsdivo`, `bvclz`, `bvcpop`, `bvbitrev`
 
 ---
 
-## Key Lowering & Soundness Details
+## Lowering and soundness details
 
-1. **Exact SMT-LIB 2.6 Division-by-Zero Semantics**:
-   Lean's `BitVec` `OP_UDIV` evaluates `x / 0 = 0` (`LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean`),
-   whereas SMT-LIB 2.6 defines `(bvudiv x 0) = ~0` (all ones). `smt2_to_bvp1.py`
-   lowers `(bvudiv x y)` to `OP_OR(OP_UDIV(x, y), zero_mask(y))` using a
-   zero-variable MSB non-zero test `msb(y | -y)`, and lowers `bvsdiv`, `bvsrem`,
-   and `bvsmod` via single-divider sign-magnitude circuits matching SMT-LIB 2.6
-   across all edge cases (`y = 0` with positive/negative `x`, and `INT_MIN / -1`).
-2. **Pure Combinational Term-Level `ite` (`0` Synthetic Variables)**:
-   Because `BVP1` separates `BVExpr` (`0..21`) from `BVLogicalExpr` (`22..31`),
-   Boolean conditions feeding `(ite cond t f)` on `BitVec w` are lowered to a
-   memoized 1-bit `BVExpr` shadow (`OP_REPLICATE` bitwise mux) rather than fresh
-   Skolem variables. Unconditional miters `(assert (not (= lhs rhs)))` and
-   `(assert (distinct lhs rhs))` therefore preserve exact `OP_BNOT(OP_EQ(lhs, rhs))`
-   root structure for `ARiSCA` (`bv_check_miter_root`).
-3. **Defense-in-Depth Model Verification**:
-   Every `sat` assignment decoded from `bv_solve_bytes` is independently checked
-   against the original SMT-LIB2 `AstNode` assertions before reporting `sat`.
+1. **SMT-LIB 2.6 division by zero.** The Bitblast `OP_UDIV` follows Lean's
+   `BitVec` semantics, `x / 0 = 0` (see
+   `LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean`). SMT-LIB 2.6 instead
+   defines `(bvudiv x 0)` as all ones. `smt2_to_bvp1.py` therefore lowers
+   `(bvudiv x y)` to `OP_UDIV(x, y)` OR-ed with an all-ones mask when `y = 0`,
+   and lowers `bvsdiv`, `bvsrem`, and `bvsmod` through sign-magnitude circuits
+   that match SMT-LIB 2.6, including `y = 0` and `INT_MIN / -1`.
+2. **Term-level `ite` without fresh variables.** `BVP1` separates `BVExpr`
+   opcodes (`0..21`) from `BVLogicalExpr` opcodes (`22..31`). Boolean
+   conditions feeding `(ite c t f)` on `BitVec w` are therefore lowered to a
+   memoized 1-bit `BVExpr` and an `OP_REPLICATE` bitwise mux, rather than to
+   fresh Skolem variables. Miters `(assert (not (= lhs rhs)))` and
+   `(assert (distinct lhs rhs))` keep an `OP_BNOT(OP_EQ(lhs, rhs))` root, which
+   is the shape ARiSCA's `bv_check_miter_root` recognizes.
+3. **Model verification.** Every `sat` assignment decoded from the native
+   solver is checked against the original SMT-LIB2 assertions before `sat` is
+   reported.
 
 ---
 
-## Initial Differential Suite & Mini-Benchmark Results
+## Mini-benchmark results
 
-Evaluated on Linux `x86_64` via `python3 -B tools/vibebv/test_vibebv.py --bench-table`
-(`61` SMT-LIB2 `QF_BV` problems: `16` SAT + `45` UNSAT, widths `1..128` bits,
-`6.80 s` total wall time, `100%` verdict parity against the built-in reference
-evaluator, `2^N` exhaustive truth-table oracle on `<= 12`-bit instances, and
-`BVP1` round-trip checker):
+These results were recorded when the tool was added (a79ffdf55, also reported in
+[docs/reports/vibebv_cli_overview.md](../../docs/reports/vibebv_cli_overview.md))
+on Linux `x86_64` with `python3 -B tools/vibebv/test_vibebv.py --bench-table`.
+The suite has 61 SMT-LIB2 `QF_BV` problems (16 SAT, 45 UNSAT, widths 1..128
+bits). Total wall time was 6.80 s, with 100% verdict parity against the
+built-in reference evaluator, the exhaustive truth-table oracle for instances
+of at most 12 bits, and the `BVP1` round-trip checker. The problem counts below
+match `PROBLEMS` in `test_vibebv.py` at HEAD. The timings have not been
+re-measured since.
 
 <!-- BENCH_TABLE_START -->
 | Category | Cases | SAT / UNSAT | Avg Encode (ms) | Avg Solve (ms) | Max Solve (ms) |
