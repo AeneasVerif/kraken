@@ -307,15 +307,18 @@ open Kraken (Labels label!)
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p
 
+attribute [kstep] AddressSize.address_size
+
 @[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :=
-  let base := match a.base with
-              | .some (.reg r) => (s.get64 r).toAddressSize.signed
-              | .some .rip => p.upper.toInt
-              | .none => 0
-  let idx := match a.idx with
-             | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
-             | .none => 0
-  BitVec.ofInt address_size.address_size.bits (base + idx + (a.disp.interp! p).toInt)
+  BitVec.ofInt address_size.address_size.bits
+    ((match a.base with
+      | .some (.reg r) => (s.get64 r).toAddressSize.signed
+      | .some .rip => p.upper.toInt
+      | .none => 0) +
+     (match a.idx with
+      | .some ⟨r, c⟩ => (s.get64 r).toAddressSize.signed * c.bytes
+      | .none => 0) +
+     (a.disp.interp! p).toInt)
 
 @[kstep] def RegOrMem.interp {w} [Labels] [AddressSize]
   (o : RegOrMem w) (s : MachineData) (p : Std.Rco Int64)
@@ -482,9 +485,9 @@ set_option maxHeartbeats 1000000
       of := v.signed != a.signed + b.signed }
     { s with status }.set dst v p next))
   | .adc dst src =>
+    let c := s.status.cf
     src.interp s p (fun a s =>
     dst.interp s p (fun b s =>
-    let c := s.status.cf
     let v := a + b + c
     let status := .from_result v {
       cf := v.unsigned != a.unsigned + b.unsigned + c
@@ -537,9 +540,9 @@ set_option maxHeartbeats 1000000
       of := v.signed != b.signed - a.signed }
     { s with status }.set dst v p next))
   | .sbb dst src =>
+    let c := s.status.cf
     src.interp s p (fun a s =>
     dst.interp s p (fun b s =>
-    let c := s.status.cf
     let v := b - a - c
     let status := .from_result v {
       cf := v.unsigned != b.unsigned - a.unsigned - c
@@ -1042,8 +1045,9 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
-def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := e.labels
+def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects)
+    (L : Kraken.Labels := e.labels) : Effects :=
+  let := L
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing

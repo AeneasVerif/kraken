@@ -210,17 +210,6 @@ theorem neg_mod_p_spec {a : ℕ} (ha : a < p) :
   · refine ⟨by omega, ?_⟩
     rw [Nat.cast_sub (Nat.le_of_lt ha), ZMod.natCast_self, zero_sub]
 
-theorem sub_masked_C_spec {a b : ℕ} (ha : a < p) (hb : b < p) :
-    (if b ≤ a then a - b else a + 2 ^ 384 - b - C) < p ∧
-    (((if b ≤ a then a - b else a + 2 ^ 384 - b - C) : ℕ) : Fp) = (a : Fp) - (b : Fp) := by
-  have hpC : p + C = 2 ^ 384 := p_add_C
-  split_ifs with hle
-  · exact ⟨by omega, by rw [Nat.cast_sub hle]⟩
-  · have heq : a + 2 ^ 384 - b - C = a + p - b := by omega
-    rw [heq]
-    refine ⟨by omega, ?_⟩
-    rw [Nat.cast_sub (by omega), Nat.cast_add, ZMod.natCast_self, add_zero]
-
 theorem sub_masked_C_int {a b d r : ℕ} (ha : a < p) (hb : b < p)
     (hd_lt : d < 2 ^ 384) (hr_lt : r < 2 ^ 384)
     (borrow1 borrow2 : Bool)

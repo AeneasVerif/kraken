@@ -30,10 +30,4 @@ theorem mul_montq_head : mul_montq = .label "__ecp_nistz384_mul_montq" :: mul_mo
 theorem sqr_montx_head : sqr_montx = .label "__ecp_nistz384_sqr_montx" :: sqr_montx.tail := rfl
 theorem sqr_montq_head : sqr_montq = .label "__ecp_nistz384_sqr_montq" :: sqr_montq.tail := rfl
 
-theorem mul_montq_epilogue_eq : mul_montq.tail.drop 356 = mulMontEpilogue := rfl
-theorem mulMontEpilogue_tail_eq : mulMontEpilogue.drop 11 = reducePolyProg := rfl
-
-theorem sqr_montq_epilogue_eq : sqr_montq.tail.drop 267 = sqrMontEpilogue := rfl
-theorem sqrMontEpilogue_tail_eq : sqrMontEpilogue.drop 14 = reducePolyProg := rfl
-
 end P384.AsmB

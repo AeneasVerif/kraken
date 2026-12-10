@@ -320,6 +320,20 @@ theorem Program.addrOf_take_length (p₁ p₂ : Program Instr Const) [l : Layout
   rw [Program.addrOf_length p₁, Program.size, Layout.mapIdx_size_take_const]
   rfl
 
+theorem Program.addrOf_take (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)]
+    (i : Nat) (hi : i ≤ p₁.length) :
+    (letI := l.take p₁; p₁.toExecutable.addrOf i) =
+      (p₁ ++ p₂).toExecutable.addrOf i := by
+  letI := l.take p₁; letI := l.drop p₁
+  have hprog : (p₁ ++ p₂).toExecutable.program =
+      p₁.toExecutable.program ++ p₂.toExecutable.program := by
+    simp only [Layout.apply, List.mapIdx_append]
+    congr 1 <;> simp
+  have hlen : p₁.toExecutable.program.length = p₁.length := by simp [Layout.apply]
+  rw [Executable.addrOf, Executable.addrOf, Executable.sizeBefore, Executable.sizeBefore,
+      hprog, List.take_append_of_le_length (by omega)]
+  rfl
+
 theorem Program.addrOf_drop (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] (i : Nat) :
     (letI := l.drop p₁; p₂.toExecutable.addrOf i) =
       (p₁ ++ p₂).toExecutable.addrOf (p₁.length + i) := by

@@ -42,9 +42,10 @@ private theorem reserve24_eq (r : BitVec 64) :
 variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
-    CallSpec prog "win64_spill" ra
+    CallSpec prog ra
       (Win64.Call 24 R ra)
-      (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
+      (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0))
+      "win64_spill" := by
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨hal, hdf, hmem⟩
   rw [reserve24_eq, sep_assoc, sep_comm_l (Shadow _) (Owned 16 _),
@@ -111,9 +112,8 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     simp only [BitVec.getElem_extractLsb', BitVec.getLsbD_setWidth, BitVec.getLsbD_append,
       Nat.zero_add, hi, ite_true, BitVec.getLsbD_eq_getElem hi]
     rw [decide_eq_true (Nat.lt_trans hi (by decide : 128 < 512)), Bool.true_and]
-  refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+  refine Eventually.done _ ⟨rfl, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · show r + 8 = _
     rw [hr]
   iterate 10

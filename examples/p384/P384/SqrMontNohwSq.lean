@@ -1,3 +1,4 @@
+import Kraken.SeparationTactics
 import P384.SqrMontNohwP1
 
 set_option autoImplicit false
@@ -6,11 +7,11 @@ set_option exponentiation.threshold 1024
 set_option maxRecDepth 4096
 
 open Std.ExtHashMap
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels)
 open Kraken.X64
 open Kraken.X64.Stack
 open P384.MontCommon
-open P384.SqrMontADXSq (get_len no_ov1)
+open P384.SqrMontADXSq (no_ov1)
 
 namespace P384.SqrMontNohw
 
@@ -29,99 +30,73 @@ private def sqrDiagNohwProg (reg : Reg64) (off_lo off_hi : Int64) : Program := [
   .instr (.regular .W64 .W64 (.mov (.reg (.low .rcx .W64)) (.regOrMem (.reg (.low .rdx .W64)))))
 ]
 
-private abbrev dblHeadProg (base : Int64) : Program := ((sqrNohwProg base).drop 98).take 3
-private theorem dblHeadProg_len (base : Int64) : (dblHeadProg base).length = 3 := rfl
-private theorem sl_dbl24 (base : Int64) : ((sqrNohwProg base).drop 101).take 3 = dblAdcProg (16 + base) := rfl
-private theorem sl_dbl32 (base : Int64) : ((sqrNohwProg base).drop 104).take 3 = dblAdcProg (24 + base) := rfl
-private theorem sl_dbl40 (base : Int64) : ((sqrNohwProg base).drop 107).take 3 = dblAdcProg (32 + base) := rfl
-private theorem sl_dbl48 (base : Int64) : ((sqrNohwProg base).drop 110).take 3 = dblAdcProg (40 + base) := rfl
-private theorem sl_dbl56 (base : Int64) : ((sqrNohwProg base).drop 113).take 3 = dblAdcProg (48 + base) := rfl
-private theorem sl_dbl64 (base : Int64) : ((sqrNohwProg base).drop 116).take 3 = dblAdcProg (56 + base) := rfl
-private theorem sl_dbl72 (base : Int64) : ((sqrNohwProg base).drop 119).take 3 = dblAdcProg (64 + base) := rfl
-private theorem sl_dbl80 (base : Int64) : ((sqrNohwProg base).drop 122).take 3 = dblAdcProg (72 + base) := rfl
-private theorem sl_dbl88 (base : Int64) : ((sqrNohwProg base).drop 125).take 3 = dblAdcProg (80 + base) := rfl
-private abbrev dblTailProg (base : Int64) : Program := ((sqrNohwProg base).drop 128).take 3
-private theorem dblTailProg_len (base : Int64) : (dblTailProg base).length = 3 := rfl
+private abbrev sqrNohwDoubleProg (base : Int64) : Program := ((sqrNohwProg base).drop 98).take 33
+private abbrev sqrNohwDiagsProg (base : Int64) : Program := (sqrNohwProg base).drop 131
 
-private abbrev diagHeadProg (base : Int64) : Program := ((sqrNohwProg base).drop 131).take 4
-private theorem diagHeadProg_len (base : Int64) : (diagHeadProg base).length = 4 := rfl
-private theorem sl_dg1 (base : Int64) : ((sqrNohwProg base).drop 135).take 6 = sqrDiagNohwProg .r15 (8 + base) (16 + base) := rfl
-private theorem sl_dg2 (base : Int64) : ((sqrNohwProg base).drop 141).take 6 = sqrDiagNohwProg .r8 (24 + base) (32 + base) := rfl
-private theorem sl_dg3 (base : Int64) : ((sqrNohwProg base).drop 147).take 6 = sqrDiagNohwProg .r9 (40 + base) (48 + base) := rfl
-private theorem sl_dg4 (base : Int64) : ((sqrNohwProg base).drop 153).take 6 = sqrDiagNohwProg .r10 (56 + base) (64 + base) := rfl
-private theorem sl_dg5 (base : Int64) : ((sqrNohwProg base).drop 159).take 6 = sqrDiagNohwProg .r11 (72 + base) (80 + base) := rfl
-
-private theorem step_dblAdc {prog : Program} [WellFormedLayout prog] {k : Nat} {off : Int64}
-    (hk : (dblAdcProg off).IsInfixAt prog k)
-    {s : MachineData} {v : BitVec 64} {R : DataMem → Prop} {post : @Post MachineState}
-    (hmem : s.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off.toBitVec) v ⋆ R)
-    (hcont : ∀ (v' : BitVec 64) (cf' : Bool) (st' : StatusFlags) (m' : DataMem),
-      st'.cf = cf' →
-      (v'.toNat : ℤ) + 2 ^ 64 * (if cf' then (1 : ℤ) else 0) =
-        2 * (v.toNat : ℤ) + (if s.status.cf then 1 else 0) →
-      (m' =⋆ Word64At (s.regs.rsp.toBitVec + off.toBitVec) v' ⋆ R) →
-      Eventually (step1 prog.toExecutable) post
-        ⟨{ s with regs := s.regs.set64 .rax v', status := st', dmem := m' }, prog.toExecutable.addrOf (k + 3)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
-  rw [show k = k + 0 from rfl]
-  refine step_mov_rm (List.IsInfixAt.getElem?_eq hk (by simp only [dblAdcProg, List.length_cons, List.length_nil]; decide) rfl)
-    (val := v) (R := R) (by dsimp only [Reg64s.get64]; exact hmem) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_adc_rr (List.IsInfixAt.getElem?_eq hk (by simp only [dblAdcProg, List.length_cons, List.length_nil]; decide) rfl) ?_
+private theorem dblAdc_spec {L : Labels} {off : Int64} [WellFormedLayout (dblAdcProg off)]
+    (v : BitVec 64) {R : DataMem → Prop} :
+    FragmentSpec (dblAdcProg off)
+      (fun s => s.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off.toBitVec) v ⋆ R)
+      (fun s s' =>
+        s'.df = s.df ∧ s'.zmms = s.zmms ∧
+        ∃ v' : BitVec 64,
+          s'.regs = s.regs.set64 .rax v' ∧
+          (s'.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off.toBitVec) v' ⋆ R) ∧
+          (v'.toNat : ℤ) + 2 ^ 64 * (if s'.status.cf then (1 : ℤ) else 0) =
+            2 * (v.toNat : ℤ) + (if s.status.cf then 1 else 0)) L :=
+  FragmentSpec.of_addrOf_zero fun s hmem => by
+  refine step_mov_rm rfl (val := v) (R := R) (by dsimp only [Reg64s.get64]; exact hmem) ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_adc_rr rfl ?_
   intro v' cf' st' hcf' hv'
   dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hv'
   rw [ite_pow64 cf'] at hv'
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_mr (List.IsInfixAt.getElem?_eq hk (by simp only [dblAdcProg, List.length_cons, List.length_nil]; decide) rfl)
-    (old := v) (R := R) (by dsimp only [Reg64s.get64]; exact hmem) ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mov_mr rfl (old := v) (R := R) (by dsimp only [Reg64s.get64]; exact hmem) ?_
   intro m' hm'
   dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm'
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  exact hcont v' cf' st' m' hcf' (by linarith) hm'
+  refine Eventually.done _ ⟨rfl, rfl, rfl, v', rfl, hm', ?_⟩
+  rw [hcf']
+  linarith
 
-private theorem step_sqrDiagNohw {prog : Program} [WellFormedLayout prog] {k : Nat} {reg : Reg64} {off_lo off_hi : Int64}
-    (hk : (sqrDiagNohwProg reg off_lo off_hi).IsInfixAt prog k)
-    {s : MachineData} {d_lo d_hi : BitVec 64} {R : DataMem → Prop} {post : @Post MachineState}
-    (hmem : s.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off_lo.toBitVec) d_lo ⋆
-                      Word64At (s.regs.rsp.toBitVec + off_hi.toBitVec) d_hi ⋆ R)
-    (hcont : ∀ (regs' : Reg64s) (st' : StatusFlags) (m' : DataMem) (w_lo w_hi c' : BitVec 64),
-      regs'.get64 .rcx = c' →
-      (∀ r, r ≠ .rax → r ≠ .rcx → r ≠ .rdx → regs'.get64 r = s.regs.get64 r) →
-      (m' =⋆ Word64At (s.regs.rsp.toBitVec + off_lo.toBitVec) w_lo ⋆
-             Word64At (s.regs.rsp.toBitVec + off_hi.toBitVec) w_hi ⋆ R) →
-      (w_lo.toNat : ℤ) + 2 ^ 64 * (w_hi.toNat : ℤ) + 2 ^ 128 * (c'.toNat : ℤ) =
-        ((s.regs.get64 .rcx).toNat : ℤ) + (d_lo.toNat : ℤ) + 2 ^ 64 * (d_hi.toNat : ℤ) +
-          2 ^ 64 * (((s.regs.get64 reg).toNat : ℤ) * ((s.regs.get64 reg).toNat : ℤ)) →
-      Eventually (step1 prog.toExecutable) post
-        ⟨{ s with regs := regs', status := st', dmem := m' }, prog.toExecutable.addrOf (k + 6)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+private theorem sqrDiagNohw_spec {L : Labels} {reg : Reg64} {off_lo off_hi : Int64}
+    [WellFormedLayout (sqrDiagNohwProg reg off_lo off_hi)]
+    (d_lo d_hi : BitVec 64) {R : DataMem → Prop} :
+    FragmentSpec (sqrDiagNohwProg reg off_lo off_hi)
+      (fun s =>
+        s.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off_lo.toBitVec) d_lo ⋆
+                  Word64At (s.regs.rsp.toBitVec + off_hi.toBitVec) d_hi ⋆ R)
+      (fun s s' =>
+        s'.df = s.df ∧ s'.zmms = s.zmms ∧
+        (∀ r, r ≠ .rax → r ≠ .rcx → r ≠ .rdx → s'.regs.get64 r = s.regs.get64 r) ∧
+        ∃ w_lo w_hi : BitVec 64,
+          (s'.dmem =⋆ Word64At (s.regs.rsp.toBitVec + off_lo.toBitVec) w_lo ⋆
+                      Word64At (s.regs.rsp.toBitVec + off_hi.toBitVec) w_hi ⋆ R) ∧
+          (w_lo.toNat : ℤ) + 2 ^ 64 * (w_hi.toNat : ℤ) + 2 ^ 128 * ((s'.regs.get64 .rcx).toNat : ℤ) =
+            ((s.regs.get64 .rcx).toNat : ℤ) + (d_lo.toNat : ℤ) + 2 ^ 64 * (d_hi.toNat : ℤ) +
+              2 ^ 64 * (((s.regs.get64 reg).toNat : ℤ) * ((s.regs.get64 reg).toNat : ℤ))) L :=
+  FragmentSpec.of_addrOf_zero fun s hmem => by
   set sp := s.regs.rsp.toBitVec
   let ai := s.regs.get64 reg
-  rw [show k = k + 0 from rfl]
-  refine step_mov_rr (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_mulq_rr (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) ?_
-  intro plo phi st1 hmul; rw [get64_set64_self] at hmul
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_add_mr (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) (old := d_lo)
-    (R := Word64At (sp + off_hi.toBitVec) d_hi ⋆ R)
-    (by change s.dmem =⋆ Word64At (sp + off_lo.toBitVec) d_lo ⋆ _; exact sep_mp (by sep_ac) hmem) ?_
+  refine step_mov_rr rfl ?_
+  refine step_mulq_rr rfl ?_
+  intro plo phi st1 hmul
+  rw [get64_set64_self] at hmul
+  refine step_add_mr rfl (old := d_lo) (R := Word64At (sp + off_hi.toBitVec) d_hi ⋆ R) ?_ ?_
+  · dsimp only [Reg64s.set64, Reg64s.get64]; ecancel using hmem
   intro w_lo c1 st2 m1 hst2 hw0 hm1
   rw [get64_set64_ne _ (by decide), get64_set64_ne _ (by decide), get64_set64_ne _ (by decide)] at hw0
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_adc_mr (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) (old := d_hi)
-    (R := Word64At (sp + off_lo.toBitVec) w_lo ⋆ R)
-    (by dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm1; change m1 =⋆ Word64At (sp + off_hi.toBitVec) d_hi ⋆ _; exact sep_mp (by sep_ac) hm1) ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm1
+  refine step_adc_mr rfl (old := d_hi) (R := Word64At (sp + off_lo.toBitVec) w_lo ⋆ R) ?_ ?_
+  · dsimp only [Reg64s.set64, Reg64s.get64]; ecancel using hm1
   intro w_hi c2 st3 m2 hst3 hw1 hm2
   rw [get64_set64_ne _ (by decide), get64_set64_self, hst2] at hw1
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_adc_ri0 (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm2
+  refine step_adc_ri0 rfl ?_
   intro c' e1 st4 _ hc'
   rw [get64_set64_self, hst3] at hc'
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_mov_rr (List.IsInfixAt.getElem?_eq hk (by simp only [sqrDiagNohwProg, List.length_cons, List.length_nil]; decide) rfl) ?_
-  rw [get64_set64_self, Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-
+  refine step_mov_rr rfl ?_
+  rw [get64_set64_self]
   have hphi_lt : phi.toNat ≤ 2 ^ 64 - 2 := by
     have hai := ai.isLt
     have hsq_lt : ai.toNat * ai.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
@@ -131,179 +106,115 @@ private theorem step_sqrDiagNohw {prog : Program} [WellFormedLayout prog] {k : N
   have he1_false : e1 = false := by
     cases c2 <;> cases e1 <;>
       simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hc' ⊢ <;> omega
-  rw [he1_false] at hc'; simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hc'
-  rw [ite_pow64 c1] at hw0; rw [ite_pow64 c2] at hw1
-  refine hcont _ st4 m2 w_lo w_hi c'
-    (by rw [get64_set64_self])
-    (by intro r h0 h1 h2
-        rw [get64_set64_ne _ h1.symm, get64_set64_ne _ h2.symm,
-            get64_set64_ne _ h2.symm, get64_set64_ne _ h0.symm, get64_set64_ne _ h0.symm])
-    (by dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm2; exact sep_mp (by sep_ac) hm2)
-    (by linear_combination hw0 + 2 ^ 64 * hw1 + 2 ^ 64 * hmul + 2 ^ 128 * hc')
+  rw [he1_false] at hc'
+  simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hc'
+  rw [ite_pow64 c1] at hw0
+  rw [ite_pow64 c2] at hw1
+  refine Eventually.done _ ⟨rfl, rfl, rfl, ?_, w_lo, w_hi, by ecancel using hm2, ?_⟩
+  · intro r h0 h1 h2
+    rw [get64_set64_ne _ h1.symm, get64_set64_ne _ h2.symm,
+        get64_set64_ne _ h2.symm, get64_set64_ne _ h0.symm, get64_set64_ne _ h0.symm]
+  · rw [get64_set64_self]
+    linear_combination hw0 + 2 ^ 64 * hw1 + 2 ^ 64 * hmul + 2 ^ 128 * hc'
 
-theorem sqr_nohw_double {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Int64}
-    (hk : (sqrNohwProg base).IsInfixAt prog k)
-    {s : MachineData} {t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 : BitVec 64}
-    {R : DataMem → Prop} {post : @Post MachineState}
-    (hmem : s.dmem =⋆
-      Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) t1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) t2 ⋆
-      Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) t3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) t4 ⋆
-      Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) t5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) t6 ⋆
-      Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) t7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) t8 ⋆
-      Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) t9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) t10 ⋆
-      Owned 8 (s.regs.rsp.toBitVec + (88 + base).toBitVec) ⋆ R)
-    (hcont : ∀ (d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : BitVec 64) (st' : StatusFlags) (m' : DataMem),
-      (m' =⋆ Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) d1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) d2 ⋆
-             Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) d3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) d4 ⋆
-             Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) d5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) d6 ⋆
-             Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) d7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) d8 ⋆
-             Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) d9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) d10 ⋆
-             Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) d11 ⋆ R) →
-      (d1.toNat : ℤ) + 2 ^ 64 * (d2.toNat : ℤ) + 2 ^ 128 * (d3.toNat : ℤ) +
-          2 ^ 192 * (d4.toNat : ℤ) + 2 ^ 256 * (d5.toNat : ℤ) + 2 ^ 320 * (d6.toNat : ℤ) +
-          2 ^ 384 * (d7.toNat : ℤ) + 2 ^ 448 * (d8.toNat : ℤ) + 2 ^ 512 * (d9.toNat : ℤ) +
-          2 ^ 576 * (d10.toNat : ℤ) + 2 ^ 640 * (d11.toNat : ℤ) =
-        2 * ((t1.toNat : ℤ) + 2 ^ 64 * (t2.toNat : ℤ) + 2 ^ 128 * (t3.toNat : ℤ) +
-          2 ^ 192 * (t4.toNat : ℤ) + 2 ^ 256 * (t5.toNat : ℤ) + 2 ^ 320 * (t6.toNat : ℤ) +
-          2 ^ 384 * (t7.toNat : ℤ) + 2 ^ 448 * (t8.toNat : ℤ) + 2 ^ 512 * (t9.toNat : ℤ) +
-          2 ^ 576 * (t10.toNat : ℤ)) →
-      Eventually (step1 prog.toExecutable) post
-        ⟨{ s with regs := s.regs.set64 .rax d11, status := st', dmem := m' }, prog.toExecutable.addrOf (k + 131)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf (k + 98)⟩ := by
+private theorem sqr_nohw_double_spec {L : Labels} {base : Int64}
+    [WellFormedLayout (sqrNohwDoubleProg base)]
+    (t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 : BitVec 64) {R : DataMem → Prop} :
+    FragmentSpec (sqrNohwDoubleProg base)
+      (fun s =>
+        s.dmem =⋆
+          Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) t1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) t2 ⋆
+          Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) t3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) t4 ⋆
+          Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) t5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) t6 ⋆
+          Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) t7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) t8 ⋆
+          Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) t9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) t10 ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (88 + base).toBitVec) ⋆ R)
+      (fun s s' =>
+        s'.df = s.df ∧ s'.zmms = s.zmms ∧
+        ∃ d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : BitVec 64,
+          s'.regs = s.regs.set64 .rax d11 ∧
+          (s'.dmem =⋆ Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) d1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) d2 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) d3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) d4 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) d5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) d6 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) d7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) d8 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) d9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) d10 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) d11 ⋆ R) ∧
+          (d1.toNat : ℤ) + 2 ^ 64 * (d2.toNat : ℤ) + 2 ^ 128 * (d3.toNat : ℤ) +
+              2 ^ 192 * (d4.toNat : ℤ) + 2 ^ 256 * (d5.toNat : ℤ) + 2 ^ 320 * (d6.toNat : ℤ) +
+              2 ^ 384 * (d7.toNat : ℤ) + 2 ^ 448 * (d8.toNat : ℤ) + 2 ^ 512 * (d9.toNat : ℤ) +
+              2 ^ 576 * (d10.toNat : ℤ) + 2 ^ 640 * (d11.toNat : ℤ) =
+            2 * ((t1.toNat : ℤ) + 2 ^ 64 * (t2.toNat : ℤ) + 2 ^ 128 * (t3.toNat : ℤ) +
+              2 ^ 192 * (t4.toNat : ℤ) + 2 ^ 256 * (t5.toNat : ℤ) + 2 ^ 320 * (t6.toNat : ℤ) +
+              2 ^ 384 * (t7.toNat : ℤ) + 2 ^ 448 * (t8.toNat : ℤ) + 2 ^ 512 * (t9.toNat : ℤ) +
+              2 ^ 576 * (t10.toNat : ℤ))) L :=
+  FragmentSpec.of_addrOf_zero fun s hmem => by
   set sp := s.regs.rsp.toBitVec
-  have hkh : (dblHeadProg base).IsInfixAt prog (k + 98) :=
-    isInfixAt_slice (m := 98) (len := 3) (by rw [sqrNohwProg_len]; decide) rfl hk
-  rw [show k + 98 = (k + 98) + 0 from rfl]
-  refine step_mov_rm (get_len (dblHeadProg_len base) hkh (by decide) rfl) (val := t1)
-    (R := Word64At (sp + (16 + base).toBitVec) t2 ⋆ Word64At (sp + (24 + base).toBitVec) t3 ⋆ Word64At (sp + (32 + base).toBitVec) t4 ⋆
-          Word64At (sp + (40 + base).toBitVec) t5 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by dsimp only [Reg64s.get64]; exact sep_mp (by sep_ac) hmem) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_add_rr (get_len (dblHeadProg_len base) hkh (by decide) rfl) ?_
+  apply step_mov_rm rfl (val := t1)
+  · dsimp only [Reg64s.get64]; ecancel using hmem
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_add_rr rfl ?_
   intro d1 c1 st1 hcf1 hd1
-  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hd1; rw [ite_pow64 c1] at hd1
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_mr (get_len (dblHeadProg_len base) hkh (by decide) rfl) (old := t1)
-    (R := Word64At (sp + (16 + base).toBitVec) t2 ⋆ Word64At (sp + (24 + base).toBitVec) t3 ⋆ Word64At (sp + (32 + base).toBitVec) t4 ⋆
-          Word64At (sp + (40 + base).toBitVec) t5 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by dsimp only [Reg64s.get64]; exact sep_mp (by sep_ac) hmem) ?_
-  intro m1 hm1; dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm1
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 101) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl24 base) hk) (v := t2)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (24 + base).toBitVec) t3 ⋆ Word64At (sp + (32 + base).toBitVec) t4 ⋆
-          Word64At (sp + (40 + base).toBitVec) t5 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm1) ?_
-  intro d2 c2 st2 m2 hcf2 hd2 hm2; rw [hcf1] at hd2
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 104) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl32 base) hk) (v := t3)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (32 + base).toBitVec) t4 ⋆
-          Word64At (sp + (40 + base).toBitVec) t5 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm2) ?_
-  intro d3 c3 st3 m3 hcf3 hd3 hm3; rw [hcf2] at hd3
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 107) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl40 base) hk) (v := t4)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (40 + base).toBitVec) t5 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm3) ?_
-  intro d4 c4 st4 m4 hcf4 hd4 hm4; rw [hcf3] at hd4
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 110) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl48 base) hk) (v := t5)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (48 + base).toBitVec) t6 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm4) ?_
-  intro d5 c5 st5 m5 hcf5 hd5 hm5; rw [hcf4] at hd5
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 113) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl56 base) hk) (v := t6)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (56 + base).toBitVec) t7 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm5) ?_
-  intro d6 c6 st6 m6 hcf6 hd6 hm6; rw [hcf5] at hd6
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 116) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl64 base) hk) (v := t7)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (64 + base).toBitVec) t8 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm6) ?_
-  intro d7 c7 st7 m7 hcf7 hd7 hm7; rw [hcf6] at hd7
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 119) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl72 base) hk) (v := t8)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (56 + base).toBitVec) d7 ⋆ Word64At (sp + (72 + base).toBitVec) t9 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm7) ?_
-  intro d8 c8 st8 m8 hcf8 hd8 hm8; rw [hcf7] at hd8
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 122) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl80 base) hk) (v := t9)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (56 + base).toBitVec) d7 ⋆ Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (80 + base).toBitVec) t10 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm8) ?_
-  intro d9 c9 st9 m9 hcf9 hd9 hm9; rw [hcf8] at hd9
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-  refine step_dblAdc (isInfixAt_slice (m := 125) (len := 3) (by rw [sqrNohwProg_len]; decide) (sl_dbl88 base) hk) (v := t10)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (56 + base).toBitVec) d7 ⋆ Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆
-          Owned 8 (sp + (88 + base).toBitVec) ⋆ R)
-    (by exact sep_mp (by sep_ac) hm9) ?_
-  intro d10 c10 st10 m10 hcf10 hd10 hm10; rw [hcf9] at hd10
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Nat.reduceAdd]
-
-  have hkt : (dblTailProg base).IsInfixAt prog (k + 128) :=
-    isInfixAt_slice (m := 128) (len := 3) (by rw [sqrNohwProg_len]; decide) rfl hk
-  rw [show k + 128 = (k + 128) + 0 from rfl]
-  refine step_movl_ri (get_len (dblTailProg_len base) hkt (by decide) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_adc_ri0 (get_len (dblTailProg_len base) hkt (by decide) rfl) ?_
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hd1
+  rw [ite_pow64 c1] at hd1
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  apply step_mov_mr rfl (old := t1)
+  · dsimp only [Reg64s.get64]; ecancel using hmem
+  intro m1 hm1
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm1
+  kfrag (dblAdc_spec (off := 16 + base) t2) (by ecancel using hm1)
+  rintro s2 ⟨hdf2, hzm2, d2, hreg2, hm2, hd2⟩
+  dsimp only [Reg64s.set64] at hreg2
+  rw [hcf1] at hd2
+  kfrag (dblAdc_spec (off := 24 + base) t3) (by rw [hreg2]; ecancel using hm2)
+  rintro s3 ⟨hdf3, hzm3, d3, hreg3, hm3, hd3⟩
+  rw [hreg2] at hreg3 hm3; dsimp only [Reg64s.set64] at hreg3 hm3
+  kfrag (dblAdc_spec (off := 32 + base) t4) (by rw [hreg3]; ecancel using hm3)
+  rintro s4 ⟨hdf4, hzm4, d4, hreg4, hm4, hd4⟩
+  rw [hreg3] at hreg4 hm4; dsimp only [Reg64s.set64] at hreg4 hm4
+  kfrag (dblAdc_spec (off := 40 + base) t5) (by rw [hreg4]; ecancel using hm4)
+  rintro s5 ⟨hdf5, hzm5, d5, hreg5, hm5, hd5⟩
+  rw [hreg4] at hreg5 hm5; dsimp only [Reg64s.set64] at hreg5 hm5
+  kfrag (dblAdc_spec (off := 48 + base) t6) (by rw [hreg5]; ecancel using hm5)
+  rintro s6 ⟨hdf6, hzm6, d6, hreg6, hm6, hd6⟩
+  rw [hreg5] at hreg6 hm6; dsimp only [Reg64s.set64] at hreg6 hm6
+  kfrag (dblAdc_spec (off := 56 + base) t7) (by rw [hreg6]; ecancel using hm6)
+  rintro s7 ⟨hdf7, hzm7, d7, hreg7, hm7, hd7⟩
+  rw [hreg6] at hreg7 hm7; dsimp only [Reg64s.set64] at hreg7 hm7
+  kfrag (dblAdc_spec (off := 64 + base) t8) (by rw [hreg7]; ecancel using hm7)
+  rintro s8 ⟨hdf8, hzm8, d8, hreg8, hm8, hd8⟩
+  rw [hreg7] at hreg8 hm8; dsimp only [Reg64s.set64] at hreg8 hm8
+  kfrag (dblAdc_spec (off := 72 + base) t9) (by rw [hreg8]; ecancel using hm8)
+  rintro s9 ⟨hdf9, hzm9, d9, hreg9, hm9, hd9⟩
+  rw [hreg8] at hreg9 hm9; dsimp only [Reg64s.set64] at hreg9 hm9
+  kfrag (dblAdc_spec (off := 80 + base) t10) (by rw [hreg9]; ecancel using hm9)
+  rintro s10 ⟨hdf10, hzm10, d10, hreg10, hm10, hd10⟩
+  rw [hreg9] at hreg10 hm10; dsimp only [Reg64s.set64] at hreg10 hm10
+  refine step_movl_ri rfl ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_adc_ri0 rfl ?_
   intro d11 c11 st11 _ hd11
   dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hd11
   have hz0 : ((((0 : Int64).toBitVec.truncate 32).zeroExtend 64).toNat : ℤ) = 0 := by decide
-  rw [hz0, zero_add, hcf10] at hd11
-  have hc11_f : c11 = false := by cases c10 <;> cases c11 <;> simp_all <;> omega
-  rw [hc11_f] at hd11; simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hd11
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_mr_owned (get_len (dblTailProg_len base) hkt (by decide) rfl)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (56 + base).toBitVec) d7 ⋆ Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆
-          Word64At (sp + (80 + base).toBitVec) d10 ⋆ R)
-    (by dsimp only [Reg64s.get64]; exact sep_mp (by sep_ac) hm10) ?_
-  intro m11 hm11; dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm11
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine hcont d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 st11 m11 (sep_mp (by sep_ac) hm11) ?_
-  linear_combination hd1 + 2 ^ 64 * hd2 + 2 ^ 128 * hd3 + 2 ^ 192 * hd4 + 2 ^ 256 * hd5 +
-    2 ^ 320 * hd6 + 2 ^ 384 * hd7 + 2 ^ 448 * hd8 + 2 ^ 512 * hd9 + 2 ^ 576 * hd10 + 2 ^ 640 * hd11
+  rw [hz0, zero_add] at hd11
+  have hc11_f : c11 = false := by cases s10.status.cf <;> cases c11 <;> simp_all <;> omega
+  rw [hc11_f] at hd11
+  simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hd11
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  apply step_mov_mr_owned rfl
+  · dsimp only [Reg64s.get64]; rw [hreg10]; ecancel using hm10
+  intro m11 hm11
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm11
+  rw [hreg10] at hm11
+  refine Eventually.done _ ⟨rfl, ?_, ?_, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, ?_, by ecancel using hm11, ?_⟩
+  · rw [hdf10, hdf9, hdf8, hdf7, hdf6, hdf5, hdf4, hdf3, hdf2]
+  · rw [hzm10, hzm9, hzm8, hzm7, hzm6, hzm5, hzm4, hzm3, hzm2]
+  · rw [hreg10]
+  · linear_combination hd1 + 2 ^ 64 * hd2 + 2 ^ 128 * hd3 + 2 ^ 192 * hd4 + 2 ^ 256 * hd5 +
+      2 ^ 320 * hd6 + 2 ^ 384 * hd7 + 2 ^ 448 * hd8 + 2 ^ 512 * hd9 + 2 ^ 576 * hd10 + 2 ^ 640 * hd11
 
-theorem sqr_nohw_diags {prog : Program} [WellFormedLayout prog] {k : Nat} {base : Int64}
-    (hk : (sqrNohwProg base).IsInfixAt prog k)
-    {s : MachineData} {a : Limbs6}
-    {d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : BitVec 64}
-    {R : DataMem → Prop} {post : @Post MachineState}
-    (hreg : RegLimbs s.regs = a)
-    (hmem : s.dmem =⋆ Owned 8 (s.regs.rsp.toBitVec + (0 + base).toBitVec) ⋆
-      Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) d1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) d2 ⋆
-      Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) d3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) d4 ⋆
-      Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) d5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) d6 ⋆
-      Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) d7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) d8 ⋆
-      Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) d9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) d10 ⋆
-      Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) d11 ⋆ R)
+private theorem sqr_nohw_diags_spec {L : Labels} {base : Int64}
+    [WellFormedLayout (sqrNohwDiagsProg base)]
+    (a : Limbs6) (d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : BitVec 64) {R : DataMem → Prop}
     (hdbl : 2 ^ 64 * ((d1.toNat : ℤ) + 2 ^ 64 * (d2.toNat : ℤ) + 2 ^ 128 * (d3.toNat : ℤ) +
         2 ^ 192 * (d4.toNat : ℤ) + 2 ^ 256 * (d5.toNat : ℤ) + 2 ^ 320 * (d6.toNat : ℤ) +
         2 ^ 384 * (d7.toNat : ℤ) + 2 ^ 448 * (d8.toNat : ℤ) + 2 ^ 512 * (d9.toNat : ℤ) +
@@ -311,24 +222,33 @@ theorem sqr_nohw_diags {prog : Program} [WellFormedLayout prog] {k : Nat} {base 
       (a.l0.toNat : ℤ) * (a.l0.toNat : ℤ) + 2 ^ 128 * ((a.l1.toNat : ℤ) * (a.l1.toNat : ℤ)) +
       2 ^ 256 * ((a.l2.toNat : ℤ) * (a.l2.toNat : ℤ)) + 2 ^ 384 * ((a.l3.toNat : ℤ) * (a.l3.toNat : ℤ)) +
       2 ^ 512 * ((a.l4.toNat : ℤ) * (a.l4.toNat : ℤ)) + 2 ^ 640 * ((a.l5.toNat : ℤ) * (a.l5.toNat : ℤ)) =
-      ((a.toNat * a.toNat : ℕ) : ℤ))
-    (hcont : ∀ (regs' : Reg64s) (st' : StatusFlags) (m' : DataMem)
-        (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 : BitVec 64),
-      regs'.rsp = s.regs.rsp → regs'.rdi = s.regs.rdi → regs'.rbp = s.regs.rbp →
-      (m' =⋆ Word64At (s.regs.rsp.toBitVec + (0 + base).toBitVec) w0 ⋆ Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) w1 ⋆
-             Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) w2 ⋆ Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) w3 ⋆
-             Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) w4 ⋆ Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) w5 ⋆
-             Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) w6 ⋆ Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) w7 ⋆
-             Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) w8 ⋆ Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) w9 ⋆
-             Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) w10 ⋆ Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) w11 ⋆ R) →
-      (w0.toNat : ℤ) + 2 ^ 64 * (w1.toNat : ℤ) + 2 ^ 128 * (w2.toNat : ℤ) +
-          2 ^ 192 * (w3.toNat : ℤ) + 2 ^ 256 * (w4.toNat : ℤ) + 2 ^ 320 * (w5.toNat : ℤ) +
-          2 ^ 384 * (w6.toNat : ℤ) + 2 ^ 448 * (w7.toNat : ℤ) + 2 ^ 512 * (w8.toNat : ℤ) +
-          2 ^ 576 * (w9.toNat : ℤ) + 2 ^ 640 * (w10.toNat : ℤ) + 2 ^ 704 * (w11.toNat : ℤ) =
-        ((a.toNat * a.toNat : ℕ) : ℤ) →
-      Eventually (step1 prog.toExecutable) post
-        ⟨{ s with regs := regs', status := st', dmem := m' }, prog.toExecutable.addrOf (k + 166)⟩) :
-    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf (k + 131)⟩ := by
+      ((a.toNat * a.toNat : ℕ) : ℤ)) :
+    FragmentSpec (sqrNohwDiagsProg base)
+      (fun s =>
+        RegLimbs s.regs = a ∧
+        (s.dmem =⋆ Owned 8 (s.regs.rsp.toBitVec + (0 + base).toBitVec) ⋆
+          Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) d1 ⋆ Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) d2 ⋆
+          Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) d3 ⋆ Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) d4 ⋆
+          Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) d5 ⋆ Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) d6 ⋆
+          Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) d7 ⋆ Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) d8 ⋆
+          Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) d9 ⋆ Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) d10 ⋆
+          Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) d11 ⋆ R))
+      (fun s s' =>
+        s'.regs.rsp = s.regs.rsp ∧ s'.regs.rdi = s.regs.rdi ∧ s'.regs.rbp = s.regs.rbp ∧
+        s'.df = s.df ∧ s'.zmms = s.zmms ∧
+        ∃ w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 : BitVec 64,
+          (s'.dmem =⋆ Word64At (s.regs.rsp.toBitVec + (0 + base).toBitVec) w0 ⋆ Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) w1 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) w2 ⋆ Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) w3 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) w4 ⋆ Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) w5 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) w6 ⋆ Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) w7 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) w8 ⋆ Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) w9 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) w10 ⋆ Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) w11 ⋆ R) ∧
+          (w0.toNat : ℤ) + 2 ^ 64 * (w1.toNat : ℤ) + 2 ^ 128 * (w2.toNat : ℤ) +
+              2 ^ 192 * (w3.toNat : ℤ) + 2 ^ 256 * (w4.toNat : ℤ) + 2 ^ 320 * (w5.toNat : ℤ) +
+              2 ^ 384 * (w6.toNat : ℤ) + 2 ^ 448 * (w7.toNat : ℤ) + 2 ^ 512 * (w8.toNat : ℤ) +
+              2 ^ 576 * (w9.toNat : ℤ) + 2 ^ 640 * (w10.toNat : ℤ) + 2 ^ 704 * (w11.toNat : ℤ) =
+            ((a.toNat * a.toNat : ℕ) : ℤ)) L :=
+  FragmentSpec.of_addrOf_zero fun s ⟨hreg, hmem⟩ => by
   have ha0 : s.regs.r14.toBitVec = a.l0 := by rw [← hreg]; rfl
   have ha1 : s.regs.r15.toBitVec = a.l1 := by rw [← hreg]; rfl
   have ha2 : s.regs.r8.toBitVec  = a.l2 := by rw [← hreg]; rfl
@@ -336,103 +256,82 @@ theorem sqr_nohw_diags {prog : Program} [WellFormedLayout prog] {k : Nat} {base 
   have ha4 : s.regs.r10.toBitVec = a.l4 := by rw [← hreg]; rfl
   have ha5 : s.regs.r11.toBitVec = a.l5 := by rw [← hreg]; rfl
   set sp := s.regs.rsp.toBitVec
-  have hkh : (diagHeadProg base).IsInfixAt prog (k + 131) :=
-    isInfixAt_slice (m := 131) (len := 4) (by rw [sqrNohwProg_len]; decide) rfl hk
-  rw [show k + 131 = (k + 131) + 0 from rfl]
-  refine step_mov_rr (get_len (diagHeadProg_len base) hkh (by decide) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mulq_rr (get_len (diagHeadProg_len base) hkh (by decide) rfl) ?_
-  intro w0 c0 _ hm0; dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm0; rw [ha0] at hm0
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-  refine step_mov_mr_owned (get_len (diagHeadProg_len base) hkh (by decide) rfl)
-    (R := Word64At (sp + (8 + base).toBitVec) d1 ⋆ Word64At (sp + (16 + base).toBitVec) d2 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆
-          Word64At (sp + (32 + base).toBitVec) d4 ⋆ Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆
-          Word64At (sp + (56 + base).toBitVec) d7 ⋆ Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆
-          Word64At (sp + (80 + base).toBitVec) d10 ⋆ Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by dsimp only [Reg64s.get64]; exact sep_mp (by sep_ac) hmem) ?_
-  intro m0 hm0_; dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm0_
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_mov_rr (get_len (diagHeadProg_len base) hkh (by decide) rfl) ?_
-  rw [Nat.add_assoc]; dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec, Nat.reduceAdd]
-
-  refine step_sqrDiagNohw (isInfixAt_slice (m := 135) (len := 6) (by rw [sqrNohwProg_len]; decide) (sl_dg1 base) hk) (d_lo := d1) (d_hi := d2)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (24 + base).toBitVec) d3 ⋆ Word64At (sp + (32 + base).toBitVec) d4 ⋆
-          Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆ Word64At (sp + (56 + base).toBitVec) d7 ⋆
-          Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆ Word64At (sp + (80 + base).toBitVec) d10 ⋆
-          Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by exact sep_mp (by sep_ac) hm0_) ?_
-  intro g1 _ m1 w1 w2 c1 hg1_cx hfg1 hm1 hdg1
-  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hdg1; rw [ha1] at hdg1
-  have hg1_sp : g1.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (hfg1 .rsp (by decide) (by decide) (by decide))
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_sqrDiagNohw (isInfixAt_slice (m := 141) (len := 6) (by rw [sqrNohwProg_len]; decide) (sl_dg2 base) hk) (d_lo := d3) (d_hi := d4)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (8 + base).toBitVec) w1 ⋆ Word64At (sp + (16 + base).toBitVec) w2 ⋆
-          Word64At (sp + (40 + base).toBitVec) d5 ⋆ Word64At (sp + (48 + base).toBitVec) d6 ⋆ Word64At (sp + (56 + base).toBitVec) d7 ⋆
-          Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆ Word64At (sp + (80 + base).toBitVec) d10 ⋆
-          Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by rw [hg1_sp]; exact sep_mp (by sep_ac) hm1) ?_
-  intro g2 _ m2 w3 w4 c2 hg2_cx hfg2 hm2 hdg2
-  rw [hg1_cx, hfg1 .r8 (by decide) (by decide) (by decide)] at hdg2; dsimp only [Reg64s.get64] at hdg2; rw [ha2] at hdg2
-  have hg2_sp : g2.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (by change g2.get64 .rsp = s.regs.rsp.toBitVec; rw [hfg2 .rsp (by decide) (by decide) (by decide)]; exact congrArg UInt64.toBitVec hg1_sp)
-  rw [hg1_sp] at hm2; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_sqrDiagNohw (isInfixAt_slice (m := 147) (len := 6) (by rw [sqrNohwProg_len]; decide) (sl_dg3 base) hk) (d_lo := d5) (d_hi := d6)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (8 + base).toBitVec) w1 ⋆ Word64At (sp + (16 + base).toBitVec) w2 ⋆
-          Word64At (sp + (24 + base).toBitVec) w3 ⋆ Word64At (sp + (32 + base).toBitVec) w4 ⋆ Word64At (sp + (56 + base).toBitVec) d7 ⋆
-          Word64At (sp + (64 + base).toBitVec) d8 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆ Word64At (sp + (80 + base).toBitVec) d10 ⋆
-          Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by rw [hg2_sp]; exact sep_mp (by sep_ac) hm2) ?_
-  intro g3 _ m3 w5 w6 c3 hg3_cx hfg3 hm3 hdg3
-  rw [hg2_cx, hfg2 .r9 (by decide) (by decide) (by decide), hfg1 .r9 (by decide) (by decide) (by decide)] at hdg3
-  dsimp only [Reg64s.get64] at hdg3; rw [ha3] at hdg3
-  have hg3_sp : g3.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (by change g3.get64 .rsp = s.regs.rsp.toBitVec; rw [hfg3 .rsp (by decide) (by decide) (by decide)]; exact congrArg UInt64.toBitVec hg2_sp)
-  rw [hg2_sp] at hm3; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_sqrDiagNohw (isInfixAt_slice (m := 153) (len := 6) (by rw [sqrNohwProg_len]; decide) (sl_dg4 base) hk) (d_lo := d7) (d_hi := d8)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (8 + base).toBitVec) w1 ⋆ Word64At (sp + (16 + base).toBitVec) w2 ⋆
-          Word64At (sp + (24 + base).toBitVec) w3 ⋆ Word64At (sp + (32 + base).toBitVec) w4 ⋆ Word64At (sp + (40 + base).toBitVec) w5 ⋆
-          Word64At (sp + (48 + base).toBitVec) w6 ⋆ Word64At (sp + (72 + base).toBitVec) d9 ⋆ Word64At (sp + (80 + base).toBitVec) d10 ⋆
-          Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by rw [hg3_sp]; exact sep_mp (by sep_ac) hm3) ?_
-  intro g4 _ m4 w7 w8 c4 hg4_cx hfg4 hm4 hdg4
-  rw [hg3_cx, hfg3 .r10 (by decide) (by decide) (by decide), hfg2 .r10 (by decide) (by decide) (by decide),
+  refine step_mov_rr rfl ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  refine step_mulq_rr rfl ?_
+  intro w0 c0 _ hm0
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm0
+  rw [ha0] at hm0
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  apply step_mov_mr_owned rfl
+  · dsimp only [Reg64s.get64]; ecancel using hmem
+  intro m0 hm0_
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hm0_
+  refine step_mov_rr rfl ?_
+  dsimp only [Reg64s.set64, Reg64s.get64, UInt64.toBitVec_ofBitVec]
+  kfrag (sqrDiagNohw_spec (reg := .r15) (off_lo := 8 + base) (off_hi := 16 + base) d1 d2)
+    (by ecancel using hm0_)
+  rintro s1 ⟨hdf1, hzm1, hfg1, w1, w2, hm1, hdg1⟩
+  dsimp only [Reg64s.get64, UInt64.toBitVec_ofBitVec] at hdg1
+  rw [ha1] at hdg1
+  have hg1_sp : s1.regs.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (hfg1 .rsp (by decide) (by decide) (by decide))
+  kfrag (sqrDiagNohw_spec (reg := .r8) (off_lo := 24 + base) (off_hi := 32 + base) d3 d4)
+    (by rw [hg1_sp]; ecancel using hm1)
+  rintro s2 ⟨hdf2, hzm2, hfg2, w3, w4, hm2, hdg2⟩
+  rw [hfg1 .r8 (by decide) (by decide) (by decide)] at hdg2
+  dsimp only [Reg64s.get64] at hdg2
+  rw [ha2] at hdg2
+  have hg2_sp : s2.regs.rsp = s.regs.rsp :=
+    UInt64.eq_of_toBitVec_eq ((hfg2 .rsp (by decide) (by decide) (by decide)).trans (congrArg UInt64.toBitVec hg1_sp))
+  rw [hg1_sp] at hm2
+  kfrag (sqrDiagNohw_spec (reg := .r9) (off_lo := 40 + base) (off_hi := 48 + base) d5 d6)
+    (by rw [hg2_sp]; ecancel using hm2)
+  rintro s3 ⟨hdf3, hzm3, hfg3, w5, w6, hm3, hdg3⟩
+  rw [hfg2 .r9 (by decide) (by decide) (by decide), hfg1 .r9 (by decide) (by decide) (by decide)] at hdg3
+  dsimp only [Reg64s.get64] at hdg3
+  rw [ha3] at hdg3
+  have hg3_sp : s3.regs.rsp = s.regs.rsp :=
+    UInt64.eq_of_toBitVec_eq ((hfg3 .rsp (by decide) (by decide) (by decide)).trans (congrArg UInt64.toBitVec hg2_sp))
+  rw [hg2_sp] at hm3
+  kfrag (sqrDiagNohw_spec (reg := .r10) (off_lo := 56 + base) (off_hi := 64 + base) d7 d8)
+    (by rw [hg3_sp]; ecancel using hm3)
+  rintro s4 ⟨hdf4, hzm4, hfg4, w7, w8, hm4, hdg4⟩
+  rw [hfg3 .r10 (by decide) (by decide) (by decide), hfg2 .r10 (by decide) (by decide) (by decide),
       hfg1 .r10 (by decide) (by decide) (by decide)] at hdg4
-  dsimp only [Reg64s.get64] at hdg4; rw [ha4] at hdg4
-  have hg4_sp : g4.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (by change g4.get64 .rsp = s.regs.rsp.toBitVec; rw [hfg4 .rsp (by decide) (by decide) (by decide)]; exact congrArg UInt64.toBitVec hg3_sp)
-  rw [hg3_sp] at hm4; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-  refine step_sqrDiagNohw (isInfixAt_slice (m := 159) (len := 6) (by rw [sqrNohwProg_len]; decide) (sl_dg5 base) hk) (d_lo := d9) (d_hi := d10)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (8 + base).toBitVec) w1 ⋆ Word64At (sp + (16 + base).toBitVec) w2 ⋆
-          Word64At (sp + (24 + base).toBitVec) w3 ⋆ Word64At (sp + (32 + base).toBitVec) w4 ⋆ Word64At (sp + (40 + base).toBitVec) w5 ⋆
-          Word64At (sp + (48 + base).toBitVec) w6 ⋆ Word64At (sp + (56 + base).toBitVec) w7 ⋆ Word64At (sp + (64 + base).toBitVec) w8 ⋆
-          Word64At (sp + (88 + base).toBitVec) d11 ⋆ R)
-    (by rw [hg4_sp]; exact sep_mp (by sep_ac) hm4) ?_
-  intro g5 _ m5 w9 w10 c5 hg5_cx hfg5 hm5 hdg5
-  rw [hg4_cx, hfg4 .r11 (by decide) (by decide) (by decide), hfg3 .r11 (by decide) (by decide) (by decide),
+  dsimp only [Reg64s.get64] at hdg4
+  rw [ha4] at hdg4
+  have hg4_sp : s4.regs.rsp = s.regs.rsp :=
+    UInt64.eq_of_toBitVec_eq ((hfg4 .rsp (by decide) (by decide) (by decide)).trans (congrArg UInt64.toBitVec hg3_sp))
+  rw [hg3_sp] at hm4
+  kfrag (sqrDiagNohw_spec (reg := .r11) (off_lo := 72 + base) (off_hi := 80 + base) d9 d10)
+    (by rw [hg4_sp]; ecancel using hm4)
+  rintro s5 ⟨hdf5, hzm5, hfg5, w9, w10, hm5, hdg5⟩
+  rw [hfg4 .r11 (by decide) (by decide) (by decide), hfg3 .r11 (by decide) (by decide) (by decide),
       hfg2 .r11 (by decide) (by decide) (by decide), hfg1 .r11 (by decide) (by decide) (by decide)] at hdg5
-  dsimp only [Reg64s.get64] at hdg5; rw [ha5] at hdg5
-  have hg5_sp : g5.rsp = s.regs.rsp := UInt64.eq_of_toBitVec_eq (by change g5.get64 .rsp = s.regs.rsp.toBitVec; rw [hfg5 .rsp (by decide) (by decide) (by decide)]; exact congrArg UInt64.toBitVec hg4_sp)
-  have hg5_di : g5.rdi = s.regs.rdi := UInt64.eq_of_toBitVec_eq (by
-    change g5.get64 .rdi = s.regs.rdi.toBitVec
-    rw [hfg5 .rdi (by decide) (by decide) (by decide), hfg4 .rdi (by decide) (by decide) (by decide),
-        hfg3 .rdi (by decide) (by decide) (by decide), hfg2 .rdi (by decide) (by decide) (by decide),
-        hfg1 .rdi (by decide) (by decide) (by decide)]; rfl)
-  have hg5_bp : g5.rbp = s.regs.rbp := UInt64.eq_of_toBitVec_eq (by
-    change g5.get64 .rbp = s.regs.rbp.toBitVec
-    rw [hfg5 .rbp (by decide) (by decide) (by decide), hfg4 .rbp (by decide) (by decide) (by decide),
-        hfg3 .rbp (by decide) (by decide) (by decide), hfg2 .rbp (by decide) (by decide) (by decide),
-        hfg1 .rbp (by decide) (by decide) (by decide)]; rfl)
-  rw [hg4_sp] at hm5; rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
-
-  refine step_add_mr (get_len (sqrNohwProg_len base) hk (i := 165) (by decide) rfl) (old := d11)
-    (R := Word64At (sp + (0 + base).toBitVec) w0 ⋆ Word64At (sp + (8 + base).toBitVec) w1 ⋆ Word64At (sp + (16 + base).toBitVec) w2 ⋆
-          Word64At (sp + (24 + base).toBitVec) w3 ⋆ Word64At (sp + (32 + base).toBitVec) w4 ⋆ Word64At (sp + (40 + base).toBitVec) w5 ⋆
-          Word64At (sp + (48 + base).toBitVec) w6 ⋆ Word64At (sp + (56 + base).toBitVec) w7 ⋆ Word64At (sp + (64 + base).toBitVec) w8 ⋆
-          Word64At (sp + (72 + base).toBitVec) w9 ⋆ Word64At (sp + (80 + base).toBitVec) w10 ⋆ R)
-    (by change m5 =⋆ Word64At (g5.rsp.toBitVec + (88 + base).toBitVec) d11 ⋆ _
-        rw [hg5_sp]; exact sep_mp (by sep_ac) hm5) ?_
+  dsimp only [Reg64s.get64] at hdg5
+  rw [ha5] at hdg5
+  have hg5_sp : s5.regs.rsp = s.regs.rsp :=
+    UInt64.eq_of_toBitVec_eq ((hfg5 .rsp (by decide) (by decide) (by decide)).trans (congrArg UInt64.toBitVec hg4_sp))
+  have hg5_di : s5.regs.rdi = s.regs.rdi := UInt64.eq_of_toBitVec_eq <| by
+    simpa only [Reg64s.get64] using
+      (hfg5 .rdi (by decide) (by decide) (by decide)).trans <|
+      (hfg4 .rdi (by decide) (by decide) (by decide)).trans <|
+      (hfg3 .rdi (by decide) (by decide) (by decide)).trans <|
+      (hfg2 .rdi (by decide) (by decide) (by decide)).trans <|
+      hfg1 .rdi (by decide) (by decide) (by decide)
+  have hg5_bp : s5.regs.rbp = s.regs.rbp := UInt64.eq_of_toBitVec_eq <| by
+    simpa only [Reg64s.get64] using
+      (hfg5 .rbp (by decide) (by decide) (by decide)).trans <|
+      (hfg4 .rbp (by decide) (by decide) (by decide)).trans <|
+      (hfg3 .rbp (by decide) (by decide) (by decide)).trans <|
+      (hfg2 .rbp (by decide) (by decide) (by decide)).trans <|
+      hfg1 .rbp (by decide) (by decide) (by decide)
+  rw [hg4_sp] at hm5
+  apply step_add_mr rfl (old := d11)
+  · dsimp only [Reg64s.get64]; rw [hg5_sp]; ecancel using hm5
   intro w11 cf_f stf m6 _ hw11 hm6
-  rw [hg5_cx] at hw11
-  change m6 =⋆ Word64At (g5.rsp.toBitVec + (88 + base).toBitVec) w11 ⋆ _ at hm6
+  dsimp only [Reg64s.get64] at hw11 hm6
   rw [hg5_sp] at hm6
-  rw [Nat.add_assoc]; dsimp only [Nat.reduceAdd]
   let outN := w0.toNat + 2 ^ 64 * w1.toNat + 2 ^ 128 * w2.toNat + 2 ^ 192 * w3.toNat +
     2 ^ 256 * w4.toNat + 2 ^ 320 * w5.toNat + 2 ^ 384 * w6.toNat + 2 ^ 448 * w7.toNat +
     2 ^ 512 * w8.toNat + 2 ^ 576 * w9.toNat + 2 ^ 640 * w10.toNat + 2 ^ 704 * w11.toNat
@@ -446,7 +345,68 @@ theorem sqr_nohw_diags {prog : Program} [WellFormedLayout prog] {k : Nat} {base 
     linear_combination hm0 + 2 ^ 64 * hdg1 + 2 ^ 192 * hdg2 + 2 ^ 320 * hdg3 +
       2 ^ 448 * hdg4 + 2 ^ 576 * hdg5 + 2 ^ 704 * hw11 + hdbl
   have hclean := no_ov1 heq hlt
-  refine hcont g5 stf m6 w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 hg5_sp hg5_di hg5_bp
-    (sep_mp (by sep_ac) hm6) (by dsimp only [outN] at hclean; push_cast at hclean; exact hclean)
+  refine Eventually.done _ ⟨rfl, hg5_sp, hg5_di, hg5_bp, ?_, ?_,
+    w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, by ecancel using hm6, ?_⟩
+  · rw [hdf5, hdf4, hdf3, hdf2, hdf1]
+  · rw [hzm5, hzm4, hzm3, hzm2, hzm1]
+  · dsimp only [outN] at hclean; push_cast at hclean; exact hclean
+
+theorem sqrNohw_spec {L : Labels} {base : Int64} [WellFormedLayout (sqrNohwProg base)]
+    (a : Limbs6) (R : DataMem → Prop) :
+    FragmentSpec (sqrNohwProg base)
+      (fun s =>
+        RegLimbs s.regs = a ∧
+        (s.dmem =⋆ Owned 8 (s.regs.rsp.toBitVec + (0 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (8 + base).toBitVec) ⋆ Owned 8 (s.regs.rsp.toBitVec + (16 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (24 + base).toBitVec) ⋆ Owned 8 (s.regs.rsp.toBitVec + (32 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (40 + base).toBitVec) ⋆ Owned 8 (s.regs.rsp.toBitVec + (48 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (56 + base).toBitVec) ⋆ Owned 8 (s.regs.rsp.toBitVec + (64 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (72 + base).toBitVec) ⋆ Owned 8 (s.regs.rsp.toBitVec + (80 + base).toBitVec) ⋆
+          Owned 8 (s.regs.rsp.toBitVec + (88 + base).toBitVec) ⋆ R))
+      (fun s s' =>
+        s'.regs.rsp = s.regs.rsp ∧ s'.regs.rdi = s.regs.rdi ∧ s'.regs.rbp = s.regs.rbp ∧
+        s'.df = s.df ∧ s'.zmms = s.zmms ∧
+        ∃ w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 : BitVec 64,
+          (s'.dmem =⋆ Word64At (s.regs.rsp.toBitVec + (0 + base).toBitVec) w0 ⋆ Word64At (s.regs.rsp.toBitVec + (8 + base).toBitVec) w1 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (16 + base).toBitVec) w2 ⋆ Word64At (s.regs.rsp.toBitVec + (24 + base).toBitVec) w3 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (32 + base).toBitVec) w4 ⋆ Word64At (s.regs.rsp.toBitVec + (40 + base).toBitVec) w5 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (48 + base).toBitVec) w6 ⋆ Word64At (s.regs.rsp.toBitVec + (56 + base).toBitVec) w7 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (64 + base).toBitVec) w8 ⋆ Word64At (s.regs.rsp.toBitVec + (72 + base).toBitVec) w9 ⋆
+                      Word64At (s.regs.rsp.toBitVec + (80 + base).toBitVec) w10 ⋆ Word64At (s.regs.rsp.toBitVec + (88 + base).toBitVec) w11 ⋆ R) ∧
+          (w0.toNat : ℤ) + 2 ^ 64 * (w1.toNat : ℤ) + 2 ^ 128 * (w2.toNat : ℤ) +
+              2 ^ 192 * (w3.toNat : ℤ) + 2 ^ 256 * (w4.toNat : ℤ) + 2 ^ 320 * (w5.toNat : ℤ) +
+              2 ^ 384 * (w6.toNat : ℤ) + 2 ^ 448 * (w7.toNat : ℤ) + 2 ^ 512 * (w8.toNat : ℤ) +
+              2 ^ 576 * (w9.toNat : ℤ) + 2 ^ 640 * (w10.toNat : ℤ) + 2 ^ 704 * (w11.toNat : ℤ) =
+            ((a.toNat * a.toNat : ℕ) : ℤ)) L :=
+  FragmentSpec.of_addrOf_zero fun s ⟨hreg, hmem⟩ => by
+  kfrag (sqr_nohw_phase1_spec (base := base) a _) ⟨hreg, by ecancel using hmem⟩
+  rintro s1 ⟨hr1, hsp1, hdi1, hbp1, hdf1, hzm1, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, hm1, hupper⟩
+  kfrag (sqr_nohw_double_spec (base := base) t1 t2 t3 t4 t5 t6 t7 t8 t9 t10)
+    (by rw [hsp1]; ecancel using hm1)
+  rintro s2 ⟨hdf2, hzm2, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, hreg2, hm2, hdbl0⟩
+  rw [hsp1] at hm2
+  have hr2 : RegLimbs s2.regs = a := by rw [hreg2]; exact hr1
+  have hsp2 : s2.regs.rsp = s.regs.rsp := by rw [hreg2]; exact hsp1
+  have hdi2 : s2.regs.rdi = s.regs.rdi := by rw [hreg2]; exact hdi1
+  have hbp2 : s2.regs.rbp = s.regs.rbp := by rw [hreg2]; exact hbp1
+  have hdbl : 2 ^ 64 * ((d1.toNat : ℤ) + 2 ^ 64 * (d2.toNat : ℤ) + 2 ^ 128 * (d3.toNat : ℤ) +
+      2 ^ 192 * (d4.toNat : ℤ) + 2 ^ 256 * (d5.toNat : ℤ) + 2 ^ 320 * (d6.toNat : ℤ) +
+      2 ^ 384 * (d7.toNat : ℤ) + 2 ^ 448 * (d8.toNat : ℤ) + 2 ^ 512 * (d9.toNat : ℤ) +
+      2 ^ 576 * (d10.toNat : ℤ) + 2 ^ 640 * (d11.toNat : ℤ)) +
+    (a.l0.toNat : ℤ) * (a.l0.toNat : ℤ) + 2 ^ 128 * ((a.l1.toNat : ℤ) * (a.l1.toNat : ℤ)) +
+    2 ^ 256 * ((a.l2.toNat : ℤ) * (a.l2.toNat : ℤ)) + 2 ^ 384 * ((a.l3.toNat : ℤ) * (a.l3.toNat : ℤ)) +
+    2 ^ 512 * ((a.l4.toNat : ℤ) * (a.l4.toNat : ℤ)) + 2 ^ 640 * ((a.l5.toNat : ℤ) * (a.l5.toNat : ℤ)) =
+    ((a.toNat * a.toNat : ℕ) : ℤ) := by
+    dsimp only [Limbs6.toNat]; push_cast
+    linear_combination 2 ^ 64 * hdbl0 + 2 * hupper
+  kfrag (sqr_nohw_diags_spec (base := base) a d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 hdbl)
+    ⟨hr2, by rw [hsp2]; ecancel using hm2⟩
+  rintro s3 ⟨hsp3, hdi3, hbp3, hdf3, hzm3, hrest⟩
+  rw [hsp2] at hsp3 hrest
+  rw [hdi2] at hdi3
+  rw [hbp2] at hbp3
+  rw [hdf2, hdf1] at hdf3
+  rw [hzm2, hzm1] at hzm3
+  exact Eventually.done _ ⟨rfl, hsp3, hdi3, hbp3, hdf3, hzm3, hrest⟩
 
 end P384.SqrMontNohw

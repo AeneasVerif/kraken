@@ -1,6 +1,6 @@
 import P384.MontSpec
 import P384.Mem
-import P384.SepAc
+import Kraken.SeparationTactics
 
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
@@ -54,22 +54,19 @@ theorem lordC_p0 {m : DataMem} {a : BitVec 64} {R : DataMem → Prop}
     (h : m =⋆ LordCAt a ⋆ R) :
     m =⋆ Word64At a nC0 ⋆ (Word64At (a + 8#64) nC1 ⋆ Word64At (a + 16#64) nC2 ⋆ R) := by
   dsimp only [LordCAt] at h
-  exact (show (Word64At a nC0 ⋆ Word64At (a + 8#64) nC1 ⋆ Word64At (a + 16#64) nC2) ⋆ R =
-    Word64At a nC0 ⋆ (Word64At (a + 8#64) nC1 ⋆ Word64At (a + 16#64) nC2 ⋆ R) by sep_ac) ▸ h
+  ecancel using h
 
 theorem lordC_p1 {m : DataMem} {a : BitVec 64} {R : DataMem → Prop}
     (h : m =⋆ LordCAt a ⋆ R) :
     m =⋆ Word64At (a + 8#64) nC1 ⋆ (Word64At a nC0 ⋆ Word64At (a + 16#64) nC2 ⋆ R) := by
   dsimp only [LordCAt] at h
-  exact (show (Word64At a nC0 ⋆ Word64At (a + 8#64) nC1 ⋆ Word64At (a + 16#64) nC2) ⋆ R =
-    Word64At (a + 8#64) nC1 ⋆ (Word64At a nC0 ⋆ Word64At (a + 16#64) nC2 ⋆ R) by sep_ac) ▸ h
+  ecancel using h
 
 theorem lordC_p2 {m : DataMem} {a : BitVec 64} {R : DataMem → Prop}
     (h : m =⋆ LordCAt a ⋆ R) :
     m =⋆ Word64At (a + 16#64) nC2 ⋆ (Word64At a nC0 ⋆ Word64At (a + 8#64) nC1 ⋆ R) := by
   dsimp only [LordCAt] at h
-  exact (show (Word64At a nC0 ⋆ Word64At (a + 8#64) nC1 ⋆ Word64At (a + 16#64) nC2) ⋆ R =
-    Word64At (a + 16#64) nC2 ⋆ (Word64At a nC0 ⋆ Word64At (a + 8#64) nC1 ⋆ R) by sep_ac) ▸ h
+  ecancel using h
 
 theorem nC_mul_nK_mod : (nC * nK) % 2 ^ 64 = 1 := by
   unfold nC n nK; norm_num
@@ -264,10 +261,6 @@ theorem ord_canonical_toFqMont {res a b : Limbs6}
 theorem ord_pow2_step {x r : Fq} (k : ℕ) (h : r = x * x) :
     r ^ (2 ^ k) = x ^ (2 ^ (k + 1)) := by
   rw [h, ← sq, ← pow_mul, Nat.pow_succ, Nat.mul_comm]
-
-theorem ite_pow64_ord (c : Bool) :
-    (if c then (2 ^ 64 : ℤ) else 0) = 2 ^ 64 * (if c then (1 : ℤ) else 0) :=
-  ite_pow64 c
 
 theorem ite_pow448_ord (c : Bool) :
     (if c then (2 ^ 448 : ℤ) else 0) = 2 ^ 448 * (if c then (1 : ℤ) else 0) := by

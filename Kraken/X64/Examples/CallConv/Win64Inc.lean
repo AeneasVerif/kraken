@@ -49,9 +49,10 @@ private theorem shadow_split (r : BitVec 64) : Shadow r = Owned 8 (r + 8) ⋆ Ow
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog ra
       (fun t => Win64.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
+      (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (some entry) h
 
 theorem inc_spec : IncSpec 0 "win64_inc" := by
   intro n R ra
@@ -64,39 +65,24 @@ theorem inc_spec : IncSpec 0 "win64_inc" := by
   rw [sep_comm_l] at hmem''
   sym =>
   kstep 1
-  case h_mem =>
-    tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
-      exact hmem
+  case h_mem => exact hmem
   case h_len => exact hbs
   kstep 1
-  case h_mem =>
-    tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
-      exact hmem'
+  case h_mem => exact hmem'
   case h_len => exact Int.toBytes_length _ _
   kstep
   case h_mem => tactic => simp (config := { zetaDelta := true }); exact hmem''
   case h_len => exact Int.toBytes_length _ _
   kstep 0
   tactic =>
-  refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+  refine Eventually.done _ ⟨rfl, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
-  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
-      show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
-    show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
+  · show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
     refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hmem'') (Int.toBytes_length _ _)
     rw [shadow_split, sep_assoc]
     exact Owned.intro hm (Int.toBytes_length _ _)
-  · simp (config := { zetaDelta := true }) [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, harg,
-      BitVec.add_comm]
+  · simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
 
 omit [WellFormedLayout prog] in
 /-- The caller's 48-byte reservation: the callee's return-address slot, its shadow space, and the padding. -/
@@ -155,8 +141,7 @@ theorem caller_spec (hinc : IncSpec 0 "win64_inc") : IncSpec 48 "win64_caller" :
   tactic =>
   obtain ⟨hbx, hbp, hdi, hsi, h12, h13, h14, h15⟩ := hsaved
   refine Eventually.done _
-    ⟨?_, ⟨?_, hdf', ⟨hbx, hbp, hdi, hsi, h12, h13, h14, h15⟩, hxmm, ?_⟩, hret⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+    ⟨rfl, ⟨?_, hdf', ⟨hbx, hbp, hdi, hsi, h12, h13, h14, h15⟩, hxmm, ?_⟩, hret⟩
   · simp (config := { zetaDelta := true }) [er]
   · show (Owned 8 _ ⋆ (Shadow _ ⋆ (Reserve 48 _ ⋆ R))) s'.dmem
     rw [frame_eq]
