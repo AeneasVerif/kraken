@@ -36,45 +36,58 @@ private theorem hasType_implies_sty {mv : MrVal} {ty : MrType} {s1 s2 : STy}
     {q : Tup QVal s1.flatTys}
     (ht : mv.hasType ty = true) (hs : STy.ofMrType ty = some s2) (hv : ValRel s1 mv q) :
     s1 = s2 := by
-  cases mv <;> cases ty <;> simp only [MrVal.hasType, STy.ofMrType] at ht hs
-  all_goals try cases ht
-  all_goals try cases hs
-  · rename_i it1 _ it2
-    have heq : it1 = it2 := beq_iff_eq.mp ht
-    subst heq
-    cases s1 <;> try exact hv.elim
-    obtain ⟨rfl, _⟩ := hv; rfl
-  · cases s1 <;> simp only [ValRel] at hv <;> first | rfl | exact hv.elim
-  · cases s1 <;> simp only [ValRel] at hv <;> first | rfl | exact hv.elim
-  · rename_i fs
-    cases fs with
-    | nil => cases hs; cases s1 <;> simp only [ValRel] at hv <;> first | rfl | exact hv.elim
-    | cons _ _ => cases ht
+  cases ty with
+  | int it2 =>
+      cases hs
+      cases mv with
+      | int it1 _ =>
+          have heq : it1 = it2 := beq_iff_eq.mp ht
+          subst heq
+          cases s1 <;> try exact hv.elim
+          obtain ⟨rfl, _⟩ := hv; rfl
+      | _ => cases ht
+  | bool =>
+      cases hs
+      cases mv <;> try cases ht
+      cases s1 <;> first | rfl | exact hv.elim
+  | ptr =>
+      cases hs
+      cases mv <;> try cases ht
+      cases s1 <;> first | rfl | exact hv.elim
+  | tuple fs =>
+      cases fs with
+      | nil =>
+          cases hs
+          cases mv <;> try cases ht
+          cases s1 <;> first | rfl | exact hv.elim
+      | cons _ _ => cases hs
+  | array _ _ | enum _ _ => cases hs
 
-private theorem parseLocalTysGo_getElem? :
-    ∀ {stackIds : List LocalId} {idx : Nat} {mrTys : List MrType} {sTys : List STy},
+private theorem parseLocalTysGo_getElem? (stackIds : List LocalId) (mrTys : List MrType) :
+    ∀ (idx : Nat) {sTys : List STy},
       parseLocalTysGo stackIds idx mrTys = some sTys →
       ∀ (i : Nat) {ty : MrType}, mrTys[i]? = some ty →
       ¬ stackIds.contains (idx + i) = true →
-      ∃ s, sTys[i]? = some s ∧ STy.ofMrType ty = some s
-  | _, _, [], _, hp, _, _, hget, _ => by simp at hget
-  | stackIds, idx, t :: ts, sTys, hp, i, ty, hget, hnot => by
+      ∃ s, sTys[i]? = some s ∧ STy.ofMrType ty = some s := by
+  induction mrTys with
+  | nil => intro _ _ _ _ _ hget _; simp at hget
+  | cons t ts ih =>
+      intro idx sTys hp i ty hget hnot
       unfold parseLocalTysGo at hp
-      split at hp
-      · next hct =>
-          cases h2 : parseLocalTysGo stackIds (idx + 1) ts with
-          | none => rw [h2] at hp; cases hp
-          | some rs =>
-              rw [h2] at hp; cases hp
-              cases i with
-              | zero =>
-                  rw [Nat.add_zero] at hnot
-                  exact absurd hct hnot
-              | succ k =>
-                  have hnot' : ¬ stackIds.contains (idx + 1 + k) = true := by
-                    rwa [show idx + 1 + k = idx + (k + 1) by omega]
-                  exact parseLocalTysGo_getElem? h2 k hget hnot'
-      · cases h1 : STy.ofMrType t with
+      by_cases hct : stackIds.contains idx = true
+      · rw [ite_eq_left hct] at hp
+        cases h2 : parseLocalTysGo stackIds (idx + 1) ts with
+        | none => rw [h2] at hp; cases hp
+        | some rs =>
+            rw [h2] at hp; cases hp
+            cases i with
+            | zero => rw [Nat.add_zero] at hnot; exact absurd hct hnot
+            | succ k =>
+                have hnot' : ¬ stackIds.contains (idx + 1 + k) = true := by
+                  rwa [show idx + 1 + k = idx + (k + 1) by omega]
+                exact ih (idx + 1) h2 k hget hnot'
+      · rw [ite_eq_right hct] at hp
+        cases h1 : STy.ofMrType t with
         | none => rw [h1] at hp; cases hp
         | some s =>
             rw [h1] at hp; dsimp only [Option.bind] at hp
@@ -90,7 +103,7 @@ private theorem parseLocalTysGo_getElem? :
                 | succ k =>
                     have hnot' : ¬ stackIds.contains (idx + 1 + k) = true := by
                       rwa [show idx + 1 + k = idx + (k + 1) by omega]
-                    exact parseLocalTysGo_getElem? h2 k hget hnot'
+                    exact ih (idx + 1) h2 k hget hnot'
 
 private theorem frameRel_set_nonInMem {frame : FrameCtx QVal} {mrEnv : MrLocalEnv}
     (id : LocalId) (sl : MrSlot)
@@ -160,6 +173,98 @@ private theorem frameRel_set_same_inMem {frame : FrameCtx QVal} {mrEnv : MrLocal
     · simp only [getLocal, setLocal, List.getElem?_set_ne heq]
       exact hfr.2 fp slots id' off t' hfeq hlook
 
+private theorem sty_ofMrType_of_storeMrVal {mm mm' : MrMem} {ty : MrType}
+    {a : BitVec 64} {v : MrVal}
+    (hst : storeMrVal TargetSpec.x64 mm ty a v = some mm') :
+    (∃ s, STy.ofMrType ty = some s) ∧ (∀ xs, v ≠ .tuple xs) := by
+  cases ty with
+  | int _ | bool | ptr =>
+      refine ⟨⟨_, rfl⟩, fun _ h => by subst h; cases hst⟩
+  | tuple fs =>
+      cases fs with
+      | nil => refine ⟨⟨.unit, rfl⟩, fun _ h => by subst h; cases hst⟩
+      | cons _ _ => cases v <;> cases hst
+  | array _ _ | enum _ _ => cases v <;> cases hst
+
+private theorem stepLiveOrDeinit_rel {locals : List STy} {frame : FrameCtx QVal}
+    {st st' : MrFrameState} {qEnv : SEnv QVal locals} {id : LocalId}
+    (hframe : FrameRel frame st.locals) (henv : EnvRel locals st.locals qEnv)
+    (hstep : (match getLocal st.locals id with
+      | none | some .dead => MrITree.ub
+      | some (.inMem addr ty) =>
+          .ret { st with stmtIdx := st.stmtIdx + 1,
+                         locals := setLocal st.locals id (.inMem addr ty) }
+      | some _ =>
+          .ret { st with stmtIdx := st.stmtIdx + 1,
+                         locals := setLocal st.locals id .uninit }) = .ret st') :
+    st'.mem = st.mem ∧ FrameRel frame st'.locals ∧ EnvRel locals st'.locals qEnv := by
+  cases hg : getLocal st.locals id with
+  | none => rw [hg] at hstep; cases hstep
+  | some sl =>
+      rw [hg] at hstep
+      cases sl with
+      | dead => cases hstep
+      | inMem addr ty =>
+          cases hstep
+          exact ⟨rfl, frameRel_set_same_inMem hg hframe, envRel_set_inMem id addr ty henv⟩
+      | uninit =>
+          cases hstep
+          exact ⟨rfl,
+            frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
+              (fun fp slots off ty hfr hlook =>
+                absurd hg (hframe.2 fp slots id off ty hfr hlook).1) hframe,
+            envRel_set_nonval id .uninit (Or.inr rfl) henv⟩
+      | val v =>
+          cases hstep
+          exact ⟨rfl,
+            frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
+              (fun fp slots off ty hfr hlook =>
+                absurd hg ((hframe.2 fp slots id off ty hfr hlook).2 v)) hframe,
+            envRel_set_nonval id .uninit (Or.inr rfl) henv⟩
+
+private theorem compileAssignPlace_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {locals : List STy} {frame : FrameCtx QVal}
+    {st st' : MrFrameState} {qEnv : SEnv QVal locals} {km : Mem 64}
+    (hframe : FrameRel frame st.locals) (henv : EnvRel locals st.locals qEnv)
+    (hmem : MemRel st.mem km)
+    {ty : MrType} {dst : PlaceExpr} {rhs : ValueExpr} {v : MrVal}
+    (hrhs : evalValue TargetSpec.x64 st.locals st.mem rhs = some v)
+    (hstep : (match evalPlaceAddr TargetSpec.x64 st.locals st.mem dst with
+      | some a =>
+          match storeMrVal TargetSpec.x64 st.mem ty a v with
+          | some mem' => MrITree.ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+          | none => .ub
+      | none => .ub) = .ret st')
+    {k : SEnv QVal locals → Expr QVal Cont rs}
+    (hk : ∀ qEnv' km', FrameRel frame st'.locals → EnvRel locals st'.locals qEnv' →
+      MemRel st'.mem km' → LeanQbe.T.wp Γ Q X (k qEnv') km') :
+    LeanQbe.T.wp Γ Q X
+      (match STy.ofMrType ty with
+       | none => .hlt
+       | some expected =>
+           compileValue frame qEnv rhs fun ⟨actual, sv⟩ =>
+             if h : actual = expected then
+               compilePlaceAddr frame qEnv dst fun a => emitStoreScalar (h ▸ sv) a (k qEnv)
+             else .hlt) km := by
+  cases ha : evalPlaceAddr TargetSpec.x64 st.locals st.mem dst with
+  | none => rw [ha] at hstep; cases hstep
+  | some a =>
+      rw [ha] at hstep; dsimp only at hstep
+      cases hst : storeMrVal TargetSpec.x64 st.mem ty a v with
+      | none => rw [hst] at hstep; cases hstep
+      | some mem' =>
+          rw [hst] at hstep; cases hstep
+          obtain ⟨⟨expected, hs⟩, hnt⟩ := sty_ofMrType_of_storeMrVal hst
+          rw [hs]
+          exact compileValue_wp hframe henv hmem rhs hrhs hnt fun actual sv hv => by
+            dsimp only
+            have heq : actual = expected := valRel_of_evalValue_scalar hv hs hst
+            subst heq
+            rw [dite_eq_left rfl]
+            exact compilePlaceAddr_wp hframe henv hmem dst ha fun qa hqa =>
+              emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
+                (fun km' hmem' => hk qEnv km' hframe henv hmem')
+
 private theorem compileStmt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {stackIds : List LocalId} {mrTys : List MrType} {locals : List STy}
     {frame : FrameCtx QVal}
@@ -181,68 +286,22 @@ private theorem compileStmt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       cases hstep
       exact hk qEnv km hframe henv hmem
   | storageLive id =>
-      dsimp only [stepStmt] at hstep
-      cases hg : getLocal st.locals id with
-      | none => rw [hg] at hstep; cases hstep
-      | some sl =>
-          rw [hg] at hstep
-          cases sl with
-          | inMem addr ty =>
-              cases hstep
-              exact hk qEnv km (frameRel_set_same_inMem hg hframe)
-                (envRel_set_inMem id addr ty henv) hmem
-          | dead => cases hstep
-          | uninit =>
-              cases hstep
-              exact hk qEnv km
-                (frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
-                  (fun fp slots off ty hfr hlook =>
-                    absurd hg (hframe.2 fp slots id off ty hfr hlook).1) hframe)
-                (envRel_set_nonval id .uninit (Or.inr rfl) henv) hmem
-          | val v =>
-              cases hstep
-              exact hk qEnv km
-                (frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
-                  (fun fp slots off ty hfr hlook =>
-                    absurd hg ((hframe.2 fp slots id off ty hfr hlook).2 v)) hframe)
-                (envRel_set_nonval id .uninit (Or.inr rfl) henv) hmem
+      obtain ⟨hmemEq, hfr', henv'⟩ := stepLiveOrDeinit_rel hframe henv hstep
+      exact hk qEnv km hfr' henv' (hmemEq.symm ▸ hmem)
   | storageDead id =>
       dsimp only [stepStmt] at hstep
-      split at hstep
-      · cases hstep
+      by_cases hlt : id < st.locals.length
+      · rw [ite_eq_left hlt] at hstep; cases hstep
         exact hk qEnv km
           (frameRel_set_nonInMem id .dead (fun _ _ h => by cases h)
             (fun _ _ _ _ _ _ => ⟨(fun h => by cases h), (fun _ h => by cases h)⟩) hframe)
           (envRel_set_nonval id .dead (Or.inl rfl) henv) hmem
-      · cases hstep
+      · rw [ite_eq_right hlt] at hstep; cases hstep
   | deinit dst =>
       cases dst with
       | «local» id =>
-          dsimp only [stepStmt] at hstep
-          cases hg : getLocal st.locals id with
-          | none => rw [hg] at hstep; cases hstep
-          | some sl =>
-              rw [hg] at hstep
-              cases sl with
-              | inMem addr ty =>
-                  cases hstep
-                  exact hk qEnv km (frameRel_set_same_inMem hg hframe)
-                    (envRel_set_inMem id addr ty henv) hmem
-              | dead => cases hstep
-              | uninit =>
-                  cases hstep
-                  exact hk qEnv km
-                    (frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
-                      (fun fp slots off ty hfr hlook =>
-                        absurd hg (hframe.2 fp slots id off ty hfr hlook).1) hframe)
-                    (envRel_set_nonval id .uninit (Or.inr rfl) henv) hmem
-              | val v =>
-                  cases hstep
-                  exact hk qEnv km
-                    (frameRel_set_nonInMem id .uninit (fun _ _ h => by cases h)
-                      (fun fp slots off ty hfr hlook =>
-                        absurd hg ((hframe.2 fp slots id off ty hfr hlook).2 v)) hframe)
-                    (envRel_set_nonval id .uninit (Or.inr rfl) henv) hmem
+          obtain ⟨hmemEq, hfr', henv'⟩ := stepLiveOrDeinit_rel hframe henv hstep
+          exact hk qEnv km hfr' henv' (hmemEq.symm ▸ hmem)
       | _ => cases hstep
   | setDiscriminant dst tagTy tagVal =>
       dsimp only [stepStmt] at hstep
@@ -291,97 +350,83 @@ private theorem compileStmt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
                                   ((hslotTy fp slots id off tyMem hfr hlook).symm.trans hty)
                               subst htyEq; subst hfr
                               dsimp only [compileStmt]
-                              rw [hlook]
-                              dsimp only
-                              cases hs : STy.ofMrType tyMem with
-                              | none =>
-                                  cases tyMem with
-                                  | tuple fs =>
-                                      cases fs <;> cases v <;>
-                                        simp [STy.ofMrType, storeMrVal] at hs hst
-                                  | _ => cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                              | some expected =>
-                                  have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                                    subst heq; cases tyMem with
-                                    | tuple fs => cases fs <;> cases hst
-                                    | _ => cases hst
-                                  exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                                    fun actual sv hv => by
-                                      have heq : actual = expected :=
-                                        valRel_of_evalValue_scalar hv hs hst
-                                      subst heq
-                                      simp only [↓reduceDIte]
-                                      split
-                                      · next hoff0 =>
-                                          have h0 : off = 0 := beq_iff_eq.mp hoff0
-                                          subst h0
-                                          have hfp : fp.val = addr := by rw [haddr]; simp
-                                          exact emitStoreScalar_wp hmem hs hv (hfp.symm ▸ hst)
-                                            (fun km' hmem' => hk qEnv km' hframe henv hmem')
-                                      · simp only [letOp2, LeanQbe.T.wp, LeanQbe.T.Op.wp,
-                                          LeanQbe.T.op2, LeanQbe.T.vals, LeanQbe.T.OpCode.wp,
-                                          LeanQbe.T.lift2]
-                                        exact emitStoreScalar_wp hmem hs hv (haddr.symm ▸ hst)
-                                          (fun km' hmem' => hk qEnv km' hframe henv hmem')
+                              rw [hlook]; dsimp only
+                              obtain ⟨⟨expected, hs⟩, hnt⟩ := sty_ofMrType_of_storeMrVal hst
+                              rw [hs]; dsimp only
+                              exact compileValue_wp hframe henv hmem rhs hrhs hnt
+                                fun actual sv hv => by
+                                  dsimp only
+                                  have heq : actual = expected :=
+                                    valRel_of_evalValue_scalar hv hs hst
+                                  subst heq
+                                  rw [dite_eq_left rfl]
+                                  by_cases hoff0 : (off == 0) = true
+                                  · rw [ite_eq_left hoff0]
+                                    have h0 : off = 0 := beq_iff_eq.mp hoff0
+                                    subst h0
+                                    have hfp : fp.val = addr := by rw [haddr]; simp
+                                    exact emitStoreScalar_wp hmem hs hv (hfp.symm ▸ hst)
+                                      (fun km' hmem' => hk qEnv km' hframe henv hmem')
+                                  · rw [ite_eq_right hoff0]
+                                    exact emitStoreScalar_wp
+                                      (addr := .var (fp.val + BitVec.ofNat 64 off))
+                                      hmem hs hv (haddr.symm ▸ hst)
+                                      (fun km' hmem' => hk qEnv km' hframe henv hmem')
                   | uninit | val _ =>
                       cases hty : mrTys[id]? with
                       | none => rw [hty] at hstep; cases hstep
                       | some ty =>
                           rw [hty] at hstep; dsimp only at hstep
-                          split at hstep
-                          · next hht =>
-                              cases hstep
-                              have hnotStack : ¬ stackIds.contains id = true := by
-                                intro hct
-                                obtain ⟨fp, slots, off, ty', hfr, hlook⟩ := (hslots id).mp hct
-                                first
-                                | exact absurd hg (hframe.2 fp slots id off ty' hfr hlook).1
-                                | exact absurd hg ((hframe.2 fp slots id off ty' hfr hlook).2 _)
-                              obtain ⟨sLoc, hloc, hsty⟩ :=
-                                parseLocalTysGo_getElem? hp id hty (by simpa using hnotStack)
-                              have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                                subst heq; cases ty <;> cases hht
-                              have hcompileReg : ∀ (k0 : SEnv QVal locals → Expr QVal Cont rs),
-                                  (∀ qEnv', FrameRel frame (setLocal st.locals id (.val v)) →
-                                    EnvRel locals (setLocal st.locals id (.val v)) qEnv' →
-                                    LeanQbe.T.wp Γ Q X (k0 qEnv') km) →
-                                  LeanQbe.T.wp Γ Q X
-                                    (compileValue frame qEnv rhs fun ⟨ty', sv⟩ =>
-                                      k0 (SEnv.set qEnv id ty' sv)) km := by
-                                intro k0 hk0
-                                exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                                  fun sVal sv hv => by
-                                    have hseq : sVal = sLoc := hasType_implies_sty hht hsty hv
-                                    subst hseq
-                                    refine hk0 (SEnv.set qEnv id sVal sv) ?_
-                                      (envRel_set_val id henv hloc hv)
-                                    exact frameRel_set_nonInMem id (.val v)
-                                      (fun _ _ h => by cases h)
-                                      (fun fp slots off ty' hfr hlook =>
-                                        absurd ((hslots id).mpr ⟨fp, slots, off, ty', hfr, hlook⟩)
-                                          hnotStack) hframe
-                              cases hfr : frame with
-                              | none =>
-                                  subst hfr
-                                  dsimp only [compileStmt]
-                                  exact hcompileReg k
-                                    (fun qEnv' hf' he' => hk qEnv' km hf' he' hmem)
-                              | some pair =>
-                                  rcases pair with ⟨fp, slots⟩
-                                  subst hfr
-                                  dsimp only [compileStmt]
-                                  have hnone : lookupStackSlot slots id = none := by
-                                    cases hl : lookupStackSlot slots id with
-                                    | none => rfl
-                                    | some entry =>
-                                        rcases entry with ⟨off, ty'⟩
-                                        exact absurd
-                                          ((hslots id).mpr ⟨fp, slots, off, ty', rfl, hl⟩)
-                                          hnotStack
-                                  rw [hnone]
-                                  exact hcompileReg k
-                                    (fun qEnv' hf' he' => hk qEnv' km hf' he' hmem)
-                          · cases hstep
+                          by_cases hht : v.hasType ty = true
+                          · rw [ite_eq_left hht] at hstep; cases hstep
+                            have hnotStack : ¬ stackIds.contains id = true := by
+                              intro hct
+                              obtain ⟨fp, slots, off, ty', hfr, hlook⟩ := (hslots id).mp hct
+                              first
+                              | exact absurd hg (hframe.2 fp slots id off ty' hfr hlook).1
+                              | exact absurd hg ((hframe.2 fp slots id off ty' hfr hlook).2 _)
+                            obtain ⟨sLoc, hloc, hsty⟩ :=
+                              parseLocalTysGo_getElem? stackIds mrTys 0 hp id hty
+                                (by simpa using hnotStack)
+                            have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
+                              subst heq; cases ty <;> cases hht
+                            have hcompileReg : ∀ (k0 : SEnv QVal locals → Expr QVal Cont rs),
+                                (∀ qEnv', FrameRel frame (setLocal st.locals id (.val v)) →
+                                  EnvRel locals (setLocal st.locals id (.val v)) qEnv' →
+                                  LeanQbe.T.wp Γ Q X (k0 qEnv') km) →
+                                LeanQbe.T.wp Γ Q X
+                                  (compileValue frame qEnv rhs fun ⟨ty', sv⟩ =>
+                                    k0 (SEnv.set qEnv id ty' sv)) km := by
+                              intro k0 hk0
+                              exact compileValue_wp hframe henv hmem rhs hrhs hnt
+                                fun sVal sv hv => by
+                                  have hseq : sVal = sLoc := hasType_implies_sty hht hsty hv
+                                  subst hseq
+                                  refine hk0 (SEnv.set qEnv id sVal sv) ?_
+                                    (envRel_set_val id henv hloc hv)
+                                  exact frameRel_set_nonInMem id (.val v)
+                                    (fun _ _ h => by cases h)
+                                    (fun fp slots off ty' hfr hlook =>
+                                      absurd ((hslots id).mpr ⟨fp, slots, off, ty', hfr, hlook⟩)
+                                        hnotStack) hframe
+                            cases hfr : frame with
+                            | none =>
+                                subst hfr; dsimp only [compileStmt]
+                                exact hcompileReg k (fun qEnv' hf' he' => hk qEnv' km hf' he' hmem)
+                            | some pair =>
+                                rcases pair with ⟨fp, slots⟩
+                                subst hfr; dsimp only [compileStmt]
+                                have hnone : lookupStackSlot slots id = none := by
+                                  cases hl : lookupStackSlot slots id with
+                                  | none => rfl
+                                  | some entry =>
+                                      rcases entry with ⟨off, ty'⟩
+                                      exact absurd
+                                        ((hslots id).mpr ⟨fp, slots, off, ty', rfl, hl⟩)
+                                        hnotStack
+                                rw [hnone]
+                                exact hcompileReg k (fun qEnv' hf' he' => hk qEnv' km hf' he' hmem)
+                          · rw [ite_eq_right hht] at hstep; cases hstep
           | deref ptrExpr ty =>
               dsimp only at hstep
               cases hptr : evalValue TargetSpec.x64 st.locals st.mem ptrExpr with
@@ -394,211 +439,224 @@ private theorem compileStmt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
                       cases hst : storeMrVal TargetSpec.x64 st.mem ty a v with
                       | none => rw [hst] at hstep; cases hstep
                       | some mem' =>
-                          rw [hst] at hstep; dsimp only at hstep; cases hstep
+                          rw [hst] at hstep; cases hstep
                           dsimp only [compileStmt]
-                          cases hs : STy.ofMrType ty with
-                          | none =>
-                              cases ty with
-                              | tuple fs =>
-                                  cases fs <;> cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                              | _ => cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                          | some expected =>
-                              have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                                subst heq; cases ty with
-                                | tuple fs => cases fs <;> cases hst
-                                | _ => cases hst
-                              exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                                fun actual sv hv => by
-                                  have heq : actual = expected :=
-                                    valRel_of_evalValue_scalar hv hs hst
-                                  subst heq
-                                  simp only [↓reduceDIte]
-                                  exact compileValue_wp hframe henv hmem ptrExpr hptr
-                                    (fun _ h => by cases h)
-                                    fun _ psv hpv => by
-                                      cases psv <;> try exact hpv.elim
-                                      rename_i qa
-                                      have hqa : qa.val = a := hpv
-                                      exact emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
-                                        (fun km' hmem' => hk qEnv km' hframe henv hmem')
+                          obtain ⟨⟨expected, hs⟩, hnt⟩ := sty_ofMrType_of_storeMrVal hst
+                          rw [hs]; dsimp only
+                          exact compileValue_wp hframe henv hmem rhs hrhs hnt
+                            fun actual sv hv => by
+                              dsimp only
+                              have heq : actual = expected :=
+                                valRel_of_evalValue_scalar hv hs hst
+                              subst heq
+                              rw [dite_eq_left rfl]
+                              exact compileValue_wp hframe henv hmem ptrExpr hptr
+                                (fun _ h => by cases h) fun _ psv hpv => by
+                                  cases psv <;> try exact hpv.elim
+                                  rename_i qa
+                                  have hqa : qa.val = a := hpv
+                                  exact emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
+                                    (fun km' hmem' => hk qEnv km' hframe henv hmem')
                   | _ => cases hstep
           | field base idx ty =>
-              dsimp only at hstep
-              cases ha : evalPlaceAddr TargetSpec.x64 st.locals st.mem (.field base idx ty) with
-              | none => rw [ha] at hstep; cases hstep
-              | some a =>
-                  rw [ha] at hstep; dsimp only at hstep
-                  cases hst : storeMrVal TargetSpec.x64 st.mem ty a v with
-                  | none => rw [hst] at hstep; cases hstep
-                  | some mem' =>
-                      rw [hst] at hstep; dsimp only at hstep; cases hstep
-                      dsimp only [compileStmt]
-                      cases hs : STy.ofMrType ty with
-                      | none =>
-                          cases ty with
-                          | tuple fs =>
-                                  cases fs <;> cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                          | _ => cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                      | some expected =>
-                          have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                            subst heq; cases ty with
-                            | tuple fs => cases fs <;> cases hst
-                            | _ => cases hst
-                          exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                            fun actual sv hv => by
-                              have heq : actual = expected := valRel_of_evalValue_scalar hv hs hst
-                              subst heq
-                              simp only [↓reduceDIte]
-                              exact compilePlaceAddr_wp hframe henv hmem (.field base idx ty) ha
-                                fun qa hqa =>
-                                  emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
-                                    (fun km' hmem' => hk qEnv km' hframe henv hmem')
+              exact compileAssignPlace_wp hframe henv hmem hrhs hstep hk
           | index base idxExpr elemTy bound =>
-              dsimp only at hstep
-              cases ha : evalPlaceAddr TargetSpec.x64 st.locals st.mem
-                  (.index base idxExpr elemTy bound) with
-              | none => rw [ha] at hstep; cases hstep
-              | some a =>
-                  rw [ha] at hstep; dsimp only at hstep
-                  cases hst : storeMrVal TargetSpec.x64 st.mem elemTy a v with
-                  | none => rw [hst] at hstep; cases hstep
-                  | some mem' =>
-                      rw [hst] at hstep; dsimp only at hstep; cases hstep
-                      dsimp only [compileStmt]
-                      cases hs : STy.ofMrType elemTy with
-                      | none =>
-                          cases elemTy with
-                          | tuple fs =>
-                                  cases fs <;> cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                          | _ => cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                      | some expected =>
-                          have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                            subst heq; cases elemTy with
-                            | tuple fs => cases fs <;> cases hst
-                            | _ => cases hst
-                          exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                            fun actual sv hv => by
-                              have heq : actual = expected := valRel_of_evalValue_scalar hv hs hst
-                              subst heq
-                              simp only [↓reduceDIte]
-                              exact compilePlaceAddr_wp hframe henv hmem
-                                (.index base idxExpr elemTy bound) ha
-                                fun qa hqa =>
-                                  emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
-                                    (fun km' hmem' => hk qEnv km' hframe henv hmem')
+              exact compileAssignPlace_wp hframe henv hmem hrhs hstep hk
           | downcast base tagTy variant payloadTy =>
-              dsimp only at hstep
-              cases ha : evalPlaceAddr TargetSpec.x64 st.locals st.mem
-                  (.downcast base tagTy variant payloadTy) with
-              | none => rw [ha] at hstep; cases hstep
-              | some a =>
-                  rw [ha] at hstep; dsimp only at hstep
-                  cases hst : storeMrVal TargetSpec.x64 st.mem payloadTy a v with
-                  | none => rw [hst] at hstep; cases hstep
-                  | some mem' =>
-                      rw [hst] at hstep; dsimp only at hstep; cases hstep
-                      dsimp only [compileStmt]
-                      cases hs : STy.ofMrType payloadTy with
-                      | none =>
-                          cases payloadTy with
-                          | tuple fs =>
-                                  cases fs <;> cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                          | _ => cases v <;> simp [STy.ofMrType, storeMrVal] at hs hst
-                      | some expected =>
-                          have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                            subst heq; cases payloadTy with
-                            | tuple fs => cases fs <;> cases hst
-                            | _ => cases hst
-                          exact compileValue_wp hframe henv hmem rhs hrhs hnt
-                            fun actual sv hv => by
-                              have heq : actual = expected := valRel_of_evalValue_scalar hv hs hst
-                              subst heq
-                              simp only [↓reduceDIte]
-                              exact compilePlaceAddr_wp hframe henv hmem
-                                (.downcast base tagTy variant payloadTy) ha
-                                fun qa hqa =>
-                                  emitStoreScalar_wp hmem hs hv (hqa.symm ▸ hst)
-                                    (fun km' hmem' => hk qEnv km' hframe henv hmem')
+              exact compileAssignPlace_wp hframe henv hmem hrhs hstep hk
+
+private theorem stepStmt_trichotomy (tgt : TargetSpec) (localTys : List MrType)
+    (st : MrFrameState) (s : Stmt) :
+    stepStmt tgt localTys st s = .ub ∨
+    ∃ st', stepStmt tgt localTys st s = .ret st' ∧
+      st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 := by
+  have hplace : ∀ (dst : PlaceExpr) (ty : MrType) (v : MrVal),
+      (match evalPlaceAddr tgt st.locals st.mem dst with
+       | some a =>
+           match storeMrVal tgt st.mem ty a v with
+           | some mem' => MrITree.ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+           | none => .ub
+       | none => .ub) = .ub ∨
+      ∃ st', (match evalPlaceAddr tgt st.locals st.mem dst with
+       | some a =>
+           match storeMrVal tgt st.mem ty a v with
+           | some mem' => MrITree.ret { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
+           | none => .ub
+       | none => .ub) = .ret st' ∧ st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 := by
+    intro dst ty v
+    cases evalPlaceAddr tgt st.locals st.mem dst with
+    | none => exact Or.inl rfl
+    | some a =>
+        dsimp only
+        cases storeMrVal tgt st.mem ty a v with
+        | none => exact Or.inl rfl
+        | some _ => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+  cases s with
+  | nop => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+  | storageLive id =>
+      dsimp only [stepStmt]
+      cases getLocal st.locals id with
+      | none => exact Or.inl rfl
+      | some sl =>
+          cases sl with
+          | dead => exact Or.inl rfl
+          | inMem _ _ | uninit | val _ => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+  | storageDead id =>
+      dsimp only [stepStmt]
+      by_cases hlt : id < st.locals.length
+      · rw [ite_eq_left hlt]; exact Or.inr ⟨_, rfl, rfl, rfl⟩
+      · rw [ite_eq_right hlt]; exact Or.inl rfl
+  | deinit dst =>
+      cases dst with
+      | «local» id =>
+          dsimp only [stepStmt]
+          cases getLocal st.locals id with
+          | none => exact Or.inl rfl
+          | some sl =>
+              cases sl with
+              | dead => exact Or.inl rfl
+              | inMem _ _ | uninit | val _ => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+      | _ => exact Or.inl rfl
+  | setDiscriminant dst tagTy tagVal =>
+      exact hplace dst (.int tagTy) (.int tagTy tagVal)
+  | assign dst rhs =>
+      dsimp only [stepStmt]
+      cases evalValue tgt st.locals st.mem rhs with
+      | none => exact Or.inl rfl
+      | some v =>
+          dsimp only
+          cases dst with
+          | «local» id =>
+              dsimp only
+              cases getLocal st.locals id with
+              | none => exact Or.inl rfl
+              | some sl =>
+                  cases sl with
+                  | dead => exact Or.inl rfl
+                  | inMem addr _ =>
+                      cases localTys[id]? with
+                      | none => exact Or.inl rfl
+                      | some ty =>
+                          dsimp only
+                          cases storeMrVal tgt st.mem ty addr v with
+                          | none => exact Or.inl rfl
+                          | some _ => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+                  | uninit | val _ =>
+                      cases localTys[id]? with
+                      | none => exact Or.inl rfl
+                      | some ty =>
+                          dsimp only
+                          by_cases hht : v.hasType ty = true
+                          · rw [ite_eq_left hht]; exact Or.inr ⟨_, rfl, rfl, rfl⟩
+                          · rw [ite_eq_right hht]; exact Or.inl rfl
+          | deref ptrExpr ty =>
+              dsimp only
+              cases evalValue tgt st.locals st.mem ptrExpr with
+              | none => exact Or.inl rfl
+              | some pv =>
+                  cases pv with
+                  | ptr a =>
+                      dsimp only
+                      cases storeMrVal tgt st.mem ty a v with
+                      | none => exact Or.inl rfl
+                      | some _ => exact Or.inr ⟨_, rfl, rfl, rfl⟩
+                  | _ => exact Or.inl rfl
+          | field base idx ty => exact hplace (.field base idx ty) ty v
+          | index base idxExpr elemTy bound =>
+              exact hplace (.index base idxExpr elemTy bound) elemTy v
+          | downcast base tagTy variant payloadTy =>
+              exact hplace (.downcast base tagTy variant payloadTy) payloadTy v
 
 private theorem compileSwitchTargets_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {locals : List STy} {numBlocks : Nat}
     {Js : Tup Cont (List.replicate numBlocks (flatTysList locals))}
     {qEnv : SEnv QVal locals} {km : Mem 64}
-    {it : IntType} {v : BitVec it.bits} {d : Arg QVal it.toQbeTy} (hd : d.val = v) :
-    ∀ (targets : List (BitVec it.bits × BbId)) (otherwise : BbId),
-      LeanQbe.T.wp Γ Q X (jumpBlock Js (lookupSwitchTarget v targets otherwise) qEnv) km →
-      LeanQbe.T.wp Γ Q X (compileSwitchTargets Js qEnv it d targets otherwise) km
-  | [], otherwise, h => h
-  | (pat, tgt) :: rest, otherwise, h => by
+    {it : IntType} {v : BitVec it.bits} {d : Arg QVal it.toQbeTy} (hd : d.val = v)
+    (targets : List (BitVec it.bits × BbId)) (otherwise : BbId) :
+    LeanQbe.T.wp Γ Q X (jumpBlock Js (lookupSwitchTarget v targets otherwise) qEnv) km →
+    LeanQbe.T.wp Γ Q X (compileSwitchTargets Js qEnv it d targets otherwise) km := by
+  induction targets with
+  | nil => intro h; exact h
+  | cons hdTgt rest ih =>
+      rcases hdTgt with ⟨pat, tgt⟩
+      intro h
       dsimp only [compileSwitchTargets, lookupSwitchTarget] at h ⊢
-      simp only [letOp2, LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.op2, LeanQbe.T.vals,
-        LeanQbe.T.OpCode.wp, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits]
       constructor
       · intro heq
         have hvb : (v == pat) = true := by
-          have : d.val = pat := of_decide_eq_true heq
-          exact beq_iff_eq.mpr (hd.symm.trans this)
-        simp only [hvb, ↓reduceIte] at h
+          dsimp only [LeanQbe.T.liftCmp, CmpOp.evalBits] at heq
+          rw [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm] at heq
+          exact beq_iff_eq.mpr (hd.symm.trans (of_decide_eq_true heq))
+        rw [ite_eq_left hvb] at h
         exact h
       · intro hne
-        have hvb : (v == pat) = false := by
-          have : d.val ≠ pat := of_decide_eq_false hne
-          exact beq_false_of_ne (fun e => this (hd.trans e))
-        simp only [hvb, Bool.false_eq_true, ↓reduceIte] at h
-        exact compileSwitchTargets_wp hd rest otherwise h
+        have hvb : ¬ (v == pat) = true := by
+          dsimp only [LeanQbe.T.liftCmp, CmpOp.evalBits] at hne
+          rw [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm] at hne
+          intro hvEq
+          exact of_decide_eq_false hne (hd.trans (beq_iff_eq.mp hvEq))
+        rw [ite_eq_right hvb] at h
+        exact ih h
 
 private theorem compileArgList_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {locals : List STy} {frame : FrameCtx QVal} {mrEnv : MrLocalEnv} {qEnv : SEnv QVal locals}
     {mm : MrMem} {km : Mem 64}
     (hframe : FrameRel frame mrEnv)
-    (henv : EnvRel locals mrEnv qEnv) (hmem : MemRel mm km) :
-    ∀ (paramTys : List STy) (argExprs : List ValueExpr) {mrArgs : List MrVal}
+    (henv : EnvRel locals mrEnv qEnv) (hmem : MemRel mm km) (paramTys : List STy) :
+    ∀ (argExprs : List ValueExpr) {mrArgs : List MrVal}
       {k : Tup (Arg QVal) (flatTysList paramTys) → Expr QVal Cont rs},
       evalValueList TargetSpec.x64 mrEnv mm argExprs = some mrArgs →
       (mrArgs.length = paramTys.length ∧
         ∀ i (h1 : i < mrArgs.length) (h2 : i < paramTys.length),
           mrArgs[i].hasType paramTys[i].toMrType = true) →
       (∀ argTup, ValsRel paramTys mrArgs (vals argTup) → LeanQbe.T.wp Γ Q X (k argTup) km) →
-      LeanQbe.T.wp Γ Q X (compileArgList frame qEnv paramTys argExprs k) km
-  | [], [], _, _, heval, _, hk => by
-      rw [evalValueList] at heval; cases heval
-      exact hk () trivial
-  | [], _ :: _, _, _, heval, ⟨hlen, _⟩, _ => by
-      rw [evalValueList] at heval
-      cases h1 : evalValue TargetSpec.x64 mrEnv mm _ <;> rw [h1] at heval
-      · cases heval
-      · cases h2 : evalValueList TargetSpec.x64 mrEnv mm _ <;> rw [h2] at heval
-        · cases heval
-        · cases heval; simp at hlen
-  | _ :: _, [], _, _, heval, ⟨hlen, _⟩, _ => by
-      rw [evalValueList] at heval; cases heval; simp at hlen
-  | s :: rest, e :: es, _, k, heval, ⟨hlen, hall⟩, hk => by
-      rw [evalValueList] at heval
-      cases h1 : evalValue TargetSpec.x64 mrEnv mm e with
-      | none => rw [h1] at heval; cases heval
-      | some v =>
-          rw [h1] at heval; dsimp only [Option.bind] at heval
-          cases h2 : evalValueList TargetSpec.x64 mrEnv mm es with
-          | none => rw [h2] at heval; cases heval
-          | some vs =>
-              rw [h2] at heval; cases heval
-              have h0 : v.hasType s.toMrType = true := hall 0 (by simp) (by simp)
-              have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
-                subst heq; cases s <;> cases h0
-              have hsOf : STy.ofMrType s.toMrType = some s := by cases s <;> rfl
-              dsimp only [compileArgList]
-              exact compileValue_wp hframe henv hmem e h1 hnt fun s' sv hv => by
-                have hseq : s' = s := hasType_implies_sty h0 hsOf hv
-                subst hseq
-                simp only [↓reduceDIte]
-                exact compileArgList_wp hframe henv hmem rest es h2
-                  ⟨by simpa using hlen,
-                    fun i h1' h2' => hall (i + 1) (by simpa using h1') (by simpa using h2')⟩
-                  fun tl htl => by
-                    apply hk (tupAppend sv.toTup tl)
-                    dsimp only [ValsRel]
-                    rw [tupAppend_vals, tupSplit_tupAppend]
-                    exact ⟨hv, htl⟩
+      LeanQbe.T.wp Γ Q X (compileArgList frame qEnv paramTys argExprs k) km := by
+  induction paramTys with
+  | nil =>
+      intro argExprs mrArgs k heval ⟨hlen, _⟩ hk
+      cases argExprs with
+      | nil =>
+          rw [evalValueList] at heval; cases heval
+          exact hk () trivial
+      | cons _ _ =>
+          rw [evalValueList] at heval
+          cases h1 : evalValue TargetSpec.x64 mrEnv mm _ <;> rw [h1] at heval
+          · cases heval
+          · cases h2 : evalValueList TargetSpec.x64 mrEnv mm _ <;> rw [h2] at heval
+            · cases heval
+            · cases heval; simp at hlen
+  | cons s rest ih =>
+      intro argExprs mrArgs k heval ⟨hlen, hall⟩ hk
+      cases argExprs with
+      | nil => rw [evalValueList] at heval; cases heval; simp at hlen
+      | cons e es =>
+          rw [evalValueList] at heval
+          cases h1 : evalValue TargetSpec.x64 mrEnv mm e with
+          | none => rw [h1] at heval; cases heval
+          | some v =>
+              rw [h1] at heval; dsimp only [Option.bind] at heval
+              cases h2 : evalValueList TargetSpec.x64 mrEnv mm es with
+              | none => rw [h2] at heval; cases heval
+              | some vs =>
+                  rw [h2] at heval; cases heval
+                  have h0 : v.hasType s.toMrType = true := hall 0 (by simp) (by simp)
+                  have hnt : ∀ xs, v ≠ .tuple xs := fun xs heq => by
+                    subst heq; cases s <;> cases h0
+                  have hsOf : STy.ofMrType s.toMrType = some s := by cases s <;> rfl
+                  dsimp only [compileArgList]
+                  exact compileValue_wp hframe henv hmem e h1 hnt fun s' sv hv => by
+                    dsimp only
+                    have hseq : s' = s := hasType_implies_sty h0 hsOf hv
+                    subst hseq
+                    rw [dite_eq_left rfl]
+                    exact ih es h2
+                      ⟨by simpa using hlen,
+                        fun i h1' h2' => hall (i + 1) (by simpa using h1') (by simpa using h2')⟩
+                      fun tl htl => by
+                        apply hk (tupAppend sv.toTup tl)
+                        dsimp only [ValsRel]
+                        rw [tupAppend_vals, tupSplit_tupAppend]
+                        exact ⟨hv, htl⟩
 
 /-- Contract refinement connecting MiniRust callee environment `calleeEnv` to `LeanQbe.T.Env` `Γ`
 for every signature in `sigs`. -/
@@ -623,8 +681,9 @@ private theorem closed_compileBlocks_get {Γ : Env} {rs : List Ty} {Q : Post rs}
     {locals : List STy} {numBlocks : Nat}
     {sigs : List CompiledSig} {retTy : STy} {hret : retTy.flatTys = rs}
     {retLocal : LocalId} {frame : FrameCtx QVal}
-    {JsAll : Tup Cont (List.replicate numBlocks (flatTysList locals))} :
-    ∀ (blks : List BasicBlock) (Js : Tup Cont (List.replicate blks.length (flatTysList locals))),
+    {JsAll : Tup Cont (List.replicate numBlocks (flatTysList locals))}
+    (blks : List BasicBlock) :
+    ∀ (Js : Tup Cont (List.replicate blks.length (flatTysList locals))),
       Closed Γ Q X (compileBlocks sigs retTy hret retLocal frame JsAll blks) Js →
       ∀ (idx : BbId) (blk : BasicBlock),
         blks[idx]? = some blk →
@@ -634,24 +693,29 @@ private theorem closed_compileBlocks_get {Γ : Env} {rs : List Ty} {Q : Post rs}
             LeanQbe.T.wp Γ Q X
               (compileBlockFrom sigs retTy hret retLocal frame JsAll (SEnv.unpack locals xs)
                 blk.stmts blk.term) km →
-            j xs km
-  | [], (), _, _, _, h => by simp at h
-  | blk0 :: rest, (j0, js), hc, 0, blk, h => by
+            j xs km := by
+  induction blks with
+  | nil => intro _ _ _ _ h; simp at h
+  | cons blk0 rest ih =>
+      intro (j0, js) hc idx blk h
       dsimp only [compileBlocks, Closed] at hc
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-      subst h
-      exact ⟨j0, rfl, hc.1⟩
-  | _ :: rest, (_, js), hc, idx + 1, blk, h => by
-      dsimp only [compileBlocks, Closed] at hc
-      exact closed_compileBlocks_get rest js hc.2 idx blk h
+      cases idx with
+      | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+          subst h
+          exact ⟨j0, rfl, hc.1⟩
+      | succ k => exact ih js hc.2 k blk h
 
-private theorem computeFrameSlotsGo_meta (tgt : TargetSpec) (localTys : List MrType) :
-    ∀ (cursor : Nat) (ids : List LocalId) (slots : List StackSlot) (tot : Nat),
+private theorem computeFrameSlotsGo_meta (tgt : TargetSpec) (localTys : List MrType)
+    (ids : List LocalId) :
+    ∀ (cursor : Nat) (slots : List StackSlot) (tot : Nat),
       computeFrameSlotsGo tgt localTys cursor ids = some (slots, tot) →
       slots.map Prod.fst = ids ∧
-      ∀ s ∈ slots, localTys[s.1]? = some s.2.2
-  | _, [], _, _, h => by cases h; exact ⟨rfl, fun _ hm => nomatch hm⟩
-  | cursor, id :: rest, _, _, h => by
+      ∀ s ∈ slots, localTys[s.1]? = some s.2.2 := by
+  induction ids with
+  | nil => intro _ _ _ h; cases h; exact ⟨rfl, fun _ hm => nomatch hm⟩
+  | cons id rest ih =>
+      intro cursor slots tot h
       unfold computeFrameSlotsGo at h
       cases ht : localTys[id]? with
       | none => rw [ht] at h; cases h
@@ -660,9 +724,9 @@ private theorem computeFrameSlotsGo_meta (tgt : TargetSpec) (localTys : List MrT
           cases hr : computeFrameSlotsGo tgt localTys _ rest with
           | none => rw [hr] at h; cases h
           | some p =>
-              rcases p with ⟨sl, tot⟩
+              rcases p with ⟨sl, tot0⟩
               rw [hr] at h; cases h
-              obtain ⟨hmap, hall⟩ := computeFrameSlotsGo_meta tgt localTys _ rest sl tot hr
+              obtain ⟨hmap, hall⟩ := ih _ sl tot0 hr
               refine ⟨by simp [hmap], fun s hs => ?_⟩
               rcases List.mem_cons.mp hs with rfl | htl
               · exact ht
@@ -739,34 +803,234 @@ private theorem parseFunc_meta {f : MrFunc} {pf : ParsedFunc} (hp : parseFunc f 
                   | none => rw [ha] at hp; cases hp
                   | some at0 =>
                       rw [ha] at hp; dsimp only [Option.bind] at hp
-                      split at hp
-                      · next hcond =>
-                          simp only [Option.some.injEq, ParsedFunc.mk.injEq] at hp
-                          obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hp
-                          unfold computeFrameLayout at hfl
-                          cases hgo :
-                              computeFrameSlotsGo TargetSpec.x64 f.locals 0 f.stackLocals with
-                          | none => rw [hgo] at hfl; cases hfl
-                          | some pair =>
-                              rcases pair with ⟨sl, tot⟩
-                              rw [hgo] at hfl
-                              simp only [Option.map_some, Option.some.injEq] at hfl
-                              subst hfl
-                              obtain ⟨hmap, hall⟩ :=
-                                computeFrameSlotsGo_meta TargetSpec.x64 f.locals 0 f.stackLocals
-                                  sl tot hgo
-                              simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
-                                Bool.not_eq_true'] at hcond
-                              refine ⟨rfl, rfl, ha, ⟨rmty, rfl, hrt⟩, ?_, ?_, ?_⟩
-                              · intro id
-                                rw [lookupStackSlot_mem_iff, hmap]
-                                simp
-                              · intro id off ty hl
-                                exact hall (id, off, ty) (lookupStackSlot_in_slots hl)
-                              · intro id hid hct
-                                have := hcond.2 id hid
-                                rw [hct] at this; cases this
-                      · cases hp
+                      by_cases hcond : (f.start < f.blocks.length &&
+                          LeanQbe.T.listNodup f.stackLocals &&
+                          f.args.all (fun id => !f.stackLocals.contains id)) = true
+                      · rw [ite_eq_left hcond] at hp
+                        simp only [Option.some.injEq, ParsedFunc.mk.injEq] at hp
+                        obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hp
+                        unfold computeFrameLayout at hfl
+                        cases hgo :
+                            computeFrameSlotsGo TargetSpec.x64 f.locals 0 f.stackLocals with
+                        | none => rw [hgo] at hfl; cases hfl
+                        | some pair =>
+                            rcases pair with ⟨sl, tot⟩
+                            rw [hgo] at hfl
+                            simp only [Option.map_some, Option.some.injEq] at hfl
+                            subst hfl
+                            obtain ⟨hmap, hall⟩ :=
+                              computeFrameSlotsGo_meta TargetSpec.x64 f.locals f.stackLocals
+                                0 sl tot hgo
+                            simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+                              Bool.not_eq_true'] at hcond
+                            refine ⟨rfl, rfl, ha, ⟨rmty, rfl, hrt⟩, ?_, ?_, ?_⟩
+                            · intro id
+                              rw [lookupStackSlot_mem_iff, hmap]
+                              simp
+                            · intro id off ty hl
+                              exact hall (id, off, ty) (lookupStackSlot_in_slots hl)
+                            · intro id hid hct
+                              have := hcond.2 id hid
+                              rw [hct] at this; cases this
+                      · rw [ite_eq_right hcond] at hp; cases hp
+
+private theorem compileTerm_wp {sigs : List CompiledSig} {calleeEnv : MrFnEnv}
+    {Γ : Env} {pf : ParsedFunc} {frame : FrameCtx QVal} {numBlocks : Nat}
+    {Js : Tup Cont (List.replicate numBlocks (flatTysList pf.localTys))}
+    {Inv : MrFrameState → Prop}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {Q' : Post pf.retTy.flatTys} {X : XPost}
+    {retMrTy : MrType}
+    (hpLocs : parseLocalTysGo pf.func.stackLocals 0 pf.func.locals = some pf.localTys)
+    (hretMr : pf.func.locals[pf.func.retLocal]? = some retMrTy)
+    (hretSty : STy.ofMrType retMrTy = some pf.retTy)
+    (hslots : ∀ id, pf.func.stackLocals.contains id = true ↔
+      ∃ fp slots off ty, frame = some (fp, slots) ∧ lookupStackSlot slots id = some (off, ty))
+    (hslotTy : ∀ fp slots id off ty, frame = some (fp, slots) →
+      lookupStackSlot slots id = some (off, ty) → pf.func.locals[id]? = some ty)
+    (hcallees : EnvCalleeOk sigs calleeEnv Γ)
+    (hJumpInv : ∀ (target : BbId) (mrLocs' : MrLocalEnv) (mm' : MrMem)
+      (qEnv : SEnv QVal pf.localTys) (km' : Mem 64),
+      Inv ⟨target, 0, mrLocs', mm'⟩ → FrameRel frame mrLocs' →
+      EnvRel pf.localTys mrLocs' qEnv → MemRel mm' km' →
+      LeanQbe.T.wp Γ Q' X (jumpBlock Js target qEnv) km')
+    (hQ : ∀ mv rv mm' km', ValRel pf.retTy mv rv → MemRel mm' km' → Q mv mm' → Q' rv km')
+    (hX : ∀ mm' km', MemRel mm' km' → A mm' → X mrAbortSym [] () km')
+    {st : MrFrameState} {term : Terminator}
+    (hstep : (stepTerm TargetSpec.x64 pf.func st term).wp
+      (fun out =>
+        match out with
+        | .next st' => Inv st'
+        | .call callee args dest nextBb locals mem =>
+            ∃ P E, calleeEnv callee args mem P E ∧
+              (∀ rv mem', P rv mem' →
+                ∃ ty, pf.func.locals[dest]? = some ty ∧ rv.hasType ty = true ∧
+                  Inv ⟨nextBb, 0, setLocal locals dest (.val rv), mem'⟩) ∧
+              (∀ mem', E mem' → A mem')
+        | .returned v mem => Q v mem)
+      (A st.mem))
+    {qEnv : SEnv QVal pf.localTys} {km' : Mem 64}
+    (hfr' : FrameRel frame st.locals)
+    (henv : EnvRel pf.localTys st.locals qEnv)
+    (hmem' : MemRel st.mem km') :
+    LeanQbe.T.wp Γ Q' X
+      (compileTerm sigs pf.retTy rfl pf.func.retLocal frame Js qEnv term) km' := by
+  cases term with
+  | goto target =>
+      exact hJumpInv target st.locals st.mem qEnv km' hstep hfr' henv hmem'
+  | switchInt discr it targets otherwise =>
+      dsimp only [stepTerm] at hstep
+      cases hd : evalValue TargetSpec.x64 st.locals st.mem discr with
+      | none => rw [hd] at hstep; exact False.elim hstep
+      | some dv =>
+          rw [hd] at hstep
+          cases dv with
+          | int it' v =>
+              dsimp only at hstep
+              by_cases heq : it' = it
+              · subst it'
+                rw [dite_eq_left rfl] at hstep
+                dsimp only [MrITree.wp] at hstep
+                dsimp only [compileTerm]
+                exact compileValue_wp hfr' henv hmem' discr hd (fun _ h => by cases h)
+                  fun _ sv hv => by
+                    cases sv with
+                    | int d =>
+                        obtain ⟨rfl, hqv⟩ := hv
+                        dsimp only [SVal.eval, SVal.toTup, vals] at hqv
+                        change LeanQbe.T.wp Γ Q' X
+                          (if h : it = it then
+                            compileSwitchTargets Js qEnv it (h ▸ d) targets otherwise
+                           else .hlt) km'
+                        rw [dite_eq_left rfl]
+                        apply compileSwitchTargets_wp hqv targets otherwise
+                        exact hJumpInv _ st.locals st.mem qEnv km' hstep hfr' henv hmem'
+                    | _ => exact hv.elim
+              · rw [dite_eq_right heq] at hstep; exact False.elim hstep
+          | _ => exact False.elim hstep
+  | call callee argExprs dest nextBb =>
+      dsimp only [stepTerm] at hstep
+      by_cases hdestCond :
+          (dest < st.locals.length && !pf.func.stackLocals.contains dest) = true
+      · rw [ite_eq_left hdestCond] at hstep
+        have hnotStack : ¬ pf.func.stackLocals.contains dest = true := by
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hdestCond
+          rw [hdestCond.2]; simp
+        cases hargsEval : evalValueList TargetSpec.x64 st.locals st.mem argExprs with
+        | none => rw [hargsEval] at hstep; exact False.elim hstep
+        | some mrArgs =>
+            rw [hargsEval] at hstep
+            dsimp only [MrITree.wp] at hstep
+            obtain ⟨P, E, hcall, hP, hE⟩ := hstep
+            obtain ⟨paramTys, calleeRetTy, hlook, hlenA, htyA, hΓ⟩ :=
+              hcallees callee mrArgs st.mem P E hcall
+            dsimp only [compileTerm]
+            rw [hlook]
+            exact compileArgList_wp hfr' henv hmem' paramTys argExprs hargsEval
+              ⟨hlenA, htyA⟩ fun argTup hvalArgs => by
+                refine ⟨
+                  fun rv km'' =>
+                    ∃ mv mm'', ValRel calleeRetTy mv rv ∧ MemRel mm'' km'' ∧ P mv mm'',
+                  fun sym cs _ km'' =>
+                    sym = mrAbortSym ∧ cs = [] ∧ ∃ mm'', MemRel mm'' km'' ∧ E mm'',
+                  hΓ (vals argTup) km' hvalArgs hmem',
+                  fun rv km'' ⟨mv, mm'', hrv, hmem'', hp⟩ => ?_,
+                  fun sym cs _ km'' ⟨hsym, hcs, mm'', hmem'', he⟩ => ?_⟩
+                · obtain ⟨ty, hty, hht, hnext⟩ := hP mv mm'' hp
+                  obtain ⟨sDest, hsDest, hsty⟩ :=
+                    parseLocalTysGo_getElem? pf.func.stackLocals pf.func.locals 0 hpLocs
+                      dest hty (by simpa using hnotStack)
+                  have hsEq : calleeRetTy = sDest := hasType_implies_sty hht hsty hrv
+                  have hlocDest : pf.localTys[dest]? = some calleeRetTy := hsEq ▸ hsDest
+                  have hfrNext : FrameRel frame (setLocal st.locals dest (.val mv)) :=
+                    frameRel_set_nonInMem dest (.val mv)
+                      (fun _ _ h => by cases h)
+                      (fun fp slots off ty' hf hl =>
+                        absurd ((hslots dest).mpr ⟨fp, slots, off, ty', hf, hl⟩) hnotStack) hfr'
+                  exact hJumpInv nextBb (setLocal st.locals dest (.val mv)) mm''
+                    (SEnv.set qEnv dest calleeRetTy (SVal.ofTup calleeRetTy rv)) km''
+                    hnext hfrNext
+                    (envRel_set_val dest henv hlocDest (by rwa [sVal_ofTup_eval]))
+                    hmem''
+                · subst hsym; cases hcs
+                  exact hX mm'' km'' hmem'' (hE mm'' he)
+      · rw [ite_eq_right hdestCond] at hstep; exact False.elim hstep
+  | ret =>
+      dsimp only [stepTerm] at hstep
+      cases hg : getLocal st.locals pf.func.retLocal with
+      | none => rw [hg] at hstep; exact False.elim hstep
+      | some sl =>
+          rw [hg] at hstep
+          cases sl with
+          | dead | uninit => exact False.elim hstep
+          | inMem addr tyMem =>
+              rw [hretMr] at hstep; dsimp only at hstep
+              cases hld : loadMrVal TargetSpec.x64 st.mem tyMem addr with
+              | none => rw [hld] at hstep; exact False.elim hstep
+              | some rv =>
+                  rw [hld] at hstep; dsimp only [MrITree.wp] at hstep
+                  obtain ⟨fp, slots, off, hfr, hlook, haddr⟩ :=
+                    hfr'.1 pf.func.retLocal addr tyMem hg
+                  have htyEq : tyMem = retMrTy :=
+                    Option.some.inj
+                      ((hslotTy fp slots pf.func.retLocal off tyMem hfr hlook).symm.trans hretMr)
+                  subst htyEq; subst hfr
+                  dsimp only [compileTerm]
+                  rw [hlook]; dsimp only; rw [hretSty]; dsimp only
+                  rw [dite_eq_left rfl]
+                  by_cases hoff0 : (off == 0) = true
+                  · rw [ite_eq_left hoff0]
+                    have h0 : off = 0 := beq_iff_eq.mp hoff0
+                    subst h0
+                    have hfp : fp.val = addr := by rw [haddr]; simp
+                    exact emitLoadScalar_wp hmem' hretSty (hfp.symm ▸ hld) fun sv hrel =>
+                      hQ rv sv.eval st.mem km' hrel hmem' hstep
+                  · rw [ite_eq_right hoff0]
+                    exact emitLoadScalar_wp (addr := .var (fp.val + BitVec.ofNat 64 off))
+                      hmem' hretSty (haddr.symm ▸ hld) fun sv hrel =>
+                        hQ rv sv.eval st.mem km' hrel hmem' hstep
+          | val rv =>
+              rw [hretMr] at hstep; dsimp only at hstep
+              by_cases hht : rv.hasType retMrTy = true
+              · rw [ite_eq_left hht] at hstep
+                dsimp only [MrITree.wp] at hstep
+                have hnotStack : ¬ pf.func.stackLocals.contains pf.func.retLocal = true := by
+                  intro hct
+                  obtain ⟨fp, slots, off, ty', hfr, hlook⟩ :=
+                    (hslots pf.func.retLocal).mp hct
+                  exact absurd hg ((hfr'.2 fp slots pf.func.retLocal off ty' hfr hlook).2 rv)
+                obtain ⟨sRet, sv, hqget, hrel⟩ := envRel_get? pf.func.retLocal henv hg
+                obtain ⟨sDecl, _, hsty⟩ :=
+                  parseLocalTysGo_getElem? pf.func.stackLocals pf.func.locals 0 hpLocs
+                    pf.func.retLocal hretMr (by simpa using hnotStack)
+                have hsEq : sRet = pf.retTy :=
+                  (hasType_implies_sty hht hsty hrel).trans
+                    (Option.some.inj (hsty.symm.trans hretSty))
+                subst hsEq
+                cases hfr : frame with
+                | none =>
+                    dsimp only [compileTerm]
+                    rw [hqget]; dsimp only; rw [dite_eq_left rfl]
+                    exact hQ rv sv.eval st.mem km' hrel hmem' hstep
+                | some pair =>
+                    rcases pair with ⟨fp, slots⟩
+                    have hnone : lookupStackSlot slots pf.func.retLocal = none := by
+                      cases hl : lookupStackSlot slots pf.func.retLocal with
+                      | none => rfl
+                      | some entry =>
+                          rcases entry with ⟨off, ty'⟩
+                          exact absurd
+                            ((hslots pf.func.retLocal).mpr ⟨fp, slots, off, ty', hfr, hl⟩)
+                            hnotStack
+                    dsimp only [compileTerm]
+                    rw [hnone]; dsimp only
+                    rw [hqget]; dsimp only; rw [dite_eq_left rfl]
+                    exact hQ rv sv.eval st.mem km' hrel hmem' hstep
+              · rw [ite_eq_right hht] at hstep; exact False.elim hstep
+  | abort =>
+      exact hX st.mem km' hmem' hstep
+  | unreachable =>
+      exact False.elim hstep
 
 private theorem compileParsedBody_sound_core {sigs : List CompiledSig} {calleeEnv : MrFnEnv}
     {Γ : Env} {pf : ParsedFunc} {frame : FrameCtx QVal}
@@ -792,29 +1056,22 @@ private theorem compileParsedBody_sound_core {sigs : List CompiledSig} {calleeEn
   obtain ⟨_, hpLocs, _, ⟨retMrTy, hretMr, hretSty⟩, hslots0, hslotTy0, _⟩ := parseFunc_meta hparse
   have hslots : ∀ id, pf.func.stackLocals.contains id = true ↔
       ∃ fp slots off ty, frame = some (fp, slots) ∧ lookupStackSlot slots id = some (off, ty) := by
-    intro id
-    rw [hslots0 id]
+    intro id; rw [hslots0 id]
     cases frame with
     | none =>
-        dsimp only at hframeShape
-        rw [hframeShape]
-        constructor
-        · intro ⟨_, _, hl⟩; simp [lookupStackSlot] at hl
-        · intro ⟨_, _, _, _, hf, _⟩; cases hf
+        dsimp only at hframeShape; rw [hframeShape]
+        exact ⟨(fun ⟨_, _, hl⟩ => by cases hl), (fun ⟨_, _, _, _, hf, _⟩ => by cases hf)⟩
     | some pair =>
         rcases pair with ⟨fp, slots⟩
         dsimp only at hframeShape; subst hframeShape
-        constructor
-        · intro ⟨off, ty, hl⟩; exact ⟨fp, pf.frameSlots, off, ty, rfl, hl⟩
-        · intro ⟨_, _, off, ty, hf, hl⟩; cases hf; exact ⟨off, ty, hl⟩
+        exact ⟨(fun ⟨off, ty, hl⟩ => ⟨fp, pf.frameSlots, off, ty, rfl, hl⟩),
+               (fun ⟨_, _, off, ty, hf, hl⟩ => by cases hf; exact ⟨off, ty, hl⟩)⟩
   have hslotTy : ∀ fp slots id off ty, frame = some (fp, slots) →
       lookupStackSlot slots id = some (off, ty) → pf.func.locals[id]? = some ty := by
     intro fp slots id off ty hf hl
     rcases frame with _ | ⟨fp0, slots0⟩
     · cases hf
-    · cases hf; dsimp only at hframeShape; subst hframeShape
-      exact hslotTy0 id off ty hl
-  dsimp only [LeanQbe.T.wp]
+    · cases hf; dsimp only at hframeShape; subst hframeShape; exact hslotTy0 id off ty hl
   intro Js hClosed
   let Inv (st : MrFrameState) : Prop :=
     ∃ (blk : BasicBlock),
@@ -838,11 +1095,9 @@ private theorem compileParsedBody_sound_core {sigs : List CompiledSig} {calleeEn
     dsimp only [jumpBlock]
     obtain ⟨j, hj, hcl⟩ := closed_compileBlocks_get pf.func.blocks Js hClosed target tblk htb
     rw [hj]
-    dsimp only [LeanQbe.T.wp]
     apply hcl (vals (SEnv.pack qEnv)) km'
-    have henv2 : EnvRel pf.localTys mrLocs' (SEnv.unpack pf.localTys (vals (SEnv.pack qEnv))) :=
-      envRel_of_pack_eq (sEnv_pack_unpack pf.localTys _).symm henv
-    exact hwpBlk _ km' hfr' henv2 hmem'
+    exact hwpBlk _ km' hfr'
+      (envRel_of_pack_eq (sEnv_pack_unpack pf.localTys _).symm henv) hmem'
   have hInv : Inv ⟨pf.func.start, 0, mrLocs, mm⟩ := by
     apply hse Inv
     intro st hstep
@@ -850,316 +1105,39 @@ private theorem compileParsedBody_sound_core {sigs : List CompiledSig} {calleeEn
     cases hblk : pf.func.blocks[st.bb]? with
     | none => rw [hblk] at hstep; exact False.elim hstep
     | some blk =>
-        rw [hblk] at hstep
-        dsimp only at hstep
+        rw [hblk] at hstep; dsimp only at hstep
         cases hs : blk.stmts[st.stmtIdx]? with
         | some stmt =>
-            rw [hs] at hstep
-            dsimp only at hstep
+            rw [hs] at hstep; dsimp only at hstep
             have hlt : st.stmtIdx < blk.stmts.length := (List.getElem?_eq_some_iff.mp hs).1
-            refine ⟨blk, hblk, Nat.le_of_lt hlt, fun qEnv km' hfr' henv hmem' => ?_⟩
-            have hdrop : blk.stmts.drop st.stmtIdx = stmt :: blk.stmts.drop (st.stmtIdx + 1) := by
-              rw [List.drop_eq_getElem_cons hlt]
-              congr 1
-              exact Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hs)
-            rw [hdrop]
-            dsimp only [compileBlockFrom]
-            cases hst : stepStmt TargetSpec.x64 pf.func.locals st stmt with
-            | ret st' =>
-                rw [hst] at hstep
-                dsimp only [MrITree.bind, MrITree.wp] at hstep
-                have hbb' : st'.bb = st.bb ∧ st'.stmtIdx = st.stmtIdx + 1 := by
-                  cases stmt with
-                  | nop => cases hst; exact ⟨rfl, rfl⟩
-                  | storageLive _ =>
-                      dsimp only [stepStmt] at hst
-                      split at hst <;> (try cases hst) <;> exact ⟨rfl, rfl⟩
-                  | storageDead _ =>
-                      dsimp only [stepStmt] at hst
-                      split at hst <;> (try cases hst) <;> exact ⟨rfl, rfl⟩
-                  | deinit d =>
-                      cases d <;> (try cases hst)
-                      dsimp only [stepStmt] at hst
-                      split at hst <;> (try cases hst) <;> exact ⟨rfl, rfl⟩
-                  | setDiscriminant d tagTy tagVal =>
-                      dsimp only [stepStmt] at hst
-                      cases h1 : evalPlaceAddr TargetSpec.x64 st.locals st.mem d <;>
-                        (rw [h1] at hst; dsimp only at hst)
-                      · cases hst
-                      · cases h2 : storeMrVal TargetSpec.x64 st.mem (.int tagTy) _ _ <;>
-                          (rw [h2] at hst; dsimp only at hst)
-                        · cases hst
-                        · cases hst; exact ⟨rfl, rfl⟩
-                  | assign d rhs =>
-                      dsimp only [stepStmt] at hst
-                      cases h1 : evalValue TargetSpec.x64 st.locals st.mem rhs <;>
-                        (rw [h1] at hst; dsimp only at hst)
-                      · cases hst
-                      · cases d with
-                        | «local» id =>
-                            dsimp only at hst
-                            cases h2 : getLocal st.locals id <;> rw [h2] at hst
-                            · cases hst
-                            · rename_i sl; cases sl <;> try cases hst
-                              · cases h3 : pf.func.locals[id]? <;>
-                                  (rw [h3] at hst; dsimp only at hst)
-                                · cases hst
-                                · split at hst <;> (try cases hst); exact ⟨rfl, rfl⟩
-                              · cases h3 : pf.func.locals[id]? <;>
-                                  (rw [h3] at hst; dsimp only at hst)
-                                · cases hst
-                                · split at hst <;> (try cases hst); exact ⟨rfl, rfl⟩
-                              · cases h3 : pf.func.locals[id]? <;>
-                                  (rw [h3] at hst; dsimp only at hst)
-                                · cases hst
-                                · cases h4 : storeMrVal TargetSpec.x64 st.mem _ _ _ <;>
-                                    (rw [h4] at hst; dsimp only at hst)
-                                  · cases hst
-                                  · cases hst; exact ⟨rfl, rfl⟩
-                        | deref ptrExpr ty =>
-                            dsimp only at hst
-                            cases h2 : evalValue TargetSpec.x64 st.locals st.mem ptrExpr <;>
-                              rw [h2] at hst
-                            · cases hst
-                            · rename_i pv; cases pv <;> try cases hst
-                              dsimp only at hst
-                              cases h3 : storeMrVal TargetSpec.x64 st.mem ty _ _ <;>
-                                (rw [h3] at hst; dsimp only at hst)
-                              · cases hst
-                              · cases hst; exact ⟨rfl, rfl⟩
-                        | field base idx ty =>
-                            dsimp only at hst
-                            cases h2 : evalPlaceAddr TargetSpec.x64 st.locals st.mem
-                                (.field base idx ty) <;> (rw [h2] at hst; dsimp only at hst)
-                            · cases hst
-                            · cases h3 : storeMrVal TargetSpec.x64 st.mem ty _ _ <;>
-                                (rw [h3] at hst; dsimp only at hst)
-                              · cases hst
-                              · cases hst; exact ⟨rfl, rfl⟩
-                        | index base idxExpr elemTy bound =>
-                            dsimp only at hst
-                            cases h2 : evalPlaceAddr TargetSpec.x64 st.locals st.mem
-                                (.index base idxExpr elemTy bound) <;>
-                              (rw [h2] at hst; dsimp only at hst)
-                            · cases hst
-                            · cases h3 : storeMrVal TargetSpec.x64 st.mem elemTy _ _ <;>
-                                (rw [h3] at hst; dsimp only at hst)
-                              · cases hst
-                              · cases hst; exact ⟨rfl, rfl⟩
-                        | downcast base tagTy variant payloadTy =>
-                            dsimp only at hst
-                            cases h2 : evalPlaceAddr TargetSpec.x64 st.locals st.mem
-                                (.downcast base tagTy variant payloadTy) <;>
-                              (rw [h2] at hst; dsimp only at hst)
-                            · cases hst
-                            · cases h3 : storeMrVal TargetSpec.x64 st.mem payloadTy _ _ <;>
-                                (rw [h3] at hst; dsimp only at hst)
-                              · cases hst
-                              · cases hst; exact ⟨rfl, rfl⟩
-                obtain ⟨blk', hblk', _, hwp'⟩ := hstep
-                have hblkEq : blk' = blk := by
-                  rw [hbb'.1, hblk] at hblk'; exact Option.some.inj hblk'.symm
-                subst hblkEq
-                exact compileStmt_wp hpLocs hslots hslotTy hfr' henv hmem' stmt hst
-                  fun qEnv' km'' hfr'' henv' hmem'' =>
-                    hbb'.2 ▸ hwp' qEnv' km'' hfr'' henv' hmem''
-            | tau _ =>
-                cases stmt <;> (try cases hst)
-                all_goals (unfold stepStmt at hst; repeat (first | split at hst | cases hst))
-            | vis e _ =>
-                rw [hst] at hstep
-                cases e with
-                | ub => exact False.elim hstep
-                | abort | demonic _ | angelic _ =>
-                    cases stmt <;> (try cases hst)
-                    all_goals (unfold stepStmt at hst; repeat (first | split at hst | cases hst))
+            rcases stepStmt_trichotomy TargetSpec.x64 pf.func.locals st stmt with
+              hub | ⟨st', hst, hbb'⟩
+            · rw [hub] at hstep; exact False.elim hstep
+            · rw [hst] at hstep
+              dsimp only [MrITree.bind, MrITree.wp] at hstep
+              obtain ⟨blk', hblk', _, hwp'⟩ := hstep
+              have hblkEq : blk' = blk := by
+                rw [hbb'.1, hblk] at hblk'; exact Option.some.inj hblk'.symm
+              subst blk'
+              refine ⟨blk, hblk, Nat.le_of_lt hlt, fun qEnv km' hfr' henv hmem' => ?_⟩
+              have hdrop : blk.stmts.drop st.stmtIdx = stmt :: blk.stmts.drop (st.stmtIdx + 1) := by
+                rw [List.drop_eq_getElem_cons hlt]
+                exact congrArg (· :: _)
+                  (Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hs))
+              rw [hdrop]; dsimp only [compileBlockFrom]
+              exact compileStmt_wp hpLocs hslots hslotTy hfr' henv hmem' stmt hst
+                fun qEnv' km'' hfr'' henv' hmem'' =>
+                  hbb'.2 ▸ hwp' qEnv' km'' hfr'' henv' hmem''
         | none =>
-            rw [hs] at hstep
-            dsimp only at hstep
-            split at hstep
-            · next hlenBeq =>
-                have hlenEq : st.stmtIdx = blk.stmts.length := beq_iff_eq.mp hlenBeq
-                refine ⟨blk, hblk, Nat.le_of_eq hlenEq, fun qEnv km' hfr' henv hmem' => ?_⟩
-                rw [hlenEq, List.drop_length]
-                dsimp only [compileBlockFrom]
-                cases hterm : blk.term with
-                | goto target =>
-                    rw [hterm] at hstep
-                    dsimp only [stepTerm, MrITree.wp] at hstep
-                    exact hJumpInv target st.locals st.mem qEnv km' hstep hfr' henv hmem'
-                | switchInt discr it targets otherwise =>
-                    rw [hterm] at hstep
-                    dsimp only [stepTerm] at hstep
-                    cases hd : evalValue TargetSpec.x64 st.locals st.mem discr with
-                    | none => rw [hd] at hstep; exact False.elim hstep
-                    | some dv =>
-                        rw [hd] at hstep
-                        cases dv <;> try exact False.elim hstep
-                        rename_i it' v
-                        dsimp only at hstep
-                        split at hstep
-                        · next heq =>
-                            subst heq
-                            dsimp only [MrITree.wp] at hstep
-                            dsimp only [compileTerm]
-                            exact compileValue_wp hfr' henv hmem' discr hd (fun _ h => by cases h)
-                              fun s sv hv => by
-                                cases sv <;> try exact hv.elim
-                                obtain ⟨rfl, hqv⟩ := hv
-                                dsimp only [SVal.eval, SVal.toTup, vals] at hqv
-                                simp only [↓reduceDIte]
-                                apply compileSwitchTargets_wp hqv targets otherwise
-                                exact hJumpInv _ st.locals st.mem qEnv km' hstep hfr' henv hmem'
-                        · exact False.elim hstep
-                | call callee argExprs dest nextBb =>
-                    rw [hterm] at hstep
-                    dsimp only [stepTerm] at hstep
-                    split at hstep
-                    · next hdestCond =>
-                        have hnotStack : ¬ pf.func.stackLocals.contains dest = true := by
-                          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hdestCond
-                          rw [hdestCond.2]; simp
-                        cases hargsEval :
-                            evalValueList TargetSpec.x64 st.locals st.mem argExprs with
-                        | none => rw [hargsEval] at hstep; exact False.elim hstep
-                        | some mrArgs =>
-                            rw [hargsEval] at hstep
-                            dsimp only [MrITree.wp] at hstep
-                            obtain ⟨P, E, hcall, hP, hE⟩ := hstep
-                            obtain ⟨paramTys, calleeRetTy, hlook, hlenA, htyA, hΓ⟩ :=
-                              hcallees callee mrArgs st.mem P E hcall
-                            dsimp only [compileTerm]
-                            rw [hlook]
-                            exact compileArgList_wp hfr' henv hmem' paramTys argExprs hargsEval
-                              ⟨hlenA, htyA⟩ fun argTup hvalArgs => by
-                                dsimp only [LeanQbe.T.wp]
-                                refine ⟨
-                                  fun rv km'' =>
-                                    ∃ mv mm'',
-                                      ValRel calleeRetTy mv rv ∧ MemRel mm'' km'' ∧ P mv mm'',
-                                  fun sym cs _ km'' =>
-                                    sym = mrAbortSym ∧ cs = [] ∧ ∃ mm'', MemRel mm'' km'' ∧ E mm'',
-                                  hΓ (vals argTup) km' hvalArgs hmem',
-                                  fun rv km'' ⟨mv, mm'', hrv, hmem'', hp⟩ => ?_,
-                                  fun sym cs ys km'' ⟨hsym, hcs, mm'', hmem'', he⟩ => ?_⟩
-                                · obtain ⟨ty, hty, hht, hnext⟩ := hP mv mm'' hp
-                                  obtain ⟨sDest, hsDest, hsty⟩ :=
-                                    parseLocalTysGo_getElem? hpLocs dest hty
-                                      (by simpa using hnotStack)
-                                  have hsEq : calleeRetTy = sDest :=
-                                    hasType_implies_sty hht hsty hrv
-                                  have hlocDest : pf.localTys[dest]? = some calleeRetTy :=
-                                    hsEq ▸ hsDest
-                                  have hfrNext :
-                                      FrameRel frame (setLocal st.locals dest (.val mv)) :=
-                                    frameRel_set_nonInMem dest (.val mv)
-                                      (fun _ _ h => by cases h)
-                                      (fun fp slots off ty' hf hl =>
-                                        absurd ((hslots dest).mpr ⟨fp, slots, off, ty', hf, hl⟩)
-                                          hnotStack) hfr'
-                                  exact hJumpInv nextBb (setLocal st.locals dest (.val mv)) mm''
-                                    (SEnv.set qEnv dest calleeRetTy
-                                      (SVal.ofTup calleeRetTy rv)) km''
-                                    hnext hfrNext
-                                    (envRel_set_val dest henv hlocDest (by rwa [sVal_ofTup_eval]))
-                                    hmem''
-                                · subst hsym; cases hcs
-                                  exact hX mm'' km'' hmem'' (hE mm'' he)
-                    · exact False.elim hstep
-                | ret =>
-                    rw [hterm] at hstep
-                    dsimp only [stepTerm] at hstep
-                    cases hg : getLocal st.locals pf.func.retLocal with
-                    | none => rw [hg] at hstep; exact False.elim hstep
-                    | some sl =>
-                        rw [hg] at hstep
-                        cases sl with
-                        | dead | uninit => exact False.elim hstep
-                        | inMem addr tyMem =>
-                            rw [hretMr] at hstep; dsimp only at hstep
-                            cases hld : loadMrVal TargetSpec.x64 st.mem tyMem addr with
-                            | none => rw [hld] at hstep; exact False.elim hstep
-                            | some rv =>
-                                rw [hld] at hstep; dsimp only [MrITree.wp] at hstep
-                                obtain ⟨fp, slots, off, hfr, hlook, haddr⟩ :=
-                                  hfr'.1 pf.func.retLocal addr tyMem hg
-                                have htyEq : tyMem = retMrTy :=
-                                  Option.some.inj
-                                    ((hslotTy fp slots pf.func.retLocal off tyMem hfr hlook).symm
-                                      |>.trans hretMr)
-                                subst htyEq; subst hfr
-                                dsimp only [compileTerm]
-                                rw [hlook]; dsimp only; rw [hretSty]
-                                simp only [↓reduceDIte]
-                                split
-                                · next hoff0 =>
-                                    have h0 : off = 0 := beq_iff_eq.mp hoff0
-                                    subst h0
-                                    have hfp : fp.val = addr := by rw [haddr]; simp
-                                    exact emitLoadScalar_wp hmem' hretSty (hfp.symm ▸ hld)
-                                      fun sv hrel => by
-                                        dsimp only [LeanQbe.T.wp]
-                                        exact hQ rv sv.eval st.mem km' hrel hmem' hstep
-                                · simp only [letOp2, LeanQbe.T.wp, LeanQbe.T.Op.wp,
-                                    LeanQbe.T.op2, LeanQbe.T.vals, LeanQbe.T.OpCode.wp,
-                                    LeanQbe.T.lift2]
-                                  exact emitLoadScalar_wp hmem' hretSty (haddr.symm ▸ hld)
-                                    fun sv hrel => by
-                                      dsimp only [LeanQbe.T.wp]
-                                      exact hQ rv sv.eval st.mem km' hrel hmem' hstep
-                        | val rv =>
-                            rw [hretMr] at hstep; dsimp only at hstep
-                            split at hstep
-                            · next hht =>
-                                dsimp only [MrITree.wp] at hstep
-                                have hnotStack :
-                                    ¬ pf.func.stackLocals.contains pf.func.retLocal = true := by
-                                  intro hct
-                                  obtain ⟨fp, slots, off, ty', hfr, hlook⟩ :=
-                                    (hslots pf.func.retLocal).mp hct
-                                  have hne :=
-                                    (hfr'.2 fp slots pf.func.retLocal off ty' hfr hlook).2 rv
-                                  exact absurd hg hne
-                                obtain ⟨sRet, sv, hqget, hrel⟩ :=
-                                  envRel_get? pf.func.retLocal henv hg
-                                obtain ⟨sDecl, hsDecl, hsty⟩ :=
-                                  parseLocalTysGo_getElem? hpLocs pf.func.retLocal hretMr
-                                    (by simpa using hnotStack)
-                                have hsEq1 : sRet = sDecl := hasType_implies_sty hht hsty hrel
-                                have hsEq2 : sDecl = pf.retTy :=
-                                  Option.some.inj (hsty.symm.trans hretSty)
-                                have hsEq : sRet = pf.retTy := hsEq1.trans hsEq2
-                                subst hsEq
-                                cases hfr : frame with
-                                | none =>
-                                    dsimp only [compileTerm]
-                                    rw [hqget]
-                                    simp only [↓reduceDIte, LeanQbe.T.wp]
-                                    exact hQ rv sv.eval st.mem km' hrel hmem' hstep
-                                | some pair =>
-                                    rcases pair with ⟨fp, slots⟩
-                                    have hnone : lookupStackSlot slots pf.func.retLocal = none := by
-                                      cases hl : lookupStackSlot slots pf.func.retLocal with
-                                      | none => rfl
-                                      | some entry =>
-                                          rcases entry with ⟨off, ty'⟩
-                                          exact absurd
-                                            ((hslots pf.func.retLocal).mpr
-                                              ⟨fp, slots, off, ty', hfr, hl⟩)
-                                            hnotStack
-                                    dsimp only [compileTerm]
-                                    rw [hnone, hqget]
-                                    simp only [↓reduceDIte, LeanQbe.T.wp]
-                                    exact hQ rv sv.eval st.mem km' hrel hmem' hstep
-                            · exact False.elim hstep
-                | abort =>
-                    rw [hterm] at hstep
-                    dsimp only [stepTerm, MrITree.abort, MrITree.wp] at hstep
-                    dsimp only [compileTerm, LeanQbe.T.wp]
-                    exact hX st.mem km' hmem' hstep
-                | unreachable =>
-                    rw [hterm] at hstep; exact False.elim hstep
-            · exact False.elim hstep
+            rw [hs] at hstep; dsimp only at hstep
+            by_cases hlenBeq : (st.stmtIdx == blk.stmts.length) = true
+            · rw [ite_eq_left hlenBeq] at hstep
+              have hlenEq : st.stmtIdx = blk.stmts.length := beq_iff_eq.mp hlenBeq
+              refine ⟨blk, hblk, Nat.le_of_eq hlenEq, fun qEnv km' hfr' henv hmem' => ?_⟩
+              rw [hlenEq, List.drop_length]; dsimp only [compileBlockFrom]
+              exact compileTerm_wp hpLocs hretMr hretSty hslots hslotTy hcallees
+                hJumpInv hQ hX hstep hfr' henv hmem'
+            · rw [ite_eq_right hlenBeq] at hstep; exact False.elim hstep
   exact hJumpInv pf.func.start mrLocs mm qEnv0 km hInv hfr0 henv0 hmem
 
 /-- **Frame-Aware Demonic Refinement (`compileParsedBody_sound_frame`, `<= std3`).**
@@ -1188,7 +1166,7 @@ theorem compileParsedBody_sound_frame {sigs : List CompiledSig} {calleeEnv : MrF
     (hX : ∀ mm' km', MemRel mm' km' → A mm' → X mrAbortSym [] () km') :
     LeanQbe.T.Func.wp Γ (compileParsedBody sigs pf) xs km Q' X := by
   unfold LeanQbe.T.Func.wp compileParsedBody
-  simp only [hhas, ↓reduceDIte]
+  rw [dite_eq_left hhas]
   let xs' : Tup QVal (flatTysList pf.argTys ++ [i64]) :=
     cast (by simp [ParsedFunc.qbeArgTys, hhas]) xs
   let split := tupSplit (flatTysList pf.argTys) xs'
@@ -1220,12 +1198,12 @@ theorem compileParsedBody_sound {sigs : List CompiledSig} {calleeEnv : MrFnEnv} 
     (hQ : ∀ mv rv mm' km', ValRel pf.retTy mv rv → MemRel mm' km' → Q mv mm' → Q' rv km')
     (hX : ∀ mm' km', MemRel mm' km' → A mm' → X mrAbortSym [] () km') :
     LeanQbe.T.Func.wp Γ (compileParsedBody sigs pf) xs km Q' X := by
-  have hhas : pf.hasFrame = false := by simp [ParsedFunc.hasFrame, hnoFrame]
+  have hnotHas : ¬ pf.hasFrame = true := by simp [ParsedFunc.hasFrame, hnoFrame]
   unfold LeanQbe.T.Func.wp compileParsedBody
-  simp only [hhas, Bool.false_eq_true, ↓reduceDIte]
+  rw [dite_eq_right hnotHas]
   have hfr0 : FrameRel (none : FrameCtx QVal) (initLocals pf.func args) := by
     have h := frameRel_initFromArgsWithFrame (fp := .imm 0#64) (args := args) hparse
-    simpa [hhas, initLocalsWithFrame, initLocals, hnoFrame] using h
+    simpa [ParsedFunc.hasFrame, initLocalsWithFrame, initLocals, hnoFrame] using h
   exact compileParsedBody_sound_core hparse hnoFrame hcallees hfr0
     (envRel_initFromArgs hparse hnoFrame hargs) hmem hwp hQ hX
 
@@ -1259,7 +1237,7 @@ theorem compileFunc_sound {sigs : List CompiledSig} {calleeEnv : MrFnEnv} {Γ : 
   have hnoFrame : pf.frameSlots = [] := by
     cases hfs : pf.frameSlots with
     | nil => rfl
-    | cons s rest =>
+    | cons s _ =>
         have hct : f.stackLocals.contains s.1 = true :=
           (hslots s.1).mpr ⟨s.2.1, s.2.2, by simp [lookupStackSlot, hfs]⟩
         rw [hnoStack] at hct; cases hct
@@ -1314,13 +1292,16 @@ functions via `MrWp` and stack-frame functions via `MrWpFrame`). -/
             ValsRel pf.argTys args regXs ∧
             MrWp TargetSpec.x64 (mrFuncsEnv pre.reverse) f args mm Q A
 
-private theorem lookupSig_of_nodup :
-    ∀ {sigs : List CompiledSig} (_hnd : (sigs.map Prod.fst).Nodup)
-      {nm : FnName} {ps : List STy} {rt : STy},
-      (nm, ps, rt) ∈ sigs → lookupSig sigs nm = some (ps, rt)
-  | [], _, _, _, _, h => nomatch h
-  | (n0, p0, r0) :: rest, hnd, nm, ps, rt, hmem => by
+private theorem lookupSig_of_nodup {sigs : List CompiledSig}
+    (hnd : (sigs.map Prod.fst).Nodup) :
+    ∀ {nm : FnName} {ps : List STy} {rt : STy},
+      (nm, ps, rt) ∈ sigs → lookupSig sigs nm = some (ps, rt) := by
+  induction sigs with
+  | nil => intro _ _ _ h; nomatch h
+  | cons hd rest ih =>
+      rcases hd with ⟨n0, p0, r0⟩
       rw [List.map_cons, List.nodup_cons] at hnd
+      intro nm ps rt hmem
       rcases List.mem_cons.mp hmem with heq | htail
       · simp only [Prod.mk.injEq] at heq
         rcases heq with ⟨rfl, rfl, rfl⟩
@@ -1328,7 +1309,7 @@ private theorem lookupSig_of_nodup :
       · have hne : n0 ≠ nm := fun e => hnd.1 (e ▸ List.mem_map.mpr ⟨(nm, ps, rt), htail, rfl⟩)
         have hbeq : (n0 == nm) = false := beq_false_of_ne hne
         simp only [lookupSig, List.find?_cons, hbeq]
-        exact lookupSig_of_nodup hnd.2 htail
+        exact ih hnd.2 htail
 
 private theorem parseFunc_func_eq {f : MrFunc} {pf : ParsedFunc} (hp : parseFunc f = some pf) :
     pf.func = f := (parseFunc_meta hp).1
@@ -1339,30 +1320,13 @@ private theorem parseFunc_noStack_noFrame {f : MrFunc} {pf : ParsedFunc}
   obtain ⟨_, _, _, _, hslots, _, _⟩ := parseFunc_meta hp
   cases hfs : pf.frameSlots with
   | nil => rfl
-  | cons s rest =>
+  | cons s _ =>
       have hct : f.stackLocals.contains s.1 = true :=
         (hslots s.1).mpr ⟨s.2.1, s.2.2, by simp [lookupStackSlot, hfs]⟩
       rw [hno] at hct; cases hct
 
-private theorem mrSafeExec_env_mono {calleeEnv₁ calleeEnv₂ : MrFnEnv} {f : MrFunc}
-    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
-    (hsub : ∀ n a m p e, calleeEnv₁ n a m p e → calleeEnv₂ n a m p e) :
-    ∀ st, MrSafeExec TargetSpec.x64 calleeEnv₁ f Q A st →
-      MrSafeExec TargetSpec.x64 calleeEnv₂ f Q A st := by
-  intro st hse Inv hInv
-  apply hse Inv
-  intro st' hstep
-  apply hInv
-  refine MrITree.wp_mono ?_ id hstep
-  intro out hout
-  cases out with
-  | next _ | returned _ _ => exact hout
-  | call c a d nb l m =>
-      obtain ⟨P0, E0, hc, hP0, hE0⟩ := hout
-      exact ⟨P0, E0, hsub c a m P0 E0 hc, hP0, hE0⟩
-
-private theorem mrFuncsEnv_split :
-    ∀ (xs : List MrFunc) {nm : FnName} {args : List MrVal} {mm : MrMem}
+private theorem mrFuncsEnv_split (xs : List MrFunc) :
+    ∀ {nm : FnName} {args : List MrVal} {mm : MrMem}
       {P : MrVal → MrMem → Prop} {E : MrMem → Prop},
       mrFuncsEnv xs nm args mm P E →
       ∃ r1 r2 g,
@@ -1370,17 +1334,21 @@ private theorem mrFuncsEnv_split :
         g.name = nm ∧
         g.stackLocals = [] ∧
         argsMatchFunc g args ∧
-        MrWp TargetSpec.x64 (mrFuncsEnv r2) g args mm P E
-  | [], _, _, _, _, _, h => False.elim h
-  | x :: xs, _, _, _, _, _, h => by
+        MrWp TargetSpec.x64 (mrFuncsEnv r2) g args mm P E := by
+  induction xs with
+  | nil => intro _ _ _ _ _ h; exact False.elim h
+  | cons x xs ih =>
+      intro nm args mm P E h
       dsimp only [mrFuncsEnv] at h
-      split at h
-      · next hcond => exact ⟨[], xs, x, rfl, hcond.1.symm, hcond.2, h.1, h.2⟩
-      · obtain ⟨r1, r2, g, hxs, hnm, hns, hmatch, hwp⟩ := mrFuncsEnv_split xs h
+      by_cases hcond : nm = x.name ∧ x.stackLocals = []
+      · rw [ite_eq_left hcond] at h
+        exact ⟨[], xs, x, rfl, hcond.1.symm, hcond.2, h.1, h.2⟩
+      · rw [ite_eq_right hcond] at h
+        obtain ⟨r1, r2, g, hxs, hnm, hns, hmatch, hwp⟩ := ih h
         exact ⟨x :: r1, r2, g, by rw [hxs]; rfl, hnm, hns, hmatch, hwp⟩
 
-private theorem compileFuncsGo_meta :
-    ∀ (sigs : List CompiledSig) (fs : List MrFunc) (fns : List Fn),
+private theorem compileFuncsGo_meta (fs : List MrFunc) :
+    ∀ (sigs : List CompiledSig) (fns : List Fn),
       compileFuncsGo sigs fs = some fns →
       (fs.map MrFunc.name ++ sigs.map Prod.fst).Nodup →
       fns.map Fn.name = fs.map MrFunc.name ∧
@@ -1394,11 +1362,14 @@ private theorem compileFuncsGo_meta :
           (∀ nm ps rt, (nm, ps, rt) ∈ sigsPre →
             (nm, flatTysList ps, rt.flatTys) ∈ preF.map Fn.sig ∨ (nm, ps, rt) ∈ sigs) ∧
           (∀ g ∈ preM, g.stackLocals = [] →
-            ∃ pg, parseFunc g = some pg ∧ (g.name, pg.argTys, pg.retTy) ∈ sigsPre)
-  | _, [], fns, h, _ => by
+            ∃ pg, parseFunc g = some pg ∧ (g.name, pg.argTys, pg.retTy) ∈ sigsPre) := by
+  induction fs with
+  | nil =>
+      intro _ fns h _
       cases h
       exact ⟨rfl, fun pre _ _ hsp => by cases pre <;> cases hsp⟩
-  | sigs, f :: rest, fns, h, hnd => by
+  | cons f rest ih =>
+      intro sigs fns h hnd
       unfold compileFuncsGo at h
       cases hp : parseFunc f with
       | none => rw [hp] at h; cases h
@@ -1412,9 +1383,9 @@ private theorem compileFuncsGo_meta :
               have hnd' : (rest.map MrFunc.name ++ sigs'.map Prod.fst).Nodup := by
                 rw [List.map_cons, List.cons_append, List.nodup_cons] at hnd
                 dsimp only [sigs']
-                split
-                · exact hnd.2
-                · rw [List.map_cons]
+                by_cases hfr : pf.hasFrame = true
+                · rw [ite_eq_left hfr]; exact hnd.2
+                · rw [ite_eq_right hfr, List.map_cons]
                   exact List.nodup_append.mpr
                     ⟨(List.nodup_append.mp hnd.2).1,
                      List.nodup_cons.mpr ⟨fun hm => hnd.1 (List.mem_append_right _ hm),
@@ -1424,7 +1395,7 @@ private theorem compileFuncsGo_meta :
                        rcases List.mem_cons.mp hy with rfl | hys
                        · exact hnd.1 (List.mem_append_left _ hx)
                        · exact (List.nodup_append.mp hnd.2).2.2 x hx x hys rfl⟩
-              obtain ⟨hnames, hsplit⟩ := compileFuncsGo_meta sigs' rest restFns hr hnd'
+              obtain ⟨hnames, hsplit⟩ := ih sigs' restFns hr hnd'
               have hpfFunc := parseFunc_func_eq hp
               constructor
               · simp [compileParsedFn, hpfFunc, hnames]
@@ -1447,25 +1418,25 @@ private theorem compileFuncsGo_meta :
                       hsigsSub, hpreMem⟩ := hsplit tl fn postF hrestEq
                     have hsubSigs : ∀ x ∈ sigs, x ∈ sigs' := fun x hx => by
                       dsimp only [sigs']
-                      split
-                      · exact hx
-                      · exact List.mem_cons_of_mem _ hx
+                      by_cases hfr : pf.hasFrame = true
+                      · rw [ite_eq_left hfr]; exact hx
+                      · rw [ite_eq_right hfr]; exact List.mem_cons_of_mem _ hx
                     refine ⟨f :: preM, postM, g, pg, sigsPre, by rw [hfsEq]; rfl, hpg, hfnEq,
                       hndPre, fun x hx => hsigsExt x (hsubSigs x hx), ?_, ?_⟩
                     · intro nm ps rt hm
                       rcases hsigsSub nm ps rt hm with htl | hin
                       · exact Or.inl (by simp [List.mem_cons, htl])
                       · dsimp only [sigs'] at hin
-                        split at hin
-                        · exact Or.inr hin
-                        · next hnf =>
-                            rcases List.mem_cons.mp hin with heq | htail
-                            · simp only [Prod.mk.injEq] at heq
-                              rcases heq with ⟨rfl, rfl, rfl⟩
-                              have hqa : pf.qbeArgTys = flatTysList pf.argTys := by
-                                simp [ParsedFunc.qbeArgTys, hnf]
-                              exact Or.inl (by simp [Fn.sig, compileParsedFn, hpfFunc, hqa])
-                            · exact Or.inr htail
+                        by_cases hfr : pf.hasFrame = true
+                        · rw [ite_eq_left hfr] at hin; exact Or.inr hin
+                        · rw [ite_eq_right hfr] at hin
+                          rcases List.mem_cons.mp hin with heq | htail
+                          · simp only [Prod.mk.injEq] at heq
+                            rcases heq with ⟨rfl, rfl, rfl⟩
+                            have hqa : pf.qbeArgTys = flatTysList pf.argTys := by
+                              simp [ParsedFunc.qbeArgTys, hfr]
+                            exact Or.inl (by simp [Fn.sig, compileParsedFn, hpfFunc, hqa])
+                          · exact Or.inr htail
                     · intro g0 hg0 hns0
                       rcases List.mem_cons.mp hg0 with rfl | htl
                       · have hnoFr : pf.frameSlots = [] := parseFunc_noStack_noFrame hp hns0
@@ -1488,32 +1459,23 @@ private theorem nodup_split_unique {α : Type} :
       cases pre2 with
       | nil =>
           rw [List.nil_append] at h1 h2
-          have heq := h1.symm.trans h2
-          cases heq
+          cases h1.symm.trans h2
           exact ⟨rfl, rfl, rfl⟩
       | cons b bs =>
           rw [List.nil_append] at h1
           rw [List.cons_append] at h2
-          have heq := h1.symm.trans h2
-          cases heq
+          cases h1.symm.trans h2
           rw [h1, List.map_cons, List.nodup_cons] at hnd
-          exfalso
-          apply hnd.1
-          rw [hfeq]
-          exact List.mem_map.mpr ⟨a2, by simp, rfl⟩
+          exact False.elim (hnd.1 (hfeq ▸ List.mem_map.mpr ⟨a2, by simp, rfl⟩))
   | cons x xs1 ih =>
       intro post1 pre2 post2 a1 a2 f hnd h1 h2 hfeq
       cases pre2 with
       | nil =>
           rw [List.nil_append] at h2
           rw [List.cons_append] at h1
-          have heq := h2.symm.trans h1
-          cases heq
+          cases h2.symm.trans h1
           rw [h2, List.map_cons, List.nodup_cons] at hnd
-          exfalso
-          apply hnd.1
-          rw [← hfeq]
-          exact List.mem_map.mpr ⟨a1, by simp, rfl⟩
+          exact False.elim (hnd.1 (hfeq.symm ▸ List.mem_map.mpr ⟨a1, by simp, rfl⟩))
       | cons y ys2 =>
           rw [List.cons_append] at h1 h2
           have heq := h1.symm.trans h2
@@ -1523,34 +1485,16 @@ private theorem nodup_split_unique {α : Type} :
           obtain ⟨hp, ha, hpo⟩ := ih hnd.2 rfl htl hfeq
           exact ⟨congrArg (x :: ·) hp, ha, hpo⟩
 
-private theorem valsRel_hasType :
-    ∀ {tys : List STy} {args : List MrVal} {xs : Tup QVal (flatTysList tys)},
-      ValsRel tys args xs →
-      args.length = tys.length ∧
-      ∀ i (h1 : i < args.length) (h2 : i < tys.length),
-        args[i].hasType tys[i].toMrType = true
-  | [], [], (), _ => ⟨rfl, fun _ h1 _ => nomatch h1⟩
-  | [], _ :: _, (), h => h.elim
-  | _ :: _, [], _, h => h.elim
-  | s :: rest, v :: vs, xs, ⟨hv, hvs⟩ => by
-      obtain ⟨hlen, hall⟩ := valsRel_hasType hvs
-      refine ⟨congrArg Nat.succ hlen, fun i h1 h2 => ?_⟩
-      cases i with
-      | zero =>
-          cases s <;> cases v <;> simp only [ValRel, STy.toMrType, MrVal.hasType] at hv ⊢
-          all_goals try exact hv.elim
-          all_goals try rfl
-          obtain ⟨rfl, _⟩ := hv; exact beq_self_eq_true _
-      | succ k => exact hall k (by simpa using h1) (by simpa using h2)
-
-private theorem lookupArgTys_spec {locals : List STy} :
-    ∀ {argIds : List LocalId} {argTys : List STy},
+private theorem lookupArgTys_spec {locals : List STy} (argIds : List LocalId) :
+    ∀ {argTys : List STy},
       lookupArgTys locals argIds = some argTys →
       argTys.length = argIds.length ∧
       ∀ i (h1 : i < argTys.length) (h2 : i < argIds.length),
-        locals[argIds[i]]? = some argTys[i]
-  | [], _, h => by cases h; exact ⟨rfl, fun _ h1 _ => nomatch h1⟩
-  | id :: ids, argTys, h => by
+        locals[argIds[i]]? = some argTys[i] := by
+  induction argIds with
+  | nil => intro _ h; cases h; exact ⟨rfl, fun _ h1 _ => nomatch h1⟩
+  | cons id ids ih =>
+      intro argTys h
       unfold lookupArgTys at h
       cases h1 : locals[id]? with
       | none => rw [h1] at h; cases h
@@ -1560,7 +1504,7 @@ private theorem lookupArgTys_spec {locals : List STy} :
           | none => rw [h2] at h; cases h
           | some rest =>
               rw [h2] at h; cases h
-              obtain ⟨hlen, hall⟩ := lookupArgTys_spec h2
+              obtain ⟨hlen, hall⟩ := ih h2
               refine ⟨congrArg Nat.succ hlen, fun i hi1 hi2 => ?_⟩
               cases i with
               | zero => exact h1
@@ -1569,12 +1513,9 @@ private theorem lookupArgTys_spec {locals : List STy} :
 private theorem sty_ofMrType_toMrType {ty : MrType} {s : STy} (h : STy.ofMrType ty = some s) :
     s.toMrType = ty := by
   cases ty with
-  | int _ => cases h; rfl
-  | bool => cases h; rfl
-  | ptr => cases h; rfl
+  | int _ | bool | ptr => cases h; rfl
   | tuple fs => cases fs with | nil => cases h; rfl | cons _ _ => cases h
-  | array _ _ => cases h
-  | enum _ _ => cases h
+  | array _ _ | enum _ _ => cases h
 
 private theorem argsMatchFunc_to_sty {g : MrFunc} {pg : ParsedFunc} {args : List MrVal}
     (hpg : parseFunc g = some pg) (hmatch : argsMatchFunc g args) :
@@ -1582,13 +1523,14 @@ private theorem argsMatchFunc_to_sty {g : MrFunc} {pg : ParsedFunc} {args : List
     ∀ i (h1 : i < args.length) (h2 : i < pg.argTys.length),
       args[i].hasType pg.argTys[i].toMrType = true := by
   obtain ⟨_, hpLocs, hlook, _, _, _, hargsNoStack⟩ := parseFunc_meta hpg
-  obtain ⟨hlenA, hallA⟩ := lookupArgTys_spec hlook
+  obtain ⟨hlenA, hallA⟩ := lookupArgTys_spec g.args hlook
   refine ⟨hmatch.1.trans hlenA.symm, fun i hi1 hi2 => ?_⟩
   obtain ⟨ty, hty, hht⟩ := hmatch.2 i hi1 (by omega)
   have hnotStack : ¬ g.stackLocals.contains (0 + g.args[i]) = true := by
     rw [Nat.zero_add]
     exact hargsNoStack g.args[i] (List.getElem_mem _)
-  obtain ⟨s, hsLoc, hsOf⟩ := parseLocalTysGo_getElem? hpLocs g.args[i] hty hnotStack
+  obtain ⟨s, hsLoc, hsOf⟩ :=
+    parseLocalTysGo_getElem? g.stackLocals g.locals 0 hpLocs g.args[i] hty hnotStack
   have hsArg := hallA i hi2 (by omega)
   have hsEq : pg.argTys[i] = s := Option.some.inj (hsArg.symm.trans hsLoc)
   rw [hsEq, sty_ofMrType_toMrType hsOf]
@@ -1601,80 +1543,81 @@ theorem compileProgram_sound {p : MrProgram} {M : Module}
     (hcomp : compileProgram p = some M) :
     ModuleOk (mrProgramEnv p) M := by
   unfold compileProgram at hcomp
-  split at hcomp
-  · next hndBool =>
-      simp only [Option.map_eq_some_iff] at hcomp
-      obtain ⟨fns, hgo, rfl⟩ := hcomp
-      have hndNames : (p.funcs.map MrFunc.name).Nodup := LeanQbe.T.listNodup_nodup hndBool
-      obtain ⟨hnamesEq, hsplit⟩ :=
-        compileFuncsGo_meta [] p.funcs fns hgo (by simpa using hndNames)
-      refine ⟨?_, ?_⟩
-      · unfold Module.namesNodup Module.names
-        simp only [List.map_nil, List.append_nil, hnamesEq]
-        exact hndNames
-      · intro preF fn postF hsp
-        obtain ⟨preM, postM, f, pf, sigsPre, hfsEq, hpf, rfl, hndPre, _, hsigsSub, hpreEnv⟩ :=
-          hsplit preF fn postF hsp
-        refine ⟨compileParsedFn_wf sigsPre pf, ?_, ?_⟩
-        · apply compileParsedFn_callsOk pf
-          · intro nm ps rt hm
-            rcases hsigsSub nm ps rt hm with h1 | h2
-            · exact List.mem_append_left _ h1
-            · exact nomatch h2
-          · simp
-        · intro xs km Q' X hΓ
-          obtain ⟨pre1, post1, f1, pf1, hfs1, hnm1, hpf1, ha, hr, args, mm, Q, A,
-            hmem, hQ, hX, hbody⟩ := hΓ
-          have hpfFunc := parseFunc_func_eq hpf
-          have hfnName : (compileParsedFn sigsPre pf).name = f.name := congrArg MrFunc.name hpfFunc
-          rw [hfnName] at hnm1
-          obtain ⟨rfl, rfl, rfl⟩ := nodup_split_unique hndNames hfsEq hfs1 hnm1.symm
-          have hpfEq : pf1 = pf := Option.some.inj (hpf1.symm.trans hpf)
-          subst pf1
-          cases ha; cases hr
-          have hcallees : EnvCalleeOk sigsPre (mrFuncsEnv preM.reverse) (mrProgramEnv p) := by
-            intro nm cargs cmm P E hcall
-            obtain ⟨r1, r2, g, hrevEq, hgnm, hgNoStack, hmatchG, hwpG⟩ :=
-              mrFuncsEnv_split preM.reverse hcall
-            have hpreEq : preM = r2.reverse ++ g :: r1.reverse := by
-              have hr := congrArg List.reverse hrevEq
-              simpa [List.reverse_append, List.reverse_cons] using hr
-            have hgMem : g ∈ preM := hpreEq ▸ by simp
-            obtain ⟨pg, hpg, hmemS⟩ := hpreEnv g hgMem hgNoStack
-            have hpgNoFrame : pg.frameSlots = [] := parseFunc_noStack_noFrame hpg hgNoStack
-            have hpgNoHas : pg.hasFrame = false := by simp [ParsedFunc.hasFrame, hpgNoFrame]
-            have hpgArgTys : pg.qbeArgTys = flatTysList pg.argTys := by
-              simp [ParsedFunc.qbeArgTys, hpgNoHas]
-            obtain ⟨hlenC, htyC⟩ := argsMatchFunc_to_sty hpg hmatchG
-            refine ⟨pg.argTys, pg.retTy, lookupSig_of_nodup hndPre (hgnm ▸ hmemS), hlenC, htyC, ?_⟩
-            intro qArgs ckm hqArgs hcmem
-            refine ⟨r2.reverse, r1.reverse ++ f :: postM, g, pg,
-              by rw [hfsEq, hpreEq, List.append_assoc, List.cons_append],
-              hgnm, hpg, hpgArgTys, rfl, cargs, cmm, P, E, hcmem,
-              fun mv rv mm' km' hr hm hp => ⟨mv, mm', hr, hm, hp⟩,
-              fun mm' km' hm he => ⟨rfl, rfl, mm', hm, he⟩, ?_⟩
-            simp only [hpgNoHas, Bool.false_eq_true, ↓reduceDIte]
-            refine ⟨?_, by simpa using hwpG⟩
-            have heq : (cast (by simp [ParsedFunc.qbeArgTys, hpgNoHas])
-                (hpgArgTys ▸ qArgs : Tup QVal pg.qbeArgTys) :
-                Tup QVal (flatTysList pg.argTys)) = qArgs := by
-              have h1 : ∀ {α β : List Ty} (heq : α = β) (x : Tup QVal β),
-                  (heq ▸ x : Tup QVal α) = cast (congrArg (Tup QVal) heq.symm) x := by
-                intro _ _ heq x; cases heq; rfl
-              rw [h1 hpgArgTys qArgs, cast_cast, cast_eq]
-            simpa [heq] using hqArgs
-          split at hbody
-          · next hhas =>
-              exact compileParsedBody_sound_frame (hpfFunc.symm ▸ hpf) hhas hcallees
-                hbody.1 hmem (hpfFunc.symm ▸ hbody.2) hQ hX
-          · next hnotHas =>
-              have hnoFrame : pf.frameSlots = [] := by
-                cases hfs : pf.frameSlots with
-                | nil => rfl
-                | cons _ _ => simp [ParsedFunc.hasFrame, hfs] at hnotHas
-              exact compileParsedBody_sound (hpfFunc.symm ▸ hpf) hnoFrame hcallees
-                hbody.1 hmem (hpfFunc.symm ▸ hbody.2) hQ hX
-  · cases hcomp
+  by_cases hndBool : LeanQbe.T.listNodup (p.funcs.map MrFunc.name) = true
+  · rw [ite_eq_left hndBool] at hcomp
+    simp only [Option.map_eq_some_iff] at hcomp
+    obtain ⟨fns, hgo, rfl⟩ := hcomp
+    have hndNames : (p.funcs.map MrFunc.name).Nodup := LeanQbe.T.listNodup_nodup hndBool
+    obtain ⟨hnamesEq, hsplit⟩ :=
+      compileFuncsGo_meta p.funcs [] fns hgo (by simpa using hndNames)
+    refine ⟨?_, ?_⟩
+    · unfold Module.namesNodup Module.names
+      simp only [List.map_nil, List.append_nil, hnamesEq]
+      exact hndNames
+    · intro preF fn postF hsp
+      obtain ⟨preM, postM, f, pf, sigsPre, hfsEq, hpf, rfl, hndPre, _, hsigsSub, hpreEnv⟩ :=
+        hsplit preF fn postF hsp
+      refine ⟨compileParsedFn_wf sigsPre pf, ?_, ?_⟩
+      · apply compileParsedFn_callsOk pf
+        · intro nm ps rt hm
+          rcases hsigsSub nm ps rt hm with h1 | h2
+          · exact List.mem_append_left _ h1
+          · exact nomatch h2
+        · exact List.mem_cons_self ..
+      · intro xs km Q' X hΓ
+        obtain ⟨pre1, post1, f1, pf1, hfs1, hnm1, hpf1, ha, hr, args, mm, Q, A,
+          hmem, hQ, hX, hbody⟩ := hΓ
+        have hpfFunc := parseFunc_func_eq hpf
+        have hfnName : (compileParsedFn sigsPre pf).name = f.name := congrArg MrFunc.name hpfFunc
+        rw [hfnName] at hnm1
+        obtain ⟨rfl, rfl, rfl⟩ := nodup_split_unique hndNames hfsEq hfs1 hnm1.symm
+        have hpfEq : pf1 = pf := Option.some.inj (hpf1.symm.trans hpf)
+        subst pf1
+        cases ha; cases hr
+        have hcallees : EnvCalleeOk sigsPre (mrFuncsEnv preM.reverse) (mrProgramEnv p) := by
+          intro nm cargs cmm P E hcall
+          obtain ⟨r1, r2, g, hrevEq, hgnm, hgNoStack, hmatchG, hwpG⟩ :=
+            mrFuncsEnv_split preM.reverse hcall
+          have hpreEq : preM = r2.reverse ++ g :: r1.reverse := by
+            have hr := congrArg List.reverse hrevEq
+            simpa [List.reverse_append, List.reverse_cons] using hr
+          have hgMem : g ∈ preM := hpreEq ▸ by simp
+          obtain ⟨pg, hpg, hmemS⟩ := hpreEnv g hgMem hgNoStack
+          have hpgNoFrame : pg.frameSlots = [] := parseFunc_noStack_noFrame hpg hgNoStack
+          have hpgNoHas : pg.hasFrame = false := by simp [ParsedFunc.hasFrame, hpgNoFrame]
+          have hpgArgTys : pg.qbeArgTys = flatTysList pg.argTys := by
+            simp [ParsedFunc.qbeArgTys, hpgNoHas]
+          obtain ⟨hlenC, htyC⟩ := argsMatchFunc_to_sty hpg hmatchG
+          refine ⟨pg.argTys, pg.retTy, lookupSig_of_nodup hndPre (hgnm ▸ hmemS), hlenC, htyC, ?_⟩
+          intro qArgs ckm hqArgs hcmem
+          refine ⟨r2.reverse, r1.reverse ++ f :: postM, g, pg,
+            by rw [hfsEq, hpreEq, List.append_assoc, List.cons_append],
+            hgnm, hpg, hpgArgTys, rfl, cargs, cmm, P, E, hcmem,
+            fun mv rv mm' km' hr hm hp => ⟨mv, mm', hr, hm, hp⟩,
+            fun mm' km' hm he => ⟨rfl, rfl, mm', hm, he⟩, ?_⟩
+          have hnotHasG : ¬ pg.hasFrame = true := by simp [hpgNoHas]
+          rw [dite_eq_right hnotHasG]
+          refine ⟨?_, by simpa using hwpG⟩
+          have heq : (cast (by simp [ParsedFunc.qbeArgTys, hpgNoHas])
+              (hpgArgTys ▸ qArgs : Tup QVal pg.qbeArgTys) :
+              Tup QVal (flatTysList pg.argTys)) = qArgs := by
+            have h1 : ∀ {α β : List Ty} (heq : α = β) (x : Tup QVal β),
+                (heq ▸ x : Tup QVal α) = cast (congrArg (Tup QVal) heq.symm) x := by
+              intro _ _ heq x; cases heq; rfl
+            rw [h1 hpgArgTys qArgs, cast_cast, cast_eq]
+          simpa [heq] using hqArgs
+        by_cases hhas : pf.hasFrame = true
+        · rw [dite_eq_left hhas] at hbody
+          exact compileParsedBody_sound_frame (hpfFunc.symm ▸ hpf) hhas hcallees
+            hbody.1 hmem (hpfFunc.symm ▸ hbody.2) hQ hX
+        · rw [dite_eq_right hhas] at hbody
+          have hnoFrame : pf.frameSlots = [] := by
+            cases hfs : pf.frameSlots with
+            | nil => rfl
+            | cons _ _ => simp [ParsedFunc.hasFrame, hfs] at hhas
+          exact compileParsedBody_sound (hpfFunc.symm ▸ hpf) hnoFrame hcallees
+            hbody.1 hmem (hpfFunc.symm ▸ hbody.2) hQ hX
+  · rw [ite_eq_right hndBool] at hcomp; cases hcomp
 
 /-! ## 7. Concrete End-to-End Verified MiniRust Examples & Axiom Guard -/
 
@@ -1713,6 +1656,109 @@ private theorem evalPlaceLoad_deref (tgt : TargetSpec) (env : MrLocalEnv) (mem :
       | some (.ptr a) => loadMrVal tgt mem ty a
       | _ => none := by
   rw [evalPlaceLoad]; rfl
+
+private theorem step_assign_reg {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {id : LocalId} {rhs : ValueExpr}
+    {v : MrVal} {sl : MrSlot} {ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hstmt : blk.stmts[stmtIdx]? = some (.assign (.local id) rhs))
+    (heval : evalValue TargetSpec.x64 locs mm rhs = some v)
+    (hslot : getLocal locs id = some sl)
+    (hlive : sl = .uninit ∨ ∃ v0, sl = .val v0)
+    (hty : f.locals[id]? = some ty)
+    (hhas : v.hasType ty = true)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A
+      ⟨bb, stmtIdx + 1, setLocal locs id (.val v), mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  unfold step
+  rw [hblk]; dsimp only
+  rw [hstmt]; dsimp only [stepStmt]
+  rw [heval]; dsimp only
+  rw [hslot, hty]
+  rcases hlive with rfl | ⟨_, rfl⟩ <;>
+    (dsimp only; rw [ite_eq_left hhas]; exact hnext)
+
+private theorem step_term_goto {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {target : BbId}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .goto target)
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨target, 0, locs, mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  unfold step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  exact hnext
+
+private theorem step_term_switchInt {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {discr : ValueExpr} {it : IntType}
+    {targets : List (BitVec it.bits × BbId)} {otherwise : BbId} {v : BitVec it.bits}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .switchInt discr it targets otherwise)
+    (heval : evalValue TargetSpec.x64 locs mm discr = some (.int it v))
+    (hnext : MrSafeExec TargetSpec.x64 calleeEnv f Q A
+      ⟨lookupSwitchTarget v targets otherwise, 0, locs, mm⟩) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  unfold step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  dsimp only [stepTerm]
+  rw [heval]; dsimp only
+  rw [dite_eq_left rfl]
+  exact hnext
+
+private theorem step_term_ret_reg {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem}
+    {blk : BasicBlock} {v : MrVal} {ty : MrType}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .ret)
+    (hslot : getLocal locs f.retLocal = some (.val v))
+    (hty : f.locals[f.retLocal]? = some ty)
+    (hhas : v.hasType ty = true)
+    (hpost : Q v mm) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  unfold step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  dsimp only [stepTerm]
+  rw [hslot, hty]; dsimp only
+  rw [ite_eq_left hhas]
+  exact hpost
+
+private theorem step_term_abort {calleeEnv : MrFnEnv} {f : MrFunc}
+    {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
+    {bb stmtIdx : Nat} {locs : MrLocalEnv} {mm : MrMem} {blk : BasicBlock}
+    (hblk : f.blocks[bb]? = some blk)
+    (hnone : blk.stmts[stmtIdx]? = none)
+    (hlen : (stmtIdx == blk.stmts.length) = true)
+    (hterm : blk.term = .abort)
+    (habort : A mm) :
+    MrSafeExec TargetSpec.x64 calleeEnv f Q A ⟨bb, stmtIdx, locs, mm⟩ := by
+  apply MrSafeExec.step_intro
+  unfold step
+  rw [hblk]; dsimp only
+  rw [hnone]; dsimp only
+  rw [ite_eq_left hlen, hterm]
+  exact habort
 
 /-- Checked `u64` addition in MiniRust (`mr_checked_add(a, b)`):
 - local 0: return value (`u64`)
@@ -1759,33 +1805,25 @@ theorem mrCheckedAdd_mrWp (a b : BitVec 64) (mm : MrMem) :
       (fun rv mm' => mm' = mm ∧ ¬ (a + b).ult a = true ∧ rv = .int .u64 (a + b))
       (fun mm' => mm' = mm ∧ (a + b).ult a = true) := by
   unfold MrWp
-  have hinit : initFrame mrCheckedAdd [.int .u64 a, .int .u64 b] mm =
-      ⟨0, 0, [.uninit, .val (.int .u64 a), .val (.int .u64 b), .uninit], mm⟩ := rfl
-  rw [hinit]
-  apply MrSafeExec.step_intro
-  simp only [step, mrCheckedAdd, stepStmt, List.getElem?_cons_zero]
-  rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_load, evalPlaceLoad_local]
-  simp [getLocal, evalBinOp, MrVal.hasType, MrITree.bind, MrITree.wp, setLocal]
-  apply MrSafeExec.step_intro
-  simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rw [evalValue_cast, evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-    evalValue_load, evalPlaceLoad_local]
-  simp [getLocal, evalBinOp, evalCast, IntType.isSigned, MrVal.hasType, MrITree.bind,
-    MrITree.wp, setLocal]
-  apply MrSafeExec.step_intro
-  simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte]
-  rw [evalValue_load, evalPlaceLoad_local]
-  simp [getLocal, lookupSwitchTarget, MrITree.wp]
-  cases hov : (a + b).ult a with
-  | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply MrSafeExec.step_intro
-      simp [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp]
-  | true =>
-      simp only [↓reduceIte]
-      apply MrSafeExec.step_intro
-      simp [step, stepTerm, MrITree.abort, MrITree.wp]
+  change MrSafeExec TargetSpec.x64 MrFnEnv.empty mrCheckedAdd _ _
+    ⟨0, 0, [.uninit, .val (.int .u64 a), .val (.int .u64 b), .uninit], mm⟩
+  refine step_assign_reg (v := .int .u64 (a + b)) rfl rfl ?_ rfl (Or.inl rfl) rfl rfl ?_
+  · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
+        evalValue_load, evalPlaceLoad_local]
+    rfl
+  · refine step_assign_reg (v := .int .u8 (if (a + b).ult a then 1#8 else 0#8))
+      rfl rfl ?_ rfl (Or.inl rfl) rfl rfl ?_
+    · rw [evalValue_cast, evalValue_binOp, evalValue_load, evalPlaceLoad_local,
+          evalValue_load, evalPlaceLoad_local]
+      rfl
+    · refine step_term_switchInt (v := if (a + b).ult a then 1#8 else 0#8) rfl rfl rfl rfl ?_ ?_
+      · rw [evalValue_load, evalPlaceLoad_local]; rfl
+      · cases hov : (a + b).ult a with
+        | false =>
+            exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
+              ⟨rfl, Bool.false_ne_true, rfl⟩
+        | true =>
+            exact step_term_abort rfl rfl rfl rfl ⟨rfl, rfl⟩
 
 /-- End-to-end verified lowering of `mrCheckedAdd` preserving `MemRel mm km'` (`<= std3`). -/
 theorem mrCheckedAdd_compiled_wp (Γ : Env) (a b : BitVec 64) (mm : MrMem) (km : Mem 64)
@@ -1859,8 +1897,8 @@ theorem mrSumArray_wf : mrSumArrayFn.Wf :=
       loadMrVal TargetSpec.x64 mm (.int .u64) p = some (.int .u64 w) ∧
       arrayInMrMem mm (p + 8#64) ws
 
-private theorem mrSumArray_loop_mrWp (mm : MrMem) :
-    ∀ (words : List (BitVec 64)) (ptr acc : BitVec 64) (elemSlot : MrSlot),
+private theorem mrSumArray_loop_mrWp (mm : MrMem) (words : List (BitVec 64)) :
+    ∀ (ptr acc : BitVec 64) (elemSlot : MrSlot),
       (elemSlot = .uninit ∨ ∃ v, elemSlot = .val v) →
       words.length < 2 ^ 64 →
       arrayInMrMem mm ptr words →
@@ -1868,77 +1906,57 @@ private theorem mrSumArray_loop_mrWp (mm : MrMem) :
         (fun rv mm' => mm' = mm ∧ rv = .int .u64 (acc + sumU64 words))
         (fun _ => False)
         ⟨1, 0, [.val (.int .u64 acc), .val (.ptr ptr),
-          .val (.int .u64 (BitVec.ofNat 64 words.length)), elemSlot], mm⟩
-  | [], ptr, acc, elemSlot, _, _, _ => by
-      apply MrSafeExec.step_intro
-      simp only [step, mrSumArray, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        List.getElem?_nil, List.length, beq_self_eq_true, ↓reduceIte]
-      rw [evalValue_load, evalPlaceLoad_local]
-      simp only [getLocal, List.getElem?_cons_zero, List.getElem?_cons_succ, ↓reduceDIte,
-        lookupSwitchTarget, beq_self_eq_true, ↓reduceIte, MrITree.wp]
-      apply MrSafeExec.step_intro
-      simp only [step, stepTerm, getLocal, MrVal.hasType, MrITree.wp,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil, List.length,
-        beq_self_eq_true, ↓reduceIte]
-      exact ⟨trivial, by simp [sumU64]⟩
-  | w :: ws, ptr, acc, elemSlot, hElem, hlen, ⟨hw, hws⟩ => by
-      have hne : (BitVec.ofNat 64 (ws.length + 1) == 0#64) = false := by
-        apply beq_false_of_ne
+          .val (.int .u64 (BitVec.ofNat 64 words.length)), elemSlot], mm⟩ := by
+  induction words with
+  | nil =>
+      intro ptr acc elemSlot _ _ _
+      refine step_term_switchInt (v := 0#64) rfl rfl rfl rfl ?_ ?_
+      · rw [evalValue_load, evalPlaceLoad_local]; rfl
+      · exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
+          ⟨rfl, by dsimp only [sumU64]; rw [BitVec.add_zero]⟩
+  | cons w ws ih =>
+      intro ptr acc elemSlot hElem hlen ⟨hw, hws⟩
+      have hne : ¬ (BitVec.ofNat 64 (ws.length + 1) == 0#64) = true := by
         intro h0
-        have htn := congrArg BitVec.toNat h0
+        have htn := congrArg BitVec.toNat (beq_iff_eq.mp h0)
         simp only [BitVec.toNat_ofNat] at htn
         rw [Nat.mod_eq_of_lt (by simpa using hlen)] at htn
         omega
-      apply MrSafeExec.step_intro
-      simp only [step, mrSumArray, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        List.getElem?_nil, List.length, beq_self_eq_true, ↓reduceIte]
-      rw [evalValue_load, evalPlaceLoad_local]
-      simp [getLocal, lookupSwitchTarget, hne, MrITree.wp]
-      -- Step 1: `_3 = *_1`
-      apply MrSafeExec.step_intro
-      simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-      rw [evalValue_load, evalPlaceLoad_deref, evalValue_load, evalPlaceLoad_local]
-      cases elemSlot with
-      | dead => rcases hElem with h | ⟨_, h⟩ <;> cases h
-      | inMem _ _ => rcases hElem with h | ⟨_, h⟩ <;> cases h
-      | uninit | val _ =>
-          simp [getLocal, hw, MrVal.hasType, MrITree.bind, MrITree.wp, setLocal]
-          -- Step 2: `_0 = _0 + _3`
-          apply MrSafeExec.step_intro
-          simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-          rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-            evalValue_load, evalPlaceLoad_local]
-          simp only [getLocal, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind,
-            evalBinOp, and_self, ↓reduceDIte, MrVal.hasType, beq_self_eq_true, ↓reduceIte,
-            MrITree.bind, MrITree.wp, setLocal, List.set]
-          -- Step 3: `_1 = ptrAdd(_1, 8)`
-          apply MrSafeExec.step_intro
-          simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-          rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
-          simp only [getLocal, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind,
-            evalBinOp, true_or, ↓reduceDIte, MrVal.hasType, ↓reduceIte,
-            MrITree.bind, MrITree.wp, setLocal, List.set]
-          -- Step 4: `_2 = _2 - 1`
-          apply MrSafeExec.step_intro
-          simp only [step, stepStmt, List.getElem?_cons_zero, List.getElem?_cons_succ]
-          rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
-          simp only [getLocal, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind,
-            evalBinOp, and_self, ↓reduceDIte, MrVal.hasType, beq_self_eq_true, ↓reduceIte,
-            MrITree.bind, MrITree.wp, setLocal, List.set]
-          -- Step 5: `goto bb1`
-          apply MrSafeExec.step_intro
-          simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-            List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte, MrITree.wp]
-          have hsub : BitVec.ofNat 64 (ws.length + 1) - 1#64 = BitVec.ofNat 64 ws.length := by
-            rw [BitVec.ofNat_add]
-            exact BitVec.add_sub_cancel _ _
-          rw [hsub]
-          have hih := mrSumArray_loop_mrWp mm ws (ptr + 8#64) (acc + w) (.val (.int .u64 w))
-            (Or.inr ⟨_, rfl⟩) (by simp at hlen; omega) hws
-          have hsum : acc + w + sumU64 ws = acc + sumU64 (w :: ws) := by
-            simp [sumU64, BitVec.add_assoc]
-          rw [hsum] at hih
-          simpa [mrSumArray] using hih
+      refine step_term_switchInt (v := BitVec.ofNat 64 (ws.length + 1)) rfl rfl rfl rfl ?_ ?_
+      · rw [evalValue_load, evalPlaceLoad_local]; rfl
+      · dsimp only [lookupSwitchTarget]
+        rw [ite_eq_right hne]
+        -- Step 1: `_3 = *_1`
+        refine step_assign_reg (v := .int .u64 w) rfl rfl ?_ rfl hElem rfl rfl ?_
+        · rw [evalValue_load, evalPlaceLoad_deref, evalValue_load, evalPlaceLoad_local]
+          exact hw
+        · -- Step 2: `_0 = _0 + _3`
+          refine step_assign_reg (v := .int .u64 (acc + w))
+            rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+          · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
+                evalValue_load, evalPlaceLoad_local]
+            rfl
+          · -- Step 3: `_1 = ptrAdd(_1, 8)`
+            refine step_assign_reg (v := .ptr (ptr + 8#64))
+              rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+            · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
+              rfl
+            · -- Step 4: `_2 = _2 - 1`
+              refine step_assign_reg (v := .int .u64 (BitVec.ofNat 64 (ws.length + 1) - 1#64))
+                rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+              · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
+                rfl
+              · -- Step 5: `goto bb1`
+                refine step_term_goto rfl rfl rfl rfl ?_
+                dsimp only [setLocal, List.set]
+                have hsub : BitVec.ofNat 64 (ws.length + 1) - 1#64 = BitVec.ofNat 64 ws.length := by
+                  rw [BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
+                rw [hsub]
+                have hih := ih (ptr + 8#64) (acc + w) (.val (.int .u64 w))
+                  (Or.inr ⟨_, rfl⟩) (by simp at hlen; omega) hws
+                have hsum : acc + w + sumU64 ws = acc + sumU64 (w :: ws) := by
+                  dsimp only [sumU64]; rw [BitVec.add_assoc]
+                rwa [hsum] at hih
 
 /-- Source-level MiniRust proof: `mrSumArray(ptr, words.length)` safely sums `words` without UB
 or abort. -/
@@ -1949,20 +1967,15 @@ theorem mrSumArray_mrWp (mm : MrMem) (ptr : BitVec 64) (words : List (BitVec 64)
       (fun rv mm' => mm' = mm ∧ rv = .int .u64 (sumU64 words))
       (fun _ => False) := by
   unfold MrWp
-  have hinit : initFrame mrSumArray [.ptr ptr, .int .u64 (BitVec.ofNat 64 words.length)] mm =
-      ⟨0, 0, [.uninit, .val (.ptr ptr),
-        .val (.int .u64 (BitVec.ofNat 64 words.length)), .uninit], mm⟩ := rfl
-  rw [hinit]
-  apply MrSafeExec.step_intro
-  simp only [step, mrSumArray, stepStmt, List.getElem?_cons_zero]
-  rw [evalValue_constInt]
-  simp only [getLocal, List.getElem?_cons_zero, MrVal.hasType, beq_self_eq_true, ↓reduceIte,
-    MrITree.bind, MrITree.wp, setLocal, List.set]
-  apply MrSafeExec.step_intro
-  simp only [step, stepTerm, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    List.getElem?_nil, List.length, Nat.reduceAdd, beq_self_eq_true, ↓reduceIte, MrITree.wp]
+  change MrSafeExec TargetSpec.x64 MrFnEnv.empty mrSumArray _ _
+    ⟨0, 0, [.uninit, .val (.ptr ptr),
+      .val (.int .u64 (BitVec.ofNat 64 words.length)), .uninit], mm⟩
+  refine step_assign_reg (v := .int .u64 0#64)
+    rfl rfl (evalValue_constInt ..) rfl (Or.inl rfl) rfl rfl ?_
+  refine step_term_goto rfl rfl rfl rfl ?_
   have hloop := mrSumArray_loop_mrWp mm words ptr 0#64 .uninit (Or.inl rfl) hlen harr
-  simpa [mrSumArray, BitVec.zero_add] using hloop
+  rw [BitVec.zero_add] at hloop
+  exact hloop
 
 /-- End-to-end verified lowering of `mrSumArray` to `LeanQbe.T.Func.wp` (`<= std3`). -/
 theorem mrSumArray_compiled_wp (Γ : Env) (mm : MrMem) (km : Mem 64) (ptr : BitVec 64)
