@@ -588,6 +588,7 @@ globs = [
   "LeanQbe.T.FastInterp.Pack64StdKernelIndExt",
   "LeanQbe.T.FastInterp.Pack64SuperChain",
   "LeanQbe.T.FastInterp.Pack64VMStep",
+  "LeanQbe.T.FastInterp.Pack64VMStepSpec",
   "LeanQbe.T.FastInterp.ParallelCompile",
   "LeanQbe.T.FastInterp.ProgClosed",
   "LeanQbe.T.FastInterp.RB64",
