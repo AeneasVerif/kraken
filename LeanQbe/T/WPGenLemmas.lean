@@ -31,6 +31,7 @@ theorem ObsSem.plain_mono : ObsSem.plain.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
@@ -48,6 +49,9 @@ theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem 
     h₁.jump_mono _ _ _ (fun _ hw => h₂.jump_mono _ _ _ (fun _ => h _) hw) hk
   call_mono f _ _ _ h hk :=
     h₁.call_mono f _ _ _ (fun _ hw => h₂.call_mono f _ _ _ (fun _ => h _) hw) hk
+  callTable_mono tbl idx f _ _ _ h hk :=
+    h₁.callTable_mono tbl idx f _ _ _
+      (fun _ hw => h₂.callTable_mono tbl idx f _ _ _ (fun _ => h _) hw) hk
   ret_mono _ _ _ h hk :=
     h₁.ret_mono _ _ _ (fun _ hw => h₂.ret_mono _ _ _ (fun _ => h _) hw) hk
   exit_mono f _ _ _ h hk :=
@@ -61,6 +65,7 @@ theorem ObsSem.plain_frameInv : ObsSem.plain.FrameInv (fun _ => True) where
   jnz_frame _ _ h := h
   jump_frame _ h := h
   call_frame _ _ h := h
+  callTable_frame _ _ _ _ h := h
   ret_frame _ h := h
   exit_frame _ _ h := h
 
@@ -147,9 +152,10 @@ theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
   | callTable tbl hidx hargs _ ih =>
     intro hG hD m w hw
     simp only [wpGen] at hw ⊢
+    rw [← argRel_val hG hidx]
     rcases hw with ⟨f, hf, hcall⟩
-    refine ⟨f, by rwa [← argRel_val hG hidx], ?_⟩
-    refine hS.call_mono f w _ _ (fun w' hbody => ?_) hcall
+    refine ⟨f, hf, ?_⟩
+    refine hS.callTable_mono tbl _ f w _ _ (fun w' hbody => ?_) hcall
     rcases hbody with ⟨P, E, hsp, hk, hex⟩
     refine ⟨P, E, hΓ f _ _ _ m w' P E ?_, ?_, ?_⟩
     · rwa [← trel_vals hG hargs]
@@ -526,9 +532,11 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
   | callTable tbl hidx hargs _ ih =>
     intro hG hD m w hwR hw
     simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
+    rw [← argRel_val hG hidx]
     rcases hw with ⟨f, hf, P, E, hcall, hk, hex⟩
-    refine ⟨f, by rwa [← argRel_val hG hidx], ?_⟩
-    refine hF.mono.call_mono f w _ _ (fun w' hw' => ?_) (hF.call_frame f w hwR)
+    refine ⟨f, hf, ?_⟩
+    refine hF.mono.callTable_mono tbl _ f w _ _ (fun w' hw' => ?_)
+      (hF.callTable_frame tbl _ f w hwR)
     refine ⟨fun r m'' wr => R wr ∧ P r m'', fun g cs xs m'' wr => R wr ∧ E g cs xs m'',
       ⟨hw', P, E, ?_, fun _ _ _ hr hp => ⟨hr, hp⟩, fun _ _ _ _ _ hr he => ⟨hr, he⟩⟩, ?_, ?_⟩
     · rwa [← trel_vals hG hargs]

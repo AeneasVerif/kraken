@@ -43,6 +43,32 @@ theorem compileModule_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
   rw [hfs]
   exact compileModule_of_compileModuleFlat I lt raBytes ext exits nX ffs hs code bounds h
 
+/-- Per-chunk table-aware flat-to-PHOAS bridge (`compileModuleFlatTablesAux →
+compileModuleTablesAux`). -/
+theorem compileModuleTablesAux_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {ext : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {tables : List CallTable} {fs : List Fn} {ffs : List TFlatFn} {hs : List I.Hints}
+    {code : List I.Directive} {bounds : List (Sym × Nat)}
+    (hfs : fs = ffs.map TFlatFn.toFn)
+    (h : compileModuleFlatTablesAux I lt raBytes ext exits nX tables ffs hs =
+      .ok (code, bounds)) :
+    compileModuleTablesAux I lt raBytes ext exits nX tables fs hs = .ok (code, bounds) := by
+  rw [hfs]
+  exact compileModuleTablesAux_of_compileModuleFlatTablesAux I lt raBytes ext exits nX tables
+    ffs hs code bounds h
+
+/-- Whole-module table-aware flat-to-PHOAS bridge (`compileModuleFlatTables →
+compileModuleTables`). -/
+theorem compileModuleTables_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {ext : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {tables : List CallTable} {fs : List Fn} {ffs : List TFlatFn} {hs : List I.Hints}
+    {code : List I.Directive} {bounds : List (Sym × Nat)}
+    (hfs : fs = ffs.map TFlatFn.toFn)
+    (h : compileModuleFlatTables I lt raBytes ext exits nX tables ffs hs = .ok (code, bounds)) :
+    compileModuleTables I lt raBytes ext exits nX tables fs hs = .ok (code, bounds) := by
+  rw [hfs]
+  exact compileModuleFlatTables_eq I lt raBytes ext exits nX tables ffs hs code bounds h
+
 /-! ## 2. Sub-Staged `earlyOptFlat`, `pathCondOptFlatWith`, & `condThreadPassFlat` Primitives -/
 
 /-- Zero-peel configuration used by `earlyOptFlat` (`peelBudget := 24`). -/

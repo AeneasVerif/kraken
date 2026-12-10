@@ -64,6 +64,7 @@ def ObsSem.ctDefault (prof : DoitProfile := .portable) : ObsSem LeakTrace where
   onJnz b tr k := k (tr ++ [.branch b])
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
+  onCallTable tbl idx f tr k := k (tr ++ [.callTable tbl.name idx, .call f])
   onRet tr k := k (tr ++ [.retFn])
   onExit f tr k := k (tr ++ [.exitFn f])
   onHlt _ := False
@@ -236,6 +237,7 @@ theorem ObsSem.ctDefault_mono (prof : DoitProfile) : (ObsSem.ctDefault prof).Mon
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
@@ -248,6 +250,7 @@ theorem ObsSem.ctDefault_frameInv_true (prof : DoitProfile) :
   jnz_frame _ _ _ := trivial
   jump_frame _ _ := trivial
   call_frame _ _ _ := trivial
+  callTable_frame _ _ _ _ _ := trivial
   ret_frame _ _ := trivial
   exit_frame _ _ _ := trivial
 
@@ -504,7 +507,7 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
         exact (ih r r (hG.append r) hD m' tr'').mpr (hk₂ r m' tr'' hp)
       · rintro g cs ys m' _ ⟨tr'', rfl, he⟩
         exact hex₂ g cs ys m' tr'' he
-  | callTable tbl hidx hargs _ ih =>
+  | @callTable _ _ tbl _ _ idx₁ _ _ _ _ _ hidx hargs _ ih =>
     intro hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
@@ -514,7 +517,7 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
     · rintro ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩
       refine ⟨fun r m' tr'' => P₁ r m' (tr₀ ++ tr''),
         fun g cs ys m' tr'' => E₁ g cs ys m' (tr₀ ++ tr''),
-        (hΓ f _ _ _ m tr₀ (tr ++ [.call f]) P₁ E₁).mp hsp₁,
+        (hΓ f _ _ _ m tr₀ (tr ++ [.callTable tbl.name idx₁.val, .call f]) P₁ E₁).mp hsp₁,
         fun r m' tr'' hp => (ih r r (hG.append r) hD m' tr'').mp (hk₁ r m' _ hp),
         fun g cs ys m' tr'' he => hex₁ g cs ys m' _ he⟩
     · rintro ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩
@@ -530,7 +533,8 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
         exact propext ⟨fun ⟨_, heq, he⟩ => List.append_cancel_left heq ▸ he,
           fun he => ⟨tr'', rfl, he⟩⟩
       refine ⟨P₁, E₁,
-        (hΓ f _ _ _ m tr₀ (tr ++ [.call f]) P₁ E₁).mpr (by rwa [hP_eq, hE_eq]),
+        (hΓ f _ _ _ m tr₀ (tr ++ [.callTable tbl.name idx₁.val, .call f]) P₁ E₁).mpr
+          (by rwa [hP_eq, hE_eq]),
         ?_, ?_⟩
       · rintro r m' _ ⟨tr'', rfl, hp⟩
         exact (ih r r (hG.append r) hD m' tr'').mpr (hk₂ r m' tr'' hp)
@@ -721,7 +725,7 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     intro hG hD m tr hbal ⟨f, hf, P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
-    let tr_c := tr ++ [.call f]
+    let tr_c := tr ++ [.callTable tbl.name idx₁.val, .call f]
     have hsp₀ : Γ.call f as bs (vals args₁) m []
         (fun r m' Δ => P r m' (tr_c ++ Δ))
         (fun g cs ys m' Δ => E g cs ys m' (tr_c ++ Δ)) :=
@@ -747,12 +751,16 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     refine ⟨f, hf, P', E', hsp', ?_, ?_⟩
     · rintro r m' _ ⟨Δ, rfl, hret, hp⟩
       have hbal' : IsBalanced (tr_c ++ Δ) := by
-        simpa [tr_c, List.append_assoc] using hbal.append (IsBalanced.call_ret f hret)
+        simpa [tr_c, List.append_assoc] using
+          (hbal.append (rfl : IsBalanced [.callTable tbl.name idx₁.val])).append
+            (IsBalanced.call_ret f hret)
       exact ih r r (hG.append r) hD m' _ hbal' (hk r m' _ hp)
     · rintro g cs ys m' _ ⟨Δ, rfl, hexit, he⟩
       have hex' : IsExitTrace (tr_c ++ Δ) := by
         simpa [tr_c, List.append_assoc] using
-          IsExitTrace.append_of_balanced hbal (IsExitTrace.call_exit f hexit)
+          IsExitTrace.append_of_balanced
+            (hbal.append (rfl : IsBalanced [.callTable tbl.name idx₁.val]))
+            (IsExitTrace.call_exit f hexit)
       exact ⟨hex', hex g cs ys m' _ he⟩
   | jnz hc _ _ iht ihe =>
     intro hG hD m tr hbal hw

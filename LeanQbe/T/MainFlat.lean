@@ -434,4 +434,205 @@ def compileModuleFlat (I : Isa) (lt : LegalTarget) (raBytes : Nat)
         .error s!"{f.name}: unsupported source op for target"
   | _, _ => .error "compileModuleFlat: fn/hints length mismatch"
 
+/-! ## 4. Table-Aware (`*Tables`) First-Order `TFlat` Driver Siblings (`IC-4a`) -/
+
+/-- Direct table-aware target-support check on a `TFlatFn`, matching
+`f.toFn.body.supportsSourceTables lt`. -/
+def TFlatFn.supportsSourceTables (lt : LegalTarget) (f : TFlatFn) : Bool :=
+  lt.valid && f.as.all lt.supportsTy && f.rs.all lt.supportsTy && f.body.supportsSourceTables lt
+
+mutual
+/-- Direct `TFlat` mirror of `Expr.tablesAux`, collecting deduplicated `CallTable`s reachable
+during `Rega.lowerFlatExpr` traversal (pruning the dead arm of `.jnz (.imm b)`). -/
+def TFlat.tablesAux {rs : List Ty} : TFlat rs → List CallTable → List CallTable
+  | .let_ _ k, acc => k.tablesAux acc
+  | .load _ _ k, acc => k.tablesAux acc
+  | .store _ _ k, acc => k.tablesAux acc
+  | .call _ _ _ k, acc => k.tablesAux acc
+  | .callTable tbl _ _ _ k, acc => k.tablesAux (addCallTable tbl acc)
+  | .jnz (.imm b) t e, acc =>
+    if b then t.tablesAux acc else e.tablesAux acc
+  | .jnz (.var _) t e, acc =>
+    t.tablesAux (e.tablesAux acc)
+  | .jump _ _, acc | .ret _, acc | .exit _ _, acc | .hlt, acc => acc
+  | .group bodies k, acc =>
+    bodies.tablesAux (k.tablesAux acc)
+
+/-- Block-list companion of `TFlat.tablesAux`. -/
+def TBlocks.tablesAux {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → List CallTable → List CallTable
+  | _, .nil, acc => acc
+  | _, .cons b bs, acc => bs.tablesAux (b.tablesAux acc)
+end
+
+/-- Extract deduplicated `CallTable`s directly from a `TFlat` body. -/
+def TFlat.tables {rs : List Ty} (tf : TFlat rs) : List CallTable :=
+  (tf.tablesAux []).reverse
+
+/-- Config- and plan-parameterized table-aware post-`earlyOpt` first-order mid-end mirror of
+`Fn.midStageWithCfgTables cfg lt p12? p34?`. -/
+def midStageFlatCoreTables (cfg : OptConfig) (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (ef : TFlatFn) : TFlatFn :=
+  let as' := lt.legalSig ef.as
+  let rs' := lt.legalSig ef.rs
+  let tf0 := legalFlatTables lt (as := ef.as) ef.body
+  ⟨ef.name, as', rs',
+    if !cfg.enableLate then tf0
+    else
+      let tf1a := OptFlatValue.canonFlat as' (OptFlatValue.foldFlat as' tf0)
+      let tf1b := if cfg.divConst then OptFlatMem.divConstFlat as' tf1a else tf1a
+      let tf1 := OptFlatValue.copyFlat as' tf1b
+      let tf2a := if cfg.memLoad then OptFlatMem.memLoadFlat as' tf1 else tf1
+      let tf2g := if cfg.loadGather then OptFlatLoadGather.loadGatherFlat as' tf2a else tf2a
+      let tf2b := if cfg.gvn then OptFlatValue.gvnFlat as' tf2g else tf2g
+      let tf2c := if cfg.assumeBits then OptFlatMem.assumeBitsFlat as' tf2b else tf2b
+      let tf2 := OptFlatValue.foldFlat as' tf2c
+      let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2
+      let tf3b := if cfg.simplifyGroup then simplifyGroupFastFlat as' tf3a else tf3a
+      let tf3c := if cfg.assumeElim then assumeElimFlat tf3b else tf3b
+      let tf3d := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3c else tf3c
+      let tf3e := OptFlatValue.foldFlat as' tf3d
+      let tf3ec :=
+        if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3e) then
+          TFlat.copyWidenWith { useVec16 := lt.keepsPacked v4i32 } tf3e
+        else tf3e
+      let tf3f := if cfg.addrRange then addrRangeOptFlatWith lt.foldAddrDisp as' tf3ec else tf3ec
+      let tf3 := if cfg.gvn then OptFlatValue.gvnFlat as' tf3f else tf3f
+      let tf4a :=
+        if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf3) then licmFlat as' tf3 else tf3
+      let tf4b := dcePFlatCfg cfg as' tf4a
+      let tf4 :=
+        if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops tf4b) then
+          loopRotateFlat as' tf4b
+        else tf4b
+      let tf5a := if cfg.condThread then condThreadLateOptFlatWith p12? as' tf4 else tf4
+      let tf5b := OptFlatValue.foldFlat as' tf5a
+      let tf5c := dcePFlatCfg cfg as' tf5b
+      let tf5d :=
+        if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup tf5c) then
+          tailDupFlat as' tf5c
+        else tf5c
+      let tf5e := lateTailCleanFlatWithCfg cfg p34? as' tf5d
+      if cfg.mergeRets then mergeRetsFlat tf5e else tf5e⟩
+
+/-- First-order mirror of `Fn.midFromEarlyWithCfgTables cfg lt crossData ef`. -/
+def midStageFlatWithCfgTables (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat)
+    (ef : TFlatFn) : TFlatFn :=
+  if !cfg.enableLate || crossData.isEmpty then
+    midStageFlatCoreTables cfg lt none none ef
+  else
+    match CondThreadOpt.decodeCrossPlans crossData with
+    | none => midStageFlatCoreTables cfg lt none none ef
+    | some (p1, p2, p34?) => midStageFlatCoreTables cfg lt (some (p1, p2)) p34? ef
+
+/-- First-order mirror of `Fn.midFromEarlyTables`. -/
+def midStageFlatTables (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
+  midStageFlatCoreTables {} lt none none ef
+
+/-- First-order mirror of `Fn.midFromEarlyWithTables`. -/
+def midStageFlatWithTables (lt : LegalTarget) (crossData : List Nat) (ef : TFlatFn) : TFlatFn :=
+  midStageFlatWithCfgTables {} lt crossData ef
+
+/-- Run `Rega.lowerFlatFnTables` followed by `I.postPair`. -/
+def lowerFlatFnPostTables (I : Isa) (h : I.Hints) (ext : Rega.Ext) (mf : TFlatFn)
+    (tables : List CallTable) : Except String (List I.Directive) :=
+  match Rega.lowerFlatFnTables I h ext mf tables with
+  | .ok c => .ok (I.postPair c)
+  | .error e => .error e
+
+/-- Config-parameterized single-function table-aware flat compilation. -/
+def compileFlatFnWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (h : I.Hints)
+    (f : TFlatFn) : Except String (List I.Directive) :=
+  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let mf := midStageFlatWithCfgTables cfg lt h.crossData (earlyOptFlatWith cfg f)
+    lowerFlatFnPostTables I h (TFlat.ext mf.body) mf (TFlat.tables mf.body)
+
+/-- Table-aware single-function `TFlatFn` compilation matching `compileFnTables`. -/
+def compileFlatFnTables (I : Isa) (lt : LegalTarget) (h : I.Hints) (f : TFlatFn) :
+    Except String (List I.Directive) :=
+  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let mf := midStageFlatTables lt (earlyOptFlat f)
+    lowerFlatFnPostTables I h (TFlat.ext mf.body) mf (TFlat.tables mf.body)
+
+/-- Per-chunk first-order mirror of `compileModuleWithCfgTablesAux` over `List TFlatFn`. -/
+def compileModuleFlatWithCfgTablesAux (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (raBytes : Nat) (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) :
+    List TFlatFn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+    else
+      let ef := earlyOptFlatWith cfg f
+      if ef.supportsSourceTables lt then
+        let mf := midStageFlatWithCfgTables cfg lt h.crossData ef
+        let ext := TFlat.ext mf.body
+        let ftbls := TFlat.tables mf.body
+        if checkTablesIn ftbls tables then
+          match Rega.lowerFlatFnTables I h ext mf ftbls,
+                checkAndBoundExtTables I raBytes exits nX extCallees h ext ftbls with
+          | .ok c, some b =>
+            match compileModuleFlatWithCfgTablesAux cfg I lt raBytes
+                (((mf.name, mf.as, mf.rs), b) :: extCallees) exits nX tables fs hs with
+            | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+            | .error e => .error e
+          | .error e, _ => .error s!"{f.name}: {e}"
+          | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+        else
+          .error s!"{f.name}: undeclared call table"
+      else
+        .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleFlatWithCfgTables: fn/hints length mismatch"
+
+/-- Config-parameterized first-order mirror of `compileModuleWithCfgTables`. -/
+def compileModuleFlatWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) (fs : List TFlatFn) (hs : List I.Hints) :
+    Except String (List I.Directive × List (Sym × Nat)) :=
+  match compileModuleFlatWithCfgTablesAux cfg I lt raBytes extCallees exits nX tables fs hs with
+  | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
+  | .error e => .error e
+
+/-- Per-chunk first-order mirror of `compileModuleTablesAux` over `List TFlatFn`. -/
+def compileModuleFlatTablesAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) :
+    List TFlatFn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+    else
+      let ef := earlyOptFlat f
+      if ef.supportsSourceTables lt then
+        let mf := midStageFlatWithTables lt h.crossData ef
+        let ext := TFlat.ext mf.body
+        let ftbls := TFlat.tables mf.body
+        if checkTablesIn ftbls tables then
+          match Rega.lowerFlatFnTables I h ext mf ftbls,
+                checkAndBoundExtTables I raBytes exits nX extCallees h ext ftbls with
+          | .ok c, some b =>
+            match compileModuleFlatTablesAux I lt raBytes
+                (((mf.name, mf.as, mf.rs), b) :: extCallees) exits nX tables fs hs with
+            | .ok (cs, bs) => .ok (I.postPair c ++ cs, (f.name, b) :: bs)
+            | .error e => .error e
+          | .error e, _ => .error s!"{f.name}: {e}"
+          | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+        else
+          .error s!"{f.name}: undeclared call table"
+      else
+        .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleFlatTables: fn/hints length mismatch"
+
+/-- First-order mirror of `compileModuleTables` over `List TFlatFn`. -/
+def compileModuleFlatTables (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) (fs : List TFlatFn) (hs : List I.Hints) :
+    Except String (List I.Directive × List (Sym × Nat)) :=
+  match compileModuleFlatTablesAux I lt raBytes extCallees exits nX tables fs hs with
+  | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
+  | .error e => .error e
+
 end LeanQbe.T

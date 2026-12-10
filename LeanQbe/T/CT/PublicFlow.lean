@@ -722,18 +722,18 @@ inductive TraceRecon (prof : DoitProfile) {rs : List Ty} :
       splitAtMatchingRet 0 afterCall = none →
       TraceRecon prof pubEnv blkPub (.call f bs args k) plan pv benv
         (.call f :: afterCall) ⟨[], []⟩
-  | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
-      {k plan pv benv afterCall Δ_cal Δ_k out} :
+  | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {idxVal : BitVec 32}
+      {args : Tup (Arg K) as} {k plan pv benv afterCall Δ_cal Δ_k out} :
       splitAtMatchingRet 0 afterCall = some (Δ_cal, Δ_k) →
       TraceRecon prof (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
         (pushNonePubVals bs pv) benv Δ_k out →
       TraceRecon prof pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
-        (.call f :: afterCall) out
-  | callTableExit {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {args : Tup (Arg K) as}
-      {k plan pv benv afterCall} :
+        (.callTable tbl.name idxVal :: .call f :: afterCall) out
+  | callTableExit {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {idxVal : BitVec 32}
+      {args : Tup (Arg K) as} {k plan pv benv afterCall} :
       splitAtMatchingRet 0 afterCall = none →
       TraceRecon prof pubEnv blkPub (.callTable tbl bs idx args k) plan pv benv
-        (.call f :: afterCall) ⟨[], []⟩
+        (.callTable tbl.name idxVal :: .call f :: afterCall) ⟨[], []⟩
   | jnzTrue {pubEnv blkPub} {c : Arg K .bool} {t e : TFlat rs} {plan : PubPlan}
       {pv : PubValEnv} {benv} {rest : LeakTrace} {out : ReconOut} :
       TraceRecon prof (markArgPublic pubEnv c) blkPub t plan.branchT
@@ -2104,32 +2104,31 @@ private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
   | .callTable tbl (as := as_cal) bs idx args k, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm,
       benv, ls₁, ls₂, hls, m, tr_src, hQ, hX, hw => by
     dsimp only [denote] at hw ⊢
-    cases hdi : denoteArg vs idx with
-    | none => rw [hdi] at hw; exact False.elim hw
-    | some idx' =>
-      cases hda : denoteArgs vs args with
-      | none => rw [hdi, hda] at hw; exact False.elim hw
-      | some args' =>
-        rw [hdi, hda] at hw; dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
+    rcases hdi : denoteArg vs idx with _ | idx'
+    · rw [hdi] at hw; exact False.elim hw
+    · rcases hda : denoteArgs vs args with _ | args'
+      · rw [hdi, hda] at hw; exact False.elim hw
+      · rw [hdi, hda] at hw; dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
         rcases hw with ⟨f, hf, P, E, hsp, hk, hex⟩
-        obtain ⟨P', E', hsp', hP', hE'⟩ := ctWf_call_balanced_post hΓ f (vals args') m tr_src hsp
-        refine ⟨f, hf, P', E', hsp', fun r_cal m₁ w hp' => ?_, fun g cs ys m₁ w he' => ?_⟩
+        let tr_p := tr_src ++ [.callTable tbl.name idx'.val]
+        obtain ⟨P', E', hsp', hP', hE'⟩ := ctWf_call_balanced_post hΓ f (vals args') m tr_p
+          (by simpa [tr_p, List.append_assoc] using hsp)
+        refine ⟨f, hf, P', E', by simpa [tr_p, List.append_assoc] using hsp',
+          fun r_cal m₁ w hp' => ?_, fun g cs ys m₁ w he' => ?_⟩
         · obtain ⟨Δ_cal, rfl, hretCal, hp⟩ := hP' r_cal m₁ w hp'
-          refine wpCt_traceRecon_of_denote prof hΓ retMask Q₀ Q_goal X₀ X_goal
-            k plan.seqK (pushRepeatedBool bs false pubEnv) blkPub hchk hopt
-            (pushTup r_cal vs) (pushNonePubVals bs pv) (hm.pushNone bs r_cal)
-            benv ls₁ ls₂ hls m₁ ((tr_src ++ [.call f]) ++ Δ_cal) ?_ ?_ (hk r_cal m₁ _ hp)
+          refine wpCt_traceRecon_of_denote prof hΓ retMask Q₀ Q_goal X₀ X_goal k plan.seqK
+            (pushRepeatedBool bs false pubEnv) blkPub hchk hopt (pushTup r_cal vs)
+            (pushNonePubVals bs pv) (hm.pushNone bs r_cal) benv ls₁ ls₂ hls m₁
+            ((tr_p ++ [.call f]) ++ Δ_cal) ?_ ?_ (hk r_cal m₁ _ hp)
           · intro r m' Δ_rem out htr hret hq₀
-            simp only [List.append_assoc, List.singleton_append] at hq₀ ⊢
-            exact hQ r m' _ out
-              (.callTableRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hret hq₀
+            simp only [tr_p, List.append_assoc, List.cons_append] at hq₀ ⊢
+            exact hQ _ _ _ out (.callTableRet (splitAtMatchingRet_retTrace hretCal _) htr) hret hq₀
           · intro g cs ys m' Δ_rem out htr hx₀
-            simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
-            exact hX g cs ys m' _ out
-              (.callTableRet (splitAtMatchingRet_retTrace hretCal Δ_rem) htr) hx₀
+            simp only [tr_p, List.append_assoc, List.cons_append] at hx₀ ⊢
+            exact hX _ _ _ _ _ out (.callTableRet (splitAtMatchingRet_retTrace hretCal _) htr) hx₀
         · obtain ⟨Δ_cal, rfl, hexCal, he⟩ := hE' g cs ys m₁ w he'
           have hx₀ := hex g cs ys m₁ _ he
-          simp only [List.append_assoc, List.singleton_append] at hx₀ ⊢
+          simp only [tr_p, List.append_assoc, List.cons_append] at hx₀ ⊢
           exact hX g cs ys m₁ _ ⟨[], []⟩
             (.callTableExit (splitAtMatchingRet_exitTrace hexCal)) hx₀
   | .jnz c t e, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv, ls₁, ls₂, hls,

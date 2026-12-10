@@ -55,6 +55,16 @@ structure BudgetModule where
   checkBudgetCallees F raBytes bfn.minEntry recSigs extCallees ext.callees &&
   ext.exits.all (fun g => exits.contains g) && (ext.exits.isEmpty || Nat.ble nX bfn.minEntry)
 
+/-- Table-aware `checkAndBoundBudgetRecExt` accounting for `fnTables` in `Rega.effFrame`
+(Pitfall 5: non-empty `fnTables` disables 0-leaf frame elision even when `ext.callees = []`). -/
+@[expose] def checkAndBoundBudgetRecExtTables (I : Isa) (raBytes : Nat) (recSigs : List SigEntry)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (h : I.Hints) (ext : Rega.Ext) (fnTables : List CallTable) (bfn : BudgetFn) : Bool :=
+  let F := Rega.effFrame I h ext fnTables
+  Nat.ble (F + raBytes) bfn.maxFrame &&
+  checkBudgetCallees F raBytes bfn.minEntry recSigs extCallees ext.callees &&
+  ext.exits.all (fun g => exits.contains g) && (ext.exits.isEmpty || Nat.ble nX bfn.minEntry)
+
 @[expose] def budgetBound (exportBounds : List (Sym × Nat)) (maxBound : Nat) (nm : Sym) : Nat :=
   (lookupFnBound exportBounds nm).getD maxBound
 

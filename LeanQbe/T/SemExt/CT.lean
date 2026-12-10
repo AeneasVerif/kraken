@@ -40,6 +40,7 @@ inductive LeakEvent where
   | prefetch (addr : BitVec 64)
   | branch (taken : Bool)
   | call (callee : Sym)
+  | callTable (tbl : Sym) (idx : BitVec 32)
   | exit (callee : Sym)
   deriving DecidableEq, Repr
 
@@ -82,6 +83,7 @@ NOT branchless `.select`), calls, and exits. -/
   onJnz b tr k := k (tr ++ [.branch b])
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
+  onCallTable tbl idx f tr k := k (tr ++ [.callTable tbl.name idx, .call f])
   onExit f tr k := k (tr ++ [.exit f])
   onHlt _ := False
 
@@ -92,6 +94,7 @@ theorem ObsSem.ct_mono : ObsSem.ct.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 

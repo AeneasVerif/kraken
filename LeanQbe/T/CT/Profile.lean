@@ -64,6 +64,7 @@ inductive LeakEvent where
   | prefetch  (addr : BitVec 64)
   | branch    (taken : Bool)
   | call      (callee : Sym)
+  | callTable (tbl : Sym) (idx : BitVec 32)
   | retFn
   | exitFn    (callee : Sym)
   | publicVal (t : Ty) (bits : BitVec t.size)

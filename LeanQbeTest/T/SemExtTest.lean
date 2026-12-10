@@ -334,6 +334,7 @@ theorem ObsSem.retCount_mono : ObsSem.retCount.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
@@ -351,6 +352,69 @@ theorem declassifyProg_onRet_conj (Γ : Env) (Γ_cnt : WpEnvG Nat) (x : BitVec 6
   exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.retCount_mono)
     (fun _ _ _ _ _ _ _ _ h => h) declassifyProg_wf
     (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+
+/-! ## 4b. Audit R65 `P1-1`: `callTable` CT Index Leakage on Duplicate Targets -/
+
+/-- Duplicate-target call table `⟨"t", ["f", "f"]⟩` dispatching on `idx`. -/
+def dupTargetCallTable : CallTable := ⟨"t", ["f", "f"]⟩
+
+/-- Function dispatching on `dupTargetCallTable` with index `idx`. -/
+def dupTableDispatchFn : Func [i32] [i64] :=
+  fun _ _ (idx, ()) =>
+    .callTable dupTargetCallTable (as := []) (bs := [i64]) (.var idx) () fun (r, ()) =>
+      .ret (.var r, ())
+
+/-- Minimal `ObsSem.ct` environment where `"f"` returns `0#64` with empty trace delta. -/
+def dupTableCtEnv : WpEnvG LeakTrace where
+  call f as bs :=
+    if h : f = "f" ∧ as = [] ∧ bs = [i64] then
+      h.2.1 ▸ h.2.2 ▸ fun () m tr Q _ => Q (0#64, ()) m tr
+    else fun _ _ _ _ _ => False
+
+/-- Audit R65 `P1-1` regression: duplicate-target table `⟨"t", ["f", "f"]⟩` with **secret** index
+`idx ∈ {0#32, 1#32}` is provably NOT constant-time under `Func.IsCT` (`ObsSem.ct`), because
+hardware trampoline dispatch leaks `(tbl.name, idx)` in `LeakEvent.callTable`. -/
+theorem dupTableDispatch_secret_idx_not_isCT (m₀ : Mem 64) :
+    ¬ ∃ pubLeak : Unit → LeakTrace,
+        Func.IsCT dupTableCtEnv dupTableDispatchFn
+          (fun () sec => (sec, ())) (fun () _ => m₀)
+          (fun () sec => sec = 0#32 ∨ sec = 1#32) pubLeak := by
+  rintro ⟨pubLeak, hct⟩
+  have h0 := hct () 0#32 [] (Or.inl rfl)
+  have h1 := hct () 1#32 [] (Or.inr rfl)
+  dsimp only [Func.wpGen, dupTableDispatchFn, dupTargetCallTable, wpGen, Arg.val, vals,
+    ObsSem.ct, dupTableCtEnv] at h0 h1
+  rcases h0 with ⟨f0, hf0, P0, E0, hsp0, hk0, _⟩
+  rcases h1 with ⟨f1, hf1, P1, E1, hsp1, hk1, _⟩
+  have hf0' : f0 = "f" := Option.some.inj (by simpa using hf0.symm)
+  have hf1' : f1 = "f" := Option.some.inj (by simpa using hf1.symm)
+  subst hf0'; subst hf1'
+  simp only [List.nil_append] at hsp0 hsp1
+  have eq0 := hk0 (0#64, ()) m₀ _ hsp0
+  have eq1 := hk1 (0#64, ()) m₀ _ hsp1
+  simp only [List.nil_append] at eq0 eq1
+  have hne : ([LeakEvent.callTable "t" 0#32, .call "f"] : LeakTrace) ≠
+      [.callTable "t" 1#32, .call "f"] := by decide
+  exact hne (eq0.trans eq1.symm)
+
+/-- Public-indexed `callTable` remains accepted by `Func.IsCT` (`ObsSem.ct`) with explicit
+`[.callTable "t" pub, .call "f"]` trace. -/
+theorem dupTableDispatch_public_idx_isCT (m₀ : Mem 64) :
+    Func.IsCT dupTableCtEnv dupTableDispatchFn
+      (fun (pub : BitVec 32) (_sec : Unit) => (pub, ())) (fun _ _ => m₀)
+      (fun pub _ => pub.toNat < 2)
+      (fun pub => [.callTable "t" pub, .call "f"]) := by
+  intro pub () tr₀ hlt
+  dsimp only [Func.wpGen, dupTableDispatchFn, dupTargetCallTable, wpGen, Arg.val, vals,
+    ObsSem.ct, dupTableCtEnv]
+  have hf : (["f", "f"] : List Sym)[pub.toNat]? = some "f" := by
+    have : pub.toNat = 0 ∨ pub.toNat = 1 := by omega
+    rcases this with h | h <;> simp [h]
+  refine ⟨"f", hf, fun r m' tr => r = (0#64, ()) ∧ m' = m₀ ∧
+      tr = tr₀ ++ [.callTable "t" pub, .call "f"],
+    fun _ _ _ _ _ => False, ?_, ?_, fun _ _ _ _ _ h => False.elim h⟩
+  · exact ⟨rfl, rfl, rfl⟩
+  · rintro _ _ _ ⟨rfl, rfl, rfl⟩; rfl
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 

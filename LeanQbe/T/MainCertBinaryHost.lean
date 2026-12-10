@@ -125,4 +125,73 @@ theorem code_infix_of_prog
 
 end LeanQbe.T.LinkedCertScc
 
+namespace LeanQbe.T.LinkedCertTables
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module} {tables : List CallTable}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+
+theorem labelsUnique_of_prog_exits
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    T.LabelsUnique h := by
+  intro i j l hi hj
+  rw [hp, ← cert.prog_host] at hi hj
+  exact cert.labelsUnique i j l hi hj
+
+theorem labelsUnique_of_prog
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ [] nX maxBound)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code) :
+    T.LabelsUnique h :=
+  cert.labelsUnique_of_prog_exits h (by simpa using hp)
+
+theorem code_infix_of_prog_exits
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ exits nX maxBound)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]; exact ⟨exits.map T.frame.label, rfl⟩
+
+theorem code_infix_of_prog
+    (cert : LinkedCertTables T L lt hcl mod tables ext₀ [] nX maxBound)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]; exact ⟨[], by simp⟩
+
+end LeanQbe.T.LinkedCertTables
+
+namespace LeanQbe.T.LinkedCertSccTables
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module} {tables : List CallTable}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+  {extSigs : List SigEntry}
+
+theorem labelsUnique_of_prog_exits
+    (cert : LinkedCertSccTables T L lt hcl mod tables ext₀ exits nX maxBound extSigs)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    T.LabelsUnique h := by
+  intro i j l hi hj
+  rw [hp, ← cert.prog_host] at hi hj
+  exact cert.labelsUnique i j l hi hj
+
+theorem labelsUnique_of_prog
+    (cert : LinkedCertSccTables T L lt hcl mod tables ext₀ [] nX maxBound extSigs)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code) :
+    T.LabelsUnique h :=
+  cert.labelsUnique_of_prog_exits h (by simpa using hp)
+
+theorem code_infix_of_prog_exits
+    (cert : LinkedCertSccTables T L lt hcl mod tables ext₀ exits nX maxBound extSigs)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]; exact ⟨exits.map T.frame.label, rfl⟩
+
+theorem code_infix_of_prog
+    (cert : LinkedCertSccTables T L lt hcl mod tables ext₀ [] nX maxBound extSigs)
+    (h : T.mach.Host) (hp : T.mach.prog h = cert.code) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]; exact ⟨[], by simp⟩
+
+end LeanQbe.T.LinkedCertSccTables
+
 end

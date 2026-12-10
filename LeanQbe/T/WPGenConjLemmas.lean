@@ -330,14 +330,14 @@ private theorem denote_wpGen_iff {W : Type} {S : ObsSem W} (hS : S.Mono)
     dsimp only [toTFlat, denote]; rw [hdi, hda]; dsimp only [wpGen]
     constructor
     · rintro ⟨f, hf, hcall⟩
-      refine ⟨f, hf, hS.call_mono f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
+      refine ⟨f, hf, hS.callTable_mono tbl _ f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
         ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
       have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').1
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
     · rintro ⟨f, hf, hcall⟩
-      refine ⟨f, hf, hS.call_mono f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
+      refine ⟨f, hf, hS.callTable_mono tbl _ f w _ _ (fun w' ⟨P, E, hΓ, hP, hE⟩ =>
         ⟨P, E, hΓ, fun r m' w'' hr => ?_, hE⟩) hcall⟩
       have hk := (ih (Tup.levels _ vs.length) r (pushTup r vs) ls
         (lvlMatch_pushTupV hvs r) hls m' w'').2
@@ -564,8 +564,8 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
       rcases h₂ with ⟨f₂, hf₂, hc₂⟩
       rw [hf₁] at hf₂; cases hf₂
       refine ⟨f₁, hf₁, ?_⟩
-      refine hS₁.call_mono f₁ w₁ _ _ (fun w₁' ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩ => ?_) hc₁
-      refine hS₂.call_mono f₁ w₂ _ _ (fun w₂' ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩ => ?_) hc₂
+      refine hS₁.callTable_mono tbl _ f₁ w₁ _ _ (fun w₁' ⟨P₁, E₁, hsp₁, hk₁, hex₁⟩ => ?_) hc₁
+      refine hS₂.callTable_mono tbl _ f₁ w₂ _ _ (fun w₂' ⟨P₂, E₂, hsp₂, hk₂, hex₂⟩ => ?_) hc₂
       refine ⟨PostG.Prod P₁ P₂, XPostG.Prod E₁ E₂,
         ⟨P₁, P₂, E₁, E₂, hsp₁, hsp₂,
           fun _ _ _ _ hp₁ hp₂ => ⟨hp₁, hp₂⟩,
@@ -712,6 +712,9 @@ structure ObsSim {W₁ W₂ : Type} (S₁ : ObsSem W₁) (S₂ : ObsSem W₂) (�
   sim_call : ∀ f w₁ w₂ (k₁ : W₁ → Prop),
     γ w₁ w₂ → S₁.onCall f w₁ k₁ →
       S₂.onCall f w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
+  sim_callTable : ∀ tbl idx f w₁ w₂ (k₁ : W₁ → Prop),
+    γ w₁ w₂ → S₁.onCallTable tbl idx f w₁ k₁ →
+      S₂.onCallTable tbl idx f w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
   sim_ret : ∀ w₁ w₂ (k₁ : W₁ → Prop),
     γ w₁ w₂ → S₁.onRet w₁ k₁ →
       S₂.onRet w₂ fun w₂' => ∃ w₁', k₁ w₁' ∧ γ w₁' w₂'
@@ -747,6 +750,8 @@ theorem ObsSim.refl {W : Type} {S : ObsSem W} (hS : S.Mono) : ObsSim S S Eq wher
   sim_jnz b _ _ _ hγ hk := hγ ▸ hS.jnz_mono b _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_jump _ _ _ hγ hk := hγ ▸ hS.jump_mono _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_call f _ _ _ hγ hk := hγ ▸ hS.call_mono f _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
+  sim_callTable tbl idx f _ _ _ hγ hk :=
+    hγ ▸ hS.callTable_mono tbl idx f _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_ret _ _ _ hγ hk := hγ ▸ hS.ret_mono _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_exit f _ _ _ hγ hk := hγ ▸ hS.exit_mono f _ _ _ (fun w' hw' => ⟨w', hw', rfl⟩) hk
   sim_hlt _ _ hγ hh := hγ ▸ hh

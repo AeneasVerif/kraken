@@ -1368,4 +1368,1117 @@ theorem linkChunks_fnSpec_host {T : Target} [PostPairOk T] (L : TargetLayout T)
     List.nodup_nil (fun _ _ hm => nomatch hm) hwf hsupp
     (fun _ h => nomatch h) (fun _ h => nomatch h)
 
+/-! ## 5. Table-Aware (`*Tables`) Budget-SCC & Mixed `ChunkTables` Linking (`IC-4a`) -/
+
+private theorem compileFnTables_body_correct (T : Target) [PostPairOkTables T]
+    (host : T.mach.Host) (lt : LegalTarget) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (fnTables : List CallTable) (f : Fn) (Γcall : Env) (n nX : Nat) (bound : Sym → Nat)
+    {code : List T.Directive} {k₀ : Nat} (hwf : f.Wf)
+    (hsupp : (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hl : Rega.lowerFn T.toIsa hints E (f.midTables lt) fnTables = .ok code)
+    (hc : (T.toIsa.postPair code).IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : Rega.effFrame T.toIsa hints E fnTables ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (legalEnv lt Γcall g as bs) (bound g) nX ∧
+      Rega.effFrame T.toIsa hints E fnTables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host fnTables) :
+    ∀ xs m P E', Func.wp Γcall f.body xs m P E' →
+      machEnv T host n nX f.name (lt.legalSig f.as) (lt.legalSig f.rs)
+        (encodeTup lt f.as xs) m (legalPost lt P) (legalXPost lt E') := by
+  intro xs m P E' hwp
+  have hspec : T.FnSpec host f.name (fun args' m' Q' X' =>
+      args' = encodeTup lt f.as xs ∧ m' = m ∧
+      Q' = legalPost lt P ∧ X' = legalXPost lt E') n nX := by
+    refine Target.FnSpec.of_spec T (PostPairOkTables.lowerFn_tables_correct host hints E fnTables
+      (f.midTables lt) (legalEnv lt Γcall) n nX bound (fn_midTables_wf hwf) hl hc hu hfr hn
+      hcal hex htables) ?_
+    rintro args' m' Q' X' ⟨rfl, hm, rfl, rfl⟩; subst m'
+    exact @fn_midTables_spec lt f hwf hsupp Γcall xs (encodeTup lt f.as xs) rfl m P E'
+      (legalPost lt P) (legalXPost lt E') (fun _ _ h => h) (fun _ _ _ _ h => h) hwp
+  exact hspec (encodeTup lt f.as xs) m (legalPost lt P) (legalXPost lt E') ⟨rfl, rfl, rfl, rfl⟩
+
+@[expose] def checkAndBoundBudgetRecMidTables (I : Isa) (raBytes : Nat) (recSigs : List SigEntry)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (h : I.Hints) (mf : Fn) (bfn : BudgetFn) : Bool :=
+  checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h mf.ext mf.tables bfn
+
+@[expose] def checkAndBoundBudgetRecTables (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
+    (nX : Nat) (bfn : BudgetFn) (h : I.Hints) : Bool :=
+  checkAndBoundBudgetRecMidTables I raBytes recSigs extCallees exits nX h
+    (bfn.toFn.midTables lt) bfn
+
+private theorem checkAndBoundBudgetRecExtTables_spec {I : Isa} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {h : I.Hints} {ext : Rega.Ext} {fnTables : List CallTable} {bfn : BudgetFn}
+    (hc : checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h ext fnTables
+      bfn = true) :
+    Rega.effFrame I h ext fnTables + raBytes ≤ bfn.maxFrame ∧
+      (∀ g ∈ ext.callees, g ∈ recSigs ∨
+        (g ∉ recSigs ∧ ∃ bg, lookupBound extCallees g = some bg ∧
+          Rega.effFrame I h ext fnTables + raBytes + bg ≤ bfn.minEntry)) ∧
+      (∀ g ∈ ext.exits, g ∈ exits ∧ nX ≤ bfn.minEntry) := by
+  dsimp only [checkAndBoundBudgetRecExtTables] at hc; simp only [Bool.and_eq_true] at hc
+  refine ⟨Nat.le_of_ble_eq_true hc.1.1.1, checkBudgetCallees_spec hc.1.1.2, fun g hg => ?_⟩
+  have hne : ext.exits.isEmpty = false := by cases he : ext.exits <;> simp_all
+  have hor := hc.2; rw [hne] at hor; simp only [Bool.false_or] at hor
+  exact ⟨by simpa using List.all_eq_true.mp hc.1.2 g hg, Nat.le_of_ble_eq_true hor⟩
+
+private theorem checkAndBoundBudgetRecExtTables_mono_lookupBound {I : Isa} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees₁ extCallees₂ : List (SigEntry × Nat)}
+    {exits : List Sym} {nX : Nat} {h : I.Hints} {ext : Rega.Ext} {fnTables : List CallTable}
+    {bfn : BudgetFn}
+    (hmono : ∀ g bg, lookupBound extCallees₁ g = some bg → lookupBound extCallees₂ g = some bg)
+    (hc : checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees₁ exits nX h ext fnTables
+      bfn = true) :
+    checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees₂ exits nX h ext fnTables
+      bfn = true := by
+  dsimp only [checkAndBoundBudgetRecExtTables] at hc ⊢; simp only [Bool.and_eq_true] at hc ⊢
+  exact ⟨⟨⟨hc.1.1.1, checkBudgetCallees_mono_lookupBound hmono hc.1.1.2⟩, hc.1.2⟩, hc.2⟩
+
+@[expose] def compileModuleBudgetRecTablesAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
+    (nX : Nat) (tables : List CallTable) :
+    List BudgetFn → List I.Hints → Except String (List I.Directive)
+  | [], [] => .ok []
+  | bfn :: bfs, h :: hs =>
+    let f := bfn.toFn; let mf := f.midTables lt; let ftbls := mf.tables
+    if checkTablesIn ftbls tables then
+      match Rega.lowerFn I h mf.ext mf ftbls,
+            checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX h mf.ext
+              ftbls bfn with
+      | .ok c, true =>
+        match compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables
+            bfs hs with
+        | .ok cs => .ok (I.postPair c ++ cs) | .error e => .error e
+      | .error e, _ => .error s!"{f.name}: {e}"
+      | _, false => .error s!"{f.name}: frame/callee budget exceeded or unknown callee/exit"
+    else .error s!"{f.name}: undeclared call table"
+  | _, _ => .error "compileModuleBudgetRecTables: fn/hints length mismatch"
+
+@[expose] def compileModuleBudgetRecTables (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
+    (tables : List CallTable) (bfs : List BudgetFn) (hints : List I.Hints)
+    (exportBounds : List (Sym × Nat) := []) : Except String (List I.Directive) :=
+  let recSigs := bfs.map fun b => (b.toFn.name, lt.legalSig b.toFn.as, lt.legalSig b.toFn.rs)
+  if extCallees.any (fun p => bfs.any (fun b => b.toFn.name == p.1.1)) then
+    .error "compileModuleBudgetRecTables: external callee collides with module function"
+  else if !(Nat.ble maxBound (2 ^ 64) && Nat.ble (maxBound + raBytes) (2 ^ 64) &&
+      exportBounds.all (fun p => Nat.ble p.2 maxBound)) then
+    .error s!"compileModuleBudgetRecTables: stack bound overflow (maxBound={maxBound})"
+  else
+    match compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables
+        bfs hints with
+    | .ok fnCode => .ok (fnCode ++ emitTables I tables)
+    | .error e => .error e
+
+theorem compileModuleBudgetRecTablesAux_mono {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {exits : List Sym} {nX : Nat} {t₁ t₂ : List CallTable}
+    {ext₁ ext₂ : List (SigEntry × Nat)} (htsub : ∀ t ∈ t₁, t ∈ t₂)
+    (hmono : ∀ g bg, lookupBound ext₁ g = some bg → lookupBound ext₂ g = some bg) :
+    ∀ {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive},
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs ext₁ exits nX t₁ bfs hints = .ok code →
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs ext₂ exits nX t₂ bfs hints = .ok code
+  | [], [], _, h => h
+  | [], _ :: _, _, h | _ :: _, [], _, h => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h; cases h
+  | bfn :: bfs, hint :: hs, _, h => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h ⊢
+    cases ht : checkTablesIn (bfn.toFn.midTables lt).tables t₁
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [ht, checkTablesIn_mono htsub ht, ↓reduceIte] at h ⊢
+      cases hl : Rega.lowerFn I hint (bfn.toFn.midTables lt).ext (bfn.toFn.midTables lt)
+          (bfn.toFn.midTables lt).tables with
+      | error _ => simp [hl] at h
+      | ok _ =>
+        cases hc : checkAndBoundBudgetRecExtTables I raBytes recSigs ext₁ exits nX hint
+            (bfn.toFn.midTables lt).ext (bfn.toFn.midTables lt).tables bfn with
+        | false => simp [hl, hc] at h
+        | true =>
+          simp only [hl, hc, checkAndBoundBudgetRecExtTables_mono_lookupBound hmono hc] at h ⊢
+          cases hrest : compileModuleBudgetRecTablesAux I lt raBytes recSigs ext₁ exits nX t₁
+              bfs hs with
+          | error _ => simp [hrest] at h
+          | ok _ =>
+            simp only [hrest] at h
+            rw [compileModuleBudgetRecTablesAux_mono htsub hmono hrest]; exact h
+
+theorem compileModuleBudgetRecTablesAux_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym}
+    {nX : Nat} {tables : List CallTable} :
+    ∀ {bfs₁ bfs₂ : List BudgetFn} {hints₁ hints₂ : List I.Hints} {c₁ c₂ : List I.Directive},
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables bfs₁
+        hints₁ = .ok c₁ →
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables bfs₂
+        hints₂ = .ok c₂ →
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables
+        (bfs₁ ++ bfs₂) (hints₁ ++ hints₂) = .ok (c₁ ++ c₂)
+  | [], _, [], _, _, _, h₁, h₂ => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h₁; cases h₁; simpa using h₂
+  | [], _, _ :: _, _, _, _, h₁, _ | _ :: _, _, [], _, _, _, h₁, _ => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h₁; cases h₁
+  | bfn :: bfs₁, bfs₂, hint :: hints₁, hints₂, _, _, h₁, h₂ => by
+    dsimp only [compileModuleBudgetRecTablesAux, List.cons_append] at h₁ ⊢
+    cases ht : checkTablesIn (bfn.toFn.midTables lt).tables tables
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h₁; cases h₁
+    · simp only [ht, ↓reduceIte] at h₁ ⊢
+      split at h₁ <;> try (simp at h₁; done)
+      rename_i c hl hc
+      split at h₁ <;> try (simp at h₁; done)
+      rename_i cs₁ hrest
+      simp only [Except.ok.injEq] at h₁; subst h₁
+      rw [compileModuleBudgetRecTablesAux_append hrest h₂, List.append_assoc]
+
+theorem compileTables_of_compileModuleBudgetRecTablesAux {I : Isa} {lt : LegalTarget}
+    {raBytes : Nat} {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)}
+    {exits : List Sym} {nX : Nat} {tables : List CallTable} :
+    ∀ {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive},
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables bfs hints =
+        .ok code →
+      compileTables I lt (bfs.map BudgetFn.toFn) hints = .ok code
+  | [], [], _, h => by dsimp only [compileModuleBudgetRecTablesAux] at h; cases h; rfl
+  | [], _ :: _, _, h | _ :: _, [], _, h => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h; cases h
+  | bfn :: bfs, hint :: _, _, h => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h
+    cases ht : checkTablesIn (bfn.toFn.midTables lt).tables tables
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [ht, ↓reduceIte] at h
+      split at h <;> try (simp at h; done)
+      rename_i c hl _
+      split at h <;> try (simp at h; done)
+      rename_i cs hrest
+      simp only [Except.ok.injEq] at h; subst h
+      have h1 : compileFnTables I lt hint bfn.toFn = .ok (I.postPair c) := by
+        dsimp only [compileFnTables, compileFnWithMidTables]; rw [hl]
+      have h2 := compileTables_of_compileModuleBudgetRecTablesAux hrest
+      dsimp only [compileTables] at h2; dsimp only [List.map, compileTables, compileList]
+      simp [h1, h2]
+
+private theorem compileModuleBudgetRecTablesAux_mem {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {recSigs : List SigEntry} {extCallees : List (SigEntry × Nat)} {exits : List Sym}
+    {nX : Nat} {tables : List CallTable} :
+    ∀ {bfs : List BudgetFn} {hints : List I.Hints} {code : List I.Directive},
+      compileModuleBudgetRecTablesAux I lt raBytes recSigs extCallees exits nX tables bfs hints =
+        .ok code →
+      ∀ bfn ∈ bfs, ∃ hint c k_f,
+        checkTablesIn (bfn.toFn.midTables lt).tables tables = true ∧
+        Rega.lowerFn I hint (bfn.toFn.midTables lt).ext (bfn.toFn.midTables lt)
+          (bfn.toFn.midTables lt).tables = .ok c ∧
+        (I.postPair c).IsInfixAt code k_f ∧ k_f ≤ code.length ∧
+        checkAndBoundBudgetRecExtTables I raBytes recSigs extCallees exits nX hint
+          (bfn.toFn.midTables lt).ext (bfn.toFn.midTables lt).tables bfn = true
+  | [], [], _, _, _, hbfn => nomatch hbfn
+  | [], _ :: _, _, h, _, _ | _ :: _, [], _, h, _, _ => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h; cases h
+  | b₀ :: bfs, hint₀ :: _, _, h, bfn, hbfn => by
+    dsimp only [compileModuleBudgetRecTablesAux] at h
+    cases ht : checkTablesIn (b₀.toFn.midTables lt).tables tables
+    · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [ht, ↓reduceIte] at h
+      split at h <;> try (simp at h; done)
+      rename_i c₀ hl₀ hc₀
+      split at h <;> try (simp at h; done)
+      rename_i cs hrest
+      simp only [Except.ok.injEq] at h; subst h
+      rcases List.mem_cons.mp hbfn with rfl | hbfn'
+      · exact ⟨hint₀, c₀, 0, ht, hl₀, ⟨cs, rfl⟩, Nat.zero_le _, hc₀⟩
+      · obtain ⟨hint, c, k_f, htf, hlf, ⟨tail, hinf⟩, hklen, hcf⟩ :=
+          compileModuleBudgetRecTablesAux_mem hrest bfn hbfn'
+        refine ⟨hint, c, (I.postPair c₀).length + k_f, htf, hlf, ⟨tail, ?_⟩, ?_, hcf⟩
+        · rw [List.drop_append, List.drop_eq_nil_of_le (Nat.le_add_right _ _), List.nil_append,
+            Nat.add_sub_cancel_left]
+          exact hinf
+        · rw [List.length_append]; omega
+
+/-- Per-chunk table-aware recursive budget-SCC bundle storing function directives (`code`) before
+whole-module `.text` trampoline emission (`emitTables`). -/
+structure BudgetRecChunkTables (T : Target) (lt : LegalTarget) (tables : List CallTable)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat) (bfs : List BudgetFn)
+    (hints : List T.toIsa.Hints) (maxBound : Nat := 2048)
+    (exportBounds : List (Sym × Nat) := []) where
+  code : List T.Directive
+  compileAux_eq :
+    compileModuleBudgetRecTablesAux T.toIsa lt T.frame.raBytes (budgetRecSigsOf lt bfs)
+      extCallees exits nX tables bfs hints = .ok code
+  disj_ext : ∀ p ∈ extCallees, p.1.1 ∉ bfs.map (fun b => b.toFn.name)
+  maxBound_le : maxBound ≤ 2 ^ 64
+  total_ra_le : maxBound + T.frame.raBytes ≤ 2 ^ 64
+  exportBounds_le : exportBounds.all (fun p => Nat.ble p.2 maxBound) = true
+
+namespace BudgetRecChunkTables
+
+variable {T : Target} {lt : LegalTarget} {tables : List CallTable}
+  {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat} {bfs : List BudgetFn}
+  {hints : List T.toIsa.Hints} {maxBound : Nat} {exportBounds : List (Sym × Nat)}
+
+@[expose] def bound
+    (_M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds)
+    (nm : Sym) : Nat := budgetBound exportBounds maxBound nm
+
+@[expose] def sigBounds
+    (_M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds) :
+    List (SigEntry × Nat) := sigBoundsBudgetRecOf lt bfs exportBounds maxBound
+
+theorem bound_le_max
+    (M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds)
+    (nm : Sym) : M.bound nm ≤ maxBound := by
+  dsimp only [bound, budgetBound]
+  cases hlk : lookupFnBound exportBounds nm with
+  | none => exact Nat.le_refl _
+  | some _ =>
+    exact Nat.le_of_ble_eq_true (List.all_eq_true.mp M.exportBounds_le _ (lookupFnBound_mem hlk))
+
+theorem bound_ra_le
+    (M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds)
+    (nm : Sym) : M.bound nm + T.frame.raBytes ≤ 2 ^ 64 :=
+  Nat.le_trans (Nat.add_le_add_right (M.bound_le_max nm) _) M.total_ra_le
+
+@[expose] def weakenTables {tables' : List CallTable}
+    (M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds)
+    (hsub : ∀ t ∈ tables, t ∈ tables') :
+    BudgetRecChunkTables T lt tables' extCallees exits nX bfs hints maxBound exportBounds :=
+  ⟨M.code, compileModuleBudgetRecTablesAux_mono hsub (fun _ _ h => h) M.compileAux_eq,
+    M.disj_ext, M.maxBound_le, M.total_ra_le, M.exportBounds_le⟩
+
+end BudgetRecChunkTables
+
+structure RecBudgetSubChunkTables (T : Target) (lt : LegalTarget) (tables : List CallTable)
+    (recSigs : List SigEntry) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
+    (nX : Nat) : Type 1 where
+  bfs : List BudgetFn
+  hints : List T.toIsa.Hints
+  code : List T.Directive
+  compileAux_eq : compileModuleBudgetRecTablesAux T.toIsa lt T.frame.raBytes recSigs extCallees
+    exits nX tables bfs hints = .ok code
+
+section RecBudgetSubchunksTables
+variable {T : Target} {lt : LegalTarget} {tables : List CallTable} {recSigs : List SigEntry}
+  {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+
+@[expose] def recBudgetSubchunksTablesBfs
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX)) :
+    List BudgetFn := scs.foldr (fun sc acc => sc.bfs ++ acc) []
+
+@[expose] def recBudgetSubchunksTablesHints
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX)) :
+    List T.toIsa.Hints := scs.foldr (fun sc acc => sc.hints ++ acc) []
+
+@[expose] def recBudgetSubchunksTablesCode
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX)) :
+    List T.Directive := scs.foldr (fun sc acc => sc.code ++ acc) []
+
+theorem compileModuleBudgetRecTablesAux_subchunks_eq :
+    ∀ scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX),
+      compileModuleBudgetRecTablesAux T.toIsa lt T.frame.raBytes recSigs extCallees exits nX
+        tables (recBudgetSubchunksTablesBfs scs) (recBudgetSubchunksTablesHints scs) =
+        .ok (recBudgetSubchunksTablesCode scs)
+  | [] => rfl
+  | sc :: scs => compileModuleBudgetRecTablesAux_append sc.compileAux_eq
+      (compileModuleBudgetRecTablesAux_subchunks_eq scs)
+
+@[expose] def checkRecBudgetSubchunksTables (maxBound : Nat) (exportBounds : List (Sym × Nat))
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX)) : Bool :=
+  let bfs := recBudgetSubchunksTablesBfs scs; let fnNames := bfs.map (fun b => b.toFn.name)
+  sigListBeq recSigs (budgetRecSigsOf lt bfs) &&
+  !(extCallees.any (fun p => fnNames.any (fun nm => nm == p.1.1))) &&
+  Nat.ble maxBound (2 ^ 64) && Nat.ble (maxBound + T.frame.raBytes) (2 ^ 64) &&
+  exportBounds.all (fun p => Nat.ble p.2 maxBound)
+
+theorem checkRecBudgetSubchunksTables_parts {maxBound : Nat} {exportBounds : List (Sym × Nat)}
+    {scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX)}
+    (h : checkRecBudgetSubchunksTables maxBound exportBounds scs = true) :
+    recSigs = budgetRecSigsOf lt (recBudgetSubchunksTablesBfs scs) ∧
+      (∀ p ∈ extCallees, p.1.1 ∉ (recBudgetSubchunksTablesBfs scs).map (fun b => b.toFn.name)) ∧
+      maxBound ≤ 2 ^ 64 ∧ maxBound + T.frame.raBytes ≤ 2 ^ 64 ∧
+      exportBounds.all (fun p => Nat.ble p.2 maxBound) = true := by
+  dsimp only [checkRecBudgetSubchunksTables] at h; simp only [Bool.and_eq_true] at h
+  refine ⟨sigListBeq_eq h.1.1.1.1, fun p hp hmem => ?_,
+    Nat.le_of_ble_eq_true h.1.1.2, Nat.le_of_ble_eq_true h.1.2, h.2⟩
+  have hfalse := bool_not_eq_false h.1.1.1.2
+  have hany : extCallees.any (fun p =>
+      ((recBudgetSubchunksTablesBfs scs).map (fun b => b.toFn.name)).any (· == p.1.1)) = true :=
+    List.any_eq_true.mpr ⟨p, hp, List.any_eq_true.mpr ⟨p.1.1, hmem, beq_iff_eq.mpr rfl⟩⟩
+  rw [hany] at hfalse; cases hfalse
+
+@[expose] def linkBudgetRecSubchunksTables (maxBound : Nat) (exportBounds : List (Sym × Nat))
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX))
+    (h : checkRecBudgetSubchunksTables maxBound exportBounds scs = true) :
+    BudgetRecChunkTables T lt tables extCallees exits nX (recBudgetSubchunksTablesBfs scs)
+      (recBudgetSubchunksTablesHints scs) maxBound exportBounds where
+  code := recBudgetSubchunksTablesCode scs
+  compileAux_eq :=
+    (checkRecBudgetSubchunksTables_parts h).1 ▸ compileModuleBudgetRecTablesAux_subchunks_eq scs
+  disj_ext := (checkRecBudgetSubchunksTables_parts h).2.1
+  maxBound_le := (checkRecBudgetSubchunksTables_parts h).2.2.1
+  total_ra_le := (checkRecBudgetSubchunksTables_parts h).2.2.2.1
+  exportBounds_le := (checkRecBudgetSubchunksTables_parts h).2.2.2.2
+
+end RecBudgetSubchunksTables
+
+/-- **Single-shot table-aware `BudgetEnv.lfp` SCC linking theorem.** -/
+theorem link_scc_budget_tables_lfp {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {tables : List CallTable} {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {bfs : List BudgetFn} {hints : List T.toIsa.Hints} {maxBound : Nat}
+    {exportBounds : List (Sym × Nat)}
+    (M : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints maxBound exportBounds)
+    (BM : BudgetModule) (hbfs : BM.fns = bfs) (h : T.mach.Host) (Γext : Env) (k₀ : Nat)
+    (hc : M.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hcyc : checkCyclic BM.toModule = true) (hwf : ∀ bfn ∈ BM.fns, bfn.toFn.Wf)
+    (hsupp : ∀ bfn ∈ BM.fns, (bfn.toFn.earlyOpt).body.supportsSourceTables lt = true)
+    (hext : ∀ p ∈ extCallees,
+      T.FnSpec h p.1.1 (legalEnv lt (Env.restrict Γext BM.extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : ∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2)
+    (hexits : ∀ g ∈ exits, T.Defined h g)
+    (htables : T.TablesOk h tables) :
+    ∀ sb, sb + T.frame.raBytes ≤ 2 ^ 64 → ∀ bfn ∈ BM.fns,
+      T.Defined h bfn.toFn.name ∧ T.FnSpec h bfn.toFn.name
+        (legalEnv lt (Env.onlyFn bfn.toFn (BudgetEnv.semScc BM Γext sb))
+          bfn.toFn.name (lt.legalSig bfn.toFn.as) (lt.legalSig bfn.toFn.rs)) sb nX := by
+  have hnd := Module.namesNodup_of_checkNamesNodup ((Bool.and_eq_true _ _).mp hcyc).1
+  have haux : compileModuleBudgetRecTablesAux T.toIsa lt T.frame.raBytes
+      (budgetRecSigsOf lt BM.fns) extCallees exits nX tables BM.fns hints = .ok M.code :=
+    hbfs ▸ M.compileAux_eq
+  have hdisj : ∀ p ∈ extCallees, p.1.1 ∉ BM.fns.map (fun b => b.toFn.name) :=
+    hbfs ▸ M.disj_ext
+  let cap := 2 ^ 64 - T.frame.raBytes
+  let G : BudgetEnv := fun sb => pullEnv lt (machEnv T h sb nX)
+  have hpre : ∀ sb, sb ≤ cap → Env.le (BudgetEnv.sccOp BM Γext G sb) (G sb) := by
+    intro sb hsb_cap f as bs xs m P E hΦ
+    rcases hΦ with ⟨bfn, hbfn, rfl, rfl, rfl, hmax, hmin, hwp⟩
+    obtain ⟨hint, c, k_f, htin, hl, hinf, hklen, hchk⟩ :=
+      compileModuleBudgetRecTablesAux_mem haux bfn hbfn
+    obtain ⟨hfr_max, hcal_b, hex_b⟩ := checkAndBoundBudgetRecExtTables_spec hchk
+    let bound : Sym → Nat := fun g =>
+      if (BM.fns.map (fun b => b.toFn.name)).contains g then sb - bfn.maxFrame
+      else match extCallees.find? (fun q => q.1.1 == g) with | some q => q.2 | none => 0
+    have hcal : ∀ g as' bs', (g, as', bs') ∈ (bfn.toFn.midTables lt).ext.callees →
+        T.FnSpec h g (legalEnv lt (BudgetEnv.callSlot BM bfn (BudgetEnv.const Γext) G sb) g as' bs')
+          (bound g) nX ∧
+        Rega.effFrame T.toIsa hint (bfn.toFn.midTables lt).ext (bfn.toFn.midTables lt).tables +
+          T.frame.raBytes + bound g ≤ sb := by
+      intro g as' bs' hg
+      rcases hcal_b (g, as', bs') hg with hrec_sig | ⟨_, bg, hlk, _⟩
+      · obtain ⟨gbfn, hgbfn, hgeq⟩ := List.mem_map.mp hrec_sig
+        rcases Prod.mk.inj hgeq with ⟨rfl, hsig_ab⟩; rcases Prod.mk.inj hsig_ab with ⟨rfl, rfl⟩
+        have hcon : (BM.fns.map (fun b => b.toFn.name)).contains gbfn.toFn.name = true := by
+          simpa using List.mem_map_of_mem hgbfn
+        dsimp only [bound]; simp only [hcon, ↓reduceIte]
+        have hstep_eq : BudgetEnv.callSlot BM bfn (BudgetEnv.const Γext) G sb =
+            Env.sccStep BM.toModule (G (sb - bfn.maxFrame)) Γext := by
+          funext _ _ _ _ _ _ _
+          simp [BudgetEnv.callSlot, BudgetEnv.sccStep, Env.sccStep, BudgetModule.fnSigs,
+            BudgetModule.extSigs, BudgetModule.toModule, List.map_map, Function.comp_def,
+            ParamEnv.const]
+        exact ⟨hstep_eq ▸ recCallee_sccStep_fnSpec hnd (List.mem_map_of_mem hgbfn) (Env.le_refl _),
+          by omega⟩
+      · exact link_scc_extCallee_step hext hext_uniq hdisj
+          (fun g hnot _ _ _ _ _ _ hleg => (legalEnv_budgetCallSlot_ext
+            (Γext := BudgetEnv.const Γext) hnot hleg :
+              legalEnv lt (Env.restrict Γext BM.extSigs) _ _ _ _ _ _ _))
+          hlk (by omega) (sb - bfn.maxFrame)
+    exact compileFnTables_body_correct T h lt hint (bfn.toFn.midTables lt).ext
+      (bfn.toFn.midTables lt).tables bfn.toFn
+      (BudgetEnv.callSlot BM bfn (BudgetEnv.const Γext) G sb) sb nX bound
+      (hwf bfn hbfn) (hsupp bfn hbfn) hl (list_isInfixAt_trans hklen hinf hc) hu (by omega)
+      (by dsimp only [cap] at hsb_cap; omega) hcal
+      (fun g hg => ⟨hexits g (hex_b g hg).1, Nat.le_trans (hex_b g hg).2 hmin⟩)
+      (htables.mono (checkTablesIn_sub htin)) xs m P E hwp
+  have hlfp := BudgetEnv.lfp_le_of_prefix_below
+    (BudgetEnv.mkSccOp_budgetLocal BM (BudgetEnv.const Γext) wp_evalMono) cap G hpre
+  intro sb hsb bfn hbfn
+  have hsb_cap : sb ≤ cap := by dsimp only [cap]; omega
+  obtain ⟨hint, c, k_f, _, hl, hinf, hklen, _⟩ :=
+    compileModuleBudgetRecTablesAux_mem haux bfn hbfn
+  exact ⟨defined_of_lowerFn_tables_postPair (f := bfn.toFn.midTables lt) hl
+      (list_isInfixAt_trans hklen hinf hc),
+    link_scc_extract_fnSpec fun xs₀ m P₀ E₀ hsem =>
+      hlfp sb hsb_cap bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs₀ m P₀ E₀ hsem⟩
+
+/-- Mixed table-aware chunk supporting zero-recompilation `.legacy` 0-table chunks alongside
+table-enabled `.acyc` and `.recBudgetSCC` chunks. -/
+inductive ChunkTables (T : Target) (lt : LegalTarget) (tables : List CallTable)
+    (exits : List Sym) (nX : Nat) : Type 1 where
+  | legacy (c : Chunk T lt exits nX)
+      (hsupp : ∀ f ∈ c.fns, (f.earlyOpt).body.supportsSource lt = true) :
+      ChunkTables T lt tables exits nX
+  | acyc (c : CompiledChunkTables T lt tables exits nX) : ChunkTables T lt tables exits nX
+  | recBudgetSCC (extCallees : List (SigEntry × Nat)) (bfs : List BudgetFn)
+      (hints : List T.toIsa.Hints) (maxBound : Nat) (exportBounds : List (Sym × Nat))
+      (compiled : BudgetRecChunkTables T lt tables extCallees exits nX bfs hints
+        maxBound exportBounds) :
+      ChunkTables T lt tables exits nX
+
+namespace ChunkTables
+
+variable {T : Target} {lt : LegalTarget} {tables : List CallTable} {exits : List Sym} {nX : Nat}
+
+@[expose] def ofBudgetRecSubchunks {recSigs : List SigEntry}
+    {extCallees : List (SigEntry × Nat)} (maxBound : Nat) (exportBounds : List (Sym × Nat))
+    (scs : List (RecBudgetSubChunkTables T lt tables recSigs extCallees exits nX))
+    (h : checkRecBudgetSubchunksTables maxBound exportBounds scs = true) :
+    ChunkTables T lt tables exits nX :=
+  .recBudgetSCC extCallees (recBudgetSubchunksTablesBfs scs) (recBudgetSubchunksTablesHints scs)
+    maxBound exportBounds (linkBudgetRecSubchunksTables maxBound exportBounds scs h)
+
+@[expose] def fns : ChunkTables T lt tables exits nX → List Fn
+  | .legacy c _ => c.fns | .acyc m => m.fs | .recBudgetSCC _ bfs _ _ _ _ => bfs.map BudgetFn.toFn
+@[expose] def hints : ChunkTables T lt tables exits nX → List T.toIsa.Hints
+  | .legacy c _ => c.hints | .acyc m => m.hints | .recBudgetSCC _ _ h _ _ _ => h
+@[expose] def code : ChunkTables T lt tables exits nX → List T.Directive
+  | .legacy c _ => c.code | .acyc m => m.code | .recBudgetSCC _ _ _ _ _ m => m.code
+@[expose] def maxBound : ChunkTables T lt tables exits nX → Nat
+  | .legacy c _ => c.maxBound | .acyc m => m.maxBound | .recBudgetSCC _ _ _ mb _ _ => mb
+@[expose] def extCallees : ChunkTables T lt tables exits nX → List (SigEntry × Nat)
+  | .legacy c _ => c.extCallees | .acyc m => m.extCallees | .recBudgetSCC ext _ _ _ _ _ => ext
+@[expose] def sigBounds : ChunkTables T lt tables exits nX → List (SigEntry × Nat)
+  | .legacy c _ => c.sigBounds | .acyc m => m.sigBounds | .recBudgetSCC _ _ _ _ _ m => m.sigBounds
+@[expose] def bound (c : ChunkTables T lt tables exits nX) (nm : Sym) : Nat :=
+  match c with
+  | .legacy m _ => m.bound nm | .acyc m => m.bound nm | .recBudgetSCC _ _ _ _ _ m => m.bound nm
+
+@[expose] def weakenTables {tables' : List CallTable}
+    (c : ChunkTables T lt tables exits nX) (hsub : ∀ t ∈ tables, t ∈ tables') :
+    ChunkTables T lt tables' exits nX :=
+  match c with
+  | .legacy lc hs => .legacy lc hs
+  | .acyc cc => .acyc (cc.weakenTables hsub)
+  | .recBudgetSCC ext bfs hs maxB expB m => .recBudgetSCC ext bfs hs maxB expB (m.weakenTables hsub)
+
+@[expose] def callsOk (extSigs : List SigEntry) : ChunkTables T lt tables exits nX → Bool
+  | .legacy c _ => c.callsOk extSigs
+  | .acyc m => Module.checkAcyclic ⟨m.fs, externsOfSigs extSigs, exits⟩
+  | .recBudgetSCC _ bfs _ _ _ _ =>
+      LinkRec.checkCyclic ⟨bfs.map BudgetFn.toFn, externsOfSigs extSigs, exits⟩
+
+@[expose] def sem (extSigs : List SigEntry) : ChunkTables T lt tables exits nX → Env → Env
+  | .legacy c _, Γprev => c.sem extSigs Γprev
+  | .acyc c, Γprev =>
+      let M : Module := ⟨c.fs, externsOfSigs extSigs, exits⟩
+      Env.sccStep M (Env.semScc M Γprev) Γprev
+  | .recBudgetSCC _ bfs _ maxB exportBounds _, Γprev =>
+      let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+      BudgetEnv.sccStep BM (fun f as bs xs m Q X =>
+        BudgetEnv.semScc BM Γprev (budgetBound exportBounds maxB f) f as bs xs m Q X) Γprev
+
+theorem sem_intro_ext (c : ChunkTables T lt tables exits nX) {extSigs : List SigEntry} {Γ₀ : Env}
+    {f : Sym} {as bs : List Ty} {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
+    (hmem : (f, as, bs) ∈ extSigs) (hΓ : Γ₀ f as bs xs m Q X) :
+    c.sem extSigs Γ₀ f as bs xs m Q X := by
+  cases c with
+  | legacy lc _ => exact lc.sem_intro_ext hmem hΓ
+  | acyc _ | recBudgetSCC _ _ _ _ _ _ =>
+    simp [ChunkTables.sem, Env.sccStep, BudgetEnv.sccStep, BudgetModule.extSigs,
+      externsOfSigs_map_sig]
+    exact Or.inr ⟨hmem, hΓ⟩
+
+theorem sem_elim (c : ChunkTables T lt tables exits nX) {extSigs : List SigEntry} {Γ₀ : Env}
+    {f : Sym} {as bs : List Ty} {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
+    (h : c.sem extSigs Γ₀ f as bs xs m Q X) :
+    (f, as, bs) ∈ c.fns.map Fn.sig ∨ ((f, as, bs) ∈ extSigs ∧ Γ₀ f as bs xs m Q X) := by
+  cases c with
+  | legacy lc _ => exact lc.sem_elim h
+  | acyc _ =>
+    dsimp only [ChunkTables.sem, Env.sccStep] at h; rw [externsOfSigs_map_sig] at h
+    exact h.imp And.left fun ⟨h2, hΓ⟩ => ⟨h2, hΓ⟩
+  | recBudgetSCC _ _ _ _ _ _ =>
+    dsimp only [ChunkTables.sem, BudgetEnv.sccStep, BudgetModule.fnSigs,
+      BudgetModule.extSigs] at h
+    rw [externsOfSigs_map_sig] at h
+    rcases h with ⟨h1, _⟩ | ⟨h2, hΓ⟩
+    · exact Or.inl (by dsimp only [ChunkTables.fns]; rw [List.map_map]; exact h1)
+    · exact Or.inr ⟨h2, hΓ⟩
+
+theorem sem_iff_of_not_mem (c : ChunkTables T lt tables exits nX) {extSigs : List SigEntry}
+    {Γ₀ : Env} {f : Sym} {as bs : List Ty} (hnot : f ∉ c.fns.map Fn.name)
+    (hmem : (f, as, bs) ∈ extSigs) (xs : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost) :
+    c.sem extSigs Γ₀ f as bs xs m Q X ↔ Γ₀ f as bs xs m Q X :=
+  ⟨fun h => (c.sem_elim h).elim
+    (fun hs => by
+      obtain ⟨g, hg, he⟩ := List.mem_map.mp hs
+      have hnm : g.name = f := congrArg Prod.fst he
+      exact absurd (hnm ▸ List.mem_map_of_mem hg) hnot)
+    And.right, c.sem_intro_ext hmem⟩
+
+theorem mem_sigBounds (c : ChunkTables T lt tables exits nX) {p : SigEntry × Nat}
+    (hp : p ∈ c.sigBounds) :
+    ∃ g ∈ c.fns, p = ((g.name, lt.legalSig g.as, lt.legalSig g.rs), c.bound g.name) := by
+  cases c with
+  | legacy lc _ => exact lc.mem_sigBounds hp
+  | acyc cc =>
+    simp only [ChunkTables.sigBounds, CompiledChunkTables.sigBounds, sigBoundsOf,
+      List.mem_map] at hp
+    obtain ⟨g, hg, rfl⟩ := hp; exact ⟨g, hg, rfl⟩
+  | recBudgetSCC _ _ _ _ _ _ =>
+    simp only [ChunkTables.sigBounds, BudgetRecChunkTables.sigBounds, sigBoundsBudgetRecOf,
+      List.mem_map] at hp
+    obtain ⟨b, hb, rfl⟩ := hp; exact ⟨b.toFn, List.mem_map_of_mem hb, rfl⟩
+
+end ChunkTables
+
+@[expose] def sccChunksFnsTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} : List (ChunkTables T lt tables exits nX) → List Fn
+  | [] => [] | c :: cs => c.fns ++ sccChunksFnsTables cs
+@[expose] def sccChunksHintsTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} : List (ChunkTables T lt tables exits nX) → List T.toIsa.Hints
+  | [] => [] | c :: cs => c.hints ++ sccChunksHintsTables cs
+@[expose] def sccChunksCodeTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} : List (ChunkTables T lt tables exits nX) → List T.Directive
+  | [] => [] | c :: cs => c.code ++ sccChunksCodeTables cs
+@[expose] def sccFullCodeTables {T : Target} {lt : LegalTarget} (tables : List CallTable)
+    {exits : List Sym} {nX : Nat} (cs : List (ChunkTables T lt tables exits nX)) :
+    List T.Directive :=
+  sccChunksCodeTables cs ++ emitTables T.toIsa tables
+@[expose] def sccChunksMaxBoundTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} : List (ChunkTables T lt tables exits nX) → Nat
+  | [] => 0 | c :: cs => Nat.max c.maxBound (sccChunksMaxBoundTables cs)
+
+theorem sccChunksFnsTables_append {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs₁ cs₂ : List (ChunkTables T lt tables exits nX)),
+      sccChunksFnsTables (cs₁ ++ cs₂) = sccChunksFnsTables cs₁ ++ sccChunksFnsTables cs₂
+  | [], _ => rfl
+  | _ :: cs₁, cs₂ => by
+    simp only [List.cons_append, sccChunksFnsTables, sccChunksFnsTables_append cs₁ cs₂,
+      List.append_assoc]
+
+theorem sccChunksMaxBoundTables_nil {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX B : Nat} :
+    sccChunksMaxBoundTables ([] : List (ChunkTables T lt tables exits nX)) ≤ B := Nat.zero_le B
+
+theorem sccChunksMaxBoundTables_cons {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX B : Nat} {c : ChunkTables T lt tables exits nX}
+    {cs : List (ChunkTables T lt tables exits nX)}
+    (hc : c.maxBound ≤ B) (hcs : sccChunksMaxBoundTables cs ≤ B) :
+    sccChunksMaxBoundTables (c :: cs) ≤ B := Nat.max_le.mpr ⟨hc, hcs⟩
+
+theorem sccChunksMaxBoundTables_append {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs₁ cs₂ : List (ChunkTables T lt tables exits nX)),
+      sccChunksMaxBoundTables (cs₁ ++ cs₂) =
+        Nat.max (sccChunksMaxBoundTables cs₁) (sccChunksMaxBoundTables cs₂)
+  | [], _ => by simp [sccChunksMaxBoundTables]
+  | _ :: cs₁, cs₂ => by
+    simp only [List.cons_append, sccChunksMaxBoundTables,
+      sccChunksMaxBoundTables_append cs₁ cs₂, Nat.max_assoc]
+
+@[expose] def checkSccChunksExtTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} (acc : List (SigEntry × Nat)) :
+    List (ChunkTables T lt tables exits nX) → Bool
+  | [] => true
+  | c :: cs =>
+    checkExtCompat acc c.extCallees && checkSccChunksExtTables (c.sigBounds.reverse ++ acc) cs
+
+@[expose] def checkChunksCallsTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {nX : Nat} (exits : List Sym) :
+    List SigEntry → List (ChunkTables T lt tables exits nX) → Bool
+  | _, [] => true
+  | extSigs, c :: rest =>
+    c.callsOk extSigs && checkChunksCallsTables exits (c.fns.map Fn.sig ++ extSigs) rest
+
+@[expose] def checkLinkSccListTables {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+    (tables : List CallTable) {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX)) : Bool :=
+  let fnNames := (sccChunksFnsTables chunks).map Fn.name
+  let tableNames := tables.map CallTable.name
+  let prog := sccFullCodeTables tables chunks ++ exits.map T.frame.label
+  checkSccChunksExtTables ext₀ chunks &&
+  !(ext₀.any (fun p => fnNames.any (fun nm => nm == p.1.1))) &&
+  fnNames.all fnNameOk && tableNames.all fnNameOk && exits.all fnNameOk &&
+  stringsNodup (fnNames ++ tableNames ++ exits) && L.progSmall prog
+
+theorem checkLinkSccListTables_parts {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat} {ext₀ : List (SigEntry × Nat)}
+    {chunks : List (ChunkTables T lt tables exits nX)}
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) :
+    checkSccChunksExtTables ext₀ chunks = true ∧
+      (∀ p ∈ ext₀, p.1.1 ∉ (sccChunksFnsTables chunks).map Fn.name) ∧
+      ((sccChunksFnsTables chunks).map Fn.name).all fnNameOk = true ∧
+      (tables.map CallTable.name).all fnNameOk = true ∧
+      exits.all fnNameOk = true ∧
+      ((sccChunksFnsTables chunks).map Fn.name ++ tables.map CallTable.name ++ exits).Nodup ∧
+      L.progSmall (sccFullCodeTables tables chunks ++ exits.map T.frame.label) = true := by
+  dsimp only [checkLinkSccListTables] at h; simp only [Bool.and_eq_true] at h
+  refine ⟨h.1.1.1.1.1.1, fun p hp hmem => ?_, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
+    stringsNodup_nodup h.1.2, h.2⟩
+  have hfalse := bool_not_eq_false h.1.1.1.1.1.2
+  have hany : ext₀.any (fun p =>
+      ((sccChunksFnsTables chunks).map Fn.name).any (fun nm => nm == p.1.1)) = true :=
+    List.any_eq_true.mpr ⟨p, hp, List.any_eq_true.mpr ⟨p.1.1, hmem, beq_iff_eq.mpr rfl⟩⟩
+  rw [hany] at hfalse; cases hfalse
+
+@[expose] def sccTablesHost {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+    (tables : List CallTable) {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) : T.mach.Host :=
+  L.layoutOf (sccFullCodeTables tables chunks ++ exits.map T.frame.label)
+    (checkLinkSccListTables_parts h).2.2.2.2.2.2
+
+theorem sccTablesProg_host {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+    (tables : List CallTable) {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) :
+    T.mach.prog (sccTablesHost L tables ext₀ chunks h) =
+      sccFullCodeTables tables chunks ++ exits.map T.frame.label :=
+  L.prog_layoutOf _ _
+
+theorem sccTablesCode_infix_host {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+    (tables : List CallTable) {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) :
+    (sccFullCodeTables tables chunks).IsInfixAt
+      (T.mach.prog (sccTablesHost L tables ext₀ chunks h)) 0 := by
+  rw [sccTablesProg_host]; exact ⟨exits.map T.frame.label, rfl⟩
+
+theorem sccTablesDefined_exit_host {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+    (tables : List CallTable) {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) {g : Sym} (hg : g ∈ exits) :
+    T.Defined (sccTablesHost L tables ext₀ chunks h) g := by
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hg
+  refine ⟨(sccFullCodeTables tables chunks).length + i, ?_⟩
+  rw [sccTablesProg_host, List.getElem?_append_right (by omega), List.getElem?_map]; simp [hi]
+
+private theorem sccChunksTables_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa)
+    {lt : LegalTarget} {tables : List CallTable} {exits : List Sym} {nX : Nat} :
+    ∀ (chunks : List (ChunkTables T lt tables exits nX)),
+      ((sccChunksFnsTables chunks).map Fn.name).Nodup →
+      (sccChunksFnsTables chunks).all (fun f => fnNameOk f.name) = true →
+      (∀ (i : Nat) (l : Sym), (sccChunksCodeTables chunks)[i]? = some (T.frame.label l) →
+        ∃ f ∈ sccChunksFnsTables chunks, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+      (∀ (i j : Nat) (l : Sym), (sccChunksCodeTables chunks)[i]? = some (T.frame.label l) →
+        (sccChunksCodeTables chunks)[j]? = some (T.frame.label l) → i = j)
+  | [], _, _ => ⟨fun _ _ hi => by simp [sccChunksCodeTables] at hi,
+      fun _ _ _ hi => by simp [sccChunksCodeTables] at hi⟩
+  | c :: cs, hnd, hok => by
+    dsimp only [sccChunksFnsTables] at hnd hok
+    simp only [List.map_append, List.all_append, Bool.and_eq_true] at hnd hok
+    have hnd_s := List.nodup_append.mp hnd
+    have ⟨hc_mem, hc_uniq⟩ :
+        (∀ (i : Nat) (l : Sym), c.code[i]? = some (T.frame.label l) →
+          ∃ f ∈ c.fns, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+        (∀ (i j : Nat) (l : Sym), c.code[i]? = some (T.frame.label l) →
+          c.code[j]? = some (T.frame.label l) → i = j) := by
+      cases c with
+      | legacy lc _ =>
+        have h1 := sccChunks_code_labels hcl [lc]
+          (by simpa [sccChunksFns, ChunkTables.fns] using hnd_s.1)
+          (by simpa [sccChunksFns, ChunkTables.fns] using hok.1)
+        simpa [sccChunksCode, sccChunksFns, ChunkTables.code, ChunkTables.fns] using h1
+      | acyc cc =>
+        exact compileListTables_code_labels hcl (fun h fn => Fn.midWithTables lt h.crossData fn)
+          (fun _ _ => rfl) (compileWithTables_of_compileModuleTablesAux cc.compileAux_eq)
+          hnd_s.1 hok.1
+      | recBudgetSCC _ _ _ _ _ cbr =>
+        exact compileListTables_code_labels hcl (fun _ fn => fn.midTables lt) (fun _ _ => rfl)
+          (compileTables_of_compileModuleBudgetRecTablesAux cbr.compileAux_eq) hnd_s.1 hok.1
+    obtain ⟨ih_mem, ih_uniq⟩ := sccChunksTables_code_labels hcl cs hnd_s.2.1 hok.2
+    have hdisj : ∀ {i₁ j₁ : Nat} {l : Sym}, c.code[i₁]? = some (T.frame.label l) →
+        (sccChunksCodeTables cs)[j₁]? = some (T.frame.label l) → False := by
+      intro i₁ j₁ l hi₁ hj₁
+      obtain ⟨f₁, hf₁, rfl | ⟨a, rfl⟩⟩ := hc_mem i₁ l hi₁ <;>
+        obtain ⟨f₂, hf₂, hnm | ⟨b, hnm⟩⟩ := ih_mem j₁ _ hj₁
+      · exact hnd_s.2.2 f₁.name (List.mem_map_of_mem hf₁) f₂.name (List.mem_map_of_mem hf₂) hnm
+      · exact lname_ne_cross (List.all_eq_true.mp hok.1 f₁ hf₁) hnm.symm
+      · exact lname_ne_cross (List.all_eq_true.mp hok.2 f₂ hf₂) hnm
+      · exact hnd_s.2.2 f₁.name (List.mem_map_of_mem hf₁) f₂.name (List.mem_map_of_mem hf₂)
+          (lname_inj_cross (List.all_eq_true.mp hok.1 f₁ hf₁)
+            (List.all_eq_true.mp hok.2 f₂ hf₂) hnm).1
+    constructor
+    · intro i l hi; dsimp only [sccChunksCodeTables, sccChunksFnsTables] at hi ⊢
+      by_cases hlt : i < c.code.length
+      · rw [List.getElem?_append_left hlt] at hi
+        obtain ⟨f, hf, hl⟩ := hc_mem i l hi; exact ⟨f, List.mem_append_left _ hf, hl⟩
+      · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
+        obtain ⟨f, hf, hl⟩ := ih_mem (i - c.code.length) l hi
+        exact ⟨f, List.mem_append_right _ hf, hl⟩
+    · intro i j l hi hj; dsimp only [sccChunksCodeTables] at hi hj
+      by_cases hic : i < c.code.length <;> by_cases hjc : j < c.code.length
+      · rw [List.getElem?_append_left hic] at hi; rw [List.getElem?_append_left hjc] at hj
+        exact hc_uniq i j l hi hj
+      · rw [List.getElem?_append_left hic] at hi
+        rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj; exact (hdisj hi hj).elim
+      · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
+        rw [List.getElem?_append_left hjc] at hj; exact (hdisj hj hi).elim
+      · rw [List.getElem?_append_right (Nat.le_of_not_lt hic)] at hi
+        rw [List.getElem?_append_right (Nat.le_of_not_lt hjc)] at hj
+        have heq := ih_uniq (i - c.code.length) (j - c.code.length) l hi hj; omega
+
+theorem sccTablesLabelsUnique {T : Target} (L : TargetLayout T) (hcl : Rega.LabelClean T.toIsa)
+    (htcl : EmitTableClean T.toIsa) {lt : LegalTarget} (tables : List CallTable)
+    {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (h : checkLinkSccListTables L tables ext₀ chunks = true) :
+    T.LabelsUnique (sccTablesHost L tables ext₀ chunks h) := by
+  have hp := checkLinkSccListTables_parts h
+  have hnd_fn := (List.nodup_append.mp (List.nodup_append.mp hp.2.2.2.2.2.1).1).1
+  have hok_fns : (sccChunksFnsTables chunks).all (fun f => fnNameOk f.name) = true := by
+    simpa [List.all_map, Function.comp_def] using hp.2.2.1
+  obtain ⟨hmem, huniq⟩ := sccChunksTables_code_labels hcl chunks hnd_fn hok_fns
+  have hok_all : ((sccChunksFnsTables chunks).map Fn.name ++ tables.map CallTable.name ++
+      exits).all fnNameOk = true := by
+    simp only [List.all_append, Bool.and_eq_true]; exact ⟨⟨hp.2.2.1, hp.2.2.2.1⟩, hp.2.2.2.2.1⟩
+  intro i j l hi hj; rw [sccTablesProg_host] at hi hj
+  exact append_tables_exits_labelsUnique hcl htcl hmem huniq hp.2.2.2.2.2.1 hok_all i j l hi hj
+
+theorem sccTablesNilLabelsUnique {T : Target} (L : TargetLayout T)
+    (hcl : Rega.LabelClean T.toIsa) {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    (ext₀ : List (SigEntry × Nat)) (chunks : List (ChunkTables T lt [] exits nX))
+    (h : checkLinkSccListTables L [] ext₀ chunks = true) :
+    T.LabelsUnique (sccTablesHost L [] ext₀ chunks h) := by
+  have hp := checkLinkSccListTables_parts h
+  have hnd1 := List.nodup_append.mp hp.2.2.2.2.2.1
+  have hnd_fn := (List.nodup_append.mp hnd1.1).1
+  have hok_fns : (sccChunksFnsTables chunks).all (fun f => fnNameOk f.name) = true := by
+    simpa [List.all_map, Function.comp_def] using hp.2.2.1
+  obtain ⟨hmem, huniq⟩ := sccChunksTables_code_labels hcl chunks hnd_fn hok_fns
+  have hnd_fe : ((sccChunksFnsTables chunks).map Fn.name ++ exits).Nodup := by
+    simpa using hp.2.2.2.2.2.1
+  have hok_fe : ((sccChunksFnsTables chunks).map Fn.name ++ exits).all fnNameOk = true := by
+    simp only [List.all_append, Bool.and_eq_true]; exact ⟨hp.2.2.1, hp.2.2.2.2.1⟩
+  intro i j l hi hj; rw [sccTablesProg_host] at hi hj
+  dsimp only [sccFullCodeTables, emitTables] at hi hj
+  rw [List.flatMap_nil, List.append_nil] at hi hj
+  exact append_exits_labelsUnique hcl hmem huniq hnd_fe hok_fe i j l hi hj
+
+@[expose] def sccBoundTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} : List (ChunkTables T lt tables exits nX) → Sym → Nat
+  | [], _ => 0
+  | c :: cs, nm => if (c.fns.map Fn.name).contains nm then c.bound nm else sccBoundTables cs nm
+
+theorem sccBoundTables_le_max {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (chunks : List (ChunkTables T lt tables exits nX)) (nm : Sym),
+      sccBoundTables chunks nm ≤ sccChunksMaxBoundTables chunks
+  | [], _ => Nat.le_refl 0
+  | c :: cs, nm => by
+    dsimp only [sccBoundTables, sccChunksMaxBoundTables]; split
+    · refine Nat.le_trans ?_ (Nat.le_max_left _ _)
+      cases c with
+      | legacy lc _ =>
+        cases lc with
+        | acyc m => exact m.compiled.bound_le_max nm
+        | recBudgetSCC _ _ _ _ _ m => exact m.bound_le_max nm
+      | acyc m => exact m.bound_le nm
+      | recBudgetSCC _ _ _ _ _ m => exact m.bound_le_max nm
+    · exact Nat.le_trans (sccBoundTables_le_max cs nm) (Nat.le_max_right _ _)
+
+private theorem mem_sccChunksFnsTables_of_mem {T : Target} {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat}
+    {c : ChunkTables T lt tables exits nX} :
+    ∀ {cs : List (ChunkTables T lt tables exits nX)},
+      c ∈ cs → ∀ {g : Fn}, g ∈ c.fns → g ∈ sccChunksFnsTables cs
+  | [], hc, _, _ => nomatch hc
+  | _ :: _, hc, _, hg => by
+    rcases List.mem_cons.mp hc with rfl | hds
+    · exact List.mem_append_left _ hg
+    · exact List.mem_append_right _ (mem_sccChunksFnsTables_of_mem hds hg)
+
+theorem sccBoundTables_eq_chunk {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (chunks : List (ChunkTables T lt tables exits nX)),
+      ((sccChunksFnsTables chunks).map Fn.name).Nodup →
+      ∀ c ∈ chunks, ∀ {nm : Sym}, nm ∈ c.fns.map Fn.name → sccBoundTables chunks nm = c.bound nm
+  | [], _, _, hc, _, _ => nomatch hc
+  | c₀ :: cs, hnd, c, hc, nm, hnm => by
+    dsimp only [sccChunksFnsTables] at hnd; simp only [List.map_append] at hnd
+    have hnd_s := List.nodup_append.mp hnd
+    rcases List.mem_cons.mp hc with rfl | hcs
+    · have hcon : (c.fns.map Fn.name).contains nm = true := by
+        simpa [List.contains_eq_mem] using hnm
+      dsimp only [sccBoundTables]; simp only [hcon, ↓reduceIte]
+    · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hnm
+      have hnot0 : f.name ∉ c₀.fns.map Fn.name := fun h0 => hnd_s.2.2 f.name h0 f.name
+        (List.mem_map_of_mem (mem_sccChunksFnsTables_of_mem hcs hf)) rfl
+      have hcon : (c₀.fns.map Fn.name).contains f.name = false := by
+        simpa [List.contains_eq_mem] using hnot0
+      dsimp only [sccBoundTables]; simp only [hcon, Bool.false_eq_true, ↓reduceIte]
+      exact sccBoundTables_eq_chunk cs hnd_s.2.1 c hcs (List.mem_map_of_mem hf)
+
+@[expose] def semChunksTables {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} (extSigs : List SigEntry) (Γ₀ : Env) :
+    List (ChunkTables T lt tables exits nX) → Env
+  | [] => Γ₀ | c :: cs => semChunksTables (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀) cs
+
+theorem semChunksTables_agree_earlier {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} :
+    ∀ (cs : List (ChunkTables T lt tables exits nX)) (extSigs : List SigEntry) (Γ₀ : Env)
+      {f : Fn}, f.name ∉ (sccChunksFnsTables cs).map Fn.name → f.sig ∈ extSigs →
+      ∀ xs m Q X, semChunksTables extSigs Γ₀ cs f.name f.as f.rs xs m Q X ↔
+        Γ₀ f.name f.as f.rs xs m Q X
+  | [], _, _, _, _, _, _, _, _, _ => Iff.rfl
+  | c :: cs, extSigs, Γ₀, f, hnot, hmem, xs, m, Q, X => by
+    dsimp only [sccChunksFnsTables] at hnot
+    simp only [List.map_append, List.mem_append, not_or] at hnot
+    dsimp only [semChunksTables]
+    rw [semChunksTables_agree_earlier cs (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
+      hnot.2 (List.mem_append_right _ hmem) xs m Q X]
+    exact c.sem_iff_of_not_mem hnot.1 hmem xs m Q X
+
+private theorem chunkTables_step_wp {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat}
+    (h : T.mach.Host) (c : ChunkTables T lt tables exits nX) (k₀ : Nat)
+    (acc : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γcur : Env)
+    (hinf_c : c.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hcompat : ∀ g bg, lookupBound c.extCallees g = some bg → lookupBound acc g = some bg)
+    (hcalls_c : c.callsOk extSigs = true) (hnd_fns : (c.fns.map Fn.name).Nodup)
+    (hnd_ext : (extSigs.map Prod.fst).Nodup)
+    (hdisj_fns_ext : ∀ a ∈ c.fns.map Fn.name, ∀ b ∈ extSigs.map Prod.fst, a ≠ b)
+    (hwf : ∀ g ∈ c.fns, g.Wf)
+    (hsupp : ∀ g ∈ c.fns, (g.earlyOpt).body.supportsSourceTables lt = true)
+    (hacc : ∀ p ∈ acc,
+      T.FnSpec h p.1.1 (legalEnv lt (Env.restrict Γcur extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hacc_uniq : ∀ p ∈ acc, ∀ q ∈ acc, p.1.1 = q.1.1 → p.2 = q.2)
+    (hdisj_c_ext : ∀ p ∈ acc, p.1.1 ∉ c.fns.map Fn.name)
+    (hexits : ∀ g ∈ exits, T.Defined h g)
+    (htables : T.TablesOk h tables) :
+    ∀ g ∈ c.fns, T.Defined h g.name ∧ T.FnSpec h g.name
+      (legalEnv lt (Env.onlyFn g (c.sem extSigs Γcur)) g.name
+        (lt.legalSig g.as) (lt.legalSig g.rs))
+      (c.bound g.name) nX := by
+  cases c with
+  | legacy lc hsupp0 =>
+    letI : PostPairOk T := PostPairOkTables.toPostPairOk
+    exact chunk_step_wp h lc k₀ acc extSigs Γcur hinf_c hu hcompat hcalls_c hnd_fns hnd_ext
+      hdisj_fns_ext hwf hsupp0 hacc hacc_uniq hdisj_c_ext hexits
+  | acyc cc =>
+    let M : Module := ⟨cc.fs, externsOfSigs extSigs, exits⟩
+    let Γnext : Env := Env.sccStep M (Env.semScc M Γcur) Γcur
+    have hMnd : M.namesNodup := by
+      rw [Module.namesNodup, Module.names,
+        show M.externs.map Extern.name = extSigs.map Prod.fst by
+          simp [M, externsOfSigs, List.map_map, Function.comp_def]]
+      exact List.nodup_append.mpr ⟨hnd_fns, hnd_ext, hdisj_fns_ext⟩
+    have haux_acc := compileModuleTablesAux_mono_lookupBound hcompat cc.compileAux_eq
+    have hwp_step : ∀ g ∈ M.fns, ∀ xs m Q X,
+        Γnext g.name g.as g.rs xs m Q X → Func.wp Γnext g.body xs m Q X := by
+      intro g hg xs m Q X hΓ; rcases hΓ with ⟨_, hg_sem⟩ | ⟨hex_mem, _⟩
+      · rcases Env.lfp_post (sccOp_mono M Γcur) g.name g.as g.rs xs m Q X hg_sem with
+          ⟨_, fn, hfn, hnm, ha, hr, hwp⟩
+        obtain rfl := fn_eq_of_mem_fns hnd_fns hfn hg hnm; exact hwp
+      · exact absurd hex_mem (fn_name_not_mem_externs_mod hMnd hg)
+    have hext_M : ∀ p ∈ acc,
+        T.FnSpec h p.1.1 (legalEnv lt (Env.ofModule M Γnext) p.1.1 p.1.2.1 p.1.2.2) p.2 nX := by
+      intro p hp; refine Target.FnSpec.of_spec T (hacc p hp) fun args m0 Q X hleg => ?_
+      rcases hleg with ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hsig, hΓ⟩
+      have hnot_fnsig : (p.1.1, as₀, bs₀) ∉ M.fns.map Fn.sig := fun hm => by
+        obtain ⟨fn, hfn, heq⟩ := List.mem_map.mp hm
+        exact hdisj_c_ext p hp ((congrArg Prod.fst heq) ▸ List.mem_map_of_mem hfn)
+      rcases List.mem_append.mp hsig with hm_fn | hm_ex
+      · exact absurd hm_fn hnot_fnsig
+      · rw [externsOfSigs_map_sig] at hm_ex
+        rcases hΓ with ⟨_, _⟩ | ⟨_, hΓcur⟩
+        · exact absurd ‹_› hnot_fnsig
+        · exact ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hm_ex, hΓcur⟩
+    have hMod := (Module.moduleOk_of_checkAcyclic hcalls_c hwf hwp_step).ofModule
+    have hfnsOk : ∀ f ∈ M.fns, f ∈ M.fns ∧ f.Wf ∧
+        (f.earlyOpt).body.supportsSourceTables lt = true ∧
+        ∀ xs m P E, Env.ofModule M Γnext f.name f.as f.rs xs m P E →
+          Func.wp (Env.ofModule M Γnext) f.body xs m P E := fun f hf => by
+      obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hf
+      exact ⟨hf, hwf f hf, hsupp f hf, (hMod.fnsOk pre f post hsplit).2.2⟩
+    have hsound := compileTablesAux_sound_aux T h lt M Γnext hMnd exits nX tables hexits htables
+      haux_acc hinf_c hu hnd_fns hfnsOk hext_M hacc_uniq hdisj_c_ext
+    intro g hg
+    obtain ⟨g', hg', hnm, hdef, hspec⟩ :=
+      hsound (g.name, cc.bound g.name) (cc.bound_mem (List.mem_map_of_mem hg))
+    obtain rfl := fn_eq_of_mem_fns hnd_fns hg hg' hnm
+    refine ⟨hdef, Target.FnSpec.of_spec T hspec fun _ _ _ _ ⟨_, _, has₀, hbs₀, _, _, _,
+        hxs₀, hQ₀, hX₀, _, ha, hb, hΓn⟩ => ?_⟩
+    subst ha; subst hb
+    exact ⟨g.as, g.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀,
+      List.mem_append_left _ (List.mem_map_of_mem hg), hΓn⟩
+  | recBudgetSCC ext bfs hints maxB expB cbr =>
+    let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, exits⟩
+    have hdisj_b : ∀ p ∈ acc, p.1.1 ∉ bfs.map (fun b => b.toFn.name) := fun p hp hm =>
+      hdisj_c_ext p hp (by dsimp only [ChunkTables.fns]; rwa [List.map_map])
+    let M_acc : BudgetRecChunkTables T lt tables acc exits nX bfs hints maxB expB :=
+      { cbr with
+        compileAux_eq := compileModuleBudgetRecTablesAux_mono (fun _ ht => ht) hcompat
+          cbr.compileAux_eq
+        disj_ext := hdisj_b }
+    have hext_M : ∀ p ∈ acc, T.FnSpec h p.1.1
+        (legalEnv lt (Env.restrict Γcur BM.extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX := fun p hp => by
+      dsimp only [BM, BudgetModule.extSigs]; rw [externsOfSigs_map_sig]; exact hacc p hp
+    have hres := link_scc_budget_tables_lfp M_acc BM rfl h Γcur k₀ hinf_c hu hcalls_c
+      (fun b hb => hwf b.toFn (List.mem_map_of_mem hb))
+      (fun b hb => hsupp b.toFn (List.mem_map_of_mem hb)) hext_M hacc_uniq hexits htables
+    have hMnd := Module.namesNodup_of_checkNamesNodup ((Bool.and_eq_true _ _).mp hcalls_c).1
+    intro g hg; obtain ⟨bg, hbg, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨hdef, hspec⟩ := hres (cbr.bound bg.toFn.name) (cbr.bound_ra_le bg.toFn.name) bg hbg
+    refine ⟨hdef, Target.FnSpec.of_spec T hspec fun _ _ _ _ ⟨_, _, has₀, hbs₀, _, _, _,
+        hxs₀, hQ₀, hX₀, _, ha, hb, hstep⟩ => ?_⟩
+    subst ha; subst hb
+    rcases hstep with ⟨_, hsem⟩ | ⟨hmemE, _⟩
+    · exact ⟨bg.toFn.as, bg.toFn.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hsem⟩
+    · exact absurd hmemE (fn_name_not_mem_externs_mod hMnd (List.mem_map_of_mem hbg))
+
+private theorem chunkTables_sig_decomp {T : Target} {lt : LegalTarget} {tables : List CallTable}
+    {exits : List Sym} {nX : Nat} {h : T.mach.Host}
+    (c : ChunkTables T lt tables exits nX) (cs : List (ChunkTables T lt tables exits nX))
+    (acc : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γcur : Env)
+    (hnd : ((c.fns.map Fn.name ++ (sccChunksFnsTables cs).map Fn.name) ++
+      extSigs.map Prod.fst).Nodup)
+    (hchunk_spec : ∀ g ∈ c.fns, T.Defined h g.name ∧ T.FnSpec h g.name
+      (legalEnv lt (Env.onlyFn g (c.sem extSigs Γcur)) g.name
+        (lt.legalSig g.as) (lt.legalSig g.rs)) (c.bound g.name) nX)
+    (hacc : ∀ p ∈ acc,
+      T.FnSpec h p.1.1 (legalEnv lt (Env.restrict Γcur extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hacc_uniq : ∀ p ∈ acc, ∀ q ∈ acc, p.1.1 = q.1.1 → p.2 = q.2)
+    (hdisj_c_ext : ∀ p ∈ acc, p.1.1 ∉ c.fns.map Fn.name)
+    (hacc_disj : ∀ p ∈ acc, p.1.1 ∉ (c.fns ++ sccChunksFnsTables cs).map Fn.name) :
+    ((sccChunksFnsTables cs).map Fn.name ++ (c.fns.map Fn.sig ++ extSigs).map Prod.fst).Nodup ∧
+    (∀ p ∈ c.sigBounds.reverse ++ acc, T.FnSpec h p.1.1
+      (legalEnv lt (Env.restrict (c.sem extSigs Γcur) (c.fns.map Fn.sig ++ extSigs))
+        p.1.1 p.1.2.1 p.1.2.2) p.2 nX) ∧
+    (∀ p ∈ c.sigBounds.reverse ++ acc, ∀ q ∈ c.sigBounds.reverse ++ acc,
+      p.1.1 = q.1.1 → p.2 = q.2) ∧
+    (∀ p ∈ c.sigBounds.reverse ++ acc, p.1.1 ∉ (sccChunksFnsTables cs).map Fn.name) := by
+  have hnd_1 := List.nodup_append.mp hnd; have hnd_fns := List.nodup_append.mp hnd_1.1
+  have hmapFst : (c.fns.map Fn.sig ++ extSigs).map Prod.fst =
+      c.fns.map Fn.name ++ extSigs.map Prod.fst := by simp [List.map_append, Fn.sig]
+  have hndS : ((c.fns.map Fn.sig ++ extSigs).map Prod.fst).Nodup := by
+    rw [hmapFst]; exact List.nodup_append.mpr ⟨hnd_fns.1, hnd_1.2.1,
+      fun a ha b hb he => hnd_1.2.2 a (List.mem_append_left _ ha) b hb he⟩
+  have hsigB : ∀ p ∈ c.sigBounds.reverse, ∃ g ∈ c.fns,
+      p = ((g.name, lt.legalSig g.as, lt.legalSig g.rs), c.bound g.name) :=
+    fun p hp => c.mem_sigBounds (List.mem_reverse.mp hp)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [hmapFst]; refine List.nodup_append.mpr ⟨hnd_fns.2.1, by rw [← hmapFst]; exact hndS,
+      fun a ha b hb he => (List.mem_append.mp hb).elim (fun h => hnd_fns.2.2 b h a ha he.symm)
+        (fun h => hnd_1.2.2 a (List.mem_append_right _ ha) b h he)⟩
+  · intro p hp; rcases List.mem_append.mp hp with hp_c | hp_acc
+    · obtain ⟨g, hg, rfl⟩ := hsigB p hp_c
+      refine Target.FnSpec.of_spec T (hchunk_spec g hg).2 fun _ _ _ _ ⟨_, _, has₀, hbs₀,
+          _, _, _, hxs₀, hQ₀, hX₀, hmemS, hΓ⟩ => ?_
+      obtain ⟨rfl, rfl⟩ := mem_unique_fst hndS hmemS
+        (List.mem_append_left _ (List.mem_map_of_mem hg))
+      exact ⟨g.as, g.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
+    · refine Target.FnSpec.of_spec T (hacc p hp_acc) fun _ _ _ _ ⟨_, _, has₀, hbs₀,
+          xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hmemS, hΓ⟩ => ?_
+      have hnot_fn := hdisj_c_ext p hp_acc
+      rcases List.mem_append.mp hmemS with hm_c | hm_e
+      · obtain ⟨fn, hfn, heq⟩ := List.mem_map.mp hm_c
+        exact absurd ((congrArg Prod.fst heq) ▸ List.mem_map_of_mem hfn) hnot_fn
+      · exact ⟨_, _, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hm_e,
+          (c.sem_iff_of_not_mem hnot_fn hm_e _ _ _ _).mp hΓ⟩
+  · intro p hp q hq hnm; rcases List.mem_append.mp hp with hp_c | hp_acc <;>
+        rcases List.mem_append.mp hq with hq_c | hq_acc
+    · obtain ⟨g₁, hg₁, rfl⟩ := hsigB p hp_c; obtain ⟨g₂, hg₂, rfl⟩ := hsigB q hq_c
+      rw [fn_eq_of_mem_fns hnd_fns.1 hg₁ hg₂ hnm]
+    · obtain ⟨g₁, hg₁, rfl⟩ := hsigB p hp_c
+      exact absurd (hnm ▸ List.mem_map_of_mem hg₁) (hdisj_c_ext q hq_acc)
+    · obtain ⟨g₂, hg₂, rfl⟩ := hsigB q hq_c
+      exact absurd (hnm.symm ▸ List.mem_map_of_mem hg₂) (hdisj_c_ext p hp_acc)
+    · exact hacc_uniq p hp_acc q hq_acc hnm
+  · intro p hp hm; rcases List.mem_append.mp hp with hp_c | hp_acc
+    · obtain ⟨g, hg, rfl⟩ := hsigB p hp_c
+      exact hnd_fns.2.2 g.name (List.mem_map_of_mem hg) g.name hm rfl
+    · exact hacc_disj p hp_acc (by rw [List.map_append]; exact List.mem_append_right _ hm)
+
+theorem linkChunksTables_fnSpec {T : Target} [PostPairOkTables T] {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat}
+    (h : T.mach.Host) (ext₀ : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γ₀ : Env)
+    (chunks : List (ChunkTables T lt tables exits nX)) (k₀ : Nat)
+    (hc : (sccChunksCodeTables chunks).IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hchkExt : checkSccChunksExtTables ext₀ chunks = true)
+    (hcalls : checkChunksCallsTables exits extSigs chunks = true)
+    (hnd : ((sccChunksFnsTables chunks).map Fn.name ++ extSigs.map Prod.fst).Nodup)
+    (hwf : ∀ f ∈ sccChunksFnsTables chunks, f.Wf)
+    (hsupp : ∀ f ∈ sccChunksFnsTables chunks, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hext : ∀ p ∈ ext₀,
+      T.FnSpec h p.1.1 (legalEnv lt (Env.restrict Γ₀ extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : ∀ p ∈ ext₀, ∀ q ∈ ext₀, p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ ext₀, p.1.1 ∉ (sccChunksFnsTables chunks).map Fn.name)
+    (hexits : ∀ g ∈ exits, T.Defined h g)
+    (htables : T.TablesOk h tables) :
+    ∀ c ∈ chunks, ∀ f ∈ c.fns, T.Defined h f.name ∧ T.FnSpec h f.name
+      (legalEnv lt (Env.onlyFn f (semChunksTables extSigs Γ₀ chunks)) f.name
+        (lt.legalSig f.as) (lt.legalSig f.rs)) (c.bound f.name) nX := by
+  cases chunks with
+  | nil => intro _ hc; nomatch hc
+  | cons c cs =>
+    intro c' hc' f hf
+    dsimp only [checkSccChunksExtTables] at hchkExt; dsimp only [checkChunksCallsTables] at hcalls
+    simp only [Bool.and_eq_true] at hchkExt hcalls
+    obtain ⟨hinf_c, hinf_cs⟩ := List.IsInfixAt.append hc
+    have hnd_top : ((c.fns.map Fn.name ++ (sccChunksFnsTables cs).map Fn.name) ++
+        extSigs.map Prod.fst).Nodup := by simpa [sccChunksFnsTables, List.map_append] using hnd
+    have hnd_1 := List.nodup_append.mp hnd_top; have hnd_fns := List.nodup_append.mp hnd_1.1
+    have hdisj_c_ext : ∀ p ∈ ext₀, p.1.1 ∉ c.fns.map Fn.name := fun p hp hm =>
+      hext_disj p hp (by
+        dsimp only [sccChunksFnsTables]; rw [List.map_append]; exact List.mem_append_left _ hm)
+    have hchunk_spec := chunkTables_step_wp h c k₀ ext₀ extSigs Γ₀ hinf_c hu
+      (checkExtCompat_lookupBound hchkExt.1) hcalls.1 hnd_fns.1 hnd_1.2.1
+      (fun a ha b hb he => hnd_1.2.2 a (List.mem_append_left _ ha) b hb he)
+      (fun g hg => hwf g (List.mem_append_left _ hg))
+      (fun g hg => hsupp g (List.mem_append_left _ hg)) hext hext_uniq hdisj_c_ext hexits htables
+    rcases List.mem_cons.mp hc' with rfl | hcs
+    · refine ⟨(hchunk_spec f hf).1, Target.FnSpec.of_spec T (hchunk_spec f hf).2
+        fun _ _ _ _ ⟨_, _, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀, _, ha, hb, hsem⟩ => ?_⟩
+      subst ha; subst hb
+      have hnot_rest : f.name ∉ (sccChunksFnsTables cs).map Fn.name := fun hm =>
+        hnd_fns.2.2 f.name (List.mem_map_of_mem hf) f.name hm rfl
+      exact ⟨f.as, f.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀, rfl, rfl, rfl,
+        (semChunksTables_agree_earlier cs (c'.fns.map Fn.sig ++ extSigs) (c'.sem extSigs Γ₀)
+          hnot_rest (List.mem_append_left _ (List.mem_map_of_mem hf)) _ _ _ _).mp hsem⟩
+    · obtain ⟨hnd_cs, hacc', hacc_uniq', hacc_disj'⟩ :=
+        chunkTables_sig_decomp c cs ext₀ extSigs Γ₀ hnd_top hchunk_spec hext hext_uniq
+          hdisj_c_ext hext_disj
+      exact linkChunksTables_fnSpec h (c.sigBounds.reverse ++ ext₀) (c.fns.map Fn.sig ++ extSigs)
+        (c.sem extSigs Γ₀) cs (k₀ + c.code.length) hinf_cs hu hchkExt.2 hcalls.2
+        hnd_cs (fun g hg => hwf g (List.mem_append_right _ hg))
+        (fun g hg => hsupp g (List.mem_append_right _ hg))
+        hacc' hacc_uniq' hacc_disj' hexits htables c' hcs f hf
+
+theorem linkChunksTables_fnSpec_linked {T : Target} [PostPairOkTables T] (L : TargetLayout T)
+    {lt : LegalTarget} (tables : List CallTable) {exits : List Sym} {nX : Nat}
+    (ext₀ : List (SigEntry × Nat)) (extSigs : List SigEntry) (Γ₀ : Env)
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (hchk : checkLinkSccListTables L tables ext₀ chunks = true)
+    (hu : T.LabelsUnique (sccTablesHost L tables ext₀ chunks hchk))
+    (hcalls : checkChunksCallsTables exits extSigs chunks = true)
+    (hnd_ext : (extSigs.map Prod.fst).Nodup)
+    (hdisj_ext : ∀ nm ∈ (sccChunksFnsTables chunks).map Fn.name, nm ∉ extSigs.map Prod.fst)
+    (hwf : ∀ f ∈ sccChunksFnsTables chunks, f.Wf)
+    (hsupp : ∀ f ∈ sccChunksFnsTables chunks, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hext : ∀ p ∈ ext₀, T.FnSpec (sccTablesHost L tables ext₀ chunks hchk) p.1.1
+      (legalEnv lt (Env.restrict Γ₀ extSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : ∀ p ∈ ext₀, ∀ q ∈ ext₀, p.1.1 = q.1.1 → p.2 = q.2)
+    (htables : T.TablesOk (sccTablesHost L tables ext₀ chunks hchk) tables) :
+    ∀ c ∈ chunks, ∀ f ∈ c.fns,
+      T.Defined (sccTablesHost L tables ext₀ chunks hchk) f.name ∧
+      T.FnSpec (sccTablesHost L tables ext₀ chunks hchk) f.name
+        (legalEnv lt (Env.onlyFn f (semChunksTables extSigs Γ₀ chunks)) f.name
+          (lt.legalSig f.as) (lt.legalSig f.rs)) (sccBoundTables chunks f.name) nX := by
+  have hp := checkLinkSccListTables_parts hchk
+  have hnd_fns := (List.nodup_append.mp (List.nodup_append.mp hp.2.2.2.2.2.1).1).1
+  have hnd : ((sccChunksFnsTables chunks).map Fn.name ++ extSigs.map Prod.fst).Nodup :=
+    List.nodup_append.mpr ⟨hnd_fns, hnd_ext, fun a ha b hb he => hdisj_ext a ha (he ▸ hb)⟩
+  intro c hc f hf
+  have hinf := (List.IsInfixAt.append (sccTablesCode_infix_host L tables ext₀ chunks hchk)).1
+  have hres := linkChunksTables_fnSpec (sccTablesHost L tables ext₀ chunks hchk) ext₀ extSigs Γ₀
+    chunks 0 hinf hu hp.1 hcalls hnd hwf hsupp hext hext_uniq hp.2.1
+    (fun _ hg => sccTablesDefined_exit_host L tables ext₀ chunks hchk hg) htables c hc f hf
+  rw [sccBoundTables_eq_chunk chunks hnd_fns c hc (List.mem_map_of_mem hf)]; exact hres
+
+theorem linkChunksTables_fnSpec_host {T : Target} [PostPairOkTables T] (L : TargetLayout T)
+    {lt : LegalTarget} (tables : List CallTable) {exits : List Sym} {nX : Nat}
+    (chunks : List (ChunkTables T lt tables exits nX))
+    (hchk : checkLinkSccListTables L tables [] chunks = true)
+    (hu : T.LabelsUnique (sccTablesHost L tables [] chunks hchk))
+    (hcalls : checkChunksCallsTables exits [] chunks = true)
+    (hwf : ∀ f ∈ sccChunksFnsTables chunks, f.Wf)
+    (hsupp : ∀ f ∈ sccChunksFnsTables chunks, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (htables : T.TablesOk (sccTablesHost L tables [] chunks hchk) tables) :
+    ∀ c ∈ chunks, ∀ f ∈ c.fns,
+      T.Defined (sccTablesHost L tables [] chunks hchk) f.name ∧
+      T.FnSpec (sccTablesHost L tables [] chunks hchk) f.name
+        (legalEnv lt (Env.onlyFn f (semChunksTables [] (fun _ _ _ _ _ _ _ => False) chunks))
+          f.name (lt.legalSig f.as) (lt.legalSig f.rs)) (sccBoundTables chunks f.name) nX :=
+  linkChunksTables_fnSpec_linked L tables [] [] (fun _ _ _ _ _ _ _ => False) chunks hchk hu hcalls
+    List.nodup_nil (fun _ _ hm => nomatch hm) hwf hsupp
+    (fun _ h => nomatch h) (fun _ h => nomatch h) htables
+
 end LeanQbe.T
