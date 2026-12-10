@@ -820,16 +820,16 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     u32 oc = tab->cap_slacks;
     u32 nc = oc * 2u;
     u64 p_sv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_var), oc, nc, 4ULL);
-    u64 p_so = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_off), oc, nc, 4ULL);
-    u64 p_sl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_len), oc, nc, 4ULL);
-    u64 p_sn = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_ht_next), oc, nc, 4ULL);
-    if (p_sv == 0ULL || p_so == 0ULL || p_sl == 0ULL || p_sn == 0ULL) {
-      tab->oom_flag = 1u;
-      return LIRA_NONE;
-    }
+    if (p_sv == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->slack_var = reinterpret_cast<u32 *>(p_sv);
+    u64 p_so = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_off), oc, nc, 4ULL);
+    if (p_so == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->slack_def_off = reinterpret_cast<u32 *>(p_so);
+    u64 p_sl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_len), oc, nc, 4ULL);
+    if (p_sl == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->slack_def_len = reinterpret_cast<u32 *>(p_sl);
+    u64 p_sn = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_ht_next), oc, nc, 4ULL);
+    if (p_sn == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->slack_ht_next = reinterpret_cast<u32 *>(p_sn);
     tab->cap_slacks = nc;
   }
@@ -856,10 +856,11 @@ u32 lira_intern_slack(LiraTableau *tab, const u32 *vars, BigRat *rats, u32 n_ter
     u32 nc = oc * 2u;
     while (nc < tab->n_slack_defs + n_terms) { nc = nc * 2u; }
     u64 p_dv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_vars), oc, nc, 4ULL);
+    if (p_dv == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    tab->slack_def_vars = reinterpret_cast<u32 *>(p_dv);
     u64 p_dr = grow_arr(tab->heap, reinterpret_cast<u64>(tab->slack_def_rats),
                         oc, nc, sizeof(BigRat));
-    if (p_dv == 0ULL || p_dr == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
-    tab->slack_def_vars = reinterpret_cast<u32 *>(p_dv);
+    if (p_dr == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->slack_def_rats = reinterpret_cast<BigRat *>(p_dr);
     tab->cap_slack_defs = nc;
   }
