@@ -289,6 +289,8 @@ syntax_affixed (suffixes := cc, wlq) "cmov" : x64_cmov_op
 declare_syntax_cat x64_unary_op (behavior := both)
 /-- Unsigned multiply (`%rdx:%rax ← %rax * src`). -/
 syntax_affixed (suffixes := bwlq) "mul" : x64_unary_op
+syntax_affixed (suffixes := bwlq) "div" : x64_unary_op
+syntax_affixed (suffixes := bwlq) "idiv" : x64_unary_op
 /-- Two's complement negation (`dst ← -dst`). -/
 syntax_affixed (suffixes := bwlq) "neg" : x64_unary_op
 /-- Decrement by 1 (`dst ← dst - 1`). -/
@@ -368,6 +370,26 @@ syntax &"pblendw" : x64_avx_imm_op
 syntax &"vprord" : x64_avx_imm_op
 /-- Shift packed doublewords logical right by immediate count (AVX-512). -/
 syntax &"vpsrld" : x64_avx_imm_op
+
+/-- AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
+declare_syntax_cat x64_avx3_op (behavior := both)
+/-- Add packed 32-bit integers. -/
+syntax &"vpaddd" : x64_avx3_op
+/-- Packed shuffle bytes, within each 16-byte block. -/
+syntax &"vpshufb" : x64_avx3_op
+/-- Permute quadwords from two tables, overwriting the indices. -/
+syntax &"vpermi2q" : x64_avx3_op
+/-- Permute doublewords from two tables, overwriting the indices. -/
+syntax &"vpermi2d" : x64_avx3_op
+
+/-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
+declare_syntax_cat x64_avx3_imm_op (behavior := both)
+/-- Bitwise ternary logic, from a truth table. -/
+syntax &"vpternlogd" : x64_avx3_imm_op
+/-- Shuffle packed single-precision values from two sources. -/
+syntax &"vshufps" : x64_avx3_imm_op
+/-- Insert 256 bits of packed quadwords into one half of the first source. -/
+syntax &"vinserti64x4" : x64_avx3_imm_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
@@ -454,6 +476,12 @@ declare_syntax_cat x64_jcc_op (behavior := both)
 /-- Conditional relative jump to label if condition holds. -/
 syntax_affixed (suffixes := cc) "j" : x64_jcc_op
 
+declare_syntax_cat x64_prefetch_op (behavior := both)
+syntax &"prefetcht0" : x64_prefetch_op
+syntax &"prefetcht1" : x64_prefetch_op
+syntax &"prefetcht2" : x64_prefetch_op
+syntax &"prefetchnta" : x64_prefetch_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
@@ -477,9 +505,9 @@ syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(&"vpaddd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(&"vpternlogd" ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
@@ -508,6 +536,10 @@ syntax withPosition(&"jmp"   ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
 syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
+syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
+syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
+syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
+syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(x64_jcc_op ppSpace lineEq x64_ident) : x64_instr
 
 /-- X64 directive (label declaration, instruction, data word, or Lean term antiquotation). -/

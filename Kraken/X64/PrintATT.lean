@@ -98,6 +98,8 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .imul1 x => one "imul" (rm aw x)
   | .imul none a b => two "imul" (operand aw b) (rm aw a)
   | .imul (some d) a b => s!"imul{s} {operand aw b}, {rm aw a}, {rm aw d}"
+  | .div x => one "div" (rm aw x)
+  | .idiv x => one "idiv" (rm aw x)
   | .test a b => two "test" (operand aw b) (rm aw a)
   | .and d x => two "and" (operand aw x) (rm aw d)
   | .not d => one "not" (rm aw d)
@@ -126,6 +128,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
+  | .jrcxz l => match aw with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
@@ -133,6 +136,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .nop n => s!"nop {n}"
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
+  | .prefetch h a => s!"prefetch{h} {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
@@ -165,6 +169,11 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vprord d x i => s!"vprord ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpsrld d x i => s!"vpsrld ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
+  | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermi2q d a b => s!"vpermi2q {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermi2d d a b => s!"vpermi2d {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

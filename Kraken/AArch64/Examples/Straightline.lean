@@ -17,13 +17,10 @@ def swap : Program := ⸨prog|
   eor x1, x0, x1
   eor x0, x0, x1⸩
 
-theorem swap_correct [layout : WellFormedLayout swap] (s : MachineData) :
-    Eventually (step1 swap.toExecutable)
-      (fun s' =>
-        s'.pc = swap.toExecutable.addrOf swap.length ∧
-        s'.data.regs.X0 = s.regs.X1 ∧
-        s'.data.regs.X1 = s.regs.X0)
-      ⟨s, layout.start⟩ := by
+theorem swap_correct [WellFormedLayout swap] :
+    FragmentSpec swap (fun _ => True) fun s s' =>
+      s'.regs.X0 = s.regs.X1 ∧ s'.regs.X1 = s.regs.X0 := by
+  intro s _
   kprologue swap with s
   sym => kstep; tactic =>
   refine .done _ ⟨rfl, ?_⟩
@@ -35,12 +32,10 @@ def arithShift : Program := ⸨prog|
   lsl x2, x0, #2
   sub x3, x2, x0⸩
 
-theorem arithShift_correct [layout : WellFormedLayout arithShift] (s : MachineData) :
-    Eventually (step1 arithShift.toExecutable)
-      (fun s' =>
-        s'.pc = arithShift.toExecutable.addrOf arithShift.length ∧
-        s'.data.regs.X3 = 3 * (s.regs.X1 + 42))
-      ⟨s, layout.start⟩ := by
+theorem arithShift_correct [WellFormedLayout arithShift] :
+    FragmentSpec arithShift (fun _ => True) fun s s' =>
+      s'.regs.X3 = 3 * (s.regs.X1 + 42) := by
+  intro s _
   kprologue arithShift with s
   sym => kstep; tactic =>
   exact .done _ ⟨rfl, by grind⟩

@@ -6,7 +6,6 @@ Omnisemantics for AArch64.
 
 public import Kraken.AArch64.Monotonicity
 public import Kraken.AArch64.Semantics
-import Kraken.Attribute
 public import Kraken.OmniSemantics
 
 @[expose] public section
@@ -14,19 +13,11 @@ public import Kraken.OmniSemantics
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 
-@[kstep] def Effects.All (post : MachineState → Prop) : Effects → Prop
-  | .done a => post a
-  | .unimplemented _ => False
-  | .unaligned_sp .. => False
-  | .nonmem_load .. => False
-  | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∀ v: α, (cont v).All post
-  | .require_read_access _ _ cont => (cont ()).All post
-  | .require_write_access _ _ cont => (cont ()).All post
-  | .require_exec_access _ cont => (cont ()).All post
-
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
   (Executable.step e s .done).All post
+
+abbrev FragmentSpec := @Kraken.FragmentSpec _ _ _ step1
+abbrev CallSpec := @Kraken.CallSpec _ _ _ step1
 
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
     {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
@@ -62,7 +53,7 @@ theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
   match hsize : l.size k with
   | 0 =>
     apply Eventually.done
-    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Effects.All] using h
+    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Kraken.Effects.All] using h
   | _ + 1 =>
     refine .step _ post ?_ fun _ => .done _
     unfold step1 Executable.step
@@ -110,7 +101,7 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
       dsimp only [step1, Executable.step] at hstep
       letI := p.toExecutable.labels
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
-          Directives.interp, Effects.All] at hstep
+          Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]

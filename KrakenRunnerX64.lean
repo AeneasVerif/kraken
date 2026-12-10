@@ -92,15 +92,7 @@ def runKraken (asmCode : String)
 instance : StatusFlagBits StatusFlags where
   numBits := 6
   toBits f := f.cf.toNat ||| f.pf.toNat <<< 1 ||| f.af.toNat <<< 2 ||| f.zf.toNat <<< 3 ||| f.sf.toNat <<< 4 ||| f.of.toNat <<< 5
-  ofBits := NondetSupportingType.from_hash
-
--- Runs `Effects` to completion, resolving every `undefined` choice with `h`. Also returns
--- whether any `undefined` choice was made.
-partial def evalEffects (h : UInt64) (sawUndef : Bool) : Effects → Option (MachineData × Bool)
-  | .done st => some (st.data, sawUndef)
-  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok => evalEffects h sawUndef (ok ())
-  | @Effects.undefined _ t cont => evalEffects h true (cont (t.from_hash h))
-  | _ => none
+  ofBits := Kraken.NondetSupportingType.from_hash
 
 instance : Gen Width := ⟨gen_ctors% Width⟩
 instance : Gen AvxWidth := ⟨gen_ctors% AvxWidth⟩
@@ -130,6 +122,7 @@ instance : Gen AddrExpr := ⟨oneOf #[gen_ctors% AddrExpr,
 
 instance : Gen ShiftCountExpr := ⟨gen_ctors% ShiftCountExpr⟩
 instance : Gen RelRegOrMem := ⟨gen_ctors% RelRegOrMem⟩
+instance : Gen PrefetchLevel := ⟨gen_ctors% PrefetchLevel⟩
 instance {w} : Gen (RegOrMem w) := ⟨gen_ctors% RegOrMem⟩
 instance {w} : Gen (Operand w) := ⟨gen_ctors% Operand⟩
 instance {w} : Gen (AvxRegOrMem w) := ⟨gen_ctors% AvxRegOrMem⟩
@@ -163,7 +156,9 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     let exe := prog.fakeLayout
     let := exe.labels
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
-      { d with directive := fun s p h => evalEffects h false (d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")) }
+      { d with directive := fun s p h =>
+          let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")
+          (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
   runAssembler path := IO.Process.output { cmd := "as", args := #["-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString] }
