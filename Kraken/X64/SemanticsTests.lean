@@ -214,3 +214,11 @@ private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard accessChecks (runAvx (w := .W512)
     (.vpsll .W32 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.regOrMem at0x1010))) ==
   some ([(0x1010, 0x1020)], [])
+
+/-! `vpermi2b` picks bytes by the low bits of each index byte, and the table by the next bit up. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
+  BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128

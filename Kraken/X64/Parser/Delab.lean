@@ -944,8 +944,7 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vmovdqa32   _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqa" "32") aw
   | AvxOperation.vpadd _ nExpr _ _ _ => delabAvx3LaneOp "vpadd" nExpr aw
   | AvxOperation.vpshufb  _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpshufb))  aw
-  | AvxOperation.vpermi2q _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpermi2q)) aw
-  | AvxOperation.vpermi2d _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpermi2d)) aw
+  | AvxOperation.vpermi2 _ nExpr _ _ _ => delabAvx3LaneOp "vpermi2" nExpr aw
   | AvxOperation.vpand    _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpand))    aw
   | AvxOperation.vpandn   _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpandn))   aw
   | AvxOperation.vpor     _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpor))     aw

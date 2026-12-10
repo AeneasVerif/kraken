@@ -100,6 +100,7 @@ def corpus : List String := [
   "vprorq $7, %zmm7, %zmm8", "vprorq $63, (%rsp), %ymm9",
   "paddb (%rax), %xmm2", "paddw %xmm3, %xmm4", "paddq %xmm5, %xmm6",
   "vpaddb %ymm1, %ymm2, %ymm3", "vpaddw (%rax), %zmm4, %zmm5", "vpaddq %xmm6, %xmm7, %xmm8",
+  "vpermi2w %zmm1, %zmm2, %zmm3", "vpermi2b (%rax), %ymm4, %ymm5",
   "vmovdqa (%rsp), %xmm0", "vmovdqa %ymm1, 32(%rsp)", "vmovdqa %ymm2, %ymm3",
   "vpand %xmm0, %xmm1, %xmm2", "vpandn (%rax), %ymm3, %ymm4", "vpor %ymm5, %ymm6, %ymm7",
   "vpxor 32(%rsp), %xmm8, %xmm15",

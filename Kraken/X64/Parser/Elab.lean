@@ -672,8 +672,9 @@ def elabAvxLaneOp : String → TermElabM Expr
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_op`. -/
 def elabAvx3LaneOp : String → TermElabM Expr
-  | "vpadd" => pure (mkConst ``AvxOperation.vpadd)
-  | stem    => throwError "invalid packed 3-operand mnemonic '{stem}'"
+  | "vpadd"   => pure (mkConst ``AvxOperation.vpadd)
+  | "vpermi2" => pure (mkConst ``AvxOperation.vpermi2)
+  | stem      => throwError "invalid packed 3-operand mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_imm_op`. -/
 def elabAvxLaneImmOp : String → TermElabM Expr
@@ -690,8 +691,6 @@ def elabAvxShiftOp : String → TermElabM Expr
 def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_avx3_op| vpshufb)  => pure (mkConst ``AvxOperation.vpshufb)
-  | `(x64_avx3_op| vpermi2q) => pure (mkConst ``AvxOperation.vpermi2q)
-  | `(x64_avx3_op| vpermi2d) => pure (mkConst ``AvxOperation.vpermi2d)
   | `(x64_avx3_op| vpand)    => pure (mkConst ``AvxOperation.vpand)
   | `(x64_avx3_op| vpandn)   => pure (mkConst ``AvxOperation.vpandn)
   | `(x64_avx3_op| vpor)     => pure (mkConst ``AvxOperation.vpor)

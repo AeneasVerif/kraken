@@ -1071,6 +1071,8 @@ paddq %xmm5, %xmm6
 vpaddb %ymm1, %ymm2, %ymm3
 vpaddw (%rax), %zmm4, %zmm5
 vpaddq %xmm6, %xmm7, %xmm8
+vpermi2w %zmm1, %zmm2, %zmm3
+vpermi2b (%rax), %ymm4, %ymm5
 vmovdqa (%rsp), %xmm0
 vmovdqa %ymm1, 32(%rsp)
 vmovdqa %ymm2, %ymm3
@@ -1264,13 +1266,16 @@ section packed_lanes
   Instr.avx .W64 .W128 (.padd .W64 (.avx (.xmm .mm6)) (.avx (.xmm .mm5)))
 #guard ⸨instr| vpaddb %ymm1, %ymm2, %ymm3 ⸩ =
   Instr.avx .W64 .W256 (.vpadd .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpermi2w %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpermi2 .W16 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
 
 /--
 info: ⸨prog|
   vprord $7, %zmm7, %zmm8
   vprorq $63, (%rsp), %ymm9
   paddw %xmm3, %xmm4
-  vpaddb %ymm1, %ymm2, %ymm3⸩ : List _root_.Directive
+  vpaddb %ymm1, %ymm2, %ymm3
+  vpermi2b (%rax), %ymm4, %ymm5⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1278,6 +1283,7 @@ info: ⸨prog|
   vprorq $63, (%rsp), %ymm9
   paddw %xmm3, %xmm4
   vpaddb %ymm1, %ymm2, %ymm3
+  vpermi2b (%rax), %ymm4, %ymm5
 ⸩
 
 end packed_lanes

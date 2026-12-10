@@ -391,6 +391,8 @@ syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
 /-- Add packed integers. -/
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
+/-- Permute packed integers from two tables, overwriting the indices. -/
+syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
 
 /-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
@@ -408,10 +410,6 @@ syntax_affixed (suffixes := avx_wdq) "vpsrl" : x64_avx_shift_op
 declare_syntax_cat x64_avx3_op (behavior := both)
 /-- Packed shuffle bytes, within each 16-byte block. -/
 syntax &"vpshufb" : x64_avx3_op
-/-- Permute quadwords from two tables, overwriting the indices. -/
-syntax &"vpermi2q" : x64_avx3_op
-/-- Permute doublewords from two tables, overwriting the indices. -/
-syntax &"vpermi2d" : x64_avx3_op
 /-- Bitwise AND. -/
 syntax &"vpand" : x64_avx3_op
 /-- Bitwise AND of the complement of the first source with the second. -/

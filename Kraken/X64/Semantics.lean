@@ -935,16 +935,11 @@ match i with
     src1.interp s p (fun a s =>
       s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
   -- The destination holds the indices, and is then overwritten.
-  | .vpermi2q dst src1 src2 =>
+  | .vpermi2 n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
     dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 64 idx a b) p next)))
-  | .vpermi2d dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-    dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 32 idx a b) p next)))
+      s.setAvx dst (BitVec.permute2 n.bits idx a b) p next)))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
   | .vinserti64x4 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
