@@ -25,7 +25,9 @@ Pure (non-`meta`) vtable planner and thunk synthesizer for Tier-2 C++0 polymorph
 * Registers per-virtual-method `CallTable` signatures (`<Root>__vtbl__<slot>`) and virtual
   destructor tables (`<Root>__vtbl__dtor`) in `SymbolTable` (preserving `const` on `this` for
   `const` virtual methods).
-* Synthesizes ABI-uniform forwarding vthunks `<Sub>__<slot>__vthunk` and `<Sub>__vdtor`:
+* Synthesizes ABI-uniform forwarding vthunks `<Sub>__<k>__<slot>__vthunk` and `<Sub>__vdtor`,
+  where `k` is the slot's vtable index (unique per `Sub`, since derived classes extend the
+  inherited slot list):
   - Emits statement call + `return;` for `void` virtual methods (never `return void_call(...)`).
   - Emits non-`static inline` linkage (`isStatic := false, isInline := false`) so
     `pruneInline := true` accepts all `call_table` targets while still allowing concrete
@@ -97,6 +99,12 @@ def findFinalOverrider (sym : SymbolTable) (subCanon : String) (sl : VirtualSlot
   throw (s!"no implementation found for virtual method '{sl.introClass}::{sl.methodName}' " ++
     s!"in concrete class '{subCanon}'")
 
+/-- Forwarding vthunk name for vtable slot index `k` (with key `slotKey`) of concrete class `sub`.
+The slot index keeps names unique when a derived class introduces a new virtual method with the
+same name (and hence the same `slotKey`) as an inherited one. -/
+private def vthunkName (sub : String) (k : Nat) (slotKey : String) : String :=
+  s!"{sub}__{k}__{slotKey}__vthunk"
+
 private def mkNamedSlotParams (ps : List ParamDecl) : List ParamDecl :=
   ((List.range ps.length).zip ps).map fun (k, p) =>
     { p with name := some s!"__vp_{k}", defaultVal := none }
@@ -131,11 +139,11 @@ def registerVirtualTables (plan : HierarchyPlan) (sym0 : SymbolTable) :
         name := vdtorTbl, thisParam? := some thisParam, params := [], retTy := voidRet, targets
       }]
     -- 2. Per-method virtual tables `<Intro>__vtbl__<slotKey>` introduced on `clsNm`
-    for sl in plan.slotsByClass.getD clsNm [] do
+    for (sl, k) in (plan.slotsByClass.getD clsNm []).zipIdx do
       if sl.introClass == clsNm then
         checkVirtualMethodGprLimit sym clsNm sl
         let subs := plan.concreteSubs.getD clsNm []
-        let targets := subs.map fun sub => s!"{sub}__{sl.slotKey}__vthunk"
+        let targets := subs.map fun sub => vthunkName sub k sl.slotKey
         let thisParam : ParamDecl := {
           ty := QualType.plain (.ptr { ty := .structTag [clsNm] false, isConst := sl.isConst })
           name := some "__this"
@@ -153,8 +161,9 @@ def registerVirtualTables (plan : HierarchyPlan) (sym0 : SymbolTable) :
         }]
   pure (sym, vtables)
 
-/-- Pass 5a post-pass: synthesize non-`static inline` forwarding vthunks `<Sub>__<slot>__vthunk`
-and virtual destructor entries `<Sub>__vdtor` into `unit` and `sym.fnByMangled`. -/
+/-- Pass 5a post-pass: synthesize non-`static inline` forwarding vthunks
+`<Sub>__<k>__<slot>__vthunk` and virtual destructor entries `<Sub>__vdtor` into `unit` and
+`sym.fnByMangled`. -/
 def emitVThunks (plan : HierarchyPlan) (sym0 : SymbolTable) (unit : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let mut sym := sym0
@@ -188,8 +197,8 @@ def emitVThunks (plan : HierarchyPlan) (sym0 : SymbolTable) (unit : CppUnit) :
         }
         sym := { sym with fnByMangled := sym.fnByMangled.insert vdtorNm fi }
         thunks := thunks ++ [.fnDecl fd]
-    -- 2. Virtual method forwarding vthunks `<Sub>__<slotKey>__vthunk`
-    for sl in plan.slotsByClass.getD clsNm [] do
+    -- 2. Virtual method forwarding vthunks `<Sub>__<k>__<slotKey>__vthunk`
+    for (sl, k) in (plan.slotsByClass.getD clsNm []).zipIdx do
       if sl.introClass == clsNm then
         let thisParam : ParamDecl := {
           ty := QualType.plain (.ptr { ty := .structTag [clsNm] false, isConst := sl.isConst })
@@ -199,7 +208,7 @@ def emitVThunks (plan : HierarchyPlan) (sym0 : SymbolTable) (unit : CppUnit) :
         let paramVars := (List.range sl.params.length).map fun k => CppExpr.var s!"__vp_{k}"
         for sub in plan.concreteSubs.getD clsNm [] do
           let (implCls, implMi) ← findFinalOverrider sym sub sl
-          let vthunkNm := s!"{sub}__{sl.slotKey}__vthunk"
+          let vthunkNm := vthunkName sub k sl.slotKey
           let implPtrTy :=
             QualType.plain (.ptr { ty := .structTag [implCls] false, isConst := sl.isConst })
           let castThis : CppExpr :=

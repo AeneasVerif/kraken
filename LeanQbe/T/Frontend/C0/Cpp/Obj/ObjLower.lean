@@ -444,9 +444,13 @@ private partial def dfsTopoVisit (edges : Std.HashMap String (List String)) (nm 
       if st.getD c 0 == 0 then dfsTopoVisit edges c st acc else (st, acc)) (st1, order)
     (st2.insert nm 2, ord2 ++ [nm])
 
-private def topoSortFnDefs (vtables : List PendingVTable) (decls : List CppDecl) : List CppDecl :=
-  if vtables.isEmpty then decls
-  else Id.run do
+/-- Topologically sort defined `FnDecl`s callee-first (expanding `call_table` callees to their
+targets), failing closed on duplicate definitions so a colliding synthesized name (e.g. a vthunk)
+can never silently drop a function body. -/
+private def topoSortFnDefs (vtables : List PendingVTable) (decls : List CppDecl) :
+    Except String (List CppDecl) :=
+  if vtables.isEmpty then pure decls
+  else do
     let mut vtMap : Std.HashMap String (List String) := {}
     for vt in vtables do
       vtMap := vtMap.insert vt.name vt.targets
@@ -454,7 +458,9 @@ private def topoSortFnDefs (vtables : List PendingVTable) (decls : List CppDecl)
     let mut origOrder : List String := []
     for d in decls do
       if let .fnDecl fd := d then
-        if fd.body.isSome && !defMap.contains fd.name then
+        if fd.body.isSome then
+          if defMap.contains fd.name then
+            throw s!"duplicate definition of function '{fd.name}' in C++0 translation unit"
           defMap := defMap.insert fd.name fd
           origOrder := origOrder ++ [fd.name]
     let mut edges : Std.HashMap String (List String) := {}
@@ -536,7 +542,7 @@ def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolT
       name := vt.name, paramTys := paramC0, retTy := retC0, targets := vt.targets
     }]
   sym := { sym with callTables := c0Tables }
-  let sortedDecls := topoSortFnDefs vtables unit.decls
+  let sortedDecls ← topoSortFnDefs vtables unit.decls
   pure ({ decls := sortedDecls }, sym)
 
 end LeanQbe.T.Frontend.C0.Cpp

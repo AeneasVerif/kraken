@@ -59,7 +59,7 @@ End-to-end verification of Wave 3 `exp/CO-2` (`<= std3`), including all 7 Boring
 `SMALL_TWEAK_IN_CO2` items:
 1. `void` virtual vthunks emit statement call + `return;` (`EvpMd::init`/`update`/`final_md`,
    `EvpAead::cleanup`, `SslProtocolMethod::on_handshake_complete`).
-2. Vthunks `<Sub>__<slot>__vthunk` and `<Sub>__vdtor` emit non-`static inline` linkage so
+2. Vthunks `<Sub>__<k>__<slot>__vthunk` and `<Sub>__vdtor` emit non-`static inline` linkage so
    `prune_inline := true` accepts all `call_table` targets while inlining `inline` overriders.
 3. Explicit virtual destructor syntax `p->~Base()`, `obj.~Base()`, and `cpp0::destroy(p)` plus
    non-copyable `ScopedBio` RAII (`bssl::UniquePtr<Bio>` pattern) across normal, early-`return`,
@@ -1202,12 +1202,12 @@ theorem bsslMod_checkAcyclic : bsslMod_module.checkAcyclic = true := rfl
 
 theorem evpMd_init_vtbl_targets :
     bssl__EvpMd__vtbl__init.targets =
-      ["bssl__Sha256Md__init__vthunk", "bssl__Sha384Md__init__vthunk"] := rfl
+      ["bssl__Sha256Md__0__init__vthunk", "bssl__Sha384Md__0__init__vthunk"] := rfl
 
 theorem evpAead_cleanup_vtbl_targets :
     bssl__EvpAead__vtbl__cleanup.targets =
-      ["bssl__Aes128GcmAead__cleanup__vthunk", "bssl__ChaCha20Poly1305Aead__cleanup__vthunk"] :=
-  rfl
+      ["bssl__Aes128GcmAead__1__cleanup__vthunk",
+       "bssl__ChaCha20Poly1305Aead__1__cleanup__vthunk"] := rfl
 
 theorem bio_dtor_vtbl_targets :
     bssl__Bio__vtbl__dtor.targets =
@@ -1215,8 +1215,8 @@ theorem bio_dtor_vtbl_targets :
 
 theorem sslProto_ver_vtbl_targets :
     bssl__SslProtocolMethod__vtbl__version_from_wire.targets =
-      ["bssl__Tls13Method__version_from_wire__vthunk",
-       "bssl__Dtls13Method__version_from_wire__vthunk"] := rfl
+      ["bssl__Tls13Method__0__version_from_wire__vthunk",
+       "bssl__Dtls13Method__0__version_from_wire__vthunk"] := rfl
 
 end BsslSuite
 
@@ -1267,9 +1267,9 @@ def mixSpec : Spec [i64, i64] [i64] :=
 theorem add_mix_vthunk_spec (Γ : Env)
     (p word : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : mixSpec (p, word, ()) m Q X) :
-    Func.wp Γ AddHashEngine__mix__vthunk_body (p, word, ()) m Q X := by
+    Func.wp Γ AddHashEngine__0__mix__vthunk_body (p, word, ()) m Q X := by
   rcases h with ⟨s, R, hm, hpost⟩
-  dsimp only [Func.wp, AddHashEngine__mix__vthunk_body]
+  dsimp only [Func.wp, AddHashEngine__0__mix__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -1277,9 +1277,9 @@ theorem add_mix_vthunk_spec (Γ : Env)
 theorem same_mix_vthunk_spec (Γ : Env)
     (p word : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : mixSpec (p, word, ()) m Q X) :
-    Func.wp Γ SameAddEngine__mix__vthunk_body (p, word, ()) m Q X := by
+    Func.wp Γ SameAddEngine__0__mix__vthunk_body (p, word, ()) m Q X := by
   rcases h with ⟨s, R, hm, hpost⟩
-  dsimp only [Func.wp, SameAddEngine__mix__vthunk_body]
+  dsimp only [Func.wp, SameAddEngine__0__mix__vthunk_body]
   sym =>
     fsteps
     framecalc
@@ -1309,8 +1309,8 @@ theorem engine_step_spec (Γ : Env)
 
 def vdigestEnv : Env :=
   Env.ofTable
-    [ SpecEntry.ofFn AddHashEngine__mix__vthunk mixSpec
-    , SpecEntry.ofFn SameAddEngine__mix__vthunk mixSpec
+    [ SpecEntry.ofFn AddHashEngine__0__mix__vthunk mixSpec
+    , SpecEntry.ofFn SameAddEngine__0__mix__vthunk mixSpec
     , SpecEntry.ofFn engine_step engineStepSpec
     ]
 
@@ -1340,20 +1340,20 @@ theorem vdigestMod_ok : ModuleOk vdigestEnv vdigestMod_module := by
   rcases hfn with rfl | rfl | rfl
   · rcases xs with ⟨p, word, ⟨⟩⟩
     simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
-      AddHashEngine__mix__vthunk] at hspec
+      AddHashEngine__0__mix__vthunk] at hspec
     rcases hspec with ⟨_, h⟩ | ⟨hne, _⟩
     · exact add_mix_vthunk_spec vdigestEnv p word m Q X h
     · exact absurd ⟨trivial, trivial, trivial⟩ hne
   · rcases xs with ⟨p, word, ⟨⟩⟩
     simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
-      AddHashEngine__mix__vthunk, SameAddEngine__mix__vthunk] at hspec
+      AddHashEngine__0__mix__vthunk, SameAddEngine__0__mix__vthunk] at hspec
     rcases hspec with ⟨h1, _⟩ | ⟨_, ⟨_, h⟩ | ⟨hne, _⟩⟩
     · exact absurd h1.1 (by decide)
     · exact same_mix_vthunk_spec vdigestEnv p word m Q X h
     · exact absurd ⟨trivial, trivial, trivial⟩ hne
   · rcases xs with ⟨p, word, ⟨⟩⟩
     simp only [vdigestEnv, Env.ofTable, SpecEntry.ofFn, SpecEntry.cast, SpecEntry.eff,
-      AddHashEngine__mix__vthunk, SameAddEngine__mix__vthunk, engine_step] at hspec
+      AddHashEngine__0__mix__vthunk, SameAddEngine__0__mix__vthunk, engine_step] at hspec
     rcases hspec with ⟨h1, _⟩ | ⟨_, ⟨h2, _⟩ | ⟨_, ⟨_, h⟩ | ⟨hne, _⟩⟩⟩
     · exact absurd h1.1 (by decide)
     · exact absurd h2.1 (by decide)
@@ -1809,6 +1809,56 @@ int main(void) \{
   verifyPrintCSanitizedExec "bsslMod" BsslSuite.bsslMod_module "bssl_run_all_checks" 1024 expBssl
   verifyPrintCSanitizedExec "cycExprMod" CyclicPolyAst.cycExprMod_module "eval_demo_ast" 320 48
 
+/-! ## 6b. Same-Name Derived Virtual Overload Keeps Distinct VThunks (Audit R67 P1-1)
+
+`OvlDerived` introduces a new `const` virtual `f` with the same lowered ABI and the same slot key
+as the inherited non-`const` `OvlBase::f`. Both slots need their own `OvlDerived` vthunk: slot `0`
+forwards to `OvlBase::f` and slot `1` to `OvlDerived::f`. -/
+
+namespace OvlSlotRegression
+
+cpp0_decl! ovlMod "
+class OvlBase {
+public:
+  u64 hits;
+  OvlBase() : hits(0ULL) {}
+  virtual u64 f(u64 x) { hits = hits + 1ULL; return x + 1ULL; }
+};
+
+class OvlDerived : public OvlBase {
+public:
+  OvlDerived() : OvlBase() {}
+  virtual u64 f(u64 x) const { return x + 100ULL; }
+};
+
+u64 ovl_run(OvlDerived *d) {
+  OvlDerived::init(d);
+  OvlBase *b = d;
+  const OvlDerived *cd = d;
+  return b->f(1ULL) * 1000ULL + cd->f(1ULL);
+}
+"
+
+theorem ovlBase_f_vtbl_targets :
+    OvlBase__vtbl__f.targets = ["OvlBase__0__f__vthunk", "OvlDerived__0__f__vthunk"] := rfl
+
+theorem ovlDerived_f_vtbl_targets :
+    OvlDerived__vtbl__f.targets = ["OvlDerived__1__f__vthunk"] := rfl
+
+end OvlSlotRegression
+
+-- `OvlBase *` dispatches to `OvlBase::f` (`2`), `const OvlDerived *` to `OvlDerived::f` (`101`).
+#guard (runFlatInterp64 OvlSlotRegression.ovlMod_module "ovl_run" 64).map (·.1) == some 2101
+
+-- Duplicate function definitions fail closed instead of silently dropping a body.
+#guard
+  let dupFn : FnDecl :=
+    { name := "dup_fn", retTy := QualType.plain .void, params := [], body := some [.retStmt []] }
+  let vt : PendingVTable :=
+    { name := "dup_tbl", params := [], retTy := QualType.plain .void, targets := ["dup_fn"] }
+  errHas (finalizeCallTablesAndTopoSort [vt] {} { decls := [.fnDecl dupFn, .fnDecl dupFn] })
+    "duplicate definition of function 'dup_fn'"
+
 /-! ## 7. Strict `<= std3` Axiom Audit & Public Headline Witness -/
 
 public theorem cpp_virtual_boring_suite_std3 : True := by
@@ -1830,6 +1880,8 @@ public theorem cpp_virtual_boring_suite_std3 : True := by
   have _ := @CyclicPolyAst.cycExprMod_checkCyclic
   have _ := @CyclicPolyAst.cycExprMod_fns_wf
   have _ := @CyclicPolyAst.cycExprMod_recOk
+  have _ := @OvlSlotRegression.ovlBase_f_vtbl_targets
+  have _ := @OvlSlotRegression.ovlDerived_f_vtbl_targets
   exact trivial
 
 #assert_std3 BsslSuite.bsslMod_checkAcyclic
@@ -1850,6 +1902,8 @@ public theorem cpp_virtual_boring_suite_std3 : True := by
 #assert_std3 CyclicPolyAst.cycExprMod_checkCyclic
 #assert_std3 CyclicPolyAst.cycExprMod_fns_wf
 #assert_std3 CyclicPolyAst.cycExprMod_recOk
+#assert_std3 OvlSlotRegression.ovlBase_f_vtbl_targets
+#assert_std3 OvlSlotRegression.ovlDerived_f_vtbl_targets
 #assert_std3 cpp_virtual_boring_suite_std3
 
 meta section
@@ -1876,6 +1930,8 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     , ``CyclicPolyAst.cycExprMod_checkCyclic
     , ``CyclicPolyAst.cycExprMod_fns_wf
     , ``CyclicPolyAst.cycExprMod_recOk
+    , ``OvlSlotRegression.ovlBase_f_vtbl_targets
+    , ``OvlSlotRegression.ovlDerived_f_vtbl_targets
     , ``cpp_virtual_boring_suite_std3
     ]
 
