@@ -6,7 +6,7 @@ Builds and drives:
   - `sun_c0_x64`    : `sundanceSolverMod` compiled via `PrintC` -> `clang -O3 -fwrapv`
   - `sun_qbe_arm64` : `sundanceSolverMod` compiled to native `aarch64` via `LeanQbe` (`toAsmAligned`)
   - `sun_c0_arm64`  : `sundanceSolverMod` compiled via `PrintC` -> `aarch64-clang -O3`
-  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`292` fns, `<= std3`, or `--checker legacy` `sundanceCheckModule`) compiled via `LeanQbe`
+  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`398` fns, `<= std3`, or `--checker legacy` `sundanceCheckModule`) compiled via `LeanQbe`
   - `sun_chk_c0`    : standalone `checkCoreExtMod` (`<= std3`, or `--checker legacy`) compiled via `clang -O3`
   - `sun_chk_fi`    : standalone verified `Verified6` (`FastInterp` `Pack64VM`, `<= std3`)
   - Optional external SMT solvers (`z3`, `cvc5`, `bitwuzla`) when installed
@@ -203,28 +203,15 @@ private def compileOneAsm (f : Fn) : Except String String :=
         "sundance_lira_solve_cpcp",
     )
     pinned_lit = ", ".join(f'"{s}"' for s in pinned_roots)
-    extra_imp = (
-        "\nimport LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+    chk_imp = (
+        "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
         if checker == "checkcore"
-        else ""
+        else "import LeanQbe.T.Examples.Sundance.Check.Full"
     )
-    extra_open = (
-        "\nopen LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+    chk_open = (
+        "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
         if checker == "checkcore"
-        else ""
-    )
-    solver_shim_decl = (
-        '\\nextern uint64_t sundance_check_bytes(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);'
-        if checker == "checkcore"
-        else ""
-    )
-    solver_raw_fns = (
-        """let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
-      (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
-    let rawFns := checkCoreExtMod.fns ++
-      (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)"""
-        if checker == "checkcore"
-        else "let rawFns := sundanceSolverMod.fns"
+        else "open LeanQbe.T.Examples.Sundance.Check"
     )
     chk_raw_fns = "checkCoreExtMod.fns" if checker == "checkcore" else "sundanceCheckModule.fns"
     return f"""import LeanQbe.T.Flat
@@ -234,14 +221,14 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Driver
 import LeanQbe.T.PrintC
 {isa_imp}
-import LeanQbe.T.Examples.Sundance.Check.Full
-import LeanQbe.T.Examples.Sundance.Src.Driver{extra_imp}
+{chk_imp}
+import LeanQbe.T.Examples.Sundance.Src.Driver
 
 set_option autoImplicit false
 
 open LeanQbe.T
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Src.Driver{extra_open}
+{chk_open}
+open LeanQbe.T.Examples.Sundance.Src.Driver
 
 private def pinnedRoots : List String := [{pinned_lit}]
 private def numShards : Nat := {NUM_SHARDS}
@@ -312,7 +299,7 @@ def main (args : List String) : IO Unit := do
   }}
 
   if modes.contains "solver_c99" || modes.contains "solver_asm" then
-    {solver_raw_fns}
+    let rawFns := sundanceSolverMod.fns
     let symMap ← match PrintC.buildSymMap rawFns with
       | .ok m => pure m
       | .error e => throw (IO.userError s!"buildSymMap solver: {{e}}")
@@ -327,7 +314,7 @@ def main (args : List String) : IO Unit := do
     }}
     let inlSolver := abiMod.fns
     if modes.contains "solver_c99" then
-      emitShardedC99 "sundance_solver" outDir "{solver_shim_decl}" inlSolver
+      emitShardedC99 "sundance_solver" outDir "" inlSolver
     if modes.contains "solver_asm" then
       emitShardedAsm "sundance_solver_{arch_tag}" outDir inlSolver
 
@@ -499,20 +486,8 @@ SUNDANCE_SOLVER_BENCH_CLI_C = r"""
 #include <time.h>
 #include <unistd.h>
 
-#ifndef SUNDANCE_CHECKER_CHECKCORE
-#define SUNDANCE_CHECKER_CHECKCORE 1
-#endif
-
-/* Public entrypoints in `sundanceSolverMod` (linked with unified `checkCoreExtMod` when enabled) */
-#if SUNDANCE_CHECKER_CHECKCORE
+/* Public entrypoints in `sundanceSolverMod` (embeds unified `checkCoreExtMod` natively) */
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-/* 1-line ABI shim so `Driver.lean` (`sundance_solve_and_check`) uses `cpc_check_sundance_core_bytes`. */
-uint64_t sundance_check_bytes(uint64_t in0_ptr, uint64_t in0_len,
-                              uint64_t cert_ptr, uint64_t cert_len,
-                              uint64_t work_ptr, uint64_t work_len) {
-  return cpc_check_sundance_core_bytes(in0_ptr, in0_len, cert_ptr, cert_len, work_ptr, work_len);
-}
-#endif
 extern uint64_t sundance_solve_smt2_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_solve_and_check(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_frontend_query_bytes(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
@@ -716,7 +691,7 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
   return 0ULL;
 }
 
-/* Stage 2: Solver + full `CPCP` / model `"SCPR"` emission, prior to `sundance_check_bytes`. */
+/* Stage 2: Solver + full `CPCP` / model `"SCPR"` emission, prior to `cpc_check_sundance_core_bytes`. */
 static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
                                       size_t out_cap, uint8_t *work_ptr, size_t work_cap,
                                       uint32_t fuel32) {
@@ -1076,12 +1051,14 @@ def _bench_source_fingerprint(root: Path, checker: str = "checkcore") -> str:
     h.update(SUNDANCE_SOLVER_BENCH_CLI_C.encode("utf-8"))
     h.update(SUNDANCE_CHECK_BENCH_CLI_C.encode("utf-8"))
     h.update(_build_chk_fi_lean_source(checker).encode("utf-8"))
-    for sub in (
+    sub_dirs = [
         "LeanQbe/T/Examples/Sundance/Src",
-        "LeanQbe/T/Examples/Sundance/Check",
         "LeanQbe/T/Examples/Cpc/CheckCore/Src",
         "LeanQbe/T/Examples/GrindCheckers",
-    ):
+    ]
+    if checker == "legacy":
+        sub_dirs.append("LeanQbe/T/Examples/Sundance/Check")
+    for sub in sub_dirs:
         d = root / sub
         if d.is_dir():
             for fp in sorted(d.rglob("*.lean")):
@@ -1905,7 +1882,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--checker",
         choices=("checkcore", "legacy"),
         default="checkcore",
-        help="Proof checker backend (`checkcore`: unified 292-fn checkCoreExtMod; `legacy`: 145-fn sundanceCheckModule).",
+        help="Proof checker backend (`checkcore`: unified 398-fn checkCoreExtMod; `legacy`: 145-fn sundanceCheckModule).",
     )
     return ap
 

@@ -11,12 +11,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.Std.Alloc.Src.Slab
 public import LeanQbe.T.Std.BigNum.Src.BigInt
 public import LeanQbe.T.Std.BigNum.Src.BigRat
-public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.GrindCheckers.CC.Program
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
-public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-public import LeanQbe.T.Examples.Sundance.Check.Full
+public import LeanQbe.T.Examples.Bitblast.Src.Split
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
@@ -28,12 +24,8 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.Src.BigRat
-meta import LeanQbe.T.Examples.LratBytesProg
-meta import LeanQbe.T.Examples.GrindCheckers.CC.Program
-meta import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
-meta import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
-meta import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-meta import LeanQbe.T.Examples.Sundance.Check.Full
+meta import LeanQbe.T.Examples.Bitblast.Src.Split
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Examples.Sundance.Src.Cnf
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
@@ -64,8 +56,8 @@ Architecture:
    - `QF_UF` / `QF_DT` / `Quant` -> `CdclT` (`Egraph + DtQuant + Ematch -> subLrat` / `UFMD`/`DTMD`)
    - `QF_LRA` / `QF_RDL` / `QF_IDL` / `QF_LIA` / `QF_LIRA` -> `LiraSmt2` (`subLfk`/`subLia ->
      subLrat` / `LRMD`)
-3. **Fail-Closed Verified `UNSAT` Gate**: invokes verified `sundance_check_bytes == 1` on every
-   candidate `(prob, cert)` pair before emitting `UNSAT (20)`; degrades to `UNKNOWN (0)` with
+3. **Fail-Closed Verified `UNSAT` Gate**: invokes verified `cpc_check_sundance_core_bytes == 1` on
+   every candidate `(prob, cert)` pair before emitting `UNSAT (20)`; degrades to `UNKNOWN (0)` with
    `SUND_FLAG_CERT_FAILCLOSE` if verification fails!
 4. **Fail-Closed `SAT` Model Validator**: evaluates every `PROB` assertion bottom-up against the
    emitted `SATM` / `BVMD` / `LRMD` / `UFMD` / `DTMD` model before emitting `SAT (10)`; degrades
@@ -86,9 +78,20 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.GrindCheckers.CC
 open LeanQbe.T.Examples.GrindCheckers.Linarith
 open LeanQbe.T.Examples.GrindCheckers.BvPoly
+open LeanQbe.T.Examples.GrindCheckers.AC
+open LeanQbe.T.Examples.GrindCheckers.Cutsat
+open LeanQbe.T.Examples.GrindCheckers.CommRing
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Sundance.Check
+open LeanQbe.T.Examples.Bitblast.Src.Split
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubArt
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Sundance.Src
 open LeanQbe.T.Examples.Sundance.Src.BvLower
 open LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
@@ -144,8 +147,8 @@ u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
                              u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
 u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
                                 u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_check_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
-                         u64 work_ptr, u64 work_len);
+u64 cpc_check_sundance_core_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
+                                  u64 work_ptr, u64 work_len);
 }
 
 namespace sundance::drv {
@@ -2078,9 +2081,9 @@ static u64 drv_gate_scpr_core(const u8 *scpr, u64 scpr_len, u64 meta_packed,
   u64 out_pay_off = align8_u64(64ULL + p_len);
 
   if (verdict == SUND_UNSAT) {
-    u64 chk = sundance_check_bytes(reinterpret_cast<u64>(prob), p_len,
-                                   reinterpret_cast<u64>(pay), pay_len,
-                                   reinterpret_cast<u64>(wptr), wcap);
+    u64 chk = cpc_check_sundance_core_bytes(reinterpret_cast<u64>(prob), p_len,
+                                            reinterpret_cast<u64>(pay), pay_len,
+                                            reinterpret_cast<u64>(wptr), wcap);
     if (chk != 1ULL) {
       drv_wr32(out_ptr, 16ULL, SUND_FLAG_CERT_FAILCLOSE);
       return 0ULL;
@@ -2281,29 +2284,25 @@ def sundanceDriverFns : List Fn :=
   drv_prob_loader_fns ++ drv_ufdt_loader_fns ++ drv_bv_ops_fns ++ drv_bv_preds_fns ++
   drv_arith_eval_fns ++ drv_arr_eval_fns ++ drv_dag_eval_fns ++ drv_router_gate_fns
 
-/-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), `Std.BigNum` +
-`bn_mul` (`45`), verified sub-checkers (`LratBytes` `8` + `CC` `14` + `LfkCore` `10` + `Order` `4`
-+ `BvPoly` `16`), verified `Sundance.Check` (`68`), `Sundance.Src` frontend (`Header` + `Arena` +
-`Parser` + `Cnf`), `Kissat` (`418`) + `Bitblast` (`64`) + `BvLower` + `BvPolyEmit` +
-`KissatBridge`, `CdclT` (`Egraph` + `ProofForest` + `Ematch` + `DtQuant` + `CdclT`),
-`LiraSmt2` (`LiraTableau` + `LraSimplex` + `LiraBb` + `FarkasEmit` + `LiraSmt2`), and
-`sundanceDriverFns`. -/
+/-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), unified verified
+`CheckCoreExt` (`checkCoreExtMod` `398` fns, supplying `liaBnPrims` `10`, all 10 verified
+sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
+`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biLimbOps` + `biCore` + `brCore` `36`),
+`Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
+`bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge`, `CdclT` + `BvTheoryElim`,
+`LiraSmt2` + `NopCombine`, and `sundanceDriverFns`. -/
 def sundanceSolverFns : List Fn :=
   Slab.c0AllocMod.fns
-  ++ BigRat.bigNumMod.fns
-  ++ [LeanQbe.T.LeanLCNF.bn_mul]
-  ++ lratBytesFns
-  ++ cc_fns
-  ++ lfkCore_fns
-  ++ ordC0_fns
-  ++ bvpoly_fns
-  ++ sundanceCheckNewFns
+  ++ checkCoreExtMod.fns
+  ++ BigInt.biLimbOps_fns
+  ++ BigInt.biCore_fns
+  ++ BigRat.brCore_fns
   ++ Header.sd_header_fns
   ++ Arena.sd_arena_fns
   ++ Parser.sd_parser_fns
   ++ Cnf.sd_cnf_fns
   ++ kissatFns
-  ++ bitblastFns
+  ++ [bvSolveBytesFn]
   ++ bvLowerFns
   ++ bvPolyEmitFns
   ++ kissatBridgeFns
@@ -2338,152 +2337,133 @@ private theorem append_wf {xs ys : List Fn}
     ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
   (List.mem_append.mp hf).elim (hx f) (hy f)
 
-private theorem lb_wf_0 : Func.Wf lbParseDimacsHeader := c0_wf_of_reify rfl
-private theorem lb_wf_1 : Func.Wf lbParseDimacsBody := c0_wf_of_reify rfl
-private theorem lb_wf_2 : Func.Wf lbReadAddLits := c0_wf_of_reify rfl
-private theorem lb_wf_3 : Func.Wf lbRatExhaustive := c0_wf_of_reify rfl
-private theorem lb_wf_4 : Func.Wf lbRatCheck := c0_wf_of_reify rfl
-private theorem lb_wf_5 : Func.Wf lbRupCheck := c0_wf_of_reify rfl
-private theorem lb_wf_6 : Func.Wf lbCheckPrf := c0_wf_of_reify rfl
-private theorem lb_wf_7 : Func.Wf lratCheckBytes := c0_wf_of_reify rfl
+private theorem wn : ∀ f ∈ ([] : List Fn), f.Wf := fun _ h => nomatch h
 
-private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf := by
-  intro f hf
-  simp only [lratBytesFns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact lb_wf_0
-  · exact lb_wf_1
-  · exact lb_wf_2
-  · exact lb_wf_3
-  · exact lb_wf_4
-  · exact lb_wf_5
-  · exact lb_wf_6
-  · exact lb_wf_7
+private theorem wc {g : Fn} {gs : List Fn} (hg : g.Wf) (hgs : ∀ f ∈ gs, f.Wf) :
+    ∀ f ∈ g :: gs, f.Wf :=
+  fun _ hf => (List.mem_cons.mp hf).elim (fun h => h ▸ hg) (hgs _)
 
-private theorem ccFns_wf_local : ∀ f ∈ cc_fns, f.Wf := by
-  intro f hf
-  simp only [cc_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                 rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact cc_init_arrays_wf
-  · exact cc_push_use_wf
-  · exact cc_build_uses_wf
-  · exact cc_find_wf
-  · exact cc_merge_wf
-  · exact cc_sig_unlink_wf
-  · exact cc_sig_probe_wf
-  · exact cc_drain_wl_wf
-  · exact cc_check_nodes_wf
-  · exact cc_check_pairs_wf
-  · exact cc_run_closure_wf
-  · exact cc_check_queries_wf
-  · exact cc_solve_words_wf
-  · exact cc_solve_bytes_wf
+private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf :=
+  wc (c0_wf_of_reify (f := lbParseDimacsHeader) rfl) <|
+  wc (c0_wf_of_reify (f := lbParseDimacsBody) rfl) <|
+  wc (c0_wf_of_reify (f := lbReadAddLits) rfl) <|
+  wc (c0_wf_of_reify (f := lbRatExhaustive) rfl) <|
+  wc (c0_wf_of_reify (f := lbRatCheck) rfl) <|
+  wc (c0_wf_of_reify (f := lbRupCheck) rfl) <|
+  wc (c0_wf_of_reify (f := lbCheckPrf) rfl) <|
+  wc (c0_wf_of_reify (f := lratCheckBytes) rfl) wn
 
-private theorem lfkCoreFns_wf_local :
-    ∀ f ∈ [LeanQbe.T.LeanLCNF.bn_mul] ++ lfkCore_fns, f.Wf := by
-  intro f hf
-  simp only [lfkCore_fns, List.cons_append, List.nil_append,
-    List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact LeanQbe.T.LeanLCNF.bn_mul_wf
-  · exact lfk_add128_pair_wf
-  · exact lfk_accum_hyp_i128_wf
-  · exact lfk_check_eq_i128_wf
-  · exact lfk_accum_i128_wf
-  · exact lfk_bn_add_acc_wf
-  · exact lfk_accum_hyp_bn_wf
-  · exact lfk_check_eq_bn_wf
-  · exact lfk_accum_bn_wf
-  · exact lfk_check_words_wf
-  · exact lfk_check_bytes_wf
+private theorem ccFns_wf_local : ∀ f ∈ cc_fns, f.Wf :=
+  wc cc_init_arrays_wf <| wc cc_push_use_wf <| wc cc_build_uses_wf <| wc cc_find_wf <|
+  wc cc_merge_wf <| wc cc_sig_unlink_wf <| wc cc_sig_probe_wf <| wc cc_drain_wl_wf <|
+  wc cc_check_nodes_wf <| wc cc_check_pairs_wf <| wc cc_run_closure_wf <|
+  wc cc_check_queries_wf <| wc cc_solve_words_wf <| wc cc_solve_bytes_wf wn
 
-private theorem ordFns_wf_local : ∀ f ∈ ordC0_fns, f.Wf := by
-  intro f hf
-  simp only [ordC0_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl
-  · exact order_zero_wf
-  · exact order_relax_pass_wf
-  · exact order_check_words_wf
-  · exact order_check_unsat_bytes_wf
+private theorem lfkCoreFns_wf_local : ∀ f ∈ lfkCore_fns, f.Wf :=
+  wc lfk_add128_pair_wf <| wc lfk_accum_hyp_i128_wf <| wc lfk_check_eq_i128_wf <|
+  wc lfk_accum_i128_wf <| wc lfk_bn_add_acc_wf <| wc lfk_accum_hyp_bn_wf <|
+  wc lfk_check_eq_bn_wf <| wc lfk_accum_bn_wf <| wc lfk_check_words_wf <|
+  wc lfk_check_bytes_wf wn
 
-private theorem bvpolyFns_wf_local : ∀ f ∈ bvpoly_fns, f.Wf := by
-  intro f hf
-  simp only [bvpoly_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                 rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact bvpoly_copy_range_wf
-  · exact bvpoly_monom_le_wf
-  · exact bvpoly_merge_run_wf
-  · exact bvpoly_merge_pass_wf
-  · exact bvpoly_sort_wf
-  · exact bvpoly_check_zero_wf
-  · exact bvpoly_poly_end_wf
-  · exact bvpoly_mul_row_wf
-  · exact bvpoly_mul_acc_wf
-  · exact bvpoly_width_mask_wf
-  · exact bvpoly_mode_ok_wf
-  · exact bvpoly_init_acc_wf
-  · exact bvpoly_acc_pairs_wf
-  · exact bvpoly_acc_hyps_wf
-  · exact bvpoly_check_words_wf
-  · exact bvpoly_check_bytes_wf
+private theorem ordFns_wf_local : ∀ f ∈ ordC0_fns, f.Wf :=
+  wc order_zero_wf <| wc order_relax_pass_wf <| wc order_check_words_wf <|
+  wc order_check_unsat_bytes_wf wn
 
-private theorem allocAndBigNum_wf_local :
-    ∀ f ∈ Slab.c0AllocMod.fns ++ BigRat.bigNumMod.fns, f.Wf := fun f hf =>
+private theorem bvpolyFns_wf_local : ∀ f ∈ bvpoly_fns, f.Wf :=
+  wc bvpoly_copy_range_wf <| wc bvpoly_monom_le_wf <| wc bvpoly_merge_run_wf <|
+  wc bvpoly_merge_pass_wf <| wc bvpoly_sort_wf <| wc bvpoly_check_zero_wf <|
+  wc bvpoly_poly_end_wf <| wc bvpoly_mul_row_wf <| wc bvpoly_mul_acc_wf <|
+  wc bvpoly_width_mask_wf <| wc bvpoly_mode_ok_wf <| wc bvpoly_init_acc_wf <|
+  wc bvpoly_acc_pairs_wf <| wc bvpoly_acc_hyps_wf <| wc bvpoly_check_words_wf <|
+  wc bvpoly_check_bytes_wf wn
+
+private theorem acFns_wf_local : ∀ f ∈ ac_fns, f.Wf :=
+  wc ac_copy_u32_wf <| wc ac_flatten_rpn_wf <| wc ac_erase0_wf <| wc ac_merge_run_wf <|
+  wc ac_merge_pass_wf <| wc ac_sort_u32_wf <| wc ac_erase_dup_wf <| wc ac_norm_seq_wf <|
+  wc ac_seq_eq_wf <| wc ac_scan_hyps_wf <| wc ac_build_framed_wf <| wc ac_check_mode0_wf <|
+  wc ac_step_mode1_wf <| wc ac_check_mode1_wf <| wc ac_check_bytes_wf wn
+
+private theorem crpMonFns_wf_local : ∀ f ∈ crpMon_fns, f.Wf :=
+  wc crp_min_wf <| wc crp_mon_cmp_wf <| wc crp_mon_mul_wf <| wc crp_merge_pass_wf <|
+  wc crp_sort_ix_wf wn
+
+private theorem crpBv64CoreFns_wf_local : ∀ f ∈ crpBv64Core_fns, f.Wf :=
+  wc crp_bv64_copy_terms_wf <| wc crp_bv64_scan_group_wf <| wc crp_bv64_combine_wf <|
+  wc crp_bv64_op_neg_wf <| wc crp_bv64_op_addsub_wf <| wc crp_bv64_mul_row_wf <|
+  wc crp_bv64_mul_slices_wf <| wc crp_bv64_pow_step_wf <| wc crp_bv64_op_pow_wf <|
+  wc crp_bv64_eval_step_wf <| wc crp_bv64_eval_rpn_wf <| wc crp_bv64_load_hyps_wf <|
+  wc crp_bv64_eval_diff_wf <| wc crp_bv64_check_cert_eq_wf <|
+  wc crp_bv64_check_cert_unsat_wf <| wc crp_bv64_check_words_wf <| wc crp_bv64_check_wf wn
+
+private theorem crpIntCoreFns_wf_local : ∀ f ∈ crpIntCore_fns, f.Wf :=
+  wc crp_bn_pack_wf <| wc crp_bn_unpack_wf <| wc crp_int_neg_wf <| wc crp_int_add_wf <|
+  wc crp_int_mul_wf <| wc crp_int_copy_terms_wf <| wc crp_int_scan_group_wf <|
+  wc crp_int_combine_wf <| wc crp_int_op_neg_wf <| wc crp_int_op_addsub_wf <|
+  wc crp_int_mul_row_wf <| wc crp_int_mul_slices_wf <| wc crp_int_pow_step_wf <|
+  wc crp_int_op_pow_wf <| wc crp_int_eval_step_wf <| wc crp_int_eval_rpn_wf <|
+  wc crp_int_load_hyps_wf <| wc crp_int_eval_diff_wf <| wc crp_int_check_cert_eq_wf <|
+  wc crp_int_check_cert_unsat_wf <| wc crp_int_check_words_wf <| wc crp_int_check_wf wn
+
+private theorem bigNumMod_wf_local : ∀ f ∈ BigRat.bigNumMod.fns, f.Wf := fun f hf =>
   sundanceLiraCoreMod_wf f (by
     simp only [sundanceLiraCoreMod, sundanceLiraCoreFns, List.mem_append] at hf ⊢
-    rcases hf with h1 | h2
-    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h1))))
-    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h2)))))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hf)))))
+
+private theorem sharedSubCheckerFns_wf_local : ∀ f ∈ sharedSubCheckerFns, f.Wf :=
+  let h : ∀ f ∈ liaBnPrims, f.Wf :=
+    fun f hf => liaModule_wf f (List.mem_append_left _ (List.mem_append_left _ hf))
+  let h := append_wf h lratBytesFns_wf_local; let h := append_wf h ccFns_wf_local
+  let h := append_wf h lfkCoreFns_wf_local; let h := append_wf h ordFns_wf_local
+  let h := append_wf h bvpolyFns_wf_local; let h := append_wf h acFns_wf_local
+  let h := append_wf h liaFast_fns_wf; let h := append_wf h liaBn_fns_wf
+  let h := append_wf h crpMonFns_wf_local; let h := append_wf h crpBv64CoreFns_wf_local
+  let h := append_wf h crpIntCoreFns_wf_local; append_wf h bbCoreModule_wf
+
+private theorem checkCoreExtMod_wf_local : ∀ f ∈ checkCoreExtMod.fns, f.Wf :=
+  let rWf := LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay.fns_wf
+  let h := append_wf sharedSubCheckerFns_wf_local cpcValidateExtMod_wf
+  let h := append_wf h cpcRulesFns_wf; let h := append_wf h cpcSubCcLfkFns_wf
+  let h := append_wf h cpcRulesArrayFns_wf; let h := append_wf h cpcSubBvpLratFns_wf
+  let h := append_wf h cpcSubArtFns_wf; let h := append_wf h (wc (rWf _ List.mem_cons_self) wn)
+  let h := append_wf h cpcSubAcCrpLiaFns_wf
+  let h := append_wf h (wc (rWf _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    (wc (rWf _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))) wn))
+  append_wf h cpcCoreEntryFns_wf
+
+private theorem bvSolveBytesFn_wf_local : ∀ f ∈ [bvSolveBytesFn], f.Wf :=
+  wc (bitblastModule_wf bvSolveBytesFn (by
+    rw [bitblastModule_fns, bitblastFns_split]
+    exact List.mem_append_right _ List.mem_cons_self)) wn
 
 /-- Every function elaborated in `Sundance.Src.Driver` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
-theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf := by
-  have h := append_wf drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
-  have h := append_wf h drv_bv_ops_fns_wf
-  have h := append_wf h drv_bv_preds_fns_wf
-  have h := append_wf h drv_arith_eval_fns_wf
-  have h := append_wf h drv_arr_eval_fns_wf
-  have h := append_wf h drv_dag_eval_fns_wf
-  exact append_wf h drv_router_gate_fns_wf
+theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf :=
+  let h := append_wf drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
+  let h := append_wf h drv_bv_ops_fns_wf; let h := append_wf h drv_bv_preds_fns_wf
+  let h := append_wf h drv_arith_eval_fns_wf; let h := append_wf h drv_arr_eval_fns_wf
+  let h := append_wf h drv_dag_eval_fns_wf; append_wf h drv_router_gate_fns_wf
 
 /-- Every function in the unified `sundanceSolverMod` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
-theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
-  intro f hf
-  simp only [sundanceSolverMod, sundanceSolverFns, List.mem_append] at hf
-  rcases hf with (((((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
-    h10) | h11) | h12) | h13) | h14) | h15) | h16) | h17) | h18) | h19) | h20) | h21) | h22) |
-    h23) | h24) | h25) | h26) | h27) | h28)
-  · exact allocAndBigNum_wf_local f (List.mem_append_left _ h1)
-  · exact allocAndBigNum_wf_local f (List.mem_append_right _ h2)
-  · exact lfkCoreFns_wf_local f (List.mem_append_left _ h3)
-  · exact lratBytesFns_wf_local f h4
-  · exact ccFns_wf_local f h5
-  · exact lfkCoreFns_wf_local f (List.mem_append_right _ h6)
-  · exact ordFns_wf_local f h7
-  · exact bvpolyFns_wf_local f h8
-  · exact sundanceCheckNewFns_wf f h9
-  · exact Header.sd_header_fns_wf f h10
-  · exact Arena.sd_arena_fns_wf f h11
-  · exact Parser.sd_parser_fns_wf f h12
-  · exact Cnf.sd_cnf_fns_wf f h13
-  · exact kissatModule_wf f h14
-  · exact bitblastModule_wf f h15
-  · exact bvLowerModule_wf f h16
-  · exact bvPolyEmitModule_wf f h17
-  · exact kissatBridgeModule_wf f h18
-  · exact kissat_prop_driver_fns_wf f h19
-  · exact cdclTFull_fns_wf f h20
-  · exact bvTheoryElimFns_wf f h21
-  · exact liraTableauFns_wf f h22
-  · exact lraSimplexFns_wf f h23
-  · exact liraBbFns_wf f h24
-  · exact farkasEmitFns_wf f h25
-  · exact liraSmt2Fns_wf f h26
-  · exact nopCombineFns_wf f h27
-  · exact sundanceDriverFns_wf f h28
+theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
+  let hOps : ∀ f ∈ BigInt.biLimbOps_fns, f.Wf := fun f hf => bigNumMod_wf_local f
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf)))
+  let hBi : ∀ f ∈ BigInt.biCore_fns, f.Wf :=
+    fun f hf => bigNumMod_wf_local f (List.mem_append_left _ (List.mem_append_right _ hf))
+  let hBr : ∀ f ∈ BigRat.brCore_fns, f.Wf :=
+    fun f hf => bigNumMod_wf_local f (List.mem_append_right _ hf)
+  let h := append_wf Slab.c0AllocMod_wf checkCoreExtMod_wf_local
+  let h := append_wf h hOps; let h := append_wf h hBi; let h := append_wf h hBr
+  let h := append_wf h Header.sd_header_fns_wf; let h := append_wf h Arena.sd_arena_fns_wf
+  let h := append_wf h Parser.sd_parser_fns_wf; let h := append_wf h Cnf.sd_cnf_fns_wf
+  let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local
+  let h := append_wf h bvLowerModule_wf; let h := append_wf h bvPolyEmitModule_wf
+  let h := append_wf h kissatBridgeModule_wf; let h := append_wf h kissat_prop_driver_fns_wf
+  let h := append_wf h cdclTFull_fns_wf; let h := append_wf h bvTheoryElimFns_wf
+  let h := append_wf h liraTableauFns_wf; let h := append_wf h lraSimplexFns_wf
+  let h := append_wf h liraBbFns_wf; let h := append_wf h farkasEmitFns_wf
+  let h := append_wf h liraSmt2Fns_wf; let h := append_wf h nopCombineFns_wf
+  append_wf h sundanceDriverFns_wf
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl
 

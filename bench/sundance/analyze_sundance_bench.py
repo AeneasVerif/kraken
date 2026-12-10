@@ -5,11 +5,11 @@ Computes:
   1. Per-lane & per-theory solved counts (`SAT`, `UNSAT`, `UNKNOWN`, `TIMEOUT`, `OOM`, `ERR`),
      PAR-2 scores, and pairwise common-solved `W-GM` / `W-AM` ratios (`20.0 ms` floor + unclamped).
   2. Zero-tolerance soundness audit (`0` SAT/UNSAT contradictions, `100%` valid SAT models,
-     `100%` `sundance_check_bytes == 1` acceptance on certified UNSAT proofs).
+     `100%` `cpc_check_sundance_core_bytes == 1` acceptance on certified UNSAT proofs).
   3. Complete **4-stage proof-emission & certificate-checking overhead breakdown**:
        Stage 1: `solve_only_ms`      (raw solver without proof emission or checking)
        Stage 2: `solve_emit_ms`      (solver with `CPCP` proof emission, `emit_overhead_pct`)
-       Stage 3: `check_ms`           (`sundance_check_bytes` standalone time, reported as both
+       Stage 3: `check_ms`           (`cpc_check_sundance_core_bytes` standalone time, reported as
                                       `check_overhead_vs_solve_pct` and `check_pct_of_certified`)
        Stage 4: `total_certified_ms` (`solve_emit_ms + check_ms`, `total_certified_ratio`
                                       `total_certified / solve_only`)
