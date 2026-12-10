@@ -633,7 +633,7 @@ theorem pipeGhostInv_fullWave123 {img : ByteArray} {baseAddr : BitVec 32}
               (fn := QType.interpFn) (.const d) (.const 0#1)).interp).doEbreak = 0#1 := fun _ => rfl
         exact hMkDb _
       · exact hBare.2.2.1
-      · exact hBare.2.2.2.2.2.2.2.1
+      · exact hBare.2.2.2.2.2.2.1
       · have hEq : ∀ (d : Decode.DecodedCtrlRec.qtype.interp),
             (Decode.DecodedCtrlRec.ofQ d).envCtrl = .none →
             (StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
@@ -646,7 +646,7 @@ theorem pipeGhostInv_fullWave123 {img : ByteArray} {baseAddr : BitVec 32}
               rcases bv3_cases x with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
                 first | rfl | exact absurd hx (by decide)
           exact hRaw _ h
-        exact hEq (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1 hBare.2.2.2.2.2.2.2.2.2.1
+        exact hEq (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1 hBare.2.2.2.2.2.2.2.2.1
   have hExFl0 := v.hArb.2.2.2.1 hExClean
   have hWbFl1 : v.arbIn.2.2.2.2.1.2.2.2.2.1 = v.wbCommit.2.1 := by
     rw [v.hArb.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hWbBus0, hCsrT0.1, hCsrT0.2]
