@@ -1218,6 +1218,10 @@ public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Native
 public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Spec
 public import LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 public import LeanQbe.T.Examples.FlatMatElab
+public import LeanQbe.T.Examples.Flint.Proofs.ArfConv
+public import LeanQbe.T.Examples.Flint.Proofs.ArfCore
+public import LeanQbe.T.Examples.Flint.Proofs.ArfMath
+public import LeanQbe.T.Examples.Flint.Proofs.ArfOps
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertOps
@@ -1240,6 +1244,7 @@ public import LeanQbe.T.Examples.Flint.Ref.Poly
 public import LeanQbe.T.Examples.Flint.Ref.Real
 public import LeanQbe.T.Examples.Flint.Ref.UlongExtras
 public import LeanQbe.T.Examples.Flint.Spec.Arb
+public import LeanQbe.T.Examples.Flint.Spec.Arf
 public import LeanQbe.T.Examples.Flint.Spec.Ca
 public import LeanQbe.T.Examples.Flint.Spec.CaCert
 public import LeanQbe.T.Examples.Flint.Spec.Mag
