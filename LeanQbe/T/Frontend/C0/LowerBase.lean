@@ -59,6 +59,8 @@ inductive LExpr : Type
   | callTable (tbl : CallTable) (as bs : List Ty) (idx : LArg) (args : List LArg)
       (binders : List LVar) (k : LExpr)
   | roAddr (sym : Sym) (binder : LVar) (k : LExpr)
+  | stackalloc (size align : Nat) (ptr : LVar) (doneLbl : Nat) (outs : List LVar)
+      (body : LExpr) (k : LExpr)
 
 structure GroupShape : Type where
   kind : String
@@ -124,6 +126,7 @@ structure ResolvedCallTable : Type where
 
 inductive VarVal : Type
   | scalar (c0ty : C0Type) (arg : LArg)
+  | mem (c0ty : C0Type) (ptr : LArg)
   | tup (elems : List (C0Type × LArg))
   deriving Repr
 
@@ -138,6 +141,7 @@ abbrev LocalEnv := List EnvEntry
 structure JumpTarget : Type where
   lblId : Nat
   vars : List (Nat × String × C0Type × Ty)
+  overrideJump : Option (LocalEnv → Except String LExpr) := none
 
 structure LowerCtx : Type where
   layout : LayoutEnv
@@ -207,6 +211,19 @@ def snapshotArgs (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)) 
       if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
     | _ => throw s!"local '{nm}' not in scope at jump"
 
+def emitJumpTarget (env : LocalEnv) (tgt : JumpTarget) : Except String LExpr :=
+  match tgt.overrideJump with
+  | some fn => fn env
+  | none => do
+    let args ← snapshotArgs env tgt.vars
+    pure (.jump tgt.lblId (tgt.vars.map (·.2.2.2)) args)
+
+def zeroImmForTy : Ty → LArg
+  | .bool => .imm .bool false
+  | .bits n => .imm (.bits n) (0#n)
+  | .float .d => .imm f64 0#64
+  | _ => .imm i64 0#64
+
 def allocJoinVars (vars : List (Nat × String × C0Type × Ty)) : LowerM (List LVar) :=
   vars.mapM fun (_, nm, _, t) => freshLVar nm t
 
@@ -223,6 +240,7 @@ def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
       if (lookupEnv? env e.name).map (·.declId) == some e.declId then
         match e.val with
         | .scalar c0ty a => res := res ++ [(e.declId, e.name, c0ty, a.ty)]
+        | .mem _ _ => pure ()
         | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
   pure res
 
@@ -301,6 +319,85 @@ def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
 def emitStore (t : Ty) (val addr : LArg) (k : LowerM LExpr) : LowerM LExpr := do
   let rest ← k
   pure (.store t val addr rest)
+
+/-- Max byte size zero-initialized via straight-line word stores (larger buffers emit a loop). -/
+@[expose] def zeroMemInlineMax : Nat := 256
+
+/-- Step byte width (`8`, `4`, `2`, or `1`) for `emitZeroMemStraight`. -/
+@[expose] def zeroStepWidth (rem : Nat) : Nat :=
+  if 8 ≤ rem then 8 else if 4 ≤ rem then 4 else if 2 ≤ rem then 2 else 1
+
+/-- Pure straight-line zero-store builder over `[ptr + off, ptr + off + rem)` (8/4/2/1B stores). -/
+@[expose] def emitZeroMemStraight (ptr : LArg) (off rem nextVar : Nat)
+    (k : LExpr) : LExpr × Nat :=
+  if _ : rem = 0 then
+    (k, nextVar)
+  else
+    let w := zeroStepWidth rem
+    let nv1 := if off == 0 then nextVar else nextVar + 1
+    let (rest, nv2) := emitZeroMemStraight ptr (off + w) (rem - w) nv1 k
+    let addr : LArg := if off == 0 then ptr else .var nextVar i64
+    let st : LExpr :=
+      match w with
+      | 8 => .store i64 (.imm i64 0#64) addr rest
+      | 4 => .store i32 (.imm i32 0#32) addr rest
+      | 2 => .store i16 (.imm i16 0#16) addr rest
+      | _ => .store i8 (.imm i8 0#8) addr rest
+    if off == 0 then
+      (st, nv2)
+    else
+      let v : LVar := { id := nextVar, name := "zoff", ty := i64 }
+      let op : LOp := ⟨[i64], [i64, i64], .add i64, [ptr, .imm i64 (BitVec.ofNat 64 off)]⟩
+      (.let_ op [v] st, nv2)
+termination_by rem
+decreasing_by
+  simp only [zeroStepWidth]
+  repeat (first | omega | split)
+
+/-- Pure loop zero-store builder over `[ptr, ptr + size)` for buffers larger than `256` bytes. -/
+@[expose] def emitZeroMemLoop (ptr : LArg) (size nextVar nextLbl : Nat)
+    (k : LExpr) : LExpr × Nat × Nat :=
+  let lpLbl := nextLbl
+  let iVar : LVar := { id := nextVar, name := "zi", ty := i64 }
+  let cVar : LVar := { id := nextVar + 1, name := "zcmp", ty := .bool }
+  let aVar : LVar := { id := nextVar + 2, name := "zaddr", ty := i64 }
+  let nVar : LVar := { id := nextVar + 3, name := "zinext", ty := i64 }
+  let cmpOp : LOp := ⟨[.bool], [i64, i64], .cmp .ult i64,
+    [.var iVar.id i64, .imm i64 (BitVec.ofNat 64 size)]⟩
+  let addAddr : LOp := ⟨[i64], [i64, i64], .add i64, [ptr, .var iVar.id i64]⟩
+  let addNext : LOp := ⟨[i64], [i64, i64], .add i64, [.var iVar.id i64, .imm i64 1#64]⟩
+  let step : LExpr :=
+    .let_ addAddr [aVar]
+      (.store i8 (.imm i8 0#8) (.var aVar.id i64)
+        (.let_ addNext [nVar]
+          (.jump lpLbl [i64] [.var nVar.id i64])))
+  let lpBody : LExpr := .let_ cmpOp [cVar] (.jnz (.var cVar.id .bool) step k)
+  (.group [(lpLbl, [iVar], lpBody)] (.jump lpLbl [i64] [.imm i64 0#64]),
+    nextVar + 4, nextLbl + 1)
+
+/-- Pure `LExpr` zero-initialization builder over `[ptr, ptr + size)`. -/
+@[expose] def emitZeroMemLExpr (ptr : LArg) (size nextVar nextLbl : Nat)
+    (k : LExpr) : LExpr × Nat × Nat :=
+  if size ≤ zeroMemInlineMax then
+    let (e, nv') := emitZeroMemStraight ptr 0 size nextVar k
+    (e, nv', nextLbl)
+  else
+    emitZeroMemLoop ptr size nextVar nextLbl k
+
+/-- Zero-initialize `[ptr, ptr + size)` in `LowerM` before lowering continuation `k`. -/
+@[expose] def emitZeroMem (ptr : LArg) (size : Nat) (k : LowerM LExpr) : LowerM LExpr := do
+  let st0 ← get
+  if size ≤ zeroMemInlineMax then
+    let (_, nv1) := emitZeroMemStraight ptr 0 size st0.nextVar .hlt
+    set { st0 with nextVar := nv1 }
+    let kExpr ← k
+    pure (emitZeroMemLExpr ptr size st0.nextVar st0.nextLbl kExpr).1
+  else
+    let iVar : LVar := { id := st0.nextVar, name := "zi", ty := i64 }
+    set { st0 with nextVar := st0.nextVar + 4, nextLbl := st0.nextLbl + 1 }
+    recordGroup "zero_init" s!"zi_{st0.nextLbl}" [iVar]
+    let kExpr ← k
+    pure (emitZeroMemLExpr ptr size st0.nextVar st0.nextLbl kExpr).1
 
 def emitF64ToU64Sat (d : LArg) (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let joinLbl ← freshLblId
@@ -424,7 +521,7 @@ def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
     (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type :=
   let lookupVar (nm : String) : Except String C0Type :=
     match lookupEnv? env nm with
-    | some { val := .scalar t _, .. } => pure t
+    | some { val := .scalar t _, .. } | some { val := .mem t _, .. } => pure t
     | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as scalar"
     | none =>
       if ctx.callTables.contains nm then
@@ -588,6 +685,8 @@ mutual
   | .group blks k => .group (promoteExitBlocks exits blks) (promoteExitCalls exits k)
   | .callTable tbl as bs idx args binders k =>
     .callTable tbl as bs idx args binders (promoteExitCalls exits k)
+  | .stackalloc sz al ptr doneLbl outs body k =>
+    .stackalloc sz al ptr doneLbl outs (promoteExitCalls exits body) (promoteExitCalls exits k)
 
 /-- Promote exit calls inside a list of lowered `group` blocks. -/
 @[expose] def promoteExitBlocks (exits : List Sym) :

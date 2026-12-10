@@ -1052,14 +1052,11 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
           let some ci := ctx.sym.classes.get? clsCanon
             | throw s!"unknown class '{clsCanon}'"
           checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
-          if ci.kind == .memOnly then
-            throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar fields " ++
-              s!"or non-SROA layout) cannot be allocated on the stack " ++
-              s!"(pass '{clsCanon} &' or '{clsCanon} *')")
           checkClassDtorAccessible ctx clsCanon
           let targs ← args.mapM (chk ctx)
           let (ctorMangled, finalArgs) ← resolveCtorCall chk ctx ci targs
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+          let isMem := ci.kind == .memOnly
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [ctorMangled] true finalArgs]), [lv]))
       match s with
       | .ctorDecl ty nm args => handleCtorDecl ty nm args
@@ -1067,14 +1064,51 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
       | .decl ty nm .zeroInit =>
         let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
         if rty.isRef then return none
+        if let .array elem len? := rty.ty then
+          let rec hasNonTrivCls : Nat → QualType → Option String
+            | 0, _ => none
+            | fuel + 1, qt =>
+              match classNameOfQualType? ctx.sym qt with
+              | some c =>
+                match ctx.sym.classes.get? c with
+                | some ci =>
+                  if !ci.ctors.isEmpty || ci.needsDtor || ci.isPolymorphic || ci.isAbstract then
+                    some c
+                  else none
+                | none => none
+              | none =>
+                match qt.ty with
+                | .array inner _ => hasNonTrivCls fuel inner
+                | _ => none
+          if (elem.ty matches .array _ _) && (hasNonTrivCls 16 elem).isSome then
+            throw s!"multidimensional local array '{nm}' of non-trivial class is unsupported"
+          let some clsCanon := classNameOfQualType? ctx.sym elem | return none
+          let some ci := ctx.sym.classes.get? clsCanon | return none
+          checkClassNotAbstract ctx.sym clsCanon s!"local array '{nm}'"
+          checkClassDtorAccessible ctx clsCanon
+          let some n := len? | throw s!"local array '{nm}' requires an explicit constant length"
+          if n == 0 then throw s!"local array '{nm}' length must be positive"
+          if !ci.ctors.isEmpty then
+            let hasZeroCtor := ci.ctors.any fun c =>
+              !c.isDeleted && c.params.all (·.defaultVal.isSome)
+            if !hasZeroCtor then
+              throw s!"no matching default constructor for '{clsCanon}' in local array '{nm}'"
+            let (ctorMangled, defArgs) ← resolveCtorCall chk ctx ci []
+            let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := true }
+            return some (.decl rty nm (.ctorArgs [.call [ctorMangled] true defArgs]), [lv])
+          else if ci.hasUserDtor then
+            throw (s!"RAII local array '{nm}' of class '{clsCanon}' cannot be uninitialized " ++
+              "(declare a default constructor)")
+          else if ci.hasSubobjDtor || ci.isPolymorphic then
+            let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := true }
+            return some (.decl rty nm (.ctorArgs [.call [s!"{clsCanon}__ctor"] true []]), [lv])
+          else
+            return none
         let some clsCanon := classNameOfQualType? ctx.sym rty | return none
         let some ci := ctx.sym.classes.get? clsCanon | return none
         checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
-        if ci.kind == .memOnly then
-          throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar fields " ++
-            s!"or non-SROA layout) cannot be allocated on the stack " ++
-            s!"(pass '{clsCanon} &' or '{clsCanon} *')")
         checkClassDtorAccessible ctx clsCanon
+        let isMem := ci.kind == .memOnly
         if !ci.ctors.isEmpty then
           let hasZeroCtor := ci.ctors.any fun c =>
             !c.isDeleted && c.params.all (·.defaultVal.isSome)
@@ -1085,13 +1119,13 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
             else
               throw s!"no matching default constructor for '{clsCanon}' when declaring '{nm}'"
           let (ctorMangled, defArgs) ← resolveCtorCall chk ctx ci []
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [ctorMangled] true defArgs]), [lv]))
         else if ci.hasUserDtor then
           throw (s!"RAII local variable '{nm}' of class '{clsCanon}' cannot be uninitialized " ++
             "(declare a constructor)")
-        else if ci.hasSubobjDtor then
-          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := false }
+        else if ci.hasSubobjDtor || ci.isPolymorphic then
+          let lv : LocalVarInfo := { name := nm, ty := rty, isLVal := true, isMemBacked := isMem }
           pure (some (.decl rty nm (.ctorArgs [.call [s!"{clsCanon}__ctor"] true []]), [lv]))
         else
           pure none
@@ -1100,11 +1134,6 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
         if !rty.isRef then
           if let some clsCanon := classNameOfQualType? ctx.sym rty then
             checkClassNotAbstract ctx.sym clsCanon s!"local variable '{nm}'"
-            if let some ci := ctx.sym.classes.get? clsCanon then
-              if ci.kind == .memOnly then
-                throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' (>7 scalar " ++
-                  s!"fields or non-SROA layout) cannot be allocated on the stack " ++
-                  s!"(pass '{clsCanon} &' or '{clsCanon} *')")
         pure none
       | _ => pure none
   }
@@ -1382,6 +1411,7 @@ private structure LiveObj : Type where
   varName : String
   className : String
   dtorMangled : String
+  arrayLen? : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 private inductive FrameKind : Type
@@ -1403,17 +1433,27 @@ private structure LabelLoc : Type where
   raiiCount : Nat
   deriving Repr, BEq, Inhabited
 
-private def isRaiiDecl (sym : SymbolTable) (ty : QualType) : Option (String × String) :=
+private def isRaiiDecl (sym : SymbolTable) (ty : QualType) :
+    Option (String × String × Option Nat) :=
   if ty.isAnyRef then none
   else match classNameOfQualType? sym ty with
   | some cls =>
     match sym.classes.get? cls with
-    | some ci => ci.dtorMangledName.map fun dm => (cls, dm)
+    | some ci => ci.dtorMangledName.map fun dm => (cls, dm, none)
     | none => none
-  | none => none
+  | none =>
+    match ty.ty with
+    | .array elem (some n) =>
+      match classNameOfQualType? sym elem with
+      | some cls =>
+        match sym.classes.get? cls with
+        | some ci => ci.dtorMangledName.map fun dm => (cls, dm, some n)
+        | none => none
+      | none => none
+    | _ => none
 
 private def isManagedRaiiDecl (sym : SymbolTable) (ty : QualType) (nm : String) :
-    Option (String × String) :=
+    Option (String × String × Option Nat) :=
   if nm.startsWith "__cpp_rtmp_" || nm.endsWith "__mvin" then none
   else isRaiiDecl sym ty
 
@@ -1531,7 +1571,18 @@ private def freshRaiiId : RaiiM Nat := do
   pure st.freshId
 
 private def emitDtorCalls (objs : List LiveObj) : List CppStmt :=
-  objs.map fun o => CppStmt.exprStmt (.methodCall (.var o.varName) o.dtorMangled [])
+  objs.map fun o =>
+    match o.arrayLen? with
+    | none => CppStmt.exprStmt (.methodCall (.var o.varName) o.dtorMangled [])
+    | some n =>
+      let idxNm := s!"__cpp_da_{o.varName}"
+      let idxTy := QualType.plain CppType.u64
+      let initS := CppStmt.decl idxTy idxNm (.expr (.intLit (Int.ofNat n) .ull true))
+      let condE := CppExpr.binary .gt (.var idxNm) (.intLit 0 .ull true)
+      let decS := CppStmt.assign (.var idxNm) (some .sub) (.intLit 1 .ull true)
+      let elemE := CppExpr.index (.var o.varName) (.var idxNm)
+      let callS := CppStmt.exprStmt (.methodCall elemE o.dtorMangled [])
+      CppStmt.block [initS, .whileStmt condE (.block [decS, callS])]
 
 private def isPureLiteralExpr : CppExpr → Bool
   | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr => true
@@ -1653,9 +1704,10 @@ where
         else
           pure (nm, ren.erase nm)
       let nextStack := match isManagedRaiiDecl sym ty nm, stack with
-        | some (cls, dm), fr :: rest =>
+        | some (cls, dm, arrLen?), fr :: rest =>
           let obj : LiveObj := {
-            origName := nm, varName := nm', className := cls, dtorMangled := dm
+            origName := nm, varName := nm', className := cls
+            dtorMangled := dm, arrayLen? := arrLen?
           }
           { fr with objs := obj :: fr.objs } :: rest
         | _, _ => stack
@@ -2142,8 +2194,9 @@ private def insertRaiiInBody (sym : SymbolTable) (retTy : QualType) (params : Li
     match p.name with
     | some pnm =>
       match isManagedRaiiDecl sym p.ty pnm with
-      | some (cls, dm) =>
-        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm } :: acc
+      | some (cls, dm, arrLen?) =>
+        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm,
+          arrayLen? := arrLen? } :: acc
       | none => acc
     | none => acc) []
   let (matBody, _) ← materializeRaiiTempsList sym retTy body 0

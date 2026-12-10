@@ -789,6 +789,16 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
     let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[rsE, tblE, asE, bsE, idxE, argsE, kE]
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty != i64 then
+      throw s!"lFnToTFlatExpr: stackalloc ptr {ptr.id} must be i64"
+    let ts := outs.map (·.ty)
+    let tsE := listLit tyConst (ts.map tyToExpr)
+    let cBody := ({ (c.pushVar ptr) with ldepth := 0, lbls := {} }).pushLbl doneLbl ts
+    let bodyE ← lExprToTFlatExpr cBody rs rsE body
+    let kE ← lExprToTFlatExpr (c.pushVars outs) rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.stackalloc)
+      #[rsE, mkNatLit size, mkNatLit align, tsE, bodyE, kE]
   | .jnz cond t e => do
     let condE ← flatArgToExpr c .bool cond
     let tE ← lExprToTFlatExpr c rs rsE t

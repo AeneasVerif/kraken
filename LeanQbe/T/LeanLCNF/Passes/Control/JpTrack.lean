@@ -37,6 +37,10 @@ mutual
   | .store _ _ _ k => lExprBindersGe q k
   | .call _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
   | .callTable _ _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
+  | .stackalloc _ _ ptr doneLbl outs body k =>
+    decide (q ≤ ptr.id) && decide (q ≤ doneLbl) &&
+      outs.all (fun v => decide (q ≤ v.id)) &&
+      lExprBindersGe q body && lExprBindersGe q k
   | .jnz _ t e => lExprBindersGe q t && lExprBindersGe q e
   | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => true
   | .group blks k => lBlocksBindersGe q blks && lExprBindersGe q k
@@ -67,6 +71,11 @@ theorem lExprBindersGe_mono {q₁ q₂ : Nat} (hle : q₁ ≤ q₂) :
   | .callTable _ _ _ _ _ bs k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
+  | .stackalloc _ _ _ _ _ body k, h => by
+    simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨⟨⟨⟨Nat.le_trans hle h.1.1.1.1, Nat.le_trans hle h.1.1.1.2⟩,
+      fun v hv => Nat.le_trans hle (h.1.1.2 v hv)⟩,
+      lExprBindersGe_mono hle body h.1.2⟩, lExprBindersGe_mono hle k h.2⟩
   | .jnz _ t e, h => by
     simp only [lExprBindersGe, Bool.and_eq_true] at h ⊢
     exact ⟨lExprBindersGe_mono hle t h.1, lExprBindersGe_mono hle e h.2⟩
@@ -104,6 +113,8 @@ mutual
   | .call f as bs args vs k => .call f as bs args vs (inlineGroupLExpr target pvs eb k)
   | .callTable tbl as bs idx args vs k =>
     .callTable tbl as bs idx args vs (inlineGroupLExpr target pvs eb k)
+  | .stackalloc sz al ptr doneLbl outs body k =>
+    .stackalloc sz al ptr doneLbl outs body (inlineGroupLExpr target pvs eb k)
   | .jnz c t e => .jnz c (inlineGroupLExpr target pvs eb t) (inlineGroupLExpr target pvs eb e)
   | .jump lid ts args =>
     if lid == target then .group [(target, pvs, eb)] (.jump target ts args)
@@ -240,6 +251,19 @@ private theorem inlineGroupLExpr_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind vs bs r) J₁ J₂ m' hge.2
       (fun i hi => (venv_bind_below vs bs r ρ hge.1 i (Nat.lt_trans hi htlt)).trans (hρ i hi))
       hJ hJeq hJt (hP r m' hr)
+  | .stackalloc sz al ptr doneLbl outs body k, ρ, J₁, J₂, m, hge, hρ, hJ, hJeq, hJt,
+      ⟨hptr, hok, hbody⟩ => by
+    simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hge
+    rcases hge with ⟨⟨⟨⟨_, _⟩, houts⟩, _⟩, hgek⟩
+    refine ⟨hptr, hok, fun p bs hal hlen m_all hm_all done hdone₂ => ?_⟩
+    refine hbody p bs hal hlen m_all hm_all done fun res m_out ⟨m', hreg, hwk⟩ =>
+      hdone₂ res m_out ⟨m', hreg, ?_⟩
+    exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind outs (outs.map (·.ty)) res)
+      J₁ J₂ m' hgek
+      (fun i hi =>
+        (venv_bind_below outs (outs.map (·.ty)) res ρ houts i
+          (Nat.lt_trans hi htlt)).trans (hρ i hi))
+      hJ hJeq hJt hwk
   | .jnz c t e, ρ, J₁, J₂, m, hge, hρ, hJ, hJeq, hJt, ⟨bv, hev, htb, hfb⟩ => by
     simp only [lExprBindersGe, Bool.and_eq_true] at hge
     exact ⟨bv, hev,
@@ -2403,23 +2427,18 @@ private theorem rtCall1Go_cat (rt : LArg) (fn : Sym) (resW : Nat) :
     exact CAT1.bind (call1_cat fn _ i64 (rt :: acc)) (convW_cat 64 resW)
   | a :: rest, acc => by
     conv => arg 1; ext k; unfold rtCall1.go
-    exact CAT1.bind (convW_cat _ 64 a) fun a64 =>
-      rtCall1Go_cat rt fn resW rest (acc ++ [a64])
+    exact CAT1.bind (convW_cat _ 64 a) fun a64 => rtCall1Go_cat rt fn resW rest (acc ++ [a64])
 
 theorem rtCall1_cat (rt : LArg) (fn : Sym) (args : List LArg) (resW : Nat) :
-    CAT1 (rtCall1 rt fn args resW) :=
-  rtCall1Go_cat rt fn resW args []
-
+    CAT1 (rtCall1 rt fn args resW) := rtCall1Go_cat rt fn resW args []
 theorem boolToU8_cat (b : LArg) : CAT1 (boolToU8 b) := op1_cat i8 (.ofBool 8) [b]
 theorem boxSmall_cat (x : LArg) : CAT1 (boxSmall x) := by
   unfold boxSmall shl64 or64
-  exact CAT1.bind (op1_cat i64 (.shl i64) [x, imm64 1]) fun s => op1_cat i64 (.or i64) [s, imm64 1]
+  exact CAT1.bind (op1_cat i64 (.shl i64) [x, imm64 1]) fun s =>
+    op1_cat i64 (.or i64) [s, imm64 1]
 
-theorem storeFields_cat (p : LArg) :
-    ∀ (off : Nat) (vs : List LArg), CAT0 (storeFields p off vs)
-  | _, [] => by
-    conv => arg 1; ext k; unfold storeFields
-    exact CAT0.id
+theorem storeFields_cat (p : LArg) : ∀ (off : Nat) (vs : List LArg), CAT0 (storeFields p off vs)
+  | _, [] => by (conv => arg 1; ext k; unfold storeFields); exact CAT0.id
   | off, v :: vs => by
     conv => arg 1; ext k; unfold storeFields
     exact CAT0.comp (storeAt_cat i64 v p off) (storeFields_cat p (off + 8) vs)
@@ -2427,23 +2446,18 @@ theorem storeFields_cat (p : LArg) :
 theorem allocObj_cat (rt : LArg) (sz hdr : Nat) : CAT1 (allocObj rt sz hdr) :=
   CAT1.bind0 (call1_cat "lcnf_alloc" [i64, i64] i64 [rt, imm64 sz]) fun p =>
     storeAt_cat i64 (imm64 hdr) p 0
-
 theorem boxU64_cat (rt x : LArg) : CAT1 (boxU64 rt x) := by
-  unfold boxU64
-  exact CAT1.bind0 (allocObj_cat rt 16 _) fun p => storeAt_cat i64 x p 8
+  unfold boxU64; exact CAT1.bind0 (allocObj_cat rt 16 _) fun p => storeAt_cat i64 x p 8
 
-theorem emitInc_cat (x : LArg) (ty : LcTy) (n : Nat) (chk : Bool) :
-    CAT0 (emitInc x ty n chk) := by
+theorem emitInc_cat (x : LArg) (ty : LcTy) (n : Nat) (chk : Bool) : CAT0 (emitInc x ty n chk) := by
   have hincRef : CAT0 (incRef x n) := by
-    unfold incRef
-    refine ⟨fun k m e m' h => ?_, incRef_total x n⟩
+    unfold incRef; refine ⟨fun k m e m' h => ?_, incRef_total x n⟩
     obtain ⟨rc, m1, e1, m1', h1⟩ := (loadAt_cat i32 x 0).1 _ m e m' h
     obtain ⟨pos, m2, e2, m2', h2⟩ := (op1_cat .bool _ [rc, imm 32 0]).1 _ m1 e1 m1' h1
     obtain ⟨b, m3, e3, m3', h3⟩ := (op1_cat i32 _ [pos]).1 _ m2 e2 m2' h2
     have hmul : CAT1 (if n == 1 then fun k' => k' b
         else LeanLCNF.op1 i32 (.mul i32) [b, imm 32 n]) := by
-      split
-      · exact CAT1.pure b
+      split; · exact CAT1.pure b
       · exact op1_cat i32 _ _
     obtain ⟨d, m4, e4, m4', h4⟩ := hmul.1 _ m3 e3 m3' h3
     obtain ⟨rc', m5, e5, m5', h5⟩ := (op1_cat i32 _ [rc, d]).1 _ m4 e4 m4' h4
@@ -2461,8 +2475,7 @@ theorem emitInc_cat (x : LArg) (ty : LcTy) (n : Nat) (chk : Bool) :
           LMTotal.bind_expr (incRef_total x n (LMTotal.pure (.jump lbl [] []))) fun ei =>
             LMTotal.pure (.jnz s (.jump lbl [] []) ei)
 
-theorem emitDec1_cat (rt x : LArg) (ty : LcTy) (chk : Bool) :
-    CAT0 (emitDec1 rt x ty chk) := by
+theorem emitDec1_cat (rt x : LArg) (ty : LcTy) (chk : Bool) : CAT0 (emitDec1 rt x ty chk) := by
   unfold emitDec1; split
   · exact CAT0.id
   · split
@@ -2476,11 +2489,9 @@ theorem emitDec1_cat (rt x : LArg) (ty : LcTy) (chk : Bool) :
           LMTotal.bind_expr (decRefJ_total rt x (.jump lbl [] [])) fun ed =>
             LMTotal.pure (.jnz s (.jump lbl [] []) ed)
 
-theorem emitDec_cat (rt x : LArg) (ty : LcTy) :
-    ∀ (n : Nat) (chk : Bool), CAT0 (emitDec rt x ty n chk)
-  | 0, _ => by
-    conv => arg 1; ext k; unfold emitDec
-    exact CAT0.id
+theorem emitDec_cat (rt x : LArg) (ty : LcTy) : ∀ (n : Nat) (chk : Bool),
+    CAT0 (emitDec rt x ty n chk)
+  | 0, _ => by (conv => arg 1; ext k; unfold emitDec); exact CAT0.id
   | n + 1, chk => by
     conv => arg 1; ext k; unfold emitDec
     exact CAT0.comp (emitDec1_cat rt x ty chk) (emitDec_cat rt x ty n chk)
