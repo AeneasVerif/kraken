@@ -513,15 +513,41 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
     const uint8_t *prob_p = fe_buf + poff;
-    uint32_t nn_est = (plen >= 64ULL)
-        ? ((uint32_t)prob_p[16] | ((uint32_t)prob_p[17] << 8u) | ((uint32_t)prob_p[18] << 16u))
-        : 128u;
-    uint32_t max_by_mem = (uint32_t)(eng_wcap / 10240ULL);
-    uint32_t want_t = nn_est * 4u + 1024u;
-    if (want_t > max_by_mem) want_t = max_by_mem;
-    uint32_t cap_t = (nn_est + 256u > want_t) ? (nn_est + 256u) : want_t;
-    if (cap_t < 256u) cap_t = 256u;
-    uint64_t st_h = sundance_cdclt_init(eng_work, eng_wcap, cap_t, cap_t * 4u, cap_t * 16u);
+    uint32_t nn_est = 128u, eg_est = 128u;
+    if (plen >= 64ULL) {
+      uint32_t ns_p = (uint32_t)prob_p[8] | ((uint32_t)prob_p[9] << 8u);
+      uint32_t nsy_est = (uint32_t)prob_p[12] | ((uint32_t)prob_p[13] << 8u) |
+                         ((uint32_t)prob_p[14] << 16u);
+      nn_est = (uint32_t)prob_p[16] | ((uint32_t)prob_p[17] << 8u) | ((uint32_t)prob_p[18] << 16u);
+      uint64_t so = 64ULL, no = so + (uint64_t)(ns_p + nsy_est) * 16ULL;
+      if (no + (uint64_t)nn_est * 16ULL <= plen) {
+        uint32_t bsid = 0u, cnt = 16u;
+        for (uint32_t s = 0u; s < ns_p; s++) {
+          if (prob_p[so + (uint64_t)s * 16ULL + 4ULL] == 0u) { bsid = s; break; }
+        }
+        for (uint32_t i = 0u; i < nn_est; i++) {
+          uint64_t r = no + (uint64_t)i * 16ULL;
+          uint32_t op = (uint32_t)prob_p[r + 8ULL] | ((uint32_t)prob_p[r + 9ULL] << 8u);
+          uint32_t sid = (uint32_t)prob_p[r + 12ULL] | ((uint32_t)prob_p[r + 13ULL] << 8u);
+          if (sid != bsid || op == 1u) cnt++;
+        }
+        eg_est = cnt;
+      } else {
+        eg_est = nn_est;
+      }
+    }
+    int has_th = ((tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u);
+    uint32_t min_t = eg_est + 64u;
+    uint32_t pad_t = (!has_th && eng_wcap >= 16777216ULL) ? 2048u : 256u;
+    uint32_t want_t = eg_est + (eg_est >> 2u) + pad_t;
+    if (want_t < min_t) want_t = min_t;
+    uint32_t max_by_mem = (uint32_t)(eng_wcap / (has_th ? 4608ULL : 2560ULL));
+    if (want_t > max_by_mem) want_t = (min_t < max_by_mem) ? max_by_mem : min_t;
+    uint32_t cap_t = (want_t < 256u) ? 256u : want_t;
+    uint32_t v_ceil = (eng_wcap >= 134217728ULL) ? 262144u : 65536u;
+    uint32_t cap_v = (nn_est * 4u + 1024u > cap_t * 2u) ? (nn_est * 4u + 1024u) : (cap_t * 2u);
+    if (cap_v > v_ceil) cap_v = v_ceil;
+    uint64_t st_h = sundance_cdclt_init(eng_work, eng_wcap, cap_t, cap_v, cap_v * 2u);
     if (st_h == 0ULL && cap_t > 256u) {
       st_h = sundance_cdclt_init(eng_work, eng_wcap, 256u, 1024u, 4096u);
     }

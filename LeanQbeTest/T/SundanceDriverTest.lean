@@ -726,6 +726,76 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
     throwError "uf_sat: expected SAT 10"
   unless (decodeUfmd bUfSat.modelBA).isSome do throwError "uf_sat: decodeUfmd failed"
 
+  -- 3b'. `QF_UF` >32-arg `distinct`, non-Bool `ite`, negated binary `distinct`, Bool-arg UF,
+  --      and 5-ary UF congruence (`CheckCoreExt` certified UNSAT + validated `UFMD` SAT)
+  let mut d36Decls := "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const u U)\n"
+  let mut d36Args := ""
+  for i in [0:36] do
+    d36Decls := d36Decls ++ s!"(declare-const x{i} U)\n"
+    d36Args := d36Args ++ s!" x{i}"
+  let ufDist36U := d36Decls ++
+    s!"(assert (distinct{d36Args}))\n(assert (and (= x5 u) (= u x29)))\n(check-sat)\n"
+  let (rcD36U, _, bD36U) ← run3LaneParity H "uf_dist36_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufDist36U.toUTF8 65536 4194304 false
+  unless rcD36U == 20 do throwError "uf_dist36_unsat: got {rcD36U}"
+  assertCertifiedUnsat H "uf_dist36_unsat" bD36U 3 0x0083 #[0x0082]
+
+  let ufDist36S := d36Decls ++
+    s!"(assert (and (distinct{d36Args}) (not (distinct x0 x1 u))))\n(check-sat)\n"
+  let (rcD36S, _, bD36S) ← run3LaneParity H "uf_dist36_sat" "solve" "sundance_solve_smt2_bytes"
+    ufDist36S.toUTF8 65536 4194304 false
+  unless rcD36S == 10 && bD36S.engineId == 3 && bD36S.modelOk == 1 do
+    throwError "uf_dist36_sat: expected SAT 10"
+
+  let ufTermIteU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const c Bool) (declare-const d Bool)\n" ++
+    "(declare-const a U) (declare-const b U)\n(declare-fun f (U) U)\n" ++
+    "(assert (not (= (f (ite c a (ite d b a))) (ite c (f a) (ite d (f b) (f a))))))\n(check-sat)\n"
+  let (rcIteU, _, bIteU) ← run3LaneParity H "uf_term_ite_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufTermIteU.toUTF8 65536 4194304 false
+  unless rcIteU == 20 do throwError "uf_term_ite_unsat: got {rcIteU}"
+  assertCertifiedUnsat H "uf_term_ite_unsat" bIteU 3 0x0083 #[0x0082]
+
+  let ufTermIteS :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const c Bool)\n" ++
+    "(declare-const a U) (declare-const b U)\n(declare-fun f (U) U)\n" ++
+    "(assert (and (distinct a b) (= (f (ite c a b)) b) (not (= (f b) b))))\n(check-sat)\n"
+  let (rcIteS, _, bIteS) ← run3LaneParity H "uf_term_ite_sat" "solve" "sundance_solve_smt2_bytes"
+    ufTermIteS.toUTF8 65536 4194304 false
+  unless rcIteS == 10 && bIteS.engineId == 3 && bIteS.modelOk == 1 do
+    throwError "uf_term_ite_sat: expected SAT 10"
+
+  let ufNegDiseqU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p Bool)\n" ++
+    "(declare-const a U) (declare-const b U) (declare-const c U)\n(declare-fun f (U) U)\n" ++
+    "(assert (and (not (distinct a b)) (or p (not (distinct b c))) " ++
+    "(or (not p) (= b c)) (distinct (f a) (f c))))\n(check-sat)\n"
+  let (rcNdU, _, bNdU) ← run3LaneParity H "uf_neg_diseq_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufNegDiseqU.toUTF8 65536 4194304 false
+  unless rcNdU == 20 do throwError "uf_neg_diseq_unsat: got {rcNdU}"
+  assertCertifiedUnsat H "uf_neg_diseq_unsat" bNdU 3 0x0083 #[0x0082]
+
+  let ufBoolArgS :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p1 Bool) (declare-const p2 Bool)\n" ++
+    "(declare-const a U)\n(declare-fun h (Bool U) U)\n" ++
+    "(assert (and p1 p2 (distinct (h (not p1) a) (h p2 a))))\n(check-sat)\n"
+  let (rcBaS, _, bBaS) ← run3LaneParity H "uf_bool_arg_sat" "solve" "sundance_solve_smt2_bytes"
+    ufBoolArgS.toUTF8 65536 4194304 false
+  unless rcBaS == 10 && bBaS.engineId == 3 && bBaS.modelOk == 1 do
+    throwError "uf_bool_arg_sat: expected SAT 10"
+
+  let ufAr5U :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n" ++
+    "(declare-const a1 U) (declare-const b1 U) (declare-const c2 U)\n" ++
+    "(declare-const a3 U) (declare-const b3 U) (declare-const c4 U)\n" ++
+    "(declare-const a5 U) (declare-const b5 U)\n(declare-fun g5 (U U U U U) U)\n" ++
+    "(assert (and (= a1 b1) (= a3 b3) (= a5 b5) " ++
+    "(not (= (g5 a1 c2 a3 c4 a5) (g5 b1 c2 b3 c4 b5)))))\n(check-sat)\n"
+  let (rcAr5, _, bAr5) ← run3LaneParity H "uf_ar5_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufAr5U.toUTF8 65536 4194304 false
+  unless rcAr5 == 20 do throwError "uf_ar5_unsat: got {rcAr5}"
+  assertCertifiedUnsat H "uf_ar5_unsat" bAr5 3 0x0083 #[0x0082]
+
   -- 3c. `QF_DT` clash + injectivity + selector collapse + occurs-check `dtCycle` UNSAT
   let dtUnsat :=
     "(set-logic QF_DT)\n(declare-sort U 0)\n" ++
