@@ -92,6 +92,18 @@ def solveWithGpuFallback {α : Type}
   let (auxBuf, _) ← prepareStage2AuxWithGpu probBuf cfg stage2MaxIters stage2Flags
   runVerifiedStage2 auxBuf
 
+namespace NumOptGpu
+
+/-- Probe whether a Vulkan compute GPU is available via runtime `dlopen("libvulkan.so.1")`. -/
+def gpuProbeAvailable : IO Bool := probeAvailable
+
+/-- Run untrusted Stage-1 Vulkan GPU proposal solver on a `BWN1` wire problem buffer. -/
+def gpuSolveStage1 (probBuf : ByteArray) (cfg : GpuSolveCfg := {}) :
+    IO (Option (ByteArray × ByteArray)) :=
+  solveStage1Raw probBuf cfg.tolBits cfg.maxOuterEpochs cfg.wsTopK cfg.flags
+
+end NumOptGpu
+
 end
 
 end Tier1.Gpu
