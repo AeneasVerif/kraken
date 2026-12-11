@@ -41,7 +41,7 @@ variable [WellFormedLayout prog]
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog (some entry) ra
       (fun t => AAPCS64.Call d R ra t ∧ ArgU64 t n)
       (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
