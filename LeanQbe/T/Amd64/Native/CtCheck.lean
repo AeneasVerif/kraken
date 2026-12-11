@@ -76,7 +76,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
   | instr ins =>
     cases ins with
     | regular _ _ op => exact ctOpClean_implies_opClean op hclean
-    | avx _ _ op => exact hclean
+    | avx _ _ _ => exact hclean
 #assert_std3 ctOpCleanProg_implies_abiClean
 
 /-! ## 2. Whole-Program Decidable Checker & Invariant Inference Helper -/
@@ -94,9 +94,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
   { gpr := fun r => Taint.join (a.gpr r) (b.gpr r)
     zmm := fun m => Taint.join (a.zmm m) (b.zmm m)
     flags := Taint.join a.flags b.flags
-    slots := a.slots.filterMap fun (off, tA) =>
-      let t := Taint.join tA (b.lookupSlot off)
-      if t.isPub then some (off, t) else none }
+    slots := joinSlots a.slots b.slots }
 
 /-- Pure computable x86-64 configuration for the arch-parametric constant-time checker. -/
 @[expose, reducible] public def x64CtCheckCfg : CtCheckCfg _root_.Instr ConstExpr CtEnv where
@@ -158,22 +156,14 @@ private theorem nonRspLowEq_weaken_gen {sp₀ sp₀' : BitVec 64} {scrBases : Li
   simp only [reg64_beq_false hr, Bool.false_eq_true, ↓reduceIte] at hleR
   exact hframe r hr ((h.2.1 r hr).mono hleR)
 
-private noncomputable abbrev x64CtCheckOps :
-    CtCheckOps _root_.Instr ConstExpr CtEnv MachineState MachineData _root_.Host where
-  pc := Kraken.MachineState.pc
-  data := Kraken.MachineState.data
-  dmem := MachineData.dmem
-  mkState := Kraken.MachineState.mk
-  stepCT := byteStepCT
-  LowEq := CtLowEq
-  RetPost := fun sp₀ scrBases curRa postEnv d₁ d₂ =>
-    d₁.regs.get64 .rsp = sp₀ + 8#64 ∧ d₂.regs.get64 .rsp = sp₀ + 8#64 ∧
-    NonRspLowEq sp₀ scrBases curRa postEnv d₁ d₂
-  CodeLoaded := X64V2CodeLoaded XedKrakenDecodeRel
-  ProgClean := fun _ h => noBareRelLabelProg h.prog = true
-  progOf := @Host.prog
-  addrOf := @Host.addrOf
-  labelOf := fun h lbl => @Labels.label! (Kraken.Executable.labels (@Host.exe h)) lbl
+private noncomputable abbrev x64CtCheckOps :=
+  mkKrakenCtCheckOps MachineData.dmem byteStepCT CtLowEq
+    (fun sp₀ scrBases curRa postEnv d₁ d₂ =>
+      d₁.regs.get64 .rsp = sp₀ + 8#64 ∧ d₂.regs.get64 .rsp = sp₀ + 8#64 ∧
+      NonRspLowEq sp₀ scrBases curRa postEnv d₁ d₂)
+    (X64V2CodeLoaded XedKrakenDecodeRel) (fun _ h => noBareRelLabelProg h.prog = true)
+    @Host.prog @Host.addrOf
+    (fun h lbl => @Labels.label! (Kraken.Executable.labels (@Host.exe h)) lbl)
 
 private theorem x64CtCheckSound : CtCheckSound 8 x64CtCheckCfg x64CtCheckOps where
   hPcMk := fun _ _ => rfl
@@ -213,7 +203,8 @@ private theorem x64CtCheckSound : CtCheckSound 8 x64CtCheckCfg x64CtCheckOps whe
       hload hno hpk hpc₁ hpc₂ hspEq hdepth hdisjScr hslotsIn hlow hci hstep1 hstep2 => by
     letI : _root_.Host := h
     dsimp only [x64CtCheckOps] at hpc₁ hpc₂ hstep1 hstep2 ⊢
-    unfold byteStepCT at hstep1 hstep2
+    unfold byteStepCT byteStepCTCore at hstep1 hstep2
+    dsimp only at hstep1 hstep2
     rw [stepB_eq_instr_interp_of_loaded hload hno hpk hpc₁] at hstep1
     rw [stepB_eq_instr_interp_of_loaded hload hno hpk hpc₂] at hstep2
     rw [← hpc₁.trans hpc₂.symm] at hstep2
@@ -452,15 +443,10 @@ public theorem x64_conforming_constantTime_of_ctCheck
     {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
     (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
-    tr₁ = tr₂ := by
-  obtain ⟨hpref, hload⟩ := hhost baseAddr hfit
-  have hct' : ctCheckProg (scrBufs.map (fun b => b.2.length)) fns code = true := by
-    rwa [scrSizes_eq_of_matchesScratch hconf₁.matches_scratch]
-  have hlow : CtLowEq (s₁.regs.get64 .rsp) (scrBufs.map Prod.fst) ra fn.entryEnv s₁ s₂ := by
-    rw [henv]; exact ctLowEq_of_x64ConformingCalls hconf₁ hconf₂ hlay hsp hcs hRdom
-  exact x64_byteSem_constantTime_of_ctCheck_prefix hpref hload (hnoRel baseAddr hfit)
-    hconf₁.ra_outside (stackScrDisjoint_of_x64ConformingCall hconf₁) hct' hfnMem hent
-    hlow hsteps₁ hsteps₂
+    tr₁ = tr₂ :=
+  conforming_constantTime_of_ctCheck_gen (M := x64Machine) x64CtCheckSound hhost hnoRel
+    hct hfnMem henv hfit hent hconf₁ (stackScrDisjoint_of_x64ConformingCall hconf₁)
+    (ctLowEq_of_x64ConformingCalls hconf₁ hconf₂ hlay hsp hcs hRdom) hsteps₁ hsteps₂
 #assert_std3 x64_conforming_constantTime_of_ctCheck
 
 end LeanQbe.T.Amd64.Native
