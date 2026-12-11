@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.Bounds
 
 /-!
-# `NumOpt` Amd64 Cert Shard `S05` (`[23..24)`)
+# `NumOpt` Amd64 Cert Shard `S11a` (`[43..44)`)
 -/
 
 set_option autoImplicit false
@@ -24,8 +24,8 @@ namespace LeanQbe.T.Amd64.Examples.NativeNumOpt
 open LeanQbe.T LeanQbe.T.Amd64
 
 open scoped LeanQbe.T in
-seg_cert! cert05 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice5 (hints := hints5) (ext := ext5)
+seg_cert! cert11a x64Target x64Layout x64LegalTarget x64LabelClean
+  fnSlice15 (hints := hints15) (ext := ext15)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
 end LeanQbe.T.Amd64.Examples.NativeNumOpt

@@ -16,13 +16,15 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Checker.RescaleDual
 import LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen
 import LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert
 import LeanQbe.T.Examples.NumOpt.Proofs.Checker.ParseAndEntry
+import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 
 /-!
-# `NumOpt.Proofs.Checker`: Closed 31-Function `ModuleOk` for `bwenCheckerMod` (`<= std3`)
+# `NumOpt.Proofs.Checker`: Closed 39-Function `ModuleOk` for `bwenCheckerMod` (`<= std3`)
 
-Assembles all 31 verified C0 functions of `iv64.h` + `bwen_checker.h` from private leaf imports
+Assembles all 39 verified C0 functions of `iv64.h` + `bwen_checker.h` from private leaf imports
 (`Iv64` and `Checker/*`), exporting `bwenCheckerTableImpl` (reused verbatim by `Proofs.Solver`)
 and `bwenCheckerModule_ok : ModuleOk bwenCheckerEnv Src.Checker.bwenCheckerMod`.
 -/
@@ -47,60 +49,23 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Checker.ParseAndEntry
 /-- Segment certificate for the 8 core duality & validation functions of `bwen_checker.h`. -/
 public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpecs := by
   intro Γ hIv hSat
-  have hDn : Γ.Has "f64_next_dn" f64NextDnSpec :=
-    Env.Sat.has (e := ⟨"f64_next_dn", [f64], [f64], f64NextDnSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec :=
-    Env.Sat.has (e := ⟨"f64_add_hi", [f64, f64], [f64], f64AddHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec :=
-    Env.Sat.has (e := ⟨"f64_sub_lo", [f64, f64], [f64], f64SubLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec :=
-    Env.Sat.has (e := ⟨"f64_sub_hi", [f64, f64], [f64], f64SubHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_lo", [f64, f64], [f64], f64MulLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_hi", [f64, f64], [f64], f64MulHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDivLo : Γ.Has "f64_div_lo" f64DivLoSpec :=
-    Env.Sat.has (e := ⟨"f64_div_lo", [f64, f64], [f64], f64DivLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDivHi : Γ.Has "f64_div_hi" f64DivHiSpec :=
-    Env.Sat.has (e := ⟨"f64_div_hi", [f64, f64], [f64], f64DivHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec :=
-    Env.Sat.has (e := ⟨"f64_sqrt_hi", [f64], [f64], f64SqrtHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDot : Γ.Has "iv_dot_f64" ivDotF64Spec :=
-    Env.Sat.has (e := ⟨"iv_dot_f64", [i64, i64, i64, i64, i64], [.bool], ivDotF64Spec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec :=
-    Env.Sat.has (e := ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDotNorm : Γ.Has "iv_dot_and_norm_f64" ivDotAndNormF64Spec :=
-    Env.Sat.has (e := ⟨"iv_dot_and_norm_f64", [i64, i64, i64, i64, i64], [.bool],
-      ivDotAndNormF64Spec, true⟩) hIv (by simp [iv64Specs]) (by xfree)
-  have hEncPair : Γ.Has "iv_norm_enclose_pair" ivNormEnclosePairSpec :=
-    Env.Sat.has (e := ⟨"iv_norm_enclose_pair", [f64, f64, f64, i64, i64], [.bool],
-      ivNormEnclosePairSpec, true⟩) hIv (by simp [iv64Specs]) (by xfree)
-  have hHalf : Γ.Has "bwen_half_conj_hi" bwenHalfConjHiSpec :=
-    Env.Sat.has (e := ⟨"bwen_half_conj_hi", [f64, f64, f64, f64], [f64], bwenHalfConjHiSpec, true⟩)
-      hSat (by simp [checkerCoreSpecs]) (by xfree)
-  have hCoord : Γ.Has "bwen_coord_conj_hi_p" bwenCoordConjHiPSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_coord_conj_hi_p", [i64, i64, f64, f64], [f64], bwenCoordConjHiPSpec, true⟩)
-      hSat (by simp [checkerCoreSpecs]) (by xfree)
-  have hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec :=
-    Env.Sat.has (e := ⟨"bwen_group_is_pure", [i64, i64, i64], [.bool], bwenGroupIsPureSpec, true⟩)
-      hSat (by simp [checkerCoreSpecs]) (by xfree)
-  have hGrpConj : Γ.Has "bwen_group_conj_hi" bwenGroupConjHiSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_group_conj_hi", [i64, i64, i64, i64, i64, f64], [f64],
-        bwenGroupConjHiSpec, true⟩)
-      hSat (by simp [checkerCoreSpecs]) (by xfree)
+  has_spec hDn : "f64_next_dn", f64NextDnSpec from hIv in iv64Specs
+  has_spec hAddHi : "f64_add_hi", f64AddHiSpec from hIv in iv64Specs
+  has_spec hSubLo : "f64_sub_lo", f64SubLoSpec from hIv in iv64Specs
+  has_spec hSubHi : "f64_sub_hi", f64SubHiSpec from hIv in iv64Specs
+  has_spec hMulLo : "f64_mul_lo", f64MulLoSpec from hIv in iv64Specs
+  has_spec hMulHi : "f64_mul_hi", f64MulHiSpec from hIv in iv64Specs
+  has_spec hDivLo : "f64_div_lo", f64DivLoSpec from hIv in iv64Specs
+  has_spec hDivHi : "f64_div_hi", f64DivHiSpec from hIv in iv64Specs
+  has_spec hSqrtHi : "f64_sqrt_hi", f64SqrtHiSpec from hIv in iv64Specs
+  has_spec hDot : "iv_dot_f64", ivDotF64Spec from hIv in iv64Specs
+  has_spec hNorm : "iv_norm2_sq_f64", ivNorm2SqF64Spec from hIv in iv64Specs
+  has_spec hDotNorm : "iv_dot_and_norm_f64", ivDotAndNormF64Spec from hIv in iv64Specs
+  has_spec hEncPair : "iv_norm_enclose_pair", ivNormEnclosePairSpec from hIv in iv64Specs
+  has_spec hHalf : "bwen_half_conj_hi", bwenHalfConjHiSpec from hSat in checkerCoreSpecs
+  has_spec hCoord : "bwen_coord_conj_hi_p", bwenCoordConjHiPSpec from hSat in checkerCoreSpecs
+  has_spec hPure : "bwen_group_is_pure", bwenGroupIsPureSpec from hSat in checkerCoreSpecs
+  has_spec hGrpConj : "bwen_group_conj_hi", bwenGroupConjHiSpec from hSat in checkerCoreSpecs
   exact ⟨SpecEntry.Impl.of (bwen_prob_bytes_size_wp Γ),
     SpecEntry.Impl.of (bwen_validate_prob_wp Γ),
     SpecEntry.Impl.of (bwen_half_conj_hi_wp Γ hSubHi hMulLo hMulHi hDivHi),
@@ -112,97 +77,47 @@ public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpe
     SpecEntry.Impl.of (bwen_dual_lower_wp Γ hAddHi hSubLo hMulHi hSqrtHi hDot hNorm hGrpConj),
     trivial⟩
 
-/-- Segment certificate for the 9 entry, screening, and witness-gen functions of
+/-- Segment certificate for the 13 entry, screening, and witness-gen functions of
 `bwen_checker.h`. -/
 public theorem checkerEntryCert :
     SegCert (iv64Specs ++ checkerCoreSpecs) checkerEntryFns checkerEntrySpecs := by
   intro Γ hDeps hSat
   have hIv := hDeps.left
   have hCore := hDeps.right
-  have hDn : Γ.Has "f64_next_dn" f64NextDnSpec :=
-    Env.Sat.has (e := ⟨"f64_next_dn", [f64], [f64], f64NextDnSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec :=
-    Env.Sat.has (e := ⟨"f64_add_lo", [f64, f64], [f64], f64AddLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec :=
-    Env.Sat.has (e := ⟨"f64_add_hi", [f64, f64], [f64], f64AddHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec :=
-    Env.Sat.has (e := ⟨"f64_sub_lo", [f64, f64], [f64], f64SubLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec :=
-    Env.Sat.has (e := ⟨"f64_sub_hi", [f64, f64], [f64], f64SubHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_lo", [f64, f64], [f64], f64MulLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_hi", [f64, f64], [f64], f64MulHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDivLo : Γ.Has "f64_div_lo" f64DivLoSpec :=
-    Env.Sat.has (e := ⟨"f64_div_lo", [f64, f64], [f64], f64DivLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec :=
-    Env.Sat.has (e := ⟨"f64_sqrt_hi", [f64], [f64], f64SqrtHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDot : Γ.Has "iv_dot_f64" ivDotF64Spec :=
-    Env.Sat.has (e := ⟨"iv_dot_f64", [i64, i64, i64, i64, i64], [.bool], ivDotF64Spec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_prob_bytes_size", [i64, i64, i64], [i64], bwenProbBytesSizeSpec, true⟩)
-      hCore (by simp [checkerCoreSpecs]) (by xfree)
-  have hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec :=
-    Env.Sat.has (e := ⟨"bwen_validate_prob", [i64], [.bool], bwenValidateProbSpec, true⟩)
-      hCore (by simp [checkerCoreSpecs]) (by xfree)
-  have hPure : Γ.Has "bwen_group_is_pure" bwenGroupIsPureSpec :=
-    Env.Sat.has (e := ⟨"bwen_group_is_pure", [i64, i64, i64], [.bool], bwenGroupIsPureSpec, true⟩)
-      hCore (by simp [checkerCoreSpecs]) (by xfree)
-  have hPrimal : Γ.Has "bwen_primal_upper" bwenPrimalUpperSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_primal_upper", [i64, i64, i64, i64], [.bool], bwenPrimalUpperSpec, true⟩)
-      hCore (by simp [checkerCoreSpecs]) (by xfree)
-  have hDual : Γ.Has "bwen_dual_lower" bwenDualLowerSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_dual_lower", [i64, i64, i64, i64], [.bool], bwenDualLowerSpec, true⟩)
-      hCore (by simp [checkerCoreSpecs]) (by xfree)
-  have hSglTerm : Γ.Has "bwen_sgl_term_sq" bwenSglTermSqSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_sgl_term_sq", [f64, f64, f64, f64, f64], [f64], bwenSglTermSqSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hBisect : Γ.Has "bwen_sgl_bisect_alpha" bwenSglBisectAlphaSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_sgl_bisect_alpha", [i64, i64, i64, f64, i64], [f64],
-        bwenSglBisectAlphaSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_rescale_dual_for_beta", [i64, i64, i64, i64, i64], [.bool],
-        bwenRescaleDualForBetaSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_check_cert_validated", [i64, i64, i64, f64, i64, i64], [.bool],
-        bwenCheckCertValidatedSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hCheckCert : Γ.Has "bwen_check_cert" bwenCheckCertSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_check_cert", [i64, i64, i64, f64, i64, i64], [.bool], bwenCheckCertSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_parse_prob_bytes", [i64, i64, i64], [.bool], bwenParseProbBytesSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
-  have hFinalize : Γ.Has "bwen_finalize_gap" bwenFinalizeGapSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_finalize_gap", [f64, f64, i64], [.bool], bwenFinalizeGapSpec, true⟩)
-      hSat (by simp [checkerEntrySpecs]) (by xfree)
+  has_spec hDn : "f64_next_dn", f64NextDnSpec from hIv in iv64Specs
+  has_spec hAddLo : "f64_add_lo", f64AddLoSpec from hIv in iv64Specs
+  has_spec hAddHi : "f64_add_hi", f64AddHiSpec from hIv in iv64Specs
+  has_spec hSubLo : "f64_sub_lo", f64SubLoSpec from hIv in iv64Specs
+  has_spec hSubHi : "f64_sub_hi", f64SubHiSpec from hIv in iv64Specs
+  has_spec hMulLo : "f64_mul_lo", f64MulLoSpec from hIv in iv64Specs
+  has_spec hMulHi : "f64_mul_hi", f64MulHiSpec from hIv in iv64Specs
+  has_spec hDivLo : "f64_div_lo", f64DivLoSpec from hIv in iv64Specs
+  has_spec hSqrtHi : "f64_sqrt_hi", f64SqrtHiSpec from hIv in iv64Specs
+  has_spec hDot : "iv_dot_f64", ivDotF64Spec from hIv in iv64Specs
+  has_spec hSz : "bwen_prob_bytes_size", bwenProbBytesSizeSpec from hCore in checkerCoreSpecs
+  has_spec hValidate : "bwen_validate_prob", bwenValidateProbSpec from hCore in checkerCoreSpecs
+  has_spec hPure : "bwen_group_is_pure", bwenGroupIsPureSpec from hCore in checkerCoreSpecs
+  has_spec hPrimal : "bwen_primal_upper", bwenPrimalUpperSpec from hCore in checkerCoreSpecs
+  has_spec hDual : "bwen_dual_lower", bwenDualLowerSpec from hCore in checkerCoreSpecs
+  has_spec hSglTerm : "bwen_sgl_term_sq", bwenSglTermSqSpec from hSat in checkerEntrySpecs
+  has_spec hBisect : "bwen_sgl_bisect_alpha", bwenSglBisectAlphaSpec from hSat in checkerEntrySpecs
+  has_spec hKacz : "bwen_rescale_kaczmarz_project", bwenRescaleKaczmarzProjectSpec
+    from hSat in checkerEntrySpecs
+  has_spec hAlpha : "bwen_rescale_compute_alpha", bwenRescaleComputeAlphaSpec
+    from hSat in checkerEntrySpecs
+  has_spec hRescale : "bwen_rescale_dual_for_beta", bwenRescaleDualForBetaSpec
+    from hSat in checkerEntrySpecs
+  has_spec hCheckVal : "bwen_check_cert_validated", bwenCheckCertValidatedSpec
+    from hSat in checkerEntrySpecs
+  has_spec hCheckCert : "bwen_check_cert", bwenCheckCertSpec from hSat in checkerEntrySpecs
+  has_spec hParse : "bwen_parse_prob_bytes", bwenParseProbBytesSpec from hSat in checkerEntrySpecs
+  has_spec hFinalize : "bwen_finalize_gap", bwenFinalizeGapSpec from hSat in checkerEntrySpecs
   exact ⟨SpecEntry.Impl.of (bwen_sgl_term_sq_wp Γ hSubHi hMulLo hMulHi),
     SpecEntry.Impl.of (bwen_sgl_bisect_alpha_wp Γ hDn hAddHi hSubHi hMulHi
       hDivLo hSqrtHi hDot hSglTerm),
-    SpecEntry.Impl.of (bwen_rescale_dual_for_beta_wp Γ hDn hSubLo hMulHi hDivLo hDot
-      hPure hDual hBisect),
+    SpecEntry.Impl.of (bwen_rescale_kaczmarz_project_wp Γ hDot),
+    SpecEntry.Impl.of (bwen_rescale_compute_alpha_wp Γ hDn hDivLo hDot hPure hBisect),
+    SpecEntry.Impl.of (bwen_rescale_dual_for_beta_wp Γ hSubLo hMulHi hDual hKacz hAlpha),
     SpecEntry.Impl.of (bwen_rescale_dual_wp Γ hRescale),
     SpecEntry.Impl.of (bwen_check_cert_validated_wp Γ hSubHi hMulHi hSqrtHi hPrimal hDual),
     SpecEntry.Impl.of (bwen_check_cert_wp Γ hValidate hCheckVal),
@@ -215,7 +130,7 @@ public theorem checkerEntryCert :
       hFinalize),
     trivial⟩
 
-/-- Complete 31-function `TableImpl` for `Src.Checker.bwenCheckerMod`, reused verbatim by
+/-- Complete 39-function `TableImpl` for `Src.Checker.bwenCheckerMod`, reused verbatim by
 `Proofs.Solver`. -/
 public theorem bwenCheckerTableImpl (Γ : Env) (hSat : Γ.Sat bwenCheckerSpecs) :
     TableImpl Γ Src.Checker.bwenCheckerMod.fns bwenCheckerSpecs := by
@@ -226,7 +141,7 @@ public theorem bwenCheckerTableImpl (Γ : Env) (hSat : Γ.Sat bwenCheckerSpecs) 
   exact TableImpl.append_sigs (TableImpl.append_sigs h1 iv64Specs_sigs h2)
     (by simp [List.map_append, iv64Specs_sigs, checkerCoreSpecs_sigs]) h3
 
-/-- **Closed 31-Function `ModuleOk` for `Src.Checker.bwenCheckerMod` (`<= std3`, zero `sorry`):** -/
+/-- **Closed 39-Function `ModuleOk` for `Src.Checker.bwenCheckerMod` (`<= std3`, zero `sorry`):** -/
 public theorem bwenCheckerModule_ok : ModuleOk bwenCheckerEnv Src.Checker.bwenCheckerMod :=
   ModuleOk.ofCanonicalTrie bwenCheckerMod_checkAcyclicTrie bwenCheckerMod_allWf
     bwenCheckerSpecs_names bwenCheckerTableImpl

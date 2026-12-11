@@ -16,9 +16,10 @@ meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 /-!
 # Sharded Live Hints & Stack Bounds for `NumOpt` (`NativeNumOpt.Bounds`)
 
-Computes live register-allocation hints (`hints0..hints13`) and reverse-accumulated
-callee stack bounds (`ext0..ext13`) across all `14` slices
-(`47` verified functions) in parallel with zero `*Lemmas*` imports.
+Computes live register-allocation hints (`hints0..hints21`, with pre-synthesized `CrossPlan`
+`crossData` oracle for `tflatSize ≥ 300`) and reverse-accumulated callee stack bounds
+(`ext0..ext21`) across all `22` slices (`55` verified functions) in parallel with zero
+`*Lemmas*` imports.
 -/
 
 set_option autoImplicit false
@@ -33,18 +34,68 @@ meta section
 
 open Lean Elab Command
 
+private def mkFlatNatListExpr (ns : Array Nat) (lo hi : Nat) : Lean.Expr :=
+  let natTy := Lean.mkConst ``Nat
+  Id.run do
+    let mut acc := mkApp (Lean.mkConst ``List.nil [.zero]) natTy
+    for revK in [:(hi - lo)] do
+      let i := hi - 1 - revK
+      acc := mkApp3 (Lean.mkConst ``List.cons [.zero]) natTy (Lean.mkNatLit ns[i]!) acc
+    return acc
+
+private def mkChunkedNatListExpr (pfx : Name) (ns : Array Nat) : CoreM Lean.Expr := do
+  let natTy := Lean.mkConst ``Nat
+  let listNatTy := mkApp (Lean.mkConst ``List [.zero]) natTy
+  let chunkSz := 128
+  if ns.size ≤ chunkSz then
+    return mkFlatNatListExpr ns 0 ns.size
+  let nChunks := (ns.size + chunkSz - 1) / chunkSz
+  let mut chunkConsts : Array Lean.Expr := #[]
+  for ci in [:nChunks] do
+    let lo := ci * chunkSz
+    let hi := min ns.size (lo + chunkSz)
+    let cNm := pfx ++ Name.mkSimple s!"cd{ci}"
+    addCertDef cNm listNatTy (mkFlatNatListExpr ns lo hi) true
+    chunkConsts := chunkConsts.push (Lean.mkConst cNm)
+  let rec go (lo hi : Nat) : Lean.Expr :=
+    if hi - lo ≤ 1 then chunkConsts[lo]!
+    else
+      let mid := (lo + hi) / 2
+      mkApp3 (Lean.mkConst ``List.append [.zero]) natTy (go lo mid) (go mid hi)
+  termination_by hi - lo
+  return go 0 chunkConsts.size
+
+private def mkHintsExpr (pfx : Name) (h : x64Isa.Hints) : CoreM Lean.Expr := do
+  let base := Lean.toExpr ({ h with crossData := [] } : x64Isa.Hints)
+  if h.crossData.isEmpty then return base
+  let cdE ← mkChunkedNatListExpr pfx h.crossData.toArray
+  let args := base.getAppArgs
+  return mkAppN base.getAppFn (args.set! (args.size - 1) cdE)
+
+private def mkHintsListExpr (pfx : Name) (hs : List x64Isa.Hints) : CoreM Lean.Expr := do
+  let hTy := Lean.toTypeExpr x64Isa.Hints
+  let mut es : Array Lean.Expr := #[]
+  let mut idx := 0
+  for h in hs do
+    es := es.push (← mkHintsExpr (pfx ++ Name.mkSimple s!"h{idx}") h)
+    idx := idx + 1
+  return es.foldr (fun e acc => mkApp3 (Lean.mkConst ``List.cons [.zero]) hTy e acc)
+    (mkApp (Lean.mkConst ``List.nil [.zero]) hTy)
+
 run_cmd do
   let ns ← getCurrNamespace
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 47 then
-    throwError "NativeNumOpt.Bounds: expected 47 functions, got {flats.size}"
+  if flats.size != 55 then
+    throwError "NativeNumOpt.Bounds: expected 55 functions, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
-    let mf := midStageFlat x64LegalTarget ef
-    let h := hintsFn mf.toFn
+    let tf4 := midStagePreCrossFlat {} x64LegalTarget ef
+    let (mf, packed) :=
+      midStageSynthesizeCrossFlat {} x64LegalTarget (tflatSize tf4 ≥ 300) ef tf4
+    let h := { hintsFn mf.toFn with crossData := packed }
     (mf.sig, h, TFlat.ext mf.body)
   let stage1 := tasks.map Task.get
   let mut acc : List (SigEntry × Nat) := []
@@ -63,8 +114,9 @@ run_cmd do
     i := i + 1
   let slices : Array (Nat × Nat) :=
     #[
-      (0, 12), (12, 16), (16, 20), (20, 21), (21, 23), (23, 24), (24, 27), (27, 28), (28, 31),
-      (31, 35), (35, 37), (37, 40), (40, 44), (44, 47)]
+      (0, 12), (12, 18), (18, 20), (20, 23), (23, 24), (24, 25), (25, 27), (27, 28),
+      (28, 29), (29, 30), (30, 31), (31, 34), (34, 35), (35, 39),
+      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 55)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes
@@ -77,7 +129,8 @@ run_cmd do
       let hNm := ns ++ Name.mkSimple s!"hints{idx}"
       let cNm := ns ++ Name.mkSimple s!"extChunk{idx}"
       let eNm := ns ++ Name.mkSimple s!"ext{idx}"
-      addCertDef hNm listHintsTy (Lean.toExpr hs) true
+      let hsE ← mkHintsListExpr (ns ++ Name.mkSimple s!"hintsData{idx}") hs
+      addCertDef hNm listHintsTy hsE true
       addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
       addCertDef eNm tys.listExtTy prevExtE true
       prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy

@@ -332,7 +332,6 @@ public theorem bwen_sgl_term_sq_wp (Γ : Env)
       · fsteps
     · fsteps
 
-set_option maxHeartbeats 1200000 in
 /-- `bwen_sgl_bisect_alpha` satisfies `bwenSglBisectAlphaSpec` (memory-safe & terminating). -/
 public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec)
@@ -379,21 +378,14 @@ public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
             have hg1 : g1.toNat = P.g1 ⟨g.toNat, hg⟩ := by assumption
             have hg01 : g0.toNat ≤ g1.toNat := by omega
             have hg1p : g1.toNat ≤ P.p := by omega
-            refine wp_loop_inv (ts := List.replicate 32 f64 ++ [f64, .bool, i64])
-              (fun xs ml =>
-                let j := xs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            refine wp_loop_inv (ts := [f64, .bool, i64])
+              (fun (_, _, j, ()) ml =>
                 j.toNat ≤ g1.toNat ∧
                 ∃ outL, SglFlat probPtr thetaPtr outPtr ps pb thetaWs outL R ml)
-              (fun xs _ =>
-                let j := xs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                g1.toNat - j.toNat)
-              (fun J1 hJ1 => ?_) (fun J1 xs1 ml hinv1 ih1 => ?_)
+              (fun (_, _, j, ()) _ => g1.toNat - j.toNat)
+              (fun J1 hJ1 => ?_) (fun J1 (sqHi, anyLam, j, ()) ml hinv1 ih1 => ?_)
             · sym => fsteps; tactic => exact ⟨hg01, out0, hf0⟩
-            · rcases xs1 with ⟨vlo0, vhi0, lp0, ln0, vlo1, vhi1, lp1, ln1,
-                vlo2, vhi2, lp2, ln2, vlo3, vhi3, lp3, ln3,
-                vlo4, vhi4, lp4, ln4, vlo5, vhi5, lp5, ln5,
-                vlo6, vhi6, lp6, ln6, vlo7, vhi7, lp7, ln7, sqHi, anyLam, j, ⟨⟩⟩
-              rcases hinv1 with ⟨hjLe, outL, hfL⟩
+            · rcases hinv1 with ⟨hjLe, outL, hfL⟩
               have hU := hfL; unfold SglFlat at hU
               clear hf0 hFlatUnf0
               sym =>
@@ -410,27 +402,24 @@ public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
                       · -- `ok = true`
                         fjoin_same
                         · fsteps_nogrp
+                          fcall hSubHi
+                          fsteps_nogrp
+                          fcall hSubHi
+                          fsteps_nogrp
                           fjoin_same
                           · fsteps_nogrp
-                            fcall hSubHi
-                            fsteps_nogrp
-                            fcall hSubHi
-                            fsteps_nogrp
                             fjoin_same
                             · fsteps_nogrp
-                              fjoin_same
-                              · fsteps_nogrp
-                                fcall hMulHi
-                                fsteps_nogrp
-                                fcall hAddHi
-                                fsteps
-                                · tactic =>
-                                    have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                    rw [hj1]; omega
-                                · tactic =>
-                                    have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                    exact ⟨by rw [hj1]; omega, out1, hf1⟩
-                              · fsteps
+                              fcall hMulHi
+                              fsteps_nogrp
+                              fcall hAddHi
+                              fsteps
+                              · tactic =>
+                                  have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                                  rw [hj1]; omega
+                              · tactic =>
+                                  have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                                  exact ⟨by rw [hj1]; omega, out1, hf1⟩
                             · fsteps
                           · fsteps
                         · fsteps
@@ -450,56 +439,7 @@ public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
                     · fsteps_nogrp
                       · -- `any_lam = true`, `a_lo >= cur_alpha`
                         tactic => exact hQflat _ outL ml hfL
-                      · -- Fast path (`dg <= 8ULL`)
-                        fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                        fcall hAddHi; fsteps_nogrp
-                        fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                        fcall hAddHi; fsteps_nogrp; fcall hAddHi; fsteps_nogrp
-                        fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                        fcall hAddHi; fsteps_nogrp
-                        fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                        fcall hAddHi; fsteps_nogrp; fcall hAddHi; fsteps_nogrp
-                        fcall hAddHi; fsteps_nogrp
-                        fcall hSqrtHi
-                        fsteps_nogrp
-                        · tactic => exact hQflat _ outL ml hfL
-                        · ftactic =>
-                            refine wp_while_break_state
-                              (brkTs := [f64, f64, i32]) (lpTs := [f64, f64, i32])
-                              (fun x => x) (fun _ mlB => mlB = ml)
-                              (fun x => x) (fun (_, _, it, ()) => 52 - it.toNat)
-                              (fun (_, _, it, ()) ml3 => it.toNat ≤ 52 ∧ ml3 = ml)
-                              (fun B bst mlB hB => ?_)
-                              (fun B L (aLo3, aHi3, it, ()) ml3 hB ih3 hinv3 => ?_)
-                              (fun B L hB hL => ?_)
-                            · sym =>
-                                fsteps_nogrp
-                                fcall hDn
-                                fsteps
-                                tactic => exact hQflat _ outL mlB (hB ▸ hfL)
-                            · rcases hinv3 with ⟨hitLe, rfl⟩
-                              sym =>
-                                fsteps_nogrp
-                                · tactic => rfl
-                                · tactic => rfl
-                                · fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                                  fcall hAddHi; fsteps_nogrp
-                                  fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                                  fcall hAddHi; fsteps_nogrp; fcall hAddHi; fsteps_nogrp
-                                  fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                                  fcall hAddHi; fsteps_nogrp
-                                  fcall hSglTerm; fsteps_nogrp; fcall hSglTerm; fsteps_nogrp
-                                  fcall hAddHi; fsteps_nogrp; fcall hAddHi; fsteps_nogrp
-                                  fcall hAddHi; fsteps_nogrp
-                                  fjoin_same
-                                  · fsteps
-                                    · tactic => bv_omega
-                                    · tactic => exact ⟨by bv_omega, rfl⟩
-                                  · fcall hSqrtHi
-                                    fsteps
-                                · tactic => rfl
-                            · sym => fsteps; tactic => rfl
-                      · -- Fallback (`dg > 8ULL`): Loop 2 `while (j < g1)`
+                      · -- Loop 2 `while (j < g1)`
                         ftactic =>
                           refine wp_loop_inv (ts := [i64, f64])
                             (fun (j2, _, ()) ml2 => j2.toNat ≤ g1.toNat ∧

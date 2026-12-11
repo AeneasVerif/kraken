@@ -23,9 +23,7 @@ Zero-Mathlib (`<= std3`), `FastInterp`-free shared library for all NumOpt Pillar
    `floatResultRel .d` directly to `Float64ModelBridge` (`f64Add`, `f64Sub`, `f64Mul`, `f64Div`,
    `f64Sqrt`, `ivNextUp`, `ivNextDn`, `sqrt_bracket_rat`).
 2. **Exact SysV LP64 C0 struct memory predicates** (`BwenProbStruct`/`BwenProbMem`,
-   `BwenCertOutStruct`/`BwenCertOutMem`, `BwenSolveCfgStruct`/`BwenSolveCfgMem`,
-   `BwenSolveStateStruct`/`BwenSolveStateMem`), verified byte-for-byte against `bwen_checker.h`
-   and `bwen_solver.h`.
+   `BwenCertOutStruct`/`BwenCertOutMem`), verified byte-for-byte against `bwen_checker.h`.
 3. **Unified Tier-1 + Tier-2 Optimality & Dual-Sphere Witness (`UnifiedCertWitness`)** connecting
    `Wire.UnifiedProb` to BOTH `UnifiedProb.weak_duality`/`dual_gap_sphere` AND Tier-1
    `BwenDuality.BwenProblem` optimality gap + `universal_dual_sphere`.
@@ -56,25 +54,16 @@ public section
 @[expose] public def ivEtaBits  : BitVec 64 := 0x0000000000000001#64
 @[expose] public def ivMaxFinP  : BitVec 64 := 0x7FEFFFFFFFFFFFFF#64
 @[expose] public def ivMaxFinN  : BitVec 64 := 0xFFEFFFFFFFFFFFFF#64
-@[expose] public def ivDotMaxN  : Nat := 2251799813685248
 
 theorem f64IsFinite_pinf : f64IsFinite ivPInfBits = false := by decide
 theorem f64IsFinite_ninf : f64IsFinite ivNInfBits = false := by decide
 theorem f64IsFinite_qnan : f64IsFinite ivQNaNBits = false := by decide
-theorem f64IsFinite_maxFinP : f64IsFinite ivMaxFinP = true := by decide
-theorem f64IsFinite_maxFinN : f64IsFinite ivMaxFinN = true := by decide
 
 theorem isFloatNaN_of_f64IsFinite_true {b : BitVec 64} (hf : f64IsFinite b = true) :
     isFloatNaN .d b = false := by
   have h1 : (unpackFloat .d b).isFinite = true := by rwa [← f64IsFinite_iff_isFinite]
   unfold isFloatNaN
   cases hu : unpackFloat .d b <;> rw [hu] at h1 <;> cases h1 <;> rfl
-
-theorem f64IsFinite_false_of_isFloatNaN {b : BitVec 64} (hn : isFloatNaN .d b = true) :
-    f64IsFinite b = false := by
-  by_cases hf : f64IsFinite b = true
-  · have := isFloatNaN_of_f64IsFinite_true hf; rw [hn] at this; cases this
-  · exact Bool.eq_false_iff.mpr hf
 
 theorem floatResultRel_eq_pack_of_not_nan {res : UnpackedFloat} {r : BitVec 64}
     (hr : floatResultRel .d res r) (hn : isFloatNaN .d r = false) :
@@ -114,18 +103,6 @@ theorem ivNextUp_pinf : ivNextUp ivPInfBits = ivPInfBits := by decide
 theorem ivNextDn_ninf : ivNextDn ivNInfBits = ivNInfBits := by decide
 theorem ivNextDn_pinf : ivNextDn ivPInfBits = ivMaxFinP := by decide
 theorem ivNextUp_ninf : ivNextUp ivNInfBits = ivMaxFinN := by decide
-
-theorem isFloatNaN_false_of_ivNextUp_finite {b : BitVec 64}
-    (hf : f64IsFinite (ivNextUp b) = true) : isFloatNaN .d b = false := by
-  by_cases hn : isFloatNaN .d b = true
-  · rw [f64IsFinite_ivNextUp_false_of_nan hn] at hf; cases hf
-  · exact Bool.eq_false_iff.mpr hn
-
-theorem isFloatNaN_false_of_ivNextDn_finite {b : BitVec 64}
-    (hf : f64IsFinite (ivNextDn b) = true) : isFloatNaN .d b = false := by
-  by_cases hn : isFloatNaN .d b = true
-  · rw [f64IsFinite_ivNextDn_false_of_nan hn] at hf; cases hf
-  · exact Bool.eq_false_iff.mpr hn
 
 theorem f64IsFinite_pack_nan : f64IsFinite (packFloat .d .notANumber) = false := by decide
 theorem f64IsFinite_pack_inf (s : UnpackedFloat.Sign) :
@@ -1575,71 +1552,8 @@ public structure BwenCertOutStruct where
 @[expose] public def BwenCertOutMem (addr : BitVec 64) (s : BwenCertOutStruct) : Mem 64 → Prop :=
   array64 addr s.toWords
 
-/-- Pure 4-word (`32`-byte) model of `BwenSolveCfg` (`bwen_solver.h:32-39`). -/
-public structure BwenSolveCfgStruct where
-  tol : BitVec 64
-  maxIters : BitVec 64
-  andersonM : BitVec 32
-  enableScreen : BitVec 32
-  checkFreq : BitVec 32
-  warmStart : BitVec 32
-  deriving DecidableEq, Repr
-
-@[expose] public def BwenSolveCfgStruct.toWords (c : BwenSolveCfgStruct) : List (BitVec 64) :=
-  [c.tol, c.maxIters,
-   u32PairToU64 c.andersonM c.enableScreen,
-   u32PairToU64 c.checkFreq c.warmStart]
-
-@[expose] public def BwenSolveCfgMem (addr : BitVec 64) (c : BwenSolveCfgStruct) : Mem 64 → Prop :=
-  array64 addr c.toWords
-
-/-- Pure 33-word (`264`-byte) model of `BwenSolveState` (`bwen_solver.h:42-70`). -/
-public structure BwenSolveStateStruct where
-  cert : BwenCertOutStruct
-  pBeta : BitVec 64
-  pTheta : BitVec 64
-  pScreen : BitVec 64
-  pColNorm2 : BitVec 64
-  pColNormHi : BitVec 64
-  pGrpLip : BitVec 64
-  pGrpFrob : BitVec 64
-  pR : BitVec 64
-  pWork2n : BitVec 64
-  pBetaPrev : BitVec 64
-  pBetaTmp : BitVec 64
-  pRTmp : BitVec 64
-  pWsGrp : BitVec 64
-  pWsCoord : BitVec 64
-  pExtraPool : BitVec 64
-  pAaMat : BitVec 64
-  pVR : BitVec 64
-  pWsList : BitVec 64
-  extraBytes : BitVec 64
-  wsLen : BitVec 64
-  iters : BitVec 64
-  alphaTmp : BitVec 64
-  aaCap : BitVec 32
-  aaLen : BitVec 32
-  rHistLen : BitVec 32
-  dualKCap : BitVec 32
-  deriving DecidableEq, Repr
-
-@[expose] public def BwenSolveStateStruct.toWords (st : BwenSolveStateStruct) : List (BitVec 64) :=
-  st.cert.toWords ++
-  [st.pBeta, st.pTheta, st.pScreen, st.pColNorm2, st.pColNormHi, st.pGrpLip, st.pGrpFrob,
-   st.pR, st.pWork2n, st.pBetaPrev, st.pBetaTmp, st.pRTmp, st.pWsGrp, st.pWsCoord,
-   st.pExtraPool, st.pAaMat, st.pVR, st.pWsList, st.extraBytes, st.wsLen, st.iters, st.alphaTmp,
-   u32PairToU64 st.aaCap st.aaLen, u32PairToU64 st.rHistLen st.dualKCap]
-
-@[expose] public def BwenSolveStateMem (addr : BitVec 64) (st : BwenSolveStateStruct) :
-    Mem 64 → Prop :=
-  array64 addr st.toWords
-
 theorem bwenProbStruct_toWords_length (s : BwenProbStruct) : s.toWords.length = 13 := rfl
 theorem bwenCertOutStruct_toWords_length (s : BwenCertOutStruct) : s.toWords.length = 9 := rfl
-theorem bwenSolveCfgStruct_toWords_length (c : BwenSolveCfgStruct) : c.toWords.length = 4 := rfl
-theorem bwenSolveStateStruct_toWords_length (st : BwenSolveStateStruct) :
-    st.toWords.length = 33 := rfl
 
 /-- Raw backing buffers referenced by a `BwenProbStruct` in memory. -/
 public structure ProbBufs where

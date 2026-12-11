@@ -16,13 +16,15 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Sgl
 import LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlockCycleAndPins
 import LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore
 import LeanQbe.T.Examples.NumOpt.Proofs.Solver.SolveEntry
+import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 
 /-!
-# `NumOpt.Proofs.Solver`: Closed 47-Function `ModuleOk` for `bwenVerifiedSolverMod` (`<= std3`)
+# `NumOpt.Proofs.Solver`: Closed 55-Function `ModuleOk` for `bwenVerifiedSolverMod` (`<= std3`)
 
-Reuses `bwenCheckerTableImpl` verbatim for the 31-function Checker prefix (`iv64.h` +
+Reuses `bwenCheckerTableImpl` verbatim for the 39-function Checker prefix (`iv64.h` +
 `bwen_checker.h`) and stitches all 16 verified safeguarded monotone solver functions from private
 `Solver/*` leaf imports into:
 - `verifiedSolverCert : SegCert bwenCheckerSpecs verifiedSolverFns verifiedSolverSpecs`
@@ -49,7 +51,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlockCycleAndPins
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.SolveEntry
 
-/-- Segment certificate for all 16 `bwen_verified_solver.h` functions on top of the 31-function
+/-- Segment certificate for all 16 `bwen_verified_solver.h` functions on top of the 39-function
 verified Checker prefix. -/
 public theorem verifiedSolverCert :
     SegCert bwenCheckerSpecs verifiedSolverFns verifiedSolverSpecs := by
@@ -57,130 +59,52 @@ public theorem verifiedSolverCert :
   have hIv := hChk.left.left
   have hCoreC := hChk.left.right
   have hEntC := hChk.right
-  have hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec :=
-    Env.Sat.has (e := ⟨"f64_add_lo", [f64, f64], [f64], f64AddLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec :=
-    Env.Sat.has (e := ⟨"f64_add_hi", [f64, f64], [f64], f64AddHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec :=
-    Env.Sat.has (e := ⟨"f64_sub_lo", [f64, f64], [f64], f64SubLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_lo", [f64, f64], [f64], f64MulLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec :=
-    Env.Sat.has (e := ⟨"f64_mul_hi", [f64, f64], [f64], f64MulHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hDivHi : Γ.Has "f64_div_hi" f64DivHiSpec :=
-    Env.Sat.has (e := ⟨"f64_div_hi", [f64, f64], [f64], f64DivHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSqrtLo : Γ.Has "f64_sqrt_lo" f64SqrtLoSpec :=
-    Env.Sat.has (e := ⟨"f64_sqrt_lo", [f64], [f64], f64SqrtLoSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec :=
-    Env.Sat.has (e := ⟨"f64_sqrt_hi", [f64], [f64], f64SqrtHiSpec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec :=
-    Env.Sat.has (e := ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩)
-      hIv (by simp [iv64Specs]) (by xfree)
-  have hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_prob_bytes_size", [i64, i64, i64], [i64], bwenProbBytesSizeSpec, true⟩)
-      hCoreC (by simp [checkerCoreSpecs]) (by xfree)
-  have hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec :=
-    Env.Sat.has (e := ⟨"bwen_validate_prob", [i64], [.bool], bwenValidateProbSpec, true⟩)
-      hCoreC (by simp [checkerCoreSpecs]) (by xfree)
-  have hPrimal : Γ.Has "bwen_primal_upper" bwenPrimalUpperSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_primal_upper", [i64, i64, i64, i64], [.bool], bwenPrimalUpperSpec, true⟩)
-      hCoreC (by simp [checkerCoreSpecs]) (by xfree)
-  have hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_rescale_dual_for_beta", [i64, i64, i64, i64, i64], [.bool],
-        bwenRescaleDualForBetaSpec, true⟩)
-      hEntC (by simp [checkerEntrySpecs]) (by xfree)
-  have hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_check_cert_validated", [i64, i64, i64, f64, i64, i64], [.bool],
-        bwenCheckCertValidatedSpec, true⟩)
-      hEntC (by simp [checkerEntrySpecs]) (by xfree)
-  have hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_cert_screen", [i64, i64, i64, i64, i64], [i64], bwenCertScreenSpec, true⟩)
-      hEntC (by simp [checkerEntrySpecs]) (by xfree)
-  have hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_parse_prob_bytes", [i64, i64, i64], [.bool], bwenParseProbBytesSpec, true⟩)
-      hEntC (by simp [checkerEntrySpecs]) (by xfree)
-  have hWorkBytes : Γ.Has "bwen_vsolv_work_bytes" bwenVsolvWorkBytesSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_work_bytes", [i64, i64, i64], [i64], bwenVsolvWorkBytesSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hDotV : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec :=
-    Env.Sat.has (e := ⟨"bwen_vsolv_dot", [i64, i64, i64], [f64], bwenVsolvDotSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec :=
-    Env.Sat.has (e := ⟨"bwen_vsolv_axpy", [i64, i64, f64, i64], [], bwenVsolvAxpySpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_refresh_residual", [i64, i64, i64], [],
-        bwenVsolvRefreshResidualSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hPrimLo : Γ.Has "bwen_vsolv_primal_lower" bwenVsolvPrimalLowerSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_primal_lower", [i64, i64, i64], [f64], bwenVsolvPrimalLowerSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hPreNorm : Γ.Has "bwen_vsolv_precompute_norms" bwenVsolvPrecomputeNormsSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_precompute_norms", [i64, i64], [.bool],
-        bwenVsolvPrecomputeNormsSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hCcd : Γ.Has "bwen_vsolv_monotone_ccd_cycle" bwenVsolvMonotoneCcdCycleSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_monotone_ccd_cycle", [i64, i64, i64, i64], [f64],
-        bwenVsolvMonotoneCcdCycleSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hElit : Γ.Has "bwen_vsolv_update_group_elitist" bwenVsolvUpdateGroupElitistSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_update_group_elitist", [i64, i64, i64], [f64],
-        bwenVsolvUpdateGroupElitistSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hBisectT : Γ.Has "bwen_vsolv_sgl_bisect_t" bwenVsolvSglBisectTSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_sgl_bisect_t", [i64, i64, i64, f64, f64], [f64],
-        bwenVsolvSglBisectTSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hSgl : Γ.Has "bwen_vsolv_update_group_sgl" bwenVsolvUpdateGroupSglSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_update_group_sgl", [i64, i64, i64], [f64],
-        bwenVsolvUpdateGroupSglSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hMonoBlk : Γ.Has "bwen_vsolv_monotone_block_cycle" bwenVsolvMonotoneBlockCycleSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_monotone_block_cycle", [i64, i64], [f64],
-        bwenVsolvMonotoneBlockCycleSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_apply_screen_pins", [i64, i64], [.bool],
-        bwenVsolvApplyScreenPinsSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hInit : Γ.Has "bwen_vsolv_init_state" bwenVsolvInitStateSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_init_state", [i64, i64, i64, i64], [.bool],
-        bwenVsolvInitStateSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hSafeStart : Γ.Has "bwen_vsolv_safeguarded_start" bwenVsolvSafeguardedStartSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_safeguarded_start", [i64, i64, i64], [.bool],
-        bwenVsolvSafeguardedStartSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
-  have hCore : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreSpec :=
-    Env.Sat.has
-      (e := ⟨"bwen_vsolv_solve_core", [i64, i64, i64], [.bool], bwenVsolvSolveCoreSpec, true⟩)
-      hSat (by simp [verifiedSolverSpecs]) (by xfree)
+  has_spec hAddLo : "f64_add_lo", f64AddLoSpec from hIv in iv64Specs
+  has_spec hAddHi : "f64_add_hi", f64AddHiSpec from hIv in iv64Specs
+  has_spec hSubLo : "f64_sub_lo", f64SubLoSpec from hIv in iv64Specs
+  has_spec hMulLo : "f64_mul_lo", f64MulLoSpec from hIv in iv64Specs
+  has_spec hMulHi : "f64_mul_hi", f64MulHiSpec from hIv in iv64Specs
+  has_spec hDivHi : "f64_div_hi", f64DivHiSpec from hIv in iv64Specs
+  has_spec hSqrtLo : "f64_sqrt_lo", f64SqrtLoSpec from hIv in iv64Specs
+  has_spec hSqrtHi : "f64_sqrt_hi", f64SqrtHiSpec from hIv in iv64Specs
+  has_spec hProbSz : "bwen_prob_bytes_size", bwenProbBytesSizeSpec from hCoreC in checkerCoreSpecs
+  has_spec hValidate : "bwen_validate_prob", bwenValidateProbSpec from hCoreC in checkerCoreSpecs
+  has_spec hPrimal : "bwen_primal_upper", bwenPrimalUpperSpec from hCoreC in checkerCoreSpecs
+  has_spec hRescale : "bwen_rescale_dual_for_beta", bwenRescaleDualForBetaSpec
+    from hEntC in checkerEntrySpecs
+  has_spec hCheckVal : "bwen_check_cert_validated", bwenCheckCertValidatedSpec
+    from hEntC in checkerEntrySpecs
+  has_spec hScreen : "bwen_cert_screen", bwenCertScreenSpec from hEntC in checkerEntrySpecs
+  has_spec hParse : "bwen_parse_prob_bytes", bwenParseProbBytesSpec
+    from hEntC in checkerEntrySpecs
+  has_spec hWorkBytes : "bwen_vsolv_work_bytes", bwenVsolvWorkBytesSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hDotV : "bwen_vsolv_dot", bwenVsolvDotSpec from hSat in verifiedSolverSpecs
+  has_spec hAxpy : "bwen_vsolv_axpy", bwenVsolvAxpySpec from hSat in verifiedSolverSpecs
+  has_spec hRefr : "bwen_vsolv_refresh_residual", bwenVsolvRefreshResidualSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hPrimLo : "bwen_vsolv_primal_lower", bwenVsolvPrimalLowerSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hPreNorm : "bwen_vsolv_precompute_norms", bwenVsolvPrecomputeNormsSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hCcd : "bwen_vsolv_monotone_ccd_cycle", bwenVsolvMonotoneCcdCycleSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hElit : "bwen_vsolv_update_group_elitist", bwenVsolvUpdateGroupElitistSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hBisectT : "bwen_vsolv_sgl_bisect_t", bwenVsolvSglBisectTSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hSgl : "bwen_vsolv_update_group_sgl", bwenVsolvUpdateGroupSglSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hMonoBlk : "bwen_vsolv_monotone_block_cycle", bwenVsolvMonotoneBlockCycleSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hPins : "bwen_vsolv_apply_screen_pins", bwenVsolvApplyScreenPinsSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hInit : "bwen_vsolv_init_state", bwenVsolvInitStateSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hSafeStart : "bwen_vsolv_safeguarded_start", bwenVsolvSafeguardedStartSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hCore : "bwen_vsolv_solve_core", bwenVsolvSolveCoreSpec
+    from hSat in verifiedSolverSpecs
   exact ⟨SpecEntry.Impl.of (bwen_vsolv_work_bytes_wp Γ),
     SpecEntry.Impl.of (bwen_vsolv_dot_wp Γ),
     SpecEntry.Impl.of (bwen_vsolv_axpy_wp Γ),
@@ -203,7 +127,7 @@ public theorem verifiedSolverCert :
       hParse hWorkBytes hRefr hPreNorm hPins hInit hCore),
     trivial⟩
 
-/-- Complete 47-function `TableImpl` for `Src.VerifiedSolver.bwenVerifiedSolverMod`. -/
+/-- Complete 55-function `TableImpl` for `Src.VerifiedSolver.bwenVerifiedSolverMod`. -/
 public theorem bwenVerifiedSolverTableImpl (Γ : Env) (hSat : Γ.Sat bwenVerifiedSolverSpecs) :
     TableImpl Γ Src.VerifiedSolver.bwenVerifiedSolverMod.fns bwenVerifiedSolverSpecs := by
   have h1 := bwenCheckerTableImpl Γ hSat.left
@@ -211,7 +135,7 @@ public theorem bwenVerifiedSolverTableImpl (Γ : Env) (hSat : Γ.Sat bwenVerifie
   rw [bwenVerifiedSolverFns_eq]
   exact TableImpl.append_sigs h1 bwenCheckerSpecs_sigs h2
 
-/-- **Closed 47-Function `ModuleOk` for `Src.VerifiedSolver.bwenVerifiedSolverMod` (`<= std3`):** -/
+/-- **Closed 55-Function `ModuleOk` for `Src.VerifiedSolver.bwenVerifiedSolverMod` (`<= std3`):** -/
 public theorem bwenVerifiedSolverModule_ok :
     ModuleOk bwenVerifiedSolverEnv Src.VerifiedSolver.bwenVerifiedSolverMod :=
   ModuleOk.ofCanonicalTrie bwenVerifiedSolverMod_checkAcyclicTrie bwenVerifiedSolverMod_allWf

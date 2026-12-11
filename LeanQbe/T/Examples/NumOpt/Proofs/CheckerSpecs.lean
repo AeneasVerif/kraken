@@ -11,10 +11,10 @@ public import LeanQbe.T.Frontend.C0.Layout
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `NumOpt.Proofs.CheckerSpecs`: Hoisted Canonical Specs for All 31 Checker Functions
+# `NumOpt.Proofs.CheckerSpecs`: Hoisted Canonical Specs for All 39 Checker Functions
 
 Decouples all 11 parallel Checker proof leaves (`Iv64`, `Checker/*`) from each other by hosting:
-1. All `31` canonical `Spec` definitions (`f64NextUpSpec` .. `bwenCheckBytesSpec`), including:
+1. All `39` canonical `Spec` definitions (`f64NextUpSpec` .. `bwenCheckBytesSpec`), including:
    - Soundness + completeness converses on `bwenValidateProbSpec` and `bwenParseProbBytesSpec`.
    - Tier-1 Gap-Safe screening soundness (`ScreenFlagsSound`) on `bwenCertScreenSpec`.
    - Unified Tier-1 + Tier-2 optimality gap & dual-sphere witness (`BwenCheckBytesWitness`).
@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs
 
 @[expose] public section
 
-/-! ## 1. `iv64.h` Canonical Contracts (`14` Functions) -/
+/-! ## 1. `iv64.h` Canonical Contracts (`18` Functions) -/
 
 def f64NextUpSpec : Spec [f64] [f64] :=
   fun (x, ()) m Q _ => Q (ivNextUp x, ()) m
@@ -445,6 +445,29 @@ def bwenSglBisectAlphaSpec : Spec [i64, i64, i64, f64, i64] [f64] :=
         (ProbMem probPtr ps pb ⋆ array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
         Q (aOut, ()) m'
 
+def bwenRescaleKaczmarzProjectSpec : Spec [i64, i64, i64] [] :=
+  fun (probPtr, thetaOutPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+      (thetaWs : List (BitVec 64)) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧
+      thetaWs.length = P.n ∧
+      ∀ (thetaWs' : List (BitVec 64)) (out' : BwenCertOutStruct) (m' : Mem 64),
+        thetaWs'.length = P.n →
+        (ProbMem probPtr ps pb ⋆ array64 thetaOutPtr thetaWs' ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
+        Q () m'
+
+def bwenRescaleComputeAlphaSpec : Spec [i64, i64, i64] [f64] :=
+  fun (probPtr, thetaOutPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+      (thetaWs : List (BitVec 64)) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧
+      thetaWs.length = P.n ∧
+      ∀ (alpha : BitVec 64) (out' : BwenCertOutStruct) (m' : Mem 64),
+        (ProbMem probPtr ps pb ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out' ⋆ R) m' →
+        Q (alpha, ()) m'
+
 def bwenRescaleDualForBetaSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
   fun (probPtr, betaPtr, rPtr, thetaOutPtr, outPtr, ()) m Q _ =>
     ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
@@ -680,13 +703,17 @@ def checkerCoreSpecs : List SpecEntry :=
    ⟨"bwen_dual_lower", [i64, i64, i64, i64], [.bool], bwenDualLowerSpec, true⟩]
 
 def checkerEntryFns : List Fn :=
-  [bwen_sgl_term_sq, bwen_sgl_bisect_alpha, bwen_rescale_dual_for_beta, bwen_rescale_dual,
+  [bwen_sgl_term_sq, bwen_sgl_bisect_alpha,
+   bwen_rescale_kaczmarz_project, bwen_rescale_compute_alpha,
+   bwen_rescale_dual_for_beta, bwen_rescale_dual,
    bwen_check_cert_validated, bwen_check_cert, bwen_cert_screen,
    bwen_parse_prob_bytes, bwen_check_work_bytes, bwen_finalize_gap, bwen_check_bytes]
 
 def checkerEntrySpecs : List SpecEntry :=
   [⟨"bwen_sgl_term_sq", [f64, f64, f64, f64, f64], [f64], bwenSglTermSqSpec, true⟩,
    ⟨"bwen_sgl_bisect_alpha", [i64, i64, i64, f64, i64], [f64], bwenSglBisectAlphaSpec, true⟩,
+   ⟨"bwen_rescale_kaczmarz_project", [i64, i64, i64], [], bwenRescaleKaczmarzProjectSpec, true⟩,
+   ⟨"bwen_rescale_compute_alpha", [i64, i64, i64], [f64], bwenRescaleComputeAlphaSpec, true⟩,
    ⟨"bwen_rescale_dual_for_beta", [i64, i64, i64, i64, i64], [.bool],
      bwenRescaleDualForBetaSpec, true⟩,
    ⟨"bwen_rescale_dual", [i64, i64, i64, i64], [.bool], bwenRescaleDualSpec, true⟩,

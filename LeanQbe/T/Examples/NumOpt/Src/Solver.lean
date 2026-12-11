@@ -17,7 +17,7 @@ Celer working sets, dual extrapolation, compact WS-Anderson, lazy active Gram, g
 `c0_f64_fma`, and safeguarded monotone CCD cycle `bwen_monotone_ccd_cycle`, including
 `bwen_checker.h` and `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn` definitions,
 `fns_wf`, and the exit-free module `bwenSolverMod` (`<= std3`, zero `*Lemmas*` imports).
-Header digest: `bwen_checker.h@5696417d8103`, `bwen_solver.h@f642d7354681`.
+Header digest: `bwen_checker.h@5f75175b27fe`, `bwen_solver.h@f642d7354681`.
 -/
 
 set_option autoImplicit false

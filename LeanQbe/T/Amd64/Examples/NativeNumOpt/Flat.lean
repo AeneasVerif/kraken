@@ -16,9 +16,9 @@ meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 /-!
 # Materialized `TFlatFn` Data Leaf for `NumOpt` (`NativeNumOpt.Flat`)
 
-Materializes all `47` functions of `bwenVerifiedSolverMod` (the first `31` of which
+Materializes all `55` functions of `bwenVerifiedSolverMod` (the first `39` of which
 equal `bwenCheckerMod`) into exposed noncomputable `TFlatFn` slices
-(`fnSlice0..fnSlice13`) with per-function kernel `rfl` bridges for parallel sharded
+(`fnSlice0..fnSlice21`) with per-function kernel `rfl` bridges for parallel sharded
 `seg_cert!`.
 -/
 
@@ -77,15 +77,16 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if solvArr.size != 47 || fnConsts.length != 47 || chkArr.size != 31 then
+  if solvArr.size != 55 || fnConsts.length != 55 || chkArr.size != 39 then
     throwError
       "NativeNumOpt.Flat: sizes solv={solvArr.size} fn={fnConsts.length} chk={chkArr.size}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
     #[
-      (0, 12), (12, 16), (16, 20), (20, 21), (21, 23), (23, 24), (24, 27), (27, 28), (28, 31),
-      (31, 35), (35, 37), (37, 40), (40, 44), (44, 47)]
+      (0, 12), (12, 18), (18, 20), (20, 23), (23, 24), (24, 25), (25, 27), (27, 28),
+      (28, 29), (29, 30), (30, 31), (31, 34), (34, 35), (35, 39),
+      (39, 43), (43, 44), (44, 45), (45, 48), (48, 49), (49, 52), (52, 54), (54, 55)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr := #[]
@@ -123,7 +124,7 @@ run_cmd do
       fnParts := fnParts.push (Lean.mkConst fnNm)
       solvSrcParts := solvSrcParts.push srcListE
       solvEqNms := solvEqNms.push pEqNm
-      if si < 9 then
+      if si < 14 then
         let chkSub := (chkArr.extract a b).toList
         let mut cProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
         let mut cFlat := nilFnE
@@ -175,15 +176,15 @@ run_cmd do
       (mkAppN (Lean.mkConst ``Eq.trans [2])
         #[listFnTy, solvFlatFnsE, catExpr 1 fnTy nilFnE solvSrcParts, solvSrcE,
           sProof, Lean.mkConst solvSpineNm])
-    -- Checker module equality (slices 0..8)
-    let chkParts := fnParts.extract 0 9
+    -- Checker module equality (slices 0..13)
+    let chkParts := fnParts.extract 0 14
     let chkFlatModNm := ns ++ `bwenCheckerFlatMod
     mkMod chkFlatModNm (catExpr 1 fnTy nilFnE chkParts)
     let mut cProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut cFlat := nilFnE
     let mut cSrc := nilFnE
-    for revSi in [:9] do
-      let si := 8 - revSi
+    for revSi in [:14] do
+      let si := 13 - revSi
       let fp := chkParts[si]!
       let sp := chkSrcParts[si]!
       cProof := mkAppN (Lean.mkConst ``numopt_append_eq)
