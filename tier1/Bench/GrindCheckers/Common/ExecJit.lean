@@ -44,6 +44,62 @@ def toNativeCallArgs (numIns : Nat) (abi : NativeAbi) : Array LeanQbe.Native.Arg
     | .scratchPtr s => .ptr (numIns + s)
     | .scratchLen s => .len (numIns + s)
 
+/-- Map `NativeAbi` arguments onto `LeanQbe.Native.RoArg`, binding the first `numRo` inputs to
+pre-mapped zero-copy `RoBuf`s and the remaining `numMut` inputs + scratch to per-call `Buf`s. -/
+def toNativeRoCallArgs (numRo numMut : Nat) (abi : NativeAbi) : Array LeanQbe.Native.RoArg :=
+  abi.args.map fun
+    | .imm v => .imm v
+    | .ptr i => if i < numRo then .roPtr i else .ptr (i - numRo)
+    | .len i => if i < numRo then .roLen i else .len (i - numRo)
+    | .scratchPtr s => .ptr (numMut + s)
+    | .scratchLen s => .len (numMut + s)
+
+/-- Execute a loaded `LeanQbe.Native.Code` handle with pre-mapped `PROT_READ` buffers `roBufs`
+for the leading `roBufs.size` inputs and per-call mutable `Buf`s for `mutInputs` + `abi.scratch`.
+Returns `(result, execNs)`. -/
+def runCodeWithRo (code : LeanQbe.Native.Code) (entryOff : Nat) (abi : NativeAbi)
+    (roBufs : Array LeanQbe.Native.RoBuf) (mutInputs : Array ByteArray)
+    (probes? : Option (Array (Nat × Nat × Nat)) := none) :
+    IO (LeanQbe.Native.RunResult × Nat) := do
+  let ⟨mutIns, _⟩ ← ioBarrierEq mutInputs
+  let bufs : Array LeanQbe.Native.Buf :=
+    mutIns.map (fun ba => { init := ba, zeros := 0 }) ++
+    abi.scratch.map (fun z => { init := .empty, zeros := z })
+  let callArgs := toNativeRoCallArgs roBufs.size mutIns.size abi
+  let reads : Array (Nat × Nat × Nat) := match probes? with
+    | some ps => ps.map fun (s, off, len) => (mutIns.size + s, off, len)
+    | none => abi.outs.map fun (s, len) => (mutIns.size + s, 0, len)
+  let t0 ← IO.monoNanosNow
+  let res ← code.runWithRo entryOff roBufs bufs callArgs reads
+  let t1 ← IO.monoNanosNow
+  return (res, t1 - t0)
+
+/-- Best-of-`reps` timing (in ms per call) of `runCodeWithRo` over `iters` inner calls, keeping
+`roBufs` mapped `PROT_READ` across all repetitions with zero per-call copy/mmap overhead. -/
+def measureCodeWithRoBestMs (code : LeanQbe.Native.Code) (fn : Sym) (entryOff : Nat)
+    (abi : NativeAbi) (roBufs : Array LeanQbe.Native.RoBuf) (mutInputs : Array ByteArray)
+    (reps iters : Nat) (expectedRc : UInt64 := 1) : IO Float := do
+  let nReps := max 1 reps
+  let nIters := max 1 iters
+  let (warm, _) ← runCodeWithRo code entryOff abi roBufs mutInputs none
+  unless warm.rc == expectedRc do
+    throw (IO.userError s!"{fn} warmup rc={warm.rc} (expected {expectedRc})")
+  let mut bestNs : Nat := 10 ^ 18
+  for _ in [0 : nReps] do
+    let t0 ← IO.monoNanosNow
+    let mut acc : UInt64 := 0
+    for _ in [0 : nIters] do
+      let (out, _) ← runCodeWithRo code entryOff abi roBufs mutInputs none
+      unless out.rc == expectedRc do
+        throw (IO.userError s!"{fn} unexpected rc={out.rc} (expected {expectedRc})")
+      acc := acc + out.rc
+    let t1 ← IO.monoNanosNow
+    if acc == 0 && expectedRc != 0 then
+      IO.eprintln "unreachable"
+    let dt := t1 - t0
+    if dt < bestNs then bestNs := dt
+  return (Float.ofNat bestNs / 1e6) / Float.ofNat nIters
+
 /-- Wrap a loaded `LeanQbe.Native.Code` handle as a `LeanQbe.T.Exec.CompiledProgram`. -/
 def codeToCompiledProgram (code : LeanQbe.Native.Code) (fnName : Sym) (entryOff : Nat)
     (initNs : Nat := 0) (arch : NativeArch := .x86_64) : CompiledProgram where

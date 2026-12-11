@@ -1,0 +1,28 @@
+create_clock -name clk_tx_word -period 3.50 [get_ports clk_tx_word]
+create_clock -name clk_rx_word -period 3.50 [get_ports clk_rx_word]
+create_clock -name ref_clk     -period 6.40 [get_ports ref_clk]
+create_clock -name vco_div_clk -period 4.00 [get_ports vco_div_clk]
+create_clock -name spi_sclk    -period 20.0 [get_ports spi_sclk]
+set_clock_groups -asynchronous -group {clk_tx_word} -group {clk_rx_word} -group {ref_clk} -group {vco_div_clk} -group {spi_sclk}
+set_clock_uncertainty -setup 0.08 [all_clocks]
+set_clock_uncertainty -hold  0.04 [all_clocks]
+set_clock_transition 0.08 [all_clocks]
+
+set_input_delay  -clock clk_tx_word -max 0.30 [get_ports {tx_data_in* tx_hdr_in*}]
+set_input_delay  -clock clk_tx_word -min 0.15 [get_ports {tx_data_in* tx_hdr_in*}]
+set_input_delay  -clock clk_rx_word -max 0.30 [get_ports {rx_des_* rx_mon_* rx_los_in}]
+set_input_delay  -clock clk_rx_word -min 0.15 [get_ports {rx_des_* rx_mon_* rx_los_in}]
+set_input_delay  -clock spi_sclk    -max 3.00 [get_ports {spi_mosi spi_cs_n}]
+set_input_delay  -clock spi_sclk    -min 0.50 [get_ports {spi_mosi spi_cs_n}]
+
+set_output_delay -clock clk_tx_word -max 0.30 [get_ports {tx_ser_word* tx_gb_ready rx_data_out* rx_hdr_out* rx_valid_out ffe_* ctle_* dfe_* pma_lb_en}]
+set_output_delay -clock clk_tx_word -min 0.05 [get_ports {tx_ser_word* tx_gb_ready rx_data_out* rx_hdr_out* rx_valid_out ffe_* ctle_* dfe_* pma_lb_en}]
+set_output_delay -clock clk_rx_word -max 0.30 [get_ports {rx_lane_align rx_os_dac_cfg* pi_code* eom_* rx_cal_squelch cdr_lock block_lock prbs_lock os_cal_done}]
+set_output_delay -clock clk_rx_word -min 0.05 [get_ports {rx_lane_align rx_os_dac_cfg* pi_code* eom_* rx_cal_squelch cdr_lock block_lock prbs_lock os_cal_done}]
+set_output_delay -clock ref_clk     -max 0.50 [get_ports {vco_band* afc_done}]
+set_output_delay -clock ref_clk     -min 0.10 [get_ports {vco_band* afc_done}]
+set_output_delay -clock spi_sclk -clock_fall -max 3.00 [get_ports spi_miso]
+set_output_delay -clock spi_sclk -clock_fall -min 0.50 [get_ports spi_miso]
+
+set_false_path -from [get_ports rst_n]
+set_load 0.008 [all_outputs]

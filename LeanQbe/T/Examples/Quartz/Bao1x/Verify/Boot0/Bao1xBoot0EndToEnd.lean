@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageData
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512PartCert
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512CodeCert
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Specs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0SiliconBridge
@@ -24,15 +26,23 @@ import LeanQbe.T.OpsLemmas
 # Baochip-1x `boot0` End-to-End Formal Verification — Public Auditor Entrypoint
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd`)
 
-Single top-level public entrypoint composing all `34` verified `Boot0` modules (`33` core +
+Single top-level public entrypoint composing all `37` verified `Boot0` modules (`36` core +
 `Bao1xBoot0EndToEnd`) directly over the exact `93,296`-byte official `v0.10.0` `bao1x-boot0.img`
-binary (commit `5397e1b4`, load address `0x6000_0000`, SHA-256
-`c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f`) under unified M-mode
+binary (commit `5397e1b48`, `baobit` `441559d7e1984623ec0a52f60f90240c740b6c41`, load address
+`0x6000_0000`, SHA-256 `c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f`,
+kernel-checked `<= std3` `v0.10.0` SHA-512 `boot0 partition` `a0680a73...47c70fa01` and
+`boot0 code only` `563802e7...4c2b4dee2`) under unified M-mode
 `Kraken.RISCV.MmioByteSteps .rv32imacM`, bridged to the certified `11,548`-FF Baochip-1x
 Quartz/Silicon netlist.
 
 Every theorem is strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`,
 zero-`native_decide`, zero-`bv_decide`, and zero-custom-axiom:
+
+0. **`bao1xBoot0_v0100_verified_endToEnd`** — Unified single-theorem entrypoint asserting BOTH
+   official `v0.10.0` `baobit` SHA-512 digests (`boot0 partition` 128 KiB and `boot0 code only`
+   `[0x300..93296]`) proved directly inside Lean's kernel over `bao1xBoot0Bytes`, together with
+   every functional, hardware early-init, silicon POR/AXI4, non-escape, signature-gating,
+   developer-key secret-wipe, cryptographic KAT/Ed25519, and concrete non-vacuity guarantee below.
 
 1. **`bao1xBoot0_silicon_reset_caveats_and_earlyInit`** — Silicon POR reset → `0x6000_0000`,
    in-netlist M1 peripherals (`CoreUser`, `IrqArray13`, `CramsocTimer`, `CsrBridge`) + all 5 M0
@@ -746,7 +756,148 @@ theorem bao1xBoot0_endToEnd_nonvacuity_witness :
     rfc8032_strict_sig_nonvacuous boot0ConcreteDmem,
     fun _ _ _ _ _ _ _ _ hRun => sigCheckCallContract_nonvacuous_acceptAll boot0ConcreteEnv hRun⟩
 
-/-! ## 4. Axiom Hygiene Audit (`<= std3`: strictly `[propext, Classical.choice, Quot.sound]`) -/
+/-! ## 4. Unified Official `v0.10.0` Top-Level Verification Theorem (`<= std3`) -/
+
+/-- **UNIFIED TOP-LEVEL THEOREM — Official `v0.10.0` `bao1x-boot0.img` End-to-End Verification
+with Kernel-Checked `baobit` SHA-512 Hashes (`bao1xBoot0_v0100_verified_endToEnd`, `<= std3`):**
+Simultaneously proves directly over the exact `93,296`-byte `bao1xBoot0Bytes` embedded binary:
+1. **Official `v0.10.0` (`5397e1b48`) `baobit` (`441559d7e1984623ec0a52f60f90240c740b6c41`)
+   Identity (`https://github.com/betrusted-io/xous-core/tree/dev/bao1x-boot#v0100`):**
+   - `bao1xBoot0Bytes.size = 93296`,
+   - `boot0 partition` (`128 KiB = 0x20000` zero-padded):
+     `sha512 bao1xBoot0PartitionBytes = hexToBytes64 boot0V0100PartitionSha512Hex`
+     (`a0680a73...47c70fa01`),
+   - `boot0 code only` (`bao1xBoot0Bytes[0x300..93296]`, `92,528` B):
+     `sha512 bao1xBoot0CodeOnlyBytes = hexToBytes64 boot0V0100CodeOnlySha512Hex`
+     (`563802e7...4c2b4dee2`),
+2. **Whole-Binary Non-Escape & Boot Security Policy:**
+   - Sole ROM exit is `PC_JUMP_TO_JR = 0x6000_6a68` (`c.jr t0`),
+   - Every `Boot0PolicyExecution` either traps forever (`TrappedInBoot0`) or jumps to a valid
+     signed target (`JumpedToBoot1` + `ImageAcceptedUnderKey` under one of the 4 non-revoked
+     burned-in keys) with `SecretsWipedSpec` forced on `DEVELOPER_KEY_SLOT` (`3`) or `devMode`,
+   - End-to-end `rust_entry` boot handoff (`RustEntryBootRun`) yields one continuous `Boot0Steps`
+     trace to `JumpedToBoot1` with `ImageAcceptedUnderKey` and `k.val = DEVELOPER_KEY_SLOT →
+     SecretsWipedStrongSpec ∧ SecretsWipedSpec`, while `RustEntryRejectRun` traps permanently,
+   - Full `validate_image` & `erase_secrets` soundness (`SecretsWipedStrongSpec`),
+3. **Hardware Early-Init, Silicon POR Reset, & `AuditCaveats`:**
+   - Silicon POR reset lands at `pc = mtvec = 0x6000_0000` (M-mode, `satp = 0`),
+   - `AuditCaveats` discharged, 3-aperture AXI4 routing & `Kraken ↔ VexRiscv` decoder agreement,
+   - Full 7-block `EarlyInitComplete` (`RRC`, `CoreUser`, 350 MHz clock, `SramTrim`, `IrqAndSensor`,
+     `Timer0`, `HashEngine`) from `0x6000_0000`, and all `20` `die_no_std` traps (`TrappedInBoot0`),
+4. **Cryptographic KAT, `COMBOHASH`, `boot1` ABI, & 4 Valid Curve25519 Root Keys:**
+   - FIPS 180-4 SHA-256/SHA-512 constants & KAT, all 13 `COMBOHASH` tables (`428` words),
+     `v0.10.0` `bao1x-boot1.img` handoff ABI, and all 4 burned-in pubkeys valid non-small-order
+     Curve25519 points,
+5. **Unconditional Concrete Non-Vacuity:**
+   - Concrete `boot0ConcreteDmem` (`Bao1xMmioMemLayout ∧ SramMapped`), live concrete `Boot0Steps`
+     from `0x6000_0000` → `PC_RUST_ENTRY` → `CoreUser`, concrete `jump_to → JumpedToBoot1`,
+     concrete `TrappedInBoot0`, 192-byte `MemHasVerifyingKey` on all 4 root keys, prefix-faithful
+     `Sha512HasherHolds`, and real valid strict RFC 8032 Ed25519ph signature witness. -/
+theorem bao1xBoot0_v0100_verified_endToEnd
+    (env : MmioEnv 32) (oracle : SigCheckOracle) :
+    -- 1. Exact `v0.10.0` binary size + BOTH official `baobit` SHA-512 hashes (kernel-proved)
+    (bao1xBoot0Bytes.size = 93296 ∧
+     sha512 bao1xBoot0PartitionBytes = hexToBytes64 boot0V0100PartitionSha512Hex ∧
+     sha512 bao1xBoot0CodeOnlyBytes = hexToBytes64 boot0V0100CodeOnlySha512Hex ∧
+     boot0V0100BaobitCommit = "441559d7e1984623ec0a52f60f90240c740b6c41") ∧
+    -- 2. Whole-binary non-escape (`0x6000_6a68` sole exit)
+    (∀ {n : Nat} {st0 stEnd : MmioState 32},
+      st0.mach.pc = pc64 PC_ENTRY_TRAMP0 →
+      inBoot0EntryPc st0.mach.data.csrs.mtvec = true →
+      (∀ m s, Boot0Steps env m st0 s → Boot0IndirectDiscipline s) →
+      Boot0Steps env n st0 stEnd →
+      InBoot0Rom (pc32 stEnd) ∨
+      (∃ k stExit stAfter, k < n ∧ Boot0Steps env k st0 stExit ∧
+        pc32 stExit = PC_JUMP_TO_JR ∧ Boot0Step env stExit stAfter ∧
+        Boot0Steps env (n - (k + 1)) stAfter stEnd)) ∧
+    -- 3. Whole-policy dichotomy (`TrappedInBoot0` ∨ `JumpedToBoot1` + `SecretsWipedSpec`)
+    (∀ (dmemImg : Mem 32) (devMode : BitVec 32) (stEnd : MmioState 32),
+      Boot0PolicyExecution env oracle dmemImg devMode stEnd →
+      TrappedInBoot0 env stEnd ∨
+      (∃ target hdr k, JumpedToBoot1 stEnd target ∧
+        ImageAcceptedUnderKey oracle dmemImg target hdr k ∧
+        ((k = DEVELOPER_KEY_SLOT ∨ devMode ≠ 0#32) → SecretsWipedSpec stEnd.mmioLog))) ∧
+    -- 4. End-to-end `rust_entry` boot handoff + developer-key wipe + rejection trap
+    ((∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spMain spVal : BitVec 32)
+        (dmem0 : Mem 32) (st0 stEnd : MmioState 32)
+        (hRun : RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd),
+        SigCheckRunContract env oracle hRun.valRun →
+        (∃ N, Boot0Steps env N st0 stEnd) ∧ JumpedToBoot1 stEnd cfg.imgBase ∧
+        ∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k ∧
+          (k.val = DEVELOPER_KEY_SLOT →
+            SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec stEnd.mmioLog)) ∧
+     (∀ (spMain : BitVec 32) (st0 stTrap : MmioState 32),
+        RustEntryRejectRun env spMain st0 stTrap →
+        (∃ N, Boot0Steps env N st0 stTrap) ∧ TrappedInBoot0 env stTrap)) ∧
+    -- 5. Full 7-block `EarlyInitComplete`, `AuditCaveats`, & all `20` `die_no_std` traps
+    (boot0AuditCaveats.holds ∧
+     (∀ st0 (hD : DuartReadyLiveness env) (hT : Timer0PendingLiveness env)
+        (hP : ∀ t, env.mmioRead t (HW_SYSCTRL_BASE + 0x010#32) 32 &&& 1#32 = 1#32)
+        (hH : CombohashDoneLiveness env) (hPc : st0.mach.pc = pc64 BOOT0_START)
+        (hL : Bao1xMmioMemLayout st0.mach.data.dmem) (hS : SramMapped st0.mach.data.dmem),
+        EarlyInitGlueRun env st0 hD hT hP hH hPc hL hS →
+        ∃ nEnd stEnd, Boot0Steps env nEnd st0 stEnd ∧ stEnd.mach.pc = pc64 0x6000_44b4#32 ∧
+          Bao1xMmioMemLayout stEnd.mach.data.dmem ∧ SramMapped stEnd.mach.data.dmem ∧
+          EarlyInitComplete stEnd.mach.data.csrs stEnd.mmioLog) ∧
+     (∀ base ∈ dieNoStdSelfLoopBases, ∀ (k : Fin 17) (st : MmioState 32),
+        st.mach.pc = pc64 (base + BitVec.ofNat 32 (2 * k.val)) → TrappedInBoot0 env st)) ∧
+    -- 6. Silicon POR reset -> `BOOT0_START` (`pc = mtvec = 0x6000_0000`, M-mode)
+    (∀ {tcbProp : Prop}
+       {siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
+                      BitVec Baochip1xState.size × BitVec 2319}
+       {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
+       {invBit : Fin Baochip1xState.size → Bool}
+       (hCert : Baochip1xSiliconCorrectness tcbProp siliconStep rmap invBit)
+       (a0 : BitVec Baochip1xState.size)
+       (inputs : Nat → Baochip1xSiliconWrapIn.interp) (ramTrace : Nat → ChipRams18),
+       SiliconFunctionalPins (inputs 0) → qget((inputs 0) .ticks.aclkPos) = 1#1 →
+       qget((inputs 0) .func.rst) = 1#1 → qget((inputs 0) .func.trimmingReset) = 0#8 →
+       let bij := Classical.choice hCert.bijection.2.2
+       let st1 := unpackSiliconState bij invBit
+         (siliconStateAt siliconStep a0 (fun j => feedChipRams18 (ramTrace j) (inputs j)) 1)
+       let cpu1 := qget(st1.vexCore.cpuAclk)
+       CoreBridge.absPc cpu1 = BOOT0_START ∧
+       (CoreBridge.absCsrFile qget(cpu1.csrTrap.file)).privilege = .M ∧
+       (CoreBridge.absCsrFile qget(cpu1.csrTrap.file)).satp = 0#32 ∧
+       (CoreBridge.absCsrFile qget(cpu1.csrTrap.file)).mtvec = BOOT0_START ∧
+       CoreResetState cpu1 ∧ BothAdaptersHwInv st1 ∧ CsrBridgeHwInv (csrBridgeOf st1)) ∧
+    -- 7. Crypto KAT, 13 `COMBOHASH` tables, `boot1` ABI, & 4 valid Curve25519 root keys
+    (sha512 boot0Sha512KatInput = boot0Sha512KatExpected ∧
+     combohashConstTables.length = 13 ∧
+     ValidTargetFunctionCode BOOT1_START bao1xBoot1Header.functionCode ∧
+     ∀ k : Fin 4, rfc8032Ed25519phStrictOracle.validPubkey (bao1xBoot0Pubkeys k).pk) ∧
+    -- 8. Unconditional concrete non-vacuity witness
+    (Bao1xMmioMemLayout boot0ConcreteDmem ∧ SramMapped boot0ConcreteDmem ∧
+     (∃ stBoot1, Boot0Steps boot0ConcreteEnv 8 boot0ConcreteJumpState stBoot1 ∧
+       JumpedToBoot1 stBoot1 BOOT1_START) ∧
+     TrappedInBoot0 boot0ConcreteEnv boot0ConcreteTrapState ∧
+     rfc8032Ed25519phStrictOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+       BOOT1_START 0#32 0#32 boot0ConcreteDmem) := by
+  have hSil := bao1xBoot0_silicon_reset_caveats_and_earlyInit env
+  have hSec := bao1xBoot0_noncrypto_boot_security_endToEnd env oracle
+  have hCry := bao1xBoot0_crypto_kat_ed25519_and_boot1_abi env
+  have hNon := bao1xBoot0_endToEnd_nonvacuity_witness
+  exact ⟨⟨bao1xBoot0Bytes_size,
+          bao1xBoot0_v0100_partition_sha512_exact,
+          bao1xBoot0_v0100_codeOnly_sha512_exact,
+          rfl⟩,
+         hSec.1,
+         hSec.2.1,
+         ⟨hSec.2.2.2.2.1, hSec.2.2.2.2.2⟩,
+         ⟨hSil.2.2.2.2.2.1, hSil.2.2.2.2.2.2.1, hSil.2.2.2.2.2.2.2⟩,
+         hSil.1,
+         ⟨hCry.1.2.1, hCry.1.2.2.1, hCry.2.1.1, fun k => (hCry.2.2.1 k).1⟩,
+         ⟨hNon.1, hNon.2.1, hNon.2.2.2.2.2.2.2.2.1, hNon.2.2.2.2.2.2.2.2.2.1,
+          hNon.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2.1⟩⟩
+
+/-! ## 5. Axiom Hygiene Audit (`<= std3`: strictly `[propext, Classical.choice, Quot.sound]`) -/
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_verified_endToEnd'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms bao1xBoot0_v0100_verified_endToEnd
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_silicon_reset_caveats_and_earlyInit'

@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.LiraBb
 import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.Src.BigRat
 meta import LeanQbe.T.Std.Alloc.Src.Header
@@ -306,6 +307,10 @@ u64 farkas_try_emit_ord1(LiraTableau *tab, const u32 *hyp_ids, BigRat *weights,
 // Writes [prob_bytes, cert_bytes, lfk_flags] into `out_meta3` and returns prob_bytes + cert_bytes.
 u64 farkas_emit_lfk1(LiraTableau *tab, const u32 *hyp_ids, BigRat *weights,
                      u32 n_entries, u8 *dst, u64 dst_cap, u32 *out_meta3) {
+  u64 ulen = farkas_try_emit_unit_lfk1(tab, hyp_ids, weights, n_entries, dst, dst_cap);
+  if (ulen != 0ULL) {
+    out_meta3[0u] = tab->idl_lfk_meta[0u]; out_meta3[1u] = tab->idl_lfk_meta[1u];
+    out_meta3[2u] = tab->idl_lfk_meta[2u]; return ulen; }
   u64 need_m = static_cast<u64>(tab->n_vars) + static_cast<u64>(n_entries) + 16ULL;
   if (n_entries == 0u || need_m > 0x0FFFFFFFULL || !lira_ensure_bipool(tab, 4096ULL) ||
       !lira_tab_ensure_merge(tab, static_cast<u32>(need_m)) ||
@@ -859,6 +864,7 @@ extern \"C\" u32 sundance_lira_get_bb_split_mags(u64 ctx_h, u64 *out_mags, u32 m
 }
 extern \"C\" u32 sundance_lira_eq_elim(u64 ctx_h, u32 eq_hyp_id) {
   LiraTableau *tab = reinterpret_cast<LiraBbState *>(ctx_h)->tab;
+  if (tab->idl_mode != 0u && !lra_idl_fallback_to_tableau(tab)) { return 0u; }
   if (!lira_eq_elim_step(tab, eq_hyp_id)) { return 0u; }
   u32 ridx = tab->n_elim - 1u;
   for (u32 h = 0u; h < tab->n_hyps; h = h + 1u) {

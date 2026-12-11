@@ -453,7 +453,20 @@ theorem ruleChunkVecAvx2Bit_ok :
     3, false, false, true, [.mem, .ymmR, .imm]⟩, 20, 8, 0⟩,
   ⟨⟨⟨"VEXTRACTF128", true, [0x19], none, some true, none,
     none, false, some false, 1, .uimm8⟩,
-    3, false, false, true, [.xmmB, .ymmR, .imm]⟩, 20, 8, 1⟩
+    3, false, false, true, [.xmmB, .ymmR, .imm]⟩, 20, 8, 1⟩,
+  -- VUNPCKHPD (128 / 256)
+  ⟨⟨⟨"VUNPCKHPD", true, [0x15], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .mem]⟩, 20, 9, 0⟩,
+  ⟨⟨⟨"VUNPCKHPD", true, [0x15], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.xmmR, .xmmN, .xmmB]⟩, 20, 9, 1⟩,
+  ⟨⟨⟨"VUNPCKHPD", true, [0x15], none, some false, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .mem]⟩, 20, 9, 2⟩,
+  ⟨⟨⟨"VUNPCKHPD", true, [0x15], none, some true, none,
+    none, false, none, 1, .none⟩,
+    1, false, false, false, [.ymmR, .ymmN, .ymmB]⟩, 20, 9, 3⟩
 ]
 
 theorem ruleChunkVecAvx2Pd_ok :

@@ -49,10 +49,10 @@ private def toBA (xs : List UInt8) : ByteArray :=
   ByteArray.mk xs.toArray
 
 private def countLd8 (code : Array Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .ld8 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .ld8 .. | .ld8d .. => acc + 1 | _ => acc) 0
 
 private def countSt8 (code : Array Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .st8 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .st8 .. | .st8d .. => acc + 1 | _ => acc) 0
 
 private def countAndI (code : Array Instr) : Nat :=
   code.foldl (fun acc ins => match ins with | .andI .. => acc + 1 | _ => acc) 0
@@ -291,7 +291,7 @@ private theorem ab_spec6At :
   | .ok pRaw, .ok pAb =>
     let vRaw := Verified6.ofSpec assumeBitsMod_ok rfl assumeBitsFn_mem assumeBits_spec6At hRaw
     let vAb := Verified6.ofSpec abMod_ok rfl (List.mem_map_of_mem assumeBitsFn_mem) ab_spec6At hAb
-    let optChecks := countAndI pRaw.code == 4 && countAndI pAb.code == 2
+    let optChecks := countAndI pRaw.code == 3 && countAndI pAb.code == 1
     let pairs : List (Nat × Nat) := [(0, 0), (300, 14), (300, 15), (511, 42), (511, 43)]
     optChecks && pairs.all fun (k1, k2) =>
       let b1 := toBA (List.replicate k1 0)

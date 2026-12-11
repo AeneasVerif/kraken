@@ -775,6 +775,11 @@ theorem vec_along : VecTarget M' T.vec T.gpr.condReads T.frame.sp T.frame.scratc
     L.fallsTo (T.vecSpec.vstore_spec hst hreg hvs (by simpa [L.getVec_eq] using hv)
       (by simpa [L.mem_eq, L.getGpr_fun] using hok))
       fun s' h _ => by simpa [L.mem_eq, L.getGpr_fun] using h
+  vffmaMem_spec hfn hc haR hpaG hvd hpaV hha hload hhc hwp :=
+    L.fallsTo (T.vecSpec.vffmaMem_spec hfn hc haR hpaG hvd hpaV (L.pargHolds1_to hha)
+      (by simpa [L.mem_eq, L.getGpr_fun] using hload) (L.pargHolds1_to hhc) hwp)
+      fun s' h _ => ⟨⟨h.1.choose, h.1.choose_spec.1, L.pdstHolds1_of h.1.choose_spec.2⟩,
+        by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
 
 theorem frameSpec_along :
     FrameSpec M' T.frame T.gpr.condReads (L.framePreds T.frameSpec.toFramePreds) where
@@ -849,6 +854,10 @@ theorem frameSpec_along :
     rwa [← L.πAddr_inj hpc, M'.mk_eta] at hr'
   preCallVzero_spec hvz :=
     let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
+    ⟨vClob, fun {_ _ _ _} => L.fallsTo hft fun s' h _ =>
+      ⟨fun vr => by simpa [L.getVec_eq] using h.1 vr, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩⟩
+  epilogueVzero_spec hvz :=
+    let ⟨vClob, hft⟩ := T.frameSpec.spec.epilogueVzero_spec hvz
     ⟨vClob, fun {_ _ _ _} => L.fallsTo hft fun s' h _ =>
       ⟨fun vr => by simpa [L.getVec_eq] using h.1 vr, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩⟩
   exitJmp_spec {h k sym s post} hc hk :=

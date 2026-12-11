@@ -7,7 +7,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
@@ -17,7 +17,7 @@ meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.PrintCpp
 
 /-!

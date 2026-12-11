@@ -395,18 +395,16 @@ private def assertFiEq (label : String) (got : UInt64 × List UInt8)
 run_meta do
   match hC : FastInterp.compile ed25519Mod with
   | .error e => throwError "FastInterp.compile ed25519Mod failed: {repr e}"
-  | .ok P =>
-    let Psa := slotAlloc P
-    let Pfuse := fuse Psa
-    let Vsb := edScalarmultBaseVerified6 hC Psa rfl Pfuse rfl
-    let Vdk := edDerivePubkeyVerified6 hC Psa rfl Pfuse rfl
-    let Vsr := edScalarReduceVerified6 hC Psa rfl Pfuse rfl
-    let Vsm := edScalarMuladdVerified6 hC Psa rfl Pfuse rfl
-    let Vpd := edPointDoubleVerified6 hC Psa rfl Pfuse rfl
-    let Vep := edEncodePointVerified6 hC Psa rfl Pfuse rfl
-    let Vpa := edPointAddVerified6 hC Psa rfl Pfuse rfl
-    let Vpm := edScalarmultVerified6 hC Psa rfl Pfuse rfl
-    let Vdc := edPointDecodeVerified6 hC Psa rfl Pfuse rfl
+  | .ok _ =>
+    let Vsb := edScalarmultBaseVerified6 hC
+    let Vdk := edDerivePubkeyVerified6 hC
+    let Vsr := edScalarReduceVerified6 hC
+    let Vsm := edScalarMuladdVerified6 hC
+    let Vpd := edPointDoubleVerified6 hC
+    let Vep := edEncodePointVerified6 hC
+    let Vpa := edPointAddVerified6 hC
+    let Vpm := edScalarmultVerified6 hC
+    let Vdc := edPointDecodeVerified6 hC
     let psb := Vsb.pack64; let pdk := Vdk.pack64; let psr := Vsr.pack64
     let psm := Vsm.pack64; let ppd := Vpd.pack64; let pep := Vep.pack64
     let ppa := Vpa.pack64; let ppm := Vpm.pack64; let pdc := Vdc.pack64

@@ -1,0 +1,47 @@
+{
+  "ua1_realistic_4p5pf_qfn": {
+    "R_asw_ohm": 400,
+    "C_total_pf": 5.0,
+    "f_3db_mhz": 79.36,
+    "loss_div512_31p25MHz_db": -0.63,
+    "loss_div256_62p5MHz_db": -2.09,
+    "loss_div128_125MHz_db": -5.4
+  },
+  "link_4p05pf_vcm_32g_sr": {
+    "rate_gbps": 32.0,
+    "Lpkg": "250p",
+    "Cpkg": "35f",
+    "channel": "ch_sr_12db",
+    "eye_height_mV": 409.9,
+    "eye_width_UI": 0.642,
+    "err_of_72": 0
+  },
+  "qfn64_1p8nH_300fF_10p3g_vsr": {
+    "rate_gbps": 10.3125,
+    "Lpkg": "1.8n",
+    "Cpkg": "300f",
+    "channel": "ch_vsr_6db",
+    "eye_height_mV": 407.0,
+    "eye_width_UI": 0.593,
+    "err_of_72": 0
+  },
+  "qfn64_1p8nH_300fF_16g_vsr": {
+    "rate_gbps": 16.0,
+    "Lpkg": "1.8n",
+    "Cpkg": "300f",
+    "channel": "ch_vsr_6db",
+    "eye_height_mV": 407.0,
+    "eye_width_UI": 0.593,
+    "err_of_72": 0
+  },
+  "qfn64_1p8nH_300fF_25p8g_vsr": {
+    "rate_gbps": 25.78125,
+    "Lpkg": "1.8n",
+    "Cpkg": "300f",
+    "channel": "ch_vsr_6db",
+    "eye_height_mV": 399.4,
+    "eye_width_UI": 0.728,
+    "err_of_72": 0
+  },
+  "note_ldo": "Superseded by Rev 5.5 ldo_3v3_canary_v55 in rev4_canary_fixes.json (pass=true, <1uA off, 3.05mA @ 125C, -16/+12mV 1us soft-start)."
+}

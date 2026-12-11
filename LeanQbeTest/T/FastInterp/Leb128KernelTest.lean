@@ -6,9 +6,7 @@ module
 
 import LeanQbe.T.Inline
 import LeanQbe.T.InlinePlan
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.Leb128Kernel
 import LeanQbe.T.FastInterp.Leb128KernelLemmas
@@ -16,9 +14,7 @@ import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Leb128Kernel
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
@@ -82,7 +78,7 @@ private def stepAVMTrapsAny (P : Prog) (stopPCs : List Nat) (fuel : Nat) (s : AV
 private def compileFused (m : LeanQbe.T.Module) : Option Prog :=
   match FastInterp.compile m with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def lratPrepassMod : LeanQbe.T.Module :=
   fiPrepass (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
@@ -153,13 +149,15 @@ private def checkLeb128Case (P : Prog) (fn : FnInfo) (d : Leb128KernelDesc)
   let donePC := fn.entry.toNat + d.doneOff
   let failPC := fn.entry.toNat + d.failOff
   let fuel := 256
+  let effAcc0 := if d.zeroInit then 0 else acc0
+  let effSh0 := if d.zeroInit then 0 else sh0
   let rawOpt :=
     if d.signExt then
-      scanLeb128I64 mem ptr0 endPtr acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated
+      scanLeb128I64 mem ptr0 endPtr effAcc0 effSh0 d.maxShift d.ptrCmpGe d.isRotated
     else
-      scanLeb128U64 mem ptr0 endPtr acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated
+      scanLeb128U64 mem ptr0 endPtr effAcc0 effSh0 d.maxShift d.ptrCmpGe d.isRotated
   let refOpt :=
-    refLeb128 mem ptr0 endPtr acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated d.signExt
+    refLeb128 mem ptr0 endPtr effAcc0 effSh0 d.maxShift d.ptrCmpGe d.isRotated d.signExt
   if hhi : hi0.size < USize.size then
     match stepAVMUntilAny P [donePC, failPC] fuel s0,
           execLeb128KernelFrame d f0 mem,
@@ -204,11 +202,13 @@ private def checkLeb128TrapCase (P : Prog) (fn : FnInfo) (d : Leb128KernelDesc)
   }
   let donePC := fn.entry.toNat + d.doneOff
   let failPC := fn.entry.toNat + d.failOff
+  let effAcc0 := if d.zeroInit then 0 else acc0
+  let effSh0 := if d.zeroInit then 0 else sh0
   let rawOpt :=
     if d.signExt then
-      scanLeb128I64 mem ptr0 endPtr acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated
+      scanLeb128I64 mem ptr0 endPtr effAcc0 effSh0 d.maxShift d.ptrCmpGe d.isRotated
     else
-      scanLeb128U64 mem ptr0 endPtr acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated
+      scanLeb128U64 mem ptr0 endPtr effAcc0 effSh0 d.maxShift d.ptrCmpGe d.isRotated
   if hhi : hi0.size < USize.size then
     rawOpt.isNone &&
     (execLeb128KernelFrame d f0 mem).isNone &&
@@ -221,13 +221,15 @@ private def checkLeb128TrapCase (P : Prog) (fn : FnInfo) (d : Leb128KernelDesc)
 private def checkNegLeb128 (P : Prog) (fn : FnInfo) (d : Leb128KernelDesc) : Bool :=
   let sl := extractSlice P.code fn
   let liveIn := computeLiveHints P.fns fn sl
+  let loopHdr := if d.zeroInit then d.headerOff + 2 else d.headerOff
   let slBadHdr := sl.set! d.headerOff (.mov 0 0)
-  let slBadCore := sl.set! (if d.isRotated then d.headerOff + 3 else d.headerOff + 4) (.mov 0 0)
+  let slBadCore := sl.set! (if d.isRotated then loopHdr + 3 else loopHdr + 4) (.mov 0 0)
   let slBadCont := sl.set! d.contOff (.mov 0 0)
   let fnZero : FnInfo := { fn with numSlots := 0 }
   let badEntry : Array (Nat × Leb128KernelDesc) :=
     #[(0, { d with maxShift := d.maxShift + 1 })]
   (checkLeb128KernelAt P.fns fn sl liveIn (d.headerOff + 1)).isNone &&
+  (!d.zeroInit || (checkLeb128KernelAt P.fns fn sl liveIn (d.headerOff + 2)).isNone) &&
   (checkLeb128KernelAt P.fns fn sl liveIn sl.size).isNone &&
   (checkLeb128KernelAt P.fns fn slBadHdr liveIn d.headerOff).isNone &&
   (checkLeb128KernelAt P.fns fn slBadCore liveIn d.headerOff).isNone &&
@@ -242,6 +244,7 @@ private def testLratLeb128Kernel (P : Prog) (fi : Nat) (d : Leb128KernelDesc)
   let sl := extractSlice P.code fn
   let liveIn := computeLiveHints P.fns fn sl
   let okMeta :=
+    d.zeroInit &&
     d.isRotated == expectRotated &&
     !d.signExt && !d.ptrCmpGe && d.maxShift == 28 &&
     checkLeb128KernelAt P.fns fn sl liveIn d.headerOff == some d &&
@@ -280,13 +283,13 @@ private def testLratProg (P : Prog) (expectRotated : Bool) : Bool :=
   let countFn (nm : String) : Nat :=
     (all.toList.filter fun (fi, _) => P.fnNames[fi]! == nm).length
   let okCounts :=
-    all.size == 8 &&
+    all.size == (if expectRotated then 7 else 8) &&
     checkLeb128SideTable P all &&
     countFn "lb_read_add_lits" == 1 &&
     countFn "lb_rat_check" == 2 &&
     countFn "lb_rup_check" == 2 &&
     (if expectRotated then
-      countFn "lb_check_prf" == 3
+      countFn "lb_check_prf" == 2
     else
       countFn "lb_rat_exhaustive" == 1 && countFn "lb_check_prf" == 2)
   okCounts && all.all fun (fi, d) => testLratLeb128Kernel P fi d expectRotated

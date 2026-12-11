@@ -35,11 +35,13 @@ public structure PackEnv where
   step2 : USize := 8
   callTables : Array (Array UInt32) := #[]
   fnStackBytes : Array UInt32 := #[]
+  stackActive : Bool := false
   deriving Inhabited
 
 /-- Materialize the runtime `PackEnv` for a validated `PackedProg`. -/
 @[expose, inline] public def mkPackEnv (pp : PackedProg) : PackEnv :=
-  ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels, 8, pp.callTables, pp.fnStackBytes⟩
+  ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels, 8, pp.callTables, pp.fnStackBytes,
+    !pp.fnStackBytes.isEmpty⟩
 
 /-- Scale an unscaled `BankOut` next PC (`pc`) into a pre-scaled byte offset (`pc <<< 3`). -/
 @[expose, always_inline] public def bankOutToByte : BankOut → BankOut
@@ -679,6 +681,11 @@ public theorem packLoopInv_props {env : PackEnv} {w : ByteArray} {pcByte : USize
 public theorem packLoopInv_step2 {env : PackEnv} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank) :
     env.step2 = 8 := by
+  obtain ⟨_, _, _, henv, _, _⟩ := inv; subst henv; rfl
+
+public theorem packLoopInv_stackActive {env : PackEnv} {w : ByteArray} {pcByte : USize}
+    {hi mem : ByteArray} {bank : CallBank} (inv : PackLoopInv env w pcByte hi mem bank) :
+    env.stackActive = !env.fnStackBytes.isEmpty := by
   obtain ⟨_, _, _, henv, _, _⟩ := inv; subst henv; rfl
 
 public theorem packLoopInv_decBase {env : PackEnv} {w : ByteArray} {pcByte : USize}

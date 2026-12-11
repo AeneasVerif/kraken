@@ -12,7 +12,7 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbeTest.T.Cpc.CpcTestKit
 meta import LeanQbeTest.T.Cpc.CpcTestKit
 import LeanQbe.T.Native.InterpVM
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
@@ -20,7 +20,7 @@ meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.InterpVM
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 
 /-!
 # CS-CONSOL-2 — Shared Verified `CheckCore` Extended Validator (`mode_flags`) & Replay Spine Tests

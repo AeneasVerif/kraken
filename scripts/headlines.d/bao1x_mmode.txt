@@ -9,9 +9,11 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge LeanQbe
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.csrsAgree32_boot0_irq_enabled
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mModeTrap_refines_kraken
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mret_updates_csrs
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mret_refines_kraken
 
-# MMode/CoreBoot0OpsBridge (16-bit RVC, CFLUSH_D_L1/FENCE_I, AMO_W on M2, M3 RV32IM delegation)
+# MMode/CoreBoot0OpsBridge (16-bit RVC, 32-bit JALR, CFLUSH_D_L1/FENCE_I, AMO_W on M2, M3 RV32IM delegation)
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rvc_fetch_refines_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rv32_jalr_datapath_eq_kraken
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rvc_spanning32_stitch
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_cacheFlush_refines_kraken_nop
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_amoM2_refines_kraken

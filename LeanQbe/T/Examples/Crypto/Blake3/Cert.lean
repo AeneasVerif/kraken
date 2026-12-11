@@ -5,7 +5,6 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
@@ -566,7 +565,7 @@ public theorem blake3_spec6At :
 (`<= std3`). -/
 @[expose] public def blake3Verified6 {P : Prog}
     (hc : FastInterp.compile blake3FiModule = .ok P) : Verified6 :=
-  (blake3Verified6Raw hc).slotAlloc.fuse
+  blake3Verified6Raw hc
 
 /-- Exact bit-for-bit functional parity of `runFastInterp` and `runFastInterpPacked` (`Pack64` +
 `SlotAlloc` + `Fuse`) with `Spec.compressBytes` (`<= std3`). -/

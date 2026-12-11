@@ -151,27 +151,54 @@ def resolve_arm64_target_flags(
 
 
 def pack64_noinline_mllvm_flags(raw_vm_c: pathlib.Path) -> tuple[list[str], list[str]]:
-    """Return compile/link LLVM `-force-attribute=<sym>:noinline` flags for `stepPackLimbStdK*`.
+    """Return compile/link LLVM `-force-attribute` flags for Pack64VM cold/kernel helpers & COW.
 
-    Lean 4's `@[noinline]` does not emit `__attribute__((noinline))` in generated C. After W1-2
-    shrank `stepPackLimbStdK` to a 76 B `pb1` router, ThinLTO + `-fno-semantic-interposition`
-    inlines `stepPackLimbStdKNext` -> `stepPackLimbStdK` -> 4 cold bulk-kernel handlers directly
-    into `runPackedLoop___redArg` (bloating it from ~19.4 KiB to 38.1 KiB and adding a 2nd `jmp*`).
+    Lean 4's `@[noinline]` does not emit `__attribute__((noinline))` in generated C, and LCNF
+    specialization drops `@[noinline]` on `___at___` clones. Force `noinline` on the `op 130`
+    `pb1` router (`stepPackLimbStdK`) + per-subop CPS handlers (`stepPackStd*K`), `op 255` cold
+    escape (`stepPackStdCold255Direct`), `op 131` `callTable` (`CallBank_execCallTableDirect`),
+    and `CallBank` slow paths (`CallBank_exec{CallSlowU,RetSlowU,CallOverflowFields,RetAtMaxDepthSp}`)
+    so `runPackedLoop___redArg` stays compact in L1i/Op-Cache and `stepPackLimbStdK` keeps a `0 B`
+    router frame; force `cold` on COW / `lean_dec_ref_cold` so `st1` & frame stores emit
+    `cmpl $1; jne cold` with zero hot taken branches.
     """
-    txt = raw_vm_c.read_text(encoding="utf-8", errors="ignore")
-    syms = sorted({
-        m.group(0)
-        for m in re.finditer(
-            r"\blp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimbStdK(?:Next)?___at___\w+",
-            txt,
-        )
-        if not m.group(0).endswith("___boxed")
-    })
+    noinl_re = re.compile(
+        r"\blp_LeanQbe_LeanQbe_T_FastInterp_(?:"
+        r"stepPackLimbStdK(?:___at___\w+|___redArg)?|"
+        r"stepPackStd(?:Mem|Scan|Leb128|IndScan|IndLink|Float64|AddMul|MemSoa|Misc|Cold|Cold255)"
+        r"(?:Direct|K)(?:___at___\w+|___redArg)?|"
+        r"stepPackColdInv(?:___redArg)?|"
+        r"CallBank_exec(?:CallSlowU|CallTableDirect|RetSlowU|"
+        r"CallOverflowFields|RetAtMaxDepthSp)(?:___redArg)?|"
+        r"growFramesSlow|growCtlSlow)\b"
+    )
+    noinl_set: set[str] = set()
+    cold_set: set[str] = {
+        "lean_copy_sarray_nonlinear",
+        "lean_copy_expand_array_nonlinear",
+        "lean_copy_expand_array",
+        "lean_dec_ref_cold",
+    }
+    for c_path in (
+        raw_vm_c,
+        raw_vm_c.parent / "Pack64VMStep.c",
+        raw_vm_c.parent / "CallBank.c",
+    ):
+        if not c_path.is_file():
+            continue
+        txt = c_path.read_text(encoding="utf-8", errors="ignore")
+        for m in noinl_re.finditer(txt):
+            sym = m.group(0)
+            if not sym.endswith("___boxed"):
+                noinl_set.add(sym)
     cc_flags: list[str] = []
     ld_flags: list[str] = []
-    for sym in syms:
+    for sym in sorted(noinl_set):
         cc_flags.extend(["-mllvm", f"-force-attribute={sym}:noinline"])
         ld_flags.append(f"-Wl,-mllvm,-force-attribute={sym}:noinline")
+    for sym in sorted(cold_set):
+        cc_flags.extend(["-mllvm", f"-force-attribute={sym}:cold"])
+        ld_flags.append(f"-Wl,-mllvm,-force-attribute={sym}:cold")
     return cc_flags, ld_flags
 
 
@@ -1207,7 +1234,7 @@ def compile_static_fi_pack64(
             raise FileNotFoundError(f"Missing generated C source: {c_src}")
         o_out = obj_dir / f"{stem}.o"
         xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else arm64_target_flags
-        if stem == "Pack64VM" and vm_noinline_cc:
+        if stem in ("Pack64VM", "Pack64VMStep", "CallBank") and vm_noinline_cc:
             xfl = [*xfl, *vm_noinline_cc]
         compile_tasks.append((stem, [str(clang23), *common_flags, *xfl, "-c", str(c_src), "-o", str(o_out)], o_out))
 
@@ -1413,7 +1440,6 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             fut.result()
 
     all_objs = [str(o_path) for _, _, o_path in compile_tasks]
-    link_attempts: list[list[str]] = []
     lto_mllvm_link_flags: list[str] = []
     i_fl = 0
     while i_fl < len(vm_extra):
@@ -1422,77 +1448,104 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             i_fl += 2
         else:
             i_fl += 1
-    lto_common = [
-        "-fuse-ld=lld",
-        "-flto=thin",
-        "-O3",
-        "-fno-semantic-interposition",
-        "-Wno-unused-command-line-argument",
-        *lto_mllvm_link_flags,
-        *vm_noinline_ld,
-        "-static",
-    ]
-    if arch == "x86_64":
-        link_attempts.append([
-            str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
-            *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-            "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
-        ])
-        link_attempts.append([
-            cc_bin, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-            "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
-        ])
-        link_attempts.append([
-            str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
-            *lto_common, "-rtlib=compiler-rt", "--unwindlib=libunwind",
-            f"-L{tc_dir / 'lib'}",
-            "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
-        ])
-        if "clang" not in pathlib.Path(cc_bin).name:
-            link_attempts.append([
-                cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+    def _try_link(extra_lto: list[str], objs: list[str] | None = None) -> None:
+        link_objs = all_objs if objs is None else objs
+        lto_common = [
+            "-fuse-ld=lld",
+            "-flto=thin",
+            "-O3",
+            "-fno-semantic-interposition",
+            "-Wno-unused-command-line-argument",
+            *lto_mllvm_link_flags,
+            *vm_noinline_ld,
+            *extra_lto,
+            "-static",
+        ]
+        attempts: list[list[str]] = []
+        if arch == "x86_64":
+            attempts.append([
+                str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
+                *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
-    else:
-        a64_mcpu_fl = arm64_target_flags
-        link_attempts.append([
-            cc_bin, *a64_mcpu_fl, *lto_common,
-            "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
-        ])
-        link_attempts.append([
-            cc_bin, *a64_mcpu_fl, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-            "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
-        ])
-        if DEFAULT_CROSSTOOL_CLANG.is_file() and DEFAULT_GRTE_ARM_SYSROOT.is_dir():
-            link_attempts.append([
-                str(DEFAULT_CROSSTOOL_CLANG),
-                "--target=aarch64-grtev4-linux-gnu",
-                f"--sysroot={DEFAULT_GRTE_ARM_SYSROOT}",
-                f"-B{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
-                f"-L{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
-                f"-L{DEFAULT_CROSSTOOL_CLANG.parent.parent / 'lib/aarch64-grtev4-linux-gnu'}",
-                *a64_mcpu_fl,
-                *lto_common,
-                "-rtlib=compiler-rt",
-                "-unwindlib=libunwind",
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+            attempts.append([
+                cc_bin, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
+            attempts.append([
+                str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
+                *lto_common, "-rtlib=compiler-rt", "--unwindlib=libunwind",
+                f"-L{tc_dir / 'lib'}",
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
+            ])
+            if "clang" not in pathlib.Path(cc_bin).name:
+                attempts.append([
+                    cc_bin, *lto_common, "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
+                ])
+        else:
+            a64_mcpu_fl = arm64_target_flags
+            attempts.append([
+                cc_bin, *a64_mcpu_fl, *lto_common,
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
+            ])
+            attempts.append([
+                cc_bin, *a64_mcpu_fl, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
+            ])
+            if DEFAULT_CROSSTOOL_CLANG.is_file() and DEFAULT_GRTE_ARM_SYSROOT.is_dir():
+                attempts.append([
+                    str(DEFAULT_CROSSTOOL_CLANG),
+                    "--target=aarch64-grtev4-linux-gnu",
+                    f"--sysroot={DEFAULT_GRTE_ARM_SYSROOT}",
+                    f"-B{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
+                    f"-L{DEFAULT_GRTE_ARM_SYSROOT / 'lib64'}",
+                    f"-L{DEFAULT_CROSSTOOL_CLANG.parent.parent / 'lib/aarch64-grtev4-linux-gnu'}",
+                    *a64_mcpu_fl,
+                    *lto_common,
+                    "-rtlib=compiler-rt",
+                    "-unwindlib=libunwind",
+                    "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
+                ])
 
-    link_errs: list[str] = []
-    linked = False
-    for idx, lcmd in enumerate(link_attempts, 1):
-        res = subprocess.run(lcmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            linked = True
-            break
-        err_msg = (res.stderr or res.stdout).strip()
-        link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
-    if not linked:
+        link_errs: list[str] = []
+        for idx, lcmd in enumerate(attempts, 1):
+            res = subprocess.run(lcmd, capture_output=True, text=True, check=False)
+            if res.returncode == 0:
+                return
+            err_msg = (res.stderr or res.stdout).strip()
+            link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
         raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n" + "\n---\n".join(link_errs))
+
+    def _run_pack64_check() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
+             "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
+            capture_output=True, text=True, check=False,
+        )
+
+    _try_link([])
+    od_bin = ac.find_objdump(arch)
+    chk = _run_pack64_check()
+    if arch == "x86_64":
+        straddle_retries: list[tuple[list[str], list[str] | None]] = [
+            ([], list(reversed(all_objs))),
+            (["-Wl,-mllvm,-align-all-functions=6"], None),
+            (["-Wl,-mllvm,-align-all-functions=5"], None),
+            (["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"], None),
+        ]
+        for retry_fl, retry_objs in straddle_retries:
+            if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
+                break
+            _try_link(retry_fl, retry_objs)
+            chk = _run_pack64_check()
+    if chk.returncode != 0:
+        sys.stderr.write(chk.stdout)
+        sys.stderr.write(chk.stderr)
+        raise RuntimeError(f"check_pack64_vm.py --elf failed on {out_bin} ({arch})")
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 
     # Disassembly census of `runPackedLoop___redArg` from ThinLTO `out_bin`
-    od_bin = ac.find_objdump(arch)
     bin_rep = ac.census_files([out_bin], arch=arch, objdump_bin=od_bin)
     loop_fc = (
         bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")

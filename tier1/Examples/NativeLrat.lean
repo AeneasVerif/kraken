@@ -169,56 +169,58 @@ def nvRatDimacsLit : List UInt8 :=
    49, 32, 50, 32, 48, 10,
    49, 32, 45, 50, 32, 48, 10]
 
-/-- Accepting Binary LRAT proof (`'a'` RUP + `'d'` deletion) checked via `runExec`. -/
-theorem rup_del_unsat :
-    ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
-  rw [nvDimacsBytes_eq]
-  native_lrat_unsat 512 nvDimacsLit nvLratAcceptBytes
-
-/-- Genuine **non-RUP RAT** Binary LRAT proof (`nvRatCnf`, negative hints `-5`, `-6`) checked
-via `runExec`. -/
-theorem non_rup_rat_bytes_unsat :
-    ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
-  rw [nvRatDimacsBytes_eq]
-  change ∃ cnf, parseDimacs nvRatDimacsLit = some cnf ∧ cnf.Unsat
-  native_lrat_unsat 1024 nvRatDimacsLit nvRatAcceptBytes
-
-/-- `nvRatCnf.Unsat` derived from the live attested observation above (`<= std3 + obs`). -/
-theorem nvRatCnf_unsat_attested : nvRatCnf.Unsat := by
-  obtain ⟨cnf, hp, hu⟩ := non_rup_rat_bytes_unsat
-  have hparse : parseDimacs nvRatDimacsBytes = some nvRatCnf :=
-    parseDimacs_encodeDimacs nvRatCnf_valid
-  rw [hparse] at hp
-  exact Option.some.inj hp ▸ hu
-
-/-- Negative test: invalid RUP proof (`nvLratRejectBytes`) is rejected cleanly (`0` axiom). -/
-theorem invalid_rup_rejected : True := by
-  fail_if_success
-    have : ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
-      rw [nvDimacsBytes_eq]
-      native_lrat_unsat 512 nvDimacsLit nvLratRejectBytes
-  trivial
-
-/-- Negative test: incomplete RAT hints (`nvRatRejectOmitBytes`) rejected cleanly (`0` axiom). -/
-theorem omitted_rat_hint_rejected : True := by
-  fail_if_success
-    have : ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
-      rw [nvRatDimacsBytes_eq]
-      change ∃ cnf, parseDimacs nvRatDimacsLit = some cnf ∧ cnf.Unsat
-      native_lrat_unsat 1024 nvRatDimacsLit nvRatRejectOmitBytes
-  trivial
-
 end
 
-run_meta do
-  auditLratDemo
-    [``rup_del_unsat, ``non_rup_rat_bytes_unsat, ``nvRatCnf_unsat_attested]
-    [``invalid_rup_rejected, ``omitted_rat_hint_rejected]
+public section
+syntax "emit_native_lrat_demo" : command
+end
 
-#print axioms rup_del_unsat
-#print axioms non_rup_rat_bytes_unsat
-#print axioms nvRatCnf_unsat_attested
-#print axioms invalid_rup_rejected
-#print axioms omitted_rat_hint_rejected
+public meta section
+macro_rules
+  | `(emit_native_lrat_demo) => do
+    let t1 := Lean.mkIdent `rup_del_unsat
+    let t2 := Lean.mkIdent `non_rup_rat_bytes_unsat
+    let t3 := Lean.mkIdent `nvRatCnf_unsat_attested
+    let t4 := Lean.mkIdent `invalid_rup_rejected
+    let t5 := Lean.mkIdent `omitted_rat_hint_rejected
+    `(public section
+      public theorem $t1 :
+          ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
+        rw [nvDimacsBytes_eq]
+        native_lrat_unsat 512 nvDimacsLit nvLratAcceptBytes
+      public theorem $t2 :
+          ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
+        rw [nvRatDimacsBytes_eq]
+        change ∃ cnf, parseDimacs nvRatDimacsLit = some cnf ∧ cnf.Unsat
+        native_lrat_unsat 1024 nvRatDimacsLit nvRatAcceptBytes
+      public theorem $t3 : nvRatCnf.Unsat := by
+        obtain ⟨cnf, hp, hu⟩ := $t2
+        have hparse : parseDimacs nvRatDimacsBytes = some nvRatCnf :=
+          parseDimacs_encodeDimacs nvRatCnf_valid
+        rw [hparse] at hp
+        exact Option.some.inj hp ▸ hu
+      public theorem $t4 : True := by
+        fail_if_success
+          have : ∃ cnf, parseDimacs nvDimacsBytes = some cnf ∧ cnf.Unsat := by
+            rw [nvDimacsBytes_eq]
+            native_lrat_unsat 512 nvDimacsLit nvLratRejectBytes
+        trivial
+      public theorem $t5 : True := by
+        fail_if_success
+          have : ∃ cnf, parseDimacs nvRatDimacsBytes = some cnf ∧ cnf.Unsat := by
+            rw [nvRatDimacsBytes_eq]
+            change ∃ cnf, parseDimacs nvRatDimacsLit = some cnf ∧ cnf.Unsat
+            native_lrat_unsat 1024 nvRatDimacsLit nvRatRejectOmitBytes
+        trivial
+      end
+      run_meta auditLratDemo [``$t1, ``$t2, ``$t3] [``$t4, ``$t5]
+      #print axioms $t1
+      #print axioms $t2
+      #print axioms $t3
+      #print axioms $t4
+      #print axioms $t5)
+end
+
+emit_native_lrat_demo
 
 end LratDemo

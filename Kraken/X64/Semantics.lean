@@ -1099,6 +1099,12 @@ match i with
       next (s.setAvxReg dst
         (BitVec.packedBinOp 128
           (fun x y => ((y.extractLsb' 0 64) ++ (x.extractLsb' 0 64)).setWidth 128) a b)))
+  | .vunpckhpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      next (s.setAvxReg dst
+        (BitVec.packedBinOp 128
+          (fun x y => ((y.extractLsb' 64 64) ++ (x.extractLsb' 64 64)).setWidth 128) a b)))
   | .vinsertf128 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
       let a := s.zmms.get src1

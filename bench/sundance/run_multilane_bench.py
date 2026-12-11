@@ -340,9 +340,8 @@ def main (args : List String) : IO Unit := do
 def _build_chk_fi_lean_source(checker: str = "checkcore") -> str:
     """Lean source for verified FastInterp checker (`checkCoreExtMod`)."""
     _normalize_checker(checker)
-    preamble = """import LeanQbe.T.FastInterp.Compile
+    preamble = """import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Logic.FrameCalc
 
@@ -403,8 +402,8 @@ private theorem checkCoreSpec6At :
 
 private def checkCoreVerified6 {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
-  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
-    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse"""
+  Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc"""
     compile_mod = "checkCoreExtMod"
     verified_call = "checkCoreVerified6 hc"
     pre_err = "CheckCoreFiPre"

@@ -1094,15 +1094,15 @@ private theorem rot_cont_sound {P : Prog} {fn : FnInfo} {slice : Array Instr}
 
 /-! ## 4. Recognizer Unpacking & Main Soundness Theorems -/
 
-private theorem checkLeb128KernelAt_cases {fns : Array FnInfo} {fn : FnInfo}
+private theorem matchLeb128LoopAt_cases {fn : FnInfo}
     {slice : Array Instr} {liveIn : Array (Array Bool)} {hdr : Nat} {d : Leb128KernelDesc}
-    (hchk : checkLeb128KernelAt fns fn slice liveIn hdr = some d) :
-    d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
+    (hchk : matchLeb128LoopAt fn slice liveIn hdr = some d) :
+    d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
     ∃ loopDoneOff,
       (d.isRotated = false ∧ UnrotStruct fn.entry.toNat slice d loopDoneOff) ∨
       (d.isRotated = true ∧ RotStruct fn.entry.toNat slice d loopDoneOff) := by
   have unpackUnrot : matchLeb128UnrotAt fn slice liveIn hdr = some d →
-      d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
+      d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
       ∃ loopDoneOff, d.isRotated = false ∧ UnrotStruct fn.entry.toNat slice d loopDoneOff := by
     intro hm
     unfold matchLeb128UnrotAt at hm; dsimp only at hm
@@ -1208,11 +1208,11 @@ private theorem checkLeb128KernelAt_cases {fns : Array FnInfo} {fn : FnInfo}
         cases v with
         | none => exact Or.inl ⟨rfl, rfl⟩
         | some _ => exact Or.inr ⟨rfl, rfl⟩
-    exact ⟨rfl, hvp, donePc.toNat - fn.entry.toNat, rfl,
+    exact ⟨rfl, rfl, hvp, donePc.toNat - fn.entry.toNat, rfl,
       ⟨⟨ins0, h0, hend⟩, hcore, ⟨donePc, h6, hdle, rfl⟩, h7, h8, ⟨backPc, h9, hble, hbsub⟩,
         hovP, hdoneLt, hfailLt, hhdr9, htailOk⟩⟩
   have unpackRot : matchLeb128RotAt fn slice liveIn hdr = some d →
-      d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
+      d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
       ∃ loopDoneOff, d.isRotated = true ∧ RotStruct fn.entry.toNat slice d loopDoneOff := by
     intro hm
     unfold matchLeb128RotAt at hm; dsimp only at hm
@@ -1289,20 +1289,67 @@ private theorem checkLeb128KernelAt_cases {fns : Array FnInfo} {fn : FnInfo}
         cases v with
         | none => exact Or.inl ⟨rfl, rfl⟩
         | some _ => exact Or.inr ⟨rfl, rfl⟩
-    exact ⟨rfl, hvp, hdr + 6, rfl,
+    exact ⟨rfl, rfl, hvp, hdr + 6, rfl,
       ⟨hcore, ⟨contPc, h5, hcle, rfl⟩, rfl, hldLt, hc0, hc1', ⟨failPc0, hc2', hfle, hfsub⟩,
         ⟨ic3, hc3', hend⟩, ⟨backPc, hc4', hble, hbsub⟩, hcont4, htailOk⟩⟩
-  unfold checkLeb128KernelAt at hchk; dsimp only at hchk
-  split at hchk; · cases hchk
+  unfold matchLeb128LoopAt at hchk
   cases hu : matchLeb128UnrotAt fn slice liveIn hdr with
   | some d1 =>
     rw [hu] at hchk; injection hchk with he; subst he
-    obtain ⟨h1, h2, ld, h3, h4⟩ := unpackUnrot hu
-    exact ⟨h1, h2, ld, Or.inl ⟨h3, h4⟩⟩
+    obtain ⟨h0, h1, h2, ld, h3, h4⟩ := unpackUnrot hu
+    exact ⟨h0, h1, h2, ld, Or.inl ⟨h3, h4⟩⟩
   | none =>
     rw [hu] at hchk
-    obtain ⟨h1, h2, ld, h3, h4⟩ := unpackRot hchk
-    exact ⟨h1, h2, ld, Or.inr ⟨h3, h4⟩⟩
+    obtain ⟨h0, h1, h2, ld, h3, h4⟩ := unpackRot hchk
+    exact ⟨h0, h1, h2, ld, Or.inr ⟨h3, h4⟩⟩
+
+private theorem exec_leb128ZeroPrologue {P : Prog} {fn : FnInfo} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {hdr : Nat} {s1 s2 : Slot} {d0 : Leb128KernelDesc}
+    {pc : USize} {hi mem : ByteArray}
+    (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
+    (hslice : slice = extractSlice P.code fn)
+    (hns : fn.numSlots.toNat * 8 ≤ hi.size) (hhi : hi.size < USize.size)
+    (hmem : mem.size < USize.size) (hvp : LebValProps fn.numSlots.toNat liveIn d0)
+    (h0 : slice[hdr]? = some (.movI s1 0)) (h1 : slice[hdr + 1]? = some (.movI s2 0))
+    (hslots : (s1 = d0.sSh ∧ s2 = d0.sAcc) ∨ (s1 = d0.sAcc ∧ s2 = d0.sSh))
+    (hnext : hdr + 2 < slice.size) (hpc : pc.toNat = fn.entry.toNat + hdr) :
+    ∃ pc0 hi0, pc0.toNat = fn.entry.toNat + (hdr + 2) ∧
+      LebSteps P pc hi mem pc0 hi0 mem ∧ hi0.size = hi.size ∧
+      lGetSlotD hi0 d0.sAcc = 0 ∧ lGetSlotD hi0 d0.sSh = 0 ∧
+      (∀ s, s ≠ d0.sAcc → s ≠ d0.sSh → lGetSlotD hi0 s = lGetSlotD hi s) := by
+  have hszSl : slice.size = fn.codeLen.toNat := by rw [hslice, extractSlice_size]
+  have hpc1E : (pc + 1).toNat = fn.entry.toNat + (hdr + 1) := by
+    rw [lPc_add1_toNat hwf (by omega), hpc]; omega
+  have hpc2E : (pc + 1 + 1).toNat = fn.entry.toNat + (hdr + 2) := by
+    rw [lPc_add1_toNat hwf (by omega), hpc1E]; omega
+  obtain ⟨hpc0, hc0⟩ := lCode_at_pc hbound hslice h0 hpc
+  obtain ⟨hpc1, hc1⟩ := lCode_at_pc hbound hslice h1 hpc1E
+  have hs1Lt : s1.toNat < fn.numSlots.toNat := by
+    rcases hslots with ⟨rfl, _⟩ | ⟨rfl, _⟩; exact hvp.shLt; exact hvp.accLt
+  have hs2Lt : s2.toNat < fn.numSlots.toNat := by
+    rcases hslots with ⟨_, rfl⟩ | ⟨_, rfl⟩; exact hvp.accLt; exact hvp.shLt
+  have hOk1 := lSlotOk_of_lt hns hs1Lt
+  obtain ⟨hi1, hhi1Eq, hsz1, hg1⟩ := lSet_opaque (v := 0) hOk1 hhi
+  have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+  have hns1 : fn.numSlots.toNat * 8 ≤ hi1.size := hsz1.symm ▸ hns
+  have hs0 : LebSteps P pc hi mem (pc + 1) hi1 mem :=
+    .one hpc0 hmem hhi hc0 rfl hOk1 (by dsimp only [lVmStep0, VM.stepSafeAux]; rw [hhi1Eq])
+  have hOk2 := lSlotOk_of_lt hns1 hs2Lt
+  obtain ⟨hi2, hhi2Eq, hsz2', hg2⟩ := lSet_opaque (v := 0) hOk2 hhi1
+  have hsz2 : hi2.size = hi.size := hsz2'.trans hsz1
+  have hs1 : LebSteps P (pc + 1) hi1 mem (pc + 1 + 1) hi2 mem :=
+    .one hpc1 hmem hhi1 hc1 rfl hOk2 (by dsimp only [lVmStep0, VM.stepSafeAux]; rw [hhi2Eq])
+  refine ⟨pc + 1 + 1, hi2, hpc2E, .trans hs0 hs1, hsz2, ?_, ?_, ?_⟩
+  · rcases hslots with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [hg2, lIte_eq]
+    · rw [hg2, lIte_ne hvp.accSh, hg1, lIte_eq]
+  · rcases hslots with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [hg2, lIte_ne hvp.accSh.symm, hg1, lIte_eq]
+    · rw [hg2, lIte_eq]
+  · intro s hA hS
+    rcases hslots with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [hg2, lIte_ne hA, hg1, lIte_ne hS]
+    · rw [hg2, lIte_ne hS, hg1, lIte_ne hA]
 
 private theorem execLeb128KernelHi_unpack {ns : Nat} {liveIn : Array (Array Bool)}
     {d : Leb128KernelDesc} {hi mem hi' : ByteArray}
@@ -1312,7 +1359,8 @@ private theorem execLeb128KernelHi_unpack {ns : Nat} {liveIn : Array (Array Bool
     mem.size < USize.size ∧ hi'.size = hi.size ∧
     ∃ r0 r,
       scanLeb128U64 mem (lGetSlotD hi d.sPtr) (lGetSlotD hi d.sEnd)
-        (lGetSlotD hi d.sAcc) (lGetSlotD hi d.sSh) d.maxShift d.ptrCmpGe d.isRotated = some r0 ∧
+        (if d.zeroInit then 0 else lGetSlotD hi d.sAcc)
+        (if d.zeroInit then 0 else lGetSlotD hi d.sSh) d.maxShift d.ptrCmpGe d.isRotated = some r0 ∧
       r = (if d.signExt then applySleb128SignExt r0 else r0) ∧
       exit = r.exit ∧
       lGetSlotD hi' d.sPtr = r.ptr ∧
@@ -1335,32 +1383,29 @@ private theorem execLeb128KernelHi_unpack {ns : Nat} {liveIn : Array (Array Bool
   have hgetE := lGetSlotD_eq hEnd hhi
   have hgetA := lGetSlotD_eq hAcc hhi
   have hgetS := lGetSlotD_eq hSh hhi
+  let acc0 := if d.zeroInit then 0 else Frame.get hi d.sAcc hAcc hhi
+  let sh0 := if d.zeroInit then 0 else Frame.get hi d.sSh hSh hhi
   have hres : ∃ r0 r,
       scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
-        (Frame.get hi d.sAcc hAcc hhi) (Frame.get hi d.sSh hSh hhi)
-        d.maxShift d.ptrCmpGe d.isRotated = some r0 ∧
+        acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated = some r0 ∧
       r = (if d.signExt then applySleb128SignExt r0 else r0) ∧
       (if d.signExt then
         scanLeb128I64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
-          (Frame.get hi d.sAcc hAcc hhi) (Frame.get hi d.sSh hSh hhi)
-          d.maxShift d.ptrCmpGe d.isRotated
+          acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated
       else
         scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
-          (Frame.get hi d.sAcc hAcc hhi) (Frame.get hi d.sSh hSh hhi)
-          d.maxShift d.ptrCmpGe d.isRotated) = some r := by
+          acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated) = some r := by
     cases hse : d.signExt with
     | false =>
       simp only [hse, Bool.false_eq_true, ↓reduceIte] at hrun ⊢
       cases hs : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
-          (Frame.get hi d.sAcc hAcc hhi) (Frame.get hi d.sSh hSh hhi)
-          d.maxShift d.ptrCmpGe d.isRotated with
+          acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated with
       | none => rw [hs] at hrun; cases hrun
       | some r0 => exact ⟨r0, r0, rfl, rfl, rfl⟩
     | true =>
       simp only [hse, ↓reduceIte, scanLeb128I64] at hrun ⊢
       cases hs : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
-          (Frame.get hi d.sAcc hAcc hhi) (Frame.get hi d.sSh hSh hhi)
-          d.maxShift d.ptrCmpGe d.isRotated with
+          acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated with
       | none => rw [hs] at hrun; cases hrun
       | some r0 => exact ⟨r0, applySleb128SignExt r0, rfl, rfl, rfl⟩
   obtain ⟨r0, r, hs0, hrEq, hsAll⟩ := hres
@@ -1379,22 +1424,28 @@ private theorem execLeb128KernelHi_unpack {ns : Nat} {liveIn : Array (Array Bool
   · intro s h1 h2 h3
     rw [lGetSlotD_set_raw, lIte_ne h3, lGetSlotD_set_raw, lIte_ne h2, lGetSlotD_set_raw, lIte_ne h1]
 
-private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
+private theorem matchLeb128LoopAt_exec {P : Prog} {fn : FnInfo}
     {slice : Array Instr} {liveIn : Array (Array Bool)} {desc : Leb128KernelDesc}
-    {pc : USize} {hi mem hi' : ByteArray} {exit : Leb128Exit} {hhi : hi.size < USize.size}
+    {loopDoneOff : Nat} {pc : USize} {hi mem : ByteArray} {r0 : Leb128Result}
     (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
     (hslice : slice = extractSlice P.code fn)
-    (hchk : checkLeb128KernelAt P.fns fn slice liveIn desc.headerOff = some desc)
+    (hvp : LebValProps fn.numSlots.toNat liveIn desc)
+    (hcases : (desc.isRotated = false ∧ UnrotStruct fn.entry.toNat slice desc loopDoneOff) ∨
+      (desc.isRotated = true ∧ RotStruct fn.entry.toNat slice desc loopDoneOff))
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hns : fn.numSlots.toNat * 8 ≤ hi.size)
-    (hrun : execLeb128KernelHi desc hi mem hhi = some (exit, hi')) :
-    ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff exit ∧
-      LebSteps P pc hi mem pcEnd hiEnd mem ∧
-      FrameLiveAgree fn.numSlots (liveIn.getD (desc.exitOff exit) #[]) hiEnd hi' ∧
-      hiEnd.size = hi.size ∧ hi'.size = hi.size := by
-  obtain ⟨_, hvp, loopDoneOff, hcases⟩ := checkLeb128KernelAt_cases hchk
-  obtain ⟨hmem, hhi'Sz, r0, r, hscan0, hrEq, hexEq, hP', hA', hS', hO'⟩ :=
-    execLeb128KernelHi_unpack hvp hrun
+    (hns : fn.numSlots.toNat * 8 ≤ hi.size) (hhi : hi.size < USize.size)
+    (hmem : mem.size < USize.size)
+    (hscan0 : scanLeb128U64 mem (lGetSlotD hi desc.sPtr) (lGetSlotD hi desc.sEnd)
+      (lGetSlotD hi desc.sAcc) (lGetSlotD hi desc.sSh) desc.maxShift desc.ptrCmpGe
+      desc.isRotated = some r0) :
+    let r := if desc.signExt then applySleb128SignExt r0 else r0
+    ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff r.exit ∧
+      LebSteps P pc hi mem pcEnd hiEnd mem ∧ hiEnd.size = hi.size ∧
+      lGetSlotD hiEnd desc.sPtr = r.ptr ∧
+      lGetSlotD hiEnd desc.sAcc = r.acc ∧
+      lGetSlotD hiEnd desc.sSh = r.sh ∧
+      (∀ s, LebUntouched desc s → lGetSlotD hiEnd s = lGetSlotD hi s) := by
+  intro r
   -- Unpack loop execution to `(pcLoop, hiLoop)` at `loopDoneOff` or `failOff`
   have hloop :
       ∃ pcLoop hiLoop,
@@ -1529,7 +1580,7 @@ private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
           exact ⟨failPc0.toUSize, hi7, by dsimp only; rw [UInt32.toNat_toUSize]; omega,
             .trans hpre hsC2, hsz7, hP7, hA7, hS7, (fun h => by cases h), hU7⟩
   obtain ⟨pcLoop, hiLoop, hpcLoop, hsLoop, hszLoop, hPL, hAL, hSL, hBL, hUL⟩ := hloop
-  -- Finish optional SLEB128 tail and assemble FrameLiveAgree
+  -- Finish optional SLEB128 tail
   have htailOk : (desc.signExt = false ∧ desc.doneOff = loopDoneOff) ∨
       (desc.signExt = true ∧
         matchSleb128Tail? fn.entry.toNat slice loopDoneOff desc.sAcc desc.sSh desc.sByte
@@ -1537,54 +1588,21 @@ private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
     rcases hcases with ⟨_, hus⟩ | ⟨_, hrs⟩
     · exact hus.tailOk
     · exact hrs.tailOk
-  have mkAgree : ∀ (hiEnd : ByteArray) (ex : Leb128Exit),
-      hiEnd.size = hi.size →
-      lGetSlotD hiEnd desc.sPtr = r.ptr →
-      lGetSlotD hiEnd desc.sAcc = r.acc →
-      lGetSlotD hiEnd desc.sSh = r.sh →
-      (∀ s, LebUntouched desc s → lGetSlotD hiEnd s = lGetSlotD hi s) →
-      FrameLiveAgree fn.numSlots (liveIn.getD (desc.exitOff ex) #[]) hiEnd hi' := by
-    intro hiEnd ex hESz hPE hAE hSE hUE
-    have hrow : (liveIn.getD (desc.exitOff ex) #[]).size = fn.numSlots.toNat ∧
-        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sByte.toNat false = false ∧
-        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sLo.toNat false = false ∧
-        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sTmp.toNat false = false := by
-      cases ex with
-      | done => exact ⟨hvp.doneSz, hvp.doneDeadB, hvp.doneDeadL, hvp.doneDeadT⟩
-      | fail => exact ⟨hvp.failSz, hvp.failDeadB, hvp.failDeadL, hvp.failDeadT⟩
-    refine ⟨hrow.1, hESz.symm ▸ hns, hESz.symm ▸ hhi, hhi'Sz.symm ▸ hns, hhi'Sz.symm ▸ hhi,
-      fun s _ hlv ha hb hza hzb => ?_⟩
-    rw [← lGetSlotD_eq ha hza, ← lGetSlotD_eq hb hzb]
-    by_cases h1 : s = desc.sPtr; · subst h1; rw [hP', hPE]
-    by_cases h2 : s = desc.sAcc; · subst h2; rw [hA', hAE]
-    by_cases h3 : s = desc.sSh; · subst h3; rw [hS', hSE]
-    have h4 : s ≠ desc.sByte := fun h => by subst h; rw [hrow.2.1] at hlv; cases hlv
-    have h5 : s ≠ desc.sLo := fun h => by subst h; rw [hrow.2.2.1] at hlv; cases hlv
-    have h6 : s ≠ desc.sTmp := fun h => by subst h; rw [hrow.2.2.2] at hlv; cases hlv
-    rw [hO' s h1 h2 h3, hUE s ⟨h1, h2, h3, h4, h5, h6⟩]
   rcases htailOk with ⟨hseF, hdEq⟩ | ⟨hseT, htail⟩
-  · have hrEq' : r = r0 := by simpa [hseF] using hrEq
-    rw [hrEq'] at hexEq hP' hA' hS' mkAgree
-    subst exit
-    refine ⟨pcLoop, hiLoop, ?_, hsLoop, mkAgree hiLoop r0.exit hszLoop hPL hAL hSL hUL,
-      hszLoop, hhi'Sz⟩
+  · have hrEq' : r = r0 := by simp [r, hseF]
+    rw [hrEq']
+    refine ⟨pcLoop, hiLoop, ?_, hsLoop, hszLoop, hPL, hAL, hSL, hUL⟩
     cases hre : r0.exit <;>
       simp [Leb128KernelDesc.exitOff, hre, hdEq] at hpcLoop ⊢ <;> exact hpcLoop
-  · have hrEq' : r = applySleb128SignExt r0 := by simpa [hseT] using hrEq
-    rw [hrEq'] at hexEq hP' hA' hS' mkAgree
-    subst exit
+  · have hrEq' : r = applySleb128SignExt r0 := by simp [r, hseT]
+    rw [hrEq']
     cases hre : r0.exit with
     | fail =>
       have happF : applySleb128SignExt r0 = r0 := by
         unfold applySleb128SignExt withSlebExt
-        cases r0
-        simp only at hre
-        subst hre
-        rfl
-      simp only [happF, hre, Leb128KernelDesc.exitOff] at hpcLoop hP' hA' hS' ⊢
-      exact ⟨pcLoop, hiLoop, hpcLoop, hsLoop,
-        mkAgree hiLoop .fail hszLoop (by rw [happF]; exact hPL) (by rw [happF]; exact hAL)
-          (by rw [happF]; exact hSL) hUL, hszLoop, hhi'Sz⟩
+        cases r0; simp only at hre; subst hre; rfl
+      simp only [happF, hre, Leb128KernelDesc.exitOff] at hpcLoop ⊢
+      exact ⟨pcLoop, hiLoop, hpcLoop, hsLoop, hszLoop, hPL, hAL, hSL, hUL⟩
     | done =>
       simp only [hre] at hpcLoop
       have hhiL : hiLoop.size < USize.size := hszLoop ▸ hhi
@@ -1602,10 +1620,117 @@ private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
         split; · rfl
         split <;> rfl
       rw [happlyEq] at hPE hAE hSE
-      refine ⟨pcEnd, hiEnd, by rw [hexDone]; exact hpcE, .trans hsLoop hsTail,
-        mkAgree hiEnd (applySleb128SignExt r0).exit (hszE.trans hszLoop) hPE hAE hSE
-          (fun s hu => (hUE s hu).trans (hUL s hu)),
-        hszE.trans hszLoop, hhi'Sz⟩
+      exact ⟨pcEnd, hiEnd, by rw [hexDone]; exact hpcE, .trans hsLoop hsTail,
+        hszE.trans hszLoop, hPE, hAE, hSE, fun s hu => (hUE s hu).trans (hUL s hu)⟩
+
+private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
+    {slice : Array Instr} {liveIn : Array (Array Bool)} {desc : Leb128KernelDesc}
+    {pc : USize} {hi mem hi' : ByteArray} {exit : Leb128Exit} {hhi : hi.size < USize.size}
+    (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
+    (hslice : slice = extractSlice P.code fn)
+    (hchk : checkLeb128KernelAt P.fns fn slice liveIn desc.headerOff = some desc)
+    (hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
+    (hns : fn.numSlots.toNat * 8 ≤ hi.size)
+    (hrun : execLeb128KernelHi desc hi mem hhi = some (exit, hi')) :
+    ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff exit ∧
+      LebSteps P pc hi mem pcEnd hiEnd mem ∧
+      FrameLiveAgree fn.numSlots (liveIn.getD (desc.exitOff exit) #[]) hiEnd hi' ∧
+      hiEnd.size = hi.size ∧ hi'.size = hi.size := by
+  have mkAgree : ∀ (hvp : LebValProps fn.numSlots.toNat liveIn desc)
+      {r : Leb128Result} (hhi'Sz : hi'.size = hi.size)
+      (hP' : lGetSlotD hi' desc.sPtr = r.ptr)
+      (hA' : lGetSlotD hi' desc.sAcc = r.acc)
+      (hS' : lGetSlotD hi' desc.sSh = r.sh)
+      (hO' : ∀ s, s ≠ desc.sPtr → s ≠ desc.sAcc → s ≠ desc.sSh →
+        lGetSlotD hi' s = lGetSlotD hi s)
+      (hiEnd : ByteArray) (ex : Leb128Exit),
+      hiEnd.size = hi.size →
+      lGetSlotD hiEnd desc.sPtr = r.ptr →
+      lGetSlotD hiEnd desc.sAcc = r.acc →
+      lGetSlotD hiEnd desc.sSh = r.sh →
+      (∀ s, LebUntouched desc s → lGetSlotD hiEnd s = lGetSlotD hi s) →
+      FrameLiveAgree fn.numSlots (liveIn.getD (desc.exitOff ex) #[]) hiEnd hi' := by
+    intro hvp r hhi'Sz hP' hA' hS' hO' hiEnd ex hESz hPE hAE hSE hUE
+    have hrow : (liveIn.getD (desc.exitOff ex) #[]).size = fn.numSlots.toNat ∧
+        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sByte.toNat false = false ∧
+        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sLo.toNat false = false ∧
+        (liveIn.getD (desc.exitOff ex) #[]).getD desc.sTmp.toNat false = false := by
+      cases ex with
+      | done => exact ⟨hvp.doneSz, hvp.doneDeadB, hvp.doneDeadL, hvp.doneDeadT⟩
+      | fail => exact ⟨hvp.failSz, hvp.failDeadB, hvp.failDeadL, hvp.failDeadT⟩
+    refine ⟨hrow.1, hESz.symm ▸ hns, hESz.symm ▸ hhi, hhi'Sz.symm ▸ hns, hhi'Sz.symm ▸ hhi,
+      fun s _ hlv ha hb hza hzb => ?_⟩
+    rw [← lGetSlotD_eq ha hza, ← lGetSlotD_eq hb hzb]
+    by_cases h1 : s = desc.sPtr; · subst h1; rw [hP', hPE]
+    by_cases h2 : s = desc.sAcc; · subst h2; rw [hA', hAE]
+    by_cases h3 : s = desc.sSh; · subst h3; rw [hS', hSE]
+    have h4 : s ≠ desc.sByte := fun h => by subst h; rw [hrow.2.1] at hlv; cases hlv
+    have h5 : s ≠ desc.sLo := fun h => by subst h; rw [hrow.2.2.1] at hlv; cases hlv
+    have h6 : s ≠ desc.sTmp := fun h => by subst h; rw [hrow.2.2.2] at hlv; cases hlv
+    rw [hO' s h1 h2 h3, hUE s ⟨h1, h2, h3, h4, h5, h6⟩]
+  generalize hhdr : desc.headerOff = hdr at hchk hpc
+  unfold checkLeb128KernelAt at hchk; dsimp only at hchk
+  split at hchk; · cases hchk
+  cases hz : matchLeb128ZeroInitAt fn slice liveIn hdr with
+  | some dZ =>
+    rw [hz] at hchk; injection hchk with hdEq; subst hdEq
+    unfold matchLeb128ZeroInitAt at hz
+    split at hz; rotate_left; · cases hz
+    rename_i s1 s2 h0 h1
+    cases hloop : matchLeb128LoopAt fn slice liveIn (hdr + 2) with
+    | none => simp [hloop] at hz
+    | some d0 =>
+      simp only [hloop] at hz
+      split at hz; rotate_left; · cases hz
+      rename_i hcond
+      injection hz with hdEq; subst hdEq
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
+      obtain ⟨_, hd0Hdr, hvp0, loopDoneOff, hcases0⟩ := matchLeb128LoopAt_cases hloop
+      have hvpZ : LebValProps fn.numSlots.toNat liveIn
+          { d0 with zeroInit := true, headerOff := hdr } := by
+        cases d0; cases hvp0; constructor <;> assumption
+      obtain ⟨hmem, hhi'Sz, r0, r, hscan0, hrEq, hexEq, hP', hA', hS', hO'⟩ :=
+        execLeb128KernelHi_unpack hvpZ hrun
+      dsimp only at hscan0 hrEq hexEq hP' hA' hS' hO'
+      simp only [↓reduceIte] at hscan0
+      have hhdr2Lt : hdr + 2 < slice.size := by
+        rcases hcases0 with ⟨_, hus⟩ | ⟨_, hrs⟩
+        · have := hus.hdrEndLt; omega
+        · have := hrs.loopDoneLt; have := hrs.loopDoneEq; omega
+      obtain ⟨pc0, hi0, hpc0, hsPro, hsz0, hA0, hS0, hO0⟩ :=
+        exec_leb128ZeroPrologue hwf hbound hslice hns hhi hmem hvp0 h0 h1 hcond.1 hhdr2Lt hpc
+      have hhi0 : hi0.size < USize.size := hsz0 ▸ hhi
+      have hns0 : fn.numSlots.toNat * 8 ≤ hi0.size := hsz0.symm ▸ hns
+      have hscan0' : scanLeb128U64 mem (lGetSlotD hi0 d0.sPtr) (lGetSlotD hi0 d0.sEnd)
+          (lGetSlotD hi0 d0.sAcc) (lGetSlotD hi0 d0.sSh) d0.maxShift d0.ptrCmpGe d0.isRotated =
+          some r0 := by
+        rw [hO0 d0.sPtr hvp0.ptrAcc hvp0.ptrSh, hO0 d0.sEnd hvp0.endAcc hvp0.endSh, hA0, hS0]
+        exact hscan0
+      obtain ⟨pcEnd, hiEnd, hpcEnd, hsBody, hszE, hPE, hAE, hSE, hUE⟩ :=
+        matchLeb128LoopAt_exec hwf hbound hslice hvp0 hcases0 (hd0Hdr ▸ hpc0) hns0 hhi0 hmem
+          hscan0'
+      rw [← hrEq] at hpcEnd hPE hAE hSE
+      subst exit
+      refine ⟨pcEnd, hiEnd, hpcEnd, .trans hsPro hsBody,
+        mkAgree hvpZ hhi'Sz hP' hA' hS' hO' hiEnd r.exit (hszE.trans hsz0) hPE hAE hSE
+          (fun s hu => (hUE s hu).trans (hO0 s hu.2.1 hu.2.2.1)),
+        hszE.trans hsz0, hhi'Sz⟩
+  | none =>
+    rw [hz] at hchk; dsimp only at hchk
+    by_cases hdup : (decide (2 ≤ hdr) &&
+        (matchLeb128ZeroInitAt fn slice liveIn (hdr - 2)).isSome) = true
+    · simp only [hdup, ↓reduceIte] at hchk; cases hchk
+    simp only [hdup, Bool.false_eq_true, ↓reduceIte] at hchk
+    obtain ⟨hziF, _, hvp, loopDoneOff, hcases⟩ := matchLeb128LoopAt_cases hchk
+    obtain ⟨hmem, hhi'Sz, r0, r, hscan0, hrEq, hexEq, hP', hA', hS', hO'⟩ :=
+      execLeb128KernelHi_unpack hvp hrun
+    simp only [hziF, Bool.false_eq_true, ↓reduceIte] at hscan0
+    obtain ⟨pcEnd, hiEnd, hpcEnd, hsBody, hszE, hPE, hAE, hSE, hUE⟩ :=
+      matchLeb128LoopAt_exec hwf hbound hslice hvp hcases (hhdr ▸ hpc) hns hhi hmem hscan0
+    rw [← hrEq] at hpcEnd hPE hAE hSE
+    subst exit
+    exact ⟨pcEnd, hiEnd, hpcEnd, hsBody,
+      mkAgree hvp hhi'Sz hP' hA' hS' hO' hiEnd r.exit hszE hPE hAE hSE hUE, hszE, hhi'Sz⟩
 
 /-- Main Wave-2 soundness theorem for `Leb128Kernel` directly against `BankCfg` /
 `PackedStepRel`. -/
@@ -1706,8 +1831,8 @@ public theorem execLeb128KernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : 
     ∃ f', execLeb128KernelFrame desc af mem = some (exit, f') ∧
       hi'.size = hi.size ∧ FrameLiveRel ns exitRow f' hi' := by
   obtain ⟨hPtr, hEnd, hAcc, hSh, hPA, hPS, hAS⟩ := hok
-  simp only [leb128DescSlotsLive, Bool.and_eq_true] at hlive
-  obtain ⟨⟨⟨hlP, hlE⟩, hlA⟩, hlS⟩ := hlive
+  simp only [leb128DescSlotsLive, Bool.and_eq_true, Bool.or_eq_true] at hlive
+  obtain ⟨⟨hlP, hlE⟩, hlAZ⟩ := hlive
   have hslotEq : ∀ (s : Slot), s.toNat < ns.toNat → hdrRow.getD s.toNat false = true →
       lGetSlotD hi s = AVM.frameGet af s := fun s hs hlv => by
     have hokS := hrel.slotOk hs; rw [lGetSlotD_eq hokS hhi]; exact hrel.get hs hlv hokS hhi
@@ -1727,17 +1852,31 @@ public theorem execLeb128KernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : 
     (lGetSlotD_eq hOkP hhi).symm.trans (hslotEq desc.sPtr hPtr hlP)
   have hEqE : Frame.get hi desc.sEnd hOkE hhi = AVM.frameGet af desc.sEnd :=
     (lGetSlotD_eq hOkE hhi).symm.trans (hslotEq desc.sEnd hEnd hlE)
-  have hEqA : Frame.get hi desc.sAcc hOkA hhi = AVM.frameGet af desc.sAcc :=
-    (lGetSlotD_eq hOkA hhi).symm.trans (hslotEq desc.sAcc hAcc hlA)
-  have hEqS : Frame.get hi desc.sSh hOkS hhi = AVM.frameGet af desc.sSh :=
-    (lGetSlotD_eq hOkS hhi).symm.trans (hslotEq desc.sSh hSh hlS)
+  have hEqA : (if desc.zeroInit then 0 else Frame.get hi desc.sAcc hOkA hhi) =
+      (if desc.zeroInit then 0 else AVM.frameGet af desc.sAcc) := by
+    cases hzi : desc.zeroInit
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rcases hlAZ with h | ⟨hlA, _⟩
+      · cases hzi.symm.trans h
+      · exact (lGetSlotD_eq hOkA hhi).symm.trans (hslotEq desc.sAcc hAcc hlA)
+    · rfl
+  have hEqS : (if desc.zeroInit then 0 else Frame.get hi desc.sSh hOkS hhi) =
+      (if desc.zeroInit then 0 else AVM.frameGet af desc.sSh) := by
+    cases hzi : desc.zeroInit
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rcases hlAZ with h | ⟨_, hlS⟩
+      · cases hzi.symm.trans h
+      · exact (lGetSlotD_eq hOkS hhi).symm.trans (hslotEq desc.sSh hSh hlS)
+    · rfl
   cases hres : (if desc.signExt then
       scanLeb128I64 mem (Frame.get hi desc.sPtr hOkP hhi) (Frame.get hi desc.sEnd hOkE hhi)
-        (Frame.get hi desc.sAcc hOkA hhi) (Frame.get hi desc.sSh hOkS hhi)
+        (if desc.zeroInit then 0 else Frame.get hi desc.sAcc hOkA hhi)
+        (if desc.zeroInit then 0 else Frame.get hi desc.sSh hOkS hhi)
         desc.maxShift desc.ptrCmpGe desc.isRotated
     else
       scanLeb128U64 mem (Frame.get hi desc.sPtr hOkP hhi) (Frame.get hi desc.sEnd hOkE hhi)
-        (Frame.get hi desc.sAcc hOkA hhi) (Frame.get hi desc.sSh hOkS hhi)
+        (if desc.zeroInit then 0 else Frame.get hi desc.sAcc hOkA hhi)
+        (if desc.zeroInit then 0 else Frame.get hi desc.sSh hOkS hhi)
         desc.maxShift desc.ptrCmpGe desc.isRotated) with
   | none => rw [hres] at hrun; cases hrun
   | some r =>

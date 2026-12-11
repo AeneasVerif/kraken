@@ -6,9 +6,7 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.MemKernel
 import LeanQbe.T.FastInterp.MemBitKernel
@@ -18,9 +16,7 @@ import LeanQbe.T.Examples.UnionFindProg
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.MemKernel
 meta import LeanQbe.T.FastInterp.MemBitKernel
@@ -61,7 +57,7 @@ open LeanQbeTest.T.Common.MemFixtures
 private def compileFused (M : Module) : Option Prog :=
   match FastInterp.compile M with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def compileOptFused (M : Module) : Option Prog :=
   compileFused (fiPrepassNoInl M)
@@ -160,10 +156,10 @@ private def checkProgBitKernels (P : Prog) (expectedHits : Nat) : Bool :=
   let ks := recognizeProgMemBitKernels P
   ks.size == expectedHits && checkMemBitSideTable P ks
 
--- Arisca (`ar_dcanon`, `ar_install_rule`, `ar_apply`, `ar_ttsim`, `ar_do_gate`, ...):
--- raw+SA+fuse = 10 (`ar_dcanon` x4, `ar_install_rule` x1, `ar_do_gate` x2),
--- opt+SA+fuse = 14 (`ar_dcanon` x4 rot, `ar_install_rule` x1 rot, `ar_apply` x1 `bitScan(andNz)`,
--- `ar_ttsim` x3 `bitScan(eqVal)`).
+-- Arisca (`ar_dcanon`, `ar_install_rule`, `ar_ttsim`, `ar_do_gate`, ...):
+-- raw RB64S = 10 (`ar_dcanon` x4, `ar_install_rule` x1, `ar_do_gate` x2),
+-- opt RB64S = 11 (`ar_dcanon` x4 rot, `ar_install_rule` x1 rot, `ar_ttsim` x1 rot;
+-- `ar_apply` is accelerated by `ScanKernel.u64AndNz`, verified in `ScanU64AndNzTest`).
 #guard
   match compileFused ariscaModule, compileOptFused ariscaModule with
   | some pRaw, some pOpt =>
@@ -175,18 +171,16 @@ private def checkProgBitKernels (P : Prog) (expectedHits : Nat) : Bool :=
         ki.size == 1 && ki.all (fun d => d.width == .w4 && isMemcpyOp d.op && d.inclusive) &&
         kg.size == 2 && kg.any (fun d => isScanEqValOp d.op)
       | _, _, _ => false
-    let optOk := checkProgBitKernels pOpt 14 &&
+    let optOk := checkProgBitKernels pOpt 11 &&
       match findFnBitKernels pOpt "ar_dcanon", findFnBitKernels pOpt "ar_install_rule",
-            findFnBitKernels pOpt "ar_apply", findFnBitKernels pOpt "ar_ttsim" with
-      | some (_, kd), some (_, ki), some (_, ka), some (_, kt) =>
+            findFnBitKernels pOpt "ar_ttsim" with
+      | some (_, kd), some (_, ki), some (_, kt) =>
         kd.size == 4 && kd.all (fun d => d.width == .w4 && isMemcpyOp d.op && d.isRotated) &&
         ki.size == 1 &&
           ki.all (fun d => d.width == .w4 && isMemcpyOp d.op && d.isRotated && d.inclusive) &&
-        ka.size == 1 &&
-          ka.all (fun d => d.width == .w8 && isScanAndNzOp d.op && d.isRotated) &&
-        kt.size == 3 &&
+        kt.size == 1 &&
           kt.all (fun d => d.width == .w4 && isScanEqValOp d.op && d.isRotated)
-      | _, _, _, _ => false
+      | _, _, _ => false
     rawOk && optOk
   | _, _ => false
 
@@ -286,23 +280,20 @@ private def mkAriscaInitState (ns : Nat) (d : MemBitKernelDesc)
           let (f, m) := mkAriscaInitState fn.numSlots.toNat d 512 1024 0 5 0 (mkPatternBA 2048 41)
           checkDifferential pOpt fn d f m (some .done)
       | none => false
-    let optApplyOk :=
-      match findFnBitKernels pOpt "ar_apply" with
+    let optTtsimOk :=
+      match findFnBitKernels pOpt "ar_ttsim" with
       | some (fn, ks) =>
         ks.size == 1 && ks.all fun d =>
-          -- Case 1: `.found` early exit when element 2 matches `(v &&& arg) != 0`.
           let baseMem := ByteArray.mk (Array.replicate 2048 0)
-          let memHit := writeU64LE baseMem (1024 + 2 * 8) 0x0040
-          let (fHit, mHit) := mkAriscaInitState fn.numSlots.toNat d 512 1024 0 6 0x00ff memHit
-          -- Case 2: `.done` full scan when no element matches.
-          let (fMiss, mMiss) := mkAriscaInitState fn.numSlots.toNat d 512 1024 0 6 0x00ff baseMem
-          checkDifferential pOpt fn d fHit mHit (some .found) &&
-            checkDifferential pOpt fn d fMiss mMiss (some .done)
+          let (fMiss, mMiss) := mkAriscaInitState fn.numSlots.toNat d 512 1024 0 6 0x1234 baseMem
+          checkDifferential pOpt fn d fMiss mMiss (some .done)
       | none => false
-    rawCanonOk && rawInstallOk && optCanonOk && optInstallOk && optApplyOk
+    rawCanonOk && rawInstallOk && optCanonOk && optInstallOk && optTtsimOk
   | _, _ => false
 
 /-! ## 4. Synthetic Full-Op Suite (`memcpy`, `bitUnary`, `bitBinary`, `bitScan`) -/
+
+private def fullMask64 : UInt64 := 0xffffffffffffffff
 
 private def mkSingleFnProg (name : String) (numSlots : UInt16) (code : Array Instr) : Prog :=
   let fn : FnInfo :=

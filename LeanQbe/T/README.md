@@ -103,7 +103,7 @@ emission (`toElf64InputRo`/`assembleDirectivesToElf64Ro`), and C0/LeanLCNF `.rod
 [`StackAllocContTest`](../../LeanQbeTest/T/StackAllocContTest.lean)), C0/C++0 `.memOnly` local
 struct/array/RAII lowering (`SA-2`, [`Frontend/C0/CompileSound.lean`](Frontend/C0/CompileSound.lean)),
 and `Pack64VM` `stackAddr` opcode `132` + `CallBank.sp` (`SA-3`,
-[`FastInterp/CompileStackSound.lean`](FastInterp/CompileStackSound.lean)).
+[`FastInterp/CallBankLemmas.lean`](FastInterp/CallBankLemmas.lean)).
 **Hybrid Inlining (`INL-2`, `c2a2d7d0d`)** threads per-call-site `InlineHint` (`.auto`|`.inline`|
 `.noinline`|`.alwaysInline`) and callee `FnInlineAttr` across PHOAS/`TFlat`/legalization/passes/codecs
 with the 3-level precedence lattice `InlineHint > FnInlineAttr > InlineTargetProfile`

@@ -1064,6 +1064,49 @@ void test_regularization_path_bytes() {
   }
 }
 
+void test_group_lasso_large_n_dual_cert() {
+  /* Regression for L06_group (large n=500, pure Group LASSO, tol=1e-10):
+   * verifies full-p dual feasibility + interval-safe nudge in both solve & PROPOSAL_ONLY. */
+  TestProb gp;
+  gp.init_basic(500, 1000, 3501ULL, 0.35);
+  for (u64 i = 0ULL; i < gp.n; ++i) { gp.y[i] *= 0.5; }
+  f64 lmax = gp.max_xty();
+  gp.n_groups = 200ULL;
+  gp.group_ptr.resize(201ULL);
+  for (u64 g = 0ULL; g <= 200ULL; ++g) { gp.group_ptr[g] = (u32)(g * 5ULL); }
+  gp.group_kind.assign(200ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(200ULL, 0.30 * lmax);
+  gp.lam_pos.assign(gp.p, 0.0);
+  gp.lam_neg.assign(gp.p, 0.0);
+
+  SolveOut out = run_solve(gp, 1e-10, 2000ULL, 5u, true);
+  EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10 && out.iters <= 400ULL,
+         "large-n Group LASSO certified cleanly in <= 400 iters");
+  f64 gap = 0.0;
+  u64 err = 0ULL;
+  EXPECT(run_check_bytes(gp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+         "large-n Group LASSO explicit dual independently certified");
+
+  /* PROPOSAL_ONLY must also output a strictly dual-feasible theta (0-cycle Stage-2) */
+  std::vector<u8> pbuf = gp.pack_bytes();
+  std::vector<u8> abuf(24ULL, 0u);
+  bwen_wr_f64(abuf.data(), 0ULL, 1e-10);
+  bwen_wr_u64(abuf.data(), 8ULL, 2000ULL);
+  bwen_wr_u64(abuf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  u64 wlen = bwen_solver_work_bytes(gp.n, gp.p, gp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 rc = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                      abuf.data(), abuf.size(),
+                                      work.data(), work.size());
+  EXPECT(rc == 1ULL, "large-n Group LASSO PROPOSAL_ONLY succeeded");
+  std::vector<f64> pbeta(gp.p);
+  std::vector<f64> ptheta(gp.n);
+  std::memcpy(pbeta.data(), work.data() + BWEN_OUT_HDR_BYTES, gp.p * 8ULL);
+  std::memcpy(ptheta.data(), work.data() + BWEN_OUT_HDR_BYTES + gp.p * 8ULL, gp.n * 8ULL);
+  EXPECT(run_check_bytes(gp, pbeta, &ptheta, 1e-10, &gap, &err) == 1ULL && gap <= 1e-10,
+         "large-n Group LASSO PROPOSAL_ONLY theta passes 0-cycle check");
+}
+
 }  // namespace
 
 int main() {
@@ -1085,6 +1128,7 @@ int main() {
   RUN_TEST(test_persistent_gram_and_cov_aa);
   RUN_TEST(test_lazy_group_gram_sgl);
   RUN_TEST(test_regularization_path_bytes);
+  RUN_TEST(test_group_lasso_large_n_dual_cert);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

@@ -772,7 +772,7 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
     exact rm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'
   | vpand _ _ src | vpxor _ _ src | vpcmpeqd _ _ src
   | vaddpd _ _ src | vsubpd _ _ src | vmulpd _ _ src | vfmadd231pd _ _ src
-  | vunpcklpd _ _ src | vpandq _ _ src | vpxorq _ _ src =>
+  | vunpcklpd _ _ src | vunpckhpd _ _ src | vpandq _ _ src | vpxorq _ _ src =>
     dsimp only [x64AvxOpPure] at hp
     dsimp only [AvxOperation.interp] at h1 h2 ⊢
     exact avxRm_zip hp h1 h2 fun v s1 h1' h2' => hn _ h1' h2'

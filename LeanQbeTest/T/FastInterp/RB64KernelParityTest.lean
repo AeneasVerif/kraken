@@ -6,7 +6,6 @@ module
 
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.RB64.KernelParityLemmas
-import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.Pack64
@@ -36,7 +35,6 @@ import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.RB64
-meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Pack64
@@ -150,13 +148,6 @@ private meta def countOpcode (pp : PackedProg) (op : UInt8) : Nat := Id.run do
     if pp.words.get! (i * 8) == op then c := c + 1
   return c
 
-private meta def compileLegacyPack (M : Module) : Option (FastInterp.Prog × PackedProg) :=
-  match FastInterp.compilePar M with
-  | .error _ => none
-  | .ok P0 =>
-    let P := FastInterp.fusePar (FastInterp.slotAllocPar P0)
-    some (P, FastInterp.packProg P)
-
 private meta def compileRB64Pack (M : Module) : Option (FastInterp.Prog × PackedProg) :=
   match QbeToRB64.compileModulePar M with
   | .error _ => none
@@ -167,27 +158,20 @@ private meta def compileRB64Pack (M : Module) : Option (FastInterp.Prog × Packe
 
 private meta def suiteParityOk (M : Module) (expOp130 expF64 expAddMul : Nat) :
     Bool :=
-  match compileLegacyPack M, compileRB64Pack M with
-  | some (pFi, ppFi), some (pRb, ppRb) =>
-    let subsFi := countSubops ppFi.stdKernels
+  match compileRB64Pack M with
+  | some (pRb, ppRb) =>
     let subsRb := countSubops ppRb.stdKernels
-    let op128Fi := countOpcode ppFi 128
     let op128Rb := countOpcode ppRb 128
-    let op129Fi := countOpcode ppFi 129
     let op129Rb := countOpcode ppRb 129
-    let op130Fi := countOpcode ppFi 130
     let op130Rb := countOpcode ppRb 130
-    FastInterp.checkPacked pFi ppFi &&
     FastInterp.checkPacked pRb ppRb && FastInterp.verifySuperDead pRb ppRb &&
-    op128Fi == 0 && op128Rb == 0 &&
-    op129Fi == 0 && op129Rb == 0 &&
-    op130Rb == op130Fi && op130Rb >= expOp130 &&
-    subsRb == subsFi &&
+    op128Rb == 0 &&
+    op129Rb == 0 &&
+    op130Rb >= expOp130 &&
     subsRb.getD 5 0 == 0 &&
     subsRb.getD 8 0 == expF64 &&
-    subsRb.getD 9 0 == expAddMul &&
-    ppRb.cold.size ≤ ppFi.cold.size
-  | _, _ => false
+    subsRb.getD 9 0 == expAddMul
+  | none => false
 
 private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : List UInt64) :
     Option (List UInt64) :=
@@ -285,9 +269,9 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   suiteParityOk lratMod 24 0 0 &&
   suiteParityOk ariscaMod 40 0 0
 
--- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 357/357 op 130!
+-- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 358/358 op 130!
 #guard
-  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 357 2 0
+  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 358 2 0
 
 -- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 344 & 354 op 130!
 #guard
@@ -306,7 +290,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let cecMod : Module :=
     let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
     fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
-  suiteParityOk bvMod 344 2 0 &&
-  suiteParityOk cecMod 354 2 0
+  suiteParityOk bvMod 345 2 0 &&
+  suiteParityOk cecMod 355 2 0
 
 end LeanQbeTest.T.FastInterp.RB64KernelParityTest

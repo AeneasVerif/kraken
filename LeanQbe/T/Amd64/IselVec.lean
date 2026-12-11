@@ -155,7 +155,7 @@ VEX `vmovups` at `.w256`, `vmovdqu32` at `.w512`). -/
 def x64VmovIns (w : SlotWidth) (vd vs : RegMm) : List Instr :=
   match w with
   | .w64 => [x64Avx128I (.vmovq (.xmm vd) (.xmm vs))]
-  | .w128 => [x64Avx128I (.movups (.avx (.xmm vd)) (.avx (.xmm vs)))]
+  | .w128 => [x64Avx128I (.vmovups (.avx (.xmm vd)) (.avx (.xmm vs)))]
   | .w256 => [x64AvxI .w256 (.vmovups (.avx (.ymm vd)) (.avx (.ymm vs)))]
   | .w512 => [x64AvxI .w512 (.vmovdqu32 (.avx (.zmm vd)) (.avx (.zmm vs)))]
 
@@ -276,8 +276,8 @@ def x64VmemI (isLoad : Bool) (w : SlotWidth) (v : RegMm) (addr : AddrExpr) : Ins
     if isLoad then x64Avx128I (.vmovIn .W64 (.xmm v) (.mem addr))
     else x64Avx128I (.vmovOut .W64 (.mem addr) (.xmm v))
   | .w128 =>
-    if isLoad then x64Avx128I (.movups (.avx (.xmm v)) (.mem addr))
-    else x64Avx128I (.movups (.mem addr) (.avx (.xmm v)))
+    if isLoad then x64Avx128I (.vmovups (.avx (.xmm v)) (.mem addr))
+    else x64Avx128I (.vmovups (.mem addr) (.avx (.xmm v)))
   | .w256 =>
     if isLoad then x64AvxI .w256 (.vmovups (.avx (.ymm v)) (.mem addr))
     else x64AvxI .w256 (.vmovups (.mem addr) (.avx (.ymm v)))
@@ -631,7 +631,7 @@ def x64EmitUnpairFallbackIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [
     else if h : a = b ∧ x64IsBridgeSubVec a ∧ a.size = 64 then
       match pa with
       | .vec vs =>
-        some ([ x64Avx128I (.pshufd (.avx (.xmm .mm14)) (.avx (.xmm vs)) (.int64 0x4e))
+        some ([ x64Avx128I (.vunpckhpd (.xmm .mm14) (.xmm vs) (.avx (.xmm vs)))
               , x64Avx128I (.vmovq (.xmm v0) (.xmm vs))
               , x64Avx128I (.vmovq (.xmm v1) (.xmm .mm14))
               ], maskNone)
@@ -652,7 +652,7 @@ def x64EmitUnpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a 
     if v0 == v1 then none
     else match pa with
       | .vec vs =>
-        some ([ x64Avx128I (.pshufd (.avx (.xmm .mm14)) (.avx (.xmm vs)) (.int64 0x4e))
+        some ([ x64Avx128I (.vunpckhpd (.xmm .mm14) (.xmm vs) (.avx (.xmm vs)))
               , x64Avx128I (.vmovq (.xmm v0) (.xmm vs))
               , x64Avx128I (.vmovq (.xmm v1) (.xmm .mm14))
               ], maskNone)
@@ -803,6 +803,39 @@ def x64EmitV4F64FmaIns (vd : RegMm) (pa pb pc : PArg Reg64 RegMm CondCode (Ty.ve
     let (sb, rb) := if rb0 == vd then ([vmov256 .mm15 vd], .mm15) else ([], rb0)
     some (la ++ lb ++ sa ++ sb ++ lc ++ [fma vd ra rb], maskNone)
   | _ => none
+
+/-- Emit memory-operand FMA (`vfmadd231sd` for `f64`, `vfmadd231pd` for `v4f64`) with
+`b` loaded directly from `addrB` (`vd := pa * load(addrB) + pc`). -/
+def x64EmitFmaMemIns (t : Ty) (vd : RegMm) (pa : PArg Reg64 RegMm CondCode t)
+    (addrB : AddrArg Reg64) (pc : PArg Reg64 RegMm CondCode t) :
+    Option (List Instr × FlagMask) :=
+  if !x64AddrValid addrB then none
+  else
+    let (pre, memAddr) := x64AddrPrepIns addrB
+    match t, pa, pc with
+    | .float .d, .vec ra, .vec vc =>
+      if vc == vd then
+        some (pre ++ [x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm ra) (.mem memAddr))], maskNone)
+      else
+        let (sa, ra') :=
+          if ra == vd then ([x64Avx128I (.vmovq (.xmm .mm14) (.xmm vd))], .mm14) else ([], ra)
+        some (sa ++ [x64Avx128I (.vmovq (.xmm vd) (.xmm vc))] ++ pre ++
+          [x64Avx128I (.vfmadd231sd (.xmm vd) (.xmm ra') (.mem memAddr))], maskNone)
+    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)), .vec ra, .vec vc =>
+      let vmov256 (d s : RegMm) := x64AvxI .w256 (.vmovups (.avx (.ymm d)) (.avx (.ymm s)))
+      if vc == vd then
+        some (pre ++ [x64AvxI .w256 (.vfmadd231pd (.ymm vd) (.ymm ra) (.mem memAddr))], maskNone)
+      else
+        let (sa, ra') := if ra == vd then ([vmov256 .mm14 vd], .mm14) else ([], ra)
+        some (sa ++ [vmov256 vd vc] ++ pre ++
+          [x64AvxI .w256 (.vfmadd231pd (.ymm vd) (.ymm ra') (.mem memAddr))], maskNone)
+    | _, _, _ => none
+
+/-- Emit memory-operand FMA (`vfmadd231sd` / `vfmadd231pd`), returning directives + flag mask. -/
+def x64EmitFmaMem (t : Ty) (vd : RegMm) (pa : PArg Reg64 RegMm CondCode t)
+    (addrB : AddrArg Reg64) (pc : PArg Reg64 RegMm CondCode t) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (x64EmitFmaMemIns t vd pa addrB pc)
 
 /-- Emit VEX256 `v4f64` sign-bit manipulation purely in YMM (`vpcmpeqd` + `vpsrlq`/`vpsllq` +
 `vpand`/`vpxor`), with zero GPR roundtrips and zero flag clobbers. -/
@@ -1292,5 +1325,6 @@ def x64Vop {sig rs : List Ty} (code : OpCode sig rs)
   vload := x64Vload
   vstore := x64Vstore
   supportsVecOp := x64SupportsVecOp
+  vffmaMem? := some x64EmitFmaMem
 
 end LeanQbe.T.Amd64

@@ -143,10 +143,10 @@ example (α : Type) (a b : α) (f : α → α) (h : f a = b) : a = b := by sunda
 -- `LRMD` + `UFT1` (`mixUflia` lowered `usort` `u!{z}` + `propInd` `True`/`False` predicate)
 /--
 counterexample:
-  a := u!-1
+  a := u!0
   x := 0
-  b := u!0
-  P := [u!-1 ↦ True, u!0 ↦ False]
+  b := u!1
+  P := [u!0 ↦ True, u!1 ↦ False]
 -/
 #guard_msgs (substring := true) in
 example (α : Type) (a b : α) (x : Int) (P : α → Prop) (h₁ : P a) (h₂ : x ≤ 0) : P b := by
