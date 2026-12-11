@@ -637,7 +637,6 @@ extern lean_object *fi_p64_decode_prog(lean_object *blob);
 extern lean_object *lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
     lean_object *pp, size_t pc, lean_object *hi, lean_object *mem,
     lean_object *stk, uint16_t ret_count);
-extern void p64_v6_prewarm(lean_object *pp) __attribute__((weak));
 
 typedef struct {
   lean_object *pp;       /* Persistent PackedProg */
@@ -745,11 +744,6 @@ static void load_p64_file(const char *path, LoadedP64 *out) {
   out->arity = arity;
   out->ret_count = ret_count;
   out->num_slots = num_slots;
-
-  const char *no_prewarm = getenv("FI_V6_NO_PREWARM");
-  if (p64_v6_prewarm && (!no_prewarm || no_prewarm[0] == '\0' || no_prewarm[0] == '0')) {
-    p64_v6_prewarm(pp);
-  }
 }
 
 static double elapsed_ms(struct timespec t0, struct timespec t1) {

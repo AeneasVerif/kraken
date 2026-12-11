@@ -395,9 +395,9 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   under `LeanQbe/T/{Amd64,Arm64}/Examples/NativeCheckCoreExt/` (wired into `Tier1.Host`), though
   its monolithic `Claims/{X64,Arm64}` assembly wrapper remains future work. Compiled `Pack64VM` runs rely on `4`
   `@[extern c inline]` little-endian `ByteArray` polyfills
-  ([ByteArrayLE.lean](LeanQbe/T/FastInterp/ByteArrayLE.lean), `26` C lines) and an optional
-  out-of-kernel computed-goto C rewrite ([opt_pack64_c.py](scripts/opt_pack64_c.py)) for runtime
-  speed (kernel proofs see pure-Lean byte loops). In `Quartz/Bao1x`, whole-chip `11,548`-FF
+  ([ByteArrayLE.lean](LeanQbe/T/FastInterp/ByteArrayLE.lean), `26` C lines) over unmodified
+  `leanc`-emitted C (plus [fi_pack64_rt.c](scripts/perf/fi_pack64_rt.c) for static ELF bundles;
+  kernel proofs see pure-Lean byte loops). In `Quartz/Bao1x`, whole-chip `11,548`-FF
   netlist-to-`Rv32Trace` refinement, closed-loop `18`-SRAM bisimulation
   ([Baochip1xChipRams18.lean](LeanQbe/T/Examples/Quartz/Bao1x/Verify/Invariants/Baochip1xChipRams18.lean)),
   and the master correctness contract

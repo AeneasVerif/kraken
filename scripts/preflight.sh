@@ -616,15 +616,11 @@ step_3e_pack64_vm() {
       git diff --name-only --diff-filter=ACMRD "$BASE" -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
       git ls-files --others --exclude-standard -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
     } | head -n 1 || true)"

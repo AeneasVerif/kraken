@@ -12,9 +12,7 @@ import unittest
 from unittest import mock
 
 
-TESTS_DIR = pathlib.Path(__file__).resolve().parent
-SCRIPTS_DIR = TESTS_DIR.parent
-PERF_DIR = SCRIPTS_DIR / "perf"
+PERF_DIR = pathlib.Path(__file__).resolve().parent
 if str(PERF_DIR) not in sys.path:
     sys.path.insert(0, str(PERF_DIR))
 
@@ -131,6 +129,11 @@ class TestCheckFiRawGate(unittest.TestCase):
             bad_opt_manifest["opt_pack64_c_invoked"] = True
             res_bad = gate.evaluate_raw_manifest(bad_opt_manifest, arch="x86_64", suites=list(ana.SUITE_ORDER))
             self.assertFalse(res_bad["ok"])
+
+            bad_src_manifest = _make_manifest()
+            bad_src_manifest["pack64_vm_codegen"]["pack64_vm_c_src"] = "/tmp/Pack64VM.opt.c"
+            res_bad_src = gate.evaluate_raw_manifest(bad_src_manifest, arch="x86_64", suites=list(ana.SUITE_ORDER))
+            self.assertFalse(res_bad_src["ok"])
 
             opt_dir = wdir / "fi_vm_obj_x86_64_raw_auto"
             opt_dir.mkdir(parents=True)
