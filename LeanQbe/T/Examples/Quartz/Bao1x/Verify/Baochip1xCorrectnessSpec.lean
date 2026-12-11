@@ -31,7 +31,7 @@ Zero AIG / CEC / SAT / ARiSCA / QBE / solver imports (`<= std3`, `0` `sorry`, `0
    `WholeChipAlign.buildFullPiAlignment`.
 2. **Exact `2,319`-Bit Connected Primary Output Projection (`SiliconOut`, `projSiliconOut`,
    `projChipRams18Cmds`):**
-   Projects `Baochip1xOut` (`3,166` bits) onto the exact `2,319` connected external and cut-SRAM
+   Projects `Baochip1xOut` (`3,591` bits) onto the exact `2,319` connected external and cut-SRAM
    pins of `cram_axi`, with `projChipRams18Cmd_of_projSiliconOut` proving that all `18` cut SRAM
    commands (`16` cache + `2` mailbox) factor 100% through `projSiliconOut`.
 3. **Non-Vacuous Step Equivalence & `18`-SRAM Coupled Runs (`SiliconStepEquiv`,
@@ -170,7 +170,7 @@ abbrev SiliconAxiArChan : QType := .struct "SiliconAxiArChan"
   , ("valid", .bool) ]
 
 /-- Exact `2,319`-bit connected output schema of taped-out `cram_axi` (`Baochip1xOut` minus the
-`847` internal/unconnected struct bits), matching `WholeChipAlign.buildFullPoAlignment`. -/
+`1,272` internal/unconnected struct bits), matching `WholeChipAlign.buildFullPoAlignment`. -/
 abbrev SiliconOut : QType := .struct "SiliconOut"
   [ ("ibusValid",   .bool)
   , ("ibusAddr",    .bits 32)
@@ -309,6 +309,16 @@ theorem projChipRams18Cmd_of_projSiliconOut (out : Baochip1xOut.interp) :
   · funext w; rw [qvec4Get_qvec4OfFn]; rfl
 
 /-! ## 3. Non-Vacuous `SiliconStepEquiv` & Coupled `18`-SRAM Multi-Cycle Runs -/
+
+/-- Unpack a `11,548`-FF silicon flop vector `a` back to structured `Baochip1xState.interp` via
+any bijective register map `hBij : BijectiveRMap Baochip1xState.size rmap` and optional per-flop
+polarity inversion `invBit`. -/
+abbrev unpackSiliconState
+    {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (invBit : Fin Baochip1xState.size → Bool := fun _ => false)
+    (a : BitVec Baochip1xState.size) : Baochip1xState.interp :=
+  Baochip1xState.unpack (unapplyRMap hBij invBit a)
 
 /-- State of `siliconStep` after `t` cycles starting from `a0 : BitVec Baochip1xState.size`. -/
 def siliconStateAt
@@ -811,7 +821,9 @@ def baochip1xOutOfParts (vexOut : VexCoreOut.interp) (socOut : CramAxiSocOut.int
    sramOut, qget(socOut.mboxRam0), qget(socOut.mboxRam1), ())
 
 set_option maxRecDepth 200000 in
-private theorem qBaochip1xSiliconWrap_step_decompose
+/-- Single-step whole-chip decomposition exposing the exact `qVexRiscvCore`, `qCramAxiSoc`, and
+`stepVexCacheSramsFn` sub-steps when `testSe = 0#1` and `cmAtpg = 0#1`. -/
+theorem qBaochip1xSiliconWrap_step_decompose
     (q : Baochip1xState.interp) (wInp : Baochip1xSiliconWrapIn.interp)
     (hSe : qget(wInp.testSe) = 0#1) (hAtpg : qget(wInp.func.cacheSramExt.cmAtpg) = 0#1) :
     let r := qBaochip1xSiliconWrap.stepFn q wInp
