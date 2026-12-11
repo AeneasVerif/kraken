@@ -754,7 +754,7 @@ private theorem sortPackMatches_nonBv {s : SmtSort} {sp : BitVec 64} {k : Nat} {
   · simpa only [hlo] using h5
   · simpa only [hlo] using h9
 
-private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
+public theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
     {in0 cert : List UInt8} {nProbSorts sid : Nat}
     {acc : Array SmtSort} {r : SortRec} {s : SmtSort}
     (hw : (rawSortRec in0 cert nProbSorts sid).toWire? = some r)
@@ -928,17 +928,36 @@ private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
         ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
         ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
 
+public theorem sortPackMatches_sort_inj {s₁ s₂ : SmtSort} {sp : BitVec 64}
+    (hm₁ : SortPackMatches s₁ sp) (hm₂ : SortPackMatches s₂ sp)
+    (htag : sp = 0#64 ∨ sp = 0x0000000100000000#64 ∨ sp = 0x0000000200000000#64 ∨
+      (sp >>> 32) = 3#64 ∨ (sp >>> 32) = 5#64 ∨ (sp >>> 32) = 9#64) :
+    s₁ = s₂ := by
+  rcases htag with h0 | h1 | h2 | h3 | h5 | h9
+  · exact (hm₁.1.mp h0).trans (hm₂.1.mp h0).symm
+  · exact (hm₁.2.1.mp h1).trans (hm₂.2.1.mp h1).symm
+  · exact (hm₁.2.2.1.mp h2).trans (hm₂.2.2.1.mp h2).symm
+  · rcases hm₁.2.2.2.2.1.mp h3 with ⟨w₁, _, _, hs₁, hw₁⟩
+    rcases hm₂.2.2.2.2.1.mp h3 with ⟨w₂, _, _, hs₂, hw₂⟩
+    rw [hs₁, hs₂, ← hw₁, ← hw₂]
+  · rcases hm₁.2.2.2.2.2.1.mp h5 with ⟨u₁, _, hs₁, hu₁⟩
+    rcases hm₂.2.2.2.2.2.1.mp h5 with ⟨u₂, _, hs₂, hu₂⟩
+    rw [hs₁, hs₂, ← hu₁, ← hu₂]
+  · rcases hm₁.2.2.2.2.2.2.mp h9 with ⟨d₁, _, hs₁, hd₁⟩
+    rcases hm₂.2.2.2.2.2.2.mp h9 with ⟨d₂, _, hs₂, hd₂⟩
+    rw [hs₁, hs₂, ← hd₁, ← hd₂]
+
 private theorem arrayPrefix_push {α : Type} (acc : Array α) (x : α) :
     ArrayPrefix acc (acc.push x) :=
   ⟨by rw [Array.size_push]; omega, fun i hi => by
     have hi' : i < (acc.push x).size := by rw [Array.size_push]; omega
     rw [Array.getElem?_eq_getElem hi', Array.getElem_push_lt hi]⟩
 
-private theorem resolveSortTableMode?_nil (mode : WfMode) (acc : Array SmtSort) :
+public theorem resolveSortTableMode?_nil (mode : WfMode) (acc : Array SmtSort) :
     resolveSortTableMode? mode [] acc = some acc := by
   cases mode <;> rfl
 
-private theorem resolveSortTableMode?_cons (mode : WfMode) (r : SortRec) (rs : List SortRec)
+public theorem resolveSortTableMode?_cons (mode : WfMode) (r : SortRec) (rs : List SortRec)
     (acc : Array SmtSort) :
     resolveSortTableMode? mode (r :: rs) acc =
       match resolveSortRecMode? mode acc r with
@@ -948,7 +967,7 @@ private theorem resolveSortTableMode?_cons (mode : WfMode) (r : SortRec) (rs : L
   · simp only [resolveSortTableMode?, resolveSortTable?, resolveSortRecMode?]; rfl
   · rfl
 
-private theorem resolveSortTableMode?_inv (mode : WfMode) :
+public theorem resolveSortTableMode?_inv (mode : WfMode) :
     ∀ (rs : List SortRec) (acc out : Array SmtSort),
       resolveSortTableMode? mode rs acc = some out →
       out = resolveSortsTotalMode .fullDtQuant rs acc ∧
@@ -1013,12 +1032,12 @@ private theorem resolveSortTableMode?_inv (mode : WfMode) :
         exact ⟨pref, s', by omega, hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres'⟩
 
-private theorem resolveSymTableMode?_nil (mode : WfMode) (pool : Array UInt32)
+public theorem resolveSymTableMode?_nil (mode : WfMode) (pool : Array UInt32)
     (sorts : Array SmtSort) (acc : Array (SymKind × FunSig)) :
     resolveSymTableMode? mode pool sorts [] acc = some acc := by
   cases mode <;> rfl
 
-private theorem resolveSymTableMode?_cons (mode : WfMode) (pool : Array UInt32)
+public theorem resolveSymTableMode?_cons (mode : WfMode) (pool : Array UInt32)
     (sorts : Array SmtSort) (r : SymRec) (rs : List SymRec)
     (acc : Array (SymKind × FunSig)) :
     resolveSymTableMode? mode pool sorts (r :: rs) acc =
@@ -1029,7 +1048,7 @@ private theorem resolveSymTableMode?_cons (mode : WfMode) (pool : Array UInt32)
   · simp only [resolveSymTableMode?, resolveSymTable?, resolveSymRecMode?]; rfl
   · rfl
 
-private theorem resolveSymTableMode?_size (mode : WfMode) (pool : Array UInt32)
+public theorem resolveSymTableMode?_size (mode : WfMode) (pool : Array UInt32)
     (sorts : Array SmtSort) :
     ∀ (rs : List SymRec) (acc out : Array (SymKind × FunSig)),
       resolveSymTableMode? mode pool sorts rs acc = some out →
@@ -1047,13 +1066,93 @@ private theorem resolveSymTableMode?_size (mode : WfMode) (pool : Array UInt32)
       exact ⟨arrayPrefix_trans (arrayPrefix_push acc v) hp1,
         by rw [hsz1, Array.size_push, List.length_cons]; omega⟩
 
-private theorem validateNodeTableMode?_nil (mode : WfMode) (pool : Array UInt32)
+private theorem resolveSymRecMode?_kind_eq {mode : WfMode} {pool : Array UInt32}
+    {sorts : Array SmtSort} {acc : Array (SymKind × FunSig)} {r : SymRec}
+    {v : SymKind × FunSig} (h : resolveSymRecMode? mode pool sorts acc r = some v) :
+    v.1 = r.kind := by
+  cases mode with
+  | qfBasic =>
+    dsimp only [resolveSymRecMode?, resolveSymRec?] at h
+    by_cases h1 : (r.self.toNat != acc.size || !SymRec.arityValid r.arity) = true
+    · simp only [h1, ↓reduceIte] at h; cases h
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases h2 : (!((r.kind == .funSym) || (r.kind == .varSym && r.arity == 0))) = true
+      · simp only [h2, ↓reduceIte] at h; cases h
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases h3 : r.retSort.toNat < sorts.size
+        · simp only [h3, ↓reduceDIte] at h
+          by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
+          · simp only [h4, ↓reduceIte] at h
+            cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
+            | none => rw [hp] at h; cases h
+            | some as => rw [hp] at h; cases Option.some.inj h; rfl
+          · simp only [h4, ↓reduceIte] at h; cases h
+        · simp only [h3, ↓reduceDIte] at h; cases h
+  | fullDtQuant =>
+    dsimp only [resolveSymRecMode?] at h
+    by_cases h1 : (r.self.toNat != acc.size || !SymRec.arityValid r.arity) = true
+    · simp only [h1, ↓reduceIte] at h; cases h
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases h2 : (r.kind == .varSym && r.arity != 0) = true
+      · simp only [h2, ↓reduceIte] at h; cases h
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases h3 : r.retSort.toNat < sorts.size
+        · simp only [h3, ↓reduceDIte] at h
+          by_cases h4 : r.argPoolOff.toNat + r.arity.toNat ≤ pool.size
+          · simp only [h4, ↓reduceIte] at h
+            cases hp : resolvePoolSorts? pool sorts r.argPoolOff.toNat r.arity.toNat with
+            | none => rw [hp] at h; cases h
+            | some as => rw [hp] at h; cases Option.some.inj h; rfl
+          · simp only [h4, ↓reduceIte] at h; cases h
+        · simp only [h3, ↓reduceDIte] at h; cases h
+
+public theorem resolveSymTableMode?_inv (mode : WfMode) (pool : Array UInt32)
+    (sorts : Array SmtSort) :
+    ∀ (rs : List SymRec) (acc out : Array (SymKind × FunSig)),
+      resolveSymTableMode? mode pool sorts rs acc = some out →
+      ArrayPrefix acc out ∧
+      out.size = acc.size + rs.length ∧
+      (∀ k (hk : k < rs.length),
+        ∃ pref v,
+          pref.size = acc.size + k ∧
+          ArrayPrefix pref out ∧
+          out[acc.size + k]? = some v ∧
+          resolveSymRecMode? mode pool sorts pref (rs[k]'hk) = some v ∧
+          v.1 = (rs[k]'hk).kind)
+  | [], acc, out, h => by
+    rw [resolveSymTableMode?_nil] at h; cases Option.some.inj h
+    exact ⟨⟨Nat.le_refl _, fun i hi => Array.getElem?_eq_getElem hi⟩, by simp,
+      fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+  | r :: rs, acc, out, h => by
+    rw [resolveSymTableMode?_cons] at h
+    cases hr : resolveSymRecMode? mode pool sorts acc r with
+    | none => simp [hr] at h
+    | some v =>
+      simp only [hr] at h
+      rcases resolveSymTableMode?_inv mode pool sorts rs (acc.push v) out h with
+        ⟨hp1, hsz1, hitems⟩
+      have hpfx := arrayPrefix_trans (arrayPrefix_push acc v) hp1
+      refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons]; omega, fun k hk => ?_⟩
+      cases k with
+      | zero =>
+        have hget : out[acc.size]? = some v := by
+          have h1 := hp1.2 acc.size (by rw [Array.size_push]; omega)
+          rwa [Array.getElem_push_eq] at h1
+        exact ⟨acc, v, by omega, hpfx, by simpa using hget, hr, resolveSymRecMode?_kind_eq hr⟩
+      | succ k' =>
+        have hk' : k' < rs.length := Nat.lt_of_succ_lt_succ hk
+        rcases hitems k' hk' with ⟨pref, v', hpsz, hppfx, hget', hres', hkind'⟩
+        rw [Array.size_push] at hpsz hget'
+        exact ⟨pref, v', by omega, hppfx,
+          by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres', hkind'⟩
+
+public theorem validateNodeTableMode?_nil (mode : WfMode) (pool : Array UInt32)
     (lits : Array UInt64) (sorts : Array SmtSort) (syms : Array (SymKind × FunSig))
     (symRecs : Array SymRec) (acc : Array ValidNodeInfo) :
     validateNodeTableMode? mode pool lits sorts syms symRecs [] acc = some acc := by
   cases mode <;> rfl
 
-private theorem validateNodeTableMode?_cons (mode : WfMode) (pool : Array UInt32)
+public theorem validateNodeTableMode?_cons (mode : WfMode) (pool : Array UInt32)
     (lits : Array UInt64) (sorts : Array SmtSort) (syms : Array (SymKind × FunSig))
     (symRecs : Array SymRec) (r : NodeRec) (rs : List NodeRec) (acc : Array ValidNodeInfo) :
     validateNodeTableMode? mode pool lits sorts syms symRecs (r :: rs) acc =
@@ -1065,7 +1164,7 @@ private theorem validateNodeTableMode?_cons (mode : WfMode) (pool : Array UInt32
   · simp only [validateNodeTableMode?, validateNodeTable?, validateNodeRecMode?]; rfl
   · rfl
 
-private theorem validateNodeTableMode?_inv_loc (mode : WfMode)
+public theorem validateNodeTableMode?_inv (mode : WfMode)
     (pool : Array UInt32) (lits : Array UInt64)
     (sorts : Array SmtSort) (syms : Array (SymKind × FunSig)) (symRecs : Array SymRec) :
     ∀ (rs : List NodeRec) (acc out : Array ValidNodeInfo),
@@ -1088,7 +1187,7 @@ private theorem validateNodeTableMode?_inv_loc (mode : WfMode)
     | none => simp [hr] at h
     | some info =>
       simp only [hr] at h
-      rcases validateNodeTableMode?_inv_loc mode pool lits sorts syms symRecs rs
+      rcases validateNodeTableMode?_inv mode pool lits sorts syms symRecs rs
           (acc.push info) out h with ⟨hp1, hsz1, hitems⟩
       have hpfx := arrayPrefix_trans (arrayPrefix_push acc info) hp1
       refine ⟨hpfx, by rw [hsz1, Array.size_push, List.length_cons]; omega, fun k hk => ?_⟩
@@ -1105,7 +1204,7 @@ private theorem validateNodeTableMode?_inv_loc (mode : WfMode)
         exact ⟨pref, info', by omega, hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres'⟩
 
-private theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
+public theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
     {p : Prob} {rom : List UInt8} {c : Cert}
     (hp : splitIn0 in0 = some (p, rom))
     (hc : decodeCert cert = some c)
@@ -1515,7 +1614,7 @@ private theorem vnrm_dtUpdater {pool : Array UInt32} {lits : Array UInt64} {sort
     rcases ite_some_none_eq hv with ⟨_, rfl⟩
     exact ⟨hc.1, by omega, ⟨by omega, by omega, h0, hselLt, hS, hV⟩, rfl⟩
 
-private theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
+public theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
     {r : NodeRec} {info : ValidNodeInfo} (hlt : r.sortId.toNat < sorts.size) {op : NodeOp}
     (hop : NodeOp.ofUInt16? r.op = some op)
@@ -1542,7 +1641,29 @@ private theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts
     change (if (op == NodeOp.dtUpdater) = true then _ else _) = some info at hv
     rw [ite_eq_right hneB] at hv; exact hv
 
-private theorem validateNodeRecMode?_sort_eq {wfMode : WfMode}
+public theorem validateNodeRec?_of_mode_nonDt {wfMode : WfMode}
+    {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
+    {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
+    {r : NodeRec} {info : ValidNodeInfo}
+    (hvn : validateNodeRecMode? wfMode pool lits sorts syms symRecs pref r = some info)
+    (hfb : r.ar = .inline0 ∨ r.ar = .inline1 ∨ r.ar = .literal ∨
+      (r.ar = .inline2 ∧ r.op ≠ NodeOp.dtTester.toUInt16) ∨
+      (r.ar = .pooled ∧ r.op ≠ NodeOp.dtUpdater.toUInt16)) :
+    validateNodeRec? pool lits sorts syms pref r = some info := by
+  cases wfMode with
+  | qfBasic => exact hvn
+  | fullDtQuant =>
+    rcases vnrm_head hvn with ⟨hlt, op, hop⟩
+    have hopEq := NodeOp.toUInt16_of_ofUInt16? hop
+    apply vnrm_fallback hlt hop _ hvn
+    rcases hfb with h0 | h1 | hL | ⟨h2, hneT⟩ | ⟨hP, hneU⟩
+    · exact Or.inl h0
+    · exact Or.inr (Or.inl h1)
+    · exact Or.inr (Or.inr (Or.inl hL))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨h2, fun he => hneT (hopEq ▸ he ▸ rfl)⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hP, fun he => hneU (hopEq ▸ he ▸ rfl)⟩)))
+
+public theorem validateNodeRecMode?_sort_eq {wfMode : WfMode}
     {allSorts : Array SmtSort} (r : NodeRec) (info : ValidNodeInfo)
     (pool : Array UInt32) (lits : Array UInt64) (sorts : Array SmtSort)
     (syms : Array (SymKind × FunSig)) (symRecs : Array SymRec) (pref : Array ValidNodeInfo)
@@ -1596,7 +1717,7 @@ private theorem validateNodeRecMode?_sort_eq {wfMode : WfMode}
   rw [Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le hlt hpfxSr.1)] at h1
   exact ⟨hlt, by rw [hsortEq, Option.some.inj h1]⟩
 
-private theorem extractPoolChildren?_bounds (pool : Array UInt32) (bound : Nat) :
+public theorem extractPoolChildren?_bounds (pool : Array UInt32) (bound : Nat) :
     ∀ (cnt off : Nat) {cs : List Nat},
       extractPoolChildren? pool bound off cnt = some cs →
       cs.length = cnt ∧
@@ -1639,7 +1760,27 @@ private theorem extractPoolChildren?_bounds (pool : Array UInt32) (bound : Nat) 
         · simp only [hBnd, ↓reduceIte] at h; cases h
     · rw [dite_eq_right hOff] at h; cases h
 
-private theorem validateDagTablesMode?_tables {wfMode : WfMode} {p : Prob} {c : Cert}
+public theorem extractLitLimbs?_bounds (lits : Array UInt64) :
+    ∀ (cnt off : Nat), off + cnt ≤ lits.size →
+      ∃ limbs, extractLitLimbs? lits off cnt = some limbs ∧
+        limbs.length = cnt ∧
+        ∀ j (_hj : j < cnt) (hlt : off + j < lits.size), limbs[j]? = some (lits[off + j]'hlt)
+  | 0, _, _ => ⟨[], rfl, rfl, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
+  | k + 1, off, hle => by
+    have hOff : off < lits.size := by omega
+    rcases extractLitLimbs?_bounds lits k (off + 1) (by omega) with ⟨rest, hrec, hlen, hitems⟩
+    refine ⟨lits[off]'hOff :: rest, ?_, by simp [hlen], fun j hj hlt => ?_⟩
+    · dsimp only [extractLitLimbs?]; simp only [hOff, ↓reduceDIte, hrec]
+    · cases j with
+      | zero => simp
+      | succ j' =>
+        have hlt' : off + 1 + j' < lits.size := by omega
+        have heqIdx : off + 1 + j' = off + (j' + 1) := by omega
+        rw [List.getElem?_cons_succ, hitems j' (Nat.lt_of_succ_lt_succ hj) hlt']
+        exact Option.some.injEq _ _ |>.mpr (Option.some.inj (by
+          rw [← Array.getElem?_eq_getElem hlt', ← Array.getElem?_eq_getElem hlt, heqIdx]))
+
+public theorem validateDagTablesMode?_tables {wfMode : WfMode} {p : Prob} {c : Cert}
     {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
     {allNodes : Array ValidNodeInfo}
     (hvt : validateDagTablesMode? wfMode ⟨p, c⟩ = some (allSorts, allSyms, allNodes)) :
@@ -1774,9 +1915,9 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     ⟨_, hpSymsSz⟩
   rcases resolveSymTableMode?_size wfMode c.poolX allSorts c.symsX.toList pSyms allSyms hsyC' with
     ⟨_, haSymsSz⟩
-  rcases validateNodeTableMode?_inv_loc wfMode p.pool p.lits pSorts pSyms p.syms
+  rcases validateNodeTableMode?_inv wfMode p.pool p.lits pSorts pSyms p.syms
     p.nodes.toList #[] pNodes hnP' with ⟨_, hpNodesSz, hpNodesItems⟩
-  rcases validateNodeTableMode?_inv_loc wfMode c.poolX c.litsX allSorts allSyms (p.syms ++ c.symsX)
+  rcases validateNodeTableMode?_inv wfMode c.poolX c.litsX allSorts allSyms (p.syms ++ c.symsX)
     c.nodesX.toList pNodes allNodes hnC' with ⟨hpfxN, haNodesSz, hcNodesItems⟩
   simp only [Array.size_empty, Nat.zero_add, Array.length_toList]
     at hpSortsSz hpSymsSz hpNodesSz haSortsSz haSymsSz haNodesSz
@@ -1895,7 +2036,7 @@ public theorem rawDagCtx_inv {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     by unfold DagView.nNodes; omega,
     hsortPack, hnodePack⟩
 
-private theorem validateNodeRec?_bounds_loc (wfM : WfMode)
+public theorem validateNodeRec?_bounds (wfM : WfMode)
     {r : NodeRec} {info : ValidNodeInfo}
     {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {pref : Array ValidNodeInfo}
@@ -1955,7 +2096,7 @@ private theorem validateNodeRec?_bounds_loc (wfM : WfMode)
     exact ⟨by rw [← hopEq, hopA], hge2, hsum, fun _ =>
       ⟨Nat.lt_of_lt_of_le hsym hsymsLe, fun j hj _ => (hitems j hj).2.1⟩⟩
 
-private theorem validateNodeRecMode?_bounds_loc {wfMode : WfMode}
+public theorem validateNodeRecMode?_bounds {wfMode : WfMode}
     {r : NodeRec} {info : ValidNodeInfo}
     {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
@@ -1988,17 +2129,17 @@ private theorem validateNodeRecMode?_bounds_loc {wfMode : WfMode}
         ∀ j (_hj : j < r.a1.toNat - 1) (h : r.a0.toNat + 1 + j < pool.size),
           (pool[r.a0.toNat + 1 + j]'h).toNat < pref.size) := by
   cases wfMode with
-  | qfBasic => exact validateNodeRec?_bounds_loc .qfBasic hsymsLe hvn
+  | qfBasic => exact validateNodeRec?_bounds .qfBasic hsymsLe hvn
   | fullDtQuant =>
     rcases vnrm_head hvn with ⟨hlt, op, hop⟩
     have hopEq := NodeOp.toUInt16_of_ofUInt16? hop
     refine ⟨⟨op, hop⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro har
       have hf := vnrm_fallback hlt hop (Or.inl har) hvn
-      exact (validateNodeRec?_bounds_loc .fullDtQuant hsymsLe hf).2.1 har
+      exact (validateNodeRec?_bounds .fullDtQuant hsymsLe hf).2.1 har
     · intro har
       have hf := vnrm_fallback hlt hop (Or.inr <| Or.inl har) hvn
-      exact (validateNodeRec?_bounds_loc .fullDtQuant hsymsLe hf).2.2.1 har
+      exact (validateNodeRec?_bounds .fullDtQuant hsymsLe hf).2.2.1 har
     · intro har
       by_cases hdtT : op == .dtTester
       · have hopT : op = .dtTester := by cases op <;> first | rfl | cases hdtT
@@ -2007,7 +2148,7 @@ private theorem validateNodeRecMode?_bounds_loc {wfMode : WfMode}
         exact Or.inl ⟨hopEq.symm, rfl, Nat.lt_of_lt_of_le ha0 hsymsLe, ha1⟩
       · have hne : op ≠ .dtTester := fun heq => by subst heq; exact hdtT rfl
         have hf := vnrm_fallback hlt hop (Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨har, hne⟩) hvn
-        exact (validateNodeRec?_bounds_loc .fullDtQuant hsymsLe hf).2.2.2.1 har
+        exact (validateNodeRec?_bounds .fullDtQuant hsymsLe hf).2.2.2.1 har
     · intro har
       by_cases hdtU : op == .dtUpdater
       · have hopU : op = .dtUpdater := by cases op <;> first | rfl | cases hdtU
@@ -2017,10 +2158,10 @@ private theorem validateNodeRecMode?_bounds_loc {wfMode : WfMode}
           ⟨Nat.lt_of_lt_of_le hs0 hsymsLe, hs1, hs2⟩⟩⟩
       · have hne : op ≠ .dtUpdater := fun heq => by subst heq; exact hdtU rfl
         have hf := vnrm_fallback hlt hop (Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨har, hne⟩) hvn
-        exact (validateNodeRec?_bounds_loc .fullDtQuant hsymsLe hf).2.2.2.2.1 har
+        exact (validateNodeRec?_bounds .fullDtQuant hsymsLe hf).2.2.2.2.1 har
     · intro har
       have hf := vnrm_fallback hlt hop (Or.inr <| Or.inr <| Or.inl har) hvn
-      exact (validateNodeRec?_bounds_loc .fullDtQuant hsymsLe hf).2.2.2.2.2.1 har
+      exact (validateNodeRec?_bounds .fullDtQuant hsymsLe hf).2.2.2.2.2.1 har
     · intro har
       rcases vnrm_symRef hlt hop har hvn with ⟨hopS, ha1, hsym, _⟩
       exact ⟨by rw [← hopEq, hopS], ha1, Nat.lt_of_lt_of_le hsym hsymsLe⟩
@@ -2141,9 +2282,9 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
     ⟨_, hpSymsSz⟩
   rcases resolveSymTableMode?_size wfMode c.poolX allSorts c.symsX.toList pSyms allSyms hsyC' with
     ⟨_, haSymsSz⟩
-  rcases validateNodeTableMode?_inv_loc wfMode p.pool p.lits pSorts pSyms p.syms
+  rcases validateNodeTableMode?_inv wfMode p.pool p.lits pSorts pSyms p.syms
     p.nodes.toList #[] pNodes hnP' with ⟨_, hpNodesSz, hpNodesItems⟩
-  rcases validateNodeTableMode?_inv_loc wfMode c.poolX c.litsX allSorts allSyms (p.syms ++ c.symsX)
+  rcases validateNodeTableMode?_inv wfMode c.poolX c.litsX allSorts allSyms (p.syms ++ c.symsX)
     c.nodesX.toList pNodes allNodes hnC' with ⟨_, _, hcNodesItems⟩
   simp only [Array.size_empty, Nat.zero_add, Array.length_toList]
     at hpSymsSz haSymsSz hpNodesSz
@@ -2160,7 +2301,7 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       simp [DagView.litsForNode, hlt]
     have hsyLe : pSyms.size ≤ (⟨p, c⟩ : DagView).nSyms := by
       dsimp only [DagView.nSyms]; omega
-    have hvB := validateNodeRecMode?_bounds_loc hsyLe hvn
+    have hvB := validateNodeRecMode?_bounds hsyLe hvn
     rwa [hpsz, ← hpoolEq, ← hlitsEq] at hvB
   · have hltX : nid - p.nodes.size < c.nodesX.size := by
       dsimp only [DagView.nNodes] at hnid; omega
@@ -2176,7 +2317,7 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       simp [DagView.litsForNode, hlt]
     have hsyLe : allSyms.size ≤ (⟨p, c⟩ : DagView).nSyms := by
       dsimp only [DagView.nSyms]; omega
-    have hvB := validateNodeRecMode?_bounds_loc hsyLe hvn
+    have hvB := validateNodeRecMode?_bounds hsyLe hvn
     rwa [hpsz, ← hpoolEq, ← hlitsEq] at hvB
 
 /-- Construct `RawDagCtx .qfBasic` directly from Phase-1 `RawCertTablesValid`. -/

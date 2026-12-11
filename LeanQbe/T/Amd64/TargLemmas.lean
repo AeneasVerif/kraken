@@ -79,6 +79,7 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   vop _ _ _ vh _ _ h l := x64Vop_noLab (vh := vh) h l
   vload _ _ _ _ _ h l := x64Vload_noLab h l
   vstore _ _ _ _ _ h l := x64Vstore_noLab h l
+  vffmaMem _ _ _ _ _ _ _ _ hfn h l := by cases hfn; exact x64EmitFmaMem_noLab h l
   prologue := x64Prologue_noLab
   epilogue := x64Epilogue_noLab
   enterFn _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
@@ -88,7 +89,8 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
   callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
-  preCallVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
+  preCallVzero _ hvz _ := by cases hvz
+  epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
   exitJmp := x64ExitJmp_noLab

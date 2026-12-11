@@ -71,7 +71,7 @@ open LeanQbe.T.Examples.NumOpt.Src
   g0 ++ g1 ++ g2 ++ g3 ++ g4
 
 public theorem bwenChecker_fns_eq :
-    Checker.bwenCheckerMod.fns = SegChunks.allFns chkSegs := by
+    (Checker.bwenCheckerMod.inlinePlan numOptInlPlan).fns = SegChunks.allFns chkSegs := by
   rw [← bwenCheckerFlatMod_fns_eq]
   dsimp only [chkSegs, g0, g1, g2, SegChunks.allFns, bwenCheckerFlatMod,
     List.cons_append, List.nil_append, List.append_nil]
@@ -84,11 +84,12 @@ public theorem bwenChecker_link :
 
 @[expose] public noncomputable def bwenCheckerCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      Checker.bwenCheckerMod [] [] 0 4096 :=
+      (Checker.bwenCheckerMod.inlinePlan numOptInlPlan) [] [] 0 4096 :=
   LinkedCert.ofSegs chkSegs bwenChecker_fns_eq bwenChecker_link
 
 public theorem bwenVerifiedSolver_fns_eq :
-    VerifiedSolver.bwenVerifiedSolverMod.fns = SegChunks.allFns solvSegs := by
+    (VerifiedSolver.bwenVerifiedSolverMod.inlinePlan numOptInlPlan).fns =
+      SegChunks.allFns solvSegs := by
   rw [← bwenVerifiedSolverFlatMod_fns_eq]
   dsimp only [solvSegs, g0, g1, g2, g3, g4, SegChunks.allFns, bwenVerifiedSolverFlatMod,
     List.cons_append, List.nil_append, List.append_nil]
@@ -101,7 +102,7 @@ public theorem bwenVerifiedSolver_link :
 
 @[expose] public noncomputable def bwenVerifiedSolverCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      VerifiedSolver.bwenVerifiedSolverMod [] [] 0 4096 :=
+      (VerifiedSolver.bwenVerifiedSolverMod.inlinePlan numOptInlPlan) [] [] 0 4096 :=
   LinkedCert.ofSegs solvSegs bwenVerifiedSolver_fns_eq bwenVerifiedSolver_link
 
 @[expose] public noncomputable def ds0 : _root_.Program :=

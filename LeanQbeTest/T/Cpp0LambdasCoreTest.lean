@@ -519,32 +519,40 @@ void bad(const u32 * p) {
 }
 ") "pointer to const"
 
--- 3.4 `[&local_scalar]` capture-by-reference of non-memory-backed stack local REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void) {
+-- 3.4 `[&local_scalar]` capture-by-reference now compiles via `Expr.stackalloc` (CPP-LAM-3),
+-- while returning a closure capturing a local variable by reference stays fail-closed!
+#guard (compileCpp0ToC0 "
+u32 ok_ref(void) {
   u32 acc = 0u;
   auto f = [&acc](u32 x) { acc += x; };
   f(5u);
   return acc;
 }
-") "not supported without stackalloc"
+").isOk
 
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void) {
+#guard (compileCpp0ToC0 "
+u32 ok_def_ref(void) {
   u32 acc = 0u;
   auto f = [&](u32 x) { acc += x; };
   f(5u);
   return acc;
 }
-") "not supported without stackalloc"
+").isOk
 
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void) {
+#guard (compileCpp0ToC0 "
+u32 ok_init_ref(void) {
   u32 loc = 7u;
   auto f = [&r = loc]() { return r; };
   return f();
 }
-") "requires memory-backed storage"
+").isOk
+
+#guard errHas (compileCpp0ToC0 "
+auto bad_escape(void) {
+  u32 acc = 0u;
+  return [&acc](u32 x) { return acc + x; };
+}
+") "dangling stack capture"
 
 -- 3.5 Conflicting deduced return types in lambda REJECTED
 #guard errHas (compileCpp0ToC0 "
@@ -673,9 +681,16 @@ struct Plain { u32 v; };
 u32 bad(Plain p) { return p(1u); }
 ") "no 'operator()'"
 
+#guard (compileCpp0ToC0 "
+u32 ok_generic(void) {
+  auto f = [](auto x) { return x; };
+  return f(7u);
+}
+").isOk
+
 #guard errHas (compileCpp0ToC0 "
-void bad(void) { auto f = [](auto x) { return x; }; }
-") "generic 'auto' lambda parameters"
+void bad_fwd_ref(void) { auto f = [](auto && x) { return x; }; }
+") "forwarding reference 'auto &&'"
 
 -- 3.11 Escaping `[this]` pointer from non-memory register-value local method call REJECTED
 #guard errHas (compileCpp0ToC0 "

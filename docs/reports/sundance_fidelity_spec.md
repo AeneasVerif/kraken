@@ -8,12 +8,12 @@
 
 ## 1. Purpose & Architectural Context
 
-Unlike `Kissat` (where LeanQbe ports upstream Kissat 4.0.4 1-to-1 and enforces event-by-event search lockstep against upstream C via [kissat_lockstep_diff.py](../../scripts/perf/kissat_lockstep_diff.py)), Sundance is an original self-certifying SMT-LIB2 / `CPC1` solver whose `UNSAT` verdicts are gated in-process by the verified 127-function proof checker `sundance_check_bytes` (`<= std3`) and whose `SAT` verdicts are gated by bottom-up `PROB` model evaluation (`sundance_validate_model_bytes`).
+Unlike `Kissat` (where LeanQbe ports upstream Kissat 4.0.4 1-to-1 and enforces event-by-event search lockstep against upstream C via [kissat_lockstep_diff.py](../../scripts/perf/kissat_lockstep_diff.py)), Sundance is an original self-certifying SMT-LIB2 / `CPC1` solver whose `UNSAT` verdicts are gated in-process by the verified 401-function proof checker `cpc_check_sundance_core_bytes` (`checkCoreExtMod`, `<= std3`) and whose `SAT` verdicts are gated by bottom-up `PROB` model evaluation (`sundance_validate_model_bytes`).
 
 External SMT solvers (`z3`, `cvc5`, `bitwuzla`) use completely different search heuristics, clause databases, and Simplex/CDCL(T) data structures, so internal state lockstep against external solvers is neither meaningful nor desirable. Instead, Sundance enforces a **3-tier fidelity contract** separating:
 
 1. **Tier 1 — Exact Cross-Lane FNV-64 Lockstep** across all Sundance compilation and execution lanes (`C0-direct`, `PrintC-ASan`, `LeanQbe-x64`, `LeanQbe-arm64`, plus `FastInterp` and `InterpVM` parity).
-2. **Tier 2 — Semantic & Proof-Checked Fidelity** against external SMT solvers, independent zero-trust SAT model checking ([model_checker.py](../../scripts/sundance/model_checker.py)), and verified `sundance_check_bytes == 1` proof checking across native and `FastInterp` (`Pack64`) checker lanes.
+2. **Tier 2 — Semantic & Proof-Checked Fidelity** against external SMT solvers, independent zero-trust SAT model checking ([model_checker.py](../../scripts/sundance/model_checker.py)), and verified `cpc_check_sundance_core_bytes == 1` proof checking across native and `FastInterp` (`Pack64`) checker lanes.
 3. **Tier 3 — Telemetry & 4-Stage Proof-Overhead Guard** tracking deterministic solver counters and isolating raw solving time from proof emission and standalone certificate verification.
 
 ---
@@ -23,7 +23,7 @@ External SMT solvers (`z3`, `cvc5`, `bitwuzla`) use completely different search 
 | Tier | Comparison Pair | Mandatory Invariant | Mechanism & Failure Action |
 |---|---|---|---|
 | **Tier 1: Exact Cross-Lane Lockstep** | Sundance lanes against each other: `C0-direct == PrintC-ASan == LeanQbe-x64 == LeanQbe-arm64` | Bit-exact `SUN1` event sequence, scalar state fields, FNV-1a 64-bit state hashes, and `"SUND"` output bytes | Zero-perturbation boundary symbol wrapping in [sundance_lockstep_diff.py](../../scripts/perf/sundance_lockstep_diff.py); any 1-bit mismatch pinpoints exact `(seq, ev, field)` and last matching event `seq - 1`. |
-| **Tier 2: Semantic & Proof-Checked Fidelity** | Sundance vs `z3` / `cvc5` / `bitwuzla` + zero-trust validators | `0` `SAT` vs `UNSAT` contradictions; `100%` `SAT` models pass `model_checker.py`; `100%` certified `UNSAT` proofs pass `sundance_check_bytes == 1` across `sun_chk_qbe`, `sun_chk_c0`, `sun_chk_fi` | Enforced continuously by [run_multilane_bench.py](../../bench/sundance/run_multilane_bench.py) and [diff_oracle.py](../../scripts/sundance/diff_oracle.py); failures auto-minimize via [ddmin_smt2.py](../../scripts/sundance/ddmin_smt2.py). |
+| **Tier 2: Semantic & Proof-Checked Fidelity** | Sundance vs `z3` / `cvc5` / `bitwuzla` + zero-trust validators | `0` `SAT` vs `UNSAT` contradictions; `100%` `SAT` models pass `model_checker.py`; `100%` certified `UNSAT` proofs pass `cpc_check_sundance_core_bytes == 1` across `sun_chk_qbe`, `sun_chk_c0`, `sun_chk_fi` | Enforced continuously by [run_multilane_bench.py](../../bench/sundance/run_multilane_bench.py) and [diff_oracle.py](../../scripts/sundance/diff_oracle.py); failures auto-minimize via [ddmin_smt2.py](../../scripts/sundance/ddmin_smt2.py). |
 | **Tier 3: Telemetry & Proof-Overhead Guard** | Sundance `HEAD` vs Sundance `BASE` on `manifest_dev.json` | Deterministic telemetry digest (`telem_hash`), `< 2x` counter drift advisory, and explicit 4-stage `solve_only` / `solve_emit` / `check` / `total_certified` accounting | Reported per theory (`Prop`, `QF_UF`, `QF_LRA`, `QF_LIA`, `QF_LIRA`, `QF_DT`, `QF_BV`, `Quant`) by [analyze_sundance_bench.py](../../bench/sundance/analyze_sundance_bench.py). |
 
 ---
@@ -74,7 +74,7 @@ Given any pair of traces `(ref_lane, cand_lane)`, `find_first_divergence`:
 
 ## 4. 4-Stage Proof-Emission & Certificate-Checking Overhead Contract
 
-A central requirement of Sundance benchmarking is measuring **how much overhead proof generation and verified certificate checking add** on top of raw solving. Every `UNSAT` benchmark run in [run_multilane_bench.py](../../bench/sundance/run_multilane_bench.py) executes an in-process `CLOCK_MONOTONIC` 4-stage timing harness using existing `sundanceSolverMod` and `sundanceCheckModule` entrypoints:
+A central requirement of Sundance benchmarking is measuring **how much overhead proof generation and verified certificate checking add** on top of raw solving. Every `UNSAT` benchmark run in [run_multilane_bench.py](../../bench/sundance/run_multilane_bench.py) executes an in-process `CLOCK_MONOTONIC` 4-stage timing harness using `sundanceSolverMod` and unified `checkCoreExtMod` entrypoints:
 
 1. **`solve_only_ms` (Stage 1 — Raw Solver, Proof Logging Disabled):**
    - `ENG_PROP`: `sundance_frontend_query_bytes` + `kissat_solve_bytes` (skips `PropCloseWs` Tseitin replay, `capture_binary_lrat_fueled`, and `CPCP` assembly).
@@ -82,14 +82,14 @@ A central requirement of Sundance benchmarking is measuring **how much overhead 
    - `ENG_CDCLT`: `sundance_frontend_query_bytes` + `sundance_cdclt_init` + `sundance_cdclt_load_prob_bytes` + `sundance_cdclt_solve` (skips `cd_serialize_out_prob`, `CdLratSt` LRAT proof reconstruction, and `cd_format_lrat_cpcp`).
    - `ENG_LIRA`: `sundance_lira_solve_smt2(..., out_ptr=0, out_cap=0, ...)` (`cpcp_mode = 0`: skips `ws_cpcp_record_theory_conflict`, `LFK1`/`ORD1`/`subLia` serialization, and `sundance_lira_close_cpcp_lrat`).
 2. **`solve_emit_ms` (Stage 2 — Solver + `CPCP` Proof Emission, Unchecked):**
-   - Runs the full `"SCPR"` proof-emitting entrypoint (`sundance_prop_close_frontend`, `drv_solve_bv_prob_to_scpr`, `sundance_cdclt_solve_fe_bytes`, or `sundance_lira_solve_cpcp`) producing `(prob_bytes, cert_bytes)` prior to `sundance_check_bytes`.
+   - Runs the full `"SCPR"` proof-emitting entrypoint (`sundance_prop_close_frontend`, `drv_solve_bv_prob_to_scpr`, `sundance_cdclt_solve_fe_bytes`, or `sundance_lira_solve_cpcp`) producing `(prob_bytes, cert_bytes)` prior to `cpc_check_sundance_core_bytes`.
    - **Emission Overhead:**
      $$\text{emit\_overhead\_ms} = \text{solve\_emit\_ms} - \text{solve\_only\_ms}, \qquad \text{emit\_overhead\_pct} = 100 \times \frac{\text{solve\_emit\_ms} - \text{solve\_only\_ms}}{\text{solve\_only\_ms}}$$
-3. **`check_ms` (Stage 3 — Standalone Verified `sundance_check_bytes` Certificate Verification):**
+3. **`check_ms` (Stage 3 — Standalone Verified `cpc_check_sundance_core_bytes` Certificate Verification):**
    - Measured independently on the emitted `(prob, cert)` pair across all enabled checker lanes:
-     - `sun_chk_qbe`: `sundanceCheckModule` compiled to native code by `LeanQbe` (`x86_64` / `aarch64`)
-     - `sun_chk_c0`: `sundanceCheckModule` compiled by `clang -O3` (`C0-direct`)
-     - `sun_chk_fi`: `sundanceCheckModule` executed by verified `FastInterp` `Pack64VM` (`<= std3`)
+     - `sun_chk_qbe`: `checkCoreExtMod` compiled to native code by `LeanQbe` (`x86_64` / `aarch64`)
+     - `sun_chk_c0`: `checkCoreExtMod` compiled by `clang -O3` (`C0-direct`)
+     - `sun_chk_fi`: `checkCoreExtMod` executed by verified `FastInterp` `Pack64VM` (`<= std3`)
    - **Checker Overhead Metrics:**
      $$\text{check\_overhead\_vs\_solve\_pct} = 100 \times \frac{\text{check\_ms}}{\text{solve\_only\_ms}}, \qquad \text{check\_share\_of\_certified\_pct} = 100 \times \frac{\text{check\_ms}}{\text{total\_certified\_ms}}$$
 4. **`total_certified_ms` (Stage 4 — End-to-End Certified `UNSAT` Time):**

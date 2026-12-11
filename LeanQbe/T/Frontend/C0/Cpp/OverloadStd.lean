@@ -269,49 +269,65 @@ private def lowerOneMemberOperator (sym : SymbolTable) (clsCanon : String)
   }
   pure (fd, mi, fi)
 
-/-- Validate free function overload declarations and collect & lower all member and free
-operator declarations into mangled `FnDecl`s registered in `SymbolTable`. -/
-def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
-    Except String (CppUnit × SymbolTable) := do
-  let mut sym := sym0
-  let mut seenRetByMangled : Std.HashMap String QualType := {}
-  let mut seenDefByMangled : Std.HashSet String := {}
+private structure CollectOpState where
+  sym : SymbolTable
+  seenRetByMangled : Std.HashMap String QualType := {}
+  seenDefByMangled : Std.HashSet String := {}
+
+private partial def collectOpDecls (curNs : List String) (decls : List CppDecl) :
+    StateT CollectOpState (Except String) (List CppDecl) := do
   let mut outDecls : List CppDecl := []
-  for d in unit.decls do
+  for d in decls do
     match d with
+    | .namespaceDecl ns body =>
+      let body' ← collectOpDecls (curNs ++ ns) body
+      outDecls := outDecls ++ [.namespaceDecl ns body']
+    | .externCDecl body =>
+      let body' ← collectOpDecls curNs body
+      outDecls := outDecls ++ [.externCDecl body']
     | .fnDecl fd =>
-      validateDefaultArgsTrailing fd.name fd.params
+      let st ← get
+      MonadExcept.ofExcept (validateDefaultArgsTrailing fd.name fd.params)
       if fd.qualClass.isNone then
-        validateStdTypesInQual sym fd.retTy
+        MonadExcept.ofExcept (validateStdTypesInQual st.sym fd.retTy)
         for p in fd.params do
-          validateStdTypesInQual sym p.ty
-        if let some prevRet := seenRetByMangled.get? fd.name then
-          if !canonTypeEq sym prevRet.ty fd.retTy.ty || prevRet.isRef != fd.retTy.isRef then
+          MonadExcept.ofExcept (validateStdTypesInQual st.sym p.ty)
+        if let some prevRet := st.seenRetByMangled.get? fd.name then
+          if !canonTypeEq st.sym prevRet.ty fd.retTy.ty || prevRet.isRef != fd.retTy.isRef then
             throw s!"conflicting return types for function '{fd.name}'"
-        seenRetByMangled := seenRetByMangled.insert fd.name fd.retTy
-        if fd.body.isSome then
-          if seenDefByMangled.contains fd.name then
-            throw s!"duplicate definition of function '{fd.name}'"
-          seenDefByMangled := seenDefByMangled.insert fd.name
+        let seenRet' := st.seenRetByMangled.insert fd.name fd.retTy
+        let seenDef' ←
+          if fd.body.isSome then
+            if st.seenDefByMangled.contains fd.name then
+              throw s!"duplicate definition of function '{fd.name}'"
+            pure (st.seenDefByMangled.insert fd.name)
+          else pure st.seenDefByMangled
+        set { st with seenRetByMangled := seenRet', seenDefByMangled := seenDef' }
       outDecls := outDecls ++ [d]
     | .classDecl cd =>
+      let st ← get
       if cd.isForwardDecl || cd.operators.isEmpty then
         for f in cd.fields do
-          validateStdTypesInQual sym f.ty
+          MonadExcept.ofExcept (validateStdTypesInQual st.sym f.ty)
         outDecls := outDecls ++ [d]
       else
         for f in cd.fields do
-          validateStdTypesInQual sym f.ty
-        let some ci0 := sym.classes.get? cd.name
-          | throw s!"internal error: class '{cd.name}' missing from SymbolTable"
+          MonadExcept.ofExcept (validateStdTypesInQual st.sym f.ty)
+        let clsKey :=
+          if st.sym.classes.contains cd.name then cd.name
+          else manglePath (curNs ++ [cd.name])
+        let some ci0 := st.sym.classes.get? clsKey
+          | throw s!"internal error: class '{clsKey}' missing from SymbolTable"
+        let mut sym := st.sym
         let mut ci := ci0
+        let mut seenDef := st.seenDefByMangled
         let mut opFnDecls : List CppDecl := []
         for od in cd.operators do
-          let (fd, mi, fi) ← lowerOneMemberOperator sym cd.name ci od
-          if seenDefByMangled.contains fd.name && fd.body.isSome then
+          let (fd, mi, fi) ← MonadExcept.ofExcept (lowerOneMemberOperator sym clsKey ci od)
+          if seenDef.contains fd.name && fd.body.isSome then
             throw s!"duplicate definition of member operator '{fd.name}'"
           if fd.body.isSome then
-            seenDefByMangled := seenDefByMangled.insert fd.name
+            seenDef := seenDef.insert fd.name
           ci := { ci with operators := ci.operators ++ [(od.op, mi)] }
           let clsUsings := sym.activeUsings ci.nsPath
           sym := {
@@ -321,11 +337,16 @@ def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
             fnScopeUsings := sym.fnScopeUsings.insert fd.name clsUsings
           }
           opFnDecls := opFnDecls ++ [.fnDecl fd]
-        sym := { sym with classes := sym.classes.insert cd.name ci }
+        sym := { sym with classes := sym.classes.insert clsKey ci }
+        set { st with sym, seenDefByMangled := seenDef }
         outDecls := outDecls ++ [.classDecl { cd with operators := [] }] ++ opFnDecls
     | .operatorDecl od =>
+      let st ← get
+      let mut sym := st.sym
       if let some qc := od.qualClass then
-        let clsCanon ← match ← resolveClassInScope sym [] (sym.activeUsings []) qc false with
+        let activeU := sym.activeUsings curNs
+        let clsOpt ← MonadExcept.ofExcept (resolveClassInScope sym curNs activeU qc false)
+        let clsCanon ← match clsOpt with
           | some c => pure c
           | none =>
             let raw := String.intercalate "__" qc
@@ -333,11 +354,11 @@ def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
             else throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator"
         let some ci0 := sym.classes.get? clsCanon
           | throw s!"unknown class '{clsCanon}' in out-of-line operator"
-        let (fd, mi, fi) ← lowerOneMemberOperator sym clsCanon ci0 od
-        if seenDefByMangled.contains fd.name && fd.body.isSome then
+        let (fd, mi, fi) ← MonadExcept.ofExcept (lowerOneMemberOperator sym clsCanon ci0 od)
+        if st.seenDefByMangled.contains fd.name && fd.body.isSome then
           throw s!"duplicate definition of member operator '{fd.name}'"
-        if fd.body.isSome then
-          seenDefByMangled := seenDefByMangled.insert fd.name
+        let seenDef' :=
+          if fd.body.isSome then st.seenDefByMangled.insert fd.name else st.seenDefByMangled
         let hasPrev := ci0.operators.any fun (op0, m0) =>
           op0 == od.op && m0.mangledName == mi.mangledName
         let ci' :=
@@ -349,27 +370,36 @@ def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
           fnEnclosingNs := sym.fnEnclosingNs.insert fd.name ci0.nsPath
           fnScopeUsings := sym.fnScopeUsings.insert fd.name (sym.activeUsings ci0.nsPath)
         }
+        set { st with sym, seenDefByMangled := seenDef' }
         outDecls := outDecls ++ [.fnDecl fd]
       else
-        validateFreeOpDecl sym od
-        validateStdTypesInQual sym od.retTy
-        for p in od.params do
-          validateStdTypesInQual sym p.ty
-        let opNs := (od.params.findSome? fun p => ownerNsOfParam? sym p.ty).getD []
+        let activeU := sym.activeUsings curNs
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope sym curNs activeU od.retTy)
+        let params ← od.params.mapM fun p => do
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope sym curNs activeU p.ty)
+          pure { p with ty := pty }
+        let odRes := { od with retTy, params }
+        MonadExcept.ofExcept (validateFreeOpDecl sym odRes)
+        MonadExcept.ofExcept (validateStdTypesInQual sym retTy)
+        for p in params do
+          MonadExcept.ofExcept (validateStdTypesInQual sym p.ty)
+        let opNs :=
+          if !curNs.isEmpty then curNs
+          else (params.findSome? fun p => ownerNsOfParam? sym p.ty).getD []
         let stem := manglePath (opNs ++ [mangleOpName od.op])
-        let mName := mangleFnName stem (od.params.map (·.ty)) true false
-        if seenDefByMangled.contains mName && od.body.isSome then
+        let mName := mangleFnName stem (params.map (·.ty)) true false
+        if st.seenDefByMangled.contains mName && od.body.isSome then
           throw s!"duplicate definition of operator '{mName}'"
-        if od.body.isSome then
-          seenDefByMangled := seenDefByMangled.insert mName
+        let seenDef' :=
+          if od.body.isSome then st.seenDefByMangled.insert mName else st.seenDefByMangled
         let fi : FnInfo := {
           mangledName := mName, stem, nsPath := opNs, rawName := mangleOpName od.op
-          retTy := od.retTy, params := od.params
-          isStatic := od.isStatic, isInline := od.isInline, hasDef := od.body.isSome
+          retTy, params, isStatic := od.isStatic, isInline := od.isInline
+          hasDef := od.body.isSome
         }
         let fd : FnDecl := {
           name := mName, isStatic := od.isStatic, isInline := od.isInline
-          retTy := od.retTy, params := od.params, body := od.body
+          retTy, params, body := od.body
         }
         let hasPrev := sym.freeOperators.any fun (op0, f0) =>
           op0 == od.op && f0.mangledName == mName
@@ -380,10 +410,18 @@ def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
           fnEnclosingNs := sym.fnEnclosingNs.insert mName opNs
           fnScopeUsings := sym.fnScopeUsings.insert mName (sym.activeUsings opNs)
         }
+        set { st with sym, seenDefByMangled := seenDef' }
         outDecls := outDecls ++ [.fnDecl fd]
     | other =>
       outDecls := outDecls ++ [other]
-  pure ({ decls := outDecls }, sym)
+  pure outDecls
+
+/-- Validate free function overload declarations and collect & lower all member and free
+operator declarations into mangled `FnDecl`s registered in `SymbolTable`. -/
+def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
+    Except String (CppUnit × SymbolTable) := do
+  let (outDecls, finalSt) ← (collectOpDecls [] unit.decls).run { sym := sym0 }
+  pure ({ decls := outDecls }, finalSt.sym)
 
 /-! ## 2-Rank Deterministic Static Overload Resolution -/
 
@@ -498,7 +536,8 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
     else
       match abiOverride?.getD (refAbiOf sym true false inner.ty) with
       | .valueReg =>
-        if canonTypeEq sym inner.ty srcVal.ty then some 0
+        if canonTypeEq sym inner.ty srcVal.ty then
+          if arg.isLVal && !srcVal.isConst then some 1 else some 0
         else rankParamArg sym { inner with isConst := false } arg
       | .memPtr =>
         if !arg.isMemBacked then none
@@ -693,7 +732,12 @@ private def buildResolvedCallExpr (ctx : CheckCtx) (chk : CheckExprFn) (fi : FnI
   if targs.length < fi.params.length then
     let defNs := ctx.sym.fnEnclosingNs.getD fi.mangledName ctx.curNs
     let defUs := ctx.sym.fnScopeUsings.getD fi.mangledName ctx.curUsings
-    let defCtx : CheckCtx := { ctx with curNs := defNs, curUsings := defUs, locals := [] }
+    let defCtx : CheckCtx := {
+      ctx with
+      curNs := defNs, curUsings := defUs
+      enclosingClass := none, thisIsConst := false, inCtorOrDtor := false
+      locals := [], frozenLocals := {}
+    }
     for p in fi.params.drop targs.length do
       let some defE := p.defaultVal
         | throw s!"too few arguments in call to '{fi.mangledName}'"
@@ -718,62 +762,109 @@ private def buildResolvedCallExpr (ctx : CheckCtx) (chk : CheckExprFn) (fi : FnI
   }
 
 /-- Resolve a user-defined operator `op` on `operands` (1 for unary, 2 for binary/index),
-checking member operators on operand 0's class first, then free operators. -/
+evaluating member and free operator candidates together in overload resolution. -/
 private def resolveUserOperator? (ctx : CheckCtx) (op : OverloadOp) (opSym : String)
     (operands : List TypedExpr) : Except String (Option TypedExpr) := do
   if !operands.any (fun te => isClassOrEnumTy ctx.sym te.ty) then
     return none
   let dummyChk : CheckExprFn := fun _ e => throw s!"unexpected default arg in operator {repr e}"
-  -- 1. Member operators on the first operand's class
-  if let some first := operands.head? then
-    if let some clsNm := classNameOfType? ctx.sym first.ty then
-      if let some ci := ctx.sym.classes.get? clsNm then
-        let memMatches := ci.operators.filterMap fun (op0, mi) =>
-          if op0 == op then
-            ctx.sym.fnByMangled.get? mi.mangledName |>.map fun fi => (mi, fi)
-          else none
-        if !memMatches.isEmpty then
-          let memFns := memMatches.map (·.2)
-          -- Try member candidates first; if none match and free operators exist, check free too
-          let anyViable := memFns.any fun fi => (rankCandidate ctx.sym fi operands).isSome
-          if anyViable || (ctx.sym.freeOperators.filter (·.1 == op)).isEmpty then
-            let winner ← pickOverloadWinner ctx.sym s!"{clsNm}::operator{opSym}" memFns operands
-            if let some (mi, _) :=
-                memMatches.find? (fun (_, f) => f.mangledName == winner.mangledName) then
-              checkMemberOpAccess ctx mi
-            return some (← buildResolvedCallExpr ctx dummyChk winner operands)
-  -- 2. Free operators
-  let freeFns := ctx.sym.freeOperators.filterMap fun (op0, fi) =>
+  -- Collect both member operators on operand 0's class and free operators
+  let (memMatches, memClsNm) : List (MethodInfo × FnInfo) × String :=
+    match operands.head? with
+    | some first =>
+      match classNameOfType? ctx.sym first.ty with
+      | some clsNm =>
+        match ctx.sym.classes.get? clsNm with
+        | some ci =>
+          let ms : List (MethodInfo × FnInfo) := ci.operators.filterMap fun (op0, mi) =>
+            if op0 == op then
+              ctx.sym.fnByMangled.get? mi.mangledName |>.map fun fi => (mi, fi)
+            else none
+          (ms, clsNm)
+        | none => ([], clsNm)
+      | none => ([], "")
+    | none => ([], "")
+  let memFns : List FnInfo := memMatches.map (·.2)
+  let freeFns : List FnInfo := ctx.sym.freeOperators.filterMap fun (op0, fi) =>
     if op0 == op then some fi else none
-  if !freeFns.isEmpty then
-    let winner ← pickOverloadWinner ctx.sym s!"operator{opSym}" freeFns operands
+  let allFns := memFns ++ freeFns
+  if !allFns.isEmpty then
+    let callLbl :=
+      if freeFns.isEmpty && !memClsNm.isEmpty then s!"{memClsNm}::operator{opSym}"
+      else s!"operator{opSym}"
+    let winner ← pickOverloadWinner ctx.sym callLbl allFns operands
+    if let some (mi, _) :=
+        memMatches.find? (fun (_, f) => f.mangledName == winner.mangledName) then
+      checkMemberOpAccess ctx mi
     return some (← buildResolvedCallExpr ctx dummyChk winner operands)
   -- If an operand is a struct/class (not an enum using builtin `==`/`<`), fail closed cleanly
   if operands.any (fun te => (classNameOfType? ctx.sym te.ty).isSome) then
-    let argStr := String.intercalate ", " (operands.map fun a => ppQualType a.ty)
+    let argStr := String.intercalate ", " (operands.map fun (a : TypedExpr) => ppQualType a.ty)
     throw s!"no operator '{opSym}' overload defined for ({argStr})"
   pure none
 
-/-- Build a comparison expression (`a == b` or `a < b`) on `TypedExpr` probes, using user
-`operator==` / `operator<` if defined and builtin comparison otherwise. -/
-private def resolveComparisonExpr (ctx : CheckCtx) (isLt : Bool)
-    (lhs rhs : TypedExpr) : Except String CppExpr := do
-  let ovOp : OverloadOp := if isLt then .lt else .eq
-  let binOp : BinOp := if isLt then .lt else .eq
-  let symStr := if isLt then "<" else "=="
-  if let some res ← resolveUserOperator? ctx ovOp symStr [lhs, rhs] then
-    return res.expr
-  let lt := unwrapUnscopedEnumTy ctx.sym lhs.ty.stripRef.ty
-  let rt := unwrapUnscopedEnumTy ctx.sym rhs.ty.stripRef.ty
-  if isScopedEnumTy ctx.sym lt || isScopedEnumTy ctx.sym rt then
-    if !canonTypeEq ctx.sym lt rt then
-      throw (s!"incompatible scoped enum types in '{symStr}': " ++
-        s!"{ppQualType lhs.ty} vs {ppQualType rhs.ty}")
-    return .binary binOp lhs.expr rhs.expr
-  if (isArithTy lt && isArithTy rt) ||
-     ((lt matches .ptr _) && (rt matches .ptr _) && canonTypeEq ctx.sym lt rt) then
-    return .binary binOp lhs.expr rhs.expr
-  throw s!"type '{ppQualType lhs.ty}' does not support '{symStr}' comparison"
+mutual
+  private partial def resolveOptEqExpr (ctx : CheckCtx) (lhs rhs : TypedExpr) :
+      Except String CppExpr := do
+    let lBase := lhs.ty.stripRef
+    let rBase := rhs.ty.stripRef
+    let (.optional e1, .optional e2) := (lBase.ty, rBase.ty)
+      | throw "internal error: resolveOptEqExpr on non-optional"
+    if !canonTypeEq ctx.sym e1.ty e2.ty then
+      throw s!"cannot compare '{ppQualType lhs.ty}' with '{ppQualType rhs.ty}'"
+    let plainT := { e1 with isConst := false }
+    let pA : TypedExpr := { expr := .var "a", ty := plainT, isLVal := true }
+    let pB : TypedExpr := { expr := .var "b", ty := plainT, isLVal := true }
+    let eqBody ← resolveComparisonExpr ctx false pA pB
+    pure (.stdCall "__cpp_opt_eq" [plainT] [lhs.expr, rhs.expr, eqBody])
+
+  private partial def resolveExpEqExpr (ctx : CheckCtx) (lhs rhs : TypedExpr) :
+      Except String CppExpr := do
+    let lBase := lhs.ty.stripRef
+    let rBase := rhs.ty.stripRef
+    let (.expected o1 e1, .expected o2 e2) := (lBase.ty, rBase.ty)
+      | throw "internal error: resolveExpEqExpr on non-expected"
+    if !canonTypeEq ctx.sym o1.ty o2.ty || !canonTypeEq ctx.sym e1.ty e2.ty then
+      throw s!"cannot compare '{ppQualType lhs.ty}' with '{ppQualType rhs.ty}'"
+    let plainOk := { o1 with isConst := false }
+    let plainErr := { e1 with isConst := false }
+    let okEq ←
+      if plainOk.ty == .void then pure (.boolLit true)
+      else
+        let pOkA : TypedExpr := { expr := .var "a_ok", ty := plainOk, isLVal := true }
+        let pOkB : TypedExpr := { expr := .var "b_ok", ty := plainOk, isLVal := true }
+        resolveComparisonExpr ctx false pOkA pOkB
+    let pErrA : TypedExpr := { expr := .var "a_err", ty := plainErr, isLVal := true }
+    let pErrB : TypedExpr := { expr := .var "b_err", ty := plainErr, isLVal := true }
+    let errEq ← resolveComparisonExpr ctx false pErrA pErrB
+    pure (.stdCall "__cpp_exp_eq" [plainOk, plainErr] [lhs.expr, rhs.expr, okEq, errEq])
+
+  /-- Build a comparison expression (`a == b` or `a < b`) on `TypedExpr` probes, using user
+  `operator==` / `operator<` if defined and builtin comparison otherwise. -/
+  private partial def resolveComparisonExpr (ctx : CheckCtx) (isLt : Bool)
+      (lhs rhs : TypedExpr) : Except String CppExpr := do
+    if !isLt then
+      match lhs.ty.stripRef.ty, rhs.ty.stripRef.ty with
+      | .optional _, .optional _ => return ← resolveOptEqExpr ctx lhs rhs
+      | .expected _ _, .expected _ _ => return ← resolveExpEqExpr ctx lhs rhs
+      | _, _ => pure ()
+    let ovOp : OverloadOp := if isLt then .lt else .eq
+    let binOp : BinOp := if isLt then .lt else .eq
+    let symStr := if isLt then "<" else "=="
+    if let some res ← resolveUserOperator? ctx ovOp symStr [lhs, rhs] then
+      return res.expr
+    let lt := unwrapUnscopedEnumTy ctx.sym lhs.ty.stripRef.ty
+    let rt := unwrapUnscopedEnumTy ctx.sym rhs.ty.stripRef.ty
+    if isScopedEnumTy ctx.sym lt || isScopedEnumTy ctx.sym rt then
+      if !canonTypeEq ctx.sym lt rt then
+        throw (s!"incompatible scoped enum types in '{symStr}': " ++
+          s!"{ppQualType lhs.ty} vs {ppQualType rhs.ty}")
+      return .binary binOp lhs.expr rhs.expr
+    if (isArithTy lt && isArithTy rt) ||
+       ((lt matches .ptr _) && (rt matches .ptr _) && canonTypeEq ctx.sym lt rt) then
+      return .binary binOp lhs.expr rhs.expr
+    throw s!"type '{ppQualType lhs.ty}' does not support '{symStr}' comparison"
+end
 
 /-! ## Builtin Methods on `optional<T>`, `expected<T, E>`, and `span<T>` -/
 
@@ -1151,7 +1242,8 @@ private def resolveStdCtorExpr? (ctx : CheckCtx) (chk : CheckExprFn) (rawTy : Qu
 
 /-! ## Statement Hook for Std Value Templates & Indexed Assignment -/
 
-private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : CppStmt) :
+private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
+    (chk : CheckExprFn) (s : CppStmt) :
     Except String (Option (CppStmt × List LocalVarInfo)) := do
   match s with
   | .ctorDecl ty nm args =>
@@ -1269,31 +1361,49 @@ private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : Cpp
           return some (.incDec (.deref (.unary .addrOf idxCall.expr)) isInc, [])
         | _ => throw "cannot increment/decrement non-reference 'operator[]' result"
     pure none
-  | .assign (.dot (.var baseNm) fld) none rhs =>
-    if let some loc := ctx.lookupLocal baseNm then
-      if !loc.ty.isConst && !(loc.ty.isRef && loc.ty.stripRef.isConst) then
-        if let some clsNm := classNameOfType? ctx.sym loc.ty then
-          if let some ci := ctx.sym.classes.get? clsNm then
-            if let some fi := ci.fields.find? (·.name == fld) then
-              if isStdSroaQualTy fi.ty then
-                ctx.checkNotFrozenVar baseNm
-                if fi.ty.isConst then throw s!"cannot modify const field '{fld}'"
-                let tr ← chk ctx rhs
-                let re ← checkStdOrBaseCompat ctx.sym fi.ty tr s!"assignment to '{fld}'"
-                return some (.assign (.dot (.var baseNm) fld) none re, [])
+  | .assign (.deref base) op? rhs =>
+    let tb ← chk ctx base
+    if (classNameOfType? ctx.sym tb.ty).isSome then
+      if let some derefCall ← resolveUserOperator? ctx .unaryDeref "*" [tb] then
+        match derefCall.ty.ty with
+        | .ref elem =>
+          if elem.isConst then
+            throw "cannot write through const reference returned by 'operator*'"
+          let tr ← chk ctx rhs
+          checkValueAssignMoveCopy ctx.sym elem op? tr "operator* assignment"
+          let re ← checkStdOrBaseCompat ctx.sym elem tr "operator* assignment"
+          return some (.assign (.deref (.unary .addrOf derefCall.expr)) op? re, [])
+        | _ =>
+          throw "cannot assign to non-reference value returned by 'operator*'"
     pure none
-  | .assign (.arrow ptrE fld) none rhs =>
-    let tp ← chk ctx ptrE
-    if let .ptr inner := tp.ty.stripRef.ty then
-      if !inner.isConst then
-        if let some clsNm := classNameOfType? ctx.sym inner then
-          if let some ci := ctx.sym.classes.get? clsNm then
-            if let some fi := ci.fields.find? (·.name == fld) then
-              if isStdSroaQualTy fi.ty then
-                if fi.ty.isConst then throw s!"cannot modify const field '{fld}'"
-                let tr ← chk ctx rhs
-                let re ← checkStdOrBaseCompat ctx.sym fi.ty tr s!"assignment to '{fld}'"
-                return some (.assign (.arrow tp.expr fld) none re, [])
+  | .incDec (.deref base) isInc =>
+    let tb ← chk ctx base
+    if (classNameOfType? ctx.sym tb.ty).isSome then
+      if let some derefCall ← resolveUserOperator? ctx .unaryDeref "*" [tb] then
+        match derefCall.ty.ty with
+        | .ref elem =>
+          if elem.isConst then
+            throw "cannot modify const reference returned by 'operator*'"
+          return some (.incDec (.deref (.unary .addrOf derefCall.expr)) isInc, [])
+        | _ => throw "cannot increment/decrement non-reference 'operator*' result"
+    pure none
+  | .assign (.dot baseLV fld) op? rhs =>
+    let (lv', lvTy) ← checkLValMutable hooks ctx (.dot baseLV fld)
+    if isStdSroaQualTy lvTy then
+      if op?.isSome then
+        throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
+      let tr ← chk ctx rhs
+      let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
+      return some (.assign lv' none re, [])
+    pure none
+  | .assign (.arrow ptrE fld) op? rhs =>
+    let (lv', lvTy) ← checkLValMutable hooks ctx (.arrow ptrE fld)
+    if isStdSroaQualTy lvTy then
+      if op?.isSome then
+        throw s!"compound assignment is unsupported on '{ppQualType lvTy}'"
+      let tr ← chk ctx rhs
+      let re ← checkStdOrBaseCompat ctx.sym lvTy tr s!"assignment to '{fld}'"
+      return some (.assign lv' none re, [])
     pure none
   | .retStmt [v] =>
     if isStdSroaQualTy ctx.retTy then
@@ -1388,17 +1498,14 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
         let hasV := CppExpr.stdCall "__cpp_sroa_flag" [] [tr.expr]
         let res := if op == .eq then CppExpr.unary .lognot hasV else hasV
         return some { expr := res, ty := QualType.plain .bool }
-      -- `optional<T> == optional<T>` / `!=`
-      if let (.optional e1, .optional e2) := (lBase.ty, rBase.ty) then
-        if !canonTypeEq ctx.sym e1.ty e2.ty then
-          throw s!"cannot compare '{ppQualType tl.ty}' with '{ppQualType tr.ty}'"
-        if isStdSroaQualTy e1 then
-          throw "equality on nested optional<...> templates is unsupported"
-        let plainT := { e1 with isConst := false }
-        let pA : TypedExpr := { expr := .var "a", ty := plainT, isLVal := true }
-        let pB : TypedExpr := { expr := .var "b", ty := plainT, isLVal := true }
-        let eqBody ← resolveComparisonExpr ctx false pA pB
-        let eqCall := CppExpr.stdCall "__cpp_opt_eq" [plainT] [tl.expr, tr.expr, eqBody]
+      -- `optional<T> == optional<T>` / `!=` (including nested `optional`/`expected`)
+      if let (.optional _, .optional _) := (lBase.ty, rBase.ty) then
+        let eqCall ← resolveOptEqExpr ctx tl tr
+        let res := if op == .eq then eqCall else .unary .lognot eqCall
+        return some { expr := res, ty := QualType.plain .bool }
+      -- `expected<T, E> == expected<T, E>` / `!=`
+      if let (.expected _ _, .expected _ _) := (lBase.ty, rBase.ty) then
+        let eqCall ← resolveExpEqExpr ctx tl tr
         let res := if op == .eq then eqCall else .unary .lognot eqCall
         return some { expr := res, ty := QualType.plain .bool }
     let some ovOp := binOpToOverloadOp? op | return none
@@ -1542,7 +1649,7 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     | _ => pure none
 
   resolveSpecialStmt := fun ctx chk s =>
-    resolveStdSpecialStmt? ctx chk s
+    resolveStdSpecialStmt? (extra.compose (mkOverloadHooks extra)) ctx chk s
 }
 
 /-- `ResolveHooks` plugging PR-CPP-3 static function overloading, default arguments, value

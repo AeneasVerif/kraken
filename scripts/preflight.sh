@@ -363,9 +363,12 @@ TARGETED_EXACT = frozenset(
         "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean",
         "bv_decide_qbe/BvDecideQbe/FFI.lean",
         "LeanQbeTest/T/Std3GuardTest.lean",
+        "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean",
         "examples/collatz_onefile/CollatzOneFile.lean",
         "LeanQbeTest/T/CompilerCoverageFixture.lean",
         "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
+        "tier1/Bench/GrindCheckers/Common/MetaBench.lean",
+        "tier1/Examples/PolyDenote/bench/Bench.lean",
     }
 )
 TARGETED_PREFIXES = ("native/", "attest/", "LeanQbe/T/Native/")
@@ -548,7 +551,10 @@ axiom_bypass_re = re.compile(
 )
 p03_pre_re = re.compile(
     r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|DecideConfig|native|config)\b|«decide»"
+    r"|DecideConfig|native|config|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy"
+    r"|csimp|CSimp|externAttr|implementedByAttr)\b|«decide»"
+    r"|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b",
+    re.DOTALL,
 )
 
 

@@ -19,13 +19,16 @@ across all three C++0 ABI classes (`.regHandle`, `.sroa`, `.memOnly`):
 * `LiveAllocMap`: abstract live-allocation map (`BitVec 64 → Option Nat`, definitionally equal to
   `Std.Alloc.Spec.AllocMap`) with `insert`/`erase` zero-leak algebra.
 * `OwnedRep α ρ`: resource-indexed RAII representation (`rep`, `res`, `wf`, `movedVal`, `dropRel`,
-  `wf_moved`, `drop_moved_noop`, `copyRel?`), POD lifting (`BytesRep.toOwned`), conditional-move
-  gating (`condOwned`, `condDropRel`), multi-ABI contracts (`dtorValSpec`, `dtorMemSpec`,
-  `moveRegSpec`, `movePtrSpec`), LIFO scope unwinding (`RaiiStack`), and reverse array element
-  teardown (`dropArrayRel`).
+  `wf_moved`, `drop_moved_noop`, `copyRel?`, `copyStep`), POD lifting (`BytesRep.toOwned`),
+  conditional-move gating (`condOwned`, `condDropRel`), multi-ABI contracts (`dtorValSpec`,
+  `dtorMemSpec`, `moveRegSpec`, `movePtrSpec`, `copyRegSpec`, `copyPtrSpec`, `moveAssignSpec`),
+  LIFO scope unwinding (`RaiiStack`, `AllocChain`), and reverse array element teardown
+  (`dropArrayRel`).
 * Multi-ABI `OwnedRep` instances & contracts: `.regHandle i64` `scopedCounterOwnedRep`, 4-GPR
   `.sroa` `dynBufOwnedRep` (`dyn_buffer<T>`), and 48B `.memOnly` `memDynBufOwnedRep`, with reusable
-  `DynBufPayload` slot-carving and `c0_calloc`/`c0_free` region-collapse theorems.
+  `DynBufPayload` slot-carving, `dynBuf{New,PushSroa,PopSroa,ClearSroa,PushPtr,GetPtr}Spec`,
+  `dynBufWf_*`/`dynBufArgPred_*`/`discharge_dynBuf_dtor_c0_free`, and `c0_calloc`/`c0_free`
+  region-collapse theorems.
 -/
 
 set_option autoImplicit false
@@ -109,6 +112,13 @@ def OwnedRep.condOwned {α ρ : Type} (O : OwnedRep α ρ) (alive : Bool)
     (vs : Tup Val O.rep.abi.valTys) (a : α) : Mem 64 → Prop :=
   if alive then O.rep.argPred vs a else emp
 
+/-- Copy transition relation extracted from `O.copyRel?` (`False` when non-copyable). -/
+def OwnedRep.copyStep {α ρ : Type} (O : OwnedRep α ρ)
+    (r : ρ) (a : α) (r' : ρ) (a' : α) : Prop :=
+  match O.copyRel? with
+  | some rel => rel r a r' a'
+  | none     => False
+
 /-- Resource drop transition gated by conditional-move alive flag (`alive = false` is a no-op). -/
 def OwnedRep.condDropRel {α ρ : Type} (O : OwnedRep α ρ) (alive : Bool)
     (r : ρ) (a : α) (r' : ρ) : Prop :=
@@ -157,11 +167,62 @@ def OwnedRep.movePtrSpec {α ρ : Type} (O : OwnedRep α ρ) :
         (O.res r ⋆ O.rep.atPtr pDst a ⋆ O.rep.atPtr pSrc aMoved ⋆ R_fr) m' →
         Q () m'
 
+/-- Contract for register/SROA copy `T copy(T src)` via `O.copyStep` (preserving source `a`
+while producing copy `a'` in registers `vs'`). -/
+def OwnedRep.copyRegSpec {α ρ : Type} (O : OwnedRep α ρ) :
+    Spec O.rep.abi.valTys O.rep.abi.valTys :=
+  fun vs m Q _ =>
+    ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
+      O.wf r a ∧
+      (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
+      ∀ r' a' vs' m',
+        O.copyStep r a r' a' →
+        O.wf r' a →
+        O.wf r' a' →
+        (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs' a' ⋆ R_fr) m' →
+        Q vs' m'
+
+/-- Contract for in-place pointer copy `copy_into(T * dst, const T * src)`: constructs copy `a'`
+at `region pDst O.rep.size` via `O.copyStep` while preserving `O.rep.atPtr pSrc a`. -/
+def OwnedRep.copyPtrSpec {α ρ : Type} (O : OwnedRep α ρ) :
+    Spec [i64, i64] [] :=
+  fun (pDst, pSrc, ()) m Q _ =>
+    ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
+      O.wf r a ∧
+      (O.res r ⋆ region pDst O.rep.size ⋆ O.rep.atPtr pSrc a ⋆ R_fr) m ∧
+      ∀ r' a' m',
+        O.copyStep r a r' a' →
+        O.wf r' a →
+        O.wf r' a' →
+        (O.res r' ⋆ O.rep.atPtr pDst a' ⋆ O.rep.atPtr pSrc a ⋆ R_fr) m' →
+        Q () m'
+
+/-- Contract for `T& operator=(T&&)` (`move_assign(T * dst, T * src)`): drops existing LHS
+`aDst` via `O.dropRel` before moving `aSrc` from `pSrc` into `pDst`, leaving `pSrc` in
+`O.movedVal` and returning `pDst`. -/
+def OwnedRep.moveAssignSpec {α ρ : Type} (O : OwnedRep α ρ) :
+    Spec [i64, i64] [i64] :=
+  fun (pDst, pSrc, ()) m Q _ =>
+    ∃ (r : ρ) (aDst aSrc : α) (R_fr : Mem 64 → Prop),
+      O.wf r aDst ∧
+      O.wf r aSrc ∧
+      (O.res r ⋆ O.rep.atPtr pDst aDst ⋆ O.rep.atPtr pSrc aSrc ⋆ R_fr) m ∧
+      ∀ r' aMoved m',
+        O.dropRel r aDst r' →
+        O.movedVal aMoved →
+        (O.res r' ⋆ O.rep.atPtr pDst aSrc ⋆ O.rep.atPtr pSrc aMoved ⋆ R_fr) m' →
+        Q (pDst, ()) m'
+
 /-- Heterogeneous lexical scope stack of live RAII objects (unwound head-first in LIFO reverse
 declaration order, matching `ClassRaii.insertRaiiDtors`). -/
 inductive RaiiStack (ρ : Type) : Type 1
   | nil  : RaiiStack ρ
   | cons : {α : Type} → (O : OwnedRep α ρ) → α → (Mem 64 → Prop) → RaiiStack ρ → RaiiStack ρ
+
+/-- Concatenate two `RaiiStack` scopes (`top` unwinds before `bottom`). -/
+def RaiiStack.append {ρ : Type} : RaiiStack ρ → RaiiStack ρ → RaiiStack ρ
+  | .nil, ys => ys
+  | .cons O a P rest, ys => .cons O a P (rest.append ys)
 
 /-- Combined spatial separation predicate of all owned objects on `RaiiStack`. -/
 def RaiiStack.mem {ρ : Type} : RaiiStack ρ → Mem 64 → Prop
@@ -182,6 +243,17 @@ def RaiiStack.allMoved {ρ : Type} : RaiiStack ρ → Prop
 def RaiiStack.unwindRel {ρ : Type} : ρ → RaiiStack ρ → ρ → Prop
   | r, .nil, r' => r' = r
   | r, .cons O a _ rest, r' => ∃ r₁, O.dropRel r a r₁ ∧ rest.unwindRel r₁ r'
+
+/-- Inductive witness that allocating `st : RaiiStack ρ` from base resource `r₀` reaches `rₙ`
+via per-entry transitions whose `O.dropRel` deterministically restores the pre-push resource. -/
+inductive RaiiStack.AllocChain {ρ : Type} : ρ → RaiiStack ρ → ρ → Prop
+  | nil {r : ρ} : RaiiStack.AllocChain r .nil r
+  | cons {α : Type} {O : OwnedRep α ρ} {a : α} {P : Mem 64 → Prop}
+      {rest : RaiiStack ρ} {r₀ r₁ r₂ : ρ} :
+      RaiiStack.AllocChain r₀ rest r₁ →
+      O.dropRel r₂ a r₁ →
+      (∀ r', O.dropRel r₂ a r' → r' = r₁) →
+      RaiiStack.AllocChain r₀ (.cons O a P rest) r₂
 
 /-- Sequential drop relation along a list in head-to-tail order. -/
 inductive DropSeqRel {α ρ : Type} (O : OwnedRep α ρ) : ρ → List α → ρ → Prop
@@ -366,6 +438,40 @@ def dynBufPushSroaSpec {α : Type} (R : BytesRep α)
             R.argPred vArgs v ⋆ R_fr) m') →
         Q bArgs' m'
 
+/-- Polymorphic contract for SROA value-chaining `dyn_buffer<T>::pop` (`b ↦ b'`). -/
+def dynBufPopSroaSpec {α : Type} (R : BytesRep α)
+    (heapInv : BitVec 64 → LiveAllocMap → Mem 64 → Prop) :
+    Spec [i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  fun bArgs m Q _ =>
+    let h := bArgs.1
+    ∃ (live : LiveAllocMap) (st : DynBufState α) (R_fr : Mem 64 → Prop),
+      DynBufWf R live st ∧
+      (heapInv h live ⋆ (dynBufOwnedRep R h (heapInv h)).rep.argPred bArgs st ⋆ R_fr) m ∧
+      ∀ bArgs' m',
+        let st' : DynBufState α :=
+          { st with xs := if 0 < st.xs.length then st.xs.dropLast else st.xs }
+        (DynBufWf R live st' ∧
+          (heapInv h live ⋆ (dynBufOwnedRep R h (heapInv h)).rep.argPred bArgs' st' ⋆
+            R_fr) m') →
+        Q bArgs' m'
+
+/-- Polymorphic contract for SROA value-chaining `dyn_buffer<T>::clear` (`b ↦ b'`, `xs ↦ []`).
+-/
+def dynBufClearSroaSpec {α : Type} (R : BytesRep α)
+    (heapInv : BitVec 64 → LiveAllocMap → Mem 64 → Prop) :
+    Spec [i64, i64, i64, i64] [i64, i64, i64, i64] :=
+  fun bArgs m Q _ =>
+    let h := bArgs.1
+    ∃ (live : LiveAllocMap) (st : DynBufState α) (R_fr : Mem 64 → Prop),
+      DynBufWf R live st ∧
+      (heapInv h live ⋆ (dynBufOwnedRep R h (heapInv h)).rep.argPred bArgs st ⋆ R_fr) m ∧
+      ∀ bArgs' m',
+        let st' : DynBufState α := { st with xs := [] }
+        (DynBufWf R live st' ∧
+          (heapInv h live ⋆ (dynBufOwnedRep R h (heapInv h)).rep.argPred bArgs' st' ⋆
+            R_fr) m') →
+        Q bArgs' m'
+
 /-- Polymorphic contract for pointer-receiver `dyn_buffer<T>::push` (`b->push(v)` /
 `b->push_ref(v)`) across `.regHandle`, `.sroa`, and `.memOnly` element types `R`. -/
 def dynBufPushPtrSpec {α : Type} (R : BytesRep α) (h : BitVec 64)
@@ -475,6 +581,46 @@ theorem RaiiStack.unwind_two_lifo {ρ : Type} {α₁ α₂ : Type}
     (RaiiStack.cons O₂ a₂ P₂ (.cons O₁ a₁ P₁ .nil)).unwindRel r₀ r₂ :=
   ⟨r₁, h₂, ⟨r₂, h₁, rfl⟩⟩
 
+theorem RaiiStack.unwind_cons {ρ α : Type} (O : OwnedRep α ρ) (a : α) (P : Mem 64 → Prop)
+    (rest : RaiiStack ρ) {r₀ r₁ r₂ : ρ}
+    (hHead : O.dropRel r₀ a r₁) (hTail : rest.unwindRel r₁ r₂) :
+    (RaiiStack.cons O a P rest).unwindRel r₀ r₂ :=
+  ⟨r₁, hHead, hTail⟩
+
+theorem RaiiStack.unwind_append {ρ : Type} (xs ys : RaiiStack ρ) {r₀ r₁ r₂ : ρ}
+    (h₁ : xs.unwindRel r₀ r₁) (h₂ : ys.unwindRel r₁ r₂) :
+    (xs.append ys).unwindRel r₀ r₂ := by
+  induction xs generalizing r₀ with
+  | nil =>
+    cases h₁
+    exact h₂
+  | cons O a P rest ih =>
+    rcases h₁ with ⟨rm, hDrop, hRest⟩
+    exact ⟨rm, hDrop, ih hRest⟩
+
+theorem RaiiStack.unwind_of_allocChain {ρ : Type} {st : RaiiStack ρ} {r₀ rₙ : ρ}
+    (h : RaiiStack.AllocChain r₀ st rₙ) : st.unwindRel rₙ r₀ := by
+  induction h with
+  | nil => rfl
+  | cons _ hDrop _ ih => exact ⟨_, hDrop, ih⟩
+
+theorem RaiiStack.zero_leak_of_alloc_unwind {ρ : Type} {st : RaiiStack ρ} {r₀ rₙ r' : ρ}
+    (hChain : RaiiStack.AllocChain r₀ st rₙ) (hUnwind : st.unwindRel rₙ r') :
+    r' = r₀ := by
+  induction hChain generalizing r' with
+  | nil => exact hUnwind
+  | cons _ _ hDet ih =>
+    rcases hUnwind with ⟨rm, hDrop, hTail⟩
+    rw [hDet rm hDrop] at hTail
+    exact ih hTail
+
+theorem RaiiStack.allocChain_moved {ρ α : Type} (O : OwnedRep α ρ) (a : α)
+    (P : Mem 64 → Prop) {rest : RaiiStack ρ} {r₀ r₁ : ρ}
+    (hRest : RaiiStack.AllocChain r₀ rest r₁)
+    (hm : O.movedVal a) (hDet : ∀ r', O.dropRel r₁ a r' → r' = r₁) :
+    RaiiStack.AllocChain r₀ (.cons O a P rest) r₁ :=
+  .cons hRest (O.drop_moved_noop r₁ a hm) hDet
+
 theorem DropSeqRel.append {α ρ : Type} {O : OwnedRep α ρ}
     {xs ys : List α} {r₀ r₁ r₂ : ρ}
     (h₁ : DropSeqRel O r₀ xs r₁) (h₂ : DropSeqRel O r₁ ys r₂) :
@@ -506,26 +652,6 @@ theorem OwnedRep.dropArrayRel_allMoved_refl {α ρ : Type} (O : OwnedRep α ρ)
     (r : ρ) (xs : List α) (hm : ∀ x ∈ xs, O.movedVal x) :
     O.dropArrayRel r xs r :=
   DropSeqRel.allMoved_refl O r xs.reverse (fun x hx => hm x (List.mem_reverse.mp hx))
-
-private theorem region_split_owned (a : BitVec 64) (n₁ n₂ : Nat) (h : n₁ + n₂ ≤ 2 ^ 64) :
-    region a (n₁ + n₂) = (region a n₁ ⋆ region (a + BitVec.ofNat 64 n₁) n₂) := by
-  funext m
-  apply propext
-  constructor
-  · rintro ⟨bs, hl, rfl⟩
-    have htake : (bs.take n₁).length = n₁ := List.length_take_of_le (by omega)
-    have hdrop : (bs.drop n₁).length = n₂ := by rw [List.length_drop]; omega
-    have happ := Mem.At_append_sep (bs.take n₁) (bs.drop n₁) a (by omega)
-    rw [List.take_append_drop, htake] at happ
-    obtain ⟨m₁, m₂, hu, hd, h₁, h₂⟩ := sep_iff.mp ((congrFun happ (bs.At a)).mp rfl)
-    exact sep_iff.mpr ⟨m₁, m₂, hu, hd, ⟨bs.take n₁, htake, h₁.symm⟩,
-      ⟨bs.drop n₁, hdrop, h₂.symm⟩⟩
-  · intro hsep
-    obtain ⟨m₁, m₂, hu, hd, ⟨bs₁, hl₁, rfl⟩, ⟨bs₂, hl₂, rfl⟩⟩ := sep_iff.mp hsep
-    have happ := Mem.At_append_sep bs₁ bs₂ a (by omega)
-    rw [hl₁] at happ
-    exact ⟨bs₁ ++ bs₂, by rw [List.length_append]; omega,
-      ((congrFun happ m).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
 
 theorem DynBufWf.buf_ne_zero_of_lt {α : Type} {R : BytesRep α} {live : LiveAllocMap}
     {st : DynBufState α} (hwf : DynBufWf R live st) (hlt : st.xs.length < st.cap) :
@@ -585,6 +711,76 @@ theorem DynBufWf.push {α : Type} {R : BytesRep α} {live : LiveAllocMap}
   simp only [hne, ↓reduceIte]
   exact hif
 
+private theorem list_length_dropLast_le {α : Type} (xs : List α) :
+    xs.dropLast.length ≤ xs.length := by
+  rw [List.length_dropLast]
+  exact Nat.sub_le xs.length 1
+
+theorem DynBufWf.pop {α : Type} {R : BytesRep α} {live : LiveAllocMap}
+    {st : DynBufState α} (hwf : DynBufWf R live st) :
+    DynBufWf R live { st with xs := st.xs.dropLast } := by
+  rcases hwf with ⟨hlen, hcap, hif⟩
+  refine ⟨Nat.le_trans (list_length_dropLast_le st.xs) hlen, hcap, ?_⟩
+  by_cases hb : st.buf = 0#64
+  · simp only [hb, ↓reduceIte] at hif ⊢
+    rcases hif with ⟨hc, hbc, hxs⟩
+    exact ⟨hc, hbc, by simp [hxs]⟩
+  · simp only [hb, ↓reduceIte] at hif ⊢
+    exact hif
+
+theorem DynBufWf.clear {α : Type} {R : BytesRep α} {live : LiveAllocMap}
+    {st : DynBufState α} (hwf : DynBufWf R live st) :
+    DynBufWf R live { st with xs := [] } := by
+  rcases hwf with ⟨_, hcap, hif⟩
+  refine ⟨Nat.zero_le st.cap, hcap, ?_⟩
+  by_cases hb : st.buf = 0#64
+  · simp only [hb, ↓reduceIte] at hif ⊢
+    exact ⟨hif.1, hif.2.1, trivial⟩
+  · simp only [hb, ↓reduceIte] at hif ⊢
+    exact hif
+
+theorem dynBufWf_moved_empty {α : Type} (R : BytesRep α) (live : LiveAllocMap) :
+    DynBufWf R live { buf := 0#64, cap := 0, bufCap := 0, xs := [] } :=
+  wf_moved_dynBuf R live 0#64 0 0 [] ⟨rfl, rfl, rfl, rfl⟩
+
+theorem dynBufWf_of_calloc {α : Type} (R : BytesRep α) (live : LiveAllocMap)
+    {p : BitVec 64} {cap bufCap : Nat}
+    (hne : p ≠ 0#64) (hcapPos : 0 < cap) (hcapLt : cap < 2 ^ 64)
+    (hsz : cap * R.size ≤ bufCap) (haddr : p.toNat + bufCap < 2 ^ 64) :
+    DynBufWf R (live.insert p bufCap) { buf := p, cap := cap, bufCap := bufCap, xs := [] } := by
+  refine ⟨Nat.zero_le cap, hcapLt, ?_⟩
+  simp only [hne, ↓reduceIte, LiveAllocMap.insert_self]
+  exact ⟨hcapPos, Nat.mul_comm R.size cap ▸ hsz, haddr, trivial⟩
+
+theorem buf_ne_zero_of_idx {α : Type} {R : BytesRep α} {live : LiveAllocMap}
+    {st : DynBufState α} {k : Nat} (hwf : DynBufWf R live st) (hk : k < st.xs.length) :
+    st.buf ≠ 0#64 := fun h0 => by
+  rcases hwf with ⟨_, _, hif⟩
+  simp only [h0, ↓reduceIte] at hif
+  rw [hif.2.2] at hk
+  exact Nat.not_lt_zero k hk
+
+theorem dynBufArgPred_moved_intro {α : Type} (R : BytesRep α) (h : BitVec 64)
+    {F : Mem 64 → Prop} {m : Mem 64} (hm : F m) :
+    (dynBufArgPred R h (h, 0#64, 0#64, 0#64, ())
+      { buf := 0#64, cap := 0, bufCap := 0, xs := [] } ⋆ F) m := by
+  dsimp only [dynBufArgPred, DynBufPayload]
+  rw [sep_assoc, pureSep_sep_l]
+  refine ⟨⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+  simp only [↓reduceIte, emp_sep]; exact hm
+
+theorem extract_dynBufArgPred {α : Type} {R : BytesRep α} {h : BitVec 64}
+    {vs : Tup Val [i64, i64, i64, i64]} {st : DynBufState α}
+    {A B : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ dynBufArgPred R h vs st ⋆ B) m) :
+    (vs.1 = h ∧ vs.2.1 = st.buf ∧ vs.2.2.1 = BitVec.ofNat 64 st.xs.length ∧
+      vs.2.2.2.1 = BitVec.ofNat 64 st.cap) ∧
+    (A ⋆ DynBufPayload R st ⋆ B) m := by
+  dsimp only [dynBufArgPred] at hm
+  rw [← sep_assoc A, sep_comm A (pureSep _), sep_assoc (pureSep _), sep_assoc (pureSep _),
+    pureSep_sep_l] at hm
+  exact ⟨hm.1, hm.2⟩
+
 theorem DynBufPayload.of_zero_bytes {α : Type} (R : BytesRep α)
     {buf : BitVec 64} {cap bufCap : Nat} (hne : buf ≠ 0#64) {m : Mem 64}
     (hm : bytes buf (List.replicate bufCap 0) m) :
@@ -599,6 +795,19 @@ theorem DynBufPayload.of_zero_bytes_frame {α : Type} (R : BytesRep α)
     (hm : (bytes buf (List.replicate bufCap 0) ⋆ F) m) :
     (DynBufPayload R { buf := buf, cap := cap, bufCap := bufCap, xs := [] } ⋆ F) m :=
   sep_mono (fun _ => DynBufPayload.of_zero_bytes R hne) hm
+
+theorem dynBufArgPred_alloc_intro {α : Type} (R : BytesRep α) (h p capW : BitVec 64)
+    (bufCap : Nat) (hne : p ≠ 0#64) {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes p (List.replicate bufCap 0) ⋆ F) m) :
+    (dynBufArgPred R h (h, p, 0#64, capW, ())
+      { buf := p, cap := capW.toNat, bufCap := bufCap, xs := [] } ⋆ F) m := by
+  have hmPay : (DynBufPayload R
+      { buf := p, cap := capW.toNat, bufCap := bufCap, xs := [] } ⋆ F) m :=
+    DynBufPayload.of_zero_bytes_frame R hne hm
+  dsimp only [dynBufArgPred]
+  rw [sep_assoc, pureSep_sep_l]
+  refine ⟨⟨rfl, rfl, rfl, ?_⟩, hmPay⟩
+  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 theorem DynBufPayload.to_region {α : Type} (R : BytesRep α) {live : LiveAllocMap}
     {st : DynBufState α} (hwf : DynBufWf R live st) (hne : st.buf ≠ 0#64)
@@ -617,7 +826,7 @@ theorem DynBufPayload.to_region {α : Type} (R : BytesRep α) {live : LiveAllocM
       region (st.buf + BitVec.ofNat 64 (R.size * st.xs.length))
         (st.bufCap - R.size * st.xs.length)) m :=
     sep_mono (fun _ => arrayBy_to_region R hxFit) hm
-  rw [← region_split_owned st.buf (R.size * st.xs.length)
+  rw [← region_split_add st.buf (R.size * st.xs.length)
       (st.bufCap - R.size * st.xs.length) (by omega),
     Nat.add_sub_of_le hxLe] at hmReg
   exact ⟨hmReg, hlive⟩
@@ -629,6 +838,29 @@ theorem DynBufPayload.to_region_frame {α : Type} (R : BytesRep α) {live : Live
   obtain ⟨m₁, m₂, hu, hd, hp, hf⟩ := sep_iff.mp hm
   obtain ⟨hreg, hlive⟩ := DynBufPayload.to_region R hwf hne hp
   exact ⟨sep_iff.mpr ⟨m₁, m₂, hu, hd, hreg, hf⟩, hlive⟩
+
+theorem discharge_dynBuf_dtor_c0_free {α : Type} (R : BytesRep α)
+    (heapInv : LiveAllocMap → Mem 64 → Prop)
+    {Γ : Env} {X : XPost} {Q : Post []} {h : BitVec 64}
+    {live : LiveAllocMap} {st : DynBufState α} {R_fr : Mem 64 → Prop} {m : Mem 64}
+    (hFree : ∀ (cap : Nat),
+      live st.buf = some cap →
+      (heapInv live ⋆ region st.buf cap ⋆ R_fr) m →
+      (∀ m', (heapInv (live.erase st.buf) ⋆ R_fr) m' → Q () m') →
+      Γ "c0_free" [i64, i64] [] (h, st.buf, ()) m Q X)
+    (hwf : DynBufWf R live st) (hne : st.buf ≠ 0#64)
+    (hm : (heapInv live ⋆ DynBufPayload R st ⋆ R_fr) m)
+    (hQ : ∀ live' m',
+      live' = (if st.buf = 0#64 then live else live.erase st.buf) →
+      (heapInv live' ⋆ R_fr) m' → Q () m') :
+    Γ "c0_free" [i64, i64] [] (h, st.buf, ()) m Q X := by
+  rw [sep_comm (heapInv live), sep_assoc] at hm
+  obtain ⟨hmReg, hlive⟩ := DynBufPayload.to_region_frame R hwf hne hm
+  have hmFree : (heapInv live ⋆ region st.buf st.bufCap ⋆ R_fr) m := by
+    rw [← sep_assoc, sep_comm (region st.buf st.bufCap)] at hmReg
+    exact hmReg
+  exact hFree st.bufCap hlive hmFree fun m' hm' =>
+    hQ (live.erase st.buf) m' (by simp [hne]) hm'
 
 theorem DynBufPayload.open_push_slot_frame {α : Type} (R : BytesRep α) {live : LiveAllocMap}
     {st : DynBufState α} {F : Mem 64 → Prop} {m : Mem 64}
@@ -657,7 +889,7 @@ theorem DynBufPayload.open_push_slot_frame {α : Type} (R : BytesRep α) {live :
       (arrayBy R.toRep st.buf st.xs ⋆
         region (st.buf + BitVec.ofNat 64 (R.size * (st.xs.length + 1)))
           (st.bufCap - R.size * (st.xs.length + 1)) ⋆ F)) m := by
-    rw [hrem, region_split_owned _ R.size _ hremFit, BitVec.add_assoc, ← BitVec.ofNat_add,
+    rw [hrem, region_split_add _ R.size _ hremFit, BitVec.add_assoc, ← BitVec.ofNat_add,
       show R.size * st.xs.length + R.size = R.size * (st.xs.length + 1) by
         rw [Nat.mul_add, Nat.mul_one]] at hm
     exact sep_cast hm (by ac_rfl)

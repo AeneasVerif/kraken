@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Proofs
+import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
@@ -27,61 +28,11 @@ namespace LeanQbe.T.Examples.Cec.ElabAigNative
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 public section
 
-/-! ## 1. Bit-Vector & Call-Frame Helpers -/
-
-private theorem bv64_add_toNat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv64_add_c (a : BitVec 64) (c : Nat) (h : a.toNat + c < 2 ^ 64) :
-    (a + BitVec.ofNat 64 c).toNat = a.toNat + c := by
-  have hc : c < 2 ^ 64 := by omega
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt h]
-
-private theorem bv64_shl1 (x : BitVec 64) (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_shl2 (x : BitVec 64) (h : 4 * x.toNat < 2 ^ 64) :
-    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_add1 (a : BitVec 64) (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1).toNat = a.toNat + 1 := bv64_add_c a 1 h
-
-private theorem bv64_add2 (a : BitVec 64) (h : a.toNat + 2 < 2 ^ 64) :
-    (a + 2).toNat = a.toNat + 2 := bv64_add_c a 2 h
-
-private theorem bv64_add5 (a : BitVec 64) (h : a.toNat + 5 < 2 ^ 64) :
-    (a + 5).toNat = a.toNat + 5 := bv64_add_c a 5 h
-
-private theorem bv64_add6 (a : BitVec 64) (h : a.toNat + 6 < 2 ^ 64) :
-    (a + 6).toNat = a.toNat + 6 := bv64_add_c a 6 h
-
-private theorem bv64_add8 (a : BitVec 64) (h : a.toNat + 8 < 2 ^ 64) :
-    (a + 8).toNat = a.toNat + 8 := bv64_add_c a 8 h
-
-private theorem bv64_mul3 (a : BitVec 64) (h : 3 * a.toNat < 2 ^ 64) :
-    (a * 3).toNat = 3 * a.toNat := by
-  rw [BitVec.toNat_mul, show (3 : BitVec 64).toNat = 3 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_sub_c1 (a : BitVec 64) (h : 1 ≤ a.toNat) :
-    (a - 1).toNat = a.toNat - 1 :=
-  BitVec.toNat_sub_of_le (show (1 : BitVec 64).toNat ≤ a.toNat from h)
-
-private theorem bv64_xor_toNat (a b : BitVec 64) :
-    (a ^^^ b).toNat = a.toNat ^^^ b.toNat := BitVec.toNat_xor a b
-
-private theorem rdWord_lt_pow32 (bs : List UInt8) (idx : Nat) :
-    rdWord bs idx < 2 ^ 32 := (rd32At bs (4 * idx)).toNat_lt
-
-private theorem bv64_ofNat_rdWord_toNat (bs : List UInt8) (idx : Nat) :
-    (BitVec.ofNat 64 (rdWord bs idx)).toNat = rdWord bs idx := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (rdWord_lt_pow32 bs idx) (by decide))]
+/-! ## 1. Remap Bound Helper -/
 
 private theorem remapElabLitWords_lt_pow64 (mapBs : List UInt8)
     (nPi nFlop oGate nAnd l : Nat) :
@@ -118,11 +69,6 @@ private theorem remapElabLitWords_lt_pow64 (mapBs : List UInt8)
             Nat.mod_eq_of_lt (by have := Nat.and_one_is_mod l; omega)]
       have h32 := (BitVec.ofNat 32 base ^^^ BitVec.ofNat 32 (l &&& 1)).isLt
       omega
-
-private theorem sel_ne0 {P : Prop} [Decidable P] (h : (if P then 1#64 else 0#64) ≠ 0#64) : P := by
-  by_cases hP : P
-  · exact hP
-  · simp [hP] at h
 
 /-! ## 2. Well-Formedness & Acyclicity (`<= std3`) -/
 

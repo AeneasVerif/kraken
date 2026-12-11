@@ -228,6 +228,33 @@ and `realizeLinked` additionally requires static `abiClean cert.code = true`). -
   realize_byteSem (realizeLinked_pinned U cert hmax img exports himg hostOf hhost)
     himg.size_lt hnoRel
 
+/-- Host-pinned `Realization` builder from a plan-inlined acyclic `LinkedCert`. -/
+@[expose] public def realizeLinked_pinned_inlinePlan (U : QbeUnit) (plan : InlPlan)
+    {nX maxBound : Nat}
+    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
+      (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
+    Realization (pinnedSem hostOf) U :=
+  x64Machine.realizeLinked_inlinePlan (hLoaded := x64LoadedOk XedKrakenDecodeRel)
+    U plan cert hmax img exports himg hostOf hhost
+
+/-- **Host-free x86-64 `Realization` builder** from a plan-inlined acyclic `LinkedCert`. -/
+@[expose] public def realizeLinked_inlinePlan (U : QbeUnit) (plan : InlPlan)
+    {nX maxBound : Nat}
+    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
+      (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
+    (_habi : abiClean cert.code = true)
+    (hnoRel : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      noBareRelLabelProg (hostOf base).prog = true) :
+    Realization byteSem U :=
+  realize_byteSem (realizeLinked_pinned_inlinePlan U plan cert hmax img exports himg hostOf hhost)
+    himg.size_lt hnoRel
+
 public theorem x64Avx512_hostNativeSem_eq (hostOf : Int64 → _root_.Host) :
     x64Avx512Machine.hostNativeSem (X64V2CodeLoaded XedKrakenDecodeRel)
       (x64Avx512LoadedOk XedKrakenDecodeRel) hostOf = pinnedSem hostOf := by

@@ -1128,6 +1128,49 @@ def _split_non_heavy_runs(
     return out
 
 
+def _render_arch_cert_module(
+    arch: ArchInfo,
+    ns: str,
+    inl_mod: str,
+    oracle_mod: str,
+    doc_lines: list[str],
+    open_line: str,
+    cmd_lines: list[str],
+) -> str:
+    """Render shared Lean module scaffold for `seg_cert!` and `fn_cert!` leaves."""
+    lines = [
+        "module",
+        "",
+        "public import LeanQbe.T.MainCertSegApi",
+        f"public import {arch.lemmas_mod}",
+        f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertFlat",
+        "import LeanQbe.T.MainCertSegElab",
+        "meta import Lean",
+        f"meta import {arch.isa_mod}",
+        f"meta import {oracle_mod}",
+        "",
+        "/-!",
+        *doc_lines,
+        "-/",
+        "",
+        "set_option autoImplicit false",
+        "",
+        "public section",
+        "",
+        f"namespace {ns}",
+        "",
+        open_line,
+        "open scoped LeanQbe.T",
+        "",
+        *cmd_lines,
+        "",
+        f"end {ns}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
     """Render declarative `<Base>/{Amd64,Arm64}/<S>.lean` calling `seg_cert!`."""
     ns = f"{mf.base_ns}.{arch.dir_name}.{seg.name}"
@@ -1149,39 +1192,14 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
         excl_elems = [f'"{h}"' for h in seg.heavy_fns]
         cmd_lines.extend(_format_kv_list("exclude", excl_elems, ", ", "[", "]"))
 
-    lines = [
-        "module",
-        "",
-        "public import LeanQbe.T.MainCertSegApi",
-        f"public import {arch.lemmas_mod}",
-        f"public import {inl_mod}",
-        "import LeanQbe.T.MainCertFlat",
-        "import LeanQbe.T.MainCertSegElab",
-        "meta import Lean",
-        f"meta import {arch.isa_mod}",
-        f"meta import {oracle_mod}",
-        "",
-        "/-!",
+    doc_lines = [
         f"# Declarative Subsystem Cert `{seg.name}` on {arch.isa_title}",
         "",
         "Zero `Spill` meta import; reads precomputed oracle `hints` and `ext`.",
-        "-/",
-        "",
-        "set_option autoImplicit false",
-        "",
-        "public section",
-        "",
-        f"namespace {ns}",
-        "",
-        f"open LeanQbe.T {arch.ns_prefix}",
-        "open scoped LeanQbe.T",
-        "",
-        *cmd_lines,
-        "",
-        f"end {ns}",
-        "",
     ]
-    return "\n".join(lines)
+    return _render_arch_cert_module(
+        arch, ns, inl_mod, oracle_mod, doc_lines, f"open LeanQbe.T {arch.ns_prefix}", cmd_lines
+    )
 
 
 def render_arch_heavy_fn(
@@ -1217,37 +1235,15 @@ def render_arch_heavy_fn(
                 f"`{seg.name}.{fn_name}` on {arch.isa_title}",
             ]
 
-    lines = [
-        "module",
-        "",
-        "public import LeanQbe.T.MainCertSegApi",
-        f"public import {arch.lemmas_mod}",
-        f"public import {inl_mod}",
-        "import LeanQbe.T.MainCertFlat",
-        "import LeanQbe.T.MainCertSegElab",
-        "meta import Lean",
-        f"meta import {arch.isa_mod}",
-        f"meta import {oracle_mod}",
-        "",
-        "/-!",
-        *doc_lines,
-        "-/",
-        "",
-        "set_option autoImplicit false",
-        "",
-        "public section",
-        "",
-        f"namespace {ns}",
-        "",
+    return _render_arch_cert_module(
+        arch,
+        ns,
+        inl_mod,
+        oracle_mod,
+        doc_lines,
         f"open LeanQbe.T {arch.ns_prefix} {mf.base_ns}",
-        "open scoped LeanQbe.T",
-        "",
-        *cmd_lines,
-        "",
-        f"end {ns}",
-        "",
-    ]
-    return "\n".join(lines)
+        cmd_lines,
+    )
 
 
 def _partition_balanced_groups(items: list[str], num_groups: int) -> list[list[str]]:

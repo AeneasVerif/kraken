@@ -403,9 +403,18 @@ public theorem x64Vmov_wp [Host] (w : SlotWidth) (vd vs : RegMm) (s : MachineDat
       BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq]
   | w128 =>
     dsimp only [x64Vmov, x64VmovIns]; simp only [emitClean_cons, emitClean_nil]
-    isel_steps
-    refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_setLegacy_xmm_of_ne _ hvr.symm _, ?_⟩
-    dsimp only; rw [RegZmms.get512_setLegacy_xmm]; exact setWidth_replaceLow (by decide) _ _
+    refine Program.wp.mono (Directive.FallsTo.wp (by
+      intro _ p next jmp P hk
+      simp only [t_step_simp]
+      dsimp only [AvxOperation.interp, AvxRegOrMem.interp,
+        MachineData.setAvx, MachineData.setAvxReg]
+      rw [RegZmms.get_eq_setWidth]; exact hk _ rfl)) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_set_xmm_of_ne _ hvr.symm _, ?_⟩
+    dsimp only [SlotWidth.bits]
+    rw [RegZmms.get512_set_xmm_same,
+      BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq]
+    rfl
   | w256 =>
     dsimp only [x64Vmov, x64VmovIns]; simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (by
@@ -1104,33 +1113,33 @@ private theorem vmovOut64_mem_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : Re
     take_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide)]
   exact hk _ ⟨rfl, rfl, rfl, rfl⟩
 
-private theorem movups_store_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : RegMm)
+private theorem vmovups128_store_fallsTo (addr : AddrExpr) (a : BitVec 64) (vs : RegMm)
     (s : MachineData)
     (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : ∃ i, Mem.loadInt s.dmem a 16 = some i) :
-    Directive.FallsTo (x64Avx128 (.movups (.mem addr) (.avx (.xmm vs)))) s
+    Directive.FallsTo (x64Avx128 (.vmovups (.mem addr) (.avx (.xmm vs)))) s
       (fun s' => s'.regs = s.regs ∧ s'.zmms = s.zmms ∧ s'.status = s.status ∧
         s'.dmem = Mem.storeInt s.dmem a 16 ((s.zmms.get512 vs).setWidth 128).toInt) := by
   obtain ⟨i, hi⟩ := hload
   intro _ p next jmp P hk
   simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx]
   simp only [t_step_simp, haddr p]
   rw [storeAvx_All_of_loadInt _ _ .W128 _ _ _ i hi, RegZmms.get_eq_setWidth, AvxReg.base]
   exact hk _ ⟨rfl, rfl, rfl, rfl⟩
 
-private theorem movups_load_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : RegMm) (i : Int)
+private theorem vmovups128_load_fallsTo (addr : AddrExpr) (a : BitVec 64) (vd : RegMm) (i : Int)
     (s : MachineData)
     (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hload : Mem.loadInt s.dmem a 16 = some i) :
-    Directive.FallsTo (x64Avx128 (.movups (.avx (.xmm vd)) (.mem addr))) s
-      (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd) (BitVec.ofInt 128 i)) }) := by
+    Directive.FallsTo (x64Avx128 (.vmovups (.avx (.xmm vd)) (.mem addr))) s
+      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd) (BitVec.ofInt 128 i)) }) := by
   intro _ p next jmp P hk
   simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg]
   simp only [t_step_simp, haddr p]
   rw [loadAvx_All_of_loadInt _ _ .W128 _ _ i hload]
   exact hk _ rfl
@@ -1244,7 +1253,8 @@ private theorem x64Vmem_store_fallsTo {h : Host} {k : Nat} (w : SlotWidth) (pre 
     | w64 =>
       exact Directive.FallsTo.wp (vmovOut64_mem_fallsTo addr a vs s1 (fun {_} p => haddr1 p) hload1)
     | w128 =>
-      exact Directive.FallsTo.wp (movups_store_fallsTo addr a vs s1 (fun {_} p => haddr1 p) hload1)
+      exact Directive.FallsTo.wp
+        (vmovups128_store_fallsTo addr a vs s1 (fun {_} p => haddr1 p) hload1)
     | w256 =>
       exact Directive.FallsTo.wp
         (vmovups256_store_fallsTo addr a vs s1 (fun {_} p => haddr1 p) hload1)
@@ -1291,11 +1301,11 @@ private theorem x64Vmem_load_fallsTo {h : Host} {k : Nat} (w : SlotWidth) (pre :
       simp [show j < 64 from hj]
     | w128 =>
       refine Program.wp.mono (Directive.FallsTo.wp
-        (movups_load_fallsTo addr a vd i s1 (fun {_} p => haddr1 p) hload1)) ?_
+        (vmovups128_load_fallsTo addr a vd i s1 (fun {_} p => haddr1 p) hload1)) ?_
       rintro s' rfl
-      refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_setLegacy_xmm_of_ne _ hvr.symm _, ?_⟩
-      rw [RegZmms.get512_setLegacy_xmm]
-      exact setWidth_replaceLow (by decide) _ _
+      refine ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_set_xmm_of_ne _ hvr.symm _, ?_⟩
+      rw [RegZmms.get512_set_xmm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512),
+        BitVec.setWidth_eq]
     | w256 =>
       refine Program.wp.mono (Directive.FallsTo.wp
         (vmovups256_load_fallsTo addr a vd i s1 (fun {_} p => haddr1 p) hload1)) ?_

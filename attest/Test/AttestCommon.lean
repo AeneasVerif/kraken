@@ -119,26 +119,24 @@ def runAttestInterpArchTest (arch : Arch) (label : String)
 
   if onHost then
     withoutModifyingEnv <|
-        withOptions (fun o => o.setBool (Name.mkStr2 "warn" ("sor" ++ "ry")) false) do
-      let sorryAxStr := "sor" ++ "ryAx"
-      let sorryAxNm := Name.mkSimple sorryAxStr
+        withOptions (fun o => o.setBool (Name.mkStr2 "warn" "sorry") false) do
       let badSemTy := mkApp2 (mkConst ``Realization)
         (mkConst spoofSem) (mkConst ``Collatz.collatzUnit)
       let sorrySpoof := realName.appendAfter "_sorrySpoof"
       addDecl (.defnDecl {
         name := sorrySpoof, levelParams := [], type := badSemTy,
-        value := mkApp2 (mkConst sorryAxNm [Level.one]) badSemTy (mkConst ``Bool.false),
+        value := mkApp2 (mkConst ``sorryAx [Level.one]) badSemTy (mkConst ``Bool.false),
         hints := .regular 0, safety := .safe })
       let goodSemTy := mkApp2 (mkConst ``Realization)
         (mkConst byteSemName) (mkConst ``Collatz.collatzUnit)
       let sorryReal := realName.appendAfter "_sorryReal"
       addDecl (.defnDecl {
         name := sorryReal, levelParams := [], type := goodSemTy,
-        value := mkApp2 (mkConst sorryAxNm [Level.one]) goodSemTy (mkConst ``Bool.false),
+        value := mkApp2 (mkConst ``sorryAx [Level.one]) goodSemTy (mkConst ``Bool.false),
         hints := .regular 0, safety := .safe })
       for (tag, rN, needle) in [
           ("fail-closed spoofed pin (.auto)", sorrySpoof, "not defeq to expected type"),
-          ("fail-closed sorry native Realization (.auto)", sorryReal, sorryAxStr)] do
+          ("fail-closed sorry native Realization (.auto)", sorryReal, "sorryAx")] do
         let msg? ← try
             let (r, _) ← runExec (mkConst ``collatz837799Proc) #[]
               { policy := some .auto, realizations := #[rN] }

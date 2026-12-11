@@ -365,7 +365,7 @@ def x64AvxIsDoit {w : AvxWidth} (op : AvxOperation w) : Bool :=
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vunpckhpd .. | .vinsertf128 .. | .vextractf128 ..
   | .vmovupd .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
   | _ => true
 

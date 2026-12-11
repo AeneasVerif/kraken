@@ -12,8 +12,8 @@ import LeanQbe.T.Logic.MemLemmas
 # Representation-Polymorphic Contiguous Arrays & `C0Arr` Bridges (`Logic.Rep.Array`)
 
 Zero-meta representation-polymorphic array predicate `arrayBy R base xs` and pure kernel lemmas:
-* Structural separation laws (`append`, `append_singleton`, `focus`, `set`, `slice`,
-  `slice_replace`).
+* Structural separation laws (`append`, `append_singleton`, `take_drop`, `pop_last`, `focus`,
+  `set`, `slice`, `slice_replace`, `mono`, `eq_of_eq_elem`).
 * Exact definitional/equational bridges to `array` and `array64` (`arrayBy_scalar_eq`,
   `arrayBy_u{8,16,32}_eq`, `arrayBy_u64_eq_array64`, `arrayBy_bool_eq`).
 * Byte-bijective `BytesRep` bridges (`arrayBy_eq_bytes`, `bytes_c0Arr_eq_arrayBy`,
@@ -70,6 +70,57 @@ theorem arrayBy_append_singleton {α : Type} (R : Rep α) (base : BitVec 64)
     arrayBy R base (xs ++ [x]) =
       (arrayBy R base xs ⋆ R.atPtr (base + BitVec.ofNat 64 (R.size * xs.length)) x) := by
   rw [arrayBy_append, arrayBy_singleton]
+
+theorem arrayBy_take_drop {α : Type} (R : Rep α) (base : BitVec 64) (xs : List α) (k : Nat) :
+    arrayBy R base xs =
+      (arrayBy R base (xs.take k) ⋆
+        arrayBy R (base + BitVec.ofNat 64 (R.size * (xs.take k).length)) (xs.drop k)) := by
+  conv => lhs; rw [← List.take_append_drop k xs]
+  exact arrayBy_append R base (xs.take k) (xs.drop k)
+
+private theorem list_dropLast_append_getLast {α : Type} :
+    ∀ (xs : List α) (hne : xs ≠ []), xs.dropLast ++ [xs.getLast hne] = xs
+  | [], hne => absurd rfl hne
+  | [_], _ => rfl
+  | x :: y :: xs, _ => by
+    have hne' : y :: xs ≠ [] := List.cons_ne_nil y xs
+    change x :: (y :: xs).dropLast ++ [(y :: xs).getLast hne'] = x :: y :: xs
+    rw [List.cons_append, list_dropLast_append_getLast (y :: xs) hne']
+
+private theorem list_length_dropLast {α : Type} :
+    ∀ xs : List α, xs.dropLast.length = xs.length - 1
+  | [] => rfl
+  | [_] => rfl
+  | x :: y :: xs => by
+    change (x :: (y :: xs).dropLast).length = (y :: xs).length
+    rw [List.length_cons, list_length_dropLast (y :: xs), List.length_cons]
+    omega
+
+theorem arrayBy_pop_last {α : Type} (R : Rep α) (base : BitVec 64) {xs : List α}
+    (hne : xs ≠ []) :
+    arrayBy R base xs =
+      (arrayBy R base xs.dropLast ⋆
+        R.atPtr (base + BitVec.ofNat 64 (R.size * (xs.length - 1))) (xs.getLast hne)) := by
+  conv => lhs; rw [← list_dropLast_append_getLast xs hne]
+  rw [arrayBy_append_singleton, list_length_dropLast]
+
+theorem arrayBy_mono {α : Type} {R₁ R₂ : Rep α} (hsz : R₁.size = R₂.size)
+    (hat : ∀ p a m, R₁.atPtr p a m → R₂.atPtr p a m)
+    {base : BitVec 64} {xs : List α} {m : Mem 64}
+    (hm : arrayBy R₁ base xs m) : arrayBy R₂ base xs m := by
+  induction xs generalizing base m with
+  | nil => exact hm
+  | cons x xs ih =>
+    rw [arrayBy_cons] at hm ⊢
+    exact sep_mono2 (fun m₁ => hat base x m₁) (fun _ h => hsz ▸ ih h) m hm
+
+theorem arrayBy_eq_of_eq_elem {α : Type} {R₁ R₂ : Rep α} (hsz : R₁.size = R₂.size)
+    (hat : ∀ p a, R₁.atPtr p a = R₂.atPtr p a) (base : BitVec 64) (xs : List α) :
+    arrayBy R₁ base xs = arrayBy R₂ base xs := by
+  induction xs generalizing base with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [arrayBy_cons, arrayBy_cons, hat base x, hsz, ih]
 
 theorem arrayBy_focus {α : Type} (R : Rep α) (base : BitVec 64) (xs : List α)
     {k : Nat} (hk : k < xs.length) :

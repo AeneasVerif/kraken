@@ -23,6 +23,7 @@ import LeanQbe.T.Det.RelocBoundary
 import LeanQbe.T.Det.RelocInfer
 import LeanQbe.T.Det.RelocHintInfer
 import LeanQbe.T.SemExt.CT
+import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Native.Std3Guard
 
@@ -45,7 +46,9 @@ support for `Expr.callTable` / `TFlat.callTable` (`<= std3`):
    `Fn.detOutcome_reloc_any_valid`, `Fn.relocCheck_extendRegions`, `Fn.relocCheckEntry_sound`,
    heterogeneous return-kind join, `RelocInfer` / `RelocHintInfer`, and negative rejection when
    `idx` is non-scalar or target args/returns fail).
-5. `SemExt/CT`: `tflatIsDoitSafe = false` on `.callTable` and `true` after devirtualization.
+5. `SemExt/CT`: `tflatIsDoitSafe` recurses into continuation `k` of `.callTable` (`true` on
+   `callDynIdx` and `callConstIdx`, `false` on `callDynWithDiv` with `.udiv 64` in `k`), plus
+   `HasTableCt`, `HasUniformTableCt`, `Func.IsCT_of_callTable`, and `Func.wp_and_ct_conj`.
 6. `#assert_std3` audit on all exported theorems.
 -/
 
@@ -435,15 +438,151 @@ example :
       ⟨[.scal .any, .scal .any, .scal .any], [.scal .any]⟩ = false := by
   t_kernel_rfl
 
-/-! ## 5. `SemExt/CT`: `tflatIsDoitSafe = false` for `.callTable` -/
+/-! ## 5. `SemExt/CT`: `.callTable` DOIT Alignment, Negative `.udiv`, & `HasTableCt` -/
 
-/-- Dynamic `.callTable` is conservatively rejected by `tflatIsDoitSafe` / `funcIsDoitSafe`. -/
-example : SemExt.funcIsDoitSafe callDynIdx = false := by t_kernel_rfl
-example : SemExt.tflatIsDoitSafe (reifyFunc callConstIdx) = false := by t_kernel_rfl
+/-- Indirect `.callTable` lowers exclusively to DOIT/`FEAT_DIT`-safe instructions on both x86-64
+and AArch64 (`x64CallTable` and `armCallTable*`); `tflatIsDoitSafe` recurses into continuation `k`,
+so pure `.callTable` dispatchers pass `funcIsDoitSafe` / `tflatIsDoitSafe`. -/
+example : SemExt.funcIsDoitSafe callDynIdx = true := by t_kernel_rfl
+example : SemExt.tflatIsDoitSafe (reifyFunc callConstIdx) = true := by t_kernel_rfl
 
-/-- Once `Func.fold` devirtualizes a constant-index `.callTable` to direct `.call`, it passes
-`funcIsDoitSafe`! -/
+/-- Devirtualizing a constant-index `.callTable` to direct `.call` also passes `funcIsDoitSafe`. -/
 example : SemExt.funcIsDoitSafe (Func.fold callConstIdx) = true := by t_kernel_rfl
+
+/-- Negative DOIT test: `.callTable` followed by variable-latency `.udiv 64` in continuation `k`
+is rejected by `funcIsDoitSafe` (`tflatIsDoitSafe` still inspects `k`). -/
+def callDynWithDiv : Func [i32, i64, i64] [i64] :=
+  fun _ _ (tag, x, y, ()) =>
+    .callTable arithTbl (as := [i64]) (bs := [i64]) (.var tag) (.var x, ()) fun (r, ()) =>
+    .let_ (op2 (.udiv 64) (.var r) (.var y)) fun (q, ()) =>
+    .ret (.var q, ())
+
+example : SemExt.funcIsDoitSafe callDynWithDiv = false := by t_kernel_rfl
+
+private def arithCtEntry (spec : SpecG SemExt.LeakTrace [i64] [i64])
+    (as bs : List Ty) : SpecG SemExt.LeakTrace as bs :=
+  if h : as = [i64] ∧ bs = [i64] then
+    h.1 ▸ h.2 ▸ spec
+  else
+    fun _ _ _ _ _ => False
+
+def arithCtEnv : WpEnvG SemExt.LeakTrace where
+  call
+    | "fn_inc", as, bs => arithCtEntry (fun (x, ()) m tr Q _ => Q (x + 1#64, ()) m tr) as bs
+    | "fn_dec", as, bs => arithCtEntry (fun (x, ()) m tr Q _ => Q (x - 1#64, ()) m tr) as bs
+    | _, _, _ => fun _ _ _ _ _ => False
+
+def arithCtSlotSpec (i : Nat) : SpecG SemExt.LeakTrace [i64] [i64] :=
+  fun (x, ()) m tr Q _ => Q ((if i = 0 then x + 1#64 else x - 1#64), ()) m tr
+
+theorem arithCtEnv_hasTableCt :
+    SemExt.WpEnvG.HasTableCt arithCtEnv arithTbl [i64] [i64] arithCtSlotSpec := by
+  refine SemExt.WpEnvG.HasTableCt.of_lt fun i hi (x, ()) m tr Q X hs => ?_
+  have hi2 : i = 0 ∨ i = 1 := by simp [arithTbl] at hi; omega
+  rcases hi2 with rfl | rfl
+  · change arithCtEnv.call "fn_inc" [i64] [i64] (x, ()) m tr Q X
+    simp only [arithCtEnv, arithCtEntry, and_self, ↓reduceDIte]
+    change Q (x + 1#64, ()) m tr at hs
+    exact hs
+  · change arithCtEnv.call "fn_dec" [i64] [i64] (x, ()) m tr Q X
+    simp only [arithCtEnv, arithCtEntry, and_self, ↓reduceDIte]
+    change Q (x - 1#64, ()) m tr at hs
+    exact hs
+
+theorem arithCtEnv_hasUniformTableCt :
+    SemExt.WpEnvG.HasUniformTableCt arithCtEnv arithTbl [i64] [i64]
+      (fun (x, ()) m tr Q _ => ∀ r, (r = x + 1#64 ∨ r = x - 1#64) → Q (r, ()) m tr) := by
+  refine SemExt.WpEnvG.HasTableCt.of_lt fun i hi (x, ()) m tr Q X hs => ?_
+  have hi2 : i = 0 ∨ i = 1 := by simp [arithTbl] at hi; omega
+  rcases hi2 with rfl | rfl
+  · change arithCtEnv.call "fn_inc" [i64] [i64] (x, ()) m tr Q X
+    simp only [arithCtEnv, arithCtEntry, and_self, ↓reduceDIte]
+    exact hs (x + 1#64) (Or.inl rfl)
+  · change arithCtEnv.call "fn_dec" [i64] [i64] (x, ()) m tr Q X
+    simp only [arithCtEnv, arithCtEntry, and_self, ↓reduceDIte]
+    exact hs (x - 1#64) (Or.inr rfl)
+
+theorem arithEnv_hasTable :
+    Env.HasTable arithEnv arithTbl (as := [i64]) (bs := [i64])
+      (fun i (x, ()) m Q _ => Q ((if i = 0 then x + 1#64 else x - 1#64), ()) m) := by
+  intro i f hf (x, ()) m Q X hs
+  by_cases hi : i < arithTbl.targets.length
+  · have hi2 : i = 0 ∨ i = 1 := by simp [arithTbl] at hi; omega
+    rcases hi2 with rfl | rfl
+    · rw [List.getElem?_eq_getElem hi] at hf
+      rcases Option.some.inj hf with rfl
+      change Q (x + 1#64, ()) m at hs
+      exact Or.inl ⟨⟨rfl, rfl, rfl⟩, hs⟩
+    · rw [List.getElem?_eq_getElem hi] at hf
+      rcases Option.some.inj hf with rfl
+      change Q (x - 1#64, ()) m at hs
+      exact Or.inr ⟨fun h => absurd h.1 (by simp [fnIncFn, arithTbl]),
+        Or.inl ⟨⟨rfl, rfl, rfl⟩, hs⟩⟩
+  · rw [List.getElem?_eq_none (Nat.le_of_not_lt hi)] at hf
+    cases hf
+
+theorem callDynIdx_isCT (m₀ : Mem 64) :
+    SemExt.Func.IsCT (Pub := BitVec 32) (Sec := BitVec 64) arithCtEnv callDynIdx
+      (fun pub sec => (pub, sec, ()))
+      (fun _ _ => m₀)
+      (fun pub _ => pub.toNat < arithTbl.targets.length)
+      (fun pub => [.callTable arithTbl.name pub, .call arithTbl.targets[pub.toNat]!]) := by
+  have h := SemExt.Func.IsCT_of_callTable arithCtEnv_hasTableCt
+    (Pub := BitVec 32) (Sec := BitVec 64) (f := callDynIdx)
+    (mkArgs := fun pub sec => (pub, sec, ()))
+    (mkMem := fun _ _ => m₀)
+    (valid := fun pub _ => pub.toNat < arithTbl.targets.length)
+    (pubIdx := fun pub => pub)
+    (hlt := fun _ _ hv => hv)
+    (preLeak := fun _ => [])
+    (idx := fun pub _ => .var pub)
+    (hidx := fun _ _ _ => rfl)
+    (calArgs := fun _ sec => (.var sec, ()))
+    (calMem := fun _ _ => m₀)
+    (calPost := fun pub sec (r, ()) m' =>
+      r = (if pub.toNat = 0 then sec + 1#64 else sec - 1#64) ∧ m' = m₀)
+    (calLeak := fun _ _ => [])
+    (k := fun _ _ (r, ()) => .ret (.var r, ()))
+    (contLeak := fun _ => [])
+    (hreduce := fun _ _ _ _ _ _ hstep => by
+      simpa [Func.wpGen, callDynIdx, List.append_nil] using hstep)
+    (hcal := fun _ _ tr_c _ => ⟨⟨rfl, rfl⟩, (List.append_nil tr_c).symm⟩)
+    (hk := fun _ _ _ _ tr_k _ _ => by
+      dsimp only [wpGen, SemExt.ObsSem.ct]
+      exact (List.append_nil tr_k).symm)
+  simpa only [List.nil_append, List.append_nil] using h
+
+theorem callDynIdx_noninterference (m₀ : Mem 64) {tag : BitVec 32}
+    (hlt : tag.toNat < arithTbl.targets.length) (sec₁ sec₂ : BitVec 64) :
+    ∃ L : SemExt.LeakTrace,
+      callDynIdx.wpGen SemExt.ObsSem.ct arithCtEnv (tag, sec₁, ()) m₀ []
+        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
+      callDynIdx.wpGen SemExt.ObsSem.ct arithCtEnv (tag, sec₂, ()) m₀ []
+        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) :=
+  SemExt.Func.ct_noninterference (callDynIdx_isCT m₀) hlt hlt
+
+theorem callDynIdx_functional_and_ct (tag : BitVec 32) (sec : BitVec 64) (m : Mem 64)
+    (hlt : tag.toNat < arithTbl.targets.length) :
+    callDynIdx.wpGen (ObsSem.plain.prod SemExt.ObsSem.ct)
+      ((WpEnvG.ofEnv arithEnv).Prod arithCtEnv)
+      (tag, sec, ()) m ((), [])
+      (fun (r, ()) m' w =>
+        r = (if tag.toNat = 0 then sec + 1#64 else sec - 1#64) ∧
+        m' = m ∧
+        w.2 = [.callTable arithTbl.name tag, .call arithTbl.targets[tag.toNat]!])
+      (fun _ _ _ _ _ => False) := by
+  have hwp : callDynIdx.wp arithEnv (tag, sec, ()) m
+      (fun (r, ()) m' => r = (if tag.toNat = 0 then sec + 1#64 else sec - 1#64) ∧ m' = m)
+      (fun _ _ _ _ => False) := by
+    dsimp only [Func.wp, callDynIdx]
+    exact arithEnv_hasTable.wp_callTable hlt ⟨rfl, rfl⟩
+  have hct := callDynIdx_isCT m tag sec [] hlt
+  have hcomb := SemExt.Func.wp_and_ct_conj callDynIdx_wf hwp hct
+  refine Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono SemExt.ObsSem.ct_mono)
+    (fun _ _ _ _ _ _ _ _ h => h) callDynIdx_wf ?_ (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf)
+    hcomb
+  rintro ⟨r, ⟨⟩⟩ m' w ⟨⟨hr, hm⟩, htr⟩
+  exact ⟨hr, hm, by simpa using htr⟩
 
 /-! ## 6. `<= std3` Axiom Audit -/
 
@@ -459,5 +598,14 @@ example : SemExt.funcIsDoitSafe (Func.fold callConstIdx) = true := by t_kernel_r
 #assert_std3 LeanQbeTest.T.CallTableOptTest.fnVDispatch_detOutcome_any_valid
 #assert_std3 LeanQbeTest.T.CallTableOptTest.fnVDispatch_extendRegions
 #assert_std3 LeanQbeTest.T.CallTableOptTest.fnVDispatch_entryChecked
+#assert_std3 LeanQbe.T.SemExt.WpEnvG.HasTableCt.of_lt
+#assert_std3 LeanQbe.T.SemExt.wpGen_ct_callTable
+#assert_std3 LeanQbe.T.SemExt.wpGen_ct_callTable_compose
+#assert_std3 LeanQbe.T.SemExt.Func.IsCT_of_callTable
+#assert_std3 LeanQbeTest.T.CallTableOptTest.arithCtEnv_hasTableCt
+#assert_std3 LeanQbeTest.T.CallTableOptTest.arithCtEnv_hasUniformTableCt
+#assert_std3 LeanQbeTest.T.CallTableOptTest.callDynIdx_isCT
+#assert_std3 LeanQbeTest.T.CallTableOptTest.callDynIdx_noninterference
+#assert_std3 LeanQbeTest.T.CallTableOptTest.callDynIdx_functional_and_ct
 
 end LeanQbeTest.T.CallTableOptTest

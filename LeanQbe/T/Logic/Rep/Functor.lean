@@ -16,14 +16,18 @@ import LeanQbe.T.Logic.MemLemmas
 Zero-meta representation-polymorphic specifications for C++0 higher-order templates, stateful
 callbacks, composed functors, comparators, and variadic comma-folds:
 * `FunctorSpec γ α β σ`: unifies stateless functors (`ofPure`), pointer-capturing `const` functors
-  (`ofConst` with external heap `extState`), mutating `.sroa`/by-ref functors (`ofMutPure`), and
-  higher-order composed functors (`comp`, `adaptFun`).
-* `CmpSpec γ α`: strict weak ordering comparator bundle (`u32Lt`, `u64Lt`, `cmpSpec`).
+  (`ofConst` with external heap `extState`, `fixedPtrFunRep`), mutating `.sroa`/by-ref functors
+  (`ofMutPure`), and higher-order composed functors (`comp`, `adaptFun`).
+* `StrictTotalOrder` & `CmpSpec γ α`: strict weak ordering comparator bundles (`bvOrder`,
+  `lexOrder`, `pullbackOrder`, `u32Lt`, `u64Lt`, `cmpSpec`).
+* `FnPtrRep`, `ErasedCallableRep`, & `CallableRep`: unified callable representations covering both
+  direct `FunctorSpec`s and `CallTable` indirect callables (`Env.HasTable`/`Env.HasUniformTable`).
 * Multi-ABI `LeanQbe.T.Spec` bridges matching `ClassRaiiLower`: `constVoidSpec`,
-  `mutSroaVoidSpec`, `mutRefVoidSpec`, and `constValSpec` (across `.regHandle`, `.sroa`, and
-  `.memOnly` via `Rep.outSlot` and `Rep.retPost`).
-* `FoldRel`, `MapRel`, `PackFoldRel` (over `RepPack`), and polymorphic template contracts
-  (`forEachConstSpec`, `forEachRefSpec`, `mapSpanConstSpec`, `applyAllRefSpec`).
+  `mutSroaVoidSpec`, `mutRefVoidSpec`, `constValSpec`, `mutSroaValSpec`, and `mutRefValSpec`
+  (across `.regHandle`, `.sroa`, and `.memOnly` via `Rep.outSlot` and `Rep.retPost`).
+* `FoldRel`, `MapRel`, `AccFoldRel`, `PackFoldRel` (over `RepPack`), and polymorphic template
+  contracts (`forEachConstSpec`, `forEachMutSroaSpec`, `forEachRefSpec`, `mapSpanConstSpec`,
+  `foldSpanSpec`, `applyAllRefSpec`).
 -/
 
 set_option autoImplicit false
@@ -77,6 +81,16 @@ inductive MapRel {γ α β σ : Type} (step : γ → α → σ → γ → β →
   | cons {c c₁ c₂ : γ} {x : α} {xs : List α} {y : β} {ys : List β} {s s₁ s₂ : σ} :
       step c x s c₁ y s₁ → MapRel step xs ys c₁ s₁ c₂ s₂ →
       MapRel step (x :: xs) (y :: ys) c s c₂ s₂
+
+/-- Relational left-fold threading `(b, s)` left-to-right across `xs : List α`. -/
+inductive AccFoldRel {γ α β σ : Type}
+    (step : γ → β × α → σ → γ → β → σ → Prop) :
+    List α → γ → β → σ → β → σ → Prop
+  | nil {c : γ} {b : β} {s : σ} : AccFoldRel step [] c b s b s
+  | cons {c : γ} {x : α} {xs : List α} {b₀ b₁ b₂ : β} {s₀ s₁ s₂ : σ} :
+      step c (b₀, x) s₀ c b₁ s₁ →
+      AccFoldRel step xs c b₁ s₁ b₂ s₂ →
+      AccFoldRel step (x :: xs) c b₀ s₀ b₂ s₂
 
 /-- Sequence-wide precondition for running `F` across `xs` (reduces definitionally to `True`
 when `F.hasPre = false`). -/
@@ -162,6 +176,91 @@ def FunctorSpec.adaptFun {γ γ' α β σ : Type} (F : FunctorSpec γ α β σ)
   pre := fun c a s => F.pre (proj c) a s
   pre_true := fun h c a s => F.pre_true h (proj c) a s
   step := fun c a s c' b s' => F.step (proj c) a s (proj c') b s'
+
+/-- Fixed-pointer 8-byte `.regHandle i64` representation for pointer-capturing `const` functors
+bound to target cell `pTarget`. -/
+@[reducible] def fixedPtrFunRep (pTarget : BitVec 64) : Rep Unit where
+  size := 8
+  align := 8
+  abi := .regHandle i64
+  atPtr := fun p _ => cell64 p pTarget
+  argPred := fun vs _ => pureSep (vs.1 = pTarget)
+  size_pos := by decide
+  align_pos := by decide
+  align_dvd_size := Nat.dvd_refl 8
+  memOnly_argPred := fun h _ _ => nomatch_regHandle_memOnly h
+
+/-- Function-pointer handle `Rep Nat` (`1`-based `i32` tag into `tbl.targets`; `0#32` = null). -/
+def FnPtrRep (tbl : CallTable) : Rep Nat where
+  size := 4
+  align := 4
+  abi := .regHandle i32
+  atPtr := fun p idx m =>
+    idx < tbl.targets.length ∧ idx + 1 < 2 ^ 32 ∧ cell (t := i32) p (BitVec.ofNat 32 (idx + 1)) m
+  argPred := fun vs idx =>
+    pureSep (vs.1 ≠ 0#32 ∧ vs.1.toNat - 1 = idx ∧ idx < tbl.targets.length)
+  size_pos := by decide
+  align_pos := by decide
+  align_dvd_size := Nat.dvd_refl 4
+  memOnly_argPred := fun h _ _ => nomatch_regHandle_memOnly h
+
+/-- Type-erased callable `(tag, envPtr)` `Rep` (`.sroa [i32, i64]`, `16`B LP64 layout). -/
+def ErasedCallableRep (tbl : CallTable) : Rep (Nat × BitVec 64) where
+  size := 16
+  align := 8
+  abi := .sroa [i32, i64]
+  atPtr := fun p v =>
+    pureSep (v.1 < tbl.targets.length ∧ v.1 + 1 < 2 ^ 32) ⋆
+      cell (t := i32) p (BitVec.ofNat 32 (v.1 + 1)) ⋆
+      region (p + 4#64) 4 ⋆
+      cell64 (p + 8#64) v.2
+  argPred := fun vs v =>
+    pureSep (vs.1 ≠ 0#32 ∧ vs.1.toNat - 1 = v.1 ∧ v.1 < tbl.targets.length ∧ vs.2.1 = v.2)
+  size_pos := by decide
+  align_pos := by decide
+  align_dvd_size := ⟨2, rfl⟩
+  memOnly_argPred := fun h _ _ => nomatch_sroa_memOnly h
+
+/-- Unified callable representation covering static/monomorphized `FunctorSpec`s (`.direct`)
+and closed-world `CallTable` indirect callables (`.indirect`). -/
+inductive CallableRep (α β σ : Type) : Type 1
+  | direct (γ : Type) (F : FunctorSpec γ α β σ) : CallableRep α β σ
+  | indirect (tbl : CallTable) (rArg : Rep α) (rRet : Rep β)
+      (extState : σ → Mem 64 → Prop) (step : Nat → α → σ → β → σ → Prop) :
+      CallableRep α β σ
+
+/-- Logical state type of a `CallableRep` (`γ` for `.direct`, `Nat` table index for `.indirect`).
+-/
+@[reducible] def CallableRep.StateTy {α β σ : Type} : CallableRep α β σ → Type
+  | .direct γ _ => γ
+  | .indirect _ _ _ _ _ => Nat
+
+/-- Callable object representation (`F.rFun` for `.direct`, `FnPtrRep tbl` for `.indirect`). -/
+def CallableRep.rCallable {α β σ : Type} : (C : CallableRep α β σ) → Rep C.StateTy
+  | .direct _ F => F.rFun
+  | .indirect tbl _ _ _ _ => FnPtrRep tbl
+
+/-- Argument representation of a `CallableRep`. -/
+def CallableRep.rArg {α β σ : Type} : CallableRep α β σ → Rep α
+  | .direct _ F => F.rArg
+  | .indirect _ rArg _ _ _ => rArg
+
+/-- Return representation of a `CallableRep`. -/
+def CallableRep.rRet {α β σ : Type} : CallableRep α β σ → Rep β
+  | .direct _ F => F.rRet
+  | .indirect _ _ rRet _ _ => rRet
+
+/-- External state predicate of a `CallableRep`. -/
+def CallableRep.extState {α β σ : Type} : CallableRep α β σ → σ → Mem 64 → Prop
+  | .direct _ F => F.extState
+  | .indirect _ _ _ ext _ => ext
+
+/-- Lift any `CallableRep α β σ` uniformly to a `FunctorSpec C.StateTy α β σ`. -/
+def CallableRep.toFunctorSpec {α β σ : Type} :
+    (C : CallableRep α β σ) → FunctorSpec C.StateTy α β σ
+  | .direct _ F => F
+  | .indirect tbl rArg rRet extState step =>
+    FunctorSpec.ofConst (FnPtrRep tbl) rArg rRet extState step
 
 /-- Strict weak ordering comparator bundle (`DefaultLess<T>`, custom `Cmp` for `Sort<T, Cmp>`). -/
 structure CmpSpec (γ α : Type) where
@@ -249,6 +348,43 @@ def FunctorSpec.constValSpec {γ α β σ : Type} (F : FunctorSpec γ α β σ) 
             F.rFun.argPred fArgs c ⋆ F.rArg.argPred aArgs a ⋆ F.extState s' ⋆ R_fr) mp) r m' →
         Q r m'
 
+/-- Contract for mutating SROA `R operator()(T a)` returning updated functor registers
+`F.rFun.abi.valTys` paired with `F.rRet` return (`Rep.outSlot` + `Rep.retPost`). -/
+def FunctorSpec.mutSroaValSpec {γ α β σ : Type} (F : FunctorSpec γ α β σ) :
+    Spec (F.rFun.abi.valTys ++ (F.rArg.abi.valTys ++ F.rRet.abi.outParamTys))
+      (F.rFun.abi.valTys ++ F.rRet.abi.retTys) :=
+  fun args m Q _ =>
+    let (fArgs, rest) := Tup.split args
+    let (aArgs, outs) := Tup.split rest
+    ∃ (c : γ) (a : α) (s : σ) (R_fr : Mem 64 → Prop),
+      F.pre c a s ∧
+      (F.rFun.argPred fArgs c ⋆ F.rArg.argPred aArgs a ⋆ F.rRet.outSlot outs ⋆
+        F.extState s ⋆ R_fr) m ∧
+      ∀ r m',
+        let (fArgs', bRegs) := Tup.split (as := F.rFun.abi.valTys) r
+        (∃ c', F.rRet.retPost (F.rRet.outPtrOf outs)
+          (fun b mp => ∃ s', (pureSep (F.step c a s c' b s') ⋆
+            F.rFun.argPred fArgs' c' ⋆ F.rArg.argPred aArgs a ⋆
+            F.extState s' ⋆ R_fr) mp) bRegs m') →
+        Q r m'
+
+/-- Contract for by-reference mutating `R operator()(T a)` (`F & f`) across `.regHandle`,
+`.sroa`, and `.memOnly` returns (`Rep.outSlot` + `Rep.retPost`). -/
+def FunctorSpec.mutRefValSpec {γ α β σ : Type} (F : FunctorSpec γ α β σ) :
+    Spec (i64 :: (F.rArg.abi.valTys ++ F.rRet.abi.outParamTys)) F.rRet.abi.retTys :=
+  fun args m Q _ =>
+    let pFun := args.1
+    let (aArgs, outs) := Tup.split args.2
+    ∃ (c : γ) (a : α) (s : σ) (R_fr : Mem 64 → Prop),
+      F.pre c a s ∧
+      (F.rFun.atPtr pFun c ⋆ F.rArg.argPred aArgs a ⋆ F.rRet.outSlot outs ⋆
+        F.extState s ⋆ R_fr) m ∧
+      ∀ r m',
+        F.rRet.retPost (F.rRet.outPtrOf outs)
+          (fun b mp => ∃ c' s', (pureSep (F.step c a s c' b s') ⋆
+            F.rFun.atPtr pFun c' ⋆ F.rArg.argPred aArgs a ⋆ F.extState s' ⋆ R_fr) mp) r m' →
+        Q r m'
+
 /-- Polymorphic contract for `for_each_fn<T, F>(span<const T> xs, F f)` (`const` functor `F`). -/
 def forEachConstSpec {γ α σ : Type} (F : FunctorSpec γ α Unit σ) :
     Spec (i64 :: i64 :: F.rFun.abi.valTys) [] :=
@@ -265,6 +401,24 @@ def forEachConstSpec {γ α σ : Type} (F : FunctorSpec γ α Unit σ) :
         FoldRel F.VoidStep xs c s₀ c s' →
         (arrayBy F.rArg pData xs ⋆ F.rFun.argPred fArgs c ⋆ F.extState s' ⋆ R_fr) m' →
         Q () m'
+
+/-- Polymorphic contract for value/SROA-returning `for_each_mut<T, F>(span<const T> xs, F f)`
+returning updated functor registers `F.rFun.abi.valTys`. -/
+def forEachMutSroaSpec {γ α σ : Type} (F : FunctorSpec γ α Unit σ) :
+    Spec (i64 :: i64 :: F.rFun.abi.valTys) F.rFun.abi.valTys :=
+  fun args m Q _ =>
+    let pData := args.1
+    let len := args.2.1
+    let fArgs := args.2.2
+    ∃ (xs : List α) (c₀ : γ) (s₀ : σ) (R_fr : Mem 64 → Prop),
+      len.toNat = xs.length ∧
+      F.rArg.Fits pData xs.length ∧
+      F.seqPre xs c₀ s₀ ∧
+      (arrayBy F.rArg pData xs ⋆ F.rFun.argPred fArgs c₀ ⋆ F.extState s₀ ⋆ R_fr) m ∧
+      ∀ fArgs' c' s' m',
+        FoldRel F.VoidStep xs c₀ s₀ c' s' →
+        (arrayBy F.rArg pData xs ⋆ F.rFun.argPred fArgs' c' ⋆ F.extState s' ⋆ R_fr) m' →
+        Q fArgs' m'
 
 /-- Polymorphic contract for `for_each_ref<T, F>(span<const T> xs, F & f)` (mutating `F` at `pFun`).
 -/
@@ -303,6 +457,31 @@ def mapSpanConstSpec {γ α β σ : Type} (ROut : BytesRep β)
         (arrayBy F.rArg pIn xs ⋆ arrayBy ROut.toRep pOut ys ⋆
           F.rFun.argPred fArgs c ⋆ F.extState s' ⋆ R_fr) m' →
         Q () m'
+
+/-- Polymorphic left-fold contract `fold_span<T, Acc, F>(span<const T> xs, Acc init, F f)`
+returning the accumulated `β` via `F.rRet` (`Rep.outSlot` + `Rep.retPost`). -/
+def foldSpanSpec {γ α β σ : Type} (rElem : Rep α) (F : FunctorSpec γ (β × α) β σ) :
+    Spec (i64 :: i64 :: F.rRet.abi.valTys ++ (F.rFun.abi.valTys ++ F.rRet.abi.outParamTys))
+      F.rRet.abi.retTys :=
+  fun args m Q _ =>
+    let pData := args.1
+    let len := args.2.1
+    let (initArgs, rest) := Tup.split args.2.2
+    let (fArgs, outs) := Tup.split rest
+    ∃ (xs : List α) (b₀ : β) (c : γ) (s₀ : σ) (R_fr : Mem 64 → Prop),
+      len.toNat = xs.length ∧
+      rElem.Fits pData xs.length ∧
+      (F.hasPre = true →
+        ∀ (k : Nat) (hk : k < xs.length) (b : β) (s : σ),
+          AccFoldRel F.step (xs.take k) c b₀ s₀ b s → F.pre c (b, xs[k]'hk) s) ∧
+      (arrayBy rElem pData xs ⋆ F.rRet.argPred initArgs b₀ ⋆ F.rFun.argPred fArgs c ⋆
+        F.rRet.outSlot outs ⋆ F.extState s₀ ⋆ R_fr) m ∧
+      ∀ r m',
+        F.rRet.retPost (F.rRet.outPtrOf outs)
+          (fun b' mp => ∃ s', (pureSep (AccFoldRel F.step xs c b₀ s₀ b' s') ⋆
+            arrayBy rElem pData xs ⋆ F.rRet.argPred initArgs b₀ ⋆
+            F.rFun.argPred fArgs c ⋆ F.extState s' ⋆ R_fr) mp) r m' →
+        Q r m'
 
 /-- Variadic comma-fold relation threading `(c, s)` sequentially across a `RepPack τ` (`Ts...`). -/
 inductive PackFoldRel {γ σ : Type}
@@ -568,6 +747,81 @@ theorem MapRel.det_const_iff {γ α β : Type} {step : γ → α → Unit → γ
       subst c'; subst ys
       exact .cons ((hDet c x () c (fn c x) ()).mpr ⟨rfl, rfl⟩) ((ih _).mpr ⟨rfl, rfl⟩)
 
+theorem AccFoldRel.append {γ α β σ : Type} {step : γ → β × α → σ → γ → β → σ → Prop}
+    {xs ys : List α} {c : γ} {b₀ b₁ b₂ : β} {s₀ s₁ s₂ : σ}
+    (h₁ : AccFoldRel step xs c b₀ s₀ b₁ s₁)
+    (h₂ : AccFoldRel step ys c b₁ s₁ b₂ s₂) :
+    AccFoldRel step (xs ++ ys) c b₀ s₀ b₂ s₂ := by
+  induction h₁ with
+  | nil => exact h₂
+  | cons hs _ ih => exact .cons hs (ih h₂)
+
+theorem AccFoldRel.snoc {γ α β σ : Type} {step : γ → β × α → σ → γ → β → σ → Prop}
+    {xs : List α} {x : α} {c : γ} {b₀ b₁ b₂ : β} {s₀ s₁ s₂ : σ}
+    (h₁ : AccFoldRel step xs c b₀ s₀ b₁ s₁) (h₂ : step c (b₁, x) s₁ c b₂ s₂) :
+    AccFoldRel step (xs ++ [x]) c b₀ s₀ b₂ s₂ :=
+  h₁.append (.cons h₂ .nil)
+
+theorem AccFoldRel.det_const_iff {γ α β : Type}
+    {step : γ → β × α → Unit → γ → β → Unit → Prop}
+    (fn : γ → β → α → β)
+    (hDet : ∀ c b a u c' b' u', step c (b, a) u c' b' u' ↔ c' = c ∧ b' = fn c b a)
+    (xs : List α) (c : γ) (b₀ b' : β) :
+    AccFoldRel step xs c b₀ () b' () ↔ b' = xs.foldl (fn c) b₀ := by
+  induction xs generalizing b₀ with
+  | nil =>
+    constructor
+    · intro h; cases h; rfl
+    · intro hb; subst b'; exact .nil
+  | cons x xs ih =>
+    simp only [List.foldl_cons]
+    constructor
+    · intro h
+      cases h with
+      | cons hs hrest =>
+        obtain ⟨_, hb₁⟩ := (hDet _ _ _ _ _ _ _).mp hs
+        rw [hb₁] at hrest
+        exact (ih (fn c b₀ x)).mp hrest
+    · intro hb
+      subst b'
+      exact .cons ((hDet c b₀ x () c (fn c b₀ x) ()).mpr ⟨rfl, rfl⟩) ((ih (fn c b₀ x)).mpr rfl)
+
+theorem FnPtrRep.sub_one_toNat {tbl : CallTable} {tag : BitVec 32} {idx : Nat} {m : Mem 64}
+    (hm : (FnPtrRep tbl).argPred (tag, ()) idx m) :
+    (tag - 1#32).toNat = idx ∧ idx < tbl.targets.length := by
+  rcases hm with ⟨⟨hne, hsub, hlt⟩, _⟩
+  dsimp only at hne hsub
+  have hpos : 0 < tag.toNat :=
+    Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq (by simp [h0]))
+  have hlt32 : tag.toNat < 2 ^ 32 := tag.isLt
+  have h1 : (1#32 : BitVec 32).toNat = 1 := by decide
+  rw [BitVec.toNat_sub, h1]
+  exact ⟨by omega, hlt⟩
+
+theorem callTableIndexedSpec {Γ : Env} {tbl : CallTable} {as bs rs : List Ty}
+    {specs : Nat → Spec as bs} (htbl : Γ.HasTable tbl specs)
+    {tag : BitVec 32} {idx : Nat} {m₀ : Mem 64}
+    (hPtr : (FnPtrRep tbl).argPred (tag, ()) idx m₀)
+    {idxArg : Arg Val i32} (hArg : idxArg.val = tag - 1#32)
+    {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
+    {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hs : specs idx (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.callTable tbl idxArg args k) m := by
+  obtain ⟨hToNat, hlt⟩ := FnPtrRep.sub_one_toNat hPtr
+  have hidx : idxArg.val.toNat = idx := by rw [hArg, hToNat]
+  exact Env.HasTable.wp_callTable htbl (by rw [hidx]; exact hlt) (by rw [hidx]; exact hs)
+
+theorem callTableUniformSpec {Γ : Env} {tbl : CallTable} {as bs rs : List Ty}
+    {spec : Spec as bs} (htbl : Γ.HasUniformTable tbl spec)
+    {tag : BitVec 32} {idx : Nat} {m₀ : Mem 64}
+    (hPtr : (FnPtrRep tbl).argPred (tag, ()) idx m₀)
+    {idxArg : Arg Val i32} (hArg : idxArg.val = tag - 1#32)
+    {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
+    {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hs : spec (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.callTable tbl idxArg args k) m :=
+  callTableIndexedSpec htbl hPtr hArg hs
+
 theorem bv_ult_irrefl {w : Nat} (a : BitVec w) : BitVec.ult a a = false := by
   simp [BitVec.ult]
 
@@ -591,9 +845,106 @@ theorem bv_ult_trans_equiv {w : Nat} (a b d : BitVec w)
 
 end
 
-/-! ## 3. Canonical Unsigned Scalar `CmpSpec` Instances (`DefaultLess<u32>`, `DefaultLess<u64>`) -/
+/-! ## 3. Strict Total Orders, `StrictTotalOrder.toCmpSpec`, & Unsigned `CmpSpec` Instances -/
 
 @[expose] public section
+
+/-- Total strict order bundle used to construct `CmpSpec` instances via `lexOrder` and
+`pullbackOrder`. -/
+structure StrictTotalOrder (α : Type) where
+  lt       : α → α → Bool
+  irrefl   : ∀ a, lt a a = false
+  asym     : ∀ a b, lt a b = true → lt b a = false
+  trans    : ∀ a b d, lt a b = true → lt b d = true → lt a d = true
+  eq_of_ge : ∀ a b, lt a b = false → lt b a = false → a = b
+
+/-- Unsigned bitvector strict total order (`BitVec.ult`). -/
+def bvOrder (w : Nat) : StrictTotalOrder (BitVec w) where
+  lt := BitVec.ult
+  irrefl := bv_ult_irrefl
+  asym := bv_ult_asym
+  trans := bv_ult_trans
+  eq_of_ge := fun a b h1 h2 => by
+    simp only [BitVec.ult, decide_eq_false_iff_not] at h1 h2
+    exact BitVec.eq_of_toNat_eq (by omega)
+
+/-- Lexicographic product of two `StrictTotalOrder`s. -/
+def lexOrder {α β : Type} [DecidableEq α]
+    (O₁ : StrictTotalOrder α) (O₂ : StrictTotalOrder β) : StrictTotalOrder (α × β) where
+  lt := fun x y => if x.1 != y.1 then O₁.lt x.1 y.1 else O₂.lt x.2 y.2
+  irrefl := fun x => by simp [O₂.irrefl]
+  asym := fun x y h => by
+    by_cases h1 : x.1 = y.1
+    · simp only [h1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      exact O₂.asym x.2 y.2 h
+    · have h1' : y.1 ≠ x.1 := Ne.symm h1
+      simp only [bne_iff_ne.mpr h1, bne_iff_ne.mpr h1', ↓reduceIte] at h ⊢
+      exact O₁.asym x.1 y.1 h
+  trans := fun x y z hxy hyz => by
+    by_cases hxy1 : x.1 = y.1
+    · simp only [hxy1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hxy
+      by_cases hyz1 : y.1 = z.1
+      · simp only [hyz1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hyz
+        simp only [hxy1.trans hyz1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+        exact O₂.trans x.2 y.2 z.2 hxy hyz
+      · have hxz1 : x.1 ≠ z.1 := hxy1 ▸ hyz1
+        simp only [bne_iff_ne.mpr hyz1, ↓reduceIte] at hyz
+        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
+        rwa [hxy1]
+    · simp only [bne_iff_ne.mpr hxy1, ↓reduceIte] at hxy
+      by_cases hyz1 : y.1 = z.1
+      · have hxz1 : x.1 ≠ z.1 := hyz1 ▸ hxy1
+        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
+        rwa [← hyz1]
+      · simp only [bne_iff_ne.mpr hyz1, ↓reduceIte] at hyz
+        have hlt := O₁.trans x.1 y.1 z.1 hxy hyz
+        have hxz1 : x.1 ≠ z.1 := fun heq => by rw [heq, O₁.irrefl] at hlt; cases hlt
+        simp only [bne_iff_ne.mpr hxz1, ↓reduceIte]
+        exact hlt
+  eq_of_ge := fun x y h1 h2 => by
+    by_cases hx1 : x.1 = y.1
+    · simp only [hx1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h1 h2
+      exact Prod.ext hx1 (O₂.eq_of_ge x.2 y.2 h1 h2)
+    · have hy1 : y.1 ≠ x.1 := Ne.symm hx1
+      simp only [bne_iff_ne.mpr hx1, bne_iff_ne.mpr hy1, ↓reduceIte] at h1 h2
+      exact absurd (O₁.eq_of_ge x.1 y.1 h1 h2) hx1
+
+end
+
+public section
+
+/-- Pull back a `StrictTotalOrder β` along `f : α → β` into strict weak ordering laws on `α`. -/
+theorem pullbackOrder {α β : Type} (f : α → β) (O : StrictTotalOrder β) :
+    (∀ a, O.lt (f a) (f a) = false) ∧
+    (∀ a b, O.lt (f a) (f b) = true → O.lt (f b) (f a) = false) ∧
+    (∀ a b d, O.lt (f a) (f b) = true → O.lt (f b) (f d) = true → O.lt (f a) (f d) = true) ∧
+    (∀ a b d, O.lt (f a) (f b) = false → O.lt (f b) (f a) = false →
+      O.lt (f b) (f d) = false → O.lt (f d) (f b) = false →
+      O.lt (f a) (f d) = false ∧ O.lt (f d) (f a) = false) :=
+  ⟨fun a => O.irrefl (f a),
+   fun a b h => O.asym (f a) (f b) h,
+   fun a b d h1 h2 => O.trans (f a) (f b) (f d) h1 h2,
+   fun a b d h1 h2 h3 h4 => by
+     have hab := O.eq_of_ge (f a) (f b) h1 h2
+     have hbd := O.eq_of_ge (f b) (f d) h3 h4
+     rw [hab, hbd]
+     exact ⟨O.irrefl _, O.irrefl _⟩⟩
+
+end
+
+@[expose] public section
+
+/-- Build a `CmpSpec γ α` from a key projection `key : γ → α → κ` into `StrictTotalOrder κ`. -/
+def StrictTotalOrder.toCmpSpec {γ α κ : Type} (O : StrictTotalOrder κ)
+    (rCmp : Rep γ) (rElem : Rep α) (key : γ → α → κ) : CmpSpec γ α where
+  rCmp := rCmp
+  rElem := rElem
+  lt := fun c a b => O.lt (key c a) (key c b)
+  irrefl := fun c a => O.irrefl (key c a)
+  asym := fun c a b h => O.asym (key c a) (key c b) h
+  trans := fun c a b d h₁ h₂ => O.trans (key c a) (key c b) (key c d) h₁ h₂
+  trans_equiv := fun c a b d h₁ h₂ h₃ h₄ =>
+    (pullbackOrder (key c) O).2.2.2 a b d h₁ h₂ h₃ h₄
 
 /-- Canonical `DefaultLess<u32>` comparator (`Rep.unit` stateless `CmpSpec Unit (BitVec 32)`). -/
 def CmpSpec.u32Lt : CmpSpec Unit (BitVec 32) where

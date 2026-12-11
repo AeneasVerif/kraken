@@ -11,6 +11,8 @@ LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheck
 LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_sundance_unsatDt_sound
 LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_sundance_consistent
 LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_sundance_exists_returns
+LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_returns_accept
+LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_returns_reject
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SCert LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.cceArm64_fns_eq
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SCert LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.cceArm64_link
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.SCert LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.cceCode_unique
@@ -23,3 +25,5 @@ LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheck
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_sundance_unsatDt_sound
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_sundance_consistent
 LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_sundance_exists_returns
+LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_returns_accept
+LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_returns_reject

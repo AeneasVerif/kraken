@@ -768,4 +768,239 @@ theorem lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) (E : R
   lowerFn_pair_tables_correct host hints E [] f Γ n nX bound hwf hl hc hu hfr hn hcal hex
     (armTarget.TablesOk_nil host)
 
+/-! ## 3. Large-Code-Model (`±4 GiB` `ADRP + ADD :lo12:`) `armTargetLarge` & `pairTargetLarge` -/
+
+/-- Large-code-model (`±4 GiB`) AAPCS64 Arm64 scalar `Isa` (`ADRP + ADD :lo12:` `callTable`). -/
+@[reducible] def armIsaLarge : Isa :=
+  { armIsa with frame := armFrameLarge }
+
+/-- Firewall theorem exposing `armFrameLargeSpec.spec` without exporting `FrameLemmas`. -/
+theorem arm_frameLargeSpec : FrameSpec armMach armFrameLarge armCondReads armFramePreds :=
+  armFrameLargeSpec.spec
+
+/-- AAPCS64 Arm64 large-code-model `FrameTarget` (`ADRP + ADD :lo12:` `callTable`). -/
+def armFrameLargeTarget : FrameTarget armMach armFrameLarge armCondReads where
+  toFramePreds := armFramePreds
+  spec := arm_frameLargeSpec
+
+/-- Verified AAPCS64 Arm64 large-code-model (`±4 GiB`) scalar `Target`. -/
+@[reducible] def armTargetLarge : Target where
+  toIsa := armIsaLarge
+  mach := armMach
+  gprSpec := armTarget.gprSpec
+  frameSpec := armFrameLargeTarget
+  vecSpec := armTarget.vecSpec
+  gprSpecExt := armTarget.gprSpecExt
+
+theorem pairFrameLargeSpec :
+    FrameSpec pairMach armFrameLarge armGpr.condReads pairFramePreds where
+  sp_disj := pairFrameSpec.sp_disj
+  scratch_disj := pairFrameSpec.scratch_disj
+  cs_disj := pairFrameSpec.cs_disj
+  ra_disj := pairFrameSpec.ra_disj
+  argRegs_nodup := pairFrameSpec.argRegs_nodup
+  retRegs_nodup := pairFrameSpec.retRegs_nodup
+  retAddr_region := pairFrameSpec.retAddr_region
+  raReg_of_raRegs := pairFrameSpec.raReg_of_raRegs
+  slots_le_frameSize := pairFrameSpec.slots_le_frameSize
+  spOk_frame := pairFrameSpec.spOk_frame
+  spEntry_call := pairFrameSpec.spEntry_call
+  labelAddr_eq := pairFrameSpec.labelAddr_eq
+  label_spec := pairFrameSpec.label_spec
+  prologue_spec := pairFrameSpec.prologue_spec
+  epilogue_spec := pairFrameSpec.epilogue_spec
+  slotSt_spec := pairFrameSpec.slotSt_spec
+  slotLd_spec := pairFrameSpec.slotLd_spec
+  canonAbi_spec := pairFrameSpec.canonAbi_spec
+  call_spec := pairFrameSpec.call_spec
+  exitJmp_spec := pairFrameSpec.exitJmp_spec
+  ret_spec := pairFrameSpec.ret_spec
+  enterFn_spec := pairFrameSpec.enterFn_spec
+  leaveFn_spec := pairFrameSpec.leaveFn_spec
+  callIdxReg_disj := pairFrameSpec.callIdxReg_disj
+  callTable_spec {hp k tblName r idx s G post} hr hc hidx hmem hcont := by
+    refine lift_local_run hc (armCallTableLarge_nonpair tblName hr) fun hiff hc' _ hend => ?_
+    refine armTargetLarge.frameSpec.spec.callTable_spec hr hc' hidx hmem
+      fun s' hsp hfr hra hm => ?_
+    refine Eventually.done _ ((hiff _).mpr ?_)
+    dsimp only [pairMach] at hcont ⊢
+    exact hcont s' hsp hfr (by rw [hend]; exact hra) (by rw [hend]; exact hm)
+  roAddr_spec := pairFrameSpec.roAddr_spec
+  spOff_spec := pairFrameSpec.spOff_spec
+  spFrame_aligned := pairFrameSpec.spFrame_aligned
+
+def pairFrameLargeTarget : FrameTarget pairMach armFrameLarge armGpr.condReads where
+  toFramePreds := pairFramePreds
+  spec := pairFrameLargeSpec
+
+@[reducible] def pairTargetLarge : Target where
+  toIsa := armIsaLarge
+  mach := pairMach
+  gprSpec := pairGprSpec
+  frameSpec := pairFrameLargeTarget
+  vecSpec :=
+    VecTarget.empty pairMach armGpr.condReads armFrameLarge.sp armScratch pairFramePreds.spOk
+  gprSpecExt := pairGprSpecExt
+
+private theorem armIsaLarge_assignSig (ts : List Ty) (gs : List Reg) (vs : List Empty) :
+    armIsaLarge.assignSig ts gs vs = armIsa.assignSig ts gs vs := by
+  induction ts generalizing gs vs with
+  | nil => rfl
+  | cons t ts ih =>
+    cases t <;> cases gs <;> cases vs <;>
+      simp only [Isa.assignSig, armIsaLarge, armIsa, armFrameLarge, ih]
+
+private theorem armIsaLarge_assignArgs (as : List Ty) :
+    armIsaLarge.assignArgs as = armIsa.assignArgs as :=
+  armIsaLarge_assignSig as _ _
+
+private theorem armIsaLarge_assignRets (rs : List Ty) :
+    armIsaLarge.assignRets rs = armIsa.assignRets rs :=
+  armIsaLarge_assignSig rs _ _
+
+theorem armTargetLarge_tablesOk_iff {h : armMach.Host} {tables : List CallTable} :
+    armTargetLarge.TablesOk h tables ↔ armTarget.TablesOk h tables := Iff.rfl
+
+theorem armTargetLarge_roAddrOk_iff {h : armMach.Host} {ro : RoState} :
+    armTargetLarge.RoAddrOk h ro ↔ armTarget.RoAddrOk h ro := Iff.rfl
+
+theorem armTargetLarge_fnSpec_iff {h : armMach.Host} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
+    armTargetLarge.FnSpec h g spec n nX ↔ armTarget.FnSpec h g spec n nX := by
+  dsimp only [Target.FnSpec, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
+    Target.Restored, Target.Defined, armTargetLarge, armTarget, armFrameLargeTarget, armFrameTarget]
+  simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
+
+theorem armTargetLarge_fnSpecRo_iff {h : armMach.Host} {ro : RoState} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
+    armTargetLarge.FnSpecRo h ro g spec n nX ↔ armTarget.FnSpecRo h ro g spec n nX := by
+  dsimp only [Target.FnSpecRo, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
+    Target.Restored, Target.Defined, armTargetLarge, armTarget, armFrameLargeTarget, armFrameTarget]
+  simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
+
+theorem pairTargetLarge_fnSpec_iff {hp : PairHost} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
+    pairTargetLarge.FnSpec hp g spec n nX ↔ pairTarget.FnSpec hp g spec n nX := by
+  dsimp only [Target.FnSpec, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
+    Target.Restored, Target.Defined, pairTargetLarge, pairTarget, pairFrameLargeTarget,
+    pairFrameTarget]
+  simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
+
+theorem pairTargetLarge_fnSpecRo_iff {hp : PairHost} {ro : RoState} {g : Sym} {as bs : List Ty}
+    {spec : Tup Val as → Mem 64 → Post bs → XPost → Prop} {n nX : Nat} :
+    pairTargetLarge.FnSpecRo hp ro g spec n nX ↔ pairTarget.FnSpecRo hp ro g spec n nX := by
+  dsimp only [Target.FnSpecRo, Target.ArgsIn, Target.RetsIn, Target.Entry, Target.Exit,
+    Target.Restored, Target.Defined, pairTargetLarge, pairTarget, pairFrameLargeTarget,
+    pairFrameTarget]
+  simp only [armIsaLarge_assignArgs, armIsaLarge_assignRets]
+
+theorem pair_tablesOk_large_of_arm {hp : PairHost} {tables : List CallTable}
+    (ht : armTargetLarge.TablesOk hp.base tables) :
+    pairTargetLarge.TablesOk hp tables :=
+  pair_tablesOk_of_arm (armTargetLarge_tablesOk_iff.mp ht)
+
+private theorem lowerFn_pairDirs_ne_nil_large {hints : armIsaLarge.Hints} {E : Rega.Ext} {f : Fn}
+    {tables : List CallTable} {origCode : List Directive}
+    (hl : Rega.lowerFn armIsaLarge hints E f tables = .ok origCode) :
+    pairDirs origCode ≠ [] := by
+  dsimp only [Rega.lowerFn] at hl
+  split at hl
+  · cases hl
+  · cases h1 : armIsaLarge.assignArgs f.as <;> cases h2 : armIsaLarge.assignRets f.rs <;>
+      rw [h1, h2] at hl <;> dsimp only at hl
+    all_goals try cases hl
+    cases h3 : Rega.bindAbiParams _ _ _ _ <;> rw [h3] at hl <;> dsimp only at hl
+    · cases hl
+    · split at hl
+      · simp only [Except.ok.injEq] at hl; subst hl
+        exact pairDirs_ne_nil_of_ne_nil (List.cons_ne_nil _ _)
+      · cases hl
+
+/-- End-to-end Arm64 large-code-model (`ADRP + ADD :lo12:` `callTable`, `±4 GiB`) lowering
+soundness after `pairDirs`, with indirect jump tables `tables`. -/
+theorem lowerFn_pair_large_tables_correct (host : armMach.Host) (hints : armIsaLarge.Hints)
+    (E : Rega.Ext) (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armIsaLarge hints E f tables = .ok origCode)
+    (hc : (pairDirs origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTargetLarge.LabelsUnique host) (hfr : Rega.effFrame armIsaLarge hints E tables ≤ n)
+    (hn : n + armFrameLarge.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTargetLarge.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armIsaLarge hints E tables + armFrameLarge.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTargetLarge.Defined host g ∧ nX ≤ n)
+    (htables : armTargetLarge.TablesOk host tables) :
+    armTargetLarge.FnSpec host f.name (Func.spec Γ f.body) n nX := by
+  have hne : pairDirs origCode ≠ [] := lowerFn_pairDirs_ne_nil_large hl
+  have hdrop : (armMach.prog host).drop k₀ ≠ [] := by
+    intro hd; rw [List.IsInfixAt, hd, List.prefix_nil] at hc; exact hne hc
+  have hklt : k₀ < (armMach.prog host).length := by
+    cases Nat.lt_or_ge k₀ (armMach.prog host).length with
+    | inl h => exact h
+    | inr h => exact absurd (List.drop_of_length_le h) hdrop
+  have hlen : k₀ + (pairDirs origCode).length ≤ (armMach.prog host).length := by
+    have hl' := List.IsPrefix.length_le hc; rw [List.length_drop] at hl'; omega
+  let hp : PairHost := ⟨host, origCode, k₀, hlen, hc⟩
+  have hcOrig : origCode.IsInfixAt (pairTargetLarge.mach.prog hp) k₀ := by
+    dsimp only [pairTargetLarge, pairMach, origProg, List.IsInfixAt]
+    have htake : ((armMach.prog host).take k₀).length = k₀ :=
+      List.length_take_of_le (Nat.le_of_lt hklt)
+    rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_eq htake.symm),
+      List.drop_of_length_le (Nat.le_of_eq htake), List.nil_append]
+    exact ⟨_, rfl⟩
+  have hpair := Rega.lowerFn_tables_correct pairTargetLarge hp hints E tables f Γ n nX bound
+    hwf hl hcOrig (pair_labelsUnique hu) hfr hn
+    (fun g as bs hmem =>
+      ⟨pairTargetLarge_fnSpec_iff.mpr
+          (pair_fnSpec_of_arm (armTargetLarge_fnSpec_iff.mp (hcal g as bs hmem).1)),
+        (hcal g as bs hmem).2⟩)
+    (fun g hmem => ⟨pair_defined_iff.mpr (hex g hmem).1, (hex g hmem).2⟩)
+    (pair_tablesOk_large_of_arm htables)
+  exact armTargetLarge_fnSpec_iff.mpr (arm_fnSpec_of_pair (pairTargetLarge_fnSpec_iff.mp hpair))
+
+/-- End-to-end Arm64 large-code-model (`ADRP + ADD :lo12:` `callTable`, `±4 GiB`) lowering
+soundness after `pairDirs`, with indirect jump tables `tables` and SLRO `.rodata` state `ro`
+(for direct composition with `Arm64.Native.byteSemRo` / `spec_byteSemRo_of_fnSpecRo`). -/
+theorem lowerFn_pair_large_tables_ro_correct (host : armMach.Host) (hints : armIsaLarge.Hints)
+    (E : Rega.Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat)
+    (bound : Sym → Nat) {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn armIsaLarge hints E f tables = .ok origCode)
+    (hc : (pairDirs origCode).IsInfixAt (armMach.prog host) k₀)
+    (hu : armTargetLarge.LabelsUnique host) (hfr : Rega.effFrame armIsaLarge hints E tables ≤ n)
+    (hn : n + armFrameLarge.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      armTargetLarge.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame armIsaLarge hints E tables + armFrameLarge.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → armTargetLarge.Defined host g ∧ nX ≤ n)
+    (htables : armTargetLarge.TablesOk host tables)
+    (hro : armTargetLarge.RoAddrOk host ro) :
+    armTargetLarge.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
+  have hne : pairDirs origCode ≠ [] := lowerFn_pairDirs_ne_nil_large hl
+  have hdrop : (armMach.prog host).drop k₀ ≠ [] := by
+    intro hd; rw [List.IsInfixAt, hd, List.prefix_nil] at hc; exact hne hc
+  have hklt : k₀ < (armMach.prog host).length := by
+    cases Nat.lt_or_ge k₀ (armMach.prog host).length with
+    | inl h => exact h
+    | inr h => exact absurd (List.drop_of_length_le h) hdrop
+  have hlen : k₀ + (pairDirs origCode).length ≤ (armMach.prog host).length := by
+    have hl' := List.IsPrefix.length_le hc; rw [List.length_drop] at hl'; omega
+  let hp : PairHost := ⟨host, origCode, k₀, hlen, hc⟩
+  have hcOrig : origCode.IsInfixAt (pairTargetLarge.mach.prog hp) k₀ := by
+    dsimp only [pairTargetLarge, pairMach, origProg, List.IsInfixAt]
+    have htake : ((armMach.prog host).take k₀).length = k₀ :=
+      List.length_take_of_le (Nat.le_of_lt hklt)
+    rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_eq htake.symm),
+      List.drop_of_length_le (Nat.le_of_eq htake), List.nil_append]
+    exact ⟨_, rfl⟩
+  have hpair := Rega.lowerFn_tables_ro_correct pairTargetLarge hp hints E tables ro f Γ n nX bound
+    hwf hl hcOrig (pair_labelsUnique hu) hfr hn
+    (fun g as bs hmem =>
+      ⟨pairTargetLarge_fnSpecRo_iff.mpr
+          (pair_fnSpecRo_of_arm (armTargetLarge_fnSpecRo_iff.mp (hcal g as bs hmem).1)),
+        (hcal g as bs hmem).2⟩)
+    (fun g hmem => ⟨pair_defined_iff.mpr (hex g hmem).1, (hex g hmem).2⟩)
+    (pair_tablesOk_large_of_arm htables) (pair_roAddrOk_of_arm hro)
+  exact armTargetLarge_fnSpecRo_iff.mpr
+    (arm_fnSpecRo_of_pair (pairTargetLarge_fnSpecRo_iff.mp hpair))
+
 end LeanQbe.T.Arm64

@@ -393,13 +393,8 @@ def _extract_checker_suite_c0(
 
 
 def extract_sundance_check_c0(root: pathlib.Path, out_dir: pathlib.Path) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for `sundanceCheckModule` (145 verified functions)."""
-    return _extract_checker_suite_c0(
-        root, out_dir, "sundance_chk", ["LeanQbe/T/Examples/Sundance/Check/Header.lean"],
-        {"bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp", "bn_add", "bn_mul"},
-        _CHECKER_SUB_BASE_FILES,
-        [f"LeanQbe/T/Examples/Sundance/Check/{m}.lean" for m in ("Validate", "Rules", "SubCcLfk", "SubBvpLrat", "Full")],
-    )
+    """Backwards-compatible alias for `extract_checkcore_ext_c0` (`Sundance.Check` retired in CS-CONSOL-4c)."""
+    return extract_checkcore_ext_c0(root, out_dir)
 
 
 def extract_checkcore_ext_c0(root: pathlib.Path, out_dir: pathlib.Path) -> tuple[pathlib.Path, list[pathlib.Path]]:
