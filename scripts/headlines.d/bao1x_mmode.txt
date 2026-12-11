@@ -35,3 +35,20 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit LeanQ
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.qBaochip1xSiliconWrap_pAxi_all_pins
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.ExtSocPeriphs_matches_MmioEnv
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.siliconBoot0_transfers_init_of_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInitState.exists_inhabitant
+
+# MMode/SocStepView (single-peel qCramAxiSoc, Boot0 <-> MMode pin & EarlyInit alignment)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.qCramAxiSoc_step_view
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.boot0_silicon_pAxi_handshakes_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.m0_write_roundtrip_to_pins_and_log
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.extHwInitOnPins_of_earlyInitComplete
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.extHwInit_and_periphs_of_earlyInit
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.boot0EarlyInit_witness_bundle
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.socStepView_nonvacuous
+
+# MMode/Bao1xBoot0SiliconRefines (11,548-FF closed-loop silicon Boot0 e2e + v0.10.0 SHA-512 + k=2,n=2 non-vacuity)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xQuartz_boot0_earlyInit_and_security
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xSilicon_boot0_earlyInit_of_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xSilicon_boot0_security_and_crypto_of_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xSilicon_boot0_closedRun_nonvacuity
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.boot0_trampoline_k2_n2_coupled
