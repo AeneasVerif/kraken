@@ -6,6 +6,8 @@ meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
+public import Kraken.Semantics
+meta import Kraken.Semantics
 public import Kraken.X64.BitVec
 meta import Kraken.X64.BitVec
 public import Kraken.X64.Sha256
@@ -955,47 +957,9 @@ def Instr.interp [Labels]
           AvxOperation.interp (w := op_sz) (address_size := .mk addr_sz) op p s next
   )
 
-@[kstep] def Directive.interp [Labels]
-  (d : Directive) (s : MachineData) (p : Std.Rco Int64)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
-  match d with
-  | .label _ => next s
-  | .instr i => i.interp s p next jmp
-  | .byteArray bs =>
-    if bs.isEmpty then next s
-    else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
-  | .word 0 _ => next s
-  | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+open Kraken (Layout)
 
-def Directives.interp [Labels]
-  (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
-  (ret : Int64 → MachineData → Effects) : Effects :=
-  match ds with
-  | [] => ret pc s
-  | {directive, size := sz} :: ds =>
-    directive.interp s (.mk pc (pc+.ofNat sz)) (jmp:=ret) (next := (fun s =>
-    interp ds s (pc+.ofNat sz) ret))
-
-open Kraken (Layout WellFormedLayout)
-
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
-    (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
-    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
-    d.interp s p next jmp = next s := by
-  unfold Kraken.Layout.size at hz
-  rw [hd] at hz
-  cases d with
-  | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
-  | label _ => rfl
-  | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
-  | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
-
-def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
-  e.program.dropWhile (·.directive != .label l)
-
-def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := e.labels
-  Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
+abbrev Executable.step := @Kraken.Executable.step _ ConstExpr _ Instr.interp
 
 -- -- Concrete evaluators for expedient testing
 

@@ -11,9 +11,6 @@ public import Kraken.X64.Semantics
 
 @[expose] public section
 
-open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
-  labels_append_left_subset labels_append_right_subset)
-
 theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
     {v : w.type} {i : Int} {ret : MachineData → Effects} {post : MachineState → Prop}
     {checkAlign : Bool} (ha : checkAlign → isAligned w.bytes addr)
@@ -41,135 +38,49 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
   exact hk
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
-  (Executable.step e s .done).All post
+  Kraken.step1 Instr.interp e s post
 
 abbrev FragmentSpec := @Kraken.FragmentSpec _ _ _ step1
 abbrev CallSpec := @Kraken.CallSpec _ _ _ step1
 
-theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
-    {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
-    (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
-    (s : MachineData) (ret : Int64 → MachineData → Effects) :
-    Directives.interp (p.toExecutable.directivesAtAddress pc) s pc ret =
-      Directives.interp rest s pc ret := by
-  obtain ⟨pre, hpre, hz⟩ := h
-  rw [hpre]
-  have hmem := fun c (hc : c ∈ pre) => Kraken.Program.mem_of_zeroSizePrefix hpre hz hc
-  clear hpre hz
-  induction pre generalizing s with
-  | nil => rfl
-  | cons c pre ih =>
-    obtain ⟨m, d', hd', rfl, hz0⟩ := hmem c List.mem_cons_self
-    simp only [List.cons_append, Directives.interp, Int64.reduceOfNat, Int64.add_zero,
-      inert_of_size_zero hd' hz0]
-    exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
-
-theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
-    {k : Nat} {d : Directive} (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
+theorem step_at {p : Program} [Kraken.WellFormedLayout p] {k : Nat} {d : Directive}
+    (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
     (h : letI := p.toExecutable.labels
-      (d.interp s
+      (Kraken.Directive.interp Instr.interp d s
         ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
         (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
-        (fun a s' => .done ⟨s', a⟩)).All post) :
-    Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ := by
-  have hc : p.toExecutable.program[k]? = some {directive := d, size := l.size k} := by
-    simp [Kraken.Layout.apply_getElem?, hd]
-  have hsucc := p.toExecutable.addrOf_succ hc
-  letI : Labels := p.toExecutable.labels
-  match hsize : l.size k with
-  | 0 =>
-    apply Eventually.done
-    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Kraken.Effects.All] using h
-  | _ + 1 =>
-    refine .step _ post ?_ fun _ => .done _
-    unfold step1 Executable.step
-    dsimp only
-    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix
-      (Kraken.Program.directivesAtAddress_addrOf p hd (by grind only))]
-    simpa [Directives.interp, hsucc, hsize] using h
+        (fun a s' => .done ⟨s', a⟩)).All (Eventually (step1 p.toExecutable) post)) :
+    Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ :=
+  Kraken.step_at hd h
 
 @[ksimp] theorem Int64.add_sub_cancel_left (a b : Int64) : a + (b - a) = b := by grind
 @[ksimp] theorem Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
   Int64.ofBitVec_toBitVec a
 
-theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
-    (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
-    (h : letI := p.toExecutable.labels
-      (d.interp s
-        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
-        (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
-        (fun a s' => .done ⟨s', a⟩)).All (Eventually (step1 p.toExecutable) post)) :
-    Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ :=
-  eventually_trans _ _ _ _ (eventually_of_interp hd h) fun _ => id
+instance : Kraken.StepMono step1 where
+  usedLabels := Program.usedLabels
+  mono_of_zeroSizePrefix hlabels hbound :=
+    Eventually.mono_of_zeroSizePrefix Instr.usedLabels Instr.interp_mono hlabels
+      fun i hi _ hl => hbound (List.mem_flatMap.mpr ⟨.instr i, hi, hl⟩)
 
-theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kraken.Layout q]
-    (hlabels : p.toExecutable.labels ⊆ q.toExecutable.labels)
-    (hbound : p.LabelClosed)
-    (hdirs : ∀ pc, Kraken.Program.ContainsAddr p pc →
-      Kraken.ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
-        (p.toExecutable.directivesAtAddress pc))
-    {post : MachineState → Prop} {init : MachineState}
-    (h : Eventually (step1 p.toExecutable) post init) :
-    Eventually (step1 q.toExecutable) post init := by
-  induction h with
-  | done s hp => exact .done s hp
-  | step s mid_p hstep _ ih =>
-    by_cases hpc : Kraken.Program.ContainsAddr p s.pc
-    · refine .step s mid_p ?_ ih
-      dsimp only [step1, Executable.step] at hstep ⊢
-      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (hdirs s.pc hpc),
-        ← Directives.interp_mono hlabels _ fun c hc l hl => ?_]
-      · exact hstep
-      · obtain ⟨i, rfl, -⟩ := Kraken.Program.mem_directivesAtAddress p hc
-        exact label?_isSome_of_mem
-          (hbound (List.mem_flatMap.mpr ⟨p[i], List.getElem_mem _, hl⟩))
-    · have hall0 : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress s.pc) [] :=
-        ⟨p.toExecutable.directivesAtAddress s.pc, by simp,
-          fun c hc => Classical.byContradiction fun hz =>
-            hpc (Kraken.Program.containsAddr_of_mem_directivesAtAddress p hc (Nat.pos_of_ne_zero hz))⟩
-      dsimp only [step1, Executable.step] at hstep
-      letI := p.toExecutable.labels
-      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
-          Directives.interp, Kraken.Effects.All] at hstep
-      exact ih ⟨s.data, s.pc⟩ hstep
-
-theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
-    (hbound : p₁.LabelClosed)
-    (post : MachineState → Prop) (init : MachineState)
-    (h : letI := layout.take p₁
-         Eventually (step1 p₁.toExecutable) post init) :
-    Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
-  letI := layout.take p₁
-  Eventually.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂) hbound
-    (fun pc hpc => ⟨[], by rw [Kraken.Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl, by simp⟩) h
-
-theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
-    (hbound : p₂.LabelClosed)
-    (post : MachineState → Prop) (init : MachineState)
-    (h : letI := layout.drop p₁
-         Eventually (step1 p₂.toExecutable) post init) :
-    Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
-  letI := layout.drop p₁
-  Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
-    (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
-
-theorem FragmentSpec.append {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+theorem FragmentSpec.append {p₁ p₂ : Program} [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
     {Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
-    (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
-    (hs₂ : ∀ [WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂)
+    (hs₁ : ∀ [Kraken.WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : ∀ [Kraken.WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂)
     (hmid : ∀ s₀ s₁, Pre₁ s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
     (hpost : ∀ s₀ s₁ s₂, Pre₁ s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by grind)
-    (h₁ : p₁.LabelClosed := by decide) (h₂ : p₂.LabelClosed := by decide) :
+    (h₁ : Kraken.StepMono.LabelClosed step1 p₁ := by decide)
+    (h₂ : Kraken.StepMono.LabelClosed step1 p₂ := by decide) :
     FragmentSpec (p₁ ++ p₂) Pre₁ Post := by
   intro s₀ hp
   refine eventually_trans _ _ _ _
-    (Eventually.append_left p₁ p₂ h₁ _ _ (@hs₁ (layout.take p₁) s₀ hp)) ?_
+    (Eventually.append_left p₁ p₂ h₁ (@hs₁ (layout.take p₁) s₀ hp)) ?_
   rintro ⟨s₁, pc₁⟩ ⟨hpc₁, hp₁⟩
   have hpc₁ : pc₁ = (layout.drop p₁).start :=
     hpc₁.trans (Kraken.Program.addrOf_take_length p₁ p₂ (l := layout.toLayout))
   subst hpc₁
   refine eventually_weaken _ _ _ _ ?_
-    (Eventually.append_right p₁ p₂ h₂ _ _ (@hs₂ (layout.drop p₁) s₁ (hmid s₀ s₁ hp hp₁)))
+    (Eventually.append_right p₁ p₂ h₂ (@hs₂ (layout.drop p₁) s₁ (hmid s₀ s₁ hp hp₁)))
   rintro ⟨s₂, pc₂⟩ ⟨hpc₂, hp₂⟩
   exact ⟨hpc₂.trans ((Kraken.Program.addrOf_drop p₁ p₂ p₂.length (l := layout.toLayout)).trans
       (by rw [List.length_append])),
