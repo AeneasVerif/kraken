@@ -93,10 +93,6 @@ def parseLocalTysGo (stackIds : List LocalId) (idx : Nat) : List MrType → Opti
         (STy.ofMrType t).bind fun s =>
           (parseLocalTysGo stackIds (idx + 1) ts).map (s :: ·)
 
-/-- Classify a list of `MrType`s into `List STy` (all register locals). -/
-def parseScalarTys (ts : List MrType) : Option (List STy) :=
-  parseLocalTysGo [] 0 ts
-
 /-! ## 2. Tuple Append/Split & Repeat-Signature Label Lookup -/
 
 /-- Concatenate two right-nested tuples. -/

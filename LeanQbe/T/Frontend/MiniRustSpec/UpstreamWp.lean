@@ -4,13 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.All
+public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.Machine
+public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Mem.Basic
 
 /-!
 # Weakest-Precondition Combinators & Scalar Helpers Over Verbatim `Upstream` TCB (`UpstreamWp`)
 
 Thin, non-invasive definitions layered strictly *above* the unmodified AeneasBelt
-`Upstream.All` (`Specr` + `MiniRust`) operational semantics (`<= std3`, `0` sorry, `0` axiom):
+`Upstream.Lang.Machine` + `Upstream.Mem.Basic` (`Specr` + `MiniRust`, excluding `TreeBorrows`)
+operational semantics (`<= std3`, `0` sorry, `0` axiom):
 - Type alias `Ty := _root_.MiniRust.Ty`, `BasicProv`, and integer shorthands `u8IntTy`, `u64IntTy`.
 - Total-correctness I/O-free `SpecTreeWp` and `NdResultMWp` transformers (`panic` ↦ `False`,
   `.write` ↦ `False`, demonic `pick` ↦ `∀`, angelic `predict` ↦ `∃`).
