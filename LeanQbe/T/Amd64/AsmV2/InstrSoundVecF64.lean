@@ -451,7 +451,7 @@ theorem encodeVexScalar3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5])
           rw [show p.modrm? = some (regLo3 r64d, .mem ma) by rw [hpkt]] at hreg
           have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
           obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
-            ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2
+            ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2 rfl
           have hmw : o2.width = "q" :=
             (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans hmwD
           exact ⟨_, hxd, rfl, hic, hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2, hpre.2.2.2.1,
@@ -533,7 +533,7 @@ theorem encodeVucomisd_sound
         rw [show p.modrm? = some (regLo3 r64d, .mem ma) by rw [hpkt]] at hreg
         have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
         obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
-          ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
+          ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1 rfl
         have hmw : o1.width = "q" :=
           (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans (by decide)
         exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,
@@ -642,7 +642,7 @@ theorem encodeVcvtsi2sd_sound {n : Width}
           rw [show p.modrm? = some (regLo3 r64d, .mem ma) by rw [hpkt]] at hreg
           have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
           obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
-            ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2
+            ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2 rfl
           have hmw : o2.width = (if isW64 then "q" else "d") :=
             (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans hpr.2
           exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,
@@ -753,6 +753,7 @@ theorem encodeVcvttsd2si_sound {n : Width}
               ⟨rfl, ho0, hvf.2.2.1, hreg.2.1⟩
         obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
           ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
+          (by cases isW64 <;> rfl)
         have hmw : o1.width = "q" :=
           (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans hpr.2
         exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,

@@ -190,6 +190,11 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vunpcklpd d a b => s!"vunpcklpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vinsertf128 d a b i => s!"vinsertf128 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vextractf128 d a i => s!"vextractf128 ${const i}, {avxReg a}, {avxRm aw d}"
+  | .vmovupd d x => two "vmovupd" d x
+  | .vpandq d a b => s!"vpandq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpxorq d a b => s!"vpxorq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vinsertf64x4 d a b i => s!"vinsertf64x4 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vextractf64x4 d a i => s!"vextractf64x4 ${const i}, {avxReg a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

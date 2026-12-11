@@ -810,6 +810,7 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
             obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
             obtain ⟨m, hm, hxm⟩ :=
               roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                (rolesUseZmm_of_rolesHasVec_false (by simp))
             have hmw1 : o1.width = "w" :=
               (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
                 (movsxDesc_memWidth .W16 _ _)
@@ -823,6 +824,7 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
             obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
             obtain ⟨m, hm, hxm⟩ :=
               roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                (rolesUseZmm_of_rolesHasVec_false (by simp))
             have hmw1 : o1.width = "w" :=
               (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
                 (movsxDesc_memWidth .W16 _ _)
@@ -900,6 +902,7 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
         obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin
           (by show pkt.modrm? = some (regLo3 rd, .mem ma); simp [pkt, hpS]) hma hxb
           (fun c d32 _ _ hr => hrip c d32 hr) ho1
+          (rolesUseZmm_of_rolesHasVec_false (by simp))
         have hmw1 : o1.width = "d" := by
           rw [hism] at hfw
           exact (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans

@@ -1278,6 +1278,28 @@ match i with
     let bit := (imm.interp! p).toBitVec.getLsbD 0
     let res : BitVec 128 := if bit then a.extractLsb' 128 128 else a.extractLsb' 0 128
     s.setAvx dst res p next
+  | .vmovupd dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vpandq dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) &&& b)))
+  | .vpxorq dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) ^^^ b)))
+  | .vinsertf64x4 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let bit := (imm.interp! p).toBitVec.getLsbD 0
+      let res :=
+        if bit then
+          (((b.setWidth w.bits) <<< 256) ||| (a.extractLsb' 0 256).setWidth w.bits)
+        else
+          (((a.extractLsb' 256 (w.bits - 256)).setWidth w.bits <<< 256) ||| b.setWidth w.bits)
+      next (s.setAvxReg dst res))
+  | .vextractf64x4 dst src imm =>
+    let a := s.zmms.get src
+    let bit := (imm.interp! p).toBitVec.getLsbD 0
+    let res : BitVec 256 := if bit then a.extractLsb' 256 256 else a.extractLsb' 0 256
+    s.setAvx dst res p next
 
 @[kstep]
 def Instr.interp [Labels]

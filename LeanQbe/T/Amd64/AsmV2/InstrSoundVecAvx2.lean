@@ -425,6 +425,7 @@ theorem encodeVexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7]) {aw : 
           have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
           obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
             ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2
+            (by cases l <;> rfl)
           have hmw : o2.width = (if l then "qq" else "dq") :=
             (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans hmwD
           exact ⟨haw, _, hxd, rfl, hic, hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2, hpre.2.2.2.1,

@@ -313,6 +313,12 @@ inductive AvxOperation (w : AvxWidth)
   | vunpcklpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vinsertf128 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W128) (imm : ConstExpr)
   | vextractf128 (dst : AvxDst .W128) (src : AvxReg w) (imm : ConstExpr)
+  -- AVX-512F 512-bit packed f64 & 64-bit bitwise operations (EVEX)
+  | vmovupd (dst : AvxDst w) (src : AvxRegOrMem w)
+  | vpandq (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vpxorq (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vinsertf64x4 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vextractf64x4 (dst : AvxDst .W256) (src : AvxReg w) (imm : ConstExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr
