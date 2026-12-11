@@ -50,13 +50,13 @@ theorem Operation.interp_mono (cfg : Config) (i : Operation)
   | LUI _ imm | AUIPC _ imm | JALR _ _ imm
   | ADDI _ _ imm | SLTI _ _ imm | SLTIU _ _ imm | XORI _ _ imm | ORI _ _ imm | ANDI _ _ imm
   | ADDIW _ _ imm =>
-    simp only [Operation.interp, ConstExpr.interp!_mono hL imm hb]
+    dsimp only [Operation.interp]; rw [ConstExpr.interp!_mono hL imm hb]
   | JAL _ target | BEQ _ _ target | BNE _ _ target | BLT _ _ target | BGE _ _ target
   | BLTU _ _ target | BGEU _ _ target =>
-    simp only [Operation.interp, ConstExpr.evalBranchTarget_mono hL target hb]
+    dsimp only [Operation.interp]; rw [ConstExpr.evalBranchTarget_mono hL target hb]
   | LB _ m | LH _ m | LW _ m | LD _ m | LBU _ m | LHU _ m | LWU _ m
   | SB _ m | SH _ m | SW _ m | SD _ m =>
-    simp only [Operation.interp, MemExpr.eval_mono hL m hb]
+    dsimp only [Operation.interp]; rw [MemExpr.eval_mono hL m hb]
   | _ => rfl
 
 theorem Instr.interp_mono (cfg : Config) (i : Instr)
@@ -221,10 +221,15 @@ private theorem Directive.interp_all_mono [Labels] (cfg : Config) (d : Directive
     | succ _ => cases h
 
 private theorem csrAccessible_mono {p₁ p₂ : PrivMode} (hp : p₁ = .M → p₂ = .M) (csr : BitVec 12)
-    (h : csrAccessible p₁ csr = true) : csrAccessible p₂ csr = true := by
+    (isWrite : Bool) (h : csrAccessible p₁ csr isWrite = true) :
+    csrAccessible p₂ csr isWrite = true := by
+  unfold csrAccessible at h ⊢
   cases p₁ with
-  | U => cases p₂ <;> simp [csrAccessible] at h ⊢; exact h
-  | M => rw [hp rfl]; rfl
+  | U =>
+    cases p₂ with
+    | U => exact h
+    | M => simp only [Bool.and_eq_true, Bool.and_true] at h ⊢; exact h.1
+  | M => rw [hp rfl]; exact h
 
 theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : cfg₁.SubConfig cfg₂)
     (op : Operation) (p : Std.Rco Int64)
@@ -260,11 +265,11 @@ theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
          have hz₂ : z₂ = true := hz rfl
          subst hz₂
          dsimp only [Config.SubConfig.bits_eq, Operation.interp] at h ⊢
-         generalize hacc : csrAccessible p₁ _ = acc at h
+         generalize hacc : csrAccessible p₁ _ _ = acc at h
          cases acc with
          | false => cases h
          | true =>
-           rw [csrAccessible_mono hp _ hacc]
+           rw [csrAccessible_mono hp _ _ hacc]
            exact h)
     | (cases c₁ with
        | true =>

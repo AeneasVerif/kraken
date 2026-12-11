@@ -723,6 +723,51 @@ example : (include_riscv "Kraken/RISCV/Test/asm/test_alu.S").head? =
 #guard_msgs in
 #check elabRiscv% "nop extra"
 
+-- RV32A atomics, Zicsr, M-mode privileged, and Bao1x cache-flush round-trip
+example : elabRiscv% "
+  lr.w a0, (a1)
+  sc.w a0, a2, (a1)
+  amoswap.w a0, a2, (a1)
+  amoadd.w a0, a2, (a1)
+  amoxor.w a0, a2, (a1)
+  amoand.w a0, a2, (a1)
+  amoor.w a0, a2, (a1)
+  amomin.w a0, a2, (a1)
+  amomax.w a0, a2, (a1)
+  amominu.w a0, a2, (a1)
+  amomaxu.w a0, a2, (a1)
+  csrrw a0, 768, a1
+  csrrs a0, 772, a1
+  csrrc a0, 773, a1
+  csrrwi a0, 832, 7
+  csrrsi a0, 3008, 15
+  csrrci a0, 3008, 0
+  mret
+  wfi
+  cflush.d.l1
+" = [
+  .instr ⟨.LR_W .a0 .a1⟩,
+  .instr ⟨.SC_W .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .swap .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .add .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .xor .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .and .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .or .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .min .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .max .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .minu .a0 .a1 .a2⟩,
+  .instr ⟨.AMO_W .maxu .a0 .a1 .a2⟩,
+  .instr ⟨.CSRRW .a0 .a1 0x300#12⟩,
+  .instr ⟨.CSRRS .a0 .a1 0x304#12⟩,
+  .instr ⟨.CSRRC .a0 .a1 0x305#12⟩,
+  .instr ⟨.CSRRWI .a0 7 0x340#12⟩,
+  .instr ⟨.CSRRSI .a0 15 0xbc0#12⟩,
+  .instr ⟨.CSRRCI .a0 0 0xbc0#12⟩,
+  .instr ⟨.MRET⟩,
+  .instr ⟨.WFI⟩,
+  .instr ⟨.CFLUSH_D_L1⟩
+] := rfl
+
 end elab_and_include
 
 end Tests

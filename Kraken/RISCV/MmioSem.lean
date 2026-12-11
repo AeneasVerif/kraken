@@ -24,18 +24,19 @@ I/O peripherals:
 - `.nonmem_store dmem addr val cont` → appends `MmioEvent.write` and continues,
 - `.require_{read,write,exec}_access _ ok` → continues `ok ()`,
 - `.unimplemented _` / `.gp_unaligned _ _` (when `cfg.priv = .M`) → synchronous M-mode trap to
-  `st.data.csrs.mtvec` saving `mepc := st.pc` and `mcause`.
+  `st.data.csrs.mtvec &&& ~~~3#w` updating `mstatus` (`MPIE := MIE; MIE := 0; MPP := 0b11`),
+  `mepc := st.pc`, `mcause`, and `mtval`.
 
-In addition, `mmioStep_of_byteStep1` proves that every safe non-MMIO user-mode `byteStep1`
-transition agrees identically with `MmioStep` and emits zero MMIO events.
+In addition, `evalEffectsMmio_of_all` proves that every deterministic safe non-MMIO `Effects.All`
+transition agrees identically with `evalEffectsMmio` and emits zero MMIO events.
 -/
 
 /-- Observable MMIO bus event emitted when `Kraken.RISCV.stepB` encounters a `.nonmem_load` or
 `.nonmem_store` effect (i.e., a load/store to an address outside `dmem`, such as Baochip-1x M0
 `p_axi_*` or M1 `CsrSubsys` MMIO registers). -/
 inductive MmioEvent (w : Nat) where
-  | read  (addr : BitVec w) (val : BitVec 32) (bits : Nat)
-  | write (addr : BitVec w) (val : BitVec 32) (bits : Nat)
+  | read  (addr : BitVec w) (val : BitVec w) (bits : Nat)
+  | write (addr : BitVec w) (val : BitVec w) (bits : Nat)
   deriving Repr, BEq, DecidableEq
 
 /-- External hardware read oracle supplying volatile MMIO responses and external interrupt pending
@@ -51,37 +52,68 @@ structure MmioState (w : Nat) where
   mmioLog : List (MmioEvent w) := []
   tick    : Nat := 0
 
+/-- Construct the post-trap M-mode architectural state per RISC-V Privileged Spec §3.1.6.1:
+saves `MPIE := MIE`, clears `MIE := 0`, sets `MPP := 0b11` (M-mode), records `mepc`, `mcause`,
+`mtval`, and redirects `pc` to direct-mode `mtvec &&& ~~~3#w`. -/
+def mModeTrap {w : Nat} (orig : MachineState w) (cause : Nat) (tval : BitVec w) :
+    MachineState w :=
+  let pcWord := orig.pc.toBitVec.setWidth w
+  let ms := orig.data.csrs.mstatus
+  let mie := (ms.ushiftRight 3) &&& 1#w
+  let ms' := (ms &&& ~~~(0x1888#w)) ||| (mie <<< 7) ||| 0x1800#w
+  let csrs' := { orig.data.csrs with
+    mstatus := ms'
+    mepc    := pcWord
+    mcause  := BitVec.ofNat w cause
+    mtval   := tval }
+  let trapPc := Int64.ofBitVec ((orig.data.csrs.mtvec &&& ~~~3#w).zeroExtend 64)
+  ⟨{ orig.data with csrs := csrs' }, trapPc⟩
+
+/-- Classify the RISC-V exception `mcause` for `.gp_unaligned` from the fetched instruction
+(`0` = instruction address misaligned, `4` = load address misaligned, `6` = store/AMO address
+misaligned). -/
+def unalignedCauseOfStep (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
+    (pc : Int64) : Nat :=
+  match fetchDecode cfg img baseAddr pc with
+  | some (_, ins) =>
+    match ins.op with
+    | .JALR _ _ _ => 0
+    | .SB _ _ | .SH _ _ | .SW _ _ | .SD _ _ | .SC_W _ _ _ | .AMO_W _ _ _ _ => 6
+    | _ => 4
+  | none => 0
+
 /-- Interpret a `Kraken.Effects (MachineData w) w` tree produced by `Kraken.RISCV.stepB`,
 handling `.nonmem_load`/`.nonmem_store` via `env` and (in `.M` mode) synchronous traps via
-`orig.data.csrs.mtvec`. -/
+`mModeTrap` (`mcause = 11` for `ecall`, `3` for `ebreak`, `2` for illegal instruction, and
+`unalignedCause` ∈ `{0, 4, 6}` for `.gp_unaligned`). -/
 def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
-    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) :
-    Effects w → Option (MachineState w × List (MmioEvent w))
+    (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
+    (e : Effects w) (unalignedCause : Nat := 4) :
+    Option (MachineState w × List (MmioEvent w)) :=
+  match e with
   | .done s => some (s, log)
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-    evalEffectsMmio priv env orig tick log (ok ())
+    evalEffectsMmio priv env orig tick log (ok ()) unalignedCause
   | .nonmem_load dmem addr bits cont =>
     let v := env.mmioRead tick addr bits
-    let ev := MmioEvent.read addr (v.zeroExtend 32) bits
-    evalEffectsMmio priv env orig tick (ev :: log) (cont v dmem)
+    let ev := MmioEvent.read addr (v.zeroExtend w) bits
+    evalEffectsMmio priv env orig tick (ev :: log) (cont v dmem) unalignedCause
   | @Effects.nonmem_store _ _ dmem addr bits v cont =>
-    let ev := MmioEvent.write addr (v.zeroExtend 32) bits
-    evalEffectsMmio priv env orig tick (ev :: log) (cont dmem)
-  | .unimplemented _ =>
+    let ev := MmioEvent.write addr (v.zeroExtend w) bits
+    evalEffectsMmio priv env orig tick (ev :: log) (cont dmem) unalignedCause
+  | .unimplemented msg =>
     match priv with
     | .M =>
       let pcWord := orig.pc.toBitVec.setWidth w
-      let csrs' := { orig.data.csrs with mepc := pcWord, mcause := BitVec.ofNat w 2 }
-      let trapPc := Int64.ofBitVec (orig.data.csrs.mtvec.zeroExtend 64)
-      some (⟨{ orig.data with csrs := csrs' }, trapPc⟩, log)
+      let (cause, tval) :=
+        if msg == "ecall" then (11, 0#w)
+        else if msg == "ebreak" then (3, pcWord)
+        else (2, 0#w)
+      some (mModeTrap orig cause tval, log)
     | .U => none
   | .gp_unaligned addr _ =>
     match priv with
-    | .M =>
-      let pcWord := orig.pc.toBitVec.setWidth w
-      let csrs' := { orig.data.csrs with mepc := pcWord, mcause := BitVec.ofNat w 4, mtval := addr }
-      let trapPc := Int64.ofBitVec (orig.data.csrs.mtvec.zeroExtend 64)
-      some (⟨{ orig.data with csrs := csrs' }, trapPc⟩, log)
+    | .M => some (mModeTrap orig unalignedCause addr, log)
     | .U => none
   | .divide_error | .unaligned_sp _ | @Effects.undefined _ _ _ _ _ => none
 
@@ -93,7 +125,9 @@ def MmioByteStep (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
   pcInImage baseAddr img.size st.mach.pc ∧
   let stIn : MachineState cfg.bits :=
     ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }, st.mach.pc⟩
-  match evalEffectsMmio cfg.priv env stIn st.tick st.mmioLog (stepB cfg img baseAddr stIn .done) with
+  let uCause := unalignedCauseOfStep cfg img baseAddr stIn.pc
+  match evalEffectsMmio cfg.priv env stIn st.tick st.mmioLog
+      (stepB cfg img baseAddr stIn .done) uCause with
   | some (mach', log') => st' = { mach := mach', mmioLog := log', tick := st.tick + 1 }
   | none => False
 
@@ -133,8 +167,9 @@ theorem MmioByteSteps.trans {cfg : Config} {img : ByteArray} {baseAddr : BitVec 
 /-- `evalEffectsMmio` only ever prepends new events to `log`. -/
 theorem evalEffectsMmio_log_extends {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w)) (e : Effects w)
+    (uCause : Nat := 4)
     {s' : MachineState w} {log' : List (MmioEvent w)}
-    (h : evalEffectsMmio priv env orig tick log e = some (s', log')) :
+    (h : evalEffectsMmio priv env orig tick log e uCause = some (s', log')) :
     ∃ pfx, log' = pfx ++ log := by
   induction e generalizing log with
   | done s =>
@@ -144,11 +179,11 @@ theorem evalEffectsMmio_log_extends {w : Nat} (priv : PrivMode) (env : MmioEnv w
     exact ih () log h
   | nonmem_load dmem addr bits cont ih =>
     obtain ⟨pfx, hpfx⟩ := ih _ _ _ h
-    exact ⟨pfx ++ [MmioEvent.read addr ((env.mmioRead tick addr bits).zeroExtend 32) bits],
+    exact ⟨pfx ++ [MmioEvent.read addr ((env.mmioRead tick addr bits).zeroExtend w) bits],
       by simpa [List.append_assoc] using hpfx⟩
   | nonmem_store dmem addr v cont ih =>
     obtain ⟨pfx, hpfx⟩ := ih dmem _ h
-    exact ⟨pfx ++ [MmioEvent.write addr (v.zeroExtend 32) _],
+    exact ⟨pfx ++ [MmioEvent.write addr (v.zeroExtend w) _],
       by simpa [List.append_assoc] using hpfx⟩
   | unimplemented _ =>
     cases priv with
@@ -167,9 +202,9 @@ Whenever a `Kraken.Effects` tree satisfies standard non-MMIO safety `e.All post`
 events and lands in a state satisfying `post`! -/
 theorem evalEffectsMmio_of_all {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
-    {e : Effects w} {post : MachineState w → Prop}
+    {e : Effects w} {post : MachineState w → Prop} (uCause : Nat := 4)
     (hAll : e.All post) (hDet : e.deterministic = true) :
-    ∃ s', evalEffectsMmio priv env orig tick log e = some (s', log) ∧ post s' := by
+    ∃ s', evalEffectsMmio priv env orig tick log e uCause = some (s', log) ∧ post s' := by
   induction e with
   | done s => exact ⟨s, rfl, hAll⟩
   | require_read_access _ ok ih | require_write_access _ ok ih | require_exec_access _ ok ih =>
@@ -190,7 +225,7 @@ theorem MmioByteStep.log_extends {cfg : Config} {img : ByteArray} {baseAddr : Bi
   split at hm
   · rename_i res heq
     subst hm
-    exact evalEffectsMmio_log_extends cfg.priv env _ s.tick s.mmioLog _ heq
+    exact evalEffectsMmio_log_extends cfg.priv env _ s.tick s.mmioLog _ _ heq
   · exact False.elim hm
 
 /-- **Multi-Step `MmioByteSteps` Monotonicity of `mmioLog`:** -/

@@ -100,9 +100,20 @@ structure CsrFile (w : Nat) where
   lrRes    : Bool     := false -- 1-bit addressless LR.W/SC.W reservation
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-/-- Privilege accessibility check for CSR index `csr` under privilege mode `priv`
-(RISC-V Privileged Spec §2.1: `csr[9:8]` encodes minimum privilege, `00 = U`, `11 = M`). -/
-@[kstep] def csrAccessible (priv : PrivMode) (csr : BitVec 12) : Bool :=
+/-- Whether CSR address `csr` is implemented in `CsrFile`. Unimplemented CSRs (e.g. `misa`,
+`satp`, `mcycle`) trap instead of silently succeeding with `.done`. -/
+@[kstep] def csrImplemented (csr : BitVec 12) : Bool :=
+  csr == 0x300#12 || csr == 0x304#12 || csr == 0x305#12 ||
+  csr == 0x340#12 || csr == 0x341#12 || csr == 0x342#12 || csr == 0x343#12 ||
+  csr == 0xbc0#12 || csr == 0xfc0#12
+
+/-- Privilege, implementation, and read-only accessibility check for CSR index `csr` under
+privilege mode `priv` (RISC-V Privileged Spec §2.1: `csr[11:10] == 11` is read-only; `csr[9:8]`
+encodes minimum privilege, `00 = U`, `11 = M`). -/
+@[kstep] def csrAccessible (priv : PrivMode) (csr : BitVec 12)
+    (isWrite : Bool := true) : Bool :=
+  csrImplemented csr &&
+  (!isWrite || !(csr.extractLsb' 10 2 == 3#2)) &&
   match priv with
   | .M => true
   | .U => csr.extractLsb' 8 2 == 0#2
@@ -532,7 +543,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr true with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr
@@ -543,7 +554,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr (rs1 != .x0) with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr
@@ -555,7 +566,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr (rs1 != .x0) with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr
@@ -567,7 +578,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr true with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr
@@ -578,7 +589,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr (uimm % 32 != 0) with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr
@@ -590,7 +601,7 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasZicsr with
     | false => .unimplemented "Zicsr extension disabled"
     | true =>
-      match csrAccessible cfg.priv csr with
+      match csrAccessible cfg.priv csr (uimm % 32 != 0) with
       | false => .unimplemented "CSR privilege violation"
       | true =>
         let oldVal := s.csrs.read csr

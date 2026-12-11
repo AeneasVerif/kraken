@@ -393,6 +393,40 @@ private def elabRrPseudoOp (op : TSyntax `riscv_rr_pseudo_op) (rd rs : Expr) : T
     else
       throwError "unknown two-register pseudo-instruction"
 
+private def elabAmoWOp (op : TSyntax `riscv_amo_w_op) : TermElabM Expr := withRef op do
+  match (← getAffixedStem op) with
+  | "amoswap.w" => pure (toExpr Kraken.RISCV.AmoOp.swap)
+  | "amoadd.w"  => pure (toExpr Kraken.RISCV.AmoOp.add)
+  | "amoxor.w"  => pure (toExpr Kraken.RISCV.AmoOp.xor)
+  | "amoand.w"  => pure (toExpr Kraken.RISCV.AmoOp.and)
+  | "amoor.w"   => pure (toExpr Kraken.RISCV.AmoOp.or)
+  | "amomin.w"  => pure (toExpr Kraken.RISCV.AmoOp.min)
+  | "amomax.w"  => pure (toExpr Kraken.RISCV.AmoOp.max)
+  | "amominu.w" => pure (toExpr Kraken.RISCV.AmoOp.minu)
+  | "amomaxu.w" => pure (toExpr Kraken.RISCV.AmoOp.maxu)
+  | s           => throwError "unknown AMO word instruction: {s}"
+
+private def elabCsrRegOp (op : TSyntax `riscv_csr_reg_op) : TermElabM Expr := withRef op do
+  match op with
+  | `(riscv_csr_reg_op| csrrw) => pure (mkConst ``Kraken.RISCV.Operation.CSRRW)
+  | `(riscv_csr_reg_op| csrrs) => pure (mkConst ``Kraken.RISCV.Operation.CSRRS)
+  | `(riscv_csr_reg_op| csrrc) => pure (mkConst ``Kraken.RISCV.Operation.CSRRC)
+  | _ => throwError "unknown CSR register instruction"
+
+private def elabCsrImmOp (op : TSyntax `riscv_csr_imm_op) : TermElabM Expr := withRef op do
+  match op with
+  | `(riscv_csr_imm_op| csrrwi) => pure (mkConst ``Kraken.RISCV.Operation.CSRRWI)
+  | `(riscv_csr_imm_op| csrrsi) => pure (mkConst ``Kraken.RISCV.Operation.CSRRSI)
+  | `(riscv_csr_imm_op| csrrci) => pure (mkConst ``Kraken.RISCV.Operation.CSRRCI)
+  | _ => throwError "unknown CSR immediate instruction"
+
+private def elabCsrAddr (stx : TSyntax `riscv_imm) : TermElabM Expr := withRef stx do
+  if let `(riscv_imm| #❰ $t ❱) := stx then
+    return ← elabAntiquot t (mkApp (mkConst ``BitVec) (toExpr (12 : Nat)))
+  let n ← evalImmNat stx
+  if n ≥ 4096 then throwError "CSR address {n} out of 12-bit range [0, 4095]"
+  return toExpr (BitVec.ofNat 12 n)
+
 -- ============================================================================
 -- Instruction, Directive & Program Elaboration
 -- ============================================================================
@@ -496,6 +530,29 @@ def elabInstr (stx : TSyntax `riscv_instr) : TermElabM Expr := withRef stx do
     return toExpr (Kraken.RISCV.Instr.mk .ECALL)
   | `(riscv_instr| ebreak) =>
     return toExpr (Kraken.RISCV.Instr.mk .EBREAK)
+  -- A extension (32-bit word atomics)
+  | `(riscv_instr| $_:riscv_lr_w_op $rd:riscv_reg, ($rs1:riscv_reg)) =>
+    return mkInstr (mkApp2 (mkConst ``Kraken.RISCV.Operation.LR_W) (← elabReg rd) (← elabReg rs1))
+  | `(riscv_instr| $_:riscv_sc_w_op $rd:riscv_reg, $rs2:riscv_reg, ($rs1:riscv_reg)) =>
+    return mkInstr (mkApp3 (mkConst ``Kraken.RISCV.Operation.SC_W)
+      (← elabReg rd) (← elabReg rs1) (← elabReg rs2))
+  | `(riscv_instr| $op:riscv_amo_w_op $rd:riscv_reg, $rs2:riscv_reg, ($rs1:riscv_reg)) =>
+    return mkInstr (mkApp4 (mkConst ``Kraken.RISCV.Operation.AMO_W)
+      (← elabAmoWOp op) (← elabReg rd) (← elabReg rs1) (← elabReg rs2))
+  -- Zicsr extension
+  | `(riscv_instr| $op:riscv_csr_reg_op $rd:riscv_reg, $csr:riscv_imm, $rs1:riscv_reg) =>
+    return mkInstr (mkApp3 (← elabCsrRegOp op)
+      (← elabReg rd) (← elabReg rs1) (← elabCsrAddr csr))
+  | `(riscv_instr| $op:riscv_csr_imm_op $rd:riscv_reg, $csr:riscv_imm, $uimm:riscv_imm) =>
+    let u ← elabImmNat uimm (checkShiftAmount "csr immediate" 31)
+    return mkInstr (mkApp3 (← elabCsrImmOp op) (← elabReg rd) u (← elabCsrAddr csr))
+  -- Machine-mode privileged & Bao1x cache-management
+  | `(riscv_instr| mret) =>
+    return toExpr (Kraken.RISCV.Instr.mk .MRET)
+  | `(riscv_instr| wfi) =>
+    return toExpr (Kraken.RISCV.Instr.mk .WFI)
+  | `(riscv_instr| $_:riscv_cflush_op) =>
+    return toExpr (Kraken.RISCV.Instr.mk .CFLUSH_D_L1)
   | _ => throwError "invalid RISC-V instruction syntax"
 
 /-- Elaborate a `riscv_directive` syntax node into an `Expr` of type `Kraken.RISCV.Directive`. -/

@@ -645,7 +645,7 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     | false => exact hop.elim
     | true =>
       dsimp only at hop ⊢
-      cases hacc : csrAccessible priv csr with
+      cases hacc : csrAccessible priv csr (rs1 != .x0) with
       | false => simp only [hacc] at hop; exact hop.elim
       | true =>
         simp only [hacc] at hop ⊢
@@ -658,7 +658,7 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     | false => exact hop.elim
     | true =>
       dsimp only at hop ⊢
-      cases hacc : csrAccessible priv csr with
+      cases hacc : csrAccessible priv csr (uimm % 32 != 0) with
       | false => simp only [hacc] at hop; exact hop.elim
       | true =>
         simp only [hacc] at hop ⊢
