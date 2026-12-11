@@ -12,8 +12,8 @@ import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FlatInterp
-import LeanQbe.T.LeanLCNF.Lower1
-meta import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
@@ -216,7 +216,7 @@ private def oobLcMod : LcModule :=
     externs := [{ name := "outOfBounds._redArg", params := [.object], retTy := .object }]
     snaps := [] }
 
-#guard (lowerModule oobLcMod).isOk
+#guard (lowerModuleFast oobLcMod).isOk
 
 /-- `rtC0CoreEnv` satisfies `lcnfOobSpec` on tagged values (`dv = 3#64`). -/
 theorem lcnf_oob_spec_tagged_ok (m : Mem 64) :

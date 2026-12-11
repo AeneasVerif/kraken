@@ -7,7 +7,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.BasicElab
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.Bootstrap0.Splice0
 
 /-!
