@@ -307,13 +307,11 @@ theorem words6_to_owned48 {m : DataMem} {a : BitVec 64} {x : Limbs6} {R : DataMe
 
 theorem adrp_add_lo12 (v : BitVec 64) :
     (v &&& ~~~0xFFF#64) + (v &&& 0xFFF#64) = v := by
-  have h1 : (v &&& ~~~0xFFF#64).toNat = (v.toNat / 4096) * 4096 := by
-    have : ~~~(0xFFF#64 : BitVec 64) = 0xfffffffffffff000#64 := rfl
-    rw [this]; grind
-  have h2 : (v &&& 0xFFF#64).toNat = v.toNat % 4096 := by grind
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, h1, h2]
-  omega
+  rw [BitVec.add_eq_or_of_and_eq_zero _ _ (by
+        ext i
+        simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero]
+        cases v[i] <;> cases (0xFFF#64)[i] <;> rfl),
+      ← BitVec.and_or_distrib_left, BitVec.not_or_self, BitVec.and_allOnes]
 
 /-! ### AArch64 64-bit carry/borrow arithmetic lemmas -/
 
