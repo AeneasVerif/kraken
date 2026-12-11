@@ -119,12 +119,8 @@ private def buildLabelTreeAndEntries (labels : Array (String × Nat))
         args := args.push emptyStrE
     args := args.set! 0 (lit infos)
     blockEs := blockEs.push (mkAppN (mkConst ``LabelBlock.mk) args)
-  let mut entries : Array (String × Nat) := #[]
-  let mut entryHints : Array Nat := #[]
-  for g in globals do
-    let some h := idxOf[g]? | throwError "x64_native_image: missing entry symbol '{g}'"
-    entries := entries.push (g, labels[h - 1]!.2)
-    entryHints := entryHints.push h
+  let (entries, entryHints) ← resolveExportEntries "x64_native_image" "missing entry symbol"
+    globals.toArray idxOf fun h => labels[h - 1]!.2
   return (mkTree blockEs 0 0, mkStrNatList entries, mkNatList entryHints.toList,
     entries, entryHints)
 
@@ -215,6 +211,22 @@ private def elabProg (prog : Term) : TermElabM Lean.Expr :=
   elabChecked prog (mkConst ``_root_.Program)
 
 private def readSketchExpr (e : Lean.Expr) : MetaM (Nat × Nat × Array (String × Nat)) := do
+  if let .const skNm [] := e.consumeMData then
+    if let some payload ← readSynMeta? skNm then
+      let lines := splitLinesExact payload
+      unless lines.size ≥ 1 do
+        throwError "x64_img_meta: empty sketch metadata for '{skNm}'"
+      let hdr := (lines[0]!.splitOn "\t").toArray
+      unless hdr.size == 3 do
+        throwError "x64_img_meta: malformed sketch metadata header for '{skNm}'"
+      let byteLen ← natFromHex "x64_img_meta" "byteLen" hdr[0]!
+      let brCount ← natFromHex "x64_img_meta" "brCount" hdr[1]!
+      let nLbls ← natFromHex "x64_img_meta" "label count" hdr[2]!
+      let lblLines := lines.extract 1 lines.size
+      unless lblLines.size == nLbls do
+        throwError "x64_img_meta: sketch label count mismatch for '{skNm}'"
+      let lbls ← decodeStrNatLines "x64_img_meta" "sketch labels" lblLines
+      return (byteLen, brCount, lbls)
   let w ← kwhnf "x64_img_meta" e
   unless w.isAppOfArity ``X64ChunkSketch.mk 3 do
     throwError "x64_img_meta: expected X64ChunkSketch.mk, got{indentExpr w}"
@@ -278,38 +290,44 @@ private def sortedSliceBounds (nL slices : Nat) : Array (Nat × Nat) := Id.run d
     r := r + f
   return bounds
 
-private def proveSortedSliced (labelsC : Lean.Expr) (nL slices : Nat) : MetaM Lean.Expr := do
-  let boolTy := mkConst ``Bool
-  let bounds := sortedSliceBounds nL slices
-  let s := bounds.size
-  if s ≤ 1 || nL == 0 then
-    return mkApp2 (mkConst ``Eq.refl [.succ .zero]) boolTy
-      (mkApp4 (mkConst ``sortedFrom) labelsC (lit nL) (lit 1) (lit 0))
-  let (rLast, fLast) := bounds[s - 1]!
-  let prevLast := mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rLast - 1))
-  let mut accPf := mkApp2 (mkConst ``Eq.refl [.succ .zero]) boolTy
-    (mkApp4 (mkConst ``sortedFrom) labelsC (lit fLast) (lit rLast) prevLast)
-  let mut accLen := fLast
-  for revIdx in [1:s] do
-    let j := s - 1 - revIdx
-    let (rj, fj) := bounds[j]!
-    let prevj := if j == 0 then lit 0 else mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rj - 1))
-    let pfj := mkApp2 (mkConst ``Eq.refl [.succ .zero]) boolTy
-      (mkApp4 (mkConst ``sortedFrom) labelsC (lit fj) (lit rj) prevj)
+private def foldSortedSlices (labelsC : Lean.Expr)
+    (slices : Array (Nat × Nat × Lean.Expr × Lean.Expr)) : Lean.Expr := Id.run do
+  let mut accPf := slices[slices.size - 1]!.2.2.2
+  let mut accLen := slices[slices.size - 1]!.2.1
+  for revIdx in [1:slices.size] do
+    let j := slices.size - 1 - revIdx
+    let (rj, fj, prevj, pfj) := slices[j]!
     let hfPos := mkApp (mkConst ``Nat.zero_lt_succ) (lit (fj - 1))
     accPf := mkAppN (mkConst ``sortedFrom_add_of)
       #[labelsC, lit fj, lit accLen, hfPos, lit rj, prevj, pfj, accPf]
     accLen := fj + accLen
   return accPf
 
-/-- Emit `skNm : X64ChunkSketch` for Pass 1 on one directive slice `ds`. -/
+private def proveSortedSliced (labelsC : Lean.Expr) (nL slices : Nat) : MetaM Lean.Expr := do
+  let boolTy := mkConst ``Bool
+  let bounds := sortedSliceBounds nL slices
+  let s := bounds.size
+  if s ≤ 1 || nL == 0 then
+    return mkEqRefl boolTy (mkApp4 (mkConst ``sortedFrom) labelsC (lit nL) (lit 1) (lit 0))
+  let mut slicePfs := Array.mkEmpty s
+  for j in [0:s] do
+    let (rj, fj) := bounds[j]!
+    let prevj := if j == 0 then lit 0 else mkApp2 (mkConst ``sortedLastKey) labelsC (lit (rj - 1))
+    let pfj := mkEqRefl boolTy (mkApp4 (mkConst ``sortedFrom) labelsC (lit fj) (lit rj) prevj)
+    slicePfs := slicePfs.push (rj, fj, prevj, pfj)
+  return foldSortedSlices labelsC slicePfs
+
+/-- Emit `skNm : X64ChunkSketch` (unexposed, with compiled `_synMeta`) for Pass 1 on `ds`. -/
 def emitX64SketchShard (declNm : Name) (rcE progE : Lean.Expr) (br0 : Nat := 0) :
     MetaM Unit := do
   let (items, byteLen, brEnd) ← sketchProgram rcE progE 0 br0
   let lbls := items.filterMap fun it => if it.kind == 0 then some (it.name, it.pc) else none
-  let skVal := mkApp3 (mkConst ``X64ChunkSketch.mk) (lit byteLen) (lit (brEnd - br0))
+  let brCount := brEnd - br0
+  let skVal := mkApp3 (mkConst ``X64ChunkSketch.mk) (lit byteLen) (lit brCount)
     (mkStrNatList lbls)
-  addDef declNm (mkConst ``X64ChunkSketch) skVal false
+  addDef declNm (mkConst ``X64ChunkSketch) skVal false (expose := false)
+  let hdr := s!"{natToHex byteLen}\t{natToHex brCount}\t{natToHex lbls.size}"
+  emitSynMeta declNm (String.intercalate "\n" (hdr :: encodeStrNatLines lbls))
 
 /-- Build global label tree, entries, chunk start coordinates, and sortedness proof from `sks`. -/
 def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat := 1)
@@ -340,17 +358,18 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
     mkPair natTy (mkPairTy natTy natTy) (lit p) (mkPair natTy natTy (lit b) (lit l))
   let (labelsNm, nLabelsNm, entryHintsNm) :=
     (metaNm ++ `labels, metaNm ++ `nLabels, metaNm ++ `entryHints)
-  let entriesNm := metaNm ++ `entries
+  let (entriesNm, startsNm) := (metaNm ++ `entries, metaNm ++ `starts)
   addDef labelsNm (mkConst ``LabelTree) treeE false
   addDef nLabelsNm natTy (lit labels.size) true
   addDef (metaNm ++ `len) natTy (lit pc) true
   addDef entriesNm (mkListTy pairTy) entriesE true
-  addDef entryHintsNm (mkListTy natTy) entryHintsE false
-  addDef (metaNm ++ `starts) (mkListTy startsElemTy) startsE false
+  addDef entryHintsNm (mkListTy natTy) entryHintsE false (expose := false)
+  addDef startsNm (mkListTy startsElemTy) startsE false (expose := false)
+  emitSynMeta startsNm (encodeNatTriples starts)
   let (labelsC, nLabelsC, entriesC, entryHintsC) :=
     (mkConst labelsNm, mkConst nLabelsNm, mkConst entriesNm, mkConst entryHintsNm)
   if emitSorted then
-    let sortedTy := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool)
+    let sortedTy := mkEqProp (mkConst ``Bool)
       (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
     addThm (metaNm ++ `sorted) (← proveSortedSliced labelsC labels.size sortSlices) (some sortedTy)
   addEqTrue (metaNm ++ `entriesOk)
@@ -379,7 +398,7 @@ def emitX64ChainSorted (thmNm metaNm : Name) (shardEs : Array Lean.Expr) : MetaM
   let nL ← natOf "x64_chain_sorted" "nLabels" (mkConst (metaNm ++ `nLabels))
   let labelsC := mkConst (metaNm ++ `labels)
   let nLabelsC := mkConst (metaNm ++ `nLabels)
-  let sortedTy := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool)
+  let sortedTy := mkEqProp (mkConst ``Bool)
     (mkApp4 (mkConst ``sortedFrom) labelsC nLabelsC (lit 1) (lit 0)) (mkConst ``Bool.true)
   if nL == 0 then
     if shardEs.isEmpty then
@@ -422,16 +441,7 @@ def emitX64ChainSorted (thmNm metaNm : Name) (shardEs : Array Lean.Expr) : MetaM
     expR := expR + fj
   unless expR == nL + 1 do
     throwError "x64_chain_sorted: covered ranks 1..{expR - 1}, expected 1..{nL}"
-  let mut accPf := slices[slices.size - 1]!.2.2.2
-  let mut accLen := slices[slices.size - 1]!.2.1
-  for revIdx in [1:slices.size] do
-    let j := slices.size - 1 - revIdx
-    let (rj, fj, prevj, pfj) := slices[j]!
-    let hfPos := mkApp (mkConst ``Nat.zero_lt_succ) (lit (fj - 1))
-    accPf := mkAppN (mkConst ``sortedFrom_add_of)
-      #[labelsC, lit fj, lit accLen, hfPos, lit rj, prevj, pfj, accPf]
-    accLen := fj + accLen
-  addThm thmNm accPf (some sortedTy)
+  addThm thmNm (foldSortedSlices labelsC slices) (some sortedTy)
 
 /-- Emit `encNm.{rawNat, hints, syms}` for Pass 2 on chunk `idx` using `metaNm`. -/
 def emitX64EncodeShard (encNm : Name) (rcE progE : Lean.Expr) (metaNm : Name) (idx : Nat) :
@@ -484,14 +494,12 @@ def emitX64CheckShard (chkNm : Name) (rcE progE : Lean.Expr) (encNm imgNm metaNm
   let (hintsC, symsC) := (mkConst (encNm ++ `hints), mkConst (encNm ++ `syms))
   let natTy := mkConst ``Nat
   let pairTy := mkPairTy (mkConst ``String) natTy
-  let lenPf := mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy
-    (mkApp (mkConst ``List.length [.zero]) natTy |>.app hintsC)
+  let lenPf := mkEqRefl natTy (mkApp (mkConst ``List.length [.zero]) natTy |>.app hintsC)
   let dirsLhs := mkAppN (mkConst ``checkDirs)
     #[rcE, labelsC, nLabelsC, textC, progE, hintsC, lit pc0, lit br0, lit li0,
-      mkApp (mkConst ``List.nil [.zero]) pairTy]
-  let dirsTy := mkApp (mkConst ``Option [.zero])
-    (mkPairTy natTy (mkPairTy natTy (mkPairTy natTy (mkListTy pairTy))))
-  let dirsPf := mkApp2 (mkConst ``Eq.refl [.succ .zero]) dirsTy dirsLhs
+      mkListNil pairTy]
+  let dirsTy := mkOptionTy (mkPairTy natTy (mkPairTy natTy (mkPairTy natTy (mkListTy pairTy))))
+  let dirsPf := mkEqRefl dirsTy dirsLhs
   let ty := mkAppN (mkConst ``DirChunkOk)
     #[rcE, labelsC, nLabelsC, textC, progE, hintsC, lit pc0, lit pc1, lit br0, lit br1,
       lit li0, lit li1, symsC]
@@ -516,14 +524,9 @@ def emitX64ChainImage (imgNm metaNm : Name) (rcE progE chunksE : Lean.Expr)
   let natTy := mkConst ``Nat
   let progTy := mkConst ``_root_.Program
   let listNatTy := mkListTy natTy
-  let basePf : Lean.Expr ← mkAppM ``And.intro
-    #[mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy (lit pcEnd),
-      ← mkAppM ``And.intro
-        #[mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy (lit brEnd),
-          mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy (lit liEnd)]]
+  let basePf ← mkNatEqAndBase [lit pcEnd, lit brEnd, lit liEnd]
   let chainPf ← foldBackwardChain "x64_chain_image" dsEs chkEs
-    (mkApp (mkConst ``List.nil [.zero]) progTy)
-    (fun d t => mkApp3 (mkConst ``List.cons [.zero]) progTy d t) basePf
+    (mkListNil progTy) (mkListCons progTy) basePf
     fun i dsE _ chkTy tailDs => do
       unless chkTy.isAppOfArity ``DirChunkOk 13 do
         throwError "x64_chain_image: proof {i} is not a DirChunkOk"
@@ -657,14 +660,9 @@ scoped elab_rules : command
       let progE ← elabProg prog
       let chunksE ← elabChecked chunks (mkListTy (mkConst ``_root_.Program))
       let chkEs ← elabTermArray chks.getElems
-      let sortedPf? ← sorted?.mapM fun s => do
-        let e ← Term.elabTerm s none
-        Term.synthesizeSyntheticMVarsNoPostponing
-        instantiateMVars e
-      let hprogE ← Term.elabTerm hprog none
-      Term.synthesizeSyntheticMVarsNoPostponing
-      emitX64ChainImage imgNm metaBase rcE progE chunksE chkEs (← instantiateMVars hprogE)
-        sortedPf?
+      let sortedPf? ← sorted?.mapM elabUncheckedTerm
+      let hprogE ← elabUncheckedTerm hprog
+      emitX64ChainImage imgNm metaBase rcE progE chunksE chkEs hprogE sortedPf?
 
 end
 
