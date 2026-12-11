@@ -400,6 +400,7 @@ J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = (
     "Tier1",
     "Bao1xAttest",
     "Bao1xNetlist",
+    "Bao1xBioNetlist",
     "SundanceTactic",
     "BvDecideQbe",
     "AttestTest",
