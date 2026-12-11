@@ -21,7 +21,7 @@ certificates on `ctMemEqual32Bytes ++ nopPad16` (`408 + 16 = 424` bytes, 102 RV3
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -39,10 +39,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. Static Kernel-Checked Properties of `ctMemEqual32Bytes` -/
 
-def ctMemEqualWord (i : Nat) : BitVec 32 :=
+@[expose] def ctMemEqualWord (i : Nat) : BitVec 32 :=
   readU32LE ctMemEqual32Bytes (4 * i)
 
-def ctMemEqualPadded : ByteArray :=
+@[expose] def ctMemEqualPadded : ByteArray :=
   ctMemEqual32Bytes ++ nopPad16
 
 theorem ctMemEqualPadded_size : ctMemEqualPadded.size = 424 := rfl
@@ -188,31 +188,112 @@ private theorem listAllTrueCt_spec {p : BitVec 32 → Bool} :
   | _ :: ws, h, k + 1, hk =>
     listAllTrueCt_spec ws (Bool.and_eq_true _ _ |>.mp h).2 k (Nat.lt_of_succ_lt_succ hk)
 
-private theorem imgAllWordsBool_of_ctList {p : BitVec 32 → Bool}
-    (h : listAllTrueCt p ctMemEqualWordList = true) :
+private theorem listAllTrueCt_slice_spec {p : BitVec 32 → Bool}
+    {ws : List (BitVec 32)} {lo n : Nat}
+    (h : listAllTrueCt p ((ws.drop lo).take n) = true)
+    (i : Nat) (hlo : lo ≤ i) (hhi : i < lo + n) (hlt : i < ws.length) :
+    p ws[i] = true := by
+  have hk : i - lo < ((ws.drop lo).take n).length := by
+    simp only [List.length_take, List.length_drop]; omega
+  have h1 := listAllTrueCt_spec ((ws.drop lo).take n) h (i - lo) hk
+  simp only [List.getElem_take, List.getElem_drop] at h1
+  have heq : lo + (i - lo) = i := by omega
+  simpa [heq] using h1
+
+private theorem imgAllWordsBool_of_ctSlices {p : BitVec 32 → Bool}
+    (h0 : listAllTrueCt p ((ctMemEqualWordList.drop 0).take 12) = true)
+    (h1 : listAllTrueCt p ((ctMemEqualWordList.drop 12).take 12) = true)
+    (h2 : listAllTrueCt p ((ctMemEqualWordList.drop 24).take 12) = true)
+    (h3 : listAllTrueCt p ((ctMemEqualWordList.drop 36).take 12) = true)
+    (h4 : listAllTrueCt p ((ctMemEqualWordList.drop 48).take 12) = true)
+    (h5 : listAllTrueCt p ((ctMemEqualWordList.drop 60).take 12) = true)
+    (h6 : listAllTrueCt p ((ctMemEqualWordList.drop 72).take 12) = true)
+    (h7 : listAllTrueCt p ((ctMemEqualWordList.drop 84).take 12) = true)
+    (h8 : listAllTrueCt p ((ctMemEqualWordList.drop 96).take 6) = true) :
     imgAllWordsBool p ctMemEqual32Bytes = true := by
   unfold imgAllWordsBool
   rw [ctMemEqual32Bytes_size, Bool.and_eq_true, beq_iff_eq]
   refine ⟨by decide, imgAllWordsLoop_of_forall_ct _ fun k hk => ?_⟩
   have hlt : k < 102 := by omega
-  have hw : readU32LE ctMemEqual32Bytes (4 * k) =
-      ctMemEqualWordList[k]'(by rw [ctMemEqualWordList_length]; exact hlt) :=
+  have hlen : k < ctMemEqualWordList.length := by rw [ctMemEqualWordList_length]; exact hlt
+  have hw : readU32LE ctMemEqual32Bytes (4 * k) = ctMemEqualWordList[k]'hlen :=
     ctMemEqualWord_eq_list k hlt
   rw [hw]
-  exact listAllTrueCt_spec ctMemEqualWordList h k (by rw [ctMemEqualWordList_length]; exact hlt)
+  by_cases c0 : k < 12
+  · exact listAllTrueCt_slice_spec h0 k (by omega) c0 hlen
+  · by_cases c1 : k < 24
+    · exact listAllTrueCt_slice_spec h1 k (by omega) c1 hlen
+    · by_cases c2 : k < 36
+      · exact listAllTrueCt_slice_spec h2 k (by omega) c2 hlen
+      · by_cases c3 : k < 48
+        · exact listAllTrueCt_slice_spec h3 k (by omega) c3 hlen
+        · by_cases c4 : k < 60
+          · exact listAllTrueCt_slice_spec h4 k (by omega) c4 hlen
+          · by_cases c5 : k < 72
+            · exact listAllTrueCt_slice_spec h5 k (by omega) c5 hlen
+            · by_cases c6 : k < 84
+              · exact listAllTrueCt_slice_spec h6 k (by omega) c6 hlen
+              · by_cases c7 : k < 96
+                · exact listAllTrueCt_slice_spec h7 k (by omega) c7 hlen
+                · exact listAllTrueCt_slice_spec h8 k (by omega) hlt hlen
 
-set_option maxHeartbeats 2000000 in
+private def wordBareMModeBoolCt (w : BitVec 32) : Bool :=
+  isBareMModeRv32imInstBool w && btfnOffsetAlignedBool w
+
+private theorem ctMemEqual32_bareMMode_c0 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 0).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c1 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 12).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c2 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 24).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c3 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 36).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c4 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 48).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c5 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 60).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c6 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 72).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c7 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 84).take 12) = true := by decide
+private theorem ctMemEqual32_bareMMode_c8 :
+    listAllTrueCt wordBareMModeBoolCt ((ctMemEqualWordList.drop 96).take 6) = true := by decide
+
 theorem ctMemEqual32_padded_bareMMode :
     imgAllBareMModeBool ctMemEqualPadded = true :=
   imgAllWordsBool_append_ct
-    (imgAllWordsBool_of_ctList (by decide))
+    (imgAllWordsBool_of_ctSlices
+      ctMemEqual32_bareMMode_c0 ctMemEqual32_bareMMode_c1 ctMemEqual32_bareMMode_c2
+      ctMemEqual32_bareMMode_c3 ctMemEqual32_bareMMode_c4 ctMemEqual32_bareMMode_c5
+      ctMemEqual32_bareMMode_c6 ctMemEqual32_bareMMode_c7 ctMemEqual32_bareMMode_c8)
     (by decide)
 
-set_option maxHeartbeats 2000000 in
+private theorem ctMemEqual32_fullWord_c0 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 0).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c1 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 12).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c2 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 24).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c3 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 36).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c4 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 48).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c5 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 60).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c6 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 72).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c7 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 84).take 12) = true := by decide
+private theorem ctMemEqual32_fullWord_c8 :
+    listAllTrueCt isFullWordIfStoreBool ((ctMemEqualWordList.drop 96).take 6) = true := by decide
+
 theorem ctMemEqual32_padded_fullWord :
     imgAllStoresFullWordBool ctMemEqualPadded = true :=
   imgAllWordsBool_append_ct
-    (imgAllWordsBool_of_ctList (by decide))
+    (imgAllWordsBool_of_ctSlices
+      ctMemEqual32_fullWord_c0 ctMemEqual32_fullWord_c1 ctMemEqual32_fullWord_c2
+      ctMemEqual32_fullWord_c3 ctMemEqual32_fullWord_c4 ctMemEqual32_fullWord_c5
+      ctMemEqual32_fullWord_c6 ctMemEqual32_fullWord_c7 ctMemEqual32_fullWord_c8)
     (by decide)
 
 theorem ctMemEqualWord_0   : ctMemEqualWord 0   = 0xfa010113#32 :=
@@ -256,7 +337,7 @@ private theorem eq_rs1_of_isSrc1Rs1Ct {s : Src1Ctrl} (h : isSrc1Rs1Ct s = true) 
 private theorem eq_ims_of_isSrc2ImsCt {s : Src2Ctrl} (h : isSrc2ImsCt s = true) : s = .ims := by
   cases s <;> simp [isSrc2ImsCt] at h ⊢
 
-def ctMemEqualInstOkWordBool (i : Nat) (w : BitVec 32) : Bool :=
+@[expose] def ctMemEqualInstOkWordBool (i : Nat) (w : BitVec 32) : Bool :=
   let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
   let brOk :=
     if i == 17 || i == 101 then isBrJalCt c.branchCtrl && c.predBranched == 1#1 && c.memEn == 0#1
@@ -272,7 +353,7 @@ def ctMemEqualInstOkWordBool (i : Nat) (w : BitVec 32) : Bool :=
        immS.toNat ≤ 76 && immS.toNat % 4 == 0)
   c.isDiv == 0#1 && brOk && spOk && stOk
 
-def ctMemEqualInstOkBool (i : Nat) : Bool :=
+@[expose] def ctMemEqualInstOkBool (i : Nat) : Bool :=
   ctMemEqualInstOkWordBool i (ctMemEqualWord i)
 
 private def listAllIdxCt (p : Nat → BitVec 32 → Bool) : Nat → List (BitVec 32) → Bool
@@ -289,17 +370,98 @@ private theorem listAllIdxCt_spec {p : Nat → BitVec 32 → Bool} :
       (Nat.lt_of_succ_lt_succ hk)
     simpa [Nat.add_assoc, Nat.add_comm 1 k] using h1
 
-set_option maxHeartbeats 2000000 in
-theorem ctMemEqualInstOk_all :
-    ∀ i < 102, ctMemEqualInstOkBool i = true := by
-  have hAll := listAllIdxCt_spec 0 ctMemEqualWordList
-    (by decide : listAllIdxCt ctMemEqualInstOkWordBool 0 ctMemEqualWordList = true)
-  intro i hi
-  unfold ctMemEqualInstOkBool
-  rw [ctMemEqualWord_eq_list i hi]
-  simpa using hAll i (by rw [ctMemEqualWordList_length]; exact hi)
+private theorem listAllIdxCt_slice_spec {p : Nat → BitVec 32 → Bool}
+    {ws : List (BitVec 32)} {lo n : Nat}
+    (h : listAllIdxCt p lo ((ws.drop lo).take n) = true)
+    (i : Nat) (hlo : lo ≤ i) (hhi : i < lo + n) (hlt : i < ws.length) :
+    p i ws[i] = true := by
+  have hk : i - lo < ((ws.drop lo).take n).length := by
+    simp only [List.length_take, List.length_drop]; omega
+  have h1 := listAllIdxCt_spec lo ((ws.drop lo).take n) h (i - lo) hk
+  simp only [List.getElem_take, List.getElem_drop] at h1
+  have heq : lo + (i - lo) = i := by omega
+  simpa [heq] using h1
 
-def noUnbypPairBoolCt (wi wj : BitVec 32) : Bool :=
+private theorem checkAll102Idx_of_chunks {p : Nat → BitVec 32 → Bool}
+    (h0 : listAllIdxCt p 0 ((ctMemEqualWordList.drop 0).take 10) = true)
+    (h1 : listAllIdxCt p 10 ((ctMemEqualWordList.drop 10).take 10) = true)
+    (h2 : listAllIdxCt p 20 ((ctMemEqualWordList.drop 20).take 10) = true)
+    (h3 : listAllIdxCt p 30 ((ctMemEqualWordList.drop 30).take 10) = true)
+    (h4 : listAllIdxCt p 40 ((ctMemEqualWordList.drop 40).take 10) = true)
+    (h5 : listAllIdxCt p 50 ((ctMemEqualWordList.drop 50).take 10) = true)
+    (h6 : listAllIdxCt p 60 ((ctMemEqualWordList.drop 60).take 10) = true)
+    (h7 : listAllIdxCt p 70 ((ctMemEqualWordList.drop 70).take 10) = true)
+    (h8 : listAllIdxCt p 80 ((ctMemEqualWordList.drop 80).take 10) = true)
+    (h9 : listAllIdxCt p 90 ((ctMemEqualWordList.drop 90).take 10) = true)
+    (h10 : listAllIdxCt p 100 ((ctMemEqualWordList.drop 100).take 2) = true) :
+    ∀ i < 102, p i (ctMemEqualWord i) = true := by
+  intro i hi
+  have hlen : i < ctMemEqualWordList.length := by rw [ctMemEqualWordList_length]; exact hi
+  rw [ctMemEqualWord_eq_list i hi]
+  by_cases c0 : i < 10
+  · exact listAllIdxCt_slice_spec h0 i (by omega) c0 hlen
+  · by_cases c1 : i < 20
+    · exact listAllIdxCt_slice_spec h1 i (by omega) c1 hlen
+    · by_cases c2 : i < 30
+      · exact listAllIdxCt_slice_spec h2 i (by omega) c2 hlen
+      · by_cases c3 : i < 40
+        · exact listAllIdxCt_slice_spec h3 i (by omega) c3 hlen
+        · by_cases c4 : i < 50
+          · exact listAllIdxCt_slice_spec h4 i (by omega) c4 hlen
+          · by_cases c5 : i < 60
+            · exact listAllIdxCt_slice_spec h5 i (by omega) c5 hlen
+            · by_cases c6 : i < 70
+              · exact listAllIdxCt_slice_spec h6 i (by omega) c6 hlen
+              · by_cases c7 : i < 80
+                · exact listAllIdxCt_slice_spec h7 i (by omega) c7 hlen
+                · by_cases c8 : i < 90
+                  · exact listAllIdxCt_slice_spec h8 i (by omega) c8 hlen
+                  · by_cases c9 : i < 100
+                    · exact listAllIdxCt_slice_spec h9 i (by omega) c9 hlen
+                    · exact listAllIdxCt_slice_spec h10 i (by omega) hi hlen
+
+private theorem ctMemEqualInstOk_c0 :
+    listAllIdxCt ctMemEqualInstOkWordBool 0 ((ctMemEqualWordList.drop 0).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c1 :
+    listAllIdxCt ctMemEqualInstOkWordBool 10 ((ctMemEqualWordList.drop 10).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c2 :
+    listAllIdxCt ctMemEqualInstOkWordBool 20 ((ctMemEqualWordList.drop 20).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c3 :
+    listAllIdxCt ctMemEqualInstOkWordBool 30 ((ctMemEqualWordList.drop 30).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c4 :
+    listAllIdxCt ctMemEqualInstOkWordBool 40 ((ctMemEqualWordList.drop 40).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c5 :
+    listAllIdxCt ctMemEqualInstOkWordBool 50 ((ctMemEqualWordList.drop 50).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c6 :
+    listAllIdxCt ctMemEqualInstOkWordBool 60 ((ctMemEqualWordList.drop 60).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c7 :
+    listAllIdxCt ctMemEqualInstOkWordBool 70 ((ctMemEqualWordList.drop 70).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c8 :
+    listAllIdxCt ctMemEqualInstOkWordBool 80 ((ctMemEqualWordList.drop 80).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c9 :
+    listAllIdxCt ctMemEqualInstOkWordBool 90 ((ctMemEqualWordList.drop 90).take 10) = true := by
+  decide
+private theorem ctMemEqualInstOk_c10 :
+    listAllIdxCt ctMemEqualInstOkWordBool 100 ((ctMemEqualWordList.drop 100).take 2) = true := by
+  decide
+
+theorem ctMemEqualInstOk_all :
+    ∀ i < 102, ctMemEqualInstOkBool i = true :=
+  checkAll102Idx_of_chunks
+    ctMemEqualInstOk_c0 ctMemEqualInstOk_c1 ctMemEqualInstOk_c2 ctMemEqualInstOk_c3
+    ctMemEqualInstOk_c4 ctMemEqualInstOk_c5 ctMemEqualInstOk_c6 ctMemEqualInstOk_c7
+    ctMemEqualInstOk_c8 ctMemEqualInstOk_c9 ctMemEqualInstOk_c10
+
+@[expose] def noUnbypPairBoolCt (wi wj : BitVec 32) : Bool :=
   let di := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wi)
   let dj := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wj)
   let ci := di.ctrl
@@ -312,62 +474,105 @@ def noUnbypPairBoolCt (wi wj : BitVec 32) : Bool :=
     (ci.bypEx == 1#1 && ci.bypMem == 1#1)
   ok1 && ok2
 
-private def noUnbypPairFastBoolCt (wi wj : BitVec 32) : Bool :=
-  let rdi := wi.extractLsb' 7 5
-  let rs1j := wj.extractLsb' 15 5
-  let rs2j := wj.extractLsb' 20 5
-  if !(rdi == rs1j) && !(rdi == rs2j) then true
-  else noUnbypPairBoolCt wi wj
+/-- Registers written by non-bypassed (`lw`/`lbu`/shift) instructions in `ctMemEqual32` for
+`i ≠ 38`: `{x5, x6, x7, x10}`. Disjoint from every unused `rs1`/`rs2` field across all `102`
+words. -/
+private def isCtMemEqualUnbypRd (r : BitVec 5) : Bool :=
+  r == 5#5 || r == 6#5 || r == 7#5 || r == 10#5
 
-private theorem noUnbypPairBoolCt_of_fast {wi wj : BitVec 32}
-    (h : noUnbypPairFastBoolCt wi wj = true) : noUnbypPairBoolCt wi wj = true := by
-  unfold noUnbypPairFastBoolCt at h
-  dsimp only at h
-  split at h
-  · rename_i hne
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hne
-    unfold noUnbypPairBoolCt
-    simp [hne.1, hne.2]
-  · exact h
+private def ctMemEqualUnbypWordOk (i : Nat) (w : BitVec 32) : Bool :=
+  let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)
+  let c := d.ctrl
+  let rd := w.extractLsb' 7 5
+  let rs1 := w.extractLsb' 15 5
+  let rs2 := w.extractLsb' 20 5
+  let stageOk := (i == 38) ||
+    !(c.rfWe == 1#1 && !(c.bypEx == 1#1 && c.bypMem == 1#1)) || isCtMemEqualUnbypRd rd
+  let dec1Ok := !(d.rs1Use == 0#1) || !isCtMemEqualUnbypRd rs1
+  let dec2Ok := !(d.rs2Use == 0#1) || !isCtMemEqualUnbypRd rs2
+  stageOk && dec1Ok && dec2Ok
 
-private def ctMemEqualUnbypRowBool (i : Nat) (wi : BitVec 32) : Bool :=
-  let ci := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wi)).ctrl
-  if !(ci.rfWe == 1#1) || (ci.bypEx == 1#1 && ci.bypMem == 1#1) then true
-  else
-    listAllIdxCt (fun j wj =>
-      if i == 38 && !(j == 39 || j == 40) then true
-      else noUnbypPairFastBoolCt wi wj) 0 ctMemEqualWordList
+private theorem ctMemEqualUnbypWords_c0 :
+    listAllIdxCt ctMemEqualUnbypWordOk 0 ((ctMemEqualWordList.drop 0).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c1 :
+    listAllIdxCt ctMemEqualUnbypWordOk 10 ((ctMemEqualWordList.drop 10).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c2 :
+    listAllIdxCt ctMemEqualUnbypWordOk 20 ((ctMemEqualWordList.drop 20).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c3 :
+    listAllIdxCt ctMemEqualUnbypWordOk 30 ((ctMemEqualWordList.drop 30).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c4 :
+    listAllIdxCt ctMemEqualUnbypWordOk 40 ((ctMemEqualWordList.drop 40).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c5 :
+    listAllIdxCt ctMemEqualUnbypWordOk 50 ((ctMemEqualWordList.drop 50).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c6 :
+    listAllIdxCt ctMemEqualUnbypWordOk 60 ((ctMemEqualWordList.drop 60).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c7 :
+    listAllIdxCt ctMemEqualUnbypWordOk 70 ((ctMemEqualWordList.drop 70).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c8 :
+    listAllIdxCt ctMemEqualUnbypWordOk 80 ((ctMemEqualWordList.drop 80).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c9 :
+    listAllIdxCt ctMemEqualUnbypWordOk 90 ((ctMemEqualWordList.drop 90).take 10) = true := by decide
+private theorem ctMemEqualUnbypWords_c10 :
+    listAllIdxCt ctMemEqualUnbypWordOk 100 ((ctMemEqualWordList.drop 100).take 2) = true := by
+  decide
 
-set_option maxHeartbeats 2000000 in
+private theorem ctMemEqualUnbypWords_all :
+    ∀ i < 102, ctMemEqualUnbypWordOk i (ctMemEqualWord i) = true :=
+  checkAll102Idx_of_chunks
+    ctMemEqualUnbypWords_c0 ctMemEqualUnbypWords_c1 ctMemEqualUnbypWords_c2
+    ctMemEqualUnbypWords_c3 ctMemEqualUnbypWords_c4 ctMemEqualUnbypWords_c5
+    ctMemEqualUnbypWords_c6 ctMemEqualUnbypWords_c7 ctMemEqualUnbypWords_c8
+    ctMemEqualUnbypWords_c9 ctMemEqualUnbypWords_c10
+
+private theorem ctMemEqualUnbyp_38_39 :
+    noUnbypPairBoolCt (ctMemEqualWord 38) (ctMemEqualWord 39) = true := by
+  rw [ctMemEqualWord_38, ctMemEqualWord_39]; decide
+
+private theorem ctMemEqualUnbyp_38_40 :
+    noUnbypPairBoolCt (ctMemEqualWord 38) (ctMemEqualWord 40) = true := by
+  rw [ctMemEqualWord_38, ctMemEqualWord_40]; decide
+
 theorem ctMemEqualUnbyp_all :
     ∀ i < 102, ∀ j < 102, (i ≠ 38 ∨ j = 39 ∨ j = 40) →
       noUnbypPairBoolCt (ctMemEqualWord i) (ctMemEqualWord j) = true := by
-  have hAll := listAllIdxCt_spec 0 ctMemEqualWordList
-    (by decide : listAllIdxCt ctMemEqualUnbypRowBool 0 ctMemEqualWordList = true)
   intro i hi j hj hCond
-  have hI : ctMemEqualUnbypRowBool i
-      (ctMemEqualWordList[i]'(by rw [ctMemEqualWordList_length]; exact hi)) = true := by
-    simpa using hAll i (by rw [ctMemEqualWordList_length]; exact hi)
-  rw [ctMemEqualWord_eq_list i hi, ctMemEqualWord_eq_list j hj]
-  unfold ctMemEqualUnbypRowBool at hI
-  dsimp only at hI
-  split at hI
-  · rename_i hByp
+  by_cases hi38 : i = 38
+  · subst hi38
+    rcases hCond with hne | rfl | rfl
+    · exact absurd rfl hne
+    · exact ctMemEqualUnbyp_38_39
+    · exact ctMemEqualUnbyp_38_40
+  · have hiOk := ctMemEqualUnbypWords_all i hi
+    have hjOk := ctMemEqualUnbypWords_all j hj
+    unfold ctMemEqualUnbypWordOk at hiOk hjOk
     unfold noUnbypPairBoolCt
-    simp only [Bool.or_eq_true, Bool.not_eq_true'] at hByp
-    rcases hByp with hWe0 | hByp1
-    · simp [hWe0]
-    · simp [hByp1]
-  · have hJ := listAllIdxCt_spec 0 ctMemEqualWordList hI j
-      (by rw [ctMemEqualWordList_length]; exact hj)
-    simp only [Nat.zero_add] at hJ
-    apply noUnbypPairBoolCt_of_fast
-    by_cases hi38 : i = 38
-    · rcases hCond with hne | rfl | rfl
-      · exact absurd hi38 hne
-      · simpa [hi38] using hJ
-      · simpa [hi38] using hJ
-    · simpa [hi38] using hJ
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      beq_iff_eq, beq_eq_false_iff_ne] at hiOk hjOk ⊢
+    let ci := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval (ctMemEqualWord i))).ctrl
+    have hStage :
+        ci.rfWe ≠ 1#1 ∨ (ci.bypEx = 1#1 ∧ ci.bypMem = 1#1) ∨
+        isCtMemEqualUnbypRd ((ctMemEqualWord i).extractLsb' 7 5) = true := by
+      rcases hiOk.1.1 with (h38 | hNeg) | hRd
+      · exact absurd h38 hi38
+      · simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, Bool.not_eq_false',
+          Bool.and_eq_true, beq_iff_eq] at hNeg
+        rcases hNeg with hWe | hByp
+        · exact Or.inl hWe
+        · exact Or.inr (Or.inl hByp)
+      · exact Or.inr (Or.inr hRd)
+    constructor
+    · rcases hStage with hWe | hByp | hRd
+      · left; left; right; exact hWe
+      · right; exact hByp
+      · rcases hjOk.1.2 with hUse | hNotRd
+        · left; left; left; exact hUse
+        · left; right; intro hEq; rw [← hEq] at hNotRd; rw [hRd] at hNotRd; cases hNotRd
+    · rcases hStage with hWe | hByp | hRd
+      · left; left; right; exact hWe
+      · right; exact hByp
+      · rcases hjOk.2 with hUse | hNotRd
+        · left; left; left; exact hUse
+        · left; right; intro hEq; rw [← hEq] at hNotRd; rw [hRd] at hNotRd; cases hNotRd
 
 theorem readWord32_ctMemEqualWord {codeMem : PhysMem} {baseAddr pc : BitVec 32}
     (hImg : PhysMemHasBytes codeMem baseAddr ctMemEqualPadded)
@@ -1178,7 +1383,7 @@ theorem exec_body_preserves_sp_and_raSlot_ct
 
 /-! ## 3. `CtMemEqualExtraInv` & Pipeline `sp` Tracking Helpers -/
 
-def CtMemEqualExtraInv (baseAddr sp0 ra : BitVec 32)
+@[expose] def CtMemEqualExtraInv (baseAddr sp0 ra : BitVec 32)
     (s : CoreBridge.CoreWithRams) (_env : Bao1xBusEnvState) (g : PipeGhost) : Prop :=
   (∀ w, g.wbG = some w → AddrInRange baseAddr 408 w.pc) ∧
   (∀ m, g.memG = some m → AddrInRange baseAddr 408 m.pc) ∧
