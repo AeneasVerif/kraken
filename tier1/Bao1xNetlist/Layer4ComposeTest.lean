@@ -38,7 +38,7 @@ test exercising BOTH newly verified Layer-4 native procedures in concert:
      and shell levels: `(x1 ∧ x2) ∧ x3` vs `x3 ∧ (x2 ∧ x1)`).
 3. **In-Kernel End-to-End Stitching (`<= std3` + `5` `_native_obs`):**
    - Composes all `5` live native postconditions in-kernel via
-     `Layer4Bridge.tgt_evalLit_eq_of_mulCutPosts` +
+     `Layer4Core.tgt_evalLit_eq_of_mulCutPosts` +
      `ShardCoverNative.miterEquiv_of_native_trim_cover` into
      **`Layer4ComposeTest.layer4_e2e_miter_equiv : MiterEquiv origProb.toMiter`**,
    - Asserts `loadedImages == 2` (`NativeShardCover` + `NativeMulCut`) and
