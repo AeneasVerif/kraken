@@ -1,16 +1,115 @@
 module
 
 public import Kraken.X64.BitVec
+public import Kraken.X64.Syntax
 
 @[expose] public section
 
+/-- `n` values of type `α`, as the right-nested tuple `α × α × … × α`. -/
+abbrev Tuple (α : Type) : Nat → Type
+  | 0 => Unit
+  | 1 => α
+  | n + 2 => α × Tuple α (n + 1)
+
+/-- The tuple whose component `i` is `f i`. -/
+def Tuple.ofFn {α : Type} : {n : Nat} → (Fin n → α) → Tuple α n
+  | 0, _ => ()
+  | 1, f => f 0
+  | _ + 2, f => (f 0, Tuple.ofFn fun i => f i.succ)
+
+/-- Component `i` of a tuple. -/
+def Tuple.get {α : Type} : {n : Nat} → Tuple α n → Fin n → α
+  | 0, _, i => i.elim0
+  | 1, a, _ => a
+  | _ + 2, (a, _), ⟨0, _⟩ => a
+  | _ + 2, (_, t), ⟨i + 1, h⟩ => Tuple.get t ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+/-- The widths a vector register can be cut into. -/
+inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
+  deriving Repr, DecidableEq
+
+@[simp, reducible] def LaneWidth.bits : LaneWidth → Nat
+  | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64 | W128 => 128 | W256 => 256
+
+/-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
+
+The lanes must be narrower than the vector: the other combinations have no values. -/
+abbrev Lanes : (laneW : LaneWidth) → (simdW : AvxWidth) → Type
+  | .W8,   .W128 => Tuple (BitVec 8) 16
+  | .W16,  .W128 => Tuple (BitVec 16) 8
+  | .W32,  .W128 => Tuple (BitVec 32) 4
+  | .W64,  .W128 => Tuple (BitVec 64) 2
+  | .W8,   .W256 => Tuple (BitVec 8) 32
+  | .W16,  .W256 => Tuple (BitVec 16) 16
+  | .W32,  .W256 => Tuple (BitVec 32) 8
+  | .W64,  .W256 => Tuple (BitVec 64) 4
+  | .W128, .W256 => Tuple (BitVec 128) 2
+  | .W8,   .W512 => Tuple (BitVec 8) 64
+  | .W16,  .W512 => Tuple (BitVec 16) 32
+  | .W32,  .W512 => Tuple (BitVec 32) 16
+  | .W64,  .W512 => Tuple (BitVec 64) 8
+  | .W128, .W512 => Tuple (BitVec 128) 4
+  | .W256, .W512 => Tuple (BitVec 256) 2
+  | .W128, .W128 | .W256, .W128 | .W256, .W256 => Empty
+
+/-- The lanes whose lane `i` is `f i`. -/
+def Lanes.ofFn : (laneW : LaneWidth) → (simdW : AvxWidth) →
+    (Fin (simdW.bits / laneW.bits) → BitVec laneW.bits) →
+    (h : laneW.bits < simdW.bits := by grind) → Lanes laneW simdW
+  | .W8, .W128, f, _ | .W16, .W128, f, _ | .W32, .W128, f, _ | .W64, .W128, f, _
+  | .W8, .W256, f, _ | .W16, .W256, f, _ | .W32, .W256, f, _ | .W64, .W256, f, _
+  | .W128, .W256, f, _
+  | .W8, .W512, f, _ | .W16, .W512, f, _ | .W32, .W512, f, _ | .W64, .W512, f, _
+  | .W128, .W512, f, _ | .W256, .W512, f, _ => Tuple.ofFn f
+  | .W128, .W128, _, h | .W256, .W128, _, h | .W256, .W256, _, h => absurd h (by decide)
+
+/-- Lane `i`. -/
+def Lanes.get : {laneW : LaneWidth} → {simdW : AvxWidth} → Lanes laneW simdW →
+    Fin (simdW.bits / laneW.bits) → BitVec laneW.bits
+  | .W8, .W128, t, i | .W16, .W128, t, i | .W32, .W128, t, i | .W64, .W128, t, i
+  | .W8, .W256, t, i | .W16, .W256, t, i | .W32, .W256, t, i | .W64, .W256, t, i
+  | .W128, .W256, t, i
+  | .W8, .W512, t, i | .W16, .W512, t, i | .W32, .W512, t, i | .W64, .W512, t, i
+  | .W128, .W512, t, i | .W256, .W512, t, i => Tuple.get t i
+  | .W128, .W128, t, _ | .W256, .W128, t, _ | .W256, .W256, t, _ => nomatch t
+
+/-- Lanes only exist when they are narrower than the vector. -/
+theorem Lanes.bits_lt : {laneW : LaneWidth} → {simdW : AvxWidth} → Lanes laneW simdW →
+    laneW.bits < simdW.bits
+  | .W8, .W128, _ | .W16, .W128, _ | .W32, .W128, _ | .W64, .W128, _
+  | .W8, .W256, _ | .W16, .W256, _ | .W32, .W256, _ | .W64, .W256, _
+  | .W128, .W256, _
+  | .W8, .W512, _ | .W16, .W512, _ | .W32, .W512, _ | .W64, .W512, _
+  | .W128, .W512, _ | .W256, .W512, _ => by decide
+  | .W128, .W128, t | .W256, .W128, t | .W256, .W256, t => nomatch t
+
+/-- Each lane, mapped by `f`. -/
+def Lanes.map {laneW : LaneWidth} {simdW : AvxWidth} (f : BitVec laneW.bits → BitVec laneW.bits)
+    (l : Lanes laneW simdW) : Lanes laneW simdW :=
+  Lanes.ofFn laneW simdW (fun i => f (l.get i)) l.bits_lt
+
+/-- Each lane of `l₁` and `l₂`, combined by `op`. -/
+def Lanes.zipWith {laneW : LaneWidth} {simdW : AvxWidth}
+    (op : BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits)
+    (l₁ l₂ : Lanes laneW simdW) : Lanes laneW simdW :=
+  Lanes.ofFn laneW simdW (fun i => op (l₁.get i) (l₂.get i)) l₁.bits_lt
+
+/-- The lanes of `laneW` bits of `x`. -/
+def BitVec.toLanes (laneW : LaneWidth) {simdW : AvxWidth} (x : BitVec simdW.bits)
+    (h : laneW.bits < simdW.bits := by grind) : Lanes laneW simdW :=
+  Lanes.ofFn laneW simdW (fun i => x.extractLsb' (laneW.bits * i) laneW.bits) h
+
+/-- The vector with the given lanes. -/
+def Lanes.toBitVec {laneW : LaneWidth} {simdW : AvxWidth} (l : Lanes laneW simdW) :
+    BitVec simdW.bits :=
+  Fin.foldl (simdW.bits / laneW.bits)
+    (fun acc i => acc ||| ((l.get i).setWidth simdW.bits <<< (laneW.bits * i))) 0
+
 /-- The four dwords of an xmm register's value, from the lowest up. -/
-def BitVec.toBitVec32x4 (x : BitVec 128) : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 :=
-  (x.extractLsb' 0 32, x.extractLsb' 32 32, x.extractLsb' 64 32, x.extractLsb' 96 32)
+def BitVec.toBitVec32x4 (x : BitVec 128) : Lanes .W32 .W128 := x.toLanes .W32
 
 /-- The xmm register's value with the given four dwords, from the lowest up. -/
-def BitVec.ofBitVec32x4 : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 → BitVec 128
-  | (x0, x1, x2, x3) => x3 ++ x2 ++ x1 ++ x0
+def BitVec.ofBitVec32x4 (l : Lanes .W32 .W128) : BitVec 128 := l.toBitVec
 
 /-- The dword of `x` that the two-bit `selector` picks. -/
 def BitVec.selectDword (x : BitVec 128) (selector : BitVec 2) : BitVec 32 :=
@@ -50,15 +149,17 @@ def BitVec.alignBytes {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) : BitVec w :
 def BitVec.blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
   BitVec.ofLanes w 16 fun i => if imm.getLsbD (i % 8) then b.lane 16 i else a.lane 16 i
 
-/-- Each lane of `c` bits of `a`, mapped by `f`. -/
-def BitVec.mapLanes {w : Nat} (c : Nat) (f : BitVec c → BitVec c) (a : BitVec w) : BitVec w :=
-  BitVec.ofLanes w c fun i => f (a.lane c i)
+/-- Each lane of `laneW` bits of `a`, mapped by `f`. -/
+def BitVec.mapLanes {simdW : AvxWidth} (laneW : LaneWidth)
+    (f : BitVec laneW.bits → BitVec laneW.bits) (a : BitVec simdW.bits)
+    (h : laneW.bits < simdW.bits := by grind) : BitVec simdW.bits :=
+  ((a.toLanes laneW).map f).toBitVec
 
--- TODO: consider adding a `split` helper to switch representations between
--- u128, 4xu32, etc.
-/-- Each lane of `c` bits of `a` and `b`, combined by `op`. -/
-def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVec c) (a b : BitVec w) : BitVec w :=
-  BitVec.ofLanes w c fun i => op (a.lane c i) (b.lane c i)
+/-- Each lane of `laneW` bits of `a` and `b`, combined by `op`. -/
+def BitVec.packedBinOp {simdW : AvxWidth} (laneW : LaneWidth)
+    (op : BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits) (a b : BitVec simdW.bits)
+    (h : laneW.bits < simdW.bits := by grind) : BitVec simdW.bits :=
+  (Lanes.zipWith op (a.toLanes laneW) (b.toLanes laneW)).toBitVec
 
 /-- Any bitwise function of three vectors, given by its truth table.
 
