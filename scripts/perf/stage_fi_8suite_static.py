@@ -20,21 +20,15 @@ Pure Python 3 stdlib only.
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-import contextlib
-import datetime
 import hashlib
 import json
-import math
 import os
 import pathlib
 import re
 import shutil
 import statistics
-import struct
 import subprocess
 import sys
-import tempfile
 from typing import Any
 
 sys.dont_write_bytecode = True
@@ -175,6 +169,7 @@ def pack64_noinline_mllvm_flags(raw_vm_c: pathlib.Path) -> tuple[list[str], list
     noinl_set: set[str] = set()
     cold_set: set[str] = {
         "lean_copy_sarray_nonlinear",
+        "lean_copy_expand_array_nonlinear",
         "lean_copy_expand_array",
         "lean_dec_ref_cold",
     }
@@ -577,22 +572,7 @@ def stageLratMod : Module :=
         )
 
     if "UnionFind" in suites:
-        wrappers.append("""
-def ufSplitMixK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (seed mask : V i64) (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
-  tqbe {
-    %ns =l add %seed, 0x9e3779b97f4a7c15
-    %t1 =l shr %ns, 30
-    %t2 =l xor %ns, %t1
-    %t3 =l mul %t2, 0xbf58476d1ce4e5b9
-    %t4 =l shr %t3, 27
-    %t5 =l xor %t3, %t4
-    %t6 =l mul %t5, 0x94d049bb133111eb
-    %t7 =l shr %t6, 31
-    %z =l xor %t6, %t7
-    %idx =l and %z, %mask
-    ⟨k ns idx⟩
-  }
+        wrappers.append("\n" + prof.UF_SPLIT_MIX_K_LEAN.format(priv="") + """
 
 def stageUfFiFn : Fn :=
   tqbe $uf_fi(%p1:l, %len1:l, %p2:l, %len2:l, %po:l, %n:l) -> l {
@@ -751,6 +731,15 @@ def stageCecMod : Module :=
   let P := fusePar (slotAllocPar P0)
   let rb64Extra := "" """
 
+    std_kernel_fields = "\n".join(
+        f'    ",\\"{k}\\":" ++ toString (countSubop pp.stdKernels {i}) ++'
+        for i, k in enumerate((
+            "mem_kernels", "limb_add_kernels", "scan_kernels", "leb128_kernels",
+            "mem_bit_kernels", "nat_gcd_kernels", "indirect_scan_kernels",
+            "sort_shift_kernels", "float64_kernels", "add_mul_kernels", "mem_soa_kernels",
+        ))
+    )
+    codec_prims = LOADER_PREAMBLE.split("open LeanQbe.T.FastInterp\n\n", 1)[1]
     uniq_imports = "\n".join(dict.fromkeys(imports))
     return f"""{uniq_imports}
 
@@ -761,34 +750,7 @@ namespace FiStageEmit
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 
-@[inline] def rdU8 (b : ByteArray) (o : Nat) : UInt8 :=
-  if h : o < b.size then b[o]'h else 0
-
-@[inline] def rdU16 (b : ByteArray) (o : Nat) : UInt16 :=
-  (rdU8 b o).toUInt16 ||| ((rdU8 b (o + 1)).toUInt16 <<< 8)
-
-@[inline] def rdU32 (b : ByteArray) (o : Nat) : UInt32 :=
-  (rdU16 b o).toUInt32 ||| ((rdU16 b (o + 2)).toUInt32 <<< 16)
-
-@[inline] def rdU64 (b : ByteArray) (o : Nat) : UInt64 :=
-  (rdU32 b o).toUInt64 ||| ((rdU32 b (o + 4)).toUInt64 <<< 32)
-
-def pushU16 (b : ByteArray) (v : UInt16) : ByteArray :=
-  (b.push v.toUInt8).push (v >>> 8).toUInt8
-
-def pushU32 (b : ByteArray) (v : UInt32) : ByteArray :=
-  pushU16 (pushU16 b v.toUInt16) (v >>> 16).toUInt16
-
-def pushU64 (b : ByteArray) (v : UInt64) : ByteArray :=
-  pushU32 (pushU32 b v.toUInt32) (v >>> 32).toUInt32
-
-def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
-    (s0 s1 s2 s3 s4 : Slot) (imm0 imm1 : UInt64) : ByteArray :=
-  let o := (((out.push tag).push b0).push b1).push 0
-  let o := pushU32 o u32_0
-  let o := pushU16 (pushU16 (pushU16 (pushU16 (pushU16 o s0) s1) s2) s3) s4
-  let o := (((((o.push 0).push 0).push 0).push 0).push 0).push 0
-  pushU64 (pushU64 o imm0) imm1
+{codec_prims}
 
 {enc_fn}
 
@@ -907,17 +869,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"nat_div_kernels\\":" ++ toString wc.op129 ++
     ",\\"std_kernels\\":" ++ toString pp.stdKernels.size ++
     ",\\"op130_words\\":" ++ toString wc.op130 ++
-    ",\\"mem_kernels\\":" ++ toString (countSubop pp.stdKernels 0) ++
-    ",\\"limb_add_kernels\\":" ++ toString (countSubop pp.stdKernels 1) ++
-    ",\\"scan_kernels\\":" ++ toString (countSubop pp.stdKernels 2) ++
-    ",\\"leb128_kernels\\":" ++ toString (countSubop pp.stdKernels 3) ++
-    ",\\"mem_bit_kernels\\":" ++ toString (countSubop pp.stdKernels 4) ++
-    ",\\"nat_gcd_kernels\\":" ++ toString (countSubop pp.stdKernels 5) ++
-    ",\\"indirect_scan_kernels\\":" ++ toString (countSubop pp.stdKernels 6) ++
-    ",\\"sort_shift_kernels\\":" ++ toString (countSubop pp.stdKernels 7) ++
-    ",\\"float64_kernels\\":" ++ toString (countSubop pp.stdKernels 8) ++
-    ",\\"add_mul_kernels\\":" ++ toString (countSubop pp.stdKernels 9) ++
-    ",\\"mem_soa_kernels\\":" ++ toString (countSubop pp.stdKernels 10) ++
+{std_kernel_fields}
     ",\\"superop_count\\":" ++ toString wc.superTotal ++
     ",\\"superop_chain_count\\":" ++ toString wc.superChain ++
     ",\\"superop_skipdead_count\\":" ++ toString wc.superSkipDead ++
@@ -958,10 +910,7 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
     if not fi_only:
         need_mods += ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
         for arch in arches:
-            if arch == "x86_64":
-                need_mods += ["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"]
-            else:
-                need_mods += ["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"]
+            need_mods.extend(prof.ARCH_MODS[arch])
 
     if "Collatz" in suites:
         need_mods += ["LeanQbe.T.Examples.FastInterp.BenchCollatz", "LeanQbe.T.Examples.Native.Collatz"]
@@ -986,17 +935,9 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
                       "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
                       "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
 
-    unique_mods = list(dict.fromkeys(need_mods))
-    subprocess.run(["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-                   cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    prof._run(
-        [
-            "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-            "bash", str(root / "scripts/build_bounded.sh"),
-            "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-            *unique_mods,
-        ],
-        cwd=root, timeout=1200.0,
+    prof.run_build_bounded(
+        root, list(dict.fromkeys(need_mods)),
+        jobs=min(8, max(1, jobs)), timeout=1200.0, stop_beam=True, clean_cpath=True,
     )
 
 
@@ -1020,10 +961,7 @@ def stage_p64_bytecode_and_loader_c(
     loader_lean = shared_wdir / "FiPack64Loader.lean"
     loader_c = shared_wdir / "FiPack64Loader.c"
 
-    clean_env = {
-        k: v for k, v in os.environ.items()
-        if k not in ("CC", "LEAN_CC", "AARCH64_CC", "C_INCLUDE_PATH", "CPATH")
-    }
+    clean_env = prof.clean_lean_env()
 
     ctors = parse_instr_constructors(root / "LeanQbe/T/FastInterp/Instr.lean")
     enc_fn, dec_fn = render_instr_codec_lean(ctors)
@@ -1044,8 +982,6 @@ def stage_p64_bytecode_and_loader_c(
         return bc_cache, loader_c, meta
 
     emit_lean = shared_wdir / f"StageEmitP64{ir_sfx}.lean"
-    emit_c = emit_obj_dir / f"StageEmitP64{ir_sfx}.c"
-    emit_o = emit_obj_dir / f"StageEmitP64{ir_sfx}.o"
     key = hashlib.sha256(f"{vm_ir}:{','.join(suites)}".encode("utf-8")).hexdigest()[:10]
     emit_bin = (
         emit_bin_cache.with_name(f"{emit_bin_cache.name}_p64_{vm_ir}_{key}")
@@ -1058,90 +994,11 @@ def stage_p64_bytecode_and_loader_c(
     )
 
     if not (emit_bin.is_file() and os.access(emit_bin, os.X_OK)):
-        prof._run(
-            ["lake", "env", "lean", "-R", str(shared_wdir), "-c", str(emit_c), str(emit_lean)],
-            cwd=root, env=clean_env, timeout=180.0,
+        prof.probe_and_link_emit_bin(
+            root, emit_lean, shared_wdir, emit_obj_dir, emit_bin,
+            probe_name="StageEmitLinkProbe.lean", rsp_name="stage_emit_p64.rsp",
+            jobs=jobs, env=clean_env,
         )
-        prof._run(
-            ["lake", "env", "leanc", "-O2", "-c", str(emit_c), "-o", str(emit_o)],
-            cwd=root, env=clean_env, timeout=120.0,
-        )
-        probe = shared_wdir / "StageEmitLinkProbe.lean"
-        imp_lines = [
-            ln for ln in emit_lean.read_text(encoding="utf-8").splitlines()
-            if ln.startswith("import ") and ln.strip() != "import LeanQbe.T.Notation"
-        ]
-        probe.write_text(
-            "\n".join([
-                "import Lean",
-                *imp_lines,
-                "open Lean in",
-                "#eval show CoreM Unit from do",
-                '  for n in (← getEnv).header.moduleNames do IO.println s!"MOD {n}"',
-            ]),
-            encoding="utf-8",
-        )
-        pr = prof._run(["lake", "env", "lean", str(probe)], cwd=root, env=clean_env, timeout=180.0)
-        mods = [ln[4:].strip() for ln in pr.stdout.splitlines() if ln.startswith("MOD ")]
-        ir_dir = root / ".lake/build/ir"
-        obj_list = [str(emit_o)]
-        cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
-        missing_c: list[str] = []
-        for m in mods:
-            if not m.startswith(("LeanQbe", "Kraken")):
-                continue
-            rel = m.replace(".", "/")
-            csrc = ir_dir / f"{rel}.c"
-            if csrc.is_file():
-                ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                obj_list.append(str(ko))
-                needs, digest = prof._csrc_needs_cc(csrc, ko)
-                if needs:
-                    cc_jobs.append((csrc, ko, digest))
-            else:
-                missing_c.append(f"+{m}:c")
-
-        if missing_c:
-            prof._run(
-                ["env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-                 "bash", str(root / "scripts/build_bounded.sh"),
-                 "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "600", "--wfail", *missing_c],
-                cwd=root, timeout=600.0,
-            )
-            for m_spec in missing_c:
-                m = m_spec[1:-2]
-                rel = m.replace(".", "/")
-                csrc = ir_dir / f"{rel}.c"
-                ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                obj_list.append(str(ko))
-                needs, digest = prof._csrc_needs_cc(csrc, ko)
-                if needs:
-                    cc_jobs.append((csrc, ko, digest))
-
-        if cc_jobs:
-            leanc_bin = str(find_lean_toolchain_dir(root) / "bin/leanc")
-            with ThreadPoolExecutor(max_workers=jobs) as ex:
-                futs = [
-                    ex.submit(
-                        prof._compile_csrc_o1,
-                        leanc_bin,
-                        csrc,
-                        ko,
-                        digest,
-                        root,
-                        clean_env,
-                        300.0,
-                    )
-                    for csrc, ko, digest in cc_jobs
-                ]
-                for fut in futs:
-                    fut.result()
-
-        rsp = shared_wdir / "stage_emit_p64.rsp"
-        rsp.write_text("\n".join(obj_list) + "\n", encoding="utf-8")
-        leanc_bin = str(find_lean_toolchain_dir(root) / "bin/leanc")
-        prof._run([leanc_bin, f"@{rsp}", "-o", str(emit_bin)],
-                  cwd=root, env=clean_env, timeout=240.0)
 
     prof._run([str(emit_bin)], cwd=root, env=clean_env, timeout=600.0)
     meta = json.loads(meta_json.read_text(encoding="utf-8"))
@@ -1402,22 +1259,13 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   if (excl) lean_free_object(f);
   else lean_dec_ref(f);
   switch (arity) {
-    case 1: return ((lean_object *(*)(lean_object *))fn)(a[0]);
-    case 2: return ((lean_object *(*)(lean_object *, lean_object *))fn)(a[0], a[1]);
-    case 3: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2]);
-    case 4: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3]);
-    case 5: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4]);
-    case 6: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5]);
-    case 7: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
-    case 8: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
-    case 9: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
-    case 10: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
-    case 11: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
-    case 12: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11]);
-    case 13: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12]);
-    case 14: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13]);
-    case 15: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14]);
-    default: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
+"""
+        + "\n".join(
+            f"    {'default:' if k == 16 else f'case {k}:'} return ((lean_object *(*)({', '.join(['lean_object *'] * k)}))fn)"
+            f"({', '.join(f'a[{j}]' for j in range(k))});"
+            for k in range(1, 17)
+        )
+        + """
   }
 }
 """
@@ -1433,10 +1281,7 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         rt_compat_o,
     ))
 
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = [ex.submit(prof._run, cmd, timeout=240.0) for _, cmd, _ in compile_tasks]
-        for fut in futs:
-            fut.result()
+    prof.run_parallel(lambda item: prof._run(item[1], timeout=240.0), compile_tasks, jobs)
 
     all_objs = [str(o_path) for _, _, o_path in compile_tasks]
     lto_mllvm_link_flags: list[str] = []
@@ -1515,8 +1360,16 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
         raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n" + "\n---\n".join(link_errs))
 
+    def _run_pack64_check() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
+             "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
+            capture_output=True, text=True, check=False,
+        )
+
     _try_link([])
     od_bin = ac.find_objdump(arch)
+    chk = _run_pack64_check()
     if arch == "x86_64":
         straddle_retries: list[tuple[list[str], list[str] | None]] = [
             ([], list(reversed(all_objs))),
@@ -1525,14 +1378,14 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             (["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"], None),
         ]
         for retry_fl, retry_objs in straddle_retries:
-            chk = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
-                 "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
-                capture_output=True, text=True, check=False,
-            )
             if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
                 break
             _try_link(retry_fl, retry_objs)
+            chk = _run_pack64_check()
+    if chk.returncode != 0:
+        sys.stderr.write(chk.stdout)
+        sys.stderr.write(chk.stderr)
+        raise RuntimeError(f"check_pack64_vm.py --elf failed on {out_bin} ({arch})")
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 
@@ -1577,28 +1430,10 @@ def compile_static_fi_runner(
     runner_cc_override: str | None = None,
 ) -> dict[str, Any]:
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
-    src = PERF_DIR / "fi_suite_runner.c"
-    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
-    attempts: list[list[str]] = []
-    if runner_cc_override:
-        attempts.append([runner_cc_override, *c_flags, "-static", str(src), "-lm", "-o", str(out_bin)])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-                             "-static", str(src), "-lm", "-o", str(out_bin)])
-        attempts.append([*base_link_cmd, *c_flags, str(src), "-lm", "-o", str(out_bin)])
-    else:
-        attempts.append([cc_bin, *c_flags, "-static", str(src), "-lm", "-o", str(out_bin)])
-        attempts.append([*base_link_cmd, *c_flags, str(src), "-lm", "-o", str(out_bin)])
-
-    last_err = ""
-    for cmd in attempts:
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            return stg_c0.verify_static_binary(out_bin, arch)
-        last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static fi_suite_runner for {arch}: {last_err}")
+    return stg_c0.compile_static_runner(
+        arch, cc_bin, base_link_cmd, out_bin,
+        runner_cc_override=runner_cc_override, extra_cflags=["-lm"],
+    )
 
 
 def stage_fi_arch_bundle(
@@ -1705,20 +1540,18 @@ def stage_fi_arch_bundle(
         format_2lane_compat_tsv(specs, "leanqbe_bin", "fastinterp_bin"), encoding="utf-8"
     )
 
-    git_rev = prof._run(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
-    cc_ver = prof._run([cc_bin, "--version"]).stdout.splitlines()[0].strip()
     manifest = {
         "schema_version": 1,
         "kit": "W3-FI-ARM64-READY",
-        "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_utc": prof.utc_timestamp_iso(),
         "arch": arch,
-        "git_rev": git_rev,
+        "git_rev": prof.git_short_rev(ROOT),
         "vm_ir": vm_ir,
         "pure_bytecode_only": True,
         "unmodified_leanc_c": bool(vm_codegen["unmodified_leanc_c"]),
         "opt_pack64_c_invoked": bool(vm_codegen["opt_pack64_c_invoked"]),
         "cc": cc_bin,
-        "cc_version": cc_ver,
+        "cc_version": prof.cc_version_line(cc_bin),
         "pack64_vm_codegen": vm_codegen,
         "host_selftest": selftest_status,
         "suites": suites,
@@ -1890,14 +1723,7 @@ def main(argv: list[str] | None = None) -> int:
             "other values emit -mcpu=<val>)"
         ),
     )
-    ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
-    ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
-    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
-    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
-    ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
-    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
-    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch dir for fast reuse")
-    ap.add_argument("--skip-build", action="store_true", help="Skip pre-restoring Lean artifacts via build_bounded.sh")
+    prof.add_common_emit_args(ap)
     ap.add_argument("--fi-only", action="store_true", help="Stage only FastInterp VM + .p64 + fixtures + fi_suite_runner")
     ap.add_argument("--no-self-test", action="store_true", help="Skip running host fi_pack64 self-test after linking")
     ap.add_argument("--summarize", type=pathlib.Path, default=None, help="Summarize an existing 3-lane JSONL file and exit")
@@ -1938,14 +1764,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan, indent=2))
         return 0
 
-    wdir_ctx = (
-        contextlib.nullcontext(str(args.work_dir.resolve()))
-        if args.work_dir is not None
-        else tempfile.TemporaryDirectory(prefix="stage_fi_shared_")
-    )
-    with wdir_ctx as shared_str:
+    with prof.shared_workdir_ctx(args.work_dir, "stage_fi_shared_") as shared_str:
         shared_path = pathlib.Path(shared_str)
-        shared_path.mkdir(parents=True, exist_ok=True)
         if not args.skip_build:
             ensure_fi_artifacts(
                 ROOT, arches, suites, shared_path, jobs=args.jobs, fi_only=args.fi_only,
@@ -1958,12 +1778,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         for arch in arches:
-            if args.out_dir is None:
-                dest = pathlib.Path(f"/tmp/fi_8suite_{arch}")
-            elif len(arches) > 1:
-                dest = args.out_dir / arch
-            else:
-                dest = args.out_dir
+            dest = prof.resolve_arch_out_dir(args.out_dir, arch, arches, pathlib.Path(f"/tmp/fi_8suite_{arch}"))
 
             manifest = stage_fi_arch_bundle(
                 arch=arch,

@@ -17,7 +17,7 @@ import LeanQbe.T.CondThreadOpt
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Native.InterpCodec
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.InlineSitePlan
@@ -31,7 +31,7 @@ meta import LeanQbe.T.CondThreadOpt
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Native.InterpCodec
 
 /-!

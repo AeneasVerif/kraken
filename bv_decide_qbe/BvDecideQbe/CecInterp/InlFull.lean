@@ -20,12 +20,11 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Bump
-public import BvDecideQbe.CecInterp.InlInternal
+public import BvDecideQbe.CecInterp.InlLive
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Compact
-public import BvDecideQbe.CecInterp.InlReduce
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Learn
@@ -45,12 +44,10 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition
-public import BvDecideQbe.CecInterp.InlEliminate
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Walk
-public import BvDecideQbe.CecInterp.InlSearch
 
 /-!
 # Plan-Inlined `cecUnit` Function Partition (`BvDecideQbe.CecInterp.InlFull`)
@@ -84,12 +81,12 @@ open LeanQbe.T.Examples.Native.CecProc
   LeanQbe.T.Examples.Kissat.Build.Inl.Clause.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Bump.inl.seg,
-  BvDecideQbe.CecInterp.InlInternal.inl.seg,
+  BvDecideQbe.CecInterp.InlLive.Internal.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Parse.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Collect.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Compact.inl.seg,
-  BvDecideQbe.CecInterp.InlReduce.inl.seg,
+  BvDecideQbe.CecInterp.InlLive.Reduce.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Minimize.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Learn.inl.seg,
@@ -109,12 +106,12 @@ open LeanQbe.T.Examples.Native.CecProc
   LeanQbe.T.Examples.Kissat.Build.Inl.Forward.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Gates.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Definition.inl.seg,
-  BvDecideQbe.CecInterp.InlEliminate.inl.seg,
+  BvDecideQbe.CecInterp.InlLive.Eliminate.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Factor.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Probe.inl.seg,
   LeanQbe.T.Examples.Kissat.Build.Inl.Walk.inl.seg,
-  BvDecideQbe.CecInterp.InlSearch.inl.seg
+  BvDecideQbe.CecInterp.InlLive.Search.inl.seg
 ]
 
 @[expose] noncomputable def inlFns : List Fn := InlSeg.allFns allSegs
@@ -510,6 +507,20 @@ private theorem depE {P : Fn → Prop} {l₁ l₂ : List Fn}
     (h₂ : ∀ x ∈ l₂, P x) (h₁ : ∀ x ∈ l₁, P x) : ∀ x ∈ l₁ ++ l₂, P x :=
   InlSeg.forall_mem_append_elim h₁ h₂
 
+private theorem depL2 {s l₁ l₂ l₃ : List Fn} (h : ∀ x ∈ s, x ∈ l₁) :
+    ∀ x ∈ s, x ∈ l₁ ++ l₂ ++ l₃ := depL (depL h)
+
+private theorem depL4 {s l₁ l₂ l₃ l₄ l₅ : List Fn} (h : ∀ x ∈ s, x ∈ l₁) :
+    ∀ x ∈ s, x ∈ l₁ ++ l₂ ++ l₃ ++ l₄ ++ l₅ := depL2 (depL2 h)
+
+private theorem depL8 {s l₁ l₂ l₃ l₄ l₅ l₆ l₇ l₈ l₉ : List Fn} (h : ∀ x ∈ s, x ∈ l₁) :
+    ∀ x ∈ s, x ∈ l₁ ++ l₂ ++ l₃ ++ l₄ ++ l₅ ++ l₆ ++ l₇ ++ l₈ ++ l₉ := depL4 (depL4 h)
+
+private theorem depL16 {s l₁ l₂ l₃ l₄ l₅ l₆ l₇ l₈ l₉ l₁₀ l₁₁ l₁₂ l₁₃ l₁₄ l₁₅ l₁₆ l₁₇ : List Fn}
+    (h : ∀ x ∈ s, x ∈ l₁) :
+    ∀ x ∈ s, x ∈ l₁ ++ l₂ ++ l₃ ++ l₄ ++ l₅ ++ l₆ ++ l₇ ++ l₈ ++ l₉ ++
+      l₁₀ ++ l₁₁ ++ l₁₂ ++ l₁₃ ++ l₁₄ ++ l₁₅ ++ l₁₆ ++ l₁₇ := depL8 (depL8 h)
+
 private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   InlSeg.forall_mem_nil,
   InlSeg.forall_mem_nil,
@@ -518,387 +529,115 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   InlSeg.forall_mem_nil,
   InlSeg.forall_mem_nil,
   depR Heap.inl.exports_sub,
-  depE (depL <| depL <| depR Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depR Arena.inl.exports_sub,
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Float64.inl.exports_sub,
+  depE (depL2 <| depR Watch.inl.exports_sub) <|
+  depL2 <| depL <| depR Arena.inl.exports_sub,
+  depL4 <| depL2 <| depL <| depR Float64.inl.exports_sub,
   depE (depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depR Float64.inl.exports_sub) <|
-  depL <| depL <| depL <| depR Heap.inl.exports_sub,
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-  Float64.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depR Limits.inl.exports_sub) <|
-  depE (depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-  Float64.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Dimacs.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub,
+  depE (depL8 <| depR Float64.inl.exports_sub) <|
+  depL2 <| depL <| depR Heap.inl.exports_sub,
+  depL8 <| depL <| depR Float64.inl.exports_sub,
+  depE (depL8 <| depR Limits.inl.exports_sub) <|
+  depE (depL2 <| depR Tiers.inl.exports_sub) <|
+  depL8 <| depL2 <| depR Float64.inl.exports_sub,
+  depE (depL8 <| depL2 <| depR Dimacs.inl.exports_sub) <|
+  depL4 <| depL2 <| depL <| depR Watch.inl.exports_sub,
+  depE (depL8 <| depL <| depR Arena.inl.exports_sub) <|
+  depL8 <| depR Watch.inl.exports_sub,
   depE (depR Collect.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Watch.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depR Float64.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depR InlInternal.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depR
-    Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Limits.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depR Float64.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
+  depE (depL8 <| depL <| depR Watch.inl.exports_sub) <|
+  depE (depL8 <| depL2 <| depR Arena.inl.exports_sub) <|
+  depL8 <| depL4 <| depL <| depR Float64.inl.exports_sub,
+  depE (depL4 <| depR InlLive.Internal.inl.exports_sub) <|
+  depE (depL8 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depR Limits.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depL2 <| depR Float64.inl.exports_sub) <|
+  depE (depL4 <| depL2 <| depR Tiers.inl.exports_sub) <|
   depL <| depR Collect.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depR Limits.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depR
-    Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
+  depE (depL8 <| depL4 <| depR Arena.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depL8 <| depL2 <| depL <| depR Watch.inl.exports_sub) <|
+  depL4 <| depL2 <| depL <| depR Tiers.inl.exports_sub,
   InlSeg.forall_mem_nil,
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depR Watch.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Tiers.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depR
-    Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depR Backtrack.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Float64.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Heap.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depR Float64.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub,
+  depL8 <| depL4 <| depL <| depR Watch.inl.exports_sub,
+  depE (depL8 <| depL2 <| depR Tiers.inl.exports_sub) <|
+  depL16 <| depR Limits.inl.exports_sub,
+  depE (depL8 <| depL2 <| depL <| depR Tiers.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depL <| depR Backtrack.inl.exports_sub) <|
+  depE (depL16 <| depL2 <| depL <| depR Float64.inl.exports_sub) <|
+  depL16 <| depL <| depR Limits.inl.exports_sub,
+  depE (depL8 <| depL4 <| depL2 <| depL <| depR Heap.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depR Tiers.inl.exports_sub) <|
+  depE (depL16 <| depL4 <| depR Float64.inl.exports_sub) <|
+  depL16 <| depL2 <| depR Limits.inl.exports_sub,
   InlSeg.forall_mem_nil,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depR PropSearch.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Float64.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depR Float64.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depR Extend.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depR Limits.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depR Collect.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Collect.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depR Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Watch.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depL16 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
+  depL16 <| depR Backtrack.inl.exports_sub,
+  depE (depL8 <| depL4 <| depL2 <| depL <| depR Tiers.inl.exports_sub) <|
+  depE (depL16 <| depL4 <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL <| depR Backtrack.inl.exports_sub) <|
+  depL8 <| depL4 <| depR PropSearch.inl.exports_sub,
+  depE (depL16 <| depL8 <| depR Float64.inl.exports_sub) <|
+  depL16 <| depR Tiers.inl.exports_sub,
+  depE (depL16 <| depL4 <| depL <| depR Watch.inl.exports_sub) <|
+  depL16 <| depL <| depR Tiers.inl.exports_sub,
+  depE (depL16 <| depL2 <| depR Tiers.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL2 <| depR Float64.inl.exports_sub) <|
+  depE (depL16 <| depL4 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL4 <| depL2 <| depR Watch.inl.exports_sub) <|
+  depL4 <| depR Extend.inl.exports_sub,
+  depE (depL16 <| depL8 <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depR Arena.inl.exports_sub) <|
+  depL8 <| depL4 <| depL2 <| depR Collect.inl.exports_sub,
+  depE (depL8 <| depL4 <| depL2 <| depL <| depR Collect.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depR Watch.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL2 <| depR Limits.inl.exports_sub) <|
   depE (depR Dense.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-  Clause.inl.exports_sub,
+  depL16 <| depL4 <| depL <| depR Clause.inl.exports_sub,
   InlSeg.forall_mem_nil,
-  depE (depL <| depL <| depR Dense.inl.exports_sub) <|
+  depE (depL2 <| depR Dense.inl.exports_sub) <|
   depE (depL <| depR Congruence.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
   depR Kitten.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Clause.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depR Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depR Limits.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Backbone.inl.exports_sub,
-  depL <| depL <| depL <| depR Kitten.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR InlInternal.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Float64.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Collect.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Clause.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Extend.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depR Dense.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depR Limits.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depR Clause.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depR Arena.inl.exports_sub) <|
+  depL16 <| depL8 <| depL4 <| depL <| depR Limits.inl.exports_sub,
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depR Limits.inl.exports_sub) <|
+  depL4 <| depL2 <| depL <| depR Backbone.inl.exports_sub,
+  depL2 <| depL <| depR Kitten.inl.exports_sub,
+  depE (depL16 <| depL8 <| depR InlLive.Internal.inl.exports_sub) <|
+  depE (depL16 <| depL16 <| depL2 <| depR Float64.inl.exports_sub) <|
+  depE (depL16 <| depL4 <| depL <| depR Collect.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL2 <| depL <| depR Clause.inl.exports_sub) <|
+  depE (depL8 <| depL4 <| depR Extend.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depR Watch.inl.exports_sub) <|
+  depE (depL4 <| depL2 <| depR Dense.inl.exports_sub) <|
+  depE (depL16 <| depL16 <| depR Limits.inl.exports_sub) <|
   depL <| depR Gates.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Limits.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Arena.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depR Float64.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Heap.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Arena.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depR Bump.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Limits.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Dense.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Backtrack.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Arena.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depR Tiers.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depR Float64.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depR Collect.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depR Forward.inl.exports_sub,
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depR Extend.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depR Parse.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depR Restart.inl.exports_sub) <|
-  depE (
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-      depL <|
-    depL <| depL <| depL <| depL <| depL <| depR InlInternal.inl.exports_sub) <|
-  depE (depL <| depL <| depR Reorder.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depR InlEliminate.inl.exports_sub) <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-  depL <| depL <| depR Collect.inl.exports_sub,
+  depE (depL16 <| depL16 <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depL <| depR Watch.inl.exports_sub) <|
+  depL16 <| depL16 <| depR Arena.inl.exports_sub,
+  depE (depL16 <| depL16 <| depL4 <| depR Float64.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depL <| depR Heap.inl.exports_sub) <|
+  depE (depL16 <| depL16 <| depL <| depR Arena.inl.exports_sub) <|
+  depL16 <| depL8 <| depL2 <| depL <| depR Bump.inl.exports_sub,
+  depE (depL16 <| depL16 <| depL2 <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depL8 <| depL <| depR Dense.inl.exports_sub) <|
+  depL16 <| depL8 <| depL4 <| depL <| depR Tiers.inl.exports_sub,
+  depE (depL16 <| depL16 <| depR Backtrack.inl.exports_sub) <|
+  depE (depL16 <| depL16 <| depL2 <| depL <| depR Arena.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL2 <| depR Tiers.inl.exports_sub) <|
+  depE (depL16 <| depL16 <| depL4 <| depL2 <| depR Float64.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL <| depR Collect.inl.exports_sub) <|
+  depL4 <| depL2 <| depR Forward.inl.exports_sub,
+  depE (depL16 <| depL <| depR Extend.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL2 <| depL <| depR Parse.inl.exports_sub) <|
+  depE (depL16 <| depL2 <| depR Restart.inl.exports_sub) <|
+  depE (depL16 <| depL8 <| depL4 <| depL <| depR InlLive.Internal.inl.exports_sub) <|
+  depE (depL2 <| depR Reorder.inl.exports_sub) <|
+  depE (depL4 <| depR InlLive.Eliminate.inl.exports_sub) <|
+  depL16 <| depL8 <| depL2 <| depR Collect.inl.exports_sub,
   trivial⟩
 
 private theorem deps_ok : InlSeg.DepsOkFrom fullPlan [] [] allSegs := by
@@ -927,14 +666,14 @@ theorem inlFns_eq :
 
 @[expose] noncomputable def slice02 : List Fn :=
   LeanQbe.T.Examples.Kissat.Build.Inl.Bump.inl.seg.fns
-    ++ BvDecideQbe.CecInterp.InlInternal.inl.seg.fns
+    ++ BvDecideQbe.CecInterp.InlLive.Internal.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Parse.inl.seg.fns
 
 @[expose] noncomputable def slice03 : List Fn :=
   LeanQbe.T.Examples.Kissat.Build.Inl.Collect.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Compact.inl.seg.fns
-    ++ BvDecideQbe.CecInterp.InlReduce.inl.seg.fns
+    ++ BvDecideQbe.CecInterp.InlLive.Reduce.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.inl.seg.fns
 
 @[expose] noncomputable def slice04 : List Fn :=
@@ -964,14 +703,14 @@ theorem inlFns_eq :
   LeanQbe.T.Examples.Kissat.Build.Inl.Forward.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Gates.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Definition.inl.seg.fns
-    ++ BvDecideQbe.CecInterp.InlEliminate.inl.seg.fns
+    ++ BvDecideQbe.CecInterp.InlLive.Eliminate.inl.seg.fns
 
 @[expose] noncomputable def slice09 : List Fn :=
   LeanQbe.T.Examples.Kissat.Build.Inl.Factor.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Probe.inl.seg.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Walk.inl.seg.fns
-    ++ BvDecideQbe.CecInterp.InlSearch.inl.seg.fns
+    ++ BvDecideQbe.CecInterp.InlLive.Search.inl.seg.fns
 
 @[expose] def slice10 : List Fn :=
   LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.take 32

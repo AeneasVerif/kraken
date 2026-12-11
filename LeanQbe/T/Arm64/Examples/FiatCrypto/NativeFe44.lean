@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Native
 public import LeanQbe.T.Native.ExecConfig
+import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
@@ -41,6 +43,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe44
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.Poly1305
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
@@ -118,32 +121,9 @@ private noncomputable def fe44RealRaw : Realization arm64ByteSem fe44Unit :=
 
 /-! ## 3. Public Arch-Free Realization, `FEAT_DIT` Witnesses, & Assembly Emitter -/
 
-/-- Verified AArch64 `CodeImage` for `fe44Unit` (exports raw `fe44_*` and `fe44_*_limbs`). -/
-public def fe44CodeImage : CodeImage := fe44Img.image
-
-public theorem fe44Real_lift :
-    ∀ {fn abi dom post},
-      fn ∈ (["fe44_mul_limbs", "fe44_sqr_limbs", "fe44_add_limbs", "fe44_sub_limbs",
-        "fe44_carry_limbs"] : List Sym) →
-      QbeCallSpec fe44Unit fn abi dom post →
-      fe44CodeImage.Spec arm64ByteSem dom fn abi post := by
-  unfold fe44CodeImage
-  exact fe44RealRaw.lift
-
-/-- Closed host-free AArch64 `byteSem` realization of `fe44Unit` (`<= std3`). -/
-@[native_realization] public def fe44Real : Realization arm64ByteSem fe44Unit :=
-  Realization.mk fe44CodeImage
-    ["fe44_mul_limbs", "fe44_sqr_limbs", "fe44_add_limbs", "fe44_sub_limbs", "fe44_carry_limbs"]
-    fe44Real_lift
-
-public theorem fe44Real_exports :
-    fe44Real.exports =
-      ["fe44_mul_limbs", "fe44_sqr_limbs", "fe44_add_limbs", "fe44_sub_limbs",
-        "fe44_carry_limbs"] := by
-  unfold fe44Real; rfl
-
-public theorem fe44Real_image : fe44Real.image = fe44CodeImage := by
-  unfold fe44Real; rfl
+fiat_realization_defs! fe44CodeImage fe44Real_lift fe44Real fe44Real_exports fe44Real_image
+  arm64ByteSem fe44Unit fe44Img.image fe44RealRaw
+  ["fe44_mul_limbs", "fe44_sqr_limbs", "fe44_add_limbs", "fe44_sub_limbs", "fe44_carry_limbs"]
 
 /-- Opaque AArch64 `abiClean` boolean witness for `fe44Cert.code`. -/
 public noncomputable def fe44Arm64AbiClean : Bool := abiClean fe44Cert.code
@@ -160,74 +140,37 @@ public theorem fe44_arm64_doit_syntactic : fe44Arm64DoitSafe = true := fe44_arm6
 public theorem fe44_arm64_core_branchless : fe44Arm64CoreBranchless = true :=
   fe44_arm64_core_branchless_raw
 
-public theorem fe44_mul_arm64_spec :
-    fe44CodeImage.Spec arm64ByteSem fe44Dom "fe44_mul_limbs" fe44Abi fe44MulPost :=
-  fe44Real_lift (by decide) fe44Mul_callSpec
+fiat_proc_spec! fe44_mul_arm64_spec fe44CodeImage arm64ByteSem fe44Dom "fe44_mul_limbs"
+  fe44Abi fe44MulPost fe44Real_lift fe44Mul_callSpec
+fiat_proc_spec! fe44_sqr_arm64_spec fe44CodeImage arm64ByteSem fe44UnaryDom "fe44_sqr_limbs"
+  fe44UnaryAbi fe44SqrPost fe44Real_lift fe44Sqr_callSpec
+fiat_proc_spec! fe44_add_arm64_spec fe44CodeImage arm64ByteSem fe44Dom "fe44_add_limbs"
+  fe44Abi fe44AddPost fe44Real_lift fe44Add_callSpec
+fiat_proc_spec! fe44_sub_arm64_spec fe44CodeImage arm64ByteSem fe44Dom "fe44_sub_limbs"
+  fe44Abi fe44SubPost fe44Real_lift fe44Sub_callSpec
+fiat_proc_spec! fe44_carry_arm64_spec fe44CodeImage arm64ByteSem fe44UnaryDom "fe44_carry_limbs"
+  fe44UnaryAbi fe44CarryPost fe44Real_lift fe44Carry_callSpec
 
-public theorem fe44_sqr_arm64_spec :
-    fe44CodeImage.Spec arm64ByteSem fe44UnaryDom "fe44_sqr_limbs" fe44UnaryAbi fe44SqrPost :=
-  fe44Real_lift (by decide) fe44Sqr_callSpec
+fiat_proc_consistent_bin! fe44_mul_arm64_consistent fe44Unit "fe44_mul_limbs" fe44Abi fe44Dom
+  fe44Real fe44Real_exports fe44MulProc fe44Dom_sized24
+fiat_proc_consistent_unary! fe44_sqr_arm64_consistent fe44Unit "fe44_sqr_limbs"
+  fe44UnaryAbi fe44UnaryDom fe44Real fe44Real_exports fe44SqrProc fe44UnaryDom_sized24
 
-public theorem fe44_add_arm64_spec :
-    fe44CodeImage.Spec arm64ByteSem fe44Dom "fe44_add_limbs" fe44Abi fe44AddPost :=
-  fe44Real_lift (by decide) fe44Add_callSpec
-
-public theorem fe44_sub_arm64_spec :
-    fe44CodeImage.Spec arm64ByteSem fe44Dom "fe44_sub_limbs" fe44Abi fe44SubPost :=
-  fe44Real_lift (by decide) fe44Sub_callSpec
-
-public theorem fe44_carry_arm64_spec :
-    fe44CodeImage.Spec arm64ByteSem fe44UnaryDom "fe44_carry_limbs" fe44UnaryAbi fe44CarryPost :=
-  fe44Real_lift (by decide) fe44Carry_callSpec
-
-public theorem fe44_mul_arm64_consistent (a b : Nat) :
-    ¬ QbeCallSpec fe44Unit "fe44_mul_limbs" fe44Abi fe44Dom (fun _ _ => False) :=
-  fe44Real.consistent (P := fe44MulProc) (by rw [fe44Real_exports]; decide) (fe44Dom_sized24 a b)
-
-public theorem fe44_sqr_arm64_consistent (a : Nat) :
-    ¬ QbeCallSpec fe44Unit "fe44_sqr_limbs" fe44UnaryAbi fe44UnaryDom (fun _ _ => False) :=
-  fe44Real.consistent (P := fe44SqrProc) (by rw [fe44Real_exports]; decide)
-    (fe44UnaryDom_sized24 a)
-
-public theorem fe44_mul_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 24 a, SizedBytes.ofNat 24 b]
-    ∃ obs, fe44CodeImage.Returns arm64ByteSem "fe44_mul_limbs" fe44Abi ins obs ∧
-      fe44MulProc.Returns ins obs ∧ fe44MulPost ins obs := by
-  have h := fe44Real.exists_returns (P := fe44MulProc) (by rw [fe44Real_exports]; decide)
-    (fe44Dom_sized24 a b)
-  rwa [fe44Real_image] at h
-
-public theorem fe44_sqr_arm64_exists_returns (a : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 24 a]
-    ∃ obs, fe44CodeImage.Returns arm64ByteSem "fe44_sqr_limbs" fe44UnaryAbi ins obs ∧
-      fe44SqrProc.Returns ins obs ∧ fe44SqrPost ins obs := by
-  have h := fe44Real.exists_returns (P := fe44SqrProc) (by rw [fe44Real_exports]; decide)
-    (fe44UnaryDom_sized24 a)
-  rwa [fe44Real_image] at h
-
-public theorem fe44_add_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 24 a, SizedBytes.ofNat 24 b]
-    ∃ obs, fe44CodeImage.Returns arm64ByteSem "fe44_add_limbs" fe44Abi ins obs ∧
-      fe44AddProc.Returns ins obs ∧ fe44AddPost ins obs := by
-  have h := fe44Real.exists_returns (P := fe44AddProc) (by rw [fe44Real_exports]; decide)
-    (fe44Dom_sized24 a b)
-  rwa [fe44Real_image] at h
-
-public theorem fe44_sub_arm64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 24 a, SizedBytes.ofNat 24 b]
-    ∃ obs, fe44CodeImage.Returns arm64ByteSem "fe44_sub_limbs" fe44Abi ins obs ∧
-      fe44SubProc.Returns ins obs ∧ fe44SubPost ins obs := by
-  have h := fe44Real.exists_returns (P := fe44SubProc) (by rw [fe44Real_exports]; decide)
-    (fe44Dom_sized24 a b)
-  rwa [fe44Real_image] at h
-
-public theorem fe44_carry_arm64_exists_returns (a : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 24 a]
-    ∃ obs, fe44CodeImage.Returns arm64ByteSem "fe44_carry_limbs" fe44UnaryAbi ins obs ∧
-      fe44CarryProc.Returns ins obs ∧ fe44CarryPost ins obs := by
-  have h := fe44Real.exists_returns (P := fe44CarryProc) (by rw [fe44Real_exports]; decide)
-    (fe44UnaryDom_sized24 a)
-  rwa [fe44Real_image] at h
+fiat_proc_exists_bin! fe44_mul_arm64_exists_returns 24 fe44CodeImage arm64ByteSem
+  "fe44_mul_limbs" fe44Abi fe44MulProc fe44MulPost fe44Real fe44Real_exports fe44Real_image
+  fe44Dom_sized24
+fiat_proc_exists_unary! fe44_sqr_arm64_exists_returns 24 fe44CodeImage arm64ByteSem
+  "fe44_sqr_limbs" fe44UnaryAbi fe44SqrProc fe44SqrPost fe44Real fe44Real_exports fe44Real_image
+  fe44UnaryDom_sized24
+fiat_proc_exists_bin! fe44_add_arm64_exists_returns 24 fe44CodeImage arm64ByteSem
+  "fe44_add_limbs" fe44Abi fe44AddProc fe44AddPost fe44Real fe44Real_exports fe44Real_image
+  fe44Dom_sized24
+fiat_proc_exists_bin! fe44_sub_arm64_exists_returns 24 fe44CodeImage arm64ByteSem
+  "fe44_sub_limbs" fe44Abi fe44SubProc fe44SubPost fe44Real fe44Real_exports fe44Real_image
+  fe44Dom_sized24
+fiat_proc_exists_unary! fe44_carry_arm64_exists_returns 24 fe44CodeImage arm64ByteSem
+  "fe44_carry_limbs" fe44UnaryAbi fe44CarryProc fe44CarryPost fe44Real fe44Real_exports
+  fe44Real_image fe44UnaryDom_sized24
 
 /-- Computable AAPCS64 assembly emitter for `fe44Module` using live hints. -/
 public def emitArm64Fe44Asm : Except String String := do

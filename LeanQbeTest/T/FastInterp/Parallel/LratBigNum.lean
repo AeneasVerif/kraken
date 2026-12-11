@@ -6,7 +6,6 @@ module
 
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -15,7 +14,6 @@ import LeanQbe.T.Notation
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
@@ -48,27 +46,23 @@ private def toBA (xs : List UInt8) : ByteArray :=
 
 private def fullOptPipeline (plan? : Option InlPlan) (M : Module) : Except CompileError Prog := do
   let M' := match plan? with | some pl => fiPrepass pl M | none => fiPrepassNoInl M
-  let P0 ← FastInterp.compile M'
-  pure (FastInterp.fuse (FastInterp.slotAlloc P0))
+  FastInterp.compile M'
 
 private def fullOptPipelinePar (plan? : Option InlPlan) (M : Module)
     (workers threshold : Nat) : Except CompileError Prog := do
   let M' := match plan? with
     | some pl => fiPrepassPar pl M workers threshold
     | none => fiPrepassNoInlPar M workers threshold
-  let P0 ← compilePar M' workers threshold
-  pure (fusePar (slotAllocPar P0 workers threshold) workers threshold)
+  compilePar M' workers threshold
 
 private theorem fullOptPipelinePar_eq (plan? : Option InlPlan) (M : Module)
     (workers threshold : Nat) :
     fullOptPipelinePar plan? M workers threshold = fullOptPipeline plan? M := by
   cases plan? with
   | none =>
-    simp [fullOptPipelinePar, fullOptPipeline, fiPrepassNoInlPar_eq, compilePar_eq,
-      slotAllocPar_eq, fusePar_eq]
+    simp [fullOptPipelinePar, fullOptPipeline, fiPrepassNoInlPar_eq, compilePar_eq]
   | some pl =>
-    simp [fullOptPipelinePar, fullOptPipeline, fiPrepassPar_eq, compilePar_eq,
-      slotAllocPar_eq, fusePar_eq]
+    simp [fullOptPipelinePar, fullOptPipeline, fiPrepassPar_eq, compilePar_eq]
 
 private def checkSameCompiled (plan? : Option InlPlan) (M : Module)
     (workers threshold : Nat) : Bool :=
@@ -105,16 +99,12 @@ private theorem lratBytes_spec6At :
   match hC : compilePar Mpar 4 1 with
   | .error _ => false
   | .ok P0 =>
-    let P1 := slotAllocPar P0 4 1
-    let P2 := fusePar P1 4 1
     have hM' : Mpar = fiPrepassNoInl lratBytesModule := fiPrepassNoInlPar_eq lratBytesModule 4 1
     have hCSeq : FastInterp.compile Mpar = .ok P0 :=
       (compilePar_eq Mpar 4 1).symm.trans hC
-    let V0 := Verified6.ofPrepassNoInlEq (M' := Mpar) hM'
+    let V2 := Verified6.ofPrepassNoInlEq (M' := Mpar) hM'
       lratBytesExactEnv_moduleOk lratBytesModule_externs
       lratCheckBytes_mem_module lratBytes_spec6At hCSeq
-    let V1 := V0.slotAllocWith P1 (slotAllocPar_eq V0.P 4 1)
-    let V2 := V1.fuseWith P2 (fusePar_eq V1.P 4 1)
     let cnf := toBA nvDimacsBytes
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
@@ -139,15 +129,11 @@ private theorem lratBytes_spec6At :
 
 #assert_std3 LeanQbe.T.FastInterp.defaultParThreshold
 #assert_std3 LeanQbe.T.FastInterp.defaultParWorkers
-#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInlPar
-#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInlPar_eq
-#assert_std3 LeanQbe.T.FastInterp.fiPrepassPar
-#assert_std3 LeanQbe.T.FastInterp.fiPrepassPar_eq
-#assert_std3 LeanQbe.T.FastInterp.compilePar
-#assert_std3 LeanQbe.T.FastInterp.compilePar_eq
-#assert_std3 LeanQbe.T.FastInterp.slotAllocPar
-#assert_std3 LeanQbe.T.FastInterp.slotAllocPar_eq
-
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
-  ``LeanQbe.T.FastInterp.fusePar, ``LeanQbe.T.FastInterp.fusePar_eq]
+  ``LeanQbe.T.FastInterp.fiPrepassNoInlPar,
+  ``LeanQbe.T.FastInterp.fiPrepassNoInlPar_eq,
+  ``LeanQbe.T.FastInterp.fiPrepassPar,
+  ``LeanQbe.T.FastInterp.fiPrepassPar_eq,
+  ``LeanQbe.T.FastInterp.compilePar,
+  ``LeanQbe.T.FastInterp.compilePar_eq]
 end LeanQbeTest.T.FastInterp.Parallel.LratBigNum

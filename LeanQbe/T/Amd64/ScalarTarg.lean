@@ -291,6 +291,10 @@ theorem x64Scalar_frameSpec :
     let ⟨_, hft⟩ := x64FrameSpec.spec.preCallVzero_spec hvz
     ⟨[], fun hc hk => hft hc fun s' hq hfr =>
       hk s' ⟨fun vr => vr.elim, hq.2⟩ ⟨hfr.1, fun v _ => v.elim, hfr.2.2⟩⟩
+  epilogueVzero_spec hvz :=
+    let ⟨_, hft⟩ := x64FrameSpec.spec.epilogueVzero_spec hvz
+    ⟨[], fun hc hk => hft hc fun s' hq hfr =>
+      hk s' ⟨fun vr => vr.elim, hq.2⟩ ⟨hfr.1, fun v _ => v.elim, hfr.2.2⟩⟩
   roAddr_spec hfn hns hnsp :=
     fallsTo_scalar_of_x64 (x64FrameSpec.spec.roAddr_spec hfn hns hnsp)
   spOff_spec hfn hrd hsp := fallsTo_scalar_of_x64 (x64FrameSpec.spec.spOff_spec hfn hrd hsp)
@@ -346,7 +350,8 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
   callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
-  preCallVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
+  preCallVzero _ hvz _ := by cases hvz
+  epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
   exitJmp := x64ExitJmp_noLab

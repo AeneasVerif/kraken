@@ -9,7 +9,6 @@ import LeanQbe.T.FastInterp.Realization
 import LeanQbe.T.FastInterp.RB64.E2ELemmas
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.ParallelCompile
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.BenchProfile
 import LeanQbe.T.Examples.FastInterp.BenchCollatz
 import LeanQbe.T.Inline
@@ -529,27 +528,6 @@ private def ufFiOpt_verified6Mod (plan : InlPlan) {M' : Module}
     (f : α → β) (x : α) (k : (y : β) → y = f x → IO γ) : IO γ :=
   k (f x) rfl
 
-private def runSlotAllocMode (doParallel : Bool) (P : Prog) : Prog :=
-  if doParallel then slotAllocPar P else FastInterp.slotAlloc P
-
-private theorem runSlotAllocMode_eq (doParallel : Bool) (P : Prog) :
-    runSlotAllocMode doParallel P = FastInterp.slotAlloc P := by
-  cases doParallel <;> simp [runSlotAllocMode, slotAllocPar_eq]
-
-private def runFuseMode (doParallel : Bool) (P : Prog) : Prog :=
-  if doParallel then fusePar P else FastInterp.fuse P
-
-private theorem runFuseMode_eq (doParallel : Bool) (P : Prog) :
-    runFuseMode doParallel P = FastInterp.fuse P := by
-  cases doParallel <;> simp [runFuseMode, fusePar_eq]
-
-private def runCompileMode (doParallel : Bool) (M : Module) : Except CompileError Prog :=
-  if doParallel then compilePar M else FastInterp.compile M
-
-private theorem runCompileMode_eq (doParallel : Bool) (M : Module) :
-    runCompileMode doParallel M = FastInterp.compile M := by
-  cases doParallel <;> simp [runCompileMode, compilePar_eq]
-
 private def runCompileModeRB64 (doParallel : Bool) (M : Module) :
     Except CompileError RB64.Prog :=
   if doParallel then QbeToRB64.compileModulePar M defaultParWorkers defaultParThreshold
@@ -577,53 +555,6 @@ private theorem runOptModeRB64_eq (doParallel : Bool) (R : RB64.Prog) :
     runOptModeRB64 doParallel R = RB64.optProg R true RB64.fiKernelProt := by
   cases doParallel <;> simp [runOptModeRB64, RB64.optProgPar_eq]
 
-/-- Optionally run `FastInterp.slotAlloc` on `P` inside `IO` with wall-clock timing, returning
-the precomputed register-allocated `Prog` and equality witness for `Verified6.slotAllocWith`. -/
-private def timedSlotAllocProg (doSlotAlloc doParallel : Bool) (P : Prog) :
-    IO (Nat × Option { P' : Prog // P' = FastInterp.slotAlloc P }) := do
-  if !doSlotAlloc then
-    pure (0, none)
-  else
-    let t0 ← IO.monoNanosNow
-    let ⟨Ps, hPs⟩ ← ioApplyBarrierEq (runSlotAllocMode doParallel) P
-    let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Ps, hPs.trans (runSlotAllocMode_eq doParallel P)⟩)
-
-private def applySlotAllocOpt (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.slotAlloc V0.P }) : Verified6 :=
-  match opt with
-  | some ⟨Ps, hPs⟩ => V0.slotAllocWith Ps hPs
-  | none => V0
-
-private theorem applySlotAllocOpt_pre (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.slotAlloc V0.P }) :
-    (applySlotAllocOpt V0 opt).Pre = V0.Pre := by
-  cases opt <;> rfl
-
-/-- Optionally run `FastInterp.fuse` on `P` inside `IO` with wall-clock timing, returning the
-precomputed fused `Prog` and propositional witness `P' = FastInterp.fuse P` for `Verified6.fuseWith`
-(avoiding double fusion and staying in `Type 0`). -/
-private def timedFuseProg (doFuse doParallel : Bool) (P : Prog) :
-    IO (Nat × Option { P' : Prog // P' = FastInterp.fuse P }) := do
-  if !doFuse then
-    pure (0, none)
-  else
-    let t0 ← IO.monoNanosNow
-    let ⟨Pf, hPf⟩ ← ioApplyBarrierEq (runFuseMode doParallel) P
-    let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Pf, hPf.trans (runFuseMode_eq doParallel P)⟩)
-
-private def applyFuseOpt (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) : Verified6 :=
-  match opt with
-  | some ⟨Pf, hPf⟩ => V0.fuseWith Pf hPf
-  | none => V0
-
-private theorem applyFuseOpt_pre (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) :
-    (applyFuseOpt V0 opt).Pre = V0.Pre := by
-  cases opt <;> rfl
-
 /-- Optionally pack `P` into an 8-byte `ByteArray` `PackedProg` and validate via `checkPacked`
 once outside timing loops. -/
 private def timedPackProg (doPack64 : Bool) (P : Prog) :
@@ -639,43 +570,12 @@ private def timedPackProg (doPack64 : Bool) (P : Prog) :
     | true => pure (.ok (t1 - t0, some ⟨pp, h⟩))
     | false => pure (.error "checkPacked validation failed")
 
-/-- Run `slotAlloc` (right BEFORE `fuse`, matching `FastInterpSlotAllocTest`) and `fuse` inside
-timed `IO` barriers, passing `(slotNs, saIns, fuseNs, packNs, V, packOpt, hPreEq)` CPS. -/
-private def prepareVerified6 {α : Type} (doSlotAlloc doFuse doParallel doPack64 : Bool)
-    (V0 : Verified6) (onErr : String → IO α)
-    (k : Nat → Nat → Nat → Nat → (V : Verified6) →
-      Option { pp : PackedProg // checkPacked V.P pp = true } → V.Pre = V0.Pre → IO α) :
-    IO α := do
-  let (slotNs, saOpt) ← timedSlotAllocProg doSlotAlloc doParallel V0.P
-  let V1 := applySlotAllocOpt V0 saOpt
-  let (fuseNs, fuseOpt) ← timedFuseProg doFuse doParallel V1.P
-  let V := applyFuseOpt V1 fuseOpt
-  match ← timedPackProg doPack64 V.P with
-  | .error e => onErr e
-  | .ok (packNs, packOpt) =>
-    have hPre : V.Pre = V0.Pre :=
-      (applyFuseOpt_pre V1 fuseOpt).trans (applySlotAllocOpt_pre V0 saOpt)
-    k slotNs V1.P.code.size fuseNs packNs V packOpt hPre
-
 /-- Measured nanosecond timings for one or more verified `FastInterp` runs. -/
 private structure RunStats where
   rc : UInt64
   initMemNs : Nat
   runSafeNs : Nat
   deriving Inhabited
-
-/-- Compile `M` through legacy `FastInterp.compile[Par]` at runtime with wall-clock timing. -/
-private def timedCompileLegacy (doParallel : Bool) (M : Module) :
-    IO (Except String (Nat × { P : Prog // VerifiedModProp M P })) := do
-  let t0 ← IO.monoNanosNow
-  let ⟨res, hres⟩ ← ioBarrierEq (runCompileMode doParallel M)
-  let t1 ← IO.monoNanosNow
-  match h : res with
-  | .error e => pure (.error (reprStr e))
-  | .ok P =>
-    have hc : FastInterp.compile M = .ok P :=
-      (runCompileMode_eq doParallel M).symm.trans (hres.symm.trans h)
-    pure (.ok (t1 - t0, ⟨P, VerifiedModProp.ofCompile hc⟩))
 
 /-- Compile and natively optimize `M` through the full verified `RB64S` pipeline
 (`QbeToRB64.compileModule[Par] ≫ RB64.slotAlloc[Par] ≫ RB64.optProg[Par] ≫ Prog.toFI`)
@@ -723,9 +623,9 @@ private def timedCompileRB64Stages (doSlotAlloc doFuse doParallel : Bool) (M : M
     pure (.ok (t1 - t0, slotNs, optNs, rawIns, saIns,
       ⟨pSub.1, pSub.2.symm ▸ VerifiedModProp.ofRB64Prog hc doSlotAlloc doFuse true⟩))
 
-/-- Prepare `M` through either the native `RB64S` pipeline (`.rb64`) or the legacy FI pipeline
-(`.legacy`), running `packProg` + `checkPacked` and passing all per-stage timings CPS. -/
-private def prepareFromMod {α : Type} (frontend : FiFrontend)
+/-- Prepare `M` through the native `RB64S` pipeline, running `packProg` + `checkPacked` and
+passing all per-stage timings CPS. -/
+private def prepareFromMod {α : Type} (_frontend : FiFrontend)
     (doSlotAlloc doFuse doParallel doPack64 : Bool)
     (M : Module)
     (mkV : ∀ {P : Prog}, VerifiedModProp M P → Verified6)
@@ -734,25 +634,14 @@ private def prepareFromMod {α : Type} (frontend : FiFrontend)
     (k : Nat → Nat → Nat → Nat → Nat → Nat → (V : Verified6) →
       Option { pp : PackedProg // checkPacked V.P pp = true } →
       (∀ a b c, V.Pre a b c) → IO α) : IO α := do
-  match frontend with
-  | .legacy =>
-    match ← timedCompileLegacy doParallel M with
-    | .error e => onErr s!"{errPrefix}: {e}"
-    | .ok (rawCompNs, ⟨_, hm⟩) =>
-      let V0 := mkV hm
-      prepareVerified6 doSlotAlloc doFuse doParallel doPack64 V0 onErr
-        fun slotNs saIns fuseNs packNs V packOpt hPreEq =>
-          k rawCompNs slotNs fuseNs packNs V0.P.code.size saIns V packOpt
-            (fun a b c => hPreEq ▸ hPreMk hm a b c)
-  | .rb64 =>
-    match ← timedCompileRB64Stages doSlotAlloc doFuse doParallel M with
-    | .error e => onErr s!"{errPrefix}: {e}"
-    | .ok (rawCompNs, slotNs, fuseNs, rawIns, saIns, ⟨_, hm⟩) =>
-      let V := mkV hm
-      match ← timedPackProg doPack64 V.P with
-      | .error e => onErr e
-      | .ok (packNs, packOpt) =>
-        k rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt (hPreMk hm)
+  match ← timedCompileRB64Stages doSlotAlloc doFuse doParallel M with
+  | .error e => onErr s!"{errPrefix}: {e}"
+  | .ok (rawCompNs, slotNs, fuseNs, rawIns, saIns, ⟨_, hm⟩) =>
+    let V := mkV hm
+    match ← timedPackProg doPack64 V.P with
+    | .error e => onErr e
+    | .ok (packNs, packOpt) =>
+      k rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt (hPreMk hm)
 
 private def lratBytes_verified6Mod {P : Prog} (hm : VerifiedModProp lratBytesModule P) :
     Verified6 :=
@@ -1978,7 +1867,7 @@ private def runProfileCmd (frontend : FiFrontend)
     return 2
 
 private def usageText : String :=
-  "usage: fastinterp_bench [--fi-frontend rb64|legacy] [--no-prepass | --prepass] " ++
+  "usage: fastinterp_bench [--fi-frontend rb64] [--no-prepass | --prepass] " ++
   "[--inl-tuned | --inl-def40 | --inl-b5 | --inl-none]\n" ++
   "       [--no-slot-alloc | --slot-alloc] [--no-fuse | --fuse] " ++
   "[--parallel | --serial] [--no-pack64 | --pack64] [--reps <R>] <subcommand>\n" ++
@@ -2007,7 +1896,6 @@ private structure ModeFlags where
 private def extractModeFlags : List String → ModeFlags → List String → ModeFlags × List String
   | [], m, acc => (m, acc.reverse)
   | "--fi-frontend" :: "rb64" :: r, m, a => extractModeFlags r { m with frontend := .rb64 } a
-  | "--fi-frontend" :: "legacy" :: r, m, a => extractModeFlags r { m with frontend := .legacy } a
   | "--rb64" :: r, m, a => extractModeFlags r { m with frontend := .rb64 } a
   | "--no-prepass" :: r, m, a => extractModeFlags r { m with doPrepass := false } a
   | "--prepass" :: r, m, a => extractModeFlags r { m with doPrepass := true } a

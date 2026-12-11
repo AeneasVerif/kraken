@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Probe
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS74
@@ -42,7 +43,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_kissat_probe_delta_ticks : armIsa.Hints := _decH #[
   "B20000100001203020204022001200101145010001020013166646XW00G080eW00zd/F00001000"]
 @[expose] def ext_kissat_probe_delta_ticks : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Probe.ext_kissat_probe_delta_ticks
 
 @[expose] def hint_kissat_probe : armIsa.Hints :=
   let h := _decH #[
@@ -86,44 +87,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWYWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWXWXWWWWWW005B0894ABCDEF200"]
   { h with crossData := CrossOracleS74.cd_arm_kissat_probe }
 @[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
-  [(("kissat_flush_trail", [i64], [i64]), 944),
-   (("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_congruence", [i64, i64], [i64]), 1056),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 960),
-   (("kissat_substitute", [i64], [i64]), 1184),
-   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1040),
-   (("kissat_vivify", [i64], [i64]), 1088),
-   (("kissat_sweep", [i64, i64, i64], [i64]), 944),
-   (("kissat_transitive_reduction", [i64, i64], [i64]), 1024),
-   (("kissat_factor", [i64, i64], [i64]), 720),
-   (("kissat_classify", [i64], []), 0),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_to_u64", [i64], [i64]), 0),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 112)]
+  Oracle.Probe.sigs_kissat_probe.zip
+    [944, 16, 0, 1040, 32, 1056, 960, 1184, 1040, 1088, 944, 1024, 720, 0, 128, 80, 0, 112]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_probe_delta_ticks, hint_kissat_probe]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_flush_trail", [i64], [i64]), 944),
-   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_congruence", [i64, i64], [i64]), 1056),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 960),
-   (("kissat_substitute", [i64], [i64]), 1184),
-   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1040),
-   (("kissat_vivify", [i64], [i64]), 1088),
-   (("kissat_sweep", [i64, i64, i64], [i64]), 944),
-   (("kissat_transitive_reduction", [i64, i64], [i64]), 1024),
-   (("kissat_factor", [i64, i64], [i64]), 720),
-   (("kissat_classify", [i64], []), 0),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_to_u64", [i64], [i64]), 0),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 112)]
+  Oracle.Probe.sigs.zip
+    [0, 944, 1040, 32, 1056, 960, 1184, 1040, 1088, 944, 1024, 720, 0, 128, 80, 0, 112]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Probe

@@ -967,14 +967,14 @@ public theorem lz4Fi_packed_sound {α : Type} {P : Prog}
     (hc : FastInterp.compile lz4FiMod = .ok P)
     (bs1 bs2 : ByteArray) (n : Nat) (hfit : bs1.size + bs2.size + n < USize.size)
     (k : UInt64 → ByteArray → α) :
-    let V := (lz4Fi_verified6 hc).fuse
+    let V := lz4Fi_verified6 hc
     let pp := V.pack64
     ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
       runFastInterpPackedWith V pp bs1 bs2 n trivial hfit k = k rc mem' ∧
       mem'.size = bs1.size + bs2.size + n ∧
       MemRefines mem' m' ∧
       lz4FiPost bs1.data.toList bs2.data.toList n rc.toBitVec m' :=
-  runFastInterpPackedWith_sound (lz4Fi_verified6 hc).fuse (lz4Fi_verified6 hc).fuse.pack64
+  runFastInterpPackedWith_sound (lz4Fi_verified6 hc) (lz4Fi_verified6 hc).pack64
     bs1 bs2 n trivial hfit k
 
 end LeanQbe.T.Examples.WasmShowcase

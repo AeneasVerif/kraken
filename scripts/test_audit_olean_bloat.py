@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import os
 import struct
@@ -18,6 +20,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import _audit_olean_regression as aor  # noqa: E402
 import _common  # noqa: E402
 import audit_olean_bloat as aob  # noqa: E402
 
@@ -1740,20 +1743,476 @@ theorem t1 : True := by
                     aob._module_existed_at_git_ref(repo, "HEAD", "A")
 
     def test_all_subprocess_calls_specify_timeout(self) -> None:
-        src = Path(aob.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        missing: list[int] = []
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "subprocess"
-                and node.func.attr in ("run", "check_output", "check_call", "call")
+        missing: list[str] = []
+        for path in (Path(aob.__file__), Path(aor.__file__)):
+            src = path.read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "subprocess"
+                    and node.func.attr in ("run", "check_output", "check_call", "call")
+                ):
+                    if not any(kw.arg == "timeout" for kw in node.keywords):
+                        missing.append(f"{path.name}:{node.lineno}")
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: {missing}")
+
+    def test_priv_regression_guard_ratchet_and_unbaselined_existing(self) -> None:
+        def write_mod_artifacts(d: Path, mod: str, pub_sz: int, priv_sz: int, mtime: int) -> None:
+            for ext, sz in ((".olean", pub_sz), (".olean.private", priv_sz)):
+                p = d / f"{mod}{ext}"
+                p.write_bytes(b"LEAN" + b"X" * sz)
+                os.utime(p, (mtime, mtime))
+
+        def run_aob(repo: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"), "--root", str(repo), *extra],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_dir = Path(tmp)
+            repo = base_dir / "repo"
+            warm_dir = base_dir / "warm" / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            warm_dir.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 5_000
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{t0} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            (repo / "BaseMod.lean").write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
+            (repo / "UserMod.lean").write_text(
+                "module\npublic import BaseMod\ntheorem u : True := trivial\n", encoding="utf-8"
+            )
+            (repo / "UnbaselinedMod.lean").write_text("module\ndef ub : Nat := 0\n", encoding="utf-8")
+            (repo / "Unrelated.lean").write_text("module\ntheorem un : True := trivial\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "BaseMod.lean", "UserMod.lean", "UnbaselinedMod.lean", "Unrelated.lean"],
+                cwd=repo,
+                check=True,
+                timeout=30,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True, timeout=30)
+
+            for nm, p_sz in (("BaseMod", 500_000), ("UserMod", 500_000), ("Unrelated", 10_000_000)):
+                write_mod_artifacts(warm_dir, nm, 10_000, p_sz, t0 + 100)
+
+            # 1. Non-.lean edit skips `.olean` dir scanning completely via fast-path.
+            (repo / "NOTES.md").write_text("docs\n", encoding="utf-8")
+            buf = io.StringIO()
+            with mock.patch.object(aob, "_scan_and_census_olean_dirs") as mock_scan:
+                with contextlib.redirect_stdout(buf):
+                    rc = aob.main([
+                        "--root", str(repo), "--warm-dir", str(warm_dir), "--base", "HEAD",
+                        "--top", "0", "--no-census", "--fail-on-priv-regression", "0.0", "--json",
+                    ])
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(buf.getvalue())["priv_regression"]["rdeps_count"], 0)
+                mock_scan.assert_not_called()
+
+            # 2. Shrink BaseMod priv + unchanged UserMod + pre-existing UnbaselinedMod absent from warm -> OK!
+            (repo / "BaseMod.lean").write_text("module\ndef x : Nat := 2\n", encoding="utf-8")
+            (repo / "UnbaselinedMod.lean").write_text("module\ndef ub : Nat := 1\n", encoding="utf-8")
+            os.utime(repo / "BaseMod.lean", (t0 + 200, t0 + 200))
+            os.utime(repo / "UnbaselinedMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 400_000, t0 + 300)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 500_000, t0 + 300)
+            write_mod_artifacts(local_dir, "UnbaselinedMod", 10_000, 3_000_000, t0 + 300)
+
+            proc_ok = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            priv_ok = json.loads(proc_ok.stdout)["priv_regression"]
+            self.assertFalse(priv_ok["exceeded"])
+            self.assertEqual(priv_ok["checked_count"], 2)
+            self.assertEqual(priv_ok["unbaselined_count"], 1)
+            self.assertAlmostEqual(priv_ok["total_delta_mb"], -0.1, places=2)
+
+            # 3. Grow UserMod `.olean.private` by +150 KB -> net +50 KB fails strict 0.0 MB ratchet.
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 650_000, t0 + 400)
+            proc_fail = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0",
+            )
+            self.assertEqual(proc_fail.returncode, 1)
+            self.assertIn("priv regression check", proc_fail.stdout)
+            self.assertIn("FAIL (delta=+0.05 MB, limit=0.00 MB)", proc_fail.stdout)
+            self.assertIn("UserMod", proc_fail.stdout)
+
+            # Raising threshold to 0.1 MB passes; `--base-json` & `--base-olean-dir` match equivalently.
+            proc_tol = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.1", "--json",
+            )
+            self.assertEqual(proc_tol.returncode, 0, proc_tol.stderr)
+            base_json_path = base_dir / "base.json"
+            base_json_path.write_text(
+                json.dumps({
+                    "top_oleans": [
+                        {"module": "BaseMod", "priv_bytes": 500_004},
+                        {"module": "UserMod", "priv_bytes": 500_004},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            for extra_args in (["--base-json", str(base_json_path)], ["--base-olean-dir", str(warm_dir)]):
+                proc_ex = run_aob(
+                    repo, "--no-warm-fallback", "--base", "HEAD",
+                    "--top", "0", "--fail-on-priv-regression", "0.0", *extra_args, "--json",
+                )
+                self.assertEqual(proc_ex.returncode, 1)
+                self.assertAlmostEqual(json.loads(proc_ex.stdout)["priv_regression"]["total_delta_mb"], 0.05, places=2)
+
+            # 4. Brand-new additive module is reported in `new_modules_mb` (passing 0.0 MB ratchet)
+            #    while existing-module bloat still fails, and `baseline_kind == "none"` stays unbaselined.
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 500_000, t0 + 400)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 500_000, t0 + 400)
+            (repo / "NewMod.lean").write_text("module\ndef n : Nat := 1\n", encoding="utf-8")
+            os.utime(repo / "NewMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "NewMod", 10_000, 200_000, t0 + 400)
+
+            proc_new_ok = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_new_ok.returncode, 0, proc_new_ok.stderr)
+            new_reg = json.loads(proc_new_ok.stdout)["priv_regression"]
+            self.assertFalse(new_reg["exceeded"])
+            self.assertEqual(new_reg["new_modules_count"], 1)
+            self.assertAlmostEqual(new_reg["new_modules_mb"], 0.2, places=2)
+            self.assertAlmostEqual(new_reg["total_delta_mb"], 0.0, places=2)
+
+            # Bloating an existing module alongside a brand-new module still fails the 0.0 MB ratchet.
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 550_000, t0 + 450)
+            proc_new_plus_bloat = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_new_plus_bloat.returncode, 1)
+            bloat_reg = json.loads(proc_new_plus_bloat.stdout)["priv_regression"]
+            self.assertAlmostEqual(bloat_reg["total_delta_mb"], 0.05, places=2)
+            self.assertAlmostEqual(bloat_reg["new_modules_mb"], 0.2, places=2)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 500_000, t0 + 460)
+
+            proc_no_base = run_aob(
+                repo, "--no-warm-fallback", "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_no_base.returncode, 0, proc_no_base.stderr)
+            nb_reg = json.loads(proc_no_base.stdout)["priv_regression"]
+            self.assertEqual(nb_reg["baseline_kind"], "none")
+            self.assertEqual(nb_reg["checked_count"], 0)
+
+    def test_priv_regression_prefers_local_over_newer_warm_and_credits_renames_deletes(self) -> None:
+        def write_mod_artifacts(d: Path, mod: str, pub_sz: int, priv_sz: int, mtime: int) -> None:
+            for ext, sz in ((".olean", pub_sz), (".olean.private", priv_sz)):
+                p = d / (mod.replace(".", "/") + ext)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"LEAN" + b"X" * sz)
+                os.utime(p, (mtime, mtime))
+
+        def run_aob(repo: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"), "--root", str(repo), *extra],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_dir = Path(tmp)
+            repo = base_dir / "repo"
+            warm_dir = base_dir / "warm" / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            warm_dir.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 5_000
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{t0} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 1\n", encoding="utf-8")
+            (repo / "UserMod.lean").write_text(
+                "module\npublic import BaseMod\ndef u : Nat := x\n", encoding="utf-8"
+            )
+            (repo / "HelperMod.lean").write_text("module\ndef h : Nat := 7\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "BaseMod.lean", "UserMod.lean", "HelperMod.lean"],
+                cwd=repo, check=True, timeout=30,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True, timeout=30)
+
+            for nm, p_sz in (("BaseMod", 400_000), ("UserMod", 500_000), ("HelperMod", 300_000)):
+                write_mod_artifacts(warm_dir, nm, 10_000, p_sz, t0 + 100)
+
+            # [P1-19]: Local builds bloated UserMod at t0+300, then warm refreshes at t0+800 (newer mtime!).
+            # Regression check MUST keep local (not compare warm vs warm) and fail!
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 2\n", encoding="utf-8")
+            os.utime(repo / "BaseMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 400_000, t0 + 300)
+            write_mod_artifacts(local_dir, "UserMod", 10_000, 650_000, t0 + 300)
+            for nm, p_sz in (("BaseMod", 400_000), ("UserMod", 500_000), ("HelperMod", 300_000)):
+                write_mod_artifacts(warm_dir, nm, 10_000, p_sz, t0 + 800)
+
+            proc_p19 = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_p19.returncode, 1)
+            reg_p19 = json.loads(proc_p19.stdout)["priv_regression"]
+            self.assertTrue(reg_p19["exceeded"])
+            self.assertAlmostEqual(reg_p19["total_delta_mb"], 0.15, places=2)
+            by_mod_p19 = {it["module"]: it for it in reg_p19["items"]}
+            self.assertEqual(by_mod_p19["UserMod"]["source"], "local")
+
+            # If UserMod was NOT built in local at all, warm is never compared against warm as checked.
+            (local_dir / "UserMod.olean").unlink()
+            (local_dir / "UserMod.olean.private").unlink()
+            proc_unbuilt = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_unbuilt.returncode, 0, proc_unbuilt.stderr)
+            reg_unbuilt = json.loads(proc_unbuilt.stdout)["priv_regression"]
+            self.assertEqual([it["module"] for it in reg_unbuilt["items"]], ["BaseMod"])
+
+            # [P1-21a]: Pure `git mv UserMod.lean RenamedUser.lean` gets UserMod's 500 KB baseline credit.
+            subprocess.run(["git", "checkout", "-q", "BaseMod.lean"], cwd=repo, check=True, timeout=30)
+            subprocess.run(["git", "mv", "UserMod.lean", "RenamedUser.lean"], cwd=repo, check=True, timeout=30)
+            os.utime(repo / "RenamedUser.lean", (t0 + 250, t0 + 250))
+            write_mod_artifacts(local_dir, "RenamedUser", 10_000, 500_000, t0 + 400)
+            proc_mv_ok = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_mv_ok.returncode, 0, proc_mv_ok.stderr)
+            reg_mv_ok = json.loads(proc_mv_ok.stdout)["priv_regression"]
+            self.assertEqual(reg_mv_ok["new_modules_count"], 0)
+            self.assertEqual(reg_mv_ok["checked_count"], 1)
+            self.assertAlmostEqual(reg_mv_ok["total_delta_mb"], 0.0, places=2)
+
+            # Bloating during `git mv` still fails against the old module's baseline!
+            write_mod_artifacts(local_dir, "RenamedUser", 10_000, 620_000, t0 + 450)
+            proc_mv_bloat = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_mv_bloat.returncode, 1)
+            self.assertAlmostEqual(
+                json.loads(proc_mv_bloat.stdout)["priv_regression"]["total_delta_mb"], 0.12, places=2
+            )
+
+            # [P1-21b]: Merging/deleting HelperMod (-300 KB credit) offsets +250 KB growth in BaseMod (-50 KB net).
+            write_mod_artifacts(local_dir, "RenamedUser", 10_000, 500_000, t0 + 460)
+            subprocess.run(["git", "rm", "-q", "HelperMod.lean"], cwd=repo, check=True, timeout=30)
+            (repo / "BaseMod.lean").write_text(
+                "module\npublic def x : Nat := 2\npublic def h : Nat := 7\n", encoding="utf-8"
+            )
+            os.utime(repo / "BaseMod.lean", (t0 + 450, t0 + 450))
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 650_000, t0 + 500)
+            proc_del_credit = run_aob(
+                repo, "--warm-dir", str(warm_dir), "--base", "HEAD",
+                "--top", "0", "--fail-on-priv-regression", "0.0", "--json",
+            )
+            self.assertEqual(proc_del_credit.returncode, 0, proc_del_credit.stderr)
+            reg_del = json.loads(proc_del_credit.stdout)["priv_regression"]
+            self.assertEqual(reg_del["deleted_modules_count"], 1)
+            self.assertAlmostEqual(reg_del["deleted_credit_mb"], 0.3, places=2)
+            self.assertAlmostEqual(reg_del["total_delta_mb"], -0.05, places=2)
+
+    def test_exclude_kraken_filters_static_scans(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for rel, body in (
+                ("Kraken/X64/Bad.lean", "module\ntheorem t : True := by simp [Operation.interp]\n"),
+                ("KrakenTop.lean", "module\ntheorem t2 : True := by simp [OpCode.wp]\n"),
+                ("archive/Old.lean", "module\ntheorem t3 : True := by simp [ArrVals.get]\n"),
+                ("LeanQbe/Clean.lean", "module\ntheorem ok : True := trivial\n"),
             ):
-                if not any(kw.arg == "timeout" for kw in node.keywords):
-                    missing.append(node.lineno)
-        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            base_cmd = [
+                sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                "--root", str(repo), "--top", "0", "--no-census",
+                "--check-simp-bombs", "--fail-on-simp-bombs", "--json",
+            ]
+            proc_all = subprocess.run(base_cmd, capture_output=True, text=True, check=False, timeout=30)
+            self.assertEqual(proc_all.returncode, 1)
+            self.assertEqual(json.loads(proc_all.stdout)["simp_bombs_hit_count"], 3)
+
+            proc_excl = subprocess.run(
+                [*base_cmd, "--exclude-kraken"], capture_output=True, text=True, check=False, timeout=30
+            )
+            self.assertEqual(proc_excl.returncode, 0, proc_excl.stderr)
+            excl_data = json.loads(proc_excl.stdout)
+            self.assertEqual(excl_data["simp_bombs_hit_count"], 0)
+            self.assertEqual(excl_data["simp_bombs_scanned_files"], 1)
+
+            (repo / "LeanQbe" / "Bad.lean").write_text(
+                "module\ntheorem bad : True := by simp [Operation.interp]\n", encoding="utf-8"
+            )
+            proc_bad = subprocess.run(
+                [*base_cmd, "--exclude-kraken"], capture_output=True, text=True, check=False, timeout=30
+            )
+            self.assertEqual(proc_bad.returncode, 1)
+            self.assertEqual(json.loads(proc_bad.stdout)["simp_bombs_hit_count"], 1)
+
+            # `--base HEAD --exclude-kraken` excludes both tracked and untracked Kraken files.
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            subprocess.run(
+                ["git", "add", "LeanQbe/Clean.lean", "Kraken/X64/Bad.lean"],
+                cwd=repo,
+                check=True,
+                timeout=30,
+            )
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "init"],
+                cwd=repo,
+                env={
+                    "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e",
+                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e",
+                },
+                check=True,
+                timeout=30,
+            )
+            (repo / "Kraken" / "X64" / "Bad.lean").write_text(
+                "module\ntheorem t : True := by simp [Operation.interp, h]\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe" / "Bad.lean").unlink()
+            proc_diff = subprocess.run(
+                [*base_cmd, "--base", "HEAD", "--exclude-kraken"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(proc_diff.returncode, 0, proc_diff.stderr)
+
+    def test_warm_root_parity_fails_closed_and_skips_existence_probe(self) -> None:
+        def write_mod_artifacts(d: Path, mod: str, pub_sz: int, priv_sz: int, mtime: int) -> None:
+            for ext, sz in ((".olean", pub_sz), (".olean.private", priv_sz)):
+                p = d / f"{mod}{ext}"
+                p.write_bytes(b"LEAN" + b"X" * sz)
+                os.utime(p, (mtime, mtime))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_dir = Path(tmp)
+            repo = base_dir / "repo"
+            warm_wt = base_dir / "warm_wt"
+            warm_dir = warm_wt / ".lake" / "build" / "lib" / "lean"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            repo.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+
+            t0 = int(time.time()) - 5_000
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{t0} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 1\n", encoding="utf-8")
+            (repo / "UserMod.lean").write_text(
+                "module\npublic import BaseMod\ndef u : Nat := x\n", encoding="utf-8"
+            )
+            subprocess.run(["git", "add", "BaseMod.lean", "UserMod.lean"], cwd=repo, check=True, timeout=30)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True, timeout=30)
+            subprocess.run(["git", "clone", "-q", str(repo), str(warm_wt)], check=True, timeout=30)
+            warm_dir.mkdir(parents=True)
+
+            write_mod_artifacts(warm_dir, "BaseMod", 10_000, 400_000, t0 + 100)
+            write_mod_artifacts(warm_dir, "UserMod", 10_000, 400_000, t0 + 100)
+            (repo / "BaseMod.lean").write_text("module\npublic def x : Nat := 2\n", encoding="utf-8")
+            (repo / "NewMod.lean").write_text("module\ndef n : Nat := 1\n", encoding="utf-8")
+            os.utime(repo / "BaseMod.lean", (t0 + 200, t0 + 200))
+            os.utime(repo / "NewMod.lean", (t0 + 200, t0 + 200))
+            write_mod_artifacts(local_dir, "BaseMod", 10_000, 500_000, t0 + 300)
+            write_mod_artifacts(local_dir, "NewMod", 10_000, 200_000, t0 + 300)
+
+            olean_dirs = [("local", local_dir), ("warm", warm_dir)]
+            cur_stats, _, _, _ = aob._scan_and_census_olean_dirs(
+                olean_dirs, source_root=repo, fresh_only=True, prefer_local=True
+            )
+            rdeps = ["BaseMod", "UserMod", "NewMod"]
+
+            # 1. Matching HEAD -> trusts warm baseline and flags BaseMod +100 KB growth.
+            ok_rep = aob.check_priv_regression(repo, "HEAD", 0.0, cur_stats, olean_dirs=olean_dirs, rdeps=rdeps)
+            self.assertTrue(ok_rep.baseline_kind.startswith("warm:"))
+            self.assertTrue(ok_rep.exceeded)
+            self.assertEqual(ok_rep.new_modules_count, 1)
+
+            # 2. TimeoutExpired, empty SHA / non-zero rev-parse, or HEAD mismatch -> warm-stale & skips existence probe.
+            orig_run = subprocess.run
+
+            def _check_stale(run_patch, expect_unbaselined: int = 2) -> None:
+                with (
+                    mock.patch.object(aor, "_module_existed_at_git_ref") as mock_exist,
+                    run_patch,
+                ):
+                    for fn in (aob.check_priv_regression, aob.check_pub_regression):
+                        rep = fn(repo, "HEAD", 0.0, cur_stats, olean_dirs=olean_dirs, rdeps=rdeps)
+                        self.assertTrue(rep.baseline_kind.startswith("warm-stale:"), rep.baseline_kind)
+                        self.assertEqual(rep.checked_count, 0)
+                        self.assertEqual(rep.new_modules_count, 0)
+                        self.assertEqual(rep.unbaselined_count, expect_unbaselined)
+                        self.assertFalse(rep.exceeded)
+                    mock_exist.assert_not_called()
+
+            def run_timeout(cmd, *args, **kwargs):
+                if "rev-parse" in cmd and "--is-inside-work-tree" not in cmd:
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=5)
+                return orig_run(cmd, *args, **kwargs)
+
+            def run_empty_sha(cmd, *args, **kwargs):
+                if "rev-parse" in cmd and "--is-inside-work-tree" not in cmd:
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err")
+                return orig_run(cmd, *args, **kwargs)
+
+            _check_stale(mock.patch.object(aob.subprocess, "run", side_effect=run_timeout))
+            _check_stale(mock.patch.object(aob.subprocess, "run", side_effect=run_empty_sha))
+
+            (warm_wt / "Extra.lean").write_text("module\n", encoding="utf-8")
+            subprocess.run(["git", "add", "Extra.lean"], cwd=warm_wt, check=True, timeout=30)
+            subprocess.run(["git", "commit", "-q", "-m", "drift"], cwd=warm_wt, env=git_env, check=True, timeout=30)
+            _check_stale(contextlib.nullcontext())
+
+    def test_ci_scripts_wire_audit_olean_bloat(self) -> None:
+        preflight = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
+        check_sh = (SCRIPTS_DIR / "check.sh").read_text(encoding="utf-8")
+        for script_text in (preflight, check_sh):
+            self.assertIn("audit_olean_bloat.py", script_text)
+            self.assertIn("--check-simp-bombs", script_text)
+            self.assertIn("--fail-on-simp-bombs", script_text)
+            self.assertIn("--exclude-kraken", script_text)
+            self.assertIn("--fail-on-priv-regression", script_text)
+        self.assertIn('[ -f "$ROOT/scripts/audit_olean_bloat.py" ]', preflight)
+        self.assertIn("gate_olean_bloat", check_sh)
 
 
 if __name__ == "__main__":

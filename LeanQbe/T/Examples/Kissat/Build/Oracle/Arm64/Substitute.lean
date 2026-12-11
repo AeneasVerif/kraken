@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
@@ -96,9 +97,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "00"]
   { h with crossData := CrossOracleS32.cd_arm_kissat_substitute_eliminate_vars }
 @[expose] def ext_kissat_substitute_eliminate_vars : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16)]
+  Oracle.Substitute.sigs_kissat_substitute_eliminate_vars.zip [224, 928, 16]
 
 @[expose] def hint_kissat_substitute_binaries : armIsa.Hints :=
   let h := _decH #[
@@ -142,10 +141,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "y/ul///tcyZt/+/tt/sz+z//jx//lxx/xk/k//ziX/tt+//+//z+lul///o/////N0007B89ABCDEFGHI00"]
   { h with crossData := CrossOracleS32.cd_arm_kissat_substitute_binaries }
 @[expose] def ext_kissat_substitute_binaries : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_search_propagate", [i64], [i64]), 928)]
+  Oracle.Substitute.sigs_kissat_substitute_binaries.zip [208, 112, 224, 928]
 
 @[expose] def hint_kissat_substitute_clauses : armIsa.Hints :=
   let h := _decH #[
@@ -185,9 +181,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+zmfd/z//////N0005B89ABCDEFGHI00"]
   { h with crossData := CrossOracleS33.cd_arm_kissat_substitute_clauses }
 @[expose] def ext_kissat_substitute_clauses : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_raw", [i64, i32, i32], [i64]), 256),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_search_propagate", [i64], [i64]), 928)]
+  Oracle.Substitute.sigs_kissat_substitute_clauses.zip [256, 224, 928]
 
 @[expose] def hint_kissat_substitute : armIsa.Hints :=
   let h := _decH #[
@@ -203,34 +197,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "xllzxt/t+hv/xtz///x/N0000A89ABCDEFGH00"]
   { h with crossData := CrossOracleS33.cd_arm_kissat_substitute }
 @[expose] def ext_kissat_substitute : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_determine_representatives", [i64], [i64]), 128),
-   (("kissat_substitute_eliminate_vars", [i64, i64], [.bool]), 976),
-   (("kissat_substitute_binaries", [i64], [.bool]), 1088),
-   (("kissat_substitute_clauses", [i64], [.bool]), 1072),
-   (("kissat_watch_large_clauses", [i64], []), 272),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Substitute.sigs_kissat_substitute.zip [192, 0, 16, 80, 128, 976, 1088, 1072, 272, 928, 944]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_tarjan_pop_scc,
     hint_kissat_determine_representatives, hint_kissat_substitute_eliminate_vars,
     hint_kissat_substitute_binaries, hint_kissat_substitute_clauses, hint_kissat_substitute]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_new_binary_clause_raw", [i64, i32, i32], [i64]), 256),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_watch_large_clauses", [i64], []), 272),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Substitute.sigs.zip [224, 928, 16, 208, 112, 256, 192, 0, 16, 80, 272, 944]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Substitute

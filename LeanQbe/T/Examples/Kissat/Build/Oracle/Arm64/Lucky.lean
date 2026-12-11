@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
@@ -78,11 +79,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "tod//n/to/o/vl/l//V000672B5CDE300"]
   { h with crossData := CrossOracleS22.cd_arm_kissat_lucky_scan }
 @[expose] def ext_kissat_lucky_scan : List (SigEntry × Nat) :=
-  [(("kissat_lucky_order", [i64], [i64]), 16),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_analyze", [i64], [i64]), 1248),
-   (("kissat_backtrack", [i64, i64], []), 192)]
+  Oracle.Lucky.sigs_kissat_lucky_scan.zip [16, 64, 928, 1248, 192]
 
 @[expose] def hint_kissat_lucky_polar : armIsa.Hints :=
   let h := _decH #[
@@ -114,19 +111,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWW00//n//yl//Z/k/l+///ltts//uz/xN000072B5CDE300"]
   { h with crossData := CrossOracleS23.cd_arm_kissat_lucky }
 @[expose] def ext_kissat_lucky : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_lucky_polar", [i64], [i64]), 48),
-   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1360),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
+  Oracle.Lucky.sigs_kissat_lucky.zip [192, 928, 48, 1360, 64]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_lucky_order, hint_kissat_lucky_scan,
     hint_kissat_lucky_polar, hint_kissat_lucky]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_analyze", [i64], [i64]), 1248),
-   (("kissat_backtrack", [i64, i64], []), 192)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Lucky.sigs.zip [64, 928, 1248, 192]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Lucky

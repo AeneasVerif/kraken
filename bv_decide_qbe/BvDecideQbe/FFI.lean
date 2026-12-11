@@ -62,8 +62,8 @@ private inductive RawSolveResult where
   | timeout
   deriving BEq, Inhabited
 
-private def bvMagic : UInt32 := 0x31505642
-private def bvVersion : UInt32 := 1
+private abbrev bvMagic : UInt32 := BvDecideQbe.FFIUtil.bvp1Magic
+private abbrev bvVersion : UInt32 := BvDecideQbe.FFIUtil.bvp1Version
 private def bvHdrBytes : Nat := 128
 private def bvTrivialSatMagic : UInt64 := 0x4256545249565341
 private def bvDimacsBound : Nat := 268435456
@@ -78,15 +78,8 @@ private def bvAlignPad : Nat := 64
   else
     0
 
-@[inline] private def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
-  if off + 4 ≤ ba.size then
-    let b0 := (ba.get! off).toUInt32
-    let b1 := (ba.get! (off + 1)).toUInt32
-    let b2 := (ba.get! (off + 2)).toUInt32
-    let b3 := (ba.get! (off + 3)).toUInt32
-    b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
-  else
-    0
+@[inline] private abbrev readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
+  BvDecideQbe.FFIUtil.readU32LE ba off
 
 @[inline] private def readU64LE (ba : ByteArray) (off : Nat) : UInt64 :=
   if off + 8 ≤ ba.size then

@@ -521,7 +521,7 @@ theorem ghash_specAt :
 /-- Superinstruction-fused multi-entry `VerifiedMod` for `aesBitslicedMod` (`<= std3`). -/
 @[expose] def aesVerifiedMod {P : Prog}
     (hc : FastInterp.compile aesBitslicedMod = .ok P) : VerifiedMod :=
-  (VerifiedMod.ofCompile hc).fuse
+  VerifiedMod.ofCompile hc
 
 /-- Verified fuel-free `FastInterp` bundle for `aes128_bs4_entry` (`<= std3`). -/
 @[expose] def aes128Verified {P : Prog}

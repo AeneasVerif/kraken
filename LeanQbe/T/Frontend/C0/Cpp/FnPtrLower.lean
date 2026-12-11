@@ -114,14 +114,20 @@ def fnPtrHooks : ResolveHooks := {
         return some { expr := ts.expr, ty := sVal }
       if let some clsCanon := classNameOfQualType? ctx.sym sVal then
         if let some ci := ctx.sym.classes.get? clsCanon then
-          if let some [invMi] := ci.methods.get? "__invoke" then
-            let rt := normFnPtrRetTy invMi.retTy
-            let ps := invMi.params.map fun p => normFnPtrParamTy p.ty
-            validateFnTargetForSig ctx.sym invMi.mangledName rt ps "unary '+' lambda decay"
-            return some {
-              expr := mkFnRefExpr (fnPtrSigKey rt ps) invMi.mangledName
-              ty := QualType.plain (.fnPtr rt ps)
-            }
+          if let some invMis := ci.methods.get? "__invoke" then
+            match invMis with
+            | [invMi] =>
+              let rt := normFnPtrRetTy invMi.retTy
+              let ps := invMi.params.map fun p => normFnPtrParamTy p.ty
+              validateFnTargetForSig ctx.sym invMi.mangledName rt ps "unary '+' lambda decay"
+              return some {
+                expr := mkFnRefExpr (fnPtrSigKey rt ps) invMi.mangledName
+                ty := QualType.plain (.fnPtr rt ps)
+              }
+            | _ =>
+              if invMis.length > 1 then
+                throw ("unary '+' is ambiguous on generic stateless lambda " ++
+                  "(convert to a concrete function pointer type)")
           if ci.isLambdaClosure then
             throw "unary '+' cannot convert capturing lambda to a function pointer"
       pure none
@@ -187,7 +193,8 @@ def fnPtrHooks : ResolveHooks := {
 
 private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType × List QualType))
     (qt : QualType) : Std.HashMap String (QualType × List QualType) :=
-  match qt.ty with
+  if (isFnRefType? qt).isSome then acc
+  else match qt.ty with
   | .fnPtr ret ps =>
     let nRet := normFnPtrRetTy ret
     let nPs := ps.map normFnPtrParamTy

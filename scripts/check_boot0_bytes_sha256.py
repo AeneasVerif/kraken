@@ -15,8 +15,18 @@ import sys
 from pathlib import Path
 
 EXPECTED_SIZE = 93296
+EXPECTED_PARTITION_SIZE = 0x20000
+EXPECTED_CODE_OFF = 0x300
 EXPECTED_SHA256 = "c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f"
 EXPECTED_MD5 = "33df6f9f2b4eabd569a125895f8bc1fa"
+EXPECTED_V0100_PARTITION_SHA512 = (
+    "a0680a73106600c4ece34f9393fc5c8eed4885e844b1b78b58fb3a8a299a885c"
+    "d794c667a5e787083bce46bf7aff8d3f4affa6a93a38ba7b507bb0d47c70fa01"
+)
+EXPECTED_V0100_CODE_ONLY_SHA512 = (
+    "563802e7f10fd0ca0a1c700c6313eff624aa57d9cd88d3c33af4b720eff548043"
+    "2e01c116925a324a96e12d92953d7cb6076ea4557a22058e1a61be4c2b4dee2"
+)
 POW2_256 = 1 << 256
 
 _TOKEN_RE = re.compile(
@@ -210,16 +220,29 @@ def reconstruct_boot0_bytes(root: Path, *, force_shards: bool = False) -> bytes:
 def _check_digest(label: str, bs: bytes, ext: bytes | None) -> bool:
     digest = hashlib.sha256(bs).hexdigest()
     md5 = hashlib.md5(bs).hexdigest()
-    if len(bs) != EXPECTED_SIZE or digest != EXPECTED_SHA256 or md5 != EXPECTED_MD5:
+    part_sha512 = hashlib.sha512(bs + bytes(EXPECTED_PARTITION_SIZE - len(bs))).hexdigest()
+    code_sha512 = hashlib.sha512(bs[EXPECTED_CODE_OFF:]).hexdigest()
+    if (
+        len(bs) != EXPECTED_SIZE
+        or digest != EXPECTED_SHA256
+        or md5 != EXPECTED_MD5
+        or part_sha512 != EXPECTED_V0100_PARTITION_SHA512
+        or code_sha512 != EXPECTED_V0100_CODE_ONLY_SHA512
+    ):
         print(
-            f"FAIL ({label}): len={len(bs)} (exp {EXPECTED_SIZE}) sha256={digest} md5={md5}",
+            f"FAIL ({label}): len={len(bs)} (exp {EXPECTED_SIZE}) sha256={digest} md5={md5} "
+            f"part_sha512={part_sha512} code_sha512={code_sha512}",
             file=sys.stderr,
         )
         return False
     if ext is not None and ext != bs:
         print(f"FAIL ({label}): byte mismatch vs --img", file=sys.stderr)
         return False
-    print(f"check_boot0_bytes_sha256 ({label}): OK (len={len(bs)}, sha256={digest}, md5={md5})")
+    print(
+        f"check_boot0_bytes_sha256 ({label}): OK "
+        f"(len={len(bs)}, sha256={digest}, md5={md5}, "
+        f"v0.10.0 part_sha512={part_sha512[:16]}..., code_sha512={code_sha512[:16]}...)"
+    )
     return True
 
 

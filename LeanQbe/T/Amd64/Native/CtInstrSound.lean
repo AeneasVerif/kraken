@@ -58,7 +58,7 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
   | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
-  | .vbroadcastsd .. | .vunpcklpd .. | .vinsertf128 .. | .vextractf128 ..
+  | .vbroadcastsd .. | .vunpcklpd .. | .vunpckhpd .. | .vinsertf128 .. | .vextractf128 ..
   | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => none
   | .movups dst src | .movaps dst src | .movdqu dst src | .movdqa dst src => do
     let t ← checkReadAvxRm env src
@@ -480,7 +480,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
   | vfmadd231sd _ _ _ | vucomisd _ _ | vcvtsi2sd _ _ _ _ | vcvttsd2si _ _ _
   | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _
   | vaddpd _ _ _ | vsubpd _ _ _ | vmulpd _ _ _ | vfmadd231pd _ _ _
-  | vbroadcastsd _ _ | vunpcklpd _ _ _ | vinsertf128 _ _ _ _ | vextractf128 _ _ _
+  | vbroadcastsd _ _ | vunpcklpd _ _ _ | vunpckhpd _ _ _ | vinsertf128 _ _ _ _ | vextractf128 _ _ _
   | vmovupd _ _ | vpandq _ _ _ | vpxorq _ _ _ | vinsertf64x4 _ _ _ _ | vextractf64x4 _ _ _ =>
     dsimp only [ctCheckAvxOp] at hchk; cases hchk
   | movups dst src | movdqu dst src => exact h1 src dst true false false id false hchk htr₁ htr₂

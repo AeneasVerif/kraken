@@ -123,6 +123,15 @@ def resolveLabel (d : ImageLit) (pc : Nat) (sym : String) : Except String Int :=
     .ok ((d.lblOff i : Int) - (pc : Int))
   else .error "checkImage: label hint mismatch"
 
+/-- Page-relative resolver for `ADRP (.label sym)` and `ADD :lo12:sym` at `pc`:
+returns `(tgt / 4096 - pc / 4096, tgt % 4096)` when the hinted row carries the label's key. -/
+def resolvePage (d : ImageLit) (pc : Nat) (sym : String) : Except String (Int × Nat) :=
+  let i := d.hint pc
+  bif Nat.blt i d.numLabels && Nat.beq (d.lblKey i) (labelKey sym) then
+    let tgt := d.lblOff i
+    .ok (Int.ofNat (tgt / 4096) - Int.ofNat (pc / 4096), tgt % 4096)
+  else .error "checkImage: page label hint mismatch"
+
 /-- Pool resolver for the instruction at `pc`. -/
 def resolvePool (d : ImageLit) (pc : Nat) (e : ConstExpr) : Except String Int :=
   match evalConstInt e with
@@ -132,25 +141,53 @@ def resolvePool (d : ImageLit) (pc : Nat) (e : ConstExpr) : Except String Int :=
     | some addr => .ok ((addr : Int) - (pc : Int))
     | none => .error "checkImage: missing pool entry"
 
-/-- The four text bytes at `pc` are the encoding of `ins`. -/
+/-- The four text bytes at `pc` are the encoding of `ins` (non-page-relative: rejects
+`ADRP (.label _)` and `ADD :lo12:(.label _)`, which require 4 KiB base alignment). -/
 def instrOk (d : ImageLit) (pc : Nat) (ins : Instr) : Bool :=
-  match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+  match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
   | .ok w => Nat.beq (natSlice d.textNat pc 4) w.toNat
   | .error _ => false
 
-/-- Check directives from byte offset `pc` and label row `m`; return the end offset and row. -/
-def walk (d : ImageLit) : Program → Nat → Nat → Option (Nat × Nat)
+/-- The four text bytes at `pc` are the encoding of `ins` under 4 KiB page-relative label
+resolution (`ADRP (.label _)` and `ADD :lo12:(.label _)`). Sound ONLY at `base % 4096 = 0`
+(`checkPageImage_loaded`). -/
+def instrOkPage (d : ImageLit) (pc : Nat) (ins : Instr) : Bool :=
+  match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins (some (d.resolvePage pc)) with
+  | .ok w => Nat.beq (natSlice d.textNat pc 4) w.toNat
+  | .error _ => false
+
+/-- Check directives from byte offset `pc` and label row `m` with instruction predicate `chk`;
+return the end offset and row. -/
+def walkWith (d : ImageLit) (chk : Nat → Instr → Bool) :
+    Program → Nat → Nat → Option (Nat × Nat)
   | [], pc, m => some (pc, m)
   | .label l :: ds, pc, m =>
-    bif Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc then d.walk ds pc (m + 1)
+    bif Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc then
+      d.walkWith chk ds pc (m + 1)
     else none
   | .instr ins :: ds, pc, m =>
-    bif d.instrOk pc ins then d.walk ds (pc + 4) m else none
+    bif chk pc ins then d.walkWith chk ds (pc + 4) m else none
   | _ :: _, _, _ => none
 
-/-- The whole program checks and ends at `(codeEnd, numLabels)`. -/
+/-- Check directives from byte offset `pc` and label row `m` (non-page-relative); return the end
+offset and row. -/
+def walk (d : ImageLit) (ds : Program) (pc m : Nat) : Option (Nat × Nat) :=
+  d.walkWith d.instrOk ds pc m
+
+/-- Check directives from byte offset `pc` and label row `m` allowing 4 KiB page-relative
+`ADRP (.label _)` and `ADD :lo12:(.label _)`. -/
+def walkPage (d : ImageLit) (ds : Program) (pc m : Nat) : Option (Nat × Nat) :=
+  d.walkWith d.instrOkPage ds pc m
+
+/-- The whole program checks (non-page-relative) and ends at `(codeEnd, numLabels)`. -/
 def walkOk (d : ImageLit) (dirs : Program) : Bool :=
   match d.walk dirs 0 0 with
+  | some (pc, m) => Nat.beq pc d.codeEnd && Nat.beq m d.numLabels
+  | none => false
+
+/-- The whole program checks (4 KiB page-aligned) and ends at `(codeEnd, numLabels)`. -/
+def walkPageOk (d : ImageLit) (dirs : Program) : Bool :=
+  match d.walkPage dirs 0 0 with
   | some (pc, m) => Nat.beq pc d.codeEnd && Nat.beq m d.numLabels
   | none => false
 
@@ -186,13 +223,22 @@ def metaOk (d : ImageLit) (globals : List String) : Bool :=
 end ImageLit
 
 /-- Image check without the label-uniqueness scan (for programs whose labels are unique by
-construction). -/
+construction). Rejects 4 KiB page-relative `ADRP (.label _)` and `ADD :lo12:(.label _)`. -/
 def checkImageCore (dirs : Program) (d : ImageLit) (globals : List String := []) : Bool :=
   d.metaOk globals && d.walkOk dirs
 
 /-- Image check: `checkImageCore` and pairwise distinct label keys. -/
 def checkImage (dirs : Program) (d : ImageLit) (globals : List String := []) : Bool :=
   checkImageCore dirs d globals && d.keysNodup d.numLabels
+
+/-- 4 KiB page-aligned image check without the label-uniqueness scan: permits `ADRP (.label _)`
+and `ADD :lo12:(.label _)`, sound ONLY at `base % 4096 = 0` (`checkPageImageCore_loaded`). -/
+def checkPageImageCore (dirs : Program) (d : ImageLit) (globals : List String := []) : Bool :=
+  d.metaOk globals && d.walkPageOk dirs
+
+/-- 4 KiB page-aligned image check: `checkPageImageCore` and pairwise distinct label keys. -/
+def checkPageImage (dirs : Program) (d : ImageLit) (globals : List String := []) : Bool :=
+  checkPageImageCore dirs d globals && d.keysNodup d.numLabels
 
 /-- Composable `Prop`-only chain of per-chunk `walk` checks from `(pc₀, m₀)` to `(pc₁, m₁)`. -/
 def WalkChainOk (d : ImageLit) :
@@ -350,26 +396,26 @@ private theorem codeBytes_append (a b : Program) :
     codeBytes (a ++ b) = codeBytes a + codeBytes b := by
   simp only [codeBytes, List.map_append, List.sum_append]
 
-/-- A successful `walk` ends at `pc + codeBytes ds`, consumes exactly the labels of `ds`, and
+/-- A successful `walkWith` ends at `pc + codeBytes ds`, consumes exactly the labels of `ds`, and
 each consumed table row carries the key and offset of its label. -/
-private theorem walk_spec (d : ImageLit) :
-    ∀ (ds : Program) (pc m pc' m' : Nat), d.walk ds pc m = some (pc', m') →
+private theorem walkWith_spec (d : ImageLit) (chk : Nat → Instr → Bool) :
+    ∀ (ds : Program) (pc m pc' m' : Nat), d.walkWith chk ds pc m = some (pc', m') →
       pc' = pc + codeBytes ds ∧ m' = m + (progLabels ds pc).length ∧
       ∀ i (hi : i < (progLabels ds pc).length),
         d.lblKey (m + i) = labelKey (progLabels ds pc)[i].1 ∧
         d.lblOff (m + i) = (progLabels ds pc)[i].2
   | [], pc, m, pc', m', h => by
-    simp only [ImageLit.walk, Option.some.injEq, Prod.mk.injEq] at h
+    simp only [ImageLit.walkWith, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨rfl, rfl, fun i hi => absurd hi (Nat.not_lt_zero i)⟩
   | .label l :: ds, pc, m, pc', m', h => by
-    simp only [ImageLit.walk] at h
+    simp only [ImageLit.walkWith] at h
     cases hc : (Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc) with
     | false => simp [hc] at h
     | true =>
       rw [hc, Bool.cond_true] at h
       simp only [Bool.and_eq_true] at hc
-      obtain ⟨h1, h2, h3⟩ := walk_spec d ds pc (m + 1) pc' m' h
+      obtain ⟨h1, h2, h3⟩ := walkWith_spec d chk ds pc (m + 1) pc' m' h
       refine ⟨?_, ?_, fun i hi => ?_⟩
       · rw [h1, codeBytes_cons]; simp only [arm64DirSize, Nat.zero_add]
       · rw [h2]; simp only [progLabels, List.length_cons]; omega
@@ -382,34 +428,66 @@ private theorem walk_spec (d : ImageLit) :
           rw [show m + 1 + j = m + (j + 1) by omega] at this
           exact this
   | .instr ins :: ds, pc, m, pc', m', h => by
-    simp only [ImageLit.walk] at h
+    simp only [ImageLit.walkWith] at h
+    cases hc : chk pc ins with
+    | false => simp [hc] at h
+    | true =>
+      rw [hc, Bool.cond_true] at h
+      obtain ⟨h1, h2, h3⟩ := walkWith_spec d chk ds (pc + 4) m pc' m' h
+      refine ⟨?_, h2, h3⟩
+      rw [h1, codeBytes_cons]; simp only [arm64DirSize]; omega
+  | .byteArray _ :: _, _, _, _, _, h => by simp [ImageLit.walkWith] at h
+  | .word _ _ :: _, _, _, _, _, h => by simp [ImageLit.walkWith] at h
+
+private theorem walkWith_append (d : ImageLit) (chk : Nat → Instr → Bool) :
+    ∀ (a b : Program) (pc m : Nat),
+      d.walkWith chk (a ++ b) pc m = (d.walkWith chk a pc m).bind fun r => d.walkWith chk b r.1 r.2
+  | [], _, _, _ => rfl
+  | .label l :: a, b, pc, m => by
+    simp only [List.cons_append, ImageLit.walkWith]
+    cases (Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc)
+    · rfl
+    · exact walkWith_append d chk a b pc (m + 1)
+  | .instr ins :: a, b, pc, m => by
+    simp only [List.cons_append, ImageLit.walkWith]
+    cases chk pc ins
+    · rfl
+    · exact walkWith_append d chk a b (pc + 4) m
+  | .byteArray _ :: _, _, _, _ => rfl
+  | .word _ _ :: _, _, _, _ => rfl
+
+/-- Checking `a ++ b` is checking `a`, then `b` from where `a` ended: per-chunk checks compose. -/
+public theorem ImageLit.walk_append (d : ImageLit) (a b : Program) (pc m : Nat) :
+    d.walk (a ++ b) pc m = (d.walk a pc m).bind fun r => d.walk b r.1 r.2 :=
+  walkWith_append d d.instrOk a b pc m
+
+/-- Every directive accepted by `d.walk` (non-page-relative) satisfies `noPageRelDir`. -/
+private theorem walk_noPageRel (d : ImageLit) :
+    ∀ (ds : Program) (pc m pc' m' : Nat), d.walk ds pc m = some (pc', m') →
+      noPageRelProg ds = true
+  | [], _, _, _, _, _ => rfl
+  | .label l :: ds, pc, m, pc', m', h => by
+    simp only [ImageLit.walk, ImageLit.walkWith] at h
+    cases hc : (Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc) with
+    | false => simp [hc] at h
+    | true =>
+      rw [hc, Bool.cond_true] at h
+      simpa [noPageRelProg, noPageRelDir] using walk_noPageRel d ds pc (m + 1) pc' m' h
+  | .instr ins :: ds, pc, m, pc', m', h => by
+    simp only [ImageLit.walk, ImageLit.walkWith] at h
     cases hc : d.instrOk pc ins with
     | false => simp [hc] at h
     | true =>
       rw [hc, Bool.cond_true] at h
-      obtain ⟨h1, h2, h3⟩ := walk_spec d ds (pc + 4) m pc' m' h
-      refine ⟨?_, h2, h3⟩
-      rw [h1, codeBytes_cons]; simp only [arm64DirSize]; omega
-  | .byteArray _ :: _, _, _, _, _, h => by simp [ImageLit.walk] at h
-  | .word _ _ :: _, _, _, _, _, h => by simp [ImageLit.walk] at h
-
-/-- Checking `a ++ b` is checking `a`, then `b` from where `a` ended: per-chunk checks compose. -/
-public theorem ImageLit.walk_append (d : ImageLit) :
-    ∀ (a b : Program) (pc m : Nat),
-      d.walk (a ++ b) pc m = (d.walk a pc m).bind fun r => d.walk b r.1 r.2
-  | [], _, _, _ => rfl
-  | .label l :: a, b, pc, m => by
-    simp only [List.cons_append, ImageLit.walk]
-    cases (Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc)
-    · rfl
-    · exact ImageLit.walk_append d a b pc (m + 1)
-  | .instr ins :: a, b, pc, m => by
-    simp only [List.cons_append, ImageLit.walk]
-    cases d.instrOk pc ins
-    · rfl
-    · exact ImageLit.walk_append d a b (pc + 4) m
-  | .byteArray _ :: _, _, _, _ => rfl
-  | .word _ _ :: _, _, _, _ => rfl
+      have hnp : noPageRelInstr ins = true := by
+        unfold ImageLit.instrOk at hc
+        cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
+        | error _ => rw [henc] at hc; cases hc
+        | ok w => exact noPageRelInstr_of_encodeInstr_none henc
+      simp only [noPageRelProg, List.all_cons, noPageRelDir, hnp, Bool.true_and]
+      exact walk_noPageRel d ds (pc + 4) m pc' m' h
+  | .byteArray _ :: _, _, _, _, _, h => by simp [ImageLit.walk, ImageLit.walkWith] at h
+  | .word _ _ :: _, _, _, _, _, h => by simp [ImageLit.walk, ImageLit.walkWith] at h
 
 /-- Two consecutive chunk checks give the check of their concatenation. -/
 public theorem ImageLit.walk_append_of (d : ImageLit) {a b : Program} {pc m : Nat}
@@ -480,6 +558,22 @@ private theorem resolveLabel_spec (d : ImageLit) {pc : Nat} {sym : String} {dlt 
     rw [hc, Bool.cond_true] at h
     simp only [Bool.and_eq_true, Nat.blt_eq] at hc
     exact ⟨hc.1, Nat.eq_of_beq_eq_true hc.2, (Except.ok.inj h).symm⟩
+
+private theorem resolvePage_spec (d : ImageLit) {pc : Nat} {sym : String} {pg : Int} {lo : Nat}
+    (h : d.resolvePage pc sym = .ok (pg, lo)) :
+    d.hint pc < d.numLabels ∧ d.lblKey (d.hint pc) = labelKey sym ∧
+      pg = Int.ofNat (d.lblOff (d.hint pc) / 4096) - Int.ofNat (pc / 4096) ∧
+      lo = d.lblOff (d.hint pc) % 4096 := by
+  unfold ImageLit.resolvePage at h
+  dsimp only at h
+  cases hc : (Nat.blt (d.hint pc) d.numLabels &&
+      Nat.beq (d.lblKey (d.hint pc)) (labelKey sym)) with
+  | false => rw [hc, Bool.cond_false] at h; cases h
+  | true =>
+    rw [hc, Bool.cond_true] at h
+    simp only [Bool.and_eq_true, Nat.blt_eq] at hc
+    obtain ⟨hpg, hlo⟩ := Prod.mk.inj (Except.ok.inj h)
+    exact ⟨hc.1, Nat.eq_of_beq_eq_true hc.2, hpg.symm, hlo.symm⟩
 
 private theorem resolvePool_spec (d : ImageLit) {pc : Nat} {e : ConstExpr} {dlt : Int}
     (h : d.resolvePool pc e = .ok dlt) :
@@ -590,16 +684,16 @@ private theorem label_addr (base : Int64) (prog : Program)
   exact hl.trans (ha.trans (by rw [sizeBefore_eq]))
 
 /-- Refinement of one directive at byte offset `off`: the per-index body of
-`CodeBlobRefinesProg` for the 4-byte layout. -/
-private def DirOk (text : ByteArray) (base : Int64) (labelsNat : String → Option Nat)
-    (poolAddr : UInt64 → Option Nat) (labels : Kraken.Label → Int64)
-    (x : Directive) (off : Nat) : Prop :=
+`CodeBlobRefinesProg` for the 4-byte layout under `DecodeRel`. -/
+private def DirOk (DecodeRel : Arm64V2DecodeRel) (text : ByteArray) (base : Int64)
+    (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat)
+    (labels : Kraken.Label → Int64) (x : Directive) (off : Nat) : Prop :=
   match x with
   | .label _ => True
   | .byteArray bs => (text.extract off (off + bs.size)).data.toList = bs.data.toList
   | .word n e => ∃ bs, arm64EvalWord n e = some bs ∧ (text.extract off (off + n)).data.toList = bs
   | .instr inst =>
-    ∀ tail : List UInt8, ArmXmlKrakenDecodeRel base labelsNat poolAddr
+    ∀ tail : List UInt8, DecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) 4 inst (base + Int64.ofNat off) labels
 
 /-- `P` holds for every directive of a list laid out from byte offset `off`. -/
@@ -632,12 +726,12 @@ private theorem SegOk.get {P : Directive → Nat → Prop} :
     rw [List.take_succ_cons, codeBytes_cons, ← Nat.add_assoc]
     exact this
 
-private theorem refines_of_segOk (text : ByteArray) (base : Int64)
+private theorem refines_of_segOk (DecodeRel : Arm64V2DecodeRel) (text : ByteArray) (base : Int64)
     (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat) (prog : Program)
     (hsz : text.size = codeBytes prog) (hlt : codeBytes prog < 2 ^ 64)
-    (hseg : SegOk (DirOk text base labelsNat poolAddr
+    (hseg : SegOk (DirOk DecodeRel text base labelsNat poolAddr
       (arm64LabelsOf ((mkArm64V2Layout base).apply prog))) prog 0) :
-    CodeBlobRefinesProg (ArmXmlKrakenDecodeRel base labelsNat poolAddr) 4 arm64EvalWord
+    CodeBlobRefinesProg (DecodeRel base labelsNat poolAddr) 4 arm64EvalWord
       arm64LabelsOf prog (mkArm64V2Layout base) (CodeBlob.mkChecked .aarch64 text) := by
   have hfull : ((mkArm64V2Layout base).apply prog).sizeBefore prog.length =
       codeBytes prog := by
@@ -661,48 +755,101 @@ private theorem refines_of_segOk (text : ByteArray) (base : Int64)
     rw [hdir] at hd
     exact ⟨show (1 : Nat) ≤ 4 by decide, Nat.le_refl 4, hd⟩
 
-/-- Instructions and labels accepted by `walk` refine their text bytes. -/
-private theorem walk_segOk (d : ImageLit) (base : Int64) (labelsNat : String → Option Nat)
+/-- Instructions and labels accepted by `walkWith chk` refine their text bytes under `DecodeRel`. -/
+private theorem walkWith_segOk (DecodeRel : Arm64V2DecodeRel) (d : ImageLit)
+    (chk : Nat → Instr → Bool) (base : Int64) (labelsNat : String → Option Nat)
     (labels : Kraken.Label → Int64)
-    (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
-      ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
-    (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off) :
-    ∀ (ds : Program) (pc m pc' m' : Nat), d.walk ds pc m = some (pc', m') →
+    (hchk : ∀ pc ins, pc + 4 ≤ byteLen d.textNat → chk pc ins = true →
+      ∀ tail : List UInt8, DecodeRel base labelsNat d.poolAddr
+        ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels) :
+    ∀ (ds : Program) (pc m pc' m' : Nat), d.walkWith chk ds pc m = some (pc', m') →
       pc' ≤ byteLen d.textNat →
-      SegOk (DirOk d.text base labelsNat d.poolAddr labels) ds pc
+      SegOk (DirOk DecodeRel d.text base labelsNat d.poolAddr labels) ds pc
   | [], _, _, _, _, _, _ => trivial
   | .label l :: ds, pc, m, pc', m', h, hle => by
-    simp only [ImageLit.walk] at h
+    simp only [ImageLit.walkWith] at h
     cases hc : (Nat.beq (d.lblKey m) (labelKey l) && Nat.beq (d.lblOff m) pc) with
     | false => simp [hc] at h
     | true =>
       rw [hc, Bool.cond_true] at h
       exact SegOk.cons trivial
-        (walk_segOk d base labelsNat labels hres hlbl ds pc (m + 1) pc' m' h hle)
+        (walkWith_segOk DecodeRel d chk base labelsNat labels hchk ds pc (m + 1) pc' m' h hle)
   | .instr ins :: ds, pc, m, pc', m', h, hle => by
-    simp only [ImageLit.walk] at h
-    cases hc : d.instrOk pc ins with
+    simp only [ImageLit.walkWith] at h
+    cases hc : chk pc ins with
     | false => simp [hc] at h
     | true =>
       rw [hc, Bool.cond_true] at h
-      have hend := (walk_spec d ds (pc + 4) m pc' m' h).1
-      refine SegOk.cons ?_ (walk_segOk d base labelsNat labels hres hlbl ds (pc + 4) m pc' m' h hle)
-      unfold ImageLit.instrOk at hc
-      cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
-      | error _ => rw [henc] at hc; cases hc
-      | ok w =>
-        rw [henc] at hc
-        obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound (d.resolveLabel pc) (d.resolvePool pc) pc
-          labelsNat d.poolAddr (hres pc) (fun _ _ he => resolvePool_spec d he) ins w henc
-        have hbytes : (d.text.extract pc (pc + 4)).data.toList =
-            (u32ToLEBytes w).data.toList := by
-          rw [toList_extract, Nat.add_sub_cancel_left]
-          exact text_slice_u32 d.textNat w (by omega) (Nat.eq_of_beq_eq_true hc)
-        intro tail
-        exact ⟨rfl, w, dec, pc, by rw [hbytes]; exact armDecodeWordList_u32 w tail, hdec, rfl,
-          hlbl, hmk⟩
-  | .byteArray _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walk] at h
-  | .word _ _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walk] at h
+      have hend := (walkWith_spec d chk ds (pc + 4) m pc' m' h).1
+      exact SegOk.cons (hchk pc ins (by omega) hc)
+        (walkWith_segOk DecodeRel d chk base labelsNat labels hchk ds (pc + 4) m pc' m' h hle)
+  | .byteArray _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
+  | .word _ _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
+
+/-- Per-instruction soundness of non-page-relative `ImageLit.instrOk`. -/
+private theorem instrOk_decodeRel (d : ImageLit) (base : Int64) (labelsNat : String → Option Nat)
+    (labels : Kraken.Label → Int64)
+    (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
+      ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
+    (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
+    (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat) (hc : d.instrOk pc ins = true)
+    (tail : List UInt8) :
+    ArmXmlKrakenNoPageDecodeRel base labelsNat d.poolAddr
+      ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels := by
+  unfold ImageLit.instrOk at hc
+  cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
+  | error _ => rw [henc] at hc; cases hc
+  | ok w =>
+    rw [henc] at hc
+    obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound (d.resolveLabel pc) (d.resolvePool pc) pc
+      labelsNat d.poolAddr (hres pc) (fun _ _ he => resolvePool_spec d he) ins w henc
+    have hbytes : (d.text.extract pc (pc + 4)).data.toList = (u32ToLEBytes w).data.toList := by
+      rw [toList_extract, Nat.add_sub_cancel_left]
+      exact text_slice_u32 d.textNat w hle (Nat.eq_of_beq_eq_true hc)
+    exact ⟨noPageRelInstr_of_encodeInstr_none henc, rfl, w, dec, pc,
+      by rw [hbytes]; exact armDecodeWordList_u32 w tail, hdec, rfl, hlbl, hmk⟩
+
+/-- Per-instruction soundness of 4 KiB page-aligned `ImageLit.instrOkPage` (`base % 4096 = 0`). -/
+private theorem instrOkPage_decodeRel (d : ImageLit) (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64)
+    (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
+      ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
+    (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
+    (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat)
+    (hc : d.instrOkPage pc ins = true) (tail : List UInt8) :
+    ArmXmlKrakenPageDecodeRel base labelsNat d.poolAddr
+      ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels := by
+  unfold ImageLit.instrOkPage at hc
+  cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins
+      (some (d.resolvePage pc)) with
+  | error _ => rw [henc] at hc; cases hc
+  | ok w =>
+    rw [henc] at hc
+    have hpage : ∀ rp l pg lo, some (d.resolvePage pc) = some rp → rp l = .ok (pg, lo) →
+        ∃ tgt : Nat, labelsNat l = some tgt ∧
+          pg = Int.ofNat (tgt / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgt % 4096 := by
+      intro rp l pg lo heq hrp
+      cases heq
+      obtain ⟨hi, hk, hpg, hlo⟩ := resolvePage_spec d hrp
+      have hrl : d.resolveLabel pc l = .ok ((d.lblOff (d.hint pc) : Int) - (pc : Int)) := by
+        unfold ImageLit.resolveLabel
+        have hc' : (Nat.blt (d.hint pc) d.numLabels &&
+            Nat.beq (d.lblKey (d.hint pc)) (labelKey l)) = true := by
+          simp only [Bool.and_eq_true, Nat.blt_eq, Nat.beq_eq]
+          exact ⟨hi, hk⟩
+        dsimp only; rw [hc']; rfl
+      obtain ⟨tgt, hlab, hdlt⟩ := hres pc l _ hrl
+      have htgt : tgt = d.lblOff (d.hint pc) := by omega
+      exact ⟨tgt, hlab, htgt ▸ hpg, htgt ▸ hlo⟩
+    obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound_withPage (d.resolveLabel pc)
+      (d.resolvePool pc) (some (d.resolvePage pc)) pc labelsNat d.poolAddr (hres pc)
+      (fun _ _ he => resolvePool_spec d he) hpage ins w henc
+    have hbytes : (d.text.extract pc (pc + 4)).data.toList = (u32ToLEBytes w).data.toList := by
+      rw [toList_extract, Nat.add_sub_cancel_left]
+      exact text_slice_u32 d.textNat w hle (Nat.eq_of_beq_eq_true hc)
+    exact ⟨hbase4096, rfl, w, dec, pc,
+      by rw [hbytes]; exact armDecodeWordList_u32 w tail, hdec, rfl, hlbl, hmk⟩
 
 private theorem u64_size (v : UInt64) : (u64ToLEBytes v).size = 8 := rfl
 
@@ -741,25 +888,30 @@ private theorem codeBytes_poolTail (d : ImageLit) :
 
 /-! ## 5. Soundness -/
 
-/-- The conjuncts of a passing `checkImageCore`. -/
-private structure CoreFacts (dirs : Program) (d : ImageLit) (globals : List String) : Prop where
+/-- The conjuncts of a passing `d.metaOk globals && walkWith chk`. -/
+private structure CoreFactsWith (chk : ImageLit → Nat → Instr → Bool) (dirs : Program)
+    (d : ImageLit) (globals : List String) : Prop where
   valid : CodeImage.checkValidNat d.textNat d.textLen d.entries globals = true
   len_eq : d.textLen = d.poolStart + 8 * d.pool.length
   pad : d.needPad = true → natSlice d.textNat d.codeEnd 4 = 0
   pool : d.checkPool d.pool d.poolStart = true
   entries : ∀ e ∈ d.entries, d.labelAt (labelKey e.1) e.2 d.numLabels = true
-  walk : d.walk dirs 0 0 = some (d.codeEnd, d.numLabels)
+  walk : d.walkWith (chk d) dirs 0 0 = some (d.codeEnd, d.numLabels)
 
-private theorem coreFacts {dirs : Program} {d : ImageLit} {globals : List String}
-    (h : checkImageCore dirs d globals = true) : CoreFacts dirs d globals := by
-  simp only [checkImageCore, ImageLit.metaOk, ImageLit.walkOk, Bool.and_eq_true,
-    Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+private theorem coreFactsWith_of_meta_walk {chk : ImageLit → Nat → Instr → Bool}
+    {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : (d.metaOk globals &&
+      match d.walkWith (chk d) dirs 0 0 with
+      | some (pc, m) => Nat.beq pc d.codeEnd && Nat.beq m d.numLabels
+      | none => false) = true) : CoreFactsWith chk dirs d globals := by
+  simp only [ImageLit.metaOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨hv, hlen⟩, hpad⟩, hpool⟩, hent⟩, hw⟩ := h
   refine ⟨hv, Nat.eq_of_beq_eq_true hlen, fun hp => ?_, hpool, hent, ?_⟩
   · rcases hpad with hpad | hpad
     · rw [hp] at hpad; cases hpad
     · exact Nat.eq_of_beq_eq_true hpad
-  · cases hwk : d.walk dirs 0 0 with
+  · cases hwk : d.walkWith (chk d) dirs 0 0 with
     | none => rw [hwk] at hw; cases hw
     | some r =>
       rw [hwk] at hw
@@ -767,26 +919,50 @@ private theorem coreFacts {dirs : Program} {d : ImageLit} {globals : List String
       simp only [Bool.and_eq_true] at hw
       rw [Nat.eq_of_beq_eq_true hw.1, Nat.eq_of_beq_eq_true hw.2]
 
-private theorem CoreFacts.byteLen_eq {dirs : Program} {d : ImageLit} {globals : List String}
-    (F : CoreFacts dirs d globals) : byteLen d.textNat = d.textLen := by
+private theorem coreFacts {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImageCore dirs d globals = true) : CoreFactsWith ImageLit.instrOk dirs d globals :=
+  coreFactsWith_of_meta_walk h
+
+private theorem pageCoreFacts {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true) :
+    CoreFactsWith ImageLit.instrOkPage dirs d globals :=
+  coreFactsWith_of_meta_walk h
+
+private theorem CoreFactsWith.byteLen_eq {chk : ImageLit → Nat → Instr → Bool}
+    {dirs : Program} {d : ImageLit} {globals : List String}
+    (F : CoreFactsWith chk dirs d globals) : byteLen d.textNat = d.textLen := by
   have h1 := (CodeImage.checkValidNat_spec (arch := .aarch64) F.valid).1
   rwa [CodeImage.ofNat_text_size] at h1
 
-private theorem CoreFacts.codeBytes_prog {dirs : Program} {d : ImageLit} {globals : List String}
-    (F : CoreFacts dirs d globals) : codeBytes (d.prog dirs) = d.textLen := by
-  have hce := (walk_spec d dirs 0 0 _ _ F.walk).1
+private theorem CoreFactsWith.codeBytes_prog {chk : ImageLit → Nat → Instr → Bool}
+    {dirs : Program} {d : ImageLit} {globals : List String}
+    (F : CoreFactsWith chk dirs d globals) : codeBytes (d.prog dirs) = d.textLen := by
+  have hce := (walkWith_spec d (chk d) dirs 0 0 _ _ F.walk).1
   rw [Nat.zero_add] at hce
   rw [ImageLit.prog, codeBytes_append, ← hce, codeBytes_poolTail, F.len_eq]
+
+private theorem CoreFactsWith.progSmall {chk : ImageLit → Nat → Instr → Bool}
+    {dirs : Program} {d : ImageLit} {globals : List String}
+    (F : CoreFactsWith chk dirs d globals) (base : Int64) :
+    ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore
+      (d.prog dirs).length < 2 ^ 64 := by
+  have hmax := (CodeImage.checkValidNat_spec (arch := .aarch64) F.valid).2.2.1
+  rw [sizeBefore_eq, List.take_of_length_le (Nat.le_refl _), F.codeBytes_prog]
+  exact Nat.lt_trans hmax (by decide)
 
 /-- The host program of a checked image is smaller than `2 ^ 64` bytes. -/
 public theorem checkImageCore_progSmall {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true) (base : Int64) :
     ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore
-      (d.prog dirs).length < 2 ^ 64 := by
-  have F := coreFacts h
-  have hmax := (CodeImage.checkValidNat_spec (arch := .aarch64) F.valid).2.2.1
-  rw [sizeBefore_eq, List.take_of_length_le (Nat.le_refl _), F.codeBytes_prog]
-  exact Nat.lt_trans hmax (by decide)
+      (d.prog dirs).length < 2 ^ 64 :=
+  (coreFacts h).progSmall base
+
+/-- The host program of a checked 4 KiB page-aligned image is smaller than `2 ^ 64` bytes. -/
+public theorem checkPageImageCore_progSmall {dirs : Program} {d : ImageLit}
+    {globals : List String} (h : checkPageImageCore dirs d globals = true) (base : Int64) :
+    ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore
+      (d.prog dirs).length < 2 ^ 64 :=
+  (pageCoreFacts h).progSmall base
 
 /-- Host family of a checked image: `dirs ++ poolTail` under the 4-byte layout at `base`. -/
 @[instance_reducible, expose] public def imageHostOf {dirs : Program} {d : ImageLit}
@@ -794,9 +970,19 @@ public theorem checkImageCore_progSmall {dirs : Program} {d : ImageLit} {globals
     _root_.Host :=
   mkArm64V2Host (d.prog dirs) (mkArm64V2Layout base) (checkImageCore_progSmall h base)
 
+/-- Host family of a checked 4 KiB page-aligned image. -/
+@[instance_reducible, expose] public def pageImageHostOf {dirs : Program} {d : ImageLit}
+    {globals : List String} (h : checkPageImageCore dirs d globals = true) (base : Int64) :
+    _root_.Host :=
+  mkArm64V2Host (d.prog dirs) (mkArm64V2Layout base) (checkPageImageCore_progSmall h base)
+
 public theorem imageHostOf_prog {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true) (base : Int64) :
     @_root_.Host.prog (imageHostOf h base) = dirs ++ d.poolTail := rfl
+
+public theorem pageImageHostOf_prog {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true) (base : Int64) :
+    @_root_.Host.prog (pageImageHostOf h base) = dirs ++ d.poolTail := rfl
 
 /-- The checked directives sit at index `0` of the host program, at every load address. -/
 public theorem imageHostOf_infixAt {dirs : Program} {d : ImageLit} {globals : List String}
@@ -804,11 +990,29 @@ public theorem imageHostOf_infixAt {dirs : Program} {d : ImageLit} {globals : Li
     dirs.IsInfixAt (@_root_.Host.prog (imageHostOf h base)) 0 :=
   ⟨d.poolTail, rfl⟩
 
+/-- The checked directives sit at index `0` of the page-aligned host program. -/
+public theorem pageImageHostOf_infixAt {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true) (base : Int64) :
+    dirs.IsInfixAt (@_root_.Host.prog (pageImageHostOf h base)) 0 :=
+  ⟨d.poolTail, rfl⟩
+
 /-- `checkImageCore` includes the structural rules of `CodeImage.checkValidNat`. -/
 public theorem checkImageCore_validNat {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true) :
     CodeImage.checkValidNat d.textNat d.textLen d.entries globals = true :=
   (coreFacts h).valid
+
+/-- `checkPageImageCore` includes the structural rules of `CodeImage.checkValidNat`. -/
+public theorem checkPageImageCore_validNat {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true) :
+    CodeImage.checkValidNat d.textNat d.textLen d.entries globals = true :=
+  (pageCoreFacts h).valid
+
+/-- Every program passing `checkImageCore` avoids 4 KiB page-relative label instructions. -/
+public theorem checkImageCore_noPageRel {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImageCore dirs d globals = true) :
+    noPageRelProg dirs = true :=
+  walk_noPageRel d dirs 0 0 _ _ (coreFacts h).walk
 
 /-- `checkImageCore` from its two halves: the structural rules and a `walk` of the whole
 program, which may itself be composed from per-chunk walks (`ImageLit.walk_append_of`). -/
@@ -822,6 +1026,11 @@ public theorem checkImageCore_of_walk {dirs : Program} {d : ImageLit} {globals :
 public theorem checkImage_core {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImage dirs d globals = true) : checkImageCore dirs d globals = true := by
   simp only [checkImage, Bool.and_eq_true] at h
+  exact h.1
+
+public theorem checkPageImage_core {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImage dirs d globals = true) : checkPageImageCore dirs d globals = true := by
+  simp only [checkPageImage, Bool.and_eq_true] at h
   exact h.1
 
 private theorem poolTail_not_label (d : ImageLit) (j : Nat) (l : Kraken.Label) :
@@ -865,22 +1074,28 @@ public theorem ImageLit.dirs_labelsUnique (d : ImageLit) {dirs : Program}
       dirs[j]? = some (.label l) → i = j :=
   fun i j l hi hj => hu i j l (prog_of_dirs d hi) (prog_of_dirs d hj)
 
-/-- **Soundness of `checkImageCore`.** If the check passes and the host program's labels are
-unique, the image is loaded (`Arm64V2CodeLoaded`) at every non-wrapping address: each
-instruction's four text bytes decode under the Arm XML table to a row that matches the Kraken
-instruction, with label targets `imageLabels dirs` and pool targets `d.poolAddr`, and every
-pool target holds its constant. -/
-public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : List String}
-    (h : checkImageCore dirs d globals = true)
+/-- Shared soundness core parameterized by instruction checker `chk` and decode relation
+`DecodeRel`. -/
+private theorem coreFactsWith_loaded (DecodeRel : Arm64V2DecodeRel)
+    {chk : ImageLit → Nat → Instr → Bool} {dirs : Program} {d : ImageLit}
+    {globals : List String} (F : CoreFactsWith chk dirs d globals)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
       (d.prog dirs)[j]? = some (.label l) → i = j)
-    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
-    Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf h base) := by
-  have F := coreFacts h
+    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64)
+    (hchk : ∀ (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64),
+      (∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
+        ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int)) →
+      (∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off) →
+      ∀ pc ins, pc + 4 ≤ byteLen d.textNat → chk d pc ins = true →
+      ∀ tail : List UInt8, DecodeRel base labelsNat d.poolAddr
+        ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins
+        (base + Int64.ofNat pc) labels) :
+    Arm64V2CodeLoaded DecodeRel d.image base
+      (mkArm64V2Host (d.prog dirs) (mkArm64V2Layout base) (F.progSmall base)) := by
   have hbl := F.byteLen_eq
-  obtain ⟨hce, hnl, htab⟩ := walk_spec d dirs 0 0 _ _ F.walk
+  obtain ⟨hce, hnl, htab⟩ := walkWith_spec d (chk d) dirs 0 0 _ _ F.walk
   rw [Nat.zero_add] at hce hnl
-  have hsmall := checkImageCore_progSmall h base
+  have hsmall := F.progSmall base
   -- Table rows are labels of the program.
   have hrow : ∀ i, i < d.numLabels → ∀ sym, d.lblKey i = labelKey sym →
       (sym, d.lblOff i) ∈ progLabels dirs 0 := by
@@ -918,16 +1133,17 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
   have hcodeLe : d.codeEnd ≤ byteLen d.textNat := by
     have := codeBytes_poolTail d
     rw [hbl, F.len_eq]; omega
-  have hsegDirs := walk_segOk d base (imageLabels dirs) _ hres hlbl dirs 0 0 _ _ F.walk hcodeLe
+  have hsegDirs := walkWith_segOk DecodeRel d (chk d) base (imageLabels dirs) _
+    (hchk (imageLabels dirs) _ hres hlbl) dirs 0 0 _ _ F.walk hcodeLe
   have hP : ∀ (b : ByteArray) (off : Nat),
       (d.text.extract off (off + b.size)).data.toList = b.data.toList →
-      DirOk d.text base (imageLabels dirs) d.poolAddr
+      DirOk DecodeRel d.text base (imageLabels dirs) d.poolAddr
         (arm64LabelsOf ((mkArm64V2Layout base).apply (d.prog dirs)))
         (.byteArray b) off := fun _ _ hb => hb
   have hpoolLe : d.poolStart + 8 * d.pool.length ≤ byteLen d.textNat := by
     rw [hbl, F.len_eq]; exact Nat.le_refl _
   have hsegPool := pool_segOk d _ hP d.pool d.poolStart F.pool hpoolLe
-  have hsegTail : SegOk (DirOk d.text base (imageLabels dirs) d.poolAddr
+  have hsegTail : SegOk (DirOk DecodeRel d.text base (imageLabels dirs) d.poolAddr
       (arm64LabelsOf ((mkArm64V2Layout base).apply (d.prog dirs))))
       d.poolTail d.codeEnd := by
     unfold ImageLit.poolTail
@@ -968,7 +1184,8 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
     layout_start := rfl
     labels_unique := fun i j l hi hj => hu i j l hi hj
     refines_prog := ⟨imageLabels dirs, d.poolAddr, hpoolSound,
-      refines_of_segOk d.text base (imageLabels dirs) d.poolAddr (d.prog dirs) hsize hlt hseg⟩
+      refines_of_segOk DecodeRel d.text base (imageLabels dirs) d.poolAddr (d.prog dirs)
+        hsize hlt hseg⟩
     entry_addr := fun e he => by
       obtain ⟨i, hi, hk, ho⟩ := labelAt_spec d _ _ _ (F.entries e he)
       have hm := hrow i hi e.1 hk
@@ -978,6 +1195,47 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
       · change ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore k = e.2
         rw [sizeBefore_eq, hoff]
       · rw [hoff]; exact label_addr base (d.prog dirs) hsmall hu hk' }
+
+/-- **Non-page-relative soundness of `checkImageCore`.** Every passing check guarantees
+`ArmXmlKrakenNoPageDecodeRel` (no `ADRP (.label _)` or `ADD :lo12:(.label _)`) at every
+non-wrapping load address. -/
+public theorem checkImageCore_loaded_noPage {dirs : Program} {d : ImageLit}
+    {globals : List String}
+    (h : checkImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
+  coreFactsWith_loaded ArmXmlKrakenNoPageDecodeRel (coreFacts h) hu base hfit
+    (fun labelsNat labels hres hlbl pc ins hle hc tail =>
+      instrOk_decodeRel d base labelsNat labels hres hlbl pc ins hle hc tail)
+
+/-- **Soundness of `checkImageCore`.** If the check passes and the host program's labels are
+unique, the image is loaded (`Arm64V2CodeLoaded`) at every non-wrapping address (and contains no
+4 KiB page-relative `ADRP (.label _)` / `ADD :lo12:(.label _)` instructions). -/
+public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf h base) :=
+  (checkImageCore_loaded_noPage h hu base hfit).mono fun _ _ _ _ _ _ _ _ hr => hr.2
+
+/-- **4 KiB Page-Aligned Soundness of `checkPageImageCore`.** Enforces
+`base.toUInt64.toNat % 4096 = 0` so `ADRP (.label _)` and `ADD :lo12:(.label _)` instructions
+match hardware semantics, producing `Arm64V2PageCodeLoaded`. -/
+public theorem checkPageImageCore_loaded {dirs : Program} {d : ImageLit}
+    {globals : List String}
+    (h : checkPageImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2PageCodeLoaded d.image base (pageImageHostOf h base) :=
+  { base_aligned_4096 := hbase4096
+    loaded := coreFactsWith_loaded ArmXmlKrakenPageDecodeRel (pageCoreFacts h) hu base hfit
+      (fun labelsNat labels hres hlbl pc ins hle hc tail =>
+        instrOkPage_decodeRel d base hbase4096 labelsNat labels hres hlbl pc ins hle hc tail) }
 
 private theorem definedLabels_eq_map :
     ∀ (ds : Program) (pc : Nat),
@@ -1004,16 +1262,12 @@ private theorem definedLabels_prog (d : ImageLit) (dirs : Program) :
   unfold _root_.Program.definedLabels at htail ⊢
   rw [List.filterMap_append, htail, List.append_nil]
 
-/-- A passing `checkImage` makes the labels of the host program unique. -/
-public theorem checkImage_labelsUnique {dirs : Program} {d : ImageLit} {globals : List String}
-    (h : checkImage dirs d globals = true) :
+private theorem coreFactsWith_labelsUnique {chk : ImageLit → Nat → Instr → Bool}
+    {dirs : Program} {d : ImageLit} {globals : List String}
+    (F : CoreFactsWith chk dirs d globals) (hk : d.keysNodup d.numLabels = true) :
     ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
       (d.prog dirs)[j]? = some (.label l) → i = j := by
-  have hc := checkImage_core h
-  have hk : d.keysNodup d.numLabels = true := by
-    simp only [checkImage, Bool.and_eq_true] at h; exact h.2
-  have F := coreFacts hc
-  obtain ⟨_, hnl, htab⟩ := walk_spec d dirs 0 0 _ _ F.walk
+  obtain ⟨_, hnl, htab⟩ := walkWith_spec d (chk d) dirs 0 0 _ _ F.walk
   rw [Nat.zero_add] at hnl
   have hnd : (_root_.Program.definedLabels (d.prog dirs)).Nodup := by
     rw [definedLabels_prog, definedLabels_eq_map dirs 0, List.Nodup, List.pairwise_iff_getElem]
@@ -1024,7 +1278,26 @@ public theorem checkImage_labelsUnique {dirs : Program} {d : ImageLit} {globals 
     have h2 := (htab j hj).1
     rw [Nat.zero_add] at h1 h2
     exact keysNodup_spec d _ hk j i hij (hnl ▸ hj) (by rw [h1, h2, heq])
-  exact @_root_.Host.labelsUnique_of_nodup (imageHostOf hc 0) hnd
+  exact @_root_.Host.labelsUnique_of_nodup
+    (mkArm64V2Host (d.prog dirs) (mkArm64V2Layout 0) (F.progSmall 0)) hnd
+
+/-- A passing `checkImage` makes the labels of the host program unique. -/
+public theorem checkImage_labelsUnique {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImage dirs d globals = true) :
+    ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j := by
+  have hk : d.keysNodup d.numLabels = true := by
+    simp only [checkImage, Bool.and_eq_true] at h; exact h.2
+  exact coreFactsWith_labelsUnique (coreFacts (checkImage_core h)) hk
+
+/-- A passing `checkPageImage` makes the labels of the host program unique. -/
+public theorem checkPageImage_labelsUnique {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImage dirs d globals = true) :
+    ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j := by
+  have hk : d.keysNodup d.numLabels = true := by
+    simp only [checkPageImage, Bool.and_eq_true] at h; exact h.2
+  exact coreFactsWith_labelsUnique (pageCoreFacts (checkPageImage_core h)) hk
 
 /-- **Soundness of `checkImage`.** A passing check alone gives `Arm64V2CodeLoaded` at every
 non-wrapping load address: no assembler run, build equation or label hypothesis remains. -/
@@ -1033,6 +1306,16 @@ public theorem checkImage_loaded {dirs : Program} {d : ImageLit} {globals : List
     (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf (checkImage_core h) base) :=
   checkImageCore_loaded (checkImage_core h) (checkImage_labelsUnique h) base hfit
+
+/-- **4 KiB Page-Aligned Soundness of `checkPageImage`.** Requires
+`base.toUInt64.toNat % 4096 = 0` and produces `Arm64V2PageCodeLoaded`. -/
+public theorem checkPageImage_loaded {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImage dirs d globals = true) (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2PageCodeLoaded d.image base (pageImageHostOf (checkPageImage_core h) base) :=
+  checkPageImageCore_loaded (checkPageImage_core h) (checkPageImage_labelsUnique h) base
+    hbase4096 hfit
 
 /-- What a realization needs of the host family, at every address where the image fits: the
 checked directives start the host program, and the image is loaded. -/
@@ -1054,16 +1337,47 @@ public theorem checkImage_hosts {dirs : Program} {d : ImageLit} {globals : List 
         (imageHostOf (checkImage_core h) base) :=
   ⟨imageHostOf_infixAt _ base, checkImage_loaded h base hfit⟩
 
+/-- 4 KiB page-aligned host witness from `checkPageImageCore` (`base % 4096 = 0`). -/
+public theorem checkPageImageCore_hosts {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    dirs.IsInfixAt (@_root_.Host.prog (pageImageHostOf h base)) 0 ∧
+      Arm64V2PageCodeLoaded d.image base (pageImageHostOf h base) :=
+  ⟨pageImageHostOf_infixAt h base, checkPageImageCore_loaded h hu base hbase4096 hfit⟩
+
+/-- 4 KiB page-aligned host witness from `checkPageImage` (`base % 4096 = 0`). -/
+public theorem checkPageImage_hosts {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImage dirs d globals = true) (base : Int64)
+    (hbase4096 : base.toUInt64.toNat % 4096 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    dirs.IsInfixAt (@_root_.Host.prog (pageImageHostOf (checkPageImage_core h) base)) 0 ∧
+      Arm64V2PageCodeLoaded d.image base (pageImageHostOf (checkPageImage_core h) base) :=
+  ⟨pageImageHostOf_infixAt _ base, checkPageImage_loaded h base hbase4096 hfit⟩
+
 /-- The text of a checked image has exactly `textLen` bytes. -/
 public theorem checkImageCore_textSize {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true) : d.image.text.size = d.textLen :=
   (CodeImage.checkValidNat_spec (arch := .aarch64) (coreFacts h).valid).1
+
+/-- The text of a checked 4 KiB page-aligned image has exactly `textLen` bytes. -/
+public theorem checkPageImageCore_textSize {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkPageImageCore dirs d globals = true) : d.image.text.size = d.textLen :=
+  (CodeImage.checkValidNat_spec (arch := .aarch64) (pageCoreFacts h).valid).1
 
 /-- Every required entry of a checked image resolves to an in-bounds offset. -/
 public theorem checkImageCore_hasValidEntry {dirs : Program} {d : ImageLit}
     {globals : List String} (h : checkImageCore dirs d globals = true)
     {g : String} (hg : g ∈ globals) : d.image.hasValidEntry g = true :=
   CodeImage.checkValidNat_hasValidEntry (coreFacts h).valid hg
+
+/-- Every required entry of a checked 4 KiB page-aligned image resolves to an in-bounds offset. -/
+public theorem checkPageImageCore_hasValidEntry {dirs : Program} {d : ImageLit}
+    {globals : List String} (h : checkPageImageCore dirs d globals = true)
+    {g : String} (hg : g ∈ globals) : d.image.hasValidEntry g = true :=
+  CodeImage.checkValidNat_hasValidEntry (pageCoreFacts h).valid hg
 
 /-! ## 6. Literal Construction Helpers
 
@@ -1072,12 +1386,13 @@ list. Nothing is proved about them: `checkImage` validates the literal they prod
 
 @[expose] public section
 
-/-- Label operand of a branch, PC-relative `ADR`, or label-relative load. -/
+/-- Label operand of a branch, PC-relative `ADR`/`ADRP`/`ADD :lo12:`, or label-relative load. -/
 def instrLabel? : Instr → Option String
   | ⟨_, .B (.label l)⟩ | ⟨_, .BL (.label l)⟩ | ⟨_, .B_cond _ (.label l)⟩
   | ⟨_, .CBZ _ (.label l)⟩ | ⟨_, .CBNZ _ (.label l)⟩
   | ⟨_, .TBZ _ _ (.label l)⟩ | ⟨_, .TBNZ _ _ (.label l)⟩ => some l
-  | ⟨_, .ADR _ (.label l)⟩ => some l
+  | ⟨_, .ADR _ (.label l)⟩ | ⟨_, .ADRP _ (.label l)⟩ => some l
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label l), .S0⟩)⟩ => some l
   | ⟨_, .LDR _ (.lit (.addr a))⟩ => some a.label
   | ⟨_, .LDRSW _ (.lit (.addr a))⟩ => some a.label
   | _ => none
@@ -1114,12 +1429,12 @@ structure Arm64ChunkMeta where
   pool : List UInt64
 
 /-- Little-endian value of the instruction bytes of `ds` laid out from `pc`, added to `acc`,
-with operands resolved through the tables of `d` (`d.textNat` is not read). -/
+with operands resolved through the tables of `d` (`d.textNat` is not read; non-page-relative). -/
 def ImageLit.encodeCode (d : ImageLit) : Program → Nat → Nat → Option Nat
   | [], _, acc => some acc
   | .label _ :: ds, pc, acc => d.encodeCode ds pc acc
   | .instr ins :: ds, pc, acc =>
-    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
     | .ok w =>
       let acc' := acc + (w.toNat <<< (8 * pc))
       -- The comparison forces `acc'` so the kernel keeps one literal, not a chain of sums.
@@ -1127,20 +1442,75 @@ def ImageLit.encodeCode (d : ImageLit) : Program → Nat → Nat → Option Nat
     | .error _ => none
   | _ :: _, _, _ => none
 
+/-- Little-endian value of the instruction bytes of `ds` laid out from `pc`, added to `acc`,
+allowing 4 KiB page-relative `ADRP (.label _)` and `ADD :lo12:(.label _)` (`checkPageImage`). -/
+def ImageLit.encodeCodePage (d : ImageLit) : Program → Nat → Nat → Option Nat
+  | [], _, acc => some acc
+  | .label _ :: ds, pc, acc => d.encodeCodePage ds pc acc
+  | .instr ins :: ds, pc, acc =>
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins (some (d.resolvePage pc)) with
+    | .ok w =>
+      let acc' := acc + (w.toNat <<< (8 * pc))
+      bif Nat.ble acc acc' then d.encodeCodePage ds (pc + 4) acc' else none
+    | .error _ => none
+  | _ :: _, _, _ => none
+
 /-- Little-endian value of the instruction bytes of `ds` laid out from global `pc` and local
 chunk offset `locPc`, added to `acc`, with operands resolved through the tables of `d`
-(`d.textNat` is not read). -/
+(`d.textNat` is not read; non-page-relative). -/
 def ImageLit.encodeCodeSlice (d : ImageLit) : Program → Nat → Nat → Nat → Option Nat
   | [], _, _, acc => some acc
   | .label _ :: ds, pc, locPc, acc => d.encodeCodeSlice ds pc locPc acc
   | .instr ins :: ds, pc, locPc, acc =>
-    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins with
+    match encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
     | .ok w =>
       let acc' := acc + (w.toNat <<< (8 * locPc))
       -- The comparison forces `acc'` so the kernel keeps one literal, not a chain of sums.
       bif Nat.ble acc acc' then d.encodeCodeSlice ds (pc + 4) (locPc + 4) acc' else none
     | .error _ => none
   | _ :: _, _, _, _ => none
+
+/-- Untrusted pure `ImageLit` builder for 4 KiB page-aligned programs (`ADRP + ADD :lo12:`),
+validated independently by `checkPageImage`. -/
+def buildPageImageLit (dirs : Program) (globals : List String) : ImageLit :=
+  let labels := progLabels dirs 0
+  let numLabels := labels.length
+  let keys := labels.map fun p => labelKey p.1
+  let keyBits := keys.foldl (fun a k => max a (k.log2 + 1)) 1
+  let lblKeys := (keys.zipIdx).foldl (fun acc (k, i) => acc ||| (k <<< (keyBits * i))) 0
+  let lblOffs := (labels.zipIdx).foldl (fun acc (p, i) => acc ||| (p.2 <<< (64 * i))) 0
+  let findLbl (sym : String) : Option (Nat × Nat) :=
+    (labels.zipIdx).find? (fun (p, _) => p.1 == sym) |>.map fun (p, i) => (i, p.2)
+  let rec scanRefs (ds : Program) (pc hints : Nat) (pool : List UInt64) :
+      Nat × Nat × List UInt64 :=
+    match ds with
+    | [] => (pc, hints, pool)
+    | .label _ :: rest => scanRefs rest pc hints pool
+    | .instr ins :: rest =>
+      let hints' := match instrLabel? ins with
+        | some sym => match findLbl sym with
+          | some (i, _) => hints ||| (i <<< (8 * pc))
+          | none => hints
+        | none => hints
+      let pool' :=
+        let pv := dirPool (.instr ins)
+        if pv != 0 then
+          let u := UInt64.ofNat (pv - 1)
+          if pool.contains u then pool else pool ++ [u]
+        else pool
+      scanRefs rest (pc + 4) hints' pool'
+    | _ :: rest => scanRefs rest pc hints pool
+  let (codeEnd, hints, pool) := scanRefs dirs 0 0 []
+  let entries := globals.filterMap fun g => (findLbl g).map fun (_, off) => (g, off)
+  let d0 : ImageLit :=
+    { textNat := 0, textLen := 0, codeEnd, numLabels, keyBits, lblKeys, lblOffs, hints,
+      pool, entries }
+  let codeNat := (d0.encodeCodePage dirs 0 0).getD 0
+  let poolStart := d0.poolStart
+  let text := (pool.zipIdx).foldl
+    (fun acc (u, i) => acc ||| (u.toNat <<< (8 * (poolStart + 8 * i)))) codeNat
+  let textLen := poolStart + 8 * pool.length
+  { d0 with textNat := text ||| (1 <<< (8 * textLen)), textLen }
 
 end
 

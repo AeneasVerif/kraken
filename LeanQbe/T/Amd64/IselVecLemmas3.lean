@@ -608,7 +608,7 @@ private theorem x64EmitUnpair_vec_eq {a b : Ty}
       else if h : a = b ∧ x64IsBridgeSubVec a ∧ a.size = 64 then
         match pa with
         | .vec vs =>
-          some ([x64Avx128I (.pshufd (.avx (.xmm .mm14)) (.avx (.xmm vs)) (.int64 0x4e)),
+          some ([x64Avx128I (.vunpckhpd (.xmm .mm14) (.xmm vs) (.avx (.xmm vs))),
             x64Avx128I (.vmovq (.xmm v0) (.xmm vs)),
             x64Avx128I (.vmovq (.xmm v1) (.xmm .mm14))], maskNone)
         | .imm c =>
@@ -775,7 +775,16 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
           have hvs : vs ∉ x64VecScratch := hpaV vs (by simp [tupArgVecs])
           have h14_vs : (.mm14 : RegMm) ≠ vs := (ne_of_not_mem_x64VecScratch hvs).1.symm
           apply vecFallsTo_of_wp
-          simp only [emitClean_cons, emitClean_nil]; isel_steps
+          simp only [emitClean_cons, emitClean_nil]
+          refine Program.wp.cons (Directive.FallsTo.wp (by
+            intro _ p next jmp Q hk; simp only [t_step_simp]
+            dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
+            exact hk _ rfl)) ?_
+          rintro s1 rfl
+          refine Program.wp.cons (Directive.FallsTo.wp (IselStep.fallsTo_vmovq_reg v0 vs _)) ?_
+          rintro s2 rfl
+          refine Program.wp.mono (Directive.FallsTo.wp (IselStep.fallsTo_vmovq_reg v1 .mm14 _)) ?_
+          rintro s' rfl
           have hvs_eq : (s.zmms.get512 vs).setWidth 128 =
               (((toBits b v.2).cast hb64 ++ (toBits a v.1).cast hcond.2.2).cast
                 (by decide : 64 + 64 = 128)) := by
@@ -783,23 +792,36 @@ private theorem x64EmitUnpair_spec {h : Host} {k : Nat} {a b : Ty}
                 (by omega : 128 ≤ (Ty.pair a b).size),
               hhv.2, setWidth_of_eq hle128, toBits_pair64_eq hcond.1 hcond.2.2 v.1 v.2]
           refine ⟨⟨⟨(v.1, v.2, ()), hwp, TRel.cons ?_ (TRel.cons ?_ .nil)⟩, rfl⟩,
-            by isel_x64_frame⟩
+            vecFrame_upd (fun _ _ => rfl) (fun vr hvr => by
+              simp only [tupDstVecs, tupFlatMap, PDst.vecs, List.cons_append, List.nil_append,
+                x64VecScratch, List.mem_cons, List.not_mem_nil, or_false, not_or] at hvr
+              dsimp only
+              rw [RegZmms.get512_set_xmm_of_ne _ (Ne.symm hvr.2.1),
+                RegZmms.get512_set_xmm_of_ne _ (Ne.symm hvr.1),
+                RegZmms.get512_set_xmm_of_ne _ (Ne.symm hvr.2.2.1)]) (Or.inr rfl)⟩
           · refine ⟨by omega, ?_⟩; dsimp only [x64Mach]
             rw [RegZmms.get512_set_xmm_of_ne _ hv01.symm,
               zmms_set_xmm64_width (by omega : a.size ≤ 64),
-              RegZmms.get512_setLegacy_xmm_of_ne _ h14_vs,
+              RegZmms.get512_set_xmm_of_ne _ h14_vs,
               ← BitVec.setWidth_setWidth_of_le (s.zmms.get512 vs) (by omega : a.size ≤ 128),
               hvs_eq]
             bv_bit_grind
           · refine ⟨by omega, ?_⟩; dsimp only [x64Mach]
             rw [zmms_set_xmm64_width (by omega : b.size ≤ 64),
-              RegZmms.get512_set_xmm_of_ne _ h14_v0.symm, RegZmms.get512_setLegacy_xmm,
-              ← BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 128),
-              setWidth_replaceLow (by decide), Int64.toBitVec_ofNat, hvs_eq,
-              ← BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 64),
-              show BitVec.setWidth 8 (78 : BitVec 64) = 0x4e#8 from rfl,
-              shufd_0x4e_hi64]
-            bv_bit_grind
+              RegZmms.get512_set_xmm_of_ne _ h14_v0.symm, RegZmms.get512_set_xmm_same,
+              BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 512)]
+            simp only [RegZmms.get_eq_setWidth, AvxReg.base, AvxWidth.bits, hvs_eq]
+            unfold BitVec.packedBinOp BitVec.ofLanes BitVec.lane
+            simp only [show (128 : Nat) / 128 = 1 from rfl, List.range, List.range.loop,
+              List.foldl_cons, List.foldl_nil, Nat.mul_zero]
+            have h64 : ∀ x y : BitVec 64,
+                let xy : BitVec 128 := (x ++ y).cast (by decide : 64 + 64 = 128)
+                (0#128 ||| (((xy.extractLsb' 0 128).extractLsb' 64 64 ++
+                  (xy.extractLsb' 0 128).extractLsb' 64 64).setWidth 128 <<< 0)).setWidth 64 =
+                x := by intro x y; bv_bit_grind
+            rw [← BitVec.setWidth_setWidth_of_le _ (by omega : b.size ≤ 64), BitVec.setWidth_eq,
+              h64 ((toBits b v.2).cast hb64) ((toBits a v.1).cast hcond.2.2)]
+            apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
         | imm cc =>
           rcases hhv with rfl
           simp only [Option.some.injEq, Prod.mk.injEq] at hc
@@ -1708,6 +1730,11 @@ theorem x64Vop_noLab {sig rs : List Ty} {code : OpCode sig rs}
     (h : x64Vop code pas dsts vh = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c := by nolab_auto
 
+theorem x64EmitFmaMem_noLab {t : Ty} {vd : RegMm} {pa : PArg Reg64 RegMm CondCode t}
+    {addrB : AddrArg Reg64} {pc : PArg Reg64 RegMm CondCode t} {c : List Directive}
+    {clob : FlagMask} (h : x64EmitFmaMem t vd pa addrB pc = some (c, clob)) (l : Sym) :
+    Kraken.Directive.label l ∉ c := by nolab_auto
+
 end NoLab
 
 /-- Certified `VecTarget` instance for SysV x64 (`x64Vec`). -/
@@ -1725,6 +1752,9 @@ theorem x64VecSpec :
     x64Vop_spec (vh := vh) hc
   vload_spec := x64Vload_spec
   vstore_spec := x64Vstore_spec
+  vffmaMem_spec :=
+    fun {_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _} hfn hc haR _ hvd hpaV hha hload hhc hwp => by
+    cases hfn; exact x64EmitFmaMem_spec hc haR hvd hpaV hha hload hhc hwp
 
 /-! ## 5. Kernel `rfl` `ParserChecks` (`Kraken.X64.Parser`) -/
 
@@ -1733,7 +1763,7 @@ section ParserChecks
 open Kraken.X64.Parser
 
 private theorem parser_evex_rfl :
-    ⸨prog| movups %xmm1, %xmm0 ⸩ = x64Vec.vmov .w128 .mm0 .mm1 ∧
+    ⸨prog| vmovups %xmm1, %xmm0 ⸩ = x64Vec.vmov .w128 .mm0 .mm1 ∧
     ⸨prog| vmovups %ymm1, %ymm0 ⸩ = x64Vec.vmov .w256 .mm0 .mm1 ∧
     ⸨prog| vmovdqu32 %zmm1, %zmm0 ⸩ = x64Vec.vmov .w512 .mm0 .mm1 ∧
     some (⸨prog| vpaddd %ymm2, %ymm1, %ymm0 ⸩, maskNone) =
@@ -1763,20 +1793,21 @@ private theorem parser_sse_mem_bridge_rfl :
       x64Vec.vop (.fadd v4f32) (.vec .mm0, .vec .mm1, ()) (.vec .mm0, ()) .default ∧
     some (⸨prog| subps %xmm1, %xmm0 ⸩, maskNone) =
       x64Vec.vop (.fsub v4f32) (.vec .mm0, .vec .mm1, ()) (.vec .mm0, ()) .default ∧
-    ⸨prog| movups %xmm0, (%rsp) ⸩ = x64Vec.vslotSt .w128 0 .mm0 ∧
-    ⸨prog| movups 16(%rsp), %xmm0 ⸩ = x64Vec.vslotLd .w128 .mm0 2 ∧
+    ⸨prog| vmovups %xmm0, (%rsp) ⸩ = x64Vec.vslotSt .w128 0 .mm0 ∧
+    ⸨prog| vmovups 16(%rsp), %xmm0 ⸩ = x64Vec.vslotLd .w128 .mm0 2 ∧
     ⸨prog| vmovq %xmm0, (%rsp); vmovq (%rsp), %xmm1 ⸩ =
       x64Vec.vslotSt .w64 0 .mm0 ++ x64Vec.vslotLd .w64 .mm1 0 ∧
     ⸨prog| movabs $4294967296, %r10; vmovups (%rsp, %r10, 1), %ymm0 ⸩ =
       x64Vec.vslotLd .w256 .mm0 (2 ^ 29) ∧
-    some (⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; movups (%r10), %xmm0 ⸩,
+    some (⸨prog| movabs $2147483648, %r10; leaq (%rbx, %r10, 1), %r10; vmovups (%r10), %xmm0 ⸩,
       maskNone) =
       x64Vec.vload v4i32 .mm0 (.baseDisp .rbx 2147483648) ∧
     some (
     ⸨prog| movl %edi, %r10d; movl %esi, %r11d; shlq $32, %r11; orq %r11, %r10; vmovq %r10, %xmm0 ⸩,
       maskAll) =
       x64Vec.vop (.mkpair i32 i32) (.gpr .rdi, .gpr .rsi, ()) (.vec .mm0, ()) .default ∧
-    some (⸨prog| pshufd $0x4e, %xmm0, %xmm14; vmovq %xmm0, %xmm1; vmovq %xmm14, %xmm2 ⸩, maskNone) =
+    some ([x64Avx128 (.vunpckhpd (.xmm .mm14) (.xmm .mm0) (.avx (.xmm .mm0)))] ++
+          ⸨prog| vmovq %xmm0, %xmm1; vmovq %xmm14, %xmm2 ⸩, maskNone) =
       x64Vec.vop (.unpair (Ty.vec 1 i32) (Ty.vec 1 i32)) (.vec .mm0, ())
         (.vec .mm1, .vec .mm2, ()) .default ∧
     some (⸨prog| vmovq %xmm0, %r10; movl %r10d, %eax; shrq $32, %r10; movl %r10d, %edx ⸩, maskAll) =

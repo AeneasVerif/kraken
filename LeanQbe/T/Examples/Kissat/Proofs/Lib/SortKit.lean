@@ -44,6 +44,11 @@ public theorem u32PairToU64_hi_toNat (lo hi : BitVec 32) :
   rw [u32PairToU64_shr32, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide))]
 
+public theorem u32PairToU64_hi_setWidth32 (lo hi : BitVec 32) :
+    (u32PairToU64 lo hi >>> 32).setWidth 32 = hi :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_setWidth, u32PairToU64_hi_toNat, Nat.mod_eq_of_lt hi.isLt])
+
 public theorem u32PairToU64_and_mask32 (lo hi : BitVec 32) :
     u32PairToU64 lo hi &&& 4294967295#64 = lo.setWidth 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi_lt
@@ -574,6 +579,26 @@ public theorem natMaxHeap_sift_step {α : Type _} (d : α) (f : α → Nat) {xs 
   (∀ j < n, (xs[j]?.getD 0#32).toNat < dom ∧ active (xs[j]?.getD 0#32).toNat) ∧
   (∀ a < n, ∀ b < n, a ≠ b → (xs[a]?.getD 0#32).toNat ≠ (xs[b]?.getD 0#32).toNat) ∧
   (∀ l < dom, active l → ∃ j < n, (xs[j]?.getD 0#32).toNat = l)
+
+public theorem idxCovers_lt {xs : List (BitVec 32)} {n dom : Nat} {active : Nat → Prop}
+    (h : IdxCovers xs n dom active) {j : Nat} (hj : j < n) :
+    (xs[j]?.getD 0#32).toNat < dom :=
+  (h.1 j hj).1
+
+public theorem idxCovers_active {xs : List (BitVec 32)} {n dom : Nat} {active : Nat → Prop}
+    (h : IdxCovers xs n dom active) {j : Nat} (hj : j < n) :
+    active (xs[j]?.getD 0#32).toNat :=
+  (h.1 j hj).2
+
+public theorem idxCovers_nodup {xs : List (BitVec 32)} {n dom : Nat} {active : Nat → Prop}
+    (h : IdxCovers xs n dom active) {a b : Nat} (ha : a < n) (hb : b < n) (hab : a ≠ b) :
+    (xs[a]?.getD 0#32).toNat ≠ (xs[b]?.getD 0#32).toNat :=
+  h.2.1 a ha b hb hab
+
+public theorem idxCovers_surj {xs : List (BitVec 32)} {n dom : Nat} {active : Nat → Prop}
+    (h : IdxCovers xs n dom active) {l : Nat} (hl : l < dom) (ha : active l) :
+    ∃ j < n, (xs[j]?.getD 0#32).toNat = l :=
+  h.2.2 l hl ha
 
 public theorem idxCovers_swap {xs : List (BitVec 32)} {n dom : Nat} {active : Nat → Prop}
     (hcov : IdxCovers xs n dom active) {i j : Nat} (hi : i < n) (hj : j < n)

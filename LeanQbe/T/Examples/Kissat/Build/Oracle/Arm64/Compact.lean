@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Compact
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS13
@@ -56,15 +57,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "000A040A09015001A0010000000011921710100292B327820202392B3E527830205XU23100230002010E22",
   "1122201EE62635155155155116C51164666261616bmWbYneoWYH0eWXeWWWWWam00oWaWWqWWWWWYe40XgWWW",
   "qmWqgbYoWW00Zst+h/ol+Yldpv/vlN00021200"]
-@[expose] def ext_kissat_compacting : List (SigEntry × Nat) :=
-  [(("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+@[expose] def ext_kissat_compacting : List (SigEntry × Nat) := Oracle.Compact.ext_kissat_compacting
 
 @[expose] def hint_kissat_compact_flush_trail : armIsa.Hints := _decH #[
   "A2001100118100B180C012001A0010000000000neH000oaY4000Z/+xtxN0000000"]
 @[expose] def ext_kissat_compact_flush_trail : List (SigEntry × Nat) :=
-  [(("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Compact.sigs_kissat_compact_flush_trail.zip [944]
 
 @[expose] def hint_kissat_compact_assign_map : armIsa.Hints := _decH #[
   "V281D151E161F0157111G0C1G0G011A200A000910091110091A200A000910093001A00100768E6GF8DCEA5",
@@ -121,7 +119,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/++dl//zW+l/pzstvszt/vl/yw/+k/dltiYf/+k//V0006B2567389GHIA00"]
   { h with crossData := CrossOracleS13.cd_arm_kissat_compact_arena }
 @[expose] def ext_kissat_compact_arena : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208)]
+  Oracle.Compact.sigs_kissat_compact_arena.zip [208]
 
 @[expose] def hint_kissat_compact_variables : armIsa.Hints :=
   let h := _decH #[
@@ -189,7 +187,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWuWgrgeWXgL0mWWeWqWWWWoWW00eamYefWfWYaWgWWWWfWW00fWWWaWXWWeWWWWeWWW00ddo/vZb/b/xp/X//",
   "//bt/V000252567300"]
 @[expose] def ext_kissat_compact_heap : List (SigEntry × Nat) :=
-  [(("kissat_push_heap", [i64, i32], []), 0)]
+  Oracle.Compact.sigs_kissat_compact_heap.zip [0]
 
 @[expose] def hint_kissat_compact : armIsa.Hints :=
   let h := _decH #[
@@ -208,16 +206,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "zz/+yyytx////xszN0001325600"]
   { h with crossData := CrossOracleS14.cd_arm_kissat_compact }
 @[expose] def ext_kissat_compact : List (SigEntry × Nat) :=
-  [(("kissat_compact_flush_trail", [i64], [i64]), 960),
-   (("kissat_compact_assign_map", [i64], [i64]), 0),
-   (("kissat_compact_record_extend", [i64, i64, i64], [.bool]), 0),
-   (("kissat_compact_binaries", [i64, i64, i64], []), 64),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_compact_arena", [i64, i64], [i64]), 352),
-   (("kissat_compact_variables", [i64, i64, i64], []), 176),
-   (("kissat_compact_queue", [i64, i64], []), 0),
-   (("kissat_compact_heap", [i64, i64], []), 64),
-   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 288)]
+  Oracle.Compact.sigs_kissat_compact.zip [960, 0, 0, 64, 112, 352, 176, 0, 64, 288]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_compacting,
     hint_kissat_compact_flush_trail, hint_kissat_compact_assign_map,
@@ -226,13 +215,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_compact_heap, hint_kissat_compact]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_flush_trail", [i64], [i64]), 944),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_push_heap", [i64, i32], []), 0),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 288)]
+  Oracle.Compact.sigs.zip [80, 16, 80, 944, 208, 0, 112, 288]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Compact

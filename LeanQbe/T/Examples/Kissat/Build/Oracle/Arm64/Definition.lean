@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Definition
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS58
@@ -80,10 +81,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/+/ph/u/p/+/p+Xvl+e/+ey/d+Xvt/alvlz/t/o//xd+Zu//V0mWW003B8C2D6EFGH0400"]
   { h with crossData := CrossOracleS58.cd_arm_kissat_def_certify_unit }
 @[expose] def ext_kissat_def_certify_unit : List (SigEntry × Nat) :=
-  [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kitten_init", [i64, i32], []), 48),
-   (("kitten_add_clause", [i64, i64, i32], [.bool]), 16),
-   (("kitten_solve", [i64, i64], [i64]), 336)]
+  Oracle.Definition.sigs_kissat_def_certify_unit.zip [64, 48, 16, 336]
 
 @[expose] def hint_kissat_def_kitten_max_vars : armIsa.Hints := _decH #[
   "9170806060608090709100190010024616000050XG0+ZH0000000"]
@@ -211,9 +209,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "x/tyj/t/l/sx//////yZV000CB8C2D6EFGH0400"]
   { h with crossData := CrossOracleS60.cd_arm_kissat_def_kitten_analyze }
 @[expose] def ext_kissat_def_kitten_analyze : List (SigEntry × Nat) :=
-  [(("kissat_def_kitten_analyze_clause", [i64, i32, i32], []), 64),
-   (("kissat_def_kitten_backtrack", [i64, i32], []), 0),
-   (("kissat_def_kitten_watch", [i64, i32, i32, i32, i32], []), 0)]
+  Oracle.Definition.sigs_kissat_def_kitten_analyze.zip [64, 0, 0]
 
 @[expose] def hint_kissat_def_kitten_solve : armIsa.Hints :=
   let h := _decH #[
@@ -240,9 +236,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "l+h+/zs++///tp/x//t///////zilylz/t+/z//wt//xuV0004B8C2D6EFGH0400"]
   { h with crossData := CrossOracleS60.cd_arm_kissat_def_kitten_solve }
 @[expose] def ext_kissat_def_kitten_solve : List (SigEntry × Nat) :=
-  [(("kissat_def_kitten_backtrack", [i64, i32], []), 0),
-   (("kissat_def_kitten_propagate", [i64], [i32]), 192),
-   (("kissat_def_kitten_analyze", [i64, i32], [.bool]), 256)]
+  Oracle.Definition.sigs_kissat_def_kitten_solve.zip [0, 192, 256]
 
 @[expose] def hint_kissat_def_kitten_core : armIsa.Hints :=
   let h := _decH #[
@@ -342,9 +336,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "EFGH0400"]
   { h with crossData := CrossOracleS62.cd_arm_kissat_def_kitten_shrink_and_shuffle }
 @[expose] def ext_kissat_def_kitten_shrink_and_shuffle : List (SigEntry × Nat) :=
-  [(("kissat_def_kitten_watch", [i64, i32, i32, i32, i32], []), 0),
-   (("kissat_def_kitten_solve", [i64, i32], [i64]), 384),
-   (("kissat_def_kitten_core", [i64], []), 32)]
+  Oracle.Definition.sigs_kissat_def_kitten_shrink_and_shuffle.zip [0, 384, 32]
 
 @[expose] def hint_kissat_def_kitten_extract_and_solve : armIsa.Hints :=
   let h := _decH #[
@@ -409,9 +401,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "H0400"]
   { h with crossData := CrossOracleS63.cd_arm_kissat_def_kitten_extract_and_solve }
 @[expose] def ext_kissat_def_kitten_extract_and_solve : List (SigEntry × Nat) :=
-  [(("kissat_def_kitten_watch", [i64, i32, i32, i32, i32], []), 0),
-   (("kissat_def_kitten_solve", [i64, i32], [i64]), 384),
-   (("kissat_def_kitten_core", [i64], []), 32)]
+  Oracle.Definition.sigs_kissat_def_kitten_extract_and_solve.zip [0, 384, 32]
 
 @[expose] def hint_kissat_find_definition_dir : armIsa.Hints := _decH #[
   "XC66070806060608090706160K1O090D0509090K0K09060F0E1K0K160O3I3I0C0L0G3G0C010A072D0D160O",
@@ -419,19 +409,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "100000006OO4H5PXVD6QXU106S001080D502706I0C9G6616C616161656C616466666B6167616kZmWWWWWWm",
   "WW10mmWWWWaWWWWWWW00eWWWWYnYmWaWWK0dXuWWWmWWWWc00d//////b/l//wzw//tuk7000058C2D600"]
 @[expose] def ext_kissat_find_definition_dir : List (SigEntry × Nat) :=
-  [(("kissat_def_kitten_extract_and_solve", [i64, i32, i32, i32, i32, i32], [i64]), 704),
-   (("kissat_def_kitten_shrink_and_shuffle", [i64, i32], [.bool]), 624),
-   (("kissat_def_certify_unit", [i64, i32, i32, i32, i32, i32], [.bool]), 464)]
+  Oracle.Definition.sigs_kissat_find_definition_dir.zip [704, 624, 464]
 
 @[expose] def hint_kissat_find_gates_dir : armIsa.Hints := _decH #[
   "F66193939393A07071D3A070K0K190D40000000054O536H7Q8P05E00064O536H7Q8PA61A6E11064O536H7Q",
   "8PA61A6E1130A0630250C70DI089XH230ID2317736464646467646yWZpppH0eWbWWWW00gaWYmWWW00kWXvv",
   "vO0Z///////hp/ul///V000258C2D600"]
 @[expose] def ext_kissat_find_gates_dir : List (SigEntry × Nat) :=
-  [(("kissat_find_equivalence_gate_dir", [i64, i32, i32, .bool], [.bool]), 0),
-   (("kissat_find_and_gate", [i64, i32, i32, i32], [.bool]), 432),
-   (("kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool]), 640),
-   (("kissat_find_definition_dir", [i64, i32, i32, i32, .bool], []), 752)]
+  Oracle.Definition.sigs_kissat_find_gates_dir.zip [0, 432, 640, 752]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_def_certify_unit,
     hint_kissat_def_kitten_max_vars, hint_kissat_def_kitten_add_ticks,
@@ -443,12 +428,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_find_definition_dir, hint_kissat_find_gates_dir]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kitten_init", [i64, i32], []), 48),
-   (("kitten_add_clause", [i64, i64, i32], [.bool]), 16),
-   (("kitten_solve", [i64, i64], [i64]), 336),
-   (("kissat_find_equivalence_gate_dir", [i64, i32, i32, .bool], [.bool]), 0),
-   (("kissat_find_and_gate", [i64, i32, i32, i32], [.bool]), 432),
-   (("kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool]), 640)]
+  Oracle.Definition.sigs.zip [64, 48, 16, 336, 0, 432, 640]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Definition

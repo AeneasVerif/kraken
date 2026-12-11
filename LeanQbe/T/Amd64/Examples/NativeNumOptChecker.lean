@@ -39,7 +39,7 @@ public theorem bwenCheckerImg_ok : ImageOk bwenCheckerImg ["bwen_check_bytes"] :
 `<= std3`, `@[expose]` for `runExec` discovery). -/
 @[expose, native_realization] public noncomputable def bwenCheckerReal :
     Realization byteSem bwenCheckerUnit :=
-  realizeLinked bwenCheckerUnit bwenCheckerCert (by decide)
+  realizeLinked_inlinePlan bwenCheckerUnit numOptInlPlan bwenCheckerCert (by decide)
     bwenCheckerImg ["bwen_check_bytes"] bwenCheckerImg_ok
     bwenCheckerImg.hostOf bwenCheckerImg.loaded bwenChecker_abiClean bwenChecker_noBareRelLabel
 

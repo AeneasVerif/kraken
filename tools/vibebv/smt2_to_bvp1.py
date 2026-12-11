@@ -18,6 +18,12 @@ import struct
 import sys
 from typing import Any, Sequence
 
+_SUNDANCE_DIR = Path(__file__).resolve().parents[2] / "scripts" / "sundance"
+if str(_SUNDANCE_DIR) not in sys.path:
+    sys.path.insert(0, str(_SUNDANCE_DIR))
+import smt2_sexpr as _sexpr  # noqa: E402
+from smt2_sexpr import StrLit, format_sexpr as sexpr_to_str  # noqa: E402
+
 BVP1_MAGIC = 0x31505642
 BVP1_VERSION = 1
 U32_BOUND = 1 << 32
@@ -84,13 +90,6 @@ def sort_bv(width: int) -> Sort:
     if width < 1 or width >= BV_DIMACS_BOUND:
         raise Smt2Error(f"invalid BitVec width: {width}")
     return Sort(is_bv=True, width=width)
-
-
-@dataclass(frozen=True)
-class StrLit:
-    """SMT-LIB2 string literal token."""
-
-    text: str
 
 
 @dataclass(frozen=True)
@@ -186,89 +185,12 @@ class Smt2Script:
 
 def tokenize_smt2(src: str) -> list[str | StrLit]:
     """Tokenize SMT-LIB 2.6 source into `(`, `)`, strings, and symbol atoms."""
-    tokens: list[str | StrLit] = []
-    n = len(src)
-    i = 0
-    while i < n:
-        ch = src[i]
-        if ch in " \t\r\n":
-            i += 1
-            continue
-        if ch == ";":
-            nl = src.find("\n", i + 1)
-            i = n if nl < 0 else nl + 1
-            continue
-        if ch in "()":
-            tokens.append(ch)
-            i += 1
-            continue
-        if ch == '"':
-            i += 1
-            chars: list[str] = []
-            closed = False
-            while i < n:
-                c = src[i]
-                if c == '"':
-                    if i + 1 < n and src[i + 1] == '"':
-                        chars.append('"')
-                        i += 2
-                    else:
-                        i += 1
-                        closed = True
-                        break
-                else:
-                    chars.append(c)
-                    i += 1
-            if not closed:
-                raise Smt2Error("unterminated string literal")
-            tokens.append(StrLit("".join(chars)))
-            continue
-        if ch == "|":
-            end = src.find("|", i + 1)
-            if end < 0:
-                raise Smt2Error("unterminated quoted symbol '|...|'")
-            sym = src[i + 1 : end]
-            if "\\" in sym:
-                raise Smt2Error("backslash is disallowed in quoted symbol")
-            tokens.append(sym)
-            i = end + 1
-            continue
-        start = i
-        while i < n and src[i] not in " \t\r\n();\"|":
-            i += 1
-        tokens.append(src[start:i])
-    return tokens
+    return _sexpr.tokenize_smt2(src, error_cls=Smt2Error, wrap_quoted_and_keywords=False)
 
 
 def parse_sexprs(src: str) -> list[Any]:
     """Parse SMT-LIB2 source iteratively into nested S-expression lists."""
-    tokens = tokenize_smt2(src)
-    stack: list[list[Any]] = [[]]
-    for tok in tokens:
-        if tok == "(":
-            stack.append([])
-        elif tok == ")":
-            if len(stack) == 1:
-                raise Smt2Error("unexpected ')'")
-            done = stack.pop()
-            stack[-1].append(done)
-        else:
-            stack[-1].append(tok)
-    if len(stack) != 1:
-        raise Smt2Error("unclosed '(' in SMT-LIB2 input")
-    return stack[0]
-
-
-def sexpr_to_str(sexpr: Any) -> str:
-    """Format a parsed S-expression back to compact SMT-LIB2 text."""
-    if isinstance(sexpr, StrLit):
-        esc = sexpr.text.replace('"', '""')
-        return f'"{esc}"'
-    if isinstance(sexpr, str):
-        return sexpr
-    if isinstance(sexpr, list):
-        return "(" + " ".join(sexpr_to_str(x) for x in sexpr) + ")"
-    return str(sexpr)
+    return _sexpr.parse_sexprs(src, error_cls=Smt2Error, wrap_quoted_and_keywords=False)
 
 
 class ExprArena:

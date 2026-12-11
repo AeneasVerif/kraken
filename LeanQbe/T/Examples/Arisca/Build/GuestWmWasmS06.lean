@@ -5,11 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Wasm.BinaryProv
-public import LeanQbe.T.Examples.Arisca.Build.GuestWmS30
-public import LeanQbe.T.Examples.Arisca.Build.GuestWmS31
-public import LeanQbe.T.Examples.Arisca.Build.GuestWmS32
-public import LeanQbe.T.Examples.Arisca.Build.GuestWmS33
-public import LeanQbe.T.Examples.Arisca.Build.GuestWmS34
+public import LeanQbe.T.Examples.Arisca.Build.GuestWmMeta
 import LeanQbe.T.FlatLemmas
 
 /-! # `.wasm` Binary Code-Section Shard S06 & Kernel Decode Proofs (`GuestWmWasmS06`) -/
@@ -20,7 +16,7 @@ public section
 
 namespace LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS06
 
-open LeanQbe.T LeanQbe.T.Wasm
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Examples.Arisca.Build.GuestWmMeta
 
 @[expose] def w_205 : List Nat := [0x22807fc417f0901, 0xb2103226b104100, 0x2360b2007fc41,
   0x2200022802200220, 0x228012004023604, 0x621740241052204, 0x520400240024002, 0x2007220802280220,
@@ -40,9 +36,11 @@ open LeanQbe.T LeanQbe.T.Wasm
   0x104103200b0b000d, 0xb2007fc410b216a, 0xb0820000236]
 @[expose] def e_205 : CodeEntry :=
   ⟨558, [0xae, 0x4], unpackWords 558 w_205⟩
-theorem e_205_ok : CodeEntry.Ok e_205 GuestWmS30.wf_205 :=
-  ⟨by t_kernel_rfl, unpackWords_length 558 w_205 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_205 : WFunc := decodeWf "wasm_fn_204" 7 e_205
+theorem e_205_ok : CodeEntry.Ok e_205 wf_205 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 558 w_205 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_206 : List Nat := [0x28002000207f0a01, 0x3802366a01413802, 0x2002224802280020,
   0x2004023600022802, 0x220022244022800, 0x402360322000228, 0x2004210402280020,
@@ -68,9 +66,11 @@ theorem e_205_ok : CodeEntry.Ok e_205 GuestWmS30.wf_205 :=
   0x2003200b03210002, 0xd47022204022806, 0xb0b0b00]
 @[expose] def e_206 : CodeEntry :=
   ⟨812, [0xac, 0x6], unpackWords 812 w_206⟩
-theorem e_206_ok : CodeEntry.Ok e_206 GuestWmS30.wf_206 :=
-  ⟨by t_kernel_rfl, unpackWords_length 812 w_206 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_206 : WFunc := decodeWf "wasm_fn_205" 4 e_206
+theorem e_206_ok : CodeEntry.Ok e_206 wf_206 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 812 w_206 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_207 : List Nat := [0x417f0a7e017f0903, 0xc04100022807fc, 0x7fc41152104226b,
   0x2040020002361520, 0x228052248022801, 0x622000228052004, 0x24105227502416b, 0x7601410520000d49,
@@ -114,9 +114,11 @@ theorem e_206_ok : CodeEntry.Ok e_206 GuestWmS30.wf_206 :=
   0xb000236152007]
 @[expose] def e_207 : CodeEntry :=
   ⟨1375, [0xdf, 0xa], unpackWords 1375 w_207⟩
-theorem e_207_ok : CodeEntry.Ok e_207 GuestWmS30.wf_207 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1375 w_207 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_207 : WFunc := decodeWf "wasm_fn_206" 2 e_207
+theorem e_207_ok : CodeEntry.Ok e_207 wf_207 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1375 w_207 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_208 : List Nat := [0x417f047e027f0903, 0x200f2100022807fc, 0xf2004210002280f,
   0x280f200521080228, 0x2280f2006211002, 0x2002280f20072118, 0x212802280f200821,
@@ -172,9 +174,11 @@ theorem e_207_ok : CodeEntry.Ok e_207 GuestWmS30.wf_207 :=
   0x2a4100b20000d45, 0x106a02e0410a200b, 0xc0410a200b1a01c2, 0x2007fc410f216a04, 0xb0002360f]
 @[expose] def e_208 : CodeEntry :=
   ⟨1837, [0xad, 0xe], unpackWords 1837 w_208⟩
-theorem e_208_ok : CodeEntry.Ok e_208 GuestWmS30.wf_208 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1837 w_208 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_208 : WFunc := decodeWf "wasm_fn_207" 2 e_208
+theorem e_208_ok : CodeEntry.Ok e_208 wf_208 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1837 w_208 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_209 : List Nat := [0x22807fc417f0701, 0x2280620062100, 0x2108022806200421,
   0x2001200020400205, 0x4105200420032002, 0x210a210480804100, 0x7fc410721082109,
@@ -184,9 +188,11 @@ theorem e_208_ok : CodeEntry.Ok e_208 GuestWmS30.wf_208 :=
   0x1002360920062008, 0x101802360a200620, 0x41062007fc4101d2, 0xb0b1a0002366a20]
 @[expose] def e_209 : CodeEntry :=
   ⟨200, [0xc8, 0x1], unpackWords 200 w_209⟩
-theorem e_209_ok : CodeEntry.Ok e_209 GuestWmS30.wf_209 :=
-  ⟨by t_kernel_rfl, unpackWords_length 200 w_209 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_209 : WFunc := decodeWf "wasm_fn_208" 2 e_209
+theorem e_209_ok : CodeEntry.Ok e_209 wf_209 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 200 w_209 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_210 : List Nat := [0x417f087e017f0d03, 0x20162100022807fc, 0x1620042100022816,
   0x2816200521080228, 0x228162006211002, 0x22807fc41072118, 0x162108226b304100, 0x236162007fc41,
@@ -232,9 +238,11 @@ theorem e_209_ok : CodeEntry.Ok e_209 GuestWmS30.wf_209 :=
   0xd450d2040020b, 0x8200b02a4100d20, 0x7fc4116216a3041, 0xb00200002361620]
 @[expose] def e_210 : CodeEntry :=
   ⟨1480, [0xc8, 0xb], unpackWords 1480 w_210⟩
-theorem e_210_ok : CodeEntry.Ok e_210 GuestWmS31.wf_210 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1480 w_210 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_210 : WFunc := decodeWf "wasm_fn_209" 3 e_210
+theorem e_210_ok : CodeEntry.Ok e_210 wf_210 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1480 w_210 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_211 : List Nat := [0x22807fc417f0c01, 0x2280f200f2100, 0x210802280f200421,
   0x6211002280f2005, 0x104100022807fc41, 0x7fc410f2107226b, 0x2005200002360f20, 0x236082200022805,
@@ -267,9 +275,11 @@ theorem e_210_ok : CodeEntry.Ok e_210 GuestWmS31.wf_210 :=
   0x104107200b0b000d, 0xf2007fc410f216a, 0xb000236]
 @[expose] def e_211 : CodeEntry :=
   ⟨1036, [0x8c, 0x8], unpackWords 1036 w_211⟩
-theorem e_211_ok : CodeEntry.Ok e_211 GuestWmS31.wf_211 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1036 w_211 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_211 : WFunc := decodeWf "wasm_fn_210" 2 e_211
+theorem e_211_ok : CodeEntry.Ok e_211 wf_211 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1036 w_211 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_212 : List Nat := [0x41012040027f0c01, 0x2272014104227401, 0x320000d4f022005,
   0x1002280622000228, 0x2000200722000228, 0x2286a74024101, 0x6a09227402410822, 0x1802280620000228,
@@ -284,9 +294,11 @@ theorem e_211_ok : CodeEntry.Ok e_211 GuestWmS31.wf_211 :=
   0x2001200002360002, 0x121032000023608, 0x4104227401410320, 0xd49022005227201, 0xb0b0b00]
 @[expose] def e_212 : CodeEntry :=
   ⟨396, [0x8c, 0x3], unpackWords 396 w_212⟩
-theorem e_212_ok : CodeEntry.Ok e_212 GuestWmS31.wf_212 :=
-  ⟨by t_kernel_rfl, unpackWords_length 396 w_212 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_212 : WFunc := decodeWf "wasm_fn_211" 2 e_212
+theorem e_212_ok : CodeEntry.Ok e_212 wf_212 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 396 w_212 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_213 : List Nat := [0x17f027e027f010f, 0x17f027e017f027e, 0x17f017e017f027e,
   0x417f067e017f017e, 0x4804100022807fc, 0x7fc411c2104226b, 0x4104200002361c20,
@@ -321,9 +333,11 @@ theorem e_212_ok : CodeEntry.Ok e_212 GuestWmS31.wf_212 :=
   0x4200b1a01da106a, 0xfc411c216a048041, 0xb0002361c2007]
 @[expose] def e_213 : CodeEntry :=
   ⟨1079, [0xb7, 0x8], unpackWords 1079 w_213⟩
-theorem e_213_ok : CodeEntry.Ok e_213 GuestWmS31.wf_213 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1079 w_213 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_213 : WFunc := decodeWf "wasm_fn_212" 2 e_213
+theorem e_213_ok : CodeEntry.Ok e_213 wf_213 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1079 w_213 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_214 : List Nat := [0x417f077e017f0403, 0x200f2100022807fc, 0xf2004210002280f,
   0x280f200521080228, 0x2807fc4106211002, 0x7226b01c0410002, 0x360f2007fc410f21,
@@ -350,9 +364,11 @@ theorem e_213_ok : CodeEntry.Ok e_213 GuestWmS31.wf_213 :=
   0xb00003a01416a0d, 0x2005226a04410520, 0x7200b0b000d470a, 0xfc410f216a01c041, 0xb0002360f2007]
 @[expose] def e_214 : CodeEntry :=
   ⟨799, [0x9f, 0x6], unpackWords 799 w_214⟩
-theorem e_214_ok : CodeEntry.Ok e_214 GuestWmS31.wf_214 :=
-  ⟨by t_kernel_rfl, unpackWords_length 799 w_214 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_214 : WFunc := decodeWf "wasm_fn_213" 2 e_214
+theorem e_214_ok : CodeEntry.Ok e_214 wf_214 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 799 w_214 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_215 : List Nat := [0x417f017e017f0b03, 0x20102100022807fc, 0xfc41042100022810,
   0x6b01c04100022807, 0x2007fc4110210522, 0x220400200023610, 0x28002006224c0228,
@@ -386,17 +402,21 @@ theorem e_214_ok : CodeEntry.Ok e_214 GuestWmS31.wf_214 :=
   0x100320000d450320, 0x24022800200b02a4, 0x5201a01db100220, 0xfc4110216a01c041, 0xb000236102007]
 @[expose] def e_215 : CodeEntry :=
   ⟨1007, [0xef, 0x7], unpackWords 1007 w_215⟩
-theorem e_215_ok : CodeEntry.Ok e_215 GuestWmS32.wf_215 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1007 w_215 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_215 : WFunc := decodeWf "wasm_fn_214" 2 e_215
+theorem e_215_ok : CodeEntry.Ok e_215 wf_215 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1007 w_215 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_216 : List Nat := [0x4002d0220400200, 0x200020000d470141, 0x1dd100320022001,
   0x220012000200b0f, 0xb01de100320]
 @[expose] def e_216 : CodeEntry :=
   ⟨38, [0x26], unpackWords 38 w_216⟩
-theorem e_216_ok : CodeEntry.Ok e_216 GuestWmS32.wf_216 :=
-  ⟨by t_kernel_rfl, unpackWords_length 38 w_216 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_216 : WFunc := decodeWf "wasm_fn_215" 2 e_216
+theorem e_216_ok : CodeEntry.Ok e_216 wf_216 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 38 w_216 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_217 : List Nat := [0x28002040027f0601, 0x2d0120000d450c02, 0xd45710141029000,
   0x2202940228012000, 0x2202980228012002, 0x40024003000d4603, 0x47014100002d0220,
@@ -405,9 +425,11 @@ theorem e_216_ok : CodeEntry.Ok e_216 GuestWmS32.wf_216 :=
   0x8022804200b0621, 0x2001206a07200620, 0x3a01416a1b05, 0x2226a084102200b, 0xb0b0b000d470320]
 @[expose] def e_217 : CodeEntry :=
   ⟨168, [0xa8, 0x1], unpackWords 168 w_217⟩
-theorem e_217_ok : CodeEntry.Ok e_217 GuestWmS32.wf_217 :=
-  ⟨by t_kernel_rfl, unpackWords_length 168 w_217 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_217 : WFunc := decodeWf "wasm_fn_216" 4 e_217
+theorem e_217_ok : CodeEntry.Ok e_217 wf_217 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 168 w_217 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_218 : List Nat := [0x28002040027f0101, 0xd450122029402, 0x40020b02a4100120,
   0x1410290002d0020, 0x2800204002000d47, 0xd450122028002, 0x200b02a4100120, 0x20b0290003a0041,
@@ -417,9 +439,11 @@ theorem e_217_ok : CodeEntry.Ok e_217 GuestWmS32.wf_217 :=
   0x2a4100120000d45, 0x9c0228002040020b, 0x120000d45012201, 0xc21000200b02a410, 0xb01]
 @[expose] def e_218 : CodeEntry :=
   ⟨202, [0xca, 0x1], unpackWords 202 w_218⟩
-theorem e_218_ok : CodeEntry.Ok e_218 GuestWmS32.wf_218 :=
-  ⟨by t_kernel_rfl, unpackWords_length 202 w_218 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_218 : WFunc := decodeWf "wasm_fn_217" 1 e_218
+theorem e_218_ok : CodeEntry.Ok e_218 wf_218 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 202 w_218 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_219 : List Nat := [0x29012000207f0301, 0x4100200003370003, 0x296a204101206a20,
   0x4100200003370003, 0x296a184101206a18, 0x4100200003370003, 0x296a104101206a10,
@@ -442,9 +466,11 @@ theorem e_218_ok : CodeEntry.Ok e_218 GuestWmS32.wf_218 :=
   0xb00206c02366c02]
 @[expose] def e_219 : CodeEntry :=
   ⟨632, [0xf8, 0x4], unpackWords 632 w_219⟩
-theorem e_219_ok : CodeEntry.Ok e_219 GuestWmS32.wf_219 :=
-  ⟨by t_kernel_rfl, unpackWords_length 632 w_219 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_219 : WFunc := decodeWf "wasm_fn_218" 6 e_219
+theorem e_219_ok : CodeEntry.Ok e_219 wf_219 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 632 w_219 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_220 : List Nat := [0x22800207f0701, 0x2104022800200221, 0xd01204002400203,
   0x2102200421004100, 0x44101200b010c05, 0x20042102a11074, 0x3200b0521000228, 0x20400206216b0220,
@@ -456,9 +482,11 @@ theorem e_219_ok : CodeEntry.Ok e_219 GuestWmS32.wf_219 :=
   0xb08]
 @[expose] def e_220 : CodeEntry :=
   ⟨258, [0x82, 0x2], unpackWords 258 w_220⟩
-theorem e_220_ok : CodeEntry.Ok e_220 GuestWmS32.wf_220 :=
-  ⟨by t_kernel_rfl, unpackWords_length 258 w_220 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_220 : WFunc := decodeWf "wasm_fn_219" 4 e_220
+theorem e_220_ok : CodeEntry.Ok e_220 wf_220 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 258 w_220 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_221 : List Nat := [0x417f017e037f0903, 0x2904100022807fc, 0x7fc41102104226b,
   0x2100410002361020, 0x2100410621004105, 0x2280220400207, 0x2009221002280822, 0xd46082214022808,
@@ -489,9 +517,11 @@ theorem e_220_ok : CodeEntry.Ok e_220 GuestWmS32.wf_220 :=
   0x904104201a01e010, 0x2007fc4110216a02, 0xb00023610]
 @[expose] def e_221 : CodeEntry :=
   ⟨941, [0xad, 0x7], unpackWords 941 w_221⟩
-theorem e_221_ok : CodeEntry.Ok e_221 GuestWmS32.wf_221 :=
-  ⟨by t_kernel_rfl, unpackWords_length 941 w_221 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_221 : WFunc := decodeWf "wasm_fn_220" 2 e_221
+theorem e_221_ok : CodeEntry.Ok e_221 wf_221 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 941 w_221 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_222 : List Nat := [0x17f027e017f0105, 0x22807fc417f037e, 0x2104226b03b04100,
   0x236092007fc4109, 0x802290120042000, 0x22002d803370522, 0x2801200621000228, 0x120042007211002,
@@ -541,9 +571,11 @@ theorem e_221_ok : CodeEntry.Ok e_221 GuestWmS32.wf_221 :=
   0x6a03b04104200b02, 0x36092007fc410921, 0xb0002]
 @[expose] def e_222 : CodeEntry :=
   ⟨1611, [0xcb, 0xc], unpackWords 1611 w_222⟩
-theorem e_222_ok : CodeEntry.Ok e_222 GuestWmS32.wf_222 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1611 w_222 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_222 : WFunc := decodeWf "wasm_fn_221" 2 e_222
+theorem e_222_ok : CodeEntry.Ok e_222 wf_222 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1611 w_222 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_223 : List Nat := [0x22807fc417f0301, 0x2104226b02e04100, 0x236062007fc4106,
   0x8002280320042000, 0x20042002cc023602, 0x229052210022802, 0x20042002d0023704,
@@ -553,9 +585,11 @@ theorem e_222_ok : CodeEntry.Ok e_222 GuestWmS32.wf_222 :=
   0x1041042001e7106a, 0x4104201a01da106a, 0x7fc4106216a02e0, 0xb0002360620]
 @[expose] def e_223 : CodeEntry :=
   ⟨190, [0xbe, 0x1], unpackWords 190 w_223⟩
-theorem e_223_ok : CodeEntry.Ok e_223 GuestWmS33.wf_223 :=
-  ⟨by t_kernel_rfl, unpackWords_length 190 w_223 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_223 : WFunc := decodeWf "wasm_fn_222" 2 e_223
+theorem e_223_ok : CodeEntry.Ok e_223 wf_223 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 190 w_223 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_224 : List Nat := [0x28002040027f0101, 0xd45012201e402, 0x40020b02a4100120,
   0x12201d802280020, 0x2a4100120000d45, 0xcc0228002040020b, 0x120000d45012201, 0x2040020b02a410,
@@ -563,9 +597,11 @@ theorem e_223_ok : CodeEntry.Ok e_223 GuestWmS33.wf_223 :=
   0x20000d45012201a8, 0x2040020b02a41001, 0x450122019c022800, 0xb02a4100120000d, 0xb01c2100020]
 @[expose] def e_224 : CodeEntry :=
   ⟨142, [0x8e, 0x1], unpackWords 142 w_224⟩
-theorem e_224_ok : CodeEntry.Ok e_224 GuestWmS33.wf_224 :=
-  ⟨by t_kernel_rfl, unpackWords_length 142 w_224 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_224 : WFunc := decodeWf "wasm_fn_223" 1 e_224
+theorem e_224_ok : CodeEntry.Ok e_224 wf_224 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 142 w_224 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_225 : List Nat := [0x417f017e017f0203, 0x20072100022807fc, 0xfc41042100022807,
   0x6b00d04100022807, 0x2007fc4107210522, 0x120052000023607, 0x520480337000229,
@@ -575,9 +611,11 @@ theorem e_224_ok : CodeEntry.Ok e_224 GuestWmS33.wf_224 :=
   0x216a00d04105200b, 0x236072007fc4107, 0xb00]
 @[expose] def e_225 : CodeEntry :=
   ⟨186, [0xba, 0x1], unpackWords 186 w_225⟩
-theorem e_225_ok : CodeEntry.Ok e_225 GuestWmS33.wf_225 :=
-  ⟨by t_kernel_rfl, unpackWords_length 186 w_225 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_225 : WFunc := decodeWf "wasm_fn_224" 2 e_225
+theorem e_225_ok : CodeEntry.Ok e_225 wf_225 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 186 w_225 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_226 : List Nat := [0x417f047e017f0403, 0x20092100022807fc, 0x920042100022809,
   0x7fc410521080228, 0x226b02e041000228, 0x92007fc41092106, 0x2d4410620000236, 0x1fe10004104206a,
@@ -625,9 +663,11 @@ theorem e_225_ok : CodeEntry.Ok e_225 GuestWmS33.wf_225 :=
   0xb00023609]
 @[expose] def e_226 : CodeEntry :=
   ⟨1485, [0xcd, 0xb], unpackWords 1485 w_226⟩
-theorem e_226_ok : CodeEntry.Ok e_226 GuestWmS33.wf_226 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1485 w_226 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_226 : WFunc := decodeWf "wasm_fn_225" 2 e_226
+theorem e_226_ok : CodeEntry.Ok e_226 wf_226 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1485 w_226 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_227 : List Nat := [0x17f017e017f0307, 0x417f0d7e017f017e, 0x20182100022807fc,
   0xfc41042100022818, 0x6b02904100022807, 0x2007fc4118210522, 0x228032000023618,
@@ -661,9 +701,11 @@ theorem e_226_ok : CodeEntry.Ok e_226 GuestWmS33.wf_226 :=
   0x4105201a01e01005, 0x7fc4118216a0290, 0xb0002361820]
 @[expose] def e_227 : CodeEntry :=
   ⟨1046, [0x96, 0x8], unpackWords 1046 w_227⟩
-theorem e_227_ok : CodeEntry.Ok e_227 GuestWmS33.wf_227 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1046 w_227 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_227 : WFunc := decodeWf "wasm_fn_226" 2 e_227
+theorem e_227_ok : CodeEntry.Ok e_227 wf_227 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1046 w_227 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_228 : List Nat := [0x10012000207f0101, 0x2d012000201a01db, 0x200190003a019000,
   0x4101206a01944100, 0x21a01bd106a0194, 0x2000204002400240, 0x204002000d4601, 0xd45022201e40228,
@@ -678,9 +720,11 @@ theorem e_227_ok : CodeEntry.Ok e_227 GuestWmS33.wf_227 :=
   0x29c0236029c0228, 0x294022901200020, 0x41012002940237, 0x420120029c0236, 0xb002002940237]
 @[expose] def e_228 : CodeEntry :=
   ⟨391, [0x87, 0x3], unpackWords 391 w_228⟩
-theorem e_228_ok : CodeEntry.Ok e_228 GuestWmS33.wf_228 :=
-  ⟨by t_kernel_rfl, unpackWords_length 391 w_228 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_228 : WFunc := decodeWf "wasm_fn_227" 6 e_228
+theorem e_228_ok : CodeEntry.Ok e_228 wf_228 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 391 w_228 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_229 : List Nat := [0x2000207e017f0102, 0x2000033700032902, 0x220042128022802,
   0x2000202802360041, 0x229022028023604, 0x370042022005212c, 0x237052000202c02,
@@ -715,9 +759,11 @@ theorem e_228_ok : CodeEntry.Ok e_228 GuestWmS33.wf_228 :=
   0x220002002a80236, 0x2a0003a01f8002d, 0x1fc022802200020, 0xb02a40236]
 @[expose] def e_229 : CodeEntry :=
   ⟨1045, [0x95, 0x8], unpackWords 1045 w_229⟩
-theorem e_229_ok : CodeEntry.Ok e_229 GuestWmS33.wf_229 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1045 w_229 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_229 : WFunc := decodeWf "wasm_fn_228" 2 e_229
+theorem e_229_ok : CodeEntry.Ok e_229 wf_229 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1045 w_229 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_230 : List Nat := [0x417f037e017f0503, 0x1e04100022807fc, 0x7fc41092103226b,
   0x4103200002360920, 0x42032001dc023600, 0x21004101d4023700, 0xa0002d0220400204,
@@ -733,9 +779,11 @@ theorem e_229_ok : CodeEntry.Ok e_229 GuestWmS33.wf_229 :=
   0xe04103200b02a410, 0x2007fc4109216a01, 0xb00023609]
 @[expose] def e_230 : CodeEntry :=
   ⟨389, [0x85, 0x3], unpackWords 389 w_230⟩
-theorem e_230_ok : CodeEntry.Ok e_230 GuestWmS33.wf_230 :=
-  ⟨by t_kernel_rfl, unpackWords_length 389 w_230 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_230 : WFunc := decodeWf "wasm_fn_229" 5 e_230
+theorem e_230_ok : CodeEntry.Ok e_230 wf_230 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 389 w_230 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_231 : List Nat := [0x417f017e017f0103, 0x2a04100022807fc, 0x7fc41052103226b,
   0x240020002360520, 0xd00002d012040, 0x2a0003a00410020, 0x2000003a00410020, 0x3a01002d012000,
@@ -774,9 +822,11 @@ theorem e_230_ok : CodeEntry.Ok e_230 GuestWmS33.wf_230 :=
   0x3200b1a01da1001, 0xfc4105216a02a041, 0xb000236052007]
 @[expose] def e_231 : CodeEntry :=
   ⟨1167, [0x8f, 0x9], unpackWords 1167 w_231⟩
-theorem e_231_ok : CodeEntry.Ok e_231 GuestWmS34.wf_231 :=
-  ⟨by t_kernel_rfl, unpackWords_length 1167 w_231 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_231 : WFunc := decodeWf "wasm_fn_230" 5 e_231
+theorem e_231_ok : CodeEntry.Ok e_231 wf_231 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 1167 w_231 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_232 : List Nat := [0x45012040027f0401, 0x23600410020000d, 0x802370042002010,
   0x3700022901200020, 0x228012040020002, 0x80228012002220c, 0x200020000d460322,
@@ -785,9 +835,11 @@ theorem e_231_ok : CodeEntry.Ok e_231 GuestWmS34.wf_231 :=
   0xb18003a0041]
 @[expose] def e_232 : CodeEntry :=
   ⟨142, [0x8e, 0x1], unpackWords 142 w_232⟩
-theorem e_232_ok : CodeEntry.Ok e_232 GuestWmS34.wf_232 :=
-  ⟨by t_kernel_rfl, unpackWords_length 142 w_232 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_232 : WFunc := decodeWf "wasm_fn_231" 4 e_232
+theorem e_232_ok : CodeEntry.Ok e_232 wf_232 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 142 w_232 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_233 : List Nat := [0x22807fc417f0801, 0x2280920092100, 0x2108022809200421,
   0x4100022807fc4105, 0xfc41092106226b20, 0x220000236092007, 0x620072102a80228, 0x240021f003a0041,
@@ -801,9 +853,11 @@ theorem e_232_ok : CodeEntry.Ok e_232 GuestWmS34.wf_232 :=
   0xb000236092007fc]
 @[expose] def e_233 : CodeEntry :=
   ⟨336, [0xd0, 0x2], unpackWords 336 w_233⟩
-theorem e_233_ok : CodeEntry.Ok e_233 GuestWmS34.wf_233 :=
-  ⟨by t_kernel_rfl, unpackWords_length 336 w_233 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_233 : WFunc := decodeWf "wasm_fn_232" 2 e_233
+theorem e_233_ok : CodeEntry.Ok e_233 wf_233 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 336 w_233 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_234 : List Nat := [0x2000207f017e0102, 0x2000033700032901, 0x204101206a204100,
   0x200003370003296a, 0x184101206a184100, 0x200003370003296a, 0x104101206a104100,
@@ -835,9 +889,11 @@ theorem e_233_ok : CodeEntry.Ok e_233 GuestWmS34.wf_233 :=
   0x420120029c0236, 0xb002002940237]
 @[expose] def e_234 : CodeEntry :=
   ⟨999, [0xe7, 0x7], unpackWords 999 w_234⟩
-theorem e_234_ok : CodeEntry.Ok e_234 GuestWmS34.wf_234 :=
-  ⟨by t_kernel_rfl, unpackWords_length 999 w_234 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_234 : WFunc := decodeWf "wasm_fn_233" 6 e_234
+theorem e_234_ok : CodeEntry.Ok e_234 wf_234 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 999 w_234 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_235 : List Nat := [0x417f0d7e017f0303, 0x6b104100022807fc, 0x2007fc4111210122,
   0x228002000023611, 0x1002280020022114, 0x2108022900200321, 0x521000228002004, 0x20400240024002,
@@ -864,9 +920,11 @@ theorem e_234_ok : CodeEntry.Ok e_234 GuestWmS34.wf_234 :=
   0xb]
 @[expose] def e_235 : CodeEntry :=
   ⟨809, [0xa9, 0x6], unpackWords 809 w_235⟩
-theorem e_235_ok : CodeEntry.Ok e_235 GuestWmS34.wf_235 :=
-  ⟨by t_kernel_rfl, unpackWords_length 809 w_235 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_235 : WFunc := decodeWf "wasm_fn_234" 1 e_235
+theorem e_235_ok : CodeEntry.Ok e_235 wf_235 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 809 w_235 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_236 : List Nat := [0x22807fc417f0801, 0x2280920092100, 0x2108022809200421,
   0x4100022807fc4105, 0xfc41092106226b20, 0x420000236092007, 0x240020721040228,
@@ -878,9 +936,11 @@ theorem e_235_ok : CodeEntry.Ok e_235 GuestWmS34.wf_235 :=
   0x4106200b0002366a, 0x2007fc4109216a20, 0xb00023609]
 @[expose] def e_236 : CodeEntry :=
   ⟨269, [0x8d, 0x2], unpackWords 269 w_236⟩
-theorem e_236_ok : CodeEntry.Ok e_236 GuestWmS34.wf_236 :=
-  ⟨by t_kernel_rfl, unpackWords_length 269 w_236 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_236 : WFunc := decodeWf "wasm_fn_235" 2 e_236
+theorem e_236_ok : CodeEntry.Ok e_236 wf_236 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 269 w_236 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_237 : List Nat := [0x20400240027f0c01, 0x20000d0190002d01, 0x28012001e4022801,
   0x10c02214701e802, 0xdc0228012040020b, 0xd802280120032201, 0x41000d47042201, 0x4101200b010c0221,
@@ -899,9 +959,11 @@ theorem e_236_ok : CodeEntry.Ok e_236 GuestWmS34.wf_236 :=
   0xd4507200b0b00, 0x2200b02a4100720, 0xb470041]
 @[expose] def e_237 : CodeEntry :=
   ⟨508, [0xfc, 0x3], unpackWords 508 w_237⟩
-theorem e_237_ok : CodeEntry.Ok e_237 GuestWmS34.wf_237 :=
-  ⟨by t_kernel_rfl, unpackWords_length 508 w_237 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_237 : WFunc := decodeWf "wasm_fn_236" 6 e_237
+theorem e_237_ok : CodeEntry.Ok e_237 wf_237 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 508 w_237 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def w_238 : List Nat := [0x240027e017f0a02, 0x422040228032040, 0x4705220002280320,
   0x4106210041000d, 0x2000410b010c0721, 0x227401416b052004, 0x820062202af1008, 0x40228032007216a,
@@ -922,23 +984,24 @@ theorem e_237_ok : CodeEntry.Ok e_237 GuestWmS34.wf_237 :=
   0x200b0b020c000d05, 0x1009200b010d4509, 0xb0b02a4]
 @[expose] def e_238 : CodeEntry :=
   ⟨588, [0xcc, 0x4], unpackWords 588 w_238⟩
-theorem e_238_ok : CodeEntry.Ok e_238 GuestWmS34.wf_238 :=
-  ⟨by t_kernel_rfl, unpackWords_length 588 w_238 (of_decide_eq_true (by t_kernel_rfl)),
-   by decide, by t_kernel_rfl⟩
+@[expose] def wf_238 : WFunc := decodeWf "wasm_fn_237" 2 e_238
+theorem e_238_ok : CodeEntry.Ok e_238 wf_238 :=
+  okOfDecode (by t_kernel_rfl)
+    (unpackWords_length 588 w_238 (of_decide_eq_true (by t_kernel_rfl)))
+    (by decide) (by t_kernel_rfl)
 
 @[expose] def entriesS06 : List CodeEntry := [e_205, e_206, e_207, e_208, e_209, e_210, e_211,
   e_212, e_213, e_214, e_215, e_216, e_217, e_218, e_219, e_220, e_221, e_222, e_223, e_224,
   e_225, e_226, e_227, e_228, e_229, e_230, e_231, e_232, e_233, e_234, e_235, e_236, e_237,
   e_238]
 
-@[expose] def funcsS06 : List WFunc :=
-  GuestWmS30.funcsS30 ++ GuestWmS31.funcsS31 ++ GuestWmS32.funcsS32
-  ++ GuestWmS33.funcsS33 ++ GuestWmS34.funcsS34
+@[expose] def funcsS06 : List WFunc := [wf_205, wf_206, wf_207, wf_208, wf_209, wf_210, wf_211,
+  wf_212, wf_213, wf_214, wf_215, wf_216, wf_217, wf_218, wf_219, wf_220, wf_221, wf_222, wf_223,
+  wf_224, wf_225, wf_226, wf_227, wf_228, wf_229, wf_230, wf_231, wf_232, wf_233, wf_234, wf_235,
+  wf_236, wf_237, wf_238]
 
 theorem shardOkS06 : CodeShardOk entriesS06 funcsS06 := by
   unfold entriesS06 funcsS06
-  simp only [GuestWmS30.funcsS30, GuestWmS31.funcsS31, GuestWmS32.funcsS32,
-    GuestWmS33.funcsS33, GuestWmS34.funcsS34, List.cons_append, List.nil_append]
   refine .cons e_205_ok ?_
   refine .cons e_206_ok ?_
   refine .cons e_207_ok ?_
@@ -1019,4 +1082,47 @@ theorem shardCleanS06 :
     funcsS06.all (fun f => coreSeqNormClean 310 f.body) = true := by
   t_kernel_rfl
 
+theorem shardValidS06 :
+    funcsS06.all (validateFunc guestWmMeta guestWmFnTypes) = true := by
+  t_kernel_rfl
+
 end LeanQbe.T.Examples.Arisca.Build.GuestWmWasmS06
+
+namespace LeanQbe.T.Examples.Arisca.Build
+
+abbrev GuestWmS30.wf_205 := GuestWmWasmS06.wf_205
+abbrev GuestWmS30.wf_206 := GuestWmWasmS06.wf_206
+abbrev GuestWmS30.wf_207 := GuestWmWasmS06.wf_207
+abbrev GuestWmS30.wf_208 := GuestWmWasmS06.wf_208
+abbrev GuestWmS30.wf_209 := GuestWmWasmS06.wf_209
+abbrev GuestWmS31.wf_210 := GuestWmWasmS06.wf_210
+abbrev GuestWmS31.wf_211 := GuestWmWasmS06.wf_211
+abbrev GuestWmS31.wf_212 := GuestWmWasmS06.wf_212
+abbrev GuestWmS31.wf_213 := GuestWmWasmS06.wf_213
+abbrev GuestWmS31.wf_214 := GuestWmWasmS06.wf_214
+abbrev GuestWmS32.wf_215 := GuestWmWasmS06.wf_215
+abbrev GuestWmS32.wf_216 := GuestWmWasmS06.wf_216
+abbrev GuestWmS32.wf_217 := GuestWmWasmS06.wf_217
+abbrev GuestWmS32.wf_218 := GuestWmWasmS06.wf_218
+abbrev GuestWmS32.wf_219 := GuestWmWasmS06.wf_219
+abbrev GuestWmS32.wf_220 := GuestWmWasmS06.wf_220
+abbrev GuestWmS32.wf_221 := GuestWmWasmS06.wf_221
+abbrev GuestWmS32.wf_222 := GuestWmWasmS06.wf_222
+abbrev GuestWmS33.wf_223 := GuestWmWasmS06.wf_223
+abbrev GuestWmS33.wf_224 := GuestWmWasmS06.wf_224
+abbrev GuestWmS33.wf_225 := GuestWmWasmS06.wf_225
+abbrev GuestWmS33.wf_226 := GuestWmWasmS06.wf_226
+abbrev GuestWmS33.wf_227 := GuestWmWasmS06.wf_227
+abbrev GuestWmS33.wf_228 := GuestWmWasmS06.wf_228
+abbrev GuestWmS33.wf_229 := GuestWmWasmS06.wf_229
+abbrev GuestWmS33.wf_230 := GuestWmWasmS06.wf_230
+abbrev GuestWmS34.wf_231 := GuestWmWasmS06.wf_231
+abbrev GuestWmS34.wf_232 := GuestWmWasmS06.wf_232
+abbrev GuestWmS34.wf_233 := GuestWmWasmS06.wf_233
+abbrev GuestWmS34.wf_234 := GuestWmWasmS06.wf_234
+abbrev GuestWmS34.wf_235 := GuestWmWasmS06.wf_235
+abbrev GuestWmS34.wf_236 := GuestWmWasmS06.wf_236
+abbrev GuestWmS34.wf_237 := GuestWmWasmS06.wf_237
+abbrev GuestWmS34.wf_238 := GuestWmWasmS06.wf_238
+
+end LeanQbe.T.Examples.Arisca.Build

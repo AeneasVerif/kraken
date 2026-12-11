@@ -368,10 +368,36 @@ def synthIsaToExpr (isaE : Lean.Expr) : TermElabM (Lean.Expr × Lean.Expr) := do
     (mkApp (Lean.mkConst ``Lean.ToExpr [.zero]) (mkApp (Lean.mkConst ``List [.zero]) dirTy))
   return (hInst, dInst)
 
+/-- Reduce `e` via `@[reducible]` definitions and structure projections on reducible constructors
+so `evalExpr` only needs `meta import *.Isa`, never `*.Targ` or `*.BenchAbi`. -/
+private partial def whnfReducibleProj (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e' ← withReducible (whnf e)
+  match e' with
+  | .proj typeName idx structE =>
+    let major ← whnfReducibleProj structE
+    if let some (.inductInfo iv) := (← getEnv).find? typeName then
+      if let [ctorNm] := iv.ctors then
+        let mArgs := major.getAppArgs
+        if major.isAppOf ctorNm && iv.numParams + idx < mArgs.size then
+          return ← whnfReducibleProj mArgs[iv.numParams + idx]!
+    return e'
+  | _ =>
+    if let .const declNm _ := e'.getAppFn then
+      if let some pinfo ← getProjectionFnInfo? declNm then
+        let args := e'.getAppArgs
+        if pinfo.numParams < args.size then
+          let major ← whnfReducibleProj args[pinfo.numParams]!
+          let mArgs := major.getAppArgs
+          if major.isAppOf pinfo.ctorName && pinfo.numParams + pinfo.i < mArgs.size then
+            let field := mArgs[pinfo.numParams + pinfo.i]!
+            let rem := args.extract (pinfo.numParams + 1) args.size
+            return ← whnfReducibleProj (mkAppN field rem)
+    return e'
+
 /-- Reduce `Target.toIsa targE` one step to its pure `Isa` expression (`x64Isa` / `armIsa` for
 `@[reducible]` targets) so `evalExpr` only needs `meta import *.Isa`, never `*.Targ`. -/
 private def resolveTargetIsa (targE : Lean.Expr) : TermElabM Lean.Expr := do
-  let targW ← withReducible (whnf targE)
+  let targW ← whnfReducibleProj targE
   if targW.isAppOf ``LeanQbe.T.Target.mk && targW.getAppNumArgs > 0 then
     return targW.getArg! 0
   return mkApp (Lean.mkConst ``LeanQbe.T.Target.toIsa) targE
@@ -392,7 +418,8 @@ def elabCertBase (targT layoutT ltT clT : Term) (opts : CertOptions) : TermElabM
   let compileExt ← evalBoolOpt opts.compileExtT? false
   Term.synthesizeSyntheticMVarsNoPostponing
   let targE ← instantiateMVars targE; let layoutE ← instantiateMVars layoutE
-  let ltE ← instantiateMVars ltE; let clE ← instantiateMVars clE
+  let ltE ← instantiateMVars (← whnfReducibleProj (← instantiateMVars ltE))
+  let clE ← instantiateMVars clE
   let isaE ← instantiateMVars (← resolveTargetIsa targE)
   let ext0E ← instantiateMVars ext0E
   let exitsE ← instantiateMVars exitsE; let nXE ← instantiateMVars nXE

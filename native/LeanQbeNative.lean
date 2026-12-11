@@ -242,11 +242,10 @@ structure RoBuf where
 /-- Logical byte length of `b`. -/
 def RoBuf.size (b : RoBuf) : Nat := b.len.toNat
 
-/-- Base virtual address of `b` (private; fails if `b` has already been freed). -/
-private def RoBuf.addr (b : RoBuf) : IO UInt64 := do
-  let (alive, _) ← b.state.get
-  unless alive do fail "robuf already freed"
-  return b.base.toUInt64
+/-- Number of currently pinned active `RoBuf.read` / `Code.runWithRo` calls on `b`. -/
+def RoBuf.activeReaders (b : RoBuf) : IO Nat := do
+  let (_, readers) ← b.state.get
+  return readers
 
 /-- Atomically pin `b` for an active reader or native call; returns `false` if already freed. -/
 private def RoBuf.acquire (b : RoBuf) : IO Bool :=
@@ -325,7 +324,7 @@ def Code.runWithRo (c : Code) (entry : Nat) (roBufs : Array RoBuf) (bufs : Array
     (args : Array RoArg) (reads : Array (Nat × Nat × Nat) := #[]) : IO RunResult := do
   unless entry < c.size.toNat && args.size ≤ 6 do
     fail "bad entry offset or more than 6 arguments"
-  let mut pinned : Array RoBuf := Array.mkEmpty args.size
+  let pinnedRef ← IO.mkRef (Array.mkEmpty args.size : Array RoBuf)
   try
     for x in args do
       match x with
@@ -336,7 +335,7 @@ def Code.runWithRo (c : Code) (entry : Nat) (roBufs : Array RoBuf) (bufs : Array
         if h : i < roBufs.size then
           let b := roBufs[i]
           unless ← b.acquire do fail "robuf already freed"
-          pinned := pinned.push b
+          pinnedRef.modify (·.push b)
         else
           fail "bad robuf index"
     if bufs.isEmpty then
@@ -387,7 +386,7 @@ def Code.runWithRo (c : Code) (entry : Nat) (roBufs : Array RoBuf) (bufs : Array
     finally
       sysMunmap base total.toUSize
   finally
-    for b in pinned do
+    for b in ← pinnedRef.get do
       b.release
 
 end

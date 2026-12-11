@@ -301,32 +301,51 @@ def evalTypeSizeAlign (env : ConstEvalEnv) (qt : QualType) : Except String (Nat 
   typeSizeAlign env.layoutEnv c0ty
 
 /-- Compute byte offset of field `fld` inside aggregate type `qt` under `env`. -/
-def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except String Nat := do
-  let c0ty ← constQualTypeToC0Type env qt
-  fieldByteOffset env.layoutEnv c0ty fld
+def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except String Nat :=
+  evalFieldOffsetCore
+    { layoutEnv := env.layoutEnv
+      resolveAlias := resolveConstAlias env
+      lookupEnumBase := lookupConstEnumBase? env } qt fld
 
-/-- Compute and register SysV LP64 layout for concrete `ClassDecl` `cd` under `canonName`. -/
-def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
-    (cd : ClassDecl) : ConstEvalEnv := Id.run do
-  if cd.isForwardDecl then return env
-  let mut c0Fields : List FieldDecl := []
-  for f in cd.fields do
-    match constQualTypeToC0Type env f.ty with
+/-- Compute and register SysV LP64 layout for concrete aggregate `canonName` with explicit
+header fields (`__base` / `__vtag`) and scope-aware type/enum/aggregate resolution. -/
+def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName : String)
+    (isUnion : Bool) (hdrFields : List FieldDecl) (cppFields : List CppFieldDecl)
+    (resolveAlias : QualType → QualType)
+    (lookupEnumBase : List String → Option QualType)
+    (resolveAggRef? : List String → Option C0Type) : ConstEvalEnv := Id.run do
+  let mut c0Fields : List FieldDecl := hdrFields
+  for f in cppFields do
+    match constQualTypeToC0TypeCore env.layoutEnv resolveAlias lookupEnumBase f.ty
+        resolveAggRef? (refAsPtr := true) with
     | .ok cty => c0Fields := c0Fields ++ [{ name := f.name, ty := cty, bitWidth := f.bitWidth }]
     | .error _ => return env
   let lay : AggregateLayout ←
     if c0Fields.isEmpty then
-      pure { isUnion := cd.isUnion, size := 1, align := 1, fields := [] }
+      pure { isUnion, size := 1, align := 1, fields := [] }
     else
-      match layoutAggregate env.layoutEnv cd.isUnion c0Fields with
+      match layoutAggregate env.layoutEnv isUnion c0Fields with
       | .ok l => pure l
       | .error _ => return env
   let le :=
-    if cd.isUnion then
+    if isUnion then
       { env.layoutEnv with unions := env.layoutEnv.unions.insert canonName lay }
     else
       { env.layoutEnv with structs := env.layoutEnv.structs.insert canonName lay }
   return { env with layoutEnv := le }
+
+/-- Compute and register SysV LP64 layout for concrete `ClassDecl` `cd` under `canonName`. -/
+def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
+    (cd : ClassDecl) : ConstEvalEnv :=
+  if cd.isForwardDecl || cd.baseClass.isSome || !cd.bases.isEmpty then env
+  else
+    let isPoly :=
+      cd.methods.any (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
+      (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
+        |>.getD false)
+    let hdr := if isPoly then [{ name := some "__vtag", ty := .u32 }] else []
+    env.registerClassLayoutWith canonName cd.isUnion hdr cd.fields
+      (resolveConstAlias env) (lookupConstEnumBase? env) (fun _ => none)
 
 private def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (v : Int) : ConstInt :=
   constIntOfQualTypeCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
@@ -348,7 +367,16 @@ inductive EvalFlow : Type
   | ret (val : Int)
   deriving BEq
 
-private def lookupConstKey? (consts : Std.HashMap String Int) (path : List String) : Option Int :=
+private def nsPrefixes (ns : List String) : List (List String) := Id.run do
+  let mut res : List (List String) := []
+  let mut cur := ns
+  for _ in [:ns.length] do
+    res := res ++ [cur]
+    cur := cur.dropLast
+  return res ++ [[]]
+
+private def lookupConstKeyExact? (consts : Std.HashMap String Int) (path : List String) :
+    Option Int :=
   let joined := String.intercalate "::" path
   let mangled := manglePath path
   (consts.get? joined).orElse fun () =>
@@ -357,7 +385,10 @@ private def lookupConstKey? (consts : Std.HashMap String Int) (path : List Strin
       | [s] => consts.get? s
       | _ => none
 
-private def lookupConstTyKey? (constTys : Std.HashMap String QualType) (path : List String) :
+private def lookupConstKey? (consts : Std.HashMap String Int) (path : List String) : Option Int :=
+  lookupConstKeyExact? consts path
+
+private def lookupConstTyKeyExact? (constTys : Std.HashMap String QualType) (path : List String) :
     Option QualType :=
   let joined := String.intercalate "::" path
   let mangled := manglePath path
@@ -367,13 +398,40 @@ private def lookupConstTyKey? (constTys : Std.HashMap String QualType) (path : L
       | [s] => constTys.get? s
       | _ => none
 
-private def lookupEvalFn? (fns : Std.HashMap String ConstEvalFn) (path : List String) :
+private def lookupConstTyKey? (constTys : Std.HashMap String QualType) (path : List String) :
+    Option QualType :=
+  lookupConstTyKeyExact? constTys path
+
+private def lookupEvalFnExact? (fns : Std.HashMap String ConstEvalFn) (path : List String) :
     Option ConstEvalFn :=
   let joined := String.intercalate "::" path
   let mangled := manglePath path
-  (fns.get? joined).orElse fun () =>
-    (fns.get? mangled).orElse fun () =>
-      path.getLast?.bind fns.get?
+  (fns.get? joined).orElse fun () => fns.get? mangled
+
+private def lookupEvalFn? (fns : Std.HashMap String ConstEvalFn) (path : List String) :
+    Option ConstEvalFn :=
+  lookupEvalFnExact? fns path
+
+private def resolveConstAliasInNs (env : ConstEvalEnv) (fnNs? : Option (List String))
+    (qt : QualType) : QualType :=
+  let rqt := resolveConstAlias env qt
+  match fnNs?, rqt.ty with
+  | some ns, .named path false =>
+    let hit? := (nsPrefixes ns).findSome? fun pfx =>
+      let full := pfx ++ path
+      let k := manglePath full
+      let j := String.intercalate "::" full
+      if let some sub := (env.typeAliases.get? j).orElse (fun () => env.typeAliases.get? k) then
+        some (resolveConstAlias env { sub with isConst := rqt.isConst || sub.isConst })
+      else if env.layoutEnv.structs.contains k then
+        some { ty := .structTag [k] false, isConst := rqt.isConst }
+      else if env.layoutEnv.unions.contains k then
+        some { ty := .unionTag [k] false, isConst := rqt.isConst }
+      else if (lookupConstEnumBase? env full).isSome then
+        some { ty := .enumTag [k] false, isConst := rqt.isConst }
+      else none
+    hit?.getD rqt
+  | _, _ => rqt
 
 /-- Build a `ConstEvalScope` backed by `env`. -/
 def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
@@ -381,19 +439,144 @@ def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
     layoutEnv := env.layoutEnv
     resolveAlias := resolveConstAlias env
     lookupEnumBase := lookupConstEnumBase? env
-    lookupConst := fun _ path _ isQual =>
-      if !isQual then
-        match path with
-        | [nm] => pure ((env.consts.get? nm).map fun v => (env.constTys.get? nm, v))
-        | _ => pure none
-      else
+    resolveType := fun fnNs? qt => pure (resolveConstAliasInNs env fnNs? qt)
+    lookupConst := fun fnNs? path isG isQual =>
+      if isG then
         pure ((lookupConstKey? env.consts path).map fun v =>
           (lookupConstTyKey? env.constTys path, v))
-    lookupSizeofSym? := fun _ path isQual =>
-      if !isQual then path.head?.bind env.constTys.get?
-      else lookupConstTyKey? env.constTys path
-    lookupFn := fun _ path _ => lookupEvalFn? env.fns path
+      else
+        match fnNs? with
+        | some ns =>
+          let nsHit := (nsPrefixes ns).findSome? fun pfx =>
+            let fp := pfx ++ path
+            (lookupConstKeyExact? env.consts fp).map fun v =>
+              (lookupConstTyKeyExact? env.constTys fp, v)
+          if let some hit := nsHit then pure (some hit)
+          else if !isQual then
+            match path with
+            | [nm] => pure ((env.consts.get? nm).map fun v => (env.constTys.get? nm, v))
+            | _ => pure none
+          else
+            pure ((lookupConstKey? env.consts path).map fun v =>
+              (lookupConstTyKey? env.constTys path, v))
+        | none =>
+          if !isQual then
+            match path with
+            | [nm] => pure ((env.consts.get? nm).map fun v => (env.constTys.get? nm, v))
+            | _ => pure none
+          else
+            pure ((lookupConstKey? env.consts path).map fun v =>
+              (lookupConstTyKey? env.constTys path, v))
+    lookupSizeofSym? := fun fnNs? path isG =>
+      if isG then lookupConstTyKey? env.constTys path
+      else
+        let nsHit := match fnNs? with
+          | some ns => (nsPrefixes ns).findSome? fun pfx =>
+            lookupConstTyKeyExact? env.constTys (pfx ++ path)
+          | none => none
+        nsHit.orElse fun () =>
+          if path.length == 1 then path.head?.bind env.constTys.get?
+          else lookupConstTyKey? env.constTys path
+    lookupFn := fun fnNs? path isG =>
+      if isG then lookupEvalFnExact? env.fns path
+      else
+        let nsHit := match fnNs? with
+          | some ns => (nsPrefixes ns).findSome? fun pfx =>
+            lookupEvalFnExact? env.fns (pfx ++ path)
+          | none => none
+        nsHit.orElse fun () => lookupEvalFn? env.fns path
   }
+
+private def lookupFieldC0Ty (layoutEnv : LayoutEnv) (aggC0Ty : C0Type) (fld : String) :
+    Except String C0Type := do
+  let extractTy : FieldLoc → C0Type
+    | .regular _ ty _ => ty
+    | .bitfield _ _ _ _ dty => dty
+  if let .ok loc := lookupField layoutEnv aggC0Ty fld then
+    return extractTy loc
+  let mut pfx := "__base"
+  for _ in [:16] do
+    if let .ok loc := lookupField layoutEnv aggC0Ty s!"{pfx}.{fld}" then
+      return extractTy loc
+    pfx := s!"{pfx}.__base"
+  let loc ← lookupField layoutEnv aggC0Ty fld
+  pure (extractTy loc)
+
+private partial def inferSizeofQualOrC0 (scope : ConstEvalScope)
+    (fnNs? : Option (List String)) (locals : Std.HashMap String ConstInt)
+    (e : CppExpr) : Except String (Sum QualType C0Type) := do
+  let toC0 (qt : QualType) : Except String C0Type := do
+    let rqt := (scope.resolveType fnNs? qt).toOption.getD qt
+    constQualTypeToC0TypeCore scope.layoutEnv scope.resolveAlias scope.lookupEnumBase rqt
+      scope.resolveAggRef? scope.refAsPtr
+  let resolveQt (qt : QualType) : QualType :=
+    scope.resolveAlias ((scope.resolveType fnNs? qt).toOption.getD qt)
+  match e with
+  | .boolLit _ => pure (.inl (QualType.plain .bool))
+  | .intLit v suf isDec =>
+    match intLitType v suf isDec with
+    | .int s w => pure (.inl (QualType.plain (.int s w)))
+    | _ => pure (.inl (QualType.plain CppType.i32))
+  | .floatLit _ => pure (.inl (QualType.plain .f64))
+  | .nullptr => pure (.inl (QualType.plain .nullptrTy))
+  | .cast t _ | .staticCast t _ | .reinterpretCast t _ =>
+    pure (.inl (resolveQt t))
+  | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ | .sizeofPack _ =>
+    pure (.inl (QualType.plain CppType.u64))
+  | .var nm =>
+    match locals.get? nm with
+    | some c => pure (.inl (qualTypeOfConstInt c))
+    | none =>
+      match scope.lookupSizeofSym? fnNs? [nm] false with
+      | some qt => pure (.inl (resolveQt qt))
+      | none => throw s!"unsupported 'sizeof(expr)' in compile-time constant: {repr e}"
+  | .qualVar p isG =>
+    match scope.lookupSizeofSym? fnNs? p isG with
+    | some qt => pure (.inl (resolveQt qt))
+    | none => throw s!"unsupported 'sizeof(expr)' in compile-time constant: {repr e}"
+  | .unary .addrOf _ => pure (.inr (.ptr .void))
+  | .unary .lognot _ => pure (.inl (QualType.plain .bool))
+  | .unary .deref ptrE =>
+    match ← inferSizeofQualOrC0 scope fnNs? locals ptrE with
+    | .inl qt =>
+      let rqt := resolveQt qt.stripRef
+      match rqt.ty with
+      | .ptr inner | .array inner _ | .uniquePtr inner => pure (.inl (resolveQt inner))
+      | _ => throw s!"unsupported 'sizeof(*expr)' in compile-time constant: {repr e}"
+    | .inr c0 =>
+      match c0 with
+      | .ptr inner | .array inner _ => pure (.inr inner)
+      | _ => throw s!"unsupported 'sizeof(*expr)' in compile-time constant: {repr e}"
+  | .index arrE _ =>
+    match ← inferSizeofQualOrC0 scope fnNs? locals arrE with
+    | .inl qt =>
+      let rqt := resolveQt qt.stripRef
+      match rqt.ty with
+      | .ptr inner | .array inner _ | .span inner
+      | .boringArray inner | .inplaceVector inner _ => pure (.inl (resolveQt inner))
+      | _ => throw s!"unsupported 'sizeof(arr[i])' in compile-time constant: {repr e}"
+    | .inr c0 =>
+      match c0 with
+      | .ptr inner | .array inner _ => pure (.inr inner)
+      | _ => throw s!"unsupported 'sizeof(arr[i])' in compile-time constant: {repr e}"
+  | .field objE fld =>
+    let aggC0 ← match ← inferSizeofQualOrC0 scope fnNs? locals objE with
+      | .inl qt => toC0 qt.stripRef
+      | .inr c0 => pure c0
+    pure (.inr (← lookupFieldC0Ty scope.layoutEnv aggC0 fld))
+  | .arrow ptrE fld =>
+    let aggC0 ← match ← inferSizeofQualOrC0 scope fnNs? locals ptrE with
+      | .inl qt =>
+        let rqt := resolveQt qt.stripRef
+        match rqt.ty with
+        | .ptr inner | .uniquePtr inner => toC0 inner
+        | _ => throw s!"unsupported 'sizeof(ptr->fld)' in compile-time constant: {repr e}"
+      | .inr c0 =>
+        match c0 with
+        | .ptr inner => pure inner
+        | _ => throw s!"unsupported 'sizeof(ptr->fld)' in compile-time constant: {repr e}"
+    pure (.inr (← lookupFieldC0Ty scope.layoutEnv aggC0 fld))
+  | _ => throw s!"unsupported 'sizeof(expr)' in compile-time constant: {repr e}"
 
 mutual
   /-- Evaluate a compile-time constant expression with exact C++ width & signedness under
@@ -448,25 +631,10 @@ mutual
       let off ← evalFieldOffsetCore scope rty fld
       pure (constIntOfSignedBits false 64 (Int.ofNat off))
     | .sizeofExpr sub =>
-      let qt? : Option QualType := match sub with
-        | .boolLit _ => some (QualType.plain .bool)
-        | .intLit v suf isDec =>
-          match intLitType v suf isDec with
-          | .int s w => some (QualType.plain (.int s w))
-          | _ => some (QualType.plain CppType.i32)
-        | .cast t _ | .staticCast t _ | .reinterpretCast t _ =>
-          some ((scope.resolveType fnNs? t).toOption.getD t)
-        | .var nm =>
-          match locals.get? nm with
-          | some c => some (qualTypeOfConstInt c)
-          | none => scope.lookupSizeofSym? fnNs? [nm] false
-        | .qualVar p isG => scope.lookupSizeofSym? fnNs? p isG
-        | _ => none
-      match qt? with
-      | some qt =>
-        let (sz, _) ← evalTypeSizeAlignCore scope qt
-        pure (constIntOfSignedBits false 64 (Int.ofNat sz))
-      | none => throw s!"unsupported 'sizeof(expr)' in compile-time constant: {repr sub}"
+      let (sz, _) ← match ← inferSizeofQualOrC0 scope fnNs? locals sub with
+        | .inl qt => evalTypeSizeAlignCore scope qt
+        | .inr c0ty => typeSizeAlign scope.layoutEnv c0ty
+      pure (constIntOfSignedBits false 64 (Int.ofNat sz))
     | .unary op s =>
       evalConstIntUnary op (← evalConstTypedWithScope scope initNs fnNs? locals (fuel - 1) s)
     | .binary .logand l r =>
@@ -576,14 +744,20 @@ mutual
     | .assign (.var nm) op? rhs =>
       let rc ← evalConstTypedWithScope scope initNs fnNs? locals (fuel - 1) rhs
       let nv ← match op? with
-        | none => pure rc.val
+        | none =>
+          if !locals.contains nm then
+            throw s!"assignment to undeclared local '{nm}' in constexpr function"
+          pure rc.val
         | some bop =>
-          let prev := locals.getD nm (constIntOfSignedBits true 32 0)
+          let some prev := locals.get? nm
+            | throw s!"compound assignment to undeclared local '{nm}' in constexpr function"
           pure (← evalConstIntBinary bop prev rc).val
       pure (.next, locals.insert nm (recastLocal nm nv))
     | .incDec (.var nm) isInc =>
-      let prev := (locals.getD nm (constIntOfSignedBits true 32 0)).val
-      pure (.next, locals.insert nm (recastLocal nm (if isInc then prev + 1 else prev - 1)))
+      let some prev := locals.get? nm
+        | throw s!"increment/decrement of undeclared local '{nm}' in constexpr function"
+      let prevV := prev.val
+      pure (.next, locals.insert nm (recastLocal nm (if isInc then prevV + 1 else prevV - 1)))
     | .ifStmt c t e? | .ifConstexprStmt c t e? =>
       let vc ← evalConstTypedWithScope scope initNs fnNs? locals (fuel - 1) c
       if vc.val != 0 then evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) t
@@ -685,14 +859,40 @@ def evalConstIntWithScope (scope : ConstEvalScope) (initNs : List String := [])
     m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
   pure (← evalConstTypedWithScope scope initNs none typedLocs fuel e).val
 
+/-- Evaluate a constant expression under explicit `scope` with typed `(QualType × Int)` locals. -/
+def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
+  let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
+    m.insert k (constIntOfQualTypeCore scope.resolveAlias scope.lookupEnumBase qt v))
+    ({} : Std.HashMap String ConstInt)
+  evalConstTypedWithScope scope initNs none locs fuel e
+
+/-- Evaluate an integer/boolean constant expression under explicit `scope` with typed locals. -/
+def evalConstIntWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  pure (← evalConstTypedWithScopeTypedLocals scope initNs typedLocals fuel e).val
+
+/-- Evaluate a constant expression under `env` with typed `(QualType × Int)` locals. -/
+def evalConstTypedWithTypedLocals (env : ConstEvalEnv)
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
+  let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
+    m.insert k (constIntOfEnvQualType env qt v)) ({} : Std.HashMap String ConstInt)
+  evalConstTypedWithScope env.toScope [] none locs fuel e
+
+/-- Evaluate an integer/boolean constant expression under `env` with typed locals. -/
+def evalConstIntWithTypedLocals (env : ConstEvalEnv)
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  pure (← evalConstTypedWithTypedLocals env typedLocals fuel e).val
+
 /-- Evaluate a compile-time integer/boolean constant expression under `env`. -/
 def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
   let typedLocs := locals.toList.foldl (fun m (k, v) =>
-    let ci := match env.constTys.get? k with
-      | some qt => constIntOfEnvQualType env qt v
-      | none => constIntOfLit v .none true
-    m.insert k ci) ({} : Std.HashMap String ConstInt)
+    m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
   pure (← evalConstTypedWithScope env.toScope [] none typedLocs fuel e).val
 
 /-- Evaluate `e` as a non-negative compile-time `Nat` dimension/capacity. -/
@@ -727,6 +927,10 @@ partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
         let np1 := if p1.isAnyRef then p1 else { p1 with isConst := false }
         let np2 := if p2.isAnyRef then p2 else { p2 with isConst := false }
         constQualEq env np1 np2
+  | .anonAggregate isU1 f1, .anonAggregate isU2 f2 =>
+    isU1 == isU2 && f1.length == f2.length &&
+      (f1.zip f2).all fun (a, b) =>
+        a.name == b.name && a.bitWidth == b.bitWidth && constQualEq env a.ty b.ty
   | .structTag p1 _, .structTag p2 _
   | .structTag p1 _, .named p2 _
   | .named p1 _, .structTag p2 _
@@ -737,7 +941,7 @@ partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
   | .enumTag p1 _, .enumTag p2 _
   | .enumTag p1 _, .named p2 _
   | .named p1 _, .enumTag p2 _ =>
-    manglePath p1 == manglePath p2
+    p1 == p2
   | _, _ => ra.ty == rb.ty
 
 private def builtinTraitBaseName? (raw : String) (isVarForm : Bool) : Option String :=

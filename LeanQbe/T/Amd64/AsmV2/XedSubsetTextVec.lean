@@ -1039,6 +1039,26 @@ namespace LeanQbe.T.Amd64.AsmV2
       ++ "A NOVSR MOD[0b11] MOD=3 REG[rrr] RM[nnn] UIMM8()"),
     "OPERANDS  : REG0=XMM_B():w:dq:f64 REG1=YMM_R():r:qq:f64 IMM0:r:b",
     "}"
+  ]),
+  ("VUNPCKHPD", [
+    "{",
+    "ICLASS    : VUNPCKHPD",
+    "EXCEPTIONS: avx-type-4",
+    "CPL       : 3",
+    "CATEGORY  : AVX",
+    "EXTENSION : AVX",
+    "PATTERN : VV1 0x15  VL128 V66 V0F MOD[mm] MOD!=3 REG[rrr] RM[nnn] MODRM()",
+    "OPERANDS  : REG0=XMM_R():w:dq:f64 REG1=XMM_N():r:dq:f64 MEM0:r:dq:f64",
+    "",
+    "PATTERN : VV1 0x15  VL128 V66 V0F MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=XMM_R():w:dq:f64 REG1=XMM_N():r:dq:f64 REG2=XMM_B():r:dq:f64",
+    "",
+    "PATTERN : VV1 0x15  VL256 V66 V0F MOD[mm] MOD!=3 REG[rrr] RM[nnn] MODRM()",
+    "OPERANDS  : REG0=YMM_R():w:qq:f64 REG1=YMM_N():r:qq:f64 MEM0:r:qq:f64",
+    "",
+    "PATTERN : VV1 0x15  VL256 V66 V0F MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=YMM_R():w:qq:f64 REG1=YMM_N():r:qq:f64 REG2=YMM_B():r:qq:f64",
+    "}"
   ])
 ]
 

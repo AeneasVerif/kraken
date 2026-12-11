@@ -90,6 +90,25 @@ public theorem arrSet_insert_filter_congr {h h' : FullHdr} {as : List ArrayField
     (atom ⋆ ArrSet h (as.filter (· ≠ a)) vs) = ArrSet h' as vs' := by
   rw [hat, hRem, ← ArrSet.extract_filter ha hnd]
 
+public theorem arrSet_perm_eq {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : bs ⊆ as) (hnd_as : as.Nodup) (hnd_bs : bs.Nodup)
+    (hrem : as.filter (· ∉ bs) = []) :
+    ArrSet h as vs = ArrSet h bs vs :=
+  arrSet_carve_empty_rem hsub hnd_as hnd_bs hrem rfl
+
+public theorem arrSet_carve_perm {h : FullHdr} {as sub rem : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup)
+    (hrem : as.filter (· ∉ sub) = rem) :
+    ArrSet h as vs = (ArrSet h sub vs ⋆ ArrSet h rem vs) := by
+  rw [ArrSet.carve sub hsub hnd_as hnd_sub, hrem]
+
+public theorem sep_iff_of_eq {w : Nat} {P Q : Mem w → Prop} {m : Mem w} (h : P = Q) :
+    P m ↔ Q m :=
+  Iff.of_eq (congrFun h m)
+
+public theorem sep_mp_of_eq {w : Nat} {P Q : Mem w → Prop} {m : Mem w} (h : P = Q)
+    (hp : P m) : Q m :=
+  Eq.mp (congrFun h m) hp
 
 end LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 

@@ -123,12 +123,7 @@ def fe52Env : Env
   | "fe52_carry", [.bits 64, .bits 64],           [] => fe52CarrySpec
   | _, _, _ => fun _ _ _ _ => False
 
-/-- Computable gate checking that every expression in `es` fits in `< 2^64` under `B`. -/
-def checkExprsFit64 (B : Nat → Nat × Nat) (es : List E) : Bool :=
-  es.all fun e =>
-    match e.rng B with
-    | some (_, hi) => decide (hi < W64)
-    | none => false
+export LeanQbe.T.Examples.FiatCrypto.Core (checkExprsFit64)
 
 end
 
@@ -149,27 +144,8 @@ private theorem fe52AddExprs_len : fe52AddExprs.length = 5 := by t_kernel_rfl
 private theorem fe52SubExprs_len : fe52SubExprs.length = 5 := by t_kernel_rfl
 private theorem fe52CarryExprs_len : fe52CarryExprs.length = 5 := by t_kernel_rfl
 
-private theorem checkExprsFit64_ok {B : Nat → Nat × Nat} {es : List E}
-    (h : checkExprsFit64 B es = true) :
-    ∀ e ∈ es, ∃ lo hi, e.rng B = some (lo, hi) ∧ hi < W64 := by
-  intro e he
-  unfold checkExprsFit64 at h
-  rw [List.all_eq_true] at h
-  have he' := h e he
-  cases hr : e.rng B with
-  | none => rw [hr] at he'; cases he'
-  | some p =>
-    rcases p with ⟨lo, hi⟩
-    rw [hr] at he'
-    exact ⟨lo, hi, rfl, of_decide_eq_true he'⟩
-
-private def mkBinEnv5 (as bs : List (BitVec 64)) (i : Nat) : Nat :=
-  if i < 5 then (as[i]?.getD 0#64).toNat
-  else if i < 10 then (bs[i - 5]?.getD 0#64).toNat
-  else 0
-
-private def mkUnaryEnv5 (as : List (BitVec 64)) (i : Nat) : Nat :=
-  if i < 5 then (as[i]?.getD 0#64).toNat else 0
+private abbrev mkBinEnv5 := Core.mkBinEnvN 5
+private abbrev mkUnaryEnv5 := Core.mkUnaryEnvN 5
 
 private theorem fe52OfBVList_eq_of_match {ρ : Nat → Nat} {rs : List (BitVec 64)} {es : List E}
     {target : Fe52} (hrs : rs.length = 5) (hes : es.length = 5)
@@ -204,19 +180,19 @@ private theorem eval_fe52MulExprs (as bs : List (BitVec 64)) :
       (fe52_mul (fe52OfBVList as) (fe52OfBVList bs)).toList.map Int.ofNat := by
   unfold fe52MulExprs fe52_mul
   refine eval_fe52ReduceCoreE (mkBinEnv5 as bs) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    simp [E.eval, mkBinEnv5, fe52OfBVList]
+    simp [E.eval, mkBinEnv5, mkBinEnvN, fe52OfBVList]
 
 private theorem eval_fe52SqrExprs (as : List (BitVec 64)) :
     fe52SqrExprs.map (E.eval (mkUnaryEnv5 as)) =
       (fe52_sqr (fe52OfBVList as)).toList.map Int.ofNat := by
   unfold fe52SqrExprs fe52_sqr
   refine eval_fe52ReduceCoreE (mkUnaryEnv5 as) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    simp [E.eval, mkUnaryEnv5, fe52OfBVList]
+    simp [E.eval, mkUnaryEnv5, mkUnaryEnvN, fe52OfBVList]
 
 private theorem eval_fe52AddExprs (as bs : List (BitVec 64)) :
     fe52AddExprs.map (E.eval (mkBinEnv5 as bs)) =
       (fe52_add (fe52OfBVList as) (fe52OfBVList bs)).toList.map Int.ofNat := by
-  simp [fe52AddExprs, fe52_add, Fe52.toList, E.eval, mkBinEnv5, fe52OfBVList]
+  simp [fe52AddExprs, fe52_add, Fe52.toList, E.eval, mkBinEnv5, mkBinEnvN, fe52OfBVList]
 
 private theorem eval_fe52SubExprs (as bs : List (BitVec 64)) (hb : Fe52TightBV bs) :
     fe52SubExprs.map (E.eval (mkBinEnv5 as bs)) =
@@ -230,7 +206,7 @@ private theorem eval_fe52SubExprs (as bs : List (BitVec 64)) (hb : Fe52TightBV b
     have hnot : ¬ (5 + i < 5) := by omega
     have hlt : 5 + i < 10 := by omega
     have hsub : 5 + i - 5 = i := by omega
-    simp [mkBinEnv5, hi, hnot, hlt, hsub]
+    simp [mkBinEnv5, mkBinEnvN, hi, hnot, hlt, hsub]
   have e0 := hev 0 (by decide)
   have e1 := hev 1 (by decide)
   have e2 := hev 2 (by decide)
@@ -244,7 +220,8 @@ private theorem eval_fe52SubExprs (as bs : List (BitVec 64)) (hb : Fe52TightBV b
 private theorem eval_fe52CarryExprs (as : List (BitVec 64)) :
     fe52CarryExprs.map (E.eval (mkUnaryEnv5 as)) =
       (fe52_carry (fe52OfBVList as)).toList.map Int.ofNat := by
-  simp only [fe52CarryExprs, fe52_carry, Fe52.toList, List.map, E.eval, mkUnaryEnv5, fe52OfBVList,
+  simp only [fe52CarryExprs, fe52_carry, Fe52.toList, List.map, E.eval, mkUnaryEnv5, mkUnaryEnvN,
+    fe52OfBVList,
     ← Int.natCast_add, ← Int.natCast_mul, ← Int.natCast_ediv, ← Int.natCast_emod]
   rfl
 
@@ -277,7 +254,7 @@ private theorem fe52BinInputsAt {hi03 hi4 : Nat}
     refine ⟨pa, i, hget, ?_⟩
     have hge : as[i]? = some (as[i]'(has ▸ hi5)) := List.getElem?_eq_getElem (has ▸ hi5)
     have hbv : BitVec.ofNat 64 (mkBinEnv5 as bs i) = as[i]'(has ▸ hi5) := by
-      simp only [mkBinEnv5, hi5, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
+      simp only [mkBinEnv5, mkBinEnvN, hi5, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
         BitVec.setWidth_eq]
     rw [hbv]; exact hpa i hi5
   · have hj5 : i - 5 < 5 := by omega
@@ -286,8 +263,8 @@ private theorem fe52BinInputsAt {hi03 hi4 : Nat}
     refine ⟨pb, i - 5, hget, ?_⟩
     have hge : bs[i - 5]? = some (bs[i - 5]'(hbs ▸ hj5)) := List.getElem?_eq_getElem (hbs ▸ hj5)
     have hbv : BitVec.ofNat 64 (mkBinEnv5 as bs i) = bs[i - 5]'(hbs ▸ hj5) := by
-      simp only [mkBinEnv5, hi5, hi10, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
-        BitVec.setWidth_eq]
+      simp only [mkBinEnv5, mkBinEnvN, hi5, hi10, ↓reduceIte, hge, Option.getD_some,
+        BitVec.ofNat_toNat, BitVec.setWidth_eq]
     rw [hbv]; exact hpb (i - 5) hj5
 
 private theorem fe52UnaryInputsAt {hi03 hi4 : Nat}
@@ -311,7 +288,7 @@ private theorem fe52UnaryInputsAt {hi03 hi4 : Nat}
   refine ⟨pa, i, hget, ?_⟩
   have hge : as[i]? = some (as[i]'(has ▸ hi5)) := List.getElem?_eq_getElem (has ▸ hi5)
   have hbv : BitVec.ofNat 64 (mkUnaryEnv5 as i) = as[i]'(has ▸ hi5) := by
-    simp only [mkUnaryEnv5, hi5, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
+    simp only [mkUnaryEnv5, mkUnaryEnvN, hi5, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
       BitVec.setWidth_eq]
   rw [hbv]; exact hpa i hi5
 
@@ -350,7 +327,7 @@ private theorem fe52BinBoundsOk {m : Nat} {as bs : List (BitVec 64)}
     have h4 : ¬ (n + 10 = 9) := by omega
     have h5 : ¬ (n + 10 < 5) := by omega
     have h6 : ¬ (n + 10 < 10) := by omega
-    simp only [h1, h2, h3, h4, h5, h6, ↓reduceIte, mkBinEnv5]
+    simp only [h1, h2, h3, h4, h5, h6, ↓reduceIte, mkBinEnv5, mkBinEnvN]
     exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
 private theorem fe52UnaryBoundsOk {m : Nat} {as : List (BitVec 64)}
@@ -375,7 +352,7 @@ private theorem fe52UnaryBoundsOk {m : Nat} {as : List (BitVec 64)}
     have h1 : ¬ (n + 5 < 4) := by omega
     have h2 : ¬ (n + 5 = 4) := by omega
     have h3 : ¬ (n + 5 < 5) := by omega
-    simp only [h1, h2, h3, ↓reduceIte, mkUnaryEnv5]
+    simp only [h1, h2, h3, ↓reduceIte, mkUnaryEnv5, mkUnaryEnvN]
     exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
 private theorem eval_fe52BinCore {Γ : Env} {B : Nat → Nat × Nat} {mag : Nat}

@@ -1106,9 +1106,14 @@ private theorem expr_callsOk_of_nil {allowed : List SigEntry} {exits : List Sym}
     ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
     e.callsOk [] [] → e.callsOk allowed exits
   | .let_ _ k, h => expr_callsOk_of_nil (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_callsOk_of_nil (k ()) h
   | .load _ _ k, h => expr_callsOk_of_nil (k ()) h
   | .store _ _ k, h => expr_callsOk_of_nil k h
   | .call _ _ _ _, h => nomatch h.1
+  | .callTable _ _ _ k, ⟨h1, h2⟩ =>
+    ⟨fun f hf => (nomatch h1 f hf), expr_callsOk_of_nil (k (Tup.units _)) h2⟩
+  | .stackalloc _ _ body k, ⟨h1, h2⟩ =>
+    ⟨expr_callsOk_of_nil (body () ()) h1, expr_callsOk_of_nil (k (Tup.units _)) h2⟩
   | .jnz _ t e, ⟨h1, h2⟩ => ⟨expr_callsOk_of_nil t h1, expr_callsOk_of_nil e h2⟩
   | .jump _ _, _ => trivial
   | .ret _, _ => trivial

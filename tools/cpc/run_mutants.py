@@ -1512,29 +1512,20 @@ def _write_reports(
     out_tsv: Path | None,
     out_md: Path | None,
 ) -> None:
-    if out_json is not None:
-        out_json.parent.mkdir(parents=True, exist_ok=True)
-        out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-
-    if out_tsv is not None:
-        out_tsv.parent.mkdir(parents=True, exist_ok=True)
-        cols = [
-            "fixture",
-            "op",
-            "site",
-            "label",
-            "rule",
-            "soundness_critical",
-            "outcome",
-            "returncode",
-            "wall_ms",
-            "detail",
-        ]
-        with out_tsv.open("w", encoding="utf-8", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", extrasaction="ignore")
-            writer.writeheader()
-            for row in summary["outcomes"]:
-                writer.writerow(row)
+    run_corpus.write_json_report(out_json, summary)
+    cols = [
+        "fixture",
+        "op",
+        "site",
+        "label",
+        "rule",
+        "soundness_critical",
+        "outcome",
+        "returncode",
+        "wall_ms",
+        "detail",
+    ]
+    run_corpus.write_tsv_report(out_tsv, cols, summary["outcomes"])
 
     if out_md is not None:
         out_md.parent.mkdir(parents=True, exist_ok=True)
@@ -1558,16 +1549,7 @@ def _write_reports(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cmd", required=True, help="checker command (supports {cpc}, {smt2})")
-    parser.add_argument(
-        "--corpus-dir",
-        type=Path,
-        default=None,
-        help="directory of .cpc fixtures (default: test/cpc/corpus)",
-    )
-    parser.add_argument("--manifest", type=Path, default=None, help="optional manifest")
-    parser.add_argument("--only", action="append", default=[], help="substring filter")
-    parser.add_argument("--exclude", action="append", default=[], help="substring exclusion")
+    run_corpus.add_common_cli_args(parser, default_timeout=30.0)
     parser.add_argument(
         "--suite",
         choices=("soundness", "compat", "all"),
@@ -1580,11 +1562,6 @@ def main(argv: list[str] | None = None) -> int:
         help="comma-separated explicit mutation operator list (overrides --suite)",
     )
     parser.add_argument("--max-per-op", type=int, default=24)
-    parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--timeout", type=float, default=30.0)
-    parser.add_argument("--stdin", action="store_true")
-    parser.add_argument("--pass-smt2", action="store_true")
-    parser.add_argument("--steps-only", action="store_true")
     parser.add_argument("--allowlist", type=Path, default=None)
     parser.add_argument("--baseline-summary", type=Path, default=None)
     parser.add_argument("--min-kills", type=int, default=0)
@@ -1595,10 +1572,7 @@ def main(argv: list[str] | None = None) -> int:
         help="restrict mutations to Family A/B kernel-checked steps (Gate G1.4)",
     )
     parser.add_argument("--write-mutants", type=Path, default=None)
-    parser.add_argument("--out-json", type=Path, default=None)
-    parser.add_argument("--out-tsv", type=Path, default=None)
     parser.add_argument("--out-md", type=Path, default=None)
-    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
     if args.ops:
@@ -1610,23 +1584,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         ops = SOUNDNESS_OPS + COMPAT_OPS
 
-    corpus_dir = args.corpus_dir
-    if corpus_dir is None and args.manifest is None:
-        corpus_dir = Path(__file__).resolve().parents[2] / "test" / "cpc" / "corpus"
-
-    try:
-        items = run_corpus.discover_corpus(
-            corpus_dir,
-            manifest_path=args.manifest,
-            only=args.only,
-            exclude=args.exclude,
-            mode="validate",
-        )
-    except FileNotFoundError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    if not items:
-        print("error: no .cpc fixtures discovered", file=sys.stderr)
+    items = run_corpus.discover_cli_items(args, mode="validate")
+    if items is None:
         return 2
 
     summary = run_mutant_suite(

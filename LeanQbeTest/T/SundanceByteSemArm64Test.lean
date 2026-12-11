@@ -44,6 +44,8 @@ open LeanQbe.T.Arm64.Examples.NativeCheckCoreExt
 #assert_std3 checkCoreExtArm64_sundance_unsatDt_sound
 #assert_std3 checkCoreExtArm64_sundance_consistent
 #assert_std3 checkCoreExtArm64_sundance_exists_returns
+#assert_std3 checkCoreExtArm64_returns_accept
+#assert_std3 checkCoreExtArm64_returns_reject
 
 /-! ## 2. Non-Vacuity & Realization Type Checks -/
 
@@ -62,6 +64,11 @@ private theorem audit_arm64_consistent :
         (checkCoreExtSundanceAbi 65536) (checkCoreExtSundanceDom 65536) (fun _ _ => False) :=
   checkCoreExtArm64_sundance_consistent 65536
     (checkCoreExtSundanceDom_empty (by unfold maxNativeArenaBytes; decide))
+
+private theorem audit_arm64_nvAccept_unsatDt :
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf nvAcceptProb ∧ nvAcceptProb.UnsatDt :=
+  checkCoreExtArm64_sundance_unsatDt_sound nvAcceptDom checkCoreExtArm64_returns_accept rfl
+    nvAcceptProbBytes_splitIn0
 
 /-! ## 3. Strict Cross-ISA Arch-Isolation Audit (`0` x86-64 Imports) -/
 

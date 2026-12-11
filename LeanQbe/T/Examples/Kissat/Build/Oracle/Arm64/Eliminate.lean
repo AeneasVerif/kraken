@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS63
@@ -69,7 +70,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "bWYWb00mWoYXeaWmWWYWWvWXWWaXWaWmWWWXcW00d///l++/+/Xmd//y//iltxz/v/Xmdn/uinV00014420600"]
   { h with crossData := CrossOracleS63.cd_arm_kissat_elim_heap_update }
 @[expose] def ext_kissat_elim_heap_update : List (SigEntry × Nat) :=
-  [(("kissat_eliminate_variable_score", [i64, i32], [i64]), 112)]
+  Oracle.Eliminate.ext_kissat_elim_heap_update
 
 @[expose] def hint_kissat_generate_resolvent_pair_lit : armIsa.Hints :=
   let h := _decH #[
@@ -93,7 +94,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "o////x/kz/d+/vlodyt+/x+/v+h+h/lzx//V0006B4206EFGH78I00"]
   { h with crossData := CrossOracleS64.cd_arm_kissat_generate_resolvent_pair_lit }
 @[expose] def ext_kissat_generate_resolvent_pair_lit : List (SigEntry × Nat) :=
-  [(("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176)]
+  Oracle.Eliminate.sigs_kissat_generate_resolvent_pair_lit.zip [176]
 
 @[expose] def hint_kissat_bve_flush_units_while_connected : armIsa.Hints :=
   let h := _decH #[
@@ -126,8 +127,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "x/t/+////js//z+V000DB4206EFGH78I00"]
   { h with crossData := CrossOracleS64.cd_arm_kissat_bve_flush_units_while_connected }
 @[expose] def ext_kissat_bve_flush_units_while_connected : List (SigEntry × Nat) :=
-  [(("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144),
-   (("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176)]
+  Oracle.Eliminate.sigs_kissat_bve_flush_units_while_connected.zip [144, 176]
 
 @[expose] def hint_kissat_bve_collect_occurrences : armIsa.Hints :=
   let h := _decH #[
@@ -155,7 +155,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "///xysdZvcz/w/r/hw/wjlz/txt///Wkk/Zl/xl/x/+/tx/x+/r/z/yt+///+///V000AB4206EFGH78I00"]
   { h with crossData := CrossOracleS64.cd_arm_kissat_bve_collect_occurrences }
 @[expose] def ext_kissat_bve_collect_occurrences : List (SigEntry × Nat) :=
-  [(("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176)]
+  Oracle.Eliminate.sigs_kissat_bve_collect_occurrences.zip [176]
 
 @[expose] def hint_kissat_bve_weaken_clauses : armIsa.Hints :=
   let h := _decH #[
@@ -176,9 +176,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "l/l///t/V0009B4206EFGH78I00"]
   { h with crossData := CrossOracleS65.cd_arm_kissat_bve_weaken_clauses }
 @[expose] def ext_kissat_bve_weaken_clauses : List (SigEntry × Nat) :=
-  [(("kissat_weaken_clause", [i64, i32, i32], [.bool]), 0),
-   (("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176),
-   (("kissat_delete_binary", [i64, i32, i32], []), 0)]
+  Oracle.Eliminate.sigs_kissat_bve_weaken_clauses.zip [0, 176, 0]
 
 @[expose] def hint_kissat_bve_commit_resolvents : armIsa.Hints :=
   let h := _decH #[
@@ -197,11 +195,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/z///tl/lil///wl/zl/v/+h////lpvl/x/t//ucX+ld/al/t/l/z/V0004B4206EFGH78I00"]
   { h with crossData := CrossOracleS65.cd_arm_kissat_bve_commit_resolvents }
 @[expose] def ext_kissat_bve_commit_resolvents : List (SigEntry × Nat) :=
-  [(("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_elim_heap_update", [i64, i64, i32], []), 160),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224)]
+  Oracle.Eliminate.sigs_kissat_bve_commit_resolvents.zip [0, 208, 160, 256, 224]
 
 @[expose] def hint_kissat_bve_extend_need : armIsa.Hints := _decH #[
   "G4G1E0L20301L20100009090H04090H04200190010046BAE8G5129H49220786963606064606shm50aYWWWW",
@@ -224,8 +218,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/z//xT0006B4206EFGH78I00"]
   { h with crossData := CrossOracleS65.cd_arm_kissat_bve_weaken_unit }
 @[expose] def ext_kissat_bve_weaken_unit : List (SigEntry × Nat) :=
-  [(("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176),
-   (("kissat_delete_binary", [i64, i32, i32], []), 0)]
+  Oracle.Eliminate.sigs_kissat_bve_weaken_unit.zip [176, 0]
 
 @[expose] def hint_kissat_eliminate_variable : armIsa.Hints :=
   let h := _decH #[
@@ -337,16 +330,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "EFGH78I00"]
   { h with crossData := CrossOracleS65.cd_arm_kissat_eliminate_variable }
 @[expose] def ext_kissat_eliminate_variable : List (SigEntry × Nat) :=
-  [(("kissat_bve_collect_occurrences", [i64, i32, i64, i32], [i32]), 352),
-   (("kissat_find_gates_dir", [i64, i32, i32, i32, .bool], []), 816),
-   (("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176),
-   (("kissat_generate_resolvent_pair_lit", [i64, i32, i32, i32], [i32]), 320),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_bve_commit_resolvents", [i64, i64, i64], [i64]), 384),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16),
-   (("kissat_bve_weaken_clauses", [i64, i32, i32, i32], [.bool]), 352),
-   (("kissat_bve_weaken_unit", [i64, i32, i32, i32], [.bool]), 320)]
+  Oracle.Eliminate.sigs_kissat_eliminate_variable.zip
+    [352, 816, 176, 320, 64, 112, 384, 16, 352, 320]
 
 @[expose] def hint_kissat_elim_heap_pop : armIsa.Hints := _decH #[
   "XM3D1H0Q041B0N0N0409210L2X60X6040H2E0B08040H1J092000032K1C0G0F03491B0B032I0G041707042A",
@@ -384,13 +369,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+sxztkuWW//tv/m////o//V0002B4206EFGH78I00"]
   { h with crossData := CrossOracleS66.cd_arm_kissat_eliminate_variables }
 @[expose] def ext_kissat_eliminate_variables : List (SigEntry × Nat) :=
-  [(("kissat_forward_subsume_during_elimination", [i64, i64], [i64]), 528),
-   (("kissat_bve_flush_units_while_connected", [i64, .bool], [.bool]), 384),
-   (("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176),
-   (("kissat_elim_heap_pop", [i64, i64], [i32]), 32),
-   (("kissat_eliminate_variable", [i64, i32], [i64]), 1264),
-   (("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_dense_collect", [i64], []), 32)]
+  Oracle.Eliminate.sigs_kissat_eliminate_variables.zip [528, 384, 176, 32, 1264, 128, 32]
 
 @[expose] def hint_kissat_has_elim_candidates : armIsa.Hints := _decH #[
   "E2B1H0L001L1L08311L00041L000450010001000000000000000126B8H02000226B8H10201002R676aWsWa",
@@ -411,14 +390,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "vl+trzV0eWWWWWWWWWWWWWWWWW0014420600"]
   { h with crossData := CrossOracleS66.cd_arm_kissat_eliminate }
 @[expose] def ext_kissat_eliminate : List (SigEntry × Nat) :=
-  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_forward_subsume_during_elimination", [i64, i64], [i64]), 528),
-   (("kissat_eliminate_variables", [i64, i64], [i64]), 1376),
-   (("kissat_resume_sparse_mode", [i64], [i64]), 960),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_scale_delta", [i64, i64], [i64]), 112)]
+  Oracle.Eliminate.sigs_kissat_eliminate.zip [1040, 32, 528, 1376, 960, 128, 80, 112]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_elim_heap_update,
     hint_kissat_generate_resolvent_pair_lit, hint_kissat_bve_flush_units_while_connected,
@@ -428,27 +400,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_has_elim_candidates, hint_kissat_eliminate]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_eliminate_variable_score", [i64, i32], [i64]), 112),
-   (("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144),
-   (("kissat_weaken_clause", [i64, i32, i32], [.bool]), 0),
-   (("kissat_delete_binary", [i64, i32, i32], []), 0),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_find_gates_dir", [i64, i32, i32, i32, .bool], []), 816),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 16),
-   (("kissat_forward_subsume_during_elimination", [i64, i64], [i64]), 528),
-   (("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_dense_collect", [i64], []), 32),
-   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_resume_sparse_mode", [i64], [i64]), 960),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_scale_delta", [i64, i64], [i64]), 112)]
+  Oracle.Eliminate.sigs.zip
+    [112, 176, 144, 0, 0, 0, 208, 256, 224, 816, 64, 112, 16, 528, 128, 32, 1040, 32, 960, 128, 80,
+     112]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Eliminate

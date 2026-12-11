@@ -238,18 +238,22 @@ run_meta do
       name := csThm, levelParams := [],
       type := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Nat) (mkConst csFrom) (mkConst csTo),
       value := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) trapText })
+    let real := mkApp6 (mkConst ``toyReal)
+      (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst csFrom)
+      (mkRawNatLit (if arm then 24 else 19)) (mkConst ``toyEntries) exportsE
+      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
     withoutModifyingEnv do
       withTheReader Core.Context (fun c => { c with currNamespace := `AttestTest.Inactive }) do
         Compiler.CSimp.add csThm .scoped
       unless (← Std3Guard.importStamp? (← getEnv)).isNone do
         throwError "scoped csimp in inactive namespace must invalidate importStamp?"
+      let repSc ← Std3Guard.auditExprStd3 (mkConst csFrom)
+      unless !repSc.isOk && repSc.csimpDecls.contains (csFrom, csTo, csThm) do
+        throwError "inactive local scoped csimp must be caught by Std3Guard"
+      expectReject "csimp (inactive local scoped)" "@[csimp]" <| run lenP real one
     Compiler.CSimp.add csThm .global
     unless (← Std3Guard.importStamp? (← getEnv)).isNone do
       throwError "local global csimp must invalidate importStamp?"
-    let real := mkApp6 (mkConst ``toyReal)
-      (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst csFrom)
-      (mkRawNatLit (if arm then 24 else 19)) (mkConst ``toyEntries) exportsE
-      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
     expectReject "csimp" "@[csimp]" <| run lenP real one
   -- A local hypothesis as the realization proof, and as the procedure.
   withLocalDeclD `h liftTy fun h => expectReject "fvar proof" "(FVar)" <| run lenP (realOf h) one
@@ -344,11 +348,62 @@ run_meta do
       hints := .regular 0, safety := .safe })
     expectReject "mid-file axiom (realization const on warm proc)"
       "disallowed axiom outside std3" <| run lenP (mkConst badRealC) one
+  -- R85 P0-1 regression: reusing a `Std3Session` across `withoutModifyingEnv` branches with the
+  -- same local `map₂` count and name MUST re-walk local constants and catch a newly added axiom.
+  let p01Sess ← withoutModifyingEnv do
+    let nm := `AttestTest.p01BranchDecl
+    addDecl (.thmDecl { name := nm, levelParams := [], type := mkConst ``True,
+                        value := mkConst ``True.intro })
+    Std3Guard.ensureStd3ClosedOfTypeIn default (mkConst nm) (mkConst ``True)
+  withoutModifyingEnv do
+    let nm := `AttestTest.p01BranchDecl
+    addDecl (.axiomDecl { name := nm, levelParams := [], type := mkConst ``True,
+                          isUnsafe := false })
+    let caught ← try
+        discard <| Std3Guard.ensureStd3ClosedOfTypeIn p01Sess (mkConst nm) (mkConst ``True)
+        pure false
+      catch ex => pure (((← ex.toMessageData.toString).splitOn "disallowed axiom").length > 1)
+    unless caught do
+      throwError "P0-1 regression: reused Std3Session missed local axiom across branches"
+  -- R85 P0-3 regression: `debug.skipKernelTC = true` and `env.header.trustLevel != 0` MUST fail
+  -- closed in both `Std3GuardElab` and `LeanQbeAttest` (even on clean or forged 0-axiom terms).
+  withoutModifyingEnv <| withOptions (Lean.debug.skipKernelTC.set · true) do
+    let repExpr ← Std3Guard.auditExprStd3 (mkConst ``Nat.add_comm)
+    unless !repExpr.isOk && repExpr.kernelError?.isSome do
+      throwError "P0-3 regression: auditExprStd3 must reject debug.skipKernelTC"
+    let repDecl ← Std3Guard.auditDeclStd3 ``Nat.add_comm
+    unless !repDecl.isOk && repDecl.kernelError?.isSome do
+      throwError "P0-3 regression: auditDeclStd3 must reject debug.skipKernelTC"
+    expectReject "skipKernelTC (runAttestedWith)" "skipKernelTC" <| run lenP good one
+    expectReject "skipKernelTC (runExec .interpOnly)" "skipKernelTC" <|
+      (fun (r, h) => (⟨r.rc, r.outputs⟩, h)) <$>
+        runExec lenP one { policy := some .interpOnly }
+    let forgedF := `AttestTest.forgedSkipFalse
+    addDecl (.thmDecl { name := forgedF, levelParams := [], type := mkConst ``False,
+                        value := mkConst ``True.intro })
+    let repForged ← Std3Guard.auditDeclStd3 forgedF
+    unless !repForged.isOk && repForged.kernelError?.isSome do
+      throwError "P0-3 regression: auditDeclStd3 must reject forged skipKernelTC theorem"
+    expectReject "skipKernelTC (forged realization)" "skipKernelTC" <|
+      run lenP (realOf (mkApp2 (mkConst ``False.elim [Level.zero]) liftTy (mkConst forgedF))) one
+  for badTL in ([1, 1026] : List UInt32) do
+    withoutModifyingEnv do
+      setEnv (← Lean.mkEmptyEnvironment badTL)
+      unless (← Std3Guard.importStamp? (← getEnv)).isNone do
+        throwError "P0-3 regression: unexpected trustLevel {badTL} must invalidate importStamp?"
+      let repTrE ← Std3Guard.auditExprStd3 (Expr.sort Level.zero)
+      unless !repTrE.isOk && repTrE.kernelError?.isSome do
+        throwError "P0-3 regression: auditExprStd3 must reject trustLevel {badTL}"
+      let repTrD ← Std3Guard.auditDeclStd3 ``Nat
+      unless !repTrD.isOk && repTrD.kernelError?.isSome do
+        throwError "P0-3 regression: auditDeclStd3 must reject trustLevel {badTL}"
+      expectReject s!"unexpected trustLevel {badTL} (runAttestedWith)" "trustLevel" <|
+        run lenP good one
   unless (← loadedFlatModules) == f0 do
     throwError "CRITICAL: a FlatModule was decoded by a rejected staged-bootstrap call"
   unless (← loadedImages) == n0 do throwError "CRITICAL: an image was loaded by a negative test"
-  unless (← count.get) == 26 do throwError "expected 26 rejections, counted {← count.get}"
-  logInfo "attest negative tests: PASS (26 calls rejected for the intended reason, 0 images \
+  unless (← count.get) == 32 do throwError "expected 32 rejections, counted {← count.get}"
+  logInfo "attest negative tests: PASS (32 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
 
 /-! ## 8. Pin Spoofing -/

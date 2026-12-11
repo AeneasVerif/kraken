@@ -487,4 +487,126 @@ public theorem m6ExtW2aRel_trans {e0 e1 e2 : List (BitVec 64)}
     let ⟨hi2, hp12⟩ := h12 hi1
     ⟨hi2, fun k h1 h8 => (hp12 k h1 h8).trans (hp01 k h1 h8)⟩
 
+/-! ## `ArrLensOk`, `ArrSet`, `DenseHdrBounds` & `DenseM6CapBounds` Combinators -/
+
+public theorem arrLensOk_subset {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : as ⊆ bs) (hlen : ArrLensOk h bs vs) : ArrLensOk h as vs :=
+  fun a ha => hlen a (hsub ha)
+
+public theorem arrLensOk_subset_congr_hdr {h h' : FullHdr} {as bs : List ArrayFieldTag}
+    {vs : ArrVals} (hc : h.CfgEq h') (hsub : as ⊆ bs) (hlen : ArrLensOk h bs vs) :
+    ArrLensOk h' as vs :=
+  fun a ha => (hlen a (hsub ha)).trans (expectedArrLen_congr_hdr hc a).symm
+
+public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hlen : ArrLensOk h as vs) (t : ArrayFieldTag) (xs : List (Val t.elemTy))
+    (hx : xs.length = expectedArrLen h t) : ArrLensOk h as (vs.set t xs) := by
+  intro a ha
+  by_cases hta : a = t
+  · subst hta; simpa [ArrVals.get_set_self] using hx
+  · rw [ArrVals.get_set_ne vs hta xs]; exact hlen a ha
+
+public theorem arrLensOk_ofFn_merge {h h' : FullHdr} {sub as : List ArrayFieldTag}
+    {vs vs' : ArrVals} (hcfg : h.CfgEq h')
+    (hlen_as : ArrLensOk h as vs) (hlen_sub : ArrLensOk h' sub vs') :
+    ArrLensOk h' as (ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a) :=
+  arrLensOk_merge_sub_gen hcfg hlen_sub hlen_as
+
+public theorem arrSet_congr_hdr_vals {h h' : FullHdr} {as : List ArrayFieldTag}
+    {vs vs' : ArrVals} (hc : h.CfgEq h') (heq : ∀ a ∈ as, vs' a = vs a) :
+    ArrSet h' as vs' = ArrSet h as vs := by
+  rw [ArrSet.congr_hdr hc.symm, ArrSet.congr_vals heq]
+
+public theorem arrVals_get_set_ne_of_not_mem {vs : ArrVals} {sub : List ArrayFieldTag}
+    {a b : ArrayFieldTag} (ha : a ∉ sub) (hb : b ∈ sub) (xs : List (Val b.elemTy)) :
+    (vs.set b xs) a = vs a :=
+  ArrVals.get_set_ne vs (fun heq => ha (by subst heq; exact hb)) xs
+
+public theorem arrVals_get_set_ne_of_not_mem_get {vs : ArrVals} {sub : List ArrayFieldTag}
+    {a b : ArrayFieldTag} (ha : a ∉ sub) (hb : b ∈ sub) (xs : List (Val b.elemTy)) :
+    (vs.set b xs).get a = vs.get a :=
+  ArrVals.get_set_ne_get vs (fun heq => ha (by subst heq; exact hb)) xs
+
+public theorem arrVals_forall_mem_eq_of_list {as bs : List ArrayFieldTag}
+    {vs₁ vs₂ : ArrVals} (heq : as = bs) (h : ∀ a ∈ bs, vs₁ a = vs₂ a) :
+    ∀ a ∈ as, vs₁ a = vs₂ a :=
+  heq ▸ h
+
+public theorem arrLensOk_eq_of_list {h : FullHdr} {as bs : List ArrayFieldTag}
+    {vs : ArrVals} (heq : as = bs) (hl : ∀ a ∈ bs, (vs a).length = expectedArrLen h a) :
+    ArrLensOk h as vs :=
+  heq ▸ hl
+
+public theorem denseHdrBounds_congr_hdr_eq {h h' : FullHdr} (hb : DenseHdrBounds h)
+    (hcfg : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
+    (hal : h'.arena_len = h.arena_len) (hwl : h'.wlen = h.wlen)
+    (hte : h'.trail_end = h.trail_end) (hpr : h'.propagated = h.propagated) :
+    DenseHdrBounds h' :=
+  have hmax : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have harc : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hcfg
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hcfg
+  { max_vars_lt := hmax ▸ hb.max_vars_lt
+    arena_cap_lt := harc ▸ hb.arena_cap_lt
+    wcap_lt := hwc ▸ hb.wcap_lt
+    cur_vars_le := by rw [hcv, hmax]; exact hb.cur_vars_le
+    arena_len_le := by rw [hal, harc]; exact hb.arena_len_le
+    wlen_le := by rw [hwl, hwc]; exact hb.wlen_le
+    trail_end_le := by rw [hte, hcv]; exact hb.trail_end_le
+    propagated_le := by rw [hpr, hte]; exact hb.propagated_le }
+
+public theorem denseM6CapBounds_congr_hdr {h h' : FullHdr} (hb : DenseM6CapBounds h)
+    (hcfg : h.CfgEq h') : DenseM6CapBounds h' :=
+  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
+  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
+  { delayed_cap_lt := hdc ▸ hb.delayed_cap_lt
+    scratch_cap_lt := hsc ▸ hb.scratch_cap_lt }
+
+public theorem denseHdrBounds_max_vars_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.max_vars.toNat < 2 ^ 29 := by
+  have := hb.max_vars_lt; unfold Ref.dimacsBound at this; omega
+
+public theorem denseHdrBounds_two_max_vars_lt_2p30 {h : FullHdr} (hb : DenseHdrBounds h) :
+    2 * h.max_vars.toNat < 2 ^ 30 := by
+  have := denseHdrBounds_max_vars_lt_2p29 hb; omega
+
+public theorem denseHdrBounds_four_max_vars_lt_2p31 {h : FullHdr} (hb : DenseHdrBounds h) :
+    4 * h.max_vars.toNat < 2 ^ 31 := by
+  have := denseHdrBounds_max_vars_lt_2p29 hb; omega
+
+public theorem denseHdrBounds_arena_cap_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.arena_cap.toNat < 2 ^ 29 := by
+  have := hb.arena_cap_lt; unfold Ref.dimacsBound at this; omega
+
+public theorem denseHdrBounds_wcap_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.wcap.toNat < 2 ^ 29 := by
+  have := hb.wcap_lt; unfold Ref.dimacsBound at this; omega
+
+public theorem denseHdrBounds_cur_vars_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.cur_vars.toNat < 2 ^ 29 :=
+  Nat.lt_of_le_of_lt hb.cur_vars_le (denseHdrBounds_max_vars_lt_2p29 hb)
+
+public theorem denseHdrBounds_arena_len_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.arena_len.toNat < 2 ^ 29 :=
+  Nat.lt_of_le_of_lt hb.arena_len_le (denseHdrBounds_arena_cap_lt_2p29 hb)
+
+public theorem denseHdrBounds_wlen_lt_2p29 {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.wlen.toNat < 2 ^ 29 :=
+  Nat.lt_of_le_of_lt hb.wlen_le (denseHdrBounds_wcap_lt_2p29 hb)
+
+public theorem denseHdrBounds_trail_end_le_max {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.trail_end.toNat ≤ h.max_vars.toNat :=
+  Nat.le_trans hb.trail_end_le hb.cur_vars_le
+
+public theorem denseHdrBounds_propagated_le_max {h : FullHdr} (hb : DenseHdrBounds h) :
+    h.propagated.toNat ≤ h.max_vars.toNat :=
+  Nat.le_trans hb.propagated_le (denseHdrBounds_trail_end_le_max hb)
+
+public theorem denseM6CapBounds_delayed_cap_lt_2p28 {h : FullHdr} (hb : DenseM6CapBounds h) :
+    h.delayed_cap.toNat < 2 ^ 28 := by
+  have := hb.delayed_cap_lt; unfold Ref.dimacsBound at this; omega
+
+public theorem denseM6CapBounds_scratch_cap_lt_2p28 {h : FullHdr} (hb : DenseM6CapBounds h) :
+    h.scratch_cap.toNat < 2 ^ 28 := by
+  have := hb.scratch_cap_lt; unfold Ref.dimacsBound at this; omega
+
 end LeanQbe.T.Examples.Kissat.Proofs.Lib

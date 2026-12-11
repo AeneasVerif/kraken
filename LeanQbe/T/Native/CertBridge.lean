@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.MainCertScc
+public import LeanQbe.T.InlinePlan
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.LinkRecLemmas
@@ -265,6 +267,32 @@ public theorem fnSpec_native_of_linkedCert {T : Target} [PostPairOk T] {L : Targ
   have hfn := (cert.fnSpec h U.bodyEnv 0 hc hu hacyc (fun f hf => U.fn_wf hf)
     (fun f hf => U.bodyEnv_wp hf) (fun _ hx => nomatch hx)
     ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩ (fun _ hx => nomatch hx) hmem).2
+  have hsig : (fn, nativeSig l, [i64]) ∈ U.mod.sigs :=
+    List.mem_append_left _ (List.mem_map_of_mem (f := Fn.sig) hmem)
+  refine Target.FnSpec.of_spec T
+    (fnSpec_of_legalEnv_legalSig_eq (nativeSig_legalSig h64 l) h64 hsig hfn) ?_
+  intro xs m Q X hs
+  obtain ⟨_, _, hΓ⟩ := QbeUnit.bodyEnv_of_nativeSpec hs
+    (fun g cs ys m' => X g (lt.legalSig cs) (encodeTup lt cs ys) m')
+  exact hΓ
+
+/-- **Plan-inlined acyclic `LinkedCert`.** On any host `h` containing `cert.code`, the compiled
+native entry `fn` of `U` under `U.mod.inlinePlan plan` satisfies `U.nativeSpec fn l` as a
+machine-level `FnSpec` within stack bound `cert.bound fn`. -/
+public theorem fnSpec_native_of_linkedCert_inlinePlan {T : Target} [PostPairOk T]
+    {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    (U : QbeUnit) (plan : InlPlan) {nX maxBound : Nat}
+    (cert : LinkedCert T L lt hcl (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (h64 : lt.legalSig [i64] = [i64])
+    (h : T.mach.Host) (hc : cert.code.IsInfixAt (T.mach.prog h) 0) (hu : T.LabelsUnique h)
+    {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
+    (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ U.mod.fns) :
+    T.FnSpec h fn (U.nativeSpec fn l) (cert.bound fn) nX := by
+  have hfn := (cert.compiled.fnSpec_inlinePlan U.mod plan cert.fns_eq h U.bodyEnv 0 hc hu
+    (moduleOk_parts U.modOk).1 (fun f hf => U.fn_wf hf) cert.supportsAll
+    (fun f hf => U.bodyEnv_wp hf) (fun _ hx => nomatch hx)
+    ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
+    (fun _ hx => nomatch hx) hmem).2
   have hsig : (fn, nativeSig l, [i64]) ∈ U.mod.sigs :=
     List.mem_append_left _ (List.mem_map_of_mem (f := Fn.sig) hmem)
   refine Target.FnSpec.of_spec T
