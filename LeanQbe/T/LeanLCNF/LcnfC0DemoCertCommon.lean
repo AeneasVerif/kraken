@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0CertCommon
+public import LeanQbe.T.Examples.ExampleCertCommonKit
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
 
@@ -12,7 +12,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
 # Shared Arch-Free Demo Runners for `ArrayDemo` & `FactLoop` (`LcnfC0DemoCertCommon`)
 
 Target-generic (`0` ISA imports, `0` `MainHints`/`Spill`/`Live`, `<= std3`) concrete `BenchAbi`
-machine-execution proofs factored out of the `{Amd64,Arm64}/LcnfC0{Array,Loop}DemoCert*` pairs:
+machine-execution proofs factored out of the `{Amd64,Arm64}/LcnfC0{Array,Loop}DemoCert*` pairs,
+delegating generic `BenchAbi` execution wrappers to `Examples.ExampleCertCommonKit`:
 
 1. **`ArrayDemo`**: `arrayDemo_mem_tf0/1/2` and `arrayDemo_{arrayPushSetGet,baPushSetGet,
    baCowSetGet_shared}_run_of_abi`.
@@ -27,7 +28,7 @@ public section
 namespace LeanQbe.T.LeanLCNF
 
 open Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.Examples.ExampleCertCommonKit
 open Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings Runtime.Proofs.Lib
 
 /-! ## 1. `ArrayDemo` Concrete `BenchAbi` Runners -/
@@ -72,7 +73,7 @@ theorem arrayDemo_arrayPushSetGet_run_of_abi (A : BenchmarkCertKit.BenchAbi) {ma
     ⟨10, 20, 42, arrayRtState, emp, rfl, rfl, rfl, by decide, by decide, by decide,
       Or.inr hrem, by rw [sep_emp]; exact arrayRtBytes_ok.2,
       fun st' m' _ _ hm' => by rw [sep_emp] at hm'; exact ⟨rfl, st', hm'⟩⟩
-  exact CertCommon.abi_run_ret1_sep_i64_mem A cert hfn arrayRtBytes
+  exact abi_run_ret1_sep_i64_mem A cert hfn arrayRtBytes
     (arrayRtBase, boxNat 10, boxNat 20, boxNat 42, ()) (boxNat 62) P
     (Nat.le_trans (by rw [arrayRtBytes_ok.1]; decide) hm64) hb hargs hspec (fun _ _ h => h)
 
@@ -106,7 +107,7 @@ theorem arrayDemo_baPushSetGet_run_of_abi (A : BenchmarkCertKit.BenchAbi) {maxB 
       by rw [sep_emp]; exact arrayRtBytes_ok.2,
       fun st' m' _ _ hm' => by
         rw [sep_emp] at hm'; rw [baPushSetGet_eq]; exact ⟨rfl, st', hm'⟩⟩
-  exact CertCommon.abi_run_ret1_sep_i8_mem A cert hfn arrayRtBytes
+  exact abi_run_ret1_sep_i8_mem A cert hfn arrayRtBytes
     (arrayRtBase, boxNat 4, 10#8, 20#8, 42#8, ()) 62#8 P
     (Nat.le_trans (by rw [arrayRtBytes_ok.1]; decide) hm64) hb hargs h8 hspec (fun _ _ h => h)
 
@@ -149,7 +150,7 @@ theorem arrayDemo_baCowSetGet_shared_run_of_abi (A : BenchmarkCertKit.BenchAbi) 
       simp [sharedBaObj, sharedBaObjAfter, mkBaObj, LcnfObj.withRc, decNonExclRc]
     rw [ite_eq_right hne, hdec] at hm'
     exact ⟨rfl, st', hm'⟩
-  exact CertCommon.abi_run_ret1_sep_i8_mem A cert hfn arrayCowBytes
+  exact abi_run_ret1_sep_i8_mem A cert hfn arrayCowBytes
     (arrayRtBase, sharedBaAddr, 42#8, ()) 62#8 P
     (Nat.le_trans (by rw [arrayCowBytes_ok.1]; decide) hm64) hb hargs h8 hspec (fun _ _ h => h)
 
@@ -161,7 +162,7 @@ theorem factLoop_factStr_prog_mem :
 
 theorem factLoop_factStr_linked_mem :
     factLoopTfs.tf_1.toFn ∈ factLoopLinkedMod.fns :=
-  CertCommon.lcnfLinked_mem_of_prog factLoop_factStr_prog_mem
+  List.mem_append_right _ factLoop_factStr_prog_mem
 
 theorem loopRtBytes_len : loopRtBytes.length = 36056 := by
   simp only [loopRtBytes, List.length_append, bytes64_length, List.length_replicate,
@@ -222,7 +223,7 @@ theorem factLoop_fact25_run_of_abi (A : BenchmarkCertKit.BenchAbi) {maxB : Nat}
     fact25_str_spec Q (fun _ _ _ _ => False) fun s st' objs' scrLimbs' m' hs0 hs8 hpr hrem hcan
         hm' =>
       ⟨hs0, hs8, st', objs', scrLimbs', hpr, hrem, hcan, hm'⟩
-  have hrun := CertCommon.abi_padRt_of_returns A cert.host hfn args hb hm
+  have hrun := abi_padRt_of_returns A cert.host hfn args hb hm
     (by rw [loopRtBytes_len]; decide) (A.assignArgs_i64 2 (by decide))
     (by decide : (0x1000#64 : BitVec 64) + BitVec.ofNat 64 1044480 = loopRtBase) rfl hspec
   refine eventually_weaken _ _ _ _ ?_ hrun

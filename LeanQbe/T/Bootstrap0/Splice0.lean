@@ -1,10 +1,10 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Main
 public meta import Lean
-public meta import LeanQbe.T.LeanLCNF.Lower1
+public meta import LeanQbe.T.LeanLCNF.Lower1Fast
 public meta import LeanQbe.T.Frontend.C0.Elab
 public meta import LeanQbe.T.MainCertMeta
 
@@ -293,7 +293,7 @@ elab "splice_lcnf_tflat! " modId:ident lcModT:term : command => do
     instantiateMVars e
   let lcMod ← liftTermElabM <|
     unsafe Meta.evalExpr LcModule (Lean.mkConst ``LeanQbe.T.LeanLCNF.LcModule) lcE
-  let tfsRaw ← match lowerModule lcMod with
+  let tfsRaw ← match lowerModuleFast lcMod with
     | .ok tfs => pure tfs
     | .error e => throwError "splice_lcnf_tflat!: {e}"
   let tfs ← match topoSortTFlat tfsRaw with

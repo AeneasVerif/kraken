@@ -11,7 +11,7 @@ directly over `Kraken.RISCV.OmniSemantics` (zero edits to `Kraken/*`).
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace Kraken.RISCV.WP
 
@@ -20,7 +20,7 @@ namespace Kraken.RISCV.WP
 universe u
 
 /-- `IsInfixAt l₁ l₂ k` means `l₁` occurs contiguously inside `l₂` starting at index `k`. -/
-def IsInfixAt {α : Type u} (l₁ l₂ : List α) (k : Nat) : Prop :=
+@[expose] def IsInfixAt {α : Type u} (l₁ l₂ : List α) (k : Nat) : Prop :=
   l₁.IsPrefix (l₂.drop k)
 
 variable {α : Type u} {l₁ l₂ a b : List α} {d : α} {k : Nat}
@@ -65,7 +65,7 @@ theorem exists_isPrefixOf_drop [DecidableEq α] (h : l₁ <:+: l₂) :
     rw [hnil]
     exact List.nil_prefix
 
-def infixIdx [DecidableEq α] (l₁ l₂ : List α) (h : l₁ <:+: l₂) : Nat :=
+@[expose] def infixIdx [DecidableEq α] (l₁ l₂ : List α) (h : l₁ <:+: l₂) : Nat :=
   ((List.range (l₂.length + 1)).find? fun k => l₁.isPrefixOf (l₂.drop k)).get
     (List.find?_isSome.mpr (exists_isPrefixOf_drop h))
 
@@ -89,9 +89,9 @@ class Host where
 
 instance [Host] : WellFormedLayout Host.prog := Host.layout
 
-def Host.exe [Host] : Executable := Host.prog.toExecutable
+@[expose] def Host.exe [Host] : Executable := Host.prog.toExecutable
 
-def Host.addrOf [Host] (k : Nat) : Int64 := Host.exe.addrOf k
+@[expose] def Host.addrOf [Host] (k : Nat) : Int64 := Host.exe.addrOf k
 
 abbrev Host.size [Host] (i : Nat) : Nat := Host.layout.size i
 
@@ -101,10 +101,10 @@ theorem Host.sizeBefore_eq_of_addrOf_eq [Host] {j k : Nat} (h : Host.addrOf j = 
     Host.exe.sizeBefore j = Host.exe.sizeBefore k :=
   Kraken.Program.sizeBefore_eq_of_addrOf_eq Host.prog h
 
-def Host.startAddr [Host] {p : Program} (h : p <:+: Host.prog) : Int64 :=
+@[expose] def Host.startAddr [Host] {p : Program} (h : p <:+: Host.prog) : Int64 :=
   Host.addrOf (WP.infixIdx p Host.prog h)
 
-def Host.endAddr [Host] {p : Program} (h : p <:+: Host.prog) : Int64 :=
+@[expose] def Host.endAddr [Host] {p : Program} (h : p <:+: Host.prog) : Int64 :=
   Host.addrOf (WP.infixIdx p Host.prog h + p.length)
 
 export Host (startAddr endAddr)
@@ -128,7 +128,7 @@ theorem Host.directivesAtAddress_addrOf [Host] {k : Nat} {d : Directive}
 /-! ## Label resolution -/
 
 /-- No label is defined twice in the host program (guaranteed by `WellFormedLayout`). -/
-def Host.LabelsUnique [Host] : Prop :=
+@[expose] def Host.LabelsUnique [Host] : Prop :=
   ∀ (i j : Nat) (l : Label),
     Host.prog[i]? = some (.label l) → Host.prog[j]? = some (.label l) → i = j
 
@@ -203,7 +203,7 @@ theorem Host.label?_eq_none [Host] {l : Label}
 /-! ## Weakest precondition of a RISC-V program fragment -/
 
 /-- Weakest precondition of a `Program` fragment embedded in a host program. -/
-def Program.wp (cfg : Config) [Host] (p : Program) (Q : MachineData cfg.bits → Prop)
+@[expose] def Program.wp (cfg : Config) [Host] (p : Program) (Q : MachineData cfg.bits → Prop)
     (E : Int64 → MachineData cfg.bits → Prop) (s : MachineData cfg.bits) : Prop :=
   ∀ k, WP.IsInfixAt p Host.prog k →
     Eventually (step1 cfg Host.exe)

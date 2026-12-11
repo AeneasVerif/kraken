@@ -3,7 +3,7 @@ module
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertScc
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import Lean
 import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab

@@ -657,35 +657,25 @@ private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   | .call _ _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
 
-private theorem lookupL_2 {V : List Ty → Type} {ts0 ts1 ts2 : List Ty}
-    (l0 : V ts0) (l1 : V ts1) (l2 : V ts2) (ls : List ((ts : List Ty) × V ts)) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ⟨ts2, l2⟩ :: ls) ts2 2 = some l2 := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-
 private theorem liftOp_cmp_wp {o : CmpOp} {a b : Arg Val i64} {K : Tup Val [.bool] → Prop}
     (hK : K (o.evalBits a.val b.val, ())) :
-    OpCode.wp (OpCode.cmp o i64 .bool rfl) (vals (a, b, ())) K := by
-  rw [OpCode.wp_cmp _ _ rfl]
-  dsimp only [liftCmp, vals, Arg.val, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
+    OpCode.wp (OpCode.cmp o i64 .bool rfl) (vals (a, b, ())) K :=
+  liftOp_cmp_args_wp (Or.inr rfl) hK
 
 private theorem liftOp_sub_arg_wp {a b : Arg Val i64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val - b.val, ())) :
-    OpCode.wp (OpCode.sub i64) (vals (a, b, ())) K := by
-  rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
+    OpCode.wp (OpCode.sub i64) (vals (a, b, ())) K :=
+  liftOp_sub_args_wp (Or.inr rfl) hK
+
 private theorem liftOp_sub_wp {a : Arg Val i64} {y : BitVec 64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val - y, ())) :
-    OpCode.wp (OpCode.sub i64) (vals (a, (.var y : Arg Val i64), ())) K := by
-  rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem liftOp_add_wp {x : BitVec 64} {b : Arg Val i64} {K : Tup Val [i64] → Prop}
-    (hK : K (x + b.val, ())) :
-    OpCode.wp (OpCode.add i64) (vals ((.var x : Arg Val i64), b, ())) K := by
-  rw [OpCode.wp_add]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases b <;> exact hK
+    OpCode.wp (OpCode.sub i64) (vals (a, (.var y : Arg Val i64), ())) K :=
+  liftOp_sub_args_wp (Or.inr rfl) hK
+
 private theorem liftOp_shl_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val <<< (s.toNat % 64), ())) :
-    OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
-  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
+    OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K :=
+  liftOp_shl_args_wp hK
 
 private theorem totalPure_let_wp_step64
     {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64} {vsLocal : List ((t : Ty) × Val t)}
@@ -1059,7 +1049,7 @@ private theorem widenFillSingle_wide_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [show (⟨Ty.bool, cStep⟩ :: ⟨i64, i'⟩ :: vs4) = vsL0 ++ vs4 from rfl,
               hV1', hOffSh]; dsimp only
             rw [wp_let]; dsimp only [Op.wp]
-            refine liftOp_add_wp (x := i') (b := aOff) ?_
+            refine liftOp_add64_args_wp (a := .var i') (b := aOff) ?_
             rw [pushTup_singleton (t := i64), haOffVal]
             exact runWithShift (⟨i64, i' + oVal⟩ :: vsL0) (.var 0) (.var (i' + oVal))
               (Nat.succ_pos _) rfl rfl rfl
@@ -2186,10 +2176,8 @@ end
 
 end ZeroPeel
 
-public section
-
 /-- Syntactic well-scopedness preservation for `TFlat.zeroPeelWith`. -/
-theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
+public theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
     {G : List Ty} {D : List (List Ty)} {tf : TFlat rs}
     (h : tf.wfCheck G D = true) : (tf.zeroPeelWith cfg).wfCheck G D = true := by
   dsimp only [TFlat.zeroPeelWith]
@@ -2198,7 +2186,7 @@ theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
   · exact h
 
 /-- Relational PHOAS well-formedness preservation for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
+public theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) : (f.zeroPeelWith cfg).Wf := by
   dsimp only [Func.zeroPeelWith]
   split
@@ -2207,7 +2195,7 @@ theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
   · exact hf
 
 /-- Weakest-precondition semantic refinement for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
+public theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (f.zeroPeelWith cfg) xs m Q X := by
@@ -2222,7 +2210,7 @@ theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
   · exact h
 
 /-- Call-closure preservation for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
+public theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
     {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
@@ -2237,19 +2225,19 @@ theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
   · exact hc
 
 /-- Closed-function relational well-formedness preservation for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+public theorem Func.zeroPeel_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (cfg : ZeroPeelConfig := {}) : (f.zeroPeel cfg).Wf :=
   Func.zeroPeelWith_wf cfg hf
 
 /-- Closed-function WP semantic refinement for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+public theorem Func.zeroPeel_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (cfg : ZeroPeelConfig := {}) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (f.zeroPeel cfg) xs m Q X :=
   Func.zeroPeelWith_spec cfg hf h
 
 /-- Closed-function call-closure preservation for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits)
     (cfg : ZeroPeelConfig := {}) :
@@ -2258,22 +2246,22 @@ theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
   Func.zeroPeelWith_callsOk cfg hf hc
 
 /-- Named-function well-formedness preservation for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_wf {fn : Fn} (hfn : fn.Wf) (cfg : ZeroPeelConfig := {}) :
+public theorem Fn.zeroPeel_wf {fn : Fn} (hfn : fn.Wf) (cfg : ZeroPeelConfig := {}) :
     (fn.zeroPeel cfg).Wf := Func.zeroPeel_wf hfn cfg
 
 /-- Named-function WP semantic refinement for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_spec (fn : Fn) (hfn : fn.Wf) (cfg : ZeroPeelConfig := {})
+public theorem Fn.zeroPeel_spec (fn : Fn) (hfn : fn.Wf) (cfg : ZeroPeelConfig := {})
     {Γ : Env} {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (h : Func.spec Γ fn.body xs m Q X) :
     Func.spec Γ (fn.zeroPeel cfg).body xs m Q X := Func.zeroPeel_spec hfn cfg h
 
 /-- Named-function call-closure preservation for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Fn.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
     {fn : Fn} (hfn : fn.Wf) (hc : fn.callsOk allowed exits) (cfg : ZeroPeelConfig := {}) :
     (fn.zeroPeel cfg).callsOk allowed exits := Func.zeroPeel_callsOk hfn hc cfg
 
 /-- Whole-module soundness preservation under `Fn.zeroPeel`. -/
-theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
+public theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     (cfg : ZeroPeelConfig := {}) :
     ModuleOk Γ { M with fns := M.fns.map (Fn.zeroPeel · cfg) } := by
   refine ⟨?_, ?_⟩
@@ -2292,5 +2280,5 @@ theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
         rw [List.map_map]; exact List.map_congr_left fun _ _ => rfl
       exact ⟨Fn.zeroPeel_wf hWf cfg, hSigPre ▸ Fn.zeroPeel_callsOk hWf hCalls cfg,
         fun xs m Q X hPre => Fn.zeroPeel_spec fn hWf cfg (hSpec xs m Q X hPre)⟩
-end
+
 end LeanQbe.T

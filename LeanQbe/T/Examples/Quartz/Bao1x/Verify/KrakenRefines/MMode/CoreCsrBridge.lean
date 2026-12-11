@@ -1575,12 +1575,12 @@ theorem bao1x_mret_updates_csrs (arg : CsrTrapNextIn.interp)
     congrArg TrapRegsRec.ofQ hMT, hMppU⟩
 
 /-- **Full `MRET` Refinement Against `Kraken.RISCV.Operation.interp .rv32imacM .MRET` (`<= std3`):**
-Proves that on any M-mode `MRET` from a post-trap state (`mstatus.mpp = .machine`) with quiet
-external IRQ pins (`extIrqPending = 0`, `(extIrq &&& cpuIrqPinMask) = 0`), live
-`csrTrapNextMod.eval arg` stays in `.machine`, clears `mstatus.mpp = .user` (`0#2`), preserves
-FULL `csrsAgree32` against Kraken's updated `mstatus` (`(ms &&& ~~~0x1888#32) ||| (mpie <<< 3) |||
-0x80#32`), and agrees identically with `Operation.interp .rv32imacM .MRET` jumping to
-`mepc &&& ~~~1#32`! -/
+Proves that on any M-mode `MRET` from a post-trap state (`mstatus.mpp = .machine`, 2-byte aligned
+`mepc` `epc.getLsbD 0 = false`) with quiet external IRQ pins, live `csrTrapNextMod.eval arg` stays
+in `.machine`, clears `mstatus.mpp = .user`, preserves FULL `csrsAgree32` against Kraken's updated
+`mstatus` (`(ms &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32`), and agrees identically with
+`Operation.interp .rv32imacM .MRET` jumping to hardware's unmasked `csrJumpPc = f.mTrap.epc`
+(`f.mTrap.epc &&& ~~~1#32 = f.mTrap.epc`)! -/
 theorem bao1x_mret_refines_kraken [Kraken.Labels]
     (arg : CsrTrapNextIn.interp) (p : Std.Rco Int64) (d : MachineData 32)
     (next : MachineData 32 → Kraken.RISCV.Effects 32)
@@ -1588,6 +1588,7 @@ theorem bao1x_mret_refines_kraken [Kraken.Labels]
     (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
     (hAgree : csrsAgree32 arg.2.1.1 d.csrs)
     (hMppM : (CsrFileRec.ofQ arg.2.1.1).mstatus.mpp = Arch.VexRiscv.PrivMode.machine)
+    (hEpcEven : (CsrFileRec.ofQ arg.2.1.1).mTrap.epc.getLsbD 0 = false)
     (hMR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.1 = 1#1)
     (hNoSR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1)
     (hNoMT : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1)
@@ -1601,10 +1602,11 @@ theorem bao1x_mret_refines_kraken [Kraken.Labels]
     let krCsrs' : Kraken.RISCV.CsrFile 32 :=
       { d.csrs with mstatus := (ms &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32 }
     let d' : MachineData 32 := { d with csrs := krCsrs' }
-    let tgt64 : Int64 := Int64.ofBitVec ((f.mTrap.epc &&& ~~~1#32).zeroExtend 64)
+    let tgt64 : Int64 := Int64.ofBitVec (f.mTrap.epc.zeroExtend 64)
     f'.privilege = Arch.VexRiscv.PrivMode.machine ∧
     f'.mstatus.mpp = Arch.VexRiscv.PrivMode.user ∧
     csrsAgree32 (csrTrapNextMod.eval arg).1 krCsrs' ∧
+    (f.mTrap.epc &&& ~~~1#32) = f.mTrap.epc ∧
     Operation.interp .rv32imacM .MRET p d next jmp = jmp tgt64 d' := by
   have hSpec := (csrTrap_eventPatchMerge_spec arg hNoRst hNoWr).1 hMR hNoSR hNoMT hNoST
   have hIrq := csrTrapNext_irq_proj arg
@@ -1626,14 +1628,14 @@ theorem bao1x_mret_refines_kraken [Kraken.Labels]
     congrArg MstatusStateRec.ofQ hMst
   have hMppU : (CsrFileRec.ofQ st'.1).mstatus.mpp = Arch.VexRiscv.PrivMode.user := by
     rw [hMstRec]
+  have hOrigEq : d.csrs.mstatus = hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus :=
+    bv32_eq_of_mask_zero hAgree.mstatusEq hAgree.mstatusCanon
   have hMstMret :
       let ms := d.csrs.mstatus
       let mpie := (ms.ushiftRight 7) &&& 1#32
       let ms' := (ms &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32
       (ms' &&& MSTATUS_WARL_MASK) = hwPackMstatus (CsrFileRec.ofQ st'.1).mstatus ∧
       (ms' &&& ~~~MSTATUS_WARL_MASK) = 0#32 := by
-    have hOrigEq : d.csrs.mstatus = hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus :=
-      bv32_eq_of_mask_zero hAgree.mstatusEq hAgree.mstatusCanon
     dsimp only; rw [hMstRec, hOrigEq]
     have hClr : ∀ j : Fin 32, (~~~0x1888#32 : BitVec 32).getLsbD j.val =
         !decide (j.val = 3 ∨ j.val = 7 ∨ j.val = 11 ∨ j.val = 12) := by decide
@@ -1689,9 +1691,48 @@ theorem bao1x_mret_refines_kraken [Kraken.Labels]
      by show d.csrs.mip = (_ &&& _); rw [hAgree.mipEq, hExtPrev, hIrq.1, BitVec.zero_and,
           BitVec.zero_and],
      hMstMret.2, hAgree.mieCanon, hAgree.mcauseCanon⟩
-  refine ⟨hPrivRec, hMppU, hAgree', ?_⟩
+  have hEpcMask : (CsrFileRec.ofQ arg.2.1.1).mTrap.epc &&& ~~~1#32 =
+      (CsrFileRec.ofQ arg.2.1.1).mTrap.epc := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and]
+    cases i with
+    | zero => rw [hEpcEven, Bool.false_and]
+    | succ k =>
+      have h1f : (1#32 : BitVec 32).getLsbD (k + 1) = false := by
+        change (1 : Nat).testBit (k + 1) = false
+        exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
+          (Nat.pow_le_pow_right (by decide) (by omega)))
+      rw [BitVec.getLsbD_not, decide_eq_true hi, h1f, Bool.not_false, Bool.and_true, Bool.and_true]
+  have hMpp3 : ((d.csrs.mstatus.ushiftRight 11) &&& 3#32) = 3#32 := by
+    rw [hOrigEq]
+    have h11 := hwPackMstatus_bit (CsrFileRec.ofQ arg.2.1.1).mstatus 11 (by decide)
+    have h12 := hwPackMstatus_bit (CsrFileRec.ofQ arg.2.1.1).mstatus 12 (by decide)
+    simp only [show (11 : Nat) ≠ 1 by decide, show (11 : Nat) ≠ 3 by decide,
+      show (11 : Nat) ≠ 5 by decide, show (11 : Nat) ≠ 7 by decide, show (11 : Nat) ≠ 8 by decide,
+      show (12 : Nat) ≠ 1 by decide, show (12 : Nat) ≠ 3 by decide, show (12 : Nat) ≠ 5 by decide,
+      show (12 : Nat) ≠ 7 by decide, show (12 : Nat) ≠ 8 by decide, show (12 : Nat) ≠ 11 by decide,
+      ↓reduceIte, hMppM] at h11 h12
+    generalize hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus = w at h11 h12 ⊢
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and]
+    change ((w >>> 11).getLsbD i && (3#32).getLsbD i) = (3#32).getLsbD i
+    rw [BitVec.getLsbD_ushiftRight]
+    cases i with
+    | zero => change w.getLsbD 11 && true = true; rw [h11]; rfl
+    | succ k =>
+      cases k with
+      | zero => change w.getLsbD 12 && true = true; rw [h12]; rfl
+      | succ m =>
+        have h3f : (3#32 : BitVec 32).getLsbD (m + 2) = false := by
+          change (3 : Nat).testBit (m + 2) = false
+          exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 3 < 2 ^ 2)
+            (Nat.pow_le_pow_right (by decide) (by omega)))
+        rw [h3f, Bool.and_false]
+  refine ⟨hPrivRec, hMppU, hAgree', hEpcMask, ?_⟩
   dsimp only [Operation.interp, Config.rv32imacM, Config.bits, Xlen.bits]
-  rw [hAgree.mepcEq]
+  rw [hMpp3, show ((3#32 : BitVec 32) != 3#32) = false by decide,
+    hAgree.mepcEq, hEpcMask]
+  simp only [Bool.false_eq_true, ↓reduceIte]
 
 /-! ## 7. Axiom Hygiene Audit (`<= std3`) -/
 

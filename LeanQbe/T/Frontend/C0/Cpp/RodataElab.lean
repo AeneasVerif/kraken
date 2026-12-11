@@ -74,10 +74,11 @@ open LeanQbe.T.Frontend.C0
 /-! ## 1. Shared Lexical & String-Decoding Helpers -/
 
 /-- Output of `preprocessCpp0Rodata`: rewritten C++0 source, interned expression strings
-`(sym, literal)`, and alignment overrides for synthesized `__ro_bytes` struct tables. -/
+`(sym, rawBytes)` (excluding trailing NUL), and alignment overrides for synthesized `__ro_bytes`
+struct tables. -/
 structure RodataPreprocessResult where
   src : String
-  internedStrings : List (String × String) := []
+  internedStrings : List (String × List UInt8) := []
   alignOverrides : Std.HashMap String Nat := {}
   deriving Inhabited
 
@@ -155,14 +156,15 @@ private def peekPpDirName (cs : Array Char) (startIdx : Nat) : String := Id.run 
     else break
   return String.ofList acc.reverse
 
-private def decodeCStringLiteral (cs : Array Char) (startIdx endIdx : Nat) :
-    Except String String := do
-  let mut out : List Char := []
+private def decodeCStringBytes (cs : Array Char) (startIdx endIdx : Nat) :
+    Except String (List UInt8) := do
+  let mut revOut : List UInt8 := []
   let mut k := startIdx
   while k < endIdx do
     let ch := cs[k]!
     if ch != '\\' then
-      out := ch :: out
+      for b in ch.toString.toUTF8.data do
+        revOut := b :: revOut
       k := k + 1
     else
       k := k + 1
@@ -170,31 +172,33 @@ private def decodeCStringLiteral (cs : Array Char) (startIdx endIdx : Nat) :
         throw "unterminated escape in C++0 string literal"
       let esc := cs[k]!
       k := k + 1
-      let simple? : Option Char := match esc with
-        | 'a' => some (Char.ofNat 7)
-        | 'b' => some (Char.ofNat 8)
-        | 'f' => some (Char.ofNat 12)
-        | 'n' => some '\n'
-        | 'r' => some '\r'
-        | 't' => some '\t'
-        | 'v' => some (Char.ofNat 11)
-        | '\\' => some '\\'
-        | '\'' => some '\''
-        | '"' => some '"'
-        | '?' => some '?'
+      let simple? : Option UInt8 := match esc with
+        | 'a' => some 7
+        | 'b' => some 8
+        | 'f' => some 12
+        | 'n' => some 10
+        | 'r' => some 13
+        | 't' => some 9
+        | 'v' => some 11
+        | '\\' => some (UInt8.ofNat '\\'.toNat)
+        | '\'' => some (UInt8.ofNat '\''.toNat)
+        | '"' => some (UInt8.ofNat '"'.toNat)
+        | '?' => some (UInt8.ofNat '?'.toNat)
         | _ => none
-      if let some c := simple? then
-        out := c :: out
+      if let some b := simple? then
+        revOut := b :: revOut
       else if esc == 'x' then
         let mut v : Nat := 0
         let mut cnt := 0
-        while k < endIdx && cnt < 2 do
+        while k < endIdx do
           match hexValChar? cs[k]! with
           | some d => v := v * 16 + d; k := k + 1; cnt := cnt + 1
           | none => break
         if cnt == 0 then
           throw "invalid \\x escape in C++0 string literal"
-        out := Char.ofNat v :: out
+        if v > 255 then
+          throw s!"hex escape value {v} out of byte range (0..255) in C++0 string literal"
+        revOut := UInt8.ofNat v :: revOut
       else if isOctDigitChar esc then
         let mut v := esc.toNat - '0'.toNat
         let mut cnt := 1
@@ -205,27 +209,71 @@ private def decodeCStringLiteral (cs : Array Char) (startIdx endIdx : Nat) :
             k := k + 1
             cnt := cnt + 1
           else break
-        out := Char.ofNat (v % 256) :: out
+        if v > 255 then
+          throw s!"octal escape value {v} out of byte range (0..255) in C++0 string literal"
+        revOut := UInt8.ofNat v :: revOut
       else
-        out := esc :: out
-  pure (String.ofList out.reverse)
+        throw s!"unsupported escape '\\{esc}' in C++0 string literal"
+  pure revOut.reverse
 
-private def isSimplePrintableAscii (s : String) : Bool :=
-  s.toList.all fun c =>
-    c.toNat >= 32 && c.toNat <= 126 && c != '"' && c != '\\'
+private def skipTriviaForAdjStr (cs : Array Char) (i : Nat) : Nat := Id.run do
+  let mut k := i
+  while k < cs.size do
+    let c := cs[k]!
+    if c.isWhitespace then k := k + 1
+    else if c == '/' && cs[k + 1]? == some '/' then k := skipLineCommentEnd cs (k + 2)
+    else if c == '/' && cs[k + 1]? == some '*' then k := skipBlockCommentEnd cs (k + 2)
+    else break
+  return k
 
-private def formatCharArrayInit (s : String) : String :=
-  if isSimplePrintableAscii s then
-    "\"" ++ s ++ "\""
+private def decodeAdjacentStringBytes (cs : Array Char) (startQuoteIdx : Nat) :
+    Except String (List UInt8 × Nat) := do
+  let firstEnd := skipQuotedEnd cs (startQuoteIdx + 1) '"'
+  if firstEnd <= startQuoteIdx + 1 || cs[firstEnd - 1]? != some '"' then
+    throw "unterminated C++0 string literal"
+  let mut combined ← decodeCStringBytes cs (startQuoteIdx + 1) (firstEnd - 1)
+  let mut curEnd := firstEnd
+  while true do
+    let nxt := skipTriviaForAdjStr cs curEnd
+    if cs[nxt]? == some '"' then
+      let nxtEnd := skipQuotedEnd cs (nxt + 1) '"'
+      if nxtEnd <= nxt + 1 || cs[nxtEnd - 1]? != some '"' then
+        throw "unterminated C++0 string literal"
+      let part ← decodeCStringBytes cs (nxt + 1) (nxtEnd - 1)
+      combined := combined ++ part
+      curEnd := nxtEnd
+    else break
+  pure (combined, curEnd)
+
+private def parseAdjStringBytes (s : String) : Except String (List UInt8) := do
+  let cs := s.trimAscii.toString.toList.toArray
+  if cs.size < 2 || cs[0]! != '"' then
+    throw s!"expected string literal, got '{s}'"
+  let (bytes, endIdx) ← decodeAdjacentStringBytes cs 0
+  let after := skipTriviaForAdjStr cs endIdx
+  if after < cs.size then
+    throw s!"unexpected trailing characters in string literal '{s}'"
+  pure bytes
+
+private def isSimplePrintableAsciiBytes (bs : List UInt8) : Bool :=
+  bs.all fun b =>
+    let n := b.toNat
+    n >= 32 && n <= 126 && n != '"'.toNat && n != '\\'.toNat
+
+private def formatByteListInit (bs : List UInt8) : String :=
+  if bs.isEmpty then "{ 0 }"
   else
-    let bs := (cstrBytes s).data.toList.map (fun b => toString b.toNat)
-    "{ " ++ String.intercalate ", " bs ++ " }"
+    let elems := bs.map (fun b => toString b.toNat)
+    "{ " ++ String.intercalate ", " elems ++ " }"
+
+private def formatCharBytesInit (raw : List UInt8) : String :=
+  if isSimplePrintableAsciiBytes raw then
+    "\"" ++ String.ofList (raw.map fun b => Char.ofNat b.toNat) ++ "\""
+  else
+    formatByteListInit (raw ++ [0])
 
 private def formatByteArrayInit (ba : ByteArray) : String :=
-  if ba.isEmpty then "{ 0 }"
-  else
-    let bs := ba.data.toList.map (fun b => toString b.toNat)
-    "{ " ++ String.intercalate ", " bs ++ " }"
+  formatByteListInit ba.data.toList
 
 /-! ## 2. Pass B: Top-Level `static const <StructTy>` Singletons & Tables -/
 
@@ -479,21 +527,35 @@ private def collectCandRefEdits (toks : Array RawTok)
       }
       i := j
       continue
-    if tk.kind == .ident && tk.text == "sizeof" &&
-        (toks[i + 1]?.map (·.text) == some "(") &&
-        (toks[i + 2]?.map (·.kind) == some .ident) &&
-        (toks[i + 3]?.map (·.text) == some ")") then
-      let nm := toks[i + 2]!.text
-      if let some (_, sizeofRepl, _) := candMap.get? nm then
-        edits := edits.push {
-          startIdx := tk.startIdx, endIdx := toks[i + 3]!.endIdx, repl := sizeofRepl
-        }
-        i := i + 4
-        continue
+    if tk.kind == .ident && tk.text == "sizeof" then
+      if (toks[i + 1]?.map (·.text) == some "(") &&
+          (toks[i + 2]?.map (·.kind) == some .ident) &&
+          (toks[i + 3]?.map (·.text) == some ")") then
+        let nm := toks[i + 2]!.text
+        if let some (_, sizeofRepl, _) := candMap.get? nm then
+          edits := edits.push {
+            startIdx := tk.startIdx, endIdx := toks[i + 3]!.endIdx, repl := sizeofRepl
+          }
+          i := i + 4
+          continue
+      else if toks[i + 1]?.map (·.kind) == some .ident then
+        let nm := toks[i + 1]!.text
+        let nextTxt := toks[i + 2]?.map (·.text) |>.getD ""
+        if nextTxt != "." && nextTxt != "->" && nextTxt != "::" &&
+            nextTxt != "[" && nextTxt != "(" then
+          if let some (_, sizeofRepl, _) := candMap.get? nm then
+            edits := edits.push {
+              startIdx := tk.startIdx, endIdx := toks[i + 1]!.endIdx, repl := sizeofRepl
+            }
+            i := i + 2
+            continue
     if tk.kind == .ident then
       if let some (_, _, refRepl) := candMap.get? tk.text then
-        let prev := toks[i - 1]?.map (·.text) |>.getD ""
-        if prev != "." && prev != "->" && prev != "::" then
+        let prev := if i > 0 then toks[i - 1]!.text else ""
+        let nextTxt := toks[i + 1]?.map (·.text) |>.getD ""
+        let prevIsDeclTy := i > 0 && toks[i - 1]!.kind == .ident &&
+          prev != "return" && prev != "case" && prev != "else" && prev != "sizeof"
+        if prev != "." && prev != "->" && prev != "::" && !prevIsDeclTy && nextTxt != "(" then
           edits := edits.push {
             startIdx := tk.startIdx, endIdx := tk.endIdx, repl := refRepl
           }
@@ -612,9 +674,11 @@ mutual
     match loc with
     | .regular fOff fty _ =>
       packTypeValue ctx buf (baseOff + fOff) fty valStr
-    | .bitfield unitOff unitBytes localBit width _ =>
+    | .bitfield unitOff unitBytes localBit width declTy =>
       let v ← evalCppConstExprStr ctx valStr
-      pure (writeBitfieldLE buf (baseOff + unitOff) unitBytes localBit width v)
+      let rDeclTy ← resolveType ctx.layout declTy
+      let normV := if rDeclTy == .bool then (if v == 0 then 0 else 1) else v
+      pure (writeBitfieldLE buf (baseOff + unitOff) unitBytes localBit width normV)
 
   private partial def packTypeValue (ctx : ConstEvalCtx) (buf : Array UInt8) (off : Nat)
       (ty : C0Type) (valStr : String) : Except String (Array UInt8) := do
@@ -629,17 +693,15 @@ mutual
       writeBytesLE buf off bits v
     | .array elem (some len) =>
       let relem ← resolveType ctx.layout elem
-      if trimmed.startsWith "\"" && trimmed.endsWith "\"" then
+      if trimmed.startsWith "\"" then
         match relem with
         | .int _ 8 =>
-          let cs := trimmed.toList.toArray
-          let decoded ← decodeCStringLiteral cs 1 (cs.size - 1)
-          let bytes := decoded.toUTF8
-          if bytes.size > len then
-            throw s!"string literal ({bytes.size} bytes) exceeds fixed array length {len}"
+          let bytes ← parseAdjStringBytes trimmed
+          if bytes.length > len then
+            throw s!"string literal ({bytes.length} bytes) exceeds fixed array length {len}"
           let mut out := buf
-          for idx in [:bytes.size] do
-            out := out.set! (off + idx) bytes[idx]!
+          for (b, idx) in bytes.zipIdx do
+            out := out.set! (off + idx) b
           pure out
         | _ => throw "string literal initializer requires 8-bit char/u8/i8 array"
       else
@@ -664,6 +726,8 @@ mutual
     let items := splitTopLevelCsv inner
     if items.isEmpty then
       return buf
+    if lay.isUnion && items.length > 1 then
+      throw s!"excess initializers ({items.length} > 1) for union '{initStr}'"
     let hasDesig := items.any (fun it => (splitDesignatedField? it).isSome)
     let mut out := buf
     if hasDesig then
@@ -816,18 +880,9 @@ private def isStaticConstByteArrayInit (stmtToks : Array String) : Bool :=
 private def isPassThroughDirective (dir : String) : Bool :=
   dir == "include" || dir == "pragma" || dir == "line" || dir == "error" || dir == "warning"
 
-private def skipTriviaForAdjStr (cs : Array Char) (i : Nat) : Nat := Id.run do
-  let mut k := i
-  while k < cs.size do
-    let c := cs[k]!
-    if c.isWhitespace then k := k + 1
-    else if c == '/' && cs[k + 1]? == some '/' then k := skipLineCommentEnd cs (k + 2)
-    else if c == '/' && cs[k + 1]? == some '*' then k := skipBlockCommentEnd cs (k + 2)
-    else break
-  return k
-
-private def preprocessStringLiterals (src : String) (startIdx : Nat := 0) :
-    Except String (String × List (String × String)) := do
+private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
+    (strSymPrefix : String := "__cpp0_ro") :
+    Except String (String × List (String × List UInt8)) := do
   let cs := src.toList.toArray
   let n := cs.size
   let mut out : String := ""
@@ -837,8 +892,8 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0) :
   let mut pendingAssert := false
   let mut assertParens : List (Nat × Bool) := []
   let mut stmtToks : Array String := #[]
-  let mut strMap : Std.HashMap String String := {}
-  let mut interned : Array (String × String) := #[]
+  let mut strMap : Std.HashMap (List UInt8) String := {}
+  let mut interned : Array (String × List UInt8) := #[]
   let mut nextIdx := startIdx
   while i < n do
     let c := cs[i]!
@@ -871,38 +926,45 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0) :
       let inAssertMsg := match assertParens.head? with
         | some (d, true) => d == parenDepth
         | _ => false
-      let skipExpr := stmtToks.back? == some "extern" || inAssertMsg ||
-        isStaticConstByteArrayInit stmtToks
-      if skipExpr then
+      let skipVerbatim := stmtToks.back? == some "extern" || inAssertMsg
+      if skipVerbatim then
         out := out ++ sliceChars cs i endI
         stmtToks := stmtToks.push "\""
         i := endI; atLineStart := false
+      else if isStaticConstByteArrayInit stmtToks then
+        let (rawBytes, curEnd) ← decodeAdjacentStringBytes cs i
+        let isUnsized := stmtToks[stmtToks.size - 3]? == some "["
+        let initBytes :=
+          if isUnsized then rawBytes ++ [0]
+          else if rawBytes.isEmpty then [0]
+          else rawBytes
+        out := out ++ formatByteListInit initBytes
+        stmtToks := stmtToks.push "\""
+        i := curEnd; atLineStart := false
       else
-        let mut combined ← decodeCStringLiteral cs (i + 1) (endI - 1)
-        let mut curEnd := endI
-        while true do
-          let nxt := skipTriviaForAdjStr cs curEnd
-          if cs[nxt]? == some '"' then
-            let nxtEnd := skipQuotedEnd cs (nxt + 1) '"'
-            let part ← decodeCStringLiteral cs (nxt + 1) (nxtEnd - 1)
-            combined := combined ++ part
-            curEnd := nxtEnd
-          else break
+        let (combined, curEnd) ← decodeAdjacentStringBytes cs i
         let sym ← match strMap.get? combined with
           | some s => pure s
           | none =>
-            let s := s!"__cpp0_ro_str_{nextIdx}"
+            let s := s!"{strSymPrefix}_str_{nextIdx}"
             nextIdx := nextIdx + 1
             strMap := strMap.insert combined s
             interned := interned.push (s, combined)
             pure s
         let afterWs := skipTriviaForAdjStr cs curEnd
-        let inSizeof := stmtToks.size >= 2 &&
+        let inParenSizeof := stmtToks.size >= 2 &&
           stmtToks[stmtToks.size - 2]? == some "sizeof" &&
           stmtToks[stmtToks.size - 1]? == some "(" &&
           cs[afterWs]? == some ')'
+        let inBareSizeof := stmtToks.back? == some "sizeof" && cs[afterWs]? != some '['
         let isIndexed := cs[afterWs]? == some '['
-        let repl := if inSizeof || isIndexed then sym else s!"((const char *){sym})"
+        let afterSizeof := stmtToks.back? == some "sizeof"
+        let needsSpace := (inBareSizeof || (isIndexed && afterSizeof)) &&
+          (out.back?.map isIdentContChar |>.getD false)
+        let symRef := if needsSpace then " " ++ sym else sym
+        let repl :=
+          if inParenSizeof || inBareSizeof || isIndexed then symRef
+          else s!"((const char *){sym})"
         out := out ++ repl
         stmtToks := stmtToks.push sym
         i := curEnd; atLineStart := false
@@ -947,17 +1009,19 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0) :
           stmtToks := stmtToks.push (String.singleton c)
   if interned.isEmpty then
     return (out, [])
-  let decls := interned.toList.map fun (sym, lit) =>
-    s!"static const char {sym}[] = {formatCharArrayInit lit};"
+  let decls := interned.toList.map fun (sym, bs) =>
+    s!"static const char {sym}[] = {formatCharBytesInit bs};"
   return (String.intercalate "\n" decls ++ "\n" ++ out, interned.toList)
 
 /-- Preprocess C++0 source for first-class `.rodata`: lowers top-level `static const <StructTy>`
 singletons/tables (Pass B) and interns expression-position string literals (Pass A). -/
 def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {})
-    (startStrIdx : Nat := 0) : Except String RodataPreprocessResult := do
+    (startStrIdx : Nat := 0) (strSymPrefix : String := "__cpp0_ro") :
+    Except String RodataPreprocessResult := do
   let (afterStructs, alignOverrides) ← preprocessStructConsts src hdrMap
-    (fun s => do let (s', _) ← preprocessStringLiterals s 0; pure s')
-  let (afterStrings, internedStrings) ← preprocessStringLiterals afterStructs startStrIdx
+    (fun s => do let (s', _) ← preprocessStringLiterals s 0 strSymPrefix; pure s')
+  let (afterStrings, internedStrings) ←
+    preprocessStringLiterals afterStructs startStrIdx strSymPrefix
   pure { src := afterStrings, internedStrings, alignOverrides }
 
 end LeanQbe.T.Frontend.C0.Cpp
@@ -1070,7 +1134,7 @@ private meta def elabCpp0RodataLModPrelude (tu : TranslationUnit)
   pure lmod
 
 private meta def elabRodataModuleExtras (pfx : Name) (lmod : LModule)
-    (internedStrings : List (String × String)) (emitModule : Bool) : CommandElabM Unit := do
+    (internedStrings : List (String × List UInt8)) (emitModule : Bool) : CommandElabM Unit := do
   let pfxStr := pfx.toString
   if !emitModule then return ()
   elabRodataCppCmd <|
@@ -1086,29 +1150,29 @@ private meta def elabRodataModuleExtras (pfx : Name) (lmod : LModule)
       s!"theorem {rd.name}_mem_rodata :\n" ++
       s!"    {rd.name}_rodata ∈ {pfxStr}_module.rodata := by\n" ++
       s!"  dsimp only [{pfxStr}_module, {pfxStr}_rodata]\n" ++
-      "  simp only [List.mem_cons, true_or, or_true]"
-  for ((sym, lit), k) in internedStrings.zipIdx do
-    let litRepr := reprStr lit
-    let strDef := s!"{pfxStr}_str_{k}_str"
+      "  simp [List.mem_cons]"
+  for ((sym, raw), k) in internedStrings.zipIdx do
+    let rawRepr := "[" ++ String.intercalate ", " (raw.map fun b => s!"({b.toNat} : UInt8)") ++ "]"
+    let rawDef := s!"{pfxStr}_str_{k}_raw"
     let rdDef := s!"{pfxStr}_str_{k}_rodata"
     let evThm := s!"{pfxStr}_str_{k}_evalBytes"
-    elabRodataCppCmd <| s!"def {strDef} : String := {litRepr}"
+    elabRodataCppCmd <| s!"def {rawDef} : List UInt8 := {rawRepr}"
     elabRodataCppCmd <| s!"def {rdDef} : LeanQbe.T.RodataDef := {sym}_rodata"
     elabRodataCppCmd <|
       s!"theorem {evThm} :\n" ++
-      s!"    {rdDef}.evalBytes = (LeanQbe.T.Frontend.C0.cstrBytes {strDef}).data.toList := by\n" ++
+      s!"    {rdDef}.evalBytes = {rawDef} ++ [0] := by\n" ++
       "  decide"
     elabRodataCppCmd <|
       s!"theorem {pfxStr}_str_{k}_nul :\n" ++
-      s!"    ({rdDef}.evalBytes)[{lit.utf8ByteSize}]? = some 0 := by\n" ++
+      s!"    ({rdDef}.evalBytes)[{raw.length}]? = some 0 := by\n" ++
       s!"  rw [{evThm}]\n" ++
-      s!"  exact LeanQbe.T.Frontend.C0.cstrBytes_nul_at_end {strDef}"
-    if !lit.toUTF8.data.toList.contains 0 then
+      s!"  exact LeanQbe.T.Frontend.C0.rawCStrBytes_nul_at_end {rawDef}"
+    if !raw.contains 0 then
       elabRodataCppCmd <|
         s!"theorem {pfxStr}_str_{k}_no_interior_nul :\n" ++
-        s!"    ∀ i < {lit.utf8ByteSize}, ({rdDef}.evalBytes)[i]? ≠ some 0 := by\n" ++
+        s!"    ∀ i < {raw.length}, ({rdDef}.evalBytes)[i]? ≠ some 0 := by\n" ++
         s!"  rw [{evThm}]\n" ++
-        s!"  exact LeanQbe.T.Frontend.C0.cstrBytes_no_interior_nul {strDef} (by decide)"
+        s!"  exact LeanQbe.T.Frontend.C0.rawCStrBytes_no_interior_nul {rawDef} (by decide)"
 
 /-- Elaborate an already-lowered `C0.TranslationUnit` with `.rodata` support
 (`rodataTables := true`), using `lFnToLeanExprM` + (`emitWf`) `lFnToTFlatExpr` +
@@ -1184,13 +1248,26 @@ meta def elabCpp0RodataTU (modPrefix? : Option Name) (tu : TranslationUnit)
       })
     elabRodataModuleExtras pfx lmod preRes.internedStrings emitModule
 
-private meta def compilePreprocessedCpp0 (src : String) :
+private meta def sanitizeSymTag (s : String) : String :=
+  String.ofList <| s.toList.map fun c => if isIdentContChar c then c else '_'
+
+private meta def hex8OfUInt64 (h : UInt64) : String :=
+  let digits := (List.range 8).reverse.map fun i =>
+    let d := ((h.toNat >>> (4 * i)) &&& 0xf)
+    if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + d - 10)
+  String.ofList digits
+
+private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Name := none) :
     CommandElabM (RodataPreprocessResult × TranslationUnit) := do
   let env ← getEnv
   let ns ← getCurrNamespace
   let hdrMap := getC0Headers env
   let startIdx := (cpp0RodataStrIdxExt.getState env).find? ns |>.getD 0
-  let preRes ← match preprocessCpp0Rodata src hdrMap startIdx with
+  let scopeStr := match modPrefix? with
+    | some pfx => if ns.isAnonymous then pfx.toString else s!"{ns}_{pfx}"
+    | none => if ns.isAnonymous then "anon" else ns.toString
+  let strSymPrefix := s!"__cpp0_ro_{sanitizeSymTag scopeStr}_{hex8OfUInt64 (hash src)}"
+  let preRes ← match preprocessCpp0Rodata src hdrMap startIdx strSymPrefix with
     | .ok r => pure r
     | .error err => throwError "cpp0_rodata!: {err}"
   let tu ← match compileCpp0ToC0 preRes.src hdrMap with
@@ -1208,7 +1285,7 @@ meta def elabCpp0RodataModule (modPrefix? : Option Name) (src : String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src
+  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix?
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic
 
@@ -1221,7 +1298,7 @@ meta def elabCpp0RodataAndRecordBytes (modPrefix? : Option Name)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src
+  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix?
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule

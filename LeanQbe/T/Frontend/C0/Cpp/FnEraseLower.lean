@@ -146,237 +146,428 @@ private def ensureFnRefClass (retTy : QualType) (paramTys : List QualType) : FnR
   } : FnRefPrepState)
   pure clsNm
 
-private partial def prepRewriteQual (qt : QualType) : FnRefPrepM QualType := do
+private def applyUsingForPrep (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (u : UsingDecl) (rwQual : ScopeUsings → QualType → FnRefPrepM QualType) :
+    FnRefPrepM (UsingDecl × ScopeUsings) := do
+  match u with
+  | .namespaceDirective path isG =>
+    let tgt :=
+      if isG then path
+      else
+        let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
+          let full := pfx ++ path
+          let k := manglePath full
+          if sym.nsFns.contains k || sym.nsTypes.contains k ||
+             sym.nsClasses.contains k || sym.nsEnums.contains k ||
+             sym.nsConsts.contains k then some full
+          else none
+        cand?.getD path
+    let nsL := if curU.usingNamespaces.contains tgt then curU.usingNamespaces
+      else curU.usingNamespaces ++ [tgt]
+    pure (u, { curU with usingNamespaces := nsL })
+  | .symbolImport path isG =>
+    match path.getLast? with
+    | some shortNm =>
+      let full := if isG then path else curNs ++ path
+      pure (u, { curU with symbolImports := curU.symbolImports.insert shortNm full })
+    | none => pure (u, curU)
+  | .typeAlias alias tgt =>
+    let tgt' ← rwQual curU tgt
+    let rty := (resolveTypeInScope sym curNs curU tgt').toOption.getD tgt'
+    pure (.typeAlias alias tgt', { curU with typeAliases := curU.typeAliases.insert alias rty })
+
+private partial def prepRewriteQual (sym : SymbolTable) (curNs : List String)
+    (curU : ScopeUsings) (qt : QualType) : FnRefPrepM QualType := do
   match isFnRefType? qt with
   | some (retTy, paramTys) =>
-    let ret' ← prepRewriteQual retTy
-    let ps' ← paramTys.mapM prepRewriteQual
+    let rRet := (resolveTypeInScope sym curNs curU retTy).toOption.getD retTy
+    let rPs := paramTys.map fun pt => (resolveTypeInScope sym curNs curU pt).toOption.getD pt
+    let ret' ← prepRewriteQual sym curNs curU rRet
+    let ps' ← rPs.mapM (prepRewriteQual sym curNs curU)
     let clsNm ← ensureFnRefClass ret' ps'
     pure { ty := .structTag [clsNm] false, isConst := qt.isConst }
   | none =>
+    if qt.ty matches .named _ _ then
+      if let .ok rqt := resolveTypeInScope sym curNs curU qt then
+        if let some (retTy, paramTys) := isFnRefType? rqt then
+          let ret' ← prepRewriteQual sym curNs curU retTy
+          let ps' ← paramTys.mapM (prepRewriteQual sym curNs curU)
+          let clsNm ← ensureFnRefClass ret' ps'
+          return { ty := .structTag [clsNm] false, isConst := qt.isConst || rqt.isConst }
+        match rqt.ty with
+        | .structTag [clsNm] false | .named [clsNm] false =>
+          if clsNm.startsWith fnRefClsPrefix then
+            return { ty := .structTag [clsNm] false, isConst := qt.isConst || rqt.isConst }
+        | _ => pure ()
     let ty' ← match qt.ty with
-      | .ptr e => pure (.ptr (← prepRewriteQual e))
-      | .ref e => pure (.ref (← prepRewriteQual e))
-      | .rvalRef e => pure (.rvalRef (← prepRewriteQual e))
-      | .array e len? => pure (.array (← prepRewriteQual e) len?)
-      | .tuple ts => pure (.tuple (← ts.mapM prepRewriteQual))
-      | .optional e => pure (.optional (← prepRewriteQual e))
-      | .expected ok err => pure (.expected (← prepRewriteQual ok) (← prepRewriteQual err))
-      | .span e => pure (.span (← prepRewriteQual e))
-      | .uniquePtr e => pure (.uniquePtr (← prepRewriteQual e))
-      | .boringArray e => pure (.boringArray (← prepRewriteQual e))
-      | .inplaceVector e cap => pure (.inplaceVector (← prepRewriteQual e) cap)
-      | .fnPtr ret ps => pure (.fnPtr (← prepRewriteQual ret) (← ps.mapM prepRewriteQual))
+      | .ptr e => pure (.ptr (← prepRewriteQual sym curNs curU e))
+      | .ref e => pure (.ref (← prepRewriteQual sym curNs curU e))
+      | .rvalRef e => pure (.rvalRef (← prepRewriteQual sym curNs curU e))
+      | .array e len? => pure (.array (← prepRewriteQual sym curNs curU e) len?)
+      | .tuple ts => pure (.tuple (← ts.mapM (prepRewriteQual sym curNs curU)))
+      | .optional e => pure (.optional (← prepRewriteQual sym curNs curU e))
+      | .expected ok err =>
+        pure (.expected (← prepRewriteQual sym curNs curU ok)
+          (← prepRewriteQual sym curNs curU err))
+      | .span e => pure (.span (← prepRewriteQual sym curNs curU e))
+      | .uniquePtr e => pure (.uniquePtr (← prepRewriteQual sym curNs curU e))
+      | .boringArray e => pure (.boringArray (← prepRewriteQual sym curNs curU e))
+      | .inplaceVector e cap => pure (.inplaceVector (← prepRewriteQual sym curNs curU e) cap)
+      | .fnPtr ret ps =>
+        pure (.fnPtr (← prepRewriteQual sym curNs curU ret)
+          (← ps.mapM (prepRewriteQual sym curNs curU)))
       | .anonAggregate isU fs =>
-        let fs' ← fs.mapM fun f => do pure { f with ty := ← prepRewriteQual f.ty }
+        let fs' ← fs.mapM fun f => do
+          pure { f with ty := ← prepRewriteQual sym curNs curU f.ty }
         pure (.anonAggregate isU fs')
-      | .arrayExpr e lenE => pure (.arrayExpr (← prepRewriteQual e) lenE)
-      | .inplaceVectorExpr e capE => pure (.inplaceVectorExpr (← prepRewriteQual e) capE)
+      | .arrayExpr e lenE => pure (.arrayExpr (← prepRewriteQual sym curNs curU e) lenE)
+      | .inplaceVectorExpr e capE =>
+        pure (.inplaceVectorExpr (← prepRewriteQual sym curNs curU e) capE)
       | other => pure other
     pure { qt with ty := ty' }
 
+private def prepResolveFnRefCls? (sym : SymbolTable) (curNs : List String)
+    (curU : ScopeUsings) (qt : QualType) : FnRefPrepM (Option String) := do
+  if let some (retTy, paramTys) := isFnRefType? qt then
+    let rRet := (resolveTypeInScope sym curNs curU retTy).toOption.getD retTy
+    let rPs := paramTys.map fun pt => (resolveTypeInScope sym curNs curU pt).toOption.getD pt
+    let ret' ← prepRewriteQual sym curNs curU rRet
+    let ps' ← rPs.mapM (prepRewriteQual sym curNs curU)
+    return some (← ensureFnRefClass ret' ps')
+  if qt.ty matches .named _ _ | .structTag _ _ then
+    if let .ok rqt := resolveTypeInScope sym curNs curU qt then
+      if let some (retTy, paramTys) := isFnRefType? rqt then
+        let ret' ← prepRewriteQual sym curNs curU retTy
+        let ps' ← paramTys.mapM (prepRewriteQual sym curNs curU)
+        return some (← ensureFnRefClass ret' ps')
+      match rqt.ty with
+      | .structTag [clsNm] false | .named [clsNm] false =>
+        if clsNm.startsWith fnRefClsPrefix then
+          return some clsNm
+      | _ => pure ()
+  pure none
+
 mutual
-  private partial def prepRewriteExpr (e : CppExpr) : FnRefPrepM CppExpr := do
+  private partial def prepRewriteExpr (sym : SymbolTable) (curNs : List String)
+      (curU : ScopeUsings) (e : CppExpr) : FnRefPrepM CppExpr := do
     match e with
     | .ctorCall ty args =>
-      let args' ← args.mapM prepRewriteExpr
-      if let some (retTy, paramTys) := isFnRefType? ty then
-        let ret' ← prepRewriteQual retTy
-        let ps' ← paramTys.mapM prepRewriteQual
-        let clsNm ← ensureFnRefClass ret' ps'
+      let args' ← args.mapM (prepRewriteExpr sym curNs curU)
+      if let some clsNm ← prepResolveFnRefCls? sym curNs curU ty then
         match args' with
         | [arg] => pure (.call [mkFnRefCtorSentinel clsNm] true [arg])
         | [] => pure (.ctorCall (QualType.plain (.structTag [clsNm] false)) [])
         | _ => pure (.ctorCall { ty := .structTag [clsNm] false, isConst := ty.isConst } args')
       else
-        pure (.ctorCall (← prepRewriteQual ty) args')
-    | other => AstMap.mapExprTypesAndChildrenM prepRewriteQual prepRewriteExpr other
+        pure (.ctorCall (← prepRewriteQual sym curNs curU ty) args')
+    | other =>
+      AstMap.mapExprTypesAndChildrenM (prepRewriteQual sym curNs curU)
+        (prepRewriteExpr sym curNs curU) other
 
-  private partial def prepRewriteLVal (lv : CppLVal) : FnRefPrepM CppLVal :=
-    AstMap.mapLValExprsM prepRewriteExpr lv
+  private partial def prepRewriteLVal (sym : SymbolTable) (curNs : List String)
+      (curU : ScopeUsings) (lv : CppLVal) : FnRefPrepM CppLVal :=
+    AstMap.mapLValExprsM (prepRewriteExpr sym curNs curU) lv
 
-  private partial def prepRewriteStmt (s : CppStmt) : FnRefPrepM CppStmt := do
+  private partial def prepRewriteStmtList (sym : SymbolTable) (curNs : List String)
+      (curU0 : ScopeUsings) (ss : List CppStmt) : FnRefPrepM (List CppStmt × ScopeUsings) := do
+    let mut curU := curU0
+    let mut out : List CppStmt := []
+    for s in ss do
+      let (s', nextU) ← prepRewriteStmt sym curNs curU s
+      curU := nextU
+      out := out ++ [s']
+    pure (out, curU)
+
+  private partial def prepRewriteStmt (sym : SymbolTable) (curNs : List String)
+      (curU : ScopeUsings) (s : CppStmt) : FnRefPrepM (CppStmt × ScopeUsings) := do
     match s with
+    | .block ss =>
+      let (ss', _) ← prepRewriteStmtList sym curNs curU ss
+      pure (.block ss', curU)
     | .ctorDecl ty nm args =>
-      let args' ← args.mapM prepRewriteExpr
-      if let some (retTy, paramTys) := isFnRefType? ty then
-        let ret' ← prepRewriteQual retTy
-        let ps' ← paramTys.mapM prepRewriteQual
-        let clsNm ← ensureFnRefClass ret' ps'
+      let args' ← args.mapM (prepRewriteExpr sym curNs curU)
+      if let some clsNm ← prepResolveFnRefCls? sym curNs curU ty then
         let structQt : QualType := { ty := .structTag [clsNm] false, isConst := ty.isConst }
         match args' with
-        | [arg] => pure (.decl structQt nm (.expr (.call [mkFnRefCtorSentinel clsNm] true [arg])))
-        | [] => pure (.ctorDecl structQt nm [])
-        | _ => pure (.ctorDecl structQt nm args')
+        | [arg] =>
+          pure (.decl structQt nm (.expr (.call [mkFnRefCtorSentinel clsNm] true [arg])), curU)
+        | [] => pure (.ctorDecl structQt nm [], curU)
+        | _ => pure (.ctorDecl structQt nm args', curU)
       else
-        pure (.ctorDecl (← prepRewriteQual ty) nm args')
+        pure (.ctorDecl (← prepRewriteQual sym curNs curU ty) nm args', curU)
     | .decl ty nm init =>
-      let init' ← AstMap.mapInitValExprsM prepRewriteExpr init
-      if let some (retTy, paramTys) := isFnRefType? ty then
-        let ret' ← prepRewriteQual retTy
-        let ps' ← paramTys.mapM prepRewriteQual
-        let clsNm ← ensureFnRefClass ret' ps'
+      let init' ← AstMap.mapInitValExprsM (prepRewriteExpr sym curNs curU) init
+      if let some clsNm ← prepResolveFnRefCls? sym curNs curU ty then
         let structQt : QualType := { ty := .structTag [clsNm] false, isConst := ty.isConst }
         match init' with
         | .ctorArgs [arg] =>
-          pure (.decl structQt nm (.expr (.call [mkFnRefCtorSentinel clsNm] true [arg])))
-        | _ => pure (.decl structQt nm init')
+          pure (.decl structQt nm (.expr (.call [mkFnRefCtorSentinel clsNm] true [arg])), curU)
+        | _ => pure (.decl structQt nm init', curU)
       else
-        pure (.decl (← prepRewriteQual ty) nm init')
+        pure (.decl (← prepRewriteQual sym curNs curU ty) nm init', curU)
     | .autoDecl ty nm init =>
-      pure (.autoDecl (← prepRewriteQual ty) nm (← prepRewriteExpr init))
+      pure (.autoDecl (← prepRewriteQual sym curNs curU ty) nm
+        (← prepRewriteExpr sym curNs curU init), curU)
     | .rangeFor ty nm r b =>
-      pure (.rangeFor (← prepRewriteQual ty) nm (← prepRewriteExpr r) (← prepRewriteStmt b))
+      let ty' ← prepRewriteQual sym curNs curU ty
+      let r' ← prepRewriteExpr sym curNs curU r
+      let (b', _) ← prepRewriteStmt sym curNs curU b
+      pure (.rangeFor ty' nm r' b', curU)
     | .tryStmt ty nm e =>
-      pure (.tryStmt (← prepRewriteQual ty) nm (← prepRewriteExpr e))
-    | .usingStmt (.typeAlias alias tgt) =>
-      pure (.usingStmt (.typeAlias alias (← prepRewriteQual tgt)))
+      pure (.tryStmt (← prepRewriteQual sym curNs curU ty) nm
+        (← prepRewriteExpr sym curNs curU e), curU)
+    | .usingStmt u =>
+      let (u', nextU) ← applyUsingForPrep sym curNs curU u (prepRewriteQual sym curNs)
+      pure (.usingStmt u', nextU)
     | .callStmt tgts fn isG args =>
       let tgts' ← tgts.mapM fun
-        | .decl dty nm => do pure (.decl (← prepRewriteQual dty) nm)
-        | .lval lv => do pure (.lval (← prepRewriteLVal lv))
+        | .decl dty nm => do pure (.decl (← prepRewriteQual sym curNs curU dty) nm)
+        | .lval lv => do pure (.lval (← prepRewriteLVal sym curNs curU lv))
         | .discard => pure .discard
-      pure (.callStmt tgts' fn isG (← args.mapM prepRewriteExpr))
+      pure (.callStmt tgts' fn isG (← args.mapM (prepRewriteExpr sym curNs curU)), curU)
+    | .forStmt i? c? st? b =>
+      let (i'?, fU) ← match i? with
+        | some (.block ss) =>
+          let (ss', u') ← prepRewriteStmtList sym curNs curU ss
+          pure (some (.block ss'), u')
+        | some i0 =>
+          let (i', u') ← prepRewriteStmt sym curNs curU i0
+          pure (some i', u')
+        | none => pure (none, curU)
+      let c'? ← c?.mapM (prepRewriteExpr sym curNs fU)
+      let st'? ← st?.mapM fun stS => do pure (← prepRewriteStmt sym curNs fU stS).1
+      let (b', _) ← prepRewriteStmt sym curNs fU b
+      pure (.forStmt i'? c'? st'? b', curU)
+    | .switchStmt scrut arms =>
+      let scrut' ← prepRewriteExpr sym curNs curU scrut
+      let arms' ← arms.mapM fun arm => do
+        let vals' ← arm.vals.mapM (prepRewriteExpr sym curNs curU)
+        let (body', _) ← prepRewriteStmtList sym curNs curU arm.body
+        pure { arm with vals := vals', body := body' }
+      pure (.switchStmt scrut' arms', curU)
+    | .labelStmt lbl inner =>
+      let (inner', nextU) ← prepRewriteStmt sym curNs curU inner
+      pure (.labelStmt lbl inner', nextU)
     | other =>
-      AstMap.mapStmtChildrenM prepRewriteExpr prepRewriteLVal prepRewriteStmt other
+      let s' ← AstMap.mapStmtChildrenM
+        (prepRewriteExpr sym curNs curU)
+        (prepRewriteLVal sym curNs curU)
+        (fun st => do pure (← prepRewriteStmt sym curNs curU st).1) other
+      pure (s', curU)
 end
 
-private def prepRewriteParam (p : ParamDecl) : FnRefPrepM ParamDecl := do
+private def prepClassScope (sym : SymbolTable) (clsCanon : String) (fallbackNs : List String)
+    (fallbackU : ScopeUsings) : List String × ScopeUsings :=
+  match sym.classes.get? clsCanon with
+  | some ci =>
+    let u := (fallbackU.merge (sym.activeUsings ci.nsPath)).merge { typeAliases := ci.typeAliases }
+    (ci.nsPath, u)
+  | none => (fallbackNs, fallbackU)
+
+private def prepRewriteParam (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (p : ParamDecl) : FnRefPrepM ParamDecl := do
   pure {
     p with
-    ty := ← prepRewriteQual p.ty
-    defaultVal := ← p.defaultVal.mapM prepRewriteExpr
+    ty := ← prepRewriteQual sym curNs curU p.ty
+    defaultVal := ← p.defaultVal.mapM (prepRewriteExpr sym curNs curU)
   }
 
-private def prepRewriteFnDecl (fd : FnDecl) : FnRefPrepM FnDecl := do
+private def prepRewriteFnDecl (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (fd : FnDecl) : FnRefPrepM FnDecl := do
+  let (fNs, fU) := match fd.qualClass with
+    | some [clsCanon] => prepClassScope sym clsCanon curNs curU
+    | _ =>
+      let ns := sym.fnEnclosingNs.getD fd.name curNs
+      let u := sym.fnScopeUsings.getD fd.name (curU.merge (sym.activeUsings ns))
+      (ns, u)
   pure {
     fd with
-    retTy := ← prepRewriteQual fd.retTy
-    params := ← fd.params.mapM prepRewriteParam
-    body := ← fd.body.mapM (·.mapM prepRewriteStmt)
+    retTy := ← prepRewriteQual sym fNs fU fd.retTy
+    params := ← fd.params.mapM (prepRewriteParam sym fNs fU)
+    body := ← fd.body.mapM fun ss => do pure (← prepRewriteStmtList sym fNs fU ss).1
   }
 
-private def prepRewriteCtorDecl (c : CtorDecl) : FnRefPrepM CtorDecl := do
-  let ps' ← c.params.mapM prepRewriteParam
+private def prepRewriteCtorDecl (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (c : CtorDecl) : FnRefPrepM CtorDecl := do
+  let ps' ← c.params.mapM (prepRewriteParam sym curNs curU)
   let ins' ← c.inits.mapM fun mi => do
-    pure { mi with args := ← mi.args.mapM prepRewriteExpr }
-  let b' ← c.body.mapM (·.mapM prepRewriteStmt)
+    pure { mi with args := ← mi.args.mapM (prepRewriteExpr sym curNs curU) }
+  let b' ← c.body.mapM fun ss => do pure (← prepRewriteStmtList sym curNs curU ss).1
   pure { c with params := ps', inits := ins', body := b' }
 
-private def prepRewriteOpDecl (od : OperatorDecl) : FnRefPrepM OperatorDecl := do
+private def prepRewriteOpDecl (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (od : OperatorDecl) : FnRefPrepM OperatorDecl := do
   pure {
     od with
-    retTy := ← prepRewriteQual od.retTy
-    params := ← od.params.mapM prepRewriteParam
-    body := ← od.body.mapM (·.mapM prepRewriteStmt)
+    retTy := ← prepRewriteQual sym curNs curU od.retTy
+    params := ← od.params.mapM (prepRewriteParam sym curNs curU)
+    body := ← od.body.mapM fun ss => do pure (← prepRewriteStmtList sym curNs curU ss).1
   }
 
-private def prepRewriteAssignOpDecl (aop : AssignOpDecl) : FnRefPrepM AssignOpDecl := do
+private def prepRewriteAssignOpDecl (sym : SymbolTable) (curNs : List String) (curU : ScopeUsings)
+    (aop : AssignOpDecl) : FnRefPrepM AssignOpDecl := do
   pure {
     aop with
-    retTy := ← prepRewriteQual aop.retTy
-    param := ← prepRewriteParam aop.param
-    body := ← aop.body.mapM (·.mapM prepRewriteStmt)
+    retTy := ← prepRewriteQual sym curNs curU aop.retTy
+    param := ← prepRewriteParam sym curNs curU aop.param
+    body := ← aop.body.mapM fun ss => do pure (← prepRewriteStmtList sym curNs curU ss).1
   }
 
-private partial def prepRewriteDecl (d : CppDecl) : FnRefPrepM CppDecl := do
-  match d with
-  | .namespaceDecl path inner => pure (.namespaceDecl path (← inner.mapM prepRewriteDecl))
-  | .externCDecl inner => pure (.externCDecl (← inner.mapM prepRewriteDecl))
-  | .usingDecl (.typeAlias alias tgt) =>
-    pure (.usingDecl (.typeAlias alias (← prepRewriteQual tgt)))
-  | .typedefDecl nm ty => pure (.typedefDecl nm (← prepRewriteQual ty))
-  | .classDecl cd =>
-    let fields' ← cd.fields.mapM fun f => do pure { f with ty := ← prepRewriteQual f.ty }
-    let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do pure (nm, ← prepRewriteExpr e)
-    let ctors' ← cd.ctors.mapM prepRewriteCtorDecl
-    let dtor' ← cd.dtor.mapM fun dt => do
-      pure { dt with body := ← dt.body.mapM (·.mapM prepRewriteStmt) }
-    let methods' ← cd.methods.mapM fun m => do
-      pure {
-        m with
-        retTy := ← prepRewriteQual m.retTy
-        params := ← m.params.mapM prepRewriteParam
-        body := ← m.body.mapM (·.mapM prepRewriteStmt)
-      }
-    let aops' ← cd.assignOps.mapM prepRewriteAssignOpDecl
-    let ops' ← cd.operators.mapM prepRewriteOpDecl
-    let consts' ← cd.consts.mapM fun c => do
-      pure { c with ty := ← prepRewriteQual c.ty, init := ← prepRewriteExpr c.init }
-    let aliases' ← cd.typeAliases.mapM fun (anm, aty) => do
-      pure (anm, ← prepRewriteQual aty)
-    let nested' ← cd.nestedDecls.mapM prepRewriteDecl
-    let asserts' ← cd.staticAsserts.mapM fun (ce, msg) => do
-      pure (← prepRewriteExpr ce, msg)
-    pure (.classDecl {
-      cd with
-      fields := fields', fieldDefaults := fDefs', ctors := ctors', dtor := dtor'
-      methods := methods', assignOps := aops', operators := ops', consts := consts'
-      typeAliases := aliases', nestedDecls := nested', staticAsserts := asserts'
-    })
-  | .enumDecl ed =>
-    let bt' ← ed.baseTy.mapM prepRewriteQual
-    let items' ← ed.items.mapM fun it => do pure { it with val := ← it.val.mapM prepRewriteExpr }
-    pure (.enumDecl { ed with baseTy := bt', items := items' })
-  | .constexprDecl cd =>
-    pure (.constexprDecl {
-      cd with ty := ← prepRewriteQual cd.ty, init := ← prepRewriteExpr cd.init
-    })
-  | .fnDecl fd => pure (.fnDecl (← prepRewriteFnDecl fd))
-  | .operatorDecl od => pure (.operatorDecl (← prepRewriteOpDecl od))
-  | .outOfLineCtor qc c => pure (.outOfLineCtor qc (← prepRewriteCtorDecl c))
-  | .outOfLineDtor qc dt =>
-    pure (.outOfLineDtor qc { dt with body := ← dt.body.mapM (·.mapM prepRewriteStmt) })
-  | .outOfLineAssignOp qc aop => pure (.outOfLineAssignOp qc (← prepRewriteAssignOpDecl aop))
-  | .constTable td =>
-    pure (.constTable {
-      td with
-      elemTy := ← prepRewriteQual td.elemTy
-      lenExpr := ← td.lenExpr.mapM prepRewriteExpr
-      init := ← td.init.mapM prepRewriteExpr
-    })
-  | .staticAssert c msg => pure (.staticAssert (← prepRewriteExpr c) msg)
-  | other => pure other
+mutual
+  private partial def prepRewriteDeclList (sym : SymbolTable) (curNs : List String)
+      (curU0 : ScopeUsings) (ds : List CppDecl) : FnRefPrepM (List CppDecl × ScopeUsings) := do
+    let mut curU := curU0
+    let mut out : List CppDecl := []
+    for d in ds do
+      let (d', nextU) ← prepRewriteDecl sym curNs curU d
+      curU := nextU
+      out := out ++ [d']
+    pure (out, curU)
 
-private def prepRewriteScopeUsings (u : ScopeUsings) : FnRefPrepM ScopeUsings := do
+  private partial def prepRewriteDecl (sym : SymbolTable) (curNs : List String)
+      (curU : ScopeUsings) (d : CppDecl) : FnRefPrepM (CppDecl × ScopeUsings) := do
+    match d with
+    | .namespaceDecl path inner =>
+      let ns' := curNs ++ path
+      let u' := curU.merge (sym.activeUsings ns')
+      let (inner', _) ← prepRewriteDeclList sym ns' u' inner
+      pure (.namespaceDecl path inner', curU)
+    | .externCDecl inner =>
+      let (inner', nextU) ← prepRewriteDeclList sym curNs curU inner
+      pure (.externCDecl inner', nextU)
+    | .usingDecl u =>
+      let (u', nextU) ← applyUsingForPrep sym curNs curU u (prepRewriteQual sym curNs)
+      pure (.usingDecl u', nextU)
+    | .typedefDecl nm ty =>
+      let ty' ← prepRewriteQual sym curNs curU ty
+      let rty := (resolveTypeInScope sym curNs curU ty').toOption.getD ty'
+      let nextU := { curU with typeAliases := curU.typeAliases.insert nm rty }
+      pure (.typedefDecl nm ty', nextU)
+    | .classDecl cd =>
+      let (cNs, cU0) := prepClassScope sym cd.name curNs curU
+      let mut cU := cU0
+      let mut aliases' : List (String × QualType) := []
+      for (anm, aty) in cd.typeAliases do
+        let aty' ← prepRewriteQual sym cNs cU aty
+        let rty := (resolveTypeInScope sym cNs cU aty').toOption.getD aty'
+        cU := { cU with typeAliases := cU.typeAliases.insert anm rty }
+        aliases' := aliases' ++ [(anm, aty')]
+      let fields' ← cd.fields.mapM fun f => do
+        pure { f with ty := ← prepRewriteQual sym cNs cU f.ty }
+      let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do
+        pure (nm, ← prepRewriteExpr sym cNs cU e)
+      let ctors' ← cd.ctors.mapM (prepRewriteCtorDecl sym cNs cU)
+      let dtor' ← cd.dtor.mapM fun dt => do
+        pure { dt with body := ← dt.body.mapM fun ss => do
+          pure (← prepRewriteStmtList sym cNs cU ss).1 }
+      let methods' ← cd.methods.mapM fun m => do
+        pure {
+          m with
+          retTy := ← prepRewriteQual sym cNs cU m.retTy
+          params := ← m.params.mapM (prepRewriteParam sym cNs cU)
+          body := ← m.body.mapM fun ss => do pure (← prepRewriteStmtList sym cNs cU ss).1
+        }
+      let aops' ← cd.assignOps.mapM (prepRewriteAssignOpDecl sym cNs cU)
+      let ops' ← cd.operators.mapM (prepRewriteOpDecl sym cNs cU)
+      let consts' ← cd.consts.mapM fun c => do
+        pure {
+          c with
+          ty := ← prepRewriteQual sym cNs cU c.ty
+          init := ← prepRewriteExpr sym cNs cU c.init
+        }
+      let (nested', _) ← prepRewriteDeclList sym cNs cU cd.nestedDecls
+      let asserts' ← cd.staticAsserts.mapM fun (ce, msg) => do
+        pure (← prepRewriteExpr sym cNs cU ce, msg)
+      pure (.classDecl {
+        cd with
+        fields := fields', fieldDefaults := fDefs', ctors := ctors', dtor := dtor'
+        methods := methods', assignOps := aops', operators := ops', consts := consts'
+        typeAliases := aliases', nestedDecls := nested', staticAsserts := asserts'
+      }, curU)
+    | .enumDecl ed =>
+      let bt' ← ed.baseTy.mapM (prepRewriteQual sym curNs curU)
+      let items' ← ed.items.mapM fun it => do
+        pure { it with val := ← it.val.mapM (prepRewriteExpr sym curNs curU) }
+      pure (.enumDecl { ed with baseTy := bt', items := items' }, curU)
+    | .constexprDecl cd =>
+      pure (.constexprDecl {
+        cd with
+        ty := ← prepRewriteQual sym curNs curU cd.ty
+        init := ← prepRewriteExpr sym curNs curU cd.init
+      }, curU)
+    | .fnDecl fd => pure (.fnDecl (← prepRewriteFnDecl sym curNs curU fd), curU)
+    | .operatorDecl od => pure (.operatorDecl (← prepRewriteOpDecl sym curNs curU od), curU)
+    | .outOfLineCtor qc c =>
+      let (cNs, cU) := prepClassScope sym (qc.headD "") curNs curU
+      pure (.outOfLineCtor qc (← prepRewriteCtorDecl sym cNs cU c), curU)
+    | .outOfLineDtor qc dt =>
+      let (cNs, cU) := prepClassScope sym (qc.headD "") curNs curU
+      let b' ← dt.body.mapM fun ss => do pure (← prepRewriteStmtList sym cNs cU ss).1
+      pure (.outOfLineDtor qc { dt with body := b' }, curU)
+    | .outOfLineAssignOp qc aop =>
+      let (cNs, cU) := prepClassScope sym (qc.headD "") curNs curU
+      pure (.outOfLineAssignOp qc (← prepRewriteAssignOpDecl sym cNs cU aop), curU)
+    | .constTable td =>
+      pure (.constTable {
+        td with
+        elemTy := ← prepRewriteQual sym curNs curU td.elemTy
+        lenExpr := ← td.lenExpr.mapM (prepRewriteExpr sym curNs curU)
+        init := ← td.init.mapM (prepRewriteExpr sym curNs curU)
+      }, curU)
+    | .staticAssert c msg => pure (.staticAssert (← prepRewriteExpr sym curNs curU c) msg, curU)
+    | other => pure (other, curU)
+end
+
+private def nsPathOfKey (nsKey : String) : List String :=
+  if nsKey.isEmpty then [] else nsKey.splitOn "__"
+
+private def prepRewriteScopeUsings (sym : SymbolTable) (curNs : List String)
+    (curU : ScopeUsings) (u : ScopeUsings) : FnRefPrepM ScopeUsings := do
   let mut aliases' : Std.HashMap String QualType := {}
   for (k, t) in u.typeAliases.toList do
-    aliases' := aliases'.insert k (← prepRewriteQual t)
+    aliases' := aliases'.insert k (← prepRewriteQual sym curNs curU t)
   pure { u with typeAliases := aliases' }
 
-private def prepRewriteFnInfo (fi : FnInfo) : FnRefPrepM FnInfo := do
+private def prepRewriteFnInfo (sym : SymbolTable) (fi : FnInfo) : FnRefPrepM FnInfo := do
+  let fNs := sym.fnEnclosingNs.getD fi.mangledName fi.nsPath
+  let fU := sym.fnScopeUsings.getD fi.mangledName (sym.activeUsings fNs)
   pure {
     fi with
-    retTy := ← prepRewriteQual fi.retTy
-    params := ← fi.params.mapM prepRewriteParam
+    retTy := ← prepRewriteQual sym fNs fU fi.retTy
+    params := ← fi.params.mapM (prepRewriteParam sym fNs fU)
   }
 
-private def prepRewriteMethodInfo (mi : MethodInfo) : FnRefPrepM MethodInfo := do
+private def prepRewriteMethodInfo (sym : SymbolTable) (cNs : List String) (cU : ScopeUsings)
+    (mi : MethodInfo) : FnRefPrepM MethodInfo := do
   pure {
     mi with
-    retTy := ← prepRewriteQual mi.retTy
-    params := ← mi.params.mapM prepRewriteParam
+    retTy := ← prepRewriteQual sym cNs cU mi.retTy
+    params := ← mi.params.mapM (prepRewriteParam sym cNs cU)
   }
 
-private def prepRewriteClassInfo (ci : ClassInfo) : FnRefPrepM ClassInfo := do
+private def prepRewriteClassInfo (sym : SymbolTable) (ci : ClassInfo) : FnRefPrepM ClassInfo := do
+  let cNs := ci.nsPath
+  let cU := (sym.activeUsings cNs).merge { typeAliases := ci.typeAliases }
   let kind' ← match ci.kind with
     | .sroa fs =>
-      let fs' ← fs.mapM fun (nm, t) => do pure (nm, ← prepRewriteQual t)
+      let fs' ← fs.mapM fun (nm, t) => do pure (nm, ← prepRewriteQual sym cNs cU t)
       pure (.sroa fs')
     | other => pure other
-  let fields' ← ci.fields.mapM fun f => do pure { f with ty := ← prepRewriteQual f.ty }
+  let fields' ← ci.fields.mapM fun f => do
+    pure { f with ty := ← prepRewriteQual sym cNs cU f.ty }
   let ctors' ← ci.ctors.mapM fun c => do
-    pure { c with params := ← c.params.mapM prepRewriteParam }
+    pure { c with params := ← c.params.mapM (prepRewriteParam sym cNs cU) }
   let mut meths' : Std.HashMap String (List MethodInfo) := {}
   for (mNm, mis) in ci.methods.toList do
-    meths' := meths'.insert mNm (← mis.mapM prepRewriteMethodInfo)
-  let ops' ← ci.operators.mapM fun (op, mi) => do pure (op, ← prepRewriteMethodInfo mi)
+    meths' := meths'.insert mNm (← mis.mapM (prepRewriteMethodInfo sym cNs cU))
+  let ops' ← ci.operators.mapM fun (op, mi) => do
+    pure (op, ← prepRewriteMethodInfo sym cNs cU mi)
   let mut consts' : Std.HashMap String (QualType × Int) := {}
   for (k, (t, v)) in ci.consts.toList do
-    consts' := consts'.insert k (← prepRewriteQual t, v)
+    consts' := consts'.insert k (← prepRewriteQual sym cNs cU t, v)
   let mut aliases' : Std.HashMap String QualType := {}
   for (k, t) in ci.typeAliases.toList do
-    aliases' := aliases'.insert k (← prepRewriteQual t)
+    aliases' := aliases'.insert k (← prepRewriteQual sym cNs cU t)
   pure {
     ci with
     kind := kind', fields := fields', ctors := ctors'
@@ -384,49 +575,57 @@ private def prepRewriteClassInfo (ci : ClassInfo) : FnRefPrepM ClassInfo := do
   }
 
 private def prepRewriteSymbolTable (sym0 : SymbolTable) : FnRefPrepM SymbolTable := do
+  let gU := sym0.activeUsings []
   let mut typedefs' : Std.HashMap String QualType := {}
   for (k, t) in sym0.typedefs.toList do
-    typedefs' := typedefs'.insert k (← prepRewriteQual t)
+    typedefs' := typedefs'.insert k (← prepRewriteQual sym0 [] gU t)
   let mut nsTypes' : Std.HashMap String (Std.HashMap String QualType) := {}
   for (ns, mp) in sym0.nsTypes.toList do
+    let nsP := nsPathOfKey ns
+    let nsU := sym0.activeUsings nsP
     let mut mp' : Std.HashMap String QualType := {}
     for (k, t) in mp.toList do
-      mp' := mp'.insert k (← prepRewriteQual t)
+      mp' := mp'.insert k (← prepRewriteQual sym0 nsP nsU t)
     nsTypes' := nsTypes'.insert ns mp'
   let mut consts' : Std.HashMap String (QualType × Int) := {}
   for (k, (t, v)) in sym0.consts.toList do
-    consts' := consts'.insert k (← prepRewriteQual t, v)
+    consts' := consts'.insert k (← prepRewriteQual sym0 [] gU t, v)
   let mut nsConsts' : Std.HashMap String (Std.HashMap String (QualType × Int)) := {}
   for (ns, mp) in sym0.nsConsts.toList do
+    let nsP := nsPathOfKey ns
+    let nsU := sym0.activeUsings nsP
     let mut mp' : Std.HashMap String (QualType × Int) := {}
     for (k, (t, v)) in mp.toList do
-      mp' := mp'.insert k (← prepRewriteQual t, v)
+      mp' := mp'.insert k (← prepRewriteQual sym0 nsP nsU t, v)
     nsConsts' := nsConsts'.insert ns mp'
   let mut constTables' : Std.HashMap String (QualType × Nat) := {}
   for (k, (t, n)) in sym0.constTables.toList do
-    constTables' := constTables'.insert k (← prepRewriteQual t, n)
+    constTables' := constTables'.insert k (← prepRewriteQual sym0 [] gU t, n)
   let mut fnOverloads' : Std.HashMap String (List FnInfo) := {}
   for (stem, fis) in sym0.fnOverloads.toList do
-    fnOverloads' := fnOverloads'.insert stem (← fis.mapM prepRewriteFnInfo)
+    fnOverloads' := fnOverloads'.insert stem (← fis.mapM (prepRewriteFnInfo sym0))
   let mut fnByMangled' : Std.HashMap String FnInfo := {}
   for (mNm, fi) in sym0.fnByMangled.toList do
-    fnByMangled' := fnByMangled'.insert mNm (← prepRewriteFnInfo fi)
+    fnByMangled' := fnByMangled'.insert mNm (← prepRewriteFnInfo sym0 fi)
   let freeOps' ← sym0.freeOperators.mapM fun (op, fi) => do
-    pure (op, ← prepRewriteFnInfo fi)
+    pure (op, ← prepRewriteFnInfo sym0 fi)
   let mut classes' : Std.HashMap String ClassInfo := {}
   for (cNm, ci) in sym0.classes.toList do
-    classes' := classes'.insert cNm (← prepRewriteClassInfo ci)
+    classes' := classes'.insert cNm (← prepRewriteClassInfo sym0 ci)
   let mut enums' : Std.HashMap String EnumInfo := {}
   for (eNm, ei) in sym0.enums.toList do
-    enums' := enums'.insert eNm { ei with baseTy := ← prepRewriteQual ei.baseTy }
+    enums' := enums'.insert eNm { ei with baseTy := ← prepRewriteQual sym0 [] gU ei.baseTy }
   let mut nsUsings' : Std.HashMap String ScopeUsings := {}
   for (k, u) in sym0.nsUsings.toList do
-    nsUsings' := nsUsings'.insert k (← prepRewriteScopeUsings u)
+    let nsP := nsPathOfKey k
+    nsUsings' := nsUsings'.insert k (← prepRewriteScopeUsings sym0 nsP (sym0.activeUsings nsP) u)
   let mut fnScopeUsings' : Std.HashMap String ScopeUsings := {}
   for (k, u) in sym0.fnScopeUsings.toList do
-    fnScopeUsings' := fnScopeUsings'.insert k (← prepRewriteScopeUsings u)
+    let fNs := sym0.fnEnclosingNs.getD k []
+    fnScopeUsings' := fnScopeUsings'.insert k (← prepRewriteScopeUsings sym0 fNs u u)
   let defAsserts' ← sym0.deferredStaticAsserts.mapM fun (ns, us, c, msg) => do
-    pure (ns, ← prepRewriteScopeUsings us, ← prepRewriteExpr c, msg)
+    let us' ← prepRewriteScopeUsings sym0 ns us us
+    pure (ns, us', ← prepRewriteExpr sym0 ns us' c, msg)
   pure {
     sym0 with
     classes := classes', enums := enums', typedefs := typedefs'
@@ -443,7 +642,7 @@ and `sym0`. -/
 def prepareFnRefTypes (sym0 : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let runPrep : FnRefPrepM (List CppDecl × SymbolTable) := do
-    let decls' ← unit0.decls.mapM prepRewriteDecl
+    let (decls', _) ← prepRewriteDeclList sym0 [] (sym0.activeUsings []) unit0.decls
     let sym' ← prepRewriteSymbolTable sym0
     pure (decls', sym')
   let ((decls1, sym1), st) ← runPrep.run {}
@@ -462,6 +661,13 @@ def prepareFnRefTypes (sym0 : SymbolTable) (unit0 : CppUnit) :
 
 /-! ## Pass 3: `fnEraseHooks : ResolveHooks` -/
 
+private def checkFnRefOrStdArg (ctx : CheckCtx) (pt : QualType) (a : TypedExpr)
+    (desc : String) (abi? : Option RefAbi) : Except String CppExpr :=
+  if let some (frCls, frRet, frPs) := lookupFnRefSig? ctx.sym pt then
+    tryCoerceToFnRef ctx.sym frCls frRet frPs a desc ctx.enclosingClass
+  else
+    checkStdOrBaseCompat ctx.sym pt a desc abi?
+
 private def checkFnRefCallArgs (ctx : CheckCtx) (clsNm : String) (calleeExpr : CppExpr)
     (retTy : QualType) (paramTys : List QualType) (targs : List TypedExpr) :
     Except String TypedExpr := do
@@ -479,7 +685,7 @@ private def checkFnRefCallArgs (ctx : CheckCtx) (clsNm : String) (calleeExpr : C
     let abi? := match pt.ty with
       | .ref inner => some (fnParamRefAbiForSig ctx.sym false retTy fullPs (idx + 1) inner)
       | _ => none
-    let ce ← checkStdOrBaseCompat ctx.sym pt a "argument to cpp0::function_ref call" abi?
+    let ce ← checkFnRefOrStdArg ctx pt a "argument to cpp0::function_ref call" abi?
     if !pt.isAnyRef then
       checkValueInitMoveCopy ctx.sym pt a "argument to cpp0::function_ref call"
       classHooks.checkCopyable ctx pt
@@ -517,7 +723,7 @@ private def tryResolveFnRefArgCall (ctx : CheckCtx) (cands : List FnInfo)
       let abi? := match p.ty.ty with
         | .ref inner => some (fnParamRefAbiAt ctx.sym fi.mangledName idx inner)
         | _ => none
-      let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{fi.mangledName}'" abi?
+      let ce ← checkFnRefOrStdArg ctx p.ty a s!"argument to '{fi.mangledName}'" abi?
       if !p.ty.isAnyRef then
         checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{fi.mangledName}'"
         classHooks.checkCopyable ctx p.ty
@@ -559,7 +765,8 @@ def fnEraseHooks : ResolveHooks := {
           | throw s!"internal error: unknown cpp0::function_ref class '{clsNm}'"
         let [a] := targs
           | throw "cpp0::function_ref constructor expects 1 argument"
-        let ce ← coerceAssignCompat ctx.sym structQt a "cpp0::function_ref constructor"
+        let ce ← coerceAssignCompat ctx.sym structQt a "cpp0::function_ref constructor" none
+          ctx.enclosingClass
         return some { expr := ce, ty := structQt }
     if !isG && fnPath.length == 1 then
       let nm := fnPath.head!
@@ -811,6 +1018,14 @@ private structure FnRefRewriteCtx : Type where
   sym : SymbolTable
   tagByClsTarget : Std.HashMap (String × FnRefTargetSpec) Nat := {}
   tblByCls : Std.HashMap String String := {}
+  localTys : Std.HashMap String QualType := {}
+  enclosingClass? : Option String := none
+  thisIsConst : Bool := false
+
+private def FnRefRewriteCtx.withParams (rc : FnRefRewriteCtx) (ps : List ParamDecl)
+    (encCls? : Option String := none) (isC : Bool := false) : FnRefRewriteCtx :=
+  let loc := ps.foldl (fun mp p => match p.name with | some nm => mp.insert nm p.ty | none => mp) {}
+  { rc with localTys := loc, enclosingClass? := encCls?, thisIsConst := isC }
 
 private structure FnRefRewriteState : Type where
   nextId : Nat := 0
@@ -872,25 +1087,179 @@ private def buildTempCallableDecl (sym : SymbolTable) (callableCls tmpNm : Strin
     pure (.decl callableQt tmpNm (.ctorArgs [.call [ctorStem] true args]))
   | _ => pure (.decl callableQt tmpNm (.expr ctorExpr))
 
-private def inferFnRefTernaryBranchTy? (sym : SymbolTable) : CppExpr → Option QualType
-  | .call [fn] _ _ =>
-    if let some cls := parseFnRefBindNull? fn then some (QualType.plain (.structTag [cls] false))
-    else if let some (cls, _) := parseFnRefBindStatic? fn then
-      some (QualType.plain (.structTag [cls] false))
-    else if let some (cls, _, _, _) := parseFnRefBindObj? fn then
-      some (QualType.plain (.structTag [cls] false))
-    else if let some (cls, _, _) := parseFnRefBindTemp? fn then
-      some (QualType.plain (.structTag [cls] false))
-    else if let some cls := parseFnRefCall? fn then
-      (lookupFnRefSig? sym (QualType.plain (.structTag [cls] false))).map (·.2.1)
-    else none
-  | _ => none
+private partial def tyHasRaiiOrNonCopy (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 8) : Bool :=
+  if fuel == 0 || qt.isAnyRef || qt.ty == .void || qt.ty == .nullptrTy then true
+  else match qt.ty with
+  | .array _ _ | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ => true
+  | .optional el => tyHasRaiiOrNonCopy sym el (fuel - 1)
+  | .expected ok er => tyHasRaiiOrNonCopy sym ok (fuel - 1) || tyHasRaiiOrNonCopy sym er (fuel - 1)
+  | .tuple ts => ts.any fun t => tyHasRaiiOrNonCopy sym t (fuel - 1)
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    if nm.startsWith fnRefClsPrefix then false
+    else match sym.classes.get? nm with
+      | some ci =>
+        ci.needsDtor || ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.hasMoveAssign ||
+          ci.isPolymorphic || ci.isAbstract || ci.kind == .memOnly
+      | none => false
+  | _ => false
+
+private partial def preHasRaiiDtor (sym : SymbolTable) (ss : List CppStmt) : Bool :=
+  ss.any fun
+    | .decl ty _ _ | .ctorDecl ty _ _ =>
+      match classNameOfQualType? sym ty.stripRef with
+      | some cls => (sym.classes.get? cls).map (·.needsDtor) |>.getD false
+      | none => false
+    | .block sub => preHasRaiiDtor sym sub
+    | _ => false
+
+private def lookupFieldTyFnRef? (sym : SymbolTable) (clsNm fld : String) : Option QualType :=
+  (sym.classes.get? clsNm).bind fun ci =>
+    (clsNm :: ci.ancestors).findSome? fun anc =>
+      (sym.classes.get? anc).bind fun aci =>
+        (aci.fields.find? fun f => f.name == fld && f.name != "__base").map (·.ty)
+
+mutual
+  private partial def inferFnRefExprTy? (rc : FnRefRewriteCtx) (e : CppExpr) : Option QualType :=
+    match e with
+    | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))
+    | .floatLit _ => some (QualType.plain .f64)
+    | .boolLit _ => some (QualType.plain .bool)
+    | .nullptr => some (QualType.plain .nullptrTy)
+    | .thisExpr =>
+      rc.enclosingClass?.map fun c =>
+        QualType.plain (.ptr { ty := .structTag [c] false, isConst := rc.thisIsConst })
+    | .var nm => rc.localTys.get? nm
+    | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some ty
+    | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ =>
+      some (QualType.plain CppType.u64)
+    | .stdMove sub => (inferFnRefExprTy? rc sub).map (·.stripRef)
+    | .unary op sub =>
+      (inferFnRefExprTy? rc sub).bind fun ts =>
+        let sv := ts.stripRef
+        match op with
+        | .deref => match sv.ty with | .ptr inn => some inn | _ => none
+        | .addrOf => some (QualType.plain (.ptr sv))
+        | .lognot => some (QualType.plain .bool)
+        | .neg | .pos | .bitnot =>
+          let ut := unwrapUnscopedEnum rc.sym sv.ty
+          some (QualType.plain (if ut == .f64 then .f64 else intPromoteExact ut))
+    | .binary op l r =>
+      match op with
+      | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => some (QualType.plain .bool)
+      | .shl | .shr =>
+        (inferFnRefExprTy? rc l).map fun tl =>
+          QualType.plain (intPromoteExact (unwrapUnscopedEnum rc.sym tl.stripRef.ty))
+      | .add =>
+        match inferFnRefExprTy? rc l, inferFnRefExprTy? rc r with
+        | some tl, some tr =>
+          let lt := unwrapUnscopedEnum rc.sym tl.stripRef.ty
+          let rt := unwrapUnscopedEnum rc.sym tr.stripRef.ty
+          match lt, rt with
+          | .ptr _, _ => some (QualType.plain lt)
+          | _, .ptr _ => some (QualType.plain rt)
+          | _, _ => (usualArithCpp lt rt).toOption.map QualType.plain
+        | _, _ => none
+      | .sub =>
+        match inferFnRefExprTy? rc l, inferFnRefExprTy? rc r with
+        | some tl, some tr =>
+          let lt := unwrapUnscopedEnum rc.sym tl.stripRef.ty
+          let rt := unwrapUnscopedEnum rc.sym tr.stripRef.ty
+          match lt, rt with
+          | .ptr _, .ptr _ => some (QualType.plain CppType.i64)
+          | .ptr _, _ => some (QualType.plain lt)
+          | _, _ => (usualArithCpp lt rt).toOption.map QualType.plain
+        | _, _ => none
+      | _ =>
+        match inferFnRefExprTy? rc l, inferFnRefExprTy? rc r with
+        | some tl, some tr =>
+          let lt := unwrapUnscopedEnum rc.sym tl.stripRef.ty
+          let rt := unwrapUnscopedEnum rc.sym tr.stripRef.ty
+          (usualArithCpp lt rt).toOption.map QualType.plain
+        | _, _ => none
+    | .ternary _ t f => commonFnRefTernaryTy? rc t f
+    | .field b fld =>
+      (inferFnRefExprTy? rc b).bind fun tb =>
+        let bv := tb.stripRef
+        (classNameOfQualType? rc.sym bv).bind fun cls =>
+          (lookupFieldTyFnRef? rc.sym cls fld).map fun fty =>
+            { fty with isConst := bv.isConst || fty.isConst }
+    | .arrow p fld =>
+      (inferFnRefExprTy? rc p).bind fun tp =>
+        match tp.stripRef.ty with
+        | .ptr inn =>
+          (classNameOfQualType? rc.sym inn).bind fun cls =>
+            (lookupFieldTyFnRef? rc.sym cls fld).map fun fty =>
+              { fty with isConst := inn.isConst || fty.isConst }
+        | _ => none
+    | .index a _ =>
+      (inferFnRefExprTy? rc a).bind fun ta =>
+        match ta.stripRef.ty with
+        | .ptr el | .array el _ | .span el => some el
+        | _ => none
+    | .call [fn] _ _ =>
+      if let some cls := parseFnRefBindNull? fn then some (QualType.plain (.structTag [cls] false))
+      else if let some (cls, _) := parseFnRefBindStatic? fn then
+        some (QualType.plain (.structTag [cls] false))
+      else if let some (cls, _, _, _) := parseFnRefBindObj? fn then
+        some (QualType.plain (.structTag [cls] false))
+      else if let some (cls, _, _) := parseFnRefBindTemp? fn then
+        some (QualType.plain (.structTag [cls] false))
+      else if let some cls := parseFnRefCall? fn then
+        (lookupFnRefSig? rc.sym (QualType.plain (.structTag [cls] false))).map (·.2.1)
+      else match rc.sym.fnByMangled.get? fn with
+        | some fi => some fi.retTy
+        | none => c0BuiltinRetTy? fn
+    | .methodCall _ meth _ | .arrowMethodCall _ meth _ =>
+      let realM := match parseVirtDispatchTag? meth with | some (_, m) => m | none => meth
+      (findMethodByMangled rc.sym realM).map (·.2.retTy)
+    | .optSome (some el) _ | .optNone (some el) => some (QualType.plain (.optional el))
+    | .expOk (some okT) (some erT) _ | .expErr (some okT) (some erT) _ =>
+      some (QualType.plain (.expected okT erT))
+    | .spanMake (some el) _ _ => some (QualType.plain (.span el))
+    | .tupleLit es => (es.mapM (inferFnRefExprTy? rc)).map fun ts => QualType.plain (.tuple ts)
+    | _ => none
+
+  private partial def commonFnRefTernaryTy? (rc : FnRefRewriteCtx) (t f : CppExpr) :
+      Option QualType := do
+    let tt ← inferFnRefExprTy? rc t
+    let tf ← inferFnRefExprTy? rc f
+    let t1 := unwrapUnscopedEnum rc.sym tt.stripRef.ty
+    let t2 := unwrapUnscopedEnum rc.sym tf.stripRef.ty
+    if isArithCppTy t1 && isArithCppTy t2 then
+      (usualArithCpp t1 t2).toOption.map QualType.plain
+    else match t1, t2 with
+    | .ptr p1, .ptr p2 =>
+      let mergedC := p1.isConst || p2.isConst
+      if p1.ty == .void || p2.ty == .void then
+        some (QualType.plain (.ptr { ty := .void, isConst := mergedC }))
+      else if p1.ty == p2.ty then
+        some (QualType.plain (.ptr { ty := p1.ty, isConst := mergedC }))
+      else
+        match cppClassOfType? rc.sym p1.ty, cppClassOfType? rc.sym p2.ty with
+        | some c1, some c2 =>
+          (commonAncestor? rc.sym c1 c2).map fun anc =>
+            QualType.plain (.ptr { ty := .structTag [anc] false, isConst := mergedC })
+        | _, _ => none
+    | .ptr _, .nullptrTy => some (QualType.plain t1)
+    | .nullptrTy, .ptr _ => some (QualType.plain t2)
+    | _, _ => if t1 == t2 then some (QualType.plain t1) else none
+end
 
 private def stmtDeclaresVar : CppStmt → Bool
   | .decl _ _ _ | .autoDecl _ _ _ | .ctorDecl _ _ _ | .structBindDecl _ _ _ _
   | .tryStmt _ _ _ => true
   | .callStmt tgts _ _ _ => tgts.any fun | .decl _ _ => true | _ => false
   | _ => false
+
+private def emitHoistedCondGuard (cPre : List CppStmt) (c' : CppExpr) :
+    FnRefRwM (String × List CppStmt) := do
+  let cFlag ← freshFnRefTmp "fr_cond"
+  let declFlag := CppStmt.decl (QualType.plain .bool) cFlag (.expr (.boolLit false))
+  let evalBlk := CppStmt.block (cPre ++ [
+    .ifStmt c' (.block [.assign (.var cFlag) none (.boolLit true)]) none
+  ])
+  pure (cFlag, [declFlag, evalBlk])
 
 mutual
   private partial def rwFnRefExpr (rc : FnRefRewriteCtx) (e : CppExpr) : FnRefRwM CppExpr := do
@@ -970,16 +1339,13 @@ mutual
       if tPre.isEmpty && fPre.isEmpty then
         pure (.ternary c' t' f')
       else
-        let ty? :=
-          (inferFnRefTernaryBranchTy? rc.sym t).orElse fun () =>
-            inferFnRefTernaryBranchTy? rc.sym f
-        match ty? with
+        match commonFnRefTernaryTy? rc t f with
         | some resTy =>
-          if resTy.isRef || resTy.ty == .void then
+          if resTy.isRef || resTy.ty == .void || tyHasRaiiOrNonCopy rc.sym resTy then
             throw ("temporary callable or indirect cpp0::function_ref call inside '?:' " ++
               "branch must be bound to a local variable first")
           let tmp ← freshFnRefTmp "fr_tern"
-          emitFnRefPre (.decl resTy tmp .zeroInit)
+          emitFnRefPre (.decl { resTy with isConst := false } tmp .zeroInit)
           emitFnRefPre (.ifStmt c' (.block (tPre ++ [.assign (.var tmp) none t']))
             (some (.block (fPre ++ [.assign (.var tmp) none f']))))
           pure (.var tmp)
@@ -991,75 +1357,181 @@ mutual
   private partial def rwFnRefLVal (rc : FnRefRewriteCtx) (lv : CppLVal) : FnRefRwM CppLVal :=
     AstMap.mapLValExprsM (rwFnRefExpr rc) lv
 
-  private partial def rwFnRefStmtList (rc : FnRefRewriteCtx) (ss : List CppStmt) :
-      FnRefRwM (List CppStmt) := do
+  private partial def rwFnRefStmtList (rc0 : FnRefRewriteCtx) (ss : List CppStmt) :
+      FnRefRwM (List CppStmt × FnRefRewriteCtx) := do
+    let mut rc := rc0
     let mut out : List CppStmt := []
     for s in ss do
-      out := out ++ (← rwFnRefStmt rc s)
-    pure out
+      let (ss', rc') ← rwFnRefStmt rc s
+      rc := rc'
+      out := out ++ ss'
+    pure (out, rc)
 
   private partial def rwFnRefSingleAsBlock (rc : FnRefRewriteCtx) (s : CppStmt) :
       FnRefRwM CppStmt := do
-    pure (wrapFnRefBlock (← rwFnRefStmt rc s))
+    pure (wrapFnRefBlock (← rwFnRefStmt rc s).1)
 
   private partial def rwFnRefStmt (rc : FnRefRewriteCtx) (s : CppStmt) :
-      FnRefRwM (List CppStmt) := do
+      FnRefRwM (List CppStmt × FnRefRewriteCtx) := do
     match s with
     | .block ss =>
-      pure [.block (← rwFnRefStmtList rc ss)]
+      let (ss', _) ← rwFnRefStmtList rc ss
+      pure ([.block ss'], rc)
+    | .decl ty nm init =>
+      let nextRc := { rc with localTys := rc.localTys.insert nm ty }
+      match init with
+      | .zeroInit => pure ([.decl ty nm .zeroInit], nextRc)
+      | .expr e =>
+        let (pre, e') ← withIsolatedFnRefPre (rwFnRefExpr rc e)
+        if pre.isEmpty then pure ([.decl ty nm (.expr e')], nextRc)
+        else if !ty.isRef && !tyHasRaiiOrNonCopy rc.sym ty then
+          if !ty.isConst then
+            pure ([.decl ty nm .zeroInit, .block (pre ++ [.assign (.var nm) none e'])], nextRc)
+          else
+            let res ← freshFnRefTmp "fr_res"
+            let resTy := { ty with isConst := false }
+            pure ([
+              .decl resTy res .zeroInit,
+              .block (pre ++ [.assign (.var res) none e']),
+              .decl ty nm (.expr (.var res))
+            ], nextRc)
+        else if !preHasRaiiDtor rc.sym pre then
+          pure (pre ++ [.decl ty nm (.expr e')], nextRc)
+        else if ty.isRef then
+          let initIsRef := (inferFnRefExprTy? rc e).map (·.isRef) |>.getD true
+          let innerTy := ty.stripRef
+          if !initIsRef && innerTy.isConst && !tyHasRaiiOrNonCopy rc.sym innerTy then
+            let res ← freshFnRefTmp "fr_res"
+            let resTy := { innerTy with isConst := false }
+            pure ([
+              .decl resTy res .zeroInit,
+              .block (pre ++ [.assign (.var res) none e']),
+              .decl ty nm (.expr (.var res))
+            ], nextRc)
+          else
+            throw ("cannot hoist RAII temporary callable across reference declaration " ++
+              s!"'{nm}' (bind callable to a local variable first)")
+        else
+          throw ("cannot hoist RAII temporary callable across non-copyable declaration " ++
+            s!"'{nm}' (bind callable to a local variable first)")
+      | .ctorArgs [.call [ctorFn] isG cargs] =>
+        let mut preOut : List CppStmt := []
+        let mut cargs' : List CppExpr := []
+        for a in cargs do
+          let (aPre, a') ← withIsolatedFnRefPre (rwFnRefExpr rc a)
+          if aPre.isEmpty then
+            cargs' := cargs' ++ [a']
+          else
+            match inferFnRefExprTy? rc a with
+            | some aTy =>
+              if !aTy.isRef && !tyHasRaiiOrNonCopy rc.sym aTy then
+                let aTmp ← freshFnRefTmp "fr_arg"
+                preOut := preOut ++ [
+                  .decl { aTy with isConst := false } aTmp .zeroInit,
+                  .block (aPre ++ [.assign (.var aTmp) none a'])
+                ]
+                cargs' := cargs' ++ [.var aTmp]
+              else if !preHasRaiiDtor rc.sym aPre then
+                preOut := preOut ++ aPre
+                cargs' := cargs' ++ [a']
+              else
+                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                  s!"for '{nm}' (bind callable to a local variable first)")
+            | none =>
+              if !preHasRaiiDtor rc.sym aPre then
+                preOut := preOut ++ aPre
+                cargs' := cargs' ++ [a']
+              else
+                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                  s!"for '{nm}' (bind callable to a local variable first)")
+        pure (preOut ++ [.decl ty nm (.ctorArgs [.call [ctorFn] isG cargs'])], nextRc)
+      | .ctorArgs es =>
+        let (pre, es') ← withIsolatedFnRefPre (es.mapM (rwFnRefExpr rc))
+        if pre.isEmpty then pure ([.decl ty nm (.ctorArgs es')], nextRc)
+        else if !preHasRaiiDtor rc.sym pre then pure (pre ++ [.decl ty nm (.ctorArgs es')], nextRc)
+        else
+          throw ("cannot hoist RAII temporary callable inside constructor arguments " ++
+            s!"for '{nm}' (bind callable to a local variable first)")
     | .ifStmt c t e? =>
       let (cPre, c') ← withIsolatedFnRefPre (rwFnRefExpr rc c)
       let t' ← rwFnRefSingleAsBlock rc t
       let e'? ← e?.mapM (rwFnRefSingleAsBlock rc)
-      if cPre.isEmpty then pure [.ifStmt c' t' e'?]
-      else pure [.block (cPre ++ [.ifStmt c' t' e'?])]
+      if cPre.isEmpty then pure ([.ifStmt c' t' e'?], rc)
+      else
+        let (cFlag, gStmts) ← emitHoistedCondGuard cPre c'
+        pure ([.block (gStmts ++ [.ifStmt (.var cFlag) t' e'?])], rc)
     | .whileStmt c b =>
       let (cPre, c') ← withIsolatedFnRefPre (rwFnRefExpr rc c)
       let b' ← rwFnRefSingleAsBlock rc b
-      if cPre.isEmpty then pure [.whileStmt c' b']
+      if cPre.isEmpty then pure ([.whileStmt c' b'], rc)
       else
-        let guard := CppStmt.ifStmt (.unary .lognot c') (.block [.breakStmt]) none
-        pure [.whileStmt (.boolLit true) (.block (cPre ++ [guard] ++ unwrapFnRefBlock b'))]
+        let (cFlag, gStmts) ← emitHoistedCondGuard cPre c'
+        let guard := CppStmt.ifStmt (.unary .lognot (.var cFlag)) (.block [.breakStmt]) none
+        pure ([.whileStmt (.boolLit true) (.block (gStmts ++ [guard] ++ unwrapFnRefBlock b'))], rc)
     | .doWhileStmt b c =>
       let b' ← rwFnRefSingleAsBlock rc b
       let (cPre, c') ← withIsolatedFnRefPre (rwFnRefExpr rc c)
-      pure [← buildHoistedDoWhileStmt (fun p => freshFnRefTmp s!"fr_{p}") b' cPre c']
+      if cPre.isEmpty then pure ([.doWhileStmt b' c'], rc)
+      else
+        let cFlag ← freshFnRefTmp "fr_dw"
+        let condBlk := CppStmt.block (cPre ++ [
+          .assign (.var cFlag) none (.boolLit false),
+          .ifStmt c' (.block [.assign (.var cFlag) none (.boolLit true)]) none
+        ])
+        let bWrapped := match b' with | .block _ => .block [b'] | s => s
+        let dw ← buildHoistedDoWhileStmt (fun p => freshFnRefTmp s!"fr_{p}")
+          bWrapped [condBlk] (.var cFlag)
+        pure ([.block [.decl (QualType.plain .bool) cFlag (.expr (.boolLit false)), dw]], rc)
     | .forStmt i? c? st? b =>
-      let iStmts ← match i? with
-        | none => pure []
+      let (iStmts, fRc) ← match i? with
+        | none => pure ([], rc)
         | some (.block ss) => rwFnRefStmtList rc ss
         | some i0 => rwFnRefStmt rc i0
-      let (cPre, c'?) ← withIsolatedFnRefPre (c?.mapM (rwFnRefExpr rc))
+      let (cPre, c'?) ← withIsolatedFnRefPre (c?.mapM (rwFnRefExpr fRc))
       let stStmts ← match st? with
         | none => pure []
-        | some stS => rwFnRefStmt rc stS
-      let b' ← rwFnRefSingleAsBlock rc b
+        | some stS => do pure (← rwFnRefStmt fRc stS).1
+      let b' ← rwFnRefSingleAsBlock fRc b
       let needInitHoist :=
         iStmts.length > 1 || (iStmts.any fun | .callStmt _ _ _ _ => true | _ => false)
       if cPre.isEmpty && !needInitHoist then
         let ci? := match iStmts with | [] => none | [x] => some x | xs => some (.block xs)
         let cst? := match stStmts with | [] => none | [x] => some x | xs => some (.block xs)
-        pure [.forStmt ci? c'? cst? b']
+        pure ([.forStmt ci? c'? cst? b'], rc)
       else
-        let guardStmts := match c'? with
-          | some ce => cPre ++ [CppStmt.ifStmt (.unary .lognot ce) (.block [.breakStmt]) none]
-          | none => []
+        let guardStmts ← match c'? with
+          | some ce =>
+            if cPre.isEmpty then
+              pure [CppStmt.ifStmt (.unary .lognot ce) (.block [.breakStmt]) none]
+            else
+              let (cFlag, gStmts) ← emitHoistedCondGuard cPre ce
+              let brk := CppStmt.ifStmt (.unary .lognot (.var cFlag)) (.block [.breakStmt]) none
+              pure (gStmts ++ [brk])
+          | none => pure []
         let stepAll := match stStmts with | [] => none | [x] => some x | xs => some (.block xs)
         let loop := CppStmt.forStmt none none stepAll (.block (guardStmts ++ unwrapFnRefBlock b'))
-        if iStmts.isEmpty then pure [loop]
-        else pure [.block (iStmts ++ [loop])]
+        if iStmts.isEmpty then pure ([loop], rc)
+        else pure ([.block (iStmts ++ [loop])], rc)
     | .switchStmt scrut arms =>
       let (sPre, s') ← withIsolatedFnRefPre (rwFnRefExpr rc scrut)
       let arms' ← arms.mapM fun arm => do
-        pure { arm with body := ← rwFnRefStmtList rc arm.body }
-      if sPre.isEmpty then pure [.switchStmt s' arms']
-      else pure [.block (sPre ++ [.switchStmt s' arms'])]
+        let (b', _) ← rwFnRefStmtList rc arm.body
+        pure { arm with body := b' }
+      if sPre.isEmpty then pure ([.switchStmt s' arms'], rc)
+      else
+        let scrutTy := (inferFnRefExprTy? rc scrut).getD (QualType.plain CppType.i64)
+        let vTy := { scrutTy.stripRef with isConst := false }
+        let sTmp ← freshFnRefTmp "fr_sw"
+        pure ([.block [
+          .decl vTy sTmp .zeroInit,
+          .block (sPre ++ [.assign (.var sTmp) none s']),
+          .switchStmt (.var sTmp) arms'
+        ]], rc)
     | .labelStmt lbl inner =>
-      let ss ← rwFnRefStmt rc inner
+      let (ss, rc') ← rwFnRefStmt rc inner
       match ss with
-      | [] => pure [.labelStmt lbl .empty]
-      | [one] => pure [.labelStmt lbl one]
-      | many => pure [.labelStmt lbl (.block many)]
+      | [] => pure ([.labelStmt lbl .empty], rc')
+      | first :: rest => pure (.labelStmt lbl first :: rest, rc')
     | .callStmt tgts [fn] isG args =>
       let (pre, (tgts', fn', isG', args')) ← withIsolatedFnRefPre do
         let t' ← AstMap.mapCallTargetLValsM (rwFnRefLVal rc) tgts
@@ -1082,17 +1554,50 @@ mutual
           pure (t', [mkCallTableCallee tblNm], true, idxE :: envE :: callArgs')
         else
           pure (t', [fn], isG, ← args.mapM (rwFnRefExpr rc))
+      let nextRc := tgts'.foldl (fun acc t => match t with
+        | .decl dty nm => { acc with localTys := acc.localTys.insert nm dty }
+        | _ => acc) rc
       let stmt' := CppStmt.callStmt tgts' fn' isG' args'
-      if pre.isEmpty then pure [stmt']
-      else if stmtDeclaresVar stmt' then pure (pre ++ [stmt'])
-      else pure [.block (pre ++ [stmt'])]
+      if pre.isEmpty then pure ([stmt'], nextRc)
+      else if !stmtDeclaresVar stmt' then pure ([.block (pre ++ [stmt'])], nextRc)
+      else
+        let allSplitOk := tgts'.all fun
+          | .decl dty _ => !dty.isRef && !tyHasRaiiOrNonCopy rc.sym dty
+          | _ => true
+        if allSplitOk then
+          let mut preDecls : List CppStmt := []
+          let mut innerTgts : List CppCallTarget := []
+          let mut postDecls : List CppStmt := []
+          for t in tgts' do
+            match t with
+            | .decl dty nm =>
+              if !dty.isConst then
+                preDecls := preDecls ++ [.decl dty nm .zeroInit]
+                innerTgts := innerTgts ++ [.lval (.var nm)]
+              else
+                let rTmp ← freshFnRefTmp "fr_res"
+                preDecls := preDecls ++ [.decl { dty with isConst := false } rTmp .zeroInit]
+                innerTgts := innerTgts ++ [.lval (.var rTmp)]
+                postDecls := postDecls ++ [.decl dty nm (.expr (.var rTmp))]
+            | other => innerTgts := innerTgts ++ [other]
+          let innerCall := CppStmt.callStmt innerTgts fn' isG' args'
+          pure (preDecls ++ [.block (pre ++ [innerCall])] ++ postDecls, nextRc)
+        else if !preHasRaiiDtor rc.sym pre then
+          pure (pre ++ [stmt'], nextRc)
+        else
+          throw ("cannot hoist RAII temporary callable across non-copyable multi-return " ++
+            "declaration (bind callable to a local variable first)")
     | other =>
       let (pre, other') ← withIsolatedFnRefPre
         (AstMap.mapStmtChildrenM (rwFnRefExpr rc) (rwFnRefLVal rc)
           (fun sub => rwFnRefSingleAsBlock rc sub) other)
-      if pre.isEmpty then pure [other']
-      else if stmtDeclaresVar other' then pure (pre ++ [other'])
-      else pure [.block (pre ++ [other'])]
+      if pre.isEmpty then pure ([other'], rc)
+      else if stmtDeclaresVar other' then
+        if !preHasRaiiDtor rc.sym pre then pure (pre ++ [other'], rc)
+        else
+          throw ("cannot hoist RAII temporary callable across declaration " ++
+            "(bind callable to a local variable first)")
+      else pure ([.block (pre ++ [other'])], rc)
 end
 
 private def rwFnRefStandaloneExpr (rc : FnRefRewriteCtx) (e : CppExpr) :
@@ -1104,24 +1609,36 @@ private def rwFnRefStandaloneExpr (rc : FnRefRewriteCtx) (e : CppExpr) :
 
 private def rwFnRefBodyStmts (rc : FnRefRewriteCtx) (ss : List CppStmt) :
     Except String (List CppStmt) := do
-  let (ss', _) ← (rwFnRefStmtList rc ss).run {}
+  let ((ss', _), _) ← (rwFnRefStmtList rc ss).run {}
   pure ss'
 
-private def synthesizeFnRefThunk (tuIdx : Nat) (sigKey : String) (j : Nat)
+private def synthesizeFnRefThunk (sym : SymbolTable) (tuIdx : Nat) (sigKey : String) (j : Nat)
     (retTy : QualType) (namedArgs : List ParamDecl) (tgt : FnRefTargetSpec) :
     FnDecl × FnInfo :=
   let thNm := s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}"
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
   let thParams := envParam :: namedArgs
-  let argExprs : List CppExpr := (List.range namedArgs.length).map fun k => .var s!"__fa_{k}"
+  let argExprs : List CppExpr := namedArgs.zipIdx.map fun (p, k) =>
+    .var (p.name.getD s!"__fa_{k}")
   let body : List CppStmt := match tgt with
     | .staticFn tgtMangled =>
       if retTy.ty == .void then [.callStmt [] [tgtMangled] true argExprs]
       else [.retStmt [.call [tgtMangled] true argExprs]]
     | .objMethod callableCls opCallMangled isConst =>
-      let ptrTy := QualType.plain (.ptr { ty := .structTag [callableCls] false, isConst })
+      let mi? := findMethodByMangled sym opCallMangled
+      let useVirt := match sym.classes.get? callableCls, mi? with
+        | some ci, some (_, mi) =>
+          ci.isPolymorphic && mi.isVirtual && !ci.isFinal && !mi.isFinal && mi.vtableName.isSome
+        | _, _ => false
+      let targetCls :=
+        if useVirt then callableCls
+        else match mi? with | some (declCls, _) => declCls | none => callableCls
+      let effConst := isConst || (mi?.map (·.2.isConst) |>.getD false)
+      let ptrTy := QualType.plain (.ptr { ty := .structTag [targetCls] false, isConst := effConst })
       let ptrExpr := CppExpr.cast ptrTy (.var "__env")
-      let callE := CppExpr.arrowMethodCall ptrExpr opCallMangled argExprs
+      let dispatchMeth :=
+        if useVirt then mkVirtDispatchTag callableCls opCallMangled else opCallMangled
+      let callE := CppExpr.arrowMethodCall ptrExpr dispatchMeth argExprs
       if retTy.ty == .void then [.exprStmt callE]
       else [.retStmt [callE]]
   let fd : FnDecl := {
@@ -1200,13 +1717,16 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
     checkFnRefTableAbi sym0 retTy paramTys
     let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
     let namedArgs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-      { ty := pt, name := some s!"__fa_{k}" }
+      let isOwnedRaii := !pt.isAnyRef &&
+        (classNameOfQualType? sym0 pt).any fun cls =>
+          (sym0.classes.get? cls).any (·.needsDtor)
+      { ty := pt, name := some (if isOwnedRaii then s!"__fa_{k}__mvin" else s!"__fa_{k}") }
     let targets := scan.targetsByCls.getD clsNm []
     let mut thunkNames : List String := []
     for j in [:targets.length] do
       let tgt := targets[j]!
       rc := { rc with tagByClsTarget := rc.tagByClsTarget.insert (clsNm, tgt) (j + 1) }
-      let (thFd, thFi) := synthesizeFnRefThunk tuIdx sigKey j retTy namedArgs tgt
+      let (thFd, thFi) := synthesizeFnRefThunk sym0 tuIdx sigKey j retTy namedArgs tgt
       sym := { sym with fnByMangled := sym.fnByMangled.insert thFd.name thFi }
       thunkNames := thunkNames ++ [thFd.name]
       thunkDecls := thunkDecls ++ [.fnDecl thFd]
@@ -1229,32 +1749,36 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
   let decls' ← unit0.decls.mapM fun d => do
     match d with
     | .fnDecl fd =>
+      let fnRc := rcFinal.withParams fd.params
       let params' ← fd.params.mapM fun p => do
         pure { p with defaultVal := ← p.defaultVal.mapM (rwFnRefStandaloneExpr rcFinal) }
-      let body' ← fd.body.mapM (rwFnRefBodyStmts rcFinal)
+      let body' ← fd.body.mapM (rwFnRefBodyStmts fnRc)
       pure (.fnDecl { fd with params := params', body := body' })
     | .classDecl cd =>
       if cd.isForwardDecl then return d
       let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do
         pure (nm, ← rwFnRefStandaloneExpr rcFinal e)
       let ctors' ← cd.ctors.mapM fun c => do
+        let cRc := rcFinal.withParams c.params (some cd.name) false
         let ps' ← c.params.mapM fun p => do
           pure { p with defaultVal := ← p.defaultVal.mapM (rwFnRefStandaloneExpr rcFinal) }
         let ins' ← c.inits.mapM fun mi => do
-          pure { mi with args := ← mi.args.mapM (rwFnRefStandaloneExpr rcFinal) }
-        let b' ← c.body.mapM (rwFnRefBodyStmts rcFinal)
+          pure { mi with args := ← mi.args.mapM (rwFnRefStandaloneExpr cRc) }
+        let b' ← c.body.mapM (rwFnRefBodyStmts cRc)
         pure { c with params := ps', inits := ins', body := b' }
       let rawMethods :=
         if cd.name.startsWith fnRefClsPrefix then
           cd.methods.filter (·.name != fnRefSigMethName)
         else cd.methods
       let meths' ← rawMethods.mapM fun m => do
+        let mRc := rcFinal.withParams m.params (if m.isStatic then none else some cd.name) m.isConst
         let ps' ← m.params.mapM fun p => do
           pure { p with defaultVal := ← p.defaultVal.mapM (rwFnRefStandaloneExpr rcFinal) }
-        let b' ← m.body.mapM (rwFnRefBodyStmts rcFinal)
+        let b' ← m.body.mapM (rwFnRefBodyStmts mRc)
         pure { m with params := ps', body := b' }
       let dtor' ← cd.dtor.mapM fun dt => do
-        pure { dt with body := ← dt.body.mapM (rwFnRefBodyStmts rcFinal) }
+        let dRc := rcFinal.withParams [] (some cd.name) false
+        pure { dt with body := ← dt.body.mapM (rwFnRefBodyStmts dRc) }
       pure (.classDecl {
         cd with fieldDefaults := fDefs', ctors := ctors', methods := meths', dtor := dtor'
       })

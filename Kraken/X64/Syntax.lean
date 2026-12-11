@@ -104,17 +104,17 @@ inductive ConstExpr
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
   -- clang and gcc seem to always use 64-bit arithmetic (MCValue has an int64).
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe Label ConstExpr where coe := .label
 instance : Coe Int64 ConstExpr where coe := .int64
 attribute [coe] ConstExpr.label
 attribute [coe] ConstExpr.int64
 
 structure RegW where (w : Width) (reg : Reg w)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 structure AvxRegW where (w : AvxWidth) (reg : AvxReg w)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 -- For address expressions, the width of the register is determined only by the
 -- instruction-wide address prefix. Concretely:
@@ -143,19 +143,19 @@ end
 structure AddrIndex where
   reg : Reg64
   scale: Width
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 structure AddrExpr where
   base : Option RegOrRip
   idx : Option AddrIndex
   disp : ConstExpr := .int64 0
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 class AddressSize where address_size : Width
 export AddressSize (address_size)
 
 inductive RegOrMem w | reg (r : Reg w) | mem (_ : AddrExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance {w} : Coe AddrExpr (RegOrMem w) where coe := RegOrMem.mem
 attribute [coe] RegOrMem.mem
 instance {w} : Coe (Reg w) (RegOrMem w) where coe := .reg
@@ -163,7 +163,7 @@ attribute [coe] RegOrMem.reg
 abbrev Dst := RegOrMem
 
 inductive AvxRegOrMem (w : AvxWidth) | avx (r : AvxReg w) | mem (_ : AddrExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance {w} : Coe AddrExpr (AvxRegOrMem w) where coe := AvxRegOrMem.mem
 attribute [coe] AvxRegOrMem.mem
 instance {w} : Coe (AvxReg w) (AvxRegOrMem w) where coe := .avx
@@ -171,7 +171,7 @@ attribute [coe] AvxRegOrMem.avx
 abbrev AvxDst := AvxRegOrMem
 
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance {w} : Coe (RegOrMem w) (Operand w) where coe := .regOrMem
 attribute [coe] Operand.regOrMem
 instance {w} : Coe ConstExpr (Operand w) where coe := Operand.imm
@@ -190,15 +190,18 @@ abbrev CondCode.b := CondCode.c
 abbrev CondCode.ae := CondCode.nc
 
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive PrefetchLevel | t0 | t1 | t2 | nta
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 @[expose] section
+deriving instance DecidableEq for
+  ConstExpr, RegW, AvxRegW, AddrIndex, AddrExpr, RegOrMem, AvxRegOrMem,
+  Operand, ShiftCountExpr, RelRegOrMem, PrefetchLevel
 deriving instance BEq for
   Width, AvxWidth, RegMm, Reg64, Reg, AvxReg, ConstExpr, RegOrRip, AddrIndex,
   AddrExpr, RegOrMem, AvxRegOrMem, Operand, CondCode, ShiftCountExpr,
@@ -280,7 +283,7 @@ inductive Operation (w : Width)
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, Hashable, Lean.ToExpr
 
-private inductive OpField (w : Width) where
+inductive OpField (w : Width) where
   | rm (_ : RegOrMem w) | op (_ : Operand w) | reg (_ : Reg w)
   | optRm (_ : Option (RegOrMem w))
   | rmW (w' : Width) (_ : RegOrMem w') | cc (_ : CondCode)
@@ -288,9 +291,12 @@ private inductive OpField (w : Width) where
   | shc (_ : ShiftCountExpr) | const (_ : ConstExpr)
   | lbl (_ : Label) | rel (_ : RelRegOrMem)
   | nat (_ : Nat) | optNat (_ : Option Nat) | prf (_ : PrefetchLevel)
-  deriving DecidableEq
 
-private def Operation.encode {w : Width} : Operation w → Nat × List (OpField w)
+@[expose] section
+deriving instance DecidableEq for OpField
+end
+
+@[expose] def Operation.encode {w : Width} : Operation w → Nat × List (OpField w)
   | .mov a b => (0, [.rm a, .op b])
   | .movsx (w' := w') x0 x1 => (1, [.rm x0, .rmW w' x1])
   | .movzx (w' := w') x0 x1 => (2, [.rm x0, .rmW w' x1])
@@ -424,12 +430,15 @@ private theorem Operation.decode_encode {w : Width} (op : Operation w) :
     Operation.decode (Operation.encode op) = some op := by
   cases op <;> rfl
 
-def Operation.decEq {w : Width} : DecidableEq (Operation w) := fun a b =>
+theorem Operation.encode_injective {w : Width} {a b : Operation w}
+    (h : Operation.encode a = Operation.encode b) : a = b := by
+  have h' := congrArg Operation.decode h
+  rw [Operation.decode_encode, Operation.decode_encode] at h'
+  exact Option.some.inj h'
+
+@[expose] def Operation.decEq {w : Width} : DecidableEq (Operation w) := fun a b =>
   if h : Operation.encode a = Operation.encode b then
-    isTrue (by
-      have h' := congrArg Operation.decode h
-      rw [Operation.decode_encode, Operation.decode_encode] at h'
-      exact Option.some.inj h')
+    isTrue (Operation.encode_injective h)
   else
     isFalse (fun hab => h (congrArg Operation.encode hab))
 
@@ -510,13 +519,16 @@ inductive AvxOperation (w : AvxWidth)
   | vextractf64x4 (dst : AvxDst .W256) (src : AvxReg w) (imm : ConstExpr)
   deriving Repr, Hashable, Lean.ToExpr
 
-private inductive AvxField (w : AvxWidth) where
+inductive AvxField (w : AvxWidth) where
   | rm (_ : AvxRegOrMem w) | reg (_ : AvxReg w) | const (_ : ConstExpr)
   | rm128 (_ : AvxRegOrMem .W128) | rm256 (_ : AvxRegOrMem .W256)
   | rmW (n : Width) (_ : RegOrMem n) | regW (n : Width) (_ : Reg n)
-  deriving DecidableEq
 
-private def AvxOperation.encode {w : AvxWidth} : AvxOperation w → Nat × List (AvxField w)
+@[expose] section
+deriving instance DecidableEq for AvxField
+end
+
+@[expose] def AvxOperation.encode {w : AvxWidth} : AvxOperation w → Nat × List (AvxField w)
   | .movups a b => (0, [.rm a, .rm b])
   | .vmovups a b => (1, [.rm a, .rm b])
   | .movaps a b => (2, [.rm a, .rm b])
@@ -652,12 +664,15 @@ private theorem AvxOperation.decode_encode {w : AvxWidth} (op : AvxOperation w) 
     AvxOperation.decode (AvxOperation.encode op) = some op := by
   cases op <;> rfl
 
-def AvxOperation.decEq {w : AvxWidth} : DecidableEq (AvxOperation w) := fun a b =>
+theorem AvxOperation.encode_injective {w : AvxWidth} {a b : AvxOperation w}
+    (h : AvxOperation.encode a = AvxOperation.encode b) : a = b := by
+  have h' := congrArg AvxOperation.decode h
+  rw [AvxOperation.decode_encode, AvxOperation.decode_encode] at h'
+  exact Option.some.inj h'
+
+@[expose] def AvxOperation.decEq {w : AvxWidth} : DecidableEq (AvxOperation w) := fun a b =>
   if h : AvxOperation.encode a = AvxOperation.encode b then
-    isTrue (by
-      have h' := congrArg AvxOperation.decode h
-      rw [AvxOperation.decode_encode, AvxOperation.decode_encode] at h'
-      exact Option.some.inj h')
+    isTrue (AvxOperation.encode_injective h)
   else
     isFalse (fun hab => h (congrArg AvxOperation.encode hab))
 
@@ -666,7 +681,11 @@ instance {w : AvxWidth} : DecidableEq (AvxOperation w) := AvxOperation.decEq
 inductive Instr
   | regular (address_size : Width) (operation_size : Width) (operation : Operation operation_size)
   | avx (address_size : Width) (operation_size : AvxWidth) (operation : AvxOperation operation_size)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
+
+@[expose] section
+deriving instance DecidableEq for Instr
+end
 
 instance [AddressSize] {w : Width} : CoeOut (Operation w) Instr where
   coe op := Instr.regular address_size w op

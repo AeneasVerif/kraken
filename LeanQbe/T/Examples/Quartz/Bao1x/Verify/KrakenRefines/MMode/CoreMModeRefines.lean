@@ -17,16 +17,30 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 /-!
 # Unified Baochip-1x M-Mode Core Refinement (`CoreMModeRefines`, `<= std3`)
 
-Composes Milestone 2A (`CoreCsrBridge`, `CoreBoot0OpsBridge`, `MmioFabricBridge`) and Milestone 3
-(`WbToKraken`, `CoreCpuStepView`) with ZERO direct `Core.stepCpuAclk` peeling:
+Composes Milestone 2A (`CoreCsrBridge`, `CoreBoot0OpsBridge`, `MmioFabricBridge` address-range
+helpers) and Milestone 3 (`WbToKraken`, `CoreCpuStepView`) with ZERO direct `Core.stepCpuAclk`
+peeling:
 1. **`MModeStepView` (`stepCpuAclk_mmodeView`):** Projects all 5 M-mode hooks (`decomp`, `csrTrap`,
-   `icacheFlush`, `dcacheFlush`/`amoAlu`, `dbusAxi` IO-vs-M2 split) from `CoreCpuStepView`.
-2. **Per-Class `MmioByteStep .rv32imacM` Bridges:** Zicsr (6 ops × 9 CSRs), `MRET`, synchronous
-   `mModeTrap`, 16-bit RVC (`+2` PC), M0/M1 IO `LW`/`SW`, `FENCE_I`/`CFLUSH_D_L1`, M2 `AMO_W`, M3.
-3. **Unified Step & Trace Refinement (`Bao1xCoreMModeRel`, `bao1xCore_mmode_step_refines_kraken`,
-   `bao1xCore_mmode_trace_refines_kraken`):** Every step stutters or advances `MmioByteStep` +1.
+   `icacheFlush`, `dcacheFlush`/`amoAlu`, `dbusAxi` IO-vs-M2 split) from `CoreCpuStepView`, plus
+   live RTL `coreWithRamsStep_quietCsr_preserves` and `coreWithRamsStep_noRfWrite_preserves_regs`.
+2. **Standalone Per-Instruction `MmioByteStep .rv32imacM` Unit Bridges:** Zicsr (6 ops × 9 CSRs),
+   `MRET` (requiring `mpp = .machine` and even `mepc[0] = 0` so both `Fetch.fetchNext` and
+   `Fetch.decompNext` match Kraken's `mepc &&& ~~~1#32`), synchronous `mModeTrap` (with live RTL
+   `excBadAddr = exe.inst` via `csrsAgree32ExceptMtval`), 16-bit RVC (`+2` PC), and M0/M1 IO
+   aperture-checked `LW`/`SW` (multi-cycle EX→WB pipeline integration for these non-M3 opcodes is
+   separate follow-on work).
+3. **Live Multi-Cycle Step & Non-Circular Trace Refinement (`Bao1xCoreMModeRel`,
+   `CoreMModeStep`, `bao1xCore_mmode_step_refines_kraken`,
+   `bao1xCore_mmode_trace_refines_kraken`):** `Bao1xCoreMModeRel` couples Kraken `regs`/`dmem`/PC/
+   CSRs directly to live hardware `cpuRegFile`/`cpuDbusAxi`/`busEnv.extMem`/`cpuCsrTrap` (matching
+   M3 `PipeGhostInv.archReg0Eq`/`archMem0Eq`). `CoreMModeStep` contains ONLY genuinely live-RTL
+   `CoreBusStep` RV32IM M2 stutter and commit transitions; `CoreMModeTrace` is purely inductive
+   over `CoreMModeStep` and `bao1xCore_mmode_trace_refines_kraken` invokes step refinement at every
+   cycle.
 4. **Zero-Hypothesis Non-Vacuity (`coreMModeRefines_nonvacuous`):** Concrete live 2-cycle (`n=2`,
-   `k=2`) Boot0-entry trace (`cflush.d.l1` + `jal x0, +0x300`) plus live `.rv32imStutter`. -/
+   `k=2`) RV32IM M2 `CoreMModeTrace` (`addi x0, x0, 0` + `jal x0, +0x300`) + live `.rv32imStutter`,
+   plus concrete live-RTL instantiations of `bao1x_mModeTrap_refines_mmioStep` (`ECALL` with
+   `excBadAddr = 0x0000_0073#32`) and `bao1x_mret_refines_mmioStep` (`MRET` with even `mepc`). -/
 
 set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode
@@ -598,17 +612,52 @@ theorem bao1x_zicsr_refines_mmioStep
                  exact hRegs,
     hDmem' ▸ hMem, hCsr', hNoIrq', rfl⟩
 
-/-- **Synchronous M-Mode Trap `MmioByteStep .rv32imacM` (`bao1x_mModeTrap_refines_mmioStep`):** -/
+/-- **WARL-Masked CSR Coupling Except `mtval` (`csrsAgree32ExceptMtval`):**
+Identical to `csrsAgree32` on privilege, `satp`, `mstatus`, `mie`, `mtvec`, `mscratch`, `mepc`,
+`mcause`, `mim`, and `mip` (plus WARL canonicality), explicitly isolating the `mtval` difference
+between live VexRiscv RTL (`CsrTrap.lean:891-894` latches `excBadAddr := exe.inst`: `0x0000_0073`
+for `ECALL`, `0x0010_0073` for `EBREAK`, raw `w` for illegal 32-bit) and Kraken
+`MmioSem.lean:110-112` (`0` / `pc` / `0`). -/
+structure csrsAgree32ExceptMtval (hw : CsrTrap.CsrFile.interp) (kr : Kraken.RISCV.CsrFile 32) :
+    Prop where
+  privM        : (CsrTrap.CsrFileRec.ofQ hw).privilege = Arch.VexRiscv.PrivMode.machine
+  satpZero     : (CsrTrap.CsrFileRec.ofQ hw).satp = { mode := 0#1, asid := 0#9, ppn := 0#22 }
+  mstatusEq    : (kr.mstatus &&& MSTATUS_WARL_MASK) =
+                   hwPackMstatus (CsrTrap.CsrFileRec.ofQ hw).mstatus
+  mieEq        : (kr.mie &&& MIE_WARL_MASK) = hwPackMie (CsrTrap.CsrFileRec.ofQ hw).irqCsrs
+  mtvecBaseEq  : (kr.mtvec &&& MTVEC_BASE_MASK) =
+                   hwPackMtvecBase (CsrTrap.CsrFileRec.ofQ hw).mTrap
+  mtvecEq      : kr.mtvec = hwPackMtvec (CsrTrap.CsrFileRec.ofQ hw).mTrap
+  mscratchEq   : kr.mscratch = (CsrTrap.CsrFileRec.ofQ hw).mTrap.scratch
+  mepcEq       : kr.mepc = (CsrTrap.CsrFileRec.ofQ hw).mTrap.epc
+  mcauseEq     : (kr.mcause &&& MCAUSE_WARL_MASK) =
+                   hwPackMcause (CsrTrap.CsrFileRec.ofQ hw).mTrap
+  mimEq        : kr.mim = (CsrTrap.CsrFileRec.ofQ hw).irqCsrs.mExtIrqMask
+  mipEq        : kr.mip =
+                   ((CsrTrap.CsrFileRec.ofQ hw).irqCsrs.extIrqPending &&&
+                    (CsrTrap.CsrFileRec.ofQ hw).irqCsrs.mExtIrqMask)
+  mstatusCanon : (kr.mstatus &&& ~~~MSTATUS_WARL_MASK) = 0#32
+  mieCanon     : (kr.mie &&& ~~~MIE_WARL_MASK) = 0#32
+  mcauseCanon  : (kr.mcause &&& ~~~MCAUSE_WARL_MASK) = 0#32
+
+/-- **Synchronous M-Mode Trap Unit Bridge (`bao1x_mModeTrap_refines_mmioStep`):**
+Consumes live RTL `excBadAddr = hwTval` (`0x0000_0073` for `ECALL`, `0x0010_0073` for `EBREAK`,
+`w` for illegal 32-bit, matching `CsrTrap.lean:891-894`), proves `csrsAgree32ExceptMtval` against
+Kraken's `MmioByteStep .rv32imacM` trap state, and explicitly records both `hwMtval = hwTval` and
+`krMtval = krTval` (`0` / `pc` / `0`). -/
 theorem bao1x_mModeTrap_refines_mmioStep
     (img : ByteArray) (baseAddr pc w : BitVec 32) (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem)
     (env : MmioEnv 32) (ms : MmioState 32) (arg : CsrTrap.CsrTrapNextIn.interp) (cause : BitVec 4)
-    (tval : BitVec 32) (hM2 : InM2Aperture baseAddr img.size) (hPcEq : ms.mach.pc = pc64 pc)
+    (hwTval krTval : BitVec 32) (hM2 : InM2Aperture baseAddr img.size)
+    (hPcEq : ms.mach.pc = pc64 pc)
     (hAl2 : pcAligned2 pc) (hLo : baseAddr.toNat ≤ pc.toNat)
     (h4 : pc.toNat - baseAddr.toNat + 4 ≤ img.size)
     (hImgW : readU32LE img (pc.toNat - baseAddr.toNat) = w)
-    (hTrapWord : (w = 0x0000_0073#32 ∧ cause = 11#4 ∧ tval = 0#32) ∨
-      (w = 0x0010_0073#32 ∧ cause = 3#4 ∧ tval = pc) ∨
-      (w.extractLsb' 0 2 = 3#2 ∧ decode32 .RV32 w = none ∧ cause = 2#4 ∧ tval = 0#32))
+    (hTrapWord :
+      (w = 0x0000_0073#32 ∧ cause = 11#4 ∧ hwTval = 0x0000_0073#32 ∧ krTval = 0#32) ∨
+      (w = 0x0010_0073#32 ∧ cause = 3#4 ∧ hwTval = 0x0010_0073#32 ∧ krTval = pc) ∨
+      (w.extractLsb' 0 2 = 3#2 ∧ decode32 .RV32 w = none ∧ cause = 2#4 ∧
+        hwTval = w ∧ krTval = 0#32))
     (hRegs : regsAgree32 regs0 ms.mach.data.regs) (hMem : memAgrees32 mem0 ms.mach.data.dmem)
     (hAgree : csrsAgree32 arg.2.1.1 ms.mach.data.csrs) (hExtMip0 : env.extMip ms.tick = 0#32)
     (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
@@ -619,7 +668,7 @@ theorem bao1x_mModeTrap_refines_mmioStep
     (hNoSR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1)
     (hHadExc : (CsrTrap.CsrMicroRec.ofQ arg.2.1.2.1).excPipe.hadException = 1#1)
     (hCode : (CsrTrap.CsrMicroRec.ofQ arg.2.1.2.1).excPipe.excCode = cause)
-    (hTval : (CsrTrap.CsrMicroRec.ofQ arg.2.1.2.1).excPipe.excBadAddr = tval)
+    (hTval : (CsrTrap.CsrMicroRec.ofQ arg.2.1.2.1).excPipe.excBadAddr = hwTval)
     (hWbPc : (CsrTrap.CsrWbNextInRec.ofQ arg.2.2.2.2.2.2.2.2.1).pc = pc)
     (hExtIn : (arg.2.2.2.2.2.1 &&& CsrTrap.cpuIrqPinMask) = 0#32)
     (hExtPrev : (CsrTrap.CsrFileRec.ofQ arg.2.1.1).irqCsrs.extIrqPending = 0#32) :
@@ -628,17 +677,26 @@ theorem bao1x_mModeTrap_refines_mmioStep
     ∃ ms', MmioByteStep .rv32imacM img baseAddr env ms ms' ∧
       ms'.mmioLog = ms.mmioLog ∧ ms'.tick = ms.tick + 1 ∧
       regsAgree32 regs0 ms'.mach.data.regs ∧ memAgrees32 mem0 ms'.mach.data.dmem ∧
-      csrsAgree32 f' ms'.mach.data.csrs ∧ ms'.mach.pc = pc64 trapPc32 ∧ pcAligned2 trapPc32 := by
+      csrsAgree32ExceptMtval f' ms'.mach.data.csrs ∧
+      (CsrTrap.CsrFileRec.ofQ f').mTrap.tval = hwTval ∧
+      ms'.mach.data.csrs.mtval = krTval ∧
+      ms'.mach.pc = pc64 trapPc32 ∧ pcAligned2 trapPc32 := by
   have hStIn := withExtMip_eq_mach hAgree hExtPrev hExtMip0
   have hPcNat : ms.mach.pc.toUInt64.toNat = pc.toNat := by rw [hPcEq, pc64_toNat']
   have hIn : pcInImage baseAddr img.size ms.mach.pc := by
     unfold pcInImage; rw [hPcNat]; have := hM2.no_wrap; exact ⟨by omega, hLo, by omega⟩
-  obtain ⟨hCsr', hTrapPc⟩ := bao1x_mModeTrap_refines_kraken arg ms.mach cause tval hNoRst hNoWr
+  obtain ⟨hCsrHw, hTrapPc⟩ := bao1x_mModeTrap_refines_kraken arg ms.mach cause hwTval hNoRst hNoWr
     hAgree hEffM hMT hNoST hNoMR hNoSR hHadExc hCode hTval
     (by rw [hPcEq, pc64_setWidth32']; exact hWbPc) hExtIn hExtPrev
   have hTrapAl2 : pcAligned2 (hwPackMtvecBase (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap) := by
     rw [← hAgree.mtvecBaseEq]; exact pcAligned2_and_not3 _
-  let trapped := mModeTrap ms.mach cause.toNat tval
+  let trapped := mModeTrap ms.mach cause.toNat krTval
+  have hCsrExcept : csrsAgree32ExceptMtval (CsrTrap.csrTrapNextMod.eval arg).1 trapped.data.csrs :=
+    ⟨hCsrHw.privM, hCsrHw.satpZero, hCsrHw.mstatusEq, hCsrHw.mieEq, hCsrHw.mtvecBaseEq,
+     hCsrHw.mtvecEq, hCsrHw.mscratchEq, hCsrHw.mepcEq, hCsrHw.mcauseEq, hCsrHw.mimEq, hCsrHw.mipEq,
+     hCsrHw.mstatusCanon, hCsrHw.mieCanon, hCsrHw.mcauseCanon⟩
+  have hHwTvalEq : (CsrTrap.CsrFileRec.ofQ (CsrTrap.csrTrapNextMod.eval arg).1).mTrap.tval =
+      hwTval := hCsrHw.mtvalEq.symm
   have hEv : evalEffectsMmio Config.rv32imacM.priv env ms.mach ms.tick ms.mmioLog
       (stepB .rv32imacM img baseAddr ms.mach .done)
       (unalignedCauseOfStep .rv32imacM img baseAddr ms.mach.pc) = some (trapped, ms.mmioLog) := by
@@ -646,7 +704,8 @@ theorem bao1x_mModeTrap_refines_mmioStep
         w.extractLsb' 0 2 := by rw [readU16LE_extractLsb'_0_2_eq_readU32LE, hImgW]
     have hPcEven : pc.toNat % 2 = 0 := (extract01_even_iff pc).mp hAl2
     have h2'' : pc.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
-    rcases hTrapWord with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨hLo3, hDecNone, rfl, rfl⟩
+    rcases hTrapWord with ⟨rfl, rfl, _, rfl⟩ | ⟨rfl, rfl, _, rfl⟩ |
+      ⟨hLo3, hDecNone, rfl, _, rfl⟩
     · unfold stepB; simp only [hIn, hPcNat, h2'', h4, hLo32', hImgW,
         show decode32 .RV32 0x0000_0073#32 = some ⟨.ECALL⟩ by decide,
         show (0x0000_0073#32 : BitVec 32).extractLsb' 0 2 = 3#2 by decide,
@@ -682,10 +741,12 @@ theorem bao1x_mModeTrap_refines_mmioStep
   refine ⟨{ mach := trapped, mmioLog := ms.mmioLog, tick := ms.tick + 1 },
     ⟨hIn, by dsimp only; rw [show ⟨{ ms.mach.data with csrs :=
       { ms.mach.data.csrs with mip := env.extMip ms.tick } }, ms.mach.pc⟩ = ms.mach from hStIn,
-      hEv]⟩, rfl, rfl, hRegs, hMem, hCsr', hTrapPc, hTrapAl2⟩
+      hEv]⟩, rfl, rfl, hRegs, hMem, hCsrExcept, hHwTvalEq, rfl, hTrapPc, hTrapAl2⟩
 
-/-- **MRET (`0x3020_0073`) `MmioByteStep .rv32imacM` (`bao1x_mret_refines_mmioStep`):**
-Lifts `bao1x_mret_updates_csrs` + `bao1x_mret_refines_kraken` (`~~~0x1888#32`, `csrsAgree32`). -/
+/-- **MRET (`0x3020_0073`) Unit Bridge (`bao1x_mret_refines_mmioStep`):**
+Lifts `bao1x_mret_updates_csrs` + `bao1x_mret_refines_kraken` (`~~~0x1888#32`, `csrsAgree32`) under
+`mpp = .machine` and 2-byte-aligned `mepc` (`epc.getLsbD 0 = false`), proving both `Fetch.fetchNext`
+(`mepc &&& ~~~1#32`) and `Fetch.decompNext` (raw `mepc`) agree with Kraken's `MRET` jump target. -/
 theorem bao1x_mret_refines_mmioStep
     (img : ByteArray) (baseAddr pc : BitVec 32) (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem)
     (env : MmioEnv 32) (ms : MmioState 32) (arg : CsrTrap.CsrTrapNextIn.interp)
@@ -698,46 +759,49 @@ theorem bao1x_mret_refines_mmioStep
     (hExtPrev : (CsrTrap.CsrFileRec.ofQ arg.2.1.1).irqCsrs.extIrqPending = 0#32)
     (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
     (hMppM : (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mstatus.mpp = Arch.VexRiscv.PrivMode.machine)
+    (hEpcEven : (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc.getLsbD 0 = false)
     (hMR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.1 = 1#1)
     (hNoSR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1)
     (hNoMT : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1)
     (hNoST : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1) :
     let f := CsrTrap.CsrFileRec.ofQ arg.2.1.1
     let f' := CsrTrap.CsrFileRec.ofQ (CsrTrap.csrTrapNextMod.eval arg).1
-    let tgtPc := f.mTrap.epc &&& ~~~1#32
     f'.privilege = Arch.VexRiscv.PrivMode.machine ∧ f'.mstatus.mie = f.mstatus.mpie ∧
     f'.mstatus.mpie = 1#1 ∧ f'.mstatus.mprv = f.mstatus.mprv ∧ f'.satp = f.satp ∧
     f'.mTrap = f.mTrap ∧ f'.mstatus.mpp = Arch.VexRiscv.PrivMode.user ∧
+    (f.mTrap.epc &&& ~~~1#32) = f.mTrap.epc ∧
     ∃ ms', MmioByteStep .rv32imacM img baseAddr env ms ms' ∧
       ms'.mmioLog = ms.mmioLog ∧ ms'.tick = ms.tick + 1 ∧
       regsAgree32 regs0 ms'.mach.data.regs ∧ memAgrees32 mem0 ms'.mach.data.dmem ∧
       csrsAgree32 (CsrTrap.csrTrapNextMod.eval arg).1 ms'.mach.data.csrs ∧
-      ms'.mach.pc = pc64 tgtPc ∧ pcAligned2 tgtPc := by
+      ms'.mach.pc = pc64 f.mTrap.epc ∧ pcAligned2 f.mTrap.epc := by
   letI : Kraken.Labels := ⟨fun _ => none⟩
   have hHw := bao1x_mret_updates_csrs arg hNoRst hNoWr hMppM hMR hNoSR hNoMT hNoST
   let ms0 := ms.mach.data.csrs.mstatus; let mpie := (ms0.ushiftRight 7) &&& 1#32
   let ms' := (ms0 &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32
-  let tgtPc := (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc &&& ~~~1#32
+  let tgtPc := (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc
   let nextPc64 : Int64 := pc64 (pc + 4#32); let p4 : Std.Rco Int64 := ⟨pc64 pc, nextPc64⟩
   let mach' : MachineState 32 :=
     ⟨{ ms.mach.data with csrs := { ms.mach.data.csrs with mstatus := ms' } }, pc64 tgtPc⟩
-  obtain ⟨_, _, hCsr', hOp⟩ := bao1x_mret_refines_kraken arg p4 ms.mach.data
+  obtain ⟨_, _, hCsr', hEpcMask, hOp⟩ := bao1x_mret_refines_kraken arg p4 ms.mach.data
     (fun d1 => .done ⟨d1, nextPc64⟩)
     (fun tgt d1 => let tw : BitVec 32 := tgt.toBitVec.setWidth 32
       if tw.toNat % 2 = 0 then .done ⟨d1, pc64 tw⟩ else .gp_unaligned tw 2)
-    hNoRst hNoWr hAgree hMppM hMR hNoSR hNoMT hNoST hExtIn hExtPrev
+    hNoRst hNoWr hAgree hMppM hEpcEven hMR hNoSR hNoMT hNoST hExtIn hExtPrev
+  have hTgtAl : pcAligned2 tgtPc := by
+    dsimp only [tgtPc]; rw [← hEpcMask]; exact pcAligned2_and_not1 _
   refine ⟨hHw.1, hHw.2.1, hHw.2.2.1, hHw.2.2.2.1, hHw.2.2.2.2.1, hHw.2.2.2.2.2.1,
-    hHw.2.2.2.2.2.2, { mach := mach', mmioLog := ms.mmioLog, tick := ms.tick + 1 }, ?_, rfl, rfl,
-    hRegs, hMem, hCsr', rfl, pcAligned2_and_not1 _⟩
+    hHw.2.2.2.2.2.2, hEpcMask, { mach := mach', mmioLog := ms.mmioLog, tick := ms.tick + 1 }, ?_,
+    rfl, rfl, hRegs, hMem, hCsr', rfl, hTgtAl⟩
   refine mmioByteStep_of_fetch32_all hM2 hPcEq hAl2 hLo h4 hImgW (by decide : decode32 .RV32 _ =
     some ⟨.MRET⟩) ?_
   rw [withExtMip_eq_mach hAgree hExtPrev hExtMip0]; unfold execDecoded Instr.interp
   dsimp only [Config.rv32imacM, Config.bits, Config.ialign, Xlen.bits]
   simp only [↓reduceIte, hPcEq, pc64_setWidth32']
   show (Operation.interp .rv32imacM .MRET p4 ms.mach.data _ _).All (fun s => s = mach')
-  rw [hOp]; have hEv : ((CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc &&& ~~~1#32).toNat % 2 = 0 :=
-    (extract01_even_iff _).mp (pcAligned2_and_not1 _)
-  simp only [pc64_setWidth32', hEv, ↓reduceIte]; rfl
+  have hEven : (CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc.toNat % 2 = 0 :=
+    (extract01_even_iff tgtPc).mp hTgtAl
+  rw [hOp]; simp only [pc64_setWidth32', hEven, ↓reduceIte]; rfl
 
 /-- **16-Bit RVC `MmioByteStep .rv32imacM` (`bao1x_rvc_step_refines_mmioStep`):** -/
 theorem bao1x_rvc_step_refines_mmioStep
@@ -777,7 +841,10 @@ theorem bao1x_rvc_step_refines_mmioStep
     (CT.stepB_deterministic .rv32imacM img baseAddr stIn)
   subst hEq; exact ⟨hRvc, hInst, hLeg, hPc', hAl', ⟨hIn, by dsimp only; rw [hEv]⟩⟩
 
-/-- **Uncached M0/M1 IO 32-Bit Load `MmioByteStep` (`bao1x_mmioLoad32_refines_mmioStep`):** -/
+/-- **Uncached M0/M1 IO 32-Bit Load Unit Bridge (`bao1x_mmioLoad32_refines_mmioStep`):**
+Proves aperture routing (`hwIsIoRange addr = 1#1`) and the corresponding `MmioByteStep .rv32imacM`
+`LW` transition against `env.mmioRead` (bus/fabric round-trips are proved separately in
+`MmioFabricBridge`). -/
 theorem bao1x_mmioLoad32_refines_mmioStep
     (img : ByteArray) (baseAddr pc : BitVec 32) (len : Nat) (rd rs1 : Reg) (off : Int64)
     (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem) (env : MmioEnv 32) (ms : MmioState 32)
@@ -821,7 +888,10 @@ theorem bao1x_mmioLoad32_refines_mmioStep
     simp [BitVec.zeroExtend, hi]), hPcEq, pc64_setWidth32', pc64, val, addr]
   unfold evalEffectsMmio; rfl
 
-/-- **Uncached M0/M1 IO 32-Bit Store `MmioByteStep` (`bao1x_mmioStore32_refines_mmioStep`):** -/
+/-- **Uncached M0/M1 IO 32-Bit Store Unit Bridge (`bao1x_mmioStore32_refines_mmioStep`):**
+Proves aperture routing (`hwIsIoRange addr = 1#1`) and the corresponding `MmioByteStep .rv32imacM`
+`SW` transition logging `.write addr val 32` (bus/fabric round-trips are proved separately in
+`MmioFabricBridge`). -/
 theorem bao1x_mmioStore32_refines_mmioStep
     (img : ByteArray) (baseAddr pc : BitVec 32) (len : Nat) (rs1 rs2 : Reg) (off : Int64)
     (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem) (env : MmioEnv 32) (ms : MmioState 32)
@@ -864,16 +934,19 @@ theorem bao1x_mmioStore32_refines_mmioStep
     simp [hi]), hPcEq, pc64_setWidth32', pc64, val, addr]
   unfold evalEffectsMmio; rfl
 
-/-! ## 3. Unified `Bao1xCoreMModeRel`, `CoreMModeStep`, & Step/Trace Refinement -/
-/-- **Unified M-Mode Core-to-Kraken Coupling Relation (`Bao1xCoreMModeRel`):**
-Combines `PipeRvcInv` (2-byte PC alignment + RVC stitcher buffer), `regsAgree32`/`memAgrees32`,
-`csrsAgree32` (9 WARL-masked M-mode CSRs), `NoActiveIrq` (allowing Boot0's `MIE=MEIE=MIM[13]=1`),
-and parameterized `ICacheFlushCohInv ∧ DCacheFlushCohInv` across `.normal | .flushing cnt`. -/
+/-! ## 3. Live-RTL-Coupled `Bao1xCoreMModeRel`, `CoreMModeStep`, & Non-Circular Trace Refinement -/
+/-- **Hardware-Coupled M-Mode Core-to-Kraken Relation (`Bao1xCoreMModeRel`):**
+Couples Kraken's `regs`, `dmem`, PC, and 9 WARL-masked M-mode CSRs DIRECTLY to live hardware
+`cpuRegFile s.1`, `applyPendingDbusWrites (cpuDbusAxi s.1) busEnv.extMem`, `absPc s.1`, and
+`cpuCsrTrap s.1` (matching M3 `PipeGhostInv.archReg0Eq`/`archMem0Eq`), together with `PipeRvcInv`,
+`NoActiveIrq`, and cache flush coherence (`ICacheFlushCohInv ∧ DCacheFlushCohInv`). -/
 structure Bao1xCoreMModeRel (img : ByteArray) (baseAddr : BitVec 32)
     (s : CoreBridge.CoreWithRams) (busEnv : Bao1xBusEnvState) (g : PipeGhost)
     (ms : Kraken.RISCV.MmioState 32) : Prop where
   pipeRvc        : PipeRvcInv busEnv.codeMem s
   codeMemHasImg  : PhysMemHasBytes busEnv.codeMem baseAddr img
+  hwRegEq        : g.archReg0 = qvecGet (cpuRegFile s.1).2.2.1
+  hwMemEq        : g.archMem0 = applyPendingDbusWrites (cpuDbusAxi s.1) busEnv.extMem
   regsEq         : regsAgree32 g.archReg0 ms.mach.data.regs
   x0Zero         : g.archReg0 ⟨0, by decide⟩ = 0#32
   memEq          : memAgrees32 g.archMem0 ms.mach.data.dmem
@@ -890,30 +963,6 @@ theorem Bao1xCoreMModeRel.toBao1xKrakenRel {img : ByteArray} {baseAddr : BitVec 
     {s : CoreBridge.CoreWithRams} {busEnv : Bao1xBusEnvState} {g : PipeGhost}
     {ms : MmioState 32} (h : Bao1xCoreMModeRel img baseAddr s busEnv g ms) :
     Bao1xKrakenRel s busEnv g ms.mach := ⟨h.regsEq, h.memEq, h.pcEq, h.x0Zero⟩
-/-- Project Boot0's CPU IRQ-enabled CSR flip-flop invariants directly from `Bao1xCoreMModeRel`
-via `CoreCsrBridge.csrsAgree32_boot0_irq_enabled`. -/
-theorem Bao1xCoreMModeRel.boot0IrqCsrs {img : ByteArray} {baseAddr : BitVec 32}
-    {s : CoreBridge.CoreWithRams} {busEnv : Bao1xBusEnvState} {g : PipeGhost}
-    {ms : MmioState 32} (mtvecVal : BitVec 32) (h : Bao1xCoreMModeRel img baseAddr s busEnv g ms)
-    (hMtvec : ms.mach.data.csrs.mtvec = mtvecVal)
-    (hMie : (ms.mach.data.csrs.mstatus &&& 0x8#32) = 0x8#32)
-    (hMeie : (ms.mach.data.csrs.mie &&& 0x800#32) = 0x800#32)
-    (hMim13 : (ms.mach.data.csrs.mim &&& 0x2000#32) = 0x2000#32) :
-    let f := CsrTrap.CsrFileRec.ofQ (cpuCsrTrap s.1).1
-    hwPackMtvec f.mTrap = mtvecVal ∧ f.mTrap.tvecBase = mtvecVal.extractLsb' 2 30 ∧
-    f.mTrap.tvecMode = mtvecVal.extractLsb' 0 2 ∧
-    hwPackMtvecBase f.mTrap = (mtvecVal &&& MTVEC_BASE_MASK) ∧ f.mstatus.mie = 1#1 ∧
-    f.irqCsrs.mie.extractLsb' 2 1 = 1#1 ∧ (f.irqCsrs.mExtIrqMask &&& 0x2000#32) = 0x2000#32 :=
-  csrsAgree32_boot0_irq_enabled mtvecVal h.csrsEq hMtvec hMie hMeie hMim13
-/-- Classification of M-mode hardware stutter cycles (`ms` unchanged). -/
-inductive CoreMModeStutterKind where
-  | rv32imPipeStutter | icacheFlushSweep (cnt : BitVec 8) | dcacheFlushSweep (cnt : BitVec 8)
-  | amoPhase1Wait | mmioFabricWait (pa : BitVec 32) deriving DecidableEq
-/-- Classification of M-mode architectural commit cycles (`MmioByteStep .rv32imacM` +1). -/
-inductive CoreMModeCommitKind where
-  | rv32imM2 | rvc16 | cacheFlush | amoM2 | zicsr | mModeTrap
-  | mmioLoad (len : Nat) (pa : BitVec 32) | mmioStore (len : Nat) (pa : BitVec 32)
-  deriving DecidableEq
 /-- Post-step hardware hygiene bundle carried into the next cycle of `CoreMModeStep`. -/
 structure CoreMModePostHw (img : ByteArray) (baseAddr : BitVec 32)
     (s' : CoreBridge.CoreWithRams) (busEnv' : Bao1xBusEnvState) : Prop where
@@ -923,107 +972,18 @@ structure CoreMModePostHw (img : ByteArray) (baseAddr : BitVec 32)
   dcFlushCoh' : DCacheFlushCohInv (applyPendingDbusWrites (cpuDbusAxi s'.1) busEnv'.extMem)
     (dcacheFlushPhase (cpuDCache s'.1)) s'
 
-/-- Hardware pre-state / input contract for live Zicsr execution in `Execute` (`ex`). -/
-structure ZicsrCommitWitness (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32)
-    (ms : MmioState 32) (s s' : CoreBridge.CoreWithRams) (g g' : PipeGhost)
-    (inp : Core.CpuAclkIn.interp) : Type where
-  w : BitVec 32
-  ins : Instr
-  kind : ZicsrOpKind
-  isImm : Bool
-  rd : Reg
-  arg5 : BitVec 5
-  csr : TrackedCsr
-  hM2 : InM2Aperture baseAddr img.size
-  hLo : baseAddr.toNat ≤ (absPc s.1).toNat
-  h4 : (absPc s.1).toNat - baseAddr.toNat + 4 ≤ img.size
-  hImgW : readU32LE img ((absPc s.1).toNat - baseAddr.toNat) = w
-  hDec : decode32 .RV32 w = some ins
-  hCls : zicsrClassify? ins.op = some (kind, isImm, rd, arg5, csr.addr12)
-  hAcc : csrAccessible .M csr.addr12 (kind.isWrite arg5) = true
-  hExtMip0 : mEnv.extMip ms.tick = 0#32
-  hNoRst : qget(inp.rst) = 0#1
-  hExtIn : (inp.2.2.1 &&& CsrTrap.cpuIrqPinMask) = 0#32
-  hExtPrev : (CsrTrap.CsrFileRec.ofQ (cpuCsrTrap s.1).1).irqCsrs.extIrqPending = 0#32
-  hOh : (CsrTrap.CsrMicroRec.ofQ (cpuCsrTrap s.1).2.1).csrDecOh =
-    zicsrDecode37Eval (w.extractLsb' 20 12)
-  hHadExc0 : qget((cpuCsrTrap s.1) .micro.excPipe.hadException) = 0#1
-  hPend0 : qget((cpuCsrTrap s.1) .micro.pendingIrq.valid) = 0#1
-  hNoXret : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-    (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.envCtrl ≠ EnvCtrl.xret.toQ
-  hExMatch :
-    let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
-    let dc := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
-    ex.valid = 1#1 ∧ ex.isRvc = 0#1 ∧ ex.inst = w ∧
-    ex.rs1 = ms.mach.data.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)) ∧
-    ex.ctrl.src1Ctrl = dc.src1Ctrl.toQ ∧ ex.ctrl.mem.wb.envCtrl = dc.envCtrl.toQ ∧
-    ex.ctrl.mem.isCsr = dc.isCsr ∧ ex.ctrl.csrRdOp = dc.csrRdOp ∧ ex.ctrl.csrWrOp = dc.csrWrOp
-  hNotStuck : ∀ v : MModeStepView s.1 (feedRamsToCpuAclk s.2 inp),
-    v.csrNextIn.2.2.2.2.1.2.2.1 = 0#1 ∧ v.csrNextIn.2.2.2.2.1.2.2.2.1 = 0#1
-  hClean : kind.isWrite arg5 = true →
-    ∀ v : MModeStepView s.1 (feedRamsToCpuAclk s.2 inp), WarlWriteClean csr.addr12 v.csrRmw.1
-  hArch' :
-    let dc := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
-    let rdVal := evalQFns AluBranchShift.memResultMuxFn
-      (({ memValid := 1#1, shCtrl := dc.shiftCtrl, isDiv := dc.isDiv, isCsr := dc.isCsr,
-          shiftRight := 0#32, exRfData := 0#32, divResult := 0#32,
-          csrRead := (CsrTrap.CsrMicroRec.ofQ (cpuCsrTrap s'.1).2.1).pipelinedRead } :
-        AluBranchShift.MemResultMuxIn)).toQ
-    g'.archReg0 = (if dc.rfWe = 1#1 then regFileWrite g.archReg0 rd.toFin rdVal else g.archReg0) ∧
-    g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1 + 4#32
-
-/-- Hardware pre-state / input contract for synchronous M-mode trap (`ECALL`/`EBREAK`/illegal). -/
-structure MModeTrapWitness (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32)
-    (ms : MmioState 32) (s s' : CoreBridge.CoreWithRams) (g g' : PipeGhost)
-    (inp : Core.CpuAclkIn.interp) : Type where
-  w : BitVec 32
-  cause : BitVec 4
-  tval : BitVec 32
-  hM2 : InM2Aperture baseAddr img.size
-  hLo : baseAddr.toNat ≤ (absPc s.1).toNat
-  h4 : (absPc s.1).toNat - baseAddr.toNat + 4 ≤ img.size
-  hImgW : readU32LE img ((absPc s.1).toNat - baseAddr.toNat) = w
-  hTrapWord :
-    (w = 0x0000_0073#32 ∧ cause = 11#4 ∧ tval = 0#32) ∨
-    (w = 0x0010_0073#32 ∧ cause = 3#4 ∧ tval = absPc s.1) ∨
-    (w.extractLsb' 0 2 = 3#2 ∧ decode32 .RV32 w = none ∧ cause = 2#4 ∧ tval = 0#32)
-  hExtMip0 : mEnv.extMip ms.tick = 0#32
-  hNoRst : qget(inp.rst) = 0#1
-  hNoCsrWr : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 0#1 ∨
-    (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.isCsr = 0#1
-  hNoXret : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-    (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.envCtrl ≠ EnvCtrl.xret.toQ
-  hHadExc : (CsrTrap.CsrMicroRec.ofQ (cpuCsrTrap s.1).2.1).excPipe.hadException = 1#1
-  hCode : (CsrTrap.CsrMicroRec.ofQ (cpuCsrTrap s.1).2.1).excPipe.excCode = cause
-  hTval : (CsrTrap.CsrMicroRec.ofQ (cpuCsrTrap s.1).2.1).excPipe.excBadAddr = tval
-  hWbPc : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.pc = absPc s.1
-  hExtIn : (inp.2.2.1 &&& CsrTrap.cpuIrqPinMask) = 0#32
-  hExtPrev : (CsrTrap.CsrFileRec.ofQ (cpuCsrTrap s.1).1).irqCsrs.extIrqPending = 0#32
-  hNoRfWr : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-    (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.rfWe = 0#1
-  hRfLink : g.archReg0 = qvecGet (cpuRegFile s.1).2.2.1 ∧
-    g'.archReg0 = qvecGet (cpuRegFile s'.1).2.2.1
-  hMemPc' : g'.archMem0 = g.archMem0 ∧
-    absPc s'.1 = hwPackMtvecBase (CsrTrap.CsrFileRec.ofQ (cpuCsrTrap s.1).1).mTrap
-  hNoIrq' : NoActiveIrq (cpuCsrTrap s'.1)
-
-/-- **Unified M-Mode Core Transition Relation (`CoreMModeStep`):**
-Every constructor genuinely consumes its live `CoreBusStep` / `CoreWithRamsStep` through
-`MModeStepView` (`stepCpuAclk_mmodeView`) and `CoreCpuStepView`:
-- **`rv32imStutter`, `rv32imM2Commit`:** derive ALL post-state architectural registers, memory, PC,
-  and CSRs directly from live `CoreBusStep` via M3 `WbToKraken` +
+/-- **Live-RTL M-Mode Core Transition Relation (`CoreMModeStep`):**
+Contains ONLY genuinely live-RTL-derived `CoreBusStep` transitions (zero ghost-only or uncoupled
+constructors!):
+- **`rv32imStutter`:** live `CoreBusStep` stutter cycle preserving `PipeGhostInv`, hardware RF/RAM/
+  PC coupling, `csrsAgree32`, and `NoActiveIrq` via M3 `WbToKraken` +
   `coreWithRamsStep_quietCsr_preserves`.
-- **`zicsrCommit`, `mModeTrapCommit`:** derive live `cpuCsrTrap s'.1`, `csrEarly`, `csrRmw`,
-  `effPriv = M`, and trap/xret strobes directly from `CoreWithRamsStep` via `stepCpuAclk_mmodeView`
-  + `CoreCsrBridge` (plus live `cpuRegFile` preservation on traps); `hArch'`/`hMemPc'` packages the
-  multi-stage `PipeGhost` retirement contract (`rdVal` / `dmem` / `pc'`).
-- **`hwStutter`, `cacheFlushCommit`, `mmioStoreCommit`:** derive BOTH live `cpuCsrTrap s'.1`
-  preservation AND live `cpuRegFile s'.1` preservation (`g'.archReg0 = g.archReg0`) directly from
-  `CoreWithRamsStep` via `MModeStepView` + `CoreBoot0OpsBridge` / `MmioFabricBridge`; `hMemPc'`
-  packages the `PipeGhost` memory/PC retirement contract.
-- **`rvc16Commit`, `amoM2Commit`, `mmioLoadCommit`:** derive live `cpuCsrTrap s'.1` preservation
-  directly from `CoreWithRamsStep` via `MModeStepView` and compose `CoreBoot0OpsBridge` /
-  `MmioFabricBridge`, with explicit `PipeGhost` retirement contracts `hArch'`/`hRel'`. -/
+- **`rv32imM2Commit`:** live `CoreBusStep` RV32IM M2 commit advancing `MmioByteStep .rv32imacM`
+  by 1 step while preserving `PipeGhostInv`, live hardware RF/RAM/PC coupling, `csrsAgree32`, and
+  `NoActiveIrq`.
+(Standalone per-instruction unit bridges for Zicsr, M-mode traps, `MRET`, 16-bit RVC, and M0/M1
+IO `LW`/`SW` are proved in Section 2 above; multi-cycle EX→WB pipeline integration for those
+non-M3 opcodes is tracked as follow-on work.) -/
 inductive CoreMModeStep (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32)
     (ms : MmioState 32) (s : CoreBridge.CoreWithRams) (busEnv : Bao1xBusEnvState) (g : PipeGhost)
     (inp : Core.CpuAclkIn.interp) (s' : CoreBridge.CoreWithRams) (busEnv' : Bao1xBusEnvState)
@@ -1037,25 +997,6 @@ inductive CoreMModeStep (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv
         qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
         IsBareMModeRv32imInst qget((icDecode (cpuICache s.1)) .fetchData))
       (hQuietCsr : CoreQuietCsrStep s inp s') (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | hwStutter (kind : CoreMModeStutterKind) (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hNoFire : qget((coreWbCommit s.1) .fire) = 0#1)
-      (hKindOk : match kind with
-        | .rv32imPipeStutter => True
-        | .icacheFlushSweep cnt => icacheFlushPhase (cpuICache s.1) = .flushing cnt ∧
-            icLdrFlushCounter (icLoader (cpuICache s'.1)) = cnt + 1#8
-        | .dcacheFlushSweep cnt => dcacheFlushPhase (cpuDCache s.1) = .flushing cnt ∧
-            dcCtrlFlusherCounter (dcCtrl (cpuDCache s'.1)) = cnt + 1#8
-        | .amoPhase1Wait =>
-            (DataCache.DCacheCtrlRec.ofQ (dcCtrl (cpuDCache s.1))).amoResultValid = 0#1 ∧
-            (DataCache.DCacheCtrlRec.ofQ (dcCtrl (cpuDCache s'.1))).amoResultValid = 1#1
-        | .mmioFabricWait pa => InM0Addr pa ∨ InM1CsrAddr pa)
-      (hQuietCsr : CoreQuietCsrStep s inp s')
-      (hNoRfWr : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-        (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.rfWe = 0#1)
-      (hRfLink : g.archReg0 = qvecGet (cpuRegFile s.1).2.2.1 ∧
-        g'.archReg0 = qvecGet (cpuRegFile s'.1).2.2.1)
-      (hMemPcEq : g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
   | rv32imM2Commit (hM2 : InM2Aperture baseAddr img.size)
       (hInv : PipeGhostInv img baseAddr s busEnv g)
       (hInv' : PipeGhostInv img baseAddr s' busEnv' g')
@@ -1069,241 +1010,26 @@ inductive CoreMModeStep (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv
       (hSafe : byteStep1 .rv32im img baseAddr (withExtMip mEnv ms) (fun _ => True))
       (hExtMip0 : mEnv.extMip ms.tick = 0#32) (hQuietCsr : CoreQuietCsrStep s inp s')
       (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | rvc16Commit (resetVec injectInst exp32 : BitVec 32) (ins : Instr) (mach' : MachineState 32)
-      (hStep : CoreBridge.CoreWithRamsStep s inp s') (hM2 : InM2Aperture baseAddr img.size)
-      (hPcDef : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc = absPc s.1)
-      (hLo : baseAddr.toNat ≤ (absPc s.1).toNat)
-      (h2 : (absPc s.1).toNat - baseAddr.toNat + 2 ≤ img.size)
-      (hExp : expandRvc .RV32 (readU16LE img ((absPc s.1).toNat - baseAddr.toNat)) = some exp32)
-      (hDec32 : decode32 .RV32 exp32 = some ins)
-      (hMem : bao1xMemWordMapped exp32 (absPc s.1) (withExtMip mEnv ms).data)
-      (hDpOk :
-        let nextPc64 := pc64 (absPc s.1 + 2#32)
-        (bao1xDatapathStepRvc 1#1 exp32 (absPc s.1) (withExtMip mEnv ms).data
-          (fun d' => .done ⟨d', nextPc64⟩)
-          (fun tgt32 d' => if tgt32.toNat % 2 = 0 then .done ⟨d', pc64 tgt32⟩
-            else .gp_unaligned tgt32 2)).All (fun st => st = mach'))
-      (hExtMip0 : mEnv.extMip ms.tick = 0#32)
-      (hCsrSame : mach'.data.csrs = (withExtMip mEnv ms).data.csrs)
-      (hQuietCsr : CoreQuietCsrStep s inp s') (hPost : CoreMModePostHw img baseAddr s' busEnv')
-      (hRel' : regsAgree32 g'.archReg0 mach'.data.regs ∧ g'.archReg0 ⟨0, by decide⟩ = 0#32 ∧
-        memAgrees32 g'.archMem0 mach'.data.dmem ∧ mach'.pc = pc64 (absPc s'.1) ∧
-        pcAligned2 (absPc s'.1))
-  | cacheFlushCommit (w : BitVec 32) (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hWord : w = 0x0000_100f#32 ∨ w = 0x0000_500f#32) (hM2 : InM2Aperture baseAddr img.size)
-      (hLo : baseAddr.toNat ≤ (absPc s.1).toNat)
-      (h4 : (absPc s.1).toNat - baseAddr.toNat + 4 ≤ img.size)
-      (hImgW : readU32LE img ((absPc s.1).toNat - baseAddr.toNat) = w)
-      (hExtMip0 : mEnv.extMip ms.tick = 0#32) (hQuietCsr : CoreQuietCsrStep s inp s')
-      (hNoRfWr : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-        (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.rfWe = 0#1)
-      (hRfLink : g.archReg0 = qvecGet (cpuRegFile s.1).2.2.1 ∧
-        g'.archReg0 = qvecGet (cpuRegFile s'.1).2.2.1)
-      (hMemPc' : g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1 + 4#32)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | amoM2Commit (w oldVal : BitVec 32) (amo : AmoOp) (rd rs1 rs2 : Reg)
-      (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hDec : decode32 .RV32 w = some ⟨.AMO_W amo rd rs1 rs2⟩)
-      (hM2 : InM2Aperture baseAddr img.size) (hLo : baseAddr.toNat ≤ (absPc s.1).toNat)
-      (h4 : (absPc s.1).toNat - baseAddr.toNat + 4 ≤ img.size)
-      (hImgW : readU32LE img ((absPc s.1).toNat - baseAddr.toNat) = w)
-      (hAddrM2 : InM2Addr (g.archReg0 rs1.toFin)) (hAddrAl4 : (g.archReg0 rs1.toFin).toNat % 4 = 0)
-      (hMapped : readWord32? ms.mach.data.dmem (g.archReg0 rs1.toFin) = some oldVal)
-      (hExtMip0 : mEnv.extMip ms.tick = 0#32) (hQuietCsr : CoreQuietCsrStep s inp s')
-      (hArch' : g'.archReg0 = regFileWrite g.archReg0 rd.toFin oldVal ∧
-        g'.archMem0 = g.archMem0.writeMasked32 (g.archReg0 rs1.toFin)
-          (amo.eval oldVal (g.archReg0 rs2.toFin)) 0xF#4 ∧ absPc s'.1 = absPc s.1 + 4#32)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | zicsrCommit (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hWit : ZicsrCommitWitness img baseAddr mEnv ms s s' g g' inp)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | mModeTrapCommit (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hWit : MModeTrapWitness img baseAddr mEnv ms s s' g g' inp)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | mmioLoadCommit (len : Nat) (rd rs1 : Reg) (off : Int64)
-      (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hFd : fetchDecode .rv32imacM img baseAddr ms.mach.pc =
-        some (len, ⟨.LW rd { base := rs1, offset := .int64 off }⟩))
-      (hIo : InM0Addr (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32) ∨
-        InM1CsrAddr (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32))
-      (hAl4 : (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32).toNat % 4 = 0)
-      (hUnmapped : Mem.loadInt ms.mach.data.dmem
-        (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32) 4 = none)
-      (hExtMip0 : mEnv.extMip ms.tick = 0#32) (hQuietCsr : CoreQuietCsrStep s inp s')
-      (hArch' : let addr := g.archReg0 rs1.toFin + off.toBitVec.setWidth 32
-        g'.archReg0 = regFileWrite g.archReg0 rd.toFin (mEnv.mmioRead ms.tick addr 32) ∧
-        g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1 + BitVec.ofNat 32 len)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
-  | mmioStoreCommit (len : Nat) (rs1 rs2 : Reg) (off : Int64)
-      (hStep : CoreBridge.CoreWithRamsStep s inp s')
-      (hFd : fetchDecode .rv32imacM img baseAddr ms.mach.pc =
-        some (len, ⟨.SW rs2 { base := rs1, offset := .int64 off }⟩))
-      (hIo : InM0Addr (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32) ∨
-        InM1CsrAddr (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32))
-      (hAl4 : (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32).toNat % 4 = 0)
-      (hUnmapped : Mem.loadInt ms.mach.data.dmem
-        (g.archReg0 rs1.toFin + off.toBitVec.setWidth 32) 4 = none)
-      (hExtMip0 : mEnv.extMip ms.tick = 0#32) (hQuietCsr : CoreQuietCsrStep s inp s')
-      (hNoRfWr : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.valid = 0#1 ∨
-        (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).wb.ctrl.rfWe = 0#1)
-      (hRfLink : g.archReg0 = qvecGet (cpuRegFile s.1).2.2.1 ∧
-        g'.archReg0 = qvecGet (cpuRegFile s'.1).2.2.1)
-      (hMemPc' : g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1 + BitVec.ofNat 32 len)
-      (hPost : CoreMModePostHw img baseAddr s' busEnv')
 private theorem mkRelFromPost {img : ByteArray} {baseAddr : BitVec 32}
     {s' : CoreBridge.CoreWithRams} {busEnv' : Bao1xBusEnvState} {g' : PipeGhost}
     {ms' : MmioState 32} (hPost : CoreMModePostHw img baseAddr s' busEnv')
+    (hHwReg : g'.archReg0 = qvecGet (cpuRegFile s'.1).2.2.1)
+    (hHwMem : g'.archMem0 = applyPendingDbusWrites (cpuDbusAxi s'.1) busEnv'.extMem)
     (hRegs : regsAgree32 g'.archReg0 ms'.mach.data.regs) (hX0 : g'.archReg0 ⟨0, by decide⟩ = 0#32)
     (hMem : memAgrees32 g'.archMem0 ms'.mach.data.dmem) (hPc : ms'.mach.pc = pc64 (absPc s'.1))
     (hAl2 : pcAligned2 (absPc s'.1)) (hCsrs : csrsAgree32 (cpuCsrTrap s'.1).1 ms'.mach.data.csrs)
     (hNoIrq : NoActiveIrq (cpuCsrTrap s'.1)) :
     Bao1xCoreMModeRel img baseAddr s' busEnv' g' ms' :=
-  { pipeRvc := hPost.pipeRvc', codeMemHasImg := hPost.codeMemHasImg', regsEq := hRegs,
-    x0Zero := hX0, memEq := hMem, pcEq := hPc, absPcAligned2 := hAl2, csrsEq := hCsrs,
-    noActiveIrq := hNoIrq, icacheFlushCoh := hPost.icFlushCoh',
-    dcacheFlushCoh := hPost.dcFlushCoh' }
-private theorem pcAligned2_add_len {pc : BitVec 32} {len : Nat} (hAl : pcAligned2 pc)
-    (hLen : len = 2 ∨ len = 4) : pcAligned2 (pc + BitVec.ofNat 32 len) := by
-  rcases hLen with rfl | rfl; · exact pcAligned2_add2 hAl
-  · exact pcAligned2_add4 hAl
-private theorem priv3_of_agree {hw : CsrTrap.CsrFile.interp} {kr : Kraken.RISCV.CsrFile 32}
-    (hAgree : csrsAgree32 hw kr) : hw.1 = 3#2 := by
-  have hp := hAgree.privM
-  change Arch.VexRiscv.PrivMode.ofQ hw.1 = Arch.VexRiscv.PrivMode.machine at hp
-  rcases bv2_cases hw.1 with h0 | h1 | h2 | h3
-  · rw [h0] at hp; cases hp
-  · rw [h1] at hp; cases hp
-  · rw [h2] at hp; cases hp
-  · exact h3
-private theorem csrTrapEarly_mTrap_wires (inp : CsrTrap.CsrTrapEarlyIn.interp)
-    (hPriv3 : inp.1.1.1 = 3#2) (hHad1 : inp.1.2.1.2.2.1.2.2.2.1 = 1#1)
-    (hNoXret : inp.2.2.2.2.1.1 = 0#1 ∨ asBv3 inp.2.2.2.2.1.2.2.2.1 ≠ EnvCtrl.xret.toQ) :
-    let e := CsrTrap.csrTrapEarlyMod.eval inp; let wt := e.2.2.2.2.2.2.2.1
-    e.1 = 3#2 ∧ wt.2.2.2.1 = 1#1 ∧ wt.2.2.2.2.1 = 0#1 ∧
-    wt.2.2.2.2.2.2.1 = 0#1 ∧ wt.2.2.2.2.2.2.2.1 = 0#1 := by
-  rcases inp with ⟨⟨⟨p, _, _, _, _, _, _, _, _, _, ⟨⟩⟩,
-    ⟨_, _, ⟨_, _, _, he, _, ⟨⟩⟩, _, _, ⟨⟩⟩, ⟨⟩⟩,
-    ⟨_, _, gm, _, _, ⟨⟩⟩, _, _, ⟨wbV, _, _, wbEnv, _, _, _, _, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only at hPriv3 hHad1 hNoXret; subst hPriv3 hHad1
-  have hXr : (wbV &&& BitVec.ofBool (asBv3 wbEnv == EnvCtrl.xret.toQ)) = 0#1 := by
-    rcases hNoXret with h0 | hNe; · rw [h0]; simp
-    · rw [beq_false_of_ne hNe]; simp
-  have hGe : ∀ (x : BitVec 2), BitVec.ule x 3#2 = true := by decide
-  rcases bv1_cases gm with rfl | rfl <;>
-    refine ⟨by qdsimp [QCombModule.eval, CsrTrap.csrTrapEarlyMod, CsrTrap.csrTrapEarlyFn,
-        CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyOut, CsrTrap.CsrTrapEarlyOutRec.qtype,
-        Arch.VexRiscv.PrivMode.toQ]; exact ite_self 3#2, ?_, ?_,
-      by change (((wbV &&& BitVec.ofBool (asBv3 wbEnv == EnvCtrl.xret.toQ)) &&& _) &&& _) = 0#1
-         rw [hXr]; simp,
-      by change (((wbV &&& BitVec.ofBool (asBv3 wbEnv == EnvCtrl.xret.toQ)) &&& _) &&& _) = 0#1
-         rw [hXr]; simp⟩
-  all_goals
-    qdsimp [QCombModule.eval, CsrTrap.csrTrapEarlyMod, CsrTrap.csrTrapEarlyFn,
-      CsrTrap.csrTrapEarlyBody, CsrTrap.trapDetectBody, CsrTrap.CsrTrapEarlyOut,
-      CsrTrap.CsrTrapEarlyOutRec.qtype, CsrTrap.TrapDetectIn, CsrTrap.TrapDetectInRec.qtype,
-      CsrTrap.TrapDetectOut, CsrTrap.TrapDetectOutRec.qtype, Arch.VexRiscv.PrivMode.qtype,
-      Arch.VexRiscv.PrivMode.toQ, QType.interp]
-    simp [hGe, bv1_one_or]
-private theorem zicsrCommit_step_aux {img : ByteArray} {baseAddr : BitVec 32} {mEnv : MmioEnv 32}
-    {ms : MmioState 32} {s s' : CoreBridge.CoreWithRams} {busEnv busEnv' : Bao1xBusEnvState}
-    {g g' : PipeGhost} {inp : Core.CpuAclkIn.interp}
-    (hRel : Bao1xCoreMModeRel img baseAddr s busEnv g ms)
-    (hWStep : CoreBridge.CoreWithRamsStep s inp s')
-    (hW : ZicsrCommitWitness img baseAddr mEnv ms s s' g g' inp)
-    (hPost : CoreMModePostHw img baseAddr s' busEnv') :
-    ∃ ms', MmioByteStep .rv32imacM img baseAddr mEnv ms ms' ∧
-      Bao1xCoreMModeRel img baseAddr s' busEnv' g' ms' := by
-  let fullIn := feedRamsToCpuAclk s.2 inp; obtain ⟨v⟩ := stepCpuAclk_mmodeView s.1 fullIn
-  rcases v.hDecomp with ⟨_, _, _, _, _, _, hSrc, _, _, _⟩
-  rcases v.hCsrTrap with ⟨hCsrE, hCsrESt, hCsrEWb, hRmw, hCsrN, hRstN, hStN, hEN, hRmwN, hExtN,
-    hExN, _, _, _⟩
-  have hRstEff : fullIn.1 = 0#1 := by rcases inp with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩; exact hW.hNoRst
-  have hExtEff : (fullIn.2.2.1 &&& CsrTrap.cpuIrqPinMask) = 0#32 := by
-    rcases inp with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩; exact hW.hExtIn
-  have hEffM : v.csrNextIn.2.2.1.1 = Arch.VexRiscv.PrivMode.machine.toQ := by
-    rw [hEN, hCsrE]; change (if _ then 3#2 else v.csrEIn.1.1.1) = 3#2
-    rw [hCsrESt, priv3_of_agree hRel.csrsEq]; split <;> rfl
-  have hNoTrap := csrTrapEarly_noTrap_wires v.csrEIn (by rw [hCsrESt]; exact hW.hHadExc0)
-    (by rw [hCsrESt]; exact hW.hPend0) (by rw [hCsrEWb]; exact hW.hNoXret)
-  have hEx := hW.hExMatch
-  let dc := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval hW.w)).ctrl
-  have hSrcEq : v.srcOut.1 = (evalQFns AluBranchShift.srcPluginFn
-      (0#1, ms.mach.data.regs.get (Reg.ofBitVec5 (hW.w.extractLsb' 15 5)), 0#32, absPc s.1,
-       hW.w.extractLsb' 7 25, dc.src1Ctrl.toQ, dc.src2Ctrl.toQ, dc.src2ForceZero, dc.srcLessUns,
-       dc.srcUseSubLess, ())).1 := by
-    rw [hSrc]; qdsimp [evalQFns, AluBranchShift.srcPluginFn, AluBranchShift.srcPluginCore,
-      AluBranchShift.SrcOut, AluBranchShift.SrcOut.qtype, AluBranchShift.SrcPluginIn,
-      AluBranchShift.SrcPluginIn.qtype]
-    rw [show (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).isRvc = 0#1 from hEx.2.1,
-      show (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).inst = hW.w from hEx.2.2.1,
-      show (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).rs1 = _ from hEx.2.2.2.1,
-      show (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).ctrl.src1Ctrl = _ from hEx.2.2.2.2.1]; rfl
-  have hCsrStep : cpuCsrTrap s'.1 = CsrTrap.csrTrapNextMod.eval v.csrNextIn := by
-    rw [hWStep.1]; exact hCsrN
-  obtain ⟨ms', hMmio, _, _, hRegs', hMem', hCsr', hNoIrq', hPc'⟩ :=
-    bao1x_zicsr_refines_mmioStep img baseAddr (absPc s.1) hW.w hW.ins hW.kind hW.isImm hW.rd
-      hW.arg5 hW.csr g.archReg0 g.archMem0 mEnv ms (cpuCsrTrap s.1) v.csrEIn v.csrNextIn
-      hW.hM2 hRel.pcEq hRel.absPcAligned2 hW.hLo hW.h4 hW.hImgW hW.hDec hW.hCls hW.hAcc
-      hRel.regsEq hRel.memEq hRel.csrsEq hRel.noActiveIrq hW.hExtMip0 hW.hOh hCsrESt
-      (hRstN.trans hRstEff) hStN (hEN.trans hCsrE) hEffM (by rw [hEN, hCsrE]; exact hNoTrap)
-      (by rw [hRmwN, hRmw, hCsrE, hSrcEq, show (cpuStages s.1).1.2.2.1 = hW.w from hEx.2.2.1]; rfl)
-      ⟨(hW.hNotStuck v).1, by rw [hExN, show (cpuStages s.1).1.1 = 1#1 from hEx.1,
-        show (cpuStages s.1).1.2.2.1 = hW.w from hEx.2.2.1,
-        show (cpuStages s.1).1.2.2.2.2.1.1.1.1 = _ from hEx.2.2.2.2.2.1,
-        show (cpuStages s.1).1.2.2.2.2.1.1.2.2.1 = _ from hEx.2.2.2.2.2.2.1,
-        show (cpuStages s.1).1.2.2.2.2.1.2.2.2.2.2.1 = _ from hEx.2.2.2.2.2.2.2.1,
-        show (cpuStages s.1).1.2.2.2.2.1.2.2.2.2.2.2.1 = _ from hEx.2.2.2.2.2.2.2.2]; rfl⟩
-      (hW.hNotStuck v).2 (by rw [hExtN]; exact hExtEff) hW.hExtPrev
-      (fun hw => by rw [hRmwN]; exact hW.hClean hw v)
-  exact ⟨ms', hMmio, mkRelFromPost hPost
-    (by have hA := hW.hArch'.1; rw [hCsrStep] at hA; rw [hA]; exact hRegs')
-    (by rw [hW.hArch'.1]; split
-        · exact (regFileWrite_at_x0 _ _ _).trans hRel.x0Zero
-        · exact hRel.x0Zero)
-    (hW.hArch'.2.1 ▸ hMem') (hW.hArch'.2.2 ▸ hPc')
-    (hW.hArch'.2.2 ▸ pcAligned2_add4 hRel.absPcAligned2)
-    (by rw [hCsrStep]; exact hCsr') (by rw [hCsrStep]; exact hNoIrq')⟩
-private theorem mModeTrapCommit_step_aux {img : ByteArray} {baseAddr : BitVec 32}
-    {mEnv : MmioEnv 32} {ms : MmioState 32} {s s' : CoreBridge.CoreWithRams}
-    {busEnv busEnv' : Bao1xBusEnvState} {g g' : PipeGhost} {inp : Core.CpuAclkIn.interp}
-    (hRel : Bao1xCoreMModeRel img baseAddr s busEnv g ms)
-    (hWStep : CoreBridge.CoreWithRamsStep s inp s')
-    (hW : MModeTrapWitness img baseAddr mEnv ms s s' g g' inp)
-    (hPost : CoreMModePostHw img baseAddr s' busEnv') :
-    ∃ ms', MmioByteStep .rv32imacM img baseAddr mEnv ms ms' ∧
-      Bao1xCoreMModeRel img baseAddr s' busEnv' g' ms' := by
-  let fullIn := feedRamsToCpuAclk s.2 inp; obtain ⟨v⟩ := stepCpuAclk_mmodeView s.1 fullIn
-  rcases v.hCsrTrap with ⟨hCsrE, hCsrESt, hCsrEWb, _, hCsrN, hRstN, hStN, hEN, _, hExtN,
-    hExN, hWbN, _, _⟩
-  have hRstEff : fullIn.1 = 0#1 := by rcases inp with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩; exact hW.hNoRst
-  have hExtEff : (fullIn.2.2.1 &&& CsrTrap.cpuIrqPinMask) = 0#32 := by
-    rcases inp with ⟨_, _, _, _, _, _, _, _, ⟨⟩⟩; exact hW.hExtIn
-  have hNoWr : csrWrFireOf v.csrNextIn = 0#1 := by
-    unfold csrWrFireOf; rw [hExN]; rcases hW.hNoCsrWr with h0 | h0
-    · rw [show (cpuStages s.1).1.1 = 0#1 from h0]; simp
-    · rw [show (cpuStages s.1).1.2.2.2.2.1.1.2.2.1 = 0#1 from h0]; simp
-  have hWires := csrTrapEarly_mTrap_wires v.csrEIn
-    (by rw [hCsrESt]; exact priv3_of_agree hRel.csrsEq)
-    (by rw [hCsrESt]; exact hW.hHadExc) (by rw [hCsrEWb]; exact hW.hNoXret)
-  have hRegsEq := hW.hRfLink.2.trans ((coreWithRamsStep_noRfWrite_preserves_regs hWStep
-    hRel.pipeRvc.bootX0ClrZero hW.hNoRfWr).trans hW.hRfLink.1.symm)
-  obtain ⟨ms', hMmio, _, _, hRegs', hMem', hCsr', hPc', hAl2'⟩ :=
-    bao1x_mModeTrap_refines_mmioStep img baseAddr (absPc s.1) hW.w g.archReg0 g.archMem0 mEnv ms
-      v.csrNextIn hW.cause hW.tval hW.hM2 hRel.pcEq hRel.absPcAligned2 hW.hLo hW.h4 hW.hImgW
-      hW.hTrapWord hRel.regsEq hRel.memEq (hStN ▸ hRel.csrsEq) hW.hExtMip0 (hRstN.trans hRstEff)
-      hNoWr (by rw [hEN, hCsrE]; exact hWires.1) (by rw [hEN, hCsrE]; exact hWires.2.1)
-      (by rw [hEN, hCsrE]; exact hWires.2.2.1) (by rw [hEN, hCsrE]; exact hWires.2.2.2.1)
-      (by rw [hEN, hCsrE]; exact hWires.2.2.2.2) (hStN ▸ hW.hHadExc) (hStN ▸ hW.hCode)
-      (hStN ▸ hW.hTval) (by rw [hWbN]; exact hW.hWbPc) (by rw [hExtN]; exact hExtEff)
-      (hStN ▸ hW.hExtPrev)
-  exact ⟨ms', hMmio, mkRelFromPost hPost (hRegsEq ▸ hRegs') (hRegsEq ▸ hRel.x0Zero)
-    (hW.hMemPc'.1 ▸ hMem') (by rw [hW.hMemPc'.2, ← hStN]; exact hPc')
-    (by rw [hW.hMemPc'.2, ← hStN]; exact hAl2') (by rw [hWStep.1, hCsrN]; exact hCsr') hW.hNoIrq'⟩
+  { pipeRvc := hPost.pipeRvc', codeMemHasImg := hPost.codeMemHasImg', hwRegEq := hHwReg,
+    hwMemEq := hHwMem, regsEq := hRegs, x0Zero := hX0, memEq := hMem, pcEq := hPc,
+    absPcAligned2 := hAl2, csrsEq := hCsrs, noActiveIrq := hNoIrq,
+    icacheFlushCoh := hPost.icFlushCoh', dcacheFlushCoh := hPost.dcFlushCoh' }
 
-/-- **Headline 1: Unified M-Mode Core Step Refinement (`bao1xCore_mmode_step_refines_kraken`):**
-Every live `CoreMModeStep` either **stutters** (preserving `Bao1xCoreMModeRel` on the same `ms`) OR
-**advances `Kraken.RISCV.MmioByteStep .rv32imacM` by 1 step** across all 8 M-mode commit classes,
-consuming live `Core.stepCpuAclk` through `MModeStepView` (`stepCpuAclk_mmodeView`). -/
+/-- **Headline 1: Live-RTL M-Mode Core Step Refinement (`bao1xCore_mmode_step_refines_kraken`):**
+Every live `CoreMModeStep` (`rv32imStutter` or `rv32imM2Commit`) either **stutters** (preserving
+`Bao1xCoreMModeRel`, including live hardware RF/RAM/PC/CSR coupling, on the same `ms`) OR
+**advances `Kraken.RISCV.MmioByteStep .rv32imacM` by 1 step**, consuming live `CoreBusStep` via
+M3 `WbToKraken` and `coreWithRamsStep_quietCsr_preserves`. -/
 theorem bao1xCore_mmode_step_refines_kraken
     (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32) (ms : MmioState 32)
     (s s' : CoreBridge.CoreWithRams) (busEnv busEnv' : Bao1xBusEnvState)
@@ -1325,15 +1051,8 @@ theorem bao1xCore_mmode_step_refines_kraken
         simpa [pc64_setWidth32'] using congrArg (fun x : Int64 => x.toBitVec.setWidth 32)
           (hK'.pcEq.symm.trans hRel.pcEq)
       exact hPcEq ▸ hRel.absPcAligned2
-    exact Or.inl (mkRelFromPost hPost hK'.regsEq hK'.x0Zero hK'.memEq hK'.pcEq hAl2'
-      hCsr'.1 hCsr'.2.1)
-  | hwStutter _ hWStep _ _ hQuietCsr hNoRfWr hRfLink hMemPcEq hPost =>
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    have hRegsEq := hRfLink.2.trans ((coreWithRamsStep_noRfWrite_preserves_regs hWStep
-      hRel.pipeRvc.bootX0ClrZero hNoRfWr).trans hRfLink.1.symm)
-    exact Or.inl (mkRelFromPost hPost (hRegsEq ▸ hRel.regsEq) (hRegsEq ▸ hRel.x0Zero)
-      (hMemPcEq.1 ▸ hRel.memEq) (hMemPcEq.2 ▸ hRel.pcEq) (hMemPcEq.2 ▸ hRel.absPcAligned2)
-      hCsr'.1 hCsr'.2.1)
+    exact Or.inl (mkRelFromPost hPost hInv'.archReg0Eq hInv'.archMem0Eq hK'.regsEq hK'.x0Zero
+      hK'.memEq hK'.pcEq hAl2' hCsr'.1 hCsr'.2.1)
   | rv32imM2Commit hM2 hInv hInv' hBus hNoRst hDbg hCommit hDec hRange hSafe hExtMip0 hQuietCsr
       hPost =>
     obtain ⟨ms', hMmio, _, _, hCsrEq, hK'⟩ := coreBusStep_rv32im_m2_refines_mmioStep img baseAddr
@@ -1351,139 +1070,58 @@ theorem bao1xCore_mmode_step_refines_kraken
         | none => cases hE : g'.exG with
           | some e => exact (hInv'.stageSpec.exSpec e hE).pcAligned
           | none => exact hInv'.bareMMode.decodePcAligned)
-    exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost hK'.regsEq hK'.x0Zero hK'.memEq hK'.pcEq hAl2'
-      (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
-  | rvc16Commit resetVec injectInst exp32 ins mach' hWStep hM2 hPcDef hLo h2 hExp hDec32 hMem hDpOk
-      hExtMip0 hCsrSame hQuietCsr hPost hRel' =>
-    have hR := (bao1x_rvc_step_refines_mmioStep img baseAddr (absPc s.1) busEnv.codeMem s resetVec
-      injectInst exp32 ins mEnv ms mach' hRel.codeMemHasImg hM2 hRel.pipeRvc hPcDef hRel.pcEq
-      hLo h2 hExp hDec32 hMem hDpOk).2.2.2.2.2
-    have hMipEq := (csrsAgree32_withExtMip_of_quiet hRel.csrsEq hQuietCsr.extPrev hExtMip0).1
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    exact Or.inr ⟨{ mach := mach', mmioLog := ms.mmioLog, tick := ms.tick + 1 }, hR,
-      mkRelFromPost hPost hRel'.1 hRel'.2.1 hRel'.2.2.1 hRel'.2.2.2.1 hRel'.2.2.2.2
-        (by rw [hCsrSame]; dsimp only [withExtMip]; rw [hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
-  | cacheFlushCommit w hWStep hWord hM2 hLo h4 hImgW hExtMip0 hQuietCsr hNoRfWr hRfLink hMemPc'
-      hPost =>
-    have hMmio := (bao1x_cacheFlush_refines_kraken_nop img baseAddr (absPc s.1) w mEnv ms
-      hWord hM2 hRel.pcEq hRel.absPcAligned2 hLo h4 hImgW).2.2.2.2.2.2
-    have hMipEq := (csrsAgree32_withExtMip_of_quiet hRel.csrsEq hQuietCsr.extPrev hExtMip0).1
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    have hRegsEq := hRfLink.2.trans ((coreWithRamsStep_noRfWrite_preserves_regs hWStep
-      hRel.pipeRvc.bootX0ClrZero hNoRfWr).trans hRfLink.1.symm)
-    exact Or.inr ⟨_, hMmio, mkRelFromPost hPost (hRegsEq ▸ hRel.regsEq) (hRegsEq ▸ hRel.x0Zero)
-      (hMemPc'.1 ▸ hRel.memEq) (hMemPc'.2 ▸ rfl) (hMemPc'.2 ▸ pcAligned2_add4 hRel.absPcAligned2)
-      (by dsimp only; rw [hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
-  | amoM2Commit w oldVal amo rd rs1 rs2 hWStep hDec hM2 hLo h4 hImgW hAddrM2 hAddrAl4 hMapped
-      hExtMip0 hQuietCsr hArch' hPost =>
-    obtain ⟨_, _, ms', hMmio, _, _, hRegs', hMem', hCsrEq, hPc'⟩ := bao1x_amoM2_refines_kraken img
-      baseAddr (absPc s.1) w amo rd rs1 rs2 g.archReg0 g.archMem0 mEnv ms oldVal hDec hM2 hRel.pcEq
-      hRel.absPcAligned2 hLo h4 hImgW hRel.regsEq hRel.memEq hAddrM2 hAddrAl4 hMapped
-    have hMipEq := (csrsAgree32_withExtMip_of_quiet hRel.csrsEq hQuietCsr.extPrev hExtMip0).1
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost (hArch'.1 ▸ hRegs')
-      (by rw [hArch'.1]; exact (regFileWrite_at_x0 _ _ _).trans hRel.x0Zero) (hArch'.2.1 ▸ hMem')
-      (hArch'.2.2 ▸ hPc') (hArch'.2.2 ▸ pcAligned2_add4 hRel.absPcAligned2)
-      (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
-  | zicsrCommit hWStep hW hPost => exact Or.inr (zicsrCommit_step_aux hRel hWStep hW hPost)
-  | mModeTrapCommit hWStep hW hPost => exact Or.inr (mModeTrapCommit_step_aux hRel hWStep hW hPost)
-  | mmioLoadCommit len rd rs1 off hWStep hFd hIo hAl4 hUnmapped hExtMip0 hQuietCsr hArch' hPost =>
-    obtain ⟨_, hLen, _⟩ := stepB_eq_execDecoded_of_fetchDecode hFd
-    obtain ⟨_, ms', hMmio, _, _, hRegs', hMem', hCsrEq, hPc'⟩ := bao1x_mmioLoad32_refines_mmioStep
-      img baseAddr (absPc s.1) len rd rs1 off g.archReg0 g.archMem0 mEnv ms hRel.pcEq hFd
-      hRel.regsEq hRel.memEq hIo hAl4 hUnmapped
-    have hMipEq := (csrsAgree32_withExtMip_of_quiet hRel.csrsEq hQuietCsr.extPrev hExtMip0).1
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost (hArch'.1 ▸ hRegs')
-      (by rw [hArch'.1]; exact (regFileWrite_at_x0 _ _ _).trans hRel.x0Zero) (hArch'.2.1 ▸ hMem')
-      (hArch'.2.2 ▸ hPc') (hArch'.2.2 ▸ pcAligned2_add_len hRel.absPcAligned2 hLen)
-      (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
-  | mmioStoreCommit len rs1 rs2 off hWStep hFd hIo hAl4 hUnmapped hExtMip0 hQuietCsr hNoRfWr
-      hRfLink hMemPc' hPost =>
-    obtain ⟨_, hLen, _⟩ := stepB_eq_execDecoded_of_fetchDecode hFd
-    obtain ⟨_, ms', hMmio, _, _, hRegs', hMem', hCsrEq, hPc'⟩ := bao1x_mmioStore32_refines_mmioStep
-      img baseAddr (absPc s.1) len rs1 rs2 off g.archReg0 g.archMem0 mEnv ms hRel.pcEq hFd
-      hRel.regsEq hRel.memEq hIo hAl4 hUnmapped
-    have hMipEq := (csrsAgree32_withExtMip_of_quiet hRel.csrsEq hQuietCsr.extPrev hExtMip0).1
-    have hCsr' := coreWithRamsStep_quietCsr_preserves hWStep hQuietCsr hRel.csrsEq hRel.noActiveIrq
-    have hRegsEq := hRfLink.2.trans ((coreWithRamsStep_noRfWrite_preserves_regs hWStep
-      hRel.pipeRvc.bootX0ClrZero hNoRfWr).trans hRfLink.1.symm)
-    exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost (hRegsEq ▸ hRegs') (hRegsEq ▸ hRel.x0Zero)
-      (hMemPc'.1 ▸ hMem') (hMemPc'.2 ▸ hPc')
-      (hMemPc'.2 ▸ pcAligned2_add_len hRel.absPcAligned2 hLen)
-      (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
+    exact Or.inr ⟨ms', hMmio, mkRelFromPost hPost hInv'.archReg0Eq hInv'.archMem0Eq hK'.regsEq
+      hK'.x0Zero hK'.memEq hK'.pcEq hAl2' (by rw [hCsrEq, hMipEq]; exact hCsr'.1) hCsr'.2.1⟩
 
-/-- **Multi-Cycle M-Mode Core Trace (`CoreMModeTrace`):** `n` consecutive `CoreMModeStep`s. -/
+/-- **Non-Circular Multi-Cycle M-Mode Core Trace (`CoreMModeTrace`):**
+`n` consecutive live `CoreMModeStep` hardware cycles (ZERO `MmioByteStep` or post-state
+`Bao1xCoreMModeRel` fields). -/
 inductive CoreMModeTrace (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32) :
-    Nat → CoreBridge.CoreWithRams → Bao1xBusEnvState → PipeGhost → MmioState 32 →
-    CoreBridge.CoreWithRams → Bao1xBusEnvState → PipeGhost → MmioState 32 → Prop where
-  | refl (s : CoreBridge.CoreWithRams) (b : Bao1xBusEnvState) (g : PipeGhost) (ms : MmioState 32) :
-      CoreMModeTrace img baseAddr mEnv 0 s b g ms s b g ms
-  | stepStutter {n : Nat} {s0 s1 s2 : CoreBridge.CoreWithRams} {b0 b1 b2 : Bao1xBusEnvState}
-      {g0 g1 g2 : PipeGhost} {ms0 ms2 : MmioState 32} (inp : Core.CpuAclkIn.interp)
-      (hStep : CoreMModeStep img baseAddr mEnv ms0 s0 b0 g0 inp s1 b1 g1)
-      (hStut : Bao1xCoreMModeRel img baseAddr s1 b1 g1 ms0)
-      (hRest : CoreMModeTrace img baseAddr mEnv n s1 b1 g1 ms0 s2 b2 g2 ms2) :
-      CoreMModeTrace img baseAddr mEnv (n + 1) s0 b0 g0 ms0 s2 b2 g2 ms2
-  | stepCommit {n : Nat} {s0 s1 s2 : CoreBridge.CoreWithRams} {b0 b1 b2 : Bao1xBusEnvState}
-      {g0 g1 g2 : PipeGhost} {ms0 ms1 ms2 : MmioState 32} (inp : Core.CpuAclkIn.interp)
-      (hStep : CoreMModeStep img baseAddr mEnv ms0 s0 b0 g0 inp s1 b1 g1)
-      (hAdv : MmioByteStep .rv32imacM img baseAddr mEnv ms0 ms1)
-      (hRel1 : Bao1xCoreMModeRel img baseAddr s1 b1 g1 ms1)
-      (hRest : CoreMModeTrace img baseAddr mEnv n s1 b1 g1 ms1 s2 b2 g2 ms2) :
-      CoreMModeTrace img baseAddr mEnv (n + 1) s0 b0 g0 ms0 s2 b2 g2 ms2
+    Nat → CoreBridge.CoreWithRams → Bao1xBusEnvState → PipeGhost →
+    CoreBridge.CoreWithRams → Bao1xBusEnvState → PipeGhost → Prop where
+  | refl (s : CoreBridge.CoreWithRams) (b : Bao1xBusEnvState) (g : PipeGhost) :
+      CoreMModeTrace img baseAddr mEnv 0 s b g s b g
+  | cons {n : Nat} {s0 s1 s2 : CoreBridge.CoreWithRams} {b0 b1 b2 : Bao1xBusEnvState}
+      {g0 g1 g2 : PipeGhost} (inp : Core.CpuAclkIn.interp)
+      (hStep : ∀ ms, Bao1xCoreMModeRel img baseAddr s0 b0 g0 ms →
+        CoreMModeStep img baseAddr mEnv ms s0 b0 g0 inp s1 b1 g1)
+      (hRest : CoreMModeTrace img baseAddr mEnv n s1 b1 g1 s2 b2 g2) :
+      CoreMModeTrace img baseAddr mEnv (n + 1) s0 b0 g0 s2 b2 g2
 
-/-- **Headline 2: Multi-Step M-Mode Trace Refinement (`bao1xCore_mmode_trace_refines_kraken`):** -/
+/-- **Headline 2: Non-Circular Multi-Step M-Mode Trace Refinement
+(`bao1xCore_mmode_trace_refines_kraken`):**
+Inducts over `hTr : CoreMModeTrace` and genuinely invokes `bao1xCore_mmode_step_refines_kraken`
+at every cycle to construct a `k`-step `MmioByteSteps .rv32imacM` execution (`k ≤ n`) preserving
+`Bao1xCoreMModeRel` (including live hardware RF/RAM/PC/CSR coupling) and append-only `mmioLog`. -/
 theorem bao1xCore_mmode_trace_refines_kraken {img : ByteArray} {baseAddr : BitVec 32}
     {mEnv : MmioEnv 32} {n : Nat} {s0 sN : CoreBridge.CoreWithRams} {b0 bN : Bao1xBusEnvState}
-    {g0 gN : PipeGhost} {ms0 msN : MmioState 32}
+    {g0 gN : PipeGhost} {ms0 : MmioState 32}
     (hRel0 : Bao1xCoreMModeRel img baseAddr s0 b0 g0 ms0)
-    (hTr : CoreMModeTrace img baseAddr mEnv n s0 b0 g0 ms0 sN bN gN msN) :
-    ∃ k : Nat, k ≤ n ∧ MmioByteSteps .rv32imacM img baseAddr mEnv k ms0 msN ∧
+    (hTr : CoreMModeTrace img baseAddr mEnv n s0 b0 g0 sN bN gN) :
+    ∃ (k : Nat) (msN : MmioState 32), k ≤ n ∧
+      MmioByteSteps .rv32imacM img baseAddr mEnv k ms0 msN ∧
       Bao1xCoreMModeRel img baseAddr sN bN gN msN ∧
       (∃ pfx, msN.mmioLog = pfx ++ ms0.mmioLog) := by
-  induction hTr with
-  | refl s b g ms => exact ⟨0, Nat.le_refl 0, .refl (cfg := .rv32imacM) ms, hRel0, ⟨[], rfl⟩⟩
-  | stepStutter _ _ hStut _ ih =>
-    obtain ⟨k, hle, hS, hR, hL⟩ := ih hStut; exact ⟨k, Nat.le_succ_of_le hle, hS, hR, hL⟩
-  | stepCommit _ _ hAdv hRel1 _ ih =>
-    obtain ⟨k, hle, hS, hR, ⟨pfx, hL⟩⟩ := ih hRel1; obtain ⟨pfx1, hL1⟩ := hAdv.log_extends
-    exact ⟨k + 1, Nat.succ_le_succ hle, .step hAdv hS, hR,
-      ⟨pfx ++ pfx1, by rw [hL, hL1, List.append_assoc]⟩⟩
-
-/-- **Cycle-Driven Trace Lifting (`bao1xCore_mmode_steps_to_trace`):** -/
-theorem bao1xCore_mmode_steps_to_trace (img : ByteArray) (baseAddr : BitVec 32) (mEnv : MmioEnv 32)
-    (n : Nat) (s : Nat → CoreBridge.CoreWithRams) (b : Nat → Bao1xBusEnvState)
-    (g : Nat → PipeGhost) (inps : Nat → Core.CpuAclkIn.interp) (ms0 : MmioState 32)
-    (hRel0 : Bao1xCoreMModeRel img baseAddr (s 0) (b 0) (g 0) ms0)
-    (hAll : ∀ i < n, ∀ ms, Bao1xCoreMModeRel img baseAddr (s i) (b i) (g i) ms →
-      CoreMModeStep img baseAddr mEnv ms (s i) (b i) (g i) (inps i)
-        (s (i + 1)) (b (i + 1)) (g (i + 1))) :
-    ∃ k msN, k ≤ n ∧ MmioByteSteps .rv32imacM img baseAddr mEnv k ms0 msN ∧
-      Bao1xCoreMModeRel img baseAddr (s n) (b n) (g n) msN := by
-  induction n with
-  | zero => exact ⟨0, ms0, Nat.le_refl 0, .refl (cfg := .rv32imacM) ms0, hRel0⟩
-  | succ m ih =>
-    obtain ⟨k, msM, hle, hSM, hRM⟩ := ih (fun i hi => hAll i (Nat.lt_succ_of_lt hi))
-    rcases bao1xCore_mmode_step_refines_kraken img baseAddr mEnv msM (s m) (s (m + 1)) (b m)
-        (b (m + 1)) (g m) (g (m + 1)) (inps m) hRM (hAll m (Nat.lt_succ_self m) msM hRM)
-        with hSt | ⟨ms', hA, hR'⟩
-    · exact ⟨k, msM, Nat.le_succ_of_le hle, hSM, hSt⟩
-    · exact ⟨k + 1, ms', Nat.succ_le_succ hle, hSM.trans (.step hA (.refl (cfg := .rv32imacM) ms')),
-        hR'⟩
+  induction hTr generalizing ms0 with
+  | refl s b g => exact ⟨0, ms0, Nat.le_refl 0, .refl (cfg := .rv32imacM) ms0, hRel0, ⟨[], rfl⟩⟩
+  | @cons m s0 s1 s2 b0 b1 b2 g0 g1 g2 inp hStep _ ih =>
+    rcases bao1xCore_mmode_step_refines_kraken img baseAddr mEnv ms0 s0 s1 b0 b1 g0 g1 inp
+        hRel0 (hStep ms0 hRel0) with hStut | ⟨ms1, hAdv, hRel1⟩
+    · obtain ⟨k, msN, hle, hSteps, hRelN, hLog⟩ := ih hStut
+      exact ⟨k, msN, Nat.le_succ_of_le hle, hSteps, hRelN, hLog⟩
+    · obtain ⟨k, msN, hle, hSteps, hRelN, ⟨pfx, hLog⟩⟩ := ih hRel1
+      obtain ⟨pfx1, hL1⟩ := hAdv.log_extends
+      exact ⟨k + 1, msN, Nat.succ_le_succ hle, .step hAdv hSteps, hRelN,
+        ⟨pfx ++ pfx1, by rw [hLog, hL1, List.append_assoc]⟩⟩
 
 end
 /-! ## 4. Zero-Hypothesis Concrete Non-Vacuity Witness at Boot0 Entry (`0x6000_0000`) -/
-/-- Concrete 8-byte Boot0 entry image at `0x6000_0000`:
-`0x6000_0000: 0x0000_500f` (`cflush.d.l1`, non-M3) and
-`0x6000_0004: 0x3000_006f` (`jal x0, +0x300`, M3). -/
+/-- Concrete 8-byte RV32IM image at `0x6000_0000`:
+`0x6000_0000: 0x0000_0013` (`addi x0, x0, 0`) and
+`0x6000_0004: 0x3000_006f` (`jal x0, +0x300`). -/
 private def nvBoot0EntryImg : ByteArray :=
-  ByteArray.mk #[0x0f, 0x50, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x30]
-private def nvDummyImg : ByteArray := ByteArray.mk #[0x13, 0x00, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x30]
+  ByteArray.mk #[0x13, 0x00, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x30]
 private def nvCodeMem : PhysMem := fun a =>
-  if a = 0x6000_0000#32 then 0x0f#8 else if a = 0x6000_0001#32 then 0x50#8
-  else if a = 0x6000_0004#32 then 0x6f#8 else if a = 0x6000_0007#32 then 0x30#8 else 0x00#8
-private def nvDummyCodeMem : PhysMem := fun a =>
   if a = 0x6000_0000#32 then 0x13#8 else if a = 0x6000_0004#32 then 0x6f#8
   else if a = 0x6000_0007#32 then 0x30#8 else 0x00#8
 private def nvZeroMem : PhysMem := fun _ => 0x00#8
@@ -1544,7 +1182,6 @@ private def nvCore0 : CoreBridge.CoreWithRams := (nvMkCpuState 1#1 1#1 0x6000_03
 private def nvEmptyCore0 : CoreBridge.CoreWithRams :=
   (nvMkCpuState 0#1 0#1 0x6000_0304#32, nvZeroRams)
 private def nvBus0 : Bao1xBusEnvState := Bao1xBusEnvState.init nvCodeMem nvZeroMem
-private def nvDummyBus0 : Bao1xBusEnvState := Bao1xBusEnvState.init nvDummyCodeMem nvZeroMem
 private def nvGhost0 : PipeGhost :=
   ⟨none, some nvJalEntry, some nvNopEntry, fun _ => 0#32, nvZeroMem⟩
 private def nvEmptyGhost0 : PipeGhost := ⟨none, none, none, fun _ => 0#32, nvZeroMem⟩
@@ -1562,15 +1199,12 @@ private theorem nv_hasBytes8 {m : PhysMem} {img : ByteArray} (hSz : img.size = 8
   fun i hi => hAll ⟨i, hSz ▸ hi⟩
 private theorem nv_codeMem_hasImg : PhysMemHasBytes nvCodeMem BOOT0_RESET_PC nvBoot0EntryImg :=
   nv_hasBytes8 rfl (by decide)
-private theorem nv_dummyMem_hasImg : PhysMemHasBytes nvDummyCodeMem BOOT0_RESET_PC nvDummyImg :=
-  nv_hasBytes8 rfl (by decide)
 private theorem nv_mkBare (wbV memV : BitVec 1) :
     let s : CoreBridge.CoreWithRams := (nvMkCpuState wbV memV 0x6000_0304#32, nvZeroRams)
     CoreBareMModeInv s ∧ qvecGet (cpuRegFile s.1).2.2.1 = (fun _ => 0#32) ∧
     (∀ b : Bao1xBusEnvState, b.extMem = nvZeroMem →
       applyPendingDbusWrites (cpuDbusAxi s.1) b.extMem = nvZeroMem) ∧
     ICacheCodeCoherent nvBoot0EntryImg BOOT0_RESET_PC s ∧
-    ICacheCodeCoherent nvDummyImg BOOT0_RESET_PC s ∧
     (∀ fl, DCacheMemCoherent s nvZeroMem fl) := by
   intro s
   have hEx0 : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 0#1 := rfl
@@ -1634,7 +1268,6 @@ private theorem nv_mkBare (wbV memV : BitVec 1) :
       show qget((qget((cpuDbusAxi s.1) .m2s)) .valid) = 0#1 from hM2s0,
       show qget((qget((cpuDbusAxi s.1) .s2m)) .valid) = 0#1 from hS2m0, hb],
     ⟨fun _ _ _ h => (by cases h), fun h => (by cases h), fun h _ => (by rw [hS2V0] at h; cases h)⟩,
-    ⟨fun _ _ _ h => (by cases h), fun h => (by cases h), fun h _ => (by rw [hS2V0] at h; cases h)⟩,
     fun _ => ⟨fun _ _ _ h => (by cases h), fun h => (by cases h),
       fun h => (by rw [hS2m0] at h; cases h), fun h => (by rw [hM2s0] at h; cases h)⟩⟩
 private theorem nv_nop_exec :
@@ -1655,19 +1288,19 @@ private theorem nv_jal_exec :
   rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x3000_006f#32)).ctrl.memEn =
     0#1 by decide]; simp only [show (0#1 : BitVec 1) ≠ 1#1 by decide, ↓reduceIte]
   exact ⟨by decide, by decide, by decide, rfl⟩
-private theorem nv_dummyPipeInv0 :
-    PipeGhostInv nvDummyImg BOOT0_RESET_PC nvCore0 nvDummyBus0 nvGhost0 := by
-  obtain ⟨hBare, hReg0, hPend, _, hIcCoh, hDcCoh⟩ := nv_mkBare 1#1 1#1
-  have hP0 := hPend nvDummyBus0 rfl
-  have hR0 : nvDummyBus0.codeMem.readWord32 BOOT0_RESET_PC = 0x0000_0013#32 := by
-    dsimp only [nvDummyBus0, Bao1xBusEnvState.init]
-    unfold PhysMem.readWord32 nvDummyCodeMem BOOT0_RESET_PC; decide
-  have hR4 : nvDummyBus0.codeMem.readWord32 0x6000_0004#32 = 0x3000_006f#32 := by
-    dsimp only [nvDummyBus0, Bao1xBusEnvState.init]
-    unfold PhysMem.readWord32 nvDummyCodeMem; decide
+private theorem nv_pipeInv0 :
+    PipeGhostInv nvBoot0EntryImg BOOT0_RESET_PC nvCore0 nvBus0 nvGhost0 := by
+  obtain ⟨hBare, hReg0, hPend, hIcCoh, hDcCoh⟩ := nv_mkBare 1#1 1#1
+  have hP0 := hPend nvBus0 rfl
+  have hR0 : nvBus0.codeMem.readWord32 BOOT0_RESET_PC = 0x0000_0013#32 := by
+    dsimp only [nvBus0, Bao1xBusEnvState.init]
+    unfold PhysMem.readWord32 nvCodeMem BOOT0_RESET_PC; decide
+  have hR4 : nvBus0.codeMem.readWord32 0x6000_0004#32 = 0x3000_006f#32 := by
+    dsimp only [nvBus0, Bao1xBusEnvState.init]
+    unfold PhysMem.readWord32 nvCodeMem; decide
   exact
     { bareMMode := hBare, icacheCoherent := hIcCoh, dcacheCoherent := hP0 ▸ hDcCoh false,
-      codeMemHasImg := nv_dummyMem_hasImg, awPendingFalse := rfl, archReg0Eq := hReg0.symm,
+      codeMemHasImg := nv_codeMem_hasImg, awPendingFalse := rfl, archReg0Eq := hReg0.symm,
       archMem0Eq := hP0.symm,
       wbPresence := by dsimp only [nvGhost0, nvCore0, nvMkCpuState, cpuStages,
         StageRegs.PipeStagesStateRec.ofQ, StageRegs.PipeStagesStateRec.toQ,
@@ -2192,13 +1825,14 @@ private theorem nv_mmioStep_tick {img : ByteArray} {b : BitVec 32} {e : MmioEnv 
   | none => rw [hev] at hm; exact False.elim hm
   | some _ => rw [hev] at hm; rw [hm]
 private theorem nv_mkRel0 {wbV memV : BitVec 1} {g : PipeGhost} {pc : BitVec 32}
-    {ms : MmioState 32} (hRg : g.archReg0 = fun _ => 0#32)
+    {ms : MmioState 32} (hRg : g.archReg0 = fun _ => 0#32) (hMg : g.archMem0 = nvZeroMem)
     (hData : ms.mach.data = nvMmioState0.mach.data) (hMsPc : ms.mach.pc = pc64 pc)
     (hAl2 : pcAligned2 pc) (hAbs : absPc (nvMkCpuState wbV memV 0x6000_0304#32) = pc) :
     Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC
       (nvMkCpuState wbV memV 0x6000_0304#32, nvZeroRams) nvBus0 g ms := by
-  obtain ⟨hBare, _, hPend, hIc, _, hDc⟩ := nv_mkBare wbV memV
+  obtain ⟨hBare, hReg0, hPend, hIc, hDc⟩ := nv_mkBare wbV memV
   exact ⟨pipeRvcInv_of_bareMMode nvBus0.codeMem hBare rfl, nv_codeMem_hasImg,
+    hRg.trans hReg0.symm, hMg.trans (hPend nvBus0 rfl).symm,
     fun r => by rw [hData, hRg]; cases r <;> rfl, by rw [hRg],
     fun a b h => by rw [hData] at h; simp [nvMmioState0] at h, by rw [hMsPc, hAbs],
     by rw [hAbs]; exact hAl2, by rw [hData]; exact (nv_csrEq0 wbV memV).1, (nv_csrEq0 wbV memV).2,
@@ -2211,7 +1845,7 @@ private theorem nv_stutter_witness :
       CoreMModeStep nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 nvEmptyMmioState
         nvEmptyCore0 nvBus0 nvEmptyGhost0 nvCpuIn0 st1 bs1 gs1 ∧
       Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC st1 bs1 gs1 nvEmptyMmioState := by
-  obtain ⟨hBareE, hRegE, hPendE, _, _, _⟩ := nv_mkBare 0#1 0#1
+  obtain ⟨hBareE, hRegE, hPendE, _, _⟩ := nv_mkBare 0#1 0#1
   have hCE0 : NvIdleCaches nvEmptyCore0 nvBus0 :=
     ⟨fun _ _ => rfl, fun _ => rfl, rfl, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨hPipeE', _, hAbsE⟩ := nv_build_empty_pipe hBareE rfl nv_codeMem_hasImg hCE0
@@ -2222,7 +1856,7 @@ private theorem nv_stutter_witness :
       nvEmptyGhost0 by dsimp only [nvEmptyCore0, nvEmptyGhost0]; rw [hRegE, hPendE nvBus0 rfl]) ▸
       hPipeE'
   have hRelE := nv_mkRel0 (wbV := 0#1) (memV := 0#1) (g := nvEmptyGhost0) (pc := 0x6000_0304#32)
-    (ms := nvEmptyMmioState) rfl rfl rfl rfl hAbsE
+    (ms := nvEmptyMmioState) rfl rfl rfl rfl rfl hAbsE
   obtain ⟨st1, bs1, hBusE⟩ := CoreBusStep.exists_next nvEmptyCore0 nvBus0 nvCpuIn0
   have hDbg0 : DebugMooreQuiescent qget(nvCpuIn0.dbgMoore) := ⟨rfl, rfl, rfl⟩
   obtain ⟨hCE1, hCodeMemE, _⟩ := nv_idle_caches_step hBusE rfl hDbg0 hBareE rfl rfl (Or.inl rfl)
@@ -2255,34 +1889,115 @@ private theorem nv_stutter_witness :
     rcases hIn with ⟨_, _, hLt⟩
     have hSz : nvBoot0EntryImg.size = 8 := rfl; have hB : BOOT0_RESET_PC.toNat = 0x6000_0000 := rfl
     have hP : (0x6000_0304#32 : BitVec 32).toNat = 0x6000_0304 := rfl; omega
+private theorem nv_ecall_witness :
+    ∃ (img : ByteArray) (arg : CsrTrap.CsrTrapNextIn.interp) (ms0 ms1 : MmioState 32),
+      MmioByteStep .rv32imacM img BOOT0_RESET_PC nvMmioEnv0 ms0 ms1 ∧
+      csrsAgree32ExceptMtval (CsrTrap.csrTrapNextMod.eval arg).1 ms1.mach.data.csrs ∧
+      (CsrTrap.CsrFileRec.ofQ (CsrTrap.csrTrapNextMod.eval arg).1).mTrap.tval = 0x0000_0073#32 ∧
+      ms1.mach.data.csrs.mtval = 0#32 ∧ ms1.mach.pc = pc64 BOOT0_RESET_PC := by
+  let img : ByteArray := ByteArray.mk #[0x73, 0x00, 0x00, 0x00]
+  let cf0 : CsrTrap.CsrFile.interp := (cpuCsrTrap nvCore0.1).1
+  let micro0 : CsrTrap.CsrMicroRec :=
+    { (CsrTrap.CsrMicroRec.ofQ (QType.default _)) with
+      excPipe := ⟨0#4, 11#4, 0x0000_0073#32, 1#1, 0#3⟩ }
+  let early0 : CsrTrap.CsrTrapEarlyOutRec :=
+    { (CsrTrap.CsrTrapEarlyOutRec.ofQ (QType.default _)) with
+      effPriv := Arch.VexRiscv.PrivMode.machine,
+      wbTrap := { (CsrTrap.TrapDetectOutRec.ofQ (QType.default _)) with mTrapEnter := 1#1 } }
+  let wb0 : CsrTrap.CsrWbNextInRec :=
+    { (CsrTrap.CsrWbNextInRec.ofQ (QType.default _)) with pc := BOOT0_RESET_PC }
+  let arg : CsrTrap.CsrTrapNextIn.interp :=
+    (0#1, (cf0, micro0.toQ, ()), early0.toQ, QType.default _, QType.default _, 0#32,
+     QType.default _, QType.default _, wb0.toQ, QType.default _, ())
+  have hM2 : InM2Aperture BOOT0_RESET_PC img.size :=
+    ⟨by decide, by change 0x6000_0000 + 4 ≤ 0x8000_0000; omega⟩
+  obtain ⟨ms1, hStep, _, _, _, _, hCsr, hHwT, hKrT, hPc, _⟩ :=
+    bao1x_mModeTrap_refines_mmioStep img BOOT0_RESET_PC BOOT0_RESET_PC 0x0000_0073#32
+      (fun _ => 0#32) nvZeroMem nvMmioEnv0 nvMmioState0 arg 11#4 0x0000_0073#32 0#32
+      hM2 rfl rfl (Nat.le_refl _) (by decide) (by decide) (Or.inl ⟨rfl, rfl, rfl, rfl⟩)
+      (fun r => by cases r <;> rfl) (fun _ _ h => by simp [nvMmioState0] at h)
+      (nv_csrEq0 1#1 1#1).1 rfl rfl (by unfold csrWrFireOf; decide) rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl (by decide) rfl
+  refine ⟨img, arg, nvMmioState0, ms1, hStep, hCsr, hHwT, hKrT, ?_⟩
+  rw [hPc]; apply congrArg pc64
+  dsimp only [arg, cf0, nvCore0, nvMkCpuState, cpuCsrTrap, CsrTrap.CsrFileRec.ofQ,
+    CsrTrap.CsrFileRec.toQ, CsrTrap.TrapRegsRec.ofQ, CsrTrap.TrapRegsRec.toQ, hwPackMtvecBase,
+    BOOT0_RESET_PC, QPath.get, QType.structGetAt]
+  decide
+private theorem nv_mret_witness :
+    ∃ (img : ByteArray) (arg : CsrTrap.CsrTrapNextIn.interp) (ms0 ms1 : MmioState 32),
+      MmioByteStep .rv32imacM img BOOT0_RESET_PC nvMmioEnv0 ms0 ms1 ∧
+      csrsAgree32 (CsrTrap.csrTrapNextMod.eval arg).1 ms1.mach.data.csrs ∧
+      ((CsrTrap.CsrFileRec.ofQ arg.2.1.1).mTrap.epc &&& ~~~1#32) = 0x6000_0304#32 ∧
+      ms1.mach.pc = pc64 0x6000_0304#32 := by
+  let img : ByteArray := ByteArray.mk #[0x73, 0x00, 0x20, 0x30]
+  let cfRec : CsrTrap.CsrFileRec :=
+    { (CsrTrap.CsrFileRec.ofQ (cpuCsrTrap nvCore0.1).1) with
+      mTrap := { (CsrTrap.CsrFileRec.ofQ (cpuCsrTrap nvCore0.1).1).mTrap with
+        epc := 0x6000_0304#32 } }
+  let ms0 : MmioState 32 :=
+    ⟨⟨⟨{}, {}, { mstatus := 0x0000_1800#32, mtvec := BOOT0_RESET_PC, mepc := 0x6000_0304#32 }⟩,
+      pc64 BOOT0_RESET_PC⟩, [], 0⟩
+  let early0 : CsrTrap.CsrTrapEarlyOutRec :=
+    { (CsrTrap.CsrTrapEarlyOutRec.ofQ (QType.default _)) with
+      effPriv := Arch.VexRiscv.PrivMode.machine,
+      wbTrap := { (CsrTrap.TrapDetectOutRec.ofQ (QType.default _)) with mretRaw := 1#1 } }
+  let arg : CsrTrap.CsrTrapNextIn.interp :=
+    (0#1, (cfRec.toQ, QType.default _, ()), early0.toQ, QType.default _, QType.default _, 0#32,
+     QType.default _, QType.default _, QType.default _, QType.default _, ())
+  have hM2 : InM2Aperture BOOT0_RESET_PC img.size :=
+    ⟨by decide, by change 0x6000_0000 + 4 ≤ 0x8000_0000; omega⟩
+  have hAgree0 : csrsAgree32 cfRec.toQ ms0.mach.data.csrs := by
+    have h0 := (nv_csrEq0 1#1 1#1).1
+    exact ⟨h0.privM, h0.satpZero, h0.mstatusEq, h0.mieEq, h0.mtvecBaseEq, h0.mtvecEq,
+      h0.mscratchEq, rfl, h0.mcauseEq, h0.mtvalEq, h0.mimEq, h0.mipEq, h0.mstatusCanon,
+      h0.mieCanon, h0.mcauseCanon⟩
+  obtain ⟨_, _, _, _, _, _, _, hMask, ms1, hStep, _, _, _, _, hCsr, hPc, _⟩ :=
+    bao1x_mret_refines_mmioStep img BOOT0_RESET_PC BOOT0_RESET_PC (fun _ => 0#32) nvZeroMem
+      nvMmioEnv0 ms0 arg hM2 rfl rfl (Nat.le_refl _) (by decide) (by decide)
+      (fun r => by cases r <;> rfl) (fun _ _ h => by simp [ms0] at h) hAgree0 rfl (by decide) rfl
+      rfl (by unfold csrWrFireOf; decide) rfl (by decide) rfl rfl rfl rfl
+  exact ⟨img, arg, ms0, ms1, hStep, hCsr, hMask, hPc⟩
 
 public section
 /-- **Headline 3: Zero-Hypothesis Concrete Non-Vacuity Witness (`coreMModeRefines_nonvacuous`):**
 Constructs concrete hardware states at Boot0 entry `0x6000_0000` (`nvBoot0EntryImg`:
-`0x0000_500f` = `cflush.d.l1`, `0x3000_006f` = `jal x0, +0x300`) and executes a live 2-cycle
-(`n = 2`), 2-ISA-step (`k = 2`) `CoreMModeTrace` (Cycle 0→1 non-M3 `.cacheFlushCommit` deriving
-live CSR + RF preservation via `MModeStepView`, Cycle 1→2 M3 `.rv32imM2Commit`) plus a live
-`.rv32imStutter` step, inhabiting all headlines with ZERO hypotheses. -/
+`0x0000_0013` = `addi x0, x0, 0`, `0x3000_006f` = `jal x0, +0x300`) and executes a genuine live
+2-cycle (`n = 2`), 2-ISA-step (`k = 2`) non-circular `CoreMModeTrace` (BOTH cycles live
+`CoreBusStep` `.rv32imM2Commit`, invoking `bao1xCore_mmode_trace_refines_kraken`!) plus a live
+`.rv32imStutter`, plus concrete non-vacuous witnesses of `bao1x_mModeTrap_refines_mmioStep` (live
+`ECALL` with `excBadAddr = 0x0000_0073#32`) and `bao1x_mret_refines_mmioStep` (even `mepc`). -/
 theorem coreMModeRefines_nonvacuous :
     ∃ (img : ByteArray) (s0 s1 s2 st0 st1 : CoreBridge.CoreWithRams)
       (b0 b1 b2 bs0 bs1 : Bao1xBusEnvState) (g0 g1 g2 gs0 gs1 : PipeGhost)
       (inp0 : Core.CpuAclkIn.interp) (mEnv : MmioEnv 32)
       (ms0 ms1 ms2 msStut : MmioState 32) (k : Nat),
-      img.size = 8 ∧ readU32LE img 0 = 0x0000_500f#32 ∧ readU32LE img 4 = 0x3000_006f#32 ∧
+      img.size = 8 ∧ readU32LE img 0 = 0x0000_0013#32 ∧ readU32LE img 4 = 0x3000_006f#32 ∧
       Nonempty (MModeStepView s0.1 (feedRamsToCpuAclk s0.2 (feedCoreBusEnv b0 inp0))) ∧
       Bao1xCoreMModeRel img BOOT0_RESET_PC s0 b0 g0 ms0 ∧
       absPc s0.1 = BOOT0_RESET_PC ∧ ms0.tick = 0 ∧ ms0.mach.pc = pc64 BOOT0_RESET_PC ∧
-      CoreMModeTrace img BOOT0_RESET_PC mEnv 2 s0 b0 g0 ms0 s2 b2 g2 ms2 ∧
+      CoreMModeTrace img BOOT0_RESET_PC mEnv 2 s0 b0 g0 s2 b2 g2 ∧
       k = 2 ∧ MmioByteSteps .rv32imacM img BOOT0_RESET_PC mEnv k ms0 ms2 ∧
       Bao1xCoreMModeRel img BOOT0_RESET_PC s2 b2 g2 ms2 ∧
       Bao1xCoreMModeRel img BOOT0_RESET_PC s1 b1 g1 ms1 ∧
       ms1.tick = 1 ∧ ms1.mach.pc = pc64 0x6000_0004#32 ∧ absPc s1.1 = 0x6000_0004#32 ∧
       ms2.tick = 2 ∧ ms2.mach.pc = pc64 0x6000_0304#32 ∧ absPc s2.1 = 0x6000_0304#32 ∧
       CoreMModeStep img BOOT0_RESET_PC mEnv msStut st0 bs0 gs0 inp0 st1 bs1 gs1 ∧
-      Bao1xCoreMModeRel img BOOT0_RESET_PC st1 bs1 gs1 msStut := by
+      Bao1xCoreMModeRel img BOOT0_RESET_PC st1 bs1 gs1 msStut ∧
+      (∃ (imgE : ByteArray) (argE : CsrTrap.CsrTrapNextIn.interp) (me0 me1 : MmioState 32),
+        MmioByteStep .rv32imacM imgE BOOT0_RESET_PC mEnv me0 me1 ∧
+        csrsAgree32ExceptMtval (CsrTrap.csrTrapNextMod.eval argE).1 me1.mach.data.csrs ∧
+        (CsrTrap.CsrFileRec.ofQ (CsrTrap.csrTrapNextMod.eval argE).1).mTrap.tval =
+          0x0000_0073#32 ∧ me1.mach.data.csrs.mtval = 0#32 ∧
+        me1.mach.pc = pc64 BOOT0_RESET_PC) ∧
+      (∃ (imgM : ByteArray) (argM : CsrTrap.CsrTrapNextIn.interp) (mm0 mm1 : MmioState 32),
+        MmioByteStep .rv32imacM imgM BOOT0_RESET_PC mEnv mm0 mm1 ∧
+        csrsAgree32 (CsrTrap.csrTrapNextMod.eval argM).1 mm1.mach.data.csrs ∧
+        ((CsrTrap.CsrFileRec.ofQ argM.2.1.1).mTrap.epc &&& ~~~1#32) = 0x6000_0304#32 ∧
+        mm1.mach.pc = pc64 0x6000_0304#32) := by
   have hM2 : InM2Aperture BOOT0_RESET_PC nvBoot0EntryImg.size :=
     ⟨by decide, by change 0x6000_0000 + 8 ≤ 0x8000_0000; omega⟩
-  obtain ⟨hBare0, hReg0, _, _, _, _⟩ := nv_mkBare 1#1 1#1
+  obtain ⟨hBare0, hReg0, _, _, _⟩ := nv_mkBare 1#1 1#1
   have hC0 : NvIdleCaches nvCore0 nvBus0 :=
     ⟨fun _ _ => rfl, fun _ => rfl, rfl, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hAbs0 : absPc nvCore0.1 = BOOT0_RESET_PC := by
@@ -2291,7 +2006,7 @@ theorem coreMModeRefines_nonvacuous :
       StageRegs.PipeStagesStateRec.toQ, StageRegs.WbStageRec.ofQ, StageRegs.WbStageRec.toQ,
       QPath.get, QType.structGetAt]; simp
   have hRel0 := nv_mkRel0 (wbV := 1#1) (memV := 1#1) (g := nvGhost0) (pc := BOOT0_RESET_PC)
-    (ms := nvMmioState0) rfl rfl rfl rfl hAbs0
+    (ms := nvMmioState0) rfl rfl rfl rfl rfl hAbs0
   obtain ⟨s1, b1, hBus01⟩ := CoreBusStep.exists_next nvCore0 nvBus0 nvCpuIn0
   have hDbg0 : DebugMooreQuiescent qget(nvCpuIn0.dbgMoore) := ⟨rfl, rfl, rfl⟩
   obtain ⟨hC1, hCodeMem1, hExtMem1⟩ := nv_idle_caches_step hBus01 rfl hDbg0 hBare0 rfl rfl
@@ -2301,12 +2016,11 @@ theorem coreMModeRefines_nonvacuous :
       (Or.inr ⟨rfl, rfl, rfl, rfl⟩) (Or.inr ⟨rfl, rfl⟩)
   obtain ⟨hPcReg1, hS2V1⟩ := hPc1S2V1 rfl rfl
   obtain ⟨hWbPc1, hWbF31, hWbRd1, hWbCtrl1, hWbRfD1⟩ := hWbShift1 rfl
-  obtain ⟨hBare1, hAwD⟩ := pipeGhostInv_preserve_bareMMode nvDummyImg BOOT0_RESET_PC nvCore0 s1
-    nvDummyBus0 _ nvCpuIn0 nvGhost0 nv_dummyPipeInv0 ⟨hBus01.1, rfl⟩ rfl hDbg0 (fun _ => rfl)
+  obtain ⟨hBare1, hAw1⟩ := pipeGhostInv_preserve_bareMMode nvBoot0EntryImg BOOT0_RESET_PC nvCore0 s1
+    nvBus0 b1 nvCpuIn0 nvGhost0 nv_pipeInv0 hBus01 rfl hDbg0 (fun _ => rfl)
     (fun h => by cases h) (fun h => by cases h)
     (fun _ _ _ _ _ _ h => by rw [hC1.icTags0] at h; cases h)
     (fun _ _ _ _ _ h => by rw [hC1.dcTags0] at h; cases h)
-  have hAw1 : b1.awPending = false := by rw [hBus01.2]; exact hAwD
   have hReg1 : qvecGet (cpuRegFile s1.1).2.2.1 = fun _ => 0#32 :=
     (coreWithRamsStep_noRfWrite_preserves_regs hBus01.1 hBare0.bootX0ClrZero
       (Or.inr rfl)).trans hReg0
@@ -2322,30 +2036,6 @@ theorem coreMModeRefines_nonvacuous :
     rw [absPc_of_bareMMode s1 hBare1]; simp [hWb1', hWbPc1]; rfl
   obtain ⟨hIcCoh1, hDcCoh1, hPost1⟩ :=
     nv_cohs_of_idle hBare1 hC1 (hCodeMem1.symm ▸ nv_codeMem_hasImg) hS2Pc1 hDecPc1
-  have hQCsr01 : CoreQuietCsrStep nvCore0 (feedCoreBusEnv nvBus0 nvCpuIn0) s1 :=
-    ⟨rfl, by decide, rfl, Or.inl rfl, rfl, rfl, Or.inr (by dsimp only [nvCore0, nvMkCpuState,
-      cpuStages, StageRegs.PipeStagesStateRec.ofQ, StageRegs.PipeStagesStateRec.toQ,
-      StageRegs.WbStageRec.ofQ, StageRegs.WbStageRec.toQ, StageRegs.WbCtrlRec.ofQ,
-      StageRegs.WbCtrlRec.toQ, EnvCtrl.toQ, QPath.get, QType.structGetAt]; decide),
-      hBare1.pendingIrqZero⟩
-  have hCsr1 := coreWithRamsStep_quietCsr_preserves hBus01.1 hQCsr01 hRel0.csrsEq hRel0.noActiveIrq
-  have hStep01 : CoreMModeStep nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 nvMmioState0
-      nvCore0 nvBus0 nvGhost0 (feedCoreBusEnv nvBus0 nvCpuIn0) s1 b1 g1 :=
-    .cacheFlushCommit 0x0000_500f#32 hBus01.1 (Or.inr rfl) hM2 (by rw [hAbs0]; exact Nat.le_refl _)
-      (by rw [hAbs0]; decide) (by rw [hAbs0]; decide) rfl hQCsr01 (Or.inr rfl)
-      ⟨hReg0.symm, rfl⟩ ⟨hPend1, by rw [hAbsPc1, hAbs0]; rfl⟩ hPost1
-  have ⟨ms1, hAdv01, hRel1⟩ : ∃ ms1,
-      MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 nvMmioState0 ms1 ∧
-      Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC s1 b1 g1 ms1 := by
-    rcases bao1xCore_mmode_step_refines_kraken nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0
-      nvMmioState0 nvCore0 s1 nvBus0 b1 nvGhost0 g1 (feedCoreBusEnv nvBus0 nvCpuIn0) hRel0 hStep01
-      with hBad | hGood
-    · exfalso; have := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hBad.pcEq.symm
-      dsimp only [nvMmioState0] at this; rw [hAbsPc1, pc64_setWidth32', pc64_setWidth32'] at this
-      exact absurd this (by decide)
-    · exact hGood
-  have hTick1 : ms1.tick = 1 := nv_mmioStep_tick hAdv01
-  have hPc1 : ms1.mach.pc = pc64 0x6000_0004#32 := by rw [hRel1.pcEq, hAbsPc1]
   have hRead4 : b1.codeMem.readWord32 0x6000_0004#32 = 0x3000_006f#32 := by
     rw [hCodeMem1]; dsimp only [nvBus0, Bao1xBusEnvState.init]
     unfold PhysMem.readWord32 nvCodeMem; decide
@@ -2370,6 +2060,50 @@ theorem coreMModeRefines_nonvacuous :
           pcChain := ⟨fun w hw => (by cases hw; rw [hDecPc1]; rfl), fun _ h => (by cases h),
             fun _ h => (by cases h)⟩ },
       absPcEq := by rw [hAbsPc1]; simp [ghostOldestPc, g1, nvJalEntry] }
+  have hQCsr01 : CoreQuietCsrStep nvCore0 nvCpuIn0 s1 :=
+    ⟨rfl, by decide, rfl, Or.inl rfl, rfl, rfl, Or.inr (by dsimp only [nvCore0, nvMkCpuState,
+      cpuStages, StageRegs.PipeStagesStateRec.ofQ, StageRegs.PipeStagesStateRec.toQ,
+      StageRegs.WbStageRec.ofQ, StageRegs.WbStageRec.toQ, StageRegs.WbCtrlRec.ofQ,
+      StageRegs.WbCtrlRec.toQ, EnvCtrl.toQ, QPath.get, QType.structGetAt]; decide),
+      hBare1.pendingIrqZero⟩
+  have hCsr1 := coreWithRamsStep_quietCsr_preserves hBus01.1 hQCsr01.feedBus
+    hRel0.csrsEq hRel0.noActiveIrq
+  have hFire0 : qget((coreWbCommit nvCore0.1) .fire) = 1#1 := by decide
+  have hStep01All : ∀ ms, Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC
+      nvCore0 nvBus0 nvGhost0 ms →
+      CoreMModeStep nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 ms
+        nvCore0 nvBus0 nvGhost0 nvCpuIn0 s1 b1 g1 := fun ms hR => by
+    have hPcW0 : (withExtMip nvMmioEnv0 ms).pc = pc64 BOOT0_RESET_PC := by
+      change ms.mach.pc = _; rw [hR.pcEq, hAbs0]
+    have hSafe0 : byteStep1 .rv32im nvBoot0EntryImg BOOT0_RESET_PC
+        (withExtMip nvMmioEnv0 ms) (fun _ => True) := by
+      have hIn0 : pcInImage BOOT0_RESET_PC nvBoot0EntryImg.size (withExtMip nvMmioEnv0 ms).pc := by
+        unfold pcInImage; rw [hPcW0, pc64_toNat']
+        have : nvBoot0EntryImg.size = 8 := rfl; have : BOOT0_RESET_PC.toNat = 0x6000_0000 := rfl
+        have : 2 ^ Config.rv32im.bits = 2 ^ 32 := rfl; omega
+      have hOff0 : (withExtMip nvMmioEnv0 ms).pc.toUInt64.toNat - BOOT0_RESET_PC.toNat = 0 := by
+        rw [hPcW0, pc64_toNat']; decide
+      refine byteStep1_of_fetch32 hIn0 (by rw [hPcW0, pc64_toNat']; decide) (by rw [hOff0]; decide)
+        (by rw [hOff0]; decide : decode32 .RV32 (readU32LE nvBoot0EntryImg _) =
+          some ⟨.ADDI .x0 .x0 (.int64 0)⟩) ?_
+      unfold execDecoded Instr.interp
+      dsimp only [Config.rv32im, Config.bits, Config.ialign, Xlen.bits]
+      letI : Kraken.Labels := ⟨fun _ => none⟩
+      dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, Kraken.Effects.All]
+    exact .rv32imM2Commit hM2 nv_pipeInv0 hPipe1 hBus01 rfl hDbg0 hFire0
+      (fun h => by cases h) (by rw [hAbs0]; refine ⟨by decide, by decide⟩) hSafe0 rfl hQCsr01 hPost1
+  have ⟨ms1, hAdv01, hRel1⟩ : ∃ ms1,
+      MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 nvMmioState0 ms1 ∧
+      Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC s1 b1 g1 ms1 := by
+    rcases bao1xCore_mmode_step_refines_kraken nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0
+      nvMmioState0 nvCore0 s1 nvBus0 b1 nvGhost0 g1 nvCpuIn0 hRel0
+      (hStep01All nvMmioState0 hRel0) with hBad | hGood
+    · exfalso; have := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hBad.pcEq.symm
+      dsimp only [nvMmioState0] at this; rw [hAbsPc1, pc64_setWidth32', pc64_setWidth32'] at this
+      exact absurd this (by decide)
+    · exact hGood
+  have hTick1 : ms1.tick = 1 := nv_mmioStep_tick hAdv01
+  have hPc1 : ms1.mach.pc = pc64 0x6000_0004#32 := by rw [hRel1.pcEq, hAbsPc1]
   obtain ⟨s2, b2, hBus12⟩ := CoreBusStep.exists_next s1 b1 nvCpuIn0
   obtain ⟨hC2, hCodeMem2, _⟩ := nv_idle_caches_step hBus12 rfl hDbg0 hBare1 hS2V1 hEx1
     (Or.inr ⟨by rw [hWbCtrl1]; rfl, by rw [hWbCtrl1]; rfl⟩) hAw1 hC1
@@ -2396,28 +2130,6 @@ theorem coreMModeRefines_nonvacuous :
     rw [show qget(s1.1 .stages).2.2.1.1 = 1#1 from hWb1',
       show qget(s1.1 .stages).2.2.1.2.2.2.1.2.2.2.1 = 0#1 from congrArg StageRegs.WbCtrlRec.memEn
         hWbCtrl1, show qget(s1.1 .stages).2.2.2.1.2.1 = 0#1 from hBare1.ptwShareZero.2]; simp
-  have hSafe1 : byteStep1 .rv32im nvBoot0EntryImg BOOT0_RESET_PC
-      (withExtMip nvMmioEnv0 ms1) (fun _ => True) := by
-    have hPcW1 : (withExtMip nvMmioEnv0 ms1).pc = pc64 0x6000_0004#32 := hPc1
-    have hIn1 : pcInImage BOOT0_RESET_PC nvBoot0EntryImg.size (withExtMip nvMmioEnv0 ms1).pc := by
-      unfold pcInImage; rw [hPcW1, pc64_toNat']
-      have : nvBoot0EntryImg.size = 8 := rfl; have : BOOT0_RESET_PC.toNat = 0x6000_0000 := rfl
-      have : (0x6000_0004#32 : BitVec 32).toNat = 0x6000_0004 := rfl
-      have : 2 ^ Config.rv32im.bits = 2 ^ 32 := rfl; omega
-    have hOff1 : (withExtMip nvMmioEnv0 ms1).pc.toUInt64.toNat - BOOT0_RESET_PC.toNat = 4 := by
-      rw [hPcW1, pc64_toNat']; decide
-    refine byteStep1_of_fetch32 hIn1 (by rw [hPcW1, pc64_toNat']; decide) (by rw [hOff1]; decide)
-      (by rw [hOff1]; decide : decode32 .RV32 (readU32LE nvBoot0EntryImg _) =
-        some ⟨.JAL .x0 (.int64 0x300)⟩) ?_
-    unfold execDecoded Instr.interp
-    dsimp only [Config.rv32im, Config.bits, Config.ialign, Xlen.bits]
-    letI : Kraken.Labels := ⟨fun _ => none⟩
-    dsimp only [Operation.interp, ConstExpr.evalBranchTarget, MachineData.setReg,
-      Kraken.Effects.All]; rw [hPcW1]
-    have hAl4 : ((pc64 0x6000_0004#32 + 0x300).toBitVec.setWidth 32).toNat % 4 = 0 := by decide
-    change Kraken.Effects.All (fun _ => True)
-      (if ((pc64 0x6000_0004#32 + 0x300).toBitVec.setWidth 32).toNat % 4 = 0 then _ else _)
-    simp only [hAl4, ↓reduceIte]; trivial
   have hQCsr12 : CoreQuietCsrStep s1 nvCpuIn0 s2 :=
     ⟨rfl, by decide, hCsr1.2.2, Or.inl hEx1, hBare1.hadExcZero, hBare1.pendingIrqZero,
       Or.inr (by rw [hWbCtrl1]; dsimp only [nvCore0, nvMkCpuState, cpuStages,
@@ -2425,32 +2137,80 @@ theorem coreMModeRefines_nonvacuous :
         StageRegs.MemStageRec.ofQ, StageRegs.MemStageRec.toQ, StageRegs.MemCtrlRec.ofQ,
         StageRegs.MemCtrlRec.toQ, StageRegs.WbCtrlRec.ofQ, StageRegs.WbCtrlRec.toQ,
         EnvCtrl.toQ, QPath.get, QType.structGetAt]; decide), hBare2.pendingIrqZero⟩
-  have hStep12 : CoreMModeStep nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 ms1
-      s1 b1 g1 nvCpuIn0 s2 b2 g2 :=
-    .rv32imM2Commit hM2 hPipe1 hPipe2 hBus12 rfl hDbg0 hFire1 (fun h => by rw [hS2V1] at h; cases h)
-      (by rw [hAbsPc1]; refine ⟨by decide, by decide⟩) hSafe1 rfl hQCsr12 hPost2
-  have ⟨ms2, hAdv12, hRel2⟩ : ∃ ms2,
-      MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 ms1 ms2 ∧
-      Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC s2 b2 g2 ms2 := by
-    rcases bao1xCore_mmode_step_refines_kraken nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0
-      ms1 s1 s2 b1 b2 g1 g2 nvCpuIn0 hRel1 hStep12 with hBad | hGood
-    · exfalso
-      have := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) (hBad.pcEq.symm.trans hPc1)
-      rw [hAbsPc2, pc64_setWidth32', pc64_setWidth32'] at this; exact absurd this (by decide)
-    · exact hGood
+  have hStep12All : ∀ ms, Bao1xCoreMModeRel nvBoot0EntryImg BOOT0_RESET_PC s1 b1 g1 ms →
+      CoreMModeStep nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 ms s1 b1 g1 nvCpuIn0 s2 b2 g2 :=
+    fun ms hR => by
+      have hPcW1 : (withExtMip nvMmioEnv0 ms).pc = pc64 0x6000_0004#32 := by
+        change ms.mach.pc = _; rw [hR.pcEq, hAbsPc1]
+      have hSafe1 : byteStep1 .rv32im nvBoot0EntryImg BOOT0_RESET_PC
+          (withExtMip nvMmioEnv0 ms) (fun _ => True) := by
+        have hIn1 : pcInImage BOOT0_RESET_PC nvBoot0EntryImg.size
+            (withExtMip nvMmioEnv0 ms).pc := by
+          unfold pcInImage; rw [hPcW1, pc64_toNat']
+          have : nvBoot0EntryImg.size = 8 := rfl; have : BOOT0_RESET_PC.toNat = 0x6000_0000 := rfl
+          have : (0x6000_0004#32 : BitVec 32).toNat = 0x6000_0004 := rfl
+          have : 2 ^ Config.rv32im.bits = 2 ^ 32 := rfl; omega
+        have hOff1 : (withExtMip nvMmioEnv0 ms).pc.toUInt64.toNat - BOOT0_RESET_PC.toNat = 4 := by
+          rw [hPcW1, pc64_toNat']; decide
+        refine byteStep1_of_fetch32 hIn1 (by rw [hPcW1, pc64_toNat']; decide)
+          (by rw [hOff1]; decide)
+          (by rw [hOff1]; decide : decode32 .RV32 (readU32LE nvBoot0EntryImg _) =
+            some ⟨.JAL .x0 (.int64 0x300)⟩) ?_
+        unfold execDecoded Instr.interp
+        dsimp only [Config.rv32im, Config.bits, Config.ialign, Xlen.bits]
+        letI : Kraken.Labels := ⟨fun _ => none⟩
+        dsimp only [Operation.interp, ConstExpr.evalBranchTarget, MachineData.setReg,
+          Kraken.Effects.All]; rw [hPcW1]
+        have hAl4 : ((pc64 0x6000_0004#32 + 0x300).toBitVec.setWidth 32).toNat % 4 = 0 := by decide
+        change Kraken.Effects.All (fun _ => True)
+          (if ((pc64 0x6000_0004#32 + 0x300).toBitVec.setWidth 32).toNat % 4 = 0 then _ else _)
+        simp only [hAl4, ↓reduceIte]; trivial
+      exact .rv32imM2Commit hM2 hPipe1 hPipe2 hBus12 rfl hDbg0 hFire1
+        (fun h => by rw [hS2V1] at h; cases h) (by rw [hAbsPc1]; refine ⟨by decide, by decide⟩)
+        hSafe1 rfl hQCsr12 hPost2
   have hTr : CoreMModeTrace nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 2
-      nvCore0 nvBus0 nvGhost0 nvMmioState0 s2 b2 g2 ms2 :=
-    .stepCommit (feedCoreBusEnv nvBus0 nvCpuIn0) hStep01 hAdv01 hRel1
-      (.stepCommit nvCpuIn0 hStep12 hAdv12 hRel2 (.refl s2 b2 g2 ms2))
+      nvCore0 nvBus0 nvGhost0 s2 b2 g2 :=
+    .cons nvCpuIn0 hStep01All (.cons nvCpuIn0 hStep12All (.refl s2 b2 g2))
+  obtain ⟨k, ms2, hKLe, hSteps2, hRel2, _⟩ := bao1xCore_mmode_trace_refines_kraken hRel0 hTr
+  have hDet : ∀ {a b c}, MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 a b →
+      MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 a c → b = c := by
+    intro a b c ⟨_, hb⟩ ⟨_, hc⟩; dsimp only at hb hc
+    cases he : evalEffectsMmio _ _ _ _ _ _ _ with
+    | none => rw [he] at hb; exact False.elim hb
+    | some _ => rw [he] at hb hc; exact hb.trans hc.symm
+  have hPc2 : ms2.mach.pc = pc64 0x6000_0304#32 := by rw [hRel2.pcEq, hAbsPc2]; rfl
+  have hK2Tick : k = 2 ∧ ms2.tick = 2 := by
+    have hElim : ∀ {n : Nat} {a b : MmioState Config.rv32imacM.bits},
+        MmioByteSteps .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 n a b →
+        (n = 0 ∧ b = a) ∨
+        (∃ m mid, n = m + 1 ∧
+          MmioByteStep .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 a mid ∧
+          MmioByteSteps .rv32imacM nvBoot0EntryImg BOOT0_RESET_PC nvMmioEnv0 m mid b) := by
+      intro n a b h
+      cases h with
+      | refl => exact Or.inl ⟨rfl, rfl⟩
+      | step hs hr => exact Or.inr ⟨_, _, rfl, hs, hr⟩
+    rcases hElim hSteps2 with ⟨rfl, hEq⟩ | ⟨m1, mid1, rfl, hS0, hR1⟩
+    · exfalso; rw [hEq] at hPc2
+      have hC := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hPc2
+      dsimp only [nvMmioState0] at hC; rw [pc64_setWidth32', pc64_setWidth32'] at hC
+      exact absurd hC (by decide)
+    · have hMid1 := hDet hS0 hAdv01; subst hMid1
+      rcases hElim hR1 with ⟨rfl, hEq⟩ | ⟨m2, mid2, rfl, hS1, hR2⟩
+      · exfalso; rw [hEq] at hPc2
+        have hC := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) (hPc1.symm.trans hPc2)
+        rw [pc64_setWidth32', pc64_setWidth32'] at hC; exact absurd hC (by decide)
+      · rcases hElim hR2 with ⟨rfl, hEq⟩ | ⟨_, _, rfl, _, _⟩
+        · exact ⟨rfl, by rw [hEq, nv_mmioStep_tick hS1, nv_mmioStep_tick hS0]; rfl⟩
+        · omega
+  obtain ⟨hK2, hTick2⟩ := hK2Tick
   obtain ⟨st1, bs1, gs1, hStepE, hRelE1⟩ := nv_stutter_witness
-  obtain ⟨_, _, _, hRelEnd, _⟩ := bao1xCore_mmode_trace_refines_kraken hRel0 hTr
   exact ⟨nvBoot0EntryImg, nvCore0, s1, s2, nvEmptyCore0, st1, nvBus0, b1, b2, nvBus0, bs1,
     nvGhost0, g1, g2, nvEmptyGhost0, gs1, nvCpuIn0, nvMmioEnv0, nvMmioState0, ms1, ms2,
-    nvEmptyMmioState, 2, rfl, by decide, by decide,
+    nvEmptyMmioState, k, rfl, by decide, by decide,
     stepCpuAclk_mmodeView nvCore0.1 (feedRamsToCpuAclk nvCore0.2 (feedCoreBusEnv nvBus0 nvCpuIn0)),
-    hRel0, hAbs0, rfl, rfl, hTr, rfl, .step hAdv01 (.step hAdv12 (.refl (cfg := .rv32imacM) ms2)),
-    hRelEnd, hRel1, hTick1, hPc1, hAbsPc1, by rw [nv_mmioStep_tick hAdv12, hTick1],
-    by rw [hRel2.pcEq, hAbsPc2]; rfl, hAbsPc2, hStepE, hRelE1⟩
+    hRel0, hAbs0, rfl, rfl, hTr, hK2, hSteps2, hRel2, hRel1, hTick1, hPc1, hAbsPc1,
+    hTick2, hPc2, hAbsPc2, hStepE, hRelE1, nv_ecall_witness, nv_mret_witness⟩
 
 /-! ## 5. Axiom Hygiene Audit (`<= std3`) -/
 /-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.stepCpuAclk_mmodeView'

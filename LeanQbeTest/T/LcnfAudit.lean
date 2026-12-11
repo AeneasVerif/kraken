@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.FlatLemmas
@@ -60,7 +60,7 @@ open LeanQbe.T.Frontend.C0 (TFlatFn)
 
 /-- Lowered `TFlatFn` list for `Demo.lcnfProgram` (verified non-error by `#guard` below). -/
 def demoTfs : List TFlatFn :=
-  (lowerModule Demo.lcnfProgram).toOption.getD []
+  (lowerModuleFast Demo.lcnfProgram).toOption.getD []
 
 /-- Reified `LeanQbe.T.Fn` list for `Demo.lcnfProgram`. -/
 def demoFns : List Fn :=
@@ -76,7 +76,7 @@ theorem audit_lcnf_demo_wf :
 
 /-- Lowered `TFlatFn` list for `Coverage.covProgram` (verified non-error by `#guard` below). -/
 def covTfs : List TFlatFn :=
-  (lowerModule Coverage.covProgram).toOption.getD []
+  (lowerModuleFast Coverage.covProgram).toOption.getD []
 
 /-- Reified `LeanQbe.T.Fn` list for `Coverage.covProgram`. -/
 def covFns : List Fn :=
@@ -98,12 +98,12 @@ theorem audit_lcnf_cov_wf :
 -- Spliced impure LCNF structure and lowering invariants.
 #guard Demo.demoMod.decls.length ≥ 80
 #guard Demo.demoMod.maxAp == 3
-#guard (lowerModule Demo.lcnfProgram).isOk
+#guard (lowerModuleFast Demo.lcnfProgram).isOk
 #guard demoTfs.length == Demo.lcnfProgram.decls.length + 3
 #guard demoFns.all fun f => Func.checkTFlat f.body
 #guard (demoFns.map (·.name)).contains "lcnf_apply_3"
 #guard (PrintCpp.ppTModule (lcnfTModule demoTfs)).isOk
-#guard (lowerModule Coverage.covProgram).isOk
+#guard (lowerModuleFast Coverage.covProgram).isOk
 #guard !covFns.isEmpty
 #guard covFns.all fun f => Func.checkTFlat f.body
 #guard (PrintCpp.ppTModule (lcnfTModule covTfs)).isOk

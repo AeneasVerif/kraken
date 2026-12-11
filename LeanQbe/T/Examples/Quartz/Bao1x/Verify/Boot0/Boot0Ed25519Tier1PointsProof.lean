@@ -680,8 +680,9 @@ private theorem fe_ct_eq_loop_step (env : MmioEnv 32)
 
 /-- **Machine-Code Proof of `FieldElement2625::ct_eq` (`0x6000_f0ac`) Directly on
 `bao1x-boot0.img`:**
-Executes `1,389` `Boot0Steps` (two `fe2625_to_bytes` calls, 32-byte constant-time XOR/OR/black-box
-comparison loop, tail-call `subtle::black_box`), emits ZERO MMIO events, restores `sp` and ALL
+Executes `1,389` `Boot0Steps` (two `fe2625_to_bytes` calls, 32-byte fixed-step-count / branchless
+XOR/OR/black-box comparison loop, tail-call `subtle::black_box` — functional and fixed-step-count
+correctness, not relational CT non-interference), emits ZERO MMIO events, restores `sp` and ALL
 callee-saved registers `s0..s11`, returns to `ra`, and sets
 `a0 = if fe2625Val aW % p25519 = fe2625Val bW % p25519 then 1#32 else 0#32`. -/
 public theorem bao1xBoot0_fe2625_ct_eq_correct (env : MmioEnv 32)
@@ -851,7 +852,7 @@ public theorem bao1xBoot0_fe2625_ct_eq_correct (env : MmioEnv 32)
   have h4Cal : rfCalleeRegs st4.mach.data.regs =
       { rfCalleeRegs rf0 with s0 := spF + 44#32, s2 := pB, s3 := spF + 12#32 } :=
     (calleeRegs_eq_of_forall h4CalForall).trans h3Cal
-  -- 5. tr_fe_ct_eq_init (2 insns) + 32-byte constant-time loop (640 steps)
+  -- 5. tr_fe_ct_eq_init (2 insns) + 32-byte fixed-step-count / branchless loop (640 steps)
   obtain ⟨_, st5, hB5, hL5, ⟨hP5, hR5, hM5⟩, hE5⟩ :=
     symV2_ckpt env tr_fe_ct_eq_init chk_ct_eq_init
       (cs0 := ⟨0x6000f0d8#32, CryptoRegsV2.ofRegFile st4.mach.data.regs, mEmpV2⟩)

@@ -1432,7 +1432,7 @@ def compile_static_fi_runner(
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
     return stg_c0.compile_static_runner(
         arch, cc_bin, base_link_cmd, out_bin,
-        runner_cc_override=runner_cc_override, extra_cflags=["-lm"],
+        runner_cc_override=runner_cc_override, extra_ldflags=["-lm"],
     )
 
 

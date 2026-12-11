@@ -291,6 +291,7 @@ def compile_static_c99_bin(
     out_bin: pathlib.Path,
     *,
     extra_cflags: list[str] | None = None,
+    extra_ldflags: list[str] | None = None,
     cc_override: str | None = None,
     label: str | None = None,
     prefer_base_link_arm64: bool = False,
@@ -299,14 +300,21 @@ def compile_static_c99_bin(
     if not src_path.is_file():
         raise FileNotFoundError(f"Missing {src_path}")
     ex_flags = list(extra_cflags or ())
-    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument", *ex_flags]
+    ld_flags = list(extra_ldflags or ())
+    c_flags = [
+        "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-command-line-argument", *ex_flags,
+    ]
     attempts: list[list[str]] = []
     if cc_override:
         attempts.append([cc_override, *c_flags, "-static"])
     elif arch == "x86_64":
         gcc_hit = shutil.which("gcc")
         if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *ex_flags, "-static"])
+            attempts.append([
+                gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                *ex_flags, "-static",
+            ])
         attempts.append([*base_link_cmd, *c_flags])
     else:
         pair = [[*base_link_cmd, *c_flags], [cc_bin, *c_flags, "-static"]]
@@ -315,8 +323,10 @@ def compile_static_c99_bin(
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     last_err = ""
     for cmd in attempts:
-        res = subprocess.run([*cmd, str(src_path), "-o", str(out_bin)],
-                             capture_output=True, text=True, check=False)
+        res = subprocess.run(
+            [*cmd, str(src_path), "-o", str(out_bin), *ld_flags],
+            capture_output=True, text=True, check=False,
+        )
         if res.returncode == 0:
             try:
                 return verify_static_binary(out_bin, arch)
@@ -335,11 +345,13 @@ def compile_static_runner(
     runner_cc_override: str | None = None,
     *,
     extra_cflags: list[str] | None = None,
+    extra_ldflags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
     return compile_static_c99_bin(
         arch, cc_bin, base_link_cmd, PERF_DIR / "fi_suite_runner.c", out_bin,
-        extra_cflags=extra_cflags, cc_override=runner_cc_override, label="fi_suite_runner",
+        extra_cflags=extra_cflags, extra_ldflags=extra_ldflags,
+        cc_override=runner_cc_override, label="fi_suite_runner",
     )
 
 

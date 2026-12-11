@@ -9,7 +9,7 @@ public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.LeanLCNF.Basic
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.RoSpec
@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.LeanLCNF.Basic
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 
 /-!
 # Arch-Free Shared Fixtures & SLRO `Func.wpRo` Specs for `RO-3` (C0 + LeanLCNF `.rodata`)

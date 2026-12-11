@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -376,8 +377,14 @@ def artifact_mtime(
     *,
     stem_trace: bool = False,
     sidecars: Iterable[str] = (".trace", ".hash"),
+    require_sidecars_fresh: Iterable[str] = (),
 ) -> float:
-    """Return effective build timestamp, honoring Lake `.trace` / `.hash` sidecar times."""
+    """Return effective build timestamp, honoring Lake `.trace` / `.hash` sidecar times.
+
+    For any existing regular sidecar listed in `require_sidecars_fresh` (e.g. `(".private",)`),
+    caps the returned timestamp at that sidecar's `st_mtime` so a newer primary artifact or
+    `.trace` cannot mask a stale sidecar.
+    """
     art_mtime = art_path.stat().st_mtime
     cands = [art_path.with_name(art_path.name + sfx) for sfx in sidecars]
     if stem_trace:
@@ -388,6 +395,14 @@ def artifact_mtime(
                 art_mtime = max(art_mtime, sidecar.stat().st_mtime)
             except OSError:
                 pass
+    for sfx in require_sidecars_fresh:
+        req = art_path.with_name(art_path.name + sfx)
+        try:
+            st = req.lstat()
+            if stat.S_ISREG(st.st_mode):
+                art_mtime = min(art_mtime, st.st_mtime)
+        except OSError:
+            pass
     return art_mtime
 
 

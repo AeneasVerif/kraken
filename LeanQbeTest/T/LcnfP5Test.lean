@@ -1,12 +1,12 @@
 module
 
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
@@ -47,7 +47,7 @@ def anyValAlts (p : LcVal → Bool) : List (LcPat × LcCode) → Bool
   | (_, b) :: rest => anyVal p b || anyValAlts p rest
 end
 
-def covTfs : List TFlatFn := (lowerModule Coverage.covProgram).toOption.getD []
+def covTfs : List TFlatFn := (lowerModuleFast Coverage.covProgram).toOption.getD []
 def covFns : List Fn := Frontend.C0.tflatFnsToFns covTfs
 
 theorem lcnf_cov_wf : ∀ f ∈ covFns, f.Wf := Frontend.C0.tflatFnsToFns_wf covTfs
@@ -59,7 +59,7 @@ theorem lcnf_cov_wf : ∀ f ∈ covFns, f.Wf := Frontend.C0.tflatFnsToFns_wf cov
 #guard Coverage.covMod.decls.any fun d =>
   d.params.any (fun p => p.ty == .float) || d.retTy == .float ||
     anyVal (fun | .fap "Float.sqrt" _ => true | _ => false) d.body
-#guard (lowerModule Coverage.covProgram).isOk
+#guard (lowerModuleFast Coverage.covProgram).isOk
 #guard !covFns.isEmpty
 #guard covFns.all fun f => Func.checkTFlat f.body
 #guard (PrintCpp.ppTModule (lcnfTModule covTfs)).isOk
@@ -83,7 +83,7 @@ def bootExterns : List String :=
 
 def generateArtifacts (outDir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll outDir
-  let tfs ← IO.ofExcept (lowerModule Coverage.covProgram)
+  let tfs ← IO.ofExcept (lowerModuleFast Coverage.covProgram)
   let m := lcnfTModule tfs
   IO.FS.writeFile (outDir / "lcnf_p5_gen.hpp") (← IO.ofExcept (PrintCpp.ppTModule m))
 
