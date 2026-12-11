@@ -8,10 +8,11 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2Elitist`: WP Proof for `bwen_vsolv_update_group_elitist` (`<= std3`)
@@ -24,6 +25,7 @@ mutating only `betaWs` and `rWs` across both flat depth-1 loops `j ∈ [g0, g1)`
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Elitist
@@ -553,7 +555,119 @@ private theorem wp_bwen_grp_weight {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
 
 /-! ## 4. FrameCalc WP Proof for `bwen_vsolv_update_group_elitist` -/
 
-set_option maxHeartbeats 800000 in
+private c0_subexpr! loop2Sub from bwen_vsolv_update_group_elitist_body at
+  [to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0]
+
+private theorem elitist_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
+    {probPtr stPtr g0 g1 effGw sG : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
+    (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec)
+    (hVal : ValidatedProb ps pb P)
+    (hbL : sb.betaWs.length = P.p) (hrL : sb.rWs.length = P.n)
+    (hcn2L : sb.cn2Ws.length = P.p)
+    (hg01 : g0.toNat ≤ g1.toNat) (hg1p : g1.toNat ≤ P.p)
+    (hm0 : ElitistMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs R mem)
+    (hQelit : ∀ (md : BitVec 64) (betaWs' rWs' : List (BitVec 64)) (ml : Mem 64),
+      betaWs'.length = P.p → rWs'.length = P.n →
+      ElitistMem probPtr stPtr ps pb st sb betaWs' rWs' R ml → Q (md, ()) ml) :
+    wp Γ Q X (loop2Sub probPtr stPtr ps.n g0 g1 effGw sG) mem := by
+  have hPn : ps.n.toNat = P.n := hVal.1
+  have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hnM : P.n ≤ bwenMaxDim := P.hn.2
+  have hpM : P.p ≤ bwenMaxDim := P.hp.2
+  have hlpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hlnL : pb.lnWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hrhoL : pb.rhoWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  unfold loop2Sub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_loop_inv (ts := [f64, i64, f64])
+        (fun (_, j, _, ()) ml => j.toNat ≤ g1.toNat ∧
+          ElitistInv probPtr stPtr ps pb P st sb R ml)
+        (fun (_, j, _, ()) _ => g1.toNat - j.toNat)
+        (fun J2 hJ2 => ?_) (fun J2 (sG2, j, maxDiff, ()) ml hinv2 ih2 => ?_)
+      · sym => fsteps; tactic => exact ⟨hg01, sb.betaWs, sb.rWs, hbL, hrL, hm0⟩
+      · rcases hinv2 with ⟨hjLe, betaWsL, rWsL, hbLL, hrLL, hmL⟩
+        have hL2 := elitist_view_loop2 hmL
+        clear hm0
+        sym =>
+          fsteps_nogrp
+          · -- Loop 2 body (`j < g1`)
+            fjoin_same
+            · -- After `s_other`, before `bwen_vsolv_dot`
+              fsteps_nogrp
+              ftactic =>
+                have hjLt : j.toNat < g1.toNat := by assumption
+                have hjp : j.toNat < P.p := by omega
+                refine dot_elitist_wp hDot rfl hmL hVal hjp hrLL fun dotVal => ?_
+                sym =>
+                  fsteps_nogrp
+                  fjoin_same
+                  · -- After `bwen_vsolv_scalar_prox_step`: `if (diff != 0.0)`
+                    fsteps_nogrp
+                    fjoin! (fun (_ : Tup Val [f64, f64]) ml' =>
+                      ElitistInv probPtr stPtr ps pb P st sb R ml')
+                    · -- After `if (diff != 0.0)`: `j = j + 1ULL`
+                      fsteps
+                      · tactic =>
+                          have h1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                          rw [h1]; omega
+                      · tactic =>
+                          have h1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
+                          exact ⟨by rw [h1]; omega, by assumption⟩
+                    · -- Entry of `if (diff != 0.0)`
+                      fsteps_nogrp
+                      · -- `diff != 0.0`: store `beta[j]`, call `axpy`
+                        ftactic =>
+                          rename_i pk _ hpk hm1
+                          have hm1E : ElitistMem probPtr stPtr ps pb st sb pk rWsL R _ :=
+                            elitist_of_loop2 (sep_cast hm1 (by ac_rfl))
+                          refine axpy_elitist_wp hAxpy rfl hm1E hVal hjp hrLL
+                            fun rWs' m2 hrL' hm2 => ?_
+                          sym =>
+                            fsteps_nogrp
+                            fjoin_same
+                            · fsteps_nogrp
+                              fjoin_same
+                              · fsteps
+                                tactic =>
+                                  exact ⟨pk, rWs', by omega, hrL', hm2⟩
+                              · fsteps
+                            · fsteps
+                      · -- `diff == 0.0`
+                        tactic => exact ⟨betaWsL, rWsL, hbLL, hrLL, hmL⟩
+                  · -- Inside `bwen_vsolv_scalar_prox_step` (100% pure!)
+                    ftactic =>
+                      clear hL2 hmL
+                      sym =>
+                        fsteps_nogrp
+                        · -- `!(a_j > 0.0)`: `iv_clamp(0.0, lo, hi)`
+                          fjoin_same
+                          · fsteps
+                          · fsteps_nogrp
+                            fjoin_same
+                            · fsteps
+                        · -- `a_j > 0.0`: `x_unc` then `iv_clamp(x_unc, lo, hi)`
+                          fjoin_same
+                          · fsteps_nogrp
+                            fjoin_same
+                            · fsteps
+                            · fsteps_nogrp
+            · -- Entry of `if (eff_gw > 0.0)` for `s_other`
+              ftactic =>
+                clear hL2 hmL
+                sym =>
+                  fsteps_nogrp
+                  fjoin_same
+                  · fsteps
+          · -- Loop 2 exit (`!(j < g1)`)
+            tactic => exact hQelit maxDiff betaWsL rWsL ml hbLL hrLL hmL
+
 /-- `bwen_vsolv_update_group_elitist` satisfies `bwenVsolvUpdateGroupElitistSpec`. -/
 public theorem bwen_vsolv_update_group_elitist_wp (Γ : Env)
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -600,90 +714,9 @@ public theorem bwen_vsolv_update_group_elitist_wp (Γ : Env)
           fsteps_nogrp
           fjoin_same
           · -- After Loop 1: Loop 2 `while (j < g1)`
-            fsteps_nogrp
             ftactic =>
-              clear hHdr0
-              refine wp_loop_inv (ts := [f64, i64, f64])
-                (fun (_, j, _, ()) ml => j.toNat ≤ g1.toNat ∧
-                  ElitistInv probPtr stPtr ps pb P st sb R ml)
-                (fun (_, j, _, ()) _ => g1.toNat - j.toNat)
-                (fun J2 hJ2 => ?_) (fun J2 (sG2, j, maxDiff, ()) ml hinv2 ih2 => ?_)
-              · sym => fsteps; tactic => exact ⟨hg01, sb.betaWs, sb.rWs, hbL, hrL, hm0⟩
-              · rcases hinv2 with ⟨hjLe, betaWsL, rWsL, hbLL, hrLL, hmL⟩
-                have hL2 := elitist_view_loop2 hmL
-                clear hm0
-                sym =>
-                  fsteps_nogrp
-                  · -- Loop 2 body (`j < g1`)
-                    fjoin_same
-                    · -- After `s_other`, before `bwen_vsolv_dot`
-                      fsteps_nogrp
-                      ftactic =>
-                        have hjLt : j.toNat < g1.toNat := by assumption
-                        have hjp : j.toNat < P.p := by omega
-                        refine dot_elitist_wp hDot rfl hmL hVal hjp hrLL fun dotVal => ?_
-                        sym =>
-                          fsteps_nogrp
-                          fjoin_same
-                          · -- After `bwen_vsolv_scalar_prox_step`: `if (diff != 0.0)`
-                            fsteps_nogrp
-                            fjoin! (fun (_ : Tup Val [f64, f64]) ml' =>
-                              ElitistInv probPtr stPtr ps pb P st sb R ml')
-                            · -- After `if (diff != 0.0)`: `j = j + 1ULL`
-                              fsteps
-                              · tactic =>
-                                  have h1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                  rw [h1]; omega
-                              · tactic =>
-                                  have h1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-                                  exact ⟨by rw [h1]; omega, by assumption⟩
-                            · -- Entry of `if (diff != 0.0)`
-                              fsteps_nogrp
-                              · -- `diff != 0.0`: store `beta[j]`, call `axpy`
-                                ftactic =>
-                                  rename_i pk _ hpk hm1
-                                  have hm1E : ElitistMem probPtr stPtr ps pb st sb pk rWsL R _ :=
-                                    elitist_of_loop2 (sep_cast hm1 (by ac_rfl))
-                                  refine axpy_elitist_wp hAxpy rfl hm1E hVal hjp hrLL
-                                    fun rWs' m2 hrL' hm2 => ?_
-                                  sym =>
-                                    fsteps_nogrp
-                                    fjoin_same
-                                    · fsteps_nogrp
-                                      fjoin_same
-                                      · fsteps
-                                        tactic =>
-                                          exact ⟨pk, rWs', by omega, hrL', hm2⟩
-                                      · fsteps
-                                    · fsteps
-                              · -- `diff == 0.0`
-                                tactic => exact ⟨betaWsL, rWsL, hbLL, hrLL, hmL⟩
-                          · -- Inside `bwen_vsolv_scalar_prox_step` (100% pure!)
-                            ftactic =>
-                              clear hL2 hmL
-                              sym =>
-                                fsteps_nogrp
-                                · -- `!(a_j > 0.0)`: `iv_clamp(0.0, lo, hi)`
-                                  fjoin_same
-                                  · fsteps
-                                  · fsteps_nogrp
-                                    fjoin_same
-                                    · fsteps
-                                · -- `a_j > 0.0`: `x_unc` then `iv_clamp(x_unc, lo, hi)`
-                                  fjoin_same
-                                  · fsteps_nogrp
-                                    fjoin_same
-                                    · fsteps
-                                    · fsteps_nogrp
-                    · -- Entry of `if (eff_gw > 0.0)` for `s_other`
-                      ftactic =>
-                        clear hL2 hmL
-                        sym =>
-                          fsteps_nogrp
-                          fjoin_same
-                          · fsteps
-                  · -- Loop 2 exit (`!(j < g1)`)
-                    tactic => exact hQelit maxDiff betaWsL rWsL ml hbLL hrLL hmL
+              dsimp only
+              fsplit_wp (elitist_loop2_wp hDot hAxpy hVal hbL hrL hcn2L hg01 hg1p hm0 hQelit)
           · -- Entry of `if (eff_gw > 0.0)` for Loop 1
             fsteps_nogrp
             ftactic =>
@@ -707,5 +740,7 @@ public theorem bwen_vsolv_update_group_elitist_wp (Γ : Env)
           ftactic =>
             refine wp_bwen_grp_weight hm0 hVal hg fun _ gw => ?_
             sym => fsteps
+
+#assert_std3 bwen_vsolv_update_group_elitist_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Elitist

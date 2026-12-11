@@ -8,10 +8,10 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Solver.PrecomputeNorms`: WP Proof for `bwen_vsolv_precompute_norms` (`<= std3`)
@@ -20,7 +20,8 @@ Verifies `bwen_vsolv_precompute_norms` (`bwen_verified_solver.h:383-423`) agains
 `bwenVsolvPrecomputeNormsSpec`:
 1. Loop 1 (`j < p`): computes `col_norm2[j] = bwen_vsolv_dot(xj, xj, n)` (proving completeness
    `ok = true` and `ColNorm2Ok` whenever `∀ i j, |X_ij| ≤ 2^200`) and certified upper bound
-   `col_norm_hi[j]` via `iv_norm2_sq_f64` + `f64_sqrt_hi` failing closed to `+∞` (`ColNormHiOk`).
+   `col_norm_hi[j]` via `bwen_vsolv_dot` + Rump enclosure + `f64_sqrt_hi` failing closed to `+∞`
+   (`ColNormHiOk`).
 2. Loop 2 (`g < effNg`) with inner Loop 2a (`j ∈ [g0, g1)`): computes `grp_frob[g]` failing closed
    to `+∞` while preserving `col_norm2`, `col_norm_hi`, and all other state buffers.
 -/
@@ -28,6 +29,7 @@ Verifies `bwen_vsolv_precompute_norms` (`bwen_verified_solver.h:383-423`) agains
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.PrecomputeNorms
@@ -264,7 +266,481 @@ private theorem colNormSq_le_of_vsolv_dot {n : Nat} {a : RVec n}
   have h4 := Rat.mul_le_mul_of_nonneg_left hSum hinvNN
   grind
 
-set_option maxHeartbeats 800000 in
+private def NormsMem (probPtr stPtr : BitVec 64) (ps : BwenProbStruct) (pb : ProbBufs)
+    (st : BwenVsolvStateStruct) (grpPtrMem Rconst : Mem 64 → Prop)
+    (tmpLo tmpHi : BitVec 64) (cn2Ws cnhWs gfrobWs : List (BitVec 64)) (m0 : Mem 64) : Prop :=
+  (cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
+   cell64 (probPtr + 16#64) ps.nGroups ⋆ cell64 (probPtr + 24#64) ps.pX ⋆
+   cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
+   cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
+   cell64 (stPtr + 96#64) st.pColNorm2 ⋆ cell64 (stPtr + 104#64) st.pColNormHi ⋆
+   cell64 (stPtr + 112#64) st.pGrpFrob ⋆
+   array64 ps.pX pb.xWs ⋆
+   array64 st.pColNorm2 cn2Ws ⋆
+   array64 st.pColNormHi cnhWs ⋆
+   array64 st.pGrpFrob gfrobWs ⋆
+   grpPtrMem ⋆ Rconst) m0
+
+private c0_subexpr! normsLoop1Sub from bwen_vsolv_precompute_norms_body at
+  [to_group, body 0, to_group, body 0]
+
+private c0_subexpr! normsLoop2Sub from normsLoop1Sub at
+  [to_group, body 0, to_jnz, jnzF]
+
+private theorem norms_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr stPtr j tmpLo tmpHi : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {Rconst : Mem 64 → Prop} {cn2Ws cnhWs : List (BitVec 64)} {m1 : Mem 64}
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hVal : ValidatedProb ps pb P)
+    (hcnhL : cnhWs.length = P.p) (hgfL0 : sb.gfrobWs.length = P.effNg)
+    (hm1 : NormsMem probPtr stPtr ps pb st
+      (if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs)
+      Rconst tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs m1)
+    (hDone : ∀ (gfrobWs : List (BitVec 64)) (m2 : Mem 64),
+      gfrobWs.length = P.effNg →
+      NormsMem probPtr stPtr ps pb st
+        (if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs)
+        Rconst tmpLo tmpHi cn2Ws cnhWs gfrobWs m2 →
+      Q (true, ()) m2) :
+    wp Γ Q X (normsLoop2Sub probPtr stPtr j) m1 := by
+  unfold normsLoop2Sub
+  rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, hgL, _, _, _, hGpos, hGzero⟩
+  have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
+  have hEffNgLe : P.effNg ≤ bwenMaxDim := by
+    unfold UnifiedProb.effNg; have := P.hp.1; have := P.hng; split <;> omega
+  let grpPtrMem : Mem 64 → Prop :=
+    if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs
+  -- Getter: `ng = bwen_eff_n_groups(prob)`
+  refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.effNg)
+    (fun Jng hJng => ?_) (fun _ (ng, ()) hngEq => ?_)
+  · dsimp only [NormsMem] at hm1
+    sym =>
+      fsteps_nogrp
+      · tactic =>
+          have hP0 : P.ng = 0 := by
+            rw [← hPng, show ps.nGroups = 0#64 by assumption]; rfl
+          simp [hP0]
+      · tactic =>
+          have hne : ps.nGroups ≠ 0#64 := by assumption
+          have hPne : P.ng ≠ 0 := fun h =>
+            hne (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl))
+          simp [beq_false_of_ne hPne, hPng]
+  · peel_blocks
+    dsimp only at hngEq
+    -- Loop 2: `while (g < ng)` (`ts := [i64, i64]` for `(j2, g, ())`)
+    refine wp_loop_inv (ts := [i64, i64])
+      (fun (_, g, ()) m2 => g.toNat ≤ P.effNg ∧
+        ∃ gfrobWs : List (BitVec 64),
+          gfrobWs.length = P.effNg ∧
+          NormsMem probPtr stPtr ps pb st grpPtrMem Rconst tmpLo tmpHi cn2Ws cnhWs gfrobWs m2)
+      (fun (_, g, ()) _ => P.effNg - g.toNat)
+      (fun J2 hJ2 => ?_) (fun J2 (_, g, ()) m2 hinv2 ih2 => ?_)
+    · sym =>
+        fsteps
+        tactic => exact ⟨Nat.zero_le _, sb.gfrobWs, hgfL0, hm1⟩
+    · clear hm1
+      rcases hinv2 with ⟨hgLe, gfrobWs, hgfL, hm2⟩
+      dsimp only [NormsMem] at hm2
+      sym =>
+        fsteps_nogrp
+        · -- Loop 2 body (`g < ng`)
+          ftactic =>
+            have hgLt : g.toNat < P.effNg := by
+              unfold UnifiedProb.effNg; rw [← hngEq]; assumption
+            let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
+            have hg1p : P.g1 gF ≤ P.p := P.g1_le_p gF
+            have hg1Max : P.g1 gF ≤ bwenMaxDim := Nat.le_trans hg1p hPpMax
+            have hngPosIff : ps.nGroups ≠ 0#64 → 0 < P.ng := ng_pos_of_bv_ne hPng
+            have hng0Iff : ps.nGroups = 0#64 → P.ng = 0 := fun h0 => by
+              rw [← hPng, h0]; rfl
+            have hEffLt : ps.nGroups ≠ 0#64 → g.toNat < P.ng := fun hne =>
+              effNg_lt_of_pos (hngPosIff hne) hgLt
+            -- Getter 1: `g0 = bwen_grp_start(prob, g)`
+            refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g0 gF)
+              (fun Jg0 hJg0 => ?_) (fun _ (g0, ()) hg0Eq => ?_)
+            · by_cases hng0 : ps.nGroups = 0#64
+              · sym =>
+                  fsteps
+                  tactic =>
+                    have hP0 := hng0Iff hng0
+                    have hg0Val : gF.val = 0 := fin_lt_of_ng_zero hP0 gF
+                    have hEq0 : gF.castSucc = ⟨0, Nat.zero_lt_succ _⟩ :=
+                      Fin.ext (by simp [hg0Val])
+                    unfold UnifiedProb.g0; rw [hEq0, (hGzero hP0).1]; rfl
+              · have hPngPos := hngPosIff hng0
+                have ⟨hgpL, _, _⟩ := hgL hPngPos
+                have hgLtNg := hEffLt hng0
+                have hm2g := hm2; clear hm2
+                dsimp only [grpPtrMem] at hm2g
+                simp only [hng0, ↓reduceIte] at hm2g
+                sym =>
+                  fsteps
+                  tactic =>
+                    rw [setWidth64_toNat_32,
+                      getElem_eq_getD pb.gPtrWs 0#32 (i := g.toNat)
+                        (j := g.toNat) (hgpL.symm ▸ Nat.lt_succ_of_lt hgLtNg) rfl]
+                    exact (hGpos hPngPos).1 gF.castSucc
+            · -- Getter 2: `g1 = bwen_grp_end(prob, g)`
+              peel_blocks
+              dsimp only at hg0Eq
+              refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g1 gF)
+                (fun Jg1 hJg1 => ?_) (fun _ (g1, ()) hg1Eq => ?_)
+              · by_cases hng0 : ps.nGroups = 0#64
+                · sym =>
+                    fsteps
+                    tactic =>
+                      have hP0 := hng0Iff hng0
+                      have hg0Val : gF.val = 0 := fin_lt_of_ng_zero hP0 gF
+                      have hEqS : gF.succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
+                        apply Fin.ext; unfold UnifiedProb.effNg
+                        simp only [Fin.val_succ, hg0Val, hP0, beq_self_eq_true, ↓reduceIte]
+                      unfold UnifiedProb.g1; rw [hEqS, (hGzero hP0).2.1, hPp]
+                · have hPngPos := hngPosIff hng0
+                  have ⟨hgpL, _, _⟩ := hgL hPngPos
+                  have hgLtNg := hEffLt hng0
+                  have hg1Add : (g + 1#64).toNat = g.toNat + 1 :=
+                    (bv64_add1_of_lt_maxDim g hgLt hEffNgLe).1
+                  have hm2g := hm2; clear hm2
+                  dsimp only [grpPtrMem] at hm2g
+                  simp only [hng0, ↓reduceIte] at hm2g
+                  sym =>
+                    fsteps
+                    tactic =>
+                      rw [setWidth64_toNat_32,
+                        getElem_eq_getD pb.gPtrWs 0#32 (i := g.toNat + 1)
+                          (j := g.toNat + 1)
+                          (hgpL.symm ▸ Nat.succ_lt_succ hgLtNg) rfl]
+                      exact (hGpos hPngPos).1 gF.succ
+              · -- Inner Loop 2a: `while (j < g1)` (`ts := [i64, f64]`, read-only)
+                peel_blocks
+                dsimp only at hg1Eq
+                have hg01 : P.g0 gF ≤ P.g1 gF := Nat.le_of_lt (P.hgPtrMono gF)
+                refine wp_loop_inv_same (ts := [i64, f64])
+                  (fun (jIn, _, ()) => jIn.toNat ≤ P.g1 gF)
+                  (fun (jIn, _, ()) => P.g1 gF - jIn.toNat)
+                  (fun Jin hJin => ?_) (fun Jin (jIn, frobHi, ()) hinvIn ihIn => ?_)
+                · sym =>
+                    fsteps
+                    tactic => exact hg0Eq.symm ▸ hg01
+                · sym =>
+                    fsteps_nogrp
+                    · fcall hMulHi; rename_i sqHi _
+                      fsteps_nogrp
+                      fcall hAddHi; rename_i frobHi' _
+                      fsteps_nogrp
+                      · tactic =>
+                          have hjInLt : jIn.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
+                          have ⟨hj1, _, hdec⟩ :=
+                            bv64_add1_of_lt_maxDim jIn hjInLt hg1Max
+                          rw [hj1]; exact hdec
+                      · tactic =>
+                          have hjInLt : jIn.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
+                          have ⟨hj1, hj1Le, _⟩ :=
+                            bv64_add1_of_lt_maxDim jIn hjInLt hg1Max
+                          rw [hj1]; exact hj1Le
+                    · -- Exit Inner Loop 2a: store `grp_frob[g]`
+                      ftactic =>
+                        refine wp_join_same_eb (ts := [f64]) (fun _ => True)
+                          (fun Jf hJf => ?_) (fun _ (valF, ()) _ => ?_)
+                        · sym =>
+                            fsteps_nogrp
+                            · tactic => trivial
+                            · tactic => trivial
+                        · peel_blocks
+                          sym =>
+                            fsteps_nogrp
+                            · tactic =>
+                                have ⟨hg1, _, hdec⟩ :=
+                                  bv64_add1_of_lt_maxDim g hgLt hEffNgLe
+                                rw [hg1]; exact hdec
+                            · tactic =>
+                                have ⟨hg1, hg1Le, _⟩ :=
+                                  bv64_add1_of_lt_maxDim g hgLt hEffNgLe
+                                refine ⟨hg1 ▸ hg1Le,
+                                  gfrobWs.set g.toNat valF, by simp [hgfL], ?_⟩
+                                dsimp only [NormsMem]
+                                framecalc
+        · -- Exit Loop 2 (`g = ng`): return `true`!
+          tactic => exact hDone gfrobWs m2 hgfL hm2
+
+private theorem norms_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {probPtr stPtr etaN inv1mcHi : BitVec 64} {haveBound : Bool}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {Rconst : Mem 64 → Prop} {mem : Mem 64}
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hSqrtHi : Γ.Has "f64_sqrt_hi" f64SqrtHiSpec)
+    (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
+    (hVal : ValidatedProb ps pb P)
+    (hcn2L0 : sb.cn2Ws.length = P.p) (hcnhL0 : sb.cnhWs.length = P.p)
+    (hgfL0 : sb.gfrobWs.length = P.effNg)
+    (hHaveCtx : haveBound = true → PreNormCtx P.n etaN inv1mcHi)
+    (hm0 : NormsMem probPtr stPtr ps pb st
+      (if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs)
+      Rconst st.cert.tmp_lo st.cert.tmp_hi sb.cn2Ws sb.cnhWs sb.gfrobWs mem)
+    (hRetFalse : ∀ tmpLo tmpHi cn2Ws cnhWs m0,
+      cn2Ws.length = P.p → cnhWs.length = P.p →
+      NormsMem probPtr stPtr ps pb st
+        (if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs)
+        Rconst tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs m0 →
+      ¬(∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200) →
+      Q (false, ()) m0)
+    (hRetTrue : ∀ tmpLo tmpHi cn2Ws cnhWs gfrobWs m2,
+      cn2Ws.length = P.p → cnhWs.length = P.p → gfrobWs.length = P.effNg →
+      NormsMem probPtr stPtr ps pb st
+        (if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs)
+        Rconst tmpLo tmpHi cn2Ws cnhWs gfrobWs m2 →
+      (∀ k : Fin P.p,
+        let w2 := cn2Ws.getD k.val 0#64
+        let wh := cnhWs.getD k.val 0#64
+        f64IsFinite w2 = true ∧ 0 ≤ f64ValRat w2 ∧
+        ((∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
+          (f64ValRat w2 - finSum (fun i : Fin P.n => ratSq (P.X i k))).abs ≤
+            2 * (P.n : Rat) * u64 * finSum (fun i : Fin P.n => ratSq (P.X i k)) +
+              2 * (P.n : Rat) * eta64) ∧
+        (f64IsFinite wh = true →
+          0 ≤ f64ValRat wh ∧
+          finSum (fun i : Fin P.n => ratSq (P.X i k)) ≤ ratSq (f64ValRat wh))) →
+      Q (true, ()) m2) :
+    wp Γ Q X (normsLoop1Sub probPtr stPtr ps.n ps.p etaN inv1mcHi haveBound) mem := by
+  unfold normsLoop1Sub
+  have hVal0 := hVal
+  rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _, hxL, _, _, _, _, _, _, _, hX, _, _, _, _⟩
+  have hPnMax : P.n ≤ bwenMaxDim := P.hn.2
+  have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
+  let grpPtrMem : Mem 64 → Prop :=
+    if ps.nGroups = 0#64 then emp else array (t := i32) ps.pGroupPtr pb.gPtrWs
+  let MemState := NormsMem probPtr stPtr ps pb st grpPtrMem Rconst
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_loop_inv (ts := [i64])
+        (fun (j, ()) ml => j.toNat ≤ P.p ∧
+          ∃ (tmpLo tmpHi : BitVec 64) (cn2Ws cnhWs : List (BitVec 64)),
+            cn2Ws.length = P.p ∧ cnhWs.length = P.p ∧
+            MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs ml ∧
+            ∀ k : Fin P.p, k.val < j.toNat →
+              let w2 := cn2Ws.getD k.val 0#64
+              let wh := cnhWs.getD k.val 0#64
+              f64IsFinite w2 = true ∧ 0 ≤ f64ValRat w2 ∧
+              ((∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
+                (f64ValRat w2 - finSum (fun i : Fin P.n => ratSq (P.X i k))).abs ≤
+                  2 * (P.n : Rat) * u64 * finSum (fun i : Fin P.n => ratSq (P.X i k)) +
+                    2 * (P.n : Rat) * eta64) ∧
+              (f64IsFinite wh = true →
+                0 ≤ f64ValRat wh ∧
+                finSum (fun i : Fin P.n => ratSq (P.X i k)) ≤ ratSq (f64ValRat wh)))
+        (fun (j, ()) _ => P.p - j.toNat)
+        (fun J1 hJ1 => ?_) (fun J1 (j, ()) m1 hinv1 ih1 => ?_)
+      · sym =>
+          fsteps
+          tactic =>
+            exact ⟨Nat.zero_le _, st.cert.tmp_lo, st.cert.tmp_hi, sb.cn2Ws, sb.cnhWs,
+              hcn2L0, hcnhL0, hm0, fun _ h => by simp at h⟩
+      · clear hm0
+        rcases hinv1 with ⟨hjLe, tmpLo, tmpHi, cn2Ws, cnhWs, hcn2L, hcnhL, hm1, hColInv⟩
+        dsimp only [MemState, NormsMem] at hm1
+        sym =>
+          fsteps_nogrp
+          · -- Loop 1 body (`j < p`)
+            ftactic =>
+              have hjLt : j.toNat < P.p := hPp ▸ (by assumption)
+              let jF : Fin P.p := ⟨j.toNat, hjLt⟩
+              let xjOff : Nat := j.toNat * P.n
+              have hxjMul : (j * ps.n).toNat = xjOff := mul_toNat_col hPn hjLt hPnMax hPpMax
+              have hxjAddr : ps.pX + BitVec.ofNat 64 (8 * xjOff) =
+                  ps.pX + (j * ps.n) * 8#64 :=
+                (addr_mul8 ps.pX (j * ps.n) xjOff hxjMul).symm
+              have hxjBound : xjOff + P.n ≤ pb.xWs.length := col_off_bound hjLt hxL
+              let xjWs : List (BitVec 64) := (pb.xWs.drop xjOff).take P.n
+              have ⟨hxjWsL, hxjGetD⟩ := colSlice_len_getD hxjBound
+              obtain ⟨Rxj, hRxjDef⟩ : ∃ Rxj : Mem 64 → Prop, Rxj =
+                (array64 ps.pX (pb.xWs.take xjOff) ⋆
+                  array64 (ps.pX + BitVec.ofNat 64 (8 * (xjOff + P.n)))
+                    (pb.xWs.drop (xjOff + P.n))) := ⟨_, rfl⟩
+              have hSliceEq : array64 ps.pX pb.xWs =
+                  (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rxj) := by
+                dsimp only [xjWs]; rw [hRxjDef]
+                rw [array64_slice_out ps.pX pb.xWs xjOff P.n hxjBound, hxjAddr]
+              clear hRxjDef
+              have hxjVal : ∀ i : Fin P.n,
+                  f64IsFinite (xjWs.getD i.val 0#64) = true ∧
+                  f64ValRat (xjWs.getD i.val 0#64) = P.X i jF := fun i => by
+                dsimp only [xjWs]; rw [hxjGetD i]; exact hX i jF
+              have ⟨hxjFin, hxjDot, hxjAbsDot, hxjNormSq, hxjProdNN⟩ :=
+                colSlice_props hPn hxjVal
+              have hDotMem : ∀ mR, MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs mR →
+                  (∃ Ra, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Ra) mR) ∧
+                  (∃ Rb, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rb) mR) := by
+                intro mR hmR
+                dsimp only [MemState, NormsMem] at hmR
+                rw [hSliceEq] at hmR
+                have h1 : ∃ Ra, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Ra) mR :=
+                  ⟨cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
+                    cell64 (probPtr + 16#64) ps.nGroups ⋆ cell64 (probPtr + 24#64) ps.pX ⋆
+                    cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
+                    cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
+                    cell64 (stPtr + 96#64) st.pColNorm2 ⋆ cell64 (stPtr + 104#64) st.pColNormHi ⋆
+                    cell64 (stPtr + 112#64) st.pGrpFrob ⋆
+                    Rxj ⋆ array64 st.pColNorm2 cn2Ws ⋆ array64 st.pColNormHi cnhWs ⋆
+                    array64 st.pGrpFrob sb.gfrobWs ⋆ grpPtrMem ⋆ Rconst,
+                   sep_cast hmR (by ac_rfl)⟩
+                exact ⟨h1, h1⟩
+              refine head_wp_call
+                (vs := (ps.pX + (j * ps.n) * 8#64, ps.pX + (j * ps.n) * 8#64, ps.n, ())) rfl
+                (hDot (ps.pX + (j * ps.n) * 8#64, ps.pX + (j * ps.n) * 8#64, ps.n, ()) m1 _ X
+                  ⟨xjWs, xjWs, MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs, hm1, hDotMem,
+                    hxjWsL.trans hPn.symm, hxjWsL.trans hPn.symm,
+                    lt_2_58_of_le_maxDim (hPn.symm ▸ hPnMax),
+                    fun c2 hc2 hc2Snd => ?_⟩)
+              have hc2OfBound : (∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
+                  f64IsFinite c2 = true ∧
+                  (f64ValRat c2 - finSum (fun i : Fin P.n => ratSq (P.X i jF))).abs ≤
+                    2 * (P.n : Rat) * u64 * finSum (fun i : Fin P.n => ratSq (P.X i jF)) +
+                      2 * (P.n : Rat) * eta64 ∧
+                  0 ≤ f64ValRat c2 := by
+                intro hB
+                have hres := hc2 (hPn.symm ▸ hPnMax) (fun i => ⟨hxjFin i, hxjFin i⟩)
+                  (colSlice_abs_bound hPn hPnMax (fun i => (hxjVal i).2) (fun i => hB i jF))
+                have hnn := hres.2.2 hxjProdNN
+                have herr := hres.2.1
+                rw [hxjDot, hxjAbsDot, hPn] at herr
+                exact ⟨hres.1, herr, hnn⟩
+              sym =>
+                fsteps_nogrp
+                · -- `c2` finite AND `c2 < 0.0` -> return false
+                  tactic =>
+                    refine hRetFalse tmpLo tmpHi cn2Ws cnhWs m1 hcn2L hcnhL hm1 fun hB => ?_
+                    have ⟨hF, _, hNN⟩ := hc2OfBound hB
+                    have hlt : f64ValRat c2 < 0 := (fcmpLeaf_lt_zero_iff hF).mp (by assumption)
+                    grind
+                · -- `c2` finite AND `!(c2 < 0.0)`: store `col_norm2[j] = c2`, then `cn_hi` join
+                  ftactic =>
+                    have hc2F : f64IsFinite c2 = true :=
+                      (f64IsFinite_iff_expMask c2).mpr (by assumption)
+                    have hc2LtFalse : fcmpLeaf .lt .d c2 0#64 = false := by assumption
+                    have hc2NN : 0 ≤ f64ValRat c2 := by
+                      have hnot : ¬(f64ValRat c2 < 0) := by
+                        intro hlt
+                        have ht := (fcmpLeaf_lt_zero_iff hc2F).mpr hlt
+                        rw [hc2LtFalse] at ht; nomatch ht
+                      grind
+                    let cn2Ws' : List (BitVec 64) := cn2Ws.set j.toNat c2
+                    have hcn2L' : cn2Ws'.length = P.p := by dsimp only [cn2Ws']; simp [hcn2L]
+                    clear hm1
+                    -- Join for `cn_hi` (`ts := [f64]`)
+                    refine wp_join_eb (ts := [f64])
+                      (fun (cnHi, ()) mJ =>
+                        ∃ tmpLo' tmpHi' : BitVec 64,
+                          MemState tmpLo' tmpHi' cn2Ws' cnhWs sb.gfrobWs mJ ∧
+                          (f64IsFinite cnHi = true →
+                            0 ≤ f64ValRat cnHi ∧
+                            finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
+                              ratSq (f64ValRat cnHi)))
+                      (fun Jc hJc => ?_) (fun _ (cnHi, ()) mJ hJinv => ?_)
+                    · -- Join entry: closed-form `c2_hi = inv_1mc_hi * (c2 + eta_n)`, `s_hi = sqrt(c2_hi)`
+                      sym =>
+                        fsteps_nogrp
+                        · -- `have_bound = true`
+                          fcall hAddHi; rename_i sumHi hSumHi
+                          fsteps_nogrp
+                          fcall hMulHi; rename_i c2Hi hC2Hi
+                          fsteps_nogrp
+                          fcall hSqrtHi; rename_i sHi hSqrt
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_join_same_eb (ts := [f64])
+                              (fun (cnHi, ()) =>
+                                f64IsFinite cnHi = true →
+                                  0 ≤ f64ValRat cnHi ∧
+                                  finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
+                                    ratSq (f64ValRat cnHi))
+                              (fun Js hJs => ?_) (fun _ (cnHi, ()) hOk => ?_)
+                            · sym =>
+                                fsteps_nogrp
+                                · tactic =>
+                                    have hsF : f64IsFinite sHi = true :=
+                                      (f64IsFinite_iff_expMask sHi).mpr (by assumption)
+                                    obtain ⟨hc2HiF, _, hsNN, hsqGe⟩ := hSqrt hsF
+                                    obtain ⟨_, hsumF, hmulLe⟩ := hC2Hi hc2HiF
+                                    obtain ⟨_, _, hsumLe⟩ := hSumHi hsumF
+                                    have hctx := hHaveCtx (by assumption)
+                                    have hSnd := (hc2Snd hc2F).2
+                                    dsimp only at hSnd
+                                    rw [hxjDot, hxjAbsDot, hPn] at hSnd
+                                    have hLe := colNormSq_le_of_vsolv_dot
+                                      (a := fun i : Fin P.n => P.X i jF) hctx hSnd hsumLe hmulLe
+                                    exact fun _ => ⟨hsNN, Rat.le_trans hLe hsqGe⟩
+                                · tactic =>
+                                    intro h
+                                    change f64IsFinite ivPInfBits = true at h
+                                    rw [f64IsFinite_pinf] at h; nomatch h
+                            · peel_blocks
+                              sym =>
+                                fsteps_nogrp
+                                tactic =>
+                                  refine ⟨tmpLo, tmpHi, ?_, hOk⟩
+                                  dsimp only [MemState, NormsMem, cn2Ws']; framecalc
+                        · -- `have_bound = false` -> `cn_hi = +Inf`
+                          tactic =>
+                            refine ⟨tmpLo, tmpHi, ?_, fun h => ?_⟩
+                            · dsimp only [MemState, NormsMem, cn2Ws']; framecalc
+                            · change f64IsFinite ivPInfBits = true at h
+                              rw [f64IsFinite_pinf] at h; nomatch h
+                    · -- Join body: store `st->col_norm_hi[j] = cnHi`, advance `j + 1`
+                      peel_blocks
+                      rcases hJinv with ⟨tmpLo', tmpHi', hmJ, hcnHiOk⟩
+                      dsimp only [MemState, NormsMem] at hmJ
+                      sym =>
+                        fsteps_nogrp
+                        · tactic =>
+                            have ⟨hj1, _, hdec⟩ := bv64_add1_of_lt_maxDim j hjLt hPpMax
+                            rw [hj1]; exact hdec
+                        · tactic =>
+                            have ⟨hj1, hj1Le, _⟩ := bv64_add1_of_lt_maxDim j hjLt hPpMax
+                            let cnhWs' : List (BitVec 64) := cnhWs.set j.toNat cnHi
+                            have hcnhL' : cnhWs'.length = P.p := by
+                              dsimp only [cnhWs']; simp [hcnhL]
+                            refine ⟨hj1 ▸ hj1Le, tmpLo', tmpHi', cn2Ws', cnhWs',
+                              hcn2L', hcnhL', ?_, fun k hk => ?_⟩
+                            · dsimp only [MemState, NormsMem, cnhWs']
+                              framecalc
+                            · rw [hj1] at hk
+                              by_cases hkj : k.val = j.toNat
+                              · have hkEq : k = jF := Fin.ext hkj
+                                subst hkEq
+                                have hget2 : cn2Ws'.getD jF.val 0#64 = c2 :=
+                                  getD_set_self cn2Ws j.toNat c2 0#64 (hcn2L.symm ▸ hjLt)
+                                have hgetH : cnhWs'.getD jF.val 0#64 = cnHi :=
+                                  getD_set_self cnhWs j.toNat cnHi 0#64 (hcnhL.symm ▸ hjLt)
+                                rw [hget2, hgetH]
+                                exact ⟨hc2F, hc2NN, fun hB => (hc2OfBound hB).2.1, hcnHiOk⟩
+                              · have hget2 : cn2Ws'.getD k.val 0#64 = cn2Ws.getD k.val 0#64 :=
+                                  getD_set_ne cn2Ws j.toNat k.val c2 0#64 hkj
+                                have hgetH : cnhWs'.getD k.val 0#64 = cnhWs.getD k.val 0#64 :=
+                                  getD_set_ne cnhWs j.toNat k.val cnHi 0#64 hkj
+                                rw [hget2, hgetH]
+                                exact hColInv k (lt_of_lt_succ_ne hk hkj)
+                · -- `!iv_is_finite(c2)` -> return false
+                  tactic =>
+                    refine hRetFalse tmpLo tmpHi cn2Ws cnhWs m1 hcn2L hcnhL hm1 fun hB => ?_
+                    have hF := (hc2OfBound hB).1
+                    have hne := (f64IsFinite_iff_expMask c2).mp hF
+                    exact hne (by assumption)
+          · -- Exit Loop 1 (`j = p`): compute `ng`, then Loop 2 (`g < ng`)
+            ftactic =>
+              have hjEq : j.toNat = P.p := eq_of_le_not_lt hjLe (hPp ▸ (by assumption))
+              dsimp only
+              fsplit_wp (norms_loop2_wp (j := j) hAddHi hMulHi hVal0 hcnhL hgfL0 hm1
+                (fun gfrobWs m2 hgfL hm2 =>
+                  hRetTrue tmpLo tmpHi cn2Ws cnhWs gfrobWs m2 hcn2L hcnhL hgfL hm2
+                    (fun k => hColInv k (hjEq.symm ▸ k.isLt))))
+
 /-- `bwen_vsolv_precompute_norms` satisfies `bwenVsolvPrecomputeNormsSpec`. -/
 public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
@@ -278,6 +754,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
   rintro ⟨probPtr, stPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, st, sb, R, hm, hVal, hwf, hQ⟩
   unfold Func.wp bwen_vsolv_precompute_norms_body
+  have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, hPng, _, _, _, _, _, _, _, _,
     hxL, _, _, _, _, _, _, hgL, hX, _, _, hGpos, hGzero⟩
   rcases hwf with ⟨hbL, hthL, hscL, hcn2L0, hcnhL0, hgfL0, hrL, hw2nL, hbpL, hbtL, hrtL⟩
@@ -299,19 +776,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
       array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pR sb.rWs ⋆
       array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
       array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R) := ⟨_, rfl⟩
-  let MemState (tmpLo tmpHi : BitVec 64) (cn2Ws cnhWs gfrobWs : List (BitVec 64))
-      (m0 : Mem 64) : Prop :=
-    (cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
-     cell64 (probPtr + 16#64) ps.nGroups ⋆ cell64 (probPtr + 24#64) ps.pX ⋆
-     cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
-     cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
-     cell64 (stPtr + 96#64) st.pColNorm2 ⋆ cell64 (stPtr + 104#64) st.pColNormHi ⋆
-     cell64 (stPtr + 112#64) st.pGrpFrob ⋆
-     array64 ps.pX pb.xWs ⋆
-     array64 st.pColNorm2 cn2Ws ⋆
-     array64 st.pColNormHi cnhWs ⋆
-     array64 st.pGrpFrob gfrobWs ⋆
-     grpPtrMem ⋆ Rconst) m0
+  let MemState := NormsMem probPtr stPtr ps pb st grpPtrMem Rconst
   have hGrpSplit :
       (if ps.nGroups = 0#64 then emp
        else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
@@ -328,7 +793,7 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
     intro tmpLo tmpHi cn2Ws cnhWs gfrobWs m0
     unfold ProbMem VsolvStateMem
     rw [bwenProbMem_split_norms, bwenVsolvStateMem_split_norms, hGrpSplit]
-    dsimp only [setTmp, setNormBufs, stateRestMem, MemState]
+    dsimp only [setTmp, setNormBufs, stateRestMem, MemState, NormsMem]
     rw [hRconstDef]
     dsimp only [stateRestMem]
     constructor <;> intro h <;> exact sep_cast h (by ac_rfl)
@@ -476,391 +941,20 @@ public theorem bwen_vsolv_precompute_norms_wp (Γ : Env)
                 · tactic => intro h; nomatch h
                 · tactic => intro h; nomatch h
             · peel_blocks
-              sym =>
-                fsteps_nogrp
-                ftactic => {
-      -- Loop 1: `while (j < p)`
-      refine wp_loop_inv (ts := [i64])
-        (fun (j, ()) ml => j.toNat ≤ P.p ∧
-          ∃ (tmpLo tmpHi : BitVec 64) (cn2Ws cnhWs : List (BitVec 64)),
-            cn2Ws.length = P.p ∧ cnhWs.length = P.p ∧
-            MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs ml ∧
-            ∀ k : Fin P.p, k.val < j.toNat →
-              let w2 := cn2Ws.getD k.val 0#64
-              let wh := cnhWs.getD k.val 0#64
-              f64IsFinite w2 = true ∧ 0 ≤ f64ValRat w2 ∧
-              ((∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
-                (f64ValRat w2 - finSum (fun i : Fin P.n => ratSq (P.X i k))).abs ≤
-                  2 * (P.n : Rat) * u64 * finSum (fun i : Fin P.n => ratSq (P.X i k)) +
-                    2 * (P.n : Rat) * eta64) ∧
-              (f64IsFinite wh = true →
-                0 ≤ f64ValRat wh ∧
-                finSum (fun i : Fin P.n => ratSq (P.X i k)) ≤ ratSq (f64ValRat wh)))
-        (fun (j, ()) _ => P.p - j.toNat)
-        (fun J1 hJ1 => ?_) (fun J1 (j, ()) m1 hinv1 ih1 => ?_)
-      · sym =>
-          fsteps
-          tactic =>
-            exact ⟨Nat.zero_le _, st.cert.tmp_lo, st.cert.tmp_hi, sb.cn2Ws, sb.cnhWs,
-              hcn2L0, hcnhL0, hm0, fun _ h => by simp at h⟩
-      · clear hm0
-        rcases hinv1 with ⟨hjLe, tmpLo, tmpHi, cn2Ws, cnhWs, hcn2L, hcnhL, hm1, hColInv⟩
-        dsimp only [MemState] at hm1
-        sym =>
-          fsteps_nogrp
-          · -- Loop 1 body (`j < p`)
-            ftactic =>
-              have hjLt : j.toNat < P.p := hPp ▸ (by assumption)
-              let jF : Fin P.p := ⟨j.toNat, hjLt⟩
-              let xjOff : Nat := j.toNat * P.n
-              have hxjMul : (j * ps.n).toNat = xjOff := mul_toNat_col hPn hjLt hPnMax hPpMax
-              have hxjAddr : ps.pX + BitVec.ofNat 64 (8 * xjOff) =
-                  ps.pX + (j * ps.n) * 8#64 :=
-                (addr_mul8 ps.pX (j * ps.n) xjOff hxjMul).symm
-              have hxjBound : xjOff + P.n ≤ pb.xWs.length := col_off_bound hjLt hxL
-              let xjWs : List (BitVec 64) := (pb.xWs.drop xjOff).take P.n
-              have ⟨hxjWsL, hxjGetD⟩ := colSlice_len_getD hxjBound
-              obtain ⟨Rxj, hRxjDef⟩ : ∃ Rxj : Mem 64 → Prop, Rxj =
-                (array64 ps.pX (pb.xWs.take xjOff) ⋆
-                  array64 (ps.pX + BitVec.ofNat 64 (8 * (xjOff + P.n)))
-                    (pb.xWs.drop (xjOff + P.n))) := ⟨_, rfl⟩
-              have hSliceEq : array64 ps.pX pb.xWs =
-                  (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rxj) := by
-                dsimp only [xjWs]; rw [hRxjDef]
-                rw [array64_slice_out ps.pX pb.xWs xjOff P.n hxjBound, hxjAddr]
-              clear hRxjDef
-              have hxjVal : ∀ i : Fin P.n,
-                  f64IsFinite (xjWs.getD i.val 0#64) = true ∧
-                  f64ValRat (xjWs.getD i.val 0#64) = P.X i jF := fun i => by
-                dsimp only [xjWs]; rw [hxjGetD i]; exact hX i jF
-              have ⟨hxjFin, hxjDot, hxjAbsDot, hxjNormSq, hxjProdNN⟩ :=
-                colSlice_props hPn hxjVal
-              have hDotMem : ∀ mR, MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs mR →
-                  (∃ Ra, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Ra) mR) ∧
-                  (∃ Rb, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Rb) mR) := by
-                intro mR hmR
-                dsimp only [MemState] at hmR
-                rw [hSliceEq] at hmR
-                have h1 : ∃ Ra, (array64 (ps.pX + (j * ps.n) * 8#64) xjWs ⋆ Ra) mR :=
-                  ⟨cell64 probPtr ps.n ⋆ cell64 (probPtr + 8#64) ps.p ⋆
-                    cell64 (probPtr + 16#64) ps.nGroups ⋆ cell64 (probPtr + 24#64) ps.pX ⋆
-                    cell64 (probPtr + 80#64) ps.pGroupPtr ⋆
-                    cell64 (stPtr + 32#64) tmpLo ⋆ cell64 (stPtr + 40#64) tmpHi ⋆
-                    cell64 (stPtr + 96#64) st.pColNorm2 ⋆ cell64 (stPtr + 104#64) st.pColNormHi ⋆
-                    cell64 (stPtr + 112#64) st.pGrpFrob ⋆
-                    Rxj ⋆ array64 st.pColNorm2 cn2Ws ⋆ array64 st.pColNormHi cnhWs ⋆
-                    array64 st.pGrpFrob sb.gfrobWs ⋆ grpPtrMem ⋆ Rconst,
-                   sep_cast hmR (by ac_rfl)⟩
-                exact ⟨h1, h1⟩
-              refine head_wp_call
-                (vs := (ps.pX + (j * ps.n) * 8#64, ps.pX + (j * ps.n) * 8#64, ps.n, ())) rfl
-                (hDot (ps.pX + (j * ps.n) * 8#64, ps.pX + (j * ps.n) * 8#64, ps.n, ()) m1 _ X
-                  ⟨xjWs, xjWs, MemState tmpLo tmpHi cn2Ws cnhWs sb.gfrobWs, hm1, hDotMem,
-                    hxjWsL.trans hPn.symm, hxjWsL.trans hPn.symm,
-                    lt_2_58_of_le_maxDim (hPn.symm ▸ hPnMax),
-                    fun c2 hc2 hc2Snd => ?_⟩)
-              have hc2OfBound : (∀ (i : Fin P.n) (c : Fin P.p), (P.X i c).abs ≤ pow2Z 200) →
-                  f64IsFinite c2 = true ∧
-                  (f64ValRat c2 - finSum (fun i : Fin P.n => ratSq (P.X i jF))).abs ≤
-                    2 * (P.n : Rat) * u64 * finSum (fun i : Fin P.n => ratSq (P.X i jF)) +
-                      2 * (P.n : Rat) * eta64 ∧
-                  0 ≤ f64ValRat c2 := by
-                intro hB
-                have hres := hc2 (hPn.symm ▸ hPnMax) (fun i => ⟨hxjFin i, hxjFin i⟩)
-                  (colSlice_abs_bound hPn hPnMax (fun i => (hxjVal i).2) (fun i => hB i jF))
-                have hnn := hres.2.2 hxjProdNN
-                have herr := hres.2.1
-                rw [hxjDot, hxjAbsDot, hPn] at herr
-                exact ⟨hres.1, herr, hnn⟩
-              sym =>
-                fsteps_nogrp
-                · -- `c2` finite AND `c2 < 0.0` -> return false
-                  tactic =>
-                    refine hRetFalse tmpLo tmpHi cn2Ws cnhWs m1 hcn2L hcnhL hm1 fun hB => ?_
-                    have ⟨hF, _, hNN⟩ := hc2OfBound hB
-                    have hlt : f64ValRat c2 < 0 := (fcmpLeaf_lt_zero_iff hF).mp (by assumption)
-                    grind
-                · -- `c2` finite AND `!(c2 < 0.0)`: store `col_norm2[j] = c2`, then `cn_hi` join
-                  ftactic =>
-                    have hc2F : f64IsFinite c2 = true :=
-                      (f64IsFinite_iff_expMask c2).mpr (by assumption)
-                    have hc2LtFalse : fcmpLeaf .lt .d c2 0#64 = false := by assumption
-                    have hc2NN : 0 ≤ f64ValRat c2 := by
-                      have hnot : ¬(f64ValRat c2 < 0) := by
-                        intro hlt
-                        have ht := (fcmpLeaf_lt_zero_iff hc2F).mpr hlt
-                        rw [hc2LtFalse] at ht; nomatch ht
-                      grind
-                    let cn2Ws' : List (BitVec 64) := cn2Ws.set j.toNat c2
-                    have hcn2L' : cn2Ws'.length = P.p := by dsimp only [cn2Ws']; simp [hcn2L]
-                    clear hm1
-                    -- Join for `cn_hi` (`ts := [f64]`)
-                    refine wp_join_eb (ts := [f64])
-                      (fun (cnHi, ()) mJ =>
-                        ∃ tmpLo' tmpHi' : BitVec 64,
-                          MemState tmpLo' tmpHi' cn2Ws' cnhWs sb.gfrobWs mJ ∧
-                          (f64IsFinite cnHi = true →
-                            0 ≤ f64ValRat cnHi ∧
-                            finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
-                              ratSq (f64ValRat cnHi)))
-                      (fun Jc hJc => ?_) (fun _ (cnHi, ()) mJ hJinv => ?_)
-                    · -- Join entry: closed-form `c2_hi = inv_1mc_hi * (c2 + eta_n)`, `s_hi = sqrt(c2_hi)`
-                      sym =>
-                        fsteps_nogrp
-                        · -- `have_bound = true`
-                          fcall hAddHi; rename_i sumHi hSumHi
-                          fsteps_nogrp
-                          fcall hMulHi; rename_i c2Hi hC2Hi
-                          fsteps_nogrp
-                          fcall hSqrtHi; rename_i sHi hSqrt
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_same_eb (ts := [f64])
-                              (fun (cnHi, ()) =>
-                                f64IsFinite cnHi = true →
-                                  0 ≤ f64ValRat cnHi ∧
-                                  finSum (fun i : Fin P.n => ratSq (P.X i jF)) ≤
-                                    ratSq (f64ValRat cnHi))
-                              (fun Js hJs => ?_) (fun _ (cnHi, ()) hOk => ?_)
-                            · sym =>
-                                fsteps_nogrp
-                                · tactic =>
-                                    have hsF : f64IsFinite sHi = true :=
-                                      (f64IsFinite_iff_expMask sHi).mpr (by assumption)
-                                    obtain ⟨hc2HiF, _, hsNN, hsqGe⟩ := hSqrt hsF
-                                    obtain ⟨_, hsumF, hmulLe⟩ := hC2Hi hc2HiF
-                                    obtain ⟨_, _, hsumLe⟩ := hSumHi hsumF
-                                    have hctx := hHaveCtx (by assumption)
-                                    have hSnd := (hc2Snd hc2F).2
-                                    dsimp only at hSnd
-                                    rw [hxjDot, hxjAbsDot, hPn] at hSnd
-                                    have hLe := colNormSq_le_of_vsolv_dot
-                                      (a := fun i : Fin P.n => P.X i jF) hctx hSnd hsumLe hmulLe
-                                    exact fun _ => ⟨hsNN, Rat.le_trans hLe hsqGe⟩
-                                · tactic =>
-                                    intro h
-                                    change f64IsFinite ivPInfBits = true at h
-                                    rw [f64IsFinite_pinf] at h; nomatch h
-                            · peel_blocks
-                              sym =>
-                                fsteps_nogrp
-                                tactic =>
-                                  refine ⟨tmpLo, tmpHi, ?_, hOk⟩
-                                  dsimp only [MemState, cn2Ws']; framecalc
-                        · -- `have_bound = false` -> `cn_hi = +Inf`
-                          tactic =>
-                            refine ⟨tmpLo, tmpHi, ?_, fun h => ?_⟩
-                            · dsimp only [MemState, cn2Ws']; framecalc
-                            · change f64IsFinite ivPInfBits = true at h
-                              rw [f64IsFinite_pinf] at h; nomatch h
-                    · -- Join body: store `st->col_norm_hi[j] = cnHi`, advance `j + 1`
-                      peel_blocks
-                      rcases hJinv with ⟨tmpLo', tmpHi', hmJ, hcnHiOk⟩
-                      dsimp only [MemState] at hmJ
-                      sym =>
-                        fsteps_nogrp
-                        · tactic =>
-                            have ⟨hj1, _, hdec⟩ := bv64_add1_of_lt_maxDim j hjLt hPpMax
-                            rw [hj1]; exact hdec
-                        · tactic =>
-                            have ⟨hj1, hj1Le, _⟩ := bv64_add1_of_lt_maxDim j hjLt hPpMax
-                            let cnhWs' : List (BitVec 64) := cnhWs.set j.toNat cnHi
-                            have hcnhL' : cnhWs'.length = P.p := by
-                              dsimp only [cnhWs']; simp [hcnhL]
-                            refine ⟨hj1 ▸ hj1Le, tmpLo', tmpHi', cn2Ws', cnhWs',
-                              hcn2L', hcnhL', ?_, fun k hk => ?_⟩
-                            · dsimp only [MemState, cnhWs']
-                              framecalc
-                            · rw [hj1] at hk
-                              by_cases hkj : k.val = j.toNat
-                              · have hkEq : k = jF := Fin.ext hkj
-                                subst hkEq
-                                have hget2 : cn2Ws'.getD jF.val 0#64 = c2 :=
-                                  getD_set_self cn2Ws j.toNat c2 0#64 (hcn2L.symm ▸ hjLt)
-                                have hgetH : cnhWs'.getD jF.val 0#64 = cnHi :=
-                                  getD_set_self cnhWs j.toNat cnHi 0#64 (hcnhL.symm ▸ hjLt)
-                                rw [hget2, hgetH]
-                                exact ⟨hc2F, hc2NN, fun hB => (hc2OfBound hB).2.1, hcnHiOk⟩
-                              · have hget2 : cn2Ws'.getD k.val 0#64 = cn2Ws.getD k.val 0#64 :=
-                                  getD_set_ne cn2Ws j.toNat k.val c2 0#64 hkj
-                                have hgetH : cnhWs'.getD k.val 0#64 = cnhWs.getD k.val 0#64 :=
-                                  getD_set_ne cnhWs j.toNat k.val cnHi 0#64 hkj
-                                rw [hget2, hgetH]
-                                exact hColInv k (lt_of_lt_succ_ne hk hkj)
-                · -- `!iv_is_finite(c2)` -> return false
-                  tactic =>
-                    refine hRetFalse tmpLo tmpHi cn2Ws cnhWs m1 hcn2L hcnhL hm1 fun hB => ?_
-                    have hF := (hc2OfBound hB).1
-                    have hne := (f64IsFinite_iff_expMask c2).mp hF
-                    exact hne (by assumption)
-          · -- Exit Loop 1 (`j = p`): compute `ng`, then Loop 2 (`g < ng`)
-            ftactic =>
-              have hjEq : j.toNat = P.p := eq_of_le_not_lt hjLe (hPp ▸ (by assumption))
-              -- Getter: `ng = bwen_eff_n_groups(prob)`
-              refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.effNg)
-                (fun Jng hJng => ?_) (fun _ (ng, ()) hngEq => ?_)
-              · sym =>
-                  fsteps_nogrp
-                  · tactic =>
-                      have hP0 : P.ng = 0 := by
-                        rw [← hPng, show ps.nGroups = 0#64 by assumption]; rfl
-                      simp [hP0]
-                  · tactic =>
-                      have hne : ps.nGroups ≠ 0#64 := by assumption
-                      have hPne : P.ng ≠ 0 := fun h =>
-                        hne (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl))
-                      simp [beq_false_of_ne hPne, hPng]
-              · peel_blocks
-                dsimp only at hngEq
-                -- Loop 2: `while (g < ng)` (`ts := [i64, i64]` for `(j2, g, ())`)
-                refine wp_loop_inv (ts := [i64, i64])
-                  (fun (_, g, ()) m2 => g.toNat ≤ P.effNg ∧
-                    ∃ gfrobWs : List (BitVec 64),
-                      gfrobWs.length = P.effNg ∧
-                      MemState tmpLo tmpHi cn2Ws cnhWs gfrobWs m2)
-                  (fun (_, g, ()) _ => P.effNg - g.toNat)
-                  (fun J2 hJ2 => ?_) (fun J2 (_, g, ()) m2 hinv2 ih2 => ?_)
-                · sym =>
-                    fsteps
-                    tactic => exact ⟨Nat.zero_le _, sb.gfrobWs, hgfL0, hm1⟩
-                · clear hm1
-                  rcases hinv2 with ⟨hgLe, gfrobWs, hgfL, hm2⟩
-                  dsimp only [MemState] at hm2
-                  sym =>
-                    fsteps_nogrp
-                    · -- Loop 2 body (`g < ng`)
-                      ftactic =>
-                        have hgLt : g.toNat < P.effNg := by
-                          unfold UnifiedProb.effNg; rw [← hngEq]; assumption
-                        let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
-                        have hg1p : P.g1 gF ≤ P.p := P.g1_le_p gF
-                        have hg1Max : P.g1 gF ≤ bwenMaxDim := Nat.le_trans hg1p hPpMax
-                        have hngPosIff : ps.nGroups ≠ 0#64 → 0 < P.ng := ng_pos_of_bv_ne hPng
-                        have hng0Iff : ps.nGroups = 0#64 → P.ng = 0 := fun h0 => by
-                          rw [← hPng, h0]; rfl
-                        have hEffLt : ps.nGroups ≠ 0#64 → g.toNat < P.ng := fun hne =>
-                          effNg_lt_of_pos (hngPosIff hne) hgLt
-                        -- Getter 1: `g0 = bwen_grp_start(prob, g)`
-                        refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g0 gF)
-                          (fun Jg0 hJg0 => ?_) (fun _ (g0, ()) hg0Eq => ?_)
-                        · by_cases hng0 : ps.nGroups = 0#64
-                          · sym =>
-                              fsteps
-                              tactic =>
-                                have hP0 := hng0Iff hng0
-                                have hg0Val : gF.val = 0 := fin_lt_of_ng_zero hP0 gF
-                                have hEq0 : gF.castSucc = ⟨0, Nat.zero_lt_succ _⟩ :=
-                                  Fin.ext (by simp [hg0Val])
-                                unfold UnifiedProb.g0; rw [hEq0, (hGzero hP0).1]; rfl
-                          · have hPngPos := hngPosIff hng0
-                            have ⟨hgpL, _, _⟩ := hgL hPngPos
-                            have hgLtNg := hEffLt hng0
-                            have hm2g := hm2; clear hm2
-                            dsimp only [grpPtrMem] at hm2g
-                            simp only [hng0, ↓reduceIte] at hm2g
-                            sym =>
-                              fsteps
-                              tactic =>
-                                rw [setWidth64_toNat_32,
-                                  getElem_eq_getD pb.gPtrWs 0#32 (i := g.toNat)
-                                    (j := g.toNat) (hgpL.symm ▸ Nat.lt_succ_of_lt hgLtNg) rfl]
-                                exact (hGpos hPngPos).1 gF.castSucc
-                        · -- Getter 2: `g1 = bwen_grp_end(prob, g)`
-                          peel_blocks
-                          dsimp only at hg0Eq
-                          refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g1 gF)
-                            (fun Jg1 hJg1 => ?_) (fun _ (g1, ()) hg1Eq => ?_)
-                          · by_cases hng0 : ps.nGroups = 0#64
-                            · sym =>
-                                fsteps
-                                tactic =>
-                                  have hP0 := hng0Iff hng0
-                                  have hg0Val : gF.val = 0 := fin_lt_of_ng_zero hP0 gF
-                                  have hEqS : gF.succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
-                                    apply Fin.ext; unfold UnifiedProb.effNg
-                                    simp only [Fin.val_succ, hg0Val, hP0, beq_self_eq_true,
-                                      ↓reduceIte]
-                                  unfold UnifiedProb.g1; rw [hEqS, (hGzero hP0).2.1, hPp]
-                            · have hPngPos := hngPosIff hng0
-                              have ⟨hgpL, _, _⟩ := hgL hPngPos
-                              have hgLtNg := hEffLt hng0
-                              have hg1Add : (g + 1#64).toNat = g.toNat + 1 :=
-                                (bv64_add1_of_lt_maxDim g hgLt hEffNgLe).1
-                              have hm2g := hm2; clear hm2
-                              dsimp only [grpPtrMem] at hm2g
-                              simp only [hng0, ↓reduceIte] at hm2g
-                              sym =>
-                                fsteps
-                                tactic =>
-                                  rw [setWidth64_toNat_32,
-                                    getElem_eq_getD pb.gPtrWs 0#32 (i := g.toNat + 1)
-                                      (j := g.toNat + 1)
-                                      (hgpL.symm ▸ Nat.succ_lt_succ hgLtNg) rfl]
-                                  exact (hGpos hPngPos).1 gF.succ
-                          · -- Inner Loop 2a: `while (j < g1)` (`ts := [i64, f64]`, read-only)
-                            peel_blocks
-                            dsimp only at hg1Eq
-                            have hg01 : P.g0 gF ≤ P.g1 gF := Nat.le_of_lt (P.hgPtrMono gF)
-                            refine wp_loop_inv_same (ts := [i64, f64])
-                              (fun (jIn, _, ()) => jIn.toNat ≤ P.g1 gF)
-                              (fun (jIn, _, ()) => P.g1 gF - jIn.toNat)
-                              (fun Jin hJin => ?_) (fun Jin (jIn, frobHi, ()) hinvIn ihIn => ?_)
-                            · sym =>
-                                fsteps
-                                tactic => exact hg0Eq.symm ▸ hg01
-                            · sym =>
-                                fsteps_nogrp
-                                · fcall hMulHi; rename_i sqHi _
-                                  fsteps_nogrp
-                                  fcall hAddHi; rename_i frobHi' _
-                                  fsteps_nogrp
-                                  · tactic =>
-                                      have hjInLt : jIn.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
-                                      have ⟨hj1, _, hdec⟩ :=
-                                        bv64_add1_of_lt_maxDim jIn hjInLt hg1Max
-                                      rw [hj1]; exact hdec
-                                  · tactic =>
-                                      have hjInLt : jIn.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
-                                      have ⟨hj1, hj1Le, _⟩ :=
-                                        bv64_add1_of_lt_maxDim jIn hjInLt hg1Max
-                                      rw [hj1]; exact hj1Le
-                                · -- Exit Inner Loop 2a: store `grp_frob[g]`
-                                  ftactic =>
-                                    refine wp_join_same_eb (ts := [f64]) (fun _ => True)
-                                      (fun Jf hJf => ?_) (fun _ (valF, ()) _ => ?_)
-                                    · sym =>
-                                        fsteps_nogrp
-                                        · tactic => trivial
-                                        · tactic => trivial
-                                    · peel_blocks
-                                      sym =>
-                                        fsteps_nogrp
-                                        · tactic =>
-                                            have ⟨hg1, _, hdec⟩ :=
-                                              bv64_add1_of_lt_maxDim g hgLt hEffNgLe
-                                            rw [hg1]; exact hdec
-                                        · tactic =>
-                                            have ⟨hg1, hg1Le, _⟩ :=
-                                              bv64_add1_of_lt_maxDim g hgLt hEffNgLe
-                                            refine ⟨hg1 ▸ hg1Le,
-                                              gfrobWs.set g.toNat valF, by simp [hgfL], ?_⟩
-                                            dsimp only [MemState]
-                                            framecalc
-                    · -- Exit Loop 2 (`g = ng`): return `true`!
-                      tactic =>
-                        refine hQ true (setTmp st tmpLo tmpHi)
-                          (setNormBufs sb cn2Ws cnhWs gfrobWs) m2
-                          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                          rfl rfl rfl rfl
-                          rfl rfl rfl rfl rfl rfl rfl rfl
-                          (hWfOf tmpLo tmpHi cn2Ws cnhWs gfrobWs hcn2L hcnhL hgfL)
-                          ((hMemEq tmpLo tmpHi cn2Ws cnhWs gfrobWs m2).mpr hm2)
-                          (fun _ => rfl) fun _ => ⟨?_, ?_⟩
-                        · exact ⟨hcnhL, fun k => (hColInv k (hjEq.symm ▸ k.isLt)).2.2.2⟩
-                        · intro loVal hiVal hlo hhi hcurv hXbd
-                          refine ⟨hcn2L, fun k => ?_⟩
-                          have hk := hColInv k (hjEq.symm ▸ k.isLt)
-                          exact ⟨hk.1, hk.2.1, hk.2.2.1 hXbd⟩
-                }
+              dsimp only
+              fsplit_wp (norms_loop1_wp hAddHi hMulHi hSqrtHi hDot hVal0 hcn2L0 hcnhL0 hgfL0
+                hHaveCtx hm0 hRetFalse (fun tmpLo tmpHi cn2Ws cnhWs gfrobWs m2 hcn2L hcnhL hgfL
+                  hm2 hColAll =>
+                hQ true (setTmp st tmpLo tmpHi) (setNormBufs sb cn2Ws cnhWs gfrobWs) m2
+                  rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                  rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                  (hWfOf tmpLo tmpHi cn2Ws cnhWs gfrobWs hcn2L hcnhL hgfL)
+                  ((hMemEq tmpLo tmpHi cn2Ws cnhWs gfrobWs m2).mpr hm2)
+                  (fun _ => rfl) fun _ =>
+                  ⟨⟨hcnhL, fun k => (hColAll k).2.2.2⟩,
+                   fun _ _ _ _ _ hXbd => ⟨hcn2L, fun k =>
+                     let hk := hColAll k; ⟨hk.1, hk.2.1, hk.2.2.1 hXbd⟩⟩⟩))
+
+#assert_std3 bwen_vsolv_precompute_norms_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.PrecomputeNorms

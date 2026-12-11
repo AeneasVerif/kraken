@@ -8,10 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -28,6 +26,7 @@ Verifies two verified-solver functions of `bwen_verified_solver.h` (`<= std3`, z
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlockCycleAndPins
@@ -299,7 +298,6 @@ private theorem pins_axpy_close {probPtr stPtr j : BitVec 64} {ps : BwenProbStru
 
 /-! ## 2. `bwen_vsolv_monotone_block_cycle_wp` -/
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_vsolv_monotone_block_cycle` satisfies `bwenVsolvMonotoneBlockCycleSpec`:
 for `P.ng = 0` it delegates directly to `bwen_vsolv_monotone_ccd_cycle` (yielding
 `Tier1CycleProgress`); for `P.ng > 0` it refreshes the residual and sweeps all `P.effNg` blocks
@@ -466,7 +464,6 @@ public theorem bwen_vsolv_monotone_block_cycle_wp (Γ : Env)
 
 /-! ## 3. `bwen_vsolv_apply_screen_pins_wp` -/
 
-set_option maxHeartbeats 600000 in
 /-- `bwen_vsolv_apply_screen_pins` satisfies `bwenVsolvApplyScreenPinsSpec`, preserving
 `changed = false → sb'.betaWs = sb.betaWs` across the `j < p` loop. -/
 public theorem bwen_vsolv_apply_screen_pins_wp (Γ : Env)
