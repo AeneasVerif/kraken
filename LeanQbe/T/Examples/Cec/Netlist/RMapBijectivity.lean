@@ -685,7 +685,19 @@ def rmapToCheckedPerm (rm : RMap) (n : Nat) :
 
 end PackedPerm16k
 
+end LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
+
+end
+
 /-! ## 5. Live `n = 11,548` Kernel-Checked Benchmark (`<= std3`, Default `maxHeartbeats`) -/
+
+-- Kept non-`@[expose]` so the two 23 KB `Nat` benchmark tables stay in `.olean.private` instead
+-- of the public `.olean` of downstream importers while `bench_11548_*` remain auditable.
+public section
+
+namespace LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
+
+open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 
 section Bench11548
 
@@ -725,12 +737,16 @@ def bench11548Fwd : PackedPerm16k := mk_bench11548_fwd
 /-- Exact inverse `j ↦ ((j + 11535) * 6599) % 11548` (`7 * 6599 = 46193 ≡ 1 (mod 11548)`). -/
 def bench11548Inv : PackedPerm16k := mk_bench11548_inv
 
+private theorem bench_11548_checked_priv :
+    PackedPerm16k.checkPermBijective 11548 bench11548Fwd bench11548Inv = true :=
+  rfl
+
 /-- **Live `n = 11,548` Kernel Verification Benchmark:**
 Verified directly in Lean's kernel via `rfl` under default `maxHeartbeats` and default
 `maxRecDepth` (`~1.2s` kernel typechecking, `<= std3`, `0` `native_decide`). -/
 theorem bench_11548_checked :
     PackedPerm16k.checkPermBijective 11548 bench11548Fwd bench11548Inv = true :=
-  rfl
+  bench_11548_checked_priv
 
 /-- Concrete kernel-verified `BijectiveRMap 11548` witness for the `11,548`-element benchmark. -/
 def bench_11548_bijective :
