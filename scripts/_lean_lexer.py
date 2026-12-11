@@ -12,7 +12,135 @@ _STRIP_INTERP_CODE_RE = re.compile(r'--|/-|"|\'|«|\{|\}')
 _STRIP_COMMENT_RE = re.compile(r'/-|-/')
 _STRIP_STR_RE = re.compile(r'\\|"')
 _STRIP_INTERP_STR_RE = re.compile(r'\\|"|\{')
-_GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
+_GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\\[\]]')
+_LEAN_ID_FIRST_ASCII = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
+_LEAN_ID_REST_ASCII = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'!?"
+)
+
+
+def _is_lean_letter_like(cp: int) -> bool:
+    return (
+        (0x03B1 <= cp <= 0x03C9 and cp != 0x03BB)
+        or (0x0391 <= cp <= 0x03A9 and cp != 0x03A0 and cp != 0x03A3)
+        or (0x03CA <= cp <= 0x03FB)
+        or (0x1F00 <= cp <= 0x1FFE)
+        or (0x2100 <= cp <= 0x214F)
+        or (0x1D49C <= cp <= 0x1D59F)
+        or (0x00C0 <= cp <= 0x00FF and cp != 0x00D7 and cp != 0x00F7)
+        or (0x0100 <= cp <= 0x017F)
+    )
+
+
+def _is_lean_subscript_alnum(cp: int) -> bool:
+    return (
+        (0x2080 <= cp <= 0x2089)
+        or (0x2090 <= cp <= 0x209C)
+        or (0x1D62 <= cp <= 0x1D6A)
+        or cp == 0x2C7C
+    )
+
+
+def _is_lean_id_first(ch: str) -> bool:
+    cp = ord(ch)
+    if cp < 128:
+        return ch in _LEAN_ID_FIRST_ASCII
+    return _is_lean_letter_like(cp)
+
+
+def _is_lean_id_rest(ch: str) -> bool:
+    cp = ord(ch)
+    if cp < 128:
+        return ch in _LEAN_ID_REST_ASCII
+    return _is_lean_letter_like(cp) or _is_lean_subscript_alnum(cp)
+
+
+def _is_lean_id_cont_before(src: str, pos: int) -> bool:
+    """Return True iff `src[pos]` continues an unquoted Lean 4 identifier."""
+    if pos <= 0 or not _is_lean_id_rest(src[pos - 1]):
+        return False
+    k = pos - 1
+    while k > 0 and _is_lean_id_rest(src[k - 1]):
+        k -= 1
+    return _is_lean_id_first(src[k])
+
+
+def _custom_interp_prefix_kind(
+    src: str, pos: int, cmt_ends: Mapping[int, int]
+) -> int:
+    """Classify prefix before `src[pos] == '"'`: 2 = adjacent `<id>!"`, 1 = spaced ident, 0 = other."""
+    if pos > 0 and src[pos - 1] == "!" and _is_lean_id_cont_before(src, pos):
+        return 2
+    k = pos - 1
+    while k >= 0:
+        cmt_start = cmt_ends.get(k + 1)
+        if cmt_start is not None:
+            k = cmt_start - 1
+            continue
+        if src[k].isspace():
+            k -= 1
+            continue
+        if src[k] == "»" or _is_lean_id_cont_before(src, k + 1):
+            return 1
+        return 0
+    return 0
+
+
+def _plain_span_code_and_desync(src: str, start: int, end: int) -> tuple[str, bool]:
+    """Scan `src[start:end]` as plain strings/code; return `(exposed_code, desynced)`."""
+    i = start
+    in_s = False
+    out: list[str] = []
+    search_str = _STRIP_STR_RE.search
+    search_norm = _STRIP_NORMAL_RE.search
+    while i < end:
+        if in_s:
+            m = search_str(src, i, end)
+            if m is None:
+                return "".join(out), True
+            p = m.start()
+            if src[p] == "\\":
+                if p + 1 >= end:
+                    return "".join(out), True
+                i = p + 2
+            else:
+                in_s = False
+                i = p + 1
+        else:
+            m = search_norm(src, i, end)
+            pos = m.start() if m is not None else end
+            if pos > i:
+                out.append(src[i:pos])
+            if m is None:
+                break
+            ch = src[pos]
+            if ch == '"':
+                out.append('""')
+                in_s = True
+                i = pos + 1
+            elif ch in ("-", "/", "«"):
+                return "".join(out), True
+            else:
+                if not _is_lean_id_cont_before(src, pos):
+                    if pos + 3 < end and src[pos + 1] == "\\" and src[pos + 2] != "\n":
+                        k = pos + 3
+                        while k < end and src[k] != "\n" and src[k] != "'" and k - pos < 12:
+                            k += 1
+                        if k < end and src[k] == "'":
+                            out.append("''")
+                            i = k + 1
+                            continue
+                    elif (
+                        pos + 2 < end
+                        and src[pos + 1] not in ("\\", "\n", "'")
+                        and src[pos + 2] == "'"
+                    ):
+                        out.append("''")
+                        i = pos + 3
+                        continue
+                out.append("'")
+                i = pos + 1
+    return "".join(out), in_s
 _IDENT_BOUNDARY_S = (
     r"(?:^|(?<=[^\w'.!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
     r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f]))"
@@ -330,35 +458,51 @@ def _find_matching_rcomment(src: str, open_pos: int, cache: dict[int, int]) -> i
 
 
 def _try_spec_interp_str(
-    src: str, qpos: int, comment_cache: dict[int, int], track_states: bool = False
-) -> tuple[list[str], int, list[tuple[int, bool]], int] | None:
+    src: str,
+    qpos: int,
+    comment_cache: dict[int, int],
+    track_states: bool = False,
+    *,
+    keep_strings: bool = False,
+    allow_nested_str: bool = False,
+    allow_multiline_nested_str: bool = False,
+) -> tuple[list[str], int, list[tuple[int, bool]], int, bool] | None:
     """Speculatively scan `"..."` as `interpolatedStr` if all `{...}` close before `"`."""
     n = len(src)
     j = qpos + 1
-    segs = ['""']
+    segs = ['"' if keep_strings else '""']
     nl_total = 0
     spec_states: list[tuple[int, bool]] = []
+    used_nested_str = False
     count_nl = src.count
     find_nl = src.find
     search_interp_str = _STRIP_INTERP_STR_RE.search
     search_interp_code = _STRIP_INTERP_CODE_RE.search
     search_comment = _STRIP_COMMENT_RE.search
+    search_str = _STRIP_STR_RE.search
     while j < n:
         m = search_interp_str(src, j)
         if m is None:
             return None
         p = m.start()
         nl = count_nl("\n", j, p)
-        if nl:
+        if keep_strings:
+            if p > j:
+                segs.append(src[j:p])
+        elif nl:
             segs.append("\n" * nl)
+        if nl:
             nl_total += nl
             if track_states:
                 spec_states.extend([(0, True)] * nl)
         ch_s = src[p]
         if ch_s == "\\":
             if p + 1 < n:
-                if src[p + 1] == "\n":
+                if keep_strings:
+                    segs.append(src[p : p + 2])
+                elif src[p + 1] == "\n":
                     segs.append("\n")
+                if src[p + 1] == "\n":
                     nl_total += 1
                     if track_states:
                         spec_states.append((0, True))
@@ -366,9 +510,11 @@ def _try_spec_interp_str(
             else:
                 return None
         elif ch_s == '"':
-            return segs, nl_total, spec_states, p + 1
+            if keep_strings:
+                segs.append('"')
+            return segs, nl_total, spec_states, p + 1, used_nested_str
         else:
-            segs.append(" {")
+            segs.append("{" if keep_strings else " {")
             j = p + 1
             b = 1
             while j < n and b > 0:
@@ -376,6 +522,49 @@ def _try_spec_interp_str(
                 if mk is None:
                     return None
                 pk = mk.start()
+                chk = src[pk]
+                if chk == '"':
+                    h = pk
+                    while h > j and src[h - 1] == "#":
+                        h -= 1
+                    if (
+                        allow_nested_str
+                        and h > j
+                        and src[h - 1] == "r"
+                        and (
+                            h - 1 == 0
+                            or (src[h - 2] != "." and not _is_lean_id_cont_before(src, h - 1))
+                        )
+                    ):
+                        r_start = h - 1
+                        if r_start > j:
+                            ck = src[j:r_start]
+                            segs.append(ck)
+                            nl_k = ck.count("\n")
+                            if nl_k:
+                                nl_total += nl_k
+                                if track_states:
+                                    spec_states.extend([(0, True)] * nl_k)
+                        n_hashes = pk - h
+                        close_delim = '"' + ("#" * n_hashes)
+                        end_raw = find_nl(close_delim, pk + 1)
+                        if end_raw == -1:
+                            return None
+                        nl_r = count_nl("\n", pk + 1, end_raw)
+                        if nl_r and not allow_multiline_nested_str:
+                            return None
+                        end_after = end_raw + 1 + n_hashes
+                        if keep_strings:
+                            segs.append(src[r_start:end_after])
+                        else:
+                            segs.append('""' + ("\n" * nl_r))
+                        if nl_r:
+                            nl_total += nl_r
+                            if track_states:
+                                spec_states.extend([(0, True)] * nl_r)
+                        used_nested_str = True
+                        j = end_after
+                        continue
                 if pk > j:
                     ck = src[j:pk]
                     segs.append(ck)
@@ -384,7 +573,6 @@ def _try_spec_interp_str(
                         nl_total += nl_k
                         if track_states:
                             spec_states.extend([(0, True)] * nl_k)
-                chk = src[pk]
                 if chk == "-":
                     nl_p = find_nl("\n", pk + 2)
                     if nl_p == -1:
@@ -416,7 +604,44 @@ def _try_spec_interp_str(
                             nl_total += nl_c
                     j = end_c
                 elif chk == '"':
-                    return None
+                    if not allow_nested_str:
+                        return None
+                    bs = 0
+                    bk = pk - 1
+                    while bk >= j and src[bk] == "\\":
+                        bs += 1
+                        bk -= 1
+                    if bs % 2 == 1:
+                        return None
+                    sj = pk + 1
+                    end_q = -1
+                    while sj < n:
+                        ms = search_str(src, sj)
+                        if ms is None:
+                            return None
+                        ps = ms.start()
+                        if src[ps] == "\\":
+                            if ps + 1 >= n:
+                                return None
+                            sj = ps + 2
+                        else:
+                            end_q = ps
+                            break
+                    if end_q == -1:
+                        return None
+                    nl_s = count_nl("\n", pk + 1, end_q)
+                    if nl_s and not allow_multiline_nested_str:
+                        return None
+                    if keep_strings:
+                        segs.append(src[pk : end_q + 1])
+                    else:
+                        segs.append('""' + ("\n" * nl_s))
+                    if nl_s:
+                        nl_total += nl_s
+                        if track_states:
+                            spec_states.extend([(0, True)] * nl_s)
+                    used_nested_str = True
+                    j = end_q + 1
                 elif chk == "«":
                     eg = find_nl("»", pk + 1)
                     if eg == -1:
@@ -427,7 +652,10 @@ def _try_spec_interp_str(
                         nl_total += nl_g
                         if track_states:
                             spec_states.extend([(0, True)] * nl_g)
-                    segs.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
+                    if keep_strings:
+                        segs.append(src[pk : eg + 1])
+                    else:
+                        segs.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
                     j = eg + 1
                 elif chk == "{":
                     b += 1
@@ -435,16 +663,16 @@ def _try_spec_interp_str(
                     j = pk + 1
                 elif chk == "}":
                     b -= 1
-                    segs.append('} ""' if b == 0 else "}")
+                    segs.append("}" if keep_strings else ('} ""' if b == 0 else "}"))
                     j = pk + 1
                 else:
-                    if pk == 0 or not (src[pk - 1].isalnum() or src[pk - 1] in "_'"):
+                    if not _is_lean_id_cont_before(src, pk):
                         if pk + 3 < n and src[pk + 1] == "\\" and src[pk + 2] != "\n":
                             k = pk + 3
                             while k < n and src[k] != "\n" and src[k] != "'" and k - pk < 12:
                                 k += 1
                             if k < n and src[k] == "'":
-                                segs.append("''")
+                                segs.append(src[pk : k + 1] if keep_strings else "''")
                                 j = k + 1
                                 continue
                         elif (
@@ -452,7 +680,7 @@ def _try_spec_interp_str(
                             and src[pk + 1] not in ("\\", "\n", "'")
                             and src[pk + 2] == "'"
                         ):
-                            segs.append("''")
+                            segs.append(src[pk : pk + 3] if keep_strings else "''")
                             j = pk + 3
                             continue
                     segs.append("'")
@@ -589,7 +817,10 @@ def scan_lean(
             if (
                 h > i
                 and src[h - 1] == "r"
-                and (h - 1 == 0 or not (src[h - 2].isalnum() or src[h - 2] in "_'!?"))
+                and (
+                    h - 1 == 0
+                    or (src[h - 2] != "." and not _is_lean_id_cont_before(src, h - 1))
+                )
             ):
                 r_start = h - 1
                 if r_start > i:
@@ -682,25 +913,43 @@ def scan_lean(
                     took_arg = True
                 interp_ready = False
                 arg_tail = False
-                if not keep_strings:
-                    tail_txt = "".join(out[-8:])[-200:].rstrip() if out else ""
-                    in_extern_attr = "@" in tail_txt and bool(_EXTERN_ATTR_TAIL_RE.search(tail_txt))
-                    spec = (
-                        None
-                        if in_extern_attr
-                        else _try_spec_interp_str(src, pos, comment_cache, track_states)
+                tail_txt = "".join(out[-8:])[-200:].rstrip() if out else ""
+                in_extern_attr = "@" in tail_txt and bool(_EXTERN_ATTR_TAIL_RE.search(tail_txt))
+                pfx_kind = (
+                    0 if in_extern_attr else _custom_interp_prefix_kind(src, pos, cmt_ends)
+                )
+                if not in_extern_attr and (not keep_strings or pfx_kind >= 1):
+                    spec = _try_spec_interp_str(
+                        src,
+                        pos,
+                        comment_cache,
+                        track_states,
+                        keep_strings=keep_strings,
+                        allow_nested_str=(pfx_kind >= 1),
+                        allow_multiline_nested_str=(pfx_kind == 2),
                     )
                     if spec is not None:
-                        segs, nl_cnt, spec_states, next_i = spec
-                        out.extend(segs)
-                        _record_newlines(nl_cnt)
-                        if track_states and spec_states:
-                            states.extend(spec_states)
-                        if took_arg:
-                            interp_ready = pending_args == 0
-                            arg_tail = True
-                        i = next_i
-                        continue
+                        segs, nl_cnt, spec_states, next_i, used_nested = spec
+                        adopt_spec = True
+                        extra_plain = ""
+                        if used_nested and pfx_kind == 1:
+                            plain_code, desynced = _plain_span_code_and_desync(src, pos, next_i)
+                            if keep_strings:
+                                adopt_spec = desynced
+                            elif not desynced and plain_code:
+                                extra_plain = " " + plain_code.replace("\n", " ")
+                        if adopt_spec:
+                            out.extend(segs)
+                            if extra_plain:
+                                out.append(extra_plain)
+                            _record_newlines(nl_cnt)
+                            if track_states and spec_states:
+                                states.extend(spec_states)
+                            if took_arg:
+                                interp_ready = pending_args == 0
+                                arg_tail = True
+                            i = next_i
+                            continue
                 str_finished_arg = took_arg
                 in_str = True
                 out.append('"' if keep_strings else '""')
@@ -773,7 +1022,7 @@ def scan_lean(
                 out.append("}")
             i = pos + 1
         else:
-            if pos == 0 or not (src[pos - 1].isalnum() or src[pos - 1] in "_'"):
+            if not _is_lean_id_cont_before(src, pos):
                 if pos + 3 < n and src[pos + 1] == "\\" and src[pos + 2] != "\n":
                     j = pos + 3
                     while j < n and src[j] != "\n" and src[j] != "'" and j - pos < 12:
@@ -806,9 +1055,7 @@ def scan_lean(
                         arg_tail = False
                     i = pos + 3
                     continue
-            after_ident_apos = pos > 0 and (
-                src[pos - 1].isalnum() or src[pos - 1] in "_'"
-            )
+            after_ident_apos = _is_lean_id_cont_before(src, pos)
             if arg_depth == 0 and arg_tail:
                 interp_ready = pending_args == 0
             else:
@@ -1315,19 +1562,27 @@ PROOF_SHARD_PREFIXES: tuple[str, ...] = (
 )
 NATIVE_CFG_PRE_RE_S = (
     r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
-    r"|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy|csimp|CSimp"
-    r"|externAttr|implementedByAttr)\b|«decide»"
+    r"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
+    r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    r"|externAttr|implementedByAttr|Attribute)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
     r"|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
+PROG_OVERRIDE_RE_S = (
+    r"\b(?:CSimp(?:\.ext(?:\.ext)?)?\.(?:add(?:LocalEntry|ScopedEntry|Entry|Core)?"
+    r"|modifyState|setState)"
+    r"|(?:externAttr|implementedByAttr)(?:\.ext)?\.(?:setParam|addEntry|modifyState|setState)"
+    r"|Attribute\.add)\b"
+)
 BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|nativeEqTrue|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-        r"|trustCompiler|elabAxiom|skipKernelTC|addDeclCore|setImplementedBy)\b"
-        r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+        r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+        r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
+        r"|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"|{PROG_OVERRIDE_RE_S}"
         r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
         rf"|{NATIVE_CFG_RE_S}",
         re.MULTILINE,
@@ -1344,7 +1599,6 @@ EXTERN_C_INLINE_FFI_ALLOWLIST: frozenset[str] = frozenset(
     {
         "native/LeanQbeNative.lean",
         "bv_decide_qbe/BvDecideQbe/FFI.lean",
-        "bv_decide_qbe/BvDecideQbe/AriscaFFI.lean",
         "bv_decide_qbe/BvDecideQbe/CecFFI.lean",
         "bv_decide_qbe/BvDecideQbe/FFIUtil.lean",
         "bv_decide_qbe/BvDecideQbePlugin.lean",
@@ -1379,7 +1633,9 @@ SKIP_KERNEL_TC_READONLY_FILES: frozenset[str] = frozenset(
     }
 )
 _READONLY_GET_RE = re.compile(r"\.get(?![A-Za-z0-9_'])")
-_DO_CHECK_RE = re.compile(r"\bdoCheck\b")
+_SAFE_ADD_DECL_CORE_CALL_RE = re.compile(
+    r"\.addDeclCore\s+\d+\s+\d+\s+[A-Za-z_][A-Za-z0-9_']*\s+none(?=\s*(?:\)|with\b))"
+)
 SORRY_AX_NEGATIVE_TEST_ALLOWLIST: frozenset[str] = frozenset(
     {
         "attest/Test/AttestTest.lean",
@@ -1452,41 +1708,62 @@ def is_allowed_extern_attr(rel_path: str, cleaned_attr: str) -> bool:
     )
 
 
+def is_allowed_banned_match(
+    rel_path: str,
+    text: str,
+    m: re.Match[str] | _SpanMatch,
+    *,
+    extra_allowed: AbstractSet[str] = frozenset(),
+    allow_quoted_sorry_ax: bool | None = None,
+) -> bool:
+    """True when a single banned-token match `m` in `text` is allowlisted for `rel_path`."""
+    norm = rel_path.lstrip("./")
+    tok = " ".join(m.group(0).split())
+    allowed = BANNED_TOKEN_ALLOWLIST.get(norm, frozenset())
+    if tok in allowed or tok in extra_allowed:
+        if tok == "addDeclCore":
+            return (
+                m.start() > 0
+                and _SAFE_ADD_DECL_CORE_CALL_RE.match(text, m.start() - 1) is not None
+            )
+        return True
+    if (
+        norm in SKIP_KERNEL_TC_READONLY_FILES
+        and tok == "skipKernelTC"
+        and text[: m.start()].endswith("debug.")
+        and _READONLY_GET_RE.match(text, m.end()) is not None
+    ):
+        return True
+    use_quoted_sa = (
+        norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+        if allow_quoted_sorry_ax is None
+        else allow_quoted_sorry_ax
+    )
+    if (
+        use_quoted_sa
+        and tok == "sorryAx"
+        and m.start() > 0
+        and text[m.start() - 1] == "`"
+    ):
+        return True
+    return False
+
+
 def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     """True when every banned token on `line` is allowlisted for `rel_path`."""
     norm = rel_path.lstrip("./")
-    allowed = BANNED_TOKEN_ALLOWLIST.get(norm, frozenset())
-    allow_quoted_sorry_ax = norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
-    allow_readonly_skip_tc = norm in SKIP_KERNEL_TC_READONLY_FILES
-    if not allowed and not allow_quoted_sorry_ax and not allow_readonly_skip_tc:
+    if (
+        norm not in BANNED_TOKEN_ALLOWLIST
+        and norm not in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+        and norm not in SKIP_KERNEL_TC_READONLY_FILES
+    ):
         return False
     if AXIOM_DECL_RE.search(line):
         return False
     matches = list(BANNED_TOKEN_RE.finditer(line))
     if not matches:
         return False
-    for m in matches:
-        tok = m.group(0)
-        if tok in allowed:
-            if tok == "addDeclCore" and _DO_CHECK_RE.search(line):
-                return False
-            continue
-        if (
-            allow_readonly_skip_tc
-            and tok == "skipKernelTC"
-            and line[: m.start()].endswith("debug.")
-            and _READONLY_GET_RE.match(line, m.end()) is not None
-        ):
-            continue
-        if (
-            allow_quoted_sorry_ax
-            and tok == "sorryAx"
-            and m.start() > 0
-            and line[m.start() - 1] == "`"
-        ):
-            continue
-        return False
-    return True
+    return all(is_allowed_banned_match(norm, line, m) for m in matches)
 
 
 def _pop_scope(scopes: list, end_name: str | None) -> None:

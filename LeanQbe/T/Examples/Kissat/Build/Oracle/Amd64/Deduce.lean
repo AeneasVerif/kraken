@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS16
@@ -54,7 +55,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/b/o/yt///tsj/v/D000A6789ABC00"]
   { h with crossData := CrossOracleS16.cd_x64_kissat_analyze_reason }
 @[expose] def ext_kissat_analyze_reason : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Deduce.ext_kissat_analyze_reason
 
 @[expose] def hint_kissat_reset_analyzed : x64Isa.Hints := _decH #[
   "D23181A27020206243101061216400000001463AA8849040001463AA88491240101563AA8849K20500000a",
@@ -78,10 +79,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "po//zl/x/yl/V00056789ABC00"]
   { h with crossData := CrossOracleS16.cd_x64_kissat_large_on_the_fly_strengthen }
 @[expose] def ext_kissat_large_on_the_fly_strengthen : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0)]
+  Oracle.Deduce.sigs_kissat_large_on_the_fly_strengthen.zip [184, 328, 24, 0]
 
 @[expose] def hint_kissat_binary_on_the_fly_strengthen : x64Isa.Hints :=
   let h := _decH #[
@@ -98,10 +96,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "0016789ABC00"]
   { h with crossData := CrossOracleS16.cd_x64_kissat_binary_on_the_fly_strengthen }
 @[expose] def ext_kissat_binary_on_the_fly_strengthen : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0)]
+  Oracle.Deduce.sigs_kissat_binary_on_the_fly_strengthen.zip [184, 328, 24, 0]
 
 @[expose] def hint_kissat_on_the_fly_subsume : x64Isa.Hints := _decH #[
   "V570512281700100031010017110701311701120702410701311709080601085000000030000001449C25A",
@@ -128,21 +123,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "789ABC00"]
   { h with crossData := CrossOracleS17.cd_x64_kissat_deduce_first_uip_clause }
 @[expose] def ext_kissat_deduce_first_uip_clause : List (SigEntry × Nat) :=
-  [(("kissat_analyze_reason", [i64, i32, i32], [.bool]), 144),
-   (("kissat_reset_analyzed", [i64], []), 0),
-   (("kissat_large_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 424),
-   (("kissat_binary_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 392)]
+  Oracle.Deduce.sigs_kissat_deduce_first_uip_clause.zip [144, 0, 424, 392]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_analyze_literal,
     hint_kissat_analyze_reason, hint_kissat_reset_analyzed,
     hint_kissat_large_on_the_fly_strengthen, hint_kissat_binary_on_the_fly_strengthen,
     hint_kissat_on_the_fly_subsume, hint_kissat_deduce_first_uip_clause]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_mark_added_literal", [i64, i32], []), 0)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Deduce.sigs.zip [0, 184, 328, 24, 0]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce

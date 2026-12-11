@@ -4,6 +4,7 @@ import LeanQbe.T.Arm64.Native.ByteSem
 import LeanQbe.T.Arm64.Native.ByteSemDecode
 import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
 import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
+import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 import LeanQbe.T.Arm64.AsmV2.Encode
 import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.FlatLemmas
@@ -142,8 +143,26 @@ public def s2_08_adrp_int64_prop : Prop :=
 
 public theorem s2_08_adrp_accepts_aligned_int64 : s2_08_adrp_int64_prop := by
   unfold s2_08_adrp_int64_prop adrpTargetMatches signedAdrDelta; decide
+
+public def s2_08_adrp_page_label_prop : Prop :=
+  adrpTargetPageMatches 0 0 0 (fun _ => some 0x800) (.label "L")
+
+public theorem s2_08_adrp_page_accepts_label : s2_08_adrp_page_label_prop :=
+  ⟨0x800, rfl, by decide⟩
+
+public def s2_08_page_decodeRel_unaligned_prop : Prop :=
+  ∀ labelsNat poolAddr bs sz ins pc labels,
+    ¬ NativeBridge.ArmXmlKrakenPageDecodeRel 0x1004 labelsNat poolAddr bs sz ins pc labels
+
+public theorem s2_08_page_decodeRel_rejects_unaligned_base :
+    s2_08_page_decodeRel_unaligned_prop := by
+  intro _ _ _ _ _ _ _ h
+  have hmod := h.1
+  revert hmod; decide
 #assert_std3 s2_08_adrp_rejects_label
 #assert_std3 s2_08_adrp_accepts_aligned_int64
+#assert_std3 s2_08_adrp_page_accepts_label
+#assert_std3 s2_08_page_decodeRel_rejects_unaligned_base
 
 /-! ## S2-09: `ArmXmlSpec.decodeBitMask` Accepts Valid Non-Canonical `immr >= e` Encodings -/
 

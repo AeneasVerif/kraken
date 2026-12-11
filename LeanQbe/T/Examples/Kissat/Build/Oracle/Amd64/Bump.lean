@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
@@ -34,12 +35,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "H2011024304050604270405121819481A0440000000034B8160153010034B81602563020254BL7OC81601A",
   "5010202001M20230iWWWeWu50mWWWWXWW00eWYWeWmWG0aWWWWWe00/d/x/j+h+V0000645620700"]
 @[expose] def ext_kissat_rescale_scores_impl : List (SigEntry × Nat) :=
-  [(("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+  Oracle.Bump.ext_kissat_rescale_scores_impl
 
 @[expose] def hint_kissat_rescale_scores : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_rescale_scores : List (SigEntry × Nat) :=
-  [(("kissat_rescale_scores_impl", [i64], []), 144)]
+  Oracle.Bump.ext_kissat_rescale_scores
 
 @[expose] def hint_kissat_bump_variable : x64Isa.Hints := _decH #[
   "YA2B291A231609080305060D0906090808080303030E0E1602030606030E030E09060503060E0609060309",
@@ -48,14 +48,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "0730ZWZikZmYkXcgWuWWWWWWaWWWXj60XWWWmWWWWWWWWWYWWWWWWWWWWWWW00mWWeWmmWemqWWnWWWWWWWWWa",
   "qWW80XmXcYXqWYWYWWWWWWeWWZWWWWW00X+///l++//k+d/+z/+/old+//otd/F0000645620700"]
 @[expose] def ext_kissat_bump_variable : List (SigEntry × Nat) :=
-  [(("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("kissat_rescale_scores_impl", [i64], []), 144)]
+  Oracle.Bump.ext_kissat_bump_variable
 
 @[expose] def hint_kissat_bump_score_increment : x64Isa.Hints := _decH #[
   "2281910000000102041010X00G000+V00001400"]
 @[expose] def ext_kissat_bump_score_increment : List (SigEntry × Nat) :=
-  [(("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_rescale_scores_impl", [i64], []), 144)]
+  Oracle.Bump.ext_kissat_bump_score_increment
 
 @[expose] def hint_kissat_reassign_queue_stamps : x64Isa.Hints := _decH #[
   "G2E1F1G16043536060403041526042606300000000348AG6E1530110448AG6E8F3563403100pXeWYuYL0eW",
@@ -125,25 +123,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "ty//zttxzx+/zxt/jzl/k/x/lx////N0006645620700"]
   { h with crossData := CrossOracleS03.cd_x64_kissat_bump_analyzed }
 @[expose] def ext_kissat_bump_analyzed : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("kissat_bump_variable", [i64, i32], []), 208),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_rescale_scores_impl", [i64], []), 144),
-   (("kissat_sort_bump_queue", [i64, i64], []), 56),
-   (("kissat_move_to_front", [i64, i32], []), 24)]
+  Oracle.Bump.sigs_kissat_bump_analyzed.zip [0, 48, 80, 208, 80, 144, 56, 24]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_rescale_scores_impl,
     hint_kissat_rescale_scores, hint_kissat_bump_variable, hint_kissat_bump_score_increment,
     hint_kissat_reassign_queue_stamps, hint_kissat_move_to_front, hint_kissat_bump_queue_sift,
     hint_kissat_sort_bump_queue, hint_kissat_bump_analyzed]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_div", [i64, i64], [i64]), 80),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 48)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Bump.ext
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Bump

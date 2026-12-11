@@ -65,7 +65,9 @@ public theorem bwenL0VerifiedSolverX64_spec (workLen outLen : Nat)
 
 /-- **Closed x86-64 Machine-Code Exact `ℓ₀` Global Optimality Theorem (`<= std3`):**
 Whenever `bwenL0VerifiedSolverImg` runs under `byteSem` on an admitted `(prob, cfg)` input and
-returns `obs.rc = 1#64`, the returned `beta_best` in `work[64..64+8*p)` is box-feasible and
+returns `obs.rc = 1#64`, the decoded `cfg` words `cws` bind `tolBit = cws[0]` and
+`lam0 j = cws[3 + j]`, the certified output header `ows` binds `ows[0] = 1#64` and
+`pHiBit = ows[2]`, and the returned `beta_best` in `work[64..64+8*p)` is box-feasible and
 **globally `tol`-optimal** over EVERY box-feasible `β ∈ [lo, hi]^p`:
 `unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit`! -/
 public theorem bwenL0VerifiedSolverX64_global_opt_sound (workLen outLen : Nat)
@@ -82,7 +84,15 @@ public theorem bwenL0VerifiedSolverX64_global_opt_sound (workLen outLen : Nat)
       bytes64 ows = wb'.take bwenOutHdrBytes ∧
       bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
       decodeProbWords pws = some P ∧ L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
       f64IsFinite pHiBit = true ∧
       betaWs.length = P.p ∧
       (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧

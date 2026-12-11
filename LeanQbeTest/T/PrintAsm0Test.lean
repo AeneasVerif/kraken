@@ -5,7 +5,7 @@ import LeanQbe.T.Amd64.PrintAsm0Lemmas
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ToFlat
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
 import Kraken.X64.PrintATT
@@ -16,7 +16,7 @@ meta import LeanQbe.T.Amd64.PrintAsm0Lemmas
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ToFlat
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import Kraken.X64.PrintATT
@@ -294,12 +294,12 @@ private def topoSortDecls (ds : List LcDecl) : List LcDecl :=
 private def printAsm0GlobalsCount : Nat :=
   let consts := printAsm0LcMod.decls.filter fun d => d.params.isEmpty && !d.retTy.isScalar
   let allLits := printAsm0LcMod.decls.map (·.body.lits)
-  let strs := dedupStr (allLits.flatMap (·.1))
-  let bigNats := dedupNat (allLits.flatMap (·.2))
+  let strs := dedupStrFast (allLits.flatMap (·.1))
+  let bigNats := dedupNatFast (allLits.flatMap (·.2))
   consts.length + strs.length + bigNats.length
 
 private def printAsm0Lowered : Except String (List Frontend.C0.TFlatFn) :=
-  lowerModule { printAsm0LcMod with decls := topoSortDecls printAsm0LcMod.decls }
+  lowerModuleFast { printAsm0LcMod with decls := topoSortDecls printAsm0LcMod.decls }
 
 private def printAsm0MaxCompiledDirs : Except String Nat := do
   let tfs ← printAsm0Lowered

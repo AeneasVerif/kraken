@@ -863,6 +863,7 @@ environment `ρ`, label environment `J`, and mutable memory `m` (matching `T.wpR
     ∀ (p : BitVec 64) (bs : List UInt8),
       aligned p align →
       bs.length = size →
+      (bs.At p).inter ro.mem = ∅ →
       ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
         ∀ (done : Cont (outs.map (·.ty))),
           (∀ res m_out,
@@ -1105,7 +1106,7 @@ private theorem lExprToTFlat_soundRo_gen (ro : RoState) (Γ : Env) {rs : List Ty
           Except.pure, Except.ok.injEq] at hflat
         subst hflat
         dsimp only [denote, wpRo]
-        refine ⟨hok, fun p bs hal hlen m_all hm_all done hdone => ?_⟩
+        refine ⟨hok, fun p bs hal hlen hdisjRo m_all hm_all done hdone => ?_⟩
         have hvBody : VOk cBody (ρ.set ptr.id i64 p) (⟨i64, p⟩ :: vs) :=
           hv.pushVar ptr hptr p
         have hjBody : JOk cBody (JEnv.empty.set doneLbl ts done) [⟨ts, done⟩] :=
@@ -1124,7 +1125,7 @@ private theorem lExprToTFlat_soundRo_gen (ro : RoState) (Γ : Env) {rs : List Ty
           (fun g cs xs m_out => (X g cs xs ⋆ region p size) m_out)
           cBody tbody hb (ρ.set ptr.id i64 p) (JEnv.empty.set doneLbl ts done)
           (⟨i64, p⟩ :: vs) [⟨ts, done⟩] hvBody hjBody m_all
-          (hbody p bs hal hlen m_all hm_all done hdoneL)
+          (hbody p bs hal hlen hdisjRo m_all hm_all done hdoneL)
 
 private theorem lBlocksToTBlocks_soundRo_gen (ro : RoState) (Γ : Env) {rs : List Ty} :
     ∀ (blks : List (Nat × List LVar × LExpr)) (Q : Post rs) (X : XPost) (c : LFlatCtx)

@@ -29,6 +29,7 @@ public import LeanQbe.T.CT.PublicFlow
 public import LeanQbe.T.CT.Refines
 public import LeanQbe.T.CT.Semantics
 public import LeanQbe.T.CT.SmoothCT
+public import LeanQbe.T.CT.SmoothCTAlloc
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode
@@ -89,6 +90,7 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
+public import LeanQbe.T.DualArchCertElab
 public import LeanQbe.T.DualArchCertKit
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Exec.Core
@@ -359,6 +361,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
+public import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
@@ -409,6 +412,7 @@ public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.LoopRotateLemmas
 public import LeanQbe.T.LoopRotateLemmas0
+public import LeanQbe.T.LoopRotateLemmas1
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertBinaryHost
 public import LeanQbe.T.MainCertCore
@@ -449,6 +453,8 @@ public import LeanQbe.T.MemLoadLemmas2
 public import LeanQbe.T.MemLoadLemmas3
 public import LeanQbe.T.MemLoadLemmas4
 public import LeanQbe.T.MemLoadLemmas5
+public import LeanQbe.T.Mix.CodeMap
+public import LeanQbe.T.Mix.RoLink
 public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Native.AbiCleanCommon
@@ -473,6 +479,7 @@ public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.RealizeCommonElab
+public import LeanQbe.T.Native.RoPortable
 public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Std3Guard
@@ -509,8 +516,6 @@ public import LeanQbe.T.OptFlatLoadGatherLemmas1
 public import LeanQbe.T.OptFlatLoop
 public import LeanQbe.T.OptFlatLoopLemmas
 public import LeanQbe.T.OptFlatLoopLemmas0
-public import LeanQbe.T.OptFlatLoopLemmas1
-public import LeanQbe.T.OptFlatLoopLemmas2
 public import LeanQbe.T.OptFlatMem
 public import LeanQbe.T.OptFlatMemLemmas
 public import LeanQbe.T.OptFlatPathCond
@@ -684,6 +689,7 @@ public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Xcap.Bridge
+public import LeanQbe.T.Xcap.BridgeRo
 public import LeanQbe.T.Xcap.Core
 public import LeanQbe.T.Xcap.Lfp
 public import LeanQbe.T.Xcap.Link
@@ -693,6 +699,7 @@ public import LeanQbe.T.ZeroPeelAffineLemmas
 public import LeanQbe.T.ZeroPeelAffineLemmas1
 public import LeanQbe.T.ZeroPeelAffineLemmas2
 public import LeanQbe.T.ZeroPeelAffineLemmas3
+public import LeanQbe.T.ZeroPeelCoreLemmas
 public import LeanQbe.T.ZeroPeelLebLemmas
 public import LeanQbe.T.ZeroPeelLemmas
 public import LeanQbe.T.ZeroPeelLemmas1

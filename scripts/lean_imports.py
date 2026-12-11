@@ -45,8 +45,10 @@ try:
         NATIVE_CFG_PRE_RE_S,
         NATIVE_CFG_RE_S,
         NS_OPEN_RE,
+        PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
         TOP_DECL_RE,
@@ -86,6 +88,7 @@ try:
         classify_lean_diff_edit_kind,
         collect_hygiene_violations,
         is_allowed_banned_line,
+        is_allowed_banned_match,
         is_allowed_extern_attr,
         is_proof_shard_path,
         iter_decide_config_matches,
@@ -130,8 +133,10 @@ except ImportError:
         NATIVE_CFG_PRE_RE_S,
         NATIVE_CFG_RE_S,
         NS_OPEN_RE,
+        PROG_OVERRIDE_RE_S,
         PROOF_SHARD_PREFIXES,
         SEC_OPEN_RE,
+        SKIP_KERNEL_TC_READONLY_FILES,
         SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
         THM_DECL_RE,
         TOP_DECL_RE,
@@ -171,6 +176,7 @@ except ImportError:
         classify_lean_diff_edit_kind,
         collect_hygiene_violations,
         is_allowed_banned_line,
+        is_allowed_banned_match,
         is_allowed_extern_attr,
         is_proof_shard_path,
         iter_decide_config_matches,
@@ -1080,12 +1086,21 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
             if hit_str not in hits:
                 hits.append(hit_str)
-    if has_tok and "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
+    if (
+        has_tok
+        and ("@[" in cleaned or "attribute" in cleaned)
+        and ("extern" in cleaned or "implemented_by" in cleaned or "csimp" in cleaned)
+    ):
         for m in BANNED_ATTR_RE.finditer(cleaned):
             full = _ATTR_BLOCK_RE.match(cleaned, m.start())
             if full is not None and is_allowed_extern_attr(rel_str, full.group(0)):
                 continue
-            hits.append(f"{rel_str}:{cleaned.count(chr(10), 0, m.start()) + 1}: {m.group(0)}")
+            hit_str = (
+                f"{rel_str}:{cleaned.count(chr(10), 0, m.start()) + 1}: "
+                f"{m.group(0).replace(chr(10), ' ')}"
+            )
+            if hit_str not in hits:
+                hits.append(hit_str)
     return hits
 
 
@@ -1120,6 +1135,8 @@ def _scan_cache_version() -> str:
         h.update(f"ffi:{rel}\0".encode("utf-8"))
     for rel in sorted(SORRY_AX_NEGATIVE_TEST_ALLOWLIST):
         h.update(f"sorryax:{rel}\0".encode("utf-8"))
+    for rel in sorted(SKIP_KERNEL_TC_READONLY_FILES):
+        h.update(f"skiptc_ro:{rel}\0".encode("utf-8"))
     for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
         h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
     return h.hexdigest()[:16]
@@ -1262,6 +1279,7 @@ def scan_forbidden_tokens_with_count(
                     rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
                     or rel_str.lstrip("./") in EXTERN_C_INLINE_FFI_ALLOWLIST
                     or rel_str.lstrip("./") in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+                    or rel_str.lstrip("./") in SKIP_KERNEL_TC_READONLY_FILES
                     or rel_str.lstrip("./") in BANNED_TOKEN_ALLOWLIST
                 )
                 ckey = f"{sha}:{rel_str}" if is_allowlisted else sha

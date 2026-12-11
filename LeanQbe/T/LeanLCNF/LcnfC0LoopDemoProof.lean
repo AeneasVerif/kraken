@@ -282,31 +282,11 @@ private theorem sep_of_bytes_append {a : BitVec 64} {bs1 bs2 : List UInt8}
 
 private theorem lcnfC0Rt_At_of_bytes64 (p : BitVec 64) (h : LcnfC0Rt) :
     LcnfC0Rt.At p h ((bytes64 (nvBnHdrWords h)).At (p + 33536#64)) := by
-  have ha := array64_bytes (p + 33536#64) (nvBnHdrWords h)
-    (by dsimp [nvBnHdrWords]; decide)
+  have ha := array64_bytes (p + 33536#64) (nvBnHdrWords h) (by dsimp [nvBnHdrWords]; decide)
   dsimp only [nvBnHdrWords] at ha
-  simp only [array64, cell64_eq_cell] at ha
+  simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at ha
   unfold LcnfC0Rt.At
-  refine sep_cast ha ?_
-  rw [show (8 : BitVec 64) = 8#64 from rfl,
-    BitVec.add_assoc p 33536#64 8#64, show (33536#64 + 8#64 : BitVec 64) = 33544#64 from rfl,
-    BitVec.add_assoc p 33544#64 8#64, show (33544#64 + 8#64 : BitVec 64) = 33552#64 from rfl,
-    BitVec.add_assoc p 33552#64 8#64, show (33552#64 + 8#64 : BitVec 64) = 33560#64 from rfl,
-    BitVec.add_assoc p 33560#64 8#64, show (33560#64 + 8#64 : BitVec 64) = 33568#64 from rfl,
-    BitVec.add_assoc p 33568#64 8#64, show (33568#64 + 8#64 : BitVec 64) = 33576#64 from rfl,
-    BitVec.add_assoc p 33576#64 8#64, show (33576#64 + 8#64 : BitVec 64) = 33584#64 from rfl,
-    BitVec.add_assoc p 33584#64 8#64, show (33584#64 + 8#64 : BitVec 64) = 33592#64 from rfl,
-    BitVec.add_assoc p 33592#64 8#64, show (33592#64 + 8#64 : BitVec 64) = 33600#64 from rfl,
-    BitVec.add_assoc p 33600#64 8#64, show (33600#64 + 8#64 : BitVec 64) = 33608#64 from rfl,
-    BitVec.add_assoc p 33608#64 8#64, show (33608#64 + 8#64 : BitVec 64) = 33616#64 from rfl,
-    BitVec.add_assoc p 33616#64 8#64, show (33616#64 + 8#64 : BitVec 64) = 33624#64 from rfl,
-    BitVec.add_assoc p 33624#64 8#64, show (33624#64 + 8#64 : BitVec 64) = 33632#64 from rfl,
-    BitVec.add_assoc p 33632#64 8#64, show (33632#64 + 8#64 : BitVec 64) = 33640#64 from rfl,
-    BitVec.add_assoc p 33640#64 8#64, show (33640#64 + 8#64 : BitVec 64) = 33648#64 from rfl,
-    BitVec.add_assoc p 33648#64 8#64, show (33648#64 + 8#64 : BitVec 64) = 33656#64 from rfl,
-    BitVec.add_assoc p 33656#64 8#64, show (33656#64 + 8#64 : BitVec 64) = 33664#64 from rfl,
-    sep_emp]
-  ac_rfl
+  exact sep_cast ha (by ac_rfl)
 
 private theorem smallPools_empty_emp (k : Nat) (hk : k ≤ rtNumClasses) :
     smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) k = emp := by

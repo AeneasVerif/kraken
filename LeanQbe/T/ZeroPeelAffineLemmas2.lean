@@ -26,6 +26,10 @@ namespace LeanQbe.T
 open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
+open ZeroPeel (denoteArgs_singleton_some denoteArgs_pair_some offVal_exists_of_wf
+  toBytes_add toBytes_add_mul nat_lor_two_mul nat_lor_shiftLeft toBytes_bv_mod
+  ByteDisj byteDisj_symm byteDisj_sub byteDisj_of_intervals
+  storeBytes_preserves_dom storeMem_preserves_dom storeBytes_comm_disjoint)
 
 /-! ## Section 2: `SymAff` Relational Semantics & `matchAffineBody_spec` -/
 
@@ -380,29 +384,6 @@ private theorem evalSymCmp32_correct {vsOuter : List ((t : Ty) × Val t)} {iVal 
     cases sb <;>
       first | exact trivial | (rw [ZeroPeel.sigma_val_eq hb]; exact evalSymCmp32_left false ha)
   | eq | ne | slt | sle | sgt | sge => exact trivial
-
-private theorem denoteArgs_singleton_some {V : Ty → Type} {vs : List ((t : Ty) × V t)}
-    {t : Ty} {a : Arg K t} {va : Arg V t}
-    (h : denoteArgs vs (ts := [t]) (a, ()) = some (va, ())) : denoteArg vs a = some va := by
-  rw [ZeroPeel.denoteArgs_singleton_eq] at h; cases hd : denoteArg vs a <;> simp_all
-
-private theorem denoteArgs_pair_some {V : Ty → Type} {vs : List ((t : Ty) × V t)}
-    {t1 t2 : Ty} {a : Arg K t1} {b : Arg K t2} {va : Arg V t1} {vb : Arg V t2}
-    (h : denoteArgs vs (ts := [t1, t2]) (a, b, ()) = some (va, vb, ())) :
-    denoteArg vs a = some va ∧ denoteArg vs b = some vb := by
-  rw [ZeroPeel.denoteArgs_pair_eq] at h
-  cases hda : denoteArg vs a <;> cases hdb : denoteArg vs b <;> simp_all
-
-private theorem offVal_exists_of_wf {GOuter : List Ty} {vsOuter : List ((t : Ty) × Val t)}
-    (hCtx : CtxTypes GOuter vsOuter) {off? : Option (Arg K i64)}
-    (hwf : off?.all (checkArg GOuter i64) = true) :
-    ∃ oVal : BitVec 64, ZeroPeel.offVal vsOuter off? = some oVal := by
-  cases off? with
-  | none => exact ⟨0#64, rfl⟩
-  | some off =>
-    rw [Option.all_some] at hwf
-    obtain ⟨offA, hdo⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtx hwf)
-    exact ⟨offA.val, by dsimp only [ZeroPeel.offVal]; rw [hdo]; rfl⟩
 
 private theorem evalSymAff_push_other {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
     {iVal : Val (affIvTy is32)} {vsLocal : List ((t : Ty) × Val t)}
@@ -1279,81 +1260,6 @@ public theorem matchAffineBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 
 /-! ## Section 3: Byte Packing, Carry-Free `affStep64`, & `runAffScalarMem_step` -/
 
-private theorem toBytes_add (a b : Nat) (x : Nat) :
-    Int.toBytes (a + b) (x : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b ((x / 256 ^ a : Nat) : Int) := by
-  induction a generalizing x with
-  | zero => rw [Nat.zero_add, Nat.pow_zero, Nat.div_one]; rfl
-  | succ a ih =>
-    rw [Nat.succ_add]
-    dsimp only [Int.toBytes]
-    congr 1
-    have hd : ((x : Int) / 256) = ((x / 256 : Nat) : Int) := by omega
-    rw [hd, ih (x / 256), Nat.div_div_eq_div_mul, ← Nat.pow_succ']
-    rfl
-
-private theorem toBytes_add_mul (a b x y : Nat) (hx : x < 2 ^ (8 * a)) :
-    Int.toBytes (a + b) ((x + 2 ^ (8 * a) * y : Nat) : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b (y : Int) := by
-  have hp : 256 ^ a = 2 ^ (8 * a) := by
-    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]
-  rw [toBytes_add, hp]
-  congr 1
-  · rw [← Int.toBytes_emod a ((x + 2 ^ (8 * a) * y : Nat) : Int), ← Int.toBytes_emod a (x : Int)]
-    congr 1
-    simp only [Int.take]
-    have hpz : ((2 ^ (8 * a) : Nat) : Int) = (2 : Int) ^ (8 * a) := by push_cast; rfl
-    rw [← hpz]
-    push_cast
-    rw [Int.add_mul_emod_self_left]
-  · have hd : (x + 2 ^ (8 * a) * y) / 2 ^ (8 * a) = y := by
-      rw [Nat.add_mul_div_left _ _ (Nat.pow_pos (by decide)), Nat.div_eq_of_lt hx]; omega
-    rw [hd]
-
-private theorem nat_lor_two_mul (a b : Nat) :
-    a ||| (2 * b) = 2 * ((a / 2) ||| b) + a % 2 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-    have h1 : (2 * b) / 2 = b := by omega
-    have h2 : (2 * ((a / 2) ||| b) + a % 2) / 2 = (a / 2) ||| b := by omega
-    rw [h1, h2, Nat.testBit_or]
-
-private theorem nat_lor_shiftLeft (k x y : Nat) (hx : x < 2 ^ k) :
-    x ||| (y <<< k) = x + 2 ^ k * y := by
-  induction k generalizing x y with
-  | zero =>
-    have hx0 : x = 0 := by omega
-    subst hx0; simp
-  | succ k ih =>
-    have hsh : y <<< (k + 1) = 2 * (y <<< k) := by rw [Nat.shiftLeft_succ, Nat.mul_comm]
-    rw [hsh, nat_lor_two_mul, ih (x / 2) y (by rw [Nat.pow_succ] at hx; omega)]
-    rw [Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc]
-    omega
-
-private theorem toBytes_bv_mod {n m : Nat} (hm : 8 * m ≤ n) (x : BitVec n) :
-    Int.toBytes m x.toInt = Int.toBytes m (x.toNat : Int) := by
-  rw [← Int.toBytes_emod m x.toInt, ← Int.toBytes_emod m (x.toNat : Int)]
-  congr 1
-  simp only [Int.take]
-  have hc := BitVec.toInt_eq_toNat_cond x
-  have hd : ((2 : Int) ^ (8 * m)) ∣ ((2 ^ n : Nat) : Int) := by
-    refine ⟨(2 : Int) ^ (n - 8 * m), ?_⟩
-    have h1 : (2 : Int) ^ (8 * m) * (2 : Int) ^ (n - 8 * m) = (2 : Int) ^ n := by
-      rw [← Int.pow_add, Nat.add_sub_cancel' hm]
-    exact_mod_cast h1.symm
-  split at hc
-  · rw [hc]
-  · rw [hc]
-    obtain ⟨q, hq⟩ := hd
-    have heq : (x.toNat : Int) - ((2 ^ n : Nat) : Int) =
-        (x.toNat : Int) + (-q) * ((2 : Int) ^ (8 * m)) := by
-      rw [hq, Int.sub_eq_add_neg, Int.neg_mul, Int.mul_comm q]
-    rw [heq, Int.add_mul_emod_self_right]
-
 private theorem pair64_toNat (lo hi : BitVec 32) :
     (lo.setWidth 64 ||| (hi.setWidth 64 <<< 32)).toNat = lo.toNat + 2 ^ 32 * hi.toNat := by
   have hPowLt : (2 ^ 32 : Nat) < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by decide)
@@ -1438,62 +1344,6 @@ private theorem affStream_valAt_succ (s : AffStream) (x : BitVec 32) :
     s.valAt (x + 1#32) = s.valAt x + s.k := by
   simpa using affStream_valAt_add s x 1#32
 
-@[expose] public def ByteDisj (a : BitVec 64) (lenA : Nat) (b : BitVec 64) (lenB : Nat) : Prop :=
-  lenA ≤ 2 ^ 64 ∧ lenB ≤ 2 ^ 64 ∧
-  ∀ j1 < lenA, ∀ j2 < lenB, a + BitVec.ofNat 64 j1 ≠ b + BitVec.ofNat 64 j2
-
-public theorem byteDisj_symm {a : BitVec 64} {lenA : Nat} {b : BitVec 64} {lenB : Nat}
-    (h : ByteDisj a lenA b lenB) : ByteDisj b lenB a lenA :=
-  ⟨h.2.1, h.1, fun j2 hj2 j1 hj1 heq => h.2.2 j1 hj1 j2 hj2 heq.symm⟩
-
-public theorem byteDisj_sub {a : BitVec 64} {lenA : Nat} {b : BitVec 64} {lenB : Nat}
-    (h : ByteDisj a lenA b lenB) {offA subA offB subB : Nat}
-    (hA : offA + subA ≤ lenA) (hB : offB + subB ≤ lenB) :
-    ByteDisj (a + BitVec.ofNat 64 offA) subA (b + BitVec.ofNat 64 offB) subB := by
-  have h1 := h.1; have h2 := h.2.1
-  refine ⟨by omega, by omega, fun j1 hj1 j2 hj2 heq => ?_⟩
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add] at heq
-  exact h.2.2 (offA + j1) (by omega) (offB + j2) (by omega) heq
-
-public theorem byteDisj_of_intervals {loA : BitVec 64} {totA : Nat}
-    {loB : BitVec 64} {totB : Nat}
-    (hNoA : loA.toNat + totA < 2 ^ 64) (hNoB : loB.toNat + totB < 2 ^ 64)
-    (hSep : loA.toNat + totA ≤ loB.toNat ∨ loB.toNat + totB ≤ loA.toNat) :
-    ByteDisj loA totA loB totB := by
-  refine ⟨by omega, by omega, fun j1 hj1 j2 hj2 heq => ?_⟩
-  have h1 : (loA + BitVec.ofNat 64 j1).toNat = loA.toNat + j1 := by
-    have hlt1 : j1 < 2 ^ 64 := by omega
-    have hlt2 : loA.toNat + j1 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
-  have h2 : (loB + BitVec.ofNat 64 j2).toNat = loB.toNat + j2 := by
-    have hlt1 : j2 < 2 ^ 64 := by omega
-    have hlt2 : loB.toNat + j2 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
-  have hNat := congrArg BitVec.toNat heq
-  rw [h1, h2] at hNat
-  omega
-
-public theorem storeBytes_preserves_dom (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
-    (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (q : BitVec 64) :
-    ((m.storeBytes a bs).get? q).isSome = (m.get? q).isSome := by
-  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
-  by_cases hkb : q ∈ bs.At a
-  · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a q).1 hkb
-    have hm := hmem j hj
-    rw [Std.ExtHashMap.get?_eq_getElem?] at hm
-    cases hk1 : m[a + BitVec.ofNat 64 j]? with
-    | none => simp [hk1] at hm
-    | some _ => simp
-  · rw [Std.ExtHashMap.getElem?_eq_none hkb, Option.none_or]
-
-private theorem storeMem_preserves_dom (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t)
-    (hOk : storeOk m t a) (q : BitVec 64) :
-    ((storeMem m t a v).get? q).isSome = (m.get? q).isSome := by
-  rw [ZeroPeel.storeOk_iff_forall_mem] at hOk
-  rw [ZeroPeel.storeMem_eq_storeBytes]
-  exact storeBytes_preserves_dom m a _ (by simpa [Int.toBytes_length] using hOk) q
-
 public theorem affScalarChainOk_preserves_dom (i64Val : BitVec 64) (i32Val : BitVec 32) :
     (ss : List AffStream) → (m : Mem 64) → AffScalarChainOk m i64Val i32Val ss →
     (∀ q, ((applyAffScalarChain m i64Val i32Val ss).get? q).isSome = (m.get? q).isSome) ∧
@@ -1510,23 +1360,6 @@ public theorem affScalarChainOk_preserves_dom (i64Val : BitVec 64) (i32Val : Bit
     | tail _ ht =>
       exact (ZeroPeel.storeOk_storeMem_iff m i32 (s.ptr i64Val) (s.valAt i32Val) hOk i32
         (x.ptr i64Val)).1 (hOkR x ht)
-
-public theorem storeBytes_comm_disjoint (m : Mem 64) (a : BitVec 64) (bs1 : List UInt8)
-    (b : BitVec 64) (bs2 : List UInt8) (hDisj : ByteDisj a bs1.length b bs2.length) :
-    (m.storeBytes a bs1).storeBytes b bs2 = (m.storeBytes b bs2).storeBytes a bs1 := by
-  apply Std.ExtHashMap.ext_getElem?
-  intro k
-  simp only [mem_storeBytes_def, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
-  by_cases hk1 : k ∈ bs1.At a
-  · obtain ⟨j1, hj1, rfl⟩ := (mem_At_iff bs1 a k).1 hk1
-    have hk2 : a + BitVec.ofNat 64 j1 ∉ bs2.At b := by
-      intro hm
-      obtain ⟨j2, hj2, heq⟩ := (mem_At_iff bs2 b _).1 hm
-      exact hDisj.2.2 j1 hj1 j2 hj2 heq
-    rw [Std.ExtHashMap.getElem?_eq_none hk2]
-    cases (bs1.At a)[a + BitVec.ofNat 64 j1]? <;> cases m[a + BitVec.ofNat 64 j1]? <;> rfl
-  · rw [Std.ExtHashMap.getElem?_eq_none hk1]
-    cases (bs2.At b)[k]? <;> cases m[k]? <;> rfl
 
 @[expose] public def AffStream.wideBytes (s : AffStream) (i32Init : BitVec 32) :
     Nat → List UInt8
@@ -1692,20 +1525,6 @@ private theorem applyAffScalarChain_after_wideStreams (i64Init : BitVec 64) (i32
     rw [hWbSucc]
     exact applyAffScalarChain_after_wideStreams i64Init i32Init k _ rest hPair.2 hBnd
 
-private theorem bvW_setWidth64_add {w : Nat} (hw : w = 32 ∨ w = 64)
-    (iVal bndVal : BitVec w) (k : Nat) (hk : iVal.toNat + k ≤ bndVal.toNat) :
-    ZeroPeel.bv64OfW (iVal + BitVec.ofNat w k) = ZeroPeel.bv64OfW iVal + BitVec.ofNat 64 k := by
-  apply BitVec.eq_of_toNat_eq
-  have hltW : iVal.toNat + k < 2 ^ w := Nat.lt_of_le_of_lt hk bndVal.isLt
-  have hlt64 : iVal.toNat + k < 2 ^ 64 := by rcases hw with rfl | rfl <;> omega
-  have hkW : k < 2 ^ w := by omega
-  have hk64 : k < 2 ^ 64 := by omega
-  have hIV64 : iVal.toNat < 2 ^ 64 := by rcases hw with rfl | rfl <;> omega
-  dsimp only [ZeroPeel.bv64OfW]
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hkW, Nat.mod_eq_of_lt hk64, Nat.mod_eq_of_lt hltW,
-    Nat.mod_eq_of_lt hlt64, Nat.mod_eq_of_lt hIV64]
-
 public theorem bvW_setWidth32_add {w : Nat} (hw : w = 32 ∨ w = 64)
     (iVal bndVal : BitVec w) (k : Nat) (hk : iVal.toNat + k ≤ bndVal.toNat) :
     (iVal + BitVec.ofNat w k).setWidth 32 = iVal.setWidth 32 + BitVec.ofNat 32 k := by
@@ -1767,7 +1586,7 @@ public theorem runAffScalarMem_step_w {w : Nat} (hw : w = 32 ∨ w = 64)
       applyAffWideStreamsMem_preserves_dom _ _ k ss m hMapped
     have hL64 : ZeroPeel.bv64OfW (iVal + BitVec.ofNat w k) =
         ZeroPeel.bv64OfW iVal + BitVec.ofNat 64 k :=
-      bvW_setWidth64_add hw iVal bndVal k (by omega)
+      ZeroPeel.bvW_setWidth64_add hw iVal k (Nat.lt_of_le_of_lt (by omega) bndVal.isLt)
     have hL32 : (iVal + BitVec.ofNat w k).setWidth 32 = iVal.setWidth 32 + BitVec.ofNat 32 k :=
       bvW_setWidth32_add hw iVal bndVal k (by omega)
     rw [hL64, hL32] at hOkCur hJNext

@@ -926,6 +926,20 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                         FrZ T hints s₀ ra n
                           (Eq ro.mem ⋆ RfAt T hints s₀ false spNext (pad ⋆ Rest)) false))
                       (T.mach.mem s2) := sep_cast hbytes (by ac_rfl)
+                  have hdisjRo : (bs.At p).inter ro.mem = ∅ := by
+                    have hsepRo : ((bytes p bs ⋆ Eq ro.mem) ⋆
+                        (Eq m ⋆ array64 (baseZ T hints s₀ false) σ1 ⋆
+                          (if false then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+                           else csSaved T hints s₀ ra) ⋆
+                          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+                            (n - frameZ T hints false) ⋆
+                          RfAt T hints s₀ false spNext (pad ⋆ Rest)))
+                        (T.mach.mem s2) := by
+                      unfold FrZ at hbytes'
+                      exact sep_cast hbytes' (by ac_rfl)
+                    obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
+                    obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair
+                    exact hd
                   obtain ⟨m_all, hm_all, hmem_all⟩ := sep_extract_eq2 hbytes'
                   have hI_body : Inv T hints s₀ ra n
                       (Eq ro.mem ⋆
@@ -1053,7 +1067,7 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                     intro j hj; cases hj
                     simpa [List.length_append, Nat.add_assoc] using hlabExit
                   simp only [wpRo] at hwp
-                  have hwp_body := hwp.2 p bs haligned hbs m_all hm_all done hdone
+                  have hwp_body := hwp.2 p bs haligned hbs hdisjRo m_all hm_all done hdone
                   refine run_congr (by simp only [Nat.add_assoc, ptrOff, relOff])
                     (ihb p nv done nl (nv + 1) (nl + 1) (ip + 1) stBody (some nl) .empty .empty
                       spNext (pad ⋆ Rest) Q_body X_body cb nv1 nl1 ip1

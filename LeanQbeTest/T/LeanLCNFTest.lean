@@ -96,7 +96,7 @@ def declHas (short : String) (p : LcCode → Bool) : Bool :=
 /-! ## 2. Lowering, reification, `Func.Wf` -/
 
 /-- The lowered demo program (empty on a lowering error, which the `#guard`s below reject). -/
-def demoTfs : List TFlatFn := (lowerModule Demo.lcnfProgram).toOption.getD []
+def demoTfs : List TFlatFn := (lowerModuleFast Demo.lcnfProgram).toOption.getD []
 
 /-- The reified demo program. -/
 def demoFns : List Fn := Frontend.C0.tflatFnsToFns demoTfs
@@ -104,7 +104,7 @@ def demoFns : List Fn := Frontend.C0.tflatFnsToFns demoTfs
 /-- Every function of the lowered demo program is `Func.Wf`. -/
 theorem lcnf_demo_wf : ∀ f ∈ demoFns, f.Wf := Frontend.C0.tflatFnsToFns_wf demoTfs
 
-#guard (lowerModule Demo.lcnfProgram).isOk
+#guard (lowerModuleFast Demo.lcnfProgram).isOk
 #guard demoTfs.length == Demo.lcnfProgram.decls.length + 3
 #guard demoFns.all fun f => Func.checkTFlat f.body
 #guard (demoFns.map (·.name)).contains "lcnf_apply_3"

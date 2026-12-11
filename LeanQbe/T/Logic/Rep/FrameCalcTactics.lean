@@ -351,6 +351,16 @@ theorem ArenaBufArgPred_unfold {α : Type} (R : BytesRep α) (vs : Tup Val [i64,
 @[simp] theorem bytesRep_bool_size : BytesRep.bool.size = 1 := rfl
 @[simp] theorem bytesRep_unit_size : BytesRep.unit.size = 1 := rfl
 
+@[simp] theorem bytesRep_u8_align   : BytesRep.u8.align   = 1 := rfl
+@[simp] theorem bytesRep_u16_align  : BytesRep.u16.align  = 2 := rfl
+@[simp] theorem bytesRep_u32_align  : BytesRep.u32.align  = 4 := rfl
+@[simp] theorem bytesRep_u64_align  : BytesRep.u64.align  = 8 := rfl
+@[simp] theorem bytesRep_ptr_align  : BytesRep.ptr.align  = 8 := rfl
+@[simp] theorem bytesRep_f32_align  : BytesRep.f32.align  = 4 := rfl
+@[simp] theorem bytesRep_f64_align  : BytesRep.f64.align  = 8 := rfl
+@[simp] theorem bytesRep_bool_align : BytesRep.bool.align = 1 := rfl
+@[simp] theorem bytesRep_unit_align : BytesRep.unit.align = 1 := rfl
+
 attribute [rep_simp]
   bytesRep_u8_size bytesRep_u16_size bytesRep_u32_size bytesRep_u64_size bytesRep_ptr_size
   bytesRep_f32_size bytesRep_f64_size bytesRep_bool_size bytesRep_unit_size
@@ -758,7 +768,8 @@ private partial def solveRepPureGoal? (prop0 : Lean.Expr) (depth : Nat := 6) :
     let p := propW.getArg! 3
     let rRep ← FC.withCtx (mkAppM ``BytesRep.toRep #[R])
     let rSize ← FC.withCtx (mkAppM ``Rep.size #[rRep])
-    let fbBytes := mkApp2 (mkConst ``fixedBufBytes) rSize N
+    let rAlign ← FC.withCtx (mkAppM ``Rep.align #[rRep])
+    let fbBytes := mkApp3 (mkConst ``fixedBufBytes) rSize N rAlign
     let c1 := mkAppN (mkConst ``Rep.Fits) #[α, rRep, p, N]
     let c2 ← FC.withCtx do
       mkAppM ``LT.lt #[fbBytes, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]]

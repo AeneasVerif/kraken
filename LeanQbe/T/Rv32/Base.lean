@@ -27,7 +27,7 @@ slot array (`SlotMem`) for the LeanQBE RV32IM backend.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
@@ -128,7 +128,7 @@ private theorem add_ofNat64_toNat_of_lt {a : BitVec 64} {i : Nat}
 
 /-- Relational embedding of 32-bit RV32 data memory `m32` into the 64-bit address space
 `m64` of `LeanQbe.T.WP`. Every address `≥ 2^32` is unmapped (`none`) in `m64`. -/
-def MemEmb (m32 : Mem 32) (m64 : Mem 64) : Prop :=
+@[expose] def MemEmb (m32 : Mem 32) (m64 : Mem 64) : Prop :=
   ∀ a : BitVec 64, m64[a]? = if a.toNat < 2 ^ 32 then m32[a.setWidth 32]? else none
 
 theorem memEmb_get?_lt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
@@ -198,7 +198,7 @@ theorem memEmb_bound_of_loadInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32
     exact ⟨hbound, by simp [hm32, hload]⟩
 
 /-- Relation between the raw little-endian bytes loaded from memory and a decoded scalar value. -/
-def BytesDecodeVal : (t : Ty) → Val t → List UInt8 → Prop
+@[expose] def BytesDecodeVal : (t : Ty) → Val t → List UInt8 → Prop
   | .bool, b, bs => Int.ofBytes bs = b.toNat
   | .bits n, x, bs => BitVec.ofInt n (Int.ofBytes bs) = x
   | _, _, _ => False
@@ -438,7 +438,7 @@ theorem mem32_loadInt_of_union {m32 dmem : Mem 32} {R : Mem 32 → Prop}
 * `.bool`, `i8`, `i16`: zero-extended to 32 bits (`reg = v.zeroExtend 32`).
 * `i32`: exact 32-bit word (`reg = v`).
 * `i64`: pointer-only (`v = reg.zeroExtend 64`, so `v.toNat < 2^32` by construction). -/
-def Rv32ValHolds (reg : BitVec 32) : (t : Ty) → Val t → Prop
+@[expose] def Rv32ValHolds (reg : BitVec 32) : (t : Ty) → Val t → Prop
   | .bool, b => reg = BitVec.ofNat 32 b.toNat
   | .bits 8, v => reg = v.zeroExtend 32
   | .bits 16, v => reg = v.zeroExtend 32
@@ -448,7 +448,7 @@ def Rv32ValHolds (reg : BitVec 32) : (t : Ty) → Val t → Prop
 
 /-- Convert an immediate value of a legal RV32 type into its canonical 32-bit word.
 Rejects `i64` immediates `≥ 2^32` and illegal types. -/
-def rv32ValToWord : (t : Ty) → Val t → Option (BitVec 32)
+@[expose] def rv32ValToWord : (t : Ty) → Val t → Option (BitVec 32)
   | .bool, b => some (BitVec.ofNat 32 b.toNat)
   | .bits 8, v => some (v.zeroExtend 32)
   | .bits 16, v => some (v.zeroExtend 32)
@@ -503,18 +503,20 @@ theorem rv32ValToWord_eq_some_iff {t : Ty} {v : Val t} {w : BitVec 32} :
 
 /-- Legal scalar types supported by the RV32IM backend
 (`.bool`, `i8`, `i16`, `i32`, pointer `i64`). -/
-def rv32LegalTy : Ty → Bool
-  | .bool | .bits 8 | .bits 16 | .bits 32 | .bits 64 => true
+@[expose] def rv32LegalTy : Ty → Bool
+  | .bool => true
+  | .bits n => n == 8 || n == 16 || n == 32 || n == 64
   | _ => false
 
 /-- Legal heap-load types (`.bool`, `i8`, `i16`, `i32` — all byte-safe via `LBU`). -/
-def rv32LoadLegalTy : Ty → Bool
-  | .bool | .bits 8 | .bits 16 | .bits 32 => true
+@[expose] def rv32LoadLegalTy : Ty → Bool
+  | .bool => true
+  | .bits n => n == 8 || n == 16 || n == 32
   | _ => false
 
 /-- Legal heap-store types (ONLY `i32` via full-word `SW`, compatible with Bao1x RDW). -/
-def rv32StoreLegalTy : Ty → Bool
-  | .bits 32 => true
+@[expose] def rv32StoreLegalTy : Ty → Bool
+  | .bits n => n == 32
   | _ => false
 
 theorem rv32ValHolds_legalTy {w : BitVec 32} {t : Ty} {v : Val t}
@@ -536,71 +538,76 @@ theorem rv32ValHolds_legalTy {w : BitVec 32} {t : Ty} {v : Val t}
 /-- Explicit kernel-reducible whitelist of `OpCode`s supported by the RV32IM backend.
 Note: `i64` is pointer-only (`copy`, `select`, `zext _ 64`, `trunc 64 _`); arithmetic,
 comparisons, and `sext _ 64` are intentionally rejected. -/
-def rv32SupportedOp {sig rs : List Ty} : OpCode sig rs → Bool
+@[expose] def rv32SupportedOp {sig rs : List Ty} : OpCode sig rs → Bool
   | .copy t => rv32LegalTy t
-  | .add (.bits 8) | .add (.bits 16) | .add (.bits 32) => true
-  | .sub (.bits 8) | .sub (.bits 16) | .sub (.bits 32) => true
-  | .mul (.bits 8) | .mul (.bits 16) | .mul (.bits 32) => true
-  | .neg (.bits 8) | .neg (.bits 16) | .neg (.bits 32) => true
-  | .and .bool | .and (.bits 8) | .and (.bits 16) | .and (.bits 32) => true
-  | .or  .bool | .or  (.bits 8) | .or  (.bits 16) | .or  (.bits 32) => true
-  | .xor .bool | .xor (.bits 8) | .xor (.bits 16) | .xor (.bits 32) => true
-  | .not .bool | .not (.bits 8) | .not (.bits 16) | .not (.bits 32) => true
-  | .shl  (.bits 8) | .shl  (.bits 16) | .shl  (.bits 32) => true
-  | .lshr (.bits 8) | .lshr (.bits 16) | .lshr (.bits 32) => true
-  | .ashr (.bits 8) | .ashr (.bits 16) | .ashr (.bits 32) => true
-  | .udiv 8 | .udiv 16 | .udiv 32 => true
-  | .sdiv 8 | .sdiv 16 | .sdiv 32 => true
-  | .urem 8 | .urem 16 | .urem 32 => true
-  | .srem 8 | .srem 16 | .srem 32 => true
-  | .cmp _ (.bits 8) _ _ | .cmp _ (.bits 16) _ _ | .cmp _ (.bits 32) _ _ => true
+  | .add (.bits n) => n == 8 || n == 16 || n == 32
+  | .sub (.bits n) => n == 8 || n == 16 || n == 32
+  | .mul (.bits n) => n == 8 || n == 16 || n == 32
+  | .neg (.bits n) => n == 8 || n == 16 || n == 32
+  | .and .bool | .or .bool | .xor .bool => true
+  | .not .bool => true
+  | .and (.bits n) | .or (.bits n) | .xor (.bits n) => n == 8 || n == 16 || n == 32
+  | .not (.bits n) => n == 8 || n == 16 || n == 32
+  | .shl (.bits n) => n == 8 || n == 16 || n == 32
+  | .lshr (.bits n) => n == 8 || n == 16 || n == 32
+  | .ashr (.bits n) => n == 8 || n == 16 || n == 32
+  | .udiv n | .sdiv n | .urem n | .srem n => n == 8 || n == 16 || n == 32
+  | .cmp _ (.bits n) _ _ => n == 8 || n == 16 || n == 32
   | .select t => rv32LegalTy t
-  | .ofBool 8 | .ofBool 16 | .ofBool 32 => true
-  | .zext 8 16 | .zext 8 32 | .zext 16 32 | .zext 8 64 | .zext 16 64 | .zext 32 64 => true
-  | .sext 8 16 | .sext 8 32 | .sext 16 32 => true
-  | .trunc 64 32 | .trunc 64 16 | .trunc 64 8 | .trunc 32 16 | .trunc 32 8 | .trunc 16 8 => true
+  | .ofBool n => n == 8 || n == 16 || n == 32
+  | .zext m n =>
+    (m == 8 && (n == 16 || n == 32 || n == 64)) ||
+    (m == 16 && (n == 32 || n == 64)) ||
+    (m == 32 && n == 64)
+  | .sext m n =>
+    (m == 8 && n == 16) || (m == 8 && n == 32) || (m == 16 && n == 32)
+  | .trunc m n =>
+    (m == 64 && (n == 32 || n == 16 || n == 8)) ||
+    (m == 32 && (n == 16 || n == 8)) ||
+    (m == 16 && n == 8)
   | _ => false
 
 /-! ## 6. RV32 ILP32 ABI & Register Framing -/
 
 /-- Argument-passing registers `a0`–`a7` (`x10`–`x17`). -/
-def argRegs : List Reg := [.a0, .a1, .a2, .a3, .a4, .a5, .a6, .a7]
+@[expose] def argRegs : List Reg := [.a0, .a1, .a2, .a3, .a4, .a5, .a6, .a7]
 
 /-- Return-value registers `a0`–`a7` (`x10`–`x17`). -/
-def retRegs : List Reg := [.a0, .a1, .a2, .a3, .a4, .a5, .a6, .a7]
+@[expose] def retRegs : List Reg := [.a0, .a1, .a2, .a3, .a4, .a5, .a6, .a7]
 
 /-- Callee-saved registers `s0`–`s11` (`x8`, `x9`, `x18`–`x27`). -/
-def calleeSaved : List Reg :=
+@[expose] def calleeSaved : List Reg :=
   [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11]
 
 /-- Caller-saved scratch registers used by slot-backed RV32 instruction selection. -/
-def scratchRegs : List Reg := [.t0, .t1, .t2, .t3]
+@[expose] def scratchRegs : List Reg := [.t0, .t1, .t2, .t3]
 
 /-- Predicate asserting a tuple of typed values is held canonically in register list `rs`. -/
-def Rv32ValsInRegs (regs : RegFile 32) : List Reg → {ts : List Ty} → Tup Val ts → Prop
+@[expose] def Rv32ValsInRegs (regs : RegFile 32) : List Reg → {ts : List Ty} → Tup Val ts → Prop
   | _, [], () => True
   | r :: rs, t :: _, (v, vs) => Rv32ValHolds (regs.get r) t v ∧ Rv32ValsInRegs regs rs vs
   | [], _ :: _, _ => False
 
 /-- Incoming arguments held canonically in `argRegs`. -/
-def Rv32ArgsIn (regs : RegFile 32) {as : List Ty} (xs : Tup Val as) : Prop :=
+@[expose] def Rv32ArgsIn (regs : RegFile 32) {as : List Ty} (xs : Tup Val as) : Prop :=
   Rv32ValsInRegs regs argRegs xs
 
 /-- Return values held canonically in `retRegs`. -/
-def Rv32RetsIn (regs : RegFile 32) {rs : List Ty} (ys : Tup Val rs) : Prop :=
+@[expose] def Rv32RetsIn (regs : RegFile 32) {rs : List Ty} (ys : Tup Val rs) : Prop :=
   Rv32ValsInRegs regs retRegs ys
 
 /-- Callee-saved register restoration (`sp` and `s0`–`s11`). -/
-def Rv32Restored (init final : RegFile 32) : Prop :=
+@[expose] def Rv32Restored (init final : RegFile 32) : Prop :=
   final.get .sp = init.get .sp ∧ ∀ r ∈ calleeSaved, final.get r = init.get r
 
 theorem rv32Restored_iff_savedRegs (t s : MachineData 32) :
     Rv32Restored t.regs s.regs ↔ s.regs.get .sp = t.regs.get .sp ∧ RVABI.SavedRegs t s := by
-  simp only [Rv32Restored, calleeSaved, RVABI.SavedRegs, List.mem_cons, List.not_mem_nil,
-    or_false, forall_eq_or_imp, forall_eq, RegFile.get]
+  dsimp only [Rv32Restored, calleeSaved, RVABI.SavedRegs]
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+  rfl
 
 /-- Two register files agree on every register outside `S`. -/
-def RegsEqOutside (S : List Reg) (r₁ r₂ : RegFile 32) : Prop :=
+@[expose] def RegsEqOutside (S : List Reg) (r₁ r₂ : RegFile 32) : Prop :=
   ∀ r : Reg, r ∉ S → r₂.get r = r₁.get r
 
 /-- Only the four isel scratch registers `{t0, t1, t2, t3}` may differ between `r₁` and `r₂`. -/
@@ -645,7 +652,7 @@ theorem scratchOnly_sp {r₁ r₂ : RegFile 32} (h : ScratchOnly r₁ r₂) :
 /-! ## 7. Alignment, Stack Frame Layout, and `SlotMem` Separation Logic -/
 
 /-- 16-byte aligned stack frame size holding `numSlots` 4-byte local slots plus 4 bytes for `ra`. -/
-def frameBytes (numSlots : Nat) : Nat :=
+@[expose] def frameBytes (numSlots : Nat) : Nat :=
   ((4 * numSlots + 4 + 15) / 16) * 16
 
 theorem frameBytes_mod_16 (numSlots : Nat) : frameBytes numSlots % 16 = 0 := by
@@ -682,7 +689,7 @@ theorem isAligned_W32_add_mul4 {sp : BitVec 32} (hsp : sp.toNat % 4 = 0) (idx : 
   omega
 
 /-- Little-endian 4-byte representation of a 32-bit stack slot word. -/
-def slotBytes (v : BitVec 32) : List UInt8 :=
+@[expose] def slotBytes (v : BitVec 32) : List UInt8 :=
   Int.toBytes 4 v.toInt
 
 theorem slotBytes_length (v : BitVec 32) : (slotBytes v).length = 4 :=
@@ -698,7 +705,7 @@ abbrev slotAddr (sp : BitVec 32) (idx : Nat) : BitVec 32 :=
 
 /-- Separation-logic predicate for a contiguous array of 4-byte little-endian 32-bit stack
 slots `[sp + 4*0, sp + 4*1, ...]` holding `vals`. -/
-def SlotMem : BitVec 32 → List (BitVec 32) → Mem 32 → Prop
+@[expose] def SlotMem : BitVec 32 → List (BitVec 32) → Mem 32 → Prop
   | _, [] => emp
   | sp, v :: vs => Eq ((slotBytes v).At sp) ⋆ SlotMem (sp + 4#32) vs
 
@@ -803,14 +810,14 @@ theorem slotMem_of_owned {sp : BitVec 32} {n : Nat}
 
 /-- A first-order IR operand `a : Arg K t` matches concrete value `v : Val t` against stack
 slots `slots` under slot mapping `slotOf`. -/
-def ArgHolds (slots : List (BitVec 32)) (slotOf : Nat → Nat) :
+@[expose] def ArgHolds (slots : List (BitVec 32)) (slotOf : Nat → Nat) :
     {t : Ty} → Arg K t → Val t → Prop
   | t, .var idx, v => ∃ h : slotOf idx < slots.length, Rv32ValHolds (slots[slotOf idx]) t v
   | _, .imm c, v => v = c
 
 /-- Pointwise `ArgHolds` over an operand tuple `Tup (Arg K) sig` and
 concrete value tuple `Tup Val sig`. -/
-def ArgsHolds (slots : List (BitVec 32)) (slotOf : Nat → Nat) :
+@[expose] def ArgsHolds (slots : List (BitVec 32)) (slotOf : Nat → Nat) :
     {sig : List Ty} → Tup (Arg K) sig → Tup Val sig → Prop
   | [], (), () => True
   | _ :: _, (a, as), (v, vs) => ArgHolds slots slotOf a v ∧ ArgsHolds slots slotOf as vs

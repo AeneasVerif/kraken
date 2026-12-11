@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveOps
 
 Strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`, zero-`native_decide`,
 zero-`bv_decide` RV32IMAC machine-code proofs directly over `Boot0Steps` on `bao1x-boot0.img`,
-with **ZERO unproved field-multiplication, squaring, or reduction assumptions**:
+parameterized over `CurveBaseContracts` / `SmallOrderContracts` (instantiated with zero
+assumptions in `Boot0Ed25519CurveClosed.lean`):
 
 1. `bao1xBoot0_fe2625_reduce63_mod_p25519` (`0x6000_f326`, 178 insns, re-exported)
 2. `bao1xBoot0_ed_as_projective_niels_correct` (`0x6001_1180`, 61 insns, re-exported)

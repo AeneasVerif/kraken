@@ -49,28 +49,6 @@ private def mkFB : (is32 : Bool) → Bool → Arg K (.bits (if is32 then 32 else
   | true => .b32
   | false => .b64
 
-public theorem liftOp_sub_args_wp {w : Nat} (hw : w = 32 ∨ w = 64) {a b : Arg Val (.bits w)}
-    {P : Tup Val [.bits w] → Prop} (h : P (a.val - b.val, ())) :
-    OpCode.wp (.sub (.bits w)) (vals (ts := [.bits w, .bits w]) (a, b, ())) P := by
-  rcases hw with rfl | rfl <;> exact h
-
-public theorem liftOp_cmp_args_wp {w : Nat} (hw : w = 32 ∨ w = 64) {o : CmpOp}
-    {a b : Arg Val (.bits w)} {P : Tup Val [Ty.bool] → Prop}
-    (h : P (o.evalBits a.val b.val, ())) :
-    OpCode.wp (.cmp o (.bits w) Ty.bool rfl)
-      (vals (ts := [.bits w, .bits w]) (a, b, ())) P := by
-  rcases hw with rfl | rfl <;> exact h
-
-private theorem liftOp_add_args_wp {a b : Arg Val i64} {P : Tup Val [i64] → Prop}
-    (h : P (a.val + b.val, ())) : OpCode.wp (.add i64) (vals (a, b, ())) P := by
-  rw [OpCode.wp_add]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]
-  cases a <;> cases b <;> exact h
-
-private theorem liftOp_shl_args_wp {a : Arg Val i64} {s : BitVec 64} {P : Tup Val [i64] → Prop}
-    (h : P (a.val <<< (s.toNat % 64), ())) :
-    OpCode.wp (.shl i64) (vals (a, (.imm s : Arg Val i64), ())) P := by
-  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact h
-
 public theorem checkTrueArmCounted_group_one {rs : List Ty} (is32 : Bool)
     (env : Array SymExt) (l : Nat) (ts1 : List Ty) (b1 k1 : TFlat rs) :
     checkTrueArmCounted is32 env l (.group (sig := [ts1]) (.cons b1 .nil) k1) =
@@ -909,12 +887,6 @@ public theorem mkDoWhileTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     dsimp only [KLoop] at hK; rw [ite_eq_right (by simp [hnf])] at hK; exact hK
   exact hInner JLoop JDoWhile JExit hJInit hBodyStep hLoopTrue hLoopFalse
 
-public theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
-    List.replicate (n + m) x = List.replicate n x ++ List.replicate m x := by
-  induction n with
-  | zero => simp
-  | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, ih, List.cons_append]
-
 public theorem sigma_atom_bytes_eq {t1 t2 : Ty} {v1 : Val t1} {v2 : Val t2}
     (h : (⟨t1, v1⟩ : (u : Ty) × Val u) = ⟨t2, v2⟩) :
     t1.bytes = t2.bytes ∧
@@ -1158,7 +1130,7 @@ public theorem mkSmallFill_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     have hImm : denoteArg vs (.imm (initVal.setWidth 64 <<< st.shift) : Arg K i64) =
         some (.imm (initVal.setWidth 64 <<< st.shift)) := rfl
     rw [hImm, wp_let]; dsimp only [Op.wp]
-    refine liftOp_add_args_wp (a := sc.baseA) (b := .imm (initVal.setWidth 64 <<< st.shift)) ?_
+    refine liftOp_add64_args_wp (a := sc.baseA) (b := .imm (initVal.setWidth 64 <<< st.shift)) ?_
     have hPtrEq : sc.baseA.val +
         (Arg.imm (initVal.setWidth 64 <<< st.shift) : Arg Val i64).val = ptr0 := by
       dsimp only [Arg.val, ptr0, ScalarStream.ptr, bv64OfW]
@@ -1172,7 +1144,7 @@ public theorem mkSmallFill_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     have hImm : denoteArg vs (.imm (initVal.setWidth 64) : Arg K i64) =
         some (.imm (initVal.setWidth 64)) := rfl
     rw [hImm, wp_let]; dsimp only [Op.wp]
-    refine liftOp_add_args_wp (a := offA) (b := .imm (initVal.setWidth 64)) ?_
+    refine liftOp_add64_args_wp (a := offA) (b := .imm (initVal.setWidth 64)) ?_
     dsimp only [pushTup]
     rw [show offA.val = sc.oVal from haO]
     change wp Γ Q X (denote Val Cont _ (⟨i64, sc.oVal + initVal.setWidth 64⟩ :: vs) ls) m
@@ -1183,7 +1155,7 @@ public theorem mkSmallFill_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
         simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := [])
           [⟨i64, sc.oVal + initVal.setWidth 64⟩] vs st.base).trans hMatch.1
       rw [hBase1, denoteArg_var0, wp_let]; dsimp only [Op.wp]
-      refine liftOp_add_args_wp (a := sc.baseA) (b := .var (sc.oVal + initVal.setWidth 64)) ?_
+      refine liftOp_add64_args_wp (a := sc.baseA) (b := .var (sc.oVal + initVal.setWidth 64)) ?_
       have hPtrEq : sc.baseA.val + (Arg.var (sc.oVal + initVal.setWidth 64) : Arg Val i64).val =
           ptr0 := by
         dsimp only [Arg.val, ptr0, ScalarStream.ptr, bv64OfW]
@@ -1211,7 +1183,7 @@ public theorem mkSmallFill_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
           [⟨i64, (sc.oVal + initVal.setWidth 64) <<< st.shift⟩,
            ⟨i64, sc.oVal + initVal.setWidth 64⟩] vs st.base).trans hMatch.1
       rw [hBase2, denoteArg_var0, wp_let]; dsimp only [Op.wp]
-      refine liftOp_add_args_wp (a := sc.baseA)
+      refine liftOp_add64_args_wp (a := sc.baseA)
         (b := .var ((sc.oVal + initVal.setWidth 64) <<< st.shift)) ?_
       have hPtrEq : sc.baseA.val +
           (Arg.var ((sc.oVal + initVal.setWidth 64) <<< st.shift) : Arg Val i64).val = ptr0 := by

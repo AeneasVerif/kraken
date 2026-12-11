@@ -12,7 +12,12 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from c0_layout import C0Scope, SCOPES  # noqa: E402
-from lean_imports import BannedTokenScanner, NATIVE_CFG_PRE_RE_S, NATIVE_CFG_RE_S  # noqa: E402
+from lean_imports import (  # noqa: E402
+    BannedTokenScanner,
+    NATIVE_CFG_PRE_RE_S,
+    NATIVE_CFG_RE_S,
+    PROG_OVERRIDE_RE_S,
+)
 
 TARG_MOD_RE = re.compile(r"^LeanQbe\.T\.(?:Amd64|Arm64)\.Targ(?:Lemmas)?$")
 COMPILER_SPEC_MOD_RE = re.compile(r"^LeanQbe\.T\.[A-Za-z0-9_]+Spec$")
@@ -450,15 +455,20 @@ J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 J1_BANNED_TOKEN_PRE_RE = re.compile(
-    r"native_decide|evalNativeDecide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide"
-    r"|sorry|mkSorry|admit|\baxiom\b|elabAxiom"
+    r"native_decide|evalNativeDecide|elabNativeDecideCore|ofReduceBool|ofReduceNat"
+    r"|trustCompiler|bv_decide|sorry|mkSorry|mkLabeledSorry|admit|\baxiom\b|elabAxiom"
+    r"|\battribute\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 J1_BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
-        r"\b(?:native_decide|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|sorryAx|mkSorry|admit|elabAxiom)\b"
+        r"\b(?:native_decide|evalNativeDecide|elabNativeDecideCore|evalDecideCore"
+        r"|elabDecideConfig|nativeEqTrue|ofReduceBool|ofReduceNat|trustCompiler"
+        r"|bv_decide|sorry|sorryAx|mkSorry|mkLabeledSorry|admit|elabAxiom"
+        r"|skipKernelTC|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
         r"|(?<!«)\baxiom\b"
+        rf"|{PROG_OVERRIDE_RE_S}"
+        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
         rf"|{NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )

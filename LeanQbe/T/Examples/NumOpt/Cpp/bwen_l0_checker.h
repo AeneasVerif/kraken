@@ -2,8 +2,15 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CHECKER_H
 
 /*
- * bwen_l0_checker.h - Pure C0-compatible verified a posteriori L0B1
- * Branch-and-Bound proof-tree checker for l0-regularized BWEN.
+ * bwen_l0_checker.h - Pure C0/C++17 a posteriori L0B1 Branch-and-Bound
+ * proof-tree checker for l0-regularized BWEN (elaborated into C0 IR by
+ * LeanQbe/T/Examples/NumOpt/Src/L0Checker.lean).
+ *
+ * NOTE: The mathematical L0B1 proof-tree soundness theorem is proved in
+ * LeanQbe/T/Examples/NumOpt/Spec/L0BnbDuality.lean, while bwen_l0_checker.h
+ * itself does not yet have Lean WP / ModuleOk code proofs. For the directly
+ * ModuleOk-verified x86-64 solver, see bwen_l0_verified_solver.h,
+ * LeanQbe/T/Examples/NumOpt/L0Proc.lean, and NativeNumOptL0Solver.lean.
  *
  * Strictly obeys LeanQbe C0 rules: <= 6 args per fn, 0 recursion, 0 malloc,
  * 0 &local, 0 local arrays, no f64 in multi-return tuples, <= 100 cols.
@@ -54,7 +61,10 @@ BWEN_FN u64 bwen_l0_tree_bytes_size(u64 n, u64 p, u64 n_nodes, u64 n_leaves) {
 
 /* Minimum work bytes needed by bwen_l0_check_bytes for (n, p, n_nodes) */
 BWEN_FN u64 bwen_l0_check_work_bytes(u64 n, u64 p, u64 n_nodes) {
-  (void)n_nodes;
+  if (n == 0ULL || p == 0ULL || n > BWEN_MAX_DIM || p > BWEN_MAX_DIM ||
+      n_nodes == 0ULL || n_nodes > BWEN_MAX_DIM) {
+    return 0ULL;
+  }
   u64 sz = BWEN_OUT_HDR_BYTES;
   sz = sz + bwen_align8((u64)sizeof(BwenProb));
   sz = sz + bwen_align8((u64)sizeof(BwenCertOut));
@@ -62,6 +72,7 @@ BWEN_FN u64 bwen_l0_check_work_bytes(u64 n, u64 p, u64 n_nodes) {
   sz = sz + bwen_align8((2ULL * p + 2ULL) * 4ULL); /* stack_node */
   sz = sz + bwen_align8((2ULL * p + 2ULL) * 4ULL); /* stack_phase */
   sz = sz + bwen_align8(p); /* assign[p] */
+  sz = sz + bwen_align8(n_nodes); /* visited[n_nodes] */
   return sz;
 }
 
@@ -312,6 +323,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
   u32 *stack_phase = (u32 *)(work + off);
   off = off + bwen_align8(stack_cap * 4ULL);
   u8 *assign = work + off;
+  off = off + bwen_align8(p);
+  u8 *visited = work + off;
 
   u64 toff = L0_WIRE_HDR_BYTES;
   const f64 *lam0 = (const f64 *)(tree_buf + toff);
@@ -347,6 +360,11 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
     assign[j] = L0_STATE_UNDEC;
     j = j + 1ULL;
   }
+  u64 vk = 0ULL;
+  while (vk < n_nodes) {
+    visited[vk] = 0u;
+    vk = vk + 1ULL;
+  }
 
   stack_node[0ULL] = 0u;
   stack_phase[0ULL] = 0u;
@@ -354,12 +372,19 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
   f64 min_D_lo = iv_pinf();
   f64 max_gap_hi = 0.0;
   u64 leaves_checked = 0ULL;
+  u64 visited_cnt = 0ULL;
   bool ok = true;
 
   while (sp > 0ULL && ok) {
     u64 top = sp - 1ULL;
     u32 idx = stack_node[top];
     u32 phase = stack_phase[top];
+    if (phase == 0u &&
+        ((u64)idx >= n_nodes || visited[idx] != 0u || visited_cnt >= n_nodes)) {
+      out->err_code = BWEN_ERR_BAD_BUF;
+      ok = false;
+      break;
+    }
     u64 noff = nodes_off + (u64)idx * L0_NODE_BYTES;
     u32 kind = bwen_rd_u32(tree_buf, noff);
     u32 var_or_leaf = bwen_rd_u32(tree_buf, noff + 4ULL);
@@ -372,6 +397,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
       out->err_code = BWEN_ERR_BAD_BUF;
       ok = false;
     } else if (kind == L0_NODE_LEAF) {
+      visited[idx] = 1u;
+      visited_cnt = visited_cnt + 1ULL;
       if ((u64)var_or_leaf >= n_leaves) {
         out->err_code = BWEN_ERR_BAD_BUF;
         ok = false;
@@ -407,6 +434,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
           out->err_code = BWEN_ERR_BAD_BUF;
           ok = false;
         } else {
+          visited[idx] = 1u;
+          visited_cnt = visited_cnt + 1ULL;
           assign[var_or_leaf] = L0_STATE_FIXED0;
           stack_phase[top] = 1u;
           stack_node[sp] = left_idx;

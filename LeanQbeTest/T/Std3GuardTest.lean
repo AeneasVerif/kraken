@@ -527,6 +527,70 @@ private def runAllLoopholeTests : MetaM Unit := do
   expectReject "direct_attachWithImpl_rejected" repDirectAttachImp fun r =>
     r.missingDecls.contains attachImp || r.unsafeDecls.contains attachImp
 
+  -- (L) R86 P0-2: Scoped `debug.skipKernelTC` forgery under default `trustLevel = 1025`
+  withoutModifyingEnv do
+    let skipOpt := Name.mkStr2 "debug" ("skip" ++ "KernelTC")
+    let forged := `Std3Test.R86ForgedFalse
+    let wrap := `Std3Test.R86ForgedWrap
+    let loopF := `Std3Test.R86LoopFalse
+    let cycA := `Std3Test.R86MutA
+    let cycB := `Std3Test.R86MutB
+    let badProp := `Std3Test.R86NonPropThm
+    withOptions (fun o => o.setBool skipOpt true) do
+      Lean.addDecl (.thmDecl {
+        name := forged, levelParams := [], type := Expr.const ``False [],
+        value := Expr.const ``True.intro []
+      })
+      Lean.addDecl (.thmDecl {
+        name := loopF, levelParams := [], type := Expr.const ``False [],
+        value := Expr.const loopF []
+      })
+      Lean.addDecl (.thmDecl {
+        name := cycA, levelParams := [], type := Expr.const ``False [],
+        value := Expr.const cycB []
+      })
+      Lean.addDecl (.thmDecl {
+        name := cycB, levelParams := [], type := Expr.const ``False [],
+        value := Expr.const cycA []
+      })
+      Lean.addDecl (.thmDecl {
+        name := badProp, levelParams := [], type := Expr.const ``Nat [],
+        value := mkNatLit 0
+      })
+    Lean.addDecl (.thmDecl {
+      name := wrap, levelParams := [], type := Expr.const ``False [],
+      value := Expr.const forged []
+    })
+    let repF ← auditDeclStd3 forged
+    expectReject "r86_p02_forged_false_decl" repF fun r => r.kernelError?.isSome
+    let repFE ← auditExprStd3 (Expr.const forged [])
+    expectReject "r86_p02_forged_false_expr" repFE fun r => r.kernelError?.isSome
+    let repW ← auditDeclStd3 wrap
+    expectReject "r86_p02_forged_wrap_decl" repW fun r => r.kernelError?.isSome
+    let repWE ← auditExprStd3 (Expr.const wrap [])
+    expectReject "r86_p02_forged_wrap_expr" repWE fun r => r.kernelError?.isSome
+    let repL ← auditDeclStd3 loopF
+    expectReject "r86_p02_loop_false" repL fun r => r.kernelError?.isSome
+    let repM ← auditDeclStd3 cycA
+    expectReject "r86_p02_mutual_cycle" repM fun r => r.kernelError?.isSome
+    let repNP ← auditDeclStd3 badProp
+    expectReject "r86_p02_non_prop_thm" repNP fun r => r.kernelError?.isSome
+
+  -- (M) Positive control: warmed `impCache` + local def calling `SampleOp.ctorIdx`
+  withoutModifyingEnv do
+    checkDeclStd3 ``SampleOp.ctorIdx
+    let useCtor := `Std3Test.R86UseCtorIdx
+    let opTy := Expr.const ``SampleOp []
+    let fnTy ← mkArrow opTy (Expr.const ``Nat [])
+    let body := Expr.lam `x opTy (Expr.app (Expr.const ``SampleOp.ctorIdx []) (.bvar 0)) .default
+    let decl := Declaration.defnDecl {
+      name := useCtor, levelParams := [], type := fnTy,
+      value := body, hints := .regular 0, safety := .safe
+    }
+    Lean.addDecl decl
+    Lean.compileDecl decl
+    checkDeclStd3 useCtor
+
   assertTrue "all_loopholes_caught" true
 
 #eval show CommandElabM Unit from liftTermElabM runAllLoopholeTests

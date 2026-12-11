@@ -92,11 +92,6 @@ private theorem checkArg_bits_var2 (G : List Ty) (t0 t1 : Ty) (w : Nat) :
   | isTrue _ => rfl
   | isFalse h => exact absurd rfl h
 
-private theorem lookupL_2 {V : List Ty → Type} {ts0 ts1 ts2 : List Ty}
-    (l0 : V ts0) (l1 : V ts1) (l2 : V ts2) (ls : List ((ts : List Ty) × V ts)) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ⟨ts2, l2⟩ :: ls) ts2 2 = some l2 := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-
 private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
     {body k res : TFlat rs}
     (hu : unrollCountedSingle unrollN ts0 body k = some res) :

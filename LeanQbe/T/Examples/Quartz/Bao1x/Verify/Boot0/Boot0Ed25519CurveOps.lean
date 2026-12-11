@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase
 
 Strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`, zero-`native_decide`,
 zero-`bv_decide` RV32IMAC machine-code proofs directly over `Boot0Steps` on `bao1x-boot0.img`,
-with **ZERO unproved field-multiplication, squaring, or reduction assumptions**:
+parameterized over `CurveBaseContracts` (discharged with zero assumptions in
+`Boot0Ed25519CurveClosed.lean`):
 
 1. `bao1xBoot0_ed_as_projective_niels_correct` (`0x6001_1180`, 61 insns)
 2. `bao1xBoot0_proj_double_correct` (`0x6001_0e04`, 120 insns)
@@ -607,8 +608,8 @@ private theorem hD2Bnd : Fe2625Bnd (2 ^ 26) roD2W := rodata_d2_bnd
 private theorem hD2Val : feVal roD2W = ed2D := rodata_d2_val
 
 /-- Universal machine-code proof of `EdwardsPoint::as_projective_niels` (`0x6001_1180`, 61 insns):
-computes `(Y+X, Y-X, Z, 2*d*T) mod p25519` using certified `.rodata` `EDWARDS_D2` and
-ZERO-assumption `bao1xBoot0_fe2625_mul_mod_p25519`. -/
+computes `(Y+X, Y-X, Z, 2*d*T) mod p25519` using certified `.rodata` `EDWARDS_D2`,
+`bao1xBoot0_fe2625_mul_mod_p25519`, and `CurveBaseContracts` (discharged in `CurveClosed`). -/
 theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
     (cb : CurveBaseContracts env) (calWords : Nat)
     (hCal : cb.memcpyStack ≤ calWords ∧ cb.subStack ≤ calWords ∧ 224 ≤ calWords)
@@ -825,7 +826,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
   dsimp only [rC, rPad, rS, rO, rI, rD2, rSv] at hMemF ⊢
   refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl
 
-/-! ## 4. `ProjectivePoint::double` (`0x6001_0e04`, 120 insns, ZERO-assumption `sq` + `reduce63`) -/
+/-! ## 4. `ProjectivePoint::double` (`0x6001_0e04`, 120 insns, via `CurveBaseContracts`) -/
 
 private theorem chk_dbl_all :
     boot0CheckTrace tr_dbl_0 ∧ boot0CheckTrace tr_dbl_1 ∧ boot0CheckTrace tr_dbl_2 ∧
@@ -843,7 +844,8 @@ private theorem chk_dbl_all :
 
 /-- Universal machine-code proof of `ProjectivePoint::double` (`0x6001_0e04`, 120 insns):
 directly composes `bao1xBoot0_fe2625_square_internal_correct` ×4 +
-`bao1xBoot0_fe2625_reduce63_mod_p25519` ×4 (ZERO squaring/reduction assumptions!). -/
+`bao1xBoot0_fe2625_reduce63_mod_p25519` ×4 (parameterized over `CurveBaseContracts`, discharged
+with zero assumptions in `Boot0Ed25519CurveClosed.lean`). -/
 theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
     (cb : CurveBaseContracts env) (calWords : Nat)
     (hCal : cb.memcpyStack ≤ calWords ∧ cb.subStack ≤ calWords ∧ 68 ≤ calWords)
@@ -1241,7 +1243,7 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
   dsimp only [rC, rPad2, rS, rTmp, rPad1, rO, rI, rSv] at hMemF ⊢
   refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl
 
-/-- Direct ZERO-assumption `ProjectivePoint::double` step combinator! -/
+/-- `ProjectivePoint::double` step combinator (parameterized over `CurveBaseContracts`). -/
 theorem stepDouble {env : MmioEnv 32} (cb : CurveBaseContracts env)
     {st0 s : MmioState 32} {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
     {cW o0 o1 o2 o3 xW yW zW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}

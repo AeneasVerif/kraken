@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Learn
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS19
@@ -51,11 +52,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "//ly/xV000869ABC4600"]
   { h with crossData := CrossOracleS19.cd_x64_kissat_one_literal_on_conflict_level }
 @[expose] def ext_kissat_one_literal_on_conflict_level : List (SigEntry × Nat) :=
-  [(("kissat_backtrack_after_conflict", [i64, i64], []), 248),
-   (("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
+  Oracle.Learn.sigs_kissat_one_literal_on_conflict_level.zip [248, 184, 328, 24, 216]
 
 @[expose] def hint_kissat_eagerly_subsume_last_learned : x64Isa.Hints :=
   let h := _decH #[
@@ -89,26 +86,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "mWWbWWgWW00//tt/ch//h/z+//prtc/x/jn+tl/++uy//lv+l/vvh//lavl/+ph/zt/+/V000369ABC4600"]
   { h with crossData := CrossOracleS20.cd_x64_kissat_learn_clause }
 @[expose] def ext_kissat_learn_clause : List (SigEntry × Nat) :=
-  [(("kissat_backtrack_after_conflict", [i64, i64], []), 248),
-   (("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_reduce", [i64, .bool], [i64]), 1304),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 392),
-   (("kissat_reduce_purge", [i64], [i64]), 1128),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_eagerly_subsume_last_learned", [i64, i64], []), 104)]
+  Oracle.Learn.sigs_kissat_learn_clause.zip [248, 184, 1304, 392, 1128, 216, 104]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_determine_new_level,
     hint_kissat_one_literal_on_conflict_level, hint_kissat_eagerly_subsume_last_learned,
     hint_kissat_learn_clause]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_backtrack_after_conflict", [i64, i64], []), 248),
-   (("kissat_defrag_vectors_impl", [i64], []), 184),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_reduce", [i64, .bool], [i64]), 1304),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 392),
-   (("kissat_reduce_purge", [i64], [i64]), 1128)]
+  Oracle.Learn.sigs.zip [248, 184, 328, 24, 216, 1304, 392, 1128]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Learn

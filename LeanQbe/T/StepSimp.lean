@@ -31,6 +31,8 @@ namespace LeanQbe.T.StepSimp
 
 /-! ## 1. Operand, tuple, and scalar `lift*` evaluation -/
 
+attribute [t_step_simp] cast_eq
+
 @[t_step_simp] theorem val_var {t : Ty} (v : Val t) : (Arg.var v).val = v := rfl
 @[t_step_simp] theorem val_imm {t : Ty} (c : Val t) : (Arg.imm c : Arg Val t).val = c := rfl
 
@@ -629,7 +631,7 @@ end WpRoSteps
     (ls : List ((ts : List Ty) × L ts)) (ts : List Ty) (j : Nat) :
     lookupL (p :: ls) ts j.succ = lookupL ls ts j := rfl
 
-@[t_step_simp] theorem wp_denote_let_op1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+@[t_step_simp ↓] theorem wp_denote_let_op1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     {t : Ty} (code : OpCode [t] ts) (a : Arg K t) (k : TFlat rs)
     (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)) (m : Mem 64) :
     wp Γ Q X (denote Val Cont (.let_ (op1 code a) k) vs ls) m =
@@ -640,7 +642,7 @@ end WpRoSteps
   dsimp only [denote, op1, denoteArgs]
   cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wp_denote_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+@[t_step_simp ↓] theorem wp_denote_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     {t1 t2 : Ty} (code : OpCode [t1, t2] ts) (a : Arg K t1) (b : Arg K t2) (k : TFlat rs)
     (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts)) (m : Mem 64) :
     wp Γ Q X (denote Val Cont (.let_ (op2 code a b) k) vs ls) m =
@@ -780,7 +782,7 @@ section WpDenoteSteps
 variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)} {m : Mem 64}
 
-@[t_step_simp] theorem wp_denote_let_op3 {ts : List Ty} {t1 t2 t3 : Ty}
+@[t_step_simp ↓] theorem wp_denote_let_op3 {ts : List Ty} {t1 t2 t3 : Ty}
     (code : OpCode [t1, t2, t3] ts) (a : Arg K t1) (b : Arg K t2) (c : Arg K t3) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.let_ (op3 code a b c) k) vs ls) m =
       match denoteArg vs a, denoteArg vs b, denoteArg vs c with
@@ -791,10 +793,10 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote, op3, denoteArgs]
   cases denoteArg vs a <;> cases denoteArg vs b <;> cases denoteArg vs c <;> rfl
 
-@[t_step_simp] theorem wp_denote_roAddr (sym : Sym) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wp_denote_roAddr (sym : Sym) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.roAddr sym k) vs ls) m = False := rfl
 
-@[t_step_simp] theorem wp_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wp_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.load t a k) vs ls) m =
       match denoteArg vs a with
       | some va =>
@@ -803,7 +805,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wp_denote_store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wp_denote_store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.store v a k) vs ls) m =
       match denoteArg vs v, denoteArg vs a with
       | some vv, some va =>
@@ -812,7 +814,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wp_denote_jnz (c : Arg K .bool) (t e : TFlat rs) :
+@[t_step_simp ↓] theorem wp_denote_jnz (c : Arg K .bool) (t e : TFlat rs) :
     wp Γ Q X (denote Val Cont (.jnz c t e) vs ls) m =
       match denoteArg vs c with
       | some vc =>
@@ -822,7 +824,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs c <;> rfl
 
-@[t_step_simp] theorem wp_denote_jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) :
+@[t_step_simp ↓] theorem wp_denote_jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) :
     wp Γ Q X (denote Val Cont (.jump (rs := rs) j args) vs ls) m =
       match lookupL ls ts j, denoteArgs vs args with
       | some j', some args' => j' (vals args') m
@@ -830,7 +832,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases lookupL ls ts j <;> cases denoteArgs vs args <;> rfl
 
-@[t_step_simp] theorem wp_denote_ret (vsA : Tup (Arg K) rs) :
+@[t_step_simp ↓] theorem wp_denote_ret (vsA : Tup (Arg K) rs) :
     wp Γ Q X (denote Val Cont (.ret vsA) vs ls) m =
       match denoteArgs vs vsA with
       | some vs' => Q (vals vs') m
@@ -838,7 +840,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArgs vs vsA <;> rfl
 
-@[t_step_simp] theorem wp_denote_exit {as : List Ty} (f : Sym) (args : Tup (Arg K) as) :
+@[t_step_simp ↓] theorem wp_denote_exit {as : List Ty} (f : Sym) (args : Tup (Arg K) as) :
     wp Γ Q X (denote Val Cont (.exit (rs := rs) f args) vs ls) m =
       match denoteArgs vs args with
       | some args' => X f as (vals args') m
@@ -846,7 +848,7 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArgs vs args <;> rfl
 
-@[t_step_simp] theorem wp_denote_hlt :
+@[t_step_simp ↓] theorem wp_denote_hlt :
     wp Γ Q X (denote Val Cont (.hlt : TFlat rs) vs ls) m = False := rfl
 
 end WpDenoteSteps
@@ -855,7 +857,7 @@ section WpRoDenoteSteps
 variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)} {m : Mem 64}
 
-@[t_step_simp] theorem wpRo_denote_let_op1 {ts : List Ty} {t : Ty}
+@[t_step_simp ↓] theorem wpRo_denote_let_op1 {ts : List Ty} {t : Ty}
     (code : OpCode [t] ts) (a : Arg K t) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.let_ (op1 code a) k) vs ls) m =
       match denoteArg vs a with
@@ -865,7 +867,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote, op1, denoteArgs]
   cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_let_op2 {ts : List Ty} {t1 t2 : Ty}
+@[t_step_simp ↓] theorem wpRo_denote_let_op2 {ts : List Ty} {t1 t2 : Ty}
     (code : OpCode [t1, t2] ts) (a : Arg K t1) (b : Arg K t2) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.let_ (op2 code a b) k) vs ls) m =
       match denoteArg vs a, denoteArg vs b with
@@ -876,7 +878,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote, op2, denoteArgs]
   cases denoteArg vs a <;> cases denoteArg vs b <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_let_op3 {ts : List Ty} {t1 t2 t3 : Ty}
+@[t_step_simp ↓] theorem wpRo_denote_let_op3 {ts : List Ty} {t1 t2 t3 : Ty}
     (code : OpCode [t1, t2, t3] ts) (a : Arg K t1) (b : Arg K t2) (c : Arg K t3) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.let_ (op3 code a b c) k) vs ls) m =
       match denoteArg vs a, denoteArg vs b, denoteArg vs c with
@@ -887,11 +889,11 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote, op3, denoteArgs]
   cases denoteArg vs a <;> cases denoteArg vs b <;> cases denoteArg vs c <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_roAddr (sym : Sym) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wpRo_denote_roAddr (sym : Sym) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.roAddr sym k) vs ls) m =
       (∃ p, ro.addr sym = some p ∧ wpRo ro Γ Q X (denote Val Cont k (⟨i64, p⟩ :: vs) ls) m) := rfl
 
-@[t_step_simp] theorem wpRo_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wpRo_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.load t a k) vs ls) m =
       match denoteArg vs a with
       | some va =>
@@ -901,7 +903,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
+@[t_step_simp ↓] theorem wpRo_denote_store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.store v a k) vs ls) m =
       match denoteArg vs v, denoteArg vs a with
       | some vv, some va =>
@@ -911,7 +913,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_jnz (c : Arg K .bool) (t e : TFlat rs) :
+@[t_step_simp ↓] theorem wpRo_denote_jnz (c : Arg K .bool) (t e : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.jnz c t e) vs ls) m =
       match denoteArg vs c with
       | some vc =>
@@ -921,7 +923,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArg vs c <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) :
+@[t_step_simp ↓] theorem wpRo_denote_jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) :
     wpRo ro Γ Q X (denote Val Cont (.jump (rs := rs) j args) vs ls) m =
       match lookupL ls ts j, denoteArgs vs args with
       | some j', some args' => j' (vals args') m
@@ -929,7 +931,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases lookupL ls ts j <;> cases denoteArgs vs args <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_ret (vsA : Tup (Arg K) rs) :
+@[t_step_simp ↓] theorem wpRo_denote_ret (vsA : Tup (Arg K) rs) :
     wpRo ro Γ Q X (denote Val Cont (.ret vsA) vs ls) m =
       match denoteArgs vs vsA with
       | some vs' => Q (vals vs') m
@@ -937,7 +939,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArgs vs vsA <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_exit {as : List Ty} (f : Sym) (args : Tup (Arg K) as) :
+@[t_step_simp ↓] theorem wpRo_denote_exit {as : List Ty} (f : Sym) (args : Tup (Arg K) as) :
     wpRo ro Γ Q X (denote Val Cont (.exit (rs := rs) f args) vs ls) m =
       match denoteArgs vs args with
       | some args' => X f as (vals args') m
@@ -945,7 +947,7 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [denote]
   cases denoteArgs vs args <;> rfl
 
-@[t_step_simp] theorem wpRo_denote_hlt :
+@[t_step_simp ↓] theorem wpRo_denote_hlt :
     wpRo ro Γ Q X (denote Val Cont (.hlt : TFlat rs) vs ls) m = False := rfl
 
 end WpRoDenoteSteps

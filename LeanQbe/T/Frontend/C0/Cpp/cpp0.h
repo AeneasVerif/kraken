@@ -553,20 +553,22 @@ class UniquePtr {
   }
 
   void reset(T * p = nullptr) noexcept {
-    if (m_ptr != nullptr) {
-      m_ptr->~T();
-      if (m_heap != nullptr) {
-        c0_free(m_heap, reinterpret_cast<u64>(m_ptr));
+    if (m_ptr != p) {
+      if (m_ptr != nullptr) {
+        m_ptr->~T();
+        if (m_heap != nullptr) {
+          c0_free(m_heap, reinterpret_cast<u64>(m_ptr));
+        }
       }
-    }
-    m_ptr = p;
-    if (p == nullptr) {
+      m_ptr = p;
       m_heap = nullptr;
     }
   }
 
   void reset(void * h, T * p) noexcept {
-    reset();
+    if (m_ptr != p) {
+      reset();
+    }
     m_ptr = p;
     m_heap = h;
   }
@@ -683,6 +685,39 @@ class Array {
   }
 
   bool Init(u64 n) noexcept { return Init(m_heap, n); }
+
+  bool CopyFrom(void * h, ::cpp0::span<const T> src) noexcept {
+    u64 n = src.size();
+    if (n == 0ULL) {
+      Reset();
+      m_heap = h;
+      return true;
+    }
+    if (h == nullptr) {
+      Reset();
+      m_heap = h;
+      return false;
+    }
+    u64 raw = c0_calloc(h, n, sizeof(T));
+    if (raw == 0ULL) {
+      Reset();
+      m_heap = h;
+      return false;
+    }
+    T * new_data = reinterpret_cast<T *>(raw);
+    for (u64 k = 0ULL; k < n; ++k) {
+      new_data[k] = src[k];
+    }
+    Reset();
+    m_data = new_data;
+    m_size = n;
+    m_heap = h;
+    return true;
+  }
+
+  bool CopyFrom(::cpp0::span<const T> src) noexcept {
+    return CopyFrom(m_heap, src);
+  }
 
   T * data() noexcept { return m_data; }
   const T * data() const noexcept { return m_data; }

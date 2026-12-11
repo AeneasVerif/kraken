@@ -663,7 +663,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
     {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
     {sz : Nat} {ins : _root_.Instr} {L dummy : Labels}
     (hno : noLitAddrInstrRo ins = true)
-    (hrel : ArmXmlKrakenDecodeRel base labelsNat poolAddr
+    (hrel : ArmXmlKrakenPageDecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label!)
     (s : MachineData) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     sz = 4 ∧ ∃ dec ins',
@@ -714,7 +714,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
     | _ => exact Or.inr (Or.inr rfl)
   rcases hnoSplit with ⟨dst, l, rfl⟩ | ⟨w, rd, rn, l, rfl⟩ | hnoOld
   · -- Case 1: ADRP dst (.label l)
-    rcases hrel with ⟨hsz4, w32, dec, pcOff, hword, hdec, hpcEq, hlab, hm⟩
+    rcases hrel with ⟨_, hsz4, w32, dec, pcOff, hword, hdec, hpcEq, hlab, hm⟩
     have hwEq : readU32LE text off = w32 := by
       have h1 := armDecodeWordList_of_readU32LE_local text off hoff tail
       rw [hword] at h1; exact (Option.some.inj h1).symm
@@ -743,7 +743,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
     have htgtLe := hlabelsBound l tgtPc hlt
     rw [adrp_page_eq_of_base4096_mod hbase4096 (by omega) (by omega) hmod64]
   · -- Case 2: ADD_e rd rn (.imm ⟨.lo12 (.label l), .S0⟩)
-    rcases hrel with ⟨hsz4, w32, dec, pcOff, hword, hdec, _, hlab, hm⟩
+    rcases hrel with ⟨_, hsz4, w32, dec, pcOff, hword, hdec, _, hlab, hm⟩
     have hwEq : readU32LE text off = w32 := by
       have h1 := armDecodeWordList_of_readU32LE_local text off hoff tail
       rw [hword] at h1; exact (Option.some.inj h1).symm
@@ -781,11 +781,35 @@ public theorem instr_interp_eq_of_decodeRel_ro
         exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))
       rw [hloEq]
   · -- Case 3: all other instructions delegate directly to `instr_interp_eq_of_decodeRel`
-    have hrelCopy := hrel
+    have hnoPage : noPageRelInstr ins = true := by
+      rcases ins with ⟨w, op⟩
+      cases op with
+      | ADRP dst tgt =>
+        cases tgt with
+        | label _ => cases hnoOld
+        | _ => rfl
+      | ADD_e rd rn rhs =>
+        cases rhs with
+        | ext _ => rfl
+        | imm im =>
+          rcases im with ⟨imm, sh⟩
+          cases imm with
+          | lo12 inner =>
+            cases inner with
+            | label _ => simp [noLitAddrInstr] at hnoOld
+            | _ => rfl
+          | _ => rfl
+      | _ => rfl
+    have hrelPlain : ArmXmlKrakenDecodeRel base labelsNat poolAddr
+        ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off)
+        L.label! := by
+      rcases hrel with ⟨_, hsz4, w32, dec, pcOff, hword, hdec, hpcEq, hlab, hm⟩
+      exact ⟨hsz4, w32, dec, pcOff, hword, hdec, hpcEq, hlab,
+        armMatchesKrakenPage_to_plain hnoPage hm⟩
     obtain ⟨hsz4, dec, ins', hdec, hins', hinterp⟩ :=
-      instr_interp_eq_of_decodeRel hpool hsz hoff hnoOld hrel s next jmp
+      instr_interp_eq_of_decodeRel hpool hsz hoff hnoOld hrelPlain s next jmp
     obtain ⟨_, dec2, hdec2, hnormEq, ins2, hins2⟩ :=
-      decodeToKraken_of_decodeRel hpool hsz hoff hnoOld hrelCopy
+      decodeToKraken_of_decodeRel hpool hsz hoff hnoOld hrelPlain
     have hdecEq : dec = dec2 := Option.some.inj (hdec.symm.trans hdec2)
     subst hdecEq
     have hnorm : normInstr off labelsNat ins = some ins' := hnormEq.trans hins'
