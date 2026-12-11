@@ -1584,6 +1584,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
