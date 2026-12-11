@@ -85,7 +85,9 @@ def opCoverage : List (Name × Coverage) :=
    (`and, .proved), (`not, .proved), (`or, .proved), (`xor, .proved), (`shl, .proved),
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
-   (`tzcnt, .proved), (`lzcnt, .proved), (`bsr, .proved), (`popcnt, .proved),
+   (`tzcnt, .proved), (`lzcnt, .proved),
+   -- `bsf` (kraken#345): not encoded yet. Its forms are `BSF_GPRv_GPRv_0`/`BSF_GPRv_MEMv_0` (`0F BC /r`).
+   (`bsf, .unmapped), (`bsr, .proved), (`popcnt, .proved),
    (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),

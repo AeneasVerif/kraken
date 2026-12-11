@@ -751,6 +751,12 @@ set_option maxHeartbeats 1000000
     let zf := v == 0
     undefined (fun (status : StatusFlags) =>
     next { (s.setReg dst v) with status := { status with cf, zf } }))
+  | .bsf dst src =>
+    src.interp s p (fun a s =>
+    undefined (fun (status : StatusFlags) =>
+    let zf := a == 0
+    let s := if zf then s else s.setReg dst a.ctz
+    next { s with status := { status with zf } }))
   | .bsr dst src =>
     src.interp s p (fun a s =>
     undefined (fun (status : StatusFlags) =>
