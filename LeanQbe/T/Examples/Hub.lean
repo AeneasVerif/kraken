@@ -988,6 +988,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Ext
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtBase
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtBridgeCommon
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtDt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtDtWalk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtMeta
@@ -1051,6 +1052,7 @@ public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvBasic
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvBitwise
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvExtract
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvLemmas
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvRareKit
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvShift
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvUnpack
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Eq
