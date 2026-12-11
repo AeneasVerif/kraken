@@ -1167,7 +1167,8 @@ private def armOpenBuildOk : Bool :=
 #guard armOpenBuildOk
 
 private theorem armOpen_add_fnSpecRo {img : RoCodeImage} (hbuilt : armOpenBuilt img)
-    (baseAddr : Int64) (hFit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
+    (baseAddr : Int64) (hAlign : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hFit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let ablob := hbuilt.1.choose
     let h := arm64RoHostOfBuild armOpenExports armOpenCombinedCode openCallerMod.rodata
       img ablob hbuilt.1.choose_spec baseAddr
@@ -1177,7 +1178,7 @@ private theorem armOpen_add_fnSpecRo {img : RoCodeImage} (hbuilt : armOpenBuilt 
   intro ablob h ro
   obtain ⟨hprog, _, _, _, hload, hroOk⟩ :=
     arm64RoHostOfBuild_loaded armOpenExports armOpenCombinedCode openCallerMod.rodata img
-      ablob hbuilt.1.choose_spec baseAddr hFit
+      ablob hbuilt.1.choose_spec baseAddr hAlign hFit
   have hinfAdd : armOpenAddCert.code.IsInfixAt h.prog armOpenCallerCert.code.length := by
     refine ⟨arm64RoTailDirs ablob, ?_⟩
     rw [hprog]; unfold armOpenCombinedCode
@@ -1205,9 +1206,9 @@ private noncomputable def armOpenRealization {img : RoCodeImage} (hbuilt : armOp
         simp only [armOpenExt0, List.mem_singleton] at hp hq; subst hp hq; rfl,
      fun p hp => by
         simp only [armOpenExt0, List.mem_singleton] at hp; subst hp; decide⟩
-    (fun baseAddr _ hFit p hp => by
+    (fun baseAddr hAlign hFit p hp => by
       simp only [armOpenExt0, List.mem_singleton] at hp; subst hp
-      exact armOpen_add_fnSpecRo hbuilt baseAddr hFit)
+      exact armOpen_add_fnSpecRo hbuilt baseAddr hAlign hFit)
 
 private theorem armOpen_byteSemRo_spec {img : RoCodeImage} (hbuilt : armOpenBuilt img) :
     img.Spec Arm64.Native.byteSemRo mixRoDom "open_ro_call" mixRoAbi openRoPost :=
@@ -1232,7 +1233,7 @@ private theorem armOpen_cptr_ext_and_fnSpecRoAt {img : RoCodeImage} (hbuilt : ar
   intro ablob h ro pc
   obtain ⟨hprog, _, _, _, hload, hroOk⟩ :=
     arm64RoHostOfBuild_loaded armOpenExports armOpenCombinedCode openCallerMod.rodata img
-      ablob hbuilt.1.choose_spec baseAddr hFit
+      ablob hbuilt.1.choose_spec baseAddr hAlign hFit
   have hinfCert : armOpenCallerCert.code.IsInfixAt h.prog 0 :=
     ⟨armOpenAddCert.code ++ arm64RoTailDirs ablob, by
       rw [List.drop_zero, hprog]; unfold armOpenCombinedCode; rw [List.append_assoc]⟩
@@ -1256,7 +1257,8 @@ private theorem armOpen_cptr_ext_and_fnSpecRoAt {img : RoCodeImage} (hbuilt : ar
           (TargetSafe armTarget armAddrCodec h H)) := by
     intro p hp H
     simp only [armOpenExt0, List.mem_singleton] at hp; subst hp
-    exact fnSpecRo_to_targetSafe_cptr armAddrCodec (armOpen_add_fnSpecRo hbuilt baseAddr hFit) H
+    exact fnSpecRo_to_targetSafe_cptr armAddrCodec
+      (armOpen_add_fnSpecRo hbuilt baseAddr hAlign hFit) H
   have hextUniq : (∀ p ∈ armOpenExt0, ∀ q ∈ armOpenExt0, p.1.1 = q.1.1 → p.2 = q.2) ∧
       (∀ p ∈ armOpenExt0, p.1.1 ∉ openCallerMod.fns.map Fn.name) :=
     ⟨fun p hp q hq _ => by simp only [armOpenExt0, List.mem_singleton] at hp hq; subst hp hq; rfl,
