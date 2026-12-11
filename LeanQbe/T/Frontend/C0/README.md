@@ -39,8 +39,9 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   and verifying a 4-subsystem polymorphic dispatch demo down to closed dual-arch x86-64 and AArch64
   `byteSem` (`CO-3` Wave-2 finale, `9afb0766e`: [`BoringSslDispatchDemoTest`](../../../../LeanQbeTest/T/BoringSslDispatchDemoTest.lean),
   [`BoringSslDispatchDemoX64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoX64Test.lean),
-  [`BoringSslDispatchDemoArm64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoArm64Test.lean)).
-- **Sibling Rust MIR frontends ([`../MiniRust/`](../MiniRust/), `8` `.lean` files, `9,339` LOC; [`../MiniRustSpec/`](../MiniRustSpec/), `42` `.lean` files, `30,706` LOC):**
+  [`BoringSslDispatchDemoArm64Test`](../../../../LeanQbeTest/T/BoringSslDispatchDemoArm64Test.lean),
+  deduplicated via `BoringSslDispatchDemoCommon` `-4,055` net LOC in `21751a3b8`).
+- **Sibling Rust MIR frontends ([`../MiniRust/`](../MiniRust/), `8` `.lean` files, `9,182` LOC; [`../MiniRustSpec/`](../MiniRustSpec/), `44` `.lean` files, `30,284` LOC; shared [`../PhoasKit.lean`](../PhoasKit.lean)):**
   `MiniRust` ([`CompileSound.lean`](../MiniRust/CompileSound.lean)) proves demonic refinement
   (`compileFunc_sound`, `compileProgram_sound`) for a Rust MIR subset with stack-allocated `&mut`
   borrowing, enums, and bounds-checked indexing down to closed dual-arch x86-64/AArch64 `byteSem`
@@ -56,7 +57,11 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   `compileFunc_sound_safeStepsIO_u64_bin` in [`BasicMemBridge.lean`](../MiniRustSpec/BasicMemBridge.lean)),
   and realizes both `mrSpecGcdFn` and the verbatim 7-local Charon `aeneasGcdFn` symmetrically to
   closed x86-64 and AArch64 `byteSem` ([X64 NativeMiniRustSpec](../../Amd64/Examples/NativeMiniRustSpec.lean),
-  [Arm64 NativeMiniRustSpec](../../Arm64/Examples/NativeMiniRustSpec.lean)).
+  [Arm64 NativeMiniRustSpec](../../Arm64/Examples/NativeMiniRustSpec.lean); Waves 1–5 landed
+  [`PhoasKit`](../PhoasKit.lean), [`StepKit`](../MiniRustSpec/StepKit.lean),
+  [`ScalarLangKit`](../MiniRustSpec/ScalarLangKit.lean), `WPLemmas`-free
+  [`RegSem`](../MiniRustSpec/RegSem.lean), `CompileSound.olean 823 -> 10 KB`, `Examples.olean -94.3%`,
+  and `99/99` [`minirust.txt`](../../../../scripts/headlines.d/minirust.txt) `<= std3` headlines).
 - **`FrameCalc` engine ([`FrameCalc/`](../../Logic/FrameCalc/), [`FrameCalcExt/`](../../Logic/FrameCalcExt/)):**
   Runs AC heap framing (`framecalc`/`fframe`), record/array/byte slicing with automatic repacking,
   and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`/`fcall_tbl`) inside a single
@@ -291,7 +296,7 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 | Path | Contents |
 | :--- | :--- |
 | [`LeanQbe/T/Frontend/C0/`](.) (`51` total / `48` `.lean` files, `48,419` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `CompileSound` (`SA-2`), `RodataModule` (`RO-3`), `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`29` `.lean` files, `32,560` LOC: C++0 subset frontend) |
-| [`../MiniRust/`](../MiniRust/) (`8` `.lean`, `9,339` LOC) & [`../MiniRustSpec/`](../MiniRustSpec/) (`42` `.lean`, `30,706` LOC) | Rust MIR frontends: `MiniRust` (`CompileSound`) & verbatim AeneasBelt `MiniRustSpec` (`22` `Upstream/` modules, `BasicMemBridge`, `AeneasProgramBridge`, `CompileSoundThm`, `Examples`) |
+| [`../MiniRust/`](../MiniRust/) (`8` `.lean`, `9,182` LOC), [`../MiniRustSpec/`](../MiniRustSpec/) (`44` `.lean`, `30,284` LOC), & [`../PhoasKit.lean`](../PhoasKit.lean) | Rust MIR frontends: `MiniRust` (`CompileSound`) & verbatim AeneasBelt `MiniRustSpec` (`22` `Upstream/` modules, `StepKit`, `ScalarLangKit`, `RegSem`, `BasicMemBridge`, `AeneasProgramBridge`, `CompileSoundThm`, `Examples`; `99/99` `minirust.txt`) |
 | [`../../PrintC.lean`](../../PrintC.lean) (`1,669` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`697` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,550` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
 | [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`53` `.lean` files, `24,682` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`13` files, `4,807` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `22` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), and thin post-R66 meta-split facades [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`15` LOC) & [`C0Grind.lean`](../../Logic/C0Grind.lean) (`14` LOC) |
 | [`test/c0/`](../../../../test/c0/) (`124` files), [`test/c/run.sh`](../../../../test/c/run.sh), [`LeanQbeTest/T/FrameCalc/`](../../../../LeanQbeTest/T/FrameCalc/) (`57` files), [`C0LogicAudit.lean`](../../../../LeanQbeTest/T/C0LogicAudit.lean) | `111` differential probes, `libFuzzer`/`trace-pc` UBSan harness, `9` Bedrock2 C0 ports, `PerfTest`/`Record*ScaleTest` budgets, and `≤ std3` logic audit |

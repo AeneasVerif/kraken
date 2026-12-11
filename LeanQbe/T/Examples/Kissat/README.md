@@ -258,9 +258,9 @@ internal header ([`Src/Header.lean`](Src/Header.lean): `KissatDimacs` `32 B`, `F
 | **Total (`Src/Full.lean`)** | **`kissatModule`** (`0` externs, `0` exits, acyclic) | **41** | **418** |
 
 Directory overview: `Src/` (`46` files, incl. `Header.lean`, `HeaderElab.lean`, `Config.lean`,
-`InlPolicy.lean`, `Full.lean`), `Spec/` (`527` files), `Proofs/` (`849` files), `Build/` (`699`
+`InlPolicy.lean`, `Full.lean`), `Spec/` (`527` files), `Proofs/` (`852` files), `Build/` (`699`
 files — x86-64/AArch64 certificates, inlining plans, oracles), `DetReloc/` (`50` files,
-address-independent determinism), `NvCdcl/` (`23` files, concrete CDCL non-vacuity run), `Ref/`
+address-independent determinism; `Det.RelocBoundary` `.olean` cut `-93.9%` in `333fddbc4`), `NvCdcl/` (`23` files, concrete CDCL non-vacuity run), `Ref/`
 (`4` files, DIMACS & CNF specs), `Plain*.lean` (`59`-fn minimal solver), `ExportCnf*.lean`
 (`ir_conditional` simplify-export wrapper), and [`../Vibesat/`](../Vibesat/) (GF(2) + cardinality
 extensions).

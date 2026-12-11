@@ -8,7 +8,7 @@ LeanQbe's typed SSA IR under a software-fault-isolation (SFI) contract. The inte
 or hostile guest can make the host reject (trap / out-of-fuel / `UNKNOWN`), but cannot corrupt host
 memory or cause an unsound accept.
 
-The directory holds `29` `.lean` modules (`15,009` lines); [`Hub.lean`](Hub.lean) re-exports the
+The directory holds `29` `.lean` modules (`14,688` lines; `HostGuestLink`/`GuestLinkKit` deduplicated `-327` LOC in `9efcd5358`); [`Hub.lean`](Hub.lean) re-exports the
 other `28`.
 
 | Layer | Files | Contents |
