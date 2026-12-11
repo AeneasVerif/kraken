@@ -45,10 +45,6 @@ LeanQbe.T.Examples.Cec.ElabAigNative.Emit LeanQbe.T.Examples.Cec.ElabAigNative.e
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_spec
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabToMiter_x64_spec
-LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAig_callSpec
-LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAigOk_of_post
 LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordToMiter_callSpec
 LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordPkg_eq_origProb_left_of_post
-LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_spec
-LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.modWordToMiter_x64_spec

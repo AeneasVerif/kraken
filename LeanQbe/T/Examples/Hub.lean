@@ -1488,9 +1488,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofsOps
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSpec
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Program
-public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Proofs
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsCore
-public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsIo
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ProofsOps
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Spec
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist

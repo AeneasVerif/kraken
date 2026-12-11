@@ -1965,8 +1965,9 @@ checkers inside the same single verified x86-64 image!). -/
   , mwCheckRootInFn, mwCheckRootPoFn, mwCheckRootRmapFn, mwCheckRootIoFn
   , checkModWordMiterFn ]
 
-/-- Complete 36-function unified QBE module serving BOTH `check_word_aig` (`WAG1/WRD1/WAW1`) and
-`check_mod_word_miter` (`W2AG/CEC2/MWW1`) inside ONE verified x86-64 image. -/
+/-- Complete 24-function unified QBE module serving `check_mod_word_miter` (`W2AG/CEC2/MWW1`)
+(9 shared core `wa_check_*` arithmetic/gate checkers + 15 modular `mw_check_*` checkers) inside
+ONE verified x86-64 image. -/
 @[expose] def wordAigAllFns : List Fn :=
   wordAigFns ++ modWordFns
 
