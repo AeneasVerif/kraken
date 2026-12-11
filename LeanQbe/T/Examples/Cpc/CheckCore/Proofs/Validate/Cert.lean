@@ -44,8 +44,10 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Frontend.C0.ProjectElab
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Frontend.C0.ProjectElab
 import Init.Omega
 
 /-!
@@ -448,10 +450,15 @@ public theorem cpcValidateDagDom_empty {workLen : Nat} (hw : workLen ≤ maxNati
     cpcValidateDagDom workLen #[ [], [] ] = true :=
   cpcValidateDagDom_of_len_le (by simpa using hw)
 
+open LeanQbe.T.Frontend.C0 in
+private theorem cpcValidateMod_noStackAlloc : cpcValidateMod.noStackAlloc = true := by
+  c0_kernel_rfl
+
 public theorem cpcValidateDagProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec cpcValidateUnit "cpc_validate_dag"
-        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
+        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (cpcValidateDagProc workLen).unit.mod := ⟨cpcValidateMod_noStackAlloc⟩
+  exact (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
     cpcValidateMod_externs (cpcValidateDagDom_empty hw)).1
 
 /-! ## 3. `FlatModule` (`InterpVM`) & `FastInterp` (`Verified6.slotAlloc.fuse.pack64`) -/

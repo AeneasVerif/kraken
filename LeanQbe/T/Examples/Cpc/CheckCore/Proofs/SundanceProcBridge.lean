@@ -15,7 +15,9 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Frontend.C0.ProjectElab
 import Init.Omega
 
 /-!
@@ -179,12 +181,51 @@ theorem checkCoreExtSundanceDom_empty {workLen : Nat} (hw : workLen ≤ maxNativ
     checkCoreExtSundanceDom workLen #[ [], [] ] = true :=
   checkCoreExtSundanceDom_of_len_le (by simpa using hw)
 
+private theorem list_all_split_at (k : Nat) {α : Type _} (p : α → Bool) (L : List α)
+    (h1 : (L.take k).all p = true) (h2 : (L.drop k).all p = true) : L.all p = true := by
+  rw [← List.take_append_drop k L, List.all_append, h1, h2]; rfl
+
+private abbrev cceNoSa0 : List Fn := checkCoreExtMod.fns
+private abbrev cceNoSa1 : List Fn := cceNoSa0.drop 80
+private abbrev cceNoSa2 : List Fn := cceNoSa1.drop 80
+private abbrev cceNoSa3 : List Fn := cceNoSa2.drop 80
+private abbrev cceNoSa4 : List Fn := cceNoSa3.drop 80
+
+open LeanQbe.T.Frontend.C0 in
+private theorem checkCoreExtMod_noStackAlloc_0 :
+    (cceNoSa0.take 80).all Fn.noStackAlloc = true := by c0_kernel_rfl
+
+open LeanQbe.T.Frontend.C0 in
+private theorem checkCoreExtMod_noStackAlloc_1 :
+    (cceNoSa1.take 80).all Fn.noStackAlloc = true := by c0_kernel_rfl
+
+open LeanQbe.T.Frontend.C0 in
+private theorem checkCoreExtMod_noStackAlloc_2 :
+    (cceNoSa2.take 80).all Fn.noStackAlloc = true := by c0_kernel_rfl
+
+open LeanQbe.T.Frontend.C0 in
+private theorem checkCoreExtMod_noStackAlloc_3 :
+    (cceNoSa3.take 80).all Fn.noStackAlloc = true := by c0_kernel_rfl
+
+open LeanQbe.T.Frontend.C0 in
+private theorem checkCoreExtMod_noStackAlloc_4 :
+    cceNoSa4.all Fn.noStackAlloc = true := by c0_kernel_rfl
+
+private theorem checkCoreExtMod_noStackAlloc : checkCoreExtMod.noStackAlloc = true :=
+  list_all_split_at 80 Fn.noStackAlloc cceNoSa0 checkCoreExtMod_noStackAlloc_0
+    (list_all_split_at 80 Fn.noStackAlloc cceNoSa1 checkCoreExtMod_noStackAlloc_1
+      (list_all_split_at 80 Fn.noStackAlloc cceNoSa2 checkCoreExtMod_noStackAlloc_2
+        (list_all_split_at 80 Fn.noStackAlloc cceNoSa3 checkCoreExtMod_noStackAlloc_3
+          checkCoreExtMod_noStackAlloc_4)))
+
 /-- Consistency: `checkCoreExtSundance_callSpec` is non-vacuous at every valid `workLen`. -/
 theorem checkCoreExtSundanceProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec checkCoreExtUnit "cpc_check_sundance_core_bytes"
         (checkCoreExtSundanceAbi workLen) (checkCoreExtSundanceDom workLen)
-        (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
+        (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (checkCoreExtSundanceProc workLen).unit.mod :=
+    ⟨checkCoreExtMod_noStackAlloc⟩
+  exact (nativeProc_consistent_closed (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
     checkCoreExtMod_externs (checkCoreExtSundanceDom_empty hw)).1
 
 /-- Totality: every valid `workLen` has a verified `checkCoreExtSundanceProc` run satisfying
@@ -193,6 +234,8 @@ theorem checkCoreExtSundanceProc_exists_returns {workLen : Nat}
     (hw : workLen ≤ maxNativeArenaBytes) :
     ∃ obs, (checkCoreExtSundanceProc workLen).Returns #[ [], [] ] obs ∧
       checkCoreExtSundancePost #[ [], [] ] obs := by
+  haveI : ModuleNoStackAlloc (checkCoreExtSundanceProc workLen).unit.mod :=
+    ⟨checkCoreExtMod_noStackAlloc⟩
   obtain ⟨obs, hret, hpost⟩ :=
     interpModule_exists_returns (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
       checkCoreExtMod_externs (checkCoreExtSundanceDom_empty hw)
