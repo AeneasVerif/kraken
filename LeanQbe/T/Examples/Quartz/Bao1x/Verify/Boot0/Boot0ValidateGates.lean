@@ -25,7 +25,7 @@ Contains:
    - Gate 1 (`pk_src.magic`), Gate 2 (`sig.magic`), Gate 3 (`sig.version`),
    - Gate 4a (`function_codes` membership loop),
    - Gate 5b (138-step 5× flushed dual-OWC revocation gate).
-   (Remaining branch/jump-table/ARB/Ok-packaging gates, `SigCheckCallContract`, and
+   (Remaining branch/jump-table/ARB/Ok-packaging gates, `SigCheckRunContract`, and
    `bao1xBoot0_validate_image_sound` live in `Boot0ValidateSound.lean`.)
 -/
 

@@ -49,7 +49,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0CfgNonEscape.lean` | `bao1xBoot0_rodata_tables_and_mtvec_exact`, `bao1xBoot0_whole_binary_nonEscape` (`0x6000_6a68: c.jr t0` sole ROM exit) |
 | | `Boot0CfgAndPolicyProof.lean` | `bao1xBoot0_compare_refkeys_gates`, `bao1xBoot0_mutual_distrust_gates`, `bao1xBoot0_selfCheck_gates`, `bao1xBoot0_devMode_gates`, `bao1xBoot0_altBoot_selection_exact`, `bao1xBoot0_bootLoop_gates`, `bao1xBoot0_policy_dichotomy` |
 | **`validate_image`, `erase_secrets`, `rust_entry`** | `Boot0ValidateGates.lean` | Gates 1–4a (`pk_src.magic`, `sig.magic`, `version`, `function_codes` loop) & Gate 5b (`bao1xBoot0_revocation_check_exact`: 138-step 5× flushed dual-OWC revocation gate) |
-| | `Boot0ValidateSound.lean` | Gates 4b, 5a, 5b-branch, 5c–5e (including FIDO2 `aad_len ≤ 60` gate), Gate 6 (`bao1xBoot0_validateImage_jumpTable_safe`, ARB), Gate 7 (sret `Ok` packaging), satisfiable `SigCheckCallContract` + `sigCheckCallContract_mk_rfc8032`, `bao1xBoot0_validate_image_sound` |
+| | `Boot0ValidateSound.lean` | Gates 4b, 5a, 5b-branch, 5c–5e (including FIDO2 `aad_len ≤ 60` gate), Gate 6 (`bao1xBoot0_validateImage_jumpTable_safe`, ARB), Gate 7 (sret `Ok` packaging), trace-specific `SigCheckRunContract` + conditional Phase-2B constructor `sigCheckCallContract_mk_rfc8032` + `sha512HasherHolds_nonvacuous_prefix`, `bao1xBoot0_validate_image_sound` |
 | | `Boot0EraseSecretsProof.lean` | `SecretsWipedStrongSpec` (dynamic `CoreUserBoot0Init` + `RrcSecModeInit` + all 8 ordered 32-bit `AORAM` zero-writes + 47-step zero-contract + OWC 85 `< 15` gate; static `.rodata` & call-site certs for `KEY_SLOTS` `0x03` / `ERASE_PROOF` / OWC 85 advance), `bao1xBoot0_erase_secrets_sound` |
 | | `Boot0RustEntryPolicyProof.lean` | `rust_entry` call sites & gates, `bao1xBoot0_rustEntry_devKey_forces_wipe`, `bao1xBoot0_rustEntry_boot_policy` (end-to-end `validate_image` → `erase_secrets` → `jump_to` / `TrappedInBoot0`) |
 | **Crypto KAT, Ed25519 & `boot1` ABI** | `Boot0CryptoKat.lean` | FIPS 180-4 SHA-256/SHA-512 constants & KAT (`bao1xBoot0_sha512_kat_matches_fips180_4`), all 13 `COMBOHASH` tables & MMIO driver, `bao1xBoot0_jumpTo_exec`, `bao1xBoot0_boot1_handoff_abi` |
@@ -75,16 +75,22 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
    `validate_image` and `rust_entry` non-cryptographic security properties (header checks,
    burned-in key selection, 5× flushed dual-OWC revocation, FIDO2 `aad_len ≤ 60`, jump-table
    anti-rollback, anti-glitch key complement, developer-key / `DEVELOPER_MODE` secret wipe,
-   whole-binary non-escape, and `jump_to` ABI handoff) are parameterized over a pure-`Prop`
-   `SigCheckCallContract env oracle` (zero Lean axioms). `sigCheckCallContract_mk_rfc8032`
-   proves direct satisfiability against RFC 8032 `rfc8032Ed25519phOracle` /
-   `rfc8032Ed25519phStrictOracle`, while `Boot0CryptoKat` and `Boot0CryptoEd25519`
-   (`Boot0Ed25519Spec`, `Boot0Ed25519CodeProof`, `Boot0Ed25519GatesProof`) discharge the FIPS 180-4
-   constants/KAT, hardware `COMBOHASH` MMIO driver, burned-in Curve25519 point validity,
-   `curve25519-dalek` constant-time field/scalar primitives, and `verify_prehashed` /
-   `verify_strict` / `is_small_order` machine-code gates. Full end-to-end machine-code discharge
-   of the outer Ed25519 scalar-multiplication loop remains the Phase-2B follow-on (no axioms
-   assumed).
+   whole-binary non-escape, and `jump_to` ABI handoff) are parameterized over a trace-specific
+   pure-`Prop` `SigCheckRunContract env oracle hRun` (zero Lean axioms, enforcing 164-byte
+   `Option<EdwardsPoint>` sret at `PC_VERIFYING_KEY_NEW`, full 192-byte `MemHasVerifyingKey` at
+   `PC_VERIFY_PREHASHED`/`PC_VERIFY_STRICT`, prefix-faithful `Sha512HasherHolds` over both SRAM
+   and `COMBOHASH` MMIO logs, and `CombohashPrehashedConsistent`/`CombohashStrictConsistent`).
+   `sigCheckCallContract_mk_rfc8032` is a conditional Phase-2B modular composition constructor
+   assembling `SigCheckRunContract env oracle hRun` for `rfc8032Ed25519phOracle` /
+   `rfc8032Ed25519phStrictOracle` from those 3 hardware-faithful leaf obligations, while
+   `sha512HasherHolds_nonvacuous_prefix`, `memHasVerifyingKey_nonvacuous_boot0_pubkeys`, and
+   `rfc8032_strict_sig_nonvacuous` prove zero-hypothesis concrete non-vacuity directly in Lean's
+   kernel. `Boot0CryptoKat` and `Boot0CryptoEd25519` (`Boot0Ed25519Spec`, `Boot0Ed25519CodeProof`,
+   `Boot0Ed25519GatesProof`) discharge the FIPS 180-4 constants/KAT, hardware `COMBOHASH` MMIO
+   driver, burned-in Curve25519 point validity, `curve25519-dalek` constant-time field/scalar
+   primitives, and `verify_prehashed` / `verify_strict` / `is_small_order` machine-code gates.
+   Full end-to-end machine-code discharge of the outer Ed25519 scalar-multiplication loop remains
+   the Phase-2B follow-on (no axioms assumed).
 3. **External Peripheral Liveness & Indirect-Call Discipline:**
    `Boot0EarlyInitProof` assumes explicit external MMIO readiness predicates (`DuartReadyLiveness`,
    `PllLockLiveness`, `HashDoneLiveness`) for external M0 polls; `Boot0CfgNonEscape` assumes

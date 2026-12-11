@@ -57,6 +57,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Exampl
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_jumpTable_safe
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validateImage_ok_packaging
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sha512HasherHolds_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sha512HasherHolds_nonvacuous_prefix
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigCheckCallContract_nonvacuous_acceptAll
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigCheckCallContract_mk_rfc8032
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateSound LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_validate_image_sound
@@ -89,6 +90,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_ed25519_rodata_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_self_sig_header_and_points_valid
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032_ed25519ph_abc_points_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.memHasVerifyingKey_nonvacuous_boot0_pubkeys
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032_strict_sig_nonvacuous
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_subtle_black_box_correct
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_ct_assign_correct
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_scalar29_to_bytes_correct

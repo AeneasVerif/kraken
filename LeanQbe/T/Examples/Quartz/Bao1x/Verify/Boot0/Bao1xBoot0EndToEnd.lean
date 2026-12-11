@@ -42,17 +42,20 @@ zero-`native_decide`, zero-`bv_decide`, and zero-custom-axiom:
 2. **`bao1xBoot0_noncrypto_boot_security_endToEnd`** — Whole-binary CFG non-escape
    (`0x6000_6a68: c.jr t0` sole ROM exit), policy dichotomy, `validate_image` soundness,
    `erase_secrets` soundness (`SecretsWipedStrongSpec`), developer-key wipe forcing, and end-to-end
-   `rust_entry → jump_to` (`JumpedToBoot1`) / rejection (`TrappedInBoot0`) under zero-axiom
-   `SigCheckCallContract`.
+   `rust_entry → jump_to` (`JumpedToBoot1`) / rejection (`TrappedInBoot0`) under trace-specific
+   zero-axiom `SigCheckRunContract`.
 3. **`bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`** — FIPS 180-4 SHA-256/SHA-512 constants &
    KAT, all `13` `COMBOHASH` tables & MMIO driver, upstream `v0.10.0` `bao1x-boot1.img` handoff
    ABI, RFC 8032 Ed25519ph spec & all 4 burned-in root keys valid non-small-order Curve25519
-   points, direct satisfiability of `SigCheckCallContract env rfc8032Ed25519phOracle`, and
-   `curve25519-dalek` / Ed25519 machine-code primitives & gates.
+   points, the conditional Phase-2B RFC 8032 modular composition constructor
+   `sigCheckCallContract_mk_rfc8032` for `SigCheckRunContract env rfc8032Ed25519phOracle hRun`,
+   and `curve25519-dalek` / Ed25519 machine-code primitives & gates.
 4. **`bao1xBoot0_endToEnd_nonvacuity_witness`** — Concrete `MmioEnv 32`, concrete `Mem 32`
-   (`bao1xBoot0Bytes` at `0x6000_0000` + mapped 2 MiB SRAM, M0/M1 unmapped), and live concrete
-   `Boot0Steps` executions (`0x6000_0000 → rust_entry`, `jump_to → JumpedToBoot1`, `die_no_std →
-   TrappedInBoot0`, and RFC 8032 root-key validity) proving zero vacuous hypotheses.
+   (`bao1xBoot0Bytes` at `0x6000_0000` + mapped 2 MiB SRAM, M0/M1 unmapped), live concrete
+   `Boot0Steps` executions (`0x6000_0000 → rust_entry → coreUser`, `jump_to → JumpedToBoot1`,
+   `die_no_std → TrappedInBoot0`), prefix-faithful `Sha512HasherHolds` / `CombohashDigestSegment`
+   witnesses, full 192-byte `MemHasVerifyingKey` for all 4 burned-in root keys, and a real valid
+   strict RFC 8032 Ed25519ph signature witness (`rfc8032_strict_sig_nonvacuous`).
 -/
 
 set_option autoImplicit false
@@ -424,7 +427,8 @@ theorem bao1xBoot0_silicon_reset_caveats_and_earlyInit (env : MmioEnv 32) :
 
 /-- **HEADLINE THEOREM 2 — Non-Cryptographic Whole-Binary Boot Security End-to-End
 (`bao1xBoot0_noncrypto_boot_security_endToEnd`, `<= std3`):**
-Directly on `bao1x-boot0.img` under `Boot0Steps` and zero-axiom `SigCheckCallContract env oracle`:
+Directly on `bao1x-boot0.img` under `Boot0Steps` and trace-specific zero-axiom
+`SigCheckRunContract env oracle hRun`:
 1. **Whole-Binary CFG Non-Escape:** every trace from `0x6000_0000` (with in-ROM `mtvec`, satisfied
    by POR `mtvec = BOOT0_START`) either remains inside `InBoot0Rom` or exits EXCLUSIVELY through
    `PC_JUMP_TO_JR = 0x6000_6a68` (`c.jr t0`),
@@ -459,56 +463,55 @@ theorem bao1xBoot0_noncrypto_boot_security_endToEnd
       (∃ target hdr k, JumpedToBoot1 stEnd target ∧
         ImageAcceptedUnderKey oracle dmemImg target hdr k ∧
         ((k = DEVELOPER_KEY_SLOT ∨ devMode ≠ 0#32) → SecretsWipedSpec stEnd.mmioLog))) ∧
-    -- 3. `validate_image` soundness (under `SigCheckCallContract env oracle`)
-    (SigCheckCallContract env oracle →
-      ∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spVal sretPtr retPc : BitVec 32)
-        (dmem0 : Mem 32) (st0 stRet : MmioState 32)
-        (hRun : ValidateImageRun env cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
-        (∃ N, Boot0Steps env N st0 stRet) ∧
-        ∃ k : Fin 4,
-          let tag := (bao1xBoot0Pubkeys k).tag
-          ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k ∧
-          ValidateImageOkResult stRet.mach.data.dmem sretPtr k
-            (~~~(BitVec.ofNat 32 k.val)) tag (cfg.imgBase ^^^ tag) ∧
-          hdr.signedLen.toNat ≤ (ONEWAY_START - 132#32 - cfg.imgBase).toNat ∧
-          0x6000_b858 ≤ (pc32 hRun.stAfterJt).toNat ∧
-          (pc32 hRun.stAfterJt).toNat ≤ 0x6000_b8bc ∧
-          hRun.arbVal.toNat ≤ hdr.antiRollback.toNat) ∧
+    -- 3. `validate_image` soundness (under trace-specific `SigCheckRunContract env oracle hRun`)
+    (∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spVal sretPtr retPc : BitVec 32)
+       (dmem0 : Mem 32) (st0 stRet : MmioState 32)
+       (hRun : ValidateImageRun env cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
+       SigCheckRunContract env oracle hRun →
+       (∃ N, Boot0Steps env N st0 stRet) ∧
+       ∃ k : Fin 4,
+         let tag := (bao1xBoot0Pubkeys k).tag
+         ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k ∧
+         ValidateImageOkResult stRet.mach.data.dmem sretPtr k
+           (~~~(BitVec.ofNat 32 k.val)) tag (cfg.imgBase ^^^ tag) ∧
+         hdr.signedLen.toNat ≤ (ONEWAY_START - 132#32 - cfg.imgBase).toNat ∧
+         0x6000_b858 ≤ (pc32 hRun.stAfterJt).toNat ∧
+         (pc32 hRun.stAfterJt).toNat ≤ 0x6000_b8bc ∧
+         hRun.arbVal.toNat ≤ hdr.antiRollback.toNat) ∧
     -- 4. `erase_secrets` soundness (`SecretsWipedStrongSpec`; unconditional)
     (∀ (st0 stRet : MmioState 32) (hRun : EraseSecretsRun env st0 stRet),
        (∃ N, Boot0Steps env N st0 stRet) ∧
        SecretsWipedStrongSpec stRet.mmioLog ∧ SecretsWipedSpec stRet.mmioLog ∧
        (∀ i : Fin 8, boot0ByteAt (0x15a80 + 12 * i.val + 1) = 2) ∧
        (pc32 hRun.stAfterOwc = 0x6000_9dfa#32 ↔ hRun.owc85Val.toNat < 15)) ∧
-    -- 5. `rust_entry` end-to-end boot handoff (under `SigCheckCallContract env oracle`)
-    (SigCheckCallContract env oracle →
-      ∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spMain spVal : BitVec 32)
-        (dmem0 : Mem 32) (st0 stEnd : MmioState 32),
-        RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd →
-        (∃ N, Boot0Steps env N st0 stEnd) ∧ JumpedToBoot1 stEnd cfg.imgBase ∧
-        ∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k ∧
-          (k.val = DEVELOPER_KEY_SLOT →
-            SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec stEnd.mmioLog)) ∧
-    -- 6. `rust_entry` rejection trap (unconditional — no `SigCheckCallContract`)
+    -- 5. `rust_entry` end-to-end boot handoff (under trace-specific `SigCheckRunContract`)
+    (∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spMain spVal : BitVec 32)
+       (dmem0 : Mem 32) (st0 stEnd : MmioState 32)
+       (hRun : RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd),
+       SigCheckRunContract env oracle hRun.valRun →
+       (∃ N, Boot0Steps env N st0 stEnd) ∧ JumpedToBoot1 stEnd cfg.imgBase ∧
+       ∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k ∧
+         (k.val = DEVELOPER_KEY_SLOT →
+           SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec stEnd.mmioLog)) ∧
+    -- 6. `rust_entry` rejection trap (unconditional — no `SigCheckRunContract`)
     (∀ (spMain : BitVec 32) (st0 stTrap : MmioState 32),
        RustEntryRejectRun env spMain st0 stTrap →
        (∃ N, Boot0Steps env N st0 stTrap) ∧ TrappedInBoot0 env stTrap) :=
   ⟨fun hPc0 hMtvec0 hDisc hSteps => bao1xBoot0_whole_binary_nonEscape hPc0 hMtvec0 hDisc hSteps,
    fun dmemImg devMode stEnd hE =>
      bao1xBoot0_policy_dichotomy env oracle dmemImg devMode stEnd hE,
-   fun hSigContract cfg hdr spVal sretPtr retPc dmem0 st0 stRet hRun =>
-     bao1xBoot0_validate_image_sound env oracle hSigContract cfg hdr spVal sretPtr retPc
-       dmem0 st0 stRet hRun,
+   fun cfg hdr spVal sretPtr retPc dmem0 st0 stRet hRun hSigContract =>
+     bao1xBoot0_validate_image_sound env oracle cfg hdr spVal sretPtr retPc
+       dmem0 st0 stRet hRun hSigContract,
    fun st0 stRet hRun => bao1xBoot0_erase_secrets_sound env st0 stRet hRun,
-   fun hSigContract => (bao1xBoot0_rustEntry_boot_policy env oracle hSigContract).1,
+   (bao1xBoot0_rustEntry_boot_policy env oracle).1,
    fun spMain st0 stTrap hRej =>
-     let h := (bao1xBoot0_rustEntry_boot_policy env acceptAllSigOracle
-       (sigCheckCallContract_nonvacuous_acceptAll env)).2 spMain st0 stTrap hRej
+     let h := (bao1xBoot0_rustEntry_boot_policy env oracle).2 spMain st0 stTrap hRej
      ⟨h.1, h.2.2.2.2.2⟩⟩
 
 /-- **HEADLINE THEOREM 3 — Cryptographic Constants, FIPS 180-4 SHA-512 KAT, RFC 8032 Ed25519ph
-Oracle & Satisfiability, `curve25519-dalek` Primitives/Gates, & `bao1x-boot1.img` Handoff ABI
-(`bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `<= std3`):**
+Oracle & Conditional Modular Composition Constructor, `curve25519-dalek` Primitives/Gates, &
+`bao1x-boot1.img` Handoff ABI (`bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `<= std3`):**
 1. Exact FIPS 180-4 SHA-256 / SHA-512 constants, SHA-512 KAT digest, all 13 `COMBOHASH` constant
    tables (`428` words), and `COMBOHASH` poll-loop decode in `bao1x-boot0.img`,
 2. Official `v0.10.0` `bao1x-boot1.img` header validity, partition containment, entry trampolines,
@@ -516,10 +519,12 @@ Oracle & Satisfiability, `curve25519-dalek` Primitives/Gates, & `bao1x-boot1.img
 3. All 4 burned-in Ed25519 root keys verified valid, canonical, non-small-order Curve25519 points
    satisfying `rfc8032Ed25519phStrictOracle.validPubkey`, exact Curve25519 `.rodata` constants,
    and self-signature header/point validity (`Boot0Ed25519Spec`),
-4. **RFC 8032 Modular Composition Constructor:** pure RFC 8032 leaf obligations over normal
-   non-trapping returns (`NormalReturnSteps`) from `PC_VERIFYING_KEY_NEW`, `PC_VERIFY_PREHASHED`,
-   and `PC_VERIFY_STRICT` assemble `SigCheckCallContract env rfc8032Ed25519phOracle` (zero `dmemImg`
-   gap and free of `n = 0` / trap-spoofing / `Sha512HasherHolds` vacuity),
+4. **Conditional Phase-2B RFC 8032 Modular Composition Constructor:** given a concrete
+   `ValidateImageRun` `hRun` and the 3 hardware-faithful leaf obligations (164-byte
+   `Option<EdwardsPoint>` sret at `PC_VERIFYING_KEY_NEW`, full 192-byte `MemHasVerifyingKey` at
+   `PC_VERIFY_PREHASHED`/`PC_VERIFY_STRICT`, `NormalReturnSteps`, prefix-faithful
+   `Sha512HasherHolds`, and `CombohashPrehashedConsistent`/`CombohashStrictConsistent`),
+   assembles `SigCheckRunContract env rfc8032Ed25519phOracle hRun`,
 5. Verified `curve25519-dalek` & Ed25519 machine-code gates (`is_small_order` call-graph cert,
    `scalar_highbit_check_exact`, `verify_prehashed_gates`, `verify_strict_gates`,
    `verify_raw_domain_and_combohash`). -/
@@ -537,44 +542,76 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
     (∀ k : Fin 4,
       rfc8032Ed25519phStrictOracle.validPubkey (bao1xBoot0Pubkeys k).pk ∧
       rfc8032Ed25519phOracle.validPubkey (bao1xBoot0Pubkeys k).pk) ∧
-    -- 4. RFC 8032 modular composition constructor (`SigCheckCallContract`)
-    ((∀ (n : Nat) (stCall stRet : MmioState 32) (outPtr pkPtr retPc disc : BitVec 32)
-        (pk : BitVec 256),
-        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES outPtr 4 →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES pkPtr 32 →
-        NormalReturnSteps env n PC_VERIFYING_KEY_NEW retPc stCall stRet →
-        stCall.mach.data.regs.get .a0 = outPtr → stCall.mach.data.regs.get .a1 = pkPtr →
-        memLoadPk32 stCall.mach.data.dmem pkPtr pk → memLoadU32 stRet.mach.data.dmem outPtr disc →
-        disc ≠ 0#32 → ∃ A : ExtPoint, edPointDecode (bv256ToLEBytes pk) = some A) →
-     (∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr hasherPtr sigPtr retPc : BitVec 32)
-        (pk : BitVec 256) (sig : BitVec 512) (payload : List UInt8),
-        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES hasherPtr 168 →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
-        NormalReturnSteps env n PC_VERIFY_PREHASHED retPc stCall stRet →
-        stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = hasherPtr →
-        stCall.mach.data.regs.get .a2 = sigPtr → memLoadPk32 stCall.mach.data.dmem vkPtr pk →
-        memLoadSig64 stCall.mach.data.dmem sigPtr sig →
-        Sha512HasherHolds stCall.mach.data.dmem hasherPtr payload →
-        stRet.mach.data.regs.get .a0 = 0#32 →
-        ed25519phVerifySpec (bv256ToLEBytes pk) (bv512ToLEBytes sig) [] payload) →
-     (∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr msgPtr msgLen sigPtr retPc : BitVec 32)
-        (pk : BitVec 256) (sig : BitVec 512) (msg : List UInt8),
-        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES msgPtr msgLen.toNat →
-        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
-        NormalReturnSteps env n PC_VERIFY_STRICT retPc stCall stRet →
-        stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = msgPtr →
-        stCall.mach.data.regs.get .a2 = msgLen → stCall.mach.data.regs.get .a3 = sigPtr →
-        memLoadPk32 stCall.mach.data.dmem vkPtr pk →
-        memLoadSig64 stCall.mach.data.dmem sigPtr sig →
-        MemBytesAt stCall.mach.data.dmem msgPtr msg → msgLen = BitVec.ofNat 32 msg.length →
-        stRet.mach.data.regs.get .a0 = 0#32 →
-        ed25519VerifyStrictSpec (bv256ToLEBytes pk) (bv512ToLEBytes sig) msg) →
-     SigCheckCallContract env rfc8032Ed25519phOracle) ∧
+    -- 4. Conditional Phase-2B RFC 8032 modular composition constructor (`SigCheckRunContract`)
+    (∀ {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spVal sretPtr retPc : BitVec 32}
+       {dmem0 : Mem 32} {st0 stRet : MmioState 32}
+       (hRun : ValidateImageRun env cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
+       (ValidLeafCallFrame hRun.stFromCall 0x6000_ad70#32 LEAF_STACK_BYTES →
+        DisjointFromStack (hRun.stFromCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 1040#32) 164 →
+        DisjointFromStack (hRun.stFromCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 1320#32) 32 →
+        NormalReturnSteps env hRun.nFrom PC_VERIFYING_KEY_NEW 0x6000_ad70#32
+          hRun.stFromCall hRun.stFromRet →
+        hRun.stFromCall.mach.data.regs.get .a0 = spVal + 1040#32 →
+        hRun.stFromCall.mach.data.regs.get .a1 = spVal + 1320#32 →
+        memLoadPk32 hRun.stFromCall.mach.data.dmem (spVal + 1320#32)
+          (bao1xBoot0Pubkeys hRun.k).pk →
+        memLoadU32 hRun.stFromRet.mach.data.dmem (spVal + 1040#32) hRun.disc →
+        hRun.disc ≠ 0#32 →
+        (∃ A : ExtPoint, edPointDecode (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk) = some A) ∧
+        ∃ A : ExtPoint,
+          edPointDecode (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk) = some A ∧
+          MemHasExtPoint160 hRun.stFromRet.mach.data.dmem (spVal + 1040#32 + 4#32) A) →
+       (∀ (payload : List UInt8),
+        ValidLeafCallFrame hRun.stSigCall 0x6000_b66a#32 LEAF_STACK_BYTES →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 408#32) 192 →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 808#32) 168 →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 744#32) 64 →
+        NormalReturnSteps env hRun.nSig PC_VERIFY_PREHASHED 0x6000_b66a#32
+          hRun.stSigCall hRun.stSigRet →
+        hRun.stSigCall.mach.data.regs.get .a0 = spVal + 408#32 →
+        hRun.stSigCall.mach.data.regs.get .a1 = spVal + 808#32 →
+        hRun.stSigCall.mach.data.regs.get .a2 = spVal + 744#32 →
+        MemHasVerifyingKey hRun.stSigCall.mach.data.dmem
+          (spVal + 408#32) (bao1xBoot0Pubkeys hRun.k).pk →
+        memLoadSig64 hRun.stSigCall.mach.data.dmem (spVal + 744#32) hdr.signature →
+        Sha512HasherHolds hRun.stSigCall.mmioLog hRun.stSigCall.mach.data.dmem
+          (spVal + 808#32) payload →
+        CombohashPrehashedConsistent env hRun.nSig hRun.stSigCall hRun.stSigRet payload
+          (ed25519phDom2 1 [] ++ (bv512ToLEBytes hdr.signature).take 32 ++
+            bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk ++ sha512 payload) →
+        hRun.stSigRet.mach.data.regs.get .a0 = 0#32 →
+        ed25519phVerifySpec (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk)
+          (bv512ToLEBytes hdr.signature) [] payload) →
+       (∀ (msg : List UInt8),
+        ValidLeafCallFrame hRun.stSigCall 0x6000_b5c4#32 LEAF_STACK_BYTES →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 408#32) 192 →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (hRun.stSigCall.mach.data.regs.get .a1)
+          (hRun.stSigCall.mach.data.regs.get .a2).toNat →
+        DisjointFromStack (hRun.stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+          (spVal + 744#32) 64 →
+        NormalReturnSteps env hRun.nSig PC_VERIFY_STRICT 0x6000_b5c4#32
+          hRun.stSigCall hRun.stSigRet →
+        hRun.stSigCall.mach.data.regs.get .a0 = spVal + 408#32 →
+        hRun.stSigCall.mach.data.regs.get .a3 = spVal + 744#32 →
+        MemHasVerifyingKey hRun.stSigCall.mach.data.dmem
+          (spVal + 408#32) (bao1xBoot0Pubkeys hRun.k).pk →
+        memLoadSig64 hRun.stSigCall.mach.data.dmem (spVal + 744#32) hdr.signature →
+        MemBytesAt hRun.stSigCall.mach.data.dmem (hRun.stSigCall.mach.data.regs.get .a1) msg →
+        hRun.stSigCall.mach.data.regs.get .a2 = BitVec.ofNat 32 msg.length →
+        CombohashStrictConsistent env hRun.nSig hRun.stSigCall hRun.stSigRet
+          ((bv512ToLEBytes hdr.signature).take 32 ++
+            bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk ++ msg) →
+        hRun.stSigRet.mach.data.regs.get .a0 = 0#32 →
+        ed25519VerifyStrictSpec (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk)
+          (bv512ToLEBytes hdr.signature) msg) →
+       SigCheckRunContract env rfc8032Ed25519phOracle hRun) ∧
     -- 5. Ed25519 `is_small_order` 3-doubling call graph + Curve25519 `.rodata` + self-sig cert
     (((List.range 32).all fun i =>
         boot0ByteAt (RODATA_ED25519PH_DOM_OFF + i) == ed25519phDomStr.getD i 0) = true ∧
@@ -590,8 +627,8 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
           fun k => by
             obtain ⟨_, _, _, _, _, _, hStrict⟩ := bao1xBoot0_pubkeys_valid_ed25519 k
             exact ⟨hStrict, rfc8032Ed25519phStrictOracle_refines_validPubkey _ hStrict⟩,
-          fun hFrom hPh hSt =>
-            sigCheckCallContract_mk_rfc8032
+          fun hRun hFrom hPh hSt =>
+            sigCheckCallContract_mk_rfc8032 hRun
               (fun pk => ∃ A : ExtPoint, edPointDecode (bv256ToLEBytes pk) = some A)
               (fun pk sig payload =>
                 ed25519phVerifySpec (bv256ToLEBytes pk) (bv512ToLEBytes sig) [] payload)
@@ -604,8 +641,9 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
 /-- **HEADLINE THEOREM 4 — Concrete Non-Vacuity Witness
 (`bao1xBoot0_endToEnd_nonvacuity_witness`, `<= std3`):**
 Proves unconditionally (zero uninstantiated hypotheses!) that the memory layout, liveness
-predicates, reset trampolines, `jump_to` handoff, `die_no_std` trap, and RFC 8032 root-key
-validity are all simultaneously inhabited on concrete `(boot0ConcreteEnv, boot0ConcreteDmem)`:
+predicates, reset trampolines, `jump_to` handoff, `die_no_std` trap, prefix-faithful
+`Sha512HasherHolds` / `CombohashDigestSegment`, full 192-byte `MemHasVerifyingKey` for all 4
+burned-in root keys, and a real valid strict RFC 8032 Ed25519ph signature are all inhabited:
 1. `Bao1xMmioMemLayout boot0ConcreteDmem ∧ SramMapped boot0ConcreteDmem`,
 2. All 4 hardware liveness predicates (`DuartReadyLiveness`, `Timer0PendingLiveness`, PLL lock,
    `CombohashDoneLiveness`) hold on `boot0ConcreteEnv`,
@@ -614,11 +652,13 @@ validity are all simultaneously inhabited on concrete `(boot0ConcreteEnv, boot0C
 4. Concrete `8`-step `Boot0Steps` from `boot0ConcreteJumpState` (`0x6000_6a54`) enters
    `JumpedToBoot1 stBoot1 BOOT1_START` (`pc32 = BOOT1_START`, `a0 = KERNEL_START`, `a1 = 0`),
 5. `TrappedInBoot0 boot0ConcreteEnv boot0ConcreteTrapState` (`0x6000_5e60`),
-6. All 4 burned-in pubkeys satisfy `rfc8032Ed25519phStrictOracle.validPubkey`,
+6. All 4 burned-in pubkeys satisfy full 192-byte `MemHasVerifyingKey` AND
+   `rfc8032Ed25519phStrictOracle.validPubkey`,
 7. Zero-gap `0x6000_0000 → 0x6000_2c18` early-init execution (`bao1xBoot0_entry_to_coreUser`
    establishing `RrcSecModeInit ∧ CoreUserBoot0Init` with zero glue hypotheses),
-8. Concrete inhabitation of `Boot0PolicyExecution` (`bao1xBoot0_policy_dichotomy`),
-   pure-state `Sha512HasherHolds`, and `SigCheckCallContract` (`acceptAllSigOracle`). -/
+8. Concrete inhabitation of `Boot0PolicyExecution`, prefix-faithful `Sha512HasherHolds` (`[]` &
+   `128` B + prefix sensitivity `0x61 ≠ 0x62` + `CombohashDigestSegment`), real strict RFC 8032
+   Ed25519ph valid signature (`rfc8032_strict_sig_nonvacuous`), and `SigCheckRunContract`. -/
 theorem bao1xBoot0_endToEnd_nonvacuity_witness :
     Bao1xMmioMemLayout boot0ConcreteDmem ∧
     SramMapped boot0ConcreteDmem ∧
@@ -635,7 +675,10 @@ theorem bao1xBoot0_endToEnd_nonvacuity_witness :
     (∃ stBoot1, Boot0Steps boot0ConcreteEnv 8 boot0ConcreteJumpState stBoot1 ∧
       JumpedToBoot1 stBoot1 BOOT1_START) ∧
     TrappedInBoot0 boot0ConcreteEnv boot0ConcreteTrapState ∧
-    (∀ k : Fin 4, rfc8032Ed25519phStrictOracle.validPubkey (bao1xBoot0Pubkeys k).pk) ∧
+    (∀ k : Fin 4,
+      ∃ dmemVk : Mem 32,
+        MemHasVerifyingKey dmemVk 0x611f_0000#32 (bao1xBoot0Pubkeys k).pk ∧
+        rfc8032Ed25519phStrictOracle.validPubkey (bao1xBoot0Pubkeys k).pk) ∧
     (∃ nCu stCu, Boot0Steps boot0ConcreteEnv nCu boot0ConcreteInitState stCu ∧
       stCu.mach.pc = pc64 0x6000_2c18#32 ∧ RrcSecModeInit stCu.mmioLog ∧
       CoreUserBoot0Init stCu.mmioLog) ∧
@@ -646,8 +689,24 @@ theorem bao1xBoot0_endToEnd_nonvacuity_witness :
           ImageAcceptedUnderKey rfc8032Ed25519phStrictOracle boot0ConcreteDmem target hdr k ∧
           ((k = DEVELOPER_KEY_SLOT ∨ (0#32 : BitVec 32) ≠ 0#32) →
             SecretsWipedSpec boot0ConcreteTrapState.mmioLog))) ∧
-    (∃ dmemHash : Mem 32, Sha512HasherHolds dmemHash 0x611f_0000#32 []) ∧
-    SigCheckCallContract boot0ConcreteEnv acceptAllSigOracle := by
+    ((∃ (log : List (MmioEvent 32)) (dmem : Mem 32),
+        Sha512HasherHolds log dmem 0x611f_0000#32 []) ∧
+     (∃ (log : List (MmioEvent 32)) (dmem : Mem 32),
+        Sha512HasherHolds log dmem 0x611f_0000#32 (List.replicate 128 0x61)) ∧
+     combohashPrefixWrites (0x61 :: List.replicate 127 0) ≠
+       combohashPrefixWrites (0x62 :: List.replicate 127 0) ∧
+     (∃ seg : List (MmioEvent 32), CombohashDigestSegment seg (sha512Pad []) [])) ∧
+    (rfc8032Ed25519phStrictOracle.validPubkey rfc8032DemoPk ∧
+     rfc8032Ed25519phStrictOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+       BOOT1_START 0#32 0#32 boot0ConcreteDmem ∧
+     rfc8032Ed25519phOracle.validPubkey rfc8032DemoPk ∧
+     rfc8032Ed25519phOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+       BOOT1_START 0#32 0#32 boot0ConcreteDmem ∧
+     (∃ dmemVk : Mem 32, MemHasVerifyingKey dmemVk 0x611f_0000#32 rfc8032DemoPk)) ∧
+    (∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spVal sretPtr retPc : BitVec 32)
+       (dmem0 : Mem 32) (st0 stRet : MmioState 32)
+       (hRun : ValidateImageRun boot0ConcreteEnv cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
+       SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun) := by
   have hDuart : DuartReadyLiveness boot0ConcreteEnv := fun _ =>
     ⟨0, by unfold boot0ConcreteEnv; dsimp only; decide⟩
   have hTimer : Timer0PendingLiveness boot0ConcreteEnv := fun _ =>
@@ -679,14 +738,13 @@ theorem bao1xBoot0_endToEnd_nonvacuity_witness :
     ⟨stBoot1, hJmp, hJumped⟩,
     bao1xBoot0_rustEntry_die_trapped boot0ConcreteEnv boot0ConcreteTrapState
       (Or.inr (Or.inl rfl)),
-    fun k => by
-      obtain ⟨_, _, _, _, _, _, hStrict⟩ := bao1xBoot0_pubkeys_valid_ed25519 k
-      exact hStrict,
+    memHasVerifyingKey_nonvacuous_boot0_pubkeys 0x611f_0000#32,
     ⟨nCu, stCu, hSCu, hPcCu, hRrcCu, hCuCu⟩,
     ⟨hPolExec, bao1xBoot0_policy_dichotomy boot0ConcreteEnv rfc8032Ed25519phStrictOracle
       boot0ConcreteDmem 0#32 boot0ConcreteTrapState hPolExec⟩,
-    sha512HasherHolds_nonvacuous 0x611f_0000#32 [] (by decide),
-    sigCheckCallContract_nonvacuous_acceptAll boot0ConcreteEnv⟩
+    sha512HasherHolds_nonvacuous_prefix,
+    rfc8032_strict_sig_nonvacuous boot0ConcreteDmem,
+    fun _ _ _ _ _ _ _ _ hRun => sigCheckCallContract_nonvacuous_acceptAll boot0ConcreteEnv hRun⟩
 
 /-! ## 4. Axiom Hygiene Audit (`<= std3`: strictly `[propext, Classical.choice, Quot.sound]`) -/
 

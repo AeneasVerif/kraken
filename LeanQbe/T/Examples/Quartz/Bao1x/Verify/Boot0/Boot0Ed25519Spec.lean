@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 public import LeanQbe.T.Examples.Crypto.Ed25519.Spec
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.Sha256.Spec
+import LeanQbe.T.OpsLemmas
 
 /-!
 # RFC 8032 Ed25519 / Ed25519ph Spec, Burned-in Root Keys, `.rodata` Constants & Vectors
@@ -941,7 +942,634 @@ theorem rfc8032_ed25519ph_abc_points_valid :
 
 end
 
+/-! ## 4. Full 192-Byte `VerifyingKey` Layout & Real RFC 8032 Non-Vacuity Witnesses -/
+
+public section
+
+/-- `10`-limb radix-`25.5` decomposition of a natural number `< 2^255` into `10` LE `BitVec 32`
+limbs matching `curve25519-dalek`'s `FieldElement2625` (widths `26, 25, 26, 25, ...`). -/
+@[expose] def fe2625LimbsOfNat (n : Nat) : Fin 10 → BitVec 32
+  | ⟨0, _⟩ => BitVec.ofNat 32 (n % 2 ^ 26)
+  | ⟨1, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 26) % 2 ^ 25)
+  | ⟨2, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 51) % 2 ^ 26)
+  | ⟨3, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 77) % 2 ^ 25)
+  | ⟨4, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 102) % 2 ^ 26)
+  | ⟨5, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 128) % 2 ^ 25)
+  | ⟨6, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 153) % 2 ^ 26)
+  | ⟨7, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 179) % 2 ^ 25)
+  | ⟨8, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 204) % 2 ^ 26)
+  | ⟨9, _⟩ => BitVec.ofNat 32 ((n / 2 ^ 230) % 2 ^ 25)
+
+private theorem nat_mod_pow_combine (x a b : Nat) :
+    x % 2 ^ a + (x / 2 ^ a) % 2 ^ b * 2 ^ a = x % 2 ^ (a + b) := by
+  rw [Nat.pow_add]
+  have h1 : x % (2 ^ a * 2 ^ b) % 2 ^ a = x % 2 ^ a :=
+    Nat.mod_mul_right_mod x (2 ^ a) (2 ^ b)
+  have h2 : x % (2 ^ a * 2 ^ b) / 2 ^ a = (x / 2 ^ a) % 2 ^ b :=
+    Nat.mod_mul_right_div_self x (2 ^ a) (2 ^ b)
+  have h3 := Nat.mod_add_div (x % (2 ^ a * 2 ^ b)) (2 ^ a)
+  rw [h1, h2, Nat.mul_comm (2 ^ a)] at h3
+  exact h3
+
+theorem fe2625Val_limbsOfNat {n : Nat} (hn : n < 2 ^ 255) :
+    fe2625Val (fe2625LimbsOfNat n) = n := by
+  have hMod : ∀ k m : Nat, 0 < m → m < 2 ^ 32 → (BitVec.ofNat 32 (k % m)).toNat = k % m :=
+    fun k m h0 hm => by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt k h0) hm)]
+  unfold fe2625Val fe2625LimbsOfNat
+  dsimp only
+  rw [hMod _ (2 ^ 26) (by decide) (by decide), hMod _ (2 ^ 25) (by decide) (by decide),
+      hMod _ (2 ^ 26) (by decide) (by decide), hMod _ (2 ^ 25) (by decide) (by decide),
+      hMod _ (2 ^ 26) (by decide) (by decide), hMod _ (2 ^ 25) (by decide) (by decide),
+      hMod _ (2 ^ 26) (by decide) (by decide), hMod _ (2 ^ 25) (by decide) (by decide),
+      hMod _ (2 ^ 26) (by decide) (by decide), hMod _ (2 ^ 25) (by decide) (by decide)]
+  rw [nat_mod_pow_combine n 26 25,
+      show (26 + 25 : Nat) = 51 by decide, nat_mod_pow_combine n 51 26,
+      show (51 + 26 : Nat) = 77 by decide, nat_mod_pow_combine n 77 25,
+      show (77 + 25 : Nat) = 102 by decide, nat_mod_pow_combine n 102 26,
+      show (102 + 26 : Nat) = 128 by decide, nat_mod_pow_combine n 128 25,
+      show (128 + 25 : Nat) = 153 by decide, nat_mod_pow_combine n 153 26,
+      show (153 + 26 : Nat) = 179 by decide, nat_mod_pow_combine n 179 25,
+      show (179 + 25 : Nat) = 204 by decide, nat_mod_pow_combine n 204 26,
+      show (204 + 26 : Nat) = 230 by decide, nat_mod_pow_combine n 230 25,
+      show (230 + 25 : Nat) = 255 by decide]
+  exact Nat.mod_eq_of_lt hn
+
+/-- `40`-byte `curve25519-dalek` `FieldElement2625` at `ptr` in `dmem`: `10` LE `u32` limbs
+evaluating modulo `p25519` to `val % p25519`. -/
+@[expose] def MemHasFe2625 (dmem : Mem 32) (ptr : BitVec 32) (val : Nat) : Prop :=
+  ∃ limbs : Fin 10 → BitVec 32,
+    (∀ i : Fin 10, memLoadU32 dmem (ptr + BitVec.ofNat 32 (4 * i.val)) (limbs i)) ∧
+    fe2625Val limbs % p25519 = val % p25519
+
+/-- `160`-byte `curve25519-dalek` `EdwardsPoint` `(X, Y, Z, T)` at `ptr` in `dmem` (`4 × 40` B),
+projectively equivalent to `A` modulo `p25519`. -/
+@[expose] def MemHasExtPoint160 (dmem : Mem 32) (ptr : BitVec 32) (A : ExtPoint) : Prop :=
+  ∃ P : ExtPoint,
+    P.OnCurve ∧ P.Z ≠ 0 ∧ P.Equiv A ∧
+    MemHasFe2625 dmem ptr P.X ∧
+    MemHasFe2625 dmem (ptr + 40#32) P.Y ∧
+    MemHasFe2625 dmem (ptr + 80#32) P.Z ∧
+    MemHasFe2625 dmem (ptr + 120#32) P.T
+
+/-- Full `192`-byte `ed25519_dalek::VerifyingKey` memory invariant at `vkPtr` in `dmem`:
+1. `[vkPtr, vkPtr + 32)` stores the 32-byte compressed `pk` (`memLoadPk32`),
+2. `pk` canonically decodes via `Ed25519.edPointDecode` to `A : ExtPoint`, and
+3. `[vkPtr + 32, vkPtr + 192)` stores the pre-decompressed `160`-byte `EdwardsPoint` `A`
+   (`MemHasExtPoint160`), ruling out mismatched `(compressed, point)` forgery inputs. -/
+@[expose] def MemHasVerifyingKey (dmem : Mem 32) (vkPtr : BitVec 32) (pk : BitVec 256) : Prop :=
+  memLoadPk32 dmem vkPtr pk ∧
+  ∃ A : ExtPoint,
+    edPointDecode (bv256ToLEBytes pk) = some A ∧
+    MemHasExtPoint160 dmem (vkPtr + 32#32) A
+
+/-- Four little-endian bytes of a 32-bit word. -/
+@[expose] def u32LEBytes (w : BitVec 32) : List UInt8 :=
+  [ UInt8.ofBitVec (w.setWidth 8),
+    UInt8.ofBitVec ((w >>> 8).setWidth 8),
+    UInt8.ofBitVec ((w >>> 16).setWidth 8),
+    UInt8.ofBitVec ((w >>> 24).setWidth 8) ]
+
+/-- `40`-byte LE serialization of `fe2625LimbsOfNat n`. -/
+@[expose] def fe2625Bytes (n : Nat) : List UInt8 :=
+  (List.finRange 10).flatMap fun i => u32LEBytes (fe2625LimbsOfNat n i)
+
+/-- `160`-byte LE serialization of `EdwardsPoint` `(X, Y, Z, T)`. -/
+@[expose] def extPoint160Bytes (A : ExtPoint) : List UInt8 :=
+  fe2625Bytes A.X ++ fe2625Bytes A.Y ++ fe2625Bytes A.Z ++ fe2625Bytes A.T
+
+/-- `192`-byte LE serialization of `ed25519_dalek::VerifyingKey` (`pk ++ (X, Y, Z, T)`). -/
+@[expose] def verifyingKey192Bytes (pk : BitVec 256) (A : ExtPoint) : List UInt8 :=
+  bv256ToLEBytes pk ++ extPoint160Bytes A
+
+private theorem fe2625Bytes_length (n : Nat) : (fe2625Bytes n).length = 40 := by
+  unfold fe2625Bytes
+  have hlen : ∀ (xs : List (Fin 10)),
+      (xs.flatMap fun i => u32LEBytes (fe2625LimbsOfNat n i)).length = 4 * xs.length := by
+    intro xs; induction xs with
+    | nil => rfl
+    | cons _ tl ih =>
+      simp only [List.flatMap_cons, List.length_append, ih, List.length_cons]
+      have h4 : ∀ w, (u32LEBytes w).length = 4 := fun _ => rfl
+      rw [h4]; omega
+  rw [hlen]; decide
+
+private theorem verifyingKey192Bytes_length (pk : BitVec 256) (A : ExtPoint) :
+    (verifyingKey192Bytes pk A).length = 192 := by
+  unfold verifyingKey192Bytes extPoint160Bytes
+  simp only [List.length_append, bv256ToLEBytes_length, fe2625Bytes_length]
+
+private theorem u32LEBytes_getD (w : BitVec 32) (j : Nat) (hj : j < 4) :
+    (u32LEBytes w).getD j 0 = UInt8.ofBitVec ((w >>> (8 * j)).setWidth 8) := by
+  have hc : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 := by omega
+  rcases hc with rfl | rfl | rfl | rfl <;> simp [u32LEBytes]
+
+private theorem int_ofBytes_u32LE (w : BitVec 32) :
+    Int.ofBytes (u32LEBytes w) = (w.toNat : Int) := by
+  unfold u32LEBytes Int.ofBytes
+  simp only [List.foldr_cons, List.foldr_nil, Int.zero_mul, Int.zero_add]
+  have hb : ∀ (k : Nat), (UInt8.ofBitVec ((w >>> k).setWidth 8)).toNat =
+      (w.toNat / 2 ^ k) % 256 := fun k => by
+    change ((w >>> k).setWidth 8).toNat = _
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hlt := w.isLt
+  have h0 := hb 0; have h8 := hb 8; have h16 := hb 16; have h24 := hb 24
+  simp only [Nat.pow_zero, Nat.div_one, BitVec.ushiftRight_zero] at h0
+  omega
+
+private theorem natToLEBytes_get (len n i : Nat) (hi : i < len) :
+    (natToLEBytes len n)[i]'(by rw [natToLEBytes_length]; exact hi) =
+      UInt8.ofNat ((n / 2 ^ (8 * i)) % 256) := by
+  induction len generalizing n i with
+  | zero => omega
+  | succ m ih =>
+    cases i with
+    | zero => simp [natToLEBytes]
+    | succ j =>
+      simp only [natToLEBytes, List.getElem_cons_succ]
+      rw [ih (n / 256) j (by omega)]
+      have hdiv : n / 256 / 2 ^ (8 * j) = n / 2 ^ (8 * (j + 1)) := by
+        rw [Nat.div_div_eq_div_mul, show 256 * 2 ^ (8 * j) = 2 ^ (8 * (j + 1)) by
+          rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_add]; congr 1; omega]
+      rw [hdiv]
+
+private theorem fe2625Bytes_get (n : Nat) (i : Fin 10) (j : Nat) (hj : j < 4) :
+    (fe2625Bytes n)[4 * i.val + j]'(by rw [fe2625Bytes_length]; omega) =
+      (u32LEBytes (fe2625LimbsOfNat n i))[j]'(by change j < 4; exact hj) := by
+  have hgen : ∀ (f : Fin 10 → List UInt8) (hf : ∀ k, (f k).length = 4)
+      (xs : List (Fin 10)) (pos : Nat) (hpos : pos < xs.length),
+        (xs.flatMap f)[4 * pos + j]'(by
+          have hl : ∀ ys : List (Fin 10), (ys.flatMap f).length = 4 * ys.length := by
+            intro ys; induction ys with
+            | nil => rfl
+            | cons y yt ihy => simp only [List.flatMap_cons, List.length_append, hf, ihy,
+                List.length_cons]; omega
+          rw [hl]; omega) = (f xs[pos])[j]'(by rw [hf]; exact hj) := by
+    intro f hf xs
+    induction xs with
+    | nil => intro _ h; cases h
+    | cons x xt ih =>
+      intro pos hpos
+      cases pos with
+      | zero =>
+        simp only [Nat.mul_zero, Nat.zero_add, List.flatMap_cons, List.getElem_cons_zero]
+        rw [List.getElem_append_left (by rw [hf]; exact hj)]
+      | succ p =>
+        simp only [List.flatMap_cons, List.getElem_cons_succ]
+        rw [List.getElem_append_right (by rw [hf]; omega)]
+        have heq : 4 * (p + 1) + j - (f x).length = 4 * p + j := by rw [hf]; omega
+        simpa [heq] using ih p (by simpa using hpos)
+  have hfin : (List.finRange 10)[i.val]'(by rw [List.length_finRange]; exact i.isLt) = i :=
+    List.getElem_finRange i.isLt
+  have hres := hgen (fun k => u32LEBytes (fe2625LimbsOfNat n k)) (fun _ => rfl)
+    (List.finRange 10) i.val (by rw [List.length_finRange]; exact i.isLt)
+  simpa [fe2625Bytes, hfin] using hres
+
+private theorem memLoadU32_of_at_slice (bs : List UInt8) (base : BitVec 32) (off : Nat)
+    (w : BitVec 32) (hlen : bs.length ≤ 2 ^ 32) (hOff : off + 4 ≤ bs.length)
+    (hBytes : ∀ (j : Nat) (hj : j < 4), bs[off + j]'(by omega) =
+      (u32LEBytes w)[j]'(by change j < 4; exact hj)) :
+    memLoadU32 (bs.At base) (base + BitVec.ofNat 32 off) w := by
+  unfold memLoadU32
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+  have hstep : ∀ (j : Nat) (hj : j < 4),
+      (bs.At base).get? (base + BitVec.ofNat 32 off + BitVec.ofNat 32 j) =
+      some ((u32LEBytes w)[j]'(by change j < 4; exact hj)) := fun j hj => by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, get?_At_idx bs base (off + j) (by omega) hlen,
+      List.getElem?_eq_getElem (by omega), hBytes j hj]
+  have h0 := hstep 0 (by decide); have h1 := hstep 1 (by decide)
+  have h2 := hstep 2 (by decide); have h3 := hstep 3 (by decide)
+  simp only [BitVec.add_zero] at h0
+  change (([0, 1, 2, 3].map fun j =>
+    (bs.At base).get? (base + BitVec.ofNat 32 off + BitVec.ofNat 32 j)).mapM id).map Int.ofBytes =
+    some (w.toNat : Int)
+  simp only [List.map_cons, List.map_nil, BitVec.add_zero, h0, h1, h2, h3,
+    List.mapM_cons, List.mapM_nil, id_eq, Option.pure_def, Option.bind_eq_bind, Option.bind_some,
+    Option.map_some, Option.some.injEq]
+  exact int_ofBytes_u32LE w
+
+private theorem memHasFe2625_of_at_slice (bs : List UInt8) (base : BitVec 32) (off n : Nat)
+    (hlen : bs.length ≤ 2 ^ 32) (hOff : off + 40 ≤ bs.length) (hn : n < 2 ^ 255)
+    (hSlice : ∀ (idx : Nat) (hidx : idx < 40), bs[off + idx]'(by omega) =
+      (fe2625Bytes n)[idx]'(by rw [fe2625Bytes_length]; exact hidx)) :
+    MemHasFe2625 (bs.At base) (base + BitVec.ofNat 32 off) n := by
+  refine ⟨fe2625LimbsOfNat n, fun i => ?_, by rw [fe2625Val_limbsOfNat hn]⟩
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  refine memLoadU32_of_at_slice bs base (off + 4 * i.val) (fe2625LimbsOfNat n i) hlen
+    (by omega) fun j hj => ?_
+  have h1 := hSlice (4 * i.val + j) (by omega)
+  have h2 := fe2625Bytes_get n i j hj
+  simpa [Nat.add_assoc] using h1.trans h2
+
+/-- Generic zero-hypothesis constructor for full `192`-byte `MemHasVerifyingKey`: any canonical
+Curve25519 point `A` decoded from `pk` is faithfully represented in `dmem :=
+(verifyingKey192Bytes pk A).At vkPtr`. -/
+theorem memHasVerifyingKey_of_valid (vkPtr : BitVec 32) (pk : BitVec 256) (A : ExtPoint)
+    (hDec : edPointDecode (bv256ToLEBytes pk) = some A) :
+    MemHasVerifyingKey ((verifyingKey192Bytes pk A).At vkPtr) vkPtr pk := by
+  obtain ⟨hVA, _, _⟩ := edPointDecode_valid hDec
+  have hLen : (verifyingKey192Bytes pk A).length = 192 := verifyingKey192Bytes_length pk A
+  have hLenLe : (verifyingKey192Bytes pk A).length ≤ 2 ^ 32 := by rw [hLen]; decide
+  have hP255 : p25519 < 2 ^ 255 := by decide
+  have hPk32 : memLoadPk32 ((verifyingKey192Bytes pk A).At vkPtr) vkPtr pk := by
+    intro i hi
+    unfold memLoadU8
+    rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+    simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
+      id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind]
+    have hGet : ((verifyingKey192Bytes pk A).At vkPtr).get? (vkPtr + BitVec.ofNat 32 i) =
+        some ((bv256ToLEBytes pk)[i]'(by rw [bv256ToLEBytes_length]; exact hi)) := by
+      rw [get?_At_idx _ vkPtr i (by omega) hLenLe,
+          List.getElem?_eq_getElem (by rw [hLen]; omega)]
+      unfold verifyingKey192Bytes
+      rw [List.getElem_append_left (by rw [bv256ToLEBytes_length]; exact hi)]
+    rw [hGet]
+    simp only [Option.bind_some, Option.map_some, Option.some.injEq, Int.ofBytes,
+      List.foldr_cons, List.foldr_nil, Int.zero_mul, Int.zero_add]
+    unfold bv256ToLEBytes
+    rw [natToLEBytes_get 32 pk.toNat i hi]
+    have hExt : (pk.extractLsb' (8 * i) 8).toNat = (pk.toNat / 2 ^ (8 * i)) % 256 := by
+      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+    rw [hExt]; simp
+  have hX : MemHasFe2625 ((verifyingKey192Bytes pk A).At vkPtr) (vkPtr + 32#32) A.X := by
+    refine memHasFe2625_of_at_slice (verifyingKey192Bytes pk A) vkPtr 32 A.X hLenLe
+      (by rw [hLen]; decide) (Nat.lt_trans hVA.1.1 hP255) fun idx hidx => ?_
+    simp only [verifyingKey192Bytes, extPoint160Bytes, List.append_assoc]
+    rw [List.getElem_append_right (by rw [bv256ToLEBytes_length]; omega)]
+    simp only [bv256ToLEBytes_length, show 32 + idx - 32 = idx by omega]
+    rw [List.getElem_append_left (by rw [fe2625Bytes_length]; exact hidx)]
+  have hY : MemHasFe2625 ((verifyingKey192Bytes pk A).At vkPtr) (vkPtr + 72#32) A.Y := by
+    refine memHasFe2625_of_at_slice (verifyingKey192Bytes pk A) vkPtr 72 A.Y hLenLe
+      (by rw [hLen]; decide) (Nat.lt_trans hVA.1.2.1 hP255) fun idx hidx => ?_
+    simp only [verifyingKey192Bytes, extPoint160Bytes, List.append_assoc]
+    rw [List.getElem_append_right (by rw [bv256ToLEBytes_length]; omega)]
+    simp only [bv256ToLEBytes_length, show 72 + idx - 32 = 40 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 40 + idx - 40 = idx by omega]
+    rw [List.getElem_append_left (by rw [fe2625Bytes_length]; exact hidx)]
+  have hZ : MemHasFe2625 ((verifyingKey192Bytes pk A).At vkPtr) (vkPtr + 112#32) A.Z := by
+    refine memHasFe2625_of_at_slice (verifyingKey192Bytes pk A) vkPtr 112 A.Z hLenLe
+      (by rw [hLen]; decide) (Nat.lt_trans hVA.1.2.2.1 hP255) fun idx hidx => ?_
+    simp only [verifyingKey192Bytes, extPoint160Bytes, List.append_assoc]
+    rw [List.getElem_append_right (by rw [bv256ToLEBytes_length]; omega)]
+    simp only [bv256ToLEBytes_length, show 112 + idx - 32 = 80 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 80 + idx - 40 = 40 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 40 + idx - 40 = idx by omega]
+    rw [List.getElem_append_left (by rw [fe2625Bytes_length]; exact hidx)]
+  have hT : MemHasFe2625 ((verifyingKey192Bytes pk A).At vkPtr) (vkPtr + 152#32) A.T := by
+    refine memHasFe2625_of_at_slice (verifyingKey192Bytes pk A) vkPtr 152 A.T hLenLe
+      (by rw [hLen]; decide) (Nat.lt_trans hVA.1.2.2.2.1 hP255) fun idx hidx => ?_
+    simp only [verifyingKey192Bytes, extPoint160Bytes, List.append_assoc]
+    rw [List.getElem_append_right (by rw [bv256ToLEBytes_length]; omega)]
+    simp only [bv256ToLEBytes_length, show 152 + idx - 32 = 120 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 120 + idx - 40 = 80 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 80 + idx - 40 = 40 + idx by omega]
+    rw [List.getElem_append_right (by rw [fe2625Bytes_length]; omega)]
+    simp only [fe2625Bytes_length, show 40 + idx - 40 = idx by omega]
+  refine ⟨hPk32, A, hDec, A, hVA.1, hVA.2, ⟨rfl, rfl⟩, hX, ?_, ?_, ?_⟩
+  · simpa only [BitVec.add_assoc, show (32#32 : BitVec 32) + 40#32 = 72#32 by decide] using hY
+  · simpa only [BitVec.add_assoc, show (32#32 : BitVec 32) + 80#32 = 112#32 by decide] using hZ
+  · simpa only [BitVec.add_assoc, show (32#32 : BitVec 32) + 120#32 = 152#32 by decide] using hT
+
+/-- **Zero-Hypothesis 192-Byte `VerifyingKey` Non-Vacuity for ALL 4 Burned-in Root Keys
+(`memHasVerifyingKey_nonvacuous_boot0_pubkeys`, `<= std3`):**
+For every burned-in root key slot `k : Fin 4` in `bao1x-boot0.img` and any SRAM address `vkPtr`,
+constructs a concrete `dmem : Mem 32` satisfying full 192-byte `MemHasVerifyingKey` AND
+`rfc8032Ed25519phStrictOracle.validPubkey`. -/
+theorem memHasVerifyingKey_nonvacuous_boot0_pubkeys (vkPtr : BitVec 32) :
+    ∀ k : Fin 4,
+      ∃ dmem : Mem 32,
+        MemHasVerifyingKey dmem vkPtr (bao1xBoot0Pubkeys k).pk ∧
+        rfc8032Ed25519phStrictOracle.validPubkey (bao1xBoot0Pubkeys k).pk := by
+  intro k
+  obtain ⟨A, hDec, _, _, _, _, hStrict⟩ := bao1xBoot0_pubkeys_valid_ed25519 k
+  exact ⟨(verifyingKey192Bytes (bao1xBoot0Pubkeys k).pk A).At vkPtr,
+    memHasVerifyingKey_of_valid vkPtr (bao1xBoot0Pubkeys k).pk A hDec, hStrict⟩
+
+/-! ### Real Zero-Hypothesis RFC 8032 Strict Ed25519ph Non-Vacuity Witness -/
+
+/-- Canonical 32-byte little-endian encoding of RFC 8032 basepoint `B = edPointBase`. -/
+@[expose] def rfc8032DemoPk : BitVec 256 :=
+  0x6666666666666666666666666666666666666666666666666666666666666658#256
+
+/-- Valid strict RFC 8032 Ed25519ph signature `(R = enc B, S = (1 + h) mod L)` on `payload = []`
+under public key `rfc8032DemoPk = enc B`. -/
+@[expose] def rfc8032DemoSig : BitVec 512 :=
+  0x0c62c6904da528c7c1557bf811131169c6ae1418217034456baea1ffb6bf7d49#256 ++ rfc8032DemoPk
+
+private def rfc8032DemoH : Nat :=
+  0x0c62c6904da528c7c1557bf811131169c6ae1418217034456baea1ffb6bf7d48
+
+private def rfc8032DemoS : Nat :=
+  0x0c62c6904da528c7c1557bf811131169c6ae1418217034456baea1ffb6bf7d49
+
+private def rfc8032BaseCert : PkDecodeCert :=
+  { uv7  := 0x2837014753370e0caab49cee60ac636b8b9e0e1f938e36d0a7895540b0a05008
+    ws   := [0x64c36e53309338a1d7d885f257f57adfb1bb487886ca2a64094b95c0f96b7878,
+             0x2b150786dd7ba8a928d0baa80305a89d1f5c933fa834976ceb118d978d3a1f0e,
+             0x6aef5ba0bbd28c038c121bad303debd54106ee9e2e07d71cd1bef449c84c557f,
+             0x0a1b0975a49b4d79c84415bb332cb76057c753b933522b0c6ee7936618962db3,
+             0x5c3e5d27f7a3fce4bc86788c45d63a5e030954872a4de664ca0b97b2150167a2,
+             0x56517737e1760f49a81dd3b167674b2c929ae41ca6efb54d1c44f15ddba621bc,
+             0x0806ee86b74b4eaeb6b21a391d9767bf362c34fc52873bee38755b1b16c1e9b9,
+             0x333616bbd6c29bbc8b5b0fa58b2b71bb925c15efd2a277bba66f1ec79b40b9c3,
+             0x7513c98e642001cc23a17b4ac94f56c4e42c2fe03b37ec200a6601e97e395d60,
+             0x760092a1cb5bbb1640b823e5fa3d6f035e52841e562c35ac1c9ce5e6af9a45cb,
+             0x4a956d6ed9002d3e74c9fa9bed0696c0004b97fda53d330d5b3467acab24e478,
+             0x53ef797595bec498417648ce8c28c7cf000d0d3918fe79863405b15d2db8f4e2,
+             0x25195fbbb853dd9dbefcf559e7383654386d4b363f3c015e8820b45a03264ff5,
+             0x35050ef7064487dd54e85cc76c118e8d4d587ab38a33e2d72b98a7a76f4a116b,
+             0x1226114811f121004b0333d9bcdcf91bda1500b6d6197f884a2cdea4e765166f,
+             0x53e8d7a624a88e65442286d768bb2d1e2e0d5dd26e8f001c48793b8461787c88,
+             0x57f1be5b21674c7d22b0398983d0dc8913b08180b7d01b21cd5cb7366dc0f9ed,
+             0x660111b3e2cac5e78c5b045cc9246ee1e8ddebbec74f118579081633837a57e0,
+             0x1ed70facf371852671acaf6a11f933316121d6c2a198509254794328e8f024b9,
+             0x147e5269eccf03b77ad241e04e376fe14fd731b3ee73d35d405715bdc6bcfe19,
+             0x55bbcd8c9e7a33ac8595d07db9ea470e0c426ba98673460f43086322c5197d0a,
+             0x271b5e17f3b11b727b6d92a9fc9b44235188fbf0eaa7340363b38ebb31ce108e,
+             0x61faf3a6811ffe3d44d62aab022ef8e48309368ae23557858f87c3a0c44428a3,
+             0x1c498bd3083ca758467de1fee89727fe5d0521e62f86a6bc6005e90519be3f6b,
+             0x084320b8b1494edab8748ea764ff049b4fb60411165b0f986f17536bb3228ca8]
+    p252 := 0x06538672abefadf7cd50e6b5f6b77950340be0a872606007486f39be49adfe0a
+    pt   := edPointBase }
+
+private def edPointEqB (P Q : ExtPoint) : Bool :=
+  (P.X == Q.X) && (P.Y == Q.Y) && (P.Z == Q.Z) && (P.T == Q.T)
+
+private theorem edPointEqB_eq {P Q : ExtPoint} (h : edPointEqB P Q = true) : P = Q := by
+  rcases P with ⟨x1, y1, z1, t1⟩; rcases Q with ⟨x2, y2, z2, t2⟩
+  unfold edPointEqB at h; simp only [Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩; rfl
+
+private def edSmulStep (b : Bool) (P Q : ExtPoint) : ExtPoint :=
+  let q2 := edPointDouble Q
+  if b then edPointAdd q2 P else q2
+
+private def edSmulChunk : Nat → Nat → Nat → ExtPoint → ExtPoint → ExtPoint
+  | 0, _, _, _, Q => Q
+  | n + 1, off, k, P, Q =>
+      edSmulChunk n off k P (edSmulStep (((k >>> (n + off)) &&& 1) == 1) P Q)
+
+private theorem edScalarmultAux_split : ∀ (a b k : Nat) (P Q : ExtPoint),
+    edScalarmultAux (a + b) k P Q = edScalarmultAux b k P (edSmulChunk a b k P Q)
+  | 0, _, _, _, _ => by simp [edSmulChunk]
+  | a + 1, b, k, P, Q => by
+      rw [Nat.succ_add]; dsimp only [edScalarmultAux, edSmulChunk, edSmulStep]
+      have hBit : ((((k >>> (a + b)) &&& 1) == 1) = true) ↔ ((k / 2 ^ (a + b)) % 2 = 1) := by
+        rw [beq_iff_eq, Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod]
+      have hIte :
+          (if (k / 2 ^ (a + b)) % 2 = 1 then edPointAdd (edPointDouble Q) P else edPointDouble Q) =
+          (if (((k >>> (a + b)) &&& 1) == 1) = true then edPointAdd (edPointDouble Q) P
+           else edPointDouble Q) := by
+        by_cases hc : (k / 2 ^ (a + b)) % 2 = 1
+        · rw [ite_eq_left hc, ite_eq_left (hBit.mpr hc)]
+        · have hnf : ¬((((k >>> (a + b)) &&& 1) == 1) = true) := fun h => hc (hBit.mp h)
+          rw [ite_eq_right hc, ite_eq_right hnf]
+      rw [hIte]; exact edScalarmultAux_split a b k P _
+
+private theorem edScalarmult_even_succ (h : Nat) (hEven : h % 2 = 0) (P : ExtPoint) :
+    edScalarmult (h + 1) P = edPointAdd (edScalarmult h P) P := by
+  have hAux : ∀ (n : Nat) (Q : ExtPoint), 0 < n →
+      edScalarmultAux n (h + 1) P Q = edPointAdd (edScalarmultAux n h P Q) P := by
+    intro n; induction n with
+    | zero => intro _ h0; omega
+    | succ m ih =>
+      intro Q _
+      cases m with
+      | zero =>
+        dsimp only [edScalarmultAux]
+        have h0 : (h / 2 ^ 0) % 2 = 0 := by simpa using hEven
+        have h1 : ((h + 1) / 2 ^ 0) % 2 = 1 := by simp; omega
+        rw [ite_eq_left h1, ite_eq_right (by omega : ¬(h / 2 ^ 0 % 2 = 1))]
+      | succ k =>
+        change edScalarmultAux (k + 1) (h + 1) P _ = edPointAdd (edScalarmultAux (k + 1) h P _) P
+        have hDiv : (h + 1) / 2 ^ (k + 1) = h / 2 ^ (k + 1) := by
+          have hPow : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
+          rw [hPow, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
+          have : (h + 1) / 2 = h / 2 := by omega
+          rw [this]
+        rw [hDiv]; exact ih _ (by omega)
+  unfold edScalarmult
+  exact hAux 256 edPointNeutral (by decide)
+
+private def demoCkpt1 : ExtPoint :=
+  ⟨0x6cade995eb83ef8fceb1ba93ec940abe906b2ee494dccac2de2b9dd3f47ad454,
+   0x39ff929d9e2e1c05b0974fd5d544740443fb5c1ee1c20ef8977c8dd2bd0dd32e,
+   0x5bceb2d48bbfad44e8f3569ad068597401126fea0f186656e9f4734487f40f79,
+   0x61e302d8c7bc5754135e24a2db00ac4930cba3da4c68f5e08e2d91c2bfb24c63⟩
+private def demoCkpt2 : ExtPoint :=
+  ⟨0x24b866025a096ff352b4a145ed153242f3e03b172a0119cc067395854503d563,
+   0x0415c480af9aceea109066d55a28a9dff789eb7327dfce88b5995cdb1a2cdfa0,
+   0x45520477a4f5d35a3636f93c69fabb7ffc2dcdc6adcda4f44240cb08a7c411f9,
+   0x28b7f9c7ab199a7126a8e07dd49ad39edf95fce685211d2a092e74629a879492⟩
+private def demoCkpt3 : ExtPoint :=
+  ⟨0x3d402b2821bf5a1a26b3ca15172fca191d05508f105bc5f0e489d3811c570a9b,
+   0x49619509a241faf39e088fb7e55f12d9bdf0f7567f0bade304841e6deb452d71,
+   0x59ce1ff5c7a4646c3308cfe32d1ab1840700cfc5ee83eb3710d5def9cf2e4f7f,
+   0x3d0d1a649ff9b2f3e213e2e1e976fdcd9ec74388615361c18dab68b8e84617c3⟩
+private def demoCkpt4 : ExtPoint :=
+  ⟨0x5c6d8755e9967923304a4ab120c42c0f606e190847c62abca043044581ddb7a8,
+   0x250590be47191977e16a2e6c538aa3651294cb31466b6cf130e17ec18e923e6a,
+   0x381f2bf3cf03e3fd7768a2b588016ed11bc0b8cca5a783d49e029ce1272500d0,
+   0x23989ff994e51ab7ccfac9241642b653c586a0c80953f32157c72a36744ed0bc⟩
+private def demoCkpt5 : ExtPoint :=
+  ⟨0x08b5a816a68b904726ccd8d070ee0e7cacc08c03ce7728960650a038df56e2cb,
+   0x00af78756267aa81e9715bbe514370964d0f7cb0eef92315579bb057c6744cea,
+   0x750625f324fe1c2ce78efd5f43f8f24800b954b82e91c8c379b89d9cc80cd6ce,
+   0x043c310207f1490550de623f5ee4fc0c1c9aad5162d818e6b24d5d86b3895d82⟩
+private def demoCkpt6 : ExtPoint :=
+  ⟨0x0481cc2fdb17b19b5fdb683381f6de9d401779ab560791d39c7f7e6d74974b97,
+   0x6747ac3b71f3b981585c0133e14d4af57211e069ec797a25b5e15a0adee35d91,
+   0x1793fe401bf9f555f8c8a48d966ae637325e9a8d6f6ecae9a1b2cf82f3b7b3d4,
+   0x0433c7231ea40da6ffdb7df59c1913b96aed74c6d2b2027d350eb0e5d2a55928⟩
+private def demoCkpt7 : ExtPoint :=
+  ⟨0x6094d5c06f3b4ba72a4b9fda47ecdfab4fa97fce62108d528bc58daa9ba9c267,
+   0x051dc4a047a6c25b6101087a2e74dfda64c54241b4571e270d2a0628ee69f164,
+   0x46c967d93de6f32b45cf03ebfdf8279f323e004713be64e2e99bf1c0e3fd1ad4,
+   0x17f53b06e1d24c801071e05614b89fd5903aaa60435ed5f95a05de1547f088fa⟩
+private def demoCkpt8 : ExtPoint :=
+  ⟨0x79f7b61332990373c4f942ee353ac617714793dce65fccde13d7b61cb7efaffe,
+   0x718998c84775eafe80490c5c53d1cc6b78f27516caa09b72f5533d46749af064,
+   0x6ea653b888f96636f7bc3e36bef89349b7636208c7accccf6e0be46ca56c4a8a,
+   0x26b63c0ccbc785f0dd9159ca0e8e042b3ba98ce0515caeda19f0ea134898f62b⟩
+
+private def demoEmptyBlk : Block512 :=
+  ⟨0x8000000000000000#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
+   0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64⟩
+
+private def demoChalBlk0 : Block512 :=
+  ⟨0x5369674564323535#64, 0x3139206e6f204564#64, 0x323535313920636f#64, 0x6c6c6973696f6e73#64,
+   0x0100586666666666#64, 0x6666666666666666#64, 0x6666666666666666#64, 0x6666666666666666#64,
+   0x6666586666666666#64, 0x6666666666666666#64, 0x6666666666666666#64, 0x6666666666666666#64,
+   0x6666cf83e1357eef#64, 0xb8bdf1542850d66d#64, 0x8007d620e4050b57#64, 0x15dc83f4a921d36c#64⟩
+
+private def demoChalBlk1 : Block512 :=
+  ⟨0xe9ce47d0d13c5d85#64, 0xf2b0ff8318d2877e#64, 0xec2f63b931bd4741#64, 0x7a81a538327af927#64,
+   0xda3e800000000000#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0x510#64⟩
+
+private def demoHDigest : List UInt8 :=
+  LeanQbe.T.Examples.Crypto.Sha512.Spec.hexToBytes
+    ("8e7b01c537c73d7b637666fabe923e9daddd007f67f22e7fda506f61911258e2" ++
+     "4c1716f18ed9990061ab6ec812c025258229774b1f0d6a55dcf85d96cef1d90a")
+
+private def block512EqB (a b : Block512) : Bool :=
+  (a.w0 == b.w0) && (a.w1 == b.w1) && (a.w2 == b.w2) && (a.w3 == b.w3) &&
+  (a.w4 == b.w4) && (a.w5 == b.w5) && (a.w6 == b.w6) && (a.w7 == b.w7) &&
+  (a.w8 == b.w8) && (a.w9 == b.w9) && (a.w10 == b.w10) && (a.w11 == b.w11) &&
+  (a.w12 == b.w12) && (a.w13 == b.w13) && (a.w14 == b.w14) && (a.w15 == b.w15)
+
+private theorem block512EqB_eq {a b : Block512} (h : block512EqB a b = true) : a = b := by
+  rcases a with ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15⟩
+  rcases b with ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15⟩
+  unfold block512EqB at h; simp only [Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩,
+    rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩; rfl
+
+private def demoChalMsgBytes : List UInt8 :=
+  ed25519phDomStr ++ [1, 0] ++ ed25519_enc_B1 ++ ed25519_enc_B1 ++
+  [ 0xcf, 0x83, 0xe1, 0x35, 0x7e, 0xef, 0xb8, 0xbd, 0xf1, 0x54, 0x28, 0x50, 0xd6, 0x6d, 0x80, 0x07,
+    0xd6, 0x20, 0xe4, 0x05, 0x0b, 0x57, 0x15, 0xdc, 0x83, 0xf4, 0xa9, 0x21, 0xd3, 0x6c, 0xe9, 0xce,
+    0x47, 0xd0, 0xd1, 0x3c, 0x5d, 0x85, 0xf2, 0xb0, 0xff, 0x83, 0x18, 0xd2, 0x87, 0x7e, 0xec, 0x2f,
+    0x63, 0xb9, 0x31, 0xbd, 0x47, 0x41, 0x7a, 0x81, 0xa5, 0x38, 0x32, 0x7a, 0xf9, 0x27, 0xda, 0x3e ]
+
+private def demoChalPadded : List UInt8 :=
+  demoChalMsgBytes ++ [0x80] ++ List.replicate 77 0 ++
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05, 0x10]
+
+set_option maxRecDepth 4096 in
+private theorem demo_sha512_empty : sha512 [] = nistSha512EmptyExpected := by
+  have hPadEq : sha512Pad [] =
+      [0x80] ++ List.replicate 111 0 ++ [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] := by
+    unfold sha512Pad sha512ZeroPadCount; decide
+  have hLen : (sha512Pad []).length / 128 = 1 := by rw [hPadEq]; decide
+  have hBlk : Block512.ofBytesBE (sha512Pad []) 0 = demoEmptyBlk := by
+    rw [hPadEq]; exact block512EqB_eq (by decide)
+  unfold sha512; dsimp only; rw [hLen]
+  dsimp only [sha512CompressBlocks]; rw [hBlk, ← sha512Compress_unrolled_eq]
+  exact beq_iff_eq.mp (by decide :
+    ((initState512.add (sha512RoundsUnrolled 80 0 initState512 demoEmptyBlk)).toBytesBE ==
+      nistSha512EmptyExpected) = true)
+
+set_option maxRecDepth 4096 in
+private theorem demo_sha512_chal :
+    sha512 (ed25519phDom2 1 [] ++ (bv512ToLEBytes rfc8032DemoSig).take 32 ++
+      bv256ToLEBytes rfc8032DemoPk ++ nistSha512EmptyExpected) = demoHDigest := by
+  have hMsgEq : ed25519phDom2 1 [] ++ (bv512ToLEBytes rfc8032DemoSig).take 32 ++
+      bv256ToLEBytes rfc8032DemoPk ++ nistSha512EmptyExpected = demoChalMsgBytes := by decide
+  have hPadEq : sha512Pad demoChalMsgBytes = demoChalPadded := by
+    have hL : demoChalMsgBytes.length = 162 := by decide
+    unfold sha512Pad sha512ZeroPadCount demoChalPadded
+    rw [hL]; decide
+  have hLen : (sha512Pad demoChalMsgBytes).length / 128 = 2 := by rw [hPadEq]; decide
+  have hBlk0 : Block512.ofBytesBE (sha512Pad demoChalMsgBytes) 0 = demoChalBlk0 := by
+    rw [hPadEq]; exact block512EqB_eq (by decide)
+  have hBlk1 : Block512.ofBytesBE (sha512Pad demoChalMsgBytes) 128 = demoChalBlk1 := by
+    rw [hPadEq]; exact block512EqB_eq (by decide)
+  rw [hMsgEq]; unfold sha512; dsimp only
+  rw [hLen]; dsimp only [sha512CompressBlocks]
+  rw [hBlk0, hBlk1, ← sha512Compress_unrolled_eq, ← sha512Compress_unrolled_eq]
+  exact beq_iff_eq.mp (by decide :
+    let s1 := initState512.add (sha512RoundsUnrolled 80 0 initState512 demoChalBlk0)
+    ((s1.add (sha512RoundsUnrolled 80 0 s1 demoChalBlk1)).toBytesBE == demoHDigest) = true)
+
+set_option maxRecDepth 4096 in
+private theorem demo_smul_h : edScalarmult rfc8032DemoH edPointBase = demoCkpt8 := by
+  have c1 : edSmulChunk 32 224 rfc8032DemoH edPointBase edPointNeutral = demoCkpt1 :=
+    edPointEqB_eq (by decide)
+  have c2 : edSmulChunk 32 192 rfc8032DemoH edPointBase demoCkpt1 = demoCkpt2 :=
+    edPointEqB_eq (by decide)
+  have c3 : edSmulChunk 32 160 rfc8032DemoH edPointBase demoCkpt2 = demoCkpt3 :=
+    edPointEqB_eq (by decide)
+  have c4 : edSmulChunk 32 128 rfc8032DemoH edPointBase demoCkpt3 = demoCkpt4 :=
+    edPointEqB_eq (by decide)
+  have c5 : edSmulChunk 32 96 rfc8032DemoH edPointBase demoCkpt4 = demoCkpt5 :=
+    edPointEqB_eq (by decide)
+  have c6 : edSmulChunk 32 64 rfc8032DemoH edPointBase demoCkpt5 = demoCkpt6 :=
+    edPointEqB_eq (by decide)
+  have c7 : edSmulChunk 32 32 rfc8032DemoH edPointBase demoCkpt6 = demoCkpt7 :=
+    edPointEqB_eq (by decide)
+  have c8 : edSmulChunk 32 0 rfc8032DemoH edPointBase demoCkpt7 = demoCkpt8 :=
+    edPointEqB_eq (by decide)
+  unfold edScalarmult
+  rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_split, c1,
+      show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_split, c2,
+      show (192 : Nat) = 32 + 160 by decide, edScalarmultAux_split, c3,
+      show (160 : Nat) = 32 + 128 by decide, edScalarmultAux_split, c4,
+      show (128 : Nat) = 32 + 96 by decide, edScalarmultAux_split, c5,
+      show (96 : Nat) = 32 + 64 by decide, edScalarmultAux_split, c6,
+      show (64 : Nat) = 32 + 32 by decide, edScalarmultAux_split, c7,
+      show (32 : Nat) = 32 + 0 by decide, edScalarmultAux_split, c8]
+  rfl
+
+/-- **Zero-Hypothesis Real RFC 8032 Strict Ed25519ph Non-Vacuity Witness
+(`rfc8032_strict_sig_nonvacuous`, `<= std3`):**
+Proves unconditionally in Lean's kernel that concrete `(rfc8032DemoPk, rfc8032DemoSig)`
+(`A = R = edPointBase`, `S = (1 + h) mod edL`, `payload = []`) satisfies BOTH
+`rfc8032Ed25519phStrictOracle` AND `rfc8032Ed25519phOracle` (real non-trivial RFC 8032 curve
+verification `[8S]B ≡ [8]R + [8h]A`, non-small-order `A`/`R`, canonical `S < edL`, plus concrete
+192-byte `MemHasVerifyingKey`), proving non-vacuity far beyond `acceptAllSigOracle`! -/
+theorem rfc8032_strict_sig_nonvacuous (dmemImg : Mem 32) :
+    rfc8032Ed25519phStrictOracle.validPubkey rfc8032DemoPk ∧
+    rfc8032Ed25519phStrictOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+      BOOT1_START 0#32 0#32 dmemImg ∧
+    rfc8032Ed25519phOracle.validPubkey rfc8032DemoPk ∧
+    rfc8032Ed25519phOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+      BOOT1_START 0#32 0#32 dmemImg ∧
+    (∃ dmemVk : Mem 32, MemHasVerifyingKey dmemVk 0x611f_0000#32 rfc8032DemoPk) := by
+  have hBaseB : checkDecodeNatNonSmallOrder rfc8032DemoPk.toNat
+      rfc8032BaseCert.uv7 rfc8032BaseCert.ws rfc8032BaseCert.p252 rfc8032BaseCert.pt = true := by
+    decide
+  obtain ⟨hDecB, _, _, _, hNSB⟩ := checkDecodeNatNonSmallOrder_sound
+    (bv256ToLEBytes_length rfc8032DemoPk) (leBytesToNat_bv256ToLEBytes rfc8032DemoPk) hBaseB
+  have hRBytes : (bv512ToLEBytes rfc8032DemoSig).take 32 = bv256ToLEBytes rfc8032DemoPk := by decide
+  have hSLen : (bv512ToLEBytes rfc8032DemoSig).length = 64 := natToLEBytes_length 64 _
+  have hSEq : leBytesToNat ((bv512ToLEBytes rfc8032DemoSig).drop 32) = rfc8032DemoS :=
+    beq_iff_eq.mp (by decide)
+  have hSLt : rfc8032DemoS < edL := Nat.blt_eq.mp (by decide)
+  have hHEq : leBytesToNat demoHDigest % edL = rfc8032DemoH := beq_iff_eq.mp (by decide)
+  have hGroup :
+      (edPointMul8 (edScalarmult rfc8032DemoS edPointBase)).Equiv
+        (edPointAdd (edPointMul8 edPointBase)
+          (edPointMul8 (edScalarmult rfc8032DemoH edPointBase))) := by
+    have hSucc : rfc8032DemoS = rfc8032DemoH + 1 := rfl
+    rw [hSucc, edScalarmult_even_succ rfc8032DemoH (by decide) edPointBase, demo_smul_h]
+    exact (edPointEquivB_iff _ _).mp (by decide)
+  have hStrictSig : rfc8032Ed25519phStrictOracle.sigAccepted rfc8032DemoPk rfc8032DemoSig
+      BOOT1_START 0#32 0#32 dmemImg := by
+    refine ⟨[], rfl, (fun i hi => by cases hi), ?_⟩
+    simp only [↓reduceIte]
+    refine ⟨by decide, bv256ToLEBytes_length rfc8032DemoPk, hSLen, edPointBase, edPointBase,
+      hDecB, by rw [hRBytes]; exact hDecB, fun _ => ⟨hNSB, hNSB⟩, ?_, ?_⟩
+    · rw [hSEq]; exact hSLt
+    · dsimp only
+      rw [hSEq, demo_sha512_empty, demo_sha512_chal, hHEq]
+      exact hGroup
+  exact ⟨⟨edPointBase, hDecB, hNSB⟩, hStrictSig, ⟨edPointBase, hDecB⟩,
+    rfc8032StrictOracle_refines_sig _ _ _ _ _ _ hStrictSig,
+    ⟨(verifyingKey192Bytes rfc8032DemoPk edPointBase).At 0x611f_0000#32,
+      memHasVerifyingKey_of_valid 0x611f_0000#32 rfc8032DemoPk edPointBase hDecB⟩⟩
+
+end
+
 /-! ## Axiom Audit (`<= std3`: strictly `propext`, `Classical.choice`, `Quot.sound`) -/
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.memHasVerifyingKey_nonvacuous_boot0_pubkeys'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms memHasVerifyingKey_nonvacuous_boot0_pubkeys
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032_strict_sig_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms rfc8032_strict_sig_nonvacuous
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.rfc8032StrictOracle_refines_sig'
