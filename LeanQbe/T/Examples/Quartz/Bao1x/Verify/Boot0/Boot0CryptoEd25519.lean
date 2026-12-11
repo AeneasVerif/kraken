@@ -14,6 +14,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519NafProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519FieldPrime
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -48,4 +50,10 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
 - `Boot0Ed25519Naf{Base,Proof}`: Zero-assumption machine-code proofs of width-5 NAF
   (`Scalar::non_adjacent_form(5)`, discharging the sole panic edge in `verify_raw`) and
   `NafLookupTable5::<ProjectiveNielsPoint>::from` (`[P, 3P, ..., 15P]`).
+- `Boot0Ed25519FieldPrime` & `Boot0Ed25519VerifyMath`: Kernel-checked primality of
+  `p25519 = 2^255 - 19` (`p25519_prime`, `feMul_feInv`, `edD_nonsquare`), complete Twisted-Edwards
+  group law (`edPointAdd_assoc`, `edPointMul8_add`), `edScalarmult` / `edOddMul` / Straus step
+  algebra, canonical encoding injectivity & round-trip (`edPointEncode_inj`,
+  `edPointDecode_edPointEncode`), and the RFC 8032 Straus finale theorems
+  (`ed25519_straus_implies_verify{Core,_prehashed,_prehashed_strict,_strict}`).
 -/
