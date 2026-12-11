@@ -150,9 +150,10 @@ run_cmd do
         Lean.Expr :=
       ps.foldr (fun p acc => mkApp3 (Lean.mkConst ``List.append [u]) ty p acc) nilE
     let mkMod (nm : Name) (allFn : Lean.Expr) :=
-      let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk) allFn
+      let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk) allFn
         (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
         (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+        (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
       addCertDef nm modTy modVal false
     -- VerifiedSolver module equality
     let solvFlatModNm := ns ++ `bwenVerifiedSolverFlatMod

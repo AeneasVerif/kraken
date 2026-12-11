@@ -191,7 +191,7 @@ private theorem test8_self_fallsTo (rc : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ s'.regs = s.regs ∧
         CondCode.nz.interp s'.status = ((s.regs.get64 rc).setWidth 8 != 0#8)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, Operand.interp, RegOrMem.interp, b8]
+  simp only [t_step_simp]
   intro _
   refine hk _ ⟨rfl, rfl, rfl, ?_⟩
   simp [CondCode.interp, bne, BitVec.and_self, StatusFlags.from_result]
@@ -201,7 +201,7 @@ private theorem cmov64_reg_fallsTo (cc : CondCode) (rd rs : Reg64) (s : MachineD
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ s'.status = s.status ∧
         s'.regs = if cc.interp s.status then s.regs.set64 rd (s.regs.get64 rs) else s.regs) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, RegOrMem.interp, MachineData.setReg, q]
+  simp only [t_step_simp]
   split <;> exact hk _ ⟨rfl, rfl, rfl, by simp [*]⟩
 
 private theorem x64StageF64_wp [Host] (tmp : RegMm) {pa : PArg Reg64 RegMm CondCode f64}
@@ -613,12 +613,12 @@ public theorem x64EmitF64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
       cases pb with
       | vec vr =>
         simp only [x64StageF64Ins, Option.some.injEq, Prod.mk.injEq] at hlb
-          rcases hlb with ⟨_, rfl⟩
+        rcases hlb with ⟨_, rfl⟩
         exact (ne_of_not_mem_x64VecScratch
           (hpaV vr (pargVecs_sub_3_2 pa (.vec vr) (.imm cc) vr (by simp [pargVecs])))).1
       | imm _ =>
         simp only [x64StageF64Ins, Option.some.injEq, Prod.mk.injEq] at hlb
-          rcases hlb with ⟨_, rfl⟩
+        rcases hlb with ⟨_, rfl⟩
         decide
       | gpr _ => cases hlb
     have ⟨hna, hra_or, hsa⟩ := saveAlias_wp .mm14 vd ra0 va s2 hvd_ns.1.symm hra2
@@ -1539,7 +1539,7 @@ public theorem x64EmitUitofp64_spec {h : Host} {k : Nat} {n : Nat} {vd : RegMm}
                 have hns := ne_of_not_mem_x64Scratch hr
                 rw [hg6 r hns.1]; dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm, hg2,
                   Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm]
-                  dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm])
+                dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm])
                 (fun vr hvr => by
                   simp only [x64VecScratch, List.mem_cons,
                     List.not_mem_nil, or_false, not_or] at hvr

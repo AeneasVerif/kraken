@@ -26,7 +26,8 @@ fallback on headless hosts) feeding the closed kernel-verified x86-64 W^X JIT so
 `bwenVerifiedSolverImg` (`warm_start = 2u`), plus zero-copy `LeanQbe.Native.RoBuf.withLoaded`
 execution:
 1. Elaboration-time certified theorem `bwen_gpu_stage2_certified` (`<= std3` + 1 `_native_obs`,
-   zero GPU axioms) using `Tier1.Gpu.NumOptGpu.gpuProbeAvailable` and `gpuSolveStage1`.
+   zero GPU axioms) using a deterministic pure-Lean `aux` fixture so the elaborated theorem type
+   does not depend on host Vulkan hardware.
 2. Runtime executable (`native_numopt_gpu`) testing:
    - `Tier1.Gpu.NumOptGpu.gpuProbeAvailable` & `gpuSolveStage1` (`dlopen("libvulkan.so.1")`),
    - `LeanQbe.Native.RoBuf.withLoaded` zero-copy `PROT_READ` `Code.runWithRo` on
@@ -44,24 +45,16 @@ open LeanQbe.Native Bench.NumOpt Tier1.Gpu Tier1.Gpu.NumOptGpu
 
 public meta section
 
-/-- Build Stage-2 `aux` via zero-TCB GPU Stage-1 (`gpuProbeAvailable` + `gpuSolveStage1`),
-falling back cleanly to cold-start `aux` on CPU-only / headless hosts. -/
-def buildGpuOrFallbackAuxIO (probBA : ByteArray) (tol : Float := 1e-10)
-    (maxIters : UInt64 := 5000) : IO (ByteArray × Bool × Bool) := do
-  let hasGpu ← gpuProbeAvailable
-  let cfg : GpuSolveCfg := { tolBits := tol.toBits }
-  let hdr := mkStage2AuxHeader cfg.tolBits maxIters 0
-  match ← gpuSolveStage1 probBA cfg with
-  | some (betaBytes, thetaBytes) =>
-    return (hdr ++ betaBytes ++ thetaBytes, hasGpu, true)
-  | none =>
-    return (hdr, hasGpu, false)
+/-- Deterministic pure-Lean Stage-2 `aux` fixture for elaboration-time certification
+(independent of host Vulkan hardware; runtime GPU Stage-1 is exercised in
+`runGpuAndRoBufCheck` / `native_numopt_gpu`). -/
+def demoStage2AuxBA (tol : Float := 1e-10) (maxIters : UInt64 := 5000) : ByteArray :=
+  mkStage2AuxHeader tol.toBits maxIters 0
 
 end
 
-elab "demo_gpu_lasso_100x500_aux_sb%" : term => do
-  let (auxBA, _, _) ← buildGpuOrFallbackAuxIO demoLasso100x500ProbBA
-  return Tier1.PostKit.mkSbLit auxBA
+elab "demo_gpu_lasso_100x500_aux_sb%" : term =>
+  return Tier1.PostKit.mkSbLit (demoStage2AuxBA 1e-10 5000)
 
 @[expose] public section
 
@@ -71,9 +64,9 @@ end
 
 public section
 
-/-- Zero-TCB GPU-assisted (or graceful CPU-fallback) **`100×500`** LASSO certified theorem:
-Stage-1 runs untrusted `gpuSolveStage1` (zero axioms), and Stage-2 certifies `gap_hi ≤ 1e-10`
-via closed kernel-verified x86-64 W^X JIT `bwenVerifiedSolverProc` (`<= std3` + 1 `_native_obs`). -/
+/-- Deterministic Stage-2 **`100×500`** LASSO certified theorem: certifies `gap_hi ≤ 1e-10`
+via closed kernel-verified x86-64 W^X JIT `bwenVerifiedSolverProc` (`<= std3` + 1 `_native_obs`,
+zero GPU axioms, independent of host Vulkan hardware). -/
 public theorem bwen_gpu_stage2_certified :
     BwenVsolvCertified demoLasso100x500ProbSb demoGpuLasso100x500AuxSb := by
   native_bwen_vsolv
