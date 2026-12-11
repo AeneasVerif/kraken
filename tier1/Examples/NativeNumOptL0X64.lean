@@ -50,16 +50,29 @@ open Bench.NumOpt
 @[expose] public section
 
 /-- Certified global exact `ℓ₀`-optimality for a `BWN1` wire problem `probSb` and `L0` config
-`cfgSb`: `probSb` decodes to a valid `L0ValidProb` `(P, lam0)` and there exists a finite
-box-feasible `β_best : RVec P.p` that is globally `tol`-optimal over EVERY `β ∈ [lo, hi]^p`. -/
+`cfgSb`: `probSb` decodes to `P`, `cfgSb` decodes to `cws` of length `3 + P.p` binding
+`tolBit = cws[0]` and `lam0 j = cws[3 + j]` (all finite and non-negative), the output buffer `wb'`
+decodes to certified header `ows` (`ows.length = 8`, `ows[0] = 1#64`, `pHiBit = ows[2]`) and finite
+solution `betaWs`, and `β_best : RVec P.p` is box-feasible and globally `tolBit`-optimal over EVERY
+`β ∈ [lo, hi]^p`. -/
 def BwenL0GlobalOptCertified (probSb cfgSb : SizedBytes) : Prop :=
-  ∃ (pws cws betaWs : List (BitVec 64)) (P : UnifiedProb) (lam0 : RVec P.p)
-    (tolBit pHiBit : BitVec 64),
+  ∃ (wb' : List UInt8) (pws cws ows betaWs : List (BitVec 64)) (P : UnifiedProb)
+    (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
     bytes64 pws = probSb.toList ∧
     bytes64 cws = cfgSb.toList ∧
+    bytes64 ows = wb'.take bwenOutHdrBytes ∧
+    bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
     decodeProbWords pws = some P ∧
     L0ValidProb P lam0 ∧
+    cws.length = 3 + P.p ∧
+    cws.getD 0 0#64 = tolBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+    ows.length = 8 ∧
+    ows.getD 0 0#64 = 1#64 ∧
+    ows.getD 2 0#64 = pHiBit ∧
     f64IsFinite pHiBit = true ∧
     betaWs.length = P.p ∧
     (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
@@ -78,14 +91,16 @@ public theorem bwenL0GlobalOptCertified_of_post_eq {outLen : Nat}
       (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
     BwenL0GlobalOptCertified probSb cfgSb := by
   subst h0; subst h1
-  obtain ⟨_, outBs, wb', _, _, hwit⟩ := hpost
+  obtain ⟨_, _, wb', _, _, hwit⟩ := hpost
   obtain ⟨pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
-    hpws, hcws, _, _, hdec, hl0val, _, _, htolF, htolNN, _, _, _, _,
-    hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit rfl (by simp [sizedInputs])
+    hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ :=
+    hwit rfl (by simp [sizedInputs])
   simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
     List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hpws hcws
-  exact ⟨pws, cws, betaWs, P, lam0, tolBit, pHiBit,
-    hpws, hcws, hdec, hl0val, htolF, htolNN, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
+  exact ⟨wb', pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
+    hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
 
 /-! ## 2. Wire Codecs, Deterministic Exact `ℓ₀` Fixtures & Attested Runner (`public meta`) -/
 
@@ -145,7 +160,12 @@ def demoL0NonnegCfgBA : ByteArray :=
 def demoL0HostileNegLam0CfgBA : ByteArray :=
   encodeBwenL0CfgBytes 1e-8 65536 1 ((Array.replicate 10 0.5).set! 0 (-1.0))
 
-/-- Hostile problem #2: corrupted `BWN1` magic header byte (must be rejected with `rc = 0`). -/
+/-- Hostile config #2: `NaN` tolerance (must be rejected with `rc = 0` and is provably
+unsatisfiable under `BwenL0GlobalOptCertified`). -/
+def demoL0HostileNanTolCfgBA : ByteArray :=
+  encodeBwenL0CfgBytes Cases.f64QNaN 65536 1 (Array.replicate 10 0.5)
+
+/-- Hostile problem #3: corrupted `BWN1` magic header byte (must be rejected with `rc = 0`). -/
 def demoL0HostileCorruptMagicProbBA : ByteArray :=
   demoL0BoxEnetProbBA.set! 0 0x00
 
@@ -191,10 +211,11 @@ def closeL0VsolvGoal (probSbE cfgSbE : Expr) : MetaM Expr := do
   let (res, hPost) ← withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[probBA, cfgBA]
   unless res.rc == 1 && res.outputs.size == 1 do
     throwError "native_bwen_l0_vsolv: L0 BnB solver failed to certify (rc={res.rc})"
-  let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
-  let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
-  let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! cfgSbE
-  mkAppM ``bwenL0GlobalOptCertified_of_post_eq #[h0, h1, hPost]
+  withCurrHeartbeats do
+    let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
+    let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
+    let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! cfgSbE
+    mkAppM ``bwenL0GlobalOptCertified_of_post_eq #[h0, h1, hPost]
 
 end
 
@@ -216,7 +237,7 @@ elab_rules : tactic
       | throwError
           "native_bwen_l0_vsolv: expected `BwenL0GlobalOptCertified probSb cfgSb`, got {gTy}"
     let pf ← closeL0VsolvGoal probSbE cfgSbE
-    closeMainGoal `native_bwen_l0_vsolv pf
+    withCurrHeartbeats <| closeMainGoal `native_bwen_l0_vsolv pf
 
 end
 
@@ -230,6 +251,8 @@ elab "demo_l0_nonneg_cfg_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoL0NonnegCfgBA
 elab "demo_l0_hostile_neg_lam0_cfg_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoL0HostileNegLam0CfgBA
+elab "demo_l0_hostile_nan_tol_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoL0HostileNanTolCfgBA
 elab "demo_l0_hostile_corrupt_magic_prob_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoL0HostileCorruptMagicProbBA
 
@@ -240,6 +263,7 @@ def demoL0BoxEnetCfgSb : SizedBytes := demo_l0_box_enet_cfg_sb%
 def demoL0NonnegProbSb : SizedBytes := demo_l0_nonneg_prob_sb%
 def demoL0NonnegCfgSb : SizedBytes := demo_l0_nonneg_cfg_sb%
 def demoL0HostileNegLam0CfgSb : SizedBytes := demo_l0_hostile_neg_lam0_cfg_sb%
+def demoL0HostileNanTolCfgSb : SizedBytes := demo_l0_hostile_nan_tol_cfg_sb%
 def demoL0HostileCorruptMagicProbSb : SizedBytes := demo_l0_hostile_corrupt_magic_prob_sb%
 
 end
@@ -248,6 +272,7 @@ end
 
 public section
 
+set_option maxHeartbeats 600000 in
 /-- Correlated `16×10` exact `ℓ₀`-`ℓ₁`-`ℓ₂`-Box regression solved and globally certified natively
 via x86-64 W^X JIT execution of `bwenL0VerifiedSolverImg` (`<= std3 + 1 _native_obs`). -/
 public theorem l0_bnb_demo_global_opt :
@@ -273,6 +298,90 @@ public theorem l0_bnb_hostile_corrupt_magic_rejected : True := by
     have : BwenL0GlobalOptCertified demoL0HostileCorruptMagicProbSb demoL0BoxEnetCfgSb := by
       native_bwen_l0_vsolv
   trivial
+
+private theorem cfg_word_eq_of_bytes64 {cfgSb : SizedBytes} {cws : List (BitVec 64)}
+    (hcws : bytes64 cws = cfgSb.toList) {k : Nat} (hk : k < cws.length) :
+    cws.getD k 0#64 =
+      BitVec.ofNat 64 (Nat.land (Nat.shiftRight cfgSb.n (64 * k)) mask64) := by
+  have hmod := sizedBytes_mod_limbsVal hcws
+  rw [limbsVal_eq_streamOf] at hmod
+  have hget := streamOf_getD_eq cws k hk
+  rw [← hmod] at hget
+  have hdrop := shiftRight_mod_pow_land cfgSb.n (64 * cws.length) (64 * k) 64 (by omega)
+  change Nat.land (Nat.shiftRight (cfgSb.n % 2 ^ (64 * cws.length)) (64 * k)) mask64 =
+    Nat.land (Nat.shiftRight cfgSb.n (64 * k)) mask64 at hdrop
+  rw [hdrop] at hget
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [land_mask64]; exact Nat.mod_lt _ (by decide))]
+  exact hget.symm
+
+/-- Non-vacuity / wire-binding soundness (`0` obs axioms, `<= std3`): empty `cfgSb` is provably
+unsatisfiable under `BwenL0GlobalOptCertified` for EVERY `probSb`. -/
+public theorem l0_bnb_empty_cfg_impossible (probSb : SizedBytes) :
+    ¬ BwenL0GlobalOptCertified probSb ⟨0, 0⟩ := by
+  intro h
+  obtain ⟨_, _, cws, _, _, P, _, _, _, _, hcws, _, _, _, _, hcwsLen, _⟩ := h
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * cws.length = 0 at hlen
+  omega
+
+/-- Non-vacuity / wire-binding soundness (`0` obs axioms, `<= std3`): negative `lam0[0] = -1.0`
+(`demoL0HostileNegLam0CfgSb`) is provably unsatisfiable under `BwenL0GlobalOptCertified` for EVERY
+`probSb`. -/
+public theorem l0_bnb_hostile_neg_lam0_impossible (probSb : SizedBytes) :
+    ¬ BwenL0GlobalOptCertified probSb demoL0HostileNegLam0CfgSb := by
+  intro h
+  obtain ⟨_, _, cws, _, _, P, lam0, _, _, _, hcws, _, _, _, hl0val, hcwsLen, _, _, _, hlam0Eq, _⟩ := h
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 13 := by
+    have h104 : demoL0HostileNegLam0CfgSb.len = 104 := rfl
+    omega
+  have hp : P.p = 10 := by omega
+  have hw3 : cws.getD 3 0#64 = 0xbff0000000000000#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]
+    rfl
+  have h0 : (0 : Nat) < P.p := by omega
+  have hlam0 := (hlam0Eq ⟨0, h0⟩).2
+  have hnn := (hl0val.2.2.2 ⟨0, h0⟩).2.2
+  rw [show 3 + (⟨0, h0⟩ : Fin P.p).val = 3 from rfl, hw3] at hlam0
+  rw [← hlam0] at hnn
+  have hpos : (0 : Rat) < f64MagRat 0xbff0000000000000#64 := by
+    unfold f64MagRat
+    have he : f64Exp 0xbff0000000000000#64 = 1023 := rfl
+    rw [he]; dsimp only
+    exact Rat.mul_pos (by decide) (pow2Z_pos _)
+  have hval : f64ValRat 0xbff0000000000000#64 = -f64MagRat 0xbff0000000000000#64 := by
+    unfold f64ValRat
+    have hs : f64Sign 0xbff0000000000000#64 = true := rfl
+    rw [hs]; rfl
+  rw [hval] at hnn
+  have hlt : -f64MagRat 0xbff0000000000000#64 < 0 := by
+    have hsum := (Rat.add_lt_add_left (c := -f64MagRat 0xbff0000000000000#64)).mpr hpos
+    simpa [Rat.add_zero, Rat.neg_add_cancel] using hsum
+  exact (Rat.not_le.mpr hlt) hnn
+
+/-- Non-vacuity / wire-binding soundness (`0` obs axioms, `<= std3`): `NaN` tolerance
+(`demoL0HostileNanTolCfgSb`) is provably unsatisfiable under `BwenL0GlobalOptCertified` for EVERY
+`probSb`. -/
+public theorem l0_bnb_hostile_nan_tol_impossible (probSb : SizedBytes) :
+    ¬ BwenL0GlobalOptCertified probSb demoL0HostileNanTolCfgSb := by
+  intro h
+  obtain ⟨_, _, cws, _, _, P, _, tolBit, _, _, hcws, _, _, _, _, hcwsLen, htolEq, htolF, _⟩ := h
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 13 := by
+    have h104 : demoL0HostileNanTolCfgSb.len = 104 := rfl
+    omega
+  have hw0 : cws.getD 0 0#64 = 0x7ff8000000000000#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]
+    rfl
+  rw [← htolEq, hw0] at htolF
+  have hnan : f64IsFinite 0x7ff8000000000000#64 = false := rfl
+  rw [hnan] at htolF
+  cases htolF
 
 end
 
@@ -316,7 +425,9 @@ run_meta do
     for ax in axs do
       unless isNatObs ax || allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
-  let rejThms := [``l0_bnb_hostile_bad_cfg_rejected, ``l0_bnb_hostile_corrupt_magic_rejected]
+  let rejThms := [``l0_bnb_hostile_bad_cfg_rejected, ``l0_bnb_hostile_corrupt_magic_rejected,
+    ``l0_bnb_empty_cfg_impossible, ``l0_bnb_hostile_neg_lam0_impossible,
+    ``l0_bnb_hostile_nan_tol_impossible]
   for thm in rejThms do
     let axs ← collectAxioms thm
     for ax in axs do

@@ -562,7 +562,7 @@ theorem wpRo_env_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {allowed : List 
         wpRo_env_agree_of_callsOk (hk r (Tup.units _)) hcalls.2 hΓ m' (hP r m' hr), hE⟩
   | @stackalloc _ _ size align _ _ _ k₁ _ hbody hk =>
     intro m ⟨hok, h⟩
-    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    refine ⟨hok, fun p bs hal hlen hdisjRo m_all hm done hdone => ?_⟩
     have hdone0 : ∀ res m_out,
         (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wpRo ro Γ Q X (k₁ res) m') →
         done res m_out :=
@@ -570,7 +570,7 @@ theorem wpRo_env_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {allowed : List 
         hdone res m_out ⟨m', hm',
           wpRo_env_agree_of_callsOk (hk res (Tup.units _)) hcalls.2 hΓ m' hkr⟩
     exact wpRo_env_agree_of_callsOk (hbody p () done ()) hcalls.1 hΓ m_all
-      (h p bs hal hlen m_all hm done hdone0)
+      (h p bs hal hlen hdisjRo m_all hm done hdone0)
   | jnz _ ht he =>
     intro m h
     exact ⟨fun hc => wpRo_env_agree_of_callsOk ht hcalls.1 hΓ m (h.1 hc),

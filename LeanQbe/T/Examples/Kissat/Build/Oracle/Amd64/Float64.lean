@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS00
@@ -35,35 +36,30 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "X9250106011003060002001003031207030200250600020105170205110302010517020102000120020280",
   "0120010000000010202002032R0S2020002012001001X020100050202002002R0XA2020001040010230eWW",
   "WaWWWaWWW00YWYWWWXWfWWWWf00XXWnemmeqamWWWaL0ZWWW00Z/yy+yk+lkds+//Zs5000020200"]
-@[expose] def ext_f64u_round_pack : List (SigEntry × Nat) := [(("f64u_msb64", [i64], [i64]), 0)]
+@[expose] def ext_f64u_round_pack : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_round_pack
 
 @[expose] def hint_f64u_add_slow : x64Isa.Hints := _decH #[
   "S2505060008020103090303040908080203010700001307080818110020010001043L2H4I918301000aWWW",
   "W00eWWW00aWWbWWe50ZWWWW00d/pk/q//i50000000"]
-@[expose] def ext_f64u_add_slow : List (SigEntry × Nat) :=
-  [(("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_add_slow : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_add_slow
 
 @[expose] def hint_f64u_add : x64Isa.Hints := _decH #[
   "XD210208030005010001020202080404080810070400000408040801000304000800010004010004000304",
   "0301001001000101020430XWWW0000Xb00YWWWuWW00X/typv/t/yrP0000000"]
-@[expose] def ext_f64u_add : List (SigEntry × Nat) :=
-  [(("f64u_add_slow", [i64, i64], [i64]), 48)]
+@[expose] def ext_f64u_add : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_add
 
 @[expose] def hint_f64u_sub : x64Isa.Hints := _decH #[
   "XF2105000A01030903030409080908080309000A0301070202130709091201130204020104030104030002",
   "030201020220012001043N0F4GB1930103F2305K2210420340XWWWWW00aWYWWWW00eWXeWWY50XWWWuWWWW0",
   "0X/x+f/Ztzd//xH0001000"]
-@[expose] def ext_f64u_sub : List (SigEntry × Nat) :=
-  [(("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_sub : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_sub
 
 @[expose] def hint_f64u_mul : x64Isa.Hints := _decH #[
   "YE25050C030101020D040D080E0F0E0C030C100D010C300E010C200D030E040D0E000D080D170300040017",
   "030003040304010C00060C01030004000100030100030C0003000100030104041807000850010001000000",
   "00000000042JEIF2DC202021SD2EC102000aWWWWWWWeaWWWWWWWWW00YWYWWW00eWWWamWWWWWYWYWWWg50ZW",
   "WWaWWWWWWWWWWWWWW00Z/+/dlvdop+/l//x/x///hL00004026700"]
-@[expose] def ext_f64u_mul : List (SigEntry × Nat) :=
-  [(("f64u_msb64", [i64], [i64]), 0),
-   (("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_mul : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_mul
 
 @[expose] def hint_f64u_div : x64Isa.Hints := _decH #[
   "YQ2505000402080710030902000209033714020002360307080A0009300403030809030803090A03080903",
@@ -72,9 +68,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "03122305428121448325309334341020840221402243042522902X35l///////////V051mWWWWWWWWWWWWW",
   "WWWWWW00YWaWWm00XWWWWfWWWWWWWWXWYWWe50ieWWeWXeqgbXaWWWWWWW00Z/xy+/olbl//////mz/x//lL00",
   "05000"]
-@[expose] def ext_f64u_div : List (SigEntry × Nat) :=
-  [(("f64u_msb64", [i64], [i64]), 0),
-   (("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_div : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_div
 
 @[expose] def hint_f64u_inv_u64 : x64Isa.Hints := _decH #[
   "YG1505131501030903030D03030605170903040100093D06030904040607310004080A0409090307280708",
@@ -82,14 +76,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "0332000300020900201270D90200051X0D294102002X0DU23394203021YGD2A4102002YGDYF933A4203010",
   "20030mWWY00mWWWWWWWXWWWWWWWaWXW00eWWWWWWWWmWYmeWXYmWq50aWXeYWambWWYmWaWWWWbmX00+/ld+/z",
   "lz/++lzw/klzu/+tH00001000"]
-@[expose] def ext_f64u_inv_u64 : List (SigEntry × Nat) :=
-  [(("f64u_msb64", [i64], [i64]), 0),
-   (("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_inv_u64 : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_inv_u64
 
 @[expose] def hint_f64u_from_u64 : x64Isa.Hints := _decH #[
   "R151306080408080D0808060517040800010304230403000D030D03300130010202340020037360A403000",
   "1020030eWW00YWW00neWH0XWWWWYu00d//d+yl+T00001000"]
-@[expose] def ext_f64u_from_u64 : List (SigEntry × Nat) := [(("f64u_msb64", [i64], [i64]), 0)]
+@[expose] def ext_f64u_from_u64 : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_from_u64
 
 @[expose] def hint_f64u_to_u64 : x64Isa.Hints := _decH #[
   "C100603010202040400020104100140010000000I0Xe00dt+B0000000"]
@@ -102,9 +94,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "XP2D0302080505061010010008040305010301000000080808020213070803000308030801000403000800",
   "0100030100030004030401003D0500200100010316D1010102A2309022900aWWWWWW0000aqWWgG0eWWZWWW",
   "WWW00Zl+/old+//otd/YP00011000"]
-@[expose] def ext_f64s_add : List (SigEntry × Nat) :=
-  [(("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_add_slow", [i64, i64], [i64]), 48)]
+@[expose] def ext_f64s_add : List (SigEntry × Nat) := Oracle.Float64.ext_f64s_add
 
 @[expose] def hint_f64u_log10_u64 : x64Isa.Hints :=
   let h := _decH #[
@@ -113,17 +103,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWWWWW0A33842030103DF200301020031A300YWWWWWaWWW00aWXeWWWWYWWW10YWYWWXWWWWWWX80X/k/l",
   "t/yl////vd/tT000020200"]
   { h with crossData := CrossOracleS00.cd_x64_f64u_log10_u64 }
-@[expose] def ext_f64u_log10_u64 : List (SigEntry × Nat) :=
-  [(("f64u_msb64", [i64], [i64]), 0),
-   (("f64u_round_pack", [i64, i64], [i64]), 32)]
+@[expose] def ext_f64u_log10_u64 : List (SigEntry × Nat) := Oracle.Float64.ext_f64u_log10_u64
 
 @[expose] def hint_kissat_nlogpown : x64Isa.Hints := _decH #[
   "721020217315D06200100010134G5C9E2FD30204040610A3320745202462024115900mWX00eXWG020/dz+P",
   "000050267A00"]
-@[expose] def ext_kissat_nlogpown : List (SigEntry × Nat) :=
-  [(("f64u_log10_u64", [i64], [i64]), 64),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+@[expose] def ext_kissat_nlogpown : List (SigEntry × Nat) := Oracle.Float64.ext_kissat_nlogpown
 
 @[expose] def hint_kissat_get_watermark4 : x64Isa.Hints := _decH #[
   "337100010010001000J0004000/N0000000"]

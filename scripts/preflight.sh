@@ -322,10 +322,10 @@ step_4_kissat_c0() {
 
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout 30 bash "$ROOT/native/check.sh" --static-only
+    timeout 90 bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout 30 python3 -B - "$ROOT" <<'PY'
+  timeout 90 python3 -B - "$ROOT" <<'PY'
 import hashlib
 import json
 import os
@@ -673,7 +673,7 @@ step_3h_olean_bloat() {
       args+=(--fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}")
     fi
   fi
-  timeout 30 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
+  timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
 }
 
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace

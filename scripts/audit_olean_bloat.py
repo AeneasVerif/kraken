@@ -54,6 +54,29 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _audit_olean_regression import (  # noqa: E402
+    GIT_SUBPROCESS_TIMEOUT_SEC,
+    KRAKEN_EXCLUDE_DIRS,
+    PrivRegressionItem,
+    PrivRegressionReport,
+    PubRegressionItem,
+    PubRegressionReport,
+    _RegressionReportBase,
+    _collect_deleted_and_renamed_lean_modules,
+    _evaluate_regression,
+    _is_excluded_kraken_rel,
+    _load_base_bytes_from_json,
+    _load_base_priv_bytes_from_json,
+    _load_base_pub_bytes_from_json,
+    _module_existed_at_git_ref,
+    _print_regression_report,
+    _reg_item_dict,
+    _scan_dir_base_bytes,
+    check_priv_regression,
+    check_pub_regression,
+    compute_changed_module_rdeps,
+    list_changed_lean_files,
+)
 from _common import (  # noqa: E402
     GitFreshnessIndex,
     artifact_mtime,
@@ -62,14 +85,6 @@ from _common import (  # noqa: E402
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
-from lean_imports import (  # noqa: E402
-    classify_git_edit_kind,
-    collect_lean_rdeps,
-    list_lean_files,
-    rel_path_to_mod,
-)
-
-GIT_SUBPROCESS_TIMEOUT_SEC: float = 30.0
 
 
 def _default_warm_olean_dir() -> Path:
@@ -277,101 +292,6 @@ class CensusSummary:
             "root_count": len(self.roots),
             "top_roots": [r.to_dict() for r in shown_roots],
         }
-
-
-KRAKEN_EXCLUDE_DIRS: frozenset[str] = frozenset({"Kraken", "archive"})
-
-
-def _is_excluded_kraken_rel(rel_posix: str) -> bool:
-    """Return True for Kraken/ or archive/ paths excluded from LeanQbe bomb checks."""
-    norm = rel_posix.lstrip("./")
-    if not norm:
-        return False
-    parts = norm.split("/")
-    top = parts[0]
-    return top in KRAKEN_EXCLUDE_DIRS or (len(parts) == 1 and top.startswith("Kraken"))
-
-
-def _reg_item_dict(mod: str, cur_b: int, base_b: int | None, delta: int, src: str, k: str) -> dict[str, object]:
-    return {
-        "module": mod,
-        f"cur_{k}_bytes": cur_b,
-        f"base_{k}_bytes": base_b,
-        "delta_bytes": delta,
-        "delta_mb": round(delta / 1_000_000.0, 3),
-        "source": src,
-    }
-
-
-@dataclass(frozen=True)
-class PubRegressionItem:
-    module: str
-    cur_pub_bytes: int
-    base_pub_bytes: int | None
-    delta_bytes: int
-    source: str
-
-    def to_dict(self) -> dict[str, object]:
-        return _reg_item_dict(self.module, self.cur_pub_bytes, self.base_pub_bytes, self.delta_bytes, self.source, "pub")
-
-
-@dataclass(frozen=True)
-class PrivRegressionItem:
-    """Per-module `.olean.private` delta for `check_priv_regression`."""
-
-    module: str
-    cur_priv_bytes: int
-    base_priv_bytes: int | None
-    delta_bytes: int
-    source: str
-
-    def to_dict(self) -> dict[str, object]:
-        return _reg_item_dict(self.module, self.cur_priv_bytes, self.base_priv_bytes, self.delta_bytes, self.source, "priv")
-
-
-@dataclass(frozen=True)
-class _RegressionReportBase:
-    base_ref: str
-    threshold_mb: float
-    rdeps_count: int
-    checked_count: int
-    unbaselined_count: int
-    baseline_kind: str
-    total_delta_bytes: int
-    max_delta_bytes: int
-    exceeded: bool
-
-    @property
-    def total_delta_mb(self) -> float:
-        return self.total_delta_bytes / 1_000_000.0
-
-    def to_dict(self, *, top_n: int = 20) -> dict[str, object]:
-        shown = self.items if top_n <= 0 else self.items[:top_n]
-        return {
-            "base_ref": self.base_ref,
-            "threshold_mb": self.threshold_mb,
-            "rdeps_count": self.rdeps_count,
-            "checked_count": self.checked_count,
-            "unbaselined_count": self.unbaselined_count,
-            "baseline_kind": self.baseline_kind,
-            "total_delta_bytes": self.total_delta_bytes,
-            "total_delta_mb": round(self.total_delta_mb, 3),
-            "max_delta_mb": round(self.max_delta_bytes / 1_000_000.0, 3),
-            "exceeded": self.exceeded,
-            "items": [it.to_dict() for it in shown],
-        }
-
-
-@dataclass(frozen=True)
-class PubRegressionReport(_RegressionReportBase):
-    items: list[PubRegressionItem] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class PrivRegressionReport(_RegressionReportBase):
-    """Aggregate `.olean.private` size ratchet report across changed Lean rdeps."""
-
-    items: list[PrivRegressionItem] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -594,60 +514,6 @@ def iter_lean_files(
             if fn.endswith(".lean") and not (at_root and fn.startswith("Kraken")):
                 files.append(Path(dirpath) / fn)
     return files
-
-
-def list_changed_lean_files(
-    root: Path,
-    base_ref: str,
-    *,
-    exclude_kraken: bool = False,
-) -> list[Path]:
-    """Return `.lean` files added/copied/modified/renamed relative to `base_ref` (incl. untracked)."""
-    cmd = [
-        "git",
-        "-C",
-        str(root),
-        "diff",
-        "--name-only",
-        "--diff-filter=ACMR",
-        base_ref,
-        "--",
-        "*.lean",
-    ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"git diff against '{base_ref}' failed (exit {proc.returncode}): {proc.stderr.strip()}"
-        )
-    rel_paths: set[str] = {
-        line.strip() for line in proc.stdout.splitlines() if line.strip().endswith(".lean")
-    }
-    untracked = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "--", "*.lean"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    if untracked.returncode == 0:
-        for line in untracked.stdout.splitlines():
-            p = line.strip()
-            if p.endswith(".lean"):
-                rel_paths.add(p)
-    result: list[Path] = []
-    for rel in sorted(rel_paths):
-        if exclude_kraken and _is_excluded_kraken_rel(rel):
-            continue
-        full = root / rel
-        if full.is_file():
-            result.append(full)
-    return result
 
 
 def scan_simp_bombs_in_files(
@@ -1315,10 +1181,39 @@ def _scan_and_census_olean_dirs(
     count_objs: bool = True,
     collect_matchers: bool = False,
     module_filter: frozenset[str] | set[str] | None = None,
+    prefer_local: bool = False,
 ) -> tuple[list[OleanStat], int, CensusSummary | None, dict[str, int]]:
-    """Scan `.olean*` directories, preferring newer artifacts, with optional binary census."""
+    """Scan `.olean*` directories, preferring fresh local artifacts over warm fallback."""
     mod_filter = frozenset(module_filter) if module_filter is not None else None
-    chosen: dict[str, tuple[Path, float, str]] = {}
+    git_idx = (
+        load_git_freshness_index(source_root)
+        if source_root is not None
+        else GitFreshnessIndex(False, None, frozenset(), {})
+    )
+    src_info_cache: dict[str, tuple[bool, float | None, bool]] = {}
+
+    def _module_freshness(module: str, art_mtime: float, label: str) -> tuple[float | None, bool]:
+        if source_root is None:
+            return (None, False)
+        cached = src_info_cache.get(module)
+        if cached is None:
+            rel = module.replace(".", "/") + ".lean"
+            repo_rel = f"{git_idx.root_rel_prefix}/{rel}" if git_idx.root_rel_prefix else rel
+            src_exists, src_mtime = source_freshness_mtime(
+                source_root / rel, git_idx, repo_rel=repo_rel
+            )
+            is_dirty = git_idx.is_git_repo and (repo_rel in git_idx.dirty_paths)
+            cached = (src_exists, src_mtime, is_dirty)
+            src_info_cache[module] = cached
+        src_exists, src_mtime, is_dirty = cached
+        is_stale = (
+            (not src_exists)
+            or (src_mtime is not None and art_mtime < src_mtime)
+            or (label == "warm" and is_dirty)
+        )
+        return (src_mtime, is_stale)
+
+    chosen: dict[str, tuple[Path, float, str, float | None, bool]] = {}
     for idx, item in enumerate(olean_dirs):
         if isinstance(item, tuple):
             label, d = item
@@ -1332,31 +1227,33 @@ def _scan_and_census_olean_dirs(
             if mod_filter is not None and module not in mod_filter:
                 continue
             try:
-                art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=())
+                art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=(".private",))
             except OSError:
                 continue
+            src_mtime, is_stale = _module_freshness(module, art_mtime, label)
             prev = chosen.get(module)
-            if prev is None or art_mtime > prev[1]:
-                chosen[module] = (pub_path, art_mtime, label)
+            if prev is None:
+                chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+                continue
+            _, prev_mtime, prev_label, _, prev_stale = prev
+            if prev_label == "local" and label == "warm":
+                # Never let a newer `warm` timestamp override `local` unless `local` is stale
+                # in a non-regression scan and `warm` is fresh for an unmodified file.
+                if prefer_local or not prev_stale:
+                    continue
+                if not is_stale and art_mtime > prev_mtime:
+                    chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+            elif prev_label == "warm" and label == "local":
+                if prefer_local or not is_stale or prev_stale or art_mtime >= prev_mtime:
+                    chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
+            elif (not is_stale and prev_stale) or (
+                is_stale == prev_stale and art_mtime > prev_mtime
+            ):
+                chosen[module] = (pub_path, art_mtime, label, src_mtime, is_stale)
 
-    git_idx = (
-        load_git_freshness_index(source_root)
-        if source_root is not None
-        else GitFreshnessIndex(False, None, frozenset(), {})
-    )
     tasks: list[tuple[str, str, float, float | None, bool, str, bool, bool, bool]] = []
     stale_count = 0
-    for module, (pub_path, art_mtime, label) in chosen.items():
-        if source_root is not None:
-            rel = module.replace(".", "/") + ".lean"
-            repo_rel = f"{git_idx.root_rel_prefix}/{rel}" if git_idx.root_rel_prefix else rel
-            src_exists, src_mtime = source_freshness_mtime(
-                source_root / rel, git_idx, repo_rel=repo_rel
-            )
-            is_stale = (not src_exists) or (src_mtime is not None and art_mtime < src_mtime)
-        else:
-            src_mtime = None
-            is_stale = False
+    for module, (pub_path, art_mtime, label, src_mtime, is_stale) in chosen.items():
         if is_stale:
             stale_count += 1
             if fresh_only:
@@ -2047,163 +1944,6 @@ def scan_split_bombs_in_files(
     return hits
 
 
-def compute_changed_module_rdeps(root: Path, base_ref: str) -> list[str]:
-    """Compute Lean reverse-dependency module closure of `.lean` files changed since `base_ref`."""
-    changed_files = list_changed_lean_files(root, base_ref)
-    if not changed_files:
-        return []
-    root_resolved = root.resolve()
-    seeds: list[str] = []
-    seed_edit_kinds: dict[str, str] = {}
-    for p in changed_files:
-        try:
-            rel = p.resolve().relative_to(root_resolved)
-        except ValueError:
-            rel = p
-        mod = rel_path_to_mod(rel)
-        seeds.append(mod)
-        seed_edit_kinds[mod] = classify_git_edit_kind(root_resolved, rel.as_posix(), base_ref)
-    lean_rels = list_lean_files(root_resolved)
-    # Include all local modules (empty `barrels`) so hub/barrel edits also propagate to `.olean` rdeps.
-    rdeps = collect_lean_rdeps(
-        root_resolved,
-        seeds,
-        lean_rel_paths=lean_rels,
-        barrels=frozenset(),
-        max_rdeps=None,
-        trace_mode="lake",
-        edit_kind="olean",
-        seed_edit_kinds=seed_edit_kinds,
-    )
-    return rdeps if rdeps is not None else sorted(set(seeds))
-
-
-def _load_base_bytes_from_json(json_path: Path, byte_field: str) -> dict[str, int]:
-    """Load per-module byte sizes from a prior `audit_olean_bloat.py --json` report."""
-    data = json.loads(json_path.read_text(encoding="utf-8"))
-    out: dict[str, int] = {}
-    for row in data.get("top_oleans", []):
-        if (
-            isinstance(row, dict)
-            and isinstance(row.get("module"), str)
-            and isinstance(row.get(byte_field), int)
-        ):
-            out[row["module"]] = row[byte_field]
-    return out
-
-
-def _load_base_pub_bytes_from_json(json_path: Path) -> dict[str, int]:
-    return _load_base_bytes_from_json(json_path, "pub_bytes")
-
-
-def _load_base_priv_bytes_from_json(json_path: Path) -> dict[str, int]:
-    return _load_base_bytes_from_json(json_path, "priv_bytes")
-
-
-def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
-    rel = module.replace(".", "/") + ".lean"
-    proc = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "-e", f"{ref}:{rel}"],
-        capture_output=True,
-        check=False,
-        timeout=GIT_SUBPROCESS_TIMEOUT_SEC,
-    )
-    return proc.returncode == 0
-
-
-def _scan_dir_base_bytes(d: Path, rdep_set: set[str], byte_field: str) -> dict[str, int]:
-    return {
-        s.module: int(getattr(s, byte_field))
-        for s in scan_olean_dir(d, source_root=None, fresh_only=False, module_filter=rdep_set)
-    }
-
-
-def _evaluate_regression(
-    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
-    metric: str, report_cls, item_cls, olean_dirs: Sequence[tuple[str, Path]] = (),
-    base_olean_dir: Path | None = None, base_json: Path | None = None,
-    rdeps: Sequence[str] | None = None, missing_existing_base_zero: bool = True,
-):
-    """Shared implementation for `pub` and `priv` rdep regression checks."""
-    eff_rdeps = list(compute_changed_module_rdeps(root, base_ref) if rdeps is None else rdeps)
-    if not eff_rdeps:
-        return report_cls(base_ref, threshold_mb, 0, 0, 0, "none", 0, 0, False, [])
-
-    rdep_set = set(eff_rdeps)
-    cur_by_mod = {s.module: s for s in cur_stats if s.module in rdep_set}
-    byte_field = f"{metric}_bytes"
-
-    bkind, base_map = "none", {}
-    if base_json is not None and base_json.is_file():
-        bkind, base_map = f"json:{base_json}", _load_base_bytes_from_json(base_json, byte_field)
-    elif base_olean_dir is not None and base_olean_dir.is_dir():
-        bkind, base_map = f"dir:{base_olean_dir}", _scan_dir_base_bytes(base_olean_dir, rdep_set, byte_field)
-    else:
-        dirs = {lbl: d for lbl, d in olean_dirs}
-        local_d, warm_d = dirs.get("local"), dirs.get("warm")
-        if local_d is not None and warm_d is not None and local_d.resolve() != warm_d.resolve():
-            bkind, base_map = f"warm:{warm_d}", _scan_dir_base_bytes(warm_d, rdep_set, byte_field)
-
-    raw_items: list[tuple[str, int, int | None, int, str]] = []
-    unbaselined = total_delta = max_delta = 0
-    for mod in sorted(cur_by_mod):
-        cur = cur_by_mod[mod]
-        cur_bytes = int(getattr(cur, byte_field))
-        base_bytes: int | None = None
-        if mod in base_map:
-            base_bytes = base_map[mod]
-        elif bkind.startswith("warm:") and cur.source == "warm":
-            base_bytes = cur_bytes
-        elif bkind != "none" and not _module_existed_at_git_ref(root, base_ref, mod):
-            base_bytes = 0
-        elif missing_existing_base_zero and bkind.startswith(("dir:", "warm:")):
-            base_bytes = 0
-        if base_bytes is None:
-            unbaselined += 1
-            continue
-        delta = cur_bytes - base_bytes
-        total_delta += delta
-        max_delta = max(max_delta, delta)
-        raw_items.append((mod, cur_bytes, base_bytes, delta, cur.source))
-
-    raw_items.sort(key=lambda it: (-it[3], -it[1], it[0]))
-    items = [item_cls(m, cb, bb, d, s) for m, cb, bb, d, s in raw_items]
-    return report_cls(
-        base_ref, threshold_mb, len(eff_rdeps), len(items), unbaselined,
-        bkind, total_delta, max_delta, (total_delta / 1_000_000.0) > threshold_mb, items,
-    )
-
-
-def check_pub_regression(
-    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
-    olean_dirs: Sequence[tuple[str, Path]] = (), base_olean_dir: Path | None = None,
-    base_json: Path | None = None, warm_dir: Path | None = None, rdeps: Sequence[str] | None = None,
-) -> PubRegressionReport:
-    """Measure public `.olean` byte regression over `git diff` rdeps against `base_ref`."""
-    del warm_dir  # Kept in signature for caller compatibility.
-    return _evaluate_regression(
-        root, base_ref, threshold_mb, cur_stats, metric="pub",
-        report_cls=PubRegressionReport, item_cls=PubRegressionItem, olean_dirs=olean_dirs,
-        base_olean_dir=base_olean_dir, base_json=base_json, rdeps=rdeps,
-        missing_existing_base_zero=True,
-    )
-
-
-def check_priv_regression(
-    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
-    olean_dirs: Sequence[tuple[str, Path]] = (), base_olean_dir: Path | None = None,
-    base_json: Path | None = None, warm_dir: Path | None = None, rdeps: Sequence[str] | None = None,
-) -> PrivRegressionReport:
-    """Measure `.olean.private` byte regression over `git diff` rdeps against `base_ref`."""
-    del warm_dir
-    return _evaluate_regression(
-        root, base_ref, threshold_mb, cur_stats, metric="priv",
-        report_cls=PrivRegressionReport, item_cls=PrivRegressionItem, olean_dirs=olean_dirs,
-        base_olean_dir=base_olean_dir, base_json=base_json, rdeps=rdeps,
-        missing_existing_base_zero=False,
-    )
-
-
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=(
@@ -2436,22 +2176,6 @@ def _collect_static_files(
     return iter_lean_files(root, exclude_kraken=exclude_kraken)
 
 
-def _print_regression_report(kind: str, report: _RegressionReportBase) -> None:
-    status = "FAIL" if report.exceeded else "OK"
-    print(
-        f"{kind} regression check (base={report.base_ref}, "
-        f"rdeps={report.rdeps_count}, checked={report.checked_count}, "
-        f"unbaselined={report.unbaselined_count}, "
-        f"baseline={report.baseline_kind}): {status} "
-        f"(delta={report.total_delta_mb:+.2f} MB, limit={report.threshold_mb:.2f} MB)"
-    )
-    for it in report.items[:15]:
-        cv = getattr(it, f"cur_{kind}_bytes")
-        bv = getattr(it, f"base_{kind}_bytes")
-        b_desc = "new" if bv is None else f"{bv / 1e6:.2f}"
-        print(f"  {it.delta_bytes / 1e6:+7.2f} MB (cur={cv / 1e6:.2f}, base={b_desc})  {it.module}")
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     root = args.root.resolve()
@@ -2543,6 +2267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 count_objs=run_census,
                 collect_matchers=check_split_bombs or run_census,
                 module_filter=reg_mod_filter,
+                prefer_local=want_reg,
             )
             if args.top > 0:
                 top_stats = all_stats[: args.top]
@@ -2590,6 +2315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         reg_kw = dict(
             olean_dirs=olean_dirs, base_olean_dir=args.base_olean_dir,
             base_json=args.base_json, warm_dir=args.warm_dir, rdeps=precomputed_rdeps,
+            scan_olean_dirs_fn=scan_olean_dirs,
         )
         if want_pub_reg:
             pub_reg_report = check_pub_regression(

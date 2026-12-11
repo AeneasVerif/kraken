@@ -1681,10 +1681,12 @@ theorem bao1xBoot0_fe2625_square_internal_tight (env : MmioEnv 32)
 
 /-- **Composed `square_internal` + `fe2625_reduce` (`Boot0Steps`, `<= std3`):**
 Composes `bao1xBoot0_fe2625_square_internal_tight` (`579` steps) with
-`bao1xBoot0_fe2625_reduce_mod_p25519` (`178` steps) into a complete end-to-end field squaring
-transition computing `(fe2625Val a * fe2625Val a) % p25519` with canonical `< 2 ^ 26` limbs! -/
+`bao1xBoot0_fe2625_reduce_mod_p25519` (`178` steps) into a complete framed end-to-end field
+squaring transition: ties `outW` directly to `stDone.mach.data.dmem` at `pOut`, preserves `sp`,
+all 12 callee-saved registers `s0..s11`, `mmioLog`, and arbitrary `frameRed`, and proves exact
+`(fe2625Val a * fe2625Val a) % p25519` with `Fe2625TightBound` (and `< 2 ^ 26`) limbs! -/
 theorem bao1xBoot0_fe2625_square_mod_p25519 (env : MmioEnv 32)
-    (stSq stRed : MmioState 32) (frame : Mem 32 → Prop)
+    (stSq stRed : MmioState 32) (frame frameRed : Mem 32 → Prop)
     (spSq spRed pTmp64 pOut pIn : BitVec 32)
     (stackSqW stackRedW tmpInit outInit inW : Nat → BitVec 32)
     (raSq raRed : BitVec 32)
@@ -1697,6 +1699,8 @@ theorem bao1xBoot0_fe2625_square_mod_p25519 (env : MmioEnv 32)
     (hVSq : (CryptoRegionV2.word spSq 68 stackSqW).Valid)
     (hVTmp : (CryptoRegionV2.word pTmp64 20 tmpInit).Valid)
     (hVIn : (CryptoRegionV2.word pIn 10 inW).Valid)
+    (hVRed : (CryptoRegionV2.word spRed 8 stackRedW).Valid)
+    (hVOut : (CryptoRegionV2.word pOut 10 outInit).Valid)
     (hTight : Fe2625TightBound (fun i => inW i.val))
     (hMemSq : stSq.mach.data.dmem =⋆
       (CryptoRegionV2.word spSq 68 stackSqW).asSep ⋆
@@ -1708,29 +1712,57 @@ theorem bao1xBoot0_fe2625_square_mod_p25519 (env : MmioEnv 32)
     (hA1Red : stRed.mach.data.regs.get .a1 = pTmp64)
     (hRaRed : stRed.mach.data.regs.get .ra = raRed)
     (hRaRedAl : raRed.toNat % 2 = 0)
-    (hBridge : ∀ (stSq' : MmioState 32) (tmpW : Nat → BitVec 32),
+    (hBridge : ∀ (stSq' : MmioState 32) (stackSqW' tmpW : Nat → BitVec 32),
       Boot0Steps env 579 stSq stSq' →
+      stSq'.mach.pc = pc64 raSq → stSq'.mach.data.regs.get .sp = spSq + 272#32 →
+      (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+        stSq'.mach.data.regs.get r = stSq.mach.data.regs.get r) →
+      (stSq'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spSq 68 stackSqW').asSep ⋆
+        (CryptoRegionV2.word pTmp64 20 tmpW).asSep ⋆
+        (CryptoRegionV2.word pIn 10 inW).asSep ⋆ frame) →
       (∀ i : Fin 10, tmpW (2 * i.val) = u64Lo (dalekSqInternalSpec (fun j => inW j.val) i)) →
       (∀ i : Fin 10, tmpW (2 * i.val + 1) = u64Hi (dalekSqInternalSpec (fun j => inW j.val) i)) →
-      ∃ (nMid : Nat) (frameRed : Mem 32 → Prop),
+      ∃ nMid : Nat,
         Boot0Steps env nMid stSq' stRed ∧ stRed.mmioLog = stSq'.mmioLog ∧
-        (CryptoMem.mk (.word spRed 8 stackRedW) (.word pOut 10 outInit)
-          (.word pTmp64 20 tmpW)).Matches frameRed stRed.mach.data.dmem) :
-    ∃ (N : Nat) (stDone : MmioState 32) (outW : Nat → BitVec 32),
-      Boot0Steps env N stSq stDone ∧ stDone.mmioLog = stSq.mmioLog ∧ stDone.mach.pc = pc64 raRed ∧
+        (stRed.mach.data.dmem =⋆
+          (CryptoRegionV2.word spRed 8 stackRedW).asSep ⋆
+          (CryptoRegionV2.word pOut 10 outInit).asSep ⋆
+          (CryptoRegionV2.word pTmp64 20 tmpW).asSep ⋆ frameRed)) :
+    ∃ (N : Nat) (stDone : MmioState 32) (stackRedW' outW tmpW' : Nat → BitVec 32),
+      Boot0Steps env N stSq stDone ∧ stDone.mmioLog = stSq.mmioLog ∧
+      stDone.mach.pc = pc64 raRed ∧ stDone.mach.data.regs.get .sp = spRed + 32#32 ∧
+      (∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
+        stDone.mach.data.regs.get r = stRed.mach.data.regs.get r) ∧
+      (stDone.mach.data.dmem =⋆
+        (CryptoRegionV2.word spRed 8 stackRedW').asSep ⋆
+        (CryptoRegionV2.word pOut 10 outW).asSep ⋆
+        (CryptoRegionV2.word pTmp64 20 tmpW').asSep ⋆ frameRed) ∧
+      (∀ i : Fin 10, outW i.val = dalekReduceSpec (dalekSqInternalSpec (fun j => inW j.val)) i) ∧
       fe2625Val (fun i => outW i.val) % p25519 =
         (fe2625Val (fun i => inW i.val) * fe2625Val (fun i => inW i.val)) % p25519 ∧
+      Fe2625TightBound (fun i => outW i.val) ∧
       (∀ i < 10, (outW i).toNat < 2 ^ 26) := by
-  obtain ⟨stSq', _, tmpW, hBSq, hLogSq, _, _, _, _, hLo, hHi, hBnd60, hModSq⟩ :=
+  obtain ⟨stSq', stackSqW', tmpW, hBSq, hLogSq, hPcSq', hSpSq', hCalSq', hMemSq',
+          hLo, hHi, hBnd60, hModSq⟩ :=
     bao1xBoot0_fe2625_square_internal_tight env stSq frame spSq pTmp64 pIn stackSqW tmpInit inW raSq
       hPcSq hSpSq hA0Sq hA1Sq hRaSq hRaSqAl hVSq hVTmp hVIn hTight hMemSq
-  obtain ⟨nMid, frameRed, hBMid, hLogMid, hMemRed⟩ := hBridge stSq' tmpW hBSq hLo hHi
-  obtain ⟨stDone, _, outW, _, hBRed, hLogRed, hPcDone, _, _, _, _, hModRed, hBnd26⟩ :=
+  obtain ⟨nMid, hBMid, hLogMid, hMemRedV2⟩ :=
+    hBridge stSq' stackSqW' tmpW hBSq hPcSq' hSpSq' hCalSq' hMemSq' hLo hHi
+  have hVTmp' : (CryptoRegionV2.word pTmp64 20 tmpW).Valid := hVTmp
+  have hMemRedV1 :=
+    cryptoMemV2_eq_v1_word3.mpr (cryptoMemV2_mk3_matches hVRed hVOut hVTmp' hMemRedV2)
+  obtain ⟨stDone, stackRedW', outW, tmpW', hBRed, hLogRed, hPcDone, hSpDone, hCalDone, hMemDoneV1,
+          hOutSpec, hModRed, hBnd26⟩ :=
     bao1xBoot0_fe2625_reduce_mod_p25519 env stRed frameRed spRed pOut pTmp64
       stackRedW outInit tmpW (dalekSqInternalSpec (fun j => inW j.val)) raRed
-      hPcRed hSpRed hA0Red hA1Red hRaRed hRaRedAl hLo hHi hBnd60 hMemRed
-  exact ⟨579 + nMid + 178, stDone, outW, (hBSq.trans hBMid).trans hBRed,
-    by rw [hLogRed, hLogMid, hLogSq], hPcDone, hModRed.trans hModSq, hBnd26⟩
+      hPcRed hSpRed hA0Red hA1Red hRaRed hRaRedAl hLo hHi hBnd60 hMemRedV1
+  have hMemDoneV2 := (cryptoMemV2_mk3_unmatch (cryptoMemV2_eq_v1_word3.mp hMemDoneV1)).2.2.2
+  have hTightOut : Fe2625TightBound (fun i => outW i.val) := fun i => by
+    dsimp only; rw [hOutSpec i]; exact dalekReduceSpec_tight _ i
+  exact ⟨579 + nMid + 178, stDone, stackRedW', outW, tmpW', (hBSq.trans hBMid).trans hBRed,
+    by rw [hLogRed, hLogMid, hLogSq], hPcDone, hSpDone, hCalDone, hMemDoneV2,
+    hOutSpec, hModRed.trans hModSq, hTightOut, hBnd26⟩
 
 end
 

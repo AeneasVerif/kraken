@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Restart
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
@@ -42,9 +43,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "N6X1503000314A101010024AXK92022020602001M2301522204203142041720514XT511696B6eWWWWWeWWW",
   "WWWXgnYH0YWWoWaWYWWWWWYeWWW00XWWfWoWWWWgYYXaWae40YWWWWWWWWWWW00/z/tj+hv/llhxwzt/tlN0mW",
   "WWWWWWWWWW0014045300"]
-@[expose] def ext_kissat_restarting : List (SigEntry × Nat) :=
-  [(("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48)]
+@[expose] def ext_kissat_restarting : List (SigEntry × Nat) := Oracle.Restart.ext_kissat_restarting
 
 @[expose] def hint_kissat_restart : armIsa.Hints := _decH #[
   "XM20001139031D041E12041F2G10000007200707100000075007030H10100000071F2G1000000720070710",
@@ -52,9 +51,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "GXSF320I6030102001526XU616XE616bWcWYWubqWgWiWaXmheqYXW10aWWWWWWWWWeWWXWWWWWmeY00YWYmXW",
   "gYWWaWbWYWqaWYWeaX00pWYWeWemmXcWaWmWnXWWWWW00lx/w/z/hx//t/r/x+tt/x/ltzV00001000"]
 @[expose] def ext_kissat_restart : List (SigEntry × Nat) :=
-  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
-   (("kissat_next_decision_variable", [i64], [i64]), 80),
-   (("kissat_backtrack", [i64, i64], []), 192)]
+  Oracle.Restart.sigs_kissat_restart.zip [128, 80, 192]
 
 @[expose] def hint_kissat_switch_search_mode : armIsa.Hints :=
   let h := _decH #[
@@ -80,28 +77,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW000604536700"]
   { h with crossData := CrossOracleS22.cd_arm_kissat_switch_search_mode }
 @[expose] def ext_kissat_switch_search_mode : List (SigEntry × Nat) :=
-  [(("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_bubble_down", [i64, i32], []), 0),
-   (("kissat_push_heap", [i64, i32], []), 0),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_swap_averages", [i64, i64, i64], []), 48),
-   (("f64u_log10_u64", [i64], [i64]), 64)]
+  Oracle.Restart.sigs_kissat_switch_search_mode.zip [128, 80, 0, 0, 0, 48, 64]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_restarting, hint_kissat_restart,
     hint_kissat_switch_search_mode]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
-   (("kissat_next_decision_variable", [i64], [i64]), 80),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_nlogpown", [i64, i64], [i64]), 128),
-   (("kissat_bubble_down", [i64, i32], []), 0),
-   (("kissat_push_heap", [i64, i32], []), 0),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_swap_averages", [i64, i64, i64], []), 48),
-   (("f64u_log10_u64", [i64], [i64]), 64)]
+  Oracle.Restart.sigs.zip [80, 48, 128, 80, 192, 128, 0, 0, 0, 48, 64]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Restart

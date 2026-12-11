@@ -6,7 +6,7 @@
  * solver with eager/lazy column-wise Gram cache, contiguous sub-Gram WS-CD with
  * Anderson acceleration (m = 5), L0Learn continuation + Cholesky + 1-swap
  * root incumbent, strong branching, best-first search, safe node screening,
- * early dual cutoff, and verified L0B1 proof-tree emission.
+ * early dual cutoff, and L0B1 proof-tree emission (checked by bwen_l0_checker.h).
  *
  * Solves:
  *   min_{beta in [lo, hi]} 0.5 * ||y - X*beta||_2^2
@@ -499,7 +499,7 @@ class L0BnbSolver {
       for (u64 j = 0ULL; j < p_; ++j) {
         if (beta_best_[j] != 0.0) { root_warm.push_back({(u32)j, beta_best_[j]}); }
       }
-      root_idx = solve_dfs_node(status, root_warm, NULL);
+      root_idx = solve_dfs_node(status, root_warm, &root_D_lo);
     }
 
     res.certified = (!hit_limit_ && root_idx >= 0);
@@ -516,7 +516,9 @@ class L0BnbSolver {
     res.beta_best = beta_best_;
 
     if (res.certified && cfg_.emit_l0b1) {
-      emit_l0b1(root_idx, res.l0b1_bytes);
+      if (!emit_l0b1(root_idx, res.l0b1_bytes)) {
+        res.l0b1_bytes.clear();
+      }
     }
     return res;
   }
@@ -2121,6 +2123,10 @@ class L0BnbSolver {
   }
 
   int make_leaf(const f64 *theta) {
+    if (tree_nodes_.size() >= L0B1_MAX_NODES) {
+      hit_limit_ = true;
+      return -1;
+    }
     u32 leaf_id = (u32)(leaf_thetas_.size() / n_);
     leaf_thetas_.insert(leaf_thetas_.end(), theta, theta + n_);
     int idx = (int)tree_nodes_.size();
@@ -2327,71 +2333,130 @@ class L0BnbSolver {
   }
 
   int solve_dfs_node(std::vector<u8> &status,
-                     const std::vector<std::pair<u32, f64>> &warm,
+                     const std::vector<std::pair<u32, f64>> &root_warm,
                      f64 *node_D_lo_out) {
-    if (hit_limit_ || nodes_explored_ >= cfg_.max_nodes) {
-      hit_limit_ = true;
-      return -1;
-    }
-    NodeEval ev;
-    eval_node(status, warm, ev);
-    if (ev.pruned) {
-      if (node_D_lo_out) { *node_D_lo_out = ev.D_lo; }
-      return make_leaf(ev.theta.data());
-    }
-    if (ev.branch_var < 0) {
-      hit_limit_ = true;
-      return -1;
-    }
+    struct DfsFrame {
+      u32 jv = 0u;
+      bool explore_one_first = false;
+      u8 stage = 0u;
+      int left_child = -1;
+      int right_child = -1;
+      f64 left_D = iv_ninf();
+      f64 right_D = iv_ninf();
+      std::vector<std::pair<u32, f64>> warm0;
+      std::vector<std::pair<u32, f64>> warm1;
+    };
 
-    u32 jv = (u32)ev.branch_var;
-    std::vector<std::pair<u32, f64>> cwarm0, cwarm1;
-    cwarm0.reserve(ev.warm.size());
-    cwarm1.reserve(ev.warm.size());
-    for (const auto &kv : ev.warm) {
-      cwarm1.push_back(kv);
-      if (kv.first != jv) { cwarm0.push_back(kv); }
+    std::vector<DfsFrame> stk;
+    stk.reserve(64);
+    {
+      DfsFrame root;
+      root.warm0 = root_warm;
+      stk.push_back(std::move(root));
     }
 
-    f64 bj = 0.0;
-    for (const auto &kv : ev.warm) {
-      if (kv.first == jv) { bj = kv.second; break; }
+    int ret_idx = -1;
+    f64 ret_D = iv_ninf();
+
+    while (!stk.empty()) {
+      DfsFrame &f = stk.back();
+      if (f.stage == 0u) {
+        if (hit_limit_ || nodes_explored_ >= cfg_.max_nodes ||
+            tree_nodes_.size() >= L0B1_MAX_NODES) {
+          hit_limit_ = true;
+          return -1;
+        }
+        NodeEval ev;
+        eval_node(status, f.warm0, ev);
+        f.warm0.clear();
+        if (ev.pruned) {
+          int leaf_idx = make_leaf(ev.theta.data());
+          if (leaf_idx < 0) { return -1; }
+          ret_idx = leaf_idx;
+          ret_D = ev.D_lo;
+          stk.pop_back();
+          continue;
+        }
+        if (ev.branch_var < 0) {
+          hit_limit_ = true;
+          return -1;
+        }
+
+        u32 jv = (u32)ev.branch_var;
+        f.jv = jv;
+        f.warm0.reserve(ev.warm.size());
+        f.warm1.reserve(ev.warm.size());
+        for (const auto &kv : ev.warm) {
+          f.warm1.push_back(kv);
+          if (kv.first != jv) { f.warm0.push_back(kv); }
+        }
+        f64 bj = 0.0;
+        for (const auto &kv : ev.warm) {
+          if (kv.first == jv) { bj = kv.second; break; }
+        }
+        f64 tau_j = (bj >= 0.0) ? tau_pos_[jv] : tau_neg_[jv];
+        f.explore_one_first = (iv_is_finite(tau_j) && std::fabs(bj) >= 0.5 * tau_j);
+        f.stage = 1u;
+
+        DfsFrame child;
+        if (f.explore_one_first) {
+          status[jv] = L0B_STAT_ONE;
+          child.warm0 = std::move(f.warm1);
+        } else {
+          status[jv] = L0B_STAT_ZERO;
+          child.warm0 = std::move(f.warm0);
+        }
+        stk.push_back(std::move(child));
+      } else if (f.stage == 1u) {
+        status[f.jv] = L0B_STAT_FREE;
+        if (f.explore_one_first) {
+          f.right_child = ret_idx;
+          f.right_D = ret_D;
+        } else {
+          f.left_child = ret_idx;
+          f.left_D = ret_D;
+        }
+        f.stage = 2u;
+
+        DfsFrame child;
+        if (f.explore_one_first) {
+          status[f.jv] = L0B_STAT_ZERO;
+          child.warm0 = std::move(f.warm0);
+        } else {
+          status[f.jv] = L0B_STAT_ONE;
+          child.warm0 = std::move(f.warm1);
+        }
+        stk.push_back(std::move(child));
+      } else {
+        status[f.jv] = L0B_STAT_FREE;
+        if (f.explore_one_first) {
+          f.left_child = ret_idx;
+          f.left_D = ret_D;
+        } else {
+          f.right_child = ret_idx;
+          f.right_D = ret_D;
+        }
+        if (tree_nodes_.size() >= L0B1_MAX_NODES) {
+          hit_limit_ = true;
+          return -1;
+        }
+        int bidx = (int)tree_nodes_.size();
+        tree_nodes_.push_back({L0B1_KIND_BRANCH, f.jv, f.left_child, f.right_child});
+        ret_idx = bidx;
+        ret_D = std::min(f.left_D, f.right_D);
+        stk.pop_back();
+      }
     }
-    f64 tau_j = (bj >= 0.0) ? tau_pos_[jv] : tau_neg_[jv];
-    bool explore_one_first = (iv_is_finite(tau_j) && std::fabs(bj) >= 0.5 * tau_j);
 
-    int left_child = -1, right_child = -1;
-    f64 left_D = iv_ninf(), right_D = iv_ninf();
-
-    if (explore_one_first) {
-      status[jv] = L0B_STAT_ONE;
-      right_child = solve_dfs_node(status, cwarm1, &right_D);
-      status[jv] = L0B_STAT_FREE;
-      if (right_child < 0) { return -1; }
-
-      status[jv] = L0B_STAT_ZERO;
-      left_child = solve_dfs_node(status, cwarm0, &left_D);
-      status[jv] = L0B_STAT_FREE;
-      if (left_child < 0) { return -1; }
-    } else {
-      status[jv] = L0B_STAT_ZERO;
-      left_child = solve_dfs_node(status, cwarm0, &left_D);
-      status[jv] = L0B_STAT_FREE;
-      if (left_child < 0) { return -1; }
-
-      status[jv] = L0B_STAT_ONE;
-      right_child = solve_dfs_node(status, cwarm1, &right_D);
-      status[jv] = L0B_STAT_FREE;
-      if (right_child < 0) { return -1; }
-    }
-
-    int bidx = (int)tree_nodes_.size();
-    tree_nodes_.push_back({L0B1_KIND_BRANCH, jv, left_child, right_child});
-    if (node_D_lo_out) { *node_D_lo_out = std::min(left_D, right_D); }
-    return bidx;
+    if (node_D_lo_out) { *node_D_lo_out = ret_D; }
+    return ret_idx;
   }
 
-  void emit_l0b1(int root_idx, std::vector<u8> &out_buf) const {
+  bool emit_l0b1(int root_idx, std::vector<u8> &out_buf) const {
+    if (root_idx < 0 || (size_t)root_idx >= tree_nodes_.size()) {
+      out_buf.clear();
+      return false;
+    }
     struct PreNode { u32 kind; u32 var_or_leaf; u32 left_idx; u32 right_idx; };
     std::vector<PreNode> pre_nodes;
     std::vector<f64> pre_thetas;
@@ -2445,7 +2510,15 @@ class L0BnbSolver {
     u64 n_nodes = (u64)pre_nodes.size();
     u64 n_leaves = (u64)(pre_thetas.size() / n_);
     u64 total = l0b1_total_bytes(n_, p_, n_nodes, n_leaves);
+    if (total == 0ULL) {
+      out_buf.clear();
+      return false;
+    }
     out_buf.assign(total, 0u);
+    if (out_buf.empty() || out_buf.size() < (size_t)total) {
+      out_buf.clear();
+      return false;
+    }
 
     bwen_wr_u64(out_buf.data(), 0ULL, L0B1_WIRE_MAGIC);
     bwen_wr_u64(out_buf.data(), 8ULL, L0B1_WIRE_VERSION);
@@ -2474,6 +2547,7 @@ class L0BnbSolver {
       std::memcpy(out_buf.data() + off, pre_thetas.data(),
                   pre_thetas.size() * sizeof(f64));
     }
+    return true;
   }
 };
 

@@ -1,12 +1,10 @@
 module
 
-public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.PrintCpp
 public import LeanQbe.T.PrintQbe
 public import LeanQbe.T.Legal
-meta import LeanQbe.T.Examples.Kissat.Solver
 meta import LeanQbe.T.Examples.Kissat.Ref.Sat
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.PrintCpp

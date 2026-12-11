@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Sweep
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS52
@@ -47,7 +48,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "D3XmeWmuWWWWWWyddWatZngaamXgmmWWYC0aWeYWYXWYYWWWXWWmWWWWWWWWWWWW00YWaWbXWoXbWWWWmWeWWW",
   "WWWWWWWXeH0aZZmWXXuZtY+aW+WWaW00x+xzt/ry+eyn///+//l/////////XykT0004667089A00"]
 @[expose] def ext_kissat_sweep_apply_core : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 264)]
+  Oracle.Sweep.sigs_kissat_sweep_apply_core.zip [264]
 
 @[expose] def hint_kissat_sweep_add_imported_clause : x64Isa.Hints := _decH #[
   "XG42030402050202020405030515001802024F1H0024062304240H231E0H05050H1D120136290F35000235",
@@ -56,7 +57,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "XnmtnWWW10mWWaWWWWWWWaWWaWWWWW00eWWYWWYWWYYYYYYWWeWWK0ZWaeWXmWWWWWWXqWWY00Z/d//x//x//v",
   "xxvxx//lm+7000056708900"]
 @[expose] def ext_kissat_sweep_add_imported_clause : List (SigEntry × Nat) :=
-  [(("kitten_add_clause", [i64, i64, i32], [.bool]), 120)]
+  Oracle.Sweep.sigs_kissat_sweep_add_imported_clause.zip [120]
 
 @[expose] def hint_kissat_sweep_add_cone : x64Isa.Hints :=
   let h := _decH #[
@@ -121,9 +122,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "yw/+lyt/z/////zxxs/////xo+wfzl///+z/////lm+7000X4667089A00"]
   { h with crossData := CrossOracleS52.cd_x64_kissat_sweep_add_cone }
 @[expose] def ext_kissat_sweep_add_cone : List (SigEntry × Nat) :=
-  [(("kitten_init", [i64, i32], []), 136),
-   (("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kissat_sweep_add_imported_clause", [i64, i64, i32], [.bool]), 168)]
+  Oracle.Sweep.sigs_kissat_sweep_add_cone.zip [136, 0, 168]
 
 @[expose] def hint_kissat_sweep_refine_signatures : x64Isa.Hints := _decH #[
   "XB4203040205020202040503021200031B161H12020219120C020202190808070D01122815030530520352",
@@ -153,8 +152,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def hint_kissat_sweep_solve : x64Isa.Hints := _decH #[
   "001040710640000000007000026700"]
 @[expose] def ext_kissat_sweep_solve : List (SigEntry × Nat) :=
-  [(("kissat_sweep_randomize_phases", [i64, i32], []), 56),
-   (("kitten_solve", [i64, i64], [i64]), 552)]
+  Oracle.Sweep.sigs_kissat_sweep_solve.zip [56, 552]
 
 @[expose] def hint_kissat_sweep_simulate : x64Isa.Hints :=
   let h := _decH #[
@@ -163,9 +161,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WW10YWWWWWWmWWWWW00XeXWWaWYmeWXeWWK0ZcWuWWZeWWWY00Z/yly//nxu/l/ylm+70000367000"]
   { h with crossData := CrossOracleS52.cd_x64_kissat_sweep_simulate }
 @[expose] def ext_kissat_sweep_simulate : List (SigEntry × Nat) :=
-  [(("kissat_sweep_randomize_phases", [i64, i32], []), 56),
-   (("kitten_solve", [i64, i64], [i64]), 552),
-   (("kissat_sweep_refine_signatures", [i64, i32, i32], []), 40)]
+  Oracle.Sweep.sigs_kissat_sweep_simulate.zip [56, 552, 40]
 
 @[expose] def hint_kissat_sweep_refine_partition_stack : x64Isa.Hints :=
   let h := _decH #[
@@ -206,13 +202,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "k+///d/z/vlyt/b//l//////ylm+7000D667089A00"]
   { h with crossData := CrossOracleS53.cd_x64_kissat_sweep_backbone_units }
 @[expose] def ext_kissat_sweep_backbone_units : List (SigEntry × Nat) :=
-  [(("kitten_flip_literal", [i64, i32], [.bool]), 136),
-   (("kissat_sweep_randomize_phases", [i64, i32], []), 56),
-   (("kitten_solve", [i64, i64], [i64]), 552),
-   (("kitten_save_core_to_top", [i64, i32], [i32]), 56),
-   (("kissat_sweep_apply_core", [i64, i32, i32], [.bool]), 360),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264),
-   (("kissat_sweep_refine_partition_stack", [i64, i32, i32], [i32]), 72)]
+  Oracle.Sweep.sigs_kissat_sweep_backbone_units.zip [136, 56, 552, 56, 360, 264, 72]
 
 @[expose] def hint_kissat_sweep_substitute_arena : x64Isa.Hints :=
   let h := _decH #[
@@ -234,10 +224,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/+F0006667089A00"]
   { h with crossData := CrossOracleS53.cd_x64_kissat_sweep_substitute_arena }
 @[expose] def ext_kissat_sweep_substitute_arena : List (SigEntry × Nat) :=
-  [(("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264)]
+  Oracle.Sweep.sigs_kissat_sweep_substitute_arena.zip [0, 0, 328, 264]
 
 @[expose] def hint_kissat_sweep_substitute_literal : x64Isa.Hints :=
   let h := _decH #[
@@ -265,9 +252,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "tll//tulZ/xtXtV000B667089A00"]
   { h with crossData := CrossOracleS53.cd_x64_kissat_sweep_substitute_literal }
 @[expose] def ext_kissat_sweep_substitute_literal : List (SigEntry × Nat) :=
-  [(("kissat_sweep_substitute_arena", [i64, i32, i32, i32], [i64]), 440),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 264)]
+  Oracle.Sweep.sigs_kissat_sweep_substitute_literal.zip [440, 328, 264]
 
 @[expose] def hint_kissat_sweep_equivalence_classes : x64Isa.Hints :=
   let h := _decH #[
@@ -300,14 +285,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "zzvxz/z//Zxlp/o+pt//xx/t+++zxtl///////ylm+7000K667089A00"]
   { h with crossData := CrossOracleS54.cd_x64_kissat_sweep_equivalence_classes }
 @[expose] def ext_kissat_sweep_equivalence_classes : List (SigEntry × Nat) :=
-  [(("kitten_flip_literal", [i64, i32], [.bool]), 136),
-   (("kissat_sweep_randomize_phases", [i64, i32], []), 56),
-   (("kitten_solve", [i64, i64], [i64]), 552),
-   (("kitten_save_core_to_top", [i64, i32], [i32]), 56),
-   (("kissat_sweep_apply_core", [i64, i32, i32], [.bool]), 360),
-   (("kissat_new_binary_clause_raw", [i64, i32, i32], [i64]), 376),
-   (("kissat_sweep_substitute_literal", [i64, i32, i32], [.bool]), 584),
-   (("kissat_sweep_refine_partition_stack", [i64, i32, i32], [i32]), 72)]
+  Oracle.Sweep.sigs_kissat_sweep_equivalence_classes.zip [136, 56, 552, 56, 360, 376, 584, 72]
 
 @[expose] def hint_kissat_sweep_variable : x64Isa.Hints :=
   let h := _decH #[
@@ -325,13 +303,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "t///lm+7000726700"]
   { h with crossData := CrossOracleS54.cd_x64_kissat_sweep_variable }
 @[expose] def ext_kissat_sweep_variable : List (SigEntry × Nat) :=
-  [(("kissat_sweep_add_cone", [i64, i32], [i64]), 520),
-   (("kissat_sweep_simulate", [i64, i32, i64], [i32]), 584),
-   (("kissat_sweep_backbone_units", [i64, i32, i32, i64], [i64]), 712),
-   (("kissat_sweep_equivalence_classes", [i64, i32, i32, i64], [i64]), 808),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 312),
-   (("kitten_save_core_to_top", [i64, i32], [i32]), 56),
-   (("kissat_sweep_apply_core", [i64, i32, i32], [.bool]), 360)]
+  Oracle.Sweep.sigs_kissat_sweep_variable.zip [520, 584, 712, 808, 312, 56, 360]
 
 @[expose] def hint_kissat_sweep_schedule_inner : x64Isa.Hints := _decH #[
   "I380F041240151208081H011H010066305H00500000002000000265FI5M88FRHK206H00155FI5M88FK2051",
@@ -432,17 +404,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "zal+qlxt//k++/tz/x//+l/X///+btlz/tylj//ylj/wtulZ///V000D667089A00"]
   { h with crossData := CrossOracleS55.cd_x64_kissat_sweep_variables }
 @[expose] def ext_kissat_sweep_variables : List (SigEntry × Nat) :=
-  [(("kissat_dense_propagate_literal", [i64, i32], [.bool]), 312),
-   (("kissat_sweep_schedule_inner", [i64, i32], []), 0),
-   (("kissat_sweep_collect_candidates", [i64], [i32]), 152),
-   (("kissat_sweep_variable", [i64, i32, i64], [i64]), 888)]
+  Oracle.Sweep.sigs_kissat_sweep_variables.zip [312, 0, 152, 888]
 
 @[expose] def hint_kissat_sweep : x64Isa.Hints := _decH #[
   "T42030402050202020405030510000015190104061XN62040332031021026001200100000000034B685F15",
   "3010534B5F6803000054B5F68R9P5125010274B5F68R9P5U6X0XN127010102064173iWcWYrnWXeWWW10YWb",
   "WWWYeWWWW00XXWYmWWXaYqWWK0YWWWmWWWWWY00d+zy/ul//ytwtm+700001600"]
-@[expose] def ext_kissat_sweep : List (SigEntry × Nat) :=
-  [(("kissat_sweep_variables", [i64, i64, i64], [i64]), 1048)]
+@[expose] def ext_kissat_sweep : List (SigEntry × Nat) := Oracle.Sweep.sigs_kissat_sweep.zip [1048]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_sweep_apply_core,
     hint_kissat_sweep_add_imported_clause, hint_kissat_sweep_add_cone,
@@ -456,16 +424,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_sweep_variables, hint_kissat_sweep]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 264),
-   (("kitten_add_clause", [i64, i64, i32], [.bool]), 120),
-   (("kitten_init", [i64, i32], []), 136),
-   (("kissat_forward_mark_removed_clause", [i64, i32], []), 0),
-   (("kitten_solve", [i64, i64], [i64]), 552),
-   (("kitten_flip_literal", [i64, i32], [.bool]), 136),
-   (("kitten_save_core_to_top", [i64, i32], [i32]), 56),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
-   (("kissat_new_binary_clause_raw", [i64, i32, i32], [i64]), 376),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 312)]
+  Oracle.Sweep.sigs.zip [264, 120, 136, 0, 552, 136, 56, 0, 328, 376, 312]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep

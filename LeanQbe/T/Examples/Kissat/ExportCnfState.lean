@@ -8,8 +8,9 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmt
+import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Wf
+meta import LeanQbe.T.Frontend.C0.ProjectElab
 
 /-!
 # Verified C0 Simplified-CNF State Exporter (`ExportCnfState`)
@@ -268,19 +269,19 @@ end
 public section
 
 theorem kissat_export_arena_next_wf : Func.Wf kissat_export_arena_next_body := by
-  t_wf_tac
+  c0_wf_reify
 
 theorem kissat_export_trail_units_wf : Func.Wf kissat_export_trail_units_body := by
-  t_wf_tac
+  c0_wf_reify
 
 theorem kissat_export_bin_clauses_wf : Func.Wf kissat_export_bin_clauses_body := by
-  t_wf_tac
+  c0_wf_reify
 
 theorem kissat_export_arena_clauses_wf : Func.Wf kissat_export_arena_clauses_body := by
-  t_wf_tac
+  c0_wf_reify
 
 theorem kissat_export_cnf_bytes_wf : Func.Wf kissat_export_cnf_bytes_body := by
-  t_wf_tac
+  c0_wf_reify
 
 /-- All five functions in `exportCnfState_fns` satisfy `Fn.Wf`. -/
 theorem exportCnfState_fns_wf : ∀ f ∈ exportCnfState_fns, f.Wf := by

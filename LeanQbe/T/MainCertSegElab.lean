@@ -375,7 +375,7 @@ proves per-function `rfl` step theorems (no cascading reduction), emits `segId.s
 and optionally verifies `segId.exports_sub : ∀ e ∈ exportsExpr, e ∈ segId.fns`. -/
 scoped syntax "inline_seg! " ident term:arg ("(" ident " := " term ")")* : command
 
-scoped elab_rules : command
+elab_rules : command
   | `(inline_seg! $segId $srcFnsT $[($optKeys := $optVals)]*) => do
     let ns ← getCurrNamespace
     let segNm := ns ++ segId.getId
@@ -1263,7 +1263,7 @@ via fallback) with oracle `hints` or `(hints := live)`, emitting `segCertId : Se
 scoped syntax "seg_cert! " ident
     term:arg term:arg term:arg term:arg term:arg ("(" ident " := " term ")")* : command
 
-scoped elab_rules : command
+elab_rules : command
   | `(seg_cert! $certId $targT $layoutT $ltT $clT $fnsT $[($optKeys := $optVals)]*) =>
     elabSegCertImpl "seg_cert!" false certId targT layoutT ltT clT fnsT optKeys optVals
 
@@ -1276,7 +1276,7 @@ scoped elab_rules : command
 scoped syntax "linked_seg_cert! " ident
     term:arg term:arg term:arg term:arg term:arg ("(" ident " := " term ")")* : command
 
-scoped elab_rules : command
+elab_rules : command
   | `(linked_seg_cert! $certId $targT $layoutT $ltT $clT $modT $[($optKeys := $optVals)]*) =>
     elabSegCertImpl "linked_seg_cert!" true certId targT layoutT ltT clT modT optKeys optVals
 
@@ -1333,7 +1333,7 @@ private def emitStagedSegChunksPriv (segNm auxNs : Name) (b : CertBaseEnv)
 scoped syntax "fn_cert! " ident
     term:arg term:arg term:arg term:arg term:arg ("(" ident " := " term ")")* : command
 
-scoped elab_rules : command
+elab_rules : command
   | `(fn_cert! $certId $targT $layoutT $ltT $clT $flatFnT $[($optKeys := $optVals)]*) => do
     let ns ← getCurrNamespace
     let certNm := ns ++ certId.getId
@@ -1412,7 +1412,7 @@ trampolines into `certId : LinkedCertTables ...` + `certId.exportedExt` + `certI
 scoped syntax "linked_seg_cert_tables! " ident
     term:arg term:arg term:arg term:arg term:arg ("(" ident " := " term ")")* : command
 
-scoped elab_rules : command
+elab_rules : command
   | `(linked_seg_cert_tables! $certId $targT $layoutT $ltT $clT $modT $[($optKeys := $optVals)]*) =>
     elabSegCertImpl "linked_seg_cert_tables!" true certId targT layoutT ltT clT modT optKeys optVals
       (isTables := true)
