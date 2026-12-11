@@ -71,7 +71,10 @@ private def findJoinHyp (jId : FVarId) : TacticM (Option Lean.Expr) := withMainC
         (match prem.getArg! 1 with
          | .lam _ _ body _ =>
            body.isAppOfArity ``And 2 &&
-           ((body.getArg! 0).getAppFn.isConstOf ``Std.ExtHashMap.sep)
+           let sepApp := body.getArg! 0
+           sepApp.getAppFn.isConstOf ``Std.ExtHashMap.sep && sepApp.getAppNumArgs ≥ 3 &&
+             (sepApp.getArg! (sepApp.getAppNumArgs - 3)).isAppOf ``Eq &&
+             (sepApp.getArg! (sepApp.getAppNumArgs - 2)).isAppOf ``LeanQbe.T.region
          | _ => false)
       return concl.getAppFn.isFVarOf jId &&
         (prem.isAppOf ``LeanQbe.T.wp || isStackDone)

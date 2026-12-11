@@ -622,9 +622,9 @@ public abbrev phase1Ast
                   Expr.load i32 ptr2 fun sz =>
                   qTr64 (.var p.2.2.1) fun cr32 =>
                   @Expr.call Val Cont [i32] "kissat_arena_next" [i64, i32] [i32]
-                    (.var hp, cr32, ()) fun p_next =>
+                    (.var hp, cr32, ()) (fun p_next =>
                   phase1PostAst Jp.1 arPtr valPtr trPtr scrPtr
-                    p.2.2.1 gCap64 remCap p.1 p.2.1 hdrWord sz p_next.1)
+                    p.2.2.1 gCap64 remCap p.1 p.2.1 hdrWord sz p_next.1) .auto)
                  (Expr.jump Jp_exit.1 ()))
               (Expr.jump Jp_exit.1 ()))
         Blocks.nil)

@@ -83,7 +83,7 @@ private theorem wp_call_qm_mcmp {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : ∀ cmp : BitVec 32,
       (cmp = 0#32 → symListAt srcPool (qm.getD idxA 0#32).toNat =
         symListAt srcPool (qm.getD idxB 0#32).toNat) → wp Γ Q X (k (cmp, ())) m) :
-    wp Γ Q X (@Expr.call Val Cont rs "ar_mcmp" [i64, i64] [i32] (a1, a2, ()) k) m :=
+    wp Γ Q X (@Expr.call Val Cont rs "ar_mcmp" [i64, i64] [i32] (a1, a2, ()) k .auto) m :=
   FC.Head.head_wp_call rfl (hMcmp _ _ _ _
     ⟨poolBase, srcPool, (qm.getD idxA 0#32).toNat, (qm.getD idxB 0#32).toNat, Rmc,
       ha1.trans (qm_pool_ptr_eq poolPtr poolBase qm hA_qm hpool),

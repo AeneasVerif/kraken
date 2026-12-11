@@ -114,7 +114,7 @@ private theorem viv_top_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, Arg.imm 0#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 0#64, ()) k .auto) m := by
   refine viv_tier_bt0_call hBt hdb hcb hlen hw hnd hlm hmrk hdm hne0 hm k ?_
   intro h' vs' m' hcfg hdb' hcb' hlen' hw' hnd' hlm' hmrk' hdm' hcl' hprob' hfl' hal' hfr' htl'
     hmcl' hext' hoom' hdw' har' _ hgu' hun' hm'
@@ -226,7 +226,7 @@ private theorem viv_top_delay_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_delaying" [i64, i64] [.bool]
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hDelay (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun r ext' m' hm6' hrel' hm' => ?_⟩)
@@ -246,7 +246,7 @@ private theorem viv_top_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
-      (Arg.var hp, Arg.imm wmId, ()) k) m := by
+      (Arg.var hp, Arg.imm wmId, ()) k .auto) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
   rw [Proofs.Tiers.hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
@@ -277,7 +277,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
-      (Arg.var hp, Arg.imm tier_mode, Arg.var budget, Arg.var tick_lim, ()) k) m := by
+      (Arg.var hp, Arg.imm tier_mode, Arg.var budget, Arg.var tick_lim, ()) k .auto) m := by
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hTier (hp, tier_mode, budget, tick_lim, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
@@ -323,7 +323,7 @@ private theorem viv_top_bump_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hBump (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
@@ -342,7 +342,7 @@ private theorem viv_top_reduce_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
-      (Arg.var hp, Arg.imm 3#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hReduce (hp, 3#64, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
@@ -361,7 +361,7 @@ private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_sync_tier_limits" [i64] []
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hSync (hp, ()) m _ X
     ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm, fun m' hm' => ?_⟩)
   obtain ⟨hm6', hrel'⟩ := viv_top_m6Rel_ensure (sw := h.switched) hinv.m6 hinv.m6_rel
@@ -479,7 +479,7 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_flush_trail" [i64] [i64]
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   have hsub : flushTrailArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw⟩ := hinv.core
   have hpsb : PropSearchHdrBounds h :=
@@ -545,7 +545,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         (fun _ => Blocks.cons (fun p =>
           @Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
             (Arg.var hp, Arg.imm tier_mode, Arg.imm 4294967295#64, Arg.var p.fst, ())
-            fun p_r => Expr.jump J (Arg.var p_r.fst, Arg.var p.fst, ())) Blocks.nil)
+            (fun p_r => Expr.jump J (Arg.var p_r.fst, Arg.var p.fst, ())) .auto) Blocks.nil)
         (fun Js =>
           tLet (OpCode.not i64) (Arg.imm 0#64, ()) fun p_not =>
           tLet (OpCode.sub i64) (Arg.var p_not.fst, Arg.var bud, ()) fun p_max =>
@@ -599,7 +599,7 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
                  @Expr.group Val Cont rs [[]]
                    (fun _ => Blocks.cons (fun _ =>
                      @Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
-                       (Arg.var hp, Arg.imm 3#64, ()) fun _ => Expr.jump Js_a.fst ())
+                       (Arg.var hp, Arg.imm 3#64, ()) (fun _ => Expr.jump Js_a.fst ()) .auto)
                      Blocks.nil)
                    (fun Js_b =>
                      tLet (OpCode.cmp CmpOp.eq i64) (Arg.var h10.res_sz, Arg.imm 0#64, ())
@@ -610,8 +610,8 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
                          fun p_lt =>
                        Expr.jnz (Arg.var p_lt.fst) (Expr.jump Js_b.fst ())
                          (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
-                           (Arg.var hp, Arg.imm 3#64, ()) fun _ =>
-                           Expr.jump Js_a.fst ())))))
+                           (Arg.var hp, Arg.imm 3#64, ()) (fun _ =>
+                           Expr.jump Js_a.fst ()) .auto)))))
             (Expr.jump Js.fst ()))) m10 := by
   let InvD : List (BitVec 64) → Mem 64 → Prop := fun extd md =>
     VivTopInv F0 hp h0 vs0 ext0 extd h10 vs10 ∧
@@ -709,12 +709,12 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             Blocks.nil)
                           (fun Js2 =>
                             @Expr.call Val Cont [i64] "kissat_flush_trail" [i64] [i64]
-                              (Arg.var hp, ()) fun p10 =>
+                              (Arg.var hp, ()) (fun p10 =>
                             tLet (OpCode.cmp CmpOp.eq i64) (Arg.var p10.fst, Arg.imm 20#64, ())
                               fun p11 =>
                             Expr.jnz (Arg.var p11.fst)
                               (Expr.jump Js2.fst (Arg.imm 20#64, ()))
-                              (Expr.jump Js2.fst (Arg.var r4, ()))))
+                              (Expr.jump Js2.fst (Arg.var r4, ()))) .auto))
                         (Expr.jump Js.fst (Arg.var r4, ())))
                      (Expr.jump Js.fst (Arg.var r4, ())))
                   (Expr.jump Js.fst (Arg.var r4, ())))

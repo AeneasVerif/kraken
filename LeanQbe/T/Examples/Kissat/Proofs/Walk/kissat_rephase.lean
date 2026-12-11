@@ -293,11 +293,11 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                          args := (Arg.var hp, Arg.imm 672, ()) } fun p_18 =>
                      Expr.load i64 (Arg.var p_18.fst) fun ld =>
                      @Expr.call Val Cont _ "kissat_nlogpown" [i64, i64] [i64]
-                       (Arg.var ld, Arg.imm 3, PUnit.unit) fun p_19 =>
+                       (Arg.var ld, Arg.imm 3, PUnit.unit) (fun p_19 =>
                      @Expr.call Val Cont _ "f64u_mul" [i64, i64] [i64]
-                       (Arg.imm 4652007308841189376, Arg.var p_19.fst, PUnit.unit) fun p_20 =>
+                       (Arg.imm 4652007308841189376, Arg.var p_19.fst, PUnit.unit) (fun p_20 =>
                      @Expr.call Val Cont _ "f64u_to_u64" [i64] [i64]
-                       (Arg.var p_20.fst, PUnit.unit) fun p_21 =>
+                       (Arg.var p_20.fst, PUnit.unit) (fun p_21 =>
                      Expr.let_
                        { sig := [i64, i64], code := OpCode.add i64,
                          args := (Arg.var hp, Arg.imm 336, ()) } fun p_22 =>
@@ -308,7 +308,8 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                      Expr.let_
                        { sig := [i64, i64], code := OpCode.add i64,
                          args := (Arg.var hp, Arg.imm 664, ()) } fun p =>
-                     Expr.store (t := i64) (Arg.var p_23.fst) (Arg.var p.fst) (Expr.ret ()))))
+                     Expr.store (t := i64) (Arg.var p_23.fst) (Arg.var p.fst) (Expr.ret ()))
+                       .auto) .auto) .auto)))
              Blocks.nil)
          (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) m3 := by
   have hm_arr := walk_rephase_enter_arr hm3

@@ -354,10 +354,10 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
                                         fun j12 =>
                                         @Expr.call _ _ [i64] "kissat_flush_delayed_slow"
                                           [i64, i64, i64] [.bool]
-                                          (Arg.var ctx.hp, Arg.var j, Arg.var di, ()) fun ok =>
+                                          (Arg.var ctx.hp, Arg.var j, Arg.var di, ()) (fun ok =>
                                           Expr.jnz (Arg.var ok.1)
                                             (Expr.jump j12.1 (Arg.var confl, ()))
-                                            (Expr.jump j12.1 (Arg.imm 2, ())))))
+                                            (Expr.jump j12.1 (Arg.imm 2, ()))) .auto)))
                             Blocks.nil)
                         fun j11 =>
                         cLet (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))

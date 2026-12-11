@@ -303,7 +303,7 @@ public theorem gate_nw_step {Γ : LeanQbe.T.Env}
   | @Expr.load _ _ _ (.bits 64) _ k => k 0#64
   | @Expr.load _ _ _ (.bits 32) _ k => k 0#32
   | .store _ _ k => k
-  | @Expr.call _ _ _ _ _ [] _ k => k ()
+  | @Expr.call _ _ _ _ _ [] _ k _ => k ()
   | e => e
 
 @[expose, reducible] public def fastToGrp : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
@@ -359,7 +359,7 @@ public inductive GateStep
 @[expose, reducible] public def gateDenseExpr (cx : Val i64) (kraw nout nin nl : Val i32)
     (j0 : Val i32 := 0#32) : Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with
-  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 =>
+  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 _ =>
     match k1 (true, kraw, ()) with
     | .jnz _ (@Expr.let_ _ _ _ [.bits 32] (.mk (.and (.bits 32)) (ka, kb, ())) kkind) _ =>
       runFast [.jnzF, .jnzF, .jnzF, .grp32 nout, .grp32 nin,
@@ -400,7 +400,7 @@ public inductive GateStep
 @[expose] public def gateAfterKind (cx : Val i64) (kraw : Val i32) :
     Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with
-  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 =>
+  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 _ =>
     match k1 (true, kraw, ()) with
     | .jnz _ (@Expr.let_ _ _ _ [.bits 32] (.mk (.and (.bits 32)) (ka, kb, ())) kkind) _ =>
       match kkind (ka.val &&& kb.val, ()) with

@@ -59,7 +59,7 @@ private def searchEntryNewExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
   outerCmp64 CmpOp.ne (Arg.var prob) (Arg.imm 0#64) fun c3 =>
   Expr.jnz (Arg.var c3)
     (@Expr.call Val Cont [i64] "kissat_propagate_ignore_hot" [i64, i64] [i64]
-      (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) fun r => Expr.ret (Arg.var r.1, ())) (
+      (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) (fun r => Expr.ret (Arg.var r.1, ())) .auto) (
   outerLoopBodyNewExpr modeSearch (Arg.imm 0xFFFFFFFF#64)
     (postOvfFlushLoopConflNewExpr modeSearch.dynProb modeSearch.hasReplSelf false
       (Arg.imm 0xFFFFFFFF#64)) hp prop tend)))

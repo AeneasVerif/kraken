@@ -387,9 +387,9 @@ where
          cSt i32 (Arg.imm 4294967295) (Arg.var raddr.fst)
          (cLet (OpCode.trunc 64 32) (Arg.var v64, ()) fun v32 =>
           @Expr.call Val Cont [i64] "kissat_deactivate_variable" [i64, i32, i32] []
-            (Arg.var hp, Arg.var v32.fst, Arg.imm 0, ()) fun _ =>
+            (Arg.var hp, Arg.var v32.fst, Arg.imm 0, ()) (fun _ =>
           cLet (OpCode.add i64) (Arg.var unfl, Arg.imm 1, ()) fun unfl1 =>
-          Expr.jump Js.fst (Arg.var unfl1.fst, ())))
+          Expr.jump Js.fst (Arg.var unfl1.fst, ())) .auto))
         (if isBin then
           binRsnInner rsnPtr bigbig notLit32 cr32 v64 fun _ =>
             Expr.jump Js.fst (Arg.var unfl, ())

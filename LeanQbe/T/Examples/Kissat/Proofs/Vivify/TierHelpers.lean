@@ -645,7 +645,7 @@ public theorem viv_tier_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, Arg.imm 0#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 0#64, ()) k .auto) m := by
   have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
     (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
   have hne : ¬ h.cur_level.toNat ≤ (0#64 : BitVec 64).toNat := by
@@ -696,7 +696,7 @@ public theorem viv_tier_flush_dedup_call {Γ : Env} {rs : List Ty} {Q : Post rs}
       (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h2 vivFullArrs vs2 ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_flush_large_watches_dedup" [i64] []
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   have hsub := collectFlushLargeDedupArrs_sub_full
   have hwb : Watch.WatchHdrBounds h1 :=
     ⟨hdb1.max_vars_lt, hdb1.wcap_lt, hdb1.cur_vars_le, hdb1.wlen_le⟩
@@ -757,7 +757,7 @@ public theorem viv_tier_collect_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h2 vivFullArrs vs2 ⋆ R) m' →
       wp Γ Q X (k (bn, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_collect" [i64, i64] [i64]
-      (Arg.var hp, Arg.var tier_mode, ()) k) m := by
+      (Arg.var hp, Arg.var tier_mode, ()) k .auto) m := by
   have hsub : vivCollectArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw1, hbin1⟩ := hpre.core
   refine wp_call_of_spec _ _ (hCollect (hp, tier_mode, ()) m _ X
@@ -800,7 +800,7 @@ public theorem viv_tier_sortSift_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_sort_sift" [i64, i64, i64] []
-      (Arg.var hp, Arg.var bn, Arg.imm 10#64, ()) k) m := by
+      (Arg.var hp, Arg.var bn, Arg.imm 10#64, ()) k .auto) m := by
   have hsub : vivSortSiftArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw, hbin⟩ := hpre.core
   refine wp_call_of_spec _ _ (hSortSift (hp, bn, 10#64, ()) m _ X
@@ -844,7 +844,7 @@ public theorem viv_tier_sortSched_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_sort_schedule" [i64, i64] []
-      (Arg.var hp, Arg.var bn, ()) k) m := by
+      (Arg.var hp, Arg.var bn, ()) k .auto) m := by
   have hsub : vivSortScheduleArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw, hbin⟩ := hpre.core
   refine wp_call_of_spec _ _ (hSortSched (hp, bn, ()) m _ X
@@ -899,7 +899,7 @@ public theorem viv_tier_watch_large_call {Γ : Env} {rs : List Ty} {Q : Post rs}
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_watch_large_clauses" [i64] []
-      (Arg.var hp, ()) k) m := by
+      (Arg.var hp, ()) k .auto) m := by
   have hsub : vivWatchLargeArrs ⊆ vivFullArrs := by decide
   obtain ⟨F_cur, hw, hbin⟩ := hpre.core
   have hwlok : WatchLargeOk h vs.arena vs.values vs.level vs.watch_vec vs.watch_stk vs.wsort :=
@@ -986,7 +986,7 @@ public theorem viv_tier_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h vivFullArrs vs ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
-      (Arg.var hp, Arg.imm 5#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 5#64, ()) k .auto) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
   rw [hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
@@ -1016,7 +1016,7 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_clause" [i64, i32] [i64]
-      (Arg.var hp, Arg.var cref, ()) k) m := by
+      (Arg.var hp, Arg.var cref, ()) k .auto) m := by
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hClause (hp, cref, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw, hinv.fdec,
@@ -1080,7 +1080,7 @@ public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_propagate_ignore" [i64, i64] [i64]
-      (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) k) m := by
+      (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) k .auto) m := by
   let F_cur := hinv.core.choose
   have hw : CoreWitnessInv F0 F_cur h vs := hinv.core.choose_spec
   refine wp_call_of_spec _ _ (hProp (hp, 0xFFFFFFFF#64, ()) m _ X
