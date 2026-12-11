@@ -615,11 +615,15 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     | .U => .unimplemented "MRET requires M-mode"
     | .M =>
       let ms := s.csrs.mstatus
-      let mpie := (ms.ushiftRight 7) &&& 1#(cfg.bits)
-      let ms' := (ms &&& ~~~(0x1888#(cfg.bits))) ||| (mpie <<< 3) ||| 0x80#(cfg.bits)
-      let tgt := s.csrs.mepc &&& ~~~1#(cfg.bits)
-      let s' := { s with csrs := { s.csrs with mstatus := ms' } }
-      jmp (Int64.ofBitVec (tgt.zeroExtend 64)) s'
+      let mpp := (ms.ushiftRight 11) &&& 3#(cfg.bits)
+      if mpp != 3#(cfg.bits) then
+        .unimplemented "MRET to non-M privilege"
+      else
+        let mpie := (ms.ushiftRight 7) &&& 1#(cfg.bits)
+        let ms' := (ms &&& ~~~(0x1888#(cfg.bits))) ||| (mpie <<< 3) ||| 0x80#(cfg.bits)
+        let tgt := s.csrs.mepc &&& ~~~1#(cfg.bits)
+        let s' := { s with csrs := { s.csrs with mstatus := ms' } }
+        jmp (Int64.ofBitVec (tgt.zeroExtend 64)) s'
   | .WFI =>
     match cfg.priv with
     | .U => .unimplemented "WFI requires M-mode"
