@@ -11,7 +11,11 @@ There are two checkers:
 - **Unified `CheckCoreExt`** (default): a 401-function module shared with the CPC checker
   (`checkCoreExtMod_len` in
   [`AcCrpLia.lean`](../Cpc/CheckCore/Proofs/Sub/AcCrpLia.lean)). Its Sundance entry point is
-  bridged in [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean).
+  bridged in [`SundanceProcBridge.lean`](../Cpc/CheckCore/Proofs/SundanceProcBridge.lean). Audit
+  R69 (`e26611e0c`) cut `33.67 MB` (`-89.7%`) public `.olean` (`37.51 → 3.85 MB`) and `41.79 MB`
+  (`-40.1%`) total `.olean` across `Cpc.CheckCore.Proofs` (`congr_eq 210 → 0`, `split-bombs 22 → 0`,
+  cold elab `2.80×` faster / [`DagBridges.lean`](../Cpc/CheckCore/Proofs/DagBridges.lean) `5.21×`,
+  `0` `CheckCore/Src` edits).
 - **Legacy `sundanceCheckModule`** ([`Check/Full.lean`](Check/Full.lean)): 145 functions (checked
   by `NativeSundanceCheck/SBounds.lean`: 59 reused verified sub-checker functions plus 86 Sundance
   orchestrator functions; an older docstring in `CheckCert.lean` still cites 127), certified in
@@ -29,11 +33,11 @@ regression tests in `SundanceDriverTest`.
 
 ## Layout
 
-File and line counts are from `git ls-files` / `wc -l` at `226a01137`.
+File and line counts are from `git ls-files` / `wc -l` at `c2a2d7d0d`.
 
 | Dir | Files / lines | Contents |
 | --- | ---: | --- |
-| [`Src/`](Src/) | 26 / 40,267 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
+| [`Src/`](Src/) | 26 / 41,870 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
 | [`Check/`](Check/) | 7 / 4,290 | Legacy checker C0 sources (`Full`, `Validate`, `Rules`, `SubBvpLrat`, `SubCcLfk`, shared headers) |
 | [`Spec/`](Spec/) | 15 / 2,820 | Semantics extension over `Cpc.SmtLib2` (`SmtExt`), per-step soundness (`StepSound`), per-function FrameCalc contracts (`Spec/Check/*`) |
 | [`Proofs/`](Proofs/) | 53 / 62,615 | Legacy checker WP proofs (`Proofs/Check/*`), shared lemmas (`Proofs/Lib/*`), `CheckCert`, `DualArchCert` |
@@ -116,3 +120,7 @@ certificate, "chk" = checker time.
 | `PROB.ASSERTS` boundary lockdown | `c5c40f027` (merge `8eb42fb15`) | Enforced strict orig-vs-emitted `PROB` parity (`drv_prob_matches_orig` / `prob_matches_orig`), removed all solver `arena_add_assert` injection (closing Audit R64 P1-1 & R66 P1-2), fixed `NopCombine` use-after-realloc, and added 3-lane forged-`PROB` negative tests. 739-instance ASan+UBSan sweep: 225/225 UNSAT ok, 0 errors. |
 | SUN-FID-1e-simplex | `20e76caf5` (merge `96dbfb5bd`) | Lazy LRA model materialization (`lra_simplex_check` pure feasibility), sparsest-column simplex pivots (with Bland fallback after `n_rows` pivots), nearest-side-first B&B: +12 certified solves (265 → 277 on 365-instance slow `QF_LIA`/`QF_IDL`/`QF_UFIDL` cohort, 0 `cert_check_failed`, 0 contradictions; interleaved solve-only A/B on 121 mutual instances 1.17x total / 1.24x geomean; ASan+UBSan 10/10 clean). |
 | Audit R66 `FarkasEmit` bounds | `7d984322d` (merge `99806918a`) | Closed Audit R66 P1-1 (`farkas_try_emit_ord1` `merge_cols2` sizing + actual `cap_merge` passed to `intern_compact_vid`) and P2-1..3 (`cap_conf`/`cap_hyps`, `u64` `pool_len+add_lits` cap, `emit_bb_step_aux` `split_var`/null bounds) with 72-var ORD1 and C-API ASan+UBSan regressions (0 open P0/P1 across all 17 audits). |
+| SUN-FID-1f | `3702c175b` (merge `cc7a48183`) | Incremental two-pointer `lira_row_set_sorted` (`3.19 s → 0.04 s` on `RwMutex`), hash-indexed `lira_intern_slack`, binary max-heap `ws_pick_decision` + blocking-literal watch lists: `+17` certified solves (`212 → 229` on `365`-instance `QF_LIA`/`QF_IDL`/`QF_UFIDL` cohort, `sorted_list 2/8 → 8/8`, `0` cert/model failures, `0` contradictions), `1.84x` total / `1.79x` geomean solve-only speedup (`6.28x` `RwMutex`, `4.07x` `vlsat3`), ASan+UBSan+LSan `16/16` clean. |
+| SUN-FID-1c (Audit R64 reconciled) | `32273841f` (merge `07b3a9225`) | Binary VSIDS max-heap + Luby restarts in `CdclT`, verified `STEP_SUB_ART` (`0x0088`) / `STEP_SUB_CC` (`0x0082`) / `PUSH`/`POP` certification for Bool constants & binary `distinct`, fail-closed `UNKNOWN` on uncertifiable `>= 3`-arg `distinct` / term-ITE / arity`> 2` congruence while preserving validated `UFMD` SAT models and `100%` `PROB.ASSERTS` immutability (`0` `CheckCore/Src` edits). |
+| Audit R72 OOM cleanup | `9e61e8ba5` (merge `35fbdcb30`) | Per-array `grow_arr` OOM check/writeback in `LiraTableau.lira_intern_slack` and exact per-buffer/`w_init_cap` cleanup in `LiraSmt2.ws_cdcl_aux_sync`/`ws_cdcl_aux_free` (ASan/UBSan fault-injection harness `OOM_ALL_TESTS_PASSED`). |
+| Audit R73 hardening | `5f1f75df8` (merge `79364bd3b`) | Fixed `AR_INLINE2` gate arity sizing in `CdclTBase.cdclt_cpcp_encode_gate` (`2,707`-node `QF_UF` solved in `8 MiB` workspace) and hardened all `10` remaining batched `grow_arr` OOM sites across `LiraTableau` (`8`) and `LiraBb` (`2`) (`135`-point ASan/UBSan OOM sweep, `0` leaks). |
