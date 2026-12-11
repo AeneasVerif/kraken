@@ -184,26 +184,108 @@ private abbrev AuditCSimpMap := Std.HashMap Name (Array Lean.Compiler.CSimp.Entr
 
 private def collectAllCSimp (env : Environment) : AuditCSimpMap := Id.run do
   let active := (Lean.Compiler.CSimp.ext.getState env).map
+  let csExt := Lean.Compiler.CSimp.ext.ext.getState env
   let mut out : AuditCSimpMap := {}
+  let addE (m : AuditCSimpMap) (e : Lean.Compiler.CSimp.Entry) : AuditCSimpMap :=
+    let arr := m[e.fromDeclName]?.getD #[]
+    if !arr.any (·.thmName == e.thmName) then m.insert e.fromDeclName (arr.push e) else m
   for i in [:env.header.moduleNames.size] do
     for ent in Lean.Compiler.CSimp.ext.ext.getModuleEntries env i do
-      let e := match ent with | .global x | .scoped _ x => x
-      let arr := out[e.fromDeclName]?.getD #[]
-      if !arr.any (·.thmName == e.thmName) then out := out.insert e.fromDeclName (arr.push e)
+      out := addE out (match ent with | .global x | .scoped _ x => x)
+  for ent in csExt.newEntries do
+    out := addE out (match ent with | .global x | .scoped _ x => x)
+  for fr in csExt.stateStack do
+    for (_, e) in fr.state.map.map₂.toList do
+      out := addE out e
   for (_, e) in active.toList do
-    let arr := out[e.fromDeclName]?.getD #[]
-    if !arr.any (·.thmName == e.thmName) then out := out.insert e.fromDeclName (arr.push e)
+    out := addE out e
   return out
+
+private def isTrustedStdlibMod (initMods : Std.HashSet Name) (env : Environment) (c : Name) :
+    Bool :=
+  (getModuleName? env c).any fun m =>
+    initMods.contains m || m.getRoot == `Std || m.getRoot == `Lean
+
+private def hasNonIndCycle (decls : Std.HashMap Name ConstantInfo) : Option Name := Id.run do
+  let mut col : Std.HashMap Name UInt8 := {}
+  for (root, _) in decls do
+    if col[root]?.isSome then continue
+    let mut stk : Array (Name × Bool) := #[(root, false)]
+    while !stk.isEmpty do
+      let (n, done) := stk.back!; stk := stk.pop
+      if done then col := col.insert n 2
+      else match col[n]? with
+        | some 2 => pure ()
+        | some _ => return some n
+        | none =>
+          col := col.insert n 1; stk := stk.push (n, true)
+          if let some ci := decls[n]? then
+            let pushD d s := if !decls.contains d || col[d]? == some 2 then s else s.push (d, false)
+            stk := ci.type.foldConsts stk pushD
+            if let some v := ci.value? (allowOpaque := true) then stk := v.foldConsts stk pushD
+  return none
+
+private def checkDeclKernel (env : Environment) (c : Name) (ci : ConstantInfo) : Option String :=
+  let isPart := match ci with | .defnInfo v => v.safety == .partial | _ => false
+  if ci.isUnsafe || isPart || ci.isAxiom || isOpaqueDecl env c ci then
+    none
+  else if ci.levelParams.eraseDups.length != ci.levelParams.length then
+    some s!"duplicate level params in {c}"
+  else if ci.type.hasFVar || ci.type.hasMVar || ci.type.hasLevelMVar ||
+      hasUnboundLevelParam ci.levelParams ci.type then
+    some s!"non-closed type in {c}"
+  else match Kernel.check env {} ci.type with
+  | .error _ => some s!"kernel type-check failed on type of {c}"
+  | .ok tyS =>
+    match Kernel.whnf env {} tyS with
+    | .ok (.sort l) =>
+      if (ci matches .thmInfo _) && l.normalize != .zero then
+        some s!"theorem {c} type is not Prop"
+      else match ci.value? (allowOpaque := true) with
+        | none => none
+        | some val =>
+          if val.hasFVar || val.hasMVar || val.hasLevelMVar ||
+              hasUnboundLevelParam ci.levelParams val then
+            some s!"non-closed value in {c}"
+          else match Kernel.check env {} val with
+          | .error _ => some s!"kernel type-check failed on value of {c}"
+          | .ok valTy => match Kernel.isDefEq env {} valTy ci.type with
+            | .ok true => none
+            | _ => some s!"kernel value type mismatch for {c}"
+    | _ => some s!"type of {c} is not a Sort"
+
+private def collectIRCalls (body : IR.FnBody) : Array Name := Id.run do
+  let mut stk : Array IR.FnBody := #[body]; let mut out : Array Name := #[]
+  while !stk.isEmpty do
+    let b := stk.back!; stk := stk.pop
+    match b with
+    | .vdecl _ _ (.fap f _) n | .vdecl _ _ (.pap f _) n =>
+      if !out.contains f then out := out.push f
+      stk := stk.push n
+    | .jdecl _ _ v n => stk := (stk.push n).push v
+    | .vdecl _ _ _ n | .set _ _ _ n | .setTag _ _ n | .uset _ _ _ n
+    | .sset _ _ _ _ _ n | .inc _ _ _ _ n | .dec _ _ _ _ n | .del _ n => stk := stk.push n
+    | .case _ _ _ alts => for a in alts do stk := stk.push a.body
+    | _ => pure ()
+  return out
+
+private def irOwnerOf (env : Environment) : Name → Name
+  | n@(.str p _) | n@(.num p _) => if (env.find? n).isSome then n else irOwnerOf env p
+  | n => n
 
 /-- Iterative O(V + E) purity & compiler-override audit across reachable constants:
     checks `isUnsafe`, `isMarkedMeta`, `partial`/opaque, `@[extern]`, `@[implemented_by]`,
-    `@[csimp]` (including `thmName` axioms and `toDeclName`), unbound `Level.param`, and
+    `@[csimp]` (including `thmName` axioms and `toDeclName`), baked IR overrides, kernel
+    re-verification of non-stdlib decls (including cycle detection), unbound `Level.param`, and
     unexposed non-`Init` module stubs (signaling `needsPriv = true` when loaded at `.exported`). -/
 private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv : Bool) (root : Name)
     (visited : Std.HashSet Name) (errors : Array String) :
     Std.HashSet Name × Array String × Bool := Id.run do
   let mut vis := visited
+  let mut allowedImp : Std.HashSet Name := {}
+  let mut nonStdDecls : Std.HashMap Name ConstantInfo := {}
+  let mut irRoots : Array Name := #[]
   let mut errs := errors
   let mut needsPriv := false
   let mut stack : Array Name := #[root]
@@ -216,7 +298,16 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
     | none =>
       if Lean.isMarkedMeta env c then
         errs := errs.push s!"meta decl {c} (from {root})"
+      if !isPriv then
+        needsPriv := true
+      else
+        errs := errs.push s!"unknown / missing decl {c} (from {root})"
     | some ci =>
+      if (env.getModuleIdxFor? c).isNone || !isTrustedStdlibMod initMods env c then
+        if !(ci matches .inductInfo _ | .ctorInfo _ | .recInfo _) then
+          nonStdDecls := nonStdDecls.insert c ci
+      if (ci matches .defnInfo _ | .opaqueInfo _) && !isInitModule initMods env c then
+        irRoots := irRoots.push c
       if Lean.isMarkedMeta env c && !isTrustedMeta env (c == root) c ci then
         errs := errs.push s!"meta decl {c} (from {root})"
       if ci.isUnsafe then
@@ -257,11 +348,12 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
         let impOk := isTrustedInitImplementedBy initMods env c impName ci ||
           isGenuineCtorIdxImpl env c impName ci ||
           isAllowedNonCtorImpl initMods env isPriv c impName ci
-        if !impOk then
-          if !isPriv && (c matches .str _ "ctorIdx") && impName == Name.str c "_impl" then
-            needsPriv := true
-          else
-            errs := errs.push s!"@[implemented_by {impName}] on {c} (from {root})"
+        if impOk then
+          allowedImp := allowedImp.insert impName
+        else if !isPriv && (c matches .str _ "ctorIdx") && impName == Name.str c "_impl" then
+          needsPriv := true
+        else
+          errs := errs.push s!"@[implemented_by {impName}] on {c} (from {root})"
       if Lean.isExtern env c then
         if !isTrustedInitDef initMods env c ci then
           errs := errs.push s!"@[extern] decl {c} (from {root})"
@@ -286,6 +378,8 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
       | some val =>
         for d in val.getUsedConstants do
           if !(skipPanic && isPanicLeaf d) && !vis.contains d then stack := stack.push d
+        if let .defnInfo dv := ci then
+          for d in dv.all do if !vis.contains d then stack := stack.push d
       | none =>
         match ci with
         | .inductInfo v =>
@@ -296,6 +390,42 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name)
         | .recInfo v =>
           for d in v.all do if !vis.contains d then stack := stack.push d
         | _ => pure ()
+  if let some cyc := hasNonIndCycle nonStdDecls then
+    errs := errs.push s!"cyclic declaration {cyc} (from {root})"
+  else
+    for (c, ci) in nonStdDecls do
+      if let some kerr := checkDeclKernel env c ci then
+        errs := errs.push s!"{kerr} (from {root})"
+  let mut irVis : Std.HashSet Name := {}
+  for origC in irRoots do
+    let isOkIRCallee (cal : Name) : Bool :=
+      isInitModule initMods env cal || allowedImp.contains cal || vis.contains cal ||
+        match cal with
+        | .str b "_impl" | .str b "_override" =>
+          Lean.Compiler.getImplementedBy? env b == some cal && vis.contains b &&
+            (env.find? b).any (fun bci =>
+              isGenuineCtorIdxImpl env b cal bci ||
+              isAllowedNonCtorImpl initMods env isPriv b cal bci)
+        | _ => false
+    let mut irStk : Array Name := #[origC]
+    while !irStk.isEmpty do
+      let f := irStk.back!; irStk := irStk.pop
+      if irVis.contains f then continue
+      irVis := irVis.insert f
+      match IR.findEnvDecl env f with
+      | some (.fdecl _ _ _ body _) =>
+        for cal in collectIRCalls body do
+          if (env.find? cal).isSome then
+            if !isOkIRCallee cal then
+              errs := errs.push
+                s!"@[csimp] baked IR call {origC} -> {cal} outside kernel closure (from {root})"
+          else if !irVis.contains cal && !isInitModule initMods env (irOwnerOf env cal) then
+            irStk := irStk.push cal
+      | some (.extern _ _ _ _) =>
+        if f != origC && !isOkIRCallee (irOwnerOf env f) then
+          errs := errs.push
+            s!"@[csimp] baked IR extern {origC} -> {f} outside kernel closure (from {root})"
+      | none => pure ()
   return (vis, errs, needsPriv)
 
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
