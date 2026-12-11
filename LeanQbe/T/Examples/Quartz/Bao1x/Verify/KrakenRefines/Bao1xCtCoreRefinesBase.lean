@@ -741,7 +741,7 @@ private theorem opInterp_accessStart_eq_of_leakEvents_eq [Kraken.Labels]
     (h₁ : accessStartCt? (op.interp .rv32im p d₁ next jmp) = some a₁.toNat)
     (h₂ : accessStartCt? (op.interp .rv32im p d₂ next jmp) = some a₂.toNat) :
     a₁ = a₂ := by
-  cases op <;> simp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
+  cases op <;> dsimp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
     MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits] at hLeak h₁ h₂
   all_goals first
     | (rw [hNext] at h₁; cases h₁)
@@ -766,7 +766,7 @@ private theorem opInterp_branchEff_eq_of_leakEvents_eq [Kraken.Labels]
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) =
     op.interp .rv32im p d₂ (fun _ => .divide_error)
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) := by
-  cases op <;> simp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
+  cases op <;> dsimp only [Operation.interp, Operation.leakEvents, Operation.ctClass,
     Operation.isTaken, MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits] at hLeak hNotMem ⊢
   all_goals first
     | rfl
@@ -912,7 +912,7 @@ private theorem accessStartCt?_dmem_indep [Kraken.Labels]
     split
     · rfl
     · rw [accessStartCt?_req_write, accessStartCt?_req_write]
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits]
   all_goals first | rfl | exact hLd _ _ _ _ | exact hSt _ _ _ _ _
 
@@ -945,7 +945,7 @@ private theorem not_memOp_of_no_accessStart [Kraken.Labels]
   cases op <;> simp only [Operation.ctClass]
   all_goals first
     | trivial
-    | (simp only [Operation.interp, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]
+    | (dsimp only [Operation.interp, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]
          at hSafe hNoAcc
        first
        | exact False.elim hSafe
