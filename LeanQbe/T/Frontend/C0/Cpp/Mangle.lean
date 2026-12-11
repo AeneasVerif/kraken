@@ -1290,7 +1290,7 @@ where
           promotedCallMethods := promotedCallMethods ++ [{
             name := "__op_call", retTy := od.retTy, params := od.params, body := od.body
             access := od.access, isConst := od.isConst, isStatic := false
-            isInline := od.isInline
+            isInline := od.isInline, inlineAttr := od.inlineAttr
           }]
         else
           keptOps := keptOps ++ [od]
@@ -1395,7 +1395,7 @@ where
           pure { p with ty := pty }
         let fd' : FnDecl := {
           name := "__op_call", qualClass := some [clsCanon], isStatic := false
-          isInline := od.isInline, isConstMethod := od.isConst
+          isInline := od.isInline, inlineAttr := od.inlineAttr, isConstMethod := od.isConst
           retTy, params, body := od.body
         }
         modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
@@ -1443,9 +1443,24 @@ where
       let elemTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU td.elemTy)
       let canon := manglePath (curNs ++ [td.name])
       checkUniqueOrigin false canon (curNs ++ [td.name])
-      let tblLen := match td.strInit with
-        | some s => s.length + 1
+      let initLen := match td.strInit with
+        | some s => s.utf8ByteSize
         | none => td.init.length
+      let tblLen ← match td.lenExpr with
+        | some le =>
+          let n ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} le)
+          if n ≤ 0 then
+            throw s!"constant table '{td.name}' length must be positive, got {n}"
+          let expLen := n.toNat
+          if initLen > expLen then
+            match td.strInit with
+            | some _ =>
+              throw s!"initializer-string too long ({initLen} > {expLen}) for '{td.name}'"
+            | none =>
+              throw s!"excess elements ({initLen} > {expLen}) in constant table '{td.name}'"
+          pure expLen
+        | none =>
+          pure (match td.strInit with | some _ => initLen + 1 | none => initLen)
       let td' := { td with elemTy, name := canon }
       modify fun st => {
         st with
