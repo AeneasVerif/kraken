@@ -6,8 +6,8 @@ Builds and drives:
   - `sun_c0_x64`    : `sundanceSolverMod` compiled via `PrintC` -> `clang -O3 -fwrapv`
   - `sun_qbe_arm64` : `sundanceSolverMod` compiled to native `aarch64` via `LeanQbe` (`toAsmAligned`)
   - `sun_c0_arm64`  : `sundanceSolverMod` compiled via `PrintC` -> `aarch64-clang -O3`
-  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`398` fns, `<= std3`, or `--checker legacy` `sundanceCheckModule`) compiled via `LeanQbe`
-  - `sun_chk_c0`    : standalone `checkCoreExtMod` (`<= std3`, or `--checker legacy`) compiled via `clang -O3`
+  - `sun_chk_qbe`   : standalone `checkCoreExtMod` (`401` fns, `<= std3`) compiled via `LeanQbe`
+  - `sun_chk_c0`    : standalone `checkCoreExtMod` (`401` fns, `<= std3`) compiled via `clang -O3`
   - `sun_chk_fi`    : standalone verified `Verified6` (`FastInterp` `Pack64VM`, `<= std3`)
   - Optional external SMT solvers (`z3`, `cvc5`, `bitwuzla`) when installed
 
@@ -16,7 +16,7 @@ using in-process `CLOCK_MONOTONIC` nanosecond timers with `PROT_NONE` guard-page
 interleaved sub-millisecond sampling:
   1. `solve_only_ms`      (raw solver without proof emission or checking)
   2. `solve_emit_ms`      (solver with `CPCP` proof emission enabled, prior to checking)
-  3. `check_ms`           (`cpc_check_sundance_core_bytes` / legacy `sundance_check_bytes`
+  3. `check_ms`           (`cpc_check_sundance_core_bytes`
                            standalone verification across `sun_chk_qbe`, `sun_chk_c0`, `sun_chk_fi`)
   4. `total_certified_ms` (`solve_emit_ms + check_ms`)
 
@@ -120,10 +120,16 @@ def decode_cpcp_subcert_kinds(cert_bytes: bytes) -> tuple[int, list[str]]:
 NUM_SHARDS = 16
 
 
+def _normalize_checker(checker: str) -> str:
+    """Normalize checker backend selector (`legacy` routes onto unified `checkcore` post-CS-CONSOL-4c)."""
+    if checker in ("checkcore", "legacy"):
+        return "checkcore"
+    raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+
+
 def _build_prod_emitter_lean_source(arch: str = "x86_64", checker: str = "checkcore") -> str:
-    """Per-ISA Lean emitter for sharded `sundanceSolverMod` and unified `checkCoreExtMod` (or legacy `sundanceCheckModule`)."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    """Per-ISA Lean emitter for sharded `sundanceSolverMod` and unified `checkCoreExtMod`."""
+    _normalize_checker(checker)
     if arch == "aarch64":
         isa_imp = "import LeanQbe.T.Arm64.Isa\nimport LeanQbe.T.Arm64.PrintAlign"
         compile_one = """private def fastMegaCfg : OptConfig :=
@@ -186,7 +192,7 @@ private def compileOneAsm (f : Fn) : Except String String :=
         "sundance_solve_and_check",
         "sundance_certify_scpr_bytes",
         "sundance_validate_model_bytes",
-        ("cpc_check_sundance_core_bytes" if checker == "checkcore" else "sundance_check_bytes"),
+        "cpc_check_sundance_core_bytes",
         "sundance_frontend_query_bytes",
         "kissat_solve_bytes",
         "sundance_prop_close_frontend",
@@ -204,17 +210,9 @@ private def compileOneAsm (f : Fn) : Except String String :=
         "sundance_lira_solve_cpcp",
     )
     pinned_lit = ", ".join(f'"{s}"' for s in pinned_roots)
-    chk_imp = (
-        "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
-        if checker == "checkcore"
-        else "import LeanQbe.T.Examples.Sundance.Check.Full"
-    )
-    chk_open = (
-        "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
-        if checker == "checkcore"
-        else "open LeanQbe.T.Examples.Sundance.Check"
-    )
-    chk_raw_fns = "checkCoreExtMod.fns" if checker == "checkcore" else "sundanceCheckModule.fns"
+    chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+    chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+    chk_raw_fns = "checkCoreExtMod.fns"
     return f"""import LeanQbe.T.Flat
 import LeanQbe.T.Inline
 import LeanQbe.T.MainFlat
@@ -237,9 +235,15 @@ private def numShards : Nat := {NUM_SHARDS}
 mutual
 private def mapTFlatSyms (m : Sym → Sym) {{rs : List Ty}} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (mapTFlatSyms m k)
+  | .roAddr sym k => .roAddr (m sym) (mapTFlatSyms m k)
   | .load t a k => .load t a (mapTFlatSyms m k)
   | .store v a k => .store v a (mapTFlatSyms m k)
-  | .call f bs args k => .call (m f) bs args (mapTFlatSyms m k)
+  | .call f bs args k hint => .call (m f) bs args (mapTFlatSyms m k) hint
+  | .callTable tbl bs idx args k =>
+    .callTable {{ tbl with name := m tbl.name, targets := tbl.targets.map m }} bs idx args
+      (mapTFlatSyms m k)
+  | .stackalloc sz al ts body k =>
+    .stackalloc sz al ts (mapTFlatSyms m body) (mapTFlatSyms m k)
   | .jnz c t e => .jnz c (mapTFlatSyms m t) (mapTFlatSyms m e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
@@ -334,11 +338,9 @@ def main (args : List String) : IO Unit := do
 
 
 def _build_chk_fi_lean_source(checker: str = "checkcore") -> str:
-    """Lean source for verified FastInterp checker (`checkCoreExtMod` or legacy `sundanceCheckModule`)."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
-    if checker == "checkcore":
-        preamble = """import LeanQbe.T.FastInterp.RB64
+    """Lean source for verified FastInterp checker (`checkCoreExtMod`)."""
+    _normalize_checker(checker)
+    preamble = """import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Logic.FrameCalc
@@ -402,24 +404,9 @@ private def checkCoreVerified6 {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
   Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
     cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc"""
-        compile_mod = "checkCoreExtMod"
-        verified_call = "checkCoreVerified6 hc"
-        pre_err = "CheckCoreFiPre"
-    else:
-        preamble = """import LeanQbe.T.FastInterp.RB64
-import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.Examples.Sundance.Check.Full
-import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
-
-set_option autoImplicit false
-
-open LeanQbe.T
-open LeanQbe.T.FastInterp
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Proofs"""
-        compile_mod = "sundanceCheckModule"
-        verified_call = "sundanceVerified6 hc"
-        pre_err = "SundanceFiPre"
+    compile_mod = "checkCoreExtMod"
+    verified_call = "checkCoreVerified6 hc"
+    pre_err = "CheckCoreFiPre"
 
     return f"""{preamble}
 
@@ -1058,6 +1045,7 @@ int main(int argc, char **argv) {
 
 
 def _bench_source_fingerprint(root: Path, checker: str = "checkcore") -> str:
+    checker = _normalize_checker(checker)
     h = hashlib.sha256()
     h.update(f"checker={checker}".encode("utf-8"))
     h.update(_build_prod_emitter_lean_source("x86_64", checker=checker).encode("utf-8"))
@@ -1069,8 +1057,6 @@ def _bench_source_fingerprint(root: Path, checker: str = "checkcore") -> str:
         "LeanQbe/T/Examples/Cpc/CheckCore/Src",
         "LeanQbe/T/Examples/GrindCheckers",
     ]
-    if checker == "legacy":
-        sub_dirs.append("LeanQbe/T/Examples/Sundance/Check")
     for sub in sub_dirs:
         d = root / sub
         if d.is_dir():
@@ -1130,8 +1116,7 @@ def prepare_benchmark_binaries(
     checker: str = "checkcore",
 ) -> dict[str, Path]:
     """Build requested Sundance solver & standalone proof-checker lanes in `build_cache`."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    checker = _normalize_checker(checker)
     fp = _bench_source_fingerprint(root, checker=checker)
     bdir = build_cache.resolve() / f"build_{checker}_{fp}"
     bin_dir = bdir / "bin"
@@ -1190,16 +1175,8 @@ def prepare_benchmark_binaries(
 
     s_cli_o = obj_dir / "solver_cli.o"
     c_cli_o = obj_dir / "chk_cli.o"
-    sol_chk_def = (
-        "-DSUNDANCE_CHECKER_CHECKCORE=1"
-        if checker == "checkcore"
-        else "-DSUNDANCE_CHECKER_CHECKCORE=0"
-    )
-    chk_entry_def = (
-        "-DSUNDANCE_CHECK_ENTRY=cpc_check_sundance_core_bytes"
-        if checker == "checkcore"
-        else "-DSUNDANCE_CHECK_ENTRY=sundance_check_bytes"
-    )
+    sol_chk_def = "-DSUNDANCE_CHECKER_CHECKCORE=1"
+    chk_entry_def = "-DSUNDANCE_CHECK_ENTRY=cpc_check_sundance_core_bytes"
     if any(l in lanes for l in ("sun_qbe_x64", "sun_c0_x64")) and (force_rebuild or not s_cli_o.is_file()):
         obj_tasks.append([cc, "-std=c99", "-O3", sol_chk_def, "-c", str(solver_cli_c), "-o", str(s_cli_o)])
     if any(l in lanes for l in ("sun_chk_qbe", "sun_chk_c0")) and (force_rebuild or not c_cli_o.is_file()):
@@ -1895,7 +1872,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--checker",
         choices=("checkcore", "legacy"),
         default="checkcore",
-        help="Proof checker backend (`checkcore`: unified 398-fn checkCoreExtMod; `legacy`: 145-fn sundanceCheckModule).",
+        help="Proof checker backend (`checkcore`: unified 401-fn checkCoreExtMod; `legacy`: alias for checkcore).",
     )
     return ap
 
@@ -1903,6 +1880,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = build_arg_parser()
     args = ap.parse_args(argv)
+    args.checker = _normalize_checker(args.checker)
     lanes = parse_lane_list(args.lanes)
     suite_path = args.suite or (THIS_DIR / "manifest_dev.json")
 
