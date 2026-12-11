@@ -1584,6 +1584,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
@@ -1604,6 +1605,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
