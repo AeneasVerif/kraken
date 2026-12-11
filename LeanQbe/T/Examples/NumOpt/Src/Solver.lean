@@ -28,6 +28,7 @@ open LeanQbe.T LeanQbe.T.Examples.NumOpt.Src
 
 numopt_c0_header_file! "iv64.h" "LeanQbe/T/Examples/NumOpt/Cpp/iv64.h"
 numopt_c0_header_file! "bwen_checker.h" "LeanQbe/T/Examples/NumOpt/Cpp/bwen_checker.h"
+numopt_c0_header_file! "bwen_solver_accel.h" "LeanQbe/T/Examples/NumOpt/Cpp/bwen_solver_accel.h"
 numopt_c0_file! bwenSolver "LeanQbe/T/Examples/NumOpt/Cpp/bwen_solver.h"
 
 @[expose] public def bwenSolverMod : Module := { fns }
