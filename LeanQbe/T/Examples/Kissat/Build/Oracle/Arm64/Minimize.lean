@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Minimize
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS18
@@ -117,7 +118,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "00000000134A6P9P032002000000229PL9020002000000229PXD9020001040150094XA656X1656wemfXWWW",
   "wemfXWo90aWWWWWWWaWWeW00YYmaWWWWYYmaXa00eWWeWWWWeWWeWWo00Z////xw/t////xw/tztV000020100"]
 @[expose] def ext_kissat_shrink_lower_literal : List (SigEntry × Nat) :=
-  [(("kissat_minimize_literal", [i64, i32, .bool, .bool], [.bool]), 80)]
+  Oracle.Minimize.sigs_kissat_shrink_lower_literal.zip [80]
 
 @[expose] def hint_kissat_shrink_block : armIsa.Hints :=
   let h := _decH #[
@@ -148,7 +149,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+///V000AB01234678MDN00"]
   { h with crossData := CrossOracleS19.cd_arm_kissat_shrink_block }
 @[expose] def ext_kissat_shrink_block : List (SigEntry × Nat) :=
-  [(("kissat_shrink_lower_literal", [i64, i32, i32], [.bool]), 112)]
+  Oracle.Minimize.sigs_kissat_shrink_block.zip [112]
 
 @[expose] def hint_kissat_shrink_and_minimize_impl : armIsa.Hints :=
   let h := _decH #[
@@ -173,9 +174,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "d///u/xV0000901234678M00"]
   { h with crossData := CrossOracleS19.cd_arm_kissat_shrink_and_minimize_impl }
 @[expose] def ext_kissat_shrink_and_minimize_impl : List (SigEntry × Nat) :=
-  [(("kissat_sort_deduced_clause", [i64], []), 48),
-   (("kissat_shrink_block", [i64, i64, i64, i32, i64], [.bool]), 288),
-   (("kissat_minimize_literal", [i64, i32, .bool, .bool], [.bool]), 80)]
+  Oracle.Minimize.sigs_kissat_shrink_and_minimize_impl.zip [48, 288, 80]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_minimize_mark,
     hint_kissat_sort_deduced_clause, hint_kissat_minimize_literal,

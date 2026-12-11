@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS30
@@ -75,7 +76,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "eWWWW00aWZWWWkWWWWaXpWWWWWWoXfnmeWWWWW00Zzp//ltx/y//l///zlqlqj/t////l////V0004B289A0BC",
   "DEFG00"]
 @[expose] def ext_kissat_backbone_propagate : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Backbone.ext_kissat_backbone_propagate
 
 @[expose] def hint_kissat_backbone_analyze : armIsa.Hints := _decH #[
   "X75613121C1B08350A0M360A0A310F112000250A200A1A00000625040F1F100F30002B000F060606500160",
@@ -103,8 +104,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "Zvczz/z/r///x/l+////zlql/s+///t/////yxZ/xz////V0007B289A0BCDEFG00"]
   { h with crossData := CrossOracleS30.cd_arm_kissat_backbone_round }
 @[expose] def ext_kissat_backbone_round : List (SigEntry × Nat) :=
-  [(("kissat_backbone_propagate", [i64, i64, .bool], [.bool]), 128),
-   (("kissat_backbone_analyze", [i64, i32, i32, i64], [i32]), 0)]
+  Oracle.Backbone.sigs_kissat_backbone_round.zip [128, 0]
 
 @[expose] def hint_kissat_binary_clauses_backbone : armIsa.Hints :=
   let h := _decH #[
@@ -118,13 +118,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+zp+cy//x/x/k+xlt/z//+///tZrl/N0000B289A0BCDEFG00"]
   { h with crossData := CrossOracleS30.cd_arm_kissat_binary_clauses_backbone }
 @[expose] def ext_kissat_binary_clauses_backbone : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_schedule_backbone_candidates", [i64], [i64]), 0),
-   (("kissat_backbone_round", [i64, i64, .bool], [i64]), 288),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_keep_backbone_candidates", [i64, i64], []), 0),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+  Oracle.Backbone.sigs_kissat_binary_clauses_backbone.zip [192, 928, 0, 288, 224, 0, 944]
 
 @[expose] def hint_kissat_count_watches : armIsa.Hints := _decH #[
   "Q3C3101011C1C0C0A0X2150C0F2614060106074014000606010701300110010000000032NCM52612020085",
@@ -136,11 +130,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_backbone_propagate, hint_kissat_backbone_analyze, hint_kissat_backbone_round,
     hint_kissat_binary_clauses_backbone, hint_kissat_count_watches]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_flush_trail", [i64], [i64]), 944)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Backbone.sigs.zip [0, 192, 928, 224, 944]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Backbone

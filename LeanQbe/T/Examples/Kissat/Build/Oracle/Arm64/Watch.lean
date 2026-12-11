@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS00
@@ -82,7 +83,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "ccWWW00///dy//kl///+hckfx+///x//+ki/x/y/+l/yx/xxslz/+l/d/+v+u+/xkldzr///l/N000420100"]
   { h with crossData := CrossOracleS00.cd_arm_kissat_defrag_vectors_impl }
 @[expose] def ext_kissat_defrag_vectors_impl : List (SigEntry × Nat) :=
-  [(("kissat_vector_radix_sort", [i64, i64, i64, i64, i64, i64], []), 48)]
+  Oracle.Watch.sigs_kissat_defrag_vectors_impl.zip [48]
 
 @[expose] def hint_kissat_push_watch_slow : armIsa.Hints :=
   let h := _decH #[
@@ -106,7 +107,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/txztu//+/c///xv/lds////t/xz/zz+gV000090123EFBD900"]
   { h with crossData := CrossOracleS00.cd_arm_kissat_push_watch_slow }
 @[expose] def ext_kissat_push_watch_slow : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Watch.sigs_kissat_push_watch_slow.zip [112]
 
 @[expose] def hint_kissat_push_watch_impl : armIsa.Hints := _decH #[
   "XN5A13030P0J0J07131L0J160104061101040630141K0101101M0M010J0L02140O13070K0P2K0O0O0K2K0O",
@@ -117,11 +118,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWeWWa00YXYXWWeaYeaWWmfWWWXWaaeWoG0XmemWWcWWuXYWWYaenWWmYWWWW80///xyxz//ltxlp/+/a///z/",
   "ttl+gV0000000"]
 @[expose] def ext_kissat_push_watch_impl : List (SigEntry × Nat) :=
-  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 192)]
+  Oracle.Watch.sigs_kissat_push_watch_impl.zip [192]
 
 @[expose] def hint_kissat_defrag_vectors : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_defrag_vectors : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Watch.sigs_kissat_defrag_vectors.zip [112]
 
 @[expose] def hint_kissat_push_watch : armIsa.Hints := _decH #[
   "XN5A13030P0J0J07131L0J160104061101040630141K0101101M0M010J0L02140O13070K0P2K0O0O0K2K0O",
@@ -131,7 +132,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "66646762626B6C6466656964616ZWuWWeiWXmZWWaYWYnhWYWWYmW20aWWWWWWWeWXWmWWWWWWeWWa00YXYXWW",
   "eaYeaWWmfWWWXWaaeWoG0XmemWWcWWuXYWWYaenWWmYWWWW80d//xyxz//ltxlp/+/a///z/ttl+gV0000000"]
 @[expose] def ext_kissat_push_watch : List (SigEntry × Nat) :=
-  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 192)]
+  Oracle.Watch.sigs_kissat_push_watch.zip [192]
 
 @[expose] def hint_kissat_pop_watch : armIsa.Hints := _decH #[
   "X23A19090P10172303031011010B0O050A19050417050A0P030P2A790P053905041A0B400000004448QBM0",
@@ -224,7 +225,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "64676A6763656F6A64606260616aWWWZWXgrfWWWZWfmWWqib90XWaWXWYmWWWWenWaWWYWWWW00mYWWmXeWWW",
   "YaemYmXXaWWe00aeXWWWWXWYWXWemWWaiW00+/v/+lyd///xpk/w/zyt//lV0000000"]
 @[expose] def ext_kissat_factor_flush_large : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Watch.sigs_kissat_factor_flush_large.zip [112]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_vector_sift,
     hint_kissat_vector_radix_sort, hint_kissat_defrag_vectors_impl, hint_kissat_push_watch_slow,

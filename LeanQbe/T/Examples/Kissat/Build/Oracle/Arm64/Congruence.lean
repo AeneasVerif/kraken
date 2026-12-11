@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS34
@@ -75,7 +76,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "C225000000802023Y763013103240203142041522104221022210522105B686E686P6XagfeWWfvuWWiWuyW",
   "uXnP0aWWaWeWWe00XfeWWWfYWaYWaWea00uuaWiWuiWuXmO0d////yjl//uXx/tx/t/ltV0003000"]
 @[expose] def ext_kissat_congruence_merge : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256)]
+  Oracle.Congruence.sigs_kissat_congruence_merge.zip [256]
 
 @[expose] def hint_kissat_congruence_mark_trail : armIsa.Hints := _decH #[
   "R49161A1B1C083503030802086401240501440501030308020822085000000006A660CAGCEB8912621038A",
@@ -99,8 +100,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "tnzt//nzt/+lvlt/lt/yt/l/z+V000057586900"]
   { h with crossData := CrossOracleS34.cd_arm_kissat_congruence_unit_fold }
 @[expose] def ext_kissat_congruence_unit_fold : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144)]
+  Oracle.Congruence.sigs_kissat_congruence_unit_fold.zip [224, 144]
 
 @[expose] def hint_kissat_congruence_enqueue_var : armIsa.Hints := _decH #[
   "V3507140K05140K14130C160619090B0B0505062B171A12080A0C0A050A092220000000300000008F69616",
@@ -129,9 +129,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/xy/o/l+/l/vl+//lxwy/o/l+/l/vl+//lxw/lz/t+//r/t/lt/l+/l/V0008000"]
   { h with crossData := CrossOracleS34.cd_arm_kissat_congruence_equiv_fold }
 @[expose] def ext_kissat_congruence_equiv_fold : List (SigEntry × Nat) :=
-  [(("kissat_congruence_merge", [i64, i32, i32], [.bool]), 288),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_congruence_unit_fold", [i64, i32, i32], [i64]), 272)]
+  Oracle.Congruence.sigs_kissat_congruence_equiv_fold.zip [288, 224, 272]
 
 @[expose] def hint_kissat_congruence_eval_equiv : armIsa.Hints := _decH #[
   "XR6C1L4B012B09014B09014901290A01490A011C071C07010C0118061701120H0404120K1012031C0C1A0A",
@@ -141,7 +139,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0CD686E686XG69616E606063636XmWbYuXaqeYWWWWaaXmZZmZWcd50mWWmXWWXW00maWWWXWeeeYammeWmeWm",
   "XWm00yeWYjeWmWWWWXWWWXmZXWZWcY00l//+/t///z/Zljus+/l+/l+/z+/V0004000"]
 @[expose] def ext_kissat_congruence_eval_equiv : List (SigEntry × Nat) :=
-  [(("kissat_congruence_equiv_fold", [i64, i32, i32, i32], [i64]), 368)]
+  Oracle.Congruence.sigs_kissat_congruence_eval_equiv.zip [368]
 
 @[expose] def hint_kissat_congruence_emit_xor : armIsa.Hints := _decH #[
   "D5006000000060405132H0014020061626160616A6age000000eS0ZmghV0000000"]
@@ -205,7 +203,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW002B75869GHIKLJ00"]
   { h with crossData := CrossOracleS35.cd_arm_kissat_congruence_extract_xor_k }
 @[expose] def ext_kissat_congruence_extract_xor_k : List (SigEntry × Nat) :=
-  [(("kissat_congruence_has_clause_k", [i64, i32, i64, i64], [.bool]), 80)]
+  Oracle.Congruence.sigs_kissat_congruence_extract_xor_k.zip [80]
 
 @[expose] def hint_kissat_congruence_try_xor_ite : armIsa.Hints := _decH #[
   "XO6J0D0D0F040302070B0707121G080308031707170717071X11X01X3230K000X30X30X30X30004122H051",
@@ -214,7 +212,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "2002F1C36Y163626160616A62616B626agmYbeWnfWWWWWXaWeXWaYmW00YaYWmWWWWWWWWW00XWWWWWYmgXeW",
   "ba00dWWXuWXZmWWWWWWeXWaWWW20/m//WbluXfly/////w/hzjlntV0002B75869GHIKLJ00"]
 @[expose] def ext_kissat_congruence_try_xor_ite : List (SigEntry × Nat) :=
-  [(("kissat_congruence_has_clause_k", [i64, i32, i64, i64], [.bool]), 80)]
+  Oracle.Congruence.sigs_kissat_congruence_try_xor_ite.zip [80]
 
 @[expose] def hint_kissat_congruence_count_binaries : armIsa.Hints := _decH #[
   "XC29091A1B15010K0023720K08320801330303121606060H032C0822110203030208401100040303020813",
@@ -245,7 +243,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "nWWWWWWWvG0dt///z+xpyt/T0000375800"]
   { h with crossData := CrossOracleS35.cd_arm_kissat_congruence_sort_lex_pairs }
 @[expose] def ext_kissat_congruence_sort_lex_pairs : List (SigEntry × Nat) :=
-  [(("kissat_congruence_sift_lex_pairs", [i64, i64, i64], []), 0)]
+  Oracle.Congruence.sigs_kissat_congruence_sort_lex_pairs.zip [0]
 
 @[expose] def hint_kissat_congruence_extract_binaries : armIsa.Hints :=
   let h := _decH #[
@@ -283,10 +281,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "86900"]
   { h with crossData := CrossOracleS37.cd_arm_kissat_congruence_extract_binaries }
 @[expose] def ext_kissat_congruence_extract_binaries : List (SigEntry × Nat) :=
-  [(("kissat_congruence_count_binaries", [i64], []), 0),
-   (("kissat_sort_binary_watches", [i64], []), 0),
-   (("kissat_congruence_sort_lex_pairs", [i64, i64], []), 32),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256)]
+  Oracle.Congruence.sigs_kissat_congruence_extract_binaries.zip [0, 0, 32, 256]
 
 @[expose] def hint_kissat_congruence_find_units_equivs : armIsa.Hints :=
   let h := _decH #[
@@ -323,9 +318,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW003B75869GHIKLJ00"]
   { h with crossData := CrossOracleS38.cd_arm_kissat_congruence_find_units_equivs }
 @[expose] def ext_kissat_congruence_find_units_equivs : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_congruence_unit_fold", [i64, i32, i32], [i64]), 272),
-   (("kissat_congruence_eval_equiv", [i64, i32, i32, i32, i64], [i64]), 416)]
+  Oracle.Congruence.sigs_kissat_congruence_find_units_equivs.zip [224, 272, 416]
 
 @[expose] def hint_kissat_congruence_extract_and_clause : armIsa.Hints :=
   let h := _decH #[
@@ -429,10 +422,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "y/ul///vlzt/f+lyd///yt///T0008B75869GHIKLJ00"]
   { h with crossData := CrossOracleS41.cd_arm_kissat_congruence_extract_gates }
 @[expose] def ext_kissat_congruence_extract_gates : List (SigEntry × Nat) :=
-  [(("kissat_congruence_count_binaries", [i64], []), 0),
-   (("kissat_congruence_extract_and_clause", [i64, i32, i64, i64, i64], [i64]), 112),
-   (("kissat_congruence_try_xor_ite", [i64, i64, i32, i64, i64, i64], [i64]), 192),
-   (("kissat_congruence_extract_xor_k", [i64, i64, i64, i64, i64, i64], [i64]), 192)]
+  Oracle.Congruence.sigs_kissat_congruence_extract_gates.zip [0, 112, 192, 192]
 
 @[expose] def hint_kissat_congruence_match_and : armIsa.Hints :=
   let h := _decH #[
@@ -585,13 +575,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "B75869GHIKLJ00"]
   { h with crossData := CrossOracleS44.cd_arm_kissat_congruence_eval_gate }
 @[expose] def ext_kissat_congruence_eval_gate : List (SigEntry × Nat) :=
-  [(("kissat_congruence_ht_remove", [i64, i64, i64, i64, i64], []), 0),
-   (("kissat_congruence_eval_equiv", [i64, i32, i32, i32, i64], [i64]), 416),
-   (("kissat_congruence_unit_fold", [i64, i32, i32], [i64]), 272),
-   (("kissat_congruence_match_xor", [i64, i32, i32, .bool], [i32]), 0),
-   (("kissat_congruence_match_and", [i64, i32, i32, .bool], [.bool]), 0),
-   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144)]
+  Oracle.Congruence.sigs_kissat_congruence_eval_gate.zip [0, 416, 272, 0, 0, 256, 144]
 
 @[expose] def hint_kissat_congruence_worklist_extract : armIsa.Hints :=
   let h := _decH #[
@@ -619,7 +603,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "k+ltxj//k+/p/X////bykhy///l///k/pxlzt/xk///v/m////oz/p/t////T0009B75869GHIKLJ00"]
   { h with crossData := CrossOracleS44.cd_arm_kissat_congruence_worklist_extract }
 @[expose] def ext_kissat_congruence_worklist_extract : List (SigEntry × Nat) :=
-  [(("kissat_congruence_eval_gate", [i64, i64, i64, i64, i32, i64], [i64]), 608)]
+  Oracle.Congruence.sigs_kissat_congruence_worklist_extract.zip [608]
 
 @[expose] def hint_kissat_congruence_worklist_merge : armIsa.Hints :=
   let h := _decH #[
@@ -677,7 +661,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "KLJ00"]
   { h with crossData := CrossOracleS45.cd_arm_kissat_congruence_worklist_merge }
 @[expose] def ext_kissat_congruence_worklist_merge : List (SigEntry × Nat) :=
-  [(("kissat_congruence_eval_gate", [i64, i64, i64, i64, i32, i64], [i64]), 608)]
+  Oracle.Congruence.sigs_kissat_congruence_worklist_merge.zip [608]
 
 @[expose] def hint_kissat_congruence_sift_pairs : armIsa.Hints := _decH #[
   "XK390B0X6551A1C0416060404040L0H0M040O070M040O0H0M060L04080O1B0B0O0O0O0O0H0U0V0S070M0V0",
@@ -691,7 +675,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "W00aWWWXW00YWWWWm90umWW00Zx///+/D0000375800"]
   { h with crossData := CrossOracleS45.cd_arm_kissat_congruence_sort_pairs }
 @[expose] def ext_kissat_congruence_sort_pairs : List (SigEntry × Nat) :=
-  [(("kissat_congruence_sift_pairs", [i64, i64, i64], []), 0)]
+  Oracle.Congruence.sigs_kissat_congruence_sort_pairs.zip [0]
 
 @[expose] def hint_kissat_congruence_forward_subsume : armIsa.Hints :=
   let h := _decH #[
@@ -821,10 +805,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+hyt/xxzz/x/vxyz+zmfd/z++dyz+k/kuapx/l/d/vk/z+//b/td+Z///+h////+zhN000CB75869GHIKLJ00"]
   { h with crossData := CrossOracleS46.cd_arm_kissat_congruence_forward_subsume }
 @[expose] def ext_kissat_congruence_forward_subsume : List (SigEntry × Nat) :=
-  [(("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_congruence_sort_pairs", [i64, i64], []), 32),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144)]
+  Oracle.Congruence.sigs_kissat_congruence_forward_subsume.zip [224, 32, 208, 144]
 
 @[expose] def hint_kissat_congruence_u64_sift : armIsa.Hints := _decH #[
   "K380C060X6552B0H040C082B260H041726080C060X6300000000243603C622030244360G5D21440100346C",
@@ -941,10 +922,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "J00"]
   { h with crossData := CrossOracleS47.cd_arm_kissat_congruence_extract_ites }
 @[expose] def ext_kissat_congruence_extract_ites : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_congruence_copy_condbin", [i64, i32, i64, i64], [i64]), 48),
-   (("kissat_congruence_extract_condeq", [i64, i64, i64, i64], [i64]), 64),
-   (("kissat_congruence_merge_condeq", [i64, i32, i64, i64, i32, i32], [i32]), 48)]
+  Oracle.Congruence.sigs_kissat_congruence_extract_ites.zip [208, 48, 64, 48]
 
 @[expose] def hint_kissat_cong_save_clear_bins : armIsa.Hints :=
   let h := _decH #[
@@ -969,8 +947,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "4F8G5X06TKI06X00026ND4F8G5X06TMJ06X0001060G30H40718I636L67656A6B6D6cvaWWT0emeWWmWaWWYW",
   "WamWWXWY00aeaWWeWYWWXeXYgmWWmn00eaWWWWYeaWW00Ztlt//l/x//zlzxg//++zV0000775869GH00"]
 @[expose] def ext_kissat_cong_restore_bins : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224)]
+  Oracle.Congruence.sigs_kissat_cong_restore_bins.zip [208, 224]
 
 @[expose] def hint_kissat_congruence : armIsa.Hints :=
   let h := _decH #[
@@ -1028,19 +1005,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "t+xz/o//j/v/m////oy/+Z//+fb/++N0007B75869GHIKLJ00"]
   { h with crossData := CrossOracleS49.cd_arm_kissat_congruence }
 @[expose] def ext_kissat_congruence : List (SigEntry × Nat) :=
-  [(("kissat_congruence_extract_binaries", [i64, i64], [i64]), 304),
-   (("kissat_congruence_extract_gates", [i64, i64, i64, i64], [i64]), 352),
-   (("kissat_congruence_extract_ites", [i64, i32, i32, i64], [i32]), 416),
-   (("kissat_congruence_worklist_extract", [i64, i64, i64, i64], [i64]), 784),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144),
-   (("kissat_congruence_find_units_equivs", [i64, i64], [i64]), 544),
-   (("kissat_congruence_worklist_merge", [i64, i64, i64, i64], [i64]), 896),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_cong_save_clear_bins", [i64, i64, i64], [i64]), 32),
-   (("kissat_congruence_forward_subsume", [i64, i64], [i64]), 416),
-   (("kissat_cong_restore_bins", [i64, i64, i64], []), 288),
-   (("kissat_flush_binary_watches_impl", [i64], []), 192)]
+  Oracle.Congruence.sigs_kissat_congruence.zip
+    [304, 352, 416, 784, 208, 144, 544, 896, 112, 32, 416, 288, 192]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_congruence_find,
     hint_kissat_congruence_merge, hint_kissat_congruence_mark_trail,
@@ -1064,12 +1030,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_cong_restore_bins, hint_kissat_congruence]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256),
-   (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_dense_propagate_literal", [i64, i32], [.bool]), 144),
-   (("kissat_sort_binary_watches", [i64], []), 0),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_flush_binary_watches_impl", [i64], []), 192)]
+  Oracle.Congruence.sigs.zip [256, 224, 144, 0, 208, 112, 192]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Congruence
