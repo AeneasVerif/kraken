@@ -5,7 +5,6 @@ import Mathlib.Tactic.LinearCombination
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
 set_option exponentiation.threshold 512
-set_option linter.concreteInstances false
 
 open WeierstrassCurve
 
