@@ -764,21 +764,9 @@ theorem mwCheckFrame_wp (Γ : Env)
              BitVec.ule 16 (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat) &&
                (BitVec.ofNat 64 (rdU32At pkgBs opOff).toNat).ule 18) = true
            then 16 else 20) = BitVec.ofNat 64 (w2agOpBytes tag p0) := by
-      have hcases : (rdU32At pkgBs opOff).toNat = 0 ∨ (rdU32At pkgBs opOff).toNat = 1 ∨
-          (rdU32At pkgBs opOff).toNat = 2 ∨ (rdU32At pkgBs opOff).toNat = 3 ∨
-          (rdU32At pkgBs opOff).toNat = 4 ∨ (rdU32At pkgBs opOff).toNat = 5 ∨
-          (rdU32At pkgBs opOff).toNat = 6 ∨ (rdU32At pkgBs opOff).toNat = 7 ∨
-          (rdU32At pkgBs opOff).toNat = 8 ∨ (rdU32At pkgBs opOff).toNat = 9 ∨
-          (rdU32At pkgBs opOff).toNat = 10 ∨ (rdU32At pkgBs opOff).toNat = 11 ∨
-          (rdU32At pkgBs opOff).toNat = 12 ∨ (rdU32At pkgBs opOff).toNat = 13 ∨
-          (rdU32At pkgBs opOff).toNat = 14 ∨ (rdU32At pkgBs opOff).toNat = 15 ∨
-          (rdU32At pkgBs opOff).toNat = 16 ∨ (rdU32At pkgBs opOff).toNat = 17 ∨
-          (rdU32At pkgBs opOff).toNat = 18 ∨ (rdU32At pkgBs opOff).toNat = 19 ∨
-          (rdU32At pkgBs opOff).toNat = 20 := by omega
-      dsimp only [tag, p0]
-      rcases hcases with h | h | h | h | h | h | h | h | h | h | h |
-          h | h | h | h | h | h | h | h | h | h
-      · rw [h, w2agOpBytes_0, show (BitVec.ofNat 64 0 == 0) = true from rfl, ite_eq_left rfl]
+      by_cases h0 : tag = 0
+      · dsimp only [tag, p0] at h0 ⊢
+        rw [h0, w2agOpBytes_0, show (BitVec.ofNat 64 0 == 0) = true from rfl, ite_eq_left rfl]
         rw [bv64_ofNat_add_lit ((rdU32At pkgBs (opOff + 4)).toNat) 31 (by omega),
           bv64_ushr_5 ((rdU32At pkgBs (opOff + 4)).toNat + 31) (by omega),
           show (BitVec.ofNat 64 (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) <<< 2) =
@@ -786,8 +774,13 @@ theorem mwCheckFrame_wp (Γ : Env)
             simpa [Nat.mul_comm] using bv64_shl_nat
               (n := ((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) (s := 2) (by omega),
           bv64_lit_add_ofNat 12 (4 * (((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32)) (by omega)]
-      all_goals
-        rw [h]; rfl
+      · have hneq0 : (BitVec.ofNat 64 tag == 0) = false := by
+          cases h : (BitVec.ofNat 64 tag == 0)
+          · rfl
+          · exfalso; exact h0 ((bv64_ofNat_eq_iff (by omega) (by decide)).mp (beq_iff_eq.mp h))
+        dsimp only [tag] at hneq0 ⊢
+        rw [hneq0, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+        exact bv64_w2agOpBytes_nonzero (by omega) hTagLe20
     rw [hStepSel, bv64_ofNat_add hOpStepLt64, bv64_ofNat_add_lit s 1 (by omega),
       bv64_ule_lit (y := 1) (by omega) (by decide)]
     have hStepNext :
