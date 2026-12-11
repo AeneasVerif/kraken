@@ -1160,10 +1160,10 @@ static bool cdclt_cpcp_encode_gate(CdclTState * st, u32 sub) {
   u32 nd_a0 = st->dag->nodes[sub].a0; u32 nd_a1 = st->dag->nodes[sub].a1;
   u32 nd_oa = st->dag->nodes[sub].op_ar; u32 nd_sid = st->dag->nodes[sub].sort_id;
   u32 op = nd_oa & 0xFFFFu; u32 ar = nd_oa >> 16u;
-  u32 need_nd = (nd_a1 < 65536u) ? (nd_a1 * 4u + 32u) : 64u;
-  if (!cdclt_ensure_dag(st, need_nd, need_nd * 2u) || !cdclt_ensure_vars(st, nd_a1 + 8u)) {
-    return false;
-  }
+  u32 nc_est = (ar == AR_POOLED) ? nd_a1 : ((ar == AR_INLINE2) ? 2u : 1u);
+  u32 need_nd = (nc_est < 65536u) ? (nc_est * 4u + 32u) : 64u;
+  if (!cdclt_ensure_dag(st, need_nd, need_nd * 2u) ||
+      !cdclt_ensure_vars(st, (nc_est < 65536u) ? (nc_est + 8u) : 16u)) { return false; }
   DagView * d = st->dag;
   if (op == OP_NOT && ar == AR_INLINE1) {
     i32 p = cdclt_cpcp_pos_lit(st, nd_a0);

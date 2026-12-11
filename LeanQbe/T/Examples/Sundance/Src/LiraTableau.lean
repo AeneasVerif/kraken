@@ -248,8 +248,8 @@ static inline bool qd_is_exact_int(const QDelta *q) {
 static inline u64 grow_arr(C0Heap *h, u64 old_p, u32 old_cap, u32 new_cap, u64 esz) {
   u64 np = c0_calloc(h, static_cast<u64>(new_cap), esz);
   if (np == 0ULL) { return 0ULL; }
-  if (old_p != 0ULL && old_cap > 0u) {
-    c0_copy_bytes(np, old_p, static_cast<u64>(old_cap) * esz);
+  if (old_p != 0ULL) {
+    if (old_cap > 0u) { c0_copy_bytes(np, old_p, static_cast<u64>(old_cap) * esz); }
     c0_free(h, old_p);
   }
   return np;
@@ -310,21 +310,21 @@ namespace sundance::lira {
 
 bool lira_tab_ensure_merge(LiraTableau *tab, u32 need_len) {
   if (need_len <= tab->cap_merge) { return true; }
-  u32 nc = (tab->cap_merge < 32u) ? 32u : tab->cap_merge;
+  u32 oc = tab->cap_merge;
+  u32 nc = (oc < 32u) ? 32u : oc;
   while (nc < need_len) { nc = nc * 2u; }
-  u64 mc1 = grow_arr(tab->heap, reinterpret_cast<u64>(tab->merge_cols), tab->cap_merge, nc, 4ULL);
-  u64 mr1 = grow_arr(tab->heap, reinterpret_cast<u64>(tab->merge_rats),
-                     tab->cap_merge, nc, sizeof(BigRat));
-  u64 mc2 = grow_arr(tab->heap, reinterpret_cast<u64>(tab->merge_cols2), tab->cap_merge, nc, 4ULL);
-  u64 mr2 = grow_arr(tab->heap, reinterpret_cast<u64>(tab->merge_rats2),
-                     tab->cap_merge, nc, sizeof(BigRat));
-  if (mc1 == 0ULL || mr1 == 0ULL || mc2 == 0ULL || mr2 == 0ULL) {
-    tab->oom_flag = 1u;
-    return false;
-  }
+  C0Heap *h = tab->heap;
+  u64 mc1 = grow_arr(h, reinterpret_cast<u64>(tab->merge_cols), oc, nc, 4ULL);
+  if (mc1 == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->merge_cols = reinterpret_cast<u32 *>(mc1);
+  u64 mr1 = grow_arr(h, reinterpret_cast<u64>(tab->merge_rats), oc, nc, sizeof(BigRat));
+  if (mr1 == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->merge_rats = reinterpret_cast<BigRat *>(mr1);
+  u64 mc2 = grow_arr(h, reinterpret_cast<u64>(tab->merge_cols2), oc, nc, 4ULL);
+  if (mc2 == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->merge_cols2 = reinterpret_cast<u32 *>(mc2);
+  u64 mr2 = grow_arr(h, reinterpret_cast<u64>(tab->merge_rats2), oc, nc, sizeof(BigRat));
+  if (mr2 == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->merge_rats2 = reinterpret_cast<BigRat *>(mr2);
   tab->cap_merge = nc;
   return true;
@@ -338,53 +338,64 @@ bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars) {
   C0Heap *h = tab->heap;
 
   u64 p_int = grow_arr(h, reinterpret_cast<u64>(tab->var_is_int), oc, nc, 1ULL);
-  u64 p_bas = grow_arr(h, reinterpret_cast<u64>(tab->var_is_basic), oc, nc, 1ULL);
-  u64 p_elm = grow_arr(h, reinterpret_cast<u64>(tab->var_is_elim), oc, nc, 1ULL);
-  u64 p_shr = grow_arr(h, reinterpret_cast<u64>(tab->var_is_shared), oc, nc, 1ULL);
-  u64 p_org = grow_arr(h, reinterpret_cast<u64>(tab->var_is_orig), oc, nc, 1ULL);
-  u64 p_tid = grow_arr(h, reinterpret_cast<u64>(tab->var_dag_tid), oc, nc, 4ULL);
-  u64 p_row = grow_arr(h, reinterpret_cast<u64>(tab->var_row), oc, nc, 4ULL);
-  u64 p_val = grow_arr(h, reinterpret_cast<u64>(tab->val), oc, nc, sizeof(QDelta));
-  u64 p_mod = grow_arr(h, reinterpret_cast<u64>(tab->model_val), oc, nc, sizeof(BigRat));
-  u64 p_hlb = grow_arr(h, reinterpret_cast<u64>(tab->has_lb), oc, nc, 1ULL);
-  u64 p_hub = grow_arr(h, reinterpret_cast<u64>(tab->has_ub), oc, nc, 1ULL);
-  u64 p_lb  = grow_arr(h, reinterpret_cast<u64>(tab->lb), oc, nc, sizeof(QDelta));
-  u64 p_ub  = grow_arr(h, reinterpret_cast<u64>(tab->ub), oc, nc, sizeof(QDelta));
-  u64 p_lbh = grow_arr(h, reinterpret_cast<u64>(tab->lb_hyp), oc, nc, 4ULL);
-  u64 p_ubh = grow_arr(h, reinterpret_cast<u64>(tab->ub_hyp), oc, nc, 4ULL);
-  u64 p_lbm = grow_arr(h, reinterpret_cast<u64>(tab->lb_mult), oc, nc, sizeof(BigRat));
-  u64 p_ubm = grow_arr(h, reinterpret_cast<u64>(tab->ub_mult), oc, nc, sizeof(BigRat));
-  u64 p_cr  = grow_arr(h, reinterpret_cast<u64>(tab->col_rows), oc, nc, 8ULL);
-  u64 p_cl  = grow_arr(h, reinterpret_cast<u64>(tab->col_len), oc, nc, 4ULL);
-  u64 p_cc  = grow_arr(h, reinterpret_cast<u64>(tab->col_cap), oc, nc, 4ULL);
-
-  if (p_int == 0ULL || p_bas == 0ULL || p_elm == 0ULL || p_shr == 0ULL || p_org == 0ULL ||
-      p_tid == 0ULL || p_row == 0ULL || p_val == 0ULL || p_mod == 0ULL ||
-      p_hlb == 0ULL || p_hub == 0ULL || p_lb == 0ULL || p_ub == 0ULL ||
-      p_lbh == 0ULL || p_ubh == 0ULL || p_lbm == 0ULL || p_ubm == 0ULL ||
-      p_cr == 0ULL || p_cl == 0ULL || p_cc == 0ULL) {
-    tab->oom_flag = 1u;
-    return false;
-  }
+  if (p_int == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_is_int = reinterpret_cast<u8 *>(p_int);
+  u64 p_bas = grow_arr(h, reinterpret_cast<u64>(tab->var_is_basic), oc, nc, 1ULL);
+  if (p_bas == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_is_basic = reinterpret_cast<u8 *>(p_bas);
+  u64 p_elm = grow_arr(h, reinterpret_cast<u64>(tab->var_is_elim), oc, nc, 1ULL);
+  if (p_elm == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_is_elim = reinterpret_cast<u8 *>(p_elm);
+  u64 p_shr = grow_arr(h, reinterpret_cast<u64>(tab->var_is_shared), oc, nc, 1ULL);
+  if (p_shr == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_is_shared = reinterpret_cast<u8 *>(p_shr);
+  u64 p_org = grow_arr(h, reinterpret_cast<u64>(tab->var_is_orig), oc, nc, 1ULL);
+  if (p_org == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_is_orig = reinterpret_cast<u8 *>(p_org);
+  u64 p_tid = grow_arr(h, reinterpret_cast<u64>(tab->var_dag_tid), oc, nc, 4ULL);
+  if (p_tid == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_dag_tid = reinterpret_cast<u32 *>(p_tid);
+  u64 p_row = grow_arr(h, reinterpret_cast<u64>(tab->var_row), oc, nc, 4ULL);
+  if (p_row == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->var_row = reinterpret_cast<u32 *>(p_row);
+  u64 p_val = grow_arr(h, reinterpret_cast<u64>(tab->val), oc, nc, sizeof(QDelta));
+  if (p_val == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->val = reinterpret_cast<QDelta *>(p_val);
+  u64 p_mod = grow_arr(h, reinterpret_cast<u64>(tab->model_val), oc, nc, sizeof(BigRat));
+  if (p_mod == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->model_val = reinterpret_cast<BigRat *>(p_mod);
+  u64 p_hlb = grow_arr(h, reinterpret_cast<u64>(tab->has_lb), oc, nc, 1ULL);
+  if (p_hlb == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->has_lb = reinterpret_cast<u8 *>(p_hlb);
+  u64 p_hub = grow_arr(h, reinterpret_cast<u64>(tab->has_ub), oc, nc, 1ULL);
+  if (p_hub == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->has_ub = reinterpret_cast<u8 *>(p_hub);
+  u64 p_lb  = grow_arr(h, reinterpret_cast<u64>(tab->lb), oc, nc, sizeof(QDelta));
+  if (p_lb == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->lb = reinterpret_cast<QDelta *>(p_lb);
+  u64 p_ub  = grow_arr(h, reinterpret_cast<u64>(tab->ub), oc, nc, sizeof(QDelta));
+  if (p_ub == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->ub = reinterpret_cast<QDelta *>(p_ub);
+  u64 p_lbh = grow_arr(h, reinterpret_cast<u64>(tab->lb_hyp), oc, nc, 4ULL);
+  if (p_lbh == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->lb_hyp = reinterpret_cast<u32 *>(p_lbh);
+  u64 p_ubh = grow_arr(h, reinterpret_cast<u64>(tab->ub_hyp), oc, nc, 4ULL);
+  if (p_ubh == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->ub_hyp = reinterpret_cast<u32 *>(p_ubh);
+  u64 p_lbm = grow_arr(h, reinterpret_cast<u64>(tab->lb_mult), oc, nc, sizeof(BigRat));
+  if (p_lbm == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->lb_mult = reinterpret_cast<BigRat *>(p_lbm);
+  u64 p_ubm = grow_arr(h, reinterpret_cast<u64>(tab->ub_mult), oc, nc, sizeof(BigRat));
+  if (p_ubm == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->ub_mult = reinterpret_cast<BigRat *>(p_ubm);
+  u64 p_cr  = grow_arr(h, reinterpret_cast<u64>(tab->col_rows), oc, nc, 8ULL);
+  if (p_cr == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->col_rows = reinterpret_cast<u64 *>(p_cr);
+  u64 p_cl  = grow_arr(h, reinterpret_cast<u64>(tab->col_len), oc, nc, 4ULL);
+  if (p_cl == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->col_len = reinterpret_cast<u32 *>(p_cl);
+  u64 p_cc  = grow_arr(h, reinterpret_cast<u64>(tab->col_cap), oc, nc, 4ULL);
+  if (p_cc == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->col_cap = reinterpret_cast<u32 *>(p_cc);
   tab->cap_vars = nc;
   return lira_tab_ensure_merge(tab, nc + 8u);
@@ -398,23 +409,27 @@ bool lira_tab_ensure_rows(LiraTableau *tab, u32 need_rows) {
   C0Heap *h = tab->heap;
 
   u64 p_rb = grow_arr(h, reinterpret_cast<u64>(tab->row_basic), oc, nc, 4ULL);
-  u64 p_rl = grow_arr(h, reinterpret_cast<u64>(tab->row_len), oc, nc, 4ULL);
-  u64 p_rc = grow_arr(h, reinterpret_cast<u64>(tab->row_cap), oc, nc, 4ULL);
-  u64 p_cl = grow_arr(h, reinterpret_cast<u64>(tab->row_cols), oc, nc, 8ULL);
-  u64 p_cf = grow_arr(h, reinterpret_cast<u64>(tab->row_coeffs), oc, nc, 8ULL);
-  u64 p_sn = grow_arr(h, reinterpret_cast<u64>(tab->col_snap), tab->cap_col_snap, nc + 8u, 4ULL);
-  if (p_rb == 0ULL || p_rl == 0ULL || p_rc == 0ULL ||
-      p_cl == 0ULL || p_cf == 0ULL || p_sn == 0ULL) {
-    tab->oom_flag = 1u;
-    return false;
-  }
+  if (p_rb == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->row_basic = reinterpret_cast<u32 *>(p_rb);
+  u64 p_rl = grow_arr(h, reinterpret_cast<u64>(tab->row_len), oc, nc, 4ULL);
+  if (p_rl == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->row_len = reinterpret_cast<u32 *>(p_rl);
+  u64 p_rc = grow_arr(h, reinterpret_cast<u64>(tab->row_cap), oc, nc, 4ULL);
+  if (p_rc == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->row_cap = reinterpret_cast<u32 *>(p_rc);
+  u64 p_cl = grow_arr(h, reinterpret_cast<u64>(tab->row_cols), oc, nc, 8ULL);
+  if (p_cl == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->row_cols = reinterpret_cast<u64 *>(p_cl);
+  u64 p_cf = grow_arr(h, reinterpret_cast<u64>(tab->row_coeffs), oc, nc, 8ULL);
+  if (p_cf == 0ULL) { tab->oom_flag = 1u; return false; }
   tab->row_coeffs = reinterpret_cast<u64 *>(p_cf);
-  tab->col_snap = reinterpret_cast<u32 *>(p_sn);
-  tab->cap_col_snap = nc + 8u;
+  if (nc + 8u > tab->cap_col_snap) {
+    u64 p_sn = grow_arr(h, reinterpret_cast<u64>(tab->col_snap),
+                        tab->cap_col_snap, nc + 8u, 4ULL);
+    if (p_sn == 0ULL) { tab->oom_flag = 1u; return false; }
+    tab->col_snap = reinterpret_cast<u32 *>(p_sn);
+    tab->cap_col_snap = nc + 8u;
+  }
   tab->cap_rows = nc;
   return true;
 }
@@ -981,17 +996,18 @@ u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
   if (tab->n_hyps >= tab->cap_hyps) {
     u32 oc = tab->cap_hyps;
     u32 nc = oc * 2u;
-    u64 ph = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyps), oc, nc, sizeof(LiraHyp));
-    u64 po = grow_arr(tab->heap, reinterpret_cast<u64>(tab->prov_off), oc, nc, 4ULL);
-    u64 pl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->prov_len), oc, nc, 4ULL);
-    u64 pa = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_assert_idx), oc, nc, 4ULL);
-    if (ph == 0ULL || po == 0ULL || pl == 0ULL || pa == 0ULL) {
-      tab->oom_flag = 1u;
-      return LIRA_NONE;
-    }
+    C0Heap *h = tab->heap;
+    u64 ph = grow_arr(h, reinterpret_cast<u64>(tab->hyps), oc, nc, sizeof(LiraHyp));
+    if (ph == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->hyps = reinterpret_cast<LiraHyp *>(ph);
+    u64 po = grow_arr(h, reinterpret_cast<u64>(tab->prov_off), oc, nc, 4ULL);
+    if (po == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->prov_off = reinterpret_cast<u32 *>(po);
+    u64 pl = grow_arr(h, reinterpret_cast<u64>(tab->prov_len), oc, nc, 4ULL);
+    if (pl == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->prov_len = reinterpret_cast<u32 *>(pl);
+    u64 pa = grow_arr(h, reinterpret_cast<u64>(tab->hyp_assert_idx), oc, nc, 4ULL);
+    if (pa == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->hyp_assert_idx = reinterpret_cast<u32 *>(pa);
     tab->cap_hyps = nc;
   }
@@ -1038,10 +1054,12 @@ u32 lira_register_hyp(LiraTableau *tab, u32 kind, u64 const_bi,
     u32 oc = tab->cap_hyp_terms;
     u32 nc = oc * 2u;
     while (nc < tab->n_hyp_terms + clean_n) { nc = nc * 2u; }
-    u64 pv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_vars), oc, nc, 4ULL);
-    u64 pc = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_coeffs), oc, nc, 8ULL);
-    if (pv == 0ULL || pc == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    C0Heap *h = tab->heap;
+    u64 pv = grow_arr(h, reinterpret_cast<u64>(tab->hyp_vars), oc, nc, 4ULL);
+    if (pv == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->hyp_vars = reinterpret_cast<u32 *>(pv);
+    u64 pc = grow_arr(h, reinterpret_cast<u64>(tab->hyp_coeffs), oc, nc, 8ULL);
+    if (pc == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     tab->hyp_coeffs = reinterpret_cast<u64 *>(pc);
     tab->cap_hyp_terms = nc;
   }
@@ -1140,10 +1158,12 @@ bool lira_eq_elim_step(LiraTableau *tab, u32 eq_hyp_id) {
     u32 oc = tab->cap_elim_terms;
     u32 nc = oc * 2u;
     while (nc < tab->n_elim_terms + rhs_n) { nc = nc * 2u; }
-    u64 pv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->elim_vars), oc, nc, 4ULL);
-    u64 pr = grow_arr(tab->heap, reinterpret_cast<u64>(tab->elim_rats), oc, nc, sizeof(BigRat));
-    if (pv == 0ULL || pr == 0ULL) { tab->oom_flag = 1u; return false; }
+    C0Heap *h = tab->heap;
+    u64 pv = grow_arr(h, reinterpret_cast<u64>(tab->elim_vars), oc, nc, 4ULL);
+    if (pv == 0ULL) { tab->oom_flag = 1u; return false; }
     tab->elim_vars = reinterpret_cast<u32 *>(pv);
+    u64 pr = grow_arr(h, reinterpret_cast<u64>(tab->elim_rats), oc, nc, sizeof(BigRat));
+    if (pr == 0ULL) { tab->oom_flag = 1u; return false; }
     tab->elim_rats = reinterpret_cast<BigRat *>(pr);
     tab->cap_elim_terms = nc;
   }
@@ -1265,10 +1285,12 @@ bool lira_eq_elim_subst_hyp(LiraTableau *tab, u32 rule_idx, u32 target_hyp_id) {
     u32 oc = tab->cap_hyp_terms;
     u32 nc = oc * 2u;
     while (nc < tab->n_hyp_terms + out_k) { nc = nc * 2u; }
-    u64 pv = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_vars), oc, nc, 4ULL);
-    u64 pc = grow_arr(tab->heap, reinterpret_cast<u64>(tab->hyp_coeffs), oc, nc, 8ULL);
-    if (pv == 0ULL || pc == 0ULL) { tab->oom_flag = 1u; return false; }
+    C0Heap *h = tab->heap;
+    u64 pv = grow_arr(h, reinterpret_cast<u64>(tab->hyp_vars), oc, nc, 4ULL);
+    if (pv == 0ULL) { tab->oom_flag = 1u; return false; }
     tab->hyp_vars = reinterpret_cast<u32 *>(pv);
+    u64 pc = grow_arr(h, reinterpret_cast<u64>(tab->hyp_coeffs), oc, nc, 8ULL);
+    if (pc == 0ULL) { tab->oom_flag = 1u; return false; }
     tab->hyp_coeffs = reinterpret_cast<u64 *>(pc);
     tab->cap_hyp_terms = nc;
   }
@@ -1412,11 +1434,12 @@ bool lira_accum_orig_provenance(LiraTableau *tab, u32 hyp_id, BigRat *weight) {
       if (tab->n_conf >= tab->cap_conf) {
         u32 oc = tab->cap_conf;
         u32 nc = oc * 2u;
-        u64 ph = grow_arr(tab->heap, reinterpret_cast<u64>(tab->conf_hyps), oc, nc, 4ULL);
-        u64 pw = grow_arr(tab->heap, reinterpret_cast<u64>(tab->conf_weights),
-                          oc, nc, sizeof(BigRat));
-        if (ph == 0ULL || pw == 0ULL) { tab->oom_flag = 1u; return false; }
+        C0Heap *h = tab->heap;
+        u64 ph = grow_arr(h, reinterpret_cast<u64>(tab->conf_hyps), oc, nc, 4ULL);
+        if (ph == 0ULL) { tab->oom_flag = 1u; return false; }
         tab->conf_hyps = reinterpret_cast<u32 *>(ph);
+        u64 pw = grow_arr(h, reinterpret_cast<u64>(tab->conf_weights), oc, nc, sizeof(BigRat));
+        if (pw == 0ULL) { tab->oom_flag = 1u; return false; }
         tab->conf_weights = reinterpret_cast<BigRat *>(pw);
         tab->cap_conf = nc;
       }
