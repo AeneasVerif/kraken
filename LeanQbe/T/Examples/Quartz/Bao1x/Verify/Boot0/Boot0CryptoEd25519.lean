@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SqProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -38,7 +39,9 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
 - `Boot0Ed25519Tier1{Mem,Bytes,Points,}Proof`: Machine-code proofs of `memset`, `memcpy`,
   `FieldElement2625::to_bytes`, `ct_eq`, `CompletedPoint::{as_projective,as_extended}`,
   `pow2k`, and `25`-call `pow22501`.
-- `Boot0Ed25519Curve{Base,Ops,Proof}`: Machine-code proofs of `fe2625_reduce63`,
-  `EdwardsPoint::as_projective_niels`, `ProjectivePoint::double`, semantic `is_small_order`, and
-  `EdwardsPoint` add/sub `ProjectiveNielsPoint`.
+- `Boot0Ed25519Curve{Base,Ops,Proof,Closed}`: Machine-code proofs of `fe2625_reduce63`,
+  full return-to-`ra` `FieldElement2625::{neg,sub_assign}`, zero-assumption instantiations of
+  `CurveBaseContracts` & `SmallOrderContracts`, and all 5 zero-assumption Curve25519 group
+  operations (`as_projective_niels`, `ProjectivePoint::double`, semantic `is_small_order`, and
+  `EdwardsPoint` add/sub `ProjectiveNielsPoint`).
 -/
