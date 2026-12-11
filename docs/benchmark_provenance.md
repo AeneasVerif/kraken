@@ -29,8 +29,41 @@ Concise provenance for verified benchmark and elaboration-speedup milestones lan
     `aiger_cec_lean`, `sh3_stress_lean`), `LowerSound2c`/`LowerSound2d` diets preserved (`66K` /
     `84K`), `90/90 <= std3`, `0` `Claims` diff, `0/17` firewall, `preflight OK`.
 
-### Sundance Certified Solver Speedups & Sweeps (`SUN-FID-1d`, `SUN-FID-1e-simplex`)
+### Sundance Certified Solver Speedups & Sweeps (`strat10k` Ratchet, `SUN-FID-1c/1d/1e/1f`)
 
+- **Post-Landing `strat10k` DevRez Certified Sweep (`9cc1c2e37`, `2026-12-11`):**
+  - Full `10,000`-instance (`41` SMT-LIB2 logics, `@ 10.0 s`) 6-lane `--full-4stage --dual-check`
+    sweep (`60,000` tasks, `1,067.5 s`) on DevRez **AMD EPYC 9B45** (`Zen 5`,
+    `tjbp32.prod.google.com`, `clang 23.1.3 -O3`) post `SUN-FID-1d`, Audit R64 `PROB.ASSERTS`
+    lockdown, `SUN-FID-1e-simplex`, Audit R66 `FarkasEmit` bounds, `SUN-FID-1f` (`cc7a48183`),
+    `SUN-FID-1c` (`07b3a9225`), and `fix/r72-sundance-oom-cleanup` (`35fbdcb30`), plus a full
+    `10,000`-instance `--mode certified` (`sundance_solve_and_check`) + `--mode solve-only` parity
+    audit; full per-logic tables and next-target ranking in
+    [sundance_deviation_ledger.md](sundance_deviation_ledger.md).
+  - **Headline Results & Integrity:** **`sun_qbe_x64` solved `3,383 / 10,000`** (`1,704` SAT +
+    `1,679` certified UNSAT, **`+422`** vs `2,961` at `cfdae29e3`, **2.22×** `sundance_upstream`'s
+    `1,527`, beating upstream on `+2,275` instances; `sun_c0_x64`: `3,387 / 10,000`, `QBE/C0`
+    `W-GM(20ms) = 1.0128x`). **`0` cert failures, `0` standalone checker failures (`1,679/1,679`
+    accepted by both `sun_chk_qbe` and `sun_chk_c0`), `0` accepted FALSE-SAT (`53` raw-SAT models
+    caught and fail-closed by `check-model`), `0` cross-lane contradictions, `0` OOMs/errors**.
+  - **Upstream-Parity Ratchet & 4-Stage Overhead:** Remaining upstream-solved gap **`511 -> 419`**
+    (`1,108/1,527` common solved; strictly post-R64 `PROB.ASSERTS`-clean; `QF_UF` slashed
+    `106 -> 36`, `QF_BOOL` `26 -> 12`, `QF_IDL` `43 -> 29`, `UFLIA` `18 -> 8`, `UFDTLIA` `99 -> 64`,
+    while `177` UNSATs in `419` — and `426` globally — already solve in `solve-only` and now
+    honestly fail closed pending verified `CheckCoreExt` trichotomy/`ITE`/`DISTINCT`/`arity > 2`
+    rules). Certified overhead `(se+chk)/so`: **`1.3717x`** on `1,679` UNSAT (`sun_chk_qbe`, gm
+    `1.362x`; `1.3395x` on `sun_chk_c0`; **`1.2740x`** across all `3,383` solved; `1.2480x` UNSAT
+    excluding `2` `QF_UFBV` `bv_pouring.2` `subArt` and `1` `QF_BV` `soft_float` outliers).
+- **`SUN-FID-1c` (`07b3a9225` / PR `32273841f`, `2026-12-10`):**
+  - Reconciled `QF_UF` binary VSIDS max-heap + Luby restarts, verified `STEP_SUB_ART`/`STEP_SUB_CC`
+    / `PUSH` / `POP` certification for Bool constants & binary `distinct`, and fail-closed
+    `PROB.ASSERTS`-clean gating (`QF_UF` upstream-missed slashed `106 -> 36`, `SD-006` `7 -> 0`
+    closed).
+- **`SUN-FID-1f` (`cc7a48183` / PR `3702c175b`, `2026-12-10`):**
+  - Incremental two-pointer `lira_row_set_sorted` (`3.19s -> 0.04s` on `RwMutex`), hash-indexed
+    `lira_intern_slack`, and binary max-heap `ws_pick_decision` + blocking-literal watch lists
+    (`+17` certified solves `212 -> 229`, `1.84x` total / `1.79x` geomean, `6.28x` `RwMutex`,
+    `4.07x` `vlsat3`).
 - **`SUN-FID-1e-simplex` (`96dbfb5bd` / PR `20e76caf5`, `2026-12-10`):**
   - Lazy LRA model materialization (`lra_simplex_check` feasibility-only, materializing only on
     integral SAT in `LiraBb`), sparsest-column simplex pivots (first `n_rows` pivots, then Bland's
