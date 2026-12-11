@@ -8,13 +8,16 @@ The whole development is four `.lean` files, `1,161` lines (`800 + 21 + 272 + 68
 
 | File | What it contains |
 |---|---|
-| [WordLoop.lean](WordLoop.lean) | the language, its program logic, an interpreter, and the proof that they agree |
+| [WordLoop.lean](WordLoop.lean) | the zero-axiom pure language, its program logic, an interpreter, and the proof that they agree |
 | [WordLoopExec.lean](WordLoopExec.lean) | tactics that run a program inside a proof |
 | [WordLoopCollatz.lean](WordLoopCollatz.lean) | a worked example: a verified Collatz checker |
 | [WordLoopAxioms.lean](WordLoopAxioms.lean) | a build-time check that `WordLoop.lean` uses no axioms |
+| [WordLoopMemBase.lean](WordLoopMemBase.lean) | standalone 64-bit partial byte memory (`Mem 64`), little-endian byte serialization, separation logic, and `DomBelow` disjointness |
+| [WordLoopMem.lean](WordLoopMem.lean) | memory-extended WordLoop (`load`/`store`/`load8`/`store8`, `letmemUninit`, `letmemLiteral`), 3-ByteArray `CallSpec`, sound-interpreter determinism (`soundCallInterp_det`), and reference interpreter (`refRunCall` / `refEvalCall` / `refInterp_eq_soundCallInterp`) |
+| [WordLoopMemDemo.lean](WordLoopMemDemo.lean) | worked 3-ByteArray example with overshift nondeterminism, `letmemLiteral`, `letmemUninit`, `loop`, `call`, and verified singleton `CallSpec` |
 
-Build with `lake build` in this directory (default targets: all four libraries). The package has
-no dependencies beyond Lean core.
+Build with `lake build` in this directory (default targets: all seven libraries). The package has
+no dependencies beyond Lean core (`Std`).
 
 ## The idea: one syntax tree, several readings
 
