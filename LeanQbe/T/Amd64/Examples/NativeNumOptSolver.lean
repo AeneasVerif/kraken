@@ -41,7 +41,7 @@ public theorem bwenVerifiedSolverImg_ok :
 `abiClean`, `<= std3`, `@[expose]` for `runExec` discovery). -/
 @[expose, native_realization] public noncomputable def bwenVerifiedSolverReal :
     Realization byteSem bwenVerifiedSolverUnit :=
-  realizeLinked bwenVerifiedSolverUnit bwenVerifiedSolverCert (by decide)
+  realizeLinked_inlinePlan bwenVerifiedSolverUnit numOptInlPlan bwenVerifiedSolverCert (by decide)
     bwenVerifiedSolverImg ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes"]
     bwenVerifiedSolverImg_ok
     bwenVerifiedSolverImg.hostOf bwenVerifiedSolverImg.loaded

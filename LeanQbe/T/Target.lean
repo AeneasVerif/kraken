@@ -753,9 +753,12 @@ structure FrameIsa (Reg Directive : Type) where
   callTable : Sym → Reg → List Directive := fun _ _ => []
   /-- Emit the executable `.text` trampoline table for `tbl`. -/
   emitTable : CallTable → List Directive := fun _ => []
-  /-- Optional `vzeroupper` transition snippet emitted before ABI calls and function returns/exits
-  when a function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no transition directive). -/
+  /-- Optional `vzeroupper` transition snippet emitted before ABI calls when a function touches
+  >128-bit (`ymm`/`zmm`) vectors (`none` = no pre-call transition directive). -/
   preCallVzero? : Option (List Directive) := none
+  /-- Optional `vzeroupper` transition snippet emitted before function returns/exits when a
+  function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no epilogue transition directive). -/
+  epilogueVzero? : Option (List Directive) := none
   /-- Optional materialization of a 64-bit symbol address (`Expr.roAddr sym`) into GPR `rd`
   preserving all flags (`none` = target does not enable `.roAddr`). -/
   roAddr? : Option (Reg → Sym → List Directive) := none
@@ -768,10 +771,10 @@ structure FrameIsa (Reg Directive : Type) where
     (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
   if usesYmm then f.preCallVzero?.getD [] else []
 
-/-- Epilogue `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
+/-- Epilogue `vzeroupper` directive sequence (`[]` when `!usesYmm` or `epilogueVzero? = none`). -/
 @[reducible] def FrameIsa.epilogueVzero {Reg Directive : Type}
     (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
-  if usesYmm then f.preCallVzero?.getD [] else []
+  if usesYmm then f.epilogueVzero?.getD [] else []
 
 structure Isa where
   Reg : Type
@@ -1852,6 +1855,13 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     by intros; contradiction
   preCallVzero_spec : ∀ {vz},
     f.preCallVzero? = some vz →
+    ∃ vClob : List V, ∀ {h k s post},
+      M.FallsTo condReads h k vz [] vClob FlagMask.none s
+        (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧
+          M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  epilogueVzero_spec : ∀ {vz},
+    f.epilogueVzero? = some vz →
     ∃ vClob : List V, ∀ {h k s post},
       M.FallsTo condReads h k vz [] vClob FlagMask.none s
         (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧

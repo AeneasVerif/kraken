@@ -11,7 +11,9 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainCertMeta
+meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
+meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.Flat
 
 /-!
 # Sharded Live Hints & Stack Bounds for `NumOpt` (`NativeNumOpt.Bounds`)
@@ -84,8 +86,10 @@ private def mkHintsListExpr (pfx : Name) (hs : List x64Isa.Hints) : CoreM Lean.E
 
 run_cmd do
   let ns ← getCurrNamespace
+  let inlMod :=
+    LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod.inlinePlan numOptInlPlan
   let flats : Array TFlatFn :=
-    (LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod.fns.map fun f =>
+    (inlMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
   if flats.size != 55 then
     throwError "NativeNumOpt.Bounds: expected 55 functions, got {flats.size}"

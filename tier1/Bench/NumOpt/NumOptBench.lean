@@ -10,6 +10,7 @@ import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 import LeanQbe.T.Examples.NumOpt.Src.Checker
 import LeanQbe.T.Examples.NumOpt.Src.Solver
 import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
+import LeanQbe.T.InlinePlan
 import Bench.NumOpt.Cases
 import Common.ExecJit
 import Common.MetaBench
@@ -713,10 +714,56 @@ private def encodeB64Slice (bs : ByteArray) (off stop : Nat) : String := Id.run 
     j := j + 3
   return out
 
+private def stage1InlPlan : LeanQbe.T.InlPlan :=
+  let nextLeaves := ["f64_next_up", "f64_next_dn"]
+  let poolLeaves := ["bwen_pool_dual_off", "bwen_pool_dual_k", "bwen_pool_cov_off",
+    "bwen_pool_aa_off"]
+  [ ("f64_add_lo", nextLeaves)
+  , ("f64_add_hi", nextLeaves)
+  , ("f64_sub_lo", nextLeaves)
+  , ("f64_sub_hi", nextLeaves)
+  , ("f64_mul_lo", nextLeaves)
+  , ("f64_mul_hi", nextLeaves)
+  , ("f64_div_lo", nextLeaves)
+  , ("f64_div_hi", nextLeaves)
+  , ("f64_sqrt_lo", nextLeaves)
+  , ("f64_sqrt_hi", nextLeaves)
+  , ("iv_norm_dot_err_hi", ["f64_mul_hi", "f64_add_hi"])
+  , ("iv_norm_enclose_pair", ["iv_norm_dot_err_hi", "f64_sub_lo", "f64_add_hi"])
+  , ("bwen_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
+  , ("bwen_coord_conj_hi_p", ["f64_sub_hi"])
+  , ("bwen_dual_lower", ["f64_mul_hi", "f64_sub_lo", "f64_add_hi", "f64_div_hi"])
+  , ("bwen_coord_conj_rn", ["bwen_half_conj_rn"])
+  , ("bwen_dual_from_v_stats", ["bwen_coord_conj_rn"])
+  , ("bwen_ws_gap", poolLeaves)
+  , ("bwen_sweep_ws_cov", ["bwen_pool_cov_off"])
+  , ("bwen_expand_working_set", poolLeaves)
+  , ("bwen_fast_screen", poolLeaves)
+  , ("bwen_cov_sync_ws", ["bwen_pool_cov_off"])
+  ]
+
+private def pruneUnreachableMod (M : LeanQbe.T.Module) (entry : Sym) : LeanQbe.T.Module :=
+  let calleesOf : List (Sym × List Sym) :=
+    M.fns.map fun fn => (fn.name, (LeanQbe.T.Fn.ext fn).callees.map Prod.fst)
+  let rec go (fuel : Nat) (work : List Sym) (seen : List Sym) : List Sym :=
+    match fuel, work with
+    | 0, _ | _, [] => seen
+    | fuel' + 1, nm :: rest =>
+      let cs := match calleesOf.find? (fun p => p.1 == nm) with
+        | some (_, l) => l
+        | none => []
+      let fresh := cs.filter fun c => !(seen.contains c)
+      go fuel' (fresh ++ rest) (fresh ++ seen)
+  let keep := go (M.fns.length * M.fns.length + 1) [entry] [entry]
+  { M with fns := M.fns.filter fun fn => keep.contains fn.name }
+
 private def dumpStage1ImgFile (outPath : String) : IO Unit := do
-  let (s1Img, _, _, s1Jit) ←
-    loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
+  let s1Mod :=
+    pruneUnreachableMod
+      (LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod.inlinePlan stage1InlPlan)
       "bwen_solve_and_check_bytes"
+  let (s1Img, _, _, s1Jit) ←
+    loadX64ModuleProgram s1Mod "bwen_solve_and_check_bytes"
   let bs := s1Img.text
   let mut lines : Array String := #[
     "/-",
@@ -779,10 +826,10 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
   let mut rows : Array String := #[]
   let mut off := 0
   while off < bs.size do
-    let stop := min bs.size (off + 66)
+    let stop := min bs.size (off + 69)
     rows := rows.push (encodeB64Slice bs off stop)
     off := stop
-  let chunkLines := 350
+  let chunkLines := 400
   let numChunks := max 1 ((rows.size + chunkLines - 1) / chunkLines)
   let mut chunkNames : Array String := #[]
   for ci in [:numChunks] do

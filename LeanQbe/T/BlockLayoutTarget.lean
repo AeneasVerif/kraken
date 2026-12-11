@@ -618,6 +618,10 @@ private theorem layoutFrameSpec (S : LayoutHostSpec T ops) :
     let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
     ⟨vClob, fun {_ _ _ _} =>
       S.lift_fallsTo (S.labelClean.preCallVzero _ hvz) (fun _ _ _ => hft)⟩
+  epilogueVzero_spec hvz :=
+    let ⟨vClob, hft⟩ := T.frameSpec.spec.epilogueVzero_spec hvz
+    ⟨vClob, fun {_ _ _ _} =>
+      S.lift_fallsTo (S.labelClean.epilogueVzero _ hvz) (fun _ _ _ => hft)⟩
   roAddr_spec {fn hl k rd sym _ _} hfn hns hnsp hc _ := by
     obtain ⟨d, hd_mem, hnot_rel, hnl, hnp⟩ := S.roAddr_not_reloc hfn rd sym hns hnsp
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hd_mem

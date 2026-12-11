@@ -1423,6 +1423,15 @@ private theorem preCallVzero_clean (doVz : Bool) : NoLab I (I.frame.preCallVzero
     | none => exact NoLab.nil
     | some vz => exact hcl.preCallVzero vz hvz
 
+private theorem epilogueVzero_clean (doVz : Bool) : NoLab I (I.frame.epilogueVzero doVz) := by
+  unfold FrameIsa.epilogueVzero
+  cases doVz with
+  | false => exact NoLab.nil
+  | true =>
+    cases hvz : I.frame.epilogueVzero? with
+    | none => exact NoLab.nil
+    | some vz => exact hcl.epilogueVzero vz hvz
+
 omit hcl in
 theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
     {st : SymState I} {mc tail : List I.Directive}
@@ -1438,7 +1447,7 @@ theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYm
     | none => rw [hsh] at hl; exact err_ok_elim hl | some p =>
       rcases p with ⟨sc, st'⟩; rw [hsh] at hl; rcases ok_quad_eq hl with ⟨rfl, rfl, rfl, -⟩
       exact ⟨rfl, rfl, fun hcl hm ht => ((((hm.append (shuffle_clean hcl hsh)).append
-        (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
+        (canonAbiCode_clean hcl _ _)).append (epilogueVzero_clean hcl _)).append
         (fnRestoreEpilogue_clean hcl h E tables)).append ht⟩
 
 end Labels

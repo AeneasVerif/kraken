@@ -851,6 +851,10 @@ theorem frameSpec_along :
     let ⟨vClob, hft⟩ := T.frameSpec.spec.preCallVzero_spec hvz
     ⟨vClob, fun {_ _ _ _} => L.fallsTo hft fun s' h _ =>
       ⟨fun vr => by simpa [L.getVec_eq] using h.1 vr, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩⟩
+  epilogueVzero_spec hvz :=
+    let ⟨vClob, hft⟩ := T.frameSpec.spec.epilogueVzero_spec hvz
+    ⟨vClob, fun {_ _ _ _} => L.fallsTo hft fun s' h _ =>
+      ⟨fun vr => by simpa [L.getVec_eq] using h.1 vr, by rw [L.mem_eq, L.mem_eq]; exact h.2⟩⟩
   exitJmp_spec {h k sym s post} hc hk :=
     L.jump1 (a₂ := M'.labelAddr h sym)
       (fun {_} hrun => T.frameSpec.spec.exitJmp_spec (L.prog_eq h ▸ hc) fun s₁ hfr₁ hm₁ => by
