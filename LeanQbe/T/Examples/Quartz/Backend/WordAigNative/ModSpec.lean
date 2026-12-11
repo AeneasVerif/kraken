@@ -44,12 +44,32 @@ public section
 
 /-- Byte size of one self-delimiting `W2AG` v1 `ModWordOp` given its `(tag, p0)`. -/
 @[expose] def w2agOpBytes (tag p0 : Nat) : Nat :=
-  match tag with
-  | 0 => 12 + 4 * ((p0 + 31) / 32)
-  | 1 => 12
-  | 2 | 3 | 4 | 5 | 6 | 7 | 11 | 12 | 13 | 16 | 17 | 18 => 16
-  | 8 | 9 | 10 | 14 | 15 | 19 | 20 => 20
-  | _ => 0
+  if tag = 0 then 12 + 4 * ((p0 + 31) / 32)
+  else if tag = 1 then 12
+  else if (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18) then 16
+  else if tag ≤ 20 then 20
+  else 0
+
+theorem w2agOpBytes_eq_0 (p0 : Nat) : w2agOpBytes 0 p0 = 12 + 4 * ((p0 + 31) / 32) := rfl
+
+theorem w2agOpBytes_eq_1 (p0 : Nat) : w2agOpBytes 1 p0 = 12 := rfl
+
+theorem w2agOpBytes_eq_16 {tag p0 : Nat}
+    (h : (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18)) :
+    w2agOpBytes tag p0 = 16 := by
+  unfold w2agOpBytes
+  have h0 : tag ≠ 0 := by omega
+  have h1 : tag ≠ 1 := by omega
+  simp only [h0, h1, h, ↓reduceIte]
+
+theorem w2agOpBytes_eq_20 {tag p0 : Nat}
+    (h1 : 1 < tag) (hle : tag ≤ 20)
+    (h16 : ¬ ((2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18))) :
+    w2agOpBytes tag p0 = 20 := by
+  unfold w2agOpBytes
+  have h0 : tag ≠ 0 := by omega
+  have h1' : tag ≠ 1 := by omega
+  simp only [h0, h1', h16, hle, ↓reduceIte]
 
 /-- `MWW1` section byte offsets given header counts. -/
 @[expose] def mwwFnMetaOff : Nat := 40
@@ -194,6 +214,193 @@ public section
     inW ≤ waMaxWidth ∧ outW ≤ waMaxWidth ∧ outSlot < 1 + nSt ∧
     W2agOpsSpan pkgBs nSt (fOff + 16) fEnd)
 
+/-- Per-category witness check for `W2AG` const (`0`) and bitwise-not (`1`) ops. -/
+@[expose] def ModOpConstNotOk (pkgBs witBs : List UInt8)
+    (nFns nFrames nTotalSlots slotBase s opOff tag : Nat) : Prop :=
+  let outW := mwwSlotWidth witBs nFns nFrames (slotBase + 1 + s)
+  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
+  if tag = 0 then
+    outW = p0 ∧ p1 = (p0 + 31) / 32 ∧
+    ∀ j < p0, slLit (1 + s) j =
+      if (((rdU32At pkgBs (opOff + 12 + 4 * (j / 32)) >>> UInt32.ofNat (j % 32)) &&& 1) != 0)
+      then 1 else 0
+  else
+    outW = p0 ∧ p1 < 1 + s ∧ sWidth p1 = p0 ∧
+    ∀ j < p0, slLit (1 + s) j = slLit p1 j ^^^ 1
+
+/-- Per-category witness check for `W2AG` gate ops (`and`/`or`/`xor`/`add`/`sub`/`mul`,
+tags `2..7`). -/
+@[expose] def ModOpGateOk (g : Aig) (pkgBs witBs : List UInt8)
+    (nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag : Nat) : Prop :=
+  let gSlot := slotBase + 1 + s
+  let outW := mwwSlotWidth witBs nFns nFrames gSlot
+  let ax0 := mwwSlotAux witBs nFns nFrames gSlot
+  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
+  let axLit (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
+  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
+  if tag = 2 then
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ∀ j < p0, CheckAndLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
+  else if tag = 3 then
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ∀ j < p0, CheckOrLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
+  else if tag = 4 then
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ax0 + 2 * p0 ≤ nAux ∧
+    ∀ j < p0, CheckXorLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
+      (axLit (2 * j)) (axLit (2 * j + 1))
+  else if tag ≤ 6 then
+    let isSub := tag == 6
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ax0 + 8 * p0 ≤ nAux ∧
+    ∀ j < p0,
+      let cin := if j = 0 then (if isSub then 1 else 0) else axLit (8 * (j - 1) + 7)
+      let bj := if isSub then slLit p2 j ^^^ 1 else slLit p2 j
+      CheckFaLit g (slLit (1 + s) j) (axLit (8 * j + 7)) (slLit p1 j) bj cin
+        (axLit (8 * j)) (axLit (8 * j + 1)) (axLit (8 * j + 2))
+        (axLit (8 * j + 3)) (axLit (8 * j + 4)) (axLit (8 * j + 5)) (axLit (8 * j + 6))
+  else
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    (0 < p0 →
+      ax0 + 3 * p0 + 12 * p0 * (p0 - 1) ≤ nAux ∧
+      (∀ j < p0, CheckIteLit g (axLit j) (slLit p2 0) (slLit p1 j) 0
+        (axLit (p0 + 2 * j)) (axLit (p0 + 2 * j + 1))) ∧
+      (∀ k, 1 ≤ k → k < p0 →
+        let base := 3 * p0 + 12 * p0 * (k - 1)
+        let prevAcc (j : Nat) :=
+          if k = 1 then axLit j else axLit (3 * p0 + 12 * p0 * (k - 2) + 3 * p0 + j)
+        (∀ j < p0, CheckIteLit g (axLit (base + j)) (slLit p2 k)
+          (if k ≤ j then slLit p1 (j - k) else 0) 0
+          (axLit (base + p0 + 2 * j)) (axLit (base + p0 + 2 * j + 1))) ∧
+        (∀ j < p0,
+          let cin := if j = 0 then 0 else axLit (base + 4 * p0 + 8 * (j - 1) + 7)
+          CheckFaLit g (axLit (base + 3 * p0 + j)) (axLit (base + 4 * p0 + 8 * j + 7))
+            (prevAcc j) (axLit (base + j)) cin
+            (axLit (base + 4 * p0 + 8 * j)) (axLit (base + 4 * p0 + 8 * j + 1))
+            (axLit (base + 4 * p0 + 8 * j + 2)) (axLit (base + 4 * p0 + 8 * j + 3))
+            (axLit (base + 4 * p0 + 8 * j + 4)) (axLit (base + 4 * p0 + 8 * j + 5))
+            (axLit (base + 4 * p0 + 8 * j + 6)))) ∧
+      (∀ j < p0, slLit (1 + s) j =
+        if p0 = 1 then axLit j
+        else axLit (3 * p0 + 12 * p0 * (p0 - 2) + 3 * p0 + j)))
+
+/-- Per-category witness check for `W2AG` shift & compare ops (tags `8..13`). -/
+@[expose] def ModOpShiftCmpOk (g : Aig) (pkgBs witBs : List UInt8)
+    (nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag : Nat) : Prop :=
+  let gSlot := slotBase + 1 + s
+  let outW := mwwSlotWidth witBs nFns nFrames gSlot
+  let ax0 := mwwSlotAux witBs nFns nFrames gSlot
+  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
+  let axLit (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
+  let p3 := (rdU32At pkgBs (opOff + 16)).toNat
+  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
+  if tag ≤ 10 then
+    let kind := tag - 8
+    outW = p0 ∧ p0 < 2 ^ 24 ∧ p1 < 2 ^ 24 ∧
+    p2 < 1 + s ∧ p3 < 1 + s ∧ sWidth p2 = p0 ∧ sWidth p3 = p1 ∧
+    ax0 + 3 * p1 * p0 ≤ nAux ∧
+    (∀ p < p1, ∀ j < p0,
+      let prevLit (idx : Nat) :=
+        if p = 0 then slLit p2 idx else axLit (3 * p0 * (p - 1) + idx)
+      CheckIteLit g (axLit (3 * p0 * p + j)) (slLit p3 p)
+        (shiftBitLit kind p0 (if p < 24 then 2 ^ p else p0) prevLit j)
+        (prevLit j)
+        (axLit (3 * p0 * p + p0 + 2 * j)) (axLit (3 * p0 * p + p0 + 2 * j + 1))) ∧
+    (∀ j < p0, slLit (1 + s) j =
+      if p1 = 0 then slLit p2 j else axLit (3 * p0 * (p1 - 1) + j))
+  else if tag = 11 then
+    outW = 1 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ax0 + 4 * p0 ≤ nAux ∧
+    (∀ j < p0,
+      let accPrev := if j = 0 then 1 else axLit (4 * (j - 1) + 3)
+      CheckXorLit g (axLit (4 * j + 2)) (slLit p1 j) (slLit p2 j)
+        (axLit (4 * j)) (axLit (4 * j + 1)) ∧
+      CheckAndLit g (axLit (4 * j + 3)) accPrev (axLit (4 * j + 2) ^^^ 1)) ∧
+    slLit (1 + s) 0 = (if p0 = 0 then 1 else axLit (4 * (p0 - 1) + 3))
+  else
+    let isSlt := tag == 13
+    outW = 1 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
+    ax0 + 9 * p0 ≤ nAux ∧
+    (∀ j < p0,
+      let flip := isSlt && (j == p0 - 1)
+      let al := if flip then slLit p1 j ^^^ 1 else slLit p1 j
+      let bl := (if flip then slLit p2 j ^^^ 1 else slLit p2 j) ^^^ 1
+      let cin := if j = 0 then 1 else axLit (9 * (j - 1) + 8)
+      CheckFaLit g (axLit (9 * j + 7)) (axLit (9 * j + 8)) al bl cin
+        (axLit (9 * j)) (axLit (9 * j + 1)) (axLit (9 * j + 2))
+        (axLit (9 * j + 3)) (axLit (9 * j + 4)) (axLit (9 * j + 5)) (axLit (9 * j + 6))) ∧
+    slLit (1 + s) 0 = (if p0 = 0 then 0 else axLit (9 * (p0 - 1) + 8) ^^^ 1)
+
+/-- Per-category witness check for `W2AG` wire & mux ops (tags `14..19`). -/
+@[expose] def ModOpWireHiOk (g : Aig) (pkgBs witBs : List UInt8)
+    (nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag : Nat) : Prop :=
+  let gSlot := slotBase + 1 + s
+  let outW := mwwSlotWidth witBs nFns nFrames gSlot
+  let ax0 := mwwSlotAux witBs nFns nFrames gSlot
+  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
+  let axLit (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
+  let p3 := (rdU32At pkgBs (opOff + 16)).toNat
+  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
+  if tag = 14 then
+    outW = p2 ∧ p3 < 1 + s ∧ sWidth p3 = p0 ∧
+    ∀ j < p2, slLit (1 + s) j = if p1 + j < p0 then slLit p3 (p1 + j) else 0
+  else if tag = 15 then
+    outW = p0 + p1 ∧ p2 < 1 + s ∧ p3 < 1 + s ∧ sWidth p2 = p0 ∧ sWidth p3 = p1 ∧
+    ∀ j < p0 + p1, slLit (1 + s) j = if j < p1 then slLit p3 j else slLit p2 (j - p1)
+  else if tag = 16 then
+    outW = p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
+    ∀ j < p1, slLit (1 + s) j = if j < p0 then slLit p2 j else 0
+  else if tag = 17 then
+    outW = p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
+    ∀ j < p1, slLit (1 + s) j =
+      if j < p0 then slLit p2 j else if 0 < p0 then slLit p2 (p0 - 1) else 0
+  else if tag = 18 then
+    outW = p0 * p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
+    ∀ j < p0 * p1, slLit (1 + s) j = if 0 < p0 then slLit p2 (j % p0) else 0
+  else
+    outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ p3 < 1 + s ∧
+    sWidth p1 = 1 ∧ sWidth p2 = p0 ∧ sWidth p3 = p0 ∧
+    ax0 + 2 * p0 ≤ nAux ∧
+    ∀ j < p0, CheckIteLit g (slLit (1 + s) j) (slLit p1 0) (slLit p2 j) (slLit p3 j)
+      (axLit (2 * j)) (axLit (2 * j + 1))
+
+/-- Per-category witness check for `W2AG` call ops (tag `20`). -/
+@[expose] def ModOpCallOk (pkgBs witBs : List UInt8)
+    (nFns nFrames nTotalSlots fnIdx fr slotBase s opOff : Nat) : Prop :=
+  let gSlot := slotBase + 1 + s
+  let outW := mwwSlotWidth witBs nFns nFrames gSlot
+  let ax0 := mwwSlotAux witBs nFns nFrames gSlot
+  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
+  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
+  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
+  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
+  let p3 := (rdU32At pkgBs (opOff + 16)).toNat
+  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
+  p0 < fnIdx ∧ ax0 < fr ∧
+  (rdU32At witBs (mwwFrameMetaOff nFns + 8 * ax0)).toNat = p0 ∧
+  let cBase := (rdU32At witBs (mwwFrameMetaOff nFns + 8 * ax0 + 4)).toNat
+  let cFnOff := (rdU32At witBs (mwwFnMetaOff + 8 * p0)).toNat
+  let cInW := (rdU32At pkgBs cFnOff).toNat
+  let cOutW := (rdU32At pkgBs (cFnOff + 4)).toNat
+  let cOutSlot := (rdU32At pkgBs (cFnOff + 8)).toNat
+  cInW = p1 ∧ cOutW = p2 ∧ outW = p2 ∧
+  p3 < 1 + s ∧ sWidth p3 = p1 ∧
+  (∀ j < p1, mwwSlotLit witBs nFns nFrames nTotalSlots cBase j = slLit p3 j) ∧
+  (∀ j < p2, slLit (1 + s) j =
+    mwwSlotLit witBs nFns nFrames nTotalSlots (cBase + cOutSlot) j)
+
 /-- Per-statement witness check for a `W2AG` op at `opOff` inside frame `fr` (`fnIdx`, `slotBase`,
 statement `s`, output global slot `gSlot = slotBase + 1 + s`). -/
 @[expose] def ModOpWitOk (g : Aig) (pkgBs witBs : List UInt8)
@@ -201,142 +408,19 @@ statement `s`, output global slot `gSlot = slotBase + 1 + s`). -/
   let gSlot := slotBase + 1 + s
   let outOff := mwwSlotLitOff witBs nFns nFrames gSlot
   let outW := mwwSlotWidth witBs nFns nFrames gSlot
-  let ax0 := mwwSlotAux witBs nFns nFrames gSlot
-  let slLit (u j : Nat) := mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j
-  let axLit (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
   let tag := (rdU32At pkgBs opOff).toNat
-  let p0 := (rdU32At pkgBs (opOff + 4)).toNat
-  let p1 := (rdU32At pkgBs (opOff + 8)).toNat
-  let p2 := (rdU32At pkgBs (opOff + 12)).toNat
-  let p3 := (rdU32At pkgBs (opOff + 16)).toNat
-  let sWidth (u : Nat) := mwwSlotWidth witBs nFns nFrames (slotBase + u)
   outOff + outW ≤ nSlotLits ∧ outW ≤ waMaxWidth ∧
-  match tag with
-  | 0 =>
-      outW = p0 ∧ p1 = (p0 + 31) / 32 ∧
-      ∀ j < p0, slLit (1 + s) j =
-        if (((rdU32At pkgBs (opOff + 12 + 4 * (j / 32)) >>> UInt32.ofNat (j % 32)) &&& 1) != 0)
-        then 1 else 0
-  | 1 =>
-      outW = p0 ∧ p1 < 1 + s ∧ sWidth p1 = p0 ∧
-      ∀ j < p0, slLit (1 + s) j = slLit p1 j ^^^ 1
-  | 2 =>
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ∀ j < p0, CheckAndLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
-  | 3 =>
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ∀ j < p0, CheckOrLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
-  | 4 =>
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ax0 + 2 * p0 ≤ nAux ∧
-      ∀ j < p0, CheckXorLit g (slLit (1 + s) j) (slLit p1 j) (slLit p2 j)
-        (axLit (2 * j)) (axLit (2 * j + 1))
-  | 5 | 6 =>
-      let isSub := tag == 6
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ax0 + 8 * p0 ≤ nAux ∧
-      ∀ j < p0,
-        let cin := if j = 0 then (if isSub then 1 else 0) else axLit (8 * (j - 1) + 7)
-        let bj := if isSub then slLit p2 j ^^^ 1 else slLit p2 j
-        CheckFaLit g (slLit (1 + s) j) (axLit (8 * j + 7)) (slLit p1 j) bj cin
-          (axLit (8 * j)) (axLit (8 * j + 1)) (axLit (8 * j + 2))
-          (axLit (8 * j + 3)) (axLit (8 * j + 4)) (axLit (8 * j + 5)) (axLit (8 * j + 6))
-  | 7 =>
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      (0 < p0 →
-        ax0 + 3 * p0 + 12 * p0 * (p0 - 1) ≤ nAux ∧
-        (∀ j < p0, CheckIteLit g (axLit j) (slLit p2 0) (slLit p1 j) 0
-          (axLit (p0 + 2 * j)) (axLit (p0 + 2 * j + 1))) ∧
-        (∀ k, 1 ≤ k → k < p0 →
-          let base := 3 * p0 + 12 * p0 * (k - 1)
-          let prevAcc (j : Nat) :=
-            if k = 1 then axLit j else axLit (3 * p0 + 12 * p0 * (k - 2) + 3 * p0 + j)
-          (∀ j < p0, CheckIteLit g (axLit (base + j)) (slLit p2 k)
-            (if k ≤ j then slLit p1 (j - k) else 0) 0
-            (axLit (base + p0 + 2 * j)) (axLit (base + p0 + 2 * j + 1))) ∧
-          (∀ j < p0,
-            let cin := if j = 0 then 0 else axLit (base + 4 * p0 + 8 * (j - 1) + 7)
-            CheckFaLit g (axLit (base + 3 * p0 + j)) (axLit (base + 4 * p0 + 8 * j + 7))
-              (prevAcc j) (axLit (base + j)) cin
-              (axLit (base + 4 * p0 + 8 * j)) (axLit (base + 4 * p0 + 8 * j + 1))
-              (axLit (base + 4 * p0 + 8 * j + 2)) (axLit (base + 4 * p0 + 8 * j + 3))
-              (axLit (base + 4 * p0 + 8 * j + 4)) (axLit (base + 4 * p0 + 8 * j + 5))
-              (axLit (base + 4 * p0 + 8 * j + 6)))) ∧
-        (∀ j < p0, slLit (1 + s) j =
-          if p0 = 1 then axLit j
-          else axLit (3 * p0 + 12 * p0 * (p0 - 2) + 3 * p0 + j)))
-  | 8 | 9 | 10 =>
-      let kind := tag - 8
-      outW = p0 ∧ p0 < 2 ^ 24 ∧ p1 < 2 ^ 24 ∧
-      p2 < 1 + s ∧ p3 < 1 + s ∧ sWidth p2 = p0 ∧ sWidth p3 = p1 ∧
-      ax0 + 3 * p1 * p0 ≤ nAux ∧
-      (∀ p < p1, ∀ j < p0,
-        let prevLit (idx : Nat) :=
-          if p = 0 then slLit p2 idx else axLit (3 * p0 * (p - 1) + idx)
-        CheckIteLit g (axLit (3 * p0 * p + j)) (slLit p3 p)
-          (shiftBitLit kind p0 (if p < 24 then 2 ^ p else p0) prevLit j)
-          (prevLit j)
-          (axLit (3 * p0 * p + p0 + 2 * j)) (axLit (3 * p0 * p + p0 + 2 * j + 1))) ∧
-      (∀ j < p0, slLit (1 + s) j =
-        if p1 = 0 then slLit p2 j else axLit (3 * p0 * (p1 - 1) + j))
-  | 11 =>
-      outW = 1 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ax0 + 4 * p0 ≤ nAux ∧
-      (∀ j < p0,
-        let accPrev := if j = 0 then 1 else axLit (4 * (j - 1) + 3)
-        CheckXorLit g (axLit (4 * j + 2)) (slLit p1 j) (slLit p2 j)
-          (axLit (4 * j)) (axLit (4 * j + 1)) ∧
-        CheckAndLit g (axLit (4 * j + 3)) accPrev (axLit (4 * j + 2) ^^^ 1)) ∧
-      slLit (1 + s) 0 = (if p0 = 0 then 1 else axLit (4 * (p0 - 1) + 3))
-  | 12 | 13 =>
-      let isSlt := tag == 13
-      outW = 1 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ sWidth p1 = p0 ∧ sWidth p2 = p0 ∧
-      ax0 + 9 * p0 ≤ nAux ∧
-      (∀ j < p0,
-        let flip := isSlt && (j == p0 - 1)
-        let al := if flip then slLit p1 j ^^^ 1 else slLit p1 j
-        let bl := (if flip then slLit p2 j ^^^ 1 else slLit p2 j) ^^^ 1
-        let cin := if j = 0 then 1 else axLit (9 * (j - 1) + 8)
-        CheckFaLit g (axLit (9 * j + 7)) (axLit (9 * j + 8)) al bl cin
-          (axLit (9 * j)) (axLit (9 * j + 1)) (axLit (9 * j + 2))
-          (axLit (9 * j + 3)) (axLit (9 * j + 4)) (axLit (9 * j + 5)) (axLit (9 * j + 6))) ∧
-      slLit (1 + s) 0 = (if p0 = 0 then 0 else axLit (9 * (p0 - 1) + 8) ^^^ 1)
-  | 14 =>
-      outW = p2 ∧ p3 < 1 + s ∧ sWidth p3 = p0 ∧
-      ∀ j < p2, slLit (1 + s) j = if p1 + j < p0 then slLit p3 (p1 + j) else 0
-  | 15 =>
-      outW = p0 + p1 ∧ p2 < 1 + s ∧ p3 < 1 + s ∧ sWidth p2 = p0 ∧ sWidth p3 = p1 ∧
-      ∀ j < p0 + p1, slLit (1 + s) j = if j < p1 then slLit p3 j else slLit p2 (j - p1)
-  | 16 =>
-      outW = p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
-      ∀ j < p1, slLit (1 + s) j = if j < p0 then slLit p2 j else 0
-  | 17 =>
-      outW = p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
-      ∀ j < p1, slLit (1 + s) j =
-        if j < p0 then slLit p2 j else if 0 < p0 then slLit p2 (p0 - 1) else 0
-  | 18 =>
-      outW = p0 * p1 ∧ p2 < 1 + s ∧ sWidth p2 = p0 ∧
-      ∀ j < p0 * p1, slLit (1 + s) j = if 0 < p0 then slLit p2 (j % p0) else 0
-  | 19 =>
-      outW = p0 ∧ p1 < 1 + s ∧ p2 < 1 + s ∧ p3 < 1 + s ∧
-      sWidth p1 = 1 ∧ sWidth p2 = p0 ∧ sWidth p3 = p0 ∧
-      ax0 + 2 * p0 ≤ nAux ∧
-      ∀ j < p0, CheckIteLit g (slLit (1 + s) j) (slLit p1 0) (slLit p2 j) (slLit p3 j)
-        (axLit (2 * j)) (axLit (2 * j + 1))
-  | 20 =>
-      p0 < fnIdx ∧ ax0 < fr ∧
-      (rdU32At witBs (mwwFrameMetaOff nFns + 8 * ax0)).toNat = p0 ∧
-      let cBase := (rdU32At witBs (mwwFrameMetaOff nFns + 8 * ax0 + 4)).toNat
-      let cFnOff := (rdU32At witBs (mwwFnMetaOff + 8 * p0)).toNat
-      let cInW := (rdU32At pkgBs cFnOff).toNat
-      let cOutW := (rdU32At pkgBs (cFnOff + 4)).toNat
-      let cOutSlot := (rdU32At pkgBs (cFnOff + 8)).toNat
-      cInW = p1 ∧ cOutW = p2 ∧ outW = p2 ∧
-      p3 < 1 + s ∧ sWidth p3 = p1 ∧
-      (∀ j < p1, mwwSlotLit witBs nFns nFrames nTotalSlots cBase j = slLit p3 j) ∧
-      (∀ j < p2, slLit (1 + s) j =
-        mwwSlotLit witBs nFns nFrames nTotalSlots (cBase + cOutSlot) j)
-  | _ => False
+  if tag ≤ 1 then
+    ModOpConstNotOk pkgBs witBs nFns nFrames nTotalSlots slotBase s opOff tag
+  else if tag ≤ 7 then
+    ModOpGateOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag
+  else if tag ≤ 13 then
+    ModOpShiftCmpOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag
+  else if tag ≤ 19 then
+    ModOpWireHiOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux slotBase s opOff tag
+  else if tag = 20 then
+    ModOpCallOk pkgBs witBs nFns nFrames nTotalSlots fnIdx fr slotBase s opOff
+  else False
 
 /-- Inductive frame-statement walk matching `W2agOpsSpan` and `ModOpWitOk` at every stmt `s`. -/
 @[expose] def FrameOpsWitOk (g : Aig) (pkgBs witBs : List UInt8)

@@ -11,7 +11,6 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -150,7 +149,7 @@ public theorem cc_spec6At : Spec6At ccEnv cc_module cc_solve_bytes CcFiPre CcFiP
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle for `cc_module` (`<= std3`). -/
 @[expose] public def ccVerified6 {P : Prog}
     (hc : FastInterp.compile cc_module = .ok P) : Verified6 :=
-  (ccVerified6Raw hc).slotAlloc.fuse
+  ccVerified6Raw hc
 
 /-- Word-level certificate extracted from `runFastInterpPackedRc (ccVerified6 hc) ... = 1`. -/
 public theorem cc_fastinterp_rc_valid {P : Prog}

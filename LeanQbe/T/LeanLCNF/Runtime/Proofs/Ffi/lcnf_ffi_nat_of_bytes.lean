@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_of_bytes
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_mem_copy_bytes
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath

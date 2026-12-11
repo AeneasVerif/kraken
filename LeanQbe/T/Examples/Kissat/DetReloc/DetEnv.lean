@@ -609,7 +609,8 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   have hpsp : Spec.Parse.ParseSparseInv (shiftDownCnf CNF.empty) h vs := ⟨F_cur,
     { witness := hw.witness, watch_ok := hw.watch_ok, cur_level_zero := hcl0
       marks_clear := hw.marks_clear, arena_nodup := hw.arena_nodup
-      last_learned := hw.last_learned, extend_len_le := hw.extend_len_le
+      last_learned := hw.last_learned, first_red_ok := hw.first_red_ok
+      extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero }⟩
   have hpre : Spec.Parse.ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs :=
     { m6 := hm6, bounds := hpb, lens := arrLensOk_subset hsub hlen
@@ -681,6 +682,9 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
         rw [show vs''.arena = vs'.arena from hmem .arena (by decide),
             show vs''.last_learned = vs'.last_learned from hmem .last_learned (by decide)]
         exact hw'.last_learned
+      first_red_ok := by
+        rw [show vs''.arena = vs'.arena from hmem .arena (by decide)]
+        exact hw'.first_red_ok
       extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero
       swp_sched_len_le := by
         rw [show vs''.glue_used = vs'.glue_used from hmem .glue_used (by decide),
@@ -836,8 +840,9 @@ private theorem init_ws_det_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers
     wp Γ Q X
       (@Expr.call Val Cont [i64] "kissat_tiers_init" [i64] []
         ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)
-        fun _ => @Expr.ret Val Cont [i64]
+        (fun _ => @Expr.ret Val Cont [i64]
           ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit))
+        .auto)
       m' := by
   let hp := work_base + 2304#64
   have hm_ext : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
@@ -1099,9 +1104,14 @@ mutual
 @[expose] public def exprCallsNone (bad : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => exprCallsNone bad (k (Tup.units _))
+  | .roAddr _ k => exprCallsNone bad (k ())
   | .load _ _ k => exprCallsNone bad (k ())
   | .store _ _ k => exprCallsNone bad k
-  | .call f (bs := bs) _ k => !(bad.any (· == f)) && exprCallsNone bad (k (Tup.units bs))
+  | .call f (bs := bs) _ k _ => !(bad.any (· == f)) && exprCallsNone bad (k (Tup.units bs))
+  | .callTable tbl (bs := bs) _ _ k =>
+      tbl.targets.all (fun f => !(bad.any (· == f))) && exprCallsNone bad (k (Tup.units bs))
+  | .stackalloc _ _ (ts := ts) body k =>
+      exprCallsNone bad (body () ()) && exprCallsNone bad (k (Tup.units ts))
   | .jnz _ t e => exprCallsNone bad t && exprCallsNone bad e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group (sig := sig) bodies k =>
@@ -1120,12 +1130,21 @@ private theorem callsOk_filter_of_exprCallsNone {bad : List Sym} {allowed : List
     e.callsOk allowed exits → exprCallsNone bad e = true →
     e.callsOk (allowed.filter fun se => !(bad.any (· == se.1))) exits
   | .let_ _ k, hc, hn => callsOk_filter_of_exprCallsNone (k (Tup.units _)) hc hn
+  | .roAddr _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .load _ _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .store _ _ k, hc, hn => callsOk_filter_of_exprCallsNone k hc hn
-  | .call f (as := as) (bs := bs) _ k, hc, hn => by
+  | .call f (as := as) (bs := bs) _ k _, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨List.mem_filter.mpr ⟨hc.1, hn.1⟩,
         callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
+  | .callTable tbl (bs := bs) _ _ k, hc, hn => by
+      simp only [exprCallsNone, Bool.and_eq_true, List.all_eq_true] at hn
+      exact ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, hn.1 f hf⟩,
+        callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
+  | .stackalloc _ _ (ts := ts) body k, hc, hn => by
+      simp only [exprCallsNone, Bool.and_eq_true] at hn
+      exact ⟨callsOk_filter_of_exprCallsNone (body () ()) hc.1 hn.1,
+        callsOk_filter_of_exprCallsNone (k (Tup.units ts)) hc.2 hn.2⟩
   | .jnz _ t e, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨callsOk_filter_of_exprCallsNone t hc.1 hn.1,

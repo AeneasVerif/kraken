@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Fetch
@@ -64,7 +65,6 @@ target):**
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 2000000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
 
@@ -101,22 +101,20 @@ quartz_struct! VexCoreStateRec where
   jtagTckPos : Debug.JtagTckPosStateRec
   jtagTckNeg : Debug.JtagTckNegStateRec
 
--- External IBus AXI4 read-response pins (`67` bits).
+-- External IBus AXI4 read-response pins (`68` bits, typed `AxiResp`).
 quartz_struct! IBusMemRspInRec where
   cmdReady : BitVec 1
   rspValid : BitVec 1
   rspData  : BitVec 64
-  rspResp  : BitVec 2
+  rspResp  : Soc.AxiTypes.AxiResp
 
--- External DBus AXI4 slave response pins (`40` bits).
+-- External DBus AXI4 slave response pins unified on `Soc.AxiTypes` (`AxiBChan`, `AxiRChan`).
 quartz_struct! DBusAxiRspInRec where
   awReady : BitVec 1
   wReady  : BitVec 1
-  bValid  : BitVec 1
+  b       : Soc.AxiTypes.AxiBChan
   arReady : BitVec 1
-  rValid  : BitVec 1
-  rResp   : BitVec 2
-  rData   : BitVec 32
+  r       : Soc.AxiTypes.AxiRChan
 
 -- External read-data returns from the `16` cut cache SRAM macros (`QVec` `.array`).
 quartz_struct! CacheSramRdInRec where
@@ -154,6 +152,41 @@ quartz_struct! CpuAclkInRec where
   dbgMoore            : Debug.DebugAclkMooreOutRec
   jtagTdo             : BitVec 1
 
+-- Pure Moore SoC-facing CPU state projection (`satpAsid`, `effPriv`, `inWfi`, `ibusArValid`).
+quartz_struct! VexCoreMooreOutRec where
+  satpAsid    : BitVec 9
+  effPriv     : PrivMode
+  inWfi       : BitVec 1
+  ibusArValid : BitVec 1
+
+-- External `16`-macro cache SRAM command bundle (`4` ICache banks + `4` ICache tags + `4` DCache
+-- data + `4` DCache tags).
+quartz_struct! CacheSramCmdOutRec where
+  icacheBanks : ICache.ICacheBanksOut
+  icacheTags  : ICache.ICacheTagsOut
+  dcache      : DataCache.DCacheSramCmdsRec
+
+-- Taped-out external `VexRiscvAxi4` output pins (`satpAsid`, `privilege`,
+-- `inWfi`, `dbgResetOut`, `jtagTdo`, `ibusCmd`, `dbusAxi`, and all `16` cache SRAM cmds).
+quartz_struct! VexCoreOutRec where
+  satpAsid    : BitVec 9
+  privilege   : PrivMode
+  inWfi       : BitVec 1
+  dbgResetOut : BitVec 1
+  jtagTdo     : BitVec 1
+  ibusCmd     : IBusMemCmdOutRec
+  dbusAxi     : DbusAxi.DbusAxiOutRec
+  sramCmd     : CacheSramCmdOutRec
+
+-- Output of the tick-free `stepCpuAclk` (`4,213` FF next-state + `VexCoreOut` + `DebugCoreTapIn` +
+-- decode handshakes).
+quartz_struct! CpuAclkStepOutRec where
+  cpuNext     : CpuAclkStateRec
+  coreOut     : VexCoreOutRec
+  dbgTap      : Debug.DebugCoreTapInRec
+  decIsStuck  : BitVec 1
+  decIsFiring : BitVec 1
+
 end
 
 @[expose] public section
@@ -164,39 +197,37 @@ abbrev IBusMemRspIn    : QType := IBusMemRspInRec.qtype
 abbrev DBusAxiRspIn    : QType := DBusAxiRspInRec.qtype
 abbrev CacheSramRdIn : QType := CacheSramRdInRec.qtype
 abbrev IBusMemCmdOut   : QType := IBusMemCmdOutRec.qtype
-abbrev VexCoreIn     : QType := VexCoreInRec.qtype
+abbrev VexCoreIn       : QType := VexCoreInRec.qtype
 abbrev CpuAclkIn       : QType := CpuAclkInRec.qtype
+abbrev VexCoreMooreOut : QType := VexCoreMooreOutRec.qtype
 
 /-- External `16`-macro cache SRAM command bundle (`4` ICache banks + `4` ICache tags + `4` DCache
   data + `4` DCache tags). -/
-abbrev CacheSramCmdOut : QType := .struct "CacheSramCmdOut"
-  [ ("icacheBanks", ICache.ICacheBanksOut)
-  , ("icacheTags",  ICache.ICacheTagsOut)
-  , ("dcache",      DataCache.DCacheSramCmds) ]
+abbrev CacheSramCmdOut : QType := CacheSramCmdOutRec.qtype
 
 /-- Taped-out external `VexRiscvAxi4` output pins (`satpAsid`, `privilege`,
 `inWfi`, `dbgResetOut`, `jtagTdo`, `ibusCmd`, `dbusAxi`, and all `16` cache SRAM cmds). -/
-abbrev VexCoreOut : QType := .struct "VexCoreOut"
-  [ ("satpAsid",    .bits 9)
-  , ("privilege",   .bits 2)
-  , ("inWfi",       .bool)
-  , ("dbgResetOut", .bool)
-  , ("jtagTdo",     .bool)
-  , ("ibusCmd",     IBusMemCmdOut)
-  , ("dbusAxi",     DbusAxi.DbusAxiOut)
-  , ("sramCmd",     CacheSramCmdOut) ]
+abbrev VexCoreOut : QType := VexCoreOutRec.qtype
 
 /-- Output of the tick-free `stepCpuAclk` (`4,213` FF next-state + `VexCoreOut` + `DebugCoreTapIn` +
   decode handshakes). -/
-abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
-  [ ("cpuNext",     CpuAclkState)
-  , ("coreOut",     VexCoreOut)
-  , ("dbgTap",      Debug.DebugCoreTapIn)
-  , ("decIsStuck",  .bool)
-  , ("decIsFiring", .bool) ]
+abbrev CpuAclkStepOut : QType := CpuAclkStepOutRec.qtype
 
 /-! ## 2. Tick-Free 4-Wave Acyclic `stepCpuAclk` (`4,213` FF) -/
 
+
+/-- Pure Moore SoC-facing views of `CpuAclkState` + `DebugCoreCtrl.godmode`
+(`satpAsid`, `effPriv`, `inWfi`, `ibusArValid`), keeping deep CPU-state field reaches local to
+`Core`. -/
+@[reducible] def vexCoreMooreOut {var fn}
+    (cpuSt : QExpr var fn CpuAclkState) (godmode : QExpr var fn .bool) :
+    QEExpr var fn VexCoreMooreOut :=
+  (quartz|
+    let c := $cpuSt
+    { satpAsid    := c.csrTrap.file.satp.asid
+    , effPriv     := if $godmode then PrivMode.machine else c.csrTrap.file.privilege
+    , inWfi       := c.stages.ex.valid && (c.stages.ex.ctrl.mem.wb.envCtrl == EnvCtrl.wfi)
+    , ibusArValid := c.icache.loader.valid && !c.icache.loader.cmdSent : VexCoreMooreOut })
 
 /-- Map `Decode.DecodedCtrl` + `decDoEbreak` into canonical `StageRegs.ExCtrl`. -/
 @[reducible] def mkDecExCtrl {var fn}
@@ -254,15 +285,12 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
   (quartz|
     let st := $stages; let ex := st.ex; let mem := st.mem; let wb := st.wb; let ptwSh := st.ptwShare
     let arb := $arbOut; let ax := $axiOut; let dt := $dtlbOut; let fdp := $forceDp
+    let dcExecReq := $Lsu.mkDcExecReq(ex.ctrl.mem.wb.memWr, ex.ctrl.mem.wb.memLrsc,
+                       ex.ctrl.memAmo, fdp, ex.inst)
     { rst := $rst, state := $dc, wbComb := ($dcComb).internal
     , exec := { isValid := (ex.valid && ex.ctrl.mem.wb.memEn) || $ptwDbusShare
               , addrLo12 := ($dcExecAddr)[11:0]
-              , req := { wr := ex.ctrl.mem.wb.memWr && !fdp
-                       , size := if fdp then 2#2 else ex.inst[13:12]
-                       , isLrsc := ex.ctrl.mem.wb.memLrsc && !fdp
-                       , isAmo := ex.ctrl.memAmo && !fdp
-                       , amoSwap := ex.inst[27], amoAlu := ex.inst[31:29] : Lsu.LsuDcReq }
-              : DataCache.DCacheExecIn }
+              , req := dcExecReq : DataCache.DCacheExecIn }
     , memStage := { isValid := (mem.valid && mem.ctrl.wb.memEn) || ptwSh.mem
                   , isStuck := arb.mem.isStuck, addrLo12 := mem.rfData[11:0]
                   , mmuRsp := { physicalAddress := dt.paddrHi ++ mem.rfData[11:0]
@@ -311,6 +339,403 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
             , dcacheUnaligned := dc.wbUnalignedAccess : CsrTrap.CsrWbNextIn }
     , debug := $dbgCtrl : CsrTrap.CsrTrapNextIn })
 
+/-- Wave-4 next-state + taped-out pin assembly for `stepCpuAclk`.
+Factored as `@[reducible, noinline]` so the PHOAS `QEExpr` AST of `stepCpuAclk` is
+100% definitionally unchanged while LCNF compiles Wave 4 with bounded closure depth. -/
+@[reducible, noinline] def stepCpuWave4 {var fn}
+    (fetchNextFn     : fn (.pair Fetch.FetchState Fetch.FetchModIn)
+                         (.pair Fetch.FetchState Fetch.FetchState))
+    (decompNextFn    : fn (.pair Fetch.DecompState Fetch.DecompModIn)
+                         (.pair Fetch.DecompState Fetch.DecompState))
+    (stageRegsNextFn : fn (.pair StageRegs.PipeStagesState StageRegs.StageRegsStepIn)
+                         (.pair StageRegs.PipeStagesState StageRegs.PipeStagesState))
+    (regFileNextFn   : fn (.pair RegFile.RegFileState RegFile.RegFileNextIn)
+                         (.pair RegFile.RegFileState RegFile.WbBypassBuf))
+    (mulDivNextFn    : fn (.pair MulDiv.MulDivState.qtype MulDiv.MulDivIn.qtype)
+                         (.pair MulDiv.MulDivState.qtype MulDiv.MulDivOut.qtype))
+    (aesZknNextFn    : fn (.pair AesZkn.AesZknState.qtype AesZkn.AesZknIn.qtype)
+                         (.pair AesZkn.AesZknState.qtype AesZkn.AesZknOut.qtype))
+    (csrNextFn       : fn CsrTrap.CsrTrapNextIn CsrTrap.CsrTrapState)
+    (mmuNextFn       : fn (.pair .bool
+                             (.pair Mmu.MmuState.qtype
+                               (.pair Mmu.MmuLookupOut.qtype Mmu.MmuLateIn.qtype)))
+                         Mmu.MmuState.qtype)
+    (icNextFn        : fn ICache.ICacheNextModIn ICache.ICacheNextOut)
+    (dcNextFn        : fn DataCache.DCacheNextIn DataCache.DCacheNextOut)
+    (axiNextFn       : fn (.pair .bool (.pair DbusAxi.DbusAxiState DbusAxi.DbusAxiIn))
+                         DbusAxi.DbusAxiState)
+    (inp : QExpr var fn CpuAclkIn) (rst : QExpr var fn .bool)
+    (ft : QExpr var fn Fetch.FetchState) (decSt : QExpr var fn Fetch.DecompState)
+    (stages : QExpr var fn StageRegs.PipeStagesState)
+    (ex : QExpr var fn StageRegs.ExStage) (mem : QExpr var fn StageRegs.MemStage)
+    (wb : QExpr var fn StageRegs.WbStage) (ptwSh : QExpr var fn StageRegs.PtwDbusShare)
+    (rf : QExpr var fn RegFile.RegFileState) (md : QExpr var fn MulDiv.MulDivState.qtype)
+    (aes : QExpr var fn AesZkn.AesZknState.qtype) (csr : QExpr var fn CsrTrap.CsrTrapState)
+    (mmu : QExpr var fn Mmu.MmuState.qtype) (ic : QExpr var fn ICache.ICacheState)
+    (dc : QExpr var fn DataCache.DataCacheState) (axi : QExpr var fn DbusAxi.DbusAxiState)
+    (dbgM : QExpr var fn Debug.DebugAclkMooreOut) (dbgCtrl : QExpr var fn DebugCoreCtrl)
+    (axiOut : QExpr var fn DbusAxi.DbusAxiOut) (dcWbValid : QExpr var fn .bool)
+    (dcComb : QExpr var fn DataCache.DCacheWbCombOut)
+    (dcCpu : QExpr var fn DataCache.DCacheCpuOut) (dcMem : QExpr var fn DataCache.DCacheMemCmdOut)
+    (dbgCtrlTypes : QExpr var fn DebugCoreCtrl)
+    (csrEarly : QExpr var fn CsrTrap.CsrTrapEarlyOut)
+    (mmuRes : QExpr var fn Mmu.MmuLookupOut.qtype) (dtlbOut : QExpr var fn Mmu.DtlbOut.qtype)
+    (icMmu : QExpr var fn ICache.ICacheMmuLatch) (icRes : QExpr var fn ICache.ICacheLookupOut)
+    (ibusCls : QExpr var fn Fetch.IbusRspOut) (stitch : QExpr var fn Fetch.RvcStitchOut)
+    (dec : QExpr var fn Decode.Rv32Decoded) (icFlush icPrefetchHalt : QExpr var fn .bool)
+    (srcOut : QExpr var fn AluBranchShift.SrcOut.qtype)
+    (exAluOut : QExpr var fn (.bits 32)) (exBrOut : QExpr var fn AluBranchShift.BranchOut.qtype)
+    (exShift1 exStoreData : QExpr var fn (.bits 32))
+    (csrRmw : QExpr var fn CsrTrap.CsrRmwOut) (memRfComb : QExpr var fn (.bits 32))
+    (wbStageOut : QExpr var fn RegFile.WbStageOut)
+    (wbCommit : QExpr var fn PipeArb.WbCommit)
+    (rs1Res rs2Res : QExpr var fn RegFile.ResolveOperandOut)
+    (csrJumpValid exDbgBreakFire branchJumpValid csrWriteSatp decFlushNext wbExcValid :
+      QExpr var fn .bool)
+    (arbOut : QExpr var fn PipeArb.FourStageArbOut)
+    (jumpOut : QExpr var fn PipeArb.JumpArbOut) (pcSel : QExpr var fn (.bits 32))
+    (ibusFlush fetcherHalt mmuIbusBusy s1OutRdy s1InRdy pipeNoExcPending forceDp
+      ptwDbusShare mmuDbusRspClear : QExpr var fn .bool) :
+    QEExpr var fn CpuAclkStepOut :=
+  (quartz|
+    -- WAVE 4: Pure Per-Unit Next-State Updates (explicit top-level `rst`)
+    -- 4A. Fetch (`68` FF) & Decomp (`52` FF)
+    let fetchRes := $fetchNextFn($ft, {
+      rst := $rst, resetVec := ($inp).externalResetVector,
+      step := { icPrefetchHalt := $icPrefetchHalt, throw2Reg := ($decSt).throw2Reg,
+                decIsStuck := ($arbOut).dec.isStuck, decFlushNext := $decFlushNext,
+                nextThrow2 := ($stitch).nextThrow2, s2Halt := ($ibusCls).s2Halt,
+                mmuIbusBusy := $mmuIbusBusy, fetcherHalt := $fetcherHalt,
+                ibusFlush := $ibusFlush, redoFetch := ($ibusCls).redoFetch,
+                jumpValid := ($jumpOut).valid, jumpPc := ($jumpOut).pc } })
+    let decompRes := $decompNextFn($decSt, {
+      rst := $rst, resetVec := ($inp).externalResetVector,
+      step := { icData := ($icRes).decodeData, decIsStuck := ($arbOut).dec.isStuck,
+                decRemoveIt := ($arbOut).dec.removeIt, decFlushNext := $decFlushNext,
+                decIsFiring := ($arbOut).dec.isFiring, jumpValid := ($jumpOut).valid,
+                jumpPc := ($jumpOut).pc, decompInValid := ($ibusCls).decompInValid,
+                decompOutValid := ($stitch).decompOutValid, throw2 := ($stitch).throw2,
+                bufFill := ($stitch).bufFill, nextThrow2 := ($stitch).nextThrow2,
+                injectedDecode := ($stitch).injectedDecode,
+                decodeIsRvc := ($stitch).decodeIsRvc } })
+    -- 4B. StageRegs (`508` FF: `ExStage` 169 + `MemStage` 221 + `WbStage` 116 + `PtwDbusShare`)
+    let bpHit := $Debug.anyBpHit(($dbgM).breakpoints, ($decSt).decodePc)
+    let decDoEbreak :=
+      !($dbgCtrl).haltIt && ((($dec).ctrl.envCtrl == EnvCtrl.ebreak) ||
+        bpHit) && ($dbgCtrl).debugUsed && !($dbgCtrl).disableEbreak
+    let decExCtrl := $mkDecExCtrl(($dec).ctrl, decDoEbreak)
+    let stagesRes := $stageRegsNextFn($stages, {
+      rst := $rst,
+      arb := { decValid := ($stitch).decodeIsValid, decMoving := ($arbOut).dec.isMoving,
+               exStuck := ($arbOut).ex.isStuck, exMoving := ($arbOut).ex.isMoving,
+               exRemoveIt := ($arbOut).ex.removeIt, memStuck := ($arbOut).mem.isStuck,
+               memMoving := ($arbOut).mem.isMoving, memRemoveIt := ($arbOut).mem.removeIt,
+               wbStuck := ($arbOut).wb.isStuck, wbRemoveIt := ($arbOut).wb.removeIt,
+               wbExcValid := $wbExcValid },
+      dp  := { decodePc := ($decSt).decodePc, decodeInst := ($stitch).decodeInst,
+               decodeIsRvc := ($stitch).decodeIsRvc, decodeCtrl := decExCtrl,
+               decodeRs1 := ($rs1Res).value, decodeRs2 := ($rs2Res).value,
+               exAluOut := $exAluOut, exBranchDo := ($exBrOut).branchDo,
+               exBranchCalcHi31 := ($exBrOut).targetPcHi, exShiftRight := $exShift1,
+               exStoreData := $exStoreData, memRfWriteData := $memRfComb,
+               forceDp := $forceDp, ptwAddr := ($mmuRes).ptwCmdAddr ++ 0#2,
+               dcExecRefilling := ($dcCpu).execRefilling, mmuDbusRspClear := $mmuDbusRspClear } })
+    -- 4C. RegFile (`1,063` FF = `bootX0Clr` 1 + `wbBuf` 38 + `regFile` 1,024)
+    let rfRes := $regFileNextFn($rf, {
+      rst := $rst, wbRd := ($wb).inst.rd, wbFinal := ($wbStageOut).wbFinal,
+      wbFire := ($wbStageOut).wbFire })
+    -- 4D. MulDiv (`352` FF) & AesZkn (`64` FF)
+    let mdRes := $mulDivNextFn($md, {
+      div := { rst := $rst, wbStuck := ($arbOut).wb.isStuck, memValid := ($mem).valid,
+               memIsDiv := ($mem).ctrl.isDiv, memInst13 := ($mem).inst.funct3[1],
+               exIsDiv := ($ex).ctrl.mem.isDiv, exInst13 := ($ex).inst[13],
+               exRs1Signed := ($ex).ctrl.isRs1Signed, exRs2Signed := ($ex).ctrl.isRs2Signed,
+               exRs1 := ($ex).rs1, exRs2 := ($ex).rs2 },
+      memStuck := ($arbOut).mem.isStuck,
+      exMulOp := ($ex).inst[13:12], wbMulOp := ($wb).inst.funct3[1:0] })
+    let aesRes := $aesZknNextFn($aes, {
+      exOp := $AesZkn.aesOpOfEx(($ex).inst), exBs := $AesZkn.aesBsOfEx(($ex).inst),
+      exRs2 := ($ex).rs2,
+      memOp := $AesZkn.aesOpOfMem(($mem).inst.opLo2), memBs := ($mem).inst.hi2,
+      memRs1 := ($mem).rs1, wbStuck := ($arbOut).wb.isStuck })
+    -- 4E. CsrTrap (`709` FF = `CsrFile` 590 + `CsrMicro` 119)
+    let decFlushedForCsr := ($arbOut).dec.isFlushed
+    let csrNextIn := $mkCsrNextIn($rst, $csr, $csrEarly, $csrRmw, $ft, $stages, $arbOut,
+      $stitch, $dec, $icRes, $dcCpu, $dbgCtrlTypes, ($inp).extIrq,
+      $branchJumpValid, $exDbgBreakFire)
+    let csrNext := $csrNextFn(csrNextIn)
+    -- 4F. Sv32 MMU (`831` FF = `itlb` 379 + `dtlb` 379 + `ptw` 73)
+    let dcWordLd  := $Lsu.lsuLoadFormatBody(($dcCpu).wbData, ($wb).rfData[1:0], 2#3)
+    let dcRspData := $Lsu.lsuScResult(($wb).ctrl.memWr, ($wb).ctrl.memLrsc,
+                       ($dcCpu).wbExclusiveOk, dcWordLd)
+    let ptwPte : Mmu.Sv32PteLite :=
+      { ppn1 := dcRspData[29:20], ppn0 := dcRspData[19:10]
+      , u := dcRspData[4], x := dcRspData[3], w := dcRspData[2], r := dcRspData[1],
+        v := dcRspData[0] }
+    let ptwRspFromDc : Mmu.PtwRsp :=
+      { valid := ($ptwSh).wb && !($dcCpu).wbIsWrite && !(($dcCpu).wbHaltIt && !($dcCpu).redo)
+      , error := ($dcCpu).wbAccessError || ($dcCpu).wbUnalignedAccess
+      , redo  := ($dcCpu).redo
+      , pte   := ptwPte }
+    let mmuFlushAll :=
+      (($ex).ctrl.isSfenceVma2 && ($ex).valid && !($arbOut).ex.isStuck && !($arbOut).ex.removeIt) ||
+                       ($csrWriteSatp && !($arbOut).ex.isStuck)
+    let mmuNext := $mmuNextFn($rst, ($mmu, ($mmuRes, {
+      flushAll := mmuFlushAll, contextSwitching := $csrJumpValid,
+      pipeNoExcPending := $pipeNoExcPending, execNotStuck := !($arbOut).ex.isStuck,
+      execValid := ($ex).valid, memValid := ($mem).valid, memEnable := ($mem).ctrl.wb.memEn,
+      lastStageValid := ($wb).valid, dcacheExecRefill := ($dcCpu).execRefilling,
+      ibusValid := ($ft).s1InValid, ibusVaHi := ($ft).pcReg[31:12],
+      dbusVaHi := ($mem).rfData[31:12],
+      dBusRsp := ptwRspFromDc })))
+    -- 4G. ICache (`114` FF + 4 bank cmds + 4 tag cmds)
+    let icFillValid :=
+      ($ft).s2Valid && ($icRes).decodeCacheMiss && !($icRes).decodeMmuRefilling &&
+        !($icRes).decodeMmuException
+    let icNext := $icNextFn({
+      rst := $rst, state := $ic, hit := ($icRes).hit, mmu := $icMmu,
+      ctrl := { flush := $icFlush, prefetchPc := ($pcSel)[31:1] ++ false,
+                fetchValid := ($ft).s1InValid, fetchStuck := !$s1InRdy, decodeStuck := !$s1OutRdy,
+                fillValid := icFillValid,
+                memCmdReady := ($inp).ibusRsp.cmdReady, memRspValid := ($inp).ibusRsp.rspValid,
+                memRspData := ($inp).ibusRsp.rspData,
+                memRspError := ($inp).ibusRsp.rspResp != Soc.AxiTypes.AxiResp.okay } })
+    -- 4H. DataCache (`264` FF + 4 data cmds + 4 tag cmds)
+    let dcExecAddr :=
+      $(QExpr.ite forceDp (quartz| ($mmuRes).ptwCmdAddr ++ 0#2) (quartz| ($srcOut).addSub))
+    let dcNextIn := $mkDcNextIn($rst, $dc, $dcComb, $stages, $arbOut, $wbCommit,
+      $axiOut, $dtlbOut, ($inp).sramRd.dcache, dcExecAddr, $forceDp, $ptwDbusShare, $dcWbValid)
+    let dcNext := $dcNextFn(dcNextIn)
+    -- 4I. DBus AXI4 Master Bridge (`188` FF)
+    let axiNext := $axiNextFn($rst, ($axi, {
+      cmdValid := ($dcMem).cmdValid,
+      cmdPayload := { wr := ($dcMem).cmdWr, address := ($dcMem).cmdAddr, data := ($dcMem).cmdData,
+                      mask := ($dcMem).cmdMask, size := ($dcMem).cmdSize,
+                      last := ($dcMem).cmdLast },
+      awReady := ($inp).dbusAxi.awReady, wReady := ($inp).dbusAxi.wReady,
+      bValid := ($inp).dbusAxi.b.valid, arReady := ($inp).dbusAxi.arReady,
+      rValid := ($inp).dbusAxi.r.valid, rResp := ($inp).dbusAxi.r.resp,
+      rData := ($inp).dbusAxi.r.data }))
+    -- 4J. Assemble `CpuAclkState` (`4,213` FF), taped-out `VexCoreOut`, and `DebugCoreTapIn`
+    let cpuNext : CpuAclkState :=
+      { fetch := fetchRes.1, decomp := decompRes.1, stages := stagesRes.1, regFile := rfRes.1
+      , mulDiv := mdRes.1, aesZkn := aesRes.1, csrTrap := csrNext, mmu := mmuNext
+      , icache := icNext.1, dcache := dcNext.state, dbusAxi := axiNext }
+    let coreOut : VexCoreOut :=
+      { satpAsid    := ($csr).file.satp.asid
+      , privilege   := ($csrEarly).effPriv
+      , inWfi       := ($csrEarly).inWfi
+      , dbgResetOut := ($dbgM).debugResetOut
+      , jtagTdo     := ($inp).jtagTdo
+      , ibusCmd     := { cmdValid := ($icRes).memCmdValid, cmdAddr := ($icRes).memCmdAddr,
+                         cmdSize := ($icRes).memCmdSize }
+      , dbusAxi     := $axiOut
+      , sramCmd     := { icacheBanks := icNext.2.1, icacheTags := icNext.2.2,
+                         dcache := dcNext.sram } }
+    let dbgTap := $mkCpuDbgTap($ft, $decSt, $stages, $icRes, ($wbStageOut).wbFinal)
+    { cpuNext := cpuNext, coreOut := coreOut, dbgTap := dbgTap,
+      decIsStuck := ($arbOut).dec.isStuck, decIsFiring := ($arbOut).dec.isFiring })
+
+/-- Wave-3 central arbitration, hazard resolution, commit, jump-arb, and handshake evaluation for
+`stepCpuAclk`, tail-calling `stepCpuWave4`. Factored as `@[reducible, noinline]` so `stepCpuAclk`
+is 100% definitionally unchanged while LCNF compiles each wave with bounded closure depth. -/
+@[reducible, noinline] def stepCpuWave3 {var fn}
+    (wbCommitFn      : fn PipeArb.WbCommitIn PipeArb.WbCommit)
+    (resolveOpFn     : fn RegFile.ResolveOperandIn RegFile.ResolveOperandOut)
+    (fourStageArbFn  : fn PipeArb.FourStageArbIn PipeArb.FourStageArbOut)
+    (jumpArbFn       : fn PipeArb.JumpArbIn PipeArb.JumpArbOut)
+    (nextPcFn        : fn Fetch.NextPcIn (.bits 32))
+    (fetchNextFn     : fn (.pair Fetch.FetchState Fetch.FetchModIn)
+                         (.pair Fetch.FetchState Fetch.FetchState))
+    (decompNextFn    : fn (.pair Fetch.DecompState Fetch.DecompModIn)
+                         (.pair Fetch.DecompState Fetch.DecompState))
+    (stageRegsNextFn : fn (.pair StageRegs.PipeStagesState StageRegs.StageRegsStepIn)
+                         (.pair StageRegs.PipeStagesState StageRegs.PipeStagesState))
+    (regFileNextFn   : fn (.pair RegFile.RegFileState RegFile.RegFileNextIn)
+                         (.pair RegFile.RegFileState RegFile.WbBypassBuf))
+    (mulDivNextFn    : fn (.pair MulDiv.MulDivState.qtype MulDiv.MulDivIn.qtype)
+                         (.pair MulDiv.MulDivState.qtype MulDiv.MulDivOut.qtype))
+    (aesZknNextFn    : fn (.pair AesZkn.AesZknState.qtype AesZkn.AesZknIn.qtype)
+                         (.pair AesZkn.AesZknState.qtype AesZkn.AesZknOut.qtype))
+    (csrNextFn       : fn CsrTrap.CsrTrapNextIn CsrTrap.CsrTrapState)
+    (mmuNextFn       : fn (.pair .bool
+                             (.pair Mmu.MmuState.qtype
+                               (.pair Mmu.MmuLookupOut.qtype Mmu.MmuLateIn.qtype)))
+                         Mmu.MmuState.qtype)
+    (icNextFn        : fn ICache.ICacheNextModIn ICache.ICacheNextOut)
+    (dcNextFn        : fn DataCache.DCacheNextIn DataCache.DCacheNextOut)
+    (axiNextFn       : fn (.pair .bool (.pair DbusAxi.DbusAxiState DbusAxi.DbusAxiIn))
+                         DbusAxi.DbusAxiState)
+    (inp : QExpr var fn CpuAclkIn) (rst : QExpr var fn .bool)
+    (ft : QExpr var fn Fetch.FetchState) (decSt : QExpr var fn Fetch.DecompState)
+    (stages : QExpr var fn StageRegs.PipeStagesState)
+    (ex : QExpr var fn StageRegs.ExStage) (mem : QExpr var fn StageRegs.MemStage)
+    (wb : QExpr var fn StageRegs.WbStage) (ptwSh : QExpr var fn StageRegs.PtwDbusShare)
+    (rf : QExpr var fn RegFile.RegFileState) (md : QExpr var fn MulDiv.MulDivState.qtype)
+    (aes : QExpr var fn AesZkn.AesZknState.qtype) (csr : QExpr var fn CsrTrap.CsrTrapState)
+    (mmu : QExpr var fn Mmu.MmuState.qtype) (ic : QExpr var fn ICache.ICacheState)
+    (dc : QExpr var fn DataCache.DataCacheState) (axi : QExpr var fn DbusAxi.DbusAxiState)
+    (dbgM : QExpr var fn Debug.DebugAclkMooreOut) (dbgCtrl : QExpr var fn DebugCoreCtrl)
+    (dbgInj : QExpr var fn Debug.DebugInjectState)
+    (axiOut : QExpr var fn DbusAxi.DbusAxiOut) (dcWbValid : QExpr var fn .bool)
+    (dcComb : QExpr var fn DataCache.DCacheWbCombOut)
+    (dcCpu : QExpr var fn DataCache.DCacheCpuOut) (dcMem : QExpr var fn DataCache.DCacheMemCmdOut)
+    (dbgCtrlTypes : QExpr var fn DebugCoreCtrl)
+    (csrEarly : QExpr var fn CsrTrap.CsrTrapEarlyOut)
+    (mmuRes : QExpr var fn Mmu.MmuLookupOut.qtype) (dtlbOut : QExpr var fn Mmu.DtlbOut.qtype)
+    (icMmu : QExpr var fn ICache.ICacheMmuLatch) (icRes : QExpr var fn ICache.ICacheLookupOut)
+    (ibusCls : QExpr var fn Fetch.IbusRspOut) (stitch : QExpr var fn Fetch.RvcStitchOut)
+    (dec : QExpr var fn Decode.Rv32Decoded) (icFlush icPrefetchHalt : QExpr var fn .bool)
+    (srcOut : QExpr var fn AluBranchShift.SrcOut.qtype)
+    (exAluOut : QExpr var fn (.bits 32)) (exBrOut : QExpr var fn AluBranchShift.BranchOut.qtype)
+    (exShift1 exStoreData : QExpr var fn (.bits 32))
+    (csrRmw : QExpr var fn CsrTrap.CsrRmwOut) (memRfComb : QExpr var fn (.bits 32))
+    (wbStageOut : QExpr var fn RegFile.WbStageOut) :
+    QEExpr var fn CpuAclkStepOut :=
+  (quartz|
+    -- WAVE 3: Central Arbitration, Hazard Resolution, Commit & Jump Arb
+    -- 3A. WriteBack commit classifier & operand resolution (Decode hazard + bypass)
+    let wbCommit := $wbCommitFn({
+      wbValid := ($wb).valid, wbMemEn := ($wb).ctrl.memEn, wbDbusSharing := ($ptwSh).wb,
+      wbRfWe := ($wb).ctrl.rfWe, wbEnvCtrl := ($wb).ctrl.envCtrl,
+      dcRedo := ($dcCpu).redo, dcWbHalt := ($dcCpu).wbHaltIt,
+      dcWbAccErr := ($dcCpu).wbAccessError, dcWbMmuExc := ($dcCpu).wbMmuException,
+      dcWbUnalign := ($dcCpu).wbUnalignedAccess })
+    let exTap : RegFile.BypassTap :=
+      { valid := ($ex).valid, rfWr := ($ex).ctrl.mem.wb.rfWe, bypassable := ($ex).ctrl.bypEx
+      , rd := ($ex).inst[11:7], data := $exAluOut }
+    let memTap : RegFile.BypassTap :=
+      { valid := ($mem).valid, rfWr := ($mem).ctrl.wb.rfWe, bypassable := ($mem).ctrl.bypMem
+      , rd := ($mem).inst.rd, data := $memRfComb }
+    let wbTap : RegFile.WbTap :=
+      { valid := ($wb).valid, rfWr := ($wb).ctrl.rfWe, rd := ($wb).inst.rd,
+        data := ($wbStageOut).wbFinal }
+    let rs1Res := $resolveOpFn({
+      state := $rf, rsUse := ($dec).rs1Use, rsAddr := ($stitch).decodeInst[19:15],
+      ex := exTap, mem := memTap, wb := wbTap })
+    let rs2Res := $resolveOpFn({
+      state := $rf, rsUse := ($dec).rs2Use, rsAddr := ($stitch).decodeInst[24:20],
+      ex := exTap, mem := memTap, wb := wbTap })
+    -- 3B. Plugin arbitration requests → `fourStageArb`
+    let effPriv         := ($csrEarly).effPriv
+    let allowInterrupts := !(($dbgCtrl).haltIt || ($dbgCtrl).stepIt)
+    let wt              := ($csrEarly).wbTrap
+    let csrJumpValid    := wt.anyTrap || wt.wbIsXret
+    let exDbgBreakFire  := ($ex).valid && ($ex).ctrl.doEbreak && !($mem).valid && !($wb).valid
+    let branchJumpValid := ($mem).valid && ($mem).branchDo
+    let oh              := ($csr).micro.csrDecOh
+    let privTooLow      := effPriv < ($ex).inst[29:28]
+    let csrSelfExc      := ($ex).valid && (
+      (($ex).ctrl.mem.isCsr && (privTooLow || !($CsrTrap.csrAnyRwHit(oh) ||
+        ($CsrTrap.csrAnyRoHit(oh) && ($ex).ctrl.csrRdOp)))) ||
+      ((($ex).ctrl.mem.wb.envCtrl == EnvCtrl.xret) && privTooLow) ||
+      (($ex).ctrl.mem.wb.envCtrl == EnvCtrl.ecall) ||
+      ((($ex).ctrl.mem.wb.envCtrl == EnvCtrl.ebreak) && !(($dbgCtrl).debugUsed &&
+        !($dbgCtrl).disableEbreak)))
+    let csrWriteSatp    :=
+      $CsrTrap.csel(oh, CsrTrap.CsrId.satp) && ($ex).valid && ($ex).ctrl.mem.isCsr &&
+        ($ex).ctrl.csrWrOp && !privTooLow
+    let reschedNxt      := (($ex).valid && ($ex).ctrl.isSfenceVma) || csrWriteSatp
+    let mmuBusy         := ($mmu).ptw.state != 0#3
+    let predJumpVal     := ($stitch).decodeIsValid && ($dec).ctrl.predBranched
+    let anyDecExc       := (($stitch).decodeIsValid && !($dec).legal) || ($ibusCls).ibusExc
+    let decFlushNext    := predJumpVal || anyDecExc
+    let wbExcValid      := !wbCommit.redo && (($csr).micro.excPipe.excValids[3] || wbCommit.busExc)
+    let exSelfStuck     := ($dcCpu).execHaltIt || (($ex).valid && (
+      ($dcCpu).execRefilling || ($ex).ctrl.doEbreak ||
+      (($ex).ctrl.memMgmt && !($dcCpu).flushReady) ||
+      ((($ex).ctrl.mem.wb.envCtrl == EnvCtrl.wfi) && !($csr).micro.wfiWake) ||
+      ((($ex).ctrl.mem.isCsr || ($ex).ctrl.isSfenceVma) && (($mem).valid || ($wb).valid))))
+    let decSelfStuck    :=
+      (mmuBusy && ($mmu).ptw.portSortedOh[1] && ($stitch).decodeIsValid && ($dec).ctrl.memEn) ||
+                           (($dbgInj).injectFsm == 2#3) || ($mmuRes).ptwCmdValid ||
+                           (($stitch).decodeIsValid && (rs1Res.hazard || rs2Res.hazard)) ||
+                           reschedNxt ||
+                             (($csr).micro.pendingIrq.valid && allowInterrupts &&
+                               ($stitch).decodeIsValid) ||
+                           wbCommit.isXret ||
+                             (($mem).valid && (($mem).ctrl.wb.envCtrl == EnvCtrl.xret)) ||
+                           (($ex).valid && (($ex).ctrl.mem.wb.envCtrl == EnvCtrl.xret))
+    let arbOut := $fourStageArbFn({
+      rst := $rst,
+      dec := { isValid := ($stitch).decodeIsValid, haltItself := decSelfStuck,
+               haltByOther := false, flushIt := ($dbgInj).stepInhibit,
+               flushNext := decFlushNext, selfRemove := anyDecExc },
+      ex  := { isValid := ($ex).valid, haltItself := exSelfStuck, haltByOther := false,
+               flushIt := exDbgBreakFire, flushNext := reschedNxt || csrSelfExc,
+               selfRemove := csrSelfExc },
+      mem := { isValid := ($mem).valid,
+               haltItself := ($mem).valid && ($mem).ctrl.isDiv && !($md).div.divDone,
+               haltByOther := false, flushIt := false, flushNext := branchJumpValid,
+               selfRemove := false },
+      wb  := { isValid := ($wb).valid, haltItself := wbCommit.stuck, haltByOther := false,
+               flushIt := false, flushNext := wbCommit.redo || wbCommit.busExc || csrJumpValid,
+               selfRemove := wbCommit.redo || wbCommit.busExc } })
+    -- 3C. 5-Way Jump Priority Arbiter (`wbRedo > csrTrap > memBranch > exResched > decPredict`)
+    -- & `nextPc`
+    let medHitJump := $CsrTrap.medelegHit(($csr).file.medeleg, ($csr).micro.excPipe.excCode)
+    let tgtPrivIsS :=
+      $(QExpr.ite (quartz| ($csr).micro.excPipe.hadException)
+        (quartz| !effPriv[1] && medHitJump)
+        (quartz| !($csr).micro.pendingIrq.targetPrivM))
+    let csrJumpPc  :=
+      $(QExpr.ite (quartz| wt.mretRaw) (quartz| ($csr).file.mTrap.epc)
+        (QExpr.ite (quartz| wt.sretRaw) (quartz| ($csr).file.sTrap.epc)
+          (quartz| (if tgtPrivIsS
+            then ($csr).file.sTrap.tvecBase else ($csr).file.mTrap.tvecBase) ++ 0#2)))
+    let dInstHi    := ($stitch).decodeInst[31:7]
+    let predImmJ   := sext(32,
+      dInstHi[24] ++ dInstHi[12:5] ++ dInstHi[13] ++ dInstHi[23:14] ++ 0#1)
+    let predImmB   := sext(32,
+      dInstHi[24] ++ dInstHi[0] ++ dInstHi[23:18] ++ dInstHi[4:1] ++ 0#1)
+    let predJumpPc :=
+      ($decSt).decodePc + (if ($dec).ctrl.branchCtrl == BranchCtrl.jal then predImmJ else predImmB)
+    let jumpOut := $jumpArbFn({
+      wbRedo     := { valid := wbCommit.redo, pc := ($wb).pc },
+      csrTrap    := { valid := csrJumpValid, pc := csrJumpPc },
+      memBranch  := { valid := branchJumpValid, pc := ($mem).branchCalcHi31 ++ 0#1 },
+      exResched  := { valid := reschedNxt, pc := ($decSt).decodePc },
+      decPredict := { valid := predJumpVal, pc := predJumpPc } })
+    let pcSel := $nextPcFn({
+      pcReg := ($ft).pcReg, inc := ($ft).inc, s2Pc := ($ft).s2Pc, throw2Reg := ($decSt).throw2Reg,
+      redoFetch := ($ibusCls).redoFetch, jumpValid := jumpOut.valid, jumpPc := jumpOut.pc })
+    -- 3D. Shared Fetch/MMU/Cache control handshakes
+    let wbFlushNext := wbCommit.redo || wbCommit.busExc || csrJumpValid
+    let anyExcVal   := wbExcValid || (!wbFlushNext && ($csr).micro.excPipe.excValids[2]) ||
+                       (!arbOut.ex.isFlushed && (($csr).micro.excPipe.excValids[1] ||
+                         csrSelfExc)) ||
+                       (!arbOut.dec.isFlushed && (($csr).micro.excPipe.excValids[0] || anyDecExc))
+    let ibusFlush   :=
+      arbOut.dec.removeIt || (decFlushNext && !arbOut.dec.isStuck) || ($ibusCls).redoFetch
+    let fetcherHalt := anyExcVal || csrJumpValid || exDbgBreakFire || ($dbgCtrl).haltIt ||
+                       (($dbgCtrl).stepIt && (($ft).s1InValid || ($ft).s2Valid))
+    let mmuIbusBusy := mmuBusy && ($mmu).ptw.portSortedOh[0]
+    let s1OutRdy    :=
+      !arbOut.dec.isStuck && ((!($ft).s2Valid) || decFlushNext ||
+        !($stitch).nextThrow2) && !($ibusCls).s2Halt
+    let s1InRdy     := s1OutRdy && !mmuIbusBusy
+    let pipeNoExcPending :=
+      !(($csr).micro.excPipe.excValids[3] || ($csr).micro.excPipe.excValids[2] ||
+        ($csr).micro.excPipe.excValids[1])
+    let forceDp     :=
+      ($mmuRes).ptwCmdValid && !($ex).valid && !($mem).valid && !($wb).valid && pipeNoExcPending
+    let ptwDbusShare := !($dcCpu).execRefilling && forceDp
+    let mmuDbusRspClear :=
+      ($ptwSh).wb && !($dcCpu).wbIsWrite && (($dcCpu).redo || !($dcCpu).wbHaltIt)
+    -- WAVE 4: Pure Per-Unit Next-State Updates (explicit top-level `rst`)
+    $stepCpuWave4(
+      $fetchNextFn, $decompNextFn, $stageRegsNextFn, $regFileNextFn, $mulDivNextFn, $aesZknNextFn,
+      $csrNextFn, $mmuNextFn, $icNextFn, $dcNextFn, $axiNextFn,
+      $inp, $rst, $ft, $decSt, $stages, $ex, $mem, $wb, $ptwSh, $rf, $md, $aes, $csr, $mmu, $ic,
+      $dc, $axi, $dbgM, $dbgCtrl, $axiOut, $dcWbValid, $dcComb, $dcCpu, $dcMem, $dbgCtrlTypes,
+      $csrEarly, $mmuRes, $dtlbOut, $icMmu, $icRes, $ibusCls, $stitch, $dec, $icFlush,
+      $icPrefetchHalt, $srcOut, $exAluOut, $exBrOut, $exShift1, $exStoreData, $csrRmw, $memRfComb,
+      $wbStageOut, wbCommit, rs1Res, rs2Res,
+      csrJumpValid, exDbgBreakFire, branchJumpValid, csrWriteSatp, decFlushNext, wbExcValid,
+      arbOut, jumpOut, pcSel,
+      ibusFlush, fetcherHalt, mmuIbusBusy, s1OutRdy, s1InRdy, pipeNoExcPending, forceDp,
+      ptwDbusShare, mmuDbusRspClear))
+
 /-- Pure 4-wave acyclic `aclk↑` CPU core step (`4,213` FF, single-clock ISA verification target). -/
 def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut where
   name := "stepCpuAclk"
@@ -319,23 +744,23 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
       use axiFullOutFn   := DbusAxi.dbusAxiFullOut
       use csrEarlyFn     := CsrTrap.csrTrapEarlyMod
       use mmuLookupFn    := Mmu.mmuLookup
-      use icLookupFn     := ICache.qICacheLookup
+      use icLookupFn     := ICache.icacheLookupFn
       use rvcDecompFn    := Decode.rvcDecomp
       use rv32DecFn      := Decode.rv32Decode
       use dcWbCombFn     := DataCache.dcacheWbCombMod
-      use srcPluginFn    := AluBranchShift.qSrcPlugin
-      use intAluFn       := AluBranchShift.qIntAlu
-      use branchUnitFn   := AluBranchShift.qBranchUnit
-      use shift1Fn       := AluBranchShift.qShiftStage1
-      use memResMuxFn    := AluBranchShift.qMemResultMux
+      use srcPluginFn    := AluBranchShift.srcPluginFn
+      use intAluFn       := AluBranchShift.intAluFn
+      use branchUnitFn   := AluBranchShift.branchUnitFn
+      use shift1Fn       := AluBranchShift.shiftStage1Fn
+      use memResMuxFn    := AluBranchShift.memResultMuxFn
       use storeAlignFn   := Lsu.lsuStoreAlignMod
-      use wbStageCombFn  := RegFile.qWbStageComb
+      use wbStageCombFn  := RegFile.wbStageCombFn
       use csrRmwFn       := CsrTrap.csrRmwMod
       use wbCommitFn     := PipeArb.wbCommitEval
       use resolveOpFn    := RegFile.resolveOperand
       use fourStageArbFn := PipeArb.fourStageArb
       use jumpArbFn      := PipeArb.jumpArb
-      use nextPcFn       := Fetch.qNextPc
+      use nextPcFn       := Fetch.nextPcFn
       use fetchNextFn    := Fetch.qFetchStep
       use decompNextFn   := Fetch.qDecompStep
       use stageRegsNextFn := StageRegs.qStageRegsStep
@@ -344,7 +769,7 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
       use aesZknNextFn   := AesZkn.qAesZkn
       use csrNextFn      := CsrTrap.csrTrapNextMod
       use mmuNextFn      := Mmu.mmuNext
-      use icNextFn       := ICache.qICacheNext
+      use icNextFn       := ICache.icacheNextFn
       use dcNextFn       := DataCache.dcacheNextMod
       use axiNextFn      := DbusAxi.dbusAxiNext
       fn stepCpuAclk (arg : .pair CpuAclkState CpuAclkIn) : CpuAclkStepOut :=
@@ -442,269 +867,15 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           dcRedo := dcCpu.redo, dcWbAccErr := dcCpu.wbAccessError,
           dcWbMmuExc := dcCpu.wbMmuException, dcWbUnalign := dcCpu.wbUnalignedAccess,
           wbIsDbusSharing := ptwSh.wb, dcWbHalt := dcCpu.wbHaltIt, wbRfWe := wb.ctrl.rfWe })
-        -- WAVE 3: Central Arbitration, Hazard Resolution, Commit & Jump Arb
-        -- 3A. WriteBack commit classifier & operand resolution (Decode hazard + bypass)
-        let wbCommit := wbCommitFn({
-          wbValid := wb.valid, wbMemEn := wb.ctrl.memEn, wbDbusSharing := ptwSh.wb,
-          wbRfWe := wb.ctrl.rfWe, wbEnvCtrl := wb.ctrl.envCtrl,
-          dcRedo := dcCpu.redo, dcWbHalt := dcCpu.wbHaltIt,
-          dcWbAccErr := dcCpu.wbAccessError, dcWbMmuExc := dcCpu.wbMmuException,
-          dcWbUnalign := dcCpu.wbUnalignedAccess })
-        let exTap : RegFile.BypassTap :=
-          { valid := ex.valid, rfWr := ex.ctrl.mem.wb.rfWe, bypassable := ex.ctrl.bypEx
-          , rd := ex.inst[11:7], data := exAluOut }
-        let memTap : RegFile.BypassTap :=
-          { valid := mem.valid, rfWr := mem.ctrl.wb.rfWe, bypassable := mem.ctrl.bypMem
-          , rd := mem.inst.rd, data := memRfComb }
-        let wbTap : RegFile.WbTap :=
-          { valid := wb.valid, rfWr := wb.ctrl.rfWe, rd := wb.inst.rd, data := wbStageOut.wbFinal }
-        let rs1Res := resolveOpFn({
-          state := rf, rsUse := dec.rs1Use, rsAddr := stitch.decodeInst[19:15],
-          ex := exTap, mem := memTap, wb := wbTap })
-        let rs2Res := resolveOpFn({
-          state := rf, rsUse := dec.rs2Use, rsAddr := stitch.decodeInst[24:20],
-          ex := exTap, mem := memTap, wb := wbTap })
-        -- 3B. Plugin arbitration requests → `fourStageArb`
-        let effPriv         := csrEarly.effPriv
-        let allowInterrupts := !(dbgCtrl.haltIt || dbgCtrl.stepIt)
-        let wt              := csrEarly.wbTrap
-        let csrJumpValid    := wt.anyTrap || wt.wbIsXret
-        let exDbgBreakFire  := ex.valid && ex.ctrl.doEbreak && !mem.valid && !wb.valid
-        let branchJumpValid := mem.valid && mem.branchDo
-        let oh              := csr.micro.csrDecOh
-        let privTooLow      := effPriv < ex.inst[29:28]
-        let csrSelfExc      := ex.valid && (
-          (ex.ctrl.mem.isCsr && (privTooLow || !((oh[25:0] != 0#26) ||
-            ((oh[36:26] != 0#11) && ex.ctrl.csrRdOp)))) ||
-          ((ex.ctrl.mem.wb.envCtrl == EnvCtrl.xret) && privTooLow) ||
-          (ex.ctrl.mem.wb.envCtrl == EnvCtrl.ecall) ||
-          ((ex.ctrl.mem.wb.envCtrl == EnvCtrl.ebreak) && !(dbgCtrl.debugUsed &&
-            !dbgCtrl.disableEbreak)))
-        let csrWriteSatp    :=
-          oh[8] && ex.valid && ex.ctrl.mem.isCsr && ex.ctrl.csrWrOp && !privTooLow
-        let reschedNxt      := (ex.valid && ex.ctrl.isSfenceVma) || csrWriteSatp
-        let mmuBusy         := mmu.ptw.state != 0#3
-        let predJumpVal     := stitch.decodeIsValid && dec.ctrl.predBranched
-        let anyDecExc       := (stitch.decodeIsValid && !dec.legal) || ibusCls.ibusExc
-        let decFlushNext    := predJumpVal || anyDecExc
-        let wbExcValid      := !wbCommit.redo && (csr.micro.excPipe.excValids[3] || wbCommit.busExc)
-        let exSelfStuck     := dcCpu.execHaltIt || (ex.valid && (
-          dcCpu.execRefilling || ex.ctrl.doEbreak ||
-          (ex.ctrl.memMgmt && !dcCpu.flushReady) ||
-          ((ex.ctrl.mem.wb.envCtrl == EnvCtrl.wfi) && !csr.micro.wfiWake) ||
-          ((ex.ctrl.mem.isCsr || ex.ctrl.isSfenceVma) && (mem.valid || wb.valid))))
-        let decSelfStuck    :=
-          (mmuBusy && mmu.ptw.portSortedOh[1] && stitch.decodeIsValid && dec.ctrl.memEn) ||
-                               (dbgInj.injectFsm == 2#3) || mmuRes.ptwCmdValid ||
-                               (stitch.decodeIsValid && (rs1Res.hazard || rs2Res.hazard)) ||
-                               reschedNxt ||
-                                 (csr.micro.pendingIrq.valid && allowInterrupts &&
-                                   stitch.decodeIsValid) ||
-                               wbCommit.isXret ||
-                                 (mem.valid && (mem.ctrl.wb.envCtrl == EnvCtrl.xret)) ||
-                               (ex.valid && (ex.ctrl.mem.wb.envCtrl == EnvCtrl.xret))
-        let arbOut := fourStageArbFn({
-          rst := rst,
-          dec := { isValid := stitch.decodeIsValid, haltItself := decSelfStuck,
-                   haltByOther := false, flushIt := dbgInj.stepInhibit,
-                   flushNext := decFlushNext, selfRemove := anyDecExc },
-          ex  := { isValid := ex.valid, haltItself := exSelfStuck, haltByOther := false,
-                   flushIt := exDbgBreakFire, flushNext := reschedNxt || csrSelfExc,
-                   selfRemove := csrSelfExc },
-          mem := { isValid := mem.valid,
-                   haltItself := mem.valid && mem.ctrl.isDiv && !md.div.divDone,
-                   haltByOther := false, flushIt := false, flushNext := branchJumpValid,
-                   selfRemove := false },
-          wb  := { isValid := wb.valid, haltItself := wbCommit.stuck, haltByOther := false,
-                   flushIt := false, flushNext := wbCommit.redo || wbCommit.busExc || csrJumpValid,
-                   selfRemove := wbCommit.redo || wbCommit.busExc } })
-        -- 3C. 5-Way Jump Priority Arbiter (`wbRedo > csrTrap > memBranch > exResched > decPredict`)
-        -- & `nextPc`
-        let medHitJump := $CsrTrap.medelegHit(csr.file.medeleg, csr.micro.excPipe.excCode)
-        let tgtPrivIsS :=
-          if csr.micro.excPipe.hadException then (!effPriv[1] &&
-            medHitJump) else !csr.micro.pendingIrq.targetPrivM
-        let csrJumpPc  := if wt.mretRaw then csr.file.mTrap.epc
-                          else if wt.sretRaw then csr.file.sTrap.epc
-                          else (if tgtPrivIsS
-                            then csr.file.sTrap.tvecBase else csr.file.mTrap.tvecBase) ++ 0#2
-        let dInstHi    := stitch.decodeInst[31:7]
-        let predImmJ   := sext(32,
-          dInstHi[24] ++ dInstHi[12:5] ++ dInstHi[13] ++ dInstHi[23:14] ++ 0#1)
-        let predImmB   := sext(32,
-          dInstHi[24] ++ dInstHi[0] ++ dInstHi[23:18] ++ dInstHi[4:1] ++ 0#1)
-        let predJumpPc :=
-          decSt.decodePc + (if dec.ctrl.branchCtrl == BranchCtrl.jal then predImmJ else predImmB)
-        let jumpOut := jumpArbFn({
-          wbRedo     := { valid := wbCommit.redo, pc := wb.pc },
-          csrTrap    := { valid := csrJumpValid, pc := csrJumpPc },
-          memBranch  := { valid := branchJumpValid, pc := mem.branchCalcHi31 ++ 0#1 },
-          exResched  := { valid := reschedNxt, pc := decSt.decodePc },
-          decPredict := { valid := predJumpVal, pc := predJumpPc } })
-        let pcSel := nextPcFn({
-          pcReg := ft.pcReg, inc := ft.inc, s2Pc := ft.s2Pc, throw2Reg := decSt.throw2Reg,
-          redoFetch := ibusCls.redoFetch, jumpValid := jumpOut.valid, jumpPc := jumpOut.pc })
-        -- 3D. Shared Fetch/MMU/Cache control handshakes
-        let wbFlushNext := wbCommit.redo || wbCommit.busExc || csrJumpValid
-        let anyExcVal   := wbExcValid || (!wbFlushNext && csr.micro.excPipe.excValids[2]) ||
-                           (!arbOut.ex.isFlushed && (csr.micro.excPipe.excValids[1] ||
-                             csrSelfExc)) ||
-                           (!arbOut.dec.isFlushed && (csr.micro.excPipe.excValids[0] || anyDecExc))
-        let ibusFlush   :=
-          arbOut.dec.removeIt || (decFlushNext && !arbOut.dec.isStuck) || ibusCls.redoFetch
-        let fetcherHalt := anyExcVal || csrJumpValid || exDbgBreakFire || dbgCtrl.haltIt ||
-                           (dbgCtrl.stepIt && (ft.s1InValid || ft.s2Valid))
-        let mmuIbusBusy := mmuBusy && mmu.ptw.portSortedOh[0]
-        let s1OutRdy    :=
-          !arbOut.dec.isStuck && ((!ft.s2Valid) || decFlushNext ||
-            !stitch.nextThrow2) && !ibusCls.s2Halt
-        let s1InRdy     := s1OutRdy && !mmuIbusBusy
-        let pipeNoExcPending :=
-          !(csr.micro.excPipe.excValids[3] || csr.micro.excPipe.excValids[2] ||
-            csr.micro.excPipe.excValids[1])
-        let forceDp     :=
-          mmuRes.ptwCmdValid && !ex.valid && !mem.valid && !wb.valid && pipeNoExcPending
-        let ptwDbusShare := !dcCpu.execRefilling && forceDp
-        let mmuDbusRspClear := ptwSh.wb && !dcCpu.wbIsWrite && (dcCpu.redo || !dcCpu.wbHaltIt)
-        -- WAVE 4: Pure Per-Unit Next-State Updates (explicit top-level `rst`)
-        -- 4A. Fetch (`68` FF) & Decomp (`52` FF)
-        let fetchRes := fetchNextFn(ft, {
-          rst := rst, resetVec := inp.externalResetVector,
-          step := { icPrefetchHalt := icPrefetchHalt, throw2Reg := decSt.throw2Reg,
-                    decIsStuck := arbOut.dec.isStuck, decFlushNext := decFlushNext,
-                    nextThrow2 := stitch.nextThrow2, s2Halt := ibusCls.s2Halt,
-                    mmuIbusBusy := mmuIbusBusy, fetcherHalt := fetcherHalt,
-                    ibusFlush := ibusFlush, redoFetch := ibusCls.redoFetch,
-                    jumpValid := jumpOut.valid, jumpPc := jumpOut.pc } })
-        let decompRes := decompNextFn(decSt, {
-          rst := rst, resetVec := inp.externalResetVector,
-          step := { icData := icRes.decodeData, decIsStuck := arbOut.dec.isStuck,
-                    decRemoveIt := arbOut.dec.removeIt, decFlushNext := decFlushNext,
-                    decIsFiring := arbOut.dec.isFiring, jumpValid := jumpOut.valid,
-                    jumpPc := jumpOut.pc, decompInValid := ibusCls.decompInValid,
-                    decompOutValid := stitch.decompOutValid, throw2 := stitch.throw2,
-                    bufFill := stitch.bufFill, nextThrow2 := stitch.nextThrow2,
-                    injectedDecode := stitch.injectedDecode, decodeIsRvc := stitch.decodeIsRvc } })
-        -- 4B. StageRegs (`508` FF: `ExStage` 169 + `MemStage` 221 + `WbStage` 116 + `PtwDbusShare`)
-        let decPcHalf := decSt.decodePc[31:1]
-        let bps := dbgM.breakpoints
-        let bpHit := (bps[0].valid && (bps[0].pcHi == decPcHalf)) ||
-                     (bps[1].valid && (bps[1].pcHi == decPcHalf)) ||
-                     (bps[2].valid && (bps[2].pcHi == decPcHalf)) ||
-                     (bps[3].valid && (bps[3].pcHi == decPcHalf))
-        let decDoEbreak :=
-          !dbgCtrl.haltIt && ((dec.ctrl.envCtrl)[2] ||
-            bpHit) && dbgCtrl.debugUsed && !dbgCtrl.disableEbreak
-        let decExCtrl := $mkDecExCtrl(dec.ctrl, decDoEbreak)
-        let stagesRes := stageRegsNextFn(stages, {
-          rst := rst,
-          arb := { decValid := stitch.decodeIsValid, decMoving := arbOut.dec.isMoving,
-                   exStuck := arbOut.ex.isStuck, exMoving := arbOut.ex.isMoving,
-                   exRemoveIt := arbOut.ex.removeIt, memStuck := arbOut.mem.isStuck,
-                   memMoving := arbOut.mem.isMoving, memRemoveIt := arbOut.mem.removeIt,
-                   wbStuck := arbOut.wb.isStuck, wbRemoveIt := arbOut.wb.removeIt,
-                   wbExcValid := wbExcValid },
-          dp  := { decodePc := decSt.decodePc, decodeInst := stitch.decodeInst,
-                   decodeIsRvc := stitch.decodeIsRvc, decodeCtrl := decExCtrl,
-                   decodeRs1 := rs1Res.value, decodeRs2 := rs2Res.value,
-                   exAluOut := exAluOut, exBranchDo := exBrOut.branchDo,
-                   exBranchCalcHi31 := exBrOut.targetPcHi, exShiftRight := exShift1,
-                   exStoreData := exStoreData, memRfWriteData := memRfComb,
-                   forceDp := forceDp, ptwAddr := mmuRes.ptwCmdAddr ++ 0#2,
-                   dcExecRefilling := dcCpu.execRefilling, mmuDbusRspClear := mmuDbusRspClear } })
-        -- 4C. RegFile (`1,063` FF = `bootX0Clr` 1 + `wbBuf` 38 + `regFile` 1,024)
-        let rfRes := regFileNextFn(rf, {
-          rst := rst, wbRd := wb.inst.rd, wbFinal := wbStageOut.wbFinal,
-          wbFire := wbStageOut.wbFire })
-        -- 4D. MulDiv (`352` FF) & AesZkn (`64` FF)
-        let mdRes := mulDivNextFn(md, {
-          div := { rst := rst, wbStuck := arbOut.wb.isStuck, memValid := mem.valid,
-                   memIsDiv := mem.ctrl.isDiv, memInst13 := mem.inst.funct3[1],
-                   exIsDiv := ex.ctrl.mem.isDiv, exInst13 := ex.inst[13],
-                   exRs1Signed := ex.ctrl.isRs1Signed, exRs2Signed := ex.ctrl.isRs2Signed,
-                   exRs1 := ex.rs1, exRs2 := ex.rs2 },
-          memStuck := arbOut.mem.isStuck,
-          exMulOp := ex.inst[13:12], wbMulOp := wb.inst.funct3[1:0] })
-        let aesRes := aesZknNextFn(aes, {
-          exOp := ex.inst[26] ++ ex.inst[27], exBs := ex.inst[31:30], exRs2 := ex.rs2,
-          memOp := mem.inst.opLo2[0] ++ mem.inst.opLo2[1], memBs := mem.inst.hi2,
-          memRs1 := mem.rs1, wbStuck := arbOut.wb.isStuck })
-        -- 4E. CsrTrap (`709` FF = `CsrFile` 590 + `CsrMicro` 119)
-        let decFlushedForCsr := arbOut.dec.isFlushed
-        let csrNextIn := $mkCsrNextIn(rst, csr, csrEarly, csrRmw, ft, stages, arbOut,
-          stitch, dec, icRes, dcCpu, dbgCtrlTypes, inp.extIrq, branchJumpValid, exDbgBreakFire)
-        let csrNext := csrNextFn(csrNextIn)
-        -- 4F. Sv32 MMU (`831` FF = `itlb` 379 + `dtlb` 379 + `ptw` 73)
-        let dcWbRaw  := dcCpu.wbData
-        let dcByte0  := $qMux4(wb.rfData[1:0], dcWbRaw[7:0], dcWbRaw[15:8], dcWbRaw[23:16],
-          dcWbRaw[31:24])
-        let dcHalf0  := (if wb.rfData[1] then dcWbRaw[31:24] else dcWbRaw[15:8]) ++ dcByte0
-        let dcWordLd := dcWbRaw[31:16] ++ dcHalf0
-        let dcRspData := if wb.ctrl.memLrsc && wb.ctrl.memWr
-                           then zext(32, !dcCpu.wbExclusiveOk) else dcWordLd
-        let ptwPte : Mmu.Sv32PteLite :=
-          { ppn1 := dcRspData[29:20], ppn0 := dcRspData[19:10]
-          , u := dcRspData[4], x := dcRspData[3], w := dcRspData[2], r := dcRspData[1],
-            v := dcRspData[0] }
-        let ptwRspFromDc : Mmu.PtwRsp :=
-          { valid := ptwSh.wb && !dcCpu.wbIsWrite && !(dcCpu.wbHaltIt && !dcCpu.redo)
-          , error := dcCpu.wbAccessError || dcCpu.wbUnalignedAccess
-          , redo  := dcCpu.redo
-          , pte   := ptwPte }
-        let mmuFlushAll :=
-          (ex.ctrl.isSfenceVma2 && ex.valid && !arbOut.ex.isStuck && !arbOut.ex.removeIt) ||
-                           (csrWriteSatp && !arbOut.ex.isStuck)
-        let mmuNext := mmuNextFn(rst, (mmu, (mmuRes, {
-          flushAll := mmuFlushAll, contextSwitching := csrJumpValid,
-          pipeNoExcPending := pipeNoExcPending, execNotStuck := !arbOut.ex.isStuck,
-          execValid := ex.valid, memValid := mem.valid, memEnable := mem.ctrl.wb.memEn,
-          lastStageValid := wb.valid, dcacheExecRefill := dcCpu.execRefilling,
-          ibusValid := ft.s1InValid, ibusVaHi := ft.pcReg[31:12], dbusVaHi := mem.rfData[31:12],
-          dBusRsp := ptwRspFromDc })))
-        -- 4G. ICache (`114` FF + 4 bank cmds + 4 tag cmds)
-        let icFillValid :=
-          ft.s2Valid && icRes.decodeCacheMiss && !icRes.decodeMmuRefilling &&
-            !icRes.decodeMmuException
-        let icNext := icNextFn({
-          rst := rst, state := ic, hit := icRes.hit, mmu := icMmu,
-          ctrl := { flush := icFlush, prefetchPc := pcSel[31:1] ++ false,
-                    fetchValid := ft.s1InValid, fetchStuck := !s1InRdy, decodeStuck := !s1OutRdy,
-                    fillValid := icFillValid, fillAddr := icRes.decodePhysAddr[31:5] ++ 0#5,
-                    memCmdReady := inp.ibusRsp.cmdReady, memRspValid := inp.ibusRsp.rspValid,
-                    memRspData := inp.ibusRsp.rspData,
-                    memRspError := inp.ibusRsp.rspResp != 0#2 } })
-        -- 4H. DataCache (`264` FF + 4 data cmds + 4 tag cmds)
-        let dcExecAddr := if forceDp then mmuRes.ptwCmdAddr ++ 0#2 else srcOut.addSub
-        let dcNextIn := $mkDcNextIn(rst, dc, dcComb, stages, arbOut, wbCommit,
-          axiOut, dtlbOut, inp.sramRd.dcache, dcExecAddr, forceDp, ptwDbusShare, dcWbValid)
-        let dcNext := dcNextFn(dcNextIn)
-        -- 4I. DBus AXI4 Master Bridge (`188` FF)
-        let axiNext := axiNextFn(rst, (axi, {
-          cmdValid := dcMem.cmdValid,
-          cmdPayload := { wr := dcMem.cmdWr, address := dcMem.cmdAddr, data := dcMem.cmdData,
-                          mask := dcMem.cmdMask, size := dcMem.cmdSize, last := dcMem.cmdLast },
-          awReady := inp.dbusAxi.awReady, wReady := inp.dbusAxi.wReady,
-          bValid := inp.dbusAxi.bValid, arReady := inp.dbusAxi.arReady,
-          rValid := inp.dbusAxi.rValid, rResp := inp.dbusAxi.rResp, rData := inp.dbusAxi.rData }))
-        -- 4J. Assemble `CpuAclkState` (`4,213` FF), taped-out `VexCoreOut`, and `DebugCoreTapIn`
-        let cpuNext : CpuAclkState :=
-          { fetch := fetchRes.1, decomp := decompRes.1, stages := stagesRes.1, regFile := rfRes.1
-          , mulDiv := mdRes.1, aesZkn := aesRes.1, csrTrap := csrNext, mmu := mmuNext
-          , icache := icNext.1, dcache := dcNext.state, dbusAxi := axiNext }
-        let coreOut : VexCoreOut :=
-          { satpAsid    := csr.file.satp.asid
-          , privilege   := csrEarly.effPriv
-          , inWfi       := csrEarly.inWfi
-          , dbgResetOut := dbgM.debugResetOut
-          , jtagTdo     := inp.jtagTdo
-          , ibusCmd     := { cmdValid := icRes.memCmdValid, cmdAddr := icRes.memCmdAddr,
-                             cmdSize := icRes.memCmdSize }
-          , dbusAxi     := axiOut
-          , sramCmd     := { icacheBanks := icNext.2.1, icacheTags := icNext.2.2,
-                             dcache := dcNext.sram } }
-        let dbgTap := $mkCpuDbgTap(ft, decSt, stages, icRes, wbStageOut.wbFinal)
-        { cpuNext := cpuNext, coreOut := coreOut, dbgTap := dbgTap,
-          decIsStuck := arbOut.dec.isStuck, decIsFiring := arbOut.dec.isFiring })
+        -- WAVE 3–4: Central Arbitration, Commit, Jump Arb & Per-Unit Next-State Updates
+        $stepCpuWave3(
+          wbCommitFn, resolveOpFn, fourStageArbFn, jumpArbFn, nextPcFn,
+          fetchNextFn, decompNextFn, stageRegsNextFn, regFileNextFn, mulDivNextFn, aesZknNextFn,
+          csrNextFn, mmuNextFn, icNextFn, dcNextFn, axiNextFn,
+          inp, rst, ft, decSt, stages, ex, mem, wb, ptwSh, rf, md, aes, csr, mmu, ic, dc, axi,
+          dbgM, dbgCtrl, dbgInj, axiOut, dcWbValid, dcComb, dcCpu, dcMem, dbgCtrlTypes, csrEarly,
+          mmuRes, dtlbOut, icMmu, icRes, ibusCls, stitch, dec, icFlush, icPrefetchHalt,
+          srcOut, exAluOut, exBrOut, exShift1, exStoreData, csrRmw, memRfComb, wbStageOut))
 
 /-! ## 3. Thin 3-Clock-Domain `qVexRiscvCore` Wrapper (`4,625` FF) -/
 
@@ -767,55 +938,36 @@ theorem vexCoreState_exact_4625 :
     VexCoreOut.wf = true ∧ VexCoreOut.hasNoPadding = true := by
   decide
 
-/-- O(1) modular `.Wf` proof of `stepCpuAclk` via `FastWf.QFnsRel.bindClosed`. -/
+/-- O(1) modular `.Wf` proof of `stepCpuAclk` via batched `FastWf.QFnsRel.bindClosed31` +
+`fast_quartz_wf`. -/
 theorem stepCpuAclk_wf : stepCpuAclk.Wf := by
   intro var1 var2 fn1 fn2
   unfold stepCpuAclk
   dsimp only
-  refine QFnsRel.bindClosed DbusAxi.dbusAxiFullOut_wf fun _ _ =>
-         QFnsRel.bindClosed CsrTrap.csrTrapEarlyMod_wf fun _ _ =>
-         QFnsRel.bindClosed Mmu.mmuLookup_wf fun _ _ =>
-         QFnsRel.bindClosed ICache.qICacheLookup_wf fun _ _ =>
-         QFnsRel.bindClosed Decode.rvcDecomp_wf fun _ _ =>
-         QFnsRel.bindClosed Decode.rv32Decode_wf fun _ _ =>
-         QFnsRel.bindClosed DataCache.dcacheWbCombMod_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qSrcPlugin_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qIntAlu_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qBranchUnit_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qShiftStage1_wf fun _ _ =>
-         QFnsRel.bindClosed AluBranchShift.qMemResultMux_wf fun _ _ =>
-         QFnsRel.bindClosed Lsu.lsuStoreAlignMod_wf fun _ _ =>
-         QFnsRel.bindClosed RegFile.qWbStageComb_wf fun _ _ =>
-         QFnsRel.bindClosed CsrTrap.csrRmwMod_wf fun _ _ =>
-         QFnsRel.bindClosed PipeArb.wbCommitEval_wf fun _ _ =>
-         QFnsRel.bindClosed RegFile.resolveOperand_wf fun _ _ =>
-         QFnsRel.bindClosed PipeArb.fourStageArb_wf fun _ _ =>
-         QFnsRel.bindClosed PipeArb.jumpArb_wf fun _ _ =>
-         QFnsRel.bindClosed Fetch.qNextPc_wf fun _ _ =>
-         QFnsRel.bindClosed Fetch.qFetchStep_wf.1 fun _ _ =>
-         QFnsRel.bindClosed Fetch.qDecompStep_wf.1 fun _ _ =>
-         QFnsRel.bindClosed StageRegs.qStageRegsStep_wf.1 fun _ _ =>
-         QFnsRel.bindClosed RegFile.qRegFileNext_wf.1 fun _ _ =>
-         QFnsRel.bindClosed MulDiv.qMulDiv_wf.1 fun _ _ =>
-         QFnsRel.bindClosed AesZkn.qAesZkn_wf.1 fun _ _ =>
-         QFnsRel.bindClosed CsrTrap.csrTrapNextMod_wf fun _ _ =>
-         QFnsRel.bindClosed Mmu.mmuNext_wf fun _ _ =>
-         QFnsRel.bindClosed ICache.qICacheNext_wf fun _ _ =>
-         QFnsRel.bindClosed DataCache.dcacheNextMod_wf fun _ _ =>
-         QFnsRel.bindClosed DbusAxi.dbusAxiNext_wf fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed31
+    DbusAxi.dbusAxiFullOut_wf CsrTrap.csrTrapEarlyMod_wf Mmu.mmuLookup_wf ICache.icacheLookupFn_wf
+    Decode.rvcDecomp_wf Decode.rv32Decode_wf DataCache.dcacheWbCombMod_wf
+    AluBranchShift.srcPluginFn_wf AluBranchShift.intAluFn_wf AluBranchShift.branchUnitFn_wf
+    AluBranchShift.shiftStage1Fn_wf AluBranchShift.memResultMuxFn_wf Lsu.lsuStoreAlignMod_wf
+    RegFile.wbStageCombFn_wf CsrTrap.csrRmwMod_wf PipeArb.wbCommitEval_wf RegFile.resolveOperand_wf
+    PipeArb.fourStageArb_wf PipeArb.jumpArb_wf Fetch.nextPcFn_wf Fetch.qFetchStep_wf.1
+    Fetch.qDecompStep_wf.1 StageRegs.qStageRegsStep_wf.1 RegFile.qRegFileNext_wf.1
+    MulDiv.qMulDiv_wf.1 AesZkn.qAesZkn_wf.1 CsrTrap.csrTrapNextMod_wf Mmu.mmuNext_wf
+    ICache.icacheNextFn_wf DataCache.dcacheNextMod_wf DbusAxi.dbusAxiNext_wf
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+        _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
-/-- O(1) modular `.Wf` proof of `qVexRiscvCore` (`4,625` FF) via `FastWf.QFnsRel.bindClosed`. -/
+/-- O(1) modular `.Wf` proof of `qVexRiscvCore` (`4,625` FF) via `FastWf.QFnsRel.bindClosed5`. -/
 theorem qVexRiscvCore_wf : qVexRiscvCore.Wf := by
   refine ⟨?_, QSeqModule.wf_bads_nil⟩
   intro var1 var2 fn1 fn2
   unfold qVexRiscvCore mkSeq
   dsimp only
-  refine QFnsRel.bindClosed Debug.debugAclkMooreOut_wf fun _ _ =>
-         QFnsRel.bindClosed stepCpuAclk_wf fun _ _ =>
-         QFnsRel.bindClosed Debug.stepDebugAclk_wf fun _ _ =>
-         QFnsRel.bindClosed Debug.stepJtagTckPos_wf fun _ _ =>
-         QFnsRel.bindClosed Debug.stepJtagTckNeg_wf fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed5
+    Debug.debugAclkMooreOut_wf stepCpuAclk_wf Debug.stepDebugAclk_wf
+    Debug.stepJtagTckPos_wf Debug.stepJtagTckNeg_wf
+    fun _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
 /-- Denotational evaluation of a combinational `QCombModule`. -/

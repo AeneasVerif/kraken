@@ -29,7 +29,7 @@ roots = ["LeanQbeAttest"]
 name = "AttestTest"
 srcDir = "Test"
 roots = [
-  "AttestToy", "AttestTest", "AttestPinX64Test", "AttestPinArm64Test",
+  "AttestToy", "AttestCommon", "AttestTest", "AttestPinX64Test", "AttestPinArm64Test",
   "AttestInterpTest", "AttestInterpX64Test", "AttestInterpArm64Test"
 ]
 

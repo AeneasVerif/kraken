@@ -49,7 +49,7 @@ theorem armJnzGprInv_spec {fn : Reg → Bool → Sym → List Directive × FlagM
   dsimp only [armGpr] at hfn
   cases hfn
   letI := h
-  have hl' : Labels.label! l = Host.addrOf j := hl
+  have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
   have stepBr : ∀ {k' : Nat} {x : XReg} {s' : MachineData} {post' : MachineState → Prop},
       [Kraken.Directive.instr (armJnzBit0I inv x l)].IsInfixAt Host.prog k' →
       ((s'.regs.getXReg x).toBitVec.setWidth 32).getLsbD 0 = b →

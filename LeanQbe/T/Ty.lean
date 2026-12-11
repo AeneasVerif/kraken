@@ -86,10 +86,18 @@ abbrev f128 : Ty := .float .q
   | 0, t => t
   | k + 1, t => .pair (Ty.vec k t) (Ty.vec k t)
 
+abbrev v16i8 : Ty := Ty.vec 4 i8
+abbrev v8i16 : Ty := Ty.vec 3 i16
 abbrev v4i32 : Ty := Ty.vec 2 i32
-abbrev v8i32 : Ty := Ty.vec 3 i32
 abbrev v2i64 : Ty := Ty.vec 1 i64
+abbrev v32i8 : Ty := Ty.vec 5 i8
+abbrev v16i16 : Ty := Ty.vec 4 i16
+abbrev v8i32 : Ty := Ty.vec 3 i32
+abbrev v4i64 : Ty := Ty.vec 2 i64
 abbrev v4f32 : Ty := Ty.vec 2 f32
+abbrev v2f64 : Ty := Ty.vec 1 f64
+abbrev v8f32 : Ty := Ty.vec 3 f32
+abbrev v4f64 : Ty := Ty.vec 2 f64
 
 /-- Type of a comparison mask: one `bool` per leaf. -/
 @[reducible] def Ty.mask : Ty → Ty

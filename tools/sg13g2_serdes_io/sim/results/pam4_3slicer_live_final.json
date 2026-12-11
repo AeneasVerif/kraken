@@ -1,0 +1,34 @@
+[
+  {
+    "phi": 150,
+    "whi": 7.6,
+    "wlo": 3.6,
+    "n_sym": 68,
+    "sym_err": 0,
+    "msb_err": 0
+  },
+  {
+    "phi": 150,
+    "whi": 7.6,
+    "wlo": 4.0,
+    "n_sym": 68,
+    "sym_err": 0,
+    "msb_err": 0
+  },
+  {
+    "phi": 150,
+    "whi": 8.0,
+    "wlo": 3.8,
+    "n_sym": 68,
+    "sym_err": 0,
+    "msb_err": 0
+  },
+  {
+    "phi": 152,
+    "whi": 8.0,
+    "wlo": 3.8,
+    "n_sym": 68,
+    "sym_err": 0,
+    "msb_err": 0
+  }
+]

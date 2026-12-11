@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_clo_under
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers

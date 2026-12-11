@@ -64,13 +64,13 @@ theorem acyc_single_sem {exits : List Sym} {bound : Nat}
     (hcm : ∃ cc, c = Chunk.acyc cc ∧ cc.fs = [f])
     (hnm : f.name = nm) (has : f.as = [i64]) (hrs : f.rs = [i64])
     (xs : Tup Val [i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost)
-    (hwp : Func.wp (Env.extStep ⟨[f], externsOfSigs exts, exits⟩ Γ) f.body
+    (hwp : Func.wp (Env.extStep ⟨[f], externsOfSigs exts, exits, []⟩ Γ) f.body
       (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X) :
     c.sem exts Γ nm [i64] [i64] xs m Q X := by
   rcases hcm with ⟨cc, hceq, hfs⟩
   subst hceq; subst hnm
   have hf : f ∈ cc.fs := by rw [hfs]; exact List.mem_cons_self
-  have hsem : Env.semScc ⟨cc.fs, externsOfSigs exts, exits⟩ Γ f.name f.as f.rs
+  have hsem : Env.semScc ⟨cc.fs, externsOfSigs exts, exits, []⟩ Γ f.name f.as f.rs
       (has ▸ xs) m (fun r m' => Q (hrs ▸ r) m') X := by
     dsimp only [Env.semScc]
     rw [Env.lfp_fix (sccOp_mono _ _), hfs]

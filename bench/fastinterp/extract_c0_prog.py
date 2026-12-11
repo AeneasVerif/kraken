@@ -14,104 +14,36 @@ import pathlib
 import re
 import sys
 
-C0_MACRO_RE = re.compile(
-    r'(?:arisca_c0!|bitblast_c0!|cec_c0!|fastinterp_c0!|rt_r1_c0!)'
-    r'(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"',
-    re.S,
-)
-WRAP5_FUEL_RE = re.compile(
-    r'fastinterp_wrap5_fuel_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)'
-)
-WRAP6_RE = re.compile(
-    r'fastinterp_wrap6_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)'
-)
-C0_HEADER_RE = re.compile(
-    r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"',
-    re.S,
-)
-LEAN_STR_DEF_RE = re.compile(
-    r'def\s+(lcnfC0LayoutSrc|lcnfC0RtSrc)\s*:\s*String\s*:=\s*'
-    r'(?:lcnfC0LayoutSrc\s*\+\+\s*)?"((?:\\.|[^"\\])*)"',
-    re.S,
-)
+SCRIPTS_PERF_DIR = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "perf"
+if str(SCRIPTS_PERF_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_PERF_DIR))
+
+import c0_extract_common as cec0  # noqa: E402
+
+C0_MACRO_RE = cec0.make_c0_block_re(("arisca_c0!", "bitblast_c0!", "cec_c0!", "fastinterp_c0!", "rt_r1_c0!"))
+WRAP5_FUEL_RE = re.compile(r"fastinterp_wrap5_fuel_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)")
+WRAP6_RE = re.compile(r"fastinterp_wrap6_c0!\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)")
+C0_HEADER_RE = cec0.C0_HEADER_RE
+LEAN_STR_DEF_RE = re.compile(r'def\s+(lcnfC0LayoutSrc|lcnfC0RtSrc)\s*:\s*String\s*:=\s*(?:lcnfC0LayoutSrc\s*\+\+\s*)?"((?:\\.|[^"\\])*)"', re.S)
+
+unescape_lean_str, strip_local_includes = cec0.unescape_lean_c0_str, cec0.strip_local_includes
 
 
-def unescape_lean_str(raw: str) -> str:
-    return (
-        raw.replace('\\"', '"')
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\\\", "\\")
+def _extract_wrap_blocks(txt: str) -> list[tuple[int, str, str]]:
+    out: list[tuple[int, str, str]] = []
+    specs = (
+        (WRAP5_FUEL_RE, "u64 a0, u64 a1, u64 work_ptr, u64 work_cap, u64 fuel", "  (void)p2;\n  (void)len2;\n  if (len1 < 16ULL) { return 0ULL; }\n  u64 w = (po + 63ULL) & (~63ULL);\n  if (w - po > n) { return 0ULL; }\n  u64 fuel = 0ULL;\n  memcpy(&fuel, (const void *)(uintptr_t)p1, 8);\n", "p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel"),
+        (WRAP6_RE, "u64 a0, u64 a1, u64 a2, u64 a3, u64 work_ptr, u64 work_cap", "  if (len1 < 16ULL) { return 0ULL; }\n  u64 w = (po + 63ULL) & (~63ULL);\n  if (w - po > n) { return 0ULL; }\n", "p1 + 16ULL, len1 - 16ULL, p2, len2, w, n - (w - po)"),
     )
-
-
-def strip_local_includes(src: str, hdr_names: set[str]) -> str:
-    out: list[str] = []
-    for ln in src.splitlines():
-        m = re.match(r'^\s*#include\s+"([^"]+)"\s*$', ln)
-        if m and m.group(1) in hdr_names:
-            continue
-        out.append(ln)
-    return "\n".join(out)
-
-
-def extract_bundle(
-    root: pathlib.Path,
-    rel_files: list[str],
-    out_file: pathlib.Path,
-    only_blocks: set[str] | None = None,
-) -> None:
-    headers: dict[str, str] = {}
-    blocks: list[tuple[str, str]] = []
-    for rel in rel_files:
-        txt = (root / rel).read_text(encoding="utf-8")
-        for hm in C0_HEADER_RE.finditer(txt):
-            headers[hm.group(1)] = unescape_lean_str(hm.group(2))
-        file_blocks: list[tuple[int, str, str]] = []
-        for bm in C0_MACRO_RE.finditer(txt):
-            file_blocks.append((bm.start(), bm.group(1), unescape_lean_str(bm.group(2))))
-        for wm in WRAP5_FUEL_RE.finditer(txt):
+    for pat, ext_sig, body_pre, call_args in specs:
+        for wm in pat.finditer(txt):
             bname, entry, callee = wm.group(1), wm.group(2), wm.group(3)
-            wsrc = (
-                f"extern u64 {callee}(u64 a0, u64 a1, u64 work_ptr, u64 work_cap, u64 fuel);\n\n"
-                f"u64 {entry}(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {{\n"
-                "  (void)p2;\n"
-                "  (void)len2;\n"
-                "  if (len1 < 16ULL) { return 0ULL; }\n"
-                "  u64 w = (po + 63ULL) & (~63ULL);\n"
-                "  if (w - po > n) { return 0ULL; }\n"
-                "  u64 fuel = 0ULL;\n"
-                "  memcpy(&fuel, (const void *)(uintptr_t)p1, 8);\n"
-                f"  return {callee}(p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel);\n"
-                "}\n"
-            )
-            file_blocks.append((wm.start(), bname, wsrc))
-        for wm in WRAP6_RE.finditer(txt):
-            bname, entry, callee = wm.group(1), wm.group(2), wm.group(3)
-            wsrc = (
-                f"extern u64 {callee}(u64 a0, u64 a1, u64 a2, u64 a3, u64 work_ptr, u64 work_cap);\n\n"
-                f"u64 {entry}(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {{\n"
-                "  if (len1 < 16ULL) { return 0ULL; }\n"
-                "  u64 w = (po + 63ULL) & (~63ULL);\n"
-                "  if (w - po > n) { return 0ULL; }\n"
-                f"  return {callee}(p1 + 16ULL, len1 - 16ULL, p2, len2, w, n - (w - po));\n"
-                "}\n"
-            )
-            file_blocks.append((wm.start(), bname, wsrc))
-        for _, bname, bbody in sorted(file_blocks, key=lambda x: x[0]):
-            if only_blocks is not None and bname not in only_blocks:
-                continue
-            blocks.append((bname, bbody))
-    if not blocks:
-        raise RuntimeError(f"no C0 blocks extracted for {out_file}")
-    hdr_set = set(headers.keys())
-    parts: list[str] = ['#include "c0.h"\n']
-    for hname, hbody in headers.items():
-        parts.append(f"/* === {hname} === */\n{hbody}\n")
-    for bname, bbody in blocks:
-        cleaned = strip_local_includes(bbody, hdr_set)
-        parts.append(f"/* === block {bname} === */\n{cleaned}\n")
-    out_file.write_text("\n".join(parts), encoding="utf-8")
+            out.append((wm.start(), bname, f"extern u64 {callee}({ext_sig});\n\nu64 {entry}(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {{\n{body_pre}  return {callee}({call_args});\n}}\n"))
+    return out
+
+
+def extract_bundle(root: pathlib.Path, rel_files: list[str], out_file: pathlib.Path, only_blocks: set[str] | None = None) -> None:
+    cec0.extract_c0_bundle(root, rel_files, out_file, block_re=C0_MACRO_RE, extra_blocks_fn=_extract_wrap_blocks, only_blocks=only_blocks)
 
 
 BIGNUM_FI_C99 = r"""
@@ -178,72 +110,38 @@ def extract_bignum(root: pathlib.Path, out_dir: pathlib.Path) -> None:
         f.write(BIGNUM_FI_C99)
 
 
+_BUNDLES: dict[str, tuple[str, list[str], set[str] | None]] = {
+    "arisca": ("arisca_c0.c", [
+        *[f"LeanQbe/T/Examples/Arisca/Src/{m}.lean" for m in ("Header", "Parse", "Poly", "Driver")],
+        "LeanQbe/T/Examples/FastInterp/AriscaFi.lean",
+    ], None),
+    "bitblast": ("bitblast_c0.c", [
+        "LeanQbe/T/Examples/Bitblast/Src/Header.lean",
+        *cec0.BITBLAST_CORE_LEAN_FILES,
+        "LeanQbe/T/Examples/FastInterp/BvFi.lean",
+    ], None),
+    "cec": ("cec_c0.c", [
+        *[f"LeanQbe/T/Examples/Cec/Src/{m}.lean" for m in ("Header", "AigStrash", "ConeSat", "ConeSim", "Driver")],
+        "LeanQbe/T/Examples/FastInterp/CecFi.lean",
+    ], {"cec_hdr", "cec_strash", "cec_cone", "cec_sim", "cec_driver", "cecFi"}),
+}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=pathlib.Path, required=True)
     ap.add_argument("--out-dir", type=pathlib.Path, required=True)
-    ap.add_argument(
-        "--target",
-        choices=["arisca", "bignum", "bitblast", "cec", "all"],
-        default="all",
-    )
+    ap.add_argument("--target", choices=[*_BUNDLES, "bignum", "all"], default="all")
     args = ap.parse_args()
-    root = args.root.resolve()
-    out_dir = args.out_dir.resolve()
+    root, out_dir = args.root.resolve(), args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    tgts = ["arisca", "bignum", "bitblast", "cec"] if args.target == "all" else [args.target]
-
-    if "arisca" in tgts:
-        extract_bundle(
-            root,
-            [
-                "LeanQbe/T/Examples/Arisca/Src/Header.lean",
-                "LeanQbe/T/Examples/Arisca/Src/Parse.lean",
-                "LeanQbe/T/Examples/Arisca/Src/Poly.lean",
-                "LeanQbe/T/Examples/Arisca/Src/Driver.lean",
-                "LeanQbe/T/Examples/FastInterp/AriscaFi.lean",
-            ],
-            out_dir / "arisca_c0.c",
-        )
-    if "bignum" in tgts:
-        extract_bignum(root, out_dir)
-    if "bitblast" in tgts:
-        extract_bundle(
-            root,
-            [
-                "LeanQbe/T/Examples/Bitblast/Src/Header.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/Validate.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/Aig.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/Tseitin.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/OpsCore.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/OpsShiftMul.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean",
-                "LeanQbe/T/Examples/Bitblast/Src/Driver.lean",
-                "LeanQbe/T/Examples/FastInterp/BvFi.lean",
-            ],
-            out_dir / "bitblast_c0.c",
-        )
-    if "cec" in tgts:
-        extract_bundle(
-            root,
-            [
-                "LeanQbe/T/Examples/Cec/Src/Header.lean",
-                "LeanQbe/T/Examples/Cec/Src/AigStrash.lean",
-                "LeanQbe/T/Examples/Cec/Src/ConeSat.lean",
-                "LeanQbe/T/Examples/Cec/Src/ConeSim.lean",
-                "LeanQbe/T/Examples/Cec/Src/Driver.lean",
-                "LeanQbe/T/Examples/FastInterp/CecFi.lean",
-            ],
-            out_dir / "cec_c0.c",
-            only_blocks={
-                "cec_hdr",
-                "cec_strash",
-                "cec_cone",
-                "cec_sim",
-                "cec_driver",
-                "cecFi",
-            },
-        )
+    tgts = [*_BUNDLES, "bignum"] if args.target == "all" else [args.target]
+    for tgt in tgts:
+        if tgt == "bignum":
+            extract_bignum(root, out_dir)
+        else:
+            fname, rels, only = _BUNDLES[tgt]
+            extract_bundle(root, rels, out_dir / fname, only_blocks=only)
     return 0
 
 

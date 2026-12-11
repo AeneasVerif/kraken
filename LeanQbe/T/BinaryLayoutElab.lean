@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.BinaryLayout
 public meta import Lean
 public meta import LeanQbe.T.BinaryLayout
+meta import LeanQbe.T.CodeHost
 
 set_option autoImplicit false
 
@@ -851,28 +852,31 @@ private def elabBinaryLayout (arch : TargetArch) (nameStx : TSyntax `ident)
     let hostNm := Name.mkStr baseName.getPrefix (baseName.getString! ++ "Host")
     addPublicDef hostNm hostTy hostVal (compile := !isNoncomp) (reducible := true)
     let hostC := mkConst hostNm
+    let (instrTy, constTy) ← liftTermElabM do
+      let listDirTy ← whnf (← inferType progE)
+      let some dirTy := listDirTy.getAppArgs[0]?
+        | throwError "expected List (Kraken.Directive ...) type for program"
+      let dirTyW ← whnf dirTy
+      let dirArgs := dirTyW.getAppArgs
+      if h : dirArgs.size = 2 then
+        pure (dirArgs[0], dirArgs[1])
+      else
+        throwError "expected Kraken.Directive type for program element, got {dirTyW}"
     let hProgVal := mkApp5 (mkConst hostProgThm) startC sizesConst posC progE smallC
-    let hProgTy ← liftTermElabM <| mkEq (mkApp (mkConst `Host.prog) hostC) progE
+    let hProgTy ← liftTermElabM <|
+      mkEq (mkApp3 (mkConst ``LeanQbe.T.CodeHost.prog) instrTy constTy hostC) progE
     let hProgNm := Name.mkStr baseName.getPrefix (baseName.getString! ++ "Host_prog")
     addPublicTheorem hProgNm hProgTy hProgVal
     if opts.labels then
       let nodupExpr ← liftTermElabM do
-        let listDirTy ← whnf (← inferType progE)
-        let some dirTy := listDirTy.getAppArgs[0]?
-          | throwError "expected List (Kraken.Directive ...) type for program"
-        let dirTyW ← whnf dirTy
-        let dirArgs := dirTyW.getAppArgs
-        if h : dirArgs.size = 2 then
-          let dirLabFn := mkApp2 (mkConst ``LeanQbe.T.dirLabel?) dirArgs[0] dirArgs[1]
-          mkAppM `LeanQbe.T.labelsNodupBy #[dirLabFn, progE]
-        else
-          throwError "expected Kraken.Directive type for program element, got {dirTyW}"
+        let dirLabFn := mkApp2 (mkConst ``LeanQbe.T.dirLabel?) instrTy constTy
+        mkAppM `LeanQbe.T.labelsNodupBy #[dirLabFn, progE]
       let nodupTy ← liftTermElabM <| mkEq nodupExpr (mkConst ``Bool.true)
       let nodupNm := Name.mkStr baseName.getPrefix (baseName.getString! ++ "Host_labelsNodup")
       addPublicTheorem nodupNm nodupTy boolRefl
       let nodupC := mkConst nodupNm
       let hLabVal := mkApp6 (mkConst hostLabThm) startC sizesConst posC progE smallC nodupC
-      let hLabTy := mkApp (mkConst `Host.LabelsUnique) hostC
+      let hLabTy := mkApp3 (mkConst ``LeanQbe.T.CodeHost.LabelsUnique) instrTy constTy hostC
       let hLabNm := Name.mkStr baseName.getPrefix (baseName.getString! ++ "Host_labelsUnique")
       addPublicTheorem hLabNm hLabTy hLabVal
   if !opts.compileDefs then

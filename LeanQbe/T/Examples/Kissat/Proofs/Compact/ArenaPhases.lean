@@ -239,6 +239,7 @@ private c0_subexpr! arenaInnerKeptSub from arenaInnerSub at
     wstkE.length = h.wcap.toNat ∧ wsE.length = 2 * h.max_vars.toNat ∧
     (xs.2.2.2.2.2.1 = 3#64 → oomE = 1#64) ∧
     CompactArenaPrefix ncv inv F_cur arE xs.2.1.toNat ∧
+    FirstReducibleOk xs.2.1.toNat xs.2.2.1 arE ∧
     CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlE.toNat wvecE wstkE ∧
     (xs.2.2.2.2.2.1 = 0#64 →
       CompactArenaReasonsInv F_cur old_cv.toNat ncv xs.1.toNat xs.2.1.toNat inv
@@ -265,6 +266,7 @@ private c0_subexpr! arenaInnerKeptSub from arenaInnerSub at
     wstkL'.length = h.wcap.toNat ∧ wsL'.length = 2 * h.max_vars.toNat ∧
     (∀ j, xs.1.toNat ≤ j → j < h.arena_len.toNat → arL'[j]? = ar_orig[j]?) ∧
     CompactArenaPrefix ncv inv F_cur arL' xs.2.1.toNat ∧
+    FirstReducibleOk xs.2.1.toNat xs.2.2.1 arL' ∧
     CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL'.toNat wvecL' wstkL' ∧
     CompactArenaReasonsInv F_cur old_cv.toNat ncv xs.1.toNat xs.2.1.toNat inv
       ar_orig arL' vals lvl rsns_orig rsnsL' ws1 ∧
@@ -330,6 +332,7 @@ private theorem arena_keep_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       nsrc_nat = h.arena_len.toNat ∨ nsrc_nat ∈ arenaClauseRefs ar_orig h.arena_len.toNat)
     (har_tailI : ∀ j, nsrc_nat ≤ j → j < h.arena_len.toNat → arI[j]? = ar_orig[j]?)
     (hpreI : CompactArenaPrefix ncv inv F_cur arI dst.toNat)
+    (hfrI : FirstReducibleOk dst.toNat fred arI)
     (hbinI : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL.toNat wvecL wstkL)
     (hpre_r : CompactReasonPre old_cv.toNat h.arena_len.toNat ar_orig vals lvl rsns_orig ws1)
     (hr_invI : CompactArenaReasonsInv F_cur old_cv.toNat ncv src.toNat dst.toNat inv
@@ -473,7 +476,7 @@ private theorem arena_keep_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             unfold ArenaJ1Post; dsimp only
             exact ⟨by omega, Or.inr (Or.inr rfl), fun h2 => absurd h2 (by decide),
               arI, rsnsL, wvecO, wstkO, wsO, wlO, wuO, nbL, 1#64,
-              hwlO, harI_len, hrsns_len, hwvO, hwsO, hwsO', fun _ => rfl, hpreI, hbinO,
+              hwlO, harI_len, hrsns_len, hwvO, hwsO, hwsO', fun _ => rfl, hpreI, hfrI, hbinO,
               fun h0 => absurd h0 (by decide), hmO''⟩
     · ftactic =>
         rename_i Jo hJo
@@ -555,7 +558,8 @@ private theorem arena_keep_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   arI, rsnsB, wvec1, wstk1, ws1_new, wl1, wu1, nbL + 1#64, oomL,
                                   hwl1, harI_len, hrsnsB_len, hwv1, hws1_new_len, hws1',
                                   by rw [hnsrc64, hnsrc_to]; exact har_tailI,
-                                  hpreI, hbin1', by rw [hnsrc64, hnsrc_to]; exact hr_invB, hm1'⟩
+                                  hpreI, hfrI, hbin1',
+                                  by rw [hnsrc64, hnsrc_to]; exact hr_invB, hm1'⟩
                       · ftactic =>
                           have hm1_arr := hm1
                           rw [arenaArrSet_eq_ws] at hm1
@@ -654,6 +658,7 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hng : (hdr &&& 0x00080000#32) = 0#32)
     (har_tail : ∀ j, nsrc_nat ≤ j → j < h.arena_len.toNat → arL[j]? = ar_orig[j]?)
     (hpreL : CompactArenaPrefix ncv inv F_cur arL dst.toNat)
+    (hfrL : FirstReducibleOk dst.toNat fred arL)
     (hbinL : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL.toNat wvecL wstkL)
     (hpre_r : CompactReasonPre old_cv.toNat h.arena_len.toNat ar_orig vals lvl rsns_orig ws1)
     (hr_invL : CompactArenaReasonsInv F_cur old_cv.toNat ncv src.toNat dst.toNat inv
@@ -689,6 +694,8 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold dimacsBound at hmx hac hwc
   have hpreI : CompactArenaPrefix ncv inv F_cur arI dst.toNat :=
     compactArenaPrefix_congr hpreL (by omega) fun i hi => hpresI i (Or.inl hi) (by omega)
+  have hfrI : FirstReducibleOk dst.toNat fred arI :=
+    firstReducibleOk_congr hpreL (fun i hi => hpresI i (Or.inl hi) (by omega)) hfrL
   have hr_invI : CompactArenaReasonsInv F_cur old_cv.toNat ncv src.toNat dst.toNat inv
       ar_orig arI vals lvl rsns_orig rsnsL ws1 :=
     compactArenaReasonsInv_congr_ar hr_invL hpreL (Nat.le_refl _) (by omega)
@@ -712,7 +719,7 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
            by dsimp only; rw [hnsrc64, hnsrc_to]; exact hnsrc_mem,
            arI, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL, hwl_le, harI_len, hrsns_len,
            hwv_len, hws_len, hwsL_len, by dsimp only; rw [hnsrc64, hnsrc_to]; exact har_tailI,
-           hpreI, hbinL, by dsimp only; rw [hnsrc64, hnsrc_to]; exact hr_next, hmI⟩
+           hpreI, hfrI, hbinL, by dsimp only; rw [hnsrc64, hnsrc_to]; exact hr_next, hmI⟩
     · ftactic =>
         have hsat_f : sat = false := hc
         clear hc
@@ -733,7 +740,7 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                 ⟨by dsimp only; omega, Or.inr (Or.inl rfl), fun _ => hunsat,
                  arI, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL, hwl_le, harI_len,
                  hrsns_len, hwv_len, hws_len, hwsL_len, fun h2 => absurd h2 h2ne3,
-                 hpreI, hbinL, fun h0 => absurd h0 h2ne0, hmI⟩
+                 hpreI, hfrI, hbinL, fun h0 => absurd h0 h2ne0, hmI⟩
           · ftactic =>
               sym =>
                 fstep; fstep
@@ -756,7 +763,8 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                        arI, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL, hwl_le, harI_len,
                        hrsns_len, hwv_len, hws_len, hwsL_len,
                        by dsimp only; rw [hnsrc64, hnsrc_to]; exact har_tailI,
-                       hpreI, hbinL, by dsimp only; rw [hnsrc64, hnsrc_to]; exact hr_next, hmI⟩
+                       hpreI, hfrI, hbinL,
+                       by dsimp only; rw [hnsrc64, hnsrc_to]; exact hr_next, hmI⟩
                 · ftactic =>
                     sym =>
                       fstep; fstep
@@ -766,7 +774,7 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                             hcur hcv_le hal_le hwl_le harI_len har0_len hvals_len hlvl_len
                             hrsns_len hws1_len hwv_len hws_len hll_len hwsL_len hncv_le hd_le
                             hsrc_ref hfit_src ⟨hnsrc1, hnsrc2, hnsrc3⟩ hnsrc_eq hnsrc_to hnsrc64
-                            hnsrc_mem har_tailI hpreI hbinL hpre_r hr_invI hns2 hns_le
+                            hnsrc_mem har_tailI hpreI hfrI hbinL hpre_r hr_invI hns2 hns_le
                             hkl_lt hkl_ent (hsat_f ▸ hreas) hmI hJ1 hLoopL
                       · ftactic =>
               have hne0 : new_sz ≠ 0#32 := by assumption
@@ -903,16 +911,27 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                       rw [Common.bv64_mul4_div4 (by omega)]; omega
                     have hd2_m4 : ((dst + 2#64) * 4#64).toNat / 4 < arI.length := by
                       rw [Common.bv64_mul4_div4 (by omega)]; omega
+                    have hfr_keepW :
+                        FirstReducibleOk (dst.toNat + 3 + new_sz.toNat) fred arW :=
+                      firstReducibleOk_append hpreI hns3 (by simp [arW, harI_len]; omega)
+                        hagreeW (by
+                          dsimp only [arW]
+                          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                            List.getElem?_set_self (by omega), Option.getD_some]
+                          exact hclear.1) hszW hfrI
+                    have hfr_dstW :
+                        FirstReducibleOk (dst.toNat + 3 + new_sz.toNat) dst arW :=
+                      Or.inr hdst_mem
                     focus_arr .arena at hmR
-                    fbox_ctx hctx := [hpreW, hbinL, hr_invW]
+                    fbox_ctx hctx := [hpreW, hfr_keepW, hfr_dstW, hbinL, hr_invW]
                     sym =>
                       fsteps_nogrp
-                      fjoin_same
+                      fjoin_same (fun (fred', _, _, ()) => fred' = dst ∨ fred' = fred)
                       · fsteps_nogrp
                         · ftactic => rw [hnsrc64, hnsrc_to]; omega
                         · ftactic =>
-                            rename_i pk1 pk1_h _ _ _ pk2 pk2_h _ _ _ pk3 pk3_h _ hmW0 _ _ _ _
-                            funbox_ctx hctx => [hpreW, hbinL, hr_invW]
+                            rename_i pk1 pk1_h _ _ _ pk2 pk2_h _ _ _ pk3 pk3_h _ hmW0 _ _ _ hfr_c
+                            funbox_ctx hctx => [hpreW, hfr_keepW, hfr_dstW, hbinL, hr_invW]
                             subst pk3_h pk2_h pk1_h
                             try simp only [hd1_eq, hd2_eq] at hmW0
                             unfocus_arr at hmW0
@@ -924,10 +943,22 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
                               arW, rsnsR, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL,
                               hwl_le, harW_len, hrsnsR_len, hwv_len, hws_len, hwsL_len,
                               by rw [hnsrc64, hnsrc_to]; exact har_tailW,
-                              by erw [hd3_eq]; exact hpreW, hbinL,
+                              by erw [hd3_eq]; exact hpreW,
+                              by
+                                erw [hd3_eq]
+                                rcases hfr_c with rfl | rfl
+                                · exact hfr_dstW
+                                · exact hfr_keepW,
+                              hbinL,
                               by erw [hd3_eq]; rw [hnsrc64, hnsrc_to]; exact hr_invW,
                               ws_repack hmW0⟩
-                      · fsteps
+                      · fsteps_nogrp
+                        · fjoin_same (fun (fred1, ()) => fred1 = dst ∨ fred1 = fred)
+                          · fsteps_nogrp; ftactic => assumption
+                          · fsteps_nogrp
+                            · ftactic => exact Or.inl rfl
+                            · ftactic => exact Or.inr rfl
+                        · fsteps_nogrp; ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hmI_ws := hmI
                     focus_arr .reason at hmI

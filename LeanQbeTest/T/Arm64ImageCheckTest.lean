@@ -91,8 +91,8 @@ theorem small_entry_g : smallImg.image.hasValidEntry "g" = true :=
 /-- Both entries resolve to `base` plus their literal offsets in the host. -/
 theorem small_entry_addrs (base : Int64)
     (hfit : base.toUInt64.toNat + smallImg.image.text.size < 2 ^ 64) :
-    (letI := imageHostOf smallImg.core base; _root_.Labels.label "f") = base + Int64.ofNat 0 ∧
-    (letI := imageHostOf smallImg.core base; _root_.Labels.label "g") = base + Int64.ofNat 16 :=
+    (letI := imageHostOf smallImg.core base; Kraken.Labels.label! "f") = base + Int64.ofNat 0 ∧
+    (letI := imageHostOf smallImg.core base; Kraken.Labels.label! "g") = base + Int64.ofNat 16 :=
   ⟨((small_loaded base hfit).entry_label_eq (entry := "f") (off := 0) (by decide)).1,
    ((small_loaded base hfit).entry_label_eq (entry := "g") (off := 16) (by decide)).1⟩
 

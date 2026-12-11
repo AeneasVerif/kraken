@@ -6,12 +6,8 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.MemSoaKernel
 import LeanQbe.T.FastInterp.MemSoaKernelLemmas
@@ -27,10 +23,6 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.FastInterp.RB64
@@ -170,15 +162,10 @@ open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 2. Compilation & Differential Parity Helpers -/
 
-private def compileLegacyPlan (plan : InlPlan) (M : Module) : Option Prog :=
-  match FastInterp.compile (fiPrepass plan M) with
+private def compileRB64NoInl (M : Module) : Option Prog :=
+  match RB64.compileModuleToVM (fiPrepassNoInl M) with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
-
-private def compileLegacyNoInl (M : Module) : Option Prog :=
-  match FastInterp.compile (fiPrepassNoInl M) with
-  | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok cp => some cp.optLir
 
 private def compileRB64Plan (plan : InlPlan) (M : Module) : Option Prog :=
   match RB64.compileModuleToVM (fiPrepass plan M) with
@@ -305,7 +292,7 @@ private def buildAriscaMergeFrame (ns : Nat) (d : MemSoaDesc)
       d.headerOff < d.exitOff &&
       (extractSlice P.code fn).size > d.exitOff
 
-/-- info: some (24, 1664, 190, 209, 1854, 1872) -/
+/-- info: some (24, 1665, 190, 209, 1855, 1873) -/
 #guard_msgs in
 #eval match compileRB64Plan ariscaFiPlan ariscaFiMod >>= findMergeProductsSoa with
   | none => none
@@ -313,23 +300,9 @@ private def buildAriscaMergeFrame (ns : Nat) (d : MemSoaDesc)
     some (fi, fn.entry.toNat, d.headerOff, d.exitOff,
       fn.entry.toNat + d.headerOff, fn.entry.toNat + d.exitOff - 1)
 
--- 3b. Legacy `FastInterp.compile (fiPrepass ariscaFiPlan ariscaFiMod)` Arisca recognition
-#guard
-  match compileLegacyPlan ariscaFiPlan ariscaFiMod with
-  | none => false
-  | some P =>
-    let entries := recognizeProgMemSoa P
-    let noCompactFalsePos := entries.all fun (fi, _) => P.fnNames[fi]? != some "ar_compact"
-    match findMergeProductsSoa P with
-    | none => false
-    | some (fi, _, d) =>
-      noCompactFalsePos &&
-      checkAriscaMergeDescShape fi d &&
-      d.headerOff == 194 && d.exitOff == 213
-
 -- 3c. `fiPrepassNoInl ariscaModule` recognition & `UnionFind` zero-false-positive check
 #guard
-  match compileLegacyNoInl ariscaModule, compileLegacyNoInl ufMod with
+  match compileRB64NoInl ariscaModule, compileRB64NoInl ufMod with
   | some pAr, some pUf =>
     (recognizeProgMemSoa pUf).isEmpty &&
     match findMergeProductsSoa pAr with
@@ -367,9 +340,9 @@ private def testAriscaMergeParity (P : Prog) : Bool :=
     checkSoaFallbackClean d fAlias mem0
 
 #guard
-  match compileRB64Plan ariscaFiPlan ariscaFiMod, compileLegacyPlan ariscaFiPlan ariscaFiMod with
-  | some pRB, some pLeg => testAriscaMergeParity pRB && testAriscaMergeParity pLeg
-  | _, _ => false
+  match compileRB64Plan ariscaFiPlan ariscaFiMod with
+  | some pRB => testAriscaMergeParity pRB
+  | none => false
 
 /-! ## 4. Synthetic `2..4`-Stream Coverage & Negative Validator Tests -/
 
@@ -629,6 +602,19 @@ private def codecRoundtripOk (xs : Array StdKernelEntry) : Bool :=
 -- 5a. Flat LE `.p64` codec roundtrip across 2/3/4-stream `MemSoaDesc` variants (`subop = 10`)
 #guard codecRoundtripOk sampleSoaStdEntries
 
+-- Negative `.p64` codec check: reject malformed `s2? = none ∧ s3? = some _` flags (`subop = 10`)
+#guard
+  let badEntry : StdKernelEntry := match sampleSoaStdEntries[2]! with
+    | ⟨fnIdx, .memSoa d⟩ => ⟨fnIdx, .memSoa { d with s2? := none }⟩
+    | e => e
+  let ba4 := packStdKernelFlat sampleSoaStdEntries[2]!
+  let badFlByte := ba4.set! 5 (ba4[5]! &&& (0xff ^^^ 32))
+  let ba2 := packStdKernelFlat sampleSoaStdEntries[0]!
+  let badSet64 := ba2.set! 5 (ba2[5]! ||| 64)
+  (decodeStdKernelEntry (packStdKernelFlat badEntry) 0).isNone &&
+  (decodeStdKernelEntry badFlByte 0).isNone &&
+  (decodeStdKernelEntry badSet64 0).isNone
+
 private def u32BytesLE (w : UInt32) : List UInt8 :=
   [ w.toUInt8, (w >>> 8).toUInt8, (w >>> 16).toUInt8, (w >>> 24).toUInt8 ]
 
@@ -688,9 +674,8 @@ private def mul2ArtBA : ByteArray :=
   match hc : FastInterp.compilePar (fiPrepassPar ariscaFiPlan ariscaFiMod) with
   | .error _ => false
   | .ok _ =>
-    let V0 := Verified6.ofPrepassPar ariscaFiPlan ariscaFiMod_moduleOk ariscaFiMod_externs
+    let V := Verified6.ofPrepassPar ariscaFiPlan ariscaFiMod_moduleOk ariscaFiMod_externs
       ariscaFiMod_entry_mem ariscaFi_spec6At (hc := hc)
-    let V := V0.slotAlloc.fuse
     let pp := V.pack64
     let soaOk := match pp.stdKernels.findIdx? (fun e => e.desc.subop == stdSubMemSoa) with
       | none => false

@@ -420,14 +420,14 @@ theorem mutRec_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
     (d sb : Nat) (hsb : mutRecReqBudget d ≤ sb) :
     (∀ xs m Q X, roseSumSpec d xs m Q X →
       BudgetEnv.semScc ⟨[mutRecDemoRoseBudgetFn, mutRecDemoForestBudgetFn],
-          externsOfSigs extSigs, rtExitSyms⟩
+          externsOfSigs extSigs, rtExitSyms, []⟩
         Γext sb mutRecDemoRoseName [i64, i64] [i64] xs m Q X) ∧
     (∀ xs m Q X, forestSumSpec d xs m Q X →
       BudgetEnv.semScc ⟨[mutRecDemoRoseBudgetFn, mutRecDemoForestBudgetFn],
-          externsOfSigs extSigs, rtExitSyms⟩
+          externsOfSigs extSigs, rtExitSyms, []⟩
         Γext sb mutRecDemoForestName [i64, i64] [i64] xs m Q X) := by
   let BM : BudgetModule :=
-    ⟨[mutRecDemoRoseBudgetFn, mutRecDemoForestBudgetFn], externsOfSigs extSigs, rtExitSyms⟩
+    ⟨[mutRecDemoRoseBudgetFn, mutRecDemoForestBudgetFn], externsOfSigs extSigs, rtExitSyms, []⟩
   have hsigR : (mutRecDemoRoseName, [i64, i64], [i64]) ∈ BM.fnSigs := by
     simp [BM, BudgetModule.fnSigs, mutRecDemoRoseBudgetFn, mutRecDemoRoseFn,
       mutRecDemoRoseName, mutRecDemoTfs.tf_0, Fn.sig, Frontend.C0.TFlatFn.toFn]

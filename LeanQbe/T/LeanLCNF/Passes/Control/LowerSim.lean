@@ -29,7 +29,7 @@ public theorem valEq_eq {v₁ v₂ : LcVal} (h : valEq v₁ v₂ = true) : v₁ 
   of_decide_eq_true h
 mutual
 /-- Total structural equality on `LcCode`. -/
-public def codeEq : LcCode → LcCode → Bool
+@[expose] public def codeEq : LcCode → LcCode → Bool
   | .let_ x₁ t₁ v₁ k₁, .let_ x₂ t₂ v₂ k₂ =>
     decide (x₁ = x₂ ∧ t₁ = t₂ ∧ v₁ = v₂) && codeEq k₁ k₂
   | .jp j₁ ps₁ b₁ k₁, .jp j₂ ps₂ b₂ k₂ =>
@@ -53,7 +53,7 @@ public def codeEq : LcCode → LcCode → Bool
   | .del x₁ k₁, .del x₂ k₂ => decide (x₁ = x₂) && codeEq k₁ k₂
   | _, _ => false
 /-- Structural equality across `cases` alternatives. -/
-public def altsEq : List (LcPat × LcCode) → List (LcPat × LcCode) → Bool
+@[expose] public def altsEq : List (LcPat × LcCode) → List (LcPat × LcCode) → Bool
   | [], [] => true
   | (p₁, b₁) :: r₁, (p₂, b₂) :: r₂ =>
     decide (p₁ = p₂) && codeEq b₁ b₂ && altsEq r₁ r₂
@@ -1101,8 +1101,79 @@ private theorem by_args_step (h0 : ∀ y, Sim noPanic P n₁ n₂ (f₁ []) y)
   | nil => exact h0 _
   | cons a₁ t₁ =>
     cases as₂ with | nil => exact False.elim has | cons a₂ t₂ => exact hc has.1 has.2
+private theorem by_args_step' (h0 : Sim noPanic P n₁ n₂ (f₁ []) (f₂ []))
+    (hc : ∀ {a₁ t₁ a₂ t₂}, ArgSim P n₁ n₂ a₁ a₂ → ArgsSim P n₁ n₂ t₁ t₂ →
+      Sim noPanic P n₁ n₂ (f₁ (a₁ :: t₁)) (f₂ (a₂ :: t₂))) :
+    ArgsSim P n₁ n₂ as₁ as₂ → Sim noPanic P n₁ n₂ (f₁ as₁) (f₂ as₂) := by
+  intro has; cases as₁ with
+  | nil => cases as₂ with | nil => exact h0 | cons _ _ => exact False.elim has
+  | cons a₁ t₁ =>
+    cases as₂ with | nil => exact False.elim has | cons a₂ t₂ => exact hc has.1 has.2
+private theorem by_args_nil' (hc : ∀ {a₁ t₁ a₂ t₂}, ArgSim P n₁ n₂ a₁ a₂ →
+      ArgsSim P n₁ n₂ t₁ t₂ → Sim noPanic P n₁ n₂ (f₁ (a₁ :: t₁)) (f₂ (a₂ :: t₂)))
+    (h0 : Sim noPanic P n₁ n₂ (f₁ []) (f₂ [])) :
+    ArgsSim P n₁ n₂ as₁ as₂ → Sim noPanic P n₁ n₂ (f₁ as₁) (f₂ as₂) :=
+  by_args_step' h0 hc
 end
 end ArgsDispatch
+
+private theorem ArgsSim.length_eq {P : EnvPred} {n₁ n₂ : Nat} :
+    ∀ {as₁ as₂ : List LArg}, ArgsSim P n₁ n₂ as₁ as₂ → as₁.length = as₂.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, ⟨_, hs⟩ => congrArg (· + 1) (ArgsSim.length_eq hs)
+  | [], _ :: _, h => False.elim h
+  | _ :: _, [], h => False.elim h
+
+private theorem ArgsSim.getD {P : EnvPred} {n₁ n₂ : Nat} {d₁ d₂ : LArg}
+    (hd : ArgSim P n₁ n₂ d₁ d₂) :
+    ∀ {as₁ as₂ : List LArg} (idx : Nat),
+      ArgsSim P n₁ n₂ as₁ as₂ → ArgSim P n₁ n₂ (as₁.getD idx d₁) (as₂.getD idx d₂)
+  | [], [], _, _ => hd
+  | _ :: _, _ :: _, 0, ⟨hab, _⟩ => hab
+  | _ :: _, _ :: _, idx + 1, ⟨_, hs⟩ => ArgsSim.getD hd idx hs
+  | [], _ :: _, _, h => False.elim h
+  | _ :: _, [], _, h => False.elim h
+
+private theorem evalExtArgSpecs_sim {P : EnvPred} {n₁ n₂ : Nat} {as₁ as₂ : List LArg}
+    (has : ArgsSim P n₁ n₂ as₁ as₂) :
+    ∀ (specs : List ExtArgSpec),
+      ArgsSim P n₁ n₂ (specs.map (evalExtArgSpec as₁)) (specs.map (evalExtArgSpec as₂))
+  | [] => trivial
+  | .arg idx :: rest => ⟨ArgsSim.getD (imm64_sim ..) idx has, evalExtArgSpecs_sim has rest⟩
+  | .imm v :: rest => ⟨imm64_sim P n₁ n₂ v, evalExtArgSpecs_sim has rest⟩
+
+private theorem runExtPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
+    (parts : List String) {as₁ as₂ : List LArg}
+    (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
+    CPS1Sim noPanic P n₁ n₂ (runExtPrim rt₁ parts as₁) (runExtPrim rt₂ parts as₂) := by
+  intro k₁ k₂ hk; unfold runExtPrim; rw [ArgsSim.length_eq has]
+  cases extPrimSpec? parts as₂.length with
+  | none => dsimp only; exact LMSim.lfail _ _
+  | some act =>
+    cases act with
+    | rtCall fn specs rw =>
+      dsimp only
+      exact rtCall1_sim fn rw hrt (evalExtArgSpecs_sim has specs) hk
+    | rtSpill0Call sidx fn specs rw =>
+      dsimp only
+      have hsarg := ArgsSim.getD (imm64_sim P n₁ n₂ 0) sidx has
+      rw [hsarg.2.2.1]
+      apply convW_sim (argBitsWidth (as₂.getD sidx (imm64 0))) 64 hsarg
+      intro P₁ m₁ m₂ s64₁ s64₂ hm₁ hm₂ hA₁ hL₁ hs64
+      refine storeAt_sim i64 0 hs64 (hA₁ hrt) fun P₂ q₁ q₂ hq₁ hq₂ hA₂ hL₂ => ?_
+      exact rtCall1_sim fn rw (hA₂ (hA₁ hrt))
+        (ArgsSim.lift (fun h => hA₂ (hA₁ h)) (evalExtArgSpecs_sim has specs))
+        fun P₃ z₁ z₂ r₁ r₂ hz₁ hz₂ hA₃ hL₃ hr =>
+          hk P₃ z₁ z₂ r₁ r₂
+            (Nat.le_trans hm₁ (Nat.le_trans hq₁ hz₁))
+            (Nat.le_trans hm₂ (Nat.le_trans hq₂ hz₂))
+            (fun h => hA₃ (hA₂ (hA₁ h))) (fun h => hL₃ (hL₂ (hL₁ h))) hr
+    | constImm w v =>
+      dsimp only
+      exact CPS1Sim.pure (imm_sim P n₁ n₂ w v) hk
+
+local macro "args_sim" : tactic =>
+  `(tactic| repeat' first | exact trivial | assumption | refine ⟨?_, ?_⟩)
 
 public theorem natPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {rt₁ rt₂ : LArg} (op : String) {as₁ as₂ : List LArg}
@@ -1456,7 +1527,8 @@ public theorem stringPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {
     CPS1Sim noPanic P n₁ n₂ (stringPrim rt₁ parts as₁) (stringPrim rt₂ parts as₂) := by
   intro k₁ k₂ hk; apply Sim.out
   rcases as₁ with _ | ⟨s₁, _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩⟩
-  · exact Sim.lf
+  · rcases as₂ with _ | _ <;> try exact False.elim has
+    exact Sim.mk (runExtPrim_sim _ hrt has hk)
   · rcases as₂ with _ | ⟨s₂, _ | _⟩ <;> try first | exact False.elim has | exact False.elim has.2
     rcases has with ⟨hs, _⟩
     let g := eqSim (noPanic := noPanic) (P := P) (n₁ := n₁) (n₂ := n₂)
@@ -1478,7 +1550,8 @@ public theorem stringPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd]
         · simp only [dite_hd, dite_hd2]
-      unfold stringPrim; dsimp only; rw [hm]; exact Sim.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]
+      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.one hs) hk)
     all_goals first
       | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 24 hs)
           (fun _ _ _ _ _ _ _ _ _ hr => boxSmall_sim hr) hk)
@@ -1525,7 +1598,8 @@ public theorem stringPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {
             · simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact Sim.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]
+      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.two hs ha) hk)
     all_goals first
       | exact Sim.mk (CPS1Sim.pure ha hk)
       | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
@@ -1568,11 +1642,15 @@ public theorem stringPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {
             · simp only [*, dite_false, dite_true, String.reduceEq, dite_hd2]
           · simp only [*, dite_false, dite_hd, dite_hd2]
         · simp only [dite_hd, dite_hd2, dite_hd3]
-      unfold stringPrim; dsimp only; rw [hm]; exact Sim.lf
+      unfold stringPrim; dsimp only; rw [hm, hm]
+      exact Sim.mk (runExtPrim_sim _ hrt (ArgsSim.three hs ha hb) hk)
     all_goals
       refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
       repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption)
-  · exact Sim.lf
+  · rcases as₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;>
+      try first | exact False.elim has | exact False.elim has.2
+                | exact False.elim has.2.2 | exact False.elim has.2.2.2
+    exact Sim.mk (runExtPrim_sim _ hrt has hk)
 public theorem byteArrayPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {rt₁ rt₂ : LArg}
     (op : String) {as₁ as₂ : List LArg}
     (hrt : ArgSim P n₁ n₂ rt₁ rt₂) (has : ArgsSim P n₁ n₂ as₁ as₂) :
@@ -1584,18 +1662,20 @@ public theorem byteArrayPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat
     g "data" ?_ fun _ => g "push" ?_ fun _ => g "size" ?_ fun _ => g "usize" ?_ fun _ =>
     g "get!" ?_ fun _ => g "get" ?_ fun _ => g "uget" ?_ fun _ => g "set!" ?_ fun _ =>
     g "set" ?_ fun _ => g "uset" ?_ fun _ => g "beq" ?_ fun _ => g "decEq" ?_ fun _ =>
-    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ => ?_
+    g "decidableLT" ?_ fun _ => g "compare" ?_ fun _ => g "propagateMark" ?_ fun _ =>
+    g "hash" ?_ fun _ => g "validateUTF8" ?_ fun _ => g "copySlice" ?_ fun _ => ?_
   rotate_right 1
   · have hm {α : Type}
-        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19} :
+        {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22} :
         byteArrayPrim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-          h15 h16 h17 h18 h19 = h19 op as₁ := by
+          h15 h16 h17 h18 h19 h20 h21 h22 = h22 op as₁ := by
       unfold byteArrayPrim.match_1; simp only [*, dite_false]
     unfold byteArrayPrim; rw [hm]; exact Sim.lf
   all_goals revert has
   all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
   all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
   all_goals first
+    | exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
     | (refine Sim.mk (rtCall1_sim _ _ hrt ?_ hk)
        repeat' first | exact trivial | (refine ⟨?_, ?_⟩; first | exact imm64_sim .. | assumption))
     | exact Sim.mk (CPS1Sim.bind (loadAt_sim i64 8 ‹_›)
@@ -1792,15 +1872,18 @@ public theorem int64Prim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat} {r
     g "lor" ?_ fun _ => g "xor" ?_ fun _ => g "neg" ?_ fun _ => g "complement" ?_ fun _ =>
     g "toInt" ?_ fun _ => ?_
   rotate_right 1
-  · have hm {α : Type} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
-        int64Prim.match_1 (fun _ _ => α) op as₁ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
-          h14 op as₁ := by
+  · have hm {α : Type} {as} {h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14} :
+        int64Prim.match_1 (fun _ _ => α) op as h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =
+          h14 op as := by
       unfold int64Prim.match_1; simp only [*, dite_false]
-    unfold int64Prim; rw [hm]; exact Sim.lf
+    unfold int64Prim; rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
   all_goals try exact Sim.mk (uintPrim_sim 64 _ hrt has hk)
   all_goals revert has
-  all_goals repeat (apply by_args_step; exact fun _ => Sim.lf; refine fun _ => ?_)
-  all_goals (apply by_args_nil; exact fun _ _ _ => Sim.lf)
+  all_goals repeat
+    (apply by_args_step'; exact Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk)
+     refine fun _ => ?_)
+  all_goals
+    (apply by_args_nil'; exact fun _ _ => Sim.mk (runExtPrim_sim _ hrt (by args_sim) hk))
   all_goals first
     | exact Sim.mk (uintOfNat_sim 64 hrt ‹_› hk)
     | exact Sim.mk (int64ToInt_sim hrt ‹_› hk)
@@ -1820,7 +1903,7 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
   intro k₁ k₂ hk; apply Sim.out; unfold externPrim
   generalize splitDot name = sp
   rcases sp with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, ps⟩⟩⟩⟩
-  · exact Sim.lf
+  · exact Sim.mk (runExtPrim_sim _ hrt has hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim [] hrt has hk)
     by_cases h1 : p0 = "getObjTagNat"
     · subst h1; rcases as₁ with _ | ⟨a₁, _ | ⟨b₁, _ | _⟩⟩
@@ -1837,7 +1920,7 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
             f13 [p0] := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd]
-      rw [hm]; exact Sim.lf
+      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
   · by_cases h0 : p0 = "Nat"; · subst h0; exact Sim.mk (natPrim_sim p1 hrt has hk)
     by_cases h1 : p0 = "Array"; · subst h1; exact Sim.mk (arrayPrim_sim p1 hrt has hk)
     by_cases h2 : p0 = "String"; · subst h2; exact Sim.mk (stringPrim_sim [p1] hrt has hk)
@@ -1861,7 +1944,7 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
         · simp only [*, dite_false, dite_f2, dite_f2r]
       rw [hm, hm]
       cases uintWidth? p0 with
-      | none => exact Sim.lf
+      | none => exact Sim.mk (runExtPrim_sim _ hrt has hk)
       | some w => exact Sim.mk (uintPrim_sim w p1 hrt has hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim [p1, p2] hrt has hk)
     by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
@@ -1877,13 +1960,13 @@ public theorem externPrim_sim {noPanic : Bool} {P : EnvPred} {n₁ n₂ : Nat}
             simp only [*, dite_false, dite_true, String.reduceEq]
           · simp only [*, dite_false, dite_true, String.reduceEq]
         · simp only [*, dite_false, dite_hd, dite_hd2]
-      rw [hm]; exact Sim.lf
+      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
   · by_cases h0 : p0 = "String"; · subst h0; exact Sim.mk (stringPrim_sim _ hrt has hk)
     · have hm {α : Type} {f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13} :
           externPrim.match_5 (fun _ => α) (p0 :: p1 :: p2 :: p3 :: ps) f1 f2 f3 f4 f5 f6 f7 f8 f9
             f10 f11 f12 f13 = f13 (p0 :: p1 :: p2 :: p3 :: ps) := by
         unfold externPrim.match_5; dsimp only [call1._sparseCasesOn_1, call1._sparseCasesOn_2]
         simp only [*, dite_false, dite_hd, dite_hd2, dite_hd3]
-      rw [hm]; exact Sim.lf
+      rw [hm, hm]; exact Sim.mk (runExtPrim_sim _ hrt has hk)
 
 end LeanQbe.T.LeanLCNF.Passes.Control

@@ -58,17 +58,44 @@ refining `RawDagFramed` directly via `.1`. -/
   (modeRequireNoRom mode = true → ph.romBytes = 0) ∧
   (modeAllowDtQuant mode = false → ph.nDt = 0)
 
+/-- Exact sort match across `cpc_sort_pack`, enforcing `sid1 = sid2` on `CPC_SORT_ARRAY`
+(`(sp >>> 32) = 4#64`) where `cpc_sort_pack` drops `sr.b` (`elem_sid`). -/
+@[expose] noncomputable def RawSortMatchExact (in0 cert : List UInt8)
+    (nSorts sid1 sid2 : Nat) : Prop :=
+  rawSortPack in0 cert nSorts sid1 = rawSortPack in0 cert nSorts sid2 ∧
+  ((rawSortPack in0 cert nSorts sid1 >>> 32) = 4#64 → sid1 = sid2)
+
+/-- Mode-aware sort match: `RawSortMatchExact` when `ALLOW_SUB_EXT` is enabled, and
+`rawSortPack` equality otherwise (definitionally preserving Phase-1 `mode = 2#64` bridges). -/
+@[expose] noncomputable def RawSortMatchMode (mode : BitVec 64) (in0 cert : List UInt8)
+    (nSorts sid1 sid2 : Nat) : Prop :=
+  if modeAllowSubExt mode then
+    RawSortMatchExact in0 cert nSorts sid1 sid2
+  else
+    rawSortPack in0 cert nSorts sid1 = rawSortPack in0 cert nSorts sid2
+
 /-- Mode-parameterized `CpcSortRec` validity (`BOOL`, `INT`, `BV`, `USORT`, plus `REAL` under
-`ALLOW_REAL` and `DT` under `ALLOW_DT_QUANT`). -/
+`ALLOW_REAL`, `DT` under `ALLOW_DT_QUANT`, and `ARRAY` under `ALLOW_SUB_EXT`). -/
 @[expose] def RawOneSortOkMode (mode : BitVec 64) (sr : CpcSortRec) (globalId : Nat) : Prop :=
-  sr.self_id.toNat = globalId ∧
-  sr.b = 0#32 ∧
-  ((sr.kind = 0#32 ∧ sr.a = 0#32) ∨
-   (sr.kind = 1#32 ∧ sr.a = 0#32) ∨
-   (sr.kind = 2#32 ∧ modeAllowReal mode = true ∧ sr.a = 0#32) ∨
-   (sr.kind = 3#32 ∧ 1 ≤ sr.a.toNat ∧ sr.a.toNat < maxBvWidth) ∨
-   sr.kind = 5#32 ∨
-   (sr.kind = 9#32 ∧ modeAllowDtQuant mode = true))
+  if modeAllowSubExt mode then
+    sr.self_id.toNat = globalId ∧
+    ((sr.b = 0#32 ∧
+      ((sr.kind = 0#32 ∧ sr.a = 0#32) ∨
+       (sr.kind = 1#32 ∧ sr.a = 0#32) ∨
+       (sr.kind = 2#32 ∧ modeAllowReal mode = true ∧ sr.a = 0#32) ∨
+       (sr.kind = 3#32 ∧ 1 ≤ sr.a.toNat ∧ sr.a.toNat < maxBvWidth) ∨
+       sr.kind = 5#32 ∨
+       (sr.kind = 9#32 ∧ modeAllowDtQuant mode = true))) ∨
+     (sr.kind = 4#32 ∧ sr.a.toNat < globalId ∧ sr.b.toNat < globalId))
+  else
+    sr.self_id.toNat = globalId ∧
+    sr.b = 0#32 ∧
+    ((sr.kind = 0#32 ∧ sr.a = 0#32) ∨
+     (sr.kind = 1#32 ∧ sr.a = 0#32) ∨
+     (sr.kind = 2#32 ∧ modeAllowReal mode = true ∧ sr.a = 0#32) ∨
+     (sr.kind = 3#32 ∧ 1 ≤ sr.a.toNat ∧ sr.a.toNat < maxBvWidth) ∨
+     sr.kind = 5#32 ∨
+     (sr.kind = 9#32 ∧ modeAllowDtQuant mode = true))
 
 /-- Table-wide mode-parameterized sort validity. -/
 @[expose] def RawSortTableOkMode (mode : BitVec 64) (bs : List UInt8)
@@ -163,9 +190,22 @@ with `nDecls ≤ 64` declarations, each having `≥ 1` constructor. -/
     (syr.kind_arity >>> 8).toNat = 1 ∧
     rawSortPack in0 in0 ph.nSorts.toNat
       (u32AtBytes in0 (ph.layout.poolOff / 4 + syr.arg_pool_off.toNat)) = dtSp ∧
-    rawSortPack in0 in0 ph.nSorts.toNat syr.ret_sort.toNat =
-      rawSortPack in0 in0 ph.nSorts.toNat
-        (u32AtBytes in0 (ph.layout.poolOff / 4 + cyr.arg_pool_off.toNat + j))
+    RawSortMatchExact in0 in0 ph.nSorts.toNat syr.ret_sort.toNat
+      (u32AtBytes in0 (ph.layout.poolOff / 4 + cyr.arg_pool_off.toNat + j))
+
+/-- Unwrap `CPC_SORT_ARRAY` (`(sp >>> 32) = 4#64`) element sort chain (`sr.b < sid`) in
+`PROB.SORT`, failing closed (`none`) if `sr.b ≥ sid`. -/
+@[expose] noncomputable def rawUnwrapArraySort (in0 : List UInt8) (nSorts sid : Nat) :
+    Option Nat :=
+  if (rawSortPack in0 in0 nSorts sid >>> 32) = 4#64 then
+    let b := (sortRecAt in0 (64 + 16 * sid)).b.toNat
+    if _hb : b < sid then
+      rawUnwrapArraySort in0 nSorts b
+    else
+      none
+  else
+    some sid
+termination_by sid
 
 /-- Constructor inhabitation under bitmask `inhabMask` (`cpc_dt_ctor_inhab == 1`). -/
 @[expose] noncomputable def RawDtCtorInhab (in0 : List UInt8) (dtWordOff nDt ctorSym : Nat)
@@ -175,10 +215,12 @@ with `nDecls ≤ 64` declarations, each having `≥ 1` constructor. -/
   let arity := (cyr.kind_arity >>> 8).toNat
   ∀ j < arity,
     let argSid := u32AtBytes in0 (ph.layout.poolOff / 4 + cyr.arg_pool_off.toNat + j)
-    let sp := rawSortPack in0 in0 ph.nSorts.toNat argSid
-    (sp >>> 32) = 9#64 →
-      let idx := rawDtFindDeclIdx in0 dtWordOff nDt (BitVec.setWidth 32 sp).toNat
-      idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64
+    ∃ leafSid : Nat,
+      rawUnwrapArraySort in0 ph.nSorts.toNat argSid = some leafSid ∧
+      let sp := rawSortPack in0 in0 ph.nSorts.toNat leafSid
+      ((sp >>> 32) = 9#64 →
+        let idx := rawDtFindDeclIdx in0 dtWordOff nDt (BitVec.setWidth 32 sp).toNat
+        idx.toNat < 64 ∧ ((inhabMask >>> idx.toNat) &&& 1#64) = 1#64)
 
 /-- Full SMT-LIB 2.6 §4.2.3 `PROB.DT` well-foundedness invariant established by
 `cpc_validate_dt == 1`. -/
@@ -216,11 +258,18 @@ with `nDecls ≤ 64` declarations, each having `≥ 1` constructor. -/
     (a0 a1 : BitVec 32) : Prop :=
   a0.toNat + a1.toNat ≤ nLit ∧
   (a1 = 0#32 ∨
-    (a1 = 3#32 ∧
+    (3 ≤ a1.toNat ∧
       let hdr := u64AtByteOff litBs litOff a0.toNat
-      let p := u64AtByteOff litBs litOff (a0.toNat + 1)
-      let q := u64AtByteOff litBs litOff (a0.toNat + 2)
-      (hdr = 2#64 ∨ hdr = 3#64) ∧ p ≠ 0#64 ∧ q ≠ 0#64 ∧ Nat.gcd p.toNat q.toNat = 1))
+      let np := (hdr >>> 1).toNat
+      let nq := a1.toNat - 1 - np
+      1 ≤ np ∧ np < a1.toNat - 1 ∧
+      u64AtByteOff litBs litOff (a0.toNat + np) ≠ 0#64 ∧
+      u64AtByteOff litBs litOff (a0.toNat + a1.toNat - 1) ≠ 0#64 ∧
+      let pLimbs := (List.range np).map fun k =>
+        UInt64.ofBitVec (u64AtByteOff litBs litOff (a0.toNat + 1 + k))
+      let qLimbs := (List.range nq).map fun k =>
+        UInt64.ofBitVec (u64AtByteOff litBs litOff (a0.toNat + 1 + np + k))
+      Nat.gcd (limbsToNat pLimbs) (limbsToNat qLimbs) = 1))
 
 /-- `Real` operator typing established by `cpc_check_op_real == 1`. -/
 @[expose] def RawOpRealOk (in0 cert : List UInt8) (children : List Nat)
@@ -274,7 +323,8 @@ with `nDecls ≤ 64` declarations, each having `≥ 1` constructor. -/
     (scrutSp >>> 32) = 9#64 ∧ declSp = scrutSp ∧
     rawSortPack in0 cert ph.nSorts.toNat
       (u32AtBytes symPoolBs (symPoolOff / 4 + yr.arg_pool_off.toNat)) = scrutSp ∧
-    rawSortPack in0 cert ph.nSorts.toNat yr.ret_sort.toNat = rawNodeSpack in0 cert newVal) ∨
+    RawSortMatchExact in0 cert ph.nSorts.toNat yr.ret_sort.toNat
+      (rawNodeRec in0 cert newVal).sort_id.toNat) ∨
   ((op = 0x00A0#32 ∨ op = 0x00A1#32) ∧ ar = 3#32 ∧ 2 ≤ nr.a1.toNat ∧
     nr.a0.toNat + nr.a1.toNat ≤ nPool ∧ declSp = 0#64 ∧
     RawPoolLt poolBs (poolOff / 4 + nr.a0.toNat) nr.a1.toNat selfId ∧
@@ -291,14 +341,13 @@ plus `.ctorSym`/`.selSym` in `symApp` under `ALLOW_DT_QUANT`). -/
   let nr := rawNodeRec in0 cert selfId
   let op := nr.op_ar &&& 0xFFFF#32
   let ar := nr.op_ar >>> 16
-  let declSp := rawSortPack in0 cert ph.nSorts.toNat nr.sort_id.toNat
   let symBound := rawSymBound isCert in0 cert
   let (poolBs, poolOff, nPool, _, _) := rawLocalPoolLit isCert in0 cert
   (ar = 5#32 ∧ op = 0x0000#32 ∧ nr.a1 = 0#32 ∧ nr.a0.toNat < symBound ∧
     let yr := rawSymRec in0 cert nr.a0.toNat
     (yr.kind_arity >>> 8) = 0#32 ∧
     ((yr.kind_arity &&& 0xFF#32) = 1#32 → yr.ret_sort = nr.sort_id) ∧
-    rawSortPack in0 cert ph.nSorts.toNat yr.ret_sort.toNat = declSp) ∨
+    RawSortMatchMode mode in0 cert ph.nSorts.toNat yr.ret_sort.toNat nr.sort_id.toNat) ∨
   (ar ≠ 5#32 ∧ op = 0x0001#32 ∧ 2 ≤ nr.a1.toNat ∧ nr.a0.toNat + nr.a1.toNat ≤ nPool ∧
     let symId := u32AtBytes poolBs (poolOff / 4 + nr.a0.toNat)
     symId < symBound ∧
@@ -308,12 +357,52 @@ plus `.ctorSym`/`.selSym` in `symApp` under `ALLOW_DT_QUANT`). -/
     let sk := yr.kind_arity &&& 0xFF#32
     (sk = 0#32 ∨ (modeAllowDtQuant mode = true ∧ (sk = 2#32 ∨ sk = 3#32))) ∧
     (yr.kind_arity >>> 8).toNat = argCnt ∧
-    rawSortPack in0 cert ph.nSorts.toNat yr.ret_sort.toNat = declSp ∧
+    RawSortMatchMode mode in0 cert ph.nSorts.toNat yr.ret_sort.toNat nr.sort_id.toNat ∧
     RawPoolLt poolBs (poolOff / 4 + nr.a0.toNat + 1) argCnt selfId ∧
     (∀ j < argCnt,
       let cid := u32AtBytes poolBs (poolOff / 4 + nr.a0.toNat + 1 + j)
       let domSid := u32AtBytes symPoolBs (symPoolOff / 4 + yr.arg_pool_off.toNat + j)
-      rawNodeSpack in0 cert cid = rawSortPack in0 cert ph.nSorts.toNat domSid))
+      RawSortMatchMode mode in0 cert ph.nSorts.toNat (rawNodeRec in0 cert cid).sort_id.toNat
+        domSid))
+
+/-- Exact-`sort_id` array collision guard on polymorphic core operators (`EQ` `0x000D`,
+`DISTINCT` `0x000E`, `ITE` `0x000F`, `PURIFY` `0x0090`). -/
+@[expose] noncomputable def RawOpCoreArrGuardOk (in0 cert : List UInt8) (children : List Nat)
+    (op : BitVec 32) (declSp : BitVec 64) (selfSid : Nat) : Prop :=
+  let sid (c : Nat) := (rawNodeRec in0 cert c).sort_id.toNat
+  (op = 0x0090#32 → (declSp >>> 32) = 4#64 → ∀ c ∈ children, sid c = selfSid) ∧
+  (op = 0x000F#32 → (declSp >>> 32) = 4#64 →
+    ∀ c0 c1 c2, children = [c0, c1, c2] → sid c1 = selfSid ∧ sid c2 = selfSid) ∧
+  ((op = 0x000D#32 ∨ op = 0x000E#32) →
+    ∀ c0 rest, children = c0 :: rest →
+      (rawNodeSpack in0 cert c0 >>> 32) = 4#64 → ∀ c ∈ rest, sid c = sid c0)
+
+/-- Theory of Arrays operator typing (`ARRAY_SELECT` `0x0080`, `ARRAY_STORE` `0x0081`,
+`ARRAY_CONST` `0x0082`, `ARRAY_DEQ_DIFF` `0x0094`). -/
+@[expose] noncomputable def RawOpArrayOk (in0 cert : List UInt8) (children : List Nat)
+    (op : BitVec 32) (selfSid : Nat) : Prop :=
+  let nSorts := (probHdrAt in0).toWire.nSorts.toNat
+  let sid (c : Nat) := (rawNodeRec in0 cert c).sort_id.toNat
+  (op = 0x0080#32 ∧ ∃ arr idx, children = [arr, idx] ∧
+    let asr := rawSortRec in0 cert nSorts (sid arr)
+    asr.kind = 4#32 ∧
+    RawSortMatchExact in0 cert nSorts (sid idx) asr.a.toNat ∧
+    RawSortMatchExact in0 cert nSorts selfSid asr.b.toNat) ∨
+  (op = 0x0081#32 ∧ ∃ arr idx val, children = [arr, idx, val] ∧
+    let asr := rawSortRec in0 cert nSorts (sid arr)
+    selfSid = sid arr ∧
+    asr.kind = 4#32 ∧
+    RawSortMatchExact in0 cert nSorts (sid idx) asr.a.toNat ∧
+    RawSortMatchExact in0 cert nSorts (sid val) asr.b.toNat) ∨
+  (op = 0x0082#32 ∧ ∃ val, children = [val] ∧
+    let ssr := rawSortRec in0 cert nSorts selfSid
+    ssr.kind = 4#32 ∧
+    RawSortMatchExact in0 cert nSorts (sid val) ssr.b.toNat) ∨
+  (op = 0x0094#32 ∧ ∃ a b, children = [a, b] ∧
+    let asr := rawSortRec in0 cert nSorts (sid a)
+    sid a = sid b ∧
+    asr.kind = 4#32 ∧
+    RawSortMatchExact in0 cert nSorts selfSid asr.a.toNat)
 
 /-- Mode-parameterized single-node validity established by `cpc_check_one_node_mode == 1`. -/
 @[expose] def RawOneNodeOkMode (mode : BitVec 64) (isCert : Bool) (in0 cert : List UInt8)
@@ -346,16 +435,32 @@ plus `.ctorSym`/`.selSym` in `symApp` under `ALLOW_DT_QUANT`). -/
          (ar = 3#32 ∧ 3 ≤ nr.a1.toNat ∧ nr.a0.toNat + nr.a1.toNat ≤ nPool ∧
            RawPoolLt poolBs (poolOff / 4 + nr.a0.toNat) nr.a1.toNat selfId)) ∧
         let children := rawOpChildren poolBs (poolOff / 4) nr
-        ((op.toNat ≤ 0x000F ∨ op = 0x0090#32) ∧ RawOpCoreOk in0 cert children op declSp ∨
-         ((0x0020 ≤ op.toNat ∧ op.toNat ≤ 0x002F) ∨ op = 0x0091#32 ∨ op = 0x0092#32) ∧
-           RawOpIntOk in0 cert children op declSp ∨
-         (((0x0030 ≤ op.toNat ∧ op.toNat ≤ 0x003D) ∨ op = 0x0093#32) ∧
-           modeAllowReal mode = true ∧ RawOpRealOk in0 cert children op declSp) ∨
-         ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32) ∧
-           RawOpBvIdxOk in0 cert children op declSp ∨
-         (0x0040 ≤ op.toNat ∧ op.toNat ≤ 0x006E ∧
-           ¬ ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32)) ∧
-           RawOpBvSimpleOk in0 cert children op declSp)))))
+        if modeAllowSubExt mode then
+          ((op.toNat ≤ 0x000F ∨ op = 0x0090#32) ∧
+             RawOpCoreOk in0 cert children op declSp ∧
+             RawOpCoreArrGuardOk in0 cert children op declSp nr.sort_id.toNat ∨
+           ((0x0020 ≤ op.toNat ∧ op.toNat ≤ 0x002F) ∨ op = 0x0091#32 ∨ op = 0x0092#32) ∧
+             RawOpIntOk in0 cert children op declSp ∨
+           (((0x0030 ≤ op.toNat ∧ op.toNat ≤ 0x003D) ∨ op = 0x0093#32) ∧
+             modeAllowReal mode = true ∧ RawOpRealOk in0 cert children op declSp) ∨
+           ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32) ∧
+             RawOpBvIdxOk in0 cert children op declSp ∨
+           (0x0040 ≤ op.toNat ∧ op.toNat ≤ 0x006E ∧
+             ¬ ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32)) ∧
+             RawOpBvSimpleOk in0 cert children op declSp ∨
+           ((0x0080 ≤ op.toNat ∧ op.toNat ≤ 0x0082) ∨ op = 0x0094#32) ∧
+             RawOpArrayOk in0 cert children op nr.sort_id.toNat)
+        else
+          ((op.toNat ≤ 0x000F ∨ op = 0x0090#32) ∧ RawOpCoreOk in0 cert children op declSp ∨
+           ((0x0020 ≤ op.toNat ∧ op.toNat ≤ 0x002F) ∨ op = 0x0091#32 ∨ op = 0x0092#32) ∧
+             RawOpIntOk in0 cert children op declSp ∨
+           (((0x0030 ≤ op.toNat ∧ op.toNat ≤ 0x003D) ∨ op = 0x0093#32) ∧
+             modeAllowReal mode = true ∧ RawOpRealOk in0 cert children op declSp) ∨
+           ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32) ∧
+             RawOpBvIdxOk in0 cert children op declSp ∨
+           (0x0040 ≤ op.toNat ∧ op.toNat ≤ 0x006E ∧
+             ¬ ((0x0056 ≤ op.toNat ∧ op.toNat ≤ 0x005B) ∨ op = 0x006B#32)) ∧
+             RawOpBvSimpleOk in0 cert children op declSp)))))
 
 /-- Table-wide mode-parameterized node validity. -/
 @[expose] def RawNodePrefixOkMode (mode : BitVec 64) (isCert : Bool)

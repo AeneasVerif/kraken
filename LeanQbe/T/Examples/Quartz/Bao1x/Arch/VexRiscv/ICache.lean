@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -27,7 +28,7 @@ Pure architectural Quartz specification for the `114`-flop 4-way set-associative
   reserved5..7`).
 - **Wave-2 `icacheLookup`:** 4-way physical tag lookup via `CacheCommon.wayHits4` +
   `CacheCommon.oneHotSelect4` (preserving silicon OR-of-indices way selection,
-  with post-latch Sv32 fault classification cleanly delegated to `itlbFaultClass`.
+  with post-latch Sv32 fault classification cleanly delegated to `Mmu.itlbFault`).
 - **Wave-4 `icacheNext` (explicit top-level `rst:.bool`):** instantiates `CacheCommon.icacheCfg`
   (`beatLast`, `beatStep`, `victimStep`, `victimWayMask4`, `stepFlushCounter`, `tagWriteMux`,
   `mkWayRamFanout4`) to produce `(ICacheState,.array BankRamCmd 4,.array TagRamCmd 4)`.
@@ -92,11 +93,6 @@ quartz_struct! ICacheStateRec where
   decode : ICacheDecodeStateRec
   loader : ICacheLoaderStateRec
 
-quartz_struct! ITlbFaultOutRec where
-  mmuFault     : BitVec 1
-  nonPagingErr : BitVec 1
-  mmuException : BitVec 1
-
 quartz_struct! ICacheHitOutRec where
   valid : BitVec 1
   error : BitVec 1
@@ -104,8 +100,6 @@ quartz_struct! ICacheHitOutRec where
 
 quartz_struct! ICacheLookupOutRec where
   prefetchHalt       : BitVec 1
-  fetchData          : BitVec 32
-  fetchPhysAddr      : BitVec 32
   decodePhysAddr     : BitVec 32
   decodeData         : BitVec 32
   decodeCacheMiss    : BitVec 1
@@ -125,7 +119,6 @@ quartz_struct! ICacheNextCtrlInRec where
   fetchStuck  : BitVec 1
   decodeStuck : BitVec 1
   fillValid   : BitVec 1
-  fillAddr    : BitVec 32
   memCmdReady : BitVec 1
   memRspValid : BitVec 1
   memRspData  : BitVec 64
@@ -162,7 +155,6 @@ abbrev ICacheMmuLatch    : QType := ICacheMmuLatchRec.qtype
 abbrev ICacheDecodeState : QType := ICacheDecodeStateRec.qtype
 abbrev ICacheLoaderState : QType := ICacheLoaderStateRec.qtype
 abbrev ICacheState       : QType := ICacheStateRec.qtype
-abbrev ITlbFaultOut      : QType := ITlbFaultOutRec.qtype
 abbrev ICacheHitOut      : QType := ICacheHitOutRec.qtype
 abbrev ICacheLookupOut   : QType := ICacheLookupOutRec.qtype
 abbrev ICacheNextCtrlIn  : QType := ICacheNextCtrlInRec.qtype
@@ -180,20 +172,7 @@ abbrev ICacheNextOut : QType := .pair ICacheState (.pair ICacheBanksOut ICacheTa
 /-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst:.bool`). -/
 abbrev ICacheNextModIn : QType := ICacheNextModInRec.qtype
 
--- 2. Delegated Post-Latch Sv32 Fault Classifier
-
-/-- Post-latch Sv32 ITLB fault classification (`exception || !allowExec`, split by `isPaging`).
-    Designed so `Mmu.itlbFault` plugs in directly with identical signature. -/
-def itlbFaultClass {var : QType → Type} {fn : QType → QType → Type}
-    (tlb : QExpr var fn ITlbLatch) : QEExpr var fn ITlbFaultOut :=
-  (quartz|
-    let t := $tlb
-    let fault := t.exception || !t.allowExec
-    { mmuFault     := fault
-    , nonPagingErr := !t.isPaging && fault
-    , mmuException := !t.refilling && t.isPaging && fault : ITlbFaultOut })
-
--- 3. Wave-2 4-Way Physical Tag Lookup & FetchOutcome Classification (`QEExpr`)
+-- 2. Wave-2 4-Way Physical Tag Lookup & FetchOutcome Classification (`QEExpr`)
 
 /-- 4-way tag lookup using `CacheCommon.wayHits4` + silicon OR-of-indices `oneHotSelect4`. -/
 def icacheWayHit {var : QType → Type} {fn : QType → QType → Type}
@@ -226,11 +205,12 @@ def icacheLookup {var : QType → Type} {fn : QType → QType → Type}
     let prefetchHalt :=
       ldr.valid || ldr.flushPending || flushingTags || !ldr.flushReadyPrev || i.flush
     let memCmdValid  := ldr.valid && !ldr.cmdSent
-    let flt          := $itlbFaultClass(dec.mmu.tlb)
+    let flt          := $Mmu.itlbFault(dec.mmu.tlb.isPaging, dec.mmu.tlb.allowExec,
+                          dec.mmu.tlb.exception, dec.mmu.tlb.refilling, dec.hitError)
     let decMiss      := !dec.hitValid
-    let decErr       := dec.hitError || flt.nonPagingErr
+    let decErr       := flt.accessErr
     let decMmuRef    := dec.mmu.tlb.refilling
-    let decMmuEx     := flt.mmuException
+    let decMmuEx     := flt.pageFault
     let outcome :=
       if decMmuRef then FetchOutcome.mmuRefilling
       else if decMmuEx then FetchOutcome.mmuException
@@ -238,8 +218,6 @@ def icacheLookup {var : QType → Type} {fn : QType → QType → Type}
       else if decErr then FetchOutcome.error
       else FetchOutcome.ok
     { prefetchHalt       := prefetchHalt
-    , fetchData          := hit.word
-    , fetchPhysAddr      := i.mmu.tlb.ppn ++ i.mmu.pageOff
     , decodePhysAddr     := dec.mmu.tlb.ppn ++ dec.mmu.pageOff
     , decodeData         := dec.fetchData
     , decodeCacheMiss    := decMiss
@@ -282,9 +260,10 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     let flCntNext    := $stepFlushCounter(icacheCfg, r, startFlush, false, 0#7, ldr.flushCounter)
     let wayNext      := $victimStep(icacheCfg.victimMode, r, ldr.valid, ldr.wayToAllocate)
     let wordNext     := $beatStep(icacheCfg, r, c.memRspValid, ldr.wordIndex)
+    let fillLineAddr := dec.mmu.tlb.ppn ++ (dec.mmu.pageOff)[11:5]
     let ldrNext : ICacheLoaderState :=
       { valid          := !r && (c.fillValid || (!lastBeat && ldr.valid))
-      , lineAddr       := if c.fillValid then (c.fillAddr)[31:5] else ldr.lineAddr
+      , lineAddr       := if c.fillValid then fillLineAddr else ldr.lineAddr
       , hadError       := !r && ((c.memRspValid && c.memRspError) || (!lastBeat && ldr.hadError))
       , flushPending   := r || (!startFlush && (c.flush || ldr.flushPending))
       , flushCounter   := flCntNext
@@ -313,17 +292,19 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
                         tagWrData, tagRd)
     (stNext, (banksOut, tagsOut)))
 
--- 5. Standalone Module Wrappers (`QCombModule`)
+-- 5. Standalone `QFns` Exports
 
-/-- Standalone Wave-2 `ICache` lookup module (`QCombModule`). -/
-def qICacheLookup : QCombModule ICacheLookupIn ICacheLookupOut :=
-  mkCombE "vex_icache_lookup" fun inpVar => (quartz|
+/-- Standalone Wave-2 `ICache` lookup function (`QFns`). -/
+def icacheLookupFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ICacheLookupIn ICacheLookupOut :=
+  .retFn "vex_icache_lookup" "inp" fun inpVar => (quartz|
     let i : ICacheLookupIn := $(.var inpVar)
     $icacheLookup(i))
 
-/-- Standalone Wave-4 `ICache` next-state + SRAM command module (`QCombModule`). -/
-def qICacheNext : QCombModule ICacheNextModIn ICacheNextOut :=
-  mkCombE "vex_icache_next" fun inpVar => (quartz|
+/-- Standalone Wave-4 `ICache` next-state + SRAM command function (`QFns`). -/
+def icacheNextFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn ICacheNextModIn ICacheNextOut :=
+  .retFn "vex_icache_next" "inp" fun inpVar => (quartz|
     let i : ICacheNextModIn := $(.var inpVar)
     $icacheNext(i.rst, i.state, i.hit, i.mmu, i.ctrl))
 
@@ -339,8 +320,8 @@ theorem icacheState_exact_114 :
     icacheCfg.victimMode.width = 2 ∧
     icacheCfg.beatW = 2 := by decide
 
-theorem qICacheLookup_wf : qICacheLookup.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qICacheNext_wf : qICacheNext.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem icacheLookupFn_wf : QFns.Wf icacheLookupFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem icacheNextFn_wf : QFns.Wf icacheNextFn := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 end
 

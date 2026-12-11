@@ -58,7 +58,8 @@ End-to-end verification of PR-CPP-2 (`ClassRaii` + `ClassRaiiLower`):
      pass-by-value, return-by-value; deleted ctors; uninitialized RAII local.
    - `goto` bypassing RAII init (same block, from nested `if`, or jumping into nested scope).
    - Unbraced RAII declaration directly inside `switch case:`.
-   - Local variable of non-SROA `>7`-field or fixed-array class.
+   - Returning dangling reference or passing/returning `>7`-field `.memOnly` class by value (while
+     stack-local `.memOnly` structs/arrays lower onto verified `Expr.stackalloc`).
    - Non-static call via `Cls::m()`, `this`/field in `static` method, mismatched out-of-line
      method, unknown/duplicate member initializer.
 3. Formal verification (`<= std3`):
@@ -1061,36 +1062,61 @@ void bad(u32 * q, u32 k) {
 }
 ") "must be enclosed in a '{ ... }' block"
 
--- 5.6 Local non-SROA `>7`-field class & local fixed-array class (fail-closed!)
-#guard errContains (compileCpp0ClassRaii "
+-- 5.6 Stack-local `.memOnly` `>7`-field & fixed-array classes compile onto `Expr.stackalloc`,
+-- while by-value return/temporary & dangling stack-reference return stay fail-closed!
+#guard (compileCpp0ClassRaii "
 struct Big8 {
   u64 f0; u64 f1; u64 f2; u64 f3;
   u64 f4; u64 f5; u64 f6; u64 f7;
 };
-u64 bad(void) {
+u64 ok_big(void) {
   Big8 b = {0};
   return b.f0;
 }
-") "non-SROA class 'Big8'"
+").isOk
 
-#guard errContains (compileCpp0ClassRaii "
+#guard (compileCpp0ClassRaii "
 class Big8C {
   u64 f0; u64 f1; u64 f2; u64 f3;
   u64 f4; u64 f5; u64 f6; u64 f7;
 public:
   Big8C(u64 v) : f0(v) {}
+  u64 get() const { return f0; }
 };
-void bad(void) { Big8C b(1ULL); }
-") "non-SROA class 'Big8C'"
+u64 ok_bigc(void) { Big8C b(1ULL); return b.get(); }
+").isOk
 
-#guard errContains (compileCpp0ClassRaii "
+#guard (compileCpp0ClassRaii "
 class HasArr {
   u32 buf[4];
 public:
-  HasArr() {}
+  HasArr() { buf[0] = 7u; }
+  u32 first() const { return buf[0]; }
 };
-void bad(void) { HasArr h; }
-") "non-SROA class 'HasArr'"
+u32 ok_arr(void) { HasArr h; return h.first(); }
+").isOk
+
+#guard errContains (compileCpp0ClassRaii "
+struct Big8 {
+  u64 f0; u64 f1; u64 f2; u64 f3;
+  u64 f4; u64 f5; u64 f6; u64 f7;
+};
+const Big8 & bad(void) {
+  Big8 b = {0};
+  return b;
+}
+") "dangling reference"
+
+#guard errContains (compileCpp0ClassRaii "
+struct Big8 {
+  u64 f0; u64 f1; u64 f2; u64 f3;
+  u64 f4; u64 f5; u64 f6; u64 f7;
+};
+Big8 bad_ret(void) {
+  Big8 b = {0};
+  return b;
+}
+") "cannot return non-SROA class 'Big8' by value"
 
 -- 5.7 Static method discipline, out-of-line mismatch, and bad member initializers
 #guard errContains (compileCpp0ClassRaii "

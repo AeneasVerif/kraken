@@ -48,7 +48,6 @@ open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.HybFull
 open LeanQbe.T.Examples.Cec.HybLink
 open LeanQbe.T.Examples.Cec.PlanLinkHelpers (ofTable_elim_nodup)
-open Kraken
 
 private theorem cecHybPlanLinkedEnv_elim_wasmGuest
     {xs : Tup Val [i64, i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32, i64, i32]} {X : XPost}

@@ -43,7 +43,7 @@ section
 namespace LeanQbeTest.T.XcapBridgeX64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Xcap LeanQbe.T.ProofKit Kraken
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Xcap LeanQbe.T.ProofKit
 open LeanQbeTest.T.XcapBridgeTest
 
 /-! ## 1. `AddrCodec x64Target` & `BitVec 64` / `Int64` Round-Trips -/

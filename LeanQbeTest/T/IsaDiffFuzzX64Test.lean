@@ -33,7 +33,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.IsaDiffFuzzX64Test
 
 open Lean
-open Kraken
+open Kraken (Labels)
 open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Amd64
@@ -77,19 +77,9 @@ private def checkOneAstRoundtrip (ins : Instr) : Except String (List UInt8 × St
 private def runStraightLineAst (init : MachineData) (ins : Instr) : Except String MachineData :=
   let dummyLabels : Labels := { label? _ := some 0 }
   let p : Std.Rco Int64 := ⟨0x1000, 0x1004⟩
-  let rec drain (h : UInt64) : Effects → Except String MachineData
-    | .done st => .ok st.data
-    | .unimplemented msg => .error msg
-    | .gp_unaligned _ _ => .error "#GP"
-    | .divide_error => .error "#DE"
-    | .nonmem_load _ addr _ _ => .error s!"nonmem_load {repr addr}"
-    | .nonmem_store _ addr _ _ => .error s!"nonmem_store {repr addr}"
-    | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-      drain h (ok ())
-    | @Effects.undefined _ t cont => drain h (cont (t.from_hash h))
   let eff := @Instr.interp dummyLabels ins init p (fun d => .done ⟨d, p.upper⟩)
     (fun _ _ => .unimplemented "jump")
-  drain 0x5a5a5a5a5a5a5a5a eff
+  (Kraken.Effects.run 0x5a5a5a5a5a5a5a5a eff).map Kraken.MachineState.data
 
 private def boundary64 : Array UInt64 := #[
   0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff,

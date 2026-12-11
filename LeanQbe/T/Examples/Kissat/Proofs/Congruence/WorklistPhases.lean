@@ -1246,7 +1246,7 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                                       ArrVals.get_set_ne vsa hsa scr']
                                     exact hoka.1.arr_lens a hmem
                               have hcore_clr := cg_congDenseCore_congr (h' := h_clr) hoka.1.core
-                                hcfg_clr hcv_clr rfl rfl rfl hoka.1.core.cur_level_zero rfl rfl
+                                hcfg_clr hcv_clr rfl rfl rfl rfl hoka.1.core.cur_level_zero rfl rfl
                                 hoka.1.core.witness.inconsistent_sound
                                 ((ArrVals.get_set_ne (a := .scratch_buf) (b := .values)
                                     vsh (by decide) scr_clr).trans

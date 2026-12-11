@@ -36,12 +36,12 @@ proven `sha256HashProc` (`LeanQbe.T.Examples.Crypto.HmacHkdf.Cert.sha256HashProc
      returns `(msgSbExpr, proofExpr)` proving
      `sha256Digest msgSb.toList = hexToBytes32 expectedHex`.
 3. **Live In-Repo TCB Artifact Theorems (`loadedImages = 1`, `<= std3` + `1` `_native_obs` each):**
-   - `tsmcSeqWrappers_sha256_verified` (`../Silicon/Cells/tsmc_seq_wrappers.v` vs
+   - `tsmcSeqWrappers_sha256_verified` (`Netlist/Cells/tsmc_seq_wrappers.v` vs
      `CellLibAudit.sha256_tsmcSeqWrappers`),
    - `tsmcSeqWrappersVendorSync_sha256_verified`
-     (`../Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v` vs
+     (`Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v` vs
      `CellLibAudit.sha256_tsmcSeqWrappersVendorSync`),
-   - `stdCells51_sha256_verified` (`../Silicon/StdCells51.lean` vs
+   - `stdCells51_sha256_verified` (`Netlist/StdCells51.lean` vs
      `CellLibAudit.sha256_stdCells51Lean`).
 -/
 
@@ -157,7 +157,7 @@ public def attestSha256File (thmName : Name) (bytes : ByteArray) (expectedHex : 
     msgSb outSb rcE expectedE hPost hOut
   return (msgSb, prf)
 
-private def locateNetlistAsset (relPath : String) : IO String := do
+public def locateNetlistAsset (relPath : String) : IO String := do
   let cands :=
     [ s!"../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
     , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
@@ -181,6 +181,12 @@ private def declareAttestedSha256 (bytesDefName thmName : Name) (relPath : Strin
     , value := msgSb
     , hints := .regular 0
     , safety := .safe }
+  let eqDefTy ← mkEq (mkConst bytesDefName) msgSb
+  addDecl <| .thmDecl
+    { name := bytesDefName ++ `eq
+    , levelParams := []
+    , type := eqDefTy
+    , value := ← mkEqRefl msgSb }
   let thmTy ← mkEq
     (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst bytesDefName)))
     (mkApp (mkConst ``hexToBytes32) (mkConst expectedConstName))

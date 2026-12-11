@@ -44,6 +44,8 @@ structure Cpp0DeclOptsCfg : Type where
   pruneInline : Bool := false
   flattenElseIf : Bool := false
   balancedSwitch : Bool := true
+  cyclic : Bool := false
+  forceCompact : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Compile C++0 source with `compile` and pretty-print the desugared `C0.TranslationUnit`. -/

@@ -194,8 +194,8 @@ public theorem bb_backtrack_le :
   have hdw' : h'.oom = 0#64 → DenseWatchLargeOk h' vs' := fun hoom' =>
     Proofs.Dense.denseWatchLargeOk_congr (hdw (bm.oom.symm.trans hoom')) bm.dm bm.df.cur_vars
       bm.al bm.oom e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
-  refine hQ h' vs' m' ⟨hcf, hcv, htmp, hmcl, hext, hdc, hdv⟩ (bm.denseBounds hb) hl' hcw' hdw'
-    hcl0 bm.dm bm.prb bm.oom bm.fl bm.al e_ar (hun .last_learned (by decide))
+  refine hQ h' vs' m' ⟨hcf, hcv, htmp, hmcl, hext, hdc, hdv, bm.fr⟩ (bm.denseBounds hb) hl' hcw'
+    hdw' hcl0 bm.dm bm.prb bm.oom bm.fl bm.al e_ar (hun .last_learned (by decide))
     (hun .lit_mark (by decide)) (congrArg (·[23]?) (hun .glue_used (by decide))) ?_
   simpa only [Proofs.Backbone.backboneEmpFrame, sep_emp, sep_assoc] using hm'
 
@@ -214,8 +214,8 @@ public theorem bb_assignUnit_le :
   have hdw' : h'.oom = 0#64 → DenseWatchLargeOk h' vs' := fun hoom' =>
     Proofs.Dense.denseWatchLargeOk_congr (hdw hoom') rfl rfl rfl rfl e_ar
       (hunown .watch_vec (by decide)) (hunown .watch_stk (by decide))
-  refine hQ ok h' vs' m' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen' hcw' hdw' hcl0' hdm rfl rfl
-    rfl e_ar e_ll (hunown .lit_mark (by decide))
+  refine hQ ok h' vs' m' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen' hcw' hdw' hcl0' hdm rfl
+    rfl rfl e_ar e_ll (hunown .lit_mark (by decide))
     (congrArg (·[23]?) (hunown .glue_used (by decide))) (fun hok => (hfail hlit hok).1) ?_
   simpa only [Proofs.Backbone.backboneEmpFrame, sep_emp, sep_assoc] using hm'
 
@@ -309,7 +309,7 @@ public theorem trans_assignUnit_le :
     Proofs.Dense.denseWatchLargeOk_congr hdw rfl rfl rfl rfl e_ar
       (hunown .watch_vec (by decide)) (hunown .watch_stk (by decide))
   refine hQ ok h' vs' emp m' ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl,
-    hdm, hcl0'⟩ e_ar hb' hlen' hcw' hdw' (fun hl hf => (hfail hl hf).1) rfl ?_
+    rfl, hdm, hcl0'⟩ e_ar hb' hlen' hcw' hdw' (fun hl hf => (hfail hl hf).1) rfl ?_
   simpa only [sep_emp, sep_assoc] using hm'
 
 public theorem trans_backtrack_le :
@@ -330,7 +330,8 @@ public theorem trans_backtrack_le :
   have hdw' : h'.oom = 0#64 → DenseWatchLargeOk h' vs' := fun hoom' =>
     Proofs.Dense.denseWatchLargeOk_congr (hdw (bm.oom ▸ hoom')) bm.dm bm.df.cur_vars bm.al bm.oom
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
-  refine hQ h' vs' emp m' ⟨bm.df, bm.al, bm.prb, bm.dm.trans hdm, hcl0, bm.fl ▸ Nat.le_refl _⟩
+  refine hQ h' vs' emp m' ⟨bm.df, bm.al, bm.fr, bm.prb, bm.dm.trans hdm, hcl0,
+      bm.fl ▸ Nat.le_refl _⟩
     e_ar (hun .work_stk1 (by decide)) bm.flags bm.fl (bm.denseBounds hb)
     hl' hcw' hdw' (congrArg (·[23]?) (hun .glue_used (by decide))) rfl ?_
   simpa only [sep_emp, sep_assoc] using hm'
@@ -384,7 +385,7 @@ public theorem trans_defragVectors_le :
         (Spec.Dense.watchOff wvec' l) (Spec.Dense.watchSize wvec' l))
     rw [hel.1, Proofs.Dense.arenaWatchLargePairs_congr_slice hel.2]
     exact hdw hoom' hdm0 l hl
-  refine hQ h' vs' emp m' ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hdm, hcl0,
+  refine hQ h' vs' emp m' ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hdm, hcl0,
     Nat.le_refl _⟩ rfl
     ⟨hb.max_vars_lt, hb.arena_cap_lt, hb.wcap_lt, hb.cur_vars_le, hb.arena_len_le,
       hwb'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
@@ -418,7 +419,7 @@ public theorem subst_backtrack_le :
   exact hQ h' vs' m' bm.df (bm.denseBounds hb) hl' hcw'
     (fun hdw => Proofs.Dense.denseWatchLargeOk_congr hdw bm.dm bm.df.cur_vars bm.al bm.oom
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide)))
-    hcl0 bm.dm bm.fl bm.al e_ar hm'
+    hcl0 bm.dm bm.fl bm.al bm.fr e_ar hm'
 
 /-! ## 11. `Dense` Adapters (`Proofs.Dense.deps`) -/
 
@@ -436,6 +437,7 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
       DenseWatchLargeOk h' vs' →
       Spec.Dense.ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       Spec.Dense.LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      Spec.Dense.FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.dense_mode = 0#64 → h'.fuel = h.fuel → h.trail_end.toNat ≤ h'.trail_end.toNat →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
@@ -461,7 +463,7 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
       fun hgt => False.elim (hcl0_zero hgt), hnodup, hdm, fun hgt => False.elim (hcl0_zero hgt)⟩
     hm (fun _ hf => False.elim hf) ?_
   rintro ⟨r, ⟨⟩⟩ h' vs' m'
-    ⟨_, hfr, hb', hlen', _hun_c, hret, hll', hcw', hdw', hnd', _hgarb', _h0garb,
+    ⟨_, hfr, hb', hlen', _hun_c, hret, hll', hfrok', hcw', hdw', hnd', _hgarb', _h0garb,
       hcl_le, h01, _hpos_c, hte_le, h1, hvp, h1u, h2, h3⟩ hm'
   dsimp only [Proofs.Collect.sparseCollectC, Proofs.Collect.sparseCollectImplC] at hm'
   let vs'' := ArrVals.patch Spec.Collect.sparseCollectArrs vs vs'
@@ -495,6 +497,7 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
     hb' hlen'' hl0''
     (Proofs.Dense.denseWatchLargeOk_congr hdw' rfl rfl rfl rfl e_ar e_wv e_ws)
     (by rw [e_ar]; exact hnd') (by rw [e_ar, e_ll]; exact hll')
+    (by rw [Spec.Dense.FirstReducibleOk, e_ar]; exact hfrok')
     (hfr.dense_mode.trans hdm) hfr.fuel (hte_le hl0.cur_level_zero) hret h01
     (fun h1r => (h1 h1r).2 hl0.cur_level_zero)
     (fun h0 l hl hne => by simpa only [e_va] using hvp h0 l hl hne)
@@ -515,7 +518,7 @@ public theorem dense_backtrack_le :
   have hdw' : h'.oom = 0#64 → DenseWatchLargeOk h' vs' := fun hoom' =>
     Proofs.Dense.denseWatchLargeOk_congr (hdw (bm.oom ▸ hoom')) bm.dm bm.df.cur_vars bm.al bm.oom
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
-  refine hQ h' vs' m' bm.df (bm.denseBounds hb) hl' hcw' hdw' hcl0 bm.dm bm.oom bm.fl bm.al
+  refine hQ h' vs' m' bm.df (bm.denseBounds hb) hl' hcw' hdw' hcl0 bm.dm bm.oom bm.fl bm.al bm.fr
     e_ar (hun .last_learned (by decide)) (congrArg (·[23]?) (hun .glue_used (by decide)))
     (hun .lit_mark (by decide)) ?_
   simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm'
@@ -526,8 +529,8 @@ public theorem dense_sparseCollect_le :
   have hsub : Spec.Collect.sparseCollectArrs ⊆ Proofs.Dense.sparseCollectArrs := by decide
   have hnd : Proofs.Dense.sparseCollectArrs.Nodup := by decide
   exact sparseCollect_core_le hnd hsub hb hm6 hlen hl0 hnodup hdm hm fun r h' vs' m' hfr hb'
-    hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h01 h1 _hvp _h1u h2 _ _ hm' =>
-    hQ r h' vs' m' hfr hb' hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h1 h2 hm'
+    hlen' hl0' hdw' hnd' hll' hfrok' hdm' hfl' hte' hret h01 h1 _hvp _h1u h2 _ _ hm' =>
+    hQ r h' vs' m' hfr hb' hlen' hl0' hdw' hnd' hll' hfrok' hdm' hfl' hte' hret h1 h2 hm'
 
 public theorem dense_flushBinaryWatches_le :
     Proofs.Dense.flushBinaryWatchesSpec.Le Spec.Collect.flushBinaryWatchesSpec := by
@@ -593,7 +596,7 @@ public theorem dense_flushBinaryWatches_le :
     { max_vars_lt := hb.max_vars_lt, arena_cap_lt := hb.arena_cap_lt, wcap_lt := hb.wcap_lt
       cur_vars_le := hb.cur_vars_le, arena_len_le := hb.arena_len_le, wlen_le := hwhb'.wlen_le
       trail_end_le := hb.trail_end_le, propagated_le := hb.propagated_le }
-    hlen'' hcw' hdw' hcl0 hdm rfl rfl e_ar e_ll
+    hlen'' hcw' hdw' hcl0 hdm rfl rfl rfl e_ar e_ll
     (congrArg (·[23]?) (ArrVals.patch_get_of_not_mem (a := .glue_used) (by decide)))
     (ArrVals.patch_get_of_not_mem (a := .lit_mark) (by decide)) ?_
   simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm'
@@ -630,7 +633,7 @@ public theorem dense_assignUnit_le :
   have har : vs'.arena = vs.arena := hunown .arena (by decide)
   have hdpf : Spec.Dense.DensePropFrame h h' vs vs' :=
     { hdr := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      arena_len := rfl, wlen := rfl, fuel := rfl, dense_mode := rfl
+      arena_len := rfl, first_reducible := rfl, wlen := rfl, fuel := rfl, dense_mode := rfl
       watch_vec := hunown .watch_vec (by decide), watch_stk := hunown .watch_stk (by decide)
       arena_refs := by rw [har]; rfl
       arena_tail := fun _ _ => by rw [har] }

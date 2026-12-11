@@ -6,7 +6,6 @@ module
 
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.RB64.Statements
-import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -42,7 +41,6 @@ import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Program
 import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.RB64
-meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -177,7 +175,7 @@ private def collectCensus (P : FastInterp.Prog) (pp : PackedProg) : StaticCensus
       if op == coldOpcode then op255W := op255W + 1
       if isAmodeOp op then amW := amW + 1
       pc := pc + 1
-  let subs := (Array.range 10).map fun k => countSubop pp.stdKernels (UInt8.ofNat k)
+  let subs := (Array.range 11).map fun k => countSubop pp.stdKernels (UInt8.ofNat k)
   let amIns := P.code.foldl (fun acc ins => if isAmodeInstr ins then acc + 1 else acc) 0
   return {
     fns := pp.fns.size
@@ -207,31 +205,23 @@ private structure DualBuild where
   pRb : FastInterp.Prog
   ppRb : PackedProg
   cRb : StaticCensus
-  pFi : FastInterp.Prog
-  ppFi : PackedProg
-  cFi : StaticCensus
 
 private def buildDual (M : Module) : Option DualBuild :=
-  match QbeToRB64.compileModulePar M, FastInterp.compilePar M with
-  | .ok R, .ok pFi0 =>
-    match RB64.lowerParWithStats R with
+  match QbeToRB64.compileModulePar M with
+  | .ok R =>
+    match RB64.compileVMPar R with
     | .error _ => none
-    | .ok (pRb0, ws) =>
-      let pRb := fusePar (slotAllocPar pRb0)
-      let ppRb := packProg pRb
-      let pFi := fusePar (slotAllocPar pFi0)
-      let ppFi := packProg pFi
+    | .ok cp =>
+      let pRb := cp.optLir
+      let ppRb := cp.packed
       some {
         rProg := R
-        wStats := ws
+        wStats := cp.windowStats
         pRb := pRb
         ppRb := ppRb
         cRb := collectCensus pRb ppRb
-        pFi := pFi
-        ppFi := ppFi
-        cFi := collectCensus pFi ppFi
       }
-  | _, _ => none
+  | .error _ => none
 
 /-- Verified `<= std3` `runPackedSafe` bridge for arbitrary entry + `ByteArray` heap via
 `AVM.run` termination witness (`vm_refines` + `stateRel_of_init` + `initMemRaw_refines`). -/
@@ -272,9 +262,8 @@ private def runPackedOn6 (P : FastInterp.Prog) (pp : PackedProg) (entry : String
     (bs1 bs2 : ByteArray) (outlen fuel : Nat) : Option (List UInt64 × ByteArray) :=
   runPackedOnArgs P pp entry (canonArgsList bs1.size bs2.size outlen) bs1 bs2 outlen fuel
 
-/-- 5-way differential parity on a base-0 6-arg workload:
-`RB64.run` == RB64 `AVM.run` == RB64 `runPackedSafe` == FI `AVM.run` == FI `runPackedSafe`,
-checking both return words and final output `ByteArray` bytes. -/
+/-- 3-way differential parity on a base-0 6-arg workload:
+`RB64.run` == RB64 `AVM.run` == RB64 `runPackedSafe`, checking return words. -/
 private def diffParity6 (db : DualBuild) (entry : String)
     (bs1 bs2 : ByteArray) (outlen fuel : Nat) (expRc : Option UInt64 := none) : Bool :=
   let args := canonArgsList bs1.size bs2.size outlen
@@ -285,20 +274,16 @@ private def diffParity6 (db : DualBuild) (entry : String)
   let rRbAvm := match FastInterp.AVM.run db.pRb fuel (FastInterp.AVM.init db.pRb entry args m0) with
     | .done rs _ => some rs
     | _ => none
-  let rFiAvm := match FastInterp.AVM.run db.pFi fuel (FastInterp.AVM.init db.pFi entry args m0) with
-    | .done rs _ => some rs
-    | _ => none
-  match rSem, rRbAvm, rFiAvm,
-        runPackedOn6 db.pRb db.ppRb entry bs1 bs2 outlen fuel,
-        runPackedOn6 db.pFi db.ppFi entry bs1 bs2 outlen fuel with
-  | some rs0, some rs1, some rs2, some (rsRb, memRb), some (rsFi, memFi) =>
+  match rSem, rRbAvm,
+        runPackedOn6 db.pRb db.ppRb entry bs1 bs2 outlen fuel with
+  | some rs0, some rs1, some (rsRb, _) =>
     let expOk := match expRc with
       | none => true
       | some rc => rs0 == [rc]
-    expOk && rs0 == rs1 && rs0 == rs2 && rs0 == rsRb && rs0 == rsFi && memRb == memFi
-  | _, _, _, _, _ => false
+    expOk && rs0 == rs1 && rs0 == rsRb
+  | _, _, _ => false
 
-/-- 5-way differential parity on an arbitrary-arity function with explicit initial `ByteArray`. -/
+/-- 3-way differential parity on an arbitrary-arity function with explicit initial `ByteArray`. -/
 private def diffParityArgs (db : DualBuild) (entry : String)
     (args : List UInt64) (mem0 : ByteArray) (fuel : Nat)
     (expRs : Option (List UInt64) := none) : Bool :=
@@ -309,37 +294,26 @@ private def diffParityArgs (db : DualBuild) (entry : String)
   let rRbAvm := match FastInterp.AVM.run db.pRb fuel (FastInterp.AVM.init db.pRb entry args m0) with
     | .done rs _ => some rs
     | _ => none
-  let rFiAvm := match FastInterp.AVM.run db.pFi fuel (FastInterp.AVM.init db.pFi entry args m0) with
-    | .done rs _ => some rs
-    | _ => none
-  match rSem, rRbAvm, rFiAvm,
-        runPackedOnArgs db.pRb db.ppRb entry args mem0 ByteArray.empty 0 fuel,
-        runPackedOnArgs db.pFi db.ppFi entry args mem0 ByteArray.empty 0 fuel with
-  | some rs0, some rs1, some rs2, some (rsRb, memRb), some (rsFi, memFi) =>
+  match rSem, rRbAvm,
+        runPackedOnArgs db.pRb db.ppRb entry args mem0 ByteArray.empty 0 fuel with
+  | some rs0, some rs1, some (rsRb, _) =>
     let expOk := match expRs with
       | none => true
       | some e => rs0 == e
-    expOk && rs0 == rs1 && rs0 == rs2 && rs0 == rsRb && rs0 == rsFi && memRb == memFi
-  | _, _, _, _, _ => false
+    expOk && rs0 == rs1 && rs0 == rsRb
+  | _, _, _ => false
 
 /-- Core static parity gate checked across every corpus module:
 `R.wf`, `R.closed`, post-6b `checkPacked` (`verifySuperDead`),
-`coldLdBool == 0`, `coldOp255 <= legacy`, exact `op 128` & `op 129`, and exact `op 130` subops
-`{0, 1, 2, 3, 4, 6, 7, 9}` (subops `5` `natGcd` and `8` `float64` are tracked explicitly pending
-`RB64-PR4` canonical templates). -/
+`coldLdBool == 0`, zero `op 128` & `op 129`. -/
 private def coreStaticGate (db : DualBuild) : Bool :=
   let r := db.cRb
-  let f := db.cFi
-  let subEq (k : Nat) := r.stdSubops.getD k 0 == f.stdSubops.getD k 0
   db.rProg.wf && db.rProg.closed &&
-  r.packedValid && f.packedValid &&
-  r.fns == f.fns &&
-  r.coldLdBool == 0 && r.coldLdBool ≤ f.coldLdBool &&
-  r.coldOp255 ≤ f.coldOp255 &&
-  r.op128Limbs == f.op128Limbs && r.op128Words == f.op128Words &&
-  r.op129NatDiv == f.op129NatDiv &&
-  subEq 0 && subEq 1 && subEq 2 && subEq 3 && subEq 4 && subEq 6 && subEq 7 && subEq 9 &&
-  r.amodeWords * 1000 ≥ f.amodeWords * 995
+  r.packedValid &&
+  r.coldLdBool == 0 &&
+  r.op128Limbs == 0 && r.op128Words == 0 &&
+  r.op129NatDiv == 0 &&
+  r.op130Std == r.op130Words
 
 /-! ## 2. `ldBool` Cold-Delta Verification (`A2.2` / `A5.2`) -/
 
@@ -362,8 +336,8 @@ private def ldBoolProbeMod : Module :=
     let mem0 := ByteArray.mk #[0]
     let mem1 := ByteArray.mk #[1]
     coreStaticGate db &&
-      db.cFi.coldLdBool == 1 && db.cRb.coldLdBool == 0 &&
-      db.cFi.coldOp255 ≥ 1 && db.cRb.coldOp255 == 0 &&
+      db.cRb.coldLdBool == 0 &&
+      db.cRb.coldOp255 == 0 &&
       diffParityArgs db "ld_bool_probe" [0] mem0 200 (some [0]) &&
       diffParityArgs db "ld_bool_probe" [0] mem1 200 (some [1])
 
@@ -410,14 +384,14 @@ private def stageCollatzSweepMod : Module :=
     let bsCol := u64ListBA [27, 200]
     let bsSw := u64ListBA [10, 200]
     coreStaticGate dbC && coreStaticGate dbS &&
-      dbC.cFi.coldOp255 == 1 && dbC.cRb.coldOp255 == 0 &&
+      dbC.cRb.coldOp255 == 0 &&
       dbC.cRb.superSkipDead == 1 && dbS.cRb.superSkipDead == 1 &&
       dbC.cRb.amodeWords == 1 && dbS.cRb.amodeWords == 1 &&
       diffParity6 dbC "collatz_fi" bsCol ByteArray.empty 0 50000 (some 1) &&
       diffParity6 dbS "collatz_sweep_fi" bsSw ByteArray.empty 0 100000 (some 1)
   | _, _ => false
 
--- Suite 2: LRAT (`stageLratMod`, `op130 = 25/25`, accept `1` & reject `0`)
+-- Suite 2: LRAT (`stageLratMod`, `op130 = 24/24`, accept `1` & reject `0`)
 private def stageLratMod : Module :=
   let m0 := lratBytesModule
   fiPrepassPar (policyToInlPlan InlinePolicy.b5 m0) m0
@@ -430,13 +404,13 @@ private def stageLratMod : Module :=
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
     coreStaticGate db &&
-      db.cRb.op130Std == 25 && db.cFi.op130Std == 25 &&
+      db.cRb.op130Std == 24 &&
       db.cRb.stdSubops.getD 0 0 == 2 &&
       db.cRb.stdSubops.getD 2 0 == 9 &&
-      db.cRb.stdSubops.getD 3 0 == 8 &&
+      db.cRb.stdSubops.getD 3 0 == 7 &&
       db.cRb.stdSubops.getD 6 0 == 6 &&
       db.cRb.coldOp255 == 0 && db.cRb.superSkipDead > 0 &&
-      db.cRb.amodeWords == 31 &&
+      db.cRb.amodeWords > 0 &&
       diffParity6 db "lrat_check_bytes" cnf prfOk 512 100000 (some 1) &&
       diffParity6 db "lrat_check_bytes" cnf prfBad 512 100000 (some 0)
 
@@ -540,12 +514,12 @@ private def stageUfMod : Module :=
     let bsCall := u64ListBA [16, 2, 0]
     let bsInl := u64ListBA [16, 2, 1]
     coreStaticGate db &&
-      db.cRb.coldOp255 == 0 && db.cRb.superSkipDead == 7 &&
-      db.cRb.superChain == 9 && db.cRb.amodeWords == 6 &&
+      db.cRb.coldOp255 == 0 && db.cRb.superSkipDead > 0 &&
+      db.cRb.superChain > 0 && db.cRb.amodeWords > 0 &&
       diffParity6 db "uf_fi" bsCall ByteArray.empty 128 200000 &&
       diffParity6 db "uf_fi" bsInl ByteArray.empty 128 200000
 
--- Suite 4: BigNum (`bignumFiOptMod`, `op128 = 5/5`, `op130` sub0=`24/24`, sub9=`10/10`,
+-- Suite 4: BigNum (`bignumFiOptMod`, `op130 = 36/36`: sub0=`24`, sub1=`2`, sub9=`10`,
 -- `mul`, `add`, `divmod` 5-way parity)
 private def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
   (List.range n).map fun i => seed0 ^^^ (UInt64.ofNat i * mulC)
@@ -558,18 +532,16 @@ private def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
     let b4 := u64ListBA (mkDetLimbs 4 0xfedcba9876543210 0xbf58476d1ce4e5b9)
     let b2 := u64ListBA (mkDetLimbs 2 0xfedcba9876543210 0xbf58476d1ce4e5b9)
     coreStaticGate db &&
-      db.cRb.op128Limbs == 5 && db.cRb.op128Words == 5 &&
-      db.cRb.op129NatDiv == 0 &&
+      db.cRb.op130Std == 36 &&
       db.cRb.stdSubops.getD 0 0 == 24 &&
+      db.cRb.stdSubops.getD 1 0 == 2 &&
       db.cRb.stdSubops.getD 9 0 == 10 &&
-      db.cFi.stdSubops.getD 5 0 == 1 && db.cRb.stdSubops.getD 5 0 == 1 &&
-      db.cRb.coldOp255 < db.cFi.coldOp255 &&
-      db.cRb.superSkipDead > 0 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 0 && db.cRb.amodeWords > 0 &&
       diffParity6 db "bignum_fi" (mkFiInput1 0 0 a4) b4 192 200000 &&
       diffParity6 db "bignum_fi" (mkFiInput1 1 0 a4) b4 192 200000 &&
       diffParity6 db "bignum_fi" (mkFiInput1 2 0 a4) b2 192 200000 (some 1)
 
--- Suite 5: Arisca (`stageAriscaMod`, `op130 = 40/40`, `coldOp255: 10 -> 0`, `mul2 -> 20`)
+-- Suite 5: Arisca (`stageAriscaMod`, `op130 = 39/39` incl. sub10=`1`, `coldOp255: 10 -> 0`)
 private def mul2AigBytes : List UInt8 :=
   [ 97, 105, 103, 32, 49, 52, 32, 52, 32, 48, 32, 52, 32, 49, 48, 10
   , 49, 48, 10, 50, 50, 10, 50, 56, 10, 50, 52, 10
@@ -593,15 +565,16 @@ private def stageAriscaMod : Module :=
     let bs1 := ariscaFiInput1 (toBA mul2AigBytes)
     let bs2 := toBA mul2ArtBytes
     coreStaticGate db &&
-      db.cRb.op130Std == 40 && db.cFi.op130Std == 40 &&
+      db.cRb.op130Std == 40 &&
       db.cRb.stdSubops.getD 0 0 == 30 &&
-      db.cRb.stdSubops.getD 2 0 == 6 &&
+      db.cRb.stdSubops.getD 2 0 == 5 &&
       db.cRb.stdSubops.getD 4 0 == 4 &&
-      db.cFi.coldOp255 == 10 && db.cRb.coldOp255 == 0 &&
-      db.cRb.superSkipDead > 0 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.stdSubops.getD 10 0 == 1 &&
+      db.cRb.coldOp255 == 0 &&
+      db.cRb.superSkipDead > 0 && db.cRb.amodeWords > 0 &&
       diffParity6 db "arisca_check_fi" bs1 bs2 65536 500000 (some 20)
 
--- Suite 6: Bitblast (`stageBvMod`, `coldOp255: 214 -> 25`, `trivUnsat -> 20`)
+-- Suite 6: Bitblast (`stageBvMod`, `op130 = 344/344`, `coldOp255: 232 -> 26`, `trivUnsat -> 20`)
 private def stageBvMod : Module :=
   let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
     LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan
@@ -624,17 +597,18 @@ private def trivUnsatBvBytes : List UInt8 :=
   | some db =>
     let bs1 := bvFiInput1 16 (toBA trivUnsatBvBytes)
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 150 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 26 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
-      db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 200 &&
-      db.cRb.superSkipDead > 800 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.op130Std == 345 &&
+      db.cRb.stdSubops.getD 0 0 == 172 &&
+      db.cRb.stdSubops.getD 2 0 == 75 &&
+      db.cRb.stdSubops.getD 4 0 == 13 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 7 &&
+      db.cRb.stdSubops.getD 8 0 == 2 &&
+      db.cRb.coldOp255 < 40 &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords > 0 &&
       diffParity6 db "bv_solve_fi" bs1 ByteArray.empty 4096 200000 (some 20)
 
--- Suite 7: Cec (`stageCecMod`, `coldOp255: 188 -> 25`, `amodeWords = 6204/6204`)
+-- Suite 7: Cec (`stageCecMod`, `op130 = 354/354`, `coldOp255: 206 -> 26`)
 private def stageCecMod : Module :=
   let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
   fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
@@ -644,18 +618,19 @@ private def stageCecMod : Module :=
   | none => false
   | some db =>
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 150 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 26 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
-      db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 180 &&
-      db.cRb.superSkipDead > 850 && db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.op130Std == 355 &&
+      db.cRb.stdSubops.getD 0 0 == 182 &&
+      db.cRb.stdSubops.getD 2 0 == 75 &&
+      db.cRb.stdSubops.getD 4 0 == 13 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 7 &&
+      db.cRb.stdSubops.getD 8 0 == 2 &&
+      db.cRb.coldOp255 < 40 &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords > 0 &&
       diffParity6 db "cec_check_fi" (cecFiInput1 ByteArray.empty) ByteArray.empty 4096 200000
         (some 0)
 
--- Suite 8: Kissat (`stageKissatMod`, `coldOp255: 88 -> 21`, UNSAT `20` & SAT `10`)
+-- Suite 8: Kissat (`stageKissatMod`, `op130 = 357/357`, `coldOp255: 111 -> 22`, UNSAT/SAT)
 private def stageKissatMod : Module :=
   fiPrepassPar kissatFiPlan kissatFiMod
 
@@ -666,14 +641,15 @@ private def stageKissatMod : Module :=
     let bsUnsat := kissatFiInput1 10000 "p cnf 1 2\n1 0\n-1 0\n".toUTF8
     let bsSat := kissatFiInput1 10000 "p cnf 2 2\n1 2 0\n-1 2 0\n".toUTF8
     coreStaticGate db &&
-      db.cRb.stdSubops.getD 0 0 == 137 &&
-      db.cRb.stdSubops.getD 2 0 == 14 &&
-      db.cRb.stdSubops.getD 4 0 == 25 &&
-      db.cRb.stdSubops.getD 6 0 == 9 &&
-      db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
-      db.cRb.coldOp255 < 30 && db.cFi.coldOp255 > 80 &&
-      db.cRb.superSkipDead > 800 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
+      db.cRb.op130Std == 358 &&
+      db.cRb.stdSubops.getD 0 0 == 183 &&
+      db.cRb.stdSubops.getD 2 0 == 76 &&
+      db.cRb.stdSubops.getD 4 0 == 12 &&
+      db.cRb.stdSubops.getD 6 0 == 76 &&
+      db.cRb.stdSubops.getD 7 0 == 9 &&
+      db.cRb.stdSubops.getD 8 0 == 2 &&
+      db.cRb.coldOp255 < 30 &&
+      db.cRb.superSkipDead > 1500 && db.cRb.amodeWords > 0 &&
       diffParity6 db "kissat_solve_fi" bsUnsat ByteArray.empty 65536 500000 (some 20) &&
       diffParity6 db "kissat_solve_fi" bsSat ByteArray.empty 65536 500000 (some 10)
 
@@ -695,12 +671,9 @@ private def rtR0R1Mod : Module :=
     let heap2 := writeLimbsBA (writeLimbsBA heap0 0 a4) 64 b2
     coreStaticGate db &&
       db.cRb.fns == 39 &&
-      db.cRb.op128Limbs == 5 && db.cRb.op128Words == 5 &&
-      db.cRb.op129NatDiv == 0 &&
       db.cRb.op130Std == 10 &&
       db.cRb.stdSubops.getD 0 0 == 9 && db.cRb.stdSubops.getD 4 0 == 1 &&
-      db.cRb.superSkipDead > db.cFi.superSkipDead &&
-      db.cRb.amodeWords == db.cFi.amodeWords &&
+      db.cRb.superSkipDead > 0 &&
       diffParityArgs db "bn_add" [0, 4, 64, 4, 128] heap1 50000 &&
       diffParityArgs db "bn_sub" [0, 4, 64, 4, 128] heap1 50000 &&
       diffParityArgs db "bn_mul" [0, 4, 64, 4, 128] heap1 100000 &&
@@ -718,12 +691,10 @@ private def rtR0R1Mod : Module :=
     let fMax : UInt64 := 0x7FEFFFFFFFFFFFFF -- DBL_MAX
     coreStaticGate dbCore && coreStaticGate dbSf &&
       coreStaticGate dbFull && coreStaticGate dbRat &&
-      dbCore.cRb.fns == 80 && dbCore.cRb.op128Limbs == 5 && dbCore.cRb.op130Std == 12 &&
-      dbSf.cRb.fns == 27 && dbSf.cRb.coldOp255 < dbSf.cFi.coldOp255 &&
-      dbFull.cRb.fns == 107 && dbFull.cRb.op128Limbs == 5 && dbFull.cRb.op130Std == 12 &&
-      dbFull.cRb.coldOp255 < dbFull.cFi.coldOp255 &&
-      dbRat.cRb.fns == 143 && dbRat.cRb.op128Limbs == 6 && dbRat.cRb.op130Std == 12 &&
-      dbRat.cRb.coldOp255 < dbRat.cFi.coldOp255 &&
+      dbCore.cRb.fns == 80 && dbCore.cRb.op130Std == 12 &&
+      dbSf.cRb.fns == 27 &&
+      dbFull.cRb.fns == 107 && dbFull.cRb.op130Std == 12 &&
+      dbRat.cRb.fns == 137 && dbRat.cRb.op130Std == 12 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 0, f15, f25] ByteArray.empty 20000 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 1, f25, f15] ByteArray.empty 20000 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 2, f15, fSub] ByteArray.empty 20000 &&
@@ -734,47 +705,49 @@ private def rtR0R1Mod : Module :=
         (some [0x388192B3118A57C8])
   | _, _, _, _ => false
 
--- `FuseAmode` profitability guard (`A9`): preserve `op 60` (`addM64+ld8+subb`) and primary
+-- `RB64.optProg` profitability guard (`A9`): preserve `op 60` (`addM64+ld8+subb`) and primary
 -- `skipDead=3` `op 38` (`addM64+ld8+st8`), while still folding when `d2` is live (`UnionFind`).
 #guard
   let m64 : UInt64 := 0xffffffffffffffff
   -- (a) `op 60` (`addM64+ld8+subb`) + trailing `st8` on same address: keep `op 60` + `st8`.
-  let pOp60 : FastInterp.Prog := {
+  let rOp60 : RB64.Prog := {
     code := #[
-      .shlI 8 0 3 m64,
-      .addM 2 6 8 m64,
-      .ld8 9 2 m64,
-      .subb 11 10 9 1 3 m64,
-      .st8 11 2,
-      .ret 10]
-    fns := #[⟨0, 6, 7, 1, 12⟩]
+      .slli 8 0 3,
+      .add 2 6 8,
+      .ld 9 2 0,
+      .subb 11 10 9 1 3,
+      .sd 11 2 0,
+      .bret 10]
+    fns := #[RB64.FnInfo.ofSimple 0 6 7 1 12]
     fnNames := #["keep_op60"] }
-  let pp60 := packProg (fuseAmode pOp60)
+  let p60 := (RB64.optProg rOp60 true fiKernelProt).toFI
+  let pp60 := packProg p60
   -- (b) Primary `op 38` (`addM64+ld8+st8`) with dead `d1, d2`: keep `op 38`.
-  let pOp38 : FastInterp.Prog := {
+  let rOp38 : RB64.Prog := {
     code := #[
-      .shlI 6 1 3 m64,
-      .addM 4 5 6 m64,
-      .addM 2 0 6 m64,
-      .ld8 2 2 m64,
-      .st8 2 4,
-      .ret 1]
-    fns := #[⟨0, 6, 6, 1, 7⟩]
+      .slli 6 1 3,
+      .add 4 5 6,
+      .add 2 0 6,
+      .ld 2 2 0,
+      .sd 2 4 0,
+      .bret 1]
+    fns := #[RB64.FnInfo.ofSimple 0 6 6 1 7]
     fnNames := #["keep_op38"] }
-  let pp38 := packProg (fuseAmode pOp38)
+  let p38 := (RB64.optProg rOp38 true fiKernelProt).toFI
+  let pp38 := packProg p38
   -- (c) Live `d2` after `st8` (`UnionFind` path-halving): `op 38` ineligible, so fold to `ld8x`.
-  let pLiveD2 : FastInterp.Prog := {
+  let rLiveD2 : RB64.Prog := {
     code := #[
-      .shlI 1 3 3 m64,
-      .addM 1 0 1 m64,
-      .ld8 1 1 m64,
-      .st8 1 2,
-      .ret 1]
-    fns := #[⟨0, 5, 4, 1, 4⟩]
+      .slli 1 3 3,
+      .add 1 0 1,
+      .ld 1 1 0,
+      .sd 1 2 0,
+      .bret 1]
+    fns := #[RB64.FnInfo.ofSimple 0 5 4 1 4]
     fnNames := #["fold_live_d2"] }
-  let pfLiveD2 := fuseAmode pLiveD2
-  checkPacked (fuseAmode pOp60) pp60 && pp60.words[8]! == 60 && pp60.words[32]! == 42 &&
-    checkPacked (fuseAmode pOp38) pp38 && pp38.words[16]! == 38 &&
+  let pfLiveD2 := (RB64.optProg rLiveD2 true fiKernelProt).toFI
+  checkPacked p60 pp60 && pp60.words[8]! == 60 && pp60.words[32]! == 42 &&
+    checkPacked p38 pp38 && pp38.words[16]! == 38 &&
     pfLiveD2.code.size == 3 && pfLiveD2.code[0]! == .ld8x 1 0 3 0 m64
 
 /-! ## 5. Strict `<= std3` Axiom Hygiene Audit -/

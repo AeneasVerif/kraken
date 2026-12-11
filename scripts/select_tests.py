@@ -291,8 +291,8 @@ def select_suites(
                 "./test/arm64/run.sh", "./test/kissat/run.sh",
             })
         elif f.startswith("Kraken/") or f in (
-            "Kraken.lean", "KrakenAArch64.lean",
-            "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean",
+            "Kraken.lean", "KrakenAArch64.lean", "KrakenRISCV.lean",
+            "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean", "KrakenRunnerRISCV.lean",
             "Att2Intel.lean",
         ):
             selected.update({

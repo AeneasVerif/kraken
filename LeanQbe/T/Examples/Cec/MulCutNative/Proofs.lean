@@ -13,7 +13,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Read-Only Weakest-Precondition Proofs for `MulCutNative`
@@ -180,7 +180,7 @@ def passOutSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         Q (rc, ()) m
 
 /-- Top-level spec for `mul_cut_check(%buf, %len) -> l`. -/
-def mulCutCheckSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
+@[expose] def mulCutCheckSpec : Spec [i64, i64] [i64] := fun (buf, len, ()) m Q _ =>
   ∃ (bs : List UInt8) (R : Mem 64 → Prop),
     len.toNat = bs.length ∧ bs.length ≤ 2 ^ 64 ∧
     (bytes buf bs ⋆ R) m ∧
@@ -1649,6 +1649,22 @@ theorem mulCutMod_ok : ModuleOk mulCutEnv mulCutMod :=
       · exact mulCutLinkCheck_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
           (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
           (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc)
+
+/-- Top-level WP for `mul_cut_check` specialized to `mulCutEnv` (avoids exposing `mulCutEnv`). -/
+theorem mulCutCheck_wp_env :
+    ∀ xs m Q X, mulCutCheckSpec xs m Q X → Func.wp mulCutEnv mulCutCheckFn.body xs m Q X :=
+  mulCutCheck_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+    (fun _ _ _ _ h => h)
+
+/-- Top-level WP for `mul_cut_link_check` specialized to `mulCutEnv`
+(avoids exposing `mulCutEnv`). -/
+theorem mulCutLinkCheck_wp_env :
+    ∀ xs m Q X, mulCutLinkCheckSpec xs m Q X →
+      Func.wp mulCutEnv mulCutLinkCheckFn.body xs m Q X :=
+  mulCutLinkCheck_wp mulCutEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
 
 end LeanQbe.T.Examples.Cec.MulCutNative
 

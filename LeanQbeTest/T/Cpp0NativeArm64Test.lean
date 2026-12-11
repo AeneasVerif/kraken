@@ -50,7 +50,6 @@ set_option framecalc.check true
 namespace LeanQbeTest.T.Cpp0NativeArm64Test
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native

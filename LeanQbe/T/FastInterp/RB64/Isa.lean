@@ -177,6 +177,11 @@ namespace Instr
 @[inline] abbrev umulw (dlo dhi a b : Slot) : Instr := .core (.umulw dlo dhi a b)
 @[inline] abbrev bcall (fn : UInt32) (argBase retBase : Slot) : Instr :=
   .core (.bcall fn argBase retBase)
+@[inline] abbrev bcallt (tblIdx : UInt32) (idxSlot argBase retBase : Slot)
+    (arity retCount : UInt16) : Instr :=
+  .core (.bcallt tblIdx idxSlot argBase retBase arity retCount)
+@[inline] abbrev stackAddr (d : Slot) (off : UInt32) : Instr :=
+  .core (.stackAddr d off)
 @[inline] abbrev bret (resBase : Slot) : Instr := .core (.bret resBase)
 @[inline] abbrev trap : Instr := .core .trap
 
@@ -189,7 +194,33 @@ structure Prog where
   code : Array Instr
   fns : Array FnInfo
   fnNames : Array String
+  callTables : Array (Array UInt32) := #[]
+  fnStackBytes : Array UInt32 := #[]
+  spInit : UInt64 := 0
   deriving BEq, Inhabited
+
+/-- Return `P` with an updated initial guest stack top `spInit`. -/
+@[inline] def Prog.withSp (P : Prog) (spInit : UInt64) : Prog :=
+  { P with spInit := spInit }
+
+/-- Whether `P` has active per-function stack-slab metadata. -/
+@[inline] def Prog.stackActive (P : Prog) : Bool :=
+  stackLayoutOk P.fns P.fnStackBytes
+
+/-- Canonical guest stack pointer `sp` in `P` at `(pc, stkPcs)`. -/
+@[inline] def Prog.evalSp (P : Prog) (pc : Nat) (stkPcs : List Nat) : UInt64 :=
+  evalSpAt P.fns P.fnStackBytes P.spInit pc stkPcs
+
+/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` from `src` onto `dst` when
+`src.stackActive` holds (leaving `dst` with `#[]` / `0` otherwise). -/
+@[inline] def Prog.copyStackMeta (src dst : Prog) : Prog :=
+  { dst with
+    fnStackBytes := if src.stackActive then src.fnStackBytes else #[]
+    spInit := if src.stackActive then src.spInit else 0 }
+
+/-- Total sum of all per-function stack frame slabs in `P` (static acyclic upper bound). -/
+def Prog.totalStackBytes (P : Prog) : Nat :=
+  prefixStackBytes P.fnStackBytes P.fnStackBytes.size
 
 /-- Look up a function index by symbol name. -/
 def Prog.findFn (P : Prog) (name : String) : Option Nat :=

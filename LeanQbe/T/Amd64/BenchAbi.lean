@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit
 
 /-- Read the `i`-th SysV x64 `i64` argument GPR (`rdi, rsi, rdx, rcx, r8, r9`). -/
 @[expose, reducible] def x64ArgAt (i : Fin 6) (s : MachineData) : BitVec 64 :=
@@ -82,5 +82,11 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.BenchmarkCertKit Kraken
   retGpr_eq_of_retsIn h := x64Init.retsIn_singleton _ _ h
   arg0_eq_of_argsIn h := x64Init.argsIn_singleton _ _ h
   exitSpOk_of_spEntry h := h
+
+/-- Concrete AVX-512F SysV x64 instance of `BenchAbi` (`x64Avx512LegalTarget`). -/
+@[expose, reducible] def x64Avx512BenchAbi : BenchAbi :=
+  { x64BenchAbi with
+    lt := x64Avx512LegalTarget
+    legalSig_i64 := rfl }
 
 end LeanQbe.T.Amd64

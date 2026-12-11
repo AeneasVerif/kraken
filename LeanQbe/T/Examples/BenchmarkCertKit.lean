@@ -15,8 +15,9 @@ import Kraken.Separation
 /-!
 # Target-Parametric Benchmarks, `FnSpec`s, and Execution Witnesses (`Examples.BenchmarkCertKit`)
 
-Arch-neutral shared data, pure lemmas, spec witnesses, `FnSpec` instantiations, and `TargetInit`
-non-vacuous execution proofs for `ChaCha`, `Bignum`, `UnionFind`, `Litmus`, and `LinkRec`.
+Arch-neutral shared data, pure lemmas, spec witnesses, `FnSpec` instantiations, `TargetInit` /
+`BenchAbi` non-vacuous execution proofs, and `DualBenchCompiledBundle` dual-architecture lifts
+for `ChaCha`, `Bignum`, `UnionFind`, `Litmus`, `LinkRec`, and `LratBytes`.
 -/
 
 set_option autoImplicit false
@@ -47,6 +48,33 @@ theorem rfc8439_expected_bytes_eq_bytesOf :
 theorem chachaInitBytes_length : chachaInitBytes.length ≤ 8192 := by
   simp [chachaInitBytes, bytesOf_length, chachaOut0, State.toRows, Ty.bytes, Ty.size]
 
+private theorem chachaInitBytes_sep :
+    (array (t := v4i32) 0x1000#64 chachaOut0 ⋆
+      array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows)
+      (chachaInitBytes.At 0x1000#64) := by
+  have ha := array_bytes (t := v4i32) 0x1000#64 (chachaOut0 ++ rfc8439_test_init.toRows)
+    (by simp [chachaOut0, State.toRows, Ty.bytes, Ty.size])
+  rw [array_append] at ha
+  simpa only [chachaInitBytes, chachaOut0, List.length_replicate, Ty.bytes, Ty.size,
+    Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
+    using ha
+
+private theorem chacha_loadBytes_of_exit {dmem : Mem 64} {ExitPred : Mem 64 → Prop}
+    (hdmem : dmem =⋆
+      (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
+        array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
+      ExitPred ⋆ emp) :
+    dmem.loadBytes 0x1000#64 64 = some rfc8439_expected_bytes := by
+  have hdmem_ac : (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
+      (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆ ExitPred ⋆ emp)) dmem :=
+    sep_ac hdmem
+  have hflat : (Eq (rfc8439_expected_bytes.At 0x1000#64) ⋆
+      (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆ ExitPred ⋆ emp)) dmem := by
+    refine sep_mono (fun _ h => ?_) hdmem_ac
+    rw [← rfc8439_expected_bytes_eq_bytesOf]
+    exact (array_eq_bytesOf 0x1000#64 _ (by simp [State.toRows, Ty.bytes, Ty.size]) h).symm
+  exact loadBytes_sep_At (by decide) hflat
+
 theorem chacha20_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 chacha20Module.fns hints 2048)
@@ -59,7 +87,7 @@ theorem chacha20_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget
       T.FnSpec hh f.name (chacha20Env f.name f.as f.rs) (M.bound f.name) 0 := by
   have hmem := hf
   simp only [chacha20Module, List.mem_singleton] at hmem; subst hmem
-  exact M.fnSpec_noExit_id chacha20Module rfl hh chacha20Env k₀ hc hu
+  exact abi_module_noExit_fnspec chacha20Module rfl M hh chacha20Env hi64
     chacha20Module_checkAcyclic
     (fun g hg => by
       simp only [chacha20Module, List.mem_singleton] at hg; subst hg; exact chacha20Block_wf)
@@ -67,7 +95,7 @@ theorem chacha20_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget
     (fun g hg => by
       simp only [chacha20Module, List.mem_singleton] at hg; subst hg
       exact chacha20Block_correct chacha20Env)
-    hf (legalSig_two_i64 hi64) rfl (fun _ _ _ _ _ h => h)
+    k₀ hc hu hf rfl rfl (fun _ _ _ _ _ h => h)
 
 theorem chacha20_spec_ok {out inp : BitVec 64} {init : State} {old : List Row}
     (hold : old.length = 4) {m : Mem 64}
@@ -95,39 +123,13 @@ theorem rfc8439_vector_target_nonvacuous {T : Target} (I : TargetInit T 2048 819
             T.Exit I.sp0 (M.bound "chacha20Block") ⋆ emp))
       (T.mach.mkState (I.initState (M.bound "chacha20Block") chachaInitBytes
           (as := [i64, i64]) (0x1000#64, 0x1040#64, ()))
-        (T.mach.labelAddr M.host "chacha20Block")) := by
-  have hm0 : (array (t := v4i32) 0x1000#64 chachaOut0 ⋆
-      array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows)
-      (chachaInitBytes.At 0x1000#64) := by
-    have ha := array_bytes (t := v4i32) 0x1000#64 (chachaOut0 ++ rfc8439_test_init.toRows)
-      (by simp [chachaOut0, State.toRows, Ty.bytes, Ty.size])
-    rw [array_append] at ha
-    simpa only [chachaInitBytes, chachaOut0, List.length_replicate, Ty.bytes, Ty.size,
-      Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
-      using ha
-  refine I.run_fnSpec M hfn chachaInitBytes (0x1000#64, 0x1040#64, ())
-    chachaInitBytes_length hargs (chacha20_spec_ok rfl hm0) ?_
-  rintro st (⟨hpc, _, m', hP, _, hm'⟩ | ⟨_, _, _, _, hx, _⟩)
-  · have hdmem : T.mach.mem (T.mach.data st) =⋆
-        (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
-          array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
-        T.Exit I.sp0 (M.bound "chacha20Block") ⋆ emp :=
-      sep_mono (fun _ => sep_mono (fun _ e => e ▸ hP)) hm'
-    have hdmem_ac : (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
-        (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆
-          T.Exit I.sp0 (M.bound "chacha20Block") ⋆ emp))
-        (T.mach.mem (T.mach.data st)) := sep_ac hdmem
-    have hflat : (Eq (rfc8439_expected_bytes.At 0x1000#64) ⋆
-        (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆
-          T.Exit I.sp0 (M.bound "chacha20Block") ⋆ emp))
-        (T.mach.mem (T.mach.data st)) := by
-      refine sep_mono (fun _ h => ?_) hdmem_ac
-      rw [← rfc8439_expected_bytes_eq_bytesOf]
-      exact (array_eq_bytesOf 0x1000#64 _ (by simp [State.toRows, Ty.bytes, Ty.size]) h).symm
-    have hload := loadBytes_sep_At (by decide) hflat
-    refine ⟨hpc, hload, rfcChaCha20Core rfc8439_test_init,
-      rfc8439_test_vector_words, rfc8439_test_vector_bytes, hdmem⟩
-  · exact hx.elim
+        (T.mach.labelAddr M.host "chacha20Block")) :=
+  eventually_weaken _ _ _ _
+    (fun _ ⟨hpc, hdmem⟩ =>
+      ⟨hpc, chacha_loadBytes_of_exit hdmem, rfcChaCha20Core rfc8439_test_init,
+        rfc8439_test_vector_words, rfc8439_test_vector_bytes, hdmem⟩)
+    (run_sep_nonvacuous I M hfn chachaInitBytes (0x1000#64, 0x1040#64, ())
+      chachaInitBytes_length hargs (chacha20_spec_ok rfl chachaInitBytes_sep))
 
 end ChaChaKit
 
@@ -198,6 +200,15 @@ theorem nvSub_val :
     (if limbsVal nvSubB ≤ limbsVal nvSubA then limbsVal nvSubA - limbsVal nvSubB
      else limbsVal nvSubA + p25519 - limbsVal nvSubB) = p25519 - 20 := by
   rw [nvSubA_val, nvSubB_val]; have := p25519_gt_100; simp; omega
+
+private theorem nv4_split_at (as bs : List (BitVec 64)) (has : as.length = 4)
+    (hbs : bs.length = 4) :
+    (array64 0x1000#64 nv4Out0 ⋆ array64 0x1020#64 as ⋆ array64 0x1040#64 bs)
+      ((bytes64 (nv4Out0 ++ as ++ bs)).At 0x1000#64) := by
+  have hfit : 8 * (nv4Out0 ++ as ++ bs).length ≤ 2 ^ 64 := by
+    simp [nv4Out0, has, hbs]
+  simpa only [nv4Out0, List.length_replicate, has, Nat.reduceMul, Nat.reduceAdd,
+    BitVec.ofNat_eq_ofNat, BitVec.reduceAdd] using array64_split3 0x1000#64 nv4Out0 as bs hfit
 
 theorem mul4x4_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)}
     (has : as.length = 4) (hbs : bs.length = 4) (hout : out0.length = 8) {m : Mem 64}
@@ -270,15 +281,10 @@ theorem nvAdd_spec_ok :
       (fun _ m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧ limbsVal rs = 19 ∧
         (array64 0x1000#64 rs ⋆ array64 0x1020#64 nvAddA ⋆ array64 0x1040#64 nvAddB) m')
       (fun _ _ _ _ => False) := by
-  have hm0 : (array64 0x1000#64 nv4Out0 ⋆ array64 0x1020#64 nvAddA ⋆
-      array64 0x1040#64 nvAddB) (nvAddBytes.At 0x1000#64) := by
-    simpa only [nvAddBytes, nv4Out0, nvAddA, nvAddB, List.length_replicate,
-      List.length_cons, List.length_nil, Nat.reduceMul, Nat.reduceAdd,
-      BitVec.ofNat_eq_ofNat, BitVec.reduceAdd] using
-      array64_split3 0x1000#64 nv4Out0 nvAddA nvAddB (by simp [nv4Out0, nvAddA, nvAddB])
   have hAlt : limbsVal nvAddA < p25519 := by rw [nvAddA_val]; have := p25519_gt_100; omega
   have hBlt : limbsVal nvAddB < p25519 := by rw [nvAddB_val]; have := p25519_gt_100; omega
-  exact ⟨nvAddA, nvAddB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt, by rw [sep_emp]; exact sep_ac hm0,
+  exact ⟨nvAddA, nvAddB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt,
+    by rw [sep_emp]; exact sep_ac (nv4_split_at nvAddA nvAddB rfl rfl),
     fun rs m' hrs hmod _ hm' =>
       ⟨rs, hrs, hmod.trans nvAdd_mod, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
 
@@ -287,15 +293,10 @@ theorem nvSub_spec_ok :
       (fun _ m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧ limbsVal rs = p25519 - 20 ∧
         (array64 0x1000#64 rs ⋆ array64 0x1020#64 nvSubA ⋆ array64 0x1040#64 nvSubB) m')
       (fun _ _ _ _ => False) := by
-  have hm0 : (array64 0x1000#64 nv4Out0 ⋆ array64 0x1020#64 nvSubA ⋆
-      array64 0x1040#64 nvSubB) (nvSubBytes.At 0x1000#64) := by
-    simpa only [nvSubBytes, nv4Out0, nvSubA, nvSubB, List.length_replicate,
-      List.length_cons, List.length_nil, Nat.reduceMul, Nat.reduceAdd,
-      BitVec.ofNat_eq_ofNat, BitVec.reduceAdd] using
-      array64_split3 0x1000#64 nv4Out0 nvSubA nvSubB (by simp [nv4Out0, nvSubA, nvSubB])
   have hAlt : limbsVal nvSubA < p25519 := by rw [nvSubA_val]; have := p25519_gt_100; omega
   have hBlt : limbsVal nvSubB < p25519 := by rw [nvSubB_val]; have := p25519_gt_100; omega
-  exact ⟨nvSubA, nvSubB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt, by rw [sep_emp]; exact sep_ac hm0,
+  exact ⟨nvSubA, nvSubB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt,
+    by rw [sep_emp]; exact sep_ac (nv4_split_at nvSubA nvSubB rfl rfl),
     fun rs m' hrs hsub _ hm' =>
       ⟨rs, hrs, hsub.trans nvSub_val, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
 
@@ -322,16 +323,13 @@ theorem uf_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
     T.Defined hh f.name ∧ T.FnSpec hh f.name (ufEnv f.name f.as f.rs) (M.bound f.name) 0 := by
   have hmem := hf
   simp only [ufModule, ufFns, List.mem_cons, List.not_mem_nil, or_false] at hmem
-  have ⟨has, hrs, hnoex⟩ :
-      lt.legalSig f.as = f.as ∧ lt.legalSig f.rs = f.rs ∧
+  have ⟨has_i64, hrs_i64, hnoex⟩ :
+      (f.as.all (· == i64)) = true ∧ (f.rs.all (· == i64)) = true ∧
         (∀ args m Q X X',
           ufEnv f.name f.as f.rs args m Q X → ufEnv f.name f.as f.rs args m Q X') := by
-    rcases hmem with rfl | rfl | rfl
-    · exact ⟨legalSig_two_i64 hi64, hi64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨legalSig_three_i64 hi64, rfl, fun _ _ _ _ _ h => h⟩
-    · exact ⟨legalSig_three_i64 hi64, rfl, fun _ _ _ _ _ h => h⟩
-  exact M.fnSpec_noExit_id ufModule rfl hh ufEnv k₀ hc hu ufModule_checkAcyclic ufFns_wf
-    hsupp ufEnv_sound hf has hrs hnoex
+    rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+  exact abi_module_noExit_fnspec ufModule rfl M hh ufEnv hi64 ufModule_checkAcyclic ufFns_wf
+    hsupp ufEnv_sound k₀ hc hu hf has_i64 hrs_i64 hnoex
 
 theorem find_spec_ok {p x : BitVec 64} {n : Nat} {rep : BitVec 64 → BitVec 64}
     (hx : x.toNat < n) {m : Mem 64} (hm : uf p n rep m) :
@@ -400,7 +398,7 @@ theorem litmus_single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} 
       litmusEnv f.name f.as f.rs args m Q X → litmusEnv f.name f.as f.rs args m Q X') :
     T.Defined hh f.name ∧
       T.FnSpec hh f.name (litmusEnv f.name f.as f.rs) (M.bound f.name) 0 :=
-  litmus_noExit_fnspec_gen (mod := ⟨[f], [], []⟩) M hh hsupp hacyc
+  litmus_noExit_fnspec_gen (mod := ⟨[f], [], [], []⟩) M hh hsupp hacyc
     (fun g hg => by simp at hg; subst hg; exact hf) k₀ hc hu List.mem_cons_self has hrs hnoex
 
 theorem litmus_twoFn_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
@@ -559,7 +557,7 @@ theorem evenOdd_target_nonvacuous {T : Target} (I : TargetInit T 2048 8192)
 
 end LinkRecKit
 
-/-! ## 6. Generic `BenchAbi` Correctness & Non-Vacuity Combinators -/
+/-! ## 6. Generic `BenchAbi` Correctness, Non-Vacuity, & Dual-Bundle Combinators -/
 
 section AbiWorkloads
 
@@ -608,51 +606,37 @@ theorem rfc8439_vector_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
             A.initExitFrame (M.bound "chacha20Block") ⋆ emp))
       (A.T.mach.mkState (A.init.initState (M.bound "chacha20Block") chachaInitBytes
           (as := [i64, i64]) (0x1000#64, 0x1040#64, ()))
-        (A.T.mach.labelAddr M.host "chacha20Block")) := by
-  have hfn : A.T.FnSpec M.host "chacha20Block" chacha20BlockSpec (M.bound "chacha20Block") 0 :=
+        (A.T.mach.labelAddr M.host "chacha20Block")) :=
+  abi_run_sep0_weaken A M
     (chacha20_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0
       M.code_infix_host M.labelsUnique List.mem_cons_self).2
-  have hmem := A.init.mem_entry (M.bound "chacha20Block") chachaInitBytes (as := [i64, i64])
-    (0x1000#64, 0x1040#64, ()) (Nat.le_trans (M.bound_le_max "chacha20Block") A.maxStack_ge)
-    (Nat.le_trans chachaInitBytes_length A.maxMem_ge)
-  rw [← A.init.get_sp (M.bound "chacha20Block") chachaInitBytes (as := [i64, i64])
-    (0x1000#64, 0x1040#64, ())] at hmem
-  have hm0 : (array (t := v4i32) 0x1000#64 chachaOut0 ⋆
-      array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows)
-      (chachaInitBytes.At 0x1000#64) := by
-    have ha := array_bytes (t := v4i32) 0x1000#64 (chachaOut0 ++ rfc8439_test_init.toRows)
-      (by simp [chachaOut0, ChaCha.State.toRows, Ty.bytes, Ty.size])
-    rw [array_append] at ha
-    simpa only [chachaInitBytes, chachaOut0, List.length_replicate, Ty.bytes, Ty.size,
-      Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
-      using ha
-  refine A.init.run_fnSpec M hfn chachaInitBytes (0x1000#64, 0x1040#64, ())
-    (Nat.le_trans chachaInitBytes_length A.maxMem_ge) (A.assignArgs_i64 2 (by decide))
-    (chacha20_spec_ok rfl hm0) ?_ A.maxStack_ge
-  rintro st (⟨hpc, _, m', hP, _, hm'⟩ | ⟨_, _, _, _, hx, _⟩)
-  · have hdmem : A.T.mach.mem (A.T.mach.data st) =⋆
-        (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
-          array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
-        A.initExitFrame (M.bound "chacha20Block") ⋆ emp :=
-      sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex)
-        (sep_mono (fun _ => sep_mono (fun _ e => e ▸ hP)) hm')
-    have hdmem_ac : (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
-        (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆
-          A.initExitFrame (M.bound "chacha20Block") ⋆ emp))
-        (A.T.mach.mem (A.T.mach.data st)) := sep_ac hdmem
-    have hflat : (Eq (rfc8439_expected_bytes.At 0x1000#64) ⋆
-        (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆
-          A.initExitFrame (M.bound "chacha20Block") ⋆ emp))
-        (A.T.mach.mem (A.T.mach.data st)) := by
-      refine sep_mono (fun _ h => ?_) hdmem_ac
-      rw [← rfc8439_expected_bytes_eq_bytesOf]
-      exact (array_eq_bytesOf 0x1000#64 _
-        (by simp [ChaCha.State.toRows, Ty.bytes, Ty.size]) h).symm
-    exact ⟨hpc, loadBytes_sep_At (by decide) hflat, rfcChaCha20Core rfc8439_test_init,
-      rfc8439_test_vector_words, rfc8439_test_vector_bytes, hdmem⟩
-  · exact hx.elim
+    chachaInitBytes (0x1000#64, 0x1040#64, ()) chachaInitBytes_length
+    (A.assignArgs_i64 2 (by decide)) (chacha20_spec_ok rfl chachaInitBytes_sep)
+    fun _ hpc hdmem =>
+      ⟨hpc, chacha_loadBytes_of_exit hdmem, rfcChaCha20Core rfc8439_test_init,
+        rfc8439_test_vector_words, rfc8439_test_vector_bytes, hdmem⟩
 
 /-! ### 6.2 `Bignum` -/
+
+private theorem bignum_typed_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
+    {f : Fn} {hints : List A.T.toIsa.Hints}
+    (M : Compiled A.T A.lt [] [] 0 [f] hints 2048)
+    (hacyc : ({ fns := [f], externs := [], exits := [] } : Module).checkAcyclic = true)
+    (hwf : f.Wf) (hmem_f : f ∈ [mul4x4Fn, addMod25519Fn, subMod25519Fn])
+    (hsupp : ∀ g ∈ [mul4x4Fn, addMod25519Fn, subMod25519Fn],
+      (g.earlyOpt).body.supportsSource A.lt = true)
+    (hwp : ∀ xs m Q X, bignumEnv f.name f.as f.rs xs m Q X → Func.wp bignumEnv f.body xs m Q X)
+    (has_sig : A.lt.legalSig f.as = f.as) (hrs_sig : A.lt.legalSig f.rs = f.rs)
+    (hf_sig : f.as = [i64, i64, i64] ∧ f.rs = [])
+    (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh) :
+    A.T.FnSpec hh f.name (bignumEnv f.name [i64, i64, i64] []) (M.bound f.name) 0 := by
+  have hnoex : ∀ args m Q X X',
+      bignumEnv f.name f.as f.rs args m Q X → bignumEnv f.name f.as f.rs args m Q X' := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem_f
+    rcases hmem_f with rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
+  exact abi_fnSpec_cast
+    (bignum_single_fnspec_gen M hh hacyc hwf hmem_f hsupp hwp k₀ hc hu has_sig hrs_sig hnoex).2
+    hf_sig.1 hf_sig.2 rfl
 
 theorem bignum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {f : Fn} {hints : List A.T.toIsa.Hints}
@@ -679,16 +663,10 @@ theorem bignum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
       (fun st => A.T.mach.pc st = ra ∧
         A.calleeSavedOk s (A.T.mach.data st) ∧ A.spRestored s (A.T.mach.data st) ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ P' ⋆ A.exitFrame s (M.bound f.name) ⋆ R))
-      (A.T.mach.mkState s (A.T.mach.labelAddr hh f.name)) := by
-  have hnoex : ∀ args m Q X X',
-      bignumEnv f.name f.as f.rs args m Q X → bignumEnv f.name f.as f.rs args m Q X' := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem_f
-    rcases hmem_f with rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
-  have hfn := (bignum_single_fnspec_gen M hh hacyc hwf hmem_f hsupp hwp k₀ hc hu
-    has_sig hrs_sig hnoex).2
-  rcases hf_sig with ⟨hfa, hfr⟩
-  rw [hfa, hfr] at hfn
-  exact abi_of_returns_sep0 A hh hfn s ra R (A.argsIn_3 hout_reg hpa hpb) hsp hmem hspec
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh f.name)) :=
+  abi_of_returns_sep0 A hh
+    (bignum_typed_fnspec_abi A hh M hacyc hwf hmem_f hsupp hwp has_sig hrs_sig hf_sig k₀ hc hu)
+    s ra R (A.argsIn_3 hout_reg hpa hpb) hsp hmem hspec
 
 theorem bignum_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {f : Fn} {hints : List A.T.toIsa.Hints}
@@ -708,18 +686,31 @@ theorem bignum_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
       (fun st => A.T.mach.pc st = A.init.ra0 ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ P ⋆ A.initExitFrame (M.bound f.name) ⋆ emp))
       (A.T.mach.mkState (A.init.initState (M.bound f.name) bytes xs)
-        (A.T.mach.labelAddr M.host f.name)) := by
-  have hnoex : ∀ args m Q X X',
-      bignumEnv f.name f.as f.rs args m Q X → bignumEnv f.name f.as f.rs args m Q X' := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem_f
-    rcases hmem_f with rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
-  have hfn := (bignum_single_fnspec_gen M M.host hacyc hwf hmem_f hsupp hwp 0
-    M.code_infix_host M.labelsUnique has_sig hrs_sig hnoex).2
-  rcases hf_sig with ⟨hfa, hfr⟩
-  rw [hfa, hfr] at hfn
-  exact abi_run_sep0 A M hfn bytes xs hlen (A.assignArgs_i64 3 (by decide)) hspec
+        (A.T.mach.labelAddr M.host f.name)) :=
+  abi_run_sep0 A M
+    (bignum_typed_fnspec_abi A M.host M hacyc hwf hmem_f hsupp hwp has_sig hrs_sig hf_sig 0
+      M.code_infix_host M.labelsUnique)
+    bytes xs hlen (A.assignArgs_i64 3 (by decide)) hspec
 
 /-! ### 6.3 `UnionFind` -/
+
+private theorem uf_find_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
+    {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
+    (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
+    (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh) :
+    A.T.FnSpec hh "find" findSpec (M.bound "find") 0 :=
+  (uf_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu
+    (by simp [ufModule, ufFns] : (⟨"find", [i64, i64], [i64], find⟩ : Fn) ∈ ufModule.fns)).2
+
+private theorem uf_unionLike_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
+    {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
+    (hsupp : ∀ f ∈ ufModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
+    (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    {fn : Fn} (hfn_mem : fn ∈ ufModule.fns) (has : fn.as = [i64, i64, i64]) (hrs : fn.rs = [])
+    (hspec_eq : ufEnv fn.name [i64, i64, i64] [] = unionSpec) :
+    A.T.FnSpec hh fn.name unionSpec (M.bound fn.name) 0 :=
+  abi_fnSpec_cast (uf_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hfn_mem).2
+    has hrs hspec_eq
 
 theorem uf_find_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
@@ -734,12 +725,9 @@ theorem uf_find_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
         A.calleeSavedOk s (A.T.mach.data st) ∧ A.spRestored s (A.T.mach.data st) ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ uf p n rep ⋆
           A.exitFrame s (M.bound "find") ⋆ R))
-      (A.T.mach.mkState s (A.T.mach.labelAddr hh "find")) := by
-  have hfn : A.T.FnSpec hh "find" findSpec (M.bound "find") 0 :=
-    (uf_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu
-      (by simp [ufModule, ufFns] : (⟨"find", [i64, i64], [i64], find⟩ : Fn) ∈ ufModule.fns)).2
-  exact abi_of_returns_ret1_sep A hh hfn s ra R (A.argsIn_2 hp hxx) hsp hmem
-    (fun _ => find_spec_ok hx)
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "find")) :=
+  abi_of_returns_ret1_sep A hh (uf_find_fnspec_abi A hh M hsupp k₀ hc hu)
+    s ra R (A.argsIn_2 hp hxx) hsp hmem (fun _ => find_spec_ok hx)
 
 theorem uf_unionLike_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
@@ -758,11 +746,10 @@ theorem uf_unionLike_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.
         A.calleeSavedOk s (A.T.mach.data st) ∧ A.spRestored s (A.T.mach.data st) ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ uf p n (merge rep x y) ⋆
           A.exitFrame s (M.bound fn.name) ⋆ R))
-      (A.T.mach.mkState s (A.T.mach.labelAddr hh fn.name)) := by
-  have hfn0 := (uf_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hfn_mem).2
-  rw [has, hrs, hspec_eq] at hfn0
-  exact abi_of_returns_sep0 A hh hfn0 s ra R (A.argsIn_3 hp hxx hyy) hsp hmem
-    (fun _ => union_spec_ok hx hy)
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh fn.name)) :=
+  abi_of_returns_sep0 A hh
+    (uf_unionLike_fnspec_abi A hh M hsupp k₀ hc hu hfn_mem has hrs hspec_eq)
+    s ra R (A.argsIn_3 hp hxx hyy) hsp hmem (fun _ => union_spec_ok hx hy)
 
 theorem uf_find_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints} (M : Compiled A.T A.lt [] [] 0 ufFns hints 2048)
@@ -773,12 +760,11 @@ theorem uf_find_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
           A.initExitFrame (M.bound "find") ⋆ emp))
       (A.T.mach.mkState (A.init.initState (M.bound "find") ufInitBytes
           (as := [i64, i64]) (0x1000#64, 3#64, ()))
-        (A.T.mach.labelAddr M.host "find")) := by
-  have hfn : A.T.FnSpec M.host "find" findSpec (M.bound "find") 0 :=
-    (uf_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0 M.code_infix_host M.labelsUnique
-      (by simp [ufModule, ufFns] : (⟨"find", [i64, i64], [i64], find⟩ : Fn) ∈ ufModule.fns)).2
-  exact abi_run_ret1_sep_i64 A M hfn ufInitBytes (0x1000#64, 3#64, ()) 3#64
-    (uf 0x1000#64 4 id) ufInitBytes_length (A.assignArgs_i64 2 (by decide)) find_nonvacuous
+        (A.T.mach.labelAddr M.host "find")) :=
+  abi_run_ret1_sep_i64 A M
+    (uf_find_fnspec_abi A M.host M hsupp 0 M.code_infix_host M.labelsUnique)
+    ufInitBytes (0x1000#64, 3#64, ()) 3#64 (uf 0x1000#64 4 id) ufInitBytes_length
+    (A.assignArgs_i64 2 (by decide)) find_nonvacuous
     fun _ _ ⟨hr, hm⟩ => ⟨hr, by rwa [sep_emp] at hm⟩
 
 theorem uf_unionLike_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
@@ -793,18 +779,18 @@ theorem uf_unionLike_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
         merge id 1 2 1 = merge id 1 2 2 ∧ merge id 1 2 0 ≠ merge id 1 2 1)
       (A.T.mach.mkState (A.init.initState (M.bound fn.name) ufInitBytes
           (as := [i64, i64, i64]) (0x1000#64, 1#64, 2#64, ()))
-        (A.T.mach.labelAddr M.host fn.name)) := by
-  have hfn := (uf_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0
-    M.code_infix_host M.labelsUnique hfn_mem).2
-  rw [has, hrs, hspec_eq] at hfn
-  refine A.init.run_fnSpec M hfn ufInitBytes (0x1000#64, 1#64, 2#64, ())
-    (Nat.le_trans ufInitBytes_length A.maxMem_ge) (A.assignArgs_i64 3 (by decide))
-    union_nonvacuous ?_ A.maxStack_ge
-  rintro st (⟨hpc, _, m', ⟨rfl, huf'⟩, _, hm'⟩ | ⟨_, _, _, _, hx, _⟩)
-  · rw [sep_emp] at huf'
-    exact ⟨hpc, sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex)
-      (sep_mono (fun _ => sep_mono (fun _ e => e ▸ huf')) hm'), merge_init_1_2⟩
-  · exact hx.elim
+        (A.T.mach.labelAddr M.host fn.name)) :=
+  have hspec0 : unionSpec (0x1000#64, 1#64, 2#64, ()) (ufInitBytes.At 0x1000#64)
+      (fun _ m' => uf 0x1000#64 4 (merge id 1 2) m') (fun _ _ _ _ => False) := by
+    obtain ⟨n, rep, R, hm, hx, hy, hpost⟩ := union_nonvacuous
+    exact ⟨n, rep, R, hm, hx, hy, fun m' hm' => by
+      have ⟨_, huf⟩ := hpost m' hm'
+      rwa [sep_emp] at huf⟩
+  abi_run_sep0_weaken A M
+    (uf_unionLike_fnspec_abi A M.host M hsupp 0 M.code_infix_host M.labelsUnique
+      hfn_mem has hrs hspec_eq)
+    ufInitBytes (0x1000#64, 1#64, 2#64, ()) ufInitBytes_length
+    (A.assignArgs_i64 3 (by decide)) hspec0 fun _ hpc hm => ⟨hpc, hm, merge_init_1_2⟩
 
 /-! ### 6.4 `Litmus` -/
 
@@ -856,6 +842,16 @@ theorem litmus_ret2_abi_correct (A : BenchAbi) (hh : A.T.mach.Host)
       (A.T.mach.mkState s (A.T.mach.labelAddr hh sym)) :=
   abi_of_returns_ret1_emp A hh hfn hspec s ra R (A.argsIn_2 hx hy) hsp hmem
 
+private theorem twice_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
+    {hints : List A.T.toIsa.Hints}
+    (M : Compiled A.T A.lt [] ["fail"] 0 twiceModule.fns hints 2048)
+    (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource A.lt = true)
+    (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (hfail : A.T.Defined hh "fail") :
+    A.T.FnSpec hh "twice" twiceContract (M.bound "twice") 0 :=
+  (twice_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hfail
+    (fn := twice) (by simp [twiceModule])).2
+
 theorem litmus_twice_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
     (M : Compiled A.T A.lt [] ["fail"] 0 twiceModule.fns hints 2048)
@@ -875,11 +871,9 @@ theorem litmus_twice_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.
          (Truthy a ∧ ¬Truthy b ∧ A.T.mach.pc st = A.T.mach.labelAddr hh "fail" ∧
           A.argAt 0 (A.T.mach.data st) = b ∧ A.exitSpOk (A.T.mach.data st))))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "twice")) := by
-  have hfn : A.T.FnSpec hh "twice" twiceContract (M.bound "twice") 0 :=
-    (twice_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hfail
-      (fn := twice) (by simp [twiceModule])).2
   refine eventually_weaken _ _ _ _ ?_
-    (abi_of_call_emp A hh hfn (twice_spec_ok a b) s ra R (A.argsIn_2 ha hb) hsp hmem)
+    (abi_of_call_emp A hh (twice_fnspec_abi A hh M hsupp k₀ hc hu hfail)
+      (twice_spec_ok a b) s ra R (A.argsIn_2 ha hb) hsp hmem)
   rintro st (⟨hpc, hcs, hsp', _, _, ⟨hta, htb, rfl, _⟩, hrets, _⟩ |
     ⟨_, _, _, _, ⟨rfl, rfl, _, hcase⟩, _, hpc, has', hspE⟩)
   · exact Or.inl ⟨hta, htb, hpc, A.retGpr_eq_of_retsIn hrets, hcs, hsp'⟩
@@ -894,13 +888,13 @@ theorem litmus_twice_exit_abi_nonvacuous (A : BenchAbi) [PostPairOk A.T]
     Eventually (A.T.mach.step M.host)
       (fun st => A.T.mach.pc st = A.T.mach.labelAddr M.host "fail" ∧
         A.argAt 0 (A.T.mach.data st) = 0#64)
-      (A.T.mach.mkState (A.init.initState (M.bound "twice") [] (as := [i64, i64]) (20#64, 0#64, ()))
-        (A.T.mach.labelAddr M.host "twice")) := by
-  have hfn : A.T.FnSpec M.host "twice" twiceContract (M.bound "twice") 0 :=
-    (twice_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0 M.code_infix_host M.labelsUnique
-      (M.defined_exit_host (by simp)) (fn := twice) (by simp [twiceModule])).2
-  exact abi_run_exit1_i64 A M hfn [] (20#64, 0#64, ()) "fail" 0#64
-    (by decide) (A.assignArgs_i64 2 (by decide))
+      (A.T.mach.mkState
+        (A.init.initState (M.bound "twice") [] (as := [i64, i64]) (20#64, 0#64, ()))
+        (A.T.mach.labelAddr M.host "twice")) :=
+  abi_run_exit1_i64 A M
+    (twice_fnspec_abi A M.host M hsupp 0 M.code_infix_host M.labelsUnique
+      (M.defined_exit_host (by simp)))
+    [] (20#64, 0#64, ()) "fail" 0#64 (by decide) (A.assignArgs_i64 2 (by decide))
     ⟨fun _ h0 => absurd h0 (by simp [Truthy]),
       fun h20 => absurd (by simp [Truthy] : Truthy 20#64) h20, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
     fun _ _ _ _ h => h
@@ -925,10 +919,11 @@ theorem linkrec_evenOdd_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.ma
       (fun st => A.T.mach.pc st = ra ∧ A.retGpr (A.T.mach.data st) = valFn n ∧
         A.calleeSavedOk s (A.T.mach.data st) ∧ A.spRestored s (A.T.mach.data st) ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ A.exitFrame s (M.boundAt k) ⋆ R))
-      (A.T.mach.mkState s (A.T.mach.labelAddr hh fn.name)) := by
-  have hfn0 := (evenOdd_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hk hf).2
-  rw [hfn_sig.1, hfn_sig.2, hspec_eq] at hfn0
-  exact abi_of_returns_ret1_emp A hh hfn0 hspec_ok s ra R (A.argsIn_1 harg) hsp hmem
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh fn.name)) :=
+  abi_of_returns_ret1_emp A hh
+    (abi_fnSpec_cast (evenOdd_module_fnspec_gen M hh A.legalSig_i64 hsupp k₀ hc hu hk hf).2
+      hfn_sig.1 hfn_sig.2 hspec_eq)
+    hspec_ok s ra R (A.argsIn_1 harg) hsp hmem
 
 theorem linkrec_recSum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
@@ -957,19 +952,28 @@ theorem linkrec_recSum_abi_correct (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mac
   · exact Or.inl ⟨sum, hsum, hpc, A.retGpr_eq_of_retsIn hrets, hcs, hsp'⟩
   · exact Or.inr ⟨rem, hrem, hpc, A.arg0_eq_of_argsIn has', hspE⟩
 
+private theorem recSum_host_fnspec_abi (A : BenchAbi) [PostPairOk A.T]
+    {hints : List A.T.toIsa.Hints}
+    (M : CompiledRec A.T A.lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048)
+    (hsupp : ∀ f ∈ recSumMod.fns, (f.earlyOpt).body.supportsSource A.lt = true)
+    {k : Nat} (hk : k ≤ 16) :
+    A.T.FnSpec M.host "recSum" (recSumSpec k) (M.boundAt k) 16 :=
+  (recSum_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0
+    M.code_infix_host M.labelsUnique (M.defined_exit_host (by simp)) hk).2
+
 theorem linkrec_recSum_normal_abi_nv (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
     (M : CompiledRec A.T A.lt [] ["out_of_fuel"] 16 16 recSumMod.fns hints 2048)
     (hsupp : ∀ f ∈ recSumMod.fns, (f.earlyOpt).body.supportsSource A.lt = true) :
     Eventually (A.T.mach.step M.host)
       (fun st => A.T.mach.pc st = A.init.ra0 ∧ A.retGpr (A.T.mach.data st) = 6#64)
-      (A.T.mach.mkState (A.init.initState (M.boundAt 5) [] (as := [i64, i64]) (3#64, 5#64, ()))
+      (A.T.mach.mkState
+        (A.init.initState (M.boundAt 5) [] (as := [i64, i64]) (3#64, 5#64, ()))
         (A.T.mach.labelAddr M.host "recSum")) := by
-  have hfn := (recSum_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0
-    M.code_infix_host M.labelsUnique (M.defined_exit_host (by simp)) (by decide : 5 ≤ 16)).2
   have ho : recSumOutcome 3#64 (5#64).toNat = .inl 6#64 := by decide
-  exact abi_run_rec_ret1_i64 A M (by decide : 5 ≤ 16) hfn [] (3#64, 5#64, ()) 6#64
-    (by decide) (A.assignArgs_i64 2 (by decide))
+  exact abi_run_rec_ret1_i64 A M (by decide : 5 ≤ 16)
+    (recSum_host_fnspec_abi A M hsupp (by decide : 5 ≤ 16))
+    [] (3#64, 5#64, ()) 6#64 (by decide) (A.assignArgs_i64 2 (by decide))
     ⟨by decide, by change match recSumOutcome 3#64 (5#64).toNat with
       | .inl s => (s, ()) = (6#64, ()) | .inr _ => False; rw [ho]⟩
     fun _ _ h => h
@@ -981,13 +985,13 @@ theorem linkrec_recSum_exit_abi_nv (A : BenchAbi) [PostPairOk A.T]
     Eventually (A.T.mach.step M.host)
       (fun st => A.T.mach.pc st = A.T.mach.labelAddr M.host "out_of_fuel" ∧
         A.argAt 0 (A.T.mach.data st) = 3#64)
-      (A.T.mach.mkState (A.init.initState (M.boundAt 2) [] (as := [i64, i64]) (5#64, 2#64, ()))
+      (A.T.mach.mkState
+        (A.init.initState (M.boundAt 2) [] (as := [i64, i64]) (5#64, 2#64, ()))
         (A.T.mach.labelAddr M.host "recSum")) := by
-  have hfn := (recSum_module_fnspec_gen M M.host A.legalSig_i64 hsupp 0
-    M.code_infix_host M.labelsUnique (M.defined_exit_host (by simp)) (by decide : 2 ≤ 16)).2
   have ho : recSumOutcome 5#64 (2#64).toNat = .inr 3#64 := by decide
-  exact abi_run_rec_exit1_i64 A M (by decide : 2 ≤ 16) hfn [] (5#64, 2#64, ())
-    "out_of_fuel" 3#64 (by decide) (A.assignArgs_i64 2 (by decide))
+  exact abi_run_rec_exit1_i64 A M (by decide : 2 ≤ 16)
+    (recSum_host_fnspec_abi A M hsupp (by decide : 2 ≤ 16))
+    [] (5#64, 2#64, ()) "out_of_fuel" 3#64 (by decide) (A.assignArgs_i64 2 (by decide))
     (X := fun g cs xs _ => g = "out_of_fuel" ∧ cs = [i64] ∧
       HEq xs ((3#64, ()) : Tup Val [i64]))
     ⟨by decide, by rw [ho]; exact ⟨rfl, rfl, HEq.rfl⟩⟩
@@ -1010,31 +1014,39 @@ theorem lrat_mk_module_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach
       A.T.FnSpec hh f.name (mkLratBytesEnv mainSpec f.name f.as f.rs) (M.bound f.name) 0 := by
   have hmem := hf
   simp only [lratBytesModule, lratBytesFns, List.mem_cons, List.not_mem_nil, or_false] at hmem
-  have h2 := legalSig_two_i64 A.legalSig_i64
-  have h3 := legalSig_three_i64 A.legalSig_i64
-  have h4 : A.lt.legalSig [i64, i64, i64, i64] = [i64, i64, i64, i64] := by
-    simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys A.legalSig_i64,
-      List.cons_append, List.nil_append]
-  have h5 : A.lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64] := by
-    simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys A.legalSig_i64,
-      List.cons_append, List.nil_append]
-  have h6 := legalSig_six_i64 A.legalSig_i64
-  have ⟨has, hrs, hnoex⟩ :
-      A.lt.legalSig f.as = f.as ∧ A.lt.legalSig f.rs = f.rs ∧
+  have ⟨has_i64, hrs_i64, hnoex⟩ :
+      (f.as.all (· == i64)) = true ∧ (f.rs.all (· == i64)) = true ∧
         (∀ args m Q X X',
           mkLratBytesEnv mainSpec f.name f.as f.rs args m Q X →
           mkLratBytesEnv mainSpec f.name f.as f.rs args m Q X') := by
     rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨h3, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h4, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h5, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h4, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h2, A.legalSig_i64, fun _ _ _ _ _ h => h⟩
-    · exact ⟨h6, A.legalSig_i64, hnoex_main⟩
-  exact M.fnSpec_noExit_id lratBytesModule rfl hh (mkLratBytesEnv mainSpec) k₀ hc hu
-    lratBytesModule_checkAcyclic lratBytesFns_wf hsupp hsound hf has hrs hnoex
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, fun _ _ _ _ _ h => h⟩
+    · exact ⟨rfl, rfl, hnoex_main⟩
+  exact abi_module_noExit_fnspec lratBytesModule rfl M hh (mkLratBytesEnv mainSpec)
+    A.legalSig_i64 lratBytesModule_checkAcyclic lratBytesFns_wf hsupp hsound k₀ hc hu
+    hf has_i64 hrs_i64 hnoex
+
+private theorem lrat_entry_fnspec_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
+    {hints : List A.T.toIsa.Hints}
+    (M : Compiled A.T A.lt [] [] 0 lratBytesFns hints 2048)
+    (hsupp : ∀ f ∈ lratBytesModule.fns, (f.earlyOpt).body.supportsSource A.lt = true)
+    (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64])
+    (hsound : ∀ f ∈ lratBytesFns, ∀ args m Q X,
+      mkLratBytesEnv mainSpec f.name f.as f.rs args m Q X →
+      Func.spec (mkLratBytesEnv mainSpec) f.body args m Q X)
+    (hnoex_main : ∀ args m Q X X', mainSpec args m Q X → mainSpec args m Q X')
+    (k₀ : Nat) (hc : M.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh) :
+    A.T.FnSpec hh "lrat_check_bytes" mainSpec (M.bound "lrat_check_bytes") 0 := by
+  simpa [mkLratBytesEnv] using
+    (lrat_mk_module_fnspec_abi A hh M hsupp mainSpec hsound hnoex_main k₀ hc hu
+      (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
+      (by simp [lratBytesModule, lratBytesFns])).2
 
 theorem lrat_check_bytes_of_fnspec_abi (A : BenchAbi) (hh : A.T.mach.Host) {b : Nat}
     (hfnspec : A.T.FnSpec hh "lrat_check_bytes" lratCheckBytesSpec b 0)
@@ -1117,11 +1129,8 @@ theorem lrat_check_bytes_correct_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.m
           A.exitFrame s (M.bound "lrat_check_bytes") ⋆ R))
       (A.T.mach.mkState s (A.T.mach.labelAddr hh "lrat_check_bytes")) :=
   lrat_check_bytes_of_fnspec_abi A hh
-    (by simpa [mkLratBytesEnv] using
-      (lrat_mk_module_fnspec_abi A hh M hsupp lratCheckBytesSpec lratBytesEnv_sound
-        (fun _ _ _ _ _ h => h) k₀ hc hu
-        (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
-        (by simp [lratBytesModule, lratBytesFns])).2)
+    (lrat_entry_fnspec_abi A hh M hsupp lratCheckBytesSpec lratBytesEnv_sound
+      (fun _ _ _ _ _ h => h) k₀ hc hu)
     cnf_ptr prf_ptr work_ptr cnfBytes prfBytes work_len
     hcnf hprf hwork s ra R ha0 ha1 ha2 ha3 ha4 ha5 hsp hmem
 
@@ -1183,29 +1192,20 @@ theorem lrat_check_bytes_accepts_abi (A : BenchAbi) [PostPairOk A.T]
           (M.bound "lrat_check_bytes")
           (lratBytesPayload nvDimacsBytes nvLratAcceptBytes)
           (lratBytesArgs nvDimacsBytes nvLratAcceptBytes))
-        (A.T.mach.labelAddr M.host "lrat_check_bytes")) := by
-  have hfn : A.T.FnSpec M.host "lrat_check_bytes" lratCheckBytesAcceptSpec
-      (M.bound "lrat_check_bytes") 0 := by
-    simpa [mkLratBytesEnv] using
-      (lrat_mk_module_fnspec_abi A M.host M hsupp lratCheckBytesAcceptSpec
-        lratBytesAcceptEnv_sound (fun _ _ _ _ _ h => h) 0 M.code_infix_host M.labelsUnique
-        (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
-        (by simp [lratBytesModule, lratBytesFns])).2
-  have hspec : lratCheckBytesAcceptSpec (lratBytesArgs nvDimacsBytes nvLratAcceptBytes)
-      ((lratBytesPayload nvDimacsBytes nvLratAcceptBytes).At 0x1000#64)
-      (fun rs _ => rs = (1, ()) ∧ nvBytesCnf.Unsat) (fun _ _ _ _ => False) :=
+        (A.T.mach.labelAddr M.host "lrat_check_bytes")) :=
+  abi_run_ret1_prop_i64 A M
+    (lrat_entry_fnspec_abi A M.host M hsupp lratCheckBytesAcceptSpec
+      lratBytesAcceptEnv_sound (fun _ _ _ _ _ h => h) 0 M.code_infix_host M.labelsUnique)
+    (lratBytesPayload nvDimacsBytes nvLratAcceptBytes)
+    (lratBytesArgs nvDimacsBytes nvLratAcceptBytes) 1
+    (by simp [lratBytesPayload_length]) (A.assignArgs_i64 6 (by decide))
+    (Q := fun rs _ => rs = (1, ()) ∧ nvBytesCnf.Unsat)
     ⟨nvCnfPtr, nvPrfPtr nvDimacsBytes, nvWorkPtr nvDimacsBytes nvLratAcceptBytes, emp,
       rfl, by simp [nvCnfPtr], by simp [nvPrfPtr, nvCnfPtr],
       by simp [nvWorkPtr, nvPrfPtr, nvCnfPtr],
       by rw [sep_emp]; exact lratBytesPayload_sep _ _ (by simp) (by simp),
       fun _ hu _ => ⟨rfl, hu⟩⟩
-  refine A.init.run_fnSpec M hfn (lratBytesPayload nvDimacsBytes nvLratAcceptBytes)
-    (lratBytesArgs nvDimacsBytes nvLratAcceptBytes)
-    (Nat.le_trans (by simp [lratBytesPayload_length]) A.maxMem_ge)
-    (A.assignArgs_i64 6 (by decide)) hspec ?_ A.maxStack_ge
-  rintro st (⟨hpc, _, _, ⟨rfl, hu⟩, hrets, _⟩ | ⟨_, _, _, _, hx, _⟩)
-  · exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, hu⟩
-  · exact hx.elim
+    fun _ _ h => h
 
 theorem lrat_check_bytes_rejects_abi (A : BenchAbi) [PostPairOk A.T]
     {hints : List A.T.toIsa.Hints}
@@ -1218,25 +1218,117 @@ theorem lrat_check_bytes_rejects_abi (A : BenchAbi) [PostPairOk A.T]
           (M.bound "lrat_check_bytes")
           (lratBytesPayload nvDimacsBytes nvLratRejectBytes)
           (lratBytesArgs nvDimacsBytes nvLratRejectBytes))
-        (A.T.mach.labelAddr M.host "lrat_check_bytes")) := by
-  have hfn : A.T.FnSpec M.host "lrat_check_bytes" lratCheckBytesRejectSpec
-      (M.bound "lrat_check_bytes") 0 := by
-    simpa [mkLratBytesEnv] using
-      (lrat_mk_module_fnspec_abi A M.host M hsupp lratCheckBytesRejectSpec
-        lratBytesRejectEnv_sound (fun _ _ _ _ _ h => h) 0 M.code_infix_host M.labelsUnique
-        (f := ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩)
-        (by simp [lratBytesModule, lratBytesFns])).2
-  have hspec : lratCheckBytesRejectSpec (lratBytesArgs nvDimacsBytes nvLratRejectBytes)
-      ((lratBytesPayload nvDimacsBytes nvLratRejectBytes).At 0x1000#64)
-      (fun rs _ => rs = (0, ())) (fun _ _ _ _ => False) :=
+        (A.T.mach.labelAddr M.host "lrat_check_bytes")) :=
+  abi_run_ret1_i64 A M
+    (lrat_entry_fnspec_abi A M.host M hsupp lratCheckBytesRejectSpec
+      lratBytesRejectEnv_sound (fun _ _ _ _ _ h => h) 0 M.code_infix_host M.labelsUnique)
+    (lratBytesPayload nvDimacsBytes nvLratRejectBytes)
+    (lratBytesArgs nvDimacsBytes nvLratRejectBytes) 0
+    (by simp [lratBytesPayload_length]) (A.assignArgs_i64 6 (by decide))
+    (Q := fun rs _ => rs = (0, ()))
     ⟨nvCnfPtr, nvPrfPtr nvDimacsBytes, nvWorkPtr nvDimacsBytes nvLratRejectBytes, emp,
       rfl, by simp [nvCnfPtr], by simp [nvPrfPtr, nvCnfPtr],
       by simp [nvWorkPtr, nvPrfPtr, nvCnfPtr],
       by rw [sep_emp]; exact lratBytesPayload_sep _ _ (by simp) (by simp),
       fun _ _ => rfl⟩
-  exact abi_run_ret1_i64 A M hfn (lratBytesPayload nvDimacsBytes nvLratRejectBytes)
-    (lratBytesArgs nvDimacsBytes nvLratRejectBytes) 0
-    (by simp [lratBytesPayload_length]) (A.assignArgs_i64 6 (by decide)) hspec fun _ _ h => h
+    fun _ _ h => h
+
+/-! ### 6.7 Dual-Architecture `DualBenchCompiledBundle` Non-Vacuity Lifts -/
+
+/-- Paired RFC 8439 §2.3.2 concrete execution witness across any `DualBenchCompiledBundle` for
+`chacha20Module`. -/
+theorem rfc8439_vector_dual_abi_nonvacuous {A₁ A₂ : BenchAbi}
+    [PostPairOk A₁.T] [PostPairOk A₂.T]
+    (B : DualBenchCompiledBundle A₁ A₂ chacha20Module) :
+    (Eventually (A₁.T.mach.step B.fst.compiled.host)
+      (fun st => A₁.T.mach.pc st = A₁.init.ra0 ∧
+        (A₁.T.mach.mem (A₁.T.mach.data st)).loadBytes 0x1000#64 64 =
+          some rfc8439_expected_bytes ∧
+        ∃ res : ChaCha.State,
+          res.toWords = rfc8439_expected_words ∧ res.toBytes = rfc8439_expected_bytes ∧
+          (A₁.T.mach.mem (A₁.T.mach.data st) =⋆
+            (array (t := v4i32) 0x1000#64 res.toRows ⋆
+              array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
+            A₁.initExitFrame (B.fst.compiled.bound "chacha20Block") ⋆ emp))
+      (A₁.T.mach.mkState (A₁.init.initState (B.fst.compiled.bound "chacha20Block") chachaInitBytes
+          (as := [i64, i64]) (0x1000#64, 0x1040#64, ()))
+        (A₁.T.mach.labelAddr B.fst.compiled.host "chacha20Block"))) ∧
+    (Eventually (A₂.T.mach.step B.snd.compiled.host)
+      (fun st => A₂.T.mach.pc st = A₂.init.ra0 ∧
+        (A₂.T.mach.mem (A₂.T.mach.data st)).loadBytes 0x1000#64 64 =
+          some rfc8439_expected_bytes ∧
+        ∃ res : ChaCha.State,
+          res.toWords = rfc8439_expected_words ∧ res.toBytes = rfc8439_expected_bytes ∧
+          (A₂.T.mach.mem (A₂.T.mach.data st) =⋆
+            (array (t := v4i32) 0x1000#64 res.toRows ⋆
+              array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
+            A₂.initExitFrame (B.snd.compiled.bound "chacha20Block") ⋆ emp))
+      (A₂.T.mach.mkState (A₂.init.initState (B.snd.compiled.bound "chacha20Block") chachaInitBytes
+          (as := [i64, i64]) (0x1000#64, 0x1040#64, ()))
+        (A₂.T.mach.labelAddr B.snd.compiled.host "chacha20Block"))) :=
+  B.applyPair rfc8439_vector_abi_nonvacuous
+
+/-- Paired `find(0x1000, 3) = 3` concrete execution witness across any `DualBenchCompiledBundle`
+for `ufModule`. -/
+theorem uf_find_dual_abi_nonvacuous {A₁ A₂ : BenchAbi}
+    [PostPairOk A₁.T] [PostPairOk A₂.T]
+    (B : DualBenchCompiledBundle A₁ A₂ ufModule) :
+    (Eventually (A₁.T.mach.step B.fst.compiled.host)
+      (fun st => A₁.T.mach.pc st = A₁.init.ra0 ∧ A₁.retGpr (A₁.T.mach.data st) = 3#64 ∧
+        (A₁.T.mach.mem (A₁.T.mach.data st) =⋆ uf 0x1000#64 4 id ⋆
+          A₁.initExitFrame (B.fst.compiled.bound "find") ⋆ emp))
+      (A₁.T.mach.mkState (A₁.init.initState (B.fst.compiled.bound "find") ufInitBytes
+          (as := [i64, i64]) (0x1000#64, 3#64, ()))
+        (A₁.T.mach.labelAddr B.fst.compiled.host "find"))) ∧
+    (Eventually (A₂.T.mach.step B.snd.compiled.host)
+      (fun st => A₂.T.mach.pc st = A₂.init.ra0 ∧ A₂.retGpr (A₂.T.mach.data st) = 3#64 ∧
+        (A₂.T.mach.mem (A₂.T.mach.data st) =⋆ uf 0x1000#64 4 id ⋆
+          A₂.initExitFrame (B.snd.compiled.bound "find") ⋆ emp))
+      (A₂.T.mach.mkState (A₂.init.initState (B.snd.compiled.bound "find") ufInitBytes
+          (as := [i64, i64]) (0x1000#64, 3#64, ()))
+        (A₂.T.mach.labelAddr B.snd.compiled.host "find"))) :=
+  B.applyPair uf_find_abi_nonvacuous
+
+/-- Paired accepting and rejecting LRAT concrete execution witnesses across any
+`DualBenchCompiledBundle` for `lratBytesModule`. -/
+theorem lrat_check_bytes_dual_nv_abi {A₁ A₂ : BenchAbi}
+    [PostPairOk A₁.T] [PostPairOk A₂.T]
+    (B : DualBenchCompiledBundle A₁ A₂ lratBytesModule) :
+    (Eventually (A₁.T.mach.step B.fst.compiled.host)
+      (fun st => A₁.T.mach.pc st = A₁.init.ra0 ∧
+        A₁.retGpr (A₁.T.mach.data st) = 1 ∧ nvBytesCnf.Unsat)
+      (A₁.T.mach.mkState
+        (A₁.init.initState (as := [i64, i64, i64, i64, i64, i64])
+          (B.fst.compiled.bound "lrat_check_bytes")
+          (lratBytesPayload nvDimacsBytes nvLratAcceptBytes)
+          (lratBytesArgs nvDimacsBytes nvLratAcceptBytes))
+        (A₁.T.mach.labelAddr B.fst.compiled.host "lrat_check_bytes")) ∧
+     Eventually (A₂.T.mach.step B.snd.compiled.host)
+      (fun st => A₂.T.mach.pc st = A₂.init.ra0 ∧
+        A₂.retGpr (A₂.T.mach.data st) = 1 ∧ nvBytesCnf.Unsat)
+      (A₂.T.mach.mkState
+        (A₂.init.initState (as := [i64, i64, i64, i64, i64, i64])
+          (B.snd.compiled.bound "lrat_check_bytes")
+          (lratBytesPayload nvDimacsBytes nvLratAcceptBytes)
+          (lratBytesArgs nvDimacsBytes nvLratAcceptBytes))
+        (A₂.T.mach.labelAddr B.snd.compiled.host "lrat_check_bytes"))) ∧
+    (Eventually (A₁.T.mach.step B.fst.compiled.host)
+      (fun st => A₁.T.mach.pc st = A₁.init.ra0 ∧ A₁.retGpr (A₁.T.mach.data st) = 0)
+      (A₁.T.mach.mkState
+        (A₁.init.initState (as := [i64, i64, i64, i64, i64, i64])
+          (B.fst.compiled.bound "lrat_check_bytes")
+          (lratBytesPayload nvDimacsBytes nvLratRejectBytes)
+          (lratBytesArgs nvDimacsBytes nvLratRejectBytes))
+        (A₁.T.mach.labelAddr B.fst.compiled.host "lrat_check_bytes")) ∧
+     Eventually (A₂.T.mach.step B.snd.compiled.host)
+      (fun st => A₂.T.mach.pc st = A₂.init.ra0 ∧ A₂.retGpr (A₂.T.mach.data st) = 0)
+      (A₂.T.mach.mkState
+        (A₂.init.initState (as := [i64, i64, i64, i64, i64, i64])
+          (B.snd.compiled.bound "lrat_check_bytes")
+          (lratBytesPayload nvDimacsBytes nvLratRejectBytes)
+          (lratBytesArgs nvDimacsBytes nvLratRejectBytes))
+        (A₂.T.mach.labelAddr B.snd.compiled.host "lrat_check_bytes"))) :=
+  ⟨B.applyPair lrat_check_bytes_accepts_abi, B.applyPair lrat_check_bytes_rejects_abi⟩
 
 end AbiWorkloads
 

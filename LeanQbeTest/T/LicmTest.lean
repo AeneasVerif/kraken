@@ -57,12 +57,14 @@ mutual
 /-- Count `.let_` bindings that occur inside any looping `.group` of a `TFlat` term. -/
 def countLoopLets (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => (if inLoop then 1 else 0) + countLoopLets inLoop k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countLoopLets inLoop k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countLoopLets inLoop k
   | .jnz _ t e => countLoopLets inLoop t + countLoopLets inLoop e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsB (inLoop || isLp) bodies + countLoopLets inLoop k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLets inLoop k
+  | .stackalloc _ _ _ body k => countLoopLets inLoop body + countLoopLets inLoop k
 
 /-- Block-list companion of `countLoopLets`. -/
 def countLoopLetsB (inLoop : Bool) {rs : List Ty} :
@@ -624,12 +626,14 @@ mutual
 /-- Meta-level loop `.let_` counter for `#guard` checks over real codebase functions. -/
 meta def countLoopLetsM (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => (if inLoop then 1 else 0) + countLoopLetsM inLoop k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countLoopLetsM inLoop k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countLoopLetsM inLoop k
   | .jnz _ t e => countLoopLetsM inLoop t + countLoopLetsM inLoop e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsBM (inLoop || isLp) bodies + countLoopLetsM inLoop k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLetsM inLoop k
+  | .stackalloc _ _ _ body k => countLoopLetsM inLoop body + countLoopLetsM inLoop k
 
 meta def countLoopLetsBM (inLoop : Bool) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat

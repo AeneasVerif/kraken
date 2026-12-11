@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntArithProofs
+public import LeanQbe.T.Examples.GrindCheckers.CommRing.RpnEvalStepKit
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.PolyLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -763,5 +764,212 @@ public theorem crp_int_combine_wp (Γ : Env)
                   rw [hinEq, List.drop_eq_nil_of_le (by rw [List.length_take]; omega)] at hd
                   simpa only [gatherTerms, List.map_nil, polyDenB, AddCommMonoid.add_zero] using hd
 
+/-! ## 3. Profile B (`[Lean.Grind.CommRing α]`) `CrpRpnKit` Instance `intRpnKit` -/
+
+@[expose] public section
+
+/-- Workspace non-header array bundle for Profile B (`IntWorkMem`). -/
+structure IntRpnSt where
+  pool : List (BitVec 64)
+  tmon : List (BitVec 64)
+  tcoef : List (BitVec 64)
+  tmpMon : List (BitVec 64)
+  tmpCoef : List (BitVec 64)
+  ix : List (BitVec 64)
+  ix2 : List (BitVec 64)
+  bnPool : List (BitVec 64)
+  bnA : List (BitVec 64)
+  bnB : List (BitVec 64)
+  bnOut : List (BitVec 64)
+
+/-- Pure array-length and capacity invariant of `IntRpnSt`. -/
+def IntRpnMemWf (unit : Nat) (st : IntRpnSt) : Prop :=
+  st.pool.length = 3 * unit ∧ st.tmon.length = unit ∧ st.tcoef.length = unit ∧
+  st.tmpMon.length = unit ∧ st.tmpCoef.length = unit ∧
+  st.ix.length = unit ∧ st.ix2.length = unit ∧
+  st.bnPool.length = 4 * unit ∧
+  st.bnA.length = unit ∧ st.bnB.length = unit ∧ st.bnOut.length = unit ∧
+  64 ≤ unit ∧ 2048 + 16 * unit < 2 ^ 58
+
+/-- Separating-conjunction tail of `IntWorkMem` after `array64 work hdr`. -/
+def IntRpnWorkTail (work : BitVec 64) (unit : Nat) (st : IntRpnSt) : Mem 64 → Prop :=
+  array64 (work + BitVec.ofNat 64 (8 * 2048)) st.pool ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 3 * unit))) st.tmon ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 4 * unit))) st.tcoef ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 5 * unit))) st.tmpMon ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 6 * unit))) st.tmpCoef ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 7 * unit))) st.ix ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 8 * unit))) st.ix2 ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 9 * unit))) st.bnPool ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 13 * unit))) st.bnA ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 14 * unit))) st.bnB ⋆
+  array64 (work + BitVec.ofNat 64 (8 * (2048 + 15 * unit))) st.bnOut
+
+/-- `CrpRpnKit` specialization for Profile B (all `[Lean.Grind.CommRing α]`). -/
+noncomputable abbrev intRpnKit : CrpRpnKit.{1} where
+  Idx := Σ' (α : Type), CommRing α
+  RingOf := fun p => p.1
+  instRing := fun p => p.2
+  St := IntRpnSt
+  WorkMem := fun work unit hdr st =>
+    IntWorkMem work unit hdr st.pool st.tmon st.tcoef st.tmpMon st.tmpCoef st.ix st.ix2
+      st.bnPool st.bnA st.bnB st.bnOut
+  WorkTail := IntRpnWorkTail
+  MemWf := IntRpnMemWf
+  StateWf := fun unit hdr st => IntStateWf unit hdr st.pool st.tmon st.tcoef st.bnPool
+  Extends := fun hdr st hdr' st' =>
+    IntExtends hdr st.pool st.tmon st.tcoef st.bnPool hdr' st'.pool st'.tmon st'.tcoef st'.bnPool
+  sliceDen := fun p ctx st base len =>
+    @polyDenB p.1 p.2 ctx st.pool st.bnPool (polySlice st.tmon st.tcoef base len)
+  workMem_iff := fun _ _ _ _ _ => by
+    simp only [IntWorkMem, IntRpnMemWf, IntRpnWorkTail, sep_assoc, and_assoc]
+  stateWf_stacks := fun hwf =>
+    ⟨hwf.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1,
+     hwf.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  stateWf_of_hdr_core := fun hwf h0 h1 h7 hst =>
+    ⟨by rw [h0]; exact hwf.1, by rw [h0]; exact hwf.2.1, hwf.2.2.1,
+     by rw [h7]; exact hwf.2.2.2.1, by rw [h7]; exact hwf.2.2.2.2.1,
+     by rw [h1]; exact hwf.2.2.2.2.2.1, hst.1, hst.2.1, hst.2.2.1,
+     fun k hk => by rw [h0, h7]; rw [h1] at hk; exact hwf.2.2.2.2.2.2.2.2.2.1 k hk,
+     hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
+  extends_refl := fun hdr st => intExtends_refl hdr st.pool st.tmon st.tcoef st.bnPool
+  extends_trans := fun e1 e2 => intExtends_trans e1 e2
+  extends_hdr_eq := fun e1 hg =>
+    ⟨by rw [hg 0 (by decide)]; exact e1.1, by rw [hg 1 (by decide)]; exact e1.2.1,
+     by rw [hg 7 (by decide)]; exact e1.2.2.1,
+     e1.2.2.2.1, e1.2.2.2.2.1, e1.2.2.2.2.2.1, e1.2.2.2.2.2.2.1,
+     by rw [hg 3 (by decide)]; exact e1.2.2.2.2.2.2.2.1,
+     by rw [hg 4 (by decide)]; exact e1.2.2.2.2.2.2.2.2.1,
+     fun h hh => by
+       rw [hg (256 + h) (by omega), hg (512 + h) (by omega)]
+       exact e1.2.2.2.2.2.2.2.2.2.1 h hh,
+     fun t ht => by
+       rw [hg (768 + t) (by omega), hg (1280 + t) (by omega)]
+       exact e1.2.2.2.2.2.2.2.2.2.2 t ht⟩
+  extends_step_grow := fun h0 h1 h3 h7 h4 hhyp hstep =>
+    ⟨by rw [h0]; exact Nat.le_refl _, by rw [h1]; exact Nat.le_refl _,
+     by rw [h7]; exact Nat.le_refl _, rfl, rfl, rfl, rfl, h3, h4, hhyp, hstep⟩
+  extends_ttop_nh := fun e1 => ⟨e1.2.1, e1.2.2.2.2.2.2.2.1, e1.2.2.2.2.2.2.2.2.2.1⟩
+  sliceDen_zero := fun p _ _ _ => by
+    let _ : CommRing p.1 := p.2
+    simp [polySlice_zero, polyDenB]
+  extends_sliceDen := fun hwf hm0 hm1 hext hwf' hb p ctx =>
+    let _ : CommRing p.1 := p.2
+    intExtends_polyDenB hwf hm0.1 hm1.1 hm0.2.1 hm1.2.1
+      hm0.2.2.1 hm1.2.2.1 hm0.2.2.2.2.2.2.2.1 hm1.2.2.2.2.2.2.2.1 hext hwf' hb ctx
+
+end
+
+public section
+
+theorem intRpnKit_ideal_iff (hdr : List (BitVec 64)) (st : IntRpnSt) :
+    intRpnKit.IdealSound hdr st ↔ IntIdealSound hdr st.pool st.tmon st.tcoef st.bnPool :=
+  ⟨fun h {α : Type} [inst : CommRing α] ctx hhyps => h ⟨α, inst⟩ ctx hhyps,
+   fun h ⟨α, inst⟩ ctx hhyps => @h α inst ctx hhyps⟩
+
+theorem intRpnKit_stkList_eq (p : Σ' (α : Type), CommRing α) (ctx : Context p.1)
+    (hdr : List (BitVec 64)) (st : IntRpnSt) :
+    ∀ s, intRpnKit.stkList p ctx hdr st s =
+      @intStkList p.1 p.2 ctx hdr st.pool st.tmon st.tcoef st.bnPool s
+  | 0 => rfl
+  | s + 1 => congrArg (@intStkDen p.1 p.2 ctx hdr st.pool st.tmon st.tcoef st.bnPool s :: ·)
+      (intRpnKit_stkList_eq p ctx hdr st s)
+
+theorem int_has_mulSlices {Γ : Env} (hMul : Γ.Has "crp_int_mul_slices" intMulSlicesSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_mul_slices" intRpnKit.mulSlicesSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hab, hbb, hQ⟩
+  refine hMul xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    hab, hbb,
+    fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm' fun hr => ?_⟩
+  obtain ⟨hwf', hideal', hext', h2, h4, hstk, h10, h56, hden⟩ := hpost hr
+  exact ⟨hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', h2, h4, hstk, h10, h56,
+    fun ⟨α, inst⟩ ctx => @hden α inst ctx⟩
+
+theorem int_has_opAddSub {Γ : Env} (hAdd : Γ.Has "crp_int_op_addsub" intOpAddSubSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_op_addsub" intRpnKit.opAddSubSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hQ⟩
+  refine hAdd xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    fun r hdr' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨st.pool, tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm'
+        fun hr => ?_⟩
+  obtain ⟨hsp2, hwf', hideal', hext', h2, h4, hstk, hden⟩ := hpost hr
+  exact ⟨hsp2, hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', h2, h4, hstk,
+    fun ⟨α, inst⟩ ctx => @hden α inst ctx⟩
+
+theorem int_has_opNeg {Γ : Env} (hNeg : Γ.Has "crp_int_op_neg" intOpNegSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_op_neg" intRpnKit.opNegSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hQ⟩
+  refine hNeg xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    fun r hdr' tm' tc' bp' bo' m' hm' hpost =>
+      hQ r hdr'
+        ⟨st.pool, tm', tc', st.tmpMon, st.tmpCoef, st.ix, st.ix2, bp', st.bnA, st.bnB, bo'⟩
+        m' hm' fun hr => ?_⟩
+  obtain ⟨hsp1, hwf', hideal', hext', h2, h4, hstk, hden⟩ := hpost hr
+  exact ⟨hsp1, hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', h2, h4, hstk,
+    fun ⟨α, inst⟩ ctx => @hden α inst ctx⟩
+
+theorem int_has_opPow {Γ : Env} (hPow : Γ.Has "crp_int_op_pow" intOpPowSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_op_pow" intRpnKit.opPowSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hQ⟩
+  refine hPow xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm' fun hr => ?_⟩
+  obtain ⟨hsp1, hwf', hideal', hext', h2, h4, hstk, hden⟩ := hpost hr
+  exact ⟨hsp1, hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', h2, h4, hstk,
+    fun ⟨α, inst⟩ ctx => @hden α inst ctx⟩
+
+theorem int_has_powStep {Γ : Env} (hStep : Γ.Has "crp_int_pow_step" intPowStepSpec) :
+    Γ.Has "crp_int_pow_step" intRpnKit.powStepSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hePos, hrBnd, hcBnd, hQ⟩
+  refine hStep xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    hePos, hrBnd, hcBnd,
+    fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm' fun hr => ?_⟩
+  obtain ⟨hwf', hideal', hext', h2, h4, hstk, hr', hc', hden⟩ := hpost hr
+  exact ⟨hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', h2, h4, hstk, hr', hc',
+    fun ⟨α, inst⟩ ctx => @hden α inst ctx⟩
+
+theorem int_has_evalStep {Γ : Env} (hStep : Γ.Has "crp_int_eval_step" intEvalStepSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_eval_step" intRpnKit.evalStepSpec := by
+  intro xs m Q X ⟨hdr, st, R, hm, hwf, hideal, hQ⟩
+  refine hStep xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, R, hm, hwf, (intRpnKit_ideal_iff hdr st).mp hideal,
+    fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm'
+        fun hr => ?_⟩
+  obtain ⟨hwf', hideal', hext', hrpn⟩ := hpost hr
+  exact ⟨hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', fun h0 =>
+    ⟨(hrpn h0).1, fun p (ctx : Context p.1) =>
+      let _ : CommRing p.1 := p.2
+      (intRpnKit_stkList_eq p ctx hdr' _ _).trans
+        ((@(hrpn h0).2 p.1 p.2 ctx).trans
+          (congrArg (rpnStepK ctx xs.2.2.1.toNat)
+            (intRpnKit_stkList_eq p ctx hdr st _)).symm)⟩⟩
+
+theorem int_has_evalRpn {Γ : Env} (hEval : Γ.Has "crp_int_eval_rpn" intEvalRpnSpec) :
+    Env.Has (fun s => Γ (bv64ToIntSym s)) "crp_bv64_eval_rpn" intRpnKit.evalRpnSpec := by
+  intro xs m Q X ⟨hdr, st, cs, R, hm, hlen, hcs, hwf, hideal, hQ⟩
+  refine hEval xs m Q X ⟨hdr, st.pool, st.tmon, st.tcoef, st.tmpMon, st.tmpCoef, st.ix, st.ix2,
+    st.bnPool, st.bnA, st.bnB, st.bnOut, cs, R, hm, hlen, hcs, hwf,
+    (intRpnKit_ideal_iff hdr st).mp hideal,
+    fun r hdr' pool' tm' tc' tmpM' tmpC' ix' ix2' bp' ba' bb' bo' m' hm' hpost =>
+      hQ r hdr' ⟨pool', tm', tc', tmpM', tmpC', ix', ix2', bp', ba', bb', bo'⟩ m' hm'
+        fun hr => ?_⟩
+  obtain ⟨hwf', hideal', hext', hrpn⟩ := hpost hr
+  exact ⟨hwf', (intRpnKit_ideal_iff _ _).mpr hideal', hext', fun h0 =>
+    ⟨(hrpn h0).1, fun p (ctx : Context p.1) =>
+      let _ : CommRing p.1 := p.2
+      (intRpnKit_stkList_eq p ctx hdr' _ _).trans
+        ((@(hrpn h0).2 p.1 p.2 ctx).trans
+          (congrArg (rpnLoopK ctx xs.2.2.2.1.toNat (wordStream cs))
+            (intRpnKit_stkList_eq p ctx hdr st _)).symm)⟩⟩
+
+end
 
 end LeanQbe.T.Examples.GrindCheckers.CommRing

@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.U64Helpers
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -47,36 +48,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
-
-private abbrev qC32 {rs : List Ty} (o : CmpOp) (a b : Arg Val i32)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.cmp o i32 .bool rfl, args := (a, b, ()) } fun p =>
-    k (.var p.1)
-
-private abbrev qC64 {rs : List Ty} (o : CmpOp) (a b : Arg Val i64)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp o i64 .bool rfl, args := (a, b, ()) } fun p =>
-    k (.var p.1)
-
-private abbrev qBin32 {rs : List Ty} (c : OpCode [i32, i32] [i32]) (a b : Arg Val i32)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := c, args := (a, b, ()) } fun p => k (.var p.1)
-
-private abbrev qBin64 {rs : List Ty} (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := c, args := (a, b, ()) } fun p => k (.var p.1)
-
-private abbrev qZ32 {rs : List Ty} (a : Arg Val i32)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (a, ()) } fun p => k (.var p.1)
-
-private abbrev qTr32 {rs : List Ty} (a : Arg Val i32)
-    (k : Arg Val i8 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (a, ()) } fun p => k (.var p.1)
-
-private abbrev qSx8 {rs : List Ty} (a : Arg Val i8)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (a, ()) } fun p => k (.var p.1)
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 
 private theorem arena_lit_mem_clauseLits (ar : List (BitVec 32)) (cr i : Nat)
     (hi : i < arenaClauseSize ar cr) (hbd : cr + 3 + arenaClauseSize ar cr ≤ ar.length) :
@@ -125,7 +97,7 @@ private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
   qC64 .ule (.var cnt) (.imm 1) fun p0 =>
   Expr.jnz p0 (Expr.ret (.var cnt, ()))
     (@Expr.call Val Cont [i64] "kissat_congruence_u64_sort" [i64, i64] []
-      (.var out, .var cnt, ()) fun _ =>
+      (.var out, .var cnt, ()) (fun _ =>
       Expr.group (sig := [[i64, i64]])
         (fun Js => Blocks.cons (fun p =>
           qC64 .ult (.var p.2.1) (.var cnt) fun p1 =>
@@ -154,7 +126,7 @@ private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
                   Expr.jump Js1.1 (pq, ())))
                 (Expr.jump Js1.1 (.var p.1, ())))
             (Expr.ret (.var p.1, ()))) Blocks.nil)
-        fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ()))
+        fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ())) .auto)
 
 private theorem condbin_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSort : Γ.Has "kissat_congruence_u64_sort" congU64SortSpec)

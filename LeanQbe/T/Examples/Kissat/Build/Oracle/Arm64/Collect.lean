@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Collect
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS10
@@ -75,7 +76,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "456000"]
   { h with crossData := CrossOracleS10.cd_arm_kissat_flush_binary_watches_range }
 @[expose] def ext_kissat_flush_binary_watches_range : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Collect.sigs_kissat_flush_binary_watches_range.zip [112]
 
 @[expose] def hint_kissat_rewatch_clauses_range : armIsa.Hints :=
   let h := _decH #[
@@ -103,11 +104,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "a///z/lltl////kf///u/t/////Z/t////tol//zl////s/z/t/V0000A234560ABC700"]
   { h with crossData := CrossOracleS10.cd_arm_kissat_rewatch_clauses_range }
 @[expose] def ext_kissat_rewatch_clauses_range : List (SigEntry × Nat) :=
-  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 192)]
+  Oracle.Collect.sigs_kissat_rewatch_clauses_range.zip [192]
 
 @[expose] def hint_kissat_rewatch_arena_impl : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_rewatch_arena_impl : List (SigEntry × Nat) :=
-  [(("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 288)]
+  Oracle.Collect.sigs_kissat_rewatch_arena_impl.zip [288]
 
 @[expose] def hint_kissat_watch_large_clauses : armIsa.Hints :=
   let h := _decH #[
@@ -138,12 +139,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "00"]
   { h with crossData := CrossOracleS11.cd_arm_kissat_watch_large_clauses }
 @[expose] def ext_kissat_watch_large_clauses : List (SigEntry × Nat) :=
-  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 192)]
+  Oracle.Collect.sigs_kissat_watch_large_clauses.zip [192]
 
 @[expose] def hint_kissat_flush_large_connected : armIsa.Hints := _decH #[
   "00000000000030000000"]
 @[expose] def ext_kissat_flush_large_connected : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 128)]
+  Oracle.Collect.sigs_kissat_flush_large_connected.zip [128]
 
 @[expose] def hint_kissat_flush_large_watches_dedup : armIsa.Hints :=
   let h := _decH #[
@@ -162,7 +163,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "m////kjv+e/td/tp//zys+/b/tx//tv/X///+h/V00001200"]
   { h with crossData := CrossOracleS11.cd_arm_kissat_flush_large_watches_dedup }
 @[expose] def ext_kissat_flush_large_watches_dedup : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Collect.sigs_kissat_flush_large_watches_dedup.zip [112]
 
 @[expose] def hint_kissat_flush_elim_large_clauses : armIsa.Hints :=
   let h := _decH #[
@@ -202,11 +203,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//o/tvl/jxzyt+/X/llz/tt+/b/t/++//llt//lp/X////b///V00008234560AB00"]
   { h with crossData := CrossOracleS11.cd_arm_kissat_flush_binary_watches_impl }
 @[expose] def ext_kissat_flush_binary_watches_impl : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Collect.sigs_kissat_flush_binary_watches_impl.zip [112]
 
 @[expose] def hint_kissat_flush_binary_watches : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_flush_binary_watches : List (SigEntry × Nat) :=
-  [(("kissat_flush_binary_watches_impl", [i64], []), 192)]
+  Oracle.Collect.sigs_kissat_flush_binary_watches.zip [192]
 
 @[expose] def hint_kissat_sparse_sweep_clause : armIsa.Hints :=
   let h := _decH #[
@@ -223,13 +224,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//z/l+/t/+Xv/z/z+fltx/x///V000222300"]
   { h with crossData := CrossOracleS11.cd_arm_kissat_sparse_sweep_clause }
 @[expose] def ext_kissat_sparse_sweep_clause : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
+  Oracle.Collect.sigs_kissat_sparse_sweep_clause.zip [208, 192, 64]
 
 @[expose] def hint_kissat_rewatch_arena : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_rewatch_arena : List (SigEntry × Nat) :=
-  [(("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 288)]
+  Oracle.Collect.sigs_kissat_rewatch_arena.zip [288]
 
 @[expose] def hint_kissat_move_redundant_pass2 : armIsa.Hints := _decH #[
   "XH6A191C130D2L001N0N050B170D0P0O1Q0Q0X20F0N0N0X20X20F0X20S2N0F0J161H1N3Q0X20I4N0Q0I1D1",
@@ -274,7 +273,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "4405B638K2NF4020545B40638K1N40100A96462616A6B636161676XYaeWgaYYWXYeH0aWWWWWYWWW00YWWXe",
   "enWWW40aWmYWWWWbee00l//v//zZYyp//N0000000"]
 @[expose] def ext_kissat_move_redundant_clauses_to_end : List (SigEntry × Nat) :=
-  [(("kissat_move_redundant_buffered", [i64, i64, i64, i64], []), 64)]
+  Oracle.Collect.sigs_kissat_move_redundant_clauses_to_end.zip [64]
 
 @[expose] def hint_kissat_sparse_collect_impl : armIsa.Hints :=
   let h := _decH #[
@@ -326,12 +325,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "z+k/kuap/z/neZYt+k/dltiYf/+yt//V0008B234560ABC7K00"]
   { h with crossData := CrossOracleS13.cd_arm_kissat_sparse_collect_impl }
 @[expose] def ext_kissat_sparse_collect_impl : List (SigEntry × Nat) :=
-  [(("kissat_flush_binary_watches_range", [i64, i64], []), 176),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_move_redundant_clauses_to_end", [i64, i64, i64], []), 80),
-   (("kissat_rewatch_clauses_range", [i64, i64, i64], [.bool]), 288)]
+  Oracle.Collect.sigs_kissat_sparse_collect_impl.zip [176, 208, 192, 64, 80, 288]
 
 @[expose] def hint_kissat_mark_reason_clauses_impl : armIsa.Hints := _decH #[
   "V33011Q161H1N131J1L1K0K130O3303030I2A0D130O030A0P2A0F0A0A0K030O3000000018GN5BMLEHC6KJA",
@@ -342,11 +336,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_kissat_sparse_collect_reduce : armIsa.Hints := _decH #[
   "00000000000030000000"]
 @[expose] def ext_kissat_sparse_collect_reduce : List (SigEntry × Nat) :=
-  [(("kissat_sparse_collect_impl", [i64, .bool], [i64]), 448)]
+  Oracle.Collect.sigs_kissat_sparse_collect_reduce.zip [448]
 
 @[expose] def hint_kissat_sparse_collect : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_sparse_collect : List (SigEntry × Nat) :=
-  [(("kissat_sparse_collect_impl", [i64, .bool], [i64]), 448)]
+  Oracle.Collect.sigs_kissat_sparse_collect.zip [448]
 
 @[expose] def hint_kissat_dense_collect : armIsa.Hints :=
   let h := _decH #[
@@ -379,12 +373,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_sparse_collect_reduce, hint_kissat_sparse_collect, hint_kissat_dense_collect,
     hint_kissat_mark_reason_clauses]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 192),
-   (("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Collect.sigs.zip [112, 192, 128, 208, 192, 64]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Collect

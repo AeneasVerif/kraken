@@ -46,8 +46,9 @@
 #     and native-code tactics (`bv_decide`, `native_decide`, `decide +native`, `ofReduceBool`,
 #     `ofReduceNat`) outside comments and string/char literals.
 #  3. Checks import closures (`LeanQbe` arch-free, `LeanQbeAmd64` / `LeanQbeBootstrap0` /
-#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, reachability of `LeanQbe/T/`
-#     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
+#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, `LeanQbeRv32` / `LeanQbeXed`
+#     arch-free, reachability of `LeanQbe/T/` from `LeanQbe`, `LeanQbe{Amd64,Arm64,Rv32,Xed}`,
+#     and `LeanQbeBootstrap0`; no retired untyped files).
 #  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
 #      and barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms --strict-std3`
@@ -268,6 +269,31 @@ gate_conflicts() {
   return "$rc"
 }
 
+gate_olean_bloat() {
+  local scope_mode="${1:-full}"
+  local ratchet_mb="${LEANQBE_PRIV_RATCHET_MB:-0.0}"
+  local base_ref="${CHECK_BASE:-HEAD~1}"
+  if [ "$scope_mode" = "class0" ] || [ -z "${CHECK_BASE:-}" ]; then
+    timeout 30 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
+      --root "$ROOT" --exclude-kraken --top 0 --no-census \
+      --check-simp-bombs --fail-on-simp-bombs || return $?
+    if [ "$scope_mode" != "class0" ] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+      timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" \
+        --root "$ROOT" --base "$base_ref" --top 0 --no-census \
+        --fail-on-priv-regression "$ratchet_mb" || return $?
+    fi
+    return 0
+  fi
+  local -a args=(
+    --root "$ROOT" --exclude-kraken --top 0 --no-census
+    --check-simp-bombs --fail-on-simp-bombs
+  )
+  if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    args+=(--base "$base_ref" --fail-on-priv-regression "$ratchet_mb")
+  fi
+  timeout 60 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
+}
+
 run_scripts_unit_tests() {
   local no_lake="${1:-0}"
   local -a env_args=(-u CHECK_SCOPE -u CHECK_BASE PYTHONDONTWRITEBYTECODE=1)
@@ -367,6 +393,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     launch_gate "" "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)" "$TMP/c0_gate_$((gidx++)).log" 0 \
       timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
   fi
+  if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+    launch_gate "" "simp-bomb guard failed (audit_olean_bloat.py --check-simp-bombs)" "$TMP/c0_gate_$((gidx++)).log" 0 \
+      gate_olean_bloat class0
+  fi
   launch_gate "" "E1/G5 hygiene check failed" "$TMP/c0_gate_$((gidx++)).log" 0 check_e1_g5_hygiene
   launch_gate "" "merge conflict marker in changed file(s)" "$TMP/c0_gate_$((gidx++)).log" 0 gate_conflicts
   wait_gates
@@ -385,7 +415,7 @@ fi
 
 # Determine scoped Step 1 build targets
 if [ "$RESOLVED_SCOPE" = "full" ]; then
-  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
 elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   printf '%s\n' "$CHANGED_FILES" >"$TMP/changed_files.txt"
   if mapfile -t TARGETS < <(
@@ -399,10 +429,10 @@ elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   else
     echo "   rdeps exceeded cap or hit core/deleted file; failing closed to full"
     RESOLVED_SCOPE="full"
-    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
   fi
 else
-  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed)
+  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed KrakenRISCV LeanQbeRv32)
   if [ "$RESOLVED_SCOPE" = "x64" ]; then
     TARGETS+=(LeanQbeAmd64 LeanQbeClaimsX64 LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe)
   else
@@ -545,7 +575,6 @@ else
     'bench_sundance:^(scripts|bench)/sundance/'
     'sundance:^scripts/sundance/'
     'firewall:^scripts/firewall/'
-    'fi_v6:^scripts/tests/'
   )
   for rule in "${py_suite_rules[@]}"; do
     suite="${rule%%:*}"
@@ -580,6 +609,11 @@ fi
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   launch_gate "$step4_header" "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)" \
     "$TMP/gate_$((gidx++)).log" 0 timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+  step4_header=""
+fi
+if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+  launch_gate "$step4_header" "simp-bomb / .olean.private bloat ratchet failed (audit_olean_bloat.py)" \
+    "$TMP/gate_$((gidx++)).log" 0 gate_olean_bloat "$RESOLVED_SCOPE"
   step4_header=""
 fi
 wait_gates

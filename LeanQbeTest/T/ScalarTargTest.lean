@@ -37,7 +37,7 @@ section
 namespace LeanQbeTest.T.ScalarTargTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Notation Kraken
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Notation
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Sample Scalar `T` Module (`add_fn` + `loop_fn`) -/

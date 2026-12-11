@@ -134,15 +134,9 @@ private theorem idxLt_getElem {xs : List (BitVec 32)} {n k : Nat}
 
 private theorem idxLt_of_perm {src dst : List (BitVec 32)} {n : Nat}
     (hsrc : src.length = n) (hdst : dst.length = n)
-    (hperm : (dst.take n).Perm (src.take n)) (hlt : IdxLt src n) : IdxLt dst n := by
-  rw [List.take_of_length_le (Nat.le_of_eq hdst),
-    List.take_of_length_le (Nat.le_of_eq hsrc)] at hperm
-  intro k hk
-  have hk_d : k < dst.length := hdst ▸ hk
-  obtain ⟨j, hj, hjeq⟩ := List.getElem_of_mem (hperm.mem_iff.mp (List.getElem_mem hk_d))
-  have h1 := hlt j (hsrc ▸ hj)
-  rw [List.getElem?_eq_getElem hk_d, Option.getD_some, ← hjeq]
-  rwa [List.getElem?_eq_getElem hj, Option.getD_some] at h1
+    (hperm : (dst.take n).Perm (src.take n)) (hlt : IdxLt src n) : IdxLt dst n :=
+  Lib.SortKit.perm_take_forall_getD 0#32 (P := fun v => v.toNat < n)
+    (Nat.le_of_eq hsrc.symm) (Nat.le_of_eq hdst.symm) hperm hlt
 
 private theorem radix_pair_ne {base n : BitVec 64} (hn_pos : 0 < n.toNat)
     (hn_lt : n.toNat < 2 ^ 32) :
@@ -193,7 +187,7 @@ private theorem reds_load_key {Γ : Env} {Q : Post []} {X : XPost}
   refine rdx_zext_load_u32 hm (by pruned_omega) ?_
   rw [wp_let_and_eq, wp_let_not_eq]
   refine rdx_zext_32_64 <| rdx_sext_32_64 ?_
-  rw [wp_let_shl_eq, ite_eq_right (by decide)]
+  rw [wp_let_shl_eq]
   refine bv_load_ar_off (off := 2) hm (by decide) hr_bd ?_
   rw [wp_let_not_eq]; refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]; exact hk _
 
@@ -535,9 +529,9 @@ private theorem sort_reds_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : 
     refine bv_load_u32 (rh_rr hm0) hi_rr <| rdx_zext_load_u32 (rh_ar hm0) (by pruned_omega) ?_
     rw [wp_let_and_eq]
     refine bv_load_ar_off (off := 2) (rh_ar hm0) (by decide) hr_bd <| rdx_addr_u64 ?_
-    rw [wp_let_sub_eq, ite_eq_right (by decide)]
+    rw [wp_let_sub_eq]
     refine rdx_zext_32_64 <| rdx_sext_32_64 ?_
-    rw [wp_let_shl_eq, ite_eq_right (by decide), wp_let_sub_eq, ite_eq_right (by decide)]
+    rw [wp_let_shl_eq, wp_let_sub_eq]
     refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]
     refine rdx_store_at_u64 (rh_rks hm0) (hrk_l ▸ hi_lt) fun m0' hm0' => ?_
     refine rdx_addr_u32 <| rdx_trunc_64_32 ?_; dsimp only [Arg.val]

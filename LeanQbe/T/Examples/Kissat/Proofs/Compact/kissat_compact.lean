@@ -59,6 +59,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
       DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       FrameDecOk h vs.frame_dec ∧
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactArrs vs ⋆
@@ -71,6 +72,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         FrameDecOk h' vs'.frame_dec →
         h'.dense_mode = 0#64 →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
@@ -116,6 +118,7 @@ private theorem compact_post_root_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har9 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur h9.arena_len.toNat vs9.arena)
     (htw9 : CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h9 vs9)
     (hll9 : LastLearnedWf h9.arena_len.toNat vs9.arena vs9.last_learned)
+    (hfro9 : FirstReducibleOk h9.arena_len.toNat h9.first_reducible vs9.arena)
     (hfd9 : FrameDecOk h9 vs9.frame_dec)
     (hgu9 : (vs9.glue_used[23]?.getD 0#32).toNat ≤ h9.max_vars.toNat + 1)
     (hdom9 : ∀ l < 2 * ncv.toNat,
@@ -136,6 +139,7 @@ private theorem compact_post_root_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -189,7 +193,7 @@ private theorem compact_post_root_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hQ 20#64 h10 ext1 vs9 m10 hm6g hw2a hfr10
           (compactHdrBounds_set_inconsistent hb9) hlen10 ⟨[[]], hw10⟩
           (denseWatchLargeOk_of_unmapBins hbin9 hcv_nat)
-          hnd9 hll9 hfd9 hdm_eq0 hcl_le_h (Or.inr (Or.inr rfl))
+          hnd9 hll9 hfro9 hfd9 hdm_eq0 hcl_le_h (Or.inr (Or.inr rfl))
           (by rw [show h10.cur_vars = ncv from hcv_eq]; exact hncv_le_h)
           hfu_le (fun _ => hast_2 hast2) (fun _ => hgu9) hm10'
     · ftactic =>
@@ -214,7 +218,7 @@ private theorem compact_post_root_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hQ 0#64 h10 ext1 vs9 m10 hm6g hw2a hfr10 (compactHdrBounds_set_oom hb9) hlen10
           ⟨stateClausesCore h10 vs9, hw10⟩
           (denseWatchLargeOk_of_unmapBins hbin9 hcv_nat)
-          hnd9 hll9 hfd9 hdm_eq0 hcl_le_h (Or.inl rfl)
+          hnd9 hll9 hfro9 hfd9 hdm_eq0 hcl_le_h (Or.inl rfl)
           (by rw [show h10.cur_vars = ncv from hcv_eq]; exact hncv_le_h)
           hfu_le (fun h20 => by cases h20) (fun _ => hgu9) hm10'
 
@@ -249,6 +253,7 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har9 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur h9.arena_len.toNat vs9.arena)
     (htw9 : CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h9 vs9)
     (hll9 : LastLearnedWf h9.arena_len.toNat vs9.arena vs9.last_learned)
+    (hfro9 : FirstReducibleOk h9.arena_len.toNat h9.first_reducible vs9.arena)
     (hfd9 : FrameDecOk h9 vs9.frame_dec)
     (hgu9 : (vs9.glue_used[23]?.getD 0#32).toNat ≤ h9.max_vars.toNat + 1)
     (hdom9 : ∀ l < 2 * ncv.toNat,
@@ -269,6 +274,7 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -341,6 +347,12 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
             change (vs9.last_learned[i]?.getD 0xFFFFFFFF#32).toNat ∈
               arenaClauseRefs vs10.arena h10.arena_len.toNat
             rw [show h10.arena_len.toNat = h9.arena_len.toNat from rfl, hperm10.1]; exact hmem
+        have hfro10 : FirstReducibleOk h10.arena_len.toNat h10.first_reducible vs10.arena := by
+          rcases hfro9 with hz | hmem
+          · exact Or.inl hz
+          · right
+            change h9.first_reducible.toNat ∈ arenaClauseRefs vs10.arena h10.arena_len.toNat
+            rw [show h10.arena_len.toNat = h9.arena_len.toNat from rfl, hperm10.1]; exact hmem
         have hm10' : (Eq (h10.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
             ArrSet h10 compactArrs vs10 ⋆ swpSchedRegion h10 ⋆ F hp h10 ⋆ R) m10 :=
           sep_cast hm10 (by ac_rfl)
@@ -362,7 +374,7 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           · ftactic =>
               exact hQ 1#64 h10 ext1 vs10 m10 hm6g hw2a hfr10 hb10 hlen10
-                ⟨stateClausesCore h9 vs9, hw10⟩ hdwl10 hnd10 hll10 hfd9 hdm_eq0 hcl_le_h
+                ⟨stateClausesCore h9 vs9, hw10⟩ hdwl10 hnd10 hll10 hfro10 hfd9 hdm_eq0 hcl_le_h
                 (Or.inr (Or.inl rfl))
                 (by rw [show h10.cur_vars = ncv from hcv_eq]; exact hncv_le_h)
                 hfu_le (fun h20 => by cases h20) (fun _ => hgu9) hm10'
@@ -390,7 +402,7 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
               exact hQ 0#64 h11 ext1 vs10 m11 hm6g hw2a hfr11 (compactHdrBounds_set_oom hb10)
                 hlen11 ⟨stateClausesCore h9 vs9, hw11⟩
                 (Proofs.Dense.denseWatchLargeOk_set_oom hdwl10)
-                hnd10 hll10 hfd9 hdm_eq0 hcl_le_h (Or.inl rfl)
+                hnd10 hll10 hfro10 hfd9 hdm_eq0 hcl_le_h (Or.inl rfl)
                 (by rw [show h11.cur_vars = ncv from hcv_eq]; exact hncv_le_h)
                 hfu_le (fun h20 => by cases h20) (fun _ => hgu9) hm11'
 
@@ -408,6 +420,7 @@ private def compactRootPost (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     h10.trail_end = 0#64 ∧ h10.propagated = 0#64 ∧ h10.cur_level = 0#64 ∧
     h10.inconsistent = 0#64 ∧ h10.dense_mode = 0#64 ∧
     h10.fuel = h9.fuel ∧ h10.extend_len = h9.extend_len ∧
+    h10.first_reducible = h9.first_reducible ∧
     ArrLensOk h10 compactArrs vs10 ∧
     vs10.watch_vec = vs9.watch_vec ∧ vs10.watch_stk = vs9.watch_stk ∧
     vs10.arena = vs9.arena ∧ vs10.last_learned = vs9.last_learned ∧
@@ -801,7 +814,7 @@ private theorem compact_clear_exit_post
     simpa only [sep_assoc] using hm10_f
   exact ⟨h10, vsL, rfl, rfl, rfl, rfl, rfl, rfl,
     h9_cv, h9_al, h9_wl, rfl, rfl, rfl, hinc9, hdm9,
-    rfl, rfl, hlenL, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, hlenL, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     fun l hl => (hloL (l / 2) (by omega)).2 (l % 2) (by omega) |>.1 |> fun h0 => by
       rw [show 2 * (l / 2) + l % 2 = l from by omega] at h0; exact h0,
     fun l hl => by
@@ -994,7 +1007,7 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
         have ⟨hte0, hpr0⟩ := h9_cl0 hcl0_9
         refine ⟨h9, vs9, rfl, rfl, rfl, rfl, rfl, rfl,
           h9_cv, h9_al, h9_wl, hte0, hpr0, hcl0_9, hinc9,
-          hdm9, rfl, rfl, hlen9, rfl, rfl, rfl, rfl,
+          hdm9, rfl, rfl, rfl, hlen9, rfl, rfl, rfl, rfl,
           rfl, rfl, rfl, hdom9, hneg9, ?_, hm9'⟩
         intro l hl h1v
         have hlv0 : (vs9.level[l / 2]?.getD 0#32).toNat = 0 := by
@@ -1035,6 +1048,7 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har9 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur h9.arena_len.toNat vs9.arena)
     (hast0_9 : ast = 0#64 → CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h9 vs9)
     (hll9 : LastLearnedWf h9.arena_len.toNat vs9.arena vs9.last_learned)
+    (hfro9 : FirstReducibleOk h9.arena_len.toNat h9.first_reducible vs9.arena)
     (hfd9 : FrameDecOk h9 vs9.frame_dec)
     (hgu9 : (vs9.glue_used[23]?.getD 0#32).toNat ≤ h9.max_vars.toNat + 1)
     (hdom9 : ∀ l < 2 * ncv.toNat,
@@ -1062,6 +1076,7 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -1089,7 +1104,7 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
         refine wp_join0 (compactRootPost F hp ncv al6 wl6 F_cur ext1 h9 vs2 vs9 R) ?_ ?_
         · rintro _ m10 ⟨h10, vs10, h10_cfg, h10_tl, h10_mc, h10_dl, h10_dc, h10_dv,
             h10_cv, h10_al, h10_wl, h10_te, h10_pr, h10_cl, h10_inc, h10_dm,
-            h10_fu, h10_el, hlen10, hwv10, hws10, har10, hll10, hfd10, hft10, hgu10,
+            h10_fu, h10_el, h10_fr, hlen10, hwv10, hws10, har10, hll10, hfd10, hft10, hgu10,
             hdom10, hneg10, hroot10, hm10⟩
           rw [Blocks.get_here]
           have hcmp910 : CompactCfgCompat h9 h10 := CompactCfgCompat.of_cfgEq h10_cfg.symm
@@ -1128,6 +1143,8 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [har10, h10_al, ← h9_al]; exact har9
           have hll10' : LastLearnedWf h10.arena_len.toNat vs10.arena vs10.last_learned := by
             rw [har10, hll10, h10_al, ← h9_al]; exact hll9
+          have hfro10' : FirstReducibleOk h10.arena_len.toNat h10.first_reducible vs10.arena := by
+            rw [har10, h10_fr, h10_al, ← h9_al]; exact hfro9
           have hfd10' : FrameDecOk h10 vs10.frame_dec := fun L h1L hL => by
             have hz : (0#64 : BitVec 64).toNat = 0 := rfl
             rw [h10_cl, hz] at hL; omega
@@ -1138,7 +1155,7 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
             hmx_10 hac_10 hwc_10 hext_10 hdel_10 hcv_m10 hal_c10 hwl_c10
             hte_le10 hpr_le10 h10_inc h10_dm h10_cv hncv_le hncv_h hcl_le10
             hfu_10 hel_10 hw2a_1 hm6_1 hfr10 hlen10 hext_sound
-            hunsat2 hbin10 har10' htw10 hll10' hfd10' hgu10'
+            hunsat2 hbin10 har10' htw10 hll10' hfro10' hfd10' hgu10'
             hdom10 hneg10 (fun l hl h1v _ => (hroot10 l hl h1v).2.2) hm10 hQ
         · intro Js_root hJs_root
           exact compact_post_heap_clear_wp hcal.frame_clr hmx_9 hncv_max9 hinc9 hdm9
@@ -1150,7 +1167,7 @@ private theorem compact_post_heap {Γ : Env} {Q : Post [i64]} {X : XPost}
           hmx_9 hac_9 hwc_9 hext_cap9 hdel_cap9 hncv_max9 hal_le9 hwl_le9
           hte9_le hpr9_le hinc9 hdm9
           h9_cv hncv_le hncv_h hcl9_le hfu9 hel9 hw2a_1 hm6_1 hfr9 hlen9
-          hext_sound hbin9 har9 (hast0_9 hast0) hll9 hfd9 hgu9 hdom9 hneg9 hsound9
+          hext_sound hbin9 har9 (hast0_9 hast0) hll9 hfro9 hfd9 hgu9 hdom9 hneg9 hsound9
           hm9' hQ
 
 private def compactPostQueueExpr (hp ast ncv : Val i64) : Expr Val Cont [i64] :=
@@ -1196,6 +1213,7 @@ private theorem compact_post_queue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har7 : CompactArenaOk ncv.toNat vs2.work_stk2 F_cur al6.toNat vs7.arena)
     (hast0_7 : ast = 0#64 → CompactTrailWitness F_cur ncv.toNat vs2.work_stk2 h7 vs7)
     (hll7 : LastLearnedWf al6.toNat vs7.arena vs7.last_learned)
+    (hfro7 : FirstReducibleOk al6.toNat h7.first_reducible vs7.arena)
     (hfd7_new : FrameDecOk h7 vs7.frame_dec)
     (hgu7 : (vs7.glue_used[23]?.getD 0#32).toNat ≤ h7.max_vars.toNat + 1)
     (hdom7 : ∀ l < 2 * ncv.toNat,
@@ -1223,6 +1241,7 @@ private theorem compact_post_queue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -1297,6 +1316,8 @@ private theorem compact_post_queue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_al
   have h9_wl : h9.wlen = wl6 := by
     dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact h7_wl
+  have h9_fr : h9.first_reducible = h7.first_reducible := by
+    dsimp only [h9, h8]; unfold compactQueueUpdHdr; rfl
   have hcmp79 : CompactCfgCompat h7 h9 := by
     dsimp only [h9, h8]; unfold compactQueueUpdHdr; exact CompactCfgCompat.of_cfgEq rfl
   have hmx_9 : h9.max_vars.toNat < 2 * dimacsBound := hcmp79.max_vars_eq ▸ hmx_7
@@ -1323,6 +1344,7 @@ private theorem compact_post_queue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (by simpa only [h9_al] using har7)
     hast0_9
     (by simpa only [h9_al] using hll7)
+    (by simpa only [h9_al, h9_fr] using hfro7)
     hfd7_new
     (by simpa only [hcmp79.max_vars_eq] using hgu7)
     hdom7 hneg7 hlvl_le7 hrsn0_7 hsound7 hft7_0 h7_cl0 hm9' hQ
@@ -1348,6 +1370,7 @@ private theorem compact_vars_hdr7_props
     CompactCfgCompat h6 h7 ∧
     CompactHdrFrame h h7 ∧
     h7.cur_vars = ncv ∧ h7.arena_len = al6 ∧ h7.wlen = wl6 ∧
+    h7.first_reducible = fred6 ∧
     h7.trail_end.toNat ≤ h7.cur_vars.toNat ∧
     h7.propagated.toNat ≤ h7.trail_end.toNat ∧
     h7.cur_level.toNat ≤ h.cur_level.toNat ∧
@@ -1388,6 +1411,7 @@ private theorem compact_vars_hdr7_props
     · dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only
       rw [ite_eq_left_iff.mpr (fun hn => absurd hcl0_6 hn)]; split <;> rfl
   refine ⟨hcmp67, (hfr3.trans hf36).trans hfr67, h7_cv,
+    by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
     by dsimp only [h7]; unfold compactVarsUpdHdr; dsimp only; split <;> rfl,
     ?_, ?_, h7_cl_eq ▸ hcl1,
@@ -1490,7 +1514,7 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hlen5 : ArrLensOk h5 compactArrs vs5)
     (hncv_le : ncv.toNat ≤ h1.cur_vars.toNat)
     (hpost6 : CompactArenaPost F0 F_cur ncv.toNat vs2.work_stk2 h5 h1.cur_vars
-      ast al6 wl6 oom6 vs5.arena ar6 vs5.values vs5.level vs5.reason rsns6 vs5.work_stk1
+      ast al6 fred6 wl6 oom6 vs5.arena ar6 vs5.values vs5.level vs5.reason rsns6 vs5.work_stk1
       vs5.watch_vec wvec6 vs5.watch_stk wstk6 ll6 vs5.wsort ws6)
     (hm6 : (Eq ((compactArenaUpdHdr h5 al6 fred6 ni6 nr6 wl6 wu6 nb6 oom6).toBytes.At hp) ⋆
       ArrSet (compactArenaUpdHdr h5 al6 fred6 ni6 nr6 wl6 wu6 nb6 oom6) compactArrs
@@ -1507,6 +1531,7 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -1606,7 +1631,7 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   let h7 := compactVarsUpdHdr h6 ncv tgt7 bst7 n_unass7 qsi7
   have hncv_max : ncv.toNat ≤ h6.max_vars.toNat :=
     h5_mv ▸ Nat.le_trans hncv_le hcv1_le
-  obtain ⟨hcmp67, hfr7, h7_cv, h7_al, h7_wl, hte7_le, hpr7_le, hcl7_le,
+  obtain ⟨hcmp67, hfr7, h7_cv, h7_al, h7_wl, h7_fr, hte7_le, hpr7_le, hcl7_le,
     hinc7, hdm7, hfu7, hel7, h7_cl_eq, h7_cl0⟩ :=
     compact_vars_hdr7_props (al6 := al6) (fred6 := fred6) (ni6 := ni6) (nr6 := nr6)
       (wl6 := wl6) (wu6 := wu6) (nb6 := nb6) (oom6 := oom6) (tgt7 := tgt7) (bst7 := bst7)
@@ -1695,6 +1720,7 @@ private theorem compact_after_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (by rw [har7]; exact hpost6.arena_ok)
     hast0_7
     (by rw [har7, hll7]; exact hpost6.last_learned_wf)
+    (by rw [har7, h7_fr]; exact hpost6.first_red_ok)
     hfd7_new hgu7 hdom7 hneg7
     (fun l hl h1v => h7_cl_eq ▸ hlvl_le7 l hl h1v)
     hrsn0_7
@@ -1714,6 +1740,7 @@ private theorem compact_after_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hwat1 : DenseWatchLargeOk h1 vs1)
     (hnd1 : ArenaVarsNodup h1.arena_len.toNat vs1.arena)
     (hll1 : LastLearnedWf h1.arena_len.toNat vs1.arena vs1.last_learned)
+    (hfro1 : FirstReducibleOk h1.arena_len.toNat h1.first_reducible vs1.arena)
     (hfd1 : FrameDecOk h1 vs1.frame_dec)
     (hinc_eq0 : h1.inconsistent = 0#64) (hdm1 : h1.dense_mode = 0#64)
     (hcl1 : h1.cur_level.toNat ≤ h.cur_level.toNat)
@@ -1738,6 +1765,7 @@ private theorem compact_after_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       FrameDecOk h' vs'.frame_dec → h'.dense_mode = 0#64 →
       h'.cur_level.toNat ≤ h.cur_level.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       h'.cur_vars.toNat ≤ h.cur_vars.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
@@ -1956,7 +1984,7 @@ private theorem compact_after_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hQ 1#64 h3 ext1 vs3 m3 hm6_1 hw2a_1 hfr3 hb3 hlen3
           ⟨F_cur, coreWitnessInv_of_work_ext hw1c⟩
           (Proofs.Dense.denseWatchLargeOk_congr hwat1 rfl rfl rfl rfl rfl rfl rfl)
-          hnd1 hll1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
+          hnd1 hll1 hfro1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
           (hcv1_eq ▸ Nat.le_refl _) hfu1 (fun h20 => by cases h20) hgu_1 hm3'
 
 /-! ## 2. Framed & Unframed Top-Level WP Theorems -/
@@ -1967,7 +1995,7 @@ public theorem kissat_compact_wp_framed (Γ : Env)
     (hcal : CompactCallees Γ F) :
     ∀ a m Q X, compactSpecWith F a m Q X → Func.wp Γ kissat_compact_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfd, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfro, hfd, hdm, hm, hQ⟩
   unfold Func.wp kissat_compact_body
   have hdm_nz : h.dense_mode = 0#64 := hdm
   sym =>
@@ -1978,8 +2006,8 @@ public theorem kissat_compact_wp_framed (Γ : Env)
         sep_cast hm (by ac_rfl)
       refine wp_call_of_spec _ _ (hcal.flush _ _ _ X ?_)
       refine ⟨h, F0, ext, vs, swpSchedRegion h ⋆ R, hm6, hb.dense, hb.delayed_cap_lt, hlen, hw,
-        hwat, hnd, hll, hdm, hm_fl, ?_⟩
-      intro r1 h1 ext1 vs1 m1 hm6_1 hw2a_1 hfr_1 hb1 hlen1 hpres1 hw1 hwat1 hnd1 hll1 hdm1
+        hwat, hnd, hll, hfro, hdm, hm_fl, ?_⟩
+      intro r1 h1 ext1 vs1 m1 hm6_1 hw2a_1 hfr_1 hb1 hlen1 hpres1 hw1 hwat1 hnd1 hll1 hfro1 hdm1
         hcl1 hr1 hfu1 h20_1 h1_1 hgu1 hm1
       dsimp only [Arg.val] at hm1 hm6_1
       have hcmp_h1 : CompactCfgCompat h h1 := CompactCfgCompat.of_cfgEq hfr_1.cfg
@@ -2009,14 +2037,15 @@ public theorem kissat_compact_wp_framed (Γ : Env)
         · ftactic =>
             rcases hr1 with rfl | rfl | rfl
             · exact hQ 0#64 h1 ext1 vs1 m1 hm6_1 hw2a_1 hfr_c1 hb1_c hlen1 hw1 hwat1 hnd1 hll1
-                hfd1 hdm1 hcl1 (Or.inl rfl) (hcv1_eq ▸ Nat.le_refl _) hfu1
+                hfro1 hfd1 hdm1 hcl1 (Or.inl rfl) (hcv1_eq ▸ Nat.le_refl _) hfu1
                 (fun h20 => by cases h20) hgu_1 hm1'
             · exact absurd rfl (by assumption)
             · exact hQ 20#64 h1 ext1 vs1 m1 hm6_1 hw2a_1 hfr_c1 hb1_c hlen1 hw1 hwat1 hnd1 hll1
-                hfd1 hdm1 hcl1 (Or.inr (Or.inr rfl)) (hcv1_eq ▸ Nat.le_refl _) hfu1 h20_1 hgu_1 hm1'
+                hfro1 hfd1 hdm1 hcl1 (Or.inr (Or.inr rfl)) (hcv1_eq ▸ Nat.le_refl _) hfu1 h20_1
+                hgu_1 hm1'
         · ftactic =>
             exact hQ 1#64 h1 ext1 vs1 m1 hm6_1 hw2a_1 hfr_c1 hb1_c hlen1 hw1 hwat1 hnd1 hll1
-              hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl)) (hcv1_eq ▸ Nat.le_refl _) hfu1
+              hfro1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl)) (hcv1_eq ▸ Nat.le_refl _) hfu1
               (fun h20 => by cases h20) hgu_1 hm1'
         · ftactic =>
             have hr1_eq1 : r1 = 1#64 := by assumption
@@ -2066,7 +2095,7 @@ public theorem kissat_compact_wp_framed (Γ : Env)
                   exact hQ 1#64 h1 ext1 vs2 m2 hm6_1 hw2a_1 hfr_c1 hb1_c hlen2
                     ⟨F_cur, coreWitnessInv_of_work_ext hw1c⟩
                     (Proofs.Dense.denseWatchLargeOk_congr hwat1 rfl rfl rfl rfl rfl rfl rfl)
-                    hnd1 hll1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
+                    hnd1 hll1 hfro1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
                     (hcv1_eq ▸ Nat.le_refl _) hfu1 (fun h20 => by cases h20) hgu_1 hm2'
               · ftactic =>
                   refine wp_join0 (fun m2' => m2' = m2 ∧
@@ -2074,7 +2103,7 @@ public theorem kissat_compact_wp_framed (Γ : Env)
                   · rintro _ m2' ⟨rfl, hguard⟩
                     rw [Blocks.get_here]
                     exact compact_after_guard_wp hcal hm6_1 hw2a_1 hfr_c1 hb1_c
-                      hw1c hwat1 hnd1 hll1 hfd1 hinc_eq0 hdm1 hcl1 hcv1_eq hfu1 hgu_1
+                      hw1c hwat1 hnd1 hll1 hfro1 hfd1 hinc_eq0 hdm1 hcl1 hcv1_eq hfu1 hgu_1
                       hws1_2 hws2_2 hbij2 hlen2 hguard hm2 hQ
                   · intro Js hJs
                     refine compact_pos_guard_wp hb1_c hlen2 hw1c.cur_level_le hncv_le hm2 hJs ?_
@@ -2084,7 +2113,7 @@ public theorem kissat_compact_wp_framed (Γ : Env)
                     exact hQ 1#64 h1 ext1 vs2 m2 hm6_1 hw2a_1 hfr_c1 hb1_c hlen2
                       ⟨F_cur, coreWitnessInv_of_work_ext hw1c⟩
                       (Proofs.Dense.denseWatchLargeOk_congr hwat1 rfl rfl rfl rfl rfl rfl rfl)
-                      hnd1 hll1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
+                      hnd1 hll1 hfro1 hfd1 hdm1 hcl1 (Or.inr (Or.inl rfl))
                       (hcv1_eq ▸ Nat.le_refl _) hfu1 (fun h20 => by cases h20) hgu_1 hm2'
 
 /-- Canonical FrameCalc WP proof for `kissat_compact` (`compactSpec`). -/
@@ -2102,16 +2131,16 @@ public theorem kissat_compact_wp (Γ : Env)
     (hrw : Γ.Has "kissat_rewatch_arena" Spec.Collect.rewatchArenaSpec) :
     ∀ a m Q X, compactSpec a m Q X → Func.wp Γ kissat_compact_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfd, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfro, hfd, hdm, hm, hQ⟩
   refine kissat_compact_wp_framed Γ compactEmpFrame
     (compactCallees_emp hfl hmp hre hmr hbn hdf har hvr hqu hhp hrw)
     (hp, ()) m Q X
-    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfd, hdm, ?_, ?_⟩
+    ⟨h, F0, ext, vs, R, hm6, hb, hlen, hw, hwat, hnd, hll, hfro, hfd, hdm, ?_, ?_⟩
   · simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm
-  · intro r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfd' hdm' hcl hr hcv
+  · intro r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfro' hfd' hdm' hcl hr hcv
       hfu h20 hgu hm'
-    refine hQ r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfd' hdm' hcl hr hcv
-      hfu h20 hgu ?_
+    refine hQ r h' ext' vs' m' hm6' hw2a hfr hb' hlen' hw' hwat' hnd' hll' hfro' hfd' hdm' hcl hr
+      hcv hfu h20 hgu ?_
     simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

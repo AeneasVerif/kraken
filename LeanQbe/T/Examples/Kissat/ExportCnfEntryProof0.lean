@@ -804,7 +804,8 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
   have hpsp : Spec.Parse.ParseSparseInv (shiftDownCnf CNF.empty) h vs := ⟨F0_e,
     { witness := hw0.witness, watch_ok := hw0.watch_ok, cur_level_zero := hcl0
       marks_clear := hw0.marks_clear, arena_nodup := hw0.arena_nodup
-      last_learned := hw0.last_learned, extend_len_le := hw0.extend_len_le
+      last_learned := hw0.last_learned, first_red_ok := hw0.first_red_ok
+      extend_len_le := hw0.extend_len_le
       dense_zero := hw0.dense_zero }⟩
   have hpre_parse : Spec.Parse.ParseBodyPre hp (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
       cnf_ptr cnfBytes i0 h ext vs :=
@@ -939,6 +940,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
             marks_clear := marksClear_congr rfl e_mk e_lm hw1.marks_clear
             arena_nodup := by rw [e_ar]; exact hw1.arena_nodup
             last_learned := by rw [e_ar, e_ll]; exact hw1.last_learned
+            first_red_ok := by rw [e_ar]; exact hw1.first_red_ok
             extend_len_le := hw1.extend_len_le, dense_zero := hw1.dense_zero
             swp_sched_len_le := by
               rw [e_gu, hpst.glue_used23_eq, hmv1]

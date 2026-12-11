@@ -278,7 +278,7 @@ public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               min_clr_len_le := hu3.bounds.min_clr_len_le }
           have hu3' : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h3' vs3 part_n' nq' :=
             { hu3 with
-              fr := hu3.fr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+              fr := hu3.fr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
                 hu3.dense.cur_level_zero⟩
               bounds := hb3'
               khdr := sweepKittenHdr_of_frame hu3.khdr hb3' hcfg3

@@ -42,6 +42,14 @@ struct UbException : std::runtime_error {
 #define TQBE_HLT() __builtin_trap()
 #endif
 
+// Tier B unspecified-value sanitizer hook (default: deterministic witness 0;
+// -DTQBE_STRICT_UNSPEC traps loudly; -DTQBE_UNSPEC_ALT_WITNESS fills 0x55...).
+#ifdef TQBE_STRICT_UNSPEC
+#define TQBE_UNSPEC(msg) TQBE_UB(msg)
+#else
+#define TQBE_UNSPEC(msg) ((void)(msg))
+#endif
+
 // ============================================================================
 // Core value types corresponding to LeanQbe.T.Ty / Fmt
 // ============================================================================
@@ -688,39 +696,33 @@ constexpr bool bool_cmp(bool a, bool b) {
 // ============================================================================
 
 template <size_t M, size_t N>
-inline bits<N> op_zext(bits<M> a) {
-  if constexpr (M > N) {
-    (void)a;
-    TQBE_UB("zext invalid direction");
-  } else if constexpr (M == 0 || N == 0) {
+inline bits<N> op_setwidth(bits<M> a) {
+  if constexpr (M == 0 || N == 0) {
     return bits<N>{};
   } else if constexpr (M == N) {
     return a;
   } else if constexpr (N <= 64) {
-    return bits<N>(a.data);
+    return bits<N>(a.word(0));
   } else {
     bits<N> r{};
-    if constexpr (M <= 64) {
-      r.data[0] = a.data;
-    } else {
-      for (size_t i = 0; i < bits<M>::words; ++i) r.data[i] = a.data[i];
-    }
+    constexpr size_t lim = bits<M>::words < bits<N>::words ? bits<M>::words : bits<N>::words;
+    for (size_t i = 0; i < lim; ++i) r.data[i] = a.word(i);
     r.normalize();
     return r;
   }
 }
 
 template <size_t M, size_t N>
+inline bits<N> op_zext(bits<M> a) {
+  return op_setwidth<M, N>(a);
+}
+
+template <size_t M, size_t N>
 inline bits<N> op_sext(bits<M> a) {
-  if constexpr (M > N) {
-    (void)a;
-    TQBE_UB("sext invalid direction");
-  } else if constexpr (M == 0 || N == 0) {
-    return bits<N>{};
-  } else if constexpr (M == N) {
-    return a;
+  if constexpr (M == 0 || N == 0 || M >= N) {
+    return op_setwidth<M, N>(a);
   } else {
-    bits<N> r = op_zext<M, N>(a);
+    bits<N> r = op_setwidth<M, N>(a);
     if (bv_sign_bit(a)) {
       if constexpr (N <= 64) {
         r.data |= (mask64<N>() & ~mask64<M>());
@@ -747,21 +749,7 @@ inline bits<N> op_sext(bits<M> a) {
 
 template <size_t M, size_t N>
 inline bits<N> op_trunc(bits<M> a) {
-  if constexpr (M < N) {
-    (void)a;
-    TQBE_UB("trunc invalid direction");
-  } else if constexpr (N == 0) {
-    return bits<0>{};
-  } else if constexpr (M == N) {
-    return a;
-  } else if constexpr (N <= 64) {
-    return bits<N>(a.word(0));
-  } else {
-    bits<N> r{};
-    for (size_t i = 0; i < bits<N>::words; ++i) r.data[i] = a.word(i);
-    r.normalize();
-    return r;
-  }
+  return op_setwidth<M, N>(a);
 }
 
 // ============================================================================
@@ -1037,12 +1025,12 @@ inline T op_copy(const T& a) {
 
 template <typename T>
 inline T op_add(const T& a, const T& b) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)b; TQBE_UB("add on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     return a != b;
   } else if constexpr (ty_traits<T>::is_bits) {
     return bv_add(a, b);
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{bv_add(a.raw, b.raw)};
   } else {
     return T{op_add(a.first, b.first), op_add(a.second, b.second)};
   }
@@ -1050,12 +1038,12 @@ inline T op_add(const T& a, const T& b) {
 
 template <typename T>
 inline T op_sub(const T& a, const T& b) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)b; TQBE_UB("sub on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     return a != b;
   } else if constexpr (ty_traits<T>::is_bits) {
     return bv_sub(a, b);
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{bv_sub(a.raw, b.raw)};
   } else {
     return T{op_sub(a.first, b.first), op_sub(a.second, b.second)};
   }
@@ -1063,12 +1051,12 @@ inline T op_sub(const T& a, const T& b) {
 
 template <typename T>
 inline T op_mul(const T& a, const T& b) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)b; TQBE_UB("mul on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     return a && b;
   } else if constexpr (ty_traits<T>::is_bits) {
     return bv_mul(a, b);
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{bv_mul(a.raw, b.raw)};
   } else {
     return T{op_mul(a.first, b.first), op_mul(a.second, b.second)};
   }
@@ -1076,12 +1064,12 @@ inline T op_mul(const T& a, const T& b) {
 
 template <typename T>
 inline T op_neg(const T& a) {
-  if constexpr (has_float<T>()) {
-    (void)a; TQBE_UB("neg on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     return bv_neg(a);
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{bv_neg(a.raw)};
   } else {
     return T{op_neg(a.first), op_neg(a.second)};
   }
@@ -1164,13 +1152,13 @@ inline T op_ternlog(const T& a, const T& b, const T& c, uint8_t imm) {
 
 template <typename T>
 inline T op_shl(const T& a, const T& s) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)s; TQBE_UB("shl on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     (void)s; return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     if constexpr (T::width == 0) return a;
     else return bv_shl_amt(a, bv_mod_u64(s, T::width));
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_shl(a.raw, s.raw)};
   } else {
     return T{op_shl(a.first, s.first), op_shl(a.second, s.second)};
   }
@@ -1178,13 +1166,13 @@ inline T op_shl(const T& a, const T& s) {
 
 template <typename T>
 inline T op_lshr(const T& a, const T& s) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)s; TQBE_UB("lshr on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     (void)s; return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     if constexpr (T::width == 0) return a;
     else return bv_lshr_amt(a, bv_mod_u64(s, T::width));
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_lshr(a.raw, s.raw)};
   } else {
     return T{op_lshr(a.first, s.first), op_lshr(a.second, s.second)};
   }
@@ -1192,13 +1180,13 @@ inline T op_lshr(const T& a, const T& s) {
 
 template <typename T>
 inline T op_ashr(const T& a, const T& s) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)s; TQBE_UB("ashr on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     (void)s; return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     if constexpr (T::width == 0) return a;
     else return bv_ashr_amt(a, bv_mod_u64(s, T::width));
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_ashr(a.raw, s.raw)};
   } else {
     return T{op_ashr(a.first, s.first), op_ashr(a.second, s.second)};
   }
@@ -1206,13 +1194,13 @@ inline T op_ashr(const T& a, const T& s) {
 
 template <typename T>
 inline T op_rotl(const T& a, const T& s) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)s; TQBE_UB("rotl on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     (void)s; return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     if constexpr (T::width <= 1) { (void)s; return a; }
     else return bv_rotl_amt(a, bv_mod_u64(s, T::width));
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_rotl(a.raw, s.raw)};
   } else {
     return T{op_rotl(a.first, s.first), op_rotl(a.second, s.second)};
   }
@@ -1220,13 +1208,13 @@ inline T op_rotl(const T& a, const T& s) {
 
 template <typename T>
 inline T op_rotr(const T& a, const T& s) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)s; TQBE_UB("rotr on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     (void)s; return a;
   } else if constexpr (ty_traits<T>::is_bits) {
     if constexpr (T::width <= 1) { (void)s; return a; }
     else return bv_rotr_amt(a, bv_mod_u64(s, T::width));
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_rotr(a.raw, s.raw)};
   } else {
     return T{op_rotr(a.first, s.first), op_rotr(a.second, s.second)};
   }
@@ -1258,12 +1246,12 @@ inline bits<N> op_fshr(bits<N> a, bits<N> b, bits<N> c) {
 
 template <CmpOp Op, typename T>
 inline mask_t<T> op_cmp(const T& a, const T& b) {
-  if constexpr (has_float<T>()) {
-    (void)a; (void)b; TQBE_UB("int cmp on float ty");
-  } else if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (std::is_same_v<T, bool>) {
     return bool_cmp<Op>(a, b);
   } else if constexpr (ty_traits<T>::is_bits) {
     return bv_cmp<Op>(a, b);
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return bv_cmp<Op>(a.raw, b.raw);
   } else {
     return mask_t<T>{op_cmp<Op>(a.first, b.first), op_cmp<Op>(a.second, b.second)};
   }
@@ -1286,12 +1274,14 @@ inline T op_blend(const mask_t<T>& m, const T& a, const T& b) {
 
 template <typename T>
 inline T op_bswap(const T& a) {
-  if constexpr (!bswap_ok<T>()) {
-    (void)a; TQBE_UB("bswap on invalid ty");
+  if constexpr (std::is_same_v<T, bool>) {
+    return a;
+  } else if constexpr (ty_traits<T>::is_fval) {
+    return T{op_bswap(a.raw)};
   } else if constexpr (ty_traits<T>::is_pair) {
     return T{op_bswap(a.first), op_bswap(a.second)};
-  } else if constexpr (T::width == 0) {
-    return a;
+  } else if constexpr (T::width < 8) {
+    return bits<T::width>{};
   } else {
     constexpr size_t B = T::width / 8;
     bits<T::width> out{};

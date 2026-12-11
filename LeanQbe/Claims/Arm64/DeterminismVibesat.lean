@@ -29,7 +29,8 @@ namespace LeanQbe.Claims.Arm64.DeterminismVibesat
 
 public section
 
-open Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Wasm
+open Kraken (Labels)
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.DetReloc
@@ -93,7 +94,7 @@ public theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "vibesat_solve_bytes"⟩ := by
   have hmax : vibesatArm64GuestBound + armTarget.frame.raBytes ≤ 2 ^ 64 := by decide
   obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry hdisj
     hGuestEntrySig hGuestReloc guestCert hacyc hble hmax vibesatArm64HostCert rfl rfl
@@ -155,7 +156,7 @@ public theorem vibesat_solve_bytes_zero_work_det_arm64 {maxBG : Nat} {cfg : WNor
                   region (s.regs.SP.toBitVec -
                     BitVec.ofNat 64 (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
+            ⟨s, Labels.label! "vibesat_solve_bytes"⟩ := by
   obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_arm64 hdec haux hsub hwf hnm hmem hty hfEntry hdisj
     hGuestEntrySig hGuestReloc guestCert hacyc hble
   refine ⟨fun cb wl fl =>

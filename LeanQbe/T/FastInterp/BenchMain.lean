@@ -9,7 +9,6 @@ import LeanQbe.T.FastInterp.Realization
 import LeanQbe.T.FastInterp.RB64.E2ELemmas
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.ParallelCompile
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.BenchProfile
 import LeanQbe.T.Examples.FastInterp.BenchCollatz
 import LeanQbe.T.Inline
@@ -529,82 +528,32 @@ private def ufFiOpt_verified6Mod (plan : InlPlan) {M' : Module}
     (f : α → β) (x : α) (k : (y : β) → y = f x → IO γ) : IO γ :=
   k (f x) rfl
 
-private def runSlotAllocMode (doParallel : Bool) (P : Prog) : Prog :=
-  if doParallel then slotAllocPar P else FastInterp.slotAlloc P
-
-private theorem runSlotAllocMode_eq (doParallel : Bool) (P : Prog) :
-    runSlotAllocMode doParallel P = FastInterp.slotAlloc P := by
-  cases doParallel <;> simp [runSlotAllocMode, slotAllocPar_eq]
-
-private def runFuseMode (doParallel : Bool) (P : Prog) : Prog :=
-  if doParallel then fusePar P else FastInterp.fuse P
-
-private theorem runFuseMode_eq (doParallel : Bool) (P : Prog) :
-    runFuseMode doParallel P = FastInterp.fuse P := by
-  cases doParallel <;> simp [runFuseMode, fusePar_eq]
-
-private def runCompileMode (doParallel : Bool) (M : Module) : Except CompileError Prog :=
-  if doParallel then compilePar M else FastInterp.compile M
-
-private theorem runCompileMode_eq (doParallel : Bool) (M : Module) :
-    runCompileMode doParallel M = FastInterp.compile M := by
-  cases doParallel <;> simp [runCompileMode, compilePar_eq]
-
 private def runCompileModeRB64 (doParallel : Bool) (M : Module) :
-    Except RB64.PipelineError Prog :=
-  if doParallel then RB64.compileModuleToLIRPar M defaultParWorkers defaultParThreshold
-  else RB64.compileModuleToLIR M
+    Except CompileError RB64.Prog :=
+  if doParallel then QbeToRB64.compileModulePar M defaultParWorkers defaultParThreshold
+  else QbeToRB64.compileModule M
 
 private theorem runCompileModeRB64_eq (doParallel : Bool) (M : Module) :
-    runCompileModeRB64 doParallel M = RB64.compileModuleToLIR M := by
-  cases doParallel <;> simp [runCompileModeRB64, RB64.compileModuleToLIRPar_eq]
+    runCompileModeRB64 doParallel M = QbeToRB64.compileModule M := by
+  cases doParallel
+  · rfl
+  · exact RB64.compileModulePar_eq M defaultParWorkers defaultParThreshold
 
-/-- Optionally run `FastInterp.slotAlloc` on `P` inside `IO` with wall-clock timing, returning
-the precomputed register-allocated `Prog` and equality witness for `Verified6.slotAllocWith`. -/
-private def timedSlotAllocProg (doSlotAlloc doParallel : Bool) (P : Prog) :
-    IO (Nat × Option { P' : Prog // P' = FastInterp.slotAlloc P }) := do
-  if !doSlotAlloc then
-    pure (0, none)
-  else
-    let t0 ← IO.monoNanosNow
-    let ⟨Ps, hPs⟩ ← ioApplyBarrierEq (runSlotAllocMode doParallel) P
-    let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Ps, hPs.trans (runSlotAllocMode_eq doParallel P)⟩)
+private def runSlotAllocModeRB64 (doParallel : Bool) (R : RB64.Prog) : RB64.Prog :=
+  if doParallel then RB64.slotAllocPar R defaultParWorkers defaultParThreshold
+  else RB64.slotAlloc R
 
-private def applySlotAllocOpt (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.slotAlloc V0.P }) : Verified6 :=
-  match opt with
-  | some ⟨Ps, hPs⟩ => V0.slotAllocWith Ps hPs
-  | none => V0
+private theorem runSlotAllocModeRB64_eq (doParallel : Bool) (R : RB64.Prog) :
+    runSlotAllocModeRB64 doParallel R = RB64.slotAlloc R := by
+  cases doParallel <;> simp [runSlotAllocModeRB64, RB64.slotAllocPar_eq]
 
-private theorem applySlotAllocOpt_pre (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.slotAlloc V0.P }) :
-    (applySlotAllocOpt V0 opt).Pre = V0.Pre := by
-  cases opt <;> rfl
+private def runOptModeRB64 (doParallel : Bool) (R : RB64.Prog) : RB64.Prog :=
+  if doParallel then RB64.optProgPar R true RB64.fiKernelProt defaultParWorkers defaultParThreshold
+  else RB64.optProg R true RB64.fiKernelProt
 
-/-- Optionally run `FastInterp.fuse` on `P` inside `IO` with wall-clock timing, returning the
-precomputed fused `Prog` and propositional witness `P' = FastInterp.fuse P` for `Verified6.fuseWith`
-(avoiding double fusion and staying in `Type 0`). -/
-private def timedFuseProg (doFuse doParallel : Bool) (P : Prog) :
-    IO (Nat × Option { P' : Prog // P' = FastInterp.fuse P }) := do
-  if !doFuse then
-    pure (0, none)
-  else
-    let t0 ← IO.monoNanosNow
-    let ⟨Pf, hPf⟩ ← ioApplyBarrierEq (runFuseMode doParallel) P
-    let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Pf, hPf.trans (runFuseMode_eq doParallel P)⟩)
-
-private def applyFuseOpt (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) : Verified6 :=
-  match opt with
-  | some ⟨Pf, hPf⟩ => V0.fuseWith Pf hPf
-  | none => V0
-
-private theorem applyFuseOpt_pre (V0 : Verified6)
-    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) :
-    (applyFuseOpt V0 opt).Pre = V0.Pre := by
-  cases opt <;> rfl
+private theorem runOptModeRB64_eq (doParallel : Bool) (R : RB64.Prog) :
+    runOptModeRB64 doParallel R = RB64.optProg R true RB64.fiKernelProt := by
+  cases doParallel <;> simp [runOptModeRB64, RB64.optProgPar_eq]
 
 /-- Optionally pack `P` into an 8-byte `ByteArray` `PackedProg` and validate via `checkPacked`
 once outside timing loops. -/
@@ -621,24 +570,6 @@ private def timedPackProg (doPack64 : Bool) (P : Prog) :
     | true => pure (.ok (t1 - t0, some ⟨pp, h⟩))
     | false => pure (.error "checkPacked validation failed")
 
-/-- Run `slotAlloc` (right BEFORE `fuse`, matching `FastInterpSlotAllocTest`) and `fuse` inside
-timed `IO` barriers, passing `(slotNs, saIns, fuseNs, packNs, V, packOpt, hPreEq)` CPS. -/
-private def prepareVerified6 {α : Type} (doSlotAlloc doFuse doParallel doPack64 : Bool)
-    (V0 : Verified6) (onErr : String → IO α)
-    (k : Nat → Nat → Nat → Nat → (V : Verified6) →
-      Option { pp : PackedProg // checkPacked V.P pp = true } → V.Pre = V0.Pre → IO α) :
-    IO α := do
-  let (slotNs, saOpt) ← timedSlotAllocProg doSlotAlloc doParallel V0.P
-  let V1 := applySlotAllocOpt V0 saOpt
-  let (fuseNs, fuseOpt) ← timedFuseProg doFuse doParallel V1.P
-  let V := applyFuseOpt V1 fuseOpt
-  match ← timedPackProg doPack64 V.P with
-  | .error e => onErr e
-  | .ok (packNs, packOpt) =>
-    have hPre : V.Pre = V0.Pre :=
-      (applyFuseOpt_pre V1 fuseOpt).trans (applySlotAllocOpt_pre V0 saOpt)
-    k slotNs V1.P.code.size fuseNs packNs V packOpt hPre
-
 /-- Measured nanosecond timings for one or more verified `FastInterp` runs. -/
 private structure RunStats where
   rc : UInt64
@@ -646,31 +577,71 @@ private structure RunStats where
   runSafeNs : Nat
   deriving Inhabited
 
-/-- Compile `M` at runtime with wall-clock timing via `.legacy` or `.rb64` frontend, returning
-the erased proof `VerifiedModProp M P`. -/
-private def timedCompile (frontend : FiFrontend) (doParallel : Bool) (M : Module) :
-    IO (Except String (Nat × { P : Prog // VerifiedModProp M P })) := do
-  match frontend with
-  | .legacy =>
-    let t0 ← IO.monoNanosNow
-    let ⟨res, hres⟩ ← ioBarrierEq (runCompileMode doParallel M)
-    let t1 ← IO.monoNanosNow
-    match h : res with
-    | .error e => pure (.error (reprStr e))
-    | .ok P =>
-      have hc : FastInterp.compile M = .ok P :=
-        (runCompileMode_eq doParallel M).symm.trans (hres.symm.trans h)
-      pure (.ok (t1 - t0, ⟨P, VerifiedModProp.ofCompile hc⟩))
-  | .rb64 =>
-    let t0 ← IO.monoNanosNow
-    let ⟨res, hres⟩ ← ioBarrierEq (runCompileModeRB64 doParallel M)
-    let t1 ← IO.monoNanosNow
-    match h : res with
-    | .error e => pure (.error (reprStr e))
-    | .ok P =>
-      have hc : RB64.compileModuleToLIR M = .ok P :=
-        (runCompileModeRB64_eq doParallel M).symm.trans (hres.symm.trans h)
-      pure (.ok (t1 - t0, ⟨P, VerifiedModProp.ofRB64 hc⟩))
+/-- Compile and natively optimize `M` through the full verified `RB64S` pipeline
+(`QbeToRB64.compileModule[Par] ≫ RB64.slotAlloc[Par] ≫ RB64.optProg[Par] ≫ Prog.toFI`)
+with separate nanosecond timings per stage (`rawCompNs, slotNs, optNs, rawIns, saIns`). -/
+private def timedCompileRB64Stages (doSlotAlloc doFuse doParallel : Bool) (M : Module) :
+    IO (Except String (Nat × Nat × Nat × Nat × Nat × { P : Prog // VerifiedModProp M P })) := do
+  let t0 ← IO.monoNanosNow
+  let ⟨res, hres⟩ ← ioBarrierEq (runCompileModeRB64 doParallel M)
+  let t1 ← IO.monoNanosNow
+  match h : res with
+  | .error e => pure (.error (reprStr e))
+  | .ok R =>
+    have hc : QbeToRB64.compileModule M = .ok R :=
+      (runCompileModeRB64_eq doParallel M).symm.trans (hres.symm.trans h)
+    let rawIns := R.code.size
+    let (slotNs, r1Sub) :
+        Nat × { R1 : RB64.Prog // R1 = if doSlotAlloc then RB64.slotAlloc R else R } ←
+      if hSa : doSlotAlloc = true then do
+        let ts0 ← IO.monoNanosNow
+        let ⟨Rs, hRs⟩ ← ioApplyBarrierEq (runSlotAllocModeRB64 doParallel) R
+        let ts1 ← IO.monoNanosNow
+        pure (ts1 - ts0, ⟨Rs, by
+          simp only [hSa, ↓reduceIte]
+          exact hRs.trans (runSlotAllocModeRB64_eq doParallel R)⟩)
+      else
+        pure (0, ⟨R, by simp [hSa]⟩)
+    let R1 := r1Sub.1
+    have hR1 : R1 = if doSlotAlloc then RB64.slotAlloc R else R := r1Sub.2
+    let saIns := R1.code.size
+    let (optNs, pSub) : Nat × { P : Prog // P = (RB64.optRB64 R doSlotAlloc doFuse true).toFI } ←
+      if hFu : doFuse = true then do
+        let tf0 ← IO.monoNanosNow
+        let ⟨Ro, hRo⟩ ← ioApplyBarrierEq (fun x => (runOptModeRB64 doParallel x).toFI) R1
+        let tf1 ← IO.monoNanosNow
+        pure (tf1 - tf0, ⟨Ro, by
+          simp only [RB64.optRB64, hFu, ↓reduceIte]
+          rw [hRo, runOptModeRB64_eq, hR1]⟩)
+      else do
+        let tf0 ← IO.monoNanosNow
+        let ⟨Ro, hRo⟩ ← ioApplyBarrierEq RB64.Prog.toFI R1
+        let tf1 ← IO.monoNanosNow
+        pure (tf1 - tf0, ⟨Ro, by
+          simp only [RB64.optRB64, hFu, Bool.false_eq_true, ↓reduceIte]
+          rw [hRo, hR1]⟩)
+    pure (.ok (t1 - t0, slotNs, optNs, rawIns, saIns,
+      ⟨pSub.1, pSub.2.symm ▸ VerifiedModProp.ofRB64Prog hc doSlotAlloc doFuse true⟩))
+
+/-- Prepare `M` through the native `RB64S` pipeline, running `packProg` + `checkPacked` and
+passing all per-stage timings CPS. -/
+private def prepareFromMod {α : Type} (_frontend : FiFrontend)
+    (doSlotAlloc doFuse doParallel doPack64 : Bool)
+    (M : Module)
+    (mkV : ∀ {P : Prog}, VerifiedModProp M P → Verified6)
+    (hPreMk : ∀ {P : Prog} (hm : VerifiedModProp M P) a b c, (mkV hm).Pre a b c)
+    (errPrefix : String) (onErr : String → IO α)
+    (k : Nat → Nat → Nat → Nat → Nat → Nat → (V : Verified6) →
+      Option { pp : PackedProg // checkPacked V.P pp = true } →
+      (∀ a b c, V.Pre a b c) → IO α) : IO α := do
+  match ← timedCompileRB64Stages doSlotAlloc doFuse doParallel M with
+  | .error e => onErr s!"{errPrefix}: {e}"
+  | .ok (rawCompNs, slotNs, fuseNs, rawIns, saIns, ⟨_, hm⟩) =>
+    let V := mkV hm
+    match ← timedPackProg doPack64 V.P with
+    | .error e => onErr e
+    | .ok (packNs, packOpt) =>
+      k rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt (hPreMk hm)
 
 private def lratBytes_verified6Mod {P : Prog} (hm : VerifiedModProp lratBytesModule P) :
     Verified6 :=
@@ -802,36 +773,24 @@ private def withPreparedMod {α : Type}
       ioApplyBarrierCPS parPrepassFn M fun M' hM' => do
         let t1 ← IO.monoNanosNow
         let optNs := t1 - t0
-        match ← timedCompile frontend true M' with
-        | .error e => onErr s!"compile {lbl} (prepass) failed: {e}"
-        | .ok (rawCompNs, ⟨_, hm⟩) =>
-          let hM'Seq : M' = prepassFn M := hM'.trans hParPre
-          let V0 := vOpt hM'Seq hm
-          prepareVerified6 doSlotAlloc doFuse true doPack64 V0 onErr
-            fun slotNs saIns fuseNs packNs V packOpt hPreEq =>
-              k optNs rawCompNs slotNs fuseNs packNs V0.P.code.size saIns V packOpt
-                (fun a b c => hPreEq ▸ hPreOpt hM'Seq hm a b c)
+        let hM'Seq : M' = prepassFn M := hM'.trans hParPre
+        prepareFromMod frontend doSlotAlloc doFuse true doPack64 M'
+          (vOpt hM'Seq) (hPreOpt hM'Seq) s!"compile {lbl} (prepass) failed" onErr
+          fun rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre =>
+            k optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre
     else
       ioApplyBarrierCPS prepassFn M fun M' hM' => do
         let t1 ← IO.monoNanosNow
         let optNs := t1 - t0
-        match ← timedCompile frontend false M' with
-        | .error e => onErr s!"compile {lbl} (prepass) failed: {e}"
-        | .ok (rawCompNs, ⟨_, hm⟩) =>
-          let V0 := vOpt hM' hm
-          prepareVerified6 doSlotAlloc doFuse false doPack64 V0 onErr
-            fun slotNs saIns fuseNs packNs V packOpt hPreEq =>
-              k optNs rawCompNs slotNs fuseNs packNs V0.P.code.size saIns V packOpt
-                (fun a b c => hPreEq ▸ hPreOpt hM' hm a b c)
+        prepareFromMod frontend doSlotAlloc doFuse false doPack64 M'
+          (vOpt hM') (hPreOpt hM') s!"compile {lbl} (prepass) failed" onErr
+          fun rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre =>
+            k optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre
   else
-    match ← timedCompile frontend doParallel M with
-    | .error e => onErr s!"compile {lbl} failed: {e}"
-    | .ok (rawCompNs, ⟨_, hm⟩) =>
-      let V0 := vRaw hm
-      prepareVerified6 doSlotAlloc doFuse doParallel doPack64 V0 onErr
-        fun slotNs saIns fuseNs packNs V packOpt hPreEq =>
-          k 0 rawCompNs slotNs fuseNs packNs V0.P.code.size saIns V packOpt
-            (fun a b c => hPreEq ▸ hPreRaw hm a b c)
+    prepareFromMod frontend doSlotAlloc doFuse doParallel doPack64 M
+      vRaw hPreRaw s!"compile {lbl} failed" onErr
+      fun rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre =>
+        k 0 rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre
 
 /-- Execute `V : Verified6` via fuel-free `runPackedSafe` (when `packOpt` is `some`) or
 `VM.runSafe` with exact nanosecond timing split between `initMemRawFast`/`initVMState` and VM
@@ -1182,28 +1141,25 @@ private def runCollatzCmd (frontend : FiFrontend)
             return 0
         else IO.eprintln "ERROR: collatz buffer exceeds USize.size"; return 1
   else
-    match ← timedCompile frontend doParallel collatzFiMod with
-    | .error e => IO.eprintln s!"ERROR: compile collatzFiMod failed: {e}"; return 1
-    | .ok (rawCompNs, ⟨_, hm⟩) =>
-      let V0 := collatzFi_verified6Mod hm
-      prepareVerified6 doSlotAlloc doFuse doParallel doPack64 V0
-        (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
-        fun slotNs _saIns fuseNs packNs V packOpt hPreEq => do
-          let compNs := rawCompNs + slotNs + fuseNs + packNs
-          if hFit : bs1.size + bs2.size + 0 < USize.size then
-            match ← runItersWith V packOpt bs1 bs2 0 cfg.iters (hPreEq ▸ trivial) hFit
-                (fun _ _ => ()) reps with
-            | .error e => IO.eprintln s!"ERROR: {e}"; return 1
-            | .ok (st, _) =>
-              let runNs := st.initMemNs + st.runSafeNs
-              IO.println (s!"bench=collatz n={cfg.n} fuel={cfg.fuel} iters={cfg.iters} " ++
-                s!"reps={reps} rc={st.rc} slot_alloc={doSlotAlloc} fused={doFuse} " ++
-                s!"pack64={doPack64} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
-                s!"slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
-                s!"initMem_ms={fmtMs st.initMemNs} runSafe_ms={fmtMs st.runSafeNs} " ++
-                s!"run_ms={fmtMs runNs}")
-              return 0
-          else IO.eprintln "ERROR: collatz buffer exceeds USize.size"; return 1
+    prepareFromMod frontend doSlotAlloc doFuse doParallel doPack64 collatzFiMod
+      collatzFi_verified6Mod (by intros; trivial) "compile collatzFiMod failed"
+      (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
+      fun rawCompNs slotNs fuseNs packNs _rawIns _saIns V packOpt hPre => do
+        let compNs := rawCompNs + slotNs + fuseNs + packNs
+        if hFit : bs1.size + bs2.size + 0 < USize.size then
+          match ← runItersWith V packOpt bs1 bs2 0 cfg.iters (hPre _ _ _) hFit
+              (fun _ _ => ()) reps with
+          | .error e => IO.eprintln s!"ERROR: {e}"; return 1
+          | .ok (st, _) =>
+            let runNs := st.initMemNs + st.runSafeNs
+            IO.println (s!"bench=collatz n={cfg.n} fuel={cfg.fuel} iters={cfg.iters} " ++
+              s!"reps={reps} rc={st.rc} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+              s!"pack64={doPack64} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+              s!"slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
+              s!"initMem_ms={fmtMs st.initMemNs} runSafe_ms={fmtMs st.runSafeNs} " ++
+              s!"run_ms={fmtMs runNs}")
+            return 0
+        else IO.eprintln "ERROR: collatz buffer exceeds USize.size"; return 1
 
 private def withPreparedModInl {α : Type}
     (frontend : FiFrontend) (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
@@ -1616,41 +1572,38 @@ private def runSelfTest (frontend : FiFrontend)
     (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
     (inlMode : String := "tuned") : IO UInt32 := do
   let mut ok := true
-  -- 1. Collatz (`Verified6.ofSpec` + optional `slotAlloc` + `fuse` + `pack64` + `runFastInterpRc`).
-  let rc1 ← match ← timedCompile frontend doParallel collatzFiMod with
-  | .error e => IO.eprintln s!"FAIL [collatz compile]: {e}"; return 1
-  | .ok (rawCompNs, ⟨_, hm⟩) =>
-    let V0 := collatzFi_verified6Mod hm
-    prepareVerified6 doSlotAlloc doFuse doParallel doPack64 V0
-      (fun e => do IO.eprintln s!"FAIL [collatz pack]: {e}"; return false)
-      fun slotNs saIns fuseNs packNs V packOpt hPreEq => do
-        let mut ok1 := ok
-        let compNs := rawCompNs + slotNs + fuseNs + packNs
-        let cases : List (String × UInt64 × UInt64 × UInt64) :=
-          [ ("collatz(6,8)", 6, 8, 1)
-          , ("collatz(27,200)", 27, 200, 1)
-          , ("collatz(27,50)", 27, 50, 0)
-          , ("collatz(837799,1000)", 837799, 1000, 1) ]
-        for (lbl, n, fuel, exp) in cases do
-          let bs1 := mkFiInput1 n fuel ByteArray.empty
-          if hFit : bs1.size + ByteArray.empty.size + 0 < USize.size then
-            let rcDirect := runFastInterpRc V bs1 ByteArray.empty 0 (hPreEq ▸ trivial) hFit
-            let rcPacked := runFastInterpPackedRc V
-              (match packOpt with | some ⟨pp, _⟩ => pp | none => V.pack64)
-              bs1 ByteArray.empty 0 (hPreEq ▸ trivial) hFit
-            let (st, _) ← runSplitWith V packOpt bs1 ByteArray.empty 0 (hPreEq ▸ trivial) hFit
-              (fun _ _ => ())
-            ok1 := ok1 && (← checkEq s!"{lbl} direct" rcDirect exp)
-            ok1 := ok1 && (← checkEq s!"{lbl} packed" rcPacked exp)
-            ok1 := ok1 && (← checkEq s!"{lbl} split" st.rc exp)
-            IO.println (s!"self-test {lbl}: rc={st.rc} (expected {exp}) " ++
-              s!"slot_alloc={doSlotAlloc} fused={doFuse} pack64={doPack64} " ++
-              s!"ins={V0.P.code.size}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
-              s!"slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
-              s!"initMem_ms={fmtMs st.initMemNs} runSafe_ms={fmtMs st.runSafeNs}")
-          else
-            IO.eprintln s!"FAIL [{lbl}]: fit"; ok1 := false
-        pure ok1
+  -- 1. Collatz (`Verified6.ofVerifiedModProp` + RB64S/legacy + `pack64` + `runFastInterpRc`).
+  let rc1 ← prepareFromMod frontend doSlotAlloc doFuse doParallel doPack64 collatzFiMod
+    collatzFi_verified6Mod (by intros; trivial) "collatz compile"
+    (fun e => do IO.eprintln s!"FAIL [{e}]"; return false)
+    fun rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre => do
+      let mut ok1 := ok
+      let compNs := rawCompNs + slotNs + fuseNs + packNs
+      let cases : List (String × UInt64 × UInt64 × UInt64) :=
+        [ ("collatz(6,8)", 6, 8, 1)
+        , ("collatz(27,200)", 27, 200, 1)
+        , ("collatz(27,50)", 27, 50, 0)
+        , ("collatz(837799,1000)", 837799, 1000, 1) ]
+      for (lbl, n, fuel, exp) in cases do
+        let bs1 := mkFiInput1 n fuel ByteArray.empty
+        if hFit : bs1.size + ByteArray.empty.size + 0 < USize.size then
+          let rcDirect := runFastInterpRc V bs1 ByteArray.empty 0 (hPre _ _ _) hFit
+          let rcPacked := runFastInterpPackedRc V
+            (match packOpt with | some ⟨pp, _⟩ => pp | none => V.pack64)
+            bs1 ByteArray.empty 0 (hPre _ _ _) hFit
+          let (st, _) ← runSplitWith V packOpt bs1 ByteArray.empty 0 (hPre _ _ _) hFit
+            (fun _ _ => ())
+          ok1 := ok1 && (← checkEq s!"{lbl} direct" rcDirect exp)
+          ok1 := ok1 && (← checkEq s!"{lbl} packed" rcPacked exp)
+          ok1 := ok1 && (← checkEq s!"{lbl} split" st.rc exp)
+          IO.println (s!"self-test {lbl}: rc={st.rc} (expected {exp}) " ++
+            s!"slot_alloc={doSlotAlloc} fused={doFuse} pack64={doPack64} " ++
+            s!"ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+            s!"slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
+            s!"initMem_ms={fmtMs st.initMemNs} runSafe_ms={fmtMs st.runSafeNs}")
+        else
+          IO.eprintln s!"FAIL [{lbl}]: fit"; ok1 := false
+      pure ok1
   ok := ok && rc1
 
   -- 2. LRAT (`lratBytes_verified6Mod` + optional `fiPrepass` + `slotAlloc` + `fuse` + `pack64`).
@@ -1914,7 +1867,7 @@ private def runProfileCmd (frontend : FiFrontend)
     return 2
 
 private def usageText : String :=
-  "usage: fastinterp_bench [--fi-frontend legacy|rb64] [--no-prepass | --prepass] " ++
+  "usage: fastinterp_bench [--fi-frontend rb64] [--no-prepass | --prepass] " ++
   "[--inl-tuned | --inl-def40 | --inl-b5 | --inl-none]\n" ++
   "       [--no-slot-alloc | --slot-alloc] [--no-fuse | --fuse] " ++
   "[--parallel | --serial] [--no-pack64 | --pack64] [--reps <R>] <subcommand>\n" ++
@@ -1931,7 +1884,7 @@ private def usageText : String :=
   "  profile   <lrat|arisca|bv|kissat> [target-args]"
 
 private structure ModeFlags where
-  frontend : FiFrontend := .legacy
+  frontend : FiFrontend := .rb64
   doPrepass : Bool := true
   doSlotAlloc : Bool := true
   doFuse : Bool := true
@@ -1943,7 +1896,6 @@ private structure ModeFlags where
 private def extractModeFlags : List String → ModeFlags → List String → ModeFlags × List String
   | [], m, acc => (m, acc.reverse)
   | "--fi-frontend" :: "rb64" :: r, m, a => extractModeFlags r { m with frontend := .rb64 } a
-  | "--fi-frontend" :: "legacy" :: r, m, a => extractModeFlags r { m with frontend := .legacy } a
   | "--rb64" :: r, m, a => extractModeFlags r { m with frontend := .rb64 } a
   | "--no-prepass" :: r, m, a => extractModeFlags r { m with doPrepass := false } a
   | "--prepass" :: r, m, a => extractModeFlags r { m with doPrepass := true } a

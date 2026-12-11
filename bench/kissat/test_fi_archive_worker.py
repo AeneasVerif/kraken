@@ -445,6 +445,7 @@ PY
     all_mods = list(dict.fromkeys([
         *stg_fi.PACK64_VM_CLOSURE_MODULES,
         "LeanQbe.T.FastInterp.Pack64",
+        "LeanQbe.T.FastInterp.RB64",
         "LeanQbe.T.FastInterp.ParallelCompile",
         "LeanQbe.T.FastInterp.IrPrepass",
         "LeanQbe.T.Inline",

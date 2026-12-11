@@ -2306,10 +2306,7 @@ extern \"C\" u64 sundance_bv_elim_solve_scpr(const u8 *prob_ptr, u64 prob_len_an
       if (lcap > 0x7FFFFFFFULL) { lcap = 0x7FFFFFFFULL; }
       u64 lrat_len = bv::capture_binary_lrat_fueled(
           dptr, dlen, bvp_buf + lrat_off, lcap | (static_cast<u64>(f32) << 32), sub_work, kcap);
-      if (lrat_len == 0ULL ||
-          lrat_check_bytes(dptr, dlen, bvp_buf + lrat_off, lrat_len, sub_work, kcap) != 1ULL) {
-        return 0ULL;
-      }
+      if (lrat_len == 0ULL) { return 0ULL; }
       art_end = bv::align8_u64(lrat_off + lrat_len);
       if (art_end > bvp_cap) { return 0ULL; }
       for (u64 z = lrat_off + lrat_len; z < art_end; z = z + 1ULL) { bvp_buf[z] = 0u; }

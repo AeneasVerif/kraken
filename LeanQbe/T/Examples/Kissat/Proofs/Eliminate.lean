@@ -22,7 +22,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_update
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_flush_units_while_connected
@@ -70,34 +71,20 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.left.left
-  have hBt : Γ.Sat Spec.Backtrack.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.left.right
-  have hCl : Γ.Sat Spec.Clause.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.right
-  have hColMod : Γ.Sat Spec.Collect.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.left.left.right
-  have hDef : Γ.Sat Spec.Definition.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.left.right
-  have hDn : Γ.Sat Spec.Dense.specs :=
-    hDeps.left.left.left.left.left.left.left.left.left.right
-  have hEx : Γ.Sat Spec.Extend.specs :=
-    hDeps.left.left.left.left.left.left.left.left.right
-  have hFl64 : Γ.Sat Spec.Float64.specs :=
-    hDeps.left.left.left.left.left.left.left.right
-  have hFwd : Γ.Sat Spec.Forward.specs :=
-    hDeps.left.left.left.left.left.left.right
-  have hGt : Γ.Sat Spec.Gates.specs :=
-    hDeps.left.left.left.left.left.right
-  have hInt : Γ.Sat Spec.Internal.specs :=
-    hDeps.left.left.left.left.right
-  have hLim : Γ.Sat Spec.Limits.specs :=
-    hDeps.left.left.left.right
-  have hTi : Γ.Sat Spec.Tiers.specs :=
-    hDeps.left.left.right
-  have hWa : Γ.Sat Spec.Watch.specs :=
-    hDeps.left.right
+  have hAr : Γ.Sat Spec.Arena.specs := by sat_proj hDeps
+  have hBt : Γ.Sat Spec.Backtrack.specs := by sat_proj hDeps
+  have hCl : Γ.Sat Spec.Clause.specs := by sat_proj hDeps
+  have hColMod : Γ.Sat Spec.Collect.specs := by sat_proj hDeps
+  have hDef : Γ.Sat Spec.Definition.specs := by sat_proj hDeps
+  have hDn : Γ.Sat Spec.Dense.specs := by sat_proj hDeps
+  have hEx : Γ.Sat Spec.Extend.specs := by sat_proj hDeps
+  have hFl64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hFwd : Γ.Sat Spec.Forward.specs := by sat_proj hDeps
+  have hGt : Γ.Sat Spec.Gates.specs := by sat_proj hDeps
+  have hInt : Γ.Sat Spec.Internal.specs := by sat_proj hDeps
+  have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
+  have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
+  have hWa : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
   have hExt := hDeps.right
   have hAlloc := Spec.Arena.has_kissat_allocate_clause hAr
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
@@ -185,5 +172,8 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_eliminate_wp Γ hDticks hNlog hMul hToU64 hScale hCands hEnter hFwdSub hResume hVars
         hCls hSetWm⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Eliminate.fns, Spec.Eliminate.specs, deps, specs_sigs, Spec.Eliminate.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

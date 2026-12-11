@@ -14,8 +14,6 @@ public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.Compile
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.AttestBridge
 import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 import LeanQbe.T.Logic.FrameCalc
@@ -1913,9 +1911,9 @@ theorem flintCaCert_spec6At (scrLen : Nat) :
 /-- Fuel-free verified `FastInterp` (`Pack64VM`) bundle for `flintCaCertModule` (`<= std3`). -/
 @[expose] public def flintCaCertVerified6 (scrLen : Nat) {P : Prog}
     (hc : FastInterp.compile flintCaCertModule = .ok P) : Verified6 :=
-  (Verified6.ofSpec flintCaCertModule_ok rfl
+  Verified6.ofSpec flintCaCertModule_ok rfl
     (by simp [flintCaCertModule, flintCaCertFns, flintCaCert_fns])
-    (flintCaCert_spec6At scrLen) hc).slotAlloc.fuse
+    (flintCaCert_spec6At scrLen) hc
 
 #assert_std3 flintCaCertModule_ok
 #assert_std3 flintCaCert_callSpec

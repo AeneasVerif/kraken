@@ -16,15 +16,18 @@ import Std.Data.HashMap
 # Packed 8-Byte Little-Endian Bytecode Encoding and Translation Validator (`Pack64`)
 
 Defines `PackedProg`: an 8-byte-per-instruction little-endian `ByteArray` bytecode representation
-using `disp41` + `K=32` superinstruction opcode numbering (`0..40` primary hot ops + `K=32`
-superops, `41..126` secondary ops including promoted 64-bit constant-pool/signed/32-bit ops, `255`
-cold `Array Instr` escape mapping to `127` under `op & 127`), flattened comparison opcodes, a
-deduplicated 64-bit constant pool (`consts : ByteArray`), and `fns`/`fnNames` metadata.
+with flat 256-way opcode numbering (`0..40` primary hot base ops & superops, `41..126` secondary
+base ops & superops including promoted 64-bit constant-pool/signed/32-bit ops, `130` unified
+`StdKernel` macro-op dispatch, `136..142` conditional `select` & CISC address-mode ops, `143..173`
+extended superops across `superTable.size = 62` total superinstructions, and `255` cold
+`Array Instr` escape), flattened comparison opcodes, a deduplicated 64-bit constant pool
+(`consts : ByteArray`), and `fns`/`fnNames` metadata.
 
 Also provides:
 * Untrusted encoder `packProg : Prog → PackedProg` (fusing CFG-safe superops via `scanSuperOps`)
 * Pure Boolean translation validator `checkPacked : Prog → PackedProg → Bool` checking metadata
-  parity, `verifySuperWords P pp.words`, and `decodePacked pp pc = some P.code[pc]`.
+  parity, `verifySuperWords P pp.words`, `verifySuperDead P pp`, `verifyMacroWords P pp`, and
+  `decodePacked pp pc = some P.code[pc]`.
 -/
 
 set_option autoImplicit false
@@ -56,9 +59,15 @@ public abbrev ld1dOpcode : UInt8 := 141
 /-- Packed opcode for displaced 1-byte store `Instr.st1d v b disp` (`142`). -/
 public abbrev st1dOpcode : UInt8 := 142
 
+/-- Opcode for indirect `callTable` dispatch (`131`). -/
+public abbrev callTableOpcode : UInt8 := 131
+
+/-- Opcode for guest stack-slab address computation `stackAddr` (`132`). -/
+public abbrev stackAddrOpcode : UInt8 := 132
+
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
-cold `Instr` fallback table, and validated `StdKernelEntry` side-table
-(`0` proof dependencies, `M1`-clean). -/
+cold `Instr` fallback table, validated `StdKernelEntry` side-table, resolved `callTables`, and
+per-function guest stack-slab metadata (`0` proof dependencies, `M1`-clean). -/
 public structure PackedProg where
   words : ByteArray
   consts : ByteArray
@@ -66,7 +75,14 @@ public structure PackedProg where
   fns : Array FnInfo
   fnNames : Array String
   stdKernels : Array StdKernelEntry := #[]
+  callTables : Array (Array UInt32) := #[]
+  fnStackBytes : Array UInt32 := #[]
+  spInit : UInt64 := 0
   deriving Inhabited
+
+/-- Return a copy of `pp` with updated initial guest stack pointer `spInit`. -/
+@[expose, inline] public def PackedProg.withSp (pp : PackedProg) (spInit : UInt64) : PackedProg :=
+  { pp with spInit := spInit }
 
 /-- Zero-cost compatibility accessor for file-disjoint `RB64/**` modules; `PackedProg` no longer
 stores a `dirtyOk` struct field because `checkMeta` enforces `ProgLiveGate` unconditionally. -/
@@ -318,7 +334,6 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
     let b4 := pb4 words off hoff hsz
     (decC consts b3).map fun c => .cmpI 2 s1 s2 c b4
   | 100 => some (.cmp 0 s1 s2 s3 (pb4 words off hoff hsz))
-  | 101 => some (.cmpI 6 s1 s2 imm32.toUInt64 0)
   | 102 => some (.st1x s1 s2 s3 imm32.toUInt64)
   | 103 => decTgt imm32 (.incjlt s1 s2)
   | 104 => some (.cmp 5 s1 s2 s3 (pb4 words off hoff hsz))
@@ -328,8 +343,6 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
     let s4 := ps4 words off hoff hsz
     let s5 := ps5 words off hoff hsz
     some (.subb s1 s2 s3 s4 s5 0xffffffffffffffff)
-  | 108 => some (.cmpI 3 s1 s2 imm32.toUInt64 b3)
-  | 109 => some (.cmpI 4 s1 s2 imm32.toUInt64 b3)
   | 110 => some (.cmp 2 s1 s2 s3 (pb4 words off hoff hsz))
   | 111 => some (.cmp 1 s1 s2 s3 (pb4 words off hoff hsz))
   | 112 => decTgt imm32 (.jvgt s1 s2)
@@ -342,16 +355,17 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
   | 119 => some (.negM s1 s2 0xffffffffffffffff)
   | 120 => some (.shlM s1 s2 s3 32 0xffffffff)
   | 121 => some (.lshr s1 s2 s3 32)
-  | 122 => some (.notM s1 s2 0xffffffff)
   | 123 => some (.cmpI 6 s1 s2 imm32.toUInt64 b3)
-  | 124 => some (.cmpI 7 s1 s2 imm32.toUInt64 b3)
-  | 125 => some (.cmpI 8 s1 s2 imm32.toUInt64 b3)
   | 126 => some (.cmpI 9 s1 s2 imm32.toUInt64 b3)
   | 130 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
     else
       none
+  | 131 =>
+    some (.callTable (imm32 &&& 0xffff) s1 s2 s3
+      ((imm32 >>> 16) &&& 0xff).toUInt16 (imm32 >>> 24).toUInt16)
+  | 132 => some (.stackAddr s1 imm32)
   | 136 =>
     let s4 := ps4 words off hoff hsz
     some (.select s1 s2 s3 s4)
@@ -370,24 +384,37 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
 
 /-- Total decoded instruction at bytecode PC `pc : Nat` (handling both base opcodes via
 `decodeWord` and superop leading bytes via `decodeBaseWord`). -/
-@[expose] public def decodePacked (pp : PackedProg) (pc : Nat) : Option Instr :=
+public def decodePacked (pp : PackedProg) (pc : Nat) : Option Instr :=
   if h : pc * 8 + 8 ≤ pp.words.size ∧ pp.words.size < packWordsLimit then
     let off := USize.ofNat (pc * 8)
     let hoff := pack_ofNat_mul8_le h.1 h.2
     match superDescOfOp? (pb0 pp.words hoff) with
-    | some desc => some (decodeBaseWord desc.shape.firstKind pp.words off hoff h.2)
+    | some desc =>
+      if desc.shape.firstKind == .jtstC8 then
+        decCTgt pp.consts (pb2 pp.words off hoff h.2) (pimm pp.words off hoff h.2)
+          (.jtst (ps1 pp.words off hoff h.2))
+      else
+        some (decodeBaseWord desc.shape.firstKind pp.words off hoff h.2)
     | none => decodeWord pp.words pp.consts pp.cold off hoff h.2
   else
     none
 
-@[expose] public def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
+private def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
   match n with
   | 0 => false
   | k + 1 => anyBelow k p || p k
 
+/-- Stack-slab metadata parity and layout/cover check for `PackedProg` against `Prog`. -/
+public def checkStackMeta (P : Prog) (pp : PackedProg) : Bool :=
+  (pp.fnStackBytes == P.fnStackBytes) &&
+  (pp.spInit == P.spInit) &&
+  (P.fnStackBytes.isEmpty ||
+    (P.wf && progClosed P && P.stackActive && checkFnCover P.fns P.code.size))
+
 /-- Metadata validation for `PackedProg` against `Prog`, including the unconditional uninit-entry
-liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`). -/
-@[expose] public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
+liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`) and stack-slab metadata parity
+(`checkStackMeta`). -/
+public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   decide (P.code.size < packCodeLimit) &&
   decide (pp.words.size == P.code.size * 8) &&
   decide (pp.consts.size % 8 == 0) &&
@@ -396,11 +423,13 @@ liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`). -/
   (pp.fns == P.fns) &&
   (pp.fnNames == P.fnNames) &&
   (P.wf && progClosed P && checkProgLiveEntry P) &&
-  decide (pp.stdKernels.size < 65536)
+  decide (pp.stdKernels.size < 65536) &&
+  (pp.callTables == P.callTables) &&
+  checkStackMeta P pp
 
 /-- Validate every `stdKernelOpcode` (`130`) word at `pc ∈ [i .. code.size)` in `pp.words`,
 ensuring side-table indices, function ownership, liveness, and kernel invariants all hold. -/
-@[expose] public def verifyMacroWordsLoop (P : Prog) (pp : PackedProg)
+private def verifyMacroWordsLoop (P : Prog) (pp : PackedProg)
     (hw : pp.words.size = P.code.size * 8) (hlt : pp.words.size < packWordsLimit)
     (i : Nat) : Bool :=
   if hi : i < P.code.size then
@@ -414,6 +443,8 @@ ensuring side-table indices, function ownership, liveness, and kernel invariants
         match pp.stdKernels[kIdx]? with
         | some ent =>
           (subop == ent.desc.subop) &&
+          ((P.fnStackBytes.getD ent.fnIdx.toNat 0) == 0) &&
+          (match ent.desc with | .float64 _ => P.fnStackBytes.isEmpty | _ => true) &&
           match P.fns[ent.fnIdx.toNat]? with
           | some fn => checkStdKernelWord P ent.fnIdx.toNat fn i ent.desc
           | none => false
@@ -426,7 +457,7 @@ ensuring side-table indices, function ownership, liveness, and kernel invariants
 termination_by P.code.size - i
 
 /-- Byte-level validator for all `stdKernelOpcode` (`130`) words in `pp`. -/
-@[expose] public def verifyMacroWords (P : Prog) (pp : PackedProg) : Bool :=
+public def verifyMacroWords (P : Prog) (pp : PackedProg) : Bool :=
   if hw : pp.words.size = P.code.size * 8 then
     if hlt : pp.words.size < packWordsLimit then
       verifyMacroWordsLoop P pp hw hlt 0
@@ -441,16 +472,20 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
   if desc.skipDead == 0 then true
   else
     let L := desc.shape.len
-    have hLge : 2 ≤ L := by cases hsh : desc.shape <;> simp [L, hsh, SuperShape.len]
+    have hLge : 2 ≤ L := by
+      cases hsh : desc.shape <;> dsimp only [L] <;> rw [hsh] <;>
+        dsimp only [SuperShape.len] <;> decide
     if hL : pc + L ≤ codeSize then
       let d1 := words[pc * 8 + 1]'(by omega)
       if desc.skipDead == 1 then
         let overwritten :=
-          if desc.op == 2 then
+          if desc.op == 2 || desc.op == 7 then
             if h2 : pc + 2 < codeSize then
               d1 == words[(pc + 1) * 8 + 1]'(by omega) ||
               d1 == words[(pc + 2) * 8 + 1]'(by omega)
             else false
+          else if 149 ≤ desc.op && desc.op ≤ 155 then
+            d1 == words[(pc + 1) * 8 + 1]'(by omega)
           else false
         if overwritten then true
         else if entry ≤ pc then
@@ -492,7 +527,7 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
     else false
 
 /-- Check whether function `fn` contains any `skipDead ≠ 0` superinstruction in `words`. -/
-@[expose] public def fnHasSkipDeadSuper (words : ByteArray) (codeSize : Nat)
+private def fnHasSkipDeadSuper (words : ByteArray) (codeSize : Nat)
     (hw : words.size = codeSize * 8) (fn : FnInfo) : Bool :=
   anyBelow fn.codeLen.toNat fun k =>
     let pc := fn.entry.toNat + k
@@ -505,7 +540,7 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
 /-- Byte-level validator for dead-intermediate-slot superinstructions (`skipDead ≠ 0`):
 every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is validated against
 `computeLiveHintsBits P.fns fn (extractSlice P.code fn)`. -/
-@[expose] public def verifySuperDead (P : Prog) (pp : PackedProg) : Bool :=
+public def verifySuperDead (P : Prog) (pp : PackedProg) : Bool :=
   if hw : pp.words.size = P.code.size * 8 then
     if hlt : pp.words.size < packWordsLimit then
       allBelow P.fns.size fun fnIdx =>
@@ -527,7 +562,7 @@ every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is validated
     else false
   else false
 
-@[expose] public def checkLoop (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true)
+private def checkLoop (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true)
     (i : Nat) : Bool :=
   if hi : i < P.code.size then
     let ok :=
@@ -542,7 +577,7 @@ termination_by P.code.size - i
 /-- Pure Boolean translation validator verifying metadata match, `verifySuperWords P pp.words`,
 `verifySuperDead P pp`, `verifyMacroWords` (`128`/`129`/`130`), and exact `decodePacked` recovery
 of every `P.code[pc]`. -/
-@[expose] public def checkPacked (P : Prog) (pp : PackedProg) : Bool :=
+public def checkPacked (P : Prog) (pp : PackedProg) : Bool :=
   if hm : checkMeta P pp = true then
     verifySuperWords P pp.words && verifySuperDead P pp &&
       verifyMacroWords P pp && checkLoop P pp hm 0
@@ -554,9 +589,12 @@ of every `P.code[pc]`. -/
 private theorem pack_allBelow_iff (n : Nat) (p : Nat → Bool) :
     allBelow n p = true ↔ ∀ i, i < n → p i = true := by
   induction n with
-  | zero => simp [allBelow]
+  | zero =>
+    dsimp only [allBelow]
+    exact ⟨fun _ _ hi => absurd hi (Nat.not_lt_zero _), fun _ => rfl⟩
   | succ k ih =>
-    simp only [allBelow, Bool.and_eq_true, ih]
+    dsimp only [allBelow]
+    simp only [Bool.and_eq_true, ih]
     constructor
     · rintro ⟨h1, h2⟩ i hi
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
@@ -568,9 +606,12 @@ private theorem pack_allBelow_iff (n : Nat) (p : Nat → Bool) :
 private theorem pack_anyBelow_iff (n : Nat) (p : Nat → Bool) :
     anyBelow n p = true ↔ ∃ i, i < n ∧ p i = true := by
   induction n with
-  | zero => simp [anyBelow]
+  | zero =>
+    dsimp only [anyBelow]
+    exact ⟨fun h => Bool.noConfusion h, fun ⟨_, hi, _⟩ => absurd hi (Nat.not_lt_zero _)⟩
   | succ k ih =>
-    simp only [anyBelow, Bool.or_eq_true, ih]
+    dsimp only [anyBelow]
+    simp only [Bool.or_eq_true, ih]
     constructor
     · rintro (⟨i, hi, hp⟩ | hp)
       · exact ⟨i, Nat.lt_succ_of_lt hi, hp⟩
@@ -584,13 +625,13 @@ public theorem checkMeta_code_lt {P : Prog} {pp : PackedProg} (h : checkMeta P p
     P.code.size < packCodeLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1.1.1
 
 public theorem checkMeta_words_size {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size = P.code.size * 8 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_words_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.words.size < packWordsLimit := by
@@ -604,43 +645,74 @@ public theorem checkMeta_consts_mod {P : Prog} {pp : PackedProg} (h : checkMeta 
     pp.consts.size % 8 = 0 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_consts_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.consts.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.2
 
 public theorem checkMeta_cold_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.cold.size < packWordsLimit := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.1.1.1.2
+  exact h.1.1.1.1.1.1.2
 
 public theorem checkMeta_fns_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fns = P.fns := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1.2
+  exact h.1.1.1.1.1.2
 
 public theorem checkMeta_fnNames_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.fnNames = P.fnNames := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.2
+  exact h.1.1.1.1.2
 
 public theorem checkMeta_progLiveGate {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.2.1.1, h.1.2.1.2, h.1.2.2⟩
+  exact ⟨h.1.1.1.2.1.1, h.1.1.1.2.1.2, h.1.1.1.2.2⟩
 
 public theorem checkMeta_stdKernels_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.stdKernels.size < 65536 := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.2
+  exact h.1.1.2
+
+public theorem checkMeta_callTables_eq {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
+    pp.callTables = P.callTables := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.2
+
+public theorem checkMeta_fnStackBytes_eq {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    pp.fnStackBytes = P.fnStackBytes := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1.1
+
+public theorem checkMeta_spInit_eq {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    pp.spInit = P.spInit := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1.2
+
+public theorem checkMeta_stackMeta_sound {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    P.fnStackBytes = #[] ∨
+    (P.wf = true ∧ progClosed P = true ∧ P.stackActive = true ∧
+      checkFnCover P.fns P.code.size = true) := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+  rcases h.2.2 with hemp | hok
+  · exact Or.inl (Array.isEmpty_iff.mp hemp)
+  · exact Or.inr ⟨hok.1.1.1, hok.1.1.2, hok.1.2, hok.2⟩
 
 private theorem checkLoop_sound (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true) :
     ∀ i : Nat, checkLoop P pp hm i = true →
@@ -748,10 +820,20 @@ private theorem decodeSlot_congr_off (words consts : ByteArray) (cold : Array In
     (h1 : off1.toNat + 8 ≤ words.size) (h2 : off2.toNat + 8 ≤ words.size)
     (hsz : words.size < packWordsLimit) :
     (match superDescOfOp? (pb0 words h1) with
-     | some desc => some (decodeBaseWord desc.shape.firstKind words off1 h1 hsz)
+     | some desc =>
+       if desc.shape.firstKind == BaseKind.jtstC8 then
+         decCTgt consts (pb2 words off1 h1 hsz) (pimm words off1 h1 hsz)
+           (.jtst (ps1 words off1 h1 hsz))
+       else
+         some (decodeBaseWord desc.shape.firstKind words off1 h1 hsz)
      | none => decodeWord words consts cold off1 h1 hsz) =
     (match superDescOfOp? (pb0 words h2) with
-     | some desc => some (decodeBaseWord desc.shape.firstKind words off2 h2 hsz)
+     | some desc =>
+       if desc.shape.firstKind == BaseKind.jtstC8 then
+         decCTgt consts (pb2 words off2 h2 hsz) (pimm words off2 h2 hsz)
+           (.jtst (ps1 words off2 h2 hsz))
+       else
+         some (decodeBaseWord desc.shape.firstKind words off2 h2 hsz)
      | none => decodeWord words consts cold off2 h2 hsz) := by
   subst heq; rfl
 
@@ -772,10 +854,25 @@ private theorem checkPacked_at_pc {P : Prog} {pp : PackedProg}
       have hm := (checkPacked_sound h).1
       rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) with
      | some desc =>
-       some (decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
-         (by have hm := (checkPacked_sound h).1
-             rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
-         (checkMeta_words_lt (checkPacked_sound h).1))
+       if desc.shape.firstKind == .jtstC8 then
+         decCTgt pp.consts
+           (pb2 pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1))
+           (pimm pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1))
+           (.jtst (ps1 pp.words (pc * 8)
+             (by have hm := (checkPacked_sound h).1
+                 rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+             (checkMeta_words_lt (checkPacked_sound h).1)))
+       else
+         some (decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
+           (by have hm := (checkPacked_sound h).1
+               rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+           (checkMeta_words_lt (checkPacked_sound h).1))
      | none =>
        decodeWord pp.words pp.consts pp.cold (pc * 8)
          (by have hm := (checkPacked_sound h).1
@@ -822,14 +919,16 @@ public theorem decodeWord_of_checkPacked_base {P : Prog} {pp : PackedProg}
   rw [hns] at hat
   exact hat
 
-/-- Superop leading-word `USize` decode theorem: when `superDescOfOp? op = some desc`,
-`decodeBaseWord desc.shape.firstKind` at `pc * 8` equals `P.code.uget pc hpc`. -/
+/-- Superop leading-word `USize` decode theorem: when `superDescOfOp? op = some desc` and
+`desc.shape.firstKind.usesConsts = false`, `decodeBaseWord desc.shape.firstKind` at `pc * 8`
+equals `P.code.uget pc hpc`. -/
 public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
     (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
     {desc : SuperDesc}
     (hs : superDescOfOp? (@pb0 pp.words (pc * 8) (by
       have hm := (checkPacked_sound h).1
-      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc) :
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc)
+    (hnc : desc.shape.firstKind.usesConsts = false := by decide) :
     decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
       (by
         have hm := (checkPacked_sound h).1
@@ -838,7 +937,39 @@ public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
       (checkMeta_words_lt (checkPacked_sound h).1) = P.code.uget pc hpc := by
   have hat := checkPacked_at_pc h hpc
   rw [hs] at hat
+  dsimp only at hat
+  have hne : (desc.shape.firstKind == BaseKind.jtstC8) = false := by
+    cases hk : desc.shape.firstKind <;> rw [hk] at hnc <;>
+      first | exact Bool.noConfusion hnc | rfl
+  simp only [hne, Bool.false_eq_true, ↓reduceIte] at hat
   exact Option.some.inj hat
+
+/-- Superop leading-word `USize` decode theorem for `.jtstC8` (`op 173`, reading `pp.consts`). -/
+public theorem decodeJtstC8_of_checkPacked {P : Prog} {pp : PackedProg}
+    (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
+    {desc : SuperDesc}
+    (hs : superDescOfOp? (@pb0 pp.words (pc * 8) (by
+      have hm := (checkPacked_sound h).1
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc)
+    (hk : desc.shape.firstKind = .jtstC8) :
+    decCTgt pp.consts
+      (pb2 pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))
+      (pimm pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))
+      (.jtst (ps1 pp.words (pc * 8)
+        (by have hm := (checkPacked_sound h).1
+            rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+        (checkMeta_words_lt (checkPacked_sound h).1))) = some (P.code.uget pc hpc) := by
+  have hat := checkPacked_at_pc h hpc
+  rw [hs] at hat
+  dsimp only at hat
+  simp only [hk, beq_self_eq_true, ↓reduceIte] at hat
+  exact hat
 
 /-- Projection helper for constant-pool opcodes in `decodeWord`. -/
 public theorem decC_eq_some {consts : ByteArray} {idx : UInt8} {c : UInt64}
@@ -894,17 +1025,47 @@ public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array 
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `130`, `136..142`, or `255`. -/
+private theorem pack_u8_range_halve {P : Nat → Prop} {a d : Nat}
+    (h1 : ∀ n, a ≤ n → n < a + d → P n)
+    (h2 : ∀ n, a + d ≤ n → n < a + (d + d) → P n) :
+    ∀ n, a ≤ n → n < a + (d + d) → P n := fun n ha hb =>
+  if h : n < a + d then h1 n ha h else h2 n (Nat.le_of_not_lt h) hb
+
+private theorem pack_u8_range_one {P : Nat → Prop} {a : Nat} (ha : P a) :
+    ∀ n, a ≤ n → n < a + 1 → P n := fun n h1 h2 => by
+  have : n = a := by omega
+  subst this; exact ha
+
+private theorem pack_forall_u8 {P : UInt8 → Prop}
+    (h : ∀ n, 0 ≤ n → n < 256 → P (UInt8.ofNat n)) (op : UInt8) : P op := by
+  have hop : UInt8.ofNat op.toNat = op := UInt8.ofNat_toNat
+  rw [← hop]
+  exact h op.toNat (Nat.zero_le _) op.toFin.isLt
+
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop or retired op), `130`, `131`,
+`132`, `136..142`, or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
-    ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
-    pb0 words hoff = 130 ∨
+    ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none ∧
+      pb0 words hoff ∉ ([49, 101, 108, 109, 122, 124, 125] : List UInt8)) ∨
+    pb0 words hoff = 130 ∨ pb0 words hoff = 131 ∨ pb0 words hoff = 132 ∨
     (136 ≤ (pb0 words hoff).toNat ∧ (pb0 words hoff).toNat ≤ 142) ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
-  split at hdec <;>
-    first | (cases hdec; done) | (rename_i _ heq; rw [heq]; decide)
+  generalize pb0 words hoff = op at hdec ⊢
+  revert hdec op
+  refine pack_forall_u8 ?_
+  refine pack_u8_range_halve (d := 128) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 64) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 32) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 16) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 8) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 4) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 2) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 1) ?_ ?_ <;>
+  refine pack_u8_range_one ?_ <;>
+  first | (intro _; decide) | (intro h; exact nomatch (show none = some ins from h))
 
 /-- Pre-scaled branch target arithmetic:
 `imm32 &&& 7 = 0 → (imm32 >>> 3).toUSize * 8 = imm32.toUSize`. -/
@@ -1045,7 +1206,9 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
             subop = ent.desc.subop ∧
             ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
               checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc
-                ent.desc = true)
+                ent.desc = true ∧
+              (P.fnStackBytes.getD ent.fnIdx.toNat 0 = 0 ∧
+                ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[]))
   | i, hloop, pc, hipc, hpc => by
     unfold verifyMacroWordsLoop at hloop
     have hi : i < P.code.size := Nat.lt_of_le_of_lt hipc hpc
@@ -1061,7 +1224,11 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
       | some ent =>
         rw [hk] at hok
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨hsub, hfnM⟩ := hok
+        obtain ⟨⟨⟨hsub, hnoSp⟩, hflSp⟩, hfnM⟩ := hok
+        have hflEq : ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[] := by
+          intro op hdesc
+          rw [hdesc] at hflSp
+          exact Array.isEmpty_iff.mp hflSp
         cases hfn : P.fns[ent.fnIdx.toNat]? with
         | none => rw [hfn] at hfnM; cases hfnM
         | some fn =>
@@ -1072,7 +1239,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
           have hfEq := (Array.getElem?_eq_some_iff.mp hfn).2
           refine ⟨hkLt, ?_⟩
           rw [hkEq]
-          exact ⟨hsub, hfLt, hfEq.symm ▸ hfnM⟩
+          exact ⟨hsub, hfLt, hfEq.symm ▸ hfnM, hnoSp, hflEq⟩
     · exact verifyMacroWordsLoop_spec P pp hw hlt (i + 1) hloop.2 pc (by omega) hpc
 termination_by i => P.code.size - i
 
@@ -1113,7 +1280,9 @@ public theorem checkPacked_stdKernel_sound {P : Prog} {pp : PackedProg}
       subop = ent.desc.subop ∧
       ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
         checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc.toNat
-          ent.desc = true := by
+          ent.desc = true ∧
+        (P.fnStackBytes.getD ent.fnIdx.toNat 0 = 0 ∧
+          ∀ op, ent.desc = .float64 op → P.fnStackBytes = #[]) := by
   have hm := (checkPacked_sound hchk).1
   have hw := checkMeta_words_size hm
   have hlt := checkMeta_words_lt hm
@@ -1332,13 +1501,8 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
         else if o == 2 then pushWord st 78 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 1 then pushWord st 94 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 0 then pushWord st 90 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 3 then pushWord st 108 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 4 then pushWord st 109 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 9 && sh == 56 then pushWord st 88 d.toUInt8 a.toUInt8 0 imm.toUInt32
-        else if o == 6 && sh == 0 then pushWord st 101 d.toUInt8 a.toUInt8 0 imm.toUInt32
         else if o == 6 then pushWord st 123 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 7 then pushWord st 124 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 8 then pushWord st 125 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 9 then pushWord st 126 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else pushCold st ins
       else if o == 5 then
@@ -1393,6 +1557,11 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     if sOk rb then pushWord st 68 rb.toUInt8 0 0 0 else pushCold st ins
   | .call fnIdx ab rb =>
     if sOk ab && sOk rb then pushWord st 70 ab.toUInt8 rb.toUInt8 0 fnIdx else pushCold st ins
+  | .callTable tblIdx idxSlot ab rb arity retCount =>
+    if sOk idxSlot && sOk ab && sOk rb && tblIdx < 65536 && arity < 256 && retCount < 256 then
+      let imm := tblIdx ||| (arity.toUInt32 <<< 16) ||| (retCount.toUInt32 <<< 24)
+      pushWord st callTableOpcode idxSlot.toUInt8 ab.toUInt8 rb.toUInt8 imm
+    else pushCold st ins
   | .jne a b tgt =>
     if sOk a && sOk b then pushBr st ins 46 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
   | .jvge b i tgt =>
@@ -1445,10 +1614,7 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
       pushWord st 95 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
   | .notM d a m =>
-    if sOk d && sOk a then
-      if m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
-      else if m == 0xffffffff then pushWord st 122 d.toUInt8 a.toUInt8 0 0
-      else pushCold st ins
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
     else pushCold st ins
   | .negM d a m =>
     if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 119 d.toUInt8 a.toUInt8 0 0
@@ -1510,6 +1676,8 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     if sOk v && sOk b && disp ≤ 0xffffffff then
       pushWord st 142 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
+  | .stackAddr d off =>
+    if sOk d then pushWord st stackAddrOpcode d.toUInt8 0 0 off else pushCold st ins
   | _ => pushCold st ins
 
 @[inline] private def writeWordAt (w : ByteArray) (pc : Nat)
@@ -1547,7 +1715,11 @@ public def packProg (P : Prog) : PackedProg := Id.run do
   let mut cold := st.cold
   let skipPcs := Array.replicate P.code.size false
   let stdPairs :=
-    if wfClosed && w.size == P.code.size * 8 then recognizeProgStdKernels P skipPcs else #[]
+    if wfClosed && w.size == P.code.size * 8 then
+      (recognizeProgStdKernels P skipPcs).filter fun (_, ent) =>
+        (P.fnStackBytes.getD ent.fnIdx.toNat 0) == 0 &&
+        (match ent.desc with | .float64 _ => P.fnStackBytes.isEmpty | _ => true)
+    else #[]
   for (pc, _) in stdPairs do
     plan := clearPlanAround plan pc
   -- Patch superops (skipping any macro-op PCs, overlaps, or `skipDead` sites failing liveness).
@@ -1584,10 +1756,11 @@ public def packProg (P : Prog) : PackedProg := Id.run do
             | some desc =>
               let tailOk : Bool :=
                 match desc.shape with
-                | .pair _ k2 =>
-                  pc + 1 < P.code.size && w[(pc + 1) * 8]! == k2.opcode
-                | .triple _ k2 k3 =>
-                  pc + 2 < P.code.size &&
+                | .pair k1 k2 =>
+                  pc + 1 < P.code.size &&
+                    w[pc * 8]! == k1.opcode && w[(pc + 1) * 8]! == k2.opcode
+                | .triple k1 k2 k3 =>
+                  pc + 2 < P.code.size && w[pc * 8]! == k1.opcode &&
                     w[(pc + 1) * 8]! == k2.opcode && w[(pc + 2) * 8]! == k3.opcode
               if !tailOk then pure ()
               else if desc.skipDead == 0 then
@@ -1606,8 +1779,8 @@ public def packProg (P : Prog) : PackedProg := Id.run do
                       | none => false
                     if okDead then
                       w := w.set! (pc * 8) desc.op
-                    else if desc.op == 2 then
-                      -- Fallback `shlI64+addM64+ld8` with live `d1` to pair `op=5` (`shl+addM`).
+                    else if desc.op == 2 || desc.op == 7 then
+                      -- Fallback `shlI64+addM64+{ld8,ld4}` with live `d1` to `op=5` (`shl+addM`).
                       w := w.set! (pc * 8) 5
             | none => pure ()
   -- Patch unified `StdKernel` (`130`) macro-op words (preserving original instruction in `cold`).
@@ -1629,6 +1802,9 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     fns := P.fns
     fnNames := P.fnNames
     stdKernels := stdKernels
+    callTables := P.callTables
+    fnStackBytes := P.fnStackBytes
+    spInit := P.spInit
   }
 
 end LeanQbe.T.FastInterp

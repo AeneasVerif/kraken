@@ -7,11 +7,11 @@ module
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.CallBank
 import LeanQbe.T.FastInterp.CallBankLemmas
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.CallBank
 meta import LeanQbe.T.FastInterp.CallBankLemmas
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 
 /-!
 # FastInterp Pack64 CFG-Safety, Dirty-Frame & Promoted Opcodes (`Pack64.CfgAndOps`)
@@ -71,7 +71,7 @@ open LeanQbe.T.FastInterp
   let ppC := packProg pClean
   !checkPacked pUninit ppU && checkPacked pClean ppC
 
-/-! ## 3. Promoted Opcodes (`114..126`) Zero-Cold Encoding & Decode Round-Trip -/
+/-! ## 3. Promoted Opcodes (`114..121, 123, 126`) & Retired Ops (`122, 124, 125`) Round-Trip -/
 
 #guard
   let m64 : UInt64 := 0xffffffffffffffff
@@ -86,18 +86,28 @@ open LeanQbe.T.FastInterp
       .negM 2 2 m64,
       .shlM 3 0 1 32 m32,
       .lshr 3 3 1 32,
-      .notM 3 3 m32,
       .cmpI 6 4 0 5 32,
-      .cmpI 7 4 0 5 32,
-      .cmpI 8 4 0 0 0,
+      .cmpI 6 4 0 5 0,
       .cmpI 9 4 0 0 0,
       .ret 0]
-    fns := #[⟨0, 14, 1, 1, 5⟩]
+    fns := #[⟨0, 12, 1, 1, 5⟩]
     fnNames := #["promo114_126"] }
   let pp := packProg pPromo
   let pBad127 := { pp with words := pp.words.set! 0 127 }
-  let opsOk := (List.range 13).all fun i => pp.words[i * 8]! == UInt8.ofNat (114 + i)
-  checkPacked pPromo pp && pp.cold.isEmpty && opsOk && !checkPacked pPromo pBad127
+  let pBad122 := { pp with words := pp.words.set! 0 122 }
+  let expectedOps : List UInt8 := [114, 115, 116, 117, 118, 119, 120, 121, 123, 123, 126]
+  let opsOk := (List.range expectedOps.length).all fun i => pp.words[i * 8]! == expectedOps[i]!
+  -- Retired dead ops (`122`, `124`, `125`) cleanly fall back to cold `255` and pass `checkPacked`.
+  let pRetired : Prog := {
+    code := #[.notM 3 0 m32, .cmpI 7 4 0 5 32, .cmpI 8 4 0 0 0, .ret 0]
+    fns := #[⟨0, 4, 1, 1, 5⟩]
+    fnNames := #["retired122_124_125"] }
+  let ppRet := packProg pRetired
+  checkPacked pPromo pp && pp.cold.isEmpty && opsOk &&
+    !checkPacked pPromo pBad127 && !checkPacked pPromo pBad122 &&
+    checkPacked pRetired ppRet && ppRet.cold.size == 3 &&
+    ppRet.words[0]! == coldOpcode && ppRet.words[8]! == coldOpcode &&
+    ppRet.words[16]! == coldOpcode
 
 /-! ## 4. Packed `select` (`selectOpcode = 136`, FI-ROAD-1) Zero-Cold Encoding & Decode -/
 
@@ -328,31 +338,33 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
     ppCold.words[8]! == coldOpcode && ppCold.words[16]! == coldOpcode && ppCold.cold.size == 3
 
 #guard
-  -- Multi-use shared `shlI 3` + 2 `addM` + `ld8` + `st8` collapses via `fuseAmode` into
-  -- `ld8x` + `st8x`, deleting BOTH dead `addM`s AND the shared dead `shlI 3` (6 -> 3 ops).
+  -- Multi-use shared `slli 3` + 2 `add` + `ld` + `sd` collapses via `RB64.optProg` into
+  -- `ld8x` + `st8x`, deleting BOTH dead `add`s AND the shared dead `slli 3` (6 -> 3 ops).
   let m64 : UInt64 := 0xffffffffffffffff
-  let pShared : Prog := {
+  let rShared : RB64.Prog := {
     code := #[
-      .shlI 3 2 3 m64,
-      .addM 4 0 3 m64,
-      .ld8 5 4 m64,
-      .addM 6 1 3 m64,
-      .st8 5 6,
-      .ret 5]
-    fns := #[⟨0, 6, 3, 1, 7⟩]
+      .slli 3 2 3,
+      .add 4 0 3,
+      .ld 5 4 0,
+      .add 6 1 3,
+      .sd 5 6 0,
+      .bret 5]
+    fns := #[RB64.FnInfo.ofSimple 0 6 3 1 7]
     fnNames := #["copy_elem"] }
-  let pf := fuseAmode pShared
+  let pShared := rShared.toFI
+  let pf := (RB64.optProg rShared true RB64.fiKernelProt).toFI
   let ppf := packProg pf
-  -- Profitability guard: when the address slot `4` is live (`ret 4`), do NOT fold `ld8`!
-  let pLiveAddr : Prog := {
+  -- Profitability guard: when the address slot `4` is live (`bret 4`), do NOT fold `ld`!
+  let rLiveAddr : RB64.Prog := {
     code := #[
-      .shlI 3 2 3 m64,
-      .addM 4 0 3 m64,
-      .ld8 5 4 m64,
-      .ret 4]
-    fns := #[⟨0, 4, 3, 1, 6⟩]
+      .slli 3 2 3,
+      .add 4 0 3,
+      .ld 5 4 0,
+      .bret 4]
+    fns := #[RB64.FnInfo.ofSimple 0 4 3 1 6]
     fnNames := #["keep_live_addr"] }
-  let pfLive := fuseAmode pLiveAddr
+  let pLiveAddr := rLiveAddr.toFI
+  let pfLive := (RB64.optProg rLiveAddr true RB64.fiKernelProt).toFI
   -- Semantic parity on concrete 64-byte memory: copy `mem[0 + 2*8]` -> `mem[32 + 2*8]`.
   let baseMem := (List.range 64).foldl
     (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅
@@ -441,5 +453,45 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
     !verifySuperDead pLiveBr ppForge23 && !checkPacked pLiveBr ppForge23 &&
     checkPacked pBadChain ppBad && ppBad.words[0]! != 7 &&
     !verifySuperWords pBadChain ppForge7.words && !checkPacked pBadChain ppForge7
+
+-- (e) PR-R67-6: `op 7` & `op 149..155` `skipDead = 1` + `EBB-SUPER-1` (`op 166..173`) checks.
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  -- Live `d1=3` on `shlI64+addM64+ld4`: must fall back from `op=7` to `op=5`, forging `7` fails!
+  let pLive7 : Prog := {
+    code := #[.shlI 3 1 2 m64, .addM 4 0 3 m64, .ld4 5 4 m32, .ret 3]
+    fns := #[⟨0, 4, 2, 1, 6⟩]
+    fnNames := #["live_d1_op7"] }
+  let ppLive7 := packProg pLive7
+  let ppForge7 := { ppLive7 with words := ppLive7.words.set! 0 7 }
+  -- `cmpUlt+select` (`op=150`): dead `d1=3` fuses to `150`; live `d1=3` stays base `110` and
+  -- forging `150` fails `verifySuperDead`!
+  let pDeadSel : Prog := {
+    code := #[.cmp 2 3 0 1 32, .select 2 3 0 1, .ret 2]
+    fns := #[⟨0, 3, 2, 1, 4⟩]
+    fnNames := #["dead_sel150"] }
+  let ppDeadSel := packProg pDeadSel
+  let pLiveSel : Prog := {
+    code := #[.cmp 2 3 0 1 32, .select 2 3 0 1, .ret 3]
+    fns := #[⟨0, 3, 2, 1, 4⟩]
+    fnNames := #["live_sel150"] }
+  let ppLiveSel := packProg pLiveSel
+  let ppForge150 := { ppLiveSel with words := ppLiveSel.words.set! 0 150 }
+  -- EBB `jeqI8 + movI32` (`op=167`): fuses when `pc+1` is non-target; forging unaligned target
+  -- byte (`imm32 &&& 7 ≠ 0`) fails `verifySuperWords`!
+  let pEbb : Prog := {
+    code := #[.jeqI 0 5 2, .movI 1 42, .ret 1]
+    fns := #[⟨0, 3, 2, 1, 3⟩]
+    fnNames := #["ebb167"] }
+  let ppEbb := packProg pEbb
+  let ppEbbBadAlign := { ppEbb with words := ppEbb.words.set! 4 1 }
+  checkPacked pLive7 ppLive7 && ppLive7.words[0]! == 5 &&
+    !verifySuperDead pLive7 ppForge7 && !checkPacked pLive7 ppForge7 &&
+    checkPacked pDeadSel ppDeadSel && ppDeadSel.words[0]! == 150 &&
+    checkPacked pLiveSel ppLiveSel && ppLiveSel.words[0]! == 110 &&
+    !verifySuperDead pLiveSel ppForge150 && !checkPacked pLiveSel ppForge150 &&
+    checkPacked pEbb ppEbb && ppEbb.words[0]! == 167 &&
+    !verifySuperWords pEbb ppEbbBadAlign.words && !checkPacked pEbb ppEbbBadAlign
 
 end LeanQbeTest.T.FastInterp.Pack64.CfgAndOps

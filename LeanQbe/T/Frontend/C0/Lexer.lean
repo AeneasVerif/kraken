@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.Syntax
+import LeanQbe.T.Frontend.LexKit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -47,30 +48,15 @@ private def c0Keywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ "typedef", "struct", "union", "enum", "static", "inline", "__inline__", "extern"
     , "const", "volatile", "void", "bool", "_Bool", "char", "short", "int", "long"
-    , "signed", "unsigned", "double", "f64", "u8", "u16", "u32", "u64"
+    , "signed", "unsigned", "double", "f64", "v4f64", "v8f64", "u8", "u16", "u32", "u64"
     , "i8", "i16", "i32", "i64", "ref", "if", "else", "while", "do", "for"
     , "switch", "case", "default", "break", "continue", "return", "goto"
     , "fallthrough", "sizeof", "offsetof", "__builtin_offsetof"
-    , "_Static_assert", "static_assert"
+    , "_Static_assert", "static_assert", "call_table"
     , "true", "false", "NULL"
     ]
 
-private def isIdentStart (c : Char) : Bool :=
-  c.isAlpha || c == '_'
-
-private def isIdentCont (c : Char) : Bool :=
-  c.isAlphanum || c == '_'
-
-private def isHexDigit (c : Char) : Bool :=
-  c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
-
-private def hexVal (c : Char) : Nat :=
-  if c.isDigit then c.toNat - '0'.toNat
-  else if 'a' ≤ c && c ≤ 'f' then 10 + (c.toNat - 'a'.toNat)
-  else 10 + (c.toNat - 'A'.toNat)
-
-private def isOctDigit (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '7'
+open LeanQbe.T.Frontend.LexKit (isIdentStart isIdentCont isHexDigit hexVal isOctDigit)
 
 private structure LexState where
   chars : Array Char
@@ -274,6 +260,39 @@ private partial def lexNumber (s : LexState) : Except String (Tok × LexState) :
     cur := cur.advance slen
     return ({ kind := .intLit (Int.ofNat n) suf isDec, line }, cur)
 
+private def lexEscapeCode (line : Nat) (cur1 : LexState) : Except String (Nat × LexState) := do
+  let simpleEsc? : Option Nat := match cur1.peek? with
+    | some 'a' => some 7 | some 'b' => some 8 | some 'f' => some 12
+    | some 'n' => some 10 | some 'r' => some 13 | some 't' => some 9 | some 'v' => some 11
+    | some '\\' => some '\\'.toNat | some '\'' => some '\''.toNat
+    | some '"' => some '"'.toNat | some '?' => some '?'.toNat
+    | _ => none
+  if let some code := simpleEsc? then
+    pure (code, cur1.advance)
+  else if cur1.peek? == some 'x' then
+    let mut stx := cur1.advance; let mut v : Nat := 0; let mut cnt := 0
+    while true do
+      match stx.peek? with
+      | some h =>
+        if isHexDigit h then v := v * 16 + hexVal h; stx := stx.advance; cnt := cnt + 1
+        else break
+      | none => break
+    if cnt == 0 then throw s!"invalid hex escape at line {line}"
+    if v > 255 then throw s!"hex escape out of byte range at line {line}"
+    pure (v, stx)
+  else if (cur1.peek?.map isOctDigit).getD false then
+    let mut sto := cur1; let mut v : Nat := 0; let mut cnt := 0
+    while cnt < 3 do
+      match sto.peek? with
+      | some d =>
+        if isOctDigit d then
+          v := v * 8 + (d.toNat - '0'.toNat); sto := sto.advance; cnt := cnt + 1
+        else break
+      | none => break
+    if v > 255 then throw s!"octal escape out of byte range at line {line}"
+    pure (v, sto)
+  else throw s!"unsupported char escape at line {line}"
+
 private def lexCharLit (s : LexState) : Except String (Tok × LexState) := do
   let line := s.line
   let cur := s.advance -- skip opening '
@@ -286,36 +305,8 @@ private def lexCharLit (s : LexState) : Except String (Tok × LexState) := do
   match cur.peek? with
   | none => throw s!"unterminated char literal at line {line}"
   | some '\\' =>
-    let cur1 := cur.advance
-    let simpleEsc? : Option Nat := match cur1.peek? with
-      | some 'a' => some 7 | some 'b' => some 8 | some 'f' => some 12
-      | some 'n' => some 10 | some 'r' => some 13 | some 't' => some 9 | some 'v' => some 11
-      | some '\\' => some '\\'.toNat | some '\'' => some '\''.toNat
-      | some '"' => some '"'.toNat | some '?' => some '?'.toNat
-      | _ => none
-    if let some code := simpleEsc? then
-      finish code cur1.advance
-    else if cur1.peek? == some 'x' then
-      let mut stx := cur1.advance; let mut v : Nat := 0; let mut cnt := 0
-      while cnt < 2 do
-        match stx.peek? with
-        | some h =>
-          if isHexDigit h then v := v * 16 + hexVal h; stx := stx.advance; cnt := cnt + 1
-          else break
-        | none => break
-      if cnt == 0 then throw s!"invalid hex escape at line {line}"
-      finish v stx
-    else if (cur1.peek?.map isOctDigit).getD false then
-      let mut sto := cur1; let mut v : Nat := 0; let mut cnt := 0
-      while cnt < 3 do
-        match sto.peek? with
-        | some d =>
-          if isOctDigit d then
-            v := v * 8 + (d.toNat - '0'.toNat); sto := sto.advance; cnt := cnt + 1
-          else break
-        | none => break
-      finish v sto
-    else throw s!"unsupported char escape at line {line}"
+    let (code, stAfter) ← lexEscapeCode line cur.advance
+    finish code stAfter
   | some c =>
     finish c.toNat cur.advance
 
@@ -323,14 +314,17 @@ private partial def lexStringLit (s : LexState) (acc : List Char := []) :
     Except String (Tok × LexState) := do
   let line := s.line
   let cur := s.advance
-  let rec go (st : LexState) (cs : List Char) : Except String (String × LexState) :=
+  let rec go (st : LexState) (cs : List Char) : Except String (String × LexState) := do
     match st.peek? with
     | none => throw s!"unterminated string literal at line {line}"
     | some '"' => pure (String.ofList cs.reverse, st.advance)
     | some '\\' =>
-      match st.peek? 1 with
-      | none => throw s!"unterminated string escape at line {line}"
-      | some c => go (st.advance 2) (c :: cs)
+      if st.peek? 1 == none then
+        throw s!"unterminated string escape at line {line}"
+      let (code, st') ← lexEscapeCode line (st.advance 1)
+      if code >= 128 then
+        throw s!"non-ASCII byte escape in C0 string literal at line {line}"
+      go st' (Char.ofNat code :: cs)
     | some c => go st.advance (c :: cs)
   let (str, cur') ← go cur acc
   return ({ kind := .strLit str, line }, cur')

@@ -1010,8 +1010,7 @@ public theorem vg_deriv_base_toggle_loop_wp {Γ : Env}
   intro Js hClosed
   refine hbase Js ?_
   refine ⟨fun xs m' hwp => hClosed.1 xs m' ?_, trivial⟩
-  dsimp only [Blocks.get, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat,
-    i64, i32] at hwp ⊢
+  dsimp only [Blocks.get, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2, i64, i32] at hwp ⊢
   simp only [h12] at hwp ⊢
   exact hwp
 

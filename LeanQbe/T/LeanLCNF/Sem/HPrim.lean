@@ -23,8 +23,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
-public section
-
 /-! ## 3. Primitive Monotonicity & Fast-Path Lemmas -/
 
 private theorem HNatArithSlowWp_mono {rt : BitVec 64} {op : Nat} {a b : BitVec 64} {resW : Nat}
@@ -121,10 +119,50 @@ private theorem HArrayUsetWp_mono {arr idx v : BitVec 64} {K₁ K₂ : HPost}
     (h : HArrayUsetWp arr idx v K₁ σ) : HArrayUsetWp arr idx v K₂ σ := by
   ns_hprim_mono
 
+private theorem hArrMkBody_mono {wlist : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hArrMkBody wlist K₁ X₁ σ) : hArrMkBody wlist K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hArrToListBody_mono {wa : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hArrToListBody wa K₁ σ) : hArrToListBody wa K₂ σ := by
+  ns_hprim_mono
+
+private theorem hArrReplicateBody_mono {wn wv : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hArrReplicateBody wn wv K₁ X₁ σ) : hArrReplicateBody wn wv K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hArrPopBody_mono {wa : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hArrPopBody wa K₁ σ) : hArrPopBody wa K₂ σ := by
+  ns_hprim_mono
+
+private theorem hArrSwapBody_mono {cb : Bool} {wa wi wj : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hArrSwapBody cb wa wi wj K₁ X₁ σ) : hArrSwapBody cb wa wi wj K₂ X₂ σ := by
+  ns_hprim_mono
+
 private theorem HArrayPrimExtWp_mono {op : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HArrayPrimExtWp op as K₁ X₁ σ) : HArrayPrimExtWp op as K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hBaMkBody_mono {wa : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hBaMkBody wa K₁ σ) : hBaMkBody wa K₂ σ := by
+  ns_hprim_mono
+
+private theorem hBaDataBody_mono {wba : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hBaDataBody wba K₁ X₁ σ) : hBaDataBody wba K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hBaSetBody_mono {ub : BitVec 64} {wba wi wb : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hBaSetBody ub wba wi wb K₁ σ) : hBaSetBody ub wba wi wb K₂ σ := by
   ns_hprim_mono
 
 private theorem HByteArrayPrimExtWp_mono {op : String} {as : List Word}
@@ -133,20 +171,89 @@ private theorem HByteArrayPrimExtWp_mono {op : String} {as : List Word}
     (h : HByteArrayPrimExtWp op as K₁ X₁ σ) : HByteArrayPrimExtWp op as K₂ X₂ σ := by
   ns_hprim_mono
 
+private theorem hStrPosOpBody_mono {op : BitVec 64} {rw : Nat} {ws wi we : Word}
+    {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hStrPosOpBody op rw ws wi we K₁ X₁ σ) : hStrPosOpBody op rw ws wi we K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hStrToListBody_mono {ws : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hStrToListBody ws K₁ σ) : hStrToListBody ws K₂ σ := by
+  ns_hprim_mono
+
+private theorem hStrOfListBody_mono {wcs : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hStrOfListBody wcs K₁ X₁ σ) : hStrOfListBody wcs K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hStrPushBody_mono {ws wc : Word} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
+    (h : hStrPushBody ws wc K₁ X₁ σ) : hStrPushBody ws wc K₂ X₂ σ := by
+  ns_hprim_mono
+
+private theorem hStrCompareBody_mono {w1 w2 : Word} {K₁ K₂ : HPost}
+    (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
+    (h : hStrCompareBody w1 w2 K₁ σ) : hStrCompareBody w1 w2 K₂ σ := by
+  ns_hprim_mono
+
 private theorem HStringPrimExtWp_mono {parts : List String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HStringPrimExtWp parts as K₁ X₁ σ) : HStringPrimExtWp parts as K₂ X₂ σ := by
-  ns_hprim_mono
+  unfold HStringPrimExtWp at h ⊢
+  generalize hStrExtKind? parts = k? at h ⊢
+  rcases k? with _ | k
+  · exact False.elim h
+  · cases k <;> rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+    · exact hStrToListBody_mono hK h
+    · exact hStrOfListBody_mono hK hX h
+    · exact hStrPushBody_mono hK hX h
+    · exact hStrCompareBody_mono hK h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
+    · exact hStrPosOpBody_mono hK hX h
 
-theorem HPrim.wp_mono {rt : BitVec 64} {name : String} {as : List Word}
+/-- Shared elimination lemma for unrecognized `String.*` extension names in `HStringPrimExtWp`. -/
+public theorem hStrExt_other_false {parts : List String} {ws : List Word}
+    {K : HPost} {X : HXPost} {σ : HState}
+    (h1 : parts ≠ ["toListImpl"] ∧ parts ≠ ["data"])
+    (h2 : parts ≠ ["ofList"] ∧ parts ≠ ["mk"])
+    (h3 : parts ≠ ["push"])
+    (h4 : parts ≠ ["compare"])
+    (h5 : parts ≠ ["get"] ∧ parts ≠ ["get!"] ∧ parts ≠ ["Internal", "get"] ∧
+      parts ≠ ["Pos", "Raw", "get"] ∧ parts ≠ ["Pos", "Raw", "get!"])
+    (h6 : parts ≠ ["get'"] ∧ parts ≠ ["decodeChar"] ∧ parts ≠ ["Pos", "Raw", "get'"])
+    (h7 : parts ≠ ["next"] ∧ parts ≠ ["Internal", "next"] ∧ parts ≠ ["Pos", "Raw", "next"])
+    (h8 : parts ≠ ["Pos", "next"] ∧ parts ≠ ["Pos", "Raw", "next'"])
+    (h9 : parts ≠ ["atEnd"] ∧ parts ≠ ["Internal", "atEnd"] ∧ parts ≠ ["Pos", "Raw", "atEnd"])
+    (h10 : parts ≠ ["getUTF8Byte"] ∧ parts ≠ ["getUtf8Byte"] ∧
+      parts ≠ ["Internal", "getUTF8Byte"])
+    (h11 : parts ≠ ["Pos", "Raw", "isValid"])
+    (h12 : parts ≠ ["extract"] ∧ parts ≠ ["Internal", "extract"] ∧
+      parts ≠ ["Pos", "Raw", "extract"])
+    (hwp : HStringPrimExtWp parts ws K X σ) : False := by
+  have hk : hStrExtKind? parts = none := by
+    unfold hStrExtKind?
+    simp only [beq_iff_eq, Bool.or_eq_true, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
+      or_self, ↓reduceIte]
+  unfold HStringPrimExtWp at hwp
+  rw [hk] at hwp
+  exact hwp
+
+public theorem HPrim.wp_mono {rt : BitVec 64} {name : String} {as : List Word}
     {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ) {σ : HState}
     (h : HPrim.wp rt name as K₁ X₁ σ) : HPrim.wp rt name as K₂ X₂ σ := by
   ns_hprim_mono
 
 /-- Fast-path helper for `Nat.add` on small tagged scalars (no overflow). -/
-theorem HNatPrimWp_add_fast {rt : BitVec 64} {a b : BitVec 64} {K : HPost} {X : HXPost}
+public theorem HNatPrimWp_add_fast {rt : BitVec 64} {a b : BitVec 64} {K : HPost} {X : HXPost}
     {σ : HState}
     (ha : (a &&& 1#64) ≠ 0#64) (hb : (b &&& 1#64) ≠ 0#64)
     (hnoovf : ¬(((a - 1#64) + b) < b))
@@ -181,7 +288,5 @@ theorem HNatPrimWp_add_fast {rt : BitVec 64} {a b : BitVec 64} {K : HPost} {X : 
   dsimp only
   rw [hfast]
   exact hK
-
-end
 
 end LeanQbe.T.LeanLCNF.Sem

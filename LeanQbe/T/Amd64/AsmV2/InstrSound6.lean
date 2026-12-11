@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken LeanQbe.T.Asm
+open LeanQbe.T.Asm
 
 /-! ## 1. Length Invariance (`encodeNonBranchPacket_len_eq`) -/
 
@@ -219,9 +219,17 @@ private theorem encodeNonBranchPacket_len_eq_priv
       | prefetch hint a =>
         delta encodeNonBranchPacket at h1 h2
         dsimp only [bind, Except.bind, MonadExcept.throw, throwThe, MonadExceptOf.throw] at h1 h2
-        exact ite_throw_len_eq h1 h2 fun h1 h2 =>
-          withRipEst_ok_len_invariant (prefetch_body_len_eq hint a) h1 h2
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
+        exact ite_throw_len_eq h1 h2 fun h1 h2 => by
+          cases hint with
+          | t0 =>
+            dsimp only at h1 h2
+            exact withRipEst_ok_len_invariant (prefetch_body_len_eq .t0 a) h1 h2
+          | t1 =>
+            dsimp only at h1 h2
+            exact withRipEst_ok_len_invariant (prefetch_body_len_eq .t1 a) h1 h2
+          | t2 | nta => cases h1
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h1; cases h1
 
 public theorem encodeNonBranchPacket_len_eq
@@ -510,7 +518,8 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
     | W8 | W16 | W32 => delta encodeNonBranchPacket at h; cases h
     | W64 =>
       cases op with
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h; cases h
       | add _ _ | or _ _ | adc _ _ | sbb _ _ | and _ _ | sub _ _ | xor _ _ | cmp _ _ =>
         delta encodeNonBranchPacket encodeAluOp at h ⊢
@@ -545,10 +554,17 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
         dsimp only [bind, Except.bind, MonadExcept.throw, throwThe, MonadExceptOf.throw] at h ⊢
         exact ite_throw_ok_zero h fun h =>
           bind_const_ok_zero h fun _ h => withRipEst_ok_zero_of_ok h
-      | setcc _ _ | prefetch _ _ =>
+      | setcc _ _ =>
         delta encodeNonBranchPacket at h ⊢
         dsimp only [bind, Except.bind, MonadExcept.throw, throwThe, MonadExceptOf.throw] at h ⊢
         exact ite_throw_ok_zero h fun h => withRipEst_ok_zero_of_ok h
+      | prefetch hint _ =>
+        delta encodeNonBranchPacket at h ⊢
+        dsimp only [bind, Except.bind, MonadExcept.throw, throwThe, MonadExceptOf.throw] at h ⊢
+        exact ite_throw_ok_zero h fun h => by
+          cases hint with
+          | t0 | t1 => dsimp only at h ⊢; exact withRipEst_ok_zero_of_ok h
+          | t2 | nta => cases h
       | movsx d _ =>
         delta encodeNonBranchPacket encodeMovsxOp at h ⊢
         cases d with
@@ -917,11 +933,23 @@ private theorem encodeNonBranchPacket_sound_priv
         by_cases hw64 : w = .W64
         · subst hw64
           dsimp only [bind, Except.bind] at h
-          obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
-              o0, m, hopsEq, hm, hmw, hxm⟩ :=
-            encodePrefetch_sound hint tail h hrip
-          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by cases hint <;> exact hic, hosz,
-            o0, m, hopsEq, hm, hmw, hxm⟩
+          cases hint with
+          | t0 =>
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+                o0, m, hopsEq, hm, hmw, hxm⟩ :=
+              encodePrefetch_sound .t0 tail h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz,
+              o0, m, hopsEq, hm, hmw, hxm⟩
+          | t1 =>
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+                o0, m, hopsEq, hm, hmw, hxm⟩ :=
+              encodePrefetch_sound .t1 tail h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz,
+              o0, m, hopsEq, hm, hmw, hxm⟩
+          | t2 | nta =>
+            simp only at h; cases h
         · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
           simp only [bind, Except.bind, hbad, ↓reduceIte] at h; cases h
       | nop len =>
@@ -932,7 +960,8 @@ private theorem encodeNonBranchPacket_sound_priv
           exact encodeNop_sound tail h
         · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
           simp only [bind, Except.bind, hbad, ↓reduceIte] at h; cases h
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h; cases h
 
 public theorem encodeNonBranchPacket_sound

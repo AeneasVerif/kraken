@@ -283,6 +283,22 @@ theorem x64Scalar_frameSpec :
   ret_spec hc hra hmem hk :=
     x64FrameSpec.spec.ret_spec hc hra hmem fun s' hkg _ hsp hm' =>
       hk s' hkg (fun v _ => v.elim) hsp hm'
+  callIdxReg_disj := x64FrameSpec.spec.callIdxReg_disj
+  callTable_spec hr hc hidx hmem hk :=
+    x64FrameSpec.spec.callTable_spec hr hc hidx hmem fun s' hsp hfr hra hm' =>
+      hk s' hsp (frame_scalar_of_x64 hfr) hra hm'
+  preCallVzero_spec hvz :=
+    let ⟨_, hft⟩ := x64FrameSpec.spec.preCallVzero_spec hvz
+    ⟨[], fun hc hk => hft hc fun s' hq hfr =>
+      hk s' ⟨fun vr => vr.elim, hq.2⟩ ⟨hfr.1, fun v _ => v.elim, hfr.2.2⟩⟩
+  epilogueVzero_spec hvz :=
+    let ⟨_, hft⟩ := x64FrameSpec.spec.epilogueVzero_spec hvz
+    ⟨[], fun hc hk => hft hc fun s' hq hfr =>
+      hk s' ⟨fun vr => vr.elim, hq.2⟩ ⟨hfr.1, fun v _ => v.elim, hfr.2.2⟩⟩
+  roAddr_spec hfn hns hnsp :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.roAddr_spec hfn hns hnsp)
+  spOff_spec hfn hrd hsp := fallsTo_scalar_of_x64 (x64FrameSpec.spec.spOff_spec hfn hrd hsp)
+  spFrame_aligned := x64FrameSpec.spec.spFrame_aligned
 
 /-- `FrameTarget` for `x64ScalarMach` from `x64ScalarFramePreds` and `x64Scalar_frameSpec`. -/
 @[expose] def x64ScalarFrameTarget : FrameTarget x64ScalarMach x64Frame x64CondReads where
@@ -333,6 +349,11 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
+  callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
+  preCallVzero _ hvz _ := by cases hvz
+  epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
+  roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
+  spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
 
@@ -493,8 +514,8 @@ private theorem x64ScalarAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Re
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
-  | pair _ _ => cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
+  | float _ | pair _ _ =>
+    cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
 
 private theorem setX64ScalarAbiRegs_get_rsp :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 Empty) ts} {args : Tup Val ts}

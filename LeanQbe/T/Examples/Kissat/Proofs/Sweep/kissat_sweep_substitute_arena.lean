@@ -1973,8 +1973,8 @@ public theorem kissat_sweep_substitute_arena_wp (Γ : Env)
     ⟨h0, F0, F_cur, vs0, R, hb0, hinv0, hlen0, hcr_ref, hl_lt, hrl_lt, hneq_var, heqv_l_rl,
       hm0, hQ⟩
   have st0 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs0 :=
-    ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hinv0.cur_level_zero⟩, rfl, rfl, hb0,
-     hinv0, hlen0, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
+    ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hinv0.cur_level_zero⟩, rfl, rfl,
+     hb0, hinv0, hlen0, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
   have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv; have hcv_le := hb0.dense.cur_vars_le
   have har_len : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
   have hva_len : vs0.values.length = 2 * h0.max_vars.toNat := hlen0 .values (by decide)

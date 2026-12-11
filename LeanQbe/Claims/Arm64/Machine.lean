@@ -1,7 +1,6 @@
 module
 
 public import Kraken.AArch64.OmniSemantics
-public import Kraken.AArch64.WP.Host
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Arm64.Targ
@@ -13,9 +12,9 @@ public import LeanQbe.T.Arm64.Targ
 Arch-specific `KeyDefinitions` for the Kraken AArch64 omnisemantic machine model and AAPCS64 ABI
 adapter (`armMach`, `armFrame`, `armFramePreds`, `armTarget`):
 1. **Kraken AArch64 step & effects (`step1`, `Effects.All`, `Host.exe`)**: Restates via
-   `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `unaligned_sp`, `nonmem_load`,
-   `nonmem_store`) evaluates to `False`, `undefined` universally quantifies over all
-   nondeterministic values, and memory/exec access checks are no-ops.
+   `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `gp_unaligned`, `divide_error`,
+   `unaligned_sp`, `nonmem_load`, `nonmem_store`) evaluates to `False`, `undefined` universally
+   quantifies over all nondeterministic values, and memory/exec access checks are no-ops.
 2. **AAPCS64 calling convention (`ArgsIn`, `RetsIn`, `Restored`, `Entry`, `Exit`)**:
    - `argRegs = [X0..X7]`, `retRegs = [X0..X7]` (multi-value return bank matching `armFrame`),
      `calleeSaved = [X19..X29]`, `raRegs = [X30]`, `sp = SP`, `raBytes = 0`;
@@ -45,7 +44,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.Machine
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken (AddressBound NondetSupportingType)
 
 public section
 
@@ -59,44 +59,53 @@ theorem Host.exe_def [Host] : Host.exe = Kraken.Layout.apply Host.prog Host.layo
 /-- Single AArch64 omnisemantic step `step1 e s post` evaluates `Executable.step` under
 `Effects.All`. -/
 theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → Prop) :
-    step1 e s post ↔ (Executable.step e s .done).All post := Iff.rfl
+    step1 e s post ↔ Kraken.Effects.All post (Executable.step e s .done) := Iff.rfl
 
 /-- `Effects.All`: `.done a` checks `post a`. -/
 theorem Effects.All_done_def (post : MachineState → Prop) (a : MachineState) :
-    (Effects.done a).All post ↔ post a := Iff.rfl
+    Kraken.Effects.All post (.done a : Effects) ↔ post a := Iff.rfl
 
 /-- `Effects.All`: every AArch64 machine fault evaluates strictly to `False`. -/
 theorem Effects.All_unimplemented_def (post : MachineState → Prop) (msg : String) :
-    (Effects.unimplemented msg).All post ↔ False := Iff.rfl
+    Kraken.Effects.All post (.unimplemented msg : Effects) ↔ False := Iff.rfl
 
-theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) {w : RegWidth} (sp : w.type) :
-    (Effects.unaligned_sp sp).All post ↔ False := Iff.rfl
+theorem Effects.All_gp_unaligned_def (post : MachineState → Prop) (a : BitVec 64) (w : Nat) :
+    Kraken.Effects.All post (.gp_unaligned a w) ↔ False := Iff.rfl
+
+theorem Effects.All_divide_error_def (post : MachineState → Prop) :
+    Kraken.Effects.All post (.divide_error : Effects) ↔ False := Iff.rfl
+
+theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) (sp : BitVec 64) :
+    Kraken.Effects.All post (.unaligned_sp sp) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_load_def (post : MachineState → Prop) (dmem : DataMem)
-    (addr : BitVec 64) (w : MemWidth) (ret : w.type → DataMem → Effects) :
-    (Effects.nonmem_load dmem addr w ret).All post ↔ False := Iff.rfl
+    (addr : BitVec 64) (bits : Nat) (ret : BitVec bits → DataMem → Effects) :
+    Kraken.Effects.All post (.nonmem_load dmem addr bits ret) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_store_def (post : MachineState → Prop) (dmem : DataMem)
-    (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret : DataMem → Effects) :
-    (Effects.nonmem_store dmem addr v ret).All post ↔ False := Iff.rfl
+    (addr : BitVec 64) {bits : Nat} (v : BitVec bits) (ret : DataMem → Effects) :
+    Kraken.Effects.All post (.nonmem_store dmem addr v ret) ↔ False := Iff.rfl
 
 /-- `Effects.All`: `.undefined` universally quantifies over all nondeterministic values. -/
 theorem Effects.All_undefined_def (post : MachineState → Prop) {α : Type}
     [NondetSupportingType α] (cont : α → Effects) :
-    (Effects.undefined cont).All post ↔ ∀ v : α, (cont v).All post := Iff.rfl
+    Kraken.Effects.All post (.undefined cont) ↔ ∀ v : α, Kraken.Effects.All post (cont v) := Iff.rfl
 
 /-- `Effects.All`: memory/exec access checks are no-ops continuing with `cont ()`. -/
-theorem Effects.All_require_read_def (post : MachineState → Prop) (addr : BitVec 64)
-    (w : MemWidth) (cont : Unit → Effects) :
-    (Effects.require_read_access addr w cont).All post ↔ (cont ()).All post := Iff.rfl
+theorem Effects.All_require_read_def (post : MachineState → Prop) (span : Std.Rco AddressBound)
+    (cont : Unit → Effects) :
+    Kraken.Effects.All post (.require_read_access span cont) ↔
+      Kraken.Effects.All post (cont ()) := Iff.rfl
 
-theorem Effects.All_require_write_def (post : MachineState → Prop) (addr : BitVec 64)
-    (w : MemWidth) (cont : Unit → Effects) :
-    (Effects.require_write_access addr w cont).All post ↔ (cont ()).All post := Iff.rfl
+theorem Effects.All_require_write_def (post : MachineState → Prop) (span : Std.Rco AddressBound)
+    (cont : Unit → Effects) :
+    Kraken.Effects.All post (.require_write_access span cont) ↔
+      Kraken.Effects.All post (cont ()) := Iff.rfl
 
 theorem Effects.All_require_exec_def (post : MachineState → Prop) (p : Std.Rco Int64)
     (cont : Unit → Effects) :
-    (Effects.require_exec_access p cont).All post ↔ (cont ()).All post := Iff.rfl
+    Kraken.Effects.All post (.require_exec_access p cont) ↔
+      Kraken.Effects.All post (cont ()) := Iff.rfl
 
 /-! ### 2. AAPCS64 `armMach`, `armFrame`, and ABI Predicates -/
 

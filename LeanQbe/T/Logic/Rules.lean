@@ -202,7 +202,8 @@ end
 macro "t_wp_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [
     LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.op3_eq_mk,
-    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
+    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_declassify_eq,
+    LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
     LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_neg_eq, LeanQbe.T.wp_let_and_eq,
     LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_xor_eq, LeanQbe.T.wp_let_not_eq,
     LeanQbe.T.wp_let_ternlog_eq, LeanQbe.T.wp_let_shl_eq, LeanQbe.T.wp_let_lshr_eq,
@@ -218,6 +219,10 @@ macro "t_wp_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =
     LeanQbe.T.wp_let_shufd_eq, LeanQbe.T.wp_let_shufb_eq, LeanQbe.T.wp_let_alignr_eq,
     LeanQbe.T.wp_let_blendw_eq, LeanQbe.T.wp_let_sha256rnds2_eq,
     LeanQbe.T.wp_let_sha256msg1_eq, LeanQbe.T.wp_let_sha256msg2_eq,
+    LeanQbe.T.wp_let_pcmpMask_eq, LeanQbe.T.wp_let_vmovemask_eq,
+    LeanQbe.T.wp_let_splat_eq, LeanQbe.T.wp_let_insertLane_eq,
+    LeanQbe.T.wp_let_extractLane_eq, LeanQbe.T.wp_let_perm128_eq,
+    LeanQbe.T.wp_let_permd_eq,
     LeanQbe.T.wp_let_prefetch_eq,
     LeanQbe.T.wp_let_fneg_eq, LeanQbe.T.wp_let_fabs_eq, LeanQbe.T.wp_let_fcmp_eq,
     LeanQbe.T.wp_let_uitofp_eq, LeanQbe.T.wp_let_sitofp_eq,

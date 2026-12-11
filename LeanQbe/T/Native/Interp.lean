@@ -764,6 +764,29 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         | exit sym eargs m' =>
           rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
           exact hE sym _ eargs m' hcall_sound
+      | callTable tbl bs idx args k =>
+        dsimp only [denote] at hwp
+        tflat_wp_arg hidx didx : denoteArg vs idx
+        tflat_wp_arg hargs dargs : denoteArgs vs args
+        rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+        rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, hwp_callee⟩
+        have hcall_sound := ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+          calleeTf m .nil hwp_callee
+        dsimp only [specInterpFlat]
+        rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+        rw [hf]; dsimp only
+        rw [hlook]; dsimp only
+        cases hres : specInterpFlat fm fuel [] (pushTup (vals dargs) []) calleeTf m with
+        | ok rets m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound
+          exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup rets vs) k m' hrel_fuel
+            (hP rets m' hcall_sound)
+        | outOfFuel => dsimp only [SpecOk]
+        | ub => rw [hres] at hcall_sound; exact False.elim hcall_sound
+        | exit sym eargs m' =>
+          rw [hres] at hcall_sound; dsimp only [SpecOk] at hcall_sound ⊢
+          exact hE sym _ eargs m' hcall_sound
+      | stackalloc _ _ _ _ _ => dsimp only [specInterpFlat, SpecOk]
       | jnz c t e =>
         dsimp only [denote] at hwp
         tflat_wp_arg hc dc : denoteArg vs c
@@ -790,6 +813,7 @@ public theorem specInterpFlat_sound (fm : FlatModule) (Γ : Env)
         tflat_wp_arg hargs dargs : denoteArgs vs args
         dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]; dsimp only [SpecOk]
         exact hwp
+      | roAddr _ _ => exact False.elim hwp
       | hlt => exact False.elim hwp
       | group bodies k =>
         dsimp only [denote, wp] at hwp
@@ -951,6 +975,30 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
           (by rw [h1]; trivial), h1]
         dsimp only at ht ⊢
         exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
+    | callTable tbl bs idx args k =>
+      dsimp only [specInterpFlat] at ht ⊢
+      tflat_fuel_arg hidx vidx : specEvalArg vs idx
+      tflat_fuel_arg hargs vargs : specEvalArgs vs args
+      tflat_fuel_arg htgt f : tbl.targets[vidx.toNat]?
+      tflat_fuel_arg hlook calleeTf : lookupFnLinear fm f _ bs
+      cases h1 : specInterpFlat fm f₁ [] (pushTup vargs []) calleeTf m with
+      | outOfFuel => rw [h1] at ht; exact False.elim ht
+      | ub =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | exit sym eargs m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+      | ok rets m' =>
+        rw [h1] at ht
+        rw [specInterpFlat_fuel_mono fm f₁ f₂ hle' [] (pushTup vargs []) calleeTf m
+          (by rw [h1]; trivial), h1]
+        dsimp only at ht ⊢
+        exact specInterpFlat_fuel_mono fm f₁ f₂ hle' ls (pushTup rets vs) k m' ht
+    | stackalloc _ _ _ _ _ =>
+      dsimp only [specInterpFlat] at ht; exact False.elim ht
     | jnz c t e =>
       dsimp only [specInterpFlat] at ht ⊢
       tflat_fuel_arg hc b : specEvalArg vs c
@@ -968,6 +1016,7 @@ private theorem specInterpFlat_fuel_mono (fm : FlatModule) :
       | isFalse _ => rfl
     | ret _ => rfl
     | exit _ _ => rfl
+    | roAddr _ _ => rfl
     | hlt => rfl
     | group bodies k =>
       dsimp only [specInterpFlat] at ht ⊢
@@ -1013,7 +1062,7 @@ mutual
 private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     (hCalls : CallsTerm fm Γ) {rs : List Ty} (Q : Post rs) (X : XPost)
     (ls_i : List (GroupFrame rs)) (ls_d : List ((ts : List Ty) × Cont ts))
-    (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (m : Mem 64)
+    (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (hno : tf.noStackAlloc = true) (m : Mem 64)
     (hrel : FramesRelP (TermPred fm Q X) ls_i ls_d)
     (hwp : wp Γ Q X (denote Val Cont tf vs ls_d) m) :
     ∃ fuel res, specInterpFlat fm fuel ls_i vs tf m = res ∧ TermOk Q X res := by
@@ -1023,17 +1072,18 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     tflat_wp_arg hargs dargs : denoteArgs vs op.args
     rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
     obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-      (pushTup r vs) k m hrel hwp_k
+      (pushTup r vs) k hno m hrel hwp_k
     have heval : specEvalOp vs op = some r := by
       dsimp only [specEvalOp]; rw [specEvalArgs_of_denoteArgs hargs]; exact heval_op
     refine ⟨f + 1, res, ?_, hok⟩
     dsimp only [specInterpFlat]; rw [heval]; exact hrun
+  | roAddr _ _ => exact False.elim hwp
   | load t a k =>
     dsimp only [denote] at hwp
     tflat_wp_arg ha da : denoteArg vs a
     rcases hwp with ⟨v, hload, hwp_k⟩
     obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-      (⟨t, v⟩ :: vs) k m hrel hwp_k
+      (⟨t, v⟩ :: vs) k hno m hrel hwp_k
     refine ⟨f + 1, res, ?_, hok⟩
     dsimp only [specInterpFlat]
     rw [specEvalArg_of_denoteArg ha]; dsimp only
@@ -1043,7 +1093,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     tflat_wp_arg hv dv : denoteArg vs v
     tflat_wp_arg ha da : denoteArg vs a
     rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
-    obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs k
+    obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs k hno
       (storeMem m t da.val dv.val) hrel hwp_k
     refine ⟨f + 1, res, ?_, hok⟩
     dsimp only [specInterpFlat]
@@ -1064,7 +1114,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       rw [hrunc]
     | ok rets m' =>
       obtain ⟨fk, res, hrunk, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
-        (pushTup rets vs) k m' hrel (hP rets m' hokc)
+        (pushTup rets vs) k hno m' hrel (hP rets m' hokc)
       let fm_ := max fc fk
       have htc : interpResultTerminates
           (specInterpFlat fm fc [] (pushTup (vals dargs) []) calleeTf m) := by
@@ -1081,18 +1131,57 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       rw [specEvalArgs_of_denoteArgs hargs, hlook]; dsimp only
       rw [hcm, hrunc]; dsimp only
       rw [hkm, hrunk]
+  | callTable tbl bs idx args k =>
+    dsimp only [denote] at hwp
+    tflat_wp_arg hidx didx : denoteArg vs idx
+    tflat_wp_arg hargs dargs : denoteArgs vs args
+    rcases hwp with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hCalls f _ bs (vals dargs) m P E hΓ with ⟨calleeTf, hlook, fc, resc, hrunc, hokc⟩
+    cases resc with
+    | outOfFuel => exact False.elim hokc
+    | ub => exact False.elim hokc
+    | exit g eargs m' =>
+      refine ⟨fc + 1, .exit g eargs m', ?_, hE g _ eargs m' hokc⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+      rw [hf]; dsimp only
+      rw [hlook]; dsimp only
+      rw [hrunc]
+    | ok rets m' =>
+      obtain ⟨fk, res, hrunk, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d
+        (pushTup rets vs) k hno m' hrel (hP rets m' hokc)
+      let fm_ := max fc fk
+      have htc : interpResultTerminates
+          (specInterpFlat fm fc [] (pushTup (vals dargs) []) calleeTf m) := by
+        rw [hrunc]; trivial
+      have htk :
+          interpResultTerminates (specInterpFlat fm fk ls_i (pushTup rets vs) k m') := by
+        rw [hrunk]; exact termOk_terminates hok
+      have hcm := specInterpFlat_fuel_mono fm fc fm_ (Nat.le_max_left _ _) []
+        (pushTup (vals dargs) []) calleeTf m htc
+      have hkm := specInterpFlat_fuel_mono fm fk fm_ (Nat.le_max_right _ _) ls_i
+        (pushTup rets vs) k m' htk
+      refine ⟨fm_ + 1, res, ?_, hok⟩
+      dsimp only [specInterpFlat]
+      rw [specEvalArg_of_denoteArg hidx, specEvalArgs_of_denoteArgs hargs]; dsimp only
+      rw [hf]; dsimp only
+      rw [hlook]; dsimp only
+      rw [hcm, hrunc]; dsimp only
+      rw [hkm, hrunk]
+  | stackalloc _ _ _ _ _ => cases hno
   | jnz c t e =>
+    simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno
     dsimp only [denote] at hwp
     tflat_wp_arg hc dc : denoteArg vs c
     cases hval : dc.val with
     | true =>
       obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs t
-        m hrel (hwp.1 hval)
+        hno.1 m hrel (hwp.1 hval)
       refine ⟨f + 1, res, ?_, hok⟩
       dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
     | false =>
       obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X ls_i ls_d vs e
-        m hrel (hwp.2 hval)
+        hno.2 m hrel (hwp.2 hval)
       refine ⟨f + 1, res, ?_, hok⟩
       dsimp only [specInterpFlat]; rw [specEvalArg_of_denoteArg hc, hval]; exact hrun
   | jump j args =>
@@ -1118,6 +1207,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]
   | hlt => exact False.elim hwp
   | group bodies k =>
+    simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno
     dsimp only [denote, wp] at hwp
     let frame := specGroupFrame bodies vs
     let Js := mkTermJs fm Q X bodies (frame :: ls_i) vs
@@ -1129,26 +1219,29 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       rw [pushTup_append Js ls_d]
       exact .cons frame ls_i (pushTup Js []) ls_d hrel_frame hrel
     have hclosed := closed_of_mkTermJs fm Γ hCalls Q X (frame :: ls_i) vs (pushTup Js ls_d)
-      hrel' bodies
+      hrel' bodies hno.1
     obtain ⟨f, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm Γ hCalls Q X (frame :: ls_i)
-      (pushTup Js ls_d) vs k m hrel' (hwp Js hclosed)
+      (pushTup Js ls_d) vs k hno.2 m hrel' (hwp Js hclosed)
     exact ⟨f + 1, res, hrun, hok⟩
 
 private theorem closed_of_mkTermJs (fm : FlatModule) (Γ : Env) (hCalls : CallsTerm fm Γ)
     {rs : List Ty} (Q : Post rs) (X : XPost) (frame_ls : List (GroupFrame rs))
     (vs : List ((t : Ty) × Val t)) (ls_d' : List ((ts : List Ty) × Cont ts))
     (hrel : FramesRelP (TermPred fm Q X) frame_ls ls_d') :
-    {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    {sig : List (List Ty)} → (bodies : TBlocks rs sig) → bodies.noStackAlloc = true →
     Closed Γ Q X (denoteB Val Cont bodies vs ls_d') (mkTermJs fm Q X bodies frame_ls vs)
-  | [], .nil => trivial
-  | _ :: _, .cons b bs => by
+  | [], .nil, _ => trivial
+  | _ :: _, .cons b bs, hno => by
+    simp only [TBlocks.noStackAlloc, Bool.and_eq_true] at hno
     dsimp only [denoteB, Closed, mkTermJs, mkFrameJs]
-    refine ⟨fun xs m' hwp_b => ?_, closed_of_mkTermJs fm Γ hCalls Q X frame_ls vs ls_d' hrel bs⟩
-    exact specInterpFlat_exists_of_wp fm Γ hCalls Q X frame_ls ls_d' (pushTup xs vs) b m' hrel
-      hwp_b
+    refine ⟨fun xs m' hwp_b => ?_,
+      closed_of_mkTermJs fm Γ hCalls Q X frame_ls vs ls_d' hrel bs hno.2⟩
+    exact specInterpFlat_exists_of_wp fm Γ hCalls Q X frame_ls ls_d' (pushTup xs vs) b hno.1 m'
+      hrel hwp_b
 end
 
-private theorem moduleOk_prefix_callsTerm {Γ : Env} {M : Module} {fm : FlatModule}
+private theorem moduleOk_prefix_callsTerm {Γ : Env} {M : Module} [hnoM : ModuleNoStackAlloc M]
+    {fm : FlatModule}
     (hM : ModuleOk Γ M) (hext : M.externs = []) (href : fm.Refines M) :
     ∀ (k : Nat) (hk : k ≤ M.fns.length) (i : Nat) (hi : i < k)
       (xs : Tup Val (M.fns[i]'(by omega)).as) (m : Mem 64)
@@ -1188,7 +1281,7 @@ private theorem moduleOk_prefix_callsTerm {Γ : Env} {M : Module} {fm : FlatModu
       obtain ⟨fc, res, hrunc, hokc⟩ := ih (by omega) j (by omega) ys m' P E hg'
       exact ⟨reifyFunc M.fns[j].body, hlook, fc, res, hrunc, hokc⟩
     exact specInterpFlat_exists_of_wp fm _ hCalls Q X [] [] (pushTup xs [])
-      (reifyFunc fn.body) m .nil hrenorm
+      (reifyFunc fn.body) (hnoM.fn_noStackAlloc (List.getElem_mem (by omega))) m .nil hrenorm
 
 private theorem fn_eq_of_name_eq : ∀ {fns : List Fn}, (fns.map Fn.name).Nodup →
     ∀ {f g : Fn}, f ∈ fns → g ∈ fns → f.name = g.name → f = g
@@ -1201,7 +1294,9 @@ private theorem fn_eq_of_name_eq : ∀ {fns : List Fn}, (fns.map Fn.name).Nodup 
     · exact absurd hnm (hnd.1 f hf')
     · exact fn_eq_of_name_eq hnd.2 hf' hg' hnm
 
-private theorem qbeCallSpec_exists_specInterp_onArena {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
+private theorem qbeCallSpec_exists_specInterp_onArena {U : QbeUnit}
+    [hnoU : ModuleNoStackAlloc U.mod]
+    {fn : Sym} {abi : NativeAbi}
     {dom : NativeDom} {post : NativePost} (hspec : QbeCallSpec U fn abi dom post)
     (hext : U.mod.externs = []) {ins : NativeInputs} (hdom : dom ins = true)
     {inBufs scrBufs : List (BitVec 64 × List UInt8)}
@@ -1254,7 +1349,8 @@ private theorem qbeCallSpec_exists_specInterp_onArena {U : QbeUnit} {fn : Sym} {
   have hrenorm := Func.renorm_spec hwf hwp_pre
   dsimp only [Func.wp, Func.renorm, denoteFunc] at hrenorm
   obtain ⟨fuel, res, hrun, hok⟩ := specInterpFlat_exists_of_wp fm _ hpre_calls _ _ [] []
-    (pushTup (nativeArgs inBufs scrBufs abi.args.toList) []) (reifyFunc body) m .nil hrenorm
+    (pushTup (nativeArgs inBufs scrBufs abi.args.toList) []) (reifyFunc body)
+    (hnoU.fn_noStackAlloc hmem) m .nil hrenorm
   cases res with
   | outOfFuel => exact False.elim hok
   | ub => exact False.elim hok
@@ -1263,7 +1359,8 @@ private theorem qbeCallSpec_exists_specInterp_onArena {U : QbeUnit} {fn : Sym} {
     obtain ⟨outs, hreads, hpost⟩ := hok
     exact ⟨body, hmem, fuel, rets, m', outs, hrun, hreads, hpost⟩
 
-private theorem qbeCallSpec_elim_on_dom {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
+private theorem qbeCallSpec_elim_on_dom {U : QbeUnit} [ModuleNoStackAlloc U.mod]
+    {fn : Sym} {abi : NativeAbi}
     {dom : NativeDom} {post : NativePost} (hspec : QbeCallSpec U fn abi dom post)
     (hext : U.mod.externs = []) {ins : NativeInputs} (hdom : dom ins = true) :
     ∃ obs, post ins obs := by
@@ -1274,7 +1371,8 @@ private theorem qbeCallSpec_elim_on_dom {U : QbeUnit} {fn : Sym} {abi : NativeAb
     qbeCallSpec_exists_specInterp_onArena hspec hext hdom hin hscr hnwi hnws hm
   exact ⟨⟨rets.1, outs⟩, hpost⟩
 
-public theorem nativeProc_consistent_closed {P : NativeProc} {ins : NativeInputs}
+public theorem nativeProc_consistent_closed {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
+    {ins : NativeInputs}
     (hext : P.unit.mod.externs = []) (hdom : P.dom ins = true) :
     ¬ QbeCallSpec P.unit P.fn P.abi P.dom (fun _ _ => False) ∧
     ¬ QbeCallSpec P.unit P.fn P.abi P.dom (fun ins' _ => ins' ≠ ins) := by
@@ -1313,7 +1411,8 @@ private theorem returns_of_specInterp_onArena {P : NativeProc} {ins : NativeInpu
   obtain ⟨outs', hreads', hpost'⟩ := hok
   rw [ArenaReadsOuts.unique hreads hreads']; exact hpost'
 
-public theorem interpModule_exists_returns {P : NativeProc} {ins : NativeInputs}
+public theorem interpModule_exists_returns {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
+    {ins : NativeInputs}
     (hext : P.unit.mod.externs = []) (hdom : P.dom ins = true) :
     ∃ obs, P.Returns ins obs ∧ P.post ins obs := by
   obtain ⟨inBufs, scrBufs, m, hin, hscr, hnwi, hnws, hm⟩ :=
@@ -1323,7 +1422,8 @@ public theorem interpModule_exists_returns {P : NativeProc} {ins : NativeInputs}
   have hret := returns_of_specInterp_onArena hext hdom hin hscr hnwi hnws hm hmem hrun hreads
   exact ⟨⟨rets.1, outs⟩, hret, NativeProc.post_of_returns hret⟩
 
-public theorem interpFlatCall_exists_of_dom {P : NativeProc} {ins : NativeInputs}
+public theorem interpFlatCall_exists_of_dom {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
+    {ins : NativeInputs}
     (hext : P.unit.mod.externs = []) (hdom : P.dom ins = true)
     (hfit : arenaFitsList ins P.abi.scratch = true) :
     ∃ fuel obs, interpFlatCall (FlatModule.ofModule P.unit.mod) P.fn P.abi ins fuel = .ok obs ∧
@@ -1350,7 +1450,8 @@ public theorem interpFlatCall_exists_of_dom {P : NativeProc} {ins : NativeInputs
     dsimp only; rw [hrun]; dsimp only; rw [readOutsMem_of_arenaReadsOuts hreads]
   exact ⟨fuel, ⟨rets.1, outs⟩, hcall, hret, NativeProc.post_of_returns hret⟩
 
-public theorem interpFlatCallBA_exists_of_dom {P : NativeProc} {ins : NativeInputs}
+public theorem interpFlatCallBA_exists_of_dom {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
+    {ins : NativeInputs}
     (hext : P.unit.mod.externs = []) (hdom : P.dom ins = true)
     (hfit : arenaFitsList ins P.abi.scratch = true) :
     ∃ fuel obs,

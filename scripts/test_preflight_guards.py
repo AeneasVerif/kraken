@@ -1036,6 +1036,131 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertIn("LeanQbe/Claims/ X64/Arm64 parity guard", res.stdout)
         self.assertIn("missing Arm64 counterpart", res.stderr)
 
+    def test_deleted_lean_module_dangling_import_guard(self) -> None:
+        base_files = {
+            "LeanQbe/T/CoreMod.lean": "module\ndef c : Nat := 1\n",
+            "LeanQbe/T/CoreCaller.lean": (
+                "module\nimport LeanQbe.T.CoreMod\ndef cc : Nat := 2\n"
+            ),
+            "LeanQbeTest/T/DeletedHelper.lean": "module\ndef h : Nat := 1\n",
+            "LeanQbeTest/T/DeletedHelperExtra.lean": "module\ndef hx : Nat := 1\n",
+            "LeanQbeTest/T/Consumer.lean": (
+                "module\npublic import LeanQbeTest.T.DeletedHelper\n"
+                "def useH : Nat := 1\n"
+            ),
+            "LeanQbeTest/T/CommentOnly.lean": (
+                "module\n"
+                "-- LeanQbeTest.T.DeletedHelper in comment\n"
+                "import LeanQbeTest.T.DeletedHelperExtra\n"
+                "/-! LeanQbeTest.T.DeletedHelper in docstring -/\n"
+                "def ok : Nat := 1\n"
+            ),
+            "Kraken/OldIsa.lean": "module\ndef k : Nat := 1\n",
+            "Kraken/UseIsa.lean": "module\nimport Kraken.OldIsa\ndef ku : Nat := 1\n",
+            "tier1/Bao1xNetlist/Layer4Bridge.lean": "module\ndef b : Nat := 1\n",
+            "tier1/Bao1xNetlist/LiveWholeChip.lean": (
+                "module\nmeta import Bao1xNetlist.Layer4Bridge\ndef l : Nat := 1\n"
+            ),
+            "tier1/Examples/PolyDenote/PolyDenote/OldSpec.lean": "module\ndef p : Nat := 1\n",
+            "tier1/Examples/PolyDenote/PolyDenote/Wire.lean": (
+                "module\nimport PolyDenote.OldSpec\ndef w : Nat := 1\n"
+            ),
+        }
+
+        # 1. Committed deletions across LeanQbeTest/, Kraken/, and tier1/ (incl. srcDir)
+        #    with untouched surviving importers must fail `hygiene` and `preflight`.
+        res_bad = self._run_guards(
+            base_files,
+            {},
+            delete_files=(
+                "LeanQbeTest/T/DeletedHelper.lean",
+                "Kraken/OldIsa.lean",
+                "tier1/Bao1xNetlist/Layer4Bridge.lean",
+                "tier1/Examples/PolyDenote/PolyDenote/OldSpec.lean",
+            ),
+            mode="hygiene",
+        )
+        self.assertNotEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
+        for imp_file, mod_name in (
+            ("LeanQbeTest/T/Consumer.lean", "LeanQbeTest.T.DeletedHelper"),
+            ("Kraken/UseIsa.lean", "Kraken.OldIsa"),
+            ("tier1/Bao1xNetlist/LiveWholeChip.lean", "Bao1xNetlist.Layer4Bridge"),
+            ("tier1/Examples/PolyDenote/PolyDenote/Wire.lean", "PolyDenote.OldSpec"),
+        ):
+            with self.subTest(imp_file=imp_file):
+                self.assertIn(f"FAIL: {imp_file}:", res_bad.stderr)
+                self.assertIn(f"dangling import of deleted module `{mod_name}`", res_bad.stderr)
+        # Comment/docstring/prefix-module mentions must NOT be flagged.
+        self.assertNotIn("LeanQbeTest/T/CommentOnly.lean", res_bad.stderr)
+
+        # 2. If all importers are updated (and no dangling imports remain), must pass!
+        res_ok = self._run_guards(
+            base_files,
+            {
+                "LeanQbeTest/T/Consumer.lean": "module\ndef useH : Nat := 1\n",
+                "Kraken/UseIsa.lean": "module\ndef ku : Nat := 1\n",
+                "tier1/Bao1xNetlist/LiveWholeChip.lean": "module\ndef l : Nat := 1\n",
+                "tier1/Examples/PolyDenote/PolyDenote/Wire.lean": "module\ndef w : Nat := 1\n",
+            },
+            delete_files=(
+                "LeanQbeTest/T/DeletedHelper.lean",
+                "Kraken/OldIsa.lean",
+                "tier1/Bao1xNetlist/Layer4Bridge.lean",
+                "tier1/Examples/PolyDenote/PolyDenote/OldSpec.lean",
+            ),
+            mode="hygiene",
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        # 3. Working-tree deletion, `git rm --cached`, `git mv` rename, and untracked importer.
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            _write_files(
+                repo,
+                {
+                    "LeanQbe/T/CoreMod.lean": "module\ndef c : Nat := 1\n",
+                    "LeanQbe/T/CoreCaller.lean": (
+                        "module\nimport LeanQbe.T.CoreMod\ndef cc : Nat := 2\n"
+                    ),
+                    "LeanQbe/T/RenameOld.lean": "module\ndef r : Nat := 1\n",
+                    "LeanQbe/T/RenameCaller.lean": (
+                        "module\nimport LeanQbe.T.RenameOld\ndef rc : Nat := 2\n"
+                    ),
+                    "tier1/Bao1xNetlist/CachedDel.lean": "module\ndef cd : Nat := 1\n",
+                    "tier1/Bao1xNetlist/CachedCaller.lean": (
+                        "module\nimport Bao1xNetlist.CachedDel\ndef cc : Nat := 2\n"
+                    ),
+                },
+            )
+            git_ok(repo, "init", "-q")
+            git_ok(repo, "add", "-A")
+            git_ok(repo, "commit", "-m", "init")
+            base_sha = git_ok(repo, "rev-parse", "HEAD").stdout.strip()
+
+            # Unstaged worktree rm + `git mv` without updating RenameCaller + `git rm --cached`
+            (repo / "LeanQbe/T/CoreMod.lean").unlink()
+            git_ok(repo, "mv", "LeanQbe/T/RenameOld.lean", "LeanQbe/T/RenameNew.lean")
+            git_ok(repo, "rm", "--cached", "-q", "tier1/Bao1xNetlist/CachedDel.lean")
+            (repo / "tier1/UntrackedImp.lean").write_text(
+                "module\nimport LeanQbe.T.CoreMod\n", encoding="utf-8"
+            )
+            _, errs = li.run_preflight_lean_hygiene(repo, base_sha)
+            joined = "\n".join(errs)
+            self.assertIn("LeanQbe/T/CoreCaller.lean:2: dangling import", joined)
+            self.assertIn("LeanQbe/T/RenameCaller.lean:2: dangling import", joined)
+            self.assertIn("tier1/Bao1xNetlist/CachedCaller.lean:2: dangling import", joined)
+            self.assertIn("tier1/UntrackedImp.lean:2: dangling import", joined)
+
+            # Updating/restoring clears all errors.
+            (repo / "tier1/UntrackedImp.lean").unlink()
+            (repo / "LeanQbe/T/CoreMod.lean").write_text("module\ndef c : Nat := 1\n", encoding="utf-8")
+            (repo / "LeanQbe/T/RenameCaller.lean").write_text(
+                "module\nimport LeanQbe.T.RenameNew\ndef rc : Nat := 2\n", encoding="utf-8"
+            )
+            git_ok(repo, "add", "tier1/Bao1xNetlist/CachedDel.lean")
+            _, errs_clean = li.run_preflight_lean_hygiene(repo, base_sha)
+            self.assertEqual(errs_clean, [])
+
 
 class TestL2AuditNativeExclusion(unittest.TestCase):
     """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""
@@ -1142,7 +1267,11 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             att_sha = self._commit_files(repo, {
                 "attest/lean-toolchain": _TC_VERSION, "attest/lakefile.toml": 'name = "leanqbe_attest"\n',
                 "attest/LeanQbeAttest.lean": hook,
-                "attest/Test/AttestTest.lean": "module\nmeta import LeanQbeAttest\ndef t := runAttestedWith (.axiomDecl 1)\n",
+                "attest/Test/AttestTest.lean": (
+                    "module\nmeta import LeanQbeAttest\n"
+                    "def t := runAttestedWith (.axiomDecl 1) ``sorryAx "
+                    "setImplementedBy CSimp.add skipKernelTC\n"
+                ),
             }, "add attest")
             rep_a = self._dry_audit(repo, base_sha, att_sha)
             self.assertTrue(rep_a["ok"], rep_a)
@@ -1198,7 +1327,11 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
 
     def test_r50_p1_1_bv_decide_check_sh_fail_closed_audit_axioms(self) -> None:
         chk = (REPO_ROOT / "bv_decide_qbe" / "scripts" / "check.sh").read_text(encoding="utf-8")
-        m_blk = re.search(r'(if ! AUDIT_BIN=.*?\n  "\$REPO_ROOT/scripts/headlines\.d/tier1/bv_decide_qbe\.txt"\n)', chk, re.S)
+        m_blk = re.search(
+            r'(if ! AUDIT_BIN=.*?"\$REPO_ROOT/scripts/headlines\.d/tier1/bv_decide_qbe\.txt"\nfi\n)',
+            chk,
+            re.S,
+        )
         self.assertIsNotNone(m_blk)
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -1213,7 +1346,10 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             harness.write_text(f"#!/usr/bin/env bash\nset -euo pipefail\nREPO_ROOT=\"{repo}\"\nTOTAL_STEPS=8\nRUN_SCOPE=()\n{m_blk.group(1)}\necho \"== bv_decide_qbe/scripts/check.sh: ALL PASSED ==\"\n", encoding="utf-8")  # type: ignore[union-attr]
             lake, marker = fake_bin / "lake", tmp / "audit_ran.log"
             env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}", "AUDIT_AXIOMS_CACHE_DIR": str(cache_dir)}
-            for body, needle in (("#!/usr/bin/env bash\nexit 1\n", ""), ("#!/usr/bin/env bash\nexit 0\n", "audit_axioms")):
+            for body, needle in (
+                ("#!/usr/bin/env bash\nexit 1\n", ""),
+                ("#!/usr/bin/env bash\nif [ \"${1:-}\" = setup-file ]; then echo '{}'; exit 0; fi\nexit 0\n", "audit_axioms"),
+            ):
                 lake.write_text(body, encoding="utf-8")
                 lake.chmod(0o755)
                 r = subprocess.run(["bash", str(harness)], env=env, capture_output=True, text=True)
@@ -1222,7 +1358,8 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
                 if needle:
                     self.assertIn(needle, r.stderr)
             lake.write_text(
-                f"#!/usr/bin/env bash\nset -euo pipefail\nif [ \"${{1:-}}\" = build ]; then mkdir -p \"{repo}/.lake/build/bin\"; "
+                f"#!/usr/bin/env bash\nset -euo pipefail\nif [ \"${{1:-}}\" = setup-file ]; then echo '{{}}'; exit 0; fi\n"
+                f"if [ \"${{1:-}}\" = build ]; then mkdir -p \"{repo}/.lake/build/bin\"; "
                 f"printf '#!/usr/bin/env bash\\nprintf \"%%s\\\\n\" \"$*\" > \"{marker}\"\\n' > \"{repo}/.lake/build/bin/audit_axioms\"; "
                 f"chmod +x \"{repo}/.lake/build/bin/audit_axioms\"; exit 0; fi\nshift; exec \"$@\"\n",
                 encoding="utf-8",

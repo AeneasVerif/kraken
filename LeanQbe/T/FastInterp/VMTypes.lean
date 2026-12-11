@@ -98,7 +98,7 @@ namespace VM
   | .mov d a | .cmpI _ d a _ _ | .zext d a | .sext d a _ _ | .trunc d a _
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a
-  | .movI d _ =>
+  | .movI d _ | .stackAddr d _ =>
     Frame.SlotOk s.hi d
   | .select d c a b =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi c ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b
@@ -163,6 +163,22 @@ namespace VM
       ∀ (hfn : fnIdx.toNat < P.fns.size),
         let callee := P.fns[fnIdx.toNat]
         Frame.SliceOk s.hi argBase callee.arity ∧ callee.arity.toNat ≤ callee.numSlots.toNat
+  | .callTable tblIdx idxSlot argBase _ arity retCount =>
+    Frame.SlotOk s.hi idxSlot ∧
+      tblIdx.toNat < P.callTables.size ∧
+      ∀ (hhi : s.hi.size < USize.size) (hidx : Frame.SlotOk s.hi idxSlot)
+        (htbl : tblIdx.toNat < P.callTables.size),
+        let vidx := Frame.get s.hi idxSlot hidx hhi
+        let tbl := P.callTables[tblIdx.toNat]'htbl
+        vidx.toNat < 2 ^ 32 ∧ vidx.toNat < tbl.size ∧
+          ∀ (hv : vidx.toNat < tbl.size),
+            let fnIdx := tbl[vidx.toNat]'hv
+            fnIdx.toNat < P.fns.size ∧
+              ∀ (hfn : fnIdx.toNat < P.fns.size),
+                let callee := P.fns[fnIdx.toNat]'hfn
+                callee.arity = arity ∧ callee.retCount = retCount ∧
+                  Frame.SliceOk s.hi argBase callee.arity ∧
+                  callee.arity.toNat ≤ callee.numSlots.toNat
   | .ret resBase =>
     Frame.SliceOk s.hi resBase s.retCount ∧
       match s.stk with

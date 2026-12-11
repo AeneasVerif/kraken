@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.MainCertScc
+public import LeanQbe.T.InlinePlan
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.LinkRecLemmas
@@ -112,14 +114,15 @@ a contract of the chunk's least-fixed-point semantics over `Γprev`, provided `�
 on the chunk's external signatures. -/
 private theorem acycFns_le_semScc {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     (fs : List Fn) (exits : List Sym) (extSigs : List SigEntry) (Γprev : Env)
-    (hacyc : (⟨fs, externsOfSigs extSigs, exits⟩ : Module).checkAcyclic = true)
+    (hacyc : ({ fns := fs, externs := externsOfSigs extSigs, exits := exits } :
+      Module).checkAcyclic = true)
     (hsub : ∀ f ∈ fs, f ∈ M.fns)
     (hext : ∀ g as bs, (g, as, bs) ∈ extSigs →
       ∀ xs m Q X, Γ g as bs xs m Q X → Γprev g as bs xs m Q X) :
     ∀ (i : Nat) (hi : i < fs.length) (xs : Tup Val (fs[i]).as) (m : Mem 64)
       (Q : Post (fs[i]).rs) (X : XPost),
       Γ (fs[i]).name (fs[i]).as (fs[i]).rs xs m Q X →
-      Env.semScc ⟨fs, externsOfSigs extSigs, exits⟩ Γprev
+      Env.semScc { fns := fs, externs := externsOfSigs extSigs, exits := exits } Γprev
         (fs[i]).name (fs[i]).as (fs[i]).rs xs m Q X := by
   have hcalls_all : Module.checkFnsCallsOk exits extSigs [] fs = true := by
     have h2 := ((Bool.and_eq_true _ _).mp hacyc).2
@@ -172,7 +175,8 @@ public theorem semChunks_of_moduleOk {T : Target} {lt : LegalTarget} {exits : Li
   | c :: cs, extSigs, Γprev, hall, hcalls, hsub, hext, g, as, bs, hsig, xs, m, Q, X, h => by
     obtain ⟨cc, rfl⟩ := hall c List.mem_cons_self
     simp only [checkChunksCalls, Bool.and_eq_true] at hcalls
-    have hc_acyc : (⟨cc.fs, externsOfSigs extSigs, exits⟩ : Module).checkAcyclic = true :=
+    have hc_acyc : ({ fns := cc.fs, externs := externsOfSigs extSigs, exits := exits } :
+        Module).checkAcyclic = true :=
       hcalls.1
     have hstep : ∀ g as bs, (g, as, bs) ∈ cc.fs.map Fn.sig ++ extSigs →
         ∀ xs m Q X, Γ g as bs xs m Q X →
@@ -263,6 +267,32 @@ public theorem fnSpec_native_of_linkedCert {T : Target} [PostPairOk T] {L : Targ
   have hfn := (cert.fnSpec h U.bodyEnv 0 hc hu hacyc (fun f hf => U.fn_wf hf)
     (fun f hf => U.bodyEnv_wp hf) (fun _ hx => nomatch hx)
     ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩ (fun _ hx => nomatch hx) hmem).2
+  have hsig : (fn, nativeSig l, [i64]) ∈ U.mod.sigs :=
+    List.mem_append_left _ (List.mem_map_of_mem (f := Fn.sig) hmem)
+  refine Target.FnSpec.of_spec T
+    (fnSpec_of_legalEnv_legalSig_eq (nativeSig_legalSig h64 l) h64 hsig hfn) ?_
+  intro xs m Q X hs
+  obtain ⟨_, _, hΓ⟩ := QbeUnit.bodyEnv_of_nativeSpec hs
+    (fun g cs ys m' => X g (lt.legalSig cs) (encodeTup lt cs ys) m')
+  exact hΓ
+
+/-- **Plan-inlined acyclic `LinkedCert`.** On any host `h` containing `cert.code`, the compiled
+native entry `fn` of `U` under `U.mod.inlinePlan plan` satisfies `U.nativeSpec fn l` as a
+machine-level `FnSpec` within stack bound `cert.bound fn`. -/
+public theorem fnSpec_native_of_linkedCert_inlinePlan {T : Target} [PostPairOk T]
+    {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    (U : QbeUnit) (plan : InlPlan) {nX maxBound : Nat}
+    (cert : LinkedCert T L lt hcl (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (h64 : lt.legalSig [i64] = [i64])
+    (h : T.mach.Host) (hc : cert.code.IsInfixAt (T.mach.prog h) 0) (hu : T.LabelsUnique h)
+    {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
+    (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ U.mod.fns) :
+    T.FnSpec h fn (U.nativeSpec fn l) (cert.bound fn) nX := by
+  have hfn := (cert.compiled.fnSpec_inlinePlan U.mod plan cert.fns_eq h U.bodyEnv 0 hc hu
+    (moduleOk_parts U.modOk).1 (fun f hf => U.fn_wf hf) cert.supportsAll
+    (fun f hf => U.bodyEnv_wp hf) (fun _ hx => nomatch hx)
+    ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
+    (fun _ hx => nomatch hx) hmem).2
   have hsig : (fn, nativeSig l, [i64]) ∈ U.mod.sigs :=
     List.mem_append_left _ (List.mem_map_of_mem (f := Fn.sig) hmem)
   refine Target.FnSpec.of_spec T

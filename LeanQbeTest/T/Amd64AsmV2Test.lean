@@ -45,7 +45,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Amd64AsmV2Test
 
 open Lean Lean.Meta
-open Kraken LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
+open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
 open LeanQbeTest.T.Common.Fixtures
 open LeanQbeTest.T.Common.AxiomAudit
 
@@ -428,13 +428,15 @@ private theorem xedChunk14_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk0 = tr
 private theorem xedChunk15_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk1 = true := by decide
 private theorem xedChunk16_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk2 = true := by decide
 private theorem xedChunk17_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk3 = true := by decide
+private theorem xedChunk18_ic : chunkBlocksIclassOk xedBlocksVecF64Raw = true := by decide
 
 private theorem xedSubsetRawChunks_ic_ok :
     xedSubsetRawChunks.all chunkBlocksIclassOk = true := by
   simp only [xedSubsetRawChunks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
   exact ⟨xedChunk0_ic, xedChunk1_ic, xedChunk2_ic, xedChunk3_ic, xedChunk4_ic, xedChunk5_ic,
     xedChunk6_ic, xedChunk7_ic, xedChunk8_ic, xedChunk9_ic, xedChunk10_ic, xedChunk11_ic,
-    xedChunk12_ic, xedChunk13_ic, xedChunk14_ic, xedChunk15_ic, xedChunk16_ic, xedChunk17_ic⟩
+    xedChunk12_ic, xedChunk13_ic, xedChunk14_ic, xedChunk15_ic, xedChunk16_ic, xedChunk17_ic,
+    xedChunk18_ic⟩
 
 private theorem xedSubsetBlocks_rawEntry {bi : Nat} (hlt : bi < xedSubsetBlocks.size) :
     ∃ (chunk : List (String × List String)) (ic : String) (a : String) (rest : List String),

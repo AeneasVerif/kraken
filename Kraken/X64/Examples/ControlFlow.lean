@@ -18,11 +18,9 @@ start:
   jnz start
   mov $2, %rax⸩
 
-theorem jnzNotTaken_correct [layout : WellFormedLayout jnzNotTaken] (s : MachineData) :
-    Eventually (step1 jnzNotTaken.toExecutable)
-      (fun s' =>
-        s'.pc = jnzNotTaken.toExecutable.addrOf jnzNotTaken.length ∧ s'.data.regs.rax = 2)
-      ⟨s, layout.start⟩ := by
+theorem jnzNotTaken_correct [WellFormedLayout jnzNotTaken] :
+    FragmentSpec jnzNotTaken (fun _ => True) fun _ s' => s'.regs.rax = 2 := by
+  intro s _
   kprologue jnzNotTaken with s
   sym => kstep; tactic =>
   rename_i v _
@@ -37,10 +35,9 @@ loop:
   jnz loop
   mov $42, %rax⸩
 
-theorem jnzTaken_correct [layout : WellFormedLayout jnzTaken] (s : MachineData) :
-    Eventually (step1 jnzTaken.toExecutable)
-      (fun s' => s'.pc = jnzTaken.toExecutable.addrOf jnzTaken.length ∧ s'.data.regs.rax = 42)
-      ⟨s, layout.start⟩ := by
+theorem jnzTaken_correct [WellFormedLayout jnzTaken] :
+    FragmentSpec jnzTaken (fun _ => True) fun _ s' => s'.regs.rax = 42 := by
+  intro s _
   kprologue jnzTaken with s
   sym => kstep; tactic =>
   rename_i v _

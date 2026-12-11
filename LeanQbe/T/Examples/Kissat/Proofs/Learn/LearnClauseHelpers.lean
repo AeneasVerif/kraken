@@ -564,6 +564,7 @@ public theorem learnOtfs_with_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp :
     lengths := lcLengths_of_set_tmp hi.lengths ht
     core := { hi.core with }
     last_learned := hi.last_learned
+    first_red_ok := hi.first_red_ok
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -591,6 +592,7 @@ public theorem learnSparse_of_backtrack {F0 : CNF Nat} {F_cur : List (List Nat)}
     { m6 := hi.m6
       lengths := lcLengths_of_backtrack hi.lengths hpst
       core := (hpst.sparse_of_otfs hlt).toReduce hll'
+      first_red_ok := by rw [har_eq]; exact hi.first_red_ok
       frame_dec_ok := fun L hL1 hL2 => by
         rw [hfd_eq]; exact hi.frame_dec_ok L hL1 (Nat.le_trans hL2 hcl_le)
       lit_mark_zero := by rw [hlm_eq]; exact hi.lit_mark_zero }
@@ -637,6 +639,7 @@ public theorem learnSparse_of_assignLvl {F0 : CNF Nat} {F_cur : List (List Nat)}
     { m6 := hi.m6
       lengths := lcLengths_of_assignLvl hi.lengths hte hfl hph hqp hqn hhp hps
       core := hcore'.toReduce hi.core.last_learned
+      first_red_ok := hi.first_red_ok
       frame_dec_ok := hi.frame_dec_ok
       lit_mark_zero := hi.lit_mark_zero }
 
@@ -652,6 +655,7 @@ public theorem learnSparse_of_set_iterating {F0 : CNF Nat} {F_cur : List (List N
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := sparseWatches_of_refs_subset (h' := h.set_iterating v) hi.core.watches rfl rfl
           (fun _ hr => hr) hi.core.watches.srch_ok (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩) }
+    first_red_ok := hi.first_red_ok
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -668,6 +672,7 @@ public theorem learnSparse_of_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := sparseWatches_of_refs_subset (h' := h.set_oom v) hi.core.watches rfl rfl
           (fun _ hr => hr) hi.core.watches.srch_ok (fun _ _ h0 => absurd h0 hv) }
+    first_red_ok := hi.first_red_ok
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -693,6 +698,7 @@ public theorem learnSparse_of_defrag {F0 : CNF Nat} {F_cur : List (List Nat)} {h
         watches := sparseWatches_of_same_slices (h' := defragHdr h wlen') hi.core.watches rfl
           hlay (fun _ hr => hr) hsame hi.core.watches.srch_ok
           (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩) }
+    first_red_ok := hi.first_red_ok
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -720,6 +726,11 @@ public theorem learnSparse_of_reduce {F0 : CNF Nat} {F_cur : List (List Nat)} {h
         (patchArrs_mem vs reduceArrays vs_r (a := .reason) (by decide))
         (patchArrs_mem vs reduceArrays vs_r (a := .trail_pos) (by decide))
         (patchArrs_mem vs reduceArrays vs_r (a := .frame_trail) (by decide))
+      first_red_ok := by
+        have har_eq : (patchArrs vs reduceArrays vs_r).arena = vs_r.arena :=
+          patchArrs_mem vs reduceArrays vs_r (a := .arena) (by decide)
+        rw [har_eq]
+        exact hf.invW.first_red_ok
       frame_dec_ok := fun L h1 h2 => by rw [hfd_eq]; exact hf.invW.frame_dec_ok L h1 h2
       lit_mark_zero := fun l hl => by rw [hlm_eq]; exact hi.lit_mark_zero l (hmv ▸ hl) }
 
@@ -748,6 +759,11 @@ public theorem learnSparse_of_reducePurge {F0 : CNF Nat} {F_cur : List (List Nat
         (patchArrs_mem vs reducePurgeArrays vs_r (a := .reason) (by decide))
         (patchArrs_mem vs reducePurgeArrays vs_r (a := .trail_pos) (by decide))
         (patchArrs_mem vs reducePurgeArrays vs_r (a := .frame_trail) (by decide))
+      first_red_ok := by
+        have har_eq : (patchArrs vs reducePurgeArrays vs_r).arena = vs_r.arena :=
+          patchArrs_mem vs reducePurgeArrays vs_r (a := .arena) (by decide)
+        rw [har_eq]
+        exact hpst.first_red_pres hi.first_red_ok
       frame_dec_ok := fun L h1 h2 => by
         rw [hfd_eq, hpst.cur_vars_eq]
         exact hi.frame_dec_ok L h1 (Nat.le_trans h2 hpst.cur_level_le)
@@ -773,6 +789,7 @@ public theorem learnSparse_of_newClauseBin {F0 : CNF Nat} {F_cur : List (List Na
         arena := arenaClausesInv_congr_hdr hi.core.arena rfl rfl
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := hw }
+    first_red_ok := hi.first_red_ok
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -788,6 +805,8 @@ public theorem learnSparse_of_newClauseLarge {F0 : CNF Nat} {F_cur : List (List 
     (hnd' : ArenaVarsNodup (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar')
     (hw' : SparseWatchesInv F_cur (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar'
       wvec' wstk')
+    (hfrok : FirstReducibleOk h vs.arena →
+      FirstReducibleOk (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar')
     (hpres : ∀ ref ∈ arenaClauseRefs h vs.arena,
       ref ∈ arenaClauseRefs (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar' ∧
       arenaClauseGarb ar' ref = arenaClauseGarb vs.arena ref ∧
@@ -822,6 +841,7 @@ public theorem learnSparse_of_newClauseLarge {F0 : CNF Nat} {F_cur : List (List 
             dsimp only
             rw [(hpres _ hrs.1).2.2]
             exact hi.core.reason_lit_mem idx hidx hne hlg }
+      first_red_ok := hfrok hi.first_red_ok
       frame_dec_ok := hi.frame_dec_ok
       lit_mark_zero := hi.lit_mark_zero }
 
@@ -843,6 +863,8 @@ public theorem learnSparse_of_orUsed31 {F0 : CNF Nat} {F_cur : List (List Nat)} 
   refine ⟨{ m6 := hi.m6
             lengths := lcLengths_of_set_arena hi.lengths (by simp [ar', hi.lengths.arena_len_arr])
             core := hc'
+            first_red_ok :=
+              firstReducibleOk_of_refs_subset hi.first_red_ok rfl (fun r hr => hrefs.symm ▸ hr)
             frame_dec_ok := hi.frame_dec_ok
             lit_mark_zero := hi.lit_mark_zero }, hrefs, hprops⟩
 
@@ -943,6 +965,8 @@ public theorem learnSparse_of_eagerSubsume {F0 : CNF Nat} {F_cur : List (List Na
             dsimp only
             rw [hrel.lits_eq _ hrs.1]
             exact hi.core.reason_lit_mem idx hidx hne hlg }
+      first_red_ok :=
+        firstReducibleOk_of_refs_subset hi.first_red_ok rfl (fun r hr => hrefs.symm ▸ hr)
       frame_dec_ok := hi.frame_dec_ok
       lit_mark_zero := hi.lit_mark_zero }
 

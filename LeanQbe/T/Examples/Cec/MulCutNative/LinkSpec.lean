@@ -7,8 +7,9 @@ module
 public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
+import LeanQbe.T.Examples.CircuitLib.RadixTree
 
-@[expose] public section
+public section
 
 /-!
 # `MulCutNative` v2 Linkage Specification & Compositional Soundness
@@ -43,26 +44,26 @@ open LeanQbe.T.Examples.Cec.Ref
 /-! ## 1. Constants & Framed Byte-Slice Codec -/
 
 /-- Wire magic for `MulCutLink` witness buffers (`"MCL1"` little-endian). -/
-def mulCutLinkMagic : UInt32 := 0x314C434D
+@[expose] def mulCutLinkMagic : UInt32 := 0x314C434D
 
 /-- Wire version for `MulCutLink` witness buffers (`1`). -/
-def mulCutLinkVersion : UInt32 := 1
+@[expose] def mulCutLinkVersion : UInt32 := 1
 
 /-- Maximum lane count accepted by `mul_cut_link_check`. -/
-def mulCutLinkMaxLanes : Nat := 1024
+@[expose] def mulCutLinkMaxLanes : Nat := 1024
 
 /-- Maximum slice width per `BVP1` lane buffer (`1..128`). -/
-def mulCutLinkMaxSliceLen : Nat := 128
+@[expose] def mulCutLinkMaxSliceLen : Nat := 128
 
 /-- Sentinel `UInt32` marking an unmapped PI or out-of-COI lane gate (`0xFFFFFFFF`). -/
-def mulCutLinkUnmapped : UInt32 := 0xFFFFFFFF
+@[expose] def mulCutLinkUnmapped : UInt32 := 0xFFFFFFFF
 
 /-- Frame a list of byte buffers as `[len_0:u32][b_0][len_1:u32][b_1]...`. -/
-def packFramedBytes (items : List (List UInt8)) : List UInt8 :=
+@[expose] def packFramedBytes (items : List (List UInt8)) : List UInt8 :=
   items.flatMap fun b => u32ToBytesLE (UInt32.ofNat b.length) ++ b
 
 /-- Unpack `k` framed 4-byte-aligned sub-buffers starting at byte offset `pos`. -/
-def unpackFramedBytesAux : Nat → List UInt8 → Nat → Option (List (List UInt8) × Nat)
+@[expose] def unpackFramedBytesAux : Nat → List UInt8 → Nat → Option (List (List UInt8) × Nat)
   | 0, _, pos => some ([], pos)
   | k + 1, bs, pos =>
     if pos + 4 ≤ bs.length ∧ pos % 4 = 0 then
@@ -331,7 +332,7 @@ theorem unpackFramedBytes_pack_unique :
 /-! ## 2. Word-Level `CEC2` Validity & Exact `parseCecProb` Bridge -/
 
 /-- Exact word-level well-formedness predicate for a `CEC2` buffer `bs`. -/
-def cec2ValidBs (bs : List UInt8) : Prop :=
+@[expose] def cec2ValidBs (bs : List UInt8) : Prop :=
   20 ≤ bs.length ∧ bs.length % 4 = 0 ∧
   word32At bs 0 = cec2Magic ∧ word32At bs 1 = cec2Version ∧
   let nPi := (word32At bs 2).toNat
@@ -347,7 +348,7 @@ def cec2ValidBs (bs : List UInt8) : Prop :=
     ((word32At bs (5 + 2 * nG + 2 * o + 1)) >>> 1).toNat < nPi + 1 + nG)
 
 /-- Construct the `CecProb` decoded from a valid `CEC2` buffer `bs`. -/
-def cecProbOfValidBs (bs : List UInt8) : CecProb :=
+@[expose] def cecProbOfValidBs (bs : List UInt8) : CecProb :=
   let nPi := (word32At bs 2).toNat
   let nG := (word32At bs 3).toNat
   let nO := (word32At bs 4).toNat
@@ -514,7 +515,7 @@ theorem parseCecProb_of_cec2ValidBs {bs : List UInt8} (h : cec2ValidBs bs) :
 
 /-- Exact `BVP1` lane output node index (`side = 0` for LHS/Gold, `side = 1` for RHS/Impl,
 `j < sliceLen`). -/
-def bvpOutNode (bs : List UInt8) (nodesOff nCore sliceLen side j : Nat) : Nat :=
+@[expose] def bvpOutNode (bs : List UInt8) (nodesOff nCore sliceLen side j : Nat) : Nat :=
   if sliceLen == 1 then
     let eqNode := nCore
     (word32At bs (nodesOff + 5 * eqNode + 2 + side)).toNat
@@ -527,7 +528,7 @@ def bvpOutNode (bs : List UInt8) (nodesOff nCore sliceLen side j : Nat) : Nat :=
 
 /-- Exact word-level well-formedness predicate for a `BVP1` lane buffer `bs` with width
 `sliceLen ∈ [1, 128]`. Every node `< nCore` is a 1-bit `(const/var/and, not)` pair. -/
-def bvpLaneValidBs (bs : List UInt8) (sliceLen : Nat) : Prop :=
+@[expose] def bvpLaneValidBs (bs : List UInt8) (sliceLen : Nat) : Prop :=
   1 ≤ sliceLen ∧ sliceLen ≤ mulCutLinkMaxSliceLen ∧
   32 ≤ bs.length ∧ bs.length % 4 = 0 ∧
   (word32At bs 0).toNat = BVProgInit.bvpMagic ∧
@@ -701,195 +702,24 @@ theorem bvpCoreEval_even_and (bs : List UInt8) (nodesOff : Nat) (iv : Nat → Bo
   have h1 : 2 * m ≠ 1 := by omega
   simp [h0, h1, hop, ha, hb, BVProgInit.opAnd, BVProgInit.opVar, halt, hblt]
 
-/-! ### 3a. Self-Contained `BVProgInit` RadixTree + Assignment Bridge (`<= std3`) -/
+/-! ### 3a. Shared `BVProgInit` RadixTree + Assignment Bridge (`<= std3`) -/
 
-private def bvpAssignOfBool (iv : Nat → Bool) (n : Nat) : BVProgInit.Assignment :=
-  let rec build (lo len : Nat) : BVProgInit.Assignment :=
-    match len with
-    | 0 => .leaf ⟨BitVec.ofBool (iv lo)⟩
-    | 1 => .leaf ⟨BitVec.ofBool (iv lo)⟩
-    | m + 2 =>
-      let half := (m + 2) / 2
-      .branch (lo + half) (build lo half) (build (lo + half) (m + 2 - half))
-  build 0 n
-
-private theorem bvpAssignOfBool_build_get (iv : Nat → Bool) :
-    ∀ (len lo i : Nat), lo ≤ i → i < lo + len →
-      (bvpAssignOfBool.build iv lo len).get i = ⟨BitVec.ofBool (iv i)⟩ := by
-  intro len
-  induction len using Nat.strongRecOn with
-  | ind len ih =>
-    intro lo i hlo hhi
-    match len with
-    | 0 => omega
-    | 1 =>
-      have : i = lo := by omega
-      subst this; unfold bvpAssignOfBool.build Lean.RArray.get; rfl
-    | m + 2 =>
-      by_cases hlt : i < lo + (m + 2) / 2
-      · have hble : (lo + (m + 2) / 2).ble i = false := by
-          cases h : (lo + (m + 2) / 2).ble i
-          · rfl
-          · have := Nat.ble_eq.mp h; omega
-        have hstep : (bvpAssignOfBool.build iv lo (m + 2)).get i =
-            (bvpAssignOfBool.build iv lo ((m + 2) / 2)).get i := by
-          conv => lhs; unfold bvpAssignOfBool.build; unfold Lean.RArray.get
-          dsimp only; rw [hble]
-        rw [hstep]
-        exact ih _ (by omega) lo i hlo hlt
-      · have hble : (lo + (m + 2) / 2).ble i = true := Nat.ble_eq.mpr (by omega)
-        have hstep : (bvpAssignOfBool.build iv lo (m + 2)).get i =
-            (bvpAssignOfBool.build iv (lo + (m + 2) / 2) (m + 2 - (m + 2) / 2)).get i := by
-          conv => lhs; unfold bvpAssignOfBool.build; unfold Lean.RArray.get
-          dsimp only; rw [hble]
-        rw [hstep]
-        exact ih _ (by omega) (lo + (m + 2) / 2) i (by omega) (by omega)
+private abbrev bvpAssignOfBool := CircuitLib.RadixTree.bvpAssignOfBool
 
 private theorem bvpAssignOfBool_get (iv : Nat → Bool) {n i : Nat} (hi : i < n) :
     (bvpAssignOfBool iv n).get i = ⟨BitVec.ofBool (iv i)⟩ :=
-  bvpAssignOfBool_build_get iv n 0 i (Nat.zero_le _) (by omega)
-
-private theorem rdx_beq_false {a : Nat} (h : a ≠ 0) : Nat.beq a 0 = false := by
-  cases hq : Nat.beq a 0
-  · rfl
-  · exact absurd (Nat.eq_of_beq_eq_true hq) h
-
-private theorem rdx_getAux_empty {α : Type} :
-    ∀ (f idx : Nat), BVProgInit.RadixTree.getAux (α := α) f .empty idx = none
-  | 0, _ => rfl
-  | _ + 1, _ => rfl
-
-private theorem rdx_blt0 : Nat.blt 0 2 = true := rfl
-private theorem rdx_blt1 : Nat.blt 1 2 = true := rfl
-private theorem rdx_blt2 : Nat.blt 2 2 = false := rfl
-private theorem rdx_blt3 : Nat.blt 3 2 = false := rfl
-private theorem rdx_beq00 : Nat.beq 0 0 = true := rfl
-private theorem rdx_beq10 : Nat.beq 1 0 = false := rfl
-private theorem rdx_beq22 : Nat.beq 2 2 = true := rfl
-private theorem rdx_beq32 : Nat.beq 3 2 = false := rfl
-
-private theorem rdx_getAux_insertAux_same {α : Type} :
-    ∀ (f : Nat) (t : BVProgInit.RadixTree α) (idx : Nat) (x : α),
-      idx < 4 ^ f →
-      BVProgInit.RadixTree.getAux f (BVProgInit.RadixTree.insertAux f t idx x) idx = some x
-  | 0, t, idx, _, h => by
-    have : idx = 0 := by omega
-    subst this; cases t <;> rfl
-  | f + 1, t, idx, x, h => by
-    by_cases h0 : idx = 0
-    · subst h0; cases t <;> simp [BVProgInit.RadixTree.insertAux, BVProgInit.RadixTree.getAux]
-    · have hbeq := rdx_beq_false h0
-      have hdiv : idx / 4 < 4 ^ f := by have := Nat.pow_succ 4 f; omega
-      have hmod : idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 := by omega
-      cases t with
-      | empty =>
-        rcases hmod with hm | hm | hm | hm <;> (
-          unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-            rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-            rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]
-          exact rdx_getAux_insertAux_same f .empty (idx / 4) x hdiv)
-      | node v c0 c1 c2 c3 =>
-        rcases hmod with hm | hm | hm | hm <;> (
-          unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-            rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-            rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32])
-        · exact rdx_getAux_insertAux_same f c0 (idx / 4) x hdiv
-        · exact rdx_getAux_insertAux_same f c1 (idx / 4) x hdiv
-        · exact rdx_getAux_insertAux_same f c2 (idx / 4) x hdiv
-        · exact rdx_getAux_insertAux_same f c3 (idx / 4) x hdiv
-
-private theorem rdx_getAux_insertAux_ne {α : Type} :
-    ∀ (f : Nat) (t : BVProgInit.RadixTree α) (i j : Nat) (x : α),
-      i < 4 ^ f → j < 4 ^ f → i ≠ j →
-      BVProgInit.RadixTree.getAux f (BVProgInit.RadixTree.insertAux f t i x) j =
-        BVProgInit.RadixTree.getAux f t j
-  | 0, _, i, j, _, hi, hj, hne => by omega
-  | f + 1, t, i, j, x, hi, hj, hne => by
-    have hp := Nat.pow_succ 4 f
-    by_cases hi0 : i = 0
-    · subst hi0
-      have hbj := rdx_beq_false (fun h => hne h.symm)
-      cases t with
-      | empty =>
-        unfold BVProgInit.RadixTree.insertAux BVProgInit.RadixTree.getAux
-        simp only [hbj]
-        rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-          hm | hm | hm | hm <;>
-          simp only [hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-            rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32, rdx_getAux_empty]
-      | node v c0 c1 c2 c3 =>
-        unfold BVProgInit.RadixTree.insertAux
-        conv => lhs; unfold BVProgInit.RadixTree.getAux
-        conv => rhs; unfold BVProgInit.RadixTree.getAux
-        simp only [hbj]
-    · have hbi := rdx_beq_false hi0
-      by_cases hj0 : j = 0
-      · subst hj0
-        cases t with
-        | empty =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hm | hm | hm | hm <;> (
-            unfold BVProgInit.RadixTree.insertAux
-            simp only [hbi, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]; rfl)
-        | node v c0 c1 c2 c3 =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hm | hm | hm | hm <;> (
-            unfold BVProgInit.RadixTree.insertAux
-            simp only [hbi, hm, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]; rfl)
-      · have hbj := rdx_beq_false hj0
-        have hi4 : i / 4 < 4 ^ f := by omega
-        have hj4 : j / 4 < 4 ^ f := by omega
-        cases t with
-        | empty =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hmi | hmi | hmi | hmi <;>
-          rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-            hmj | hmj | hmj | hmj <;> (
-            unfold BVProgInit.RadixTree.insertAux
-            simp only [hbi, hmi, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]
-            conv => lhs; unfold BVProgInit.RadixTree.getAux
-            simp only [hbj, hmj, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32, rdx_getAux_empty]) <;> (
-            rw [rdx_getAux_insertAux_ne f .empty (i / 4) (j / 4) x hi4 hj4 (by omega)]
-            exact rdx_getAux_empty f (j / 4))
-        | node v c0 c1 c2 c3 =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hmi | hmi | hmi | hmi <;>
-          rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-            hmj | hmj | hmj | hmj <;> (
-            unfold BVProgInit.RadixTree.insertAux
-            simp only [hbi, hmi, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32]
-            conv => lhs; unfold BVProgInit.RadixTree.getAux
-            conv => rhs; unfold BVProgInit.RadixTree.getAux
-            simp only [hbj, hmj, rdx_blt0, rdx_blt1, rdx_blt2, rdx_blt3,
-              rdx_beq00, rdx_beq10, rdx_beq22, rdx_beq32])
-          · exact rdx_getAux_insertAux_ne f c0 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact rdx_getAux_insertAux_ne f c1 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact rdx_getAux_insertAux_ne f c2 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact rdx_getAux_insertAux_ne f c3 (i / 4) (j / 4) x hi4 hj4 (by omega)
+  CircuitLib.RadixTree.bvpAssignOfBool_get iv hi
 
 private theorem rdx_get?_insert_same {α : Type} (t : BVProgInit.RadixTree α)
     {idx : Nat} (h : idx < BVProgInit.u32Bound) (x : α) :
     (t.insert idx x).get? idx = some x :=
-  rdx_getAux_insertAux_same 16 t idx x (by unfold BVProgInit.u32Bound at h; omega)
+  CircuitLib.RadixTree.radixTree_get?_insert_same t x h
 
 private theorem rdx_get?_insert_ne {α : Type} (t : BVProgInit.RadixTree α)
     {i j : Nat} (hi : i < BVProgInit.u32Bound) (hj : j < BVProgInit.u32Bound)
     (hne : i ≠ j) (x : α) :
     (t.insert i x).get? j = t.get? j :=
-  rdx_getAux_insertAux_ne 16 t i j x
-    (by unfold BVProgInit.u32Bound at hi; omega)
-    (by unfold BVProgInit.u32Bound at hj; omega) hne
+  CircuitLib.RadixTree.radixTree_get?_insert_ne t x hi hj hne
 
 private theorem bytesToWordsLE_eq_word32At :
     ∀ (n : Nat) (bs : List UInt8),
@@ -899,7 +729,9 @@ private theorem bytesToWordsLE_eq_word32At :
   | 0, _ :: _, h => by simp at h
   | n + 1, b0 :: b1 :: b2 :: b3 :: rest, h => by
     have hrest : rest.length = 4 * n := by simp at h; omega
-    unfold BVProgInit.bytesToWordsLE
+    change (match BVProgInit.bytesToWordsLE rest with
+      | some ws => some (BVProgInit.u32OfBytesLE b0 b1 b2 b3 :: ws)
+      | none => none) = _
     rw [bytesToWordsLE_eq_word32At n rest hrest]
     rw [Option.some.injEq, List.range_succ_eq_map, List.map_cons, List.map_map, List.cons.injEq]
     constructor
@@ -1018,7 +850,13 @@ private theorem parseVars_valid (bs : List UInt8) (tot nVars : Nat) :
       (by omega) hlen hbd hacc' (fun k h1' h2' => hwf k (by omega) h2')
     refine ⟨vars, ?_, hv⟩
     rw [h1]
-    unfold BVProgInit.parseVars
+    change (match BVProgInit.isU32 (word32At bs (8 + 2 * idx)).toNat &&
+        BVProgInit.isU32 (word32At bs (8 + 2 * idx + 1)).toNat with
+      | true => BVProgInit.parseVars rem (idx + 1)
+          (acc.insert idx
+            ⟨(word32At bs (8 + 2 * idx)).toNat, (word32At bs (8 + 2 * idx + 1)).toNat⟩)
+          (((List.range tot).map fun i => (word32At bs i).toNat).drop (8 + 2 * idx + 2))
+      | false => none) = _
     rw [isU32_word32At, isU32_word32At]
     simp only [Bool.and_self, hk0, hk1, show 8 + 2 * idx + 2 = 8 + 2 * (idx + 1) by omega]
     exact hp
@@ -1034,9 +872,12 @@ private theorem decodeNode_opConst1 (vars : BVProgInit.BinTree BVProgInit.VarEnt
       show Nat.beq 1 0 = false from rfl]
   dsimp only
   rw [show (1 + 31) / 32 = 1 from rfl]
-  unfold BVProgInit.readConstNatAux
-  rw [Nat.add_zero, hc]
-  simp [BVProgInit.readConstNatAux]
+  have hRc : BVProgInit.readConstNatAux cwords a 1 0 = some val := by
+    change (match cwords.get? (a + 0) with
+      | some w => some (0 * BVProgInit.u32Bound + w)
+      | none => none) = some val
+    rw [Nat.add_zero, hc]; dsimp only; rw [Nat.zero_mul, Nat.zero_add]
+  rw [hRc]
 
 private theorem decodeNode_opVar1 (vars : BVProgInit.BinTree BVProgInit.VarEntry)
     (cwords : BVProgInit.BinTree Nat) (nodes : BVProgInit.BinTree BVProgInit.ProgNode)
@@ -1120,6 +961,68 @@ private theorem bv_cast_getLsbD {w1 w2 : Nat} (h : w1 = w2) (x : BitVec w1) (j :
 /-- Semantic invariant for parsed `BVP1` nodes `< limit`:
 every core node `id < min limit nCore` is `.bv 1 e` with
 `e.eval assign = BitVec.ofBool (bvpCoreEval iv id)`. -/
+private theorem parseNodes_zero (vars : BVProgInit.BinTree BVProgInit.VarEntry)
+    (cwords : BVProgInit.BinTree Nat) (idx : Nat)
+    (acc : BVProgInit.BinTree BVProgInit.ProgNode) (xs : List Nat) :
+    BVProgInit.parseNodes vars cwords 0 idx acc xs = some (acc, xs) := rfl
+
+private theorem parseNodes_succ_cons (vars : BVProgInit.BinTree BVProgInit.VarEntry)
+    (cwords : BVProgInit.BinTree Nat) (m idx : Nat)
+    (acc : BVProgInit.BinTree BVProgInit.ProgNode)
+    (op w a b c : Nat) (rest : List Nat) :
+    BVProgInit.parseNodes vars cwords (m + 1) idx acc (op :: w :: a :: b :: c :: rest) =
+      match BVProgInit.isU32 op && BVProgInit.isU32 w && BVProgInit.isU32 a &&
+         BVProgInit.isU32 b && BVProgInit.isU32 c with
+      | true =>
+        match BVProgInit.decodeNode vars cwords acc op w a b c with
+        | some nd => BVProgInit.parseNodes vars cwords m (idx + 1) (acc.insert idx nd) rest
+        | none => none
+      | false => none := rfl
+
+private theorem parseNodes_compose (vars : BVProgInit.BinTree BVProgInit.VarEntry)
+    (cwords : BVProgInit.BinTree Nat) :
+    ∀ (m n idx : Nat) (acc nd1 : BVProgInit.BinTree BVProgInit.ProgNode) (xs ys : List Nat),
+      BVProgInit.parseNodes vars cwords m idx acc xs = some (nd1, ys) →
+      BVProgInit.parseNodes vars cwords (m + n) idx acc xs =
+        BVProgInit.parseNodes vars cwords n (idx + m) nd1 ys
+  | 0, _, _, _, _, _, _, h => by
+    rw [parseNodes_zero] at h
+    injection h with h
+    rcases Prod.mk.inj h with ⟨rfl, rfl⟩; simp
+  | m + 1, n, idx, acc, nd1, xs, ys, h => by
+    cases xs with
+    | nil => cases (show none = some (nd1, ys) from h)
+    | cons op xs1 =>
+      cases xs1 with
+      | nil => cases (show none = some (nd1, ys) from h)
+      | cons w xs2 =>
+        cases xs2 with
+        | nil => cases (show none = some (nd1, ys) from h)
+        | cons a xs3 =>
+          cases xs3 with
+          | nil => cases (show none = some (nd1, ys) from h)
+          | cons b xs4 =>
+            cases xs4 with
+            | nil => cases (show none = some (nd1, ys) from h)
+            | cons c rest =>
+              rw [parseNodes_succ_cons] at h
+              cases hu : (BVProgInit.isU32 op && BVProgInit.isU32 w && BVProgInit.isU32 a &&
+                  BVProgInit.isU32 b && BVProgInit.isU32 c) with
+              | false => rw [hu] at h; cases h
+              | true =>
+                rw [hu] at h; dsimp only at h
+                cases hd : BVProgInit.decodeNode vars cwords acc op w a b c with
+                | none => rw [hd] at h; cases h
+                | some nd =>
+                  rw [hd] at h; dsimp only at h
+                  rw [show m + 1 + n = (m + n) + 1 by omega]
+                  rw [parseNodes_succ_cons]
+                  rw [hu]; dsimp only; rw [hd]; dsimp only
+                  have hI := parseNodes_compose vars cwords m n (idx + 1)
+                    (acc.insert idx nd) nd1 rest ys h
+                  rw [show idx + 1 + m = idx + (m + 1) by omega] at hI
+                  exact hI
+
 private def CoreNodesOk (bs : List UInt8) (nodesOff : Nat) (iv : Nat → Bool)
     (assign : BVProgInit.Assignment) (nodes : BVProgInit.BinTree BVProgInit.ProgNode)
     (limit : Nat) : Prop :=
@@ -1188,7 +1091,7 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
     · rw [hS0]
       simp only [List.range_succ, List.range_zero, List.nil_append, List.map_cons,
         List.map_nil, List.cons_append, Nat.add_zero]
-      unfold BVProgInit.parseNodes
+      rw [parseNodes_succ_cons]
       rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
       simp only [Bool.and_self]
       dsimp only [nodesOff]
@@ -1204,7 +1107,7 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
         show 10 + 2 * nVars + 5 + 3 = 10 + 2 * nVars + 8 by omega,
         show 10 + 2 * nVars + 5 + 4 = 10 + 2 * nVars + 9 by omega,
         show 10 + 2 * nVars + 5 + 5 = 10 + 2 * nVars + 10 by omega]
-      unfold BVProgInit.parseNodes
+      rw [parseNodes_succ_cons]
       rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
       simp only [Bool.and_self]
       rw [hN1.1, hN1.2.1, hN1.2.2.1, hN1.2.2.2.1, hN1.2.2.2.2, hD1]
@@ -1253,14 +1156,15 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
         · refine ⟨.var (word32At bs (nodesOff + 5 * (2 * m) + 2)).toNat, ?_, ?_⟩
           · rw [hOpV, hB0]; exact decodeNode_opVar1 vars cwords acc (hVars _ hALt)
           · rw [bvpCoreEval_even_var bs nodesOff iv hm hOpV rfl]
-            unfold BVProgInit.BVExpr.eval
+            change (let packed := assign.get (word32At bs (nodesOff + 5 * (2 * m) + 2)).toNat
+              if h : packed.w = 1 then h ▸ packed.bv else BitVec.truncate 1 packed.bv) = _
             rw [bvpAssignOfBool_get iv hALt]; rfl
         · obtain ⟨eA, hGA, hEA⟩ := hOk _ hALt
           obtain ⟨eB, hGB, hEB⟩ := hOk _ hBLt
           refine ⟨.bin eA .and eB, ?_, ?_⟩
           · rw [hOpA]; exact decodeNode_opAnd1 vars cwords acc hGA hGB
           · rw [bvpCoreEval_even_and bs nodesOff iv hm hOpA rfl rfl hALt hBLt]
-            unfold BVProgInit.BVExpr.eval BVProgInit.BVBinOp.eval
+            change (BVProgInit.BVExpr.eval assign eA &&& BVProgInit.BVExpr.eval assign eB) = _
             rw [hEA, hEB]
             cases bvpCoreEval bs nodesOff iv (word32At bs (nodesOff + 5 * (2 * m) + 2)).toNat <;>
             cases bvpCoreEval bs nodesOff iv (word32At bs (nodesOff + 5 * (2 * m) + 3)).toNat <;>
@@ -1278,7 +1182,7 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
         · subst h1
           refine ⟨.un .not eEv, rdx_get?_insert_same acc1 hOdLt _, ?_⟩
           rw [bvpCoreEval_odd]
-          unfold BVProgInit.BVExpr.eval BVProgInit.BVUnOp.eval
+          change (~~~ BVProgInit.BVExpr.eval assign eEv) = _
           rw [hEvEval]
           cases bvpCoreEval bs nodesOff iv (2 * m) <;> rfl
         · by_cases h2 : id = 2 * m
@@ -1299,7 +1203,7 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
       rw [hS0]
       simp only [List.range_succ, List.range_zero, List.nil_append, List.map_cons,
         List.map_nil, List.cons_append, Nat.add_zero]
-      unfold BVProgInit.parseNodes
+      rw [parseNodes_succ_cons]
       rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
       simp only [Bool.and_self]
       rw [hbw, hc, hDecEvEq]
@@ -1309,7 +1213,7 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
         List.map_nil, List.cons_append, Nat.add_zero,
         show nodesOff + 5 * (2 * m) + 5 = nodesOff + 5 * (2 * m + 1) by omega]
       rw [show nodesOff + 5 * (2 * m + 1) + 5 = nodesOff + 5 * (2 * (m + 1)) by omega]
-      unfold BVProgInit.parseNodes
+      rw [parseNodes_succ_cons]
       rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
       simp only [Bool.and_self]
       rw [hNOp, hNBw, hNA, hNB, hNC, hDecOd]
@@ -1317,79 +1221,16 @@ private theorem parseNodes_core_valid (bs : List UInt8) (tot nVars nCore : Nat)
       rw [show 2 * m + 1 + 1 = 2 * (m + 1) by omega]
       exact hRest
   -- Combine step 1 (nodes 0..1) and step 2 (nodes 2..nCore-1)
-  have hCompose : ∀ (m n idx : Nat) (acc nd1 : BVProgInit.BinTree BVProgInit.ProgNode)
-      (xs ys : List Nat),
-      BVProgInit.parseNodes vars cwords m idx acc xs = some (nd1, ys) →
-      BVProgInit.parseNodes vars cwords (m + n) idx acc xs =
-        BVProgInit.parseNodes vars cwords n (idx + m) nd1 ys := by
-    intro m
-    induction m with
-    | zero =>
-      intro n idx acc nd1 xs ys h
-      simp only [BVProgInit.parseNodes, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      simp
-    | succ m ihm =>
-      intro n idx acc nd1 xs ys h
-      match xs with
-      | op :: w :: a :: b :: c :: rest =>
-        simp only [BVProgInit.parseNodes] at h
-        cases hu : (BVProgInit.isU32 op && BVProgInit.isU32 w && BVProgInit.isU32 a &&
-            BVProgInit.isU32 b && BVProgInit.isU32 c) with
-        | false => rw [hu] at h; cases h
-        | true =>
-          rw [hu] at h; dsimp only at h
-          cases hd : BVProgInit.decodeNode vars cwords acc op w a b c with
-          | none => rw [hd] at h; cases h
-          | some nd =>
-            rw [hd] at h; dsimp only at h
-            rw [show m + 1 + n = (m + n) + 1 by omega]
-            conv => lhs; unfold BVProgInit.parseNodes
-            rw [hu]; dsimp only; rw [hd]; dsimp only
-            have hI := ihm n (idx + 1) (acc.insert idx nd) nd1 rest ys h
-            rw [show idx + 1 + m = idx + (m + 1) by omega] at hI
-            exact hI
-      | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] => simp [BVProgInit.parseNodes] at h
   obtain ⟨nd2, hP2, hOk2⟩ := h01
   obtain ⟨ndFin, hPRest, hOkFin⟩ := hStep ((nCore - 2) / 2) 1 nd2 (Nat.le_refl 1) (by omega) hOk2
   refine ⟨ndFin, ?_, hOkFin⟩
   rw [show nCore = 2 + 2 * ((nCore - 2) / 2) by omega]
-  rw [hCompose 2 (2 * ((nCore - 2) / 2)) 0 .empty nd2 _ _ hP2]
+  rw [parseNodes_compose vars cwords 2 (2 * ((nCore - 2) / 2)) 0 .empty nd2 _ _ hP2]
   have hZ : 0 + 2 = 2 * 1 := rfl
   have h10 : nodesOff + 10 = nodesOff + 5 * (2 * 1) := by omega
   have hNCEq : 2 + 2 * ((nCore - 2) / 2) = nCore := by omega
   rw [hZ, h10, hNCEq]
   exact hPRest
-
-private theorem parseNodes_compose (vars : BVProgInit.BinTree BVProgInit.VarEntry)
-    (cwords : BVProgInit.BinTree Nat) :
-    ∀ (m n idx : Nat) (acc nd1 : BVProgInit.BinTree BVProgInit.ProgNode) (xs ys : List Nat),
-      BVProgInit.parseNodes vars cwords m idx acc xs = some (nd1, ys) →
-      BVProgInit.parseNodes vars cwords (m + n) idx acc xs =
-        BVProgInit.parseNodes vars cwords n (idx + m) nd1 ys
-  | 0, _, _, _, _, _, _, h => by
-    simp only [BVProgInit.parseNodes, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩; simp
-  | m + 1, n, idx, acc, nd1, xs, ys, h => by
-    match xs with
-    | op :: w :: a :: b :: c :: rest =>
-      simp only [BVProgInit.parseNodes] at h
-      cases hu : (BVProgInit.isU32 op && BVProgInit.isU32 w && BVProgInit.isU32 a &&
-          BVProgInit.isU32 b && BVProgInit.isU32 c) with
-      | false => rw [hu] at h; cases h
-      | true =>
-        rw [hu] at h; dsimp only at h
-        cases hd : BVProgInit.decodeNode vars cwords acc op w a b c with
-        | none => rw [hd] at h; cases h
-        | some nd =>
-          rw [hd] at h; dsimp only at h
-          rw [show m + 1 + n = (m + n) + 1 by omega]
-          conv => lhs; unfold BVProgInit.parseNodes
-          rw [hu]; dsimp only; rw [hd]; dsimp only
-          have hI := parseNodes_compose vars cwords m n (idx + 1) (acc.insert idx nd) nd1 rest ys h
-          rw [show idx + 1 + m = idx + (m + 1) by omega] at hI
-          exact hI
-    | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] => simp [BVProgInit.parseNodes] at h
 
 /-- Parse one `opAppend` chain of `len - 1` nodes (`len ≥ 2`), preserving all prior nodes `< base`
 and returning a `BitVec len` expression whose `j`-th LSB is `bvpCoreEval iv (outNode j)`. -/
@@ -1493,7 +1334,7 @@ private theorem parseNodes_appendChain (bs : List UInt8) (tot nodesOff nCore bas
         rw [hS]
         simp only [List.range_succ, List.range_zero, List.nil_append,
           List.map_cons, List.map_nil, List.cons_append, Nat.add_zero]
-        unfold BVProgInit.parseNodes
+        rw [parseNodes_succ_cons]
         rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
         have hOp' : (word32At bs (nodesOff + 5 * (base + m))).toNat = BVProgInit.opAppend := by
           simpa [Nat.add_sub_cancel] using hOp
@@ -1511,8 +1352,8 @@ private theorem parseNodes_appendChain (bs : List UInt8) (tot nodesOff nCore bas
         rw [rdx_get?_insert_ne ndPrev (by omega) (by omega) (by omega)]
         exact hPresPrev x hx
       · intro j hj
-        change (BVProgInit.BVExpr.eval assign (.append eBit ePrev hEqW)).getLsbD j = _
-        unfold BVProgInit.BVExpr.eval
+        change (hEqW ▸ (BVProgInit.BVExpr.eval assign eBit ++ BVProgInit.BVExpr.eval assign ePrev) :
+          BitVec (m + 2)).getLsbD j = _
         rw [bv_cast_getLsbD, BitVec.getLsbD_append]
         by_cases hlt : j < m + 1
         · simp only [hlt, ↓reduceIte]; exact hBitsPrev j hlt
@@ -1565,11 +1406,16 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
     rw [hCwSlice]
     simp only [List.range_succ, List.range_zero, List.nil_append, List.map_cons,
       List.map_nil, List.cons_append, Nat.add_zero]
-    unfold BVProgInit.parseCwords
-    rw [isU32_word32At]; dsimp only
-    unfold BVProgInit.parseCwords
-    rw [isU32_word32At]; dsimp only
-    unfold BVProgInit.parseCwords
+    change (match BVProgInit.isU32 (word32At bs (8 + 2 * nVars)).toNat with
+      | true => match BVProgInit.isU32 (word32At bs (8 + 2 * nVars + 1)).toNat with
+        | true => some (((BVProgInit.RadixTree.empty.insert 0
+            (word32At bs (8 + 2 * nVars)).toNat).insert 1
+            (word32At bs (8 + 2 * nVars + 1)).toNat),
+            (((List.range tot).map fun i => (word32At bs i).toNat).drop (8 + 2 * nVars + 2)))
+        | false => none
+      | false => none) = _
+    rw [isU32_word32At, isU32_word32At]
+    dsimp only
     rw [hCw0, hCw1, show 8 + 2 * nVars + 2 = nodesOff by omega]
   have hC0 : cwords.get? 0 = some 0 := by
     rw [rdx_get?_insert_ne _ (by decide) (by decide) (by decide),
@@ -1623,7 +1469,7 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
         rw [show tailNodes = 2 by omega, hS0]
         simp only [List.range_succ, List.range_zero, List.nil_append,
           List.map_cons, List.map_nil, List.cons_append, Nat.add_zero]
-        unfold BVProgInit.parseNodes
+        rw [parseNodes_succ_cons]
         rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
         simp only [Bool.and_self]
         rw [← hNC, hEop, hEw, hEc, hDecEq, hNC]
@@ -1633,13 +1479,13 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
           List.map_cons, List.map_nil, List.cons_append, Nat.add_zero,
           show nodesOff + 5 * nCore + 5 = nodesOff + 5 * (nNodes - 1) by omega,
           hDropEnd]
-        unfold BVProgInit.parseNodes
+        rw [parseNodes_succ_cons]
         rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
         simp only [Bool.and_self]
         rw [hRop, hRw, hRa, hRb, hRc, hDecRt]
         dsimp only
         rw [show nCore + 1 = nNodes - 1 by omega]
-        unfold BVProgInit.parseNodes; rfl
+        rw [parseNodes_zero]
       · exact rdx_get?_insert_same nd1
           (by unfold mulCutMaxCount BVProgInit.u32Bound at *; omega) _
       · intro b hb
@@ -1715,7 +1561,7 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
         rw [hS0]
         simp only [List.range_succ, List.range_zero, List.nil_append,
           List.map_cons, List.map_nil, List.cons_append, Nat.add_zero]
-        unfold BVProgInit.parseNodes
+        rw [parseNodes_succ_cons]
         rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
         simp only [Bool.and_self]
         rw [hEop, hEw, hEa, hEb, hEc, hDecEq]
@@ -1724,7 +1570,7 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
         simp only [List.range_succ, List.range_zero, List.nil_append,
           List.map_cons, List.map_nil, List.cons_append, Nat.add_zero,
           hDropEnd]
-        unfold BVProgInit.parseNodes
+        rw [parseNodes_succ_cons]
         rw [isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At, isU32_word32At]
         simp only [Bool.and_self]
         rw [hRop, hRw, hRa, hRb, hRc, hDecRt]
@@ -1748,8 +1594,29 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
     rw [← List.drop_zero (l := (List.range tot).map fun i => (word32At bs i).toNat), hHdrSlice]
     simp only [List.range_succ, List.range_zero, List.nil_append, List.map_cons,
       List.map_nil, List.cons_append, Nat.zero_add]
-    unfold BVProgInit.parseWords
-    dsimp only
+    change (match BVProgInit.isU32 (word32At bs 0).toNat &&
+        BVProgInit.isU32 (word32At bs 1).toNat &&
+        BVProgInit.isU32 (word32At bs 2).toNat && BVProgInit.isU32 (word32At bs 3).toNat &&
+        BVProgInit.isU32 (word32At bs 4).toNat && BVProgInit.isU32 (word32At bs 5).toNat &&
+        BVProgInit.isU32 (word32At bs 6).toNat && BVProgInit.isU32 (word32At bs 7).toNat &&
+        Nat.beq (word32At bs 0).toNat BVProgInit.bvpMagic &&
+        Nat.beq (word32At bs 1).toNat BVProgInit.bvpVersion &&
+        Nat.blt 0 (word32At bs 3).toNat && Nat.blt (word32At bs 5).toNat (word32At bs 3).toNat with
+      | true =>
+        match BVProgInit.parseVars (word32At bs 2).toNat 0 .empty
+            (List.drop 8 (List.map (fun i => (word32At bs i).toNat) (List.range tot))) with
+        | some (vars, rest1) =>
+          match BVProgInit.parseCwords (word32At bs 4).toNat 0 .empty rest1 with
+          | some (cwords, rest2) =>
+            match BVProgInit.parseNodes vars cwords (word32At bs 3).toNat 0 .empty rest2 with
+            | some (nodes, []) =>
+              match nodes.get? (word32At bs 5).toNat with
+              | some (.bool e) => some e
+              | _ => none
+            | _ => none
+          | none => none
+        | none => none
+      | false => none) = _
     have hPosNN : Nat.blt 0 (word32At bs 3).toNat = true := Nat.blt_eq.mpr (by omega)
     have hRtLt : Nat.blt (word32At bs 5).toNat (word32At bs 3).toNat = true :=
       Nat.blt_eq.mpr (by omega)
@@ -1775,16 +1642,16 @@ theorem bvpLane_unsat_outs_eq {bs : List UInt8} {sliceLen : Nat}
     dsimp only
     rw [show (word32At bs 5).toNat = nNodes - 1 by omega, hGRoot]
   -- 5. Apply `hUnsat` at `assign`, extract bit `j`!
-  have hU := hUnsat _ hParse assign
-  simp only [BVProgInit.BVLogicalExpr.eval, BVProgInit.BVPred.eval,
-    BVProgInit.BVBinPred.eval, Bool.not_eq_false', beq_iff_eq] at hU
+  have hU : (! (BVProgInit.BVExpr.eval assign eL == BVProgInit.BVExpr.eval assign eR)) = false :=
+    hUnsat _ hParse assign
+  simp only [Bool.not_eq_false', beq_iff_eq] at hU
   have ⟨hBL, hBR⟩ := hBits j hj
   rw [← hBL, ← hBR, hU]
 
 /-! ## 4. Structural `BVP1` Gate-Match & Shell/Lane Embedding Predicates -/
 
 /-- Structural AND-gate match inside a valid `BVP1` core region (`ma, mb, tl < nCore`). -/
-def bvpGateMatch (bs : List UInt8) (nodesOff nCore : Nat) (ma mb tl : UInt32) : Bool :=
+@[expose] def bvpGateMatch (bs : List UInt8) (nodesOff nCore : Nat) (ma mb tl : UInt32) : Bool :=
   if ma == 0 || mb == 0 || ma == (mb ^^^ 1) then
     tl == 0
   else if ma == 1 then
@@ -1875,7 +1742,8 @@ theorem bvpGateMatch_sound {bs : List UInt8} {sliceLen : Nat}
 
 /-- Map a shell literal (`A = nShellPi`) through `(piToCec, gateMap)` into `mul1ShellProb`
 (`0xFFFFFFFF` if an unmapped PI is referenced). -/
-def mapShellToCecLit (nShellPi : Nat) (piToCec gateMap : Array UInt32) (lit : UInt32) : UInt32 :=
+@[expose] def mapShellToCecLit (nShellPi : Nat) (piToCec gateMap : Array UInt32)
+    (lit : UInt32) : UInt32 :=
   let v := (lit >>> 1).toNat
   let inv := lit &&& 1
   if v == 0 then lit
@@ -1888,7 +1756,8 @@ def mapShellToCecLit (nShellPi : Nat) (piToCec gateMap : Array UInt32) (lit : UI
 
 /-- Map a lane literal (`A = nPi`) through `(piToBvp, laneMap)` into a `BVP1` core node
 (`0xFFFFFFFF` if an unmapped PI or out-of-COI gate is referenced). -/
-def mapLaneToBvpLit (nPi : Nat) (piToBvp laneMap : Array UInt32) (lit : UInt32) : UInt32 :=
+@[expose] def mapLaneToBvpLit (nPi : Nat) (piToBvp laneMap : Array UInt32)
+    (lit : UInt32) : UInt32 :=
   let v := (lit >>> 1).toNat
   let inv := lit &&& 1
   if v == 0 then inv
@@ -1900,7 +1769,7 @@ def mapLaneToBvpLit (nPi : Nat) (piToBvp laneMap : Array UInt32) (lit : UInt32) 
     if nd == mulCutLinkUnmapped then mulCutLinkUnmapped else nd ^^^ inv
 
 /-- Shell PI-map validity (`shellPiToCec` has left-inverse `cecPiToShell`). -/
-def ShellPiMapOk (nShellPi cecNPi : Nat) (piToCec cecToPi : Array UInt32) : Prop :=
+@[expose] def ShellPiMapOk (nShellPi cecNPi : Nat) (piToCec cecToPi : Array UInt32) : Prop :=
   piToCec.size = nShellPi ∧ cecToPi.size = cecNPi ∧
   ∀ i < nShellPi,
     let cl := piToCec.getD i mulCutLinkUnmapped
@@ -1909,7 +1778,7 @@ def ShellPiMapOk (nShellPi cecNPi : Nat) (piToCec cecToPi : Array UInt32) : Prop
       (cecToPi.getD ((cl >>> 1).toNat - 1) 0).toNat = i + 1
 
 /-- Structural embedding of one side (`shell`, `shellOuts`) into `shellProb` (`side = 0` or `1`). -/
-def ShellSideOk (shellProb : CecProb) (shell : Aig) (shellOuts : Array UInt32)
+@[expose] def ShellSideOk (shellProb : CecProb) (shell : Aig) (shellOuts : Array UInt32)
     (nShellPi nOut : Nat) (piToCec gateMap : Array UInt32) (side : Nat) : Prop :=
   shell.A = nShellPi ∧ shellOuts.size = nOut ∧ gateMap.size = shell.nodes.size ∧
   (∀ j < shell.nodes.size,
@@ -1928,7 +1797,7 @@ def ShellSideOk (shellProb : CecProb) (shell : Aig) (shellOuts : Array UInt32)
     ∃ q, shellProb.outs[o]? = some q ∧ ms = (if side == 0 then q.1 else q.2))
 
 /-- `BVP1` lane PI-map validity (`piToBvp` points to `opVar k` with `bvpVarToPi[k] = v + 1`). -/
-def BvpPiMapOk (bvpBs : List UInt8) (nPi nVars nCore : Nat)
+@[expose] def BvpPiMapOk (bvpBs : List UInt8) (nPi nVars nCore : Nat)
     (varToPi piToBvp : Array UInt32) : Prop :=
   varToPi.size = nVars ∧ piToBvp.size = nPi ∧
   (∀ k < nVars, 1 ≤ (varToPi.getD k 0).toNat ∧ (varToPi.getD k 0).toNat ≤ nPi) ∧
@@ -1942,7 +1811,7 @@ def BvpPiMapOk (bvpBs : List UInt8) (nPi nVars nCore : Nat)
       k < nVars ∧ (varToPi.getD k 0).toNat = v + 1)
 
 /-- Structural embedding of one side's lane slice `[lo .. lo + sliceLen)` into `bvpBs`. -/
-def LaneSideOk (bvpBs : List UInt8) (lanes : Aig) (laneOuts : Array UInt32)
+@[expose] def LaneSideOk (bvpBs : List UInt8) (lanes : Aig) (laneOuts : Array UInt32)
     (nPi nVars nCore lo sliceLen side : Nat) (piToBvp laneMap : Array UInt32) : Prop :=
   lanes.A = nPi ∧ laneMap.size = lanes.nodes.size ∧ lo + sliceLen ≤ laneOuts.size ∧
   let nodesOff := 10 + 2 * nVars
@@ -1967,7 +1836,7 @@ def LaneSideOk (bvpBs : List UInt8) (lanes : Aig) (laneOuts : Array UInt32)
 /-- **Complete `MulCutNative` v2 Linkage Postcondition (`MulCutLinkOk`):**
 Exact semantic property established when `mul_cut_link_check(buf0, len0, buf1, len1, buf2, len2)`
 returns `1#64`. -/
-def MulCutLinkOk (buf0 buf1 buf2 : List UInt8) : Prop :=
+@[expose] def MulCutLinkOk (buf0 buf1 buf2 : List UInt8) : Prop :=
   ∃ (subBs shellBs goldBs implBs : List UInt8) (bvpList : List (List UInt8))
     (pG pI : MulCutProblem) (shellPiToCec cecPiToShell shellGToCec shellIToCec : Array UInt32)
     (slices : List (Nat × Nat)) (cutToLane : Array UInt32),

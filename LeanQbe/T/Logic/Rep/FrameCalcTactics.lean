@@ -18,6 +18,13 @@ public import LeanQbe.T.Logic.Rep.Core
 public import LeanQbe.T.Logic.Rep.Tup
 public import LeanQbe.T.Logic.Rep.Array
 public import LeanQbe.T.Logic.Rep.Slice
+public import LeanQbe.T.Logic.Rep.RepSimpAttr
+public meta import LeanQbe.T.Logic.Rep.RepSimpAttr
+public import LeanQbe.T.Logic.Rep.Owned
+public import LeanQbe.T.Logic.Rep.Functor
+public import LeanQbe.T.Logic.Rep.RcOwned
+public import LeanQbe.T.Logic.Rep.Containers
+public import LeanQbe.T.Logic.Rep.RoBridge
 
 /-!
 # Representation-Polymorphic `FrameCalc` Procedures & Tactics (`Logic.Rep.FrameCalcTactics`)
@@ -266,6 +273,50 @@ attribute [framecalc] LeanQbe.T.Rep.arrayBy_nil
 @[framecalc →] theorem unit_argPred_to_emp (vs : Tup Val [i8]) (u : Unit)
     (m : Mem 64) (hm : Rep.unit.argPred vs u m) : emp m := hm.2
 
+@[framecalc ←] theorem f32_argPred_bwd (vs : Tup Val [LeanQbe.T.f32]) (m : Mem 64) (hm : emp m) :
+    Rep.f32.argPred vs vs.1 m := ⟨rfl, hm⟩
+
+@[framecalc ←] theorem f32_argPred_of_eq (vs : Tup Val [LeanQbe.T.f32]) (a : BitVec 32)
+    (heq : FC.Later (vs.1 = a)) (m : Mem 64) (hm : emp m) :
+    Rep.f32.argPred vs a m := ⟨heq, hm⟩
+
+@[framecalc →] theorem f32_argPred_fwd (vs : Tup Val [LeanQbe.T.f32]) (a : BitVec 32)
+    (m : Mem 64) (hm : Rep.f32.argPred vs a m) : emp m := hm.2
+
+@[framecalc ←] theorem f64_argPred_bwd (vs : Tup Val [LeanQbe.T.f64]) (m : Mem 64) (hm : emp m) :
+    Rep.f64.argPred vs vs.1 m := ⟨rfl, hm⟩
+
+@[framecalc ←] theorem f64_argPred_of_eq (vs : Tup Val [LeanQbe.T.f64]) (a : BitVec 64)
+    (heq : FC.Later (vs.1 = a)) (m : Mem 64) (hm : emp m) :
+    Rep.f64.argPred vs a m := ⟨heq, hm⟩
+
+@[framecalc →] theorem f64_argPred_fwd (vs : Tup Val [LeanQbe.T.f64]) (a : BitVec 64)
+    (m : Mem 64) (hm : Rep.f64.argPred vs a m) : emp m := hm.2
+
+@[framecalc ←] theorem fixedPtrFunRep_argPred_bwd (pTarget : BitVec 64)
+    (vs : Tup Val [i64]) (u : Unit) (heq : FC.Later (vs.1 = pTarget))
+    (m : Mem 64) (hm : emp m) : (fixedPtrFunRep pTarget).argPred vs u m :=
+  ⟨heq, hm⟩
+
+@[framecalc →] theorem fixedPtrFunRep_argPred_fwd (pTarget : BitVec 64)
+    (vs : Tup Val [i64]) (u : Unit) (m : Mem 64)
+    (hm : (fixedPtrFunRep pTarget).argPred vs u m) : emp m :=
+  hm.2
+
+theorem SpanArgPred_unfold {α : Type} (R : Rep α) (vs : Tup Val [i64, i64])
+    (s : SpanState α) :
+    SpanArgPred R vs s =
+      (pureSep (vs.1 = s.data ∧ vs.2.1.toNat = s.xs.length) ⋆ arrayBy R s.data s.xs) :=
+  rfl
+
+theorem ArenaBufArgPred_unfold {α : Type} (R : BytesRep α) (vs : Tup Val [i64, i64, i64])
+    (st : ArenaBufState α) :
+    ArenaBufArgPred R vs st =
+      (pureSep (vs.1 = st.data ∧ vs.2.1 = BitVec.ofNat 64 st.xs.length ∧
+          vs.2.2.1 = BitVec.ofNat 64 st.cap) ⋆
+        ArenaBufPayload R st) :=
+  rfl
+
 @[framecalc norm] theorem u8_outSlot_norm (outs : Tup Val []) :
     Rep.u8.outSlot outs = emp := rfl
 
@@ -294,10 +345,35 @@ attribute [framecalc] LeanQbe.T.Rep.arrayBy_nil
 @[simp] theorem bytesRep_u16_size  : BytesRep.u16.size  = 2 := rfl
 @[simp] theorem bytesRep_u32_size  : BytesRep.u32.size  = 4 := rfl
 @[simp] theorem bytesRep_u64_size  : BytesRep.u64.size  = 8 := rfl
+@[simp] theorem bytesRep_ptr_size  : BytesRep.ptr.size  = 8 := rfl
 @[simp] theorem bytesRep_f32_size  : BytesRep.f32.size  = 4 := rfl
 @[simp] theorem bytesRep_f64_size  : BytesRep.f64.size  = 8 := rfl
 @[simp] theorem bytesRep_bool_size : BytesRep.bool.size = 1 := rfl
 @[simp] theorem bytesRep_unit_size : BytesRep.unit.size = 1 := rfl
+
+@[simp] theorem bytesRep_u8_align   : BytesRep.u8.align   = 1 := rfl
+@[simp] theorem bytesRep_u16_align  : BytesRep.u16.align  = 2 := rfl
+@[simp] theorem bytesRep_u32_align  : BytesRep.u32.align  = 4 := rfl
+@[simp] theorem bytesRep_u64_align  : BytesRep.u64.align  = 8 := rfl
+@[simp] theorem bytesRep_ptr_align  : BytesRep.ptr.align  = 8 := rfl
+@[simp] theorem bytesRep_f32_align  : BytesRep.f32.align  = 4 := rfl
+@[simp] theorem bytesRep_f64_align  : BytesRep.f64.align  = 8 := rfl
+@[simp] theorem bytesRep_bool_align : BytesRep.bool.align = 1 := rfl
+@[simp] theorem bytesRep_unit_align : BytesRep.unit.align = 1 := rfl
+
+attribute [rep_simp]
+  bytesRep_u8_size bytesRep_u16_size bytesRep_u32_size bytesRep_u64_size bytesRep_ptr_size
+  bytesRep_f32_size bytesRep_f64_size bytesRep_bool_size bytesRep_unit_size
+  pureSep_sep_l pureSep_sep_r pureSep_true pureSep_false
+  Rep.prod_argPred_append RepPack.argPred_cons_append
+  arrayBy_nil arrayBy_cons
+  arrayBy_u8_eq arrayBy_u16_eq arrayBy_u32_eq arrayBy_u64_eq_array64 arrayBy_ptr_eq_array64
+  arrayBy_f32_eq arrayBy_f64_eq arrayBy_bool_eq
+  OptArgPred_none OptArgPred_some ExpArgPred_ok ExpArgPred_error
+  regionsList_nil regionsList_cons LiveAllocMap.insert_self LiveAllocMap.erase_self
+
+macro "rep_simp" : tactic => `(tactic| simp only [rep_simp])
+macro "rep_simp_all" : tactic => `(tactic| simp only [rep_simp] at *)
 
 /-! ### `pureSep` Post-Call Extraction Combinators (`fcall_rep`) -/
 
@@ -632,7 +708,9 @@ open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
 
 private def isRepProtectedSpatialHead (n : Name) : Bool :=
   n == ``FixedBufAt || n == ``arrayBySlack || n == ``pureSep ||
-    n == ``Rep.outSlot || n == ``Rep.argPred || n == ``Rep.atPtr || n == ``Rep.retPost
+    n == ``Rep.outSlot || n == ``Rep.argPred || n == ``Rep.atPtr || n == ``Rep.retPost ||
+    n == ``SpanAt || n == ``ArenaBufAt || n == ``DynBufPayload ||
+    n == ``OptArgPred || n == ``ExpArgPred
 
 initialize FC.registerProtectedSpatialHead isRepProtectedSpatialHead
 
@@ -690,7 +768,8 @@ private partial def solveRepPureGoal? (prop0 : Lean.Expr) (depth : Nat := 6) :
     let p := propW.getArg! 3
     let rRep ← FC.withCtx (mkAppM ``BytesRep.toRep #[R])
     let rSize ← FC.withCtx (mkAppM ``Rep.size #[rRep])
-    let fbBytes := mkApp2 (mkConst ``fixedBufBytes) rSize N
+    let rAlign ← FC.withCtx (mkAppM ``Rep.align #[rRep])
+    let fbBytes := mkApp3 (mkConst ``fixedBufBytes) rSize N rAlign
     let c1 := mkAppN (mkConst ``Rep.Fits) #[α, rRep, p, N]
     let c2 ← FC.withCtx do
       mkAppM ``LT.lt #[fbBytes, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]]
@@ -742,6 +821,39 @@ private partial def solveRepPureGoal? (prop0 : Lean.Expr) (depth : Nat := 6) :
 
 initialize FC.registerFcallPureCloser (fun prop => solveRepPureGoal? prop)
 
+private def isArgPredStopHead (n : Name) : Bool :=
+  n == ``pureSep || n == ``Std.ExtHashMap.sep || n == ``Std.ExtHashMap.emp ||
+    n == ``Eq || n == ``ite || n == ``dite ||
+    n == ``LeanQbe.T.bytes || n == ``LeanQbe.T.region ||
+    n == ``LeanQbe.T.cell || n == ``LeanQbe.T.cell64 ||
+    n == ``LeanQbe.T.array || n == ``LeanQbe.T.array64 ||
+    n == ``arrayBy || n == ``FixedBufAt || n == ``arrayBySlack ||
+    n == ``SpanAt || n == ``ArenaBufAt || n == ``DynBufPayload ||
+    n == ``OptAtPtr || n == ``ExpAtPtr
+
+private partial def reduceRepArgPred (e0 : Lean.Expr) (fuel : Nat := 16) : MetaM Lean.Expr := do
+  if fuel == 0 then return e0
+  let e ← whnfCore e0
+  let fn := e.getAppFn
+  if let .proj sName idx sExpr := fn then
+    let sW ← reduceRepArgPred sExpr (fuel - 1)
+    if sW != sExpr then
+      return ← reduceRepArgPred (mkAppN (.proj sName idx sW) e.getAppArgs) (fuel - 1)
+    return e
+  let some fnName := fn.constName? | return e
+  if isArgPredStopHead fnName then return e
+  if let some projInfo ← getProjectionFnInfo? fnName then
+    let idx := projInfo.numParams
+    let args := e.getAppArgs
+    if h : idx < args.size then
+      let structW ← reduceRepArgPred args[idx] (fuel - 1)
+      if structW != args[idx] then
+        return ← reduceRepArgPred (mkAppN fn (args.set! idx structW)) (fuel - 1)
+      return e
+  if let some e' ← withDefault (unfoldDefinition? e) then
+    return ← reduceRepArgPred e' (fuel - 1)
+  return e
+
 private partial def buildStripPureSep? (pred0 : Lean.Expr) :
     MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
   let pred := pred0.consumeMData.headBeta
@@ -751,8 +863,11 @@ private partial def buildStripPureSep? (pred0 : Lean.Expr) :
     let .forallE _ _ (.forallE _ _ concl _) _ ← inferType pf | return none
     let empPred := (concl.getArg! 1).appFn!
     return some (φ, empPred, pf)
-  if pred.getAppFn.isConstOf ``Rep.argPred then
-    let predW ← withDefault (whnf pred)
+  if pred.getAppFn.isConstOf ``Rep.argPred ||
+      pred.getAppFn.isConstOf ``SpanArgPred ||
+      pred.getAppFn.isConstOf ``ArenaBufArgPred ||
+      pred.getAppFn.isConstOf ``dynBufArgPred then
+    let predW ← reduceRepArgPred pred
     if predW.isAppOfArity ``pureSep 1 then
       let φ := predW.appArg!
       let pf0 ← mkAppM ``strip_pureSep_atom #[φ]
@@ -763,6 +878,14 @@ private partial def buildStripPureSep? (pred0 : Lean.Expr) :
         mkForallFVars #[m] (← mkArrow (mkApp pred m) conclTy)
       if ← withNewMCtxDepth (withDefault (isDefEq (← inferType pf0) expTy)) then
         return some (φ, empPred, ← mkExpectedTypeHint pf0 expTy)
+    if predW.getAppFn.isConstOf ``Std.ExtHashMap.sep && predW.getAppNumArgs ≥ 2 then
+      if let some (φ, pred', pfW) ← buildStripPureSep? predW then
+        let .forallE _ memTy _ _ ← inferType pfW | return none
+        let expTy ← withLocalDeclD `m memTy fun m => do
+          let conclTy ← mkAppM ``And #[φ, mkApp pred' m]
+          mkForallFVars #[m] (← mkArrow (mkApp pred m) conclTy)
+        if ← withNewMCtxDepth (withDefault (isDefEq (← inferType pfW) expTy)) then
+          return some (φ, pred', ← mkExpectedTypeHint pfW expTy)
   if pred.getAppFn.isConstOf ``Std.ExtHashMap.sep && pred.getAppNumArgs ≥ 2 then
     let P := pred.appFn!.appArg!
     let Q := pred.appArg!
@@ -963,7 +1086,7 @@ private def resolveAndNormRepSpecHyp (m : MVarId) (spec? : Option Lean.Expr) :
     MetaM Lean.Expr := m.withContext do
   let some (wpArgs, callExpr) ← FC.C0Stepper.wpHead? m
     | throwError "fcall_rep: goal is not a `wp … (.call …)` call site"
-  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 9 do
     throwError "fcall_rep: head expression is not a function call"
   let Γ := wpArgs[0]!
   let f := callExpr.getArg! 3

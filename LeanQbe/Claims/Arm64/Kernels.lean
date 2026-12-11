@@ -32,7 +32,8 @@ public import LeanQbe.T.Arm64.UnionFind
 -/
 set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Kernels
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples
+open Kraken (Labels)
 open LeanQbe.T.Arm64.ChaCha LeanQbe.T.Arm64.Bignum LeanQbe.T.Arm64.UnionFind
 open LeanQbe.T.Examples.ChaCha (State Row chacha20BlockSpec rfcRounds rfcChaCha20Core
   rfc8439_expected_bytes rfc8439_expected_words rfc8439_test_init)
@@ -86,7 +87,7 @@ theorem chacha20Block_arm64_correct [hh : Host] (k₀ : Nat) (hc : ChaCha.compil
       (st.data.dmem =⋆ (array (t := v4i32) out (rfcChaCha20Core init).toRows ⋆
         array (t := v4i32) inp init.toRows) ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
         (ChaCha.compiled.bound "chacha20Block")) (ChaCha.compiled.bound "chacha20Block") ⋆ R))
-      ⟨s, Labels.label "chacha20Block"⟩ :=
+      ⟨s, Labels.label! "chacha20Block"⟩ :=
   T.Arm64.ChaCha.chacha20Block_arm64_correct k₀ hc hu out inp init old hold s ra R hout hinp hra
     hsp hmem
 /-- Concrete RFC 8439 §2.3.2 execution witness checking all 64 output bytes. -/
@@ -97,7 +98,7 @@ theorem rfc8439_vector_arm64_nonvacuous : letI : Host := chachaHost
         (array (t := v4i32) 0x1000#64 res.toRows ⋆ array (t := v4i32) 0x1040#64
           rfc8439_test_init.toRows) ⋆ region (0x1000#64 - BitVec.ofNat 64
           (ChaCha.compiled.bound "chacha20Block")) (ChaCha.compiled.bound "chacha20Block") ⋆ emp))
-      ⟨chachaState0, Labels.label "chacha20Block"⟩ :=
+      ⟨chachaState0, Labels.label! "chacha20Block"⟩ :=
   T.Arm64.ChaCha.rfc8439_vector_arm64_nonvacuous
 /-- Arbitrary-host 4×4-limb schoolbook multiplication (`mul4x4`) on AArch64. -/
 theorem mul4x4_arm64_correct [hh : Host] (k₀ : Nat) (hc : mul4x4Compiled.code.IsInfixAt Host.prog
@@ -114,7 +115,7 @@ theorem mul4x4_arm64_correct [hh : Host] (k₀ : Nat) (hc : mul4x4Compiled.code.
         rs.length = 8 ∧ limbsVal rs = limbsVal as * limbsVal bs ∧ (array64 out rs ⋆ array64 pa as ⋆
         array64 pb bs) m') ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
         (mul4x4Compiled.bound "mul4x4")) (mul4x4Compiled.bound "mul4x4") ⋆ R))
-      ⟨s, Labels.label "mul4x4"⟩ := Bignum.mul4x4_arm64_correct k₀ hc hu out pa pb as bs out0 has
+      ⟨s, Labels.label! "mul4x4"⟩ := Bignum.mul4x4_arm64_correct k₀ hc hu out pa pb as bs out0 has
     hbs hout s ra R hout_reg hpa hpb hra hsp hmem
 /-- Concrete execution of `mul4x4` on `p25519 * (2^192 + 2)` in `mul4x4Compiled.host`. -/
 theorem mul4x4_arm64_nonvacuous : letI : Host := Bignum.mul4x4Host
@@ -125,7 +126,7 @@ theorem mul4x4_arm64_nonvacuous : letI : Host := Bignum.mul4x4Host
             array64 0x1060#64 Bignum.nvMulB) m') ⋆
       region (0x1000#64 - BitVec.ofNat 64 (mul4x4Compiled.bound "mul4x4"))
         (mul4x4Compiled.bound "mul4x4") ⋆ emp))
-      ⟨Bignum.mul4x4State0, Labels.label "mul4x4"⟩ := Bignum.mul4x4_arm64_nonvacuous
+      ⟨Bignum.mul4x4State0, Labels.label! "mul4x4"⟩ := Bignum.mul4x4_arm64_nonvacuous
 /-- Arbitrary-host Curve25519 modular addition (`addMod25519`) on AArch64. -/
 theorem addMod25519_arm64_correct [hh : Host] (k₀ : Nat) (hc : addMod25519Compiled.code.IsInfixAt
     Host.prog k₀) (hu : Host.LabelsUnique) (out pa pb : BitVec 64) (as bs out0 : List (BitVec 64))
@@ -143,7 +144,7 @@ theorem addMod25519_arm64_correct [hh : Host] (k₀ : Nat) (hc : addMod25519Comp
         limbsVal rs = (limbsVal as + limbsVal bs) % p25519 ∧ limbsVal rs < p25519 ∧ (array64 out
         rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
         (addMod25519Compiled.bound "addMod25519")) (addMod25519Compiled.bound "addMod25519") ⋆ R))
-      ⟨s, Labels.label "addMod25519"⟩ := Bignum.addMod25519_arm64_correct k₀ hc hu out pa pb as bs
+      ⟨s, Labels.label! "addMod25519"⟩ := Bignum.addMod25519_arm64_correct k₀ hc hu out pa pb as bs
     out0 has hbs hout ha_lt hb_lt s ra R hout_reg hpa hpb hra hsp hmem
 /-- Arbitrary-host Curve25519 modular subtraction (`subMod25519`) on AArch64. -/
 theorem subMod25519_arm64_correct [hh : Host] (k₀ : Nat) (hc : subMod25519Compiled.code.IsInfixAt
@@ -162,7 +163,7 @@ theorem subMod25519_arm64_correct [hh : Host] (k₀ : Nat) (hc : subMod25519Comp
         (if limbsVal bs ≤ limbsVal as then limbsVal as - limbsVal bs else limbsVal as + p25519 -
         limbsVal bs) ∧ limbsVal rs < p25519 ∧ (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
         region (s.regs.SP.toBitVec - BitVec.ofNat 64 (subMod25519Compiled.bound "subMod25519"))
-        (subMod25519Compiled.bound "subMod25519") ⋆ R)) ⟨s, Labels.label "subMod25519"⟩ :=
+        (subMod25519Compiled.bound "subMod25519") ⋆ R)) ⟨s, Labels.label! "subMod25519"⟩ :=
   Bignum.subMod25519_arm64_correct k₀ hc hu out pa pb as bs out0 has hbs hout ha_lt hb_lt s ra R
     hout_reg hpa hpb hra hsp hmem
 /-- Concrete bignum wrapping execution (`(p25519 - 1) + 20 = 19`) in `addMod25519Host`. -/
@@ -171,7 +172,7 @@ theorem addMod25519_arm64_nonvacuous : letI : Host := addMod25519Host
       List (BitVec 64), rs.length = 4 ∧ limbsVal rs = 19 ∧ (array64 0x1000#64 rs ⋆
       array64 0x1020#64 nvAddA ⋆ array64 0x1040#64 nvAddB) m') ⋆ region (0x1000#64 - BitVec.ofNat
       64 (addMod25519Compiled.bound "addMod25519")) (addMod25519Compiled.bound "addMod25519") ⋆
-      emp)) ⟨addMod25519State0, Labels.label "addMod25519"⟩ := Bignum.addMod25519_arm64_nonvacuous
+      emp)) ⟨addMod25519State0, Labels.label! "addMod25519"⟩ := Bignum.addMod25519_arm64_nonvacuous
 /-- Arbitrary-host Union-Find `find` correctness on AArch64. -/
 theorem find_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compiled.code.IsInfixAt Host.prog
     k₀) (hu : Host.LabelsUnique) (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
@@ -185,7 +186,7 @@ theorem find_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compiled.cod
       st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ uf p n rep ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
       (UnionFind.compiled.bound "find")) (UnionFind.compiled.bound "find") ⋆ R))
-      ⟨s, Labels.label "find"⟩ :=
+      ⟨s, Labels.label! "find"⟩ :=
   T.Arm64.UnionFind.find_arm64_correct k₀ hc hu p x n rep hx s ra R hp hxx hra hsp hmem
 /-- Arbitrary-host Union-Find `union` (calling `find` twice) on AArch64. -/
 theorem union_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compiled.code.IsInfixAt
@@ -200,14 +201,14 @@ theorem union_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compiled.co
       st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ uf p n (merge rep x y) ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
       (UnionFind.compiled.bound "union")) (UnionFind.compiled.bound "union") ⋆ R))
-      ⟨s, Labels.label "union"⟩ :=
+      ⟨s, Labels.label! "union"⟩ :=
   T.Arm64.UnionFind.union_arm64_correct k₀ hc hu p x y n rep hx hy s ra R hp hxx hyy hra hsp hmem
 /-- Concrete Union-Find `union(0x1000, 1, 2)` witness on `ufHost`. -/
 theorem union_arm64_nonvacuous : letI : Host := ufHost
     Eventually (step1 Host.exe) (fun st => st.pc = 0x1234 ∧ (st.data.dmem =⋆ uf 0x1000#64 4
       (merge id 1 2) ⋆ region (0x1000#64 - BitVec.ofNat 64 (UnionFind.compiled.bound "union"))
       (UnionFind.compiled.bound "union") ⋆ emp) ∧ merge id 1 2 1 = merge id 1 2 2 ∧
-      merge id 1 2 0 ≠ merge id 1 2 1) ⟨unionState0, Labels.label "union"⟩ :=
+      merge id 1 2 0 ≠ merge id 1 2 1) ⟨unionState0, Labels.label! "union"⟩ :=
   T.Arm64.UnionFind.union_arm64_nonvacuous
 /-- Arbitrary-host correctness of inlined Union-Find `unionInline` on AArch64. -/
 theorem unionInline_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compiled.code.IsInfixAt
@@ -223,7 +224,7 @@ theorem unionInline_arm64_correct [hh : Host] (k₀ : Nat) (hc : UnionFind.compi
         st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
       (st.data.dmem =⋆ uf p n (merge rep x y) ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
         (UnionFind.compiled.bound "unionInline")) (UnionFind.compiled.bound "unionInline") ⋆ R))
-      ⟨s, Labels.label "unionInline"⟩ :=
+      ⟨s, Labels.label! "unionInline"⟩ :=
   T.Arm64.UnionFind.unionInline_arm64_correct k₀ hc hu p x y n rep hx hy s ra R hp hxx hyy hra
     hsp hmem
 end

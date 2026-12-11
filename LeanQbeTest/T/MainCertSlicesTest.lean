@@ -51,7 +51,8 @@ section
 namespace LeanQbeTest.T.MainCertSlicesTest
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
@@ -312,7 +313,7 @@ theorem solve5_x64_of_abi [hh : Host] {b : Nat}
         ∃ m', Q (st.data.regs.get64 .rax, ()) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.get64 .rsp - BitVec.ofNat 64 b) (b + 8) ⋆ R))
-      ⟨s, Labels.label "solve5_test"⟩ := by
+      ⟨s, Labels.label! "solve5_test"⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, ⟨hcal, hsp'⟩, m', hQ, hm'⟩ => ⟨hpc, hcal, hsp', m', hQ, hm'⟩)
     (solve_of_abi_fnspec x64KissatAbi hh "solve5_test" hfnspec
@@ -340,7 +341,7 @@ theorem abi_solve5_x64 [hh : Host] (k₀ : Nat)
         (∀ r ∈ [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15],
           st.data.regs.get64 r = s.regs.get64 r) ∧
         st.data.regs.get64 .rsp = s.regs.get64 .rsp + 8#64)
-      ⟨s, Labels.label "solve5_test"⟩ := by
+      ⟨s, Labels.label! "solve5_test"⟩ := by
   have hfn := (certArg5.fnSpec_noExit_of_legalSigAll hh envArg5 k₀ hc hu
     modArg5_acyclic modArg5_wf modArg5_legalSig modArg5_wp List.mem_cons_self
     (fun _ _ _ _ _ h => h)).2
@@ -407,7 +408,7 @@ theorem pkg_solve_bytes_unsat_x64
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (cert.bound P.entryFn))
             ((cert.bound P.entryFn) + 8) ⋆ R) st.data.dmem)
-      ⟨s, Labels.label P.entryFn⟩ := by
+      ⟨s, Labels.label! P.entryFn⟩ := by
   refine eventually_weaken _ _ _ _
     (fun _ ⟨hpc, hdom, hu', ⟨hcal, hrsp⟩, hst⟩ => ⟨hpc, hdom, hu', hcal, hrsp, hst⟩)
     (solve_bytes_unsat_of_abi x64KissatAbi P cert hleg hh k₀ hc hu
@@ -443,7 +444,7 @@ theorem pkg_unsat_correct_x64
           st.data.regs.get64 .rax = 20#64) ∧
         (st.data.regs.get64 .rax = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
-      ⟨s, Labels.label P.entryFn⟩ :=
+      ⟨s, Labels.label! P.entryFn⟩ :=
   unsat_correct_of_abi x64KissatAbi P cert hleg hh k₀ hc hu
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
     ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem
@@ -472,7 +473,7 @@ theorem pkg_unsat_nv_x64
       Eventually (step1 Host.exe)
         (fun st => st.pc = ra ∧ st.data.regs.get64 .rax = 20#64 ∧
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat)
-        ⟨s, Labels.label P.entryFn⟩ := by
+        ⟨s, Labels.label! P.entryFn⟩ := by
   obtain ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf,
     ⟨h0, h1, h2, h3, h4⟩, hsp, hdm, hev⟩ :=
     unsat_nonvacuous_of_abi x64KissatAbi P cert hleg hh k₀ hc hu

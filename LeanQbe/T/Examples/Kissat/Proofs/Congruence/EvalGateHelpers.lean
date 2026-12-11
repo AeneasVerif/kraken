@@ -225,7 +225,7 @@ public theorem evCoreOk_repr {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat
     by_cases hr : a = .repr
     · subst hr; exact hlen
     · rw [hun a hr]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -251,7 +251,7 @@ public theorem evCoreOk_tmp {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)
     by_cases ht : a = .tmp_lits
     · subst ht; exact hlen
     · rw [hun a ht]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -275,7 +275,7 @@ public theorem evCoreOk_inc {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)
   have hst := hok.1
   let h' := h.set_inconsistent 1#64
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl (fun _ => huns) rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact evCoreOk_of_coreState hok
     ⟨hst.arr_lens, hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv,
@@ -300,7 +300,7 @@ public theorem evCoreOk_and_match {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
     · by_cases hle : a = .lit_mark
       · subst hle; exact hlm
       · rw [hun a hre hle]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide) (by decide)) (hun .level (by decide) (by decide))
     (hun .reason (by decide) (by decide)) (hun .trail (by decide) (by decide))
@@ -341,7 +341,7 @@ public theorem evCoreOk_xor_match {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
     · by_cases hme : a = .min_clr
       · subst hme; exact hmc
       · rw [hun a hre hme]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide) (by decide)) (hun .level (by decide) (by decide))
     (hun .reason (by decide) (by decide)) (hun .trail (by decide) (by decide))
@@ -394,7 +394,7 @@ public theorem evCoreOk_evalEquiv {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hhdr.cfg
   have hcv : h'.cur_vars = h.cur_vars := hhdr.cur_vars
   have hcv0 : h.cur_vars = h0.cur_vars := hst.hdr.cur_vars
-  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
+  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq .values (by decide)) (heq .level (by decide)) (heq .reason (by decide))
     (heq .trail (by decide)) (heq .trail_pos (by decide)) (heq .frame_trail (by decide))
@@ -511,7 +511,7 @@ public theorem evCoreOk_htRemove {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List
     by_cases hs : a = .scratch_buf
     · subst hs; exact hlen'
     · rw [hun a hs]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -588,7 +588,7 @@ public theorem evCoreOk_set_ht {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List N
         ArrVals.get_set_self vs .scratch_buf scr']
       exact show scr'.length = h.scratch_cap.toNat by simp [scr', hlen]
     · rw [hun a hs]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -683,7 +683,7 @@ public theorem evCoreOk_rewrite_g {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
     by_cases hs : a = .scratch_buf
     · subst hs; exact hlen'
     · rw [hun a hs]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -861,6 +861,7 @@ public theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List 
         (by rw [har']; exact hst.core.witness.arena) hmw'
         (by rw [har']; exact hst.core.witness.srch_ok)
       nodup := by rw [har']; exact hst.core.nodup
+      first_red_ok := by rw [har']; exact hst.core.first_red_ok
       cur_level_zero := hpost.ok.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   have hlen' := cgOverlay_arrLensOk hcfg hpost.ok.arr_lens hst.arr_lens
@@ -886,7 +887,7 @@ public theorem evCoreOk_oom_antsz {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
   have hst := hok.1
   let h' := (h.set_oom 1#64).set_ant_sz 1#64
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr (h' := h') hst.core rfl rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl hst.core.witness.inconsistent_sound
     rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact evCoreOk_of_coreState hok

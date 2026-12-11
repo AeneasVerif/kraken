@@ -3,7 +3,9 @@ module
 public import LeanQbe.T.MainLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.RegaLemmas3
+import LeanQbe.T.RegaLemmas3a
+import LeanQbe.T.RegaLemmas3b
+import LeanQbe.T.RegaLemmas3c
 public import LeanQbeTest.T.RegaLitmusTarget
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -17,7 +19,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Verifies `LeanQbe.T.Main` and `LeanQbe.T.MainLemmas` above `RegaLitmus.litmusTarget` (with no
 legacy untyped-IR or target-specific architecture imports):
 1. `litmusLabelClean : Rega.LabelClean litmusTarget.toIsa` (`Rega.NoLab` on every ISA snippet).
-2. `litmusLayout : TargetLayout litmusTarget` (structural `ofClean` + explicit `labelsNodupBy` check).
+2. `litmusLayout : TargetLayout litmusTarget` (structural `ofClean` + explicit `labelsNodupBy`).
 3. `litmusInit : TargetInit litmusTarget` (general `setAbiRegs` over all legal `as : List Ty` +
    `stackZeros` / `raBytes` / `bsMem` at `0x1000#64` with `sp0 = 0x0ff8#64`).
 4. 2-function caller+callee module `litmusMod` (`inc` + `caller`), `checkAcyclic = true` by `rfl`,
@@ -32,9 +34,16 @@ namespace LeanQbeTest.T.MainTest
 
 open LeanQbe.T LeanQbe.T.RegaLitmus Std Std.ExtHashMap LeanQbe.Bedrock2.Test
 
-public section
-
 /-! ## 1. `Rega.LabelClean litmusTarget.toIsa` -/
+
+private theorem ite_bool_true {α : Sort _} {b : Bool} (h : b = true) (t e : α) :
+    (if b = true then t else e) = t := by subst h; rfl
+
+private theorem ite_bool_false {α : Sort _} {b : Bool} (h : ¬ b = true) (t e : α) :
+    (if b = true then t else e) = e := by
+  cases b with
+  | false => rfl
+  | true => exact absurd rfl h
 
 private def isNoLabel (c : List Instr) : Bool :=
   c.all fun | .label _ => false | _ => true
@@ -46,91 +55,265 @@ private theorem noLab_of_bool {c : List Instr} (h : isNoLabel c = true) :
 
 private theorem noLab_binArm {k n d} {a b : PArg Nat Nat Cond (.bits n)} {c cl}
     (h : binArm k n d a b = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  simp only [binArm] at h
-  split at h
-  · cases ha : srcOf a <;> cases hb : srcOf b <;> simp [ha, hb] at h
-    rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-  · cases h
+  dsimp only [binArm] at h
+  by_cases hn : Nat.ble n 64 = true
+  · rw [ite_bool_true hn] at h
+    obtain ⟨sa, _, h1⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨sb, _, h2⟩ := Option.map_eq_some_iff.mp h1
+    cases h2; exact noLab_of_bool rfl
+  · rw [ite_bool_false hn] at h; cases h
 
 private theorem noLab_boolArm {k d} {a b : PArg Nat Nat Cond .bool} {c cl}
     (h : boolArm k d a b = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  simp only [boolArm] at h
-  cases ha : srcOfBool a <;> cases hb : srcOfBool b <;> simp [ha, hb] at h
-  rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
+  dsimp only [boolArm] at h
+  obtain ⟨sa, _, h1⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨sb, _, h2⟩ := Option.map_eq_some_iff.mp h1
+  cases h2; exact noLab_of_bool rfl
 
 private theorem noLab_addArm {n d} {a b : PArg Nat Nat Cond (.bits n)} {vh c cl}
     (h : addArm n d a b vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold addArm at h
-  split at h
-  · split at h
-    · injection h with h'; have h'' := congrArg Prod.fst h'; subst h''
-      exact noLab_of_bool rfl
-    · cases h
-  · exact noLab_binArm h
+  cases vh with
+  | disp _ =>
+    cases a with
+    | gpr ra =>
+      cases b with
+      | imm c0 =>
+        dsimp only [addArm] at h
+        by_cases hn : Nat.beq n 64 = true
+        · rw [ite_bool_true hn] at h; cases h; exact noLab_of_bool rfl
+        · rw [ite_bool_false hn] at h; cases h
+      | gpr _ | vec _ => exact noLab_binArm h
+    | imm _ | vec _ => exact noLab_binArm h
+  | default | adcx | adox | decInc | mulxFast | noFlags => exact noLab_binArm h
 
 private theorem noLab_subArm {n d} {a b : PArg Nat Nat Cond (.bits n)} {vh c cl}
     (h : subArm n d a b vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold subArm at h
-  split at h
-  · split at h
-    · cases ha : srcOf a <;> simp [ha] at h
-      rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-    · cases h
-  · exact noLab_binArm h
+  cases vh with
+  | decInc =>
+    cases b with
+    | imm c0 =>
+      dsimp only [subArm] at h
+      by_cases hc : (Nat.ble n 64 && (c0 == 1#n)) = true
+      · rw [ite_bool_true hc] at h
+        obtain ⟨sa, _, h1⟩ := Option.map_eq_some_iff.mp h
+        cases h1; exact noLab_of_bool rfl
+      · rw [ite_bool_false hc] at h; cases h
+    | gpr _ | vec _ => exact noLab_binArm h
+  | default | adcx | adox | disp _ | mulxFast | noFlags => exact noLab_binArm h
+
+private theorem noLab_cmpArm_fallback (o : CmpOp) (n : Nat) (a b : PArg Nat Nat Cond (.bits n))
+    (dst : PDst Nat Nat Cond .bool) {c : List Instr} {cl : FlagMask}
+    (h : ((cmpCond o).bind fun cc => (srcOf a).bind fun sa => (srcOf b).bind fun sb =>
+        match dst with
+        | .flag c' => if c' == cc then some ([.cmp n sa sb], FlagMask.all) else none
+        | .gpr d => some ([.cmp n sa sb, .setcc d cc], FlagMask.all)
+        | .vec _ => none) = some (c, cl)) :
+    Rega.NoLab litmusTarget.toIsa c := by
+  obtain ⟨cc, _, h1⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨sa, _, h2⟩ := Option.bind_eq_some_iff.mp h1
+  obtain ⟨sb, _, h3⟩ := Option.bind_eq_some_iff.mp h2
+  clear h h1 h2
+  cases dst with
+  | flag c' =>
+    dsimp only at h3
+    by_cases hc : (c' == cc) = true
+    · rw [ite_bool_true hc] at h3; cases h3; exact noLab_of_bool rfl
+    · rw [ite_bool_false hc] at h3; cases h3
+  | gpr d => cases h3; exact noLab_of_bool rfl
+  | vec _ => cases h3
 
 private theorem noLab_cmpArm {o n} {a b : PArg Nat Nat Cond (.bits n)} {dst vh c cl}
     (h : cmpArm o n a b dst vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold cmpArm at h
-  split at h
-  · cases h
-  · split at h
-    · split at h
-      · cases ha : srcOf a <;> simp [ha] at h
-        rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-      · cases h
-    · cases hco : cmpCond o <;> cases ha : srcOf a <;> cases hb : srcOf b <;>
-        simp [hco, ha, hb] at h
-      cases dst <;> simp at h
-      · rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-      · rcases h with ⟨_, rfl, _⟩; exact noLab_of_bool rfl
+  dsimp only [cmpArm] at h
+  by_cases hn : Nat.ble n 64 = true
+  · have hnt : ¬ (!Nat.ble n 64) = true := by rw [hn]; exact Bool.false_ne_true
+    rw [ite_bool_false hnt] at h
+    cases vh with
+    | decInc =>
+      cases o with
+      | ne =>
+        cases b with
+        | imm c0 =>
+          cases dst with
+          | flag cfl =>
+            cases cfl with
+            | nzf =>
+              dsimp only at h
+              by_cases hc : (c0 == 0#n) = true
+              · rw [ite_bool_true hc] at h
+                obtain ⟨sa, _, h1⟩ := Option.map_eq_some_iff.mp h
+                cases h1; exact noLab_of_bool rfl
+              · rw [ite_bool_false hc] at h; cases h
+            | cf => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.flag .cf) h
+            | ncf => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.flag .ncf) h
+            | zf => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.flag .zf) h
+            | of => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.flag .of) h
+            | nof => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.flag .nof) h
+          | gpr d => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.gpr d) h
+          | vec v => exact noLab_cmpArm_fallback .ne n a (.imm c0) (.vec v) h
+        | gpr r => exact noLab_cmpArm_fallback .ne n a (.gpr r) dst h
+        | vec v => exact noLab_cmpArm_fallback .ne n a (.vec v) dst h
+      | eq => exact noLab_cmpArm_fallback .eq n a b dst h
+      | ult => exact noLab_cmpArm_fallback .ult n a b dst h
+      | ule => exact noLab_cmpArm_fallback .ule n a b dst h
+      | ugt => exact noLab_cmpArm_fallback .ugt n a b dst h
+      | uge => exact noLab_cmpArm_fallback .uge n a b dst h
+      | slt => exact noLab_cmpArm_fallback .slt n a b dst h
+      | sle => exact noLab_cmpArm_fallback .sle n a b dst h
+      | sgt => exact noLab_cmpArm_fallback .sgt n a b dst h
+      | sge => exact noLab_cmpArm_fallback .sge n a b dst h
+    | default | adcx | adox | disp _ | mulxFast | noFlags =>
+      exact noLab_cmpArm_fallback o n a b dst h
+  · have hnt : (!Nat.ble n 64) = true := by rw [Bool.eq_false_iff.mpr hn]; rfl
+    rw [ite_bool_true hnt] at h; cases h
 
 private theorem noLab_addcArm {n d} {a b : PArg Nat Nat Cond (.bits n)} {cin cout vh c cl}
     (h : addcArm n d a b cin cout vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold addcArm at h
-  split at h
-  · cases h
-  · simp only [Option.bind_eq_some_iff] at h
-    obtain ⟨sa, _, sb, _, h⟩ := h
-    split at h
-    · rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-    · rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
-    · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-      obtain ⟨m, hm, p, hp, heq⟩ := h
-      injection heq with hc _; subst hc
+  dsimp only [addcArm] at h
+  by_cases hn : Nat.ble n 64 = true
+  · have hnt : ¬ (!Nat.ble n 64) = true := by rw [hn]; exact Bool.false_ne_true
+    rw [ite_bool_false hnt] at h
+    obtain ⟨sa, _, h1⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨sb, _, h2⟩ := Option.bind_eq_some_iff.mp h1
+    clear h h1
+    cases vh with
+    | adcx =>
+      cases cin with
+      | flag c1 =>
+        cases c1 with
+        | cf =>
+          cases cout with
+          | flag c2 =>
+            cases c2 with
+            | cf => cases h2; exact noLab_of_bool rfl
+            | ncf | zf | nzf | of | nof => cases h2
+          | gpr _ | vec _ => cases h2
+        | ncf | zf | nzf | of | nof => cases h2
+      | gpr _ | imm _ | vec _ => cases h2
+    | adox =>
+      cases cin with
+      | flag c1 =>
+        cases c1 with
+        | of =>
+          cases cout with
+          | flag c2 =>
+            cases c2 with
+            | of => cases h2; exact noLab_of_bool rfl
+            | cf | ncf | zf | nzf | nof => cases h2
+          | gpr _ | vec _ => cases h2
+        | cf | ncf | zf | nzf | nof => cases h2
+      | gpr _ | imm _ | vec _ => cases h2
+    | default =>
+      dsimp only at h2
+      obtain ⟨m, hm, h3⟩ := Option.bind_eq_some_iff.mp h2
+      obtain ⟨p, hp, heq⟩ := Option.map_eq_some_iff.mp h3
+      cases heq
       refine Rega.NoLab.append ?_ ?_
-      · split at hm <;> simp at hm <;> (cases hm; exact noLab_of_bool rfl)
-      · split at hp <;> simp at hp
-        · cases hp; exact noLab_of_bool rfl
-        · rcases hp with ⟨_, rfl⟩; exact noLab_of_bool rfl
-    · cases h
+      · cases cin with
+        | flag c1 =>
+          cases c1 with
+          | cf => cases hm; exact noLab_of_bool rfl
+          | ncf | zf | nzf | of | nof => cases hm
+        | imm b0 =>
+          cases b0 with
+          | false => cases hm; exact noLab_of_bool rfl
+          | true => cases hm
+        | gpr _ => cases hm; exact noLab_of_bool rfl
+        | vec _ => cases hm
+      · cases cout with
+        | flag c2 =>
+          cases c2 with
+          | cf => cases hp; exact noLab_of_bool rfl
+          | ncf | zf | nzf | of | nof => cases hp
+        | gpr r =>
+          dsimp only at hp
+          by_cases hrd : (r == d) = true
+          · rw [ite_bool_true hrd] at hp; cases hp
+          · rw [ite_bool_false hrd] at hp; cases hp; exact noLab_of_bool rfl
+        | vec _ => cases hp
+    | decInc | disp _ | mulxFast | noFlags => cases h2
+  · have hnt : (!Nat.ble n 64) = true := by rw [Bool.eq_false_iff.mpr hn]; rfl
+    rw [ite_bool_true hnt] at h; cases h
 
 private theorem noLab_gop {sig rs} (code : OpCode sig rs) pas dsts vh c cl
     (h : gop code pas dsts vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold gop at h
-  split at h <;> first
-    | exact noLab_addArm h | exact noLab_subArm h | exact noLab_binArm h
-    | exact noLab_boolArm h | exact noLab_cmpArm h | exact noLab_addcArm h | cases h
+  cases code with
+  | add t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d => exact noLab_addArm h
+      | vec _ => cases h
+    | bool | float _ | pair _ _ => cases h
+  | sub t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d => exact noLab_subArm h
+      | vec _ => cases h
+    | bool | float _ | pair _ _ => cases h
+  | and t | or t | xor t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d => exact noLab_binArm h
+      | vec _ => cases h
+    | bool =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d => exact noLab_boolArm h
+      | vec _ | flag _ => cases h
+    | float _ | pair _ _ => cases h
+  | shl t | lshr t =>
+    cases t with
+    | bits n =>
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | gpr d => exact noLab_binArm h
+      | vec _ => cases h
+    | bool | float _ | pair _ _ => cases h
+  | cmp o t r hr =>
+    cases t with
+    | bits n =>
+      subst hr
+      rcases pas with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
+      exact noLab_cmpArm h
+    | bool | float _ | pair _ _ => cases h
+  | addc n =>
+    rcases pas with ⟨a, b, cin, ⟨⟩⟩; rcases dsts with ⟨pd, cout, ⟨⟩⟩
+    cases pd with
+    | gpr d => exact noLab_addcArm h
+    | vec _ => cases h
+  | _ => cases h
+
+private theorem noLab_vbinArm {k t d a b c cl} (h : vbinArm k t d a b = some (c, cl)) :
+    Rega.NoLab litmusTarget.toIsa c := by
+  dsimp only [vbinArm] at h
+  by_cases hv : (vecSlotWidth t).isSome = true
+  · rw [ite_bool_true hv] at h; cases h; exact noLab_of_bool rfl
+  · rw [ite_bool_false hv] at h; cases h
 
 private theorem noLab_vop {sig rs} (code : OpCode sig rs) pas dsts vh c cl
     (h : vop code pas dsts vh = some (c, cl)) : Rega.NoLab litmusTarget.toIsa c := by
-  unfold vop at h
-  split at h
-  case h_6 => cases h
-  all_goals
-    simp only [vbinArm] at h; split at h <;> simp at h; exact noLab_of_bool (h.1 ▸ rfl)
+  cases code with
+  | add t | sub t | and t | or t | xor t =>
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+    cases pa with
+    | vec a =>
+      cases pb with
+      | vec b =>
+        cases pd with
+        | vec d => exact noLab_vbinArm h
+        | gpr _ | flag _ => cases h
+      | gpr _ | imm _ | flag _ => cases h
+    | gpr _ | imm _ | flag _ => cases h
+  | _ => cases h
 
 /-- Every emitted directive of `litmusTarget.toIsa` is label-free and `.label` is injective. -/
-theorem litmusLabelClean : Rega.LabelClean litmusTarget.toIsa where
+public theorem litmusLabelClean : Rega.LabelClean litmusTarget.toIsa where
   label_inj _ _ h := Instr.label.inj h
   mov _ _ := noLab_of_bool rfl
   movi _ _ := noLab_of_bool rfl
@@ -140,27 +323,41 @@ theorem litmusLabelClean : Rega.LabelClean litmusTarget.toIsa where
   jnzGpr _ _ := noLab_of_bool rfl
   op := noLab_gop
   load t r a c cl h := by
-    simp only [litmusTarget, gprIsa, gprLoad] at h
-    split at h <;> simp at h; rcases h with ⟨rfl, _⟩; exact noLab_of_bool rfl
+    dsimp only [litmusTarget, gprIsa, gprLoad] at h
+    by_cases ht : isGprTy t = true
+    · rw [ite_bool_true ht] at h; cases h; exact noLab_of_bool rfl
+    · rw [ite_bool_false ht] at h; cases h
   store t pa a c cl h := by
-    simp only [litmusTarget, gprIsa, gprStore] at h
-    split at h <;> cases pa <;> simp at h <;> rcases h with ⟨rfl, _⟩ <;> exact noLab_of_bool rfl
+    dsimp only [litmusTarget, gprIsa, gprStore] at h
+    by_cases ht : isGprTy t = true
+    · have hnt : ¬ (!isGprTy t) = true := by rw [ht]; exact Bool.false_ne_true
+      rw [ite_bool_false hnt] at h
+      cases pa with
+      | gpr _ => cases h; exact noLab_of_bool rfl
+      | imm _ => cases h; exact noLab_of_bool rfl
+      | vec _ | flag _ => cases h
+    · have hnt : (!isGprTy t) = true := by rw [Bool.eq_false_iff.mpr ht]; rfl
+      rw [ite_bool_true hnt] at h; cases h
   clearFlags := noLab_of_bool rfl
   vmov _ _ _ := noLab_of_bool rfl
-  vmovi _ _ _ _ h := by
-    simp only [litmusTarget, vecIsa] at h; cases h; exact noLab_of_bool rfl
+  vmovi _ _ _ _ h := by cases h; exact noLab_of_bool rfl
   vslotSt _ _ _ := noLab_of_bool rfl
   vslotLd _ _ _ := noLab_of_bool rfl
   vop := noLab_vop
-  vload _ _ _ _ _ h := by simp [litmusTarget, vecIsa] at h
-  vstore _ _ _ _ _ h := by simp [litmusTarget, vecIsa] at h
+  vload _ _ _ _ _ h := by cases h
+  vstore _ _ _ _ _ h := by cases h
   prologue _ := noLab_of_bool rfl
   epilogue _ := noLab_of_bool rfl
   slotSt _ _ := noLab_of_bool rfl
   slotLd _ _ := noLab_of_bool rfl
   canonAbi t r := by
-    cases t <;> dsimp [litmusTarget, frameIsa, canonAbi] <;>
-      first | exact noLab_of_bool rfl | (split <;> exact noLab_of_bool rfl)
+    cases t with
+    | bits n =>
+      dsimp only [litmusTarget, frameIsa, canonAbi]
+      by_cases hn : Nat.beq n 64 = true
+      · rw [ite_bool_true hn]; exact noLab_of_bool rfl
+      · rw [ite_bool_false hn]; exact noLab_of_bool rfl
+    | bool | float _ | pair _ _ => exact noLab_of_bool rfl
   call _ := noLab_of_bool rfl
   exitJmp _ := noLab_of_bool rfl
   ret := noLab_of_bool rfl
@@ -168,19 +365,19 @@ theorem litmusLabelClean : Rega.LabelClean litmusTarget.toIsa where
 /-! ## 2. `TargetLayout litmusTarget` -/
 
 /-- Structural `TargetLayout` relying on `litmusLabelClean` (`checkCompile` / `compileChecked`). -/
-@[expose] def litmusLayout : TargetLayout litmusTarget :=
+@[expose] public def litmusLayout : TargetLayout litmusTarget :=
   TargetLayout.ofClean
     (fun prog => Nat.ble (prog.length + 1) (2 ^ 64))
     (fun prog h => ⟨prog, Nat.lt_of_succ_le (Nat.le_of_ble_eq_true h)⟩)
     (fun _ _ => rfl)
 
-@[expose] def progLabelsOk (prog : List Instr) : Bool :=
+@[expose] public def progLabelsOk (prog : List Instr) : Bool :=
   (List.range prog.length).all fun i =>
     match prog[i]? with
     | some (.label l) => (prog.findIdx? (· == Instr.label l)) == some i
     | _ => true
 
-theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true) :
+public theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true) :
     ∀ (i j : Nat) (l : Sym), prog[i]? = some (Instr.label l) →
       prog[j]? = some (Instr.label l) → i = j := by
   have first : ∀ {k : Nat} {l : Sym}, prog[k]? = some (Instr.label l) →
@@ -195,7 +392,7 @@ theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true)
   exact Option.some.inj ((first hi).symm.trans (first hj))
 
 /-- Secondary `TargetLayout` also providing `labelsNodup` (`checkCompileWithLabels`). -/
-@[expose] def litmusLayoutWithLabels : TargetLayout litmusTarget where
+@[expose] public def litmusLayoutWithLabels : TargetLayout litmusTarget where
   progSmall prog := Nat.ble (prog.length + 1) (2 ^ 64)
   layoutOf prog h := ⟨prog, Nat.lt_of_succ_le (Nat.le_of_ble_eq_true h)⟩
   prog_layoutOf _ _ := rfl
@@ -204,7 +401,7 @@ theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true)
 
 /-! ## 3. `TargetInit litmusTarget` -/
 
-@[expose] def setAbiRegs (sp0 : BitVec 64) :
+@[expose] public def setAbiRegs (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Nat Nat) ts → Tup Val ts →
     (Nat → BitVec 64) × (Nat → BitVec 512)
   | [], _, _ => (fun r => if r = 4 then sp0 else 0, fun _ => 0)
@@ -216,9 +413,24 @@ theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true)
 
 private theorem pair_size_le_512 {a b : Ty} (h : vecIsa.isAbiVec (.pair a b) = true) :
     (Ty.pair a b).size ≤ 512 := Nat.le_of_not_lt fun hlt => by
-  simp [vecIsa, vecSlotWidth, show ¬ (Ty.pair a b).size ≤ 64 by omega,
-    show ¬ (Ty.pair a b).size ≤ 128 by omega, show ¬ (Ty.pair a b).size ≤ 256 by omega,
-    show ¬ (Ty.pair a b).size ≤ 512 by omega] at h
+  dsimp only [vecIsa, vecSlotWidth] at h
+  cases hf : (Ty.pair a b).hasFloat
+  · rw [hf] at h
+    have hf0 : ¬ (false = true) := Bool.false_ne_true
+    have h64 : ¬ Nat.ble (Ty.pair a b).size 64 = true :=
+      fun he => by have := Nat.le_of_ble_eq_true he; omega
+    have h128 : ¬ Nat.ble (Ty.pair a b).size 128 = true :=
+      fun he => by have := Nat.le_of_ble_eq_true he; omega
+    have h256 : ¬ Nat.ble (Ty.pair a b).size 256 = true :=
+      fun he => by have := Nat.le_of_ble_eq_true he; omega
+    have h512 : ¬ Nat.ble (Ty.pair a b).size 512 = true :=
+      fun he => by have := Nat.le_of_ble_eq_true he; omega
+    rw [ite_bool_false hf0, ite_bool_false h64, ite_bool_false h128,
+      ite_bool_false h256, ite_bool_false h512] at h
+    exact Bool.noConfusion h
+  · rw [hf] at h
+    rw [ite_bool_true rfl] at h
+    exact Bool.noConfusion h
 
 private theorem setWidth_512_cancel {n : Nat} (hn : n ≤ 512) (x : BitVec n) :
     (x.setWidth 512).setWidth n = x := by
@@ -237,37 +449,40 @@ private theorem assignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Nat Nat t}
   cases t with
   | bool =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig, Option.map_eq_some_iff] at h
-      obtain ⟨locs', h', hloc⟩ := h
+      dsimp only [Isa.assignSig] at h
+      obtain ⟨locs', h', hloc⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
       exact ⟨gs', rfl, h', Or.inl rfl⟩
   | bits n =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig, isa, frameIsa] at h
+      dsimp only [Isa.assignSig, isa, frameIsa] at h
       cases hbw : [8, 16, 32, 64].contains n
-      · simp only [hbw, Bool.false_eq_true, ↓reduceIte] at h; cases h
-      · simp only [hbw, ↓reduceIte, Option.map_eq_some_iff] at h
-        obtain ⟨locs', h', hloc⟩ := h
+      · rw [hbw] at h; rw [ite_bool_false Bool.false_ne_true] at h; cases h
+      · rw [hbw] at h; rw [ite_bool_true rfl] at h
+        obtain ⟨locs', h', hloc⟩ := Option.map_eq_some_iff.mp h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
         have hle : n ≤ 64 := by
           simp only [List.contains_eq_mem, List.mem_cons,
             List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
-  | float _ => simp [Isa.assignSig] at h
-  | pair a b =>
+  | float _ =>
     cases vs with
     | nil => simp [Isa.assignSig] at h
+    | cons _ _ => simp [Isa.assignSig, isa, vecIsa, vecSlotWidth] at h
+  | pair a b =>
+    cases vs with
+    | nil => cases h
     | cons vr0 vs' =>
-      simp only [Isa.assignSig, isa] at h
+      dsimp only [Isa.assignSig, isa] at h
       cases hvec : vecIsa.isAbiVec (.pair a b)
-      · simp only [hvec, Bool.false_eq_true, ↓reduceIte] at h; cases h
-      · simp only [hvec, ↓reduceIte, Option.map_eq_some_iff] at h
-        obtain ⟨locs', h', hloc⟩ := h
+      · rw [hvec] at h; rw [ite_bool_false Bool.false_ne_true] at h; cases h
+      · rw [hvec] at h; rw [ite_bool_true rfl] at h
+        obtain ⟨locs', h', hloc⟩ := Option.map_eq_some_iff.mp h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
         exact ⟨vs', a, b, rfl, rfl, h', pair_size_le_512 hvec⟩
 
@@ -281,10 +496,13 @@ private theorem setAbiRegs_get_sp {sp0 : BitVec 64} :
     | gpr r =>
       obtain ⟨gs', rfl, h', _⟩ := hc
       have hne : (4 : Nat) ≠ r := fun e => hsp (e ▸ List.mem_cons_self)
-      simp [setAbiRegs, hne, setAbiRegs_get_sp (fun hm => hsp (List.mem_cons_of_mem _ hm)) h']
+      dsimp only [setAbiRegs]
+      simp only [hne, ite_false]
+      exact setAbiRegs_get_sp (fun hm => hsp (List.mem_cons_of_mem _ hm)) h'
     | vec vr =>
       obtain ⟨vs'', _, _, rfl, rfl, h', _⟩ := hc
-      simp [setAbiRegs, setAbiRegs_get_sp hsp h']
+      dsimp only [setAbiRegs]
+      exact setAbiRegs_get_sp hsp h'
 
 private theorem abi_frame {g g' : Nat → BitVec 64} {vf vf' : Nat → BitVec 512} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Nat Nat) ts} {args : Tup Val ts} {gs vs : List Nat},
@@ -326,10 +544,16 @@ private theorem setAbiRegs_holds (sp0 : BitVec 64) :
       have hhead :
           AbiGprHolds ((setAbiRegs (ts := t :: ts) sp0 (AbiReg.gpr r, locs) (v, vs)).1 r) t v := by
         rcases hty with rfl | ⟨n, rfl, hn⟩
-        · simp [setAbiRegs, valToGpr, AbiGprHolds]
-        · simp [setAbiRegs, valToGpr, AbiGprHolds, hn]
+        · dsimp only [setAbiRegs, valToGpr, AbiGprHolds]
+          simp only [ite_true]
+        · dsimp only [setAbiRegs, valToGpr, AbiGprHolds]
+          simp only [ite_true]
+          exact ⟨hn, trivial⟩
       exact .cons hhead (abi_frame
-        (fun x hx => by simp only [setAbiRegs, show ¬ x = r from fun e => hnmem (e ▸ hx), ite_false])
+        (fun x hx => by
+          dsimp only [setAbiRegs]
+          have hne : x ≠ r := fun e => hnmem (e ▸ hx)
+          simp only [hne, ite_false])
         (fun _ _ => rfl) h' (setAbiRegs_holds sp0 hgs' hvs h'))
     | vec vr =>
       obtain ⟨vs'', a, b, rfl, rfl, h', hsz⟩ := hc
@@ -338,18 +562,22 @@ private theorem setAbiRegs_holds (sp0 : BitVec 64) :
           VecHolds
             ((setAbiRegs (ts := .pair a b :: ts) sp0 (AbiReg.vec vr, locs) (v, vs)).2 vr)
             (.pair a b) v := by
-        simp only [setAbiRegs, ↓reduceIte, VecHolds, hsz, true_and]
-        exact setWidth_512_cancel hsz (toBits (.pair a b) v)
+        dsimp only [setAbiRegs, VecHolds]
+        simp only [ite_true]
+        exact ⟨hsz, setWidth_512_cancel hsz (toBits (.pair a b) v)⟩
       exact .cons hhead (abi_frame (fun _ _ => rfl)
-        (fun x hx => by simp only [setAbiRegs, show ¬ x = vr from fun e => hnmem (e ▸ hx), ite_false])
+        (fun x hx => by
+          dsimp only [setAbiRegs]
+          have hne : x ≠ vr := fun e => hnmem (e ▸ hx)
+          simp only [hne, ite_false])
         h' (setAbiRegs_holds sp0 hgs hvs' h'))
 
-@[expose] def litmusInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
+@[expose] public def litmusInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
   ((stackZeros n ++ Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt) ++ bs).At
     (0x0ff8#64 - BitVec.ofNat 64 n)
 
-@[expose] def litmusInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
-    MData :=
+@[expose] public def litmusInitState (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) : MData :=
   let rv :=
     match litmusTarget.toIsa.assignArgs as with
     | some locs => setAbiRegs 0x0ff8#64 locs args
@@ -363,117 +591,142 @@ private theorem trel_imp {P Q : ∀ t, AbiReg Nat Nat t → Val t → Prop}
   | [], _, _, .nil => .nil
   | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (trel_imp h hxs)
 
+public theorem litmusInit_get_sp (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
+    litmusTarget.mach.getGpr (litmusInitState n bs args) litmusTarget.frame.sp = 0x0ff8#64 := by
+  dsimp only [litmusTarget, mach, frameIsa, litmusInitState]
+  cases h : isa.assignArgs as with
+  | none => rfl
+  | some locs => exact setAbiRegs_get_sp (by decide) h
+
+public theorem litmusInit_argsIn (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as)
+    (his : (litmusTarget.toIsa.assignArgs as).isSome = true) :
+    litmusTarget.ArgsIn args (litmusInitState n bs args) := by
+  obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
+  refine ⟨locs, hlocs, ?_⟩
+  dsimp only [litmusTarget, litmusInitState]
+  rw [hlocs]
+  exact trel_imp (fun t loc v h => by cases loc <;> exact h)
+    (setAbiRegs_holds 0x0ff8#64 (args := args) (by decide) (by decide) hlocs)
+
+public theorem litmusInit_mem_entry (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as)
+    (hn : n ≤ 2048) (hbs : bs.length ≤ 8192) :
+    (Eq (bs.At 0x1000#64) ⋆ litmusTarget.Entry 0x0ff8#64 (0x1234 : Nat) n ⋆ emp)
+      (litmusTarget.mach.mem (litmusInitState n bs args)) := by
+  let ra : List UInt8 := Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt
+  have hra : ra.length = 8 := Int.toBytes_length 8 _
+  have hzs : (stackZeros n).length = n := stackZeros_length n
+  have hsp : (0x0ff8#64 - BitVec.ofNat 64 n) + BitVec.ofNat 64 n = 0x0ff8#64 :=
+    BitVec.sub_add_cancel _ _
+  have h1000 : (0x0ff8#64 : BitVec 64) + BitVec.ofNat 64 8 = 0x1000#64 := by decide
+  have hlen1 : (stackZeros n).length + (ra ++ bs).length ≤ 2 ^ 64 := by
+    rw [hzs, List.length_append, hra]
+    exact Nat.le_trans (Nat.add_le_add hn (Nat.add_le_add_left hbs 8)) (by decide)
+  have hlen2 : ra.length + bs.length ≤ 2 ^ 64 := by
+    rw [hra]
+    exact Nat.le_trans (Nat.add_le_add_left hbs 8) (by decide)
+  have h1 : Eq ((stackZeros n ++ (ra ++ bs)).At (0x0ff8#64 - BitVec.ofNat 64 n)) =
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆
+        Eq ((ra ++ bs).At 0x0ff8#64)) := by
+    have e := eq_append_At (0x0ff8#64 - BitVec.ofNat 64 n) (stackZeros n) (ra ++ bs) hlen1
+    rwa [hzs, hsp] at e
+  have h2 : Eq ((ra ++ bs).At 0x0ff8#64) =
+      (Eq (ra.At 0x0ff8#64) ⋆ Eq (bs.At 0x1000#64)) := by
+    have e := eq_append_At 0x0ff8#64 ra bs hlen2
+    rwa [hra, h1000] at e
+  have hmem : (Eq (bs.At 0x1000#64) ⋆
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) ⋆
+      emp) (litmusInitMem n bs) := by
+    refine sep_cast (show Eq (litmusInitMem n bs) (litmusInitMem n bs) from rfl) ?_
+    change Eq ((stackZeros n ++ ra ++ bs).At (0x0ff8#64 - BitVec.ofNat 64 n)) = _
+    rw [List.append_assoc, h1, h2]
+    ac_rfl
+  have hsub : ∀ m,
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) m →
+      litmusTarget.Entry 0x0ff8#64 (0x1234 : Nat) n m :=
+    sep_mono2 (fun _ hf1 => ⟨stackZeros n, hzs, hf1.symm⟩) (fun _ hf2 => ⟨by decide, hf2⟩)
+  change (Eq (bs.At 0x1000#64) ⋆ litmusTarget.Entry 0x0ff8#64 (0x1234 : Nat) n ⋆ emp)
+    (litmusInitMem n bs)
+  exact sep_mono_mid hsub hmem
+
+public theorem litmusInit_retsIn_singleton (v : BitVec 64) (s : MData)
+    (h : litmusTarget.RetsIn (bs := [i64]) (v, ()) s) :
+    litmusTarget.mach.getGpr s 0 = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr 0, ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (BitVec.setWidth_eq _)
+
+public theorem litmusInit_argsIn_singleton (v : BitVec 64) (s : MData)
+    (h : litmusTarget.ArgsIn (as := [i64]) (v, ()) s) :
+    litmusTarget.mach.getGpr s 7 = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr 7, ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (BitVec.setWidth_eq _)
+
 /-- Closed initial-state provider for `RegaLitmus.litmusTarget` (`sp0 = 0x0ff8#64`, `ra0 = 0x1234`,
 mapping user data `bs` right after the return address at `0x1000#64`). -/
-@[expose] def litmusInit : TargetInit litmusTarget where
+@[expose] public def litmusInit : TargetInit litmusTarget where
   sp0 := 0x0ff8#64
   ra0 := (0x1234 : Nat)
   ret0 := 0
   arg0 := 7
   initState := litmusInitState
-  get_sp := fun n bs {as} args => by
-    simp only [litmusTarget, mach, frameIsa, litmusInitState]
-    cases h : isa.assignArgs as with
-    | none => rfl
-    | some locs => exact setAbiRegs_get_sp (by decide) h
-  argsIn := fun n bs {as} args his => by
-    obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
-    refine ⟨locs, hlocs, ?_⟩
-    simp only [litmusTarget, litmusInitState, hlocs]
-    exact trel_imp (fun t loc v h => by cases loc <;> exact h)
-      (setAbiRegs_holds 0x0ff8#64 (args := args) (by decide) (by decide) hlocs)
+  get_sp := litmusInit_get_sp
+  argsIn := litmusInit_argsIn
   raReg := fun _ _ {_} _ => trivial
   spEntry := trivial
-  mem_entry := fun n bs {_} _ hn hbs => by
-    let ra : List UInt8 := Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt
-    have hra : ra.length = 8 := Int.toBytes_length 8 _
-    have hzs : (stackZeros n).length = n := stackZeros_length n
-    have hsp : (0x0ff8#64 - BitVec.ofNat 64 n) + BitVec.ofNat 64 n = 0x0ff8#64 :=
-      BitVec.sub_add_cancel _ _
-    have h1000 : (0x0ff8#64 : BitVec 64) + BitVec.ofNat 64 8 = 0x1000#64 := by decide
-    have hlen1 : (stackZeros n).length + (ra ++ bs).length ≤ 2 ^ 64 := by
-      rw [hzs, List.length_append, hra]
-      exact Nat.le_trans (Nat.add_le_add hn (Nat.add_le_add_left hbs 8)) (by decide)
-    have hlen2 : ra.length + bs.length ≤ 2 ^ 64 := by
-      rw [hra]
-      exact Nat.le_trans (Nat.add_le_add_left hbs 8) (by decide)
-    have h1 : Eq ((stackZeros n ++ (ra ++ bs)).At (0x0ff8#64 - BitVec.ofNat 64 n)) =
-        (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆
-          Eq ((ra ++ bs).At 0x0ff8#64)) := by
-      have e := eq_append_At (0x0ff8#64 - BitVec.ofNat 64 n) (stackZeros n) (ra ++ bs) hlen1
-      rwa [hzs, hsp] at e
-    have h2 : Eq ((ra ++ bs).At 0x0ff8#64) =
-        (Eq (ra.At 0x0ff8#64) ⋆ Eq (bs.At 0x1000#64)) := by
-      have e := eq_append_At 0x0ff8#64 ra bs hlen2
-      rwa [hra, h1000] at e
-    have hmem : (Eq (bs.At 0x1000#64) ⋆
-        (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) ⋆
-        emp) (litmusInitMem n bs) := by
-      refine sep_cast (show Eq (litmusInitMem n bs) (litmusInitMem n bs) from rfl) ?_
-      change Eq ((stackZeros n ++ ra ++ bs).At (0x0ff8#64 - BitVec.ofNat 64 n)) = _
-      rw [List.append_assoc, h1, h2]
-      ac_rfl
-    have hsub : ∀ m, (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) m →
-        litmusTarget.Entry 0x0ff8#64 (0x1234 : Nat) n m :=
-      sep_mono2 (fun _ hf1 => ⟨stackZeros n, hzs, hf1.symm⟩) (fun _ hf2 => ⟨by decide, hf2⟩)
-    change (Eq (bs.At 0x1000#64) ⋆ litmusTarget.Entry 0x0ff8#64 (0x1234 : Nat) n ⋆ emp)
-      (litmusInitMem n bs)
-    exact sep_mono_mid hsub hmem
-  retsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr 0, ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
-  argsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr 7, ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
+  mem_entry := litmusInit_mem_entry
+  retsIn_singleton := litmusInit_retsIn_singleton
+  argsIn_singleton := litmusInit_argsIn_singleton
 
 /-! ## 4. Two-Function Caller+Callee `Module`, `checkAcyclic`, & `splice_module_hints` -/
 
 /-- Callee `inc(y) = y + 1`. -/
-@[expose] def fnModInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
+@[expose] public def fnModInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
   .let_ (op2 (.add i64) (.var y) (.imm 1)) fun (r, ()) => .ret (.var r, ())⟩
 
 /-- Caller `caller(x) = inc(x) + 2`. -/
-@[expose] def fnModCaller : Fn := ⟨"caller", [i64], [i64], fun _ _ (x, ()) =>
+@[expose] public def fnModCaller : Fn := ⟨"caller", [i64], [i64], fun _ _ (x, ()) =>
   .call "inc" (as := [i64]) (bs := [i64]) (.var x, ()) fun (y, ()) =>
   .let_ (op2 (.add i64) (.var y) (.imm 2)) fun (r, ()) => .ret (.var r, ())⟩
 
 /-- Callee-first 2-function module. -/
-@[expose] def litmusMod : Module where
+@[expose] public def litmusMod : Module where
   fns := [fnModInc, fnModCaller]
   externs := []
   exits := []
 
-theorem litmusMod_checkAcyclic : litmusMod.checkAcyclic = true := by rfl
+private theorem litmusMod_checkAcyclic : litmusMod.checkAcyclic = true := by rfl
 
-theorem litmusMod_wf : ∀ f ∈ litmusMod.fns, f.Wf := by
+public theorem litmusMod_wf : ∀ f ∈ litmusMod.fns, f.Wf := by
   intro f hf
-  simp only [litmusMod, List.mem_cons, List.not_mem_nil, or_false] at hf
+  dsimp only [litmusMod] at hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl
   · unfold Fn.Wf; t_wf_reify
   · unfold Fn.Wf; t_wf_reify
 
-theorem litmusMod_supportsSource :
+public theorem litmusMod_supportsSource :
     ∀ f ∈ litmusMod.fns, (f.earlyOpt).body.supportsSource LegalTarget.aarch64 = true := by
   intro f hf
-  simp only [litmusMod, List.mem_cons, List.not_mem_nil, or_false] at hf
+  dsimp only [litmusMod] at hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl <;> t_kernel_rfl
 
 /-- Source contract environment for `litmusMod`. -/
-@[expose] def litmusΓ : Env
+@[expose] public def litmusΓ : Env
   | "inc", [.bits 64], [.bits 64], (y, ()), m, Q, _ => Q (y + 1#64, ()) m
   | "caller", [.bits 64], [.bits 64], (x, ()), m, Q, _ => Q (x + 3#64, ()) m
   | _, _, _, _, _, _, _ => False
 
-theorem litmusMod_wp : ∀ f ∈ litmusMod.fns, ∀ xs m Q X,
+public theorem litmusMod_wp : ∀ f ∈ litmusMod.fns, ∀ xs m Q X,
     litmusΓ f.name f.as f.rs xs m Q X → Func.wp litmusΓ f.body xs m Q X := by
   intro f hf xs m Q X hΓ
-  simp only [litmusMod, List.mem_cons, List.not_mem_nil, or_false] at hf
+  dsimp only [litmusMod] at hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl
   · rcases xs with ⟨y, ⟨⟩⟩
     exact hΓ
@@ -486,26 +739,24 @@ theorem litmusMod_wp : ∀ f ∈ litmusMod.fns, ∀ xs m Q X,
     show Q ((x + 1#64) + 2#64, _) _
     rwa [BitVec.add_assoc]
 
-@[expose] def incOnlyMod : Module where
+@[expose] public def incOnlyMod : Module where
   fns := [fnModInc]
   externs := []
   exits := []
 
-theorem incOnlyMod_checkAcyclic : incOnlyMod.checkAcyclic = true := by rfl
+public theorem incOnlyMod_checkAcyclic : incOnlyMod.checkAcyclic = true := by rfl
 
 splice_module_hints incOnlyHints litmusTarget.toIsa LegalTarget.aarch64 incOnlyMod.fns
 
-theorem incOnly_check :
+public theorem incOnly_check :
     checkCompile litmusTarget litmusLayout LegalTarget.aarch64 [] [] 0 incOnlyMod.fns
       incOnlyHints 2048 = true := by
   t_kernel_rfl
 
-@[expose] def incOnlyCompiled :
+@[expose] public def incOnlyCompiled :
     Compiled litmusTarget LegalTarget.aarch64 [] [] 0 incOnlyMod.fns incOnlyHints 2048 :=
   compileChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
     [] [] 0 incOnlyMod.fns incOnlyHints 2048 incOnly_check
-
-end
 
 splice_module_hints litmusHints litmusTarget.toIsa LegalTarget.aarch64 litmusMod.fns
 
@@ -590,7 +841,8 @@ theorem litmusCaller_run_sep :
       (fun st => litmusTarget.mach.pc st = litmusInit.ra0 ∧
         litmusTarget.mach.getGpr (litmusTarget.mach.data st) litmusInit.ret0 = 44#64 ∧
         (litmusTarget.mach.mem (litmusTarget.mach.data st) =⋆
-          Eq ([0x2a].At 0x1000#64) ⋆ litmusTarget.Exit litmusInit.sp0 (litmusCompiled.bound "caller") ⋆
+          Eq ([0x2a].At 0x1000#64) ⋆
+          litmusTarget.Exit litmusInit.sp0 (litmusCompiled.bound "caller") ⋆
           Std.ExtHashMap.emp))
       (litmusTarget.mach.mkState
         (litmusInit.initState (as := [i64]) (litmusCompiled.bound "caller") [0x2a]
@@ -619,13 +871,15 @@ theorem guardMod_checkAcyclic : guardMod.checkAcyclic = true := by rfl
 
 theorem guardMod_wf : ∀ f ∈ guardMod.fns, f.Wf := by
   intro f hf
-  simp only [guardMod, List.mem_singleton] at hf
+  dsimp only [guardMod] at hf
+  simp only [List.mem_singleton] at hf
   subst hf; unfold Fn.Wf; t_wf_reify
 
 theorem guardMod_supportsSource :
     ∀ f ∈ guardMod.fns, (f.earlyOpt).body.supportsSource LegalTarget.aarch64 = true := by
   intro f hf
-  simp only [guardMod, List.mem_singleton] at hf
+  dsimp only [guardMod] at hf
+  simp only [List.mem_singleton] at hf
   subst hf; t_kernel_rfl
 
 def guardΓ : Env
@@ -636,7 +890,8 @@ def guardΓ : Env
 theorem guardMod_wp : ∀ f ∈ guardMod.fns, ∀ xs m Q X,
     guardΓ f.name f.as f.rs xs m Q X → Func.wp guardΓ f.body xs m Q X := by
   intro f hf xs m Q X hΓ
-  simp only [guardMod, List.mem_singleton] at hf
+  dsimp only [guardMod] at hf
+  simp only [List.mem_singleton] at hf
   subst hf
   rcases xs with ⟨x, ⟨⟩⟩
   change (if x == 0#64 then X "abort" [i64] (0#64, ()) m else Q (x + 1#64, ()) m) at hΓ
@@ -644,12 +899,11 @@ theorem guardMod_wp : ∀ f ∈ guardMod.fns, ∀ xs m Q X,
     liftCmp, CmpOp.evalBits, lift2, Ty.hasFloat, Arg.val, vals]
   by_cases hx : x = 0#64
   · subst hx
-    split at hΓ
-    · exact ⟨fun _ => hΓ, fun h => absurd h (by decide)⟩
-    · rename_i hcond; exact absurd (by decide) hcond
-  · split at hΓ
-    · exact absurd (by simp_all) hx
-    · exact ⟨fun h => absurd (by simpa using h) hx, fun _ => hΓ⟩
+    rw [ite_bool_true (beq_self_eq_true _)] at hΓ
+    exact ⟨fun _ => hΓ, fun h => absurd h (by decide)⟩
+  · have hne : ¬ (x == 0#64) = true := fun h => hx (beq_iff_eq.mp h)
+    rw [ite_bool_false hne] at hΓ
+    exact ⟨fun h => absurd (by simpa using h) hx, fun _ => hΓ⟩
 
 splice_module_hints guardHints litmusTarget.toIsa LegalTarget.aarch64 guardMod.fns
 
@@ -679,7 +933,7 @@ private theorem guard_fnSpec_src :
       (guardCompiled.bound "guard") 16 :=
   fnSpec_of_legalEnv_legalSig_eq (lt := LegalTarget.aarch64) (M := guardMod)
     (as := [i64]) (bs := [i64]) (by rfl) (by rfl)
-    (by simp [guardMod, Module.sigs, fnExitGuard, Fn.sig]) guard_fnSpec.2
+    List.mem_cons_self guard_fnSpec.2
 
 /-- Concrete execution witness for the normal return branch of `guard` (`guard 41 = 42`). -/
 theorem guard_run_normal :
@@ -722,7 +976,8 @@ theorem guard_missing_exit_rejected :
   t_kernel_rfl
 
 /-- Separate compilation with non-empty `extCallees`: compile `fnModInc` alone, then compile
-`fnModCaller` against `extCallees := [(("inc", [i64], [i64]), bInc)]` and link on `codeInc ++ codeCaller`. -/
+`fnModCaller` against `extCallees := [(("inc", [i64], [i64]), bInc)]` and link on
+`codeInc ++ codeCaller`. -/
 def callerOnlyMod : Module where
   fns := [fnModCaller]
   externs := [⟨"inc", [i64], [i64]⟩]
@@ -775,13 +1030,13 @@ theorem callerExt_linked_fnSpec :
   have hIncSpec := incOnlyCompiled.fnSpec incOnlyMod rfl combinedExtHost litmusΓ 0
     hIncInfix combinedExt_labelsUnique incOnlyMod_checkAcyclic
     (fun f hf => by
-      simp only [incOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [incOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_wf fnModInc List.mem_cons_self)
     (fun f hf => by
-      simp only [incOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [incOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_supportsSource fnModInc List.mem_cons_self)
     (fun f hf xs m Q X hΓ => by
-      simp only [incOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [incOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_wp fnModInc List.mem_cons_self xs m Q X hΓ)
     (fun _ h => nomatch h) ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩
     (fun _ h => nomatch h) List.mem_cons_self
@@ -793,22 +1048,21 @@ theorem callerExt_linked_fnSpec :
     simp only [List.mem_singleton] at hp; subst hp
     intro args m Q X ⟨as', bs', has', hbs', args', Q', X', h1, h2, h3, hmem, hΓ⟩
     refine hIncSpec.2 args m Q X ⟨as', bs', has', hbs', args', Q', X', h1, h2, h3, ?_, hΓ⟩
-    simp only [callerOnlyMod, incOnlyMod, Module.sigs, fnModCaller, fnModInc, Fn.sig, Extern.sig,
-      List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.mem_cons,
-      List.not_mem_nil, or_false, Prod.mk.injEq] at hmem ⊢
-    rcases hmem with ⟨hbad, _⟩ | hok
-    · exact absurd hbad (by decide)
+    dsimp only [callerOnlyMod, incOnlyMod, Module.sigs, fnModCaller, fnModInc, Fn.sig,
+      Extern.sig, List.map, HAppend.hAppend, Append.append, List.append] at hmem ⊢
+    rcases List.mem_cons.mp hmem with hbad | hok
+    · exact absurd (show "inc" = "caller" from congrArg Prod.fst hbad) (by decide)
     · exact hok
   exact callerExtCompiled.fnSpec callerOnlyMod rfl combinedExtHost litmusΓ
     incOnlyCompiled.code.length hCallerInfix combinedExt_labelsUnique callerOnlyMod_checkAcyclic
     (fun f hf => by
-      simp only [callerOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [callerOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_wf fnModCaller (List.mem_cons_of_mem _ List.mem_cons_self))
     (fun f hf => by
-      simp only [callerOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [callerOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_supportsSource fnModCaller (List.mem_cons_of_mem _ List.mem_cons_self))
     (fun f hf xs m Q X hΓ => by
-      simp only [callerOnlyMod, List.mem_singleton] at hf; subst hf
+      dsimp only [callerOnlyMod] at hf; simp only [List.mem_singleton] at hf; subst hf
       exact litmusMod_wp fnModCaller (List.mem_cons_of_mem _ List.mem_cons_self) xs m Q X hΓ)
     hExt ⟨fun _ hp _ hq _ => by simp at hp hq; subst hp hq; rfl,
       fun _ hp => by simp at hp; subst hp; decide⟩

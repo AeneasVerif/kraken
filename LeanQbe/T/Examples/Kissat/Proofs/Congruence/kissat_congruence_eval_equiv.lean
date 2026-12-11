@@ -102,7 +102,7 @@ private theorem ee_state_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
     by_cases hr : c = .repr
     · subst hr; exact hrl
     · rw [hun c hr]; exact hst.arr_lens c hc
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -128,7 +128,7 @@ private theorem ee_state_of_equivFold {F0 : CNF Nat} {F_cur : List (List Nat)}
       (cgOverlay congEquivFoldArrs vs_ef vs) := by
   let vs_m := cgOverlay congEquivFoldArrs vs_ef vs
   have heq_ef : ∀ c ∈ congEquivFoldArrs, vs_m c = vs_ef c := fun c hc => cgOverlay_mem hc
-  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
+  have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq_ef .values (by decide)) (heq_ef .level (by decide)) (heq_ef .reason (by decide))
     (heq_ef .trail (by decide)) (heq_ef .trail_pos (by decide)) (heq_ef .frame_trail (by decide))
@@ -158,7 +158,7 @@ private theorem ee_state_set_scr {F0 : CNF Nat} {F_cur : List (List Nat)}
     by_cases hs : c = .scratch_buf
     · subst hs; exact hscl
     · rw [hun c hs]; exact hst.arr_lens c hc
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))

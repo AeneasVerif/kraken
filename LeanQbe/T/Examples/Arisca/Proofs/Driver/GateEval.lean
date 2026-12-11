@@ -70,7 +70,7 @@ private noncomputable def gateRowFlat (cx pD : Val i64)
     | .jnz _ (.group (sig := [[.bits 64]]) bSel _) _ =>
       let p := if o = 0#32 then pD + 768#64 else pD + 896#64
       let eCan := match Blocks.get (bSel ((fun _ _ => False), ())) .here (p, ()) with
-        | .call (bs := [.bits 32]) _ _ kCan => kCan (n, ())
+        | .call (bs := [.bits 32]) _ _ kCan _ => kCan (n, ())
         | e => e
       match fastToGrp 10 eCan with
       | .group (sig := [[.bits 32, .bits 32]]) bT _ =>
@@ -697,8 +697,8 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
           rsM rsL rsH rsPool F s1 rO1 rN1 gY gL gH rM1 rL1 rH1 rP1 m1) →
       wp Γ Q X kTrue m1) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_install_rule" [i64, i32, i32] [.bool]
-      (Arg.var cx, Arg.var (sO.g_outs[o.toNat]'ho_out_idx), Arg.var n, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) mC := by
+      (Arg.var cx, Arg.var (sO.g_outs[o.toNat]'ho_out_idx), Arg.var n, ())
+      (fun p => Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) .auto) mC := by
   have hmI : (arCtxMem cx sO ⋆ array (t := i32) sO.rule_off rO ⋆
       array (t := i32) sO.rule_n rN ⋆ array (t := i32) sO.partner partnerArr ⋆
       array (t := i32) sO.gsy gY1 ⋆ array64 sO.gcl gL1 ⋆ array64 sO.gch gH1 ⋆
@@ -811,7 +811,7 @@ private noncomputable def gateAfterDcanonFlat (cx pD : Val i64)
     | .jnz _ (.group (sig := [[.bits 64]]) bSel _) _ =>
       let p := if o = 0#32 then pD + 768#64 else pD + 896#64
       match Blocks.get (bSel ((fun _ _ => False), ())) .here (p, ()) with
-      | .call (bs := [.bits 32]) _ _ kCan => kCan (n, ())
+      | .call (bs := [.bits 32]) _ _ kCan _ => kCan (n, ())
       | e => e
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -111,11 +112,9 @@ quartz_struct! DCacheCpuOutRec where
   wbMmuException    : BitVec 1
   wbUnalignedAccess : BitVec 1
   wbAccessError     : BitVec 1
-  wbKeepMemRspData  : BitVec 1
   wbExclusiveOk     : BitVec 1
   redo              : BitVec 1
   flushReady        : BitVec 1
-  writesPending     : BitVec 1
 
 -- `75`-bit DataCache → DBus memory command bundle (`camelCase`).
 quartz_struct! DCacheMemCmdOutRec where
@@ -200,6 +199,16 @@ quartz_struct! DCacheNextInRec where
   flushMem : DCacheFlushMemInRec
   sramRd   : DCacheSramRdInRec
 
+-- 4-way DataCache SRAM command bundle (`4 × 58` data + `4 × 38` tags = `384` bits).
+quartz_struct! DCacheSramCmdsRec where
+  dataWays : QVec (Ram1w1rsCmd 10 32 4) 4
+  tagWays  : QVec (Ram1w1rsCmd 7 22 0) 4
+
+-- Wave-4 DataCache output bundle (`(DataCacheState, DCacheSramCmds)`).
+quartz_struct! DCacheNextOutRec where
+  state : DataCacheStateRec
+  sram  : DCacheSramCmdsRec
+
 end
 
 @[expose] public section
@@ -228,28 +237,12 @@ abbrev DCacheDataRamCmd : QType := Ram1w1rsCmd 10 32 4
 abbrev DCacheTagRamCmd  : QType := Ram1w1rsCmd 7 22 0
 
 /-- 4-way DataCache SRAM command bundle (`4 × 58` data + `4 × 38` tags = `384` bits). -/
-abbrev DCacheSramCmds : QType := .struct "DCacheSramCmds"
-  [ ("dataWays", .array DCacheDataRamCmd 4)
-  , ("tagWays",  .array DCacheTagRamCmd 4) ]
+abbrev DCacheSramCmds : QType := DCacheSramCmdsRec.qtype
 
 /-- Wave-4 DataCache output bundle (`(DataCacheState, DCacheSramCmds)`). -/
-abbrev DCacheNextOut : QType := .struct "DCacheNextOut"
-  [ ("state", DataCacheState)
-  , ("sram",  DCacheSramCmds) ]
+abbrev DCacheNextOut : QType := DCacheNextOutRec.qtype
 
-/-! ## 2. Sv32 Post-Latch DTLB Fault Classifier -/
-
-section Helpers
-variable {var : QType → Type} {fn : QType → QType → Type}
-
-/-- Post-latch Sv32 DTLB permission check (preserving silicon IO-path AMO read-permission rule). -/
-@[reducible] def dcacheBadPerm (mmu : QExpr var fn DCacheMmuRsp)
-    (reqWr reqIsAmo : QExpr var fn .bool) : QExpr var fn .bool :=
-  (quartz| (!$mmu.allowWrite && $reqWr) || (!$mmu.allowRead && (!$reqWr || $reqIsAmo)))
-
-end Helpers
-
-/-! ## 3. Wave 2 (`dcacheWbCombBody` / `dcacheWbCombFn`) & Wave 4 (`dcacheNextBody` /
+/-! ## 2. Wave 2 (`dcacheWbCombBody` / `dcacheWbCombFn`) & Wave 4 (`dcacheNextBody` /
   `dcacheNextFn`)
 -/
 
@@ -279,12 +272,13 @@ def dcacheWbCombBody {var : QType → Type} {fn : QType → QType → Type}
       , amoAlu    := sBReq.amoAlu }
     let amoResult := amoFn(amoIn)
     let reqData   := if sBReq.isAmo then ctrl.amoResultReg else inp.wbStoreData
-    -- 2. Stage-B Sv32 PageFault / AccessError / Misaligned classification
-    let badPerm     := $dcacheBadPerm(sBMmu, sBReq.wr, sBReq.isAmo)
-    let lsFault     := inp.wbValid && (sBMmu.exception || badPerm)
+    -- 2. Stage-B Sv32 PageFault / AccessError / Misaligned classification (via `Mmu.dtlbFault`)
+    let dtlbFlt     := $Mmu.dtlbFault(inp.wbValid, sBMmu.isPaging, sBMmu.isIoAccess,
+                         sBMmu.allowRead, sBMmu.allowWrite, sBMmu.exception,
+                         sBReq.wr, sBReq.isAmo)
     let wbAccessErr := if sBMmu.isIoAccess then (!sBReq.wr && inp.memRspValid && inp.memRspError)
-                       else (((sBHits &&& sB.tagErrs) != 0#4) || (lsFault && !sBMmu.isPaging))
-    let wbMmuExc    := lsFault && sBMmu.isPaging
+                       else (((sBHits &&& sB.tagErrs) != 0#4) || dtlbFlt.accessFault)
+    let wbMmuExc    := dtlbFlt.pageFault
     let wbUnalign   := inp.wbValid && sB.unaligned
     let abortFault  := sBMmu.refilling || wbAccessErr || wbMmuExc || wbUnalign
     -- 3. Stage-B handshake, LR/SC (`scFailed` without `wr` per §5), AMO 2-phase wait & RAW guard
@@ -320,11 +314,9 @@ def dcacheWbCombBody {var : QType → Type} {fn : QType → QType → Type}
       , wbMmuException    := wbMmuExc
       , wbUnalignedAccess := wbUnalign
       , wbAccessError     := wbAccessErr
-      , wbKeepMemRspData  := false
       , wbExclusiveOk     := ctrl.lrScReserved
       , redo              := cpuRedo
-      , flushReady        := flushReady
-      , writesPending     := false }
+      , flushReady        := flushReady }
     let memOut : DCacheMemCmdOut :=
       { cmdValid    := memCmdValid
       , cmdWr       := !isRefillCmd && sBReq.wr

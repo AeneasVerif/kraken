@@ -177,8 +177,8 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
     wp Γ Q X
       (@Expr.call Val Cont [i64] "kissat_tiers_init" [i64] []
         ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)
-        fun _ => @Expr.ret Val Cont [i64]
-          ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit))
+        (fun _ => @Expr.ret Val Cont [i64]
+          ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)) .auto)
       m' := by
   let hp := work_base + 2304#64
   obtain ⟨ext, hext_len, hm'_ext⟩ := init_ws_repack_ext a hsOk hm'
@@ -231,8 +231,8 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
     wp Γ Q X
       (@Expr.call Val Cont [i64] "kissat_tiers_init" [i64] []
         ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)
-        fun _ => @Expr.ret Val Cont [i64]
-          ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit))
+        (fun _ => @Expr.ret Val Cont [i64]
+          ((Arg.var (work_base + 2304#64) : Arg Val i64), PUnit.unit)) .auto)
       m' := by
   let hp := work_base + 2304#64
   have hm_ext : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
@@ -283,13 +283,13 @@ public theorem kissat_init_workspace_wp_gen (Γ : Env)
         (@Expr.call Val Cont [i64] "kissat_init_state" [i64, i64, i64, i64, i64] [.bool]
           (Arg.var cnf_ptr, Arg.var cend, Arg.var (work_base + 2304),
             Arg.var (avail - 2304), Arg.var fuel, PUnit.unit)
-          fun ok =>
+          (fun ok =>
             .jnz (Arg.var ok.fst)
               (@Expr.call Val Cont [i64] "kissat_tiers_init" [i64] []
                 ((Arg.var (work_base + 2304) : Arg Val i64), PUnit.unit)
-                fun _ => @Expr.ret Val Cont [i64]
-                  ((Arg.var (work_base + 2304) : Arg Val i64), PUnit.unit))
-              (@Expr.ret Val Cont [i64] ((Arg.imm 0 : Arg Val i64), PUnit.unit))) m) :
+                (fun _ => @Expr.ret Val Cont [i64]
+                  ((Arg.var (work_base + 2304) : Arg Val i64), PUnit.unit)) .auto)
+              (@Expr.ret Val Cont [i64] ((Arg.imm 0 : Arg Val i64), PUnit.unit))) .auto) m) :
     Func.wp Γ kissat_init_workspace_body (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X := by
   unfold Func.wp kissat_init_workspace_body
   c0_hstraight

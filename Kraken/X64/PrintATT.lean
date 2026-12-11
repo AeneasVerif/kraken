@@ -115,13 +115,16 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .rcl d c => two "rcl" (count c) (rm aw d)
   | .rcr d c => two "rcr" (count c) (rm aw d)
   | .bswap d => s!"bswap {reg d}"
-  | .lzcnt d x => s!"lzcnt {rm aw x}, {reg d}"
   | .tzcnt d x => s!"tzcnt {rm aw x}, {reg d}"
+  | .lzcnt d x => s!"lzcnt {rm aw x}, {reg d}"
+  | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .btc d x => two "btc" (operand aw x) (rm aw d)
+  | .xchg d x => two "xchg" (reg x) (rm aw d)
+  | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
   | .shlx d x c => s!"shlx {reg c}, {rm aw x}, {reg d}"
   | .shrx d x c => s!"shrx {reg c}, {rm aw x}, {reg d}"
   | .sarx d x c => s!"sarx {reg c}, {rm aw x}, {reg d}"
-  | .rorx d x i => s!"rorx ${const i}, {rm aw x}, {reg d}"
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
@@ -132,8 +135,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .nop n => s!"nop {n}"
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
-  | .prefetch .t0 a => s!"prefetcht0 {addr aw a}"
-  | .prefetch .t1 a => s!"prefetcht1 {addr aw a}"
+  | .prefetch h a => s!"prefetch{h} {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
@@ -141,6 +143,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .movups d x => two "movups" d x
   | .vmovups d x => two "vmovups" d x
   | .movaps d x => two "movaps" d x
+  | .vmovaps d x => two "vmovaps" d x
+  | .vmovdqa d x => two "vmovdqa" d x
   | .subps d x => two "subps" d x
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
@@ -164,6 +168,43 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vprord d x i => s!"vprord ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpsrld d x i => s!"vpsrld ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
+  | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermi2q d a b => s!"vpermi2q {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpermi2d d a b => s!"vpermi2d {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vaddsd d a b => s!"vaddsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubsd d a b => s!"vsubsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulsd d a b => s!"vmulsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vdivsd d a b => s!"vdivsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsqrtsd d a b => s!"vsqrtsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231sd d a b => s!"vfmadd231sd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vucomisd a b => s!"vucomisd {avxRm aw b}, {avxReg a}"
+  | .vcvtsi2sd n d a b =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvtsi2sd{suf} {rm aw b}, {avxReg a}, {avxReg d}"
+  | .vcvttsd2si n d a =>
+    let suf := match n with | .W64 => "q" | _ => "l"
+    s!"vcvttsd2si{suf} {avxRm aw a}, {reg d}"
+  | .vpand d a b => s!"vpand {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpcmpeqd d a b => s!"vpcmpeqd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpsrlq d a i => s!"vpsrlq ${const i}, {avxReg a}, {avxReg d}"
+  | .vpsllq d a i => s!"vpsllq ${const i}, {avxReg a}, {avxReg d}"
+  | .vaddpd d a b => s!"vaddpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubpd d a b => s!"vsubpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulpd d a b => s!"vmulpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231pd d a b => s!"vfmadd231pd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vbroadcastsd d a => s!"vbroadcastsd {avxRm aw a}, {avxReg d}"
+  | .vunpcklpd d a b => s!"vunpcklpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vunpckhpd d a b => s!"vunpckhpd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vinsertf128 d a b i => s!"vinsertf128 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vextractf128 d a i => s!"vextractf128 ${const i}, {avxReg a}, {avxRm aw d}"
+  | .vmovupd d x => two "vmovupd" d x
+  | .vpandq d a b => s!"vpandq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vpxorq d a b => s!"vpxorq {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vinsertf64x4 d a b i => s!"vinsertf64x4 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vextractf64x4 d a i => s!"vextractf64x4 ${const i}, {avxReg a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op
@@ -172,11 +213,11 @@ def instr : Instr → String
 def directive : _root_.Directive → String
   | .instr i => instr i
   | .label l => s!"{l}:"
-  | d@(.byteArray _) => toString d
+  | .byteArray bs => Kraken.PrintKit.byteArrayDirective bs
   | .word n e => s!"{dataWordDirective n} {const e}"
 
 end Kraken.X64.ATT
 
 /-- Print a program in AT&T syntax, one directive per line. -/
 def Kraken.X64.toATT (p : _root_.Program) : String :=
-  "\n".intercalate (p.map ATT.directive)
+  Kraken.PrintKit.printProgram ATT.directive p

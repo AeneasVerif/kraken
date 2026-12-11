@@ -579,7 +579,7 @@ public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantH
           split at h
           · rename_i hcond
             simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq] at hcond
-            obtain ⟨rfl, hn⟩ := hcond
+            obtain ⟨⟨rfl, _⟩, hn⟩ := hcond
             rcases args₁ with ⟨a₁, ⟨⟩⟩
             cases hargs with
             | cons ha₁ _ =>
@@ -597,7 +597,7 @@ public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantH
                       some vx := by rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
                   refine fun hinf kont => T.gprSpecExt.loadSextAddrScr_spec hfn hk1 hrd hreg
                     hA.scrConsts_ok hA.scrAddr_ok hlm hinf fun s' ⟨hg, hm, hscr, hsa⟩ hfr =>
-                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp,
                       TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
                       hm, hscr, by simpa [tupDstGprs] using hsa⟩ ?_
                   simpa [tupDstGprs] using hfr
@@ -611,7 +611,7 @@ public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantH
                   refine fun hinf kont => T.gprSpecExt.loadSextZextIdxAddrScr_spec hfn hk1 hrd
                     hrb hri hA.scrConsts_ok hA.scrAddr_ok hvb hvi hlm hinf
                     fun s' ⟨hg, hm, hscr, hsa⟩ hfr =>
-                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp,
                       TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
                       hm, hscr, by simpa [tupDstGprs] using hsa⟩ ?_
                   simpa [tupDstGprs] using hfr
@@ -621,7 +621,7 @@ public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantH
                     have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
                         some vx := by rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
                     refine fun hinf kont => T.gprSpec.loadSext_spec hk1 hrd hreg hlm hinf
-                      fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                      fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp,
                         TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
                         hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩ ?_
                     simpa [tupDstGprs] using hfr
@@ -631,7 +631,7 @@ public theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantH
                         (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vx := by
                       rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
                     refine fun hinf kont => T.gprSpec.loadSextZextIdx_spec hk1 hrd hrb hri hvb hvi
-                      hlm hinf fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                      hlm hinf fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp,
                         TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
                         hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩ ?_
                     simpa [tupDstGprs] using hfr

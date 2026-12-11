@@ -24,8 +24,8 @@ def _end : String := "_end"
 -- Give the program a stack of 800B initially, mapped at a plausible place.
 def stackSize : Nat := 800
 
-def initStack (stackLocation : UInt64) : Mem 64 :=
-  (List.replicate stackSize 0xff).At (stackLocation - stackSize)
+def initStack {w : Nat} (stackLocation : BitVec w) : Mem w :=
+  (List.replicate stackSize 0xff).At (stackLocation - BitVec.ofNat w stackSize)
 
 /-! ## Determinism checking -/
 
@@ -135,9 +135,9 @@ def FuzzConfig.stepDeterministic (cfg : FuzzConfig MachineData StatusFlags State
       let dStatus := cfg.getStatus d
       let mut outs : Array MachineData := #[]
       for status in u.completions dStatus do
-        let (s, sawUndef) ← run status pc 0
+        let (s, deterministic) ← run status pc 0
         outs := outs.push s
-        if sawUndef then outs := outs.push (← run status pc (-1)).1
+        if !deterministic then outs := outs.push (← run status pc (-1)).1
       outs := outs.push (← run dStatus (pc + 0x1000) 0).1
       let s0 ← outs[0]?
       let s0Status := cfg.getStatus s0

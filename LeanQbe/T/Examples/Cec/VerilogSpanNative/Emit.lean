@@ -32,7 +32,7 @@ namespace LeanQbe.T.Examples.Cec.VerilogSpanNative
 
 open LeanQbe.T.Examples.Cec.ElabAigNative
 
-@[expose] public section
+public section
 
 /-- True iff byte `b` is an ASCII identifier character (`[A-Za-z0-9_$]`). -/
 def isVspIdentChar (b : UInt8) : Bool :=

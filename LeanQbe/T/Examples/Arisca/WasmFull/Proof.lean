@@ -35,16 +35,8 @@ theorem bitblast_to_arisca_full_solve_and_check_sound {g : Bitblast.Ref.Aig} (hw
     (hA : ∀ σ, Bitblast.Ref.SliceDenotes g σ lsA (specA σ))
     (hB : ∀ σ, Bitblast.Ref.SliceDenotes g σ lsB (specB σ))
     (hprop : ariscaCircuitProp 2#32 (ariscaAigOfBitblast g (lsA ++ lsB))) :
-    ∀ σ, specA σ = specB σ := fun σ => Proofs.Module.ariscaCircuitProp_two_slices_eq _ _
-    (by simp [ariscaAigOfBitblast, (hA σ).1, (hB σ).1]; omega) hprop
-    (fun k hk => by
-      have ho : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.getD k 0 = (lsA.getD k 0).toNat := by
-        simp [ariscaAigOfBitblast, getD_eq_getElem?_getD, getElem?_append_left, (hA σ).1, hk]
-      rw [ho, bitblast_to_arisca_evalLit g (lsA ++ lsB) hwf σ (lsA.getD k 0), (hA σ).2 k hk])
-    (fun k hk => by
-      have ho : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.getD (w + k) 0 =
-          (lsB.getD k 0).toNat := by
-        simp [ariscaAigOfBitblast, getD_eq_getElem?_getD, (hA σ).1, (hB σ).1, hk]
-      rw [ho, bitblast_to_arisca_evalLit g (lsA ++ lsB) hwf σ (lsB.getD k 0), (hB σ).2 k hk])
+    ∀ σ, specA σ = specB σ := fun σ =>
+  CircuitLib.AigBridge.bitblast_to_arisca_two_slices_eq hwf (hA σ).1 (hB σ).1 σ
+    (specA σ) (specB σ) (hA σ).2 (hB σ).2 hprop
 end LeanQbe.T.Examples.Arisca.WasmFull
 end

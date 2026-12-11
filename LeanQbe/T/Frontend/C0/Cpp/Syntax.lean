@@ -41,6 +41,7 @@ open LeanQbe.T.Frontend.C0
 /-- Member access specifier inside `class`/`struct` bodies. -/
 inductive Access : Type
   | public_
+  | protected_
   | private_
   deriving BEq, Inhabited, Repr
 
@@ -66,6 +67,16 @@ inductive FoldKind : Type
   | unaryLeft
   | unaryRight
   | binary
+  deriving BEq, Inhabited, Repr
+
+/-- Surface function/method inline hint attribute (`[[gnu::always_inline]]`,
+`__attribute__((noinline))`, `[[gnu::cold]]`, etc.) lowered onto `FnInlineAttr` / `InlineHint`. -/
+inductive CppInlineAttr : Type
+  | auto
+  | inline_
+  | noinline
+  | alwaysInline
+  | cold
   deriving BEq, Inhabited, Repr
 
 /-- Capture-default mode in a C++ lambda introducer (`[]`, `[=]`, `[&]`). -/
@@ -330,6 +341,28 @@ partial def QualType.hasAuto (qt : QualType) : Bool :=
   | .fnPtr ret ps => ret.hasAuto || ps.any (·.hasAuto)
   | _ => false
 
+/-- Reserved marker struct tag distinguishing `cpp0::function_ref<Ret(Args...)>` inside
+`CppType.fnPtr` without adding new `CppType` constructors across template/mangling passes. -/
+def fnRefEnvTag : String := "__cpp0_fnref_env__"
+
+/-- Marker first parameter encoding `cpp0::function_ref<Ret(Args...)>` as
+`CppType.fnPtr retTy (fnRefMarkerParam :: args)` (`nullptrTy` never occurs as a real C++
+parameter type and passes through `Mangle`/`MonoTemplates`/`TemplateSubst` unchanged). -/
+def fnRefMarkerParam : QualType :=
+  QualType.plain .nullptrTy
+
+/-- Construct the surface `QualType` for `cpp0::function_ref<retTy(paramTys...)>`. -/
+def mkFnRefQualType (retTy : QualType) (paramTys : List QualType) (isConst : Bool := false) :
+    QualType :=
+  { ty := .fnPtr retTy (fnRefMarkerParam :: paramTys), isConst }
+
+/-- Recognize a `cpp0::function_ref<Ret(Args...)>` type, returning `(Ret, Args)`. -/
+def isFnRefType? (qt : QualType) : Option (QualType × List QualType) :=
+  match qt.ty with
+  | .fnPtr retTy (p0 :: rest) =>
+    if p0 == fnRefMarkerParam then some (retTy, rest) else none
+  | _ => none
+
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
 structure MemberInit : Type where
   fieldName : String
@@ -345,6 +378,7 @@ structure CtorDecl : Type where
   access : Access := .public_
   isExplicit : Bool := false
   isInline : Bool := true
+  inlineAttr : CppInlineAttr := .auto
   isDeleted : Bool := false
   isDefaulted : Bool := false
   deriving BEq, Inhabited
@@ -355,7 +389,12 @@ structure DtorDecl : Type where
   body : Option (List CppStmt) := none
   access : Access := .public_
   isInline : Bool := true
+  inlineAttr : CppInlineAttr := .auto
   isDefaulted : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
   deriving BEq, Inhabited
 
 /-- Member function declaration/definition inside a class. -/
@@ -368,8 +407,13 @@ structure MethodDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isConstexpr : Bool := false
   isDeleted : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
   pragmas : List C0Pragma := []
   deriving BEq, Inhabited
 
@@ -396,6 +440,7 @@ structure OperatorDecl : Type where
   isConst : Bool := false
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isExplicit : Bool := false
   deriving BEq, Inhabited
 
@@ -406,6 +451,14 @@ structure ConstexprDecl : Type where
   init : CppExpr
   access : Access := .public_
   isStatic : Bool := false
+  deriving BEq, Inhabited
+
+/-- Base-class specifier `: [virtual] [public|protected|private] Base` on a class/struct. -/
+structure BaseSpec : Type where
+  access : Option Access := none
+  isVirtual : Bool := false
+  basePath : List String
+  isGlobal : Bool := false
   deriving BEq, Inhabited
 
 /-- Single enumerator item inside an `enum` or `enum class`. -/
@@ -428,6 +481,7 @@ structure FnDecl : Type where
   qualClass : Option (List String) := none
   isStatic : Bool := false
   isInline : Bool := false
+  inlineAttr : CppInlineAttr := .auto
   isExternC : Bool := false
   isConstMethod : Bool := false
   isConstexpr : Bool := false
@@ -453,6 +507,8 @@ mutual
     name : String
     isClass : Bool
     isUnion : Bool := false
+    isFinal : Bool := false
+    bases : List BaseSpec := []
     baseClass : Option (Bool × List String) := none
     baseTemplateArgs : Option (List TemplateArg) := none
     inheritBaseCtors : List (Bool × List String) := []
@@ -470,6 +526,7 @@ mutual
     staticAsserts : List (CppExpr × String) := []
     isForwardDecl : Bool := false
     isLambdaClosure : Bool := false
+    hasLocalRefCapture : Bool := false
     friendOfClass : Option String := none
     deriving BEq, Inhabited
 
@@ -518,8 +575,12 @@ open LeanQbe.T.Frontend.C0.Cpp
 deriving instance Repr for StructBindVar, CppType, QualType, CppFieldDecl, TemplateArg,
   UsingDecl, LambdaCapture, ParamDecl, CppExpr, CppLVal, CppInitVal, CppCallTarget,
   CppSwitchArm, CppStmt, TemplateParam, MemberInit, CtorDecl, DtorDecl, MethodDecl,
-  AssignOpDecl, OperatorDecl, ConstexprDecl, EnumItem, EnumClassDecl, FnDecl, CppConstTableDecl,
-  ClassDecl, CppDecl, CppUnit
+  AssignOpDecl, OperatorDecl, ConstexprDecl, BaseSpec, EnumItem, EnumClassDecl, FnDecl,
+  CppConstTableDecl, ClassDecl, CppDecl, CppUnit
 end ReprInstances
+
+/-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
+def manglePath (path : List String) : String :=
+  String.intercalate "__" path
 
 end LeanQbe.T.Frontend.C0.Cpp

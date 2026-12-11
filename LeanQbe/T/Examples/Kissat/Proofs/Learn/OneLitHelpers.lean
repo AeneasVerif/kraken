@@ -413,6 +413,7 @@ public structure OneLitBtInv (F0 : CNF Nat) (F_cur : List (List Nat))
   tl_eq : h1.tmp_len = h.tmp_len
   mcl_eq : h1.min_clr_len = h.min_clr_len
   el_eq : h1.extend_len = h.extend_len
+  fr_eq : h1.first_reducible = h.first_reducible
   ar_eq : vs1.arena = vs.arena
   wv_eq : vs1.watch_vec = vs.watch_vec
   ws_eq : vs1.watch_stk = vs.watch_stk
@@ -436,7 +437,7 @@ public theorem oneLit_after_bt_keep {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcl_pos : 0 < clvl) (hcl_le : clvl ≤ h.cur_level.toNat) (hle : h.cur_level.toNat ≤ clvl) :
     ∃ cut1, OneLitBtInv F0 F_cur h h vs vs cut1 clvl :=
   ⟨cut, rfl, hlen, hw, by omega, hcl_pos, hcl_le, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, hconfl, fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, hconfl, fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩
 
 public theorem oneLit_after_bt_call {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut clvl : Nat} {h : FullHdr} {te1 prop1 cl1 unass1 ta1 ba1 hl1 qsi1 qss1 : BitVec 64}
@@ -477,8 +478,8 @@ public theorem oneLit_after_bt_call {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [hp.vals_eq l hllt, hclv, ite_eq_left (hbt_lt l (Or.inr ⟨hne1, hl⟩)), hf l hl]
   refine ⟨h1.trail_end.toNat, rfl, oneLitLengths_of_backtrack hlen hp,
     LearnSparseCoreInvW.toCut hw1, hcl1, hcl_pos,
-    Nat.le_of_lt hcl_lt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har1, hwv1, hws1, rfl, rfl,
-    rfl, rfl, hconfl1,
+    Nat.le_of_lt hcl_lt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har1, hwv1, hws1, rfl,
+    rfl, rfl, rfl, hconfl1,
     fun l hl hle => by rw [hp.vals_eq l hl, hclv, ite_eq_left hle],
     fun l hl _ hle => by
       have hv_lt : l / 2 < h.cur_vars.toNat := by omega
@@ -502,6 +503,7 @@ public structure OneLitTailPre (F0 : CNF Nat) (F_cur : List (List Nat))
   tl_eq : hb.tmp_len = h.tmp_len
   mcl_eq : hb.min_clr_len = h.min_clr_len
   el_eq : hb.extend_len = h.extend_len
+  fr_eq : hb.first_reducible = h.first_reducible
   refs_eq : arenaClauseRefs hb vsb.arena = arenaClauseRefs h vs.arena
   forced_lt : forced.toNat < 2 * hb.cur_vars.toNat
   forced_lvl : (vsb.level[forced.toNat / 2]?.getD 0#32).toNat = clvl
@@ -661,6 +663,7 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       cur_level_le := by
         change h2.cur_level.toNat ≤ h.cur_level.toNat; rw [hcl2]; have := hpre.cl_le; omega
       arena_refs_eq := hrefs3
+      first_reducible_eq := hpre.fr_eq
       on_20 := fun hc => by cases hc
       on_1 := fun _ => ⟨hw3, by
         change h2.cur_level.toNat < h.cur_level.toNat; rw [hcl2]; have := hpre.cl_le; omega⟩
@@ -815,6 +818,7 @@ public structure OneLitPosInv (F0 : CNF Nat) (F_cur : List (List Nat))
   tl : h_cur.tmp_len = h.tmp_len
   mcl : h_cur.min_clr_len = h.min_clr_len
   el : h_cur.extend_len = h.extend_len
+  fr : h_cur.first_reducible = h.first_reducible
   vals : vs_cur.values = vs1.values
   lvl : vs_cur.level = vs1.level
   trl : vs_cur.trail = vs1.trail
@@ -924,7 +928,7 @@ public theorem oneLit_swap_arena_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
       hw := hw'
       lp0 := hlp_fn hpi.lp0
       cv := hpi.cv, cl := hpi.cl, al := hpi.al, fuel := hpi.fuel, prob := hpi.prob
-      tl := hpi.tl, mcl := hpi.mcl, el := hpi.el
+      tl := hpi.tl, mcl := hpi.mcl, el := hpi.el, fr := hpi.fr
       vals := hpi.vals, lvl := hpi.lvl, trl := hpi.trl, te := hpi.te, ct := hpi.ct, cr := hpi.cr
       refs_eq := hrefs'.trans hpi.refs_eq
       cref_mem := hrefs'.symm ▸ hpi.cref_mem
@@ -944,6 +948,7 @@ public theorem oneLit_oom2_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hfu_w : h_w.fuel = h_in.fuel) (hpr_w : h_w.probing = h_in.probing)
     (htl_w : h_w.tmp_len = h_in.tmp_len) (hmcl_w : h_w.min_clr_len = h_in.min_clr_len)
     (hel_w : h_w.extend_len = h_in.extend_len)
+    (hfr_w : h_w.first_reducible = h_in.first_reducible)
     (har_w : vs_w.arena = vs_in.arena) (htrl_w : vs_w.trail = vs_in.trail)
     (hvals_w : vs_w.values = vs_in.values) (hlvl_w : vs_w.level = vs_in.level)
     (hrsn_w : vs_w.reason = vs_in.reason) (htp_w : vs_w.trail_pos = vs_in.trail_pos)
@@ -971,6 +976,7 @@ public theorem oneLit_oom2_post {F0 : CNF Nat} {F_cur : List (List Nat)}
             arenaClauseRefs h_in vs_in.arena := by
           simp [arenaClauseRefs, FullHdr.set_oom, hal_w, har_w]
         exact h1.trans hpi.refs_eq
+      first_reducible_eq := hfr_w.trans hpi.fr
       on_20 := fun hc => by cases hc
       on_1 := fun hc => by cases hc
       on_2 := fun _ => oneLit_otfs_with_oom hw_w.toLearnOtfsCoreInvW 1#64

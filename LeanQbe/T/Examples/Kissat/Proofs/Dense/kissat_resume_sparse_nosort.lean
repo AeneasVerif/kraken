@@ -149,6 +149,7 @@ public theorem rsn_ret20
     (hw : Level0WitnessInv F0 F_cur hX vsX)
     (hnd : ArenaVarsNodup hX.arena_len.toNat vsX.arena)
     (hll : LastLearnedWf hX.arena_len.toNat vsX.arena vsX.last_learned)
+    (hfrok : FirstReducibleOk hX.arena_len.toNat hX.first_reducible vsX.arena)
     (hdm : hX.dense_mode = 0#64)
     (hfl : hX.fuel.toNat ≤ h.fuel.toNat) (hunsat : F0.Unsat)
     (hgu : vsX.glue_used[23]? = vs.glue_used[23]?)
@@ -160,6 +161,7 @@ public theorem rsn_ret20
       (r ≠ 20#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.dense_mode = 0#64 →
       h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) →
@@ -172,7 +174,7 @@ public theorem rsn_ret20
     (hHFr.trans hfr (hHFr.of_dense ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) { hb with }
     (fun a ha => by rw [expectedArrLen_congr_hdr (h := hX) (h' := hI) rfl]; exact hlen a ha)
     ⟨[[]], level0WitnessInv_unsat_set_inc hw hdm hunsat⟩
-    (fun hne => absurd rfl hne) hnd hll hdm hfl
+    (fun hne => absurd rfl hne) hnd hll hfrok hdm hfl
     (Or.inr (Or.inr rfl)) (fun _ => hunsat) hgu ?_
   rw [← ArrSet.congr_hdr (h := hX) (h' := hI) rfl,
     ← hF hp hX hI ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
@@ -250,6 +252,7 @@ public theorem rsn_watch_large_call
     (hbin : BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk)
     (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
+    (hfrok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena)
     (hdm : h.dense_mode = 0#64)
     (hm : (Eq (h.At hp) ⋆ ArrSet h resumeSparseArrs vs ⋆ R) m)
     (hK : ∀ (oom' wlen' wu' : BitVec 64)
@@ -264,6 +267,8 @@ public theorem rsn_watch_large_call
       ArenaVarsNodup (((h.set_oom oom').set_wlen wlen').set_wusable wu').arena_len.toNat ar' →
       LastLearnedWf (((h.set_oom oom').set_wlen wlen').set_wusable wu').arena_len.toNat ar'
         vs.last_learned →
+      FirstReducibleOk (((h.set_oom oom').set_wlen wlen').set_wusable wu').arena_len.toNat
+        (((h.set_oom oom').set_wlen wlen').set_wusable wu').first_reducible ar' →
       (vs.glue_used[23]? = vs.glue_used[23]?) →
       (vs.frame_trail = vs.frame_trail) →
       (Eq ((((h.set_oom oom').set_wlen wlen').set_wusable wu').At hp) ⋆
@@ -322,6 +327,8 @@ public theorem rsn_watch_large_call
     have hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := arenaPermEq_pres_nodup hperm' hnd
     have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned :=
       arenaPermEq_pres_lastLearned hperm' hll
+    have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena :=
+      arenaPermEq_pres_firstReducible hperm' hfrok
     have hrest_eq : ArrSet h' (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs' =
         ArrSet h (resumeSparseArrs.filter (· ∉ watchLargeArrs)) vs := by
       rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
@@ -333,7 +340,7 @@ public theorem rsn_watch_large_call
          array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec' ⋆
          array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort') := by
       simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]; rfl
-    refine hK oom' wlen' wu' ar' wvec' wstk' wsort' m' hb' hlen' hw_out hwat' hnd' hll'
+    refine hK oom' wlen' wu' ar' wvec' wstk' wsort' m' hb' hlen' hw_out hwat' hnd' hll' hfrok'
       rfl rfl ?_
     rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
       watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide),
@@ -349,7 +356,9 @@ public theorem rsn_flush_trail_call
     (hm6g : M6Geom hp ext) (hb : DenseHdrBounds h) (hm6c : DenseM6CapBounds h)
     (hlen : ArrLensOk h resumeSparseArrs vs) (hw : Level0WitnessInv F0 F_cur h vs)
     (hwat : DenseWatchLargeOk h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
-    (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned) (hdm : h.dense_mode = 0#64)
+    (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
+    (hfrok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena)
+    (hdm : h.dense_mode = 0#64)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h resumeSparseArrs vs ⋆ R) m)
     (hK : ∀ (fr : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))
       (vs' : ArrVals) (m' : Mem 64),
@@ -358,6 +367,7 @@ public theorem rsn_flush_trail_call
       (∃ F_cur', Level0WitnessInv F0 F_cur' h' vs') → DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+      FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
       h'.dense_mode = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
       (fr = 0#64 ∨ fr = 1#64 ∨ fr = 20#64) → (fr = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs.glue_used[23]? →
@@ -398,6 +408,10 @@ public theorem rsn_flush_trail_call
     have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
       change LastLearnedWf h'.arena_len.toNat vs'.arena vs.last_learned
       rw [hfp'.arena_len]; exact arenaPermEq_pres_lastLearned hperm' hll
+    have hfrok' : FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs''.arena := by
+      change FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena
+      have hfred : h'.first_reducible = h.first_reducible := by rw [hfp'.exact_eq]; rfl
+      rw [hfp'.arena_len, hfred]; exact arenaPermEq_pres_firstReducible hperm' hfrok
     obtain ⟨F_cur', hcw'⟩ := hcw_ex
     have hcl' : h'.cur_level = 0#64 := by
       rcases hfr_cases with rfl | rfl | rfl
@@ -415,7 +429,7 @@ public theorem rsn_flush_trail_call
       let hl0 := hcw'.toLevel0 hcl'
       { hl0 with arena := hl0.arena }
     exact hK fr h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
-      ⟨F_cur', hw''⟩ (hwat'.1 hwat) hnd' hll' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
+      ⟨F_cur', hw''⟩ (hwat'.1 hwat) hnd' hll' hfrok' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
       (fun h20' => (h20 h20').1) hgu' hm''
 
 /-- Framed WP soundness proof for `kissat_resume_sparse_nosort`. -/
@@ -434,7 +448,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
     ∀ a m Q X, resumeSparseSpecWith trackTrail HFr ExtRel F a m Q X →
       Func.wp Γ kissat_resume_sparse_nosort_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩,
-    hnd0, hll0, hdm0, hm0, hQ⟩
+    hnd0, hll0, hfrok0, hdm0, hm0, hQ⟩
   unfold Func.wp kissat_resume_sparse_nosort_body
   let h0 := h.set_dense_mode 0#64
   have hdw0 : DenseWatchesInv F_cur0 h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
@@ -452,7 +466,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
     fsteps_nogrp
     · ftactic =>
         exact hQ 20#64 h0 ext vs _ hm6g0 (hExtRefl ext) hfr0 { hb0 with } hlen0
-          ⟨F_cur0, hw0'⟩ (fun hne => absurd rfl hne) hnd0 hll0 rfl (Nat.le_refl _)
+          ⟨F_cur0, hw0'⟩ (fun hne => absurd rfl hne) hnd0 hll0 hfrok0 rfl (Nat.le_refl _)
           (Or.inr (Or.inr rfl))
           (fun _ => hw0'.ext_sound.2 (hw0'.inconsistent_sound (by assumption)))
           rfl (by
@@ -462,7 +476,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
     · ftactic =>
         have hoom0 : h0.oom ≠ 0#64 := by assumption
         exact hQ 0#64 h0 ext vs _ hm6g0 (hExtRefl ext) hfr0 { hb0 with } hlen0
-          ⟨F_cur0, hw0'⟩ (fun _ hoom => absurd hoom hoom0) hnd0 hll0 rfl (Nat.le_refl _)
+          ⟨F_cur0, hw0'⟩ (fun _ hoom => absurd hoom hoom0) hnd0 hll0 hfrok0 rfl (Nat.le_refl _)
           (Or.inl rfl) (fun hc => by cases hc) rfl (by
             rw [← ArrSet.congr_hdr (h := h) (h' := h0) rfl,
               ← hF hp h h0 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
@@ -490,8 +504,8 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
             ftactic =>
               refine rsn_watch_large_call (h := h1)
                 (R := array64 (hp - 2304#64) ext ⋆ F hp h1 ⋆ R)
-                hWatchLarge hb1 hlen1 hw1 hbin1 hnd0 hll0 rfl (sep_cast hm1 (by ac_rfl)) ?_
-              intro oom2 wlen2 wu2 ar2 wvec2 wstk2 wsort2 m2 hb2 hlen2 hw2 hwat2 hnd2 hll2
+                hWatchLarge hb1 hlen1 hw1 hbin1 hnd0 hll0 hfrok0 rfl (sep_cast hm1 (by ac_rfl)) ?_
+              intro oom2 wlen2 wu2 ar2 wvec2 wstk2 wsort2 m2 hb2 hlen2 hw2 hwat2 hnd2 hll2 hfrok2
                 hgu2 _ hm2
               let h2 := ((h1.set_oom oom2).set_wlen wlen2).set_wusable wu2
               let vs2 : ArrVals :=
@@ -504,8 +518,8 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                 fsteps_nogrp
                 · ftactic =>
                     exact hQ 0#64 h2 ext vs2 _ hm6g0 (hExtRefl ext) hfr02 hb2 hlen2
-                      ⟨F_cur0, hw2⟩ (fun _ _ => hwat2) hnd2 hll2 rfl (Nat.le_refl _) (Or.inl rfl)
-                      (fun hc => by cases hc) hgu2
+                      ⟨F_cur0, hw2⟩ (fun _ _ => hwat2) hnd2 hll2 hfrok2 rfl (Nat.le_refl _)
+                      (Or.inl rfl) (fun hc => by cases hc) hgu2
                       (sep_cast hm2 (by ac_rfl))
                 · ftactic =>
                     let h2p := h2.set_propagated 0#64
@@ -521,12 +535,12 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                         rw [expectedArrLen_congr_hdr (h := h2) (h' := h2p) rfl]; exact hlen2 a ha),
                       { hw2 with arena := hw2.arena },
                       denseWatchLargeOk_congr hwat2 rfl rfl rfl rfl rfl rfl rfl,
-                      hnd2, hll2, rfl, ?_, ?_⟩
+                      hnd2, hll2, hfrok2, rfl, ?_, ?_⟩
                     · rw [← ArrSet.congr_hdr (h := h2) (h' := h2p) rfl,
                         ← hF hp h2 h2p ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
                       clear hm2; framecalc
-                    · intro pr h3 ext3 vs3 m3 hm6g3 hm6r3 hfr3 hb3 hlen3 hw3 hwat3 hnd3 hll3 hdm3
-                        hfl3 _ hpr1 hgu3 _ hm3
+                    · intro pr h3 ext3 vs3 m3 hm6g3 hm6r3 hfr3 hb3 hlen3 hw3 hwat3 hnd3 hll3
+                        hfrok3 hdm3 hfl3 _ hpr1 hgu3 _ hm3
                       have hfr03 : HFr h h3 := hHFr.trans hfr02p hfr3
                       have hm6c3 : DenseM6CapBounds h3 :=
                         ⟨by have hd : h3.delayed_cap = h2p.delayed_cap :=
@@ -539,11 +553,11 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                         fsteps_nogrp
                         · ftactic =>
                             exact rsn_ret20 hHFr hF hm6g3 hm6r3 hfr03 hb3 hlen3 hw3 hnd3
-                              hll3 hdm3 hfl3 (hpr1 (by assumption)) (hgu3.trans hgu2)
+                              hll3 hfrok3 hdm3 hfl3 (hpr1 (by assumption)) (hgu3.trans hgu2)
                               (by clear hm3; framecalc) hQ
                         · ftactic =>
                             exact hQ 0#64 h3 ext3 vs3 _ hm6g3 hm6r3 hfr03 hb3 hlen3 ⟨F_cur0, hw3⟩
-                              (fun _ _ => hwat3) hnd3 hll3 hdm3 hfl3 (Or.inl rfl)
+                              (fun _ _ => hwat3) hnd3 hll3 hfrok3 hdm3 hfl3 (Or.inl rfl)
                               (fun hc => by cases hc) (hgu3.trans hgu2) hm3
                         · ftactic =>
                             refine wp_join_group (ts := []) (fun _ mJ =>
@@ -554,28 +568,29 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                                 DenseWatchLargeOk hJ vsJ ∧
                                 ArenaVarsNodup hJ.arena_len.toNat vsJ.arena ∧
                                 LastLearnedWf hJ.arena_len.toNat vsJ.arena vsJ.last_learned ∧
+                                FirstReducibleOk hJ.arena_len.toNat hJ.first_reducible vsJ.arena ∧
                                 hJ.dense_mode = 0#64 ∧ hJ.fuel.toNat ≤ h.fuel.toNat ∧
                                 vsJ.glue_used[23]? = vs.glue_used[23]? ∧
                                 (Eq (hJ.At hp) ⋆ array64 (hp - 2304#64) extJ ⋆
                                   ArrSet hJ resumeSparseArrs vsJ ⋆ F hp hJ ⋆ R) mJ) ?_ ?_
                             · rintro _ ⟨⟩ mJ ⟨hJ, extJ, vsJ, hm6gJ, hm6rJ, hfrJ, hbJ, hlenJ,
-                                hwJ, hwatJ, hndJ, hllJ, hdmJ, hflJ, hguJ, hmJ⟩
+                                hwJ, hwatJ, hndJ, hllJ, hfrokJ, hdmJ, hflJ, hguJ, hmJ⟩
                               rw [Blocks.get_here]
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   exact hQ 1#64 hJ extJ vsJ _ hm6gJ hm6rJ hfrJ hbJ hlenJ hwJ
-                                    (fun _ _ => hwatJ) hndJ hllJ hdmJ hflJ (Or.inr (Or.inl rfl))
-                                    (fun hc => by cases hc) hguJ hmJ
+                                    (fun _ _ => hwatJ) hndJ hllJ hfrokJ hdmJ hflJ
+                                    (Or.inr (Or.inl rfl)) (fun hc => by cases hc) hguJ hmJ
                             · intro _ hDone
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
                                     refine rsn_flush_trail_call (h := h3) (R := F hp h3 ⋆ R)
-                                      hFlush hm6g3 hb3 hm6c3 hlen3 hw3 hwat3 hnd3 hll3 hdm3
+                                      hFlush hm6g3 hb3 hm6c3 hlen3 hw3 hwat3 hnd3 hll3 hfrok3 hdm3
                                       (sep_cast hm3 (by ac_rfl)) ?_
                                     intro fr h4 ext4 vs4 m4 hm6g4 hm6s4 hfr4 hb4 hlen4 hw4 hwat4
-                                      hnd4 hll4 hdm4 hfl4 hfr_cases h20 hgu4 hm4
+                                      hnd4 hll4 hfrok4 hdm4 hfl4 hfr_cases h20 hgu4 hm4
                                     have hfr04 := hHFr.trans hfr03 (hHFr.of_dense hfr4)
                                     have hm6r04 := hExtTrans hm6r3 (hExtW2a hm6s4)
                                     have hfl04 := Nat.le_trans hfl4 hfl3
@@ -585,21 +600,22 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                                       fsteps_nogrp
                                       · ftactic =>
                                           exact hQ 20#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4 hlen4
-                                            hw4 (fun hne => absurd rfl hne) hnd4 hll4 hdm4 hfl04
-                                            (Or.inr (Or.inr rfl)) (fun _ => h20 (by assumption))
-                                            hgu04 (sep_cast hm4 (by ac_rfl))
+                                            hw4 (fun hne => absurd rfl hne) hnd4 hll4 hfrok4 hdm4
+                                            hfl04 (Or.inr (Or.inr rfl))
+                                            (fun _ => h20 (by assumption)) hgu04
+                                            (sep_cast hm4 (by ac_rfl))
                                       · ftactic =>
                                           exact hQ 0#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4 hlen4
-                                            hw4 (fun _ _ => hwat4) hnd4 hll4 hdm4 hfl04
+                                            hw4 (fun _ _ => hwat4) hnd4 hll4 hfrok4 hdm4 hfl04
                                             (Or.inl rfl) (fun hc => by cases hc)
                                             hgu04 (sep_cast hm4 (by ac_rfl))
                                       · ftactic =>
                                           exact ⟨h4, ext4, vs4, hm6g4, hm6r04, hfr04, hb4, hlen4,
-                                            hw4, hwat4, hnd4, hll4, hdm4, hfl04, hgu04,
+                                            hw4, hwat4, hnd4, hll4, hfrok4, hdm4, hfl04, hgu04,
                                             sep_cast hm4 (by ac_rfl)⟩
                                 · ftactic =>
                                     exact ⟨h3, ext3, vs3, hm6g3, hm6r3, hfr03, hb3, hlen3,
-                                      ⟨F_cur0, hw3⟩, hwat3, hnd3, hll3, hdm3, hfl3,
+                                      ⟨F_cur0, hw3⟩, hwat3, hnd3, hll3, hfrok3, hdm3, hfl3,
                                       hgu3.trans hgu2, hm3⟩
                                 · ftactic => exact absurd hw3.cur_level_zero (by assumption)
 

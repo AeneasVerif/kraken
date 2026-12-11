@@ -172,6 +172,20 @@ def dcReqOfCtrlBody (inp : QExpr var fn LsuCtrlIn) : QEExpr var fn LsuDcReq :=
     , amoSwap := c.funct5[0]
     , amoAlu  := c.funct5[4:2] : LsuDcReq })
 
+/-- Build a DataCache Execute-stage `LsuDcReq` from decoded LSU flags, PTW DBus-sharing override
+`forcePtw`, and the 32-bit Execute instruction word. -/
+def mkDcExecReq (memWr memLrsc memAmo forcePtw : QExpr var fn .bool)
+    (inst : QExpr var fn (.bits 32)) : QEExpr var fn LsuDcReq :=
+  (quartz|
+    let fdp := $forcePtw
+    let ins := $inst
+    $dcReqOfCtrlBody({
+      memWr   := $memWr && !fdp
+    , memLrsc := $memLrsc && !fdp
+    , memAmo  := $memAmo && !fdp
+    , size    := if fdp then 2#2 else ins[13:12]
+    , funct5  := ins[31:27] : LsuCtrlIn }))
+
 end LsuCore
 
 /-! ## 3. Tier-3 `QFns` Kernels, Standalone `QCombModule`s & Zero-Axiom `.Wf` Proofs -/

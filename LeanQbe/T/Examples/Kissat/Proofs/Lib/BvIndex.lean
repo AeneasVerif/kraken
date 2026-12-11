@@ -64,6 +64,20 @@ public theorem bv64_mul4_toNat {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
 public theorem bv64_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
     (a * 4#64).toNat / 4 = a.toNat := by
   rw [bv64_mul4_toNat h, Nat.mul_div_right _ (by decide : 0 < 4)]
+public theorem bv64_mul4_mod4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
+    (a * 4#64).toNat % 4 = 0 := by
+  rw [bv64_mul4_toNat h, Nat.mul_mod_right]
+public theorem bv64_mul8_eq (a : BitVec 64) : BitVec.ofNat 64 (8 * a.toNat) = a * 8#64 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, BitVec.toNat_mul, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64), Nat.mul_comm]
+public theorem bv64_mul8_toNat {a : BitVec 64} (h : 8 * a.toNat < 2 ^ 64) :
+    (a * 8#64).toNat = 8 * a.toNat := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64),
+    Nat.mul_comm, Nat.mod_eq_of_lt h]
+public theorem bv64_mul8_div8 {a : BitVec 64} (h : 8 * a.toNat < 2 ^ 64) :
+    (a * 8#64).toNat / 8 = a.toNat := by
+  rw [bv64_mul8_toNat h, Nat.mul_div_right _ (by decide : 0 < 8)]
 public theorem bv64_udiv3_toNat (a : BitVec 64) : (a / 3#64).toNat = a.toNat / 3 := by
   rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 3 < 2 ^ 64)]
 public theorem bv64_udiv3_lt {a : BitVec 64} (h : 0 < a.toNat) : (a / 3#64).toNat < a.toNat := by
@@ -87,6 +101,11 @@ public theorem bv32_lshr1_toNat (a : BitVec 32) : (a >>> 1#32).toNat = a.toNat /
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 public theorem bv32_lshr1_lt {a : BitVec 32} (h : 0 < a.toNat) : (a >>> 1#32).toNat < a.toNat := by
   rw [bv32_lshr1_toNat]; exact Nat.div_lt_self h (by decide : 1 < 2)
+public theorem bv32_shl1_nat_toNat {a : BitVec 32} (h : 2 * a.toNat < 2 ^ 32) :
+    (a <<< (1 : Nat)).toNat = 2 * a.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt h]
+public theorem bv32_shl1_toNat {a : BitVec 32} (h : 2 * a.toNat < 2 ^ 32) :
+    (a <<< 1#32).toNat = 2 * a.toNat := bv32_shl1_nat_toNat h
 public theorem bv32_off_toNat (k : Nat) {a : BitVec 32} (h : a.toNat + k < 2 ^ 32) :
     (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
   have hk : k < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.le_add_left k a.toNat) h
@@ -223,15 +242,16 @@ private def candidateBvLemmas (tgt : MExpr) : List Name :=
       else if fn.isConstOf ``HSub.hSub then
         [``bv64_sub1_toNat, ``bv32_sub1_toNat, ``bv64_sub_toNat, ``bv32_sub_toNat]
       else if fn.isConstOf ``HShiftLeft.hShiftLeft then
-        [``bv64_shl1_toNat, ``bv64_shl1_nat_toNat]
+        [``bv64_shl1_toNat, ``bv64_shl1_nat_toNat, ``bv32_shl1_toNat, ``bv32_shl1_nat_toNat]
       else if fn.isConstOf ``HShiftRight.hShiftRight then
         [``bv64_lshr1_toNat, ``bv32_lshr1_toNat]
-      else if fn.isConstOf ``HMul.hMul then [``bv64_mul4_toNat]
+      else if fn.isConstOf ``HMul.hMul then [``bv64_mul4_toNat, ``bv64_mul8_toNat]
       else if fn.isConstOf ``HDiv.hDiv then [``bv64_udiv3_toNat]
       else if fn.isConstOf ``BitVec.setWidth then [``bv32_zext64_toNat]
       else []
-    else if lhs.isAppOfArity ``HDiv.hDiv 6 then [``bv64_mul4_div4]
-    else if lhs.isAppOfArity ``BitVec.ofNat 2 then [``bv64_mul4_eq]
+    else if lhs.isAppOfArity ``HDiv.hDiv 6 then [``bv64_mul4_div4, ``bv64_mul8_div8]
+    else if lhs.isAppOfArity ``HMod.hMod 6 then [``bv64_mul4_mod4]
+    else if lhs.isAppOfArity ``BitVec.ofNat 2 then [``bv64_mul4_eq, ``bv64_mul8_eq]
     else []
   else if tgt.isAppOfArity ``LT.lt 4 || tgt.isAppOfArity ``Nat.lt 2 then
     [``bv64_udiv3_lt, ``bv32_lshr1_lt, ``bv_ne_zero_pos]
@@ -434,7 +454,7 @@ public theorem bv_load_ar_off {base : BitVec 64} {cr : BitVec 32} {off : Nat}
       .let_ { sig := [i64, i64], code := .mul i64, args := (.var p.1, .imm 4, ()) } fun p =>
       .let_ { sig := [i64, i64], code := .add i64, args := (.var base, .var p.1, ()) } fun p =>
       .load i32 (.var p.1) k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_add_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hsum : (cr.setWidth 64 + BitVec.ofNat 64 off).toNat = cr.toNat + off := by
     rw [BitVec.toNat_add, bv32_zext64_toNat, BitVec.toNat_ofNat,
@@ -454,8 +474,8 @@ public theorem bv_load_ar3_j {base : BitVec 64} {cr j : BitVec 32} {ar : List (B
       .let_ { sig := [i64, i64], code := .mul i64, args := (.var p3.1, .imm 4, ()) } fun p4 =>
       .let_ { sig := [i64, i64], code := .add i64, args := (.var base, .var p4.1, ()) } fun p5 =>
       .load i32 (.var p5.1) k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
-  rw [wp_let_add_eq, wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
+  rw [wp_let_add_eq, wp_let_zext_eq]
   rw [wp_let_add_eq, wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hsum : (cr.setWidth 64 + 3#64 + j.setWidth 64).toNat = cr.toNat + 3 + j.toNat := by
     have h3 : (cr.setWidth 64 + 3#64).toNat = cr.toNat + 3 := by
@@ -480,7 +500,7 @@ public theorem bv_load_viv {base : BitVec 64} {cr : BitVec 32} {ar : List (BitVe
       .let_ { sig := [i32, i32], code := .and i32, args := (.var ld, .imm 1048576, ()) } fun p =>
       .let_ { sig := [i32, i32], code := .cmp .ne i32 .bool rfl,
               args := (.var p.1, .imm 0, ()) } k) m := by
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only
   have hmul : cr.setWidth 64 * 4 = BitVec.ofNat 64 (4 * cr.toNat) := by
     rw [bv_OfNat_eq, ← bv64_mul4_eq, bv32_zext64_toNat]
@@ -504,9 +524,9 @@ public theorem bv_tarjan_join {cntPtr nlits : BitVec 64} {cnt : List (BitVec 32)
         (.jump J.1 (.imm 0, ()))) m := by
   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun v => (v, ())) (fun _ => True)
     (fun _ v _ => by rw [Blocks.get_here]; exact hk v) (fun J hJ => ?_)
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   refine bv_jnz_ult (fun hlt => ?_) (fun _ => by rw [wp_jump]; exact hJ 0#32 trivial)
-  rw [wp_let_zext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_zext_eq]
   exact bv_load_u32 hm (Nat.lt_of_lt_of_le hlt hcnt) (by rw [wp_jump]; exact hJ _ trivial)
 
 end BvComb

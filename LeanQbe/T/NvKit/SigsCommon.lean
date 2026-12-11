@@ -103,7 +103,7 @@ theorem compileU_sigs_append {sigs1 sigs2 : List SigEntry} :
           | none => rw [hk] at h; cases h
           | some uk =>
             rw [hk] at h; rw [compileU_sigs_append hk]; exact h
-  | _, _, _, .call f bs args k, _, h => by
+  | _, _, _, .call f bs args k _, _, h => by
     dsimp only [compileU] at h ⊢
     cases hidx : findSigIdx (f, _, bs) sigs1 0 with
     | none => rw [hidx] at h; cases h

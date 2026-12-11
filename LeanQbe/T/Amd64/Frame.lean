@@ -166,6 +166,15 @@ def x64SlotLdIns (rd : Reg64) (i : Nat) : List Instr :=
 def x64SlotLd (rd : Reg64) (i : Nat) : List Directive :=
   emitClean (x64SlotLdIns rd i)
 
+/-- Internal instruction stream for `x64SpOff` (`rd := rsp + off`). -/
+def x64SpOffIns (rd : Reg64) (off : Nat) : List Instr :=
+  if x64FitsImm31 off then [insI (.lea (q rd) (x64AtSp (Int64.ofNat off)))]
+  else [x64MoviI .r10 (BitVec.ofNat 64 off), insI (.lea (q rd) x64AtSpR10)]
+
+/-- Materialize `rsp + off` into 64-bit register `rd`, preserving all flags. -/
+def x64SpOff (rd : Reg64) (off : Nat) : List Directive :=
+  emitClean (x64SpOffIns rd off)
+
 /-- Internal instruction stream for `x64CanonAbi`. -/
 def x64CanonAbiIns (t : Ty) (r : Reg64) : List Instr :=
   match t with
@@ -219,6 +228,45 @@ abbrev x64JmpRegI (r : Reg64) : Instr := insI (.jmp (.reg (q r)))
 /-- Indirect tail jump `jmp *%r`. -/
 def x64JmpReg (r : Reg64) : List Directive := emitClean [x64JmpRegI r]
 
+/-- `leaq (%rb, %ri, 8), %rd`. -/
+abbrev x64LeaScale8I (rb ri rd : Reg64) : Instr :=
+  insI (.lea (q rd) (atSIB rb ri .s8 0))
+
+/-- `leaq (%rb, %ri, 8), %rd`. -/
+def x64LeaScale8D (rb ri rd : Reg64) : Directive :=
+  .instr (x64LeaScale8I rb ri rd)
+
+/-- `nop` of exact encoded byte length `len` (`1..9`). -/
+abbrev x64NopI (len : Nat) : Instr := insI (.nop len)
+
+/-- `nop` of exact encoded byte length `len` (`1..9`). -/
+def x64NopD (len : Nat) : Directive := .instr (x64NopI len)
+
+/-- Internal instruction stream for `x64CallTable`:
+`leaq tbl(%rip), %r10; leaq (%r10, %idxReg, 8), %r10; call *%r10`. -/
+def x64CallTableIns (tbl : Sym) (idxReg : Reg64) : List Instr :=
+  [x64SymAddrI tbl .r10, x64LeaScale8I .r10 idxReg .r10, x64CallRegI .r10]
+
+/-- Indirect call through 8-byte `.text` trampoline table `tbl` indexed by `idxReg`. -/
+def x64CallTable (tbl : Sym) (idxReg : Reg64) : List Directive :=
+  emitClean (x64CallTableIns tbl idxReg)
+
+/-- Single 8-byte trampoline slot `[jmp rel32 f; nop 3]` (`5 + 3 = 8` bytes in `AsmV2` when
+pinned near, and `4 + 4 = 8` bytes under `x64UniformLayout`). -/
+def x64TableSlot (f : Sym) : List Directive :=
+  emitClean [x64JmpI f, x64NopI 3]
+
+/-- Emit executable `.text` trampoline table for `tbl`:
+`.label tbl.name` followed by one 8-byte `[jmp rel32 f; nop 3]` slot per target `f`. -/
+def x64EmitTable (tbl : CallTable) : List Directive :=
+  .label tbl.name :: tbl.targets.flatMap x64TableSlot
+
+/-- `vzeroupper` transition instruction before SysV ABI calls and returns when YMM is used. -/
+abbrev x64VzeroUpperI : Instr := .avx .W64 .W128 .vzeroupper
+
+/-- Emit `vzeroupper` preserving GPRs, flags, memory, and low 128-bit `XMM0..15` lanes. -/
+def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
+
 /-- SysV x64 `FrameIsa` instance. -/
 @[reducible] def x64Frame : FrameIsa Reg64 Directive where
   label := .label
@@ -243,6 +291,14 @@ def x64JmpReg (r : Reg64) : List Directive := emitClean [x64JmpRegI r]
   exitJmp sym := emitClean [x64JmpI sym]
   ret := emitClean [x64RetI]
   leafZeroFrame := true
+  callIdxReg? := some .rax
+  tableStride := 8
+  callTable := x64CallTable
+  emitTable := x64EmitTable
+  preCallVzero? := none
+  epilogueVzero? := some x64VzeroUpper
+  roAddr? := some (fun rd sym => x64SymAddr sym rd)
+  spOff? := some x64SpOff
 
 /-- SysV x64 frame predicates (`Prop`-valued state/stack invariants, zero `*Lemmas*` imports). -/
 @[reducible] def x64FramePreds : FramePreds x64Mach where

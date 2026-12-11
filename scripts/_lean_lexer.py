@@ -176,7 +176,9 @@ class BannedTokenScanner:
         return iter(all_hits)
 
 
-def _has_interp_prefix_tail(src: str, end_ws: int) -> bool:
+def _has_interp_prefix_tail(
+    src: str, end_ws: int, cmt_ends: Mapping[int, int]
+) -> bool:
     """Return True if `src[:end_ws]` ends with an immediate 0-arg `interpolatedStr` prefix."""
     if end_ws <= 0:
         return False
@@ -186,22 +188,11 @@ def _has_interp_prefix_tail(src: str, end_ws: int) -> bool:
     k = end_ws - 2
     has_ident_ch = False
     while k >= 0:
-        ch = src[k]
-        if ch == "/" and k > 0 and src[k - 1] == "-":
-            c_depth = 1
-            k -= 2
-            while k >= 1 and c_depth > 0:
-                if src[k - 1] == "-" and src[k] == "/":
-                    c_depth += 1
-                    k -= 2
-                elif src[k - 1] == "/" and src[k] == "-":
-                    c_depth -= 1
-                    k -= 2
-                else:
-                    k -= 1
-            if c_depth != 0:
-                return False
+        cmt_start = cmt_ends.get(k + 1)
+        if cmt_start is not None:
+            k = cmt_start - 1
             continue
+        ch = src[k]
         if ch == "»":
             open_g = src.rfind("«", 0, k)
             if open_g == -1 or "\n" in src[open_g:k]:
@@ -229,6 +220,7 @@ def _update_interp_pending(
     pending: int,
     arg_depth: int,
     ready: bool,
+    cmt_ends: Mapping[int, int],
     after_ident_apos: bool = False,
     arg_tail: bool = False,
 ) -> tuple[int, int, bool, bool]:
@@ -247,7 +239,7 @@ def _update_interp_pending(
         and "Error" not in chunk
         and "Warning" not in chunk
     ):
-        return 0, 0, _has_interp_prefix_tail(src, end_ws), False
+        return 0, 0, _has_interp_prefix_tail(src, end_ws, cmt_ends), False
 
     last_end = 0
     just_finished_arg = arg_tail
@@ -304,8 +296,8 @@ def _update_interp_pending(
             else:
                 ready = False
     if arg_depth == 0 and pending == 0 and not ready:
-        ready = _has_interp_prefix_tail(src, end_ws)
-    elif arg_depth > 0 and _has_interp_prefix_tail(src, end_ws):
+        ready = _has_interp_prefix_tail(src, end_ws, cmt_ends)
+    elif arg_depth > 0 and _has_interp_prefix_tail(src, end_ws, cmt_ends):
         ready = True
     new_arg_tail = arg_depth == 0 and just_finished_arg and (last_end == len(chunk))
     return pending, arg_depth, ready, new_arg_tail
@@ -491,6 +483,8 @@ def scan_lean(
     str_finished_arg = False
     interp_braces: list[list[int]] = []
     comment_cache: dict[int, int] = {}
+    cmt_ends: dict[int, int] = {}
+    block_cmt_start = -1
     find_nl = src.find
     count_nl = src.count
     search_normal = _STRIP_NORMAL_RE.search
@@ -533,6 +527,8 @@ def scan_lean(
                 break
             depth += 1 if src[pos] == "/" else -1
             i = pos + 2
+            if depth == 0:
+                cmt_ends[i] = block_cmt_start
             continue
 
         if in_str or in_interp_str:
@@ -605,6 +601,7 @@ def scan_lean(
                         pending_args,
                         arg_depth,
                         interp_ready,
+                        cmt_ends,
                         after_ident_apos,
                         arg_tail,
                     )
@@ -640,7 +637,15 @@ def scan_lean(
         if pos > i:
             _emit_span(i, pos, emit_text=True, in_lit=bool(interp_braces))
             pending_args, arg_depth, interp_ready, arg_tail = _update_interp_pending(
-                src, i, pos, pending_args, arg_depth, interp_ready, after_ident_apos, arg_tail
+                src,
+                i,
+                pos,
+                pending_args,
+                arg_depth,
+                interp_ready,
+                cmt_ends,
+                after_ident_apos,
+                arg_tail,
             )
             after_ident_apos = False
 
@@ -650,12 +655,14 @@ def scan_lean(
             nl = find_nl("\n", pos + 2)
             if nl == -1:
                 break
+            cmt_ends[nl] = pos
             i = nl
         elif ch == "/":
             after_ident_apos = False
             arg_tail = False
             if not interp_braces and pos + 2 < n and src[pos + 2] in ("!", "-"):
                 cur_doc = True
+            block_cmt_start = pos
             depth = 1
             i = pos + 2
         elif ch == '"':
@@ -1307,7 +1314,9 @@ PROOF_SHARD_PREFIXES: tuple[str, ...] = (
     "LeanQbe/T/Examples/Arisca/Proof/",
 )
 NATIVE_CFG_PRE_RE_S = (
-    r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b|«decide»"
+    r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
+    r"|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    r"|externAttr|implementedByAttr)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
@@ -1316,12 +1325,18 @@ NATIVE_CFG_RE_S = (
 BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
         r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+        r"|nativeEqTrue|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+        r"|trustCompiler|elabAxiom|skipKernelTC|addDeclCore|setImplementedBy)\b"
+        r"|\b(?:CSimp(?:\.ext)?\.add|(?:externAttr|implementedByAttr)\.setParam)\b"
+        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
         rf"|{NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
 )
-BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
+BANNED_ATTR_RE = re.compile(
+    r"(?:@|\battribute\s*)\[[^\]]*\b(?:implemented_by|extern|csimp)\b",
+    re.DOTALL,
+)
 EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset(
     {"LeanQbe/T/FastInterp/ByteArrayLE.lean"}
 )
@@ -1344,13 +1359,32 @@ _POLYFILL_OPAQUE_RE = re.compile(r"\bopaque\b")
 LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lean"})
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
+    "LeanQbeTest/T/Std3GuardTest.lean": frozenset(
+        {"setImplementedBy", "externAttr.setParam", "nativeEqTrue"}
+    ),
+    "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean": frozenset(
+        {"CSimp.add", "externAttr.setParam"}
+    ),
+    "attest/Test/AttestTest.lean": frozenset(
+        {"setImplementedBy", "CSimp.add", "skipKernelTC"}
+    ),
+    "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean": frozenset({"addDeclCore"}),
+    "tier1/Bench/GrindCheckers/Common/MetaBench.lean": frozenset({"addDeclCore"}),
+    "tier1/Examples/PolyDenote/bench/Bench.lean": frozenset({"addDeclCore"}),
 }
+SKIP_KERNEL_TC_READONLY_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Native/Std3GuardElab.lean",
+        "attest/LeanQbeAttest.lean",
+    }
+)
+_READONLY_GET_RE = re.compile(r"\.get(?![A-Za-z0-9_'])")
+_DO_CHECK_RE = re.compile(r"\bdoCheck\b")
 SORRY_AX_NEGATIVE_TEST_ALLOWLIST: frozenset[str] = frozenset(
     {
         "attest/Test/AttestTest.lean",
         "attest/Test/AttestInterpTest.lean",
-        "attest/Test/AttestInterpX64Test.lean",
-        "attest/Test/AttestInterpArm64Test.lean",
+        "attest/Test/AttestCommon.lean",
     }
 )
 UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
@@ -1396,7 +1430,7 @@ TOP_DECL_RE = re.compile(
 )
 _AUDIT_BANNED_PRE_RE = re.compile(
     r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
-    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque)\b"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque|extern|implemented_by)\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 _MULTILINE_NATIVE_CFG_RE = BannedTokenScanner(re.compile(NATIVE_CFG_RE_S, re.MULTILINE))
@@ -1423,7 +1457,8 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     norm = rel_path.lstrip("./")
     allowed = BANNED_TOKEN_ALLOWLIST.get(norm, frozenset())
     allow_quoted_sorry_ax = norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
-    if not allowed and not allow_quoted_sorry_ax:
+    allow_readonly_skip_tc = norm in SKIP_KERNEL_TC_READONLY_FILES
+    if not allowed and not allow_quoted_sorry_ax and not allow_readonly_skip_tc:
         return False
     if AXIOM_DECL_RE.search(line):
         return False
@@ -1433,6 +1468,15 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     for m in matches:
         tok = m.group(0)
         if tok in allowed:
+            if tok == "addDeclCore" and _DO_CHECK_RE.search(line):
+                return False
+            continue
+        if (
+            allow_readonly_skip_tc
+            and tok == "skipKernelTC"
+            and line[: m.start()].endswith("debug.")
+            and _READONLY_GET_RE.match(line, m.end()) is not None
+        ):
             continue
         if (
             allow_quoted_sorry_ax
@@ -1502,7 +1546,9 @@ def audit_lean_source(
     cleaned, doc_opens, unclosed_err = _scan_lean_lines(text)
     if unclosed_err is not None:
         banned_by_line.setdefault(max(1, loc), unclosed_err)
-    if "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
+    if ("@[" in cleaned or "attribute" in cleaned) and (
+        "extern" in cleaned or "implemented_by" in cleaned or "csimp" in cleaned
+    ):
         for m in BANNED_ATTR_RE.finditer(cleaned):
             full = _ATTR_BLOCK_RE.match(cleaned, m.start())
             if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):

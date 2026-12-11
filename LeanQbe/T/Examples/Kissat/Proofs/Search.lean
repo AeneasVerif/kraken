@@ -16,7 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidate
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_preprocess
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_simplify
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_search
@@ -197,5 +197,11 @@ public theorem dualCert : SegCert deps Src.Search.fns Spec.Search.dualSpecs := b
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_solve_bytes_seeded_dual_wp Γ c.hInit c.hParseBody hPrep hSearch c.hExtend c.hCheck⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_solve_bytes_dual_wp Γ hSeededDual⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Search.fns, Spec.Search.specs, deps, specs_sigs, specs_noExit, cert⟩
+
+@[expose] public def dualSubsysCert : SubsystemCert :=
+  ⟨Src.Search.fns, Spec.Search.dualSpecs, deps, dualSpecs_sigs, dualSpecs_noExit, dualCert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

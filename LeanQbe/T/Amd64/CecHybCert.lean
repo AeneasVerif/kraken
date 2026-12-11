@@ -30,7 +30,8 @@ public section
 namespace LeanQbe.T.Amd64.CecHybCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.T.Amd64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
 open LeanQbe.T.Examples.Cec.Ref
@@ -153,7 +154,7 @@ theorem cecHyb_x64_sound_of_host {maxBG : Nat}
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_sound_of_plan_cert x64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl
@@ -213,7 +214,7 @@ theorem cecHyb_x64_accept_sound {maxBG : Nat}
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_accept_sound_of_plan_cert x64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
@@ -272,7 +273,7 @@ theorem cecHyb_x64_cex_sound {maxBG : Nat}
             region (s.regs.get64 .rsp -
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid" + 8) ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   cec_check_bytes_hybrid_cex_sound_of_plan_cert x64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap

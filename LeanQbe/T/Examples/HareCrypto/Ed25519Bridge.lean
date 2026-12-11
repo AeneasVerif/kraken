@@ -259,7 +259,8 @@ private theorem select4K_vars {Γ rs} {Q : Post rs} {X m} (c : Bool) (x0 x1 x2 x
 private theorem stepFeSqr {Γ rs} {Q : Post rs} {X m} (hSqr : FeSqrHyp Γ) (a0 a1 a2 a3 : B64) (k :
     Tup Val i64_4 → Expr Val Cont rs) (hk : ∀ r0 r1 r2 r3 : B64, LV [r0, r1, r2, r3] = feSqr (LV
     [a0, a1, a2, a3]) → LV [r0, r1, r2, r3] < p25519 → wp Γ Q X (k (r0, r1, r2, r3, ())) m) : wp Γ
-    Q X (@Expr.call Val Cont rs "fe_sqr" i64_4 i64_4 (.var a0, .var a1, .var a2, .var a3, ()) k)
+    Q X (@Expr.call Val Cont rs "fe_sqr" i64_4 i64_4
+      (.var a0, .var a1, .var a2, .var a3, ()) k .auto)
     m := wp_call_of_spec _ k (hSqr _ m _ X hk)
 private theorem stepFeMul {Γ rs} {Q : Post rs} {X m} {tmp : B64} {R : MPred} (hMul :
     FeMulHyp Γ) (htmp : tmpMem4 tmp R m) (a0 a1 a2 a3 b0 b1 b2 b3 : B64) (k : K4 rs) (hk : ∀ r0 r1
@@ -289,8 +290,8 @@ private theorem stepFeInv {Γ rs} {Q : Post rs} {X m} {tmp : B64} {R : MPred} (h
     (htmp : tmpMem4 tmp R m) (z0 z1 z2 z3 : B64) (k : Tup Val i64_4 → Expr Val Cont rs)
     (hk : ∀ r0 r1 r2 r3 : B64, ∀ m', LV [r0, r1, r2, r3] = feInv (LV [z0, z1, z2, z3]) →
       LV [r0, r1, r2, r3] < p25519 → tmpMem4 tmp R m' → wp Γ Q X (k (r0, r1, r2, r3, ())) m') :
-    wp Γ Q X (@Expr.call Val Cont rs "fe_inv" i64_5 i64_4 (.var tmp, .var z0, .var z1, .var z2,
-      .var z3, ()) k) m :=
+    wp Γ Q X (@Expr.call Val Cont rs "fe_inv" i64_5 i64_4
+      (.var tmp, .var z0, .var z1, .var z2, .var z3, ()) k .auto) m :=
   let ⟨_, hlen, hm⟩ := htmp; wp_call_of_spec _ k (hInv _ m _ X ⟨_, R, hlen, hm, fun r0 r1 r2 r3 _
     m' h1 hr hlt hm' => hk r0 r1 r2 r3 m' (hr.trans (feInvChain_eq_x25519 _)) hlt ⟨_, h1, hm'⟩⟩)
 private theorem edPointAddK_wp {Γ rs} {Q : Post rs} {X m} {tmp : B64} {R : MPred} (hMul : FeMulHyp

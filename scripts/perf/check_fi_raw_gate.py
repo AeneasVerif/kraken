@@ -480,6 +480,9 @@ def evaluate_raw_manifest(
         failures.append("pack64_vm_codegen failed raw unmodified_leanc_c check")
     if int(vm_cg.get("opt_pack64_arms", -1)) != 0:
         failures.append(f"pack64_vm_codegen opt_pack64_arms={vm_cg.get('opt_pack64_arms')!r} (expected 0)")
+    vm_c_src = str(vm_cg.get("pack64_vm_c_src", ""))
+    if vm_c_src.endswith(".opt.c"):
+        failures.append(f"pack64_vm_codegen pack64_vm_c_src points to forbidden rewritten C: {vm_c_src!r}")
 
     selftest = str(manifest.get("host_selftest", ""))
     if "PASS" not in selftest:

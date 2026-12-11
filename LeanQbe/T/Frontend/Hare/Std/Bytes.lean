@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Frontend.Hare.Std.Kit
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Logic.Bytes
@@ -1069,6 +1070,32 @@ private theorem bytesTrimWsBody_wp :
     ∀ args m Q A, bytesTrimWsSpecFn args m Q A → Func.wpBody bytesTrimWsBody args m Q A := by
   rintro ⟨s, ⟨⟩⟩ m Q A ⟨bs, R, hs, hQ⟩
   have hlenS := hs.1
+  have hTrimFinish : ∀ (i hi : BitVec 64),
+      i.toNat ≤ hi.toNat → hi.toNat ≤ s.len.toNat →
+      i.toNat = ltrimWsIdx bs → hi.toNat = rtrimWsIdx bs (ltrimWsIdx bs) →
+      unwind (([] : List HareTy).length - ([] : List HareTy).length) []
+        (fun m'' =>
+          if i.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat then
+            match s.data with
+            | none => i = 0#64 ∧ hi = 0#64 ∧ Q ⟨none, 0#64, s.cap⟩ m''
+            | some p =>
+                Q ⟨nullablePtrOfAddr (p.addr + BitVec.ofNat 64 (i.toNat * HareTy.u8.stride)),
+                  hi - i, s.cap - i⟩ m''
+          else A AbortReason.sliceOob m'') m := by
+    intro i hi hle hhi hloEq hhiEq
+    dsimp only [List.length_nil, Nat.sub_zero, unwind]
+    simp only [hle, hhi, and_self, ↓reduceIte]
+    have hsub := sliceBytes_subslice hs (lo := i) (hi := hi) hle hhi
+    cases hsd : s.data with
+    | none =>
+        rw [hsd] at hsub
+        rcases hsub with ⟨h0, h1, R', hsb⟩
+        refine ⟨h0, h1, hQ _ ⟨R', ?_⟩⟩
+        dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb
+    | some p =>
+        rw [hsd] at hsub
+        obtain ⟨R', hsb⟩ := hsub
+        exact hQ _ ⟨R', by dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb⟩
   unfold Func.wpBody bytesTrimWsBody
   dsimp only [Expr.Wp]
   intro InvLo hclosedLo
@@ -1099,19 +1126,7 @@ private theorem bytesTrimWsBody_wp :
           have := rtrimWsIdx_eq_lo (bs := bs) (lo := i.toNat) (by omega)
             (fun j hj1 hj2 => by omega)
           omega
-        have hbd : i.toNat ≤ s.len.toNat ∧ s.len.toNat ≤ s.len.toNat := ⟨by omega, Nat.le_refl _⟩
-        simp only [hbd, and_self, ↓reduceIte]
-        have hsub := sliceBytes_subslice hs (lo := i) (hi := s.len) (by omega) (Nat.le_refl _)
-        cases hsd : s.data with
-        | none =>
-            rw [hsd] at hsub
-            rcases hsub with ⟨h0, h1, R', hsb⟩
-            refine ⟨h0, h1, hQ _ ⟨R', ?_⟩⟩
-            dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb
-        | some p =>
-            rw [hsd] at hsub
-            obtain ⟨R', hsb⟩ := hsub
-            exact hQ _ ⟨R', by dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb⟩
+        exact hTrimFinish i s.len (by omega) (Nat.le_refl _) hloEq hhiEq
     | succ d ih =>
         intro i hid hpre
         apply hclosedLo
@@ -1156,20 +1171,7 @@ private theorem bytesTrimWsBody_wp :
                   rw [← hloEq]
                   have heq : j.toNat = i.toNat := by omega
                   rw [heq, rtrimWsIdx_eq_lo (by omega) (fun k hk1 hk2 => hsuf k (by omega) hk2)]
-                have hbd : i.toNat ≤ j.toNat ∧ j.toNat ≤ s.len.toNat := ⟨by omega, by omega⟩
-                simp only [hbd, and_self, ↓reduceIte]
-                have hsub := sliceBytes_subslice hs (lo := i) (hi := j) (by omega) (by omega)
-                cases hsd : s.data with
-                | none =>
-                    rw [hsd] at hsub
-                    rcases hsub with ⟨h0, h1, R', hsb⟩
-                    refine ⟨h0, h1, hQ _ ⟨R', ?_⟩⟩
-                    dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb
-                | some p =>
-                    rw [hsd] at hsub
-                    obtain ⟨R', hsb⟩ := hsub
-                    exact hQ _ ⟨R', by
-                      dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb⟩
+                exact hTrimFinish i j (by omega) (by omega) hloEq hhiEq
             | succ e ihe =>
                 intro j hje hjle hsuf
                 apply hclosedHi
@@ -1193,20 +1195,7 @@ private theorem bytesTrimWsBody_wp :
                     rw [← hloEq]
                     exact (rtrimWsIdx_eq_of_stop (by omega) hjle hsuf
                       (by simpa [hjm1] using hnws2)).symm
-                  have hbd : i.toNat ≤ j.toNat ∧ j.toNat ≤ s.len.toNat := ⟨by omega, by omega⟩
-                  simp only [hbd, and_self, ↓reduceIte]
-                  have hsub := sliceBytes_subslice hs (lo := i) (hi := j) (by omega) (by omega)
-                  cases hsd : s.data with
-                  | none =>
-                      rw [hsd] at hsub
-                      rcases hsub with ⟨h0, h1, R', hsb⟩
-                      refine ⟨h0, h1, hQ _ ⟨R', ?_⟩⟩
-                      dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb
-                  | some p =>
-                      rw [hsd] at hsub
-                      obtain ⟨R', hsb⟩ := hsub
-                      exact hQ _ ⟨R', by
-                        dsimp only [bytesTrimWsSpec]; rw [← hhiEq, ← hloEq]; exact hsb⟩
+                  exact hTrimFinish i j (by omega) (by omega) hloEq hhiEq
           exact hhiLoop (bs.length - i.toNat) s.len (by omega) (by omega)
             (fun k hk1 hk2 => by omega)
   exact hloLoop bs.length 0#64 (by simp) (fun j hj => by simp at hj)

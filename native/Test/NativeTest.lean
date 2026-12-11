@@ -218,6 +218,72 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   let cXor ← Code.load arch (xorCopyBytes arch)
   checkXorArenaSpan cXor 4100
   checkXorArenaSpan cXor 65540
+
+  -- 4. RoBuf immutable PROT_READ mapping + zero-copy Code.runWithRo
+  expectIOError "robuf_empty" "empty or oversized" (RoBuf.load ByteArray.empty)
+  let roData := ByteArray.mk (Array.ofFn fun (i : Fin 5000) => ((i.val * 7 + 3) % 256).toUInt8)
+  RoBuf.withLoaded roData fun ro => do
+    assertTrue "robuf size" (ro.size == 5000)
+    assertTrue "robuf initial activeReaders == 0" ((← ro.activeReaders) == 0)
+    let slice ← ro.read 10 16
+    assertTrue "robuf readback" (slice == roData.extract 10 26)
+    assertTrue "robuf activeReaders == 0 after read" ((← ro.activeReaders) == 0)
+    expectIOError "robuf_oob" "out of bounds" (ro.read 4990 20)
+    assertTrue "robuf activeReaders == 0 after oob read" ((← ro.activeReaders) == 0)
+    let key : UInt8 := 0x5a
+    let res ← cXor.runWithRo 0 #[ro] #[{ zeros := 5000 }]
+      #[.roPtr 0, .roLen 0, .ptr 0, .imm key.toUInt64] #[(0, 0, 5000)]
+    assertTrue "robuf activeReaders == 0 after runWithRo" ((← ro.activeReaders) == 0)
+    let out := res.outputs[0]!
+    let mut expectSum : UInt64 := 0
+    for i in [:5000] do
+      let want := roData.get! i ^^^ key
+      assertTrue s!"robuf xor mismatch at {i}" (out.get! i == want)
+      expectSum := expectSum + want.toUInt64
+    assertTrue "robuf xor sum" (res.rc == expectSum)
+    -- Re-use same RoBuf a second time without copying
+    let res2 ← cXor.runWithRo 0 #[ro] #[{ zeros := 5000 }]
+      #[.roPtr 0, .roLen 0, .ptr 0, .imm key.toUInt64]
+    assertTrue "robuf reuse sum" (res2.rc == expectSum)
+    assertTrue "robuf activeReaders == 0 after reuse" ((← ro.activeReaders) == 0)
+    -- Early-return path (`bufs.isEmpty`) must also release all acquired pins
+    let resEmpty ← cAdd.runWithRo 0 #[ro] #[] #[.roLen 0, .imm 7]
+    assertTrue "robuf empty-bufs early return rc" (resEmpty.rc == 5007)
+    assertTrue "robuf activeReaders == 0 after empty-bufs runWithRo" ((← ro.activeReaders) == 0)
+    -- Error/throw paths after acquiring pins must release every pin in `finally`
+    expectIOError "robuf_mid_arg_bad_ro" "bad robuf index"
+      (cAdd.runWithRo 0 #[ro] #[] #[.roLen 0, .roPtr 99])
+    assertTrue "robuf activeReaders == 0 after mid-arg bad robuf" ((← ro.activeReaders) == 0)
+    expectIOError "robuf_mid_arg_bad_buf" "bad buffer index"
+      (cAdd.runWithRo 0 #[ro] #[] #[.roLen 0, .ptr 0])
+    assertTrue "robuf activeReaders == 0 after mid-arg bad buf" ((← ro.activeReaders) == 0)
+    expectIOError "robuf_empty_bufs_bad_read" "read out of bounds"
+      (cAdd.runWithRo 0 #[ro] #[] #[.roLen 0] #[(0, 0, 1)])
+    assertTrue "robuf activeReaders == 0 after empty-bufs bad read" ((← ro.activeReaders) == 0)
+    expectIOError "robuf_post_call_bad_read" "read out of bounds"
+      (cXor.runWithRo 0 #[ro] #[{ zeros := 5000 }]
+        #[.roPtr 0, .roLen 0, .ptr 0, .imm 1] #[(0, 4990, 20)])
+    assertTrue "robuf activeReaders == 0 after post-call bad read" ((← ro.activeReaders) == 0)
+  -- Explicit free after `Code.runWithRo` (normal + early-exit + error): pin count must be 0 so
+  -- `RoBuf.free` unmaps immediately, plus concurrent `free` idempotence and UAF rejection.
+  let ro2 ← RoBuf.load (bytesOfList [1, 2, 3, 4])
+  let r2Ok ← cXor.runWithRo 0 #[ro2] #[{ zeros := 4 }]
+    #[.roPtr 0, .roLen 0, .ptr 0, .imm 0x11] #[(0, 0, 4)]
+  assertTrue "ro2 xor rc" (r2Ok.rc == ((1 ^^^ 0x11) + (2 ^^^ 0x11) + (3 ^^^ 0x11) + (4 ^^^ 0x11)))
+  let r2Early ← cAdd.runWithRo 0 #[ro2] #[] #[.roLen 0, .imm 1]
+  assertTrue "ro2 empty-bufs rc == 5" (r2Early.rc == 5)
+  expectIOError "ro2_err_release" "bad robuf index"
+    (cAdd.runWithRo 0 #[ro2] #[] #[.roPtr 0, .roLen 0, .roPtr 5])
+  assertTrue "ro2 activeReaders == 0 before free" ((← ro2.activeReaders) == 0)
+  let tFree1 ← IO.asTask ro2.free
+  let tFree2 ← IO.asTask ro2.free
+  let _ ← IO.ofExcept tFree1.get
+  let _ ← IO.ofExcept tFree2.get
+  ro2.free
+  assertTrue "ro2 activeReaders == 0 after free" ((← ro2.activeReaders) == 0)
+  expectIOError "robuf_uaf_read" "freed" (ro2.read 0 1)
+  expectIOError "robuf_uaf_call" "already freed"
+    (cXor.runWithRo 0 #[ro2] #[{ zeros := 4 }] #[.roPtr 0, .roLen 0, .ptr 0, .imm 1])
   return (cAdd, cXor)
 
 private def runOverheadBench (cAdd cXor : Code) : IO Unit := do

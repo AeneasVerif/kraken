@@ -332,6 +332,21 @@ class MultilaneBenchUnitTests(unittest.TestCase):
         bad = struct.pack("<16I", 0x12345678, 1, *([0] * 14))
         self.assertEqual(rmb.decode_cpcp_subcert_kinds(bad), (0, []))
 
+    def test_generated_lean_emitters_cover_inl2_call_hint_and_retire_legacy_imports(self) -> None:
+        for arch in ("x86_64", "aarch64"):
+            src = rmb._build_prod_emitter_lean_source(arch, checker="checkcore")
+            self.assertEqual(src, rmb._build_prod_emitter_lean_source(arch, checker="legacy"))
+            self.assertIn("| .call f bs args k hint => .call (m f) bs args (mapTFlatSyms m k) hint", src)
+            self.assertIn("| .roAddr sym k => .roAddr (m sym) (mapTFlatSyms m k)", src)
+            self.assertIn("| .callTable tbl bs idx args k =>", src)
+            self.assertIn("| .stackalloc sz al ts body k =>", src)
+            self.assertNotIn("Sundance.Check", src)
+            self.assertNotIn("sundanceCheckModule", src)
+        fi_src = rmb._build_chk_fi_lean_source("checkcore")
+        self.assertEqual(fi_src, rmb._build_chk_fi_lean_source("legacy"))
+        self.assertIn("import LeanQbe.T.FastInterp.RB64", fi_src)
+        self.assertNotIn("Sundance.Proofs.CheckCert", fi_src)
+
 
 if __name__ == "__main__":
     unittest.main()

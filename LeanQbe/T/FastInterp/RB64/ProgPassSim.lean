@@ -393,6 +393,7 @@ theorem remapInstr_wf {fns fns' : Array FnInfo} {caller caller' : FnInfo}
 
 private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSliceBuild)
     (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo)
+    (callTables : Array (Array UInt32))
     (hi : i ≤ builds.size) (hcode : codeAcc.size = newEntry)
     (hent : newEntry = prefixSliceSize builds i) (hfns : fnsAcc.size = i)
     (hfns_ok : ∀ (k : Nat) (hk : k < i),
@@ -408,7 +409,7 @@ private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSli
       let b := builds[k]'(Nat.lt_of_lt_of_le hk hi)
       codeAcc[prefixSliceSize builds k + j]? =
         some (remapInstr b.pcMap b.fn.entry.toNat (prefixSliceSize builds k) b.pre[j])) :
-    let P' := emitAllSlices fnNames builds i newEntry codeAcc fnsAcc
+    let P' := emitAllSlices fnNames builds i newEntry codeAcc fnsAcc callTables
     P'.fnNames = fnNames ∧
     P'.fns.size = builds.size ∧
     P'.code.size = builds.foldl (fun s b => s + b.pre.size) 0 ∧
@@ -422,7 +423,8 @@ private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSli
     (∀ (k : Nat) (hk : k < builds.size) (j : Nat) (hj : j < builds[k].pre.size),
       P'.code[prefixSliceSize builds k + j]? =
         some (remapInstr builds[k].pcMap builds[k].fn.entry.toNat
-          (prefixSliceSize builds k) builds[k].pre[j])) := by
+          (prefixSliceSize builds k) builds[k].pre[j])) ∧
+    P'.callTables = callTables := by
   unfold emitAllSlices
   split
   · next hlt =>
@@ -437,7 +439,7 @@ private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSli
     }
     have hrem_sz : remapped.size = b.pre.size := Array.size_map
     refine emitAllSlices_aux fnNames builds (i + 1) (newEntry + b.pre.size)
-      (codeAcc ++ remapped) (fnsAcc.push fn') (by omega)
+      (codeAcc ++ remapped) (fnsAcc.push fn') callTables (by omega)
       (by rw [Array.size_append, hcode, hrem_sz])
       (by rw [prefixSliceSize_succ hlt, hent])
       (by simp [hfns]) ?_ ?_
@@ -465,7 +467,7 @@ private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSli
   · next hge =>
     have hieq : i = builds.size := by omega
     dsimp only
-    refine ⟨rfl, by omega, by rw [hcode, hent, hieq, prefixSliceSize_all], ?_, ?_⟩
+    refine ⟨rfl, by omega, by rw [hcode, hent, hieq, prefixSliceSize_all], ?_, ?_, rfl⟩
     · intro k hk
       have hk' : k < i := by omega
       rw [Array.getElem?_eq_getElem (by omega)]
@@ -474,9 +476,10 @@ private theorem emitAllSlices_aux (fnNames : Array String) (builds : Array FnSli
       exact hcode_ok k (by omega) j hj
   termination_by builds.size - i
 
-/-- Complete structural summary of `emitAllSlices fnNames builds 0 0 #[] #[]`. -/
-theorem emitAllSlices_spec (fnNames : Array String) (builds : Array FnSliceBuild) :
-    let P' := emitAllSlices fnNames builds 0 0 #[] #[]
+/-- Complete structural summary of `emitAllSlices fnNames builds 0 0 #[] #[] callTables`. -/
+theorem emitAllSlices_spec (fnNames : Array String) (builds : Array FnSliceBuild)
+    (callTables : Array (Array UInt32) := #[]) :
+    let P' := emitAllSlices fnNames builds 0 0 #[] #[] callTables
     P'.fnNames = fnNames ∧
     P'.fns.size = builds.size ∧
     P'.code.size = builds.foldl (fun s b => s + b.pre.size) 0 ∧
@@ -490,14 +493,16 @@ theorem emitAllSlices_spec (fnNames : Array String) (builds : Array FnSliceBuild
     (∀ (k : Nat) (hk : k < builds.size) (j : Nat) (hj : j < builds[k].pre.size),
       P'.code[prefixSliceSize builds k + j]? =
         some (remapInstr builds[k].pcMap builds[k].fn.entry.toNat
-          (prefixSliceSize builds k) builds[k].pre[j])) :=
-  emitAllSlices_aux fnNames builds 0 0 #[] #[] (Nat.zero_le _) rfl
+          (prefixSliceSize builds k) builds[k].pre[j])) ∧
+    P'.callTables = callTables :=
+  emitAllSlices_aux fnNames builds 0 0 #[] #[] callTables (Nat.zero_le _) rfl
     (prefixSliceSize_zero builds).symm rfl
     (fun _ hk => absurd hk (Nat.not_lt_zero _))
     (fun _ hk => absurd hk (Nat.not_lt_zero _))
 
 /-- Generic `Prog.wf` preservation for `emitAllSlices`. -/
 theorem emitAllSlices_wf {P : Prog} (hwf : P.wf = true) (builds : Array FnSliceBuild)
+    (callTables : Array (Array UInt32) := #[])
     (hbsz : builds.size = P.fns.size)
     (htot : builds.foldl (fun s b => s + b.pre.size) 0 < 2 ^ 32)
     (hfn_eq : ∀ (k : Nat) (hk : k < P.fns.size), (builds[k]'(hbsz ▸ hk)).fn = P.fns[k])
@@ -512,10 +517,11 @@ theorem emitAllSlices_wf {P : Prog} (hwf : P.wf = true) (builds : Array FnSliceB
           fn.entry.toNat ≤ tgt.toNat ∧
           tgt.toNat - fn.entry.toNat < fn.codeLen.toNat ∧
           b.pcMap.getD (tgt.toNat - fn.entry.toNat) 0 < b.pre.size)) :
-    (emitAllSlices P.fnNames builds 0 0 #[] #[]).wf = true := by
+    (emitAllSlices P.fnNames builds 0 0 #[] #[] callTables).wf = true := by
   obtain ⟨hP_sz, _, hP_fsz, hP_nd, _⟩ := prog_wf_props hwf
-  obtain ⟨hnames, hfsz', hcsz', hfget', hcget'⟩ := emitAllSlices_spec P.fnNames builds
-  let P' := emitAllSlices P.fnNames builds 0 0 #[] #[]
+  obtain ⟨hnames, hfsz', hcsz', hfget', hcget', _⟩ :=
+    emitAllSlices_spec P.fnNames builds callTables
+  let P' := emitAllSlices P.fnNames builds 0 0 #[] #[] callTables
   change P'.wf = true
   have hfsz_eq : P'.fns.size = P.fns.size := hfsz'.trans hbsz
   have hsig : ∀ (k : Nat) (hk : k < P.fns.size),
@@ -568,13 +574,14 @@ theorem emitAllSlices_wf {P : Prog} (hwf : P.wf = true) (builds : Array FnSliceB
 
 /-- Generic `Prog.closed` preservation for `emitAllSlices`. -/
 theorem emitAllSlices_closed (fnNames : Array String) (builds : Array FnSliceBuild)
+    (callTables : Array (Array UInt32) := #[])
     (htot : builds.foldl (fun s b => s + b.pre.size) 0 < 2 ^ 32)
     (hpos : ∀ (k : Nat) (hk : k < builds.size), 0 < builds[k].pre.size)
     (hterm : ∀ (k : Nat) (hk : k < builds.size),
       (builds[k].pre.getD (builds[k].pre.size - 1) .trap).isTerminator = true) :
-    (emitAllSlices fnNames builds 0 0 #[] #[]).closed = true := by
-  obtain ⟨_, hfsz', _, hfget', hcget'⟩ := emitAllSlices_spec fnNames builds
-  let P' := emitAllSlices fnNames builds 0 0 #[] #[]
+    (emitAllSlices fnNames builds 0 0 #[] #[] callTables).closed = true := by
+  obtain ⟨_, hfsz', _, hfget', hcget', _⟩ := emitAllSlices_spec fnNames builds callTables
+  let P' := emitAllSlices fnNames builds 0 0 #[] #[] callTables
   change P'.closed = true
   unfold Prog.closed
   rw [Array.all_eq_true]
@@ -607,6 +614,210 @@ theorem emitAllSlices_closed (fnNames : Array String) (builds : Array FnSliceBui
   have hlast := hterm idx hidxB
   have hlt_last : builds[idx].pre.size - 1 < builds[idx].pre.size := by omega
   simpa [Array.getD, hlt_last] using hlast
+
+/-! ## 2b. Contiguous Function Layout & `SameStackMeta` (`RB64.Prog.evalSp` Preservation) -/
+
+private theorem checkFnContigLoop_ge_rb64 (fns : Array FnInfo) (idx curEntry j : Nat)
+    (hloop : checkFnContigLoop fns idx curEntry = true)
+    (hle : idx ≤ j) (hj : j < fns.size) :
+    curEntry ≤ fns[j].entry.toNat ∧ 0 < fns[j].codeLen.toNat := by
+  have hidx : idx < fns.size := Nat.lt_of_le_of_lt hle hj
+  unfold checkFnContigLoop at hloop
+  simp only [hidx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hloop
+  rcases hloop with ⟨⟨hlen, hentry⟩, hrec⟩
+  by_cases heq : j = idx
+  · subst heq; exact ⟨by omega, hlen⟩
+  · have ⟨hle', hlen'⟩ :=
+      checkFnContigLoop_ge_rb64 fns (idx + 1) (curEntry + fns[idx].codeLen.toNat) j hrec
+        (by omega) hj
+    exact ⟨by omega, hlen'⟩
+termination_by fns.size - idx
+
+private theorem pcStackBytesLoop_eq_of_contig_rb64 (fns : Array FnInfo)
+    (fnStackBytes : Array UInt32) (pc idx curEntry j : Nat)
+    (hloop : checkFnContigLoop fns idx curEntry = true)
+    (hle : idx ≤ j) (hj : j < fns.size)
+    (hge : fns[j].entry.toNat ≤ pc) (hlt : pc < fns[j].entry.toNat + fns[j].codeLen.toNat) :
+    pcStackBytesLoop fns fnStackBytes pc idx = fnStackBytes.getD j 0 := by
+  have hidx : idx < fns.size := Nat.lt_of_le_of_lt hle hj
+  have hloop' := hloop
+  unfold checkFnContigLoop at hloop'
+  simp only [hidx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hloop'
+  rcases hloop' with ⟨⟨_, hentry⟩, hrec⟩
+  unfold pcStackBytesLoop
+  simp only [hidx, ↓reduceDIte]
+  by_cases heq : j = idx
+  · subst heq
+    have hcond : (decide (fns[j].entry.toNat ≤ pc) &&
+        decide (pc < fns[j].entry.toNat + fns[j].codeLen.toNat)) = true := by
+      simp [hge, hlt]
+    simp [hcond]
+  · have ⟨hle', _⟩ :=
+      checkFnContigLoop_ge_rb64 fns (idx + 1) (curEntry + fns[idx].codeLen.toNat) j hrec
+        (by omega) hj
+    have hnot : ¬(pc < fns[idx].entry.toNat + fns[idx].codeLen.toNat) := by omega
+    have hcond : (decide (fns[idx].entry.toNat ≤ pc) &&
+        decide (pc < fns[idx].entry.toNat + fns[idx].codeLen.toNat)) = false := by
+      simp [hnot]
+    simp only [hcond]
+    exact pcStackBytesLoop_eq_of_contig_rb64 fns fnStackBytes pc (idx + 1)
+      (curEntry + fns[idx].codeLen.toNat) j hrec (by omega) hj hge hlt
+termination_by fns.size - idx
+
+theorem pcStackBytes_eq_of_stackLayoutOk_rb64 {fns : Array FnInfo}
+    {fnStackBytes : Array UInt32} {j pc : Nat}
+    (hok : stackLayoutOk fns fnStackBytes = true) (hj : j < fns.size)
+    (hge : fns[j].entry.toNat ≤ pc) (hlt : pc < fns[j].entry.toNat + fns[j].codeLen.toNat) :
+    pcStackBytes fns fnStackBytes pc = fnStackBytes.getD j 0 := by
+  unfold stackLayoutOk at hok
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+  rcases hok with ⟨⟨hne, _⟩, hcontig⟩
+  unfold pcStackBytes
+  rw [hne]
+  exact pcStackBytesLoop_eq_of_contig_rb64 fns fnStackBytes pc 0 0 j hcontig
+    (Nat.zero_le _) hj hge hlt
+
+private theorem checkFnContigLoop_of_prefix_rb64 (fns : Array FnInfo) (prefixFn : Nat → Nat)
+    (hstep : ∀ i (hi : i < fns.size),
+      0 < fns[i].codeLen.toNat ∧
+      fns[i].entry.toNat = prefixFn i ∧
+      prefixFn (i + 1) = prefixFn i + fns[i].codeLen.toNat)
+    (idx : Nat) :
+    checkFnContigLoop fns idx (prefixFn idx) = true := by
+  unfold checkFnContigLoop
+  by_cases h : idx < fns.size
+  · obtain ⟨hpos, hent, hnxt⟩ := hstep idx h
+    simp only [h, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+    exact ⟨⟨hpos, hent⟩, hnxt ▸ checkFnContigLoop_of_prefix_rb64 fns prefixFn hstep (idx + 1)⟩
+  · simp [h]
+termination_by fns.size - idx
+
+theorem checkFnContig_of_prefix_rb64 (fns : Array FnInfo) (prefixFn : Nat → Nat)
+    (h0 : prefixFn 0 = 0)
+    (hstep : ∀ i (hi : i < fns.size),
+      0 < fns[i].codeLen.toNat ∧
+      fns[i].entry.toNat = prefixFn i ∧
+      prefixFn (i + 1) = prefixFn i + fns[i].codeLen.toNat) :
+    checkFnContig fns = true := by
+  unfold checkFnContig
+  simpa [h0] using checkFnContigLoop_of_prefix_rb64 fns prefixFn hstep 0
+
+/-- `emitAllSlices` produces contiguous non-empty function code ranges (`checkFnContig = true`). -/
+theorem emitAllSlices_checkFnContig (fnNames : Array String) (builds : Array FnSliceBuild)
+    (callTables : Array (Array UInt32) := #[])
+    (htot : builds.foldl (fun s b => s + b.pre.size) 0 < 2 ^ 32)
+    (hpos : ∀ (k : Nat) (hk : k < builds.size), 0 < builds[k].pre.size) :
+    checkFnContig (emitAllSlices fnNames builds 0 0 #[] #[] callTables).fns = true := by
+  obtain ⟨_, hfsz', _, hfget', _, _⟩ := emitAllSlices_spec fnNames builds callTables
+  let P' := emitAllSlices fnNames builds 0 0 #[] #[] callTables
+  refine checkFnContig_of_prefix_rb64 P'.fns (prefixSliceSize builds)
+    (prefixSliceSize_zero builds) fun i hi => ?_
+  have hiB : i < builds.size := hfsz' ▸ hi
+  have h1 := hfget' i hiB
+  rw [Array.getElem?_eq_getElem hi] at h1
+  have hfn' := Option.some.inj h1
+  have hle_tot : prefixSliceSize builds i + builds[i].pre.size ≤
+      builds.foldl (fun s b => s + b.pre.size) 0 := by
+    rw [← prefixSliceSize_succ hiB, ← prefixSliceSize_all builds]
+    exact prefixSliceSize_mono (by omega) (Nat.le_refl _)
+  have hent_eq : P'.fns[i].entry.toNat = prefixSliceSize builds i := by
+    rw [hfn']; dsimp only; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hlen_eq : P'.fns[i].codeLen.toNat = builds[i].pre.size := by
+    rw [hfn']; dsimp only; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  exact ⟨hlen_eq ▸ hpos i hiB, hent_eq, by rw [hlen_eq, prefixSliceSize_succ hiB]⟩
+
+/-- Agreement of active stack-slab metadata between two `RB64.Prog`s across an optimizer pass. -/
+@[expose] def SameStackMeta (P P' : Prog) : Prop :=
+  (P.stackActive = false ∧ P'.stackActive = false) ∨
+  (P.stackActive = true ∧ P'.stackActive = true ∧
+    P'.fnStackBytes = P.fnStackBytes ∧ P'.spInit = P.spInit)
+
+/-- Pair of PCs located inside the same function index `idx` of `P` and `P'`. -/
+@[expose] def PcPairRel (P P' : Prog) (pc pc' : Nat) : Prop :=
+  ∃ idx : Nat, ∃ h1 : idx < P.fns.size, ∃ h2 : idx < P'.fns.size,
+    P.fns[idx].entry.toNat ≤ pc ∧ pc < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+    P'.fns[idx].entry.toNat ≤ pc' ∧ pc' < P'.fns[idx].entry.toNat + P'.fns[idx].codeLen.toNat
+
+/-- Pointwise `PcPairRel` over caller return-PC lists. -/
+inductive PcListRel (P P' : Prog) : List Nat → List Nat → Prop where
+  | nil : PcListRel P P' [] []
+  | cons {x y : Nat} {xs ys : List Nat} :
+      PcPairRel P P' x y → PcListRel P P' xs ys → PcListRel P P' (x :: xs) (y :: ys)
+
+theorem sameStackMeta_refl (P : Prog) : SameStackMeta P P := by
+  cases h : P.stackActive
+  · exact Or.inl ⟨h, h⟩
+  · exact Or.inr ⟨h, h, rfl, rfl⟩
+
+theorem sameStackMeta_trans {P Q R : Prog} (h1 : SameStackMeta P Q) (h2 : SameStackMeta Q R) :
+    SameStackMeta P R := by
+  rcases h1 with ⟨ha, hb⟩ | ⟨ha, hb, hfsb1, hsp1⟩
+  · rcases h2 with ⟨_, hc⟩ | ⟨hb', _, _, _⟩
+    · exact Or.inl ⟨ha, hc⟩
+    · rw [hb] at hb'; cases hb'
+  · rcases h2 with ⟨hb', _⟩ | ⟨_, hc, hfsb2, hsp2⟩
+    · rw [hb] at hb'; cases hb'
+    · exact Or.inr ⟨ha, hc, hfsb2.trans hfsb1, hsp2.trans hsp1⟩
+
+theorem sameStackMeta_of_gated {P P' : Prog}
+    (hsz : P'.fns.size = P.fns.size)
+    (hc2 : checkFnContig P'.fns = true)
+    (hfsb : P'.fnStackBytes = if P.stackActive then P.fnStackBytes else #[])
+    (hsp : P'.spInit = if P.stackActive then P.spInit else 0) :
+    SameStackMeta P P' := by
+  cases h : P.stackActive
+  · refine Or.inl ⟨h, ?_⟩
+    have hfsb0 : P'.fnStackBytes = #[] := by rw [hfsb]; simp [h]
+    simp [Prog.stackActive, stackLayoutOk, hfsb0]
+  · have hfsb1 : P'.fnStackBytes = P.fnStackBytes := by rw [hfsb]; simp [h]
+    have hsp1 : P'.spInit = P.spInit := by rw [hsp]; simp [h]
+    refine Or.inr ⟨h, ?_, hfsb1, hsp1⟩
+    have hok : stackLayoutOk P.fns P.fnStackBytes = true := h
+    unfold stackLayoutOk at hok
+    simp only [Bool.and_eq_true, beq_iff_eq] at hok
+    unfold Prog.stackActive stackLayoutOk
+    simp [hfsb1, hsz, hc2, hok.1.1, hok.1.2]
+
+theorem SameStackMeta.evalSp_eq {P P' : Prog} (hsm : SameStackMeta P P')
+    {pc pc' : Nat} {stkPcs stkPcs' : List Nat}
+    (hpc : PcPairRel P P' pc pc')
+    (hstk : PcListRel P P' stkPcs stkPcs') :
+    P'.evalSp pc' stkPcs' = P.evalSp pc stkPcs := by
+  rcases hsm with ⟨ha, ha'⟩ | ⟨ha, ha', hfsb, hsp⟩
+  · unfold Prog.evalSp evalSpAt
+    have h1 : stackLayoutOk P.fns P.fnStackBytes = false := ha
+    have h2 : stackLayoutOk P'.fns P'.fnStackBytes = false := ha'
+    simp [h1, h2]
+  · have hok : stackLayoutOk P.fns P.fnStackBytes = true := ha
+    have hok' : stackLayoutOk P'.fns P'.fnStackBytes = true := ha'
+    have hpc_eq : ∀ {q q'}, PcPairRel P P' q q' →
+        pcStackBytes P'.fns P'.fnStackBytes q' = pcStackBytes P.fns P.fnStackBytes q := by
+      rintro q q' ⟨idx, h1, h2, hge1, hlt1, hge2, hlt2⟩
+      rw [pcStackBytes_eq_of_stackLayoutOk_rb64 hok h1 hge1 hlt1,
+        pcStackBytes_eq_of_stackLayoutOk_rb64 hok' h2 hge2 hlt2, hfsb]
+    have hsum_eq : ∀ {xs ys}, PcListRel P P' xs ys →
+        sumStackBytes P'.fns P'.fnStackBytes ys = sumStackBytes P.fns P.fnStackBytes xs := by
+      intro xs ys hfor
+      induction hfor with
+      | nil => rfl
+      | cons hr _ ih => simp only [sumStackBytes, hpc_eq hr, ih]
+    unfold Prog.evalSp evalSpAt
+    simp only [hok, hok', ↓reduceIte, hsp, hpc_eq hpc, hsum_eq hstk]
+
+theorem Prog.evalSp_eq_within_fn (P : Prog) {idx : Nat} (hidx : idx < P.fns.size)
+    {pc1 pc2 : Nat} (stkPcs : List Nat)
+    (hge1 : P.fns[idx].entry.toNat ≤ pc1)
+    (hlt1 : pc1 < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat)
+    (hge2 : P.fns[idx].entry.toNat ≤ pc2)
+    (hlt2 : pc2 < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat) :
+    P.evalSp pc1 stkPcs = P.evalSp pc2 stkPcs := by
+  unfold Prog.evalSp evalSpAt
+  cases hok : stackLayoutOk P.fns P.fnStackBytes with
+  | false => rfl
+  | true =>
+    simp only [↓reduceIte]
+    rw [pcStackBytes_eq_of_stackLayoutOk_rb64 hok hidx hge1 hlt1,
+      pcStackBytes_eq_of_stackLayoutOk_rb64 hok hidx hge2 hlt2]
 
 /-! ## 3. Multi-Step Runner (`runSteps`) & Whole-Program Simulation Combinator (`ProgSimSpec`) -/
 
@@ -702,6 +913,8 @@ inductive StepResult {P P' : Prog}
       (hrc : s₁.retCount = P.fns[idx].retCount.toNat)
       (hrc' : s₁'.retCount = P.fns[idx].retCount.toNat)
       (k₁ j₁ : Nat)
+      (hk₁ : k₁ < P.fns[idx].codeLen.toNat)
+      (hj₁ : j₁ < (P'.fns[idx]'(fns_size ▸ hidx)).codeLen.toNat)
       (hpc : s₁.pc = P.fns[idx].entry.toNat + k₁)
       (hpc' : s₁'.pc = (P'.fns[idx]'(fns_size ▸ hidx)).entry.toNat + j₁)
       (hinv : LocalInv idx hidx k₁ j₁ s₁.frame s₁'.frame)
@@ -711,6 +924,8 @@ inductive StepResult {P P' : Prog}
       (h1 : runSteps P srcSteps s = some s₁)
       (h2 : runSteps P' dstSteps s' = some s₁')
       (sf sf' : AVM.SavedFrame) (k₁ j₁ : Nat)
+      (hk₁ : k₁ < P.fns[idx].codeLen.toNat)
+      (hj₁ : j₁ < (P'.fns[idx]'(fns_size ▸ hidx)).codeLen.toNat)
       (hstk : s₁.stk = sf :: s.stk) (hstk' : s₁'.stk = sf' :: s'.stk)
       (hsf_pc : sf.pc = P.fns[idx].entry.toNat + k₁)
       (hsf'_pc : sf'.pc = (P'.fns[idx]'(fns_size ▸ hidx)).entry.toNat + j₁)
@@ -745,6 +960,9 @@ structure ProgSimSpec (P P' : Prog) : Type 1 where
     List UInt64 → List UInt64 → Prop
   fns_size : P'.fns.size = P.fns.size
   fnNames_eq : P'.fnNames = P.fnNames
+  stackMeta : SameStackMeta P P'
+  codeLen_pos : ∀ (idx : Nat) (h : idx < P.fns.size),
+    0 < P.fns[idx].codeLen.toNat ∧ 0 < (P'.fns[idx]'(fns_size ▸ h)).codeLen.toNat
   fn_sig : ∀ (idx : Nat) (h : idx < P.fns.size),
     (P'.fns[idx]'(fns_size ▸ h)).arity = P.fns[idx].arity ∧
     (P'.fns[idx]'(fns_size ▸ h)).retCount = P.fns[idx].retCount
@@ -759,11 +977,19 @@ structure ProgSimSpec (P P' : Prog) : Type 1 where
     LocalInv idx h k j (AVM.writeSlice f rb.toNat res) (AVM.writeSlice f' rb'.toNat res)
   step_sim : ∀ (idx : Nat) (hidx : idx < P.fns.size) (k j : Nat)
     (s s' : AVM.State) (fuel : Nat) (res : List UInt64) (m' : Mem 64),
+    k < P.fns[idx].codeLen.toNat →
+    j < (P'.fns[idx]'(fns_size ▸ hidx)).codeLen.toNat →
     s.pc = P.fns[idx].entry.toNat + k →
     s'.pc = (P'.fns[idx]'(fns_size ▸ hidx)).entry.toNat + j →
     s.retCount = P.fns[idx].retCount.toNat →
     s'.retCount = P.fns[idx].retCount.toNat →
     s.mem = s'.mem →
+    (∀ pc₁ pc₂,
+      P.fns[idx].entry.toNat ≤ pc₁ → pc₁ < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat →
+      (P'.fns[idx]'(fns_size ▸ hidx)).entry.toNat ≤ pc₂ →
+      pc₂ < (P'.fns[idx]'(fns_size ▸ hidx)).entry.toNat +
+        (P'.fns[idx]'(fns_size ▸ hidx)).codeLen.toNat →
+      P'.evalSp pc₂ (s'.stk.map (·.pc)) = P.evalSp pc₁ (s.stk.map (·.pc))) →
     LocalInv idx hidx k j s.frame s'.frame →
     run P fuel s = .done res m' →
     StepResult fns_size LocalInv SavedInv idx hidx s s' fuel res m'
@@ -773,6 +999,8 @@ inductive StackRel {P P' : Prog} (spec : ProgSimSpec P P') :
     Nat → List AVM.SavedFrame → List AVM.SavedFrame → Prop where
   | nil {curRet : Nat} : StackRel spec curRet [] []
   | cons {curRet idx : Nat} (hidx : idx < P.fns.size) {k j : Nat}
+      (hk : k < P.fns[idx].codeLen.toNat)
+      (hj : j < (P'.fns[idx]'(spec.fns_size ▸ hidx)).codeLen.toNat)
       {sf sf' : AVM.SavedFrame} {rest rest' : List AVM.SavedFrame}
       (hpc : sf.pc = P.fns[idx].entry.toNat + k)
       (hpc' : sf'.pc = (P'.fns[idx]'(spec.fns_size ▸ hidx)).entry.toNat + j)
@@ -782,9 +1010,20 @@ inductive StackRel {P P' : Prog} (spec : ProgSimSpec P P') :
       (hrest : StackRel spec P.fns[idx].retCount.toNat rest rest') :
       StackRel spec curRet (sf :: rest) (sf' :: rest')
 
+theorem StackRel.pcListRel {P P' : Prog} {spec : ProgSimSpec P P'} {curRet : Nat}
+    {stk stk' : List AVM.SavedFrame} (h : StackRel spec curRet stk stk') :
+    PcListRel P P' (stk.map (·.pc)) (stk'.map (·.pc)) := by
+  induction h with
+  | nil => exact PcListRel.nil
+  | cons hidx hk hj hpc hpc' _ _ _ _ ih =>
+    simp only [List.map_cons]
+    exact PcListRel.cons ⟨_, hidx, spec.fns_size ▸ hidx, by omega, by omega, by omega, by omega⟩ ih
+
 /-- Whole-state simulation invariant derived automatically from `ProgSimSpec`. -/
 @[expose] public def StateRel {P P' : Prog} (spec : ProgSimSpec P P') (s s' : AVM.State) : Prop :=
   ∃ (idx : Nat) (hidx : idx < P.fns.size) (k j : Nat),
+    k < P.fns[idx].codeLen.toNat ∧
+    j < (P'.fns[idx]'(spec.fns_size ▸ hidx)).codeLen.toNat ∧
     s.pc = P.fns[idx].entry.toNat + k ∧
     s'.pc = (P'.fns[idx]'(spec.fns_size ▸ hidx)).entry.toNat + j ∧
     s.retCount = P.fns[idx].retCount.toNat ∧
@@ -802,30 +1041,42 @@ theorem ProgSimSpec.sim_run {P P' : Prog} (spec : ProgSimSpec P P') :
   intro fuel
   refine Nat.strongRecOn fuel ?_
   intro fuel ih s s' res m' hrel hrun
-  rcases hrel with ⟨idx, hidx, k, j, hpc, hpc', hrc, hrc', hmem, hinv, hstk⟩
-  have hstep := spec.step_sim idx hidx k j s s' fuel res m' hpc hpc' hrc hrc' hmem hinv hrun
+  rcases hrel with ⟨idx, hidx, k, j, hk, hj, hpc, hpc', hrc, hrc', hmem, hinv, hstk⟩
+  have hsp : ∀ pc₁ pc₂,
+      P.fns[idx].entry.toNat ≤ pc₁ → pc₁ < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat →
+      (P'.fns[idx]'(spec.fns_size ▸ hidx)).entry.toNat ≤ pc₂ →
+      pc₂ < (P'.fns[idx]'(spec.fns_size ▸ hidx)).entry.toNat +
+        (P'.fns[idx]'(spec.fns_size ▸ hidx)).codeLen.toNat →
+      P'.evalSp pc₂ (s'.stk.map (·.pc)) = P.evalSp pc₁ (s.stk.map (·.pc)) :=
+    fun pc₁ pc₂ hge1 hlt1 hge2 hlt2 =>
+      spec.stackMeta.evalSp_eq ⟨idx, hidx, spec.fns_size ▸ hidx, hge1, hlt1, hge2, hlt2⟩
+        hstk.pcListRel
+  have hstep := spec.step_sim idx hidx k j s s' fuel res m' hk hj hpc hpc' hrc hrc' hmem hsp
+    hinv hrun
   cases hstep with
   | done dstSteps hdone =>
     exact ⟨dstSteps, hdone⟩
   | localStep srcSteps dstSteps hsrc hle s₁ s₁' h1 h2 hs1 hs1' hm1 hrc1 hrc1'
-      k₁ j₁ hpc1 hpc1' hinv1 =>
+      k₁ j₁ hk₁ hj₁ hpc1 hpc1' hinv1 =>
     have hrun1 : run P (fuel - srcSteps) s₁ = .done res m' := by
       rw [← run_eq_of_runSteps h1 hle]; exact hrun
     have hrel1 : StateRel spec s₁ s₁' :=
-      ⟨idx, hidx, k₁, j₁, hpc1, hpc1', hrc1, hrc1', hm1, hinv1, by rw [hs1, hs1']; exact hstk⟩
+      ⟨idx, hidx, k₁, j₁, hk₁, hj₁, hpc1, hpc1', hrc1, hrc1', hm1, hinv1,
+        by rw [hs1, hs1']; exact hstk⟩
     obtain ⟨steps', hdone'⟩ := ih (fuel - srcSteps) (by omega) s₁ s₁' res m' hrel1 hrun1
     exact ⟨dstSteps + steps', runSteps_run_done h2 hdone'⟩
-  | callStep srcSteps dstSteps hsrc hle calleeIdx hcal s₁ s₁' h1 h2 sf sf' k₁ j₁
+  | callStep srcSteps dstSteps hsrc hle calleeIdx hcal s₁ s₁' h1 h2 sf sf' k₁ j₁ hk₁ hj₁
       hs1 hs1' hsf_pc hsf'_pc hsf_rc hsf'_rc hsaved hm1 hcal_pc hcal'_pc
       hcal_rc hcal'_rc hcal_inv =>
     have hrun1 : run P (fuel - srcSteps) s₁ = .done res m' := by
       rw [← run_eq_of_runSteps h1 hle]; exact hrun
     have hstk1 : StackRel spec P.fns[calleeIdx].retCount.toNat s₁.stk s₁'.stk := by
       rw [hs1, hs1']
-      exact StackRel.cons hidx hsf_pc hsf'_pc hsf_rc hsf'_rc hsaved hstk
+      exact StackRel.cons hidx hk₁ hj₁ hsf_pc hsf'_pc hsf_rc hsf'_rc hsaved hstk
+    have hposCal := spec.codeLen_pos calleeIdx hcal
     have hrel1 : StateRel spec s₁ s₁' :=
-      ⟨calleeIdx, hcal, 0, 0, by simpa using hcal_pc, by simpa using hcal'_pc,
-        hcal_rc, hcal'_rc, hm1, hcal_inv, hstk1⟩
+      ⟨calleeIdx, hcal, 0, 0, hposCal.1, hposCal.2, by simpa using hcal_pc,
+        by simpa using hcal'_pc, hcal_rc, hcal'_rc, hm1, hcal_inv, hstk1⟩
     obtain ⟨steps', hdone'⟩ := ih (fuel - srcSteps) (by omega) s₁ s₁' res m' hrel1 hrun1
     exact ⟨dstSteps + steps', runSteps_run_done h2 hdone'⟩
   | retStep srcPref dstPref hle sA s'A resBase resB h1 h2 hsA hs'A hmA hrcA hrc'A
@@ -834,9 +1085,11 @@ theorem ProgSimSpec.sim_run {P P' : Prog} (spec : ProgSimSpec P P') :
       rw [← run_eq_of_runSteps h1 (Nat.le_of_lt hle)]; exact hrun
     have hsub : fuel - srcPref = (fuel - srcPref - 1) + 1 := by omega
     rw [hsub, run] at hrunA
-    have hstA : step P sA = execCore P.fns (.bret resBase) sA := by
+    have hstA : step P sA = execCore P.fns (.bret resBase) sA P.callTables
+        (P.evalSp sA.pc (sA.stk.map (·.pc))) := by
       dsimp only [step]; rw [hcode]; rfl
-    have hst'A : step P' s'A = execCore P'.fns (.bret resB) s'A := by
+    have hst'A : step P' s'A = execCore P'.fns (.bret resB) s'A P'.callTables
+        (P'.evalSp s'A.pc (s'A.stk.map (·.pc))) := by
       dsimp only [step]; rw [hcode']; rfl
     rw [hstA] at hrunA
     have hstkA : StackRel spec P.fns[idx].retCount.toNat sA.stk s'A.stk := by
@@ -853,7 +1106,7 @@ theorem ProgSimSpec.sim_run {P P' : Prog} (spec : ProgSimSpec P P') :
       rw [hst'A]
       dsimp only [execCore]
       rw [hstkEq2, ← hres, hmA]
-    | cons hcIdx hsf_pc hsf'_pc hsf_rc hsf'_rc hsaved hrest =>
+    | cons hcIdx hck hcj hsf_pc hsf'_pc hsf_rc hsf'_rc hsaved hrest =>
       rename_i cIdx ck cj sf sf' rest rest'
       dsimp only [execCore] at hrunA
       rw [hstkEq1] at hrunA
@@ -865,7 +1118,7 @@ theorem ProgSimSpec.sim_run {P P' : Prog} (spec : ProgSimSpec P P') :
             retCount := sf.retCount, mem := sA.mem, stk := rest }
           { pc := sf'.pc, frame := AVM.writeSlice sf'.frame sf'.retBase.toNat rv,
             retCount := sf'.retCount, mem := s'A.mem, stk := rest' } :=
-        ⟨cIdx, hcIdx, ck, cj, hsf_pc, hsf'_pc, hsf_rc, hsf'_rc, hmA,
+        ⟨cIdx, hcIdx, ck, cj, hck, hcj, hsf_pc, hsf'_pc, hsf_rc, hsf'_rc, hmA,
           spec.ret_restore cIdx hcIdx P.fns[idx].retCount.toNat ck cj sf.retBase sf'.retBase
             sf.frame sf'.frame rv hrv_len hsaved, hrest⟩
       obtain ⟨steps', hdone'⟩ := ih (fuel - srcPref - 1) (by omega) _ _ res m' hrel1 hrunA
@@ -936,7 +1189,8 @@ theorem ProgSimSpec.sim_init {P P' : Prog} (spec : ProgSimSpec P P')
           retCount := (P'.fns[idx]'(spec.fns_size ▸ hidx)).retCount.toNat,
           mem := m, stk := [] }
         res m'
-        ⟨idx, hidx, 0, 0, ?_, ?_, ?_, ?_, rfl, ?_, StackRel.nil⟩ hrun
+        ⟨idx, hidx, 0, 0, (spec.codeLen_pos idx hidx).1, (spec.codeLen_pos idx hidx).2,
+          ?_, ?_, ?_, ?_, rfl, ?_, StackRel.nil⟩ hrun
       · dsimp only; rw [hfn_eq, Nat.add_zero]
       · dsimp only; rw [Nat.add_zero]
       · dsimp only; rw [hfn_eq]

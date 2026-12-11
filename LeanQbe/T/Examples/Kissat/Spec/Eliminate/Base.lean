@@ -261,12 +261,13 @@ structure BveWeakenFrame (h h' : FullHdr) : Prop where
   d_cur : h'.d.cur = h.d.cur
   d_val : h'.d.val = h.d.val
   extend_len_le : h'.extend_len.toNat ≤ h'.extend_cap.toNat
+  first_reducible : h'.first_reducible = h.first_reducible
 
 namespace BveWeakenFrame
 
 theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) :
     BveWeakenFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel, rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : BveWeakenFrame h₁ h₂) (h₂₃ : BveWeakenFrame h₂ h₃) :
@@ -278,35 +279,38 @@ theorem trans {h₁ h₂ h₃ : FullHdr}
    h₂₃.inconsistent.trans h₁₂.inconsistent, h₂₃.oom.trans h₁₂.oom,
    h₂₃.tmp_len.trans h₁₂.tmp_len, h₂₃.min_clr_len.trans h₁₂.min_clr_len,
    h₂₃.delayed_len.trans h₁₂.delayed_len, h₂₃.d_cur.trans h₁₂.d_cur,
-   h₂₃.d_val.trans h₁₂.d_val, h₂₃.extend_len_le⟩
+   h₂₃.d_val.trans h₁₂.d_val, h₂₃.extend_len_le,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
 
 end BveWeakenFrame
 
 /-- Header frame for `kissat_bve_commit_resolvents`: preserves `DenseHdrFrame`, `fuel`,
-`dense_mode`, `cur_level = 0#64`, and non-decreasing `arena_len`. -/
+`dense_mode`, `cur_level = 0#64`, non-decreasing `arena_len`, and `first_reducible`. -/
 structure BveCommitFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
   arena_len_le : h.arena_len.toNat ≤ h'.arena_len.toNat
+  first_reducible : h'.first_reducible = h.first_reducible
 
 namespace BveCommitFrame
 
 theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : BveCommitFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, hl0, Nat.le_refl _⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, hl0, Nat.le_refl _, rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : BveCommitFrame h₁ h₂) (h₂₃ : BveCommitFrame h₂ h₃) :
     BveCommitFrame h₁ h₃ :=
   ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
-   h₂₃.cur_level_zero, Nat.le_trans h₁₂.arena_len_le h₂₃.arena_len_le⟩
+   h₂₃.cur_level_zero, Nat.le_trans h₁₂.arena_len_le h₂₃.arena_len_le,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
 
 end BveCommitFrame
 
 /-- Header frame for `kissat_bve_flush_units_while_connected`: preserves Option D `cfg`,
 `cur_vars`, `arena_len`, `min_clr_len`, `delayed_len`, `extend_len`, `tmp_len`, `d`, `fuel`,
-`dense_mode`, and `cur_level = 0#64`. -/
+`dense_mode`, `cur_level = 0#64`, and `first_reducible`. -/
 structure BveFlushFrame (h h' : FullHdr) : Prop where
   cfg : h.CfgEq h'
   cur_vars : h'.cur_vars = h.cur_vars
@@ -320,10 +324,11 @@ structure BveFlushFrame (h h' : FullHdr) : Prop where
   fuel : h'.fuel = h.fuel
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
+  first_reducible : h'.first_reducible = h.first_reducible
 
-/-- Header frame for `kissat_eliminate_variable` and `kissat_eliminate_variables`: preserves
-Option D `cfg`, `cur_vars`, `min_clr_len`, `delayed_len`, `d`, `dense_mode`, `cur_level = 0#64`,
-non-increasing `fuel`, and bounded `extend_len` / `tmp_len`. -/
+/-- Header frame for `kissat_eliminate_variable`: preserves Option D `cfg`, `cur_vars`,
+`min_clr_len`, `delayed_len`, `d`, `dense_mode`, `cur_level = 0#64`, non-increasing `fuel`,
+bounded `extend_len` / `tmp_len`, and `first_reducible`. -/
 structure ElimVarFrame (h h' : FullHdr) : Prop where
   cfg : h.CfgEq h'
   cur_vars : h'.cur_vars = h.cur_vars
@@ -336,13 +341,14 @@ structure ElimVarFrame (h h' : FullHdr) : Prop where
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
+  first_reducible : h'.first_reducible = h.first_reducible
 
 namespace ElimVarFrame
 
 theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
     (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
     ElimVarFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0, rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr}
     (h₁₂ : ElimVarFrame h₁ h₂) (h₂₃ : ElimVarFrame h₂ h₃) :
@@ -351,9 +357,48 @@ theorem trans {h₁ h₂ h₃ : FullHdr}
    h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
    h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
    h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
-   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
 
 end ElimVarFrame
+
+/-- Header frame for `kissat_eliminate_variables`: like `ElimVarFrame`, except
+`kissat_dense_collect` may update `first_reducible`. -/
+structure ElimVarsFrame (h h' : FullHdr) : Prop where
+  cfg : h.CfgEq h'
+  cur_vars : h'.cur_vars = h.cur_vars
+  min_clr_len : h'.min_clr_len = h.min_clr_len
+  delayed_len : h'.delayed_len = h.delayed_len
+  d_cur : h'.d.cur = h.d.cur
+  d_val : h'.d.val = h.d.val
+  extend_len_le : h'.extend_len.toNat ≤ h'.extend_cap.toNat
+  tmp_len_le : h'.tmp_len.toNat ≤ h'.max_vars.toNat
+  fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
+  dense_mode : h'.dense_mode = h.dense_mode
+  cur_level_zero : h'.cur_level = 0#64
+
+namespace ElimVarsFrame
+
+theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
+    (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
+    ElimVarsFrame h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0⟩
+
+theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : ElimVarsFrame h₁ h₂) (h₂₃ : ElimVarsFrame h₂ h₃) :
+    ElimVarsFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars,
+   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
+   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
+   h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
+
+end ElimVarsFrame
+
+theorem ElimVarFrame.toVarsFrame {h h' : FullHdr} (hfr : ElimVarFrame h h') :
+    ElimVarsFrame h h' :=
+  ⟨hfr.cfg, hfr.cur_vars, hfr.min_clr_len, hfr.delayed_len, hfr.d_cur, hfr.d_val,
+   hfr.extend_len_le, hfr.tmp_len_le, hfr.fuel_le, hfr.dense_mode, hfr.cur_level_zero⟩
 
 /-- Header frame for top-level `kissat_eliminate`: starts and ends in sparse mode
 (`h'.dense_mode = 0#64`, `h'.cur_level = 0#64`) with non-increasing `fuel` and bounded

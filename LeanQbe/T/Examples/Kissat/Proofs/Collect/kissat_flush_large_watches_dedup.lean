@@ -1188,8 +1188,7 @@ public theorem kissat_flush_large_watches_dedup_wp (Γ : Env)
                                                       hbin hne hlt_o hent_o hrem',
                                                       by framecalc⟩) ?_
                                             intro Jk_lm hJk_lm
-                                            have h64 : (32 : Nat) ≤ 64 := by decide
-                                            simp only [wp_let_zext_eq, h64, true_and,
+                                            simp only [wp_let_zext_eq,
                                               wp_let_cmp_eq, liftCmp, CmpOp.evalBits]
                                             refine wp_jnz_true ?_ ?_
                                             · simp only [Arg.val_var, cast_eq, BitVec.ult,

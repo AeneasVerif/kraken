@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.Field.Spec
 public import LeanQbe.T.Examples.GrindCheckers.Field.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Field.Program
 import Init.Data.Rat.Lemmas
-import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
+import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi

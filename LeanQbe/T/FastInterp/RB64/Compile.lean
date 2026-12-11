@@ -34,7 +34,11 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
   | .load t a k => sizeLoad t a + size (dctx.pushDepth 1) k
   | .store v a k => sizeStore v a + size dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .callTable _ (as := as) bs idx _ k =>
+    as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
+  | .roAddr _ _ => 1
+  | .stackalloc _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -65,8 +69,13 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
     max (dctx.depth + 1) (reqSlotsTFlat (dctx.pushDepth 1) k)
   | .store _ _ k =>
     max (dctx.depth + 2) (reqSlotsTFlat dctx k)
-  | .call _ (as := as) bs _ k =>
+  | .call _ (as := as) bs _ k _ =>
     max (dctx.depth + max as.length bs.length) (reqSlotsTFlat (dctx.pushDepth bs.length) k)
+  | .callTable _ (as := as) bs idx _ k =>
+    max (dctx.depth + max (as.length + argImmCost idx) bs.length)
+      (reqSlotsTFlat (dctx.pushDepth bs.length) k)
+  | .roAddr _ _ => dctx.depth
+  | .stackalloc _ _ _ _ _ => dctx.depth
   | .jnz (.imm true) t _ => reqSlotsTFlat dctx t
   | .jnz (.imm false) _ e => reqSlotsTFlat dctx e
   | .jnz (.var _) t e => max dctx.depth (max (reqSlotsTFlat dctx e) (reqSlotsTFlat dctx t))
@@ -114,12 +123,25 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emit (base + codeSt.length) ctx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns : RB64.Instr := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
     pre ++ [callIns] ++ emit (base + pre.length + 1) (ctx.pushDepth bs.length) k
+  | .callTable tbl (as := as) bs idx args k =>
+    let preArgs := emitArgsTo ctx.depth ctx.depth args
+    let (preIdx, idxSlot, _) := materializeArg ctx.depth (ctx.depth + as.length) idx
+    let callIns : RB64.Instr := match lookupCallTableIdx ctx.ctTable tbl as bs with
+      | some tblIdx =>
+        .bcallt (UInt32.ofNat tblIdx) idxSlot
+          (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+          (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+      | none => .trap
+    preArgs ++ preIdx ++ [callIns] ++
+      emit (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
+  | .roAddr _ _ => [.trap]
+  | .stackalloc _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>
@@ -153,13 +175,14 @@ end
 
 /-- Emit RB64 bytecode and `RB64.FnInfo` for one `TFlatFn` at PC offset `entry`.
 Checks `fnReqSlots fn < 65536` prior to any `UInt16.ofNat` conversion. -/
-def compileTFlatStep (fnTable : List FnEntry) (entry : Nat) (fn : TFlatFn) :
+def compileTFlatStep (fnTable : List FnEntry) (entry : Nat) (fn : TFlatFn)
+    (ctTable : List CallTableKey := []) :
     Except CompileError (Array RB64.Instr × RB64.FnInfo × String) :=
   let numSlots := fnReqSlots fn
   if !(numSlots < 65536) then
     .error (.slotOverflow fn.name)
   else
-    let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+    let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable, ctTable := ctTable }
     let fnCode := emit entry ctx fn.body
     if !(entry + fnCode.length < 2 ^ 32) then
       .error .codeOverflow
@@ -174,20 +197,37 @@ def compileTFlatStep (fnTable : List FnEntry) (entry : Nat) (fn : TFlatFn) :
       .ok (fnCode.toArray, info, fn.name)
 
 /-- Compile a list of validated `TFlatFn` definitions sequentially into `RB64.Prog`. -/
-def compileTFlatFnsLoop (fnTable : List FnEntry) :
+def compileTFlatFnsLoop (fnTable : List FnEntry) (ctTable : List CallTableKey := [])
+    (callTables : Array (Array UInt32) := #[]) :
     List TFlatFn → Array RB64.Instr → Array RB64.FnInfo → Array String →
     Except CompileError RB64.Prog
   | [], codeAcc, infoAcc, nameAcc =>
-    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
+    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32 && callTables.size < 2 ^ 32) then
       .error .codeOverflow
     else
-      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
+      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc, callTables := callTables }
   | fn :: rest, codeAcc, infoAcc, nameAcc =>
-    match compileTFlatStep fnTable codeAcc.size fn with
+    match compileTFlatStep fnTable codeAcc.size fn ctTable with
     | .error e => .error e
     | .ok (codeArr, info, nm) =>
-      compileTFlatFnsLoop fnTable rest
+      compileTFlatFnsLoop fnTable ctTable callTables rest
         (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
+
+/-- Compile pre-reified `TFlatFn` functions directly to `RB64.Prog` (`0` `reifyFunc` calls). -/
+def compileFlat (externs : List Extern) (fns : List TFlatFn) : Except CompileError RB64.Prog :=
+  if !externs.isEmpty then
+    .error (.hasExterns (externs.map (·.name)))
+  else if !checkTFlatNamesNodup externs fns then
+    .error .duplicateFnNames
+  else
+    let sigs := fns.map tflatFnSig
+    match checkTFlatFns sigs fns with
+    | .error e => .error e
+    | .ok () =>
+      let fnTable := fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+      let ctKeys := collectFnsCallTables fns
+      let callTables := resolveCallTables fnTable ctKeys
+      compileTFlatFnsLoop fnTable ctKeys callTables fns #[] #[] #[]
 
 /-- Compile a `LeanQbe.T.Module` directly to `RB64.Prog` (`1x reifyFunc` per function). -/
 def compileModule (M : Module) : Except CompileError RB64.Prog :=
@@ -201,7 +241,9 @@ def compileModule (M : Module) : Except CompileError RB64.Prog :=
     | .error e => .error e
     | .ok flatFns =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
-      compileTFlatFnsLoop fnTable flatFns #[] #[] #[]
+      let ctKeys := collectFnsCallTables flatFns
+      let callTables := resolveCallTables fnTable ctKeys
+      compileTFlatFnsLoop fnTable ctKeys callTables flatFns #[] #[] #[]
 
 /-! ## Certified Parallel Compilation (`compileModulePar`) -/
 
@@ -304,17 +346,17 @@ def checkPass1Seq :
     | .ok (ffs, ents, tot) => .ok (ff :: ffs, (ff, cur) :: ents, tot)
 
 /-- Fold parallel pass-2 per-function results into `RB64.Prog`. -/
-def foldPass2Seq :
+def foldPass2Seq (callTables : Array (Array UInt32) := #[]) :
     List (Except CompileError (Array RB64.Instr × RB64.FnInfo × String)) →
     Array RB64.Instr → Array RB64.FnInfo → Array String → Except CompileError RB64.Prog
   | [], codeAcc, infoAcc, nameAcc =>
-    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
+    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32 && callTables.size < 2 ^ 32) then
       .error .codeOverflow
     else
-      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
+      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc, callTables := callTables }
   | .error e :: _, _, _, _ => .error e
   | .ok (codeArr, info, nm) :: rest, codeAcc, infoAcc, nameAcc =>
-    foldPass2Seq rest (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
+    foldPass2Seq callTables rest (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
 
 /-- Parallel two-pass QBE → RB64 compiler matching `compileModule M` (`<= std3` provable). -/
 def compileModulePar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :
@@ -332,9 +374,11 @@ def compileModulePar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) 
     | .error e => .error e
     | .ok (flatFns, fnEntries, totCode) =>
       let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+      let ctKeys := collectFnsCallTables flatFns
+      let callTables := resolveCallTables fnTable ctKeys
       let pass2 := parMapListCert workers threshold
-        (fun (p : TFlatFn × Nat) => compileTFlatStep fnTable p.2 p.1) fnEntries
-      foldPass2Seq pass2.1 (Array.mkEmpty totCode)
+        (fun (p : TFlatFn × Nat) => compileTFlatStep fnTable p.2 p.1 ctKeys) fnEntries
+      foldPass2Seq callTables pass2.1 (Array.mkEmpty totCode)
         (Array.mkEmpty M.fns.length) (Array.mkEmpty M.fns.length)
 
 end LeanQbe.T.FastInterp.QbeToRB64

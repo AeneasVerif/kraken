@@ -1262,13 +1262,13 @@ public theorem forwardDenseFrame_of_assignUnitHdr {h : FullHdr}
     (hcl0 : cl' = 0#64) :
     ForwardDenseFrame h
       (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hcl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, hcl0⟩
 
 public theorem forwardDenseFrame_of_addBinHdr {h : FullHdr}
     (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
     (hl0 : h.cur_level = 0#64) :
     ForwardDenseFrame h
       (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, hl0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

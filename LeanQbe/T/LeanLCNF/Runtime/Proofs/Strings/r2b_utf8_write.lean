@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_write
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

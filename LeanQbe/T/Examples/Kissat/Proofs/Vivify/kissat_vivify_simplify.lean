@@ -95,6 +95,7 @@ private theorem viv_simplify_shrink_fin
     (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd0 : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
     (hext2 : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = h0.oom)
@@ -210,8 +211,8 @@ private theorem viv_simplify_shrink_fin
   have hm_f : (Eq (h2.At hp) ⋆ ArrSet h2 vivSimplifyArrs vs_f ⋆ R) m3 := by
     apply viv_simplify_merge_of_carved; rw [← hvs_rem]; exact hm3
   exact viv_simplify_shrink_post (r := 0#64) hb2 hscw.1 hscw.2.1 hscw.2.2.1 hcfg02
-    rfl hl2 hdm2 hcv2 hal2 hpr2 hfl2 htl2 hmcl2 hext2
-    rfl rfl rfl rfl rfl rfl rfl (fun _ => hoom2)
+    rfl hl2 hdm2 hcv2 hal2 hfr2 hpr2 hfl2 htl2 hmcl2 hext2
+    rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => hoom2)
     (fun h2c => False.elim (by cases h2c)) hbin2
     (by rw [hscw.2.2.2.1, har2, hal2]) hun2
     (fun a ha => by
@@ -228,6 +229,7 @@ private theorem viv_simplify_shrink_wp {Γ : Env}
     (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd0 : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
     (hext2 : h2.extend_len = h0.extend_len) (hoom2 : h2.oom = h0.oom)
@@ -397,7 +399,7 @@ private theorem viv_simplify_shrink_wp {Γ : Env}
         ftactic =>
           rename_i m3 ar_fin har_fin hlen_fin hm3
           rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm3
-          exact viv_simplify_shrink_fin hb2 hlen2 hcw2 hnd0 hcfg02 hl2 hdm2 hcv2 hal2
+          exact viv_simplify_shrink_fin hb2 hlen2 hcw2 hnd0 hcfg02 hl2 hdm2 hcv2 hal2 hfr2
             hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hbin2 har2 hun2 hgu2 href2 hgarb2 hcref2_lt
             hhdr0 hold_bv hold_bd har2_bd hnsz3 hnsz_lt har_in_eq harL_len hin hout
             hkept_len hlits_lt h_ent h_nodup hnh0 hnhdr har_s har_s_len har_fin hQ hm3
@@ -669,6 +671,7 @@ private theorem viv_simplify_nsz1_prep_wp {Γ : Env}
     (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd0 : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
     (hext2 : h2.extend_len = h0.extend_len)
@@ -778,7 +781,7 @@ private theorem viv_simplify_nsz1_prep_wp {Γ : Env}
     rwa [hkept1, List.map_singleton] at h_ent
   exact viv_simplify_nsz1_wp hUnit (h0 := h0) (h3 := h3) (vs0 := vs0) (vs3 := vs3)
     (hdr0 := hdr0) hcw_g.1 hcw_g.2.1 hcw_g.2.2.1 hcw_g.2.2.2
-    hcfg02 hl2 hdm2 hcv2 hal2 hpr2 hfl2 htl2 hmcl2 hext2 hbin2
+    hcfg02 hl2 hdm2 hcv2 hal2 hfr2 hpr2 hfl2 htl2 hmcl2 hext2 hbin2
     (by change arenaClauseRefs ar_g h2.arena_len.toNat =
           arenaClauseRefs vs0.arena h0.arena_len.toNat
         rw [hmg_ar.1, har2, hal2])
@@ -799,6 +802,7 @@ private theorem viv_simplify_nsz2_prep_wp {Γ : Env}
     (hcw2 : CoreWitnessInv F0 F_cur h2 vs2) (hnd0 : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hcfg02 : h0.CfgEq h2) (hl2 : h2.cur_level = 0#64) (hdm2 : h2.dense_mode = 0#64)
     (hcv2 : h2.cur_vars = h0.cur_vars) (hal2 : h2.arena_len = h0.arena_len)
+    (hfr2 : h2.first_reducible = h0.first_reducible)
     (hpr2 : h2.probing = h0.probing) (hfl2 : h2.fuel = h0.fuel)
     (htl2 : h2.tmp_len = h0.tmp_len) (hmcl2 : h2.min_clr_len = h0.min_clr_len)
     (hext2 : h2.extend_len = h0.extend_len)
@@ -905,7 +909,7 @@ private theorem viv_simplify_nsz2_prep_wp {Γ : Env}
   exact viv_simplify_nsz2_wp hBin (h0 := h0) (h2 := h2) (vs0 := vs0) (vs2 := vs2)
     (l0 := arL[cref.toNat + 3]'harL3) (l1 := arL[cref.toNat + 4]'harL4)
     (hdr0 := hdr0) (old_sz_bv := old_sz_bv)
-    hb2 hlen2 hcw2 (by rw [har2, hal2]; exact hnd0) hcfg02 hl2 hdm2 hcv2 hal2 hpr2 hfl2
+    hb2 hlen2 hcw2 (by rw [har2, hal2]; exact hnd0) hcfg02 hl2 hdm2 hcv2 hal2 hfr2 hpr2 hfl2
     htl2 hmcl2 hext2 hbin2
     (by rw [har2, hal2]) hun2 hgu2 href2 hcref_lt
     (by have hcap : arL.length = h2.arena_cap.toNat :=
@@ -1251,7 +1255,7 @@ private theorem viv_simplify_nsz0_branch
     rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
     rw [← hvs_rem]; exact hm'
   exact viv_simplify_nsz0_post (h0 := h0) (vs0 := vs0)
-    hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl rfl rfl rfl
+    hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl rfl rfl rfl rfl
     id rfl (fun _ _ => rfl) rfl harL_len hout0 (hkp.2.2.2.2 hnil) hQ hm_fin
 
 private theorem viv_loop1_kept_step
@@ -1499,7 +1503,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                             rename_i m_es1 pk1 hpk1 _ _ m_es2 hm_es2
                             exact viv_simplify_early_sat_wp (h0 := h0) (h2 := h0) (vs0 := vs0)
                               (vs2 := { vs0 with flags := fl1 }) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
-                              rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                              rfl rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
                               href0 hcref_lt rfl hpk1 hQ hm_es2
                   · ftactic =>
                       obtain ⟨hv_ne1, hi1_eq, hstep0, hstepNe0⟩ :=
@@ -1531,7 +1535,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                           · ftactic => exact ⟨rfl, hstepNe0 (by assumption)⟩
             · ftactic =>
                 exact hQ 0#64 h0 vs0 m rfl hb0 hlen0 hcw0 hnd0 hl0 hdm0
-                  rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
+                  rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
                   (fun h2c => False.elim (by cases h2c)) id rfl
                   (fun _ _ => rfl) rfl (Or.inl rfl)
                   (fun h20 => False.elim (by cases h20)) (fun _ => ⟨href0, hgarb0⟩)
@@ -1623,7 +1627,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                                   (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
                                   (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
                                   (old_sz := old_sz) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
-                                  rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                                  rfl rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
                                   href0 hcref_lt rfl
                                   (by have := hcb.1; omega)
                                   (by have := hcb.1; have := hb0.arena_len_le
@@ -1669,7 +1673,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                                   (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
                                   (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
                                   (old_sz := old_sz) hb0 hlen2 hcw2 hnd0 rfl hl0 hdm0
-                                  rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
+                                  rfl rfl rfl rfl rfl rfl rfl rfl id rfl hun2 rfl
                                   href0 hcref_lt rfl harL_len harL3 harL4 rfl rfl
                                   (by rw [← hi2_eq]; exact hin 0 (by rw [hnsz2]; decide))
                                   (by rw [← hi2_eq]; exact hin 1 (by rw [hnsz2]; decide))
@@ -1691,7 +1695,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                             (vs0 := vs0) (vs2 := vs0) (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
                             (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
                             (arL := arL) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl
-                            rfl rfl rfl rfl id rfl (fun _ _ => rfl) rfl
+                            rfl rfl rfl rfl rfl id rfl (fun _ _ => rfl) rfl
                             href0 hgarb0 hcref_lt hcref2_lt hhdr0_eq rfl hold_bd hal_len0
                             hbd2 hnsz3 hnsz_lt
                             (by rw [pk2_h, List.length_set, pk1_h, List.length_set, harL_len])

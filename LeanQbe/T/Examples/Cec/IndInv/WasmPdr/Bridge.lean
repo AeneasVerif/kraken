@@ -1218,7 +1218,7 @@ public theorem aiger_pdr_prove_safe_runFastInterpPackedRc_sound {P : Prog}
     (hc : FastInterp.compile aigPdrLinkedMod = .ok P)
     (pp : PackedProg) (aig : ByteArray) (workCap : Nat)
     (hFit : aig.size + ByteArray.empty.size + workCap < USize.size)
-    (h20 : runFastInterpPackedRc (aigPdr_verified6 hc).fuse pp aig ByteArray.empty
+    (h20 : runFastInterpPackedRc (aigPdr_verified6 hc) pp aig ByteArray.empty
       workCap trivial hFit = 20) :
     ∃ (g : Aiger19) (ci : IndInv),
       parseAiger19 aig.data.toList = some g ∧
@@ -1226,7 +1226,7 @@ public theorem aiger_pdr_prove_safe_runFastInterpPackedRc_sound {P : Prog}
       IndInvInit g ci ∧ IndInvConsec g ci ∧ IndInvSafety g ci ∧
       ∀ k : Nat, ¬ g.BadReachableAt ci.prop k := by
   obtain ⟨_, _, _, _, _, hAcc, _⟩ :=
-    runFastInterpPackedRc_post (aigPdr_verified6 hc).fuse pp aig ByteArray.empty workCap
+    runFastInterpPackedRc_post (aigPdr_verified6 hc) pp aig ByteArray.empty workCap
       trivial hFit
   exact hAcc (congrArg UInt64.toBitVec h20)
 
@@ -1316,7 +1316,7 @@ public theorem paradigmC_wasmPdr_certify_sound {P : Prog}
     (pp : PackedProg) (pdrOracle : ByteArray → ByteArray)
     (aig : ByteArray) (workCap : Nat)
     (hFit : aig.size + (pdrOracle aig).size + workCap < USize.size)
-    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc).fuse pp aig (pdrOracle aig)
+    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc) pp aig (pdrOracle aig)
       workCap trivial hFit = 20) :
     ∃ (g : Aiger19) (ci : IndInv),
       parseAiger19 aig.data.toList = some g ∧

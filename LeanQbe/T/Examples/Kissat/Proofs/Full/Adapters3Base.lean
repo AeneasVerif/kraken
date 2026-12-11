@@ -398,6 +398,7 @@ public structure BtHdr (h h' : FullHdr) (vs vs' : ArrVals) (tl : BitVec 64) : Pr
   inc : h'.inconsistent = h.inconsistent
   prb : h'.probing = h.probing
   unf : h'.unflushed = h.unflushed
+  fr : h'.first_reducible = h.first_reducible
   flags : vs'.flags = vs.flags
   ftr : vs'.frame_trail = vs.frame_trail
   te_le : h'.trail_end.toNat ≤ h.trail_end.toNat
@@ -455,7 +456,7 @@ public theorem backtrack_raw_le {as : List ArrayFieldTag}
   · rintro ⟨⟩ hle
     dsimp only [Proofs.Backtrack.backtrackC] at hle
     exact hpost h vs m ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      Nat.le_refl _, hpr, by omega⟩ hl (fun _ _ => rfl)
+      rfl, Nat.le_refl _, hpr, by omega⟩ hl (fun _ _ => rfl)
       ⟨fun _ => ⟨rfl, rfl⟩, fun hlt => by omega⟩ hm
   · rintro ⟨⟩ h' vs' m'
       ⟨hcfg, hnot, ⟨ta', ba', hl', unass', qsi', qss', te', prop', hh', hbp⟩,
@@ -491,7 +492,8 @@ public theorem backtrack_raw_le {as : List ArrayFieldTag}
       ArrVals.patch_get_of_not_mem ha
     exact hpost hbt vsOut m'
       ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, hfl_eq, hft_eq, hte_le', hpr_le', by change target_lvl.toNat = min _ _; omega⟩
+        rfl, rfl, rfl, hfl_eq, hft_eq, hte_le', hpr_le',
+        by change target_lvl.toNat = min _ _; omega⟩
       hl_out hun_out ⟨fun hge => absurd hge hnot, fun _ => ⟨hbp, rfl⟩⟩ hm'
 
 public theorem backtrack_cw_le {as : List ArrayFieldTag}

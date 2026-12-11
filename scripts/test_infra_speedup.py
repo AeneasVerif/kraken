@@ -284,7 +284,7 @@ class TestSelectTests(unittest.TestCase):
             ["python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"],
         )
         self.assertEqual(
-            st.select_suites(["LeanQbe/T/Examples/Kissat/Solver.lean"]),
+            st.select_suites(["LeanQbe/T/Examples/Kissat/Plain.lean"]),
             ["./test/kissat/run.sh"],
         )
         self.assertEqual(
@@ -1785,11 +1785,11 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
     def test_real_repo_lake_exact_rdeps_cli_c0step_proof_vs_olean(self) -> None:
         proof_mods = rs.compute_rdeps(
             REPO_ROOT,
-            ["LeanQbe/T/Logic/C0Step.lean"],
+            ["LeanQbe/T/Logic/C0Switch.lean"],
             trace_mode="lake",
             edit_kind="proof",
         )
-        self.assertEqual(proof_mods, ["LeanQbe.T.Logic.C0Step"])
+        self.assertEqual(proof_mods, ["LeanQbe.T.Logic.C0Switch"])
 
         res = subprocess.run(
             [
@@ -1805,14 +1805,14 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
                 "--edit-kind",
                 "proof",
             ],
-            input="LeanQbe/T/Logic/C0Step.lean\n",
+            input="LeanQbe/T/Logic/C0Switch.lean\n",
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(res.stdout.strip().splitlines(), ["LeanQbe.T.Logic.C0Step"])
+        self.assertEqual(res.stdout.strip().splitlines(), ["LeanQbe.T.Logic.C0Switch"])
 
     def test_hygiene_per_file_allowlists(self) -> None:
         long_src = "module\ndef x : Nat :=" + " 1 +" * 30 + " 1\n"

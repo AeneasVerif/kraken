@@ -3,7 +3,7 @@
 
 Oracle A: External SMT solvers (z3, cvc5, bitwuzla) when installed (skipped in --offline).
 Oracle B: Independent pure-Python SAT model evaluator (`model_checker.py`).
-Oracle C: Verified UNSAT `CPCP` checker (`sundance_check_bytes` / `--checker-cmd`).
+Oracle C: Verified UNSAT `CPCP` checker (`cpc_check_sundance_core_bytes` / `--checker-cmd`).
 
 Enforces 0 SAT-vs-UNSAT disagreements, 100% SAT model validity, and 100%
 UNSAT certificate acceptance.

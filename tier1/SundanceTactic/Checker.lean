@@ -34,7 +34,7 @@ elab "checkCoreExt_flat_nat%" : term =>
 -- `addDecl` passes `maxRecDepth` to the kernel, and reducing `encodeModuleToNat` recurses deeper
 -- than the default; approved override, see the module docstring.
 set_option maxRecDepth 200000 in
-/-- The literal is the encoding of the unified 292-fn checker module (checked by the kernel). -/
+/-- The literal is the encoding of the unified 401-fn checker module (checked by the kernel). -/
 public theorem checkCoreExtFlatNat_eq :
     checkCoreExt_flat_nat% = encodeModuleToNat checkCoreExtUnit.mod := by
   t_kernel_rfl

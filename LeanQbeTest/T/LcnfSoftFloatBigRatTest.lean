@@ -13,7 +13,7 @@ import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Legal
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
@@ -27,7 +27,7 @@ meta import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
@@ -103,14 +103,14 @@ private def modSyms (m : Module) : List String :=
 #guard symsNodup (modSyms covFullMod)
 #guard (PrintCpp.ppTModule covFullMod).isOk
 
-#guard rtC0FullWithBigRatMod.fns.length == 143
+#guard rtC0FullWithBigRatMod.fns.length == 137
 #guard rtC0FullWithBigRatMod.externs.isEmpty
 #guard rtC0FullWithBigRatMod.exits == ["lcnf_panic"]
 #guard rtC0FullWithBigRatMod.checkAcyclic == true
 #guard rtC0FullWithBigRatMod.fiSupported == true
 #guard checkC0Externs bigRatC0Externs (some rtC0FullWithBigRatMod) == true
 #guard match FastInterp.compile rtC0FullWithBigRatMod with
-  | .ok P => P.wf && P.fns.size == 143
+  | .ok P => P.wf && P.fns.size == 137
   | .error _ => false
 #guard (PrintC.ppTModule rtC0FullWithBigRatMod).isOk
 

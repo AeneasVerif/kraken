@@ -4,23 +4,24 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Sundance.Tactic.Refute
 import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 
 /-!
-# Tests for `Sundance/Tactic/Extends.lean`, `ExtendsDecode.lean` and `Refute.lean`
+# Tests for `Sundance/Tactic/Extends.lean`, `ExtendsDecode.lean` and `RefuteCheckCoreExt.lean`
 
 1. `probExtends` holds, by `decide +kernel`, for a real pair: `p` = the Sundance SMT-LIB2
    frontend's PROB for `(or p q), ¬p, ¬q`, and `q` = the PROB the Sundance driver returns for it
    (Tseitin nodes and pool words appended).
 2. `probExtends` rejects tampered extensions (changed assertions, symbols, a dropped node, and a
    datatype declaration).
-3. `checkProb` holds, by `decide +kernel`, for the reified goal `(p ∨ q), ¬p, ¬q` and the PROB the
-   driver returns for `encode` of it: the kernel check of `by sundance`; and fails for a goal
+3. `checkProbExt` holds, by `decide +kernel`, for the reified goal `(p ∨ q), ¬p, ¬q` and the PROB
+   the driver returns for `encode` of it: the kernel check of `by sundance`; and fails for a goal
    with fewer hypotheses.
 4. The kernel-fast path: `decodeProbNat?` agrees with `decodeProbBytes?` on the driver's PROB,
-   `checkProbNat` accepts and rejects as `checkProb` does, and `nodesOkB` falls back to the
+   `checkProbExtNat` accepts and rejects as `checkProbExt` does, and `nodesOkB` falls back to the
    per-node check (and still rejects) when the linear fast path fails.
+4c. `checkProbPrefixExtNat` accepts the encoding of a quantified goal with `mulLit`, `sub`,
+   `neg`, `add` and `<` in bodies, and rejects it with an appended assertion.
 5. Standard-axiom audit (`#print axioms`).
 -/
 
@@ -151,13 +152,13 @@ def propOrDriverBytes : List UInt8 := [
   0x04, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00,
   0x00, 0x00]
 
-theorem propOr_checkProb : checkProb propOrGoal propOrDriverBytes = true := by decide +kernel
+theorem propOr_checkProbExt : checkProbExt propOrGoal propOrDriverBytes = true := by decide +kernel
 
 /-- The driver's PROB does not certify a goal with fewer hypotheses (its assertions differ). -/
-theorem propOr_checkProb_fewer_roots :
-    checkProb { propOrGoal with roots := [4, 5] } propOrDriverBytes = false := by decide +kernel
+theorem propOr_checkProbExt_fewer_roots :
+    checkProbExt { propOrGoal with roots := [4, 5] } propOrDriverBytes = false := by decide +kernel
 
-/-! ## 4. Kernel-fast path: `decodeProbNat?`, `checkProbNat`, `nodesOkB` -/
+/-! ## 4. Kernel-fast path: `decodeProbNat?`, `checkProbExtNat`, `nodesOkB` -/
 
 /-- The driver's PROB as a `SizedBytes` value (the form `runExec` passes to the checker). -/
 def propOrSized : SizedBytes := SizedBytes.ofByteArray ⟨propOrDriverBytes.toArray⟩
@@ -168,11 +169,12 @@ theorem propOr_decodeProbNat :
     decodeProbNat? propOrSized.len propOrSized.n = decodeProbBytes? propOrDriverBytes := by
   decide +kernel
 
-theorem propOr_checkProbNat : checkProbNat propOrGoal propOrSized.len propOrSized.n = true := by
+theorem propOr_checkProbExtNat :
+    checkProbExtNat propOrGoal propOrSized.len propOrSized.n = true := by
   decide +kernel
 
-theorem propOr_checkProbNat_fewer_roots :
-    checkProbNat { propOrGoal with roots := [4, 5] } propOrSized.len propOrSized.n = false := by
+theorem propOr_checkProbExtNat_fewer_roots :
+    checkProbExtNat { propOrGoal with roots := [4, 5] } propOrSized.len propOrSized.n = false := by
   decide +kernel
 
 /-- Pool word `5` is not a node id, so the fast path fails; the per-node check accepts, since the
@@ -273,6 +275,41 @@ theorem poolLit_checkProbPrefixNat_rejects_bad_lit :
      | none => true) = false := by
   decide +kernel
 
+/-! ## 4c. Quantified goals with arithmetic bodies pass the prefix check on their own encoding -/
+
+/-- P8-style: `∀ x, f x = 3 * x - (-x) + 1` (both polarities), `∀ x, x < f x`, `f 2 ≠ 9`. -/
+def qArithGoal : Goal :=
+  { funs := [⟨[.int], .int⟩]
+    nodes := [.tt, .ff, .intLit 1,
+      .qall true true [.int] (.eq .int (.app 0 (.cons (.bvar 0) .nil))
+        (.add (.sub (.mulLit 3 (.bvar 0)) (.neg (.bvar 0))) (.gnd 2))),
+      .intLit 2, .app 0 [4], .intLit 9, .eq .int 5 6, .not 7,
+      .qall true false [.int] (.lt (.bvar 0) (.app 0 (.cons (.bvar 0) .nil)))]
+    srts := .branch 2 (.leaf .bool) (.branch 3 (.leaf .int) (.branch 4 (.leaf .bool)
+      (.branch 7 (.leaf .int) (.leaf .bool))))
+    roots := [3, 8, 9] }
+
+theorem qArith_checkProbPrefixExtNat :
+    (match encode qArithGoal with
+     | some p =>
+       let sb := SizedBytes.ofByteArray p.toProb.toByteArray
+       checkProbPrefixExtNat qArithGoal sb.len sb.n
+     | none => false) = true := by
+  decide +kernel
+
+/-- The encoding of `qArithGoal` with one assertion appended, as sized bytes. -/
+def qArithAppended : SizedBytes :=
+  match encode qArithGoal with
+  | some p =>
+    let q := mkSundanceProb p.sorts p.syms p.nodes p.pool p.lits (p.asserts.push 0) #[] #[]
+    SizedBytes.ofByteArray q.toProb.toByteArray
+  | none => SizedBytes.ofByteArray .empty
+
+/-- An appended assertion is what the prefix check rejects. -/
+theorem qArith_checkProbPrefixExtNat_rejects_appended_assert :
+    checkProbPrefixExtNat qArithGoal qArithAppended.len qArithAppended.n = false := by
+  decide +kernel
+
 /-! ## 5. Axiom audit -/
 
 /-- info: 'LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsat' depends on axioms:
@@ -280,20 +317,20 @@ theorem poolLit_checkProbPrefixNat_rejects_bad_lit :
 #guard_msgs (whitespace := lax) in
 #print axioms probExtends_unsat
 
-/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.sundance_refute' depends on axioms:
+/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms sundance_refute
+#print axioms checkCoreExt_refute
 
 /-- info: 'LeanQbe.T.Examples.Sundance.Tactic.decodeProbNat?_eq' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms decodeProbNat?_eq
 
-/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.sundance_refute_sized' depends on axioms:
+/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute_sized' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms sundance_refute_sized
+#print axioms checkCoreExt_refute_sized
 
 /-- info: 'LeanQbe.T.Examples.Sundance.Tactic.checkProbPrefixNat_of_decodeProbBytes?' depends on
 axioms: [propext, Classical.choice, Quot.sound] -/

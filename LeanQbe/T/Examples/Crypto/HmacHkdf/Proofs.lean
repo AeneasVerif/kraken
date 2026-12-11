@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Program
+public import LeanQbe.T.Examples.Crypto.Sha256.Proofs
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
@@ -23,17 +24,8 @@ open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.C0Grind
 /-! ## 1. `bswapBits` (32/64-bit), Byte/Array/Region Marshaling, & SWAR Pad-XOR -/
-private theorem bswapBits_go_toNat {w : Nat} (x : BitVec w) (n : Nat) :
-    (bswapBits.go x (n + 1)).toNat =
-      (bswapBits.go x n).toNat * 256 + (x.toNat / 2 ^ (8 * n)) % 256 := by
-  dsimp only [bswapBits.go]; rw [BitVec.toNat_cast, BitVec.toNat_append, BitVec.extractLsb'_toNat]
-  have hb : (x.toNat >>> (8 * n)) % 2 ^ 8 < 2 ^ 8 := Nat.mod_lt _ (by decide)
-  rw [← Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-public theorem bswapBits32_eq_bswap32 (w : Word) : bswapBits w = bswap32 w := by
-  apply BitVec.eq_of_toNat_eq; dsimp only [bswapBits, bswap32, beBytesToWord]
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, bswapBits_go_toNat w 3, bswapBits_go_toNat w 2,
-    bswapBits_go_toNat w 1, bswapBits_go_toNat w 0]
-  have h0 : (bswapBits.go w 0).toNat = 0 := rfl; rw [h0]; c0_grind
+public theorem bswapBits32_eq_bswap32 (w : Word) : bswapBits w = bswap32 w :=
+  Sha256.bswapBits_eq_bswap32 w
 private theorem int_toBytes_nat_eq (k : Nat) {w : Nat} (hk : w = 8 * k) (x : BitVec w) :
     Int.toBytes k x.toInt = Int.toBytes k (x.toNat : Int) := by
   have heq : x.toInt % (2 : Int) ^ (8 * k) = (x.toNat : Int) % (2 : Int) ^ (8 * k) := by
@@ -46,14 +38,6 @@ private theorem int_toBytes_nat_eq (k : Nat) {w : Nat} (hk : w = 8 * k) (x : Bit
   change Int.toBytes k (x.toInt % (2 : Int) ^ (8 * k)) =
     Int.toBytes k ((x.toNat : Int) % (2 : Int) ^ (8 * k))
   rw [heq]
-private theorem int_toBytes4_eq_wordToLEBytes (w : Word) :
-    Int.toBytes 4 w.toInt = wordToLEBytes w := by
-  rw [int_toBytes_nat_eq 4 rfl w]; dsimp only [Int.toBytes, Int.take, wordToLEBytes, Nat.toUInt8]
-  have h1 : (w.toNat : Int) / 256 = ((w.toNat / 256 : Nat) : Int) := by omega
-  have h2 : ((w.toNat / 256 : Nat) : Int) / 256 = ((w.toNat / 65536 : Nat) : Int) := by omega
-  have h3 : ((w.toNat / 65536 : Nat) : Int) / 256 = ((w.toNat / 16777216 : Nat) : Int) := by omega
-  rw [h1, h2, h3]; simp only [show (2 : Int) ^ 8 = 256 from rfl,
-    show ∀ n : Nat, ((n : Int) % 256).toNat = n % 256 from fun _ => by omega]
 public theorem int_toBytes8_nat (n : Nat) : Int.toBytes 8 (n : Int) =
       [UInt8.ofNat (n % 256), UInt8.ofNat ((n / 2 ^ 8) % 256), UInt8.ofNat ((n / 2 ^ 16) % 256),
        UInt8.ofNat ((n / 2 ^ 24) % 256), UInt8.ofNat ((n / 2 ^ 32) % 256),
@@ -98,56 +82,26 @@ public theorem int_toBytes8_bswapBits (v : BitVec 64) :
     by simpa using hbyte 2 (by decide), by simpa using hbyte 3 (by decide),
     by simpa using hbyte 4 (by decide), by simpa using hbyte 5 (by decide),
     by simpa using hbyte 6 (by decide), by simpa using hbyte 7 (by decide)⟩
-private theorem bytesOf_i32_eq_flatMap_wordToLEBytes (ws : List Word) :
-    bytesOf (t := i32) ws = ws.flatMap wordToLEBytes := by
-  induction ws with
-  | nil => rfl
-  | cons w rest ih =>
-    change Int.toBytes 4 w.toInt ++ bytesOf (t := i32) rest =
-      wordToLEBytes w ++ rest.flatMap wordToLEBytes
-    rw [int_toBytes4_eq_wordToLEBytes, ih]
 public theorem wordToLEBytes_leBytesToWord (b0 b1 b2 b3 : UInt8) :
-    wordToLEBytes (leBytesToWord b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  dsimp only [wordToLEBytes, leBytesToWord]; simp only [List.cons.injEq, and_true]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> (apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq; c0_grind)
-public theorem flatMap_wordToLEBytes_leBytesToWords :
-    ∀ {k : Nat} {bs : List UInt8}, bs.length = 4 * k →
-      (leBytesToWords bs).flatMap wordToLEBytes = bs
-  | 0, bs, h => by cases bs with | nil => rfl | cons _ _ => simp at h
-  | k + 1, bs, h => by
-    rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;> simp at h
-    · omega
-    · omega
-    · omega
-    · simp only [leBytesToWords, List.flatMap_cons, wordToLEBytes_leBytesToWord]
-      rw [flatMap_wordToLEBytes_leBytesToWords (k := k) (by omega)]; rfl
+    wordToLEBytes (leBytesToWord b0 b1 b2 b3) = [b0, b1, b2, b3] :=
+  Sha256.wordToLEBytes_leBytesToWord b0 b1 b2 b3
+public theorem flatMap_wordToLEBytes_leBytesToWords {k : Nat} {bs : List UInt8}
+    (h : bs.length = 4 * k) : (leBytesToWords bs).flatMap wordToLEBytes = bs :=
+  Sha256.flatMap_wordToLEBytes_leBytesToWords h
 public theorem leBytesToWords_wordToLEBytes (w : Word) :
-    leBytesToWords (wordToLEBytes w) = [w] := by
-  dsimp only [wordToLEBytes, leBytesToWords, leBytesToWord]
-  apply congrArg (· :: []); apply BitVec.eq_of_toNat_eq; c0_grind
+    leBytesToWords (wordToLEBytes w) = [w] :=
+  Sha256.leBytesToWords_wordToLEBytes w
 public theorem leBytesToWords_flatMap_wordToLEBytes (ws : List Word) :
-    leBytesToWords (ws.flatMap wordToLEBytes) = ws := by
-  induction ws with
-  | nil => rfl
-  | cons w rest ih =>
-    rw [List.flatMap_cons]
-    dsimp only [wordToLEBytes, List.cons_append, List.nil_append, leBytesToWords]; rw [ih]
-    have h1 := leBytesToWords_wordToLEBytes w
-    dsimp only [wordToLEBytes, leBytesToWords] at h1; injection h1 with hw _; rw [hw]
+    leBytesToWords (ws.flatMap wordToLEBytes) = ws :=
+  Sha256.leBytesToWords_flatMap_wordToLEBytes ws
 public theorem array32_eq_flatMap_At (p : BitVec 64) (ws : List Word)
     (h : 4 * ws.length ≤ 2 ^ 64) :
-    array (t := i32) p ws = Eq ((ws.flatMap wordToLEBytes).At p) := by
-  funext m; apply propext; have hb : i32.bytes * ws.length ≤ 2 ^ 64 := h
-  exact ⟨fun hm => ((array_eq_bytesOf (t := i32) p ws hb hm).trans
-      (congrArg (·.At p) (bytesOf_i32_eq_flatMap_wordToLEBytes ws))).symm,
-    fun hm => by
-      rw [← hm, ← bytesOf_i32_eq_flatMap_wordToLEBytes ws]; exact array_bytes (t := i32) p ws hb⟩
+    array (t := i32) p ws = Eq ((ws.flatMap wordToLEBytes).At p) :=
+  Sha256.array32_eq_flatMap_At p ws h
 public theorem eq_At_eq_array32_leBytesToWords (p : BitVec 64) {k : Nat} {bs : List UInt8}
     (hk : 4 * k ≤ 2 ^ 64) (hlen : bs.length = 4 * k) :
-    Eq (bs.At p) = array (t := i32) p (leBytesToWords bs) := by
-  have hwlen : (leBytesToWords bs).length = k := leBytesToWords_length hlen
-  rw [array32_eq_flatMap_At p (leBytesToWords bs) (hwlen ▸ hk),
-    flatMap_wordToLEBytes_leBytesToWords hlen]
+    Eq (bs.At p) = array (t := i32) p (leBytesToWords bs) :=
+  Sha256.eq_At_eq_array32_leBytesToWords p hk hlen
 public theorem array64_eq_bytesOf_At (p : BitVec 64) (ws : List (BitVec 64))
     (h : 8 * ws.length ≤ 2 ^ 64) :
     array64 p ws = Eq ((bytesOf (t := i64) ws).At p) := by
@@ -609,7 +563,7 @@ public theorem sha256Round1K_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hk : let st' := round st kt wt
       wp Γ Q X (k st'.h0 st'.h1 st'.h2 st'.h3 st'.h4 st'.h5 st'.h6 st'.h7) m) :
     wp Γ Q X (sha256Round1K st.h0 st.h1 st.h2 st.h3 st.h4 st.h5 st.h6 st.h7 kt wt k) m := by
-  dsimp only [sha256Round1K]; t_wp_unfold; simp only [Ch_eq_opt, Maj_eq_opt]
+  dsimp only [sha256Round1K, Sha256.roundDynK]; t_wp_unfold; simp only [Ch_eq_opt, Maj_eq_opt]
   have ht1 : st.h7 + kt + wt + (st.h4.rotateRight 6 ^^^ st.h4.rotateRight 11 ^^^
       st.h4.rotateRight 25) + Ch st.h4 st.h5 st.h6 =
       st.h7 + Sigma1 st.h4 + Ch st.h4 st.h5 st.h6 + kt + wt := by dsimp only [Sigma1]; ac_rfl

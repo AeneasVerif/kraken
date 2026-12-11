@@ -68,43 +68,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 
-/-! ## 0. Local BitVec & `QVec` Helpers -/
-
-private theorem bv1_and_eq_one_iff (a b : BitVec 1) :
-    (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_or_eq_one_iff (a b : BitVec 1) :
-    (a ||| b) = 1#1 ↔ a = 1#1 ∨ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_ofBool_eq_one_iff (p : Bool) :
-    BitVec.ofBool p = 1#1 ↔ p = true := by
-  cases p <;> decide
-
-private theorem qne_eq_one_iff {w : Nat} (a b : BitVec w) :
-    BitVec.ofBool (BitVec.ofBool (a == b) == 0#1) = 1#1 ↔ a ≠ b := by
-  by_cases h : a = b
-  · subst h; simp
-  · simp [beq_false_of_ne h, h]
-
-private theorem qvec_getD_modify_same {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i : Nat) (f : α → α), i < n →
-      (v.modify i f).getD d i = f (v.getD d i)
-  | 0, .nil, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | _ + 1, .cons _ _, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, f, hi => qvec_getD_modify_same d tl i f (Nat.lt_of_succ_lt_succ hi)
-
-private theorem qvec_getD_modify_ne {α : Type} (d : α) :
-    ∀ {n : Nat} (v : QVec α n) (i j : Nat) (f : α → α), i ≠ j →
-      (v.modify i f).getD d j = v.getD d j
-  | 0, .nil, _, _, _, _ => rfl
-  | _ + 1, .cons _ _, 0, 0, _, hne => absurd rfl hne
-  | _ + 1, .cons _ _, 0, _ + 1, _, _ => rfl
-  | _ + 1, .cons _ _, _ + 1, 0, _, _ => rfl
-  | _ + 1, .cons _ tl, i + 1, j + 1, f, hne =>
-    qvec_getD_modify_ne d tl i j f (fun h => hne (congrArg Nat.succ h))
-
 /-! ## 1. `AluBranchShift`: Live `shift_involution_spec` & `memResultMux_priority_spec` -/
 
 /-- **Live RV32I 2-Stage Shifter Composition (`shift_involution_spec`):**
@@ -112,9 +75,9 @@ Directly on `qShiftStage1` and `qShiftStage2`, composing Stage 1 and Stage 2 pro
 RV32I shift by `shamt.toNat` (using `qRev32` involution on `SLL` and passthrough on `disable`). -/
 theorem shift_involution_spec (shCtrl : ShiftCtrl) (src1 : BitVec 32)
     (shamt : BitVec 5) (exRfData : BitVec 32) :
-    let s1 := qShiftStage1.eval ({ shCtrl := shCtrl, src1 := src1, shamt := shamt } :
+    let s1 := evalQFns shiftStage1Fn ({ shCtrl := shCtrl, src1 := src1, shamt := shamt } :
       ShiftStage1In).toQ
-    let s2 := qShiftStage2.eval ({ shCtrl := shCtrl, shiftRight := s1, exRfData := exRfData } :
+    let s2 := evalQFns shiftStage2Fn ({ shCtrl := shCtrl, shiftRight := s1, exRfData := exRfData } :
       ShiftStage2In).toQ
     s2 = match shCtrl with
       | .sll     => src1 <<< shamt.toNat
@@ -134,8 +97,8 @@ Directly on live `qMemResultMux`:
 - When `memValid = 1#1`: `isCsr = 1` selects `csrRead`; else `isDiv = 1` selects `divResult`;
   else selects `shiftStage2Core`. -/
 theorem memResultMux_priority_spec (inp : MemResultMuxIn) :
-    let out := qMemResultMux.eval inp.toQ
-    let shOut := qShiftStage2.eval
+    let out := evalQFns memResultMuxFn inp.toQ
+    let shOut := evalQFns shiftStage2Fn
       ({ shCtrl := inp.shCtrl, shiftRight := inp.shiftRight, exRfData := inp.exRfData } :
         ShiftStage2In).toQ
     (inp.memValid = 0#1 → out = inp.exRfData) ∧
@@ -143,7 +106,7 @@ theorem memResultMux_priority_spec (inp : MemResultMuxIn) :
     (inp.memValid = 1#1 → inp.isCsr = 0#1 → inp.isDiv = 1#1 → out = inp.divResult) ∧
     (inp.memValid = 1#1 → inp.isCsr = 0#1 → inp.isDiv = 0#1 → out = shOut) := by
   rcases inp with ⟨mv, shCtrl, isDiv, isCsr, shR, exRf, divR, csrR⟩
-  dsimp only [QCombModule.eval, qMemResultMux, qShiftStage2, mkCombE, memResultMuxCore,
+  dsimp only [evalQFns, memResultMuxFn, shiftStage2Fn, memResultMuxCore,
     shiftStage2Core, MemResultMuxIn.toQ, ShiftStage2In.toQ,
     MemResultMuxIn.qtype, ShiftStage2In.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,

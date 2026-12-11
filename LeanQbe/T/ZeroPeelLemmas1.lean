@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.ZeroPeel
 public import LeanQbe.T.ZeroPeelLemmasBase
+public import LeanQbe.T.ZeroPeelCoreLemmas
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas
@@ -32,10 +33,12 @@ namespace ZeroPeel
 /-! ## Stack, `pushTup`, `wfCheck`, and `shiftTFlat` helpers -/
 
 export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
-  wfCheck_let_eq wfCheck_load_eq wfCheck_store_eq wfCheck_call_eq wfCheck_jnz_eq
+  wfCheck_let_eq wfCheck_roAddr_eq wfCheck_load_eq wfCheck_store_eq wfCheck_call_eq
+  wfCheck_callTable_eq wfCheck_stackalloc_eq wfCheck_jnz_eq
   wfCheck_group_eq wfCheckB_cons_eq wfCheck_jump_eq wfCheck_ret_eq wfCheck_exit_eq
   wfCheck_hlt_eq wfCheckB_nil_eq
-  denote_let_eq denote_load_eq denote_store_eq denote_call_eq denote_jnz_eq
+  denote_let_eq denote_roAddr_eq denote_load_eq denote_store_eq denote_call_eq
+  denote_callTable_eq denote_stackalloc_eq denote_jnz_eq
   denote_group_eq denoteB_cons_eq denote_jump_eq denote_ret_eq denote_exit_eq
   denote_hlt_eq denoteB_nil_eq
   pushTypes_nil_eq pushTypes_cons_eq pushTup_nil_eq pushTup_cons_eq
@@ -51,9 +54,10 @@ export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
   denote_shiftLabelsTFlat denoteB_shiftLabelsTBlocks
   callsOk_shiftLabelsTFlat callsOkB_shiftLabelsTBlocks)
 
-public theorem wp_call_eq {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
-    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64} :
-    wp Γ Q X (.call f args k) m =
+public theorem wp_call_eq {Γ : Env} {rs as bs : List Ty} {hint : InlineHint} {Q : Post rs}
+    {X : XPost} {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
+    {m : Mem 64} :
+    wp Γ Q X (.call f (hint := hint) args k) m =
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m') := rfl
@@ -174,6 +178,12 @@ public theorem wfCheck_inlineJump0 {rs : List Ty} {ts0 : List Ty} {G : List Ty}
     have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes ts GLocal) hg
       (by rw [← pushTypes_append]; exact hk.2)
     rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
+  | .roAddr _ k, GLocal, hg, hk => by
+    dsimp only [hasGroup] at hg
+    dsimp only [inlineJump0, TFlat.wfCheck] at hk ⊢
+    have hrec := wfCheck_inlineJump0 hbody k (GLocal := i64 :: GLocal) hg
+      (by rw [List.cons_append]; exact hk)
+    rw [List.length_cons, List.cons_append] at hrec; exact hrec
   | .load t a k, GLocal, hg, hk => by
     dsimp only [hasGroup] at hg
     rw [wfCheck_load_eq, Bool.and_eq_true] at hk
@@ -189,13 +199,31 @@ public theorem wfCheck_inlineJump0 {rs : List Ty} {ts0 : List Ty} {G : List Ty}
     dsimp only [inlineJump0]
     rw [wfCheck_store_eq, Bool.and_eq_true]
     exact ⟨hk.1, wfCheck_inlineJump0 hbody k hg hk.2⟩
-  | .call f bs args k, GLocal, hg, hk => by
+  | .call f bs args k _, GLocal, hg, hk => by
     dsimp only [hasGroup] at hg
     rw [wfCheck_call_eq, Bool.and_eq_true] at hk
     dsimp only [inlineJump0]
     rw [wfCheck_call_eq, Bool.and_eq_true]
     refine ⟨hk.1, ?_⟩
     have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes bs GLocal) hg
+      (by rw [← pushTypes_append]; exact hk.2)
+    rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
+  | .callTable tbl bs idx args k, GLocal, hg, hk => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hk
+    dsimp only [inlineJump0]
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨hk.1, ?_⟩
+    have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes bs GLocal) hg
+      (by rw [← pushTypes_append]; exact hk.2)
+    rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
+  | .stackalloc size align ts b k, GLocal, hg, hk => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hk
+    dsimp only [inlineJump0]
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true]
+    refine ⟨hk.1, ?_⟩
+    have hrec := wfCheck_inlineJump0 hbody k (GLocal := pushTypes ts GLocal) hg
       (by rw [← pushTypes_append]; exact hk.2)
     rw [← pushTypes_append, pushTypes_length] at hrec; exact hrec
   | .jnz c t e, GLocal, hg, hk => by
@@ -261,6 +289,7 @@ public theorem inlineJump0_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : X
         (vsLocal := pushTup res vsLocal) (CtxTypes.push res hvLoc) hg
         (by rw [← pushTypes_append]; exact hk.2) (by rw [← pushTup_append]; exact hr)
       rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
+  | .roAddr _ _, _, _, _, _, _, _, hwp => False.elim hwp
   | .load t a k, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
     dsimp only [hasGroup] at hg
     rw [wfCheck_load_eq, Bool.and_eq_true] at hk
@@ -293,7 +322,7 @@ public theorem inlineJump0_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : X
         dsimp only [inlineJump0]
         rw [denote_store_eq, hdv, hda, wp_store]
         exact ⟨hwp.1, inlineJump0_wp hvs hls hUnroll k hvLoc hg hk.2 hwp.2⟩
-  | .call f bs args k, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
+  | .call f bs args k _, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
     dsimp only [hasGroup] at hg
     rw [wfCheck_call_eq, Bool.and_eq_true] at hk
     have hargs := denoteArgs_isSome_of_checkArgs (CtxTypes_append hvLoc hvs) hk.1
@@ -310,6 +339,43 @@ public theorem inlineJump0_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : X
         (by rw [← pushTypes_append]; exact hk.2)
         (by rw [← pushTup_append]; exact hP res m' hres)
       rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
+  | .callTable tbl bs idx args k, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hk
+    have hidx := denoteArg_isSome_of_checkArg (CtxTypes_append hvLoc hvs) hk.1.1
+    have hargs := denoteArgs_isSome_of_checkArgs (CtxTypes_append hvLoc hvs) hk.1.2
+    cases hdi : denoteArg (vsLocal ++ vs) idx with
+    | none => rw [hdi] at hidx; cases hidx
+    | some idx' =>
+      cases hda : denoteArgs (vsLocal ++ vs) args with
+      | none => rw [hda] at hargs; cases hargs
+      | some args' =>
+        rw [denote_callTable_eq, hdi, hda] at hwp
+        dsimp only [wp] at hwp
+        rcases hwp with ⟨f, hf, P, E, hG', hP, hE⟩
+        dsimp only [inlineJump0]
+        rw [denote_callTable_eq, hdi, hda]
+        dsimp only [wp]
+        refine ⟨f, hf, P, E, hG', fun res m' hres => ?_, hE⟩
+        have hrec := inlineJump0_wp hvs hls hUnroll k (GLocal := pushTypes bs GLocal)
+          (vsLocal := pushTup res vsLocal) (CtxTypes.push res hvLoc) hg
+          (by rw [← pushTypes_append]; exact hk.2)
+          (by rw [← pushTup_append]; exact hP res m' hres)
+        rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
+  | .stackalloc size align ts b k, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
+    dsimp only [hasGroup] at hg
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hk
+    rw [denote_stackalloc_eq] at hwp
+    dsimp only [inlineJump0]
+    rw [denote_stackalloc_eq]
+    dsimp only [wp] at hwp ⊢
+    refine ⟨hwp.1, fun p bs hal hlen m_all hsep done hd₂ =>
+      hwp.2 p bs hal hlen m_all hsep done fun res m_out ⟨m', hm', hkr⟩ =>
+        hd₂ res m_out ⟨m', hm', ?_⟩⟩
+    have hrec := inlineJump0_wp hvs hls hUnroll k (GLocal := pushTypes ts GLocal)
+      (vsLocal := pushTup res vsLocal) (CtxTypes.push res hvLoc) hg
+      (by rw [← pushTypes_append]; exact hk.2) (by rw [← pushTup_append]; exact hkr)
+    rw [pushTypes_length, ← pushTup_append] at hrec; exact hrec
   | .jnz c t e, GLocal, vsLocal, m, hvLoc, hg, hk, hwp => by
     dsimp only [hasGroup] at hg; rw [Bool.or_eq_false_iff] at hg
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hk
@@ -452,79 +518,8 @@ public theorem peelSingle_wp {cfg : ZeroPeelConfig} {Γ : Env} {rs ts0 : List Ty
 /-! ## Byte-splatting & `Mem.storeBytes` algebra -/
 
 private theorem toBytes_toInt_eq_toNat (n : Nat) (v : BitVec (8 * n)) :
-    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) := by
-  rw [← Int.toBytes_emod n v.toInt, ← Int.toBytes_emod n (v.toNat : Int)]
-  congr 1
-  simp only [Int.take]
-  have hlt := v.isLt
-  have hc := BitVec.toInt_eq_toNat_cond v
-  have hp : ((2 ^ (8 * n) : Nat) : Int) = (2 : Int) ^ (8 * n) := by push_cast; rfl
-  rw [← hp]
-  split at hc
-  · rw [hc]
-  · rw [hc]
-    have hmod :
-        ((v.toNat : Int) - ((2 ^ (8 * n) : Nat) : Int)) % ((2 ^ (8 * n) : Nat) : Int) =
-          (v.toNat : Int) % ((2 ^ (8 * n) : Nat) : Int) := by
-      have h1 : (v.toNat : Int) - ((2 ^ (8 * n) : Nat) : Int) =
-          (v.toNat : Int) + (-1) * ((2 ^ (8 * n) : Nat) : Int) := by omega
-      rw [h1, Int.add_mul_emod_self_right]
-    rw [hmod]
-
-private theorem toBytes_add (a b : Nat) (x : Nat) :
-    Int.toBytes (a + b) (x : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b ((x / 256 ^ a : Nat) : Int) := by
-  induction a generalizing x with
-  | zero => rw [Nat.zero_add, Nat.pow_zero, Nat.div_one]; rfl
-  | succ a ih =>
-    rw [Nat.succ_add]
-    dsimp only [Int.toBytes]
-    congr 1
-    have hd : ((x : Int) / 256) = ((x / 256 : Nat) : Int) := by omega
-    rw [hd, ih (x / 256), Nat.div_div_eq_div_mul, ← Nat.pow_succ']
-    rfl
-
-private theorem toBytes_add_mul (a b x y : Nat) (hx : x < 2 ^ (8 * a)) :
-    Int.toBytes (a + b) ((x + 2 ^ (8 * a) * y : Nat) : Int) =
-      Int.toBytes a (x : Int) ++ Int.toBytes b (y : Int) := by
-  have hp : 256 ^ a = 2 ^ (8 * a) := by
-    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]
-  rw [toBytes_add, hp]
-  congr 1
-  · rw [← Int.toBytes_emod a ((x + 2 ^ (8 * a) * y : Nat) : Int), ← Int.toBytes_emod a (x : Int)]
-    congr 1
-    simp only [Int.take]
-    have hpz : ((2 ^ (8 * a) : Nat) : Int) = (2 : Int) ^ (8 * a) := by push_cast; rfl
-    rw [← hpz]
-    push_cast
-    rw [Int.add_mul_emod_self_left]
-  · have hd : (x + 2 ^ (8 * a) * y) / 2 ^ (8 * a) = y := by
-      rw [Nat.add_mul_div_left _ _ (Nat.pow_pos (by decide)), Nat.div_eq_of_lt hx]; omega
-    rw [hd]
-
-private theorem nat_lor_two_mul (a b : Nat) :
-    a ||| (2 * b) = 2 * ((a / 2) ||| b) + a % 2 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ j =>
-    rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-    have h1 : (2 * b) / 2 = b := by omega
-    have h2 : (2 * ((a / 2) ||| b) + a % 2) / 2 = (a / 2) ||| b := by omega
-    rw [h1, h2, Nat.testBit_or]
-
-private theorem nat_lor_shiftLeft (k x y : Nat) (hx : x < 2 ^ k) :
-    x ||| (y <<< k) = x + 2 ^ k * y := by
-  induction k generalizing x y with
-  | zero =>
-    have hx0 : x = 0 := by omega
-    subst hx0; simp
-  | succ k ih =>
-    have hsh : y <<< (k + 1) = 2 * (y <<< k) := by rw [Nat.shiftLeft_succ, Nat.mul_comm]
-    rw [hsh, nat_lor_two_mul, ih (x / 2) y (by rw [Nat.pow_succ] at hx; omega)]
-    rw [Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc]
-    omega
+    Int.toBytes n v.toInt = Int.toBytes n (v.toNat : Int) :=
+  toBytes_bv_mod (Nat.le_refl _) v
 
 private theorem dupHalf_toNat_eq (k : Nat) (x : BitVec 64)
     (hk : 2 * (8 * k) ≤ 64) (hx : x.toNat < 2 ^ (8 * k)) :
@@ -740,6 +735,13 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
   · intro hall j hj; exact hall j (List.mem_range.2 hj)
   · intro hall j hj; exact hall j (List.mem_range.1 hj)
 
+public theorem storeMem_preserves_dom (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t)
+    (hOk : storeOk m t a) (q : BitVec 64) :
+    ((storeMem m t a v).get? q).isSome = (m.get? q).isSome := by
+  rw [storeOk_iff_forall_mem] at hOk
+  rw [storeMem_eq_storeBytes]
+  exact storeBytes_preserves_dom m a _ (by simpa [Int.toBytes_length] using hOk) q
+
 private theorem get?_storeBytes_isSome_of_all_mem (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (k : BitVec 64) :
     ((m.storeBytes a bs).get? k).isSome = (m.get? k).isSome := by
@@ -793,12 +795,6 @@ public theorem storeOk_split_8 (m : Mem 64) (t : Ty) (ptr0 : BitVec 64)
       (ptr0 + BitVec.ofNat 64 (t.bytes * j)) + BitVec.ofNat 64 rem := by
     rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add, hidx]
   exact haddr ▸ hS
-
-private theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
-    List.replicate (n + m) x = List.replicate n x ++ List.replicate m x := by
-  induction n with
-  | zero => simp
-  | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, ih, List.cons_append]
 
 public theorem flatten_replicate_flatten {α : Type} (n k : Nat) (xs : List α) :
     List.flatten (List.replicate n (List.flatten (List.replicate k xs))) =
@@ -859,15 +855,10 @@ public theorem lookupV_append_drop {V : Ty → Type} :
     rw [List.length_cons, h1]
     exact lookupV_append_drop vsLocal vsRest t idx (Nat.le_of_succ_le_succ hi)
 
-public theorem listGet?_append_drop {α : Type} :
-    (GLocal GRest : List α) → (idx : Nat) → GLocal.length ≤ idx →
-    listGet? (GLocal ++ GRest) idx = listGet? GRest (idx - GLocal.length)
-  | [], _, _, _ => rfl
-  | _ :: _, _, 0, hi => by simp at hi
-  | _ :: GLocal, GRest, idx + 1, hi => by
-    have h1 : idx + 1 - (GLocal.length + 1) = idx - GLocal.length := by omega
-    rw [List.length_cons, h1]
-    exact listGet?_append_drop GLocal GRest idx (Nat.le_of_succ_le_succ hi)
+public theorem listGet?_append_drop {α : Type}
+    (GLocal GRest : List α) (idx : Nat) (hi : GLocal.length ≤ idx) :
+    listGet? (GLocal ++ GRest) idx = listGet? GRest (idx - GLocal.length) :=
+  PassFlatKit.listGet?_append_drop GLocal GRest idx hi
 
 
 /-! ## WF of Wide Store Chain & Wrapper (`mkStoreChain`, `mkWideBody`, `mkWideWrapper`) -/
@@ -1059,6 +1050,10 @@ public theorem wfCheck_inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (iv
     have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes ts GLocal) DPre
       (by rw [← pushTypes_append]; exact h.2)
     rwa [← pushTypes_append, pushTypes_length] at hk
+  | .roAddr _ k, GLocal, DPre, h => by
+    dsimp only [inlineJumpTarget]; rw [wfCheck_roAddr_eq] at h ⊢
+    have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (i64 :: GLocal) DPre h
+    rwa [List.length_cons] at hk
   | .load t a k, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]; rw [wfCheck_load_eq, Bool.and_eq_true] at h ⊢
     refine ⟨h.1, ?_⟩
@@ -1067,10 +1062,23 @@ public theorem wfCheck_inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (iv
   | .store v a k, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]; rw [wfCheck_store_eq, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_inlineJumpTarget nextBody ivTy hNext k GLocal DPre h.2⟩
-  | .call f bs args k, GLocal, DPre, h => by
+  | .call f bs args k _, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]; rw [wfCheck_call_eq, Bool.and_eq_true] at h ⊢
     refine ⟨h.1, ?_⟩
     have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes bs GLocal) DPre
+      (by rw [← pushTypes_append]; exact h.2)
+    rwa [← pushTypes_append, pushTypes_length] at hk
+  | .callTable tbl bs idx args k, GLocal, DPre, h => by
+    dsimp only [inlineJumpTarget]
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes bs GLocal) DPre
+      (by rw [← pushTypes_append]; exact h.2)
+    rwa [← pushTypes_append, pushTypes_length] at hk
+  | .stackalloc _ _ ts _ k, GLocal, DPre, h => by
+    dsimp only [inlineJumpTarget]; rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    have hk := wfCheck_inlineJumpTarget nextBody ivTy hNext k (pushTypes ts GLocal) DPre
       (by rw [← pushTypes_append]; exact h.2)
     rwa [← pushTypes_append, pushTypes_length] at hk
   | .jnz c t e, GLocal, DPre, h => by
@@ -1137,7 +1145,8 @@ public theorem wfCheck_stripJnzTrue {rs : List Ty} :
   | .jnz _ _ _, G, D, h => by
     dsimp only [stripJnzTrue]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     exact h.1.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -1150,7 +1159,8 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
   | .jnz _ _ _, G, D, h => by
     dsimp only [stripJnzFalse]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     exact h.2
-  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .roAddr _ _, _, _, h | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _ _, _, _, h
+  | .callTable _ _ _ _ _, _, _, h | .stackalloc _ _ _ _ _, _, _, h
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => h
 
@@ -1293,15 +1303,24 @@ public theorem callsOk_inlineJumpTarget {allowed : List SigEntry} {exits : List 
   | targetL, d, .let_ (ts := ts) _ k, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_let] at h ⊢
     exact callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + ts.length) k h
+  | targetL, d, .roAddr _ k, h => by
+    dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + 1) k h
   | targetL, d, .load _ _ k, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + 1) k h
   | targetL, d, .store _ _ k, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact callsOk_inlineJumpTarget nextBody ivTy hNext targetL d k h
-  | targetL, d, .call _ bs _ k, h => by
+  | targetL, d, .call _ bs _ k _, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + bs.length) k h.2⟩
+  | targetL, d, .callTable _ bs _ _ k, h => by
+    dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + bs.length) k h.2⟩
+  | targetL, d, .stackalloc _ _ ts _ k, h => by
+    dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
+    exact ⟨h.1, callsOk_inlineJumpTarget nextBody ivTy hNext targetL (d + ts.length) k h.2⟩
   | targetL, d, .jnz _ t e, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨callsOk_inlineJumpTarget nextBody ivTy hNext targetL d t h.1,
@@ -1349,7 +1368,8 @@ public theorem callsOk_stripJnzTrue {allowed : List SigEntry} {exits : List Sym}
     exact callsOk_stripJnzTrue k h
   | .jnz _ _ _, h => by
     dsimp only [stripJnzTrue]; simp only [PassFlatKit.callsOkTF_jnz] at h; exact h.1
-  | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h
+  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
 public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym}
@@ -1360,7 +1380,8 @@ public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym
     exact callsOk_stripJnzFalse k h
   | .jnz _ _ _, h => by
     dsimp only [stripJnzFalse]; simp only [PassFlatKit.callsOkTF_jnz] at h; exact h.2
-  | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h
+  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
 public theorem callsOk_mkDoWhileBody {allowed : List SigEntry} {exits : List Sym}
@@ -1385,13 +1406,8 @@ public theorem callsOk_mkDoWhileTail {allowed : List SigEntry} {exits : List Sym
 /-! ## Stack, Tuple & Store-Chain Semantic Helpers -/
 
 public theorem listGet?_eq_getElem? {α : Type} (l : List α) (i : Nat) :
-    listGet? l i = l[i]? := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons a xs ih =>
-    cases i with
-    | zero => rfl
-    | succ j => rw [listGet?_cons_succ_eq, List.getElem?_cons_succ]; exact ih j
+    listGet? l i = l[i]? :=
+  PassFlatKit.listGet?_eq_getElem? l i
 
 public theorem castTy_some_eq {f : Ty → Type} :
     {a b : Ty} → {v : f a} → {w : f b} →
@@ -1549,22 +1565,27 @@ public theorem runScalarMem_step {JLoop : Cont [i64]}
 public theorem bv64_setWidth_toBits (v : BitVec 64) :
     (BitVec.setWidth (8 * (Ty.bits 64).bytes) (toBits (Ty.bits 64) v)).toInt = v.toInt := rfl
 
+public theorem storeMem_i64_prepend_bytes_rest (mem : Mem 64) (a : BitVec 64) (x : BitVec 64)
+    (rest : List UInt8) (hLen : 8 + rest.length ≤ 2 ^ 64) :
+    (storeMem mem i64 a x).storeBytes (a + BitVec.ofNat 64 8) rest =
+      mem.storeBytes a (Int.toBytes 8 x.toInt ++ rest) := by
+  have hi64B : i64.bytes = 8 := rfl
+  have h8 : (Int.toBytes 8 x.toInt).length = 8 := Int.toBytes_length 8 _
+  have hp8 : a + BitVec.ofNat 64 8 = a + BitVec.ofNat 64 (Int.toBytes 8 x.toInt).length := by
+    rw [h8]
+  rw [storeMem_eq_storeBytes, bv64_setWidth_toBits, hi64B, hp8,
+    storeBytes_append mem a _ rest (by rw [h8]; exact hLen)]
+
 public theorem storeMem_i64_prepend_bytes (mem : Mem 64) (p fill64 : BitVec 64) (k : Nat)
     (hk : 8 * (k + 1) ≤ 2 ^ 64) :
     (storeMem mem i64 p fill64).storeBytes (p + BitVec.ofNat 64 8)
       (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten =
     mem.storeBytes p (List.replicate (k + 1) (Int.toBytes 8 fill64.toInt)).flatten := by
-  have hi64B : i64.bytes = 8 := rfl
   have hWLen : (Int.toBytes 8 fill64.toInt).length = 8 := toBytes_length ..
   have hRLen : (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten.length = 8 * k := by
     rw [length_flatten_replicate, hWLen, Nat.mul_comm]
-  have hLenBound : (Int.toBytes 8 fill64.toInt).length +
-      (List.replicate k (Int.toBytes 8 fill64.toInt)).flatten.length ≤ 2 ^ 64 := by
-    rw [hWLen, hRLen]; omega
-  have hp8 : p + BitVec.ofNat 64 8 =
-      p + BitVec.ofNat 64 (Int.toBytes 8 fill64.toInt).length := by rw [hWLen]
-  rw [storeMem_eq_storeBytes, bv64_setWidth_toBits, hi64B, hp8,
-    storeBytes_append _ _ _ _ hLenBound, List.replicate_succ, List.flatten_cons]
+  rw [storeMem_i64_prepend_bytes_rest mem p fill64 _ (by rw [hRLen]; omega),
+    List.replicate_succ, List.flatten_cons]
 
 public theorem mkStoreChainGoRest_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 : BitVec 64} {stepK : Nat} {JWide : Cont [i64]} {ptr0 iVal : BitVec 64} :
@@ -1764,14 +1785,23 @@ public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : Li
   | .let_ _ k, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_let_eq, wfCheck_let_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .roAddr _ k, hz => by
+    unfold unshiftLabelsTFlat; dsimp only [TFlat.wfCheck]
+    exact wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz
   | .load _ _ k, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_load_eq, wfCheck_load_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .store _ _ k, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_store_eq, wfCheck_store_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
-  | .call _ _ _ k, hz => by
+  | .call _ _ _ k _, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_call_eq, wfCheck_call_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .callTable _ _ _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_callTable_eq, wfCheck_callTable_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .stackalloc _ _ _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .jnz _ t e, hz => by
     unfold unshiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
@@ -1839,6 +1869,10 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
     | some _ =>
       dsimp only; congr 1; funext res
       exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .roAddr _ k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; dsimp only [denote]
+    congr 1; funext v
+    exact denote_unshiftLabelsTFlat V L J0 k (⟨i64, v⟩ :: vs) lsPre lsPost hz
   | .load t a k, vs, lsPre, lsPost, hz => by
     unfold unshiftLabelsTFlat; rw [denote_load_eq, denote_load_eq]
     cases denoteArg vs a with
@@ -1849,13 +1883,27 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
   | .store v a k, vs, lsPre, lsPost, hz => by
     unfold unshiftLabelsTFlat; rw [denote_store_eq, denote_store_eq,
       denote_unshiftLabelsTFlat V L J0 k vs lsPre lsPost hz]
-  | .call f bs args k, vs, lsPre, lsPost, hz => by
+  | .call f bs args k _, vs, lsPre, lsPost, hz => by
     unfold unshiftLabelsTFlat; rw [denote_call_eq, denote_call_eq]
     cases denoteArgs vs args with
     | none => rfl
     | some _ =>
       dsimp only; congr 1; funext res
       exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .callTable tbl bs idx args k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_callTable_eq, denote_callTable_eq]
+    cases denoteArg vs idx with
+    | none => rfl
+    | some _ =>
+      cases denoteArgs vs args with
+      | none => rfl
+      | some _ =>
+        dsimp only; congr 1; funext res
+        exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .stackalloc size align ts b k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    congr 1; funext res
+    exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .jnz c t e, vs, lsPre, lsPost, hz => by
     unfold unshiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq]
     have hzt : zpJumps lsPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
@@ -1943,14 +1991,23 @@ public theorem callsOk_unshiftLabelsTFlat {allowed : List SigEntry} {exits : Lis
   | .let_ _ k, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_let] at h ⊢
     exact callsOk_unshiftLabelsTFlat dl k h
+  | .roAddr _ k, h => by
+    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact callsOk_unshiftLabelsTFlat dl k h
   | .load _ _ k, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact callsOk_unshiftLabelsTFlat dl k h
   | .store _ _ k, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact callsOk_unshiftLabelsTFlat dl k h
-  | .call _ _ _ k, h => by
+  | .call _ _ _ k _, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_call] at h ⊢
+    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
+  | .callTable _ _ _ _ k, h => by
+    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
+  | .stackalloc _ _ _ _ k, h => by
+    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
     exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
   | .jnz _ t e, h => by
     unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢

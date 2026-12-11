@@ -16,7 +16,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -178,19 +179,19 @@ public theorem regMm_beq_false {m1 m2 : RegMm} (h : m1 ≠ m2) : (m1 == m2) = fa
   | .bswap dst =>
     let j := match w with | .W32 | .W64 => (env.readReg dst).toPubOrSec | _ => .sec
     some (.fall (env.writeReg dst j))
+  | .bsr .. | .btc .. | .xchg .. => none
   | .lzcnt dst src | .tzcnt dst src => do
-    let a ← checkReadRm env w src; let j := if w == .W8 then .sec else a.toPubOrSec
-    some (.fall { env.writeReg dst j with flags := .sec })
+    let a ← checkReadRm env w src
+    some (.fall { env.writeReg dst a.toPubOrSec with flags := .sec })
   | .popcnt dst src => do
-    let a ← checkReadRm env w src; let j := if w == .W8 then .sec else a.toPubOrSec
+    let a ← checkReadRm env w src; let j := a.toPubOrSec
     some (.fall { env.writeReg dst j with flags := j })
   | .shlx dst src1 src2 | .shrx dst src1 src2 | .sarx dst src1 src2 => do
     let a ← checkReadRm env w src1
-    let j := match w with | .W32 | .W64 => Taint.joinVal a (env.readReg src2) | _ => .sec
-    some (.fall (env.writeReg dst j))
+    some (.fall (env.writeReg dst (Taint.joinVal a (env.readReg src2))))
   | .rorx dst src _ => do
     let a ← checkReadRm env w src
-    some (.fall (env.writeReg dst (match w with | .W32 | .W64 => a.toPubOrSec | _ => .sec)))
+    some (.fall (env.writeReg dst a.toPubOrSec))
   | .jcc _ tgt => if env.flags.isPub then some (.branch tgt env env) else none
   | .jmp (.rel c) => do some (.jump (← relTargetLabel c) env)
   | .jmp (.reg _) | .jmp (.mem _) | .call (.reg _) | .call (.mem _) => none
@@ -847,7 +848,7 @@ public theorem ctCheckRcl_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr}
       else
         let t := rot (BitVec.ofBool s.status.cf ++ a) count
         let (cf, v) := (t.msb, t.take w.bits)
-        (fun setof => if count == 1 then setof (v.msb != a.msb) else Effects.undefined setof)
+        (fun setof => if count == 1 then setof (v.msb != a.msb) else Kraken.Effects.undefined setof)
           (fun of => @MachineData.set w _ (.mk .W64)
             { s with status := { s.status with cf, of } } dst v p (fun d => .done ⟨d, p.upper⟩))))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) dst d₂ p fun a s =>
@@ -856,7 +857,7 @@ public theorem ctCheckRcl_sound {w : Width} {dst : Dst w} {cnt : ShiftCountExpr}
       else
         let t := rot (BitVec.ofBool s.status.cf ++ a) count
         let (cf, v) := (t.msb, t.take w.bits)
-        (fun setof => if count == 1 then setof (v.msb != a.msb) else Effects.undefined setof)
+        (fun setof => if count == 1 then setof (v.msb != a.msb) else Kraken.Effects.undefined setof)
           (fun of => @MachineData.set w _ (.mk .W64)
             { s with status := { s.status with cf, of } } dst v p (fun d => .done ⟨d, p.upper⟩)))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
@@ -898,22 +899,24 @@ public theorem ctCheckShld_sound {w : Width} {dst : Dst w} {src : Reg w} {cnt : 
       if count == 0 then @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
       else
         let v := mkV a (s.regs.get src) count
-        (fun setstatus => if count > w.bits then Effects.undefined setstatus else
-          Effects.undefined fun af =>
-          (fun setof => if count == 1 then setof (v.msb != a.msb) else Effects.undefined setof)
+        (fun setstatus => if count > w.bits then Kraken.Effects.undefined setstatus else
+          Kraken.Effects.undefined fun af =>
+          (fun setof => if count == 1 then setof (v.msb !=
+            a.msb) else Kraken.Effects.undefined setof)
             fun of => setstatus (.from_result v { cf := mkCf a count, af, of })) fun status =>
-        (fun setv => if count > w.bits then Effects.undefined setv else setv v) fun v =>
+        (fun setv => if count > w.bits then Kraken.Effects.undefined setv else setv v) fun v =>
         @MachineData.set w _ (.mk .W64) { s with status } dst v p (fun d => .done ⟨d, p.upper⟩)))
     (htr₂ : x64EffectsTrace tr₂ st₂' (@RegOrMem.interp w _ (.mk .W64) dst d₂ p fun a s =>
       let count := cnt.interpMasked s p w
       if count == 0 then @MachineData.set w _ (.mk .W64) s dst a p (fun d => .done ⟨d, p.upper⟩)
       else
         let v := mkV a (s.regs.get src) count
-        (fun setstatus => if count > w.bits then Effects.undefined setstatus else
-          Effects.undefined fun af =>
-          (fun setof => if count == 1 then setof (v.msb != a.msb) else Effects.undefined setof)
+        (fun setstatus => if count > w.bits then Kraken.Effects.undefined setstatus else
+          Kraken.Effects.undefined fun af =>
+          (fun setof => if count == 1 then setof (v.msb !=
+            a.msb) else Kraken.Effects.undefined setof)
             fun of => setstatus (.from_result v { cf := mkCf a count, af, of })) fun status =>
-        (fun setv => if count > w.bits then Effects.undefined setv else setv v) fun v =>
+        (fun setv => if count > w.bits then Kraken.Effects.undefined setv else setv v) fun v =>
         @MachineData.set w _ (.mk .W64) { s with status } dst v p (fun d => .done ⟨d, p.upper⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   by_cases hsc : checkShiftCount env cnt = true

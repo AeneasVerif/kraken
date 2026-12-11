@@ -334,7 +334,8 @@ public theorem prog_toFI_closed {P : Prog} (hcl : P.closed = true) :
 
 private theorem coreOp_toFI_exec (P : Prog) (caller : FnInfo) (i : CoreOp) (s : AVM.State)
     (hwf : i.wf P.fns caller = true) :
-    FastInterp.AVM.dstep P.toFI i.toFI.sem s = execCore P.fns i s := by
+    FastInterp.AVM.dstep P.toFI i.toFI.sem s =
+      execCore P.fns i s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) := by
   cases i with
   | add _ _ _ | sub _ _ _ | mul _ _ _ | addi _ _ _ | neg _ _ | not _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
@@ -453,7 +454,8 @@ private theorem fbrOp_toFI_exec (P : Prog) (i : FbrOp) (s : AVM.State) :
 and `RB64.execIns` for every well-formed instruction across all 4 families. -/
 public theorem toFI_execIns (P : Prog) (caller : FnInfo) (ins : Instr) (s : AVM.State)
     (hwf : ins.wf P.fns caller = true) :
-    FastInterp.AVM.dstep P.toFI ins.toFI.sem s = execIns P.fns ins s := by
+    FastInterp.AVM.dstep P.toFI ins.toFI.sem s =
+      execIns P.fns ins s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) := by
   cases ins with
   | core i => exact coreOp_toFI_exec P caller i s hwf
   | opt i => exact optOp_toFI_exec P i s
@@ -499,26 +501,18 @@ private theorem next_of_ite_trap {c : Bool} {s1 s' : AVM.State}
   · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h; injection h
 
 private theorem next_of_load_trap {o : Option UInt64} {f : UInt64 → AVM.State} {s' : AVM.State}
-    (h : execCore.match_1 (fun _ => AVM.StepResult) o (fun _ => .trap)
-      (fun v => .next (f v)) = .next s') : ∃ v, f v = s' := by
+    (h : (match o with | none => AVM.StepResult.trap | some v => .next (f v)) = .next s') :
+    ∃ v, f v = s' := by
   cases o with
-  | none =>
-    have h' : AVM.StepResult.trap = .next s' := h
-    cases h'
-  | some v =>
-    have h' : AVM.StepResult.next (f v) = .next s' := h
-    injection h' with hs; exact ⟨v, hs⟩
+  | none => cases h
+  | some v => injection h with hs; exact ⟨v, hs⟩
 
 private theorem next_of_store_trap {o : Option (Mem 64)} {f : Mem 64 → AVM.State} {s' : AVM.State}
-    (h : execCore.match_3 (fun _ => AVM.StepResult) o (fun _ => .trap)
-      (fun m => .next (f m)) = .next s') : ∃ m, f m = s' := by
+    (h : (match o with | none => AVM.StepResult.trap | some m => .next (f m)) = .next s') :
+    ∃ m, f m = s' := by
   cases o with
-  | none =>
-    have h' : AVM.StepResult.trap = .next s' := h
-    cases h'
-  | some m =>
-    have h' : AVM.StepResult.next (f m) = .next s' := h
-    injection h' with hs; exact ⟨m, hs⟩
+  | none => cases h
+  | some m => injection h with hs; exact ⟨m, hs⟩
 
 private theorem execOpt_step_next {i : OptOp} {s s' : AVM.State}
     (h : execOpt i s = .next s') : s'.pc = s.pc + 1 ∧ s'.stk = s.stk := by
@@ -604,6 +598,37 @@ private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : 
         rcases hsf with rfl | hsf
         · exact hnextPc rfl
         · exact hstk sf hsf
+    | bcallt tblIdx idxSlot argBase retBase arity retCount =>
+      dsimp only [execCore] at hstep
+      by_cases hlt32 : (AVM.frameGet s.frame idxSlot).toNat < 2 ^ 32
+      · simp only [hlt32, ↓reduceIte] at hstep
+        cases htbl : P.callTables[tblIdx.toNat]? with
+        | none => rw [htbl] at hstep; cases hstep
+        | some tbl =>
+          rw [htbl] at hstep; dsimp only at hstep
+          cases hent : tbl[(AVM.frameGet s.frame idxSlot).toNat]? with
+          | none => rw [hent] at hstep; cases hstep
+          | some fnIdx =>
+            rw [hent] at hstep; dsimp only at hstep
+            cases hcal : P.fns[fnIdx.toNat]? with
+            | none => rw [hcal] at hstep; cases hstep
+            | some callee =>
+              rw [hcal] at hstep; dsimp only at hstep
+              by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+              · simp only [hsig, ↓reduceIte] at hstep
+                injection hstep with hs; subst hs
+                have hcalMem : callee ∈ P.fns.toList := by
+                  rw [← Array.getElem?_toList] at hcal
+                  exact List.mem_of_getElem? hcal
+                obtain ⟨_, hcalPos, _, _, _⟩ := prog_wf_fn_props hwf hcalMem
+                refine ⟨⟨callee, hcalMem, Nat.le_refl _, by dsimp only; omega⟩, ?_⟩
+                intro sf hsf
+                simp only [List.mem_cons] at hsf
+                rcases hsf with rfl | hsf
+                · exact hnextPc rfl
+                · exact hstk sf hsf
+              · simp only [hsig] at hstep; cases hstep
+      · simp only [hlt32, ↓reduceIte] at hstep; cases hstep
     | bret resBase =>
       dsimp only [execCore] at hstep
       cases hst : s.stk with

@@ -37,7 +37,7 @@ public section
 namespace LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Arm64
-open LeanQbe.T.LeanLCNF.E2EDemos Kraken
+open LeanQbe.T.LeanLCNF.E2EDemos
 open scoped LeanQbe.T
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreArm64Cert`) -/

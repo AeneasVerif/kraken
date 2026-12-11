@@ -859,7 +859,8 @@ public theorem callsOk_stripJnzTrue {allowed : List SigEntry} {exits : List Sym}
   | .let_ _ k, h => by
     rw [stripJnzTrue_let]; rw [PassFlatKit.callsOkTF_let] at h ⊢; exact callsOk_stripJnzTrue k h
   | .jnz _ _ _, h => by rw [stripJnzTrue_jnz]; rw [PassFlatKit.callsOkTF_jnz] at h; exact h.1
-  | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h | .jump _ _, h | .ret _, h | .exit _ _, h
+  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h | .jump _ _, h | .ret _, h | .exit _ _, h
   | .hlt, h | .group _ _, h => h
 
 public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
@@ -868,7 +869,8 @@ public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym
   | .let_ _ k, h => by
     rw [stripJnzFalse_let]; rw [PassFlatKit.callsOkTF_let] at h ⊢; exact callsOk_stripJnzFalse k h
   | .jnz _ _ _, h => by rw [stripJnzFalse_jnz]; rw [PassFlatKit.callsOkTF_jnz] at h; exact h.2
-  | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h | .jump _ _, h | .ret _, h | .exit _ _, h
+  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _ _, h
+  | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h | .jump _ _, h | .ret _, h | .exit _ _, h
   | .hlt, h | .group _ _, h => h
 
 mutual
@@ -879,15 +881,25 @@ public theorem callsOk_inlineJumpTarget2 {allowed : List SigEntry} {exits : List
   | tl, d, .let_ (ts := ts) _ k, h => by
     rw [inlineJumpTarget2_let]; rw [PassFlatKit.callsOkTF_let] at h ⊢
     exact callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + ts.length) k h
+  | tl, d, .roAddr sym k, h => by
+    show PassFlatKit.callsOkTF allowed exits (.roAddr sym (inlineJumpTarget2 nb t0 t1 tl (d + 1) k))
+    rw [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + 1) k h
   | tl, d, .load _ _ k, h => by
     rw [inlineJumpTarget2_load]; rw [PassFlatKit.callsOkTF_load] at h ⊢
     exact callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + 1) k h
   | tl, d, .store _ _ k, h => by
     rw [inlineJumpTarget2_store]; rw [PassFlatKit.callsOkTF_store] at h ⊢
     exact callsOk_inlineJumpTarget2 nb t0 t1 hNext tl d k h
-  | tl, d, .call _ bs _ k, h => by
+  | tl, d, .call _ bs _ k _, h => by
     rw [inlineJumpTarget2_call]; rw [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + bs.length) k h.2⟩
+  | tl, d, .callTable _ bs _ _ k, h => by
+    rw [inlineJumpTarget2_callTable]; rw [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + bs.length) k h.2⟩
+  | tl, d, .stackalloc _ _ ts _ k, h => by
+    rw [inlineJumpTarget2_stackalloc]; rw [PassFlatKit.callsOkTF_stackalloc] at h ⊢
+    exact ⟨h.1, callsOk_inlineJumpTarget2 nb t0 t1 hNext tl (d + ts.length) k h.2⟩
   | tl, d, .jnz _ t e, h => by
     rw [inlineJumpTarget2_jnz]; rw [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨callsOk_inlineJumpTarget2 nb t0 t1 hNext tl d t h.1,

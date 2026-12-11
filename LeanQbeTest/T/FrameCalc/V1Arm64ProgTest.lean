@@ -76,7 +76,7 @@ theorem stp_stur_ldp_prog_correct [layout : WellFormedLayout stp_stur_ldp_prog]
   kstep
   kframe
   tactic =>
-  dsimp only [Effects.All]
+  dsimp only [Kraken.Effects.All]
   sym =>
   kstep
   tactic =>
@@ -85,12 +85,12 @@ theorem stp_stur_ldp_prog_correct [layout : WellFormedLayout stp_stur_ldp_prog]
   kstep
   kframe
   tactic =>
-  dsimp only [Effects.All]
+  dsimp only [Kraken.Effects.All]
   sym =>
   kstep
   kframe
   tactic =>
-  dsimp only [Effects.All]
+  dsimp only [Kraken.Effects.All]
   sym =>
   kstep
   tactic =>
@@ -156,16 +156,19 @@ theorem stp_region_prog_correct [layout : WellFormedLayout stp_region_prog] (s�
   · show UInt64.ofBitVec (BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 X1.toBitVec.toInt))) = X1
     rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl]
 
--- Regression: symbolic `XReg` load via `kstep; kframe` does not unfold `Reg64s.setXReg` into
--- a 31-way match.
+-- Regression: symbolic `XReg` load via `kstep; kframe` discharges `load_sep` cleanly.
 fc_budget 2000 in
 theorem symreg_ldr_correct (rd : XReg) (a v : BitVec 64) {R : DataMem → Prop}
     (s : MachineData) (post : MachineState → Prop) (p : Std.Rco Int64)
     (h_mem : (cell64 a v ⋆ R) s.dmem)
     (hk : post ⟨{ s with regs := s.regs.setXReg rd v }, p.upper⟩) :
     (MachineData.load s a .W64 fun w s' =>
-      Effects.done ⟨{ s' with regs := s'.regs.setXReg rd w }, p.upper⟩).All post := by
-  sym => kstep; kframe; kstep; tactic =>
+      Kraken.Effects.done ⟨{ s' with regs := s'.regs.setXReg rd w }, p.upper⟩).All post := by
+  sym => kstep; kframe; tactic =>
+  rw [Kraken.Effects.All_require_read_access]
+  change post
+    ⟨{ s with regs := s.regs.setXReg rd (BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 v.toInt))) },
+      p.upper⟩
   simpa only [BitVec.ofInt_ofBytes_toBytes 64 8 rfl v] using hk
 
 #assert_std3 stp_stur_ldp_prog_correct

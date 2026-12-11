@@ -355,18 +355,17 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
     simp only [Prod.mk.injEq] at hvals; rcases hvals with ⟨hxa, hyb, _⟩
     by_cases hadd : code = .add i64
     · subst hadd
-      simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals] at hw ⊢
+      simp only [OpCode.wp_add, lift2, vals] at hw ⊢
       exact ⟨hw, by simpa [stepBaseOff, stepBaseOff2, fupdTup] using (hm.insertAddrOpt _
         fun _ hak => let ⟨h1, h2⟩ := addAddr_good hm hx hy hak; ⟨h1, by rw [h2, hxa, hyb]⟩)⟩
     · by_cases hsub : code = .sub i64
       · subst hsub
-        simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals] at hw ⊢
+        simp only [OpCode.wp_sub, lift2, vals] at hw ⊢
         exact ⟨hw, by simpa [stepBaseOff, stepBaseOff2, fupdTup] using (hm.insertAddrOpt _
           fun _ hak => let ⟨h1, h2⟩ := subAddr_good hm hx hy hak; ⟨h1, by rw [h2, hxa, hyb]⟩)⟩
       · by_cases hmul : code = .mul i64
         · subst hmul
-          simp only [OpCode.wp_mul, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals]
-            at hw ⊢
+          simp only [OpCode.wp_mul, lift2, vals] at hw ⊢
           refine ⟨hw, ?_⟩
           cases y with
           | imm d => simpa [stepBaseOff, stepBaseOff2, fupdTup] using (hm.insertAddrOpt _
@@ -380,8 +379,7 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
                 hm.upd_fupd _
         · by_cases hshl : code = .shl i64
           · subst hshl
-            simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2, vals]
-              at hw ⊢
+            simp only [OpCode.wp_shl, lift2, vals] at hw ⊢
             refine ⟨hw, ?_⟩
             cases y with
             | imm d => simpa [stepBaseOff, stepBaseOff2, fupdTup] using (hm.insertAddrOpt _
@@ -411,11 +409,11 @@ public theorem stepBaseOff_good (ρ : FEnv) (next : Nat) (m : BaseOffMap)
             IdxKey.eval, FKey.fev, fupd_eq]) hif hie
         by_cases hz : code = .zext 32 64
         · subst hz; dsimp only [vals] at hw ⊢; simp only [OpCode.wp_zext, stepBaseOff] at hw ⊢
-          exact ⟨hw.1, hw.2, insIdx _ _ hx.mono
+          exact ⟨hw, insIdx _ _ hx.mono
             (by simp [IdxKey.eval, FKey.fev_fupd _ hx, hvals.1])⟩
         · by_cases hsx : code = .sext 32 64
           · subst hsx; dsimp only [vals] at hw ⊢; simp only [OpCode.wp_sext, stepBaseOff] at hw ⊢
-            exact ⟨hw.1, hw.2, insIdx _ _ hx.mono
+            exact ⟨hw, insIdx _ _ hx.mono
               (by simp [IdxKey.eval, FKey.fev_fupd _ hx, hvals.1])⟩
           · exact hm.stepBaseOff_same code _ (by simp [stepBaseOff, hz, hsx]) (a₂, ()) P hw
       · exact hm.stepBaseOff_same code kargs (by
@@ -624,15 +622,19 @@ public theorem letMVals_good {ρ : FEnv} {next : Nat} {G : Ctx (MVal Val) Val}
       | zext m n =>
         rcases args₁ with ⟨x₁, ⟨⟩⟩; rcases args₂ with ⟨x₂, ⟨⟩⟩; cases hargs; next hx _ =>
         dsimp only [vals] at hw ⊢; simp only [OpCode.wp_zext] at hw ⊢
-        refine ⟨hw.1, hw.2, hG.cons_fupd rfl (Nat.lt_succ_self _) (fupd_eq _ _ _)
-          ((extLowView_good hG hx hw.1 (by
+        refine ⟨hw, hG.cons_fupd rfl (Nat.lt_succ_self _) (fupd_eq _ _ _) ?_⟩
+        by_cases hmn : m ≤ n
+        · exact (extLowView_good hG hx hmn (by
             apply BitVec.eq_of_getElem_eq; intro i hi
-            simp [BitVec.getElem_setWidth, hi, Nat.lt_of_lt_of_le hi hw.1])).upd_one _)⟩
+            simp [BitVec.getElem_setWidth, hi, Nat.lt_of_lt_of_le hi hmn])).upd_one _
+        · simp [LowGood, letMVals, lowOfOp, extLowView, hmn]
       | sext m n =>
         rcases args₁ with ⟨x₁, ⟨⟩⟩; rcases args₂ with ⟨x₂, ⟨⟩⟩; cases hargs; next hx _ =>
         dsimp only [vals] at hw ⊢; simp only [OpCode.wp_sext] at hw ⊢
-        refine ⟨hw.1, hw.2, hG.cons_fupd rfl (Nat.lt_succ_self _) (fupd_eq _ _ _)
-          ((extLowView_good hG hx hw.1 (bv_setWidth_signExtend_le hw.1 x₂.val)).upd_one _)⟩
+        refine ⟨hw, hG.cons_fupd rfl (Nat.lt_succ_self _) (fupd_eq _ _ _) ?_⟩
+        by_cases hmn : m ≤ n
+        · exact (extLowView_good hG hx hmn (bv_setWidth_signExtend_le hmn x₂.val)).upd_one _
+        · simp [LowGood, letMVals, lowOfOp, extLowView, hmn]
       | _ => exact OpCode.wp_mono _ _ (fun ⟨_, ⟨⟩⟩ h =>
           ⟨h, hG.cons_fupd rfl (Nat.lt_succ_self _) (fupd_eq _ _ _) trivial⟩) hw
 

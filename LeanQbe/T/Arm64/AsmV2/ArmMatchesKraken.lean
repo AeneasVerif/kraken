@@ -56,16 +56,6 @@ def regSpCode {w : RegWidth} : RegOrSp w → Nat
 def regZrCode {w : RegWidth} : RegOrZr w → Nat
   | .low r _ => xRegOrZrCode r
 
-def vRegCode : VReg → Nat
-  | .V0 => 0   | .V1 => 1   | .V2 => 2   | .V3 => 3
-  | .V4 => 4   | .V5 => 5   | .V6 => 6   | .V7 => 7
-  | .V8 => 8   | .V9 => 9   | .V10 => 10 | .V11 => 11
-  | .V12 => 12 | .V13 => 13 | .V14 => 14 | .V15 => 15
-  | .V16 => 16 | .V17 => 17 | .V18 => 18 | .V19 => 19
-  | .V20 => 20 | .V21 => 21 | .V22 => 22 | .V23 => 23
-  | .V24 => 24 | .V25 => 25 | .V26 => 26 | .V27 => 27
-  | .V28 => 28 | .V29 => 29 | .V30 => 30 | .V31 => 31
-
 def condCode : CondCode → Nat
   | .EQ => 0  | .NE => 1  | .CS => 2  | .CC => 3
   | .MI => 4  | .PL => 5  | .VS => 6  | .VC => 7
@@ -109,7 +99,6 @@ def memExtendSBitMatches (scale sBit : Nat) (amt : MemExtendAmount) : Prop :=
   | 4, .E2 => sBit = 1
   | 8, .E0 => sBit = 0
   | 8, .E3 => sBit = 1
-  | 16, .E0 => sBit = 0
   | _, _ => False
 
 /-- Trap #5: expected index register width for arithmetic `_e` extended-register operands. -/
@@ -146,10 +135,15 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
   | .int64 i => signedAdrDelta immhi immlo = i.toInt
   | _ => False
 
-/-- PC-relative `ADRP` 4KB-page target matcher. Only accepts explicit page-aligned `.int64`
-offsets (`.label` targets depend on `baseAddr % 4096` and require ELF relocation). -/
-def adrpTargetMatches (immhi immlo _pc : Nat) (_labels : String → Option Nat) : ConstExpr → Prop
+/-- PC-relative `ADRP` 4KB-page target matcher. Accepts explicit page-aligned `.int64`
+offsets as well as `.label l` targets resolved relative to a 4 KiB page-aligned image base
+(`baseAddr % 4096 = 0`; only hardware-sound under `ArmXmlKrakenPageDecodeRel` /
+`Arm64V2PageCodeLoaded` / `Arm64.Native.byteSemRo`). -/
+def adrpTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
   | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
+  | .label l =>
+    ∃ tgtPc : Nat, labels l = some tgtPc ∧
+      signedAdrDelta immhi immlo = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096)
   | _ => False
 
 /-- Signed word-scaled byte delta decoded from a `bits`-wide PC-relative field
@@ -210,8 +204,15 @@ def memRegMatches (scale : Nat) (dec : ArmXmlDecoded) (a : AddrExpr) : Prop :=
 /-- 5-bit architectural `prfop` encoding in `PRFM`'s `Rt` field
 (`pldl1keep = 0`, `pldl2keep = 2`). -/
 def prefetchOpCode : PrefetchOp → Nat
-  | .pldl1keep => 0
-  | .pldl2keep => 2
+  | .pldl1keep => 0  | .pldl1strm => 1
+  | .pldl2keep => 2  | .pldl2strm => 3
+  | .pldl3keep => 4  | .pldl3strm => 5
+  | .plil1keep => 8  | .plil1strm => 9
+  | .plil2keep => 10 | .plil2strm => 11
+  | .plil3keep => 12 | .plil3strm => 13
+  | .pstl1keep => 16 | .pstl1strm => 17
+  | .pstl2keep => 18 | .pstl2strm => 19
+  | .pstl3keep => 20 | .pstl3strm => 21
 
 /-- Scalar memory instruction matcher dispatching `.imm` (`posOp`) vs `.reg` (`regOp`). -/
 def memScalarMatches (posOp regOp : ArmXmlOp) (w : RegWidth) (scale : Nat)
@@ -249,14 +250,19 @@ def pairMemMatches (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth
     evalConstInt imm = .ok off ∧
     off = signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)
 
-/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5). -/
+/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5), including `:lo12:sym`
+for 4 KiB page-aligned addressing (`baseAddr % 4096 = 0`; only hardware-sound under
+`ArmXmlKrakenPageDecodeRel` / `Arm64V2PageCodeLoaded` / `Arm64.Native.byteSemRo`). -/
 def addSubEMatches (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
-    (rhs : ExtOrImmReg) (dec : ArmXmlDecoded) : Prop :=
+    (rhs : ExtOrImmReg) (dec : ArmXmlDecoded)
+    (labels : String → Option Nat := fun _ => none) : Prop :=
   dec.width = w ∧ dec.vals.fget .rd = rdCode ∧ dec.vals.fget .rn = rnCode ∧
   match rhs with
   | .imm { imm, shift } =>
     dec.op = immOp ∧ dec.vals.fget .sh = immShiftCode shift ∧
-    ∃ v, evalConstInt imm = .ok v ∧ v = Int.ofNat (dec.vals.fget .imm12)
+    ((∃ v, evalConstInt imm = .ok v ∧ v = Int.ofNat (dec.vals.fget .imm12)) ∨
+     (shift = .S0 ∧ ∃ l tgtPc, imm = .lo12 (.label l) ∧ labels l = some tgtPc ∧
+       dec.vals.fget .imm12 = tgtPc % 4096))
   | .ext { reg, ext } =>
     dec.op = extOp ∧
     reg.w = expectedExtRegWidth w ext.type ∧
@@ -283,7 +289,8 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
   match ins with
   -- Class 1 & Class 4 (`_e` imm/ext)
-  | ⟨w, .ADD_e rd rn rhs⟩ => addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec
+  | ⟨w, .ADD_e rd rn rhs⟩ =>
+    addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec labels
   | ⟨w, .ADDS_e rd rn rhs⟩ =>
     addSubEMatches .addsImm .addsExt w (regZrCode rd) (regSpCode rn) rhs dec
   | ⟨w, .SUB_e rd rn rhs⟩ => addSubEMatches .subImm .subExt w (regSpCode rd) (regSpCode rn) rhs dec
@@ -488,70 +495,28 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm
   | ⟨_, .PRFM prfop a⟩ =>
     memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec
-  | ⟨.W64, .NEON op⟩ =>
-    match op with
-    | .VLDR .w64 vt a => memScalarMatches .vldr64Pos .vldr64Reg .W64 8 (vRegCode vt) a dec
-    | .VLDR .w128 vt a => memScalarMatches .vldr128Pos .vldr128Reg .W64 16 (vRegCode vt) a dec
-    | .VSTR .w64 vt a => memScalarMatches .vstr64Pos .vstr64Reg .W64 8 (vRegCode vt) a dec
-    | .VSTR .w128 vt a => memScalarMatches .vstr128Pos .vstr128Reg .W64 16 (vRegCode vt) a dec
-    | .VLDUR .w64 vt u => memUnscaledMatches .vldur64 .W64 (vRegCode vt) u dec
-    | .VLDUR .w128 vt u => memUnscaledMatches .vldur128 .W64 (vRegCode vt) u dec
-    | .VSTUR .w64 vt u => memUnscaledMatches .vstur64 .W64 (vRegCode vt) u dec
-    | .VSTUR .w128 vt u => memUnscaledMatches .vstur128 .W64 (vRegCode vt) u dec
-    | .VADD arr vd vn vm =>
-      dec.op = (match arr with | .v4s => .vadd4s | .v2d => .vadd2d) ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .VSUB arr vd vn vm =>
-      dec.op = (match arr with | .v4s => .vsub4s | .v2d => .vsub2d) ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .VBIT2 bitOp vd vn vm =>
-      dec.op = (match bitOp with | .and => .vand16b | .orr => .vorr16b | .eor => .veor16b) ∧
-      dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
-    | .VMVN vd vn =>
-      dec.op = .vmvn16b ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .SHL_I .v4s vd vn sh =>
-      dec.op = .vshl4s ∧ dec.width = .W64 ∧ sh < 32 ∧ dec.vals.fget .imm5 = sh ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .SHL_I .v2d vd vn sh =>
-      dec.op = .vshl2d ∧ dec.width = .W64 ∧ sh < 64 ∧ dec.vals.fget .imm6 = sh ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .USHR_I .v4s vd vn sh =>
-      dec.op = .vushr4s ∧ dec.width = .W64 ∧ 1 ≤ sh ∧ sh ≤ 32 ∧
-      dec.vals.fget .imm5 + sh = 32 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .USHR_I .v2d vd vn sh =>
-      dec.op = .vushr2d ∧ dec.width = .W64 ∧ 1 ≤ sh ∧ sh ≤ 64 ∧
-      dec.vals.fget .imm6 + sh = 64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn
-    | .FMOV_D_X vd xn =>
-      dec.op = .fmovDX ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = regZrCode xn
-    | .FMOV_X_D xd vn =>
-      dec.op = .fmovXD ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .INS_D1_X vd xn =>
-      dec.op = .insD1X ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = regZrCode xn
-    | .UMOV_W_S xd vn idx =>
-      dec.op = .umovWS ∧ dec.width = .W64 ∧ idx < 4 ∧ dec.vals.fget .idx2 = idx ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .UMOV_X_D1 xd vn =>
-      dec.op = .umovXD1 ∧ dec.width = .W64 ∧
-      dec.vals.fget .rd = regZrCode xd ∧ dec.vals.fget .rn = vRegCode vn
-    | .ZIP1_2D vd vn vm =>
-      dec.op = .zip12d ∧ dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
-    | .EXT_16B vd vn vm imm4 =>
-      dec.op = .ext16b ∧ dec.width = .W64 ∧ imm4 < 16 ∧ dec.vals.fget .imm4 = imm4 ∧
-      dec.vals.fget .rd = vRegCode vd ∧ dec.vals.fget .rn = vRegCode vn ∧
-      dec.vals.fget .rm = vRegCode vm
-    | .BSL_16B vd vn vm =>
-      dec.op = .bsl16b ∧ dec.width = .W64 ∧ dec.vals.fget .rd = vRegCode vd ∧
-      dec.vals.fget .rn = vRegCode vn ∧ dec.vals.fget .rm = vRegCode vm
   | _ => False
+
+/-- True iff `ins` does not use 4 KiB page-relative label resolution (`ADRP (.label _)` or
+`ADD :lo12:(.label _)`), which is only hardware-sound when `baseAddr % 4096 = 0`. -/
+def noPageRelInstr : Instr → Bool
+  | ⟨_, .ADRP _ (.label _)⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), _⟩)⟩ => false
+  | _ => true
+
+/-- True iff directive `d` avoids 4 KiB page-relative label instructions. -/
+def noPageRelDir : Directive → Bool
+  | .instr ins => noPageRelInstr ins
+  | _ => true
+
+/-- True iff every directive in `prog` avoids 4 KiB page-relative label instructions. -/
+def noPageRelProg (prog : Program) : Bool :=
+  prog.all noPageRelDir
+
+/-- Non-page-relative subset of `ArmMatchesKraken`, hardware-sound at every 4-byte-aligned
+load address (`ADRP (.label _)` and `ADD :lo12:(.label _)` are rejected). -/
+def ArmMatchesKrakenNoPage (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
+    (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
+  noPageRelInstr ins = true ∧ ArmMatchesKraken dec ins pc labels poolAddr
 
 end LeanQbe.T.Arm64.AsmV2

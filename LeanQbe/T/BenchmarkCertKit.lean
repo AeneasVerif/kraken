@@ -12,19 +12,20 @@ import Kraken.Separation
 # Target-Generic Verification Kit (`BenchmarkCertKit`)
 
 Arch-neutral separation-logic extraction, `LegalTarget.legalSig` helpers for `i64` signatures,
-`LinkedCert` -> `Compiled` bridges, `BenchAbi` abstraction, and generic `FnSpec`/`TargetInit`
-combinators shared across `Amd64` and `Arm64` certified modules (`0` `Amd64`/`Arm64`/`Kraken.X64`/
+`LinkedCert` -> `Compiled` bridges, `BenchAbi` abstraction, generic `FnSpec`/`TargetInit`
+combinators, and `BenchCompiledBundle` / `DualBenchCompiledBundle` (`bench_compiled_bundle!`)
+shared across `Amd64` and `Arm64` certified modules (`0` `Amd64`/`Arm64`/`Kraken.X64`/
 `Kraken.AArch64` imports).
 -/
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.BenchmarkCertKit
 
+public section
+
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LinkRec Kraken
+open LeanQbe.T LeanQbe.T.LinkRec
 
 /-! ## 1. Separation-Logic, Signature, & Single-Function Helpers -/
 
@@ -40,25 +41,35 @@ theorem legalSig_singleton_i64_tys {lt : LegalTarget} (hi64 : lt.legalSig [i64] 
     lt.legalTys i64 = [i64] := by
   simpa only [LegalTarget.legalSig, List.append_nil] using hi64
 
+/-- Any signature list whose elements are all `i64` is fixed by `lt.legalSig`. -/
+theorem legalSig_of_all_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
+    ∀ {ts : List Ty}, (ts.all (· == i64)) = true → lt.legalSig ts = ts
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨rfl, hts⟩
+    simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys hi64, List.cons_append,
+      List.nil_append, legalSig_of_all_i64 hi64 hts]
+
 theorem legalSig_two_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
-    lt.legalSig [i64, i64] = [i64, i64] := by
-  simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys hi64, List.cons_append,
-    List.nil_append]
+    lt.legalSig [i64, i64] = [i64, i64] :=
+  legalSig_of_all_i64 hi64 rfl
 
 theorem legalSig_three_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
-    lt.legalSig [i64, i64, i64] = [i64, i64, i64] := by
-  simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys hi64, List.cons_append,
-    List.nil_append]
+    lt.legalSig [i64, i64, i64] = [i64, i64, i64] :=
+  legalSig_of_all_i64 hi64 rfl
+
+theorem legalSig_four_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
+    lt.legalSig [i64, i64, i64, i64] = [i64, i64, i64, i64] :=
+  legalSig_of_all_i64 hi64 rfl
 
 theorem legalSig_five_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
-    lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64] := by
-  simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys hi64, List.cons_append,
-    List.nil_append]
+    lt.legalSig [i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64] :=
+  legalSig_of_all_i64 hi64 rfl
 
 theorem legalSig_six_i64 {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
-    lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] := by
-  simp only [LegalTarget.legalSig, legalSig_singleton_i64_tys hi64, List.cons_append,
-    List.nil_append]
+    lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] :=
+  legalSig_of_all_i64 hi64 rfl
 
 /-- Generic closed `FnSpec` wrapper for single-function modules `{ fns := [f] }`. -/
 theorem single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {maxBound : Nat}
@@ -74,7 +85,7 @@ theorem single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {maxBou
     (hnoex : ∀ args m Q X X',
       Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
     T.Defined hh f.name ∧ T.FnSpec hh f.name (Γ f.name f.as f.rs) (M.bound f.name) 0 :=
-  M.fnSpec_noExit_id ⟨[f], [], []⟩ rfl hh Γ k₀ hc hu hacyc
+  M.fnSpec_noExit_id { fns := [f], externs := [], exits := [] } rfl hh Γ k₀ hc hu hacyc
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hwf)
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hsupp)
     (fun g hg => by simp only [List.mem_singleton] at hg; subst hg; exact hwp)
@@ -147,14 +158,15 @@ theorem linkedCert_checkCompile {T : Target} {L : TargetLayout T} {lt : LegalTar
   exact linkedCert_checkLit cert
 
 /-- Convert a zero-extern `LinkedCert` to a literal-backed `Compiled` bundle with zero
-recompilation. -/
-@[expose] noncomputable def linkedCert_to_compiled {T : Target} {L : TargetLayout T}
+recompilation (using `chunksCode` / `chunksBounds` so `compile := true` certs stay computable). -/
+@[expose] def linkedCert_to_compiled {T : Target} {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {mod : Module}
     {exits : List Sym} {nX maxB : Nat}
     (cert : LinkedCert T L lt hcl mod [] exits nX maxB) :
     Compiled T lt [] exits nX mod.fns (chunksHints cert.chunks) maxB :=
   compileCheckedLit T L lt hcl [] exits nX mod.fns (chunksHints cert.chunks) maxB
-    cert.code cert.bounds (linkedCert_compileModule cert) (linkedCert_checkLit cert)
+    (chunksCode cert.chunks) (chunksBounds cert.chunks)
+    (linkedCert_compileModule cert) (linkedCert_checkLit cert)
 
 /-! ## 3. Architecture-Neutral `BenchAbi` & Generic `Eventually` Lifts -/
 
@@ -220,6 +232,41 @@ structure BenchAbi where
     T.ArgsIn (as := [i64]) (v, ()) st → argAt 0 st = v
   exitSpOk_of_spEntry : ∀ {st},
     T.frameSpec.spEntry (T.mach.getGpr st T.frame.sp) → exitSpOk st
+
+/-- Combined callee-saved register + stack-pointer preservation predicate over `BenchAbi`. -/
+@[expose, reducible] def BenchAbi.calleeSpOk (A : BenchAbi)
+    (s s' : A.T.mach.MData) : Prop :=
+  A.calleeSavedOk s s' ∧ A.spRestored s s'
+
+theorem BenchAbi.calleeSpOk_of_restored (A : BenchAbi) {s s' : A.T.mach.MData}
+    (h : A.T.Restored s s') : A.calleeSpOk s s' :=
+  ⟨A.calleeSavedOk_of_restored h, A.spRestored_of_restored h⟩
+
+/-- Cast an environment-indexed `T.FnSpec` to concrete parameter/result lists and `spec`. -/
+theorem abi_fnSpec_cast {T : Target} {hh : T.mach.Host} {Γ : Env} {f : Fn}
+    {as' bs' : List Ty} {spec : Spec as' bs'} {b nX : Nat}
+    (hfn : T.FnSpec hh f.name (Γ f.name f.as f.rs) b nX)
+    (has : f.as = as') (hrs : f.rs = bs') (hspec : Γ f.name as' bs' = spec) :
+    T.FnSpec hh f.name spec b nX := by
+  cases has; cases hrs; cases hspec; exact hfn
+
+/-- Generic closed no-exit `FnSpec` extractor for all-`i64` functions in a `Compiled` module. -/
+theorem abi_module_noExit_fnspec {T : Target} [PostPairOk T] {lt : LegalTarget}
+    {maxB : Nat} (mod : Module) {fns : List Fn} {hints : List T.toIsa.Hints}
+    (hmod_fns : mod.fns = fns)
+    (M : Compiled T lt [] [] 0 fns hints maxB) (hh : T.mach.Host) (Γ : Env)
+    (hi64 : lt.legalSig [i64] = [i64])
+    (hacyc : mod.checkAcyclic = true) (hwf : ∀ g ∈ mod.fns, g.Wf)
+    (hsupp : ∀ g ∈ mod.fns, (g.earlyOpt).body.supportsSource lt = true)
+    (hwp : ∀ g ∈ mod.fns, ∀ xs m Q X, Γ g.name g.as g.rs xs m Q X → Func.wp Γ g.body xs m Q X)
+    (k₀ : Nat) (hc : M.code.IsInfixAt (T.mach.prog hh) k₀) (hu : T.LabelsUnique hh)
+    {f : Fn} (hf : f ∈ mod.fns)
+    (has_i64 : (f.as.all (· == i64)) = true) (hrs_i64 : (f.rs.all (· == i64)) = true)
+    (hnoex : ∀ args m Q X X',
+      Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
+    T.Defined hh f.name ∧ T.FnSpec hh f.name (Γ f.name f.as f.rs) (M.bound f.name) 0 :=
+  M.fnSpec_noExit_id mod hmod_fns hh Γ k₀ hc hu hacyc hwf hsupp hwp hf
+    (legalSig_of_all_i64 hi64 has_i64) (legalSig_of_all_i64 hi64 hrs_i64) hnoex
 
 section AbiLifts
 
@@ -395,6 +442,22 @@ theorem abi_run_sep0 {fns : List Fn} {hints : List A.T.toIsa.Hints} {as : List T
       (sep_mono (fun _ => sep_mono (fun _ e => e ▸ hP)) hm')⟩
   · exact hx.elim
 
+/-- Postcondition-weakened `abi_run_sep0` for witnesses deriving extra properties from `st`. -/
+theorem abi_run_sep0_weaken {fns : List Fn} {hints : List A.T.toIsa.Hints} {as : List Ty}
+    (M : Compiled A.T A.lt [] [] 0 fns hints 2048) {sym : Sym} {spec : Spec as []}
+    (hfn : A.T.FnSpec M.host sym spec (M.bound sym) 0)
+    (bytes : List UInt8) (xs : Tup Val as) (hlen : bytes.length ≤ 8192)
+    (hargs : (A.T.toIsa.assignArgs as).isSome = true) {P : Mem 64 → Prop}
+    (hspec : spec xs (bytes.At 0x1000#64) (fun _ m' => P m') (fun _ _ _ _ => False))
+    {post : A.T.mach.State → Prop}
+    (hpost : ∀ st, A.T.mach.pc st = A.init.ra0 →
+      (A.T.mach.mem (A.T.mach.data st) =⋆ P ⋆ A.initExitFrame (M.bound sym) ⋆ emp) → post st) :
+    Eventually (A.T.mach.step M.host) post
+      (A.T.mach.mkState (A.init.initState (M.bound sym) bytes xs)
+        (A.T.mach.labelAddr M.host sym)) :=
+  eventually_weaken _ _ _ _ (fun st ⟨hpc, hm⟩ => hpost st hpc hm)
+    (abi_run_sep0 A M hfn bytes xs hlen hargs hspec)
+
 /-- Run a non-exiting `rs = [i64]` function returning `v` and establishing `P` on `M.host`. -/
 theorem abi_run_ret1_sep_i64 {fns : List Fn} {hints : List A.T.toIsa.Hints} {as : List Ty}
     (M : Compiled A.T A.lt [] [] 0 fns hints 2048) {sym : Sym} {spec : Spec as [i64]}
@@ -433,6 +496,25 @@ theorem abi_run_ret1_i64 {fns : List Fn} {hints : List A.T.toIsa.Hints} {as : Li
       (Nat.le_trans hlen A.maxMem_ge) hargs hspec hQ A.maxStack_ge)
   rintro st ⟨hpc, hrets⟩
   exact ⟨hpc, A.retGpr_eq_of_retsIn hrets⟩
+
+/-- Run a non-exiting `rs = [i64]` function returning `v` and establishing pure `φ` on `M.host`. -/
+theorem abi_run_ret1_prop_i64 {fns : List Fn} {hints : List A.T.toIsa.Hints} {as : List Ty}
+    (M : Compiled A.T A.lt [] [] 0 fns hints 2048) {sym : Sym} {spec : Spec as [i64]}
+    (hfn : A.T.FnSpec M.host sym spec (M.bound sym) 0)
+    (bytes : List UInt8) (xs : Tup Val as) (v : BitVec 64) {φ : Prop}
+    (hlen : bytes.length ≤ 8192) (hargs : (A.T.toIsa.assignArgs as).isSome = true)
+    {Q : Post [i64]} (hspec : spec xs (bytes.At 0x1000#64) Q (fun _ _ _ _ => False))
+    (hQ : ∀ rets m', Q rets m' → rets = (v, ()) ∧ φ) :
+    Eventually (A.T.mach.step M.host)
+      (fun st => A.T.mach.pc st = A.init.ra0 ∧ A.retGpr (A.T.mach.data st) = v ∧ φ)
+      (A.T.mach.mkState (A.init.initState (M.bound sym) bytes xs)
+        (A.T.mach.labelAddr M.host sym)) := by
+  refine A.init.run_fnSpec M hfn bytes xs
+    (Nat.le_trans hlen A.maxMem_ge) hargs hspec ?_ A.maxStack_ge
+  rintro st (⟨hpc, rets, m', hq, hrets, _⟩ | ⟨_, _, _, _, hx, _⟩)
+  · obtain ⟨rfl, hφ⟩ := hQ rets m' hq
+    exact ⟨hpc, A.retGpr_eq_of_retsIn hrets, hφ⟩
+  · exact hx.elim
 
 /-- Run an exiting `Compiled` function reaching abnormal exit label `g` with `[i64]` arg `v`. -/
 theorem abi_run_exit1_i64 {exits : List Sym} {nX : Nat} {fns : List Fn}
@@ -501,5 +583,153 @@ theorem abi_run_rec_exit1_i64 {exits : List Sym} {nX fuel : Nat} {fns : List Fn}
     exact ⟨hpc, A.arg0_eq_of_argsIn has⟩
 
 end AbiLifts
+
+/-! ## 5. Single- & Dual-Architecture Benchmark `Compiled` Bundles (`bench_compiled_bundle!`) -/
+
+/-- Literal-backed `Compiled` benchmark bundle derived from a zero-extern `LinkedCert` over
+`A : BenchAbi`, packaging `cert`, `hints`, `compiled`, `check`, and `supportsSource`. -/
+structure BenchCompiledBundle (A : BenchAbi) (mod : Module)
+    (exits : List Sym := []) (nX : Nat := 0) (maxB : Nat := 2048) where
+  cert : LinkedCert A.T A.L A.lt A.hcl mod [] exits nX maxB
+  hints : List A.T.toIsa.Hints
+  compiled : Compiled A.T A.lt [] exits nX mod.fns hints maxB
+  check : checkCompile A.T A.L A.lt [] exits nX mod.fns hints maxB = true
+  supportsSource : ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource A.lt = true
+
+namespace BenchCompiledBundle
+
+/-- Construct a `BenchCompiledBundle` from a zero-extern `LinkedCert` with zero recompilation. -/
+@[expose, reducible] def ofCert (A : BenchAbi) {mod : Module}
+    {exits : List Sym} {nX maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl mod [] exits nX maxB) :
+    BenchCompiledBundle A mod exits nX maxB where
+  cert := cert
+  hints := chunksHints cert.chunks
+  compiled := linkedCert_to_compiled cert
+  check := linkedCert_checkCompile cert
+  supportsSource := cert.supportsAll
+
+/-- Instantiate any `BenchAbi`-parameterized theorem on `B.compiled` using `B.supportsSource`. -/
+theorem apply {A : BenchAbi} {mod : Module} {exits : List Sym} {nX maxB : Nat}
+    (B : BenchCompiledBundle A mod exits nX maxB)
+    {Claim : ∀ {hints}, Compiled A.T A.lt [] exits nX mod.fns hints maxB → Prop}
+    (thm : ∀ {hints} (M : Compiled A.T A.lt [] exits nX mod.fns hints maxB),
+      (∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource A.lt = true) → Claim M) :
+    Claim B.compiled :=
+  thm B.compiled B.supportsSource
+
+end BenchCompiledBundle
+
+/-- Dual-architecture benchmark `Compiled` bundle pairing `BenchCompiledBundle` across two
+`BenchAbi` targets (`A₁`, `A₂`) for the same `Module`. -/
+structure DualBenchCompiledBundle (A₁ A₂ : BenchAbi) (mod : Module)
+    (exits : List Sym := []) (nX : Nat := 0) (maxB : Nat := 2048) where
+  fst : BenchCompiledBundle A₁ mod exits nX maxB
+  snd : BenchCompiledBundle A₂ mod exits nX maxB
+
+namespace DualBenchCompiledBundle
+
+/-- Construct a `DualBenchCompiledBundle` from two zero-extern `LinkedCert`s over `A₁` and `A₂`. -/
+@[expose, reducible] def ofCerts (A₁ A₂ : BenchAbi) {mod : Module}
+    {exits : List Sym} {nX maxB : Nat}
+    (c₁ : LinkedCert A₁.T A₁.L A₁.lt A₁.hcl mod [] exits nX maxB)
+    (c₂ : LinkedCert A₂.T A₂.L A₂.lt A₂.hcl mod [] exits nX maxB) :
+    DualBenchCompiledBundle A₁ A₂ mod exits nX maxB :=
+  ⟨BenchCompiledBundle.ofCert A₁ c₁, BenchCompiledBundle.ofCert A₂ c₂⟩
+
+/-- Paired `checkCompile = true` certificate theorem across both architectures. -/
+theorem check_pair {A₁ A₂ : BenchAbi} {mod : Module} {exits : List Sym} {nX maxB : Nat}
+    (B : DualBenchCompiledBundle A₁ A₂ mod exits nX maxB) :
+    checkCompile A₁.T A₁.L A₁.lt [] exits nX mod.fns B.fst.hints maxB = true ∧
+      checkCompile A₂.T A₂.L A₂.lt [] exits nX mod.fns B.snd.hints maxB = true :=
+  ⟨B.fst.check, B.snd.check⟩
+
+/-- Paired `supportsSource = true` theorem across both architectures. -/
+theorem supportsSource_pair {A₁ A₂ : BenchAbi} {mod : Module} {exits : List Sym} {nX maxB : Nat}
+    (B : DualBenchCompiledBundle A₁ A₂ mod exits nX maxB) :
+    (∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource A₁.lt = true) ∧
+      (∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource A₂.lt = true) :=
+  ⟨B.fst.supportsSource, B.snd.supportsSource⟩
+
+/-- Lift any `BenchAbi`-parametric theorem simultaneously onto both compiled bundles `(fst, snd)`.
+-/
+theorem applyPair {A₁ A₂ : BenchAbi} [PostPairOk A₁.T] [PostPairOk A₂.T]
+    {mod : Module} {exits : List Sym} {nX maxB : Nat}
+    (B : DualBenchCompiledBundle A₁ A₂ mod exits nX maxB)
+    {Claim : ∀ (A : BenchAbi) {hints},
+      Compiled A.T A.lt [] exits nX mod.fns hints maxB → Prop}
+    (thm : ∀ (A : BenchAbi) [PostPairOk A.T] {hints}
+      (M : Compiled A.T A.lt [] exits nX mod.fns hints maxB),
+      (∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource A.lt = true) → Claim A M) :
+    Claim A₁ B.fst.compiled ∧ Claim A₂ B.snd.compiled :=
+  ⟨thm A₁ B.fst.compiled B.fst.supportsSource, thm A₂ B.snd.compiled B.snd.supportsSource⟩
+
+end DualBenchCompiledBundle
+
+/-- Reducible `checkCompile = true` proposition inferred directly from a zero-extern `LinkedCert`.
+-/
+@[expose, reducible] def LinkedCert.CheckCompileProp {T : Target} {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {mod : Module}
+    {exits : List Sym} {nX maxB : Nat}
+    (_cert : LinkedCert T L lt hcl mod [] exits nX maxB)
+    (hints : List T.toIsa.Hints) : Prop :=
+  checkCompile T L lt [] exits nX mod.fns hints maxB = true
+
+/-- Reducible `supportsSource = true` proposition inferred directly from a `LinkedCert`. -/
+@[expose, reducible] def LinkedCert.SupportsSourceProp {T : Target} {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {mod : Module}
+    {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxB : Nat}
+    (_cert : LinkedCert T L lt hcl mod ext₀ exits nX maxB) : Prop :=
+  ∀ f ∈ mod.fns, (f.earlyOpt).body.supportsSource lt = true
+
+/-- `bench_compiled_bundle! [noncomputable] bundleId abi1 abi2 cert1 cert2` emits a
+`DualBenchCompiledBundle` (`bundleId`) from two zero-extern `LinkedCert`s over `abi1` and `abi2`. -/
+syntax "bench_compiled_bundle! " ("noncomputable ")?
+    ident term:arg term:arg term:arg term:arg : command
+
+/-- `bench_compiled_decls! [noncomputable] hintsId checkId compiledId suppId abi cert` emits the
+four standard unpacked single-architecture benchmark declarations (`Hints`, `checkCompile`,
+`Compiled`, and `supportsSource`) from `cert` over `abi : BenchAbi`. -/
+syntax "bench_compiled_decls! " ("noncomputable ")?
+    ident ident ident ident term:arg term:arg : command
+
+end
+
+public meta section
+
+macro_rules
+  | `(bench_compiled_bundle! $bundleId:ident $abi1:term $abi2:term $cert1:term $cert2:term) =>
+    `(@[expose, reducible] def $bundleId :=
+        LeanQbe.T.BenchmarkCertKit.DualBenchCompiledBundle.ofCerts $abi1 $abi2 $cert1 $cert2)
+  | `(bench_compiled_bundle! noncomputable
+        $bundleId:ident $abi1:term $abi2:term $cert1:term $cert2:term) =>
+    `(@[expose, reducible] noncomputable def $bundleId :=
+        LeanQbe.T.BenchmarkCertKit.DualBenchCompiledBundle.ofCerts $abi1 $abi2 $cert1 $cert2)
+  | `(bench_compiled_decls! $hintsId:ident $checkId:ident $compiledId:ident $suppId:ident
+        $abi:term $cert:term) =>
+    `(@[expose] def $hintsId : List ($abi).T.toIsa.Hints :=
+        LeanQbe.T.chunksHints ($cert).chunks
+      theorem $checkId :
+          LeanQbe.T.BenchmarkCertKit.LinkedCert.CheckCompileProp $cert $hintsId :=
+        LeanQbe.T.BenchmarkCertKit.linkedCert_checkCompile $cert
+      @[expose] def $compiledId :=
+        LeanQbe.T.BenchmarkCertKit.linkedCert_to_compiled $cert
+      theorem $suppId :
+          LeanQbe.T.BenchmarkCertKit.LinkedCert.SupportsSourceProp $cert :=
+        ($cert).supportsAll)
+  | `(bench_compiled_decls! noncomputable
+        $hintsId:ident $checkId:ident $compiledId:ident $suppId:ident $abi:term $cert:term) =>
+    `(@[expose] noncomputable def $hintsId : List ($abi).T.toIsa.Hints :=
+        LeanQbe.T.chunksHints ($cert).chunks
+      theorem $checkId :
+          LeanQbe.T.BenchmarkCertKit.LinkedCert.CheckCompileProp $cert $hintsId :=
+        LeanQbe.T.BenchmarkCertKit.linkedCert_checkCompile $cert
+      @[expose] noncomputable def $compiledId :=
+        LeanQbe.T.BenchmarkCertKit.linkedCert_to_compiled $cert
+      theorem $suppId :
+          LeanQbe.T.BenchmarkCertKit.LinkedCert.SupportsSourceProp $cert :=
+        ($cert).supportsAll)
+
+end
 
 end LeanQbe.T.BenchmarkCertKit

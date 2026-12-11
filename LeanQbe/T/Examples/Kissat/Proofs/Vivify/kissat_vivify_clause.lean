@@ -66,7 +66,8 @@ private abbrev VivClausePostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bit
     VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
     VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
     h'.cur_vars = h0.cur_vars → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
-    h'.arena_len = h0.arena_len → h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
+    h'.arena_len = h0.arena_len → h'.first_reducible = h0.first_reducible →
+    h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
     h'.extend_len = h0.extend_len → (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
     arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat →

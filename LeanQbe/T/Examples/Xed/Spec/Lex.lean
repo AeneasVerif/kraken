@@ -1006,4 +1006,84 @@ public theorem list_mapM_ok_id {α β : Type} (parse : β → Except String α) 
     have hxs := ih (fun y hy => h y (List.mem_cons_of_mem x hy))
     simp only [List.map_cons, List.mapM_cons, hx, hxs, bind, Except.bind, pure, Except.pure]
 
+/-! ## Parametric Radix Formatting & Round-Trip Lemmas (`base > 1`) -/
+
+/-- Parse digits in base `base` using `parseDigit`, accumulating into `acc`. -/
+@[expose] public def parseRadixAux (base : Nat) (parseDigit : Char → Option Nat)
+    (acc : Nat) : List Char → Option Nat
+  | [] => some acc
+  | c :: cs =>
+    match parseDigit c with
+    | none => none
+    | some d => parseRadixAux base parseDigit (acc * base + d) cs
+
+/-- Format a positive natural number in base `base > 1` using `digitCh` (`0` maps to `[]`). -/
+@[expose] public def natToRadixCharsPos (base : Nat) (hbase : 1 < base)
+    (digitCh : Nat → Char) (n : Nat) : List Char :=
+  if h : n = 0 then []
+  else
+    have _ : n / base < n := Nat.div_lt_self (Nat.pos_of_ne_zero h) hbase
+    natToRadixCharsPos base hbase digitCh (n / base) ++ [digitCh (n % base)]
+termination_by n
+
+public theorem parseRadixAux_append (base : Nat) (parseDigit : Char → Option Nat)
+    (acc : Nat) (xs ys : List Char) :
+    parseRadixAux base parseDigit acc (xs ++ ys) =
+      match parseRadixAux base parseDigit acc xs with
+      | none => none
+      | some acc' => parseRadixAux base parseDigit acc' ys := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons c xs ih =>
+    simp only [List.cons_append, parseRadixAux]
+    cases parseDigit c with
+    | none => rfl
+    | some d => exact ih (acc * base + d)
+
+public theorem parseRadixAux_natToRadixCharsPos (base : Nat) (hbase : 1 < base)
+    (parseDigit : Char → Option Nat) (digitCh : Nat → Char)
+    (hrt : ∀ {d}, d < base → parseDigit (digitCh d) = some d)
+    (n : Nat) (hn : n ≠ 0) (acc : Nat) :
+    parseRadixAux base parseDigit acc (natToRadixCharsPos base hbase digitCh n) =
+      some (acc * base ^ (natToRadixCharsPos base hbase digitCh n).length + n) := by
+  induction n using Nat.strongRecOn generalizing acc with
+  | ind n ih =>
+    rw [natToRadixCharsPos.eq_def]
+    simp only [hn, ↓reduceDIte]
+    rw [parseRadixAux_append]
+    by_cases hq : n / base = 0
+    · have hpos : natToRadixCharsPos base hbase digitCh (n / base) = [] := by
+        rw [natToRadixCharsPos.eq_def]; simp [hq]
+      rw [hpos]
+      have hmodLt : n % base < base := Nat.mod_lt n (by omega)
+      simp only [List.nil_append, List.length_singleton, Nat.pow_one, parseRadixAux, hrt hmodLt]
+      congr 1
+      have hdm := Nat.div_add_mod n base
+      rw [hq, Nat.mul_zero, Nat.zero_add] at hdm
+      omega
+    · have hdiv : n / base < n := Nat.div_lt_self (Nat.pos_of_ne_zero hn) hbase
+      rw [ih (n / base) hdiv hq acc]
+      have hmodLt : n % base < base := Nat.mod_lt n (by omega)
+      simp only [parseRadixAux, hrt hmodLt, List.length_append, List.length_singleton, Nat.pow_succ]
+      congr 1
+      have hdm : n / base * base + n % base = n := by
+        have := Nat.div_add_mod n base; rw [Nat.mul_comm] at this; exact this
+      rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, hdm]
+
+public theorem natToRadixCharsPos_chars (base : Nat) (hbase : 1 < base)
+    (digitCh : Nat → Char) (n : Nat) :
+    ∀ c ∈ natToRadixCharsPos base hbase digitCh n, ∃ d, c = digitCh d := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [natToRadixCharsPos.eq_def]
+    by_cases hn : n = 0
+    · simp only [hn, ↓reduceDIte]; intro c hc; simp at hc
+    · simp only [hn, ↓reduceDIte]
+      intro c hc
+      rw [List.mem_append] at hc
+      rcases hc with hc1 | hc2
+      · exact ih (n / base) (Nat.div_lt_self (Nat.pos_of_ne_zero hn) hbase) c hc1
+      · simp only [List.mem_singleton] at hc2
+        exact ⟨n % base, hc2⟩
+
 end LeanQbe.T.Examples.Xed.Spec.Lex

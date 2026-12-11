@@ -504,7 +504,7 @@ private theorem callMulDisj
   obtain ⟨out0, as, bs, hout0, has, hbs, hva, hlta, hvb, hltb, hmem⟩ := elim_any_mem_mem hm
   exact wp_void_call (hMul _ m _ _ (Or.inl ⟨as, bs, out0, R, has, hbs, hout0,
     by dsimp only; rw [hvb]; exact hltb, hmem, fun rs m' hrs hrel hm' =>
-      intro_mem3 hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb]; rfl)
+      intro_mem3 hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb])
         (montMul_lt a b) has hva hlta hbs hvb hltb hm'⟩)) hk
 
 private theorem callMulAliasA
@@ -516,7 +516,7 @@ private theorem callMulAliasA
   obtain ⟨as, bs, has, hbs, hva, hlta, hvb, hltb, hmem⟩ := elim_mem_mem hm
   exact wp_void_call (hMul _ m _ _ (Or.inr <| Or.inl ⟨rfl, as, bs, R, has, hbs,
     by dsimp only; rw [hvb]; exact hltb, hmem, fun rs m' hrs hrel hm' =>
-      intro_mem2 hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb]; rfl)
+      intro_mem2 hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb])
         (montMul_lt a b) hbs hvb hltb hm'⟩)) hk
 
 private theorem callMulAliasB
@@ -528,7 +528,7 @@ private theorem callMulAliasB
   obtain ⟨as, bs, has, hbs, hva, hlta, hvb, hltb, hmem⟩ := elim_mem_mem hm
   exact wp_void_call (hMul _ m _ _ (Or.inr <| Or.inr <| Or.inl ⟨rfl, as, bs, R, has, hbs,
     by dsimp only; rw [hvb]; exact hltb, hmem, fun rs m' hrs hrel hm' =>
-      intro_mem2 has hva hlta hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb]; rfl)
+      intro_mem2 has hva hlta hrs (by rw [(hrel.2 (by rw [hva]; exact hlta)).2.1, hva, hvb])
         (montMul_lt a b) hm'⟩)) hk
 
 private theorem callSqrDisj
@@ -540,7 +540,7 @@ private theorem callSqrDisj
   obtain ⟨out0, as, hout0, has, hva, hlta, hmem⟩ := elim_any_mem hm
   exact wp_void_call (hSqr _ m _ _ (Or.inl ⟨as, out0, R, has, hout0,
     Nat.lt_trans (hva.symm ▸ hlta) P256ADX.p256_lt_sqr_bound, hmem, fun rs m' hrs hrel hm' =>
-      intro_mem2 hrs (by rw [hrel.2.2.1, hva]; rfl) (montSqr_lt a) has hva hlta hm'⟩)) hk
+      intro_mem2 hrs (by rw [hrel.2.2.1, hva]) (montSqr_lt a) has hva hlta hm'⟩)) hk
 
 private theorem callSqrAlias
     (hSqr : ∀ args m Q X, p256SqrSpec args m Q X → Γ "p256_sqr" [i64, i64] [] args m Q X)
@@ -551,7 +551,7 @@ private theorem callSqrAlias
   obtain ⟨as, has, hva, hlta, hmem⟩ := feMem_elim hm
   exact wp_void_call (hSqr _ m _ _ (Or.inr ⟨rfl, as, R, has,
     Nat.lt_trans (hva.symm ▸ hlta) P256ADX.p256_lt_sqr_bound, hmem, fun rs m' hrs hrel hm' =>
-      feMem_intro hrs (by rw [hrel.2.2.1, hva]; rfl) (montSqr_lt a) hm'⟩)) hk
+      feMem_intro hrs (by rw [hrel.2.2.1, hva]) (montSqr_lt a) hm'⟩)) hk
 
 private theorem callAddDisj
     (hAdd : ∀ args m Q X, p256AddEccSpec args m Q X → Γ "p256_add" [i64, i64, i64] [] args m Q X)
@@ -1212,6 +1212,7 @@ theorem p256Scalarmult_correct (Γ : Env)
     have hpairY : montMul (montMul FinalPt.Y
         (montMul (montSqr (montInvChain FinalPt.Z)) (montInvChain FinalPt.Z))) 1 =
         (p256ScalarMul kVal x y).2 := congrArg Prod.snd hFinalEq
+    dsimp only [montMul, montSqr] at hpairX hpairY hmEnd
     rw [hpairX, hpairY] at hmEnd
     apply hk mEnd
     have h12 : (wsMem 12 ws ⋆ (affMem out (p256ScalarMul kVal x y).1 (p256ScalarMul kVal x y).2 ⋆

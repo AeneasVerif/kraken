@@ -188,7 +188,7 @@ theorem doubleRoundK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   refine vecQrK_spec s _ ?_
   dsimp only
   wp_unfold
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, ?_⟩
+  simp only [show simd128Ok v4i32 = true from rfl, ↓reduceIte]
   rw [shufd_v4i32_39, shufd_v4i32_4e, shufd_v4i32_93]
   refine vecQrK_spec
     ⟨(rfcColumnRound s).r0,
@@ -201,7 +201,7 @@ theorem doubleRoundK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     _ ?_
   dsimp only
   wp_unfold
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, ?_⟩
+  simp only [show simd128Ok v4i32 = true from rfl, ↓reduceIte]
   rw [shufd_v4i32_93, shufd_v4i32_4e, shufd_v4i32_39]
   simpa [rfcInnerBlock, rfcDiagonalRound, rfcColumnRound, mkRow] using hk
 
@@ -303,7 +303,7 @@ theorem chacha20Block_wf : Func.Wf chacha20Block := by
 
 /-! ## `Module`, `Env`, and `ModuleOk` bundle -/
 
-def chacha20Module : Module := ⟨[chacha20Fn], [], []⟩
+def chacha20Module : Module := ⟨[chacha20Fn], [], [], []⟩
 
 def chacha20Env : Env
   | "chacha20Block", [.bits 64, .bits 64], [] => chacha20BlockSpec

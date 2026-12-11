@@ -245,6 +245,8 @@ def isBuiltinTmplPath (parts : List String) : Option String :=
   | ["Array"] | ["bssl", "Array"] | ["cpp0", "Array"] => some "Array"
   | ["InplaceVector"] | ["bssl", "InplaceVector"] | ["cpp0", "InplaceVector"] =>
     some "InplaceVector"
+  | ["function_ref"] | ["cpp0", "function_ref"] | ["std", "function_ref"] =>
+    some "function_ref"
   | _ => none
 
 def isStdMovePath (parts : List String) : Bool :=
@@ -481,5 +483,193 @@ def tryRecordEarlyConstexprFn (nm : String) (retTy : QualType) (params : List Pa
     if params.all (·.name.isSome) then
       let ent : ConstEvalFn := { name := nm, retTy, params, body }
       modify fun s => { s with earlyConstexprFns := s.earlyConstexprFns.insert nm ent }
+
+/-! ## Shared Keyword Guards, Std Utilities & Lambda Capture Parser -/
+
+def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit := do
+  match tok.kind with
+  | .cppKw kw =>
+    match kw with
+    | "virtual" | "override" | "final" =>
+      failAt (s!"C++0 error: '{kw}' is only valid on class/struct declarations or " ++
+        "non-static member functions")
+    | "protected" =>
+      failAt "C++0 error: 'protected' is only valid inside a class/struct body or base specifier"
+    | "throw" | "try" | "catch" =>
+      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++ exceptions are permanently " ++
+        "out of scope; use 'expected<T, E>' + 'TRY(...)'")
+    | "concept" | "requires" =>
+      failAt (s!"C++0 Tier 3 unsupported keyword '{kw}': C++20 concepts/requires clauses are " ++
+        "not yet supported in C++0")
+    | "new" =>
+      failAt ("C++0 Tier 3 unsupported keyword 'new': implicit heap allocation is out " ++
+        "of scope; use explicit caller-owned 'T*'/'T&' storage")
+    | "delete" =>
+      if !allowDelete then
+        failAt ("C++0 Tier 3 unsupported keyword 'delete': implicit heap deallocation is " ++
+          "out of scope; use explicit caller-owned 'T*'/'T&' storage")
+    | "const_cast" =>
+      failAt ("C++0 Tier 3 unsupported keyword 'const_cast': casting away const violates " ++
+        "compile-time const soundness and FrameCalc read-only guarantees")
+    | "dynamic_cast" | "typeid" =>
+      failAt s!"C++0 Tier 3 unsupported keyword '{kw}': RTTI is permanently out of scope"
+    | "friend" | "mutable" | "thread_local" | "co_await" | "co_yield" | "co_return" =>
+      failAt s!"C++0 unsupported keyword '{kw}' in Tier 1"
+    | _ => pure ()
+  | _ => pure ()
+
+def isStdUtility (parts : List String) : Option String :=
+  match parts with
+  | ["std", fn] =>
+    if fn == "find" || fn == "min" || fn == "max" || fn == "clamp" || fn == "swap" then
+      some fn
+    else none
+  | ["cpp0", fn] =>
+    if fn == "dyn_cast" || fn == "is_a" || fn == "destroy" then
+      some ("cpp0::" ++ fn)
+    else none
+  | _ => none
+
+partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
+    ParserM (LambdaDefaultCap × List LambdaCapture) := do
+  expectSym "["
+  if ← matchSym "]" then
+    return (.none, [])
+  let mut defCap : LambdaDefaultCap := .none
+  let mut caps : List LambdaCapture := []
+  let mut seenThis := false
+  let mut seenNames : Std.HashSet String := {}
+  let mut parseMore := true
+  if (← peekTok).kind == .sym "=" &&
+     ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+    let _ ← nextTok
+    defCap := .byVal
+    parseMore ← matchSym ","
+  else if (← peekTok).kind == .sym "&" &&
+          ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+    let _ ← nextTok
+    defCap := .byRef
+    parseMore ← matchSym ","
+  while parseMore do
+    if ← isEllipsisAt then
+      failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+    if (← peekTok).kind == .sym "=" then
+      failAt "capture-default '=' must appear first in lambda capture list"
+    if (← peekTok).kind == .sym "*" && (← peekTok 1).kind == .cppKw "this" then
+      failAt "'*this' by-value object capture is not supported in CPP-LAM-1 (use '[this]')"
+    if ← matchCppKw "this" then
+      if seenThis then
+        failAt "duplicate 'this' in lambda capture list"
+      seenThis := true
+      caps := caps ++ [.thisCap]
+    else if ← matchSym "&" then
+      if (← peekTok).kind == .sym "]" || (← peekTok).kind == .sym "," then
+        failAt "capture-default '&' must appear first in lambda capture list"
+      if (← peekTok).kind == .cppKw "this" then
+        failAt "'&this' is invalid in a lambda capture list (use '[this]')"
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      let nm ← expectIdent
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      if seenNames.contains nm then
+        failAt s!"duplicate capture '{nm}' in lambda capture list"
+      seenNames := seenNames.insert nm
+      if ← matchSym "=" then
+        let init ← parseExprFn
+        caps := caps ++ [.initRef nm init]
+      else
+        if defCap == .byRef then
+          failAt s!"redundant by-reference capture '&{nm}' when capture-default is '&'"
+        caps := caps ++ [.byRef nm]
+    else
+      let nm ← expectIdent
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      if seenNames.contains nm then
+        failAt s!"duplicate capture '{nm}' in lambda capture list"
+      seenNames := seenNames.insert nm
+      if ← matchSym "=" then
+        let init ← parseExprFn
+        caps := caps ++ [.initVal nm init]
+      else
+        if defCap == .byVal then
+          failAt s!"redundant by-value capture '{nm}' when capture-default is '='"
+        caps := caps ++ [.byVal nm]
+    parseMore ← matchSym ","
+  expectSym "]"
+  pure (defCap, caps)
+
+/-! ## Surface Inline Attribute Parsing (`[[gnu::...]]` & `__attribute__((...))`) -/
+
+/-- Combine two parsed `CppInlineAttr` annotations, failing closed on contradictory pairs
+(`always_inline` vs `noinline`/`cold`). -/
+def mergeInlineAttr (a b : CppInlineAttr) : ParserM CppInlineAttr := do
+  match a, b with
+  | .auto, x => pure x
+  | x, .auto => pure x
+  | .inline_, x => pure x
+  | x, .inline_ => pure x
+  | .alwaysInline, .alwaysInline => pure .alwaysInline
+  | .noinline, .noinline => pure .noinline
+  | .cold, .cold => pure .cold
+  | .noinline, .cold | .cold, .noinline => pure .cold
+  | .alwaysInline, .noinline | .noinline, .alwaysInline =>
+    failAt "conflicting inline attributes: 'always_inline' and 'noinline'"
+  | .alwaysInline, .cold | .cold, .alwaysInline =>
+    failAt "conflicting inline attributes: 'always_inline' and 'cold'"
+
+private def classifyInlineAttrName (ns? : Option String) (nm : String) :
+    ParserM CppInlineAttr := do
+  let nsOk := match ns? with
+    | none | some "gnu" | some "clang" => true
+    | some _ => false
+  if !nsOk then
+    failAt s!"unsupported C++ attribute namespace '{ns?.getD ""}' (supported: gnu)"
+  match nm with
+  | "always_inline" | "__always_inline__" => pure .alwaysInline
+  | "noinline" | "__noinline__" => pure .noinline
+  | "cold" | "__cold__" => pure .cold
+  | "hot" | "__hot__" | "maybe_unused" | "nodiscard" | "unused" | "__unused__" => pure .auto
+  | other =>
+    failAt (s!"unsupported attribute '{other}' in C++0 " ++
+      "(supported: always_inline, noinline, cold)")
+
+private def parseOneAttrItem : ParserM CppInlineAttr := do
+  let first ← expectIdent
+  if ← matchSym "::" then
+    let second ← expectIdent
+    classifyInlineAttrName (some first) second
+  else
+    classifyInlineAttrName none first
+
+/-- Parse zero or more C++11 `[[gnu::...]]` or GNU `__attribute__((...))` attribute specifiers
+and merge them into a single `CppInlineAttr`. -/
+def parseInlineAttrs : ParserM CppInlineAttr := do
+  let mut cur : CppInlineAttr := .auto
+  while true do
+    if (← peekTok).kind == .sym "[" && (← peekTok 1).kind == .sym "[" then
+      let _ ← nextTok; let _ ← nextTok
+      if !((← peekTok).kind == .sym "]" && (← peekTok 1).kind == .sym "]") then
+        let mut more := true
+        while more do
+          let item ← parseOneAttrItem
+          cur ← mergeInlineAttr cur item
+          more ← matchSym ","
+      expectSym "]"; expectSym "]"
+    else if (← peekTok).kind == .ident "__attribute__" then
+      let _ ← nextTok
+      expectSym "("; expectSym "("
+      if !((← peekTok).kind == .sym ")" && (← peekTok 1).kind == .sym ")") then
+        let mut more := true
+        while more do
+          let nm ← expectIdent
+          let item ← classifyInlineAttrName none nm
+          cur ← mergeInlineAttr cur item
+          more ← matchSym ","
+      expectSym ")"; expectSym ")"
+    else
+      break
+  pure cur
 
 end LeanQbe.T.Frontend.C0.Cpp

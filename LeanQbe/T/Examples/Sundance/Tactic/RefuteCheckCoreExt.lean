@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
-public import LeanQbe.T.Examples.Sundance.Tactic.Extends
-public import LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode
-public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
+public import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExtBase
 import LeanQbe.T.Examples.Cpc.Wire.Decode
 import LeanQbe.T.Examples.Cpc.Wire.FormatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -17,16 +14,15 @@ import Init.Omega
 /-!
 # Unified `CheckCoreExt` Refutation Bridge for `by sundance` (`RefuteCheckCoreExt.lean`)
 
-Connects `by sundance`'s reified DAG encoder (`encode g`, `encode_sound`) and prefix-extension
-check (`probExtends`, `decodeProbNat?`) to the unified `292`-function `CheckCoreExt` SMT proof
-checker (`checkCoreExtSundanceProc`, `checkCoreExtSundancePost`, `Prob.UnsatDt`):
+Connects `by sundance`'s reified DAG encoder (`encode g`, `encode_sound`), wire bridge
+(`RefuteWireBridge.lean`), and prefix-extension check (`probExtends`, `decodeProbNat?`,
+`checkProbPrefixNat`) to the unified `CheckCoreExt` SMT proof checker
+(`checkCoreExtSundanceProc`, `checkCoreExtSundancePost`, `Prob.UnsatDt`):
 
-1. **`splitIn0_eq_decodeProbBytes?`**: exact wire agreement between `Cpc.Wire.splitIn0` and
-   `Sundance.Ref.decodeProbBytes?` (`p = q.toProb ∧ rom = []`).
-2. **`encode_tacticWf` & semantic bridge**: every model `M` of `evalProb p` (`encode g = some p`)
+1. **`encode_tacticWf` & semantic bridge**: every model `M` of `evalProb p` (`encode g = some p`)
    is a model of `q.toProb` in `Cpc.CheckCore.Proofs.DagBridges` whenever `probExtends p q = true`
    and `q.lemmas = #[]`, so `q.toProb.UnsatDt → SundanceUnsat p`.
-3. **`checkCoreExt_refute`, `checkCoreExt_refute_sized`, & `checkCoreExt_refute_prefix_sized`**
+2. **`checkCoreExt_refute`, `checkCoreExt_refute_sized`, & `checkCoreExt_refute_prefix_sized`**
    (`<= std3`, `#assert_std3` audited): kernel-fast `SizedBytes` refutation soundness over
    `checkCoreExtSundanceProc` (`O(|p| log |p|)` prefix-only via `checkProbPrefixExtNat`).
 -/
@@ -59,7 +55,7 @@ def checkProbExtNat (g : Goal) (len n : Nat) : Bool :=
   | _, _ => false
 
 /-- `O(|p| log |p|)` prefix-only kernel check for `checkCoreExtSundanceProc`: encodes `g` to `p`
-and verifies `p`'s prefix, header, and lemma/datatype emptiness directly from `(len, n)` without
+and verifies `p`'s prefix, header, and lemma emptiness directly from `(len, n)` without
 decoding solver-appended `q` sections. -/
 def checkProbPrefixExtNat (g : Goal) (len n : Nat) : Bool :=
   match encode g with
@@ -73,306 +69,6 @@ public section
 theorem checkProbExtNat_eq (g : Goal) (len n : Nat) :
     checkProbExtNat g len n = checkProbExt g (SizedBytes.toList ⟨len, n⟩) := by
   simp only [checkProbExtNat, checkProbExt, decodeProbNat?_eq]
-
-/-! ## 1. Wire Decoder Agreement (`splitIn0` ↔ `decodeProbBytes?`) -/
-
-private theorem sliceBytes_append_mid (a b c : List UInt8) :
-    sliceBytes (a ++ b ++ c) a.length b.length = b := by
-  unfold sliceBytes
-  rw [List.append_assoc, List.drop_left, List.take_left]
-
-private theorem encodeChunksSpec_len {α : Type} (k : Nat) (enc : α → List UInt8) :
-    ∀ (xs : List α), (∀ x ∈ xs, (enc x).length = k) →
-      (encodeChunksSpec enc xs).length = xs.length * k
-  | [], _ => by simp [encodeChunksSpec]
-  | x :: xs, hk => by
-    simp only [encodeChunksSpec, List.length_append, List.length_cons,
-      hk x List.mem_cons_self, encodeChunksSpec_len k enc xs (fun y hy => hk y (.tail _ hy))]
-    rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
-
-private theorem encodeChunks_len {α : Type} (k : Nat) (enc : α → List UInt8) (xs : List α)
-    (hk : ∀ x ∈ xs, (enc x).length = k) :
-    (encodeChunks enc xs).length = xs.length * k := by
-  rw [encodeChunks_eq_spec]; exact encodeChunksSpec_len k enc xs hk
-
-private theorem encodeAlignedChunks_len {α : Type} (k : Nat) (enc : α → List UInt8) (xs : List α)
-    (hk : ∀ x ∈ xs, (enc x).length = k) :
-    (encodeAlignedChunks k enc xs).length = Cpc.Wire.align8 (xs.length * k) := by
-  unfold encodeAlignedChunks zeroPadBytes pad8Count
-  rw [List.length_append, encodeChunks_len k enc xs hk, List.length_replicate]
-  have hge := Cpc.Wire.align8_ge (xs.length * k); omega
-
-private theorem align8_add_mod8 {base m : Nat} (hb : base % 8 = 0) :
-    Cpc.Wire.align8 (base + m) = base + Cpc.Wire.align8 m := by
-  unfold Cpc.Wire.align8; omega
-
-private theorem decodeU32ListAux_spec :
-    ∀ (xs acc : List UInt32),
-      decodeU32ListAux xs.length (encodeChunksSpec u32ToBytesLE xs) acc =
-        some (acc.reverse ++ xs)
-  | [], acc => by simp [decodeU32ListAux, encodeChunksSpec]
-  | x :: xs, acc => by
-    have hinv : u32OfBytesLE? [x.toUInt8, (x >>> 8).toUInt8,
-        (x >>> 16).toUInt8, (x >>> 24).toUInt8] = some x := u32OfBytesLE?_toBytesLE x
-    simp only [List.length_cons, encodeChunksSpec, u32ToBytesLE, List.cons_append, List.nil_append,
-      decodeU32ListAux, hinv]
-    rw [decodeU32ListAux_spec xs (x :: acc)]
-    simp [List.append_assoc]
-
-private theorem decodeU64ListAux_spec :
-    ∀ (xs acc : List UInt64),
-      decodeU64ListAux xs.length (encodeChunksSpec u64ToBytesLE xs) acc =
-        some (acc.reverse ++ xs)
-  | [], acc => by simp [decodeU64ListAux, encodeChunksSpec]
-  | x :: xs, acc => by
-    have hinv : u64OfBytesLE?
-        [x.toUInt32.toUInt8, (x.toUInt32 >>> 8).toUInt8,
-         (x.toUInt32 >>> 16).toUInt8, (x.toUInt32 >>> 24).toUInt8,
-         (x >>> 32).toUInt32.toUInt8, ((x >>> 32).toUInt32 >>> 8).toUInt8,
-         ((x >>> 32).toUInt32 >>> 16).toUInt8, ((x >>> 32).toUInt32 >>> 24).toUInt8] = some x :=
-      u64OfBytesLE?_toBytesLE x
-    simp only [List.length_cons, encodeChunksSpec, u64ToBytesLE, u32ToBytesLE,
-      List.cons_append, List.nil_append, decodeU64ListAux, hinv]
-    rw [decodeU64ListAux_spec xs (x :: acc)]
-    simp [List.append_assoc]
-
-private theorem decodeRec16ListAux_spec {α : Type}
-    (enc : α → List UInt8) (dec : List UInt8 → Option α)
-    (hlen : ∀ x, (enc x).length = 16) :
-    ∀ (xs acc : List α), (∀ x ∈ xs, dec (enc x) = some x) →
-      decodeRec16ListAux dec xs.length (encodeChunksSpec enc xs) acc = some (acc.reverse ++ xs)
-  | [], acc, _ => by simp [decodeRec16ListAux, encodeChunksSpec]
-  | x :: xs, acc, hinv => by
-    have h16 : (enc x).length = 16 := hlen x
-    have hge : ¬ (enc x ++ encodeChunksSpec enc xs).length < 16 := by
-      rw [List.length_append, h16]; omega
-    have htake : (enc x ++ encodeChunksSpec enc xs).take 16 = enc x := by
-      rw [← h16, List.take_left]
-    have hdrop : (enc x ++ encodeChunksSpec enc xs).drop 16 = encodeChunksSpec enc xs := by
-      rw [← h16, List.drop_left]
-    simp only [List.length_cons, encodeChunksSpec, decodeRec16ListAux, hge, ↓reduceIte,
-      htake, hdrop, hinv x List.mem_cons_self]
-    rw [decodeRec16ListAux_spec enc dec hlen xs (x :: acc)
-      (fun y hy => hinv y (List.mem_cons_of_mem _ hy))]
-    simp [List.append_assoc]
-
-private theorem decodeU32Array?_aligned {pre suf : List UInt8} (xs : List UInt32) :
-    decodeU32Array? (pre ++ encodeAlignedChunks 4 u32ToBytesLE xs ++ suf)
-      pre.length xs.length = some xs.toArray := by
-  have hlen : (encodeChunks u32ToBytesLE xs).length = 4 * xs.length := by
-    rw [encodeChunks_len 4 u32ToBytesLE xs (fun _ _ => rfl)]; omega
-  have hle : pre.length + 4 * xs.length ≤
-      (pre ++ encodeAlignedChunks 4 u32ToBytesLE xs ++ suf).length := by
-    simp only [encodeAlignedChunks, List.length_append, hlen]; omega
-  unfold decodeU32Array?
-  simp only [hle, ↓reduceIte]
-  have hcat : pre ++ encodeAlignedChunks 4 u32ToBytesLE xs ++ suf =
-      pre ++ encodeChunks u32ToBytesLE xs ++ (zeroPadBytes (xs.length * 4) ++ suf) := by
-    simp [encodeAlignedChunks, List.append_assoc]
-  rw [hcat, ← hlen, sliceBytes_append_mid, encodeChunks_eq_spec, decodeU32ListAux_spec]
-  simp
-
-private theorem decodeU64Array?_aligned {pre suf : List UInt8} (xs : List UInt64) :
-    decodeU64Array? (pre ++ encodeAlignedChunks 8 u64ToBytesLE xs ++ suf)
-      pre.length xs.length = some xs.toArray := by
-  have hlen : (encodeChunks u64ToBytesLE xs).length = 8 * xs.length := by
-    rw [encodeChunks_len 8 u64ToBytesLE xs (fun _ _ => rfl)]; omega
-  have hle : pre.length + 8 * xs.length ≤
-      (pre ++ encodeAlignedChunks 8 u64ToBytesLE xs ++ suf).length := by
-    simp only [encodeAlignedChunks, List.length_append, hlen]; omega
-  unfold decodeU64Array?
-  simp only [hle, ↓reduceIte]
-  have hcat : pre ++ encodeAlignedChunks 8 u64ToBytesLE xs ++ suf =
-      pre ++ encodeChunks u64ToBytesLE xs ++ (zeroPadBytes (xs.length * 8) ++ suf) := by
-    simp [encodeAlignedChunks, List.append_assoc]
-  rw [hcat, ← hlen, sliceBytes_append_mid, encodeChunks_eq_spec, decodeU64ListAux_spec]
-  simp
-
-private theorem decodeRec16Array?_aligned {α : Type} {pre suf : List UInt8}
-    (enc : α → List UInt8) (dec : List UInt8 → Option α)
-    (hlen16 : ∀ x, (enc x).length = 16) (xs : List α)
-    (hinv : ∀ x ∈ xs, dec (enc x) = some x) :
-    (if pre.length + recordBytes * xs.length ≤
-        (pre ++ encodeAlignedChunks recordBytes enc xs ++ suf).length then
-      (decodeRec16ListAux dec xs.length
-        (sliceBytes (pre ++ encodeAlignedChunks recordBytes enc xs ++ suf)
-          pre.length (recordBytes * xs.length)) []).map List.toArray
-    else none) = some xs.toArray := by
-  have hlen : (encodeChunks enc xs).length = recordBytes * xs.length := by
-    rw [encodeChunks_len recordBytes enc xs (fun x _ => hlen16 x), Nat.mul_comm]
-  have hle : pre.length + recordBytes * xs.length ≤
-      (pre ++ encodeAlignedChunks recordBytes enc xs ++ suf).length := by
-    simp only [encodeAlignedChunks, List.length_append, hlen]; omega
-  simp only [hle, ↓reduceIte]
-  have hcat : pre ++ encodeAlignedChunks recordBytes enc xs ++ suf =
-      pre ++ encodeChunks enc xs ++ (zeroPadBytes (xs.length * recordBytes) ++ suf) := by
-    simp [encodeAlignedChunks, List.append_assoc]
-  rw [hcat, ← hlen, sliceBytes_append_mid, encodeChunks_eq_spec,
-    decodeRec16ListAux_spec enc dec hlen16 xs [] hinv]
-  simp
-
-private theorem splitIn0_decode_sections {bs : List UInt8} {p : Prob} {rom : List UInt8}
-    (hsp : splitIn0 bs = some (p, rom)) :
-    p.header.headerValid = true ∧ p.header.probBytes.toNat = p.header.layout.totalBytes ∧
-    p.header.layout.totalBytes = p.toBytes.length ∧ p.toBytes ++ rom = bs ∧
-    p.dt.size = p.header.nDt.toNat ∧
-    decodeU32Array? bs 0 probHeaderWords = some p.header.toWords ∧
-    decodeSortRecs? bs p.header.layout.sortOff p.header.nSorts.toNat = some p.sorts ∧
-    decodeSymRecs? bs p.header.layout.symOff p.header.nSyms.toNat = some p.syms ∧
-    decodeNodeRecs? bs p.header.layout.nodeOff p.header.nNodes.toNat = some p.nodes ∧
-    decodeU32Array? bs p.header.layout.poolOff p.header.nPool.toNat = some p.pool ∧
-    decodeU64Array? bs p.header.layout.litOff p.header.nLit.toNat = some p.lits ∧
-    decodeU32Array? bs p.header.layout.assertOff p.header.nAsserts.toNat = some p.asserts ∧
-    decodeU32Array? bs p.header.layout.lemmaOff p.header.nLemmas.toNat = some p.lemmas ∧
-    decodeU32Array? bs p.header.layout.dtOff p.header.nDt.toNat = some p.dt := by
-  obtain ⟨hwf, _, hcat⟩ := eq_append_of_splitIn0 hsp
-  subst hcat
-  unfold Prob.WellFramed Prob.wellFramedB at hwf
-  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hwf
-  rcases hwf with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hHdrV, hSorts⟩, hSyms⟩, hNodes⟩, hPool⟩, hLit⟩,
-    hAsserts⟩, hLemmas⟩, hDt⟩, hProbB⟩, hSymAr⟩
-  let lay := p.header.layout
-  let s0 := encodeChunks u32ToBytesLE p.header.toWords.toList
-  let eS := encodeAlignedChunks recordBytes SortRec.toBytesLE p.sorts.toList
-  let eY := encodeAlignedChunks recordBytes SymRec.toBytesLE p.syms.toList
-  let eN := encodeAlignedChunks recordBytes NodeRec.toBytesLE p.nodes.toList
-  let eP := encodeAlignedChunks 4 u32ToBytesLE p.pool.toList
-  let eL := encodeAlignedChunks 8 u64ToBytesLE p.lits.toList
-  let eA := encodeAlignedChunks 4 u32ToBytesLE p.asserts.toList
-  let eM := encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList
-  let eD := encodeAlignedChunks 4 u32ToBytesLE p.dt.toList
-  have hS {xs ys : List UInt8} {prev k n : Nat} {α : Type} (enc : α → List UInt8) (zs : List α)
-      (hP : prev = xs.length) (hm : prev % 8 = 0) (hk : ∀ x ∈ zs, (enc x).length = k)
-      (hn : zs.length = n) (hy : ys = encodeAlignedChunks k enc zs) :
-      Cpc.Wire.align8 (prev + n * k) = (xs ++ ys).length := by
-    have hm' : xs.length % 8 = 0 := hP ▸ hm
-    rw [hP, align8_add_mod8 hm', hy, List.length_append, encodeAlignedChunks_len k enc zs hk, hn]
-  have hl0 : s0.length = 64 := by
-    dsimp [s0]; rw [encodeChunks_len 4 u32ToBytesLE _ (fun _ _ => rfl),
-      show p.header.toWords.toList.length = 16 by simpa using ProbHeader.toWords_size p.header]
-  have ho1 : lay.sortOff = s0.length := by rw [hl0]; rfl
-  have ho2 : lay.symOff = (s0 ++ eS).length :=
-    hS _ _ ho1 (show probHeaderBytes % 8 = 0 from rfl) (fun _ _ => rfl) (by simp [hSorts]) rfl
-  have ho3 : lay.nodeOff = (s0 ++ eS ++ eY).length :=
-    hS _ _ ho2 (align8_mod _) (fun _ _ => rfl) (by simp [hSyms]) rfl
-  have ho4 : lay.poolOff = (s0 ++ eS ++ eY ++ eN).length :=
-    hS _ _ ho3 (align8_mod _) (fun _ _ => rfl) (by simp [hNodes]) rfl
-  have ho5 : lay.litOff = (s0 ++ eS ++ eY ++ eN ++ eP).length :=
-    hS _ _ ho4 (align8_mod _) (fun _ _ => rfl) (by simp [hPool]) rfl
-  have ho6 : lay.assertOff = (s0 ++ eS ++ eY ++ eN ++ eP ++ eL).length :=
-    hS _ _ ho5 (align8_mod _) (fun _ _ => rfl) (by simp [hLit]) rfl
-  have ho7 : lay.lemmaOff = (s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA).length :=
-    hS _ _ ho6 (align8_mod _) (fun _ _ => rfl) (by simp [hAsserts]) rfl
-  have ho8 : lay.dtOff = (s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM).length :=
-    hS _ _ ho7 (align8_mod _) (fun _ _ => rfl) (by simp [hLemmas]) rfl
-  have hoT : lay.totalBytes = p.toBytes.length := by
-    rw [show p.toBytes.length = (s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM ++ eD).length from
-      congrArg List.length (by unfold Prob.toBytes; rfl)]
-    exact hS _ _ ho8 (align8_mod _) (fun _ _ => rfl) (by simp [hDt]) rfl
-  have hHdrDec : decodeU32Array? (p.toBytes ++ rom) 0 probHeaderWords = some p.header.toWords := by
-    have hle : 0 + 4 * probHeaderWords ≤ (p.toBytes ++ rom).length := by
-      rw [List.length_append]
-      have h1 : 64 ≤ p.toBytes.length := by
-        rw [show p.toBytes = s0 ++ (eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM ++ eD) by
-          unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]]
-        rw [List.length_append, hl0]; omega
-      show 0 + 4 * 16 ≤ p.toBytes.length + rom.length; omega
-    unfold decodeU32Array?
-    simp only [hle, ↓reduceIte]
-    have hcat0 : p.toBytes ++ rom =
-        [] ++ s0 ++ (eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    have hlenW : p.header.toWords.toList.length = probHeaderWords := by
-      simpa [probHeaderWords] using ProbHeader.toWords_size p.header
-    rw [hcat0, show 4 * probHeaderWords = s0.length by rw [hl0]; rfl,
-      show (0 : Nat) = ([] : List UInt8).length from rfl, sliceBytes_append_mid,
-      ← hlenW]
-    dsimp only [s0]
-    rw [encodeChunks_eq_spec, decodeU32ListAux_spec]
-    simp
-  have hSortsDec : decodeSortRecs? (p.toBytes ++ rom) lay.sortOff p.header.nSorts.toNat =
-      some p.sorts := by
-    have hcat1 : p.toBytes ++ rom =
-        s0 ++ eS ++ (eY ++ eN ++ eP ++ eL ++ eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    unfold decodeSortRecs?
-    rw [ho1, ← hSorts, hcat1]
-    have h := decodeRec16Array?_aligned (pre := s0)
-      (suf := eY ++ eN ++ eP ++ eL ++ eA ++ eM ++ eD ++ rom)
-      SortRec.toBytesLE SortRec.ofBytesLE? (fun _ => rfl)
-      p.sorts.toList (fun r _ => SortRec.ofBytesLE?_toBytesLE r)
-    simpa [Array.toArray_toList] using h
-  have hSymsDec : decodeSymRecs? (p.toBytes ++ rom) lay.symOff p.header.nSyms.toNat =
-      some p.syms := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS) ++ eY ++ (eN ++ eP ++ eL ++ eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    unfold decodeSymRecs?
-    rw [ho2, ← hSyms, hcat1]
-    have h := decodeRec16Array?_aligned (pre := s0 ++ eS)
-      (suf := eN ++ eP ++ eL ++ eA ++ eM ++ eD ++ rom)
-      SymRec.toBytesLE SymRec.ofBytesLE? (fun _ => rfl)
-      p.syms.toList (fun r hr => SymRec.ofBytesLE?_toBytesLE r (hSymAr r hr))
-    simpa [Array.toArray_toList] using h
-  have hNodesDec : decodeNodeRecs? (p.toBytes ++ rom) lay.nodeOff p.header.nNodes.toNat =
-      some p.nodes := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY) ++ eN ++ (eP ++ eL ++ eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    unfold decodeNodeRecs?
-    rw [ho3, ← hNodes, hcat1]
-    have h := decodeRec16Array?_aligned (pre := s0 ++ eS ++ eY)
-      (suf := eP ++ eL ++ eA ++ eM ++ eD ++ rom)
-      NodeRec.toBytesLE NodeRec.ofBytesLE? (fun _ => rfl)
-      p.nodes.toList (fun r _ => NodeRec.ofBytesLE?_toBytesLE r)
-    simpa [Array.toArray_toList] using h
-  have hPoolDec : decodeU32Array? (p.toBytes ++ rom) lay.poolOff p.header.nPool.toNat =
-      some p.pool := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY ++ eN) ++ eP ++ (eL ++ eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    rw [ho4, ← hPool, hcat1]
-    simpa [Array.toArray_toList] using
-      decodeU32Array?_aligned (pre := s0 ++ eS ++ eY ++ eN)
-        (suf := eL ++ eA ++ eM ++ eD ++ rom) p.pool.toList
-  have hLitsDec : decodeU64Array? (p.toBytes ++ rom) lay.litOff p.header.nLit.toNat =
-      some p.lits := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY ++ eN ++ eP) ++ eL ++ (eA ++ eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    rw [ho5, ← hLit, hcat1]
-    simpa [Array.toArray_toList] using
-      decodeU64Array?_aligned (pre := s0 ++ eS ++ eY ++ eN ++ eP)
-        (suf := eA ++ eM ++ eD ++ rom) p.lits.toList
-  have hAssertsDec : decodeU32Array? (p.toBytes ++ rom) lay.assertOff p.header.nAsserts.toNat =
-      some p.asserts := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY ++ eN ++ eP ++ eL) ++ eA ++ (eM ++ eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    rw [ho6, ← hAsserts, hcat1]
-    simpa [Array.toArray_toList] using
-      decodeU32Array?_aligned (pre := s0 ++ eS ++ eY ++ eN ++ eP ++ eL)
-        (suf := eM ++ eD ++ rom) p.asserts.toList
-  have hLemmasDec : decodeU32Array? (p.toBytes ++ rom) lay.lemmaOff p.header.nLemmas.toNat =
-      some p.lemmas := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA) ++ eM ++ (eD ++ rom) := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    rw [ho7, ← hLemmas, hcat1]
-    simpa [Array.toArray_toList] using
-      decodeU32Array?_aligned (pre := s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA)
-        (suf := eD ++ rom) p.lemmas.toList
-  have hDtDec : decodeU32Array? (p.toBytes ++ rom) lay.dtOff p.header.nDt.toNat =
-      some p.dt := by
-    have hcat1 : p.toBytes ++ rom =
-        (s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM) ++ eD ++ rom := by
-      unfold Prob.toBytes; simp [s0, eS, eY, eN, eP, eL, eA, eM, eD, List.append_assoc]
-    rw [ho8, ← hDt, hcat1]
-    simpa [Array.toArray_toList] using
-      decodeU32Array?_aligned (pre := s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM)
-        (suf := rom) p.dt.toList
-  exact ⟨hHdrV, hProbB, hoT, rfl, hDt, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec,
-    hLitsDec, hAssertsDec, hLemmasDec, hDtDec⟩
 
 /-- Exact wire agreement between `Cpc.Wire.splitIn0` and `Sundance.Ref.decodeProbBytes?`:
 when both succeed on `bs`, `rom = []` and `p = q.toProb`. -/
@@ -404,975 +100,6 @@ theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UI
           subst hdec
           exact ⟨rfl, hrom⟩
 
-private theorem decodeProbBytes?_of_splitIn0_prefix {pT : SundanceProb} {len n : Nat}
-    {p : Prob} {rom : List UInt8}
-    (hsp : splitIn0 (SizedBytes.toList ⟨len, n⟩) = some (p, rom))
-    (hchk : checkProbPrefixNat pT len n = true) :
-    ∃ q : SundanceProb, decodeProbBytes? (SizedBytes.toList ⟨len, n⟩) = some q ∧
-      q.toProb = p ∧ q.dts = #[] := by
-  obtain ⟨hv, hpb, _, _, hdtSz, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec, hLitsDec,
-    hAssertsDec, hLemmasDec, hDtDec⟩ := splitIn0_decode_sections hsp
-  obtain ⟨hdr, h0, _, _, hlenEq, _, hdt0⟩ := checkProbPrefixNat_hdr hchk
-  have hHdrNat : decodeU32Array? (SizedBytes.toList ⟨len, n⟩) 0 probHeaderWords =
-      some hdr.toWords := by
-    rw [SizedBytes.toList, decodeU32Array?_bytes, ← natU32Array?_probHdrBitsK]
-    exact h0
-  rw [hHdrDec, Option.some.injEq] at hHdrNat
-  have hHdrEq : p.header = hdr := by
-    have := congrArg ProbHeader.ofWords? hHdrNat
-    simpa [ProbHeader.ofWords?_toWords] using this
-  have hdtNil : p.dt = #[] := by
-    apply Array.ext'
-    apply List.eq_nil_of_length_eq_zero
-    have : p.header.nDt.toNat = 0 := by rw [hHdrEq, hdt0]; rfl
-    simpa [this] using hdtSz
-  have hdtTab : decodeDtTable? p.dt = some #[] := by rw [hdtNil]; rfl
-  have hBsLen : (SizedBytes.toList ⟨len, n⟩).length = p.header.layout.totalBytes := by
-    rw [SizedBytes.toList_length, hlenEq, hHdrEq]
-  let q : SundanceProb :=
-    ⟨p.header, p.sorts, p.syms, p.nodes, p.pool, p.lits, p.asserts, p.lemmas, p.dt, #[]⟩
-  refine ⟨q, ?_, rfl, rfl⟩
-  unfold decodeProbBytes?
-  simp only [bind, Option.bind, hHdrDec, ProbHeader.ofWords?_toWords, hv, Bool.not_true,
-    Bool.false_eq_true, ↓reduceIte, hpb, bne_self_eq_false, hBsLen, hSortsDec, hSymsDec,
-    hNodesDec, hPoolDec, hLitsDec, hAssertsDec, hLemmasDec, hDtDec, hdtTab]
-  rfl
-
-private theorem decodeProbBytes?_dtRaw {bs : List UInt8} {q : SundanceProb}
-    (hdec : decodeProbBytes? bs = some q) : decodeDtTable? q.dtRaw = some q.dts := by
-  unfold decodeProbBytes? at hdec
-  simp only [bind, Option.bind] at hdec
-  cases h0 : decodeU32Array? bs 0 probHeaderWords with
-  | none => simp [h0] at hdec
-  | some hdrWs =>
-    simp only [h0] at hdec
-    cases h1 : ProbHeader.ofWords? hdrWs with
-    | none => simp [h1] at hdec
-    | some hdr =>
-      simp only [h1] at hdec
-      split at hdec; · cases hdec
-      split at hdec; · cases hdec
-      split at hdec; · cases hdec
-      cases h2 : decodeSortRecs? bs hdr.layout.sortOff hdr.nSorts.toNat with
-      | none => simp [h2] at hdec
-      | some sorts =>
-        simp only [h2] at hdec
-        cases h3 : decodeSymRecs? bs hdr.layout.symOff hdr.nSyms.toNat with
-        | none => simp [h3] at hdec
-        | some syms =>
-          simp only [h3] at hdec
-          cases h4 : decodeNodeRecs? bs hdr.layout.nodeOff hdr.nNodes.toNat with
-          | none => simp [h4] at hdec
-          | some nodes =>
-            simp only [h4] at hdec
-            cases h5 : decodeU32Array? bs hdr.layout.poolOff hdr.nPool.toNat with
-            | none => simp [h5] at hdec
-            | some pool =>
-              simp only [h5] at hdec
-              cases h6 : decodeU64Array? bs hdr.layout.litOff hdr.nLit.toNat with
-              | none => simp [h6] at hdec
-              | some lits =>
-                simp only [h6] at hdec
-                cases h7 : decodeU32Array? bs hdr.layout.assertOff hdr.nAsserts.toNat with
-                | none => simp [h7] at hdec
-                | some asserts =>
-                  simp only [h7] at hdec
-                  cases h8 : decodeU32Array? bs hdr.layout.lemmaOff hdr.nLemmas.toNat with
-                  | none => simp [h8] at hdec
-                  | some lemmas =>
-                    simp only [h8] at hdec
-                    cases h9 : decodeU32Array? bs hdr.layout.dtOff hdr.nDt.toNat with
-                    | none => simp [h9] at hdec
-                    | some dtRaw =>
-                      simp only [h9] at hdec
-                      cases h10 : decodeDtTable? dtRaw with
-                      | none => simp [h10] at hdec
-                      | some dts =>
-                        simp only [h10, Option.some.injEq] at hdec
-                        subst hdec; exact h10
-
-/-! ## 2. Semantic Transfer from `Prob.UnsatDt` to `SundanceUnsat` on Encoded Goals -/
-
-/-- Node-level structural invariant for every node emitted by `encode g`. -/
-@[expose] def TacticNodeOk (r : NodeRec) : Prop :=
-  r.ar ≠ .pooled ∧
-  (r.ar = .symApp → NodeOp.ofUInt16? r.op = some .symApp ∧ 2 ≤ r.a1.toNat) ∧
-  (r.ar = .inline2 →
-    NodeOp.ofUInt16? r.op ≠ some .dtTester ∧
-    ∀ op, NodeOp.ofUInt16? r.op = some op → isIndexedInline2Op op = false) ∧
-  (r.ar = .inline1 →
-    NodeOp.ofUInt16? r.op = some .not ∨ NodeOp.ofUInt16? r.op = some .intNegOp) ∧
-  (r.ar = .inline2 →
-    NodeOp.ofUInt16? r.op = some .and ∨ NodeOp.ofUInt16? r.op = some .or ∨
-    NodeOp.ofUInt16? r.op = some .implies ∨ NodeOp.ofUInt16? r.op = some .eq ∨
-    NodeOp.ofUInt16? r.op = some .intAdd ∨ NodeOp.ofUInt16? r.op = some .intSub ∨
-    NodeOp.ofUInt16? r.op = some .intMul ∨ NodeOp.ofUInt16? r.op = some .intLe ∨
-    NodeOp.ofUInt16? r.op = some .intLt) ∧
-  (r.ar = .literal →
-    NodeOp.ofUInt16? r.op = some .intPos ∨ NodeOp.ofUInt16? r.op = some .intNeg)
-
-/-- Structural invariants satisfied by every `SundanceProb` produced by `encode g`. -/
-structure TacticProbWf (nU : Nat) (p : SundanceProb) : Prop where
-  hnU : nU < sizeBound
-  sorts : p.sorts = mkSorts nU
-  symsFun : ∀ sr ∈ p.syms.toList, sr.kind = .funSym
-  nodesOk : ∀ r ∈ p.nodes.toList, TacticNodeOk r
-
-private def EncStateWf (st : EncState) : Prop :=
-  (∀ e ∈ st.symsR, e.symRec.kind = .funSym) ∧
-  (∀ r ∈ st.nodesR, TacticNodeOk r)
-
-private theorem tacticNodeOk_inline0 (op : NodeOp) (s : Srt) :
-    TacticNodeOk (mkNodeRec op .inline0 0 0 s) := by
-  simp [TacticNodeOk, mkNodeRec]
-
-private theorem tacticNodeOk_symRef (a0 : Nat) (s : Srt) :
-    TacticNodeOk (mkNodeRec .symRef .symRef a0 0 s) := by
-  simp [TacticNodeOk, mkNodeRec]
-
-private theorem tacticNodeOk_symApp (a0 n : Nat) (hn : 2 ≤ n) (h32 : n < 2 ^ 32) (s : Srt) :
-    TacticNodeOk (mkNodeRec .symApp .symApp a0 n s) := by
-  refine ⟨by simp [mkNodeRec], ?_, by simp [mkNodeRec], by simp [mkNodeRec],
-    by simp [mkNodeRec], by simp [mkNodeRec]⟩
-  intro _
-  simp only [mkNodeRec, NodeOp.ofUInt16?_toUInt16, UInt32.toNat_ofNat_of_lt' h32]
-  exact ⟨trivial, hn⟩
-
-private theorem tacticNodeOk_lit (b : Bool) (a0 a1 : Nat) :
-    TacticNodeOk (mkNodeRec (if b then .intNeg else .intPos) .literal a0 a1 .int) := by
-  cases b <;> simp [TacticNodeOk, mkNodeRec, NodeOp.ofUInt16?_toUInt16]
-
-private theorem tacticNodeOk_inline1 (op : NodeOp)
-    (hop : op = .not ∨ op = .intNegOp) (a0 : Nat) (s : Srt) :
-    TacticNodeOk (mkNodeRec op .inline1 a0 0 s) := by
-  rcases hop with rfl | rfl <;> simp [TacticNodeOk, mkNodeRec, NodeOp.ofUInt16?_toUInt16]
-
-private theorem tacticNodeOk_inline2 (op : NodeOp)
-    (hop : op = .and ∨ op = .or ∨ op = .implies ∨ op = .eq ∨
-      op = .intAdd ∨ op = .intSub ∨ op = .intMul ∨ op = .intLe ∨ op = .intLt)
-    (a0 a1 : Nat) (s : Srt) :
-    TacticNodeOk (mkNodeRec op .inline2 a0 a1 s) := by
-  rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [TacticNodeOk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, isIndexedInline2Op]
-
-private theorem encState_push_wf {st st' : EncState} {r : NodeRec}
-    (h : st.push r = some st') (hwf : EncStateWf st) (hr : TacticNodeOk r) :
-    EncStateWf st' := by
-  cases st; simp only [EncState.push, withNat_eq] at h
-  split at h
-  · cases h
-    refine ⟨hwf.1, fun x hx => ?_⟩
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hr
-    · exact hwf.2 x hx
-  · cases h
-
-private theorem encState_addSym_wf {st st' : EncState} {src : SymSrc} {sig : FnSig}
-    (hwf : EncStateWf st) (h : st.addSym src sig = some st') :
-    EncStateWf st' := by
-  cases st; simp only [EncState.addSym, withNat_eq] at h
-  split at h
-  · cases h
-    refine ⟨fun e he => ?_, hwf.2⟩
-    rcases List.mem_cons.mp he with rfl | he
-    · rfl
-    · exact hwf.1 e he
-  · cases h
-
-private theorem encState_pushLit_wf {st st' : EncState} {z : Int}
-    (hwf : EncStateWf st) (h : st.pushLit z = some st') :
-    EncStateWf st' := by
-  cases st; simp only [EncState.pushLit] at h
-  split at h
-  · simp only [withNat_eq] at h
-    split at h
-    · exact encState_push_wf h hwf (by simpa using tacticNodeOk_lit (decide (z < 0)) _ _)
-    · cases h
-  · cases h
-
-private theorem encState_pushApp_wf {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt}
-    (hwf : EncStateWf st) (hne : 1 ≤ ids.length) (h : st.pushApp m ids s = some st') :
-    EncStateWf st' := by
-  cases st; simp only [EncState.pushApp, withNat_eq] at h
-  split at h
-  · rename_i hlt
-    have h32 : ids.length + 1 < 2 ^ 32 := by unfold sizeBound at hlt; omega
-    exact encState_push_wf h hwf (tacticNodeOk_symApp _ (ids.length + 1) (by omega) h32 s)
-  · cases h
-
-private theorem encState_addFuns_wf :
-    ∀ {funs : List FnSig} {st st' : EncState} {f : Nat},
-      EncStateWf st → st.addFuns f funs = some st' → EncStateWf st'
-  | [], _, _, _, hwf, h => by cases h; exact hwf
-  | _ :: _, _, _, _, hwf, h => by
-    simp only [EncState.addFuns] at h
-    split at h
-    · exact encState_addFuns_wf (encState_addSym_wf hwf (by assumption)) h
-    · cases h
-
-private theorem encState_addLits_wf :
-    ∀ {zs : List Int} {st st' : EncState},
-      EncStateWf st → st.addLits zs = some st' → EncStateWf st'
-  | [], _, _, hwf, h => by cases h; exact hwf
-  | _ :: _, _, _, hwf, h => by
-    simp only [EncState.addLits] at h
-    split at h
-    · exact encState_addLits_wf (encState_pushLit_wf hwf (by assumption)) h
-    · cases h
-
-private theorem encNode_wf {g : Goal} {L k : Nat} {st st' : EncState} {nd : Node}
-    (hwf : EncStateWf st) (h : encNode g L st k nd = some st') :
-    EncStateWf st' := by
-  cases nd with
-  | atom s =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · exact encState_push_wf h (encState_addSym_wf hwf (by assumption))
-          (tacticNodeOk_symRef _ s)
-      · cases h
-    · cases h
-  | app f args =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · cases args with
-        | nil => exact encState_push_wf h hwf (tacticNodeOk_symRef _ _)
-        | cons _ _ => exact encState_pushApp_wf hwf (by simp) h
-      · cases h
-    · cases h
-  | tt => cases h
-  | ff => cases h
-  | not a =>
-    simp only [encNode, EncState.push1] at h
-    split at h
-    · exact encState_push_wf h hwf (tacticNodeOk_inline1 .not (.inl rfl) _ _)
-    · cases h
-  | and a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf (tacticNodeOk_inline2 .and (.inl rfl) _ _ _)
-    · cases h
-  | or a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf (tacticNodeOk_inline2 .or (.inr (.inl rfl)) _ _ _)
-    · cases h
-  | imp a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .implies (.inr (.inr (.inl rfl))) _ _ _)
-    · cases h
-  | iff a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .eq (.inr (.inr (.inr (.inl rfl)))) _ _ _)
-    · cases h
-  | eq s a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .eq (.inr (.inr (.inr (.inl rfl)))) _ _ _)
-    · cases h
-  | intLit z =>
-    simp only [encNode] at h
-    split at h
-    · exact encState_pushLit_wf hwf h
-    · cases h
-  | add a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .intAdd (.inr (.inr (.inr (.inr (.inl rfl))))) _ _ _)
-    · cases h
-  | sub a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .intSub (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))) _ _ _)
-    · cases h
-  | neg a =>
-    simp only [encNode, EncState.push1] at h
-    split at h
-    · exact encState_push_wf h hwf (tacticNodeOk_inline1 .intNegOp (.inr rfl) _ _)
-    · cases h
-  | mulLit z a =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · simp only [withNat_eq, EncState.push2] at h
-        exact encState_push_wf h hwf
-          (tacticNodeOk_inline2 .intMul
-            (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl))))))) _ _ _)
-      · cases h
-    · cases h
-  | le a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .intLe
-          (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))))) _ _ _)
-    · cases h
-  | lt a b =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_push_wf h hwf
-        (tacticNodeOk_inline2 .intLt
-          (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr rfl)))))))) _ _ _)
-    · cases h
-
-private theorem encNodes_wf :
-    ∀ {g : Goal} {L k n : Nat} {ns : List Node} {st st' : EncState},
-      EncStateWf st → encNodes g L st k ns = some (st', n) → EncStateWf st'
-  | _, _, _, _, [], _, _, hwf, h => by cases h; exact hwf
-  | _, _, _, _, _ :: _, _, _, hwf, h => by
-    simp only [encNodes] at h
-    split at h
-    · exact encNodes_wf (encNode_wf hwf (by assumption)) h
-    · cases h
-
-private theorem encState_nU_preserve_push {st st' : EncState} {r : NodeRec}
-    (h : st.push r = some st') : st'.nU = st.nU := by
-  cases st; simp only [EncState.push, withNat_eq] at h
-  split at h <;> cases h; rfl
-
-private theorem encState_nU_preserve_addSym {st st' : EncState} {src : SymSrc} {sig : FnSig}
-    (h : st.addSym src sig = some st') : st'.nU = st.nU := by
-  cases st; simp only [EncState.addSym, withNat_eq] at h
-  split at h <;> cases h; rfl
-
-private theorem encState_nU_preserve_pushLit {st st' : EncState} {z : Int}
-    (h : st.pushLit z = some st') : st'.nU = st.nU := by
-  cases st; simp only [EncState.pushLit] at h
-  split at h
-  · simp only [withNat_eq] at h
-    split at h
-    · simpa using encState_nU_preserve_push h
-    · cases h
-  · cases h
-
-private theorem encState_nU_preserve_pushApp {st st' : EncState} {m : Nat} {ids : List Nat}
-    {s : Srt} (h : st.pushApp m ids s = some st') : st'.nU = st.nU := by
-  cases st; simp only [EncState.pushApp, withNat_eq] at h
-  split at h
-  · simpa using encState_nU_preserve_push h
-  · cases h
-
-private theorem encState_nU_preserve_addFuns :
-    ∀ {funs : List FnSig} {st st' : EncState} {f : Nat},
-      st.addFuns f funs = some st' → st'.nU = st.nU
-  | [], _, _, _, h => by cases h; rfl
-  | _ :: _, _, _, _, h => by
-    simp only [EncState.addFuns] at h
-    split at h
-    · exact (encState_nU_preserve_addFuns h).trans (encState_nU_preserve_addSym (by assumption))
-    · cases h
-
-private theorem encState_nU_preserve_addLits :
-    ∀ {zs : List Int} {st st' : EncState}, st.addLits zs = some st' → st'.nU = st.nU
-  | [], _, _, h => by cases h; rfl
-  | _ :: _, _, _, h => by
-    simp only [EncState.addLits] at h
-    split at h
-    · exact (encState_nU_preserve_addLits h).trans (encState_nU_preserve_pushLit (by assumption))
-    · cases h
-
-private theorem encNode_nU {g : Goal} {L k : Nat} {st st' : EncState} {nd : Node}
-    (h : encNode g L st k nd = some st') : st'.nU = st.nU := by
-  cases nd with
-  | atom s =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · exact (encState_nU_preserve_push h).trans (encState_nU_preserve_addSym (by assumption))
-      · cases h
-    · cases h
-  | app f args =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · cases args with
-        | nil => exact encState_nU_preserve_push h
-        | cons _ _ => exact encState_nU_preserve_pushApp h
-      · cases h
-    · cases h
-  | tt | ff => cases h
-  | not _ | neg _ =>
-    simp only [encNode, EncState.push1] at h
-    split at h
-    · exact encState_nU_preserve_push h
-    · cases h
-  | and _ _ | or _ _ | imp _ _ | iff _ _ | eq _ _ _
-  | add _ _ | sub _ _ | le _ _ | lt _ _ =>
-    simp only [encNode, EncState.push2] at h
-    split at h
-    · exact encState_nU_preserve_push h
-    · cases h
-  | intLit _ =>
-    simp only [encNode] at h
-    split at h
-    · exact encState_nU_preserve_pushLit h
-    · cases h
-  | mulLit _ _ =>
-    simp only [encNode] at h
-    split at h
-    · split at h
-      · simp only [withNat_eq, EncState.push2] at h
-        simpa using encState_nU_preserve_push h
-      · cases h
-    · cases h
-
-private theorem encNodes_nU :
-    ∀ {g : Goal} {L k n : Nat} {ns : List Node} {st st' : EncState},
-      encNodes g L st k ns = some (st', n) → st'.nU = st.nU
-  | _, _, _, _, [], _, _, h => by cases h; rfl
-  | _, _, _, _, _ :: _, _, _, h => by
-    simp only [encNodes] at h
-    split at h
-    · exact (encNodes_nU h).trans (encNode_nU (by assumption))
-    · cases h
-
-/-- Every problem returned by `encode g` satisfies `TacticProbWf g.nU`. -/
-theorem encode_tacticWf {g : Goal} {p : SundanceProb} (h : encode g = some p) :
-    TacticProbWf g.nU p := by
-  unfold encode at h
-  split at h
-  · rename_i rest _
-    split at h
-    · rename_i st0 hstart
-      dsimp only at h
-      split at h
-      · rename_i F n hF
-        split at h
-        · rename_i hok
-          cases h
-          simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-          have hinitWf : EncStateWf ⟨[], 0, initNodes.reverse, 2, [], 0, [], 0,
-              g.nU, mulLits rest, 2⟩ := by
-            refine ⟨by simp, fun r hr => ?_⟩
-            simp only [initNodes, List.reverse_cons, List.reverse_nil, List.nil_append,
-              List.mem_append, List.mem_singleton] at hr
-            rcases hr with rfl | rfl
-            · exact tacticNodeOk_inline0 .boolFalse .bool
-            · exact tacticNodeOk_inline0 .boolTrue .bool
-          have hst0Wf : EncStateWf st0 := by
-            unfold EncState.start at hstart
-            split at hstart
-            · rename_i st1 h1
-              exact encState_addLits_wf (encState_addFuns_wf hinitWf h1) hstart
-            · cases hstart
-          have hst0nU : st0.nU = g.nU := by
-            unfold EncState.start at hstart
-            split at hstart
-            · rename_i st1 h1
-              exact (encState_nU_preserve_addLits hstart).trans (encState_nU_preserve_addFuns h1)
-            · cases hstart
-          have hFWf := encNodes_wf hst0Wf hF
-          have hFnU : F.nU = g.nU := (encNodes_nU hF).trans hst0nU
-          refine ⟨hok.2, by simp [mkSundanceProb, hFnU], ?_, ?_⟩
-          · intro sr hsr
-            simp only [mkSundanceProb, List.toList_toArray, List.mem_map, List.mem_reverse] at hsr
-            obtain ⟨e, he, rfl⟩ := hsr
-            exact hFWf.1 e he
-          · intro r hr
-            simp only [mkSundanceProb, EncState.nodes, List.toList_toArray, List.mem_reverse] at hr
-            exact hFWf.2 r hr
-        · cases h
-      · cases h
-    · cases h
-  · cases h
-
-/-! ### Sort-table & signature agreement (`q.toProb.sigExt = probToSig p`) -/
-
-private theorem resolveSortsTotalMode_usorts (nU : Nat) (hnU : nU < sizeBound) :
-    ∀ (k : Nat), k ≤ nU →
-      resolveSortsTotalMode .fullDtQuant
-        ((List.range k).map fun j =>
-          (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec))
-        #[.bool, .int, .real] =
-      #[.bool, .int, .real] ++ ((List.range k).map SmtSort.usort).toArray := by
-  intro k hk
-  induction k with
-  | zero => simp [resolveSortsTotalMode]
-  | succ k ih =>
-    rw [List.range_succ, List.map_append, List.map_singleton]
-    have hstep : ∀ (xs : List SortRec) (r : SortRec) (acc : Array SmtSort),
-        resolveSortsTotalMode .fullDtQuant (xs ++ [r]) acc =
-          let acc' := resolveSortsTotalMode .fullDtQuant xs acc
-          acc'.push ((resolveSortRecMode? .fullDtQuant acc' r).getD .bool) := by
-      intro xs
-      induction xs with
-      | nil => intro r acc; rfl
-      | cons x xs ihxs => intro r acc; simp [resolveSortsTotalMode, ihxs]
-    rw [hstep, ih (by omega)]
-    have hsz : (#[SmtSort.bool, .int, .real] ++
-        ((List.range k).map SmtSort.usort).toArray).size = k + 3 := by
-      simp only [Array.size_append, List.size_toArray, List.length_map, List.length_range]
-      show 3 + k = k + 3; omega
-    have h32k : k + 3 < 2 ^ 32 := by unfold sizeBound at hnU; omega
-    have h32k0 : k < 2 ^ 32 := by omega
-    have hrec : resolveSortRecMode? .fullDtQuant
-        (#[SmtSort.bool, .int, .real] ++ ((List.range k).map SmtSort.usort).toArray)
-        ⟨UInt32.ofNat (k + 3), .usort, UInt32.ofNat k, 0⟩ = some (.usort k) := by
-      simp only [resolveSortRecMode?, resolveSortRec?, hsz,
-        UInt32.toNat_ofNat_of_lt' h32k, UInt32.toNat_ofNat_of_lt' h32k0,
-        bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
-    dsimp only
-    rw [hrec]
-    apply Array.toList_inj.mp
-    simp
-
-private theorem resolvedSortsExt_mkSorts {nU : Nat} (hnU : nU < sizeBound) :
-    resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[] =
-      #[.bool, .int, .real] ++ ((List.range nU).map SmtSort.usort).toArray := by
-  have hlist : (mkSorts nU).toList =
-      ⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
-      (List.range nU).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec) := by
-    simp [mkSorts]
-  rw [hlist]
-  exact resolveSortsTotalMode_usorts nU hnU nU (Nat.le_refl _)
-
-private theorem resolvedSortsExt_mkSorts_getElem? {nU : Nat} (hnU : nU < sizeBound) (sid : Nat) :
-    (resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[])[sid]? =
-      resolveSort (mkSorts nU) sid := by
-  rw [resolvedSortsExt_mkSorts hnU]
-  match sid with
-  | 0 => simp [resolveSort, mkSorts]
-  | 1 => simp [resolveSort, mkSorts]
-  | 2 => simp [resolveSort, mkSorts]
-  | j + 3 =>
-    by_cases hj : j < nU
-    · have h32 : j < 2 ^ 32 := by unfold sizeBound at hnU; omega
-      have h1 : (#[SmtSort.bool, .int, .real] ++
-          ((List.range nU).map SmtSort.usort).toArray)[j + 3]? = some (.usort j) := by
-        rw [Array.getElem?_append_right (by simp)]
-        simp [List.getElem?_range hj]
-      have h2 : (mkSorts nU)[j + 3]? =
-          some ⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ := by
-        simp [mkSorts, List.getElem?_range hj]
-      rw [h1]; unfold resolveSort; simp [h2, UInt32.toNat_ofNat_of_lt' h32]
-    · have h1 : (#[SmtSort.bool, .int, .real] ++
-          ((List.range nU).map SmtSort.usort).toArray)[j + 3]? = none :=
-        Array.getElem?_eq_none (by simp; omega)
-      have h2 : (mkSorts nU)[j + 3]? = none := Array.getElem?_eq_none (by simp [mkSorts]; omega)
-      rw [h1]; unfold resolveSort; simp [h2]
-
-private theorem maxUsortBound_mkSorts {nU : Nat} (hnU : nU < sizeBound) :
-    maxUsortBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[]).toList = nU := by
-  rw [resolvedSortsExt_mkSorts hnU]
-  have hfold : ∀ k, ((List.range k).map SmtSort.usort).foldl
-      (fun acc s => max acc (sortUsortBound s)) 0 = k := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      simp [sortUsortBound]
-  simpa [maxUsortBound, sortUsortBound] using hfold nU
-
-private theorem countSortKindMax_usort_mkSorts {nU : Nat} (hnU : nU < sizeBound) :
-    countSortKindMax (mkSorts nU) .usort = nU := by
-  have hfold : ∀ k (hk : k ≤ nU),
-      ((List.range k).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl
-        (fun acc r => if r.kind == .usort then Nat.max acc (r.a.toNat + 1) else acc) 0 = k := by
-    intro k hk
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      have h32 : k < 2 ^ 32 := by unfold sizeBound at hnU; omega
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih (by omega)]
-      have heqU : (SortKind.usort == SortKind.usort) = true := rfl
-      simp only [List.foldl_cons, List.foldl_nil, heqU, ↓reduceIte,
-        UInt32.toNat_ofNat_of_lt' h32, Nat.max_def]
-      split <;> omega
-  have hlist : (mkSorts nU).toList =
-      ⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
-      (List.range nU).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec) := by
-    simp [mkSorts]
-  rw [countSortKindMax, ← Array.foldl_toList, hlist]
-  exact hfold nU (Nat.le_refl _)
-
-private theorem maxDtBound_mkSorts {nU : Nat} (hnU : nU < sizeBound) :
-    maxDtBound (resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[]).toList = 0 := by
-  rw [resolvedSortsExt_mkSorts hnU]
-  have hfold : ∀ k, ((List.range k).map SmtSort.usort).foldl
-      (fun acc s => max acc (sortDtBound s)) 0 = 0 := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      simp [sortDtBound]
-  simpa [maxDtBound, sortDtBound] using hfold nU
-
-private theorem countSortKindMax_dt_mkSorts {nU : Nat} :
-    countSortKindMax (mkSorts nU) .dt = 0 := by
-  have hfold : ∀ k,
-      ((List.range k).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec)).foldl
-        (fun acc r => if r.kind == .dt then Nat.max acc (r.a.toNat + 1) else acc) 0 = 0 := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [List.range_succ, List.map_append, List.map_singleton, List.foldl_append, ih]
-      rfl
-  have hlist : (mkSorts nU).toList =
-      ⟨0, .bool, 0, 0⟩ :: ⟨1, .int, 0, 0⟩ :: ⟨2, .real, 0, 0⟩ ::
-      (List.range nU).map fun j =>
-        (⟨UInt32.ofNat (j + 3), .usort, UInt32.ofNat j, 0⟩ : SortRec) := by
-    simp [mkSorts]
-  rw [countSortKindMax, ← Array.foldl_toList, hlist]
-  exact hfold nU
-
-private theorem resolveSortList_isSome {nU : Nat} (hnU : nU < sizeBound)
-    {pool : Array UInt32} :
-    ∀ {off k : Nat}, off + k ≤ pool.size →
-      (∀ j < k, ((pool[off + j]?).getD 0).toNat < nU + 3) →
-      ∃ rs, resolveSortList (mkSorts nU) pool off k = some rs
-  | _, 0, _, _ => ⟨[], rfl⟩
-  | off, k + 1, hle, hlt => by
-    have h0 : off < pool.size := by omega
-    have hsid : pool[off].toNat < nU + 3 := by
-      have := hlt 0 (by omega); simpa [h0] using this
-    have hres : ∃ s, resolveSort (mkSorts nU) pool[off].toNat = some s := by
-      rw [← resolvedSortsExt_mkSorts_getElem? hnU, resolvedSortsExt_mkSorts hnU]
-      exact ⟨_, Array.getElem?_eq_getElem (by simp; omega)⟩
-    obtain ⟨s, hs⟩ := hres
-    obtain ⟨rs, hrs⟩ := resolveSortList_isSome hnU (pool := pool) (off := off + 1) (k := k)
-      (by omega) (fun j hj => by
-        have := hlt (j + 1) (by omega)
-        rwa [show off + (j + 1) = off + 1 + j by omega] at this)
-    exact ⟨s :: rs, by simp [resolveSortList, h0, hs, hrs]⟩
-
-private theorem resolveSortList_eq_map_range {nU : Nat} (hnU : nU < sizeBound)
-    {pool : Array UInt32} :
-    ∀ {off k : Nat}, off + k ≤ pool.size →
-      (∀ j < k, ((pool[off + j]?).getD 0).toNat < nU + 3) →
-      (resolveSortList (mkSorts nU) pool off k).getD [] =
-        let rs := resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[]
-        (List.range k).map fun j => (rs[((pool[off + j]?).getD 0).toNat]?).getD .bool := by
-  intro off k
-  induction k generalizing off with
-  | zero => intro _ _; simp [resolveSortList]
-  | succ k ih =>
-    intro hle hlt
-    have h0 : off < pool.size := by omega
-    have hsid : pool[off].toNat < nU + 3 := by
-      have := hlt 0 (by omega)
-      simpa [h0] using this
-    have hres : ∃ s, resolveSort (mkSorts nU) pool[off].toNat = some s := by
-      rw [← resolvedSortsExt_mkSorts_getElem? hnU, resolvedSortsExt_mkSorts hnU]
-      have hsz : pool[off].toNat <
-          (#[SmtSort.bool, .int, .real] ++ ((List.range nU).map SmtSort.usort).toArray).size := by
-        simp; omega
-      exact ⟨_, Array.getElem?_eq_getElem hsz⟩
-    obtain ⟨s, hs⟩ := hres
-    have hltRest : ∀ j < k, ((pool[off + 1 + j]?).getD 0).toNat < nU + 3 := fun j hj => by
-      have := hlt (j + 1) (by omega)
-      rwa [show off + (j + 1) = off + 1 + j by omega] at this
-    have hih := ih (off := off + 1) (by omega) hltRest
-    obtain ⟨rs, hrs⟩ := resolveSortList_isSome hnU (off := off + 1) (k := k) (by omega) hltRest
-    rw [hrs] at hih
-    simp only [Option.getD_some] at hih
-    have hrange : List.range (k + 1) = 0 :: (List.range k).map (· + 1) := by
-      rw [List.range_succ_eq_map]
-    dsimp only at hih ⊢
-    rw [hrange, List.map_cons, List.map_map]
-    simp only [resolveSortList, Array.getElem?_eq_getElem h0, hs, hrs, bind, Option.bind,
-      Option.getD_some, Nat.add_zero, resolvedSortsExt_mkSorts_getElem? hnU]
-    congr 1
-    rw [hih]
-    apply List.map_congr_left
-    intro j _
-    rw [resolvedSortsExt_mkSorts_getElem? hnU, show off + 1 + j = off + (j + 1) by omega]
-    rfl
-
-/-! ### Helper: `encode g = some p` has all symbol arg sort ids `< g.nU + 3` -/
-
-private def PoolSymInv (st : EncState) : Prop :=
-  st.nPool = st.pool.size ∧
-  ∀ e ∈ st.symsR,
-    e.symRec.argPoolOff.toNat + e.symRec.arity.toNat ≤ st.pool.size ∧
-    ∀ j < e.symRec.arity.toNat,
-      ((st.pool[e.symRec.argPoolOff.toNat + j]?).getD 0).toNat < st.nU + 3
-
-private theorem poolSymInv_mono {st st' : EncState} (hp : PoolSymInv st)
-    (hsrEq : st.symsR = st'.symsR) (hnEq : st.nU = st'.nU)
-    (hpfx : st.pool.toList <+: st'.pool.toList) (hnp' : st'.nPool = st'.pool.size) :
-    PoolSymInv st' := by
-  refine ⟨hnp', fun e he => ?_⟩
-  rw [← hsrEq] at he
-  obtain ⟨hb, hj⟩ := hp.2 e he
-  obtain ⟨t, ht⟩ := hpfx
-  have hsz : st.pool.size ≤ st'.pool.size := by
-    have := congrArg List.length ht; simp at this; omega
-  refine ⟨by omega, fun j' hj' => ?_⟩
-  have hlt : e.symRec.argPoolOff.toNat + j' < st.pool.size := by omega
-  have hget : st'.pool[e.symRec.argPoolOff.toNat + j']? =
-      st.pool[e.symRec.argPoolOff.toNat + j']? := by
-    rw [← Array.getElem?_toList, ← Array.getElem?_toList, ← ht,
-      List.getElem?_append_left (by simpa using hlt)]
-  rw [hget, ← hnEq]
-  exact hj j' hj'
-
-private theorem poolSymInv_push {st st' : EncState} {r : NodeRec}
-    (hpu : st.push r = some st') (hp : PoolSymInv st) : PoolSymInv st' := by
-  cases st; simp only [EncState.push, withNat_eq] at hpu
-  split at hpu <;> cases hpu
-  exact hp
-
-private theorem poolSymInv_pushLit {st st' : EncState} {z : Int}
-    (hp : PoolSymInv st) (hpl : st.pushLit z = some st') : PoolSymInv st' := by
-  cases st; simp only [EncState.pushLit] at hpl
-  split at hpl
-  · simp only [withNat_eq] at hpl
-    split at hpl
-    · exact poolSymInv_push hpl hp
-    · cases hpl
-  · cases hpl
-
-private theorem poolSymInv_pushApp {st st' : EncState} {m : Nat} {ids : List Nat} {s : Srt}
-    (hp : PoolSymInv st) (hpa : st.pushApp m ids s = some st') : PoolSymInv st' := by
-  cases st with | mk sy nsy ns nn po np li nl nU mls mi =>
-  simp only [EncState.pushApp, withNat_eq] at hpa
-  split at hpa
-  · let po' := ids.foldl (fun po i => UInt32.ofNat i :: po) (UInt32.ofNat m :: po)
-    have hrev : po'.reverse = po.reverse ++ UInt32.ofNat m :: ids.map UInt32.ofNat := by
-      dsimp only [po']; rw [foldl_cons_reverse]; simp
-    have hpfx : (EncState.mk sy nsy ns nn po np li nl nU mls mi).pool.toList <+:
-        (EncState.mk sy nsy ns nn po' (np + (ids.length + 1)) li nl nU mls mi).pool.toList := by
-      simp only [EncState.pool, List.toList_toArray, hrev]
-      exact List.prefix_append _ _
-    have hnp' : np + (ids.length + 1) =
-        (EncState.mk sy nsy ns nn po' (np + (ids.length + 1)) li nl nU mls mi).pool.size := by
-      have hnp0 := hp.1
-      simp only [EncState.pool, List.size_toArray] at hnp0 ⊢
-      rw [hrev, List.length_append, List.length_cons, List.length_map, ← hnp0]
-    have hst' := poolSymInv_mono
-      (st' := EncState.mk sy nsy ns nn po' (np + (ids.length + 1)) li nl nU mls mi)
-      hp rfl rfl hpfx hnp'
-    exact poolSymInv_push hpa hst'
-  · cases hpa
-
-private theorem poolSymInv_addSym {st st' : EncState} {src : SymSrc} {sig : FnSig}
-    (hp : PoolSymInv st) (hneed : sig.need ≤ st.nU) (hnUb : st.nU < sizeBound)
-    (ha : st.addSym src sig = some st') : PoolSymInv st' := by
-  cases st with | mk sy nsy ns nn po np li nl nU mls mi =>
-  simp only [EncState.addSym, withNat_eq] at ha
-  split at ha
-  · rename_i hlt
-    cases ha
-    have hnp0 := hp.1
-    simp only [EncState.pool, List.size_toArray, List.length_reverse] at hnp0
-    let po' := sig.args.foldl (fun po s => UInt32.ofNat s.sid :: po) po
-    have hrev : po'.reverse = po.reverse ++ sig.args.map (fun s => UInt32.ofNat s.sid) :=
-      foldl_cons_reverse _ _ _
-    have hsz' : po'.reverse.toArray.size = np + sig.args.length := by
-      simp [hrev, hnp0]
-    refine ⟨by simpa [EncState.pool, po'] using hsz'.symm, fun e he => ?_⟩
-    rcases List.mem_cons.mp he with rfl | he
-    · have h32np : np < 2 ^ 32 := by unfold sizeBound at hlt; omega
-      have h32ar : sig.args.length < 2 ^ 32 := by unfold sizeBound at hlt; omega
-      simp only [UInt32.toNat_ofNat_of_lt' h32np, UInt32.toNat_ofNat_of_lt' h32ar, EncState.pool]
-      refine ⟨?_, fun j hj => ?_⟩
-      · change np + sig.args.length ≤ po'.reverse.toArray.size
-        rw [hsz']; exact Nat.le_refl _
-      · have hget : po'.reverse.toArray[np + j]? = some (UInt32.ofNat (sig.args[j]'hj).sid) := by
-          rw [← Array.getElem?_toList, List.toList_toArray, hrev,
-            List.getElem?_append_right
-              (by rw [List.length_reverse, hnp0]; exact Nat.le_add_right _ _)]
-          rw [List.length_reverse, hnp0, Nat.add_sub_cancel_left]
-          simp [hj]
-        change ((po'.reverse.toArray[np + j]?).getD 0).toNat < nU + 3
-        rw [hget]
-        have hsNeed : (sig.args[j]'hj).need ≤ nU :=
-          Nat.le_trans (sig.need_arg (List.getElem_mem hj)) hneed
-        have hsid32 : (sig.args[j]'hj).sid < 2 ^ 32 := Srt.sid_lt hsNeed hnUb
-        rw [Option.getD_some, UInt32.toNat_ofNat_of_lt' hsid32]
-        cases hsj : sig.args[j]'hj <;> rw [hsj] at hsNeed <;>
-          simp [Srt.sid, Srt.need] at hsNeed ⊢ <;> omega
-    · obtain ⟨hb, hj⟩ := hp.2 e he
-      refine ⟨?_, fun j hj' => ?_⟩
-      · simp only [EncState.pool] at hb ⊢
-        change e.symRec.argPoolOff.toNat + e.symRec.arity.toNat ≤ po'.reverse.toArray.size
-        rw [hsz']
-        simp only [List.size_toArray, List.length_reverse] at hb; omega
-      · have hlt' : e.symRec.argPoolOff.toNat + j < po.reverse.length := by
-          simp only [EncState.pool, List.size_toArray] at hb; omega
-        have hget : po'.reverse.toArray[e.symRec.argPoolOff.toNat + j]? =
-            po.reverse.toArray[e.symRec.argPoolOff.toNat + j]? := by
-          rw [← Array.getElem?_toList, ← Array.getElem?_toList, List.toList_toArray,
-            List.toList_toArray, hrev, List.getElem?_append_left hlt']
-        change ((po'.reverse.toArray[e.symRec.argPoolOff.toNat + j]?).getD 0).toNat < nU + 3
-        rw [hget]
-        exact hj j hj'
-  · cases ha
-
-private theorem poolSymInv_addFuns :
-    ∀ {fs : List FnSig} {st st' : EncState} {f : Nat},
-      PoolSymInv st → (∀ sig ∈ fs, sig.need ≤ st.nU) → st.nU < sizeBound →
-      st.addFuns f fs = some st' → PoolSymInv st'
-  | [], _, _, _, hp, _, _, ha => by cases ha; exact hp
-  | sig :: _, _, _, _, hp, hall, hnUb, ha => by
-    simp only [EncState.addFuns] at ha
-    split at ha
-    · rename_i st1 h1
-      have hn1 := encState_nU_preserve_addSym h1
-      exact poolSymInv_addFuns (poolSymInv_addSym hp (hall sig List.mem_cons_self) hnUb h1)
-        (fun s hs => hn1 ▸ hall s (List.mem_cons_of_mem _ hs)) (hn1 ▸ hnUb) ha
-    · cases ha
-
-private theorem poolSymInv_addLits :
-    ∀ {zs : List Int} {st st' : EncState},
-      PoolSymInv st → st.addLits zs = some st' → PoolSymInv st'
-  | [], _, _, hp, ha => by cases ha; exact hp
-  | _ :: _, _, _, hp, ha => by
-    simp only [EncState.addLits] at ha
-    split at ha
-    · rename_i st1 h1
-      exact poolSymInv_addLits (poolSymInv_pushLit hp h1) ha
-    · cases ha
-
-private theorem poolSymInv_encNode {g : Goal} {L k : Nat} {st st' : EncState} {nd : Node}
-    (hp : PoolSymInv st) (hnEq : st.nU = g.nU) (hnUb : g.nU < sizeBound)
-    (he : encNode g L st k nd = some st') : PoolSymInv st' := by
-  cases nd with
-  | atom s =>
-    simp only [encNode] at he
-    split at he
-    · rename_i hsEq
-      split at he
-      · rename_i st1 h1
-        have hsNeed : s.need ≤ st.nU := by rw [hnEq, ← hsEq]; exact g.need_srt k
-        exact poolSymInv_push he
-          (poolSymInv_addSym hp (sig := ⟨[], s⟩) (by simpa [FnSig.need] using hsNeed)
-            (hnEq ▸ hnUb) h1)
-      · cases he
-    · cases he
-  | app f args =>
-    simp only [encNode] at he
-    split at he
-    · split at he
-      · cases args with
-        | nil => exact poolSymInv_push he hp
-        | cons _ _ => exact poolSymInv_pushApp hp he
-      · cases he
-    · cases he
-  | tt | ff => cases he
-  | not _ | neg _ =>
-    simp only [encNode, EncState.push1] at he
-    split at he
-    · exact poolSymInv_push he hp
-    · cases he
-  | and _ _ | or _ _ | imp _ _ | iff _ _ | eq _ _ _
-  | add _ _ | sub _ _ | le _ _ | lt _ _ =>
-    simp only [encNode, EncState.push2] at he
-    split at he
-    · exact poolSymInv_push he hp
-    · cases he
-  | intLit _ =>
-    simp only [encNode] at he
-    split at he
-    · exact poolSymInv_pushLit hp he
-    · cases he
-  | mulLit _ _ =>
-    simp only [encNode] at he
-    split at he
-    · split at he
-      · simp only [withNat_eq, EncState.push2] at he
-        exact poolSymInv_push he hp
-      · cases he
-    · cases he
-
-private theorem poolSymInv_encNodes {g : Goal} :
-    ∀ {L k n' : Nat} {ns : List Node} {st st' : EncState},
-      PoolSymInv st → st.nU = g.nU → g.nU < sizeBound →
-      encNodes g L st k ns = some (st', n') → PoolSymInv st'
-  | _, _, _, [], _, _, hp, _, _, he => by cases he; exact hp
-  | _, _, _, _ :: _, _, _, hp, hnEq, hnUb, he => by
-    simp only [encNodes] at he
-    split at he
-    · rename_i st1 h1
-      exact poolSymInv_encNodes (poolSymInv_encNode hp hnEq hnUb h1)
-        ((encNode_nU h1).trans hnEq) hnUb he
-    · cases he
-
-private theorem encode_syms_argSorts_lt {g : Goal} {p : SundanceProb} (h : encode g = some p) :
-    ∀ sr ∈ p.syms.toList, ∀ j < sr.arity.toNat,
-      ((p.pool[sr.argPoolOff.toNat + j]?).getD 0).toNat < g.nU + 3 := by
-  unfold encode at h
-  split at h
-  · rename_i rest _
-    split at h
-    · rename_i st0 hstart
-      dsimp only at h
-      split at h
-      · rename_i F n hF
-        split at h
-        · rename_i hok
-          cases h
-          simp only [Goal.finalOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-          have hst0P : PoolSymInv st0 := by
-            unfold EncState.start at hstart
-            split at hstart
-            · rename_i st1 h1
-              exact poolSymInv_addLits
-                (poolSymInv_addFuns ⟨rfl, by simp⟩ (fun sig hs => g.need_fun hs) hok.2 h1) hstart
-            · cases hstart
-          have hst0nU : st0.nU = g.nU := by
-            unfold EncState.start at hstart
-            split at hstart
-            · rename_i st1 h1
-              exact (encState_nU_preserve_addLits hstart).trans (encState_nU_preserve_addFuns h1)
-            · cases hstart
-          have hFP := poolSymInv_encNodes hst0P hst0nU hok.2 hF
-          have hFnU : F.nU = g.nU := (encNodes_nU hF).trans hst0nU
-          intro sr hsr j hj
-          simp only [mkSundanceProb, List.toList_toArray, List.mem_map, List.mem_reverse] at hsr
-          obtain ⟨e, he, rfl⟩ := hsr
-          simpa [mkSundanceProb, hFnU] using (hFP.2 e he).2 j hj
-        · cases h
-      · cases h
-    · cases h
-  · cases h
-
-private theorem sigExt_eq_probToSig {nU : Nat} {p q : SundanceProb}
-    (hwf : TacticProbWf nU p) (hf : ProbExtendsFacts p q)
-    (hargLt : ∀ sr ∈ p.syms.toList, ∀ j < sr.arity.toNat,
-      ((p.pool[sr.argPoolOff.toNat + j]?).getD 0).toNat < nU + 3) :
-    q.toProb.sigExt = probToSig p := by
-  obtain ⟨xp, hxp⟩ := hf.pool
-  have hqs : q.toProb.sorts = mkSorts nU := by
-    simp [SundanceProb.toProb, hf.sorts, hwf.sorts]
-  have hresEq : q.toProb.resolvedSortsExt =
-      resolveSortsTotalMode .fullDtQuant (mkSorts nU).toList #[] := by
-    simp [Prob.resolvedSortsExt, hqs]
-  unfold Prob.sigExt probToSig dagToSig probToDag
-  dsimp only
-  rw [hresEq, maxUsortBound_mkSorts hwf.hnU, maxDtBound_mkSorts hwf.hnU,
-    hwf.sorts, countSortKindMax_usort_mkSorts hwf.hnU, countSortKindMax_dt_mkSorts]
-  congr 1
-  simp only [SundanceProb.toProb, hf.syms]
-  apply List.map_congr_left
-  intro sr hsr
-  have hbo := hf.symsOk sr hsr
-  unfold Prob.symFunSigExt decodeSymFunSig
-  dsimp only
-  simp only [Prob.resolvedSortsExt, hf.sorts, hwf.sorts]
-  congr 1
-  · rw [resolveSortList_eq_map_range hwf.hnU (pool := p.pool) hbo (hargLt sr hsr)]
-    dsimp only
-    apply List.map_congr_left
-    intro j hj
-    have hj' : j < sr.arity.toNat := List.mem_range.mp hj
-    rw [hxp, Array.getElem?_append_left (by omega)]
-  · rw [resolvedSortsExt_mkSorts_getElem? hwf.hnU]
 
 /-! ### Limb, symbol-application, and node evaluation agreement -/
 
@@ -1380,7 +107,7 @@ private theorem extractLitLimbs?_decodeLimbsNat (lits : Array UInt64) :
     ∀ (off count : Nat), off + count ≤ lits.size →
       ∃ limbs, extractLitLimbs? lits off count = some limbs ∧
         limbsToNat limbs = decodeLimbsNat lits off count
-  | off, 0, _ => ⟨[], rfl, rfl⟩
+  | _, 0, _ => ⟨[], rfl, rfl⟩
   | off, count + 1, hle => by
     have hlt : off < lits.size := by omega
     obtain ⟨rest, hrest, hnat⟩ := extractLitLimbs?_decodeLimbsNat lits (off + 1) count (by omega)
@@ -1388,6 +115,21 @@ private theorem extractLitLimbs?_decodeLimbsNat (lits : Array UInt64) :
     · simp [extractLitLimbs?, hlt, hrest]
     · simp only [limbsToNat, decodeLimbsNat, Array.getD, hlt, ↓reduceDIte, hnat, Nat.mul_comm]
       rfl
+
+private theorem decodeLimbsNat_append_left (lits xl : Array UInt64) :
+    ∀ (off k : Nat), off + k ≤ lits.size →
+      decodeLimbsNat (lits ++ xl) off k = decodeLimbsNat lits off k
+  | _, 0, _ => rfl
+  | off, k + 1, hle => by
+    have hltP : off < lits.size := by omega
+    have hltA : off < (lits ++ xl).size := by rw [Array.size_append]; omega
+    unfold decodeLimbsNat
+    rw [Array.getD, Array.getD]
+    simp only [hltA, hltP, ↓reduceDIte]
+    rw [decodeLimbsNat_append_left lits xl (off + 1) k (by omega)]
+    exact congrArg
+      (fun u : UInt64 => u.toNat + 2 ^ 64 * decodeLimbsNat lits (off + 1) k)
+      (Array.getElem_append_left hltP)
 
 private theorem castDynArgs?_of_buildArgsVal? {sig : Sig} {M : Model sig} :
     ∀ {dom : List SmtSort} {dvs : List (DynVal M.R M.U M.D)} {args : M.Args dom},
@@ -1412,6 +154,24 @@ private theorem castDynArgs?_of_buildArgsVal? {sig : Sig} {M : Model sig} :
   | [], _ :: _, _, h => by simp [buildArgsVal?] at h
   | _ :: _, [], _, h => by simp [buildArgsVal?] at h
 
+private theorem buildArgsVal?_all_isSome {sig : Sig} {M : Model sig} :
+    ∀ {dom : List SmtSort} {xs : List (Option (DynVal M.R M.U M.D))} {av : M.Args dom},
+      buildArgsVal? dom xs = some av → ∀ x ∈ xs, x.isSome = true
+  | [], xs, _, hba, _, hx => by cases xs <;> simp [buildArgsVal?] at hba; cases hx
+  | σ :: σs, [], _, hba, _, _ => by simp [buildArgsVal?] at hba
+  | σ :: σs, y :: ys, _, hba, x, hx => by
+    simp only [buildArgsVal?, bind, Option.bind] at hba
+    cases hy : castVal? σ y with
+    | none => rw [hy] at hba; cases hba
+    | some _ =>
+      rw [hy] at hba
+      cases hys : buildArgsVal? σs ys with
+      | none => rw [hys] at hba; cases hba
+      | some _ =>
+        rcases List.mem_cons.mp hx with rfl | hx
+        · cases x <;> simp [castVal?] at hy; rfl
+        · exact buildArgsVal?_all_isSome hys x hx
+
 private noncomputable def transportModel {s1 s2 : Sig} (h : s1 = s2) (M : Model s1) : Model s2 where
   R := M.R
   realField := M.realField
@@ -1424,13 +184,65 @@ private noncomputable def transportModel {s1 s2 : Sig} (h : s1 = s2) (M : Model 
   modZ := M.modZ
   divR := M.divR
 
+private theorem evalUnaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
+    (M1 : Model sig1) (M2 : Model sig2)
+    (hR : M1.R = M2.R) (hU : M1.U = M2.U) (hD : M1.D = M2.D)
+    (op : NodeOp) (declSort : SmtSort) (a1 : UInt32) (c0 : Nat)
+    (v0 dv : DynVal M1.R M1.U M1.D)
+    (hop : isTacticUnaryOp op = true)
+    (hev : evalUnaryOp M1 op declSort a1 v0 = some dv) :
+    evalDagPureOp? d M2 op declSort [c0] [hR ▸ hU ▸ hD ▸ v0] = some (hR ▸ hU ▸ hD ▸ dv) := by
+  cases M1 with | mk R1 rf1 U1 u1 D1 d1 sym1 dz1 mz1 dr1 =>
+  cases M2 with | mk R2 rf2 U2 u2 D2 d2 sym2 dz2 mz2 dr2 =>
+  dsimp only at hR hU hD; subst hR; subst hU; subst hD
+  rcases v0 with ⟨σ0, x0⟩
+  cases op <;> try (simp [isTacticUnaryOp] at hop; done)
+  · cases σ0 <;> (try (unfold evalUnaryOp at hev; cases hev; done))
+    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
+    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
+    simp only [↓reduceDIte]
+  · cases σ0 <;> (try (unfold evalUnaryOp at hev; cases hev; done))
+    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
+    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
+    simp only [↓reduceDIte]
+  · cases σ0 <;> (try (unfold evalUnaryOp at hev; cases hev; done))
+    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
+    unfold evalDagPureOp? evalTheoryOp? toTheoryModel; rfl
+  · cases σ0 <;> (try (unfold evalUnaryOp at hev; cases hev; done))
+    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
+    unfold evalDagPureOp? evalTheoryOp? toTheoryModel; rfl
+
+private theorem evalBvDite_eq_some {R : Type} {U D : Nat → Type} {τ : SmtSort}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w → Value R U D τ)
+    {w₀ w₁ : Nat} {x₀ : BitVec w₀} {x₁ : BitVec w₁} {dv : DynVal R U D}
+    (hev : (if h : w₀ = w₁ then some (⟨τ, f (h ▸ x₀) x₁⟩ : DynVal R U D) else none) = some dv) :
+    ∃ h : w₀ = w₁, dv = ⟨τ, f (h ▸ x₀) x₁⟩ := by
+  by_cases h : w₀ = w₁
+  · subst h
+    simp only [↓reduceDIte, Option.some.injEq] at hev
+    exact ⟨rfl, hev.symm⟩
+  · simp [h] at hev
+
+private theorem evalBvDite_same_eq_some {R : Type} {U D : Nat → Type}
+    (f : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w)
+    {w₀ w₁ : Nat} {x₀ : BitVec w₀} {x₁ : BitVec w₁} {dv : DynVal R U D}
+    (hev : (if h : w₀ = w₁ then some (⟨.bv w₁, f (h ▸ x₀) x₁⟩ : DynVal R U D) else none) =
+      some dv) :
+    ∃ h : w₀ = w₁, dv = ⟨.bv w₁, f (h ▸ x₀) x₁⟩ := by
+  by_cases h : w₀ = w₁
+  · subst h
+    simp only [↓reduceDIte, Option.some.injEq] at hev
+    exact ⟨rfl, hev.symm⟩
+  · simp [h] at hev
+
 private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
     (M1 : Model sig1) (M2 : Model sig2)
     (hR : M1.R = M2.R) (hU : M1.U = M2.U) (hD : M1.D = M2.D)
     (op : NodeOp) (declSort : SmtSort) (c0 c1 : Nat)
     (v0 v1 dv : DynVal M1.R M1.U M1.D)
-    (hop : op = .and ∨ op = .or ∨ op = .implies ∨ op = .eq ∨
-      op = .intAdd ∨ op = .intSub ∨ op = .intMul ∨ op = .intLe ∨ op = .intLt)
+    (hop : isTacticBinaryOp op = true)
     (hev : evalBinaryOp M1 op v0 v1 = some dv) :
     evalDagPureOp? d M2 op declSort [c0, c1]
       [hR ▸ hU ▸ hD ▸ v0, hR ▸ hU ▸ hD ▸ v1] = some (hR ▸ hU ▸ hD ▸ dv) := by
@@ -1438,97 +250,1060 @@ private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
   cases M2 with | mk R2 rf2 U2 u2 D2 d2 sym2 dz2 mz2 dr2 =>
   dsimp only at hR hU hD; subst hR; subst hU; subst hD
   rcases v0 with ⟨σ0, x0⟩; rcases v1 with ⟨σ1, x1⟩
-  rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+  cases op <;> try (simp [isTacticBinaryOp] at hop; done)
+  case and | or =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
     unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte, foldLeft1]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
-    unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
-    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
-    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
-    simp only [↓reduceDIte, foldLeft1]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+  case implies =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
     unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
-  · by_cases hσEq : σ0 = σ1
+  case eq =>
+    by_cases hσEq : σ0 = σ1
     · subst hσEq
       rw [evalBinaryOp_eq] at hev
       injection hev with hev; rw [← hev]
       unfold evalDagPureOp? evalTheoryOp? toTheoryModel
       dsimp only [castDynList?, castDynVal?, bind, Option.bind]
       simp only [↓reduceDIte]
-    · have hne : evalBinaryOp
-          { R := R1, realField := rf1, U := U1, uNonempty := u1, D := D1, dNonempty := d1,
-            sym := sym1, divZ := dz1, modZ := mz1, divR := dr1 } .eq ⟨σ0, x0⟩ ⟨σ1, x1⟩ = none := by
-        unfold evalBinaryOp; simp only [hσEq, ↓reduceDIte]
-      rw [hne] at hev; cases hev
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+    · unfold evalBinaryOp at hev; simp [hσEq] at hev
+  case intAdd | intMul =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
     unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte, foldLeft1]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+  case intSub | intLe | intLt =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
     unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
-    unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
+  case bvand | bvor | bvxor | bvadd | bvmul =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+    unfold evalBinaryOp at hev
+    obtain ⟨hEq, rfl⟩ := evalBvDite_same_eq_some _ hev; subst hEq
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte, foldLeft1]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
-    unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
+  case bvsub | bvudiv | bvurem | bvsdiv | bvsrem | bvsmod | bvshl | bvlshr | bvashr =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+    unfold evalBinaryOp at hev
+    obtain ⟨hEq, rfl⟩ := evalBvDite_same_eq_some _ hev; subst hEq
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
-    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
+    dsimp only [castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
-  · cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+  case bvconcat =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
     unfold evalBinaryOp at hev; injection hev with hev; rw [← hev]
     unfold evalDagPureOp? evalTheoryOp? toTheoryModel
-    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
+    rfl
+  case bvult | bvule | bvslt | bvsle =>
+    cases σ0 <;> cases σ1 <;> (try (unfold evalBinaryOp at hev; cases hev; done))
+    unfold evalBinaryOp at hev
+    obtain ⟨hEq, rfl⟩ := evalBvDite_eq_some (τ := .bool) _ hev; subst hEq
+    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+    dsimp only [castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte]
 
-private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
-    (hwf : TacticProbWf nU p) (hf : ProbExtendsFacts p q)
-    (hSig : q.toProb.sigExt = probToSig p) (M : Model (probToSig p)) :
+private theorem evalPooledOp_ite_some {sig : Sig} {dag : DagTable} {M : Model sig}
+    {rs : SmtSort} {ids : List Nat} {vals : List (Option (DynVal M.R M.U M.D))}
+    {dv : DynVal M.R M.U M.D} (h : evalPooledOp dag M .ite rs ids vals = some dv) :
+    ∃ (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ),
+      vals = [some ⟨.bool, c⟩, some ⟨σ, t⟩, some ⟨σ, e⟩] ∧ dv = ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  rcases vals with _ | ⟨_ | ⟨σc, c⟩, _ | ⟨_ | ⟨σ₁, t⟩, _ | ⟨_ | ⟨σ₂, e⟩, _ | ⟨_, _⟩⟩⟩⟩ <;>
+    try (simp [evalPooledOp] at h; done)
+  cases σc <;> try (simp [evalPooledOp] at h; done)
+  by_cases hσ : σ₁ = σ₂
+  · subst hσ
+    simp only [evalPooledOp, ↓reduceDIte, Option.some.injEq] at h
+    exact ⟨c, σ₁, t, e, rfl, h.symm⟩
+  · simp [evalPooledOp, hσ] at h
+
+private theorem evalDagPureOp?_ite {sig : Sig} (d : DagView) (M : Model sig) (declSort : SmtSort)
+    (children : List Nat) (c : Prop) (σ : SmtSort) (t e : Value M.R M.U M.D σ) :
+    evalDagPureOp? d M .ite declSort children [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] =
+      some ⟨σ, Ops.Core.smtIte c t e⟩ := by
+  unfold evalDagPureOp? evalTheoryOp? toTheoryModel
+  simp [castDynVal?, bind, Option.bind]
+
+/-- The pooled children of a node evaluate in the checker as in `evalDagNode`, when every child
+evaluates in `evalDagNode` (`f`) and the checker (`g`) agrees with it below `i`. -/
+private theorem poolChildren_bridge {R : Type} {U D : Nat → Type} {i : Nat}
+    (pp qp xp : Array UInt32) (hxp : qp = pp ++ xp)
+    (f g : Nat → Option (DynVal R U D))
+    (hfg : ∀ m < i, ∀ v, f m = some v → g m = some v) :
+    ∀ (off cnt : Nat), off + cnt ≤ pp.size →
+      (∀ x ∈ ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none), x.isSome = true) →
+      ∃ (bArgs : List { c : Nat // c < i }) (dvs : List (DynVal R U D)),
+        extractBoundedPoolChildren? qp i off cnt = some bArgs ∧
+        evalBoundedList? (fun y _ => g y) bArgs = some dvs ∧
+        ((pp.extract off (off + cnt)).toList.map fun cid =>
+          if _ : cid.toNat < i then f cid.toNat else none) = dvs.map Option.some := by
+  intro off cnt
+  induction cnt generalizing off with
+  | zero =>
+    intro _ _
+    exact ⟨[], [], rfl, rfl, by
+      have he : pp.extract off (off + 0) = #[] := Array.extract_eq_empty_iff.mpr (by omega)
+      rw [he]; rfl⟩
+  | succ cnt ihc =>
+    intro hle hall
+    have hOffLt : off < pp.size := by omega
+    have hOffLtQ : off < qp.size := by rw [hxp, Array.size_append]; omega
+    have hExtSplit : (pp.extract off (off + (cnt + 1))).toList =
+        pp[off] :: (pp.extract (off + 1) (off + 1 + cnt)).toList := by
+      rw [Array.toList_extract, Array.toList_extract]
+      simp only [List.extract_eq_take_drop, show off + (cnt + 1) - off = cnt + 1 by omega,
+        show off + 1 + cnt - (off + 1) = cnt by omega]
+      rw [List.drop_eq_getElem_cons (by simpa using hOffLt), List.take_succ_cons]
+      rfl
+    rw [hExtSplit, List.map_cons] at hall ⊢
+    have hhead := hall _ List.mem_cons_self
+    have hcidLt : pp[off].toNat < i := by
+      by_cases hlt : pp[off].toNat < i
+      · exact hlt
+      · simp [hlt] at hhead
+    simp only [hcidLt, ↓reduceDIte] at hhead ⊢
+    cases hv0 : f pp[off].toNat with
+    | none => rw [hv0] at hhead; cases hhead
+    | some v0 =>
+      have hih0 := hfg pp[off].toNat hcidLt v0 hv0
+      obtain ⟨bRest, dvsRest, hExtR, hEvR, hMapR⟩ :=
+        ihc (off + 1) (by omega) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      have hqGet : qp[off] = pp[off] := by
+        simp [hxp, Array.getElem_append_left hOffLt]
+      refine ⟨⟨qp[off].toNat, hqGet ▸ hcidLt⟩ :: bRest, v0 :: dvsRest, ?_, ?_, ?_⟩
+      · simp [extractBoundedPoolChildren?, hOffLtQ, hqGet, hcidLt, hExtR]
+      · simp only [evalBoundedList?, hqGet, hih0, hEvR, bind, Option.bind]
+      · exact congrArg (List.cons (some v0)) hMapR
+
+/-! ### Environments, `forall` nodes and environment-independence of evaluation -/
+
+/-- `env` (checker) and `ρ` (Spec) assign the same values, `env` defaulting to `defaultVal`. -/
+private def VarRel {sig : Sig} (M : Model sig) (ρ : Spec.VarEnv M)
+    (env : Cpc.Wire.VarEnv M.R M.U M.D) : Prop :=
+  ∀ v σ, (env v σ).getD (M.defaultVal σ) = ρ v σ
+
+private theorem VarRel.empty {sig : Sig} (M : Model sig) :
+    VarRel M (defaultVarEnv M) Cpc.Wire.VarEnv.empty := fun _ _ => rfl
+
+private theorem VarRel.ofEnv {sig : Sig} (M : Model sig) (env : Cpc.Wire.VarEnv M.R M.U M.D) :
+    VarRel M (fun v σ => (env v σ).getD (M.defaultVal σ)) env := fun _ _ => rfl
+
+private theorem VarRel.bind {sig : Sig} {M : Model sig} {ρ : Spec.VarEnv M}
+    {env : Cpc.Wire.VarEnv M.R M.U M.D} (h : VarRel M ρ env) (v : Nat) (σ : SmtSort)
+    (x : M.Val σ) : VarRel M (ρ.update v σ x) (env.bind v σ x) := by
+  intro v' σ'
+  simp only [Spec.VarEnv.update, Cpc.Wire.VarEnv.bind]
+  by_cases hv : v' = v
+  · subst hv
+    by_cases hσ : σ = σ'
+    · subst hσ; simp
+    · have hσ' : ¬ σ' = σ := fun h => hσ h.symm
+      simp [hσ, hσ', h v' σ']
+  · simp [hv, h v' σ']
+
+private theorem evalForall_iff_vars {sig : Sig} {M : Model sig} :
+    ∀ (vs : List (Nat × SmtSort)) (A : Spec.VarEnv M → Prop)
+      (B : Cpc.Wire.VarEnv M.R M.U M.D → Prop) (ρ : Spec.VarEnv M)
+      (env : Cpc.Wire.VarEnv M.R M.U M.D), VarRel M ρ env →
+      (∀ ρ' env', VarRel M ρ' env' → (A ρ' ↔ B env')) →
+      (evalForall M vs A ρ ↔ evalForallVars vs B env)
+  | [], A, B, ρ, env, h, hAB => by
+    simp only [evalForall, evalForallVars]
+    constructor
+    · intro hA; exact (hAB ρ env h).1 (hA .nil)
+    · intro hB args; cases args; exact (hAB ρ env h).2 hB
+  | (v, σ) :: vs, A, B, ρ, env, h, hAB => by
+    simp only [evalForallVars]
+    have ih := fun x =>
+      evalForall_iff_vars vs A B (ρ.update v σ x) (env.bind v σ x) (h.bind v σ x) hAB
+    constructor
+    · intro hA x
+      exact (ih x).1 fun args => hA (.cons x args)
+    · intro hB args
+      cases args with
+      | cons x xs => exact (ih x).2 (hB x) xs
+
+/-- Default argument tuple. -/
+private noncomputable def defaultArgs {sig : Sig} (M : Model sig) :
+    (dom : List SmtSort) → M.Args dom
+  | [] => .nil
+  | σ :: σs => .cons (M.defaultVal σ) (defaultArgs M σs)
+
+private theorem sig_shape {sig : Sig} {M : Model sig} {σ τ : SmtSort} {a : M.Val σ} {w : M.Val τ}
+    (h : (some ⟨σ, a⟩ : Option (Σ σ, M.Val σ)) = some ⟨τ, w⟩) (b : M.Val σ) :
+    ∃ w' : M.Val τ, (some ⟨σ, b⟩ : Option (Σ σ, M.Val σ)) = some ⟨τ, w'⟩ := by
+  injection h with h; injection h with h1 _; subst h1; exact ⟨b, rfl⟩
+
+
+private theorem evalUnaryOp_shape {sig : Sig} (M : Model sig) {op : NodeOp}
+    (hop : isTacticUnaryOp op = true)
+    (rs : SmtSort) (a1 : UInt32) {σ τ : SmtSort} (a a' : M.Val σ) (w : M.Val τ)
+    (h : evalUnaryOp M op rs a1 ⟨σ, a⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalUnaryOp M op rs a1 ⟨σ, a'⟩ = some ⟨τ, w'⟩ := by
+  cases op <;> simp only [isTacticUnaryOp, Bool.false_eq_true] at hop <;> cases σ <;>
+    simp only [evalUnaryOp] at h ⊢ <;>
+    first | exact sig_shape h _ | cases h
+
+private theorem evalBinaryOp_shape_and {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .and ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .and ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_or {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .or ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .or ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_implies {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .implies ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .implies ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_eq {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .eq ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .eq ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  unfold evalBinaryOp at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+  · cases h
+
+private theorem evalBinaryOp_shape_intAdd {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .intAdd ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .intAdd ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_intSub {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .intSub ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .intSub ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_intMul {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .intMul ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .intMul ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_intLe {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .intLe ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .intLe ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_intLt {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .intLt ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .intLt ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvand {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvand ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvand ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvor {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvor ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvor ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvxor {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvxor ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvxor ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvadd {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvadd ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvadd ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvsub {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvsub ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvsub ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvmul {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvmul ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvmul ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvudiv {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvudiv ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvudiv ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvurem {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvurem ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvurem ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvsdiv {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvsdiv ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvsdiv ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvsrem {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvsrem ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvsrem ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvsmod {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvsmod ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvsmod ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvshl {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvshl ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvshl ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvlshr {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvlshr ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvlshr ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvashr {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvashr ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvashr ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvconcat {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvconcat ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvconcat ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvult {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvult ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvult ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvule {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvule ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvule ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvslt {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvslt ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvslt ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape_bvsle {sig : Sig} (M : Model sig) {σ₁ σ₂ τ : SmtSort}
+    (a a' : M.Val σ₁) (b b' : M.Val σ₂) (w : M.Val τ)
+    (h : evalBinaryOp M .bvsle ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M .bvsle ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases σ₁ <;> (try (cases h; done)) <;> cases σ₂ <;> (try (cases h; done)) <;>
+    first
+      | (cases h; exact ⟨_, rfl⟩)
+      | (unfold evalBinaryOp at h ⊢
+         dsimp only at h ⊢
+         split at h
+         · rename_i hw; subst hw; simp only [↓reduceDIte] at h ⊢; exact sig_shape h _
+         · cases h)
+
+private theorem evalBinaryOp_shape {sig : Sig} (M : Model sig) {op : NodeOp}
+    (hop : isTacticBinaryOp op = true) {σ₁ σ₂ τ : SmtSort} (a a' : M.Val σ₁) (b b' : M.Val σ₂)
+    (w : M.Val τ) (h : evalBinaryOp M op ⟨σ₁, a⟩ ⟨σ₂, b⟩ = some ⟨τ, w⟩) :
+    ∃ w', evalBinaryOp M op ⟨σ₁, a'⟩ ⟨σ₂, b'⟩ = some ⟨τ, w'⟩ := by
+  cases op <;> simp only [isTacticBinaryOp, Bool.false_eq_true] at hop
+  case and => exact evalBinaryOp_shape_and M a a' b b' w h
+  case or => exact evalBinaryOp_shape_or M a a' b b' w h
+  case implies => exact evalBinaryOp_shape_implies M a a' b b' w h
+  case eq => exact evalBinaryOp_shape_eq M a a' b b' w h
+  case intAdd => exact evalBinaryOp_shape_intAdd M a a' b b' w h
+  case intSub => exact evalBinaryOp_shape_intSub M a a' b b' w h
+  case intMul => exact evalBinaryOp_shape_intMul M a a' b b' w h
+  case intLe => exact evalBinaryOp_shape_intLe M a a' b b' w h
+  case intLt => exact evalBinaryOp_shape_intLt M a a' b b' w h
+  case bvand => exact evalBinaryOp_shape_bvand M a a' b b' w h
+  case bvor => exact evalBinaryOp_shape_bvor M a a' b b' w h
+  case bvxor => exact evalBinaryOp_shape_bvxor M a a' b b' w h
+  case bvadd => exact evalBinaryOp_shape_bvadd M a a' b b' w h
+  case bvsub => exact evalBinaryOp_shape_bvsub M a a' b b' w h
+  case bvmul => exact evalBinaryOp_shape_bvmul M a a' b b' w h
+  case bvudiv => exact evalBinaryOp_shape_bvudiv M a a' b b' w h
+  case bvurem => exact evalBinaryOp_shape_bvurem M a a' b b' w h
+  case bvsdiv => exact evalBinaryOp_shape_bvsdiv M a a' b b' w h
+  case bvsrem => exact evalBinaryOp_shape_bvsrem M a a' b b' w h
+  case bvsmod => exact evalBinaryOp_shape_bvsmod M a a' b b' w h
+  case bvshl => exact evalBinaryOp_shape_bvshl M a a' b b' w h
+  case bvlshr => exact evalBinaryOp_shape_bvlshr M a a' b b' w h
+  case bvashr => exact evalBinaryOp_shape_bvashr M a a' b b' w h
+  case bvconcat => exact evalBinaryOp_shape_bvconcat M a a' b b' w h
+  case bvult => exact evalBinaryOp_shape_bvult M a a' b b' w h
+  case bvule => exact evalBinaryOp_shape_bvule M a a' b b' w h
+  case bvslt => exact evalBinaryOp_shape_bvslt M a a' b b' w h
+  case bvsle => exact evalBinaryOp_shape_bvsle M a a' b b' w h
+
+private theorem castVal?_shape {sig : Sig} {M : Model sig} {σ τ : SmtSort} {x : M.Val τ}
+    {y : M.Val σ} (h : castVal? σ (some ⟨τ, x⟩) = some y) (x' : M.Val τ) :
+    ∃ y', castVal? σ (some ⟨τ, x'⟩) = some y' := by
+  simp only [castVal?] at h ⊢
+  split at h
+  · rename_i hτ; subst hτ; exact ⟨x', by simp⟩
+  · cases h
+
+private theorem buildArgsVal?_shape {sig : Sig} {M : Model sig} {α : Type}
+    (f f' : α → Option (Σ σ, M.Val σ)) :
+    ∀ (dom : List SmtSort) (ids : List α) (X : M.Args dom),
+      (∀ c ∈ ids, ∀ σ x, f c = some ⟨σ, x⟩ → ∃ x', f' c = some ⟨σ, x'⟩) →
+      buildArgsVal? dom (ids.map f) = some X → ∃ X', buildArgsVal? dom (ids.map f') = some X'
+  | [], [], _, _, _ => ⟨.nil, rfl⟩
+  | σ :: σs, c :: cs, X, hf, h => by
+    simp only [List.map_cons, buildArgsVal?] at h ⊢
+    cases hc : f c with
+    | none => rw [hc] at h; simp [castVal?] at h
+    | some v =>
+      obtain ⟨τ, x⟩ := v
+      obtain ⟨x', hx'⟩ := hf c List.mem_cons_self τ x hc
+      rw [hc] at h; rw [hx']
+      cases hcast : castVal? σ (some ⟨τ, x⟩) with
+      | none => rw [hcast] at h; simp at h
+      | some y =>
+        rw [hcast] at h
+        cases hb : buildArgsVal? σs (cs.map f) with
+        | none => rw [hb] at h; simp at h
+        | some Xs =>
+          obtain ⟨Xs', hXs'⟩ := buildArgsVal?_shape f f' σs cs Xs
+            (fun c hc => hf c (List.mem_cons_of_mem _ hc)) hb
+          obtain ⟨y', hy'⟩ := castVal?_shape hcast x'
+          rw [hy', hXs']; exact ⟨_, rfl⟩
+  | [], _ :: _, _, _, h => by simp [buildArgsVal?] at h
+  | _ :: _, [], _, _, h => by simp [buildArgsVal?] at h
+
+private theorem evalSymApply_shape {sig : Sig} (M : Model sig) (symId : Nat) {α : Type}
+    (f f' : α → Option (Σ σ, M.Val σ)) (ids : List α)
+    (hf : ∀ c ∈ ids, ∀ σ x, f c = some ⟨σ, x⟩ → ∃ x', f' c = some ⟨σ, x'⟩) {τ : SmtSort}
+    {w : M.Val τ} (h : evalSymApply M symId (ids.map f) = some ⟨τ, w⟩) :
+    ∃ w', evalSymApply M symId (ids.map f') = some ⟨τ, w'⟩ := by
+  unfold evalSymApply at h ⊢
+  split at h
+  · rename_i hlt
+    simp only [hlt, ↓reduceDIte]
+    dsimp only at h
+    split at h
+    · rename_i X hX
+      obtain ⟨X', hX'⟩ := buildArgsVal?_shape f f' _ ids X hf hX
+      rw [hX']
+      exact sig_shape h _
+    · cases h
+  · cases h
+
+/-- A `forall` node evaluates (at every environment, if at one) to the `evalForall` of its body. -/
+private theorem evalDagNode_forall {sig : Sig} {dag : DagTable} {M : Model sig}
+    {ρ : Spec.VarEnv M} {j : Nat} {r : NodeRec} {dv : Σ σ, M.Val σ}
+    (hr : dag.nodes[j]? = some r) (har : r.ar = .pooled)
+    (hop : NodeOp.ofUInt16? r.op = some .forallOp) (h : evalDagNode dag M ρ j = some dv) :
+    ∃ vs, 2 ≤ r.a1.toNat ∧ r.a0.toNat + r.a1.toNat ≤ dag.pool.size ∧
+      ((dag.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) < j ∧
+      decodeBinderVars dag r.a0.toNat (r.a1.toNat - 1) = some vs ∧
+      resolveSort dag.sorts r.sortId.toNat = some .bool ∧
+      ∀ ρ' : Spec.VarEnv M, evalDagNode dag M ρ' j = some ⟨.bool, evalForall M vs (fun ρ'' =>
+          match evalDagNode dag M ρ'' ((dag.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) with
+          | some ⟨.bool, p⟩ => p
+          | _ => False) ρ'⟩ := by
+  have hgen : ∀ ρ' : Spec.VarEnv M, evalDagNode dag M ρ' j =
+      match resolveSort dag.sorts r.sortId.toNat with
+      | none => none
+      | some resSort =>
+        if r.a0.toNat + r.a1.toNat ≤ dag.pool.size then
+          if 2 ≤ r.a1.toNat then
+            if _ : (dag.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat < j then
+              match decodeBinderVars dag r.a0.toNat (r.a1.toNat - 1) with
+              | some vs =>
+                if resSort == .bool then
+                  some ⟨.bool, evalForall M vs (fun ρ'' =>
+                    match evalDagNode dag M ρ''
+                      ((dag.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) with
+                    | some ⟨.bool, p⟩ => p
+                    | _ => False) ρ'⟩
+                else none
+              | none => none
+            else none
+          else none
+        else none := by
+    intro ρ'
+    conv => lhs; unfold evalDagNode
+    rw [hr]; dsimp only; rw [hop]
+    cases resolveSort dag.sorts r.sortId.toNat with
+    | none => rfl
+    | some rs => dsimp only; rw [har]; dsimp only; rfl
+  rw [hgen ρ] at h
+  cases hs : resolveSort dag.sorts r.sortId.toNat with
+  | none => rw [hs] at h; cases h
+  | some rs =>
+    rw [hs] at h; dsimp only at h
+    split at h
+    · rename_i hpb
+      split at h
+      · rename_i h2
+        split at h
+        · rename_i hb
+          split at h
+          · rename_i vs hvs
+            split at h
+            · rename_i hrs
+              have hrs' : rs = .bool := by simpa using hrs
+              subst hrs'
+              refine ⟨vs, h2, hpb, hb, hvs, rfl, fun ρ' => ?_⟩
+              rw [hgen ρ', hs]
+              simp only [hpb, h2, hb, hvs, ↓reduceIte, ↓reduceDIte, beq_self_eq_true]
+            · cases h
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+
+private theorem map_children_shape {sig : Sig} {M : Model sig} {i : Nat}
+    (f f' : Nat → Option (DynVal M.R M.U M.D))
+    (hff : ∀ m < i, ∀ σ v, f m = some ⟨σ, v⟩ → ∃ v', f' m = some ⟨σ, v'⟩) :
+    ∀ (l : List UInt32) (ws : List (DynVal M.R M.U M.D)),
+      l.map (fun cid => if _ : cid.toNat < i then f cid.toNat else none) = ws.map some →
+      ∃ ws' : List (DynVal M.R M.U M.D),
+        l.map (fun cid => if _ : cid.toNat < i then f' cid.toNat else none) = ws'.map some ∧
+          ws'.map (·.1) = ws.map (·.1)
+  | [], ws, h => by
+    cases ws with
+    | nil => exact ⟨[], rfl, rfl⟩
+    | cons => simp at h
+  | c :: l, ws, h => by
+    cases ws with
+    | nil => simp at h
+    | cons w ws =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      obtain ⟨h1, h2⟩ := h
+      obtain ⟨ws', h', hs'⟩ := map_children_shape f f' hff l ws h2
+      by_cases hc : c.toNat < i
+      · simp only [hc, ↓reduceDIte] at h1
+        obtain ⟨σ, v⟩ := w
+        obtain ⟨v', hv'⟩ := hff _ hc σ v h1
+        exact ⟨⟨σ, v'⟩ :: ws',
+          by simp only [List.map_cons, hc, ↓reduceDIte, hv', h'], by simp [hs']⟩
+      · simp [hc] at h1
+
+/-- Whether evaluation of a node succeeds, and at which sort, does not depend on the environment. -/
+private theorem evalDagNode_shape {nU : Nat} {bvs ds : List Nat} {p : SundanceProb}
+    (hwf : TacticProbWf nU bvs ds p) (M : Model (probToSig p)) :
+    ∀ (i : Nat) (ρ ρ' : Spec.VarEnv M) (σ : SmtSort) (v : M.Val σ),
+      evalDagNode (probToDag p) M ρ i = some ⟨σ, v⟩ →
+      ∃ v', evalDagNode (probToDag p) M ρ' i = some ⟨σ, v'⟩ := by
+  intro i
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    intro ρ ρ' σ v hev
+    have hndDag : ∀ k : Nat, (probToDag p).nodes[k]? = p.nodes[k]? := fun _ => rfl
+    cases hnd : p.nodes[i]? with
+    | none => rw [evalDagNode.eq_def, hndDag, hnd] at hev; cases hev
+    | some r =>
+      have hrMem : r ∈ p.nodes.toList := Array.mem_toList_iff.mpr (Array.mem_of_getElem? hnd)
+      rcases hwf.nodesOk r hrMem with hrOk | ⟨hpool, hfop⟩
+      · rw [evalDagNode.eq_def, hndDag, hnd] at hev ⊢
+        dsimp only at hev ⊢
+        cases hop : NodeOp.ofUInt16? r.op with
+        | none => rw [hop] at hev; cases hev
+        | some op =>
+          rw [hop] at hev
+          cases hsort : resolveSort (probToDag p).sorts r.sortId.toNat with
+          | none => rw [hsort] at hev; cases hev
+          | some resSort =>
+            rw [hsort] at hev
+            dsimp only at hev ⊢
+            cases har : r.ar with
+            | pooled =>
+              obtain ⟨op', hop', hPooled⟩ := hrOk.1 har
+              rw [hop] at hop'; cases hop'
+              rw [har] at hev; dsimp only at hev ⊢
+              cases op with
+              | ite =>
+                split at hev
+                · rename_i hPoolOk
+                  simp only [hPoolOk, ↓reduceIte]
+                  obtain ⟨c, σ', t, e, hvals, hdv⟩ := evalPooledOp_ite_some hev
+                  obtain ⟨ws', hws', hsrt⟩ := map_children_shape
+                    (fun m => evalDagNode (probToDag p) M ρ m)
+                    (fun m => evalDagNode (probToDag p) M ρ' m)
+                    (fun m hm σ v hv => ih m hm ρ ρ' σ v hv) _ [⟨.bool, c⟩, ⟨σ', t⟩, ⟨σ', e⟩]
+                    (by rw [hvals]; rfl)
+                  rcases ws' with _ | ⟨⟨s0, c'⟩, _ | ⟨⟨s1, t'⟩, _ | ⟨⟨s2, e'⟩, _ | _⟩⟩⟩ <;>
+                    simp at hsrt
+                  obtain ⟨rfl, rfl, rfl⟩ := hsrt
+                  injection hdv with h1 _
+                  subst h1
+                  rw [hws']
+                  exact ⟨Ops.Core.smtIte c' t' e', by simp [evalPooledOp]⟩
+                · cases hev
+              | _ => simp [isTacticPooledOp] at hPooled
+            | inline0 => rw [har] at hev; exact ⟨v, hev⟩
+            | literal => rw [har] at hev; exact ⟨v, hev⟩
+            | symRef =>
+              rw [har] at hev; dsimp only at hev ⊢
+              split at hev
+              · cases hev
+              · rename_i hc
+                simp only [hc, ↓reduceIte, Bool.false_eq_true]
+                cases hs : (probToDag p).syms[r.a0.toNat]? with
+                | none => rw [hs] at hev; cases hev
+                | some sr =>
+                  rw [hs] at hev; dsimp only at hev ⊢
+                  split at hev
+                  · cases hev
+                  · rename_i hc2
+                    simp only [hc2, ↓reduceIte, Bool.false_eq_true]
+                    split at hev
+                    · rename_i hv
+                      simp only [hv, ↓reduceIte]
+                      exact sig_shape hev _
+                    · rename_i hv
+                      simp only [hv, ↓reduceIte, Bool.false_eq_true]
+                      exact ⟨v, hev⟩
+            | inline1 =>
+              rw [har] at hev; dsimp only at hev ⊢
+              obtain ⟨op', hop', hun⟩ := hrOk.2.2.1 har
+              rw [hop] at hop'; cases hop'
+              split at hev
+              · rename_i hc
+                simp only [hc, ↓reduceDIte]
+                cases h0 : evalDagNode (probToDag p) M ρ r.a0.toNat with
+                | none => rw [h0] at hev; cases hev
+                | some v0 =>
+                  obtain ⟨σ0, x0⟩ := v0
+                  rw [h0] at hev
+                  obtain ⟨x0', h0'⟩ := ih _ hc ρ ρ' σ0 x0 h0
+                  rw [h0']
+                  exact evalUnaryOp_shape M hun _ _ x0 x0' v hev
+              · cases hev
+            | inline2 =>
+              rw [har] at hev; dsimp only at hev ⊢
+              obtain ⟨op', hop', hbin⟩ := hrOk.2.2.2.1 har
+              rw [hop] at hop'; cases hop'
+              have hidx := (tacticBinaryOp_not_dt_or_idx hbin).2
+              split at hev
+              · rename_i hc0
+                split at hev
+                · rename_i hc1
+                  simp only [hc0, hc1, ↓reduceDIte, hidx, Bool.false_eq_true, ↓reduceIte] at hev ⊢
+                  cases h0 : evalDagNode (probToDag p) M ρ r.a0.toNat with
+                  | none => rw [h0] at hev; cases hev
+                  | some v0 =>
+                    cases h1 : evalDagNode (probToDag p) M ρ r.a1.toNat with
+                    | none => rw [h0, h1] at hev; cases hev
+                    | some v1 =>
+                      obtain ⟨σ0, x0⟩ := v0
+                      obtain ⟨σ1, x1⟩ := v1
+                      rw [h0, h1] at hev
+                      obtain ⟨x0', h0'⟩ := ih _ hc0 ρ ρ' σ0 x0 h0
+                      obtain ⟨x1', h1'⟩ := ih _ hc1 ρ ρ' σ1 x1 h1
+                      rw [h0', h1']
+                      exact evalBinaryOp_shape M hbin x0 x0' x1 x1' v hev
+                · cases hev
+              · cases hev
+            | symApp =>
+              rw [har] at hev; dsimp only at hev ⊢
+              split at hev
+              · rename_i hc
+                simp only [hc, ↓reduceIte]
+                refine evalSymApply_shape M _ _ _ _ (fun c _ τ x hx => ?_) hev
+                split at hx
+                · rename_i hci
+                  simp only [hci, ↓reduceDIte]
+                  exact ih _ hci ρ ρ' τ x hx
+                · cases hx
+              · cases hev
+      · obtain ⟨vs, -, -, -, -, -, hall⟩ := evalDagNode_forall hnd hpool hfop hev
+        have h1 := hall ρ
+        rw [hev] at h1
+        injection h1 with h1
+        injection h1 with h1 _
+        subst h1
+        exact ⟨_, hall ρ'⟩
+
+private theorem extractBounded_succ_inv {pool : Array UInt32} {b off k : Nat}
+    {bs : List { c : Nat // c < b }}
+    (h : extractBoundedPoolChildren? pool b off (k + 1) = some bs) :
+    ∃ (hoff : off < pool.size) (hc : pool[off].toNat < b) (rest : List { c : Nat // c < b }),
+      extractBoundedPoolChildren? pool b (off + 1) k = some rest ∧ bs = ⟨_, hc⟩ :: rest := by
+  rw [extractBoundedPoolChildren?.eq_def] at h
+  by_cases hoff : off < pool.size
+  · by_cases hc : pool[off].toNat < b
+    · cases hr : extractBoundedPoolChildren? pool b (off + 1) k with
+      | none => simp [hoff, hc, hr] at h
+      | some rest =>
+        simp only [hoff, hc, hr, ↓reduceDIte, Option.some.injEq] at h
+        exact ⟨hoff, hc, rest, rfl, h.symm⟩
+    · simp [hoff, hc] at h
+  · simp [hoff] at h
+
+private theorem extractBounded_succ {pool : Array UInt32} {b off k : Nat}
+    (hoff : off < pool.size) (hc : pool[off].toNat < b) {rest : List { c : Nat // c < b }}
+    (h : extractBoundedPoolChildren? pool b (off + 1) k = some rest) :
+    extractBoundedPoolChildren? pool b off (k + 1) = some (⟨_, hc⟩ :: rest) := by
+  rw [extractBoundedPoolChildren?.eq_def]
+  simp only [hoff, hc, h, ↓reduceDIte]
+
+private theorem extractBounded_exists (pool : Array UInt32) (b : Nat) :
+    ∀ (k off : Nat), off + k ≤ pool.size → (∀ t < k, ((pool[off + t]?).getD 0).toNat < b) →
+      ∃ bs, extractBoundedPoolChildren? pool b off k = some bs
+  | 0, _, _, _ => ⟨[], rfl⟩
+  | k + 1, off, hle, hlt => by
+    have hoff : off < pool.size := by omega
+    have h0 := hlt 0 (by omega)
+    simp only [Nat.add_zero, Array.getElem?_eq_getElem hoff, Option.getD_some] at h0
+    obtain ⟨bs, hbs⟩ := extractBounded_exists pool b k (off + 1) (by omega) (fun t ht => by
+      have := hlt (t + 1) (by omega)
+      rwa [show off + (t + 1) = off + 1 + t by omega] at this)
+    exact ⟨_, extractBounded_succ hoff h0 hbs⟩
+
+private theorem extractBounded_split (pool : Array UInt32) (b : Nat) :
+    ∀ (k off : Nat) (bs : List { c : Nat // c < b }),
+      extractBoundedPoolChildren? pool b off (k + 1) = some bs →
+      ∃ init last, splitBoundedInitLast? bs = some (init, last) ∧
+        extractBoundedPoolChildren? pool b off k = some init ∧
+        last.val = ((pool[off + k]?).getD 0).toNat
+  | 0, off, bs, h => by
+    obtain ⟨hoff, hc, rest, hrest, rfl⟩ := extractBounded_succ_inv h
+    have : rest = [] := by simpa [extractBoundedPoolChildren?] using hrest.symm
+    subst this
+    exact ⟨[], _, rfl, rfl, by simp [Array.getElem?_eq_getElem hoff]⟩
+  | k + 1, off, bs, h => by
+    obtain ⟨hoff, hc, rest, hrest, rfl⟩ := extractBounded_succ_inv h
+    obtain ⟨init, last, hsp, hext, hlast⟩ := extractBounded_split pool b k (off + 1) rest hrest
+    obtain ⟨_, _, y, zs, hrest2, rfl⟩ := extractBounded_succ_inv hrest
+    refine ⟨_ :: init, last, ?_, extractBounded_succ hoff hc hext, ?_⟩
+    · simp only [splitBoundedInitLast?, hsp]
+    · rw [hlast, show off + 1 + k = off + (k + 1) by omega]
+
+private theorem nodeOp_symRef_of_ofUInt16? {u : UInt16}
+    (h : NodeOp.ofUInt16? u = some .symRef) : u = NodeOp.symRef.toUInt16 := by
+  unfold NodeOp.ofUInt16? at h
+  split at h <;> cases h <;> rfl
+
+private theorem lawfulBEq_arityCode : LawfulBEq ArityCode where
+  eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
+  rfl {a} := by cases a <;> rfl
+
+private theorem lawfulBEq_symKind : LawfulBEq SymKind where
+  eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
+  rfl {a} := by cases a <;> rfl
+
+private theorem lawfulBEq_nodeOp : LawfulBEq NodeOp where
+  eq_of_beq {a b} h :=
+    have hidx : a.ctorIdx = b.ctorIdx := _root_.of_decide_eq_true h
+    (NodeOp.ofNat_ctorIdx a).symm.trans
+      ((congrArg NodeOp.ofNat hidx).trans (NodeOp.ofNat_ctorIdx b))
+  rfl {a} := by change decide (a.ctorIdx = a.ctorIdx) = true; simp
+
+private theorem resolveBinders_of_decode {p q : SundanceProb} (d : DagView)
+    (hd_node : ∀ j < p.nodes.size, d.nodeRec? j = p.nodes[j]?)
+    (hd_sym : ∀ j, d.symRec? j = p.syms[j]?)
+    (hdSort : ∀ sid σ, resolveSort p.sorts sid = some σ → d.sortOfExt sid = σ)
+    (hpool : ∀ t < p.pool.size, q.pool[t]? = p.pool[t]?) {b : Nat} (hb : b ≤ p.nodes.size) :
+    ∀ (k off : Nat) (bs : List { c : Nat // c < b }) (vs : List (Nat × SmtSort)),
+      extractBoundedPoolChildren? q.pool b off k = some bs →
+      decodeBinderVars (probToDag p) off k = some vs → off + k ≤ p.pool.size →
+      d.resolveBinderVarsExt? (bs.map Subtype.val) = some vs
+  | 0, _, bs, vs, hbs, hvs, _ => by
+    simp only [extractBoundedPoolChildren?, Option.some.injEq] at hbs
+    simp only [decodeBinderVars, Option.some.injEq] at hvs
+    subst hbs hvs; rfl
+  | k + 1, off, bs, vs, hbs, hvs, hle => by
+    haveI := lawfulBEq_arityCode
+    haveI := lawfulBEq_symKind
+    haveI := lawfulBEq_nodeOp
+    have hoffP : off < p.pool.size := by omega
+    have hq := hpool off hoffP
+    obtain ⟨hoffQ, hc, rest, hrest, rfl⟩ := extractBounded_succ_inv hbs
+    have hqv : q.pool[off] = p.pool[off] := by
+      have := hq; rw [Array.getElem?_eq_getElem hoffQ, Array.getElem?_eq_getElem hoffP] at this
+      exact Option.some.inj this
+    unfold decodeBinderVars at hvs
+    have hpoolDag : (probToDag p).pool = p.pool := rfl
+    have hnodesDag : (probToDag p).nodes = p.nodes := rfl
+    have hsymsDag : (probToDag p).syms = p.syms := rfl
+    have hsortsDag : (probToDag p).sorts = p.sorts := rfl
+    rw [hpoolDag, Array.getElem?_eq_getElem hoffP] at hvs
+    simp only [Option.bind_eq_bind, Option.bind_some, hnodesDag] at hvs
+    rw [hqv] at hc
+    cases hvn : p.nodes[p.pool[off].toNat]? with
+    | none => rw [hvn] at hvs; cases hvs
+    | some vn =>
+      rw [hvn] at hvs
+      simp only [Option.bind_some] at hvs
+      split at hvs
+      · cases hvs
+      · rename_i hchk
+        simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Classical.not_not] at hchk
+        obtain ⟨⟨har, hop⟩, ha1⟩ := hchk
+        rw [hsymsDag] at hvs
+        cases hsr : p.syms[vn.a0.toNat]? with
+        | none => rw [hsr] at hvs; cases hvs
+        | some sr =>
+          rw [hsr] at hvs
+          simp only [Option.bind_some] at hvs
+          split at hvs
+          · cases hvs
+          · rename_i hchk2
+            simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or,
+              Classical.not_not] at hchk2
+            obtain ⟨⟨hk, har0⟩, hret⟩ := hchk2
+            rw [hsortsDag] at hvs
+            cases hσ : resolveSort p.sorts sr.retSort.toNat with
+            | none => rw [hσ] at hvs; cases hvs
+            | some σ =>
+              rw [hσ] at hvs
+              simp only [Option.bind_some] at hvs
+              cases hrv : decodeBinderVars (probToDag p) (off + 1) k with
+              | none => rw [hrv] at hvs; cases hvs
+              | some rvs =>
+                rw [hrv] at hvs
+                simp only [Option.bind_some, Option.some.injEq] at hvs
+                subst hvs
+                have ihr := resolveBinders_of_decode d hd_node hd_sym hdSort hpool hb k
+                  (off + 1) rest rvs hrest hrv (by omega)
+                have hnode : d.nodeRec? (p.pool[off].toNat) = some vn :=
+                  (hd_node _ (by omega)).trans hvn
+                have hopEq := nodeOp_symRef_of_ofUInt16? hop
+                have hsortEq : d.sortOfExt vn.sortId.toNat = σ := by
+                  rw [← hret]; exact hdSort _ _ hσ
+                simp only [List.map_cons, DagView.resolveBinderVarsExt?,
+                  DagView.varBinderAtExt?, hqv, hnode, har, hopEq, ha1, hd_sym, hsr,
+                  hk, har0, hret, hsortEq, ihr, bne_self_eq_false, Bool.or_self,
+                  Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self,
+                  Option.bind_eq_bind, Option.bind_some]
+
+private theorem evalSymApply_imp_liftModelExt {p q : SundanceProb}
+    (hf : ProbExtendsFacts p q) (hSig : q.toProb.sigExt = probToSig p)
+    (M : Model (probToSig p)) (symId : Nat)
+    (dvs : List (DynVal M.R M.U M.D)) (dv : DynVal M.R M.U M.D)
+    (hevS : evalSymApply M symId (dvs.map Option.some) = some dv) :
     let Mq : Model q.toProb.sigExt := transportModel hSig.symm M
     let d : DagView := DagView.ofProb q.toProb
-    ∀ i < p.nodes.size, ∀ (dv : DynVal M.R M.U M.D),
-      evalDagNode (probToDag p) M (defaultVarEnv M) i = some dv →
-      d.evalNodeExt? (d.liftModelExt Mq) i VarEnv.empty = some dv := by
+    ∃ hSym : symId < d.nSyms,
+      (do
+        let argsVal ← castDynArgs?
+          (d.sigExt.funs.get ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩).args dvs
+        some (⟨(d.sigExt.funs.get ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩).ret,
+          (d.liftModelExt Mq).symApply
+            ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩ argsVal⟩ :
+          DynVal M.R M.U M.D)) = some dv := by
   intro Mq d
-  obtain ⟨xn, hxn⟩ := hf.nodes
-  obtain ⟨xp, hxp⟩ := hf.pool
-  obtain ⟨xl, hxl⟩ := hf.lits
   have hd_nSyms : d.nSyms = p.syms.size := by
     simp [d, DagView.ofProb, DagView.nSyms, SundanceProb.toProb, hf.syms, emptyCert]
-  have hd_node : ∀ j < p.nodes.size, d.nodeRec? j = p.nodes[j]? := by
-    intro j hj
-    have hlt : j < (p.nodes ++ xn).size := by simp; omega
-    simp only [d, DagView.ofProb, DagView.nodeRec?, SundanceProb.toProb, hxn, hlt, ↓reduceDIte,
-      Array.getElem?_eq_getElem hj, Array.getElem_append_left hj]
-  have hd_sym : ∀ j, d.symRec? j = p.syms[j]? := by
-    intro j
-    simp only [d, DagView.ofProb, DagView.symRec?, SundanceProb.toProb, hf.syms, emptyCert]
-    by_cases hj : j < p.syms.size
-    · simp [hj]
-    · simp [hj]
-  have hd_pool : ∀ j < p.nodes.size, d.poolForNode j = q.pool := by
-    intro j hj
-    have hlt : j < (p.nodes ++ xn).size := by simp; omega
-    simp only [d, DagView.ofProb, DagView.poolForNode, SundanceProb.toProb, hxn, hlt, ↓reduceIte]
-  have hd_lits : ∀ j < p.nodes.size, d.litsForNode j = q.lits := by
-    intro j hj
-    have hlt : j < (p.nodes ++ xn).size := by simp; omega
-    simp only [d, DagView.ofProb, DagView.litsForNode, SundanceProb.toProb, hxn, hlt, ↓reduceIte]
   have hqFunsLen : q.toProb.sigExt.funs.length = p.syms.size := by
     simp [Prob.sigExt, SundanceProb.toProb, hf.syms]
-  have hLiftApply : ∀ (symId : Nat) (hSym : symId < d.nSyms)
-      (dvs : List (DynVal M.R M.U M.D)),
+  have hLiftApply : ∀ (hSym : symId < d.nSyms),
       let fIdx : Fin d.sigExt.funs.length :=
         ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩
       let fIdx0 : Fin q.toProb.sigExt.funs.length :=
@@ -1541,7 +1316,7 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
         let argsVal ← castDynArgs? (q.toProb.sigExt.funs.get fIdx0).args dvs
         some (⟨(q.toProb.sigExt.funs.get fIdx0).ret,
           Mq.symApply fIdx0 argsVal⟩ : DynVal M.R M.U M.D)) := by
-    intro symId hSym dvs fIdx fIdx0
+    intro hSym fIdx fIdx0
     have hlt0 : symId < q.toProb.sigExt.funs.length := fIdx0.2
     have hfunEq : q.toProb.sigExt.funs.get fIdx0 = d.sigExt.funs.get fIdx :=
       (funs_get_eq_of_take d.sigExt_funs_take hlt0).symm
@@ -1558,9 +1333,8 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
           DynVal M.R M.U M.D)) := by
       intro fs0 fs1 hfEq g0 g1 hgEq; subst hfEq; subst hgEq; rfl
     exact hHelper hfunEq (Mq.sym fIdx0) ((d.liftModelExt Mq).sym fIdx) hsymEq
-  have hTransApply : ∀ (symId : Nat) (hltQ : symId < q.toProb.sigExt.funs.length)
-      (hltP : symId < (probToSig p).funs.length)
-      (dvs : List (DynVal M.R M.U M.D)),
+  have hTransApply : ∀ (hltQ : symId < q.toProb.sigExt.funs.length)
+      (hltP : symId < (probToSig p).funs.length),
       (do
         let argsVal ← castDynArgs? (q.toProb.sigExt.funs.get ⟨symId, hltQ⟩).args dvs
         some (⟨(q.toProb.sigExt.funs.get ⟨symId, hltQ⟩).ret,
@@ -1569,7 +1343,7 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
         let argsVal ← castDynArgs? ((probToSig p).funs.get ⟨symId, hltP⟩).args dvs
         some (⟨((probToSig p).funs.get ⟨symId, hltP⟩).ret,
           M.symApply ⟨symId, hltP⟩ argsVal⟩ : DynVal M.R M.U M.D)) := by
-    intro symId hltQ hltP dvs
+    intro hltQ hltP
     have hGen : ∀ (s1 s2 : Sig) (hE : s1 = s2) (M1 : Model s1)
         (h1 : symId < s1.funs.length) (h2 : symId < s2.funs.length)
         (dvs' : List (DynVal M1.R M1.U M1.D)),
@@ -1583,6 +1357,71 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
             M1.symApply ⟨symId, h1⟩ av⟩ : DynVal M1.R M1.U M1.D)) := by
       intro s1 s2 hE M1 h1 h2 dvs'; subst hE; rfl
     exact hGen (probToSig p) q.toProb.sigExt hSig.symm M hltP hltQ dvs
+  unfold evalSymApply at hevS
+  split at hevS
+  · rename_i hltP
+    have hSym : symId < d.nSyms := by
+      rw [hd_nSyms]; simpa [probToSig, dagToSig, probToDag] using hltP
+    have hltQ : symId < q.toProb.sigExt.funs.length := by
+      rw [hqFunsLen, ← hd_nSyms]; exact hSym
+    refine ⟨hSym, ?_⟩
+    rw [hLiftApply hSym, hTransApply hltQ hltP]
+    dsimp only at hevS
+    cases hba : buildArgsVal? ((probToSig p).funs.get ⟨symId, hltP⟩).args
+        (dvs.map Option.some) with
+    | none => rw [hba] at hevS; cases hevS
+    | some av =>
+      rw [hba] at hevS
+      simp only [Option.some.injEq] at hevS
+      rw [castDynArgs?_of_buildArgsVal? hba]
+      simpa [Option.bind_some] using hevS
+  · cases hevS
+
+private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {bvs ds : List Nat}
+    {p q : SundanceProb} (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
+    (hSig : q.toProb.sigExt = probToSig p) (M : Model (probToSig p))
+    (hBody : ∀ (j : Nat) (r : NodeRec), p.nodes[j]? = some r → r.ar = .pooled →
+      NodeOp.ofUInt16? r.op = some .forallOp → ∀ ρ : Spec.VarEnv M, ∃ P,
+        evalDagNode (probToDag p) M ρ ((p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
+          some ⟨.bool, P⟩) :
+    let Mq : Model q.toProb.sigExt := transportModel hSig.symm M
+    let d : DagView := DagView.ofProb q.toProb
+    ∀ i < p.nodes.size, ∀ (ρ : Spec.VarEnv M) (env : Cpc.Wire.VarEnv M.R M.U M.D),
+      VarRel M ρ env → ∀ (dv : DynVal M.R M.U M.D),
+      evalDagNode (probToDag p) M ρ i = some dv →
+      d.evalNodeExt? (d.liftModelExt Mq) i env = some dv := by
+  intro Mq d
+  obtain ⟨xn, hxn⟩ := hf.nodes
+  obtain ⟨xp, hxp⟩ := hf.pool
+  obtain ⟨xl, hxl⟩ := hf.lits
+  have hd_nSyms : d.nSyms = p.syms.size := by
+    simp [d, DagView.ofProb, DagView.nSyms, SundanceProb.toProb, hf.syms, emptyCert]
+  have hd_node : ∀ j < p.nodes.size, d.nodeRec? j = p.nodes[j]? := by
+    intro j hj
+    have hlt : j < (p.nodes ++ xn).size := by simp; omega
+    simp only [d, DagView.ofProb, DagView.nodeRec?, SundanceProb.toProb, hxn, hlt, ↓reduceDIte,
+      Array.getElem?_eq_getElem hj, Array.getElem_append_left hj]
+  have hd_sym : ∀ j, d.symRec? j = p.syms[j]? := by
+    intro j
+    simp only [d, DagView.ofProb, DagView.symRec?, SundanceProb.toProb, hf.syms, emptyCert]
+    by_cases hj : j < p.syms.size <;> simp [hj]
+  have hpoolEq : ∀ t < p.pool.size, q.pool[t]? = p.pool[t]? := by
+    intro t ht; rw [hxp]; exact Array.getElem?_append_left ht
+  have hdSort : ∀ sid σ, resolveSort p.sorts sid = some σ → d.sortOfExt sid = σ := by
+    intro sid σ hs
+    unfold DagView.sortOfExt DagView.resolvedSortsExt
+    dsimp only [d, DagView.ofProb, SundanceProb.toProb, emptyCert,
+      List.toList_toArray, List.append_nil, resolveSortsTotalMode]
+    rw [hf.sorts, hwf.sorts, resolvedSortsExt_mkSorts_getElem? hwf.tab]
+    rw [hwf.sorts] at hs; simp [hs]
+  have hd_pool : ∀ j < p.nodes.size, d.poolForNode j = q.pool := by
+    intro j hj
+    have hlt : j < (p.nodes ++ xn).size := by simp; omega
+    simp only [d, DagView.ofProb, DagView.poolForNode, SundanceProb.toProb, hxn, hlt, ↓reduceIte]
+  have hd_lits : ∀ j < p.nodes.size, d.litsForNode j = q.lits := by
+    intro j hj
+    have hlt : j < (p.nodes ++ xn).size := by simp; omega
+    simp only [d, DagView.ofProb, DagView.litsForNode, SundanceProb.toProb, hxn, hlt, ↓reduceIte]
   have hEvalSym : ∀ (symId : Nat) (dvs : List (DynVal M.R M.U M.D)) (dv : DynVal M.R M.U M.D),
       evalSymApply M symId (dvs.map Option.some) = some dv →
       ∃ hSym : symId < d.nSyms,
@@ -1592,39 +1431,21 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
           some (⟨(d.sigExt.funs.get ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩).ret,
             (d.liftModelExt Mq).symApply
               ⟨symId, by rw [d.sigExt_funs_length]; exact hSym⟩ argsVal⟩ :
-            DynVal M.R M.U M.D)) = some dv := by
-    intro symId dvs dv hevS
-    unfold evalSymApply at hevS
-    split at hevS
-    · rename_i hltP
-      have hSym : symId < d.nSyms := by
-        rw [hd_nSyms]; simpa [probToSig, dagToSig, probToDag] using hltP
-      have hltQ : symId < q.toProb.sigExt.funs.length := by
-        rw [hqFunsLen, ← hd_nSyms]; exact hSym
-      refine ⟨hSym, ?_⟩
-      rw [hLiftApply symId hSym dvs, hTransApply symId hltQ hltP dvs]
-      dsimp only at hevS
-      cases hba : buildArgsVal? ((probToSig p).funs.get ⟨symId, hltP⟩).args
-          (dvs.map Option.some) with
-      | none => rw [hba] at hevS; cases hevS
-      | some av =>
-        rw [hba] at hevS
-        simp only [Option.some.injEq] at hevS
-        rw [castDynArgs?_of_buildArgsVal? hba]
-        simpa [Option.bind_some] using hevS
-    · cases hevS
+            DynVal M.R M.U M.D)) = some dv :=
+    evalSymApply_imp_liftModelExt hf hSig M
   intro i
   induction i using Nat.strongRecOn with
   | ind i ih =>
-    intro hi dv hev
-    rw [evalNodeExt?_eq d (d.liftModelExt Mq) i VarEnv.empty]
+    intro hi ρ env hrel dv hev
+    have hev0 := hev
+    rw [evalNodeExt?_eq d (d.liftModelExt Mq) i env]
     unfold evalDagStepExt?
     cases hndSome : p.nodes[i]? with
     | none => exact absurd hndSome (by rw [Array.getElem?_eq_getElem hi]; simp)
     | some r =>
       have hnd : d.nodeRec? i = some r := (hd_node i hi).trans hndSome
       have hrMem : r ∈ p.nodes.toList := Array.mem_toList_iff.mpr (Array.mem_of_getElem? hndSome)
-      have hrWf := hwf.nodesOk r hrMem
+      have hrWf' := hwf.nodesOk r hrMem
       conv at hev => lhs; unfold evalDagNode
       have hndDag : (probToDag p).nodes[i]? = some r := hndSome
       rw [hndDag] at hev
@@ -1646,11 +1467,88 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
             rw [hnd]
             dsimp only [d, DagView.ofProb, SundanceProb.toProb, emptyCert,
               List.toList_toArray, List.append_nil, resolveSortsTotalMode]
-            rw [hf.sorts, hwf.sorts, resolvedSortsExt_mkSorts_getElem? hwf.hnU]
+            rw [hf.sorts, hwf.sorts, resolvedSortsExt_mkSorts_getElem? hwf.tab]
             rw [hwf.sorts] at hsort; simp [hsort]
           simp only [bind, Option.bind, hnd, hop, hdeclSort, hd_pool i hi, hd_lits i hi]
           cases har : r.ar with
-          | pooled => exact absurd har hrWf.1
+          | pooled =>
+            rcases hrWf' with hrWf | ⟨_, hfop⟩
+            · rw [har] at hev; dsimp only at hev ⊢
+              obtain ⟨op', hop', hPooled⟩ := hrWf.1 har
+              rw [hop] at hop'; cases hop'
+              have hpoolDag : (probToDag p).pool = p.pool := rfl
+              rw [hpoolDag] at hev
+              cases op with
+              | ite =>
+                split at hev
+                · rename_i hPoolOk
+                  dsimp only at hev
+                  obtain ⟨c, σ, t, e, hvals, rfl⟩ := evalPooledOp_ite_some hev
+                  obtain ⟨bArgs, dvs, hExtB, hEvB, hMapB⟩ :=
+                    poolChildren_bridge p.pool q.pool xp hxp
+                      (fun m => evalDagNode (probToDag p) M ρ m)
+                      (fun m => d.evalNodeExt? (d.liftModelExt Mq) m env)
+                      (fun m hm v hv => ih m hm (by omega) ρ env hrel v hv)
+                      r.a0.toNat r.a1.toNat hPoolOk
+                      (by rw [hvals]; simp)
+                  rw [hvals] at hMapB
+                  have hdvs : dvs = [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := by
+                    rcases dvs with _ | ⟨d0, _ | ⟨d1, _ | ⟨d2, _ | _⟩⟩⟩ <;> simp at hMapB
+                    obtain ⟨rfl, rfl, rfl⟩ := hMapB; rfl
+                  subst hdvs
+                  have hne1 : (NodeOp.ite == NodeOp.dtUpdater) = false := by decide
+                  have hne2 :
+                      (NodeOp.ite == NodeOp.forallOp || NodeOp.ite == NodeOp.existsOp) = false := by
+                    decide
+                  simp only [hne1, hne2, Bool.false_eq_true, ↓reduceIte, hExtB]
+                  have hEvB' : evalBoundedList?
+                      (fun y _ => d.evalNodeExt? (d.liftModelExt Mq) y env) bArgs =
+                      some [⟨.bool, c⟩, ⟨σ, t⟩, ⟨σ, e⟩] := hEvB
+                  rw [hEvB']
+                  exact evalDagPureOp?_ite d (d.liftModelExt Mq) resSort (bArgs.map Subtype.val)
+                    c σ t e
+                · cases hev
+              | _ => simp [isTacticPooledOp] at hPooled
+            · have hopF : op = .forallOp := Option.some.inj (hop.symm.trans hfop)
+              subst hopF
+              obtain ⟨vs, ha1, hleP, hbodyLt, hdec, _, hall⟩ :=
+                evalDagNode_forall (dag := probToDag p) hndSome har hfop hev0
+              obtain ⟨_, _, hch, _⟩ := hwf.forallOk i r hndSome har hfop
+              rw [hall ρ] at hev0
+              cases hev0
+              have hleQ : r.a0.toNat + r.a1.toNat ≤ q.pool.size := by
+                rw [hxp, Array.size_append]; omega
+              obtain ⟨bs, hbs⟩ := extractBounded_exists q.pool i r.a1.toNat r.a0.toNat hleQ
+                (fun t ht => by rw [hpoolEq _ (by omega)]; exact hch t ht)
+              have hk1 : r.a1.toNat - 1 + 1 = r.a1.toNat := by omega
+              obtain ⟨init, last, hsp, hextI, hlast⟩ :=
+                extractBounded_split q.pool i (r.a1.toNat - 1) r.a0.toNat bs
+                  (by rw [hk1]; exact hbs)
+              have hres := resolveBinders_of_decode d hd_node hd_sym hdSort hpoolEq
+                (Nat.le_of_lt hi) _ _ init vs hextI hdec (by omega)
+              have hlastEq : last.val = (p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat := by
+                rw [hlast, hpoolEq _ (by omega)]
+              have hTot : ∀ env' : Cpc.Wire.VarEnv Mq.R Mq.U Mq.D, ∃ P : Prop,
+                  d.evalNodeExt? (d.liftModelExt Mq) last.1 env' = some ⟨.bool, P⟩ := by
+                intro env'
+                obtain ⟨P, hP⟩ := hBody i r hndSome har hfop
+                  (fun v σ => (env' v σ).getD (M.defaultVal σ))
+                exact ⟨P, ih last.1 last.2 (by omega) _ env' (VarRel.ofEnv M env') _
+                  (by rw [hlastEq]; exact hP)⟩
+              have hnu : (NodeOp.forallOp == NodeOp.dtUpdater) = false := rfl
+              have hfa : (NodeOp.forallOp == NodeOp.forallOp) = true := rfl
+              simp only [hnu, hfa, Bool.false_eq_true, Bool.true_or, ↓reduceIte, hbs, hsp, hres]
+              simp only [eq_true hTot, ↓reduceIte]
+              refine congrArg (fun P : Prop => (some ⟨.bool, P⟩ : Option (DynVal M.R M.U M.D)))
+                (propext ?_)
+              refine (evalForall_iff_vars vs _ _ ρ env hrel (fun ρ' env' hr' => ?_)).symm
+              obtain ⟨P, hP⟩ := hBody i r hndSome har hfop ρ'
+              have hc := ih last.1 last.2 (by omega) ρ' env' hr' _ (by rw [hlastEq]; exact hP)
+              have hP' : evalDagNode (probToDag p) M ρ'
+                  (((probToDag p).pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
+                    some ⟨.bool, P⟩ := hP
+              rw [hP', hc]
+              exact Iff.rfl
           | inline0 =>
             rw [har] at hev; dsimp only at hev
             cases op with
@@ -1688,9 +1586,21 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
                 · rename_i hArRet
                   simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or,
                     Classical.not_not] at hArRet
-                  have hsrFun : sr.kind = .funSym :=
-                    hwf.symsFun sr (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hsrec))
-                  have hnotVar : (sr.kind == .varSym) = false := by rw [hsrFun]; rfl
+                  have hSymLt : r.a0.toNat < d.nSyms := by
+                    rw [hd_nSyms]
+                    obtain ⟨hlt, _⟩ := Array.getElem?_eq_some_iff.mp hsrec
+                    exact hlt
+                  by_cases hsrVar : sr.kind = .varSym
+                  · have hisVar : (sr.kind == .varSym) = true := by rw [hsrVar]; rfl
+                    simp only [hisVar, ↓reduceIte] at hev
+                    simp only [hnotBad.1, hnotBad.2, bne_self_eq_false, Bool.or_self,
+                      Bool.false_eq_true, ↓reduceIte, hSymLt, ↓reduceDIte, hd_sym, hsrec,
+                      hArRet.1, hisVar]
+                    rw [hdeclSort, ← hev]
+                    exact congrArg (fun x => (some ⟨resSort, x⟩ : Option (DynVal M.R M.U M.D)))
+                      (hrel r.a0.toNat resSort)
+                  have hnotVar : (sr.kind == .varSym) = false := by
+                    cases hk : sr.kind <;> first | exact absurd hk hsrVar | decide
                   simp only [hnotVar, Bool.false_eq_true, ↓reduceIte] at hev
                   obtain ⟨hSym, hAppEq⟩ := hEvalSym r.a0.toNat [] dv hev
                   simp only [hnotBad.1, hnotBad.2, bne_self_eq_false, Bool.or_self,
@@ -1698,6 +1608,7 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
                     hArRet.1, hnotVar]
                   exact hAppEq
           | literal =>
+            have hrWf := hrWf'.resolve_right (fun h => ArityCode.noConfusion (har.symm.trans h.1))
             rw [har] at hev; dsimp only at hev
             have hlitsDag : (probToDag p).lits = p.lits := rfl
             rw [hlitsDag] at hev
@@ -1709,101 +1620,74 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
                 extractLitLimbs?_decodeLimbsNat q.lits r.a0.toNat r.a1.toNat hLitLeQ
               have hDecEq : decodeLimbsNat q.lits r.a0.toNat r.a1.toNat =
                   decodeLimbsNat p.lits r.a0.toNat r.a1.toNat := by
-                have haux : ∀ off k, off + k ≤ p.lits.size →
-                    decodeLimbsNat (p.lits ++ xl) off k = decodeLimbsNat p.lits off k := by
-                  intro off k
-                  induction k generalizing off with
-                  | zero => intro _; rfl
-                  | succ k ihk =>
-                    intro hle
-                    have hltP : off < p.lits.size := by omega
-                    have hltA : off < (p.lits ++ xl).size := by rw [Array.size_append]; omega
-                    unfold decodeLimbsNat
-                    rw [Array.getD, Array.getD]
-                    simp only [hltA, hltP, ↓reduceDIte]
-                    rw [ihk (off + 1) (by omega)]
-                    have hget : (p.lits ++ xl)[off] = p.lits[off] :=
-                      Array.getElem_append_left hltP
-                    exact congrArg
-                      (fun u : UInt64 => u.toNat + 2 ^ 64 * decodeLimbsNat p.lits (off + 1) k) hget
-                rw [hxl]; exact haux _ _ hLitLe
+                rw [hxl]; exact decodeLimbsNat_append_left p.lits xl _ _ hLitLe
               dsimp only
               rw [hExt]
-              rcases hrWf.2.2.2.2.2 har with hopEq | hopEq
-              · rw [hop] at hopEq; cases hopEq
-                cases resSort with
+              obtain ⟨op', hop', hlitOk⟩ := hrWf.2.2.2.2 har
+              rw [hop] at hop'; cases hop'
+              cases op <;> try (simp [isTacticLitOp] at hlitOk; done)
+              · cases resSort with
                 | int =>
                   dsimp only at hev ⊢; injection hev with hev
                   rw [← hev, hNat, hDecEq]; rfl
                 | _ => cases hev
-              · rw [hop] at hopEq; cases hopEq
-                cases resSort with
+              · cases resSort with
                 | int =>
                   dsimp only at hev ⊢; split at hev
                   · injection hev with hev
                     rw [← hev, hNat, hDecEq]; rfl
                   · cases hev
                 | _ => cases hev
+              · cases resSort with
+                | bv w =>
+                  dsimp only at hev ⊢; injection hev with hev
+                  rw [← hev, hNat, hDecEq]; rfl
+                | _ => cases hev
             · cases hev
           | inline1 =>
+            have hrWf := hrWf'.resolve_right (fun h => ArityCode.noConfusion (har.symm.trans h.1))
             rw [har] at hev; dsimp only at hev ⊢
+            obtain ⟨op', hop', hOpUn⟩ := hrWf.2.2.1 har
+            rw [hop] at hop'; cases hop'
             split at hev
             · rename_i hc0
-              cases hev0 : evalDagNode (probToDag p) M (defaultVarEnv M) r.a0.toNat with
+              cases hev0 : evalDagNode (probToDag p) M ρ r.a0.toNat with
               | none => rw [hev0] at hev; cases hev
               | some v0 =>
                 rw [hev0] at hev; dsimp only at hev
-                have hih0 := ih r.a0.toNat hc0 (by omega) v0 hev0
+                have hih0 := ih r.a0.toNat hc0 (by omega) ρ env hrel v0 hev0
                 simp only [hc0, ↓reduceDIte, hih0]
-                rcases hrWf.2.2.2.1 har with hopEq | hopEq
-                · rw [hop] at hopEq; cases hopEq
-                  rcases v0 with ⟨σ0, x0⟩
-                  cases σ0 with
-                  | bool =>
-                    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
-                    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
-                    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
-                    simp only [↓reduceDIte]; rfl
-                  | _ => cases hev
-                · rw [hop] at hopEq; cases hopEq
-                  rcases v0 with ⟨σ0, x0⟩
-                  cases σ0 with
-                  | int =>
-                    unfold evalUnaryOp at hev; injection hev with hev; rw [← hev]
-                    unfold evalDagPureOp? evalTheoryOp? toTheoryModel
-                    dsimp only [castDynList?, castDynVal?, bind, Option.bind]
-                    simp only [↓reduceDIte]; rfl
-                  | _ => cases hev
+                exact evalUnaryOp_imp_evalDagPureOp? d M (d.liftModelExt Mq) rfl rfl rfl
+                  op resSort r.a1 r.a0.toNat v0 dv hOpUn hev
             · cases hev
           | inline2 =>
+            have hrWf := hrWf'.resolve_right (fun h => ArityCode.noConfusion (har.symm.trans h.1))
             rw [har] at hev; dsimp only at hev ⊢
-            have hOpBin : op = .and ∨ op = .or ∨ op = .implies ∨ op = .eq ∨
-                op = .intAdd ∨ op = .intSub ∨ op = .intMul ∨ op = .intLe ∨ op = .intLt := by
-              have h := hrWf.2.2.2.2.1 har; rw [hop] at h; simpa using h
-            have hnotDt : (op == .dtTester) = false := by
-              rcases hOpBin with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-            have hnotIdx : isIndexedInline2Op op = false := (hrWf.2.2.1 har).2 op hop
+            obtain ⟨op', hop', hOpBin⟩ := hrWf.2.2.2.1 har
+            rw [hop] at hop'; cases hop'
+            obtain ⟨hnotDt, hnotIdx⟩ := tacticBinaryOp_not_dt_or_idx hOpBin
             simp only [hnotDt, Bool.false_eq_true, ↓reduceIte]
             split at hev
             · rename_i hc0
               split at hev
               · rename_i hc1
                 simp only [hnotIdx, Bool.false_eq_true, ↓reduceIte] at hev
-                cases hev0 : evalDagNode (probToDag p) M (defaultVarEnv M) r.a0.toNat with
+                cases hev0 : evalDagNode (probToDag p) M ρ r.a0.toNat with
                 | none => rw [hev0] at hev; cases hev
                 | some v0 =>
-                  cases hev1 : evalDagNode (probToDag p) M (defaultVarEnv M) r.a1.toNat with
+                  cases hev1 : evalDagNode (probToDag p) M ρ r.a1.toNat with
                   | none => rw [hev0, hev1] at hev; cases hev
                   | some v1 =>
                     rw [hev0, hev1] at hev; dsimp only at hev
-                    have hih0 := ih r.a0.toNat hc0 (by omega) v0 hev0
-                    have hih1 := ih r.a1.toNat hc1 (by omega) v1 hev1
+                    have hih0 := ih r.a0.toNat hc0 (by omega) ρ env hrel v0 hev0
+                    have hih1 := ih r.a1.toNat hc1 (by omega) ρ env hrel v1 hev1
                     simp only [hc0, hc1, ↓reduceDIte, hih0, hih1]
                     exact evalBinaryOp_imp_evalDagPureOp? d M (d.liftModelExt Mq) rfl rfl rfl
                       op resSort r.a0.toNat r.a1.toNat v0 v1 dv hOpBin hev
               · cases hev
             · cases hev
           | symApp =>
+            have hrWf := hrWf'.resolve_right (fun h => ArityCode.noConfusion (har.symm.trans h.1))
             rw [har] at hev; dsimp only at hev ⊢
             have hpoolDag : (probToDag p).pool = p.pool := rfl
             rw [hpoolDag] at hev
@@ -1816,113 +1700,42 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
                 rw [hxp, Array.size_append]; omega
               have hOffQ : r.a0.toNat < q.pool.size := by omega
               have hOffP : r.a0.toNat < p.pool.size := by omega
-              have hArgsSome : ∀ (off cnt : Nat), off + cnt ≤ p.pool.size →
-                  (∀ x ∈ ((p.pool.extract off (off + cnt)).toList.map fun cid =>
-                    if _ : cid.toNat < i then
-                      evalDagNode (probToDag p) M (defaultVarEnv M) cid.toNat
-                    else none), x.isSome = true) →
-                  ∃ (bArgs : List { c : Nat // c < i }) (dvs : List (DynVal M.R M.U M.D)),
-                    extractBoundedPoolChildren? q.pool i off cnt = some bArgs ∧
-                    evalBoundedList?
-                      (fun y _ => d.evalNodeExt? (d.liftModelExt Mq) y VarEnv.empty) bArgs =
-                      some dvs ∧
-                    ((p.pool.extract off (off + cnt)).toList.map fun cid =>
-                      if _ : cid.toNat < i then
-                        evalDagNode (probToDag p) M (defaultVarEnv M) cid.toNat
-                      else none) = dvs.map Option.some := by
-                intro off cnt
-                induction cnt generalizing off with
-                | zero =>
-                  intro _ _
-                  exact ⟨[], [], rfl, rfl, by
-                    have he : p.pool.extract off (off + 0) = #[] :=
-                      Array.extract_eq_empty_iff.mpr (by omega)
-                    rw [he]; rfl⟩
-                | succ cnt ihc =>
-                  intro hle hall
-                  have hOffLt : off < p.pool.size := by omega
-                  have hOffLtQ : off < q.pool.size := by rw [hxp, Array.size_append]; omega
-                  have hExtSplit : (p.pool.extract off (off + (cnt + 1))).toList =
-                      p.pool[off] :: (p.pool.extract (off + 1) (off + 1 + cnt)).toList := by
-                    rw [Array.toList_extract, Array.toList_extract]
-                    simp only [List.extract_eq_take_drop,
-                      show off + (cnt + 1) - off = cnt + 1 by omega,
-                      show off + 1 + cnt - (off + 1) = cnt by omega]
-                    rw [List.drop_eq_getElem_cons (by simpa using hOffLt), List.take_succ_cons]
-                    rfl
-                  rw [hExtSplit, List.map_cons] at hall ⊢
-                  have hhead := hall _ List.mem_cons_self
-                  have hcidLt : p.pool[off].toNat < i := by
-                    by_cases hlt : p.pool[off].toNat < i
-                    · exact hlt
-                    · simp [hlt] at hhead
-                  simp only [hcidLt, ↓reduceDIte] at hhead ⊢
-                  cases hv0 : evalDagNode (probToDag p) M (defaultVarEnv M) p.pool[off].toNat with
-                  | none => rw [hv0] at hhead; cases hhead
-                  | some v0 =>
-                    have hih0 := ih p.pool[off].toNat hcidLt (by omega) v0 hv0
-                    obtain ⟨bRest, dvsRest, hExtR, hEvR, hMapR⟩ :=
-                      ihc (off + 1) (by omega) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
-                    have hqGet : q.pool[off] = p.pool[off] := by
-                      simp [hxp, Array.getElem_append_left hOffLt]
-                    refine ⟨⟨q.pool[off].toNat, hqGet ▸ hcidLt⟩ :: bRest, v0 :: dvsRest,
-                      ?_, ?_, ?_⟩
-                    · simp [extractBoundedPoolChildren?, hOffLtQ, hqGet, hcidLt, hExtR]
-                    · simp only [evalBoundedList?, hqGet, hih0, hEvR, bind, Option.bind]; rfl
-                    · exact congrArg (List.cons (some v0)) hMapR
               have hallSome : ∀ x ∈ ((p.pool.extract (r.a0.toNat + 1)
                   (r.a0.toNat + r.a1.toNat)).toList.map fun cid =>
                     if _ : cid.toNat < i then
-                      evalDagNode (probToDag p) M (defaultVarEnv M) cid.toNat
+                      evalDagNode (probToDag p) M ρ cid.toNat
                     else none), x.isSome = true := by
-                have hbaAll : ∀ {dom : List SmtSort}
-                    {xs : List (Option (DynVal M.R M.U M.D))} {av : M.Args dom},
-                    buildArgsVal? dom xs = some av → ∀ x ∈ xs, x.isSome = true := by
-                  intro dom
-                  induction dom with
-                  | nil => intro xs av hba x hx; cases xs <;> simp [buildArgsVal?] at hba; cases hx
-                  | cons σ σs ihd =>
-                    intro xs av hba x hx
-                    cases xs with
-                    | nil => simp [buildArgsVal?] at hba
-                    | cons y ys =>
-                      simp only [buildArgsVal?, bind, Option.bind] at hba
-                      cases hy : castVal? σ y with
-                      | none => rw [hy] at hba; cases hba
-                      | some _ =>
-                        rw [hy] at hba
-                        cases hys : buildArgsVal? σs ys with
-                        | none => rw [hys] at hba; cases hba
-                        | some avs =>
-                          rcases List.mem_cons.mp hx with rfl | hx
-                          · cases x <;> simp [castVal?] at hy; rfl
-                          · exact ihd hys x hx
                 unfold evalSymApply at hev
                 by_cases hltSym : (p.pool.getD r.a0.toNat 0).toNat < (probToSig p).funs.length
                 · simp only [hltSym, ↓reduceDIte] at hev
                   cases hba : buildArgsVal? ((probToSig p).funs.get ⟨_, hltSym⟩).args _ with
                   | none => rw [hba] at hev; cases hev
-                  | some av => exact hbaAll hba
+                  | some _ => exact buildArgsVal?_all_isSome hba
                 · simp only [hltSym, ↓reduceDIte] at hev; cases hev
               have hArith : r.a0.toNat + 1 + (r.a1.toNat - 1) = r.a0.toNat + r.a1.toNat := by omega
               obtain ⟨bArgs, dvs, hExtB, hEvB, hMapB⟩ :=
-                hArgsSome (r.a0.toNat + 1) (r.a1.toNat - 1) (by omega) (by rwa [hArith])
+                poolChildren_bridge p.pool q.pool xp hxp
+                  (fun m => evalDagNode (probToDag p) M ρ m)
+                  (fun m => d.evalNodeExt? (d.liftModelExt Mq) m env)
+                  (fun m hm v hv => ih m hm (by omega) ρ env hrel v hv)
+                  (r.a0.toNat + 1) (r.a1.toNat - 1) (by omega) (by rwa [hArith])
               rw [← hArith, hMapB] at hev
               obtain ⟨hSym, hAppEq⟩ := hEvalSym (p.pool.getD r.a0.toNat 0).toNat dvs dv hev
               have hnotBad :
                   (op != .symApp || decide (r.a1.toNat < 2) ||
                     decide (r.a0.toNat + r.a1.toNat > q.pool.size)) = false := by
                 have h1 : (op != .symApp) = false := by rw [hopSym]; rfl
-                have h2 : decide (r.a1.toNat < 2) = false :=
-                  decide_eq_false (by omega)
+                have h2 : decide (r.a1.toNat < 2) = false := decide_eq_false (by omega)
                 have h3 : decide (r.a0.toNat + r.a1.toNat > q.pool.size) = false :=
                   decide_eq_false (by omega)
                 rw [h1, h2, h3]; rfl
               have hqSym : q.pool[r.a0.toNat].toNat = (p.pool.getD r.a0.toNat 0).toNat := by
                 simp [hxp, Array.getD, hOffP, Array.getElem_append_left hOffP]
               have hSymQ : q.pool[r.a0.toNat].toNat < d.nSyms := hqSym ▸ hSym
+              have hEvB' : evalBoundedList?
+                  (fun y _ => d.evalNodeExt? (d.liftModelExt Mq) y env) bArgs = some dvs := hEvB
               simp only [hnotBad, Bool.false_eq_true, ↓reduceIte, hOffQ, ↓reduceDIte, hSymQ,
-                hExtB, hEvB]
+                hExtB, hEvB']
               have hFinEq : ∀ (k1 k2 : Nat)
                   (h1 : k1 < d.sigExt.funs.length) (h2 : k2 < d.sigExt.funs.length), k1 = k2 →
                   (do let argsVal ← castDynArgs? (d.sigExt.funs.get ⟨k1, h1⟩).args dvs
@@ -1940,28 +1753,63 @@ private theorem evalDagNode_imp_evalNodeExt?_aux {nU : Nat} {p q : SundanceProb}
               exact (hFinEq _ _ _ _ (hIdxEq (d.poolForNode i) _ (hd_pool i hi))).trans hAppEq
             · cases hev
 
-private theorem wireProbToDtDecls_nil {q : SundanceProb}
-    (hdts : decodeDtTable? q.dtRaw = some #[]) :
-    Cpc.Wire.probToDtDecls q.toProb = [] := by
-  unfold Cpc.Wire.probToDtDecls
-  simp only [SundanceProb.toProb, hdts]
-  cases resolveSortTableMode? .fullDtQuant q.sorts.toList #[] <;> simp
+/-- The checker's datatype declarations of `q` are the raw declarations of `p`. -/
+private theorem wireProbToDtDecls_eq {nU : Nat} {bvs ds : List Nat} {p q : SundanceProb}
+    (hwf : TacticProbWf nU bvs ds p) (hf : ProbExtendsFacts p q)
+    (hdts : decodeDtTable? q.dtRaw = some q.dts) :
+    Cpc.Wire.probToDtDecls q.toProb = probToDtDeclsRaw p := by
+  unfold Cpc.Wire.probToDtDecls probToDtDeclsRaw
+  simp only [SundanceProb.toProb, hf.sorts, hwf.sorts, tableMode_mkSorts hwf.tab, hdts, hf.dts,
+    resolvedSortsExt_mkSorts_getElem? hwf.tab]
+  rfl
 
-/-- Semantic transfer from the unified `CheckCoreExt` postcondition (`q.toProb.UnsatDt`)
-to `SundanceUnsat p` for any encoded goal `p` extended by a lemma-free `q`. -/
-theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
+private theorem dtModelAxioms_transport {s1 s2 : Sig} (h : s1 = s2) {dts : List DtDecl}
+    {M : Model s1} (hM : DtModelAxioms s1 dts M) : DtModelAxioms s2 dts (transportModel h M) := by
+  cases h; exact hM
+
+/-- Semantic transfer against the raw datatype declarations: a model of `p`'s asserts satisfying
+the datatype axioms of `probToDtDeclsRaw p` contradicts `q.toProb.UnsatDt`. -/
+theorem probExtends_unsatDt_raw {g : Goal} {p q : SundanceProb}
     (he : encode g = some p) (hext : probExtends p q = true)
-    (hlems : q.lemmas = #[]) (hdts : decodeDtTable? q.dtRaw = some #[])
-    (hunsat : q.toProb.UnsatDt) : SundanceUnsat p := by
-  have hwf := encode_tacticWf he
+    (hlems : q.lemmas = #[]) (hdts : decodeDtTable? q.dtRaw = some q.dts)
+    (hunsat : q.toProb.UnsatDt) (M : Model (probToSig p))
+    (hMdt : DtModelAxioms (probToSig p) (probToDtDeclsRaw p) M)
+    (hMas : ∀ tid ∈ p.asserts.toList, evalBoolNode (probToDag p) M (defaultVarEnv M) tid) :
+    False := by
   have hf := probExtends_facts hext
+  have hwf := encode_tacticWf he
   have hargLt := encode_syms_argSorts_lt he
   have hSig := sigExt_eq_probToSig hwf hf hargLt
-  intro M hM
+  have hBody : ∀ (j : Nat) (r : NodeRec), p.nodes[j]? = some r → r.ar = .pooled →
+      NodeOp.ofUInt16? r.op = some .forallOp → ∀ ρ : Spec.VarEnv M, ∃ P,
+        evalDagNode (probToDag p) M ρ ((p.pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) =
+          some ⟨.bool, P⟩ := by
+    intro j r hr har hfop ρ
+    obtain ⟨_, _, _, a, ha, haj⟩ := hwf.forallOk j r hr har hfop
+    have hb := hMas a ha
+    unfold evalBoolNode at hb
+    rw [haj] at hb
+    cases hev : evalDagNode (probToDag p) M (defaultVarEnv M) j with
+    | none => rw [hev] at hb; cases hb
+    | some dv =>
+      obtain ⟨vs, -, -, -, -, -, hall⟩ := evalDagNode_forall (dag := probToDag p) hr har hfop hev
+      rw [hall] at hb
+      have hX := hb (defaultArgs M _)
+      dsimp only at hX
+      cases hb1 : evalDagNode (probToDag p) M ((defaultVarEnv M).updateList vs (defaultArgs M _))
+          (((probToDag p).pool[r.a0.toNat + (r.a1.toNat - 1)]?.getD 0).toNat) with
+      | none => rw [hb1] at hX; exact hX.elim
+      | some dv1 =>
+        rcases dv1 with ⟨σ, v⟩
+        cases σ with
+        | bool =>
+          obtain ⟨v', hv'⟩ := evalDagNode_shape hwf M _ _ ρ .bool v hb1
+          exact ⟨v', hv'⟩
+        | _ => rw [hb1] at hX; exact hX.elim
   let Mq : Model q.toProb.sigExt := transportModel hSig.symm M
   refine hunsat Mq ?_ ⟨?_, ?_⟩
-  · rw [wireProbToDtDecls_nil hdts]
-    exact dtModelAxioms_nil _ _
+  · rw [wireProbToDtDecls_eq hwf hf hdts]
+    exact dtModelAxioms_transport hSig.symm hMdt
   · intro tid htid
     have htidP : tid ∈ p.asserts.toList := by
       simpa [SundanceProb.toProb, hf.asserts] using htid
@@ -1970,7 +1818,7 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
     have hltQ : tid.toNat < q.toProb.nodes.size := by
       simp [SundanceProb.toProb, hxn]; omega
     refine ⟨hltQ, ?_⟩
-    have hbool := hM.2 tid htidP
+    have hbool := hMas tid htidP
     unfold evalBoolNode at hbool
     cases hev : evalDagNode (probToDag p) M (defaultVarEnv M) tid.toNat with
     | none => rw [hev] at hbool; cases hbool
@@ -1979,7 +1827,10 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
       rcases dv with ⟨σ, v⟩
       cases σ with
       | bool =>
-        have hevQ := evalDagNode_imp_evalNodeExt?_aux hwf hf hSig M tid.toNat hltP ⟨.bool, v⟩ hev
+        have hevQ : (DagView.ofProb q.toProb).evalNodeExt?
+            ((DagView.ofProb q.toProb).liftModelExt Mq) tid.toNat VarEnv.empty = some ⟨.bool, v⟩ :=
+          evalDagNode_imp_evalNodeExt?_aux hwf hf hSig M hBody tid.toNat hltP
+            (defaultVarEnv M) Cpc.Wire.VarEnv.empty (VarRel.empty M) ⟨.bool, v⟩ hev
         unfold Prob.holdsTermExt DagView.holdsTermExt DagView.holdsNodeExt
         rw [hevQ]
         exact hbool
@@ -1988,14 +1839,35 @@ theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
   · intro tid htid
     simp [SundanceProb.toProb, hlems] at htid
 
-/-! ## 3. Unified `CheckCoreExt` Refutation Soundness (`<= std3`) -/
+private theorem wireProbToDtDecls_nil {q : SundanceProb}
+    (hdts : decodeDtTable? q.dtRaw = some #[]) :
+    Cpc.Wire.probToDtDecls q.toProb = [] := by
+  unfold Cpc.Wire.probToDtDecls
+  simp only [SundanceProb.toProb, hdts]
+  cases resolveSortTableMode? .fullDtQuant q.sorts.toList #[] <;> simp
+
+/-- Semantic transfer from the unified `CheckCoreExt` postcondition (`q.toProb.UnsatDt`)
+to `SundanceUnsat p` for any encoded goal `p` without datatypes extended by a lemma-free `q`. -/
+theorem probExtends_unsatDt {g : Goal} {p q : SundanceProb}
+    (he : encode g = some p) (hext : probExtends p q = true)
+    (hlems : q.lemmas = #[]) (hpd : p.dts = #[]) (hdts : decodeDtTable? q.dtRaw = some #[])
+    (hunsat : q.toProb.UnsatDt) : SundanceUnsat p := by
+  intro M hM
+  have hqd : q.dts = #[] := by rw [(probExtends_facts hext).dts, hpd]
+  refine probExtends_unsatDt_raw he hext hlems (by rw [hqd]; exact hdts) hunsat M ?_ hM.2
+  have hnil : probToDtDeclsRaw p = [] := by simp [probToDtDeclsRaw, hpd]
+  rw [hnil]
+  exact dtModelAxioms_nil _ _
+
+/-! ## 2. Unified `CheckCoreExt` Refutation Soundness (`<= std3`) -/
 
 /-- **Unified `CheckCoreExt` refutation soundness for `by sundance` (`<= std3`)**:
-a verified run of the 292-function `checkCoreExtSundanceProc` returning `rc = 1#64` refutes
+a verified run of the `checkCoreExtSundanceProc` checker returning `rc = 1#64` refutes
 `g.Holds c` whenever `checkProbExt g ins[0] = true`. -/
 theorem checkCoreExt_refute (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
-    (hchk : checkProbExt g ins[0] = true) (c : Ctx) (hc : g.Holds c) : False := by
+    (hchk : checkProbExt g ins[0] = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False := by
   obtain ⟨_, _, pCpc, rom, _, hsp, _, _, hunsat⟩ := hpost.2 hrc
   cases he : encode g with
   | none => simp [checkProbExt, he] at hchk
@@ -2008,43 +1880,41 @@ theorem checkCoreExt_refute (g : Goal) (ins : NativeInputs) (obs : NativeObs)
       have hlems : q.lemmas = #[] := Array.toList_inj.mp (by simpa using hlemsL)
       obtain ⟨hpEq, _⟩ := splitIn0_eq_decodeProbBytes? hsp hdec
       subst hpEq
-      have hdts : decodeDtTable? q.dtRaw = some #[] := by
-        have h1 := decodeProbBytes?_dtRaw hdec
-        rw [(probExtends_facts hext).qdts] at h1
-        exact h1
-      exact encode_sound he c hc (probExtends_unsatDt he hext hlems hdts hunsat)
+      obtain ⟨M, hMdt, hMas⟩ := encode_model he c hc hdt.encDtOk
+      exact probExtends_unsatDt_raw he hext hlems (decodeProbBytes?_dtRaw hdec) hunsat M hMdt hMas
 
 /-- `checkCoreExt_refute` with the kernel-fast `checkProbExtNat` check for a `SizedBytes` input
 `ins[0] = ⟨len, n⟩` (`<= std3`). -/
 theorem checkCoreExt_refute_sized (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
     (len n : Nat) (hins : ins[0] = SizedBytes.toList ⟨len, n⟩)
-    (hchk : checkProbExtNat g len n = true) (c : Ctx) (hc : g.Holds c) : False :=
+    (hchk : checkProbExtNat g len n = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False :=
   checkCoreExt_refute g ins obs hpost hrc h0
-    (by rw [hins, ← checkProbExtNat_eq]; exact hchk) c hc
+    (by rw [hins, ← checkProbExtNat_eq]; exact hchk) c hc hdt
 
 /-- `checkCoreExt_refute` with the `O(|p| log |p|)` prefix-only `checkProbPrefixExtNat` check for
 a `SizedBytes` input `ins[0] = ⟨len, n⟩` (`<= std3`). -/
 theorem checkCoreExt_refute_prefix_sized (g : Goal) (ins : NativeInputs) (obs : NativeObs)
     (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
     (len n : Nat) (hins : ins[0] = SizedBytes.toList ⟨len, n⟩)
-    (hchk : checkProbPrefixExtNat g len n = true) (c : Ctx) (hc : g.Holds c) : False := by
+    (hchk : checkProbPrefixExtNat g len n = true) (c : Ctx) (hc : g.Holds c)
+    (hdt : g.DtOk c) : False := by
   obtain ⟨_, _, pCpc, rom, _, hsp, _, _, hunsat⟩ := hpost.2 hrc
   cases he : encode g with
   | none => simp [checkProbPrefixExtNat, he] at hchk
   | some p =>
     simp only [checkProbPrefixExtNat, he] at hchk
     rw [hins] at hsp
-    obtain ⟨q, hdec, hqEq, hdtsNil⟩ := decodeProbBytes?_of_splitIn0_prefix hsp hchk
+    obtain ⟨q, hdec, hqEq, _⟩ := decodeProbBytes?_of_splitIn0_prefix hsp hchk
     obtain ⟨hext, hlems⟩ := checkProbPrefixNat_of_decodeProbBytes? hdec hchk
-    have hdts : decodeDtTable? q.dtRaw = some #[] := by
-      have h1 := decodeProbBytes?_dtRaw hdec
-      rwa [hdtsNil] at h1
     rw [← hqEq] at hunsat
-    exact encode_sound he c hc (probExtends_unsatDt he hext hlems hdts hunsat)
+    obtain ⟨M, hMdt, hMas⟩ := encode_model he c hc hdt.encDtOk
+    exact probExtends_unsatDt_raw he hext hlems (decodeProbBytes?_dtRaw hdec) hunsat M hMdt hMas
 
 #assert_std3 splitIn0_eq_decodeProbBytes?
 #assert_std3 encode_tacticWf
+#assert_std3 probExtends_unsatDt_raw
 #assert_std3 probExtends_unsatDt
 #assert_std3 checkCoreExt_refute
 #assert_std3 checkCoreExt_refute_sized

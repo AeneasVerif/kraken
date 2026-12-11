@@ -49,10 +49,10 @@ private def toBA (xs : List UInt8) : ByteArray :=
   ByteArray.mk xs.toArray
 
 private def countLd8 (code : Array Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .ld8 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .ld8 .. | .ld8d .. => acc + 1 | _ => acc) 0
 
 private def countSt8 (code : Array Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .st8 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .st8 .. | .st8d .. => acc + 1 | _ => acc) 0
 
 private def countAndI (code : Array Instr) : Nat :=
   code.foldl (fun acc ins => match ins with | .andI .. => acc + 1 | _ => acc) 0
@@ -78,7 +78,7 @@ private def memLoadFn : Fn :=
   }
 
 private def memLoadMod : Module :=
-  ⟨[memLoadFn], [], []⟩
+  ⟨[memLoadFn], [], [], []⟩
 
 private def memLoadExpected (l1 l2 n : BitVec 64) : BitVec 64 :=
   if BitVec.ult n 16#64 then 0#64 else (l1 + 42#64) + (l1 + 42#64) + (l2 + 100#64)
@@ -108,7 +108,6 @@ private theorem memLoadMod_ok : ModuleOk memLoadEnv memLoadMod := by
   unfold Func.wp memLoadFn
   dsimp only [memLoadFn] at Q ⊢
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2]
-  simp only [show i64.hasFloat = false from rfl, Bool.false_eq_true, ↓reduceIte]
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
   · have hlt' : BitVec.ult n 16#64 = true := hlt
     simpa [memLoadExpected, hlt'] using hQ m
@@ -210,7 +209,7 @@ private def assumeBitsFn : Fn :=
   }
 
 private def assumeBitsMod : Module :=
-  ⟨[assumeBitsFn], [], []⟩
+  ⟨[assumeBitsFn], [], [], []⟩
 
 private def assumeBitsExpected (l1 l2 : BitVec 64) : BitVec 64 :=
   (l1 &&& 255#64) + l2
@@ -246,7 +245,6 @@ private theorem assumeBitsMod_ok : ModuleOk assumeBitsEnv assumeBitsMod := by
   unfold Func.wp assumeBitsFn
   dsimp only [assumeBitsFn, assumeBitsEnv, assumeBitsExpected, i64] at Q hc ⊢
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2, Ty.hasFloat]
-  simp only [Bool.false_eq_true, ↓reduceIte]
   change (decide (l2 &&& 1#64 = 0#64) = true →
       Q (((l1 &&& 255#64) &&& 65535#64) + (l2 &&& 18446744073709551614#64), ()) m) ∧
     (decide (l2 &&& 1#64 = 0#64) = false →
@@ -293,7 +291,7 @@ private theorem ab_spec6At :
   | .ok pRaw, .ok pAb =>
     let vRaw := Verified6.ofSpec assumeBitsMod_ok rfl assumeBitsFn_mem assumeBits_spec6At hRaw
     let vAb := Verified6.ofSpec abMod_ok rfl (List.mem_map_of_mem assumeBitsFn_mem) ab_spec6At hAb
-    let optChecks := countAndI pRaw.code == 4 && countAndI pAb.code == 2
+    let optChecks := countAndI pRaw.code == 3 && countAndI pAb.code == 1
     let pairs : List (Nat × Nat) := [(0, 0), (300, 14), (300, 15), (511, 42), (511, 43)]
     optChecks && pairs.all fun (k1, k2) =>
       let b1 := toBA (List.replicate k1 0)

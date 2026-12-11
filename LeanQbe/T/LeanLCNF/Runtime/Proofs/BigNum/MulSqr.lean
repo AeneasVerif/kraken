@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
@@ -377,7 +377,6 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     refine wp_load_o_sq (i := 2 * iF + 1)
       (by dsimp only [Arg.val]; rw [bv64_2si1_mul8]) (by omega) hmF ?_
     step_addr
-    refine ⟨by decide, by decide, by decide, by decide, ?_⟩
     refine wp_addc_mk _ _ _ _ fun s0 cy1 ha0 => ?_
     refine wp_addc_mk _ _ _ _ fun s1 cy2 ha1 => ?_
     step_addr

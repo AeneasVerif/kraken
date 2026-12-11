@@ -38,16 +38,18 @@ collection, returning `1#64` or `20#64` (`F0.Unsat`) while preserving `CoreWitne
       TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        ElimVarFrame h h' → DenseHdrBounds h' →
+        ElimVarsFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' elimVarsArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        FirstReducibleOk h'.arena_len.toNat h'.first_reducible vs'.arena →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →

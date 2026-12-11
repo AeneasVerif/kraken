@@ -4,29 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_nat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_mul
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_alloc
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub_one
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_bitwise
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shl
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shr
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_int
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_pow
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_gcd
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_arith
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
@@ -1103,5 +1081,130 @@ public theorem lcnf_nat_arith_call_wp (Γ : Env)
   intro rs Q X rt op a b k m st scr scrLimbs objs aVal bVal R hwf ha hb hok hm hk
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
   exact ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, ha, hb, hok, hm, hk⟩
+
+public theorem bn_add_one_call_wp (Γ : Env) (hAddOne : Γ.Has "bn_add_one" bnAddOneSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {a na out : BitVec 64} {aXs outXs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : na.toNat ≤ aXs.length) (hout : na.toNat + 1 ≤ outXs.length) (hlt : na.toNat + 1 < 2 ^ 64)
+    (hm : (array64 a aXs ⋆ array64 out outXs ⋆ R) m)
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : ∀ outXs' m',
+      let sum := limbsVal (aXs.take na.toNat) + 1
+      let tn := limbLenNat sum
+      outXs'.length = outXs.length → tn ≤ outXs.length → limbsVal (outXs'.take tn) = sum →
+      (array64 a aXs ⋆ array64 out outXs' ⋆ R) m' →
+      wp Γ Q X (k (BitVec.ofNat 64 tn, ())) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_add_one"
+      (Arg.var a, Arg.var na, Arg.var out, ()) k) m := by
+  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hAddOne
+  exact ⟨aXs, outXs, R, ha, hout, hlt, hm, hk⟩
+
+public theorem bn_int_len_call_wp {Γ : Env}
+    (hIntLen : Γ.Has "bn_int_len" bnIntLenSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {a : BitVec 64}
+    {val : Int} {objs : List LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
+    (hrep : intRep a val objs) (hm : (lcnfHeap objs ⋆ F) m)
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val.natAbs), ())) m) :
+    wp Γ Q X (.call (as := [i64]) (bs := [i64]) "bn_int_len" (Arg.var a, ()) k) m := by
+  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hIntLen
+  exact ⟨val, objs, F, hrep, hm, hk⟩
+
+public theorem bn_require_scratch_wf_call_wp {Γ : Env}
+    (hReqScr : Γ.Has "bn_require_scratch" bnRequireScratchSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {rt need scr : BitVec 64}
+    {st : RtC0State} {scrLimbs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hwf : BigNumRtWf rt st scr scrLimbs) (hneed : need.toNat ≤ scrLimbs.length)
+    (hm : (cell64 (rt + 33672#64) scr ⋆
+      cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ F) m)
+    {k : Tup Val [i64] → Expr Val Cont rs} (hk : wp Γ Q X (k (scr, ())) m) :
+    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "bn_require_scratch"
+      (Arg.var rt, Arg.var need, ()) k) m := by
+  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hReqScr
+  refine ⟨scr, BitVec.ofNat 64 scrLimbs.length, F, hwf.2.2.1, ?_, hm, hk⟩
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwf.2.2.2.2.1]
+  exact hneed
+
+public theorem bn_load_int_call_wp {Γ : Env}
+    (hLoadInt : Γ.Has "bn_load_int" bnLoadIntSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {a dst : BitVec 64}
+    {val : Int} {objs : List LcnfObj} {xs : List (BitVec 64)}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hrep : intRep a val objs) (hlen : xs.length = limbLenNat val.natAbs)
+    (hm : (lcnfHeap objs ⋆ array64 dst xs ⋆ F) m)
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : ∀ xs' m', xs'.length = limbLenNat val.natAbs → limbsVal xs' = val.natAbs →
+      (lcnfHeap objs ⋆ array64 dst xs' ⋆ F) m' →
+      wp Γ Q X (k (((BitVec.ofNat 64 (limbLenNat val.natAbs) <<< 1#64) |||
+        (if val < 0 then 1#64 else 0#64)), ())) m') :
+    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "bn_load_int"
+      (Arg.var a, Arg.var dst, ()) k) m := by
+  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hLoadInt
+  dsimp only [bnLoadIntSpec, vals, Arg.val]
+  refine ⟨val, objs, xs, F, hrep, by rw [hlen]; exact Nat.le_refl _, hm, ?_⟩
+  intro xs' m' hlen' hval' _ hm'
+  have htake : List.take (limbLenNat val.natAbs) xs' = xs' :=
+    List.take_of_length_le (by rw [hlen', hlen]; exact Nat.le_refl _)
+  rw [htake] at hval'
+  exact hk xs' m' (by rw [hlen', hlen]) hval' hm'
+
+public theorem bn_int_from_limbs_call_wp {Γ : Env}
+    (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
+    {rt buf : BitVec 64} {negArg : Arg Val i64} {n : Nat}
+    {st : RtC0State} {xs : List (BitVec 64)} {objs : List LcnfObj}
+    {F : Mem 64 → Prop} {m : Mem 64} {z : Int}
+    (hn_lt : n < 2 ^ 60) (hn_le : n ≤ xs.length) (hn_max : n ≤ mpzMaxLimbs)
+    (hb : st.Bounded48) (htrim : trimLenLoop xs n = n)
+    (hval : (if n = 0 then (0 : Int)
+      else if negArg.val = 0#64 then (limbsVal (xs.take n) : Int)
+      else -(limbsVal (xs.take n) : Int)) = z)
+    (halloc : (z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) → canAllocBytes st (16 + 8 * n))
+    (hm : (rtC0Inv rt st ⋆ array64 buf xs ⋆ lcnfHeap objs ⋆ F) m)
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : ∀ res st' objs' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
+      (rtC0Inv rt st' ⋆ array64 buf xs ⋆ lcnfHeap objs' ⋆ F) m' →
+      wp Γ Q X (k (res, ())) m') :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
+      (Arg.var rt, negArg, Arg.var buf, Arg.var (BitVec.ofNat 64 n), ()) k) m := by
+  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hIntFromLimbs
+  have hnbv : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  cases negArg <;>
+  · dsimp only [bnIntFromLimbsSpec, vals, Arg.val] at hval ⊢
+    rw [hnbv]
+    refine ⟨st, xs, objs, F, hn_le, hn_max, hb, fun hrz => ?_,
+      hm, fun res st' objs' m' hpm hrem hb' hrep' hsm hbg hm' => ?_⟩
+    · rw [htrim] at hrz ⊢; erw [hval] at hrz; exact halloc hrz
+    · rw [htrim] at hrep' hsm hbg
+      erw [hval] at hrep' hsm hbg
+      have hpres : ∀ o ∈ objs, o ∈ objs' := by
+        by_cases hsm_c : -(2 ^ 62 : Int) ≤ z ∧ z < 2 ^ 62
+        · rw [hsm hsm_c]; exact fun _ h => h
+        · rcases hbg (by omega) with ⟨newObj, _, _, rfl⟩
+          exact fun _ h => List.mem_cons_of_mem _ h
+      exact hk res st' objs' m' hpm hrem hb' hrep' hpres hm'
+
+public theorem intRep_limbLen_le {w : BitVec 64} {z : Int} {objs : List LcnfObj}
+    (h : intRep w z objs) : limbLenNat z.natAbs ≤ mpzMaxLimbs := by
+  have hle : ∀ {n k : Nat}, n < 2 ^ (64 * k) → limbLenNat n ≤ k := by
+    intro n k hlt
+    unfold limbLenNat
+    split
+    · omega
+    · next hnz =>
+      have hlog := (Nat.log2_lt hnz).mpr hlt
+      have : n.log2 / 64 < k := Nat.div_lt_of_lt_mul (by omega)
+      omega
+  unfold intRep at h
+  split at h
+  · have h1 := hle (n := z.natAbs) (k := 1) (by omega)
+    unfold mpzMaxLimbs; omega
+  · rcases h with ⟨_, obj, _, _, hmpz⟩
+    have hlt : z.natAbs < 2 ^ (64 * obj.limbs.length) := by
+      rw [← hmpz.2.2.2.2.2.2.2.1]; exact limbsVal_lt_pow obj.limbs
+    exact Nat.le_trans (hle hlt) hmpz.2.2.2.2.2.1
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

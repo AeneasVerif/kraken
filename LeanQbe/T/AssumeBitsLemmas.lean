@@ -1013,18 +1013,20 @@ theorem abRes_ok {ρ : ABEnv} {b : Nat} {F : List BitFact} (hF : FactsOk ρ b F)
     cases t with | bits n => exact ⟨hw, selectRes_ok hF ha hc⟩ | _ => exact hemp hw
   | zext m n =>
     obtain ⟨a, ⟨⟩⟩ := args; obtain ⟨va, ⟨⟩⟩ := vs; rcases hargs with _ | ⟨ha, _⟩
-    refine ⟨hw.1, hw.2, KZOk.or (fun i hi => ?_) (fun i hi => ?_), ?_,
+    refine ⟨hw, KZOk.or (fun i hi => ?_) (fun i hi => ?_), ?_,
       fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
     · rw [BitVec.getLsbD_setWidth, kzIn_ok hF ha.2 i hi, Bool.and_false]
     · rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_of_ge va i (highFrom_testBit hi).1,
         Bool.and_false]
     · dsimp only [abRes, tupABShape, Tup.map, Arg.abShape]
-      cases hnz : a.abInfo.nzIn F with
+      cases hnz : (a.abInfo.nzIn F && decide (m ≤ n)) with
       | false => trivial
-      | true => exact zext_ne_zero hw.1 (nzIn_ok hF ha.2 hnz)
+      | true =>
+        rw [Bool.and_eq_true, decide_eq_true_eq] at hnz
+        exact zext_ne_zero hnz.2 (nzIn_ok hF ha.2 hnz.1)
   | trunc m n =>
     obtain ⟨a, ⟨⟩⟩ := args; obtain ⟨va, ⟨⟩⟩ := vs; rcases hargs with _ | ⟨ha, _⟩
-    refine ⟨hw.1, hw.2, fun i hi => ?_, ?_, fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
+    refine ⟨hw, fun i hi => ?_, ?_, fun _ => FactsOk.nil, fun _ => FactsOk.nil⟩
     · rw [BitVec.getLsbD_setWidth, kzIn_ok hF ha.2 i hi, Bool.and_false]
     · dsimp only [abRes, tupABShape, Tup.map, Arg.abShape]
       cases hnz : (a.abInfo.nzIn F && highBitsZero m n (a.abInfo.kzIn F)) with
@@ -1105,18 +1107,17 @@ private theorem assumeBits_let {V : Ty → Type} {L : List Ty → Type} {ts rs :
   delta assumeBits; dsimp only [Expr.brecOn, Expr.rec, assumeBits._f]
   cases op.abLet F next <;> rfl
 
-/-- Weakest-precondition preservation for `assumeBits`: every in-scope fact holds, so every
-elimination and every branch-implied fact is sound. -/
-theorem assumeBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem assumeBits_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (ABVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (ABVal Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ b ρ F, ABGoodCtx ρ b G → FactsOk ρ b F →
       ∀ m, wp Γ Q X e₂ m → wp Γ Q X (assumeBits b F e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
@@ -1132,55 +1133,84 @@ theorem assumeBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         dsimp only [wp]
         exact Op.wp_mono (fun ys hy =>
           ih (wrap ys) ys hD (b + ts.length) _ F hy.2 (hF.updTup ys) m hy.1) hstep
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
     rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, (ha.abGood hG).1 ▸ hv,
       ih (ABVal.fresh v b) v hD (b + 1) (ABEnv.upd ρ b v) F (hG.freshOne v)
         (hF.updTup (ts := [t]) (v, ())) m hk⟩
   | store hv ha _ ih =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
     rw [(ha.abGood hG).1, (hv.abGood hG).1]
     exact ⟨hw.1, ih hD b ρ F hG hF _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.abOut_vals hG]
     exact ⟨P, E, hΓ, fun r m' hp =>
       ih (freshABVals _ r b) r hD (b + _) (ABEnv.updTup ρ b r) F (hG.freshABVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X hD b ρ F hG hF m hw
+    dsimp only [wp, assumeBits] at hw ⊢
+    rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rw [(hidx.abGood hG).1, hargs.abOut_vals hG]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+      ih (freshABVals _ r b) r hD (b + _) (ABEnv.updTup ρ b r) F (hG.freshABVals r)
+        (hF.updTup r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD b ρ F hG hF m ⟨hok, hw⟩
+    dsimp only [assumeBits, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshABVals ts res b) res hD (b + ts.length) (ABEnv.updTup ρ b res) F
+            (hG.freshABVals res) (hF.updTup res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (ABVal.fresh (t := i64) p b) p done done hD_done (b + 1)
+      (ABEnv.upd ρ b (t := i64) p) F
+      (hG.freshOne (t := i64) p)
+      (by simpa [ABEnv.updTup] using hF.updTup (ts := [i64]) (p, ())) m_all
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
     have hcg := hc.abGood hG
     rw [hcg.1]
     exact ⟨fun h => iht hD b ρ _ hG ((hcg.2.2.2.2.2 h).append hF) m (hw.1 h),
       fun h => ihe hD b ρ _ hG ((hcg.2.2.2.2.1 h).append hF) m (hw.2 h)⟩
   | jump hj hargs =>
-    intro hD b ρ F hG _ m hw
+    intro Q X hD b ρ F hG _ m hw
     have hj' := hD _ hj
     dsimp only at hj'
     dsimp only [wp, assumeBits] at hw ⊢
     rw [hj', hargs.abOut_vals hG]
     exact hw
   | ret hvs =>
-    intro _ b ρ F hG _ m hw
+    intro Q X _ b ρ F hG _ m hw
     dsimp only [wp, assumeBits] at hw ⊢
     rw [hvs.abOut_vals hG]
     exact hw
   | exit f hargs =>
-    intro _ b ρ F hG _ m hw
+    intro Q X _ b ρ F hG _ m hw
     dsimp only [wp, assumeBits] at hw ⊢
     rw [hargs.abOut_vals hG]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ hw
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD b ρ F hG hF m hw
+    intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
     intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) b ρ F hG hF m (hw Js ?_)
@@ -1190,6 +1220,17 @@ theorem assumeBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (ABEnv.updTup ρ b xs) F (hG.freshABVals xs) (hF.updTup xs) m' hb
     rw [← assumeBitsB_get b F (b₁ Js) i xs] at h
     exact hclosed i xs m' h
+
+/-- Weakest-precondition preservation for `assumeBits`: every in-scope fact holds, so every
+elimination and every branch-implied fact is sound. -/
+theorem assumeBits_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (ABVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (ABVal Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ b ρ F, ABGoodCtx ρ b G → FactsOk ρ b F →
+      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (assumeBits b F e₁) m :=
+  assumeBits_wp_aux hwf
 
 /-! ## Relational well-formedness (`ABRelG` and `assumeBits_wf`) -/
 
@@ -1352,6 +1393,9 @@ theorem assumeBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
         have hG' : ABRelG (Tup.zip xs₁ xs₂ ++ G') G :=
           hG.weaken fun _ hq => List.mem_append_right _ hq
         exact ih _ _ (hG'.append_tup (hw xs₁ xs₂)) (b + ts.length) F
+  | roAddr sym _ ih =>
+    intro G' hG b F
+    exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
   | load t ha _ ih =>
     intro G' hG b F
     exact .load t (ha.abRel hG).1 fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
@@ -1362,6 +1406,15 @@ theorem assumeBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     intro G' hG b F
     exact .call f (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
+  | callTable tbl hidx hargs _ ih =>
+    intro G' hG b F
+    exact .callTable tbl (hidx.abRel hG).1 (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' hG b F
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1) F)
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F)
   | jnz hc _ _ iht ihe =>
     intro G' hG b F
     obtain ⟨ho, hi⟩ := hc.abRel hG
@@ -1415,6 +1468,9 @@ theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Li
     cases op₁.abLet F b with
     | elim res => exact ih res (Tup.units ts) b F hc
     | emit op' wrap => exact ih (wrap (Tup.units ts)) (Tup.units ts) (b + ts.length) F hc
+  | roAddr _ _ ih =>
+    intro b F hc
+    exact ih _ () (b + 1) F hc
   | load _ _ _ ih =>
     intro b F hc
     exact ih _ () (b + 1) F hc
@@ -1424,6 +1480,12 @@ theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Li
   | call _ _ _ ih =>
     intro b F hc
     exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | callTable _ _ _ _ ih =>
+    intro b F hc
+    exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro b F hc
+    exact ⟨ihb _ () () () (b + 1) F hc.1, ihk _ (Tup.units _) (b + _) F hc.2⟩
   | jnz _ _ _ iht ihe =>
     intro b F hc
     exact ⟨iht _ _ hc.1, ihe _ _ hc.2⟩

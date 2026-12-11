@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_minimize_mark
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_minimize_literal
@@ -28,6 +29,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Minimize
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 
@@ -50,10 +52,6 @@ public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
   decide
 
-public theorem deps_xfree : ∀ e ∈ deps, Spec.XFree e.spec := by
-  intro _ he
-  nomatch he
-
 /-- Top-level segmented soundness certificate for `Src.Minimize` (`6` functions, `0` deps). -/
 public theorem cert : SegCert deps Src.Minimize.fns Spec.Minimize.specs := by
   intro Γ _ hOwn
@@ -70,5 +68,8 @@ public theorem cert : SegCert deps Src.Minimize.fns Spec.Minimize.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_lower_literal_wp Γ hMm hDfs⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_block_wp Γ hMm hSL⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_and_minimize_impl_wp Γ hSort hMm hSB hDfs⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Minimize.fns, Spec.Minimize.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Minimize

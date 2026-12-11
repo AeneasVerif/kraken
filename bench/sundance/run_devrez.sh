@@ -654,7 +654,8 @@ run_one_arch() {
         [[ -s "$shard_f" ]] || continue
         (
           tar -C "$ARCHIVE_DIR" -cf - -T "$shard_f" | \
-            ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}'"
+            ssh -o ControlMaster=no -o ControlPath=none -o Compression=no \
+              "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xf - -C '${REMOTE_DIR}'"
         ) &
         stage_pids+=($!)
       done
@@ -697,10 +698,21 @@ run_one_arch() {
           \"\$@\"
         fi
       }
+      RUNNER_TMP_DIR='/dev/shm'
       SHM_AVAIL_MB=\"\$(run_in_bench df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print \$4}')\"
       if [[ -z \"\$SHM_AVAIL_MB\" || ! \"\$SHM_AVAIL_MB\" =~ ^[0-9]+$ || \"\$SHM_AVAIL_MB\" -lt ${SHM_MIN_MB} ]]; then
-        echo \"ERROR: remote /dev/shm free space \${SHM_AVAIL_MB:-unknown} MiB < ${SHM_MIN_MB} MiB required\" >&2
-        exit 4
+        run_in_bench mount -o remount,size=64G /dev/shm 2>/dev/null || true
+        SHM_AVAIL_MB=\"\$(run_in_bench df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print \$4}')\"
+      fi
+      if [[ -z \"\$SHM_AVAIL_MB\" || ! \"\$SHM_AVAIL_MB\" =~ ^[0-9]+$ || \"\$SHM_AVAIL_MB\" -lt ${SHM_MIN_MB} ]]; then
+        RUNNER_TMP_DIR='${REMOTE_DIR}/tmp_work'
+        mkdir -p \"\$RUNNER_TMP_DIR\"
+        TMP_AVAIL_MB=\"\$(run_in_bench df -Pm \"\$RUNNER_TMP_DIR\" 2>/dev/null | awk 'NR==2 {print \$4}')\"
+        if [[ -z \"\$TMP_AVAIL_MB\" || ! \"\$TMP_AVAIL_MB\" =~ ^[0-9]+$ || \"\$TMP_AVAIL_MB\" -lt ${SHM_MIN_MB} ]]; then
+          echo \"ERROR: remote /dev/shm (\${SHM_AVAIL_MB:-unknown} MiB) and \${RUNNER_TMP_DIR} (\${TMP_AVAIL_MB:-unknown} MiB) both < ${SHM_MIN_MB} MiB required\" >&2
+          exit 4
+        fi
+        echo \"[remote] /dev/shm is \${SHM_AVAIL_MB:-0} MiB; using --tmp-dir \${RUNNER_TMP_DIR} (\${TMP_AVAIL_MB} MiB free)\" >&2
       fi
       R_NPROC=\"\$(nproc 2>/dev/null || echo ${arch_jobs})\"
       EFF_JOBS=\"${arch_jobs}\"
@@ -709,6 +721,7 @@ run_one_arch() {
         '${REMOTE_DIR}/bin/remote_sundance_runner'
         --bundle-dir '${REMOTE_DIR}'
         --archive-dir '${REMOTE_DIR}'
+        --tmp-dir \"\$RUNNER_TMP_DIR\"
         --instances '${REMOTE_INSTANCES}'
         --lanes '${REMOTE_DIR}/lanes.tsv'
         --out '${REMOTE_DIR}/results.jsonl'

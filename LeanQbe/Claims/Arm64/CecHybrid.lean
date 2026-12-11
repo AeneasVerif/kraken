@@ -41,7 +41,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Arm64.CecHybrid
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecHybCert
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecHybCert
+open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Bitblast.Build.Arm64
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver
@@ -206,7 +207,7 @@ theorem cecHyb_arm64_accept_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} 
           (st.data.dmem =⋆ Eq m' ⋆ region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
             (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_accept_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5
@@ -257,7 +258,7 @@ theorem cecHyb_arm64_cex_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs
           (st.data.dmem =⋆ Eq m' ⋆ region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
             (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
+      ⟨s, Labels.label! "cec_check_bytes_hybrid"⟩ :=
   LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_cex_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5

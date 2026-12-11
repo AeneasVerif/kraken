@@ -17,7 +17,8 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Kissat.KissatPlainCertCommon
-open LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatPlainCert Kraken
+open LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatPlainCert
+open Kraken (Labels)
 
 section Generic
 variable [hh : Host]
@@ -65,7 +66,7 @@ theorem solve_x64_correct (k₀ : Nat)
           (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen) ⋆
           region (s.regs.get64 .rsp - BitVec.ofNat 64 (plainCert.bound "kissat_solve_bytes"))
             (plainCert.bound "kissat_solve_bytes" + 8) ⋆ R))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   eventually_weaken _ _ _ _ (fun _ ⟨hpc, hdom, hu', hs, ⟨hcs, hsp'⟩, hm'⟩ =>
       ⟨hpc, hdom, hu', hs, hcs, hsp', hm'⟩)
     (plain_solve_correct_abi x64KissatAbi plainCert plain_legalSig hh k₀ hc hu
@@ -99,7 +100,7 @@ theorem solve_x64_sound (k₀ : Nat)
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
         (st.data.regs.get64 .rax = 10#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α))
-      ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_solve_sound_abi x64KissatAbi plainCert plain_legalSig hh k₀ hc hu
     cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem
 
@@ -122,7 +123,7 @@ abbrev plainArgs (cnfBytes : List UInt8) : Tup Val [i64, i64, i64, i64, i64] :=
 theorem x64_unsat_nonvacuous :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 20#64 ∧ plainNvUnsatCnf.Unsat)
-      ⟨plainUnsatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainUnsatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_unsat_nv_abi x64KissatAbi plainCert plain_legalSig
 
 @[expose] noncomputable def plainSatState0 : MachineData :=
@@ -134,7 +135,7 @@ theorem x64_sat_nonvacuous :
       (fun st =>
         st.pc = 0x1234 ∧ st.data.regs.get64 .rax = 10#64 ∧
         ¬ plainNvSatCnf.Unsat ∧ ∃ α, plainNvSatCnf.Sat α)
-      ⟨plainSatState0, Labels.label "kissat_solve_bytes"⟩ :=
+      ⟨plainSatState0, Labels.label! "kissat_solve_bytes"⟩ :=
   plain_sat_nv_abi x64KissatAbi plainCert plain_legalSig
 
 #guard plainFns.length == 59

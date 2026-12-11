@@ -46,6 +46,7 @@ preserving `M6ExtW2aRel`, `DenseHdrFrame`, `CoreWitnessInv`, `ArenaVarsNodup`, a
         h'.dense_mode = 0#64 →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
+        h'.first_reducible = h.first_reducible →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →

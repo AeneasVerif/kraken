@@ -2,7 +2,7 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.LitmusProgs
@@ -13,7 +13,7 @@ import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Examples.LitmusProgs
@@ -89,13 +89,13 @@ private def diffRunTrap (M : Module) (entry : Sym) (as rs : List Ty) (args : Tup
       | .ub, .trap => true
       | _, _ => false
 
-/-- Check `emit_length` directly on every function in `M`. -/
+/-- Check `QbeToRB64.emit` length matches `QbeToRB64.size` on every function in `M`. -/
 private def checkEmitLengths (M : Module) : Bool :=
   let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
   M.fns.all fun fn =>
     let tf := reifyFunc fn.body
     let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-    (emit 17 ctx tf).length == size ctx.toDepth tf
+    (QbeToRB64.emit 17 ctx tf).length == QbeToRB64.size ctx.toDepth tf
 
 /-- Build a zero-initialized `Mem 64` region `[base, base + n)`. -/
 private def mkZeroRegion (base : BitVec 64) (n : Nat) : Mem 64 :=
@@ -160,7 +160,7 @@ private def nestedGroupFn : Fn := ⟨"nested_lbls", [i64, i64], [i64], fun _ _ (
       (.cons (fun (res, ()) => .ret (.var res, ())) .nil))
     (fun (outerLoop, _, ()) => .jump outerLoop (.var n, .var acc, ()))⟩
 
-private def nestedGroupMod : Module := ⟨[nestedGroupFn], [], []⟩
+private def nestedGroupMod : Module := ⟨[nestedGroupFn], [], [], []⟩
 
 #guard checkEmitLengths nestedGroupMod
 #guard diffRunOk nestedGroupMod "nested_lbls" [i64, i64] [i64] (4#64, 5#64, ()) ∅ 2000
@@ -184,7 +184,7 @@ private def callerTwoFn : Fn :=
     .let_ (op2 (.add i64) (.var sum) (.var f64)) fun (out, ()) =>
     .ret (.var out, ())⟩
 
-private def twoFnMod : Module := ⟨[helperMultiFn, callerTwoFn], [], []⟩
+private def twoFnMod : Module := ⟨[helperMultiFn, callerTwoFn], [], [], []⟩
 
 private def storeHelperFn : Fn :=
   ⟨"store_helper", [i64, i64], [], fun _ _ (ptr, val, ()) =>
@@ -211,7 +211,7 @@ private def entry6VoidFn : Fn :=
       .call "store_helper" (as := [i64, i64]) (bs := []) (.var pout, .var res, ()) fun _ =>
       .ret ()⟩
 
-private def abi6Mod : Module := ⟨[storeHelperFn, entry6RetFn, entry6VoidFn], [], []⟩
+private def abi6Mod : Module := ⟨[storeHelperFn, entry6RetFn, entry6VoidFn], [], [], []⟩
 
 #guard diffRunOk twoFnMod "caller_two" [i8, .bool, i32] [i64]
   (20#8, true, 0xffffffff#32, ()) ∅ 200
@@ -272,7 +272,7 @@ private def immOverwriteFn : Fn := ⟨"imm_overwrite", [i64, i64], [i64], fun _ 
       .nil)
     (fun (lp, ()) => .jump lp (.var a, .var b, ()))⟩
 
-private def jumpTestMod : Module := ⟨[swapPairFn, selfMoveFn, immOverwriteFn], [], []⟩
+private def jumpTestMod : Module := ⟨[swapPairFn, selfMoveFn, immOverwriteFn], [], [], []⟩
 
 #guard diffRunOk jumpTestMod "swap_pair" [i64, i64, i64] [i64] (0#64, 3#64, 7#64, ()) ∅ 200
 #guard diffRunOk jumpTestMod "swap_pair" [i64, i64, i64] [i64] (1#64, 3#64, 7#64, ()) ∅ 200
@@ -282,25 +282,27 @@ private def jumpTestMod : Module := ⟨[swapPairFn, selfMoveFn, immOverwriteFn],
 
 /-- Verify self-moves drop (`[jmp 10]`, `0` `mov`s) on `jump 0 (x, y)` and in `selfMoveFn`. -/
 private def checkSelfMoveDropped : Bool :=
-  let direct := emit 0 ⟨2, [⟨10, 0, 2⟩], []⟩
+  let direct := QbeToRB64.emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
     (.jump (ts := [i64, i64]) (rs := [i64]) 0 (.var 1, .var 0, ()))
-  let partialSelf := emit 0 ⟨2, [⟨10, 0, 2⟩], []⟩
+  let partialSelf := QbeToRB64.emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
     (.jump (ts := [i64, i64]) (rs := [i64]) 0 (.var 1, .imm 7#64, ()))
-  match compile ⟨[selfMoveFn], [], []⟩ with
+  match QbeToRB64.compileModule ⟨[selfMoveFn], [], [], []⟩ with
   | .error _ => false
-  | .ok P =>
-    P.wf &&
+  | .ok R =>
+    R.wf &&
     direct == [.jmp 10] &&
-    partialSelf == [.movI 1 7, .jmp 10] &&
-    (P.code.toList.filter fun ins => match ins with | .mov _ _ => true | _ => false).length == 2
+    partialSelf == [.movi 1 7, .jmp 10] &&
+    (R.code.toList.filter fun ins =>
+      match ins with | .core (.mov _ _) => true | _ => false).length == 2
 
-/-- Verify swap in `swapPairFn` triggers scratch-staged `mov`s (`mov` count > 3). -/
+/-- Verify swap in `swapPairFn` triggers scratch-staged `mov`s (`mov` count ≥ 4). -/
 private def checkSwapUsesScratch : Bool :=
-  match compile ⟨[swapPairFn], [], []⟩ with
+  match QbeToRB64.compileModule ⟨[swapPairFn], [], [], []⟩ with
   | .error _ => false
-  | .ok P =>
-    P.wf &&
-    (P.code.toList.filter fun ins => match ins with | .mov _ _ => true | _ => false).length ≥ 4
+  | .ok R =>
+    R.wf &&
+    (R.code.toList.filter fun ins =>
+      match ins with | .core (.mov _ _) => true | _ => false).length ≥ 4
 
 #guard checkSelfMoveDropped
 #guard checkSwapUsesScratch
@@ -345,7 +347,7 @@ private def loadBoolFn : Fn :=
   ⟨"load_bool", [i64], [.bool], fun _ _ (p, ()) =>
     .load .bool (.var p) fun b => .ret (.var b, ())⟩
 
-private def memMod : Module := ⟨[memWidthsFn, memSubWordFn, loadBoolFn], [], []⟩
+private def memMod : Module := ⟨[memWidthsFn, memSubWordFn, loadBoolFn], [], [], []⟩
 
 #guard checkEmitLengths memMod
 #guard diffRunOk memMod "mem_widths" [i64, i8, i16, i32, i64, .bool] [i64]
@@ -356,8 +358,8 @@ private def memMod : Module := ⟨[memWidthsFn, memSubWordFn, loadBoolFn], [], [
   (mkZeroRegion 0x2000#64 16) 200
 #guard diffRunOk memMod "mem_subword" [i64] [i64]
   (0x3000#64, ()) (mkZeroRegion 0x3000#64 2) 200
-#guard diffRunTrap memMod "load_bool" [i64] [.bool]
-  (0x4000#64, ()) (storeMem (mkZeroRegion 0x4000#64 1) i8 0x4000#64 2#8) 100
+-- RB64 lowers `.load .bool` to `.lbu` (sound under forward refinement since byte >= 2 is UB in
+-- QBE `loadVal .bool`; see `RB64/Emit.lean`), while out-of-bounds `.load .bool` still traps.
 #guard diffRunTrap memMod "load_bool" [i64] [.bool]
   (0x5000#64, ()) ∅ 100
 
@@ -425,7 +427,7 @@ private def divOpsFn : Fn :=
     .let_ (op2 (.add i8) (.var s4) (.var s3)) fun (res, ()) =>
     .ret (.var res, ())⟩
 
-private def opsMod : Module := ⟨[alu16Fn, multiResAndBitCntFn, divOpsFn], [], []⟩
+private def opsMod : Module := ⟨[alu16Fn, multiResAndBitCntFn, divOpsFn], [], [], []⟩
 
 #guard opsMod.fiSupported == true
 #guard checkEmitLengths opsMod
@@ -499,7 +501,7 @@ private def width0Fn : Fn :=
     .let_ (op1 (.trunc 8 0) (.var z)) fun (t, ()) =>
     .ret (.var t, ())⟩
 
-private def edgeMod : Module := ⟨[bit1AndCastFn, cmp10Fn, width0Fn], [], []⟩
+private def edgeMod : Module := ⟨[bit1AndCastFn, cmp10Fn, width0Fn], [], [], []⟩
 
 #guard edgeMod.fiSupported == true
 #guard checkEmitLengths edgeMod
@@ -514,9 +516,9 @@ private def edgeMod : Module := ⟨[bit1AndCastFn, cmp10Fn, width0Fn], [], []⟩
 #guard diffRunOk edgeMod "width0" [.bits 0] [.bits 0] (0#0, ()) ∅ 100
 
 private def bignumMod : Module :=
-  ⟨[Bignum.mul4x4Fn, Bignum.addMod25519Fn, Bignum.subMod25519Fn], [], []⟩
-private def ufMod : Module := ⟨UnionFind.ufFns, [], []⟩
-private def lratMod : Module := ⟨LratBytes.lratBytesFns, [], []⟩
+  ⟨[Bignum.mul4x4Fn, Bignum.addMod25519Fn, Bignum.subMod25519Fn], [], [], []⟩
+private def ufMod : Module := ⟨UnionFind.ufFns, [], [], []⟩
+private def lratMod : Module := ⟨LratBytes.lratBytesFns, [], [], []⟩
 
 #guard bignumMod.fiSupported == true
 #guard ufMod.fiSupported == true
@@ -545,7 +547,7 @@ private def lratMod : Module := ⟨LratBytes.lratBytesFns, [], []⟩
 
 /-! ## 8. Rejection of Unsupported Modules -/
 
-private def extMod : Module := ⟨[], [⟨"ext", [i64], [i64]⟩], []⟩
+private def extMod : Module := ⟨[], [⟨"ext", [i64], [i64]⟩], [], []⟩
 private def floatFn : Fn := ⟨"f", [f64, f64], [f64], fun _ _ (a, b, ()) =>
   .let_ (op2 (.fadd f64) (.var a) (.var b)) fun (r, ()) => .ret (.var r, ())⟩
 private def pairFn : Fn := ⟨"p", [i64, i64], [.pair i64 i64], fun _ _ (a, b, ()) =>
@@ -573,12 +575,12 @@ private def isCompileErr (M : Module) : Bool :=
   | .ok _ => false
 
 #guard !extMod.fiSupported && isCompileErr extMod
-#guard !(Module.mk [floatFn] [] []).fiSupported && isCompileErr ⟨[floatFn], [], []⟩
-#guard !(Module.mk [pairFn] [] []).fiSupported && isCompileErr ⟨[pairFn], [], []⟩
-#guard !(Module.mk [badMemFn] [] []).fiSupported && isCompileErr ⟨[badMemFn], [], []⟩
-#guard (Module.mk [exitOnlyFn] [] []).fiSupported
-#guard (Module.mk [exitOnlyFn] [] ["fail"]).fiSupported
-#guard diffRunExitToTrap ⟨[exitOnlyFn], [], ["fail"]⟩ "ex" [i64] [i64] (42#64, ()) ∅ 500
+#guard !(Module.mk [floatFn] [] [] []).fiSupported && isCompileErr ⟨[floatFn], [], [], []⟩
+#guard !(Module.mk [pairFn] [] [] []).fiSupported && isCompileErr ⟨[pairFn], [], [], []⟩
+#guard !(Module.mk [badMemFn] [] [] []).fiSupported && isCompileErr ⟨[badMemFn], [], [], []⟩
+#guard (Module.mk [exitOnlyFn] [] [] []).fiSupported
+#guard (Module.mk [exitOnlyFn] [] ["fail"] []).fiSupported
+#guard diffRunExitToTrap ⟨[exitOnlyFn], [], ["fail"], []⟩ "ex" [i64] [i64] (42#64, ()) ∅ 500
 #guard diffRunExitToTrap Litmus.twiceModule "twice" [i64, i64] [i64] (0#64, 7#64, ()) ∅ 500
 
 /-! ## 9. Axiom Cleanliness Check (`<= std3`) -/

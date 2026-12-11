@@ -19,4 +19,11 @@ open LeanQbe.T
   ("kissat_check_model", ["kissat_skip_ws_comments"])
 ]
 
+@[expose] def ext_kissat_check_model : List (SigEntry × Nat) :=
+  [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
+   (("kissat_next_lit", [i64, i64], [i64]), 0)]
+
+@[expose] def ext_kissat_skip_clause : List (SigEntry × Nat) :=
+  [(("kissat_next_lit", [i64, i64], [i64]), 0)]
+
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs

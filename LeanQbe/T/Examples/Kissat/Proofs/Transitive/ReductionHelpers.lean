@@ -184,19 +184,13 @@ public theorem denseM6CapBounds_of_cfgEq {h h' : FullHdr} (hb : DenseM6CapBounds
   exact { delayed_cap_lt := by rw [hd]; exact hb.delayed_cap_lt
           scratch_cap_lt := by rw [hs]; exact hb.scratch_cap_lt }
 
-public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-public theorem m6ExtW2aRel_trans {e1 e2 e3 : List (BitVec 64)}
-    (h12 : M6ExtW2aRel e1 e2) (h23 : M6ExtW2aRel e2 e3) : M6ExtW2aRel e1 e3 := fun h1 =>
-  let ⟨hi2, hw12⟩ := h12 h1
-  let ⟨hi3, hw23⟩ := h23 hi2
-  ⟨hi3, fun k hk1 hk8 => (hw23 k hk1 hk8).trans (hw12 k hk1 hk8)⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (m6ExtW2aRel_refl m6ExtW2aRel_trans)
 
 /-- Header frame maintained across the reduction loop (`probing` may differ from `h0.probing`). -/
 public structure TransRedLoopFrame (h h' : FullHdr) : Prop where
   hdr : DenseHdrFrame h h'
   arena_len : h'.arena_len = h.arena_len
+  first_reducible : h'.first_reducible = h.first_reducible
   dense_mode : h'.dense_mode = 0#64
   cur_level_zero : h'.cur_level = 0#64
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
@@ -204,12 +198,13 @@ public structure TransRedLoopFrame (h h' : FullHdr) : Prop where
 public theorem transRedLoopFrame_trans {h₁ h₂ h₃ : FullHdr}
     (h12 : TransRedLoopFrame h₁ h₂) (h23 : TransRedLoopFrame h₂ h₃) :
     TransRedLoopFrame h₁ h₃ :=
-  ⟨h12.hdr.trans h23.hdr, h23.arena_len.trans h12.arena_len, h23.dense_mode,
+  ⟨h12.hdr.trans h23.hdr, h23.arena_len.trans h12.arena_len,
+    h23.first_reducible.trans h12.first_reducible, h23.dense_mode,
     h23.cur_level_zero, Nat.le_trans h23.fuel_le h12.fuel_le⟩
 
 public theorem transRedLoopFrame_of_transReductionFrame {h h' : FullHdr}
     (hf : TransReductionFrame h h') : TransRedLoopFrame h h' :=
-  ⟨hf.hdr, hf.arena_len, hf.dense_mode, hf.cur_level_zero, hf.fuel_le⟩
+  ⟨hf.hdr, hf.arena_len, hf.first_reducible, hf.dense_mode, hf.cur_level_zero, hf.fuel_le⟩
 
 private theorem transRedLoopFrame_of_transLitFrame {h h' : FullHdr}
     (hf : TransLitFrame h h') : TransRedLoopFrame h h' :=
@@ -218,7 +213,7 @@ private theorem transRedLoopFrame_of_transLitFrame {h h' : FullHdr}
 public theorem transRedLoopFrame_hdrStep {h : FullHdr} {as' : BitVec 64}
     (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
     TransRedLoopFrame h (h.set_ant_sz as') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, hdm, hl0, Nat.le_refl _⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hdm, hl0, Nat.le_refl _⟩
 
 public theorem transRedHdrStep_probing (h : FullHdr) (pr' : BitVec 64) :
     TransRedHdrStep h (h.set_probing pr') := by
@@ -388,6 +383,7 @@ public theorem tr_red_post_wp {Γ : Env}
             obtain ⟨hf_o, hfr_o, hperm_o⟩ := hstr_o hst
             refine ⟨{ hdr := hfr_o.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
                       arena_len := hfr_o.arena_len
+                      first_reducible := hfr_o.first_reducible
                       probing := hsaved
                       dense_mode := hfr_o.dense_mode
                       cur_level_zero := hfr_o.cur_level_zero
@@ -492,6 +488,8 @@ public theorem tr_red_post_wp {Γ : Env}
                 refine ⟨hf_d,
                   { hdr := hfr_d.hdr.trans hfl_ft.toDenseHdrFrame
                     arena_len := hfl_ft.arena_len.trans hfr_d.arena_len
+                    first_reducible := (by rw [hfl_ft.exact_eq]; rfl :
+                      h_ft.first_reducible = h_df.first_reducible).trans hfr_d.first_reducible
                     dense_mode := hfl_ft.dense_mode.trans hfr_d.dense_mode
                     cur_level_zero := hcl_ft
                     fuel_le := Nat.le_trans hfuel_ft hfr_d.fuel_le }, ?_⟩
@@ -637,7 +635,7 @@ private theorem tr_call_prop_wp {Γ : Env}
         ArrSet h_p transReductionArrs vs_p ⋆ R_p ⋆ R) m_p →
       wp Γ Q X (k (r1, ())) m_p) :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_search_propagate" [i64] [i64]
-      (Arg.var hp, ()) k) m_l := by
+      (Arg.var hp, ()) k .auto) m_l := by
   dsimp only [RedMem] at hm_f
   cases useNodup
   · exact wp_call_of_spec _ _ (hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,

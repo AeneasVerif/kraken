@@ -46,7 +46,6 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Arm64NativeRealizeTest
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Native
 open LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native

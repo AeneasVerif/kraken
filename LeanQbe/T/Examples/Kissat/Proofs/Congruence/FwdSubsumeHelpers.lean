@@ -186,7 +186,7 @@ public theorem fs_coreState_set_arr {F0 : CNF Nat} {F_cur : List (List Nat)}
     intro b hb he; subst he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hna
     rcases hna with rfl | rfl | rfl | rfl | rfl <;> revert hb <;> decide
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (hne .values (by decide))) (hun .level (hne .level (by decide)))
     (hun .reason (hne .reason (by decide))) (hun .trail (hne .trail (by decide)))
@@ -215,7 +215,7 @@ public theorem fs_coreState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
   let vs' := vs.set .repr repr'
   have hun : ∀ b, b ≠ .repr → vs'.get b = vs.get b := fun b hb => ArrVals.get_set_ne vs hb repr'
   have hlen' : ArrLensOk h congFwdSubsumeArrs vs' := cg_arrLensOk_set hst.arr_lens hlen
-  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl hst.core.cur_level_zero
+  have hcore' := cg_congDenseCore_congr hst.core rfl rfl rfl rfl rfl rfl hst.core.cur_level_zero
     rfl rfl hst.core.witness.inconsistent_sound
     (hun .values (by decide)) (hun .level (by decide)) (hun .reason (by decide))
     (hun .trail (by decide)) (hun .trail_pos (by decide)) (hun .frame_trail (by decide))
@@ -241,7 +241,7 @@ public theorem fs_coreState_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlen' : ArrLensOk h' congFwdSubsumeArrs vs := fun a ha => by
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
-  have hcore' := cg_congDenseCore_congr hst.core hhdr.cfg rfl rfl rfl rfl
+  have hcore' := cg_congDenseCore_congr hst.core hhdr.cfg rfl rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl (fun _ => hu) rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
@@ -312,8 +312,9 @@ public theorem fs_coreState_markGarb {F0 : CNF Nat} {F_cur : List (List Nat)}
       srch_ok := hsrch' }
   have hb' := cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
-    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd', hst.core.cur_level_zero,
-      hst.core.dense_nonzero⟩
+    ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd',
+      by unfold FirstReducibleOk; rw [hrefs_eq]; exact hst.core.first_red_ok,
+      hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := hst.repr_inv
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs_eq.trans hst.arena_refs, hrepr',
     hst.glue_used23_eq⟩
@@ -425,7 +426,9 @@ public theorem fs_coreState_swapLits {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlen' : ArrLensOk h congFwdSubsumeArrs vs' :=
     cg_arrLensOk_set hst.arr_lens (a := .arena) (hlen_ar'.trans har_len)
   have hcore' : CongDenseCore F0 F_cur h vs' :=
-    ⟨hst.core.bounds, hst.core.caps, hw', hnd', hst.core.cur_level_zero, hst.core.dense_nonzero⟩
+    ⟨hst.core.bounds, hst.core.caps, hw', hnd',
+      by unfold FirstReducibleOk; rw [hrefs_eq]; exact hst.core.first_red_ok,
+      hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   have htail' : FwdArenaTail h0 vs0 vs' := fun idx hidx => by
     have hal : h.arena_len = h0.arena_len := hst.hdr.arena_len
     change ar'[idx]? = _
@@ -528,6 +531,7 @@ public theorem fs_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)
       caps := cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg
       witness := hw'
       nodup := by rw [har']; exact hst.core.nodup
+      first_red_ok := by rw [har']; exact hst.core.first_red_ok
       cur_level_zero := hst.core.cur_level_zero
       dense_nonzero := hst.core.dense_nonzero }
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
@@ -674,7 +678,7 @@ public theorem fs_coreState_shrink_slice {F0 : CNF Nat} {F_cur : List (List Nat)
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
     ⟨cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl,
      cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hst.core.nodup,
-     hst.core.cur_level_zero, hst.core.dense_nonzero⟩
+     hst.core.first_red_ok, hst.core.cur_level_zero, hst.core.dense_nonzero⟩
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat := hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := hst.repr_inv

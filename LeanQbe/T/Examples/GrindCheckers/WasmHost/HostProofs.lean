@@ -49,9 +49,16 @@ private theorem renameCallsExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     Wf G D (renameCallsExpr ren e₁) (renameCallsExpr ren e₂) := by
   cases hwf with
   | let_ hop hk => exact .let_ hop (fun x y => renameCallsExpr_wf ren (hk x y))
+  | roAddr sym hk => exact .roAddr sym (fun x y => renameCallsExpr_wf ren (hk x y))
   | load t ha hk => exact .load t ha (fun x y => renameCallsExpr_wf ren (hk x y))
   | store hv ha hk => exact .store hv ha (renameCallsExpr_wf ren hk)
   | call f ha hk => exact .call (ren f) ha (fun x y => renameCallsExpr_wf ren (hk x y))
+  | callTable tbl hidx ha hk =>
+    exact .callTable { tbl with targets := tbl.targets.map ren } hidx ha
+      (fun x y => renameCallsExpr_wf ren (hk x y))
+  | stackalloc size align hbody hk =>
+    exact .stackalloc size align (fun p₁ p₂ d₁ d₂ => renameCallsExpr_wf ren (hbody p₁ p₂ d₁ d₂))
+      (fun x y => renameCallsExpr_wf ren (hk x y))
   | jnz hc ht he => exact .jnz hc (renameCallsExpr_wf ren ht) (renameCallsExpr_wf ren he)
   | jump hj ha => exact .jump hj ha
   | ret hvs => exact .ret hvs
@@ -84,10 +91,18 @@ private theorem renameCallsExpr_callsOk {allowed : List SigEntry} {exits : List 
     e.callsOk allowed exits →
     (renameCallsExpr ren e).callsOk (allowed.map fun s => (ren s.1, s.2.1, s.2.2)) exits
   | .let_ _ k, h => renameCallsExpr_callsOk ren (k (Tup.units _)) h
+  | .roAddr _ k, h => renameCallsExpr_callsOk ren (k ()) h
   | .load _ _ k, h => renameCallsExpr_callsOk ren (k ()) h
   | .store _ _ k, h => renameCallsExpr_callsOk ren k h
-  | .call f _ k, ⟨hm, hk⟩ =>
+  | .call f _ k _, ⟨hm, hk⟩ =>
     ⟨List.mem_map.mpr ⟨(f, _, _), hm, rfl⟩, renameCallsExpr_callsOk ren (k (Tup.units _)) hk⟩
+  | .callTable tbl _ _ k, ⟨hm, hk⟩ =>
+    ⟨fun g hg => by
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hg
+      exact List.mem_map.mpr ⟨(f, _, _), hm f hf, rfl⟩,
+     renameCallsExpr_callsOk ren (k (Tup.units _)) hk⟩
+  | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
+    ⟨renameCallsExpr_callsOk ren (body () ()) hb, renameCallsExpr_callsOk ren (k (Tup.units _)) hk⟩
   | .jnz _ t e, ⟨ht, he⟩ =>
     ⟨renameCallsExpr_callsOk ren t ht, renameCallsExpr_callsOk ren e he⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
@@ -122,10 +137,19 @@ private theorem renameCallsExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       wp Γ Q X (renameCallsExpr ren e) m
   | .let_ _ k, m, h =>
     Op.wp_mono (fun r hr => renameCallsExpr_wp ren (k r) m hr) h
+  | .roAddr _ _, _, h => False.elim h
   | .load _ _ k, m, ⟨v, hv, hk⟩ => ⟨v, hv, renameCallsExpr_wp ren (k v) m hk⟩
   | .store _ _ k, _, ⟨hok, hk⟩ => ⟨hok, renameCallsExpr_wp ren k _ hk⟩
-  | .call _ _ k, _, ⟨P, E, hG, hP, hE⟩ =>
+  | .call _ _ k _, _, ⟨P, E, hG, hP, hE⟩ =>
     ⟨P, E, hG, fun r m' hr => renameCallsExpr_wp ren (k r) m' (hP r m' hr), hE⟩
+  | .callTable _ _ _ k, _, ⟨f, hget, P, E, hG, hP, hE⟩ =>
+    ⟨ren f, by simp [hget], P, E, hG, fun r m' hr => renameCallsExpr_wp ren (k r) m' (hP r m' hr),
+      hE⟩
+  | .stackalloc _ _ body k, _, ⟨hok, hbody⟩ =>
+    ⟨hok, fun p bs hal hlen m_all hm done hdone =>
+      renameCallsExpr_wp ren (body p done) m_all
+        (hbody p bs hal hlen m_all hm done fun res m_out ⟨m', hm', hk⟩ =>
+          hdone res m_out ⟨m', hm', renameCallsExpr_wp ren (k res) m' hk⟩)⟩
   | .jnz _ t e, m, ⟨ht, he⟩ =>
     ⟨fun hc => renameCallsExpr_wp ren t m (ht hc),
      fun hc => renameCallsExpr_wp ren e m (he hc)⟩
@@ -264,7 +288,7 @@ private theorem grind_wasm_host_post_checker
         [i64, i64, i64, i64, i64, i64] [i64]
         (Arg.var probPtr, Arg.var probLen, Arg.var (memBase + certOffBv), Arg.var clen64,
          Arg.var (memBase + wasmCapBv), Arg.var (availBv - wasmCapBv), ())
-        fun p => Expr.ret (Arg.var p.fst, ())) m1 := by
+        (fun p => Expr.ret (Arg.var p.fst, ())) .auto) m1 := by
   have hchkLenBv : (availBv - wasmCapBv).toNat = wChk.length := by
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), havail, hwChkLen]
   let R_chk : Mem 64 → Prop :=
@@ -338,7 +362,7 @@ private def guestPostCont
                      [i64, i64, i64, i64, i64, i64] [i64]
                      (Arg.var probPtr, Arg.var probLen, Arg.var p_12.fst, Arg.var p_5.fst,
                       Arg.var p_10.fst, Arg.var p_11.fst, ())
-                     (fun p => Expr.ret (Arg.var p.fst, ())))))))
+                     (fun p => Expr.ret (Arg.var p.fst, ())) .auto)))))
 
 private theorem grind_wasm_host_post_guest
     (Γ : Env) (PostProp : List UInt8 → Prop) (Q : Post [i64]) (X : XPost)
@@ -451,7 +475,8 @@ private theorem grind_wasm_host_else
        @Expr.call Val Cont [i64] "grind_wasm_guest"
          [i64, i64, i32, i32, i32] [i32, i64, i32]
          (Arg.var workPtr, Arg.var fuel, Arg.var p.fst, Arg.var p_1.fst, Arg.var p_2.fst, ())
-         (guestPostCont probPtr probLen workPtr memBase wasmCapBv certOffBv maxCertBv availBv))
+         (guestPostCont probPtr probLen workPtr memBase wasmCapBv certOffBv maxCertBv availBv)
+         .auto)
       ml := by
   sym =>
     fsteps_nogrp
@@ -695,7 +720,7 @@ private theorem grind_wasm_host_stores
                                    (Arg.var workPtr, Arg.var fuel,
                                     Arg.var p.fst, Arg.var p_1.fst, Arg.var p_2.fst, ())
                                    (guestPostCont probPtr probLen workPtr p_7.fst
-                                     wasmCapBv certOffBv maxCertBv availBv)))
+                                     wasmCapBv certOffBv maxCertBv availBv) .auto))
                             Blocks.nil)
                         (fun Js => Expr.jump Js.fst (Arg.imm 0#64, ())))))))) m := by
   let memBase : BitVec 64 := workPtr + 32#64

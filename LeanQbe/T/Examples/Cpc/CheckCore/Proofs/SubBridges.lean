@@ -6,7 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesBridges
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesArrayBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.GrindInstances.Ring.Int
@@ -876,7 +878,7 @@ public theorem subBundle_rawSubDispatch_sound {d : DagView} {tm : TheoryModel}
   · exact subBundle_rawSubCrp_sound hB hCrp hPrems
   · exact subBundle_rawSubLiaBb_sound hB hBb hPrems
   · exact subBundle_rawSubLiaCutsat_sound hB hCs hPrems
-  · exact subBundle_rawSubArt_sound hArt
+  · exact subBundle_rawSubArt_sound hB hArt hPrems
 
 /-- **`.qfBasic` Soundness of `RawSubDispatchStepOk` (`0x0081..0x0088`) (`<= std3`).** -/
 public theorem rawSubDispatchStepOk_sound (modeFlags : BitVec 64) :
@@ -899,11 +901,12 @@ public theorem rawSubDispatchStepOk_soundDt (modeFlags : BitVec 64) :
 public theorem rawPhase1CoreRuleOk_sound :
     StepRuleSoundUnder anyModelPred RawPhase1CoreRuleOk := by
   intro p c step premTerms hwf ⟨hqf, hndt, m, hRule⟩ M hMP hprems
-  rcases hRule with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩
+  rcases hRule with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩ | ⟨_, _, hArr⟩
   · exact rawTseitinStepOk_sound p c step premTerms hwf hCnf M hMP hprems
   · exact rawSubDispatchStepOk_sound m p c step premTerms hwf hSub M hMP hprems
   · rcases hwf with ⟨_, _, _, hdag⟩
     exact (not_rawDtQuantStepOk_of_qf_noDt hdag.1 hqf hndt hDtQ).elim
+  · exact rawArrayStepOk_sound p c step premTerms hwf hArr M hMP hprems
 
 /-- **Extended `.fullDtQuant` Soundness of `RawCheckCoreRuleOk` (`<= std3`).** -/
 public theorem rawCheckCoreRuleOk_soundDt (modeFlags : BitVec 64) :
@@ -911,13 +914,15 @@ public theorem rawCheckCoreRuleOk_soundDt (modeFlags : BitVec 64) :
   intro p c allSorts allSyms allNodes step premTerms
   dsimp only
   intro hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hR M₀ hdtAx hprems
-  rcases hR with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩
+  rcases hR with ⟨_, hCnf⟩ | hSub | ⟨_, _, hDtQ⟩ | ⟨_, _, hArr⟩
   · exact rawTseitinStepOk_soundDt p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hCnf M₀ hdtAx hprems
   · exact rawSubDispatchStepOk_soundDt modeFlags p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hSub M₀ hdtAx hprems
   · exact rawDtQuantStepOk_soundDt p c allSorts allSyms allNodes step premTerms
       hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hDtQ M₀ hdtAx hprems
+  · exact rawArrayStepOk_soundDt p c allSorts allSyms allNodes step premTerms
+      hpWf hcWf hvt hsb hdtWf hconclLt hconclBool hArr M₀ hdtAx hprems
 
 /-! ## 7. End-to-End Replay `Unsat` (`Phase 1`) & `UnsatDt` (`Sundance` / `.fullDtQuant`) -/
 
@@ -965,31 +970,14 @@ private def ReplayInvExt (d : DagView) (M : Model d.sigExt)
 
 private theorem rawResolvePrems?_holdsExt {d : DagView} {M : Model d.sigExt}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)}
-    (hInv : ReplayInvExt d M stepIdx facts scopes) (hAll : AllScopeHypsExt d M scopes) :
-    ∀ {prems : List FactId} {tids : List TermId},
-      rawResolvePrems? stepIdx facts prems = some tids →
-      ∀ t ∈ tids, t.toNat < d.nNodes ∧ d.holdsTermExt M t
-  | [], tids, hRes, _, hMem => by
-    simp only [rawResolvePrems?, Option.some.injEq] at hRes; subst hRes; cases hMem
-  | pf :: rest, tids, hRes, t, hMem => by
-    unfold rawResolvePrems? at hRes
-    by_cases hpf : pf.toNat < stepIdx; rotate_left; · simp [hpf] at hRes
-    simp only [hpf, ↓reduceIte] at hRes
-    cases hf : facts[pf.toNat]? with
-    | none => rw [hf] at hRes; cases hRes
-    | some o =>
-      cases o with
-      | none => rw [hf] at hRes; cases hRes
-      | some tid =>
-        rw [hf] at hRes
-        cases hr : rawResolvePrems? stepIdx facts rest with
-        | none => rw [hr] at hRes; cases hRes
-        | some restTids =>
-          rw [hr] at hRes; simp only [Option.some.injEq] at hRes; subst hRes
-          rcases List.mem_cons.mp hMem with rfl | hTl
-          · rcases hInv.2.2 pf.toNat t hf with ⟨hLt, hImp⟩
-            exact ⟨hLt, hImp fun sc hsc _ => hAll sc hsc⟩
-          · exact rawResolvePrems?_holdsExt hInv hAll hr t hTl
+    (hInv : ReplayInvExt d M stepIdx facts scopes) (hAll : AllScopeHypsExt d M scopes)
+    {prems : List FactId} {tids : List TermId}
+    (hRes : rawResolvePrems? stepIdx facts prems = some tids) :
+    ∀ t ∈ tids, t.toNat < d.nNodes ∧ d.holdsTermExt M t := by
+  intro t hMem
+  rcases (rawResolvePrems?_forall_of_some hRes).2 t hMem with ⟨pf, _, _, hfj⟩
+  rcases hInv.2.2 pf.toNat t hfj with ⟨hLt, hImp⟩
+  exact ⟨hLt, hImp fun sc hsc _ => hAll sc hsc⟩
 
 private theorem replayInvExt_push_same {d : DagView} {M : Model d.sigExt}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)} {concl : TermId}
@@ -1171,6 +1159,8 @@ public theorem cpc_check_sundance_core_bytes_unsatDt
 
 #assert_std3 rawSubDispatchStepOk_sound
 #assert_std3 rawSubDispatchStepOk_soundDt
+#assert_std3 rawArrayStepOk_sound
+#assert_std3 rawArrayStepOk_soundDt
 #assert_std3 rawPhase1CoreRuleOk_sound
 #assert_std3 rawCheckCoreRuleOk_soundDt
 #assert_std3 unsat_of_rawProofOk_phase1

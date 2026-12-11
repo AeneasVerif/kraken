@@ -248,6 +248,38 @@ class TestLeanLexerUnit(unittest.TestCase):
             self.assertIn("sorry", cleaned)
             self.assertNotIn("hidden", cleaned)
 
+    def test_r54_p1_1_trace_line_comment_expose_holes_and_controls(self) -> None:
+        cases = [
+            ("trace_paren_cmt", 'trace[ -- (\n foo] "{let _ := "x"; sorry}"', "sorry"),
+            ("trace_rbrack_cmt", 'trace[foo -- ]\n ] "{let _ := "x"; sorry}"', "sorry"),
+            ("macro_trace_cmt", 'Macro.trace[ -- (\n foo] "{let _ := "x"; native_decide}"', "native_decide"),
+            ("trace_goal_cmt", 'trace_goal[ -- (\n foo] "{let _ := "x"; sorry}"', "sorry"),
+            ("mixed_cmts_in_trace", 'trace[foo /- ( -- -/ -- ]\n /- [ -/ bar] "{let _ := "x"; sorry}"', "sorry"),
+            ("guill_dash_then_cmt", 'trace[«foo--bar» -- (\n baz] "{let _ := "x"; sorry}"', "sorry"),
+            ("cmt_with_rguill", 'trace[foo -- »\n bar] "{let _ := "x"; sorry}"', "sorry"),
+            ("nested_in_s_interp", 's!"{trace[foo -- (\n bar] "{let _ := "x"; sorry}"}"', "sorry"),
+            ("cmt_then_line_with_open", 'trace[foo -- /-\n bar -/ ] "{let _ := "x"; sorry}"', "sorry"),
+        ]
+        for label, expr, expected_tok in cases:
+            with self.subTest(label=label):
+                cleaned, err = lx.strip_lean_code_checked(f"def t := {expr}\n")
+                self.assertIsNone(err, (label, cleaned))
+                self.assertIn(expected_tok, cleaned, (label, cleaned))
+
+        controls = (
+            'def a := trace[ -- (\n ] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def b := foo.trace[ -- (\n bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def c := trace /- c -/[ -- (\n bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def d := trace -- (\n[bar] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def e := -- trace[\narr[0] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+            'def f := trace[ -- (\n "foo"] "{let _ := "x"; hidden}"\ntheorem bad : False := by sorry\n',
+        )
+        for ctrl in controls:
+            cleaned, err = lx.strip_lean_code_checked(ctrl)
+            self.assertIsNone(err, (ctrl, cleaned))
+            self.assertIn("sorry", cleaned, (ctrl, cleaned))
+            self.assertNotIn("hidden", cleaned, (ctrl, cleaned))
+
 
 class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
     """Covers lexer/interpolatedStr/`decide` bans, R53 P1-1 across all 4 static guards, and polyfill allowlists."""
@@ -301,6 +333,7 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
             ("thr_idx_bang", 'def f arr := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n'),
             ("thr_anon", 'def f a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorry}"\n'),
             ("thr_long_trace", f'def f := trace[{long_tag}] "hi {{let _ := "a"; sorry}}"\n'),
+            ("thr_trace_lcmt", 'def f := trace[ -- (\n foo] "{let _ := "x"; sorry}"\n'),
             ("unclosed_str", 'def s := "unclosed\n'),
         ]
         res_bad = self._repo.run(
@@ -331,15 +364,9 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
-    def test_r53_p1_1_caught_across_all_four_static_guards(self) -> None:
-        long_tag = "Meta.Elab." + ("t" * 135)
-        r53_payloads = {
-            "ProjRaw": 'def e (f : Nat → Syntax) x := throwErrorAt (f x).raw "hi {let _ := "a"; sorry}"\n',
-            "IdxBang": 'def e (arr : Array Syntax) := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n',
-            "AnonCtor": 'def e a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorryAx False false}"\n',
-            "TwoArgProj": 'def e (f : Nat → Syntax) x := throwNamedErrorAt (f x).raw `id "hi {let _ := "a"; sorry}"\n',
-            "LongTrace": f'def e := trace[{long_tag}] "hi {{let _ := "a"; by decide +native}}"\n',
-        }
+    def _assert_caught_across_all_four_static_guards(
+        self, prefix: str, payloads: dict[str, str]
+    ) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             shutil.copy2(SCRIPTS_DIR / "_lean_lexer.py", _write_files(root, {"scripts/_x": ""}) / "scripts" / "_lean_lexer.py")
@@ -356,10 +383,10 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                     "attest/LeanQbeAttest.lean": _attest_hook(),
                 },
             )
-            for name, body in r53_payloads.items():
-                t0_rel = f"LeanQbe/T/R53_{name}.lean"
-                claims_rel = f"LeanQbe/Claims/Core/R53_{name}.lean"
-                att_rel = f"attest/Test/R53_{name}.lean"
+            for name, body in payloads.items():
+                t0_rel = f"LeanQbe/T/{prefix}_{name}.lean"
+                claims_rel = f"LeanQbe/Claims/Core/{prefix}_{name}.lean"
+                att_rel = f"attest/Test/{prefix}_{name}.lean"
                 _write_files(
                     root,
                     {
@@ -389,10 +416,10 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
             )
             self.assertNotEqual(nat_res.returncode, 0, nat_res.stdout + nat_res.stderr)
 
-            for name, body in r53_payloads.items():
-                t0_rel = f"LeanQbe/T/R53_{name}.lean"
-                claims_rel = f"LeanQbe/Claims/Core/R53_{name}.lean"
-                att_rel = f"attest/Test/R53_{name}.lean"
+            for name, body in payloads.items():
+                t0_rel = f"LeanQbe/T/{prefix}_{name}.lean"
+                claims_rel = f"LeanQbe/Claims/Core/{prefix}_{name}.lean"
+                att_rel = f"attest/Test/{prefix}_{name}.lean"
                 with self.subTest(guard="lean_imports", case=name):
                     rep = li.audit_lean_source(t0_rel, f"module\n{body}")
                     self.assertTrue(rep["banned_hits"])
@@ -407,6 +434,26 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                     )
                 with self.subTest(guard="native_check_static", case=name):
                     self.assertIn(f"{att_rel}:", nat_res.stderr)
+
+    def test_r53_p1_1_caught_across_all_four_static_guards(self) -> None:
+        long_tag = "Meta.Elab." + ("t" * 135)
+        r53_payloads = {
+            "ProjRaw": 'def e (f : Nat → Syntax) x := throwErrorAt (f x).raw "hi {let _ := "a"; sorry}"\n',
+            "IdxBang": 'def e (arr : Array Syntax) := throwErrorAt arr[0]! "hi {let _ := "a"; by native_decide}"\n',
+            "AnonCtor": 'def e a b := throwErrorAt ⟨a, b⟩ "hi {let _ := "a"; sorryAx False false}"\n',
+            "TwoArgProj": 'def e (f : Nat → Syntax) x := throwNamedErrorAt (f x).raw `id "hi {let _ := "a"; sorry}"\n',
+            "LongTrace": f'def e := trace[{long_tag}] "hi {{let _ := "a"; by decide +native}}"\n',
+        }
+        self._assert_caught_across_all_four_static_guards("R53", r53_payloads)
+
+    def test_r54_p1_1_caught_across_all_four_static_guards(self) -> None:
+        r54_payloads = {
+            "TraceLineCmt": 'def e := trace[ -- (\n foo] "{let _ := "x"; sorry}"\n',
+            "TraceRbrackCmt": 'def e := trace[foo -- ]\n ] "{let _ := "x"; by native_decide}"\n',
+            "MacroTraceLineCmt": 'def e := Macro.trace[ -- (\n foo] "{let _ := "x"; sorryAx False false}"\n',
+            "TraceGoalLineCmt": 'def e := trace_goal[ -- (\n foo] "{let _ := "x"; by decide +native}"\n',
+        }
+        self._assert_caught_across_all_four_static_guards("R54", r54_payloads)
 
     def test_allowlisted_extern_c_inline_passes_and_rejects_banned_constructs(self) -> None:
         rep = li.audit_lean_source(self._POLYFILL_REL, self._GOOD_POLYFILL_SRC)
@@ -531,6 +578,22 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
             bad2 = self._repo.run(base, {f"{fi}Helper.lean": imp_le}, mode="preflight", env=env)
             self.assertNotEqual(bad2.returncode, 0)
             self.assertIn("LeanQbe.T.FastInterp.ByteArrayLE", bad2.stderr)
+            for tag, body in (
+                ("SkipTC", "set_option debug.skipKernelTC true\n"),
+                ("AddCore", "def f := env.addDeclCore 0 0 d none\n"),
+                ("LocalCsimp", "@[local csimp] theorem t : True := trivial\n"),
+                ("AttrExt", 'attribute [extern "evil"] foo\n'),
+                ("CSimpAdd", "def f := Lean.Compiler.CSimp.add\n"),
+                ("SetImp", "def f := Lean.Compiler.setImplementedBy\n"),
+                ("ExtParam", "def f := externAttr.setParam\n"),
+                ("NatEq", "def f := Lean.Meta.nativeEqTrue\n"),
+            ):
+                r = self._repo.run(
+                    base, p03_ok, untracked_files={f"tier1/R85{tag}.lean": f"module\n{body}"},
+                    mode="preflight", env=env,
+                )
+                self.assertNotEqual(r.returncode, 0, tag)
+                self.assertIn("forbidden token", r.stderr, tag)
 
 
 class TestNativeStaticGuard(unittest.TestCase):
@@ -651,7 +714,11 @@ class TestNativeStaticGuard(unittest.TestCase):
 
     def test_attest_static_guard_rejects_violations(self) -> None:
         good_hook = _attest_hook()
-        good_test = "module\nmeta import LeanQbeAttest\ndef t := runAttestedWith (.axiomDecl 1)\n"
+        good_test = (
+            "module\nmeta import LeanQbeAttest\n"
+            "def t := runAttestedWith (.axiomDecl 1) ``sorryAx "
+            "setImplementedBy CSimp.add skipKernelTC\n"
+        )
 
         def run(overrides: dict[str, str | None]) -> subprocess.CompletedProcess[str]:
             files: dict[str, str | None] = {
@@ -907,6 +974,126 @@ class TestNativeStaticGuard(unittest.TestCase):
         )
         self.assertNotEqual(missing_hook.returncode, 0)
         self.assertIn("missing live VerifiedKernelTest.lean hex parity guard", missing_hook.stderr)
+
+    def test_r85_p02_p03_p11_p13_static_scanners_and_staleness(self) -> None:
+        nat, nat_m = "LeanQbe/T/Native/", "LeanQbe.T.Native."
+        good_hook = (
+            _attest_hook(
+                f"public import {nat_m}InterpCodec\n",
+                f"public meta import {nat_m}Std3GuardElab\npublic meta import {nat_m}ExecConfig\n",
+            )
+            + "meta def chkTrust := Lean.debug.skipKernelTC.get opts\n"
+        )
+        good_std3 = (
+            "module\npublic meta import Lean\n"
+            "def okSafety (s : DefinitionSafety) : Bool := s == .unsafe\n"
+            "def okTrust := Lean.debug.skipKernelTC.get opts\n"
+            "def ensureStd3Closed : Nat := 0\ndef ensureStd3ClosedOfType : Nat := 0\n"
+        )
+        helpers = (
+            "kWhnf", "kNatLit", "mkSizedBytesArray", "mkInputsExpr",
+            "mkObsExpr", "abiToExpr", "kCheckProbes",
+        )
+        good_exec_elab = (
+            "module\n-- BEGIN TCB_RUNTIME_ENCODE\n"
+            + "".join(f"def {h} : Nat := 0\n" for h in helpers)
+            + "-- END TCB_RUNTIME_ENCODE\n"
+        )
+        runtime_files = {f"{nat}{name}.lean": "module\ndef ok : Nat := 1\n" for name in _NATIVE_RT_MODS}
+        good_common = "module\ndef neg := mkConst ``sorryAx\n"
+
+        def run(overrides: dict[str, str | None]) -> subprocess.CompletedProcess[str]:
+            files: dict[str, str | None] = {
+                "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
+                "attest/lean-toolchain": _TC_VERSION,
+                "attest/LeanQbeAttest.lean": good_hook,
+                "attest/Test/AttestCommon.lean": good_common,
+                f"{nat}ExecConfig.lean": "module\n",
+                f"{nat}ExecConfigElab.lean": good_exec_elab,
+                f"{nat}Std3Guard.lean": "module\n",
+                f"{nat}Std3GuardElab.lean": good_std3,
+                **runtime_files,
+                **overrides,
+            }
+            return self._run_native_static({k: v for k, v in files.items() if v is not None})
+
+        ok = run({})
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        # P1-1: stale `sorry_ax_test_allow` entry caught when ``sorryAx is removed.
+        stale_sa = run({"attest/Test/AttestCommon.lean": "module\ndef clean : Nat := 1\n"})
+        self.assertNotEqual(stale_sa.returncode, 0)
+        self.assertIn("stale quoted `sorryAx` allowlist entry", stale_sa.stderr)
+
+        # P0-2, P0-3, P1-3 negative cases across repo-wide, native, attest, Std3Guard, runtime.
+        ec_path, s3_path = f"{nat}ExecConfigElab.lean", f"{nat}Std3GuardElab.lean"
+        bad_cases: list[tuple[dict[str, str | None], str]] = [
+            ({"LeanQbe/T/BadCsimp1.lean": "module\n@[csimp] theorem t : True := trivial\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadCsimp2.lean": "module\n@[local csimp] theorem t : True := trivial\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadCsimp3.lean": "module\nattribute [local csimp] foo\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadCsimp4.lean": "module\nattribute\n  [scoped csimp] foo\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadCsimpAdd.lean": "module\ndef f := Lean.Compiler.CSimp.add\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadCsimpExtAdd.lean": "module\ndef f := CSimp.ext.add\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadAttrExt.lean": 'module\nattribute [extern "evil"] foo\n'}, "forbidden token"),
+            ({"LeanQbe/T/BadAttrImp.lean": "module\nattribute [implemented_by evil] foo\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadSetImp.lean": "module\ndef f := Lean.Compiler.setImplementedBy\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadExtParam.lean": "module\ndef f := externAttr.setParam\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadImpParam.lean": "module\ndef f := implementedByAttr.setParam\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadNatEq.lean": "module\ndef f := Lean.Meta.nativeEqTrue\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadSkipTC.lean": "module\nset_option debug.skipKernelTC true\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadSkipRead.lean": "module\ndef f := Lean.debug.skipKernelTC.get opts\n"}, "forbidden token"),
+            ({"LeanQbe/T/BadAddDeclCore.lean": "module\ndef f := env.addDeclCore 0 0 d none\n"}, "forbidden token"),
+            (
+                {"tier1/Bench/GrindCheckers/Common/MetaBench.lean": "module\ndef f := env.addDeclCore 0 0 d none (doCheck := false)\n"},
+                "forbidden token",
+            ),
+            ({"native/LeanQbeNative.lean": _GOOD_NATIVE_SRC + 'attribute [extern "evil"] okPrim\n'}, "expected all 1"),
+            ({"native/LeanQbeNative.lean": _GOOD_NATIVE_SRC + "@[csimp] theorem t : True := trivial\n"}, "forbidden token"),
+            ({"attest/LeanQbeAttest.lean": good_hook + "set_option debug.skipKernelTC true\n"}, "forbidden token"),
+            ({"attest/LeanQbeAttest.lean": good_hook + "attribute [csimp] mint\n"}, "forbidden token"),
+            ({"attest/LeanQbeAttest.lean": good_hook + "def b := env.addDeclCore 0 0 d none\n"}, "forbidden token"),
+            ({s3_path: good_std3 + "set_option debug.skipKernelTC true\n"}, "forbidden token"),
+            ({s3_path: good_std3 + "def b := debug.skipKernelTC.set opts true\n"}, "forbidden token"),
+            ({s3_path: good_std3 + "attribute [implemented_by evil] ensureStd3Closed\n"}, "forbidden token"),
+            ({ec_path: good_exec_elab + "def b := env.addDeclCore 0 0 d none\n"}, "forbidden token"),
+            ({f"{nat}Interp.lean": "module\n@[local csimp] theorem t : True := trivial\n"}, "forbidden token in compiled runtime"),
+            ({f"{nat}Interp.lean": "module\nattribute [csimp] ok\n"}, "forbidden token in compiled runtime"),
+            ({f"{nat}Interp.lean": "module\ndef f := CSimp.add\n"}, "forbidden token in compiled runtime"),
+            ({f"{nat}Interp.lean": "module\nattribute\n  [extern \"evil\"] ok\n"}, "forbidden multi-line"),
+        ]
+        for overrides, needle in bad_cases:
+            with self.subTest(overrides=list(overrides)):
+                res = run(overrides)
+                self.assertNotEqual(res.returncode, 0, f"{needle}: {res.stdout}{res.stderr}")
+                self.assertIn(needle, res.stderr, f"{needle}: {res.stdout}{res.stderr}")
+
+        # Verify `_lean_lexer.py` (`audit_lean_source` + `is_allowed_banned_line`) catches all of them too.
+        lexer_bad = [
+            ("csimp_attr", "@[local csimp] theorem t : True := trivial\n"),
+            ("attr_csimp", "attribute [csimp] foo\n"),
+            ("attr_ext", 'attribute [extern "evil"] foo\n'),
+            ("attr_imp", "attribute [implemented_by evil] foo\n"),
+            ("attr_ml", 'attribute\n  [extern "evil"] foo\n'),
+            ("csimp_add", "def f := Lean.Compiler.CSimp.add\n"),
+            ("set_imp", "def f := Lean.Compiler.setImplementedBy\n"),
+            ("ext_param", "def f := externAttr.setParam\n"),
+            ("nat_eq", "def f := Lean.Meta.nativeEqTrue\n"),
+            ("skip_tc", "set_option debug.skipKernelTC true\n"),
+            ("add_core", "def f := env.addDeclCore 0 0 d none\n"),
+        ]
+        for label, snippet in lexer_bad:
+            with self.subTest(lexer=label):
+                rep = lx.audit_lean_source("LeanQbe/T/BadR85.lean", f"module\n{snippet}")
+                self.assertTrue(rep["banned_hits"], (label, rep))
+                self.assertTrue(lx.collect_hygiene_violations("LeanQbe/T/BadR85.lean", rep), label)
+        # Read-only `debug.skipKernelTC.get` allowed in `Std3GuardElab.lean` / `LeanQbeAttest.lean` only.
+        for ro_path in ("LeanQbe/T/Native/Std3GuardElab.lean", "attest/LeanQbeAttest.lean"):
+            rep_ok = lx.audit_lean_source(ro_path, "module\ndef f := Lean.debug.skipKernelTC.get opts\n")
+            self.assertEqual(lx.collect_hygiene_violations(ro_path, rep_ok), [], ro_path)
+            rep_set = lx.audit_lean_source(ro_path, "module\nset_option debug.skipKernelTC true\n")
+            self.assertTrue(lx.collect_hygiene_violations(ro_path, rep_set), ro_path)
+        rep_other = lx.audit_lean_source("LeanQbe/T/Other.lean", "module\ndef f := Lean.debug.skipKernelTC.get opts\n")
+        self.assertTrue(lx.collect_hygiene_violations("LeanQbe/T/Other.lean", rep_other))
 
 
 if __name__ == "__main__":

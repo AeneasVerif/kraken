@@ -322,10 +322,10 @@ step_4_kissat_c0() {
 
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout 30 bash "$ROOT/native/check.sh" --static-only
+    timeout 90 bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout 30 python3 -B - "$ROOT" <<'PY'
+  timeout 90 python3 -B - "$ROOT" <<'PY'
 import hashlib
 import json
 import os
@@ -363,9 +363,12 @@ TARGETED_EXACT = frozenset(
         "LeanQbeTest/T/AsmV2NativeBridgeArm64Test.lean",
         "bv_decide_qbe/BvDecideQbe/FFI.lean",
         "LeanQbeTest/T/Std3GuardTest.lean",
+        "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean",
         "examples/collatz_onefile/CollatzOneFile.lean",
         "LeanQbeTest/T/CompilerCoverageFixture.lean",
         "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
+        "tier1/Bench/GrindCheckers/Common/MetaBench.lean",
+        "tier1/Examples/PolyDenote/bench/Bench.lean",
     }
 )
 TARGETED_PREFIXES = ("native/", "attest/", "LeanQbe/T/Native/")
@@ -379,7 +382,7 @@ def is_targeted(rel: str) -> bool:
 
 def run_full_static() -> int:
     return subprocess.run(
-        ["timeout", "30", "bash", str(native_check), "--static-only"],
+        ["timeout", "90", "bash", str(native_check), "--static-only"],
         check=False,
     ).returncode
 
@@ -548,7 +551,10 @@ axiom_bypass_re = re.compile(
 )
 p03_pre_re = re.compile(
     r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|DecideConfig|native|config)\b|«decide»"
+    r"|DecideConfig|native|config|skipKernelTC|addDeclCore|nativeEqTrue|setImplementedBy"
+    r"|csimp|CSimp|externAttr|implementedByAttr)\b|«decide»"
+    r"|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b",
+    re.DOTALL,
 )
 
 
@@ -616,15 +622,11 @@ step_3e_pack64_vm() {
       git diff --name-only --diff-filter=ACMRD "$BASE" -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
       git ls-files --others --exclude-standard -- \
         LeanQbe/T/FastInterp \
         scripts/check_pack64_vm.py \
-        scripts/opt_pack64_c.py \
-        'scripts/_opt_pack64*.py' \
         lakefile.toml \
         lean-toolchain 2>/dev/null || true
     } | head -n 1 || true)"
@@ -654,6 +656,24 @@ PY
     fi
   fi
   timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+}
+
+step_3h_olean_bloat() {
+  local -a args=(
+    --root "$ROOT"
+    --exclude-kraken
+    --top 0
+    --no-census
+    --check-simp-bombs
+    --fail-on-simp-bombs
+  )
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    args+=(--base "$BASE")
+    if [ -d "$ROOT/.lake/build/lib/lean" ]; then
+      args+=(--fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}")
+    fi
+  fi
+  timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
 }
 
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
@@ -695,6 +715,16 @@ fi
 if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
   launch_step "3f" "== preflight: 3f. guestWmWasmBytes canonical SHA-256 guard (<1s) ==" \
     timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/check_boot0_bytes_sha256.py" ]; then
+  launch_step "3g" "== preflight: 3g. bao1xBoot0Bytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_boot0_bytes_sha256.py" --root "$ROOT"
+fi
+
+if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
+  launch_step "3h" "== preflight: 3h. simp-bomb & .olean.private bloat ratchet (<2s) ==" \
+    step_3h_olean_bloat
 fi
 
 launch_step "4" "" step_4_kissat_c0

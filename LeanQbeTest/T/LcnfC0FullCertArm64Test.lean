@@ -32,7 +32,8 @@ section
 namespace LeanQbeTest.T.LcnfC0FullCertArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common
@@ -75,7 +76,7 @@ theorem rtC0CoreArm64_nat_slow_add_arm64_run :
             lcnfHeap objs') m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x1000#64 - BitVec.ofNat 64 b) b ⋆ emp))
-      ⟨s0, Labels.label "lcnf_nat_slow"⟩ := by
+      ⟨s0, Labels.label! "lcnf_nat_slow"⟩ := by
   letI : Host := rtC0CoreArm64Cert.host
   let b := rtC0CoreArm64Cert.bound "lcnf_nat_slow"
   let args : Tup Val [i64, i64, i64, i64] :=
@@ -143,7 +144,7 @@ theorem rtC0CoreArm64_nat_to_str_42_arm64_run :
             lcnfHeap nvDagObjs) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x1000#64 - BitVec.ofNat 64 b) b ⋆ emp))
-      ⟨s0, Labels.label "lcnf_nat_to_str"⟩ := by
+      ⟨s0, Labels.label! "lcnf_nat_to_str"⟩ := by
   letI : Host := rtC0CoreArm64Cert.host
   let b := rtC0CoreArm64Cert.bound "lcnf_nat_to_str"
   let args : Tup Val [i64, i64] := (nvRtBase, boxNat 42, ())

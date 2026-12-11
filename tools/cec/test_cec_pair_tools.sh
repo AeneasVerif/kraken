@@ -53,145 +53,40 @@ if [ "${TEST_ARM64_ASM:-0}" = 1 ]; then
 fi
 
 echo "== [2/6] Synthesize AIGER fixtures (comb L=0, const-PI, seq L=1/L=2, malformed) =="
-timeout 30 python3 -B - "$TMP" <<'PY'
+timeout 30 python3 -B - "$ROOT" "$TMP" <<'PY'
 import pathlib
-import struct
 import sys
 
-tmp = pathlib.Path(sys.argv[1])
+root = pathlib.Path(sys.argv[1])
+tmp = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(root / "tools" / "cec"))
+import test_aig_fixtures as tf
 
-
-def enc_uleb(v: int) -> bytes:
-    out = bytearray()
-    while True:
-        b = v & 0x7F
-        v >>= 7
-        if v:
-            out.append(b | 0x80)
-        else:
-            out.append(b)
-            return bytes(out)
-
-
-def write_aig(
-    path: pathlib.Path,
-    n_pi: int,
-    latches: list[tuple[int, int]],
-    outs: list[int],
-    ands: list[tuple[int, int]],
-    syms: list[str] | None = None,
-) -> None:
-    M = n_pi + len(latches) + len(ands)
-    lines = [f"aig {M} {n_pi} {len(latches)} {len(outs)} {len(ands)}\n".encode("ascii")]
-    for nxt, rst in latches:
-        if rst == 0:
-            lines.append(f"{nxt}\n".encode("ascii"))
-        else:
-            lines.append(f"{nxt} {rst}\n".encode("ascii"))
-    for o in outs:
-        lines.append(f"{o}\n".encode("ascii"))
-    body = bytearray()
-    for idx, (rhs0, rhs1) in enumerate(ands):
-        lhs = 2 * (1 + n_pi + len(latches) + idx)
-        hi, lo = (rhs0, rhs1) if rhs0 >= rhs1 else (rhs1, rhs0)
-        assert lhs > hi >= lo
-        body.extend(enc_uleb(lhs - hi))
-        body.extend(enc_uleb(hi - lo))
-    tail = b""
-    if syms:
-        tail = ("".join(f"{s}\n" for s in syms) + "c\npair-test\n").encode("ascii")
-    path.write_bytes(b"".join(lines) + bytes(body) + tail)
-
-
-def write_aag(
-    path: pathlib.Path,
-    n_pi: int,
-    latches: list[tuple[int, int]],
-    outs: list[int],
-    ands: list[tuple[int, int]],
-    syms: list[str] | None = None,
-) -> None:
-    M = n_pi + len(latches) + len(ands)
-    lines = [f"aag {M} {n_pi} {len(latches)} {len(outs)} {len(ands)}"]
-    lines.extend(str(2 * (1 + i)) for i in range(n_pi))
-    for idx, (nxt, rst) in enumerate(latches):
-        var_lit = 2 * (1 + n_pi + idx)
-        if rst == 0:
-            lines.append(f"{var_lit} {nxt}")
-        else:
-            lines.append(f"{var_lit} {nxt} {rst}")
-    lines.extend(str(o) for o in outs)
-    for idx, (rhs0, rhs1) in enumerate(ands):
-        lhs = 2 * (1 + n_pi + len(latches) + idx)
-        lines.append(f"{lhs} {rhs0} {rhs1}")
-    if syms:
-        lines.extend(syms)
-        lines.append("c")
-        lines.append("pair-test")
-    path.write_text("\n".join(lines) + "\n", encoding="ascii")
-
-
-def write_cex_hints(path: pathlib.Path, pi_bits: list[int]) -> None:
-    n_words = max(1, (len(pi_bits) + 31) // 32)
-    words = [0] * n_words
-    for idx, bit in enumerate(pi_bits):
-        if bit:
-            words[idx // 32] |= 1 << (idx % 32)
-    payload = struct.pack(f"<{1 + n_words}I", n_words, *words)
-    # CEH2 header (8 B) + single op CEC_OP_CEX_PI=5
-    hdr = struct.pack("<4I", 0x32484543, 1, 5, len(payload))
-    path.write_bytes(hdr + payload)
+write_aig = lambda path, n_pi, latches, outs, ands, syms=None: tf.write_aig(
+    path, n_pi, outs, ands, latches=latches, syms=syms, comment="pair-test"
+)
+write_aag = lambda path, n_pi, latches, outs, ands, syms=None: tf.write_aag(
+    path, n_pi, outs, ands, latches=latches, syms=syms, comment="pair-test"
+)
+write_cex_hints = tf.write_cex_hints
 
 
 # 1. Combinational 16-bit ripple vs CLA adder (.aig and .aag)
 def build_add16(cla: bool, bug: bool = False):
-    next_var = 1 + 33
-    ands: list[tuple[int, int]] = []
-
-    def mk_and(a: int, b: int) -> int:
-        nonlocal next_var
-        if a == 0 or b == 0:
-            return 0
-        if a == 1:
-            return b
-        if b == 1:
-            return a
-        if a == b:
-            return a
-        if a == (b ^ 1):
-            return 0
-        lhs = 2 * next_var
-        next_var += 1
-        ands.append((a, b))
-        return lhs
-
-    def mk_or(a: int, b: int) -> int:
-        return mk_and(a ^ 1, b ^ 1) ^ 1
-
-    def mk_xor(a: int, b: int) -> int:
-        return mk_and(mk_or(a, b), mk_and(a, b) ^ 1)
-
-    xs = [2 * (1 + i) for i in range(16)]
-    ys = [2 * (1 + 16 + i) for i in range(16)]
-    cin = 2 * (1 + 32)
-    outs = []
-    c = cin
+    g = tf.Aig(33)
+    xs = [g.pi(i) for i in range(16)]
+    ys = [g.pi(16 + i) for i in range(16)]
+    cin = g.pi(32)
     if not cla:
-        for i in range(16):
-            s0 = mk_xor(xs[i], ys[i])
-            outs.append(mk_xor(s0, c))
-            c = mk_or(mk_and(xs[i], ys[i]), mk_and(c, s0))
-    else:
-        ps = [mk_xor(xs[i], ys[i]) for i in range(16)]
-        gs = [mk_and(xs[i], ys[i]) for i in range(16)]
-        for i in range(16):
-            outs.append(mk_xor(ps[i], c))
-            if bug and i == 15:
-                c = mk_and(gs[i], ps[i])
-            else:
-                c = mk_or(gs[i], mk_and(ps[i], c))
+        return 33, tf.add_ripple(g, xs, ys, cin, include_carry=True), g.gates
+    outs, c = [], cin
+    ps = [g.mk_xor(xs[i], ys[i], alt=True) for i in range(16)]
+    gs = [g.mk_and(xs[i], ys[i]) for i in range(16)]
+    for i in range(16):
+        outs.append(g.mk_xor(ps[i], c, alt=True))
+        c = g.mk_and(gs[i], ps[i]) if (bug and i == 15) else g.mk_or(gs[i], g.mk_and(ps[i], c))
     outs.append(c ^ 1 if bug else c)
-    return 33, outs, ands
+    return 33, outs, g.gates
 
 
 I_add, o_rip, g_rip = build_add16(cla=False)

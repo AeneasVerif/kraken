@@ -330,17 +330,32 @@ theorem opCode_wp_of_det_eval? :
     {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {res : Tup Val rs} → (post : Tup Val rs → Prop) →
     opCodeIsDet c = true → c.eval? args = some res → post res → c.wp args post
-  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .not _, (_, ()), _, _, _, h, hp
+  | _, _, .copy _, (_, ()), _, _, _, h, hp | _, _, .declassify _, (_, ()), _, _, _, h, hp
+  | _, _, .neg _, (_, ()), _, _, _, h, hp
+  | _, _, .not _, (_, ()), _, _, _, h, hp | _, _, .bswap _, (_, ()), _, _, _, h, hp
   | _, _, .clz _, (_, ()), _, _, _, h, hp | _, _, .cls _, (_, ()), _, _, _, h, hp
   | _, _, .rbit _, (_, ()), _, _, _, h, hp | _, _, .ctz _, (_, ()), _, _, _, h, hp
-  | _, _, .popcnt _, (_, ()), _, _, _, h, hp | _, _, .ofBool _, (_, ()), _, _, _, h, hp
-  | _, _, .unpair _ _, (_, ()), _, _, _, h, hp | _, _, .bitcast _ _ _, (_, ()), _, _, _, h, hp
-  | _, _, .and _, (_, _, ()), _, _, _, h, hp | _, _, .or _, (_, _, ()), _, _, _, h, hp
-  | _, _, .xor _, (_, _, ()), _, _, _, h, hp | _, _, .umulw _, (_, _, ()), _, _, _, h, hp
-  | _, _, .smulw _, (_, _, ()), _, _, _, h, hp | _, _, .udiv0 _, (_, _, ()), _, _, _, h, hp
-  | _, _, .sdiv0 _, (_, _, ()), _, _, _, h, hp
+  | _, _, .popcnt _, (_, ()), _, _, _, h, hp | _, _, .zext _ _, (_, ()), _, _, _, h, hp
+  | _, _, .sext _ _, (_, ()), _, _, _, h, hp | _, _, .trunc _ _, (_, ()), _, _, _, h, hp
+  | _, _, .ofBool _, (_, ()), _, _, _, h, hp | _, _, .unpair _ _, (_, ()), _, _, _, h, hp
+  | _, _, .bitcast _ _ _, (_, ()), _, _, _, h, hp | _, _, .shufd _ _, (_, ()), _, _, _, h, hp
+  | _, _, .vmovemask _, (_, ()), _, _, _, h, hp | _, _, .splat _ _, (_, ()), _, _, _, h, hp
+  | _, _, .extractLane _ _ _, (_, ()), _, _, _, h, hp
+  | _, _, .add _, (_, _, ()), _, _, _, h, hp | _, _, .sub _, (_, _, ()), _, _, _, h, hp
+  | _, _, .mul _, (_, _, ()), _, _, _, h, hp | _, _, .and _, (_, _, ()), _, _, _, h, hp
+  | _, _, .or _, (_, _, ()), _, _, _, h, hp | _, _, .xor _, (_, _, ()), _, _, _, h, hp
+  | _, _, .shl _, (_, _, ()), _, _, _, h, hp | _, _, .lshr _, (_, _, ()), _, _, _, h, hp
+  | _, _, .ashr _, (_, _, ()), _, _, _, h, hp | _, _, .rotl _, (_, _, ()), _, _, _, h, hp
+  | _, _, .rotr _, (_, _, ()), _, _, _, h, hp
+  | _, _, .umulw _, (_, _, ()), _, _, _, h, hp | _, _, .smulw _, (_, _, ()), _, _, _, h, hp
+  | _, _, .udiv0 _, (_, _, ()), _, _, _, h, hp | _, _, .sdiv0 _, (_, _, ()), _, _, _, h, hp
   | _, _, .urem0 _, (_, _, ()), _, _, _, h, hp | _, _, .srem0 _, (_, _, ()), _, _, _, h, hp
   | _, _, .mkpair _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .shufb _, (_, _, ()), _, _, _, h, hp | _, _, .alignr _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .blendw _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .pcmpMask _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .insertLane _ _ _, (_, _, ()), _, _, _, h, hp
+  | _, _, .perm128 _ _, (_, _, ()), _, _, _, h, hp | _, _, .permd _ _, (_, _, ()), _, _, _, h, hp
   | _, _, .sha256msg1, (_, _, ()), _, _, _, h, hp | _, _, .sha256msg2, (_, _, ()), _, _, _, h, hp
   | _, _, .ternlog _ _, (_, _, _, ()), _, _, _, h, hp
   | _, _, .fshl _, (_, _, _, ()), _, _, _, h, hp | _, _, .fshr _, (_, _, _, ()), _, _, _, h, hp
@@ -349,37 +364,10 @@ theorem opCode_wp_of_det_eval? :
   | _, _, .sha256rnds2, (_, _, _, ()), _, _, _, h, hp
   | _, _, .prefetch _, (_, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp
+  | _, _, .cmp _ _ _ rfl, (_, _, ()), _, _, _, h, hp => by
+    dsimp only [OpCode.eval?] at h; simp only [cast_eq] at h; cases h; exact hp
   | _, _, .blend _ _ rfl, (_, _, _, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp
-  | _, _, .add t, (_, _, ()), _, _, _, h, hp | _, _, .sub t, (_, _, ()), _, _, _, h, hp
-  | _, _, .mul t, (_, _, ()), _, _, _, h, hp | _, _, .neg t, (_, ()), _, _, _, h, hp
-  | _, _, .shl t, (_, _, ()), _, _, _, h, hp | _, _, .lshr t, (_, _, ()), _, _, _, h, hp
-  | _, _, .ashr t, (_, _, ()), _, _, _, h, hp | _, _, .rotl t, (_, _, ()), _, _, _, h, hp
-  | _, _, .rotr t, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hf : t.hasFloat
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h ⊢; cases h; exact hp
-    · simp only [hf, ↓reduceIte] at h; cases h
-  | _, _, .cmp _ t _ rfl, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hf : t.hasFloat
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte, cast_eq] at h ⊢; cases h; exact hp
-    · simp only [hf, ↓reduceIte] at h; cases h
-  | _, _, .bswap t, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    cases hb : t.bswapOk
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte] at h; cases h
-    · simp only [hb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢; cases h; exact hp
-  | _, _, .zext m n, (_, ()), _, _, _, h, hp | _, _, .sext m n, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hle; cases h; exact ⟨hle, hp⟩
-    · cases h
-  | _, _, .trunc m n, (_, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hle; cases h; exact ⟨hle, hp⟩
-    · cases h
   | _, _, .udiv _, (_, _, ()), _, _, _, h, hp | _, _, .urem _, (_, _, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
     split at h
@@ -389,15 +377,6 @@ theorem opCode_wp_of_det_eval? :
     dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
     split at h
     · rename_i hdef; cases h; exact ⟨hdef, hp⟩
-    · cases h
-  | _, _, .shufd t _, (_, ()), _, _, _, h, hp | _, _, .shufb t, (_, _, ()), _, _, _, h, hp
-  | _, _, .alignr t _, (_, _, ()), _, _, _, h, hp
-  | _, _, .blendw t _, (_, _, ()), _, _, _, h, hp => by
-    dsimp only [OpCode.eval?] at h; dsimp only [OpCode.wp]
-    split at h
-    · rename_i hsz; cases h
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hsz
-      exact ⟨hsz.1, hsz.2, hp⟩
     · cases h
   | _, _, .fadd _, _, _, _, hd, _, _ | _, _, .fsub _, _, _, _, hd, _, _
   | _, _, .fmul _, _, _, _, hd, _, _ | _, _, .fdiv _, _, _, _, hd, _, _
@@ -491,7 +470,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
         | some s' => interp tbl fuel ls vs k s'
         | none => none
       | _, _ => none
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match slabEvalArgs vs args with
       | some vargs =>
         match lookupFlat tbl f as bs with
@@ -501,6 +480,20 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
           | none => none
         | none => none
       | none => none
+    | .callTable ctbl (as := as) bs idx args k =>
+      match slabEvalArg vs idx, slabEvalArgs vs args with
+      | some vidx, some vargs =>
+        match ctbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFlat tbl f as bs with
+          | some calleeTf =>
+            match interp tbl fuel [] (pushTup vargs []) calleeTf s with
+            | some (rets, s') => interp tbl fuel ls (pushTup rets vs) k s'
+            | none => none
+          | none => none
+        | none => none
+      | _, _ => none
+    | .stackalloc _ _ _ _ _ => none
     | .jnz c t e =>
       match slabEvalArg vs c with
       | some true => interp tbl fuel ls vs t s
@@ -522,6 +515,7 @@ def interp (tbl : List TFlatFn) (fuel : Nat) {rs : List Ty}
       | some rets => some (rets, s)
       | none => none
     | .exit _ _ => none
+    | .roAddr _ _ => none
     | .hlt => none
     | .group bodies k =>
       interp tbl fuel (SlabFrame.ofTBlocks bodies vs :: ls) vs k s
@@ -781,6 +775,7 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
               · cases hop
             subst hr
             exact ih fuel hlt Q X ls_i ls_d (pushTup r' vs) k s s' res m hFrel' hSrel hwp_k hrun
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -848,6 +843,37 @@ theorem interp_wp_sound {Γ : Env} {tbl : List TFlatFn}
                 calleeTf s s1 rets m .nil hSrel hwp_c hc
               exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
                 (hP rets m1 hPrets) hrun
+      | callTable ctbl bs idx args k =>
+        dsimp only [denote] at hwp
+        cases hi : denoteArg vs idx with
+        | none => rw [hi] at hwp; exact hwp.elim
+        | some didx =>
+          cases ha : denoteArgs vs args with
+          | none => rw [hi, ha] at hwp; exact hwp.elim
+          | some dargs =>
+            rw [hi, ha] at hwp; dsimp only [wp] at hwp
+            rcases hwp with ⟨f, hf, P, E, hG, hP, _⟩
+            dsimp only [interp] at hrun
+            rw [slabEvalArg_of_denoteArg hi, slabEvalArgs_of_denoteArgs ha] at hrun
+            dsimp only at hrun
+            rw [hf] at hrun; dsimp only at hrun
+            cases hl : lookupFlat tbl f _ bs with
+            | none => rw [hl] at hrun; cases hrun
+            | some calleeTf =>
+              rw [hl] at hrun
+              dsimp only at hrun
+              cases hc : interp tbl fuel [] (pushTup (vals dargs) []) calleeTf s with
+              | none => rw [hc] at hrun; cases hrun
+              | some p =>
+                rcases p with ⟨rets, s1⟩
+                rw [hc] at hrun
+                dsimp only at hrun
+                have hwp_c := htbl f _ bs calleeTf hl (vals dargs) m P E hG
+                obtain ⟨m1, hrel1, hPrets⟩ := ih fuel hlt P E [] [] (pushTup (vals dargs) [])
+                  calleeTf s s1 rets m .nil hSrel hwp_c hc
+                exact ih fuel hlt Q X ls_i ls_d (pushTup rets vs) k s1 s' res m1 hFrel' hrel1
+                  (hP rets m1 hPrets) hrun
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [denote] at hwp
         cases hc : denoteArg vs c with
@@ -1140,6 +1166,7 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
               dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
               exact opCode_wp_of_det_eval? op.code vargs _ hdet hop
                 (ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s s' res m hFrel' hSrel hrun hQ)
+      | roAddr _ _ => cases hrun
       | load t a k =>
         dsimp only [interp] at hrun
         cases ha : slabEvalArg vs a with
@@ -1198,6 +1225,39 @@ theorem interp_wp_complete {tbl : List TFlatFn} {Γ : Env}
                 fun _ _ _ _ hX => hX⟩
               subst hr
               exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
+      | callTable ctbl bs idx args k =>
+        dsimp only [interp] at hrun
+        cases hi : slabEvalArg vs idx with
+        | none => rw [hi] at hrun; cases hrun
+        | some vidx =>
+          cases ha : slabEvalArgs vs args with
+          | none => rw [hi, ha] at hrun; cases hrun
+          | some vargs =>
+            rw [hi, ha] at hrun; dsimp only at hrun
+            cases htgt : ctbl.targets[vidx.toNat]? with
+            | none => rw [htgt] at hrun; cases hrun
+            | some f =>
+              rw [htgt] at hrun; dsimp only at hrun
+              cases hl : lookupFlat tbl f _ bs with
+              | none => rw [hl] at hrun; cases hrun
+              | some calleeTf =>
+                rw [hl] at hrun; dsimp only at hrun
+                cases hc : interp tbl fuel [] (pushTup vargs []) calleeTf s with
+                | none => rw [hc] at hrun; cases hrun
+                | some p =>
+                  rcases p with ⟨rets, s1⟩
+                  rw [hc] at hrun; dsimp only at hrun
+                  obtain ⟨didx, hdidx, hvidx⟩ := denoteArg_of_slabEvalArg hi
+                  obtain ⟨dargs, hdargs, hvals⟩ := denoteArgs_of_slabEvalArgs ha
+                  dsimp only [denote]; rw [hdidx, hdargs]; dsimp only [wp]; rw [hvidx, hvals]
+                  refine ⟨f, htgt, fun r m1 => r = rets ∧ s1.Rel m1, X,
+                    hΓ _ _ _ _ _ _ _ ⟨calleeTf, fuel, s, s1, rets, hl, hSrel, hc,
+                      fun m1 hm1 => ⟨rfl, hm1⟩⟩,
+                    fun r m1 ⟨hr, hm1⟩ => ?_,
+                    fun _ _ _ _ hX => hX⟩
+                  subst hr
+                  exact ih fuel hlt Q X ls_i ls_d (pushTup r vs) k s1 s' res m1 hFrel' hm1 hrun hQ
+      | stackalloc _ _ _ _ _ => cases hrun
       | jnz c t e =>
         dsimp only [interp] at hrun
         cases hc : slabEvalArg vs c with

@@ -5,7 +5,7 @@ public import LeanQbe.T.Native.Image
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.MainCertScc
-public import Kraken.Layout
+public import LeanQbe.T.CodeLayout
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.MainCertInlineProof
 
@@ -36,7 +36,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Native
 
 open Std Std.ExtHashMap
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.LinkRec
 open LeanQbe.T.BenchmarkCertKit
@@ -1025,5 +1024,42 @@ public theorem NativeMachine.spec_of_linkedCert {M : NativeMachine} [PostPairOk 
   image := img
   exports := exports
   lift := fun hfn h => M.spec_of_linkedCert U cert hmax himg hhost hfn h
+
+/-- Generic `spec_of_linkedCert` over a plan-inlined module `U.mod.inlinePlan plan`. -/
+public theorem NativeMachine.spec_of_linkedCert_inlinePlan {M : NativeMachine} [PostPairOk M.abi.T]
+    {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
+    {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) (plan : InlPlan) {nX maxBound : Nat}
+    (cert : LinkedCert M.abi.T M.abi.L M.abi.lt M.abi.hcl (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    {img : CodeImage} {exports : List Sym} (himg : ImageOk img exports)
+    {hostOf : Int64 → M.abi.T.mach.Host}
+    (hhost : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      cert.code.IsInfixAt (M.abi.T.mach.prog (hostOf base)) 0 ∧
+      CodeLoaded img base (hostOf base))
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
+    (hfn : fn ∈ exports) (h : QbeCallSpec U fn abi dom post) :
+    img.Spec (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack) dom fn abi post := by
+  obtain ⟨body, hmem, _⟩ := id h
+  refine M.spec_of_nativeFnSpec himg (nX := nX) (Nat.le_trans (cert.bound_le_max fn) hmax) hfn h
+    fun base hfit => ?_
+  obtain ⟨hc, hload⟩ := hhost base hfit
+  exact ⟨hload, fnSpec_native_of_linkedCert_inlinePlan U plan cert
+    M.abi.legalSig_i64 (hostOf base) hc (hLoaded.labels_unique hload) hmem⟩
+
+/-- Generic `Realization` builder from an acyclic `LinkedCert` over `U.mod.inlinePlan plan`. -/
+@[expose] public def NativeMachine.realizeLinked_inlinePlan {M : NativeMachine} [PostPairOk M.abi.T]
+    {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
+    {hLoaded : LoadedOk M CodeLoaded} (U : QbeUnit) (plan : InlPlan) {nX maxBound : Nat}
+    (cert : LinkedCert M.abi.T M.abi.L M.abi.lt M.abi.hcl (U.mod.inlinePlan plan) [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hostOf : Int64 → M.abi.T.mach.Host)
+    (hhost : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      cert.code.IsInfixAt (M.abi.T.mach.prog (hostOf base)) 0 ∧
+      CodeLoaded img base (hostOf base)) :
+    Realization (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack) U where
+  image := img
+  exports := exports
+  lift := fun hfn h => M.spec_of_linkedCert_inlinePlan U plan cert hmax himg hhost hfn h
 
 end LeanQbe.T.Native

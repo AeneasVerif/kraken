@@ -133,6 +133,66 @@ quartz_struct! MboxSramExtIn where
   bbOutQa0    : BitVec 32
   bbOutQa1    : BitVec 32
 
+-- Canonical disjoint `5,803`-FF `cram_axi` SoC state.
+quartz_struct! CramAxiSocStateRec where
+  crossbar  : CrossbarState
+  adapter0  : AxiAxilAdapterState
+  adapter1  : AxiAxilAdapterState
+  fdreCosim : FdreState
+  mboxSram0 : RamObsState geom1024x32.dataW
+  mboxSram1 : RamObsState geom1024x32.dataW
+  csrSubsys : CsrSubsysStateRec
+
+-- Closed-loop `qCramAxiSoc` top-level input bundle.
+quartz_struct! CramAxiSocInRec where
+  ticks         : SocClockTicks
+  rst           : BitVec 1
+  jtagTrstN     : BitVec 1
+  dbusAw        : AxiSlaveAddrChan
+  dbusW         : AxiWChan
+  dbusBready    : BitVec 1
+  dbusAr        : AxiSlaveAddrChan
+  dbusRready    : BitVec 1
+  pAxiRsp       : CramAxiSoc.AxiLiteRsp
+  m2WrIn        : AxiMasterWrIn
+  m2RdIn        : AxiMasterRdIn
+  irqBanks      : QVec (BitVec 16) 20
+  extMbox       : SocExtMboxIn
+  coreUserExt   : SocCoreUserExtIn
+  trimmingReset : BitVec 8
+  debugResetOut : BitVec 1
+  idleExt       : SocIdleExtIn
+  mboxSram      : MboxSramExtIn
+
+-- Closed-loop `qCramAxiSoc` top-level output bundle exposing all silicon POs
+-- (`663` connected bits).
+quartz_struct! CramAxiSocOutRec where
+  dbusAwready         : BitVec 1
+  dbusWready          : BitVec 1
+  dbusB               : AxiBChan
+  dbusArready         : BitVec 1
+  dbusR               : AxiRChan
+  pAxiReq             : CramAxiSoc.AxiLiteReq
+  m2Aw                : AxiAddrChan
+  m2W                 : AxiWChan
+  m2Bready            : BitVec 1
+  m2Ar                : AxiAddrChan
+  m2Rready            : BitVec 1
+  cpuIrq              : BitVec 32
+  vexReset            : BitVec 1
+  vexDebugReset       : BitVec 1
+  externalResetVector : BitVec 32
+  coreuserVex         : BitVec 8
+  vexMm               : BitVec 1
+  sleepReq            : BitVec 1
+  mboxWReady          : BitVec 1
+  mboxRValid          : BitVec 1
+  mboxRDone           : BitVec 1
+  mboxRAbort          : BitVec 1
+  mboxRDat            : BitVec 32
+  mboxRam0            : RamOut geom1024x32
+  mboxRam1            : RamOut geom1024x32
+
 end
 
 @[expose] public section
@@ -147,67 +207,17 @@ end
 - `mboxSram0` (`64` FF, `aclk↓`, TX Mailbox SRAM wrapper)
 - `mboxSram1` (`64` FF, `aclk↓`, RX Mailbox SRAM wrapper)
 - `csrSubsys` (`4,424` FF = `3,062 aclk↑ + 1,362 always_on↑`, sync-reset only) -/
-abbrev CramAxiSocState : QType := .struct "CramAxiSocState"
-  [ ("crossbar",  CrossbarState.qtype)
-  , ("adapter0",  AxiAxilAdapterState.qtype)
-  , ("adapter1",  AxiAxilAdapterState.qtype)
-  , ("fdreCosim", FdreState.qtype)
-  , ("mboxSram0", RamObsState geom1024x32.dataW)
-  , ("mboxSram1", RamObsState geom1024x32.dataW)
-  , ("csrSubsys", CsrSubsysState) ]
+abbrev CramAxiSocState : QType := CramAxiSocStateRec.qtype
 
 /-- Closed-loop `qCramAxiSoc` top-level input bundle (all internal loops closed inside
   `qCramAxiSoc`).
 -/
-abbrev CramAxiSocIn : QType := .struct "CramAxiSocIn"
-  [ ("ticks",         SocClockTicks.qtype)
-  , ("rst",           .bool)
-  , ("jtagTrstN",     .bool)
-  , ("dbusAw",        AxiSlaveAddrChan.qtype)
-  , ("dbusW",         AxiWChan.qtype)
-  , ("dbusBready",    .bool)
-  , ("dbusAr",        AxiSlaveAddrChan.qtype)
-  , ("dbusRready",    .bool)
-  , ("pAxiRsp",       AxiLiteRsp.qtype)
-  , ("m2WrIn",        AxiMasterWrIn.qtype)
-  , ("m2RdIn",        AxiMasterRdIn.qtype)
-  , ("irqBanks",      .array (.bits 16) 20)
-  , ("extMbox",       SocExtMboxIn.qtype)
-  , ("coreUserExt",   SocCoreUserExtIn.qtype)
-  , ("trimmingReset", .bits 8)
-  , ("debugResetOut", .bool)
-  , ("idleExt",       SocIdleExtIn.qtype)
-  , ("mboxSram",      MboxSramExtIn.qtype) ]
+abbrev CramAxiSocIn : QType := CramAxiSocInRec.qtype
 
 /-- Closed-loop `qCramAxiSoc` top-level output bundle exposing all silicon POs (`663` connected
   bits).
 -/
-abbrev CramAxiSocOut : QType := .struct "CramAxiSocOut"
-  [ ("dbusAwready",         .bool)
-  , ("dbusWready",          .bool)
-  , ("dbusB",               AxiBChan.qtype)
-  , ("dbusArready",         .bool)
-  , ("dbusR",               AxiRChan.qtype)
-  , ("pAxiReq",             AxiLiteReq.qtype)
-  , ("m2Aw",                AxiAddrChan.qtype)
-  , ("m2W",                 AxiWChan.qtype)
-  , ("m2Bready",            .bool)
-  , ("m2Ar",                AxiAddrChan.qtype)
-  , ("m2Rready",            .bool)
-  , ("cpuIrq",              .bits 32)
-  , ("vexReset",            .bool)
-  , ("vexDebugReset",       .bool)
-  , ("externalResetVector", .bits 32)
-  , ("coreuserVex",         .bits 8)
-  , ("vexMm",               .bool)
-  , ("sleepReq",            .bool)
-  , ("mboxWReady",          .bool)
-  , ("mboxRValid",          .bool)
-  , ("mboxRDone",           .bool)
-  , ("mboxRAbort",          .bool)
-  , ("mboxRDat",            .bits 32)
-  , ("mboxRam0",            RamOut geom1024x32)
-  , ("mboxRam1",            RamOut geom1024x32) ]
+abbrev CramAxiSocOut : QType := CramAxiSocOutRec.qtype
 
 /-- Exact `5,803`-FF budget & padding-freedom certificate for `CramAxiSocState`:
 - Subsystem sum: `1,250` AxiFabric + `129` SocSramWrappers + `4,424` CsrSubsys = `5,803` FF,
@@ -232,26 +242,27 @@ theorem cramAxiSoc_exact_5803 :
 /-- Standalone combinational async-reset overlay for `CrossbarState` (`713` async-clear + `3`
 async-set `wSelectNew:= 1` + `38` sync-only arbiter flops preserved: `rArb` `10` + `bArb` `10` +
 `6×3` master arbs). -/
-def qCrossbarAsyncRst : QCombModule CrossbarState.qtype CrossbarState.qtype :=
-  mkCombE "crossbar_async_rst" fun cb =>
+def crossbarAsyncRstFn (var : QType → Type) (fn : QType → QType → Type) :
+    QFns var fn CrossbarState.qtype CrossbarState.qtype :=
+  .retFn "crossbar_async_rst" "inp" fun cb =>
     (quartz|
-      let rdMs := $(qMapArray 2
+      let rdMs := $(qMapArray
         (fun _ cur => (quartz| { default(CrossbarRdMasterState) with arb := ($cur).arb }))
-        3 (quartz| cb.rd.masters))
-      let wrMs := $(qMapArray 2
+        (quartz| cb.rd.masters))
+      let wrMs := $(qMapArray
         (fun _ cur =>
           (quartz|
             let ownSet : CrossbarWrMasterOwnState :=
               { default(CrossbarWrMasterOwnState) with wSelectNew := true }
             { default(CrossbarWrMasterState) with arb := ($cur).arb, own := ownSet }))
-        3 (quartz| cb.wr.masters))
+        (quartz| cb.wr.masters))
       let rd' : CrossbarRdState :=
         { default(CrossbarRdState) with rArb := cb.rd.rArb, masters := rdMs }
       let wr' : CrossbarWrState :=
         { default(CrossbarWrState) with bArb := cb.wr.bArb, masters := wrMs }
       { rd := rd', wr := wr' })
 
-theorem qCrossbarAsyncRst_wf : qCrossbarAsyncRst.Wf :=
+theorem crossbarAsyncRstFn_wf : QFns.Wf crossbarAsyncRstFn :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
 /-- Convert a crossbar master `AxiAddrChan` to an adapter slave `AxiAdapterAddrChan`. -/
@@ -287,7 +298,7 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       (.pair CramAxiSocState CramAxiSocOut) :=
   (quartz|
     use cbFn      := qAxiCrossbar
-    use cbAsyncFn := qCrossbarAsyncRst
+    use cbAsyncFn := crossbarAsyncRstFn
     use adFn      := qAxiAxilAdapter
     use fdFn      := qFdreCosim
     use ramFn     := qRam1024x32Unmasked
@@ -525,20 +536,16 @@ def stepCramAxiSocAclkNeg (st : CramAxiSocState.interp) (inp : CramAxiSocIn.inte
 
 /-! ## 6. Modular `.Wf` Certificate (`<= std3`) -/
 
-set_option maxHeartbeats 800000 in
 /-- Modular `.Wf` proof composing all `7` pre-verified child `*_wf` certificates
-via `FastWf.QFnsRel.bindClosed` (`<= std3`). -/
+via batched `FastWf.QFnsRel.bindClosed7` (`<= std3`). -/
 theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine ⟨?_, QSeqModule.wf_bads_nil⟩
   intro var1 var2 fn1 fn2
   dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  refine FastWf.QFnsRel.bindClosed qAxiCrossbar_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qCrossbarAsyncRst_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qAxiAxilAdapter_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qFdreCosim_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qRam1024x32Unmasked_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed csrBridgeFn_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qCsrSubsys_wf.1 fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed7
+    qAxiCrossbar_wf.1 crossbarAsyncRstFn_wf qAxiAxilAdapter_wf.1 qFdreCosim_wf.1
+    qRam1024x32Unmasked_wf.1 csrBridgeFn_wf qCsrSubsys_wf.1
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
 end

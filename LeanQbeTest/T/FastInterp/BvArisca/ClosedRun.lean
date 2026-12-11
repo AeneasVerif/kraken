@@ -7,7 +7,7 @@ module
 import LeanQbe.T.Examples.FastInterp.Kit
 import LeanQbe.T.Examples.FastInterp.BvAriscaFi
 import LeanQbe.T.Examples.FastInterp.BvAriscaFiLemmas
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Native.InterpVM
@@ -17,7 +17,7 @@ meta import LeanQbe.T.Examples.FastInterp.BvAriscaFi
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 meta import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.InterpVM
@@ -194,8 +194,12 @@ private theorem check_baClosedFiMod_smoke (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     let out := detOutcome baClosedDummyFiMod bv_arisca_solve_fi
       (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
-    BvAriscaFiBase0Post bs1 bs2 n out.1.1 out.2 :=
-  (bv_arisca_solve_fi_base0_detOutcome dummyGuestPkg dummyGuestPkg_fresh bs1 bs2 n hfit).1
+    BvAriscaFiBase0Post bs1 bs2 n out.1.1 out.2 := by
+  haveI : ModuleNoStackAlloc dummyGuestPkg.topoMod :=
+    ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun _ hf => (baClosedMod_ok dummyGuestPkg).wf_mem (List.mem_append_left _ hf))
+      (by t_kernel_rfl))
+  exact (bv_arisca_solve_fi_base0_detOutcome dummyGuestPkg dummyGuestPkg_fresh bs1 bs2 n hfit).1
 
 
 #assert_std3 dummy_val_ok

@@ -345,6 +345,12 @@ private theorem tflatToTFlat0_checkCallsOk0 {tbl : List (Sym × Sym0)}
       (pushTup (Tup.units _) vs) ls hk0 hwf.2 (by rw [pushTup_map_fst, hvs]) hls hco
     rcases opCodeToTFlat0_cases op.code args0 k0 tf0 htf with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
       exact hk
+  | _, .roAddr _ _, _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
+  | _, .callTable .., _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
+  | _, .stackalloc .., _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
   | _, .load t a k, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
     dsimp only [tflatToTFlat0] at htf
     dsimp only [TFlat.wfCheck] at hwf; rw [Bool.and_eq_true] at hwf
@@ -370,7 +376,7 @@ private theorem tflatToTFlat0_checkCallsOk0 {tbl : List (Sym × Sym0)}
     dsimp only [Expr.callsOk] at hco
     dsimp only [TFlat0.checkCallsOk0]
     exact tflatToTFlat0_checkCallsOk0 hsym hal hex k k0 vT lT vs ls hk0 hwf.2 hvs hls hco
-  | _, .call f (as := as) bs args k, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
+  | _, .call f (as := as) bs args k _, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
     dsimp only [tflatToTFlat0] at htf
     dsimp only [TFlat.wfCheck] at hwf; rw [Bool.and_eq_true] at hwf
     cases hfid : lookupSymId? tbl f with
@@ -514,7 +520,7 @@ theorem bridge_checkCallsOk0 (tfs : List Frontend.C0.TFlatFn)
     (hof : ofTFlatModule tfs externs exits = .ok (mod, tbl))
     (hlt : tbl.length < 2 ^ 32)
     (hwf_chk : ∀ tf ∈ tfs, tf.flat.wfCheck (pushTypes tf.as []) [] = true)
-    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true) :
+    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits []).checkAcyclic = true) :
     (mod.fns.map TFlatFn0.name ++ mod.externs.map ExtSig0.name).Nodup ∧
     TFlatModule0.checkFnsCallsOk0 mod.exits (mod.externs.map ExtSig0.sig0) [] mod.fns =
       true := by
@@ -671,7 +677,7 @@ theorem bridge_leanqbe0Compile_fnSpec {h : Host} {Γ : Env}
     (hg : mod.okGuardsFull = true)
     (hlt : tbl.length < 2 ^ 32)
     (hu32 : ∀ tf ∈ tfs, tflatIdxLtU32 tf.flat = true)
-    (_hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true)
+    (_hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits []).checkAcyclic = true)
     (hM : ModuleOk Γ
       { fns := tfs.map Frontend.C0.TFlatFn.toFn, externs := externs, exits := exits })
     (hinf : (toAmd64Program (symNameOf tbl) dirs).IsInfixAt (x64ScalarMach.prog h) k₀)
@@ -737,7 +743,7 @@ theorem bridge_leanqbe0Compile_linked_layout {Γ : Env}
     (hlt : tbl.length < 2 ^ 32)
     (hwf_chk : ∀ tf ∈ tfs, tf.flat.wfCheck (pushTypes tf.as []) [] = true)
     (hu32 : ∀ tf ∈ tfs, tflatIdxLtU32 tf.flat = true)
-    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true)
+    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits []).checkAcyclic = true)
     (hex_nd : (exits ++ dirLabels0 extProg).Nodup)
     (hex_disj : ∀ g ∈ exits ++ dirLabels0 extProg, ∀ fn ∈ tfs, fn.name ≠ g)
     (hfn_noloc : ∀ tf ∈ tfs, symNoLocPrefix0 tf.name = true)
@@ -852,7 +858,7 @@ theorem bridge_leanqbe0Compile_layout {Γ : Env}
     (hlt : tbl.length < 2 ^ 32)
     (hwf_chk : ∀ tf ∈ tfs, tf.flat.wfCheck (pushTypes tf.as []) [] = true)
     (hu32 : ∀ tf ∈ tfs, tflatIdxLtU32 tf.flat = true)
-    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true)
+    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits []).checkAcyclic = true)
     (hex_nd : exits.Nodup) (hex_disj : ∀ g ∈ exits, ∀ fn ∈ tfs, fn.name ≠ g)
     (hfn_noloc : ∀ tf ∈ tfs, symNoLocPrefix0 tf.name = true)
     (hex_noloc : ∀ g ∈ exits, symNoLocPrefix0 g = true)

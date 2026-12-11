@@ -500,45 +500,42 @@ public theorem packedBinOp32_cast {p q : Nat} (f : BitVec 32 → BitVec 32 → B
     BitVec.packedBinOp 32 f (a.cast hp) (b.cast hp) = (BitVec.packedBinOp 32 f a b).cast hp := by
   subst hp; rfl
 
-private theorem take32_append {w1 w2 : Nat} (h : 32 ≤ w1) (u2 : BitVec w2) (u1 : BitVec w1) :
-    (u2 ++ u1).take 32 = u1.take 32 := by bv_bit_grind
-
-private theorem drop32_append {w1 w2 : Nat} (h : 32 ≤ w1) (u2 : BitVec w2) (u1 : BitVec w1) :
-    (u2 ++ u1).drop 32 = (u2 ++ u1.drop 32).cast (by omega) := by bv_bit_grind
-
-private theorem packedBinOp32_append_mul {w2 : Nat} (f : BitVec 32 → BitVec 32 → BitVec 32)
-    (k : Nat) : ∀ {w1 : Nat}, w1 = 32 * k →
-    ∀ (u2 v2 : BitVec w2) (u1 v1 : BitVec w1),
-      BitVec.packedBinOp 32 f (u2 ++ u1) (v2 ++ v1) =
-        BitVec.packedBinOp 32 f u2 v2 ++ BitVec.packedBinOp 32 f u1 v1 := by
-  induction k with
-  | zero =>
-    intro w1 hw1 u2 v2 u1 v1; subst hw1
-    have hu : u2 ++ u1 = u2 := by bv_bit_grind
-    have hv : v2 ++ v1 = v2 := by bv_bit_grind
-    rw [hu, hv]; bv_bit_grind
-  | succ k ih =>
-    intro w1 hw1 u2 v2 u1 v1
-    have hw32 : 32 ≤ w1 := by omega
-    rw [BitVec.packedBinOp.eq_1 32 f (u2 ++ u1) (v2 ++ v1), BitVec.packedBinOp.eq_1 32 f u1 v1]
-    simp only [show ¬(32 = 0 ∨ w2 + w1 < 32) by omega, show ¬(32 = 0 ∨ w1 < 32) by omega,
-      ↓reduceDIte, take32_append hw32, drop32_append hw32, packedBinOp32_cast,
-      ih (by omega) u2 v2 (u1.drop 32) (v1.drop 32), BitVec.append_eq]
-    bv_bit_grind
-
 private theorem packedBinOp32_append {w1 w2 : Nat} (f : BitVec 32 → BitVec 32 → BitVec 32)
-    (h1 : 32 ∣ w1) (u2 v2 : BitVec w2) (u1 v1 : BitVec w1) :
+    (h1 : 32 ∣ w1) (h2 : 32 ∣ w2) (u2 v2 : BitVec w2) (u1 v1 : BitVec w1) :
     BitVec.packedBinOp 32 f (u2 ++ u1) (v2 ++ v1) =
-      BitVec.packedBinOp 32 f u2 v2 ++ BitVec.packedBinOp 32 f u1 v1 :=
-  let ⟨k, hk⟩ := h1; packedBinOp32_append_mul f k hk u2 v2 u1 v1
+      BitVec.packedBinOp 32 f u2 v2 ++ BitVec.packedBinOp 32 f u1 v1 := by
+  obtain ⟨k1, hk1⟩ := h1
+  obtain ⟨k2, hk2⟩ := h2
+  have hdvd : 32 ∣ w2 + w1 := ⟨k2 + k1, by rw [hk1, hk2, Nat.mul_add]⟩
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.packedBinOp, getLsbD_ofLanes _ (by decide) hdvd i hi, BitVec.getLsbD_append]
+  by_cases hil : i < w1
+  · rw [BitVec.packedBinOp, getLsbD_ofLanes _ (by decide) ⟨k1, hk1⟩ i hil]
+    have hlan : ∀ (a2 : BitVec w2) (a1 : BitVec w1),
+      (a2 ++ a1).lane 32 (i / 32) = a1.lane 32 (i / 32) := by
+      intro a2 a1; apply BitVec.eq_of_getLsbD_eq; intro j hj
+      simp [BitVec.lane, BitVec.getLsbD_append, show 32 * (i / 32) + j < w1 by omega]
+    simp [hil, hlan]
+  · have hdiv : k1 ≤ i / 32 :=
+      (Nat.le_div_iff_mul_le (by decide : 0 < 32)).mpr (by rw [Nat.mul_comm, ← hk1]; omega)
+    dsimp only [BitVec.packedBinOp]
+    rw [getLsbD_ofLanes _ (by decide) ⟨k2, hk2⟩ (i - w1) (by omega),
+      show (i - w1) / 32 = i / 32 - k1 by rw [hk1]; omega,
+      show (i - w1) % 32 = i % 32 by rw [hk1]; omega]
+    have hlan : ∀ (a2 : BitVec w2) (a1 : BitVec w1),
+      (a2 ++ a1).lane 32 (i / 32) = a2.lane 32 (i / 32 - k1) := by
+      intro a2 a1; apply BitVec.eq_of_getLsbD_eq; intro j hj
+      simp [BitVec.lane, BitVec.getLsbD_append, show ¬(32 * (i / 32) + j < w1) by rw [hk1]; omega,
+        show 32 * (i / 32) + j - w1 = 32 * (i / 32 - k1) + j by rw [hk1]; omega]
+    simp [hil, hlan]
 
 private theorem packedBinOp32_32 (f : BitVec 32 → BitVec 32 → BitVec 32) (a b : BitVec 32) :
     BitVec.packedBinOp 32 f a b = f a b := by
-  rw [BitVec.packedBinOp.eq_1 32 f a b]
-  simp only [show ¬(32 = 0 ∨ 32 < 32) from by decide, ↓reduceDIte, BitVec.append_eq]
-  have h1 : a.take 32 = a := by bv_bit_grind
-  have h2 : b.take 32 = b := by bv_bit_grind
-  rw [h1, h2]; bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.packedBinOp, getLsbD_ofLanes _ (by decide) (by decide) i hi]
+  have hl : ∀ x : BitVec 32, x.lane 32 0 = x := fun x => by
+    apply BitVec.eq_of_getLsbD_eq; intro j hj; simp [BitVec.lane, show j < 32 from hj]
+  simp [show i / 32 = 0 by omega, show i % 32 = i by omega, hl]
 
 private theorem ofBits_v4f32_pack (w0 w1 w2 w3 : BitVec 32) :
     ofBits v4f32 ((w3 ++ w2) ++ (w1 ++ w0)) = ((w0, w1), (w2, w3)) := by
@@ -560,8 +557,8 @@ public theorem sseBinOp_v4f32_spec (op : Float32 → Float32 → Float32)
       ((sseBinOp op a0 b0, sseBinOp op a1 b1), (sseBinOp op a2 b2, sseBinOp op a3 b3)) := by
     change ofBits v4f32 (BitVec.packedBinOp 32 (sseBinOp op)
       ((a3 ++ a2) ++ (a1 ++ a0)) ((b3 ++ b2) ++ (b1 ++ b0))) = _
-    rw [packedBinOp32_append _ ⟨2, rfl⟩, packedBinOp32_append _ ⟨1, rfl⟩,
-      packedBinOp32_append _ ⟨1, rfl⟩,
+    rw [packedBinOp32_append _ ⟨2, rfl⟩ ⟨2, rfl⟩, packedBinOp32_append _ ⟨1, rfl⟩ ⟨1, rfl⟩,
+      packedBinOp32_append _ ⟨1, rfl⟩ ⟨1, rfl⟩,
       packedBinOp32_32, packedBinOp32_32, packedBinOp32_32, packedBinOp32_32, ofBits_v4f32_pack]
   dsimp only [liftFloatRel2, Fmt.format] at hwp
   rw [hexpr]
@@ -581,7 +578,7 @@ public theorem toBits_lift2_add {t : Ty} (ht : x64IsI32Vec t = true) (g : Bool �
     obtain ⟨rfl, hx⟩ := ht
     have hdvd := x64IsI32Vec_dvd_32 hx
     dsimp only [lift2, toBits]
-    rw [ihx hx a.1 b.1, ihy hx a.2 b.2, ← packedBinOp32_append (· + ·) hdvd]
+    rw [ihx hx a.1 b.1, ihy hx a.2 b.2, ← packedBinOp32_append (· + ·) hdvd hdvd]
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp
 
 private theorem mapLanes32_32 (f : BitVec 32 → BitVec 32) (a : BitVec 32) :
@@ -814,7 +811,7 @@ public theorem x64Shl32Imm_fallsTo (r : Reg64) (s : MachineData) :
   intro _ p next jmp P hk
   simp only [t_step_simp, ConstExpr.interp!, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
     shift32_mask_eq, show (32 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
+    show (32 < 64) by decide, show (32 == 1) = false from rfl, Kraken.Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 public theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
@@ -824,7 +821,7 @@ public theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
   intro _ p next jmp P hk
   simp only [t_step_simp, ConstExpr.interp!, ShiftCountExpr.interp, ShiftCountExpr.interpMasked,
     shift32_mask_eq, show (32 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
+    show (32 < 64) by decide, show (32 == 1) = false from rfl, Kraken.Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 public theorem x64Or64_fallsTo (rd rs : Reg64) (s : MachineData) :
@@ -832,7 +829,7 @@ public theorem x64Or64_fallsTo (rd rs : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd ||| s.regs.get64 rs)) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, Effects.All]; intro _; exact hk _ ⟨rfl, rfl, rfl⟩
+  simp only [t_step_simp, Kraken.Effects.All]; intro _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 public theorem regMm_beq_true {a b : RegMm} (h : a = b) : (a == b) = true := by
   subst h; cases a <;> rfl

@@ -235,6 +235,7 @@ public theorem cg_congLitMarksClear_mono {mv : Nat} {lm : List (BitVec 8)}
 public theorem cg_congDenseCore_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hd : CongDenseCore F0 F_cur h vs)
     (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hfr : h'.first_reducible = h.first_reducible)
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
     (hcl : h'.cur_level = 0#64) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated)
@@ -249,6 +250,7 @@ public theorem cg_congDenseCore_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     witness := coreWitnessInv_congr hd.witness hcv hal hwl hdm (by rw [hcl, hd.cur_level_zero])
       hte hinc hva hlv hrs htr htp hft har hwv hws
     nodup := by rw [hal, har]; exact hd.nodup
+    first_red_ok := by rw [hal, hfr, har]; exact hd.first_red_ok
     cur_level_zero := hcl
     dense_nonzero := hdm ▸ hd.dense_nonzero }
 

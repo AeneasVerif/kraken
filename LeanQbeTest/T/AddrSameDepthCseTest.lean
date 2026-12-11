@@ -73,7 +73,6 @@ theorem sameDepthDispFn_optTrue_spec (Γ : Env) (base idx : BitVec 64) (m : Mem 
   apply Func.addrRangeOptWith_spec true sameDepthDispFn_wf
   dsimp only [Func.spec, Func.wp, sameDepthDispFn, wp, Op.wp, OpCode.wp, op2, vals, Arg.val,
     lift2, Closed]
-  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
   exact ⟨v1, h1, v2, h2, by simp⟩
 
 /-- Count `.let_` bindings along the straight-line prefix of a `TFlat` expression. -/

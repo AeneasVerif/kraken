@@ -20,7 +20,8 @@ namespace LeanQbe.T.Arm64.ChaCha
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Examples.ChaCha LeanQbe.T.BenchmarkCertKit
-open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
+open Kraken (Labels)
 
 open scoped LeanQbe.T
 
@@ -82,7 +83,7 @@ theorem chacha20Block_arm64_correct (k₀ : Nat)
             array (t := v4i32) inp init.toRows) ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (compiled.bound "chacha20Block"))
             (compiled.bound "chacha20Block") ⋆ R))
-      ⟨s, Labels.label "chacha20Block"⟩ :=
+      ⟨s, Labels.label! "chacha20Block"⟩ :=
   chacha20Block_abi_correct arm64BenchAbi hh compiled chacha20Fns_supportsSource
     k₀ hc hu out inp init old hold s ra R hout hinp ⟨hra, hsp⟩ hmem
 
@@ -111,7 +112,7 @@ theorem rfc8439_vector_arm64_nonvacuous :
               array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
             region (0x1000#64 - BitVec.ofNat 64 (compiled.bound "chacha20Block"))
               (compiled.bound "chacha20Block") ⋆ emp))
-      ⟨chachaState0, Labels.label "chacha20Block"⟩ :=
+      ⟨chachaState0, Labels.label! "chacha20Block"⟩ :=
   rfc8439_vector_abi_nonvacuous arm64BenchAbi compiled chacha20Fns_supportsSource
 
 end LeanQbe.T.Arm64.ChaCha

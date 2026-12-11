@@ -73,9 +73,14 @@ mutual
 /-- Compute AST node size and jump counts to `targetId` and `.subst` labels directly on `TFlat`. -/
 def peelMetricsFlat {rs : List Ty} (targetId nextId : Nat)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × PeelLFlat rs ts)) : TFlat rs → Metrics
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k =>
     let m := peelMetricsFlat targetId nextId inLD inLE k
     ⟨1 + m.size, m.targetJumps, m.substJumps⟩
+  | .stackalloc _ _ ts body k =>
+    let mb := peelMetricsFlat targetId (nextId + 1) 1 (Trie.empty.insert 0 ⟨ts, .probe nextId⟩) body
+    let mk := peelMetricsFlat targetId nextId inLD inLE k
+    ⟨1 + mb.size + mk.size, mk.targetJumps, mk.substJumps⟩
   | .jnz _ t e =>
     let mt := peelMetricsFlat targetId nextId inLD inLE t
     let me := peelMetricsFlat targetId nextId inLD inLE e
@@ -117,8 +122,11 @@ mutual
 `canPeel budget mb me`. -/
 def hasPeelSite {rs : List Ty} (budget : Nat) :
     TFlat rs → Nat → Trie ((ts : List Ty) × PeelLFlat rs ts) → Bool
-  | .let_ _ k, inLD, inLE | .load _ _ k, inLD, inLE
-  | .store _ _ k, inLD, inLE | .call _ _ _ k, inLD, inLE =>
+  | .let_ _ k, inLD, inLE | .roAddr _ k, inLD, inLE | .load _ _ k, inLD, inLE
+  | .store _ _ k, inLD, inLE | .call _ _ _ k _, inLD, inLE | .callTable _ _ _ _ k, inLD, inLE =>
+    hasPeelSite budget k inLD inLE
+  | .stackalloc _ _ ts body k, inLD, inLE =>
+    hasPeelSite budget body 1 (Trie.empty.insert 0 ⟨ts, .outer 0⟩) ||
     hasPeelSite budget k inLD inLE
   | .jnz _ t e, inLD, inLE =>
     hasPeelSite budget t inLD inLE || hasPeelSite budget e inLD inLE
@@ -158,6 +166,10 @@ def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
       (peelAuxFlat budget depth k (inVD + ts.length)
         (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
         inLD inLE (outVD + ts.length) outLD)
+  | .roAddr sym k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    .roAddr sym
+      (peelAuxFlat budget depth k (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+        inLD inLE (outVD + 1) outLD)
   | .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let a' := flattenArg (resolveEnvArg inVD inVE a)
     .load t (idxArg outVD a')
@@ -168,12 +180,26 @@ def peelAuxFlat {rs : List Ty} (budget depth : Nat) :
     let a' := flattenArg (resolveEnvArg inVD inVE a)
     .store (idxArg outVD v') (idxArg outVD a')
       (peelAuxFlat budget depth k inVD inVE inLD inLE outVD outLD)
-  | .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+  | .call f bs (hint := h) args k, inVD, inVE, inLD, inLE, outVD, outLD =>
     let args' := flattenArgs (resolveEnvArgs inVD inVE args)
-    .call f bs (idxArgs outVD args')
+    .call f bs (hint := h) (idxArgs outVD args')
       (peelAuxFlat budget depth k (inVD + bs.length)
         (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
         inLD inLE (outVD + bs.length) outLD)
+  | .callTable tbl bs idx args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let idx' := flattenArg (resolveEnvArg inVD inVE idx)
+    let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+    .callTable tbl bs (idxArg outVD idx') (idxArgs outVD args')
+      (peelAuxFlat budget depth k (inVD + bs.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+        inLD inLE (outVD + bs.length) outLD)
+  | .stackalloc size align ts body k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    .stackalloc size align ts
+      (peelAuxFlat budget depth body (inVD + 1) (inVE.insert inVD ⟨i64, .var outVD⟩)
+        1 (Trie.empty.insert 0 ⟨ts, .outer 0⟩) (outVD + 1) 1)
+      (peelAuxFlat budget depth k (inVD + ts.length)
+        (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+        inLD inLE (outVD + ts.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
     let c' := flattenArg (resolveEnvArg inVD inVE c)
     .jnz (idxArg outVD c')

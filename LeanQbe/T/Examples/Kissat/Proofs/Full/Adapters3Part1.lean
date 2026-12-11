@@ -177,8 +177,8 @@ public theorem parse_newClause_le :
     exact hQ r vs_nc'.flags vs_nc'.arena alen' vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu'
       fred' ni' nr' vs_nc'.wsort vs_nc'.glue_used m' hpost.ret
       (mkPb h' rfl rfl rfl rfl hok'.arena_len_le hok'.wlen_le rfl rfl rfl) hl' hcw' hdw'
-      (fun ref href => (hpost.old_refs ref href).1) hpost.nodup_pres hpost.on_ok
-      hpost.glue_used_23_eq
+      (fun ref href => (hpost.old_refs ref href).1) hpost.nodup_pres hpost.first_red_pres
+      hpost.on_ok hpost.glue_used_23_eq
       (sep_norm hm' (by
         simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
         try ac_rfl))
@@ -294,7 +294,8 @@ public theorem reduce_backtrack_le :
       (by rw [har_eq, hll_eq, bm.al]
           exact Proofs.Search.reduceLastLearned_to_dense hrc.last_learned)
   exact hQ h' vs' m' ⟨bm.df.cfg, hok', hun', hrc', bm.cl_min, bm.te_le, bm.df.cur_vars, bm.al,
-    bm.wl, bm.fl, bm.oom, bm.df.tmp_len, bm.prb, bm.df.min_clr_len, bm.df.extend_len, bm.unf⟩ hm'
+    bm.wl, bm.fl, bm.oom, bm.df.tmp_len, bm.prb, bm.df.min_clr_len, bm.df.extend_len, bm.unf,
+    bm.fr⟩ hm'
 
 public theorem reduce_tierLimits_le :
     Proofs.Reduce.tierLimitsSpec.Le Spec.Tiers.computeAndSetTierLimitsSpec := by
@@ -372,7 +373,7 @@ public theorem reduce_sparseCollectReduce_le :
   refine ⟨h, F0, F_cur, vs, R, hdb, hl.scratch_cap_lt, hlen,
     ⟨h.dense_mode, h.oom, fun _ => ⟨hrc.dense_zero, rfl⟩, by cases h; exact hcw⟩,
     fun _ => hdw, hnd, hrc.dense_zero, hmk, hm_pre, ?_⟩
-  intro r h' vs' m' hfr hb' hlen' hun_c hret hll' hcw' hdw' hnd' _hgarb' _h0garb
+  intro r h' vs' m' hfr hb' hlen' hun_c hret hll' hfrok' hcw' hdw' hnd' _hgarb' _h0garb
     hcl_le h01 hpos_c _hte_le h1 hvp h1u h2 h3 hm'
   have hcf : h.CfgEq h' := hfr.cfg
   have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcf
@@ -404,7 +405,8 @@ public theorem reduce_sparseCollectReduce_le :
   have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' Proofs.Reduce.sparseCollectArrays vs' ⋆ R) m' := by
     rw [reduce_sparseCollectArrs_eq]; exact hm'
   exact hQ r h' vs' m'
-    ⟨hcf, hsl', hun', hrc', hret, hcl_le, hfr.cur_vars, hfr.fuel, hfr.tmp_len, hfr.probing,
+    ⟨hcf, hsl', hun', hrc', firstReducibleOk_dense_to_reduce hfrok', hret, hcl_le, hfr.cur_vars,
+     hfr.fuel, hfr.tmp_len, hfr.probing,
      hfr.min_clr_len, hfr.extend_len, h01,
      fun hp0 => let ⟨a, b, c, d, e, f, g, h_, _⟩ := hpos_c hp0; ⟨c, a, b, d, e, f, g, h_⟩,
      hvp, fun hr1 => ⟨(h1 hr1).1, h1u hr1⟩, h2, h3⟩ hm_out
@@ -591,8 +593,12 @@ public theorem lucky_backtrack_le :
     have hrc' : Spec.Reduce.ReduceSparseCoreInvW F0 F_cur h' vs' :=
       heq ▸ otfs_backtrack_to_reduceCore (ta' := h'.target_assigned) (ba' := h'.best_assigned)
         hinv.core hinv.last_learned htrl_le0 hlt har' hwv' hws' bm.ftr hll' hraw
+    have hfrok' : Spec.Reduce.FirstReducibleOk h' vs'.arena := by
+      unfold Spec.Reduce.FirstReducibleOk Spec.Reduce.arenaClauseRefs
+      rw [bm.fr, har', bm.al]
+      exact hinv.first_red_ok
     have hinv_sp' : Spec.Lucky.LuckySparseInvW F0 F_cur hp h' ext vs' :=
-      ⟨hinv.m6, hl'_lucky, hrc', fun L h1 hL => by
+      ⟨hinv.m6, hl'_lucky, hrc', hfrok', fun L h1 hL => by
         rw [hfd', bm.df.cur_vars]; exact hinv.frame_dec_ok L h1 (by have := bm.cl_min; omega),
        by unfold Spec.Lucky.MarkZero; rw [hmk', hmx]; exact hinv.mark_zero,
        by unfold Spec.Learn.LitMarkZero; rw [hlm', hmx]; exact hinv.lit_mark_zero⟩

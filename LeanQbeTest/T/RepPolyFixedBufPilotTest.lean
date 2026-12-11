@@ -22,8 +22,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -38,8 +37,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
@@ -480,8 +478,7 @@ private def runFlatPilot (seed : BitVec 32) : IO (BitVec 64) := do
       throw (IO.userError s!"FlatInterp mismatch for seed={s}: got {got}, expected {exp}")
 
 private def runFastInterpPilot (fused : Bool) (seed : UInt64) : Option (BitVec 64) := do
-  let prog0 ← (FastInterp.compile pilotFullMod).toOption
-  let prog := if fused then FastInterp.fuse prog0 else prog0
+  let prog ← (FastInterp.RB64.compileModuleOpt pilotFullMod fused fused true).toOption
   let m0 : Mem 64 := (List.replicate 2048 (0 : UInt8)).At 0#64
   let st0 := FastInterp.AVM.init prog "run_fixedbuf_multi_abi" [64, seed] m0
   match FastInterp.AVM.run prog 200000 st0 with
@@ -650,19 +647,29 @@ theorem symbolic_stride_fallback {α : Type} (R : Rep α) (base addr : BitVec 64
 
 /-! ## 5. Uniform Multi-ABI `fixed_buffer<T, N>` Specification Proofs -/
 
+private theorem if_le8_1 : (if 1 ≤ 8 then 8 else 1) = 8 := rfl
+private theorem if_le8_4 : (if 4 ≤ 8 then 8 else 4) = 8 := rfl
+private theorem if_le8_8 : (if 8 ≤ 8 then 8 else 8) = 8 := rfl
+
 local macro "norm_fb" : tactic =>
   `(tactic| simp only [FixedBufAt, arrayBySlack, fixedBufLenOff, fixedBufBytes, Rep.alignUp,
     bytesRep_u8_size, bytesRep_u32_size, Wrap32__t1_Tu32.bytesRep_size,
     Box__t1_Tu32.bytesRep_size, TripleU32.bytesRep_size, PairU64.bytesRep_size,
-    Chunk24.bytesRep_size, Nat.one_mul, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub,
-    Nat.reduceDiv])
+    Chunk24.bytesRep_size, bytesRep_u8_align, bytesRep_u32_align,
+    Wrap32__t1_Tu32.bytesRep_align, Box__t1_Tu32.bytesRep_align,
+    TripleU32.bytesRep_align, PairU64.bytesRep_align, Chunk24.bytesRep_align,
+    if_le8_1, if_le8_4, if_le8_8, region_zero_eq, sep_emp,
+    Nat.one_mul, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv])
 
 local macro "norm_fb_at" h:ident : tactic =>
   `(tactic| simp only [FixedBufAt, arrayBySlack, fixedBufLenOff, fixedBufBytes, Rep.alignUp,
     bytesRep_u8_size, bytesRep_u32_size, Wrap32__t1_Tu32.bytesRep_size,
     Box__t1_Tu32.bytesRep_size, TripleU32.bytesRep_size, PairU64.bytesRep_size,
-    Chunk24.bytesRep_size, Nat.one_mul, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub,
-    Nat.reduceDiv] at $h:ident)
+    Chunk24.bytesRep_size, bytesRep_u8_align, bytesRep_u32_align,
+    Wrap32__t1_Tu32.bytesRep_align, Box__t1_Tu32.bytesRep_align,
+    TripleU32.bytesRep_align, PairU64.bytesRep_align, Chunk24.bytesRep_align,
+    if_le8_1, if_le8_4, if_le8_8, region_zero_eq, sep_emp,
+    Nat.one_mul, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv] at $h:ident)
 
 /-! ### 5.1 `.regHandle i8` (`fixed_buffer<u8, 16>`) -/
 
@@ -874,6 +881,23 @@ theorem fb_box_size_spec (Γ : Env) :
 private theorem mask_low32_getElem : ∀ j : Fin 64, (4294967295#64)[j.1] = decide (j.1 < 32) := by
   decide
 
+private theorem mask_hi32_getElem :
+    ∀ j : Fin 64, (18446744069414584320#64)[j.1] = decide (32 ≤ j.1) := by
+  decide
+
+private theorem hi32_mask_shift (v : BitVec 64) :
+    (v &&& 18446744069414584320#64 ||| 0#64) >>> 32 = v >>> 32 := by
+  rw [BitVec.or_zero]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and]
+  by_cases h : 32 + i < 64
+  · have hm : (18446744069414584320#64).getLsbD (32 + i) = true := by
+      rw [BitVec.getLsbD_eq_getElem h, mask_hi32_getElem ⟨32 + i, h⟩]
+      exact decide_eq_true (Nat.le_add_right 32 i)
+    rw [hm, Bool.and_true]
+  · simp [show 64 ≤ 32 + i by omega]
+
 private theorem box64_move_repack (v : BitVec 64) :
     ((0#64 ||| BitVec.setWidth 64 (BitVec.setWidth 32 (v &&& 4294967295#64)) &&&
           4294967295#64) &&& 4294967295#64 |||
@@ -907,7 +931,7 @@ theorem fb_box_push_spec (Γ : Env) :
     sym =>
       fsteps
       tactic =>
-        rw [box64_move_repack v] at *
+        rw [hi32_mask_shift v, box64_move_repack v] at *
         simp only [hlt, decide_true, ↓reduceIte, true_and]
         apply FixedBufAt.close_push_arg_frame Box__t1_Tu32.bytesRep
         norm_fb
@@ -1134,12 +1158,12 @@ theorem record_to_fixedBufAt_bridges (p1 p2 p3 : BitVec 64)
       FixedBufAt Chunk24.bytesRep 4 p3 (bChk.data.toList.take bChk.len.toNat) m3 ∧
       region p2 (fixedBufBytes 12 3) m2 := by
   have h1 : FixedBufAt BytesRep.u32 8 p1 (bU32.data.toList.take bU32.len.toNat) m1 :=
-    FixedBufAt.of_record_unpadded BytesRep.u32 p1 bU32.data bU32.len hf1 hl1 rfl hm1
+    FixedBufAt.of_record_unpadded BytesRep.u32 p1 bU32.data bU32.len hf1 hl1 rfl rfl hm1
   have h2 : FixedBufAt TripleU32.bytesRep 3 p2 (bTri.data.toList.take bTri.len.toNat) m2 :=
     FixedBufAt.of_record_padded TripleU32.bytesRep p2 bTri.data
-      (Int.toBytes 4 bTri._pad0.toInt) bTri.len hf2 hl2 (Int.toBytes_length 4 _) hm2
+      (Int.toBytes 4 bTri._pad0.toInt) bTri.len hf2 hl2 (Int.toBytes_length 4 _) rfl hm2
   have h3 : FixedBufAt Chunk24.bytesRep 4 p3 (bChk.data.toList.take bChk.len.toNat) m3 :=
-    FixedBufAt.of_record_unpadded Chunk24.bytesRep p3 bChk.data bChk.len hf3 hl3 rfl hm3
+    FixedBufAt.of_record_unpadded Chunk24.bytesRep p3 bChk.data bChk.len hf3 hl3 rfl rfl hm3
   have htk2 : (bTri.data.toList.take bTri.len.toNat).length ≤ 3 := by
     rw [List.length_take]; omega
   exact ⟨h1, h2, h3, FixedBufAt.to_region TripleU32.bytesRep hf2 htk2 h2⟩

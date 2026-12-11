@@ -14,7 +14,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe
@@ -201,10 +202,10 @@ private theorem enterDense_implies_call {Γ : Env}
     ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
     (fun hc => absurd hspW.dense_zero hc),
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hwat'
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
     hgu23 hlm' hm'
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
@@ -214,9 +215,10 @@ private theorem enterDense_implies_call {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok) hgu23 hlm')
     (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok)
+      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
         hgu23 hlm')
     hm_all
 
@@ -232,10 +234,10 @@ private theorem enterDenseCong_implies_call {Γ : Env}
     ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
     (fun hc => absurd hspW.dense_zero hc),
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hwat'
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
     hgu23 hlm' hm'
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
@@ -245,9 +247,10 @@ private theorem enterDenseCong_implies_call {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok) hgu23 hlm')
     (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok)
+      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
         hgu23 hlm')
     hm_all
 
@@ -263,10 +266,10 @@ private theorem enterDenseEx_implies_call {Γ : Env}
     ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ swpSchedRegion h ⋆
       probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned, hspW.first_red_ok,
     (fun hc => absurd hspW.dense_zero hc),
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hwat'
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfrok' hfl' hcl0' hw' hnz h0' hwat'
     hgu23 hlm' hm'
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
@@ -276,9 +279,10 @@ private theorem enterDenseEx_implies_call {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
-    (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok) hgu23 hlm')
     (fun hok =>
-      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok)
+      probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hfrok' hcl0' (hnz hok) hgu23 hlm')
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hfrok' hcl0' (h0' hok)
         hgu23 hlm')
     hm_all
 
@@ -361,6 +365,10 @@ private theorem flushTrail_implies_with {Γ : Env}
       last_learned := by
         rw [hfp'.arena_len, har, hll]
         exact arenaPermEq_pres_lastLearned hperm' hspW.last_learned
+      first_red_ok := by
+        have hfr : h'.first_reducible = h.first_reducible := by rw [hfp'.exact_eq]; rfl
+        rw [FirstReducibleOk, hfp'.arena_len, hfr, har]
+        exact arenaPermEq_pres_firstReducible hperm' hspW.first_red_ok
       dense_zero := hfp'.dense_mode.trans hspW.dense_zero
       swp_sched_len_le := by rw [hgu, hgu23, hmax]; exact hspW.swp_sched_len_le }⟩
 
@@ -377,9 +385,9 @@ private theorem resumeSparse_implies_with {Γ : Env}
       probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono resumeSparseArrs_subset_probeArrs hl,
     ⟨F_cur, hdW.witness.toLevel0 hdW.cur_level_zero⟩,
-    hdW.arena_nodup, hdW.last_learned, hdW.dense_nz,
+    hdW.arena_nodup, hdW.last_learned, hdW.first_red_ok, hdW.dense_nz,
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hdm0 hwat' hfl' hr h20
+  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hfrok' hdm0 hwat' hfl' hr h20
     hgu23 hm'
   let vs'' := mergeArrVals resumeSparseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
@@ -389,7 +397,8 @@ private theorem resumeSparse_implies_with {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl)
-    (fun hne => probeSparseInv_of_resume hfr' hdn hw' (hwat' hne) hnd' hll' hdm0 hgu23)
+    (fun hne =>
+      probeSparseInv_of_resume hfr' hdn hw' (hwat' hne) hnd' hll' hfrok' hdm0 hgu23)
     hfl' hr h20 hm_all
 
 private theorem transRed_implies_with {Γ : Env}
@@ -421,12 +430,12 @@ private theorem transRed_implies_with {Γ : Env}
 
 private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec.Probe.specs) :
     ProbeFramedDeps Γ probeEmpFrame :=
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
-  have hDense : Γ.Sat Spec.Dense.specs := hDeps.left.left.left.left.left.right
-  have hPS : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.left.right
-  have hTrans : Γ.Sat Spec.Transitive.specs := hDeps.left.left.left.right
-  have hF64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
-  have hLim : Γ.Sat Spec.Limits.specs := hDeps.left.right
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
+  have hDense : Γ.Sat Spec.Dense.specs := by sat_proj hDeps
+  have hPS : Γ.Sat Spec.PropSearch.specs := by sat_proj hDeps
+  have hTrans : Γ.Sat Spec.Transitive.specs := by sat_proj hDeps
+  have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   { probeDt := probeDt_implies_hPres <| SpecTable.has_at hOwn 0 rfl (by xfree)
   , delaying := delaying_implies_hPres (Spec.Tiers.has_kissat_delaying hTiers)
   , reduceDelay := reduceDelay_implies_hPres (Spec.Tiers.has_kissat_reduce_delay hTiers)
@@ -463,11 +472,14 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
 public theorem cert : SegCert deps Src.Probe.fns Spec.Probe.specs := by
   intro Γ hDeps hOwn
   have pdeps := mkProbeDeps hDeps hOwn
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   simp only [Src.Probe.fns, Spec.Probe.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_probe_delta_ticks_wp Γ (Spec.Tiers.has_kissat_get_watermark hTiers)⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_probe_wp Γ pdeps⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Probe.fns, Spec.Probe.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

@@ -247,7 +247,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
     cases c <;> try exact hc.elim
     all_goals
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       exact hk (.imm 0#(target.widenWidth 0)) (by simp [h0])
   · have hn0pos : 0 < n := Nat.pos_of_ne_zero hn0
@@ -257,7 +257,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
     cases c with
     | add _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       dsimp only [wp, Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
         op2, vals, lift2]
@@ -267,7 +267,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
       rw [ha, hb, setWidth_add_of_le hnw]
     | sub _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       dsimp only [wp, Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
         op2, vals, lift2]
@@ -277,7 +277,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
       rw [ha, hb, setWidth_sub_of_le hnw]
     | mul _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       dsimp only [wp, Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
         op2, vals, lift2]
@@ -302,7 +302,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
       exact hk _ (by change a'.val ^^^ b'.val = _; rw [ha, hb, setWidth_xor_of_le])
     | shl _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       by_cases heq : n = target.widenWidth n
       · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
@@ -327,7 +327,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
         exact setWidth_shl_of_lt hlt a (b.toNat % n)
     | lshr _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       by_cases heq : n = target.widenWidth n
       · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
@@ -349,7 +349,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
           rw [ha, hcm, countMod_toNat_mod hn0pos hlt b, setWidth_lshr_of_le hnw])
     | ashr _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       by_cases heq : n = target.widenWidth n
       · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
@@ -375,7 +375,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
         exact setWidth_ashr_signExtend_of_lt hn0pos hlt a (b.toNat % n)
     | rotl _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       by_cases heq : n = target.widenWidth n
       · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
@@ -404,7 +404,7 @@ public theorem legalBitsArith_wp (target : LegalTarget) {Γ : Env} {rs : List Ty
         exact setWidth_rotl_of_lt hn0pos hlt a b
     | rotr _ =>
       dsimp only
-        [Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, Arg.val_imm,
+        [Op.wp, OpCode.wp, vals, Arg.val_imm,
           lift2] at hk
       by_cases heq : n = target.widenWidth n
       · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
@@ -557,25 +557,52 @@ public theorem bswapBits_8 (x : BitVec 8) : bswapBits x = x := by
   have hr : i % 8 = i := Nat.mod_eq_of_lt hi
   simp [hq, hr]
 
-public theorem setWidth_bswap_of_lt {n w : Nat} (_hn0 : 0 < n) (hnw : n < w)
-    (hn8 : n % 8 = 0) (hw8 : w % 8 = 0) (a : BitVec n) :
-    (bswapBits (a.setWidth w)) >>> (w - n) = (bswapBits a).setWidth w := by
+public theorem bswapBits_lt8 {n : Nat} (hn : n < 8) (a : BitVec n) : bswapBits a = 0#n := by
+  ext i hi
+  simp only [← BitVec.getLsbD_eq_getElem, bswapBits, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero,
+    hi, decide_true, Bool.true_and]
+  exact BitVec.getLsbD_of_ge (bswapBits.go a (n / 8)) i (by omega)
+
+public theorem bswapBits_of_nb8 {n : Nat} (hlo : 8 ≤ n) (hhi : n < 16) (a : BitVec n) :
+    bswapBits a = (a.setWidth 8).setWidth n := by
+  ext i hi
+  simp only [← BitVec.getLsbD_eq_getElem, bswapBits, BitVec.getLsbD_setWidth, hi,
+    decide_true, Bool.true_and]
+  by_cases hi8 : i < 8
+  · rw [getLsbD_bswapBits_go (n / 8) a (by omega)]
+    have hq : n / 8 = 1 := by omega
+    have hqi : i / 8 = 0 := Nat.div_eq_of_lt hi8
+    have hri : i % 8 = i := Nat.mod_eq_of_lt hi8
+    simp [hq, hqi, hri, hi8]
+  · rw [BitVec.getLsbD_of_ge (bswapBits.go a (n / 8)) i (by omega)]
+    simp [hi8]
+
+public theorem setWidth_bswap_of_nb_lt {n w : Nat} (_hnw : n ≤ w) (hnb : 8 * (n / 8) < w)
+    (hw8 : w % 8 = 0) (a : BitVec n) :
+    (bswapBits (a.setWidth w)) >>> (w - 8 * (n / 8)) = (bswapBits a).setWidth w := by
   ext i hi
   simp only [← BitVec.getLsbD_eq_getElem, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth,
     bswapBits, hi, decide_true, Bool.true_and]
-  by_cases hin : i < n
-  · have hni : w - n + i < w := by omega
-    have hnw8 : w - n + i < 8 * (w / 8) := by omega
-    have hin8 : i < 8 * (n / 8) := by omega
-    rw [decide_eq_true hni, decide_eq_true hin, Bool.true_and, Bool.true_and,
+  by_cases hin : i < 8 * (n / 8)
+  · have hni : w - 8 * (n / 8) + i < w := by omega
+    have hnw8 : w - 8 * (n / 8) + i < 8 * (w / 8) := by omega
+    have hin_n : i < n := by omega
+    rw [decide_eq_true hni, decide_eq_true hin_n, Bool.true_and, Bool.true_and,
       getLsbD_bswapBits_go (w / 8) (a.setWidth w) hnw8,
-      getLsbD_bswapBits_go (n / 8) a hin8]
-    have hidx_eq : 8 * (w / 8 - 1 - (w - n + i) / 8) + (w - n + i) % 8 =
+      getLsbD_bswapBits_go (n / 8) a hin]
+    have hidx_eq : 8 * (w / 8 - 1 - (w - 8 * (n / 8) + i) / 8) + (w - 8 * (n / 8) + i) % 8 =
         8 * (n / 8 - 1 - i / 8) + i % 8 := by omega
     have hlt_w : 8 * (n / 8 - 1 - i / 8) + i % 8 < w := by omega
     rw [hidx_eq, BitVec.getLsbD_setWidth, decide_eq_true hlt_w, Bool.true_and]
-  · have hge : ¬ (w - n + i < w) := by omega
-    simp [decide_eq_false hge, decide_eq_false hin]
+  · have hge : ¬ (w - 8 * (n / 8) + i < w) := by omega
+    rw [decide_eq_false hge, Bool.false_and,
+      BitVec.getLsbD_of_ge (bswapBits.go a (n / 8)) i (by omega), Bool.and_false]
+
+theorem setWidth_bswap_of_lt {n w : Nat} (_hn0 : 0 < n) (hnw : n < w)
+    (hn8 : n % 8 = 0) (hw8 : w % 8 = 0) (a : BitVec n) :
+    (bswapBits (a.setWidth w)) >>> (w - n) = (bswapBits a).setWidth w := by
+  have hnb : 8 * (n / 8) = n := by omega
+  simpa [hnb] using setWidth_bswap_of_nb_lt (Nat.le_of_lt hnw) (by omega) hw8 a
 
 end LegalWp
 

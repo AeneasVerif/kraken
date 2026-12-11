@@ -47,10 +47,12 @@ def noDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => !isDivRemCode op.code && noDivRem k
   | .load _ _ k => noDivRem k
   | .store _ _ k => noDivRem k
-  | .call _ _ _ k => noDivRem k
+  | .call _ _ _ k _ => noDivRem k
   | .jnz _ t e => noDivRem t && noDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
   | .group bodies k => noDivRemB bodies && noDivRem k
+  | .roAddr _ k | .callTable _ _ _ _ k => noDivRem k
+  | .stackalloc _ _ _ body k => noDivRem body && noDivRem k
 
 def noDivRemB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => true

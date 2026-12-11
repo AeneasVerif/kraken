@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Helpers for `kissat_large_on_the_fly_strengthen` (`Proofs.Deduce.OtfsLargeCore`)
@@ -548,20 +549,8 @@ public theorem otfs_cutCore_arena_upd {F0 : CNF Nat} {F_cur : List (List Nat)} {
 
 public theorem list_swap_perm {α : Type _} [DecidableEq α] {L0 : List α} {i j : Nat}
     {w1 w2 : α} (hi : i < L0.length) (hj : j < L0.length) (hgi : L0[i]? = some w1)
-    (hgj : L0[j]? = some w2) : ((L0.set i w2).set j w1).Perm L0 := by
-  have hi' : L0[i]'hi = w1 := Option.some.inj (by rw [← List.getElem?_eq_getElem hi]; exact hgi)
-  have hj' : L0[j]'hj = w2 := Option.some.inj (by rw [← List.getElem?_eq_getElem hj]; exact hgj)
-  by_cases hij : i = j
-  · subst hij; rw [List.set_set, ← hi', List.set_getElem_self hi]
-  · have hgj' : (L0.set i w2)[j]'(by simp [hj]) = w2 := Option.some.inj (by
-      rw [← List.getElem?_eq_getElem (by simp [hj]), List.getElem?_set_ne hij]; exact hgj)
-    rw [List.perm_iff_count]; intro a
-    rw [List.count_set (by simp [hj]), hgj', List.count_set hi, hi']
-    have hci : w1 = a → 1 ≤ L0.count a := fun h =>
-      List.count_pos_iff.mpr (h ▸ hi' ▸ List.getElem_mem hi)
-    have hcj : w2 = a → 1 ≤ L0.count a := fun h =>
-      List.count_pos_iff.mpr (h ▸ hj' ▸ List.getElem_mem hj)
-    by_cases ha1 : w1 = a <;> by_cases ha2 : w2 = a <;> simp_all <;> omega
+    (hgj : L0[j]? = some w2) : ((L0.set i w2).set j w1).Perm L0 :=
+  Lib.SortKit.list_swap_perm_of_getElem? hi hj hgi hgj
 
 public theorem otfs_swapCl_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {h : FullHdr} {vs : ArrVals} {cref i j : Nat}

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostCompose
 public import LeanQbe.T.MainCertInline
 public meta import Lean
 public meta import LeanQbe.T.MainCertInline
+import LeanQbe.T.InlineLemmas
 
 /-!
 # `GrindCheckers.WasmHost.FlatElab`: Safe Per-Function `TFlatFn` Elaborator (`<= std3`)
@@ -33,8 +34,13 @@ public section
 public theorem fn_eq_renormNil_of_singleton {x y : Fn} {M : Module}
     (h1 : M.fns = [x])
     (h2 : M.fns =
-      ((Module.mk [y] [] []).optInlinePolicy (InlinePolicy.const 0)).fns) :
+      ((Module.mk [y] [] [] []).optInlinePolicy (InlinePolicy.const 0)).fns) :
     x = fnRenormNil y := by
+  have hnil : ∀ policy scs, selectCandsForCallerWithSites policy scs [] y = [] := fun p s =>
+    List.eq_nil_iff_forall_not_mem.mpr fun g hg =>
+      nomatch (selectCandsForCallerWithSites_mem p s [] y g hg)
+  simp only [Module.optInlinePolicy, Module.inlinePolicy, inlineFnsPolicy, hnil, List.map_cons,
+    List.map_nil] at h2
   have h : [x] = [fnRenormNil y] := h1.symm.trans h2
   exact (List.cons.inj h).1
 
@@ -86,7 +92,7 @@ meta def elabMaterializeFlatMod : CommandElab := fun stx => do
     let subId := mkIdent subRel
     let cmd ← `(command|
       open scoped LeanQbe.T in
-      inline_mod! $subId (LeanQbe.T.Module.mk [$ft] [] []) (LeanQbe.T.InlinePolicy.const 0))
+      inline_mod! $subId (LeanQbe.T.Module.mk [$ft] [] [] []) (LeanQbe.T.InlinePolicy.const 0))
     elabCommand cmd
     let subFull := ns ++ subRel
     subNames := subNames.push subFull
@@ -100,7 +106,8 @@ meta def elabMaterializeFlatMod : CommandElab := fun stx => do
     addCertDef fnsNm listFnTy (mkListLit .one fnTy fnConsts.toList) false
     let nilExt := mkListLit .zero (Lean.mkConst ``LeanQbe.T.Extern) []
     let nilSym := mkListLit .zero (Lean.mkConst ``LeanQbe.T.Sym) []
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk) (Lean.mkConst fnsNm) nilExt nilSym
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk) (Lean.mkConst fnsNm) nilExt nilSym
+        (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     -- Assemble `<name>.fns_eq : <name>.mod.fns = origList.map fnRenormNil`.
     let mut pf := Lean.mkConst ``list_nil_map_renormNil

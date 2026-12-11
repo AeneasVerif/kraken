@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
@@ -128,5 +128,8 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reduce_wp Γ hIsqrt hBt hProp hCmpNeed hTier hMark
       hNext hSort hLog10 hDiv hSub hFromU hMul hToU hSweepReduce hCmp hSetWm hCls⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reduce_purge_wp Γ hBt hProp hMark hSweep hNext hDec⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Reduce.fns, Spec.Reduce.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reduce

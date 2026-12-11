@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Parse
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS09
@@ -44,10 +45,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "01040010234J6651S626nonafcXhgmgaXj10aWWWWWWWWWWWWWW00YWWWWWWmWWWWWYW80mWWWYWWWYWWXW00l",
   "x/////+///v//x/F0000320400"]
 @[expose] def ext_kissat_activate_literal : List (SigEntry × Nat) :=
-  [(("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("f64u_inv_u64", [i64], [i64]), 48),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_push_heap", [i64, i32], []), 0)]
+  Oracle.Parse.sigs_kissat_activate_literal.zip [0, 48, 48, 0]
 
 @[expose] def hint_kissat_parse_clause : armIsa.Hints :=
   let h := _decH #[
@@ -61,10 +59,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//////yWk/tyl//V0000920467895A00"]
   { h with crossData := CrossOracleS09.cd_arm_kissat_parse_clause }
 @[expose] def ext_kissat_parse_clause : List (SigEntry × Nat) :=
-  [(("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("kissat_activate_literal", [i64, i32], []), 80),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 272),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
+  Oracle.Parse.sigs_kissat_parse_clause.zip [0, 80, 272, 64]
 
 @[expose] def hint_kissat_tumble_finish : armIsa.Hints := _decH #[
   "XB240N021H1I0504040N141F040G040G0O052408071F08181F08181F0818091F080G0K3704081F070K0404",
@@ -88,28 +83,17 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/+hzzyyzytyybz+dZn+dyltsX/+dn+//+lyd///yttV000052046700"]
   { h with crossData := CrossOracleS09.cd_arm_kissat_parse_dimacs_body_impl }
 @[expose] def ext_kissat_parse_dimacs_body_impl : List (SigEntry × Nat) :=
-  [(("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("kissat_parse_clause", [i64, i64], [i64]), 352),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Parse.sigs_kissat_parse_dimacs_body_impl.zip [0, 352, 928, 112]
 
 @[expose] def hint_kissat_parse_dimacs_body : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_parse_dimacs_body : List (SigEntry × Nat) :=
-  [(("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 976)]
+  Oracle.Parse.sigs_kissat_parse_dimacs_body.zip [976]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_activate_literal,
     hint_kissat_parse_clause, hint_kissat_tumble_finish, hint_kissat_parse_dimacs_body_impl,
     hint_kissat_parse_dimacs_body]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("f64u_inv_u64", [i64], [i64]), 48),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_push_heap", [i64, i32], []), 0),
-   (("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 272),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_search_propagate", [i64], [i64]), 928),
-   (("kissat_defrag_vectors_impl", [i64], []), 112)]
+  Oracle.Parse.sigs.zip [0, 48, 48, 0, 0, 272, 64, 928, 112]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Parse

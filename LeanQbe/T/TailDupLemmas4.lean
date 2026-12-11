@@ -344,11 +344,11 @@ private theorem specTargetWpD_build (Γ : Env) {rs : List Ty} (Q : Post rs) (X :
           rw [h] at hv1; simp only [Bool.and_eq_true, List.all_eq_true] at hv1; exact hv1)
         hsp.1
 
-private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty}
     {G : Ctx (Arg Val) Val} {D : Ctx (SpecL Cont) Cont}
     {e₁ : Expr (Arg Val) (SpecL Cont) rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
-    ∀ {Gk : Ctx (Arg UnitV) (Arg Val)} {Dk : Ctx SpecValidL (SpecL Cont)}
+    ∀ {Q : Post rs} {X : XPost} {Gk : Ctx (Arg UnitV) (Arg Val)} {Dk : Ctx SpecValidL (SpecL Cont)}
       {ek : Expr (Arg UnitV) SpecValidL rs} (_hwk : Wf Gk Dk ek e₁)
       (plan : SpecPlan) (_hval : validateSpecPlan plan ek = true),
       (∀ p ∈ G, p.2.1.val = p.2.2) →
@@ -358,7 +358,7 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       ∀ m, wp Γ Q X e₂ m → wp Γ Q X (rewriteSpecExpr plan e₁) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
     rcases hwk.rhs_let with ⟨_, kk, rfl, hopk, hkk⟩
     cases plan with
     | node1 pk =>
@@ -391,8 +391,11 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 (hGk p))
               hDk hD m hpost
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨v, hv, hw2⟩
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, kk, rfl, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -405,7 +408,7 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         hDk hD m hw2⟩
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | store hv ha _ ih =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨hok, hw2⟩
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨hok, hw2⟩
     rcases hwk.rhs_store with ⟨_, _, kk, rfl, _, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -415,7 +418,7 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       exact ⟨hok, ih hkk pk hval hG hGk hDk hD _ hw2⟩
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | call f hargs _ ih =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨P, E, hΓ, hP, hE⟩
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_call with ⟨_, kk, rfl, _, hkk⟩
     cases plan with
     | node1 pk =>
@@ -429,8 +432,53 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
             (trel_mem_zip_argShape (toArgTup_shape_trel _ _) p) (hGk p))
           hDk hD m' (hP r m' hp), hE⟩
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    rcases hwk.rhs_callTable with ⟨_, _, kk, rfl, _, _, hkk⟩
+    cases plan with
+    | node1 pk =>
+      dsimp only [validateSpecPlan] at hval
+      dsimp only [rewriteSpecExpr, wp]
+      rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
+      exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
+        ih (toArgTup r) r (hkk (toArgTup (Tup.units _)) (toArgTup r)) pk hval
+          (ctx_val_append (toArgTup_zip_val r) hG)
+          (fun p hp' => (List.mem_append.1 hp').elim
+            (trel_mem_zip_argShape (toArgTup_shape_trel _ _) p) (hGk p))
+          hDk hD m' (hP r m' hp), hE⟩
+    | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨hok, hw2⟩
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    cases plan with
+    | node2 pb pk =>
+      dsimp only [validateSpecPlan] at hval; simp only [Bool.and_eq_true] at hval
+      dsimp only [rewriteSpecExpr, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₂ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hkr⟩ =>
+          hdone res m_out ⟨m', hm',
+            ihk (toArgTup res) res (hkk (toArgTup (Tup.units _)) (toArgTup res)) pk hval.2
+              (ctx_val_append (toArgTup_zip_val res) hG)
+              (fun q hq => (List.mem_append.1 hq).elim
+                (trel_mem_zip_argShape (toArgTup_shape_trel _ _) q) (hGk q))
+              hDk hD m' hkr⟩
+      have hGk_p : ∀ q ∈ (⟨i64, (.var (), .var p)⟩ :: Gk : Ctx (Arg UnitV) (Arg Val)),
+          ArgShapeEq q.2.1 q.2.2 := fun q hq => by
+        cases hq with | head => rfl | tail _ hq' => exact hGk q hq'
+      have hDk_done : ∀ q ∈ ([⟨ts, (.keep () : SpecValidL ts), (.keep done : SpecL Cont ts)⟩] :
+          Ctx SpecValidL (SpecL Cont)), SpecLShape q.2.1 q.2.2 := fun q hq => by
+        rcases List.mem_singleton.1 hq with rfl; exact .keep (L₁ := fun _ => Unit) () done
+      have hD_done : SpecTargetWpD ([⟨ts, .keep done, done⟩] : Ctx (SpecL Cont) Cont) :=
+        fun q hq _ _ h => by rcases List.mem_singleton.1 hq with rfl; exact h
+      exact ihb (.var p) p (.keep done) done (hbodyk (.var ()) (.var p) (.keep ()) (.keep done))
+        pb hval.1 (ctx_val_cons_var hG (t := i64) p) hGk_p hDk_done hD_done m_all
+        (hw2 p bs hal hlen m_all hm done hdone₂)
+    | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | jnz hc _ _ iht ihe =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
     cases plan with
     | node2 pt pe =>
@@ -455,7 +503,7 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         | false => exact ihe hek pe hval hG hGk hDk hD m (hw2.2 hcv.symm)
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | jump hj hargs =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
     rcases hwk.rhs_jump with ⟨jk, ak, rfl, hjk, hak⟩
     cases plan with
     | leaf =>
@@ -467,23 +515,23 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       exact specL_emit_wp (hD _ hj _ m (by rw [flattenArgs_vals hG hargs]; exact hw2)) rfl hval
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | ret hvs =>
-    intro Gk Dk ek hwk plan hval hG _ _ _ m hw2
+    intro Q X Gk Dk ek hwk plan hval hG _ _ _ m hw2
     rcases hwk.rhs_ret with ⟨_, rfl, _⟩
     cases plan with
     | leaf => dsimp only [rewriteSpecExpr, wp] at hw2 ⊢; rwa [flattenArgs_vals hG hvs]
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | exit f hargs =>
-    intro Gk Dk ek hwk plan hval hG _ _ _ m hw2
+    intro Q X Gk Dk ek hwk plan hval hG _ _ _ m hw2
     rcases hwk.rhs_exit with ⟨_, rfl, _⟩
     cases plan with
     | leaf => dsimp only [rewriteSpecExpr, wp] at hw2 ⊢; rwa [flattenArgs_vals hG hargs]
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | hlt =>
-    intro Gk Dk ek hwk plan hval _ _ _ _ m hw2
+    intro Q X Gk Dk ek hwk plan hval _ _ _ _ m hw2
     rcases hwk.rhs_hlt with rfl
     cases plan with | leaf => exact hw2 | _ => dsimp only [validateSpecPlan] at hval; cases hval
   | @group _ D_gr sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
+    intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m hw2
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩
     cases plan with
     | group acts pbs pk =>
@@ -592,6 +640,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
         | none => exact ih _ (Tup.units _) pk hc
         | some out => exact ih out (Tup.units _) pk hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hc
+    cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
   | load _ _ _ ih =>
     intro p hc
     cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
@@ -601,6 +652,14 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
   | call _ _ _ ih =>
     intro p ⟨hf, hc⟩
     cases p with | node1 pk => exact ⟨hf, ih _ (Tup.units _) pk hc⟩ | _ => trivial
+  | callTable _ _ _ _ ih =>
+    intro p ⟨hf, hc⟩
+    cases p with | node1 pk => exact ⟨hf, ih _ (Tup.units _) pk hc⟩ | _ => trivial
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro p ⟨hb, hk⟩
+    cases p with
+    | node2 pb pk => exact ⟨ihb (.var ()) () (.keep ()) () pb hb, ihk _ (Tup.units _) pk hk⟩
+    | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p ⟨ht, he⟩
     cases p with

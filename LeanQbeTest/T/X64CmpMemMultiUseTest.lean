@@ -37,7 +37,7 @@ section
 
 namespace LeanQbeTest.T.X64CmpMemMultiUseTest
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 meta def isNonRspMem {w : Width} : RegOrMem w → Bool

@@ -152,24 +152,15 @@ def cramAxiCanonicalPoShardGroups : Array (String × (String → Bool) × String
 
 /-! ## 2. String & Declarative Table-Matching Helpers -/
 
-private def stripPfx? (s pfx : String) : Option String :=
-  if s.startsWith pfx then some (s.drop pfx.length).toString else none
-
 private def splitSlashOnce (s : String) : Option (String × String) :=
   match s.splitOn "/" with | [] | [_] => none | h :: t => some (h, "/".intercalate t)
 
 private def dotP (s : String) : List String := s.splitOn "."
 
-/-- Unwrap `H_cram_axi_11548` instance `u/<origInst>[/u<k>][/f]` → `(origInst, lane)`. -/
+/-- Unwrap `H_cram_axi_11548` instance `u/<origInst>[/u<k>][/f]` → `(origInst, lane)`,
+delegating to `SiliconAlign.unwrapHarnessFlopInst`. -/
 def unwrapChipFlopInst (instName : String) : String × Nat :=
-  let noU := (stripPfx? instName "u/").getD instName
-  let base := if noU.endsWith "/f" then (noU.dropEnd 2).toString else noU
-  if base.length >= 3 then
-    match (base.drop (base.length - 3)).toString with
-    | "/u1" => ((base.dropEnd 3).toString, 0) | "/u2" => ((base.dropEnd 3).toString, 1)
-    | "/u3" => ((base.dropEnd 3).toString, 2) | "/u4" => ((base.dropEnd 3).toString, 3)
-    | _ => (base, 0)
-  else (base, 0)
+  unwrapHarnessFlopInst instName
 
 private def splitBit (rk : String) : String × Nat :=
   if rk.endsWith "]" then
@@ -248,7 +239,7 @@ private def lookupExactD (tbl : List (String × String)) (k : String) (b : Nat) 
 private def lookupPfxD (tbl : List (String × String)) (r : String) :
     Option (List String × Nat × Bool) :=
   tbl.findSome? fun (pfx, qp) =>
-    (stripPfx? r pfx).bind fun rest => (parseIdx? rest).map fun b => (dotP qp, b, false)
+    (stripPrefix? r pfx).bind fun rest => (parseIdx? rest).map fun b => (dotP qp, b, false)
 
 private def lookupSvD (tbl : List (String × String × Bool)) (k : String) (b : Nat) :
     Option (List String × Nat × Bool) :=
@@ -515,7 +506,7 @@ private def mapCsrSubsysKey (rk : String) : Except String (List String × Nat ×
     , ("ps_ack_toggle_o_r", "ack.toggleOR", false) ]
   for (pName, v2) in [("ticktimer_load_xfer_", "loadXfer"), ("ticktimer_reset_xfer_", "resetXfer"),
                       ("ticktimer_ping_", "ping"), ("ticktimer_pong_", "pong")] do
-    if let some sub := stripPfx? stem pName then
+    if let some sub := stripPrefix? stem pName then
       if let some (rel, _, _) := lookupSvD xferTbl sub 0 then
         return (dotP s!"ticktimerSusres.aon.cdc.{v2}" ++ rel, 0, false)
   let syncTbl :=
@@ -525,12 +516,12 @@ private def mapCsrSubsysKey (rk : String) : Except String (List String × Nat ×
     , ("pong_toggle_i", "pong.toggleI", false), ("pong_toggle_o_r", "pong.toggleOR", false) ]
   for (bName, v2) in [("ticktimer_timer_sync_", "timerSync"),
                       ("ticktimer_resume_sync_", "resumeSync")] do
-    if let some sub := stripPfx? stem bName then
+    if let some sub := stripPrefix? stem bName then
       if let some (rel, b', inv) := lookupSvD syncTbl sub bit then
         return (dotP s!"ticktimerSusres.aon.cdc.{v2}" ++ rel, b', inv)
   for (pfx, base) in [("mailbox_", "mailbox.mailbox.endpoint"),
                       ("mb_client_", "mailbox.mbClient.endpoint")] do
-    if let some sub := stripPfx? stem pfx then
+    if let some sub := stripPrefix? stem pfx then
       if let some (rel, b', inv) := lookupSvD mboxEpTbl sub bit then
         return (dotP base ++ rel, b', inv)
   if stem.startsWith "interface" && stem.endsWith "_bank_bus_dat_r" then
@@ -543,7 +534,7 @@ private def mapCsrSubsysKey (rk : String) : Except String (List String × Nat ×
       if let some (_, p) := fixed.find? (·.1 == ifIdx) then return (dotP p, bit, false)
       if let some k := (irqArrayTable.find? (·.ifIdx == ifIdx)).map (·.idx) then
         return (dotP s!"irqBanks.{k}.aclk.readBank.datR", bit, false)
-  if let some rest := stripPfx? stem "multiregimpl" then
+  if let some rest := stripPrefix? stem "multiregimpl" then
     match rest.splitOn "_" with
     | [jS, regs] =>
       if let some j := jS.toNat? then
@@ -551,7 +542,7 @@ private def mapCsrSubsysKey (rk : String) : Except String (List String × Nat ×
           let stg := if regs == "regs0" then "stage0" else "stage1"
           return (dotP s!"ticktimerSusres.aon.cdc.{multiRegPaths[j]}.{stg}", bit, false)
     | _ => pure ()
-  if let some rest := stripPfx? stem "irqarray" then
+  if let some rest := stripPrefix? stem "irqarray" then
     match rest.splitOn "_" with
     | kS :: subParts =>
       if let some k := kS.toNat? then
@@ -564,7 +555,7 @@ private def mapCsrSubsysKey (rk : String) : Except String (List String × Nat ×
           , ("enable_storage", "enable", true) ]
         if let some (rel, b', inv) := lookupSvD tbl sub bit then
           return (dotP s!"irqBanks.{k}.aclk.csr" ++ rel, b', inv)
-        if let some fRest := stripPfx? sub "eventsourceflex" then
+        if let some fRest := stripPrefix? sub "eventsourceflex" then
           match fRest.splitOn "_" with
           | chS :: fldParts =>
             if let some ch := chS.toNat? then
@@ -603,11 +594,11 @@ private def mapNonCoreFlop (orig rk : String) (lane : Nat) :
               else .error s!"unexpected SRAM key `{rk}`"
     if orig.startsWith "Ram_1w_1rs/" then return (dotP s!"soc.mboxSram0.{fld}", bit, false)
     if orig.startsWith "Ram_1w_1rs_1/" then return (dotP s!"soc.mboxSram1.{fld}", bit, false)
-    if let some r := stripPfx? orig "VexRiscvAxi4/IBusCachedPlugin_cache/banks_" then
+    if let some r := stripPrefix? orig "VexRiscvAxi4/IBusCachedPlugin_cache/banks_" then
       return (dotP s!"cacheSrams.icacheBanks.{(r.take 1).toString}.{fld}", bit, false)
-    if let some r := stripPfx? orig "VexRiscvAxi4/IBusCachedPlugin_cache/ways_" then
+    if let some r := stripPrefix? orig "VexRiscvAxi4/IBusCachedPlugin_cache/ways_" then
       return (dotP s!"cacheSrams.icacheTags.{(r.take 1).toString}.{fld}", bit, false)
-    if let some r := stripPfx? orig "VexRiscvAxi4/dataCache_1/ways_" then
+    if let some r := stripPrefix? orig "VexRiscvAxi4/dataCache_1/ways_" then
       let arr := if r.contains "_tags/" then "dcacheTags" else "dcacheData"
       return (dotP s!"cacheSrams.{arr}.{(r.take 1).toString}.{fld}", bit, false)
     .error s!"unrecognized SRAM flop `{orig}`"
@@ -634,7 +625,7 @@ private def parseVexHierFlopKeys (report : ClockTraceReport) :
     let (orig, ln) := unwrapChipFlopInst rptArr[i]!.instName
     if isVexCoreFlop orig then
       vexIdxs := vexIdxs.push i
-      unwrapped := unwrapped.push ((stripPfx? orig "VexRiscvAxi4/").getD orig, ln)
+      unwrapped := unwrapped.push ((stripPrefix? orig "VexRiscvAxi4/").getD orig, ln)
   let mut laneCnt : Std.HashMap String Nat := {}
   for (orig, ln) in unwrapped do
     laneCnt := laneCnt.insert orig (max (laneCnt.getD orig 0) (ln + 1))
@@ -705,7 +696,7 @@ private def mapJtagKey (rk : String) : Option String := Id.run do
     , ("jtag_readArea_full_shifter[", "vexCore.jtagTckPos.tap.readShifter[") ]
   for c in candidateSpecKeys leaf do
     if let some (_, tgt) := ex.find? (·.1 == c) then return some tgt
-    for (p, t) in pfxs do if let some rest := stripPfx? c p then return some (t ++ rest)
+    for (p, t) in pfxs do if let some rest := stripPrefix? c p then return some (t ++ rest)
   return none
 
 private def mapIcacheKey (k : String) : Except String String := do
@@ -779,8 +770,8 @@ private def mapDcacheKey (k : String) : Except String String := do
 
 private def mapDebugPluginKey (f : ElabFlop) (tf : TracedFlop) : String :=
   let stripUV (s : String) :=
-    let s1 := (stripPfx? s "u/").getD s
-    (stripPfx? s1 "VexRiscvAxi4/").getD s1
+    let s1 := (stripPrefix? s "u/").getD s
+    (stripPrefix? s1 "VexRiscvAxi4/").getD s1
   let qn := stripUV tf.qBit.name
   let instNoLane := stripUV (unwrapChipFlopInst f.instName).1
   let (nm, b) :=
@@ -804,7 +795,7 @@ private def mapDebugPluginKey (f : ElabFlop) (tf : TracedFlop) : String :=
   | none =>
     if nm == "debug_bus_rsp_data" || nm == "DebugPlugin_busReadDataReg" then
       s!"busReadDataReg[{b}]"
-    else match stripPfx? nm "DebugPlugin_hardwareBreakpoints_" with
+    else match stripPrefix? nm "DebugPlugin_hardwareBreakpoints_" with
       | some rest => match rest.splitOn "_" with
         | [w, "pc"] => s!"breakpoints[{w}].pcHi[{b}]"
         | [w, "valid"] => s!"breakpoints[{w}].valid"
@@ -1055,7 +1046,7 @@ def buildFull11548RMap (e : FullChipIcgElab) : Except String (Array Nat × RMap)
           let leaf := (rk.splitOn "/").getLastD rk
           let mut hit? : Option String := none
           for c in candidateSpecKeys leaf do
-            let c' := (stripPfx? c "dispatcher_").getD c
+            let c' := (stripPrefix? c "dispatcher_").getD c
             if hit?.isNone && specIdxOfName.contains s!"vexCore.debugAclk.sysDbg.{c'}" then
               hit? := some s!"vexCore.debugAclk.sysDbg.{c'}"
           match hit? with | some t => .ok t | none => .error s!"unmatched sysDbg `{rk}`"

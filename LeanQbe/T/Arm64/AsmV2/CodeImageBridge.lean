@@ -34,7 +34,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 open Std
-open Kraken
+open Kraken (Labels Layout)
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
@@ -75,6 +75,51 @@ literal-pool loads through `poolAddr`. -/
       (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
       ArmMatchesKraken dec ins pcOff labelsNat poolAddr
 
+/-- Non-page-relative external-ISA decode relation: rules out `ADRP (.label _)` and
+`ADD :lo12:(.label _)`, so hardware execution matches at every 4-byte-aligned `baseAddr`. -/
+@[expose] public def ArmXmlKrakenNoPageDecodeRel : Arm64V2DecodeRel :=
+  fun baseAddr labelsNat poolAddr bs sz ins pc labels =>
+    noPageRelInstr ins = true ∧
+    ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels
+
+/-- 4 KiB page-aligned external-ISA decode relation: enforces `baseAddr % 4096 = 0` so
+`ADRP (.label _)` and `ADD :lo12:(.label _)` page-relative label resolution is hardware-sound. -/
+@[expose] public def ArmXmlKrakenPageDecodeRel : Arm64V2DecodeRel :=
+  fun baseAddr labelsNat poolAddr bs sz ins pc labels =>
+    baseAddr.toUInt64.toNat % 4096 = 0 ∧
+    ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels
+
+/-- Any instruction accepted by `encodeInstr` with `resolvePage? := none` avoids 4 KiB
+page-relative label resolution (`ADRP (.label _)` and `ADD :lo12:(.label _)`). -/
+public theorem noPageRelInstr_of_encodeInstr_none
+    {resolveLabel : String → Except String Int}
+    {resolvePool : ConstExpr → Except String Int}
+    {ins : _root_.Instr} {w : BitVec 32}
+    (h : encodeInstr resolveLabel resolvePool ins none = .ok w) :
+    noPageRelInstr ins = true := by
+  rcases ins with ⟨width, op⟩
+  cases op with
+  | ADRP dst tgt =>
+    cases tgt with
+    | label l =>
+      simp [encodeInstr, selectEncoding, resolveAdrpTarget, bind, Except.bind] at h
+    | _ => rfl
+  | ADD_e rd rn rhs =>
+    cases rhs with
+    | ext _ => rfl
+    | imm im =>
+      rcases im with ⟨imm, sh⟩
+      cases imm with
+      | lo12 inner =>
+        cases inner with
+        | label l =>
+          cases sh <;>
+            simp [encodeInstr, selectEncoding, selectAddSubE, resolveAddSubImm12,
+              resolveUImm, evalConstInt, bind, Except.bind] at h
+        | _ => rfl
+      | _ => rfl
+  | _ => rfl
+
 /-- Literal-pool soundness of image bytes `text`: every pool offset `poolAddr v = some a` names
 eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 @[expose] public def Arm64PoolSound (text : ByteArray) (poolAddr : UInt64 → Option Nat) : Prop :=
@@ -105,7 +150,7 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 
 /-- Label lookup function extracted from a Kraken AArch64 `Executable`. -/
 @[expose] public def arm64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
-  (_root_.Executable.labels exe).label
+  (Kraken.Executable.labels exe).label!
 
 /-- Encode one 32-bit word as 4 little-endian bytes. -/
 @[expose] public def u32ToLEBytes (w : BitVec 32) : ByteArray :=
@@ -474,7 +519,7 @@ private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
     · simpa only [Nat.add_assoc, Nat.add_comm 1, Nat.add_left_comm] using
         arm64V2Layout_mapIdx_map_size baseAddr rest (s + 1)
 
-private theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
+public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
     (k : Nat) :
     ((mkArm64V2Layout baseAddr).apply p).sizeBefore k =
       ((p.take k).map arm64DirSize).sum := by
@@ -1027,8 +1072,8 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       rw [List.take_append_of_le_length (Nat.le_of_lt hk)]
       simpa only [Nat.zero_add] using hoff
     have hlab : arm64LabelsOf exe sym = baseAddr + Int64.ofNat off := by
-      have hl : (letI := hh; Labels.label sym = hh.addrOf k) := by
-        letI : _root_.Host := hh; exact _root_.Host.label_eq_addrOf_of_unique hu' hgkP
+      have hl : (letI := hh; Labels.label! sym = hh.addrOf k) := by
+        letI : _root_.Host := hh; exact _root_.Host.label!_eq_addrOf_of_unique hu' hgkP
       have ha : hh.addrOf k = baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore exe k) := rfl
       exact hl.trans (ha.trans (hoffP ▸ rfl))
     exact ⟨k, hkP, hgkP, hoffP, hlab⟩
@@ -1123,7 +1168,7 @@ public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
       Kraken.Executable.sizeBefore h.exe k = e.2 ∧
-      (letI := h; Labels.label e.1 = baseAddr + Int64.ofNat e.2)
+      (letI := h; Labels.label! e.1 = baseAddr + Int64.ofNat e.2)
 
 /-- Monotonicity of `Arm64V2CodeLoaded` along any decoder refinement `DecodeRel₁ → DecodeRel₂`. -/
 public theorem Arm64V2CodeLoaded.mono {DecodeRel₁ DecodeRel₂ : Arm64V2DecodeRel}
@@ -1159,11 +1204,43 @@ public theorem Arm64V2CodeLoaded.entry_label_eq {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h)
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
-    (letI := h; Labels.label entry = baseAddr + Int64.ofNat off) ∧
+    (letI := h; Labels.label! entry = baseAddr + Int64.ofNat off) ∧
     armTarget.Defined h entry := by
   have hmem := CodeImage.entry?_mem img entry off hent
   obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) hmem
   exact ⟨hlbl, k, hk⟩
+
+/-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) host-loading predicate for AArch64 `CodeImage`s
+that may use `ADRP (.label _)` and `ADD :lo12:(.label _)` page-relative label resolution.
+Enforces `baseAddr.toUInt64.toNat % 4096 = 0` both on the structure and inside
+`ArmXmlKrakenPageDecodeRel`, ruling out unaligned load bases such as `0x1004`. -/
+public structure Arm64V2PageCodeLoaded (img : CodeImage) (baseAddr : Int64)
+    (h : _root_.Host) : Prop where
+  base_aligned_4096 : baseAddr.toUInt64.toNat % 4096 = 0
+  loaded : Arm64V2CodeLoaded ArmXmlKrakenPageDecodeRel img baseAddr h
+
+public theorem Arm64V2PageCodeLoaded.toCodeLoaded {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h) :
+    Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h :=
+  hload.loaded.mono fun _ _ _ _ _ _ _ _ hr => hr.2
+
+public theorem Arm64V2PageCodeLoaded.labels_unique {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h) :
+    @_root_.Host.LabelsUnique h :=
+  hload.loaded.labels_unique
+
+public theorem Arm64V2PageCodeLoaded.text_size_eq {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h) :
+    img.text.size = Kraken.Executable.sizeBefore (Kraken.Layout.apply h.prog h.layout)
+      h.prog.length :=
+  hload.loaded.text_size_eq
+
+public theorem Arm64V2PageCodeLoaded.entry_label_eq {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h)
+    {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
+    (letI := h; Labels.label! entry = baseAddr + Int64.ofNat off) ∧
+    armTarget.Defined h entry :=
+  hload.loaded.entry_label_eq hent
 
 /-- Construct a verified Kraken AArch64 `Host` family from any `assembleArm64CodeImage` build. -/
 @[instance_reducible] public noncomputable def arm64V2HostOfBuild (choices : RelaxChoices)
@@ -1218,5 +1295,115 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
     entry_addr := fun e he => by
       obtain ⟨k, _, hgk, hoff, hlab⟩ := hsym e.1 e.2 (hspec.2.2.2.2.2.1 e he)
       exact ⟨k, hgk, hoff, hlab⟩ }⟩
+
+/-- **AArch64 `CodeBlobRefinesProg` Trampoline-Table Realization (`IC-4d`)**:
+For ANY host `h` with unique labels whose program refines a code blob under
+`ArmXmlKrakenDecodeRel` (covering BOTH `Arm64V2CodeLoaded` and `Arm64V2RoCodeLoaded`), every
+emitted 4-byte `.text` trampoline table `armFrame.emitTable tbl` present in `h.prog` satisfies
+`armTarget.TablesOk h tables`. -/
+public theorem arm64_tablesOk_of_refines {baseAddr : Int64}
+    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    {blob : LeanQbe.T.Asm.CodeBlob} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (href : LeanQbe.T.Asm.CodeBlobRefinesProg
+      (ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+      arm64LabelsOf h.prog h.layout.toSpec blob)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  refine armEmitTable_tablesOk h (fun i j l hi hj => hu i j l hi hj) fun tbl hmem => ?_
+  obtain ⟨k, hinf⟩ := htbl tbl hmem
+  refine ⟨k, hinf, fun j hj => ?_⟩
+  have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
+    simp [armEmitTable, emitClean]
+  have hget : h.prog[k + 1 + j]? = some (.instr (armJmpI (tbl.targets[j]'hj))) := by
+    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (by rw [hlenE]; omega)
+    rw [show k + (j + 1) = k + 1 + j by omega] at h1
+    simpa [armEmitTable, emitClean] using h1
+  have hlt : k + 1 + j < h.prog.length := (List.getElem?_eq_some_iff.mp hget).1
+  have heq : h.prog[k + 1 + j]'hlt = .instr (armJmpI (tbl.targets[j]'hj)) :=
+    Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hget)
+  have hcur := href.2.2 (k + 1 + j) hlt
+  simp only [heq] at hcur
+  exact (hcur.2.2 []).1
+
+/-- Direct 4-byte `mkArm64V2Layout` trampoline-table realization (`IC-4d`): discharges
+`armTarget.TablesOk` in 1 line for `arm64RoHostOfBuild` and `arm64V2HostOfBuild` hosts. -/
+public theorem arm64_tablesOk_of_v2Layout {baseAddr : Int64} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (hlay : h.layout.toSpec = mkArm64V2Layout baseAddr)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  refine armEmitTable_tablesOk h (fun i j l hi hj => hu i j l hi hj) fun tbl hmem => ?_
+  obtain ⟨k, hinf⟩ := htbl tbl hmem
+  exact ⟨k, hinf, fun j _ => congrFun (congrArg Kraken.LayoutSpec.instrSize hlay) (k + 1 + j)⟩
+
+/-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_v2Layout`. -/
+public theorem arm64_tablesOk_of_v2Layout_flatMap {baseAddr : Int64} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (hlay : h.layout.toSpec = mkArm64V2Layout baseAddr)
+    {tables : List CallTable} {k₀ : Nat}
+    (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt h.prog k₀) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_v2Layout hu hlay (emitTables_infix_of_flatMap hinf)
+
+/-- **AArch64 `CodeImage` Trampoline-Table Realization (`IC-4c`)**:
+For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h` (whether
+produced by `ImageCheck.checkImage` or `assembleArm64CodeImage`), every emitted 4-byte `.text`
+trampoline table `armFrame.emitTable tbl` present in `h.prog` automatically satisfies
+`armTarget.TablesOk h tables` (since `ArmXmlKrakenDecodeRel` forces every instruction directive to
+occupy exactly `4` bytes and `Arm64V2CodeLoaded` carries `LabelsUnique`). -/
+public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables := by
+  obtain ⟨_, _, _, href⟩ := hload.refines_prog
+  exact arm64_tablesOk_of_refines hload.labels_unique href htbl
+
+/-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_codeImage`. -/
+public theorem arm64_tablesOk_of_codeImage_flatMap {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {tables : List CallTable} {k₀ : Nat}
+    (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt h.prog k₀) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_codeImage hload (emitTables_infix_of_flatMap hinf)
+
+/-- 4 KiB page-aligned (`Arm64V2PageCodeLoaded`) trampoline-table realization. -/
+public theorem arm64_tablesOk_of_pageCodeImage {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_codeImage hload.toCodeLoaded htbl
+
+/-- Contiguous `tables.flatMap armFrame.emitTable` corollary of
+`arm64_tablesOk_of_pageCodeImage`. -/
+public theorem arm64_tablesOk_of_pageCodeImage_flatMap {img : CodeImage} {baseAddr : Int64}
+    {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h)
+    {tables : List CallTable} {k₀ : Nat}
+    (hinf : (tables.flatMap armFrame.emitTable).IsInfixAt h.prog k₀) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_pageCodeImage hload (emitTables_infix_of_flatMap hinf)
+
+/-- Direct `assembleArm64CodeImage {}` corollary of `arm64_tablesOk_of_codeImage`. -/
+public theorem arm64_tablesOk_of_build (globals : List String) (dirs : _root_.Program)
+    (img : CodeImage) (hbuild : assembleArm64CodeImage {} globals dirs = .ok img)
+    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt dirs k) :
+    armTarget.TablesOk (arm64V2HostOfBuild {} globals dirs img hbuild baseAddr) tables := by
+  obtain ⟨hprog, _, hload⟩ := arm64V2HostOfBuild_loaded {} globals dirs img hbuild baseAddr hfit
+  refine arm64_tablesOk_of_codeImage hload fun tbl hmem => ?_
+  obtain ⟨k, r, hr⟩ := htbl tbl hmem
+  refine ⟨k, r ++ arm64PoolTailDirs (assembleArm64CodeImage_spec {} globals dirs img hbuild).choose,
+    ?_⟩
+  rw [hprog, arm64AssembledProg, expandArm64Nops_default]
+  have hle : k ≤ dirs.length := by
+    have := congrArg List.length hr
+    simp only [List.length_append, List.length_drop, armEmitTable, List.length_cons] at this
+    omega
+  rw [List.drop_append_of_le_length hle, ← hr, List.append_assoc]
 
 end LeanQbe.T.Arm64.AsmV2.NativeBridge

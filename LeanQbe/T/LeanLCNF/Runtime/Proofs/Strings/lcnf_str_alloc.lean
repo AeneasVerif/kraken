@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_str_alloc
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper

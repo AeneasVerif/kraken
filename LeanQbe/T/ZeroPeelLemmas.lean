@@ -502,7 +502,8 @@ private theorem checkJump0Inc1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         have hv : nextA.val = iVal + 1#64 := sigma_val_eq hNext
         rw [hv] at hwp; exact hwp
     · cases hChk
-  | load _ _ _ | store _ _ _ | call _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+  | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ hChk _ _; cases hChk
 
 private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg K i64} :
@@ -527,9 +528,9 @@ private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg
           simp only [hSp, hA] at hm; split at hm
           · cases hm; exact ⟨rfl, rfl⟩
           · cases hm
-  | .load _ _ _, _, _, hm | .call _ _ _ _, _, _, hm | .jnz _ _ _, _, _, hm |
-    .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm | .hlt, _, _, hm |
-    .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
+  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
+  | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
+  | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
 private theorem matchBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -594,9 +595,9 @@ private theorem matchBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               have hAddrVal := sigma_val_eq hEqAddr
               exact ⟨hAddrVal ▸ hwp.1, checkJump0Inc1_wp cont hChk hEnv (hAddrVal ▸ hwp.2)⟩
           · rw [ite_eq_right hChk] at hm; cases hm
-  | .load _ _ _, _, _, hm | .call _ _ _ _, _, _, hm | .jnz _ _ _, _, _, hm |
-    .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm | .hlt, _, _, hm |
-    .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
+  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
+  | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
+  | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
 private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -652,39 +653,29 @@ private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         exact ht vsLocal iVal m hEnv
           (hwp.1 (by rw [sigma_val_eq hCEq, ← hLtEq]; exact hC)) baseA oVal hBs hO
     | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
-  | .load _ _ _, _, _, hm | .store _ _ _, _, _, hm | .call _ _ _ _, _, _, hm |
-    .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm | .hlt, _, _, hm |
-    .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
-
-private theorem lookupL_2 {V : List Ty → Type} {ts0 ts1 ts2 : List Ty}
-    (l0 : V ts0) (l1 : V ts1) (l2 : V ts2) (ls : List ((ts : List Ty) × V ts)) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ⟨ts2, l2⟩ :: ls) ts2 2 = some l2 := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .store _ _ _, _, _, hm
+  | .call _ _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
+  | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
 
 private theorem liftOp_cmp_wp {o : CmpOp} {a b : Arg Val i64} {K : Tup Val [.bool] → Prop}
     (hK : K (o.evalBits a.val b.val, ())) :
-    OpCode.wp (OpCode.cmp o i64 .bool rfl) (vals (a, b, ())) K := by
-  rw [OpCode.wp_cmp _ _ rfl]
-  dsimp only [liftCmp, vals, Arg.val, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
+    OpCode.wp (OpCode.cmp o i64 .bool rfl) (vals (a, b, ())) K :=
+  liftOp_cmp_args_wp (Or.inr rfl) hK
 
 private theorem liftOp_sub_arg_wp {a b : Arg Val i64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val - b.val, ())) :
-    OpCode.wp (OpCode.sub i64) (vals (a, b, ())) K := by
-  rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
+    OpCode.wp (OpCode.sub i64) (vals (a, b, ())) K :=
+  liftOp_sub_args_wp (Or.inr rfl) hK
+
 private theorem liftOp_sub_wp {a : Arg Val i64} {y : BitVec 64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val - y, ())) :
-    OpCode.wp (OpCode.sub i64) (vals (a, (.var y : Arg Val i64), ())) K := by
-  rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem liftOp_add_wp {x : BitVec 64} {b : Arg Val i64} {K : Tup Val [i64] → Prop}
-    (hK : K (x + b.val, ())) :
-    OpCode.wp (OpCode.add i64) (vals ((.var x : Arg Val i64), b, ())) K := by
-  rw [OpCode.wp_add]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases b <;> exact hK
+    OpCode.wp (OpCode.sub i64) (vals (a, (.var y : Arg Val i64), ())) K :=
+  liftOp_sub_args_wp (Or.inr rfl) hK
+
 private theorem liftOp_shl_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i64] → Prop}
     (hK : K (a.val <<< (s.toNat % 64), ())) :
-    OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
-  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
+    OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K :=
+  liftOp_shl_args_wp hK
 
 private theorem totalPure_let_wp_step64
     {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64} {vsLocal : List ((t : Ty) × Val t)}
@@ -759,8 +750,9 @@ private theorem matchFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs
           fun hC => hwp.2 (Bool.eq_false_iff.mpr (by
             rw [sigma_val_eq hCEq, ← hLtEq]; exact hC))⟩
       | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
+  | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchFillBody] at hm; cases hm
@@ -1057,7 +1049,7 @@ private theorem widenFillSingle_wide_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             rw [show (⟨Ty.bool, cStep⟩ :: ⟨i64, i'⟩ :: vs4) = vsL0 ++ vs4 from rfl,
               hV1', hOffSh]; dsimp only
             rw [wp_let]; dsimp only [Op.wp]
-            refine liftOp_add_wp (x := i') (b := aOff) ?_
+            refine liftOp_add64_args_wp (a := .var i') (b := aOff) ?_
             rw [pushTup_singleton (t := i64), haOffVal]
             exact runWithShift (⟨i64, i' + oVal⟩ :: vsL0) (.var 0) (.var (i' + oVal))
               (Nat.succ_pos _) rfl rfl rfl
@@ -1239,6 +1231,10 @@ private theorem zpeelTFAux_let (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff 
     zpeelTFAux cfg cenv hasOff (.let_ op k) =
       .let_ op (zpeelTFAux cfg (cenv ++ (evalConstOp cenv op).toArray)
         (hasOff ++ (evalHasConstOffOp hasOff op).toArray) k) := rfl
+private theorem zpeelTFAux_roAddr (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
+    {rs : List Ty} (sym : Sym) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.roAddr sym k) =
+      .roAddr sym (zpeelTFAux cfg (cenv.push none) (hasOff.push false) k) := rfl
 private theorem zpeelTFAux_load (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
     {rs : List Ty} (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.load t a k) =
@@ -1247,10 +1243,23 @@ private theorem zpeelTFAux_store (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOf
     {rs : List Ty} {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.store v a k) = .store v a (zpeelTFAux cfg cenv hasOff k) := rfl
 private theorem zpeelTFAux_call (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
-    {rs : List Ty} (f : Sym) {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    zpeelTFAux cfg cenv hasOff (.call f bs args k) =
-      .call f bs args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+    {rs : List Ty} (f : Sym) {as : List Ty} (bs : List Ty) {hint : InlineHint}
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.call f bs (hint := hint) args k) =
+      .call f bs (hint := hint) args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
         (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
+private theorem zpeelTFAux_callTable (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
+    {rs : List Ty} (tbl : CallTable) {as : List Ty} (bs : List Ty) (idx : Arg K i32)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.callTable tbl bs idx args k) =
+      .callTable tbl bs idx args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
+private theorem zpeelTFAux_stackalloc (cfg : ZeroPeelConfig) (cenv : ConstEnv)
+    (hasOff : Array Bool) {rs : List Ty} (size align : Nat) (ts : List Ty) (b k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.stackalloc size align ts b k) =
+      .stackalloc size align ts (zpeelTFAux cfg (cenv.push none) (hasOff.push false) b)
+        (zpeelTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
+          (hasOff ++ (ts.map fun _ => false).toArray) k) := rfl
 private theorem zpeelTFAux_jnz (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
     {rs : List Ty} (c : Arg K Ty.bool) (t e : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.jnz c t e) =
@@ -1399,6 +1408,10 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
     rw [wfCheck_let_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_let, wfCheck_let_eq, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k _ D h.2⟩
+  | cenv, hasOff, .roAddr _ k, G, D, h => by
+    rw [wfCheck_roAddr_eq] at h
+    rw [zpeelTFAux_roAddr, wfCheck_roAddr_eq]
+    exact wfCheck_zpeelTFAux cfg _ _ k (i64 :: G) D h
   | cenv, hasOff, .load t _ k, G, D, h => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_load, wfCheck_load_eq, Bool.and_eq_true]
@@ -1407,10 +1420,19 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
     rw [wfCheck_store_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_store, wfCheck_store_eq, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg cenv hasOff k G D h.2⟩
-  | cenv, hasOff, .call _ bs _ k, G, D, h => by
+  | cenv, hasOff, .call _ bs _ k _, G, D, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_call, wfCheck_call_eq, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
+  | cenv, hasOff, .callTable _ bs _ _ k, G, D, h => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    rw [zpeelTFAux_callTable, wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
+  | cenv, hasOff, .stackalloc _ _ ts b k, G, D, h => by
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h
+    rw [zpeelTFAux_stackalloc, wfCheck_stackalloc_eq, Bool.and_eq_true]
+    exact ⟨wfCheck_zpeelTFAux cfg _ _ b (i64 :: G) [ts] h.1,
+      wfCheck_zpeelTFAux cfg _ _ k (pushTypes ts G) D h.2⟩
   | cenv, hasOff, .jnz _ t e, G, D, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     rw [zpeelTFAux_jnz, wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
@@ -1776,15 +1798,17 @@ private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     | cons _ _ => rw [zpeelGroupWrap_cons2]; exact hwp
 
 mutual
-private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty}
     (cfg : ZeroPeelConfig) : (cenv : ConstEnv) → (hasOff : Array Bool) → (tf : TFlat rs) →
     (G : List Ty) → (D : List (List Ty)) → tf.wfCheck G D = true →
     ∀ (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
       ConstEnvMatch vs cenv →
-      CtxTypes G vs → CtxTypes D ls₁ → CtxTypes D ls₂ → LabelLe ls₁ ls₂ → ∀ {m : Mem 64},
+      CtxTypes G vs → CtxTypes D ls₁ → CtxTypes D ls₂ → LabelLe ls₁ ls₂ →
+      ∀ {Q : Post rs} {X : XPost} {m : Mem 64},
         wp Γ Q X (denote Val Cont tf vs ls₁) m →
         wp Γ Q X (denote Val Cont (zpeelTFAux cfg cenv hasOff tf) vs ls₂) m
-  | cenv, hasOff, .let_ op k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
+  | cenv, hasOff, .let_ op k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
     rw [wfCheck_let_eq, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_let, denote_let_eq]; rw [denote_let_eq] at hwp
     cases hda : denoteArgs vs op.args with
@@ -1793,7 +1817,9 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       rw [hda] at hwp; dsimp only at hwp ⊢; rw [wp_let] at hwp ⊢
       exact evalConstOp_wp hC op hda (fun r hCr hr => zpeelTFAux_wp cfg _ _ k _ D hwf.2
         (pushTup r vs) ls₁ ls₂ hCr (CtxTypes_pushTup r hG) hD₁ hD₂ hLs hr) hwp
-  | cenv, hasOff, .load t a k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
+  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _ => fun hwp => False.elim hwp
+  | cenv, hasOff, .load t a k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_load, denote_load_eq]; rw [denote_load_eq] at hwp
     cases hda : denoteArg vs a with
@@ -1806,7 +1832,8 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
         exact constEnvMatch_push hC v none fun _ _ h => by cases h
       exact ⟨v, hv, zpeelTFAux_wp cfg _ _ k (t :: G) D hwf.2 (⟨t, v⟩ :: vs)
         ls₁ ls₂ hC' (.cons hG) hD₁ hD₂ hLs hk⟩
-  | cenv, hasOff, .store v a k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
+  | cenv, hasOff, .store v a k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
     rw [wfCheck_store_eq, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_store, denote_store_eq]; rw [denote_store_eq] at hwp
     cases hdv : denoteArg vs v with
@@ -1817,7 +1844,8 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       | some _ =>
         rw [hdv, hda] at hwp; dsimp only at hwp ⊢; rw [wp_store] at hwp ⊢
         exact ⟨hwp.1, zpeelTFAux_wp cfg cenv hasOff k G D hwf.2 vs ls₁ ls₂ hC hG hD₁ hD₂ hLs hwp.2⟩
-  | cenv, hasOff, .call f bs args k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
+  | cenv, hasOff, .call f bs args k _, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
     rw [wfCheck_call_eq, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_call, denote_call_eq]; rw [denote_call_eq] at hwp
     cases hda : denoteArgs vs args with
@@ -1828,7 +1856,45 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       exact ⟨P, E, hPre, fun r m' hp => zpeelTFAux_wp cfg _ _ k (pushTypes bs G) D hwf.2
         (pushTup r vs) ls₁ ls₂ (constEnvMatch_push_nones hC r)
         (CtxTypes_pushTup r hG) hD₁ hD₂ hLs (hPost r m' hp), hEx⟩
-  | cenv, hasOff, .jnz c t e, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs, m, hwp => by
+  | cenv, hasOff, .callTable tbl bs idx args k, G, D, hwf, vs, ls₁, ls₂,
+      hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+    rw [zpeelTFAux_callTable, denote_callTable_eq]; rw [denote_callTable_eq] at hwp
+    cases hdi : denoteArg vs idx with
+    | none => exact absurd (by rw [hdi] at hwp; exact hwp) wp_hlt_false
+    | some _ =>
+      cases hda : denoteArgs vs args with
+      | none => exact absurd (by rw [hdi, hda] at hwp; exact hwp) wp_hlt_false
+      | some _ =>
+        rw [hdi, hda] at hwp; dsimp only [wp] at hwp ⊢
+        obtain ⟨f, hf, P, E, hPre, hPost, hEx⟩ := hwp
+        exact ⟨f, hf, P, E, hPre, fun r m' hp => zpeelTFAux_wp cfg _ _ k (pushTypes bs G) D hwf.2
+          (pushTup r vs) ls₁ ls₂ (constEnvMatch_push_nones hC r)
+          (CtxTypes_pushTup r hG) hD₁ hD₂ hLs (hPost r m' hp), hEx⟩
+  | cenv, hasOff, .stackalloc size align ts b k, G, D, hwf, vs, ls₁, ls₂,
+      hC, hG, hD₁, hD₂, hLs => by
+    rename_i Q X m
+    intro hwp
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hwf
+    rw [zpeelTFAux_stackalloc, denote_stackalloc_eq]; rw [denote_stackalloc_eq] at hwp
+    dsimp only [wp] at hwp ⊢
+    refine ⟨hwp.1, fun p bs hal hlen m_all hsep done hd₂ => ?_⟩
+    have hd₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wp Γ Q X (denote Val Cont k (pushTup res vs) ls₁) m') → done res m_out :=
+      fun res m_out ⟨m', hm', hk⟩ =>
+        hd₂ res m_out ⟨m', hm',
+          zpeelTFAux_wp cfg _ _ k (pushTypes ts G) D hwf.2 (pushTup res vs) ls₁ ls₂
+            (constEnvMatch_push_nones hC res) (CtxTypes_pushTup res hG) hD₁ hD₂ hLs hk⟩
+    have hCb : ConstEnvMatch (⟨i64, p⟩ :: vs) (cenv.push none) := by
+      rw [← Array.append_singleton]
+      exact constEnvMatch_push hC (t := i64) p none fun _ _ h => by cases h
+    exact zpeelTFAux_wp cfg _ _ b (i64 :: G) [ts] hwf.1 (⟨i64, p⟩ :: vs) [⟨ts, done⟩] [⟨ts, done⟩]
+      hCb (.cons hG) (.cons .nil) (.cons .nil) (labelLe_refl _)
+      (hwp.2 p bs hal hlen m_all hsep done hd₁)
+  | cenv, hasOff, .jnz c t e, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    intro hwp
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_jnz, denote_jnz_eq]; rw [denote_jnz_eq] at hwp
     cases hdc : denoteArg vs c with
@@ -1838,7 +1904,9 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       exact ⟨fun ht => zpeelTFAux_wp cfg cenv hasOff t G D hwf.1.2 vs ls₁ ls₂ hC hG hD₁ hD₂ hLs
           (hwp.1 ht),
         fun hf => zpeelTFAux_wp cfg cenv hasOff e G D hwf.2 vs ls₁ ls₂ hC hG hD₁ hD₂ hLs (hwp.2 hf)⟩
-  | _, _, .jump (ts := ts) j args, _, _, _, vs, ls₁, ls₂, _, _, _, _, hLs, m, hwp => by
+  | _, _, .jump (ts := ts) j args, _, _, _, vs, ls₁, ls₂, _, _, _, _, hLs => by
+    rename_i Q X m
+    intro hwp
     rw [zpeelTFAux_jump]; rw [denote_jump_eq] at hwp ⊢
     cases hLk : lookupL ls₁ ts j with
     | none => exact absurd (by rw [hLk] at hwp; exact hwp) wp_hlt_false
@@ -1848,12 +1916,14 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       | some _ =>
         obtain ⟨l₂, hLk₂, hImp⟩ := labelLe_lookupL hLs hLk
         rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
-        rw [hLk₂]; dsimp only; rw [wp_jump]; exact hImp _ m hwp
-  | _, _, .ret _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by rw [zpeelTFAux_ret]; exact hwp
-  | _, _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by rw [zpeelTFAux_exit]; exact hwp
-  | _, _, .hlt, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by rw [zpeelTFAux_hlt]; exact hwp
-  | cenv, hasOff, .group (sig := sig) bs k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs,
-      m, hwp => by
+        rw [hLk₂]; dsimp only; rw [wp_jump]; exact hImp _ _ hwp
+  | _, _, .ret _, _, _, _, _, _, _, _, _, _, _, _ => by intro hwp; rw [zpeelTFAux_ret]; exact hwp
+  | _, _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _ => by
+    intro hwp; rw [zpeelTFAux_exit]; exact hwp
+  | _, _, .hlt, _, _, _, _, _, _, _, _, _, _, _ => by intro hwp; rw [zpeelTFAux_hlt]; exact hwp
+  | cenv, hasOff, .group (sig := sig) bs k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+    rename_i Q X m
+    intro hwp
     rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
     let bs' := zpeelBsAux cfg cenv hasOff bs; let k' := zpeelTFAux cfg cenv hasOff k
     have hwf' : TFlat.wfCheck G D (.group bs' k') = true := by
@@ -1896,24 +1966,27 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       rw [wp_group_iff hDiag hMono2 hwfB2
         (fun Js₁ Js₂ => denote_wf k' hRelV (ctxRel_pushTup Js₁ Js₂ hRelL2))]; exact hwpK2)
 
-private theorem zpeelBsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem zpeelBsAux_wp {Γ : Env} {rs : List Ty}
     (cfg : ZeroPeelConfig) : {sig : List (List Ty)} → (cenv : ConstEnv) → (hasOff : Array Bool) →
     (bs : TBlocks rs sig) → (G : List Ty) → (D : List (List Ty)) → bs.wfCheck G D = true →
     ∀ (vs : List ((t : Ty) × Val t)) (ls₁ ls₂ : List ((ts : List Ty) × Cont ts)),
       ConstEnvMatch vs cenv →
       CtxTypes G vs → CtxTypes D ls₁ → CtxTypes D ls₂ → LabelLe ls₁ ls₂ →
-      ∀ {ts : List Ty} (i : Member ts sig) (xs : Tup Val ts) (m : Mem 64),
+      ∀ {ts : List Ty} (i : Member ts sig) (xs : Tup Val ts) (m : Mem 64)
+        {Q : Post rs} {X : XPost},
         wp Γ Q X ((denoteB Val Cont bs vs ls₁).get i xs) m →
         wp Γ Q X ((denoteB Val Cont (zpeelBsAux cfg cenv hasOff bs) vs ls₂).get i xs) m
-  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, i, _, _, _ => nomatch i
+  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, i, _, _ => nomatch i
   | ts :: _, cenv, hasOff, .cons b bs, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs,
-      _, .here, xs, m, hwp => by
+      _, .here, xs, m => by
+    intro hwp
     rw [wfCheckB_cons_eq, Bool.and_eq_true] at hwf
     rw [zpeelBsAux_cons, denoteB_cons_eq]; rw [denoteB_cons_eq] at hwp
     exact zpeelTFAux_wp cfg _ _ b (pushTypes ts G) D hwf.1 (pushTup xs vs) ls₁ ls₂
       (constEnvMatch_push_nones hC xs) (CtxTypes_pushTup xs hG) hD₁ hD₂ hLs hwp
   | _ :: _, cenv, hasOff, .cons b bs, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs,
-      _, .there i, xs, m, hwp => by
+      _, .there i, xs, m => by
+    intro hwp
     rw [wfCheckB_cons_eq, Bool.and_eq_true] at hwf
     rw [zpeelBsAux_cons, denoteB_cons_eq]; rw [denoteB_cons_eq] at hwp
     exact zpeelBsAux_wp cfg cenv hasOff bs G D hwf.2 vs ls₁ ls₂ hC hG hD₁ hD₂ hLs i xs m hwp
@@ -2052,15 +2125,24 @@ private theorem zpeelTFAux_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, _, .let_ _ k, h => by
     rw [zpeelTFAux_let]; simp only [PassFlatKit.callsOkTF_let] at h ⊢
     exact zpeelTFAux_callsOk cfg _ _ k h
+  | _, _, .roAddr _ k, h => by
+    rw [zpeelTFAux_roAddr]; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
+    exact zpeelTFAux_callsOk cfg _ _ k h
   | _, _, .load _ _ k, h => by
     rw [zpeelTFAux_load]; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact zpeelTFAux_callsOk cfg _ _ k h
   | cenv, hasOff, .store _ _ k, h => by
     rw [zpeelTFAux_store]; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact zpeelTFAux_callsOk cfg cenv hasOff k h
-  | _, _, .call _ _ _ k, h => by
+  | _, _, .call _ _ _ k _, h => by
     rw [zpeelTFAux_call]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
+  | _, _, .callTable _ _ _ _ k, h => by
+    rw [zpeelTFAux_callTable]; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
+    exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
+  | cenv, hasOff, .stackalloc _ _ _ b k, h => by
+    rw [zpeelTFAux_stackalloc]; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
+    exact ⟨zpeelTFAux_callsOk cfg _ _ b h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
   | cenv, hasOff, .jnz _ t e, h => by
     rw [zpeelTFAux_jnz]; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨zpeelTFAux_callsOk cfg cenv hasOff t h.1, zpeelTFAux_callsOk cfg cenv hasOff e h.2⟩
@@ -2094,10 +2176,8 @@ end
 
 end ZeroPeel
 
-public section
-
 /-- Syntactic well-scopedness preservation for `TFlat.zeroPeelWith`. -/
-theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
+public theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
     {G : List Ty} {D : List (List Ty)} {tf : TFlat rs}
     (h : tf.wfCheck G D = true) : (tf.zeroPeelWith cfg).wfCheck G D = true := by
   dsimp only [TFlat.zeroPeelWith]
@@ -2106,7 +2186,7 @@ theorem TFlat.wfCheck_zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty}
   · exact h
 
 /-- Relational PHOAS well-formedness preservation for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
+public theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) : (f.zeroPeelWith cfg).Wf := by
   dsimp only [Func.zeroPeelWith]
   split
@@ -2115,7 +2195,7 @@ theorem Func.zeroPeelWith_wf (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
   · exact hf
 
 /-- Weakest-precondition semantic refinement for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
+public theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (f.zeroPeelWith cfg) xs m Q X := by
@@ -2130,7 +2210,7 @@ theorem Func.zeroPeelWith_spec (cfg : ZeroPeelConfig := {}) {as rs : List Ty}
   · exact h
 
 /-- Call-closure preservation for `Func.zeroPeelWith`. -/
-theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
+public theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
     {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
@@ -2145,19 +2225,19 @@ theorem Func.zeroPeelWith_callsOk (cfg : ZeroPeelConfig := {})
   · exact hc
 
 /-- Closed-function relational well-formedness preservation for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+public theorem Func.zeroPeel_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (cfg : ZeroPeelConfig := {}) : (f.zeroPeel cfg).Wf :=
   Func.zeroPeelWith_wf cfg hf
 
 /-- Closed-function WP semantic refinement for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+public theorem Func.zeroPeel_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (cfg : ZeroPeelConfig := {}) {Γ : Env} {xs : Tup Val as} {m : Mem 64}
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (f.zeroPeel cfg) xs m Q X :=
   Func.zeroPeelWith_spec cfg hf h
 
 /-- Closed-function call-closure preservation for `Func.zeroPeel`. -/
-theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits)
     (cfg : ZeroPeelConfig := {}) :
@@ -2166,22 +2246,22 @@ theorem Func.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
   Func.zeroPeelWith_callsOk cfg hf hc
 
 /-- Named-function well-formedness preservation for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_wf {fn : Fn} (hfn : fn.Wf) (cfg : ZeroPeelConfig := {}) :
+public theorem Fn.zeroPeel_wf {fn : Fn} (hfn : fn.Wf) (cfg : ZeroPeelConfig := {}) :
     (fn.zeroPeel cfg).Wf := Func.zeroPeel_wf hfn cfg
 
 /-- Named-function WP semantic refinement for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_spec (fn : Fn) (hfn : fn.Wf) (cfg : ZeroPeelConfig := {})
+public theorem Fn.zeroPeel_spec (fn : Fn) (hfn : fn.Wf) (cfg : ZeroPeelConfig := {})
     {Γ : Env} {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (h : Func.spec Γ fn.body xs m Q X) :
     Func.spec Γ (fn.zeroPeel cfg).body xs m Q X := Func.zeroPeel_spec hfn cfg h
 
 /-- Named-function call-closure preservation for `Fn.zeroPeel`. -/
-theorem Fn.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
+public theorem Fn.zeroPeel_callsOk {allowed : List SigEntry} {exits : List Sym}
     {fn : Fn} (hfn : fn.Wf) (hc : fn.callsOk allowed exits) (cfg : ZeroPeelConfig := {}) :
     (fn.zeroPeel cfg).callsOk allowed exits := Func.zeroPeel_callsOk hfn hc cfg
 
 /-- Whole-module soundness preservation under `Fn.zeroPeel`. -/
-theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
+public theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     (cfg : ZeroPeelConfig := {}) :
     ModuleOk Γ { M with fns := M.fns.map (Fn.zeroPeel · cfg) } := by
   refine ⟨?_, ?_⟩
@@ -2200,5 +2280,5 @@ theorem Module.zeroPeel_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
         rw [List.map_map]; exact List.map_congr_left fun _ _ => rfl
       exact ⟨Fn.zeroPeel_wf hWf cfg, hSigPre ▸ Fn.zeroPeel_callsOk hWf hCalls cfg,
         fun xs m Q X hPre => Fn.zeroPeel_spec fn hWf cfg (hSpec xs m Q X hPre)⟩
-end
+
 end LeanQbe.T

@@ -197,6 +197,7 @@ structure LuckySparseInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   m6 : M6Geom hp ext
   lengths : LuckyLengthsOk h vs
   core : ReduceSparseCoreInvW F0 F_cur h vs
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   mark_zero : MarkZero h vs.mark
   lit_mark_zero : LitMarkZero h vs.lit_mark
@@ -216,8 +217,8 @@ theorem LuckySparseInvW.toLearnClauseSparseInvW {F0 : CNF Nat} {F_cur : List (Li
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hinv : LuckySparseInvW F0 F_cur hp h ext vs) :
     LearnClauseSparseInvW F0 F_cur hp h ext vs :=
-  ⟨hinv.m6, hinv.lengths.toLearnClauseLengthsOk, hinv.core, hinv.frame_dec_ok,
-    hinv.lit_mark_zero⟩
+  ⟨hinv.m6, hinv.lengths.toLearnClauseLengthsOk, hinv.core, hinv.first_red_ok,
+    hinv.frame_dec_ok, hinv.lit_mark_zero⟩
 
 theorem LuckySparseInvW.toReduceInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -251,7 +252,7 @@ theorem LuckySparseInvW.set_probing {F0 : CNF Nat} {F_cur : List (List Nat)} {hp
      hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
      hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
      hc.reason_lit_mem⟩,
-    hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
+    hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
 
 /-- Updating `h.probing` preserves `LuckySparseInv`. -/
 theorem LuckySparseInv.set_probing {F0 : CNF Nat} {hp : BitVec 64}

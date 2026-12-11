@@ -55,7 +55,8 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.WasmSfiBulk
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.BulkAudit LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.BulkAudit LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbe.Claims.Core.WasmSfi
 
 public section
@@ -136,7 +137,7 @@ theorem x64_bm_size [hh : Host] (k₀ : Nat)
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧ remFuel.toNat ≤ fuel.toNat ∧
           (st.data.regs.get64 .rax).truncate 32 = status ∧
           st.data.regs.get64 .rdx = remFuel ∧ (st.data.regs.get64 .rcx).truncate 32 = res)
-      ⟨s, Labels.label "test_mem_size"⟩ :=
+      ⟨s, Labels.label! "test_mem_size"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64BulkCert wasmBulkMod_valid rfl wasmBulkQbe_acyclic x64_bm_legalSig
@@ -172,7 +173,7 @@ theorem x64_bm_grow [hh : Host] (k₀ : Nat)
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧ remFuel.toNat ≤ fuel.toNat ∧
           (st.data.regs.get64 .rax).truncate 32 = status ∧
           st.data.regs.get64 .rdx = remFuel ∧ (st.data.regs.get64 .rcx).truncate 32 = res)
-      ⟨s, Labels.label "test_mem_grow"⟩ :=
+      ⟨s, Labels.label! "test_mem_grow"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64BulkCert wasmBulkMod_valid rfl wasmBulkQbe_acyclic x64_bm_legalSig
@@ -209,7 +210,7 @@ theorem x64_bm_fill [hh : Host] (k₀ : Nat)
         ∃ (status : BitVec 32) (remFuel : BitVec 64),
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧ remFuel.toNat ≤ fuel.toNat ∧
           (st.data.regs.get64 .rax).truncate 32 = status ∧ st.data.regs.get64 .rdx = remFuel)
-      ⟨s, Labels.label "test_mem_fill"⟩ :=
+      ⟨s, Labels.label! "test_mem_fill"⟩ :=
   wasm_of_returns_void (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64BulkCert wasmBulkMod_valid rfl wasmBulkQbe_acyclic x64_bm_legalSig
@@ -246,7 +247,7 @@ theorem x64_bm_copy [hh : Host] (k₀ : Nat)
         ∃ (status : BitVec 32) (remFuel : BitVec 64),
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧ remFuel.toNat ≤ fuel.toNat ∧
           (st.data.regs.get64 .rax).truncate 32 = status ∧ st.data.regs.get64 .rdx = remFuel)
-      ⟨s, Labels.label "test_mem_copy"⟩ :=
+      ⟨s, Labels.label! "test_mem_copy"⟩ :=
   wasm_of_returns_void (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64BulkCert wasmBulkMod_valid rfl wasmBulkQbe_acyclic x64_bm_legalSig
@@ -281,7 +282,7 @@ theorem x64_bm_oob [hh : Host] (k₀ : Nat)
         ∃ status : BitVec 32,
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧
           (st.data.regs.get64 .rax).truncate 32 = status)
-      ⟨s, Labels.label "test_mem_copy"⟩ := by
+      ⟨s, Labels.label! "test_mem_copy"⟩ := by
   refine eventually_weaken _ _ _ _ ?_
     (x64_bm_copy k₀ hc hu vmCtx memBase 65536#64 memCap fuel 0xFFFFFFF0#32 0#32 32#32 s ra m₀ R
       hrdi hrsi hrdx hrcx hr8 hsp hm₀ hmem)

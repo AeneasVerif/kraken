@@ -19,7 +19,6 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
 
 /-! ## 1. `validPacket`, Descriptor Lookup, and RIP-Estimate Length Invariance -/
 
@@ -677,6 +676,14 @@ theorem vex3_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bo
   rw [he, hsp, expectedEosz]
   cases w <;> simp [hrw]
 
+public theorem rolesUseZmm_of_rolesHasVec_false {rs : List OpRole} (h : rolesHasVec rs = false) :
+    rolesUseZmm rs = false := by
+  induction rs with
+  | nil => rfl
+  | cons r tl ih =>
+    simp only [rolesHasVec, rolesUseZmm, List.any_cons, Bool.or_eq_false_iff] at h ⊢
+    exact ⟨by cases r <;> simp at h ⊢, ih h.2⟩
+
 theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {w : Width} {rm : RegOrMem w} {pRm : Rm}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {g : BitVec 3}
@@ -705,7 +712,17 @@ theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Boo
       | decide
       | (simp; done)
       | (simp [*]; done)
-      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done)))
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (apply rolesUseZmm_of_rolesHasVec_false; simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) |
+          (apply rolesUseZmm_of_rolesHasVec_false; simp; done) | (simp [*]; done))) :
     xedRmMatches rm o env pc sz labels := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   cases rm with
@@ -727,7 +744,7 @@ theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Boo
     have hrexx := hspF.2.1; have hrexb := hspF.2.2.1
     rw [rmRexXB] at hrexx hrexb
     obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
-      (fun c d32 _ _ hr => hrip a rfl c d32 hr) (by simpa [isMemRm] using hrole)
+      (fun c d32 _ _ hr => hrip a rfl c d32 hr) (by simpa [isMemRm] using hrole) hnz
     exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw ma rfl m hm)
       (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx hnoVec66)⟩
 
@@ -758,14 +775,24 @@ theorem memMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bo
       | decide
       | (simp; done)
       | (simp [*]; done)
-      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done)))
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (apply rolesUseZmm_of_rolesHasVec_false; simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) |
+          (apply rolesUseZmm_of_rolesHasVec_false; simp; done) | (simp [*]; done))) :
     ∃ m, o.mem? = some m ∧ xedMemMatches a m pc sz labels ∧ xedMemWidthMatches w o env := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   have hrexx := hspF.2.1
   have hrexb := hspF.2.2.1
   rw [rmRexXB] at hrexx hrexb
   obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
-    (fun c d32 _ _ hr => hrip c d32 hr) hrole
+    (fun c d32 _ _ hr => hrip c d32 hr) hrole hnz
   exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw m hm)
     (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx hnoVec66)⟩
 
@@ -935,6 +962,18 @@ private theorem aluRegRmDesc_memWidth (k : AluKind) (w8 isMem : Bool) :
     descExpectedMemWidth (aluRegRmDesc k w8 isMem) = (if w8 then "b" else "v") := by
   cases k <;> cases w8 <;> cases isMem <;> decide
 
+@[simp] private theorem rolesUseZmm_aluImmDesc (k : AluKind) (w8 rx mm f8 : Bool) :
+    rolesUseZmm (aluImmDesc k w8 rx mm f8).roles = false := by
+  cases w8 <;> cases rx <;> cases mm <;> cases f8 <;> rfl
+
+@[simp] private theorem rolesUseZmm_aluRegRmDesc (k : AluKind) (w8 isMem : Bool) :
+    rolesUseZmm (aluRegRmDesc k w8 isMem).roles = false := by
+  cases w8 <;> cases isMem <;> rfl
+
+@[simp] private theorem rolesUseZmm_aluMemSrcDesc (k : AluKind) (w8 : Bool) :
+    rolesUseZmm (aluMemSrcDesc k w8).roles = false := by
+  cases w8 <;> rfl
+
 private theorem aluMemSrcDesc_memWidth (k : AluKind) (w8 : Bool) :
     descExpectedMemWidth (aluMemSrcDesc k w8) = (if w8 then "b" else "v") := by
   cases k <;> cases w8 <;> decide
@@ -974,7 +1013,17 @@ theorem packetMatchesDesc_legacy {p : EncPacket} {isOne isRel : Bool} {d : XedFo
         | .none, .none => true | .u8 _, .simm8 => true | .u8 _, .uimm8 => true
         | .u16 _, .simmz => e == 1 | .u32 _, .simmz => e != 1
         | .u16 _, .uimmv => e == 1 | .u32 _, .uimmv => e == 2 | .u64 _, .uimmv => e == 3
-        | _, _ => false) = true) :
+        | _, _ => false) = true)
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (apply rolesUseZmm_of_rolesHasVec_false; simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) |
+          (apply rolesUseZmm_of_rolesHasVec_false; simp; done) | (simp [*]; done))) :
     PacketMatchesDesc p isOne isRel d = true := by
   unfold PacketMatchesDesc
   have hdfOk : (!(d.hasDf64 || d.hasForce64) ||
@@ -984,29 +1033,16 @@ theorem packetMatchesDesc_legacy {p : EncPacket} {isOne isRel : Bool} {d : XedFo
     · simp [hfalse]
     · simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq]
       exact Or.inr ⟨⟨by simp [hsp, hh66], hs1⟩, hs2⟩
-  have hspOk : (match p.spine with
-      | .legacy h66 hF3 rex? =>
-        !d.key.isVex && d.mapNo == expectedLegacyMap p.opcodes &&
-        d.key.req66?.all (· == h66) && (d.key.reqF3 == hF3) && (d.key.vexPp == 0) &&
-        (match rex? with
-         | none => d.key.reqRexW?.all (· == false)
-         | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
-             (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
-        !d.reqNovsr
-      | .vex3 _ _ _ mmmmm w vvvv pp =>
-        d.key.isVex && d.mapNo == mmmmm.toNat && !rolesUseYmm d.roles &&
-        d.key.req66?.isNone && !d.key.reqF3 &&
-        d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&
-        (!d.reqNovsr || vvvv == 0#4)
-      | .vexAvx _ _ _ mmmmm w vvvv l pp =>
-        d.key.isVex && d.mapNo == mmmmm.toNat && (rolesUseYmm d.roles == l) &&
-        d.key.req66?.isNone && !d.key.reqF3 &&
-        d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&
-        (!d.reqNovsr || vvvv == 0#4)) = true := by
-    rw [hsp]
+  have hspOk : (!d.key.isVex && !rolesUseZmm d.roles && d.mapNo == expectedLegacyMap p.opcodes &&
+      d.key.req66?.all (· == h66) && (d.key.reqF3 == hF3) && (d.key.vexPp == 0) &&
+      (match (generalizing := false) rex? with
+       | none => d.key.reqRexW?.all (· == false)
+       | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
+           (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
+      !d.reqNovsr) = true := by
     simp only [Bool.or_eq_false_iff] at hnov
     simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq]
-    refine ⟨⟨⟨⟨⟨⟨hvex, hmap⟩, h66ok⟩, hf3⟩, hpp⟩, ?_⟩, hnov.1⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨hvex, hnz⟩, hmap⟩, h66ok⟩, hf3⟩, hpp⟩, ?_⟩, hnov.1⟩
     cases rex? with
     | none => exact hwok
     | some rx =>
@@ -1014,7 +1050,8 @@ theorem packetMatchesDesc_legacy {p : EncPacket} {isOne isRel : Bool} {d : XedFo
       simp only [Option.elim] at hwok
       simp [hwok, hnov.2]
   simp only [Bool.and_eq_true]
-  exact ⟨⟨⟨⟨⟨⟨by simp [hic], by simp [hopc]⟩, by simp [hsrm]⟩, hmod⟩, hspOk⟩, hdfOk⟩, himm⟩
+  exact ⟨⟨⟨⟨⟨⟨by simp [hic], by simp [hopc]⟩, by simp [hsrm]⟩, hmod⟩,
+    by rw [hsp]; exact hspOk⟩, hdfOk⟩, himm⟩
 
 private theorem expectedEosz_rax (w : Width) (hw : w ≠ .W8) :
     expectedEosz (.legacy (w == .W16) false (mkRex? (w == .W64) false false false false)) =
@@ -1573,7 +1610,17 @@ theorem rmMatches_w8_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
     (hrm : resolveRm (fun _ disp => resRip sz disp) 0 rm = .ok pRm)
     (hrole : RoleOpMatches env (if isMemRm pRm then .mem else .reg8B) o)
     (hmw : ∀ ma, pRm = .mem ma → ∀ m, o.mem? = some m → o.width = "b")
-    (hrip : RipResInv resRip pc sz labels) :
+    (hrip : RipResInv resRip pc sz labels)
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (apply rolesUseZmm_of_rolesHasVec_false; simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) |
+          (apply rolesUseZmm_of_rolesHasVec_false; simp; done) | (simp [*]; done))) :
     xedRmMatches rm o env pc sz labels := by
   have hrex := rexr_of_legacy_mkRex hfin hsp
   cases rm with
@@ -1607,7 +1654,7 @@ theorem rmMatches_w8_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
           env.get "REXB" = (if (addrRexXB ma).2 then 1 else 0) := by
         have h' := hrex.2; rw [rmRexXB] at h'; exact h'
       obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma hxb
-        (fun c d32 _ _ hr => hrip c d32 hr) (by simpa [isMemRm] using hrole)
+        (fun c d32 _ _ hr => hrip c d32 hr) (by simpa [isMemRm] using hrole) hnz
       exact ⟨m, hm, hxm, hmw ma rfl m hm⟩
 
 theorem regSBMatches_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}

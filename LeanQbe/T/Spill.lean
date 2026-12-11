@@ -295,11 +295,12 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
         defWT := dw, defWArr := dwA, opUseArr := markVarsBool uses acc.opUseArr,
         unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, inColdArm, isZ32, lvBank?, seen,
-      .store lv ip _ v a k, acc =>
+      .store lv ip ty v a k, acc =>
     let uses := storeVarIds c.addrDeps c.rmwDeps ip v a
     let (gUse, vUse) := splitBankArr c.banks c.flagHome banksArr flagArr uses
+    let immVecStore := match v with | .imm _ => (vecWidth? I ty).isSome | .var _ => false
     let (gLv, vLv) :=
-      if gUse.isEmpty && vUse.isEmpty then ([], [])
+      if gUse.isEmpty && vUse.isEmpty && !immVecStore then ([], [])
       else match lvBank? with
         | some p => p
         | none => splitBankArr c.banks c.flagHome banksArr flagArr lv
@@ -308,8 +309,9 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
       else addGprPtBlk blk? ip c.nGpr gUse (eraseMany gUse gLv)
         acc.gprPts acc.gprPtBlks acc.gprPtIps
     let vPts :=
-      if vUse.isEmpty then acc.vecPts
-      else addVecPt c.nVec vUse.length (eraseMany vUse vLv) acc.vecPts
+      if vUse.isEmpty && !immVecStore then acc.vecPts
+      else addVecPt c.nVec (vUse.length + if immVecStore then 1 else 0)
+        (eraseMany vUse vLv) acc.vecPts
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let (wsU, seen1) := addSegUseW mult false uses seen acc.weights
@@ -1430,14 +1432,16 @@ def refineColorsArr {I : Isa} (c : Ctx I) (p : ColorPre I) (order : List (Nat ×
     (aSum0 pSum0 : Array Nat := #[]) (gPbArr0 : Array Nat := #[]) : Array (Home I.Cond) :=
   let forceArr := markForceArr p.nv forceEv
   let shareFn := armShareArr p armEvArr
-  let pass := refinePassArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
-    p.antiArr p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps
-    p.numG p.varAnti
+  let pass (st : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) :=
+    refinePassArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
+      p.antiArr p.abiGArr p.zextArr armEvArr p.crossArr bkArr forceArr usedCs shareFn p.useJumps
+      p.numG p.varAnti st p.numV p.abiVArr
   let (h1, a1, p1, gPb1) := pass (hArr0, aSum0, pSum0, gPbArr0)
   let (h2, a2, p2) :=
     if c.cfg.joinCoal then
       swapColorsArrCore c order p.interfDedup p.affNonInterfArr p.antiArr p.abiGArr p.zextArr
         armEvArr p.varBlksArr forceEv usedCs shareFn p.useJumps p.numG p.varAnti h1 a1 p1
+        p.abiVArr
     else (h1, a1, p1)
   let st3 := pass (h2, a2, p2, gPb1)
   let st4 := clusterColorsArrCore c order p.interfDedup p.gVpArr p.gCpArr p.affNonInterfArr
@@ -1485,7 +1489,8 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     if Nat.beq u v then a else pushArr (pushArr a u (v, w)) v (u, w)) (Array.replicate nv [])
   let hasAffOrAbi0 : Array Bool := Id.run do
     let mut a := Array.mkEmpty nv
-    for x in [0:nv] do a := a.push (!((abiGArr[x]!).isEmpty && (affArr0[x]!).isEmpty))
+    for x in [0:nv] do
+      a := a.push (!((abiGArr[x]!).isEmpty && (abiVArr[x]!).isEmpty && (affArr0[x]!).isEmpty))
     a
   let di0 := fnParams.foldl (fun d p => (p, fnParams) :: d) acc.defInterf
   let order := sortByWeight nv ((dedupKeysFast nv di0).map fun x => (wArr.getD x 0, x))
@@ -1494,7 +1499,8 @@ def colorVarsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
   let affArr := if Nat.blt c.nGpr 12 then affArr0 else affNonInterfArr
   let hasAffOrAbi : Array Bool := if Nat.blt c.nGpr 12 then hasAffOrAbi0 else Id.run do
     let mut a := Array.mkEmpty nv
-    for x in [0:nv] do a := a.push (!((abiGArr[x]!).isEmpty && (affArr[x]!).isEmpty))
+    for x in [0:nv] do
+      a := a.push (!((abiGArr[x]!).isEmpty && (abiVArr[x]!).isEmpty && (affArr[x]!).isEmpty))
     a
   let nGprPts := acc.gprPts.length
   let (gPb0, gVpArr, gCpArr, _) := acc.gprPts.foldl
@@ -2049,6 +2055,7 @@ def hints (I : Isa) (f : Fn)
       | some (el2, out2, c2, a2, fh2, t2, bs2, _, _) =>
         (el2, out2, c2, a2, fh2, t2, bs2)
       | none => (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
+  let elideIps := outF.vecElideIps.foldl (fun m ip => m.insert ip true) elideIps
   let destT := optArrToTrie outF.destArr
   let entryT := optArrToTrie outF.entArr
   let preT := optArrToTrie outF.preArr
@@ -2071,7 +2078,9 @@ def hints (I : Isa) (f : Fn)
   let (preFinal, varFinal) := csePreReloads I h1.saved elideIps destT fh.distinctOps entryFinal
     pre1 varT tFinal tBlocksFinal
   { h1 with mulHiIps, flagOnlyBool, entry := entryFinal, pre := preFinal, variant := varFinal,
-            nslots := nslotsFinal }
+            nslots := nslotsFinal,
+            allocBytes := Rega.exprMaxStackBytes 0
+              (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) }
 
 end Spill
 end LeanQbe.T

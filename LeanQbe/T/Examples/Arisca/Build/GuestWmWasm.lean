@@ -259,11 +259,7 @@ private theorem guestWmCodeShardOk : CodeShardOk guestWmCodeEntries guestWm.func
   have hfuncs : guestWm.funcs =
       GuestWmWasmS00.funcsS00 ++ GuestWmWasmS01.funcsS01 ++ GuestWmWasmS02.funcsS02
       ++ GuestWmWasmS03.funcsS03 ++ GuestWmWasmS04.funcsS04 ++ GuestWmWasmS05.funcsS05
-      ++ GuestWmWasmS06.funcsS06 ++ GuestWmWasmS07.funcsS07 ++ GuestWmWasmS08.funcsS08 := by
-    simp only [guestWm, guestWmFuncs, GuestWmWasmS00.funcsS00, GuestWmWasmS01.funcsS01,
-      GuestWmWasmS02.funcsS02, GuestWmWasmS03.funcsS03, GuestWmWasmS04.funcsS04,
-      GuestWmWasmS05.funcsS05, GuestWmWasmS06.funcsS06, GuestWmWasmS07.funcsS07,
-      GuestWmWasmS08.funcsS08, List.append_assoc]
+      ++ GuestWmWasmS06.funcsS06 ++ GuestWmWasmS07.funcsS07 ++ GuestWmWasmS08.funcsS08 := rfl
   rw [hfuncs, guestWmCodeEntries]
   exact (((((((GuestWmWasmS00.shardOkS00.append GuestWmWasmS01.shardOkS01).append
     GuestWmWasmS02.shardOkS02).append GuestWmWasmS03.shardOkS03).append
@@ -277,11 +273,7 @@ private theorem guestWmClean :
   have hfuncs : guestWm.funcs =
       GuestWmWasmS00.funcsS00 ++ GuestWmWasmS01.funcsS01 ++ GuestWmWasmS02.funcsS02
       ++ GuestWmWasmS03.funcsS03 ++ GuestWmWasmS04.funcsS04 ++ GuestWmWasmS05.funcsS05
-      ++ GuestWmWasmS06.funcsS06 ++ GuestWmWasmS07.funcsS07 ++ GuestWmWasmS08.funcsS08 := by
-    simp only [guestWm, guestWmFuncs, GuestWmWasmS00.funcsS00, GuestWmWasmS01.funcsS01,
-      GuestWmWasmS02.funcsS02, GuestWmWasmS03.funcsS03, GuestWmWasmS04.funcsS04,
-      GuestWmWasmS05.funcsS05, GuestWmWasmS06.funcsS06, GuestWmWasmS07.funcsS07,
-      GuestWmWasmS08.funcsS08, List.append_assoc]
+      ++ GuestWmWasmS06.funcsS06 ++ GuestWmWasmS07.funcsS07 ++ GuestWmWasmS08.funcsS08 := rfl
   rw [hfuncs]
   simp only [List.all_append, Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨⟨⟨⟨GuestWmWasmS00.shardCleanS00, GuestWmWasmS01.shardCleanS01⟩,

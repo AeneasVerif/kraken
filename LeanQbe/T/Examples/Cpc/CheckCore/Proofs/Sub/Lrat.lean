@@ -357,21 +357,27 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
       refine wp_jnz_split' (fun hbudB => ?_) (fun _ => by c0fg; exact hret0)
       have hbudPos : 0 < budBv.toNat := lrat_bv_ult_true hbudB
       have hbud1 := lrat_bud_sub1 hbudPos
-      obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
-      have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
-      rcases hcnb with ⟨_, _, _, _, hca0Eq, hca1Eq, _, hcopEq, hcarEq, _,
-        _, _, hcInl2B, _, _, _, _⟩
-      try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
-      refine ⟨true, in0, cert, _, hdag, by rw [hnodeBoundEq]; exact hcurLt, hmBufs, ?_⟩
-      obtain ⟨Rcnode, hmCnode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hcurLt) hmBufs
-      let craw := rawNodeRec in0 cert curBv.toNat
-      change (bytes (rawNodeAddr in0Ptr certPtr in0 cert curBv.toNat) craw.toBytes ⋆ Rcnode) m
-        at hmCnode; dsimp only; try c0_hstraight
-      refine wp_load_bytes_off 8 rfl (by decide) hmCnode (congrArg (_ + ·) rfl)
-        (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
-        craw.slice_op_ar ?_
-      c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => ?_)
-      · obtain ⟨hcopOr, hcar2⟩ :=
+      try c0_hstraight
+      refine callLit hcurLt fun rcur _ hrcurOk => ?_; c0_hstraight
+      refine wp_jnz_split' (fun hrcurB => ?_) (fun _ => ?_)
+      · c0fg
+        exact hQ 1#64 (Or.inr rfl) fun _ => hcurImp (.lit hcurLt (hrcurOk (lrat_bv_eq hrcurB)))
+      · obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
+        have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
+        rcases hcnb with ⟨_, _, _, _, hca0Eq, hca1Eq, _, hcopEq, hcarEq, _,
+          _, _, hcInl2B, _, _, _, _⟩
+        try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddr
+        refine ⟨true, in0, cert, _, hdag, by rw [hnodeBoundEq]; exact hcurLt, hmBufs, ?_⟩
+        obtain ⟨Rcnode, hmCnode⟩ :=
+          focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hcurLt) hmBufs
+        let craw := rawNodeRec in0 cert curBv.toNat
+        change (bytes (rawNodeAddr in0Ptr certPtr in0 cert curBv.toNat) craw.toBytes ⋆ Rcnode) m
+          at hmCnode; dsimp only; try c0_hstraight
+        refine wp_load_bytes_off 8 rfl (by decide) hmCnode (congrArg (_ + ·) rfl)
+          (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
+          craw.slice_op_ar ?_
+        c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => by c0fg; exact hret0)
+        obtain ⟨hcopOr, hcar2⟩ :=
           lrat_opAr_of_decide (raw := craw) hcopEq hcarEq hcor2B .or .inline2
         have hcChB : cnr.a0.toNat < curBv.toNat ∧ cnr.a1.toNat < curBv.toNat := by
           rcases hcInl2B hcar2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
@@ -390,8 +396,6 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
         rw [hca1Eq]; c0fg; exact ihC (cnr.a1.toBitVec, budBv - 1#64, ()) m hbud1
           ⟨rfl, hca1Lt, fun hA1 =>
             hcurImp (.orInline2 hcurLt hcnr hcopOr hcar2 hca0Lt (hrca0Ok hrca01) hA1)⟩
-      · (try c0_hstraight); refine callLit hcurLt fun rcur hr01cur hrcurOk => ?_
-        c0fg; exact hQ rcur hr01cur fun hr1 => hcurImp (.lit hcurLt (hrcurOk hr1))
 /-! ## 6. Workspace Carving, Premise Lookup, & `cpc_check_sub_lrat_wp` -/
 private theorem wp_lrat_init_v2t_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
     {v2tPtr : BitVec 64} {mv : Nat} {v2tWs0 : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -1041,29 +1045,43 @@ private abbrev lratChkHitExpr (in0Ptr certPtr markPtrC : Val i64) (ph : CpcProbH
            .jnz (Arg.var cNeg.fst) (.jump JsNeg.fst (Arg.imm 1, ()))
              (.jump JsNeg.fst (Arg.imm 0, ())))) (.jump JsX.fst (Arg.imm 0, ())))))
 
-private abbrev lratModeStepExpr (in0Ptr certPtr : Val i64) (ph : CpcProbHdr) (ch : CpcCertHdr)
-    (p1 : Tup Val [i32, i32, i32, i32]) (pBase : Tup Val [i64]) (nCh : Tup Val [i32])
-    (st : Tup Val [i32, i32, i32, i32, i64])
+private abbrev lratModeStepExpr (in0Ptr certPtr markPtrC : Val i64) (ph : CpcProbHdr)
+    (ch : CpcCertHdr) (stampBv : Val i64) (p1 : Tup Val [i32, i32, i32, i32])
+    (pBase : Tup Val [i64]) (nCh : Tup Val [i32]) (st : Tup Val [i32, i32, i32, i32, i64])
     (k8 : Tup Val [i32, i32, i32, i32, i32, i32, i32] → Expr Val Cont [i64]) :
     Expr Val Cont [i64] := .group (sig := [[i32, i32, i32, i32, i32, i32, i32]])
     (fun _Js => Blocks.cons k8 Blocks.nil) (fun Js8 =>
     .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var p1.snd.fst, Arg.imm 4, ())) fun c4 =>
-    .jnz (Arg.var c4.fst) (lratNodeAddrExpr in0Ptr certPtr ph ch st.snd.fst fun cAddr =>
-        .group (sig := [[i32, i32, i32]]) (fun _Js => Blocks.cons (fun q =>
-          .jump Js8.fst (Arg.var st.fst, Arg.var q.fst, Arg.var st.snd.snd.fst,
-            Arg.var st.snd.snd.snd.fst, Arg.var q.snd.fst, Arg.imm 1,
-            Arg.var q.snd.snd.fst, ())) Blocks.nil) (fun Js4 =>
-          .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 8, ())) fun pOp =>
-          .load i32 (Arg.var pOp.fst) fun cop =>
-          .let_ (Op.mk (.shl i32) (Arg.imm 2, Arg.imm 16, ())) fun s2 =>
-          .let_ (Op.mk (.or i32) (Arg.imm 10, Arg.var s2.fst, ())) fun opO2 =>
-          .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var cop, Arg.var opO2.fst, ()))
-            fun cO2 => .jnz (Arg.var cO2.fst)
-            (.load i32 (Arg.var cAddr.fst) fun ca0 =>
-             .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 4, ())) fun pA1 =>
-             .load i32 (Arg.var pA1.fst) fun ca1 =>
-             .jump Js4.fst (Arg.var ca1, Arg.var ca0, Arg.imm 0, ()))
-            (.jump Js4.fst (Arg.var st.snd.fst, Arg.var st.snd.fst, Arg.imm 1, ()))))
+    .jnz (Arg.var c4.fst)
+      (.group (sig := [[i32, i32, i32, i32, i32, i32]]) (fun _Js => Blocks.cons (fun r =>
+        .jump Js8.fst (Arg.var r.fst, Arg.var r.snd.fst, Arg.var st.snd.snd.fst,
+          Arg.var r.snd.snd.fst, Arg.var r.snd.snd.snd.fst, Arg.var r.snd.snd.snd.snd.fst,
+          Arg.var r.snd.snd.snd.snd.snd.fst, ())) Blocks.nil) (fun JsM4 =>
+        .let_ (Op.mk (.zext 32 64) (Arg.var st.snd.fst, ())) fun cz =>
+        .let_ (Op.mk (.mul i64) (Arg.var cz.fst, Arg.imm 8, ())) fun coff =>
+        .let_ (Op.mk (.add i64) (Arg.var markPtrC, Arg.var coff.fst, ())) fun cptr =>
+        .load i64 (Arg.var cptr.fst) fun mk =>
+        .let_ (Op.mk (.and i64) (Arg.var mk, Arg.imm 4294967295, ())) fun mklo =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var mklo.fst, Arg.var stampBv, ()))
+          fun cHit => .jnz (Arg.var cHit.fst)
+          (.jump JsM4.fst (Arg.imm 1, Arg.var st.snd.fst, Arg.imm 1, Arg.var st.snd.fst,
+            Arg.imm 0, Arg.imm 0, ()))
+          (lratNodeAddrExpr in0Ptr certPtr ph ch st.snd.fst fun cAddr =>
+            .group (sig := [[i32, i32, i32]]) (fun _Js => Blocks.cons (fun q =>
+              .jump JsM4.fst (Arg.var st.fst, Arg.var q.fst, Arg.var st.snd.snd.snd.fst,
+                Arg.var q.snd.fst, Arg.imm 1, Arg.var q.snd.snd.fst, ())) Blocks.nil)
+              (fun Js4 =>
+                .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 8, ())) fun pOp =>
+                .load i32 (Arg.var pOp.fst) fun cop =>
+                .let_ (Op.mk (.shl i32) (Arg.imm 2, Arg.imm 16, ())) fun s2 =>
+                .let_ (Op.mk (.or i32) (Arg.imm 10, Arg.var s2.fst, ())) fun opO2 =>
+                .let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var cop, Arg.var opO2.fst, ()))
+                  fun cO2 => .jnz (Arg.var cO2.fst)
+                  (.load i32 (Arg.var cAddr.fst) fun ca0 =>
+                   .let_ (Op.mk (.add i64) (Arg.var cAddr.fst, Arg.imm 4, ())) fun pA1 =>
+                   .load i32 (Arg.var pA1.fst) fun ca1 =>
+                   .jump Js4.fst (Arg.var ca1, Arg.var ca0, Arg.imm 0, ()))
+                  (.jump Js4.fst (Arg.var st.snd.fst, Arg.var st.snd.fst, Arg.imm 1, ()))))))
       (.group (sig := [[i32, i32, i32, i32, i32]]) (fun _Js => Blocks.cons (fun q =>
         .jump Js8.fst (Arg.var q.fst, Arg.var st.snd.fst, Arg.var q.snd.fst,
           Arg.var q.snd.snd.fst, Arg.var q.snd.snd.snd.fst,
@@ -1282,19 +1300,20 @@ private def LratModeStepPred (d : DagView) (litMap : Array LitMapEntry)
     (haveChk8 = 1#32 → DagLitInDimacsClause d litMap lits chk8.toNat →
       ∀ j < k8.toNat, ∃ dj, (d.poolForNode ftidBv.toNat)[nr.a0.toNat + j]? = some dj ∧
         dj.toNat < d.nNodes ∧ DagLitInDimacsClause d litMap lits dj.toNat)) ∧
-  (p1.snd.fst = 4#32 → haveChk8 = 1#32 ∧ (DagLitInDimacsClause d litMap lits chk8.toNat →
+  (p1.snd.fst = 4#32 → haveChk8 = 1#32 → DagLitInDimacsClause d litMap lits chk8.toNat →
       (lastCh8 = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
       (lastCh8 = 0#32 → DagFormulaEntailsClause d litMap lits cur8.toNat →
-        DagFormulaEntailsClause d litMap lits ftidBv.toNat)))
+        DagFormulaEntailsClause d litMap lits ftidBv.toNat))
 
 private theorem wp_lrat_mode_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt : Mem 64}
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
-    {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
+    {wfMode : WfMode} {in0Ptr certPtr markPtr markPtrC : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
     {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
     {allNodes : Array ValidNodeInfo}
     {litMap : Array LitMapEntry} {lits : List (Literal Nat)}
-    {ph : CpcProbHdr} {ch : CpcCertHdr} {Rbuf : Mem 64 → Prop}
+    {markWs : List (BitVec 64)} {stamp : Nat} {stampBv : BitVec 64}
+    {ph : CpcProbHdr} {ch : CpcCertHdr} {Rmark Rbuf : Mem 64 → Prop}
     {p1 : Tup Val [i32, i32, i32, i32]} {pBase : Tup Val [i64]}
     {nCh : Tup Val [i32]} {ftidBv : Val i32} {nr : NodeRec}
     {st : Tup Val [i32, i32, i32, i32, i64]}
@@ -1303,6 +1322,10 @@ private theorem wp_lrat_mode_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
     (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
     (hphEq : ph = probHdrAt in0) (hchEq : ch = certHdrAt cert)
     (hnodeBoundEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkPtrEq : markPtrC = markPtr)
+    (hmarkL : markWs.length = (⟨p, c⟩ : DagView).nNodes)
+    (hmarkOk : MarkStampOk ⟨p, c⟩ litMap lits markWs stamp)
+    (hstampBv : stampBv = BitVec.ofNat 64 stamp)
     (hftLt : ftidBv.toNat < (⟨p, c⟩ : DagView).nNodes)
     (hnr : (⟨p, c⟩ : DagView).nodeRec? ftidBv.toNat = some nr)
     (ha0 : p1.snd.snd.fst = nr.a0.toBitVec) (ha1 : p1.snd.snd.snd.fst = nr.a1.toBitVec)
@@ -1314,7 +1337,9 @@ private theorem wp_lrat_mode_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
       (p1.snd.fst = 4#32 ∧ nr.op = NodeOp.or.toUInt16 ∧ nr.ar = .inline2 ∧
         nCh.fst = nr.a1.toBitVec))
     (hBs : pBase.fst = rawLocalPoolBase (decide (p.header.nNodes.toNat ≤ ftidBv.toNat))
-      in0Ptr certPtr in0 cert) (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
+      in0Ptr certPtr in0 cert)
+    (hmMark : (array (t := i64) markPtr markWs ⋆ Rmark) mSt)
+    (hmBufs : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) mSt)
     (hdone0 : st.snd.snd.snd.fst = 0#32)
     (hent01 : st.fst = 0#32 ∨ st.fst = 1#32)
     (hentOk : st.fst = 1#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat)
@@ -1327,61 +1352,93 @@ private theorem wp_lrat_mode_step {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
     (hM4 : p1.snd.fst = 4#32 → DagFormulaEntailsClause ⟨p, c⟩ litMap lits st.snd.fst.toNat →
       DagFormulaEntailsClause ⟨p, c⟩ litMap lits ftidBv.toNat)
     (hk8 : ∀ p8, LratModeStepPred ⟨p, c⟩ litMap lits ftidBv p1 nr p8 → wp Γ Q X (k8 p8) mSt) :
-    wp Γ Q X (lratModeStepExpr in0Ptr certPtr ph ch p1 pBase nCh st k8) mSt := by
+    wp Γ Q X (lratModeStepExpr in0Ptr certPtr markPtrC ph ch stampBv p1 pBase nCh st k8) mSt := by
   let d : DagView := ⟨p, c⟩; rcases st with ⟨ent, cur, k, done, bud, _⟩
   dsimp only at hdone0 hent01 hentOk hcurLt hM1 hM2 hM3 hM4
   have hnb := nodeRec_bounds_of_rawDagCtx hctx hftLt hnr; dsimp only at hnb
   have hInl2B := hnb.2.2.2.2.2.2.2.2.2.2.2.2.1; have hPoolB := hnb.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hmMark' : (array (t := i64) markPtrC markWs ⋆ Rmark) mSt := by rw [hmarkPtrEq]; exact hmMark
   subst hphEq hchEq; refine wp_join_same (LratModeStepPred d litMap lits ftidBv p1 nr)
     (fun _ p8 hp8 => hk8 p8 hp8) (fun Js8 hJs8 => ?_)
   c0_hstraight; refine wp_jnz_split' (fun hc4B => ?_) (fun hc4NB => ?_)
   · have hm4 : p1.snd.fst = 4#32 := lrat_bv_eq hc4B
-    refine lrat_wp_node_addr_join hctx hcurLt fun cAddr hcAddr => ?_
-    obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
-    have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
-    have hca0Eq : (rawNodeRec in0 cert cur.toNat).a0 = cnr.a0.toBitVec := hcnb.2.2.2.2.1
-    have hca1Eq : (rawNodeRec in0 cert cur.toNat).a1 = cnr.a1.toBitVec := hcnb.2.2.2.2.2.1
-    have hcopEq : ((rawNodeRec in0 cert cur.toNat).op_ar &&& 65535#32) =
-      BitVec.ofNat 32 cnr.op.toNat := hcnb.2.2.2.2.2.2.2.1
-    have hcarEq : ((rawNodeRec in0 cert cur.toNat).op_ar >>> 16) =
-      BitVec.ofNat 32 cnr.ar.toUInt16.toNat := hcnb.2.2.2.2.2.2.2.2.1
-    have hcInl2B := hcnb.2.2.2.2.2.2.2.2.2.2.2.2.1
-    obtain ⟨Rcnode, hmCnode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hcurLt) hmBufs
-    let craw := rawNodeRec in0 cert cur.toNat
-    have hmCN : (bytes cAddr craw.toBytes ⋆ Rcnode) mSt := by rw [hcAddr]; exact hmCnode
-    refine wp_join_same (fun q => q.fst.toNat < d.nNodes ∧ q.snd.fst.toNat < d.nNodes ∧
-        (q.snd.snd.fst = 0#32 ∨ q.snd.snd.fst = 1#32) ∧
-        (DagLitInDimacsClause d litMap lits q.snd.fst.toNat →
-          (q.snd.snd.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
-          (q.snd.snd.fst = 0#32 → DagFormulaEntailsClause d litMap lits q.fst.toNat →
-            DagFormulaEntailsClause d litMap lits ftidBv.toNat))) (fun _ q hq => by
-        c0fg; refine hJs8 (ent, q.fst, k, done, q.snd.fst, 1#32, q.snd.snd.fst, ())
-          ⟨hent01, hentOk, hq.1, Or.inr rfl, Or.inl hdone0, ⟨fun _ => hdone0, fun _ => rfl⟩,
-            hq.2.2.1, fun _ => hq.2.1, fun h => absurd (hm4 ▸ h) (by decide),
-            fun h => absurd (hm4 ▸ h) (by decide), fun h => absurd (hm4 ▸ h) (by decide),
-            fun _ => ⟨rfl, hq.2.2.2⟩⟩) (fun Js4 hJs4 => ?_)
+    let m4P (r : Tup Val [i32, i32, i32, i32, i32, i32]) : Prop :=
+      (r.fst = 0#32 ∨ r.fst = 1#32) ∧
+      (r.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+      r.snd.fst.toNat < d.nNodes ∧
+      (r.snd.snd.snd.snd.fst = 0#32 ∨ r.snd.snd.snd.snd.fst = 1#32) ∧
+      (r.snd.snd.fst = 0#32 ∨ r.snd.snd.fst = 1#32) ∧
+      (r.snd.snd.snd.snd.fst = 1#32 ↔ r.snd.snd.fst = 0#32) ∧
+      (r.snd.snd.snd.snd.snd.fst = 0#32 ∨ r.snd.snd.snd.snd.snd.fst = 1#32) ∧
+      (r.snd.snd.snd.snd.fst = 1#32 → r.snd.snd.snd.fst.toNat < d.nNodes) ∧
+      (r.snd.snd.snd.snd.fst = 1#32 → DagLitInDimacsClause d litMap lits r.snd.snd.snd.fst.toNat →
+        (r.snd.snd.snd.snd.snd.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+        (r.snd.snd.snd.snd.snd.fst = 0#32 →
+          DagFormulaEntailsClause d litMap lits r.snd.fst.toNat →
+          DagFormulaEntailsClause d litMap lits ftidBv.toNat))
+    refine wp_join_same m4P (fun _ r hr => by
+      c0fg; refine hJs8 (r.fst, r.snd.fst, k, r.snd.snd.fst, r.snd.snd.snd.fst,
+        r.snd.snd.snd.snd.fst, r.snd.snd.snd.snd.snd.fst, ())
+        ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2.1, hr.2.2.2.2.2.1, hr.2.2.2.2.2.2.1,
+          hr.2.2.2.2.2.2.2.1, fun h => absurd (hm4 ▸ h) (by decide),
+          fun h => absurd (hm4 ▸ h) (by decide), fun h => absurd (hm4 ▸ h) (by decide),
+          fun _ => hr.2.2.2.2.2.2.2.2⟩) (fun JsM4 hJsM4 => ?_)
     try c0_hstraight
-    refine wp_load_bytes_off 8 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
-      (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
-      craw.slice_op_ar ?_
-    c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => by
-      c0fg; exact hJs4 (cur, cur, 1#32, ()) ⟨hcurLt, hcurLt, Or.inr rfl, fun hLit =>
-        ⟨fun _ => hM4 hm4 (.lit hcurLt hLit), fun h => absurd h lrat_1ne0⟩⟩)
-    · obtain ⟨hcopOr, hcar2⟩ := lrat_opAr_of_decide hcopEq hcarEq hcor2B .or .inline2
-      have hcChB : cnr.a0.toNat < cur.toNat ∧ cnr.a1.toNat < cur.toNat := by
-        rcases hcInl2B hcar2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
-        · exact absurd (hcopOr ▸ hdt) (by decide)
-        · exact ⟨h0, h1⟩
-      have hca0Lt := Nat.lt_trans hcChB.1 hcurLt
-      have hca1Lt := Nat.lt_trans hcChB.2 hcurLt; try c0_hstraight
-      refine wp_load_bytes_zero rfl (by decide) hmCN rfl (by rw [craw.toBytes_length]; decide)
-        (by rw [craw.toBytes_length]; decide) craw.slice_a0 ?_; rw [hca0Eq]; try c0_hstraight
-      refine wp_load_bytes_off 4 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
+    refine lrat_wp_load_array_u64 markPtrC cur.toNat (by rw [hmarkL]; exact hcurLt) hmMark'
+      (by dsimp [Arg.val]; rw [lrat_mark_idx_mul8]) ?_
+    c0_hstraight; refine wp_jnz_split' (fun hHitB => ?_) (fun _ => ?_)
+    · have hgd : (markWs.getD cur.toNat 0#64 &&& 0xFFFFFFFF#64) = BitVec.ofNat 64 stamp := by
+        rw [lrat_getD_eq (by rw [hmarkL]; exact hcurLt), ← hstampBv]; exact lrat_bv_eq hHitB
+      have hlitCur : DagLitInDimacsClause d litMap lits cur.toNat :=
+        lrat_dagLitInClause_of_posMark hmarkOk hcurLt hgd
+      c0fg; exact hJsM4 (1#32, cur, 1#32, cur, 0#32, 0#32, ())
+        ⟨Or.inr rfl, fun _ => hM4 hm4 (.lit hcurLt hlitCur), hcurLt, Or.inl rfl, Or.inr rfl,
+          ⟨fun h => absurd h lrat_0ne1, fun h => absurd h lrat_1ne0⟩, Or.inl rfl,
+          fun h => absurd h lrat_0ne1, fun h => absurd h lrat_0ne1⟩
+    · refine lrat_wp_node_addr_join hctx hcurLt fun cAddr hcAddr => ?_
+      obtain ⟨cnr, hcnr⟩ := lrat_nodeRec?_some_of_lt hcurLt
+      have hcnb := nodeRec_bounds_of_rawDagCtx hctx hcurLt hcnr; dsimp only at hcnb
+      have hca0Eq : (rawNodeRec in0 cert cur.toNat).a0 = cnr.a0.toBitVec := hcnb.2.2.2.2.1
+      have hca1Eq : (rawNodeRec in0 cert cur.toNat).a1 = cnr.a1.toBitVec := hcnb.2.2.2.2.2.1
+      have hcopEq : ((rawNodeRec in0 cert cur.toNat).op_ar &&& 65535#32) =
+        BitVec.ofNat 32 cnr.op.toNat := hcnb.2.2.2.2.2.2.2.1
+      have hcarEq : ((rawNodeRec in0 cert cur.toNat).op_ar >>> 16) =
+        BitVec.ofNat 32 cnr.ar.toUInt16.toNat := hcnb.2.2.2.2.2.2.2.2.1
+      have hcInl2B := hcnb.2.2.2.2.2.2.2.2.2.2.2.2.1
+      obtain ⟨Rcnode, hmCnode⟩ := focus_rawNodeRec hdag (by rw [hnodeBoundEq]; exact hcurLt) hmBufs
+      let craw := rawNodeRec in0 cert cur.toNat
+      have hmCN : (bytes cAddr craw.toBytes ⋆ Rcnode) mSt := by rw [hcAddr]; exact hmCnode
+      refine wp_join_same (fun q => q.fst.toNat < d.nNodes ∧ q.snd.fst.toNat < d.nNodes ∧
+          (q.snd.snd.fst = 0#32 ∨ q.snd.snd.fst = 1#32) ∧
+          (DagLitInDimacsClause d litMap lits q.snd.fst.toNat →
+            (q.snd.snd.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
+            (q.snd.snd.fst = 0#32 → DagFormulaEntailsClause d litMap lits q.fst.toNat →
+              DagFormulaEntailsClause d litMap lits ftidBv.toNat))) (fun _ q hq => by
+          c0fg; refine hJsM4 (ent, q.fst, done, q.snd.fst, 1#32, q.snd.snd.fst, ())
+            ⟨hent01, hentOk, hq.1, Or.inr rfl, Or.inl hdone0, ⟨fun _ => hdone0, fun _ => rfl⟩,
+              hq.2.2.1, fun _ => hq.2.1, fun _ => hq.2.2.2⟩) (fun Js4 hJs4 => ?_)
+      try c0_hstraight
+      refine wp_load_bytes_off 8 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
         (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
-        craw.slice_a1 ?_; rw [hca1Eq]; c0fg
-      exact hJs4 (cnr.a1.toBitVec, cnr.a0.toBitVec, 0#32, ()) ⟨hca1Lt, hca0Lt, Or.inl rfl,
-        fun hLit => ⟨fun h => absurd h lrat_0ne1, fun _ hA1 =>
-          hM4 hm4 (.orInline2 hcurLt hcnr hcopOr hcar2 hca0Lt hLit hA1)⟩⟩
+        craw.slice_op_ar ?_
+      c0_hstraight; refine wp_jnz_split' (fun hcor2B => ?_) (fun _ => by
+        c0fg; exact hJs4 (cur, cur, 1#32, ()) ⟨hcurLt, hcurLt, Or.inr rfl, fun hLit =>
+          ⟨fun _ => hM4 hm4 (.lit hcurLt hLit), fun h => absurd h lrat_1ne0⟩⟩)
+      · obtain ⟨hcopOr, hcar2⟩ := lrat_opAr_of_decide hcopEq hcarEq hcor2B .or .inline2
+        have hcChB : cnr.a0.toNat < cur.toNat ∧ cnr.a1.toNat < cur.toNat := by
+          rcases hcInl2B hcar2 with ⟨hdt, _, _, _⟩ | ⟨_, h0, h1⟩
+          · exact absurd (hcopOr ▸ hdt) (by decide)
+          · exact ⟨h0, h1⟩
+        have hca0Lt := Nat.lt_trans hcChB.1 hcurLt
+        have hca1Lt := Nat.lt_trans hcChB.2 hcurLt; try c0_hstraight
+        refine wp_load_bytes_zero rfl (by decide) hmCN rfl (by rw [craw.toBytes_length]; decide)
+          (by rw [craw.toBytes_length]; decide) craw.slice_a0 ?_; rw [hca0Eq]; try c0_hstraight
+        refine wp_load_bytes_off 4 rfl (by decide) hmCN (congrArg (_ + ·) rfl)
+          (by rw [craw.toBytes_length]; decide) (by rw [craw.toBytes_length]; decide)
+          craw.slice_a1 ?_; rw [hca1Eq]; c0fg
+        exact hJs4 (cnr.a1.toBitVec, cnr.a0.toBitVec, 0#32, ()) ⟨hca1Lt, hca0Lt, Or.inl rfl,
+          fun hLit => ⟨fun h => absurd h lrat_0ne1, fun _ hA1 =>
+            hM4 hm4 (.orInline2 hcurLt hcnr hcopOr hcar2 hca0Lt hLit hA1)⟩⟩
   · have hmNe4 : p1.snd.fst ≠ 4#32 := lrat_bv_ne hc4NB
     let stP (q : Tup Val [i32, i32, i32, i32, i32]) : Prop := (q.fst = 0#32 ∨ q.fst = 1#32) ∧
       (q.fst = 1#32 → DagFormulaEntailsClause d litMap lits ftidBv.toNat) ∧
@@ -1568,7 +1625,7 @@ private theorem wp_lrat_mode_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
           (.let_ (Op.mk (.cmp .eq i32 .bool (by decide))
             (Arg.var st.snd.snd.snd.fst, Arg.imm 0, ())) fun cDone => .jnz (Arg.var cDone.fst)
              (.let_ (Op.mk (.sub i64) (Arg.var st.snd.snd.snd.snd.fst, Arg.imm 1, ())) fun bud1 =>
-              lratModeStepExpr in0Ptr certPtr ph ch p1 pBase nCh st fun p8 =>
+              lratModeStepExpr in0Ptr certPtr markPtrC ph ch stampBv p1 pBase nCh st fun p8 =>
                 .group (sig := [[i32, i32]]) (fun _Js => Blocks.cons (fun ed =>
                   .jump Js.fst (Arg.var ed.fst, Arg.var p8.snd.fst, Arg.var p8.snd.snd.fst,
                     Arg.var ed.snd.fst, Arg.var bud1.fst, ())) Blocks.nil) (fun JsED =>
@@ -1630,8 +1687,8 @@ private theorem wp_lrat_mode_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
   refine wp_jnz_split' (fun hdoneB => ?_) (fun _ => by c0fg; exact hEx ent hent01 hentOk)
   have hdone0 := lrat_bv_eq hdoneB
   rcases hDone0 hdone0 with ⟨hM1, hM2, hM3, hM4⟩; c0_hstraight
-  refine wp_lrat_mode_step hRd32 hctx hdag hphEq hchEq hnodeBoundEq hftLt hnr ha0 ha1 hc hBs
-    hmBufs hdone0 hent01 hentOk hcurLt hM1 hM2 hM3 hM4 ?_
+  refine wp_lrat_mode_step hRd32 hctx hdag hphEq hchEq hnodeBoundEq hmarkPtrEq hmarkL hmarkOk
+    hstampBv hftLt hnr ha0 ha1 hc hBs hmMark hmBufs hdone0 hent01 hentOk hcurLt hM1 hM2 hM3 hM4 ?_
   rintro ⟨ent8, cur8, k8, done8, chk8, haveChk8, lastCh8, _⟩
     ⟨he801, he8Ok, hcur8Lt, hhc01, hd801, hhcIff, hlc01, hchk8Lt, hS1, hS2, hS3, hS4⟩
   let edP (ed : Tup Val [i32, i32]) : Prop := (ed.fst = 0#32 ∨ ed.fst = 1#32) ∧
@@ -1712,7 +1769,7 @@ private theorem wp_lrat_mode_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
           rcases hm34 with hm3 | hm4
           · have h0 := (hS3 hm3).1; rw [h0] at hlc1; exact absurd hlc1 (by decide)
           · exact hm4
-        exact hJsL (1#32, 1#32, ()) ⟨Or.inr rfl, fun _ => ((hS4 hm4).2 hlit).1 hlc1,
+        exact hJsL (1#32, 1#32, ()) ⟨Or.inr rfl, fun _ => ((hS4 hm4 hhc1) hlit).1 hlc1,
           fun hd => absurd hd (by decide)⟩
       · c0fg
         have hlc0 : lastCh8 = 0#32 :=
@@ -1720,7 +1777,7 @@ private theorem wp_lrat_mode_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mSt :
         refine hJsL (ent8, done8, ()) ⟨he801, he8Ok, fun _ => ?_⟩
         refine ⟨fun hm => by rw [hm] at hm34; rcases hm34 with h | h <;> exact absurd h (by decide),
           fun hm => by rw [hm] at hm34; rcases hm34 with h | h <;> exact absurd h (by decide),
-          fun hm => ⟨(hS3 hm).2.1, (hS3 hm).2.2 hhc1 hlit⟩, fun hm => ((hS4 hm).2 hlit).2 hlc0⟩
+          fun hm => ⟨(hS3 hm).2.1, (hS3 hm).2.2 hhc1 hlit⟩, fun hm => ((hS4 hm hhc1) hlit).2 hlc0⟩
   · c0fg
     have hhc0 : haveChk8 = 0#32 :=
       hhc01.resolve_right (of_decide_eq_false (by dsimp [Arg.val] at hcChk0; exact hcChk0))

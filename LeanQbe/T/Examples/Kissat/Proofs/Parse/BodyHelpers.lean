@@ -175,7 +175,7 @@ public theorem parseHdrBounds_tumble_init {h : FullHdr} (hb : ParseHdrBounds h)
 
 public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
-  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+  Lib.arrLensOk_congr_hdr hc hl
 
 public theorem arrLensOk_set_glue_used {h : FullHdr} {vs : ArrVals} (hl : ArrLensOk h parseArrs vs)
     {gu' : List (BitVec 32)} (hgu : gu'.length = 64) :
@@ -288,6 +288,7 @@ public theorem parseSparseInvW_tumble_init_any {F0 : CNF Nat} {F_cur : List (Lis
         rcases hsp.last_learned i hi with heq | href
         · exact Or.inl heq
         · simp [arenaClauseRefs, arenaScanRefs, hal_h] at href
+      first_red_ok := hsp.first_red_ok
       extend_len_le := by change (0#64).toNat ≤ h.extend_cap.toNat; simp
       dense_zero := hsp.dense_zero }
 
@@ -375,6 +376,7 @@ public theorem parseSparseInvW_tumble_init_false {F_cur : List (List Nat)}
       marks_clear := hsp1.marks_clear
       arena_nodup := hsp1.arena_nodup
       last_learned := hsp1.last_learned
+      first_red_ok := hsp1.first_red_ok
       extend_len_le := hsp1.extend_len_le
       dense_zero := hsp1.dense_zero }
 
@@ -425,6 +427,11 @@ public theorem parseSparseInvW_of_propSearch {F0 : CNF Nat} {F_cur : List (List 
         exact (hp.map (· / 2)).nodup_iff.mpr (hsp.arena_nodup r hr0 (hgb.symm.trans hng))
       last_learned := fun i hi => by
         rcases hsp.last_learned i hi with hff | href
+        · exact Or.inl hff
+        · exact Or.inr (by
+            change _ ∈ arenaClauseRefs arena' h.arena_len.toNat; rw [hperm.1]; exact href)
+      first_red_ok := by
+        rcases hsp.first_red_ok with hff | href
         · exact Or.inl hff
         · exact Or.inr (by
             change _ ∈ arenaClauseRefs arena' h.arena_len.toNat; rw [hperm.1]; exact href)
@@ -910,6 +917,7 @@ public theorem parseSparseInvW_congr_not_tf {F0 : CNF Nat} {F_cur : List (List N
       (vs' := vs') hsp.watch_ok rfl rfl rfl rfl har hwv hws
   exact ⟨hcw, hwat, hsp.cur_level_zero, by simpa [hmk, hlm] using hsp.marks_clear,
     by simpa [har] using hsp.arena_nodup, by simpa [har, hll] using hsp.last_learned,
+    by simpa [FirstReducibleOk, har] using hsp.first_red_ok,
     hsp.extend_len_le, hsp.dense_zero⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

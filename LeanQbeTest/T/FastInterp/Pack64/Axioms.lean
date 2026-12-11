@@ -10,7 +10,6 @@ import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.AttestBridge
-import LeanQbe.T.FastInterp.FuseLemmas
 
 /-!
 # FastInterp Pack64 Axiom Audit (`Pack64.Axioms`)
@@ -390,27 +389,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.compileAutoPar
 
 /-- info:
-'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar
-
-/-- info:
-'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_pre'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_pre
-
-/-- info:
-'LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_post'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocFusePar_post
-
-/-- info:
 'LeanQbe.T.FastInterp.dec_op136'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -689,33 +667,5 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.dec_op142
-
-/-- info:
-'LeanQbe.T.FastInterp.foldAmodeProg_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.foldAmodeProg_sound
-
-/-- info:
-'LeanQbe.T.FastInterp.elimDeadProg1_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.elimDeadProg1_sound
-
-/-- info:
-'LeanQbe.T.FastInterp.fuseAmode_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.fuseAmode_sound
-
-/-- info:
-'LeanQbe.T.FastInterp.fuse_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.fuse_sound
 
 end LeanQbeTest.T.FastInterp.Pack64.Axioms

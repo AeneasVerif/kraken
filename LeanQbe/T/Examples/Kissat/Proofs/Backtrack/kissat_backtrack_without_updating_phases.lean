@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure BtLoopSt (h0 : FullHdr) (vals0 : List (BitVec 8))
     (lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 : List (BitVec 32))
@@ -56,9 +56,6 @@ private structure BtLoopSt (h0 : FullHdr) (vals0 : List (BitVec 8))
   ps : List (BitVec 32)
   inv : BtRawLoopInv h0 vals0 lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 q_start target_lvl
     hcur p q q_idx q_stamp vals lvl rsns trl tpos hp ps
-
-private theorem bv64_mul4_div4 {a : BitVec 64} (ha : a.toNat < 2 ^ 31) :
-    (a * 4#64).toNat / 4 = a.toNat := by grind
 
 private theorem btRaw_hdr_post_comm_eq (h : FullHdr)
     (hl unass' qsi' qss' te' prop' cl' : BitVec 64) :

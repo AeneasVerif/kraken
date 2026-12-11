@@ -187,6 +187,22 @@ def armSlotLdIns (rd : Reg) (i : Nat) : List Instr :=
 def armSlotLd (rd : Reg) (i : Nat) : List Directive :=
   emitClean (armSlotLdIns rd i)
 
+/-- Internal instruction stream for `armSpOff` (`rd := sp + off`). -/
+def armSpOffIns (rd : Reg) (off : Nat) : List Instr :=
+  match rd with
+  | .reg xd =>
+    if armFitsImm12 off then
+      [armInsI (.ADD_e (.low (.reg xd) .W64) (.low .SP .W64)
+        (.imm { imm := .int64 (Int64.ofNat off), shift := .S0 }))]
+    else
+      [armLdrPoolI .X16 off,
+       armInsI (.ADD_e (.low (.reg xd) .W64) (.low .SP .W64) (.ext (armUxtx .X16)))]
+  | .SP => []
+
+/-- Materialize `sp + off` into 64-bit register `rd` (`maskNone` flags). -/
+def armSpOff (rd : Reg) (off : Nat) : List Directive :=
+  emitClean (armSpOffIns rd off)
+
 /-- Internal instruction stream for `armStpSpXReg`. -/
 def armStpSpXRegIns (r1 r2 : XReg) (o : Nat) : List Instr :=
   if armFitsPairOff o then [armInsI (.STP (zr r1 .W64) (zr r2 .W64) (atOff .SP o))]
@@ -399,8 +415,73 @@ def armJmpRegIns : Reg → List Instr
 def armJmpReg (r : Reg) : List Directive :=
   emitClean (armJmpRegIns r)
 
+/-- PC-relative symbol address `adr xd, sym` (`±1 MiB`). -/
+abbrev armAdrI (d : XReg) (sym : Sym) : Instr :=
+  armInsI (.ADR (zr d .W64) (.label sym))
+
+/-- PC-relative symbol address `adr xd, sym` (`±1 MiB`). -/
+def armAdr (d : XReg) (sym : Sym) : Directive :=
+  .instr (armAdrI d sym)
+
+/-- Indirect jump-table call sequence `[adr x16, tbl; add x16, x16, xr, lsl #2; blr x16]`
+(no-op for unallocatable `.SP`). -/
+def armCallTableIns (tblName : Sym) : Reg → List Instr
+  | .reg x =>
+    [ armAdrI .X16 tblName
+    , armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+        { reg := zr x .W64, amount := 2, shift := .LSL })
+    , armInsI (.BLR (zr .X16 .W64)) ]
+  | .SP => []
+
+/-- Indirect jump-table call sequence `adr x16, tbl; add x16, x16, r, lsl #2; blr x16`. -/
+def armCallTable (tblName : Sym) (r : Reg) : List Directive :=
+  emitClean (armCallTableIns tblName r)
+
+/-- Large-code-model (`±4 GiB`) indirect jump-table call sequence
+`[adrp x16, tbl; add x16, x16, :lo12:tbl; add x16, x16, xr, lsl #2; blr x16]`
+(no-op for unallocatable `.SP`). -/
+def armCallTableLargeIns (tblName : Sym) : Reg → List Instr
+  | .reg x =>
+    [ armInsI (.ADRP (zr .X16 .W64) (.label tblName))
+    , armInsI (.ADD_e (.low (.reg .X16) .W64) (.low (.reg .X16) .W64)
+        (.imm { imm := .lo12 (.label tblName), shift := .S0 }))
+    , armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+        { reg := zr x .W64, amount := 2, shift := .LSL })
+    , armInsI (.BLR (zr .X16 .W64)) ]
+  | .SP => []
+
+/-- Large-code-model (`±4 GiB`) indirect jump-table call sequence
+`adrp x16, tbl; add x16, x16, :lo12:tbl; add x16, x16, r, lsl #2; blr x16`. -/
+def armCallTableLarge (tblName : Sym) (r : Reg) : List Directive :=
+  emitClean (armCallTableLargeIns tblName r)
+
+/-- SFI bounds-clamped (`IC-4e`) large-code-model (`±4 GiB`) indirect jump-table call sequence
+`[cmp xr, #bound; csel x17, xr, xzr, lo; adrp x16, tbl; add x16, x16, :lo12:tbl;
+  add x16, x16, x17, lsl #2; blr x16]` (`1 ≤ bound < 4096`; branchless `FEAT_DIT`-safe;
+uses only scratch `x16`, `x17` and flags; no-op for unallocatable `.SP`). -/
+def armCallTableLargeSfiIns (tblName : Sym) (bound : Nat) : Reg → List Instr
+  | .reg x =>
+    [ armInsI (.SUBS_e (xzr .W64) (.low (.reg x) .W64)
+        (.imm { imm := .int64 (Int64.ofNat bound), shift := .S0 }))
+    , armInsI (.CSEL (zr .X17 .W64) (zr x .W64) (xzr .W64) .LO)
+    , armInsI (.ADRP (zr .X16 .W64) (.label tblName))
+    , armInsI (.ADD_e (.low (.reg .X16) .W64) (.low (.reg .X16) .W64)
+        (.imm { imm := .lo12 (.label tblName), shift := .S0 }))
+    , armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+        { reg := zr .X17 .W64, amount := 2, shift := .LSL })
+    , armInsI (.BLR (zr .X16 .W64)) ]
+  | .SP => []
+
+/-- SFI bounds-clamped (`IC-4e`) large-code-model indirect jump-table call sequence. -/
+def armCallTableLargeSfi (tblName : Sym) (bound : Nat) (r : Reg) : List Directive :=
+  emitClean (armCallTableLargeSfiIns tblName bound r)
+
+/-- Executable `.text` 4-byte trampoline table `.label tbl.name; b f₀; b f₁; …`. -/
+def armEmitTable (tbl : CallTable) : List Directive :=
+  .label tbl.name :: emitClean (tbl.targets.map armJmpI)
+
 /-- AAPCS64 Arm64 `FrameIsa` instance (`allocatable`: `x0..x15`, `calleeSaved`: `x19..x29`,
-`scratch`: `x16..x17`, `raRegs`: `[x30]`, `argRegs`/`retRegs`: `x0..x7`). -/
+`scratch`: `x16..x17`, `raRegs`: `[x30]`, `argRegs`/`retRegs`: `x0..x7`, `callIdxReg?`: `x9`). -/
 @[reducible] def armFrame : FrameIsa Reg Directive where
   label := .label
   sp := .SP
@@ -430,6 +511,17 @@ def armJmpReg (r : Reg) : List Directive :=
   exitJmp sym := emitClean [armJmpI sym]
   ret := emitClean [armRetI]
   leafZeroFrame := true
+  callIdxReg? := some (.reg .X9)
+  tableStride := 4
+  callTable := armCallTable
+  emitTable := armEmitTable
+  roAddr? := some (fun rd sym => armSymAddrReg sym rd)
+  spOff? := some armSpOff
+
+/-- Large-code-model (`±4 GiB`) AAPCS64 Arm64 `FrameIsa` using `ADRP + ADD :lo12:` for
+indirect jump-table dispatch (`armCallTableLarge`). -/
+@[reducible] def armFrameLarge : FrameIsa Reg Directive :=
+  { armFrame with callTable := armCallTableLarge }
 
 /-- AAPCS64 Arm64 frame predicates (`Prop`-valued invariants, zero `*Lemmas*` imports). -/
 @[reducible] def armFramePreds : FramePreds armMach where

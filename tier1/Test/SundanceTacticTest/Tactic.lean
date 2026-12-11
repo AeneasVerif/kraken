@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import SundanceTactic.Tactic
+public import SundanceTacticTest.AxiomCheck
 public meta import SundanceTactic.Tactic
+public meta import SundanceTacticTest.AxiomCheck
 public meta import Lean
 
 /-!
@@ -19,25 +21,6 @@ Positive goals per theory (Prop, LIA, UF, mixed `QF_UFLIA`), one per checker rea
 
 set_option autoImplicit false
 
-open Lean Elab Command
-
-/-- Fail unless the axioms of `n` are standard plus exactly one `runExec` observation axiom
-(`_interp_obs*` or `_native_obs*`; only the given kind if `interp` / `native` is given). -/
-elab "#assert_sundance_axioms " n:ident kind:(ppSpace ident)? : command => liftTermElabM do
-  let n ← realizeGlobalConstNoOverloadWithInfo n
-  let axs ← collectAxioms n
-  let std := [``propext, ``Classical.choice, ``Quot.sound]
-  let obs := axs.filter fun a => !std.contains a
-  let kinds := match kind.map (·.getId.toString) with
-    | some k => [s!"_{k}_obs"]
-    | none => ["_interp_obs", "_native_obs"]
-  let isObs (a : Name) : Bool := match privateToUserName a with
-    | .str _ s => kinds.any fun k => s.startsWith k
-    | _ => false
-  unless obs.all isObs do
-    throwError "unexpected axioms {obs}"
-  unless obs.size == 1 do throwError "expected one observation axiom, got {obs}"
-
 /-! ## Prop -/
 
 theorem prop_em (p : Prop) : p ∨ ¬p := by sundance
@@ -48,6 +31,10 @@ theorem prop_mp (p q : Prop) (hp : p) (hpq : p → q) : q := by sundance
 
 theorem prop_iff (p q r : Prop) (h₁ : p ↔ q) (h₂ : q ↔ r) : p ↔ r := by sundance
 
+theorem prop_eq_and_iff (p q r : Prop) (h₁ : (p = q) → (p ↔ q) → r) (h₂ : p = q) : r := by
+  sundance
+#assert_sundance_axioms prop_eq_and_iff
+
 /-! ## LIA -/
 
 theorem lia_lt (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
@@ -55,6 +42,11 @@ theorem lia_lt (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 
 theorem lia_lin (x y : Int) (h₁ : 2 * x + y ≤ 3) (h₂ : y * 3 ≥ 9) (h₃ : x ≥ 1) : False := by
   sundance
+
+theorem lia_mul_comm_coexist (a : Int) (f : Int → Int) (h : (a * 2) + (2 * a) = 12) :
+    a = 3 ∧ f (a * 2) = f (2 * a) := by
+  sundance
+#assert_sundance_axioms lia_mul_comm_coexist
 
 /-! ## UF -/
 
@@ -96,14 +88,19 @@ theorem uflia_usort_pred (α : Type) (a b : α) (f : α → Int) (P : α → Pro
   sundance
 #assert_sundance_axioms uflia_usort_pred
 
+theorem uflia_unemitted_bv_atom (α : Type) (u v : α) (f : α → Int) (x : BitVec 8)
+    (Q : BitVec 8 → Type → Prop) (_hq : Q x Int) (h : u = v) : f u = f v := by
+  sundance
+#assert_sundance_axioms uflia_unemitted_bv_atom
+
 /-! ## Checker realization (`sundance.checker`) -/
 
 set_option sundance.checker "interp" in
 theorem checker_interp (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 #assert_sundance_axioms checker_interp interp
 
--- Follow-on shard PR adds `NativeCheckCoreExt` (`@[native_realization]` for `checkCoreExtUnit`);
--- until then, `sundance.checker "native"` fails closed with no silent fallback.
+-- Without importing `Tier1.Host.CheckCoreExt{X64,Arm64}`, `sundance.checker "native"` fails closed
+-- with no silent fallback to the interpreter.
 /--
 error: attest: no Realization for `LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtUnit`
 -/
@@ -111,19 +108,80 @@ error: attest: no Realization for `LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.c
 set_option sundance.checker "native" in
 example (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 
-/-! ## Negative -/
+/-! ## Negative & SAT countermodels (`sundance.showModel`) -/
 
+-- `SATM` (`Prop` counterexample)
 /--
-error: sundance: the hypotheses and the negated goal are satisfiable (in the fragment: 2 hypotheses, 6 nodes)
+satisfiable (in the fragment: 2 hypotheses, 6 nodes)
+counterexample:
+  p := False
+  q := True
 -/
-#guard_msgs in
+#guard_msgs (substring := true) in
 example (p q : Prop) (h : p ∨ q) : p := by sundance
 
+-- `LRMD` (`Int` LIA counterexample)
 /--
-error: sundance: the hypotheses and the negated goal are satisfiable (in the fragment: 2 hypotheses, 7 nodes)
+satisfiable (in the fragment: 2 hypotheses, 7 nodes)
+counterexample:
+  x := 0
+  y := 0
 -/
-#guard_msgs in
+#guard_msgs (substring := true) in
 example (x y : Int) (h : x ≤ y) : x < y := by sundance
+
+-- `UFMD` (uninterpreted sort & function-table counterexample)
+/--
+counterexample:
+  a := u!2
+  b := u!4
+  f := [u!2 ↦ u!4]
+-/
+#guard_msgs (substring := true) in
+example (α : Type) (a b : α) (f : α → α) (h : f a = b) : a = b := by sundance
+
+-- `LRMD` + `UFT1` (`mixUflia` lowered `usort` `u!{z}` + `propInd` `True`/`False` predicate)
+/--
+counterexample:
+  a := u!0
+  x := 0
+  b := u!1
+  P := [u!0 ↦ True, u!1 ↦ False]
+-/
+#guard_msgs (substring := true) in
+example (α : Type) (a b : α) (x : Int) (P : α → Prop) (h₁ : P a) (h₂ : x ≤ 0) : P b := by
+  sundance
+
+-- `sundance.showModel false` suppresses the counterexample block (compact fallback)
+/-- satisfiable (in the fragment: 2 hypotheses, 6 nodes) -/
+#guard_msgs (substring := true) in
+set_option sundance.showModel false in
+example (p q : Prop) (h : p ∨ q) : p := by sundance
+
+open Lean Meta in
+run_meta do
+  -- 1. `sundance.showModel false` omits `counterexample:` (exact compact fallback).
+  withLocalDeclD `p (mkSort 0) fun p =>
+  withLocalDeclD `h (mkApp (mkConst ``Not) p) fun _ => do
+    let g := (← mkFreshExprMVar p).mvarId!
+    let opts := SundanceTactic.sundance.showModel.set (← getOptions) false
+    let msg ← withOptions (fun _ => opts) do
+      try
+        SundanceTactic.sundanceCore g
+        pure ""
+      catch e =>
+        e.toMessageData.toString
+    let want := "sundance: the hypotheses and the negated goal are satisfiable " ++
+      "(in the fragment: 2 hypotheses, 4 nodes)"
+    unless msg == want do
+      throwError "unexpected `showModel false` error:\n{msg}"
+    -- 2. Malformed/empty model bytes cleanly return `none` for compact fallback.
+    let g2 ← SundanceTactic.negateGoal (← mkFreshExprMVar p).mvarId!
+    let r ← g2.withContext (SundanceTactic.reifyHyps g2)
+    if (← SundanceTactic.formatCountermodel r ByteArray.empty).isSome then
+      throwError "expected `none` on empty model bytes"
+    if (SundanceTactic.parseModel (ByteArray.mk #[1, 2, 3, 4, 5, 6, 7, 8])).isSome then
+      throwError "expected `none` on unknown model magic"
 
 -- Ternary UF congruence in LIA (`n_args > 2` in `LiraSmt2` `CPCP` emission) returns `UNKNOWN`.
 /--

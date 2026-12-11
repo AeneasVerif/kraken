@@ -848,6 +848,9 @@ u64 cpc_lrat_formula_entails_cl(u64 work_ptr, u64 lm_ptr, u64 n_lits_and_info, u
       u64 budget = (u64)st->total_nodes + 1ULL;
       while (budget > 0ULL) {
         budget = budget - 1ULL;
+        if (cpc_lrat_lit_in_clause(work_ptr, lm_ptr, n_lits, n_lits_and_info, cur) == 1ULL) {
+          return 1ULL;
+        }
         const CpcNodeRec *cnr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, cur);
         if (cnr->op_ar == (CPC_OP_OR | (CPC_AR_INLINE2 << 16u))) {
           if (cpc_lrat_lit_in_clause(work_ptr, lm_ptr, n_lits, n_lits_and_info, cnr->a0) == 0ULL) {
@@ -855,7 +858,7 @@ u64 cpc_lrat_formula_entails_cl(u64 work_ptr, u64 lm_ptr, u64 n_lits_and_info, u
           }
           cur = cnr->a1;
         } else {
-          return cpc_lrat_lit_in_clause(work_ptr, lm_ptr, n_lits, n_lits_and_info, cur);
+          return 0ULL;
         }
       }
       return 0ULL;
@@ -1034,15 +1037,21 @@ u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr) {
               u32 have_chk = 1u;
               u32 last_ch = 0u;
               if (mode == 4u) {
-                u64 caddr = ((u64)cur < prob_n_nodes)
-                  ? (prob_node_base + ((u64)cur << 4ULL))
-                  : (cert_node_base + (((u64)cur - prob_n_nodes) << 4ULL));
-                const CpcNodeRec *cnr = (const CpcNodeRec *)caddr;
-                if (cnr->op_ar == (CPC_OP_OR | (CPC_AR_INLINE2 << 16u))) {
-                  chk = cnr->a0;
-                  cur = cnr->a1;
+                if ((mark[cur] & 0xFFFFFFFFULL) == stamp) {
+                  entailed = 1u;
+                  done = 1u;
+                  have_chk = 0u;
                 } else {
-                  last_ch = 1u;
+                  u64 caddr = ((u64)cur < prob_n_nodes)
+                    ? (prob_node_base + ((u64)cur << 4ULL))
+                    : (cert_node_base + (((u64)cur - prob_n_nodes) << 4ULL));
+                  const CpcNodeRec *cnr = (const CpcNodeRec *)caddr;
+                  if (cnr->op_ar == (CPC_OP_OR | (CPC_AR_INLINE2 << 16u))) {
+                    chk = cnr->a0;
+                    cur = cnr->a1;
+                  } else {
+                    last_ch = 1u;
+                  }
                 }
               } else if (k >= n_ch) {
                 have_chk = 0u;

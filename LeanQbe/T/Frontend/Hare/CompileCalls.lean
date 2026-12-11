@@ -43,9 +43,13 @@ mutual
       (ha : ∀ s ∈ a₁, s ∈ a₂) {rs : List Ty} :
       ∀ (e : QExpr UV UL rs), e.callsOk a₁ ex → e.callsOk a₂ ex
     | .let_ _ k, h => expr_callsOk_mono ha (k _) h
+    | .roAddr _ k, h => expr_callsOk_mono ha (k ()) h
     | .load _ _ k, h => expr_callsOk_mono ha (k ()) h
     | .store _ _ k, h => expr_callsOk_mono ha k h
-    | .call _ _ k, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩
+    | .call _ _ k _, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono ha (k _) hk⟩
+    | .callTable _ _ _ k, ⟨hm, hk⟩ => ⟨fun f hf => ha _ (hm f hf), expr_callsOk_mono ha (k _) hk⟩
+    | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
+        ⟨expr_callsOk_mono ha (body () ()) hb, expr_callsOk_mono ha (k _) hk⟩
     | .jnz _ t e, ⟨ht, he⟩ => ⟨expr_callsOk_mono ha t ht, expr_callsOk_mono ha e he⟩
     | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
     | .exit _ _, h => h
@@ -344,229 +348,246 @@ private theorem unwindIfNeverT_callsOk (r : HareTy)
   | never => exact unwindT_callsOk allowed exits hds he
   | _ => exact he
 
-/-! ## 2. Expression `callsOk` Theorem -/
+/-! ## 2. Expression `callsOk` Theorem (De-Mutualized via `wf_rec_bundle`) -/
 
-mutual
-  private theorem compileExpr_callsOk (hex : hareAbortSym ∈ exits) :
-      {retTy t : HareTy} →
-      {Gv : VarCtx (fun _ => Unit) (HVar UV)} →
-      {Gl : LblCtx (fun _ => Unit) (HLabel UL)} →
-      {Gf : FnCtx HFn HFn} →
-      {e₀ : Expr (fun _ => Unit) (fun _ => Unit) HFn retTy t} →
-      {e₁ : Expr (HVar UV) (HLabel UL) HFn retTy t} →
-      Expr.Wf Gv Gl Gf e₀ e₁ →
-      ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
-        {k : HVar UV t → QExpr UV UL rs}
-        {retK : HVar UV retTy → QExpr UV UL rs},
-        (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
-        (∀ d ∈ cds, DeferCallsOk allowed exits d) →
-        (∀ v, (k v).callsOk allowed exits) →
-        (∀ rv, (retK rv).callsOk allowed exits) →
-        (compileExpr cds k retK e₁).callsOk allowed exits
-    | _, _, _, _, _, _, _, .var _ => fun _ _ hk _ => hk _
-    | _, _, _, _, _, _, _, .const _ => fun _ _ hk _ => hk _
-    | _, _, _, _, _, _, _, .unop op he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun x => emitUnOp_callsOk allowed exits op x hk) hret
-    | _, _, _, _, _, _, _, .binop op h1 h2 => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex h1 hGf hcds (fun x =>
-          compileExpr_callsOk hex h2 hGf hcds
-            (fun y => emitBinOp_callsOk allowed exits op x y hk) hret) hret
-    | _, _, _, _, _, _, _, .cast op he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds
-          (fun x => emitCastOp_callsOk allowed exits hex op x hk) hret
-    | _, _, _, _, _, _, _, .isType m he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds
-          (fun x => emitIsType_callsOk allowed exits m x (fun b => hk (b, ()))) hret
-    | _, _, _, _, _, _, _, .isNull he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .mkTuple hes => fun hGf hcds hk hret =>
-        compileExprList_callsOk hex hes hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .projTuple _ he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .mkStruct _ _ hes => fun hGf hcds hk hret =>
-        compileExprFields_callsOk hex hes hGf hcds hk hret
-    | _, _, _, _, _, _, _, .projStruct _ he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .mkSlice hd hl hc => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hd hGf hcds (fun _ =>
-          compileExpr_callsOk hex hl hGf hcds (fun _ =>
-            compileExpr_callsOk hex hc hGf hcds (fun _ => hk _) hret) hret) hret
-    | _, _, _, _, _, _, _, .sliceLen he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .sliceCap he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, _, _, _, _, _, _, .sliceData he => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => hk _) hret
-    | _, t, _, _, _, _, _, .deref hp => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hp hGf hcds
-          (fun (a, ()) => emitLoadHare_callsOk allowed exits t a hk) hret
-    | _, _, _, _, _, _, _, .store (t := elemTy) hp hv => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hp hGf hcds (fun (a, ()) =>
-          compileExpr_callsOk hex hv hGf hcds
-            (fun v => emitStoreHare_callsOk allowed exits elemTy a v (hk ())) hret) hret
-    | _, elemTy, _, _, _, _, _, .sliceIndex hs hi => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hs hGf hcds (fun _ =>
-          compileExpr_callsOk hex hi hGf hcds
-            (fun _ => ⟨emitLoadHare_callsOk allowed exits elemTy _ hk, hex⟩) hret) hret
-    | _, _, _, _, _, _, _, .sliceStore (t := elemTy) hs hi hv => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hs hGf hcds (fun _ =>
-          compileExpr_callsOk hex hi hGf hcds (fun _ =>
-            ⟨compileExpr_callsOk hex hv hGf hcds
-              (fun v => emitStoreHare_callsOk allowed exits elemTy _ v (hk ())) hret,
-             hex⟩) hret) hret
-    | _, _, _, _, _, _, _, .subslice hs hlo hhi => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hs hGf hcds (fun _ =>
-          compileExpr_callsOk hex hlo hGf hcds (fun _ =>
-            compileExpr_callsOk hex hhi hGf hcds (fun _ => ⟨hk _, hex⟩) hret) hret) hret
-    | _, _, _, _, _, _, _, .let_ he hb => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex he hGf hcds
-          (fun x => compileExpr_callsOk hex (hb () x) hGf hcds hk hret) hret
-    | _, _, _, _, _, _, _, .if_ hc ht he => fun hGf hcds hk hret =>
-        withJoin_callsOk allowed exits hk <|
-          compileExpr_callsOk hex hc hGf hcds
-            (fun _ =>
-              ⟨compileExpr_callsOk hex ht hGf hcds (fun _ => trivial) hret,
-                compileExpr_callsOk hex he hGf hcds (fun _ => trivial) hret⟩) hret
-    | _, _, _, _, _, _, _, .switch_ hs hcs => fun hGf hcds hk hret =>
-        withJoin_callsOk allowed exits hk <|
-          compileExpr_callsOk hex hs hGf hcds
-            (fun v => compileSwitchCases_callsOk hex hcs v hGf hcds (fun _ => trivial) hret) hret
-    | _, _, _, _, _, _, _, .match_ hs has => fun hGf hcds hk hret =>
-        withJoin_callsOk allowed exits hk <|
-          compileExpr_callsOk hex hs hGf hcds
-            (fun v => compileMatchArms_callsOk hex has v hGf hcds (fun _ => trivial) hret) hret
-    | _, _, _, _, _, _, _, .matchNull hs hn hp => fun hGf hcds hk hret =>
-        withJoin_callsOk allowed exits hk <|
-          compileExpr_callsOk hex hs hGf hcds
-            (fun (a, ()) =>
-              ⟨compileExpr_callsOk hex hn hGf hcds (fun _ => trivial) hret,
-                compileExpr_callsOk hex (hp () (a, ())) hGf hcds (fun _ => trivial) hret⟩)
-            hret
-    | _, _, _, _, _, _, _, .block hb => fun hGf hcds hk hret =>
-        ⟨⟨hk _, trivial⟩,
-          compileExpr_callsOk hex (hb () ⟨_, ()⟩) hGf hcds (fun _ => trivial) hret⟩
-    | _, _, _, _, _, _, _, .loop hi hb => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hi hGf hcds (fun _ =>
-          ⟨⟨compileExpr_callsOk hex (hb () ⟨_, ()⟩ () ⟨_, ()⟩ () _)
-              hGf hcds (fun _ => trivial) hret,
-            hk _, trivial⟩, trivial⟩) hret
-    | _, _, _, _, _, _, _, .jump _ he => fun hGf hcds _ hret =>
-        compileExpr_callsOk hex he hGf hcds
-          (fun _ => unwindT_callsOk allowed exits hcds trivial) hret
-    | _, _, _, _, _, _, _, .ret he => fun hGf hcds _ hret =>
-        compileExpr_callsOk hex he hGf hcds
-          (fun rv => unwindT_callsOk allowed exits hcds (hret rv)) hret
-    | _, _, _, _, _, _, _, .abort _ => fun _ _ _ _ => hex
-    | _, _, _, _, _, _, _, .absurd he => fun hGf hcds _ hret =>
-        compileExpr_callsOk hex he hGf hcds (fun _ => trivial) hret
-    | _, _, _, _, _, _, _, .defer_ _ _ hc hb => fun hGf hcds hk hret =>
-        have hdok : DeferCallsOk allowed exits (fun next =>
-            withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) := fun next hnext =>
-          withJoinUnit_callsOk allowed exits hnext <|
-            compileExpr_callsOk hex hc hGf (fun _ h => nomatch h) (fun _ => trivial)
-              (fun _ => trivial)
-        compileExpr_callsOk hex hb hGf
-          (fun d hd => by
-            cases hd with
-            | head => exact hdok
-            | tail _ hd' => exact hcds d hd')
-          (fun v => hdok _ (hk v)) hret
-    | _, r, _, _, _, _, _, .call hm hes => fun hGf hcds hk hret =>
-        compileExprList_callsOk hex hes hGf hcds
-          (fun _ => unwindIfNeverT_callsOk allowed exits r hcds ⟨hGf _ hm, hk _⟩) hret
+private abbrev ExprCallsOkProp {retTy t : HareTy}
+    (_Gv : VarCtx (fun _ => Unit) (HVar UV))
+    (_Gl : LblCtx (fun _ => Unit) (HLabel UL))
+    (Gf : FnCtx HFn HFn)
+    (_e₀ : Expr (fun _ => Unit) (fun _ => Unit) HFn retTy t)
+    (e₁ : Expr (HVar UV) (HLabel UL) HFn retTy t) : Prop :=
+  ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    {k : HVar UV t → QExpr UV UL rs}
+    {retK : HVar UV retTy → QExpr UV UL rs},
+    (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+    (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+    (∀ v, (k v).callsOk allowed exits) →
+    (∀ rv, (retK rv).callsOk allowed exits) →
+    (compileExpr cds k retK e₁).callsOk allowed exits
 
-  private theorem compileExprList_callsOk (hex : hareAbortSym ∈ exits) :
-      {retTy : HareTy} → {ts : List HareTy} →
-      {Gv : VarCtx (fun _ => Unit) (HVar UV)} →
-      {Gl : LblCtx (fun _ => Unit) (HLabel UL)} →
-      {Gf : FnCtx HFn HFn} →
-      {es₀ : ExprList (fun _ => Unit) (fun _ => Unit) HFn retTy ts} →
-      {es₁ : ExprList (HVar UV) (HLabel UL) HFn retTy ts} →
-      ExprList.Wf Gv Gl Gf es₀ es₁ →
-      ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
-        {k : Tup (HVar UV) ts → QExpr UV UL rs}
-        {retK : HVar UV retTy → QExpr UV UL rs},
-        (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
-        (∀ d ∈ cds, DeferCallsOk allowed exits d) →
-        (∀ vs, (k vs).callsOk allowed exits) →
-        (∀ rv, (retK rv).callsOk allowed exits) →
-        (compileExprList cds k retK es₁).callsOk allowed exits
-    | _, _, _, _, _, _, _, .nil => fun _ _ hk _ => hk ()
-    | _, _, _, _, _, _, _, .cons hh ht => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hh hGf hcds (fun v =>
-          compileExprList_callsOk hex ht hGf hcds (fun vs => hk (v, vs)) hret) hret
+private abbrev ExprListCallsOkProp {retTy : HareTy} {ts : List HareTy}
+    (_Gv : VarCtx (fun _ => Unit) (HVar UV))
+    (_Gl : LblCtx (fun _ => Unit) (HLabel UL))
+    (Gf : FnCtx HFn HFn)
+    (_es₀ : ExprList (fun _ => Unit) (fun _ => Unit) HFn retTy ts)
+    (es₁ : ExprList (HVar UV) (HLabel UL) HFn retTy ts) : Prop :=
+  ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    {k : Tup (HVar UV) ts → QExpr UV UL rs}
+    {retK : HVar UV retTy → QExpr UV UL rs},
+    (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+    (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+    (∀ vs, (k vs).callsOk allowed exits) →
+    (∀ rv, (retK rv).callsOk allowed exits) →
+    (compileExprList cds k retK es₁).callsOk allowed exits
 
-  private theorem compileExprFields_callsOk (hex : hareAbortSym ∈ exits) :
-      {retTy : HareTy} → {fs : StructFields} →
-      {Gv : VarCtx (fun _ => Unit) (HVar UV)} →
-      {Gl : LblCtx (fun _ => Unit) (HLabel UL)} →
-      {Gf : FnCtx HFn HFn} →
-      {es₀ : ExprFields (fun _ => Unit) (fun _ => Unit) HFn retTy fs} →
-      {es₁ : ExprFields (HVar UV) (HLabel UL) HFn retTy fs} →
-      ExprFields.Wf Gv Gl Gf es₀ es₁ →
-      ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
-        {k : Tup (Arg UV) (HareTy.toQbeTysFields fs) → QExpr UV UL rs}
-        {retK : HVar UV retTy → QExpr UV UL rs},
-        (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
-        (∀ d ∈ cds, DeferCallsOk allowed exits d) →
-        (∀ vs, (k vs).callsOk allowed exits) →
-        (∀ rv, (retK rv).callsOk allowed exits) →
-        (compileExprFields cds k retK es₁).callsOk allowed exits
-    | _, _, _, _, _, _, _, .nil => fun _ _ hk _ => hk ()
-    | _, _, _, _, _, _, _, .cons hh ht => fun hGf hcds hk hret =>
-        compileExpr_callsOk hex hh hGf hcds (fun v =>
-          compileExprFields_callsOk hex ht hGf hcds (fun vs => hk (tupAppend v vs)) hret) hret
+private abbrev ExprFieldsCallsOkProp {retTy : HareTy} {fs : StructFields}
+    (_Gv : VarCtx (fun _ => Unit) (HVar UV))
+    (_Gl : LblCtx (fun _ => Unit) (HLabel UL))
+    (Gf : FnCtx HFn HFn)
+    (_es₀ : ExprFields (fun _ => Unit) (fun _ => Unit) HFn retTy fs)
+    (es₁ : ExprFields (HVar UV) (HLabel UL) HFn retTy fs) : Prop :=
+  ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    {k : Tup (Arg UV) (HareTy.toQbeTysFields fs) → QExpr UV UL rs}
+    {retK : HVar UV retTy → QExpr UV UL rs},
+    (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+    (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+    (∀ vs, (k vs).callsOk allowed exits) →
+    (∀ rv, (retK rv).callsOk allowed exits) →
+    (compileExprFields cds k retK es₁).callsOk allowed exits
 
-  private theorem compileMatchArms_callsOk (hex : hareAbortSym ∈ exits) :
-      {retTy resTy : HareTy} → {ts : List HareTy} →
-      {Gv : VarCtx (fun _ => Unit) (HVar UV)} →
-      {Gl : LblCtx (fun _ => Unit) (HLabel UL)} →
-      {Gf : FnCtx HFn HFn} →
-      {as₀ : MatchArms (fun _ => Unit) (fun _ => Unit) HFn retTy resTy ts} →
-      {as₁ : MatchArms (HVar UV) (HLabel UL) HFn retTy resTy ts} →
-      MatchArms.Wf Gv Gl Gf as₀ as₁ →
-      ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
-        {k : HVar UV resTy → QExpr UV UL rs}
-        {retK : HVar UV retTy → QExpr UV UL rs}
-        (v : Tup (Arg UV) (HareTy.toQbeTysTagged ts)),
-        (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
-        (∀ d ∈ cds, DeferCallsOk allowed exits d) →
-        (∀ r, (k r).callsOk allowed exits) →
-        (∀ rv, (retK rv).callsOk allowed exits) →
-        (compileMatchArms cds k retK v as₁).callsOk allowed exits
-    | _, _, [], _, _, _, _, _, .nil => fun _ _ _ _ _ => trivial
-    | _, _, [_], _, _, _, _, _, .cons ha .nil => fun v hGf hcds hk hret =>
-        compileExpr_callsOk hex (ha () v) hGf hcds hk hret
-    | _, _, _ :: _ :: _, _, _, _, _, _, .cons ha hr => fun (_, _) hGf hcds hk hret =>
-        ⟨compileExpr_callsOk hex (ha () _) hGf hcds hk hret,
-          compileMatchArms_callsOk hex hr _ hGf hcds hk hret⟩
+private abbrev MatchArmsCallsOkProp {retTy resTy : HareTy} {ts : List HareTy}
+    (_Gv : VarCtx (fun _ => Unit) (HVar UV))
+    (_Gl : LblCtx (fun _ => Unit) (HLabel UL))
+    (Gf : FnCtx HFn HFn)
+    (_as₀ : MatchArms (fun _ => Unit) (fun _ => Unit) HFn retTy resTy ts)
+    (as₁ : MatchArms (HVar UV) (HLabel UL) HFn retTy resTy ts) : Prop :=
+  ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    {k : HVar UV resTy → QExpr UV UL rs}
+    {retK : HVar UV retTy → QExpr UV UL rs}
+    (v : Tup (Arg UV) (HareTy.toQbeTysTagged ts)),
+    (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+    (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+    (∀ r, (k r).callsOk allowed exits) →
+    (∀ rv, (retK rv).callsOk allowed exits) →
+    (compileMatchArms cds k retK v as₁).callsOk allowed exits
 
-  private theorem compileSwitchCases_callsOk (hex : hareAbortSym ∈ exits) :
-      {retTy scrutTy resTy : HareTy} →
-      {Gv : VarCtx (fun _ => Unit) (HVar UV)} →
-      {Gl : LblCtx (fun _ => Unit) (HLabel UL)} →
-      {Gf : FnCtx HFn HFn} →
-      {cs₀ : SwitchCases (fun _ => Unit) (fun _ => Unit) HFn retTy scrutTy resTy} →
-      {cs₁ : SwitchCases (HVar UV) (HLabel UL) HFn retTy scrutTy resTy} →
-      SwitchCases.Wf Gv Gl Gf cs₀ cs₁ →
-      ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
-        {k : HVar UV resTy → QExpr UV UL rs}
-        {retK : HVar UV retTy → QExpr UV UL rs}
-        (v : HVar UV scrutTy),
-        (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
-        (∀ d ∈ cds, DeferCallsOk allowed exits d) →
-        (∀ r, (k r).callsOk allowed exits) →
-        (∀ rv, (retK rv).callsOk allowed exits) →
-        (compileSwitchCases cds k retK v cs₁).callsOk allowed exits
-    | _, _, _, _, _, _, _, _, .default hb => fun _ hGf hcds hk hret =>
-        compileExpr_callsOk hex hb hGf hcds hk hret
-    | _, scrutTy, _, _, _, _, _, _, .case pat hb hr => fun v hGf hcds hk hret =>
-        withJoinBool2_callsOk allowed exits
-          (compileExpr_callsOk hex hb hGf hcds hk hret)
-          (compileSwitchCases_callsOk hex hr v hGf hcds hk hret)
-          (emitEqBranch_callsOk allowed exits scrutTy v pat trivial trivial)
-end
+private abbrev SwitchCasesCallsOkProp {retTy scrutTy resTy : HareTy}
+    (_Gv : VarCtx (fun _ => Unit) (HVar UV))
+    (_Gl : LblCtx (fun _ => Unit) (HLabel UL))
+    (Gf : FnCtx HFn HFn)
+    (_cs₀ : SwitchCases (fun _ => Unit) (fun _ => Unit) HFn retTy scrutTy resTy)
+    (cs₁ : SwitchCases (HVar UV) (HLabel UL) HFn retTy scrutTy resTy) : Prop :=
+  ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+    {k : HVar UV resTy → QExpr UV UL rs}
+    {retK : HVar UV retTy → QExpr UV UL rs}
+    (v : HVar UV scrutTy),
+    (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+    (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+    (∀ r, (k r).callsOk allowed exits) →
+    (∀ rv, (retK rv).callsOk allowed exits) →
+    (compileSwitchCases cds k retK v cs₁).callsOk allowed exits
+
+private theorem compileMatchArmsCons_callsOk {retTy resTy hd : HareTy} {tl : List HareTy}
+    {Gf : FnCtx HFn HFn}
+    {a₁ : HVar UV hd → Expr (HVar UV) (HLabel UL) HFn retTy resTy}
+    {r₁ : MatchArms (HVar UV) (HLabel UL) HFn retTy resTy tl}
+    (iha : ∀ (x₁ : HVar UV hd) {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+      {k : HVar UV resTy → QExpr UV UL rs} {retK : HVar UV retTy → QExpr UV UL rs},
+      (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+      (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+      (∀ v, (k v).callsOk allowed exits) →
+      (∀ rv, (retK rv).callsOk allowed exits) →
+      (compileExpr cds k retK (a₁ x₁)).callsOk allowed exits)
+    (ihr : ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+      {k : HVar UV resTy → QExpr UV UL rs} {retK : HVar UV retTy → QExpr UV UL rs}
+      (v : Tup (Arg UV) (HareTy.toQbeTysTagged tl)),
+      (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+      (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+      (∀ r, (k r).callsOk allowed exits) →
+      (∀ rv, (retK rv).callsOk allowed exits) →
+      (compileMatchArms cds k retK v r₁).callsOk allowed exits) :
+    ∀ {cds : List (QExpr UV UL rs → QExpr UV UL rs)}
+      {k : HVar UV resTy → QExpr UV UL rs} {retK : HVar UV retTy → QExpr UV UL rs}
+      (v : Tup (Arg UV) (HareTy.toQbeTysTagged (hd :: tl))),
+      (∀ p ∈ Gf, (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allowed) →
+      (∀ d ∈ cds, DeferCallsOk allowed exits d) →
+      (∀ r, (k r).callsOk allowed exits) →
+      (∀ rv, (retK rv).callsOk allowed exits) →
+      (compileMatchArms cds k retK v (.cons a₁ r₁)).callsOk allowed exits :=
+  fun v hGf hcds hk hret => by
+    cases tl with
+    | nil =>
+        cases r₁ with
+        | nil => exact iha v hGf hcds hk hret
+    | cons _ _ =>
+        rcases v with ⟨_, _⟩
+        exact ⟨iha _ hGf hcds hk hret, ihr _ hGf hcds hk hret⟩
+
+private theorem compileExpr_callsOk (hex : hareAbortSym ∈ exits)
+    {retTy t : HareTy}
+    {Gv : VarCtx (fun _ => Unit) (HVar UV)}
+    {Gl : LblCtx (fun _ => Unit) (HLabel UL)}
+    {Gf : FnCtx HFn HFn}
+    {e₀ : Expr (fun _ => Unit) (fun _ => Unit) HFn retTy t}
+    {e₁ : Expr (HVar UV) (HLabel UL) HFn retTy t}
+    (hwf : Expr.Wf Gv Gl Gf e₀ e₁) :
+    @ExprCallsOkProp rs allowed exits retTy t Gv Gl Gf e₀ e₁ :=
+  (wf_rec_bundle
+    (m1 := @ExprCallsOkProp rs allowed exits)
+    (m2 := @ExprListCallsOkProp rs allowed exits)
+    (m3 := @ExprFieldsCallsOkProp rs allowed exits)
+    (m4 := @MatchArmsCallsOkProp rs allowed exits)
+    (m5 := @SwitchCasesCallsOkProp rs allowed exits)
+    -- var, const
+    (fun _ => fun _ _ hk _ => hk _)
+    (fun _ => fun _ _ hk _ => hk _)
+    -- unop, binop, cast, isType, isNull
+    (fun op ih => fun hGf hcds hk hret =>
+      ih hGf hcds (fun x => emitUnOp_callsOk allowed exits op x hk) hret)
+    (fun op ih1 ih2 => fun hGf hcds hk hret =>
+      ih1 hGf hcds (fun x =>
+        ih2 hGf hcds (fun y => emitBinOp_callsOk allowed exits op x y hk) hret) hret)
+    (fun op ih => fun hGf hcds hk hret =>
+      ih hGf hcds (fun x => emitCastOp_callsOk allowed exits hex op x hk) hret)
+    (fun m ih => fun hGf hcds hk hret =>
+      ih hGf hcds (fun x => emitIsType_callsOk allowed exits m x (fun b => hk (b, ()))) hret)
+    (fun ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    -- mkTuple, projTuple, mkStruct, projStruct
+    (fun ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    (fun _ ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    (fun _ _ ih => fun hGf hcds hk hret => ih hGf hcds hk hret)
+    (fun _ ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    -- mkSlice, sliceLen, sliceCap, sliceData
+    (fun ihd ihl ihc => fun hGf hcds hk hret =>
+      ihd hGf hcds (fun _ =>
+        ihl hGf hcds (fun _ => ihc hGf hcds (fun _ => hk _) hret) hret) hret)
+    (fun ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    (fun ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    (fun ih => fun hGf hcds hk hret => ih hGf hcds (fun _ => hk _) hret)
+    -- deref, store
+    (fun ih => fun hGf hcds hk hret =>
+      ih hGf hcds (fun (a, ()) => emitLoadHare_callsOk allowed exits _ a hk) hret)
+    (fun ihp ihv => fun hGf hcds hk hret =>
+      ihp hGf hcds (fun (a, ()) =>
+        ihv hGf hcds (fun v => emitStoreHare_callsOk allowed exits _ a v (hk ())) hret) hret)
+    -- sliceIndex, sliceStore, subslice
+    (fun ihs ihi => fun hGf hcds hk hret =>
+      ihs hGf hcds (fun _ =>
+        ihi hGf hcds (fun _ => ⟨emitLoadHare_callsOk allowed exits _ _ hk, hex⟩) hret) hret)
+    (fun ihs ihi ihv => fun hGf hcds hk hret =>
+      ihs hGf hcds (fun _ =>
+        ihi hGf hcds (fun _ =>
+          ⟨ihv hGf hcds (fun v => emitStoreHare_callsOk allowed exits _ _ v (hk ())) hret,
+           hex⟩) hret) hret)
+    (fun ihs ihlo ihhi => fun hGf hcds hk hret =>
+      ihs hGf hcds (fun _ =>
+        ihlo hGf hcds (fun _ => ihhi hGf hcds (fun _ => ⟨hk _, hex⟩) hret) hret) hret)
+    -- let_, if_, switch_, match_, matchNull
+    (fun ihe ihb => fun hGf hcds hk hret =>
+      ihe hGf hcds (fun x => ihb () x hGf hcds hk hret) hret)
+    (fun ihc iht ihe => fun hGf hcds hk hret =>
+      withJoin_callsOk allowed exits hk
+        (ihc hGf hcds (fun _ =>
+          ⟨iht hGf hcds (fun _ => trivial) hret,
+           ihe hGf hcds (fun _ => trivial) hret⟩) hret))
+    (fun ihs ihcs => fun hGf hcds hk hret =>
+      withJoin_callsOk allowed exits hk
+        (ihs hGf hcds (fun v => ihcs v hGf hcds (fun _ => trivial) hret) hret))
+    (fun ihs ihas => fun hGf hcds hk hret =>
+      withJoin_callsOk allowed exits hk
+        (ihs hGf hcds (fun v => ihas v hGf hcds (fun _ => trivial) hret) hret))
+    (fun ihs ihn ihp => fun hGf hcds hk hret =>
+      withJoin_callsOk allowed exits hk
+        (ihs hGf hcds (fun (a, ()) =>
+          ⟨ihn hGf hcds (fun _ => trivial) hret,
+           ihp () (a, ()) hGf hcds (fun _ => trivial) hret⟩) hret))
+    -- block, loop, jump, ret, abort, absurd, defer_, call
+    (fun ihb => fun hGf hcds hk hret =>
+      ⟨⟨hk _, trivial⟩, ihb () ⟨_, ()⟩ hGf hcds (fun _ => trivial) hret⟩)
+    (fun ihi ihb => fun hGf hcds hk hret =>
+      ihi hGf hcds (fun _ =>
+        ⟨⟨ihb () ⟨_, ()⟩ () ⟨_, ()⟩ () _ hGf hcds (fun _ => trivial) hret,
+          hk _, trivial⟩, trivial⟩) hret)
+    (fun _ ihe => fun hGf hcds _ hret =>
+      ihe hGf hcds (fun _ => unwindT_callsOk allowed exits hcds trivial) hret)
+    (fun ihe => fun hGf hcds _ hret =>
+      ihe hGf hcds (fun rv => unwindT_callsOk allowed exits hcds (hret rv)) hret)
+    (fun _ => fun _ _ _ _ => hex)
+    (fun ihe => fun hGf hcds _ hret => ihe hGf hcds (fun _ => trivial) hret)
+    (fun _ _ ihc ihb => fun hGf hcds hk hret =>
+      let hdok : DeferCallsOk allowed exits (fun next =>
+          withJoinUnit next fun jAfter =>
+            compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) :=
+        fun _ hnext =>
+          withJoinUnit_callsOk allowed exits hnext
+            (ihc hGf (fun _ h => nomatch h) (fun _ => trivial) (fun _ => trivial))
+      ihb hGf
+        (fun d hd => by
+          cases hd with
+          | head => exact hdok
+          | tail _ hd' => exact hcds d hd')
+        (fun v => hdok _ (hk v)) hret)
+    (fun hm ihes => fun hGf hcds hk hret =>
+      ihes hGf hcds
+        (fun _ => unwindIfNeverT_callsOk allowed exits _ hcds ⟨hGf _ hm, hk _⟩) hret)
+    -- ExprList: nil, cons
+    (fun {_ _ _ _} => fun _ _ hk _ => hk ())
+    (fun ihh iht => fun hGf hcds hk hret =>
+      ihh hGf hcds (fun v => iht hGf hcds (fun vs => hk (v, vs)) hret) hret)
+    -- ExprFields: nil, cons
+    (fun {_ _ _ _} => fun _ _ hk _ => hk ())
+    (fun ihh iht => fun hGf hcds hk hret =>
+      ihh hGf hcds (fun v => iht hGf hcds (fun vs => hk (tupAppend v vs)) hret) hret)
+    -- MatchArms: nil, cons
+    (fun {_ _ _ _ _} => fun _ _ _ _ _ => trivial)
+    (fun iha ihr => compileMatchArmsCons_callsOk allowed exits (iha ()) ihr)
+    -- SwitchCases: default, case
+    (fun ihb => fun _ hGf hcds hk hret => ihb hGf hcds hk hret)
+    (fun pat ihb ihr => fun v hGf hcds hk hret =>
+      withJoinBool2_callsOk allowed exits
+        (ihb hGf hcds hk hret)
+        (ihr v hGf hcds hk hret)
+        (emitEqBranch_callsOk allowed exits _ v pat trivial trivial))).1 hwf
 
 end CallsOkLemmas
 

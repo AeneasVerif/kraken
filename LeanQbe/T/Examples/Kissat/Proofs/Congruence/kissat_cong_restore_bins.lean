@@ -186,6 +186,7 @@ private structure RbState (F0 : CNF Nat) (F_cur : List (List Nat))
   cur_vars : h1.cur_vars = h0.cur_vars
   fuel : h1.fuel = h0.fuel
   arena_len : h1.arena_len = h0.arena_len
+  first_reducible : h1.first_reducible = h0.first_reducible
   tmp_len : h1.tmp_len = h0.tmp_len
   min_clr_len : h1.min_clr_len = h0.min_clr_len
   extend_len : h1.extend_len = h0.extend_len
@@ -209,6 +210,7 @@ private theorem RbState.set_num_binary {F0 : CNF Nat} {F_cur : List (List Nat)}
     cur_vars := hs.cur_vars
     fuel := hs.fuel
     arena_len := hs.arena_len
+    first_reducible := hs.first_reducible
     tmp_len := hs.tmp_len
     min_clr_len := hs.min_clr_len
     extend_len := hs.extend_len
@@ -234,6 +236,7 @@ private theorem RbState.set_inconsistent_1 {F0 : CNF Nat} {F_cur : List (List Na
     cur_vars := hs.cur_vars
     fuel := hs.fuel
     arena_len := hs.arena_len
+    first_reducible := hs.first_reducible
     tmp_len := hs.tmp_len
     min_clr_len := hs.min_clr_len
     extend_len := hs.extend_len
@@ -258,6 +261,7 @@ private theorem RbState.set_oom_1 {F0 : CNF Nat} {F_cur : List (List Nat)}
     cur_vars := hs.cur_vars
     fuel := hs.fuel
     arena_len := hs.arena_len
+    first_reducible := hs.first_reducible
     tmp_len := hs.tmp_len
     min_clr_len := hs.min_clr_len
     extend_len := hs.extend_len
@@ -299,6 +303,7 @@ private theorem RbState.of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     cur_vars := hs.cur_vars
     fuel := hs.fuel
     arena_len := hs.arena_len
+    first_reducible := hs.first_reducible
     tmp_len := hs.tmp_len
     min_clr_len := hs.min_clr_len
     extend_len := hs.extend_len
@@ -387,6 +392,7 @@ private theorem RbState.of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)}
       cur_vars := hs.cur_vars
       fuel := hs.fuel
       arena_len := hs.arena_len
+      first_reducible := hs.first_reducible
       tmp_len := hs.tmp_len
       min_clr_len := hs.min_clr_len
       extend_len := hs.extend_len
@@ -963,8 +969,9 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
           fsteps
           ftactic =>
             exact hQ h1 vs1 m1 hs1.cfg hs1.bounds hs1.arr_lens hs1.cur_vars hs1.fuel
-              hs1.arena_len hs1.tmp_len hs1.min_clr_len hs1.extend_len hs1.delayed_len hs1.d_eq
-              hs1.cur_level hs1.dense_mode hs1.trail_ok hs1.watches hs1.inc_unsat hm1
+              hs1.arena_len hs1.first_reducible hs1.tmp_len hs1.min_clr_len hs1.extend_len
+              hs1.delayed_len hs1.d_eq hs1.cur_level hs1.dense_mode hs1.trail_ok hs1.watches
+              hs1.inc_unsat hm1
       · rintro Js hJs
         refine wp_loop_inv (ts := [i64]) Inv (fun (bi, ()) _ => nb_words.toNat - bi.toNat)
           (fun Jw hJw => by
@@ -973,7 +980,7 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
               ftactic =>
                 exact ⟨by change (0#64).toNat ≤ _; simp, by change (0#64).toNat % 2 = 0; decide,
                   h0, vs0,
-                  ⟨rfl, hb0, hlen0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcl0, rfl,
+                  ⟨rfl, hb0, hlen0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcl0, rfl,
                     ht0, hmw0, fun hinc => ht0.ext_sound.2 (ht0.inconsistent_sound hinc)⟩,
                   hm0⟩)
           (fun Jw (bi, ()) m1 ⟨hbi_le, hbi_ev, h1, vs1, hs1, hm1⟩ ihw => ?_)

@@ -187,6 +187,7 @@ structure CongDenseCore (F0 : CNF Nat) (F_cur : List (List Nat))
   caps : CongCapBounds h
   witness : CoreWitnessInv F0 F_cur h vs
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
+  first_red_ok : FirstReducibleOk h.arena_len.toNat h.first_reducible vs.arena
   cur_level_zero : h.cur_level = 0#64
   dense_nonzero : h.dense_mode ≠ 0#64
 

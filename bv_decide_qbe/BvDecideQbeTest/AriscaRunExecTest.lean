@@ -6,10 +6,8 @@ module
 
 public import BvDecideQbe
 public import BvDecideQbe.AriscaRunExec
-public import BvDecideQbe.AriscaFFI
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.AriscaRunExec
-public meta import BvDecideQbe.AriscaFFI
 public meta import BvDecideQbeTest.TestCommon
 
 /-!
@@ -42,7 +40,6 @@ namespace BvDecideQbeTest.AriscaRunExecTest
 open Lean
 open Lean.Meta
 open BvDecideQbe
-open BvDecideQbe.AriscaFFI
 open BvDecideQbe.AriscaRunExec
 open BvDecideQbeTest.TestCommon
 
@@ -132,10 +129,7 @@ private def assertNoPerGoalConclusionAxioms (thmName : Name) : CoreM Unit := do
   for ax in axs do
     let s := ax.toString
     assertTrue s!"{thmName}: forbidden per-goal conclusion axiom {ax}"
-      (!s.contains "_leanqbe.bv_solve.ax" &&
-       !s.contains "_leanqbe.arisca_wasm.ax" &&
-       !s.contains "_leanqbe.cec_check.ax" &&
-       !s.contains "_leanqbe.arisca_check.ax")
+      (!s.contains "_leanqbe.")
 
 private def assertHasInterpObs (thmName : Name) : CoreM Unit := do
   assertNoPerGoalConclusionAxioms thmName

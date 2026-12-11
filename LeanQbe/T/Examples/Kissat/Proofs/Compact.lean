@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compacting
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_flush_trail
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_assign_map
@@ -39,6 +40,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -69,42 +71,28 @@ public theorem specs_sigs :
 /-- Canonical segment certificate covering all `11` functions of `Kissat.Src.Compact`. -/
 public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [compactDeps, he])
-  have hNext : Γ.Has "kissat_arena_next" arenaNextSpec :=
-    Spec.Arena.has_kissat_arena_next hArena
+  have hNext := Spec.Arena.has_kissat_arena_next hDeps.left
+  have hExt := hDeps.right
   have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
-    hDeps.has (e := ⟨"f64u_mul", [i64, i64], [i64], Spec.Float64.f64uMulSpec, true⟩)
-      (by simp [compactDeps]) Spec.Float64.f64uMulSpec_xfree
+    SpecTable.has_at hExt 0 rfl Spec.Float64.f64uMulSpec_xfree
   have hDiv : Γ.Has "f64u_div" Spec.Float64.f64uDivSpec :=
-    hDeps.has (e := ⟨"f64u_div", [i64, i64], [i64], Spec.Float64.f64uDivSpec, true⟩)
-      (by simp [compactDeps]) Spec.Float64.f64uDivSpec_xfree
+    SpecTable.has_at hExt 1 rfl Spec.Float64.f64uDivSpec_xfree
   have hFrom : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
-    hDeps.has (e := ⟨"f64u_from_u64", [i64], [i64], Spec.Float64.f64uFromU64Spec, true⟩)
-      (by simp [compactDeps]) Spec.Float64.f64uFromU64Spec_xfree
+    SpecTable.has_at hExt 2 rfl Spec.Float64.f64uFromU64Spec_xfree
   have hTo : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
-    hDeps.has (e := ⟨"f64u_to_u64", [i64], [i64], Spec.Float64.f64uToU64Spec, true⟩)
-      (by simp [compactDeps]) Spec.Float64.f64uToU64Spec_xfree
+    SpecTable.has_at hExt 3 rfl Spec.Float64.f64uToU64Spec_xfree
   have hPush : Γ.Has "kissat_push_watch" Dense.pushWatchSpec :=
-    hDeps.has (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool],
-      Dense.pushWatchSpec, true⟩)
-      (by simp [compactDeps]) Dense.pushWatchSpec_xfree
+    SpecTable.has_at hExt 4 rfl Dense.pushWatchSpec_xfree
   have hPushHeap : Γ.Has "kissat_push_heap" Spec.Heap.pushHeapSpec :=
-    hDeps.has (e := ⟨"kissat_push_heap", [i64, i32], [], Spec.Heap.pushHeapSpec, true⟩)
-      (by simp [compactDeps]) Spec.Heap.pushHeapSpec_xfree
+    SpecTable.has_at hExt 5 rfl Spec.Heap.pushHeapSpec_xfree
   have hDefrag : Γ.Has "kissat_defrag_vectors" Learn.defragVectorsSpec :=
-    hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [], Learn.defragVectorsSpec, true⟩)
-      (by simp [compactDeps]) Learn.defragVectorsSpec_xfree
+    SpecTable.has_at hExt 6 rfl Learn.defragVectorsSpec_xfree
   have hFlushExt : Γ.Has "kissat_flush_trail" compactFlushSpec :=
-    hDeps.has (e := ⟨"kissat_flush_trail", [i64], [i64], compactFlushSpec, true⟩)
-      (by simp [compactDeps]) compactFlushSpec_xfree
+    SpecTable.has_at hExt 7 rfl compactFlushSpec_xfree
   have hMarkReasons : Γ.Has "kissat_mark_reason_clauses_impl" Spec.Collect.markReasonsSpec :=
-    hDeps.has (e := ⟨"kissat_mark_reason_clauses_impl", [i64, .bool], [],
-      Spec.Collect.markReasonsSpec, true⟩)
-      (by simp [compactDeps]) Spec.Collect.markReasonsSpec_xfree
+    SpecTable.has_at hExt 8 rfl Spec.Collect.markReasonsSpec_xfree
   have hRewatch : Γ.Has "kissat_rewatch_arena" Spec.Collect.rewatchArenaSpec :=
-    hDeps.has (e := ⟨"kissat_rewatch_arena", [i64, i64], [.bool],
-      Spec.Collect.rewatchArenaSpec, true⟩)
-      (by simp [compactDeps]) rewatchArenaSpec_xfree
+    SpecTable.has_at hExt 9 rfl rewatchArenaSpec_xfree
   have hFl := Spec.Compact.has_kissat_compact_flush_trail hOwn
   have hMp := Spec.Compact.has_kissat_compact_assign_map hOwn
   have hRe := Spec.Compact.has_kissat_compact_record_extend hOwn
@@ -128,5 +116,8 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   · exact SpecEntry.Impl.of (kissat_compact_heap_wp Γ hPushHeap)
   · exact SpecEntry.Impl.of
       (kissat_compact_wp Γ hFl hMp hRe hMarkReasons hBn hDefrag hAr hVr hQu hHp hRewatch)
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Compact.fns, Spec.Compact.specs, compactDeps, specs_sigs, Spec.Compact.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

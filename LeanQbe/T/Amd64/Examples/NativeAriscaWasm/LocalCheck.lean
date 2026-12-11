@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.LocalCheck
 
-open Kraken LeanQbe.T.Asm LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
+open LeanQbe.T.Asm LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Native
 
 /-- Chunk-local `checkDirs`: identical to `ImageCheck.checkDirs`, except byte checks read from

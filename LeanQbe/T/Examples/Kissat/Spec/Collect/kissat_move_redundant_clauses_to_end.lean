@@ -79,6 +79,7 @@ open LeanQbe.T.Examples.Kissat.Spec
         array (t := i8) h.values vals ⋆ array (t := i32) h.reason rsns ⋆ R) m ∧
       ∀ (ar' scr' rsns' : List (BitVec 32)) (fred' : BitVec 64) (rwOut : Nat) m',
         MoveEndPost h ar ar' scr' rsns rsns' vals first_red.toNat dst.toNat rwOut →
+        (fred' = 0xFFFFFFFF#64 ∨ RefInChain ar' first_red.toNat dst.toNat fred'.toNat) →
         (Eq ((h.set_first_reducible fred').At hp) ⋆ array (t := i32) h.arena ar' ⋆
           array (t := i32) h.scratch_buf scr' ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.reason rsns' ⋆ R) m' →

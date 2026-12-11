@@ -175,7 +175,7 @@ def fe64SubFn : Fn := ⟨"fe64_sub", [i64, i64, i64], [], fe64Sub⟩
 
 /-- Standalone 4-function Curve25519 `4×64` Solinas module. -/
 def fe64Module : Module :=
-  ⟨[fe64MulFn, fe64SqrFn, fe64AddFn, fe64SubFn], [], []⟩
+  ⟨[fe64MulFn, fe64SqrFn, fe64AddFn, fe64SubFn], [], [], []⟩
 
 end
 

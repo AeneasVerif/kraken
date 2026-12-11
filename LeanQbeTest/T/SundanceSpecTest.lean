@@ -10,13 +10,11 @@ import LeanQbe.T.Examples.Sundance.Ref.Corpus
 import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas
 import LeanQbe.T.Examples.Sundance.Spec.SmtExt
 import LeanQbe.T.Examples.Sundance.Spec.StepSound
-import LeanQbe.T.Examples.Sundance.Spec.Check
 meta import LeanQbe.T.Examples.Cpc.Wire.Format
 meta import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 meta import LeanQbe.T.Examples.Sundance.Ref.Wire
 meta import LeanQbe.T.Examples.Sundance.Ref.Corpus
 meta import LeanQbe.T.Examples.Sundance.Spec.SmtExt
-meta import LeanQbe.T.Examples.Sundance.Spec.Check.Base
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -29,8 +27,8 @@ M6 leaf test (`rdeps == 0`, private `import` and `meta import` only) verifying:
 2. Explicit `#guard` verification of `"BVP1"` (`0x31505642`) magic-byte collision disambiguation
    strictly via `StepHeader.opc` (`subBvp` vs `subArt`).
 3. Concrete non-vacuity soundness proof on `Corpus.propProb` (`SundanceUnsat propProb`).
-4. `#assert_std3` on EVERY headline theorem across `WireLemmas`, `SmtExt`, `StepSound`, and
-   `Spec/Check/*` (`<= {propext, Classical.choice, Quot.sound}`, `0` sorry, `0` unsafe).
+4. `#assert_std3` on EVERY headline theorem across `WireLemmas`, `SmtExt`, and `StepSound`
+   (`<= {propext, Classical.choice, Quot.sound}`, `0` sorry, `0` unsafe).
 -/
 
 set_option autoImplicit false
@@ -42,7 +40,6 @@ open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Sundance.Ref
 open LeanQbe.T.Examples.Sundance.Ref.Corpus
 open LeanQbe.T.Examples.Sundance.Spec
-open LeanQbe.T.Examples.Sundance.Spec.Check
 
 /-! ## 1. Concrete `#guard` Wire Roundtrip & Routing Checks -/
 
@@ -153,26 +150,6 @@ private def poolRebaseCert : SundanceCert :=
 #guard (extendDag ufProb poolRebaseCert).syms[3]?.map SymRec.argPoolOff == some 5
 #guard (extendDag ufProb poolRebaseCert).nodes[8]?.map NodeRec.a0 == some 6
 #guard (extendDag liaBbProb poolRebaseCert).nodes[7]?.map NodeRec.a0 == some 3
-
--- S4-08: `PUSH`/`POP` scope replay tracking, underflow rejection, and `ASSUME`-in-scope rejection.
-private def pushPopCert : SundanceCert :=
-  let steps := #[
-    mkStep .push 0 #[] #[],
-    mkStep .pop  2 #[0] #[]
-  ]
-  mkSundanceCert #[] #[] #[] #[] #[] steps [] 1 512
-
-private def underflowPopCert : SundanceCert :=
-  mkSundanceCert #[] #[] #[] #[] #[] #[mkStep .pop 2 #[0] #[]] [] 1 512
-
-private def assumeInScopeCert : SundanceCert :=
-  let steps := #[mkStep .push 0 #[] #[], mkStep .assume 2 #[] #[0]]
-  mkSundanceCert #[] #[] #[] #[] #[] steps [] 1 512
-
-#guard activeScopesAt pushPopCert 1 == [⟨0, 0⟩]
-#guard replayScopesTo? pushPopCert 2 == some ([], [(0, 1)])
-#guard replayScopesTo? underflowPopCert 1 == none
-#guard replayScopesTo? assumeInScopeCert 2 == none
 
 -- S4-09: Canonical `decodeRealLit?` (`limbsToRat?`), `.varSym`-only `decodeBinderVars`,
 -- `dagNatLitAt?`, and `bvextract` `hi < w` checking.
@@ -408,27 +385,10 @@ private theorem propProb_unsat_nv : SundanceUnsat propProb := by
   ``LeanQbe.T.Examples.Sundance.Spec.skolem_ext_conservativity,
   ``LeanQbe.T.Examples.Sundance.Spec.cert_replay_unsat_sound]
 
--- Per-Function FrameCalc Check Specs (`Sundance.Spec.Check.*`)
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.sundanceStateView_toWords64_length
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.activeScopesHold_nil
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.sundanceUnsat_of_stepRefutes
+-- Non-vacuity regressions (`SundanceSpecTest`)
 #assert_std3 LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_not_wf
 #assert_std3 LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_not_unsat
 #assert_std3 LeanQbeTest.T.SundanceSpecTest.loopDtTrueProb_not_wf_and_not_unsat
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scValidateProbSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scValidateCertSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckTseitinSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckDtQuantSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubCcSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLfkSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubBvpSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLiaBbSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.scCheckSubLratSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.sundanceCheckBytesSpec_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.specs_nodup
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.specs_noExit
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.specs_xfree
-#assert_std3 LeanQbe.T.Examples.Sundance.Spec.Check.has_sundance_check_bytes
 #assert_std3 LeanQbeTest.T.SundanceSpecTest.propProb_unsat_nv
 
 end LeanQbeTest.T.SundanceSpecTest

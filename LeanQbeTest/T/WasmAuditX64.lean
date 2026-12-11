@@ -29,7 +29,8 @@ section
 namespace LeanQbeTest.T.WasmAuditX64
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbeTest.T.WasmAuditSpec LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk SysV x86-64 Compilation Certificate -/
@@ -98,7 +99,7 @@ theorem x64_wasm_sum_safe [hh : Host] (k₀ : Nat)
           (st.data.regs.get64 .rax).truncate 32 = status ∧
           st.data.regs.get64 .rdx = remFuel ∧
           (st.data.regs.get64 .rcx).truncate 32 = res)
-      ⟨s, Labels.label "sum_mix"⟩ :=
+      ⟨s, Labels.label! "sum_mix"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
@@ -138,7 +139,7 @@ theorem x64_wasm_write_safe [hh : Host] (k₀ : Nat)
           (st.data.regs.get64 .rax).truncate 32 = status ∧
           st.data.regs.get64 .rdx = remFuel ∧
           (st.data.regs.get64 .rcx).truncate 32 = res)
-      ⟨s, Labels.label "write_hash"⟩ :=
+      ⟨s, Labels.label! "write_hash"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
       (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
@@ -173,7 +174,7 @@ theorem x64_wasm_oob_safe [hh : Host] (k₀ : Nat)
         ∃ status : BitVec 32,
           (status = 0#32 ∨ status = 1#32 ∨ status = 2#32) ∧
           (st.data.regs.get64 .rax).truncate 32 = status)
-      ⟨s, Labels.label "sum_mix"⟩ := by
+      ⟨s, Labels.label! "sum_mix"⟩ := by
   refine eventually_weaken _ _ _ _ ?_
     (x64_wasm_sum_safe k₀ hc hu vmCtx memBase 4#64 memCap fuel 0#32 16#32 s ra m₀ R
       hrdi hrsi hrdx hrcx hsp hm₀ hmem)

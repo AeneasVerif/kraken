@@ -461,17 +461,17 @@ public theorem kissat_reorder_impl_wp_framed {Γ : Env} {F : ReorderExtraFrame}
   have htrc_len := hok.trc_len
   have hfl0 : (ReorderFlatMem hp h vs0.values vs0.flags vs0.arena vs0.watch_vec vs0.watch_stk
       vs0.wsort vs0.q_prev vs0.q_next vs0.q_stamp
-      (packPairs64 vs0.tarjan_mark) (packPairs64 vs0.tarjan_reach)
+      (packU32ToU64 vs0.tarjan_mark) (packU32ToU64 vs0.tarjan_reach)
       vs0.score vs0.heap vs0.pos ⋆ F hp h ⋆ R) m := by
     rw [sep_assoc] at hm0
     have hm1 := reorderMem_to_flat hok.tmk_even hok.trc_even hm0
     rw [← sep_assoc] at hm1
     exact hm1
   clear hm0
-  have hwl0 : (packPairs64 vs0.tarjan_mark).length = vs0.tarjan_mark.length / 2 :=
-    packPairs64_length vs0.tarjan_mark
-  have hwr0 : (packPairs64 vs0.tarjan_reach).length = vs0.tarjan_reach.length / 2 :=
-    packPairs64_length vs0.tarjan_reach
+  have hwl0 : (packU32ToU64 vs0.tarjan_mark).length = vs0.tarjan_mark.length / 2 :=
+    packU32ToU64_length vs0.tarjan_mark
+  have hwr0 : (packU32ToU64 vs0.tarjan_reach).length = vs0.tarjan_reach.length / 2 :=
+    packU32ToU64_length vs0.tarjan_reach
   unfold Func.wp kissat_reorder_impl
   dsimp only [Fn.body]
   unfold kissat_reorder_impl_body
@@ -486,7 +486,7 @@ public theorem kissat_reorder_impl_wp_framed {Γ : Env} {F : ReorderExtraFrame}
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ⟨Nat.zero_le _, packPairs64 vs0.tarjan_mark, packPairs64 vs0.tarjan_reach,
+              exact ⟨Nat.zero_le _, packU32ToU64 vs0.tarjan_mark, packU32ToU64 vs0.tarjan_reach,
                 hwl0, hwr0, hfl0⟩)
         (fun Jz z m1 ⟨hz_le, wl1, wr1, hwl1, hwr1, hm1⟩ hJz => ?_)
       rw [Blocks.get_here]

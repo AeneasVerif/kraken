@@ -157,15 +157,25 @@ def exprIpCount {rs : List Ty} : Expr VNat LNat rs → Nat → Nat → Nat × Na
   | .let_ (ts := ts) _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels ts nv)) (nv + ts.length) nl
     (nv1, nl1, d + 1)
+  | .roAddr _ k, nv, nl =>
+    let (nv1, nl1, d) := exprIpCount (k nv) (nv + 1) nl
+    (nv1, nl1, d + 1)
   | .load _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k nv) (nv + 1) nl
     (nv1, nl1, d + 1)
   | .store _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount k nv nl
     (nv1, nl1, d + 1)
-  | .call (bs := bs) _ _ k, nv, nl =>
+  | .call (bs := bs) _ _ k _, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels bs nv)) (nv + bs.length) nl
     (nv1, nl1, d + 1)
+  | .callTable (bs := bs) _ _ _ k, nv, nl =>
+    let (nv1, nl1, d) := exprIpCount (k (Tup.levels bs nv)) (nv + bs.length) nl
+    (nv1, nl1, d + 1)
+  | .stackalloc _ _ (ts := ts) body k, nv, nl =>
+    let (nv1, nl1, db) := exprIpCount (body nv nl) (nv + 1) (nl + 1)
+    let (nv2, nl2, dk) := exprIpCount (k (Tup.levels ts nv1)) (nv1 + ts.length) nl1
+    (nv2, nl2, db + dk + 1)
   | .jnz (.imm b) t e, nv, nl =>
     let (nv1, nl1, d) := if b then exprIpCount t nv nl else exprIpCount e nv nl
     (nv1, nl1, d + 1)
@@ -200,12 +210,18 @@ def exprFreeOfVar {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     Expr VNat LNat rs → Nat → Bool
   | .let_ (ts := ts) op k, nv =>
     !argsHaveVar op.args x && exprFreeOfVar h x (k (Tup.levels ts nv)) (nv + ts.length)
+  | .roAddr _ k, nv =>
+    exprFreeOfVar h x (k nv) (nv + 1)
   | .load _ a k, nv =>
     !argHasVar a x && exprFreeOfVar h x (k nv) (nv + 1)
   | .store v a k, nv =>
     !argHasVar v x && !argHasVar a x && exprFreeOfVar h x k nv
-  | .call (bs := bs) _ args k, nv =>
+  | .call (bs := bs) _ args k _, nv =>
     !argsHaveVar args x && exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
+  | .callTable (bs := bs) _ idx args k, nv =>
+    !argHasVar idx x && !argsHaveVar args x &&
+      exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
+  | .stackalloc _ _ _ _, _ => false
   | .jnz c t e, nv =>
     !argHasVar c x && exprFreeOfVar h x t nv && exprFreeOfVar h x e nv
   | .jump j args, _ =>
@@ -233,6 +249,81 @@ def ccmpAsCmp? {sig ts : List Ty} (code : OpCode sig ts) : Tup (Arg VNat) sig �
   match code with
   | .cmp co (.bits w) .bool _ => fun (a, b, _) => some ⟨w, co, a, b⟩
   | _ => fun _ => none
+
+mutual
+/-- Label-aware variable-freedom check (mirroring `denote` label levels `nl`). -/
+def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
+    Expr VNat LNat rs → Nat → Nat → Bool
+  | .let_ (ts := ts) op k, nv, nl =>
+    !argsHaveVar op.args x && exprFreeOfVarL h x (k (Tup.levels ts nv)) (nv + ts.length) nl
+  | .roAddr _ k, nv, nl =>
+    exprFreeOfVarL h x (k nv) (nv + 1) nl
+  | .load _ a k, nv, nl =>
+    !argHasVar a x && exprFreeOfVarL h x (k nv) (nv + 1) nl
+  | .store v a k, nv, nl =>
+    !argHasVar v x && !argHasVar a x && exprFreeOfVarL h x k nv nl
+  | .call (bs := bs) _ args k _, nv, nl =>
+    !argsHaveVar args x && exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
+  | .callTable (bs := bs) _ idx args k, nv, nl =>
+    !argHasVar idx x && !argsHaveVar args x &&
+      exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
+  | .stackalloc _ _ _ _, _, _ => false
+  | .jnz c t e, nv, nl =>
+    !argHasVar c x && exprFreeOfVarL h x t nv nl && exprFreeOfVarL h x e nv nl
+  | .jump j args, _, _ =>
+    !argsHaveVar args x &&
+      match h.entry.find? j with
+      | some en => en.live.all fun (sa, _) => !symArgEq sa (.var x)
+      | none => true
+  | .ret vs, _, _ => !argsHaveVar vs x
+  | .exit _ args, _, _ => !argsHaveVar args x
+  | .hlt, _, _ => true
+  | .group (sig := sig) bodies k, nv, nl =>
+    let ls := Tup.levels sig nl
+    exprFreeOfVarL h x (k ls) nv (nl + sig.length) &&
+      blocksFreeOfVarL h x (bodies ls) nv (nl + sig.length)
+
+def blocksFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks VNat LNat rs sig → Nat → Nat → Bool
+  | _, .nil, _, _ => true
+  | _, .cons (ts := ts) b bs, nv, nl =>
+    exprFreeOfVarL h x (b (Tup.levels ts nv)) (nv + ts.length) nl && blocksFreeOfVarL h x bs nv nl
+end
+
+/-- Fuse single-use vector/scalar `load` (`memDefs`) into `I.vec.vffmaMem?` (`vfmadd231sd`/
+`vfmadd231pd` memory operand on `b`). -/
+def tryFuseVecFma (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) : Option (List I.Directive × FlagMask) :=
+  match I.vec.vffmaMem?, sig, ts, code, args, dsts with
+  | some fn, _, _, .ffma t, (a, .var xb, c, ()), (.vec vd, ()) =>
+    match st.memDefs.find? xb with
+    | some (tb, addrArg) =>
+      if _htb : tb = t then
+        tryArg I st [] t a fun pa =>
+          tryArg I st [] t c fun pc =>
+            tryAddr I st vh addrArg fun addrB =>
+              fn t vd pa addrB pc
+      else none
+    | none => none
+  | _, _, _, _, _, _ => none
+
+/-- `true` when `op` is `.ffma t` with 2nd arg `.var nv` (and `a`/`c` free of `nv`),
+eligible for memory-operand FMA fusion at `(ip', nv')` in `st'`. -/
+def ffmaLoadOp? {ts : List Ty} (I : Isa) (h : I.Hints) (st' : SymState I) (nv nv' ip' : Nat)
+    (op : Op VNat ts) : Bool :=
+  (h.pre.find? ip').isNone && !(h.elide.getD ip' false) &&
+    let { sig := _, code, args } := op
+    match ts, code, args with
+    | _, .ffma t, (a, .var xb, c, ()) =>
+      Nat.beq xb nv && !argHasVar a nv && !argHasVar c nv &&
+        match h.dest.find? nv' with
+        | some (.vec vd) =>
+          isAllocVec I vd &&
+            (tryFuseVecFma I st' (h.variant.getD ip' .default) (.ffma t) (a, .var xb, c, ())
+              (.vec vd, ())).isSome
+        | _ => false
+    | _, _, _ => false
 
 end Rega
 end LeanQbe.T

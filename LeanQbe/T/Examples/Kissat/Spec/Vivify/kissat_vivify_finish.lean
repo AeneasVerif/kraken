@@ -84,6 +84,7 @@ promotion/glue-lowering, commit, deletion, instantiation, and 2WL re-establishme
         h'.fuel.toNat ≤ h.fuel.toNat →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         h'.arena_len = h.arena_len →
+        h'.first_reducible = h.first_reducible →
         h'.tmp_len = h.tmp_len →
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →

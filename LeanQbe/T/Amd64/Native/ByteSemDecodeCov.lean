@@ -18,7 +18,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Kraken
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -59,18 +58,20 @@ opcode byte with an `f3_refining_prefix` (`REP = 3`) instruction (`ADCX`/`ADOX`,
 @[expose] public def iclassRequiresRep0 (ic : String) : Bool :=
   ic == "ADCX" || ic == "MOVDQA"
 
-/-- Check whether `XedFormDesc` matches the deterministic spine `(isVex, mp, env₁)` and
+/-- Check whether `XedFormDesc` matches the deterministic spine `(sp, mp, env₁)` and
 opcode/ModRM/SRM prefix bytes at `off₀`. -/
-@[expose] public def descMatchesPrefix (d : XedFormDesc) (isVex : Bool) (mp : Nat)
+@[expose] public def descMatchesPrefix (d : XedFormDesc) (sp : XedSpace) (mp : Nat)
     (env₁ : FieldEnv) (bytes : ByteArray) (off₀ : Nat) : Bool :=
-  (d.key.isVex == isVex) &&
+  (descSpace d == sp) &&
   (d.mapNo == mp) &&
   d.key.req66?.all (· == (env₁.get "OSZ" == 1)) &&
   (!d.key.reqF3 || env₁.get "REP" == 3) &&
   (if iclassRequiresRep0 d.key.iclass then env₁.get "REP" == 0 else true) &&
   d.key.reqRexW?.all (· == (env₁.get "REXW" == 1)) &&
-  (if d.key.isVex then d.key.vexPp == env₁.get "VEX_PREFIX" else true) &&
-  (if d.key.isVex then env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) &&
+  (if d.key.isVex || rolesUseZmm d.roles then d.key.vexPp == env₁.get "VEX_PREFIX" else true) &&
+  (if rolesUseZmm d.roles then env₁.get "VL" == 2
+   else if d.key.isVex && !isVexLigIclass d.key.iclass then
+    env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) &&
   (if d.reqNovsr then env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) &&
   bytesMatchOpcodes bytes off₀ d.key.opcodes &&
   (match d.key.srmBase? with
@@ -154,7 +155,7 @@ public theorem formPrefixSafe_noOszAfterReset (form : XedForm)
     match extractFormDesc form with
     | none => false
     | some d =>
-      (if d.key.isVex then
+      (if d.key.isVex || rolesUseZmm d.roles then
         match scanPatToks {} form.pattern with
         | some st => st.seenVexPp
         | none => false
@@ -200,10 +201,10 @@ public theorem formPrefixSafe_noOszAfterReset (form : XedForm)
 
 private def checkPatGuards (d : XedFormDesc) (pat : List XedPatTok) : Bool :=
   let okScan :=
-    if d.key.isVex || iclassRequiresRep0 d.key.iclass then
+    if d.key.isVex || rolesUseZmm d.roles || iclassRequiresRep0 d.key.iclass then
       match scanPatToks {} pat with
       | some st =>
-        (!d.key.isVex || st.seenVexPp) &&
+        (!(d.key.isVex || rolesUseZmm d.roles) || st.seenVexPp) &&
         (!iclassRequiresRep0 d.key.iclass || st.seenRep0)
       | none => false
     else true
@@ -268,7 +269,7 @@ private theorem checkFormCovered_of_fast {ci bi fi : Nat} {chunkRules : List Xed
       obtain ⟨hscan, hnovsr⟩ := Bool.and_eq_true _ _ |>.mp hpg
       refine Bool.and_eq_true _ _ |>.mpr ⟨?_, ?_⟩
       · refine Bool.and_eq_true _ _ |>.mpr ⟨Bool.and_eq_true _ _ |>.mpr ⟨?_, ?_⟩, ?_⟩
-        · cases hv : d.key.isVex
+        · cases hv : (d.key.isVex || rolesUseZmm d.roles)
           · rfl
           · simp only [hv, Bool.true_or, ↓reduceIte, Bool.not_true, Bool.false_or] at hscan
             cases hs : scanPatToks {} form.pattern with
@@ -433,6 +434,34 @@ public theorem chunkCov17 :
     checkChunkCovered 17 (xedSubsetRawChunks[17]'(by decide))
       (ruleChunk17 ++ ruleChunkVecAvx) = true :=
   checkChunkBlocksCovered_of_fast fastCov17
+private theorem fastCov18 :
+    checkChunkBlocksFast 18 ruleChunkVecF64 0
+      (xedSubsetRawChunks[18]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov18 :
+    checkChunkCovered 18 (xedSubsetRawChunks[18]'(by decide)) ruleChunkVecF64 = true :=
+  checkChunkBlocksCovered_of_fast fastCov18
+private theorem fastCov19 :
+    checkChunkBlocksFast 19 ruleChunkVecAvx2Bit 0
+      (xedSubsetRawChunks[19]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov19 :
+    checkChunkCovered 19 (xedSubsetRawChunks[19]'(by decide)) ruleChunkVecAvx2Bit = true :=
+  checkChunkBlocksCovered_of_fast fastCov19
+private theorem fastCov20 :
+    checkChunkBlocksFast 20 ruleChunkVecAvx2Pd 0
+      (xedSubsetRawChunks[20]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov20 :
+    checkChunkCovered 20 (xedSubsetRawChunks[20]'(by decide)) ruleChunkVecAvx2Pd = true :=
+  checkChunkBlocksCovered_of_fast fastCov20
+private theorem fastCov21 :
+    checkChunkBlocksFast 21 ruleChunkVecEvex 0
+      (xedSubsetRawChunks[21]'(by decide)) = true := by
+  t_kernel_rfl
+public theorem chunkCov21 :
+    checkChunkCovered 21 (xedSubsetRawChunks[21]'(by decide)) ruleChunkVecEvex = true :=
+  checkChunkBlocksCovered_of_fast fastCov21
 
 /-! ## 2. Pairwise Disjointness of All `409` XED Rules -/
 
@@ -459,14 +488,15 @@ public theorem chunkCov17 :
     | none => true
 
 @[expose] public def descsCompat (d₁ d₂ : XedFormDesc) : Bool :=
-  (d₁.key.isVex == d₂.key.isVex) &&
+  (descSpace d₁ == descSpace d₂) &&
   (d₁.mapNo == d₂.mapNo) &&
   optCompat d₁.key.req66? d₂.key.req66? &&
   (if (d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
       (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) &&
   optCompat d₁.key.reqRexW? d₂.key.reqRexW? &&
-  (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) &&
-  (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
+  (!(d₁.key.isVex || rolesUseZmm d₁.roles) || d₁.key.vexPp == d₂.key.vexPp) &&
+  (!(d₁.key.isVex && !rolesUseZmm d₁.roles) || isVexLigIclass d₁.key.iclass ||
+    isVexLigIclass d₂.key.iclass || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
   opcodesCompat d₁.key.opcodes d₁.key.srmBase? d₂.key.opcodes d₂.key.srmBase? &&
   (if d₁.key.opcodes.length == d₂.key.opcodes.length &&
       d₁.key.srmBase?.isNone && d₂.key.srmBase?.isNone then
@@ -487,14 +517,15 @@ public theorem chunkCov17 :
 
 private def descsCompatFast (d₁ d₂ : XedFormDesc) : Bool :=
   opcodesCompat d₁.key.opcodes d₁.key.srmBase? d₂.key.opcodes d₂.key.srmBase? &&
-  (d₁.key.isVex == d₂.key.isVex) &&
+  (descSpace d₁ == descSpace d₂) &&
   (d₁.mapNo == d₂.mapNo) &&
   optCompat d₁.key.req66? d₂.key.req66? &&
   (if (d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
       (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) &&
   optCompat d₁.key.reqRexW? d₂.key.reqRexW? &&
-  (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) &&
-  (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
+  (!(d₁.key.isVex || rolesUseZmm d₁.roles) || d₁.key.vexPp == d₂.key.vexPp) &&
+  (!(d₁.key.isVex && !rolesUseZmm d₁.roles) || isVexLigIclass d₁.key.iclass ||
+    isVexLigIclass d₂.key.iclass || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) &&
   (if d₁.key.opcodes.length == d₂.key.opcodes.length &&
       d₁.key.srmBase?.isNone && d₂.key.srmBase?.isNone then
     optCompat d₁.key.modIs3? d₂.key.modIs3? &&
@@ -862,6 +893,14 @@ public theorem chunkDisjVecSse : chunkDisjointAll ruleChunkVecSse = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
 public theorem chunkDisjVecAvx : chunkDisjointAll ruleChunkVecAvx = true :=
   chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecF64 : chunkDisjointAll ruleChunkVecF64 = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecAvx2Bit : chunkDisjointAll ruleChunkVecAvx2Bit = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecAvx2Pd : chunkDisjointAll ruleChunkVecAvx2Pd = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
+public theorem chunkDisjVecEvex : chunkDisjointAll ruleChunkVecEvex = true :=
+  chunkDisjointAll_of_mem (by simp [ruleChunksList])
 
 /-! ## 3. Chunk Coverage, Rule Disjointness & Prefix Compatibility Helpers -/
 
@@ -954,9 +993,11 @@ public theorem exists_chunk_of_flat :
   | 8 => ruleChunk8 | 9 => ruleChunk9 | 10 => ruleChunk10 | 11 => ruleChunk11
   | 12 => ruleChunk12 | 13 => ruleChunk13 ++ ruleChunkVecSse | 14 => ruleChunk14
   | 15 => ruleChunk15 | 16 => ruleChunk16 | 17 => ruleChunk17 ++ ruleChunkVecAvx
+  | 18 => ruleChunkVecF64 | 19 => ruleChunkVecAvx2Bit | 20 => ruleChunkVecAvx2Pd
+  | 21 => ruleChunkVecEvex
   | _ => []
 
-public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 18)
+public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 22)
     {e : XedRuleEntry} (he : e ∈ rulesForChunk ci) : e ∈ allRuleEntries := by
   have hmemChunk : ∀ c ∈ ruleChunksList, e ∈ c → e ∈ allRuleEntries := fun c hc hm =>
     List.mem_flatten.mpr ⟨c, hc, hm⟩
@@ -985,16 +1026,22 @@ public theorem mem_allRuleEntries_of_mem_rulesForChunk {ci : Nat} (hci : ci < 18
     rcases List.mem_append.mp h with h1 | h2
     · exact hmemChunk ruleChunk17 (by simp [ruleChunksList]) h1
     · exact hmemChunk ruleChunkVecAvx (by simp [ruleChunksList]) h2
-  | _ + 18, _ => exact absurd hci (by omega)
+  | 18, h => exact hmemChunk ruleChunkVecF64 (by simp [ruleChunksList]) h
+  | 19, h => exact hmemChunk ruleChunkVecAvx2Bit (by simp [ruleChunksList]) h
+  | 20, h => exact hmemChunk ruleChunkVecAvx2Pd (by simp [ruleChunksList]) h
+  | 21, h => exact hmemChunk ruleChunkVecEvex (by simp [ruleChunksList]) h
+  | _ + 22, _ => exact absurd hci (by omega)
 
-public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 18),
-    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 18; exact hci))
+public theorem chunkCovAll : ∀ (ci : Nat) (hci : ci < 22),
+    checkChunkCovered ci (xedSubsetRawChunks[ci]'(by show ci < 22; exact hci))
       (rulesForChunk ci) = true
   | 0, _ => chunkCov0 | 1, _ => chunkCov1 | 2, _ => chunkCov2 | 3, _ => chunkCov3
   | 4, _ => chunkCov4 | 5, _ => chunkCov5 | 6, _ => chunkCov6 | 7, _ => chunkCov7
   | 8, _ => chunkCov8 | 9, _ => chunkCov9 | 10, _ => chunkCov10 | 11, _ => chunkCov11
   | 12, _ => chunkCov12 | 13, _ => chunkCov13 | 14, _ => chunkCov14 | 15, _ => chunkCov15
-  | 16, _ => chunkCov16 | 17, _ => chunkCov17 | _ + 18, h => absurd h (by omega)
+  | 16, _ => chunkCov16 | 17, _ => chunkCov17 | 18, _ => chunkCov18
+  | 19, _ => chunkCov19 | 20, _ => chunkCov20 | 21, _ => chunkCov21
+  | _ + 22, h => absurd h (by omega)
 
 public theorem chunkDisjAll (e₁ e₂ : XedRuleEntry)
     (he₁ : e₁ ∈ allRuleEntries) (he₂ : e₂ ∈ allRuleEntries) :
@@ -1089,16 +1136,19 @@ private theorem mod_reg_all_of_match (bytes : ByteArray) (pos : Nat)
     | none => simp [hm, hr, hrb] at h
     | some b => simp only [hm, hr, hrb, Bool.and_eq_true] at h; simp [h]
 
-private theorem descMatchesPrefix_elim {d : XedFormDesc} {isVex : Bool} {mp : Nat}
+private theorem descMatchesPrefix_elim {d : XedFormDesc} {sp : XedSpace} {mp : Nat}
     {env₁ : FieldEnv} {bytes : ByteArray} {off₀ : Nat}
-    (h : descMatchesPrefix d isVex mp env₁ bytes off₀ = true) :
-    (d.key.isVex == isVex) = true ∧ (d.mapNo == mp) = true ∧
+    (h : descMatchesPrefix d sp mp env₁ bytes off₀ = true) :
+    (descSpace d == sp) = true ∧ (d.mapNo == mp) = true ∧
     d.key.req66?.all (· == (env₁.get "OSZ" == 1)) = true ∧
     (!d.key.reqF3 || env₁.get "REP" == 3) = true ∧
     (if iclassRequiresRep0 d.key.iclass then env₁.get "REP" == 0 else true) = true ∧
     d.key.reqRexW?.all (· == (env₁.get "REXW" == 1)) = true ∧
-    (if d.key.isVex then d.key.vexPp == env₁.get "VEX_PREFIX" else true) = true ∧
-    (if d.key.isVex then env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) = true ∧
+    (if d.key.isVex || rolesUseZmm d.roles then d.key.vexPp == env₁.get "VEX_PREFIX" else true) =
+      true ∧
+    (if rolesUseZmm d.roles then env₁.get "VL" == 2
+     else if d.key.isVex && !isVexLigIclass d.key.iclass then
+      env₁.get "VL" == (if rolesUseYmm d.roles then 1 else 0) else true) = true ∧
     (if d.reqNovsr then env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) = true ∧
     bytesMatchOpcodes bytes off₀ d.key.opcodes = true ∧
     srmOk bytes (off₀ + d.key.opcodes.length) d.key.srmBase? = true ∧
@@ -1122,17 +1172,17 @@ private theorem descMatchesPrefix_elim {d : XedFormDesc} {isVex : Bool} {mp : Na
   obtain ⟨h1, h2⟩ := Bool.and_eq_true _ _ |>.mp h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩
 
-public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {mp : Nat}
+public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {sp : XedSpace} {mp : Nat}
     {env₁ : FieldEnv} {bytes : ByteArray} {off₀ : Nat}
-    (h1 : descMatchesPrefix d₁ isVex mp env₁ bytes off₀ = true)
-    (h2 : descMatchesPrefix d₂ isVex mp env₁ bytes off₀ = true) :
+    (h1 : descMatchesPrefix d₁ sp mp env₁ bytes off₀ = true)
+    (h2 : descMatchesPrefix d₂ sp mp env₁ bytes off₀ = true) :
     descsCompat d₁ d₂ = true := by
-  rcases descMatchesPrefix_elim h1 with ⟨h1_vis, h1_mp, h1_66, h1_f3, h1_rep0, h1_rw, h1_vpp,
+  rcases descMatchesPrefix_elim h1 with ⟨h1_sp, h1_mp, h1_66, h1_f3, h1_rep0, h1_rw, h1_vpp,
     h1_vl, _, h1_opc, h1_srm, h1_mod⟩
-  rcases descMatchesPrefix_elim h2 with ⟨h2_vis, h2_mp, h2_66, h2_f3, h2_rep0, h2_rw, h2_vpp,
+  rcases descMatchesPrefix_elim h2 with ⟨h2_sp, h2_mp, h2_66, h2_f3, h2_rep0, h2_rw, h2_vpp,
     h2_vl, _, h2_opc, h2_srm, h2_mod⟩
-  have hvis : d₁.key.isVex = d₂.key.isVex :=
-    (beq_iff_eq.mp h1_vis).trans (beq_iff_eq.mp h2_vis).symm
+  have hsp : descSpace d₁ = descSpace d₂ :=
+    (beq_iff_eq.mp h1_sp).trans (beq_iff_eq.mp h2_sp).symm
   have hmp : d₁.mapNo = d₂.mapNo := (beq_iff_eq.mp h1_mp).trans (beq_iff_eq.mp h2_mp).symm
   have hf3 : (if (d₁.key.reqF3 && iclassRequiresRep0 d₂.key.iclass) ||
       (d₂.key.reqF3 && iclassRequiresRep0 d₁.key.iclass) then false else true) = true := by
@@ -1143,20 +1193,35 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
       · simp [hf] at h1_f3; simp [hic] at h2_rep0; omega
       · simp [hf] at h2_f3; simp [hic] at h1_rep0; omega
     · simp [hbad]
-  have hvpp : (!d₁.key.isVex || d₁.key.vexPp == d₂.key.vexPp) = true := by
+  have hvpp : (!(d₁.key.isVex || rolesUseZmm d₁.roles) || d₁.key.vexPp == d₂.key.vexPp) = true := by
+    cases hve1 : (d₁.key.isVex || rolesUseZmm d₁.roles)
+    · rfl
+    · have hve2 : (d₂.key.isVex || rolesUseZmm d₂.roles) = true := by
+        unfold descSpace at hsp
+        cases hz1 : rolesUseZmm d₁.roles <;> cases hv1 : d₁.key.isVex <;>
+          cases hz2 : rolesUseZmm d₂.roles <;> cases hv2 : d₂.key.isVex <;>
+          simp [hz1, hv1, hz2, hv2] at hve1 hsp ⊢
+      simp [hve1] at h1_vpp; simp [hve2] at h2_vpp; simp [h1_vpp, h2_vpp]
+  have hvl : (!(d₁.key.isVex && !rolesUseZmm d₁.roles) || isVexLigIclass d₁.key.iclass ||
+      isVexLigIclass d₂.key.iclass || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) = true := by
     cases hv1 : d₁.key.isVex
     · rfl
-    · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
-      have hisV : isVex = true := (beq_iff_eq.mp h1_vis) ▸ hv1; subst hisV
-      simp [hv1] at h1_vpp; simp [hv2] at h2_vpp; simp [h1_vpp, h2_vpp]
-  have hvl : (!d₁.key.isVex || rolesUseYmm d₁.roles == rolesUseYmm d₂.roles) = true := by
-    cases hv1 : d₁.key.isVex
-    · rfl
-    · have hv2 : d₂.key.isVex = true := hvis ▸ hv1
-      simp only [hv1, ↓reduceIte, beq_iff_eq] at h1_vl
-      simp only [hv2, ↓reduceIte, beq_iff_eq] at h2_vl
-      cases hy1 : rolesUseYmm d₁.roles <;> cases hy2 : rolesUseYmm d₂.roles <;>
-        simp [hy1] at h1_vl <;> simp [hy2] at h2_vl <;> first | rfl | omega
+    · cases hz1 : rolesUseZmm d₁.roles
+      · have ⟨hz2, hv2⟩ : rolesUseZmm d₂.roles = false ∧ d₂.key.isVex = true := by
+          unfold descSpace at hsp
+          cases hz2 : rolesUseZmm d₂.roles <;> cases hv2 : d₂.key.isVex <;>
+            simp [hz1, hv1, hz2, hv2] at hsp ⊢
+        cases hl1 : isVexLigIclass d₁.key.iclass
+        · cases hl2 : isVexLigIclass d₂.key.iclass
+          · simp only [hz1, hv1, hl1, Bool.false_eq_true, Bool.not_false, Bool.and_self,
+              ↓reduceIte, beq_iff_eq] at h1_vl
+            simp only [hz2, hv2, hl2, Bool.false_eq_true, Bool.not_false, Bool.and_self,
+              ↓reduceIte, beq_iff_eq] at h2_vl
+            cases hy1 : rolesUseYmm d₁.roles <;> cases hy2 : rolesUseYmm d₂.roles <;>
+              simp [hy1] at h1_vl <;> simp [hy2] at h2_vl <;> first | rfl | omega
+          · simp
+        · simp
+      · rfl
   have hopc := opcodesCompat_of_matches bytes off₀ d₁.key.opcodes d₂.key.opcodes
     d₁.key.srmBase? d₂.key.srmBase? h1_opc h1_srm h2_opc h2_srm
   have hmod : (if (d₁.key.opcodes.length == d₂.key.opcodes.length) &&
@@ -1174,7 +1239,7 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {isVex : Bool} {
       rw [optCompat_of_all_eq hm1'.1 hm2'.1, optCompat_of_all_eq hm1'.2 hm2'.2]; rfl
     · rw [ite_eq_right hc]
   dsimp only [descsCompat]
-  rw [hvpp, hvl, hvis, hmp, beq_self_eq_true, beq_self_eq_true,
+  rw [hvpp, hvl, hsp, hmp, beq_self_eq_true, beq_self_eq_true,
     optCompat_of_all_eq h1_66 h2_66, hf3,
     optCompat_of_all_eq h1_rw h2_rw, hopc, hmod]; rfl
 
@@ -1210,12 +1275,12 @@ addresses. -/
   | .pop d | .setcc _ d | .not d | .neg d | .mul d | .imul1 d | .div d | .idiv d
   | .inc d | .dec d | .rol d _ | .ror d _ | .shl d _ | .shr d _ | .sar d _
   | .shld d _ _ | .shrd d _ _ | .rcl d _ | .rcr d _ => noBareRelLabelRm d
-  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s
-  | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _ | .mulx _ _ s =>
+  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s | .bsr _ s
+  | .xchg s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _ | .mulx _ _ s =>
     noBareRelLabelRm s
   | .lea _ a => noBareRelLabelAddr a
   | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s
-  | .or d s | .xor d s => noBareRelLabelRm d && noBareRelLabelOpd s
+  | .or d s | .xor d s | .btc d s => noBareRelLabelRm d && noBareRelLabelOpd s
   | .imul dst s1 s2 =>
     (match dst with | some d => noBareRelLabelRm d | none => true) &&
     noBareRelLabelRm s1 && noBareRelLabelOpd s2
@@ -1247,8 +1312,21 @@ memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addp
       noBareRelLabelAvxRm d && noBareRelLabelAvxRm s1 && noBareRelLabelAvxRm s2
     | .vmovIn _ _ s => noBareRelLabelRm s
     | .vmovOut _ d _ => noBareRelLabelRm d
-    | .vmovdqu32 _ _ | .vmovdqa32 _ _ | .vprord _ _ _
-    | .vmovq _ _ | .vzeroupper | .vpternlogd _ _ _ _ => true
+    | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
+    | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => noBareRelLabelAvxRm s
+    | .vcvtsi2sd _ _ _ s => noBareRelLabelRm s
+    | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
+    | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
+    | .vunpcklpd _ _ s | .vunpckhpd _ _ s => noBareRelLabelAvxRm s
+    | .vbroadcastsd _ s | .vinsertf128 _ _ s _ | .vextractf128 s _ _ => noBareRelLabelAvxRm s
+    | .vpsrlq _ _ _ | .vpsllq _ _ _ => true
+    | .vmovdqu32 d s | .vmovupd d s => noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
+    | .vpandq _ _ s | .vpxorq _ _ s
+    | .vinsertf64x4 _ _ s _ | .vextractf64x4 s _ _ => noBareRelLabelAvxRm s
+    | .vpternlogd _ _ s3 _ => noBareRelLabelAvxRm s3
+    | .vmovdqa32 _ _ | .vprord _ _ _ | .vmovq _ _ | .vzeroupper
+    | .vmovaps _ _ | .vmovdqa _ _ | .vpshufb _ _ _ | .vshufps _ _ _ _
+    | .vpermi2q _ _ _ | .vpermi2d _ _ _ | .vinserti64x4 _ _ _ _ => true
 
 /-- True iff no instruction in `prog` uses bare `.label _` in `.jmp`/`.call`/RIP-relative ops. -/
 @[expose] public def noBareRelLabelProg (prog : _root_.Program) : Bool :=

@@ -34,7 +34,8 @@ namespace LeanQbe.Claims.X64.Determinism
 
 public section
 
-open Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Determinism
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Determinism
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
@@ -113,7 +114,7 @@ public theorem kissat_solve_bytes_det_x64 :
                 (bytes cnfPtr cnfBytes ⋆ bytes workPtr workOut ⋆
                   region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.Determinism.kissat_solve_bytes_det_x64
 
 /-- Zero-initialized work buffer specialization for SysV x86-64 Kissat `fullCert`. -/
@@ -145,7 +146,7 @@ public theorem kissat_solve_bytes_zero_work_det_x64 :
                 (bytes cnfPtr cnfBytes ⋆ bytes workPtr workOut ⋆
                   region (s.regs.get64 .rsp - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "kissat_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.Determinism.kissat_solve_bytes_zero_work_det_x64
 
 /-! ### 2. Bitblast (`bv_solve_bytes`, `518` fns, `KLinked.kbCert`, arbitrary `Host`) -/
@@ -183,7 +184,7 @@ public theorem bv_solve_bytes_det_x64 :
                   region (s.regs.get64 .rsp -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.Determinism.bv_solve_bytes_det_x64
 
 /-- Zero-initialized work buffer specialization for SysV x86-64 Bitblast `KLinked.kbCert`. -/
@@ -218,7 +219,7 @@ public theorem bv_solve_bytes_zero_work_det_x64 :
                   region (s.regs.get64 .rsp -
                     BitVec.ofNat 64 (KLinked.kbCert.bound "bv_solve_bytes"))
                     (KLinked.kbCert.bound "bv_solve_bytes" + 8) ⋆ R) st.data.dmem)
-            ⟨s, Labels.label "bv_solve_bytes"⟩ :=
+            ⟨s, Labels.label! "bv_solve_bytes"⟩ :=
   LeanQbe.T.Amd64.Determinism.bv_solve_bytes_zero_work_det_x64
 
 end

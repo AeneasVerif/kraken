@@ -27,7 +27,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.ProofUtil Kraken
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Spec

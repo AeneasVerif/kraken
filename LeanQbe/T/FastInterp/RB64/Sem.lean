@@ -85,8 +85,9 @@ def mask64 : UInt64 := 0xffffffffffffffff
 
 /-! ## Strict 2-Level Per-Family Execution (`execCore`, `execOpt`, `execAmode`, `execFbr`) -/
 
-/-- Execute one `CoreOp` instruction against function table `fns` from `AVM.State` `s`. -/
-def execCore (fns : Array FnInfo) (ins : CoreOp) (s : AVM.State) : AVM.StepResult :=
+/-- Execute one `CoreOp` instruction against `(fns, callTables, sp)` from `AVM.State` `s`. -/
+def execCore (fns : Array FnInfo) (ins : CoreOp) (s : AVM.State)
+    (callTables : Array (Array UInt32) := #[]) (sp : UInt64 := 0) : AVM.StepResult :=
   let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
   let set1 (d : Slot) (v : UInt64) : AVM.StepResult :=
     .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
@@ -201,6 +202,31 @@ def execCore (fns : Array FnInfo) (ins : CoreOp) (s : AVM.State) : AVM.StepResul
         mem := s.mem
         stk := saved :: s.stk
       }
+  | .bcallt tblIdx idxSlot argBase retBase arity retCount =>
+    let idx := get idxSlot
+    if idx.toNat < 2 ^ 32 then
+      match callTables[tblIdx.toNat]? with
+      | none => .trap
+      | some tbl =>
+        match tbl[idx.toNat]? with
+        | none => .trap
+        | some fnIdx =>
+          match fns[fnIdx.toNat]? with
+          | none => .trap
+          | some callee =>
+            if callee.arity == arity && callee.retCount == retCount then
+              let args := AVM.readSlice s.frame argBase.toNat callee.arity.toNat
+              let saved : AVM.SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
+              .next {
+                pc := callee.entry.toNat
+                frame := AVM.initFrame callee.numSlots.toNat args
+                retCount := callee.retCount.toNat
+                mem := s.mem
+                stk := saved :: s.stk
+              }
+            else .trap
+    else .trap
+  | .stackAddr d off => set1 d (sp + off.toUInt64)
   | .bret resBase =>
     let res := AVM.readSlice s.frame resBase.toNat s.retCount
     match s.stk with
@@ -279,11 +305,12 @@ def execFbr (ins : FbrOp) (s : AVM.State) : AVM.StepResult :=
     let vlim := AVM.frameGet f' lim
     .next { s with pc := if vi < vlim then tgt.toNat else s.pc + 1, frame := f' }
 
-/-- Execute one unified 4-family `RB64.Instr` against function table `fns` from `AVM.State` `s`
-(strict 4-arm outer dispatch). -/
-def execIns (fns : Array FnInfo) (ins : Instr) (s : AVM.State) : AVM.StepResult :=
+/-- Execute one unified 4-family `RB64.Instr` against `(fns, callTables, sp)` from `AVM.State`
+`s` (strict 4-arm outer dispatch). -/
+def execIns (fns : Array FnInfo) (ins : Instr) (s : AVM.State)
+    (callTables : Array (Array UInt32) := #[]) (sp : UInt64 := 0) : AVM.StepResult :=
   match ins with
-  | .core i => execCore fns i s
+  | .core i => execCore fns i s callTables sp
   | .opt i => execOpt i s
   | .amode i => execAmode i s
   | .fbr i => execFbr i s
@@ -292,11 +319,14 @@ def execIns (fns : Array FnInfo) (ins : Instr) (s : AVM.State) : AVM.StepResult 
 def step (P : Prog) (s : AVM.State) : AVM.StepResult :=
   match P.code[s.pc]? with
   | none => .trap
-  | some ins => execIns P.fns ins s
+  | some ins => execIns P.fns ins s P.callTables (P.evalSp s.pc (s.stk.map (·.pc)))
 
 /-- `step` is definitionally equal (`rfl`) to dispatching `execIns` on `P.code[s.pc]?`. -/
 theorem step_eq_execIns (P : Prog) (s : AVM.State) :
-    step P s = match P.code[s.pc]? with | none => .trap | some i => execIns P.fns i s := rfl
+    step P s =
+      match P.code[s.pc]? with
+      | none => .trap
+      | some i => execIns P.fns i s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) := rfl
 
 /-- Initialize RB64 execution at entry symbol `entry` with encoded arguments `args` and memory `m`.
 Returns a trapping state if `entry` is not found in `P`. -/

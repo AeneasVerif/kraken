@@ -5,10 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.Rules
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.Ops
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared LSD Radix-Sort & C0 Array/Loop Proof Kit (`Proofs.Lib.RadixSortLemmas`)
@@ -20,43 +22,31 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 
 open Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-! ## 1. Closed-Form Stride-8, Offset, Byte-Extract & Truncation Lemmas -/
 
-private theorem bv64_mul8_eq (a : BitVec 64) : BitVec.ofNat 64 (8 * a.toNat) = a * 8#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64), Nat.mul_comm]
 public theorem bv64_add_off_toNat (k : Nat) {a : BitVec 64} (h : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  have hk : k < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left k a.toNat) h
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt h]
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k :=
+  Common.bv64_add_off_toNat k h
 public theorem bv64_sub_off_toNat (k : Nat) {a : BitVec 64} (hk : k < 2 ^ 64) (h : k ≤ a.toNat) :
-    (a - BitVec.ofNat 64 k).toNat = a.toNat - k := by
-  have hle : BitVec.ofNat 64 k ≤ a :=
-    BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact h)
-  rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
+    (a - BitVec.ofNat 64 k).toNat = a.toNat - k :=
+  Common.bv64_sub_off_toNat k hk h
 public theorem bv64_trunc32_toNat {a : BitVec 64} (h : a.toNat < 2 ^ 32) :
-    (a.setWidth 32).toNat = a.toNat := by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt h]
+    (a.setWidth 32).toNat = a.toNat :=
+  Common.bv64_trunc32_toNat h
 public theorem bv64_trunc32_eq_ofNat {a : BitVec 64} (h : a.toNat < 2 ^ 32) :
     a.setWidth 32 = BitVec.ofNat 32 a.toNat :=
-  BitVec.eq_of_toNat_eq (by rw [bv64_trunc32_toNat h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h])
+  Common.bv64_trunc32_eq_ofNat h
 public theorem bv32_zext64_add1_trunc32 (x : BitVec 32) :
-    (x.setWidth 64 + 1#64).setWidth 32 = x + 1#32 := by
-  apply BitVec.eq_of_toNat_eq; have hx := x.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_add, bv32_zext64_toNat,
-    show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by pruned_omega : x.toNat + 1 < 2 ^ 64),
-    BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-private theorem bv64_and255_toNat (x : BitVec 64) : (x &&& 255#64).toNat = x.toNat % 256 := by
-  rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
+    (x.setWidth 64 + 1#64).setWidth 32 = x + 1#32 :=
+  Common.bv32_zext64_add1_trunc32 x
 public theorem bv64_byte_nat_toNat (x : BitVec 64) (sh : Nat) :
-    ((x >>> sh) &&& 255#64).toNat = (x.toNat / 2 ^ sh) % 256 := by
-  rw [bv64_and255_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    ((x >>> sh) &&& 255#64).toNat = (x.toNat / 2 ^ sh) % 256 :=
+  Common.bv64_byte_nat_toNat x sh
 public theorem bv64_byte_nat_lt (x : BitVec 64) (sh : Nat) :
-    ((x >>> sh) &&& 255#64).toNat < 256 := by
-  rw [bv64_and255_toNat]; exact Nat.mod_lt _ (by decide)
+    ((x >>> sh) &&& 255#64).toNat < 256 :=
+  Common.bv64_byte_nat_lt x sh
 
 /-! ## 2. Pure 256-Way LSD Radix-Sort Counting, Prefix Sums & Stable Scatter -/
 
@@ -135,19 +125,6 @@ private theorem rdxPlace_inj {f : Nat → Nat} {n i j : Nat}
   · exact rdxPlace_inj_lt hlt hj
   · exact absurd rfl hij
   · exact Ne.symm (rdxPlace_inj_lt hgt hi)
-private theorem perm_of_nodup_subset_len {α : Type _} [DecidableEq α] {xs ys : List α}
-    (hnd : xs.Nodup) (hsub : ∀ x ∈ xs, x ∈ ys) (hlen : xs.length = ys.length) : xs.Perm ys := by
-  induction xs generalizing ys with
-  | nil => cases ys with | nil => exact .nil | cons _ _ => simp at hlen
-  | cons a t ih =>
-    have ha_nd := List.nodup_cons.mp hnd
-    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem (hsub a List.mem_cons_self)
-    refine (List.Perm.cons a (ih ha_nd.2 (fun x hx => ?_)
-      (by simp only [List.length_cons, List.length_append] at hlen ⊢; omega))).trans
-      List.perm_middle.symm
-    have hxy := hsub x (List.mem_cons_of_mem a hx)
-    simp only [List.mem_append, List.mem_cons] at hxy ⊢
-    exact hxy.elim Or.inl (fun h => h.elim (fun h' => absurd (h' ▸ hx) ha_nd.1) Or.inr)
 private theorem rdx_place_surj {f : Nat → Nat} {n : Nat} :
     ((List.finRange n).map (fun i : Fin n => (⟨rdxPlace f n i.1, rdxPlace_lt i.2⟩ : Fin n))).Perm
       (List.finRange n) ∧ ∀ u < n, ∃ iu < n, rdxPlace f n iu = u := by
@@ -417,15 +394,15 @@ public theorem rdx_jnz_ne {w : Nat} {a b : Arg Val (.bits w)} {e₁ e₂ : Expr 
 public theorem rdx_zext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_zext_eq]; exact hk
 public theorem rdx_sext_32_64 {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.signExtend 64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.sext 32 64) (a, ())) k) m := by
-  rw [wp_let_sext_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_sext_eq]; exact hk
 public theorem rdx_trunc_64_32 {a : Arg Val i64} {k : Tup Val [i32] → Expr Val Cont []}
     (hk : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by
-  rw [wp_let_trunc_eq]; exact ⟨by decide, hk⟩
+  rw [wp_let_trunc_eq]; exact hk
 public theorem rdx_byte64 {x shift : BitVec 64} {k : Tup Val [i64] → Expr Val Cont []}
     (hsh : shift.toNat < 64) (hk : wp Γ Q X (k ((x >>> shift.toNat) &&& 255#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.lshr i64) (.var x, .var shift, ())) fun p =>
@@ -632,7 +609,7 @@ public theorem rdx_zero_cnt64_wp {cnt_ptr : BitVec 64} {cnt : List (BitVec 64)}
   exact rdx_zero_cnt_w_wp (by decide) (fun b => (bv64_mul8_eq b).symm) hcnt hm
     fun b cnt1 m1 hb hlen hz hm1 => hnext b cnt1 m1 hb hlen hz (by rwa [array64_eq_array])
 private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
-    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (hf_no : (Ty.bits w).hasFloat = false)
+    (hb : (Ty.bits w).bytes ≤ 2 ^ 64) (_hf_no : (Ty.bits w).hasFloat = false)
     (hmul : ∀ b : BitVec 64, b * stride = BitVec.ofNat 64 ((Ty.bits w).bytes * b.toNat))
     {f : Nat → Nat} {n : Nat} {cnt_ptr : BitVec 64} {cnt : List (BitVec w)}
     {Frame : Mem 64 → Prop} {m : Mem 64} {next : Tup Val [i64, .bits w] → Expr Val Cont []}
@@ -679,7 +656,7 @@ private theorem rdx_prefix_cnt_w_wp {w : Nat} {stride : BitVec 64}
     rw [wp_let_mul_eq, wp_let_add_eq]; dsimp only [Ty.hasFloat, lift2, Arg.val]
     refine wp_store_array (i := b.toNat) hb (congrArg (cnt_ptr + ·) (hmul b)) hb_len hm1
       fun m2 hm2 => ?_
-    rw [wp_let_add_eq, ite_eq_right (by simp [hf_no]), wp_let_add_eq]
+    rw [wp_let_add_eq, wp_let_add_eq]
     dsimp only [Ty.hasFloat, lift2, Arg.val]; rw [wp_jump]
     exact ih (b + 1#64, pos + cnt1[b.toNat]'hb_len, cnt1.set b.toNat pos) m2
       (by dsimp only; rw [hbp1]; pruned_omega)

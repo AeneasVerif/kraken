@@ -412,14 +412,15 @@ public theorem learnNewClause_of_small {Γ : Env}
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
   · simp only [h2, ↓reduceIte]
     intro r alen' wlen' wu' fred' ni' nr' flags' ar' wvec' wstk' wsort' gu' m' hr hnl'
-      hfl_eq hgu_eq ha' hnd' hw' hpres hok hm'
+      hfl_eq hgu_eq ha' hnd' hw' hfrok hpres hok hm'
     let h' := newClauseLargeHdr h alen' wlen' wu' fred' ni' nr'
     let vs' : ArrVals :=
       { vs with
         flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
         wsort := wsort', glue_used := gu' }
     refine hQ r h' vs' m'
-      ⟨rfl, learnSparse_of_newClauseLarge hsp hnl' ha' hnd' hw' hpres, rfl, rfl, rfl, rfl, rfl,
+      ⟨rfl, learnSparse_of_newClauseLarge hsp hnl' ha' hnd' hw' hfrok hpres, rfl, rfl, rfl, rfl,
+        rfl,
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by dsimp [vs']; rw [hgu_eq],
         fun h2' => absurd h2' h2, fun _ => ⟨hr, hok⟩⟩
       (learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl

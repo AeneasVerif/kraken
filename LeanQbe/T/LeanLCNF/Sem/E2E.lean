@@ -306,7 +306,7 @@ private theorem list_split_getElem {α : Type _} :
 
 private theorem acycChunk_rtC0CoreEnv_le_semScc {T : Target} {lt : LegalTarget}
     (c : CompiledChunk T lt rtExitSyms 64) (extSigs : List SigEntry) (Γprev : Env)
-    (hc_acyc : (⟨c.fs, externsOfSigs extSigs, rtExitSyms⟩ : Module).checkAcyclic = true)
+    (hc_acyc : (⟨c.fs, externsOfSigs extSigs, rtExitSyms, []⟩ : Module).checkAcyclic = true)
     (hc_nd : (c.fs.map Fn.name ++ extSigs.map Prod.fst).Nodup)
     (hc_sub : ∀ f ∈ c.fs, f ∈ rtC0CoreMod.fns)
     (hext_rt : ∀ f ∈ rtC0CoreMod.fns, f.sig ∈ extSigs →
@@ -314,9 +314,9 @@ private theorem acycChunk_rtC0CoreEnv_le_semScc {T : Target} {lt : LegalTarget}
     ∀ (i : Nat), (hi : i < c.fs.length) →
       let fn := c.fs[i]'hi
       ∀ xs m Q X, rtC0CoreEnv fn.name fn.as fn.rs xs m Q X →
-        Env.semScc ⟨c.fs, externsOfSigs extSigs, rtExitSyms⟩
+        Env.semScc ⟨c.fs, externsOfSigs extSigs, rtExitSyms, []⟩
           Γprev fn.name fn.as fn.rs xs m Q X := by
-  let M : Module := ⟨c.fs, externsOfSigs extSigs, rtExitSyms⟩
+  let M : Module := ⟨c.fs, externsOfSigs extSigs, rtExitSyms, []⟩
   have hnd_split := List.nodup_append.mp hc_nd
   have hnd_c : (c.fs.map Fn.name).Nodup := hnd_split.1
   have hnd_ext : (extSigs.map Prod.fst).Nodup := hnd_split.2.1
@@ -393,7 +393,8 @@ private theorem acycChunk_rtC0CoreEnv_le_semChunks {T : Target} {lt : LegalTarge
     exact hext_rt f hf_rt hsig xs m Q X hrt
   | c :: cs, extSigs, Γprev, hcalls, hnd, hsub, hext_rt, f, hf_rt, hsig, xs, m, Q, X, hrt => by
     simp only [List.map_cons, checkChunksCalls, Bool.and_eq_true] at hcalls
-    have hc_acyc : (⟨c.fs, externsOfSigs extSigs, rtExitSyms⟩ : Module).checkAcyclic = true := by
+    have hc_acyc :
+        (⟨c.fs, externsOfSigs extSigs, rtExitSyms, []⟩ : Module).checkAcyclic = true := by
       simpa [Chunk.callsOk] using hcalls.1
     dsimp only [chunksFns] at hnd hsub hsig
     simp only [List.map_append] at hnd hsig
@@ -898,7 +899,7 @@ theorem lean_fn_compiled_scc
   let extSigs := sccChunksSigAcc [] pre
   let Γext := semChunks [] Γ₀ pre
   let chunk := Chunk.recBudgetSCC ext bfs hints maxB exportBounds cbr
-  let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, rtExitSyms⟩
+  let BM : BudgetModule := ⟨bfs, externsOfSigs extSigs, rtExitSyms, []⟩
   have hnd_all := (List.nodup_append.mp (checkLinkSccList_parts cert.linkCheck).2.2.2.2.1).1
   have hnd_mid : ((sccChunksFns (rtCert.chunks.map Chunk.acyc)).map Fn.name ++
       (sccChunksFns midChunks).map Fn.name).Nodup := by

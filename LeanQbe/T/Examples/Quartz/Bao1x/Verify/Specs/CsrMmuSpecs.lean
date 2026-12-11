@@ -53,36 +53,38 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-! ## 0. Shared `qMapArray` Indexing Helper -/
 
-private theorem qMapArray_getD_lt {t : QType}
+private theorem qMapArrayGo_getD_lt {t : QType}
     (u : Nat → QExpr QType.interp QType.interpFn t → QEExpr QType.interp QType.interpFn t) :
     ∀ (n : Nat), n ≤ 8 →
       ∀ (a : QExpr QType.interp QType.interpFn (.array t 8)) (i : Nat), i < n →
-        ((qMapArray 3 u n a).interp).getD t.default i =
+        ((qMapArrayGo u n a).interp).getD t.default i =
           (u i (.var (a.interp.getD t.default i))).interp
   | 0, _, _, _, hi => absurd hi (Nat.not_lt_zero _)
   | k + 1, hk, a, i, hi => by
-    dsimp only [qMapArray, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QPath.plug,
-      QBinop.interp]
-    have hMod : (BitVec.ofNat 3 k).toNat = k := by
+    dsimp only [qMapArrayGo, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+      QPath.plug, QBinop.interp]
+    have hMod : (BitVec.ofNat (arrayIdxWidth 8) k).toNat = k := by
+      change (BitVec.ofNat 3 k).toNat = k
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self k) hk)]
     rw [hMod]
     by_cases hik : i < k
-    · rw [qMapArray_getD_lt u k (Nat.le_of_succ_le hk) _ i hik]
+    · rw [qMapArrayGo_getD_lt u k (Nat.le_of_succ_le hk) _ i hik]
       dsimp only [QExpr.interp]
       rw [qvec_getD_modify_ne t.default a.interp k i _ (Nat.ne_of_gt hik)]
     · have heq : i = k := by omega
       subst i
       have hNotMod : ∀ (m : Nat), m ≤ k →
           ∀ (x : QExpr QType.interp QType.interpFn (.array t 8)),
-            ((qMapArray 3 u m x).interp).getD t.default k = x.interp.getD t.default k := by
+            ((qMapArrayGo u m x).interp).getD t.default k = x.interp.getD t.default k := by
         intro m
         induction m with
         | zero => intro _ x; rfl
         | succ m' ih =>
           intro hm x
-          dsimp only [qMapArray, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QPath.plug,
-            QBinop.interp]
-          have hM' : (BitVec.ofNat 3 m').toNat = m' := by
+          dsimp only [qMapArrayGo, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+            QPath.plug, QBinop.interp]
+          have hM' : (BitVec.ofNat (arrayIdxWidth 8) m').toNat = m' := by
+            change (BitVec.ofNat 3 m').toNat = m'
             simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : m' < 8)]
           rw [hM', ih (Nat.le_of_succ_le hm)]
           dsimp only [QExpr.interp]
@@ -504,7 +506,7 @@ theorem mmu_tlbDropFaults_clears_exc
   dsimp only [updateBankBody, tlbWayGet, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, TlbBankState.qtype]
   intro ⟨iv, hiv⟩ hExc
-  rw [qMapArray_getD_lt _ 8 (Nat.le_refl 8) _ iv hiv]
+  rw [qMapArray, qMapArrayGo_getD_lt _ 8 (Nat.le_refl 8) _ iv hiv]
   dsimp only [updWayBody, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp,
     UpdWayIn.qtype, TlbWay.qtype, Sv32Tag.qtype, QType.default, QType.defaultStruct]

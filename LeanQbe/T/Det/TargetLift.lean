@@ -88,9 +88,14 @@ private theorem expr_callsOk_mono {allowed allowed' : List SigEntry} {exits : Li
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.callsOk allowed exits → e.callsOk allowed' exits
   | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_callsOk_mono hsub (k ()) h
   | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
-  | .call _ (bs := bs) _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
+  | .call _ (bs := bs) _ k _, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
+  | .callTable _ (bs := bs) _ _ k, h =>
+      ⟨fun f hf => hsub _ (h.1 f hf), expr_callsOk_mono hsub (k (Tup.units bs)) h.2⟩
+  | .stackalloc _ _ (ts := ts) body k, h =>
+      ⟨expr_callsOk_mono hsub (body () ()) h.1, expr_callsOk_mono hsub (k (Tup.units ts)) h.2⟩
   | .jnz _ t e, h => ⟨expr_callsOk_mono hsub t h.1, expr_callsOk_mono hsub e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h
@@ -120,7 +125,7 @@ private theorem runEnvLt_chunk_step {T : Target} {lt : LegalTarget} {exits : Lis
     ∀ bound : Nat, ∀ fn ∈ seenFns ++ cc.fs, ∀ xs m Q X,
       runEnvLt mod bound fn.name fn.as fn.rs xs m Q X →
       (Chunk.acyc cc).sem extSigs Γ₀ fn.name fn.as fn.rs xs m Q X := by
-  let M_c : Module := ⟨cc.fs, externsOfSigs extSigs, exits⟩
+  let M_c : Module := { fns := cc.fs, externs := externsOfSigs extSigs, exits := exits }
   have hcheck : M_c.checkAcyclic = true := hcalls
   simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
   intro bound
@@ -347,6 +352,7 @@ theorem LinkedCert.det_eventually {T : Target} [PostPairOk T] {L : TargetLayout 
   refine ⟨detOutcome mod f, fun h k₀ hc hu => ?_⟩
   have hfnSpec := (cert.fnSpec_orRun h Γ k₀ hc hu hM hex hdet hleg hf hnoex).2
   refine Target.FnSpec.det_eventually hfnSpec (detOutcome mod f) fun args m Q hQ => ?_
+  haveI : ModuleNoStackAlloc mod := ModuleNoStackAlloc.of_opsDet hdet
   obtain ⟨hq, fuel, hrun⟩ := detOutcome_spec hM hext hf hQ
   refine Or.inr ⟨f.body, fuel, .ok (detOutcome mod f args m).1 (detOutcome mod f args m).2,
     lookupFn_of_mem hM.nodup hf, hrun, ?_, ⟨hq, rfl, rfl⟩⟩
@@ -397,6 +403,7 @@ theorem LinkedCert.det_eventually_inlinePlan {T : Target} [PostPairOk T] {L : Ta
   refine ⟨detOutcome mod f, fun h k₀ hc hu => ?_⟩
   have hfnSpec := (cert.fnSpec_orRun_inlinePlan h Γ k₀ hc hu hM hex hdet hleg hf hnoex).2
   refine Target.FnSpec.det_eventually hfnSpec (detOutcome mod f) fun args m Q hQ => ?_
+  haveI : ModuleNoStackAlloc mod := ModuleNoStackAlloc.of_opsDet hdet
   obtain ⟨hq, fuel, hrun⟩ := detOutcome_spec hM hext hf hQ
   refine Or.inr ⟨f.body, fuel, .ok (detOutcome mod f args m).1 (detOutcome mod f args m).2,
     lookupFn_of_mem hM.nodup hf, hrun, ?_, ⟨hq, rfl, rfl⟩⟩
@@ -457,6 +464,7 @@ theorem LinkedCertScc.det_eventually {T : Target} [PostPairOk T] {L : TargetLayo
   have hfnSpec := (cert.fnSpec_runEnv hM.nodup (fun g hg => hM.wf_mem hg) hdet
     (hM.fns_noExit hex) hacyc hf has hrs).2
   refine Target.FnSpec.det_eventually hfnSpec (detOutcome mod f) fun args m Q hQ => ?_
+  haveI : ModuleNoStackAlloc mod := ModuleNoStackAlloc.of_opsDet hdet
   obtain ⟨hq, fuel, hrun⟩ := detOutcome_spec hM hext hf hQ
   refine ⟨f.body, fuel, .ok (detOutcome mod f args m).1 (detOutcome mod f args m).2,
     lookupFn_of_mem hM.nodup hf, hrun, ?_, ⟨hq, rfl, rfl⟩⟩
@@ -514,6 +522,7 @@ theorem compile_sound_det (T : Target) [PostPairOk T] (host : T.mach.Host) (lt :
   refine ⟨f, hf, hpf, hdef, detOutcome M f, ?_⟩
   rw [hpf]
   refine Target.FnSpec.det_eventually hspec_src (detOutcome M f) fun args m Q hQ => ?_
+  haveI : ModuleNoStackAlloc M := ModuleNoStackAlloc.of_opsDet hdet
   obtain ⟨hq, fuel, hrun⟩ := detOutcome_spec hM hext hf hQ
   refine Or.inr ⟨f.body, fuel, .ok (detOutcome M f args m).1 (detOutcome M f args m).2,
     lookupFn_of_mem hM.nodup hf, hrun, ?_, ⟨hq, rfl, rfl⟩⟩

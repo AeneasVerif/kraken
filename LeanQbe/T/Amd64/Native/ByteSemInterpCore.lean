@@ -18,7 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Kraken
+open Std
 open LeanQbe.T
 open LeanQbe.T.Amd64.AsmV2
 
@@ -32,7 +32,7 @@ private theorem ite_none_eq_some {α : Type} {c : Bool} {rest : Option α} {v : 
 
 private theorem matchPatToks_hasGuard (bytes : ByteArray) {fld : String} {v : Nat}
     (hfld : fld ∉ ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH",
-      "DF64", "EOSZ", "OSZ", "UIMM0", "IMM_WIDTH"]) :
+      "DF64", "EOSZ", "OSZ", "UIMM0", "IMM_WIDTH", "ELEMENT_SIZE", "NELEM"]) :
     ∀ (toks : List XedPatTok) (env : FieldEnv) (off : Nat) (buf : List Bool)
       {env' : FieldEnv} {off' : Nat},
       (∀ t ∈ toks, match t with | .capture f _ => f ≠ fld | _ => true) →
@@ -123,8 +123,6 @@ private theorem matchPatToks_hasGuard (bytes : ByteArray) {fld : String} {v : Na
           exact (evalPatternNt_preserves bytes off env nm hfld he).symm.trans
             (matchPatToks_hasGuard bytes hfld rest env1 off1 [] hsafeR (hrest nofun) hmat)
 
-private def spaceIsVex : XedSpace → Bool | .vex => true | .legacy => false
-
 private theorem xedDecodes_formCovered {bytes : ByteArray} {x : XedDecodedInst}
     (hx : XedDecodes bytes x) :
     ∃ (blkIdx ci bi fi : Nat) (hlt : blkIdx < xedSubsetBlocks.size)
@@ -141,7 +139,7 @@ private theorem xedDecodes_formCovered {bytes : ByteArray} {x : XedDecodedInst}
       x = { len := len, iclass := form.iclass, iform := form.iform,
             env := env₂, ops := evalFormOperands form env₂ } ∧
       formPrefixSafe form = true ∧ extractFormDesc form = some d ∧
-      ((if d.key.isVex then match scanPatToks {} form.pattern with
+      ((if d.key.isVex || rolesUseZmm d.roles then match scanPatToks {} form.pattern with
           | some st => st.seenVexPp | none => false else true) &&
        (if iclassRequiresRep0 d.key.iclass then match scanPatToks {} form.pattern with
           | some st => st.seenRep0 | none => false else true) &&
@@ -281,23 +279,30 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
       mapNo := form.mapNo, hasDf64 := stEnd.hasDf64, hasForce64 := stEnd.hasForce64,
       reqNovsr := stEnd.reqNovsr, roles := roles } := (Option.some.inj hd).symm
   rw [hdEq] at heDesc hdescVpp hdescRep0 hdescNovsr
-  rcases Bool.or_eq_false_iff.mp hbad with ⟨hbad123, hbadVl⟩
+  rcases Bool.or_eq_false_iff.mp hbad with ⟨hbad1234, _⟩
+  rcases Bool.or_eq_false_iff.mp hbad1234 with ⟨hbad123, hbadVl⟩
   rcases Bool.or_eq_false_iff.mp hbad123 with ⟨hbad12, _⟩
   rcases Bool.or_eq_false_iff.mp hbad12 with ⟨_, hbadSp⟩
   have hinvEnd := matchPatToks_scanPatToks_prefix bytes env₁ off₀ form.pattern
     {} stEnd env₁ off₀ hsafeAll ⟨fun _ _ => rfl, Or.inr rfl⟩
     hinv0 (fun _ => rfl) hscan hmPat
-  have hmatchE : descMatchesPrefix e.desc (spaceIsVex sp) mp env₁ bytes off₀ = true := by
+  have hmatchE : descMatchesPrefix e.desc sp mp env₁ bytes off₀ = true := by
     rw [heDesc]; delta descMatchesPrefix
-    have hspEq : (if stEnd.seenVex then XedSpace.vex else .legacy) = sp := by
-      have hspT : (form.space == (if stEnd.seenVex then XedSpace.vex else .legacy)) = true := by
-        cases hc : (form.space == (if stEnd.seenVex then XedSpace.vex else .legacy)) with
-        | true => rfl
-        | false => rw [hc] at hbadSp; cases hbadSp
-      exact (beq_iff_eq.mp hspT).symm.trans hspEq1
-    have hvisEq : (stEnd.seenVex == spaceIsVex sp) = true := by
-      cases hv : stEnd.seenVex <;> cases hspV : sp <;> rw [hv, hspV] at hspEq <;>
-        first | rfl | cases hspEq
+    have hspAll :
+        (form.space == (if stEnd.seenEvex then XedSpace.evex
+            else if stEnd.seenVex then .vex else .legacy) &&
+          (stEnd.seenEvex == rolesUseZmm roles) && !(stEnd.seenEvex && stEnd.seenVex)) = true := by
+      simpa only [Bool.not_eq_false'] using hbadSp
+    simp only [Bool.and_eq_true, beq_iff_eq] at hspAll
+    have hspEq : descSpace {
+        key := { iclass := form.iclass, isVex := stEnd.seenVex, opcodes := stEnd.opcodes,
+                 srmBase? := stEnd.srmBase?, modIs3? := stEnd.modIs3?, regFixed? := stEnd.regFixed?,
+                 req66? := stEnd.req66?, reqF3 := stEnd.reqF3, reqRexW? := stEnd.reqRexW?,
+                 vexPp := stEnd.vexPp, immShape := stEnd.immShape },
+        mapNo := form.mapNo, hasDf64 := stEnd.hasDf64, hasForce64 := stEnd.hasForce64,
+        reqNovsr := stEnd.reqNovsr, roles := roles } = sp := by
+      dsimp only [descSpace]
+      rw [← hspAll.1.2, ← hspAll.1.1, hspEq1]
     have h66 : stEnd.req66?.all (· == (env₁.get "OSZ" == 1)) = true := by
       cases hq : stEnd.req66? with
       | none => rfl
@@ -317,28 +322,39 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
       cases hq : stEnd.reqRexW? with
       | none => rfl
       | some b => exact beq_iff_eq.mpr (hinvEnd.rexw_ok b hq).symm
-    have hvpp : (if stEnd.seenVex then
+    have hvpp : (if stEnd.seenVex || rolesUseZmm roles then
         stEnd.vexPp == env₁.get "VEX_PREFIX" else true) = true := by
-      cases hv : stEnd.seenVex with
+      cases hv : (stEnd.seenVex || rolesUseZmm roles) with
       | false => rfl
       | true =>
         rw [hv, hscan] at hdescVpp
         exact beq_iff_eq.mpr (hinvEnd.vexpp_ok hdescVpp).symm
-    have hvl : (if stEnd.seenVex then
-        env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) = true := by
-      cases hv : stEnd.seenVex with
-      | false => rfl
+    have hvl : (if rolesUseZmm roles then env₁.get "VL" == 2
+        else if stEnd.seenVex && !isVexLigIclass form.iclass then
+          env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) = true := by
+      cases hz : rolesUseZmm roles with
       | true =>
-        have hvlT : (stEnd.seenVexVl &&
-            (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) = true := by
-          rw [hv] at hbadVl
-          cases hc : (stEnd.seenVexVl &&
-              (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) with
-          | true => rfl
-          | false => rw [hc] at hbadVl; cases hbadVl
+        have hev : stEnd.seenEvex = true := hspAll.1.2.trans hz
+        rw [hev] at hbadVl
+        have hvlT : (stEnd.seenVexVl && (stEnd.vexVl == 2)) = true := by
+          simpa only [Bool.not_eq_false', ↓reduceIte] using hbadVl
         rcases Bool.and_eq_true _ _ |>.mp hvlT with ⟨hseenVl, hvexVl⟩
-        rw [hinvEnd.vexvl_ok hseenVl]
-        exact hvexVl
+        rw [hinvEnd.vexvl_ok hseenVl]; exact hvexVl
+      | false =>
+        have hev : stEnd.seenEvex = false := hspAll.1.2.trans hz
+        cases hv : stEnd.seenVex with
+        | false => rfl
+        | true =>
+          cases hlig : isVexLigIclass form.iclass with
+          | true => rfl
+          | false =>
+            have hvlT : (stEnd.seenVexVl &&
+                (stEnd.vexVl == if rolesUseYmm roles then 1 else 0)) = true := by
+              rw [hev, hv, hlig] at hbadVl
+              simpa only [Bool.not_eq_false', Bool.false_eq_true, ↓reduceIte] using hbadVl
+            rcases Bool.and_eq_true _ _ |>.mp hvlT with ⟨hseenVl, hvexVl⟩
+            rw [hinvEnd.vexvl_ok hseenVl]
+            exact hvexVl
     have hnovsr := novsr_env_of_form hsafe hmPat hdescNovsr
     have hsrm : (match stEnd.srmBase? with
         | none => true
@@ -373,26 +389,27 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
           change ((m == (b.toNat / 64 == 3)) && (r == (b.toNat / 8) % 8)) = true
           rw [beq_iff_eq.mpr hmEq.symm]; exact hregEq
     refine Bool.and_eq_true _ _ |>.mpr ⟨Bool.and_eq_true _ _ |>.mpr ⟨?_, hsrm⟩, hmod⟩
-    change ((stEnd.seenVex == spaceIsVex sp) && (form.mapNo == mp) &&
+    change ((descSpace _ == sp) && (form.mapNo == mp) &&
       stEnd.req66?.all (· == (env₁.get "OSZ" == 1)) &&
       (!stEnd.reqF3 || env₁.get "REP" == 3) &&
       (if iclassRequiresRep0 form.iclass then env₁.get "REP" == 0 else true) &&
       stEnd.reqRexW?.all (· == (env₁.get "REXW" == 1)) &&
-      (if stEnd.seenVex then stEnd.vexPp == env₁.get "VEX_PREFIX" else true) &&
-      (if stEnd.seenVex then
-        env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) &&
+      (if stEnd.seenVex || rolesUseZmm roles then stEnd.vexPp == env₁.get "VEX_PREFIX" else true) &&
+      (if rolesUseZmm roles then env₁.get "VL" == 2
+       else if stEnd.seenVex && !isVexLigIclass form.iclass then
+         env₁.get "VL" == (if rolesUseYmm roles then 1 else 0) else true) &&
       (if stEnd.reqNovsr then
         env₁.get "VEXDEST3" == 1 && env₁.get "VEXDEST210" == 7 else true) &&
       bytesMatchOpcodes bytes off₀ stEnd.opcodes) = true
-    rw [hvisEq, beq_iff_eq.mpr hmpEq1, h66, hf3, hrep0, hrw, hvpp, hvl, hnovsr,
+    rw [beq_iff_eq.mpr hspEq, beq_iff_eq.mpr hmpEq1, h66, hf3, hrep0, hrw, hvpp, hvl, hnovsr,
       hinvEnd.opcodes_ok]
     rfl
   delta decodeXed?; rw [hsp]
   change (match allRuleEntries.find? (fun e' =>
-      descMatchesPrefix e'.desc (spaceIsVex sp) mp env₁ bytes off₀) with
+      descMatchesPrefix e'.desc sp mp env₁ bytes off₀) with
     | none => none | some e => decodeWithForm (entryBlkIdx e) e.formIdx bytes) = _
   cases hfind : allRuleEntries.find? (fun e' =>
-      descMatchesPrefix e'.desc (spaceIsVex sp) mp env₁ bytes off₀) with
+      descMatchesPrefix e'.desc sp mp env₁ bytes off₀) with
   | none =>
     have hf := List.find?_eq_none.mp hfind e heAll
     rw [hmatchE] at hf; exact False.elim (hf rfl)
@@ -432,6 +449,10 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
   exact (Option.some.inj hd₁).symm
 
 /-! ## 2. Constructive Kraken Decoder (`decodeToKrakenBody` & `decodeToKraken`) -/
+
+/-- Decode a pure memory operand `op` into a Kraken `AddrExpr` (`op.mem? >>= decodeAddr?`). -/
+@[expose] public def decodeMem? (op : XedDecOp) : Option AddrExpr :=
+  op.mem?.bind decodeAddr?
 
 /-- Internal iclass/operand-parameterized dispatch for `decodeToKrakenBody` so proofs rewrite
 `iclass`/`ops`/`osz`/`p66`/`eosz` before unfolding the match table. -/
@@ -578,17 +599,13 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
   else if ic == "PREFETCHT0" then
     if osz == 0 then
       match ops with
-      | [o0] =>
-        if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t0 ⟨none, none, .int64 0⟩))
-        else none
+      | [o0] => do let a ← decodeMem? o0; some (wrap (w := .W64) (.prefetch .t0 a))
       | _ => none
     else none
   else if ic == "PREFETCHT1" then
     if osz == 0 then
       match ops with
-      | [o0] =>
-        if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t1 ⟨none, none, .int64 0⟩))
-        else none
+      | [o0] => do let a ← decodeMem? o0; some (wrap (w := .W64) (.prefetch .t1 a))
       | _ => none
     else none
   else if ic == "NOP" then

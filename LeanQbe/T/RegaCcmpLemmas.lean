@@ -448,7 +448,7 @@ theorem Agree_push_bool {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mac
     (fun x hx => match hf : st.vecWidths.find? x with
       | none => rfl
       | some w => absurd (hA.vw_lt x w hf) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-    (fun _ _ _ he => by cases he)
+    (fun _ => by simp [IsVecBankTy])
 
 end Lemmas
 
@@ -469,7 +469,7 @@ theorem opRel_ccmpAsCmp {G : VCtx} {op₁ : Op Val [.bool]} {op₂ : Op VNat [.b
       simp only [heq_eq_eq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl, rfl⟩ := hrest
       refine ⟨_, _, ha, hb, fun P hwp => ?_⟩
-      simp only [Op.wp, OpCode.wp_cmp, liftCmp, vals, Ty.hasFloat] at hwp
+      simp only [Op.wp, OpCode.wp_cmp, liftCmp, vals] at hwp
       simpa using hwp
     | _ => simp [ccmpAsCmp?] at hc
 

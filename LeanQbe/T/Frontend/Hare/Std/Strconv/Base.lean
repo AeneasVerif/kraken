@@ -883,6 +883,27 @@ def strconvDigitPackedExpr {V L F retTy} (base c : V .u8) : Expr V L F retTy .u1
   letₕ ok := Builders.bitAnd (.var inSet) (.var mLt);
   Builders.bitOr (.var ok <<ₕ u32 8#32) (Builders.bitAnd (.var dVal) (u16 0x0f#16))
 
+/-- Formatting digit loop shared across unsigned/signed `strconv_fmt_mag`. -/
+def strconvFmtLoopExpr {V L : HareTy → Type} {F : List HareTy → HareTy → Type} {retTy : HareTy}
+    (dst : V (.slice .u8)) (mag : V .u64) (need nDigs : V .size) (base64 : V .u64) :
+    Expr V L F retTy StrconvFmtRetTy :=
+  Expr.forWhile
+    (.mkTuple (.cons (size 0#64) (.cons (.var mag) .nil)))
+    (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
+    (fun cont _ st =>
+      letₕ k := .projTuple .here (.var st);
+      letₕ cur := .projTuple (.there .here) (.var st);
+      letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
+      letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
+      letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
+      letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
+      letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
+      .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
+      .jump cont
+        (.mkTuple (.cons (.var k +ₕ size 1#64)
+          (.cons (Builders.div (.var cur) (.var base64)) .nil))))
+    (fun _ => .mkTagged .here (.var need))
+
 /-- Shared `strconv_parse_mag(s, start, base, limit)` core (`≤ 6` GPR args, `0` signed UB). -/
 def strconvParseMagBody {V L F} (fDig : F [.u8, .u8] .u16)
     (s : V (.slice .u8)) (start : V .size) (base : V .u8) (limit : V .u64) :
@@ -945,22 +966,7 @@ def strconvFmtMagBody {V L F}
     elseₕ
       (ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ .sliceStore (.var dst) (size 0#64) (u8 45#8)
         elseₕ Expr.voidLit) ;ₕ
-      Expr.forWhile
-        (.mkTuple (.cons (size 0#64) (.cons (.var mag) .nil)))
-        (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
-        (fun cont _ st =>
-          letₕ k := .projTuple .here (.var st);
-          letₕ cur := .projTuple (.there .here) (.var st);
-          letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
-          letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
-          letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
-          letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
-          letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
-          .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
-          .jump cont
-            (.mkTuple (.cons (.var k +ₕ size 1#64)
-              (.cons (Builders.div (.var cur) (.var base64)) .nil))))
-        (fun _ => .mkTagged .here (.var need))
+      strconvFmtLoopExpr dst mag need nDigs base64
 
 /-- Helper calling 4-arg function (`call4` not in `Builders`). -/
 abbrev strconvCall4 {V L F retTy a b c d r} (f : F [a, b, c, d] r)

@@ -7,7 +7,6 @@ import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Cert
 import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc
 import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -19,7 +18,6 @@ meta import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Cert
 meta import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256Ecc
 meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -110,10 +108,12 @@ private def countJnz : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ _ k => countJnz k
   | _, .load _ _ k => countJnz k
   | _, .store _ _ k => countJnz k
-  | _, .call _ _ _ k => countJnz k
+  | _, .call _ _ _ k _ => countJnz k
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countJnz k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnz k
+  | _, .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 private theorem p256Ecc_ir_branchless_point_ops :
     countJnz (reifyFunc p256PointNeg) = 0 ∧
@@ -238,7 +238,7 @@ private def p256EccVerified6Raw {P : Prog} (hc : FastInterp.compile p256EccMod =
   Verified6.ofSpec p256EccMod_ok p256EccMod_externs p256ScalarmultBytesFn_mem p256Ecc_spec6At hc
 
 private def p256EccVerified6 {P : Prog} (hc : FastInterp.compile p256EccMod = .ok P) : Verified6 :=
-  (p256EccVerified6Raw hc).slotAlloc.fuse
+  (p256EccVerified6Raw hc)
 
 private theorem p256Ecc_fastinterp_eq_spec {P : Prog}
     (hc : FastInterp.compile p256EccMod = .ok P)

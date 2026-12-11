@@ -8,12 +8,12 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.RB64.SemLemmas
 import LeanQbe.T.FastInterp.RB64.ToFILemmas
 import LeanQbe.T.FastInterp.RB64.Statements
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.FastInterp.BenchCollatz
 import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.RB64
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.FastInterp.BenchCollatz
 meta import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -307,12 +307,11 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       runFI cp.lir "opt_fbr" [0xfe, 5] == runRB64 P "opt_fbr" [0xfe, 5] &&
       runFI cp.optLir "opt_fbr" [0xfe, 5] == runRB64 P "opt_fbr" [0xfe, 5]
 
-/-! ## 4. End-to-End `QbeToRB64.compileModule` → `RB64.compileVM` vs Legacy `FastInterp.compile` -/
+/-! ## 4. End-to-End `QbeToRB64.compileModule` → `RB64.compileVM` vs `FlatInterp` Reference -/
 
 #guard
-  match QbeToRB64.compileModule LeanQbe.T.Examples.FastInterp.collatzFiMod,
-        FastInterp.compile LeanQbe.T.Examples.FastInterp.collatzFiMod with
-  | .ok R, .ok leg =>
+  match QbeToRB64.compileModule LeanQbe.T.Examples.FastInterp.collatzFiMod with
+  | .ok R =>
     match RB64.compileVM R with
     | .error _ => false
     | .ok cp =>
@@ -325,14 +324,25 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       let parLowOk := match RB64.lowerPar R 4 1 with
         | .ok lir' => lir' == cp.lir
         | _ => false
+      let specCollatz := match interpModule LeanQbe.T.Examples.FastInterp.collatzFiMod 10000
+          "collatz_check" [i64, i64] [i64] (27#64, 200#64, ()) emptyMem with
+        | .ok r _ => some (encTup r)
+        | _ => none
+      let specFi := match interpModule LeanQbe.T.Examples.FastInterp.collatzFiMod 10000
+          "collatz_fi" [i64, i64, i64, i64, i64, i64] [i64]
+          (0#64, 16#64, 16#64, 0#64, 16#64, 0#64, ()) mCol with
+        | .ok r _ => some (encTup r)
+        | _ => none
       R.wf && R.closed && cp.isReady && parCompOk && parLowOk &&
-        runRB64 R "collatz_check" [27, 200] == some [1] &&
-        runFI cp.lir "collatz_check" [27, 200] == runFI leg "collatz_check" [27, 200] &&
-        runFI cp.optLir "collatz_check" [27, 200] == runFI leg "collatz_check" [27, 200] &&
-        runRB64 R "collatz_fi" args mCol == some [1] &&
-        runFI cp.lir "collatz_fi" args mCol == runFI leg "collatz_fi" args mCol &&
-        runFI cp.optLir "collatz_fi" args mCol == runFI leg "collatz_fi" args mCol
-  | _, _ => false
+        specCollatz == some [1] &&
+        runRB64 R "collatz_check" [27, 200] == specCollatz &&
+        runFI cp.lir "collatz_check" [27, 200] == specCollatz &&
+        runFI cp.optLir "collatz_check" [27, 200] == specCollatz &&
+        specFi == some [1] &&
+        runRB64 R "collatz_fi" args mCol == specFi &&
+        runFI cp.lir "collatz_fi" args mCol == specFi &&
+        runFI cp.optLir "collatz_fi" args mCol == specFi
+  | _ => false
 
 /-- Multi-op QBE module testing wide ops (`addc`, `subb`, `umulw`, `smulw`), `sdiv0 8/32/64`,
 `udiv`/`urem`, `rotl`/`rotr` (16/64), `bswap`/`clz`/`ctz`/`popcnt`, signed sub-64 cmp, and
@@ -381,22 +391,109 @@ private def rb64ParityMod : Module :=
   { fns := [fArith] }
 
 #guard
-  match QbeToRB64.compileModule rb64ParityMod, FastInterp.compile rb64ParityMod with
-  | .ok R, .ok leg =>
+  match QbeToRB64.compileModule rb64ParityMod with
+  | .ok R =>
     match RB64.compileVM R with
     | .error _ => false
     | .ok cp =>
       let m0 := seedMemRange 0x2000#64 16 0
+      let asTy : List Ty := [i64, i64, i32, i32, .bits 8, .bits 8, .bits 16, i64]
+      let args1T : Tup Val asTy :=
+        (1000#64, 7#64, 0xfffffff0#32, 0#32, 0x80#8, 0#8, 0x1234#16, 0x2000#64, ())
+      let args2T : Tup Val asTy :=
+        (987654321#64, 13#64, 0x80000000#32, 0xffffffff#32, 0xfe#8, 5#8, 0xabcd#16, 0x2000#64, ())
       let args1 : List UInt64 := [1000, 7, 0xfffffff0, 0, 0x80, 0, 0x1234, 0x2000]
       let args2 : List UInt64 := [987654321, 13, 0x80000000, 0xffffffff, 0xfe, 5, 0xabcd, 0x2000]
-      R.wf && R.closed && cp.isReady &&
-        runRB64 R "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
-        runFI cp.lir "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
-        runFI cp.optLir "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
-        runRB64 R "arith_mix" args2 m0 == runFI leg "arith_mix" args2 m0 &&
-        runFI cp.lir "arith_mix" args2 m0 == runFI leg "arith_mix" args2 m0 &&
-        runFI cp.optLir "arith_mix" args2 m0 == runFI leg "arith_mix" args2 m0
+      let spec1 := match interpModule rb64ParityMod 10000 "arith_mix" asTy [i64] args1T m0 with
+        | .ok r _ => some (encTup r)
+        | _ => none
+      let spec2 := match interpModule rb64ParityMod 10000 "arith_mix" asTy [i64] args2T m0 with
+        | .ok r _ => some (encTup r)
+        | _ => none
+      R.wf && R.closed && cp.isReady && spec1.isSome && spec2.isSome &&
+        runRB64 R "arith_mix" args1 m0 == spec1 &&
+        runFI cp.lir "arith_mix" args1 m0 == spec1 &&
+        runFI cp.optLir "arith_mix" args1 m0 == spec1 &&
+        runRB64 R "arith_mix" args2 m0 == spec2 &&
+        runFI cp.lir "arith_mix" args2 m0 == spec2 &&
+        runFI cp.optLir "arith_mix" args2 m0 == spec2
+  | _ => false
+
+/-- Post-`exp/ir-next` `IC-3` `.callTable` (opcode `131`) & `QbeToRB64.compileFlat` end-to-end
+verification through native `RB64.compileVM` (`slotAlloc ≫ optProg (checkProgOpt) ≫ Prog.toFI ≫
+packProg ≫ checkPacked`). -/
+private def rb64CallTableMod : Module :=
+  let fAdd : Fn := {
+    name := "ct_add", as := [i64, i64], rs := [i64]
+    body := fun _ _ (a, b, ()) =>
+      .let_ (op2 (.add i64) (.var a) (.var b)) fun (s, ()) => .ret (.var s, ())
+  }
+  let fSub : Fn := {
+    name := "ct_sub", as := [i64, i64], rs := [i64]
+    body := fun _ _ (a, b, ()) =>
+      .let_ (op2 (.sub i64) (.var a) (.var b)) fun (s, ()) => .ret (.var s, ())
+  }
+  let tbl : CallTable := { name := "arith_tbl", targets := ["ct_add", "ct_sub"] }
+  let fDisp : Fn := {
+    name := "ct_dispatch", as := [i32, i64, i64], rs := [i64]
+    body := fun _ _ (idx, a, b, ()) =>
+      .callTable tbl (as := [i64, i64]) (bs := [i64]) (.var idx) (.var a, .var b, ())
+        fun (r, ()) => .ret (.var r, ())
+  }
+  { fns := [fAdd, fSub, fDisp] }
+
+#guard
+  let flatFns := rb64CallTableMod.fns.map fnToTFlatFn
+  match QbeToRB64.compileModule rb64CallTableMod, QbeToRB64.compileFlat [] flatFns with
+  | .ok R, .ok Rflat =>
+    match RB64.compileVM R with
+    | .error _ => false
+    | .ok cp =>
+      R.wf && R.closed && R == Rflat && R.callTables == #[#[0, 1]] &&
+        cp.isReady && cp.optLir.callTables == #[#[0, 1]] &&
+        runRB64 R "ct_dispatch" [0, 30, 12] == some [42] &&
+        runRB64 R "ct_dispatch" [1, 30, 12] == some [18] &&
+        runRB64Trap R "ct_dispatch" [2, 30, 12] &&
+        runFI cp.optLir "ct_dispatch" [0, 30, 12] == some [42] &&
+        runFI cp.optLir "ct_dispatch" [1, 30, 12] == some [18]
   | _, _ => false
+
+-- Post-`exp/ir-next` `SA-3` `.stackAddr` (opcode `132`) + multi-frame `fnStackBytes`/`spInit`
+-- isolation through native `RB64.compileVM` (`slotAlloc ≫ optProg (checkProgOpt) ≫ Prog.toFI ≫
+-- packProg ≫ checkPacked`).
+#guard
+  let m0 := seedMemRange 0#64 0x100 0
+  let P : RB64.Prog := {
+    code := #[
+      -- fn 0 (`inner`, slab 16B): stores `arg0 + 7` at `[sp + 0]`, loads back and returns it
+      .core (.stackAddr 1 0),
+      .core (.addi 2 0 7),
+      .core (.sd 2 1 0),
+      .core (.ld 3 1 0),
+      .core (.bret 3),
+      -- fn 1 (`outer`, slab 16B): stores `arg0` at `[sp + 0]`, calls `inner(arg0)`,
+      -- reloads `[sp + 0]` and returns `reloaded + inner_res`
+      .core (.stackAddr 1 0),
+      .core (.sd 0 1 0),
+      .core (.mov 2 0),
+      .core (.bcall 0 2 3),
+      .core (.ld 4 1 0),
+      .core (.add 5 4 3),
+      .core (.bret 5)
+    ]
+    fns := #[RB64.FnInfo.ofSimple 0 5 1 1 4, RB64.FnInfo.ofSimple 5 7 1 1 6]
+    fnNames := #["inner", "outer"]
+    fnStackBytes := #[16, 16]
+    spInit := 0x100
+  }
+  match RB64.compileVM P with
+  | .error _ => false
+  | .ok cp =>
+    P.wf && P.closed && P.stackActive && cp.isReady &&
+      cp.optLir.stackActive && cp.optLir.fnStackBytes == #[16, 16] && cp.optLir.spInit == 0x100 &&
+      runRB64 P "outer" [10] m0 == some [27] &&
+      runFI cp.lir "outer" [10] m0 == some [27] &&
+      runFI cp.optLir "outer" [10] m0 == some [27]
 
 /-! ## 5. `<= std3` Axiom Audit on PR0 Core Lemmas & Composition Theorem -/
 

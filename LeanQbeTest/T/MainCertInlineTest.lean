@@ -42,7 +42,8 @@ section
 namespace LeanQbeTest.T.MainCertInlineTest
 
 open Std Std.ExtHashMap Std.Sat
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64
+open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures
 
 abbrev fnStep := fnStepInl
@@ -126,7 +127,7 @@ theorem entry_x64_ev [hh : Host] (k₀ : Nat)
         cell64 (s.regs.get64 .rsp) ra.toBitVec) ⋆ R) :
     Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ st.data.regs.get64 .rax = entryVal v₀ d)
-      ⟨s, Labels.label "entry"⟩ := by
+      ⟨s, Labels.label! "entry"⟩ := by
   have hfn : x64Target.FnSpec hh "entry" entrySpec (certB5.bound "entry") 0 :=
     (certB5_fnspec k₀ hc hu (f := fnEntry) (by simp [inlSrcMod])).2
   have hargs : x64Target.ArgsIn (as := [i64, i64]) (p, d, ()) s :=

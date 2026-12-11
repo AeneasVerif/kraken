@@ -660,7 +660,7 @@ public theorem elsState_set_num_binary {F0 : CNF Nat} {F_cur : List (List Nat)} 
 public theorem elsState_set_num_redundant {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
     (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_num_redundant v) vs :=
-  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
       st.inv.cur_level_zero⟩
     cur_vars := st.cur_vars
     fuel := st.fuel
@@ -678,7 +678,7 @@ public theorem elsState_set_num_redundant {F0 : CNF Nat} {F_cur : List (List Nat
 public theorem elsState_set_num_irred {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
     (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_num_irred v) vs :=
-  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
       st.inv.cur_level_zero⟩
     cur_vars := st.cur_vars
     fuel := st.fuel

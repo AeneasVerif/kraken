@@ -8,16 +8,13 @@ public import LeanQbe.T.LegalWpBaseLemmas2
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 section LegalWp
 
 /-! ### Relational tree weakest-precondition specs -/
 
-@[expose]
-def TreeRel1 (onB : Bool → (Bool → Prop) → Prop)
+@[expose] public def TreeRel1 (onB : Bool → (Bool → Prop) → Prop)
     (onBits : ∀ n, BitVec n → (BitVec n → Prop) → Prop)
     (onF : ∀ (f : Fmt), BitVec f.width → (BitVec f.width → Prop) → Prop) :
     (u : Ty) → Val u → (Val u → Prop) → Prop
@@ -28,7 +25,7 @@ def TreeRel1 (onB : Bool → (Bool → Prop) → Prop)
     TreeRel1 onB onBits onF a p.1 fun r1 =>
     TreeRel1 onB onBits onF b p.2 fun r2 => post (r1, r2)
 
-theorem TreeRel1.mono {onB onBits onF}
+public theorem TreeRel1.mono {onB onBits onF}
     (hB : ∀ x {p q : Bool → Prop}, (∀ r, p r → q r) → onB x p → onB x q)
     (hBits : ∀ n x {p q : BitVec n → Prop}, (∀ r, p r → q r) → onBits n x p → onBits n x q)
     (hF : ∀ (f : Fmt) x {p q : BitVec f.width → Prop}, (∀ r, p r → q r) → onF f x p → onF f x q) :
@@ -41,8 +38,7 @@ theorem TreeRel1.mono {onB onBits onF}
     TreeRel1.mono (u := a) hB hBits hF (fun r1 h2 =>
       TreeRel1.mono (u := b) hB hBits hF (fun r2 hr2 => hpq (r1, r2) hr2) h2) h
 
-@[expose]
-def TreeRel2 (onB : Bool → Bool → (Bool → Prop) → Prop)
+@[expose] public def TreeRel2 (onB : Bool → Bool → (Bool → Prop) → Prop)
     (onBits : ∀ n, BitVec n → BitVec n → (BitVec n → Prop) → Prop)
     (onF : ∀ (f : Fmt), BitVec f.width → BitVec f.width → (BitVec f.width → Prop) → Prop) :
     (u : Ty) → Val u → Val u → (Val u → Prop) → Prop
@@ -53,7 +49,7 @@ def TreeRel2 (onB : Bool → Bool → (Bool → Prop) → Prop)
     TreeRel2 onB onBits onF a p.1 q.1 fun r1 =>
     TreeRel2 onB onBits onF b p.2 q.2 fun r2 => post (r1, r2)
 
-theorem TreeRel2.mono {onB onBits onF}
+public theorem TreeRel2.mono {onB onBits onF}
     (hB : ∀ x y {p q : Bool → Prop}, (∀ r, p r → q r) → onB x y p → onB x y q)
     (hBits : ∀ n x y {p q : BitVec n → Prop}, (∀ r, p r → q r) → onBits n x y p → onBits n x y q)
     (hF : ∀ (f : Fmt) x y {p q : BitVec f.width → Prop}, (∀ r, p r → q r) → onF f x y p →
@@ -67,8 +63,7 @@ theorem TreeRel2.mono {onB onBits onF}
     TreeRel2.mono (u := a) hB hBits hF (fun r1 h2 =>
       TreeRel2.mono (u := b) hB hBits hF (fun r2 hr2 => hpq (r1, r2) hr2) h2) h
 
-@[expose]
-def TreeRel3 (onB : Bool → Bool → Bool → (Bool → Prop) → Prop)
+@[expose] public def TreeRel3 (onB : Bool → Bool → Bool → (Bool → Prop) → Prop)
     (onBits : ∀ n, BitVec n → BitVec n → BitVec n → (BitVec n → Prop) → Prop)
     (onF : ∀ (f : Fmt), BitVec f.width → BitVec f.width → BitVec f.width → (BitVec f.width → Prop) →
       Prop) :
@@ -80,7 +75,7 @@ def TreeRel3 (onB : Bool → Bool → Bool → (Bool → Prop) → Prop)
     TreeRel3 onB onBits onF a p.1 q.1 r.1 fun r1 =>
     TreeRel3 onB onBits onF b p.2 q.2 r.2 fun r2 => post (r1, r2)
 
-theorem TreeRel3.mono {onB onBits onF}
+public theorem TreeRel3.mono {onB onBits onF}
     (hB : ∀ x y z {p q : Bool → Prop}, (∀ r, p r → q r) → onB x y z p → onB x y z q)
     (hBits : ∀ n x y z {p q : BitVec n → Prop}, (∀ r, p r → q r) → onBits n x y z p →
       onBits n x y z q)
@@ -132,7 +127,8 @@ private theorem legalUnaryTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : Li
     hF f ht x' x (fun r => k (r, ())) m (congrArg Prod.fst hx)
       (hF_m f x (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair u1 u2, ht, fx, x, hx, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx hx
     dsimp only [legalUnaryTree.goS]
     have h12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
@@ -149,7 +145,7 @@ private theorem legalUnaryTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : Li
       dsimp only [LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hres1, hres2])
 
-theorem legalUnaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalUnaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost}
     (mkCode : (u : Ty) → OpCode [u] [u])
     (vecSupported : (u : Ty) → Bool)
@@ -191,12 +187,14 @@ theorem legalUnaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     hF f ht x' x (fun r => k (r, ())) m (congrArg Prod.fst hx)
       (hF_m f x (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair t1 t2, ht, xs, p, hxs, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    have ht_pair : target.supportsTy (.pair t1 t2) = true := ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [legalUnaryTree]
     split
     · next hp =>
       have hxt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hxs)
-      simp only [valsTup, Tup.map] at hxt
+      dsimp only [valsTup, Tup.map] at hxt
       by_cases hvs : vecSupported (.pair t1 t2) = true
       · rw [ite_eq_left hvs]
         dsimp only [wp, Op.wp, vals, op1]
@@ -205,15 +203,15 @@ theorem legalUnaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
           (fun (res, ()) hres =>
             hres (tupToPacked hp (.var res, ()))
               (valsTup_tupToPacked_encode target hp (by rw [valsTup_single]; rfl)))
-          (hVec (.pair t1 t2) hp hvs (by simp [LegalTarget.supportsTy, ht]) p _ hk)
+          (hVec (.pair t1 t2) hp hvs ht_pair p _ hk)
       · rw [ite_eq_right hvs]
-        refine splitLegalToLeaves_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) xs
+        refine splitLegalToLeaves_wp target (.pair t1 t2) ht_pair xs
           p hxs fun fx hfx => ?_
         refine legalUnaryTree_goS_wp target onBool onBits onFloat hB hBi hF hB_m hBi_m hF_m
           (.pair t1 t2)
-          (by simp [LegalTarget.supportsTy, ht]) fx p hfx _ m ?_
+          ht_pair fx p hfx _ m ?_
         refine TreeRel1.mono hB_m hBi_m hF_m (fun res hres fres hfres => ?_) hk
-        exact packLeavesToLegal_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) fres
+        exact packLeavesToLegal_wp target (.pair t1 t2) ht_pair fres
           res hfres hres
     · next hp =>
       have hf := Bool.eq_false_iff.mpr hp
@@ -234,34 +232,35 @@ theorem legalUnaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
 private theorem treeRel1_bswap {onB : Bool → (Bool → Prop) → Prop}
     {onBi : ∀ n, BitVec n → (BitVec n → Prop) → Prop}
     {onF : ∀ (f : Fmt), BitVec f.width → (BitVec f.width → Prop) → Prop}
-    (hBi : ∀ n (a : BitVec n) (p : BitVec n → Prop), n % 8 = 0 → p (bswapBits a) → onBi n a p) :
-    ∀ (u : Ty), u.bswapOk = true → ∀ (x : Val u) (p : Val u → Prop),
+    (hB : ∀ (a : Bool) (p : Bool → Prop), p a → onB a p)
+    (hBi : ∀ n (a : BitVec n) (p : BitVec n → Prop), p (bswapBits a) → onBi n a p)
+    (hF : ∀ (f : Fmt) (a : BitVec f.width) (p : BitVec f.width → Prop),
+      p (bswapBits a) → onF f a p) :
+    ∀ (u : Ty) (x : Val u) (p : Val u → Prop),
       p (lift1 bswapBits id u x) → TreeRel1 onB onBi onF u x p
-  | .bool, hu, _, _, _ => by simp [Ty.bswapOk] at hu
-  | .float _, hu, _, _, _ => by simp [Ty.bswapOk] at hu
-  | .bits n, hu, x, p, hp => hBi n x p (beq_iff_eq.mp (by simpa [Ty.bswapOk] using hu)) hp
-  | .pair a b, hu, (x1, x2), p, hp => by
-    simp only [Ty.bswapOk, Bool.and_eq_true] at hu
-    exact treeRel1_bswap hBi a hu.1 x1 _ (treeRel1_bswap hBi b hu.2 x2 _ hp)
+  | .bool, x, p, hp => hB x p hp
+  | .float f, x, p, hp => hF f x p hp
+  | .bits n, x, p, hp => hBi n x p hp
+  | .pair a b, (x1, x2), _p, hp =>
+    treeRel1_bswap hB hBi hF a x1 _ (treeRel1_bswap hB hBi hF b x2 _ hp)
 
-theorem legalBswapTree_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalBswapTree_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (t : Ty) (ht : target.supportsTy t = true) (hb : t.bswapOk = true)
+    (t : Ty) (ht : target.supportsTy t = true)
     (xs : Tup (Arg Val) (target.legalTys t)) (x : Val t) (hxs : valsTup xs = encodeVal target t x)
     {k : Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ res, valsTup res = encodeVal target t (lift1 bswapBits id t x) → wp Γ Q X (k res) m) :
     wp Γ Q X (legalBswapTree target t xs k) m := by
   dsimp only [legalBswapTree]
-  simp only [show (!t.bswapOk) = false by simp [hb], Bool.false_eq_true, ↓reduceIte]
-  let onB := fun (_ : Bool) (_ : Bool → Prop) => False
-  let onBi := fun (n : Nat) (a : BitVec n) (post : BitVec n → Prop) =>
-    n % 8 = 0 ∧ post (bswapBits a)
-  let onF := fun (f : Fmt) (_ : BitVec f.width) (_ : BitVec f.width → Prop) => False
+  let onB := fun (a : Bool) (post : Bool → Prop) => post a
+  let onBi := fun (n : Nat) (a : BitVec n) (post : BitVec n → Prop) => post (bswapBits a)
+  let onF := fun (f : Fmt) (a : BitVec f.width) (post : BitVec f.width → Prop) =>
+    post (bswapBits a)
   have hB : ∀ (x' : Arg Val .bool) (x : Bool) (k : Arg Val .bool → Expr Val Cont rs) (m : Mem 64),
-    x'.val = x →
+      x'.val = x →
       onB x (fun res => ∀ (r : Arg Val .bool), r.val = res → wp Γ Q X (k r) m) →
-        wp Γ Q X (.hlt) m :=
-    fun _ _ _ _ _ h => False.elim h
+      wp Γ Q X (k x') m :=
+    fun x' _ _ _ hx hk' => hk' x' hx
   have hBi : ∀ (n : Nat), target.supportsTy (.bits n) = true →
       ∀ (x' : Arg Val (.bits (target.widenWidth n))) (x : BitVec n)
         (k : Arg Val (.bits (target.widenWidth n)) → Expr Val Cont rs) (m : Mem 64),
@@ -269,87 +268,129 @@ theorem legalBswapTree_wp (target : LegalTarget) (hv : target.valid = true)
       onBi n x (fun res => ∀ (r : Arg Val (.bits (target.widenWidth n))),
         r.val = res.setWidth (target.widenWidth n) → wp Γ Q X (k r) m) →
       wp Γ Q X (
-        if n == 0 then k (.imm 0#(target.widenWidth n))
-        else if n == 8 then k x'
-        else if n == target.widenWidth n then
-          .let_ (op1 (.bswap (.bits (target.widenWidth n))) x') fun bw => k (.var bw.1)
-        else if target.widenWidth n % 8 == 0 then
-          .let_ (op1 (.bswap (.bits (target.widenWidth n))) x') fun bw =>
-          .let_ (op2 (.lshr (.bits (target.widenWidth n))) (.var bw.1)
-            (.imm (BitVec.ofNat (target.widenWidth n) (target.widenWidth n - n)))) fun r =>
-          k (.var r.1)
+        let w := target.widenWidth n
+        let nb := 8 * (n / 8)
+        if nb == 0 then k (.imm 0#w)
+        else if nb == 8 then
+          if n == 8 then k x' else emitMaskToN 8 w x' k
+        else if n == w then
+          .let_ (op1 (.bswap (.bits w)) x') fun (r, ()) => k (.var r)
+        else if w % 8 == 0 then
+          .let_ (op1 (.bswap (.bits w)) x') fun (bw, ()) =>
+          .let_ (op2 (.lshr (.bits w)) (.var bw) (.imm (BitVec.ofNat w (w - nb)))) fun (r, ()) =>
+          k (.var r)
         else .hlt) m := by
-    intro n hsn x' a k' m' hax ⟨hn8, hk'⟩
+    intro n hsn x' a k' m' hax hk'
     have hnw := le_widenWidth_of_supports hsn
     have hwSpec := valid_bitWidth_spec hv (widenWidth_mem_of_supports hsn)
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte]
-      have ha0 : a = 0#0 := bitVec0_eq_zero a
-      subst ha0
-      exact hk' _ (by rw [bitVec0_eq_zero (bswapBits 0#0), BitVec.setWidth_zero]; rfl)
-    · have hn0pos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hn0f : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hn0f, Bool.false_eq_true, ↓reduceIte]
-      by_cases hn8eq : n = 8
-      · subst hn8eq
-        simp only [beq_self_eq_true, ↓reduceIte]
-        exact hk' x' (by rw [hax, bswapBits_8])
-      · have hn8f : (n == 8) = false := beq_false_of_ne hn8eq
-        simp only [hn8f, Bool.false_eq_true, ↓reduceIte]
+    dsimp only
+    by_cases hnb0 : 8 * (n / 8) = 0
+    · have hn8 : n < 8 := by omega
+      simp only [hnb0, beq_self_eq_true, ↓reduceIte]
+      exact hk' _ (by rw [bswapBits_lt8 hn8, BitVec.setWidth_zero]; rfl)
+    · have hnb0f : (8 * (n / 8) == 0) = false := beq_false_of_ne hnb0
+      simp only [hnb0f, Bool.false_eq_true, ↓reduceIte]
+      by_cases hnb8 : 8 * (n / 8) = 8
+      · have hlo : 8 ≤ n := by omega
+        have hhi : n < 16 := by omega
+        simp only [hnb8, beq_self_eq_true, ↓reduceIte]
+        by_cases hn8 : n = 8
+        · subst hn8
+          simp only [beq_self_eq_true, ↓reduceIte]
+          exact hk' x' (by rw [hax, bswapBits_8])
+        · have hn8f : (n == 8) = false := beq_false_of_ne hn8
+          simp only [hn8f, Bool.false_eq_true, ↓reduceIte]
+          refine emitMaskToN_wp (by omega : 8 ≤ target.widenWidth n) rfl fun r hr => hk' r ?_
+          rw [hr, hax, bswapBits_of_nb8 hlo hhi]
+          apply BitVec.eq_of_getLsbD_eq; intro i hi
+          simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+          by_cases h8 : i < 8
+          · have hlt_n : i < n := Nat.lt_of_lt_of_le h8 hlo
+            simp [h8, hlt_n]
+          · simp [h8]
+      · have hnb8f : (8 * (n / 8) == 8) = false := beq_false_of_ne hnb8
+        simp only [hnb8f, Bool.false_eq_true, ↓reduceIte]
         by_cases heq : n = target.widenWidth n
         · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
-          simp only [hbeq, ↓reduceIte, wp, Op.wp, OpCode.wp, op1, vals, lift1, Ty.bswapOk]
-          have hw8t : (target.widenWidth n % 8 == 0) = true := beq_iff_eq.mpr hwSpec.2.1
-          simp only [hw8t, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          simp only [hbeq, ↓reduceIte]
+          dsimp only [wp, Op.wp, OpCode.wp, op1, vals, lift1]
           revert x' a k' hax hk'
           rw [← heq]
           intro x' a k' hax hk'
-          rw [BitVec.setWidth_eq] at hax hk'
+          simp only [BitVec.setWidth_eq] at hax hk'
           exact hk' _ (by change bswapBits x'.val = _; rw [hax])
         · have hlt : n < target.widenWidth n := Nat.lt_of_le_of_ne hnw heq
+          have hnb_lt : 8 * (n / 8) < target.widenWidth n := by omega
           have hneqf : (n == target.widenWidth n) = false := beq_false_of_ne heq
           have hw8t : (target.widenWidth n % 8 == 0) = true := beq_iff_eq.mpr hwSpec.2.1
-          simp only [hneqf, Bool.false_eq_true, ↓reduceIte, hw8t, wp, Op.wp, OpCode.wp, op1, op2,
-            vals, lift1, lift2, Ty.bswapOk, Bool.not_true]
+          simp only [hneqf, Bool.false_eq_true, ↓reduceIte, hw8t]
+          dsimp only [wp, Op.wp, OpCode.wp, op1, op2, vals, lift1, lift2]
           have hpow : target.widenWidth n < 2 ^ target.widenWidth n :=
             @Nat.lt_pow_self (target.widenWidth n) 2 (by decide)
-          have hsub_lt : target.widenWidth n - n < 2 ^ target.widenWidth n :=
+          have hsub_lt : target.widenWidth n - 8 * (n / 8) < 2 ^ target.widenWidth n :=
             Nat.lt_of_le_of_lt (Nat.sub_le _ _) hpow
-          have hsh : (BitVec.ofNat (target.widenWidth n) (target.widenWidth n - n)).toNat %
-              target.widenWidth n = target.widenWidth n - n := by
+          have hsh : (BitVec.ofNat (target.widenWidth n)
+              (target.widenWidth n - 8 * (n / 8))).toNat % target.widenWidth n =
+              target.widenWidth n - 8 * (n / 8) := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsub_lt, Nat.mod_eq_of_lt (by omega)]
           exact hk' _ (by
             change (bswapBits x'.val) >>> ((BitVec.ofNat (target.widenWidth n)
-              (target.widenWidth n - n)).toNat % target.widenWidth n) = _
-            rw [hax, hsh, setWidth_bswap_of_lt hn0pos hlt hn8 hwSpec.2.1])
+              (target.widenWidth n - 8 * (n / 8))).toNat % target.widenWidth n) = _
+            rw [hax, hsh, setWidth_bswap_of_nb_lt hnw hnb_lt hwSpec.2.1])
   have hF : ∀ (f : Fmt), target.supportsTy (.float f) = true →
       ∀ (x' : Arg Val (.float f)) (x : BitVec f.width)
         (k : Arg Val (.float f) → Expr Val Cont rs) (m : Mem 64), x'.val = x →
       onF f x (fun res => ∀ (r : Arg Val (.float f)), r.val = res → wp Γ Q X (k r) m) →
-        wp Γ Q X (.hlt) m :=
-    fun _ _ _ _ _ _ _ h => False.elim h
+      wp Γ Q X (
+        let fw := f.width
+        if fw == 8 then k x'
+        else
+          .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x') fun (bx, ()) =>
+          .let_ (op1 (.bswap (.bits fw)) (.var bx)) fun (br, ()) =>
+          .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => k (.var r))
+        m := by
+    intro f _ x' a k' m' hax hk'
+    dsimp only
+    by_cases h8 : f.width = 8
+    · simp only [h8, beq_self_eq_true, ↓reduceIte]
+      have h8' : bswapBits a = a := by
+        cases f <;> cases h8
+      exact hk' x' (by rw [hax, h8'])
+    · have h8f : (f.width == 8) = false := beq_false_of_ne h8
+      simp only [h8f, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [wp, Op.wp, OpCode.wp, op1, vals, lift1, toBits, ofBits]
+      simp only [BitVec.cast_eq]
+      exact hk' (.var _) (by change bswapBits x'.val = _; rw [hax])
   have hVec : ∀ u, target.keepsPacked u = true → false = true → target.supportsTy u = true →
       ∀ x (p : Val u → Prop), TreeRel1 onB onBi onF u x p →
         OpCode.wp (.bswap u) (x, ()) (fun (res, ()) => p res) :=
     fun _ _ hc => by cases hc
-  exact legalUnaryTree_wp target .bswap (fun _ => false) (fun _ _ => .hlt)
+  exact legalUnaryTree_wp target .bswap (fun _ => false)
+    (fun x cont => cont x)
     (fun n x cont =>
-      if n == 0 then cont (.imm 0#(target.widenWidth n))
-      else if n == 8 then cont x
-      else if n == target.widenWidth n then
-        .let_ (op1 (.bswap (.bits (target.widenWidth n))) x) fun bw => cont (.var bw.1)
-      else if target.widenWidth n % 8 == 0 then
-        .let_ (op1 (.bswap (.bits (target.widenWidth n))) x) fun bw =>
-        .let_ (op2 (.lshr (.bits (target.widenWidth n))) (.var bw.1)
-          (.imm (BitVec.ofNat (target.widenWidth n) (target.widenWidth n - n)))) fun r =>
-        cont (.var r.1)
+      let w := target.widenWidth n
+      let nb := 8 * (n / 8)
+      if nb == 0 then cont (.imm 0#w)
+      else if nb == 8 then
+        if n == 8 then cont x else emitMaskToN 8 w x cont
+      else if n == w then
+        .let_ (op1 (.bswap (.bits w)) x) fun (r, ()) => cont (.var r)
+      else if w % 8 == 0 then
+        .let_ (op1 (.bswap (.bits w)) x) fun (bw, ()) =>
+        .let_ (op2 (.lshr (.bits w)) (.var bw) (.imm (BitVec.ofNat w (w - nb)))) fun (r, ()) =>
+        cont (.var r)
       else .hlt)
-    (fun _ _ _ => .hlt)
-    hB hBi hF hVec (fun _ _ _ _ h => False.elim h) (fun n _ _ _ h1 h2 => ⟨h2.1, h1 _ h2.2⟩)
-    (fun _ _ _ _ _ h => False.elim h)
+    (fun f x cont =>
+      let fw := f.width
+      if fw == 8 then cont x
+      else
+        .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x) fun (bx, ()) =>
+        .let_ (op1 (.bswap (.bits fw)) (.var bx)) fun (br, ()) =>
+        .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r))
+    hB hBi hF hVec (fun _ _ _ hpq h => hpq _ h) (fun _ _ _ _ hpq h => hpq _ h)
+    (fun _ _ _ _ hpq h => hpq _ h)
     t ht xs x hxs k m
-    (treeRel1_bswap (fun _ _ _ hn8 hp => ⟨hn8, hp⟩) t hb x _ hk)
+    (treeRel1_bswap (fun _ _ hp => hp) (fun _ _ _ hp => hp) (fun _ _ _ hp => hp) t x _ hk)
 
 private theorem legalTernaryTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost}
@@ -402,7 +443,8 @@ private theorem legalTernaryTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : 
       (congrArg Prod.fst ha) (congrArg Prod.fst hb) (congrArg Prod.fst hc)
       (hF_m f a b c (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair u1 u2, ht, fx, fy, fz, x, y, z, hx, hy, hz, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx fy fz hx hy hz
     dsimp only [legalTernaryTree.goS]
     have hx12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
@@ -425,7 +467,7 @@ private theorem legalTernaryTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : 
       dsimp only [LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hres1, hres2])
 
-theorem legalTernaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalTernaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost}
     (mkCode : (u : Ty) → OpCode [u, u, u] [u])
     (vecSupported : (u : Ty) → Bool)
@@ -481,14 +523,16 @@ theorem legalTernaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
       (congrArg Prod.fst ha) (congrArg Prod.fst hb) (congrArg Prod.fst hc)
       (hF_m f a b c (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair t1 t2, ht, xs, ys, zs, px, py, pz, hxs, hys, hzs, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    have ht_pair : target.supportsTy (.pair t1 t2) = true := ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [legalTernaryTree]
     split
     · next hp =>
       have hxt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hxs)
       have hyt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hys)
       have hzt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hzs)
-      simp only [valsTup, Tup.map] at hxt hyt hzt
+      dsimp only [valsTup, Tup.map] at hxt hyt hzt
       by_cases hvs : vecSupported (.pair t1 t2) = true
       · rw [ite_eq_left hvs]
         dsimp only [wp, Op.wp, vals, op3]
@@ -497,18 +541,18 @@ theorem legalTernaryTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
           (fun (res, ()) hres =>
             hres (tupToPacked hp (.var res, ()))
               (valsTup_tupToPacked_encode target hp (by rw [valsTup_single]; rfl)))
-          (hVec (.pair t1 t2) hp hvs (by simp [LegalTarget.supportsTy, ht]) px py pz _ hk)
+          (hVec (.pair t1 t2) hp hvs ht_pair px py pz _ hk)
       · rw [ite_eq_right hvs]
-        refine splitLegalToLeaves_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) xs
+        refine splitLegalToLeaves_wp target (.pair t1 t2) ht_pair xs
           px hxs fun fx hfx =>
-          splitLegalToLeaves_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) ys py
+          splitLegalToLeaves_wp target (.pair t1 t2) ht_pair ys py
             hys fun fy hfy =>
-          splitLegalToLeaves_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) zs pz
+          splitLegalToLeaves_wp target (.pair t1 t2) ht_pair zs pz
             hzs fun fz hfz => ?_
         refine legalTernaryTree_goS_wp target onBool onBits onFloat hB hBi hF hB_m hBi_m hF_m
-          (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) fx fy fz px py pz hfx hfy hfz _ m ?_
+          (.pair t1 t2) ht_pair fx fy fz px py pz hfx hfy hfz _ m ?_
         refine TreeRel3.mono hB_m hBi_m hF_m (fun res hres fres hfres => ?_) hk
-        exact packLeavesToLegal_wp target (.pair t1 t2) (by simp [LegalTarget.supportsTy, ht]) fres
+        exact packLeavesToLegal_wp target (.pair t1 t2) ht_pair fres
           res hfres hres
     · next hp =>
       have hf := Bool.eq_false_iff.mpr hp
@@ -574,7 +618,8 @@ private theorem legalBinTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : List
     hF f ht a' b' a b (fun r => k (r, ())) m (congrArg Prod.fst ha) (congrArg Prod.fst hb)
       (hF_m f a b (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair u1 u2, ht, fx, fy, x, y, hx, hy, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx fy hx hy
     dsimp only [legalBinTree.goS]
     have hx12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
@@ -594,7 +639,7 @@ private theorem legalBinTree_goS_wp (target : LegalTarget) {Γ : Env} {rs : List
       dsimp only [LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hres1, hres2])
 
-theorem legalBinTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalBinTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost}
     (mkCode : (u : Ty) → OpCode [u, u] [u])
     (vecSupported : (u : Ty) → Bool → Bool)
@@ -653,14 +698,15 @@ theorem legalBinTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     hF f ht a' b' a b (fun r => k (r, ())) m (congrArg Prod.fst ha) (congrArg Prod.fst hb)
       (hF_m f a b (fun res hr r hrv => hr (r, ()) (congrArg (·, ()) hrv)) hk)
   | .pair t1 t2, ht, xs, ys, rawRhs, px, py, hxs, hys, hraw, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    have ht_pair : target.supportsTy (.pair t1 t2) = true := by simp [LegalTarget.supportsTy, ht]
+    have ht_pair : target.supportsTy (.pair t1 t2) = true := ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [legalBinTree]
     split
     · next hp =>
       have hxt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hxs)
       have hyt := congrArg Prod.fst (valsTup_packedToTup_encode target hp hys)
-      simp only [valsTup, Tup.map] at hxt hyt
+      dsimp only [valsTup, Tup.map] at hxt hyt
       have hscalar : wp Γ Q X (
           splitLegalToLeaves target (.pair t1 t2) xs fun fx =>
           splitLegalToLeaves target (.pair t1 t2) ys fun fy =>
@@ -676,36 +722,30 @@ theorem legalBinTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
       | none =>
         by_cases hvs : vecSupported (.pair t1 t2)
             (checkUniformImmShift (.pair t1 t2) (mkCode (.pair t1 t2)) (packedToTup hp ys).1) = true
-        · simp only [hvs, ↓reduceIte, wp, Op.wp, vals, op2]
+        · rw [ite_eq_left hvs]
+          dsimp only [wp, Op.wp, vals, op2]
           rw [hxt, hyt]
           exact OpCode.wp_mono (mkCode (.pair t1 t2)) (px, py, ())
             (fun (res, ()) hres =>
               hres (tupToPacked hp (.var res, ()))
                 (valsTup_tupToPacked_encode target hp (by rw [valsTup_single]; rfl)))
             (hVec (.pair t1 t2) _ hp hvs ht_pair px py _ hk)
-        · have hvsf : vecSupported (.pair t1 t2)
-              (checkUniformImmShift (.pair t1 t2) (mkCode (.pair t1 t2)) (packedToTup hp ys).1) =
-                false :=
-            Bool.eq_false_iff.mpr hvs
-          simp only [hvsf, Bool.false_eq_true, ↓reduceIte]
+        · rw [ite_eq_right hvs]
           cases opShiftKind (mkCode (.pair t1 t2)) with
           | none => exact hscalar
           | some b => cases b <;> exact hscalar
       | some r =>
         by_cases hvs : vecSupported (.pair t1 t2)
             (checkUniformImmShift (.pair t1 t2) (mkCode (.pair t1 t2)) (packedToTup hp ys).1) = true
-        · simp only [hvs, ↓reduceIte, wp, Op.wp, vals, op2]
+        · rw [ite_eq_left hvs]
+          dsimp only [wp, Op.wp, vals, op2]
           rw [hxt, hyt]
           exact OpCode.wp_mono (mkCode (.pair t1 t2)) (px, py, ())
             (fun (res, ()) hres =>
               hres (tupToPacked hp (.var res, ()))
                 (valsTup_tupToPacked_encode target hp (by rw [valsTup_single]; rfl)))
             (hVec (.pair t1 t2) _ hp hvs ht_pair px py _ hk)
-        · have hvsf : vecSupported (.pair t1 t2)
-              (checkUniformImmShift (.pair t1 t2) (mkCode (.pair t1 t2)) (packedToTup hp ys).1) =
-                false :=
-            Bool.eq_false_iff.mpr hvs
-          simp only [hvsf, Bool.false_eq_true, ↓reduceIte]
+        · rw [ite_eq_right hvs]
           cases hsk : opShiftKind (mkCode (.pair t1 t2)) with
           | none => exact hscalar
           | some b =>
@@ -818,8 +858,8 @@ private theorem legalCmpBits_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     simp only [hn0f, Bool.false_eq_true, ↓reduceIte]
     by_cases heq : n = target.widenWidth n
     · have hbeq : (n == target.widenWidth n) = true := beq_iff_eq.mpr heq
-      simp only [hbeq, ↓reduceIte, wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat,
-        Bool.false_eq_true, liftCmp]
+      simp only [hbeq, ↓reduceIte]
+      dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
       revert a' b' ha hb hk
       rw [← heq]
       intro a' b' ha hb hk
@@ -848,43 +888,39 @@ private theorem legalCmpBits_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
           exact evalBits_setWidth_unsigned hnw .uge trivial a b)
       · refine emitSextToW_wp hn0pos hnw ha fun sa hsa => emitSextToW_wp hn0pos hnw hb fun sb hsb =>
           ?_
-        simp only
-          [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
         exact hk _ (by
           change CmpOp.evalBits .slt sa.val sb.val = _; rw [hsa, hsb]
           exact evalBits_signExtend_signed hn0pos hnw .slt trivial a b)
       · refine emitSextToW_wp hn0pos hnw ha fun sa hsa => emitSextToW_wp hn0pos hnw hb fun sb hsb =>
           ?_
-        simp only
-          [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
         exact hk _ (by
           change CmpOp.evalBits .sle sa.val sb.val = _; rw [hsa, hsb]
           exact evalBits_signExtend_signed hn0pos hnw .sle trivial a b)
       · refine emitSextToW_wp hn0pos hnw ha fun sa hsa => emitSextToW_wp hn0pos hnw hb fun sb hsb =>
           ?_
-        simp only
-          [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
         exact hk _ (by
           change CmpOp.evalBits .sgt sa.val sb.val = _; rw [hsa, hsb]
           exact evalBits_signExtend_signed hn0pos hnw .sgt trivial a b)
       · refine emitSextToW_wp hn0pos hnw ha fun sa hsa => emitSextToW_wp hn0pos hnw hb fun sb hsb =>
           ?_
-        simp only
-          [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+        dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
         exact hk _ (by
           change CmpOp.evalBits .sge sa.val sb.val = _; rw [hsa, hsb]
           exact evalBits_signExtend_signed hn0pos hnw .sge trivial a b)
 
 private theorem legalCmpTree_goMask_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (o : CmpOp) :
-    ∀ (u : Ty), target.supportsTy u = true → u.hasFloat = false →
+    ∀ (u : Ty), target.supportsTy u = true →
       (fx fy : Tup (Arg Val) (target.leafTys u)) → (x y : Val u) →
       valsTup fx = leafVals target u x → valsTup fy = leafVals target u y →
       (k : Tup (Arg Val) (target.leafTys u.mask) → Expr Val Cont rs) → (m : Mem 64) →
       (∀ res, valsTup res = leafVals target u.mask (liftCmp o.evalBits o.evalBool u x y) →
         wp Γ Q X (k res) m) →
       wp Γ Q X (legalCmpTree.goMask target o u fx fy k) m
-  | .bool, _, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bool, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.leafTys, Ty.mask, leafVals] at ha hb
     rw [valsTup_single] at ha hb
     replace ha := congrArg Prod.fst ha
@@ -893,8 +929,7 @@ private theorem legalCmpTree_goMask_wp (target : LegalTarget) {Γ : Env} {rs : L
     dsimp only [legalCmpTree.goMask]
     by_cases hbc : target.boolCmp = true
     · rw [ite_eq_left hbc]
-      simp only
-        [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+      dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
       exact hk _ (by
         dsimp only [Ty.mask, LegalTarget.leafTys, leafVals]
         rw [valsTup_single]
@@ -903,7 +938,7 @@ private theorem legalCmpTree_goMask_wp (target : LegalTarget) {Γ : Env} {rs : L
       refine emitBoolCmp_wp o a' b' fun r hr => hk (r, ()) ?_
       dsimp only [Ty.mask, LegalTarget.leafTys, leafVals]
       rw [valsTup_single, hr, ha, hb]; rfl
-  | .bits n, ht, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bits n, ht, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.leafTys, leafVals] at ha hb
     rw [valsTup_single] at ha hb
     dsimp only [Ty.mask, LegalTarget.leafTys] at k hk ⊢
@@ -911,20 +946,31 @@ private theorem legalCmpTree_goMask_wp (target : LegalTarget) {Γ : Env} {rs : L
     refine legalCmpBits_wp target o ht a' b' a b (congrArg Prod.fst ha) (congrArg Prod.fst hb)
       (k := fun r => k (r, ())) ?_
     intro r hr; exact hk (r, ()) (by dsimp only [leafVals]; rw [valsTup_single, hr]; rfl)
-  | .float _, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.hasFloat] at hf
-  | .pair u1 u2, ht, hf, fx, fy, px, py, hx, hy, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    simp only [Ty.hasFloat, Bool.or_eq_false_iff] at hf
+  | .float f, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+    dsimp only [LegalTarget.leafTys, leafVals] at ha hb
+    rw [valsTup_single] at ha hb
+    replace ha := congrArg Prod.fst ha
+    replace hb := congrArg Prod.fst hb
+    dsimp only at ha hb
+    dsimp only [legalCmpTree.goMask, wp, Op.wp, OpCode.wp, op1, op2, vals, toBits, ofBits,
+      BitVec.cast_eq, liftCmp]
+    exact hk _ (by
+      dsimp only [Ty.mask, LegalTarget.leafTys, leafVals]
+      rw [valsTup_single]
+      exact congrArg (·, ()) (by change o.evalBits a'.val b'.val = _; rw [ha, hb]; rfl))
+  | .pair u1 u2, ht, fx, fy, px, py, hx, hy, k, m, hk => by
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx fy hx hy
     dsimp only [legalCmpTree.goMask]
     have hx12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
     have hy12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hy
     rw [leafVals_pair, tupSplit_tupAppend, tupSplit_valsTup] at hx12 hy12
-    refine legalCmpTree_goMask_wp target o u1 ht.1 hf.1
+    refine legalCmpTree_goMask_wp target o u1 ht.1
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fx).1
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fy).1 px.1 py.1
       (congrArg Prod.fst hx12) (congrArg Prod.fst hy12) _ m fun m1 hm1 => ?_
-    refine legalCmpTree_goMask_wp target o u2 ht.2 hf.2
+    refine legalCmpTree_goMask_wp target o u2 ht.2
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fx).2
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fy).2 px.2 py.2
       (congrArg Prod.snd hx12) (congrArg Prod.snd hy12) _ m fun m2 hm2 => ?_
@@ -932,16 +978,16 @@ private theorem legalCmpTree_goMask_wp (target : LegalTarget) {Γ : Env} {rs : L
       dsimp only [Ty.mask, LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hm1, hm2]; rfl)
 
-theorem legalCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (o : CmpOp) :
-    ∀ (t : Ty), target.supportsTy t = true → t.hasFloat = false →
+    ∀ (t : Ty), target.supportsTy t = true →
       (xs ys : Tup (Arg Val) (target.legalTys t)) → (x y : Val t) →
       valsTup xs = encodeVal target t x → valsTup ys = encodeVal target t y →
       (k : Tup (Arg Val) (target.legalTys t.mask) → Expr Val Cont rs) → (m : Mem 64) →
       (∀ res, valsTup res = encodeVal target t.mask (liftCmp o.evalBits o.evalBool t x y) →
         wp Γ Q X (k res) m) →
       wp Γ Q X (legalCmpTree target o t xs ys k) m
-  | .bool, _, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bool, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.legalTys, LegalTarget.leafTys, Ty.mask, encodeVal] at ha hb
     rw [valsTup_single] at ha hb
     replace ha := congrArg Prod.fst ha
@@ -950,8 +996,7 @@ theorem legalCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     dsimp only [legalCmpTree]
     by_cases hbc : target.boolCmp = true
     · rw [ite_eq_left hbc]
-      simp only
-        [wp, Op.wp, OpCode.wp, op2, vals, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp]
+      dsimp only [wp, Op.wp, OpCode.wp, op2, vals, liftCmp]
       exact hk _ (by
         dsimp only [Ty.mask, LegalTarget.legalTys, LegalTarget.leafTys, encodeVal]
         rw [valsTup_single]
@@ -960,7 +1005,7 @@ theorem legalCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
       refine emitBoolCmp_wp o a' b' fun r hr => hk (r, ()) ?_
       dsimp only [Ty.mask, LegalTarget.legalTys, LegalTarget.leafTys, encodeVal]
       rw [valsTup_single, hr, ha, hb]; rfl
-  | .bits n, ht, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bits n, ht, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.legalTys, LegalTarget.leafTys, encodeVal] at ha hb
     rw [valsTup_single] at ha hb
     dsimp only [Ty.mask, LegalTarget.legalTys, LegalTarget.leafTys] at k hk ⊢
@@ -968,13 +1013,24 @@ theorem legalCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     refine legalCmpBits_wp target o ht a' b' a b (congrArg Prod.fst ha) (congrArg Prod.fst hb)
       (k := fun r => k (r, ())) ?_
     intro r hr; exact hk (r, ()) (by dsimp only [encodeVal]; rw [valsTup_single, hr]; rfl)
-  | .float _, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.hasFloat] at hf
-  | .pair t1 t2, ht, hf, xs, ys, px, py, hxs, hys, k, m, hk => by
+  | .float f, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+    dsimp only [LegalTarget.legalTys, LegalTarget.leafTys, encodeVal] at ha hb
+    rw [valsTup_single] at ha hb
+    replace ha := congrArg Prod.fst ha
+    replace hb := congrArg Prod.fst hb
+    dsimp only at ha hb
+    dsimp only [legalCmpTree, wp, Op.wp, OpCode.wp, op1, op2, vals, toBits, ofBits,
+      BitVec.cast_eq, liftCmp]
+    exact hk _ (by
+      dsimp only [Ty.mask, LegalTarget.legalTys, LegalTarget.leafTys, encodeVal]
+      rw [valsTup_single]
+      exact congrArg (·, ()) (by change o.evalBits a'.val b'.val = _; rw [ha, hb]; rfl))
+  | .pair t1 t2, ht, xs, ys, px, py, hxs, hys, k, m, hk => by
     have htp : target.supportsTy (.pair t1 t2) = true := ht
     dsimp only [legalCmpTree]
     refine splitLegalToLeaves_wp target (.pair t1 t2) htp xs px hxs fun fx hfx =>
       splitLegalToLeaves_wp target (.pair t1 t2) htp ys py hys fun fy hfy => ?_
-    refine legalCmpTree_goMask_wp target o (.pair t1 t2) htp hf fx fy px py hfx hfy _ m fun mres
+    refine legalCmpTree_goMask_wp target o (.pair t1 t2) htp fx fy px py hfx hfy _ m fun mres
       hmres => ?_
     exact packLeavesToLegal_wp target (Ty.mask (.pair t1 t2)) (supportsTy_mask target (.pair t1 t2))
       mres (liftCmp o.evalBits o.evalBool (.pair t1 t2) px py) hmres hk
@@ -985,9 +1041,9 @@ private theorem op3_select_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (k : Arg Val t → Expr Val Cont rs) (m : Mem 64)
     (hk : ∀ r, r.val = (if c then a else b) → wp Γ Q X (k r) m) :
     wp Γ Q X (.let_ (op3 (.select t) c' a' b') fun r => k (.var r.1)) m := by
-  cases c' <;> cases a' <;> cases b' <;>
-    · dsimp only [wp, Op.wp, OpCode.wp, op3, vals, Arg.val] at hc ha hb ⊢
-      cases c <;> simp_all [Arg.val]
+  dsimp only [wp, Op.wp, OpCode.wp, op3, vals]
+  subst hc; subst ha; subst hb
+  exact hk _ rfl
 
 private theorem legalSelectTree_goSel_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (c' : Arg Val .bool) (c : Bool) (hc : c'.val = c) :
@@ -1032,7 +1088,8 @@ private theorem legalSelectTree_goSel_wp (target : LegalTarget) {Γ : Env} {rs :
     exact op3_select_wp c' c hc a' b' a b ha hb (fun r => k (r, ())) m fun r hr =>
       hk (r, ()) (by rw [valsTup_single, hr])
   | .pair u1 u2, ht, fx, fy, px, py, hx, hy, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx fy hx hy
     dsimp only [legalSelectTree.goSel]
     have hx12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
@@ -1051,7 +1108,7 @@ private theorem legalSelectTree_goSel_wp (target : LegalTarget) {Γ : Env} {rs :
       rw [leafVals_pair, valsTup_tupAppend, hr1, hr2]
       cases c <;> rfl)
 
-theorem legalSelectTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalSelectTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (c' : Arg Val .bool) (c : Bool) (hc : c'.val = c) :
     ∀ (t : Ty), target.supportsTy t = true →
       (xs ys : Tup (Arg Val) (target.legalTys t)) → (x y : Val t) →
@@ -1151,7 +1208,8 @@ private theorem legalBlendTree_goBlend_wp (target : LegalTarget) {Γ : Env} {rs 
     exact op3_select_wp c' c hc a' b' a b ha hb (fun r => k (r, ())) m fun r hr =>
       hk (r, ()) (by rw [valsTup_single, hr]; rfl)
   | .pair u1 u2, ht, fm, fx, fy, msk, px, py, hm, hx, hy, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [Ty.mask, LegalTarget.leafTys] at fm fx fy hm hx hy
     dsimp only [legalBlendTree.goBlend]
     have hm12 :=
@@ -1175,7 +1233,7 @@ private theorem legalBlendTree_goBlend_wp (target : LegalTarget) {Γ : Env} {rs 
       dsimp only [LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hr1, hr2]; rfl)
 
-theorem legalBlendTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalBlendTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true →
       (ms : Tup (Arg Val) (target.legalTys t.mask)) →
@@ -1238,43 +1296,41 @@ theorem legalBlendTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
 
 private theorem legalFCmpTree_goFCmp_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (o : FCmpOp) :
-    ∀ (u : Ty), target.supportsTy u = true → u.isFloatTree = true →
+    ∀ (u : Ty), target.supportsTy u = true →
       (fx fy : Tup (Arg Val) (target.leafTys u)) → (x y : Val u) →
       valsTup fx = leafVals target u x → valsTup fy = leafVals target u y →
       (k : Tup (Arg Val) (target.leafTys u.mask) → Expr Val Cont rs) → (m : Mem 64) →
       (∀ res, valsTup res = leafVals target u.mask (liftFCmp o u x y) →
         wp Γ Q X (k res) m) →
       wp Γ Q X (legalFCmpTree.goFCmp target o u fx fy k) m
-  | .bool, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.isFloatTree] at hf
-  | .bits _, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.isFloatTree] at hf
-  | .float f, _, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bool, _, _, _, _, _, _, _, k, _, hk => hk (.imm false, ()) rfl
+  | .bits _, _, _, _, _, _, _, _, k, _, hk => hk (.imm false, ()) rfl
+  | .float f, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.leafTys, leafVals] at ha hb
     rw [valsTup_single] at ha hb
     replace ha := congrArg Prod.fst ha
     replace hb := congrArg Prod.fst hb
     dsimp only at ha hb
-    dsimp only [legalFCmpTree.goFCmp]
-    simp only [wp, Op.wp, OpCode.wp, op2, vals, Ty.isFloatTree,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, liftFCmp]
+    dsimp only [legalFCmpTree.goFCmp, wp, Op.wp, OpCode.wp, op2, vals, liftFCmp]
     exact hk _ (by
       dsimp only [Ty.mask, LegalTarget.leafTys, leafVals]
       rw [valsTup_single]
       exact congrArg (·, ()) (by
         change fcmpLeaf o f a'.val b'.val = _
         rw [ha, hb]; rfl))
-  | .pair u1 u2, ht, hf, fx, fy, px, py, hx, hy, k, m, hk => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    simp only [Ty.isFloatTree, Bool.and_eq_true] at hf
+  | .pair u1 u2, ht, fx, fy, px, py, hx, hy, k, m, hk => by
+    dsimp only [LegalTarget.supportsTy] at ht
+    rw [Bool.and_eq_true] at ht
     dsimp only [LegalTarget.leafTys] at fx fy hx hy
     dsimp only [legalFCmpTree.goFCmp]
     have hx12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hx
     have hy12 := congrArg (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2)) hy
     rw [leafVals_pair, tupSplit_tupAppend, tupSplit_valsTup] at hx12 hy12
-    refine legalFCmpTree_goFCmp_wp target o u1 ht.1 hf.1
+    refine legalFCmpTree_goFCmp_wp target o u1 ht.1
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fx).1
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fy).1 px.1 py.1
       (congrArg Prod.fst hx12) (congrArg Prod.fst hy12) _ m fun m1 hm1 => ?_
-    refine legalFCmpTree_goFCmp_wp target o u2 ht.2 hf.2
+    refine legalFCmpTree_goFCmp_wp target o u2 ht.2
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fx).2
       (tupSplit (as := target.leafTys u1) (bs := target.leafTys u2) fy).2 px.2 py.2
       (congrArg Prod.snd hx12) (congrArg Prod.snd hy12) _ m fun m2 hm2 => ?_
@@ -1282,48 +1338,46 @@ private theorem legalFCmpTree_goFCmp_wp (target : LegalTarget) {Γ : Env} {rs : 
       dsimp only [Ty.mask, LegalTarget.leafTys]
       rw [leafVals_pair, valsTup_tupAppend, hm1, hm2]; rfl)
 
-theorem legalFCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalFCmpTree_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} (o : FCmpOp) :
-    ∀ (t : Ty), target.supportsTy t = true → t.isFloatTree = true →
+    ∀ (t : Ty), target.supportsTy t = true →
       (xs ys : Tup (Arg Val) (target.legalTys t)) → (x y : Val t) →
       valsTup xs = encodeVal target t x → valsTup ys = encodeVal target t y →
       (k : Tup (Arg Val) (target.legalTys t.mask) → Expr Val Cont rs) → (m : Mem 64) →
       (∀ res, valsTup res = encodeVal target t.mask (liftFCmp o t x y) →
         wp Γ Q X (k res) m) →
       wp Γ Q X (legalFCmpTree target o t xs ys k) m
-  | .bool, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.isFloatTree] at hf
-  | .bits _, _, hf, _, _, _, _, _, _, _, _, _ => by simp [Ty.isFloatTree] at hf
-  | .float f, _, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
+  | .bool, _, _, _, _, _, _, _, k, _, hk => hk (.imm false, ()) rfl
+  | .bits _, _, _, _, _, _, _, _, k, _, hk => hk (.imm false, ()) rfl
+  | .float f, _, (a', ()), (b', ()), a, b, ha, hb, k, m, hk => by
     dsimp only [LegalTarget.legalTys, LegalTarget.leafTys, encodeVal] at ha hb
     rw [valsTup_single] at ha hb
     replace ha := congrArg Prod.fst ha
     replace hb := congrArg Prod.fst hb
     dsimp only at ha hb
-    dsimp only [legalFCmpTree]
-    simp only [wp, Op.wp, OpCode.wp, op2, vals, Ty.isFloatTree,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, liftFCmp]
+    dsimp only [legalFCmpTree, wp, Op.wp, OpCode.wp, op2, vals, liftFCmp]
     exact hk _ (by
       dsimp only [Ty.mask, LegalTarget.legalTys, LegalTarget.leafTys, encodeVal]
       rw [valsTup_single]
       exact congrArg (·, ()) (by
         change fcmpLeaf o f a'.val b'.val = _
         rw [ha, hb]; rfl))
-  | .pair t1 t2, ht, hf, xs, ys, px, py, hxs, hys, k, m, hk => by
+  | .pair t1 t2, ht, xs, ys, px, py, hxs, hys, k, m, hk => by
     have htp : target.supportsTy (.pair t1 t2) = true := ht
     dsimp only [legalFCmpTree]
     refine splitLegalToLeaves_wp target (.pair t1 t2) htp xs px hxs fun fx hfx =>
       splitLegalToLeaves_wp target (.pair t1 t2) htp ys py hys fun fy hfy => ?_
-    refine legalFCmpTree_goFCmp_wp target o (.pair t1 t2) htp hf fx fy px py hfx hfy _ m fun mres
+    refine legalFCmpTree_goFCmp_wp target o (.pair t1 t2) htp fx fy px py hfx hfy _ m fun mres
       hmres => ?_
     exact packLeavesToLegal_wp target (Ty.mask (.pair t1 t2)) (supportsTy_mask target (.pair t1 t2))
       mres (liftFCmp o (.pair t1 t2) px py) hmres hk
 
-theorem op1_bitcast_wp_top {t u : Ty} (h : t.size = u.size) (a : Val t)
+public theorem op1_bitcast_wp_top {t u : Ty} (h : t.size = u.size) (a : Val t)
     (post : Tup Val [u] → Prop) :
     OpCode.wp (.bitcast t u h) (a, ()) post = post (ofBits u (BitVec.cast h (toBits t a)), ()) :=
       rfl
 
-theorem legalFloatBit2_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
+public theorem legalFloatBit2_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost}
     (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
     (mkFOp : (f : Fmt) → OpCode [.float f, .float f] [.float f])
@@ -1352,6 +1406,42 @@ theorem legalFloatBit2_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     dsimp only [toBits, ofBits]
     simp only [BitVec.cast_eq]
     exact hk _ (by change g x'.val y'.val = _; rw [hx, hy])
+
+public theorem legalFloatBits2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
+    (f : Fmt) (g : BitVec f.width → BitVec f.width → BitVec f.width)
+    (hB : ∀ (a b : BitVec f.width) post, OpCode.wp (mkOp f.width) (a, b, ()) post ↔
+      post (g a b, ()))
+    (x' y' : Arg Val (.float f)) (x y : BitVec f.width)
+    (hx : x'.val = x) (hy : y'.val = y)
+    {k : Arg Val (.float f) → Expr Val Cont rs} {m : Mem 64}
+    (hk : ∀ r, r.val = g x y → wp Γ Q X (k r) m) :
+    wp Γ Q X (legalFloatBits2 mkOp f x' y' k) m := by
+  dsimp only [legalFloatBits2, wp, Op.wp, op1, op2, vals]
+  rw [op1_bitcast_wp_top, op1_bitcast_wp_top]
+  dsimp only [Arg.val_var, toBits, ofBits]
+  simp only [BitVec.cast_eq]
+  rw [hB x'.val y'.val, op1_bitcast_wp_top]
+  dsimp only [toBits, ofBits]
+  simp only [BitVec.cast_eq]
+  exact hk _ (by change g x'.val y'.val = _; rw [hx, hy])
+
+public theorem legalFloatBits1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (mkOp : (w : Nat) → OpCode [.bits w] [.bits w])
+    (f : Fmt) (g : BitVec f.width → BitVec f.width)
+    (hB : ∀ (a : BitVec f.width) post, OpCode.wp (mkOp f.width) (a, ()) post ↔ post (g a, ()))
+    (x' : Arg Val (.float f)) (x : BitVec f.width) (hx : x'.val = x)
+    {k : Arg Val (.float f) → Expr Val Cont rs} {m : Mem 64}
+    (hk : ∀ r, r.val = g x → wp Γ Q X (k r) m) :
+    wp Γ Q X (legalFloatBits1 mkOp f x' k) m := by
+  dsimp only [legalFloatBits1, wp, Op.wp, op1, vals]
+  rw [op1_bitcast_wp_top]
+  dsimp only [Arg.val_var, toBits, ofBits]
+  simp only [BitVec.cast_eq]
+  rw [hB x'.val, op1_bitcast_wp_top]
+  dsimp only [toBits, ofBits]
+  simp only [BitVec.cast_eq]
+  exact hk _ (by change g x'.val = _; rw [hx])
 
 
 end LegalWp

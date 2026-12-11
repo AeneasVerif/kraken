@@ -481,8 +481,8 @@ theorem opWp_liftFloatRel1_mono
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (_x : Val t) {p q : Val t → Prop}, (∀ r, p r → q r) →
       liftFloatRel1 op t _x p → liftFloatRel1 op t _x q
-  | .bool, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, h => False.elim h
+  | .bool, _, _, _, hpq, h => hpq _ h
+  | .bits _, _, _, _, hpq, h => hpq _ h
   | .float fmt, _, _, _, hpq, h => opWp_floatResultWp_mono fmt _ hpq h
   | .pair a b, x, _, _, hpq, h =>
     opWp_liftFloatRel1_mono op a x.1 (fun r1 hr1 =>
@@ -493,8 +493,8 @@ theorem opWp_liftFloatRel2_mono
       Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (_x _y : Val t) {p q : Val t → Prop}, (∀ r, p r → q r) →
       liftFloatRel2 op t _x _y p → liftFloatRel2 op t _x _y q
-  | .bool, _, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, _, h => False.elim h
+  | .bool, _, _, _, _, hpq, h => hpq _ h
+  | .bits _, _, _, _, _, hpq, h => hpq _ h
   | .float fmt, _, _, _, _, hpq, h => opWp_floatResultWp_mono fmt _ hpq h
   | .pair a b, x, y, _, _, hpq, h =>
     opWp_liftFloatRel2_mono op a x.1 y.1 (fun r1 hr1 =>
@@ -505,8 +505,8 @@ theorem opWp_liftFloatRel3_mono
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (_x _y _z : Val t) {p q : Val t → Prop}, (∀ r, p r → q r) →
       liftFloatRel3 op t _x _y _z p → liftFloatRel3 op t _x _y _z q
-  | .bool, _, _, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, _, _, h => False.elim h
+  | .bool, _, _, _, _, _, hpq, h => hpq _ h
+  | .bits _, _, _, _, _, _, hpq, h => hpq _ h
   | .float fmt, _, _, _, _, _, hpq, h => opWp_floatResultWp_mono fmt _ hpq h
   | .pair a b, x, y, z, _, _, hpq, h =>
     opWp_liftFloatRel3_mono op a x.1 y.1 z.1 (fun r1 hr1 =>
@@ -514,170 +514,157 @@ theorem opWp_liftFloatRel3_mono
 
 theorem opWp_treeRel1_float1
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (x : Val t) (p : Val t → Prop),
+    ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
       liftFloatRel1 op t x p →
-      TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
+      TreeRel1 (fun a q => q a) (fun _ a q => q a)
         (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) t x p
-  | .bool, ht, _, _, _ => by cases ht
-  | .bits _, ht, _, _, _ => by cases ht
-  | .float _, _, _, _, h => h
-  | .pair a b, ht, x, p, h => by
-    have hft : a.isFloatTree = true ∧ b.isFloatTree = true := by
-      simpa [Ty.isFloatTree, Bool.and_eq_true] using ht
-    exact opWp_treeRel1_float1 op a hft.1 x.1 _
-      (opWp_liftFloatRel1_mono op a x.1 (fun r1 hr1 => opWp_treeRel1_float1 op b hft.2 x.2 _ hr1) h)
+  | .bool, _, _, h => h
+  | .bits _, _, _, h => h
+  | .float _, _, _, h => h
+  | .pair a b, x, _, h =>
+    opWp_treeRel1_float1 op a x.1 _
+      (opWp_liftFloatRel1_mono op a x.1 (fun _ hr1 => opWp_treeRel1_float1 op b x.2 _ hr1) h)
 
-private theorem opWp_float1_of_treeRel1
+theorem opWp_float1_of_treeRel1
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
-      TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
+      TreeRel1 (fun a q => q a) (fun _ a q => q a)
         (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) t x p →
       liftFloatRel1 op t x p
-  | .bool, _, _, h => False.elim h
-  | .bits _, _, _, h => False.elim h
+  | .bool, _, _, h => h
+  | .bits _, _, _, h => h
   | .float _, _, _, h => h
   | .pair a b, x, p, h =>
-    have h' : TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
+    have h' : TreeRel1 (fun a q => q a) (fun _ a q => q a)
         (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) a x.1
-        (fun r1 => TreeRel1 (fun _ _ => False) (fun _ _ _ => False)
+        (fun r1 => TreeRel1 (fun a q => q a) (fun _ a q => q a)
           (fun fmt a q => floatResultWp fmt (op fmt.format (unpackFloat fmt a)) q) b x.2
             (fun r2 => p (r1, r2))) := h
     have ha := treeRel1_mono' h'
       (fun r1 hr1 => opWp_float1_of_treeRel1 op b x.2 (fun r2 => p (r1, r2)) hr1)
-      (fun _ _ _ _ h => False.elim h) (fun _ _ _ _ _ h => False.elim h)
+      (fun _ _ _ hpq h => hpq _ h) (fun _ _ _ _ hpq h => hpq _ h)
       (fun fmt _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
     opWp_float1_of_treeRel1 op a x.1 _ ha
 
 theorem opWp_treeRel2_float2
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (x y : Val t) (p : Val t → Prop),
+    ∀ (t : Ty) (x y : Val t) (p : Val t → Prop),
       liftFloatRel2 op t x y p →
-      TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
+      TreeRel2 (fun a _ q => q a) (fun _ a _ q => q a)
         (fun fmt a b q =>
           floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) t x y p
-  | .bool, ht, _, _, _, _ => by cases ht
-  | .bits _, ht, _, _, _, _ => by cases ht
-  | .float _, _, _, _, _, h => h
-  | .pair a b, ht, x, y, p, h => by
-    have hft : a.isFloatTree = true ∧ b.isFloatTree = true := by
-      simpa [Ty.isFloatTree, Bool.and_eq_true] using ht
-    exact opWp_treeRel2_float2 op a hft.1 x.1 y.1 _
+  | .bool, _, _, _, h => h
+  | .bits _, _, _, _, h => h
+  | .float _, _, _, _, h => h
+  | .pair a b, x, y, _, h =>
+    opWp_treeRel2_float2 op a x.1 y.1 _
       (opWp_liftFloatRel2_mono op a x.1 y.1
-        (fun r1 hr1 => opWp_treeRel2_float2 op b hft.2 x.2 y.2 _ hr1) h)
+        (fun _ hr1 => opWp_treeRel2_float2 op b x.2 y.2 _ hr1) h)
 
-private theorem opWp_float2_of_treeRel2
+theorem opWp_float2_of_treeRel2
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (x y : Val t) (p : Val t → Prop),
-      TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
+      TreeRel2 (fun a _ q => q a) (fun _ a _ q => q a)
         (fun fmt a b q =>
           floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) t x y p →
       liftFloatRel2 op t x y p
-  | .bool, _, _, _, h => False.elim h
-  | .bits _, _, _, _, h => False.elim h
+  | .bool, _, _, _, h => h
+  | .bits _, _, _, _, h => h
   | .float _, _, _, _, h => h
   | .pair a b, x, y, p, h =>
-    have h' : TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
+    have h' : TreeRel2 (fun a _ q => q a) (fun _ a _ q => q a)
         (fun fmt a b q =>
           floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) a x.1 y.1
-        (fun r1 => TreeRel2 (fun _ _ _ => False) (fun _ _ _ _ => False)
+        (fun r1 => TreeRel2 (fun a _ q => q a) (fun _ a _ q => q a)
           (fun fmt a b q =>
             floatResultWp fmt (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b)) q) b x.2 y.2
             (fun r2 => p (r1, r2))) := h
     have ha := treeRel2_mono' h'
       (fun r1 hr1 => opWp_float2_of_treeRel2 op b x.2 y.2 (fun r2 => p (r1, r2)) hr1)
-      (fun _ _ _ _ _ h => False.elim h) (fun _ _ _ _ _ _ h => False.elim h)
+      (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ hpq h => hpq _ h)
       (fun fmt _ _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
     opWp_float2_of_treeRel2 op a x.1 y.1 _ ha
 
 theorem opWp_treeRel3_float3
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (x y z : Val t) (p : Val t → Prop),
+    ∀ (t : Ty) (x y z : Val t) (p : Val t → Prop),
       liftFloatRel3 op t x y z p →
-      TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
+      TreeRel3 (fun a _ _ q => q a) (fun _ a _ _ q => q a)
         (fun fmt a b c q =>
           floatResultWp fmt
           (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q)
         t x y z p
-  | .bool, ht, _, _, _, _, _ => by cases ht
-  | .bits _, ht, _, _, _, _, _ => by cases ht
-  | .float _, _, _, _, _, _, h => h
-  | .pair a b, ht, x, y, z, p, h => by
-    have hft : a.isFloatTree = true ∧ b.isFloatTree = true := by
-      simpa [Ty.isFloatTree, Bool.and_eq_true] using ht
-    exact opWp_treeRel3_float3 op a hft.1 x.1 y.1 z.1 _
+  | .bool, _, _, _, _, h => h
+  | .bits _, _, _, _, _, h => h
+  | .float _, _, _, _, _, h => h
+  | .pair a b, x, y, z, _, h =>
+    opWp_treeRel3_float3 op a x.1 y.1 z.1 _
       (opWp_liftFloatRel3_mono op a x.1 y.1 z.1
-        (fun r1 hr1 => opWp_treeRel3_float3 op b hft.2 x.2 y.2 z.2 _ hr1) h)
+        (fun _ hr1 => opWp_treeRel3_float3 op b x.2 y.2 z.2 _ hr1) h)
 
-private theorem opWp_float3_of_treeRel3
+theorem opWp_float3_of_treeRel3
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (x y z : Val t) (p : Val t → Prop),
-      TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
+      TreeRel3 (fun a _ _ q => q a) (fun _ a _ _ q => q a)
         (fun fmt a b c q =>
           floatResultWp fmt
           (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q)
         t x y z p →
       liftFloatRel3 op t x y z p
-  | .bool, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, h => False.elim h
+  | .bool, _, _, _, _, h => h
+  | .bits _, _, _, _, _, h => h
   | .float _, _, _, _, _, h => h
   | .pair a b, x, y, z, p, h =>
-    have h' : TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
+    have h' : TreeRel3 (fun a _ _ q => q a) (fun _ a _ _ q => q a)
         (fun fmt a b c q =>
           floatResultWp fmt
           (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q) a x.1 y.1
           z.1
-        (fun r1 => TreeRel3 (fun _ _ _ _ => False) (fun _ _ _ _ _ => False)
+        (fun r1 => TreeRel3 (fun a _ _ q => q a) (fun _ a _ _ q => q a)
           (fun fmt a b c q =>
             floatResultWp fmt
             (op fmt.format (unpackFloat fmt a) (unpackFloat fmt b) (unpackFloat fmt c)) q) b x.2 y.2
             z.2 (fun r2 => p (r1, r2))) := h
     have ha := treeRel3_mono' h'
       (fun r1 hr1 => opWp_float3_of_treeRel3 op b x.2 y.2 z.2 (fun r2 => p (r1, r2)) hr1)
-      (fun _ _ _ _ _ _ h => False.elim h) (fun _ _ _ _ _ _ _ h => False.elim h)
+      (fun _ _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ _ _ hpq h => hpq _ h)
       (fun fmt _ _ _ _ _ hpq hf => opWp_floatResultWp_mono fmt _ hpq hf)
     opWp_float3_of_treeRel3 op a x.1 y.1 z.1 _ ha
 
 theorem opWp_treeRel1_lift1_float (f : {n : Nat} → BitVec n → BitVec n) :
-    ∀ (t : Ty), t.isFloatTree = true → ∀ (x : Val t) (p : Val t → Prop),
-      p (lift1 f id t x) →
-        TreeRel1 (fun _ _ => False) (fun _ _ _ => False) (fun _ a q => q (f a)) t x p
-  | .bool, ht, _, _, _ => by cases ht
-  | .bits _, ht, _, _, _ => by cases ht
-  | .float _, _, _, _, hp => hp
-  | .pair a b, ht, x, p, hp => by
-    have hft : a.isFloatTree = true ∧ b.isFloatTree = true := by
-      simpa [Ty.isFloatTree, Bool.and_eq_true] using ht
-    exact opWp_treeRel1_lift1_float f a hft.1 x.1 _
-      (opWp_treeRel1_lift1_float f b hft.2 x.2 _ hp)
+    ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
+      p (liftFloatUnary f t x) →
+        TreeRel1 (fun a q => q a) (fun _ a q => q a) (fun _ a q => q (f a)) t x p
+  | .bool, _, _, hp => hp
+  | .bits _, _, _, hp => hp
+  | .float _, _, _, hp => hp
+  | .pair a b, x, _, hp =>
+    opWp_treeRel1_lift1_float f a x.1 _ (opWp_treeRel1_lift1_float f b x.2 _ hp)
 
 theorem opWp_lift1_float_of_treeRel1 (f : {n : Nat} → BitVec n → BitVec n) :
     ∀ (t : Ty) (x : Val t) (p : Val t → Prop),
-      TreeRel1 (fun _ _ => False) (fun _ _ _ => False) (fun _ a q => q (f a)) t x p →
-      t.isFloatTree = true ∧ p (lift1 f id t x)
-  | .bool, _, _, h => False.elim h
-  | .bits _, _, _, h => False.elim h
-  | .float _, _, _, h => ⟨rfl, h⟩
-  | .pair a b, x, p, h => by
+      TreeRel1 (fun a q => q a) (fun _ a q => q a) (fun _ a q => q (f a)) t x p →
+      p (liftFloatUnary f t x)
+  | .bool, _, _, h => h
+  | .bits _, _, _, h => h
+  | .float _, _, _, h => h
+  | .pair a b, x, p, h =>
     have hb : ∀ (r1 : Val a),
-        TreeRel1 (fun _ _ => False) (fun _ _ _ => False) (fun _ c q => q (f c)) b x.2
+        TreeRel1 (fun a q => q a) (fun _ a q => q a) (fun _ c q => q (f c)) b x.2
           (fun r2 => p (r1, r2)) →
-        b.isFloatTree = true ∧ p (r1, lift1 f id b x.2) :=
+        p (r1, liftFloatUnary f b x.2) :=
       fun r1 hr1 => opWp_lift1_float_of_treeRel1 f b x.2 (fun r2 => p (r1, r2)) hr1
-    have h' : TreeRel1 (fun _ _ => False) (fun _ _ _ => False) (fun _ c q => q (f c)) a x.1
+    have h' : TreeRel1 (fun a q => q a) (fun _ a q => q a) (fun _ c q => q (f c)) a x.1
         (fun r1 =>
-          TreeRel1 (fun _ _ => False) (fun _ _ _ => False) (fun _ c q => q (f c)) b x.2
+          TreeRel1 (fun a q => q a) (fun _ a q => q a) (fun _ c q => q (f c)) b x.2
           (fun r2 => p (r1, r2))) := h
-    have ha := treeRel1_mono' h' hb (fun _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ _ h => False.elim h)
-      (fun _ _ _ _ hpq h => hpq _ h)
-    have ha' :=
-      opWp_lift1_float_of_treeRel1 f a x.1
-      (fun r1 => b.isFloatTree = true ∧ p (r1, lift1 f id b x.2)) ha
-    exact ⟨by simp [Ty.isFloatTree, ha'.1, ha'.2.1], ha'.2.2⟩
+    have ha := treeRel1_mono' h' hb (fun _ _ _ hpq h => hpq _ h)
+      (fun _ _ _ _ hpq h => hpq _ h) (fun _ _ _ _ hpq h => hpq _ h)
+    opWp_lift1_float_of_treeRel1 f a x.1 (fun r1 => p (r1, liftFloatUnary f b x.2)) ha
 
 /-! #### Uniform shift expansion lemmas (`rotl` and `shl` -> `rotr`) -/
 

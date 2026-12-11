@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -368,8 +369,8 @@ def CsrId.bitIdx : CsrId → Nat
   | .mvendorid   => 32 | .marchid     => 33 | .mimpid      => 34 | .mhartid     => 35
   | .mExtIrqPend => 36
 
-/-- Taped-out CramSoC external IRQ pin mask (`{0..23, 30}`). -/
-def cpuIrqPinMask : BitVec 32 := 0x40FFFFFF#32
+-- Taped-out CramSoC external IRQ pin mask (`{0..23, 30}`), re-exported from `Arch.Soc.AddrMap`.
+export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap (cpuIrqPinMask)
 
 /-! ## 4. Tier-1 Leaf `QExpr` Combinators & Multi-Field CSR `pack`/`unpack` -/
 
@@ -393,6 +394,14 @@ def qOrList (w : Nat) : List (QExpr var fn (.bits w)) → QExpr var fn (.bits w)
 /-- Select decoded one-hot bit for `id: CsrId` from `dec37: CsrSel`. -/
 @[reducible] def csel (dec37 : QExpr var fn CsrSel) (id : CsrId) : QExpr var fn .bool :=
   .unop (.slice id.bitIdx 1) dec37
+
+/-- True iff any of the 26 R/W architectural CSRs (`idx 0..25`, `< 0xC00`) is selected. -/
+@[reducible] def csrAnyRwHit (dec37 : QExpr var fn CsrSel) : QExpr var fn .bool :=
+  (quartz| ($dec37)[25:0] != 0#26)
+
+/-- True iff any of the 11 R/O architectural CSRs (`idx 26..36`, `≥ 0xC00`) is selected. -/
+@[reducible] def csrAnyRoHit (dec37 : QExpr var fn CsrSel) : QExpr var fn .bool :=
+  (quartz| ($dec37)[36:26] != 0#11)
 
 /-- Single-view CSR write strobe `fire && csel dec37 id`. -/
 @[reducible] def csrWr (fire : QExpr var fn .bool) (dec37 : QExpr var fn CsrSel) (id : CsrId) :
@@ -850,7 +859,7 @@ def csrTrapNextBody {var fn}
                         (dec.iBusMmuException || (dec.iBusError && !dec.iBusCacheMiss))
     let decExcNew    := decIbusExc || !dec.instLegal
     let csrIllegal   :=
-      !csrPrivOk || !((oh[25:0] != 0#26) || (exe.csrReadOp && (oh[36:26] != 0#11)))
+      !csrPrivOk || !($csrAnyRwHit(oh) || (exe.csrReadOp && $csrAnyRoHit(oh)))
     let exeIsEcall   := exe.envCtrl == EnvCtrl.ecall
     let exeIsEbrk    := (exe.envCtrl == EnvCtrl.ebreak) && !(dbg.debugUsed && !dbg.disableEbreak)
     let exeExcNew    := exe.isValid && (

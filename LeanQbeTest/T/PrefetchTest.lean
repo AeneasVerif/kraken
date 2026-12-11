@@ -76,7 +76,7 @@ meta def countPrefetchFlat {rs : List Ty} : TFlat rs → Nat × Nat
     let (a0, a1) := countPrefetchOp op.code
     let (c0, c1) := countPrefetchFlat k
     (a0 + c0, a1 + c1)
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countPrefetchFlat k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countPrefetchFlat k
   | .jnz _ t e =>
     let (t0, t1) := countPrefetchFlat t
     let (e0, e1) := countPrefetchFlat e
@@ -86,6 +86,11 @@ meta def countPrefetchFlat {rs : List Ty} : TFlat rs → Nat × Nat
     let (k0, k1) := countPrefetchFlat k
     (b0 + k0, b1 + k1)
   | .ret _ | .jump _ _ | .exit _ _ | .hlt => (0, 0)
+  | .roAddr _ k | .callTable _ _ _ _ k => countPrefetchFlat k
+  | .stackalloc _ _ _ body k =>
+    let (b0, b1) := countPrefetchFlat body
+    let (k0, k1) := countPrefetchFlat k
+    (b0 + k0, b1 + k1)
 
 meta def countPrefetchBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat × Nat
   | _, .nil => (0, 0)

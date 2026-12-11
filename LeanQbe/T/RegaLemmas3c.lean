@@ -125,7 +125,7 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
           | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ => exact hbaseBit
+          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => exact hbaseBit
       · exact hCmpT
     | shiftVarImm w sk x k =>
       dsimp only; split
@@ -260,13 +260,15 @@ public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
       | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
     | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
-  | copy _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
+  | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
   | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
   | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
   | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
+  | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
   | prefetch _ => dsimp only [recordBoolDef] at hd; cases hd
@@ -291,12 +293,14 @@ public theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode
         rcases hargs with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         exact ⟨_, _, hmx, hmy, (RmwOp.wp_eval _ _ _ P).mp hwp⟩
-  | copy _ | mul _ | neg _ | not _ | ternlog _ _
+  | copy _ | declassify _ | mul _ | neg _ | not _ | ternlog _ _
   | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _ | blend _ _ _
   | zext _ _ | sext _ _ | trunc _ _ | ofBool _
   | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
+  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
+  | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
   | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
     dsimp only [rmwVarVar?] at h; cases h
@@ -626,7 +630,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
           obtain ⟨_, hmwLe, hmaskEq⟩ := lowMaskWidth?_ok hmw
           obtain ⟨vx, hmx, hvtEq⟩ := (hA.defs t _ hdt).2 _ hmt
           dsimp only [vals, Arg.val] at hwp
-          simp only [OpCode.wp_shl, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp
+          simp only [OpCode.wp_shl, lift2] at hwp
           rw [Nat.mod_eq_of_lt hlsb, hvtEq, hmaskEq, ubfiz_mask_clamp hmwLe hlsb vx] at hwp
           exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .ubfiz x lsbBv.toNat
             (min mw (w - lsbBv.toNat)) vx hmx hwp h1 fin fin32
@@ -646,7 +650,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
         have hle : shl ≤ ashrBv.toNat := Nat.ble_eq.mp hle_b
         obtain ⟨vx, hmx, hvtEq⟩ := asShlVar?_ok hA.defs hshl hmt
         dsimp only [vals, Arg.val] at hwp
-        simp only [OpCode.wp_ashr, lift2, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp
+        simp only [OpCode.wp_ashr, lift2] at hwp
         rw [Nat.mod_eq_of_lt hashr, hvtEq, sbfx_shl_ashr_eq hle hashr vx] at hwp
         exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x (ashrBv.toNat - shl)
           (w - ashrBv.toNat) vx hmx hwp h1 fin fin32
@@ -687,7 +691,7 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
           obtain ⟨vx, hmx, hvuEq⟩ := (hA.defs u _ hdu).2.2 vu hmu
           simp only [OpCode.wp_sext, vals, Arg.val] at hwp
           rw [hvtEq, hvuEq] at hwp
-          exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x lsb srcW vx hmx hwp.2 ha2
+          exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x lsb srcW vx hmx hwp ha2
             fin fin32
 
 private theorem shiftInvAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
@@ -1082,14 +1086,16 @@ public theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
             dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
         | bool | float _ | pair _ _ =>
           dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
-      | copy _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
+      | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
       | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
       | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
       | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
       | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
       | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
       | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1
-      | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _
+      | sha256msg2 | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
+      | extractLane _ _ _ | perm128 _ _ | permd _ _
+      | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _
       | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _
       | fcvt _ _ | prefetch _ =>
         dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h

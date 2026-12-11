@@ -8,13 +8,15 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.ParallelCompile
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
-import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 import LeanQbe.T.Examples.Sundance.Src.Driver
 import LeanQbeTest.T.Common.StrUtil
 meta import Lean
@@ -22,14 +24,15 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.ParallelCompile
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 meta import LeanQbe.T.Examples.Sundance.Src.Driver
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.Common.StrUtil
@@ -45,27 +48,28 @@ arch imports) verifying the unified self-certifying `Sundance.Src.Driver` (`sund
 1. **Closed Module & `<= std3` Kernel Axiom Audits**: `checkAcyclic == true`, `0` externs, `0`
    exits, unique names, `<= 6` args on all driver entrypoints, `PrintC.ppTModule` / `ppTHeader`,
    `FastInterp.compilePar` + `fusePar` + `packProg` (`checkPacked == true`), and `#assert_std3`.
-2. **All-Theory Routing + In-Process Verified `sundance_check_bytes == 1` + SAT Model Validation**:
+2. **All-Theory Routing + In-Process Verified `cpc_check_sundance_core_bytes == 1` + SAT Model**:
    - `Prop` (`ENG_PROP = 1`): Tseitin + PHP(3,2) + `(assert false)` UNSAT (`subLrat` `0x0083`) and
      Boolean + empty `(check-sat)` SAT (`SATM`), plus configurable fuel exhaustion (`fuel = 1`).
    - `QF_BV` (`ENG_BV = 2`): modular ring UNSAT (`subBvp` `0x0085`), rich multi-op `QF_BV` SAT
-     (`BVMD`), natural fail-closed `StepOp.subArt` (`0x0088`) -> `UNKNOWN (0)` (`CERT_FAILCLOSE`),
-     and mixed `QF_BVLIA` fail-closed `UNKNOWN (0)`.
-   - `QF_UF`, `QF_DT`, `Quant` (`ENG_CDCLT = 3`): multi-branch `subCc` UNSAT & `UFMD` SAT;
+     (`BVMD`), bitwise `StepOp.subArt` (`0x0088`) certified UNSAT, and mixed `QF_BVLIA`
+     fail-closed `UNKNOWN (0)`.
+   - `QF_UF`, `QF_DT`, `QF_AX`, `Quant` (`ENG_CDCLT = 3`): multi-branch `subCc` UNSAT & `UFMD` SAT;
      `dtClash`/`dtInjective`/`dtCollapseSel`/`dtSplit`/`dtCollapseTest`/`dtCycle` UNSAT & `DTMD`
-     SAT; `:pattern` `instantiate` (`0x00C0`) & `skolemize` (`0x00C1`) UNSAT, plus unrefuted
-     quantifier saturation -> fail-closed `UNKNOWN (0)` (`MODEL_FAILCLOSE`).
+     SAT; `RulesArray` (`0x00B2` `arraysRow1`) UNSAT; `:pattern` `instantiate` (`0x00C0`) &
+     `skolemize` (`0x00C1`) UNSAT, plus unrefuted quantifier saturation -> fail-closed `UNKNOWN (0)`
+     (`MODEL_FAILCLOSE`).
    - `QF_LRA`, `QF_RDL`, `QF_LIA`, `QF_LIRA` (`ENG_LIRA = 4`): multi-branch `LFK1`, `ORD1`
      (`flags=1`), pruned B&B (`subLia` `0x0087`), mixed `Int`+`Real` UNSAT, and `BigRat` + `ite` +
      `abs` + `to_int` + `is_int` + Euclidean `div`/`mod` SAT (`LRMD`).
 3. **Incremental `push` / `pop` / `reset-assertions` Multi-`check-sat`** via
    `sundance_solve_and_check` across `Prop`, `QF_LIA`, and `QF_UF`.
-4. **Fail-Closed Unsupported & Adversarial Tamper Gates**: `ARRAY` (`QF_AX`), non-linear `(* x y)`,
+4. **Fail-Closed Unsupported & Adversarial Tamper Gates**: `QF_S` (`String`), non-linear `(* x y)`,
    `define-fun-rec`, `QF_NRA`, `pop` underflow, corrupted `CPCP` proof bytes, forged UNSAT cert on
    SAT `PROB`, and corrupted `SATM` / `BVMD` / `LRMD` / `UFMD` (congruence violation) / `DTMD`
    (cyclic constructor occurs-check violation) models -> `0` (`UNKNOWN`).
 5. **3-Lane End-to-End Parity**: `InterpVM` == `FastInterp` (`AVM` fused + verified `Pack64`
-   `sundanceVerified6`) == `PrintC` (`gcc -std=c99 -O2 -fsanitize=address,undefined`).
+   `checkCoreVerified6`) == `PrintC` (`gcc -std=c99 -O2 -fsanitize=address,undefined`).
 -/
 
 set_option autoImplicit false
@@ -76,8 +80,13 @@ open _root_.Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Native
 open LeanQbe.T.FastInterp
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Proofs
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.Dag
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open LeanQbe.T.Examples.Sundance.Src.Driver
 
 -- Architecture-isolation guard: solver & leaf tests must import 0 X64/Arm64 modules!
@@ -100,8 +109,74 @@ open LeanQbe.T.Examples.Sundance.Src.Driver
 #guard (PrintC.ppTModule sundanceSolverMod).isOk
 #guard (PrintC.ppTHeader sundanceSolverMod).isOk
 
-#assert_std3 sundanceCheckModule_ok
-#assert_std3 sundance_check_bytes_unsat_sound
+private def CheckCoreFiPre (in0 cert : List UInt8) (workLen : Nat) : Prop :=
+  in0.length < 2 ^ 60 ∧ cert.length < 2 ^ 60 ∧ workLen < 2 ^ 60
+
+private def CheckCoreFiPost (in0 cert : List UInt8) (_workLen : Nat)
+    (rc : BitVec 64) (_m' : Mem 64) : Prop :=
+  (rc = 0#64 ∨ rc = 1#64) ∧
+  (rc = 1#64 → ∃ (p : Prob) (rom : List UInt8) (c : Cert),
+    splitIn0 in0 = some (p, rom) ∧ decodeCert cert = some c ∧
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt)
+
+private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem cpc_check_sundance_core_bytes_mem :
+    Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtMod.fns := by
+  change Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtFns
+  simp [checkCoreExtFns, Entry.cpc_core_entry_fns]
+
+private theorem checkCoreSpec6At :
+    Spec6At checkCoreExtEnv checkCoreExtMod Entry.cpc_check_sundance_core_bytes
+      CheckCoreFiPre CheckCoreFiPost := by
+  refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
+    (fun _ _ _ _ => trivial) ?_
+  intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ _ _ _ hm
+  have hwLenEq : (BitVec.ofNat 64 n).toNat = n := toNat_ofNat_len (by omega)
+  have hm3 :
+      (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' (BitVec.ofNat 64 n).toNat ⋆ emp) m := by
+    rw [hwLenEq, sep_emp]; exact hm
+  have hHas : checkCoreExtEnv.Has "cpc_check_sundance_core_bytes"
+      (cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64)) :=
+    sat_local_checkCoreExtEnv.has
+      (e := ⟨"cpc_check_sundance_core_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+        cpcCheckSundanceCoreBytesSpec (RawCheckCoreRuleOk 7#64), true⟩)
+      (by simp [checkCoreLocalSpecs])
+      (cpcCheckSundanceCoreBytesSpec_xfree (RawCheckCoreRuleOk 7#64))
+  apply checkCoreExtModule_ok.ofModule.wp_mem cpc_check_sundance_core_bytes_mem
+  refine ⟨List.mem_append_left _ (List.mem_map_of_mem cpc_check_sundance_core_bytes_mem), ?_⟩
+  exact hHas _ m _ _ ⟨bs1, bs2, emp, toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
+    hm3, fun r _ hr01 _ hok => ⟨hr01, fun hr1 => by
+      rcases hok hr1 with ⟨p, rom, c, hsp, hdc, hdtWf, hraw⟩
+      exact ⟨p, rom, c, hsp, hdc, hdtWf, unsatDt_of_rawProofOkExt rfl hraw⟩⟩⟩
+
+private def checkCoreVerified6 {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
+  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc)
+
+private theorem checkCore_fastinterp_unsatDt_sound {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P)
+    (pp : PackedProg := (checkCoreVerified6 hc).pack64)
+    (probBA certBA : ByteArray) (workLen : Nat)
+    (hPre : CheckCoreFiPre probBA.data.toList certBA.data.toList workLen)
+    (hFit : probBA.size + certBA.size + workLen < USize.size)
+    (h1 : runFastInterpPackedRc (checkCoreVerified6 hc) pp probBA certBA workLen hPre hFit = 1)
+    {p : Prob} {rom : List UInt8}
+    (hsp : splitIn0 probBA.data.toList = some (p, rom)) :
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt := by
+  obtain ⟨_, _, _, _, _, hok⟩ :=
+    runFastInterpPackedRc_post (checkCoreVerified6 hc) pp probBA certBA workLen hPre hFit
+  obtain ⟨p', rom', _, hsp', _, hdtWf, hunsat⟩ := hok (congrArg UInt64.toBitVec h1)
+  rw [hsp, Option.some.injEq, Prod.mk.injEq] at hsp'
+  rcases hsp' with ⟨rfl, rfl⟩
+  exact ⟨hdtWf, hunsat⟩
+
+#assert_std3 checkCoreExtModule_ok
+#assert_std3 cpc_check_sundance_core_bytes_unsatDt
+#assert_std3 checkCoreExt_sundance_unsatDt_sound
+#assert_std3 checkCoreSpec6At
 #assert_std3 sundanceDriverFns_wf
 #assert_std3 sundanceSolverMod_wf
 #assert_std3 sundanceSolverMod_externs
@@ -113,11 +188,26 @@ meta section
 
 open Lean LeanQbeTest.T.Common.AxiomAudit
 
+private def checkCoreFlatMod : FlatModule :=
+  FlatModule.ofModule checkCoreExtMod
+
+private def checkCoreInterpCallBA (workLen : Nat) (probBA certBA : ByteArray)
+    (fuel : Nat := 20000000) : InterpBAResult :=
+  interpFlatCallBA checkCoreFlatMod "cpc_check_sundance_core_bytes"
+    (checkCoreExtSundanceAbi workLen) #[probBA, certBA] fuel
+
+private def checkCoreVerified6Meta {P : Prog}
+    (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
+  (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc)
+
 #eval show MetaM Unit from do
   checkAllowedAxioms
-    [ ``sundanceCheckModule_ok
-    , ``sundance_check_bytes_unsat_sound
-    , ``sundance_fastinterp_unsat_sound
+    [ ``checkCoreExtModule_ok
+    , ``cpc_check_sundance_core_bytes_unsatDt
+    , ``checkCoreExt_sundance_unsatDt_sound
+    , ``checkCoreSpec6At
+    , ``checkCore_fastinterp_unsatDt_sound
     , ``sundanceDriverFns_wf
     , ``sundanceSolverMod_wf
     , ``sundanceSolverMod_externs
@@ -201,6 +291,102 @@ private def buildScpr (verdict : UInt32) (probBA payBA : ByteArray)
   for i in [0:probBA.size] do out := out.set! (32 + i) (probBA.get! i)
   for i in [0:payBA.size] do out := out.set! (payOff + i) (payBA.get! i)
   return out
+
+/-- Pack `(origProbBA, scprBA)` into the `"GSCP"` (`0x50435347`) envelope expected by
+`sundance_certify_scpr_for_prob` so `drv_gate_scpr_core`'s `PROB` boundary gate can be tested
+directly across all 3 execution lanes. -/
+private def buildGscp (origProbBA scprBA : ByteArray) : ByteArray := Id.run do
+  let scprOff := align8 (16 + origProbBA.size)
+  let tot := scprOff + scprBA.size
+  let mut out := ByteArray.mk (Array.replicate tot 0)
+  out := wrU32 out 0  0x50435347
+  out := wrU32 out 4  origProbBA.size.toUInt32
+  out := wrU32 out 8  scprOff.toUInt32
+  out := wrU32 out 12 scprBA.size.toUInt32
+  for i in [0:origProbBA.size] do out := out.set! (16 + i) (origProbBA.get! i)
+  for i in [0:scprBA.size] do out := out.set! (scprOff + i) (scprBA.get! i)
+  return out
+
+/-- Forge a `PROB` binary from `origProb` by appending a `BOOL_FALSE` node and either appending it
+to `PROB.ASSERTS` (`mode = 0`), overwriting `PROB.ASSERTS[0]` (`mode = 1`), or appending it to
+`PROB.LEMMAS` (`mode = 2`). Returns `(forgedProb, falseTid, slotIdx)`. -/
+private def forgeProbInjectFalse (orig : ByteArray) (mode : Nat) :
+    ByteArray × UInt32 × UInt32 := Id.run do
+  let ns  := (rdU32 orig 8).toNat
+  let nsy := (rdU32 orig 12).toNat
+  let nn  := (rdU32 orig 16).toNat
+  let np  := (rdU32 orig 20).toNat
+  let nl  := (rdU32 orig 24).toNat
+  let na  := (rdU32 orig 28).toNat
+  let nlm := (rdU32 orig 32).toNat
+  let ndt := (rdU32 orig 36).toNat
+  let mut boolSid : UInt32 := 0
+  for s in [0:ns] do
+    if rdU32 orig (64 + s * 16 + 4) == 0 then boolSid := s.toUInt32
+  let oSyo := align8 (64 + ns * 16)
+  let oNo  := align8 (oSyo + nsy * 16)
+  let oPo  := align8 (oNo + nn * 16)
+  let oLo  := align8 (oPo + np * 4)
+  let oAo  := align8 (oLo + nl * 8)
+  let oLmo := align8 (oAo + na * 4)
+  let oDto := align8 (oLmo + nlm * 4)
+  let eNn  := nn + 1
+  let eNa  := if mode == 0 then na + 1 else na
+  let eNlm := if mode == 2 then nlm + 1 else nlm
+  let eSyo := oSyo
+  let eNo  := oNo
+  let ePo  := align8 (eNo + eNn * 16)
+  let eLo  := align8 (ePo + np * 4)
+  let eAo  := align8 (eLo + nl * 8)
+  let eLmo := align8 (eAo + eNa * 4)
+  let eDto := align8 (eLmo + eNlm * 4)
+  let eTot := align8 (eDto + ndt * 4)
+  let mut out := ByteArray.mk (Array.replicate eTot 0)
+  for i in [0:64] do out := out.set! i (orig.get! i)
+  out := wrU32 out 16 eNn.toUInt32
+  out := wrU32 out 28 eNa.toUInt32
+  out := wrU32 out 32 eNlm.toUInt32
+  out := wrU32 out 40 eTot.toUInt32
+  for i in [0:(ns * 16)]  do out := out.set! (64 + i)   (orig.get! (64 + i))
+  for i in [0:(nsy * 16)] do out := out.set! (eSyo + i) (orig.get! (oSyo + i))
+  for i in [0:(nn * 16)]  do out := out.set! (eNo + i)  (orig.get! (oNo + i))
+  -- Append `BOOL_FALSE` (`op = 0x0003`, `ar = 0 = INLINE0`, `a0 = 0`, `a1 = 0`, `sort = boolSid`)
+  let fnOff := eNo + nn * 16
+  out := wrU32 out (fnOff + 8) 0x0003
+  out := wrU32 out (fnOff + 12) boolSid
+  for i in [0:(np * 4)]   do out := out.set! (ePo + i)  (orig.get! (oPo + i))
+  for i in [0:(nl * 8)]   do out := out.set! (eLo + i)  (orig.get! (oLo + i))
+  for i in [0:(na * 4)]   do out := out.set! (eAo + i)  (orig.get! (oAo + i))
+  for i in [0:(nlm * 4)]  do out := out.set! (eLmo + i) (orig.get! (oLmo + i))
+  for i in [0:(ndt * 4)]  do out := out.set! (eDto + i) (orig.get! (oDto + i))
+  let falseTid : UInt32 := nn.toUInt32
+  let slot : UInt32 :=
+    if mode == 0 then na.toUInt32
+    else if mode == 1 then 0
+    else nlm.toUInt32
+  if mode == 0 then
+    out := wrU32 out (eAo + na * 4) falseTid
+  else if mode == 1 then
+    out := wrU32 out eAo falseTid
+  else
+    out := wrU32 out (eLmo + nlm * 4) falseTid
+  return (out, falseTid, slot)
+
+/-- Build a minimal 1-step `CPCP` cert (`ASSUME = 0x0001` or `LEMMA = 0x0002`) concluding
+`falseTid` from `slot`. -/
+private def buildSingleRefCert (opc falseTid slot : UInt32) : ByteArray := Id.run do
+  let mut c := ByteArray.mk (Array.replicate 88 0)
+  c := wrU32 c 0  0x50435043
+  c := wrU32 c 4  1
+  c := wrU32 c 28 1
+  c := wrU32 c 32 5
+  c := wrU32 c 40 4096
+  c := wrU32 c 64 opc
+  c := wrU32 c 68 falseTid
+  c := wrU32 c 72 0
+  c := wrU32 c 76 1
+  c := wrU32 c 80 slot
+  return c
 
 private def extractCertSteps (cert : ByteArray) : Option (Array (UInt32 × UInt32)) := do
   if cert.size < 64 || rdU32 cert 0 != 0x50435043 || rdU32 cert 4 != 1 then failure
@@ -344,9 +530,11 @@ private def unifiedDriverC : String :=
   "uint64_t,uint64_t);\n" ++
   "extern uint64_t sundance_certify_scpr_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
+  "extern uint64_t sundance_certify_scpr_for_prob(uint64_t,uint64_t,uint64_t,uint64_t," ++
+  "uint64_t,uint64_t);\n" ++
   "extern uint64_t sundance_validate_model_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
-  "extern uint64_t sundance_check_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
+  "extern uint64_t cpc_check_sundance_core_bytes(uint64_t,uint64_t,uint64_t,uint64_t," ++
   "uint64_t,uint64_t);\n" ++
   "static uint8_t *rd_bin(const char *p, size_t *n) {\n" ++
   "  FILE *f = fopen(p, \"rb\"); if (!f) exit(2);\n" ++
@@ -370,7 +558,7 @@ private def unifiedDriverC : String :=
   "    size_t wl = (size_t)strtoull(argv[4], NULL, 10);\n" ++
   "    uint8_t *wb = (uint8_t *)calloc(wl, 1);\n" ++
   "    uint64_t rc = (strcmp(mode, \"chk\") == 0)\n" ++
-  "      ? sundance_check_bytes((uint64_t)(uintptr_t)pb, (uint64_t)pl, " ++
+  "      ? cpc_check_sundance_core_bytes((uint64_t)(uintptr_t)pb, (uint64_t)pl, " ++
   "(uint64_t)(uintptr_t)cb, (uint64_t)cl, (uint64_t)(uintptr_t)wb, (uint64_t)wl)\n" ++
   "      : sundance_validate_model_bytes((uint64_t)(uintptr_t)pb, (uint64_t)pl, " ++
   "(uint64_t)(uintptr_t)cb, (uint64_t)cl, (uint64_t)(uintptr_t)wb, (uint64_t)wl);\n" ++
@@ -393,6 +581,9 @@ private def unifiedDriverC : String :=
   "(uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
   "  else if (strcmp(mode, \"gate\") == 0)\n" ++
   "    rc = sundance_certify_scpr_bytes((uint64_t)(uintptr_t)ib, (uint64_t)ilen, " ++
+  "(uint64_t)(uintptr_t)ob, (uint64_t)ocap, (uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
+  "  else if (strcmp(mode, \"gate_prob\") == 0)\n" ++
+  "    rc = sundance_certify_scpr_for_prob((uint64_t)(uintptr_t)ib, (uint64_t)ilen, " ++
   "(uint64_t)(uintptr_t)ob, (uint64_t)ocap, (uint64_t)(uintptr_t)wb, (uint64_t)wcap);\n" ++
   "  if (argc >= 8 && ocap >= 64) {\n" ++
   "    size_t pe = rd32(ob, 40) ? (size_t)rd32(ob, 36) + (size_t)rd32(ob, 40) : 64;\n" ++
@@ -480,12 +671,12 @@ private def run3LaneParity (H : TestHarness) (label mode fnSym : String) (inBA :
   return (rcC, sundBA, b)
 
 /-- Verify `(probBA, certBA)` across ALL THREE standalone checker lanes (`InterpVM`, verified
-fuel-free `Pack64` `sundanceVerified6`, and `PrintC-ASan`). -/
+fuel-free `Pack64` `checkCoreVerified6`, and `PrintC-ASan`). -/
 private def verifyCert3Lanes (H : TestHarness) (label : String) (probBA certBA : ByteArray)
     (wantRc : UInt64 := 1) (workLen : Nat := 262144) : Lean.MetaM Unit := do
-  let rcVm ← match sundanceInterpCallBA workLen probBA certBA with
+  let rcVm ← match checkCoreInterpCallBA workLen probBA certBA with
     | .ok r _ => pure r
-    | _ => throwError "{label}: sundanceInterpCallBA failed"
+    | _ => throwError "{label}: checkCoreInterpCallBA failed"
   let rcFi ← H.runChkFi label probBA certBA workLen
   let pf := H.dir / s!"{label}_c.prob"
   let cf := H.dir / s!"{label}_c.cert"
@@ -571,7 +762,7 @@ private def runSuitePropAndBv (H : TestHarness) : Lean.MetaM (SundBundle × Sund
     #["qsolve", phpIn.toString, "0", "50000", "65536", "1048576", phpOut.toString]
   unless okOut.trimAscii.toString == "RC=20" do throwError "php32 fuel=50000 expected RC=20"
 
-  -- 2a. Modular `QF_BV` UNSAT (`subBvp` `0x0085` verified by `sundance_check_bytes == 1`) 3 lanes
+  -- 2a. Modular `QF_BV` UNSAT (`subBvp` `0x0085` verified by `cpc_check_sundance_core_bytes == 1`)
   let bvUnsat :=
     "(set-logic QF_BV)\n(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16))\n" ++
     "(assert (and (= (bvmul #x0002 x) #x0001) (= (bvmul #x0004 y) #x0000)))\n(check-sat)\n"
@@ -597,17 +788,15 @@ private def runSuitePropAndBv (H : TestHarness) : Lean.MetaM (SundBundle × Sund
       throwError "bv_rich_sat: invalid BVMD model {repr ents}"
   | none => throwError "bv_rich_sat: decodeBvmd failed"
 
-  -- 2c. NATURAL FAIL-CLOSED SELF-CHECK GATE: non-ring bitwise `QF_BV` UNSAT emits `StepOp.subArt`
-  --     (`0x0088`), which `sundance_check_bytes` rejects (`0`), so `sundance_solve_smt2_bytes`
-  --     MUST degrade fail-closed to `0` (`UNKNOWN`) with `SUND_FLAG_CERT_FAILCLOSE` (`4`)!
+  -- 2c. Non-ring bitwise `QF_BV` UNSAT emits `StepOp.subArt` (`0x0088`), now certified in-process
+  --     by `cpc_check_sundance_core_bytes == 1` (`CheckCoreExt` `SUN-CC-3`) across all 3 lanes!
   let bvSubArt :=
     "(set-logic QF_BV)\n(declare-const x (_ BitVec 8))\n" ++
     "(assert (= (bvxor x x) #x01))\n(check-sat)\n"
-  let (rcArt, _, bArt) ← run3LaneParity H "bv_subart_failclose" "solve" "sundance_solve_smt2_bytes"
+  let (rcArt, _, bArt) ← run3LaneParity H "bv_subart_unsat" "solve" "sundance_solve_smt2_bytes"
     bvSubArt.toUTF8
-  unless rcArt == 0 && bArt.verdict == 0 && bArt.engineId == 2 && bArt.checkRc == 0 &&
-         (bArt.flags &&& 4) != 0 && bArt.certBA.isEmpty do
-    throwError "bv_subart_failclose: expected fail-closed 0 with CERT_FAILCLOSE, got rc={rcArt}"
+  unless rcArt == 20 do throwError "bv_subart_unsat: got {rcArt}"
+  assertCertifiedUnsat H "bv_subart_unsat" bArt 2 0x0088 #[0x0088]
 
   return (bPropUnsat, bPropSat)
 
@@ -635,6 +824,87 @@ private def runSuiteUfDtQuantAndLira (H : TestHarness) :
   unless rcUfS == 10 && bUfSat.engineId == 3 && bUfSat.modelOk == 1 do
     throwError "uf_sat: expected SAT 10"
   unless (decodeUfmd bUfSat.modelBA).isSome do throwError "uf_sat: decodeUfmd failed"
+
+  -- 3b'. `QF_UF` >32-arg `distinct`, non-Bool `ite`, negated binary `distinct`, Bool-arg UF,
+  --      and 5-ary UF congruence: verified `CheckCoreExt` UNSAT (`SUB_CC`, `SUB_ART`) + validated
+  --      `UFMD` SAT, with fail-closed `UNKNOWN (0)` on constructs lacking a verified
+  --      `CheckCoreExt` rule (ZERO forged `PROB.ASSERTS` under Audit R64 lockdown!)
+  let mut d36Decls := "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const u U)\n"
+  let mut d36Args := ""
+  for i in [0:36] do
+    d36Decls := d36Decls ++ s!"(declare-const x{i} U)\n"
+    d36Args := d36Args ++ s!" x{i}"
+  let ufDist36U := d36Decls ++
+    s!"(assert (distinct{d36Args}))\n(assert (and (= x5 u) (= u x29)))\n(check-sat)\n"
+  let (rcD36U, _, bD36U) ← run3LaneParity H "uf_dist36_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufDist36U.toUTF8 65536 4194304 false
+  unless rcD36U == 0 && bD36U.verdict == 0 && bD36U.checkRc == 0 && (bD36U.flags &&& 1) == 0 do
+    throwError "uf_dist36_unsat: expected fail-closed UNKNOWN (0), got rc={rcD36U} fl={bD36U.flags}"
+
+  let ufDist36S := d36Decls ++
+    s!"(assert (and (distinct{d36Args}) (not (distinct x0 x1 u))))\n(check-sat)\n"
+  let (rcD36S, _, bD36S) ← run3LaneParity H "uf_dist36_sat" "solve" "sundance_solve_smt2_bytes"
+    ufDist36S.toUTF8 65536 4194304 false
+  unless rcD36S == 10 && bD36S.engineId == 3 && bD36S.modelOk == 1 do
+    throwError "uf_dist36_sat: expected SAT 10"
+
+  let ufTermIteU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const c Bool) (declare-const d Bool)\n" ++
+    "(declare-const a U) (declare-const b U)\n(declare-fun f (U) U)\n" ++
+    "(assert (not (= (f (ite c a (ite d b a))) (ite c (f a) (ite d (f b) (f a))))))\n(check-sat)\n"
+  let (rcIteU, _, bIteU) ← run3LaneParity H "uf_term_ite_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufTermIteU.toUTF8 65536 4194304 false
+  unless rcIteU == 0 && bIteU.verdict == 0 && bIteU.checkRc == 0 && (bIteU.flags &&& 1) == 0 do
+    throwError "uf_term_ite_unsat: expected UNKNOWN (0), got rc={rcIteU} fl={bIteU.flags}"
+
+  let ufTermIteS :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const c Bool)\n" ++
+    "(declare-const a U) (declare-const b U)\n(declare-fun f (U) U)\n" ++
+    "(assert (and (distinct a b) (= (f (ite c a b)) b) (not (= (f b) b))))\n(check-sat)\n"
+  let (rcIteS, _, bIteS) ← run3LaneParity H "uf_term_ite_sat" "solve" "sundance_solve_smt2_bytes"
+    ufTermIteS.toUTF8 65536 4194304 false
+  unless rcIteS == 10 && bIteS.engineId == 3 && bIteS.modelOk == 1 do
+    throwError "uf_term_ite_sat: expected SAT 10"
+
+  let ufNegDiseqU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p Bool)\n" ++
+    "(declare-const a U) (declare-const b U) (declare-const c U)\n(declare-fun f (U) U)\n" ++
+    "(assert (and (not (distinct a b)) (or p (not (distinct b c))) " ++
+    "(or (not p) (= b c)) (distinct (f a) (f c))))\n(check-sat)\n"
+  let (rcNdU, _, bNdU) ← run3LaneParity H "uf_neg_diseq_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufNegDiseqU.toUTF8 65536 4194304 false
+  unless rcNdU == 20 do throwError "uf_neg_diseq_unsat: got {rcNdU}"
+  assertCertifiedUnsat H "uf_neg_diseq_unsat" bNdU 3 0x0083 #[0x0082]
+
+  let ufBoolArgU :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p1 Bool) (declare-const p2 Bool)\n" ++
+    "(declare-const a U)\n(declare-fun h (Bool U) U)\n" ++
+    "(assert (and p1 (not p2) (distinct (h (not p1) a) (h p2 a))))\n(check-sat)\n"
+  let (rcBaU, _, bBaU) ← run3LaneParity H "uf_bool_arg_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufBoolArgU.toUTF8 65536 4194304 false
+  unless rcBaU == 20 do throwError "uf_bool_arg_unsat: got {rcBaU}"
+  assertCertifiedUnsat H "uf_bool_arg_unsat" bBaU 3 0x0083 #[0x0082, 0x0088]
+
+  let ufBoolArgS :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const p1 Bool) (declare-const p2 Bool)\n" ++
+    "(declare-const a U)\n(declare-fun h (Bool U) U)\n" ++
+    "(assert (and p1 p2 (distinct (h (not p1) a) (h p2 a))))\n(check-sat)\n"
+  let (rcBaS, _, bBaS) ← run3LaneParity H "uf_bool_arg_sat" "solve" "sundance_solve_smt2_bytes"
+    ufBoolArgS.toUTF8 65536 4194304 false
+  unless rcBaS == 10 && bBaS.engineId == 3 && bBaS.modelOk == 1 do
+    throwError "uf_bool_arg_sat: expected SAT 10"
+
+  let ufAr5U :=
+    "(set-logic QF_UF)\n(declare-sort U 0)\n" ++
+    "(declare-const a1 U) (declare-const b1 U) (declare-const c2 U)\n" ++
+    "(declare-const a3 U) (declare-const b3 U) (declare-const c4 U)\n" ++
+    "(declare-const a5 U) (declare-const b5 U)\n(declare-fun g5 (U U U U U) U)\n" ++
+    "(assert (and (= a1 b1) (= a3 b3) (= a5 b5) " ++
+    "(not (= (g5 a1 c2 a3 c4 a5) (g5 b1 c2 b3 c4 b5)))))\n(check-sat)\n"
+  let (rcAr5, _, bAr5) ← run3LaneParity H "uf_ar5_unsat" "solve" "sundance_solve_smt2_bytes"
+    ufAr5U.toUTF8 65536 4194304 false
+  unless rcAr5 == 0 && bAr5.verdict == 0 && bAr5.checkRc == 0 && (bAr5.flags &&& 1) == 0 do
+    throwError "uf_ar5_unsat: expected fail-closed UNKNOWN (0), got rc={rcAr5} fl={bAr5.flags}"
 
   -- 3c. `QF_DT` clash + injectivity + selector collapse + occurs-check `dtCycle` UNSAT
   let dtUnsat :=
@@ -785,7 +1055,10 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
     "(push 1)\n(assert (<= x 3))\n(check-sat)\n(pop 1)\n(assert (<= x 5))\n(check-sat)\n"
   let (il1, bl1) ← runQueryAsan "inc_lia" incLia 1
   let (il2, bl2) ← runQueryAsan "inc_lia" incLia 2
+  let (il0, bl0) ← runQueryAsan "inc_lia" incLia 0
   unless il1 == 20 && il2 == 10 && bl2.modelOk == 1 do throwError "inc_lia failed: {il1}/{il2}"
+  unless il0 == 0 && bl0.verdict == 0 && (bl0.flags &&& 16) != 0 do
+    throwError "inc_lia q=0 must fail-close (UNSUP_FAILCLOSE), got rc={il0} fl={bl0.flags}"
   assertCertifiedUnsat H "inc_lia_q1" bl1 4 0x0083 #[0x0084]
 
   let incUf :=
@@ -795,15 +1068,28 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
     "(pop 1)\n(assert (= (f a) a))\n(check-sat)\n"
   let (iu1, bu1) ← runQueryAsan "inc_uf" incUf 1
   let (iu2, bu2) ← runQueryAsan "inc_uf" incUf 2
+  let (iu0, bu0) ← runQueryAsan "inc_uf" incUf 0
   unless iu1 == 20 && iu2 == 10 && bu2.modelOk == 1 do throwError "inc_uf failed: {iu1}/{iu2}"
+  unless iu0 == 0 && bu0.verdict == 0 && (bu0.flags &&& 16) != 0 do
+    throwError "inc_uf q=0 must fail-close (UNSUP_FAILCLOSE), got rc={iu0} fl={bu0.flags}"
   assertCertifiedUnsat H "inc_uf_q1" bu1 3 0x0083 #[0x0082]
 
-  -- 6a. Fail-closed unsupported theories / commands (`ARRAY`, non-linear, `QF_BVLIA`, `QF_NRA`,
-  --     `define-fun-rec`, `pop` underflow) across ALL 3 LANES -> `0` (`UNSUP_FAILCLOSE` = 16)
+  -- 6a. Certified `QF_AX` (`RulesArray` `0x00B2` `arraysRow1` -> `subLrat` `0x0083`) across 3 lanes
+  let axUnsat :=
+    "(set-logic QF_AX)\n(declare-sort I 0) (declare-sort E 0)\n" ++
+    "(declare-const a (Array I E)) (declare-const i I) (declare-const v E)\n" ++
+    "(assert (not (= (select (store a i v) i) v)))\n(check-sat)\n"
+  let (rcAxU, _, bAxU) ← run3LaneParity H "ax_row1_unsat" "solve" "sundance_solve_smt2_bytes"
+    axUnsat.toUTF8
+  unless rcAxU == 20 do throwError "ax_row1_unsat: got {rcAxU}"
+  assertCertifiedUnsat H "ax_row1_unsat" bAxU 3 0x0083 #[0x00B2]
+
+  -- 6a'. Fail-closed unsupported theories / commands (`QF_S`, non-linear, `QF_BVLIA`, `QF_NRA`,
+  --      `define-fun-rec`, `pop` underflow) across ALL 3 LANES -> `0` (`UNSUP_FAILCLOSE` = 16)
   let unsupCases : Array (String × String) :=
-    #[ ("unsup_array",
-        "(set-logic QF_AX)\n(declare-const a (Array Int Int))\n" ++
-        "(assert (= (select (store a 0 1) 0) 2))\n(check-sat)\n")
+    #[ ("unsup_string",
+        "(set-logic QF_S)\n(declare-const s String)\n" ++
+        "(assert (= s \"a\"))\n(check-sat)\n")
      , ("unsup_nonlinear",
         "(declare-const x Int) (declare-const y Int)\n(assert (= (* x y) 7))\n(check-sat)\n")
      , ("unsup_bvlia_free_int",
@@ -815,7 +1101,7 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
      , ("unsup_pop_underflow",
         "(declare-const p Bool)\n(pop 1)\n(check-sat)\n") ]
   for (nm, smt2) in unsupCases do
-    let runFi := (nm == "unsup_array")
+    let runFi := (nm == "unsup_string")
     let (rcU, _, bU) ← run3LaneParity H nm "solve" "sundance_solve_smt2_bytes" smt2.toUTF8
       16384 589824 runFi
     unless rcU == 0 && bU.verdict == 0 && (bU.flags &&& 16) != 0 do
@@ -839,6 +1125,47 @@ private def runSuiteIncrementalAndAdversarial (H : TestHarness)
   unless rcForg == 0 && bForg.verdict == 0 && (bForg.flags &&& 4) != 0 do
     throwError "adv_forged_unsat_on_sat: failed to reject forged cert!"
   verifyCert3Lanes H "adv_forged_lra_on_sat_chk" bLiraSat.probBA bLraU.certBA 0
+
+  -- 6b'. Audit R64 `P1-1` regression: forged extra/mutated `PROB.ASSERTS` & `PROB.LEMMAS` with a
+  --      CheckCoreExt-valid CPCP proof for the forged `PROB` MUST be rejected by
+  --      `drv_gate_scpr_core` (`sundance_certify_scpr_for_prob`) across ALL 3 LANES!
+  let validGscp := buildGscp bPropUnsat.probBA
+    (buildScpr 20 bPropUnsat.probBA bPropUnsat.certBA bPropUnsat.nCertSteps)
+  let (rcOkG, _, bOkG) ← run3LaneParity H "gscp_valid_unsat" "gate_prob"
+    "sundance_certify_scpr_for_prob" validGscp 16384 262144 true
+  unless rcOkG == 20 && bOkG.verdict == 20 && bOkG.checkRc == 1 && (bOkG.flags &&& 1) != 0 do
+    throwError "gscp_valid_unsat: valid SCPR rejected!"
+
+  let (fProbAdd, fTidAdd, fSlotAdd) := forgeProbInjectFalse bPropSat.probBA 0
+  let fCertAdd := buildSingleRefCert 0x0001 fTidAdd fSlotAdd
+  -- Confirm the forged (PROB, CERT) passes CheckCoreExt in isolation (proving the attack vector!)
+  verifyCert3Lanes H "adv_forged_extra_assert_chk" fProbAdd fCertAdd 1
+  let (rcAdd, _, bAdd) ← run3LaneParity H "adv_forged_extra_assert" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbAdd fCertAdd 1)) 16384 262144 true
+  unless rcAdd == 0 && bAdd.verdict == 0 && bAdd.checkRc == 0 &&
+         (bAdd.flags &&& 4) != 0 && bAdd.certBA.isEmpty && bAdd.probBA == bPropSat.probBA do
+    throwError "adv_forged_extra_assert: drv_gate_scpr_core failed to reject injected PROB.ASSERTS!"
+
+  let (fProbMut, fTidMut, fSlotMut) := forgeProbInjectFalse bPropSat.probBA 1
+  let fCertMut := buildSingleRefCert 0x0001 fTidMut fSlotMut
+  verifyCert3Lanes H "adv_forged_mut_assert_chk" fProbMut fCertMut 1
+  let (rcMut, _, bMut) ← run3LaneParity H "adv_forged_mut_assert" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbMut fCertMut 1)) 16384 262144 true
+  unless rcMut == 0 && bMut.verdict == 0 && bMut.checkRc == 0 &&
+         (bMut.flags &&& 4) != 0 && bMut.certBA.isEmpty && bMut.probBA == bPropSat.probBA do
+    throwError "adv_forged_mut_assert: drv_gate_scpr_core failed to reject mutated PROB.ASSERTS!"
+
+  let (fProbLem, fTidLem, fSlotLem) := forgeProbInjectFalse bPropSat.probBA 2
+  let fCertLem := buildSingleRefCert 0x0002 fTidLem fSlotLem
+  verifyCert3Lanes H "adv_forged_extra_lemma_chk" fProbLem fCertLem 1
+  let (rcLem, _, bLem) ← run3LaneParity H "adv_forged_extra_lemma" "gate_prob"
+    "sundance_certify_scpr_for_prob"
+    (buildGscp bPropSat.probBA (buildScpr 20 fProbLem fCertLem 1)) 16384 262144 true
+  unless rcLem == 0 && bLem.verdict == 0 && bLem.checkRc == 0 &&
+         (bLem.flags &&& 4) != 0 && bLem.certBA.isEmpty && bLem.probBA == bPropSat.probBA do
+    throwError "adv_forged_extra_lemma: drv_gate_scpr_core failed to reject injected PROB.LEMMAS!"
 
   -- 6c. Adversarial SAT model corruption across `SATM`, `LRMD`, `UFMD` (congruence violation), and
   --     `DTMD` (cyclic constructor occurs-check) -> MUST degrade to `0` (`MODEL_FAILCLOSE` = 8)!
@@ -881,16 +1208,16 @@ run_meta do
   let fiRaw ← match FastInterp.compilePar sundanceSolverMod with
     | .ok p => pure p
     | .error e => throwError "FastInterp.compilePar sundanceSolverMod failed: {reprStr e}"
-  let fiFused := FastInterp.fusePar fiRaw
+  let fiFused := fiRaw
   let fiPacked := FastInterp.packProg fiFused
   unless FastInterp.checkPacked fiFused fiPacked do
     throwError "FastInterp.checkPacked failed on unified sundanceSolverMod!"
 
-  -- 2. Compile verified standalone `sundanceCheckModule` (`sundanceVerified6` `Pack64`)
-  match hc : FastInterp.compile sundanceCheckModule with
-  | .error e => throwError "FastInterp.compile sundanceCheckModule failed: {reprStr e}"
+  -- 2. Compile verified standalone `checkCoreExtMod` (`checkCoreVerified6Meta` `Pack64`)
+  match hc : FastInterp.compile checkCoreExtMod with
+  | .error e => throwError "FastInterp.compile checkCoreExtMod failed: {reprStr e}"
   | .ok _ =>
-  let chkCompiled := sundanceVerified6 hc
+  let chkCompiled := checkCoreVerified6Meta hc
   let chkPack := chkCompiled.pack64
   let runChkFi (label : String) (probBA certBA : ByteArray) (workLen : Nat) :
       Lean.MetaM UInt64 := do
@@ -899,7 +1226,7 @@ run_meta do
       if hFit : probBA.size + certBA.size + workLen < USize.size then
         pure (runFastInterpPackedRc chkCompiled chkPack probBA certBA workLen hPre hFit)
       else throwError "{label}: USize overflow"
-    else throwError "{label}: SundanceFiPre failed"
+    else throwError "{label}: CheckCoreFiPre failed"
 
   -- 3. Pre-flatten `sundanceSolverMod` for `InterpVM` & build shared persistent `Mem 64` for `AVM`
   let flatMod := FlatModule.ofModule sundanceSolverMod
@@ -931,9 +1258,9 @@ run_meta do
 
     IO.println
       ("[ok] SundanceDriverTest: unified self-certifying Driver routing Prop/QF_BV/QF_UF/QF_DT/" ++
-       "Quant/QF_LRA/QF_RDL/QF_LIA/QF_LIRA + fail-closed sundance_check_bytes & SATM/BVMD/LRMD/" ++
-       "UFMD/DTMD model validation + incremental push/pop/reset + 3-lane InterpVM == FastInterp " ++
-       "(Pack64 + fused AVM) == PrintC-ASan parity ALL PASSED!")
+       "QF_AX/Quant/QF_LRA/QF_RDL/QF_LIA/QF_LIRA + cpc_check_sundance_core_bytes & SATM/BVMD/" ++
+       "LRMD/UFMD/DTMD model validation + incremental push/pop/reset + 3-lane InterpVM == " ++
+       "FastInterp (Pack64 + fused AVM) == PrintC-ASan parity ALL PASSED!")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

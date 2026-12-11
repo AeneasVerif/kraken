@@ -206,3 +206,12 @@ LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_cex_
 LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_comb_run
 LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_cex_run
 LeanQbe.T.Amd64.CecFrontDoorCert LeanQbe.T.Amd64.CecFrontDoorCert.cecFd_x64_nv_seq_run
+# IC-4b x86-64 8-byte .text trampoline tables: callTable lowering, layout, pinned ElfLower, and CodeImage TablesOk.
+LeanQbe.T.Amd64.FrameLemmas LeanQbe.T.Amd64.x64CallTable_spec
+LeanQbe.T.Amd64.TargLemmas LeanQbe.T.Amd64.x64_postPair_lowerFn_tables_correct
+LeanQbe.T.Amd64.TargLemmas LeanQbe.T.Amd64.x64_tablesOk_of_uniformLayout
+LeanQbe.T.Amd64.BlockLayoutLemmas LeanQbe.T.Amd64.x64_lowerFn_layout_tables_correct
+LeanQbe.T.Amd64.AsmV2.ElfLowerSound LeanQbe.T.Amd64.AsmV2.lowerDirectives_closed_sound_pinned
+LeanQbe.T.Amd64.AsmV2.ElfLowerSound LeanQbe.T.Amd64.AsmV2.lowerDirectives_closed_sound_aligned_pinned
+LeanQbe.T.Amd64.AsmV2.CodeImageBridge LeanQbe.T.Amd64.AsmV2.NativeBridge.x64_tablesOk_of_codeImage
+LeanQbe.T.Amd64.AsmV2.CodeImageBridge LeanQbe.T.Amd64.AsmV2.NativeBridge.x64_tablesOk_of_pinned_v2Layout

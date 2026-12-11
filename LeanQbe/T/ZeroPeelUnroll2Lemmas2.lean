@@ -37,19 +37,7 @@ open PassFlatKit (pushTup_singleton)
 
 namespace ZeroPeelUnroll2
 
-/-! ## Section 1: BitVec Address, Disjoint 4-Slot Memory, & `EnvIvSub` Helpers -/
-
-public theorem bv64_shl2_add (a b : BitVec 64) :
-    ((a + b) <<< 2) = (a <<< 2) + (b <<< 2) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add]
-  change ((a.toNat + b.toNat) % 2 ^ 64) <<< 2 % 2 ^ 64 =
-    ((a.toNat <<< 2) % 2 ^ 64 + (b.toNat <<< 2) % 2 ^ 64) % 2 ^ 64
-  simp only [Nat.shiftLeft_eq]
-  have h1 : ((a.toNat + b.toNat) % 2 ^ 64 * 2 ^ 2) % 2 ^ 64 =
-      ((a.toNat + b.toNat) * 2 ^ 2) % 2 ^ 64 := by
-    rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
-  rw [h1, Nat.add_mul, Nat.add_mod]
+/-! ## Section 1: Disjoint 4-Slot Memory & `EnvIvSub` Helpers -/
 
 public theorem scanElemAddr_step32 (b d o : BitVec 64) {iv : BitVec 32} {k : Nat}
     (hk : iv.toNat + k < 2 ^ 32) :
@@ -87,25 +75,6 @@ public theorem scanElemAddr_step64 (b d o iv : BitVec 64) (k : Nat) (hk : k < 4)
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mul_comm 4 k]
 
-public theorem disjoint_u32_slots (ptr : BitVec 64) {d1 d2 : Nat}
-    (hd1 : d1 < 4) (hd2 : d2 < 4) (hne : d1 ≠ d2) :
-    ∀ i < 4, ∀ j < 4,
-      (ptr + BitVec.ofNat 64 (4 * d1)) + BitVec.ofNat 64 i ≠
-      (ptr + BitVec.ofNat 64 (4 * d2)) + BitVec.ofNat 64 j := by
-  intro i hi j hj heq
-  have hL : (ptr + BitVec.ofNat 64 (4 * d1)) + BitVec.ofNat 64 i =
-      ptr + BitVec.ofNat 64 (4 * d1 + i) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  have hR : (ptr + BitVec.ofNat 64 (4 * d2)) + BitVec.ofNat 64 j =
-      ptr + BitVec.ofNat 64 (4 * d2 + j) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [hL, hR] at heq
-  have h1 : BitVec.ofNat 64 (4 * d1 + i) = BitVec.ofNat 64 (4 * d2 + j) := by
-    simpa [BitVec.add_comm, BitVec.add_sub_cancel] using congrArg (fun x => x - ptr) heq
-  have h2 := congrArg BitVec.toNat h1
-  simp only [BitVec.toNat_ofNat] at h2
-  rw [Nat.mod_eq_of_lt (by omega : 4 * d1 + i < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 4 * d2 + j < 2 ^ 64)] at h2
-  omega
-
 public theorem loadBytes_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
     {d1 d2 : Nat} (hd1 : d1 < 4) (hd2 : d2 < 4) (hne : d1 ≠ d2) (v : BitVec 32) :
     (storeMem m i32 (ptr + BitVec.ofNat 64 (4 * d2)) v).loadBytes
@@ -142,21 +111,6 @@ public theorem storeOk_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
   have hB : i32.bytes = 4 := rfl
   simp only [storeOk, mem_loadInt_def, hB]
   rw [loadBytes_storeMem_u32_disjoint m ptr hd1 hd2 hne v]
-
-public theorem denoteArg_var_append {vsPre vsMid vsRest : List ((t : Ty) × Val t)}
-    {t : Ty} {v : Val t} {idx : Nat}
-    (h : listGet? vsMid idx = some ⟨t, v⟩) :
-    denoteArg (vsPre ++ vsMid ++ vsRest) (.var (vsPre.length + idx)) = some (.var v) := by
-  have hLt : idx < vsMid.length := by
-    rw [listGet?_eq_getElem?] at h
-    cases Nat.lt_or_ge idx vsMid.length with
-    | inl hlt => exact hlt
-    | inr hge => rw [List.getElem?_eq_none hge] at h; cases h
-  have hGet : listGet? (vsPre ++ vsMid ++ vsRest) (vsPre.length + idx) = some ⟨t, v⟩ := by
-    rw [List.append_assoc, listGet?_eq_getElem?, List.getElem?_append_right (by omega)]
-    have hSub : vsPre.length + idx - vsPre.length = idx := by omega
-    rw [hSub, List.getElem?_append_left hLt, ← listGet?_eq_getElem?]; exact h
-  delta denoteArg lookupV; dsimp only; rw [hGet]; dsimp only; rw [castTy_self]
 
 public theorem denoteArg_getPairAcc_val {vs : List ((t : Ty) × Val t)} (w : Nat) (tAcc : Ty)
     (ivIsSecond : Bool) {args : Tup (Arg K) (pairSig w tAcc ivIsSecond)}
@@ -584,68 +538,71 @@ public theorem hoistBaseWideLoop4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
 private theorem matchScan4Tail_fields {ivIsSecond isLt : Bool} {bnd : Arg K i32} :
     ∀ {rs : List Ty} (u : TFlat rs) (env : Array Sym2) (hl : Bool) {sp : Scan4Spec},
       matchScan4Tail ivIsSecond env hl isLt bnd u = some sp →
-      sp.isLt = isLt ∧ sp.bound = bnd
-  | _, .let_ op k, _, hl, _, h => by
+      sp.isLt = isLt ∧ sp.bound = bnd := by
+  intro rs u env hl sp h
+  cases u with
+  | let_ op k =>
     rw [matchScan4Tail_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true => rw [ite_eq_left rfl] at h; exact matchScan4Tail_fields k _ hl h
-  | _, .load _ _ k, _, _, _, h => by
+  | load _ _ k =>
     obtain ⟨_, _, _, _, _, _, h'⟩ := matchScan4Tail_load_elim h
     exact matchScan4Tail_fields k _ true h'
-  | _, .jump 0 _, _, _, _, h => by
-    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := matchScan4Tail_jump0_elim h; exact ⟨rfl, rfl⟩
-  | _, .store _ _ _, _, _, _, h | _, .call _ _ _ _, _, _, _, h
-  | _, .jnz _ _ _, _, _, _, h | _, .jump (_ + 1) _, _, _, _, h
-  | _, .ret _, _, _, _, h | _, .exit _ _, _, _, _, h
-  | _, .hlt, _, _, _, h | _, .group _ _, _, _, _, h => by cases h
+  | jump j _ =>
+    cases j with
+    | zero =>
+      obtain ⟨_, _, _, _, _, _, _, rfl⟩ := matchScan4Tail_jump0_elim h; exact ⟨rfl, rfl⟩
+    | succ _ => cases h
+  | _ => cases h
 
 private theorem matchScan4Tail_checkTrueArm {ivIsSecond isLt : Bool} {bnd : Arg K i32} :
     ∀ {rs : List Ty} (u : TFlat rs) (e1 e2 : Array Sym2) (hl : Bool) {sp : Scan4Spec},
       EnvIvSub e1 e2 →
       matchScan4Tail ivIsSecond e1 hl isLt bnd u = some sp →
-      checkTrueArm2 true ivIsSecond .bool e2 u = true
-  | _, .let_ op k, _, _, hl, _, hSub, h => by
+      checkTrueArm2 true ivIsSecond .bool e2 u = true := by
+  intro rs u e1 e2 hl sp hSub h
+  cases u with
+  | let_ op k =>
     rw [matchScan4Tail_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true =>
       rw [ite_eq_left rfl] at h; rw [checkTrueArm2_let, hp, Bool.true_and]
       exact matchScan4Tail_checkTrueArm k _ _ hl (evalSym2Op_ivSub hSub op) h
-  | _, .load _ _ k, _, _, _, _, hSub, h => by
+  | load _ _ k =>
     obtain ⟨_, _, b, d, o, _, h'⟩ := matchScan4Tail_load_elim h
     rw [checkTrueArm2_load]
     exact matchScan4Tail_checkTrueArm k _ _ true
       (envIvSub_push_other hSub (.loadedU32 b d o) trivial) h'
-  | _, .jump 0 _, _, e2, _, _, hSub, h => by
-    obtain ⟨rfl, _, _, _, _, hInc, _, _⟩ := matchScan4Tail_jump0_elim h
-    rw [checkTrueArm2_jump0]; change (if _ : pairSig 32 .bool ivIsSecond =
-      pairSig 32 .bool ivIsSecond then _ else false) = true
-    rw [dite_eq_left rfl]; exact matchInc1Sym2_of_sub (argToSym2_ivSub hSub _).1 hInc
-  | _, .store _ _ _, _, _, _, _, _, h | _, .call _ _ _ _, _, _, _, _, _, h
-  | _, .jnz _ _ _, _, _, _, _, _, h | _, .jump (_ + 1) _, _, _, _, _, _, h
-  | _, .ret _, _, _, _, _, _, h | _, .exit _ _, _, _, _, _, _, h
-  | _, .hlt, _, _, _, _, _, h | _, .group _ _, _, _, _, _, _, h => by cases h
+  | jump j _ =>
+    cases j with
+    | zero =>
+      obtain ⟨rfl, _, _, _, _, hInc, _, _⟩ := matchScan4Tail_jump0_elim h
+      rw [checkTrueArm2_jump0]; change (if _ : pairSig 32 .bool ivIsSecond =
+        pairSig 32 .bool ivIsSecond then _ else false) = true
+      rw [dite_eq_left rfl]; exact matchInc1Sym2_of_sub (argToSym2_ivSub hSub _).1 hInc
+    | succ _ => cases h
+  | _ => cases h
 
 private theorem matchScan4Body_checkTrueArm {ivIsSecond : Bool} :
     ∀ {rs : List Ty} (body : TFlat rs) (e1 e2 : Array Sym2) {sp : Scan4Spec},
       EnvIvSub e1 e2 →
       matchScan4Body ivIsSecond e1 body = some sp →
-      checkTrueArm2 true ivIsSecond .bool e2 (stripJnzTrue body) = true
-  | _, .let_ op k, _, _, _, hSub, h => by
+      checkTrueArm2 true ivIsSecond .bool e2 (stripJnzTrue body) = true := by
+  intro rs body e1 e2 sp hSub h
+  cases body with
+  | let_ op k =>
     rw [matchScan4Body_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true =>
       rw [ite_eq_left rfl] at h; rw [stripJnzTrue_let, checkTrueArm2_let, hp, Bool.true_and]
       exact matchScan4Body_checkTrueArm k _ _ (evalSym2Op_ivSub hSub op) h
-  | _, .jnz _ t _, e1, e2, _, hSub, h => by
+  | jnz _ t _ =>
     obtain ⟨_, _, _, hm'⟩ := matchScan4Body_jnz_elim h
     rw [stripJnzTrue_jnz]; exact matchScan4Tail_checkTrueArm t e1 e2 false hSub hm'
-  | _, .load _ _ _, _, _, _, _, h | _, .store _ _ _, _, _, _, _, h
-  | _, .call _ _ _ _, _, _, _, _, h | _, .jump _ _, _, _, _, _, h
-  | _, .ret _, _, _, _, _, h | _, .exit _ _, _, _, _, _, h
-  | _, .hlt, _, _, _, _, h | _, .group _ _, _, _, _, _, h => by cases h
+  | _ => cases h
 
 private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -663,8 +620,10 @@ private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       offVal2 vsOuter sp.off? = some oVal ∧
       denoteArg vsOuter sp.target = some tgtA ∧
       loadVal m0 i32 (scanElemAddr bA.val sp.baseDisp oVal (iVal.setWidth 64)) = some v ∧
-      JLoop (mkPairVal 32 .bool ivIsSecond (iVal + 1#32) (accVal || decide (v = tgtA.val))) m0
-  | .let_ op k, _, _, _, _, hEnv, hm, hwp => by
+      JLoop (mkPairVal 32 .bool ivIsSecond (iVal + 1#32) (accVal || decide (v = tgtA.val))) m0 := by
+  intro tf env vsLocal hasLoad sp hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchScan4Tail_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -676,7 +635,7 @@ private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         dsimp only [Op.wp] at hwp; rw [wp_let] at hwp
         obtain ⟨res, hP, hm', _⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         rw [pushTup_append_assoc] at hP; exact matchScan4Tail_spec k hm' hm hP
-  | .load _ a k, _, _, _, _, hEnv, hm, hwp => by
+  | load _ a k =>
     obtain ⟨_, rfl, bArg, disp, o?, hAddr, hm'⟩ := matchScan4Tail_load_elim hm
     rw [denote_load_eq] at hwp
     cases hda : denoteArg _ a <;> rw [hda] at hwp
@@ -687,28 +646,28 @@ private theorem matchScan4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         matchAddrU32_correct (argToSym2_correct hEnv a hda) hAddr
       exact matchScan4Tail_spec k (sym2EnvMatch_push1 hEnv
         (s := .loadedU32 bArg disp o?) ⟨bA, oVal, v, hdb, hdo, hAddrEq ▸ hlv, rfl⟩) hm' hk
-  | .jump 0 args, _, _, _, _, hEnv, hm, hwp => by
-    obtain ⟨rfl, bArg, disp, o?, tgt, hInc, hSym, rfl⟩ := matchScan4Tail_jump0_elim hm
-    rw [denote_jump_eq, lookupL_0] at hwp
-    cases hda : denoteArgs _ args <;> rw [hda] at hwp
-    case none => exact False.elim (wp_hlt_false hwp)
-    case some vArgs =>
-      dsimp only at hwp; rw [wp_jump] at hwp
-      obtain ⟨ivA, hdIv, hIvEq⟩ := denoteArg_getPairIv_val 32 .bool ivIsSecond hda
-      have hStep := matchInc1Sym2_correct (argToSym2_correct hEnv _ hdIv) hInc
-      rw [hIvEq] at hStep
-      obtain ⟨accA, hdaAcc, hAccEq⟩ := denoteArg_getPairAcc_val 32 .bool ivIsSecond hda
-      have hAccRel := argToSym2_correct hEnv _ hdaAcc; rw [hSym] at hAccRel
-      obtain ⟨accB, bA, oVal, tgtA, v, hAccB, hdb, hdo, hdt, hld, hvEq⟩ := hAccRel
-      have hValEq : accA.val = (accVal || decide (v = tgtA.val)) := by
-        rw [sigma_val_eq hAccB]; exact sigma_val_eq hvEq
-      refine ⟨bA, oVal, tgtA, v, hdb, hdo, hdt, hld, ?_⟩
-      rw [← mkPairVal_eta 32 .bool ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq] at hwp
-      exact hwp
-  | .store _ _ _, _, _, _, _, _, hm, _ | .call _ _ _ _, _, _, _, _, _, hm, _
-  | .jnz _ _ _, _, _, _, _, _, hm, _ | .jump (_ + 1) _, _, _, _, _, _, hm, _
-  | .ret _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, hm, _
-  | .hlt, _, _, _, _, _, hm, _ | .group _ _, _, _, _, _, _, hm, _ => by cases hm
+  | jump j args =>
+    cases j with
+    | zero =>
+      obtain ⟨rfl, bArg, disp, o?, tgt, hInc, hSym, rfl⟩ := matchScan4Tail_jump0_elim hm
+      rw [denote_jump_eq, lookupL_0] at hwp
+      cases hda : denoteArgs _ args <;> rw [hda] at hwp
+      case none => exact False.elim (wp_hlt_false hwp)
+      case some vArgs =>
+        dsimp only at hwp; rw [wp_jump] at hwp
+        obtain ⟨ivA, hdIv, hIvEq⟩ := denoteArg_getPairIv_val 32 .bool ivIsSecond hda
+        have hStep := matchInc1Sym2_correct (argToSym2_correct hEnv _ hdIv) hInc
+        rw [hIvEq] at hStep
+        obtain ⟨accA, hdaAcc, hAccEq⟩ := denoteArg_getPairAcc_val 32 .bool ivIsSecond hda
+        have hAccRel := argToSym2_correct hEnv _ hdaAcc; rw [hSym] at hAccRel
+        obtain ⟨accB, bA, oVal, tgtA, v, hAccB, hdb, hdo, hdt, hld, hvEq⟩ := hAccRel
+        have hValEq : accA.val = (accVal || decide (v = tgtA.val)) := by
+          rw [sigma_val_eq hAccB]; exact sigma_val_eq hvEq
+        refine ⟨bA, oVal, tgtA, v, hdb, hdo, hdt, hld, ?_⟩
+        rw [← mkPairVal_eta 32 .bool ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq] at hwp
+        exact hwp
+    | succ _ => cases hm
+  | _ => cases hm
 
 private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -728,8 +687,10 @@ private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       offVal2 vsOuter sp.off? = some oVal ∧
       denoteArg vsOuter sp.target = some tgtA ∧
       loadVal m0 i32 (scanElemAddr bA.val sp.baseDisp oVal (iVal.setWidth 64)) = some v ∧
-      JLoop (mkPairVal 32 .bool ivIsSecond (iVal + 1#32) (accVal || decide (v = tgtA.val))) m0
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+      JLoop (mkPairVal 32 .bool ivIsSecond (iVal + 1#32) (accVal || decide (v = tgtA.val))) m0 := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchScan4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -741,7 +702,7 @@ private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         dsimp only [Op.wp] at hwp; rw [wp_let] at hwp
         obtain ⟨res, hP, hm', _⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         rw [pushTup_append_assoc] at hP; exact matchScan4Body_step hBnd hCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨isLt, bnd, hc, hm'⟩ := matchScan4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchScan4Tail_fields t env false hm'
     rw [denote_jnz_eq] at hwp
@@ -756,10 +717,7 @@ private theorem matchScan4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC
         rw [hC, ← hLtEq]; exact hCmp
       exact matchScan4Tail_spec t hEnv hm' (hwp.1 hcTrue)
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -776,8 +734,10 @@ private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post r
       (⟨_, JLoop⟩ :: lsOuter)) m0 →
     wp Γ Q X (denote Val Cont (stripJnzTrue tf)
       (vsLocal ++ pushTup (mkPairVal 32 .bool ivIsSecond iVal accVal) vsOuter)
-      (⟨_, JLoop⟩ :: lsOuter)) m0
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+      (⟨_, JLoop⟩ :: lsOuter)) m0 := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchScan4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -791,7 +751,7 @@ private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post r
         obtain ⟨res, hP, hm', hBack⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         refine hBack _ ?_; rw [pushTup_append_assoc] at hP ⊢
         exact stripJnzTrue_of_matchScan4 hBnd hCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨_, _, hc, hm'⟩ := matchScan4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchScan4Tail_fields t env false hm'
     rw [stripJnzTrue_jnz]; rw [denote_jnz_eq] at hwp
@@ -804,10 +764,7 @@ private theorem stripJnzTrue_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post r
       rw [hBndEq] at hBnd; rw [hBnd] at hdb'; cases hdb'
       exact hwp.1 (by
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hCmp)
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -824,8 +781,10 @@ private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post 
       (⟨_, JLoop⟩ :: lsOuter)) m0 →
     wp Γ Q X (denote Val Cont (stripJnzFalse tf)
       (vsLocal ++ pushTup (mkPairVal 32 .bool ivIsSecond iVal accVal) vsOuter)
-      (⟨_, JLoop⟩ :: lsOuter)) m0
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+      (⟨_, JLoop⟩ :: lsOuter)) m0 := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchScan4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -839,7 +798,7 @@ private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post 
         obtain ⟨res, hP, hm', hBack⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         refine hBack _ ?_; rw [pushTup_append_assoc] at hP ⊢
         exact stripJnzFalse_of_matchScan4 hBnd hNotCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨_, _, hc, hm'⟩ := matchScan4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchScan4Tail_fields t env false hm'
     rw [stripJnzFalse_jnz]; rw [denote_jnz_eq] at hwp
@@ -852,10 +811,7 @@ private theorem stripJnzFalse_of_matchScan4 {Γ : Env} {rs : List Ty} {Q : Post 
       rw [hBndEq] at hBnd; rw [hBnd] at hdb'; cases hdb'
       exact hwp.2 (Bool.eq_false_iff.mpr
         (by have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hNotCmp))
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 private theorem scan4_true_skip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -1204,7 +1160,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         some (.var (t := i64) (iv.setWidth 64 + oVal)) := by
       simpa using denoteArg_var_append (vsPre := []) (vsMid := vsIdx) (vsRest := vsW) hHeadI
     rw [hdI0]; change (OpCode.shl i64).wp (iv.setWidth 64 + oVal, 2#64, ()) _
-    dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [OpCode.wp, lift2]
     rw [pushTup_singleton (t := i64)]
     have hShMod : (2#64).toNat % 64 = 2 := rfl
     rw [hShMod, wp_let_op2]
@@ -1218,7 +1174,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       rw [hLen] at h; simpa [Nat.add_assoc, List.append_assoc] using h
     rw [hdBP, denoteArg_var0]
     change (OpCode.add i64).wp (basePtr, (iv.setWidth 64 + oVal) <<< 2, ()) _
-    dsimp only [OpCode.wp, Ty.hasFloat, lift2]; simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [OpCode.wp, lift2]
     rw [pushTup_singleton (t := i64)]
     have hPtrEq : basePtr + ((iv.setWidth 64 + oVal) <<< 2) = ptr0 := rfl
     rw [hPtrEq]
@@ -1250,7 +1206,7 @@ public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     have hBase1 := denoteArg_pairIvIdx (tAcc := .bool) (ivIsSecond := ivIsSecond)
       [⟨.bool, cCan4⟩] (vs5 ++ vs) iv acc
     cases ivIsSecond <;> simpa [pairIvIdx, ivIdx0] using hBase1
-  rw [hdIv1]; dsimp only [OpCode.wp]; refine ⟨by decide, ?_⟩
+  rw [hdIv1]; dsimp only [OpCode.wp]
   rw [pushTup_singleton (t := i64)]
   change wp Γ Q X (denote Val Cont _ (⟨i64, iv.setWidth 64⟩ :: ⟨.bool, cCan4⟩ :: vsW)
     (⟨sig, JWide⟩ :: ls2)) m'

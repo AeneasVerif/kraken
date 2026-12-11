@@ -12,6 +12,7 @@ public import LeanQbe.T.PrintC
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.RodataLemmas
 
 /-!
 # Shared Read-Only Constant & `.rodata` Module Descriptor (`RodataModule`)
@@ -69,6 +70,14 @@ public def RoConst.sym : RoConst → Sym
   | .blob _ a _ => max 1 a
   | .structTable _ _ _ a _ _ _ => max 1 a
 
+/-- True iff the declared alignment of `rc` is a positive power of two. -/
+@[expose] public def RoConst.isPow2Align (rc : RoConst) : Bool :=
+  let a := match rc with
+    | .word64 _ _ => 8
+    | .blob _ a _ => a
+    | .structTable _ _ _ a _ _ _ => a
+  0 < a && (a &&& (a - 1)) == 0
+
 /-- Backing little-endian `ByteArray` payload of a `RoConst`. -/
 @[expose] public def RoConst.bytes : RoConst → ByteArray
   | .word64 _ v => word64ToByteArray v
@@ -118,9 +127,56 @@ Tracking `curSize` explicitly makes `entries` and `offsetOf` independent of `cur
   let (_, arr, revEntries) := consts.foldl packRoStep (0, #[], [])
   { bytes := ByteArray.mk arr, entries := revEntries.reverse, consts }
 
+/-- Validate that all descriptors in `consts` have non-empty unique symbols and power-of-two
+alignments. -/
+public def validateRoConsts (consts : List RoConst) : Except String Unit := do
+  let mut seen : Std.HashMap Sym Unit := {}
+  for rc in consts do
+    if rc.sym.isEmpty then
+      throw "RoDataImage.packChecked: empty symbol name"
+    if seen.contains rc.sym then
+      throw s!"RoDataImage.packChecked: duplicate symbol '{rc.sym}'"
+    if !rc.isPow2Align then
+      throw s!"RoDataImage.packChecked: non-power-of-two alignment {rc.align} for '{rc.sym}'"
+    seen := seen.insert rc.sym ()
+
+/-- Pack `consts` deterministically after validating unique symbols and power-of-two alignments. -/
+@[expose] public def RoDataImage.packChecked (consts : List RoConst) :
+    Except String RoDataImage :=
+  match validateRoConsts consts with
+  | .error e => .error e
+  | .ok () => .ok (RoDataImage.pack consts)
+
+/-- Validate an already-packed `RoDataImage` for unique symbol names and power-of-two alignments. -/
+public def RoDataImage.validate (img : RoDataImage) : Except String RoDataImage := do
+  let mut seen : Std.HashMap Sym Unit := {}
+  for e in img.entries do
+    if e.sym.isEmpty then
+      throw "RoDataImage.validate: empty symbol name"
+    if seen.contains e.sym then
+      throw s!"RoDataImage.validate: duplicate symbol '{e.sym}'"
+    if !(0 < e.align && (e.align &&& (e.align - 1)) == 0) then
+      throw s!"RoDataImage.validate: non-power-of-two alignment {e.align} for '{e.sym}'"
+    seen := seen.insert e.sym ()
+  validateRoConsts img.consts
+  pure img
+
+/-- Maximum alignment across all entries in `img` (at least `8`). -/
+@[expose] public def RoDataImage.maxAlign (img : RoDataImage) : Nat :=
+  img.entries.foldl (fun acc e => max acc e.align) 8
+
 /-- `List UInt8` byte view of an entire `RoDataImage`. -/
 public def RoDataImage.byteList (img : RoDataImage) : List UInt8 :=
   img.bytes.data.toList
+
+/-- Convert a `RoConst` descriptor into a first-class PIC `LeanQbe.T.RodataDef`. -/
+@[expose] public def RoConst.toRodataDef (rc : RoConst) (isGlobal : Bool := false) : RodataDef :=
+  RodataDef.ofBytes rc.sym rc.bytes rc.align isGlobal
+
+/-- Convert all constants of a `RoDataImage` into first-class PIC `LeanQbe.T.RodataDef`s. -/
+@[expose] public def RoDataImage.toRodataDefs (img : RoDataImage) (isGlobal : Bool := false) :
+    List RodataDef :=
+  img.consts.map (·.toRodataDef isGlobal)
 
 /-- Look up the `RoEntry` of symbol `s` in `img`. -/
 public def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
@@ -176,31 +232,53 @@ private def ppByteArrayC99Init (ba : ByteArray) : String :=
     let items := ba.data.toList.map ppHexByteC99
     "{ " ++ String.intercalate ", " items ++ " }"
 
+/-- Portable alignment attribute macro for C99/C11/C++20 emitted `.rodata` arrays. -/
+private def c99AlignasMacro : String :=
+  "#ifndef TQBE_C_ALIGNAS\n" ++
+  "#  if defined(__cplusplus) && (__cplusplus >= 201103L)\n" ++
+  "#    define TQBE_C_ALIGNAS(n) alignas(n)\n" ++
+  "#  elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)\n" ++
+  "#    define TQBE_C_ALIGNAS(n) _Alignas(n)\n" ++
+  "#  elif defined(__GNUC__) || defined(__clang__)\n" ++
+  "#    define TQBE_C_ALIGNAS(n) __attribute__((aligned(n)))\n" ++
+  "#  elif defined(_MSC_VER)\n" ++
+  "#    define TQBE_C_ALIGNAS(n) __declspec(align(n))\n" ++
+  "#  else\n" ++
+  "#    define TQBE_C_ALIGNAS(n)\n" ++
+  "#  endif\n" ++
+  "#endif\n"
+
 /-- Emit a standalone C99 `static const` declaration for one `RoConst`. -/
 public def RoConst.ppC99 (rc : RoConst) : String :=
   match rc with
   | .word64 sym val =>
     let ident := PrintC.baseMangle sym
     s!"static const uint64_t {ident} = {val.toNat}ULL;\n"
-  | .blob sym _ data =>
+  | .blob sym al data =>
     let ident := PrintC.baseMangle sym
     let n := max 1 data.size
-    s!"static const uint8_t {ident}[{n}] = {ppByteArrayC99Init data};\n"
-  | .structTable sym cTypeName _ _ count data cInits =>
+    let effAl := max 1 al
+    let alignAttr := if effAl > 1 then s!"TQBE_C_ALIGNAS({effAl}) " else ""
+    s!"static {alignAttr}const uint8_t {ident}[{n}] = {ppByteArrayC99Init data};\n"
+  | .structTable sym cTypeName _ elemAlign count data cInits =>
     let ident := PrintC.baseMangle sym
+    let effAl := max 1 elemAlign
+    let alignAttr := if effAl > 1 then s!"TQBE_C_ALIGNAS({effAl}) " else ""
     let bytesDecl :=
-      s!"static const uint8_t {ident}_robytes[{max 1 data.size}] = {ppByteArrayC99Init data};\n"
+      s!"static {alignAttr}const uint8_t {ident}_robytes[{max 1 data.size}] = " ++
+      s!"{ppByteArrayC99Init data};\n"
     if cInits.isEmpty || cTypeName.isEmpty then
       bytesDecl
     else
       let rows := String.intercalate ",\n  " cInits
       let typedDecl :=
-        s!"static const {cTypeName} {ident}[{count}] = \{\n  {rows}\n};\n"
+        s!"static {alignAttr}const {cTypeName} {ident}[{count}] = \{\n  {rows}\n};\n"
       typedDecl ++ bytesDecl
 
 /-- Emit C99 `static const` declarations for all constants in `img`. -/
 public def RoDataImage.ppC99Consts (img : RoDataImage) : String :=
-  String.join (img.consts.map RoConst.ppC99)
+  let pfx := if img.consts.any (fun rc => rc.align > 1) then c99AlignasMacro else ""
+  pfx ++ String.join (img.consts.map RoConst.ppC99)
 
 /-- Emit the packed `.rodata` byte image array and `#define <SYM>_RODATA_OFFSET` macros in C99. -/
 public def RoDataImage.ppC99Image (img : RoDataImage) (ident : String := "rodata_image") : String :=
@@ -209,8 +287,11 @@ public def RoDataImage.ppC99Image (img : RoDataImage) (ident : String := "rodata
     s!"#define {mSym}_RODATA_OFFSET {e.offset}ULL\n" ++
     s!"#define {mSym}_RODATA_SIZE {e.size}ULL\n"
   let n := max 1 img.bytes.size
-  let arr := s!"static const uint8_t {ident}[{n}] = {ppByteArrayC99Init img.bytes};\n"
-  macros ++ arr
+  let maxAl := img.maxAlign
+  let pfx := if maxAl > 1 then c99AlignasMacro else ""
+  let alignAttr := if maxAl > 1 then s!"TQBE_C_ALIGNAS({maxAl}) " else ""
+  let arr := s!"static {alignAttr}const uint8_t {ident}[{n}] = {ppByteArrayC99Init img.bytes};\n"
+  pfx ++ macros ++ arr
 
 /-- Render a `LeanQbe.T.Module` via `PrintC.ppTModule` together with `cPreamble`, typed
 `static const` declarations, and the packed `.rodata` byte array. -/
@@ -236,6 +317,7 @@ public def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (te
     text
     textAlign
     rodata := img.bytes
+    rodataAlign := img.maxAlign
     syms
     mapSyms
     relocs
@@ -244,7 +326,8 @@ public def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (te
 /-- Serialize `.text` + `img` `.rodata` directly into an ELF64 `ET_REL` `.o` byte array. -/
 public def RoDataImage.serializeElf64 (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)
     (syms : List Asm.ElfSymDef) (relocs : List Asm.ElfReloc := [])
-    (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16) : Except String ByteArray :=
+    (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16) : Except String ByteArray := do
+  let _ ← img.validate
   Asm.serializeElf64 (img.toElf64Input mach text syms relocs mapSyms textAlign)
 
 /-! ## 4. `WordLoop`-Aligned PHOAS `letconst` Language & `LeanQbe.T` Lowering -/
@@ -703,6 +786,30 @@ public theorem RoDataImage.pack_entry_aligned {consts : List RoConst} {e : RoEnt
   obtain ⟨_, _, _, _, hSz, hPos, hDvd, hFit, _⟩ :=
     (RoDataImage.pack_spec consts).mem_right he
   exact ⟨hPos, hDvd, hSz ▸ hFit⟩
+
+/-- `RoDataImage.packChecked` returns the exact `RoDataImage.pack` result when validation passes. -/
+public theorem RoDataImage.packChecked_eq_pack {consts : List RoConst} {img : RoDataImage}
+    (h : RoDataImage.packChecked consts = .ok img) :
+    img = RoDataImage.pack consts := by
+  unfold RoDataImage.packChecked at h
+  cases hc : validateRoConsts consts with
+  | error e => simp [hc] at h
+  | ok u =>
+    simp [hc] at h
+    exact h.symm
+
+/-- Soundness theorem for `RoDataImage.packChecked`: every packed entry matches
+`RoDataImage.pack_spec`. -/
+public theorem RoDataImage.packChecked_spec {consts : List RoConst} {img : RoDataImage}
+    (h : RoDataImage.packChecked consts = .ok img) :
+    RoPackRel
+      (fun rc e =>
+        e.sym = rc.sym ∧ e.align = rc.align ∧ e.size = rc.byteList.length ∧
+          0 < e.align ∧ e.align ∣ e.offset ∧
+          img.HasSlice e.offset rc.byteList)
+      consts img.entries := by
+  rcases RoDataImage.packChecked_eq_pack h with rfl
+  exact RoDataImage.pack_spec consts
 
 /-- Exact separation-logic decomposition of a packed `.rodata` image `imgBytes` into a sub-slice
 `sub` at byte offset `off`, together with its prefix and suffix frames. -/
@@ -1358,4 +1465,318 @@ public theorem RoWordMod.toT_ok {sig : List Nat} (names : List Sym) (Fs : List R
   have := hbodies i' S hS args Q' mem X hF
   rwa [Nat.zero_add] at this
 
+/-! ## 8. NUL-Terminated C Strings & SLRO `wpRo` / `RoState.Conforms` Bridge (`RO-5`) -/
+
+/-- UTF-8 bytes of `s` with a trailing NUL (`0`) terminator for C `const char *` `.rodata`. -/
+@[expose] public def cstrBytes (s : String) : ByteArray :=
+  ByteArray.mk (s.toUTF8.data.push 0)
+
+public theorem cstrBytes_toList (s : String) :
+    (cstrBytes s).data.toList = s.toUTF8.data.toList ++ [0] :=
+  Array.toList_push
+
+public theorem cstrBytes_length (s : String) :
+    (cstrBytes s).data.toList.length = s.utf8ByteSize + 1 := by
+  rw [cstrBytes_toList, List.length_append, List.length_singleton,
+    String.toUTF8_eq_toByteArray, Array.length_toList]
+  rfl
+
+public theorem cstrBytes_nul_at_end (s : String) :
+    (cstrBytes s).data.toList[s.utf8ByteSize]? = some 0 := by
+  rw [cstrBytes_toList]
+  have hlen : s.toUTF8.data.toList.length = s.utf8ByteSize := by
+    rw [String.toUTF8_eq_toByteArray, Array.length_toList]
+    rfl
+  rw [← hlen, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
+public theorem cstrBytes_no_interior_nul (s : String)
+    (hno : (0 : UInt8) ∉ s.toUTF8.data.toList) :
+    ∀ i < s.utf8ByteSize, (cstrBytes s).data.toList[i]? ≠ some 0 := by
+  intro i hi heq
+  rw [cstrBytes_toList] at heq
+  have hlen : s.toUTF8.data.toList.length = s.utf8ByteSize := by
+    rw [String.toUTF8_eq_toByteArray, Array.length_toList]
+    rfl
+  have hlt : i < s.toUTF8.data.toList.length := hlen ▸ hi
+  rw [List.getElem?_append_left hlt, List.getElem?_eq_getElem hlt, Option.some.injEq] at heq
+  exact hno (heq ▸ List.getElem_mem hlt)
+
+public theorem rawCStrBytes_nul_at_end (bs : List UInt8) :
+    (bs ++ [0])[bs.length]? = some 0 := by
+  rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
+public theorem rawCStrBytes_no_interior_nul (bs : List UInt8)
+    (hno : (0 : UInt8) ∉ bs) :
+    ∀ i < bs.length, (bs ++ [0])[i]? ≠ some 0 := by
+  intro i hi heq
+  rw [List.getElem?_append_left hi, List.getElem?_eq_getElem hi, Option.some.injEq] at heq
+  exact hno (heq ▸ List.getElem_mem hi)
+
+/-- Step `.roAddr` under `wpRo` given `ro.addr sym = some p`. -/
+public theorem wpRo_roAddr_eq {ro : RoState} {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {sym : Sym} {p : BitVec 64}
+    {k : Val i64 → Expr Val Cont rs} {m : Mem 64}
+    (haddr : ro.addr sym = some p) (hk : wpRo ro Γ Q X (k p) m) :
+    wpRo ro Γ Q X (.roAddr sym k) m :=
+  ⟨p, haddr, hk⟩
+
+/-- Project address, alignment, bounds, and separation-logic byte slice from
+`RoState.Conforms M ro`. -/
+public theorem wpRo_roAddr_of_conforms {M : Module} {ro : RoState}
+    (hconf : RoState.Conforms M ro) {d : RodataDef} (hd : d ∈ M.rodata) :
+    ∃ (p : BitVec 64) (R_ro : Mem 64 → Prop),
+      ro.addr d.name = some p ∧ 0 < d.align ∧ d.align ∣ p.toNat ∧
+      p.toNat + d.byteSize < 2 ^ 64 ∧ (bytes p d.evalBytes ⋆ R_ro) ro.mem :=
+  hconf.lookup hd
+
+/-- Direct `wpRo` step for `.roAddr d.name k` from `RoState.Conforms M ro` and `d ∈ M.rodata`. -/
+public theorem wpRo_roAddr_step_of_conforms {M : Module} {ro : RoState} {Γ : Env}
+    {rs : List Ty} {Q : Post rs} {X : XPost} {d : RodataDef}
+    {k : Val i64 → Expr Val Cont rs} {m : Mem 64}
+    (hconf : RoState.Conforms M ro) (hd : d ∈ M.rodata)
+    (hk : ∀ (p : BitVec 64) (R_ro : Mem 64 → Prop),
+      ro.addr d.name = some p → 0 < d.align → d.align ∣ p.toNat →
+      p.toNat + d.byteSize < 2 ^ 64 → (bytes p d.evalBytes ⋆ R_ro) ro.mem →
+      wpRo ro Γ Q X (k p) m) :
+    wpRo ro Γ Q X (.roAddr d.name k) m := by
+  obtain ⟨p, R_ro, hp, hal, hdvd, hbound, hmem⟩ := hconf.lookup hd
+  exact ⟨p, hp, hk p R_ro hp hal hdvd hbound hmem⟩
+
+/-- Lift a `loadVal` fact proven on `(bytes base bs ⋆ R_ro)` into `roLoadMem ro.mem m`
+whenever mutable `m` is disjoint from `ro.mem`. -/
+public theorem roLoadVal_of_bytes_ro {ro : RoState} {m : Mem 64}
+    {base addr : BitVec 64} {bs : List UInt8} {R_ro : Mem 64 → Prop}
+    {t : Ty} {v : Val t}
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base bs ⋆ R_ro) ro.mem)
+    (hload : ∀ rm, (bytes base bs ⋆ R_ro) rm → loadVal rm t addr = some v) :
+    loadVal (roLoadMem ro.mem m) t addr = some v :=
+  loadVal_roLoadMem_of_ro hdisj (hload ro.mem hro)
+
+/-- Lift a direct `loadVal ro.mem t addr = some v` fact into `roLoadMem ro.mem m`. -/
+public theorem roLoadVal_of_ro_load {ro : RoState} {m : Mem 64}
+    {addr : BitVec 64} {t : Ty} {v : Val t}
+    (hdisj : m.inter ro.mem = ∅)
+    (hload : loadVal ro.mem t addr = some v) :
+    loadVal (roLoadMem ro.mem m) t addr = some v :=
+  loadVal_roLoadMem_of_ro hdisj hload
+
+/-- SLRO `roLoadMem` counterpart of `roTable_loadVal_field`. -/
+public theorem roTable_loadVal_roLoadMem {S : Type} {bits : Nat} {base addr : BitVec 64}
+    {bs : List UInt8} {count elemSize fOff : Nat}
+    {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
+    {proj : S → BitVec bits} {R_ro : Mem 64 → Prop} {ro : RoState} {m : Mem 64}
+    (hByteBound : (Ty.bits bits).bytes ≤ 2 ^ 64)
+    (hTblLen : bs.length = count * elemSize)
+    (hBound : count * elemSize ≤ 2 ^ 64)
+    (hToFrom : ∀ rowBs, rowBs.length = elemSize → toBytes (fromBytes rowBs) = rowBs)
+    (hSlice : ∀ s : S,
+      ((toBytes s).drop fOff).take (Ty.bits bits).bytes =
+        Int.toBytes (Ty.bits bits).bytes (proj s).toInt)
+    (hfFit : fOff + (Ty.bits bits).bytes ≤ elemSize)
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base bs ⋆ R_ro) ro.mem)
+    (i : Nat) (hi : i < count)
+    (hAddr : addr = base + BitVec.ofNat 64 (elemSize * i + fOff)) :
+    loadVal (roLoadMem ro.mem m) (.bits bits) addr =
+      some (proj (fromBytes (roTableEntryBytes bs elemSize i))) :=
+  loadVal_roLoadMem_of_ro hdisj
+    (roTable_loadVal_field hByteBound hTblLen hBound hToFrom hSlice hfFit hro i hi hAddr)
+
+/-- Direct `wpRo` step theorem for loading any scalar field of row `i` in a packed
+`.rodata` struct table. -/
+public theorem roTable_load_field_wpRo {S : Type} {bits : Nat} {ro : RoState}
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {base : BitVec 64}
+    {a : Arg Val i64} {k : Val (.bits bits) → Expr Val Cont rs}
+    {bs : List UInt8} {count elemSize fOff : Nat}
+    {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
+    {proj : S → BitVec bits} {R_ro : Mem 64 → Prop} {m : Mem 64}
+    (hByteBound : (Ty.bits bits).bytes ≤ 2 ^ 64)
+    (hTblLen : bs.length = count * elemSize)
+    (hBound : count * elemSize ≤ 2 ^ 64)
+    (hToFrom : ∀ rowBs, rowBs.length = elemSize → toBytes (fromBytes rowBs) = rowBs)
+    (hSlice : ∀ s : S,
+      ((toBytes s).drop fOff).take (Ty.bits bits).bytes =
+        Int.toBytes (Ty.bits bits).bytes (proj s).toInt)
+    (hfFit : fOff + (Ty.bits bits).bytes ≤ elemSize)
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base bs ⋆ R_ro) ro.mem)
+    (i : Nat) (hi : i < count)
+    (hAddr : a.val = base + BitVec.ofNat 64 (elemSize * i + fOff))
+    (hk : wpRo ro Γ Q X (k (proj (fromBytes (roTableEntryBytes bs elemSize i)))) m) :
+    wpRo ro Γ Q X (.load (.bits bits) a k) m :=
+  ⟨_, roTable_loadVal_roLoadMem hByteBound hTblLen hBound hToFrom hSlice hfFit hdisj hro i hi hAddr,
+    hk⟩
+
+private theorem bv_ofInt_toInt_eq {w₁ w₂ : Nat} (h : w₁ = w₂) (x : Int) :
+    (BitVec.ofInt w₁ x).toInt = (BitVec.ofInt w₂ x).toInt := by
+  subst h; rfl
+
+/-- SLRO `roLoadMem` scalar load theorem for `u8`/`u16`/`u32`/`u64` blobs in `ro.mem`. -/
+public theorem roBlob_loadVal_roLoadMem {bits : Nat} {ro : RoState} {m : Mem 64}
+    {base addr : BitVec 64} {bs : List UInt8} {off : Nat} {R_ro : Mem 64 → Prop}
+    {v : BitVec bits}
+    (hTyBytes : 8 * (Ty.bits bits).bytes = bits)
+    (hByteBound : (Ty.bits bits).bytes ≤ 2 ^ 64)
+    (hoff : off + (Ty.bits bits).bytes ≤ bs.length)
+    (hlen : bs.length ≤ 2 ^ 64)
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base bs ⋆ R_ro) ro.mem)
+    (hAddr : addr = base + BitVec.ofNat 64 off)
+    (hdec : BitVec.ofInt bits (Int.ofBytes ((bs.drop off).take (Ty.bits bits).bytes)) = v) :
+    loadVal (roLoadMem ro.mem m) (.bits bits) addr = some v := by
+  subst hAddr
+  let k := (Ty.bits bits).bytes
+  have hSliceLen : ((bs.drop off).take k).length = k :=
+    List.length_take_of_le (by rw [List.length_drop]; omega)
+  have hBytes : Int.toBytes k v.toInt = (bs.drop off).take k := by
+    rw [← hdec, bv_ofInt_toInt_eq hTyBytes.symm _]
+    exact LeanQbe.T.FC.toBytes_ofInt_ofBytes_eq k ((bs.drop off).take k) hSliceLen
+  have hSubLen : (Int.toBytes k v.toInt).length = k := Int.toBytes_length k v.toInt
+  have hOffFit : off + (Int.toBytes k v.toInt).length ≤ bs.length := by
+    rw [hSubLen]; exact hoff
+  have hSub : (bs.drop off).take (Int.toBytes k v.toInt).length = Int.toBytes k v.toInt := by
+    rw [hSubLen, ← hBytes]
+  have hmSlice := rodata_slice_of_image hlen hOffFit hSub hro
+  change (Eq ((Int.toBytes (Ty.bits bits).bytes v.toInt).At (base + BitVec.ofNat 64 off)) ⋆ _)
+    ro.mem at hmSlice
+  have hload : loadVal ro.mem (.bits bits) (base + BitVec.ofNat 64 off) = some v := by
+    rw [loadVal_toBytes_bits hByteBound hmSlice, BitVec.ofInt_toInt]
+  exact loadVal_roLoadMem_of_ro hdisj hload
+
+/-- Direct `wpRo` step theorem for loading a `u8`/`u16`/`u32`/`u64` value from a `.rodata`
+blob in `ro.mem`. -/
+public theorem roBlob_load_wpRo {bits : Nat} {ro : RoState} {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {base : BitVec 64} {a : Arg Val i64}
+    {k : Val (.bits bits) → Expr Val Cont rs}
+    {bs : List UInt8} {off : Nat} {R_ro : Mem 64 → Prop} {m : Mem 64} {v : BitVec bits}
+    (hTyBytes : 8 * (Ty.bits bits).bytes = bits)
+    (hByteBound : (Ty.bits bits).bytes ≤ 2 ^ 64)
+    (hoff : off + (Ty.bits bits).bytes ≤ bs.length)
+    (hlen : bs.length ≤ 2 ^ 64)
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base bs ⋆ R_ro) ro.mem)
+    (hAddr : a.val = base + BitVec.ofNat 64 off)
+    (hdec : BitVec.ofInt bits (Int.ofBytes ((bs.drop off).take (Ty.bits bits).bytes)) = v)
+    (hk : wpRo ro Γ Q X (k v) m) :
+    wpRo ro Γ Q X (.load (.bits bits) a k) m :=
+  ⟨v, roBlob_loadVal_roLoadMem hTyBytes hByteBound hoff hlen hdisj hro hAddr hdec, hk⟩
+
+/-- SLRO `roLoadMem` byte load theorem for a NUL-terminated C string in `ro.mem`. -/
+public theorem roCStr_loadByte_roLoadMem {ro : RoState} {m : Mem 64}
+    {base addr : BitVec 64} {s : String} {R_ro : Mem 64 → Prop} {i : Nat}
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base (cstrBytes s).data.toList ⋆ R_ro) ro.mem)
+    (hi : i < s.utf8ByteSize + 1)
+    (hlen : s.utf8ByteSize + 1 ≤ 2 ^ 64)
+    (hAddr : addr = base + BitVec.ofNat 64 i) :
+    loadVal (roLoadMem ro.mem m) i8 addr =
+      some (BitVec.ofNat 8 ((cstrBytes s).data.toList[i]'(by
+        rw [cstrBytes_length]; exact hi)).toNat) := by
+  subst hAddr
+  have hi' : i < (cstrBytes s).data.toList.length := by rw [cstrBytes_length]; exact hi
+  have hlen' : (cstrBytes s).data.toList.length ≤ 2 ^ 64 := by rw [cstrBytes_length]; exact hlen
+  exact loadVal_roLoadMem_of_ro hdisj (load_bytes_at hi' hlen' hro)
+
+/-- Direct `wpRo` step theorem for loading byte `i` of a NUL-terminated C string in `ro.mem`. -/
+public theorem roCStr_loadByte_wpRo {ro : RoState} {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {base : BitVec 64} {a : Arg Val i64}
+    {k : Val i8 → Expr Val Cont rs} {s : String} {R_ro : Mem 64 → Prop} {m : Mem 64} {i : Nat}
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base (cstrBytes s).data.toList ⋆ R_ro) ro.mem)
+    (hi : i < s.utf8ByteSize + 1)
+    (hlen : s.utf8ByteSize + 1 ≤ 2 ^ 64)
+    (hAddr : a.val = base + BitVec.ofNat 64 i)
+    (hk : wpRo ro Γ Q X
+      (k (BitVec.ofNat 8 ((cstrBytes s).data.toList[i]'(by
+        rw [cstrBytes_length]; exact hi)).toNat)) m) :
+    wpRo ro Γ Q X (.load i8 a k) m :=
+  ⟨_, roCStr_loadByte_roLoadMem hdisj hro hi hlen hAddr, hk⟩
+
+/-- Direct `wpRo` step theorem for loading the trailing NUL byte (`0#8`) of a C string. -/
+public theorem roCStr_loadNul_wpRo {ro : RoState} {Γ : Env} {rs : List Ty}
+    {Q : Post rs} {X : XPost} {base : BitVec 64} {a : Arg Val i64}
+    {k : Val i8 → Expr Val Cont rs} {s : String} {R_ro : Mem 64 → Prop} {m : Mem 64}
+    (hdisj : m.inter ro.mem = ∅)
+    (hro : (bytes base (cstrBytes s).data.toList ⋆ R_ro) ro.mem)
+    (hlen : s.utf8ByteSize + 1 ≤ 2 ^ 64)
+    (hAddr : a.val = base + BitVec.ofNat 64 s.utf8ByteSize)
+    (hk : wpRo ro Γ Q X (k 0#8) m) :
+    wpRo ro Γ Q X (.load i8 a k) m := by
+  have hi : s.utf8ByteSize < s.utf8ByteSize + 1 := Nat.lt_succ_self s.utf8ByteSize
+  have hi' : s.utf8ByteSize < (cstrBytes s).data.toList.length := by
+    rw [cstrBytes_length]; exact hi
+  have hbyte : (cstrBytes s).data.toList[s.utf8ByteSize]'hi' = (0 : UInt8) := by
+    have hget := cstrBytes_nul_at_end s
+    rw [List.getElem?_eq_getElem hi', Option.some.injEq] at hget
+    exact hget
+  refine roCStr_loadByte_wpRo hdisj hro hi hlen hAddr ?_
+  rw [hbyte]
+  exact hk
+
+/-- Mutable stores preserve disjointness from immutable `.rodata` memory `ro`. -/
+public theorem storeMem_inter_empty_of_disjoint {m ro : Mem 64} (hdisj : m.inter ro = ∅)
+    {t : Ty} {a : BitVec 64} {v : Val t} (hok : storeOk m t a) :
+    (storeMem m t a v).inter ro = ∅ :=
+  storeMem_inter_eq_empty_of_disjoint hdisj hok
+
 end LeanQbe.T.Frontend.C0
+
+namespace LeanQbe.T
+
+/-- Construct a NUL-terminated UTF-8 C string `RodataDef` (1-byte aligned, PIC-clean). -/
+@[expose] public def RodataDef.ofCStr (name : Sym) (s : String)
+    (isGlobal : Bool := false) : RodataDef :=
+  RodataDef.ofBytes name (Frontend.C0.cstrBytes s) 1 isGlobal
+
+public theorem RodataDef.ofCStr_evalBytes (name : Sym) (s : String)
+    (isGlobal : Bool := false) :
+    (RodataDef.ofCStr name s isGlobal).evalBytes = s.toUTF8.data.toList ++ [0] := by
+  simp [RodataDef.ofCStr, RodataDef.ofBytes, RodataDef.evalBytes,
+    RodataItem.listEvalBytes, RodataItem.evalBytes, Frontend.C0.cstrBytes_toList]
+
+public theorem RodataDef.ofCStr_evalBytes_eq (name : Sym) (s : String)
+    (isGlobal : Bool := false) :
+    (RodataDef.ofCStr name s isGlobal).evalBytes = (Frontend.C0.cstrBytes s).data.toList := by
+  rw [RodataDef.ofCStr_evalBytes name s isGlobal, Frontend.C0.cstrBytes_toList]
+
+public theorem RodataDef.ofCStr_byteSize (name : Sym) (s : String)
+    (isGlobal : Bool := false) :
+    (RodataDef.ofCStr name s isGlobal).byteSize = s.utf8ByteSize + 1 := by
+  rw [← RodataDef.evalBytes_length, RodataDef.ofCStr_evalBytes name s isGlobal, List.length_append,
+    List.length_singleton, String.toUTF8_eq_toByteArray, Array.length_toList]
+  rfl
+
+public theorem RodataDef.ofCStr_alignOk (name : Sym) (s : String)
+    (isGlobal : Bool := false) :
+    (RodataDef.ofCStr name s isGlobal).alignOk = true := by
+  simp [RodataDef.ofCStr, RodataDef.ofBytes, RodataDef.alignOk]
+
+/-- True iff a `RodataItem` requires zero pointer/function relocations (PIC-clean). -/
+@[expose] public def RodataItem.isPic : RodataItem → Bool
+  | .bytes _ => true
+  | .zero _ => true
+
+/-- True iff every item in `d` is PIC-clean (zero relocations inside `.rodata`). -/
+@[expose] public def RodataDef.isPic (d : RodataDef) : Bool :=
+  d.items.all RodataItem.isPic
+
+/-- True iff every `.rodata` object in `M` is PIC-clean. -/
+@[expose] public def Module.rodataIsPic (M : Module) : Bool :=
+  M.rodata.all RodataDef.isPic
+
+public theorem RodataDef.isPic_true (d : RodataDef) : d.isPic = true := by
+  unfold RodataDef.isPic
+  rw [List.all_eq_true]
+  intro it _
+  cases it <;> rfl
+
+public theorem Module.rodataIsPic_true (M : Module) : M.rodataIsPic = true := by
+  unfold Module.rodataIsPic
+  rw [List.all_eq_true]
+  intro d _
+  exact RodataDef.isPic_true d
+
+end LeanQbe.T

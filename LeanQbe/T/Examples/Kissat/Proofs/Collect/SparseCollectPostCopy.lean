@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPost
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
@@ -50,13 +51,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Post-Copy QBE AST Shorthands -/
 
-public abbrev qTrunc8 (a : Arg Val i32) (k : Tup Val [i8] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (a, ()) } k
-
-public abbrev qSext8 (a : Val i8) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
-  Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var a, ()) } k
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast.Tup (qTrunc8 qSext8)
 
 public abbrev postCopyRsnCheckAst (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
     (hdr0 nhdr ld_8 p_v : Val i32) (at_root : Val Ty.bool) (p_46 : Val i32)

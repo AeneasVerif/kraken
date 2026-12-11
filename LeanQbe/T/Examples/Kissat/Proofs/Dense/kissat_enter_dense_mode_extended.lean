@@ -40,14 +40,14 @@ public theorem kissat_enter_dense_mode_extended_wp_framed (Γ : Env)
     ∀ a m Q X, enterDenseExSpecWith HFr ExtRel F a m Q X →
       Func.wp Γ kissat_enter_dense_mode_extended_body a m Q X := by
   rintro ⟨hp, _connect_large, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hoom, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hoom, hm, hQ⟩
   unfold Func.wp kissat_enter_dense_mode_extended_body
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hOpts _ m _ X ?_)
       dsimp only [enterDenseOptsSpecWith, vals, Arg.val]
-      exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hoom, hm, hQ⟩
+      exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hwat, hnd, hll, hfrok, hoom, hm, hQ⟩
 
 /-- Unframed small-footprint WP soundness proof for `kissat_enter_dense_mode_extended`. -/
 public theorem kissat_enter_dense_mode_extended_wp (Γ : Env)

@@ -33,8 +33,12 @@ theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
   dsimp only [x64FrameSize]
   rcases Nat.mod_two_eq_zero_or_one ns with h | h <;> simp [h] <;> omega
 
+theorem x64SpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : x64FramePreds.spEntry sp) :
+    (sp - BitVec.ofNat 64 (x64FrameSize ns)).toNat % 16 = 0 :=
+  aligned16_add8_sub h (x64FrameSize_mod ns)
+
 @[t_step_simp]
-theorem x64AtSpR10_interp [Labels] (regs : Reg64s) (p : Std.Rco Int64) :
+theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ x64AtSpR10 regs p).zeroExtend 64 =
       regs.get64 .rsp + regs.get64 .r10 := by
   simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes, ConstExpr.interp!,
@@ -44,7 +48,7 @@ theorem x64AtSpR10_interp [Labels] (regs : Reg64s) (p : Std.Rco Int64) :
   exact ofInt_toInt_add (regs.get64 .rsp) (regs.get64 .r10)
 
 @[t_step_simp]
-theorem x64AtSp_interp [Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
+theorem x64AtSp_interp [Kraken.Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (x64AtSp off) regs p).zeroExtend 64 =
       regs.get64 .rsp + off.toBitVec := by
   rw [AddrExpr.interp_base_disp]
@@ -78,7 +82,7 @@ private theorem x64AddSpD_fallsTo (c : Int64) (s : MachineData) :
 
 private theorem x64StAddr_fallsTo (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (region a 8 ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.mem addr) (.reg (q r)))) s
@@ -93,7 +97,7 @@ private theorem x64StAddr_fallsTo (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
 
 private theorem x64LdAddr_fallsTo (rd : Reg64) (addr : AddrExpr) (a v : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
-    (haddr : ∀ [Labels] (p : Std.Rco Int64),
+    (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
     (hmem : (cell64 a v ⋆ R) s.dmem) :
     Directive.FallsTo (ins (.mov (.reg (q rd)) (.mem addr))) s
@@ -416,6 +420,25 @@ private theorem x64SlotLd_spec {h : Host} {k i : Nat} {rd : Reg64} {v : BitVec 6
     rintro s' rfl
     exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
+theorem x64SpOff_spec {h : Host} {k : Nat} {rd : Reg64} {off : Nat} {s : MachineData}
+    {post : MachineState → Prop} :
+    x64Mach.FallsTo x64CondReads h k (x64SpOff rd off) (rd :: x64Scratch) [] maskNone s
+      (fun s' => s'.regs.get64 rd = s.regs.get64 .rsp + BitVec.ofNat 64 off ∧
+        s'.dmem = s.dmem) post := by
+  letI := h
+  apply fallsTo_of_wp
+  dsimp only [x64SpOff, x64SpOffIns]
+  simp only [emitClean_ite]
+  split
+  · refine _root_.Program.wp_singleton fun _ _ => ?_
+    simp only [t_step_simp, Int64_toBitVec_ofNat]
+    refine Or.inl ⟨trivial, ⟨⟨Reg64s.get64_set64_same _ _ _, trivial⟩, by isel_x64_frame⟩⟩
+  · simp only [emitClean_cons, emitClean_nil, x64MoviI]
+    isel_steps
+    · intro _ p; dsimp only; rw [x64AtSpR10_interp]
+    · exact ⟨⟨by simp [Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne], rfl⟩,
+        by isel_x64_frame⟩
+
 private theorem x64CanonAbi_spec {h : Host} {k : Nat} {t : Ty} {r : Reg64} {v : Val t}
     {s : MachineData} {post : MachineState → Prop}
     (ht : t = .bool ∨ ∃ n ∈ [8, 16, 32, 64], t = .bits n)
@@ -525,7 +548,7 @@ theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : Machi
         { base := some .rip, idx := none,
           disp := .sub (.label sym) .after_current_instruction } s.regs
         ⟨Host.addrOf k, Host.addrOf (k + 1)⟩).zeroExtend 64 =
-        (Labels.label sym).toBitVec := by
+        (Kraken.Labels.label! sym).toBitVec := by
     simp only [AddrExpr.interp, ConstExpr.interp!,
       BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Int.add_zero]
     rw [BitVec.ofInt_add]
@@ -570,6 +593,105 @@ theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
   dsimp only [x64JmpReg, emitClean, x64JmpRegI]
   simp only [t_step_simp]
   exact hk s (Machine.Frame.refl (M := x64Mach) x64CondReads s x64Scratch [] maskNone) rfl
+
+private theorem x64LeaScale8_fallsTo (rb ri rd : Reg64) (s : MachineData) :
+    Directive.FallsTo (x64LeaScale8D rb ri rd) s
+      (fun s' =>
+        s' = { s with regs := s.regs.set64 rd (s.regs.get64 rb + (s.regs.get64 ri <<< 3)) }) := by
+  intro _ p next jmp P hk
+  dsimp only [x64LeaScale8D, x64LeaScale8I]
+  simp only [t_step_simp, atSIB_interp, AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
+  exact hk _ rfl
+
+theorem x64CallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg64}
+    {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : r ∉ x64Scratch)
+    (hc : (x64CallTable tblName r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (s.regs.get64 r) i32 idx)
+    (hmem : s.dmem =⋆ region (s.regs.get64 .rsp - 8#64) 8 ⋆ G)
+    (hk : ∀ s' : MachineData,
+      s'.regs.get64 .rsp = s.regs.get64 .rsp - 8#64 →
+      x64Mach.Frame x64CondReads s s' (.rsp :: [] ++ x64Scratch) [] maskAll →
+      True →
+      (s'.dmem =⋆ cell64 (s'.regs.get64 .rsp)
+        (Host.addrOf (k + (x64CallTable tblName r).length)).toBitVec ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec +
+          BitVec.ofNat 64 (8 * idx.toNat))⟩) :
+    x64Mach.Run h k s post := by
+  letI := h
+  have hlen0 : (x64CallTable tblName r).length = 3 := rfl
+  have h1 : (x64SymAddr tblName .r10).IsInfixAt Host.prog k :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64SymAddr, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 0 (by rw [hlen0]; omega)
+      | succ _ => simp [x64SymAddr, emitClean] at hi
+  have h2 : [x64LeaScale8D .r10 r .r10].IsInfixAt Host.prog (k + 1) :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64LeaScale8D, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 1 (by rw [hlen0]; omega)
+      | succ _ => simp at hi
+  have h3 : (x64CallReg .r10).IsInfixAt Host.prog (k + 2) :=
+    List.isInfixAt_iff_getElem?.mpr fun i hi => by
+      cases i with
+      | zero =>
+        simpa [x64CallReg, x64CallTable, x64CallTableIns, emitClean] using
+          List.isInfixAt_iff_getElem?.mp hc 2 (by rw [hlen0]; omega)
+      | succ _ => simp [x64CallReg, emitClean] at hi
+  have ⟨hr10, hr11⟩ := ne_of_not_mem_x64Scratch hr
+  have hshift : idx.setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * idx.toNat) := by
+    bv_omega
+  refine x64SymAddr_spec (h := h) (k := k) (sym := tblName) (rd := .r10) (s := s)
+    h1 fun s1 ⟨hr10_1, hmem1⟩ hfr1 => ?_
+  have hr_1 : s1.regs.get64 r = idx.setWidth 64 := by
+    have heq : s1.regs.get64 r = s.regs.get64 r :=
+      hfr1.1 r (by simp [x64Scratch, hr10, hr11])
+    rw [heq]; exact hidx.2
+  have hrsp_1 : s1.regs.get64 .rsp = s.regs.get64 .rsp :=
+    hfr1.1 .rsp (by simp [x64Scratch])
+  have hlen1 : k + (x64SymAddr tblName .r10).length = k + 1 := rfl
+  rw [hlen1]
+  have hstep2 : x64Mach.FallsTo x64CondReads h (k + 1) [x64LeaScale8D .r10 r .r10]
+      [.r10] [] maskNone s1
+      (fun s2 => s2.regs.get64 .r10 =
+          (hostLabel h tblName).toBitVec + BitVec.ofNat 64 (8 * idx.toNat) ∧
+        s2.dmem = s1.dmem) post := by
+    refine fallsTo_of_wp (Program.wp.mono
+      (Directive.FallsTo.wp (x64LeaScale8_fallsTo .r10 r .r10 s1)) fun s2 hs2 => ?_)
+    subst hs2
+    refine ⟨⟨by simp [Reg64s.get64_set64_same, hr10_1, hr_1, hshift], rfl⟩, by isel_x64_frame⟩
+  refine hstep2 h2 fun s2 ⟨hr10_2, hmem2⟩ hfr2 => ?_
+  have hrsp_2 : s2.regs.get64 .rsp = s.regs.get64 .rsp :=
+    (hfr2.1 .rsp (by simp)).trans hrsp_1
+  have hmem2' : s2.dmem =⋆ region (s2.regs.get64 .rsp - 8#64) 8 ⋆ G := by
+    rw [hmem2, hmem1, hrsp_2]; exact hmem
+  have hlen2 : k + 1 + [x64LeaScale8D .r10 r .r10].length = k + 2 := rfl
+  rw [hlen2]
+  refine x64CallReg_spec (h := h) (k := k + 2) (r := .r10) (s := s2) (G := G)
+    h3 hmem2' fun s' hrsp' hfr3 hra' hmem' => ?_
+  have hrsp'_s : s'.regs.get64 .rsp = s.regs.get64 .rsp - 8#64 := by
+    rw [hrsp', hrsp_2]
+  have hfr_all : x64Mach.Frame x64CondReads s s' (.rsp :: [] ++ x64Scratch) [] maskAll := by
+    refine ⟨fun x hx => ?_, fun vr _ => ?_, fun cc hdisj => ?_⟩
+    · have hx2 : x ∉ ([.r10] : List Reg64) := fun hm =>
+        hx (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp [hm, x64Scratch])
+      have hx1 : x ∉ (.r10 :: x64Scratch) := fun hm => hx (by
+        simp only [List.mem_cons, x64Scratch, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl <;> simp [x64Scratch])
+      exact (hfr3.1 x hx).trans ((hfr2.1 x hx2).trans (hfr1.1 x hx1))
+    · exact (hfr3.2.1 vr (by simp)).trans ((hfr2.2.1 vr (by simp)).trans (hfr1.2.1 vr (by simp)))
+    · cases cc <;> (
+        dsimp only [FlagMask.disjoint, x64CondReads, maskAll, maskOF, maskCF, maskZF, maskSF,
+          maskPF] at hdisj
+        exact absurd hdisj (by decide))
+  rw [hr10_2]
+  have hlen3 : k + 2 + (x64CallReg .r10).length = k + (x64CallTable tblName r).length := rfl
+  rw [hlen3] at hmem'
+  exact hk s' hrsp'_s hfr_all hra' hmem'
 
 private theorem x64PushPrologue_spec {h : Host} {k nslots : Nat} {saved : List Reg64}
     {s : MachineData} {ra : Int64} {G : Mem 64 → Prop} {post : MachineState → Prop}
@@ -746,7 +868,7 @@ theorem x64FrameSpec_spec :
   slots_le_frameSize := x64FrameSize_ge
   spOk_frame _ _ _ := trivial
   spEntry_call sp ns h := aligned16_add8_sub_call h (x64FrameSize_mod ns)
-  labelAddr_eq {h} {_} {_} hk hfirst := letI := h; Host.label_eq_addrOf hk hfirst
+  labelAddr_eq {h} {_} {_} hk hfirst := letI := h; Host.label!_eq_addrOf hk hfirst
   label_spec {h} {_} {_} {_} {_} hi hrun := letI := h; Host.eventually_label hi hrun
   prologue_spec {h} {_} {_} {_} {_} {_} {_} _ _ hF hmem :=
     letI := h; x64Prologue_spec hF hmem
@@ -800,6 +922,66 @@ theorem x64FrameSpec_spec :
     letI := h; x64ExitJmp_spec hc hk
   ret_spec {h} {_} {_} {_} {_} {_} hc _ hmem hk :=
     letI := h; x64Ret_spec hc hmem hk
+  callIdxReg_disj hr := by cases hr; simp [x64Scratch]
+  callTable_spec {h} {_} {_} {_} {_} {_} {_} {_} hr hc hidx hmem hk := by
+    cases hr
+    exact x64CallTable_spec (h := h) (by simp [x64Scratch]) hc hidx hmem hk
+  epilogueVzero_spec {vz} hvz := by
+    cases hvz
+    have hgetSet : ∀ (zm : RegZmms) (r vr : RegMm) (v : BitVec 512),
+        (zm.set512 r v).get512 vr = if vr = r then v else zm.get512 vr := by
+      intro zm r vr v; cases r <;> cases vr <;> rfl
+    have hfold : ∀ (rs : List RegMm) (zm : RegZmms),
+        (∀ vr, vr ∉ rs →
+          (rs.foldl (fun z r => z.set512 r (((z.get512 r).take 128).zeroExtend 512)) zm).get512 vr =
+            zm.get512 vr) ∧
+        (∀ vr, ((rs.foldl (fun z r =>
+          z.set512 r (((z.get512 r).take 128).zeroExtend 512)) zm).get512 vr).setWidth 128 =
+            (zm.get512 vr).setWidth 128) := by
+      intro rs
+      induction rs with
+      | nil => intro zm; exact ⟨fun _ _ => rfl, fun _ => rfl⟩
+      | cons r rest ih =>
+        intro zm
+        have ⟨ihKeep, ihLow⟩ := ih (zm.set512 r (((zm.get512 r).take 128).zeroExtend 512))
+        refine ⟨fun vr hnm => ?_, fun vr => ?_⟩
+        · simp only [List.mem_cons, not_or] at hnm
+          rw [List.foldl_cons, ihKeep vr hnm.2, hgetSet, ite_eq_right hnm.1]
+        · rw [List.foldl_cons, ihLow vr, hgetSet]
+          split
+          · subst vr
+            apply BitVec.eq_of_getLsbD_eq; intro i hi
+            simp [BitVec.take, BitVec.zeroExtend, hi, show i < 512 by omega]
+          · rfl
+    refine ⟨[.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+             .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15], ?_⟩
+    intro h k s post hc hk
+    letI := h
+    have hwp : Program.wp x64VzeroUpper
+        (fun s' => ((∀ vr, (s'.zmms.get512 vr).setWidth 128 = (s.zmms.get512 vr).setWidth 128) ∧
+          s'.dmem = s.dmem) ∧
+          x64Mach.Frame x64CondReads s s' []
+            [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+             .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15] FlagMask.none)
+        (fun _ _ => False) s := by
+      dsimp only [x64VzeroUpper, x64VzeroUpperI, emitClean, List.map]
+      refine Program.wp.mono (Directive.FallsTo.wp
+        (Q := fun s' => s' = { s with zmms := s.zmms.zeroUpper }) ?_) ?_
+      · intro _ p next _ P hk1
+        dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+        exact hk1 { s with zmms := s.zmms.zeroUpper } rfl
+      · rintro s' rfl
+        have ⟨hkeepV, hlowV⟩ := hfold
+          [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,
+           .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14, .mm15] s.zmms
+        exact ⟨⟨hlowV, rfl⟩, fun _ _ => rfl, hkeepV, fun _ _ => rfl⟩
+    exact Program.wp.eventually hwp hc (fun s' ⟨hq, hfr⟩ => hk s' hq hfr)
+      (fun _ _ hf => False.elim hf)
+  roAddr_spec {fn h k rd sym s post} hfn _ _ := by
+    cases hfn
+    exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
+  spOff_spec hfn _ _ := by cases hfn; exact x64SpOff_spec
+  spFrame_aligned _ := x64SpFrame_aligned
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
@@ -836,6 +1018,22 @@ theorem x64CallReg_noLab (r : Reg64) (l : Sym) :
 theorem x64JmpReg_noLab (r : Reg64) (l : Sym) :
     Kraken.Directive.label l ∉ x64JmpReg r := by nolab_auto
 
+theorem x64CallTable_noLab (tbl : Sym) (r : Reg64) (l : Sym) :
+    Kraken.Directive.label l ∉ x64Frame.callTable tbl r :=
+  emitClean_noLab _ l
+
+theorem x64TableSlot_noLab (f : Sym) (l : Sym) :
+    Kraken.Directive.label l ∉ x64TableSlot f :=
+  emitClean_noLab _ l
+
+theorem x64VzeroUpper_noLab (l : Sym) :
+    Kraken.Directive.label l ∉ x64VzeroUpper :=
+  emitClean_noLab _ l
+
+theorem x64SpOff_noLab (rd : Reg64) (off : Nat) (l : Sym) :
+    Kraken.Directive.label l ∉ x64SpOff rd off :=
+  emitClean_noLab _ l
+
 end NoLab
 
 /-! ## 6. `ParserChecks` (`Kraken.X64.Parser`) -/
@@ -865,6 +1063,12 @@ example : ⸨prog| ret ⸩ = x64Frame.ret := rfl
 example : ⸨prog| leaq f(%rip), %rax ⸩ = x64SymAddr "f" .rax := rfl
 example : ⸨prog| call *%rax ⸩ = x64CallReg .rax := rfl
 example : ⸨prog| jmp *%rax ⸩ = x64JmpReg .rax := rfl
+example : ⸨prog| leaq tbl(%rip), %r10; leaq (%r10, %rax, 8), %r10; call *%r10 ⸩ =
+    x64Frame.callTable "tbl" .rax := rfl
+example : ⸨prog| vzeroupper ⸩ = x64VzeroUpper := rfl
+example : ⸨prog| leaq 16(%rsp), %rax ⸩ = x64SpOff .rax 16 := rfl
+example : ⸨prog| movabs $2147483648, %r10; leaq (%rsp, %r10, 1), %rax ⸩ =
+    x64SpOff .rax (2 ^ 31) := rfl
 
 end ParserChecks
 

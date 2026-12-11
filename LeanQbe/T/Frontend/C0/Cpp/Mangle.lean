@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
+public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -37,70 +38,49 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## Deterministic Mangling Helpers -/
 
-/-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
-def manglePath (path : List String) : String :=
-  String.intercalate "__" path
-
 private def mangleInjAtom (s : String) : String :=
   s!"{s.length}_{s}"
 
-/-- Length-prefixed injective type tag used when unprefixed mangling collides. -/
-partial def mangleTypeInj (qt : QualType) : String :=
+private partial def mangleTypeAux (inj : Bool) (qt : QualType) : String :=
+  let rec go := mangleTypeAux inj
   match qt.ty with
   | .void => "v"
   | .bool => "b"
   | .int false w => s!"u{w}"
   | .int true w => s!"i{w}"
   | .f64 => "f64"
-  | .ptr e => if e.isConst then s!"cp_{mangleTypeInj e}" else s!"p_{mangleTypeInj e}"
-  | .ref e => if e.isConst then s!"cr_{mangleTypeInj e}" else s!"r_{mangleTypeInj e}"
-  | .rvalRef e => if e.isConst then s!"crr_{mangleTypeInj e}" else s!"rr_{mangleTypeInj e}"
-  | .array e len? => s!"arr_{len?.getD 0}_{mangleTypeInj e}"
+  | .ptr e => if e.isConst then s!"cp_{go e}" else s!"p_{go e}"
+  | .ref e => if e.isConst then s!"cr_{go e}" else s!"r_{go e}"
+  | .rvalRef e => if e.isConst then s!"crr_{go e}" else s!"rr_{go e}"
+  | .array e len? => s!"arr_{len?.getD 0}_{go e}"
   | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
-    let ps := p.map mangleInjAtom
-    s!"s{p.length}_{String.intercalate "_" ps}"
+    if inj then
+      let ps := p.map mangleInjAtom
+      s!"s{p.length}_{String.intercalate "_" ps}"
+    else s!"s_{manglePath p}"
   | .anonAggregate _ _ => "anon"
-  | .tuple ts => s!"tup{ts.length}_{String.intercalate "_" (ts.map mangleTypeInj)}"
-  | .optional e => s!"opt_{mangleTypeInj e}"
-  | .expected ok err => s!"exp_{mangleTypeInj ok}_{mangleTypeInj err}"
-  | .span e => s!"sp_{mangleTypeInj e}"
-  | .uniquePtr e => s!"uptr_{mangleTypeInj e}"
-  | .boringArray e => s!"barr_{mangleTypeInj e}"
-  | .inplaceVector e cap => s!"ivec_{cap}_{mangleTypeInj e}"
+  | .tuple ts =>
+    let pfx := if inj then "tup" else "tup_"
+    s!"{pfx}{ts.length}_{String.intercalate "_" (ts.map go)}"
+  | .optional e => s!"opt_{go e}"
+  | .expected ok err => s!"exp_{go ok}_{go err}"
+  | .span e => s!"sp_{go e}"
+  | .uniquePtr e => s!"uptr_{go e}"
+  | .boringArray e => s!"barr_{go e}"
+  | .inplaceVector e cap => s!"ivec_{cap}_{go e}"
   | .fnPtr ret ps =>
-    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map mangleTypeInj)
-    s!"fp{ps.length}_{mangleTypeInj ret}{psTag}"
+    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map go)
+    let pfx := if inj then "fp" else "fp_"
+    s!"{pfx}{ps.length}_{go ret}{psTag}"
   | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
 
+/-- Length-prefixed injective type tag used when unprefixed mangling collides. -/
+partial def mangleTypeInj (qt : QualType) : String := mangleTypeAux true qt
+
 /-- Prefix-free injective type tag used when mangling overloaded functions/methods. -/
-partial def mangleType (qt : QualType) : String :=
-  match qt.ty with
-  | .void => "v"
-  | .bool => "b"
-  | .int false w => s!"u{w}"
-  | .int true w => s!"i{w}"
-  | .f64 => "f64"
-  | .ptr e => if e.isConst then s!"cp_{mangleType e}" else s!"p_{mangleType e}"
-  | .ref e => if e.isConst then s!"cr_{mangleType e}" else s!"r_{mangleType e}"
-  | .rvalRef e => if e.isConst then s!"crr_{mangleType e}" else s!"rr_{mangleType e}"
-  | .array e len? => s!"arr_{len?.getD 0}_{mangleType e}"
-  | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ => s!"s_{manglePath p}"
-  | .anonAggregate _ _ => "anon"
-  | .tuple ts => s!"tup_{ts.length}_{String.intercalate "_" (ts.map mangleType)}"
-  | .optional e => s!"opt_{mangleType e}"
-  | .expected ok err => s!"exp_{mangleType ok}_{mangleType err}"
-  | .span e => s!"sp_{mangleType e}"
-  | .uniquePtr e => s!"uptr_{mangleType e}"
-  | .boringArray e => s!"barr_{mangleType e}"
-  | .inplaceVector e cap => s!"ivec_{cap}_{mangleType e}"
-  | .fnPtr ret ps =>
-    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map mangleType)
-    s!"fp_{ps.length}_{mangleType ret}{psTag}"
-  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
-  | .auto => "auto"
-  | .nullptrTy => "np"
+partial def mangleType (qt : QualType) : String := mangleTypeAux false qt
 
 /-- Mangled suffix for overloadable operators (used by PR-CPP-3). -/
 def mangleOpName : OverloadOp → String
@@ -153,7 +133,7 @@ structure FieldInfo : Type where
   access : Access := .public_
   deriving Repr, BEq, Inhabited
 
-/-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii`). -/
+/-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii` & Tier-2 `Obj`). -/
 structure MethodInfo : Type where
   mangledName : String
   className : String
@@ -165,6 +145,13 @@ structure MethodInfo : Type where
   isStatic : Bool := false
   isInline : Bool := false
   hasMutableReinterpret : Bool := false
+  isVirtual : Bool := false
+  isOverride : Bool := false
+  isFinal : Bool := false
+  isPureVirtual : Bool := false
+  hasBody : Bool := true
+  vtableRoot : Option String := none
+  vtableName : Option String := none
   deriving Repr, BEq, Inhabited
 
 /-- Resolved constructor metadata (populated by PR-CPP-2 `ClassRaii`). -/
@@ -184,6 +171,19 @@ structure ClassInfo : Type where
   rawName : String := ""
   isClass : Bool := false
   isUnion : Bool := false
+  isFinal : Bool := false
+  baseClass : Option String := none
+  ancestors : List String := []
+  polyRoot : Option String := none
+  isPolymorphic : Bool := false
+  isAbstract : Bool := false
+  unimplPureMethod : Option String := none
+  hasVirtualDtor : Bool := false
+  dtorIsFinal : Bool := false
+  vdtorTableName : Option String := none
+  vtag : Option Nat := none
+  vtagLo : Nat := 0
+  vtagCount : Nat := 0
   kind : ClassKind := .memOnly
   sizeBytes : Nat := 0
   alignBytes : Nat := 1
@@ -256,7 +256,37 @@ structure SymbolTable : Type where
   externCNames : Std.HashSet String := {}
   fnEnclosingNs : Std.HashMap String (List String) := {}
   fnScopeUsings : Std.HashMap String ScopeUsings := {}
+  callTables : List CallTableDecl := []
+  deferredStaticAsserts : List (List String × ScopeUsings × CppExpr × String) := []
   deriving Inhabited
+
+/-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
+
+/-- Whether `subCanon` is `baseCanon` or a transitive derived subclass of `baseCanon`. -/
+def isDerivedFrom (sym : SymbolTable) (subCanon baseCanon : String) : Bool :=
+  subCanon == baseCanon ||
+    ((sym.classes.get? subCanon).map (fun ci => ci.ancestors.contains baseCanon) |>.getD false)
+
+/-- Whether `subCanon` is a strict subclass of `baseCanon` (`subCanon != baseCanon`). -/
+def isStrictDerivedOf (sym : SymbolTable) (subCanon baseCanon : String) : Bool :=
+  subCanon != baseCanon && isDerivedFrom sym subCanon baseCanon
+
+/-- Number of `.__base` hops from `subCanon` up to `baseCanon` (`0` if equal). -/
+def baseChainDepth (sym : SymbolTable) (subCanon baseCanon : String) : Option Nat :=
+  if subCanon == baseCanon then some 0
+  else
+    match sym.classes.get? subCanon with
+    | some ci => (ci.ancestors.findIdx? (· == baseCanon)).map (· + 1)
+    | none => none
+
+/-- Lowest common base class of `cls1` and `cls2` in the single-inheritance forest, if any. -/
+def commonAncestor? (sym : SymbolTable) (cls1 cls2 : String) : Option String :=
+  if isDerivedFrom sym cls2 cls1 then some cls1
+  else if isDerivedFrom sym cls1 cls2 then some cls2
+  else
+    match sym.classes.get? cls1 with
+    | some ci1 => ci1.ancestors.find? fun a => isDerivedFrom sym cls2 a
+    | none => none
 
 /-- Check whether `enclosingCls?` (or the enclosing class of a synthesized `[this]` lambda closure)
 has private member access to `declCls`. -/
@@ -266,20 +296,163 @@ def hasClassAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls 
   | some enc =>
     enc == declCls || ((sym.classes.get? enc).bind (·.friendOfClass) == some declCls)
 
-/-- Enforce `public:` / `private:` member access from `enclosingCls?`. -/
+/-- Enforce `public:` / `protected:` / `private:` member access from `enclosingCls?`. -/
 def checkMemberAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls : String)
     (acc : Access) (desc : String) : Except String Unit :=
+  let effEnc? := match enclosingCls? with
+    | some enc =>
+      match (sym.classes.get? enc).bind (·.friendOfClass) with
+      | some orig => if enc == declCls then some enc else some orig
+      | none => some enc
+    | none => none
   match acc with
   | .public_ => pure ()
   | .private_ =>
     if hasClassAccess sym enclosingCls? declCls then pure ()
     else throw s!"cannot access private {desc} outside class '{declCls}'"
+  | .protected_ =>
+    match effEnc? with
+    | some enc =>
+      if isDerivedFrom sym enc declCls then pure ()
+      else throw s!"cannot access protected {desc} outside '{declCls}' hierarchy"
+    | none =>
+      throw s!"cannot access protected {desc} outside '{declCls}' hierarchy"
 
-/-- Extract canonical class name if `t` refers to a registered class/struct in `sym`. -/
+/-- Extract canonical class name if `t` refers to a registered class/struct/union in `sym`. -/
 def cppClassOfType? (sym : SymbolTable) (t : CppType) : Option String :=
   match t with
-  | .structTag [nm] _ | .named [nm] _ =>
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if sym.classes.contains nm then some nm else none
+  | _ => none
+
+/-- Resolve a direct or inherited field `fld` on `aggTy`, returning `(fi, baseDepth)`. -/
+def lookupClassFieldChain (sym : SymbolTable) (enclosingCls? : Option String)
+    (aggTy : CppType) (fld : String) : Except String (FieldInfo × Nat) := do
+  let clsNm ← match aggTy with
+    | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ => pure nm
+    | other => throw s!"member access '.{fld}' on non-aggregate type {repr other}"
+  let some ci := sym.classes.get? clsNm
+    | throw s!"unknown aggregate '{clsNm}' in field access '.{fld}'"
+  let chain := clsNm :: ci.ancestors
+  let mut hit? : Option (String × FieldInfo × Nat) := none
+  for idx in [:chain.length] do
+    let anc := chain[idx]!
+    if let some ancCi := sym.classes.get? anc then
+      if let some fi := ancCi.fields.find? (fun f => f.name == fld && f.name != "__base") then
+        hit? := some (anc, fi, idx)
+        break
+  let some (declCls, fi, depth) := hit?
+    | throw s!"field '{fld}' not found in '{clsNm}'"
+  checkMemberAccess sym enclosingCls? declCls fi.access s!"field '{declCls}::{fld}'"
+  pure (fi, depth)
+
+def projectBaseExpr (base : CppExpr) (depth : Nat) (fld : String) (isArrow : Bool) : CppExpr :=
+  if isArrow then
+    if depth == 0 then .arrow base fld
+    else
+      let b0 := CppExpr.arrow base "__base"
+      let bk := (List.range (depth - 1)).foldl (fun acc _ => .field acc "__base") b0
+      .field bk fld
+  else
+    let bk := (List.range depth).foldl (fun acc _ => .field acc "__base") base
+    .field bk fld
+
+def projectBaseLVal (base : CppLVal) (depth : Nat) (fld : String) : CppLVal :=
+  let bk := (List.range depth).foldl (fun acc _ => .dot acc "__base") base
+  .dot bk fld
+
+def projectArrowBaseLVal (ptr : CppExpr) (depth : Nat) (fld : String) : CppLVal :=
+  if depth == 0 then .arrow ptr fld
+  else
+    let b0 := CppLVal.arrow ptr "__base"
+    let bk := (List.range (depth - 1)).foldl (fun acc _ => .dot acc "__base") b0
+    .dot bk fld
+
+partial def resolvedExprToLVal? : CppExpr → Option CppLVal
+  | .var nm => some (.var nm)
+  | .unary .deref p => some (.deref p)
+  | .arrow p fld => some (.arrow p fld)
+  | .index a i => some (.index a i)
+  | .field b fld =>
+    match resolvedExprToLVal? b with
+    | some lv => some (.dot lv fld)
+    | none => some (.exprDot b fld)
+  | _ => none
+
+def cppTypeOfC0Int : C0Type → CppType
+  | .bool => .bool
+  | .int s w => .int s w
+  | .f64 => .f64
+  | _ => CppType.i32
+
+def isArithCppTy : CppType → Bool
+  | .bool | .int _ _ | .f64 => true
+  | _ => false
+
+def isIntCppTy : CppType → Bool
+  | .bool | .int _ _ => true
+  | _ => false
+
+def scopedEnumInfo? (sym : SymbolTable) : CppType → Option EnumInfo
+  | .enumTag [nm] _ | .named [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => if ei.isScoped then some ei else none
+    | none => none
+  | _ => none
+
+def unwrapUnscopedEnum (sym : SymbolTable) (t : CppType) : CppType :=
+  match t with
+  | .enumTag [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => if ei.isScoped then t else ei.baseTy.ty
+    | none => t
+  | _ => t
+
+def intPromoteExact : CppType → CppType
+  | .bool => CppType.i32
+  | .int s w => if w < 32 then CppType.i32 else .int s w
+  | t => t
+
+def usualArithCpp (t1 t2 : CppType) : Except String CppType := do
+  if t1 == .f64 || t2 == .f64 then return .f64
+  let p1 := intPromoteExact t1
+  let p2 := intPromoteExact t2
+  match p1, p2 with
+  | .int s1 n1, .int s2 n2 =>
+    if s1 == s2 then pure (.int s1 (Nat.max n1 n2))
+    else if !s1 && n1 >= n2 then pure p1
+    else if !s2 && n2 >= n1 then pure p2
+    else if s1 && n1 > n2 then pure p1
+    else pure p2
+  | _, _ => throw s!"invalid arithmetic operands: {repr t1}, {repr t2}"
+
+private partial def checkPtrConstCompatAux (depth : Nat) (outerTgtConst : Bool)
+    (s t : QualType) (ctxDesc : String) : Except String Unit := do
+  if s.isConst && !t.isConst then
+    throw s!"{ctxDesc}: cannot convert 'const T *' to non-const 'T *' (discards const qualifier)"
+  if depth > 0 && !s.isConst && t.isConst && !outerTgtConst then
+    throw s!"{ctxDesc}: unsafe multi-level pointer const conversion (missing intervening 'const')"
+  match s.ty, t.ty with
+  | .ptr s2, .ptr t2 =>
+    checkPtrConstCompatAux (depth + 1) (outerTgtConst && t.isConst) s2 t2 ctxDesc
+  | _, _ => pure ()
+
+/-- Check pointer qualification conversion `srcInner *` -> `tgtInner *` per ISO C++ §7.3.6. -/
+def checkPtrConstCompat (srcInner tgtInner : QualType) (ctxDesc : String) :
+    Except String Unit :=
+  checkPtrConstCompatAux 0 true srcInner tgtInner ctxDesc
+
+partial def stripNestedPtrConst (sym : SymbolTable) : CppType → CppType
+  | .ptr inner => .ptr { ty := stripNestedPtrConst sym inner.ty, isConst := false }
+  | t => unwrapUnscopedEnum sym t
+
+def c0BuiltinRetTy? : String → Option QualType
+  | "c0_rotl32" | "c0_rotr32" | "c0_clz32" | "c0_ctz32" | "c0_popcnt32" =>
+    some (QualType.plain CppType.u32)
+  | "c0_rotl64" | "c0_rotr64" | "c0_clz64" | "c0_ctz64" | "c0_popcnt64"
+  | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => some (QualType.plain CppType.u64)
+  | "c0_bits_to_f64" => some (QualType.plain .f64)
+  | "c0_prefetch0" | "c0_prefetch1" => some (QualType.plain .void)
   | _ => none
 
 /-! ## Function-Pointer Sentinels & Signature Compatibility Helpers -/
@@ -620,66 +793,15 @@ def resolveFnStemInScope (sym : SymbolTable) (curNs : List String) (usings : Sco
 
 /-! ## Preliminary C0 Layout Environment & Compile-Time Constant Evaluation -/
 
-/-- Convert a resolved `QualType` to raw `C0Type` for layout computation (`sizeof`/`offsetof`). -/
-partial def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except String C0Type := do
-  match qt.ty with
-  | .void => pure .void
-  | .bool => pure .bool
-  | .int s w => pure (.int s w)
-  | .f64 => pure .f64
-  | .ptr e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
-  | .ref e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
-  | .rvalRef e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
-  | .array e len? => pure (.array (← qualTypeToLayoutC0Type sym e) len?)
-  | .structTag [nm] _ | .named [nm] _ =>
-    if let some ci := sym.classes.get? nm then
-      pure (if ci.isUnion then .unionRef nm else .structRef nm)
-    else if let some ei := sym.enums.get? nm then
-      qualTypeToLayoutC0Type sym ei.baseTy
-    else pure (.structRef nm)
-  | .unionTag [nm] _ => pure (.unionRef nm)
-  | .enumTag [nm] _ =>
-    match sym.enums.get? nm with
-    | some ei => qualTypeToLayoutC0Type sym ei.baseTy
-    | none => pure .i32
-  | .anonAggregate isU flds =>
-    let c0Flds ← flds.mapM fun f => do
-      pure { name := f.name, ty := ← qualTypeToLayoutC0Type sym f.ty, bitWidth := f.bitWidth }
-    pure (.anonAggregate isU c0Flds)
-  | .tuple ts => pure (.tuple (← ts.mapM (qualTypeToLayoutC0Type sym)))
-  | .optional e =>
-    let et ← qualTypeToLayoutC0Type sym e
-    pure (.anonAggregate false [{ name := some "has_val", ty := .u8 },
-      { name := some "val", ty := et }])
-  | .expected ok err =>
-    let ot ← qualTypeToLayoutC0Type sym ok
-    let et ← qualTypeToLayoutC0Type sym err
-    if ot == .void then
-      pure (.anonAggregate false [{ name := some "ok", ty := .u8 },
-        { name := some "err", ty := et }])
-    else
-      pure (.anonAggregate false [{ name := some "ok", ty := .u8 },
-        { name := some "val", ty := ot }, { name := some "err", ty := et }])
-  | .span e =>
-    let et ← qualTypeToLayoutC0Type sym e
-    pure (.anonAggregate false [{ name := some "data", ty := .ptr et },
-      { name := some "len", ty := .u64 }])
-  | .uniquePtr e =>
-    let et ← qualTypeToLayoutC0Type sym e
-    pure (.anonAggregate false [{ name := some "m_ptr", ty := .ptr et },
-      { name := some "m_heap", ty := .ptr .void }])
-  | .boringArray e =>
-    let et ← qualTypeToLayoutC0Type sym e
-    pure (.anonAggregate false [{ name := some "m_data", ty := .ptr et },
-      { name := some "m_size", ty := .u64 },
-      { name := some "m_heap", ty := .ptr .void }])
-  | .inplaceVector e cap =>
-    let et ← qualTypeToLayoutC0Type sym e
-    let n := if cap == 0 then 1 else cap
-    pure (.anonAggregate false [{ name := some "m_data", ty := .array et (some n) },
-      { name := some "m_size", ty := .u64 }])
-  | .fnPtr _ _ => pure .u32
-  | other => throw s!"cannot compute C0 layout for type {repr other}"
+private def symEnumBase? (sym : SymbolTable) (p : List String) : Option QualType :=
+  match p with
+  | [nm] => (sym.enums.get? nm).map (·.baseTy)
+  | _ => none
+
+private def symAggRef? (sym : SymbolTable) (p : List String) : Option C0Type :=
+  match p with
+  | [nm] => (sym.classes.get? nm).map fun ci => if ci.isUnion then .unionRef nm else .structRef nm
+  | _ => none
 
 /-- Build a `C0.LayoutEnv` from all structs/classes/unions registered so far in `sym`. -/
 def buildCppLayoutEnv (sym : SymbolTable) : LayoutEnv := Id.run do
@@ -695,79 +817,56 @@ def buildCppLayoutEnv (sym : SymbolTable) : LayoutEnv := Id.run do
       else structs := structs.insert nm lay
   return { structs, unions }
 
+/-- Construct a `ConstEvalScope` backed by `sym` at `(curNs, usings)`. -/
+def SymbolTable.toConstEvalScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (extraConsts : Std.HashMap String Int := {}) (allowFnCalls : Bool := false)
+    (checkQualLocals : Bool := false) (refAsPtr : Bool := true) : ConstEvalScope :=
+  let scopeFor (fnNs? : Option (List String)) : List String × ScopeUsings :=
+    let ns := fnNs?.getD curNs
+    (ns, if fnNs?.isSome then sym.activeUsings ns else usings)
+  {
+    layoutEnv := buildCppLayoutEnv sym
+    lookupEnumBase := symEnumBase? sym
+    resolveAggRef? := symAggRef? sym
+    resolveType := fun fnNs? qt =>
+      let (ns, us) := scopeFor fnNs?
+      resolveTypeInScope sym ns us qt
+    lookupConst := fun fnNs? path isG _ =>
+      let (ns, us) := scopeFor fnNs?
+      (resolveConstInScope sym ns us path isG).map fun res? =>
+        res?.map fun (cty, v) => (some cty, v)
+    lookupSizeofSym? := fun fnNs? path isG =>
+      let (ns, us) := scopeFor fnNs?
+      match resolveConstInScope sym ns us path isG with
+      | .ok (some (cty, _)) => some cty
+      | _ =>
+        match resolveFnStemInScope sym ns us path isG with
+        | .ok (some canon) =>
+          (sym.constTables.get? canon).map fun (et, n) =>
+            QualType.mkConst (.array et (some n))
+        | _ => none
+    extraIntLocals := extraConsts
+    refAsPtr
+    allowFnCalls
+    checkQualLocals
+  }
+
+/-- Convert a resolved `QualType` to raw `C0Type` for layout computation (`sizeof`/`offsetof`). -/
+def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except String C0Type :=
+  constQualTypeToC0TypeCore {} id (symEnumBase? sym) qt (resolveAggRef? := symAggRef? sym)
+    (refAsPtr := true)
+
 /-- Normalize integer constant `v` to match the width and signedness of C++ type `qt`. -/
-partial def normalizeIntConstForTy (sym : SymbolTable) (qt : QualType) (v : Int) : Int :=
-  match qt.ty with
-  | .bool => if v != 0 then 1 else 0
-  | .int isSigned w =>
-    if w == 8 || w == 16 || w == 32 || w == 64 then
-      let m : Int := Int.ofNat (2 ^ w)
-      let r := v % m
-      let u := if r < 0 then r + m else r
-      if !isSigned then u
-      else
-        let half : Int := Int.ofNat (2 ^ (w - 1))
-        if u >= half then u - m else u
-    else v
-  | .ptr _ | .nullptrTy =>
-    let m : Int := Int.ofNat (2 ^ 64)
-    let r := v % m
-    if r < 0 then r + m else r
-  | .enumTag [nm] _ | .named [nm] _ =>
-    match sym.enums.get? nm with
-    | some ei => normalizeIntConstForTy sym ei.baseTy v
-    | none => v
-  | _ => v
+def normalizeIntConstForTy (sym : SymbolTable) (qt : QualType) (v : Int) : Int :=
+  normalizeConstForTyCore id (symEnumBase? sym) qt v
 
 /-- Construct the C0-typed literal/cast expression for compile-time constant `val`. -/
-partial def mkConstLiteralExpr (sym : SymbolTable) (cty : QualType) (val : Int) : CppExpr :=
-  let nv := normalizeIntConstForTy sym cty val
-  let rec fromBase : CppType → CppExpr
-    | .bool => .boolLit (nv != 0)
-    | .int false 64 => .intLit nv .ull true
-    | .int true 64 => .intLit nv .ll true
-    | .int false 32 => .intLit nv .u true
-    | .int true 32 => .intLit nv .none true
-    | .int s w =>
-      if w == 8 || w == 16 then
-        .cast (QualType.plain (.int s w)) (.intLit nv .none true)
-      else .intLit nv .none true
-    | .enumTag [nm] _ | .named [nm] _ =>
-      match sym.enums.get? nm with
-      | some ei => fromBase ei.baseTy.ty
-      | none => .intLit nv .none true
-    | _ => .intLit nv .none true
-  fromBase cty.ty
+def mkConstLiteralExpr (sym : SymbolTable) (cty : QualType) (val : Int) : CppExpr :=
+  mkTypedConstExprCore id (symEnumBase? sym) cty val
 
 /-- Convert `(qt, v)` into a typed C99/C++ `ConstInt` using `sym` enum underlying types. -/
-partial def constIntOfQualType (sym : SymbolTable) (qt : QualType) (v : Int) : ConstInt :=
-  match qt.ty with
-  | .bool => constIntOfBool (v != 0)
-  | .int s w =>
-    if w == 8 || w == 16 || w == 32 || w == 64 then constIntOfSignedBits s w v
-    else constIntOfLit v .none true
-  | .ptr _ | .nullptrTy => constIntOfSignedBits false 64 v
-  | .enumTag [nm] _ | .named [nm] _ =>
-    match sym.enums.get? nm with
-    | some ei => constIntOfQualType sym ei.baseTy v
-    | none => constIntOfLit v .none true
-  | _ => constIntOfLit v .none true
-
-/-- Convert a typed `ConstInt` back into a `QualType` (`bool` or `.int signed bits`). -/
-def qualTypeOfConstInt (c : ConstInt) : QualType :=
-  if c.isBool then QualType.plain .bool
-  else QualType.plain (.int c.signed c.bits)
-
-/-- Evaluate a C0/C++0 binary operator on compile-time `Int` values, using floor division
-(`Int.fdiv`) for arithmetic right-shift of negative integers. -/
-def evalCppConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
-  if op == .shr then
-    if vb < 0 || vb >= 64 then
-      throw s!"shift count {vb} out of range [0, 64) in constant expression"
-    else
-      pure (Int.fdiv va ((2 : Int) ^ vb.toNat))
-  else
-    evalConstBinOp op va vb
+def constIntOfQualType (sym : SymbolTable) (qt : QualType) (v : Int) : ConstInt :=
+  constIntOfQualTypeCore id (symEnumBase? sym) qt v
 
 /-- Check whether `s` contains a `continue` belonging to an enclosing loop (not nested loops). -/
 partial def stmtHasUnnestedContinue : CppStmt → Bool
@@ -811,102 +910,13 @@ def buildHoistedDoWhileStmt {m : Type → Type} [Monad m] (freshTmp : String →
 
 /-- Evaluate a C++0 integer constant expression with exact C++ signedness & width in scope
 `(curNs, usings)`. -/
-partial def evalCppConstTyped (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
-    (extraConsts : Std.HashMap String Int := {}) : CppExpr → Except String ConstInt
-  | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
-  | .boolLit b => pure (constIntOfBool b)
-  | .var nm =>
-    if let some v := extraConsts.get? nm then pure (constIntOfLit v .none true)
-    else do
-      match ← resolveConstInScope sym curNs usings [nm] false with
-      | some (cty, v) => pure (constIntOfQualType sym cty v)
-      | none => throw s!"unknown constant '{nm}' in constant integer expression"
-  | .qualVar path isG => do
-    match ← resolveConstInScope sym curNs usings path isG with
-    | some (cty, v) => pure (constIntOfQualType sym cty v)
-    | none => throw s!"unknown constant '{String.intercalate "::" path}' in constant expression"
-  | .cast ty e | .staticCast ty e | .reinterpretCast ty e => do
-    let c ← evalCppConstTyped sym curNs usings extraConsts e
-    let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-    pure (constIntOfQualType sym rty c.val)
-  | .sizeofTy ty => do
-    let rty ← resolveTypeInScope sym curNs usings ty
-    let c0ty ← qualTypeToLayoutC0Type sym rty
-    let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-    pure (constIntOfSignedBits false 64 (Int.ofNat sz))
-  | .alignofTy ty => do
-    let rty ← resolveTypeInScope sym curNs usings ty
-    let c0ty ← qualTypeToLayoutC0Type sym rty
-    let (_, al) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-    pure (constIntOfSignedBits false 64 (Int.ofNat al))
-  | .sizeofExpr sub => do
-    let tyOpt : Option QualType := match sub with
-      | .boolLit _ => some (QualType.plain .bool)
-      | .intLit v suf isDec =>
-        match intLitType v suf isDec with
-        | .int s w => some (QualType.plain (.int s w))
-        | _ => some (QualType.plain CppType.i32)
-      | .cast t _ | .staticCast t _ | .reinterpretCast t _ =>
-        some ((resolveTypeInScope sym curNs usings t).toOption.getD t)
-      | .var nm =>
-        match resolveConstInScope sym curNs usings [nm] false with
-        | .ok (some (cty, _)) => some cty
-        | _ => match resolveFnStemInScope sym curNs usings [nm] false with
-          | .ok (some canon) =>
-            (sym.constTables.get? canon).map fun (et, n) =>
-              QualType.mkConst (.array et (some n))
-          | _ => none
-      | .qualVar path isG =>
-        match resolveConstInScope sym curNs usings path isG with
-        | .ok (some (cty, _)) => some cty
-        | _ => none
-      | _ => none
-    match tyOpt with
-    | some qt =>
-      let c0ty ← qualTypeToLayoutC0Type sym qt
-      let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-      pure (constIntOfSignedBits false 64 (Int.ofNat sz))
-    | none => throw s!"unsupported 'sizeof(expr)' in C++0 constant expression: {repr sub}"
-  | .offsetof ty fld => do
-    let rty ← resolveTypeInScope sym curNs usings ty
-    let c0ty ← qualTypeToLayoutC0Type sym rty
-    let off ← fieldByteOffset (buildCppLayoutEnv sym) c0ty fld
-    pure (constIntOfSignedBits false 64 (Int.ofNat off))
-  | .unary op e => do
-    evalConstIntUnary op (← evalCppConstTyped sym curNs usings extraConsts e)
-  | .binary .logand a b => do
-    let va ← evalCppConstTyped sym curNs usings extraConsts a
-    if va.val == 0 then pure (constIntOfBool false)
-    else do
-      let vb ← evalCppConstTyped sym curNs usings extraConsts b
-      pure (constIntOfBool (vb.val != 0))
-  | .binary .logor a b => do
-    let va ← evalCppConstTyped sym curNs usings extraConsts a
-    if va.val != 0 then pure (constIntOfBool true)
-    else do
-      let vb ← evalCppConstTyped sym curNs usings extraConsts b
-      pure (constIntOfBool (vb.val != 0))
-  | .binary op a b => do
-    let ca ← evalCppConstTyped sym curNs usings extraConsts a
-    let cb ← evalCppConstTyped sym curNs usings extraConsts b
-    evalConstIntBinary op ca cb
-  | .ternary c t e => do
-    let vc ← evalCppConstTyped sym curNs usings extraConsts c
-    let (chosen, other) := if vc.val != 0 then (t, e) else (e, t)
-    let res ← evalCppConstTyped sym curNs usings extraConsts chosen
-    match evalCppConstTyped sym curNs usings extraConsts other with
-    | .ok otherRes =>
-      if res.isBool && otherRes.isBool then pure res
-      else
-        let pr := res.promote
-        let po := otherRes.promote
-        let (cs, cw) := usualArithSignedBits pr.signed pr.bits po.signed po.bits
-        pure (constIntOfSignedBits cs cw pr.val)
-    | .error _ => pure res
-  | other => throw s!"unsupported expression in C++0 constant integer expression: {repr other}"
+def evalCppConstTyped (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (extraConsts : Std.HashMap String Int := {}) (e : CppExpr) : Except String ConstInt :=
+  evalConstTypedWithScope (sym.toConstEvalScope curNs usings extraConsts (allowFnCalls := false))
+    curNs none {} 2048 e
 
 /-- Evaluate a C++0 integer constant expression in scope `(curNs, usings)`. -/
-partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
     (extraConsts : Std.HashMap String Int := {}) (e : CppExpr) : Except String Int := do
   pure (← evalCppConstTyped sym curNs usings extraConsts e).val
 
@@ -925,7 +935,8 @@ private partial def checkExternCType (fnName : String) (qt : QualType) : Except 
   | .tuple ts => ts.forM (checkExternCType fnName)
   | _ => pure ()
 
-private def inferConstexprAutoType (sym : SymbolTable) (curNs : List String)
+/-- Infer the resolved `const` type of a `constexpr auto` initializer given evaluated `val`. -/
+def inferConstexprAutoType (sym : SymbolTable) (curNs : List String)
     (usings : ScopeUsings) (e : CppExpr) (val : Int) : QualType :=
   match e with
   | .boolLit _ => QualType.mkConst .bool
@@ -954,7 +965,9 @@ private def isSimpleSroaScalar (sym : SymbolTable) (qt : QualType) : Bool :=
   | .enumTag _ _ => true
   | .structTag [nm] _ =>
     match sym.classes.get? nm with
-    | some ci => ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8
+    | some ci =>
+      !ci.isPolymorphic &&
+        (ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8)
     | none => false
   | _ => false
 
@@ -975,11 +988,22 @@ private def paramSigsEqual (a b : List ParamDecl) : Bool :=
 
 /-! ## Pass 1 Driver: `resolveNamespacesAndCollect` -/
 
+private partial def declsHaveObjFeatures (decls : List CppDecl) : Bool :=
+  decls.any fun
+    | .namespaceDecl _ inner | .externCDecl inner => declsHaveObjFeatures inner
+    | .classDecl cd =>
+      !cd.bases.isEmpty || cd.isFinal ||
+      cd.methods.any (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
+      (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
+        |>.getD false)
+    | _ => false
+
 private structure CollectState where
   sym : SymbolTable := {}
   flatDecls : List CppDecl := []
   typeOrigins : Std.HashMap String (List String) := {}
   valOrigins : Std.HashMap String (List String) := {}
+  deferAsserts : Bool := false
 
 private abbrev CollectM := StateT CollectState (Except String)
 
@@ -1020,11 +1044,22 @@ where
     | .staticAssert c msg => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
-      let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} c)
-      if v == 0 then
-        throw s!"static assertion failed: \"{msg}\""
-      modify fun st =>
-        { st with flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg] }
+      if st.deferAsserts then
+        modify fun st => {
+          st with
+          sym := {
+            st.sym with
+            deferredStaticAsserts :=
+              st.sym.deferredStaticAsserts ++ [(curNs, activeU, c, msg)]
+          }
+          flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg]
+        }
+      else
+        let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} c)
+        if v == 0 then
+          throw s!"static assertion failed: \"{msg}\""
+        modify fun st =>
+          { st with flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg] }
     | .usingDecl u => do
       let nsKey := manglePath curNs
       let st ← get
@@ -1233,7 +1268,7 @@ where
       let kind := classifyClassKind st.sym cd.isUnion szBytes fieldInfos
       let ci : ClassInfo := {
         canonName, nsPath := curNs, rawName := cd.name
-        isClass := cd.isClass, isUnion := cd.isUnion
+        isClass := cd.isClass, isUnion := cd.isUnion, isFinal := cd.isFinal
         kind, sizeBytes := szBytes, alignBytes := alBytes, fieldLocs := fLocs
         fields := fieldInfos
         hasUserDtor := cd.dtor.isSome
@@ -1255,7 +1290,7 @@ where
           promotedCallMethods := promotedCallMethods ++ [{
             name := "__op_call", retTy := od.retTy, params := od.params, body := od.body
             access := od.access, isConst := od.isConst, isStatic := false
-            isInline := od.isInline
+            isInline := od.isInline, inlineAttr := od.inlineAttr
           }]
         else
           keptOps := keptOps ++ [od]
@@ -1360,7 +1395,7 @@ where
           pure { p with ty := pty }
         let fd' : FnDecl := {
           name := "__op_call", qualClass := some [clsCanon], isStatic := false
-          isInline := od.isInline, isConstMethod := od.isConst
+          isInline := od.isInline, inlineAttr := od.inlineAttr, isConstMethod := od.isConst
           retTy, params, body := od.body
         }
         modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
@@ -1408,9 +1443,24 @@ where
       let elemTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU td.elemTy)
       let canon := manglePath (curNs ++ [td.name])
       checkUniqueOrigin false canon (curNs ++ [td.name])
-      let tblLen := match td.strInit with
-        | some s => s.length + 1
+      let initLen := match td.strInit with
+        | some s => s.utf8ByteSize
         | none => td.init.length
+      let tblLen ← match td.lenExpr with
+        | some le =>
+          let n ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} le)
+          if n ≤ 0 then
+            throw s!"constant table '{td.name}' length must be positive, got {n}"
+          let expLen := n.toNat
+          if initLen > expLen then
+            match td.strInit with
+            | some _ =>
+              throw s!"initializer-string too long ({initLen} > {expLen}) for '{td.name}'"
+            | none =>
+              throw s!"excess elements ({initLen} > {expLen}) in constant table '{td.name}'"
+          pure expLen
+        | none =>
+          pure (match td.strInit with | some _ => initLen + 1 | none => initLen)
       let td' := { td with elemTy, name := canon }
       modify fun st => {
         st with
@@ -1478,10 +1528,19 @@ private def finalizeFunctionMangling (st : CollectState) : Except String Collect
     flatDecls := flatDecls'
   }
 
+/-- Evaluate any `static_assert`s deferred until after `Hierarchy` layout & `VTAG` injection. -/
+def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable := do
+  for (ns, us, c, msg) in sym.deferredStaticAsserts do
+    let v ← evalCppConstInt sym ns us {} c
+    if v == 0 then
+      throw s!"static assertion failed: \"{msg}\""
+  pure { sym with deferredStaticAsserts := [] }
+
 /-- Pass 1 entry point: flatten namespaces, resolve `using`/aliases/`enum class`/`constexpr`,
 validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
 def resolveNamespacesAndCollect (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
-  let (_, st) ← (collectDecls [] false unit.decls).run {}
+  let hasObj := declsHaveObjFeatures unit.decls
+  let (_, st) ← (collectDecls [] false unit.decls).run { deferAsserts := hasObj }
   let st' ← finalizeFunctionMangling st
   pure ({ decls := st'.flatDecls }, st'.sym)
 

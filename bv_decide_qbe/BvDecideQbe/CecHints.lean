@@ -134,24 +134,50 @@ private def makePiPats256 (nPi : Nat) (seed : UInt64 := 0x5EED20265EED2026) : Ar
       if bitIdx % 4 < 2 then w0 := w0 ||| ((1 : UInt64) <<< 6)
       if bitIdx % 3 == 0 then w0 := w0 ||| ((1 : UInt64) <<< 7)
       w0 := w0 &&& (~~~(1 : UInt64)) -- pattern 0 = all 0s
+      -- Keep 8 dense (~87.5%-ones) patterns in bits 8..15 of w0 for wide AND-tree circuits.
+      w0 := (w0 &&& 0xFFFFFFFFFFFF00FF) ||| ((x2 ||| x3 ||| x4) &&& 0x000000000000FF00)
       -- w1: ~90% complementary between a and b (`a^b` propagate chains stay live!)
       let mut baseProp := x2 ^^^ ((bitIdx.toUInt64 + 1) * 0xBF58476D1CE4E5B9)
       baseProp := xorshift64 baseProp
-      let mut flipMask : UInt64 := (x3 &&& x4 &&& (x2 >>> 3)) -- ~12.5% ones
+      let flipMask : UInt64 := (x3 &&& x4 &&& (x2 >>> 3)) -- ~12.5% ones
       if isHi then baseProp := ~~~baseProp
       let w1 := baseProp ^^^ flipMask
-      -- w2: ~87.5% ones (dense generate / AND chains stay distinct)
-      let w2 := x2 ||| x3 ||| x4
-      -- w3: 64 prefix-window boundary patterns breaking wide-AND/OR span collisions.
-      -- For `isHi = false`, bit `b` is 1 iff `bucket >= b`;
-      -- for `isHi = true`, bit `b` is 0 iff `bucket >= b`.
-      let bucket := min 63 ((bitIdx * 64) / half)
-      let maskLo : UInt64 :=
-        if bucket == 63 then 0xFFFFFFFFFFFFFFFF
-        else ((1 : UInt64) <<< (bucket + 1).toUInt64) - 1
-      let w3 : UInt64 :=
-        if !isHi then maskLo
-        else (~~~maskLo) &&& x4
+      -- w2: 64 lower-ray propagate patterns (`p_k = 1` iff `bucket <= q`), uniquely identifying
+      -- the upper endpoint `hi` of every propagate tree `P_{lo..hi}` alongside `w3`'s `lo`.
+      -- w3: 64 carry-generate/propagate interval patterns breaking prefix-span collisions.
+      -- Pattern `p` generates at bucket `p` (`1, 1`), propagates above `p` (`1, 0`), and
+      -- kills below `p` (`0, 0`), giving every `[lo..hi]` carry window a distinct signature.
+      -- When `nPi` is divisible by 3, split `w2`/`w3` into 32 2-op + 32 3-op CSA patterns.
+      let (w2, w3) : UInt64 × UInt64 :=
+        if nPi >= 6 && nPi % 3 == 0 then
+          let b2 := min 31 ((bitIdx * 32) / half)
+          let m2 : UInt64 := ((1 : UInt64) <<< (b2 + 1).toUInt64) - 1
+          let ge2 : UInt64 := (0xFFFFFFFF : UInt64) <<< b2.toUInt64
+          let lo2 : UInt64 := if !isHi then ge2 &&& 0xFFFFFFFF else 0
+          let lo3 : UInt64 :=
+            if !isHi then m2 else if i < 2 * half then (1 : UInt64) <<< b2.toUInt64 else 0
+          let third := nPi / 3
+          let b3 := min 31 (((i % third) * 32) / third)
+          let m3 : UInt64 := ((1 : UInt64) <<< (b3 + 1).toUInt64) - 1
+          let ge3 : UInt64 := ((0xFFFFFFFF : UInt64) <<< b3.toUInt64) &&& 0xFFFFFFFF
+          let hi2 : UInt64 := if i < third then ge3 <<< 32 else 0
+          let hi3 : UInt64 :=
+            if i < third then m3 <<< 32
+            else if i < 2 * third then (1 : UInt64) <<< (32 + b3).toUInt64
+            else 0
+          (lo2 ||| hi2, lo3 ||| hi3)
+        else
+          let bucket := min 63 ((bitIdx * 64) / half)
+          let maskLo : UInt64 :=
+            if bucket == 63 then 0xFFFFFFFFFFFFFFFF
+            else ((1 : UInt64) <<< (bucket + 1).toUInt64) - 1
+          let maskGe : UInt64 := 0xFFFFFFFFFFFFFFFF <<< bucket.toUInt64
+          let v2 : UInt64 := if !isHi then maskGe else if i < 2 * half then 0 else x3
+          let v3 : UInt64 :=
+            if !isHi then maskLo
+            else if i < 2 * half then (1 : UInt64) <<< bucket.toUInt64
+            else x4
+          (v2, v3)
       pats := pats.push ⟨w0, w1, w2, w3⟩
     return pats
 
@@ -552,13 +578,15 @@ private def dpllRefute (g : WAig) (cone : Array UInt32) (lhs rhs : UInt32)
     revNode := rn4
     clauses := clauses.push #[tl, rl]
     clauses := clauses.push #[tl ^^^ 1, rl ^^^ 1]
+  let nConeVars := cone.size
   let nv := revNode.size
   let mut watch : Array (Array Nat) := Array.replicate (2 * nv) #[]
   let mut val : Array Int := Array.replicate nv (-1)
   let mut phase : Array Nat := Array.replicate nv 0
   let mut level : Array Nat := Array.replicate nv 0
   let mut reason : Array Int := Array.replicate nv (-1)
-  let mut act : Array Nat := Array.replicate nv 1
+  let mut act : Array Nat := Array.ofFn fun (i : Fin nv) =>
+    if i.val < nConeVars then 4 + i.val else 1
   let mut trail : Array Nat := Array.emptyWithCapacity nv
   let mut lim : Array Nat := #[]
   let mut q : Array Nat := #[]
@@ -928,14 +956,17 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
     for _ in [:gates.size] do
       subst := subst.push 0
     let mut ops : Array (UInt32 × Array UInt32) := #[]
-    let mut sigMap : Std.HashMap SimSig UInt32 := Std.HashMap.emptyWithCapacity origLen
-    sigMap := sigMap.insert SimSig.zero 0
+    let mut sigMap : Std.HashMap SimSig (Array UInt32) :=
+      Std.HashMap.emptyWithCapacity origLen
+    sigMap := sigMap.insert SimSig.zero #[0]
     for i in [1 : nPi + 1] do
       let sg := sims.getD i SimSig.zero
       let pol := (sg.w0 &&& 1).toUInt32
       let key := if pol != 0 then sg.not else sg
-      if !sigMap.contains key then
-        sigMap := sigMap.insert key ((2 * i).toUInt32 ^^^ pol)
+      let lit := (2 * i).toUInt32 ^^^ pol
+      let prev := sigMap.getD key #[]
+      if prev.size < 8 && !prev.contains lit then
+        sigMap := sigMap.insert key (prev.push lit)
     let mut cur := nPi + 1
     let mut mergedCount := 0
     let mut simMergedCount := 0
@@ -958,80 +989,81 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
       let sg := sims.getD g SimSig.zero
       let sgPol := (sg.w0 &&& 1).toUInt32
       let key := if sgPol != 0 then sg.not else sg
-      let rOpt := match sigMap.get? key with
-        | some br => some (br ^^^ sgPol)
-        | none => none
-      let mut merged := false
-      if totalWork < maxTotalConeWork then
-        if let some rw := rOpt then
-          if rw != tw && satFails.getD (rw >>> 1) 0 < 4 then
-            match verifyEquivSim waig tw rw cecSimMaxCut with
-            | .proved cut cone =>
-              totalWork := totalWork + cut.size + cone.size + 1
-              if cur < g + 1 then
-                ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
-                if canFraigProof then
-                  proofSteps := proofSteps.push (.strash pendingHints.size pendingHints)
-                  pendingHints := #[]
-                cur := g + 1
-              ops := ops.push (cehOpEquivSim,
-                #[g.toUInt32, rw, 0, cut.size.toUInt32, cone.size.toUInt32] ++ cut ++ cone)
-              if canFraigProof then
-                match dpllRefute waig cone tw rw 800 with
-                | .unsat rupLems =>
-                  if cone.size > maxConeSz then maxConeSz := cone.size
-                  proofSteps := proofSteps.push (.equivRup g rw (cone.map UInt32.toNat) rupLems)
-                | _ =>
-                  let mut simOk := false
-                  if let some fbCone := waig.extractConeBounded tw rw false 512 then
-                    if let .unsat rupLems := dpllRefute waig fbCone tw rw 800 then
-                      if fbCone.size > maxConeSz then maxConeSz := fbCone.size
-                      proofSteps := proofSteps.push
-                        (.equivRup g rw (fbCone.map UInt32.toNat) rupLems)
-                      simOk := true
-                  if !simOk then canFraigProof := false
-              subst := subst.set! g rw
-              merged := true
-              mergedCount := mergedCount + 1
-              simMergedCount := simMergedCount + 1
-            | .cexPi _ =>
-              satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
-            | .unknown =>
-              if let some cone1 := waig.extractConeBounded tw rw true 512 then
-                totalWork := totalWork + cone1.size + 1
-                let mut st := dpllRefute waig cone1 tw rw 400
-                let mut cone := cone1
-                if let .sat _ := st then
-                  if let some cone2 := waig.extractConeBounded tw rw false 512 then
-                    totalWork := totalWork + cone2.size + 1
-                    cone := cone2
-                    st := dpllRefute waig cone2 tw rw 400
-                  else
-                    st := .unknown
-                match st with
-                | .unsat rupLems =>
-                  if cur < g + 1 then
-                    ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
-                    if canFraigProof then
-                      proofSteps := proofSteps.push (.strash pendingHints.size pendingHints)
-                      pendingHints := #[]
-                    cur := g + 1
-                  ops := ops.push (cehOpEquivSat,
-                    #[g.toUInt32, rw, 0, cone.size.toUInt32] ++ cone)
+      let normTw := tw ^^^ sgPol
+      let cands := sigMap.getD key #[]
+      let mut merged := cands.contains normTw
+      if !merged && totalWork < maxTotalConeWork then
+        for br in cands do
+          if !merged && totalWork < maxTotalConeWork then
+            let rw := br ^^^ sgPol
+            if rw != tw && satFails.getD (rw >>> 1) 0 < 12 then
+              match verifyEquivSim waig tw rw cecSimMaxCut with
+              | .proved cut cone =>
+                totalWork := totalWork + cut.size + cone.size + 1
+                if cur < g + 1 then
+                  ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
                   if canFraigProof then
+                    proofSteps := proofSteps.push (.strash pendingHints.size pendingHints)
+                    pendingHints := #[]
+                  cur := g + 1
+                ops := ops.push (cehOpEquivSim,
+                  #[g.toUInt32, rw, 0, cut.size.toUInt32, cone.size.toUInt32] ++ cut ++ cone)
+                if canFraigProof then
+                  match dpllRefute waig cone tw rw 800 with
+                  | .unsat rupLems =>
                     if cone.size > maxConeSz then maxConeSz := cone.size
                     proofSteps := proofSteps.push (.equivRup g rw (cone.map UInt32.toNat) rupLems)
-                  subst := subst.set! g rw
-                  merged := true
-                  mergedCount := mergedCount + 1
-                | .sat _ =>
-                  satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
-                | .unknown => pure ()
-              else
-                totalWork := totalWork + 64
-      if !merged then
-        if !sigMap.contains key then
-          sigMap := sigMap.insert key (tw ^^^ sgPol)
+                  | _ =>
+                    let mut simOk := false
+                    if let some fbCone := waig.extractConeBounded tw rw false 512 then
+                      if let .unsat rupLems := dpllRefute waig fbCone tw rw 800 then
+                        if fbCone.size > maxConeSz then maxConeSz := fbCone.size
+                        proofSteps := proofSteps.push
+                          (.equivRup g rw (fbCone.map UInt32.toNat) rupLems)
+                        simOk := true
+                    if !simOk then canFraigProof := false
+                subst := subst.set! g rw
+                merged := true
+                mergedCount := mergedCount + 1
+                simMergedCount := simMergedCount + 1
+              | .cexPi _ =>
+                satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
+              | .unknown =>
+                if let some cone1 := waig.extractConeBounded tw rw true 1024 then
+                  totalWork := totalWork + cone1.size + 1
+                  let mut st := dpllRefute waig cone1 tw rw 2500
+                  let mut cone := cone1
+                  if let .sat _ := st then
+                    if let some cone2 := waig.extractConeBounded tw rw false 1024 then
+                      totalWork := totalWork + cone2.size + 1
+                      cone := cone2
+                      st := dpllRefute waig cone2 tw rw 2500
+                    else
+                      st := .unknown
+                  match st with
+                  | .unsat rupLems =>
+                    if cur < g + 1 then
+                      ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
+                      if canFraigProof then
+                        proofSteps := proofSteps.push (.strash pendingHints.size pendingHints)
+                        pendingHints := #[]
+                      cur := g + 1
+                    ops := ops.push (cehOpEquivSat,
+                      #[g.toUInt32, rw, 0, cone.size.toUInt32] ++ cone)
+                    if canFraigProof then
+                      if cone.size > maxConeSz then maxConeSz := cone.size
+                      proofSteps := proofSteps.push
+                        (.equivRup g rw (cone.map UInt32.toNat) rupLems)
+                    subst := subst.set! g rw
+                    merged := true
+                    mergedCount := mergedCount + 1
+                  | .sat _ =>
+                    satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
+                  | .unknown => pure ()
+                else
+                  totalWork := totalWork + 64
+      if !merged && cands.size < 8 then
+        sigMap := sigMap.insert key (cands.push normTw)
     if cur < origLen then
       ops := ops.push (cehOpStrash, #[origLen.toUInt32])
       if canFraigProof then

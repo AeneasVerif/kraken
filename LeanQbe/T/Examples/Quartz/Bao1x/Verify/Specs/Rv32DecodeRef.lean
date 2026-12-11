@@ -4,8 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 
-@[expose] public section
+public section
 
 /-!
 # Plain-Lean RISC-V Decode & RV32C Decompressor Specification
@@ -37,53 +38,54 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
 
 /-! ## 1. Plain-Lean RV32 Encoders, Field Extractors & Legal Predicates -/
 
-abbrev opLoad    : BitVec 7 := 0b0000011#7
-abbrev opMiscMem : BitVec 7 := 0b0001111#7
-abbrev opImm     : BitVec 7 := 0b0010011#7
-abbrev opAuipc   : BitVec 7 := 0b0010111#7
-abbrev opStore   : BitVec 7 := 0b0100011#7
-abbrev opAmo     : BitVec 7 := 0b0101111#7
-abbrev opReg     : BitVec 7 := 0b0110011#7
-abbrev opLui     : BitVec 7 := 0b0110111#7
-abbrev opBranch  : BitVec 7 := 0b1100011#7
-abbrev opJalr    : BitVec 7 := 0b1100111#7
-abbrev opJal     : BitVec 7 := 0b1101111#7
-abbrev opSystem  : BitVec 7 := 0b1110011#7
+abbrev opLoad    : BitVec 7 := Arch.VexRiscv.Decode.opLoad
+abbrev opMiscMem : BitVec 7 := Arch.VexRiscv.Decode.opMiscMem
+abbrev opImm     : BitVec 7 := Arch.VexRiscv.Decode.opImm
+abbrev opAuipc   : BitVec 7 := Arch.VexRiscv.Decode.opAuipc
+abbrev opStore   : BitVec 7 := Arch.VexRiscv.Decode.opStore
+abbrev opAmo     : BitVec 7 := Arch.VexRiscv.Decode.opAmo
+abbrev opReg     : BitVec 7 := Arch.VexRiscv.Decode.opReg
+abbrev opLui     : BitVec 7 := Arch.VexRiscv.Decode.opLui
+abbrev opBranch  : BitVec 7 := Arch.VexRiscv.Decode.opBranch
+abbrev opJalr    : BitVec 7 := Arch.VexRiscv.Decode.opJalr
+abbrev opJal     : BitVec 7 := Arch.VexRiscv.Decode.opJal
+abbrev opSystem  : BitVec 7 := Arch.VexRiscv.Decode.opSystem
 
-def encR (f7 : BitVec 7) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5) (op : BitVec 7) :
-    BitVec 32 :=
+@[expose] def encR (f7 : BitVec 7) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5)
+    (op : BitVec 7) : BitVec 32 :=
   f7 ++ (rs2 ++ (rs1 ++ (f3 ++ (rd ++ op))))
 
-def encI (imm12 : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5) (op : BitVec 7) :
-    BitVec 32 :=
+@[expose] def encI (imm12 : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5)
+    (op : BitVec 7) : BitVec 32 :=
   imm12 ++ (rs1 ++ (f3 ++ (rd ++ op)))
 
-def encS (imm12 : BitVec 12) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (op : BitVec 7) : BitVec 32 :=
+@[expose] def encS (imm12 : BitVec 12) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (op : BitVec 7) :
+    BitVec 32 :=
   imm12.extractLsb' 5 7 ++ (rs2 ++ (rs1 ++ (f3 ++ (imm12.extractLsb' 0 5 ++ op))))
 
-def encB (imm13 : BitVec 13) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) : BitVec 32 :=
+@[expose] def encB (imm13 : BitVec 13) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) : BitVec 32 :=
   imm13.extractLsb' 12 1 ++ (imm13.extractLsb' 5 6 ++ (rs2 ++ (rs1 ++ (f3 ++
     (imm13.extractLsb' 1 4 ++ (imm13.extractLsb' 11 1 ++ opBranch))))))
 
-def encU (imm20 : BitVec 20) (rd : BitVec 5) (op : BitVec 7) : BitVec 32 :=
+@[expose] def encU (imm20 : BitVec 20) (rd : BitVec 5) (op : BitVec 7) : BitVec 32 :=
   imm20 ++ (rd ++ op)
 
-def encJ (imm21 : BitVec 21) (rd : BitVec 5) : BitVec 32 :=
+@[expose] def encJ (imm21 : BitVec 21) (rd : BitVec 5) : BitVec 32 :=
   imm21.extractLsb' 20 1 ++ (imm21.extractLsb' 1 10 ++ (imm21.extractLsb' 11 1 ++
     (imm21.extractLsb' 12 8 ++ (rd ++ opJal))))
 
 /-- Baochip-1x custom DCache management instruction (`MISC-MEM`, `funct3 = 5`, `rs2 = 0`). -/
-def isDcacheMgmt (ins : BitVec 32) : Bool :=
+@[expose] def isDcacheMgmt (ins : BitVec 32) : Bool :=
   (ins.extractLsb' 0 7 == opMiscMem) &&
   (ins.extractLsb' 12 3 == 5#3) &&
   (ins.extractLsb' 20 5 == 0#5)
 
 /-- Canonical RISC-V `FENCE` (`MISC-MEM`, `funct3 = 0`). -/
-def isFence (ins : BitVec 32) : Bool :=
+@[expose] def isFence (ins : BitVec 32) : Bool :=
   (ins.extractLsb' 0 7 == opMiscMem) && (ins.extractLsb' 12 3 == 0#3)
 
 /-- Canonical RISC-V `FENCE.I` (`MISC-MEM`, `funct3 = 1`). -/
-def isFenceI (ins : BitVec 32) : Bool :=
+@[expose] def isFenceI (ins : BitVec 32) : Bool :=
   (ins.extractLsb' 0 7 == opMiscMem) && (ins.extractLsb' 12 3 == 1#3)
 
 /-- Loose silicon `FENCE.I` match (caveat: distinguishes `FENCE.I` on all legal words via 5 bits:
@@ -93,7 +95,7 @@ def siliconIsFenceI (ins : BitVec 32) : Bool :=
 
 /-- Plain-Lean RV32IMAC + `Zknd`/`Zkne` + `Zicsr` + Sv32 `SFENCE.VMA` + `FENCE`/`FENCE.I` +
 privileged instruction legality predicate. -/
-def Rv32IsaLegal (ins : BitVec 32) : Bool :=
+@[expose] def Rv32IsaLegal (ins : BitVec 32) : Bool :=
   let op  := ins.extractLsb' 0 7
   let rd  := ins.extractLsb' 7 5
   let f3  := ins.extractLsb' 12 3
@@ -130,7 +132,7 @@ def Rv32IsaLegal (ins : BitVec 32) : Bool :=
 /-! ## 2. RV32C Compressed Legality & Mnemonic-Named Expansion Spec (RISC-V Ch. 16) -/
 
 /-- Plain-Lean RV32C compressed legality predicate (all 27 RV32C instructions). -/
-def rvcLegal (c : BitVec 16) : Bool :=
+@[expose] def rvcLegal (c : BitVec 16) : Bool :=
   let op    := c.extractLsb' 0 2
   let f3    := c.extractLsb' 13 3
   let b12   := c.getLsbD 12
@@ -153,7 +155,7 @@ def rvcLegal (c : BitVec 16) : Bool :=
   else false
 
 /-- Plain-Lean mnemonic-named RV32C 16-bit → 32-bit expansion specification (RISC-V Spec Ch. 16). -/
-def rv32ExpandSpec (c : BitVec 16) : BitVec 32 :=
+@[expose] def rv32ExpandSpec (c : BitVec 16) : BitVec 32 :=
   let op    := c.extractLsb' 0 2
   let f3    := c.extractLsb' 13 3
   let b12   := c.extractLsb' 12 1

@@ -32,7 +32,8 @@ public section
 namespace LeanQbe.T.Arm64.BitblastFidelityParam
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64
+open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -84,7 +85,7 @@ theorem bitblast_fid_arm64_unsat_of_compile_optInline
           (bvSolveTrivialUnsatCond progPtr progBytes workPtr workCap fuel →
             (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
           (st.data.dmem =⋆ Eq m' ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hsp'⟩, hrest⟩ => ⟨hpc, hcal, hsp', hrest⟩)
     (bv_solve_bytes_unsat_of_compile_optInline arm64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl policy hints code bounds hcm hb hh k₀ hc hu
@@ -127,7 +128,7 @@ theorem bitblast_fid_arm64_unsat_of_compile
           (bvSolveTrivialUnsatCond progPtr progBytes workPtr workCap fuel →
             (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
           (st.data.dmem =⋆ Eq m' ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hsp'⟩, hrest⟩ => ⟨hpc, hcal, hsp', hrest⟩)
     (bv_solve_bytes_unsat_of_compile_inl arm64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl hints code bounds hcm hb hh k₀ hc hu
@@ -184,7 +185,7 @@ theorem bitblast_fid_arm64_unsat_of_cert
           (st.data.dmem =⋆ Eq m' ⋆
             region (s.regs.SP.toBitVec - BitVec.ofNat 64 (cert.bound "bv_solve_bytes"))
               (cert.bound "bv_solve_bytes") ⋆ R))
-      ⟨s, Labels.label "bv_solve_bytes"⟩ := by
+      ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   refine eventually_weaken _ _ _ _ (fun _ ⟨hpc, ⟨hcal, hsp'⟩, hrest⟩ => ⟨hpc, hcal, hsp', hrest⟩)
     (bv_solve_bytes_unsat_of_cert arm64KissatAbi P
       hEntry hExt hEx hDisj rfl rfl cert hh k₀ hc hu

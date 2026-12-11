@@ -37,7 +37,6 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -448,10 +447,14 @@ public theorem cpcValidateDagDom_empty {workLen : Nat} (hw : workLen ≤ maxNati
     cpcValidateDagDom workLen #[ [], [] ] = true :=
   cpcValidateDagDom_of_len_le (by simpa using hw)
 
+public instance cpcValidateMod_noStackAlloc : ModuleNoStackAlloc cpcValidateMod :=
+  ⟨by t_kernel_rfl⟩
+
 public theorem cpcValidateDagProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec cpcValidateUnit "cpc_validate_dag"
-        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
+        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (cpcValidateDagProc workLen).unit.mod := cpcValidateMod_noStackAlloc
+  exact (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
     cpcValidateMod_externs (cpcValidateDagDom_empty hw)).1
 
 /-! ## 3. `FlatModule` (`InterpVM`) & `FastInterp` (`Verified6.slotAlloc.fuse.pack64`) -/
@@ -523,7 +526,7 @@ public theorem cpcValidate_spec6At :
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle (`<= std3`). -/
 @[expose] public def cpcValidateVerified6 {P : Prog}
     (hc : FastInterp.compile cpcValidateMod = .ok P) : Verified6 :=
-  (cpcValidateVerified6Raw hc).slotAlloc.fuse
+  cpcValidateVerified6Raw hc
 
 /-- **End-to-end `FastInterp` (`Pack64`) DAG Typing & Zero-Fallback Evaluation Soundness**:
 whenever `runFastInterpPackedRc (cpcValidateVerified6 hc) ... = 1`, `(in0BA, certBA)` decode to

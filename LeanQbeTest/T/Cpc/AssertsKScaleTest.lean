@@ -6,6 +6,8 @@ module
 
 import LeanQbe.T.Native.NatBytes
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 import LeanQbe.T.Examples.Cpc.Wire.Format
 import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 import LeanQbe.T.Examples.Cpc.Wire.Decode
@@ -78,18 +80,11 @@ private meta def evalKRfl : Tactic := fun _ => do
   goal.assign (mkApp2 (mkConst ``Eq.refl [u]) α lhs)
   replaceMainGoal []
 
-def mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
+abbrev mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
     (pool : Array UInt32 := #[]) (lits : Array UInt64 := #[])
     (asserts : Array UInt32 := #[]) (lemmas : Array UInt32 := #[])
     (romBytes : UInt32 := 0) : Prob :=
-  let hdr0 : ProbHeader :=
-    { magic := probMagic, version := formatVersion,
-      nSorts := UInt32.ofNat sorts.size, nSyms := UInt32.ofNat syms.size,
-      nNodes := UInt32.ofNat nodes.size, nPool := UInt32.ofNat pool.size,
-      nLit := UInt32.ofNat lits.size, nAsserts := UInt32.ofNat asserts.size,
-      nLemmas := UInt32.ofNat lemmas.size, nDt := 0, probBytes := 0, romBytes }
-  { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
-    sorts, syms, nodes, pool, lits, asserts, lemmas, dt := #[] }
+  CpcTestKit.mkProb sorts syms nodes pool lits asserts lemmas #[] romBytes
 
 def mkBaseKModel (sorts : Lean.RArray SmtSort)
     (syms : Lean.RArray (KSymEntry Rat (fun _ => Nat) (fun _ => PUnit))) : KModel :=

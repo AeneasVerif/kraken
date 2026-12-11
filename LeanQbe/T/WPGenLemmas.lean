@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.WPGen
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.GroupLfpLemmas
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Structural, Monotonicity, Fixed-Point, and Equivalence Lemmas for `WPGen`
@@ -31,6 +32,9 @@ theorem ObsSem.plain_mono : ObsSem.plain.Mono where
   jnz_mono _ _ _ _ h hk := h _ hk
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
+  callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
+  ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
 theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem W₂}
@@ -47,6 +51,14 @@ theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem 
     h₁.jump_mono _ _ _ (fun _ hw => h₂.jump_mono _ _ _ (fun _ => h _) hw) hk
   call_mono f _ _ _ h hk :=
     h₁.call_mono f _ _ _ (fun _ hw => h₂.call_mono f _ _ _ (fun _ => h _) hw) hk
+  callTable_mono tbl idx f _ _ _ h hk :=
+    h₁.callTable_mono tbl idx f _ _ _
+      (fun _ hw => h₂.callTable_mono tbl idx f _ _ _ (fun _ => h _) hw) hk
+  stackalloc_mono sz al p _ _ _ h hk :=
+    h₁.stackalloc_mono sz al p _ _ _
+      (fun _ hw => h₂.stackalloc_mono sz al p _ _ _ (fun _ => h _) hw) hk
+  ret_mono _ _ _ h hk :=
+    h₁.ret_mono _ _ _ (fun _ hw => h₂.ret_mono _ _ _ (fun _ => h _) hw) hk
   exit_mono f _ _ _ h hk :=
     h₁.exit_mono f _ _ _ (fun _ hw => h₂.exit_mono f _ _ _ (fun _ => h _) hw) hk
 
@@ -58,6 +70,9 @@ theorem ObsSem.plain_frameInv : ObsSem.plain.FrameInv (fun _ => True) where
   jnz_frame _ _ h := h
   jump_frame _ h := h
   call_frame _ _ h := h
+  callTable_frame _ _ _ _ h := h
+  stackalloc_frame _ _ _ _ h := h
+  ret_frame _ h := h
   exit_frame _ _ h := h
 
 /-! ## `ClosedG` indexing & join-point relation helpers -/
@@ -104,75 +119,188 @@ theorem MonoDG.append {W : Type} {D H : Ctx (ContG W) (ContG W)}
 
 /-! ## Consequence, environment monotonicity, and label monotonicity -/
 
-theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
-    (hΓ : Γ.Refines Γ') {rs : List Ty} {Q Q' : PostG W rs} {X X' : XPostG W}
+private theorem wpGen_mono_aux {W : Type} {S : ObsSem W} (hS : S.Mono) (Γ : WpEnvG W)
+    {rs : List Ty} (e : Expr Val (ContG W) rs) :
+    ∀ {Q Q' : PostG W rs} {X X' : XPostG W},
+      (∀ vs m w, Q vs m w → Q' vs m w) → (∀ f as vs m w, X f as vs m w → X' f as vs m w) →
+      ∀ m w, wpGen S Γ Q X e m w → wpGen S Γ Q' X' e m w := by
+  induction e using Expr.induct with
+  | let_ op k ih =>
+    intro Q Q' X X' hQ hX m w hw
+    simp only [wpGen, Op.wp] at hw ⊢
+    exact OpCode.wp_mono op.code _
+      (fun r hr => hS.let_mono op.code _ w _ _ (fun w' => ih r hQ hX m w') hr) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hw; exact hw
+  | load t a k ih =>
+    intro Q Q' X X' hQ hX m w ⟨v, hv, hs⟩
+    exact ⟨v, hv, hS.load_mono t _ w _ _ (fun w' => ih v hQ hX m w') hs⟩
+  | store v a k ih =>
+    intro Q Q' X X' hQ hX m w ⟨hok, hs⟩
+    exact ⟨hok, hS.store_mono _ _ w _ _ (fun w' => ih hQ hX _ w') hs⟩
+  | call f args k ih =>
+    intro Q Q' X X' hQ hX m w hw
+    refine hS.call_mono f w _ _ (fun w' ⟨P, E, hsp, hk, hex⟩ =>
+      ⟨P, E, hsp, fun r m' w'' hp => ih r hQ hX m' w'' (hk r m' w'' hp),
+        fun g cs xs m' w'' he => hX g cs xs m' w'' (hex g cs xs m' w'' he)⟩) hw
+  | callTable tbl idx args k ih =>
+    intro Q Q' X X' hQ hX m w ⟨f, hf, hcall⟩
+    refine ⟨f, hf, hS.callTable_mono tbl idx.val f w _ _ (fun w' ⟨P, E, hsp, hk, hex⟩ =>
+      ⟨P, E, hsp, fun r m' w'' hp => ih r hQ hX m' w'' (hk r m' w'' hp),
+        fun g cs xs m' w'' he => hX g cs xs m' w'' (hex g cs xs m' w'' he)⟩) hcall⟩
+  | stackalloc size align body k ihb ihk =>
+    intro Q Q' X X' hQ hX m w ⟨hok, hw⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩
+    refine hS.stackalloc_mono size align p w _ _ (fun w' hb done hdone => ?_)
+      (hw p bs hal hlen m_all hm)
+    have hdone0 : ∀ res m_out w'',
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpGen S Γ Q X (k res) m' w'') → done res m_out w'' :=
+      fun res m_out w'' ⟨m', hm', hk⟩ => hdone res m_out w'' ⟨m', hm', ihk res hQ hX m' w'' hk⟩
+    exact ihb p done
+      (fun r _ w'' ⟨m', hm', hqr⟩ => ⟨m', hm', hQ r m' w'' hqr⟩)
+      (fun g cs xs _ w'' hxm =>
+        Std.ExtHashMap.sep_mono (fun _ hx => hX g cs xs _ w'' hx) (fun _ hr => hr) hxm)
+      m_all w' (hb done hdone0)
+  | jnz c t e iht ihe =>
+    intro Q Q' X X' hQ hX m w hw
+    exact hS.jnz_mono _ w _ _
+      (fun w' ⟨ht, he⟩ => ⟨fun h1 => iht hQ hX m w' (ht h1), fun h0 => ihe hQ hX m w' (he h0)⟩) hw
+  | jump j args =>
+    intro _ _ _ _ _ _ _ _ hw; exact hw
+  | ret vs =>
+    intro _ _ _ _ hQ _ m w hw
+    exact hS.ret_mono w _ _ (fun w' hq => hQ _ m w' hq) hw
+  | exit f args =>
+    intro _ _ _ _ _ hX m w hw
+    exact hS.exit_mono f w _ _ (fun w' hx => hX f _ _ m w' hx) hw
+  | hlt =>
+    intro _ _ _ _ _ _ _ _ hw; exact hw
+  | group bodies k ihb ihk =>
+    intro Q Q' X X' hQ hX m w hw Js hCl
+    refine ihk Js hQ hX m w (hw Js ?_)
+    rw [closedG_iff] at hCl ⊢
+    exact fun ts i xs m' w' hb => hCl ts i xs m' w' (ihb Js i xs hQ hX m' w' hb)
+
+theorem wpGen_mono {W : Type} {S : ObsSem W} (hS : S.Mono) (Γ : WpEnvG W)
+    {rs : List Ty} {Q Q' : PostG W rs} {X X' : XPostG W}
     (hQ : ∀ vs m w, Q vs m w → Q' vs m w) (hX : ∀ f as vs m w, X f as vs m w → X' f as vs m w)
+    (e : Expr Val (ContG W) rs) (m : Mem 64) (w : W) :
+    wpGen S Γ Q X e m w → wpGen S Γ Q' X' e m w :=
+  wpGen_mono_aux hS Γ e hQ hX m w
+
+private theorem wpGen_conseq_aux {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
+    (hΓ : Γ.Refines Γ') {rs : List Ty}
     {G : Ctx Val Val} {D : Ctx (ContG W) (ContG W)}
     {e₁ e₂ : Expr Val (ContG W) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → MonoDG D → ∀ m w, wpGen S Γ Q X e₁ m w → wpGen S Γ' Q' X' e₂ m w := by
+    ∀ {Q Q' : PostG W rs} {X X' : XPostG W},
+      (∀ vs m w, Q vs m w → Q' vs m w) → (∀ f as vs m w, X f as vs m w → X' f as vs m w) →
+      DiagV G → MonoDG D → ∀ m w, wpGen S Γ Q X e₁ m w → wpGen S Γ' Q' X' e₂ m w := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m w hw
+    intro Q Q' X X' hQ hX hG hD m w hw
     cases hop with | mk code hargs =>
     simp only [wpGen, Op.wp] at hw ⊢
     rw [← trel_vals hG hargs]
     refine OpCode.wp_mono code _ ?_ hw
     intro vs hs
-    exact hS.let_mono code _ w _ _ (fun _ => ih vs vs (hG.append vs) hD m _) hs
+    exact hS.let_mono code _ w _ _ (fun _ => ih vs vs hQ hX (hG.append vs) hD m _) hs
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ hw; exact hw
   | load t ha _ ih =>
-    intro hG hD m w ⟨v, hv, hs⟩
+    intro Q Q' X X' hQ hX hG hD m w ⟨v, hv, hs⟩
     simp only [wpGen]
     rw [← argRel_val hG ha]
-    exact ⟨v, hv, hS.load_mono t _ w _ _ (fun _ => ih v v (hG.cons v) hD m _) hs⟩
+    exact ⟨v, hv, hS.load_mono t _ w _ _ (fun _ => ih v v hQ hX (hG.cons v) hD m _) hs⟩
   | store hv ha _ ih =>
-    intro hG hD m w ⟨hok, hs⟩
+    intro Q Q' X X' hQ hX hG hD m w ⟨hok, hs⟩
     simp only [wpGen]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
-    exact ⟨hok, hS.store_mono _ _ w _ _ (fun _ => ih hG hD _ _) hs⟩
+    exact ⟨hok, hS.store_mono _ _ w _ _ (fun _ => ih hQ hX hG hD _ _) hs⟩
   | call f hargs _ ih =>
-    intro hG hD m w hw
+    intro Q Q' X X' hQ hX hG hD m w hw
     simp only [wpGen] at hw ⊢
     refine hS.call_mono f w _ _ (fun w' hcall => ?_) hw
     rcases hcall with ⟨P, E, hsp, hk, hex⟩
     refine ⟨P, E, hΓ f _ _ _ m w' P E ?_, ?_, ?_⟩
     · rwa [← trel_vals hG hargs]
     · intro r m' w'' hp
-      exact ih r r (hG.append r) hD m' w'' (hk r m' w'' hp)
+      exact ih r r hQ hX (hG.append r) hD m' w'' (hk r m' w'' hp)
     · intro g cs xs m' w'' he
       exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
+  | callTable tbl hidx hargs _ ih =>
+    intro Q Q' X X' hQ hX hG hD m w hw
+    simp only [wpGen] at hw ⊢
+    rw [← argRel_val hG hidx]
+    rcases hw with ⟨f, hf, hcall⟩
+    refine ⟨f, hf, ?_⟩
+    refine hS.callTable_mono tbl _ f w _ _ (fun w' hbody => ?_) hcall
+    rcases hbody with ⟨P, E, hsp, hk, hex⟩
+    refine ⟨P, E, hΓ f _ _ _ m w' P E ?_, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · intro r m' w'' hp
+      exact ih r r hQ hX (hG.append r) hD m' w'' (hk r m' w'' hp)
+    · intro g cs xs m' w'' he
+      exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
+  | @stackalloc _ _ size align ts _ _ k₁ _ _ _ ihb ihk =>
+    intro Q Q' X X' hQ hX hG hD m w ⟨hok, hw⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩
+    refine hS.stackalloc_mono size align p w _ _ (fun w' hb done hdone₂ => ?_)
+      (hw p bs hal hlen m_all hm)
+    have hdone₁ : ∀ res m_out w'',
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+          wpGen S Γ Q X (k₁ res) m' w'') → done res m_out w'' :=
+      fun res m_out w'' ⟨m', hm', hkr⟩ =>
+        hdone₂ res m_out w'' ⟨m', hm', ihk res res hQ hX (hG.append res) hD m' w'' hkr⟩
+    have hD_done : MonoDG [⟨ts, done, done⟩] := by
+      intro q hq _ _ _ h1; rcases List.mem_singleton.1 hq with rfl; exact h1
+    exact ihb p p done done
+      (fun r _ w'' ⟨m', hm', hqr⟩ => ⟨m', hm', hQ r m' w'' hqr⟩)
+      (fun g cs xs _ w'' hxm =>
+        Std.ExtHashMap.sep_mono (fun _ hx => hX g cs xs _ w'' hx) (fun _ hr => hr) hxm)
+      (hG.cons (t := i64) p) hD_done m_all w' (hb done hdone₁)
   | jnz hc _ _ iht ihe =>
-    intro hG hD m w hw
+    intro Q Q' X X' hQ hX hG hD m w hw
     simp only [wpGen] at hw ⊢
     rw [← argRel_val hG hc]
     refine hS.jnz_mono _ w _ _ (fun w' ⟨ht, he⟩ => ?_) hw
-    exact ⟨fun h1 => iht hG hD m w' (ht h1), fun h0 => ihe hG hD m w' (he h0)⟩
+    exact ⟨fun h1 => iht hQ hX hG hD m w' (ht h1), fun h0 => ihe hQ hX hG hD m w' (he h0)⟩
   | jump hj hargs =>
-    intro hG hD m w hw
+    intro Q Q' X X' _ _ hG hD m w hw
     simp only [wpGen] at hw ⊢
     refine hS.jump_mono w _ _ (fun w' h => ?_) hw
     rw [← trel_vals hG hargs]
     exact hD _ hj _ m w' h
   | ret hvs =>
-    intro hG _ m w hw
+    intro Q Q' X X' hQ _ hG _ m w hw
     simp only [wpGen] at hw ⊢
+    refine hS.ret_mono w _ _ (fun w' hq => ?_) hw
     rw [← trel_vals hG hvs]
-    exact hQ _ m w hw
+    exact hQ _ m w' hq
   | exit f hargs =>
-    intro hG _ m w hw
+    intro Q Q' X X' _ hX hG _ m w hw
     simp only [wpGen] at hw ⊢
     refine hS.exit_mono f w _ _ (fun w' hx => ?_) hw
     rw [← trel_vals hG hargs]
     exact hX f _ _ m w' hx
   | hlt =>
-    intro _ _ _ _ hw; exact hw
+    intro _ _ _ _ _ _ _ _ _ _ hw; exact hw
   | group _ _ ihb ihk =>
-    intro hG hD m w hw Js hCl2
+    intro Q Q' X X' hQ hX hG hD m w hw Js hCl2
     simp only [wpGen] at hw
     have hD' : MonoDG (Tup.zip Js Js ++ _) := (monoDG_zip_self Js).append hD
-    refine ihk Js Js hG hD' m w (hw Js ?_)
+    refine ihk Js Js hQ hX hG hD' m w (hw Js ?_)
     rw [closedG_iff] at hCl2 ⊢
     intro ts i xs m' w' h1
-    exact hCl2 ts i xs m' w' (ihb Js Js i xs xs (hG.append xs) hD' m' w' h1)
+    exact hCl2 ts i xs m' w' (ihb Js Js i xs xs hQ hX (hG.append xs) hD' m' w' h1)
+
+theorem wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
+    (hΓ : Γ.Refines Γ') {rs : List Ty} {Q Q' : PostG W rs} {X X' : XPostG W}
+    (hQ : ∀ vs m w, Q vs m w → Q' vs m w) (hX : ∀ f as vs m w, X f as vs m w → X' f as vs m w)
+    {G : Ctx Val Val} {D : Ctx (ContG W) (ContG W)}
+    {e₁ e₂ : Expr Val (ContG W) rs} (hwf : Wf G D e₁ e₂) :
+    DiagV G → MonoDG D → ∀ m w, wpGen S Γ Q X e₁ m w → wpGen S Γ' Q' X' e₂ m w :=
+  wpGen_conseq_aux hS hΓ hwf hQ hX
 
 theorem Func.wpGen_conseq {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ' : WpEnvG W}
     (hΓ : Γ.Refines Γ') {as rs : List Ty} {f : Func as rs} (hwf : f.Wf)
@@ -330,33 +458,35 @@ theorem plainD_zip_toPlain : {sig : List (List Ty)} → (Js : Tup (ContG Unit) s
     | head => exact fun _ _ => Iff.rfl
     | tail _ hp => exact plainD_zip_toPlain js p hp
 
-theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_iff_wpGen_of_wf_aux {Γ : Env} {rs : List Ty}
     {G : Ctx Val Val} {D : Ctx Cont (ContG Unit)}
     {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG Unit) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → PlainD D → ∀ m,
+    ∀ {Q : Post rs} {X : XPost}, DiagV G → PlainD D → ∀ m,
       wp Γ Q X e₁ m ↔ wpGen ObsSem.plain (WpEnvG.ofEnv Γ) Q.toG X.toG e₂ m () := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m
+    intro Q X hG hD m
     cases hop with | mk code hargs =>
     simp only [wp, wpGen, Op.wp, ObsSem.plain]
     rw [← trel_vals hG hargs]
     exact ⟨OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mp hw,
            OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mpr hw⟩
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _; exact Iff.rfl
   | load t ha _ ih =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain]
     rw [← argRel_val hG ha]
     constructor
     · rintro ⟨v, hv, hk⟩; exact ⟨v, hv, (ih v v (hG.cons v) hD m).mp hk⟩
     · rintro ⟨v, hv, hk⟩; exact ⟨v, hv, (ih v v (hG.cons v) hD m).mpr hk⟩
   | store hv ha _ ih =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
     exact and_congr_right fun _ => ih hG hD _
   | call f hargs _ ih =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
     rw [← trel_vals hG hargs]
     constructor
@@ -367,28 +497,77 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       refine ⟨P.toPlain, E.toPlain, hcall,
         fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
         fun g cs xs m' he => hex g cs xs m' () he⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X hG hD m
+    simp only [wp, wpGen, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    constructor
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toG, E.toG, hcall,
+        fun r m' _ hp => (ih r r (hG.append r) hD m').mp (hk r m' hp),
+        fun g cs xs m' _ he => hex g cs xs m' he⟩
+    · rintro ⟨f, hf, P, E, hcall, hk, hex⟩
+      refine ⟨f, hf, P.toPlain, E.toPlain, hcall,
+        fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
+        fun g cs xs m' he => hex g cs xs m' () he⟩
+  | @stackalloc _ _ size align ts _ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro Q X hG hD m
+    dsimp only [wp, wpGen, ObsSem.plain]
+    refine and_congr_right fun _ => forall₂_congr fun p bs =>
+      imp_congr_right fun _ => imp_congr_right fun _ => forall₂_congr fun m_all _ => ?_
+    constructor
+    · intro h done₂ hdone₂
+      have hdone₁ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₁ res) m') →
+          done₂.toPlain res m_out :=
+        fun res m_out ⟨m', hm', hkr⟩ =>
+          hdone₂ res m_out () ⟨m', hm', (ihk res res (hG.append res) hD m').mp hkr⟩
+      have hRelD : PlainD [⟨ts, done₂.toPlain, done₂⟩] := by
+        intro q hq _ _; rcases List.mem_singleton.1 hq with rfl; exact Iff.rfl
+      have hb := (ihb p p done₂.toPlain done₂
+        (Q := fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+        (X := fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+        (hG.cons (t := i64) p) hRelD m_all).mp (h done₂.toPlain hdone₁)
+      exact wpGen_mono ObsSem.plain_mono (WpEnvG.ofEnv Γ)
+        (fun _ _ _ hqr => hqr) (fun _ _ _ _ _ hxm => hxm) (body₂ p done₂) m_all () hb
+    · intro h done₁ hdone₁
+      have hdone₂ : ∀ res m_out (_ : Unit),
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+            wpGen ObsSem.plain (WpEnvG.ofEnv Γ) Q.toG X.toG (k₂ res) m' ()) →
+          done₁.toG res m_out () :=
+        fun res m_out () ⟨m', hm', hkr⟩ =>
+          hdone₁ res m_out ⟨m', hm', (ihk res res (hG.append res) hD m').mpr hkr⟩
+      have hRelD : PlainD [⟨ts, done₁, done₁.toG⟩] := by
+        intro q hq _ _; rcases List.mem_singleton.1 hq with rfl; exact Iff.rfl
+      exact (ihb p p done₁ done₁.toG
+        (Q := fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+        (X := fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+        (hG.cons (t := i64) p) hRelD m_all).mpr
+        (wpGen_mono ObsSem.plain_mono (WpEnvG.ofEnv Γ)
+          (fun _ _ _ hqr => hqr) (fun _ _ _ _ _ hxm => hxm) (body₂ p done₁.toG) m_all ()
+          (h done₁.toG hdone₂))
   | jnz hc _ _ iht ihe =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain]
     rw [← argRel_val hG hc]
     exact and_congr (imp_congr_right fun _ => iht hG hD m) (imp_congr_right fun _ => ihe hG hD m)
   | jump hj hargs =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain]
     rw [← trel_vals hG hargs]
     exact hD _ hj _ m
   | ret hvs =>
-    intro hG _ m
-    simp only [wp, wpGen, Post.toG]
+    intro Q X hG _ m
+    simp only [wp, wpGen, ObsSem.plain, Post.toG]
     rw [← trel_vals hG hvs]
   | exit f hargs =>
-    intro hG _ m
+    intro Q X hG _ m
     simp only [wp, wpGen, ObsSem.plain, XPost.toG]
     rw [← trel_vals hG hargs]
   | hlt =>
-    intro _ _ _; exact Iff.rfl
+    intro _ _ _ _ _; exact Iff.rfl
   | group _ _ ihb ihk =>
-    intro hG hD m
+    intro Q X hG hD m
     simp only [wp, wpGen]
     constructor
     · intro h1 Js₂ hcl2
@@ -409,6 +588,13 @@ theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       intro ts i xs m' _ hw2
       rw [tupToG_get]
       exact hcl1 i xs m' ((ihb Js₁ (tupToG Js₁) i xs xs (hG.append xs) hD' m').mpr hw2)
+
+theorem wp_iff_wpGen_of_wf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val Val} {D : Ctx Cont (ContG Unit)}
+    {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG Unit) rs} (hwf : Wf G D e₁ e₂) :
+    DiagV G → PlainD D → ∀ m,
+      wp Γ Q X e₁ m ↔ wpGen ObsSem.plain (WpEnvG.ofEnv Γ) Q.toG X.toG e₂ m () :=
+  wp_iff_wpGen_of_wf_aux hwf
 
 /-- Top-level equivalence between `Func.wp` (`WP.lean`) and `Func.wpGen ObsSem.plain`
 for any well-formed PHOAS `Func`. -/
@@ -453,35 +639,37 @@ theorem frameD_zip_drop {W : Type} (R : W → Prop) : {sig : List (List Ty)} →
     | head => exact fun _ _ _ hw hj => hj _ hw
     | tail _ hp => exact frameD_zip_drop R js p hp
 
-theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.FrameInv R)
-    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem wp_lift_frame_of_wf_aux {W : Type} {S : ObsSem W} {R : W → Prop}
+    (hF : S.FrameInv R) {Γ : Env} {rs : List Ty}
     {G : Ctx Val Val} {D : Ctx Cont (ContG W)}
     {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG W) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → FrameD R D → ∀ m w, R w → wp Γ Q X e₁ m →
+    ∀ {Q : Post rs} {X : XPost}, DiagV G → FrameD R D → ∀ m w, R w → wp Γ Q X e₁ m →
       wpGen S (WpEnvG.liftFrame R Γ) (Q.liftFrame R) (X.liftFrame R) e₂ m w := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m w hwR hw
+    intro Q X hG hD m w hwR hw
     cases hop with | mk code hargs =>
     simp only [wp, wpGen, Op.wp] at hw ⊢
     rw [← trel_vals hG hargs]
     refine OpCode.wp_mono code _ (fun vs hvs => ?_) hw
     exact hF.mono.let_mono code _ w _ _ (fun w' hw' => ih vs vs (hG.append vs) hD m w' hw' hvs)
       (hF.let_frame code _ w hwR)
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
-    intro hG hD m w hwR ⟨v, hv, hk⟩
+    intro Q X hG hD m w hwR ⟨v, hv, hk⟩
     simp only [wpGen]
     rw [← argRel_val hG ha]
     exact ⟨v, hv, hF.mono.load_mono t _ w _ _ (fun w' hw' => ih v v (hG.cons v) hD m w' hw' hk)
       (hF.load_frame t _ w hwR)⟩
   | store hv ha _ ih =>
-    intro hG hD m w hwR ⟨hok, hk⟩
+    intro Q X hG hD m w hwR ⟨hok, hk⟩
     simp only [wpGen]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
     exact ⟨hok, hF.mono.store_mono _ _ w _ _ (fun w' hw' => ih hG hD _ w' hw' hk)
       (hF.store_frame _ _ w hwR)⟩
   | call f hargs _ ih =>
-    intro hG hD m w hwR hw
+    intro Q X hG hD m w hwR hw
     simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
     rcases hw with ⟨P, E, hcall, hk, hex⟩
     refine hF.mono.call_mono f w _ _ (fun w' hw' => ?_) (hF.call_frame f w hwR)
@@ -492,31 +680,68 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
       exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
     · rintro g cs xs m' w'' ⟨hrw, he⟩
       exact ⟨hex g cs xs m' he, hrw⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X hG hD m w hwR hw
+    simp only [wp, wpGen, WpEnvG.liftFrame, Spec.liftFrame, XPost.liftFrame] at hw ⊢
+    rw [← argRel_val hG hidx]
+    rcases hw with ⟨f, hf, P, E, hcall, hk, hex⟩
+    refine ⟨f, hf, ?_⟩
+    refine hF.mono.callTable_mono tbl _ f w _ _ (fun w' hw' => ?_)
+      (hF.callTable_frame tbl _ f w hwR)
+    refine ⟨fun r m'' wr => R wr ∧ P r m'', fun g cs xs m'' wr => R wr ∧ E g cs xs m'',
+      ⟨hw', P, E, ?_, fun _ _ _ hr hp => ⟨hr, hp⟩, fun _ _ _ _ _ hr he => ⟨hr, he⟩⟩, ?_, ?_⟩
+    · rwa [← trel_vals hG hargs]
+    · rintro r m' w'' ⟨hrw, hp⟩
+      exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
+    · rintro g cs xs m' w'' ⟨hrw, he⟩
+      exact ⟨hex g cs xs m' he, hrw⟩
+  | @stackalloc _ _ size align ts _ body₂ k₁ _ _ _ ihb ihk =>
+    intro Q X hG hD m w hwR ⟨hok, hw⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩
+    refine hF.mono.stackalloc_mono size align p w _ _ (fun w' hw' done₂ hdone₂ => ?_)
+      (hF.stackalloc_frame size align p w hwR)
+    let done₁ : Cont ts := fun res m_out => ∀ w'', R w'' → done₂ res m_out w''
+    have hdone₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₁ res) m') →
+        done₁ res m_out := by
+      intro res m_out ⟨m', hm', hkr⟩ w'' hw''
+      exact hdone₂ res m_out w'' ⟨m', hm', ihk res res (hG.append res) hD m' w'' hw'' hkr⟩
+    have hFrameD : FrameD R [⟨ts, done₁, done₂⟩] := by
+      intro q hq _ _ w'' hw'' h1; rcases List.mem_singleton.1 hq with rfl; exact h1 w'' hw''
+    have hb := ihb p p done₁ done₂
+      (Q := fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+      (X := fun g cs xs m_out => (Std.ExtHashMap.sep (X g cs xs) (region p size)) m_out)
+      (hG.cons (t := i64) p) hFrameD m_all w' hw' (hw p bs hal hlen m_all hm done₁ hdone₁)
+    refine wpGen_mono hF.mono (WpEnvG.liftFrame R Γ) ?_ ?_ (body₂ p done₂) m_all w' hb
+    · rintro r _ w'' ⟨⟨m', hm', hqr⟩, hrw''⟩
+      exact ⟨m', hm', hqr, hrw''⟩
+    · intro g cs xs _ w'' ⟨hxm, hrw''⟩
+      exact Std.ExtHashMap.sep_mono (fun _ hx => ⟨hx, hrw''⟩) (fun _ hr => hr) hxm
   | jnz hc _ _ iht ihe =>
-    intro hG hD m w hwR hw
+    intro Q X hG hD m w hwR hw
     simp only [wp, wpGen] at hw ⊢
     rw [← argRel_val hG hc]
     refine hF.mono.jnz_mono _ w _ _ (fun w' hw' => ?_) (hF.jnz_frame _ w hwR)
     exact ⟨fun h1 => iht hG hD m w' hw' (hw.1 h1), fun h0 => ihe hG hD m w' hw' (hw.2 h0)⟩
   | jump hj hargs =>
-    intro hG hD m w hwR hw
+    intro Q X hG hD m w hwR hw
     simp only [wp, wpGen] at hw ⊢
     rw [← trel_vals hG hargs]
     exact hF.mono.jump_mono w _ _ (fun w' hw' => hD _ hj _ m w' hw' hw) (hF.jump_frame w hwR)
   | ret hvs =>
-    intro hG _ m w hwR hw
+    intro Q X hG _ m w hwR hw
     simp only [wp, wpGen, Post.liftFrame] at hw ⊢
     rw [← trel_vals hG hvs]
-    exact ⟨hw, hwR⟩
+    exact hF.mono.ret_mono w _ _ (fun w' hw' => ⟨hw, hw'⟩) (hF.ret_frame w hwR)
   | exit f hargs =>
-    intro hG _ m w hwR hw
+    intro Q X hG _ m w hwR hw
     simp only [wp, wpGen, XPost.liftFrame] at hw ⊢
     rw [← trel_vals hG hargs]
     exact hF.mono.exit_mono f w _ _ (fun w' hw' => ⟨hw, hw'⟩) (hF.exit_frame f w hwR)
   | hlt =>
-    intro _ _ _ _ _ hw; exact False.elim hw
+    intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | group _ _ ihb ihk =>
-    intro hG hD m w hwR hw Js₂ hcl2
+    intro Q X hG hD m w hwR hw Js₂ hcl2
     simp only [wp] at hw
     have hD' : FrameD R (Tup.zip (tupDropFrame R Js₂) Js₂ ++ _) :=
       (frameD_zip_drop R Js₂).append hD
@@ -527,6 +752,43 @@ theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.F
     rw [tupDropFrame_get]
     intro w' hw'
     exact hcl2 ts i xs m' w' (ihb (tupDropFrame R Js₂) Js₂ i xs xs (hG.append xs) hD' m' w' hw' hw1)
+
+theorem wp_lift_frame_of_wf {W : Type} {S : ObsSem W} {R : W → Prop} (hF : S.FrameInv R)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val Val} {D : Ctx Cont (ContG W)}
+    {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG W) rs} (hwf : Wf G D e₁ e₂) :
+    DiagV G → FrameD R D → ∀ m w, R w → wp Γ Q X e₁ m →
+      wpGen S (WpEnvG.liftFrame R Γ) (Q.liftFrame R) (X.liftFrame R) e₂ m w :=
+  wp_lift_frame_of_wf_aux hF hwf
+
+open Std.ExtHashMap in
+theorem sep_region_unique {P₁ P₂ : Mem 64 → Prop} {p : BitVec 64} {n : Nat} {m : Mem 64}
+    (h₁ : (Std.ExtHashMap.sep P₁ (region p n)) m)
+    (h₂ : (Std.ExtHashMap.sep P₂ (region p n)) m) :
+    (Std.ExtHashMap.sep (fun m' => P₁ m' ∧ P₂ m') (region p n)) m := by
+  obtain ⟨m₁, f₁, hu₁, hi₁, hp₁, bs₁, hlen₁, rfl⟩ := sep_iff.mp h₁
+  obtain ⟨m₂, f₂, hu₂, hi₂, hp₂, bs₂, hlen₂, rfl⟩ := sep_iff.mp h₂
+  have hm_eq : m₁ = m₂ := by
+    apply Std.ExtHashMap.ext_getElem?
+    intro a
+    have hdom : (a ∈ bs₁.At p) ↔ (a ∈ bs₂.At p) := by
+      simp only [mem_At_iff, hlen₁, hlen₂]
+    have hd₁ := Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hi₁ a
+    have hd₂ := Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hi₂ a
+    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hd₁ hd₂
+    by_cases ha : a ∈ bs₁.At p
+    · have ha₂ : a ∈ bs₂.At p := hdom.mp ha
+      have hnm₁ : a ∉ m₁ := fun hm => hd₁ ⟨hm, ha⟩
+      have hnm₂ : a ∉ m₂ := fun hm => hd₂ ⟨hm, ha₂⟩
+      rw [Std.ExtHashMap.getElem?_eq_none hnm₁, Std.ExtHashMap.getElem?_eq_none hnm₂]
+    · have ha₂ : a ∉ bs₂.At p := fun h => ha (hdom.mpr h)
+      have hu := congrArg (fun x => x[a]?) (hu₁.trans hu₂.symm)
+      simp only [Std.ExtHashMap.union_eq,
+        Std.ExtHashMap.getElem?_union_of_not_mem_right ha,
+        Std.ExtHashMap.getElem?_union_of_not_mem_right ha₂] at hu
+      exact hu
+  subst hm_eq
+  exact sep_iff.mpr ⟨m₁, bs₁.At p, hu₁, hi₁, ⟨hp₁, hp₂⟩, ⟨bs₁, hlen₁, rfl⟩⟩
 
 /-- Lift a `Func.wp` derivation over a pure `Env` into `(S : ObsSem W)` whenever `S.FrameInv R`
 holds. -/

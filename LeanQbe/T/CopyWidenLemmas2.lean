@@ -11,6 +11,7 @@ import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.PassFlatKit
+import LeanQbe.T.StepSimp
 import Kraken.Mem
 
 /-!
@@ -40,26 +41,16 @@ namespace CopyWiden
 /-! ## Section 1: Shared Concrete Value, Context Lookup & Address Helpers -/
 
 public theorem lookupL_0 {L : List Ty → Type} {ts : List Ty} (l : L ts)
-    (ls : List ((ts : List Ty) × L ts)) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+    (ls : List ((ts : List Ty) × L ts)) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l :=
+  StepSimp.lookupL_zero l ls
 
 public theorem lookupL_1 {L : List Ty → Type} {ts0 ts1 : List Ty} (l0 : L ts0) (l1 : L ts1)
     (ls : List ((ts : List Ty) × L ts)) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ls) ts1 1 = some l1 := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ls) ts1 1 = some l1 :=
+  StepSimp.lookupL_zero l1 ls
 
-public theorem castTy_self {V : Ty → Type} : ∀ (t : Ty) (v : V t), castTy t t v = some v
-  | .bool, _ => rfl
-  | .bits _, _ => by dsimp only [castTy]; rw [dite_eq_left rfl]
-  | .float _, _ => by dsimp only [castTy]; rw [dite_eq_left rfl]
-  | .pair a b, _ => by
-    dsimp only [castTy]
-    cases tyDecEq a a with
-    | isFalse h => exact absurd rfl h
-    | isTrue _ =>
-      cases tyDecEq b b with
-      | isFalse h => exact absurd rfl h
-      | isTrue _ => rfl
+public theorem castTy_self {V : Ty → Type} (t : Ty) (v : V t) : castTy t t v = some v :=
+  StepSimp.castTy_self t v
 
 public theorem arg_val_var {t : Ty} (v : Val t) : (Arg.var v).val = v := rfl
 public theorem arg_val_imm {t : Ty} (v : Val t) : (Arg.imm (V := Val) v).val = v := rfl
@@ -70,9 +61,8 @@ public theorem wp_let_op1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (denote Val Cont (.let_ (op1 code a) k) vs ls) m =
       match denoteArg vs a with
       | some va => code.wp (va.val, ()) fun xs => wp Γ Q X (denote Val Cont k (pushTup xs vs) ls) m
-      | none => False := by
-  rw [denote_let_eq]; dsimp only [op1]; rw [denoteArgs_singleton_eq]
-  cases denoteArg vs a <;> rfl
+      | none => False :=
+  StepSimp.wp_denote_let_op1 code a k vs ls m
 
 public theorem wp_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {t1 t2 : Ty}
     (code : OpCode [t1, t2] ts) (a : Arg K t1) (b : Arg K t2) (k : TFlat rs)
@@ -81,9 +71,8 @@ public theorem wp_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
       match denoteArg vs a, denoteArg vs b with
       | some va, some vb =>
         code.wp (va.val, vb.val, ()) fun xs => wp Γ Q X (denote Val Cont k (pushTup xs vs) ls) m
-      | _, _ => False := by
-  rw [denote_let_eq]; dsimp only [op2]; rw [denoteArgs_pair_eq]
-  cases denoteArg vs a <;> cases denoteArg vs b <;> rfl
+      | _, _ => False :=
+  StepSimp.wp_denote_let_op2 code a b k vs ls m
 
 public theorem denoteArg_lvl {vsLocal vsRest : List ((t : Ty) × Val t)} {lvl d : Nat}
     {t : Ty} {v : Val t} (hd : vsLocal.length = d)
@@ -91,14 +80,13 @@ public theorem denoteArg_lvl {vsLocal vsRest : List ((t : Ty) × Val t)} {lvl d 
     denoteArg (vsLocal ++ vsRest) (.var (d - 1 - lvl)) = some (.var v) := by
   have hlt : lvl < vsLocal.length := by
     have := (List.getElem?_eq_some_iff.mp h).1; simpa using this
-  have hget : listGet? (vsLocal ++ vsRest) (d - 1 - lvl) = some ⟨t, v⟩ := by
-    rw [listGet?_eq_getElem?, List.getElem?_append_left (by omega), ← listGet?_eq_getElem?]
-    subst hd; exact listGet?_lvl h
-  dsimp only [denoteArg, lookupV]; rw [hget]; dsimp only; rw [castTy_self]
+  apply PassFlatKit.denoteArg_var_of_listGet?
+  rw [PassFlatKit.listGet?_append_left (by omega)]
+  subst hd; exact listGet?_lvl h
 
 public theorem denoteArg_var0 {vs : List ((t : Ty) × Val t)} {t : Ty} {v : Val t} :
-    denoteArg (⟨t, v⟩ :: vs) (.var 0) = some (.var v) := by
-  dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
+    denoteArg (⟨t, v⟩ :: vs) (.var 0) = some (.var v) :=
+  StepSimp.denoteArg_var0 vs v
 
 public theorem denoteArg_var0_app {vs rest : List ((t : Ty) × Val t)} {t : Ty} {v : Val t} :
     denoteArg ((⟨t, v⟩ :: vs) ++ rest) (.var 0) = some (.var v) := by
@@ -106,8 +94,8 @@ public theorem denoteArg_var0_app {vs rest : List ((t : Ty) × Val t)} {t : Ty} 
 
 public theorem denoteArg_var1 {vs : List ((t : Ty) × Val t)} {t0 t1 : Ty}
     {v0 : Val t0} {v1 : Val t1} :
-    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs) (.var 1) = some (.var v1) := by
-  dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
+    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs) (.var 1) = some (.var v1) :=
+  StepSimp.denoteArg_var0 vs v1
 
 public theorem denoteArg_var1_app {vs rest : List ((t : Ty) × Val t)} {t0 t1 : Ty}
     {v0 : Val t0} {v1 : Val t1} :
@@ -135,14 +123,7 @@ public theorem denoteArg_tArgShift_len {vsLocal vsOuter : List ((t : Ty) × Val 
   have h := denoteArg_shiftArgAbove [] vsLocal vsOuter a
   simpa [tArgShift] using h.trans ha
 
-private theorem pushTup_append {α : Type} {f : α → Type} :
-    {as : List α} → (xs : Tup f as) → (a b : List ((x : α) × f x)) →
-    pushTup xs (a ++ b) = pushTup xs a ++ b
-  | [], (), _, _ => rfl
-  | _ :: _, (x, xs), a, b => by
-    dsimp only [pushTup]; rw [← List.cons_append, pushTup_append xs]
-
-public theorem denoteArg_tArgShift_body {vsLocal vsPre vsOuter : List ((t : Ty) × Val t)}
+private theorem denoteArg_tArgShift_body {vsLocal vsPre vsOuter : List ((t : Ty) × Val t)}
     {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)} {t : Ty}
     (a : Arg K t) (d outerShift : Nat) (hd : vsLocal.length = d) (ho : vsPre.length = outerShift)
     {va : Arg Val t} (ha : denoteArg vsOuter a = some va) :
@@ -201,9 +182,10 @@ public theorem denoteArg_getIVArg {vsOuter : List ((t : Ty) × Val t)} (w : Nat)
         have ⟨hx0, hx1⟩ : x0 = v0 ∧ x1 = v1 := by cases h; exact ⟨rfl, rfl⟩
         subst hx0; subst hx1
         by_cases h0 : (idx == 0) = true
-        · refine ⟨x0, by simp [getIVArg, h0, hd0], ?_⟩
+        · refine ⟨x0, by dsimp only [getIVArg]; simp only [h0, ↓reduceIte, hd0], ?_⟩
           change x0.val = (if idx == 0 then x0.val else x1.val); simp [h0]
-        · refine ⟨x1, by simp [getIVArg, h0, hd1], ?_⟩
+        · refine ⟨x1, by
+            dsimp only [getIVArg]; simp only [h0, Bool.false_eq_true, ↓reduceIte, hd1], ?_⟩
           change x1.val = (if idx == 0 then x0.val else x1.val); simp [h0]
 
 public theorem denoteArg_ivVarIdx {vsLocal vsInner : List ((t : Ty) × Val t)}
@@ -216,7 +198,8 @@ public theorem denoteArg_ivVarIdx {vsLocal vsInner : List ((t : Ty) × Val t)}
     cases ivs with | mk v0 u =>
     cases u
     have hpt : pushTup (as := ivSig w false) (v0, ()) vsInner = ⟨.bits w, v0⟩ :: vsInner := rfl
-    simp only [ivVarIdx, ivTupVal, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [ivVarIdx, ivTupVal]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     rw [hpt]; dsimp only [denoteArg, lookupV]
     rw [listGet?_eq_getElem?, List.getElem?_append_right (by omega),
       show d - vsLocal.length = 0 by omega]
@@ -253,7 +236,7 @@ public theorem bodyVal64Ok_cons {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w
     (h : BodyVal64Ok w isTwo ivs vsLocal) : BodyVal64Ok w isTwo ivs (x :: vsLocal) :=
   ⟨h.1, fun hw => ⟨rev_getElem?_cons (h.2 hw).1, fun ht => rev_getElem?_cons ((h.2 hw).2 ht)⟩⟩
 
-public theorem denoteArg_bodyIv64Arg {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
+private theorem denoteArg_bodyIv64Arg {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
     {vsLocal vsInner : List ((t : Ty) × Val t)} {d : Nat}
     (hd : vsLocal.length = d) (hok : BodyVal64Ok w isTwo ivs vsLocal) (idx : Nat) :
     denoteArg (vsLocal ++ pushTup ivs vsInner) (bodyIv64Arg w isTwo d idx) =
@@ -271,7 +254,8 @@ public theorem denoteArg_bodyIv64Arg {w : Nat} {isTwo : Bool} {ivs : Tup Val (iv
         subst ht
         cases ivs with | mk v0 r =>
         cases r with | mk v1 u =>
-        cases u; simp [ivTupVal64, ivTupVal, hidx1]
+        cases u; dsimp only [ivTupVal64, ivTupVal]
+        simp only [hidx1, show (1 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte]
       rw [← hvalEq]; exact denoteArg_lvl hd (h2 ht)
     · simp only [hc, Bool.false_eq_true, ↓reduceIte]
       have hvalEq : ivTupVal64 w isTwo ivs 0 = ivTupVal64 w isTwo ivs idx := by
@@ -281,7 +265,8 @@ public theorem denoteArg_bodyIv64Arg {w : Nat} {isTwo : Bool} {ivs : Tup Val (iv
           have h0 : (idx == 0) = true := by cases h0' : (idx == 0) <;> simp_all
           cases ivs with | mk v0 r =>
           cases r with | mk v1 u =>
-          cases u; simp [ivTupVal64, ivTupVal, h0]
+          cases u; dsimp only [ivTupVal64, ivTupVal]
+          simp only [h0, beq_self_eq_true, ↓reduceIte]
       rw [← hvalEq]; exact denoteArg_lvl hd h1
   · simp only [hw32, Bool.false_eq_true, ↓reduceIte]
     have hw64 : w = 64 := by
@@ -331,14 +316,12 @@ public theorem emitBodyAddr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
           (vs1 ++ pushTup ivs (vsPre ++ vsOuter)) ls) m := by
       intro vs1 d1 idxVar idxVal hd1 hok1 hext1 hidx hidxEq
       rw [wp_let_op2, hidx]
-      simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-        ↓reduceIte, lift2, pushTup]
+      dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
       rw [← List.cons_append, wp_let_op2,
         denoteArg_tArgShift_body (vsLocal := ⟨i64, _⟩ :: vs1) (vsPre := vsPre) addr.base
           (d1 + 1) outerShift (by simp [hd1]) ho hdb,
         denoteArg_var0_app]
-      simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-        pushTup]
+      dsimp only [OpCode.wp, arg_val_var, lift2, pushTup]
       rw [hmod, hidxEq]
       have hsb : baseA.val = sb := by
         cases hoff : addr.off? with
@@ -368,8 +351,7 @@ public theorem emitBodyAddr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         simp [hdo] at hev
         rw [wp_let_op2, denoteArg_bodyIv64Arg hd hok addr.ivIdx,
           denoteArg_tArgShift_body (vsLocal := vsLocal) (vsPre := vsPre) o d outerShift hd ho hdo]
-        simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-          pushTup]
+        dsimp only [OpCode.wp, arg_val_var, lift2, pushTup]
         rw [← List.cons_append]
         exact hwith (⟨i64, ivTupVal64 w isTwo ivs addr.ivIdx + oA.val⟩ :: vsLocal) (d + 1) (.var 0)
           _ (by simp [hd]) (bodyVal64Ok_cons hok) (fun _ _ h => rev_getElem?_cons h)
@@ -390,9 +372,9 @@ public theorem mkStepJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only [mkStepJump]
     rw [wp_let_op2]
     have h0 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w false (v0, ()) d hd 0
-    simp only [ivVarIdx, ivTupVal, Bool.false_eq_true, ↓reduceIte] at h0
-    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    dsimp only [ivVarIdx, ivTupVal] at h0
+    simp only [Bool.false_eq_true, ↓reduceIte] at h0
+    rw [h0]; dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
     exact hJ
   | true =>
@@ -403,16 +385,15 @@ public theorem mkStepJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [wp_let_op2]
     have h0 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w true
       (v0, v1, ()) d hd 0
-    simp only [ivVarIdx, ivTupVal, beq_self_eq_true, ↓reduceIte] at h0
-    rw [h0]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    dsimp only [ivVarIdx, ivTupVal] at h0
+    simp only [beq_self_eq_true, ↓reduceIte] at h0
+    rw [h0]; dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
     rw [← List.cons_append, wp_let_op2]
     have h1 := denoteArg_ivVarIdx (vsLocal := ⟨.bits w, v0 + BitVec.ofNat w step⟩ :: vsLocal)
       (vsInner := vsInner) w true (v0, v1, ()) (d + 1) (by simp [hd]) 1
-    simp only [ivVarIdx, ivTupVal, show (1 == 0) = false from rfl, Bool.false_eq_true,
-      ↓reduceIte] at h1
-    rw [h1]; simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-      Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+    dsimp only [ivVarIdx, ivTupVal] at h1
+    simp only [show (1 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte] at h1
+    rw [h1]; dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
     rw [denote_jump_eq, lookupL_0, denoteArgs_pair_eq, denoteArg_var1_app, denoteArg_var0]
     exact hJ
 
@@ -431,7 +412,8 @@ public theorem mkTailJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only [mkTailJump]
     rw [denote_jump_eq, lookupL_1, denoteArgs_singleton_eq]
     have h0 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w false (v0, ()) d hd 0
-    simp only [ivVarIdx, ivTupVal, Bool.false_eq_true, ↓reduceIte] at h0
+    dsimp only [ivVarIdx, ivTupVal] at h0
+    simp only [Bool.false_eq_true, ↓reduceIte] at h0
     rw [h0]; exact hJ
   | true =>
     cases ivs with | mk v0 r =>
@@ -443,7 +425,8 @@ public theorem mkTailJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (v0, v1, ()) d hd 0
     have h1 := denoteArg_ivVarIdx (vsLocal := vsLocal) (vsInner := vsInner) w true
       (v0, v1, ()) d hd 1
-    simp only [ivVarIdx, ivTupVal, beq_self_eq_true, show (1 == 0) = false from rfl,
+    dsimp only [ivVarIdx, ivTupVal] at h0 h1
+    simp only [beq_self_eq_true, show (1 == 0) = false from rfl,
       Bool.false_eq_true, ↓reduceIte] at h0 h1
     rw [h0, h1]; exact hJ
 
@@ -470,16 +453,17 @@ public theorem mkTailJump_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   | 0 => []
   | k + 1 => poisonBytesN c k ++ u32Bytes c
 
-public theorem poisonBytesN_length (c : BitVec 32) : ∀ k, (poisonBytesN c k).length = 4 * k
+private theorem poisonBytesN_length (c : BitVec 32) : ∀ k, (poisonBytesN c k).length = 4 * k
   | 0 => rfl
   | k + 1 => by
-    simp only [poisonBytesN, List.length_append, poisonBytesN_length c k, u32Bytes_length]; omega
+    dsimp only [poisonBytesN]
+    simp only [List.length_append, poisonBytesN_length c k, u32Bytes_length]; omega
 
 public theorem singleCopy_strideBytes (s : ConcCopyStream) :
     (if s.is64 then 4 else 8) * s.elemBytes = 32 := by
   dsimp only [ConcCopyStream.elemBytes]; cases s.is64 <;> decide
 
-public theorem singleCopyInv_blockDisj {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
+private theorem singleCopyInv_blockDisj {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
     {rem : Nat} {s : ConcCopyStream}
     (hinv : SingleCopyInv w isTwo ivs rem s) (hge : (if s.is64 then 4 else 8) ≤ rem) :
     IntervalNoWrap (s.srcPtr w isTwo ivs) 32 ∧
@@ -550,7 +534,7 @@ public theorem singleCopyInv_step {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig
       · right; omega
 
 /-- Helper: `m.storeBytes a [] = m`. -/
-public theorem storeBytes_nil_mem (m : Mem 64) (a : BitVec 64) : m.storeBytes a [] = m := by
+private theorem storeBytes_nil_mem (m : Mem 64) (a : BitVec 64) : m.storeBytes a [] = m := by
   apply Std.ExtHashMap.ext_getElem?; intro q
   exact storeBytes_get?_of_not_mem m a [] q (fun _ hj => by cases hj)
 
@@ -757,7 +741,7 @@ public theorem singleCopy_iterN_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     exact hJNext
 
 /-- `4 × i64` poison store sequence writes `poisonBytesN c 8` to `[srcPtr, srcPtr + 32)`. -/
-public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsLocal vsRest : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {srcLvl d : Nat} {sPtr : BitVec 64} {c : BitVec 32} {cont : Nat → TFlat rs} {m : Mem 64}
     (hd : vsLocal.length = d)
@@ -771,7 +755,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   let b2 := u32Bytes c ++ u32Bytes c
   have hb2Len : b2.length = 8 := by simp [b2, u32Bytes_length]
   have hp8 : poisonBytesN c 8 = ((b2 ++ b2) ++ b2) ++ b2 := by
-    simp [poisonBytesN, b2, List.append_assoc]
+    dsimp only [poisonBytesN, b2]; simp only [List.nil_append, List.append_assoc]
   have hstDom : ∀ (n : Nat) (bs : List UInt8), bs.length = n → n ≤ 32 →
       (∀ q, ((m.storeBytes sPtr bs).get? q).isSome = (m.get? q).isSome) := by
     intro n bs hlen hle q
@@ -804,8 +788,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   rw [storeMem_i64_splatU32]
   -- Let p8 = sPtr + 8, store 1
   rw [wp_let_op2, denoteArg_lvl hd hsrc]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 8 _ (hstDom 8 b2 hb2Len (by omega)) (by omega), ?_⟩
@@ -815,8 +798,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (d := d + 1) (by simp [hd]) (rev_getElem?_cons hsrc)
   rw [Nat.add_sub_cancel] at hs1
   rw [wp_let_op2, hs1]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 16 _ (hstDom 16 (b2 ++ b2) hb4Len (by omega)) (by omega), ?_⟩
@@ -826,8 +808,7 @@ public theorem emitPoison32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (vsRest := vsRest) (d := d + 2) (by simp [hd]) (rev_getElem?_cons (rev_getElem?_cons hsrc))
   rw [show d + 2 - 1 - srcLvl = d + 1 - srcLvl by omega] at hs2
   rw [wp_let_op2, hs2]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
   rw [← List.cons_append, denote_store_eq, denoteArg_var0_app]
   dsimp only [denoteArg, wp, arg_val_imm, arg_val_var]
   refine ⟨hstOkAt 24 _ (hstDom 24 ((b2 ++ b2) ++ b2) hb6Len (by omega)) (by omega), ?_⟩
@@ -944,8 +925,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                 (rev_getElem?_cons hsrc2)
               rw [Nat.add_sub_cancel] at hs1
               rw [← List.cons_append, wp_let_op2, hs1]
-              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+              dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
               -- Load v1 (v4i32) from sPtr + 16
               rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
               obtain ⟨v1, hlv1⟩ := loadVal_of_loadBytes_nonBool (t := v4i32) (by decide) hlbB
@@ -974,8 +954,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                 fun q => storeBytes_preserves_dom m0 dPtr bsA (fun j hj => hdstOk j (by omega)) q
               -- Let d16 = dPtr + 16
               rw [wp_let_op2, hdst5]
-              simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+              dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
               -- Store v1 to dPtr + 16
               have hv1_6 : denoteArg
                   ((⟨i64, dPtr + 16#64⟩ :: vs5) ++ pushTup ivs (vsPre ++ vsOuter)) (.var 1) =
@@ -1053,8 +1032,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                     (rev_getElem?_cons hsrc2)
                   rw [Nat.add_sub_cancel] at hsrc_1
                   rw [← List.cons_append, wp_let_op2, hsrc_1]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v1, hlv1, ?_⟩
                   let vsA := ⟨i64, v1⟩ :: ⟨i64, sPtr + 8#64⟩ :: ⟨i64, v0⟩ :: vs2
@@ -1063,8 +1041,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                     (rev_getElem?_cons (rev_getElem?_cons (rev_getElem?_cons hsrc2)))
                   rw [show d2 + 3 - 1 - srcLvl = d2 + 2 - srcLvl by omega] at hsrc_3
                   rw [← List.cons_append, ← List.cons_append, wp_let_op2, hsrc_3]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v2, hlv2, ?_⟩
                   let vsB := ⟨i64, v2⟩ :: ⟨i64, sPtr + 16#64⟩ :: vsA
@@ -1075,8 +1052,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                       (rev_getElem?_cons (rev_getElem?_cons hsrc2)))))
                   rw [show d2 + 5 - 1 - srcLvl = d2 + 4 - srcLvl by omega] at hsrc_5
                   rw [← List.cons_append, ← List.cons_append, wp_let_op2, hsrc_5]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   rw [denote_load_eq, denoteArg_var0]; dsimp only [wp]
                   refine ⟨v3, hlv3, ?_⟩
                   let vsC := ⟨i64, v3⟩ :: ⟨i64, sPtr + 24#64⟩ :: vsB
@@ -1102,8 +1078,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                       storeBytes_preserves_dom m0 dPtr bs0 (fun j hj => hdstOk j (by omega)) q
                   -- Store 1 (v1 -> dPtr + 8)
                   rw [wp_let_op2, hdst_7]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   let vsD := ⟨i64, dPtr + 8#64⟩ :: vsC
                   rw [← List.cons_append, denote_store_eq]
                   have hv1_8 : denoteArg (vsD ++ pushTup ivs (vsPre ++ vsOuter)) (.var 5) =
@@ -1132,8 +1107,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                         (rev_getElem?_cons hdst2))))))))
                   rw [show d2 + 8 - 1 - dstLvl = d2 + 7 - dstLvl by omega] at hdst_8
                   rw [wp_let_op2, hdst_8]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   let vsE := ⟨i64, dPtr + 16#64⟩ :: vsD
                   rw [← List.cons_append, denote_store_eq]
                   have hv2_9 : denoteArg (vsE ++ pushTup ivs (vsPre ++ vsOuter)) (.var 4) =
@@ -1164,8 +1138,7 @@ public theorem emitWideCopySingle32B_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                         (rev_getElem?_cons hdst2)))))))))
                   rw [show d2 + 9 - 1 - dstLvl = d2 + 8 - dstLvl by omega] at hdst_9
                   rw [wp_let_op2, hdst_9]
-                  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat,
-                    Bool.false_eq_true, ↓reduceIte, lift2, pushTup]
+                  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
                   let vsF := ⟨i64, dPtr + 24#64⟩ :: vsE
                   rw [← List.cons_append, denote_store_eq]
                   have hv3_10 : denoteArg (vsF ++ pushTup ivs (vsPre ++ vsOuter)) (.var 3) =
@@ -1214,30 +1187,27 @@ public theorem mkForwardCheckTup_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (vsLocal ++ vsOuter) (⟨ivSig w isTwo, JLoop⟩ :: lsOuter)) m := by
   dsimp only [mkForwardCheckTup]
   rw [wp_let_op2, denoteArg_lvl hd hsHi, denoteArg_lvl hd hdLo]
-  simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-    CmpOp.evalBits, pushTup]
+  dsimp only [OpCode.wp, Arg.val, liftCmp, CmpOp.evalBits, pushTup]
   let cA := (vSLo + BitVec.ofNat 64 len).ule vDLo
   have hdLo1 := denoteArg_lvl (vsLocal := ⟨.bool, cA⟩ :: vsLocal) (vsRest := vsOuter)
     (d := d + 1) (by simp [hd]) (rev_getElem?_cons hdLo)
   rw [Nat.add_sub_cancel] at hdLo1
   rw [← List.cons_append, wp_let_op2, hdLo1]
-  simp only [denoteArg, OpCode.wp, arg_val_var, arg_val_imm, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2, pushTup]
+  dsimp only [denoteArg, OpCode.wp, Arg.val, lift2, pushTup]
   let vs2 := ⟨i64, vDLo + 32#64⟩ :: ⟨.bool, cA⟩ :: vsLocal
   have hsLo2 := denoteArg_lvl (vsLocal := vs2) (vsRest := vsOuter) (d := d + 2) (by simp [vs2, hd])
     (rev_getElem?_cons (rev_getElem?_cons hsLo))
   rw [show d + 2 - 1 - sLo = d + 1 - sLo by omega] at hsLo2
   rw [← List.cons_append, wp_let_op2, denoteArg_var0_app, hsLo2]
-  simp only [OpCode.wp, arg_val_var, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp,
-    CmpOp.evalBits, pushTup]
+  dsimp only [OpCode.wp, Arg.val, liftCmp, CmpOp.evalBits, pushTup]
   let cB := (vDLo + 32#64).ule vSLo
   let vs3 := ⟨.bool, cB⟩ :: vs2
   have hcA3 : denoteArg (vs3 ++ vsOuter) (.var 2) = some (.var (t := .bool) cA) := by
     dsimp only [vs3, vs2, List.cons_append, denoteArg, lookupV, listGet?]; rw [castTy_self]
   rw [← List.cons_append, wp_let_op2, hcA3, denoteArg_var0_app]
-  simp only [OpCode.wp, arg_val_var, lift2, pushTup]
+  dsimp only [OpCode.wp, Arg.val, lift2, pushTup]
   rw [← List.cons_append, denote_jnz_eq, denoteArg_var0_app]
-  simp only [wp, arg_val_var]
+  dsimp only [wp, Arg.val]
   constructor
   · intro hOr
     have hFS : ForwardSafe vSLo vDLo len 32 := by
@@ -1266,11 +1236,16 @@ public theorem mkForwardCheckTup_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 private theorem normPairKey_eq_iff (a b : (Nat × Nat) × (Nat × Nat)) :
     normPairKey a = normPairKey b → (a = b ∨ a = (b.2, b.1)) := by
   dsimp only [normPairKey]
-  split <;> split <;> intro h
-  · exact Or.inl h
-  · right; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact h
-  · right; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact ⟨h.2, h.1⟩
-  · left; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact ⟨h.2, h.1⟩
+  by_cases h1 : (decide (a.1.1 < a.2.1) || (a.1.1 == a.2.1 && decide (a.1.2 ≤ a.2.2))) = true <;>
+    by_cases h2 : (decide (b.1.1 < b.2.1) || (b.1.1 == b.2.1 && decide (b.1.2 ≤ b.2.2))) = true <;>
+    intro h
+  · rw [ite_eq_left h1, ite_eq_left h2] at h; exact Or.inl h
+  · rw [ite_eq_left h1, ite_eq_right h2] at h
+    right; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact h
+  · rw [ite_eq_right h1, ite_eq_left h2] at h
+    right; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact ⟨h.2, h.1⟩
+  · rw [ite_eq_right h1, ite_eq_right h2] at h
+    left; cases a; cases b; simp only [Prod.mk.injEq] at h ⊢; exact ⟨h.2, h.1⟩
 
 /-- Every pair `p ∈ xs` (or its swap `(p.2, p.1)`) is preserved by `dedupIntervalPairs`. -/
 public theorem mem_dedupIntervalPairs_symm {xs : List ((Nat × Nat) × (Nat × Nat))}
@@ -1281,15 +1256,17 @@ public theorem mem_dedupIntervalPairs_symm {xs : List ((Nat × Nat) × (Nat × N
   | cons x rest ih =>
     dsimp only [dedupIntervalPairs]
     rw [List.mem_cons] at h
-    split
-    · next hany =>
+    by_cases hany :
+        (dedupIntervalPairs rest).any (fun q => normPairKey q == normPairKey x) = true
+    · rw [ite_eq_left hany]
       rcases h with rfl | hrest
       · obtain ⟨q, hqMem, hqEq⟩ := List.any_eq_true.mp hany
         rcases normPairKey_eq_iff q p (beq_iff_eq.mp hqEq) with rfl | hswap
         · exact Or.inl hqMem
         · right; rw [← hswap]; exact hqMem
       · exact ih hrest
-    · rcases h with rfl | hrest
+    · rw [ite_eq_right hany]
+      rcases h with rfl | hrest
       · exact Or.inl (List.mem_cons_self ..)
       · rcases ih hrest with h1 | h2
         · exact Or.inl (List.mem_cons_of_mem _ h1)
@@ -1353,8 +1330,9 @@ private theorem lookupV_append_drop_ge {V : Ty → Type} :
       vs1.length ≤ i → lookupV (vs1 ++ vs2) t i = lookupV vs2 t (i - vs1.length)
   | [], _, _, _, _ => by simp
   | _ :: rest, vs2, t, i + 1, hi => by
-    simpa [lookupV, listGet?, Nat.succ_sub_succ] using
-      lookupV_append_drop_ge rest vs2 t i (by simp only [List.length_cons] at hi; omega)
+    change lookupV (rest ++ vs2) t i = lookupV vs2 t ((i + 1) - (rest.length + 1))
+    rw [Nat.succ_sub_succ]
+    exact lookupV_append_drop_ge rest vs2 t i (by simp only [List.length_cons] at hi; omega)
   | _ :: _, _, _, 0, hi => by simp at hi
 
 private theorem matchAddImm64_eval {targetIdx : Nat} {targetOff : BitVec 64} {ts : List Ty}
@@ -1367,28 +1345,27 @@ private theorem matchAddImm64_eval {targetIdx : Nat} {targetOff : BitVec 64} {ts
   have hts := matchAddImm64_ts h; subst hts
   rcases op with ⟨code, args⟩
   cases code with
-  | add t' =>
-    dsimp only [matchAddImm64] at h; split at h
-    · rcases args with ⟨a, b, ⟨⟩⟩
-      refine ⟨rfl, fun {vargs} hda P hwp => ?_⟩
-      rw [denoteArgs_pair_eq] at hda
-      cases ha : denoteArg vs a with
-      | none => rw [ha] at hda; cases hda
-      | some va =>
-        cases hb : denoteArg vs b with
-        | none => rw [ha, hb] at hda; cases hda
-        | some vb =>
-          rw [ha, hb] at hda; cases hda
-          dsimp only [OpCode.wp, lift2, vals, i64, Ty.hasFloat,
-            Bool.false_eq_true, ↓reduceIte] at hwp
-          cases a <;> cases b <;> dsimp only at h <;> try cases h
-          · simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩
-            dsimp only [denoteArg] at ha hb; rw [hptr] at ha; cases ha; cases hb; exact hwp
-          · simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩
-            dsimp only [denoteArg] at ha hb; rw [hptr] at hb; cases ha; cases hb
-            rwa [BitVec.add_comm] at hwp
-    · cases h
-  | _ => simp [matchAddImm64] at h
+  | add =>
+    dsimp only [matchAddImm64] at h
+    rw [dite_eq_left rfl] at h
+    rcases args with ⟨a, b, ⟨⟩⟩
+    refine ⟨rfl, fun {vargs} hda P hwp => ?_⟩
+    rw [denoteArgs_pair_eq] at hda
+    cases ha : denoteArg vs a with
+    | none => rw [ha] at hda; cases hda
+    | some va =>
+      cases hb : denoteArg vs b with
+      | none => rw [ha, hb] at hda; cases hda
+      | some vb =>
+        rw [ha, hb] at hda; cases hda
+        dsimp only [OpCode.wp, lift2, vals, i64] at hwp
+        cases a <;> cases b <;> dsimp only at h <;> try cases h
+        · simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩
+          dsimp only [denoteArg] at ha hb; rw [hptr] at ha; cases ha; cases hb; exact hwp
+        · simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩
+          dsimp only [denoteArg] at ha hb; rw [hptr] at hb; cases ha; cases hb
+          rwa [BitVec.add_comm] at hwp
+  | _ => dsimp only [matchAddImm64] at h; cases h
 
 private theorem matchStepTail_eval {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {w iIdx : Nat} {step : BitVec w} {tf : TFlat rs} {vs : List ((t : Ty) × Val t)}
@@ -1407,8 +1384,7 @@ private theorem matchStepTail_eval {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       | none => rw [hl] at ha; cases ha
       | some iv =>
         rw [hl] at ha; cases ha; rw [wp_let] at hwp
-        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat,
-          Bool.false_eq_true, ↓reduceIte, pushTup] at hwp
+        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, pushTup] at hwp
         rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0] at hwp
         exact ⟨iv, rfl, hwp⟩
   · dsimp only [op2] at hwp
@@ -1421,8 +1397,7 @@ private theorem matchStepTail_eval {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       | none => rw [hl] at hb; cases hb
       | some iv =>
         rw [hl] at hb; cases hb; rw [wp_let] at hwp
-        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat,
-          Bool.false_eq_true, ↓reduceIte, pushTup] at hwp
+        dsimp only [Op.wp, OpCode.wp, lift2, vals, Arg.val, pushTup] at hwp
         rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0] at hwp
         rw [BitVec.add_comm] at hwp
         exact ⟨iv, rfl, hwp⟩
@@ -1446,9 +1421,10 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
                 (List.replicate (2 * halfN - k) (Int.toBytes 8 fill64.toInt)).flatten))
   | k, .let_ (ts := ts) op (.store (t := t) v a rest), vsTemps, vsBase, m,
       hk, hk64, hlen, hptr, hm, hwp => by
-    dsimp only [matchContigI64Stores] at hm; split at hm
-    · next ht =>
-      subst ht; cases v with
+    dsimp only [matchContigI64Stores] at hm
+    by_cases ht : t = i64
+    · subst ht; rw [dite_eq_left rfl] at hm; dsimp only at hm
+      cases v with
       | var _ => cases hm
       | imm c =>
         cases a with
@@ -1461,8 +1437,9 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
                 (BitVec.ofNat 64 (8 * k)) op && (c == fill64)) = true then
                 matchContigI64Stores w fill64 ptrIdx (k + 1) rest else none) =
                 some (halfN, iIdx, step) := hm
-            split at hm'
-            · next hcond =>
+            by_cases hcond : (k < 64 && matchAddImm64 (ptrIdx + (k - 1))
+                (BitVec.ofNat 64 (8 * k)) op && (c == fill64)) = true
+            · rw [ite_eq_left hcond] at hm'
               simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
               rcases hcond with ⟨⟨hkLt, hadd⟩, rfl⟩
               have hptrT : lookupV (vsTemps ++ vsBase) i64 (ptrIdx + (k - 1)) = some ptrVal := by
@@ -1518,12 +1495,13 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
                       ptrVal + BitVec.ofNat 64 (8 * (k + 1)) := by
                     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp; omega
                   rwa [haddr]
-            · cases hm'
-    · cases hm
+            · rw [ite_eq_right hcond] at hm'; cases hm'
+    · rw [dite_eq_right ht] at hm; cases hm
   | k, .let_ (ts := ts) op (.jump (ts := tsJ) j argsJ), vsTemps, vsBase, m,
       hk, hk64, hlen, hptr, hm, hwp => by
-    dsimp only [matchContigI64Stores] at hm; split at hm
-    · next hcond =>
+    dsimp only [matchContigI64Stores] at hm
+    by_cases hcond : (4 ≤ k && k % 2 == 0) = true
+    · rw [ite_eq_left hcond] at hm
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
       rcases Option.map_eq_some_iff.mp hm with ⟨⟨iIdx', step'⟩, hst, heq⟩; cases heq
       obtain ⟨iv, hiv, hJ⟩ := matchStepTail_eval hst hwp
@@ -1533,23 +1511,31 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
       rw [lookupV_append_drop_ge vsTemps vsBase (.bits w) iIdx' (by omega),
         show iIdx' - vsTemps.length = iIdx' - (2 * (k / 2) - 1) by omega] at hiv
       exact ⟨iv, hiv, hJ⟩
-    · cases hm
+    · rw [ite_eq_right hcond] at hm; cases hm
   | k, .let_ _ (.let_ ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.load ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.call ..), _, _, _, _, _, _, _, hm, _
+  | k, .let_ _ (.callTable ..), _, _, _, _, _, _, _, hm, _
+  | k, .let_ _ (.roAddr ..), _, _, _, _, _, _, _, hm, _
+  | k, .let_ _ (.stackalloc ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.jnz ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.ret ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.exit ..), _, _, _, _, _, _, _, hm, _
   | k, .let_ _ .hlt, _, _, _, _, _, _, _, hm, _
   | k, .let_ _ (.group ..), _, _, _, _, _, _, _, hm, _
   | k, .load .., _, _, _, _, _, _, _, hm, _ | k, .store .., _, _, _, _, _, _, _, hm, _
-  | k, .call .., _, _, _, _, _, _, _, hm, _ | k, .jnz .., _, _, _, _, _, _, _, hm, _
+  | k, .call .., _, _, _, _, _, _, _, hm, _ | k, .callTable .., _, _, _, _, _, _, _, hm, _
+  | k, .roAddr .., _, _, _, _, _, _, _, hm, _ | k, .stackalloc .., _, _, _, _, _, _, _, hm, _
+  | k, .jnz .., _, _, _, _, _, _, _, hm, _
   | k, .jump .., _, _, _, _, _, _, _, hm, _ | k, .ret .., _, _, _, _, _, _, _, hm, _
   | k, .exit .., _, _, _, _, _, _, _, hm, _ | k, .hlt, _, _, _, _, _, _, _, hm, _
   | k, .group .., _, _, _, _, _, _, _, hm, _ => by
-    dsimp only [matchContigI64Stores] at hm; split at hm
-    · rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _⟩, hst, _⟩; simp [matchStepTail] at hst
-    · cases hm
+    dsimp only [matchContigI64Stores] at hm
+    by_cases hcond : (4 ≤ k && k % 2 == 0) = true
+    · rw [ite_eq_left hcond] at hm
+      rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _⟩, hst, _⟩
+      rcases matchStepTail_eq_some hst with h | h <;> cases h
+    · rw [ite_eq_right hcond] at hm; cases hm
 
 private theorem mkV4i32StoreChainGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vfill0 ptr0 : Nat} {vfill : Val v4i32} {ptrVal : BitVec 64} {bs16 : List UInt8}
@@ -1568,11 +1554,12 @@ private theorem mkV4i32StoreChainGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
             (List.replicate r bs16).flatten)) →
       wp Γ Q X (denote Val Cont (mkV4i32StoreChainGo vfill0 ptr0 m r tail) vs ls) mem
   | _, 0, _, _, mem, _, _, _, _, _, htail => by
-    simpa [mkV4i32StoreChainGo, storeBytes_nil_mem] using htail [] rfl
+    dsimp only [mkV4i32StoreChainGo]
+    simpa [storeBytes_nil_mem] using htail [] rfl
   | m, r + 1, tail, vs, mem, hm, hmr, hp, hv, hdom, htail => by
     dsimp only [mkV4i32StoreChainGo]
     rw [wp_let_op2, denoteArg_var_eq hp, denoteArg_imm]
-    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64,
       pushTup]
     have hv1 : lookupV (⟨i64, ptrVal + BitVec.ofNat 64 (16 * m)⟩ :: vs) v4i32 (vfill0 + m) =
         some vfill := by rw [show vfill0 + m = (vfill0 + (m - 1)) + 1 by omega]; exact hv
@@ -1652,8 +1639,10 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
       wp Γ Q X (denote Val Cont (buildFillVec16Prefix sp vsExtra.length vsLocal.length t)
         (vsLocal ++ (vsExtra ++ vsOuter)) (⟨[.bits w], JVec⟩ :: ls)) m
   | .let_ (ts := ts) op k, vsLocal, preDepth, m, hlen, hm, hwp => by
-    dsimp only [matchFillVec16Prefix] at hm; split at hm
-    · rw [denote_let_eq] at hwp; dsimp only [buildFillVec16Prefix]; rw [denote_let_eq]
+    dsimp only [matchFillVec16Prefix] at hm
+    by_cases hpure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hpure] at hm
+      rw [denote_let_eq] at hwp; dsimp only [buildFillVec16Prefix]; rw [denote_let_eq]
       cases hda : denoteArgs (vsLocal ++ vsOuter) op.args with
       | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
       | some vargs =>
@@ -1667,11 +1656,12 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
           rw [pushTup_length, Nat.add_comm]]
         exact buildFillVec16Prefix_wp_sim hv0 hvStore k (pushTup xs vsLocal)
           (preDepth + ts.length) m hlen' hm hx
-    · cases hm
+    · rw [ite_eq_right hpure] at hm; cases hm
   | .store (t := t0) v a rest, vsLocal, preDepth, m, hlen, hm, hwp => by
-    dsimp only [matchFillVec16Prefix] at hm; split at hm
-    · next ht =>
-      subst ht; cases v with
+    dsimp only [matchFillVec16Prefix] at hm
+    by_cases ht : t0 = i64
+    · subst ht; rw [dite_eq_left rfl] at hm; dsimp only at hm
+      cases v with
       | var _ => cases hm
       | imm fill64 =>
         cases a with
@@ -1699,8 +1689,10 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
             cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
             | none => rw [hmc] at hm'; cases hm'
             | some r =>
-              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm'; dsimp only at hm'; split at hm'
-              · next hiBnd =>
+              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm'; dsimp only at hm'
+              by_cases hiBnd : (2 * halfN - 1 ≤ iIdx &&
+                  iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1) = true
+              · rw [ite_eq_left hiBnd] at hm'
                 cases hm'; simp only [Bool.and_eq_true, decide_eq_true_eq] at hiBnd
                 rw [denote_store_eq, denoteArg_imm] at hwp
                 cases hpa : denoteArg (vsLocal ++ vsOuter) (.var ptrIdx : Arg K i64) with
@@ -1752,7 +1744,7 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
                       (by rw [lookupV_append_drop_ge vsLocal _ v4i32 vsLocal.length (Nat.le_refl _),
                             Nat.sub_self, lookupV_append_left vsExtra vsOuter v4i32 0
                               (by cases vsExtra with
-                                  | nil => simp [lookupV, listGet?] at hv0
+                                  | nil => dsimp only [lookupV, listGet?] at hv0; cases hv0
                                   | cons _ _ => exact Nat.succ_pos _)]
                           exact hv0)
                       (fun j hj => by
@@ -1773,11 +1765,10 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
                         lookupV_append_left vsLocal _ (.bits w) _ (by omega)]
                       exact hivLoc
                     rw [wp_let_op2, denoteArg_var_eq hivAdd, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat, Bool.false_eq_true,
-                      ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, pushTup]
                     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
                     exact hJ
-              · cases hm'
+              · rw [ite_eq_right hiBnd] at hm'; cases hm'
           · have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then
                 match matchContigI64Stores w fill64 ptrIdx 1 rest with
                 | some (halfN, iIdx, step) =>
@@ -1788,8 +1779,9 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
                 | none => none
               else none) = some sp := hm
             rw [ite_eq_right hptrLt] at h1; cases h1
-    · cases hm
-  | .load .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _ | .jnz .., _, _, _, _, hm, _
+    · rw [dite_eq_right ht] at hm; cases hm
+  | .load .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _ | .callTable .., _, _, _, _, hm, _
+  | .jnz .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -1808,8 +1800,10 @@ private theorem buildFillVec16Body_wp_sim {Γ : Env} {rs : List Ty} {Q : Post rs
       wp Γ Q X (denote Val Cont (buildFillVec16Body sp vsExtra.length vsLocal.length body)
         (vsLocal ++ (vsExtra ++ vsOuter)) (⟨[.bits w], JVec⟩ :: ls)) m
   | .let_ (ts := ts) op k, vsLocal, hdrDepth, m, hlen, hm, hwp => by
-    dsimp only [matchFillVec16Header] at hm; split at hm
-    · rw [denote_let_eq] at hwp; dsimp only [buildFillVec16Body]; rw [denote_let_eq]
+    dsimp only [matchFillVec16Header] at hm
+    by_cases hpure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hpure] at hm
+      rw [denote_let_eq] at hwp; dsimp only [buildFillVec16Body]; rw [denote_let_eq]
       cases hda : denoteArgs (vsLocal ++ vsOuter) op.args with
       | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
       | some vargs =>
@@ -1823,10 +1817,12 @@ private theorem buildFillVec16Body_wp_sim {Γ : Env} {rs : List Ty} {Q : Post rs
           rw [pushTup_length, Nat.add_comm]]
         exact buildFillVec16Body_wp_sim hv0 hvStore k (pushTup xs vsLocal)
           (hdrDepth + ts.length) m hlen' hm hx
-    · cases hm
+    · rw [ite_eq_right hpure] at hm; cases hm
   | .jnz c t e, vsLocal, hdrDepth, m, hlen, hm, hwp => by
-    dsimp only [matchFillVec16Header] at hm; split at hm
-    · rw [denote_jnz_eq] at hwp; dsimp only [buildFillVec16Body]; rw [denote_jnz_eq]
+    dsimp only [matchFillVec16Header] at hm
+    by_cases hcond : (zpJumps 0 e == 0 && noCallsBool e) = true
+    · rw [ite_eq_left hcond] at hm
+      rw [denote_jnz_eq] at hwp; dsimp only [buildFillVec16Body]; rw [denote_jnz_eq]
       cases hc : denoteArg (vsLocal ++ vsOuter) c with
       | none => rw [hc] at hwp; exact False.elim (wp_hlt_false hwp)
       | some vc =>
@@ -1835,8 +1831,9 @@ private theorem buildFillVec16Body_wp_sim {Γ : Env} {rs : List Ty} {Q : Post rs
         refine ⟨fun ht => buildFillVec16Prefix_wp_sim hv0 hvStore t vsLocal 0 m hlen hm (hwp.1 ht),
           fun he => ?_⟩
         rw [denote_shiftTFlat Val Cont e vsLocal vsExtra vsOuter]; exact hwp.2 he
-    · cases hm
+    · rw [ite_eq_right hcond] at hm; cases hm
   | .load .., _, _, _, _, hm, _ | .store .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -1873,8 +1870,9 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
           (1 + sp.hdrDepth + sp.preDepth + 2) t)
         (vsLocal ++ vsOuter) ls) m
   | .let_ (ts := ts) op k, vsLocal, preDepth, m, hlen, hLift, hm, hwp => by
-    dsimp only [matchFillVec16Prefix] at hm; split at hm
-    · next hPure =>
+    dsimp only [matchFillVec16Prefix] at hm
+    by_cases hPure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hPure] at hm
       rw [denote_let_eq] at hwp; dsimp only [buildFillVec16EntryPrefix]; rw [denote_let_eq]
       cases hda : denoteArgs (vsLocal ++ vsOuter) op.args with
       | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
@@ -1894,11 +1892,12 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
         rw [pushTup_append_assoc]
         rwa [show vsLocal.length + ts.length = (pushTup res vsLocal).length by
           rw [pushTup_length, Nat.add_comm]]
-    · cases hm
+    · rw [ite_eq_right hPure] at hm; cases hm
   | .store (t := t0) v a rest, vsLocal, preDepth, m, hlen, hLift, hm, hwp => by
-    dsimp only [matchFillVec16Prefix] at hm; split at hm
-    · next ht =>
-      subst ht; cases v with
+    dsimp only [matchFillVec16Prefix] at hm
+    by_cases ht : t0 = i64
+    · subst ht; rw [dite_eq_left rfl] at hm; dsimp only at hm
+      cases v with
       | var _ => cases hm
       | imm fill64 =>
         cases a with
@@ -1926,8 +1925,10 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
             cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
             | none => rw [hmc] at hm'; cases hm'
             | some r =>
-              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm'; dsimp only at hm'; split at hm'
-              · next hiBnd =>
+              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm'; dsimp only at hm'
+              by_cases hiBnd : (2 * halfN - 1 ≤ iIdx &&
+                  iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1) = true
+              · rw [ite_eq_left hiBnd] at hm'
                 cases hm'; simp only [Bool.and_eq_true, decide_eq_true_eq] at hiBnd
                 rw [denote_store_eq, denoteArg_imm] at hwp
                 cases hpa : denoteArg (vsLocal ++ vsOuter) (.var ptrIdx : Arg K i64) with
@@ -1988,8 +1989,7 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                     rw [denote_store_eq, denoteArg_imm, denoteArg_var_eq hpl]
                     dsimp only [wp, Arg.val]; refine ⟨hok0, ?_⟩; rw [hm1]
                     rw [wp_let_op2, denoteArg_var_eq hpl, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, Ty.hasFloat,
-                      Bool.false_eq_true, ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, i64, pushTup]
                     rw [denote_store_eq, denoteArg_imm, denoteArg_var0]; dsimp only [wp, Arg.val]
                     have hok8_2 : storeOk (m.storeBytes ptrVal bs8) i64 (ptrVal + 8#64) :=
                       (storeOk_iff_forall_mem _ i64 _).mpr fun j hj => by
@@ -2102,8 +2102,7 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                         lookupV_append_left vsLocal _ (.bits w) _ (by omega)]
                       exact hivLoc
                     rw [wp_let_op2, denoteArg_var_eq hivAdd, denoteArg_imm]
-                    dsimp only [OpCode.wp, lift2, vals, Arg.val, Ty.hasFloat, Bool.false_eq_true,
-                      ↓reduceIte, pushTup]
+                    dsimp only [OpCode.wp, lift2, vals, Arg.val, pushTup]
                     rw [denote_jump_eq, lookupL_0, denoteArgs_singleton_eq, denoteArg_var0]
                     dsimp only [wp, vals, Arg.val]
                     have hIdemp : (m.storeBytes ptrVal bs16).storeBytes ptrVal
@@ -2114,7 +2113,7 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                       exact storeBytes_idemp_prefix m ptrVal bs16 (List.replicate r' bs16).flatten
                         (by simp [hbs16Len]; omega)
                     rw [hIdemp]; exact hOrigLeVec _ _ hJOrig
-              · cases hm'
+              · rw [ite_eq_right hiBnd] at hm'; cases hm'
           · have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then
                 match matchContigI64Stores w fill64 ptrIdx 1 rest with
                 | some (halfN, iIdx, step) =>
@@ -2125,8 +2124,9 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
                 | none => none
               else none) = some sp := hm
             rw [ite_eq_right hptrLt] at h1; cases h1
-    · cases hm
-  | .load .., _, _, _, _, _, hm, _ | .call .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
+    · rw [dite_eq_right ht] at hm; cases hm
+  | .load .., _, _, _, _, _, hm, _ | .call .., _, _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
   | .jump .., _, _, _, _, _, hm, _ | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -2163,8 +2163,9 @@ private theorem buildFillVec16Entry_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
           (1 + sp.hdrDepth + sp.preDepth + 2) cur)
         (vsLocal ++ vsOuter) ls) m
   | .let_ (ts := ts) op k, vsLocal, hdrDepth, m, hlen, hLift, hm, hwp => by
-    dsimp only [matchFillVec16Header] at hm; split at hm
-    · next hPure =>
+    dsimp only [matchFillVec16Header] at hm
+    by_cases hPure : isTotalPureOp op.code = true
+    · rw [ite_eq_left hPure] at hm
       rw [denote_let_eq] at hwp; dsimp only [buildFillVec16Entry]; rw [denote_let_eq]
       cases hda : denoteArgs (vsLocal ++ vsOuter) op.args with
       | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
@@ -2184,10 +2185,11 @@ private theorem buildFillVec16Entry_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         rw [pushTup_append_assoc]
         rwa [show vsLocal.length + ts.length = (pushTup res vsLocal).length by
           rw [pushTup_length, Nat.add_comm]]
-    · cases hm
+    · rw [ite_eq_right hPure] at hm; cases hm
   | .jnz c t e, vsLocal, hdrDepth, m, hlen, hLift, hm, hwp => by
-    dsimp only [matchFillVec16Header] at hm; split at hm
-    · next hcond =>
+    dsimp only [matchFillVec16Header] at hm
+    by_cases hcond : (zpJumps 0 e == 0 && noCallsBool e) = true
+    · rw [ite_eq_left hcond] at hm
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       rw [denote_jnz_eq] at hwp; dsimp only [buildFillVec16Entry]; rw [denote_jnz_eq]
       cases hc : denoteArg (vsLocal ++ vsOuter) c with
@@ -2203,9 +2205,10 @@ private theorem buildFillVec16Entry_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
           exact ⟨fun _ => htVec, fun hfalse => Bool.noConfusion (ht.symm.trans hfalse)⟩
         · have hu := denote_unshiftLabelsTFlat Val Cont JOrig e (vsLocal ++ vsOuter) [] ls hcond.1
           simpa using hu.symm ▸ hwp.2 he
-    · cases hm
+    · rw [ite_eq_right hcond] at hm; cases hm
   | .load .., _, _, _, _, _, hm, _ | .store .., _, _, _, _, _, hm, _
-  | .call .., _, _, _, _, _, hm, _ | .jump .., _, _, _, _, _, hm, _
+  | .call .., _, _, _, _, _, hm, _ | .callTable .., _, _, _, _, _, hm, _
+  | .jump .., _, _, _, _, _, hm, _
   | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -2282,15 +2285,34 @@ public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : Li
     rw [wfCheck_load_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
       (CopyWiden.baseOffEnvWf_push hBenv t none fun _ _ h0 => by cases h0) h.2⟩
+  | cenv, benv, .roAddr _ k, G, D, hBenv, h => by
+    rw [wfCheck_roAddr_eq] at h; dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_roAddr_eq]
+    exact CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
   | cenv, benv, .store v a k, G, D, hBenv, h => by
     rw [wfCheck_store_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_store_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg cenv benv k G D hBenv h.2⟩
-  | cenv, benv, .call f bs args k, G, D, hBenv, h => by
+  | cenv, benv, .call f bs args k _, G, D, hBenv, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h; dsimp only [CopyWiden.copyWidenTFAux]
     rw [wfCheck_call_eq, Bool.and_eq_true]
     exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
       (CopyWiden.baseOffEnvWf_push_nones hBenv bs) h.2⟩
+  | cenv, benv, .callTable tbl bs idx args k, G, D, hBenv, h => by
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨h.1, CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (CopyWiden.baseOffEnvWf_push_nones hBenv bs) h.2⟩
+  | cenv, benv, .stackalloc _ _ ts body k, G, D, hBenv, h => by
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h
+    dsimp only [CopyWiden.copyWidenTFAux]
+    rw [wfCheck_stackalloc_eq, Bool.and_eq_true]
+    exact ⟨CopyWiden.wfCheck_copyWidenTFAux cfg _ _ body _ [ts]
+      (CopyWiden.baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h.1,
+      CopyWiden.wfCheck_copyWidenTFAux cfg _ _ k _ D
+        (CopyWiden.baseOffEnvWf_push_nones hBenv ts) h.2⟩
   | cenv, benv, .jnz c t e, G, D, hBenv, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     dsimp only [CopyWiden.copyWidenTFAux]
@@ -2340,7 +2362,7 @@ public theorem CopyWiden.wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : Li
                   | some g => exact CopyWiden.wfCheck_trySmallConstFillSingle hGrp hs
                   | none => exact hGrp
 
-public theorem CopyWiden.wfCheck_copyWidenBsAux (cfg : CopyWidenConfig) {rs : List Ty} :
+private theorem CopyWiden.wfCheck_copyWidenBsAux (cfg : CopyWidenConfig) {rs : List Ty} :
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : CopyWiden.BaseOffEnv)
       {sig : List (List Ty)} (bs : TBlocks rs sig) (G : List Ty) (D : List (List Ty)),
       CopyWiden.BaseOffEnvWf G benv → bs.wfCheck G D = true →
@@ -2364,16 +2386,17 @@ public theorem TFlat.wfCheck_copyWidenWith (cfg : CopyWidenConfig := {}) {rs : L
     {tf : TFlat rs} {G : List Ty} {D : List (List Ty)}
     (h : tf.wfCheck G D = true) : (tf.copyWidenWith cfg).wfCheck G D = true := by
   dsimp only [TFlat.copyWidenWith]
-  split
-  · exact CopyWiden.wfCheck_copyWidenTF cfg tf G D h
-  · exact h
+  by_cases he : ZeroPeel.zpSize tf < cfg.maxFnSize
+  · rw [ite_eq_left he]; exact CopyWiden.wfCheck_copyWidenTF cfg tf G D h
+  · rw [ite_eq_right he]; exact h
 
 /-- Relational PHOAS well-formedness preservation for `Func.copyWidenWith`. -/
 public theorem Func.copyWidenWith_wf (cfg : CopyWidenConfig := {}) {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf) : (f.copyWidenWith cfg).Wf := by
   dsimp only [Func.copyWidenWith]
-  split
-  · exact Func.wf_of_denote (CopyWiden.copyWidenTF cfg (reifyFunc f)) rfl
-  · exact hf
+  by_cases he : ((reifyFunc f).wfCheck (pushTypes as []) [] &&
+      decide (ZeroPeel.zpSize (reifyFunc f) < cfg.maxFnSize)) = true
+  · rw [ite_eq_left he]; exact Func.wf_of_denote (CopyWiden.copyWidenTF cfg (reifyFunc f)) rfl
+  · rw [ite_eq_right he]; exact hf
 
 end LeanQbe.T

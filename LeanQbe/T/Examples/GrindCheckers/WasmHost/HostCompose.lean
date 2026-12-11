@@ -11,7 +11,6 @@ public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Inline
@@ -367,7 +366,7 @@ public theorem grindWasm_spec6At {wm : WModule} {checkerMod : Module} {checkerEn
     {P : Prog}
     (hc : FastInterp.compile (grindWasmLinkedMod wm checkerMod entryName guestName checkerName) =
       .ok P) : Verified6 :=
-  (grindWasmVerified6Raw H hc).slotAlloc.fuse
+  grindWasmVerified6Raw H hc
 
 /-- Soundness corollary for `runFastInterpPackedRc (grindWasmVerified6 H hc) ... = 1` (`<= std3`):
 zero certificate input, zero Lean Meta solver time! -/
@@ -426,10 +425,11 @@ public theorem moduleOk_of_renorm_eq {Γ : Env} {M M' : Module} (hM : ModuleOk �
     (hfns : M'.fns = M.fns.map Fn.renorm) (hext : M'.externs = M.externs)
     (hex : M'.exits = M.exits) : ModuleOk Γ M' := by
   cases M' with
-  | mk fns' ext' ex' =>
+  | mk fns' ext' ex' _ =>
     simp only at hfns hext hex
     subst hfns hext hex
-    exact moduleOk_renorm hM
+    have h := moduleOk_renorm hM
+    exact ⟨h.nodup, h.fnsOk⟩
 
 /-- Transport any `QbeCallSpec` across a materialized `TFlatFn` / `Fn.renorm` module `M'`. -/
 public theorem qbeCallSpec_renorm {U : QbeUnit} {M' : Module}
@@ -481,10 +481,11 @@ public theorem moduleOk_of_renormNil_eq {Γ : Env} {M M' : Module} (hM : ModuleO
     (hfns : M'.fns = M.fns.map fnRenormNil) (hext : M'.externs = M.externs)
     (hex : M'.exits = M.exits) : ModuleOk Γ M' := by
   cases M' with
-  | mk fns' ext' ex' =>
+  | mk fns' ext' ex' _ =>
     simp only at hfns hext hex
     subst hfns hext hex
-    exact moduleOk_renormNil hM
+    have h := moduleOk_renormNil hM
+    exact ⟨h.nodup, h.fnsOk⟩
 
 /-- Transport any `QbeCallSpec` across a materialized `TFlatFn` / `fnRenormNil` module `M'`. -/
 public theorem qbeCallSpec_renormNil {U : QbeUnit} {M' : Module}

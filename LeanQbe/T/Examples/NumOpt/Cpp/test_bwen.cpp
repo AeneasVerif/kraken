@@ -1,0 +1,1135 @@
+/*
+ * test_bwen.cpp - Comprehensive unit, variant, edge-case, and adversarial
+ * certificate test suite for iv64.h, bwen_checker.h, and bwen_solver.h.
+ *
+ * Compile & run:
+ *   g++ -O3 -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined,address \
+ *       -I../../../Frontend/C0 test_bwen.cpp -o /tmp/test_bwen && /tmp/test_bwen
+ */
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+#include "bwen_solver.h"
+#include "bwen_verified_solver.h"
+
+namespace {
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define EXPECT(cond, msg)                                                      \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
+      std::fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));   \
+      g_fail++;                                                                \
+      return;                                                                  \
+    }                                                                          \
+  } while (0)
+
+#define RUN_TEST(fn)                                                           \
+  do {                                                                         \
+    int before = g_fail;                                                       \
+    fn();                                                                      \
+    if (g_fail == before) {                                                    \
+      g_pass++;                                                                \
+      std::printf("[PASS] %s\n", #fn);                                         \
+    } else {                                                                   \
+      std::printf("[FAIL] %s\n", #fn);                                         \
+    }                                                                          \
+  } while (0)
+
+/* Deterministic SplitMix64 + Box-Muller Gaussian PRNG */
+struct Rng {
+  u64 state;
+  explicit Rng(u64 seed) : state(seed) {}
+
+  u64 next_u64() {
+    u64 z = (state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+  }
+
+  f64 uniform01() {
+    return (f64)(next_u64() >> 11) * (1.0 / 9007199254740992.0);
+  }
+
+  f64 normal() {
+    f64 u1 = uniform01();
+    f64 u2 = uniform01();
+    if (u1 < 1e-15) { u1 = 1e-15; }
+    return std::sqrt(-2.0 * std::log(u1)) * std::cos(6.28318530717958647692 * u2);
+  }
+};
+
+struct TestProb {
+  u64 n = 0;
+  u64 p = 0;
+  u64 n_groups = 0;
+  std::vector<f64> X;
+  std::vector<f64> y;
+  std::vector<f64> lam_pos;
+  std::vector<f64> lam_neg;
+  std::vector<f64> rho;
+  std::vector<f64> lo;
+  std::vector<f64> hi;
+  std::vector<u32> group_ptr;
+  std::vector<u32> group_kind;
+  std::vector<f64> group_w;
+
+  void init_basic(u64 n_, u64 p_, u64 seed, f64 corr = 0.0) {
+    n = n_;
+    p = p_;
+    n_groups = 0;
+    X.assign(n * p, 0.0);
+    y.assign(n, 0.0);
+    lam_pos.assign(p, 0.0);
+    lam_neg.assign(p, 0.0);
+    rho.assign(p, 0.0);
+    lo.assign(p, iv_ninf());
+    hi.assign(p, iv_pinf());
+    group_ptr.clear();
+    group_kind.clear();
+    group_w.clear();
+
+    Rng rng(seed);
+    f64 inv_sn = 1.0 / std::sqrt((f64)n);
+    if (corr == 0.0) {
+      for (u64 j = 0; j < p; ++j) {
+        for (u64 i = 0; i < n; ++i) {
+          X[j * n + i] = rng.normal() * inv_sn;
+        }
+      }
+    } else {
+      f64 s = std::sqrt(1.0 - corr * corr);
+      for (u64 i = 0; i < n; ++i) {
+        f64 prev = rng.normal();
+        X[i] = prev * inv_sn;
+        for (u64 j = 1; j < p; ++j) {
+          prev = corr * prev + s * rng.normal();
+          X[j * n + i] = prev * inv_sn;
+        }
+      }
+    }
+    /* Plant sparse ground truth + noise */
+    u64 k = (p < 8ULL) ? p : (p / 8ULL);
+    if (k == 0ULL) { k = 1ULL; }
+    for (u64 j = 0; j < k; ++j) {
+      f64 coeff = ((j & 1ULL) == 0ULL ? 1.5 : -1.2) * (1.0 + 0.3 * (f64)(j % 5ULL));
+      for (u64 i = 0; i < n; ++i) {
+        y[i] += X[j * n + i] * coeff;
+      }
+    }
+    for (u64 i = 0; i < n; ++i) {
+      y[i] += 0.1 * rng.normal() * inv_sn;
+    }
+  }
+
+  f64 max_xty() const {
+    f64 m = 0.0;
+    for (u64 j = 0; j < p; ++j) {
+      f64 v = 0.0;
+      for (u64 i = 0; i < n; ++i) { v += X[j * n + i] * y[i]; }
+      if (std::fabs(v) > m) { m = std::fabs(v); }
+    }
+    return m;
+  }
+
+  /* Pack into canonical BWN1 8-byte-aligned byte vector */
+  std::vector<u8> pack_bytes() const {
+    u64 total = bwen_prob_bytes_size(n, p, n_groups);
+    std::vector<u8> buf(total, 0u);
+    bwen_wr_u64(buf.data(), 0ULL, BWEN_WIRE_MAGIC);
+    bwen_wr_u64(buf.data(), 8ULL, BWEN_WIRE_VERSION);
+    bwen_wr_u64(buf.data(), 16ULL, n);
+    bwen_wr_u64(buf.data(), 24ULL, p);
+    bwen_wr_u64(buf.data(), 32ULL, n_groups);
+    bwen_wr_u64(buf.data(), 40ULL, 0ULL);
+    bwen_wr_u64(buf.data(), 48ULL, 0ULL);
+    bwen_wr_u64(buf.data(), 56ULL, total);
+
+    u64 off = BWEN_WIRE_HDR_BYTES;
+    auto put_f64 = [&](const std::vector<f64> &v) {
+      if (!v.empty()) {
+        std::memcpy(buf.data() + off, v.data(), v.size() * sizeof(f64));
+        off += v.size() * sizeof(f64);
+      }
+    };
+    put_f64(X);
+    put_f64(y);
+    put_f64(lam_pos);
+    put_f64(lam_neg);
+    put_f64(rho);
+    put_f64(lo);
+    put_f64(hi);
+    if (n_groups > 0ULL) {
+      std::memcpy(buf.data() + off, group_ptr.data(), group_ptr.size() * sizeof(u32));
+      off += bwen_align8((n_groups + 1ULL) * 4ULL);
+      std::memcpy(buf.data() + off, group_kind.data(), group_kind.size() * sizeof(u32));
+      off += bwen_align8(n_groups * 4ULL);
+      put_f64(group_w);
+    }
+    return buf;
+  }
+};
+
+struct SolveOut {
+  u64 status = 0;
+  f64 D_lo = 0.0;
+  f64 P_hi = 0.0;
+  f64 gap_hi = 0.0;
+  u64 iters = 0;
+  u64 screened = 0;
+  std::vector<f64> beta;
+  std::vector<f64> theta;
+  std::vector<u8> screen;
+};
+
+SolveOut run_solve(const TestProb &tp, f64 tol, u64 max_iters = 8000ULL,
+                   u32 m = 5u, bool enable_screen = true,
+                   const std::vector<f64> *warm = nullptr) {
+  std::vector<u8> pbuf = tp.pack_bytes();
+  u64 alen = 24ULL + (warm != nullptr ? tp.p * 8ULL : 0ULL);
+  std::vector<u8> abuf(alen, 0u);
+  bwen_wr_f64(abuf.data(), 0ULL, tol);
+  bwen_wr_u64(abuf.data(), 8ULL, max_iters);
+  u64 fm = (u64)m | (enable_screen ? 0ULL : 0x100ULL);
+  bwen_wr_u64(abuf.data(), 16ULL, fm);
+  if (warm != nullptr) {
+    std::memcpy(abuf.data() + 24ULL, warm->data(), tp.p * sizeof(f64));
+  }
+
+  u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, m);
+  std::vector<u8> work(wlen, 0u);
+
+  SolveOut res;
+  res.status = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                          abuf.data(), abuf.size(),
+                                          work.data(), work.size());
+  res.D_lo = bwen_rd_f64(work.data(), 8ULL);
+  res.P_hi = bwen_rd_f64(work.data(), 16ULL);
+  res.gap_hi = bwen_rd_f64(work.data(), 24ULL);
+  res.iters = bwen_rd_u64(work.data(), 32ULL);
+  res.screened = bwen_rd_u64(work.data(), 40ULL);
+
+  res.beta.resize(tp.p);
+  res.theta.resize(tp.n);
+  res.screen.resize(tp.p);
+  std::memcpy(res.beta.data(), work.data() + 64ULL, tp.p * sizeof(f64));
+  std::memcpy(res.theta.data(), work.data() + 64ULL + tp.p * 8ULL, tp.n * sizeof(f64));
+  std::memcpy(res.screen.data(), work.data() + 64ULL + (tp.p + tp.n) * 8ULL, tp.p);
+  return res;
+}
+
+/* Independently check (beta, theta) via bwen_check_bytes (both explicit & auto-derived) */
+u64 run_check_bytes(const TestProb &tp, const std::vector<f64> &beta,
+                    const std::vector<f64> *theta, f64 tol,
+                    f64 *gap_out = nullptr, u64 *err_out = nullptr) {
+  std::vector<u8> pbuf = tp.pack_bytes();
+  bool has_t = (theta != nullptr);
+  u64 clen = 16ULL + tp.p * 8ULL + (has_t ? tp.n * 8ULL : 0ULL);
+  std::vector<u8> cbuf(clen, 0u);
+  bwen_wr_f64(cbuf.data(), 0ULL, tol);
+  bwen_wr_u64(cbuf.data(), 8ULL, has_t ? 1ULL : 0ULL);
+  std::memcpy(cbuf.data() + 16ULL, beta.data(), tp.p * sizeof(f64));
+  if (has_t) {
+    std::memcpy(cbuf.data() + 16ULL + tp.p * 8ULL, theta->data(), tp.n * sizeof(f64));
+  }
+  u64 wlen = bwen_check_work_bytes(tp.n);
+  std::vector<u8> work(wlen, 0u);
+  u64 ok = bwen_check_bytes(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                            work.data(), work.size());
+  if (gap_out != nullptr) { *gap_out = bwen_rd_f64(work.data(), 24ULL); }
+  if (err_out != nullptr) { *err_out = bwen_rd_u64(work.data(), 32ULL); }
+  return ok;
+}
+
+/* ========================================================================= */
+/* 1. iv64.h Unit Tests                                                      */
+/* ========================================================================= */
+
+void test_iv64_next_up_dn() {
+  f64 vals[] = {
+      0.0, -0.0, iv_eta(), -iv_eta(),
+      c0_bits_to_f64(0x000FFFFFFFFFFFFFULL), /* max subnormal */
+      c0_bits_to_f64(0x0010000000000000ULL), /* min normal */
+      -c0_bits_to_f64(0x000FFFFFFFFFFFFFULL),
+      -c0_bits_to_f64(0x0010000000000000ULL),
+      0.5, 1.0, 2.0, -0.5, -1.0, -2.0, 3.14159265358979323846,
+      c0_bits_to_f64(0x7FEFFFFFFFFFFFFFULL), /* +MAX_FINITE */
+      c0_bits_to_f64(0xFFEFFFFFFFFFFFFFULL), /* -MAX_FINITE */
+      iv_pinf(), iv_ninf()
+  };
+  for (f64 x : vals) {
+    f64 up = f64_next_up(x);
+    f64 dn = f64_next_dn(x);
+    f64 ref_up = std::nextafter(x, std::numeric_limits<f64>::infinity());
+    f64 ref_dn = std::nextafter(x, -std::numeric_limits<f64>::infinity());
+    EXPECT(up == ref_up, "f64_next_up matches std::nextafter");
+    EXPECT(dn == ref_dn, "f64_next_dn matches std::nextafter");
+    if (iv_is_finite(x)) {
+      EXPECT(dn < x && x < up, "strict bracketing around finite x");
+    }
+  }
+  /* NaN fail-closed */
+  EXPECT(iv_is_nan(f64_next_up(iv_qnan())), "next_up(NaN) is NaN");
+  EXPECT(iv_is_nan(f64_next_dn(iv_qnan())), "next_dn(NaN) is NaN");
+  EXPECT(iv_is_nan(f64_next_up(c0_bits_to_f64(0x7FF0000000000001ULL))), "next_up(sNaN) is NaN");
+  EXPECT(!iv_is_finite(iv_pinf()) && !iv_is_finite(iv_ninf()) && !iv_is_finite(iv_qnan()),
+         "iv_is_finite rejects Inf/NaN");
+  EXPECT(iv_is_inf(iv_pinf()) && iv_is_inf(iv_ninf()) && !iv_is_inf(iv_qnan()),
+         "iv_is_inf classification");
+  EXPECT(c0_f64_to_bits(iv_abs(-0.0)) == 0ULL, "iv_abs(-0.0) == +0.0");
+}
+
+void test_iv64_ops_and_dot() {
+  /* Outward rounding verified against long double */
+  f64 xs[] = {0.0, -0.0, 1.0, -1.0, 1.0 / 3.0, -1.0 / 7.0, 1e-200, -1e-200,
+              1e200, 2.0, 0.5, 1.0 + 1e-15};
+  for (f64 a : xs) {
+    for (f64 b : xs) {
+      long double la = (long double)a;
+      long double lb = (long double)b;
+      long double add_e = la + lb;
+      EXPECT((long double)f64_add_lo(a, b) <= add_e &&
+             add_e <= (long double)f64_add_hi(a, b), "add enclosure");
+      long double sub_e = la - lb;
+      EXPECT((long double)f64_sub_lo(a, b) <= sub_e &&
+             sub_e <= (long double)f64_sub_hi(a, b), "sub enclosure");
+      long double mul_e = la * lb;
+      if (std::isfinite((double)mul_e)) {
+        EXPECT((long double)f64_mul_lo(a, b) <= mul_e &&
+               mul_e <= (long double)f64_mul_hi(a, b), "mul enclosure");
+      }
+      if (b != 0.0) {
+        long double div_e = la / lb;
+        if (std::isfinite((double)div_e)) {
+          EXPECT((long double)f64_div_lo(a, b) <= div_e &&
+                 div_e <= (long double)f64_div_hi(a, b), "div enclosure");
+        }
+      } else {
+        EXPECT(iv_is_nan(f64_div_lo(a, 0.0)) && iv_is_nan(f64_div_hi(a, 0.0)),
+               "div by zero fails closed");
+      }
+    }
+    if (a >= 0.0) {
+      long double sq_e = std::sqrt((long double)a);
+      EXPECT((long double)f64_sqrt_lo(a) <= sq_e &&
+             sq_e <= (long double)f64_sqrt_hi(a), "sqrt enclosure");
+    } else {
+      EXPECT(iv_is_nan(f64_sqrt_lo(a)) && iv_is_nan(f64_sqrt_hi(a)),
+             "sqrt(neg) fails closed");
+    }
+  }
+  EXPECT(f64_sqrt_lo(0.0) == 0.0 && f64_sqrt_hi(0.0) == 0.0, "sqrt(0) exact 0");
+
+  /* Certified dot product tests */
+  f64 lo = 0.0, hi = 0.0;
+  EXPECT(iv_dot_f64(nullptr, nullptr, 0ULL, &lo, &hi) && lo == 0.0 && hi == 0.0,
+         "dot n=0");
+
+  /* Catastrophic cancellation: 1e16 + 1 - 1e16 = 1.0 */
+  f64 ca[3] = {1e16, 1.0, -1e16};
+  f64 cb[3] = {1.0, 1.0, 1.0};
+  EXPECT(iv_dot_f64(ca, cb, 3ULL, &lo, &hi), "cancellation dot finite");
+  EXPECT(lo <= 1.0 && 1.0 <= hi, "cancellation dot encloses exact 1.0");
+
+  /* Subnormal underflow product: 1e-200 * 1e-200 = 1e-400 > 0 */
+  f64 sa[4] = {1e-200, 1e-200, 1e-200, 1e-200};
+  f64 sb[4] = {1e-200, 1e-200, 1e-200, 1e-200};
+  EXPECT(iv_dot_f64(sa, sb, 4ULL, &lo, &hi), "subnormal dot finite");
+  EXPECT(lo <= 0.0 && hi >= 4.0 * iv_eta(), "subnormal dot retains n*eta margin");
+
+  /* Exact zero shortcut */
+  f64 za[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+  f64 zb[5] = {1.0, 2.0, 3.0, 4.0, 5.0};
+  EXPECT(iv_dot_f64(za, zb, 5ULL, &lo, &hi) && lo == 0.0 && hi == 0.0,
+         "exact zero dot");
+
+  /* Random dot products across lengths 1..257 verified against long double */
+  Rng rng(42ULL);
+  u64 lens[] = {1, 2, 3, 4, 5, 7, 15, 16, 63, 128, 257};
+  for (u64 n : lens) {
+    std::vector<f64> a(n), b(n);
+    long double exact = 0.0L;
+    for (u64 i = 0; i < n; ++i) {
+      a[i] = rng.normal();
+      b[i] = rng.normal();
+      exact += (long double)a[i] * (long double)b[i];
+    }
+    EXPECT(iv_dot_f64(a.data(), b.data(), n, &lo, &hi), "random dot ok");
+    EXPECT((long double)lo <= exact && exact <= (long double)hi,
+           "random dot encloses long double exact");
+  }
+
+  /* Fail-closed checks: NaN, Inf, overflow, huge n */
+  f64 na[2] = {1.0, iv_qnan()};
+  f64 nb[2] = {1.0, 1.0};
+  EXPECT(!iv_dot_f64(na, nb, 2ULL, &lo, &hi) && lo == iv_ninf() && hi == iv_pinf(),
+         "dot NaN fails closed");
+  f64 oa[2] = {1e308, 1e308};
+  f64 ob[2] = {10.0, -10.0};
+  EXPECT(!iv_dot_f64(oa, ob, 2ULL, &lo, &hi), "dot overflow fails closed");
+  EXPECT(!iv_dot_f64(za, zb, IV64_DOT_MAX_N, &lo, &hi), "dot n*u >= 0.25 fails closed");
+}
+
+/* ========================================================================= */
+/* 2. Variant Suite (Tier 1 BWEN + Tier 2 Elitist / Group / SGL)             */
+/* ========================================================================= */
+
+void test_ordinary_lasso_and_screening() {
+  TestProb tp;
+  tp.init_basic(60, 120, 101ULL);
+  f64 lam = 0.15 * tp.max_xty();
+  tp.lam_pos.assign(tp.p, lam);
+  tp.lam_neg.assign(tp.p, lam);
+
+  SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+  EXPECT(out.status == 1ULL, "LASSO certified at 1e-12");
+  EXPECT(out.gap_hi <= 1e-12 && out.gap_hi >= 0.0, "LASSO gap_hi in [0, 1e-12]");
+  EXPECT(out.screened > 50ULL, "Gap-Safe screening pruned >50 coords");
+
+  /* Verify every screened coordinate truly matches optimal value */
+  for (u64 j = 0; j < tp.p; ++j) {
+    if (out.screen[j] == BWEN_SCREEN_ZERO) {
+      EXPECT(out.beta[j] == 0.0, "screened zero coord has beta == 0");
+    }
+  }
+  /* Verify independent checker in both explicit-theta and auto-derived modes */
+  EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL,
+         "independent explicit-theta check");
+  EXPECT(run_check_bytes(tp, out.beta, nullptr, 1e-12) == 1ULL,
+         "independent auto-derived-theta check");
+}
+
+void test_weighted_adaptive_lasso_extreme() {
+  TestProb tp;
+  tp.init_basic(50, 80, 202ULL);
+  f64 base = 0.05 * tp.max_xty();
+  /* Extreme 1e6 weight ratios + lam_j == 0 with box bounds */
+  for (u64 j = 0; j < tp.p; ++j) {
+    if (j < 5ULL) {
+      /* lam_j = 0 with finite box bounds */
+      tp.lam_pos[j] = 0.0;
+      tp.lam_neg[j] = 0.0;
+      tp.lo[j] = -1.5;
+      tp.hi[j] = 1.5;
+    } else if (j < 15ULL) {
+      tp.lam_pos[j] = base * 1e-3;
+      tp.lam_neg[j] = base * 1e-3;
+    } else if (j < 45ULL) {
+      tp.lam_pos[j] = base;
+      tp.lam_neg[j] = base;
+    } else {
+      tp.lam_pos[j] = base * 1e3;
+      tp.lam_neg[j] = base * 1e3;
+    }
+  }
+
+  SolveOut out = run_solve(tp, 1e-11, 15000ULL, 5u, true);
+  EXPECT(out.status == 1ULL, "Weighted LASSO 1e6 ratio + lam=0 box certified");
+  EXPECT(out.gap_hi <= 1e-11, "Weighted LASSO gap_hi <= 1e-11");
+  for (u64 j = 0; j < 5ULL; ++j) {
+    EXPECT(out.beta[j] >= -1.5 && out.beta[j] <= 1.5, "lam=0 coords in box");
+  }
+  EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-11) == 1ULL,
+         "Weighted LASSO independent check");
+}
+
+void test_box_lasso_and_saturation_screening() {
+  TestProb tp;
+  tp.init_basic(50, 60, 303ULL);
+  f64 lam = 0.04 * tp.max_xty();
+  tp.lam_pos.assign(tp.p, lam);
+  tp.lam_neg.assign(tp.p, lam);
+  for (u64 j = 0; j < tp.p; ++j) {
+    if (j == 0ULL) {
+      /* Strictly positive box */
+      tp.lo[j] = 0.2;
+      tp.hi[j] = 0.6;
+    } else if (j == 1ULL) {
+      /* Strictly negative box */
+      tp.lo[j] = -0.6;
+      tp.hi[j] = -0.2;
+    } else if (j == 2ULL) {
+      /* Fixed variable */
+      tp.lo[j] = 0.5;
+      tp.hi[j] = 0.5;
+    } else {
+      tp.lo[j] = -0.35;
+      tp.hi[j] = 0.35;
+    }
+  }
+
+  SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+  EXPECT(out.status == 1ULL, "Box-LASSO certified at 1e-12");
+  EXPECT(out.gap_hi <= 1e-12, "Box-LASSO gap_hi <= 1e-12");
+  EXPECT(out.beta[2ULL] == 0.5, "fixed variable preserved");
+  u64 sat_cnt = 0ULL;
+  for (u64 j = 0; j < tp.p; ++j) {
+    EXPECT(tp.lo[j] <= out.beta[j] && out.beta[j] <= tp.hi[j], "box feasible");
+    if (out.screen[j] == BWEN_SCREEN_LO) {
+      EXPECT(out.beta[j] == tp.lo[j], "screened LO equals lo[j]");
+      sat_cnt++;
+    } else if (out.screen[j] == BWEN_SCREEN_HI) {
+      EXPECT(out.beta[j] == tp.hi[j], "screened HI equals hi[j]");
+      sat_cnt++;
+    }
+  }
+  EXPECT(sat_cnt > 0ULL, "box-saturation screening fired on saturated bounds");
+  EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL,
+         "Box-LASSO independent check");
+}
+
+void test_nn_lasso_nnls_and_bvls() {
+  /* 1. Non-Negative LASSO */
+  {
+    TestProb tp;
+    tp.init_basic(60, 80, 404ULL);
+    f64 lam = 0.1 * tp.max_xty();
+    tp.lam_pos.assign(tp.p, lam);
+    tp.lam_neg.assign(tp.p, lam);
+    tp.lo.assign(tp.p, 0.0);
+    tp.hi.assign(tp.p, iv_pinf());
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL, "NN-LASSO certified at 1e-12");
+    for (u64 j = 0; j < tp.p; ++j) { EXPECT(out.beta[j] >= 0.0, "NN-LASSO beta >= 0"); }
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "NN-LASSO check");
+  }
+
+  /* 2. Pure NNLS (lam = 0, lo = 0, hi = +Inf) */
+  {
+    TestProb tp;
+    tp.init_basic(60, 25, 405ULL);
+    tp.lam_pos.assign(tp.p, 0.0);
+    tp.lam_neg.assign(tp.p, 0.0);
+    tp.lo.assign(tp.p, 0.0);
+    tp.hi.assign(tp.p, iv_pinf());
+
+    SolveOut out = run_solve(tp, 1e-11, 10000ULL, 5u, true);
+    EXPECT(out.status == 1ULL, "NNLS certified at 1e-11");
+    EXPECT(out.gap_hi <= 1e-11, "NNLS gap_hi <= 1e-11");
+    for (u64 j = 0; j < tp.p; ++j) { EXPECT(out.beta[j] >= 0.0, "NNLS beta >= 0"); }
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-11) == 1ULL, "NNLS check");
+  }
+
+  /* 3. BVLS (lam = 0, rho = 0, finite boxes) */
+  {
+    TestProb tp;
+    tp.init_basic(60, 40, 406ULL);
+    tp.lam_pos.assign(tp.p, 0.0);
+    tp.lam_neg.assign(tp.p, 0.0);
+    tp.lo.assign(tp.p, -0.4);
+    tp.hi.assign(tp.p, 0.7);
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL, "BVLS certified at 1e-12");
+    EXPECT(out.gap_hi <= 1e-12, "BVLS gap_hi <= 1e-12");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "BVLS check");
+  }
+}
+
+void test_elastic_net_ridge_and_asymmetric() {
+  /* 1. Elastic Net (heterogeneous rho) */
+  {
+    TestProb tp;
+    tp.init_basic(60, 100, 505ULL);
+    f64 lam = 0.08 * tp.max_xty();
+    tp.lam_pos.assign(tp.p, lam);
+    tp.lam_neg.assign(tp.p, lam);
+    for (u64 j = 0; j < tp.p; ++j) {
+      tp.rho[j] = 0.05 + 0.02 * (f64)(j % 5ULL);
+    }
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Elastic Net certified 1e-12");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "EN check");
+  }
+
+  /* 2. Ridge Regression (lam = 0, rho > 0) */
+  {
+    TestProb tp;
+    tp.init_basic(50, 40, 506ULL);
+    tp.rho.assign(tp.p, 0.25);
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Ridge certified 1e-12");
+    /* Verify KKT stationarity: X^T (y - X beta) - rho * beta == 0 */
+    for (u64 j = 0; j < tp.p; ++j) {
+      f64 dot = 0.0;
+      for (u64 i = 0; i < tp.n; ++i) { dot += tp.X[j * tp.n + i] * out.theta[i]; }
+      EXPECT(std::fabs(dot - 0.25 * out.beta[j]) < 1e-6, "Ridge KKT stationarity");
+    }
+  }
+
+  /* 3. Asymmetric L1 */
+  {
+    TestProb tp;
+    tp.init_basic(60, 90, 507ULL);
+    f64 m = tp.max_xty();
+    for (u64 j = 0; j < tp.p; ++j) {
+      tp.lam_pos[j] = ((j & 1ULL) == 0ULL) ? (0.05 * m) : (0.30 * m);
+      tp.lam_neg[j] = ((j & 1ULL) == 0ULL) ? (0.30 * m) : (0.05 * m);
+    }
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Asymmetric L1 certified 1e-12");
+    EXPECT(run_check_bytes(tp, out.beta, nullptr, 1e-12) == 1ULL, "Asym L1 auto check");
+  }
+}
+
+void test_elitist_lasso() {
+  /* 1. Pure Elitist / Exclusive LASSO */
+  {
+    TestProb tp;
+    tp.init_basic(60, 60, 606ULL);
+    tp.n_groups = 12ULL;
+    tp.group_ptr.resize(tp.n_groups + 1ULL);
+    tp.group_kind.assign(tp.n_groups, BWEN_KIND_ELITIST);
+    tp.group_w.assign(tp.n_groups, 0.25);
+    for (u64 g = 0; g <= tp.n_groups; ++g) { tp.group_ptr[g] = (u32)(g * 5ULL); }
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Pure Elitist certified 1e-12");
+    EXPECT(out.screened > 15ULL, "Elitist Gap-Safe screening pruned inactive coords");
+    for (u64 j = 0; j < tp.p; ++j) {
+      if (out.screen[j] == BWEN_SCREEN_ZERO) {
+        EXPECT(out.beta[j] == 0.0, "screened Elitist coord has beta == 0");
+      }
+    }
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "Elitist check");
+  }
+
+  /* 2. Hybrid Elitist + per-coord asymmetric L1 + box bounds + ridge */
+  {
+    TestProb tp;
+    tp.init_basic(50, 40, 607ULL);
+    tp.n_groups = 8ULL;
+    tp.group_ptr.resize(tp.n_groups + 1ULL);
+    tp.group_kind.assign(tp.n_groups, BWEN_KIND_ELITIST);
+    tp.group_w.assign(tp.n_groups, 0.15);
+    for (u64 g = 0; g <= tp.n_groups; ++g) { tp.group_ptr[g] = (u32)(g * 5ULL); }
+    for (u64 j = 0; j < tp.p; ++j) {
+      tp.lam_pos[j] = 0.02;
+      tp.lam_neg[j] = 0.05;
+      tp.rho[j] = 0.05;
+      tp.lo[j] = -0.8;
+      tp.hi[j] = 0.8;
+    }
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Hybrid Elitist certified 1e-12");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "Hybrid Elitist check");
+  }
+}
+
+void test_group_lasso_and_sgl() {
+  /* 1. Pure Group LASSO (varying group sizes 1, 2, 4, 8) */
+  {
+    TestProb tp;
+    tp.init_basic(60, 75, 707ULL);
+    u32 sizes[] = {1, 2, 4, 8, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+    tp.n_groups = 16ULL;
+    tp.group_ptr.resize(tp.n_groups + 1ULL);
+    tp.group_kind.assign(tp.n_groups, BWEN_KIND_GROUP_SGL);
+    tp.group_w.resize(tp.n_groups);
+    u32 acc = 0u;
+    f64 base = 0.25 * tp.max_xty();
+    for (u64 g = 0; g < tp.n_groups; ++g) {
+      tp.group_ptr[g] = acc;
+      acc += sizes[g];
+      tp.group_w[g] = base * std::sqrt((f64)sizes[g]);
+    }
+    tp.group_ptr[tp.n_groups] = acc;
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Group LASSO certified 1e-12");
+    EXPECT(out.screened > 20ULL, "Group LASSO Gap-Safe screening pruned groups");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "Group LASSO check");
+    EXPECT(run_check_bytes(tp, out.beta, nullptr, 1e-12) == 1ULL, "Group LASSO auto check");
+  }
+
+  /* 2. Sparse-Group LASSO (both group L2 and per-coord L1) */
+  {
+    TestProb tp;
+    tp.init_basic(60, 80, 708ULL);
+    f64 m = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.08 * m);
+    tp.lam_neg.assign(tp.p, 0.08 * m);
+    tp.n_groups = 16ULL;
+    tp.group_ptr.resize(tp.n_groups + 1ULL);
+    tp.group_kind.assign(tp.n_groups, BWEN_KIND_GROUP_SGL);
+    tp.group_w.assign(tp.n_groups, 0.15 * m);
+    for (u64 g = 0; g <= tp.n_groups; ++g) { tp.group_ptr[g] = (u32)(g * 5ULL); }
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "SGL certified 1e-12");
+    EXPECT(out.screened > 20ULL, "SGL Gap-Safe screening active");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "SGL check");
+    EXPECT(run_check_bytes(tp, out.beta, nullptr, 1e-12) == 1ULL, "SGL auto check");
+  }
+
+  /* 3. Box-Constrained Elastic SGL */
+  {
+    TestProb tp;
+    tp.init_basic(50, 40, 709ULL);
+    f64 m = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.04 * m);
+    tp.lam_neg.assign(tp.p, 0.04 * m);
+    tp.rho.assign(tp.p, 0.05);
+    tp.lo.assign(tp.p, -0.5);
+    tp.hi.assign(tp.p, 0.5);
+    tp.n_groups = 8ULL;
+    tp.group_ptr.resize(tp.n_groups + 1ULL);
+    tp.group_kind.assign(tp.n_groups, BWEN_KIND_GROUP_SGL);
+    tp.group_w.assign(tp.n_groups, 0.10 * m);
+    for (u64 g = 0; g <= tp.n_groups; ++g) { tp.group_ptr[g] = (u32)(g * 5ULL); }
+
+    SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Box Elastic SGL certified 1e-12");
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "Box Elastic SGL check");
+  }
+}
+
+void test_mixed_multi_block() {
+  TestProb tp;
+  tp.init_basic(60, 45, 808ULL);
+  f64 m = tp.max_xty();
+  tp.n_groups = 3ULL;
+  tp.group_ptr = {0u, 15u, 30u, 45u};
+  tp.group_kind = {BWEN_KIND_BWEN, BWEN_KIND_ELITIST, BWEN_KIND_GROUP_SGL};
+  tp.group_w = {0.0, 0.20, 0.15 * m};
+  for (u64 j = 0; j < 15ULL; ++j) {
+    tp.lam_pos[j] = 0.05 * m;
+    tp.lam_neg[j] = 0.10 * m;
+    tp.lo[j] = -0.6;
+    tp.hi[j] = 1.0;
+  }
+  for (u64 j = 30ULL; j < 45ULL; ++j) {
+    tp.lam_pos[j] = 0.04 * m;
+    tp.lam_neg[j] = 0.04 * m;
+  }
+
+  SolveOut out = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+  EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Mixed BWEN+Elitist+SGL certified 1e-12");
+  EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-12) == 1ULL, "Mixed check");
+}
+
+void test_correlated_rank_deficient_p_gt_n() {
+  TestProb tp;
+  tp.init_basic(40, 200, 909ULL, 0.90);
+  /* Inject exact duplicate columns (col 1 == col 0, col 5 == col 4) */
+  for (u64 i = 0; i < tp.n; ++i) {
+    tp.X[1ULL * tp.n + i] = tp.X[0ULL * tp.n + i];
+    tp.X[5ULL * tp.n + i] = tp.X[4ULL * tp.n + i];
+  }
+  f64 lam = 0.10 * tp.max_xty();
+  tp.lam_pos.assign(tp.p, lam);
+  tp.lam_neg.assign(tp.p, lam);
+
+  SolveOut out_aa = run_solve(tp, 1e-12, 10000ULL, 5u, true);
+  SolveOut out_no = run_solve(tp, 1e-12, 20000ULL, 0u, true);
+  EXPECT(out_aa.status == 1ULL && out_aa.gap_hi <= 1e-12, "Correlated p>>n AA certified 1e-12");
+  EXPECT(out_no.status == 1ULL && out_no.gap_hi <= 1e-12,
+         "Correlated p>>n monotone certified 1e-12");
+  EXPECT(std::fabs(out_aa.P_hi - out_no.P_hi) < 1e-10, "AA and monotone match optimal P*");
+  std::printf("  (correlated p>>n: AA iters=%llu vs monotone iters=%llu)\n",
+              (unsigned long long)out_aa.iters, (unsigned long long)out_no.iters);
+}
+
+void test_edge_cases_and_warm_start() {
+  /* 1. y == 0 (instant 0-iter certification) */
+  {
+    TestProb tp;
+    tp.init_basic(30, 40, 1001ULL);
+    tp.y.assign(tp.n, 0.0);
+    tp.lam_pos.assign(tp.p, 0.1);
+    tp.lam_neg.assign(tp.p, 0.1);
+    SolveOut out = run_solve(tp, 0.0, 100ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi == 0.0 && out.iters == 0ULL,
+           "y == 0 certifies exact 0.0 gap at iter 0");
+  }
+
+  /* 2. Zero columns in LASSO, NNLS, Group LASSO, and Elitist */
+  {
+    TestProb tp;
+    tp.init_basic(40, 30, 1002ULL);
+    for (u64 i = 0; i < tp.n; ++i) {
+      tp.X[0ULL * tp.n + i] = 0.0;
+      tp.X[10ULL * tp.n + i] = 0.0;
+      tp.X[11ULL * tp.n + i] = 0.0;
+    }
+    tp.lam_pos.assign(tp.p, 0.1 * tp.max_xty());
+    tp.lam_neg.assign(tp.p, 0.1 * tp.max_xty());
+    SolveOut out = run_solve(tp, 1e-12, 5000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.beta[0ULL] == 0.0 && out.beta[10ULL] == 0.0,
+           "Zero columns in LASSO handled cleanly");
+  }
+
+  /* 3. Subnormal inputs */
+  {
+    TestProb tp;
+    tp.init_basic(16, 12, 1003ULL);
+    for (f64 &v : tp.X) { v *= 1e-310; }
+    for (f64 &v : tp.y) { v *= 1e-310; }
+    tp.lam_pos.assign(tp.p, 1e-315);
+    tp.lam_neg.assign(tp.p, 1e-315);
+    SolveOut out = run_solve(tp, 1e-12, 2000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-12, "Subnormal problem certified");
+  }
+
+  /* 4. Warm-start via aux buffer */
+  {
+    TestProb tp;
+    tp.init_basic(50, 80, 1004ULL);
+    f64 lam = 0.12 * tp.max_xty();
+    tp.lam_pos.assign(tp.p, lam);
+    tp.lam_neg.assign(tp.p, lam);
+    SolveOut cold = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+    EXPECT(cold.status == 1ULL, "cold solve ok");
+    SolveOut warm = run_solve(tp, 1e-12, 8000ULL, 5u, true, &cold.beta);
+    EXPECT(warm.status == 1ULL && warm.iters == 0ULL, "exact warm-start exits at iter 0");
+  }
+}
+
+/* ========================================================================= */
+/* 3. Hostile / Corrupted Certificate & Wire Format Rejection Tests          */
+/* ========================================================================= */
+
+void test_hostile_certificates_rejected() {
+  TestProb tp;
+  tp.init_basic(40, 50, 2001ULL);
+  f64 lam = 0.12 * tp.max_xty();
+  tp.lam_pos.assign(tp.p, lam);
+  tp.lam_neg.assign(tp.p, lam);
+  tp.lo[0ULL] = -0.2;
+  tp.hi[0ULL] = 0.2;
+
+  SolveOut good = run_solve(tp, 1e-12, 8000ULL, 5u, true);
+  EXPECT(good.status == 1ULL, "baseline good cert ok");
+
+  u64 err = 0ULL;
+  f64 gap = 0.0;
+
+  /* 1. Primal box violation */
+  {
+    std::vector<f64> bad_b = good.beta;
+    bad_b[0ULL] = 0.2 + 1e-9;
+    EXPECT(run_check_bytes(tp, bad_b, &good.theta, 1e-3, &gap, &err) == 0ULL &&
+           err == BWEN_ERR_PRIMAL_INFEAS, "reject primal hi violation");
+    bad_b[0ULL] = -0.2 - 1e-9;
+    EXPECT(run_check_bytes(tp, bad_b, &good.theta, 1e-3, &gap, &err) == 0ULL &&
+           err == BWEN_ERR_PRIMAL_INFEAS, "reject primal lo violation");
+  }
+
+  /* 2. NaN and Inf in beta and theta */
+  {
+    std::vector<f64> bad_b = good.beta;
+    bad_b[3ULL] = iv_qnan();
+    EXPECT(run_check_bytes(tp, bad_b, &good.theta, 1e-3, &gap, &err) == 0ULL,
+           "reject NaN beta");
+    bad_b[3ULL] = iv_pinf();
+    EXPECT(run_check_bytes(tp, bad_b, &good.theta, 1e-3, &gap, &err) == 0ULL,
+           "reject +Inf beta");
+
+    std::vector<f64> bad_t = good.theta;
+    bad_t[0ULL] = iv_qnan();
+    EXPECT(run_check_bytes(tp, good.beta, &bad_t, 1e-3, &gap, &err) == 0ULL,
+           "reject NaN theta");
+    bad_t[0ULL] = iv_ninf();
+    EXPECT(run_check_bytes(tp, good.beta, &bad_t, 1e-3, &gap, &err) == 0ULL,
+           "reject -Inf theta");
+  }
+
+  /* 3. Dual infeasibility (inflate theta so |X_j^T theta| > lam) */
+  {
+    std::vector<f64> bad_t = good.theta;
+    for (f64 &v : bad_t) { v *= 1.01; }
+    EXPECT(run_check_bytes(tp, good.beta, &bad_t, 1e6, &gap, &err) == 0ULL &&
+           err == BWEN_ERR_DUAL_INFEAS, "reject dual-infeasible LASSO theta");
+  }
+
+  /* 4. Dual infeasibility on Group LASSO (inflate theta so ||X_g^T theta||_2 > w_g) */
+  {
+    TestProb gp;
+    gp.init_basic(40, 40, 2002ULL);
+    gp.n_groups = 8ULL;
+    gp.group_ptr = {0u, 5u, 10u, 15u, 20u, 25u, 30u, 35u, 40u};
+    gp.group_kind.assign(8ULL, BWEN_KIND_GROUP_SGL);
+    gp.group_w.assign(8ULL, 0.2 * gp.max_xty());
+    SolveOut ggood = run_solve(gp, 1e-12);
+    EXPECT(ggood.status == 1ULL, "group baseline ok");
+    std::vector<f64> bad_t = ggood.theta;
+    for (f64 &v : bad_t) { v *= 1.05; }
+    EXPECT(run_check_bytes(gp, ggood.beta, &bad_t, 1e6, &gap, &err) == 0ULL &&
+           err == BWEN_ERR_DUAL_INFEAS, "reject dual-infeasible Group LASSO theta");
+  }
+
+  /* 5. Suboptimal primal rejected when gap > tol */
+  {
+    std::vector<f64> zero_b(tp.p, 0.0);
+    EXPECT(run_check_bytes(tp, zero_b, &good.theta, 1e-6, &gap, &err) == 0ULL &&
+           err == BWEN_ERR_GAP_ABOVE_TOL && gap > 1e-6,
+           "reject suboptimal primal");
+  }
+
+  /* 6. Negative / NaN tol rejected */
+  EXPECT(run_check_bytes(tp, good.beta, &good.theta, -1e-12) == 0ULL, "reject neg tol");
+  EXPECT(run_check_bytes(tp, good.beta, &good.theta, iv_qnan()) == 0ULL, "reject NaN tol");
+
+  /* 7. Corrupted BWN1 wire buffers */
+  {
+    std::vector<u8> pbuf = tp.pack_bytes();
+    std::vector<u8> cbuf(16ULL + (tp.p + tp.n) * 8ULL, 0u);
+    bwen_wr_f64(cbuf.data(), 0ULL, 1e-6);
+    bwen_wr_u64(cbuf.data(), 8ULL, 1ULL);
+    std::memcpy(cbuf.data() + 16ULL, good.beta.data(), tp.p * 8ULL);
+    std::memcpy(cbuf.data() + 16ULL + tp.p * 8ULL, good.theta.data(), tp.n * 8ULL);
+    std::vector<u8> work(bwen_check_work_bytes(tp.n), 0u);
+
+    /* Bad magic */
+    std::vector<u8> bad = pbuf;
+    bwen_wr_u64(bad.data(), 0ULL, 0xDEADBEEFULL);
+    EXPECT(bwen_check_bytes(bad.data(), bad.size(), cbuf.data(), cbuf.size(),
+                            work.data(), work.size()) == 0ULL, "reject bad magic");
+    /* Truncated prob */
+    EXPECT(bwen_check_bytes(pbuf.data(), pbuf.size() - 8ULL, cbuf.data(), cbuf.size(),
+                            work.data(), work.size()) == 0ULL, "reject truncated prob");
+    /* Too-small work buffer */
+    EXPECT(bwen_check_bytes(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                            work.data(), 64ULL) == 0ULL, "reject tiny work buf");
+    /* NaN inside X */
+    bad = pbuf;
+    bwen_wr_f64(bad.data(), BWEN_WIRE_HDR_BYTES, iv_qnan());
+    EXPECT(bwen_check_bytes(bad.data(), bad.size(), cbuf.data(), cbuf.size(),
+                            work.data(), work.size()) == 0ULL, "reject NaN in X");
+    /* Negative lambda */
+    TestProb bad_lam = tp;
+    bad_lam.lam_pos[0ULL] = -0.1;
+    EXPECT(run_check_bytes(bad_lam, good.beta, &good.theta, 1.0) == 0ULL,
+           "reject negative lambda");
+    /* Inverted box lo > hi */
+    TestProb bad_box = tp;
+    bad_box.lo[1ULL] = 2.0;
+    bad_box.hi[1ULL] = 1.0;
+    EXPECT(run_check_bytes(bad_box, good.beta, &good.theta, 1.0) == 0ULL,
+           "reject lo > hi");
+  }
+}
+
+void test_proposal_only_and_verified_stage2() {
+  /* 1. Tier-1 LASSO: Stage-1 BWEN_FLAG_PROPOSAL_ONLY -> Stage-2 verified 0-cycle */
+  TestProb tp;
+  tp.init_basic(120, 300, 3101ULL, 0.6);
+  f64 lmax = tp.max_xty();
+  tp.lam_pos.assign(tp.p, 0.15 * lmax);
+  tp.lam_neg.assign(tp.p, 0.15 * lmax);
+
+  std::vector<u8> pbuf = tp.pack_bytes();
+  std::vector<u8> aux(24ULL, 0u);
+  bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+  bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(aux.data(), 16ULL, BWEN_FLAG_PROPOSAL_ONLY | 5ULL);
+
+  u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 rc1 = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                       aux.data(), aux.size(),
+                                       work.data(), work.size());
+  EXPECT(rc1 == 1ULL, "proposal-only Stage-1 rc == 1");
+  EXPECT(bwen_rd_u64(work.data(), 0ULL) == 1ULL, "proposal-only header status == 1");
+  EXPECT(bwen_rd_u64(work.data(), 40ULL) == 0ULL, "proposal-only skips cert_screen");
+  EXPECT(bwen_rd_f64(work.data(), 24ULL) <= 1e-10, "proposal-only gap <= tol");
+
+  /* Feed Stage-1 (beta, theta) into closed Stage-2 verified solver (warm_start == 2u) */
+  std::vector<u8> vaux(24ULL + (tp.p + tp.n) * 8ULL, 0u);
+  bwen_wr_f64(vaux.data(), 0ULL, 1e-10);
+  bwen_wr_u64(vaux.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(vaux.data(), 16ULL, 0ULL);
+  std::memcpy(vaux.data() + 24ULL, work.data() + BWEN_OUT_HDR_BYTES,
+              (tp.p + tp.n) * 8ULL);
+  std::vector<u8> vwork(bwen_vsolv_work_bytes(tp.n, tp.p, tp.n_groups), 0u);
+  u64 rc2 = bwen_vsolv_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                             vaux.data(), vaux.size(),
+                                             vwork.data(), vwork.size());
+  EXPECT(rc2 == 1ULL, "Stage-2 verified solver certified proposal");
+  EXPECT(bwen_rd_u64(vwork.data(), 32ULL) == 0ULL, "Stage-2 certified in 0 cycles");
+  EXPECT(bwen_rd_f64(vwork.data(), 24ULL) <= 1e-10, "Stage-2 cert gap <= tol");
+}
+
+void test_persistent_gram_and_cov_aa() {
+  /* Case A: abalone-like n >> p (512 x 48, correlated) */
+  {
+    TestProb tp;
+    tp.init_basic(512, 48, 3201ULL, 0.85);
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.02 * lmax);
+    tp.lam_neg.assign(tp.p, 0.02 * lmax);
+    SolveOut out = run_solve(tp, 1e-10, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10,
+           "persistent Gram 512x48 certified");
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+           "persistent Gram 512x48 independent check");
+  }
+  /* Case B: lowered n >= 64 gate (96 x 32, correlated) */
+  {
+    TestProb tp;
+    tp.init_basic(96, 32, 3202ULL, 0.80);
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.05 * lmax);
+    tp.lam_neg.assign(tp.p, 0.05 * lmax);
+    SolveOut out = run_solve(tp, 1e-10, 8000ULL, 5u, true);
+    EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10,
+           "persistent Gram 96x32 certified");
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(tp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+           "persistent Gram 96x32 independent check");
+  }
+}
+
+void test_lazy_group_gram_sgl() {
+  TestProb gp;
+  gp.init_basic(200, 200, 3301ULL, 0.4);
+  f64 lmax = gp.max_xty();
+  gp.n_groups = 40ULL;
+  gp.group_ptr.resize(41ULL);
+  for (u64 g = 0ULL; g <= 40ULL; ++g) { gp.group_ptr[g] = (u32)(g * 5ULL); }
+  gp.group_kind.assign(40ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(40ULL, 0.25 * lmax);
+  gp.lam_pos.assign(gp.p, 0.08 * lmax);
+  gp.lam_neg.assign(gp.p, 0.08 * lmax);
+
+  SolveOut fast_out = run_solve(gp, 1e-10, 8000ULL, 5u, true);
+  SolveOut mono_out = run_solve(gp, 1e-10, 8000ULL, 0u, true);
+  EXPECT(fast_out.status == 1ULL && fast_out.gap_hi <= 1e-10,
+         "lazy group Gram SGL fast certified");
+  EXPECT(mono_out.status == 1ULL && mono_out.gap_hi <= 1e-10,
+         "lazy group Gram SGL mono certified");
+  f64 max_diff = 0.0;
+  for (u64 j = 0ULL; j < gp.p; ++j) {
+    f64 d = std::fabs(fast_out.beta[j] - mono_out.beta[j]);
+    if (d > max_diff) { max_diff = d; }
+  }
+  EXPECT(max_diff < 1e-4, "lazy group Gram SGL agrees with monotone solution");
+}
+
+void test_regularization_path_bytes() {
+  TestProb tp;
+  tp.init_basic(120, 300, 3401ULL, 0.6);
+  f64 lmax = tp.max_xty();
+  tp.lam_pos.assign(tp.p, lmax);
+  tp.lam_neg.assign(tp.p, lmax);
+
+  const f64 scales[6] = {0.80, 0.50, 0.30, 0.15, 0.08, 0.04};
+  const u64 n_lams = 6ULL;
+  std::vector<u8> pbuf = tp.pack_bytes();
+  std::vector<u8> path_buf(32ULL + n_lams * 8ULL, 0u);
+  bwen_wr_f64(path_buf.data(), 0ULL, 1e-10);
+  bwen_wr_u64(path_buf.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(path_buf.data(), 16ULL, 5ULL);
+  bwen_wr_u64(path_buf.data(), 24ULL, n_lams);
+  for (u64 t = 0ULL; t < n_lams; ++t) {
+    bwen_wr_f64(path_buf.data(), 32ULL + t * 8ULL, scales[t]);
+  }
+
+  u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, n_lams);
+  EXPECT(pwlen > 0ULL, "bwen_path_work_bytes > 0");
+  std::vector<u8> work(pwlen, 0u);
+  u64 n_cert = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                     path_buf.data(), path_buf.size(),
+                                     work.data(), work.size());
+  EXPECT(n_cert == n_lams, "all 6 path points certified");
+
+  u64 rec_bytes = BWEN_OUT_HDR_BYTES + tp.p * 8ULL;
+  for (u64 t = 0ULL; t < n_lams; ++t) {
+    const u8 *rec = work.data() + t * rec_bytes;
+    EXPECT(bwen_rd_u64(rec, 0ULL) == 1ULL, "path point status == 1");
+    EXPECT(bwen_rd_f64(rec, 24ULL) <= 1e-10, "path point gap_hi <= tol");
+    TestProb pt = tp;
+    pt.lam_pos.assign(pt.p, lmax * scales[t]);
+    pt.lam_neg.assign(pt.p, lmax * scales[t]);
+    std::vector<f64> bt(pt.p);
+    std::memcpy(bt.data(), rec + BWEN_OUT_HDR_BYTES, pt.p * 8ULL);
+    f64 gap = 0.0;
+    u64 err = 0ULL;
+    EXPECT(run_check_bytes(pt, bt, nullptr, 1e-10, &gap, &err) == 1ULL,
+           "path point beta independently certified (flags=0)");
+  }
+}
+
+void test_group_lasso_large_n_dual_cert() {
+  /* Regression for L06_group (large n=500, pure Group LASSO, tol=1e-10):
+   * verifies full-p dual feasibility + interval-safe nudge in both solve & PROPOSAL_ONLY. */
+  TestProb gp;
+  gp.init_basic(500, 1000, 3501ULL, 0.35);
+  for (u64 i = 0ULL; i < gp.n; ++i) { gp.y[i] *= 0.5; }
+  f64 lmax = gp.max_xty();
+  gp.n_groups = 200ULL;
+  gp.group_ptr.resize(201ULL);
+  for (u64 g = 0ULL; g <= 200ULL; ++g) { gp.group_ptr[g] = (u32)(g * 5ULL); }
+  gp.group_kind.assign(200ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(200ULL, 0.30 * lmax);
+  gp.lam_pos.assign(gp.p, 0.0);
+  gp.lam_neg.assign(gp.p, 0.0);
+
+  SolveOut out = run_solve(gp, 1e-10, 2000ULL, 5u, true);
+  EXPECT(out.status == 1ULL && out.gap_hi <= 1e-10 && out.iters <= 400ULL,
+         "large-n Group LASSO certified cleanly in <= 400 iters");
+  f64 gap = 0.0;
+  u64 err = 0ULL;
+  EXPECT(run_check_bytes(gp, out.beta, &out.theta, 1e-10, &gap, &err) == 1ULL,
+         "large-n Group LASSO explicit dual independently certified");
+
+  /* PROPOSAL_ONLY must also output a strictly dual-feasible theta (0-cycle Stage-2) */
+  std::vector<u8> pbuf = gp.pack_bytes();
+  std::vector<u8> abuf(24ULL, 0u);
+  bwen_wr_f64(abuf.data(), 0ULL, 1e-10);
+  bwen_wr_u64(abuf.data(), 8ULL, 2000ULL);
+  bwen_wr_u64(abuf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  u64 wlen = bwen_solver_work_bytes(gp.n, gp.p, gp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 rc = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                      abuf.data(), abuf.size(),
+                                      work.data(), work.size());
+  EXPECT(rc == 1ULL, "large-n Group LASSO PROPOSAL_ONLY succeeded");
+  std::vector<f64> pbeta(gp.p);
+  std::vector<f64> ptheta(gp.n);
+  std::memcpy(pbeta.data(), work.data() + BWEN_OUT_HDR_BYTES, gp.p * 8ULL);
+  std::memcpy(ptheta.data(), work.data() + BWEN_OUT_HDR_BYTES + gp.p * 8ULL, gp.n * 8ULL);
+  EXPECT(run_check_bytes(gp, pbeta, &ptheta, 1e-10, &gap, &err) == 1ULL && gap <= 1e-10,
+         "large-n Group LASSO PROPOSAL_ONLY theta passes 0-cycle check");
+}
+
+}  // namespace
+
+int main() {
+  std::printf("=== NumOpt C0++/C++17 Test Suite ===\n");
+  RUN_TEST(test_iv64_next_up_dn);
+  RUN_TEST(test_iv64_ops_and_dot);
+  RUN_TEST(test_ordinary_lasso_and_screening);
+  RUN_TEST(test_weighted_adaptive_lasso_extreme);
+  RUN_TEST(test_box_lasso_and_saturation_screening);
+  RUN_TEST(test_nn_lasso_nnls_and_bvls);
+  RUN_TEST(test_elastic_net_ridge_and_asymmetric);
+  RUN_TEST(test_elitist_lasso);
+  RUN_TEST(test_group_lasso_and_sgl);
+  RUN_TEST(test_mixed_multi_block);
+  RUN_TEST(test_correlated_rank_deficient_p_gt_n);
+  RUN_TEST(test_edge_cases_and_warm_start);
+  RUN_TEST(test_hostile_certificates_rejected);
+  RUN_TEST(test_proposal_only_and_verified_stage2);
+  RUN_TEST(test_persistent_gram_and_cov_aa);
+  RUN_TEST(test_lazy_group_gram_sgl);
+  RUN_TEST(test_regularization_path_bytes);
+  RUN_TEST(test_group_lasso_large_n_dual_cert);
+
+  std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
+  return (g_fail == 0) ? 0 : 1;
+}

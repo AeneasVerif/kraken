@@ -41,12 +41,8 @@ export LeanQbe.T.Examples.Xed.Spec.Lex
   else if 'A' ≤ c && c ≤ 'F' then some (10 + c.toNat - 'A'.toNat)
   else none
 
-@[expose] public def parseHexAux (acc : Nat) : List Char → Option Nat
-  | [] => some acc
-  | c :: cs =>
-    match parseHexDigit? c with
-    | none => none
-    | some d => parseHexAux (acc * 16 + d) cs
+public abbrev parseHexAux (acc : Nat) : List Char → Option Nat :=
+  Lex.parseRadixAux 16 parseHexDigit? acc
 
 /-- Parse a `0x...` or `0X...` non-empty hexadecimal integer. -/
 @[expose] public def parseHexNat? (s : String) : Option Nat :=
@@ -62,10 +58,8 @@ export LeanQbe.T.Examples.Xed.Spec.Lex
   | 10 => 'A' | 11 => 'B' | 12 => 'C' | 13 => 'D' | 14 => 'E'
   | _ => 'F'
 
-@[expose] public def natToHexCharsPos (n : Nat) : List Char :=
-  if _h : n = 0 then []
-  else natToHexCharsPos (n / 16) ++ [hexChar (n % 16)]
-termination_by n
+public abbrev natToHexCharsPos (n : Nat) : List Char :=
+  Lex.natToRadixCharsPos 16 (by decide) hexChar n
 
 @[expose] public def natToHexChars (n : Nat) : List Char :=
   if n = 0 then ['0'] else natToHexCharsPos n
@@ -89,41 +83,11 @@ private theorem hexChar_isHexOut (d : Nat) :
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => decide
   | _ + 16 => change isAsciiWs 'F' = false ∧ isHexOutChar 'F' = true; decide
 
-private theorem parseHexAux_append (acc : Nat) (xs ys : List Char) :
-    parseHexAux acc (xs ++ ys) =
-      match parseHexAux acc xs with
-      | none => none
-      | some acc' => parseHexAux acc' ys := by
-  induction xs generalizing acc with
-  | nil => rfl
-  | cons c xs ih =>
-    simp only [List.cons_append, parseHexAux]
-    cases parseHexDigit? c with
-    | none => rfl
-    | some d => exact ih (acc * 16 + d)
-
 private theorem parseHexAux_natToHexCharsPos (n : Nat) (hn : n ≠ 0) (acc : Nat) :
     parseHexAux acc (natToHexCharsPos n) =
-      some (acc * 16 ^ (natToHexCharsPos n).length + n) := by
-  induction n using Nat.strongRecOn generalizing acc with
-  | ind n ih =>
-    rw [natToHexCharsPos.eq_def]
-    simp only [hn, ↓reduceDIte]
-    rw [parseHexAux_append]
-    by_cases hq : n / 16 = 0
-    · have hpos : natToHexCharsPos (n / 16) = [] := by
-        rw [natToHexCharsPos.eq_def]; simp [hq]
-      rw [hpos]
-      simp only [List.nil_append, List.length_singleton, Nat.pow_one, parseHexAux,
-        parseHexDigit_hexChar (Nat.mod_lt n (by omega))]
-      congr 1; omega
-    · have hdiv : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hn) (by decide)
-      rw [ih (n / 16) hdiv hq acc]
-      simp only [parseHexAux, parseHexDigit_hexChar (Nat.mod_lt n (by omega)),
-        List.length_append, List.length_singleton, Nat.pow_succ]
-      congr 1
-      have hdm : n / 16 * 16 + n % 16 = n := by omega
-      rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, hdm]
+      some (acc * 16 ^ (natToHexCharsPos n).length + n) :=
+  Lex.parseRadixAux_natToRadixCharsPos 16 (by decide) parseHexDigit? hexChar
+    parseHexDigit_hexChar n hn acc
 
 public theorem parseHexNat_prettyHexNat (n : Nat) : parseHexNat? (prettyHexNat n) = some n := by
   unfold parseHexNat? prettyHexNat natToHexChars
@@ -132,7 +96,7 @@ public theorem parseHexNat_prettyHexNat (n : Nat) : parseHexNat? (prettyHexNat n
   · subst hn; decide
   · simp only [hn, ↓reduceIte]
     have hpos : natToHexCharsPos n ≠ [] := by
-      rw [natToHexCharsPos.eq_def]; simp [hn]
+      rw [natToHexCharsPos, Lex.natToRadixCharsPos.eq_def]; simp [hn]
     cases hcs : natToHexCharsPos n with
     | nil => exact False.elim (hpos hcs)
     | cons c cs =>
@@ -141,20 +105,8 @@ public theorem parseHexNat_prettyHexNat (n : Nat) : parseHexNat? (prettyHexNat n
       simpa using h1
 
 private theorem natToHexCharsPos_chars (n : Nat) :
-    ∀ c ∈ natToHexCharsPos n, ∃ d, c = hexChar d := by
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    rw [natToHexCharsPos.eq_def]
-    cases Classical.em (n = 0) with
-    | inl hz => simp [hz]
-    | inr hn =>
-      simp only [hn, ↓reduceDIte]
-      intro c hc
-      rw [List.mem_append] at hc
-      rcases hc with hc1 | hc2
-      · exact ih (n / 16) (Nat.div_lt_self (Nat.pos_of_ne_zero hn) (by decide)) c hc1
-      · simp only [List.mem_singleton] at hc2
-        exact ⟨n % 16, hc2⟩
+    ∀ c ∈ natToHexCharsPos n, ∃ d, c = hexChar d :=
+  Lex.natToRadixCharsPos_chars 16 (by decide) hexChar n
 
 private theorem prettyHexNat_char_props (n : Nat) :
     ∀ c ∈ (prettyHexNat n).toList, isAsciiWs c = false ∧ isHexOutChar c = true := by

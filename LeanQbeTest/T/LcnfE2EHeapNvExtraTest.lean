@@ -45,7 +45,8 @@ section
 
 namespace LeanQbeTest.T.LcnfE2EHeapNvExtraTest
 
-open Std Std.ExtHashMap Kraken
+open Std Std.ExtHashMap
+open Kraken (Labels)
 open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbe.T.LeanLCNF
@@ -192,7 +193,7 @@ theorem bigMul_2pow80_x64_run
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label bigMulSym⟩ := by
+      ⟨s0, Labels.label! bigMulSym⟩ := by
   intro cert b args s0
   letI : Host := cert.host
   have hprogWp : ∀ fn ∈ (lcnfProgMod bigMulTfs).fns, ∀ xs m Q X,
@@ -770,7 +771,7 @@ theorem arrFull_x64_run
           (bigNumRtInv nvBnRtBase st' nvBnScr nvBnScrLimbs ⋆ lcnfHeap []) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label arrBuildSym⟩ := by
+      ⟨s0, Labels.label! arrBuildSym⟩ := by
   intro cert b args s0
   letI : Host := cert.host
   have hprogWp : ∀ fn ∈ (lcnfProgMod arrFullTfs).fns, ∀ xs m Q X,
@@ -1190,7 +1191,7 @@ theorem baFull_x64_run
           (bigNumRtInv nvBnRtBase st' nvBnScr nvBnScrLimbs ⋆ lcnfHeap []) m' ∧
           (st.data.dmem =⋆ Eq m' ⋆
             region (0x0ff8#64 - BitVec.ofNat 64 b) (b + 8) ⋆ emp))
-      ⟨s0, Labels.label baBuildSym⟩ := by
+      ⟨s0, Labels.label! baBuildSym⟩ := by
   intro cert b args s0
   letI : Host := cert.host
   have hprogWp : ∀ fn ∈ (lcnfProgMod baFullTfs).fns, ∀ xs m Q X,

@@ -38,9 +38,6 @@ open scoped LeanQbe.T.Frontend.Hare.Notation
 
 section WfAndHelpers
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
-
 /-! ### 4a. Shared Pure BitVec & Memory Helpers -/
 
 private def strconvDigitPackedBV (base c : BitVec 8) : BitVec 16 :=
@@ -53,22 +50,6 @@ private def strconvDigitPackedBV (base c : BitVec 8) : BitVec 16 :=
   let mLt := ((dVal - base.setWidth 16) >>> 15) &&& 1#16
   let ok := inSet &&& mLt
   (ok <<< 8) ||| (dVal &&& 0x0f#16)
-
-private theorem fin16_pack_lt (hi lo : Fin 16) : hi.1 * 16 + lo.1 < 256 := by omega
-
-private theorem forall_fin256 (P : Fin 256 → Prop)
-    (h : ∀ hi : Fin 16, ∀ lo : Fin 16, P ⟨hi.1 * 16 + lo.1, fin16_pack_lt hi lo⟩) :
-    ∀ i : Fin 256, P i := by
-  intro i
-  have hdiv : i.1 / 16 < 16 := Nat.div_lt_of_lt_mul i.2
-  have hmod : i.1 % 16 < 16 := Nat.mod_lt _ (by decide)
-  have hEqVal : i.1 / 16 * 16 + i.1 % 16 = i.1 := by
-    rw [Nat.mul_comm]; exact Nat.div_add_mod i.1 16
-  have heq :
-      (⟨i.1 / 16 * 16 + i.1 % 16, fin16_pack_lt ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩⟩ :
-        Fin 256) = i := Fin.ext hEqVal
-  rw [← heq]
-  exact h ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩
 
 private theorem bv8_validBase_eq (b : BitVec 8) :
     ((b == 2#8) || (b == 8#8) || (b == 10#8) || (b == 16#8)) =
@@ -152,96 +133,7 @@ private theorem strconvFormatMag_len_eq_succ_div {base n : Nat} (hb : 2 ≤ base
     · simp [hq, strconvFormatMagAux]
     · simp [hq]; omega
 
-private theorem list_drop_take_append_drop {α : Type} (xs : List α) (p n : Nat)
-    (_hle : p + n ≤ xs.length) :
-    (xs.drop p).take n ++ xs.drop (p + n) = xs.drop p := by
-  conv => rhs; rw [← List.take_append_drop n (xs.drop p)]
-  rw [List.drop_drop]
-
-private theorem list_set_mid_eq {α : Type} (l r : List α) (old x : α) :
-    (l ++ [old] ++ r).set l.length x = l ++ [x] ++ r := by
-  induction l with
-  | nil => rfl
-  | cons a tl ih => simp only [List.cons_append, List.length_cons, List.set_cons_succ, ih]
-
-private theorem list_set_mid_append {α : Type} (pfx mid suf : List α) (x : α)
-    (hm : 0 < mid.length) :
-    (pfx ++ mid ++ suf).set (pfx.length + (mid.length - 1)) x =
-      pfx ++ mid.take (mid.length - 1) ++ [x] ++ suf := by
-  have hmid : mid = mid.take (mid.length - 1) ++ [mid[mid.length - 1]'(by omega)] := by
-    have hd : mid.drop (mid.length - 1) = [mid[mid.length - 1]'(by omega)] := by
-      rw [List.drop_eq_getElem_cons (by omega), List.drop_eq_nil_of_le (by omega)]
-    rw [← hd, List.take_append_drop]
-  have hlen : pfx.length + (mid.length - 1) = (pfx ++ mid.take (mid.length - 1)).length := by
-    rw [List.length_append, List.length_take, Nat.min_eq_left (by omega)]
-  have hsplit : pfx ++ mid ++ suf =
-      (pfx ++ mid.take (mid.length - 1)) ++ [mid[mid.length - 1]'(by omega)] ++ suf := by
-    conv => lhs; rw [hmid]
-    simp only [List.append_assoc]
-  rw [hsplit, hlen]
-  simpa only [List.append_assoc] using
-    list_set_mid_eq (pfx ++ mid.take (mid.length - 1)) suf _ x
-
 /-! ### 4b. WP Combinators -/
-
-private theorem wp_let {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post t₂} {Qret : Post retTy}
-    {A : AbortPost} {e₁ : Expr Val Label FnSpec retTy t₁}
-    {e₂ : Val t₁ → Expr Val Label FnSpec retTy t₂} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun v m' => Expr.Wp ρ Q Qret A (e₂ v) m') Qret A e₁ m) :
-    Expr.Wp ρ Q Qret A (.let_ e₁ e₂) m := h
-
-private theorem wp_if {retTy resTy : HareTy} {ρ : _} {c : Expr Val Label FnSpec retTy .bool}
-    {t e : Expr Val Label FnSpec retTy resTy} {Q : Post resTy} {Qret : Post retTy}
-    {A : AbortPost} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun b m' =>
-      (b = true → Expr.Wp ρ Q Qret A t m') ∧
-      (b = false → Expr.Wp ρ Q Qret A e m')) Qret A c m) :
-    Expr.Wp ρ Q Qret A (.if_ c t e) m := h
-
-private theorem wp_lnot_or {retTy : HareTy} {ρ : _} {e : Expr Val Label FnSpec retTy .bool}
-    {m : _root_.Mem 64} {b0 : Bool}
-    (he : ∀ (Q' : Post .bool) R A, Q' b0 m → Expr.Wp ρ Q' R A e m)
-    (Q : Post .bool) (R : Post retTy) (A : AbortPost) (h : Q (!b0) m) :
-    Expr.Wp ρ Q R A (Builders.lnot e) m :=
-  he _ R A h
-
-private theorem wp_or_bool {retTy : HareTy} {ρ : _} {R : Post retTy} {A : AbortPost}
-    {e1 e2 : Expr Val Label FnSpec retTy .bool} {m : _root_.Mem 64} {b1 b2 : Bool}
-    (h1 : ∀ (Q' : Post .bool), Q' b1 m → Expr.Wp ρ Q' R A e1 m)
-    (h2 : ∀ (Q' : Post .bool), Q' b2 m → Expr.Wp ρ Q' R A e2 m)
-    {Q : Post .bool} (h : Q (b1 || b2) m) :
-    Expr.Wp ρ Q R A (e1 ||ₕ e2) m := by
-  refine h1 _ ⟨fun ht => ?_, fun hf => ?_⟩
-  · subst ht; dsimp only [Expr.Wp]; simpa using h
-  · rw [hf] at h; exact h2 Q (by simpa using h)
-
-private theorem wp_and_bool {retTy : HareTy} {ρ : _} {R : Post retTy} {A : AbortPost}
-    {e1 e2 : Expr Val Label FnSpec retTy .bool} {m : _root_.Mem 64} {b1 b2 : Bool}
-    (h1 : ∀ (Q' : Post .bool), Q' b1 m → Expr.Wp ρ Q' R A e1 m)
-    (h2 : ∀ (Q' : Post .bool), Q' b2 m → Expr.Wp ρ Q' R A e2 m)
-    {Q : Post .bool} (h : Q (b1 && b2) m) :
-    Expr.Wp ρ Q R A (e1 &&ₕ e2) m := by
-  refine h1 _ ⟨fun ht => ?_, fun hf => ?_⟩
-  · rw [ht] at h; exact h2 Q (by simpa using h)
-  · subst hf; dsimp only [Expr.Wp]; simpa using h
-
-private theorem wp_cmp_eq8 {retTy : HareTy} {ρ : _} (b k : BitVec 8) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (b == k) m) :
-    Expr.Wp ρ Q Qret A (.var (V := Val) b ==ₕ u8 k) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  exact h
-
-private theorem wp_cmp_gt_u64 {retTy : HareTy} {ρ : _} (a b : BitVec 64) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (b.ult a) m) :
-    Expr.Wp ρ Q Qret A (.var (V := Val) (t := .u64) a >ₕ .var b) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, IntTy.isSigned]
-  simpa using h
-
-private theorem wp_cmp_eq_u64 {retTy : HareTy} {ρ : _} (a b : BitVec 64) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (a == b) m) :
-    Expr.Wp ρ Q Qret A (.var (V := Val) (t := .u64) a ==ₕ .var b) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  exact h
 
 private theorem wp_strconvValidBase {retTy : HareTy} {ρ : _} (b : BitVec 8)
     (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
@@ -257,197 +149,6 @@ private theorem wp_strconvValidBase {retTy : HareTy} {ρ : _} (b : BitVec 8)
         (fun _ h3 => wp_cmp_eq8 b 16#8 m h3) h'') h') ?_
   simp only [← Bool.or_assoc, bv8_validBase_eq]
   exact h
-
-private theorem unwindIfNever_nil (r : HareTy) (K : _root_.Mem 64 → Prop) (m : _root_.Mem 64) :
-    unwindIfNever r [] K m ↔ K m := by
-  cases r <;> rfl
-
-private theorem wp_call2_vc {retTy r t₁ t₂ : HareTy}
-    (f : FnSpec [t₁, t₂] r) (a : Val t₁) (b : Val t₂) (m : _root_.Mem 64)
-    {Q : Post r} {Qret : Post retTy} {A : AbortPost}
-    (h : f (a, (b, ())) m Q A) :
-    Expr.Wp [] Q Qret A (.call f (.cons (.var a) (.cons (.var b) .nil))) m := by
-  dsimp only [Expr.Wp, ExprList.Wp]
-  rw [unwindIfNever_nil]
-  exact ⟨Q, A, h, fun _ _ hp => hp, fun _ _ ha => ha⟩
-
-private theorem wp_call4_eval {retTy r t₁ t₂ t₃ t₄ : HareTy}
-    (f : FnSpec [t₁, t₂, t₃, t₄] r)
-    {e₁ : Expr Val Label FnSpec retTy t₁} {e₂ : Expr Val Label FnSpec retTy t₂}
-    {e₃ : Expr Val Label FnSpec retTy t₃} {e₄ : Expr Val Label FnSpec retTy t₄}
-    {m : _root_.Mem 64} {Q : Post r} {Qret : Post retTy} {A : AbortPost}
-    {v₁ : Val t₁} {v₂ : Val t₂} {v₃ : Val t₃} {v₄ : Val t₄}
-    (h₁ : ∀ Q' : Post t₁, Q' v₁ m → Expr.Wp [] Q' Qret A e₁ m)
-    (h₂ : ∀ Q' : Post t₂, Q' v₂ m → Expr.Wp [] Q' Qret A e₂ m)
-    (h₃ : ∀ Q' : Post t₃, Q' v₃ m → Expr.Wp [] Q' Qret A e₃ m)
-    (h₄ : ∀ Q' : Post t₄, Q' v₄ m → Expr.Wp [] Q' Qret A e₄ m)
-    (hf : f (v₁, (v₂, (v₃, (v₄, ())))) m Q A) :
-    Expr.Wp [] Q Qret A (.call f (.cons e₁ (.cons e₂ (.cons e₃ (.cons e₄ .nil))))) m := by
-  dsimp only [Expr.Wp, ExprList.Wp]
-  refine h₁ _ (h₂ _ (h₃ _ (h₄ _ ?_)))
-  rw [unwindIfNever_nil]
-  exact ⟨Q, A, hf, fun _ _ hp => hp, fun _ _ ha => ha⟩
-
-private theorem wp_let_val {retTy t₁ t₂ : HareTy} {ρ : _}
-    {e₁ : Expr Val Label FnSpec retTy t₁} {e₂ : Val t₁ → Expr Val Label FnSpec retTy t₂}
-    {Q : Post t₂} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    {v₁ : Val t₁}
-    (he : ∀ (Q' : Post t₁), Q' v₁ m → Expr.Wp ρ Q' Qret A e₁ m)
-    (hk : Expr.Wp ρ Q Qret A (e₂ v₁) m) :
-    Expr.Wp ρ Q Qret A (.let_ e₁ e₂) m :=
-  he _ hk
-
-private theorem wp_let_proj2_1 {retTy t₁ t₂ t : HareTy} {ρ : _}
-    {a : Val t₁} {b : Val t₂} {e₂ : Val t₁ → Expr Val Label FnSpec retTy t}
-    {Q : Post t} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (hk : Expr.Wp ρ Q Qret A (e₂ a) m) :
-    Expr.Wp ρ Q Qret A
-      (.let_ (.projTuple .here (.var (V := Val) (t := .tuple [t₁, t₂]) (a, (b, ())))) e₂) m :=
-  hk
-
-private theorem wp_let_proj2_2 {retTy t₁ t₂ t : HareTy} {ρ : _}
-    {a : Val t₁} {b : Val t₂} {e₂ : Val t₂ → Expr Val Label FnSpec retTy t}
-    {Q : Post t} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (hk : Expr.Wp ρ Q Qret A (e₂ b) m) :
-    Expr.Wp ρ Q Qret A
-      (.let_ (.projTuple (.there .here)
-        (.var (V := Val) (t := .tuple [t₁, t₂]) (a, (b, ())))) e₂) m :=
-  hk
-
-private theorem wp_if_eval {retTy resTy : HareTy} {ρ : _}
-    {c : Expr Val Label FnSpec retTy .bool}
-    {t e : Expr Val Label FnSpec retTy resTy}
-    {Q : Post resTy} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    {b0 : Bool}
-    (hc : ∀ (Q' : Post .bool), Q' b0 m → Expr.Wp ρ Q' Qret A c m)
-    (ht : b0 = true → Expr.Wp ρ Q Qret A t m)
-    (he : b0 = false → Expr.Wp ρ Q Qret A e m) :
-    Expr.Wp ρ Q Qret A (.if_ c t e) m :=
-  hc _ ⟨ht, he⟩
-
-private theorem wp_loop_pair {retTy t₁ t₂ t : HareTy} {Q : Post t} {R : Post retTy}
-    {A : AbortPost} {e₁ : Expr Val Label FnSpec retTy t₁} {e₂ : Expr Val Label FnSpec retTy t₂}
-    {body : Label (.tuple [t₁, t₂]) → Label t → Val (.tuple [t₁, t₂]) →
-      Expr Val Label FnSpec retTy (.tuple [t₁, t₂])} {m : _root_.Mem 64}
-    {a : Val t₁} {b : Val t₂}
-    (he₁ : ∀ Q' : Post t₁, Q' a m → Expr.Wp [] Q' R A e₁ m)
-    (he₂ : ∀ Q' : Post t₂, Q' b m → Expr.Wp [] Q' R A e₂ m)
-    (h : ∀ Inv : Post (.tuple [t₁, t₂]),
-      (∀ s m', Expr.Wp [] Inv R A (body (0, Inv) (0, Q) s) m' → Inv s m') →
-      Inv (a, (b, ())) m) :
-    Expr.Wp [] Q R A (.loop (.mkTuple (.cons e₁ (.cons e₂ .nil))) body) m := by
-  dsimp only [Expr.Wp, ExprList.Wp]
-  exact he₁ _ (he₂ _ h)
-
-private theorem bv_signExtend_self {w : Nat} (x : BitVec w) : x.signExtend w = x := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_signExtend]
-  simp
-
-private theorem evalIntCast_u64_i64 (x : BitVec 64) :
-    evalIntCast .u64 .i64 x = x := BitVec.setWidth_eq x
-
-private theorem evalIntCast_u64_u32 (x : BitVec 64) :
-    evalIntCast .u64 .u32 x = x.setWidth 32 := rfl
-
-private theorem evalIntCast_u32_i32 (x : BitVec 32) :
-    evalIntCast .u32 .i32 x = x := BitVec.setWidth_eq x
-
-private theorem wp_jump_break {retTy s t : HareTy} {e : Expr Val Label FnSpec retTy t}
-    {Inv : Post s} {Q : Post t} {R : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h : Expr.Wp [] Q R A e m) :
-    Expr.Wp [] Inv R A (.jump (0, Q) e) m := by
-  dsimp only [Expr.Wp, unwind]
-  exact h
-
-private theorem wp_match_here {retTy r t : HareTy} {ts : List HareTy}
-    {v : Val t} {br : Val t → Expr Val Label FnSpec retTy r}
-    {rest : MatchArms Val Label FnSpec retTy r ts}
-    {Q : Post r} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h : Expr.Wp [] Q Qret A (br v) m) :
-    MatchArms.Wp [] Q Qret A (ValTagged.inj .here v) (.cons br rest) m := h
-
-private theorem wp_sliceLen {retTy : HareTy} {ρ : _} (t : HareTy) (s : SliceVal)
-    (m : _root_.Mem 64) {Q : Post .size} {Qret : Post retTy} {A : AbortPost}
-    (h : Q s.len m) :
-    Expr.Wp ρ Q Qret A (.sliceLen (.var (t := .slice t) (V := Val) s)) m := h
-
-private theorem wp_sliceIndexByte {retTy : HareTy} {ρ : _} {s : SliceVal} {bs : List UInt8}
-    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} (i : BitVec 64) (hi : i.toNat < bs.length)
-    (hm : (sliceBytes s bs ⋆ R) m) {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
-    (h : Q bs[i.toNat].toBitVec m) :
-    Expr.Wp ρ Q Qret A (.sliceIndex (.var (V := Val) s) (.var (V := Val) i)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hlt : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
-  dsimp only [Expr.Wp]
-  simp only [hlt, ↓reduceIte]
-  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
-  exact ⟨p, bs[i.toNat].toBitVec, hp, hld, h⟩
-
-private theorem wp_sliceIndexByte_const {retTy : HareTy} {ρ : _} {s : SliceVal}
-    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (i : BitVec 64) (hi : i.toNat < bs.length)
-    (hm : (sliceBytes s bs ⋆ R) m) {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
-    (h : Q bs[i.toNat].toBitVec m) :
-    Expr.Wp ρ Q Qret A (.sliceIndex (.var (V := Val) s) (.const (t := .size) i)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hlt : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
-  dsimp only [Expr.Wp]
-  simp only [hlt, ↓reduceIte]
-  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
-  exact ⟨p, bs[i.toNat].toBitVec, hp, hld, h⟩
-
-private theorem wp_sliceStoreByte_idx {retTy : HareTy} {ρ : _} {s : SliceVal}
-    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length)
-    (hm : (sliceBytes s bs ⋆ R) m) {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
-    (hCont : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
-    Expr.Wp ρ Q Qret A
-      (.sliceStore (.var (V := Val) s) (.var (V := Val) i) (.var (t := .u8) (V := Val) v)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hlt : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
-  dsimp only [Expr.Wp]
-  simp only [hlt, ↓reduceIte]
-  obtain ⟨p, hp, hok, hm1⟩ := store_sliceBytes v hi hm
-  exact ⟨p, hp, hok, hCont _ hm1⟩
-
-private theorem wp_sliceStoreByte_const {retTy : HareTy} {ρ : _} {s : SliceVal}
-    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length)
-    (hm : (sliceBytes s bs ⋆ R) m) {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
-    (hCont : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
-    Expr.Wp ρ Q Qret A
-      (.sliceStore (.var (V := Val) s) (.const (t := .size) i) (.const (t := .u8) v)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hlt : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
-  dsimp only [Expr.Wp]
-  simp only [hlt, ↓reduceIte]
-  obtain ⟨p, hp, hok, hm1⟩ := store_sliceBytes v hi hm
-  exact ⟨p, hp, hok, hCont _ hm1⟩
-
-private theorem wp_let_if_const {retTy t₁ t₂ : HareTy} {ρ : _}
-    {c : Expr Val Label FnSpec retTy .bool} {v₁ v₂ : Val t₁}
-    {e₂ : Val t₁ → Expr Val Label FnSpec retTy t₂}
-    {Q : Post t₂} {Qret : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    {b0 : Bool}
-    (hc : ∀ (Q' : Post .bool), Q' b0 m → Expr.Wp ρ Q' Qret A c m)
-    (ht : b0 = true → Expr.Wp ρ Q Qret A (e₂ v₁) m)
-    (he : b0 = false → Expr.Wp ρ Q Qret A (e₂ v₂) m) :
-    Expr.Wp ρ Q Qret A (.let_ (.if_ c (.const v₁) (.const v₂)) e₂) m :=
-  hc _ ⟨ht, he⟩
-
-private theorem wp_loop_pair_init {retTy t₁ t₂ t : HareTy} {Q : Post t} {R : Post retTy}
-    {A : AbortPost} (a : Val t₁) (b : Val t₂)
-    {body : Label (.tuple [t₁, t₂]) → Label t → Val (.tuple [t₁, t₂]) →
-      Expr Val Label FnSpec retTy (.tuple [t₁, t₂])} {m : _root_.Mem 64}
-    (h : ∀ Inv : Post (.tuple [t₁, t₂]),
-      (∀ s m', Expr.Wp [] Inv R A (body (0, Inv) (0, Q) s) m' → Inv s m') →
-      Inv (a, (b, ())) m) :
-    Expr.Wp [] Q R A
-      (.loop (.mkTuple (.cons (.const a) (.cons (.const b) .nil))) body) m := h
-
-private theorem valTuple_get2_1 {t₁ t₂ : HareTy} (a : Val t₁) (b : Val t₂) :
-    ValTuple.get (ts := [t₁, t₂]) (a, (b, ())) .here = a := rfl
 
 private theorem valTuple_get2_2 {t₁ t₂ : HareTy} (a : Val t₁) (b : Val t₂) :
     ValTuple.get (ts := [t₁, t₂]) (a, (b, ())) (.there .here) = b := rfl
@@ -472,21 +173,6 @@ private theorem wp_fst_gt0 {retTy t₂ : HareTy} (st : BitVec 64 × (Val t₂ ×
     Expr.Wp [] Q Qret A
       (Builders.cmp .gt (.projTuple .here (.var (V := Val) (t := .tuple [.u64, t₂]) st))
         (u64 0#64)) m := h
-
-private theorem wp_jump_ret {retTy : HareTy} {e : Expr Val Label FnSpec retTy retTy}
-    {Q : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h : Expr.Wp [] Q Q A e m) :
-    Expr.Wp [] Q Q A (.jump (0, Q) e) m := by
-  dsimp only [Expr.Wp, unwind]
-  exact h
-
-private theorem wp_jump_cont {retTy t₁ t₂ : HareTy}
-    {e : Expr Val Label FnSpec retTy (.tuple [t₁, t₂])}
-    {Inv : Post (.tuple [t₁, t₂])} {Q : Post retTy} {A : AbortPost} {m : _root_.Mem 64}
-    (h : Expr.Wp [] Inv Q A e m) :
-    Expr.Wp [] Inv Q A (.jump (0, Inv) e) m := by
-  dsimp only [Expr.Wp, unwind]
-  exact h
 
 /-! ### 4c. Well-Formedness Proofs (`strconvMod_wf`) -/
 
@@ -563,7 +249,7 @@ private theorem strconvFmtMagBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {n₁ : V₁ .u8} {n₂ : V₂ .u8} (hn : ⟨.u8, n₁, n₂⟩ ∈ Gv)
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (strconvFmtMagBody d₁ m₁ n₁ b₁) (strconvFmtMagBody d₂ m₂ n₂ b₂) := by
-  unfold strconvFmtMagBody Expr.forWhile Expr.mkTagged Expr.seq Expr.voidLit
+  unfold strconvFmtMagBody strconvFmtLoopExpr Expr.forWhile Expr.mkTagged Expr.seq Expr.voidLit
   refine .if_ (.unop _ (strconvValidBaseExpr_wf hb)) (.cast _ (.const _)) ?_
   refine .let_ (.cast _ (.var hb)) fun _ _ => ?_
   refine .let_ (.loop (.mkTuple (.cons (.binop _ (.var (by hare_mem)) (.var (.head _)))
@@ -1125,26 +811,11 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
     (hPost : ∀ m', (sliceBytes dst (pfxBytes ++ digs ++ dbsSuffix) ⋆ R) m' →
       Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here need) m') :
     Expr.Wp [] Q Q A
-      (Expr.forWhile
-        (.mkTuple (.cons (size 0#64) (.cons (.var (V := Val) mag) .nil)))
-        (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
-        (fun cont _ st =>
-          letₕ k := .projTuple .here (.var st);
-          letₕ cur := .projTuple (.there .here) (.var st);
-          letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
-          letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
-          letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
-          letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
-          letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
-          .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
-          .jump cont
-            (.mkTuple (.cons (.var k +ₕ size 1#64)
-              (.cons (Builders.div (.var cur) (.var base64)) .nil))))
-        (fun _ => .mkTagged .here (.var need))) m := by
+      (strconvFmtLoopExpr (V := Val) dst mag need nDigs base64) m := by
   let magLen := digs.length
   have hMagPos : 0 < magLen := by
     dsimp only [magLen]; rw [hDigs]; exact strconvFormatMag_nonempty hb
-  unfold Expr.forWhile
+  unfold strconvFmtLoopExpr Expr.forWhile
   refine wp_loop_pair (t₁ := .size) (t₂ := .u64) (a := 0#64) (b := mag)
     (fun _ h => h) (fun _ h => h) (fun Inv hclosed => ?_)
   let I : Val (.tuple [.size, .u64]) → _root_.Mem 64 → Prop := fun st m' =>
@@ -1282,10 +953,11 @@ private theorem lt_2p64_of_le_65 {n : Nat} (h : n ≤ 65) : n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h (Nat.lt_of_lt_of_le (by decide : 65 < 2 ^ 7)
     (Nat.pow_le_pow_right (Nat.succ_pos 1) (by decide : 7 ≤ 64)))
 
-private theorem strconvFmtMag_pos_wp {dst : SliceVal} {mag base64 nDigs : BitVec 64}
+private theorem strconvFmtMag_afterNeg_wp {dst : SliceVal} {mag base64 nDigs neg : BitVec 64}
     {isNeg base : BitVec 8} {dbs digs : List UInt8} {m : _root_.Mem 64}
-    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost}
-    (hNeg : isNeg = 0#8) (hdLen : dst.len.toNat = dbs.length)
+    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost} {bNeg : Bool}
+    (hbne : (isNeg != 0#8) = bNeg) (hNegBV : neg = if bNeg then 1#64 else 0#64)
+    (hdLen : dst.len.toNat = dbs.length)
     (hBase64 : base64.toNat = base.toNat) (hNz : base64 ≠ 0#64)
     (hb2 : 2 ≤ base64.toNat) (hb16 : base64.toNat ≤ 16)
     (hDigs : digs = strconvFormatMag base.toNat mag.toNat)
@@ -1306,222 +978,138 @@ private theorem strconvFmtMag_pos_wp {dst : SliceVal} {mag base64 nDigs : BitVec
             Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here
               (BitVec.ofNat 64 n)) m') :
     Expr.Wp [] Q Q A
-      (letₕ neg := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ size 1#64 elseₕ size 0#64;
-       letₕ need := .var neg +ₕ .var nDigs;
+      (letₕ need := .var neg +ₕ .var nDigs;
        ifₕ (.sliceLen (.var (t := .slice .u8) dst) <ₕ .var need) thenₕ
          .mkTagged (.there (.there .here)) (.const (t := errTruncated) ())
        elseₕ
          ((ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
             .sliceStore (.var (t := .slice .u8) dst) (size 0#64) (u8 45#8)
           elseₕ Expr.voidLit) ;ₕ
-          Expr.forWhile (.mkTuple (.cons (size 0#64) (.cons (.var (V := Val) mag) .nil)))
-            (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
-            (fun cont _ st =>
-              letₕ k := .projTuple .here (.var st);
-              letₕ cur := .projTuple (.there .here) (.var st);
-              letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
-              letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
-              letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
-              letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
-              letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
-              .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
-              .jump cont
-                (.mkTuple (.cons (.var k +ₕ size 1#64)
-                  (.cons (Builders.div (.var cur) (.var base64)) .nil))))
-            (fun _ => .mkTagged .here (.var need)))) m := by
+          strconvFmtLoopExpr (V := Val) dst mag need nDigs base64)) m := by
   let magLen := digs.length
-  have hbne : bne isNeg 0#8 = false := by simp [hNeg]
-  have hFmtSigned :
-      strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat = digs := by
-    rw [show (isNeg != 0#8) = false from hbne, UInt8.toNat_ofBitVec,
-      strconvFormatMagSigned, ← hDigs]
-    rfl
-  refine wp_let_if_const (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-  · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-    rw [hbne]; exact hQ'
-  let need : BitVec 64 := 0#64 + nDigs
-  have hNeedNat : need.toNat = magLen := by
-    simp only [need, BitVec.zero_add]; exact hnDigs
+  let negLen : Nat := if bNeg then 1 else 0
+  let pfx : List UInt8 := if bNeg then [45] else []
+  have hpLen : pfx.length = negLen := by cases bNeg <;> rfl
+  have hNegNat : neg.toNat = negLen := by subst hNegBV; cases bNeg <;> rfl
+  have hSumLt : negLen + magLen < 2 ^ 64 :=
+    lt_2p64_of_le_65 (by cases bNeg <;> simp [negLen] <;> omega)
+  have hFmtSigned : strconvFormatMagSigned (isNeg != 0#8)
+      (UInt8.ofBitVec base).toNat mag.toNat = pfx ++ digs := by
+    rw [hbne, UInt8.toNat_ofBitVec, strconvFormatMagSigned, ← hDigs]
+    cases bNeg <;> rfl
+  let need : BitVec 64 := neg + nDigs
+  have hNeedNat : need.toNat = negLen + magLen := by
+    simp only [need, BitVec.toNat_add, hNegNat, hnDigs]
+    exact Nat.mod_eq_of_lt hSumLt
   refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
   · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
-  by_cases hTrunc : dbs.length < magLen
+  by_cases hTrunc : dbs.length < negLen + magLen
   · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
     have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
         (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned]; exact hTrunc
+      rw [hFmtSigned, List.length_append, hpLen]; exact hTrunc
     simp only [hTruncB, ↓reduceIte] at hQ
     refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
     dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
     rw [hUlt]; exact hQ'
-  · have hFit : magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
+  · have hFit : negLen + magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
+    have hMagFitDrop : magLen ≤ (dbs.drop negLen).length := by rw [List.length_drop]; omega
     have hUlt : dst.len.ult need = false := by
       simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
     have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
         (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned]; exact hTrunc
+      rw [hFmtSigned, List.length_append, hpLen]; exact hTrunc
     simp only [hTruncF, ↓reduceIte] at hQ
     refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
     · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
       rw [hUlt]; exact hQ'
-    refine wp_let_val (v₁ := ()) (fun Q' hQ' => ?_) ?_
-    · refine wp_if_eval (b0 := false) (fun Q'' hQ'' => ?_) (by simp) (fun _ => ?_)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hbne]; exact hQ''
-      exact hQ'
-    have hmSplit : (sliceBytes dst ([] ++ dbs.take magLen ++ dbs.drop magLen) ⋆ R) m := by
-      simpa [List.take_append_drop] using hm
-    refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := []) (mid := dbs.take magLen)
-      (digs := digs) (dbsSuffix := dbs.drop magLen) (mag := mag) (need := need)
-      (nDigs := nDigs) (base64 := base64) (hb := hb2) (hb16 := hb16) hNz
-      (by rw [hBase64]; exact hDigs) hnDigs (by rw [List.length_take, Nat.min_eq_left hFit])
-      (by rw [hNeedNat, List.length_nil, Nat.zero_add])
-      hmSplit (fun m' hm' => ?_)
-    have hOutDrop : ([] ++ digs ++ dbs.drop magLen) =
-        strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
-          dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned]; rfl
-    rw [hOutDrop] at hm'
-    have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
-        (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
-      rw [hFmtSigned]
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_ofNat, hNeedNat]
-      exact Nat.mod_eq_of_lt (lt_2p64_of_le_65 (Nat.le_trans hMagLe (Nat.le_succ 64)))
-    rw [← hneedEq]
-    exact hQ m' hm'
-
-private theorem strconvFmtMag_neg_wp {dst : SliceVal} {mag base64 nDigs : BitVec 64}
-    {isNeg base : BitVec 8} {dbs digs : List UInt8} {m : _root_.Mem 64}
-    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost}
-    (hNeg : isNeg ≠ 0#8) (hdLen : dst.len.toNat = dbs.length)
-    (hBase64 : base64.toNat = base.toNat) (hNz : base64 ≠ 0#64)
-    (hb2 : 2 ≤ base64.toNat) (hb16 : base64.toNat ≤ 16)
-    (hDigs : digs = strconvFormatMag base.toNat mag.toNat)
-    (hMagLe : digs.length ≤ 64) (hnDigs : nDigs.toNat = digs.length)
-    (hm : (sliceBytes dst dbs ⋆ R) m)
-    (hQ : match (if dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-          (UInt8.ofBitVec base).toNat mag.toNat).length
-        then StrconvFmtResult.truncated
-        else StrconvFmtResult.ok (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length
-          (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat)) with
-      | .invalid => Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there .here) ()) m
-      | .truncated =>
-          Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there (.there .here)) ()) m
-      | .ok n out =>
-          ∀ m', (sliceBytes dst (out ++ dbs.drop n) ⋆ R) m' →
-            Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here
-              (BitVec.ofNat 64 n)) m') :
-    Expr.Wp [] Q Q A
-      (letₕ neg := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ size 1#64 elseₕ size 0#64;
-       letₕ need := .var neg +ₕ .var nDigs;
-       ifₕ (.sliceLen (.var (t := .slice .u8) dst) <ₕ .var need) thenₕ
-         .mkTagged (.there (.there .here)) (.const (t := errTruncated) ())
-       elseₕ
-         ((ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
-            .sliceStore (.var (t := .slice .u8) dst) (size 0#64) (u8 45#8)
-          elseₕ Expr.voidLit) ;ₕ
-          Expr.forWhile (.mkTuple (.cons (size 0#64) (.cons (.var (V := Val) mag) .nil)))
-            (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
-            (fun cont _ st =>
-              letₕ k := .projTuple .here (.var st);
-              letₕ cur := .projTuple (.there .here) (.var st);
-              letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
-              letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
-              letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
-              letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
-              letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
-              .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
-              .jump cont
-                (.mkTuple (.cons (.var k +ₕ size 1#64)
-                  (.cons (Builders.div (.var cur) (.var base64)) .nil))))
-            (fun _ => .mkTagged .here (.var need)))) m := by
-  let magLen := digs.length
-  have hbne : bne isNeg 0#8 = true := by simp only [bne_iff_ne, ne_eq]; exact hNeg
-  have hFmtSigned :
-      strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat =
-        [45] ++ digs := by
-    rw [show (isNeg != 0#8) = true from hbne, UInt8.toNat_ofBitVec,
-      strconvFormatMagSigned, ← hDigs]
-    rfl
-  refine wp_let_if_const (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-  · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-    rw [hbne]; exact hQ'
-  let need : BitVec 64 := 1#64 + nDigs
-  have h1MagLt : 1 + magLen < 2 ^ 64 :=
-    lt_2p64_of_le_65 (Nat.add_comm 1 magLen ▸ Nat.succ_le_succ hMagLe)
-  have hNeedNat : need.toNat = 1 + magLen := by
-    simp only [need, BitVec.toNat_add, BitVec.toNat_ofNat, hnDigs]
-    exact Nat.mod_eq_of_lt h1MagLt
-  refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
-  · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
-  by_cases hTrunc : dbs.length < 1 + magLen
-  · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
-    have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-        (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned, List.length_append, List.length_singleton]
-      exact hTrunc
-    simp only [hTruncB, ↓reduceIte] at hQ
-    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-    dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-    rw [hUlt]; exact hQ'
-  · have hFit : 1 + magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
-    have hdbsPos : 0 < dbs.length :=
-      Nat.lt_of_lt_of_le (Nat.add_pos_left (Nat.zero_lt_succ 0) _) hFit
-    have hMagFitDrop : magLen ≤ dbs.length - 1 :=
-      Nat.le_sub_of_add_le (Nat.add_comm 1 magLen ▸ hFit)
-    have hUlt : dst.len.ult need = false := by
-      simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
-    have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-        (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned, List.length_append, List.length_singleton]
-      exact hTrunc
-    simp only [hTruncF, ↓reduceIte] at hQ
-    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-      rw [hUlt]; exact hQ'
-    refine wp_let (Qret := Q) (A := A) (e₁ := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
-      .sliceStore (.var dst) (size 0#64) (u8 45#8) elseₕ Expr.voidLit) ?_
-    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-      rw [hbne]; exact hQ'
-    refine wp_sliceStoreByte_const 0#64 45#8
-      (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; exact hdbsPos) hm (fun m₁ hm₁ => ?_)
-    have hSet0 : dbs.set 0 45 =
-        [45] ++ (dbs.drop 1).take magLen ++ dbs.drop (1 + magLen) := by
+    have hAfterStore : ∀ m₁, (sliceBytes dst (pfx ++ (dbs.drop negLen).take magLen ++
+        dbs.drop (negLen + magLen)) ⋆ R) m₁ →
+        Expr.Wp [] Q Q A (strconvFmtLoopExpr (V := Val) dst mag need nDigs base64) m₁ := by
+      intro m₁ hm₁Split
+      unfold strconvFmtLoopExpr
+      refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := pfx)
+        (mid := (dbs.drop negLen).take magLen) (digs := digs)
+        (dbsSuffix := dbs.drop (negLen + magLen)) (mag := mag) (need := need)
+        (nDigs := nDigs) (base64 := base64) (hb := hb2) (hb16 := hb16) hNz
+        (by rw [hBase64]; exact hDigs) hnDigs
+        (by rw [List.length_take, Nat.min_eq_left hMagFitDrop])
+        (by rw [hNeedNat, hpLen]) hm₁Split (fun m' hm' => ?_)
+      have hOutDrop : (pfx ++ digs ++ dbs.drop (negLen + magLen)) =
+          strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
+            dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
+              (UInt8.ofBitVec base).toNat mag.toNat).length := by
+        rw [hFmtSigned, List.length_append, hpLen]
+      rw [hOutDrop] at hm'
+      have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
+          (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
+        rw [hFmtSigned, List.length_append, hpLen]
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_ofNat, hNeedNat]
+        exact Nat.mod_eq_of_lt hSumLt
+      rw [← hneedEq]
+      exact hQ m' hm'
+    cases bNeg
+    · refine wp_let_val (v₁ := ()) (fun Q' hQ' => ?_) (hAfterStore m ?_)
+      · refine wp_if_eval (b0 := false) (fun Q'' hQ'' => ?_) (by simp) (fun _ => hQ')
+        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hbne]; exact hQ''
+      simpa [pfx, negLen, List.take_append_drop] using hm
+    · have hdbsPos : 0 < dbs.length := by simp only [negLen, ↓reduceIte] at hFit; omega
+      refine wp_let (Qret := Q) (A := A) (e₁ := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
+        .sliceStore (.var dst) (size 0#64) (u8 45#8) elseₕ Expr.voidLit) ?_
+      refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
+      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hbne]; exact hQ'
+      refine wp_sliceStoreByte_const 0#64 45#8
+        (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; exact hdbsPos) hm (fun m₁ hm₁ => ?_)
+      apply hAfterStore m₁
       rcases dbs with _ | ⟨hd, tl⟩
       · cases hdbsPos
-      · have hdrop1 : (hd :: tl).drop 1 = tl := rfl
-        have hdropN : (hd :: tl).drop (1 + magLen) = tl.drop magLen := by
-          rw [← List.drop_drop, hdrop1]
-        rw [List.set_cons_zero, List.append_assoc, List.singleton_append, hdrop1, hdropN,
-          List.take_append_drop]
-    have hm₁Split : (sliceBytes dst ([45] ++ (dbs.drop 1).take magLen ++
-        dbs.drop (1 + magLen)) ⋆ R) m₁ := by
-      simpa [hSet0] using hm₁
-    refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := [45])
-      (mid := (dbs.drop 1).take magLen) (digs := digs)
-      (dbsSuffix := dbs.drop (1 + magLen)) (mag := mag) (need := need)
-      (nDigs := nDigs) (base64 := base64) (hb := hb2) (hb16 := hb16) hNz
-      (by rw [hBase64]; exact hDigs) hnDigs
-      (by rw [List.length_take, List.length_drop, Nat.min_eq_left hMagFitDrop])
-      (by rw [hNeedNat, List.length_singleton]) hm₁Split (fun m' hm' => ?_)
-    have hOutDrop : ([45] ++ digs ++ dbs.drop (1 + magLen)) =
-        strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
-          dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-      rw [hFmtSigned, List.length_append, List.length_singleton]
-    rw [hOutDrop] at hm'
-    have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
-        (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
-      rw [hFmtSigned, List.length_append, List.length_singleton]
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_ofNat, hNeedNat]
-      exact Nat.mod_eq_of_lt h1MagLt
-    rw [← hneedEq]
-    exact hQ m' hm'
+      · have hSet0 : (hd :: tl).set 0 45 =
+            [45] ++ ((hd :: tl).drop 1).take magLen ++ (hd :: tl).drop (1 + magLen) := by
+          have hdrop1 : (hd :: tl).drop 1 = tl := rfl
+          have hdropN : (hd :: tl).drop (1 + magLen) = tl.drop magLen := by
+            rw [← List.drop_drop, hdrop1]
+          rw [List.set_cons_zero, List.append_assoc, List.singleton_append, hdrop1, hdropN,
+            List.take_append_drop]
+        simpa [pfx, negLen, hSet0] using hm₁
+
+private theorem strconvFmtMag_case_wp {dst : SliceVal} {mag base64 nDigs : BitVec 64}
+    {isNeg base : BitVec 8} {dbs digs : List UInt8} {m : _root_.Mem 64}
+    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost}
+    (hdLen : dst.len.toNat = dbs.length)
+    (hBase64 : base64.toNat = base.toNat) (hNz : base64 ≠ 0#64)
+    (hb2 : 2 ≤ base64.toNat) (hb16 : base64.toNat ≤ 16)
+    (hDigs : digs = strconvFormatMag base.toNat mag.toNat)
+    (hMagLe : digs.length ≤ 64) (hnDigs : nDigs.toNat = digs.length)
+    (hm : (sliceBytes dst dbs ⋆ R) m)
+    (hQ : match (if dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+          (UInt8.ofBitVec base).toNat mag.toNat).length
+        then StrconvFmtResult.truncated
+        else StrconvFmtResult.ok (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat).length
+          (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat)) with
+      | .invalid => Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there .here) ()) m
+      | .truncated =>
+          Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there (.there .here)) ()) m
+      | .ok n out =>
+          ∀ m', (sliceBytes dst (out ++ dbs.drop n) ⋆ R) m' →
+            Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here
+              (BitVec.ofNat 64 n)) m') :
+    Expr.Wp [] Q Q A
+      (letₕ neg := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ size 1#64 elseₕ size 0#64;
+       letₕ need := .var neg +ₕ .var nDigs;
+       ifₕ (.sliceLen (.var (t := .slice .u8) dst) <ₕ .var need) thenₕ
+         .mkTagged (.there (.there .here)) (.const (t := errTruncated) ())
+       elseₕ
+         ((ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
+            .sliceStore (.var (t := .slice .u8) dst) (size 0#64) (u8 45#8)
+          elseₕ Expr.voidLit) ;ₕ
+          strconvFmtLoopExpr (V := Val) dst mag need nDigs base64)) m := by
+  refine wp_let_if_const (b0 := (isNeg != 0#8)) (fun Q' hQ' => ?_) (fun ht => ?_) (fun hf => ?_)
+  · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; exact hQ'
+  · exact strconvFmtMag_afterNeg_wp ht rfl hdLen hBase64 hNz hb2 hb16 hDigs hMagLe hnDigs hm hQ
+  · exact strconvFmtMag_afterNeg_wp hf rfl hdLen hBase64 hNz hb2 hb16 hDigs hMagLe hnDigs hm hQ
 
 private theorem strconvFmtMagBody_wp {dst : SliceVal} {mag : BitVec 64}
     {isNeg base : BitVec 8} {m : _root_.Mem 64}
@@ -1555,11 +1143,8 @@ private theorem strconvFmtMagBody_wp {dst : SliceVal} {mag : BitVec 64}
     have hnDigs : nDigs.toNat = digs.length := by
       rw [← hnDigsDef, BitVec.toNat_ofNat]
       exact Nat.mod_eq_of_lt (lt_2p64_of_le_65 (Nat.le_trans hMagLe (Nat.le_succ 64)))
-    by_cases hNeg : isNeg = 0#8
-    · exact strconvFmtMag_pos_wp hNeg hdLen hb64.1 hb64.2.1 hb64.2.2.1 hb64.2.2.2
-        hDigs hMagLe hnDigs hm hQ
-    · exact strconvFmtMag_neg_wp hNeg hdLen hb64.1 hb64.2.1 hb64.2.2.1 hb64.2.2.2
-        hDigs hMagLe hnDigs hm hQ
+    exact strconvFmtMag_case_wp hdLen hb64.1 hb64.2.1 hb64.2.2.1 hb64.2.2.2
+      hDigs hMagLe hnDigs hm hQ
   · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
     refine ⟨fun _ => ?_, fun hf => by rw [hvbBV] at hf; contradiction⟩
@@ -1630,14 +1215,54 @@ private theorem bv32_nonneg_setWidth64_of_slt (v : BitVec 32) (hv : ¬ v.toInt <
     Nat.lt_trans h32 (Nat.pow_lt_pow_right (Nat.succ_lt_succ Nat.zero_lt_one) (by decide : 32 < 64))
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt h64]
 
-private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root_.Mem 64}
-    {Q : Post StrconvI64RetTy} {A : AbortPost}
-    (h : strconvStoi64Spec (s, base, ()) m Q A) :
-    Expr.Wp [] Q Q A (strconvStoi64Body (V := Val) strconvParseMagSpec s base) m := by
+private theorem strconvStoiBody_wp (it : IntTy) {s : SliceVal} {base : BitVec 8}
+    {m : _root_.Mem 64} {Q : Post (.tagged [.int it, errInvalid, errOverflow])} {A : AbortPost}
+    (negLimBV posLimBV : BitVec 64)
+    (hNegLim : negLimBV.toNat = 2 ^ (it.width - 1))
+    (hPosLim : posLimBV.toNat = 2 ^ (it.width - 1) - 1)
+    {onNegOk onPosOk : Val .u64 →
+      Expr Val Label FnSpec (.tagged [.int it, errInvalid, errOverflow])
+        (.tagged [.int it, errInvalid, errOverflow])}
+    (hNegOk : ∀ v : Nat,
+      Q (ValTagged.inj (ts := [.int it, errInvalid, errOverflow]) .here
+        (0#it.width - BitVec.ofNat it.width v)) m →
+      Expr.Wp [] Q Q A (onNegOk (BitVec.ofNat 64 v)) m)
+    (hPosOk : ∀ v : Nat,
+      Q (ValTagged.inj (ts := [.int it, errInvalid, errOverflow]) .here
+        (BitVec.ofNat it.width v)) m →
+      Expr.Wp [] Q Q A (onPosOk (BitVec.ofNat 64 v)) m)
+    (h : ∃ sbs R, (sliceBytes s sbs ⋆ R) m ∧
+      @strconvParsePost it Q m (strconvParseI it.width sbs (UInt8.ofBitVec base))) :
+    Expr.Wp [] Q Q A
+      (ifₕ !ₕ (strconvValidBaseExpr base) thenₕ
+        .mkTagged (.there .here) (.const (t := errInvalid) ())
+      elseₕ ifₕ (.sliceLen (.var (t := .slice .u8) s) ==ₕ size 0#64) thenₕ
+        .mkTagged (.there .here) (.const (t := errInvalid) ())
+      elseₕ
+        letₕ b0 := .sliceIndex (.var s) (size 0#64);
+        ifₕ (.var b0 ==ₕ u8 45#8) thenₕ
+          letₕ res := strconvCall4 strconvParseMagSpec (.var s) (size 1#64) (.var base)
+            (u64 negLimBV);
+          .match_ (.var res)
+            (.cons onNegOk
+            (.cons (fun _ => .mkTagged (.there .here) (.const (t := errInvalid) ()))
+            (.cons (fun _ => .mkTagged (.there (.there .here)) (.const (t := errOverflow) ()))
+            .nil)))
+        elseₕ
+          letₕ start :=
+            ifₕ (.var b0 ==ₕ u8 43#8) thenₕ size 1#64
+            elseₕ
+              (size 0#64 :
+                Expr Val Label FnSpec (.tagged [.int it, errInvalid, errOverflow]) .size);
+          letₕ res := strconvCall4 strconvParseMagSpec (.var s) (.var start) (.var base)
+            (u64 posLimBV);
+          .match_ (.var res)
+            (.cons onPosOk
+            (.cons (fun _ => .mkTagged (.there .here) (.const (t := errInvalid) ()))
+            (.cons (fun _ => .mkTagged (.there (.there .here)) (.const (t := errOverflow) ()))
+            .nil)))) m := by
   rcases h with ⟨sbs, R, hm, hQ⟩
-  have hProps := sliceBytes_props_of_sep hm
-  have hsLen : s.len.toNat = sbs.length := hProps.2.1
-  unfold strconvStoi64Body strconvCall4
+  have hsLen : s.len.toNat = sbs.length := (sliceBytes_props_of_sep hm).2.1
   unfold strconvParseI at hQ
   refine wp_if (wp_lnot_or (fun _ R' A' h' => wp_strconvValidBase base m h') _ Q A ?_)
   by_cases hvb : strconvValidBase (UInt8.ofBitVec base) = true
@@ -1645,12 +1270,11 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
     simp only [hvb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hQ
     refine ⟨fun hf => by rw [hvbBV] at hf; contradiction, fun _ => ?_⟩
     rcases sbs with _ | ⟨b0Byte, tl⟩
-    · have hZero : (s.len == 0#64) = true := by
-        simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simp [hsLen])
+    · have hZero : (s.len == 0#64) = true :=
+        beq_iff_eq.mpr (BitVec.eq_of_toNat_eq (by simp [hsLen]))
       unfold strconvParsePost at hQ
       refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-      rw [hZero]; exact hQ'
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hZero]; exact hQ'
     · have hNz : (s.len == 0#64) = false := by
         rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro hz
         have := congrArg BitVec.toNat hz
@@ -1659,12 +1283,13 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
         simp only [List.length_cons, BitVec.toNat_ofNat, Nat.zero_mod] at this
         omega
       refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hNz]; exact hQ'
+      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hNz]; exact hQ'
       refine wp_let (wp_sliceIndexByte_const 0#64 (by simp) hm ?_)
       have hIdx0 : (b0Byte :: tl)[(0#64 : BitVec 64).toNat]'(by simp) = b0Byte := rfl
       rw [hIdx0]
       refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 45#8 m ?_)
+      have hBv8 : ∀ k : UInt8, (b0Byte.toBitVec == k.toBitVec) = (b0Byte == k) :=
+        fun k => u8_toBV_beq b0Byte k
       by_cases hNeg : b0Byte = 45
       · have hEq45 : (b0Byte.toBitVec == 45#8) = true := by simp [hNeg]
         have hEq45B : (b0Byte == 45) = true := by simp [hNeg]
@@ -1674,82 +1299,67 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
           (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
             (fun _ h => h) (fun _ h => h) ?_)
         refine ⟨b0Byte :: tl, R, hm, ?_⟩
-        have hLim : (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ (64 - 1) := rfl
-        have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
-        rw [hLim, hSt]
-        cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (64 - 1)) (b0Byte :: tl) 1 with
+        rw [hNegLim, show (1#64 : BitVec 64).toNat = 1 from rfl]
+        cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (it.width - 1))
+            (b0Byte :: tl) 1 with
         | ok v =>
-            rw [hRes] at hQ
-            dsimp only [Expr.Wp]
-            refine wp_match_here ?_
-            dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, BinOp.wp]
-            rw [evalIntCast_u64_i64]
-            dsimp only [strconvParsePost] at hQ ⊢
-            exact hQ
+            rw [hRes] at hQ; dsimp only [Expr.Wp]; refine wp_match_here ?_
+            dsimp only [strconvParsePost] at hQ; exact hNegOk v hQ
         | invalid => rw [hRes] at hQ; exact hQ
         | overflow => rw [hRes] at hQ; exact hQ
       · have hEq45 : (b0Byte.toBitVec == 45#8) = false := by
-          rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro h; apply hNeg
-          have := congrArg UInt8.ofBitVec h; simpa using this
+          rw [show (45#8 : BitVec 8) = (45 : UInt8).toBitVec from rfl, hBv8 45]
+          simp [hNeg]
         have hEq45B : (b0Byte == 45) = false := by simp [hNeg]
         simp only [hEq45B, Bool.false_eq_true, ↓reduceIte] at hQ
         refine ⟨fun ht => by rw [hEq45] at ht; contradiction, fun _ => ?_⟩
-        have hLim : (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ (64 - 1) - 1 := rfl
-        by_cases hPlus : b0Byte = 43
-        · have hEq43 : (b0Byte.toBitVec == 43#8) = true := by simp [hPlus]
-          have hEq43B : (b0Byte == 43) = true := by simp [hPlus]
-          simp only [hEq43B, ↓reduceIte] at hQ
-          refine wp_let_val (v₁ := (1#64 : BitVec 64)) (fun Q' hQ' => ?_) ?_
-          · refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 43#8 m ?_)
-            refine ⟨fun _ => hQ', fun hf => by rw [hEq43] at hf; contradiction⟩
-          refine wp_let (Qret := Q) (A := A)
-            (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
-              (fun _ h => h) (fun _ h => h) ?_)
-          refine ⟨b0Byte :: tl, R, hm, ?_⟩
-          have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
-          rw [hLim, hSt]
-          cases hRes :
-              strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (64 - 1) - 1) (b0Byte :: tl) 1 with
+        let startBV : BitVec 64 := if (b0Byte == 43) then 1#64 else 0#64
+        have hStartNat : startBV.toNat = if (b0Byte == 43) then 1 else 0 := by
+          cases hP : (b0Byte == 43) <;> simp [startBV, hP]
+        refine wp_let_val (v₁ := startBV) (fun Q' hQ' => ?_) ?_
+        · refine wp_if_eval (b0 := (b0Byte == 43)) (fun Q'' hQ'' => ?_)
+            (fun ht => by simpa [startBV, ht, Expr.Wp] using hQ')
+            (fun hf => by simpa [startBV, hf, Expr.Wp] using hQ')
+          dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+          rw [show (43#8 : BitVec 8) = (43 : UInt8).toBitVec from rfl, hBv8 43]; exact hQ''
+        refine wp_let (Qret := Q) (A := A)
+          (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
+            (fun _ h => h) (fun _ h => h) ?_)
+        refine ⟨b0Byte :: tl, R, hm, ?_⟩
+        rw [hPosLim, hStartNat]
+        cases hP : (b0Byte == 43)
+        · simp only [hP, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
+          cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (it.width - 1) - 1)
+              (b0Byte :: tl) 0 with
           | ok v =>
-              rw [hRes] at hQ
-              dsimp only [Expr.Wp]
-              refine wp_match_here ?_
-              dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
-              rw [evalIntCast_u64_i64]
-              dsimp only [strconvParsePost] at hQ ⊢
-              exact hQ
+              rw [hRes] at hQ; dsimp only [Expr.Wp]; refine wp_match_here (hPosOk v hQ)
           | invalid => rw [hRes] at hQ; exact hQ
           | overflow => rw [hRes] at hQ; exact hQ
-        · have hEq43 : (b0Byte.toBitVec == 43#8) = false := by
-            rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro h; apply hPlus
-            have := congrArg UInt8.ofBitVec h; simpa using this
-          have hEq43B : (b0Byte == 43) = false := by simp [hPlus]
-          simp only [hEq43B, Bool.false_eq_true, ↓reduceIte] at hQ
-          refine wp_let_val (v₁ := (0#64 : BitVec 64)) (fun Q' hQ' => ?_) ?_
-          · refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 43#8 m ?_)
-            refine ⟨fun ht => by rw [hEq43] at ht; contradiction, fun _ => hQ'⟩
-          refine wp_let (Qret := Q) (A := A)
-            (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
-              (fun _ h => h) (fun _ h => h) ?_)
-          refine ⟨b0Byte :: tl, R, hm, ?_⟩
-          have hSt : (0#64 : BitVec 64).toNat = 0 := rfl
-          rw [hLim, hSt]
-          cases hRes :
-              strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (64 - 1) - 1) (b0Byte :: tl) 0 with
+        · simp only [hP, ↓reduceIte] at hQ ⊢
+          cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (it.width - 1) - 1)
+              (b0Byte :: tl) 1 with
           | ok v =>
-              rw [hRes] at hQ
-              dsimp only [Expr.Wp]
-              refine wp_match_here ?_
-              dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
-              rw [evalIntCast_u64_i64]
-              dsimp only [strconvParsePost] at hQ ⊢
-              exact hQ
+              rw [hRes] at hQ; dsimp only [Expr.Wp]; refine wp_match_here (hPosOk v hQ)
           | invalid => rw [hRes] at hQ; exact hQ
           | overflow => rw [hRes] at hQ; exact hQ
   · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
     unfold strconvParsePost at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
     refine ⟨fun _ => hQ, fun hf => by rw [hvbBV] at hf; contradiction⟩
+
+private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root_.Mem 64}
+    {Q : Post StrconvI64RetTy} {A : AbortPost}
+    (h : strconvStoi64Spec (s, base, ()) m Q A) :
+    Expr.Wp [] Q Q A (strconvStoi64Body (V := Val) strconvParseMagSpec s base) m := by
+  unfold strconvStoi64Body strconvCall4
+  exact strconvStoiBody_wp .i64 0x8000000000000000#64 0x7FFFFFFFFFFFFFFF#64 rfl rfl
+    (fun v hq => by
+      dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, BinOp.wp]
+      rwa [evalIntCast_u64_i64])
+    (fun v hq => by
+      dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
+      rwa [evalIntCast_u64_i64])
+    h
 
 private theorem strconvStou32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root_.Mem 64}
     {Q : Post StrconvU32RetTy} {A : AbortPost}
@@ -1780,125 +1390,41 @@ private theorem strconvStoi32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
     {Q : Post StrconvI32RetTy} {A : AbortPost}
     (h : strconvStoi32Spec (s, base, ()) m Q A) :
     Expr.Wp [] Q Q A (strconvStoi32Body (V := Val) strconvParseMagSpec s base) m := by
-  rcases h with ⟨sbs, R, hm, hQ⟩
-  have hProps := sliceBytes_props_of_sep hm
-  have hsLen : s.len.toNat = sbs.length := hProps.2.1
   unfold strconvStoi32Body strconvCall4
-  unfold strconvParseI at hQ
-  refine wp_if (wp_lnot_or (fun _ R' A' h' => wp_strconvValidBase base m h') _ Q A ?_)
-  by_cases hvb : strconvValidBase (UInt8.ofBitVec base) = true
-  · have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = false := by simp [hvb]
-    simp only [hvb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hQ
-    refine ⟨fun hf => by rw [hvbBV] at hf; contradiction, fun _ => ?_⟩
-    rcases sbs with _ | ⟨b0Byte, tl⟩
-    · have hZero : (s.len == 0#64) = true := by
-        simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simp [hsLen])
-      unfold strconvParsePost at hQ
-      refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-      rw [hZero]; exact hQ'
-    · have hNz : (s.len == 0#64) = false := by
-        rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro hz
-        have := congrArg BitVec.toNat hz
-        rw [hsLen] at this
-        change _ = (0#64 : BitVec 64).toNat at this
-        simp only [List.length_cons, BitVec.toNat_ofNat, Nat.zero_mod] at this
-        omega
-      refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hNz]; exact hQ'
-      refine wp_let (wp_sliceIndexByte_const 0#64 (by simp) hm ?_)
-      have hIdx0 : (b0Byte :: tl)[(0#64 : BitVec 64).toNat]'(by simp) = b0Byte := rfl
-      rw [hIdx0]
-      refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 45#8 m ?_)
-      by_cases hNeg : b0Byte = 45
-      · have hEq45 : (b0Byte.toBitVec == 45#8) = true := by simp [hNeg]
-        have hEq45B : (b0Byte == 45) = true := by simp [hNeg]
-        simp only [hEq45B, ↓reduceIte] at hQ
-        refine ⟨fun _ => ?_, fun hf => by rw [hEq45] at hf; contradiction⟩
-        refine wp_let (Qret := Q) (A := A)
-          (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
-            (fun _ h => h) (fun _ h => h) ?_)
-        refine ⟨b0Byte :: tl, R, hm, ?_⟩
-        have hLim : (0x80000000#64 : BitVec 64).toNat = 2 ^ (32 - 1) := rfl
-        have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
-        rw [hLim, hSt]
-        cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (32 - 1)) (b0Byte :: tl) 1 with
-        | ok v =>
-            rw [hRes] at hQ
-            refine wp_let_val (v₁ := BitVec.ofNat 32 v) (fun Q' hQ' => ?_) ?_
-            · dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
-              simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
-              rw [setWidth32_ofNat64]
-              exact hQ'
-            dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
-            simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width, BitVec.setWidth_eq]
-            dsimp only [strconvParsePost] at hQ ⊢
-            exact hQ
-        | invalid => rw [hRes] at hQ; exact hQ
-        | overflow => rw [hRes] at hQ; exact hQ
-      · have hEq45 : (b0Byte.toBitVec == 45#8) = false := by
-          rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro h; apply hNeg
-          have := congrArg UInt8.ofBitVec h; simpa using this
-        have hEq45B : (b0Byte == 45) = false := by simp [hNeg]
-        simp only [hEq45B, Bool.false_eq_true, ↓reduceIte] at hQ
-        refine ⟨fun ht => by rw [hEq45] at ht; contradiction, fun _ => ?_⟩
-        have hLim : (0x7FFFFFFF#64 : BitVec 64).toNat = 2 ^ (32 - 1) - 1 := rfl
-        by_cases hPlus : b0Byte = 43
-        · have hEq43 : (b0Byte.toBitVec == 43#8) = true := by simp [hPlus]
-          have hEq43B : (b0Byte == 43) = true := by simp [hPlus]
-          simp only [hEq43B, ↓reduceIte] at hQ
-          refine wp_let_val (v₁ := (1#64 : BitVec 64)) (fun Q' hQ' => ?_) ?_
-          · refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 43#8 m ?_)
-            refine ⟨fun _ => hQ', fun hf => by rw [hEq43] at hf; contradiction⟩
-          refine wp_let (Qret := Q) (A := A)
-            (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
-              (fun _ h => h) (fun _ h => h) ?_)
-          refine ⟨b0Byte :: tl, R, hm, ?_⟩
-          have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
-          rw [hLim, hSt]
-          cases hRes :
-              strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (32 - 1) - 1) (b0Byte :: tl) 1 with
-          | ok v =>
-              rw [hRes] at hQ
-              dsimp only [Expr.Wp]
-              refine wp_match_here ?_
-              dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
-              rw [evalIntCast_u64_u32, setWidth32_ofNat64, evalIntCast_u32_i32]
-              dsimp only [strconvParsePost] at hQ ⊢
-              exact hQ
-          | invalid => rw [hRes] at hQ; exact hQ
-          | overflow => rw [hRes] at hQ; exact hQ
-        · have hEq43 : (b0Byte.toBitVec == 43#8) = false := by
-            rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]; intro h; apply hPlus
-            have := congrArg UInt8.ofBitVec h; simpa using this
-          have hEq43B : (b0Byte == 43) = false := by simp [hPlus]
-          simp only [hEq43B, Bool.false_eq_true, ↓reduceIte] at hQ
-          refine wp_let_val (v₁ := (0#64 : BitVec 64)) (fun Q' hQ' => ?_) ?_
-          · refine wp_if (wp_cmp_eq8 b0Byte.toBitVec 43#8 m ?_)
-            refine ⟨fun ht => by rw [hEq43] at ht; contradiction, fun _ => hQ'⟩
-          refine wp_let (Qret := Q) (A := A)
-            (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
-              (fun _ h => h) (fun _ h => h) ?_)
-          refine ⟨b0Byte :: tl, R, hm, ?_⟩
-          have hSt : (0#64 : BitVec 64).toNat = 0 := rfl
-          rw [hLim, hSt]
-          cases hRes :
-              strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (32 - 1) - 1) (b0Byte :: tl) 0 with
-          | ok v =>
-              rw [hRes] at hQ
-              dsimp only [Expr.Wp]
-              refine wp_match_here ?_
-              dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
-              rw [evalIntCast_u64_u32, setWidth32_ofNat64, evalIntCast_u32_i32]
-              dsimp only [strconvParsePost] at hQ ⊢
-              exact hQ
-          | invalid => rw [hRes] at hQ; exact hQ
-          | overflow => rw [hRes] at hQ; exact hQ
-  · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
-    unfold strconvParsePost at hQ
-    have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
-    refine ⟨fun _ => hQ, fun hf => by rw [hvbBV] at hf; contradiction⟩
+  exact strconvStoiBody_wp .i32 0x80000000#64 0x7FFFFFFF#64 rfl rfl
+    (fun v hq => by
+      refine wp_let_val (t₁ := .u32) (v₁ := BitVec.ofNat 32 v) (fun Q' hQ' => ?_) ?_
+      · dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
+        simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
+        rw [setWidth32_ofNat64]; exact hQ'
+      dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
+      simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width, BitVec.setWidth_eq]
+      exact hq)
+    (fun v hq => by
+      dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
+      rwa [evalIntCast_u64_u32, setWidth32_ofNat64, evalIntCast_u32_i32])
+    h
+
+private theorem strconvSignedIf_wp {it : IntTy} {v : BitVec it.width} (hS : it.isSigned = true)
+    {thn els : Expr Val Label FnSpec StrconvFmtRetTy StrconvFmtRetTy}
+    {m : _root_.Mem 64} {Q : Post StrconvFmtRetTy} {A : AbortPost}
+    (hThn : v.toInt < 0 → Expr.Wp [] Q Q A thn m)
+    (hEls : ¬ v.toInt < 0 → Expr.Wp [] Q Q A els m) :
+    Expr.Wp [] Q Q A
+      (ifₕ Builders.cmp .lt (.var (t := .int it) v) (.const (t := .int it) 0#(it.width))
+        thenₕ thn elseₕ els) m := by
+  have hz : (0#(it.width) : BitVec it.width).toInt = 0 := by simp
+  by_cases hv : v.toInt < 0
+  · have hSlt : decide (v.toInt < (0#(it.width) : BitVec it.width).toInt) = true := by
+      rw [hz]; simp [hv]
+    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hThn hv) (by simp)
+    dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hS]; dsimp only [BitVec.slt]
+    rw [hSlt]; exact hQ'
+  · have hSlt : decide (v.toInt < (0#(it.width) : BitVec it.width).toInt) = false := by
+      rw [hz, decide_eq_false_iff_not]; exact hv
+    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => hEls hv)
+    dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hS]; dsimp only [BitVec.slt]
+    rw [hSlt]; exact hQ'
 
 private theorem strconvI64tosBody_wp {dst : SliceVal} {v : BitVec 64} {base : BitVec 8}
     {m : _root_.Mem 64} {Q : Post StrconvFmtRetTy} {A : AbortPost}
@@ -1906,34 +1432,19 @@ private theorem strconvI64tosBody_wp {dst : SliceVal} {v : BitVec 64} {base : Bi
     Expr.Wp [] Q Q A (strconvI64tosBody (V := Val) strconvFmtMagSpec dst v base) m := by
   unfold strconvI64tosSpec at h
   unfold strconvI64tosBody strconvCall4
-  by_cases hv : v.toInt < 0
-  · have hSlt : decide (v.toInt < (0#64 : BitVec 64).toInt) = true := by simp [hv]
-    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, IntTy.isSigned, BitVec.slt]
-      rw [hSlt]; exact hQ'
-    refine wp_call4_eval strconvFmtMagSpec
+  refine strconvSignedIf_wp rfl (fun hv => ?_) (fun hv => ?_)
+  · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := 0#64 - v) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
-      simp only [↓reduceIte, IntTy.width, bv_signExtend_self]
-      exact hQ'
-    · simp only [hv, ↓reduceIte] at h
-      rw [bv64_neg_of_slt v hv]
-      exact h
-  · have hSlt : decide (v.toInt < (0#64 : BitVec 64).toInt) = false := by
-      simp only [decide_eq_false_iff_not]; simpa using hv
-    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, IntTy.isSigned, BitVec.slt]
-      rw [hSlt]; exact hQ'
-    refine wp_call4_eval strconvFmtMagSpec
+      simp only [↓reduceIte, IntTy.width, bv_signExtend_self]; exact hQ'
+    · simp only [hv, ↓reduceIte] at h; rw [bv64_neg_of_slt v hv]; exact h
+  · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := v) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
-      simp only [↓reduceIte, IntTy.width, bv_signExtend_self]
-      exact hQ'
-    · simp only [hv, ↓reduceIte] at h
-      rw [bv64_nonneg_of_slt v hv]
-      exact h
+      simp only [↓reduceIte, IntTy.width, bv_signExtend_self]; exact hQ'
+    · simp only [hv, ↓reduceIte] at h; rw [bv64_nonneg_of_slt v hv]; exact h
 
 private theorem strconvI32tosBody_wp {dst : SliceVal} {v : BitVec 32} {base : BitVec 8}
     {m : _root_.Mem 64} {Q : Post StrconvFmtRetTy} {A : AbortPost}
@@ -1941,34 +1452,19 @@ private theorem strconvI32tosBody_wp {dst : SliceVal} {v : BitVec 32} {base : Bi
     Expr.Wp [] Q Q A (strconvI32tosBody (V := Val) strconvFmtMagSpec dst v base) m := by
   unfold strconvI32tosSpec at h
   unfold strconvI32tosBody strconvCall4
-  by_cases hv : v.toInt < 0
-  · have hSlt : decide (v.toInt < (0#32 : BitVec 32).toInt) = true := by simp [hv]
-    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, IntTy.isSigned, BitVec.slt]
-      rw [hSlt]; exact hQ'
-    refine wp_call4_eval strconvFmtMagSpec
+  refine strconvSignedIf_wp rfl (fun hv => ?_) (fun hv => ?_)
+  · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := (0#32 - v).setWidth 64) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
-      simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]
-      exact hQ'
-    · simp only [hv, ↓reduceIte] at h
-      rw [bv32_neg_setWidth64_of_slt v hv]
-      exact h
-  · have hSlt : decide (v.toInt < (0#32 : BitVec 32).toInt) = false := by
-      simp only [decide_eq_false_iff_not]; simpa using hv
-    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, IntTy.isSigned, BitVec.slt]
-      rw [hSlt]; exact hQ'
-    refine wp_call4_eval strconvFmtMagSpec
+      simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]; exact hQ'
+    · simp only [hv, ↓reduceIte] at h; rw [bv32_neg_setWidth64_of_slt v hv]; exact h
+  · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := v.setWidth 64) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
-      simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]
-      exact hQ'
-    · simp only [hv, ↓reduceIte] at h
-      rw [bv32_nonneg_setWidth64_of_slt v hv]
-      exact h
+      simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]; exact hQ'
+    · simp only [hv, ↓reduceIte] at h; rw [bv32_nonneg_setWidth64_of_slt v hv]; exact h
 
 /-- Total abort-free WP correctness of `strconvMod` (`A := fun _ _ => False`, `<= std3`). -/
 public theorem strconvMod_wp : strconvMod.Wp strconvSpecs := by

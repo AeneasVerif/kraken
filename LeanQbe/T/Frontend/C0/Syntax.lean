@@ -24,6 +24,8 @@ mutual
     | bool
     | int (signed : Bool) (bits : Nat)
     | f64
+    | v4f64
+    | v8f64
     | ptr (elem : C0Type)
     | array (elem : C0Type) (len : Option Nat)
     | structRef (name : String)
@@ -196,6 +198,39 @@ structure ConstTableDecl : Type where
   init : ConstTableInit
   deriving BEq, Inhabited
 
+/-- Top-level `call_table` jump-table declaration:
+`call_table tbl : (T_1, ..., T_n) -> (R_1, ..., R_k) = { f_0, ..., f_{m-1} };` -/
+structure CallTableDecl : Type where
+  name : String
+  paramTys : List C0Type
+  retTy : C0Type
+  targets : List String
+  deriving BEq, Inhabited
+
+/-- Internal callee-name prefix encoding `tbl[idx](args)` in `Expr.call` / `Stmt.callStmt`
+(with `idx` prepended to `args`), keeping `Expr` and `Stmt` constructor sets unchanged. -/
+@[expose] def callTableCalleePrefix : String := "__c0_call_table__"
+
+/-- Encode a `call_table` name as an `Expr.call` / `Stmt.callStmt` callee tag. -/
+@[expose] def mkCallTableCallee (tbl : String) : String :=
+  callTableCalleePrefix ++ tbl
+
+/-- Decode a `call_table` name from an `Expr.call` / `Stmt.callStmt` callee tag, if encoded. -/
+@[expose] def parseCallTableCallee? (fn : String) : Option String :=
+  if fn.startsWith callTableCalleePrefix then
+    some (String.ofList (fn.toList.drop callTableCalleePrefix.length))
+  else
+    none
+
+/-- Smart constructor for `tbl[idx](args)` in expression position. -/
+@[expose] def Expr.callTable (tbl : String) (idx : Expr) (args : List Expr) : Expr :=
+  .call (mkCallTableCallee tbl) (idx :: args)
+
+/-- Smart constructor for `[lhs =] tbl[idx](args);` in statement position. -/
+@[expose] def Stmt.callTableStmt (lhs : List CallTarget) (tbl : String) (idx : Expr)
+    (args : List Expr) : Stmt :=
+  .callStmt lhs (mkCallTableCallee tbl) (idx :: args)
+
 /-- Top-level C0 declaration. -/
 inductive Decl : Type
   | typedef (name : String) (ty : C0Type)
@@ -211,6 +246,7 @@ inductive Decl : Type
 /-- Parsed C0 translation unit. -/
 structure TranslationUnit : Type where
   decls : List Decl
+  callTables : List CallTableDecl := []
   deriving BEq, Inhabited
 
 @[expose] def evalConstBitOp (op : BinOp) (va vb : Int) : Int :=
@@ -480,7 +516,7 @@ section ReprInstances
 open LeanQbe.T.Frontend.C0
 deriving instance Repr for C0Type, FieldDecl, IntSuffix, UnaryOp, BinOp,
   Expr, LVal, InitVal, CallTarget, SwitchArm, Stmt, StructDecl, FnSig,
-  C0Pragma, FnDef, ConstTableInit, ConstTableDecl, Decl, TranslationUnit
+  C0Pragma, FnDef, ConstTableInit, ConstTableDecl, CallTableDecl, Decl, TranslationUnit
 end ReprInstances
 
 end LeanQbe.T.Frontend.C0

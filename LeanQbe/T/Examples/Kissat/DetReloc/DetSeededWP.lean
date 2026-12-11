@@ -126,6 +126,7 @@ private theorem det_searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs 
       marks_clear := ⟨hmk ▸ hw.marks_clear.1, hlm ▸ hw.marks_clear.2⟩
       arena_nodup := har ▸ hw.arena_nodup
       last_learned := har ▸ hll ▸ hw.last_learned
+      first_red_ok := har ▸ hw.first_red_ok
       extend_len_le := hw.extend_len_le
       dense_zero := hw.dense_zero
       swp_sched_len_le := hgu ▸ hw.swp_sched_len_le }⟩
@@ -1178,6 +1179,7 @@ private theorem det_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail
       last_learned := fun i _ => Or.inl (by
         simp only [vs0, detInitVsOfDynArrs, List.getElem?_replicate]
         split <;> rfl)
+      first_red_ok := Or.inl (by rw [← hh]; rfl)
       extend_len_le := by rw [hex]; simp
       dense_zero := hdm
       swp_sched_len_le := by

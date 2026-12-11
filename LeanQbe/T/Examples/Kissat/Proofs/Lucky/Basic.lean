@@ -86,6 +86,7 @@ public structure LuckyOtfsInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bi
   lengths : LuckyLengthsOk h vs
   core : LearnOtfsCoreInvW F0 F_cur h vs
   last_learned : LastLearnedWf h vs.arena vs.last_learned
+  first_red_ok : FirstReducibleOk h vs.arena
   frame_dec_ok : FrameDecOk h vs.frame_dec
   mark_zero : MarkZero h vs.mark
   lit_mark_zero : LitMarkZero h vs.lit_mark
@@ -95,7 +96,8 @@ public theorem luckySparseInvW_toOtfs {F0 : CNF Nat} {F_cur : List (List Nat)} {
     (hinv : LuckySparseInvW F0 F_cur hp h ext vs) :
     LuckyOtfsInvW F0 F_cur hp h ext vs :=
   ⟨hinv.m6, hinv.lengths, (ReduceSparseCoreInvW.toLearnSparse hinv.core).toLearnOtfsCoreInvW,
-    hinv.core.last_learned, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
+    hinv.core.last_learned, hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero,
+    hinv.lit_mark_zero⟩
 
 public theorem luckyOtfsInvW_toSparse_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -118,7 +120,7 @@ public theorem luckyOtfsInvW_toSparse_of_level0 {F0 : CNF Nat} {F_cur : List (Li
      hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt,
      fun idx hidx hne => absurd (hnone idx hidx) hne,
      fun idx hidx hne _ => absurd (hnone idx hidx) hne⟩,
-    hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
+    hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
 
 public theorem luckyLengthsOk_toAnalyze {h : FullHdr} {vs : ArrVals}
     (hl : LuckyLengthsOk h vs) : AnalyzeLengthsOk h vs :=
@@ -129,8 +131,8 @@ public theorem luckySparseInvW_toAnalyze {F0 : CNF Nat} {F_cur : List (List Nat)
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hinv : LuckySparseInvW F0 F_cur hp h ext vs) :
     AnalyzeSparseInvW F0 F_cur hp h ext vs :=
-  ⟨hinv.m6, luckyLengthsOk_toAnalyze hinv.lengths, hinv.core, hinv.frame_dec_ok,
-    hinv.mark_zero, hinv.lit_mark_zero⟩
+  ⟨hinv.m6, luckyLengthsOk_toAnalyze hinv.lengths, hinv.core, hinv.first_red_ok,
+    hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
 
 public theorem luckyLengthsOk_set_fuel {h : FullHdr} {vs : ArrVals}
     (hl : LuckyLengthsOk h vs) (f : BitVec 64) :
@@ -208,7 +210,7 @@ public theorem luckySparseInvW_set_fuel {F0 : CNF Nat} {F_cur : List (List Nat)}
      hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
      hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
      hc.reason_lit_mem⟩,
-    hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
+    hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
 
 public theorem luckySparseInv_set_fuel {F0 : CNF Nat} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -430,7 +432,7 @@ public theorem lucky_decide_preserves_sparseInvW {F0 : CNF Nat} {F_cur : List (L
     | empty => exact .empty
     | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 h4 h5 ih
     | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 h5 ih
-  refine ⟨hinv.m6, lucky_decide_lengthsOk hl hte_lt hfl_len hph_len, ?_, ?_,
+  refine ⟨hinv.m6, lucky_decide_lengthsOk hl hte_lt hfl_len hph_len, ?_, hinv.first_red_ok, ?_,
     hinv.mark_zero, hinv.lit_mark_zero⟩
   · refine
       { ext_sound := hc.ext_sound, inconsistent_sound := hc.inconsistent_sound
@@ -1269,7 +1271,7 @@ public theorem luckyOrderCallSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem
      htmk'.trans hinv.lengths.tarjan_mark_len, hord'.trans hinv.lengths.tarjan_reach_len⟩
   have hinv' : LuckySparseInv F0 hp h ext vs' :=
     ⟨F_cur, ⟨hinv.m6, hl', reduceSparseCoreInvW_upd_tarjan hinv.core ord' tmk',
-      hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩⟩
+      hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩⟩
   have hrest : ArrSet h luckyOrderRestTags vs' = ArrSet h luckyOrderRestTags vs :=
     ArrSet.congr_vals fun a ha => by
       cases a <;> first | rfl | exact absurd ha (by decide)
@@ -1348,7 +1350,7 @@ public theorem luckyAnalyzeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 6
         vs.tarjan_mark, ho.lengths.min_clr_len_le, ho.lengths.mark_len,
       ho.lengths.min_clr_len_arr, ho.lengths.repr_len, ho.lengths.shrink_stk_len, htm', htr'⟩,
      learnOtfsCoreInvW_upd_tarjan ho.core vs.tarjan_reach vs.tarjan_mark,
-     ho.last_learned, ho.frame_dec_ok, ho.mrk_zero, ho.lit_mark_zero⟩
+     ho.last_learned, ho.first_red_ok, ho.frame_dec_ok, ho.mrk_zero, ho.lit_mark_zero⟩
   have mkSparse : ∀ (hs : AnalyzeSparseInvW F0 F_cur hp h' ext' vs'),
       LuckySparseInvW F0 F_cur hp h' ext' vs'' := fun hs =>
     ⟨hs.m6,
@@ -1356,7 +1358,7 @@ public theorem luckyAnalyzeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 6
         vs.tarjan_mark, hs.lengths.min_clr_len_le, hs.lengths.mark_len,
       hs.lengths.min_clr_len_arr, hs.lengths.repr_len, hs.lengths.shrink_stk_len, htm', htr'⟩,
      reduceSparseCoreInvW_upd_tarjan hs.core vs.tarjan_reach vs.tarjan_mark,
-     hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
+     hs.first_red_ok, hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
   exact hQ r h' ext' vs'' m' hpst.cfg_eq hpst.ret_cases hpst.cur_vars_eq hpst.fuel_le
     (fun h20 => let ⟨hu, ho, _, _⟩ := hpst.on_20 h20; ⟨hu, mkOtfs ho⟩)
     (fun h0 => mkOtfs (hpst.on_0 h0))

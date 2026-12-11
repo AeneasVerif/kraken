@@ -301,7 +301,7 @@ theorem retestLt_spec (Γ : Env) (v curVars : BitVec 64) (m : Mem 64) (X : XPost
       (fun (r, ()) m' => m' = m ∧ r = if v < curVars then v + 1 else 0) X := by
   dsimp only [Func.spec, Func.wp, retestLt]
   simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
-    CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq]
+    CmpOp.evalBits, cast_eq]
   by_cases hlt : v.toNat < curVars.toNat <;>
     simp [BitVec.ult, BitVec.lt_def, hlt]
 
@@ -323,8 +323,7 @@ theorem constArgSplit_spec (Γ : Env) (d : Bool) (x y : BitVec 64) (m : Mem 64) 
       (fun (r, ()) m' => m' = m ∧
         r = if (if x = 0 then true else if x = 1 then false else d) then y + 1 else y - 1) X := by
   dsimp only [Func.spec, Func.wp, constArgSplit]
-  simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp, CmpOp.evalBits,
-    Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq]
+  simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp, CmpOp.evalBits, cast_eq]
   intro Js hClosed
   have hJ : ∀ b : Bool,
       b = (if x = 0 then true else if x = 1 then false else d) → Js.1 (b, y, ()) m := by
@@ -379,7 +378,7 @@ def ctStats (f : Fn) : Bool × Nat × Nat × Nat :=
   let tf0 := reifyFunc mf.body
   let tf1 := reifyFunc (as := mf.as) ct
   let rec countJnz {rs : List Ty} : TFlat rs → Nat
-    | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJnz k
+    | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countJnz k
     | .jnz _ t e => 1 + countJnz t + countJnz e
     | .group bs k =>
       let rec countB : {sig : List (List Ty)} → TBlocks rs sig → Nat

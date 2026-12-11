@@ -396,6 +396,7 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
           have hfr_pr : TransRedLoopFrame h0 h_pr :=
             { hdr := hfr_lbt.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
               arena_len := hfr_lbt.arena_len
+              first_reducible := hfr_lbt.first_reducible
               dense_mode := hfr_lbt.dense_mode
               cur_level_zero := hfr_lbt.cur_level_zero
               fuel_le := hfr_lbt.fuel_le }

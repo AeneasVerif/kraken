@@ -256,6 +256,34 @@ static inline long cec_max_rss_kib(void) {
   return (getrusage(RUSAGE_SELF, &ru) == 0) ? ru.ru_maxrss : -1L;
 }
 
+static inline uint8_t *cec_load_optional_hints(const char *prog,
+                                               const char *hints_path,
+                                               int strict_size,
+                                               size_t *out_len,
+                                               uint8_t **out_base,
+                                               size_t *out_total,
+                                               int *out_err) {
+  *out_base = NULL;
+  *out_len = 0;
+  *out_total = 0;
+  *out_err = 0;
+  if (!hints_path || strcmp(hints_path, "-") == 0) {
+    return NULL;
+  }
+  uint8_t *hints = cec_load_guarded_file(prog, hints_path, strict_size,
+                                         out_len, out_base, out_total);
+  if (!hints) {
+    *out_err = 1;
+    return NULL;
+  }
+  if (*out_len == 0) {
+    munmap(*out_base, *out_total);
+    *out_base = NULL;
+    return NULL;
+  }
+  return hints;
+}
+
 static inline int cec_print_verdict(uint64_t rc) {
   if (rc == 20ULL) {
     puts("s EQUIVALENT");

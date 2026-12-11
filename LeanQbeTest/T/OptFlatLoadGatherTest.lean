@@ -44,13 +44,15 @@ private def countLoadsT : {rs : List Ty} → Ty → TFlat rs → Nat
   | _, target, .let_ _ k => countLoadsT target k
   | _, target, .load t _ k => (if t == target then 1 else 0) + countLoadsT target k
   | _, target, .store _ _ k => countLoadsT target k
-  | _, target, .call _ _ _ k => countLoadsT target k
+  | _, target, .call _ _ _ k _ => countLoadsT target k
   | _, target, .jnz _ t e => countLoadsT target t + countLoadsT target e
   | _, _, .jump _ _ => 0
   | _, _, .ret _ => 0
   | _, _, .exit _ _ => 0
   | _, _, .hlt => 0
   | _, target, .group bs k => countLoadsB target bs + countLoadsT target k
+  | _, target, .roAddr _ k | _, target, .callTable _ _ _ _ k => countLoadsT target k
+  | _, target, .stackalloc _ _ _ body k => countLoadsT target body + countLoadsT target k
 
 private def countLoadsB : {rs : List Ty} → {sig : List (List Ty)} → Ty → TBlocks rs sig → Nat
   | _, _, _, .nil => 0

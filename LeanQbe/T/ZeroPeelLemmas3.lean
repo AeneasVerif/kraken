@@ -104,27 +104,6 @@ public theorem pairForall_streamMatchesSpec_shift {vsOuter vsPre : List ((t : Ty
     storeOk m s.tAtom (s.ptr i64Val) ∧
     ScalarChainOk (storeMem m s.tAtom (s.ptr i64Val) s.fillAtom) i64Val rest
 
-private theorem storeBytes_preserves_dom (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
-    (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (q : BitVec 64) :
-    ((m.storeBytes a bs).get? q).isSome = (m.get? q).isSome := by
-  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
-  by_cases hkb : q ∈ bs.At a
-  · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a q).1 hkb
-    have hm := hmem j hj
-    rw [Std.ExtHashMap.get?_eq_getElem?] at hm
-    cases hk1 : m[a + BitVec.ofNat 64 j]? with
-    | none => simp [hk1] at hm
-    | some _ => simp
-  · rw [Std.ExtHashMap.getElem?_eq_none hkb, Option.none_or]
-
-private theorem storeMem_preserves_dom (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t)
-    (hOk : storeOk m t a) (q : BitVec 64) :
-    ((storeMem m t a v).get? q).isSome = (m.get? q).isSome := by
-  rw [storeOk_iff_forall_mem] at hOk
-  rw [storeMem_eq_storeBytes]
-  exact storeBytes_preserves_dom m a _ (by simpa [Int.toBytes_length] using hOk) q
-
 private theorem scalarChainOk_preserves_dom (i64Val : BitVec 64) :
     (ss : List ScalarStream) → (m : Mem 64) → ScalarChainOk m i64Val ss →
     (∀ q, ((applyScalarChain m i64Val ss).get? q).isSome = (m.get? q).isSome) ∧
@@ -142,7 +121,7 @@ private theorem scalarChainOk_preserves_dom (i64Val : BitVec 64) :
       exact (storeOk_storeMem_iff m s.tAtom (s.ptr i64Val) s.fillAtom hOk x.tAtom
         (x.ptr i64Val)).1 (hOkR x ht)
 
-private theorem offVal_exists_of_wf {GOuter : List Ty} {vsOuter : List ((t : Ty) × Val t)}
+public theorem offVal_exists_of_wf {GOuter : List Ty} {vsOuter : List ((t : Ty) × Val t)}
     (hCtx : CtxTypes GOuter vsOuter) {off? : Option (Arg K i64)}
     (hwf : off?.all (checkArg GOuter i64) = true) :
     ∃ oVal : BitVec 64, offVal vsOuter off? = some oVal := by
@@ -256,7 +235,7 @@ private theorem matchMultiBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} 
               obtain ⟨hOk1, hNext⟩ := stepOne vsLocal iVal m hEnv hwp
               obtain ⟨hOkRest, hJ⟩ := hCont vsLocal iVal _ hEnv hNext
               exact ⟨⟨hOk1, hOkRest⟩, hJ⟩
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -360,70 +339,12 @@ public theorem matchMultiFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {
     | loopI | loopZext64 | outer64 _ | outer32 _ | const64 _ | const32 _
     | add64 _ _ | add32 _ _ | shlConst64 _ _ | other => rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
     dsimp only [matchMultiFillBody] at hm; cases hm
 
 /-! ## Section 2: Disjoint Memory Algebra & Multi-Stream Scalar-to-Wide Step -/
-
-private def ByteDisj (a : BitVec 64) (lenA : Nat) (b : BitVec 64) (lenB : Nat) : Prop :=
-  lenA ≤ 2 ^ 64 ∧ lenB ≤ 2 ^ 64 ∧
-  ∀ j1 < lenA, ∀ j2 < lenB, a + BitVec.ofNat 64 j1 ≠ b + BitVec.ofNat 64 j2
-
-private theorem byteDisj_symm {a : BitVec 64} {lenA : Nat} {b : BitVec 64} {lenB : Nat}
-    (h : ByteDisj a lenA b lenB) : ByteDisj b lenB a lenA :=
-  ⟨h.2.1, h.1, fun j2 hj2 j1 hj1 heq => h.2.2 j1 hj1 j2 hj2 heq.symm⟩
-
-private theorem byteDisj_sub {a : BitVec 64} {lenA : Nat} {b : BitVec 64} {lenB : Nat}
-    (h : ByteDisj a lenA b lenB) {offA subA offB subB : Nat}
-    (hA : offA + subA ≤ lenA) (hB : offB + subB ≤ lenB) :
-    ByteDisj (a + BitVec.ofNat 64 offA) subA (b + BitVec.ofNat 64 offB) subB := by
-  have h1 := h.1; have h2 := h.2.1
-  refine ⟨by omega, by omega, fun j1 hj1 j2 hj2 heq => ?_⟩
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add] at heq
-  exact h.2.2 (offA + j1) (by omega) (offB + j2) (by omega) heq
-
-private theorem byteDisj_of_intervals {loA : BitVec 64} {totA : Nat}
-    {loB : BitVec 64} {totB : Nat}
-    (hNoA : loA.toNat + totA < 2 ^ 64) (hNoB : loB.toNat + totB < 2 ^ 64)
-    (hSep : loA.toNat + totA ≤ loB.toNat ∨ loB.toNat + totB ≤ loA.toNat) :
-    ByteDisj loA totA loB totB := by
-  refine ⟨by omega, by omega, fun j1 hj1 j2 hj2 heq => ?_⟩
-  have h1 : (loA + BitVec.ofNat 64 j1).toNat = loA.toNat + j1 := by
-    have hlt1 : j1 < 2 ^ 64 := by omega
-    have hlt2 : loA.toNat + j1 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
-  have h2 : (loB + BitVec.ofNat 64 j2).toNat = loB.toNat + j2 := by
-    have hlt1 : j2 < 2 ^ 64 := by omega
-    have hlt2 : loB.toNat + j2 < 2 ^ 64 := by omega
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
-  have hNat := congrArg BitVec.toNat heq
-  rw [h1, h2] at hNat
-  omega
-
-private theorem storeBytes_comm_disjoint (m : Mem 64) (a : BitVec 64) (bs1 : List UInt8)
-    (b : BitVec 64) (bs2 : List UInt8) (hDisj : ByteDisj a bs1.length b bs2.length) :
-    (m.storeBytes a bs1).storeBytes b bs2 = (m.storeBytes b bs2).storeBytes a bs1 := by
-  apply Std.ExtHashMap.ext_getElem?
-  intro k
-  simp only [mem_storeBytes_def, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
-  by_cases hk1 : k ∈ bs1.At a
-  · obtain ⟨j1, hj1, rfl⟩ := (mem_At_iff bs1 a k).1 hk1
-    have hk2 : a + BitVec.ofNat 64 j1 ∉ bs2.At b := by
-      intro hm
-      obtain ⟨j2, hj2, heq⟩ := (mem_At_iff bs2 b _).1 hm
-      exact hDisj.2.2 j1 hj1 j2 hj2 heq
-    rw [Std.ExtHashMap.getElem?_eq_none hk2]
-    cases (bs1.At a)[a + BitVec.ofNat 64 j1]? <;> cases m[a + BitVec.ofNat 64 j1]? <;> rfl
-  · rw [Std.ExtHashMap.getElem?_eq_none hk1]
-    cases (bs2.At b)[k]? <;> cases m[k]? <;> rfl
-
-private theorem list_replicate_add {α : Type} (n m : Nat) (x : α) :
-    List.replicate (n + m) x = List.replicate n x ++ List.replicate m x := by
-  induction n with
-  | zero => simp
-  | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, ih, List.cons_append]
 
 private def applyWideStreamsMem (m : Mem 64) (i64Init : BitVec 64) (k : Nat) :
     List ScalarStream → Mem 64
@@ -541,19 +462,6 @@ private theorem applyScalarChain_after_wideStreams (i64Init : BitVec 64) (k : Na
     exact applyScalarChain_after_wideStreams i64Init k _ rest hPair.2
       (fun r hr => hBnd r (List.Mem.tail _ hr))
 
-private theorem bvW_setWidth64_add {w : Nat} (hw : w = 32 ∨ w = 64)
-    (iVal : BitVec w) (k : Nat) (hk : iVal.toNat + k < 2 ^ w) :
-    bv64OfW (iVal + BitVec.ofNat w k) = bv64OfW iVal + BitVec.ofNat 64 k := by
-  apply BitVec.eq_of_toNat_eq
-  have hlt64 : iVal.toNat + k < 2 ^ 64 := by rcases hw with rfl | rfl <;> omega
-  have hkW : k < 2 ^ w := by omega
-  have hk64 : k < 2 ^ 64 := by omega
-  have hIV64 : iVal.toNat < 2 ^ 64 := by rcases hw with rfl | rfl <;> omega
-  dsimp only [bv64OfW]
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hkW, Nat.mod_eq_of_lt hk64, Nat.mod_eq_of_lt hk,
-    Nat.mod_eq_of_lt hlt64, Nat.mod_eq_of_lt hIV64]
-
 private theorem runMultiScalarMem_step_cut {w : Nat} (hw : w = 32 ∨ w = 64)
     {JLoop : Cont [.bits w]} {ss : List ScalarStream} (hiCut : Nat) (hCutLt : hiCut < 2 ^ w)
     (hStep : ∀ (i' : BitVec w) (m' : Mem 64),
@@ -664,47 +572,6 @@ public theorem runSingleScalarMem_step {w : Nat} (hw : w = 32 ∨ w = 64)
 
 /-! ## Section 3: `mkSeqStores_wp` & `emitWideStreams_wp` -/
 
-private theorem liftOp_add_wp {w : Nat} (hw : w = 32 ∨ w = 64) {x y : BitVec w}
-    {K : Tup Val [.bits w] → Prop} (hK : K (x + y, ())) :
-    OpCode.wp (OpCode.add (.bits w))
-      (vals ((.var x : Arg Val (.bits w)), (.imm y : Arg Val (.bits w)), ())) K := by
-  rcases hw with rfl | rfl <;>
-    (rw [OpCode.wp_add]; dsimp only [lift2, vals, Arg.val, Ty.hasFloat]; exact hK)
-
-private theorem liftOp_add_args_wp {a b : Arg Val i64} {K : Tup Val [i64] → Prop}
-    (hK : K (a.val + b.val, ())) : OpCode.wp (OpCode.add i64) (vals (a, b, ())) K := by
-  rw [OpCode.wp_add]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
-private theorem liftOp_sub_args_wp {w : Nat} (hw : w = 32 ∨ w = 64)
-    {a b : Arg Val (.bits w)} {K : Tup Val [.bits w] → Prop} (hK : K (a.val - b.val, ())) :
-    OpCode.wp (OpCode.sub (.bits w)) (vals (a, b, ())) K := by
-  rcases hw with rfl | rfl
-  · rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, Ty.hasFloat]
-    cases a <;> cases b <;> exact hK
-  · rw [OpCode.wp_sub]; dsimp only [lift2, vals, Arg.val, Ty.hasFloat]
-    cases a <;> cases b <;> exact hK
-private theorem liftOp_cmp_args_wp {w : Nat} (hw : w = 32 ∨ w = 64) {o : CmpOp}
-    {a b : Arg Val (.bits w)} {K : Tup Val [.bool] → Prop} (hK : K (o.evalBits a.val b.val, ())) :
-    OpCode.wp (OpCode.cmp o (.bits w) .bool rfl) (vals (a, b, ())) K := by
-  rcases hw with rfl | rfl
-  · rw [OpCode.wp_cmp _ _ rfl]; dsimp only [liftCmp, vals, Arg.val, Ty.hasFloat]
-    cases a <;> cases b <;> exact hK
-  · rw [OpCode.wp_cmp _ _ rfl]; dsimp only [liftCmp, vals, Arg.val, Ty.hasFloat]
-    cases a <;> cases b <;> exact hK
-private theorem liftOp_or_wp {a b : Arg Val .bool} {K : Tup Val [.bool] → Prop}
-    (hK : K ((a.val || b.val), ())) : OpCode.wp (OpCode.or .bool) (vals (a, b, ())) K := by
-  rw [OpCode.wp_or]; dsimp only [lift2, vals, Arg.val, Ty.hasFloat]
-  cases a <;> cases b <;> exact hK
-private theorem liftOp_shl_args_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i64] → Prop}
-    (hK : K (a.val <<< (s.toNat % 64), ())) :
-    OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
-  rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem liftOp_zext32_wp {a : Arg Val i32} {K : Tup Val [i64] → Prop}
-    (hK : K (a.val.setWidth 64, ())) : OpCode.wp (OpCode.zext 32 64) (vals (a, ())) K := by
-  rw [OpCode.wp_zext]; dsimp only [vals, Arg.val]; exact ⟨by decide, hK⟩
-private theorem liftOp_copy64_wp {a : Arg Val i64} {K : Tup Val [i64] → Prop}
-    (hK : K (a.val, ())) : OpCode.wp (OpCode.copy i64) (vals (a, ())) K := by
-  rw [OpCode.wp_copy]; dsimp only [vals, Arg.val]; exact hK
 private theorem mkSeqStoresGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 ptr0 : BitVec 64} {cont : Nat → TFlat rs} {ls : List ((ts : List Ty) × Cont ts)} :
     ∀ (r m : Nat) (vs : List ((t : Ty) × Val t)) (mem : Mem 64),
@@ -728,7 +595,7 @@ private theorem mkSeqStoresGo_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     have hImm : denoteArg vs (.imm (BitVec.ofNat 64 (8 * m)) : Arg K i64) =
         some (.imm (BitVec.ofNat 64 (8 * m))) := rfl
     rw [hVarM, hImm, wp_let]; dsimp only [Op.wp]
-    refine liftOp_add_args_wp (a := .var ptr0) (b := .imm (BitVec.ofNat 64 (8 * m))) ?_
+    refine liftOp_add64_args_wp (a := .var ptr0) (b := .imm (BitVec.ofNat 64 (8 * m))) ?_
     dsimp only [Arg.val, pushTup]
     rw [denote_store_eq, denoteArg_var0]
     have hImmF : denoteArg (⟨i64, ptr0 + BitVec.ofNat 64 (8 * m)⟩ :: vs) (.imm fill64 : Arg K i64) =
@@ -880,7 +747,7 @@ private theorem emitWideStreams_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
           simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) vsL2 vsOuter st.base).trans
             hM.1
         rw [hdBaseSh, hdSc, wp_let]; dsimp only [Op.wp]
-        refine liftOp_add_args_wp (a := sc.baseA) (b := scA) ?_
+        refine liftOp_add64_args_wp (a := sc.baseA) (b := scA) ?_
         dsimp only [pushTup]; rw [hScVal]
         have hPtr0 : lookupV (⟨i64, sc.ptr i64Val⟩ :: (vsL2 ++ vsOuter)) i64 0 =
             some (sc.ptr i64Val) := by dsimp only [lookupV, listGet?, castTy]; rfl
@@ -979,19 +846,13 @@ private theorem emitWideStreams_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) vsLocal vsOuter off).trans
           hdOffA
       rw [hD64, hOffSh, wp_let]; dsimp only [Op.wp]
-      refine liftOp_add_args_wp (a := .var i64Val) (b := aOff) ?_
+      refine liftOp_add64_args_wp (a := .var i64Val) (b := aOff) ?_
       dsimp only [pushTup]; rw [← List.cons_append]
       exact afterOff (⟨i64, _⟩ :: vsLocal) (iDepth + 1) (i64Depth + 1)
         (.var 0) (.var _) (Nat.succ_pos _) (denoteArg_var0 _ _)
         (by change i64Val + aOff.val = i64Val + sc.oVal; rw [haOffVal]) hiD hi64D
 
 /-! ## Section 4: `mkMultiWideBody_wp`, `mkDisjointCheckAfterStep_wp`, & `widenFillExt_loop_wp` -/
-
-private theorem lookupL_2 {ts0 ts1 ts2 : List Ty} (J0 : Cont ts0) (J1 : Cont ts1)
-    (J2 : Cont ts2) (ls : List ((ts : List Ty) × Cont ts)) :
-    lookupL (⟨ts0, J0⟩ :: ⟨ts1, J1⟩ :: ⟨ts2, J2⟩ :: ls) ts2 2 = some J2 := by
-  dsimp only [lookupL]; rw [listGet?_cons_succ_eq, listGet?_cons_succ_eq, listGet?_cons_zero_eq]
-  dsimp only; rw [PassFlatKit.castListTy_self]
 
 private theorem mkMultiWideBody_iter_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {w stepK : Nat} (hw : w = 32 ∨ w = 64) (hStepPos : 1 ≤ stepK) (hStep512 : stepK ≤ 512)
@@ -1359,18 +1220,6 @@ private theorem mkPairChecks_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hInitSh]
       dsimp only; rw [wp_jump]; exact hJInit
 
-private theorem allIdxPairs_mem {α : Type} {xs : List α} {p : α × α} (hp : p ∈ allIdxPairs xs) :
-    p.1 ∈ xs ∧ p.2 ∈ xs := by
-  induction xs with
-  | nil => cases hp
-  | cons x xs ih =>
-    dsimp only [allIdxPairs] at hp; rw [List.mem_append] at hp
-    rcases hp with hmap | hrest
-    · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hmap
-      exact ⟨List.Mem.head _, List.Mem.tail _ hy⟩
-    · obtain ⟨h1, h2⟩ := ih hrest
-      exact ⟨List.Mem.tail _ h1, List.Mem.tail _ h2⟩
-
 private theorem intervalEntry_done_spec {vsLocal vsOuter : List ((t : Ty) × Val t)}
     {init64 rem64 : BitVec 64} {ivs : List (Nat × Nat)}
     {done : List (ScalarStream × BitVec 64 × Nat)}
@@ -1383,21 +1232,6 @@ private theorem intervalEntry_done_spec {vsLocal vsOuter : List ((t : Ty) × Val
     intro e he; cases he with
     | head => exact ⟨ha.2.1, ha.2.2, ha.1.2.2.1⟩
     | tail _ ht => exact ih e ht
-
-private theorem lookupV_lvl_push {V : Ty → Type} {vs vsOuter : List ((t : Ty) × V t)}
-    {t u : Ty} {x : V t} {y : V u} {lvl : Nat} (hlt : lvl < vs.length)
-    (h : lookupV (vs ++ vsOuter) t (vs.length - 1 - lvl) = some x) :
-    lookupV ((⟨u, y⟩ :: vs) ++ vsOuter) t ((⟨u, y⟩ :: vs).length - 1 - lvl) = some x := by
-  rw [List.length_cons, List.cons_append,
-    show vs.length + 1 - 1 - lvl = (vs.length - 1 - lvl) + 1 by omega]
-  exact h
-
-private theorem lookupV_lvl_push2 {V : Ty → Type} {vs vsOuter : List ((t : Ty) × V t)}
-    {t u1 u2 : Ty} {x : V t} {y1 : V u1} {y2 : V u2} {lvl : Nat} (hlt : lvl < vs.length)
-    (h : lookupV (vs ++ vsOuter) t (vs.length - 1 - lvl) = some x) :
-    lookupV ((⟨u1, y1⟩ :: ⟨u2, y2⟩ :: vs) ++ vsOuter) t
-      ((⟨u1, y1⟩ :: ⟨u2, y2⟩ :: vs).length - 1 - lvl) = some x :=
-  lookupV_lvl_push (by rw [List.length_cons]; omega) (lookupV_lvl_push hlt h)
 
 private theorem mkStreamBounds_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {w : Nat} {initArg : Arg K (.bits w)} {initA : Arg Val (.bits w)}
@@ -1523,7 +1357,7 @@ private theorem mkStreamBounds_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           simpa [tArgShift] using
             (denoteArg_shiftArgAbove (vsPre := []) vsL2 vsOuter st.base).trans hM.1
         rw [hdBaseSh, hdSc, wp_let]; dsimp only [Op.wp]
-        refine liftOp_add_args_wp (a := sc.baseA) (b := scA) ?_
+        refine liftOp_add64_args_wp (a := sc.baseA) (b := scA) ?_
         dsimp only [pushTup]; rw [hScVal]
         let lo := sc.ptr init64
         let vsL3 := ⟨i64, lo⟩ :: vsL2
@@ -1553,7 +1387,7 @@ private theorem mkStreamBounds_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
               (.var (vsL4.length - 1 - vsL2.length) : Arg K i64) =
               some (.var lo) := by dsimp only [denoteArg]; rw [hLo4]
           rw [hVLo, hdTot, wp_let]; dsimp only [Op.wp]
-          refine liftOp_add_args_wp (a := .var lo) (b := totA) ?_
+          refine liftOp_add64_args_wp (a := .var lo) (b := totA) ?_
           rw [show (Arg.var lo : Arg Val i64).val = lo from rfl]
           dsimp only [pushTup]; rw [hTotVal]
           let hi := lo + (rem64 <<< sc.sh)
@@ -1747,7 +1581,7 @@ private theorem mkStreamBounds_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) vsLocal vsOuter off).trans
           hdOffA
       rw [hVInit, hOffSh, wp_let]; dsimp only [Op.wp]
-      refine liftOp_add_args_wp (a := .var init64) (b := aOff) ?_
+      refine liftOp_add64_args_wp (a := .var init64) (b := aOff) ?_
       dsimp only [pushTup]; rw [haOffVal]; dsimp only [Arg.val]
       let vsL1 := ⟨i64, init64 + sc.oVal⟩ :: vsLocal
       have hLen1 : vsL1.length = vsLocal.length + 1 := by simp [vsL1]

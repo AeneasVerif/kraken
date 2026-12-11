@@ -253,7 +253,7 @@ private theorem verifyScanLoop_spec (P : Prog) (tgts : Array Bool) (plan : Array
             ∃ (h1 : pc + 1 < P.code.size),
               tgts[pc + 1]'(ht ▸ h1) = false ∧
               plan[pc + 1]'(hp ▸ h1) = 0 ∧
-              k1.isFallthrough = true ∧
+              k1.canFallthrough = true ∧
               baseKindOf? (P.code[pc]'hpc) = some k1 ∧
               baseKindOf? (P.code[pc + 1]'h1) = some k2
           | .triple k1 k2 k3 =>
@@ -349,7 +349,7 @@ public theorem verifySuperScan_sound {P : Prog} {plan : Array UInt8}
             ∃ (h1 : pc + 1 < P.code.size),
               ¬ IsSuperTarget P (pc + 1) ∧
               plan[pc + 1]'(by have := verifySuperScan_size h; omega) = 0 ∧
-              k1.isFallthrough = true ∧
+              k1.canFallthrough = true ∧
               baseKindOf? (P.code[pc]'hpc) = some k1 ∧
               baseKindOf? (P.code[pc + 1]'h1) = some k2
           | .triple k1 k2 k3 =>
@@ -392,9 +392,10 @@ private theorem verifySuperWordsLoop_spec (P : Prog) (tgts : Array Bool) (words 
       ∀ pc : Nat, i ≤ pc → (hpc : pc < P.code.size) →
         ∀ desc : SuperDesc, superDescOfOp? (words[pc * 8]'(by omega)) = some desc →
         match desc.shape with
-        | .pair _ k2 =>
+        | .pair k1 k2 =>
           ∃ (h1 : pc + 1 < P.code.size),
             tgts[pc + 1]'(ht ▸ h1) = false ∧
+            (k1.isFallthrough = false → (words[pc * 8 + 4]'(by omega) &&& 7) = 0) ∧
             words[(pc + 1) * 8]'(by omega) = k2.opcode ∧
             checkSuperChainPairWords desc.chain words pc (by omega) = true
         | .triple _ k2 k3 =>
@@ -420,8 +421,11 @@ private theorem verifySuperWordsLoop_spec (P : Prog) (tgts : Array Bool) (words 
           split at hloop
           · next h1 =>
             have hok := hloop.1
-            simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
-            exact ⟨h1, hok.1.1, hok.1.2, hok.2⟩
+            simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
+            refine ⟨h1, hok.1.1.1, fun hft => ?_, hok.1.2, hok.2⟩
+            rcases hok.1.1.2 with ht | hal
+            · rw [hft] at ht; cases ht
+            · exact hal
           · cases hloop.1
         | triple k1 k2 k3 =>
           rw [hsh] at hloop
@@ -473,7 +477,9 @@ public theorem verifySuperWords_sound {P : Prog} {words : ByteArray}
         | .pair k1 k2 =>
           ∃ (h1 : pc + 1 < P.code.size),
             ¬ IsSuperTarget P (pc + 1) ∧
-            k1.isFallthrough = true ∧
+            k1.canFallthrough = true ∧
+            (k1.isFallthrough = false →
+              (words[pc * 8 + 4]'(by have := verifySuperWords_size h; omega) &&& 7) = 0) ∧
             words[(pc + 1) * 8]'(by
               have := verifySuperWords_size h; omega) = k2.opcode
         | .triple k1 k2 k3 =>
@@ -494,34 +500,27 @@ public theorem verifySuperWords_sound {P : Prog} {words : ByteArray}
     verifySuperWordsLoop_spec P (computeSuperTargets P) words ht hw 0 hloop
       pc (Nat.zero_le _) hpc desc hdesc
   have hwf : match desc.shape with
-      | .pair k1 _ => k1.isFallthrough = true
+      | .pair k1 _ => k1.canFallthrough = true
       | .triple k1 k2 _ => k1.isFallthrough = true ∧ k2.isFallthrough = true := by
-    unfold superDescOfOp? at hdesc
-    cases hidx : superIdxOfOp? (words[pc * 8]'(by omega)) with
-    | none => rw [hidx] at hdesc; cases hdesc
-    | some sid =>
-      rw [hidx] at hdesc
-      obtain ⟨hs, _⟩ := superIdxOfOp?_spec hidx
-      have hd : superTable[sid]'hs = desc := by
-        simpa [Array.getElem?_eq_getElem hs] using hdesc
-      have hall := List.all_eq_true.mp superTable_wf.2 sid (List.mem_range.mpr hs)
-      rw [Array.getElem?_eq_getElem hs] at hall
-      dsimp only at hall
-      rw [hd] at hall
-      simp only [Bool.and_eq_true] at hall
-      cases hsh : desc.shape with
-      | pair k1 k2 =>
-        rw [hsh] at hall
-        exact hall.2
-      | triple k1 k2 k3 =>
-        rw [hsh] at hall
-        rw [Bool.and_eq_true] at hall
-        exact hall.2
+    obtain ⟨sid, hs, hd, _⟩ := superDescOfOp?_spec hdesc
+    have hall := List.all_eq_true.mp superTable_wf.2 sid (List.mem_range.mpr hs)
+    rw [Array.getElem?_eq_getElem hs] at hall
+    dsimp only at hall
+    rw [hd] at hall
+    simp only [Bool.and_eq_true] at hall
+    cases hsh : desc.shape with
+    | pair k1 k2 =>
+      rw [hsh] at hall
+      exact hall.2
+    | triple k1 k2 k3 =>
+      rw [hsh] at hall
+      rw [Bool.and_eq_true] at hall
+      exact hall.2
   cases hsh : desc.shape with
   | pair k1 k2 =>
     rw [hsh] at hm hwf
-    obtain ⟨h1, ht1, hw1, _⟩ := hm
-    refine ⟨h1, fun hit => ?_, hwf, hw1⟩
+    obtain ⟨h1, ht1, hal1, hw1, _⟩ := hm
+    refine ⟨h1, fun hit => ?_, hwf, hal1, hw1⟩
     have hcomp := computeSuperTargets_complete h1 hit
     rw [ht1] at hcomp; cases hcomp
   | triple k1 k2 k3 =>
@@ -557,7 +556,7 @@ public theorem verifySuperWords_chain_sound {P : Prog} {words : ByteArray}
   cases hsh : desc.shape with
   | pair k1 k2 =>
     rw [hsh] at hm
-    obtain ⟨h1, _, _, hch⟩ := hm
+    obtain ⟨h1, _, _, _, hch⟩ := hm
     exact ⟨h1, hch⟩
   | triple k1 k2 k3 =>
     rw [hsh] at hm
@@ -712,5 +711,51 @@ public theorem usize_add_two_add_one (pc : USize) : (pc + 2) + 1 = pc + 3 := by
     rw [USize.toNat_add, h2, h1, h3]
     change 3 % USize.size = 3; exact Nat.mod_eq_of_lt (by simpa [USize.size] using h3_lt)
   rw [USize.add_assoc, htwo]
+
+private theorem u32_or_bytes_and7 (a b c d : UInt8) :
+    ((a.toUInt32 ||| (b.toUInt32 <<< 8) ||| (c.toUInt32 <<< 16) ||| (d.toUInt32 <<< 24)) &&& 7) =
+      (a &&& 7).toUInt32 := by
+  apply UInt32.toNat.inj
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [UInt32.toNat_and, UInt32.toNat_or, UInt32.toNat_shiftLeft,
+    UInt8.toNat_toUInt32, UInt8.toNat_and, Nat.testBit_and, Nat.testBit_or,
+    Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft]
+  have h7 : (7 : UInt32).toNat = 7 := rfl
+  have h78 : (7 : UInt8).toNat = 7 := rfl
+  have h8 : (8 : UInt32).toNat % 32 = 8 := rfl
+  have h16 : (16 : UInt32).toNat % 32 = 16 := rfl
+  have h24 : (24 : UInt32).toNat % 32 = 24 := rfl
+  rw [h7, h78, h8, h16, h24]
+  by_cases hi : i < 3
+  · have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases this with rfl | rfl | rfl <;> simp
+  · have h7f : Nat.testBit 7 i = false := by
+      unfold Nat.testBit
+      have hlt : 7 < 2 ^ i :=
+        Nat.lt_of_lt_of_le (by decide : 7 < 2 ^ 3)
+          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega))
+      rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hlt]
+      rfl
+    simp [h7f]
+
+/-- If the low byte of little-endian `simm` at `off + 4` has its bottom 3 bits clear, then
+`(simm w off hf hz &&& 7) = 0`. -/
+public theorem u32_and7_of_lsb_byte {w : ByteArray} {off : USize}
+    {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
+    (h : (w[off.toNat + 4]'(by omega) &&& 7) = 0) :
+    (simm w off hf hz &&& 7) = 0 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hszU : w.size < 2 ^ System.Platform.numBits := by unfold superWordsLimit at hz; omega
+  have ho4 : (off + 4).toNat = off.toNat + 4 := by
+    have h4 : (4 : USize).toNat = 4 := by
+      change 4 % USize.size = 4
+      exact Nat.mod_eq_of_lt
+        (by simpa [USize.size] using (by omega : 4 < 2 ^ System.Platform.numBits))
+    rw [USize.toNat_add, h4, Nat.mod_eq_of_lt (by omega)]
+  unfold simm
+  rw [ByteArray.ugetUInt32LE_eq_bytes, u32_or_bytes_and7]
+  have hget0 : w[(off + 4).toNat]'(by omega) = w[off.toNat + 4]'(by omega) := by congr 1
+  rw [hget0, h]; rfl
 
 end LeanQbe.T.FastInterp

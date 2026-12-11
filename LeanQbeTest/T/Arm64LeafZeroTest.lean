@@ -48,7 +48,8 @@ namespace LeanQbeTest.T.Arm64LeafZeroTest
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Litmus LeanQbe.T.Notation
 open LeanQbeTest.T.Common.EmitKit LeanQbeTest.T.RegaTestKit
-open Kraken Kraken.AArch64
+open Kraken.AArch64
+open Kraken (Labels)
 
 /-! ## 1. Kernel `rfl` checks for `armFrame.leafZeroFrame` -/
 
@@ -450,7 +451,7 @@ attribute [local instance] Arm64.Litmus.sumtoHost in
 theorem sumto_zero_frame_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 6#64)
-      ⟨Arm64.Litmus.sumtoState, Labels.label "sumto"⟩ :=
+      ⟨Arm64.Litmus.sumtoState, Labels.label! "sumto"⟩ :=
   Arm64.Litmus.sumto_arm64_nonvacuous
 
 end LeanQbeTest.T.Arm64LeafZeroTest

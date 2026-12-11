@@ -1191,7 +1191,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
   rcases op with ⟨code, args⟩
   dsimp only [compileOp] at hcomp
   cases code with
-  | copy t =>
+  | copy t | declassify t =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [compileOpCode] at hcomp
     cases his : isBitOrBool t <;> cases ha : compileUArg Γ t a <;>
@@ -1207,11 +1207,9 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     cases t with
     | bits w =>
       uflat_peel1_bits Γ a w hcomp henv hrun => uw da hda hrun'
-      have hok : (Ty.bits uw.bits).bswapOk = true := by cases uw <;> decide
       refine ⟨(da, ()), (bswapBits da.val, ()), [evalUOp1 (.bswap uw) da.val.toNat],
         by dsimp only [denoteArgs]; rw [hda], ⟨bswapW_eq da.val, rfl⟩, hrun', fun _ => ?_⟩
-      dsimp only [OpCode.wp, vals]
-      simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, lift1]
+      dsimp only [OpCode.wp, vals, lift1]; exact Iff.rfl
     | _ => cases hcomp
   | clz w =>
     rcases args with ⟨a, ⟨⟩⟩
@@ -1232,7 +1230,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     dsimp only [ValRep] at hrep; subst hrep
     refine ⟨(da, ()), (da.val.setWidth n, ()), [da.val.toNat],
       by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun',
-      fun P => by dsimp only [OpCode.wp, vals]; exact and_iff_right hmn⟩
+      fun _ => by dsimp only [OpCode.wp, vals]; exact Iff.rfl⟩
     dsimp only [ValRep]; rw [BitVec.toNat_setWidth]
     exact (Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le da.val.isLt
       (Nat.pow_le_pow_right (by decide) hmn))).symm
@@ -1252,7 +1250,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
       dsimp only [ValRep] at hrep; subst hrep
       refine ⟨(da, ()), (da.val.signExtend wm.bits, ()), [da.val.toNat],
         by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun',
-        fun P => by dsimp only [OpCode.wp, vals]; exact and_iff_right hmn⟩
+        fun _ => by dsimp only [OpCode.wp, vals]; exact Iff.rfl⟩
       dsimp only [ValRep]; rw [BitVec.signExtend_eq_setWidth_of_le _ (Nat.le_refl _),
         BitVec.setWidth_eq]
     · simp only [heq, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hcomp; subst hcomp
@@ -1260,7 +1258,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
       dsimp only [ValRep] at hrep; subst hrep
       exact ⟨(da, ()), (da.val.signExtend wn.bits, ()), [evalUOp1 (.sext wm wn) da.val.toNat],
         by dsimp only [denoteArgs]; rw [hda], ⟨sextW_eq hmn da.val, rfl⟩, hrun',
-        fun P => by dsimp only [OpCode.wp, vals]; exact and_iff_right hmn⟩
+        fun _ => by dsimp only [OpCode.wp, vals]; exact Iff.rfl⟩
   | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [compileOpCode] at hcomp
@@ -1272,7 +1270,7 @@ theorem compileOp_step {Γ : List Ty} {ts : List Ty} {op : Op K ts} {mk : UFlat 
     dsimp only [ValRep] at hrep; subst hrep
     refine ⟨(da, ()), (da.val.setWidth wn.bits, ()), [evalUOp1 (.trunc wn) da.val.toNat],
       by dsimp only [denoteArgs]; rw [hda], ⟨?_, rfl⟩, hrun',
-      fun P => by dsimp only [OpCode.wp, vals]; exact and_iff_right hnm⟩
+      fun _ => by dsimp only [OpCode.wp, vals]; exact Iff.rfl⟩
     dsimp only [ValRep, evalUOp1]; rw [BitVec.toNat_setWidth, land_mask]
   | ofBool n =>
     rcases args with ⟨a, ⟨⟩⟩

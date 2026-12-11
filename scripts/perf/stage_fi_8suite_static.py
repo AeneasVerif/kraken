@@ -20,21 +20,15 @@ Pure Python 3 stdlib only.
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-import contextlib
-import datetime
 import hashlib
 import json
-import math
 import os
 import pathlib
 import re
 import shutil
 import statistics
-import struct
 import subprocess
 import sys
-import tempfile
 from typing import Any
 
 sys.dont_write_bytecode = True
@@ -108,72 +102,17 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Pack64Float64",
 ]
 
-VM_ENGINE_CHOICES: tuple[str, ...] = (
-    "raw",
-    "v6",
-    "v6-zen5",
-    "v6-arm64-v2",
-    "v6-arm64",
-    "v6-arm64-k8",
-    "threaded256",
-)
+VM_ENGINE_CHOICES: tuple[str, ...] = ("raw",)
 
 VM_IR_CHOICES: tuple[str, ...] = ("fi", "rb64")
 
 
 def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
-    """Map `(arch, --vm-engine)` to `'raw'` (unmodified `leanc` C) or legacy `opt_pack64_c` mode."""
+    """Validate `--vm-engine` (`raw` unmodified `leanc` C is canonical)."""
+    del arch
     if vm_engine == "raw":
         return "raw"
-    if vm_engine == "threaded256":
-        return "256"
-    if vm_engine == "v6":
-        return "v6-arm64-v2" if arch == "aarch64" else "v6-zen5"
-    if vm_engine in ("v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8"):
-        return vm_engine
-    raise ValueError(f"Unsupported --vm-engine '{vm_engine}'")
-
-
-def audit_v6_vm_obj(obj_path: pathlib.Path, arch: str) -> dict[str, Any]:
-    """Audit `.text.vm_hot` / `.text.vm_cold` size, spills, `bl`/`call`, and indirect jumps."""
-    crosstool_llvm = pathlib.Path(
-        "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin"
-    )
-    readelf_bin = str(crosstool_llvm / "llvm-readelf") if (crosstool_llvm / "llvm-readelf").is_file() else (shutil.which("llvm-readelf") or shutil.which("readelf") or "readelf")
-    objdump_bin = str(crosstool_llvm / "llvm-objdump") if (crosstool_llvm / "llvm-objdump").is_file() else ac.find_objdump(arch)
-    sec_out = subprocess.check_output([readelf_bin, "-SW", str(obj_path)], text=True)
-    hot_bytes = 0
-    cold_bytes = 0
-    for ln in sec_out.splitlines():
-        m = re.search(r"\.text\.vm_(hot|cold)\s+PROGBITS\s+\S+\s+\S+\s+([0-9a-fA-F]+)", ln)
-        if m:
-            if m.group(1) == "hot":
-                hot_bytes = int(m.group(2), 16)
-            else:
-                cold_bytes = int(m.group(2), 16)
-    dis = subprocess.check_output([objdump_bin, "-d", "-j", ".text.vm_hot", str(obj_path)], text=True)
-    hot_addrs = [int(m.group(1), 16) for m in re.finditer(r"^([0-9a-fA-F]+)\s+<[^>]+>:", dis, re.M)]
-    hot_fns = len(hot_addrs)
-    hot_align16_pct = round(100.0 * sum(1 for a in hot_addrs if (a & 15) == 0) / max(1, hot_fns), 1)
-    if arch == "aarch64":
-        hot_spills = sum(1 for ln in dis.splitlines() if re.search(r"\bsp\b", ln))
-        hot_calls = sum(1 for ln in dis.splitlines() if re.search(r"\bbl\s", ln))
-        hot_ind_br = sum(1 for ln in dis.splitlines() if re.search(r"\bbr\s+x[0-9]+", ln))
-    else:
-        hot_spills = sum(1 for ln in dis.splitlines() if re.search(r"\b(?:sub\s+\$0x[0-9a-f]+,%rsp|push[ql]?)\b", ln))
-        hot_calls = sum(1 for ln in dis.splitlines() if re.search(r"\bcallq?\b", ln))
-        hot_ind_br = sum(1 for ln in dis.splitlines() if re.search(r"\bjmpq?\s+\*", ln))
-    return {
-        "vm_hot_bytes": hot_bytes,
-        "vm_hot_kib": round(hot_bytes / 1024.0, 2),
-        "vm_cold_bytes": cold_bytes,
-        "vm_cold_kib": round(cold_bytes / 1024.0, 2),
-        "vm_hot_fns": hot_fns,
-        "vm_hot_align16_pct": hot_align16_pct,
-        "vm_hot_spills": hot_spills,
-        "vm_hot_calls": hot_calls,
-        "vm_hot_indirect_br": hot_ind_br,
-    }
+    raise ValueError(f"Unsupported --vm-engine '{vm_engine}' (only 'raw' is supported)")
 
 SUITE_P64_STEMS: dict[str, list[str]] = {
     "Collatz": ["collatz_sweep", "collatz"],
@@ -205,13 +144,67 @@ def resolve_arm64_target_flags(
     return [f"-mcpu={arm64_mcpu}"]
 
 
+def pack64_noinline_mllvm_flags(raw_vm_c: pathlib.Path) -> tuple[list[str], list[str]]:
+    """Return compile/link LLVM `-force-attribute` flags for Pack64VM cold/kernel helpers & COW.
+
+    Lean 4's `@[noinline]` does not emit `__attribute__((noinline))` in generated C, and LCNF
+    specialization drops `@[noinline]` on `___at___` clones. Force `noinline` on the `op 130`
+    `pb1` router (`stepPackLimbStdK`) + per-subop CPS handlers (`stepPackStd*K`), `op 255` cold
+    escape (`stepPackStdCold255Direct`), `op 131` `callTable` (`CallBank_execCallTableDirect`),
+    and `CallBank` slow paths (`CallBank_exec{CallSlowU,RetSlowU,CallOverflowFields,RetAtMaxDepthSp}`)
+    so `runPackedLoop___redArg` stays compact in L1i/Op-Cache and `stepPackLimbStdK` keeps a `0 B`
+    router frame; force `cold` on COW / `lean_dec_ref_cold` so `st1` & frame stores emit
+    `cmpl $1; jne cold` with zero hot taken branches.
+    """
+    noinl_re = re.compile(
+        r"\blp_LeanQbe_LeanQbe_T_FastInterp_(?:"
+        r"stepPackLimbStdK(?:___at___\w+|___redArg)?|"
+        r"stepPackStd(?:Mem|Scan|Leb128|IndScan|IndLink|Float64|AddMul|MemSoa|Misc|Cold|Cold255)"
+        r"(?:Direct|K)(?:___at___\w+|___redArg)?|"
+        r"stepPackColdInv(?:___redArg)?|"
+        r"CallBank_exec(?:CallSlowU|CallTableDirect|RetSlowU|"
+        r"CallOverflowFields|RetAtMaxDepthSp)(?:___redArg)?|"
+        r"growFramesSlow|growCtlSlow)\b"
+    )
+    noinl_set: set[str] = set()
+    cold_set: set[str] = {
+        "lean_copy_sarray_nonlinear",
+        "lean_copy_expand_array_nonlinear",
+        "lean_copy_expand_array",
+        "lean_dec_ref_cold",
+    }
+    for c_path in (
+        raw_vm_c,
+        raw_vm_c.parent / "Pack64VMStep.c",
+        raw_vm_c.parent / "CallBank.c",
+    ):
+        if not c_path.is_file():
+            continue
+        txt = c_path.read_text(encoding="utf-8", errors="ignore")
+        for m in noinl_re.finditer(txt):
+            sym = m.group(0)
+            if not sym.endswith("___boxed"):
+                noinl_set.add(sym)
+    cc_flags: list[str] = []
+    ld_flags: list[str] = []
+    for sym in sorted(noinl_set):
+        cc_flags.extend(["-mllvm", f"-force-attribute={sym}:noinline"])
+        ld_flags.append(f"-Wl,-mllvm,-force-attribute={sym}:noinline")
+    for sym in sorted(cold_set):
+        cc_flags.extend(["-mllvm", f"-force-attribute={sym}:cold"])
+        ld_flags.append(f"-Wl,-mllvm,-force-attribute={sym}:cold")
+    return cc_flags, ld_flags
+
+
 def resolve_vm_flags(
     arch: str,
     mode: str,
     arm64_mcpu: str = DEFAULT_ARM64_MCPU,
     vm_engine: str = "raw",
 ) -> list[str]:
-    """Return target tuning + tail-duplication flags for `Pack64VM` / `Pack64VMStep`."""
+    """Return target tuning + tail-duplication flags for unmodified `Pack64VM` / `Pack64VMStep`."""
+    if vm_engine != "raw":
+        raise ValueError(f"Unsupported --vm-engine '{vm_engine}' (only 'raw' is supported)")
     flags = resolve_arm64_target_flags(arch, arm64_mcpu)
 
     if mode == "o3":
@@ -221,15 +214,9 @@ def resolve_vm_flags(
     if mode == "default":
         return [*flags, *LAKE_TAILDUP_FLAGS]
     if mode == "auto":
-        if vm_engine == "raw":
-            # Unmodified `leanc` C defaults to standard `-O3 -flto=thin -fno-semantic-interposition`
-            # (plus portable ARMv8.2-A+LSE tuned for Neoverse-V2 on AArch64) without pre-Tier62 bloat.
-            return flags
-        if arch == "aarch64":
-            # On AArch64, JumpTableDest16 is non-duplicable (ind_br=1), so -enable-tail-merge=false
-            # only inflates .text; portable FI-6 flags keep runPackedLoop at ~10.1 KiB (15.4% of 64K L1i).
-            return [*flags, *FI6_TAILDUP_FLAGS]
-        return [*flags, *LAKE_TAILDUP_FLAGS, *FI6_TAILDUP_FLAGS]
+        # Unmodified `leanc` C defaults to standard `-O3 -flto=thin -fno-semantic-interposition`
+        # (plus portable ARMv8.2-A+LSE tuned for Neoverse-V2 on AArch64) without pre-Tier62 bloat.
+        return flags
     raise ValueError(f"Unsupported --vm-flags '{mode}' (expected auto|default|fi6|o3)")
 
 
@@ -585,22 +572,7 @@ def stageLratMod : Module :=
         )
 
     if "UnionFind" in suites:
-        wrappers.append("""
-def ufSplitMixK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (seed mask : V i64) (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
-  tqbe {
-    %ns =l add %seed, 0x9e3779b97f4a7c15
-    %t1 =l shr %ns, 30
-    %t2 =l xor %ns, %t1
-    %t3 =l mul %t2, 0xbf58476d1ce4e5b9
-    %t4 =l shr %t3, 27
-    %t5 =l xor %t3, %t4
-    %t6 =l mul %t5, 0x94d049bb133111eb
-    %t7 =l shr %t6, 31
-    %z =l xor %t6, %t7
-    %idx =l and %z, %mask
-    ⟨k ns idx⟩
-  }
+        wrappers.append("\n" + prof.UF_SPLIT_MIX_K_LEAN.format(priv="") + """
 
 def stageUfFiFn : Fn :=
   tqbe $uf_fi(%p1:l, %len1:l, %p2:l, %len2:l, %po:l, %n:l) -> l {
@@ -741,23 +713,33 @@ def stageCecMod : Module :=
         compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile {name} failed: {reprStr e}")
-  let (P0, wStats) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"rb64 lower {name} failed: {reprStr e}")
+  let Rsa := LeanQbe.T.FastInterp.RB64.slotAllocPar R
+  let Ropt := LeanQbe.T.FastInterp.RB64.optProgPar Rsa true LeanQbe.T.FastInterp.RB64.fiKernelProt
+  let P := Ropt.toFI
   let rb64Extra :=
     ",\\"rb64_insns\\":" ++ toString R.code.size ++
     ",\\"rb64_priv_ok\\":true" ++
-    ",\\"rb64_win_w2\\":" ++ toString wStats.w2 ++
+    ",\\"rb64_win_w2\\":0" ++
     ",\\"rb64_win_w2p\\":0" ++
     ",\\"rb64_win_w2pp\\":0" ++
-    ",\\"rb64_win_w3\\":" ++ toString wStats.w3 ++
-    ",\\"rb64_win_w4\\":" ++ toString wStats.w4"""
+    ",\\"rb64_win_w3\\":0" ++
+    ",\\"rb64_win_w4\\":0" """
     else:
         compile_frontend_lean = """  let P0 ← match compilePar M with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"compile {name} failed: {reprStr e}")
+  let P := fusePar (slotAllocPar P0)
   let rb64Extra := "" """
 
+    std_kernel_fields = "\n".join(
+        f'    ",\\"{k}\\":" ++ toString (countSubop pp.stdKernels {i}) ++'
+        for i, k in enumerate((
+            "mem_kernels", "limb_add_kernels", "scan_kernels", "leb128_kernels",
+            "mem_bit_kernels", "nat_gcd_kernels", "indirect_scan_kernels",
+            "sort_shift_kernels", "float64_kernels", "add_mul_kernels", "mem_soa_kernels",
+        ))
+    )
+    codec_prims = LOADER_PREAMBLE.split("open LeanQbe.T.FastInterp\n\n", 1)[1]
     uniq_imports = "\n".join(dict.fromkeys(imports))
     return f"""{uniq_imports}
 
@@ -768,34 +750,7 @@ namespace FiStageEmit
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 
-@[inline] def rdU8 (b : ByteArray) (o : Nat) : UInt8 :=
-  if h : o < b.size then b[o]'h else 0
-
-@[inline] def rdU16 (b : ByteArray) (o : Nat) : UInt16 :=
-  (rdU8 b o).toUInt16 ||| ((rdU8 b (o + 1)).toUInt16 <<< 8)
-
-@[inline] def rdU32 (b : ByteArray) (o : Nat) : UInt32 :=
-  (rdU16 b o).toUInt32 ||| ((rdU16 b (o + 2)).toUInt32 <<< 16)
-
-@[inline] def rdU64 (b : ByteArray) (o : Nat) : UInt64 :=
-  (rdU32 b o).toUInt64 ||| ((rdU32 b (o + 4)).toUInt64 <<< 32)
-
-def pushU16 (b : ByteArray) (v : UInt16) : ByteArray :=
-  (b.push v.toUInt8).push (v >>> 8).toUInt8
-
-def pushU32 (b : ByteArray) (v : UInt32) : ByteArray :=
-  pushU16 (pushU16 b v.toUInt16) (v >>> 16).toUInt16
-
-def pushU64 (b : ByteArray) (v : UInt64) : ByteArray :=
-  pushU32 (pushU32 b v.toUInt32) (v >>> 32).toUInt32
-
-def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
-    (s0 s1 s2 s3 s4 : Slot) (imm0 imm1 : UInt64) : ByteArray :=
-  let o := (((out.push tag).push b0).push b1).push 0
-  let o := pushU32 o u32_0
-  let o := pushU16 (pushU16 (pushU16 (pushU16 (pushU16 o s0) s1) s2) s3) s4
-  let o := (((((o.push 0).push 0).push 0).push 0).push 0).push 0
-  pushU64 (pushU64 o imm0) imm1
+{codec_prims}
 
 {enc_fn}
 
@@ -884,7 +839,6 @@ def scanWordCensus (w : ByteArray) : WordCensus := Id.run do
 
 def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) : IO String := do
 {compile_frontend_lean}
-  let P := fusePar (slotAllocPar P0)
   let pp := packProg P
   if !(checkPacked P pp) then
     throw (IO.userError s!"checkPacked validation failed on {{name}}")
@@ -915,17 +869,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"nat_div_kernels\\":" ++ toString wc.op129 ++
     ",\\"std_kernels\\":" ++ toString pp.stdKernels.size ++
     ",\\"op130_words\\":" ++ toString wc.op130 ++
-    ",\\"mem_kernels\\":" ++ toString (countSubop pp.stdKernels 0) ++
-    ",\\"limb_add_kernels\\":" ++ toString (countSubop pp.stdKernels 1) ++
-    ",\\"scan_kernels\\":" ++ toString (countSubop pp.stdKernels 2) ++
-    ",\\"leb128_kernels\\":" ++ toString (countSubop pp.stdKernels 3) ++
-    ",\\"mem_bit_kernels\\":" ++ toString (countSubop pp.stdKernels 4) ++
-    ",\\"nat_gcd_kernels\\":" ++ toString (countSubop pp.stdKernels 5) ++
-    ",\\"indirect_scan_kernels\\":" ++ toString (countSubop pp.stdKernels 6) ++
-    ",\\"sort_shift_kernels\\":" ++ toString (countSubop pp.stdKernels 7) ++
-    ",\\"float64_kernels\\":" ++ toString (countSubop pp.stdKernels 8) ++
-    ",\\"add_mul_kernels\\":" ++ toString (countSubop pp.stdKernels 9) ++
-    ",\\"mem_soa_kernels\\":" ++ toString (countSubop pp.stdKernels 10) ++
+{std_kernel_fields}
     ",\\"superop_count\\":" ++ toString wc.superTotal ++
     ",\\"superop_chain_count\\":" ++ toString wc.superChain ++
     ",\\"superop_skipdead_count\\":" ++ toString wc.superSkipDead ++
@@ -966,10 +910,7 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
     if not fi_only:
         need_mods += ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
         for arch in arches:
-            if arch == "x86_64":
-                need_mods += ["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"]
-            else:
-                need_mods += ["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"]
+            need_mods.extend(prof.ARCH_MODS[arch])
 
     if "Collatz" in suites:
         need_mods += ["LeanQbe.T.Examples.FastInterp.BenchCollatz", "LeanQbe.T.Examples.Native.Collatz"]
@@ -994,17 +935,9 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
                       "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
                       "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
 
-    unique_mods = list(dict.fromkeys(need_mods))
-    subprocess.run(["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-                   cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    prof._run(
-        [
-            "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-            "bash", str(root / "scripts/build_bounded.sh"),
-            "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-            *unique_mods,
-        ],
-        cwd=root, timeout=1200.0,
+    prof.run_build_bounded(
+        root, list(dict.fromkeys(need_mods)),
+        jobs=min(8, max(1, jobs)), timeout=1200.0, stop_beam=True, clean_cpath=True,
     )
 
 
@@ -1028,10 +961,7 @@ def stage_p64_bytecode_and_loader_c(
     loader_lean = shared_wdir / "FiPack64Loader.lean"
     loader_c = shared_wdir / "FiPack64Loader.c"
 
-    clean_env = {
-        k: v for k, v in os.environ.items()
-        if k not in ("CC", "LEAN_CC", "AARCH64_CC", "C_INCLUDE_PATH", "CPATH")
-    }
+    clean_env = prof.clean_lean_env()
 
     ctors = parse_instr_constructors(root / "LeanQbe/T/FastInterp/Instr.lean")
     enc_fn, dec_fn = render_instr_codec_lean(ctors)
@@ -1052,8 +982,6 @@ def stage_p64_bytecode_and_loader_c(
         return bc_cache, loader_c, meta
 
     emit_lean = shared_wdir / f"StageEmitP64{ir_sfx}.lean"
-    emit_c = emit_obj_dir / f"StageEmitP64{ir_sfx}.c"
-    emit_o = emit_obj_dir / f"StageEmitP64{ir_sfx}.o"
     key = hashlib.sha256(f"{vm_ir}:{','.join(suites)}".encode("utf-8")).hexdigest()[:10]
     emit_bin = (
         emit_bin_cache.with_name(f"{emit_bin_cache.name}_p64_{vm_ir}_{key}")
@@ -1066,90 +994,11 @@ def stage_p64_bytecode_and_loader_c(
     )
 
     if not (emit_bin.is_file() and os.access(emit_bin, os.X_OK)):
-        prof._run(
-            ["lake", "env", "lean", "-R", str(shared_wdir), "-c", str(emit_c), str(emit_lean)],
-            cwd=root, env=clean_env, timeout=180.0,
+        prof.probe_and_link_emit_bin(
+            root, emit_lean, shared_wdir, emit_obj_dir, emit_bin,
+            probe_name="StageEmitLinkProbe.lean", rsp_name="stage_emit_p64.rsp",
+            jobs=jobs, env=clean_env,
         )
-        prof._run(
-            ["lake", "env", "leanc", "-O2", "-c", str(emit_c), "-o", str(emit_o)],
-            cwd=root, env=clean_env, timeout=120.0,
-        )
-        probe = shared_wdir / "StageEmitLinkProbe.lean"
-        imp_lines = [
-            ln for ln in emit_lean.read_text(encoding="utf-8").splitlines()
-            if ln.startswith("import ") and ln.strip() != "import LeanQbe.T.Notation"
-        ]
-        probe.write_text(
-            "\n".join([
-                "import Lean",
-                *imp_lines,
-                "open Lean in",
-                "#eval show CoreM Unit from do",
-                '  for n in (← getEnv).header.moduleNames do IO.println s!"MOD {n}"',
-            ]),
-            encoding="utf-8",
-        )
-        pr = prof._run(["lake", "env", "lean", str(probe)], cwd=root, env=clean_env, timeout=180.0)
-        mods = [ln[4:].strip() for ln in pr.stdout.splitlines() if ln.startswith("MOD ")]
-        ir_dir = root / ".lake/build/ir"
-        obj_list = [str(emit_o)]
-        cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
-        missing_c: list[str] = []
-        for m in mods:
-            if not m.startswith(("LeanQbe", "Kraken")):
-                continue
-            rel = m.replace(".", "/")
-            csrc = ir_dir / f"{rel}.c"
-            if csrc.is_file():
-                ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                obj_list.append(str(ko))
-                needs, digest = prof._csrc_needs_cc(csrc, ko)
-                if needs:
-                    cc_jobs.append((csrc, ko, digest))
-            else:
-                missing_c.append(f"+{m}:c")
-
-        if missing_c:
-            prof._run(
-                ["env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-                 "bash", str(root / "scripts/build_bounded.sh"),
-                 "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "600", "--wfail", *missing_c],
-                cwd=root, timeout=600.0,
-            )
-            for m_spec in missing_c:
-                m = m_spec[1:-2]
-                rel = m.replace(".", "/")
-                csrc = ir_dir / f"{rel}.c"
-                ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                obj_list.append(str(ko))
-                needs, digest = prof._csrc_needs_cc(csrc, ko)
-                if needs:
-                    cc_jobs.append((csrc, ko, digest))
-
-        if cc_jobs:
-            leanc_bin = str(find_lean_toolchain_dir(root) / "bin/leanc")
-            with ThreadPoolExecutor(max_workers=jobs) as ex:
-                futs = [
-                    ex.submit(
-                        prof._compile_csrc_o1,
-                        leanc_bin,
-                        csrc,
-                        ko,
-                        digest,
-                        root,
-                        clean_env,
-                        300.0,
-                    )
-                    for csrc, ko, digest in cc_jobs
-                ]
-                for fut in futs:
-                    fut.result()
-
-        rsp = shared_wdir / "stage_emit_p64.rsp"
-        rsp.write_text("\n".join(obj_list) + "\n", encoding="utf-8")
-        leanc_bin = str(find_lean_toolchain_dir(root) / "bin/leanc")
-        prof._run([leanc_bin, f"@{rsp}", "-o", str(emit_bin)],
-                  cwd=root, env=clean_env, timeout=240.0)
 
     prof._run([str(emit_bin)], cwd=root, env=clean_env, timeout=600.0)
     meta = json.loads(meta_json.read_text(encoding="utf-8"))
@@ -1181,7 +1030,6 @@ def compile_static_fi_pack64(
         raise FileNotFoundError(f"Missing Lean toolchain Clang 23 at {clang23}")
 
     opt_mode = resolve_vm_opt_mode(arch, vm_engine)
-    is_raw = opt_mode == "raw"
 
     ir_dir = ROOT / ".lake/build/ir"
     obj_dir = work_dir / f"fi_vm_obj_{arch}_{vm_engine}_{vm_flags_mode}"
@@ -1193,31 +1041,18 @@ def compile_static_fi_pack64(
     raw_vm_bytes = raw_vm_c.read_bytes()
     raw_vm_sha256 = hashlib.sha256(raw_vm_bytes).hexdigest()
 
-    is_v6 = False
-    vm_opt_c: pathlib.Path | None = None
-    opt_num_arms = 0
-    if is_raw:
-        if b"opt_pack64_c:" in raw_vm_bytes:
-            raise RuntimeError(
-                f"Refusing modified Pack64VM.c in --vm-engine raw mode (found opt_pack64_c marker in {raw_vm_c})"
-            )
-        stale_opt = obj_dir / "Pack64VM.opt.c"
-        if stale_opt.exists():
-            stale_opt.unlink()
-    else:
-        import opt_pack64_c as opc  # Lazy import: never loaded in default `--vm-engine raw` mode
-
-        is_v6 = opt_mode in opc.V6_MODES
-        vm_opt, opt_stats = opc.transform_pack64_c(
-            raw_vm_bytes.decode("utf-8"), allow_already_transformed=True, mode=opt_mode
+    if b"opt_pack64_c:" in raw_vm_bytes:
+        raise RuntimeError(
+            f"Refusing modified Pack64VM.c in --vm-engine raw mode (found opt_pack64_c marker in {raw_vm_c})"
         )
-        opt_num_arms = opt_stats.num_arms
-        vm_opt_c = obj_dir / "Pack64VM.opt.c"
-        vm_opt_c.write_text(vm_opt, encoding="utf-8")
+    stale_opt = obj_dir / "Pack64VM.opt.c"
+    if stale_opt.exists():
+        stale_opt.unlink()
 
     vm_extra = resolve_vm_flags(arch, vm_flags_mode, arm64_mcpu=arm64_mcpu, vm_engine=vm_engine)
     arm64_target_flags = resolve_arm64_target_flags(arch, arm64_mcpu)
-    raw_lto_flags = ["-flto=thin", "-fno-semantic-interposition"] if is_raw else []
+    raw_lto_flags = ["-flto=thin", "-fno-semantic-interposition"]
+    vm_noinline_cc, vm_noinline_ld = pack64_noinline_mllvm_flags(raw_vm_c)
     if arch == "aarch64":
         if not DEFAULT_GRTE_ARM_SYSROOT.is_dir():
             raise FileNotFoundError(f"Missing AArch64 sysroot at {DEFAULT_GRTE_ARM_SYSROOT}")
@@ -1244,37 +1079,20 @@ def compile_static_fi_pack64(
         "-I", str(tc_dir / "include"),
         *raw_lto_flags,
     ]
-    v6_opt_level = "-O2" if (arch == "aarch64" and opt_mode in ("v6-arm64-v2", "v6-arm64")) else "-Os"
-    v6_vm_flags = [
-        *tgt_flags,
-        v6_opt_level, "-DNDEBUG", "-DLEAN_EXPORTING",
-        "-ffunction-sections", "-fdata-sections", "-fPIC",
-        "-Wno-unused-command-line-argument",
-        "-I", str(tc_dir / "include"),
-        *arm64_target_flags,
-    ]
 
     compile_tasks: list[tuple[str, list[str], pathlib.Path]] = []
     for mod in PACK64_VM_CLOSURE_MODULES:
         stem = mod.rsplit(".", 1)[-1]
-        if stem == "Pack64VM":
-            if is_raw:
-                c_src = ir_dir / f"{mod.replace('.', '/')}.c"
-                if c_src != raw_vm_c:
-                    raise AssertionError(f"Expected unmodified Pack64VM.c at {raw_vm_c}, got {c_src}")
-            else:
-                assert vm_opt_c is not None
-                c_src = vm_opt_c
-        else:
-            c_src = ir_dir / f"{mod.replace('.', '/')}.c"
+        c_src = ir_dir / f"{mod.replace('.', '/')}.c"
+        if stem == "Pack64VM" and c_src != raw_vm_c:
+            raise AssertionError(f"Expected unmodified Pack64VM.c at {raw_vm_c}, got {c_src}")
         if not c_src.is_file():
             raise FileNotFoundError(f"Missing generated C source: {c_src}")
         o_out = obj_dir / f"{stem}.o"
-        if stem == "Pack64VM" and is_v6:
-            compile_tasks.append((stem, [str(clang23), *v6_vm_flags, "-c", str(c_src), "-o", str(o_out)], o_out))
-        else:
-            xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else arm64_target_flags
-            compile_tasks.append((stem, [str(clang23), *common_flags, *xfl, "-c", str(c_src), "-o", str(o_out)], o_out))
+        xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else arm64_target_flags
+        if stem in ("Pack64VM", "Pack64VMStep", "CallBank") and vm_noinline_cc:
+            xfl = [*xfl, *vm_noinline_cc]
+        compile_tasks.append((stem, [str(clang23), *common_flags, *xfl, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
     compile_tasks.append((
@@ -1304,8 +1122,7 @@ def compile_static_fi_pack64(
     defined_init_syms: list[str] = []
     referenced_init_syms: set[str] = set()
     closure_c_sources = [
-        (raw_vm_c if is_raw else vm_opt_c) if mod.endswith(".Pack64VM")
-        else (ir_dir / f"{mod.replace('.', '/')}.c")
+        ir_dir / f"{mod.replace('.', '/')}.c"
         for mod in PACK64_VM_CLOSURE_MODULES
     ]
     for c_file in [*closure_c_sources, loader_c]:
@@ -1388,6 +1205,29 @@ LEAN_EXPORT lean_object *lean_nat_big_div(lean_object *a1, lean_object *a2) {
   return fi_compat_box_u128(fi_compat_unbox_u128(a1) / v2);
 }
 
+LEAN_EXPORT lean_object *l_List_reverse___redArg(lean_object *xs) {
+  lean_object *acc = lean_box(0u);
+  while (!lean_is_scalar(xs)) {
+    lean_object *next = lean_ctor_get(xs, 1);
+    if (lean_is_exclusive(xs)) {
+      lean_ctor_set(xs, 1, acc);
+      acc = xs;
+      xs = next;
+    } else {
+      lean_object *val = lean_ctor_get(xs, 0);
+      lean_inc(val);
+      lean_inc(next);
+      lean_dec_ref(xs);
+      lean_object *cell = lean_alloc_ctor(1u, 2u, 0u);
+      lean_ctor_set(cell, 0, val);
+      lean_ctor_set(cell, 1, acc);
+      acc = cell;
+      xs = next;
+    }
+  }
+  return acc;
+}
+
 LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   lean_closure_object *c = lean_to_closure(f);
   unsigned arity = c->m_arity;
@@ -1419,22 +1259,13 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
   if (excl) lean_free_object(f);
   else lean_dec_ref(f);
   switch (arity) {
-    case 1: return ((lean_object *(*)(lean_object *))fn)(a[0]);
-    case 2: return ((lean_object *(*)(lean_object *, lean_object *))fn)(a[0], a[1]);
-    case 3: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2]);
-    case 4: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3]);
-    case 5: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4]);
-    case 6: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5]);
-    case 7: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
-    case 8: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
-    case 9: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
-    case 10: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
-    case 11: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
-    case 12: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11]);
-    case 13: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12]);
-    case 14: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13]);
-    case 15: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14]);
-    default: return ((lean_object *(*)(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *))fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
+"""
+        + "\n".join(
+            f"    {'default:' if k == 16 else f'case {k}:'} return ((lean_object *(*)({', '.join(['lean_object *'] * k)}))fn)"
+            f"({', '.join(f'a[{j}]' for j in range(k))});"
+            for k in range(1, 17)
+        )
+        + """
   }
 }
 """
@@ -1450,22 +1281,19 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         rt_compat_o,
     ))
 
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = [ex.submit(prof._run, cmd, timeout=240.0) for _, cmd, _ in compile_tasks]
-        for fut in futs:
-            fut.result()
+    prof.run_parallel(lambda item: prof._run(item[1], timeout=240.0), compile_tasks, jobs)
 
     all_objs = [str(o_path) for _, _, o_path in compile_tasks]
-    link_attempts: list[list[str]] = []
-    if is_raw:
-        lto_mllvm_link_flags: list[str] = []
-        i_fl = 0
-        while i_fl < len(vm_extra):
-            if vm_extra[i_fl] == "-mllvm" and i_fl + 1 < len(vm_extra):
-                lto_mllvm_link_flags.append(f"-Wl,-mllvm,{vm_extra[i_fl + 1]}")
-                i_fl += 2
-            else:
-                i_fl += 1
+    lto_mllvm_link_flags: list[str] = []
+    i_fl = 0
+    while i_fl < len(vm_extra):
+        if vm_extra[i_fl] == "-mllvm" and i_fl + 1 < len(vm_extra):
+            lto_mllvm_link_flags.append(f"-Wl,-mllvm,{vm_extra[i_fl + 1]}")
+            i_fl += 2
+        else:
+            i_fl += 1
+    def _try_link(extra_lto: list[str], objs: list[str] | None = None) -> None:
+        link_objs = all_objs if objs is None else objs
         lto_common = [
             "-fuse-ld=lld",
             "-flto=thin",
@@ -1473,40 +1301,43 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
             "-fno-semantic-interposition",
             "-Wno-unused-command-line-argument",
             *lto_mllvm_link_flags,
+            *vm_noinline_ld,
+            *extra_lto,
             "-static",
         ]
+        attempts: list[list[str]] = []
         if arch == "x86_64":
-            link_attempts.append([
+            attempts.append([
                 str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
                 *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
-            link_attempts.append([
+            attempts.append([
                 cc_bin, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
-            link_attempts.append([
+            attempts.append([
                 str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
                 *lto_common, "-rtlib=compiler-rt", "--unwindlib=libunwind",
                 f"-L{tc_dir / 'lib'}",
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
             if "clang" not in pathlib.Path(cc_bin).name:
-                link_attempts.append([
-                    cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                attempts.append([
+                    cc_bin, *lto_common, "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
                 ])
         else:
             a64_mcpu_fl = arm64_target_flags
-            link_attempts.append([
+            attempts.append([
                 cc_bin, *a64_mcpu_fl, *lto_common,
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
-            link_attempts.append([
+            attempts.append([
                 cc_bin, *a64_mcpu_fl, *lto_common, "-rtlib=libgcc", "--unwindlib=libgcc",
-                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
             ])
             if DEFAULT_CROSSTOOL_CLANG.is_file() and DEFAULT_GRTE_ARM_SYSROOT.is_dir():
-                link_attempts.append([
+                attempts.append([
                     str(DEFAULT_CROSSTOOL_CLANG),
                     "--target=aarch64-grtev4-linux-gnu",
                     f"--sysroot={DEFAULT_GRTE_ARM_SYSROOT}",
@@ -1517,57 +1348,66 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
                     *lto_common,
                     "-rtlib=compiler-rt",
                     "-unwindlib=libunwind",
-                    "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                    "-Wl,--gc-sections", *link_objs, "-o", str(out_bin),
                 ])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            link_attempts.append([gcc_hit, "-static", "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
-        link_attempts.append([*base_link_cmd, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
-    else:
-        link_attempts.append([cc_bin, "-static", "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
-        link_attempts.append([*base_link_cmd, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
 
-    link_errs: list[str] = []
-    linked = False
-    for idx, lcmd in enumerate(link_attempts, 1):
-        res = subprocess.run(lcmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            linked = True
-            break
-        err_msg = (res.stderr or res.stdout).strip()
-        link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
-    if not linked:
+        link_errs: list[str] = []
+        for idx, lcmd in enumerate(attempts, 1):
+            res = subprocess.run(lcmd, capture_output=True, text=True, check=False)
+            if res.returncode == 0:
+                return
+            err_msg = (res.stderr or res.stdout).strip()
+            link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
         raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n" + "\n---\n".join(link_errs))
+
+    def _run_pack64_check() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/check_pack64_vm.py"),
+             "--root", str(ROOT), "--elf", str(out_bin), "--objdump", od_bin],
+            capture_output=True, text=True, check=False,
+        )
+
+    _try_link([])
+    od_bin = ac.find_objdump(arch)
+    chk = _run_pack64_check()
+    if arch == "x86_64":
+        straddle_retries: list[tuple[list[str], list[str] | None]] = [
+            ([], list(reversed(all_objs))),
+            (["-Wl,-mllvm,-align-all-functions=6"], None),
+            (["-Wl,-mllvm,-align-all-functions=5"], None),
+            (["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"], None),
+        ]
+        for retry_fl, retry_objs in straddle_retries:
+            if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
+                break
+            _try_link(retry_fl, retry_objs)
+            chk = _run_pack64_check()
+    if chk.returncode != 0:
+        sys.stderr.write(chk.stdout)
+        sys.stderr.write(chk.stderr)
+        raise RuntimeError(f"check_pack64_vm.py --elf failed on {out_bin} ({arch})")
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 
-    # Disassembly census of `runPackedLoop___redArg` (from ThinLTO `out_bin` in raw mode, or `.o` in legacy mode)
-    od_bin = ac.find_objdump(arch)
-    if is_raw:
-        bin_rep = ac.census_files([out_bin], arch=arch, objdump_bin=od_bin)
-        loop_fc = (
-            bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")
-            or bin_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg"]
-        )
-        step_fc = bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg")
-    else:
-        vm_rep = ac.census_files([obj_dir / "Pack64VM.o"], arch=arch, objdump_bin=od_bin)
-        step_rep = ac.census_files([obj_dir / "Pack64VMStep.o"], arch=arch, objdump_bin=od_bin)
-        loop_fc = vm_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg"]
-        step_fc = step_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg"]
+    # Disassembly census of `runPackedLoop___redArg` from ThinLTO `out_bin`
+    bin_rep = ac.census_files([out_bin], arch=arch, objdump_bin=od_bin)
+    loop_fc = (
+        bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg")
+        or bin_rep.functions["lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg"]
+    )
+    step_fc = bin_rep.functions.get("lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg")
     vm_codegen: dict[str, Any] = {
         "clang23": str(clang23),
         "vm_engine": vm_engine,
         "vm_opt_mode": opt_mode,
-        "unmodified_leanc_c": is_raw,
-        "opt_pack64_c_invoked": not is_raw,
-        "lto": "thin" if is_raw else "none",
-        "pack64_vm_c_src": str(raw_vm_c if is_raw else vm_opt_c),
+        "unmodified_leanc_c": True,
+        "opt_pack64_c_invoked": False,
+        "lto": "thin",
+        "pack64_vm_c_src": str(raw_vm_c),
         "pack64_vm_c_sha256": raw_vm_sha256,
         "vm_flags_mode": vm_flags_mode,
-        "vm_extra_flags": arm64_target_flags if is_v6 else [*raw_lto_flags, *vm_extra],
-        "opt_pack64_arms": opt_num_arms,
+        "vm_extra_flags": [*raw_lto_flags, *vm_extra],
+        "opt_pack64_arms": 0,
         "runPackedLoop_symbol": loop_fc.name,
         "runPackedLoop_text_bytes": loop_fc.text_bytes,
         "runPackedLoop_l1i_64k_pct": round(loop_fc.text_bytes * 100.0 / 65536.0, 2),
@@ -1579,13 +1419,6 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         "stepPacked_text_bytes": step_fc.text_bytes if step_fc is not None else 0,
         "stepPacked_indirect_br": step_fc.indirect_br if step_fc is not None else 0,
     }
-    if is_v6:
-        v6_audit = audit_v6_vm_obj(obj_dir / "Pack64VM.o", arch)
-        vm_codegen.update(v6_audit)
-        if v6_audit["vm_hot_spills"] != 0 or v6_audit["vm_hot_calls"] != 0 or v6_audit["vm_hot_bytes"] > 32768:
-            raise RuntimeError(
-                f"V6 .text.vm_hot audit failed for {arch}/{opt_mode}: {v6_audit}"
-            )
     return bin_info, vm_codegen
 
 
@@ -1597,28 +1430,10 @@ def compile_static_fi_runner(
     runner_cc_override: str | None = None,
 ) -> dict[str, Any]:
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
-    src = PERF_DIR / "fi_suite_runner.c"
-    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
-    attempts: list[list[str]] = []
-    if runner_cc_override:
-        attempts.append([runner_cc_override, *c_flags, "-static", str(src), "-lm", "-o", str(out_bin)])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-                             "-static", str(src), "-lm", "-o", str(out_bin)])
-        attempts.append([*base_link_cmd, *c_flags, str(src), "-lm", "-o", str(out_bin)])
-    else:
-        attempts.append([cc_bin, *c_flags, "-static", str(src), "-lm", "-o", str(out_bin)])
-        attempts.append([*base_link_cmd, *c_flags, str(src), "-lm", "-o", str(out_bin)])
-
-    last_err = ""
-    for cmd in attempts:
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            return stg_c0.verify_static_binary(out_bin, arch)
-        last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static fi_suite_runner for {arch}: {last_err}")
+    return stg_c0.compile_static_runner(
+        arch, cc_bin, base_link_cmd, out_bin,
+        runner_cc_override=runner_cc_override, extra_cflags=["-lm"],
+    )
 
 
 def stage_fi_arch_bundle(
@@ -1725,20 +1540,18 @@ def stage_fi_arch_bundle(
         format_2lane_compat_tsv(specs, "leanqbe_bin", "fastinterp_bin"), encoding="utf-8"
     )
 
-    git_rev = prof._run(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
-    cc_ver = prof._run([cc_bin, "--version"]).stdout.splitlines()[0].strip()
     manifest = {
         "schema_version": 1,
         "kit": "W3-FI-ARM64-READY",
-        "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_utc": prof.utc_timestamp_iso(),
         "arch": arch,
-        "git_rev": git_rev,
+        "git_rev": prof.git_short_rev(ROOT),
         "vm_ir": vm_ir,
         "pure_bytecode_only": True,
         "unmodified_leanc_c": bool(vm_codegen["unmodified_leanc_c"]),
         "opt_pack64_c_invoked": bool(vm_codegen["opt_pack64_c_invoked"]),
         "cc": cc_bin,
-        "cc_version": cc_ver,
+        "cc_version": prof.cc_version_line(cc_bin),
         "pack64_vm_codegen": vm_codegen,
         "host_selftest": selftest_status,
         "suites": suites,
@@ -1891,9 +1704,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=list(VM_ENGINE_CHOICES),
         default="raw",
         help=(
-            "Pure-bytecode VM engine profile: raw (default: 100%% unmodified leanc C with "
-            "-O3 -flto=thin -fno-semantic-interposition, 0 opt_pack64_c.py), "
-            "v6, v6-zen5, v6-arm64-v2, v6-arm64, v6-arm64-k8, or threaded256"
+            "Pure-bytecode VM engine profile: raw (canonical unmodified leanc C with "
+            "-O3 -flto=thin -fno-semantic-interposition)"
         ),
     )
     ap.add_argument(
@@ -1911,14 +1723,7 @@ def main(argv: list[str] | None = None) -> int:
             "other values emit -mcpu=<val>)"
         ),
     )
-    ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
-    ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
-    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
-    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
-    ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
-    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
-    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch dir for fast reuse")
-    ap.add_argument("--skip-build", action="store_true", help="Skip pre-restoring Lean artifacts via build_bounded.sh")
+    prof.add_common_emit_args(ap)
     ap.add_argument("--fi-only", action="store_true", help="Stage only FastInterp VM + .p64 + fixtures + fi_suite_runner")
     ap.add_argument("--no-self-test", action="store_true", help="Skip running host fi_pack64 self-test after linking")
     ap.add_argument("--summarize", type=pathlib.Path, default=None, help="Summarize an existing 3-lane JSONL file and exit")
@@ -1935,13 +1740,13 @@ def main(argv: list[str] | None = None) -> int:
     suites = prof.parse_suites(args.suites)
 
     if args.dry_run:
-        is_raw = args.vm_engine == "raw"
+        opt_modes = {a: resolve_vm_opt_mode(a, args.vm_engine) for a in arches}
         plan = {
             "mode": "dry_run",
             "kit": "W3-FI-ARM64-READY",
             "pure_bytecode_only": True,
-            "unmodified_leanc_c": is_raw,
-            "opt_pack64_c_invoked": not is_raw,
+            "unmodified_leanc_c": True,
+            "opt_pack64_c_invoked": False,
             "arches": arches,
             "suites": suites,
             "build_suites": stg_c0.expand_build_suites(suites),
@@ -1949,7 +1754,7 @@ def main(argv: list[str] | None = None) -> int:
             "p64_stems": [st for s in suites for st in SUITE_P64_STEMS[s]],
             "vm_ir": args.vm_ir,
             "vm_engine": args.vm_engine,
-            "vm_opt_modes": {a: resolve_vm_opt_mode(a, args.vm_engine) for a in arches},
+            "vm_opt_modes": opt_modes,
             "vm_flags": {
                 a: resolve_vm_flags(a, args.vm_flags, args.arm64_mcpu, vm_engine=args.vm_engine)
                 for a in arches
@@ -1959,14 +1764,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan, indent=2))
         return 0
 
-    wdir_ctx = (
-        contextlib.nullcontext(str(args.work_dir.resolve()))
-        if args.work_dir is not None
-        else tempfile.TemporaryDirectory(prefix="stage_fi_shared_")
-    )
-    with wdir_ctx as shared_str:
+    with prof.shared_workdir_ctx(args.work_dir, "stage_fi_shared_") as shared_str:
         shared_path = pathlib.Path(shared_str)
-        shared_path.mkdir(parents=True, exist_ok=True)
         if not args.skip_build:
             ensure_fi_artifacts(
                 ROOT, arches, suites, shared_path, jobs=args.jobs, fi_only=args.fi_only,
@@ -1979,12 +1778,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         for arch in arches:
-            if args.out_dir is None:
-                dest = pathlib.Path(f"/tmp/fi_8suite_{arch}")
-            elif len(arches) > 1:
-                dest = args.out_dir / arch
-            else:
-                dest = args.out_dir
+            dest = prof.resolve_arch_out_dir(args.out_dir, arch, arches, pathlib.Path(f"/tmp/fi_8suite_{arch}"))
 
             manifest = stage_fi_arch_bundle(
                 arch=arch,
@@ -2010,10 +1804,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             vm_cg = manifest["pack64_vm_codegen"]
             hot_desc = (
-                f"vm_hot={vm_cg['vm_hot_bytes']}B({vm_cg['vm_hot_kib']}KiB) "
-                f"spills={vm_cg['vm_hot_spills']} ind_br={vm_cg['vm_hot_indirect_br']}"
-                if "vm_hot_bytes" in vm_cg
-                else f"loop_text={vm_cg['runPackedLoop_text_bytes']}B ({vm_cg['runPackedLoop_l1i_64k_pct']}% of 64K L1i) ind_br={vm_cg['runPackedLoop_indirect_br']}"
+                f"loop_text={vm_cg['runPackedLoop_text_bytes']}B "
+                f"({vm_cg['runPackedLoop_l1i_64k_pct']}% of 64K L1i) "
+                f"ind_br={vm_cg['runPackedLoop_indirect_br']}"
             )
             print(
                 f"[staged {arch}] dir={dest} vm_ir={args.vm_ir} engine={vm_cg.get('vm_opt_mode', args.vm_engine)} "

@@ -5,7 +5,7 @@ public import BvDecideQbe.Encode
 public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
 public import BvDecideQbe.CecFFI
-public import BvDecideQbe.AriscaFFI
+public import BvDecideQbe.AriscaRunExec
 public import BvDecideQbe.FFI
 public import BvDecideQbe.Prover
 public import BvDecideQbe.TacticImpl
@@ -16,7 +16,7 @@ public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.CecEncode
 public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.CecFFI
-public meta import BvDecideQbe.AriscaFFI
+public meta import BvDecideQbe.AriscaRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Prover
 public meta import BvDecideQbe.TacticImpl
@@ -26,10 +26,10 @@ public meta import BvDecideQbeTest.TestCommon
 /-!
 # 3-Way Adder Equivalence Scaling Benchmark (`BvDecideQbeTest.AdderBench`)
 
-Benchmarks `bv_decide_qbe` (verified Kissat), `bv_decide_qbe.arisca` (verified Wasm-ARiSCA for
-`w <= 128`), and `bv_decide_qbe.cec` (`CecEncode` + `CecHints` + verified `libcec_qbe`,
-non-minting) across parametric adder families (`8..4096` bits) plus non-equivalent mutated
-designs (`bvClaBugCarry`, `bvKoggeStoneBugRare`, `bvCsaBrentKungBug`).
+Benchmarks `bv_decide_qbe` (verified Kissat), `bv_decide_qbe.arisca` (`runExec` / `probeExec`
+over `shippedAriscaWasmUnit` for `w <= 128`), and `bv_decide_qbe.cec` (`CecEncode` + `CecHints` +
+`runExec` / `probeExec` over `cecUnit`) across parametric adder families (`8..4096` bits) plus
+non-equivalent mutated designs (`bvClaBugCarry`, `bvKoggeStoneBugRare`, `bvCsaBrentKungBug`).
 -/
 
 set_option autoImplicit false
@@ -39,14 +39,10 @@ public section
 
 namespace BvDecideQbeTest.AdderBench
 
-open Lean
-open Std.Tactic.BVDecide
 open BvDecideQbe
 open BvDecideQbeTest.Adders
-open BvDecideQbeTest.AdderCircuits
-open BvDecideQbeTest.TestCommon
 
-/-! ## 1. Tactic-Level Equivalence Theorems (Kissat, ARiSCA, CEC) -/
+/-! ## 1. Tactic-Level Equivalence Theorems (Kissat, ARiSCA `runExec`, CEC `runExec`) -/
 
 theorem tactic_kissat_rca_ks_16 (a b : BitVec 16) : rcaAdd a b = koggeStoneAdd a b := by
   simp [rcaAdd, rcaSlice, fullAdder1, bit1,
@@ -83,37 +79,55 @@ theorem tactic_cec_bks_cla_32 (a b : BitVec 32) :
     gpOp1, prefixStepMask, mkMask, mkMaskGo, bit1]
   cec_decide
 
-#eval show CoreM Unit from do
-  for nm in [
-    ``tactic_kissat_rca_ks_16, ``tactic_arisca_rca_ks_16, ``tactic_cec_rca_ks_16,
-    ``tactic_cec_cla_csel_32, ``tactic_cec_cselks_hcrip_32, ``tactic_cec_bks_cla_32
-  ] do
-    assertOnlyAllowedAxioms nm
-  IO.println "AdderBench tactic axiom check OK (6 theorems)"
+end BvDecideQbeTest.AdderBench
 
-/-! ## 2. Structural 3-Way Benchmark Harness -/
+end
+
+public meta section
+
+namespace BvDecideQbeTest.AdderBench
+
+open Lean
+open Lean.Meta
+open Std.Tactic.BVDecide
+open BvDecideQbe
+open BvDecideQbeTest.AdderCircuits
+open BvDecideQbeTest.TestCommon
+
+#eval show CoreM Unit from do
+  assertOnlyAllowedAxioms ``tactic_kissat_rca_ks_16
+  assertOnlyAllowedAxioms ``tactic_arisca_rca_ks_16
+  for nm in [
+    ``tactic_cec_rca_ks_16, ``tactic_cec_cla_csel_32,
+    ``tactic_cec_cselks_hcrip_32, ``tactic_cec_bks_cla_32
+  ] do
+    assertOnlyAttestOrStd3Axioms nm
+  IO.println "AdderBench tactic axiom check OK (6 theorems; CEC <= std3 + LeanQbeAttest)"
+
+/-! ## 2. Structural 3-Way Benchmark Harness (`MetaM` via `probeExec`) -/
 
 private def va (w : Nat) : BVExpr w := .var 0
 private def vb (w : Nat) : BVExpr w := .var 1
 private def vc (w : Nat) : BVExpr w := .var 2
 
-/-- Run Kissat (`bv_decide_qbe`), ARiSCA (`w <= 128`), and CEC (`libcec_qbe`) on one miter. -/
+/-- Run Kissat (`bv_solve_bytes`), ARiSCA (`probeExec` `shippedAriscaWasmUnit`, `w <= 128`),
+and CEC (`probeExec` `cecUnit`) on one miter. -/
 def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
     (runKissat : Bool := true) (runArisca : Bool := true) (runCec : Bool := true)
-    (kissatTimeoutMs : Nat := 30000) : IO (Bool × Bool × Bool) := do
+    (kissatTimeoutMs : Nat := 30000) : MetaM (Bool × Bool × Bool) := do
   let expr : BVLogicalExpr := .not (.literal (.bin lhs .eq rhs))
   let some encP := encodeForProver expr
-    | throw (IO.userError s!"encodeForProver failed on {label} w={w}")
+    | throwError "encodeForProver failed on {label} w={w}"
   let some encB := encode expr
-    | throw (IO.userError s!"encode failed on {label} w={w}")
+    | throwError "encode failed on {label} w={w}"
   let initWork := (estimateWorkSize encP.stats).toNat
   let mut kStr := "SKIP"
   let mut kOk := false
   if runKissat then
     let fuel := fuelOfMillis kissatTimeoutMs
     let t0 ← IO.monoNanosNow
-    let out ← solveBVProgArrayWithStats encP.words initWork.toUInt64
-      maxWorkBytes.toUInt64 fuel
+    let out ← (solveBVProgArrayWithStats encP.words initWork.toUInt64
+      maxWorkBytes.toUInt64 fuel : IO SolveOutcome)
     let t1 ← IO.monoNanosNow
     let ms := (t1 - t0) / 1000000
     kOk := match out.result with
@@ -131,7 +145,7 @@ def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
   let mut aOk := false
   if runArisca && w <= 128 then
     let t0 ← IO.monoNanosNow
-    let (acc, _, _) ← AriscaFFI.solveBVBytesAriscaWithStats encB.bytes maxWorkBytes.toUInt64
+    let (acc, _, _) ← AriscaRunExec.solveBVBytesAriscaWithStats encB.bytes maxWorkBytes.toUInt64
     let t1 ← IO.monoNanosNow
     let ms := (t1 - t0) / 1000000
     aOk := acc
@@ -171,7 +185,7 @@ def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
 private def benchPairAll (label : String) (mk : (w : Nat) → BVExpr w × BVExpr w)
     (widths : List Nat) (wideWidths : List Nat := [])
     (enableKissat : Bool := true) (enableArisca : Bool := true)
-    (enableCec : Bool := true) : IO Unit := do
+    (enableCec : Bool := true) : MetaM Unit := do
   let mut kTimedOut := !enableKissat
   let mut aFailed := !enableArisca
   let mut cRejected := !enableCec
@@ -189,7 +203,7 @@ private def benchPairAll (label : String) (mk : (w : Nat) → BVExpr w × BVExpr
     if !kOk && !kTimedOut then kTimedOut := true
     if !cOk && !cRejected then cRejected := true
 
-def main (args : List String) : IO Unit := do
+def runBench (args : List String := []) : MetaM Unit := do
   let widths :=
     if args.contains "--quick" then [8, 16, 32, 64]
     else [8, 16, 32, 64, 128, 256, 512, 1024]
@@ -221,7 +235,8 @@ def main (args : List String) : IO Unit := do
     widths [] enableKissat enableArisca enableCec
 
   IO.println "\n=== Mutated Non-Equivalent Pairs (Counterexample Detection) ==="
-  let bugWidths := if args.contains "--wide" then [16, 64, 256, 1024, 2048] else [16, 64, 256, 1024]
+  let bugWidths :=
+    if args.contains "--wide" then [16, 64, 256, 1024, 2048] else [16, 64, 256, 1024]
   for w in bugWidths do
     discard <| benchOne "BUG_RCA==CLABugCarry"
       (bvRcaAdd (va w) (vb w)) (bvClaBugCarry (va w) (vb w))
@@ -238,5 +253,4 @@ def main (args : List String) : IO Unit := do
 
 end BvDecideQbeTest.AdderBench
 
-def main (args : List String) : IO Unit :=
-  BvDecideQbeTest.AdderBench.main args
+end

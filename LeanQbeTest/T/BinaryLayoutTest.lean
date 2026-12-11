@@ -65,11 +65,11 @@ private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
       (fun st => st.pc = ra ∧ st.data.regs.rsp = s0.regs.rsp + 8)
       ⟨s0, _root_.Host.addrOf 0⟩ := by
   refine _root_.Host.eventually_of_interp_cps (i := 0) (by rfl) ?_
-  simp only [Directive.interp, Effects.All]
+  simp only [Directive.interp, Kraken.Effects.All]
   refine _root_.Host.eventually_of_interp_cps (i := 1) (by rfl) ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp,
     ConstExpr.interp!]
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   have hfirst : ∀ j, j < 2 → _root_.Host.prog[j]? ≠ some (.label "step2") := by
     intro j hj
     have hcases : j = 0 ∨ j = 1 := by omega
@@ -77,18 +77,18 @@ private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
   rw [_root_.Host.label!_eq_addrOf (k := 2) (by rfl) hfirst, Int64.ofBitVec_toBitVec,
     Int64.add_comm, Int64.sub_add_cancel]
   refine _root_.Host.eventually_of_interp_cps (i := 2) (by rfl) ?_
-  simp only [Directive.interp, Effects.All]
+  simp only [Directive.interp, Kraken.Effects.All]
   refine _root_.Host.eventually_of_interp_cps (i := 3) (by rfl) ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RelRegOrMem.interp]
-  simp only [Effects.All, hrax, Int64.ofBitVec_toBitVec]
+  simp only [Kraken.Effects.All, hrax, Int64.ofBitVec_toBitVec]
   refine _root_.Host.eventually_of_interp_cps (i := 4) (by rfl) ?_
-  simp only [Directive.interp, Effects.All]
+  simp only [Directive.interp, Kraken.Effects.All]
   refine _root_.Host.eventually_of_interp_cps (i := 5) (by rfl) ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp]
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   have hmem' : (Eq (ra.toUInt64.At (s0.regs.get64 .rsp)) ⋆ R) s0.dmem := hmem
   rw [_root_.load_sep _ _ .W64 _ ra.toUInt64.toBytes R hmem' (UInt64.toBytes_length _),
-    _root_.Effects.All_require_read_access]
+    Kraken.Effects.All_require_read_access]
   have hra : BitVec.ofInt 64 (Int.ofBytes ra.toUInt64.toBytes) = ra.toBitVec :=
     BitVec.ofInt_ofBytes_toBytes 64 8 rfl ra.toBitVec
   rw [hra, Int64.ofBitVec_toBitVec]

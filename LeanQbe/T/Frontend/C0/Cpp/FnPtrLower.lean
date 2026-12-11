@@ -12,23 +12,24 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
+public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
 /-!
-# C++0 Function-Pointer & Stateless-Lambda Closed-World Dispatch Lowering (`Cpp.FnPtrLower`)
+# C++0 Function-Pointer & Stateless-Lambda `CallTable` Lowering (`Cpp.FnPtrLower`)
 
-Pure (non-`meta`) Pass 3 `ResolveHooks`, Pass 3.5 closed-world tag synthesizer, and Pass 5c
-closed-world dispatch function synthesizer for C++0 function pointers (`Ret (*)(Args...)`) and
-decaying stateless lambdas (`[] (Args...) { ... }`):
+Pure (non-`meta`) Pass 3 `ResolveHooks` and Pass 3.5 closed-world `call_table` synthesizer for C++0
+function pointers (`Ret (*)(Args...)`) and decaying stateless lambdas (`[] (Args...) { ... }`):
 * **1-based tag encoding:** `0u` represents `nullptr`; concrete targets in a signature's
-  closed-world dispatch table receive tags `1u .. Ku` and dispatch via
-  `__cpp0_fntbl_tu<tuIdx>_<sigKey>(cb - 1u, args...)`, so invoking a null function pointer
-  (`0u - 1u = 0xFFFFFFFFu >= K`) hits `c0_assume(false)` (`.hlt` / `.ub`) and fails closed across
-  `Func.wp`, `FlatInterp`, `FastInterp`, and `PrintC` C99 sanitizers with zero extra externs.
+  closed-world table receive tags `1u .. Ku` and dispatch via `tbl[cb - 1u](args...)`
+  (`Expr.callTable`), so invoking a null function pointer (`0u - 1u = 0xFFFFFFFFu >= K`) fails
+  closed across `Func.wp`, `FlatInterp`, `FastInterp` (opcode `131`), and `PrintC` UBSan with zero
+  extra externs.
 * **ABI enforcement:** validates the 6-GPR argument ceiling and 7-register return ceiling on every
-  called function-pointer signature, preserves `static inline` targets when `prune_inline` is
-  enabled, and topologically orders defined functions callees-first for `Module.checkAcyclic`.
+  called function-pointer signature, and preserves `static inline` targets when `prune_inline` is
+  enabled.
 -/
 
 set_option autoImplicit false
@@ -38,15 +39,6 @@ public section
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
-
-/-- Unlowered closed-world function-pointer dispatch specification emitted by `resolveFnPtrTables`
-and finalized after `ClassRaiiLower` + `StdTypes` signature flattening. -/
-structure PendingFnTable : Type where
-  name : String
-  params : List ParamDecl
-  retTy : QualType
-  targets : List String
-  deriving Inhabited
 
 /-! ## Sentinel Parsers -/
 
@@ -67,30 +59,9 @@ private def parseFnCallSentinel? (fn : String) : Option String :=
 
 private def resolveStdFnPtrCall (ctx : CheckCtx) (calleeExpr : CppExpr)
     (retTy : QualType) (paramTys : List QualType) (targs : List TypedExpr) :
-    Except String TypedExpr := do
-  if targs.length != paramTys.length then
-    throw (s!"function-pointer call arity mismatch: " ++
-      s!"expected {paramTys.length}, got {targs.length}")
-  let sigPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-    { ty := normFnPtrParamTy pt, name := some s!"__fp_{k}" }
-  let mut finalExprs : List CppExpr := []
-  for idx in [:paramTys.length] do
-    let pt := sigPs[idx]!.ty
-    let a := targs[idx]!
-    let abi? := match pt.ty with
-      | .ref inner => some (fnParamRefAbiForSig ctx.sym false retTy sigPs idx inner)
-      | _ => none
-    let ce ← checkStdOrBaseCompat ctx.sym pt a "argument to function-pointer call" abi?
-    if !pt.isAnyRef then
-      checkValueInitMoveCopy ctx.sym pt a "argument to function-pointer call"
-      classHooks.checkCopyable ctx pt
-    finalExprs := finalExprs ++ [ce]
-  pure {
-    expr := mkFnCallExpr (fnPtrSigKey retTy paramTys) calleeExpr finalExprs
-    ty := retTy
-    isLVal := retTy.isRef
-    isMemBacked := retTy.isRef
-  }
+    Except String TypedExpr :=
+  checkIndirectFnPtrCallWith (fun sym pt a desc abi? => checkStdOrBaseCompat sym pt a desc abi?)
+    { checkCopyable := classHooks.checkCopyable } ctx calleeExpr retTy paramTys targs
 
 /-- Pass 3 hooks for unary `+` stateless-lambda decay, `&fn`/`*cb`/`!cb`, `fnPtr` `==`/`!=` and
 boolean context conversion, and std-aware indirect function-pointer calls. -/
@@ -100,29 +71,31 @@ def fnPtrHooks : ResolveHooks := {
     let some clsCanon := ctx.enclosingClass | return none
     let some ci := ctx.sym.classes.get? clsCanon | return none
     if (ci.consts.get? nm).isSome then return none
-    if ci.fields.any (fun f => f.name == nm) then return none
-    let cands := ci.methods.getD nm []
-    if !cands.isEmpty then
+    for anc in clsCanon :: ci.ancestors do
+      if let some ancCi := ctx.sym.classes.get? anc then
+        if ancCi.fields.any (fun f => f.name == nm && f.name != "__base") then
+          return none
+    if let some (declCls, _, cands) := lookupClassMethodsInHierarchy ctx.sym clsCanon nm then
       let statics := cands.filter (·.isStatic)
       match statics with
       | [mi] =>
-        checkMemberAccess ctx.sym ctx.enclosingClass clsCanon mi.access
-          s!"static method '{clsCanon}::{nm}'"
+        checkMemberAccess ctx.sym ctx.enclosingClass declCls mi.access
+          s!"static method '{declCls}::{nm}'"
         let ps := mi.params.map fun p => normFnPtrParamTy p.ty
         let rt := normFnPtrRetTy mi.retTy
-        validateFnTargetForSig ctx.sym mi.mangledName rt ps s!"static method '{clsCanon}::{nm}'"
+        validateFnTargetForSig ctx.sym mi.mangledName rt ps s!"static method '{declCls}::{nm}'"
         return some {
           expr := mkFnRefExpr (fnPtrSigKey rt ps) mi.mangledName
           ty := QualType.plain (.fnPtr rt ps)
         }
       | _ :: _ :: _ =>
         return some {
-          expr := .qualVar [clsCanon, nm] false
-          ty := QualType.plain (.named [methodOvSetTag, clsCanon, nm] false)
+          expr := .qualVar [declCls, nm] false
+          ty := QualType.plain (.named [methodOvSetTag, declCls, nm] false)
         }
       | [] =>
         throw (s!"cannot form function pointer to non-static member function " ++
-          s!"'{clsCanon}::{nm}'")
+          s!"'{declCls}::{nm}'")
     pure none
 
   resolveCall := fun ctx fnPath isG targs => do
@@ -141,14 +114,20 @@ def fnPtrHooks : ResolveHooks := {
         return some { expr := ts.expr, ty := sVal }
       if let some clsCanon := classNameOfQualType? ctx.sym sVal then
         if let some ci := ctx.sym.classes.get? clsCanon then
-          if let some [invMi] := ci.methods.get? "__invoke" then
-            let rt := normFnPtrRetTy invMi.retTy
-            let ps := invMi.params.map fun p => normFnPtrParamTy p.ty
-            validateFnTargetForSig ctx.sym invMi.mangledName rt ps "unary '+' lambda decay"
-            return some {
-              expr := mkFnRefExpr (fnPtrSigKey rt ps) invMi.mangledName
-              ty := QualType.plain (.fnPtr rt ps)
-            }
+          if let some invMis := ci.methods.get? "__invoke" then
+            match invMis with
+            | [invMi] =>
+              let rt := normFnPtrRetTy invMi.retTy
+              let ps := invMi.params.map fun p => normFnPtrParamTy p.ty
+              validateFnTargetForSig ctx.sym invMi.mangledName rt ps "unary '+' lambda decay"
+              return some {
+                expr := mkFnRefExpr (fnPtrSigKey rt ps) invMi.mangledName
+                ty := QualType.plain (.fnPtr rt ps)
+              }
+            | _ =>
+              if invMis.length > 1 then
+                throw ("unary '+' is ambiguous on generic stateless lambda " ++
+                  "(convert to a concrete function pointer type)")
           if ci.isLambdaClosure then
             throw "unary '+' cannot convert capturing lambda to a function pointer"
       pure none
@@ -214,7 +193,8 @@ def fnPtrHooks : ResolveHooks := {
 
 private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType × List QualType))
     (qt : QualType) : Std.HashMap String (QualType × List QualType) :=
-  match qt.ty with
+  if (isFnRefType? qt).isSome then acc
+  else match qt.ty with
   | .fnPtr ret ps =>
     let nRet := normFnPtrRetTy ret
     let nPs := ps.map normFnPtrParamTy
@@ -231,74 +211,11 @@ private partial def recordFnPtrSigsInQual (acc : Std.HashMap String (QualType ×
 mutual
   private partial def recordFnPtrSigsInExpr (acc : Std.HashMap String (QualType × List QualType))
       (e : CppExpr) : Std.HashMap String (QualType × List QualType) :=
-    match e with
-    | .cast ty s | .staticCast ty s | .reinterpretCast ty s =>
-      recordFnPtrSigsInExpr (recordFnPtrSigsInQual acc ty) s
-    | .sizeofTy ty | .alignofTy ty | .offsetof ty _ => recordFnPtrSigsInQual acc ty
-    | .sizeofExpr s | .unary _ s | .stdMove s | .field s _ | .arrow s _ =>
-      recordFnPtrSigsInExpr acc s
-    | .binary _ l r | .index l r =>
-      recordFnPtrSigsInExpr (recordFnPtrSigsInExpr acc l) r
-    | .ternary c t f =>
-      recordFnPtrSigsInExpr (recordFnPtrSigsInExpr (recordFnPtrSigsInExpr acc c) t) f
-    | .call _ _ as | .ctorCall _ as | .tupleLit as =>
-      as.foldl recordFnPtrSigsInExpr acc
-    | .callExpr c as | .methodCall c _ as | .arrowMethodCall c _ as =>
-      as.foldl recordFnPtrSigsInExpr (recordFnPtrSigsInExpr acc c)
-    | .stdCall _ ts as =>
-      as.foldl recordFnPtrSigsInExpr (ts.foldl recordFnPtrSigsInQual acc)
-    | .optSome t? v =>
-      recordFnPtrSigsInExpr (match t? with | some t => recordFnPtrSigsInQual acc t | none => acc) v
-    | .optNone t? => match t? with | some t => recordFnPtrSigsInQual acc t | none => acc
-    | .expOk o? e? v? =>
-      let a1 := match o? with | some t => recordFnPtrSigsInQual acc t | none => acc
-      let a2 := match e? with | some t => recordFnPtrSigsInQual a1 t | none => a1
-      match v? with | some v => recordFnPtrSigsInExpr a2 v | none => a2
-    | .expErr o? e? v =>
-      let a1 := match o? with | some t => recordFnPtrSigsInQual acc t | none => acc
-      let a2 := match e? with | some t => recordFnPtrSigsInQual a1 t | none => a1
-      recordFnPtrSigsInExpr a2 v
-    | .spanMake t? p n =>
-      let a1 := match t? with | some t => recordFnPtrSigsInQual acc t | none => acc
-      recordFnPtrSigsInExpr (recordFnPtrSigsInExpr a1 p) n
-    | _ => acc
+    AstMap.foldExprTypes recordFnPtrSigsInQual recordFnPtrSigsInExpr acc e
 
   private partial def recordFnPtrSigsInStmt (acc : Std.HashMap String (QualType × List QualType))
       (s : CppStmt) : Std.HashMap String (QualType × List QualType) :=
-    match s with
-    | .block ss => ss.foldl recordFnPtrSigsInStmt acc
-    | .decl ty _ init =>
-      let a1 := recordFnPtrSigsInQual acc ty
-      match init with
-      | .zeroInit => a1
-      | .expr e => recordFnPtrSigsInExpr a1 e
-      | .ctorArgs es => es.foldl recordFnPtrSigsInExpr a1
-    | .autoDecl ty _ e => recordFnPtrSigsInExpr (recordFnPtrSigsInQual acc ty) e
-    | .ctorDecl ty _ es => es.foldl recordFnPtrSigsInExpr (recordFnPtrSigsInQual acc ty)
-    | .assign _ _ e | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-    | .staticAssertStmt e _ | .tryVoidStmt e => recordFnPtrSigsInExpr acc e
-    | .tryStmt ty _ e => recordFnPtrSigsInExpr (recordFnPtrSigsInQual acc ty) e
-    | .callStmt tgts _ _ as =>
-      let a1 := tgts.foldl (fun a t => match t with
-        | .decl dty _ => recordFnPtrSigsInQual a dty
-        | _ => a) acc
-      as.foldl recordFnPtrSigsInExpr a1
-    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let a1 := recordFnPtrSigsInStmt (recordFnPtrSigsInExpr acc c) t
-      match e? with | some el => recordFnPtrSigsInStmt a1 el | none => a1
-    | .whileStmt c b | .doWhileStmt b c =>
-      recordFnPtrSigsInStmt (recordFnPtrSigsInExpr acc c) b
-    | .forStmt i? c? st? b =>
-      let a1 := match i? with | some i => recordFnPtrSigsInStmt acc i | none => acc
-      let a2 := match c? with | some c => recordFnPtrSigsInExpr a1 c | none => a1
-      let a3 := match st? with | some st => recordFnPtrSigsInStmt a2 st | none => a2
-      recordFnPtrSigsInStmt a3 b
-    | .switchStmt sc arms =>
-      arms.foldl (fun a arm => arm.body.foldl recordFnPtrSigsInStmt a)
-        (recordFnPtrSigsInExpr acc sc)
-    | .retStmt es => es.foldl recordFnPtrSigsInExpr acc
-    | .labelStmt _ inner => recordFnPtrSigsInStmt acc inner
-    | _ => acc
+    AstMap.foldStmtTypes recordFnPtrSigsInQual recordFnPtrSigsInExpr recordFnPtrSigsInStmt acc s
 end
 
 private structure FnPtrScan : Type where
@@ -328,70 +245,26 @@ private def FnPtrScan.markCalled (sc0 : FnPtrScan) (sigKey : String) : FnPtrScan
 
 mutual
   private partial def scanSentinelsExpr (e : CppExpr) (sc : FnPtrScan) : FnPtrScan :=
-    match e with
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .stdMove s | .field s _ | .arrow s _ | .optSome _ s
-    | .expErr _ _ s => scanSentinelsExpr s sc
-    | .expOk _ _ (some s) => scanSentinelsExpr s sc
-    | .binary _ l r | .index l r | .spanMake _ l r =>
-      scanSentinelsExpr r (scanSentinelsExpr l sc)
-    | .ternary c t f =>
-      scanSentinelsExpr f (scanSentinelsExpr t (scanSentinelsExpr c sc))
-    | .call [fn] _ args =>
-      let sc1 :=
-        if let some (sigKey, tgt) := parseFnRefSentinel? fn then
-          sc.addTarget sigKey tgt
-        else if let some sigKey := parseFnCallSentinel? fn then
-          sc.markCalled sigKey
+    let sc1 := match e with
+      | .call [fn] _ _ =>
+        if let some (sigKey, tgt) := parseFnRefSentinel? fn then sc.addTarget sigKey tgt
+        else if let some sigKey := parseFnCallSentinel? fn then sc.markCalled sigKey
         else sc
-      args.foldl (fun acc a => scanSentinelsExpr a acc) sc1
-    | .call _ _ args | .ctorCall _ args | .stdCall _ _ args | .tupleLit args =>
-      args.foldl (fun acc a => scanSentinelsExpr a acc) sc
-    | .callExpr c args | .methodCall c _ args | .arrowMethodCall c _ args =>
-      args.foldl (fun acc a => scanSentinelsExpr a acc) (scanSentinelsExpr c sc)
-    | _ => sc
+      | _ => sc
+    AstMap.foldExprChildren (fun acc a => scanSentinelsExpr a acc) sc1 e
 
   private partial def scanSentinelsLVal (lv : CppLVal) (sc : FnPtrScan) : FnPtrScan :=
-    match lv with
-    | .var _ => sc
-    | .deref p | .arrow p _ | .exprDot p _ => scanSentinelsExpr p sc
-    | .index a i => scanSentinelsExpr i (scanSentinelsExpr a sc)
-    | .dot b _ => scanSentinelsLVal b sc
+    AstMap.foldLValExprs (fun acc a => scanSentinelsExpr a acc) sc lv
 
   private partial def scanSentinelsStmt (s : CppStmt) (sc : FnPtrScan) : FnPtrScan :=
-    match s with
-    | .block ss => ss.foldl (fun a x => scanSentinelsStmt x a) sc
-    | .decl _ _ (.expr e) | .autoDecl _ _ e => scanSentinelsExpr e sc
-    | .decl _ _ (.ctorArgs es) | .ctorDecl _ _ es | .retStmt es =>
-      es.foldl (fun a x => scanSentinelsExpr x a) sc
-    | .assign lv _ r => scanSentinelsExpr r (scanSentinelsLVal lv sc)
-    | .incDec lv _ => scanSentinelsLVal lv sc
-    | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-    | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e => scanSentinelsExpr e sc
-    | .callStmt tgts fn _ args =>
-      let sc1 := match fn with
-        | [f0] =>
-          if let some sigKey := parseFnCallSentinel? f0 then sc.markCalled sigKey else sc
-        | _ => sc
-      let sc2 := tgts.foldl (fun a t => match t with
-        | .lval lv => scanSentinelsLVal lv a
-        | _ => a) sc1
-      args.foldl (fun a x => scanSentinelsExpr x a) sc2
-    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let sc1 := scanSentinelsStmt t (scanSentinelsExpr c sc)
-      match e? with | some el => scanSentinelsStmt el sc1 | none => sc1
-    | .whileStmt c b | .doWhileStmt b c =>
-      scanSentinelsStmt b (scanSentinelsExpr c sc)
-    | .forStmt i? c? st? b =>
-      let sc1 := match i? with | some i => scanSentinelsStmt i sc | none => sc
-      let sc2 := match c? with | some c => scanSentinelsExpr c sc1 | none => sc1
-      let sc3 := match st? with | some st => scanSentinelsStmt st sc2 | none => sc2
-      scanSentinelsStmt b sc3
-    | .switchStmt scrut arms =>
-      arms.foldl (fun a arm => arm.body.foldl (fun x y => scanSentinelsStmt y x) a)
-        (scanSentinelsExpr scrut sc)
-    | .labelStmt _ inner => scanSentinelsStmt inner sc
-    | _ => sc
+    let sc1 := match s with
+      | .callStmt _ [f0] _ _ =>
+        if let some sigKey := parseFnCallSentinel? f0 then sc.markCalled sigKey else sc
+      | _ => sc
+    AstMap.foldStmtChildren
+      (fun acc a => scanSentinelsExpr a acc)
+      (fun acc lv => scanSentinelsLVal lv acc)
+      (fun acc st => scanSentinelsStmt st acc) sc1 s
 end
 
 private def countFnPtrArgGprs (sym : SymbolTable) (qt : QualType) : Except String Nat := do
@@ -438,17 +311,6 @@ mutual
   private partial def rewriteFnPtrExpr (rm : FnPtrRewriteMap) (e : CppExpr) :
       Except String CppExpr := do
     match e with
-    | .cast ty s => pure (.cast ty (← rewriteFnPtrExpr rm s))
-    | .staticCast ty s => pure (.staticCast ty (← rewriteFnPtrExpr rm s))
-    | .reinterpretCast ty s => pure (.reinterpretCast ty (← rewriteFnPtrExpr rm s))
-    | .sizeofExpr s => pure (.sizeofExpr (← rewriteFnPtrExpr rm s))
-    | .unary op s => pure (.unary op (← rewriteFnPtrExpr rm s))
-    | .binary op l r => pure (.binary op (← rewriteFnPtrExpr rm l) (← rewriteFnPtrExpr rm r))
-    | .ternary c t f =>
-      pure (.ternary (← rewriteFnPtrExpr rm c) (← rewriteFnPtrExpr rm t) (← rewriteFnPtrExpr rm f))
-    | .field b fld => pure (.field (← rewriteFnPtrExpr rm b) fld)
-    | .arrow p fld => pure (.arrow (← rewriteFnPtrExpr rm p) fld)
-    | .index a i => pure (.index (← rewriteFnPtrExpr rm a) (← rewriteFnPtrExpr rm i))
     | .call [fn] isG args =>
       if fn == fnNullSentinelName then
         return .intLit 0 .u true
@@ -460,102 +322,42 @@ mutual
         let callee :: callArgs := args
           | throw "internal error: malformed function-pointer call sentinel"
         let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer dispatch table for '{sigKey}'"
+          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
         let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
-        return .call [tblNm] true (idxE :: callArgs')
+        return .call [mkCallTableCallee tblNm] true (idxE :: callArgs')
       pure (.call [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
-    | .call fn isG args => pure (.call fn isG (← args.mapM (rewriteFnPtrExpr rm)))
-    | .callExpr c args =>
-      pure (.callExpr (← rewriteFnPtrExpr rm c) (← args.mapM (rewriteFnPtrExpr rm)))
-    | .methodCall o m args =>
-      pure (.methodCall (← rewriteFnPtrExpr rm o) m (← args.mapM (rewriteFnPtrExpr rm)))
-    | .arrowMethodCall p m args =>
-      pure (.arrowMethodCall (← rewriteFnPtrExpr rm p) m (← args.mapM (rewriteFnPtrExpr rm)))
-    | .ctorCall ty args => pure (.ctorCall ty (← args.mapM (rewriteFnPtrExpr rm)))
-    | .stdMove s => pure (.stdMove (← rewriteFnPtrExpr rm s))
-    | .stdCall fn ts args => pure (.stdCall fn ts (← args.mapM (rewriteFnPtrExpr rm)))
-    | .optSome t v => pure (.optSome t (← rewriteFnPtrExpr rm v))
-    | .expOk t1 t2 v? => pure (.expOk t1 t2 (← v?.mapM (rewriteFnPtrExpr rm)))
-    | .expErr t1 t2 v => pure (.expErr t1 t2 (← rewriteFnPtrExpr rm v))
-    | .spanMake t p n =>
-      pure (.spanMake t (← rewriteFnPtrExpr rm p) (← rewriteFnPtrExpr rm n))
-    | .tupleLit es => pure (.tupleLit (← es.mapM (rewriteFnPtrExpr rm)))
-    | other => pure other
+    | other => AstMap.mapExprChildrenM (rewriteFnPtrExpr rm) other
 
   private partial def rewriteFnPtrLVal (rm : FnPtrRewriteMap) (lv : CppLVal) :
-      Except String CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← rewriteFnPtrExpr rm p))
-    | .arrow p fld => pure (.arrow (← rewriteFnPtrExpr rm p) fld)
-    | .index a i => pure (.index (← rewriteFnPtrExpr rm a) (← rewriteFnPtrExpr rm i))
-    | .dot b fld => pure (.dot (← rewriteFnPtrLVal rm b) fld)
-    | .exprDot b fld => pure (.exprDot (← rewriteFnPtrExpr rm b) fld)
+      Except String CppLVal :=
+    AstMap.mapLValExprsM (rewriteFnPtrExpr rm) lv
 
   private partial def rewriteFnPtrStmt (rm : FnPtrRewriteMap) (s : CppStmt) :
       Except String CppStmt := do
     match s with
-    | .block ss => pure (.block (← ss.mapM (rewriteFnPtrStmt rm)))
-    | .decl ty nm init =>
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (.expr (← rewriteFnPtrExpr rm e))
-        | .ctorArgs es => pure (.ctorArgs (← es.mapM (rewriteFnPtrExpr rm)))
-      pure (.decl ty nm init')
-    | .assign lv op? rhs =>
-      pure (.assign (← rewriteFnPtrLVal rm lv) op? (← rewriteFnPtrExpr rm rhs))
-    | .incDec lv isInc => pure (.incDec (← rewriteFnPtrLVal rm lv) isInc)
-    | .exprStmt e => pure (.exprStmt (← rewriteFnPtrExpr rm e))
     | .callStmt tgts [fn] isG args =>
-      let tgts' ← tgts.mapM fun
-        | .lval lv => do pure (.lval (← rewriteFnPtrLVal rm lv))
-        | other => pure other
+      let tgts' ← AstMap.mapCallTargetLValsM (rewriteFnPtrLVal rm) tgts
       if let some sigKey := parseFnCallSentinel? fn then
         let callee :: callArgs := args
           | throw "internal error: malformed function-pointer callStmt sentinel"
         let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer dispatch table for '{sigKey}'"
+          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
         let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
-        return .callStmt tgts' [tblNm] true (idxE :: callArgs')
+        return .callStmt tgts' [mkCallTableCallee tblNm] true (idxE :: callArgs')
       pure (.callStmt tgts' [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
-    | .callStmt tgts fn isG args =>
-      let tgts' ← tgts.mapM fun
-        | .lval lv => do pure (.lval (← rewriteFnPtrLVal rm lv))
-        | other => pure other
-      pure (.callStmt tgts' fn isG (← args.mapM (rewriteFnPtrExpr rm)))
-    | .ifStmt c t e? =>
-      pure (.ifStmt (← rewriteFnPtrExpr rm c) (← rewriteFnPtrStmt rm t)
-        (← e?.mapM (rewriteFnPtrStmt rm)))
-    | .whileStmt c b => pure (.whileStmt (← rewriteFnPtrExpr rm c) (← rewriteFnPtrStmt rm b))
-    | .doWhileStmt b c => pure (.doWhileStmt (← rewriteFnPtrStmt rm b) (← rewriteFnPtrExpr rm c))
-    | .forStmt i? c? st? b =>
-      pure (.forStmt (← i?.mapM (rewriteFnPtrStmt rm)) (← c?.mapM (rewriteFnPtrExpr rm))
-        (← st?.mapM (rewriteFnPtrStmt rm)) (← rewriteFnPtrStmt rm b))
-    | .switchStmt scrut arms =>
-      let arms' ← arms.mapM fun arm => do
-        pure {
-          arm with
-          vals := ← arm.vals.mapM (rewriteFnPtrExpr rm)
-          body := ← arm.body.mapM (rewriteFnPtrStmt rm)
-        }
-      pure (.switchStmt (← rewriteFnPtrExpr rm scrut) arms')
-    | .retStmt es => pure (.retStmt (← es.mapM (rewriteFnPtrExpr rm)))
-    | .labelStmt l inner => pure (.labelStmt l (← rewriteFnPtrStmt rm inner))
-    | .assumeStmt c => pure (.assumeStmt (← rewriteFnPtrExpr rm c))
-    | .checkStmt c ln => pure (.checkStmt (← rewriteFnPtrExpr rm c) ln)
-    | .assertStmt c ln => pure (.assertStmt (← rewriteFnPtrExpr rm c) ln)
-    | .staticAssertStmt c m => pure (.staticAssertStmt (← rewriteFnPtrExpr rm c) m)
-    | other => pure other
+    | other =>
+      AstMap.mapStmtChildrenM (rewriteFnPtrExpr rm) (rewriteFnPtrLVal rm)
+        (rewriteFnPtrStmt rm) other
 end
 
 /-- Pass 3.5 entry point: lowers function-pointer references, `nullptr` function pointers, and
-indirect function-pointer calls into 1-based `u32` tags + `PendingFnTable` specifications. -/
+indirect function-pointer calls into 1-based `u32` tags + `PendingVTable` `call_table`s. -/
 def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
-    Except String (CppUnit × SymbolTable × List PendingFnTable) := do
+    Except String (CppUnit × SymbolTable × List PendingVTable) := do
   -- 1. Scan all function-pointer sentinels and collect `(retTy, paramTys)` per `sigKey`
   let mut scan : FnPtrScan := {}
   let mut sigMap : Std.HashMap String (QualType × List QualType) := {}
@@ -631,7 +433,7 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
   -- Fast path: still rewrite any standalone `__cpp0_fnnull__` even if `sigOrder` is empty
   let mut sym := sym0
   let mut rm : FnPtrRewriteMap := {}
-  let mut fnTables : List PendingFnTable := []
+  let mut fnTables : List PendingVTable := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
   for sigKey in scan.sigOrder do
     let some (retTy, paramTys) := sigMap.get? sigKey
@@ -645,12 +447,15 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
       rm := { rm with tblBySig := rm.tblBySig.insert sigKey tblNm }
       let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
         { ty := pt, name := some s!"__fp_{k}" }
+      let calleeNm := mkCallTableCallee tblNm
       let fi : FnInfo := {
-        mangledName := tblNm, stem := tblNm, rawName := tblNm
-        retTy, params := idxParam :: namedPs, isStatic := true, isInline := false, hasDef := true
+        mangledName := calleeNm, stem := calleeNm, rawName := tblNm
+        retTy, params := idxParam :: namedPs, hasDef := true
       }
-      sym := { sym with fnByMangled := sym.fnByMangled.insert tblNm fi }
-      fnTables := fnTables ++ [{ name := tblNm, params := namedPs, retTy, targets }]
+      sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm fi }
+      fnTables := fnTables ++ [{
+        name := tblNm, thisParam? := none, params := namedPs, retTy, targets
+      }]
   -- Clear `isInline` on any function or static class method whose address enters a dispatch table,
   -- so `prune_inline := true` retains all indirect call targets!
   if !scan.allTargets.isEmpty then
@@ -707,199 +512,5 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
       pure (.constTable { td with init := ← td.init.mapM (rewriteFnPtrExpr rm) })
     | other => pure other
   pure ({ decls := decls' }, sym, fnTables)
-
-/-! ## Pass 5c: Post-SROA Closed-World Dispatch Function Synthesis & Topological Sort -/
-
-mutual
-  private partial def collectFnCalleesExpr (acc : List String) (e : CppExpr) : List String :=
-    match e with
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .stdMove s | .field s _ | .arrow s _ | .optSome _ s
-    | .expErr _ _ s => collectFnCalleesExpr acc s
-    | .expOk _ _ (some s) => collectFnCalleesExpr acc s
-    | .binary _ l r | .index l r | .spanMake _ l r =>
-      collectFnCalleesExpr (collectFnCalleesExpr acc l) r
-    | .ternary c t f =>
-      collectFnCalleesExpr (collectFnCalleesExpr (collectFnCalleesExpr acc c) t) f
-    | .call [fn] _ args => args.foldl collectFnCalleesExpr (acc ++ [fn])
-    | .call _ _ args | .ctorCall _ args | .stdCall _ _ args | .tupleLit args =>
-      args.foldl collectFnCalleesExpr acc
-    | .callExpr c args | .methodCall c _ args | .arrowMethodCall c _ args =>
-      args.foldl collectFnCalleesExpr (collectFnCalleesExpr acc c)
-    | _ => acc
-
-  private partial def collectFnCalleesLVal (acc : List String) (lv : CppLVal) : List String :=
-    match lv with
-    | .var _ => acc
-    | .deref p | .arrow p _ | .exprDot p _ => collectFnCalleesExpr acc p
-    | .index a i => collectFnCalleesExpr (collectFnCalleesExpr acc a) i
-    | .dot b _ => collectFnCalleesLVal acc b
-
-  private partial def collectFnCalleesStmt (acc : List String) (s : CppStmt) : List String :=
-    match s with
-    | .block ss => ss.foldl collectFnCalleesStmt acc
-    | .decl _ _ (.expr e) | .autoDecl _ _ e => collectFnCalleesExpr acc e
-    | .decl _ _ (.ctorArgs es) | .ctorDecl _ _ es | .retStmt es =>
-      es.foldl collectFnCalleesExpr acc
-    | .assign lv _ r => collectFnCalleesExpr (collectFnCalleesLVal acc lv) r
-    | .incDec lv _ => collectFnCalleesLVal acc lv
-    | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-    | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e => collectFnCalleesExpr acc e
-    | .callStmt tgts fn _ args =>
-      let a1 := match fn with | [f0] => acc ++ [f0] | _ => acc
-      let a2 := tgts.foldl (fun x t => match t with
-        | .lval lv => collectFnCalleesLVal x lv
-        | _ => x) a1
-      args.foldl collectFnCalleesExpr a2
-    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let a1 := collectFnCalleesStmt (collectFnCalleesExpr acc c) t
-      match e? with | some el => collectFnCalleesStmt a1 el | none => a1
-    | .whileStmt c b | .doWhileStmt b c =>
-      collectFnCalleesStmt (collectFnCalleesExpr acc c) b
-    | .forStmt i? c? st? b =>
-      let a1 := match i? with | some i => collectFnCalleesStmt acc i | none => acc
-      let a2 := match c? with | some c => collectFnCalleesExpr a1 c | none => a1
-      let a3 := match st? with | some st => collectFnCalleesStmt a2 st | none => a2
-      collectFnCalleesStmt a3 b
-    | .switchStmt scrut arms =>
-      arms.foldl (fun x arm => arm.body.foldl collectFnCalleesStmt x)
-        (collectFnCalleesExpr acc scrut)
-    | .labelStmt _ inner => collectFnCalleesStmt acc inner
-    | _ => acc
-end
-
-private partial def dfsFnTopoVisit (edges : Std.HashMap String (List String)) (nm : String)
-    (state : Std.HashMap String UInt8) (order : List String) :
-    Std.HashMap String UInt8 × List String :=
-  if state.getD nm 0 != 0 then (state, order)
-  else
-    let st1 := state.insert nm 1
-    let (st2, ord2) := (edges.getD nm []).foldl (fun (st, acc) c =>
-      if st.getD c 0 == 0 then dfsFnTopoVisit edges c st acc else (st, acc)) (st1, order)
-    (st2.insert nm 2, ord2 ++ [nm])
-
-private def topoSortFnDefsPostSroa (decls : List CppDecl) : List CppDecl := Id.run do
-  let mut defMap : Std.HashMap String FnDecl := {}
-  let mut origOrder : List String := []
-  for d in decls do
-    if let .fnDecl fd := d then
-      if fd.body.isSome && !defMap.contains fd.name then
-        defMap := defMap.insert fd.name fd
-        origOrder := origOrder ++ [fd.name]
-  let mut edges : Std.HashMap String (List String) := {}
-  for nm in origOrder do
-    let fd := defMap.get! nm
-    let rawCallees := (fd.body.getD []).foldl collectFnCalleesStmt []
-    let mut uniq : List String := []
-    for c in rawCallees do
-      if c != nm && defMap.contains c && !uniq.contains c then
-        uniq := uniq ++ [c]
-    edges := edges.insert nm uniq
-  let mut st : Std.HashMap String UInt8 := {}
-  let mut postOrder : List String := []
-  for nm in origOrder do
-    let (st', ord') := dfsFnTopoVisit edges nm st postOrder
-    st := st'
-    postOrder := ord'
-  let sortedFnDecls := postOrder.map fun nm => CppDecl.fnDecl (defMap.get! nm)
-  let mut emittedDefs := false
-  let mut out : List CppDecl := []
-  for d in decls do
-    match d with
-    | .fnDecl fd =>
-      if fd.body.isNone then
-        out := out ++ [d]
-      else if !emittedDefs then
-        emittedDefs := true
-        out := out ++ sortedFnDecls
-    | other =>
-      out := out ++ [other]
-  return out
-
-private def mkUnreachableRetTail (sym : SymbolTable) (flatRet : QualType) : List CppStmt :=
-  match flatRet.ty with
-  | .void => []
-  | .ref inner =>
-    [.retStmt [.unary .deref (.cast (QualType.plain (.ptr inner)) .nullptr)]]
-  | .tuple ts => Id.run do
-    let mut pre : List CppStmt := []
-    let mut vals : List CppExpr := []
-    for idx in [:ts.length] do
-      let t := ts[idx]!
-      if (classNameOfQualType? sym t).isSome then
-        let tmp := s!"__fu_{idx}"
-        pre := pre ++ [.decl t tmp .zeroInit]
-        vals := vals ++ [.var tmp]
-      else
-        vals := vals ++ [zeroExprForQualType sym t]
-    return pre ++ [.retStmt vals]
-  | _ =>
-    if (classNameOfQualType? sym flatRet).isSome then
-      [.decl flatRet "__fu_0" .zeroInit, .retStmt [.var "__fu_0"]]
-    else
-      [.retStmt [zeroExprForQualType sym flatRet]]
-
-/-- Finalize `PendingFnTable`s after `ClassRaiiLower` + `StdTypes`, synthesizing closed-world
-dispatch functions with `c0_assume(false)` (`.hlt` / `.ub`) out-of-bounds guards and topologically
-ordering defined functions callees-first. -/
-def finalizeFnPtrTables (fnTables : List PendingFnTable) (sym0 : SymbolTable)
-    (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
-  if fnTables.isEmpty then
-    return (unit, sym0)
-  let mut sym := sym0
-  let mut synthDecls : List CppDecl := []
-  let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
-  for ft in fnTables do
-    let mut flatPs : List ParamDecl := []
-    for idx in [:ft.params.length] do
-      let p := ft.params[idx]!
-      let baseNm := p.name.getD s!"__fp_{idx}"
-      if isStdSroaQualTy p.ty then
-        let comps ← sroaComponents sym p.ty
-        flatPs := flatPs ++ comps.zipIdx.map fun (ct, k) =>
-          { ty := ct, name := some s!"{baseNm}__s_{k}" }
-      else if let some (_, sFlat) := sroaFieldsOfValueQual? sym p.ty then
-        flatPs := flatPs ++ sFlat.map fun (sf, ct) =>
-          { ty := ct, name := some s!"{baseNm}__f_{sf}" }
-      else
-        flatPs := flatPs ++ [{ p with name := some baseNm }]
-    let flatRet : QualType ←
-      if isStdSroaQualTy ft.retTy then
-        let comps ← sroaComponents sym ft.retTy
-        match comps with
-        | [c0] => pure c0
-        | _ => pure (QualType.plain (.tuple comps))
-      else if let some (_, sFlat) := sroaFieldsOfValueQual? sym ft.retTy then
-        match sFlat with
-        | [(_, c0)] => pure c0
-        | _ => pure (QualType.plain (.tuple (sFlat.map (·.2))))
-      else
-        pure ft.retTy
-    if let some fi := sym.fnByMangled.get? ft.name then
-      let fi' := { fi with retTy := flatRet, params := idxParam :: flatPs }
-      sym := { sym with fnByMangled := sym.fnByMangled.insert ft.name fi' }
-    let argVars : List CppExpr := flatPs.map fun p => .var (p.name.getD "__fp")
-    let mut bodyStmts : List CppStmt := []
-    for j in [:ft.targets.length] do
-      let tgt := ft.targets[j]!
-      let cond := CppExpr.binary .eq (.var "__fidx") (.intLit (Int.ofNat j) .u true)
-      let armBody : List CppStmt :=
-        match flatRet.ty with
-        | .void =>
-          [.callStmt [] [tgt] true argVars, .retStmt []]
-        | .tuple ts =>
-          let rTgts := ts.zipIdx.map fun (t, k) => CppCallTarget.decl t s!"__fr_{k}"
-          let rVars := (List.range ts.length).map fun k => CppExpr.var s!"__fr_{k}"
-          [.callStmt rTgts [tgt] true argVars, .retStmt rVars]
-        | _ =>
-          [.retStmt [.call [tgt] true argVars]]
-      bodyStmts := bodyStmts ++ [.ifStmt cond (.block armBody) none]
-    bodyStmts := bodyStmts ++ (.assumeStmt (.boolLit false) :: mkUnreachableRetTail sym flatRet)
-    synthDecls := synthDecls ++ [.fnDecl {
-      name := ft.name, isStatic := true, isInline := false
-      retTy := flatRet, params := idxParam :: flatPs, body := some bodyStmts
-    }]
-  let sortedDecls := topoSortFnDefsPostSroa (unit.decls ++ synthDecls)
-  pure ({ decls := sortedDecls }, sym)
 
 end LeanQbe.T.Frontend.C0.Cpp

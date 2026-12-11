@@ -168,7 +168,7 @@ private theorem ev_set_res_sz_oom {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 
       (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
     ElimVarInv F F0 F_cur hp h0 vs0 R ((h.set_res_sz v).set_oom 1#64) vs m' :=
   elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl rfl hm'
 
 private theorem ev_res_unit_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp r_off rpI rs1 : BitVec 64}

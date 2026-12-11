@@ -81,7 +81,7 @@ private theorem flushHdr_frame {h0 h1 : FullHdr} {vs0 vs1 : ArrVals}
     BveFlushFrame h0 (flushHdr h1 ni nr ag wu) :=
   ⟨hfr.hdr.cfg, hfr.hdr.cur_vars, hfr.arena_len, hfr.hdr.min_clr_len, hfr.hdr.delayed_len,
    hfr.hdr.extend_len, hfr.hdr.tmp_len, hfr.hdr.d_cur, hfr.hdr.d_val, hfr.fuel,
-   hfr.dense_mode, hl0⟩
+   hfr.dense_mode, hl0, hfr.first_reducible⟩
 
 private theorem flushHdr_bounds {h1 : FullHdr} (hb : DenseHdrBounds h1)
     (ni nr ag wu : BitVec 64) : DenseHdrBounds (flushHdr h1 ni nr ag wu) :=
@@ -1211,7 +1211,7 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         exact hQ (h0.inconsistent == 0#64) h0 vs0 m
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcl0⟩
+          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcl0, rfl⟩
           hb0 hl0_arr hw0 hnd0 rfl rfl (fun _ => rfl)
           (fun hh h2 => ⟨⟨rfl, fun _ _ _ => rfl⟩, hhi0 hh h2⟩)
           (fun hf => coreWitnessInv_inconsistent_unsat hw0 fun heq => by rw [heq] at hf; simp at hf)
@@ -1567,7 +1567,8 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
               exact hQ false h1 vs1 m1
                 ⟨hfr1.hdr.cfg, hfr1.hdr.cur_vars, hfr1.arena_len, hfr1.hdr.min_clr_len,
                  hfr1.hdr.delayed_len, hfr1.hdr.extend_len, hfr1.hdr.tmp_len, hfr1.hdr.d_cur,
-                 hfr1.hdr.d_val, hfr1.fuel, hfr1.dense_mode, hlw1.cur_level_zero⟩
+                 hfr1.hdr.d_val, hfr1.fuel, hfr1.dense_mode, hlw1.cur_level_zero,
+                 hfr1.first_reducible⟩
                 hb1 hl1_arr hcw1 hnd1 hfr1.arena_refs rfl (fun _ => rfl)
                 (fun hh h2 => ⟨⟨rfl, fun _ _ _ => rfl⟩, hhi1 hh (by rw [hsc1_eq]; exact h2)⟩)
                 (fun _ => (huns1 hokf).1) hm1_full

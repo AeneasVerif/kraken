@@ -40,23 +40,23 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 def fn19_dbusAxiFullOut : ModWordFn := flattenModQFnsOpt [] DbusAxi.dbusAxiFullOut.body
 def fn20_csrTrapEarly : ModWordFn := flattenModQFnsOpt [] CsrTrap.csrTrapEarlyMod.body
 def fn21_mmuLookup : ModWordFn := flattenModQFnsOpt [] Mmu.mmuLookup.body
-def fn22_icacheLookup : ModWordFn := flattenModQFnsOpt [] ICache.qICacheLookup.body
+def fn22_icacheLookup : ModWordFn := flattenModQFnsOpt [] ICache.icacheLookupFn
 def fn23_rvcDecomp : ModWordFn := flattenModQFnsOpt [] Decode.rvcDecomp.body
 def fn24_rv32Decode : ModWordFn := flattenModQFnsOpt [] Decode.rv32Decode.body
 def fn25_dcacheWbComb : ModWordFn := flattenModQFnsOpt [] DataCache.dcacheWbCombMod.body
-def fn26_srcPlugin : ModWordFn := flattenModQFnsOpt [] AluBranchShift.qSrcPlugin.body
-def fn27_intAlu : ModWordFn := flattenModQFnsOpt [] AluBranchShift.qIntAlu.body
-def fn28_branchUnit : ModWordFn := flattenModQFnsOpt [] AluBranchShift.qBranchUnit.body
-def fn29_shiftStage1 : ModWordFn := flattenModQFnsOpt [] AluBranchShift.qShiftStage1.body
-def fn30_memResultMux : ModWordFn := flattenModQFnsOpt [] AluBranchShift.qMemResultMux.body
+def fn26_srcPlugin : ModWordFn := flattenModQFnsOpt [] AluBranchShift.srcPluginFn
+def fn27_intAlu : ModWordFn := flattenModQFnsOpt [] AluBranchShift.intAluFn
+def fn28_branchUnit : ModWordFn := flattenModQFnsOpt [] AluBranchShift.branchUnitFn
+def fn29_shiftStage1 : ModWordFn := flattenModQFnsOpt [] AluBranchShift.shiftStage1Fn
+def fn30_memResultMux : ModWordFn := flattenModQFnsOpt [] AluBranchShift.memResultMuxFn
 def fn31_lsuStoreAlign : ModWordFn := flattenModQFnsOpt [] Lsu.lsuStoreAlignMod.body
-def fn32_wbStageComb : ModWordFn := flattenModQFnsOpt [] RegFile.qWbStageComb.body
+def fn32_wbStageComb : ModWordFn := flattenModQFnsOpt [] RegFile.wbStageCombFn
 def fn33_csrRmw : ModWordFn := flattenModQFnsOpt [] CsrTrap.csrRmwMod.body
 def fn34_wbCommitEval : ModWordFn := flattenModQFnsOpt [] PipeArb.wbCommitEval.body
 def fn35_resolveOperand : ModWordFn := flattenModQFnsOpt [] RegFile.resolveOperand.body
 def fn36_fourStageArb : ModWordFn := flattenModQFnsOpt [] PipeArb.fourStageArb.body
 def fn37_jumpArb : ModWordFn := flattenModQFnsOpt [] PipeArb.jumpArb.body
-def fn38_nextPc : ModWordFn := flattenModQFnsOpt [] Fetch.qNextPc.body
+def fn38_nextPc : ModWordFn := flattenModQFnsOpt [] Fetch.nextPcFn
 
 /-- All `20` combinational `VexRiscv` leaf functions (`19..38`). -/
 def vexCombFns : Array ModWordFn :=
@@ -134,23 +134,31 @@ theorem vexComb_checkWf (pkg : ModWordPkg) :
   | 0, _  => exact flattenModQFnsOpt_checkWf pkg 19 [] _ DbusAxi.dbusAxiFullOut_wf trivial
   | 1, _  => exact flattenModQFnsOpt_checkWf pkg 20 [] _ CsrTrap.csrTrapEarlyMod_wf trivial
   | 2, _  => exact flattenModQFnsOpt_checkWf pkg 21 [] _ Mmu.mmuLookup_wf trivial
-  | 3, _  => exact flattenModQFnsOpt_checkWf pkg 22 [] _ ICache.qICacheLookup_wf trivial
+  | 3, _  => exact flattenModQFnsOpt_checkWf pkg 22 [] ICache.icacheLookupFn
+               ICache.icacheLookupFn_wf trivial
   | 4, _  => exact flattenModQFnsOpt_checkWf pkg 23 [] _ Decode.rvcDecomp_wf trivial
   | 5, _  => exact flattenModQFnsOpt_checkWf pkg 24 [] _ Decode.rv32Decode_wf trivial
   | 6, _  => exact flattenModQFnsOpt_checkWf pkg 25 [] _ DataCache.dcacheWbCombMod_wf trivial
-  | 7, _  => exact flattenModQFnsOpt_checkWf pkg 26 [] _ AluBranchShift.qSrcPlugin_wf trivial
-  | 8, _  => exact flattenModQFnsOpt_checkWf pkg 27 [] _ AluBranchShift.qIntAlu_wf trivial
-  | 9, _  => exact flattenModQFnsOpt_checkWf pkg 28 [] _ AluBranchShift.qBranchUnit_wf trivial
-  | 10, _ => exact flattenModQFnsOpt_checkWf pkg 29 [] _ AluBranchShift.qShiftStage1_wf trivial
-  | 11, _ => exact flattenModQFnsOpt_checkWf pkg 30 [] _ AluBranchShift.qMemResultMux_wf trivial
+  | 7, _  => exact flattenModQFnsOpt_checkWf pkg 26 [] AluBranchShift.srcPluginFn
+               AluBranchShift.srcPluginFn_wf trivial
+  | 8, _  => exact flattenModQFnsOpt_checkWf pkg 27 [] AluBranchShift.intAluFn
+               AluBranchShift.intAluFn_wf trivial
+  | 9, _  => exact flattenModQFnsOpt_checkWf pkg 28 [] AluBranchShift.branchUnitFn
+               AluBranchShift.branchUnitFn_wf trivial
+  | 10, _ => exact flattenModQFnsOpt_checkWf pkg 29 [] AluBranchShift.shiftStage1Fn
+               AluBranchShift.shiftStage1Fn_wf trivial
+  | 11, _ => exact flattenModQFnsOpt_checkWf pkg 30 [] AluBranchShift.memResultMuxFn
+               AluBranchShift.memResultMuxFn_wf trivial
   | 12, _ => exact flattenModQFnsOpt_checkWf pkg 31 [] _ Lsu.lsuStoreAlignMod_wf trivial
-  | 13, _ => exact flattenModQFnsOpt_checkWf pkg 32 [] _ RegFile.qWbStageComb_wf trivial
+  | 13, _ => exact flattenModQFnsOpt_checkWf pkg 32 [] RegFile.wbStageCombFn
+               RegFile.wbStageCombFn_wf trivial
   | 14, _ => exact flattenModQFnsOpt_checkWf pkg 33 [] _ CsrTrap.csrRmwMod_wf trivial
   | 15, _ => exact flattenModQFnsOpt_checkWf pkg 34 [] _ PipeArb.wbCommitEval_wf trivial
   | 16, _ => exact flattenModQFnsOpt_checkWf pkg 35 [] _ RegFile.resolveOperand_wf trivial
   | 17, _ => exact flattenModQFnsOpt_checkWf pkg 36 [] _ PipeArb.fourStageArb_wf trivial
   | 18, _ => exact flattenModQFnsOpt_checkWf pkg 37 [] _ PipeArb.jumpArb_wf trivial
-  | 19, _ => exact flattenModQFnsOpt_checkWf pkg 38 [] _ Fetch.qNextPc_wf trivial
+  | 19, _ => exact flattenModQFnsOpt_checkWf pkg 38 [] Fetch.nextPcFn
+               Fetch.nextPcFn_wf trivial
   | _ + 20, h => omega
 
 end

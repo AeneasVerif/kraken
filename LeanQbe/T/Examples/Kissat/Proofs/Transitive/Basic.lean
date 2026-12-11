@@ -14,9 +14,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers, `ArrSet` Splits & Callee Specs for `Proofs.Transitive`
@@ -38,6 +38,8 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
+
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (m6ExtW2aRel_refl m6ExtW2aRel_trans)
 
 /-! ## 1. Pure BitVec & Literal Arithmetic Helpers -/
 
@@ -494,12 +496,7 @@ public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVa
   · subst hba; rw [ArrVals.get_set_self, hlen]; exact hl b hb
   · rw [ArrVals.get_set_ne vs hba]; exact hl b hb
 
-public theorem arrLensOk_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h')
-    {as : List ArrayFieldTag} {vs : ArrVals} (hl : ArrLensOk h as vs) :
-    ArrLensOk h' as vs := by
-  intro a ha
-  rw [expectedArrLen_congr_hdr hc a]
-  exact hl a ha
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (arrLensOk_congr_hdr)
 
 public theorem denseHdrBounds_congr_watch {h h' : FullHdr} (hb : DenseHdrBounds h)
     (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
@@ -652,7 +649,7 @@ public theorem transLitFrame_of_hdrStep {h h' : FullHdr}
     (hs : TransLitHdrStep h h') (hdm : h.dense_mode = 0#64) (hl0 : h.cur_level = 0#64) :
     TransLitFrame h h' := by
   rw [hs]
-  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
 
 public theorem transLitHdrStep_addTicksHdr (h : FullHdr) (ticks : BitVec 64) :
     TransLitHdrStep h (Spec.Tiers.addTicksHdr h ticks) := by

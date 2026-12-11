@@ -1321,65 +1321,112 @@ def summarize_records(
     }
 
 
+def write_json_report(out_json: Path | None, payload: Any) -> None:
+    if out_json is not None:
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        out_json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def write_tsv_report(
+    out_tsv: Path | None, cols: Sequence[str], rows: Sequence[dict[str, Any]]
+) -> None:
+    if out_tsv is not None:
+        out_tsv.parent.mkdir(parents=True, exist_ok=True)
+        with out_tsv.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(row)
+
+
 def _write_outputs(
     summary: dict[str, Any],
     records: Sequence[FileRunRecord],
     out_json: Path | None,
     out_tsv: Path | None,
 ) -> None:
-    if out_json is not None:
-        out_json.parent.mkdir(parents=True, exist_ok=True)
-        out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    if out_tsv is not None:
-        out_tsv.parent.mkdir(parents=True, exist_ok=True)
-        cols = [
-            "relpath",
-            "pool",
-            "expected_verdict",
-            "verdict",
-            "returncode",
-            "holes",
-            "nodes",
-            "steps",
-            "checked_steps",
-            "wall_ms",
-            "rss_kb",
-            "static_cmds",
-            "static_steps",
-            "static_ab_only",
-            "compare_verdict",
-            "verdict_parity",
-            "detail",
-        ]
-        with out_tsv.open("w", encoding="utf-8", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", extrasaction="ignore")
-            writer.writeheader()
-            for r in records:
-                writer.writerow(asdict(r))
+    write_json_report(out_json, summary)
+    cols = [
+        "relpath",
+        "pool",
+        "expected_verdict",
+        "verdict",
+        "returncode",
+        "holes",
+        "nodes",
+        "steps",
+        "checked_steps",
+        "wall_ms",
+        "rss_kb",
+        "static_cmds",
+        "static_steps",
+        "static_ab_only",
+        "compare_verdict",
+        "verdict_parity",
+        "detail",
+    ]
+    write_tsv_report(out_tsv, cols, [asdict(r) for r in records])
 
 
 def _default_corpus_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "test" / "cpc" / "corpus"
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_common_cli_args(
+    parser: argparse.ArgumentParser, *, default_timeout: float = 60.0
+) -> None:
+    """Register CLI flags shared by `run_corpus.py` and `run_mutants.py`."""
     parser.add_argument("--cmd", required=True, help="checker command (supports {cpc}, {smt2})")
-    parser.add_argument(
-        "--compare-cmd",
-        default=None,
-        help="optional reference checker command for differential verdict parity (G1.1)",
-    )
     parser.add_argument(
         "--corpus-dir",
         type=Path,
         default=None,
-        help="corpus directory (default: test/cpc/corpus)",
+        help="directory of .cpc fixtures (default: test/cpc/corpus)",
     )
     parser.add_argument("--manifest", type=Path, default=None, help="optional TSV/JSON manifest")
     parser.add_argument("--only", action="append", default=[], help="substring filter (repeatable)")
     parser.add_argument(
         "--exclude", action="append", default=[], help="substring exclusion (repeatable)"
+    )
+    parser.add_argument("--jobs", type=int, default=4, help="parallel workers (default: 4)")
+    parser.add_argument("--timeout", type=float, default=default_timeout, help="timeout seconds")
+    parser.add_argument("--stdin", action="store_true", help="feed .cpc file via stdin")
+    parser.add_argument("--pass-smt2", action="store_true", help="append paired .smt2 path")
+    parser.add_argument("--steps-only", action="store_true", help="treat check:true as accept")
+    parser.add_argument("--out-json", type=Path, default=None)
+    parser.add_argument("--out-tsv", type=Path, default=None)
+    parser.add_argument("--quiet", action="store_true")
+
+
+def discover_cli_items(args: argparse.Namespace, *, mode: str) -> list[CorpusItem] | None:
+    """Discover `.cpc` fixtures from parsed CLI args, reporting errors to stderr."""
+    corpus_dir = args.corpus_dir
+    if corpus_dir is None and args.manifest is None:
+        corpus_dir = _default_corpus_dir()
+    try:
+        items = discover_corpus(
+            corpus_dir,
+            manifest_path=args.manifest,
+            only=args.only,
+            exclude=args.exclude,
+            mode=mode,
+        )
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return None
+    if not items:
+        print("error: no .cpc fixtures discovered", file=sys.stderr)
+        return None
+    return items
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_common_cli_args(parser, default_timeout=60.0)
+    parser.add_argument(
+        "--compare-cmd",
+        default=None,
+        help="optional reference checker command for differential verdict parity (G1.1)",
     )
     parser.add_argument(
         "--mode",
@@ -1387,11 +1434,6 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="expected verdict interpretation mode (default: auto)",
     )
-    parser.add_argument("--jobs", type=int, default=4, help="parallel workers (default: 4)")
-    parser.add_argument("--timeout", type=float, default=60.0, help="per-file timeout seconds")
-    parser.add_argument("--stdin", action="store_true", help="feed .cpc file via stdin")
-    parser.add_argument("--pass-smt2", action="store_true", help="append paired .smt2 path")
-    parser.add_argument("--steps-only", action="store_true", help="treat check:true as accept")
     parser.add_argument(
         "--gate",
         action="append",
@@ -1407,28 +1449,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-counts", action="store_true")
     parser.add_argument("--scale-json", type=Path, default=None)
     parser.add_argument("--max-slope", type=float, default=1.1)
-    parser.add_argument("--out-json", type=Path, default=None)
-    parser.add_argument("--out-tsv", type=Path, default=None)
-    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
-    corpus_dir = args.corpus_dir
-    if corpus_dir is None and args.manifest is None:
-        corpus_dir = _default_corpus_dir()
-
-    try:
-        items = discover_corpus(
-            corpus_dir,
-            manifest_path=args.manifest,
-            only=args.only,
-            exclude=args.exclude,
-            mode=args.mode,
-        )
-    except FileNotFoundError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    if not items:
-        print("error: no .cpc fixtures discovered", file=sys.stderr)
+    items = discover_cli_items(args, mode=args.mode)
+    if items is None:
         return 2
 
     gates: list[str] = []

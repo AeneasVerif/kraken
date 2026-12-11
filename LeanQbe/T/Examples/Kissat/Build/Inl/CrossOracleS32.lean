@@ -322,8 +322,7 @@ namespace LeanQbe.T.CrossOracleS32
    15393166984194, 2199157478656, 1099629068352, 70373072700672, 1103823373312, 1689962256860673,
    1973666372255745]
 @[expose] def cd_arm_kissat_substitute_eliminate_vars_c2 : List Nat :=
-  [292474404798723, 1112480416001, 18018805179548672, 562954248454144, 4294983684,
-   1692182771663108, 849922488336643, 257]
+  cd_x64_kissat_substitute_eliminate_vars_c2
 @[expose] def cd_arm_kissat_substitute_eliminate_vars : List Nat :=
   cd_arm_kissat_substitute_eliminate_vars_c0 ++ cd_arm_kissat_substitute_eliminate_vars_c1
   ++ cd_arm_kissat_substitute_eliminate_vars_c2

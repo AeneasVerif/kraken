@@ -13,16 +13,18 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import Any, Callable
 
 sys.dont_write_bytecode = True
 
@@ -34,6 +36,7 @@ for _p in (str(PERF_DIR), str(ROOT / "test/common")):
 
 import asm_census as ac  # noqa: E402
 from bench_util import geomean, parse_arch_list as parse_arches  # noqa: E402
+import c0_extract_common as cec0  # noqa: E402
 import dup_edge_blocks as deb  # noqa: E402
 import link_native  # noqa: E402
 
@@ -127,201 +130,21 @@ def parse_suites(
     return out
 
 
-def _unescape_lean_c0_str(raw: str) -> str:
-    return (
-        raw.replace('\\"', '"')
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\\\", "\\")
-    )
+_unescape_lean_c0_str = cec0.unescape_lean_c0_str
+BITBLAST_CORE_LEAN_FILES = cec0.BITBLAST_CORE_LEAN_FILES
+_extract_c0_headers = cec0.extract_c0_headers
+_extract_bn_c0 = cec0.extract_bn_c0
+_dump_c0_tu = cec0.dump_c0_tu
+extract_sundance_check_c0 = cec0.extract_sundance_check_c0
+extract_checkcore_ext_c0 = cec0.extract_checkcore_ext_c0
 
 
 def _c0_header_re():
-    import re
-    return re.compile(r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"', re.S)
+    return cec0.C0_HEADER_RE
 
 
 def _c0_block_re():
-    import re
-    return re.compile(
-        r'(?:(?:sundance_c0!|grind_c0!|rt_r1_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)'
-        r'|(?:run_cmd\s+)?elabProjectC0(?:\s*\([^)]*\))?\s+`([A-Za-z0-9_]+))'
-        r'\s+"((?:\\.|[^"\\])*)"',
-        re.S,
-    )
-
-
-def _extract_c0_headers(
-    root: pathlib.Path, rel_files: list[str], inc_dir: pathlib.Path
-) -> None:
-    inc_dir.mkdir(parents=True, exist_ok=True)
-    hdr_re = _c0_header_re()
-    for rel in rel_files:
-        hdr_txt = (root / rel).read_text(encoding="utf-8")
-        for m in hdr_re.finditer(hdr_txt):
-            (inc_dir / m.group(1)).write_text(
-                f"#pragma once\n{_unescape_lean_c0_str(m.group(2))}\n", encoding="utf-8"
-            )
-
-
-def _extract_bn_c0(
-    root: pathlib.Path, wanted_bn: set[str], dest: pathlib.Path
-) -> pathlib.Path:
-    import re
-
-    if dest.is_file():
-        return dest
-    blk_re = _c0_block_re()
-    r1_txt = (root / "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean").read_text(encoding="utf-8")
-    r1_m = blk_re.search(r1_txt)
-    if not r1_m:
-        raise RuntimeError("Failed to locate rt_r1_c0! block in LcnfC0BigNum.lean")
-    r1_body = _unescape_lean_c0_str(r1_m.group(3))
-    fn_re = re.compile(
-        r"^(?:u64|i64|u32|i32|void|bool)\s+(bn_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", re.M
-    )
-    kept = ['#include "c0.h"\n']
-    seen_bn: set[str] = set()
-    for fm in fn_re.finditer(r1_body):
-        fn_name = fm.group(1)
-        if fn_name not in wanted_bn:
-            continue
-        seen_bn.add(fn_name)
-        pos = fm.end() - 1
-        depth = 0
-        while pos < len(r1_body):
-            if r1_body[pos] == "{":
-                depth += 1
-            elif r1_body[pos] == "}":
-                depth -= 1
-                if depth == 0:
-                    pos += 1
-                    break
-            pos += 1
-        kept.append(r1_body[fm.start() : pos])
-    missing = wanted_bn - seen_bn
-    if missing:
-        raise RuntimeError(f"Missing BigNum functions in LcnfC0BigNum.lean: {sorted(missing)}")
-    dest.write_text("\n\n".join(kept) + "\n", encoding="utf-8")
-    return dest
-
-
-def _dump_c0_tu(
-    root: pathlib.Path,
-    rel_files: list[str],
-    dest: pathlib.Path,
-    *,
-    only_blocks: dict[str, set[str]] | None = None,
-) -> pathlib.Path:
-    if dest.is_file():
-        return dest
-    blk_re = _c0_block_re()
-    parts = ['#include "c0.h"\n']
-    for rel in rel_files:
-        txt = (root / rel).read_text(encoding="utf-8")
-        allowed = only_blocks.get(rel) if only_blocks else None
-        matched = 0
-        for bm in blk_re.finditer(txt):
-            bname = bm.group(1) or bm.group(2)
-            if allowed is not None and bname not in allowed:
-                continue
-            matched += 1
-            parts.append(f"/* {rel}:{bname} */\n{_unescape_lean_c0_str(bm.group(3))}\n")
-        if matched == 0:
-            raise RuntimeError(f"Failed to extract C0 block(s) from {rel} (allowed={allowed})")
-    dest.write_text("\n".join(parts), encoding="utf-8")
-    return dest
-
-
-def extract_sundance_check_c0(
-    root: pathlib.Path, out_dir: pathlib.Path
-) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for `sundanceCheckModule` (145 verified functions)."""
-    inc_dir = out_dir / "sundance_chk_inc"
-    _extract_c0_headers(root, ["LeanQbe/T/Examples/Sundance/Check/Header.lean"], inc_dir)
-    bn_c = _extract_bn_c0(
-        root,
-        {"bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp", "bn_add", "bn_mul"},
-        out_dir / "sundance_chk_bn.c",
-    )
-    sub_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
-        ],
-        out_dir / "sundance_chk_sub.c",
-    )
-    chk_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/Sundance/Check/Validate.lean",
-            "LeanQbe/T/Examples/Sundance/Check/Rules.lean",
-            "LeanQbe/T/Examples/Sundance/Check/SubCcLfk.lean",
-            "LeanQbe/T/Examples/Sundance/Check/SubBvpLrat.lean",
-            "LeanQbe/T/Examples/Sundance/Check/Full.lean",
-        ],
-        out_dir / "sundance_chk_core.c",
-    )
-    return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
-
-
-def extract_checkcore_ext_c0(
-    root: pathlib.Path, out_dir: pathlib.Path
-) -> tuple[pathlib.Path, list[pathlib.Path]]:
-    """Extract pure C99 C0 TUs for unified 292-fn `checkCoreExtMod` (`cpc_check_sundance_core_bytes`)."""
-    inc_dir = out_dir / "checkcore_ext_inc"
-    _extract_c0_headers(
-        root,
-        [
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Header.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/RulesHeader.lean",
-        ],
-        inc_dir,
-    )
-    bn_c = _extract_bn_c0(
-        root,
-        {
-            "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-            "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
-        },
-        out_dir / "checkcore_ext_bn.c",
-    )
-    sub_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
-            "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramFast.lean",
-            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramBn.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/MonProg.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/Bv64Prog.lean",
-            "LeanQbe/T/Examples/GrindCheckers/CommRing/IntProg.lean",
-        ],
-        out_dir / "checkcore_ext_sub.c",
-    )
-    # Guard against duplicate `cpc_dispatch_rule`: skip `DispatchFail.cpc_replay_dispatch_fail`
-    # and `CtrlEntry.cpc_replay_ctrl_entry` in `Replay.lean` (`SubAcCrpLia.lean` defines it).
-    chk_c = _dump_c0_tu(
-        root,
-        [
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Validate.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/ValidateExt.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Rules.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean",
-            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean",
-        ],
-        out_dir / "checkcore_ext_core.c",
-        only_blocks={"LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean": {"cpc_replay"}},
-    )
-    return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
+    return cec0.DEFAULT_C0_BLOCK_RE
 
 
 def _run(cmd: list[str], cwd: pathlib.Path | None = None, env: dict[str, str] | None = None,
@@ -381,6 +204,213 @@ def _compile_csrc_o1(
     ko.with_suffix(".o.sha256").write_text(digest + "\n", encoding="utf-8")
 
 
+ARCH_LEAN_SPEC: dict[str, dict[str, str]] = {
+    "x86_64": {
+        "isa_mod": "LeanQbe.T.Amd64.Isa",
+        "pr_mod": "LeanQbe.T.Amd64.PrintATTAlign",
+        "arch_ns": "LeanQbe.T.Amd64",
+        "isa_expr": "x64Isa",
+        "legal_expr": "x64LegalTarget",
+        "aligned_fn": "toATTAligned",
+        "unaligned_fn": "toATTWithAlign none c (some entryAlignDirective) none",
+        "is_arm": "false",
+    },
+    "aarch64": {
+        "isa_mod": "LeanQbe.T.Arm64.Isa",
+        "pr_mod": "LeanQbe.T.Arm64.PrintAlign",
+        "arch_ns": "LeanQbe.T.Arm64",
+        "isa_expr": "armIsa",
+        "legal_expr": "armLegalTarget",
+        "aligned_fn": '(fun c => ".p2align 2\\n" ++ toAsmAligned c)',
+        "unaligned_fn": '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)',
+        "is_arm": "true",
+    },
+}
+
+
+def run_parallel(fn: Callable[..., Any], items: list[Any], max_workers: int) -> list[Any]:
+    """Execute `fn` over each item in parallel with a bounded thread pool."""
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as ex:
+        futs = [ex.submit(fn, it) for it in items]
+        return [fut.result() for fut in futs]
+
+
+def clean_lean_env(*extra_drop: str) -> dict[str, str]:
+    drop = {"CC", "LEAN_CC", "AARCH64_CC", "C_INCLUDE_PATH", "CPATH", *extra_drop}
+    return {k: v for k, v in os.environ.items() if k not in drop}
+
+
+def find_leanc(root: pathlib.Path, env: dict[str, str] | None = None) -> str:
+    """Resolve Lean's bundled `leanc` compiler."""
+    hit = shutil.which("leanc", path=(env or os.environ).get("PATH"))
+    if hit:
+        return hit
+    return _run(["lake", "env", "which", "leanc"], cwd=root, env=env, timeout=60.0).stdout.strip()
+
+
+def run_build_bounded(
+    root: pathlib.Path,
+    targets: list[str],
+    *,
+    jobs: int = 8,
+    mem: str = "24G",
+    timeout: float = 1200.0,
+    stop_beam: bool = True,
+    clean_cpath: bool = False,
+) -> None:
+    """Stop `lean-beam` (if requested) and build `targets` via `scripts/build_bounded.sh --wfail`."""
+    if not targets:
+        return
+    if stop_beam:
+        subprocess.run(
+            ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
+            cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        )
+    cmd = ["bash", str(root / "scripts/build_bounded.sh"),
+           "-j", str(max(1, jobs)), "-m", mem, "-t", str(int(timeout)), "--wfail", *targets]
+    if clean_cpath:
+        cmd = ["env", "-u", "C_INCLUDE_PATH", "-u", "CPATH", *cmd]
+    _run(cmd, cwd=root, timeout=timeout)
+
+
+def probe_and_link_emit_bin(
+    root: pathlib.Path,
+    emit_lean: pathlib.Path,
+    work_dir: pathlib.Path,
+    obj_dir: pathlib.Path,
+    out_bin: pathlib.Path,
+    *,
+    probe_name: str = "StageEmitLinkProbe.lean",
+    rsp_name: str = "stage_emit.rsp",
+    jobs: int = 8,
+    env: dict[str, str] | None = None,
+) -> pathlib.Path:
+    """Compile a standalone Lean emitter `.lean` -> `.c`/`.o`, probe closure deps, and link."""
+    clean_env = clean_lean_env() if env is None else env
+    leanc_bin = find_leanc(root, clean_env)
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    emit_c = obj_dir / f"{emit_lean.stem}.c"
+    emit_o = obj_dir / f"{emit_lean.stem}.o"
+
+    _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)],
+         cwd=root, env=clean_env, timeout=180.0)
+    _run([leanc_bin, "-O2", "-c", str(emit_c), "-o", str(emit_o)],
+         cwd=root, env=clean_env, timeout=120.0)
+
+    probe = work_dir / probe_name
+    imp_lines = [
+        ln for ln in emit_lean.read_text(encoding="utf-8").splitlines()
+        if ln.startswith("import ") and ln.strip() != "import LeanQbe.T.Notation"
+    ]
+    probe.write_text(
+        "\n".join([
+            "import Lean",
+            *imp_lines,
+            "open Lean in",
+            "#eval show CoreM Unit from do",
+            '  for n in (← getEnv).header.moduleNames do IO.println s!"MOD {n}"',
+        ]),
+        encoding="utf-8",
+    )
+    pr = _run(["lake", "env", "lean", str(probe)], cwd=root, env=clean_env, timeout=180.0)
+    mods = [ln[4:].strip() for ln in pr.stdout.splitlines() if ln.startswith("MOD ")]
+    ir_dir = root / ".lake/build/ir"
+    obj_list = [str(emit_o)]
+    cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
+    missing_mods: list[str] = []
+
+    def _queue_mod(m: str) -> bool:
+        csrc = ir_dir / f"{m.replace('.', '/')}.c"
+        if not csrc.is_file():
+            return False
+        ko = obj_dir / f"{m.replace('.', '_')}.o"
+        obj_list.append(str(ko))
+        needs, digest = _csrc_needs_cc(csrc, ko)
+        if needs:
+            cc_jobs.append((csrc, ko, digest))
+        return True
+
+    for m in mods:
+        if m.startswith(("LeanQbe", "Kraken")) and not _queue_mod(m):
+            missing_mods.append(m)
+
+    if missing_mods:
+        run_build_bounded(
+            root, [f"+{m}:c" for m in missing_mods],
+            jobs=min(8, max(1, jobs)), timeout=600.0, stop_beam=False, clean_cpath=True,
+        )
+        for m in missing_mods:
+            _queue_mod(m)
+
+    if cc_jobs:
+        run_parallel(
+            lambda item: _compile_csrc_o1(leanc_bin, item[0], item[1], item[2], root, clean_env, 300.0),
+            cc_jobs, jobs,
+        )
+
+    rsp = work_dir / rsp_name
+    rsp.write_text("\n".join(obj_list) + "\n", encoding="utf-8")
+    _run([leanc_bin, f"@{rsp}", "-o", str(out_bin)], cwd=root, env=clean_env, timeout=240.0)
+    return out_bin
+
+
+def git_short_rev(root: pathlib.Path) -> str:
+    return _run(["git", "-C", str(root), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
+
+
+def cc_version_line(cc_bin: str) -> str:
+    return _run([cc_bin, "--version"]).stdout.splitlines()[0].strip()
+
+
+def utc_timestamp_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def shared_workdir_ctx(work_dir: pathlib.Path | None, prefix: str) -> Any:
+    if work_dir is not None:
+        p = work_dir.resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        return contextlib.nullcontext(str(p))
+    return tempfile.TemporaryDirectory(prefix=prefix)
+
+
+def resolve_arch_out_dir(
+    out_dir_arg: pathlib.Path | None,
+    arch: str,
+    arches: list[str],
+    default_dir: pathlib.Path,
+) -> pathlib.Path:
+    if out_dir_arg is None:
+        return default_dir
+    return (out_dir_arg / arch) if len(arches) > 1 else out_dir_arg
+
+
+def add_common_emit_args(
+    ap: argparse.ArgumentParser,
+    *,
+    include_lrat: bool = True,
+    include_cc: bool = True,
+    include_runner: bool = True,
+    include_skip_build: bool = True,
+) -> None:
+    """Register shared LeanQbe emission, cache, compiler, and work-dir CLI flags."""
+    if include_cc:
+        ap.add_argument("--cc", default=None, help="Optional C/C++ compiler override for target arch")
+    if include_runner:
+        ap.add_argument("--runner-cc", default=None, help="Optional C99 compiler override for static runner")
+    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
+    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
+    if include_lrat:
+        ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
+    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
+    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch/work directory for reuse")
+    if include_skip_build:
+        ap.add_argument("--skip-build", action="store_true", help="Skip pre-restoring Lean artifacts via build_bounded.sh")
+
+
 def _build_clang_suite_objs(
     root: pathlib.Path,
     arch: str,
@@ -390,36 +420,16 @@ def _build_clang_suite_objs(
 ) -> dict[str, dict[str, Any]]:
     """Compile all selected C0 baselines with `clang -O3` / `aarch64-clang -O3`."""
     cc_bin = ac.find_cc(arch)
-    c0_flags = [
-        "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-        "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-parameter",
-        "-Wno-unused-command-line-argument",
-        f"-I{root / 'LeanQbe/T/Frontend/C0'}",
-    ]
-    drv_flags = [
-        "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
-        "-Wno-unused-command-line-argument",
-    ]
+    c0_flags = cec0.c0_c99_flags(root)
+    drv_flags = ["-std=c99", "-O3", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
     drv_c = root / "bench/fastinterp/c0_bench_driver.c"
-
-    c_dir = work_dir / f"clang_{arch}"
+    c_dir, ext_dir, ks_split = work_dir / f"clang_{arch}", work_dir / "c0_ext", work_dir / "kissat_split"
     c_dir.mkdir(parents=True, exist_ok=True)
-    ext_dir = work_dir / "c0_ext"
     ext_dir.mkdir(parents=True, exist_ok=True)
-    ks_split = work_dir / "kissat_split"
-
-    need_ext = any(s in suites for s in ("Arisca", "BigNum", "Bitblast", "Cec"))
-    if need_ext and not (ext_dir / "arisca_c0.c").is_file():
-        _run([
-            sys.executable, "-B", str(root / "bench/fastinterp/extract_c0_prog.py"),
-            "--root", str(root), "--out-dir", str(ext_dir), "--target", "all",
-        ])
-
+    if any(s in suites for s in ("Arisca", "BigNum", "Bitblast", "Cec")) and not (ext_dir / "arisca_c0.c").is_file():
+        cec0.run_c0_prog_extract(root, ext_dir, "all")
     if "Kissat" in suites and not (ks_split / "kissat_common.h").is_file():
-        _run([
-            sys.executable, "-B", str(root / "bench/kissat/extract_c0_direct.py"),
-            "--target", "fidelity", "--split-dir", str(ks_split),
-        ])
+        cec0.run_c0_direct_split(root, ks_split, "fidelity")
 
     tasks: list[tuple[str, list[str], pathlib.Path]] = []
     suite_specs: dict[str, dict[str, Any]] = {}
@@ -470,37 +480,21 @@ def _build_clang_suite_objs(
             tasks.append((src.stem, [cc_bin, *c0_flags, f"-I{ks_split}", "-c", str(src), "-o", str(obj)], obj))
         suite_specs["Kissat"] = {"objs": ks_objs, "include_fns": None, "alias_map": None}
 
-    if SUNDANCE_CHECK_SUITE in suites:
-        sc_inc, sc_srcs = extract_checkcore_ext_c0(root, ext_dir)
-        sc_objs: list[pathlib.Path] = []
-        for src in sc_srcs:
-            obj = c_dir / f"sundancechk_{src.stem}.o"
-            sc_objs.append(obj)
-            tasks.append((
-                f"sundancechk_{src.stem}",
-                [cc_bin, *c0_flags, "-Wno-unused-function", f"-I{sc_inc}", "-c", str(src), "-o", str(obj)],
-                obj,
-            ))
-        suite_specs[SUNDANCE_CHECK_SUITE] = {"objs": sc_objs, "include_fns": None, "alias_map": None}
+    for s_key, pfx in ((SUNDANCE_CHECK_SUITE, "sundancechk"), (CHECKCORE_EXT_SUITE, "checkcoreext")):
+        if s_key in suites:
+            inc, srcs = extract_checkcore_ext_c0(root, ext_dir)
+            objs: list[pathlib.Path] = []
+            for src in srcs:
+                obj = c_dir / f"{pfx}_{src.stem}.o"
+                objs.append(obj)
+                tasks.append((
+                    f"{pfx}_{src.stem}",
+                    [cc_bin, *c0_flags, "-Wno-unused-function", f"-I{inc}", "-c", str(src), "-o", str(obj)],
+                    obj,
+                ))
+            suite_specs[s_key] = {"objs": objs, "include_fns": None, "alias_map": None}
 
-    if CHECKCORE_EXT_SUITE in suites:
-        cc_inc, cc_srcs = extract_checkcore_ext_c0(root, ext_dir)
-        cc_objs: list[pathlib.Path] = []
-        for src in cc_srcs:
-            obj = c_dir / f"checkcoreext_{src.stem}.o"
-            cc_objs.append(obj)
-            tasks.append((
-                f"checkcoreext_{src.stem}",
-                [cc_bin, *c0_flags, "-Wno-unused-function", f"-I{cc_inc}", "-c", str(src), "-o", str(obj)],
-                obj,
-            ))
-        suite_specs[CHECKCORE_EXT_SUITE] = {"objs": cc_objs, "include_fns": None, "alias_map": None}
-
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = [ex.submit(_run, cmd) for _, cmd, _ in tasks]
-        for fut in futs:
-            fut.result()
-
+    run_parallel(lambda item: _run(item[1]), tasks, jobs)
     return suite_specs
 
 
@@ -540,11 +534,7 @@ def _emit_leanqbe_sources(
             need_build = True
             break
     if need_build:
-        _run(
-            ["bash", str(root / "scripts/build_bounded.sh"), "-j", str(jobs), "-m", "24G", "-t", "1200", "--wfail", *unique_targets],
-            cwd=root,
-            timeout=1200.0,
-        )
+        run_build_bounded(root, unique_targets, jobs=jobs, timeout=1200.0, stop_beam=False)
 
     out: dict[str, dict[str, pathlib.Path]] = {a: {} for a in arches}
     for arch in arches:
@@ -557,17 +547,10 @@ def _emit_leanqbe_sources(
 
         if not emit_bin.is_file():
             emit_lean = work_dir / f"{emit_stem}_{arch}.lean"
-            isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
-            pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
-            arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
-            isa_expr = "x64Isa" if arch == "x86_64" else "armIsa"
-            legal_expr = "x64LegalTarget" if arch == "x86_64" else "armLegalTarget"
-            aligned_fn = "toATTAligned" if arch == "x86_64" else '(fun c => ".p2align 2\\n" ++ toAsmAligned c)'
-            unaligned_fn = (
-                "toATTWithAlign none c (some entryAlignDirective) none"
-                if arch == "x86_64"
-                else '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)'
-            )
+            spec = ARCH_LEAN_SPEC[arch]
+            isa_mod, pr_mod, arch_ns = spec["isa_mod"], spec["pr_mod"], spec["arch_ns"]
+            isa_expr, legal_expr = spec["isa_expr"], spec["legal_expr"]
+            aligned_fn, unaligned_fn = spec["aligned_fn"], spec["unaligned_fn"]
 
             imports = [
                 "import LeanQbe.T.Notation",
@@ -640,21 +623,7 @@ def _emit_leanqbe_sources(
     }
   }
 
-private def ufSplitMixK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (seed mask : V i64) (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
-  tqbe {
-    %ns =l add %seed, 0x9e3779b97f4a7c15
-    %t1 =l shr %ns, 30
-    %t2 =l xor %ns, %t1
-    %t3 =l mul %t2, 0xbf58476d1ce4e5b9
-    %t4 =l shr %t3, 27
-    %t5 =l xor %t3, %t4
-    %t6 =l mul %t5, 0x94d049bb133111eb
-    %t7 =l shr %t6, 31
-    %z =l xor %t6, %t7
-    %idx =l and %z, %mask
-    ⟨k ns idx⟩
-  }
+""" + UF_SPLIT_MIX_K_LEAN.format(priv="private ") + """
 
 private def ufBenchRunFn : Fn :=
   tqbe $uf_bench_run(%p:l, %cnt:l, %rounds:l, %use_inl:l) -> l {
@@ -784,6 +753,23 @@ def main (args : List String) : IO Unit := do
     return out
 
 
+UF_SPLIT_MIX_K_LEAN = """{priv}def ufSplitMixK {{V : Ty → Type}} {{L : List Ty → Type}} {{rs : List Ty}}
+    (seed mask : V i64) (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
+  tqbe {{
+    %ns =l add %seed, 0x9e3779b97f4a7c15
+    %t1 =l shr %ns, 30
+    %t2 =l xor %ns, %t1
+    %t3 =l mul %t2, 0xbf58476d1ce4e5b9
+    %t4 =l shr %t3, 27
+    %t5 =l xor %t3, %t4
+    %t6 =l mul %t5, 0x94d049bb133111eb
+    %t7 =l shr %t6, 31
+    %z =l xor %t6, %t7
+    %idx =l and %z, %mask
+    ⟨k ns idx⟩
+  }}"""
+
+
 def assemble_qbe_objs(
     arch: str,
     asm_map: dict[str, pathlib.Path],
@@ -804,10 +790,7 @@ def assemble_qbe_objs(
             cmd.append("-Wno-unused-command-line-argument")
         cmd.extend(["-c", str(s_path), "-o", str(o_path)])
         tasks.append((suite, cmd, o_path))
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = [ex.submit(_run, cmd) for _, cmd, _ in tasks]
-        for fut in futs:
-            fut.result()
+    run_parallel(lambda item: _run(item[1]), tasks, jobs)
     return out
 
 
@@ -876,33 +859,21 @@ def run_profile(
             suite_docs[s] = profile_suite(
                 arch, s, clang_specs[s], qbe_objs[s], qbe_asms[arch][s],
             )
-        text_ratios = [
-            suite_docs[s]["matched"]["text_ratio"]
-            for s in suites
-            if suite_docs[s]["matched"]["text_ratio"] is not None
-        ]
-        code_ratios = [
-            suite_docs[s]["matched"]["code_ratio"]
-            for s in suites
-            if suite_docs[s]["matched"]["code_ratio"] is not None
-        ]
-        insn_ratios = [
-            suite_docs[s]["matched"]["insn_ratio"]
-            for s in suites
-            if suite_docs[s]["matched"]["insn_ratio"] is not None
-        ]
-        per_arch[arch] = {
-            "suites": suite_docs,
-            "geomean_text_ratio": round(geomean(text_ratios), 4) if text_ratios else None,
-            "geomean_code_ratio": round(geomean(code_ratios), 4) if code_ratios else None,
-            "geomean_insn_ratio": round(geomean(insn_ratios), 4) if insn_ratios else None,
+        ratios = {
+            f"geomean_{metric}": round(geomean(vals), 4) if vals else None
+            for metric in ("text_ratio", "code_ratio", "insn_ratio")
+            for vals in [[
+                suite_docs[s]["matched"][metric]
+                for s in suites
+                if suite_docs[s]["matched"][metric] is not None
+            ]]
         }
+        per_arch[arch] = {"suites": suite_docs, **ratios}
 
-    git_rev = _run(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
     return {
         "schema_version": 1,
-        "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "git_rev": git_rev,
+        "created_utc": utc_timestamp_iso(),
+        "git_rev": git_short_rev(ROOT),
         "arches": arches,
         "suites": suites,
         "opt_flags": opt_flags or "default",
@@ -1021,11 +992,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Include optional unified 292-fn CheckCoreExt suite (default: off)",
     )
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel compile workers")
-    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec (e.g. no-merge-rets)")
-    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
-    ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
-    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Keep intermediates in this directory")
-    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable path for compiled EmitDualCensus")
+    add_common_emit_args(ap, include_cc=False, include_runner=False, include_skip_build=False)
     ap.add_argument("--out-json", type=pathlib.Path, default=None, help="Write JSON report")
     ap.add_argument("--out-md", type=pathlib.Path, default=None, help="Write Markdown report")
     ap.add_argument("--format", choices=["md", "json"], default="md", help="Stdout format")
@@ -1038,21 +1005,12 @@ def main(argv: list[str] | None = None) -> int:
         include_checkcore_ext=args.include_checkcore_ext,
     )
 
-    if args.work_dir:
-        wdir = args.work_dir.resolve()
-        wdir.mkdir(parents=True, exist_ok=True)
+    with shared_workdir_ctx(args.work_dir, "c0_8suite_profile_") as td:
         doc = run_profile(
-            arches, suites, wdir, jobs=args.jobs,
+            arches, suites, pathlib.Path(td), jobs=args.jobs,
             opt_flags=args.opt_flags, no_loop_align=args.no_loop_align,
             lrat_policy=args.lrat_policy, emit_bin_cache=args.emit_bin_cache,
         )
-    else:
-        with tempfile.TemporaryDirectory(prefix="c0_8suite_profile_") as td:
-            doc = run_profile(
-                arches, suites, pathlib.Path(td), jobs=args.jobs,
-                opt_flags=args.opt_flags, no_loop_align=args.no_loop_align,
-                lrat_policy=args.lrat_policy, emit_bin_cache=args.emit_bin_cache,
-            )
 
     md_txt = format_dual_markdown(doc)
     if args.out_json:

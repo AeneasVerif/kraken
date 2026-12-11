@@ -233,6 +233,7 @@ public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
         marks_clear := hx.inv.marks_clear
         arena_nodup := hx.inv.arena_nodup
         last_learned := hx.inv.last_learned
+        first_red_ok := hx.inv.first_red_ok
         extend_len_le := hx.inv.extend_len_le
         dense_zero := hx.inv.dense_zero
         swp_sched_len_le := hx.inv.swp_sched_len_le } }
@@ -469,6 +470,7 @@ public theorem prep_assignUnit_call {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
+          first_red_ok := har'' ▸ hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le
           dense_zero := hx.inv.dense_zero
           swp_sched_len_le := hgu'' ▸ hx.inv.swp_sched_len_le }
@@ -670,6 +672,7 @@ public theorem prep_addBin_call {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
+          first_red_ok := har'' ▸ hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
           swp_sched_len_le := by
             change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
@@ -837,6 +840,7 @@ public theorem prep_newClause_call {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hpost.nodup_pres hx.inv.arena_nodup
           last_learned := hll_wf
+          first_red_ok := har'' ▸ hpost.first_red_pres hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
           swp_sched_len_le := by
             change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
@@ -1006,6 +1010,7 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
+          first_red_ok := har'' ▸ hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
           swp_sched_len_le := hgu'' ▸ hx.inv.swp_sched_len_le }
       level0 := hpost.cur_level_zero }
@@ -1152,6 +1157,7 @@ public theorem prep_addBin_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
+          first_red_ok := har'' ▸ hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
           swp_sched_len_le := by
             change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
@@ -1303,6 +1309,7 @@ public theorem prep_newClause_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hpost.nodup_pres hx.inv.arena_nodup
           last_learned := hll_wf
+          first_red_ok := har'' ▸ hpost.first_red_pres hx.inv.first_red_ok
           extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
           swp_sched_len_le := by
             change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1

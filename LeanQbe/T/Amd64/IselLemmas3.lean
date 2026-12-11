@@ -32,7 +32,7 @@ public theorem ShiftKind.eval_zero {n : Nat} (sk : ShiftKind) (x : BitVec n) : s
     dsimp only [ShiftKind.eval]; simp
 
 private theorem shiftMask_imm_eq (w : Width) (c : BitVec w.bits) :
-    ∀ [Labels] (p : Std.Rco Int64) (s : MachineData),
+    ∀ [Kraken.Labels] (p : Std.Rco Int64) (s : MachineData),
       (ShiftCountExpr.imm8 (.int64 (Int64.ofNat (c.toNat % w.bits)))).interpMasked s p w =
         c.toNat % w.bits := by
   intro _ p s
@@ -63,7 +63,8 @@ public theorem setRegW_eq_set64 (w : Width) (s : MachineData) (rd : Reg64) (v : 
         { s with regs := s.regs.set64 rd rv, status := st } :=
   let ⟨rv, h1, _, h2⟩ := setRegW_eq_set64_z w s rd v st; ⟨rv, h1, h2⟩
 
-private theorem directive_interp_insW [Labels] (w : Width) (op : Operation w) (s : MachineData)
+private theorem directive_interp_insW [Kraken.Labels] (w : Width) (op : Operation w) (s :
+  MachineData)
     (p : Std.Rco Int64) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     (insW w op).interp s p next jmp =
       require_exec_access p (fun _ => @Operation.interp _ ⟨.W64⟩ w op p s next jmp) := by
@@ -73,7 +74,8 @@ private theorem reg64s_get_regW (regs : Reg64s) (w : Width) (r : Reg64) :
     regs.get (regW w r) = (regs.get64 r).setWidth w.bits := by
   cases w <;> simp only [regW, t_step_simp, BitVec.setWidth_eq]
 
-private theorem effects_all_ite_undefined {α : Type} [NondetSupportingType α] (c : Bool) (v : α)
+private theorem effects_all_ite_undefined {α : Type} [Kraken.NondetSupportingType α] (c : Bool) (v :
+  α)
     (k : α → Effects) (P : MachineState → Prop) (h : ∀ x, (k x).All P) :
     (if c = true then k v else undefined k).All P := by
   cases c with
@@ -82,7 +84,7 @@ private theorem effects_all_ite_undefined {α : Type} [NondetSupportingType α] 
 
 private theorem fallsTo_shiftW_z (w : Width) (sk : ShiftKind) (s : MachineData) (rd : Reg64)
     (ce : ShiftCountExpr) (k : Nat) (hk_lt : k < w.bits)
-    (hk : ∀ [Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
+    (hk : ∀ [Kraken.Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
     Directive.FallsTo (insW w (sk.toOp (.reg (regW w rd)) ce)) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = sk.eval ((s.regs.get64 rd).setWidth w.bits) k ∧
         (w = .W32 → rv = (sk.eval ((s.regs.get64 rd).setWidth w.bits) k).setWidth 64) ∧
@@ -104,15 +106,15 @@ private theorem fallsTo_shiftW_z (w : Width) (sk : ShiftKind) (s : MachineData) 
     have h0 := finish s.status a (ShiftKind.eval_zero sk a).symm (fun _ => ⟨rfl, rfl, rfl⟩)
     cases sk <;> (
       dsimp only [ShiftKind.toOp, Operation.interp, RegOrMem.interp,
-        MachineData.set, MachineData.setReg, Effects.All]
+        MachineData.set, MachineData.setReg, Kraken.Effects.All]
       rw [hk p, reg64s_get_regW]
       exact h0)
   · have hk0' : (k == 0) = false := beq_false_of_ne hk0
     cases sk <;> (
       dsimp only [ShiftKind.toOp, Operation.interp, RegOrMem.interp,
-        MachineData.set, MachineData.setReg, Effects.All]
+        MachineData.set, MachineData.setReg, Kraken.Effects.All]
       rw [hk p, hk0', reg64s_get_regW]
-      simp only [Bool.false_eq_true, ↓reduceIte, hk_lt, Effects.All]) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, hk_lt, Kraken.Effects.All]) <;>
       (try intro _af) <;>
       (try refine effects_all_ite_undefined _ _ _ _ fun _of => ?_) <;>
       exact finish _ _ rfl (by
@@ -120,7 +122,7 @@ private theorem fallsTo_shiftW_z (w : Width) (sk : ShiftKind) (s : MachineData) 
 
 private theorem fallsTo_shiftW (w : Width) (sk : ShiftKind) (s : MachineData) (rd : Reg64)
     (ce : ShiftCountExpr) (k : Nat) (hk_lt : k < w.bits)
-    (hk : ∀ [Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
+    (hk : ∀ [Kraken.Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
     Directive.FallsTo (insW w (sk.toOp (.reg (regW w rd)) ce)) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = sk.eval ((s.regs.get64 rd).setWidth w.bits) k ∧
         (sk.isRot = true → status.pf = s.status.pf ∧ status.zf = s.status.zf ∧
@@ -133,7 +135,8 @@ private theorem fallsTo_shiftW (w : Width) (sk : ShiftKind) (s : MachineData) (r
 private theorem cl_interpMasked_of_eq (w : Width) (s : MachineData) (vb : BitVec w.bits)
     (hmod : (s.regs.get64 .rcx).toNat % 2 ^ 8 = vb.toNat % w.bits)
     (hw_lt : w = .W8 ∨ w = .W16 → (s.regs.get64 .rcx).toNat % 2 ^ 8 < w.bits) :
-    ∀ [Labels] (p : Std.Rco Int64), ShiftCountExpr.cl.interpMasked s p w = vb.toNat % w.bits := by
+    ∀ [Kraken.Labels] (p : Std.Rco Int64),
+      ShiftCountExpr.cl.interpMasked s p w = vb.toNat % w.bits := by
   intro _ p
   have h5 : (31 : Nat) = 2 ^ 5 - 1 := rfl
   have h6 : (63 : Nat) = 2 ^ 6 - 1 := rfl
@@ -168,7 +171,8 @@ private theorem wp_shiftMaskRcx [Host] {E : Int64 → MachineData → Prop}
     (w : Width) (s : MachineData) (regs0 : Reg64s) {rcxVal : BitVec 64} {vb : BitVec w.bits}
     (hget : regs0.get64 .rcx = rcxVal) (hvb : rcxVal.setWidth w.bits = vb) :
     _root_.Program.wp (shiftMaskRcx w) (fun s' => ∃ rcxM stM,
-      (∀ [Labels] (p : Std.Rco Int64), ShiftCountExpr.cl.interpMasked s' p w = vb.toNat % w.bits) ∧
+      (∀ [Kraken.Labels] (p : Std.Rco Int64),
+        ShiftCountExpr.cl.interpMasked s' p w = vb.toNat % w.bits) ∧
       (w = .W32 ∨ w = .W64 → stM.pf = s.status.pf ∧ stM.zf = s.status.zf ∧ stM.sf = s.status.sf) ∧
       s' = { s with regs := regs0.set64 .rcx rcxM, status := stM }) E { s with regs := regs0 } := by
   have hlt : ∀ {m : Nat} (hm : m = 3 ∨ m = 4),
@@ -178,7 +182,7 @@ private theorem wp_shiftMaskRcx [Host] {E : Int64 → MachineData → Prop}
           s' = { s with regs := regs0.set64 .rcx (s'.regs.get64 .rcx), status := st' }) := by
     intro m hm _ _ _ _ _ hk
     rcases hm with rfl | rfl <;>
-      (simp only [t_step_simp, ConstExpr.interp!, Effects.All, Reg64s.set, hget]
+      (simp only [t_step_simp, ConstExpr.interp!, Kraken.Effects.All, Reg64s.set, hget]
        intro _; refine hk _ ⟨_, ?_, rfl⟩)
     · have h7 : (Int64.toBitVec (Int64.ofInt (2 ^ 3 - 1))).truncate Width.W32.bits = 7#32 := by
         decide
@@ -285,18 +289,16 @@ private theorem fallsTo_bmi2ShiftW_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s
     · simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set]
       refine hcont _ ⟨_, ?_, ?_, rfl⟩
       · dsimp only [Width.bits, ShiftKind.eval]
-        simp only [show (32 - 1 : Nat) = 31 from rfl,
-          BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
+        simp only [BitVec.zeroExtend_eq_setWidth,
+          BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
           BitVec.setWidth_eq, hm32]; try rfl
       · intro _
         dsimp only [Width.bits, ShiftKind.eval]
-        simp only [show (32 - 1 : Nat) = 31 from rfl,
-          BitVec.zeroExtend_eq_setWidth, hm32]; try rfl
+        simp only [BitVec.zeroExtend_eq_setWidth, hm32]; try rfl
     · simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set]
       refine hcont _ ⟨_, ?_, (fun h => by cases h), rfl⟩
       dsimp only [Width.bits, ShiftKind.eval]
-      simp only [show (64 - 1 : Nat) = 63 from rfl,
-        BitVec.setWidth_eq, hm64]; try rfl
+      simp only [BitVec.setWidth_eq, hm64]; try rfl
 
 private theorem fallsTo_bmi2ShiftW (w : Width) (hw : w = .W32 ∨ w = .W64) (sk : ShiftKind)
     {bmiOp : Reg w → RegOrMem w → Reg w → Operation w} (hbmi : sk.toBmi2Op? = some bmiOp)
@@ -327,10 +329,10 @@ private theorem fallsTo_rorxW_z (w : Width) (hw : w = .W32 ∨ w = .W64)
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set,
       Width.bits, ConstExpr.interp!, htk] at hcnt ⊢
-  · rw [show (32 - 1 : Nat) = 31 from rfl, h5, Nat.and_two_pow_sub_one_eq_mod,
+  · rw [h5, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 5 : Nat) = 32 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun _ => by simp), rfl⟩
-  · rw [show (64 - 1 : Nat) = 63 from rfl, h6, Nat.and_two_pow_sub_one_eq_mod,
+  · rw [h6, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 6 : Nat) = 64 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun h => by cases h), rfl⟩
 
@@ -664,7 +666,7 @@ private theorem extractLsb'_lo_append (n : Nat) (b a : BitVec n) :
 
 private theorem fallsTo_funnelW_z (w : Width) (_hw : w = .W32 ∨ w = .W64) (isRight : Bool)
     (s : MachineData) (d sreg : Reg64) (ce : ShiftCountExpr) (k : Nat) (hk_lt : k < w.bits)
-    (hk : ∀ [Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
+    (hk : ∀ [Kraken.Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
     Directive.FallsTo (insW w (if isRight then .shrd (.reg (regW w d)) (regW w sreg) ce
       else .shld (.reg (regW w d)) (regW w sreg) ce)) s (fun s' => ∃ rv status,
       (let va := (s.regs.get64 d).setWidth w.bits
@@ -690,7 +692,7 @@ private theorem fallsTo_funnelW_z (w : Width) (_hw : w = .W32 ∨ w = .W64) (isR
     cases isRight <;> (
       simp only [Bool.false_eq_true, ↓reduceIte]
       dsimp only [Operation.interp, RegOrMem.interp, Reg.interp,
-        MachineData.set, MachineData.setReg, Effects.All]
+        MachineData.set, MachineData.setReg, Kraken.Effects.All]
       rw [hk p, reg64s_get_regW, reg64s_get_regW])
     · exact finish s.status va (extractLsb'_hi_append w.bits va vb).symm
     · exact finish s.status va (extractLsb'_lo_append w.bits vb va).symm
@@ -698,9 +700,9 @@ private theorem fallsTo_funnelW_z (w : Width) (_hw : w = .W32 ∨ w = .W64) (isR
     cases isRight <;> (
       simp only [Bool.false_eq_true, ↓reduceIte]
       dsimp only [Operation.interp, RegOrMem.interp, Reg.interp,
-        MachineData.set, MachineData.setReg, Effects.All]
+        MachineData.set, MachineData.setReg, Kraken.Effects.All]
       rw [hk p, hk0', reg64s_get_regW, reg64s_get_regW]
-      simp only [Bool.false_eq_true, ↓reduceIte, hle, Effects.All]
+      simp only [Bool.false_eq_true, ↓reduceIte, hle, Kraken.Effects.All]
       intro _af
       refine effects_all_ite_undefined _ _ _ _ fun _of => ?_)
     · exact finish _ _ (drop_append_shl_eq w.bits va vb k)
@@ -708,7 +710,7 @@ private theorem fallsTo_funnelW_z (w : Width) (_hw : w = .W32 ∨ w = .W64) (isR
 
 private theorem fallsTo_funnelW (w : Width) (hw : w = .W32 ∨ w = .W64) (isRight : Bool)
     (s : MachineData) (ce : ShiftCountExpr) (k : Nat) (hk_lt : k < w.bits)
-    (hk : ∀ [Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
+    (hk : ∀ [Kraken.Labels] (p : Std.Rco Int64), ce.interpMasked s p w = k) :
     Directive.FallsTo (insW w (if isRight then .shrd (.reg (regW w .r11)) (regW w .r10) ce
       else .shld (.reg (regW w .r11)) (regW w .r10) ce)) s (fun s' => ∃ rv status,
       (let va := (s.regs.get64 .r11).setWidth w.bits
@@ -736,7 +738,7 @@ private theorem wp_xorSwap64 [Host] {E : Int64 → MachineData → Prop} (s : Ma
         { st with
           regs := st.regs.set64 x (st.regs.get64 x ^^^ st.regs.get64 y),
           status := s1 } := by
-    intro st x y _ _ _ _ _ hkt; simp only [q, t_step_simp, Effects.All, Reg64s.set]
+    intro st x y _ _ _ _ _ hkt; simp only [q, t_step_simp, Kraken.Effects.All, Reg64s.set]
     intro _; exact hkt _ ⟨_, rfl⟩
   refine Program.wp.cons (Directive.FallsTo.wp (xor1 s a b)) ?_; rintro s1 ⟨st1, rfl⟩
   refine Program.wp.cons (Directive.FallsTo.wp (xor1 _ b a)) ?_; rintro s2 ⟨st2, rfl⟩
@@ -1087,7 +1089,7 @@ private theorem opFunnel_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
       (hrv10 : rv10.setWidth w.bits = if isRight then va else vb)
       (h11 : s2.regs.get64 .r11 = rv11) (h10 : s2.regs.get64 .r10 = rv10)
       (hm : s2.dmem = s.dmem) (hz2 : s2.zmms = s.zmms)
-      (hce : ∀ [Labels] (p : Std.Rco Int64), ce.interpMasked s2 p w = vc.toNat % w.bits)
+      (hce : ∀ [Kraken.Labels] (p : Std.Rco Int64), ce.interpMasked s2 p w = vc.toNat % w.bits)
       (hrest : rest = (if restoreRcx then [movD .rcx rd] else []) ++ [movW w rd .r11])
       (hfr2 : X64RegFrame s s2 (if restoreRcx then .rcx :: rd :: x64Scratch else rd :: x64Scratch))
       (hsav : restoreRcx = true → s2.regs.get64 rd = s.regs.get64 .rcx),
@@ -1141,7 +1143,7 @@ private theorem opFunnel_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
     rcases Option.bind_eq_some_iff.mp h1 with ⟨dSrc, hd2, h2⟩
     have hc_reg := (GprHolds.bits_iff w _ _).1 hpc
     have hrc_mod' : ∀ (s0 : MachineData), s0.regs.get64 .rcx = s.regs.get64 rc →
-        ∀ [Labels] (p : Std.Rco Int64),
+        ∀ [Kraken.Labels] (p : Std.Rco Int64),
           ShiftCountExpr.cl.interpMasked s0 p w = vc.toNat % w.bits := by
       intro s0 hget _ p; have hrcx0 : s0.regs.rcx.toBitVec = s.regs.get64 rc := hget
       have hvc := congrArg BitVec.toNat hc_reg; simp only [BitVec.toNat_setWidth] at hvc

@@ -1,11 +1,11 @@
 module
 
 public import LeanQbe.T.CopyWiden
-public import LeanQbe.T.ZeroPeelLemmas1
-public import LeanQbe.T.ZeroPeelLemmas2
-public import LeanQbe.T.ZeroPeelLemmas4
+import LeanQbe.T.ZeroPeelLemmas1
+import LeanQbe.T.ZeroPeelLemmas2
+import LeanQbe.T.ZeroPeelLemmas4
 public import LeanQbe.T.Wf
-public import LeanQbe.T.TFlatShiftKitLemmas
+import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptUtilLemmas
 
@@ -31,17 +31,17 @@ namespace CopyWiden
 
 /-! ## Section 1: `BaseOffEnvWf` Invariant -/
 
-@[expose] public def BaseKeyOk (G : List Ty) (d : Nat) : BaseKey → Prop
+public def BaseKeyOk (G : List Ty) (d : Nat) : BaseKey → Prop
   | .local lvl => lvl < d ∧ checkArg G i64 (.var (d - 1 - lvl)) = true
   | .param idx => checkArg G i64 (.var (d + idx)) = true
 
-public theorem baseKeyOk_checkArg {G : List Ty} {d : Nat} {key : BaseKey}
+private theorem baseKeyOk_checkArg {G : List Ty} {d : Nat} {key : BaseKey}
     (h : BaseKeyOk G d key) : checkArg G i64 (baseKeyToArg d key) = true := by
   cases key with
   | «local» _ => exact h.2
   | param _ => exact h
 
-public theorem baseKeyOk_push {G : List Ty} {t : Ty} {d : Nat} {key : BaseKey}
+private theorem baseKeyOk_push {G : List Ty} {t : Ty} {d : Nat} {key : BaseKey}
     (h : BaseKeyOk G d key) : BaseKeyOk (t :: G) (d + 1) key := by
   cases key with
   | «local» lvl =>
@@ -54,7 +54,7 @@ public theorem baseKeyOk_push {G : List Ty} {t : Ty} {d : Nat} {key : BaseKey}
     dsimp only [BaseKeyOk, checkArg] at h ⊢
     rw [show d + 1 + idx = (d + idx) + 1 by omega, listGet?_cons_succ_eq]; exact h
 
-@[expose] public def BaseOffEnvWf (G : List Ty) (benv : BaseOffEnv) : Prop :=
+public def BaseOffEnvWf (G : List Ty) (benv : BaseOffEnv) : Prop :=
   benv.size ≤ G.length ∧
   ∀ (lvl : Nat) (hl : lvl < benv.size) (key : BaseKey) (off : BitVec 64),
     benv[lvl] = some (key, off) → BaseKeyOk G benv.size key
@@ -62,7 +62,7 @@ public theorem baseKeyOk_push {G : List Ty} {t : Ty} {d : Nat} {key : BaseKey}
 public theorem baseOffEnvWf_empty {G : List Ty} : BaseOffEnvWf G #[] :=
   ⟨Nat.zero_le _, fun _ hl _ _ _ => by simp at hl⟩
 
-public theorem resolveBaseOff_wf {G : List Ty} {benv : BaseOffEnv}
+private theorem resolveBaseOff_wf {G : List Ty} {benv : BaseOffEnv}
     (hWf : BaseOffEnvWf G benv) {a : Arg K i64} (ha : checkArg G i64 a = true)
     {key : BaseKey} {off : BitVec 64}
     (hr : resolveBaseOff benv a = some (key, off)) :
@@ -177,7 +177,7 @@ public theorem evalBaseOffOp1_elim {benv : BaseOffEnv} {ts : List Ty} {op : Op K
     · rw [dite_eq_right ht] at he; cases he
   | _ => dsimp only [evalBaseOffOp1] at he; cases he
 
-public theorem evalBaseOffOp1_wf {G : List Ty} {benv : BaseOffEnv}
+private theorem evalBaseOffOp1_wf {G : List Ty} {benv : BaseOffEnv}
     (hWf : BaseOffEnvWf G benv) {ts : List Ty} (op : Op K ts)
     (hOp : checkArgs G op.args = true) {key : BaseKey} {off : BitVec 64}
     (he : evalBaseOffOp1 benv op = some (key, off)) :
@@ -262,7 +262,7 @@ private theorem listGet?_cons_lvl {GLocal : List Ty} {t : Ty} {lvl : Nat}
   have hSub : (t :: GLocal).length - 1 - lvl = (GLocal.length - 1 - lvl) + 1 := by simp; omega
   rw [hSub, listGet?_cons_succ_eq]; exact hTy
 
-public theorem wfCheck_mkPtrOff {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem wfCheck_mkPtrOff {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ptrLvl byteOff : Nat} {norm0? : Option (Nat × BitVec 64)}
     {cont : Arg K i64 → Nat → TFlat rs} {GLocal : List Ty}
     (hPtrLt : ptrLvl < GLocal.length)
@@ -359,7 +359,7 @@ private theorem i64_var0_lvl (GPre GLocal : List Ty) :
     rw [hL]; simp
   exact ⟨by rw [hL]; simp, by rw [hSub]; rfl⟩
 
-public theorem wfCheck_emitCopyChunk4 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem wfCheck_emitCopyChunk4 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {srcLvl dstLvl byteOff : Nat} {srcNorm0? dstNorm0? : Option (Nat × BitVec 64)}
     {cont : Nat → TFlat rs} {GLocal : List Ty}
     (hSrcLt : srcLvl < GLocal.length)
@@ -442,7 +442,7 @@ public theorem wfCheck_emitCopyChunk4 {rs : List Ty} {GOuter : List Ty} {D : Lis
   rw [hEq, List.length_append, Nat.add_comm]
   exact hCont GAll
 
-public theorem wfCheck_emitCopyChunks4 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem wfCheck_emitCopyChunks4 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (srcLvl dstLvl : Nat) (srcNorm0? dstNorm0? : Option (Nat × BitVec 64)) :
     ∀ (n byteOff : Nat) (cont : Nat → Nat → TFlat rs) (GLocal : List Ty),
       srcLvl < GLocal.length → listGet? GLocal (GLocal.length - 1 - srcLvl) = some i64 →
@@ -475,7 +475,7 @@ public theorem wfCheck_emitCopyChunks4 {rs : List Ty} {GOuter : List Ty} {D : Li
     simpa [List.length_append, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm,
       List.append_assoc] using h0
 
-public theorem wfCheck_emitCopyRem64 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem wfCheck_emitCopyRem64 {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (srcLvl dstLvl : Nat) (srcNorm0? dstNorm0? : Option (Nat × BitVec 64)) :
     ∀ (n byteOff : Nat) (cont : Nat → Nat → TFlat rs) (GLocal : List Ty),
       srcLvl < GLocal.length → listGet? GLocal (GLocal.length - 1 - srcLvl) = some i64 →
@@ -603,7 +603,7 @@ private theorem wfCheck_mkSmallDisjointCopy_body {rs : List Ty} {GOuter : List T
     rw [hLenComm GE4 G3']; exact hEnd (GE4 ++ G3')
   · rw [ite_eq_right hRem]; exact hEnd G2
 
-public theorem wfCheck_mkSmallDisjointCopy {rs : List Ty} {GOuter : List Ty} {DOuter : List (List
+private theorem wfCheck_mkSmallDisjointCopy {rs : List Ty} {GOuter : List Ty} {DOuter : List (List
   Ty)}
     {w : Nat} (initVal : BitVec w) (trip : Nat) {st : CopyStream} (o1 o2 : BitVec 64)
     {baseArg : Arg K i64} (srcOff dstOff : BitVec 64) {fls : TFlat rs}
@@ -643,16 +643,20 @@ public theorem wfCheck_mkSmallDisjointCopy {rs : List Ty} {GOuter : List Ty} {DO
         o2) <<< st.shift))) bodyT).wfCheck
       ([i64, i64] ++ GOuter) DOuter = true := by
     intro bodyT hBT
-    split
-    · rw [wfCheck_let_eq]; dsimp only [op1, checkArgs]; rw [Bool.and_true, Bool.and_eq_true]
+    by_cases hC : ((initVal.setWidth 64 + o2) <<< st.shift == 0#64) = true
+    · rw [ite_eq_left hC]
+      rw [wfCheck_let_eq]; dsimp only [op1, checkArgs]; rw [Bool.and_true, Bool.and_eq_true]
       exact ⟨hDst2, hBT⟩
-    · rw [wfCheck_let_eq]; dsimp only [op2]
+    · rw [ite_eq_right hC]
+      rw [wfCheck_let_eq]; dsimp only [op2]
       rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
       exact ⟨⟨hDst2, rfl⟩, hBT⟩
-  split
-  · rw [wfCheck_let_eq]; dsimp only [op1, checkArgs]; rw [Bool.and_true, Bool.and_eq_true]
+  by_cases hC : ((initVal.setWidth 64 + o1) <<< st.shift == 0#64) = true
+  · rw [ite_eq_left hC]
+    rw [wfCheck_let_eq]; dsimp only [op1, checkArgs]; rw [Bool.and_true, Bool.and_eq_true]
     exact ⟨hSrc1, hBindDst _ hBody⟩
-  · rw [wfCheck_let_eq]; dsimp only [op2]
+  · rw [ite_eq_right hC]
+    rw [wfCheck_let_eq]; dsimp only [op2]
     rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨⟨hSrc1, rfl⟩, hBindDst _ hBody⟩
 
@@ -827,7 +831,7 @@ public theorem wfCheck_trySmallDisjointCopy {rs : List Ty} {GOuter : List Ty}
 section CallsOkSmallCopy
 open PassFlatKit (callsOkTF)
 
-public theorem callsOk_mkPtrOff {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_mkPtrOff {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {ptrLvl d byteOff : Nat} {norm0? : Option (Nat × BitVec 64)}
     {cont : Arg K i64 → Nat → TFlat rs}
     (hCont : ∀ a d', callsOkTF allowed exits (cont a d')) :
@@ -839,7 +843,7 @@ public theorem callsOk_mkPtrOff {allowed : List SigEntry} {exits : List Sym} {rs
     | some _ => simp only [PassFlatKit.callsOkTF_let]; exact hCont _ _
   · simp only [PassFlatKit.callsOkTF_let]; exact hCont _ _
 
-public theorem callsOk_emitCopyChunk4 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_emitCopyChunk4 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {srcLvl dstLvl byteOff d : Nat} {srcNorm0? dstNorm0? : Option (Nat × BitVec 64)}
     {cont : Nat → TFlat rs}
     (hCont : ∀ d', callsOkTF allowed exits (cont d')) :
@@ -855,7 +859,7 @@ public theorem callsOk_emitCopyChunk4 {allowed : List SigEntry} {exits : List Sy
   refine callsOk_mkPtrOff fun _ _ => ?_; simp only [PassFlatKit.callsOkTF_store]
   exact hCont _
 
-public theorem callsOk_emitCopyChunks4 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_emitCopyChunks4 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (srcLvl dstLvl : Nat) (srcNorm0? dstNorm0? : Option (Nat × BitVec 64)) :
     ∀ (n byteOff d : Nat) (cont : Nat → Nat → TFlat rs),
       (∀ off' d', callsOkTF allowed exits (cont off' d')) →
@@ -865,7 +869,7 @@ public theorem callsOk_emitCopyChunks4 {allowed : List SigEntry} {exits : List S
     callsOk_emitCopyChunk4 fun _ =>
       callsOk_emitCopyChunks4 srcLvl dstLvl srcNorm0? dstNorm0? n _ _ _ hCont
 
-public theorem callsOk_emitCopyRem64 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_emitCopyRem64 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (srcLvl dstLvl : Nat) (srcNorm0? dstNorm0? : Option (Nat × BitVec 64)) :
     ∀ (n byteOff d : Nat) (cont : Nat → Nat → TFlat rs),
       (∀ off' d', callsOkTF allowed exits (cont off' d')) →
@@ -878,7 +882,7 @@ public theorem callsOk_emitCopyRem64 {allowed : List SigEntry} {exits : List Sym
         simp only [PassFlatKit.callsOkTF_store]
         exact callsOk_emitCopyRem64 srcLvl dstLvl srcNorm0? dstNorm0? n _ _ _ hCont
 
-public theorem callsOk_mkSmallDisjointCopy {allowed : List SigEntry} {exits : List Sym} {rs : List
+private theorem callsOk_mkSmallDisjointCopy {allowed : List SigEntry} {exits : List Sym} {rs : List
   Ty}
     {w : Nat} (initVal : BitVec w) (trip : Nat) (st : CopyStream) (o1 o2 : BitVec 64)
     (baseArg : Arg K i64) (srcOff dstOff : BitVec 64) {fls : TFlat rs}
@@ -918,7 +922,7 @@ end CallsOkSmallCopy
 
 /-! ## Section 3: `mkNormSmallFill`, `tryNormSmallFillSingle`, `trySmallConstFillSingle` WF -/
 
-public theorem wfCheck_mkNormSmallFill {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
+private theorem wfCheck_mkNormSmallFill {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
     {w : Nat} (initVal : BitVec w) (trip : Nat) {st : ZeroPeel.StoreSpec}
     {baseArg : Arg K i64} (constOff : BitVec 64) {fls : TFlat rs}
     (hBase : checkArg GOuter i64 baseArg = true)
@@ -1126,7 +1130,7 @@ private theorem tryNormSmallFillSingle_match8_neg {rs : List Ty}
     rw [dite_eq_right h32', dite_eq_right h64']
   · rintro w t1 ts' (rfl | rfl) <;> rfl
   · rintro w hw hNJ
-    have hNB : Nat.hasNotBit 32 k.ctorIdx := by
+    have hNB : Nat.hasNotBit 256 k.ctorIdx := by
       cases k with
       | @jump ts' j args => exact absurd rfl (hNJ ts' j args)
       | _ => dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl
@@ -1262,7 +1266,7 @@ public theorem wfCheck_tryNormSmallFillSingle {rs : List Ty} {GOuter : List Ty}
     exact wfCheck_mkNormSmallFill 0#64 trip off hKey hSpecWf.2.1
       (wfCheck_stripJnzFalse body _ _ hwf.1) hJmp0
 
-public theorem callsOk_mkNormSmallFill {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_mkNormSmallFill {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {w : Nat} (initVal : BitVec w) (trip : Nat) (st : ZeroPeel.StoreSpec)
     (baseArg : Arg K i64) (constOff : BitVec 64) {fls : TFlat rs}
     (hFls : PassFlatKit.callsOkTF allowed exits fls) :
@@ -1340,7 +1344,7 @@ private theorem unrollCountedSingle_match7_neg {rs : List Ty}
     rw [dite_eq_right h32', dite_eq_right h64']
   · rintro w t1 ts' (rfl | rfl) <;> rfl
   · rintro w hw hNJ
-    have hNB : Nat.hasNotBit 32 k.ctorIdx := by
+    have hNB : Nat.hasNotBit 256 k.ctorIdx := by
       cases k with
       | @jump ts' j args => exact absurd rfl (hNJ ts' j args)
       | _ => dsimp only [TFlat.ctorIdx, Nat.hasNotBit]; exact Nat.ne_of_beq_eq_false rfl

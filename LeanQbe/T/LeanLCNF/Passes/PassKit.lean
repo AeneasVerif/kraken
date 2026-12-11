@@ -732,7 +732,7 @@ theorem HVal.wp_env_agree {Δ : HEnv} {rt : BitVec 64} {ρ₁ ρ₂ : HValEnv} {
     (h : HVal.wp Δ rt ρ₁ ty v K X σ) : HVal.wp Δ rt ρ₂ ty v K X σ := by
   cases v with
   | lit l => cases l <;> exact h
-  | erased | pap _ _ => exact h
+  | erased => exact h
   | ap f as =>
     have hf : ρ₁.evalArgOwn (.var f) = ρ₂.evalArgOwn (.var f) := by
       simp [HValEnv.evalArgOwn, hρ f (by simp [valUsesVar])]
@@ -741,7 +741,7 @@ theorem HVal.wp_env_agree {Δ : HEnv} {rt : BitVec 64} {ρ₁ ρ₂ : HValEnv} {
   | ctor _ as =>
     have has := HValEnv.evalObjArgs_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
-  | fap _ as =>
+  | fap _ as | pap _ as =>
     have has := HValEnv.evalArgsOwn_agree (as := as) (fun x hx => hρ x (by simp [valUsesVar, hx]))
     dsimp only [HVal.wp] at h ⊢; rwa [← has]
   | oproj _ x | uproj _ x | sproj _ _ x | reset _ x | unbox x | isShared x =>
@@ -1961,73 +1961,77 @@ theorem primNatP_right_id {op : String} {va : PVal} {c : Nat} {r : PVal}
                      op = "lor" ∨ op = "xor" ∨ op = "gcd")) ∨
            (c = 1 ∧ (op = "mul" ∨ op = "div" ∨ op = "pow")))
     (h : primNatP op [va, .nat c] = some r) : r = va := by
-  cases va with
-  | nat a =>
-    rcases hop with ⟨rfl, rfl | rfl | rfl | rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl | rfl | rfl⟩ <;>
-      simp [primNatP] at h <;> simp [← h]
-  | _ => simp [primNatP] at h
+  rcases hop with ⟨rfl, rfl | rfl | rfl | rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl | rfl | rfl⟩ <;>
+    (cases va with
+     | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primNatP_left_id {op : String} {c : Nat} {vb : PVal} {r : PVal}
     (hop : (c = 0 ∧ (op = "add" ∨ op = "lor" ∨ op = "xor" ∨ op = "gcd")) ∨
            (c = 1 ∧ op = "mul"))
     (h : primNatP op [.nat c, vb] = some r) : r = vb := by
-  cases vb with
-  | nat b =>
-    rcases hop with ⟨rfl, rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
-      simp [primNatP] at h <;> simp [← h]
-  | _ => simp [primNatP] at h
+  rcases hop with ⟨rfl, rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
+    (cases vb with
+     | nat b => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primNatP_absorb {op : String} {va vb r : PVal}
     (hop : (va = .nat 0 ∧ (op = "sub" ∨ op = "mul" ∨ op = "land")) ∨
            (vb = .nat 0 ∧ (op = "mul" ∨ op = "land")) ∨
            (vb = .nat 1 ∧ op = "mod"))
     (h : primNatP op [va, vb] = some r) : r = .nat 0 := by
-  cases va with
-  | nat a =>
-    cases vb with
-    | nat b =>
-      rcases hop with ⟨hva, rfl | rfl | rfl⟩ | ⟨hvb, rfl | rfl⟩ | ⟨hvb, rfl⟩ <;>
-        (try cases hva) <;> (try cases hvb) <;> simp [primNatP] at h <;> simp [← h, Nat.mod_one]
-    | _ => simp [primNatP] at h
-  | _ => simp [primNatP] at h
+  rcases hop with ⟨rfl, rfl | rfl | rfl⟩ | ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩
+  · cases vb with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h] | _ => cases h
+  · cases vb with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h] | _ => cases h
+  · cases vb with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h] | _ => cases h
+  · cases va with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h] | _ => cases h
+  · cases va with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h] | _ => cases h
+  · cases va with
+    | nat _ => dsimp only [primNatP] at h; injection h with h; simp [← h, Nat.mod_one]
+    | _ => cases h
 
 theorem primNatP_pow_zero {va r : PVal}
     (h : primNatP "pow" [va, .nat 0] = some r) : r = .nat 1 := by
   cases va with
-  | nat a => simp [primNatP] at h; exact h.symm
-  | _ => simp [primNatP] at h
+  | nat a => dsimp only [primNatP] at h; injection h with h; exact h.symm
+  | _ => cases h
 
 theorem primNatP_diag_id {op : String} {va r : PVal}
     (hop : op = "land" ∨ op = "lor")
     (h : primNatP op [va, va] = some r) : r = va := by
-  cases va with
-  | nat a =>
-    rcases hop with rfl | rfl <;> simp [primNatP] at h <;> simp [← h]
-  | _ => simp [primNatP] at h
+  rcases hop with rfl | rfl <;>
+    (cases va with
+     | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primNatP_diag_zero {op : String} {va r : PVal}
     (hop : op = "sub" ∨ op = "xor")
     (h : primNatP op [va, va] = some r) : r = .nat 0 := by
-  cases va with
-  | nat a =>
-    rcases hop with rfl | rfl <;> simp [primNatP] at h <;> simp [← h]
-  | _ => simp [primNatP] at h
+  rcases hop with rfl | rfl <;>
+    (cases va with
+     | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primNatP_diag_true {op : String} {va r : PVal}
     (hop : op = "decEq" ∨ op = "beq" ∨ op = "decLe" ∨ op = "ble")
     (h : primNatP op [va, va] = some r) : r = PVal.bool true := by
-  cases va with
-  | nat a =>
-    rcases hop with rfl | rfl | rfl | rfl <;> simp [primNatP] at h <;> exact h.symm
-  | _ => simp [primNatP] at h
+  rcases hop with rfl | rfl | rfl | rfl <;>
+    (cases va with
+     | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primNatP_diag_false {op : String} {va r : PVal}
     (hop : op = "decLt" ∨ op = "blt")
     (h : primNatP op [va, va] = some r) : r = PVal.bool false := by
-  cases va with
-  | nat a =>
-    rcases hop with rfl | rfl <;> simp [primNatP] at h <;> exact h.symm
-  | _ => simp [primNatP] at h
+  rcases hop with rfl | rfl <;>
+    (cases va with
+     | nat a => dsimp only [primNatP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 /-- Unified diagonal evaluator for `primNatP`. -/
 theorem primNatP_diag {op : String} {va r : PVal}
@@ -2146,43 +2150,52 @@ theorem primUintP_diag {w : Nat} {op : String} {va r : PVal}
 theorem primIntP_right_id {op : String} {va : PVal} {c : Int} {r : PVal}
     (hop : (c = 0 ∧ (op = "add" ∨ op = "sub")) ∨ (c = 1 ∧ op = "mul"))
     (h : primIntP op [va, .int c] = some r) : r = va := by
-  cases va with
-  | int a =>
-    rcases hop with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;> simp [primIntP] at h <;> simp [← h]
-  | _ => simp [primIntP] at h
+  rcases hop with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
+    (cases va with
+     | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primIntP_left_id {op : String} {c : Int} {vb : PVal} {r : PVal}
     (hop : (c = 0 ∧ op = "add") ∨ (c = 1 ∧ op = "mul"))
     (h : primIntP op [.int c, vb] = some r) : r = vb := by
-  cases vb with
-  | int b =>
-    rcases hop with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [primIntP] at h <;> simp [← h]
-  | _ => simp [primIntP] at h
+  rcases hop with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    (cases vb with
+     | int b => dsimp only [primIntP] at h; injection h with h; simp [← h]
+     | _ => cases h)
 
 theorem primIntP_diag {op : String} {va r : PVal}
     (h : primIntP op [va, va] = some r) :
     (op = "sub" → r = .int 0) ∧
     ((op = "decEq" ∨ op = "decLe") → r = PVal.bool true) ∧
     (op = "decLt" → r = PVal.bool false) := by
-  cases va with
-  | int a =>
-    refine ⟨?_, ?_, ?_⟩
-    · rintro rfl; simp [primIntP] at h; exact h.symm
-    · rintro (rfl | rfl) <;> (simp [primIntP] at h; exact h.symm)
-    · rintro rfl; simp [primIntP] at h; exact h.symm
-  | _ => simp [primIntP] at h
+  refine ⟨?_, ?_, ?_⟩
+  · rintro rfl
+    cases va with
+    | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
+    | _ => cases h
+  · rintro (rfl | rfl) <;>
+      (cases va with
+       | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
+       | _ => cases h)
+  · rintro rfl
+    cases va with
+    | int a => dsimp only [primIntP] at h; injection h with h; simp [← h]
+    | _ => cases h
 
 private theorem bits64_of_primInt64P_cmp {op : String} {va r : PVal}
     (hop : op = "decEq" ∨ op = "decLe" ∨ op = "decLt")
     (h : primInt64P op [va, va] = some r) :
     ∃ bv : BitVec 64, va = .bits 64 bv := by
-  cases va with
-  | bits m bv =>
-    by_cases hm : m = 64
-    · subst hm; exact ⟨bv, rfl⟩
-    · rcases hop with rfl | rfl | rfl <;>
-        (cases m with | zero => simp [primInt64P] at h | succ m' => simp [primInt64P, hm] at h)
-  | _ => rcases hop with rfl | rfl | rfl <;> simp [primInt64P] at h
+  rcases hop with rfl | rfl | rfl <;>
+    (cases va with
+     | bits m bv =>
+       by_cases hm : m = 64
+       · subst hm; exact ⟨bv, rfl⟩
+       · unfold primInt64P primInt64P.match_1 at h
+         dsimp only [PVal.beqList._sparseCasesOn_1, PVal.beqList._sparseCasesOn_2,
+           PVal.beq._sparseCasesOn_2] at h
+         simp only [String.reduceEq, hm, dite_false, dite_true, reduceCtorEq] at h
+     | _ => cases h)
 
 theorem primInt64P_diag {op : String} {va r : PVal}
     (h : primInt64P op [va, va] = some r) :
@@ -2192,13 +2205,13 @@ theorem primInt64P_diag {op : String} {va r : PVal}
   · intro hop
     obtain ⟨bv, rfl⟩ := bits64_of_primInt64P_cmp (hop.elim Or.inl (Or.inr ∘ Or.inl)) h
     rcases hop with rfl | rfl
-    · simp [primInt64P] at h; exact h.symm
+    · dsimp only [primInt64P] at h; injection h with h; rw [← h, beq_self_eq_true]
     · have hle : bv.sle bv = true := by simp [BitVec.sle]
-      simp [primInt64P, hle] at h; exact h.symm
+      dsimp only [primInt64P] at h; injection h with h; rw [← h, hle]
   · rintro rfl
     obtain ⟨bv, rfl⟩ := bits64_of_primInt64P_cmp (Or.inr (Or.inr rfl)) h
     have hnf : bv.slt bv = false := by simp [BitVec.slt]
-    simp [primInt64P, hnf] at h; exact h.symm
+    dsimp only [primInt64P] at h; injection h with h; rw [← h, hnf]
 
 theorem primFloatP_unary_id {op : String} {va r : PVal}
     (hop : op = "toBits" ∨ op = "ofBits" ∨ op = "toModel" ∨ op = "ofModel")

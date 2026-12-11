@@ -597,12 +597,12 @@ def vecArxBridgeFn : Fn where
 
 /-- Source `.pair`-vector module containing both kernels. -/
 def vecPairDemoMod : Module :=
-  ⟨[vecMixStreamFn, vecArxBridgeFn], [], []⟩
+  ⟨[vecMixStreamFn, vecArxBridgeFn], [], [], []⟩
 
 /-- FastInterp-scalarized module obtained via the verified `LegalTarget.scalar64` pass
 (`Fn.legal LegalTarget.scalar64`). -/
 def vecPairDemoScalarMod : Module :=
-  ⟨vecPairDemoMod.fns.map (Fn.legal LegalTarget.scalar64), [], []⟩
+  ⟨vecPairDemoMod.fns.map (Fn.legal LegalTarget.scalar64), [], [], []⟩
 
 /-! ## 4. Address-Polymorphic `Func.wp` Verification (`≤ std3`) -/
 
@@ -889,6 +889,7 @@ theorem vecMixStream_wp (Γ : Env)
             rw [v4i32_bytes] at hlSrc
             rw [← hsrc] at hlSrc
             refine ⟨inRows[idx], hlSrc, ?_⟩
+            simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
             rw [shufd_v4i32_39, ofBits_v4i32_blendWords_AA]
             have hmDst :
                 (array (t := v4i32) po curOut ⋆ (array (t := v4i32) p1 inRows ⋆ RestR)) mL :=
@@ -897,7 +898,7 @@ theorem vecMixStream_wp (Γ : Env)
               (vecMixStep inRows[idx] acc).1 (by decide) (by omega) hmDst
             rw [v4i32_bytes] at hstOk hmL'
             rw [← hdst] at hstOk hmL'
-            refine ⟨by decide, by decide, by decide, by decide, hstOk, ?_⟩
+            refine ⟨hstOk, ?_⟩
             have hmL'' : (array (t := v4i32) p1 inRows ⋆
                 array (t := v4i32) po (curOut.set idx (vecMixStep inRows[idx] acc).1) ⋆
                 RestR) (storeMem mL v4i32 dst (vecMixStep inRows[idx] acc).1) :=
@@ -1003,6 +1004,7 @@ theorem vecArxBridge_wp (Γ : Env)
           (by decide) (by simp) hm2
         simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hl2'
         refine ⟨rowOf16Bytes bs1, hl1', rowOf16Bytes bs2, hl2', ?_⟩
+        simp only [show simd128Ok v4i32 = true from by decide, ↓reduceIte]
         rw [shufd_v4i32_39]
         have hreg : (region po outLen ⋆ (bytes p1 bs1 ⋆ bytes p2 bs2 ⋆ R)) m :=
           sep_cast hm (by ac_rfl)
@@ -1013,7 +1015,7 @@ theorem vecArxBridge_wp (Γ : Env)
         obtain ⟨hstOk, hm'⟩ := store_array (t := v4i32) (a := po) (xs := oldRows) (i := 0)
           (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) (by decide) (by omega) hmOut
         simp only [v4i32_bytes, Nat.mul_zero, BitVec.add_zero] at hstOk hm'
-        refine ⟨by decide, by decide, hstOk, ?_⟩
+        refine ⟨hstOk, ?_⟩
         have hset : oldRows.set 0 (vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)) =
             [vecArxBridgeRow (rowOf16Bytes bs1) (rowOf16Bytes bs2)] := by
           rcases oldRows with _ | ⟨_, _ | _⟩ <;> simp at holdLen1 ⊢
@@ -1104,9 +1106,14 @@ private theorem expr_callsOk_of_nil {allowed : List SigEntry} {exits : List Sym}
     ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
     e.callsOk [] [] → e.callsOk allowed exits
   | .let_ _ k, h => expr_callsOk_of_nil (k (Tup.units _)) h
+  | .roAddr _ k, h => expr_callsOk_of_nil (k ()) h
   | .load _ _ k, h => expr_callsOk_of_nil (k ()) h
   | .store _ _ k, h => expr_callsOk_of_nil k h
-  | .call _ _ _, h => nomatch h.1
+  | .call _ _ _ _, h => nomatch h.1
+  | .callTable _ _ _ k, ⟨h1, h2⟩ =>
+    ⟨fun f hf => (nomatch h1 f hf), expr_callsOk_of_nil (k (Tup.units _)) h2⟩
+  | .stackalloc _ _ body k, ⟨h1, h2⟩ =>
+    ⟨expr_callsOk_of_nil (body () ()) h1, expr_callsOk_of_nil (k (Tup.units _)) h2⟩
   | .jnz _ t e, ⟨h1, h2⟩ => ⟨expr_callsOk_of_nil t h1, expr_callsOk_of_nil e h2⟩
   | .jump _ _, _ => trivial
   | .ret _, _ => trivial

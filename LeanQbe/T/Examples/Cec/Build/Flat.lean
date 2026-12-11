@@ -50,10 +50,11 @@ run_cmd do
     let fnsNm := ns ++ `cecFlatFns
     addCertDef fnsNm listFlatTy (InlineMeta.mkListLit .zero flatTy flatConsts) false
     let modNm := ns ++ `cecFlatMod
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       (InlineMeta.mkListLit .one fnTy fnConsts)
       (Lean.mkConst ``cecCoreExterns)
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let flatModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst modNm)
     let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])

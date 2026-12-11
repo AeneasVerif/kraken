@@ -12,7 +12,9 @@
  * `Cec`, `Kissat`) executes 100% pure `Pack64` bytecode loaded at runtime from
  * `bytecode/<suite>.p64` using the exact same VM binary.
  */
-#define _POSIX_C_SOURCE 200809L
+#ifndef _POSIX_C_SOURCE
+#  define _POSIX_C_SOURCE 200809L
+#endif
 #include <lean/lean.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -21,6 +23,52 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#if defined(__has_include)
+#  if __has_include("c99_runner_kit.h")
+#    include "c99_runner_kit.h"
+#  endif
+#endif
+
+#ifndef C99_RUNNER_KIT_H
+/* Standalone fallback for hermetic single-file test builds without -I scripts/perf. */
+static inline uint32_t c99_read_u32_le(const uint8_t *p) { uint32_t v = 0; memcpy(&v, p, 4); return v; }
+static inline uint64_t c99_read_u64_le(const uint8_t *p) { uint64_t v = 0; memcpy(&v, p, 8); return v; }
+static inline void c99_write_u32_le(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static inline void c99_write_u64_le(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+static inline void c99_u32_words_to_le(const uint32_t *words, size_t nbytes, uint8_t *out) {
+  for (size_t j = 0u; j < nbytes / 4u; j++) c99_write_u32_le(out + 4u * j, words[j]);
+}
+static inline double c99_elapsed_ms(struct timespec t0, struct timespec t1) {
+  return (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+}
+static inline int c99_file_exists(const char *path) {
+  FILE *f = fopen(path, "rb"); if (!f) return 0; fclose(f); return 1;
+}
+static inline uint8_t *c99_read_bin_file(const char *path, size_t *out_len) {
+  FILE *f = fopen(path, "rb");
+  if (!f) { fprintf(stderr, "ERROR: cannot open '%s': %s\n", path, strerror(errno)); exit(2); }
+  if (fseek(f, 0, SEEK_END) != 0) exit(2);
+  long sz = ftell(f);
+  if (sz < 0) exit(2);
+  rewind(f);
+  size_t n = (size_t)sz;
+  uint8_t *buf = (uint8_t *)malloc(n == 0u ? 1u : n);
+  if (!buf) exit(2);
+  if (n > 0u && fread(buf, 1u, n, f) != n) {
+    fprintf(stderr, "ERROR: short read on '%s'\n", path); exit(2);
+  }
+  fclose(f);
+  *out_len = n;
+  return buf;
+}
+#endif
+
+#define read_u32_le c99_read_u32_le
+#define read_u64_le c99_read_u64_le
+#define write_u64_le c99_write_u64_le
+#define read_bin_file c99_read_bin_file
+#define elapsed_ms c99_elapsed_ms
 
 /* ========================================================================= *
  * 1. Minimal Single-Threaded Lean 4 C Runtime Shim (`<lean/lean.h>`)
@@ -144,21 +192,39 @@ LEAN_EXPORT void lean_inc_ref_huge_n(lean_object *o, size_t n) {
   }
 }
 
+static inline int fi_obj_children(lean_object *o, lean_object ***objs_out,
+                                  size_t *n_out, int *tail_rec) {
+  uint8_t tag = o->m_tag;
+  if (tag <= LeanMaxCtorTag) {
+    *objs_out = lean_ctor_obj_cptr(o);
+    *n_out = o->m_other;
+    *tail_rec = 1;
+    return 1;
+  }
+  if (tag == LeanClosure) {
+    *objs_out = lean_closure_arg_cptr(o);
+    *n_out = lean_closure_num_fixed(o);
+    *tail_rec = 1;
+    return 1;
+  }
+  if (tag == LeanArray) {
+    lean_array_object *a = lean_to_array(o);
+    *objs_out = a->m_data;
+    *n_out = a->m_size;
+    *tail_rec = 0;
+    return 1;
+  }
+  return 0;
+}
+
 LEAN_EXPORT void lean_mark_persistent(lean_object *o) {
   if (lean_is_scalar(o) || o->m_rc == 0) return;
   o->m_rc = 0;
-  uint8_t tag = o->m_tag;
-  if (tag <= LeanMaxCtorTag) {
-    unsigned n = o->m_other;
-    lean_object **objs = lean_ctor_obj_cptr(o);
-    for (unsigned i = 0; i < n; i++) lean_mark_persistent(objs[i]);
-  } else if (tag == LeanArray) {
-    lean_array_object *a = lean_to_array(o);
-    for (size_t i = 0; i < a->m_size; i++) lean_mark_persistent(a->m_data[i]);
-  } else if (tag == LeanClosure) {
-    unsigned n = lean_closure_num_fixed(o);
-    lean_object **objs = lean_closure_arg_cptr(o);
-    for (unsigned i = 0; i < n; i++) lean_mark_persistent(objs[i]);
+  lean_object **objs = NULL;
+  size_t n = 0u;
+  int tail_rec = 0;
+  if (fi_obj_children(o, &objs, &n, &tail_rec)) {
+    for (size_t i = 0u; i < n; i++) lean_mark_persistent(objs[i]);
   }
 }
 
@@ -170,44 +236,19 @@ LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
       o->m_rc = rc - 1;
       return;
     }
-    uint8_t tag = o->m_tag;
-    if (tag <= LeanMaxCtorTag) {
-      unsigned n = o->m_other;
-      lean_object **objs = lean_ctor_obj_cptr(o);
-      if (n == 0u) {
-        fi_free_obj(o);
-        return;
-      }
-      for (unsigned i = 0; i + 1u < n; i++) {
-        lean_dec(objs[i]);
-      }
-      lean_object *tail = objs[n - 1u];
-      fi_free_obj(o);
-      o = tail;
-    } else if (tag == LeanClosure) {
-      unsigned n = lean_closure_num_fixed(o);
-      lean_object **objs = lean_closure_arg_cptr(o);
-      if (n == 0u) {
-        fi_free_obj(o);
-        return;
-      }
-      for (unsigned i = 0; i + 1u < n; i++) {
-        lean_dec(objs[i]);
-      }
-      lean_object *tail = objs[n - 1u];
-      fi_free_obj(o);
-      o = tail;
-    } else if (tag == LeanArray) {
-      lean_array_object *a = lean_to_array(o);
-      for (size_t i = 0; i < a->m_size; i++) {
-        lean_dec(a->m_data[i]);
-      }
-      fi_free_obj(o);
-      return;
-    } else {
+    lean_object **objs = NULL;
+    size_t n = 0u;
+    int tail_rec = 0;
+    if (!fi_obj_children(o, &objs, &n, &tail_rec) || n == 0u) {
       fi_free_obj(o);
       return;
     }
+    size_t loop_end = tail_rec ? (n - 1u) : n;
+    for (size_t i = 0u; i < loop_end; i++) lean_dec(objs[i]);
+    lean_object *tail = tail_rec ? objs[n - 1u] : NULL;
+    fi_free_obj(o);
+    if (!tail_rec) return;
+    o = tail;
   }
 }
 
@@ -222,50 +263,17 @@ LEAN_EXPORT lean_object *lean_obj_once_cold(
   return *loc;
 }
 
-LEAN_EXPORT uint8_t lean_uint8_once_cold(
-    uint8_t *loc, lean_once_cell_t *tok, uint8_t (*init)(void)) {
-  if (tok->state != 1) {
-    *loc = init();
-    tok->state = 1;
+#define FI_DEFINE_SCALAR_ONCE(fn_name, ctype) \
+  LEAN_EXPORT ctype fn_name(ctype *loc, lean_once_cell_t *tok, ctype (*init)(void)) { \
+    if (tok->state != 1) { *loc = init(); tok->state = 1; } \
+    return *loc; \
   }
-  return *loc;
-}
 
-LEAN_EXPORT uint16_t lean_uint16_once_cold(
-    uint16_t *loc, lean_once_cell_t *tok, uint16_t (*init)(void)) {
-  if (tok->state != 1) {
-    *loc = init();
-    tok->state = 1;
-  }
-  return *loc;
-}
-
-LEAN_EXPORT uint32_t lean_uint32_once_cold(
-    uint32_t *loc, lean_once_cell_t *tok, uint32_t (*init)(void)) {
-  if (tok->state != 1) {
-    *loc = init();
-    tok->state = 1;
-  }
-  return *loc;
-}
-
-LEAN_EXPORT uint64_t lean_uint64_once_cold(
-    uint64_t *loc, lean_once_cell_t *tok, uint64_t (*init)(void)) {
-  if (tok->state != 1) {
-    *loc = init();
-    tok->state = 1;
-  }
-  return *loc;
-}
-
-LEAN_EXPORT size_t lean_usize_once_cold(
-    size_t *loc, lean_once_cell_t *tok, size_t (*init)(void)) {
-  if (tok->state != 1) {
-    *loc = init();
-    tok->state = 1;
-  }
-  return *loc;
-}
+FI_DEFINE_SCALAR_ONCE(lean_uint8_once_cold, uint8_t)
+FI_DEFINE_SCALAR_ONCE(lean_uint16_once_cold, uint16_t)
+FI_DEFINE_SCALAR_ONCE(lean_uint32_once_cold, uint32_t)
+FI_DEFINE_SCALAR_ONCE(lean_uint64_once_cold, uint64_t)
+FI_DEFINE_SCALAR_ONCE(lean_usize_once_cold, size_t)
 
 LEAN_EXPORT void lean_initialize_runtime_module(void) {}
 
@@ -308,6 +316,14 @@ LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_sarray_nonlin
   return lean_copy_sarray(a, cap);
 }
 
+static inline void fi_inc_copy_objs(lean_object **dst, lean_object *const *src, size_t n) {
+  for (size_t i = 0u; i < n; i++) {
+    lean_object *el = src[i];
+    lean_inc(el);
+    dst[i] = el;
+  }
+}
+
 LEAN_EXPORT lean_obj_res lean_copy_expand_array(lean_obj_arg a, bool expand) {
   size_t sz = lean_array_size(a);
   size_t cap = lean_array_capacity(a);
@@ -317,18 +333,12 @@ LEAN_EXPORT lean_obj_res lean_copy_expand_array(lean_obj_arg a, bool expand) {
   }
   if (cap < sz) cap = sz;
   lean_obj_res r = lean_alloc_array(sz, cap);
-  lean_object **src = lean_array_cptr(a);
-  lean_object **dst = lean_array_cptr(r);
-  for (size_t i = 0; i < sz; i++) {
-    lean_object *elem = src[i];
-    lean_inc(elem);
-    dst[i] = elem;
-  }
+  fi_inc_copy_objs(lean_array_cptr(r), lean_array_cptr(a), sz);
   lean_dec_ref(a);
   return r;
 }
 
-LEAN_EXPORT lean_obj_res lean_copy_expand_array_nonlinear(lean_obj_arg a, bool expand) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_expand_array_nonlinear(lean_obj_arg a, bool expand) {
   return lean_copy_expand_array(a, expand);
 }
 
@@ -367,12 +377,7 @@ LEAN_EXPORT lean_obj_res l_Array_append___redArg(lean_obj_arg as, b_lean_obj_arg
   size_t cap = lean_array_capacity(as);
   lean_object **src_b = lean_array_cptr(bs);
   if (lean_is_exclusive(as) && sz_a <= cap && sz_b <= cap - sz_a) {
-    lean_object **dst = lean_array_cptr(as) + sz_a;
-    for (size_t i = 0u; i < sz_b; i++) {
-      lean_object *el = src_b[i];
-      lean_inc(el);
-      dst[i] = el;
-    }
+    fi_inc_copy_objs(lean_array_cptr(as) + sz_a, src_b, sz_b);
     lean_to_array(as)->m_size = sz_a + sz_b;
     return as;
   }
@@ -383,18 +388,9 @@ LEAN_EXPORT lean_obj_res l_Array_append___redArg(lean_obj_arg as, b_lean_obj_arg
     ncap = (ncap > SIZE_MAX / 2u) ? total : (ncap * 2u);
   }
   lean_obj_res r = lean_alloc_array(total, ncap);
-  lean_object **src_a = lean_array_cptr(as);
   lean_object **dst = lean_array_cptr(r);
-  for (size_t i = 0u; i < sz_a; i++) {
-    lean_object *el = src_a[i];
-    lean_inc(el);
-    dst[i] = el;
-  }
-  for (size_t i = 0u; i < sz_b; i++) {
-    lean_object *el = src_b[i];
-    lean_inc(el);
-    dst[sz_a + i] = el;
-  }
+  fi_inc_copy_objs(dst, lean_array_cptr(as), sz_a);
+  fi_inc_copy_objs(dst + sz_a, src_b, sz_b);
   lean_dec_ref(as);
   return r;
 }
@@ -637,7 +633,6 @@ extern lean_object *fi_p64_decode_prog(lean_object *blob);
 extern lean_object *lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
     lean_object *pp, size_t pc, lean_object *hi, lean_object *mem,
     lean_object *stk, uint16_t ret_count);
-extern void p64_v6_prewarm(lean_object *pp) __attribute__((weak));
 
 typedef struct {
   lean_object *pp;       /* Persistent PackedProg */
@@ -646,44 +641,6 @@ typedef struct {
   uint16_t ret_count;
   uint16_t num_slots;
 } LoadedP64;
-
-static uint32_t read_u32_le(const uint8_t *p) {
-  uint32_t v = 0;
-  memcpy(&v, p, 4);
-  return v;
-}
-
-static uint64_t read_u64_le(const uint8_t *p) {
-  uint64_t v = 0;
-  memcpy(&v, p, 8);
-  return v;
-}
-
-static void write_u64_le(uint8_t *p, uint64_t v) {
-  memcpy(p, &v, 8);
-}
-
-static uint8_t *read_bin_file(const char *path, size_t *out_len) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    fprintf(stderr, "ERROR: cannot open '%s': %s\n", path, strerror(errno));
-    exit(2);
-  }
-  if (fseek(f, 0, SEEK_END) != 0) exit(2);
-  long sz = ftell(f);
-  if (sz < 0) exit(2);
-  rewind(f);
-  size_t n = (size_t)sz;
-  uint8_t *buf = (uint8_t *)malloc(n == 0u ? 1u : n);
-  if (!buf) fi_oom();
-  if (n > 0u && fread(buf, 1u, n, f) != n) {
-    fprintf(stderr, "ERROR: short read on '%s'\n", path);
-    exit(2);
-  }
-  fclose(f);
-  *out_len = n;
-  return buf;
-}
 
 static void load_p64_file(const char *path, LoadedP64 *out) {
   fi_runtime_init_once();
@@ -745,16 +702,6 @@ static void load_p64_file(const char *path, LoadedP64 *out) {
   out->arity = arity;
   out->ret_count = ret_count;
   out->num_slots = num_slots;
-
-  const char *no_prewarm = getenv("FI_V6_NO_PREWARM");
-  if (p64_v6_prewarm && (!no_prewarm || no_prewarm[0] == '\0' || no_prewarm[0] == '0')) {
-    p64_v6_prewarm(pp);
-  }
-}
-
-static double elapsed_ms(struct timespec t0, struct timespec t1) {
-  return (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
-         (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
 }
 
 static uint64_t run_pack64_best_of(
@@ -999,43 +946,92 @@ static uint8_t *mk_det_limbs_le(size_t n, uint64_t seed0, uint64_t mul_c) {
   return out;
 }
 
-static int cmd_collatz(const char *argv0, const char *bdir, const char *p64_arg,
-                       int argc, char **argv) {
-  uint64_t reps = 1ULL;
-  int sweep = 0;
+enum { FI_ARG_BOOL = 0, FI_ARG_U64 = 1, FI_ARG_SIZE = 2, FI_ARG_STR = 3 };
+
+typedef struct {
+  const char *flag;
+  int kind;
+  void *dst;
+} FiArgSpec;
+
+static int parse_spec_flags(const char *tag, int argc, char **argv,
+                            const FiArgSpec *specs, size_t nspecs,
+                            int stop_at_pos, int *next_i) {
   int i = 0;
-  while (i < argc && argv[i][0] == '-') {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10);
+  while (i < argc) {
+    if (stop_at_pos && argv[i][0] != '-') break;
+    int matched = 0;
+    for (size_t s = 0u; s < nspecs; s++) {
+      if (strcmp(argv[i], specs[s].flag) != 0) continue;
+      if (specs[s].kind == FI_ARG_BOOL) {
+        *(int *)specs[s].dst = 1;
+        i++;
+        matched = 1;
+        break;
+      }
+      if (i + 1 >= argc) break;
+      if (specs[s].kind == FI_ARG_U64) *(uint64_t *)specs[s].dst = strtoull(argv[i + 1], NULL, 10);
+      else if (specs[s].kind == FI_ARG_SIZE) *(size_t *)specs[s].dst = (size_t)strtoull(argv[i + 1], NULL, 10);
+      else if (specs[s].kind == FI_ARG_STR) *(const char **)specs[s].dst = argv[i + 1];
       i += 2;
-    } else if (strcmp(argv[i], "--sweep") == 0) {
-      sweep = 1;
-      i++;
-    } else {
-      fprintf(stderr, "ERROR: collatz_fi: unknown flag '%s'\n", argv[i]);
+      matched = 1;
+      break;
+    }
+    if (!matched) {
+      fprintf(stderr, "ERROR: %s: unknown arg '%s'\n", tag, argv[i]);
       return 2;
     }
   }
+  if (next_i) *next_i = i;
+  return 0;
+}
+
+static uint64_t load_and_run_p64(
+    const char *argv0, const char *bdir, const char *p64_arg, const char *stem,
+    const uint8_t *bs1, size_t len1, const uint8_t *bs2, size_t len2,
+    size_t work_bytes, uint64_t iters, uint64_t reps,
+    double *run_ms_out, double *init_ms_out) {
+  char p64_path[1024];
+  resolve_p64_path(argv0, bdir, p64_arg, stem, p64_path, sizeof(p64_path));
+  LoadedP64 prog;
+  load_p64_file(p64_path, &prog);
+  return run_pack64_best_of(&prog, bs1, len1, bs2, len2, work_bytes,
+                            iters, reps, NULL, run_ms_out, init_ms_out);
+}
+
+static uint64_t run_packed_payload_p64(
+    const char *argv0, const char *bdir, const char *p64_arg, const char *stem,
+    uint64_t w0, const uint8_t *pay1, size_t len1_raw,
+    const uint8_t *pay2, size_t len2, size_t work_bytes,
+    uint64_t iters, uint64_t reps, double *run_ms_out, double *init_ms_out) {
+  size_t len1 = 0u;
+  uint8_t *bs1 = pack_fi_input1(w0, 0ULL, pay1, len1_raw, &len1);
+  uint64_t rc = load_and_run_p64(argv0, bdir, p64_arg, stem, bs1, len1, pay2, len2,
+                                 work_bytes, iters, reps, run_ms_out, init_ms_out);
+  free(bs1);
+  return rc;
+}
+
+static int cmd_collatz(const char *argv0, const char *bdir, const char *p64_arg,
+                       int argc, char **argv) {
+  uint64_t reps = 1ULL;
+  int sweep = 0, i = 0;
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--sweep", FI_ARG_BOOL, &sweep },
+  };
+  if (parse_spec_flags("collatz_fi", argc, argv, specs, 2u, 1, &i) != 0) return 2;
   if (argc - i != 3) {
     fprintf(stderr, "usage: collatz_fi [--reps R] [--sweep] <n> <fuel> <iters>\n");
     return 2;
   }
-  uint64_t n = strtoull(argv[i], NULL, 10);
-  uint64_t fuel = strtoull(argv[i + 1], NULL, 10);
-  uint64_t iters = strtoull(argv[i + 2], NULL, 10);
-
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, sweep ? "collatz_sweep" : "collatz",
-                   p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
-
   uint8_t bs1[16];
-  write_u64_le(bs1 + 0u, n);
-  write_u64_le(bs1 + 8u, fuel);
+  write_u64_le(bs1 + 0u, strtoull(argv[i], NULL, 10));
+  write_u64_le(bs1 + 8u, strtoull(argv[i + 1], NULL, 10));
+  uint64_t iters = strtoull(argv[i + 2], NULL, 10);
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, bs1, 16u, NULL, 0u, 0u, iters, reps,
-                                   NULL, &run_ms, &init_ms);
+  uint64_t rc = load_and_run_p64(argv0, bdir, p64_arg, sweep ? "collatz_sweep" : "collatz",
+                                 bs1, 16u, NULL, 0u, 0u, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " ms=%.3f init_ms=%.3f\n", rc, run_ms, init_ms);
   return 0;
 }
@@ -1046,24 +1042,15 @@ static int cmd_lrat(const char *argv0, const char *bdir, const char *p64_arg,
   size_t work_bytes = 0u;
   int builtin_nv = 0;
   const char *cnf_path = NULL, *lrat_path = NULL;
-  for (int i = 0; i < argc;) {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--work-bytes") == 0 && i + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--cnf") == 0 && i + 1 < argc) {
-      cnf_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--lrat") == 0 && i + 1 < argc) {
-      lrat_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--builtin-nv") == 0) {
-      builtin_nv = 1; i++;
-    } else {
-      fprintf(stderr, "ERROR: lrat_fi: unknown arg '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters },
+    { "--work-bytes", FI_ARG_SIZE, &work_bytes },
+    { "--cnf", FI_ARG_STR, &cnf_path },
+    { "--lrat", FI_ARG_STR, &lrat_path },
+    { "--builtin-nv", FI_ARG_BOOL, &builtin_nv },
+  };
+  if (parse_spec_flags("lrat_fi", argc, argv, specs, 6u, 0, NULL) != 0) return 2;
 
   size_t cnf_len = 0u, prf_len = 0u;
   uint8_t *cnf = NULL, *prf = NULL;
@@ -1087,14 +1074,9 @@ static int cmd_lrat(const char *argv0, const char *bdir, const char *p64_arg,
     return 2;
   }
 
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, "lrat", p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
-
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, cnf, cnf_len, prf, prf_len, work_bytes,
-                                   iters, reps, NULL, &run_ms, &init_ms);
+  uint64_t rc = load_and_run_p64(argv0, bdir, p64_arg, "lrat", cnf, cnf_len, prf, prf_len,
+                                 work_bytes, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " ms=%.3f init_ms=%.3f\n", rc, run_ms, init_ms);
   free(cnf);
   free(prf);
@@ -1105,16 +1087,11 @@ static int cmd_uf(const char *argv0, const char *bdir, const char *p64_arg,
                   int argc, char **argv) {
   uint64_t reps = 1ULL, iters = 1ULL;
   int i = 0;
-  while (i < argc && argv[i][0] == '-') {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else {
-      fprintf(stderr, "ERROR: uf_fi: unknown flag '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters },
+  };
+  if (parse_spec_flags("uf_fi", argc, argv, specs, 2u, 1, &i) != 0) return 2;
   if (argc - i != 3) {
     fprintf(stderr, "usage: uf_fi [--reps R] [--iters K] <call|inline> <n> <rounds>\n");
     return 2;
@@ -1122,11 +1099,6 @@ static int cmd_uf(const char *argv0, const char *bdir, const char *p64_arg,
   uint64_t use_inline = (strcmp(argv[i], "inline") == 0) ? 1ULL : 0ULL;
   uint64_t n = strtoull(argv[i + 1], NULL, 10);
   uint64_t rounds = strtoull(argv[i + 2], NULL, 10);
-
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, "uf", p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
 
   uint8_t bs1[64];
   memset(bs1, 0, sizeof(bs1));
@@ -1136,8 +1108,8 @@ static int cmd_uf(const char *argv0, const char *bdir, const char *p64_arg,
   size_t work_bytes = (size_t)(8ULL * n + 64ULL);
 
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, bs1, sizeof(bs1), NULL, 0u, work_bytes,
-                                   iters, reps, NULL, &run_ms, &init_ms);
+  uint64_t rc = load_and_run_p64(argv0, bdir, p64_arg, "uf", bs1, sizeof(bs1), NULL, 0u,
+                                 work_bytes, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " chk=0x%016" PRIx64 " ms=%.3f init_ms=%.3f\n",
          rc, rc, run_ms, init_ms);
   return 0;
@@ -1147,30 +1119,19 @@ static int cmd_bignum(const char *argv0, const char *bdir, const char *p64_arg,
                       int argc, char **argv) {
   uint64_t reps = 1ULL, iters_override = 0ULL;
   const char *filter = "all";
-  for (int i = 0; i < argc;) {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters_override = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--case") == 0 && i + 1 < argc) {
-      filter = argv[i + 1]; i += 2;
-    } else {
-      fprintf(stderr, "ERROR: bignum_fi: unknown arg '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters_override },
+    { "--case", FI_ARG_STR, &filter },
+  };
+  if (parse_spec_flags("bignum_fi", argc, argv, specs, 3u, 0, NULL) != 0) return 2;
 
   char p64_path[1024];
   resolve_p64_path(argv0, bdir, p64_arg, "bignum", p64_path, sizeof(p64_path));
   LoadedP64 prog;
   load_p64_file(p64_path, &prog);
 
-  struct {
-    const char *name;
-    uint64_t op;
-    size_t na, nb;
-    uint64_t def_iters;
-  } cases[] = {
+  struct { const char *name; uint64_t op; size_t na, nb; uint64_t def_iters; } cases[] = {
     { "bn_mul_16", 0ULL, 16u, 16u, 1000ULL },
     { "bn_mul_64", 0ULL, 64u, 64u, 100ULL },
     { "bn_add_64", 1ULL, 64u, 64u, 2000ULL },
@@ -1185,10 +1146,8 @@ static int cmd_bignum(const char *argv0, const char *bdir, const char *p64_arg,
     size_t na = cases[c].na, nb = cases[c].nb;
     uint8_t *a_bytes = mk_det_limbs_le(na, 0x123456789abcdef0ULL, 0x9e3779b97f4a7c15ULL);
     uint8_t *b_bytes = mk_det_limbs_le(nb, 0xfedcba9876543210ULL, 0xbf58476d1ce4e5b9ULL);
-    size_t len1 = 0u;
+    size_t len1 = 0u, len2 = 8u * nb, work_bytes = 64u + 8u * (na + nb + 2u);
     uint8_t *bs1 = pack_fi_input1(cases[c].op, 0ULL, a_bytes, 8u * na, &len1);
-    size_t len2 = 8u * nb;
-    size_t work_bytes = 64u + 8u * (na + nb + 2u);
 
     lean_object *final_mem = NULL;
     double run_ms = 0.0, init_ms = 0.0;
@@ -1205,9 +1164,7 @@ static int cmd_bignum(const char *argv0, const char *bdir, const char *p64_arg,
     lean_dec_ref(final_mem);
     printf("case=%s rc=%" PRIu64 " chk=0x%016" PRIx64 " ms=%.3f init_ms=%.3f\n",
            cases[c].name, rc, chk, run_ms, init_ms);
-    free(bs1);
-    free(a_bytes);
-    free(b_bytes);
+    free(bs1); free(a_bytes); free(b_bytes);
   }
   return matched ? 0 : 2;
 }
@@ -1218,24 +1175,16 @@ static int cmd_arisca(const char *argv0, const char *bdir, const char *p64_arg,
   size_t work_bytes = 0u;
   int builtin_mul2 = 0;
   const char *aig_path = NULL, *art_path = NULL;
-  for (int i = 0; i < argc;) {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--work-bytes") == 0 && i + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--aig") == 0 && i + 1 < argc) {
-      aig_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--art") == 0 && i + 1 < argc) {
-      art_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--builtin-mul2") == 0) {
-      builtin_mul2 = 1; i++;
-    } else {
-      fprintf(stderr, "ERROR: arisca_fi: unknown arg '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters },
+    { "--work-bytes", FI_ARG_SIZE, &work_bytes },
+    { "--aig", FI_ARG_STR, &aig_path },
+    { "--art", FI_ARG_STR, &art_path },
+    { "--builtin-mul2", FI_ARG_BOOL, &builtin_mul2 },
+  };
+  if (parse_spec_flags("arisca_fi", argc, argv, specs, 6u, 0, NULL) != 0) return 2;
+
   size_t aig_len = 0u, art_len = 0u;
   uint8_t *aig = NULL, *art = NULL;
   if (builtin_mul2) {
@@ -1244,13 +1193,7 @@ static int cmd_arisca(const char *argv0, const char *bdir, const char *p64_arg,
     aig = (uint8_t *)malloc(aig_len);
     art = (uint8_t *)malloc(art_len);
     memcpy(aig, MUL2_AIG_BYTES, aig_len);
-    for (size_t j = 0u; j < sizeof(MUL2_ART_WORDS) / 4u; j++) {
-      uint32_t w = MUL2_ART_WORDS[j];
-      art[4u * j + 0u] = (uint8_t)(w & 0xffu);
-      art[4u * j + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      art[4u * j + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      art[4u * j + 3u] = (uint8_t)((w >> 24) & 0xffu);
-    }
+    c99_u32_words_to_le(MUL2_ART_WORDS, art_len, art);
     if (work_bytes == 0u) work_bytes = 16384u;
   } else if (aig_path && art_path) {
     aig = read_bin_file(aig_path, &aig_len);
@@ -1264,18 +1207,11 @@ static int cmd_arisca(const char *argv0, const char *bdir, const char *p64_arg,
     return 2;
   }
 
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, "arisca", p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
-
-  size_t len1 = 0u;
-  uint8_t *bs1 = pack_fi_input1(0ULL, 0ULL, aig, aig_len, &len1);
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, bs1, len1, art, art_len, work_bytes,
-                                   iters, reps, NULL, &run_ms, &init_ms);
+  uint64_t rc = run_packed_payload_p64(argv0, bdir, p64_arg, "arisca", 0ULL,
+                                       aig, aig_len, art, art_len,
+                                       work_bytes, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " ms=%.3f init_ms=%.3f\n", rc, run_ms, init_ms);
-  free(bs1);
   free(aig);
   free(art);
   return 0;
@@ -1287,36 +1223,22 @@ static int cmd_bv(const char *argv0, const char *bdir, const char *p64_arg,
   size_t work_bytes = 0u;
   int builtin_triv = 0;
   const char *prog_path = NULL;
-  for (int i = 0; i < argc;) {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--fuel") == 0 && i + 1 < argc) {
-      fuel = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--work-bytes") == 0 && i + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--prog") == 0 && i + 1 < argc) {
-      prog_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--builtin-triv") == 0) {
-      builtin_triv = 1; i++;
-    } else {
-      fprintf(stderr, "ERROR: bv_fi: unknown arg '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters },
+    { "--fuel", FI_ARG_U64, &fuel },
+    { "--work-bytes", FI_ARG_SIZE, &work_bytes },
+    { "--prog", FI_ARG_STR, &prog_path },
+    { "--builtin-triv", FI_ARG_BOOL, &builtin_triv },
+  };
+  if (parse_spec_flags("bv_fi", argc, argv, specs, 6u, 0, NULL) != 0) return 2;
+
   size_t prog_len = 0u;
   uint8_t *bvp = NULL;
   if (builtin_triv) {
     prog_len = sizeof(TRIV_UNSAT_WORDS);
     bvp = (uint8_t *)malloc(prog_len);
-    for (size_t j = 0u; j < sizeof(TRIV_UNSAT_WORDS) / 4u; j++) {
-      uint32_t w = TRIV_UNSAT_WORDS[j];
-      bvp[4u * j + 0u] = (uint8_t)(w & 0xffu);
-      bvp[4u * j + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      bvp[4u * j + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      bvp[4u * j + 3u] = (uint8_t)((w >> 24) & 0xffu);
-    }
+    c99_u32_words_to_le(TRIV_UNSAT_WORDS, prog_len, bvp);
     if (work_bytes == 0u) work_bytes = 4096u;
   } else if (prog_path) {
     bvp = read_bin_file(prog_path, &prog_len);
@@ -1326,18 +1248,11 @@ static int cmd_bv(const char *argv0, const char *bdir, const char *p64_arg,
     return 2;
   }
 
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, "bv", p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
-
-  size_t len1 = 0u;
-  uint8_t *bs1 = pack_fi_input1(fuel, 0ULL, bvp, prog_len, &len1);
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, bs1, len1, NULL, 0u, work_bytes,
-                                   iters, reps, NULL, &run_ms, &init_ms);
+  uint64_t rc = run_packed_payload_p64(argv0, bdir, p64_arg, "bv", fuel,
+                                       bvp, prog_len, NULL, 0u,
+                                       work_bytes, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " ms=%.3f init_ms=%.3f\n", rc, run_ms, init_ms);
-  free(bs1);
   free(bvp);
   return 0;
 }
@@ -1348,24 +1263,16 @@ static int cmd_cec(const char *argv0, const char *bdir, const char *p64_arg,
   size_t work_bytes = 0u;
   int builtin_nv = 0;
   const char *prob_path = NULL, *hints_path = NULL;
-  for (int i = 0; i < argc;) {
-    if (strcmp(argv[i], "--reps") == 0 && i + 1 < argc) {
-      reps = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-      iters = strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--work-bytes") == 0 && i + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[i + 1], NULL, 10); i += 2;
-    } else if (strcmp(argv[i], "--prob") == 0 && i + 1 < argc) {
-      prob_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--hints") == 0 && i + 1 < argc) {
-      hints_path = argv[i + 1]; i += 2;
-    } else if (strcmp(argv[i], "--builtin-nv") == 0) {
-      builtin_nv = 1; i++;
-    } else {
-      fprintf(stderr, "ERROR: cec_fi: unknown arg '%s'\n", argv[i]);
-      return 2;
-    }
-  }
+  const FiArgSpec specs[] = {
+    { "--reps", FI_ARG_U64, &reps },
+    { "--iters", FI_ARG_U64, &iters },
+    { "--work-bytes", FI_ARG_SIZE, &work_bytes },
+    { "--prob", FI_ARG_STR, &prob_path },
+    { "--hints", FI_ARG_STR, &hints_path },
+    { "--builtin-nv", FI_ARG_BOOL, &builtin_nv },
+  };
+  if (parse_spec_flags("cec_fi", argc, argv, specs, 6u, 0, NULL) != 0) return 2;
+
   size_t prob_len = 0u, hints_len = 0u;
   uint8_t *prob = NULL, *hints = NULL;
   if (builtin_nv) {
@@ -1382,18 +1289,11 @@ static int cmd_cec(const char *argv0, const char *bdir, const char *p64_arg,
     return 2;
   }
 
-  char p64_path[1024];
-  resolve_p64_path(argv0, bdir, p64_arg, "cec", p64_path, sizeof(p64_path));
-  LoadedP64 prog;
-  load_p64_file(p64_path, &prog);
-
-  size_t len1 = 0u;
-  uint8_t *bs1 = pack_fi_input1(0ULL, 0ULL, prob, prob_len, &len1);
   double run_ms = 0.0, init_ms = 0.0;
-  uint64_t rc = run_pack64_best_of(&prog, bs1, len1, hints, hints_len, work_bytes,
-                                   iters, reps, NULL, &run_ms, &init_ms);
+  uint64_t rc = run_packed_payload_p64(argv0, bdir, p64_arg, "cec", 0ULL,
+                                       prob, prob_len, hints, hints_len,
+                                       work_bytes, iters, reps, &run_ms, &init_ms);
   printf("rc=%" PRIu64 " ms=%.3f init_ms=%.3f\n", rc, run_ms, init_ms);
-  free(bs1);
   free(prob);
   free(hints);
   return 0;
@@ -1414,22 +1314,19 @@ static int cmd_kissat(const char *argv0, const char *bdir, const char *p64_arg,
   load_p64_file(p64_path, &prog);
 
   for (int i = 2; i < argc; i++) {
-    size_t cnf_len = 0u;
+    size_t cnf_len = 0u, len1 = 0u;
     uint8_t *cnf = read_bin_file(argv[i], &cnf_len);
-    size_t len1 = 0u;
     uint8_t *bs1 = pack_fi_input1(fuel, 0ULL, cnf, cnf_len, &len1);
     lean_object *final_mem = NULL;
     double run_ms = 0.0, init_ms = 0.0;
     uint64_t rc = run_pack64_best_of(&prog, bs1, len1, NULL, 0u, work_bytes,
                                      1ULL, 1ULL, &final_mem, &run_ms, &init_ms);
-    if (rc == 10ULL) {
-      if (!verify_kissat_sat_model(cnf, cnf_len, len1, 0u, final_mem)) {
-        fprintf(stderr, "ERROR (%s): Kissat SAT model verification failed!\n", argv[i]);
-        lean_dec_ref(final_mem);
-        free(bs1);
-        free(cnf);
-        return 1;
-      }
+    if (rc == 10ULL && !verify_kissat_sat_model(cnf, cnf_len, len1, 0u, final_mem)) {
+      fprintf(stderr, "ERROR (%s): Kissat SAT model verification failed!\n", argv[i]);
+      lean_dec_ref(final_mem);
+      free(bs1);
+      free(cnf);
+      return 1;
     }
     lean_dec_ref(final_mem);
     printf("%s\t%" PRIu64 "\t%.3f\t%.3f\n", argv[i], rc, run_ms, init_ms);
@@ -1440,102 +1337,78 @@ static int cmd_kissat(const char *argv0, const char *bdir, const char *p64_arg,
   return 0;
 }
 
-static int file_exists(const char *p) {
-  FILE *f = fopen(p, "rb");
-  if (!f) return 0;
-  fclose(f);
+static int self_test_check_raw(const char *argv0, const char *bdir, const char *stem,
+                               const uint8_t *bs1, size_t len1,
+                               const uint8_t *bs2, size_t len2,
+                               size_t work_bytes, uint64_t expected_rc, int *tested) {
+  char p[1024];
+  resolve_p64_path(argv0, bdir, NULL, stem, p, sizeof(p));
+  if (!c99_file_exists(p)) return 0;
+  LoadedP64 pr;
+  load_p64_file(p, &pr);
+  double rm = 0.0, im = 0.0;
+  uint64_t rc = run_pack64_best_of(&pr, bs1, len1, bs2, len2, work_bytes, 1ULL, 1ULL, NULL, &rm, &im);
+  if (rc != expected_rc) {
+    fprintf(stderr, "FAIL %s: rc=%" PRIu64 "\n", stem, rc);
+    return -1;
+  }
+  (*tested)++;
   return 1;
+}
+
+static int self_test_check_packed(const char *argv0, const char *bdir, const char *stem,
+                                  uint64_t w0, const uint8_t *p1, size_t l1_raw,
+                                  const uint8_t *p2, size_t l2,
+                                  size_t work_bytes, uint64_t expected_rc, int *tested) {
+  size_t l1 = 0u;
+  uint8_t *bs1 = pack_fi_input1(w0, 0ULL, p1, l1_raw, &l1);
+  int st = self_test_check_raw(argv0, bdir, stem, bs1, l1, p2, l2, work_bytes, expected_rc, tested);
+  free(bs1);
+  return st;
 }
 
 static int cmd_self_test(const char *argv0, const char *bdir) {
   char p[1024];
   int tested = 0;
 
-  resolve_p64_path(argv0, bdir, NULL, "collatz_sweep", p, sizeof(p));
-  if (file_exists(p)) {
-    LoadedP64 pr; load_p64_file(p, &pr);
-    uint8_t bs1[16]; write_u64_le(bs1, 200ULL); write_u64_le(bs1 + 8u, 200ULL);
-    double rm = 0, im = 0;
-    uint64_t rc = run_pack64_best_of(&pr, bs1, 16u, NULL, 0u, 0u, 1ULL, 1ULL, NULL, &rm, &im);
-    if (rc != 1ULL) { fprintf(stderr, "FAIL collatz_sweep: rc=%" PRIu64 "\n", rc); return 1; }
-    tested++;
-  }
+  uint8_t col_in[16];
+  write_u64_le(col_in, 200ULL);
+  write_u64_le(col_in + 8u, 200ULL);
+  if (self_test_check_raw(argv0, bdir, "collatz_sweep", col_in, 16u, NULL, 0u, 0u, 1ULL, &tested) < 0) return 1;
 
-  resolve_p64_path(argv0, bdir, NULL, "lrat", p, sizeof(p));
-  if (file_exists(p)) {
-    char *av[] = { "--builtin-nv" };
-    if (cmd_lrat(argv0, bdir, p, 1, av) != 0) return 1;
-    tested++;
-  }
-
-  resolve_p64_path(argv0, bdir, NULL, "uf", p, sizeof(p));
-  if (file_exists(p)) {
-    char *av[] = { "call", "64", "2" };
-    if (cmd_uf(argv0, bdir, p, 3, av) != 0) return 1;
-    tested++;
-  }
-
-  resolve_p64_path(argv0, bdir, NULL, "bignum", p, sizeof(p));
-  if (file_exists(p)) {
-    char *av[] = { "--case", "bn_mul_16", "--iters", "2" };
-    if (cmd_bignum(argv0, bdir, p, 4, av) != 0) return 1;
-    tested++;
-  }
-
-  resolve_p64_path(argv0, bdir, NULL, "arisca", p, sizeof(p));
-  if (file_exists(p)) {
-    LoadedP64 pr; load_p64_file(p, &pr);
-    uint8_t art[sizeof(MUL2_ART_WORDS)];
-    for (size_t j = 0u; j < sizeof(MUL2_ART_WORDS) / 4u; j++) {
-      uint32_t w = MUL2_ART_WORDS[j];
-      art[4u * j + 0u] = (uint8_t)(w & 0xffu);
-      art[4u * j + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      art[4u * j + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      art[4u * j + 3u] = (uint8_t)((w >> 24) & 0xffu);
+  struct {
+    const char *stem;
+    int (*fn)(const char *, const char *, const char *, int, char **);
+    int argc;
+    char *argv[4];
+  } cli_checks[] = {
+    { "lrat", cmd_lrat, 1, { "--builtin-nv", NULL, NULL, NULL } },
+    { "uf", cmd_uf, 3, { "call", "64", "2", NULL } },
+    { "bignum", cmd_bignum, 4, { "--case", "bn_mul_16", "--iters", "2" } },
+  };
+  for (size_t i = 0u; i < 3u; i++) {
+    resolve_p64_path(argv0, bdir, NULL, cli_checks[i].stem, p, sizeof(p));
+    if (c99_file_exists(p)) {
+      if (cli_checks[i].fn(argv0, bdir, p, cli_checks[i].argc, cli_checks[i].argv) != 0) return 1;
+      tested++;
     }
-    size_t l1 = 0u;
-    uint8_t *bs1 = pack_fi_input1(0ULL, 0ULL, MUL2_AIG_BYTES, sizeof(MUL2_AIG_BYTES), &l1);
-    double rm = 0, im = 0;
-    uint64_t rc = run_pack64_best_of(&pr, bs1, l1, art, sizeof(art), 16384u, 1ULL, 1ULL, NULL, &rm, &im);
-    free(bs1);
-    if (rc != 20ULL) { fprintf(stderr, "FAIL arisca: rc=%" PRIu64 "\n", rc); return 1; }
-    tested++;
   }
 
-  resolve_p64_path(argv0, bdir, NULL, "bv", p, sizeof(p));
-  if (file_exists(p)) {
-    LoadedP64 pr; load_p64_file(p, &pr);
-    uint8_t bvp[sizeof(TRIV_UNSAT_WORDS)];
-    for (size_t j = 0u; j < sizeof(TRIV_UNSAT_WORDS) / 4u; j++) {
-      uint32_t w = TRIV_UNSAT_WORDS[j];
-      bvp[4u * j + 0u] = (uint8_t)(w & 0xffu);
-      bvp[4u * j + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      bvp[4u * j + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      bvp[4u * j + 3u] = (uint8_t)((w >> 24) & 0xffu);
-    }
-    size_t l1 = 0u;
-    uint8_t *bs1 = pack_fi_input1(16ULL, 0ULL, bvp, sizeof(bvp), &l1);
-    double rm = 0, im = 0;
-    uint64_t rc = run_pack64_best_of(&pr, bs1, l1, NULL, 0u, 4096u, 1ULL, 1ULL, NULL, &rm, &im);
-    free(bs1);
-    if (rc != 20ULL) { fprintf(stderr, "FAIL bv: rc=%" PRIu64 "\n", rc); return 1; }
-    tested++;
-  }
+  uint8_t art[sizeof(MUL2_ART_WORDS)];
+  c99_u32_words_to_le(MUL2_ART_WORDS, sizeof(MUL2_ART_WORDS), art);
+  if (self_test_check_packed(argv0, bdir, "arisca", 0ULL, MUL2_AIG_BYTES, sizeof(MUL2_AIG_BYTES),
+                             art, sizeof(art), 16384u, 20ULL, &tested) < 0) return 1;
 
-  resolve_p64_path(argv0, bdir, NULL, "cec", p, sizeof(p));
-  if (file_exists(p)) {
-    LoadedP64 pr; load_p64_file(p, &pr);
-    size_t l1 = 0u;
-    uint8_t *bs1 = pack_fi_input1(0ULL, 0ULL, NV_CEC_PROB, sizeof(NV_CEC_PROB), &l1);
-    double rm = 0, im = 0;
-    uint64_t rc = run_pack64_best_of(&pr, bs1, l1, NULL, 0u, 4096u, 1ULL, 1ULL, NULL, &rm, &im);
-    free(bs1);
-    if (rc != 20ULL) { fprintf(stderr, "FAIL cec: rc=%" PRIu64 "\n", rc); return 1; }
-    tested++;
-  }
+  uint8_t bvp[sizeof(TRIV_UNSAT_WORDS)];
+  c99_u32_words_to_le(TRIV_UNSAT_WORDS, sizeof(TRIV_UNSAT_WORDS), bvp);
+  if (self_test_check_packed(argv0, bdir, "bv", 16ULL, bvp, sizeof(bvp),
+                             NULL, 0u, 4096u, 20ULL, &tested) < 0) return 1;
+
+  if (self_test_check_packed(argv0, bdir, "cec", 0ULL, NV_CEC_PROB, sizeof(NV_CEC_PROB),
+                             NULL, 0u, 4096u, 20ULL, &tested) < 0) return 1;
 
   resolve_p64_path(argv0, bdir, NULL, "kissat", p, sizeof(p));
-  if (file_exists(p)) {
+  if (c99_file_exists(p)) {
     LoadedP64 pr; load_p64_file(p, &pr);
     const char *sat3 = "p cnf 3 3\n1 2 0\n-1 3 0\n-2 -3 0\n";
     size_t l1 = 0u;

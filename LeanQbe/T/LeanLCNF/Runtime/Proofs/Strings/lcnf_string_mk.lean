@@ -5,11 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_string_mk
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_utf8_write
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
@@ -130,7 +127,6 @@ public theorem lcnf_string_mk_wp (Γ : Env)
                   LeanQbe.T.lift2, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.vals]
                 try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl]
                 rw [hsumEq]
-                simp only [Bool.false_eq_true, ↓reduceIte]
                 by_cases hov : 268435415 ≤ (utf8EncodeList (pfx ++ [hd])).length
                 · have hcmpT : (268435415#64 : BitVec 64) ≤
                       BitVec.ofNat 64 (utf8EncodeList (pfx ++ [hd])).length := by

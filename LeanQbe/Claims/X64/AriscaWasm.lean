@@ -29,7 +29,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.AriscaWasm
 
-open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Wasm
+open Kraken (Labels)
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Amd64.AriscaCertWasmFull LeanQbe.T.Amd64.AriscaCertWasmGuest
@@ -166,7 +167,7 @@ theorem ariscaX64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs :
         region (s.regs.get64 .rsp -
             BitVec.ofNat 64 (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
           (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆ Rext))
-      ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ :=
+      ⟨s, Labels.label! "arisca_full_solve_and_check_bytes"⟩ :=
   LeanQbe.T.Amd64.AriscaCertWasmFull.ariscaX64WasmFull_bytes_eventually hdec haux hwf hname hmem
     hft guestChunks hacyc hsub hchkExt hcalls hnd hcEntry hfEntry hbound k_g k_h hc_g hc_h hu
     bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R
@@ -219,7 +220,7 @@ theorem ariscaX64WasmGuest_bytes_eventually [hh : Host] (k_g k_h : Nat)
         region (s.regs.get64 .rsp -
             BitVec.ofNat 64 (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
           (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆ Rext))
-      ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ :=
+      ⟨s, Labels.label! "arisca_full_solve_and_check_bytes"⟩ :=
   LeanQbe.T.Amd64.AriscaCertWasmGuest.ariscaX64WasmGuest_bytes_eventually k_g k_h hc_g hc_h hu
     bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R
     haigLen hmemPre s ra Rext hrdi hrsi hrdx hrcx hr8 hsp hmemS

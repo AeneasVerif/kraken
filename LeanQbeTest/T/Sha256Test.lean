@@ -53,7 +53,6 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Sha256Test
 
 open Std.ExtHashMap
-open Kraken
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Native LeanQbe.T.PrintC
 open LeanQbe.T.Examples.Crypto.Sha256
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck

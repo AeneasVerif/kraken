@@ -31,13 +31,10 @@ CFLAGS="${CFLAGS:--O3}"
 mkdir -p "$GEN" "$OBJ"
 
 # 1. Emit C99 (skipped when the generated sources are newer than the solver oleans).
-DRV_OLEAN="$PKG/.lake/build/lib/lean/LeanQbe/T/Examples/Sundance/Src/Driver.olean"
-PRT_OLEAN="$PKG/.lake/build/lib/lean/LeanQbe/T/PrintC.olean"
-if [ ! -f "$DRV_OLEAN" ] || [ ! -f "$PRT_OLEAN" ]; then
-  (cd "$PKG" && LEAN_NUM_THREADS="$JOBS" lake build LeanQbe.T.PrintC LeanQbe.T.Examples.Sundance.Src.Driver)
-fi
+SOLVE_OLEAN="$PKG/.lake/build/lib/lean/SundanceTactic/Solve.olean"
+(cd "$PKG" && LEAN_NUM_THREADS="$JOBS" lake build LeanQbe.T.PrintC SundanceTactic.Solve)
 STAMP="$GEN/.stamp"
-if [ "$FORCE" = 1 ] || [ ! -f "$STAMP" ] || [ "$DRV_OLEAN" -nt "$STAMP" ] || \
+if [ "$FORCE" = 1 ] || [ ! -f "$STAMP" ] || [ "$SOLVE_OLEAN" -nt "$STAMP" ] || \
    [ "$HERE/Emit.lean" -nt "$STAMP" ]; then
   echo "== emitting C99 into $GEN"
   rm -f "$GEN"/*.c "$GEN"/*.h
@@ -52,7 +49,8 @@ srcs=("$GEN"/sundance_solver_*.c "$HERE/sundance_solve_main.c")
 # An object is stale if its source or the generated header is newer.
 printf '%s\n' "${srcs[@]}" | xargs -P "$JOBS" -I{} sh -c '
   src="$1"; hdr="$2"; bld="$3"; obj="$4/$(basename "${src%.c}").o"; shift 4
-  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ "$hdr" -nt "$obj" ] || [ "$bld" -nt "$obj" ]; then
+  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ "$hdr" -nt "$obj" ] || \
+     [ "$bld" -nt "$obj" ]; then
     "$@" -c "$src" -o "$obj" || exit 255
   fi
 ' _ {} "$GEN/sundance_solver_decls.h" "$HERE/build.sh" "$OBJ" "$CC" "${FLAGS[@]}"

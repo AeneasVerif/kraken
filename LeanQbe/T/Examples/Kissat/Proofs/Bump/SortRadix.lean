@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Bump.SortHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_queue_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -34,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Bump
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 
 private abbrev BumpRadixMem (hp : BitVec 64) (h : FullHdr) (qs ana : List (BitVec 32))
@@ -140,22 +141,22 @@ private theorem sort_radix_finish {Q : Post []} {hp n : BitVec 64} {h : FullHdr}
         array64 h.repr d_list ⋆ array64 h.wsort s_list ⋆
         (array (t := i32) h.scratch_buf cnt2 ⋆
           array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by framecalc
-    rw [array64_eq_array32_unpack h.repr d_list (by omega),
-      array64_eq_array32_unpack h.wsort s_list (by omega),
-      array32_cnt256_replace h.scratch_buf sb cnt2 hsb_ge hcl] at hm3'
-    exact hQ ana3 (unpackPairs32 d_list) (unpackPairs32 s_list) (cnt2 ++ sb.drop 256) m3
-      ⟨hana3, by rw [unpackPairs32_length, hdl]; omega, by rw [unpackPairs32_length, hsl]; omega,
+    rw [array64_eq_array_i32_unpack h.repr d_list,
+      array64_eq_array_i32_unpack h.wsort s_list,
+      array32_cnt256_replace h.scratch_buf sb cnt2 hcl] at hm3'
+    exact hQ ana3 (unpackU64ToU32 d_list) (unpackU64ToU32 s_list) (cnt2 ++ sb.drop 256) m3
+      ⟨hana3, by rw [unpackU64ToU32_length, hdl]; omega, by rw [unpackU64ToU32_length, hsl]; omega,
        by rw [List.length_append, hcl, List.length_drop]; omega, hpm_end, htl3, hcov_end⟩ hm3'
   · simp only [↓reduceIte] at hm3 hsl hdl
     have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana3 ⋆
         array64 h.repr s_list ⋆ array64 h.wsort d_list ⋆
         (array (t := i32) h.scratch_buf cnt2 ⋆
           array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by framecalc
-    rw [array64_eq_array32_unpack h.repr s_list (by omega),
-      array64_eq_array32_unpack h.wsort d_list (by omega),
-      array32_cnt256_replace h.scratch_buf sb cnt2 hsb_ge hcl] at hm3'
-    exact hQ ana3 (unpackPairs32 s_list) (unpackPairs32 d_list) (cnt2 ++ sb.drop 256) m3
-      ⟨hana3, by rw [unpackPairs32_length, hsl]; omega, by rw [unpackPairs32_length, hdl]; omega,
+    rw [array64_eq_array_i32_unpack h.repr s_list,
+      array64_eq_array_i32_unpack h.wsort d_list,
+      array32_cnt256_replace h.scratch_buf sb cnt2 hcl] at hm3'
+    exact hQ ana3 (unpackU64ToU32 s_list) (unpackU64ToU32 d_list) (cnt2 ++ sb.drop 256) m3
+      ⟨hana3, by rw [unpackU64ToU32_length, hsl]; omega, by rw [unpackU64ToU32_length, hdl]; omega,
        by rw [List.length_append, hcl, List.length_drop]; omega, hpm_end, htl3, hcov_end⟩ hm3'
 
 private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -226,16 +227,16 @@ private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine bv_load_u32 hm1_ana hi_ana <| bv_tarjan_join _ hm1_qs hcv_qs _ fun q => ?_
     rw [wp_let_xor_eq]; refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]
     refine rdx_addr_u64 <| rdx_zext_32_64 <| rdx_sext_32_64 ?_
-    rw [wp_let_shl_eq, ite_eq_right (by decide)]
+    rw [wp_let_shl_eq]
     refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]; dsimp only [lift2, Arg.val]
     have hsh32 : ((32 : BitVec 32).signExtend 64).toNat % 64 = 32 := rfl
     refine rdx_store_at_u64 hm1_rk hi_rk1 fun m2 hm2 => ?_
     dsimp only [Arg.val] at hm2; rw [hsh32] at hm2; rw [wp_let_add_eq, wp_jump]
-    exact ih (_, i + 1#64, rk1.set i.toNat (packPair64 (ana[i.toNat]'hi_ana) q)) m2
+    exact ih (_, i + 1#64, rk1.set i.toNat (u32PairToU64 (ana[i.toNat]'hi_ana) q)) m2
       (by dsimp only; rw [hip1]; pruned_omega)
       ⟨by rw [List.length_set, hrk1], by rw [hip1]; pruned_omega,
        by rw [hip1]; exact pack_rk_step hi_ana hi_rk1 q hpk1,
-       by dsimp only [packPair64]; framecalc using hm2⟩
+       by dsimp only [u32PairToU64]; framecalc using hm2⟩
   · cases BitVec.eq_of_toNat_eq (Nat.le_antisymm hi_le hi_ge)
     exact hnext rk1 hib m1 hrk1 hpk1 hm1
 
@@ -256,14 +257,14 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
   have hn_cv := hok.n_le_cv; have hcv_qs := hok.cv_le_qs; have hn_ana := hok.n_le_ana
   have hana_lt := hok.ana_lt; have hrp_lt := hok.rp_lt; have hws_lt := hok.ws_lt
   have hn32 := hok.n_lt32; have hsb_ge : 256 ≤ sb.length := by have := hok.scap_le_sb; pruned_omega
-  let rk0 := packPairs64 rp; let ws0 := packPairs64 ws; let cnt0 := sb.take 256
-  have hrk0_len : rk0.length = rp.length / 2 := packPairs64_length rp
-  have hws0_len : ws0.length = ws.length / 2 := packPairs64_length ws
+  let rk0 := packU32ToU64 rp; let ws0 := packU32ToU64 ws; let cnt0 := sb.take 256
+  have hrk0_len : rk0.length = rp.length / 2 := packU32ToU64_length rp
+  have hws0_len : ws0.length = ws.length / 2 := packU32ToU64_length ws
   have hcnt0_len : cnt0.length = 256 := List.length_take_of_le hsb_ge
   have hn_rk0 : n.toNat ≤ rk0.length := by have := hok.n2_le_rp; omega
   have h0_ana : 0 < ana.length := by pruned_omega
-  rw [array32_eq_array64_pack h.repr rp hok.rp_even (by omega),
-    array32_eq_array64_pack h.wsort ws hok.ws_even (by omega),
+  rw [array_i32_eq_array64_pack h.repr rp hok.rp_even,
+    array_i32_eq_array64_pack h.wsort ws hok.ws_even,
     array32_cnt256_focus h.scratch_buf sb hsb_ge] at hm
   unfold Func.wp kissat_sort_bump_queue_body
   sym =>
@@ -315,7 +316,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
             change shift.toNat < 64 at hsh_lt
             have hsh_sub : (shift - 32#64).toNat < 64 := by
               rw [bv64_sub_off_toNat 32 (by decide) hsh_ge]; pruned_omega
-            refine bv_sub_u64 ?_; rw [wp_let_lshr_eq, ite_eq_right (by decide)]
+            refine bv_sub_u64 ?_; rw [wp_let_lshr_eq]
             refine rdx_jnz_ne (fun _ => ?_) (fun _ => hex)
             refine wp_join_group (ts := [i64, i64, i64])
               (fun (_, s_arro, d_arro, ()) m_out => PassPost s_arro d_arro m_out) ?_ ?_
@@ -359,7 +360,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                   dsimp only [bvi, f]; rw [List.getElem?_eq_getElem hi_sl, Option.getD_some]
                 refine rdx_load_u64 (brm_src hm4) hi_sl <| rdx_byte64 hsh_lt <| rdx_addr_u32 <|
                   bv_load_u32 (brm_cnt hm4) hbvi_len ?_
-                rw [wp_let_add_eq, ite_eq_right (by decide)]; dsimp only [lift2, Arg.val]
+                rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
                 refine rdx_store_at_u32 (brm_cnt hm4) hbvi_len fun m5 hm5 => ?_
                 rw [wp_let_add_eq, wp_jump]
                 exact ihh (ic + 1#64, cnt4.set bvi.toNat (cnt4[bvi.toNat]'hbvi_len + 1#32)) m5
@@ -419,7 +420,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
                   let p32 := cnt6[bvi.toNat]'hbvi_len
                   refine rdx_load_u64 (brm_src hm6) hi_sl <| rdx_byte64 hsh_lt <|
                     bv_load_u32 (brm_cnt hm6) hbvi_len <| rdx_addr_u32 ?_
-                  rw [wp_let_add_eq, ite_eq_right (by decide)]; dsimp only [lift2, Arg.val]
+                  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
                   refine rdx_store_at_u32 (brm_cnt hm6) hbvi_len fun m7 hm7 => ?_
                   refine rdx_zext_store_u64 (brm_dst (brm_of_cnt hm7)) hp_lt_d fun m8 hm8 => ?_
                   rw [wp_let_add_eq, wp_jump]

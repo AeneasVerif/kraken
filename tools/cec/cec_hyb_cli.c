@@ -108,21 +108,15 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  uint8_t *hints = NULL;
   uint8_t *hints_base = NULL;
   size_t hints_len = 0, hints_total = 0;
-  if (hints_path && strcmp(hints_path, "-") != 0) {
-    hints = cec_load_guarded_file("cec_hyb_cli", hints_path, 1,
-                                  &hints_len, &hints_base, &hints_total);
-    if (!hints) {
-      munmap(prob_base, prob_total);
-      return 1;
-    }
-    if (hints_len == 0) {
-      munmap(hints_base, hints_total);
-      hints_base = NULL;
-      hints = NULL;
-    }
+  int hints_err = 0;
+  uint8_t *hints = cec_load_optional_hints("cec_hyb_cli", hints_path, 1,
+                                           &hints_len, &hints_base,
+                                           &hints_total, &hints_err);
+  if (hints_err) {
+    munmap(prob_base, prob_total);
+    return 1;
   }
 
   if (work_mb == 0) {

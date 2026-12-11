@@ -209,7 +209,8 @@ private theorem ac_analyzeOtfsInvW_of_minShrink {F0 : CNF Nat} {F_cur : List (Li
      ho.core.levels_inhabited, ho.core.vals_level0_sound, ho.core.trail_pos_inv,
      ho.core.vals_level0_rsn_none, ho.core.frame_trail_lt, ho.core.frame_trail_mono,
      ho.core.frame_trail_before_lt, ho.core.reason_inv_below, ho.core.reason_lit_mem_below⟩
-  exact ⟨ho.m6, hl', hcore', ho.last_learned, ho.frame_dec_ok, hpst.mrk_zero, ho.lit_mark_zero⟩
+  exact ⟨ho.m6, hl', hcore', ho.last_learned, ho.first_red_ok, ho.frame_dec_ok, hpst.mrk_zero,
+    ho.lit_mark_zero⟩
 
 private theorem ac_minShrinkRest_eq (h : FullHdr) (vs : ArrVals)
     (mrk' : List (BitVec 8)) (tmp' mclr' sstk' ws2' wsort' ws1' : List (BitVec 32))
@@ -231,7 +232,7 @@ public theorem ac_set_conflicts_sparse {F0 : CNF Nat} {F_cur : List (List Nat)}
   ⟨hs.m6, analyzeLengthsOk_congr_hdr (h := h) (h' := h.set_conflicts k) ⟨rfl, rfl, rfl⟩
     hs.lengths.min_clr_len_le hs.lengths,
    reduceSparseCoreInvW_congr_hdr (h := h) (h' := h.set_conflicts k) rfl hs.core,
-   hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
+   hs.first_red_ok, hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
 
 private theorem ac_set_conflicts_cut {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -277,7 +278,8 @@ private theorem ac_set_tmp0_cut {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
       hc.core.vals_level0_rsn_none, hc.core.frame_trail_lt, hc.core.frame_trail_mono,
       hc.core.frame_trail_before_lt, hc.core.reason_inv_below, hc.core.reason_lit_mem_below⟩,
      hc.core.cut_le, hc.core.reason_inv_cut, hc.core.reason_lit_mem_cut⟩
-  exact ⟨hc.m6, hl', hcore', hc.last_learned, hc.frame_dec_ok, hc.mrk_zero, hc.lit_mark_zero⟩
+  exact ⟨hc.m6, hl', hcore', hc.last_learned, hc.first_red_ok, hc.frame_dec_ok, hc.mrk_zero,
+    hc.lit_mark_zero⟩
 
 /-- Shared invariant after `shrink_and_minimize_impl` and optional `reasons`/`tick`/`smooth`. -/
 private structure AcShrinkPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
@@ -370,7 +372,7 @@ public theorem ac_sparse_to_cut {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
   ⟨hs.m6, hs.lengths,
    ⟨(Spec.Learn.ReduceSparseCoreInvW.toLearnSparse hs.core).toLearnOtfsCoreInvW, Nat.le_refl _,
     hs.core.reason_inv, hs.core.reason_lit_mem⟩,
-   hs.core.last_learned, hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
+   hs.core.last_learned, hs.first_red_ok, hs.frame_dec_ok, hs.mrk_zero, hs.lit_mark_zero⟩
 
 public theorem ac_confl_to_cut {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : ReduceSparseCoreInvW F0 F_cur h vs)

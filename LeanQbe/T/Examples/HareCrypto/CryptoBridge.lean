@@ -47,9 +47,15 @@ mutual
       (ha : ∀ s ∈ a₁, s ∈ a₂) (hx : ∀ x ∈ ex₁, x ∈ ex₂) {rs : List Ty} :
       ∀ (e : Expr LEUV LEUL rs), e.callsOk a₁ ex₁ → e.callsOk a₂ ex₂
     | .let_ _ k, h => expr_callsOk_mono_exits ha hx (k _) h
+    | .roAddr _ k, h => expr_callsOk_mono_exits ha hx (k ()) h
     | .load _ _ k, h => expr_callsOk_mono_exits ha hx (k ()) h
     | .store _ _ k, h => expr_callsOk_mono_exits ha hx k h
-    | .call _ _ k, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono_exits ha hx (k _) hk⟩
+    | .call _ _ k _, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono_exits ha hx (k _) hk⟩
+    | .callTable _ _ _ k, ⟨ht, hk⟩ =>
+        ⟨fun f hf => ha _ (ht f hf), expr_callsOk_mono_exits ha hx (k _) hk⟩
+    | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
+        ⟨expr_callsOk_mono_exits ha hx (body () ()) hb,
+         expr_callsOk_mono_exits ha hx (k _) hk⟩
     | .jnz _ t e, ⟨ht, he⟩ =>
         ⟨expr_callsOk_mono_exits ha hx t ht, expr_callsOk_mono_exits ha hx e he⟩
     | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial | .exit f _, hf => hx f hf
@@ -724,8 +730,8 @@ private theorem loadStruct_slices_aux (m : Mem 64) (names : List String) (base :
   | nil => cases vs; rfl
   | cons nm rest ih =>
       rcases vs with ⟨s, vs'⟩
-      have halign : alignUp (24 * k) (HareTy.slice .u8).align = 24 * k := by
-        change (24 * k + 8 - 1) / 8 * 8 = 24 * k; omega
+      have halign : Frontend.Hare.alignUp (24 * k) (HareTy.slice .u8).align = 24 * k := by
+        dsimp only [Frontend.Hare.alignUp, HareTy.align]; split <;> omega
       have hmC : (sliceCell (base + BitVec.ofNat 64 (24 * k)) s ⋆
           (sliceStructAt (base + BitVec.ofNat 64 (24 * k) + 24#64) rest vs' ⋆ R)) m := by
         dsimp [sliceStructAt] at hm; sep_ac hm

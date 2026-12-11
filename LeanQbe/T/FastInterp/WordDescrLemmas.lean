@@ -5,7 +5,7 @@ public import LeanQbe.T.FastInterp.WordLemmas
 public import LeanQbe.T.FastInterp.WordArithLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.Descr
-public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.FrontendCommon
 import LeanQbe.T.OpsLemmas
 
 /-!

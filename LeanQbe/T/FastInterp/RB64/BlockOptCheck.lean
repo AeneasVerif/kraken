@@ -74,22 +74,36 @@ def SymState.init (ns : Nat) : SymState :=
     events := st.events.push (.div kind a b)
     numDivs := id + 1 }
 
-/-- Append a 1-result non-fusable pure event and bind `d` to its O(1) `.pureRes id` handle. -/
-@[inline] def SymState.doPure1 (st : SymState) (d : Slot) (ev : SymEvent) : SymState :=
+/-- Append a 1-result non-fusable pure event with guaranteed byte-width bound `bytes` (`1|2|4|8`)
+and bind `d` to its O(1) `.pureRes id bytes` handle. -/
+@[inline] def SymState.doPure1W (st : SymState) (bytes : Nat) (d : Slot) (ev : SymEvent) :
+    SymState :=
   let id := st.numPures
   { st with
-    env := st.env.setIfInBounds d.toNat (.pureRes id)
+    env := st.env.setIfInBounds d.toNat (.pureRes id bytes)
     events := st.events.push ev
     numPures := id + 1 }
+
+/-- Append a 1-result 64-bit non-fusable pure event and bind `d` to `.pureRes id 8`. -/
+@[inline] def SymState.doPure1 (st : SymState) (d : Slot) (ev : SymEvent) : SymState :=
+  st.doPure1W 8 d ev
 
 /-- Append a 2-result pure event and bind `(d0, d1)` sequentially (`d1` wins if `d0 == d1`). -/
 @[inline] def SymState.doPure2 (st : SymState) (d0 d1 : Slot) (ev : SymEvent) : SymState :=
   let id := st.numPures
-  let e1 := st.env.setIfInBounds d0.toNat (.pureRes id)
+  let e1 := st.env.setIfInBounds d0.toNat (.pureRes id 8)
   { st with
-    env := e1.setIfInBounds d1.toNat (.pureRes (id + 1))
+    env := e1.setIfInBounds d1.toNat (.pureRes (id + 1) 8)
     events := st.events.push ev
     numPures := id + 2 }
+
+/-- Guaranteed zero-extended byte-width bound (`1`, `2`, `4`, or `8`) of `x >>> (amt &&& 63)`. -/
+@[inline] def srliWidthBytes (amt : UInt8) : Nat :=
+  let sh := amt &&& 63
+  if 56 ≤ sh then 1
+  else if 48 ≤ sh then 2
+  else if 32 ≤ sh then 4
+  else 8
 
 /-- Symbolically execute one non-control `CoreOp` (returns `none` on control/branch/call/ret). -/
 def stepSymCore (ins : CoreOp) (st : SymState) : Option SymState :=
@@ -107,24 +121,32 @@ def stepSymCore (ins : CoreOp) (st : SymState) : Option SymState :=
   | .rol d a b => some (st.doPure1 d (.pure2 .rol (g a) (g b)))
   | .ror d a b => some (st.doPure1 d (.pure2 .ror (g a) (g b)))
   | .addzw d a b => some (st.set1 d (.elim2 (g a) (g b)))
-  | .subzw d a b => some (st.doPure1 d (.pure2 .subzw (g a) (g b)))
-  | .mulzw d a b => some (st.doPure1 d (.pure2 .mulzw (g a) (g b)))
-  | .sllzw d a b => some (st.doPure1 d (.pure2 .sllzw (g a) (g b)))
-  | .srazw d a b => some (st.doPure1 d (.pure2 .srazw (g a) (g b)))
+  | .subzw d a b => some (st.doPure1W 4 d (.pure2 .subzw (g a) (g b)))
+  | .mulzw d a b =>
+    let st1 := st.doPure1 d (.pure2 .mul (g a) (g b))
+    some (st1.set1 d (mkAndI (st1.get d) 0xffffffff))
+  | .sllzw d a b => some (st.doPure1W 4 d (.pure2 .sllzw (g a) (g b)))
+  | .srazw d a b => some (st.doPure1W 4 d (.pure2 .srazw (g a) (g b)))
   | .srlzw d a b => some (st.doPure1 d (.pure2 .srlzw (g a) (g b)))
   | .addi d a imm => some (st.set1 d (mkAdd (g a) (.imm imm)))
   | .andi d a imm => some (st.set1 d (mkAndI (g a) imm))
-  | .ori d a imm => some (st.doPure1 d (.pure1 (.ori imm) (g a)))
-  | .xori d a imm => some (st.doPure1 d (.pure1 (.xori imm) (g a)))
-  | .addizw d a imm => some (st.set1 d (.elim1 (.addizw imm) (g a)))
+  | .ori d a imm =>
+    if imm == 0 then some (st.set1 d (g a))
+    else some (st.doPure1 d (.pure1 (.ori imm) (g a)))
+  | .xori d a imm =>
+    if imm == 0 then some (st.set1 d (g a))
+    else if imm == 0xffffffffffffffff then some (st.doPure1 d (.pure1 .not (g a)))
+    else some (st.doPure1 d (.pure1 (.xori imm) (g a)))
+  | .addizw d a imm => some (st.set1 d (mkAddizw (g a) imm))
   | .sllizw d a amt => some (st.set1 d (.elim1 (.sllizw amt) (g a)))
   | .sraiw d a amt => some (st.doPure1 d (.pure1 (.sraiw amt) (g a)))
   | .slli d a amt => some (st.set1 d (mkShlI (g a) amt))
-  | .srli d a amt => some (st.doPure1 d (.pure1 (.srli amt) (g a)))
+  | .srli d a amt => some (st.doPure1W (srliWidthBytes amt) d (.pure1 (.srli amt) (g a)))
   | .srai d a amt => some (st.doPure1 d (.pure1 (.srai amt) (g a)))
   | .rori d a amt => some (st.doPure1 d (.pure1 (.rori amt) (g a)))
   | .mov d a => some (st.set1 d (g a))
   | .movi d imm => some (st.set1 d (.imm imm))
+  | .stackAddr d off => some (st.set1 d (mkAdd .sp (.imm off.toUInt64)))
   | .neg d a => some (st.doPure1 d (.pure1 .neg (g a)))
   | .not d a => some (st.doPure1 d (.pure1 .not (g a)))
   | .sextb d a => some (st.doPure1 d (.pure1 .sextb (g a)))
@@ -154,19 +176,21 @@ def stepSymCore (ins : CoreOp) (st : SymState) : Option SymState :=
   | .subb d0 d1 a b c => some (st.doPure2 d0 d1 (.subb (g a) (g b) (g c)))
   | .umulw d0 d1 a b => some (st.doPure2 d0 d1 (.umulw (g a) (g b)))
   | .jmp _ | .beqz _ _ | .bnez _ _ | .beq _ _ _ | .bne _ _ _
-  | .bltu _ _ _ | .bgeu _ _ _ | .bcall _ _ _ | .bret _ | .trap => none
+  | .bltu _ _ _ | .bgeu _ _ _ | .bcall _ _ _ | .bcallt _ _ _ _ _ _ | .bret _ | .trap => none
 
 /-- Symbolically execute one `OptOp`. -/
 def stepSymOpt (ins : OptOp) (st : SymState) : SymState :=
   let g := st.get
   match ins with
   | .cmp o d a b w => st.set1 d (.cmp o w (g a) (g b))
-  | .cmpi o d a imm w => st.set1 d (.cmp o w (g a) (.imm imm))
+  | .cmpi o d a imm w => st.set1 d (mkCmpI o w (g a) imm)
   | .muli d a imm => st.doPure1 d (.pure1 (.muli imm) (g a))
-  | .mulizw d a imm => st.doPure1 d (.pure1 (.mulizw imm) (g a))
+  | .mulizw d a imm => st.doPure1W 4 d (.pure1 (.mulizw imm) (g a))
   | .subi d a imm => st.doPure1 d (.pure1 (.subi imm) (g a))
-  | .subizw d a imm => st.doPure1 d (.pure1 (.subizw imm) (g a))
-  | .negzw d a => st.doPure1 d (.pure1 .negzw (g a))
+  | .subizw d a imm => st.doPure1W 4 d (.pure1 (.subizw imm) (g a))
+  | .negzw d a =>
+    let st1 := st.doPure1 d (.pure1 .neg (g a))
+    st1.set1 d (mkAndI (st1.get d) 0xffffffff)
   | .clzw d a sh => st.doPure1 d (.pure1 (.clzw sh) (g a))
   | .ctzw d a n => st.doPure1 d (.pure1 (.ctzw n) (g a))
   | .bswapw d a sh => st.doPure1 d (.pure1 (.bswapw sh) (g a))
@@ -241,6 +265,8 @@ inductive SymExit where
   | syncPt (endOff : Nat) (st : SymState)
   | branch (brOff : Nat) (st : SymState) (cond : SymCond) (trueRaw falseRaw : Nat)
   | call (callOff : Nat) (st : SymState) (fnIdx : UInt32) (argBase retBase : Slot)
+  | callTable (callOff : Nat) (st : SymState) (tblIdx : UInt32)
+      (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
   | ret (retOff : Nat) (st : SymState) (resBase : Slot)
   | trap
 
@@ -280,6 +306,8 @@ def runSymSrcAux (src : Array Instr) (sync : Array (Option Nat)) :
             else none
           | .core (.bcall fnIdx argBase retBase) =>
             some (.call cur st fnIdx argBase retBase)
+          | .core (.bcallt tblIdx idxSlot argBase retBase arity retCount) =>
+            some (.callTable cur st tblIdx idxSlot argBase retBase arity retCount)
           | .core (.bret resBase) =>
             some (.ret cur st resBase)
           | .core .trap =>
@@ -296,8 +324,9 @@ end -- close `@[expose] public section` so `computeDstLeaders` is public-opaque
 
 public section
 /-- Mark all basic-block leaders in a `0`-based destination slice (`j == 0`, jump/branch targets,
-or instructions immediately following a terminator, conditional branch, or `bcall`). -/
-def computeDstLeaders (dst : Array Instr) : Array Bool :=
+instructions immediately following a terminator, conditional branch, or `bcall`, and any explicit
+destination sync target `some j` in `sync`). -/
+def computeDstLeaders (dst : Array Instr) (sync : Array (Option Nat) := #[]) : Array Bool :=
   let rec go (k : Nat) (ld : Array Bool) : Array Bool :=
     if hk : k < dst.size then
       let ins := dst[k]
@@ -305,12 +334,14 @@ def computeDstLeaders (dst : Array Instr) : Array Bool :=
         match ins.tgt? with
         | some tgt => ld.setIfInBounds tgt.toNat true
         | none => ld
-      let endsBlk := ins.isTerminator || ins.tgt?.isSome || (instrCallInfo? ins).isSome
+      let endsBlk := ins.isTerminator || ins.tgt?.isSome ||
+        (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome
       let ld2 := if endsBlk && k + 1 < dst.size then ld1.setIfInBounds (k + 1) true else ld1
       go (k + 1) ld2
     else ld
     termination_by dst.size - k
-  go 0 ((Array.replicate dst.size false).setIfInBounds 0 true)
+  let ld0 := go 0 ((Array.replicate dst.size false).setIfInBounds 0 true)
+  sync.foldl (fun acc o => match o with | some j => acc.setIfInBounds j true | none => acc) ld0
 end
 
 @[expose] public section
@@ -337,6 +368,8 @@ def runSymDstAux (dst : Array Instr) (dstLeaders : Array Bool) :
             if tgt.toNat < dst.size then some (.syncPt tgt.toNat st) else none
           | .core (.bcall fnIdx argBase retBase) =>
             some (.call cur st fnIdx argBase retBase)
+          | .core (.bcallt tblIdx idxSlot argBase retBase arity retCount) =>
+            some (.callTable cur st tblIdx idxSlot argBase retBase arity retCount)
           | .core (.bret resBase) =>
             some (.ret cur st resBase)
           | .core .trap =>
@@ -350,6 +383,12 @@ def runSymDstAux (dst : Array Instr) (dstLeaders : Array Bool) :
             | none => none
 
 /-! ## 6. Trusted Validators (`checkBlockAt`, `checkFnOpt`, `checkProgOpt`) -/
+
+/-- Check that `stSrc` emitted no memory store events (used when a terminating source block is
+elided to `0` destination steps). -/
+def checkNoStoreEvents (stSrc : SymState) : Bool :=
+  allBelow stSrc.events.size fun i =>
+    (stSrc.events.getD i (.load 0 (.imm 0))).isNoStore
 
 /-- Check that `stSrc` and `stDst` emitted identical side-effect/pure events and every event uses
 only slots live in `entryLive`. -/
@@ -420,7 +459,7 @@ def checkBlockAt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
       let exitLive := liveBits.getD kEnd #[]
       let zeroStepOk :=
         jTgt == j &&
-        checkEventsEq entryLive stSrc initSt &&
+        checkNoStoreEvents stSrc &&
         checkLiveSlotsEq ns entryLive exitLive stSrc initSt
       if zeroStepOk then true
       else
@@ -431,29 +470,47 @@ def checkBlockAt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
           checkLiveSlotsEq ns entryLive exitLive stSrc stDst
         | _ => false
   | some (.branch _ stSrc condSrc trueRaw falseRaw) =>
-    match runSymDstAux dst dstLeaders dstFuel j false initSt with
-    | some (.branch _ stDst condDst jTrue jFalse) =>
-      if !(checkEventsEq entryLive stSrc stDst && condSrc.allSlotsLive entryLive) then false
-      else
-        let samePol :=
-          if condSrc == condDst then
-            match chaseToSync src sync jTrue 64 trueRaw,
-                  chaseToSync src sync jFalse 64 falseRaw with
+    let zeroBranchOk :=
+      checkNoStoreEvents stSrc &&
+      match chaseToSync src sync j 64 trueRaw,
+            chaseToSync src sync j 64 falseRaw with
+      | some kT, some kF =>
+        checkLiveSlotsEq2 ns entryLive (liveBits.getD kT #[]) (liveBits.getD kF #[])
+          stSrc initSt
+      | _, _ => false
+    if zeroBranchOk then true
+    else
+      match runSymDstAux dst dstLeaders dstFuel j false initSt with
+      | some (.syncPt jEnd stDst) =>
+        checkEventsEq entryLive stSrc stDst &&
+        match chaseToSync src sync jEnd 64 trueRaw,
+              chaseToSync src sync jEnd 64 falseRaw with
+        | some kT, some kF =>
+          checkLiveSlotsEq2 ns entryLive (liveBits.getD kT #[]) (liveBits.getD kF #[])
+            stSrc stDst
+        | _, _ => false
+      | some (.branch _ stDst condDst jTrue jFalse) =>
+        if !(checkEventsEq entryLive stSrc stDst && condSrc.allSlotsLive entryLive) then false
+        else
+          let samePol :=
+            if condSrc == condDst then
+              match chaseToSync src sync jTrue 64 trueRaw,
+                    chaseToSync src sync jFalse 64 falseRaw with
+              | some kT, some kF =>
+                checkLiveSlotsEq2 ns entryLive (liveBits.getD kT #[]) (liveBits.getD kF #[])
+                  stSrc stDst
+              | _, _ => false
+            else false
+          if samePol then true
+          else if condDst == condSrc.neg then
+            match chaseToSync src sync jFalse 64 trueRaw,
+                  chaseToSync src sync jTrue 64 falseRaw with
             | some kT, some kF =>
               checkLiveSlotsEq2 ns entryLive (liveBits.getD kT #[]) (liveBits.getD kF #[])
                 stSrc stDst
             | _, _ => false
           else false
-        if samePol then true
-        else if condDst == condSrc.neg then
-          match chaseToSync src sync jFalse 64 trueRaw,
-                chaseToSync src sync jTrue 64 falseRaw with
-          | some kT, some kF =>
-            checkLiveSlotsEq2 ns entryLive (liveBits.getD kT #[]) (liveBits.getD kF #[])
-              stSrc stDst
-          | _, _ => false
-        else false
-    | _ => false
+      | _ => false
   | some (.call kCall stSrc fnIdx argBase retBase) =>
     match runSymDstAux dst dstLeaders dstFuel j false initSt with
     | some (.call jCall stDst fnIdx' argBase' retBase') =>
@@ -467,6 +524,21 @@ def checkBlockAt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
         checkSliceSlotsEq entryLive argBase.toNat argBase'.toNat callee.arity.toNat stSrc stDst &&
         checkCallSavedEq ns entryLive (liveBits.getD (kCall + 1) #[])
           retBase.toNat callee.retCount.toNat stSrc stDst
+    | _ => false
+  | some (.callTable kCall stSrc tblIdx idxSlot argBase retBase arity retCount) =>
+    match runSymDstAux dst dstLeaders dstFuel j false initSt with
+    | some (.callTable jCall stDst tblIdx' idxSlot' argBase' retBase' arity' retCount') =>
+      let eIdxS := stSrc.get idxSlot
+      let eIdxD := stDst.get idxSlot'
+      tblIdx == tblIdx' && argBase == argBase' && retBase == retBase' &&
+      arity == arity' && retCount == retCount' &&
+      kCall + 1 < src.size && jCall + 1 < dst.size &&
+      sync.getD (kCall + 1) none == some (jCall + 1) &&
+      checkEventsEq entryLive stSrc stDst &&
+      eIdxS == eIdxD && eIdxS.allSlotsLive entryLive &&
+      checkSliceSlotsEq entryLive argBase.toNat argBase'.toNat arity.toNat stSrc stDst &&
+      checkCallSavedEq ns entryLive (liveBits.getD (kCall + 1) #[])
+        retBase.toNat retCount.toNat stSrc stDst
     | _ => false
   | some (.ret _ stSrc resBase) =>
     match runSymDstAux dst dstLeaders dstFuel j false initSt with
@@ -501,7 +573,7 @@ def checkFnOpt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
     (cert : FnOptCert) : Bool :=
   let n := src.size
   let m := dst.size
-  let dstLeaders := computeDstLeaders dst
+  let dstLeaders := computeDstLeaders dst cert.sync
   0 < n && 0 < m &&
   cert.sync.size == n &&
   cert.liveBits.size == n &&
@@ -512,10 +584,18 @@ def checkFnOpt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
     | some j =>
       j < m && checkBlockAt fns fn src dst dstLeaders cert.sync cert.liveBits k j
 
+/-- Decidable check that `P` and `P'` have equivalent stack-slab metadata (`SameStackMeta`). -/
+def checkSameStackMeta (P P' : Prog) : Bool :=
+  (!P.stackActive && !P'.stackActive) ||
+  (P.stackActive && P'.stackActive &&
+    P'.fnStackBytes == P.fnStackBytes && P'.spInit == P.spInit)
+
 /-- Trusted whole-program validator checking `P → P'` across all functions in one pass. -/
 def checkProgOpt (P P' : Prog) (certs : Array FnOptCert) : Bool :=
   P'.wf && P'.closed &&
   P'.fnNames == P.fnNames &&
+  P'.callTables == P.callTables &&
+  checkSameStackMeta P P' &&
   P'.fns.size == P.fns.size &&
   certs.size == P.fns.size &&
   allBelow P.fns.size fun idx =>

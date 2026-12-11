@@ -411,7 +411,8 @@ private theorem matchAffineBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Li
             · cases hm; intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
             · exact matchAffineBodyTail_wf cont hAll hwf htf.2 hm
       · rw [dite_eq_right ht] at hm; cases hm
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .roAddr _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -478,17 +479,16 @@ public theorem matchAffineBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (L
     | loopI | loopZext64 | aff32 _ _ _ | outer64 _ | outer32 _ | const64 _ | const32 _
     | add64 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
+  | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchAffineBody] at hm; cases hm
 
-public theorem listGet?_eq_getElem? {α : Type} : (xs : List α) → (i : Nat) →
-    listGet? xs i = xs[i]?
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, i + 1 => listGet?_eq_getElem? xs i
+public theorem listGet?_eq_getElem? {α : Type} (xs : List α) (i : Nat) :
+    listGet? xs i = xs[i]? :=
+  PassFlatKit.listGet?_eq_getElem? xs i
 
 private theorem pushTypes_singleton (t : Ty) (G : List Ty) : pushTypes [t] G = t :: G := rfl
 
@@ -792,19 +792,6 @@ private theorem checkArg_head2 (t t' : Ty) (G : List Ty) :
   dsimp only [checkArg, listGet?]; cases tyDecEq t t with
   | isTrue _ => rfl | isFalse h => exact absurd rfl h
 
-private theorem allIdxPairs_mem {α : Type} {xs : List α} {p : α × α}
-    (hp : p ∈ allIdxPairs xs) : p.1 ∈ xs ∧ p.2 ∈ xs := by
-  induction xs with
-  | nil => simp [allIdxPairs] at hp
-  | cons x xs ih =>
-    dsimp only [allIdxPairs] at hp
-    rw [List.mem_append] at hp
-    rcases hp with h | h
-    · rcases List.mem_map.mp h with ⟨y, hy, rfl⟩
-      exact ⟨List.Mem.head _, List.Mem.tail _ hy⟩
-    · have h' := ih h
-      exact ⟨List.Mem.tail _ h'.1, List.Mem.tail _ h'.2⟩
-
 private theorem wfCheck_mkAffPairChecks {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (is32 : Bool) (initArg : Arg K (affIvTy is32))
     (hInit : checkArg GOuter (affIvTy is32) initArg = true)
@@ -872,7 +859,7 @@ private theorem wfCheck_mkAffStreamBounds {rs : List Ty} {GOuter : List Ty} {D :
   | [], G, ivs, cont, _, _, _, hivs, hCont => by
     dsimp only [mkAffStreamBounds]
     refine wfCheck_mkAffPairChecks is32 initArg hInit hLab1 (allIdxPairs ivs) G cont ?_ hCont
-    intro p hp; obtain ⟨h1, h2⟩ := allIdxPairs_mem hp
+    intro p hp; obtain ⟨h1, h2⟩ := ZeroPeel.allIdxPairs_aff_mem hp
     exact ⟨(hivs p.1 h1).1, (hivs p.1 h1).2, (hivs p.2 h2).1, (hivs p.2 h2).2⟩
   | st :: rest, G, ivs, cont, hRem, hIni64, hSts, hivs, hCont => by
     have hSt := hSts st (List.Mem.head _)
@@ -1475,14 +1462,15 @@ public theorem widenAffine_wf_core {rs : List Ty} {GOuter : List Ty} {DOuter : L
 /-! ## `CallsOk` (`widenAffine_callsOk`) -/
 
 private def noCallExit {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => noCallExit k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallExit k
   | .jnz _ t e => noCallExit t && noCallExit e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call _ _ _ _ | .exit _ _ | .group _ _ => false
+  | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ | .exit _ _ | .group _ _ => false
 
 private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} : (tf : TFlat rs) → noCallExit tf = true → PassFlatKit.callsOkTF allowed exits tf
   | .let_ _ k, h => by rw [PassFlatKit.callsOkTF_let]; exact callsOk_of_noCallExit k h
+  | .roAddr _ k, h => callsOk_of_noCallExit k h
   | .load _ _ k, h => by rw [PassFlatKit.callsOkTF_load]; exact callsOk_of_noCallExit k h
   | .store _ _ k, h => by rw [PassFlatKit.callsOkTF_store]; exact callsOk_of_noCallExit k h
   | .jnz _ t e, h => by
@@ -1492,7 +1480,9 @@ private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sy
   | .jump _ _, _ => by rw [PassFlatKit.callsOkTF_jump]; trivial
   | .ret _, _ => by rw [PassFlatKit.callsOkTF_ret]; trivial
   | .hlt, _ => by rw [PassFlatKit.callsOkTF_hlt]; trivial
-  | .call _ _ _ _, h | .exit _ _, h | .group _ _, h => by simp [noCallExit] at h
+  | .call _ _ _ _ _, h | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
+  | .exit _ _, h | .group _ _, h =>
+    by simp [noCallExit] at h
 
 private theorem noCallExit_mkAffStoreChain {rs : List Ty} (k : BitVec 32) (ptrLvl : Nat)
     (cont : Nat → Nat → TFlat rs) (hCont : ∀ d c, noCallExit (cont d c) = true) :

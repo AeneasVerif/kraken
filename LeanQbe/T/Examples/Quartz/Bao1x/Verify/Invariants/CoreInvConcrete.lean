@@ -435,11 +435,11 @@ private theorem qRegFileNext_hwInv_preserved
   exact h
 
 private theorem wbStageComb_eval_wbFire_implies (inp : RegFile.WbStageIn.interp) :
-    (RegFile.qWbStageComb.eval inp).2.2.2.2.1 = 1#1 →
+    (evalQFns RegFile.wbStageCombFn inp).2.2.2.2.1 = 1#1 →
     inp.1 = 1#1 ∧ inp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 1#1 := by
   rcases inp with ⟨wv, wf3, wrfd, waes, waesc, wmul, wmull, wmulh, wmen, wmlr, wmwr,
     dcd, dce, dcr, dca, dcm, dcu, wds, dch, wrfw, ⟨⟩⟩
-  dsimp only [QCombModule.eval, RegFile.qWbStageComb, mkCombE, RegFile.wbStageComb,
+  dsimp only [evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
     RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -469,55 +469,9 @@ private theorem dbusAxi_toQ_ofQ (st : DbusAxi.DbusAxiState.interp) :
 private theorem dbusAxiIn_toQ_ofQ (inp : DbusAxi.DbusAxiIn.interp) :
     (DbusAxi.DbusAxiInRec.ofQ inp).toQ = inp := by
   rcases inp with ⟨cV, ⟨c1, c2, c3, c4, c5, c6, ⟨⟩⟩, awR, wR, bV, arR, rV, rRsp, rD, ⟨⟩⟩
-  rfl
+  rcases bv2_cases rRsp with rfl | rfl | rfl | rfl <;> rfl
 
 /-! ## 5. O(N) DAG-Preserving `stepCpuAclk` Decomposition & Core-Level Theorems -/
-
-private theorem qeexpr_letE_elim {tx t : QType} {nm : String}
-    {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.letE nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_elim {tx t : QType} {nm : String}
-    {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
-    {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
-    P (QEExpr.bind nm a body).interp :=
-  h a.interp rfl
-
-private theorem qeexpr_bind_upd_elim {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)}
-    {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2}
-    {P : t2.interp → Prop}
-    (h : ∀ x : t.interp, x = v.interp →
-         ∀ u : (p.plug t).interp, u = p.upd s.interp idx.interp (fun _ => x) →
-         P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
-  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
-
-private theorem qseq_bind_pairL_apply {In State Out : QType} (m : QSeqModule In State Out)
-    {st : State.interp} {arg : QEExpr QType.interp QType.interpFn In}
-    {P : State.interp → Prop} (h : P (m.stepFn st arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL Out)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-          (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp := h
-
-private theorem qcomb_bind_pairL_apply {In A B : QType} (m : QCombModule In (.pair A B))
-    {arg : QEExpr QType.interp QType.interpFn In}
-    {P : A.interp → Prop} (h : P (m.eval arg.interp).1) :
-    P (QExpr.get (QPath.hole.pairL B)
-      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-        QEExpr.ret (QExpr.call (m.body QType.interp QType.interpFn).interp
-          (QExpr.var anf_elem)))).interp)
-      QExpr.tt).interp := h
 
 private theorem qcomb_bind2_apply {A B C Out : QType}
     (m : QCombModule (.pair A (.pair B C)) Out)
@@ -569,7 +523,7 @@ private def StepCpuAclkDecompGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.in
   (∃ (wbIn : RegFile.WbStageIn.interp),
     wbIn.1 = (cpuStages st).2.2.1.1 ∧
     wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1 ∧
-    let wbOut := RegFile.qWbStageComb.eval wbIn
+    let wbOut := evalQFns RegFile.wbStageCombFn wbIn
     cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
       (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1) ∧
   (∃ mdIn : MulDiv.MulDivIn.qtype.interp,
@@ -587,7 +541,7 @@ private def StepCpuAclkDecompGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.in
     cpuMmu cpuN = Mmu.mmuNext.eval (inp.1, (cpuMmu st, (comb, late)))) ∧
   (∃ icIn : ICache.ICacheNextModIn.interp,
     icIn.1 = inp.1 ∧
-    cpuICache cpuN = (ICache.qICacheNext.eval icIn).1) ∧
+    cpuICache cpuN = (evalQFns ICache.icacheNextFn icIn).1) ∧
   (∃ dcIn : DataCache.DCacheNextIn.interp,
     dcIn.1 = inp.1 ∧
     cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1) ∧
@@ -607,7 +561,7 @@ private def StepCpuAclkStateGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.int
   (∃ (wbIn : RegFile.WbStageIn.interp),
     wbIn.1 = (cpuStages st).2.2.1.1 ∧
     wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1 ∧
-    let wbOut := RegFile.qWbStageComb.eval wbIn
+    let wbOut := evalQFns RegFile.wbStageCombFn wbIn
     cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
       (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1) ∧
   (∃ mdIn : MulDiv.MulDivIn.qtype.interp,
@@ -625,7 +579,7 @@ private def StepCpuAclkStateGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.int
     cpuMmu cpuN = Mmu.mmuNext.eval (inp.1, (cpuMmu st, (comb, late)))) ∧
   (∃ icIn : ICache.ICacheNextModIn.interp,
     icIn.1 = inp.1 ∧
-    cpuICache cpuN = (ICache.qICacheNext.eval icIn).1) ∧
+    cpuICache cpuN = (evalQFns ICache.icacheNextFn icIn).1) ∧
   (∃ dcIn : DataCache.DCacheNextIn.interp,
     dcIn.1 = inp.1 ∧
     cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1) ∧
@@ -671,7 +625,7 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
   repeat first
     | (refine qeexpr_letE_elim fun _ _ => ?_)
     | (refine qeexpr_bind_elim fun _ _ => ?_)
-  rename_i decDoEb hDecDoEb _ _ csrNext hCsrNext _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  rename_i decDoEb hDecDoEb _ _ csrNext hCsrNext _ _ _ _ _ _ _ _
     dcNext hDcNext axiNext hAxiNext cpuNext hCpuNext _ _ _ _ u7 hU7 u5 hU5 u3 hU3 u1 hU1
   -- Reduce the 21 tiny state/input projections to `st` and `inp`
   have hStEq : st_ = st := hSt
@@ -765,8 +719,8 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
       ∃ wbIn, wbIn.1 = wb.1 ∧
         wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = wb.2.2.2.1.2.2.2.2.2.2.1 ∧
         y = (RegFile.qRegFileNext.stepFn rf
-          (rst, wb.2.2.1.2.2.1, (RegFile.qWbStageComb.eval wbIn).1,
-           (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1, ())).1) ?_
+          (rst, wb.2.2.1.2.2.1, (evalQFns RegFile.wbStageCombFn wbIn).1,
+           (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1, ())).1) ?_
     have hFn : ∀ (x : RegFile.RegFileNextIn.interp)
         (wbArg : QEExpr QType.interp QType.interpFn RegFile.WbStageIn),
         x.1 = rst → x.2.1 = wb.2.2.1.2.2.1 →
@@ -774,13 +728,13 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
           [("wbRedo", QType.bits 1), ("wbExc", QType.bits 1),
            ("wbStuck", QType.bits 1), ("wbFire", QType.bits 1)])
           (QExpr.var (QEExpr.bind "anf_elem" wbArg (fun anf_elem =>
-            QEExpr.ret (QExpr.call (RegFile.qWbStageComb.body QType.interp QType.interpFn).interp
+            QEExpr.ret (QExpr.call (RegFile.wbStageCombFn QType.interp QType.interpFn).interp
               (QExpr.var anf_elem)))).interp) QExpr.tt).interp →
         x.2.2.2.1 = (QExpr.get (QPath.struct "WbStageOutRec"
           [("wbFinal", QType.bits 32), ("wbRedo", QType.bits 1),
            ("wbExc", QType.bits 1), ("wbStuck", QType.bits 1)] "wbFire" QPath.hole [])
           (QExpr.var (QEExpr.bind "anf_elem" wbArg (fun anf_elem =>
-            QEExpr.ret (QExpr.call (RegFile.qWbStageComb.body QType.interp QType.interpFn).interp
+            QEExpr.ret (QExpr.call (RegFile.wbStageCombFn QType.interp QType.interpFn).interp
               (QExpr.var anf_elem)))).interp) QExpr.tt).interp →
         wbArg.interp.1 = wb.1 →
         wbArg.interp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = wb.2.2.2.1.2.2.2.2.2.2.1 →
@@ -788,8 +742,8 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
           wbIn'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = wb.2.2.2.1.2.2.2.2.2.2.1 ∧
           (RegFile.qRegFileNext.stepFn rf x).1 =
             (RegFile.qRegFileNext.stepFn rf
-              (rst, wb.2.2.1.2.2.1, (RegFile.qWbStageComb.eval wbIn').1,
-               (RegFile.qWbStageComb.eval wbIn').2.2.2.2.1, ())).1 := by
+              (rst, wb.2.2.1.2.2.1, (evalQFns RegFile.wbStageCombFn wbIn').1,
+               (evalQFns RegFile.wbStageCombFn wbIn').2.2.2.2.1, ())).1 := by
       intro ⟨r, rd, dat, fi, ⟨⟩⟩ wbArg h1 h2 h3 h4 h5 h6
       dsimp only at h1 h2 h3 h4; subst h1; subst h2; subst h3; subst h4
       exact ⟨wbArg.interp, h5, h6, rfl⟩
@@ -832,11 +786,11 @@ private theorem stepCpuAclk_decompose (st : CpuAclkState.interp) (inp : CpuAclkI
     exact hFn _
   · -- 8. ICache
     rw [hVIc, ← hRstEq]
-    refine qcomb_bind_pairL_apply ICache.qICacheNext (P := fun y =>
-      ∃ icIn, icIn.1 = rst ∧ y = (ICache.qICacheNext.eval icIn).1) ?_
+    refine qfns_bind_pairL_apply ICache.icacheNextFn (P := fun y =>
+      ∃ icIn, icIn.1 = rst ∧ y = (evalQFns ICache.icacheNextFn icIn).1) ?_
     have hFn : ∀ x : ICache.ICacheNextModIn.interp, x.1 = rst →
         ∃ icIn, icIn.1 = rst ∧
-          (ICache.qICacheNext.eval x).1 = (ICache.qICacheNext.eval icIn).1 :=
+          (evalQFns ICache.icacheNextFn x).1 = (evalQFns ICache.icacheNextFn icIn).1 :=
       fun x hx => ⟨x, hx, rfl⟩
     refine hFn _ ?_; rfl
   · -- 9. DataCache
@@ -1023,7 +977,7 @@ theorem coreStep_preserves_regFileInv
     rw [hWbV] at hV; rw [hWbWe] at hWe
     exact hPipe.2.2.1 hV hWe
   · intro hClr
-    rcases bv1_cases (RegFile.qWbStageComb.eval wbIn).2.2.2.2.1 with h0 | h1
+    rcases bv1_cases (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 with h0 | h1
     · exact h0
     · have ⟨hV, _⟩ := wbStageComb_eval_wbFire_implies wbIn h1
       rw [hWbV] at hV

@@ -105,48 +105,53 @@ public section
   | .srem w => evalSrem w.shift w.mask a b
 
 mutual
-/-- Concrete evaluation of `SymVal` against initial frame `f0` and event result arrays. -/
-@[expose] def evalSym (f0 : List UInt64) (loads divs pures : Array UInt64) : SymVal → UInt64
+/-- Concrete evaluation of `SymVal` against initial frame `f0`, stack pointer `sp`, and event
+result arrays. -/
+@[expose] def evalSym (f0 : List UInt64) (sp : UInt64) (loads divs pures : Array UInt64) :
+    SymVal → UInt64
   | .slot s => AVM.frameGet f0 s
   | .imm v => v
+  | .sp => sp
   | .loadRes id bytes => loads.getD id 0 &&& bytesMask bytes
   | .divRes id => divs.getD id 0
-  | .pureRes id => pures.getD id 0
-  | .add ts off => evalTerms f0 loads divs pures ts + off
-  | .shlI a amt => evalSym f0 loads divs pures a <<< (amt &&& 63).toUInt64
-  | .andI a imm => evalSym f0 loads divs pures a &&& imm
+  | .pureRes id bytes => pures.getD id 0 &&& bytesMask bytes
+  | .add ts off => evalTerms f0 sp loads divs pures ts + off
+  | .shlI a amt => evalSym f0 sp loads divs pures a <<< (amt &&& 63).toUInt64
+  | .andI a imm => evalSym f0 sp loads divs pures a &&& imm
   | .cmp o w a b =>
-    evalCmp o w.shift (evalSym f0 loads divs pures a) (evalSym f0 loads divs pures b)
-  | .elim1 tag a => evalElimUn tag (evalSym f0 loads divs pures a)
-  | .elim2 a b => (evalSym f0 loads divs pures a + evalSym f0 loads divs pures b) &&& mask32
+    evalCmp o w.shift (evalSym f0 sp loads divs pures a) (evalSym f0 sp loads divs pures b)
+  | .elim1 tag a => evalElimUn tag (evalSym f0 sp loads divs pures a)
+  | .elim2 a b =>
+    (evalSym f0 sp loads divs pures a + evalSym f0 sp loads divs pures b) &&& mask32
 
 /-- Concrete weighted sum of `List (SymVal × UInt64)`. -/
-@[expose] def evalTerms (f0 : List UInt64) (loads divs pures : Array UInt64) :
+@[expose] def evalTerms (f0 : List UInt64) (sp : UInt64) (loads divs pures : Array UInt64) :
     List (SymVal × UInt64) → UInt64
   | [] => 0
-  | (e, c) :: rest => c * evalSym f0 loads divs pures e + evalTerms f0 loads divs pures rest
+  | (e, c) :: rest => c * evalSym f0 sp loads divs pures e + evalTerms f0 sp loads divs pures rest
 end
 
 /-- Concrete evaluation of a canonical `SymCond`. -/
-@[expose] def evalSymCond (f0 : List UInt64) (loads divs pures : Array UInt64) : SymCond → Bool
-  | .eq a b => evalSym f0 loads divs pures a == evalSym f0 loads divs pures b
-  | .ne a b => evalSym f0 loads divs pures a != evalSym f0 loads divs pures b
-  | .ult a b => evalSym f0 loads divs pures a < evalSym f0 loads divs pures b
-  | .uge a b => evalSym f0 loads divs pures a ≥ evalSym f0 loads divs pures b
-  | .sgt8 a => isSgt8 (evalSym f0 loads divs pures a)
-  | .sle8 a => !(isSgt8 (evalSym f0 loads divs pures a))
-  | .sge8 a => isSge8 (evalSym f0 loads divs pures a)
-  | .slt8 a => isSlt8 (evalSym f0 loads divs pures a)
+@[expose] def evalSymCond (f0 : List UInt64) (sp : UInt64) (loads divs pures : Array UInt64) :
+    SymCond → Bool
+  | .eq a b => evalSym f0 sp loads divs pures a == evalSym f0 sp loads divs pures b
+  | .ne a b => evalSym f0 sp loads divs pures a != evalSym f0 sp loads divs pures b
+  | .ult a b => evalSym f0 sp loads divs pures a < evalSym f0 sp loads divs pures b
+  | .uge a b => evalSym f0 sp loads divs pures a ≥ evalSym f0 sp loads divs pures b
+  | .sgt8 a => isSgt8 (evalSym f0 sp loads divs pures a)
+  | .sle8 a => !(isSgt8 (evalSym f0 sp loads divs pures a))
+  | .sge8 a => isSge8 (evalSym f0 sp loads divs pures a)
+  | .slt8 a => isSlt8 (evalSym f0 sp loads divs pures a)
   | .cmp o w a b =>
-    evalCmpBool o w.shift (evalSym f0 loads divs pures a) (evalSym f0 loads divs pures b)
+    evalCmpBool o w.shift (evalSym f0 sp loads divs pures a) (evalSym f0 sp loads divs pures b)
   | .ncmp o w a b =>
-    !(evalCmpBool o w.shift (evalSym f0 loads divs pures a) (evalSym f0 loads divs pures b))
+    !(evalCmpBool o w.shift (evalSym f0 sp loads divs pures a) (evalSym f0 sp loads divs pures b))
 
 /-- Replay one `SymEvent` against `(m, loads, divs, pures)`, returning `none` iff it traps. -/
-@[expose] def replayOneEvent (f0 : List UInt64) (m : Mem 64)
+@[expose] def replayOneEvent (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
     (loads divs pures : Array UInt64) (ev : SymEvent) :
     Option (Mem 64 × Array UInt64 × Array UInt64 × Array UInt64) :=
-  let evV := evalSym f0 loads divs pures
+  let evV := evalSym f0 sp loads divs pures
   match ev with
   | .load bytes addrE =>
     match AVM.memLoad m bytes false (evV addrE) (bytesMask bytes) with
@@ -178,14 +183,14 @@ end
     some (m, loads, divs, (pures.push r0).push r1)
 
 /-- Replay an ordered list of `SymEvent`s from `(m, loads, divs, pures)`. -/
-@[expose] def replayEvents (f0 : List UInt64) (m : Mem 64)
+@[expose] def replayEvents (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
     (loads divs pures : Array UInt64) :
     List SymEvent → Option (Mem 64 × Array UInt64 × Array UInt64 × Array UInt64)
   | [] => some (m, loads, divs, pures)
   | ev :: rest =>
-    match replayOneEvent f0 m loads divs pures ev with
+    match replayOneEvent f0 sp m loads divs pures ev with
     | none => none
-    | some (m1, l1, d1, p1) => replayEvents f0 m1 l1 d1 p1 rest
+    | some (m1, l1, d1, p1) => replayEvents f0 sp m1 l1 d1 p1 rest
 
 end
 
@@ -272,6 +277,9 @@ public theorem symVal_eq_of_beq : ∀ {a b : SymVal}, (a == b) = true → a = b 
   | imm _ =>
     intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
       first | exact bf_elim h | exact congrArg _ (u64_eq_of_beq h)
+  | sp =>
+    intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
+      first | exact bf_elim h | rfl
   | loadRes _ _ =>
     intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
       first
@@ -280,9 +288,11 @@ public theorem symVal_eq_of_beq : ∀ {a b : SymVal}, (a == b) = true → a = b 
   | divRes _ =>
     intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
       first | exact bf_elim h | exact congrArg _ (nat_eq_of_beq h)
-  | pureRes _ =>
+  | pureRes _ _ =>
     intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
-      first | exact bf_elim h | exact congrArg _ (nat_eq_of_beq h)
+      first
+      | exact bf_elim h
+      | exact and2_elim h fun h1 h2 => congr2 _ (nat_eq_of_beq h1) (nat_eq_of_beq h2)
   | add _ _ ihts =>
     intro b h; revert h; induction b using SymVal.casesOn <;> intro h <;>
       first
@@ -376,12 +386,12 @@ private theorem u64_shl_zero (x : UInt64) : x <<< (0 : UInt64) = x := by
 private theorem u64_zero_shl (s : UInt64) : (0 : UInt64) <<< s = 0 := by
   apply UInt64.eq_of_toBitVec_eq; simp
 
-private theorem u64_and_mask64 (x : UInt64) : x &&& (0xffffffffffffffff : UInt64) = x := by
+public theorem sym_u64_and_mask64 (x : UInt64) : x &&& (0xffffffffffffffff : UInt64) = x := by
   apply UInt64.eq_of_toBitVec_eq
   have : (0xffffffffffffffff : UInt64).toBitVec = BitVec.allOnes 64 := by decide
   rw [UInt64.toBitVec_and, this, BitVec.and_allOnes]
 
-private theorem u64_and_assoc (x a b : UInt64) : (x &&& a) &&& b = x &&& (a &&& b) := by
+public theorem u64_and_assoc (x a b : UInt64) : (x &&& a) &&& b = x &&& (a &&& b) := by
   apply UInt64.eq_of_toBitVec_eq
   simp [BitVec.and_assoc]
 
@@ -389,9 +399,10 @@ private theorem u64_and_comm (a b : UInt64) : a &&& b = b &&& a := by
   apply UInt64.eq_of_toBitVec_eq
   simp [BitVec.and_comm]
 
-public theorem evalTerms_mergeTerms (f0 : List UInt64) (l d p : Array UInt64) :
+public theorem evalTerms_mergeTerms (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64) :
     ∀ (xs ys : List (SymVal × UInt64)),
-      evalTerms f0 l d p (mergeTerms xs ys) = evalTerms f0 l d p xs + evalTerms f0 l d p ys
+      evalTerms f0 sp l d p (mergeTerms xs ys) =
+        evalTerms f0 sp l d p xs + evalTerms f0 sp l d p ys
   | [], ys => by rw [mergeTerms.eq_1]; dsimp only [evalTerms]; exact (UInt64.zero_add _).symm
   | x :: xs, [] => by
     rw [mergeTerms.eq_2]; dsimp only [evalTerms]; exact (UInt64.add_zero _).symm
@@ -404,41 +415,42 @@ public theorem evalTerms_mergeTerms (f0 : List UInt64) (l d p : Array UInt64) :
       rw [ite_eq_left_of_eq_true _ _ (eq_true hxy)]
       by_cases hc : (cx + cy == 0) = true
       · have hc0 : cx + cy = 0 := beq_iff_eq.mp hc
-        rw [ite_eq_left_of_eq_true _ _ (eq_true hc), evalTerms_mergeTerms f0 l d p xs ys]
-        have hd : cx * evalSym f0 l d p x + cy * evalSym f0 l d p x = 0 := by
+        rw [ite_eq_left_of_eq_true _ _ (eq_true hc), evalTerms_mergeTerms f0 sp l d p xs ys]
+        have hd : cx * evalSym f0 sp l d p x + cy * evalSym f0 sp l d p x = 0 := by
           rw [← u64_add_mul_distrib, hc0, UInt64.zero_mul]
-        calc evalTerms f0 l d p xs + evalTerms f0 l d p ys
-            = 0 + (evalTerms f0 l d p xs + evalTerms f0 l d p ys) := (UInt64.zero_add _).symm
-          _ = (cx * evalSym f0 l d p x + cy * evalSym f0 l d p x) +
-                (evalTerms f0 l d p xs + evalTerms f0 l d p ys) := by rw [hd]
-          _ = (cx * evalSym f0 l d p x + evalTerms f0 l d p xs) +
-                (cy * evalSym f0 l d p x + evalTerms f0 l d p ys) := by
+        calc evalTerms f0 sp l d p xs + evalTerms f0 sp l d p ys
+            = 0 + (evalTerms f0 sp l d p xs + evalTerms f0 sp l d p ys) := (UInt64.zero_add _).symm
+          _ = (cx * evalSym f0 sp l d p x + cy * evalSym f0 sp l d p x) +
+                (evalTerms f0 sp l d p xs + evalTerms f0 sp l d p ys) := by rw [hd]
+          _ = (cx * evalSym f0 sp l d p x + evalTerms f0 sp l d p xs) +
+                (cy * evalSym f0 sp l d p x + evalTerms f0 sp l d p ys) := by
               rw [UInt64.add_assoc, UInt64.add_assoc]
               congr 1
               rw [← UInt64.add_assoc (cy * _),
-                  UInt64.add_comm (cy * _) (evalTerms f0 l d p xs), UInt64.add_assoc]
+                  UInt64.add_comm (cy * _) (evalTerms f0 sp l d p xs), UInt64.add_assoc]
       · rw [ite_eq_right_of_eq_false _ _ (eq_false hc)]
         dsimp only [evalTerms]
-        rw [evalTerms_mergeTerms f0 l d p xs ys, u64_add_mul_distrib,
+        rw [evalTerms_mergeTerms f0 sp l d p xs ys, u64_add_mul_distrib,
             UInt64.add_assoc, UInt64.add_assoc]
         congr 1
         rw [← UInt64.add_assoc (cy * _),
-            UInt64.add_comm (cy * _) (evalTerms f0 l d p xs), UInt64.add_assoc]
+            UInt64.add_comm (cy * _) (evalTerms f0 sp l d p xs), UInt64.add_assoc]
     · rw [ite_eq_right_of_eq_false _ _ (eq_false hxy)]
       by_cases hle : SymVal.leVal x y = true
       · rw [ite_eq_left_of_eq_true _ _ (eq_true hle)]
         dsimp only [evalTerms]
-        rw [evalTerms_mergeTerms f0 l d p xs ((y, cy) :: ys), evalTerms, UInt64.add_assoc]
+        rw [evalTerms_mergeTerms f0 sp l d p xs ((y, cy) :: ys), evalTerms, UInt64.add_assoc]
       · rw [ite_eq_right_of_eq_false _ _ (eq_false hle)]
         dsimp only [evalTerms]
-        rw [evalTerms_mergeTerms f0 l d p ((x, cx) :: xs) ys, evalTerms,
+        rw [evalTerms_mergeTerms f0 sp l d p ((x, cx) :: xs) ys, evalTerms,
             ← UInt64.add_assoc (cy * _),
-            UInt64.add_comm (cy * _) (cx * evalSym f0 l d p x + evalTerms f0 l d p xs),
+            UInt64.add_comm (cy * _) (cx * evalSym f0 sp l d p x + evalTerms f0 sp l d p xs),
             UInt64.add_assoc]
 
-private theorem evalSym_splitAdd (f0 : List UInt64) (l d p : Array UInt64) (e : SymVal) :
+private theorem evalSym_splitAdd (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (e : SymVal) :
     let (ts, off) := splitAdd e
-    evalTerms f0 l d p ts + off = evalSym f0 l d p e := by
+    evalTerms f0 sp l d p ts + off = evalSym f0 sp l d p e := by
   cases e with
   | imm c => dsimp only [splitAdd, evalTerms, evalSym]; exact UInt64.zero_add c
   | add _ _ => rfl
@@ -446,22 +458,23 @@ private theorem evalSym_splitAdd (f0 : List UInt64) (l d p : Array UInt64) (e : 
     dsimp only [splitAdd, evalTerms, evalSym]
     rw [UInt64.one_mul, UInt64.add_zero, UInt64.add_zero]
 
-public theorem evalSym_mkAdd (f0 : List UInt64) (l d p : Array UInt64) (e1 e2 : SymVal) :
-    evalSym f0 l d p (mkAdd e1 e2) = evalSym f0 l d p e1 + evalSym f0 l d p e2 := by
-  have h1 := evalSym_splitAdd f0 l d p e1
-  have h2 := evalSym_splitAdd f0 l d p e2
+public theorem evalSym_mkAdd (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (e1 e2 : SymVal) :
+    evalSym f0 sp l d p (mkAdd e1 e2) = evalSym f0 sp l d p e1 + evalSym f0 sp l d p e2 := by
+  have h1 := evalSym_splitAdd f0 sp l d p e1
+  have h2 := evalSym_splitAdd f0 sp l d p e2
   unfold mkAdd
   generalize hs1 : splitAdd e1 = p1 at h1 ⊢
   generalize hs2 : splitAdd e2 = p2 at h2 ⊢
   rcases p1 with ⟨ts1, o1⟩; rcases p2 with ⟨ts2, o2⟩
   dsimp only at h1 h2 ⊢
-  have hsum : evalTerms f0 l d p (mergeTerms ts1 ts2) + (o1 + o2) =
-      evalSym f0 l d p e1 + evalSym f0 l d p e2 := by
+  have hsum : evalTerms f0 sp l d p (mergeTerms ts1 ts2) + (o1 + o2) =
+      evalSym f0 sp l d p e1 + evalSym f0 sp l d p e2 := by
     rw [evalTerms_mergeTerms, ← h1, ← h2]
     simp only [UInt64.add_assoc]
     congr 1
-    rw [← UInt64.add_assoc (evalTerms f0 l d p ts2),
-        UInt64.add_comm (evalTerms f0 l d p ts2) o1, UInt64.add_assoc]
+    rw [← UInt64.add_assoc (evalTerms f0 sp l d p ts2),
+        UInt64.add_comm (evalTerms f0 sp l d p ts2) o1, UInt64.add_assoc]
   cases hm : mergeTerms ts1 ts2 with
   | nil =>
     rw [hm] at hsum; dsimp only [evalSym, evalTerms] at hsum ⊢
@@ -482,9 +495,9 @@ public theorem evalSym_mkAdd (f0 : List UInt64) (l d p : Array UInt64) (e1 e2 : 
     | cons _ _ =>
       rw [hm] at hsum; exact hsum
 
-public theorem evalSym_mkShlI (f0 : List UInt64) (l d p : Array UInt64) (e : SymVal)
+public theorem evalSym_mkShlI (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64) (e : SymVal)
     (amt : UInt8) :
-    evalSym f0 l d p (mkShlI e amt) = evalSym f0 l d p e <<< (amt &&& 63).toUInt64 := by
+    evalSym f0 sp l d p (mkShlI e amt) = evalSym f0 sp l d p e <<< (amt &&& 63).toUInt64 := by
   unfold mkShlI
   dsimp only
   have ha_and : (amt &&& 63) &&& 63 = amt &&& 63 := by
@@ -497,12 +510,12 @@ public theorem evalSym_mkShlI (f0 : List UInt64) (l d p : Array UInt64) (e : Sym
     cases e with
     | imm c => rfl
     | add ts off =>
-      have hbase : evalSym f0 l d p (match ts with
+      have hbase : evalSym f0 sp l d p (match ts with
           | [] => SymVal.imm 0
           | [(t, c)] => if c == 1 then SymVal.shlI t (amt &&& 63)
               else SymVal.shlI (SymVal.add [(t, c)] 0) (amt &&& 63)
           | _ => SymVal.shlI (SymVal.add ts 0) (amt &&& 63)) =
-          evalTerms f0 l d p ts <<< (amt &&& 63).toUInt64 := by
+          evalTerms f0 sp l d p ts <<< (amt &&& 63).toUInt64 := by
         cases ts with
         | nil => dsimp only [evalSym, evalTerms]; exact (u64_zero_shl _).symm
         | cons tc rest =>
@@ -529,22 +542,64 @@ public theorem evalSym_mkShlI (f0 : List UInt64) (l d p : Array UInt64) (e : Sym
         exact congrArg (· + off <<< (amt &&& 63).toUInt64) hbase
     | _ => dsimp only [evalSym]; rw [ha_and]
 
-public theorem evalSym_mkAndI (f0 : List UInt64) (l d p : Array UInt64) (e : SymVal)
+private theorem bytesMask_and_cond (v imm : UInt64) (bytes : Nat) :
+    (match bytes with
+     | 1 => if (imm &&& 0xff) == 0xff then v &&& bytesMask 1 else (v &&& bytesMask 1) &&& imm
+     | 2 => if (imm &&& 0xffff) == 0xffff then v &&& bytesMask 2 else (v &&& bytesMask 2) &&& imm
+     | 4 =>
+       if (imm &&& 0xffffffff) == 0xffffffff then v &&& bytesMask 4
+       else (v &&& bytesMask 4) &&& imm
+     | b => (v &&& bytesMask b) &&& imm) =
+    (v &&& bytesMask bytes) &&& imm := by
+  cases bytes with
+  | zero => rfl
+  | succ b1 =>
+    cases b1 with
+    | zero =>
+      by_cases h1 : (imm &&& 0xff == 0xff) = true
+      · have h1' : imm &&& 0xff = 0xff := beq_iff_eq.mp h1
+        simp only [h1, ↓reduceIte]
+        rw [show bytesMask 1 = 0xff from rfl, u64_and_assoc, u64_and_comm 0xff imm, h1']
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    | succ b2 =>
+      cases b2 with
+      | zero =>
+        by_cases h2 : (imm &&& 0xffff == 0xffff) = true
+        · have h2' : imm &&& 0xffff = 0xffff := beq_iff_eq.mp h2
+          simp only [h2, ↓reduceIte]
+          rw [show bytesMask 2 = 0xffff from rfl, u64_and_assoc, u64_and_comm 0xffff imm, h2']
+        · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      | succ b3 =>
+        cases b3 with
+        | zero => rfl
+        | succ b4 =>
+          cases b4 with
+          | zero =>
+            by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
+            · have h4' : imm &&& 0xffffffff = 0xffffffff := beq_iff_eq.mp h4
+              simp only [h4, ↓reduceIte]
+              rw [show bytesMask 4 = 0xffffffff from rfl, u64_and_assoc,
+                u64_and_comm 0xffffffff imm, h4']
+            · simp only [h4, Bool.false_eq_true, ↓reduceIte]
+          | succ _ => rfl
+
+public theorem evalSym_mkAndI (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64) (e : SymVal)
     (imm : UInt64) :
-    evalSym f0 l d p (mkAndI e imm) = evalSym f0 l d p e &&& imm := by
+    evalSym f0 sp l d p (mkAndI e imm) = evalSym f0 sp l d p e &&& imm := by
   unfold mkAndI
   by_cases hfull : (imm == 0xffffffffffffffff) = true
   · have hf : imm = 0xffffffffffffffff := beq_iff_eq.mp hfull
     simp only [hf, beq_self_eq_true, ↓reduceIte]
-    exact (u64_and_mask64 _).symm
+    exact (sym_u64_and_mask64 _).symm
   · simp only [hfull, Bool.false_eq_true, ↓reduceIte]
     cases e with
+    | imm c => rfl
     | andI e0 m0 =>
       by_cases hm : (m0 &&& imm == 0xffffffffffffffff) = true
       · have hmf : m0 &&& imm = 0xffffffffffffffff := beq_iff_eq.mp hm
         simp only [hmf, beq_self_eq_true, ↓reduceIte]
         dsimp only [evalSym]; rw [u64_and_assoc, hmf]
-        exact (u64_and_mask64 _).symm
+        exact (sym_u64_and_mask64 _).symm
       · simp only [hm, Bool.false_eq_true, ↓reduceIte]
         dsimp only [evalSym]; rw [u64_and_assoc]
     | loadRes id bytes =>
@@ -554,19 +609,15 @@ public theorem evalSym_mkAndI (f0 : List UInt64) (l d p : Array UInt64) (e : Sym
         cases b1 with
         | zero =>
           by_cases h1 : (imm &&& 0xff == 0xff) = true
-          · have h1' : imm &&& 0xff = 0xff := beq_iff_eq.mp h1
-            simp only [h1, ↓reduceIte]
-            dsimp only [evalSym]
-            rw [show bytesMask 1 = 0xff from rfl, u64_and_assoc, u64_and_comm 0xff imm, h1']
+          · have hb := bytesMask_and_cond (l.getD id 0) imm 1
+            simp only [h1, ↓reduceIte] at hb ⊢; exact hb
           · simp only [h1, Bool.false_eq_true, ↓reduceIte]; rfl
         | succ b2 =>
           cases b2 with
           | zero =>
             by_cases h2 : (imm &&& 0xffff == 0xffff) = true
-            · have h2' : imm &&& 0xffff = 0xffff := beq_iff_eq.mp h2
-              simp only [h2, ↓reduceIte]
-              dsimp only [evalSym]
-              rw [show bytesMask 2 = 0xffff from rfl, u64_and_assoc, u64_and_comm 0xffff imm, h2']
+            · have hb := bytesMask_and_cond (l.getD id 0) imm 2
+              simp only [h2, ↓reduceIte] at hb ⊢; exact hb
             · simp only [h2, Bool.false_eq_true, ↓reduceIte]; rfl
           | succ b3 =>
             cases b3 with
@@ -575,14 +626,189 @@ public theorem evalSym_mkAndI (f0 : List UInt64) (l d p : Array UInt64) (e : Sym
               cases b4 with
               | zero =>
                 by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
-                · have h4' : imm &&& 0xffffffff = 0xffffffff := beq_iff_eq.mp h4
-                  simp only [h4, ↓reduceIte]
-                  dsimp only [evalSym]
-                  rw [show bytesMask 4 = 0xffffffff from rfl, u64_and_assoc,
-                    u64_and_comm 0xffffffff imm, h4']
+                · have hb := bytesMask_and_cond (l.getD id 0) imm 4
+                  simp only [h4, ↓reduceIte] at hb ⊢; exact hb
                 · simp only [h4, Bool.false_eq_true, ↓reduceIte]; rfl
               | succ _ => rfl
+    | pureRes id bytes =>
+      cases bytes with
+      | zero => rfl
+      | succ b1 =>
+        cases b1 with
+        | zero =>
+          by_cases h1 : (imm &&& 0xff == 0xff) = true
+          · have hb := bytesMask_and_cond (p.getD id 0) imm 1
+            simp only [h1, ↓reduceIte] at hb ⊢; exact hb
+          · simp only [h1, Bool.false_eq_true, ↓reduceIte]; rfl
+        | succ b2 =>
+          cases b2 with
+          | zero =>
+            by_cases h2 : (imm &&& 0xffff == 0xffff) = true
+            · have hb := bytesMask_and_cond (p.getD id 0) imm 2
+              simp only [h2, ↓reduceIte] at hb ⊢; exact hb
+            · simp only [h2, Bool.false_eq_true, ↓reduceIte]; rfl
+          | succ b3 =>
+            cases b3 with
+            | zero => rfl
+            | succ b4 =>
+              cases b4 with
+              | zero =>
+                by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
+                · have hb := bytesMask_and_cond (p.getD id 0) imm 4
+                  simp only [h4, ↓reduceIte] at hb ⊢; exact hb
+                · simp only [h4, Bool.false_eq_true, ↓reduceIte]; rfl
+              | succ _ => rfl
+    | cmp o w a b =>
+      by_cases h1 : (imm &&& 1 == 1) = true
+      · have h1' : imm &&& 1 = 1 := beq_iff_eq.mp h1
+        simp only [h1, ↓reduceIte]
+        dsimp only [evalSym, evalCmp]
+        cases evalCmpBool o w.shift (evalSym f0 sp l d p a) (evalSym f0 sp l d p b)
+        · apply UInt64.eq_of_toBitVec_eq; simp
+        · simp only [↓reduceIte]; rw [u64_and_comm 1 imm, h1']
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [evalSym, evalCmp]
+        cases evalCmpBool o w.shift (evalSym f0 sp l d p a) (evalSym f0 sp l d p b)
+        · apply UInt64.eq_of_toBitVec_eq; simp
+        · simp only [↓reduceIte]; rw [u64_and_comm 1 imm]
+          have hlt2 : (imm &&& 1).toNat < 2 := by
+            rw [UInt64.toNat_and, show (1 : UInt64).toNat = 2 ^ 1 - 1 from rfl,
+              Nat.and_two_pow_sub_one_eq_mod]
+            exact Nat.mod_lt _ (by decide)
+          have hne1 : (imm &&& 1).toNat ≠ 1 := fun he =>
+            h1 (beq_iff_eq.mpr (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq he)))
+          have h0 : (imm &&& 1).toNat = 0 := by omega
+          exact (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h0))).symm
+    | elim1 tag a =>
+      by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
+      · have h4' : imm &&& 0xffffffff = 0xffffffff := beq_iff_eq.mp h4
+        simp only [h4, ↓reduceIte]
+        cases tag <;> dsimp only [evalSym, evalElimUn, mask32] <;>
+          rw [u64_and_assoc, u64_and_comm 0xffffffff imm, h4']
+      · simp only [h4, Bool.false_eq_true, ↓reduceIte]; rfl
+    | elim2 a b =>
+      by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
+      · have h4' : imm &&& 0xffffffff = 0xffffffff := beq_iff_eq.mp h4
+        simp only [h4, ↓reduceIte]
+        dsimp only [evalSym, mask32]
+        rw [u64_and_assoc, u64_and_comm 0xffffffff imm, h4']
+      · simp only [h4, Bool.false_eq_true, ↓reduceIte]; rfl
     | _ => rfl
+
+public theorem evalSym_mkAddizw (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (e : SymVal) (imm : UInt64) :
+    evalSym f0 sp l d p (mkAddizw e imm) = (evalSym f0 sp l d p e + imm) &&& mask32 := by
+  dsimp only [mkAddizw, evalSym, evalElimUn, mask32]
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  simp only [UInt64.toBitVec_and, UInt64.toBitVec_add, BitVec.toNat_and, BitVec.toNat_add,
+    UInt64.toNat_toBitVec, show (0xffffffff : UInt64).toNat = 2 ^ 32 - 1 by decide,
+    Nat.and_two_pow_sub_one_eq_mod]
+  have h64 : 2 ^ 32 ∣ 2 ^ 64 := ⟨2 ^ 32, by decide⟩
+  rw [Nat.mod_mod_of_dvd _ h64, Nat.mod_mod_of_dvd _ h64, Nat.add_mod_mod]
+
+private theorem u64_toNat_inj {a b : UInt64} (h : a.toNat = b.toNat) : a = b :=
+  UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
+
+private theorem u64_add1_toNat {imm : UInt64} (hne : (imm == 0xffffffffffffffff) = false) :
+    (imm + 1).toNat = imm.toNat + 1 := by
+  have hlt : imm.toNat < 2 ^ 64 := imm.toBitVec.isLt
+  have hmax : imm.toNat ≠ 2 ^ 64 - 1 := fun hm =>
+    Bool.noConfusion (hne.symm.trans (beq_iff_eq.mpr
+      (u64_toNat_inj (hm.trans (by decide : 2 ^ 64 - 1 = (0xffffffffffffffff : UInt64).toNat)))))
+  rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+
+public theorem evalSym_mkCmpI (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (o : CmpCode) (w : Width) (a : SymVal) (imm : UInt64) :
+    evalSym f0 sp l d p (mkCmpI o w a imm) =
+      evalCmp o w.shift (evalSym f0 sp l d p a) imm := by
+  let va := evalSym f0 sp l d p a
+  have hva_lt : va.toNat < 2 ^ 64 := va.toBitVec.isLt
+  have hmax_n : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+  unfold mkCmpI
+  by_cases hw : (w == .w64) = true
+  · have hwEq : w = .w64 := beq_iff_eq.mp hw
+    subst hwEq
+    simp only [beq_self_eq_true, ↓reduceIte]
+    by_cases h0m : (o == 0 && imm == 0xffffffffffffffff) = true
+    · simp only [h0m, ↓reduceIte]
+      simp only [Bool.and_eq_true, beq_iff_eq] at h0m
+      rcases h0m with ⟨rfl, rfl⟩
+      dsimp only [evalSym, evalCmp, evalCmpBool, Width.shift]
+      change (if decide ((0xffffffffffffffff : UInt64).toNat ≤ va.toNat) then (1 : UInt64) else 0) =
+        if va == 0xffffffffffffffff then 1 else 0
+      by_cases he : va = 0xffffffffffffffff
+      · rw [he]; rfl
+      · have hneN : va.toNat ≠ 2 ^ 64 - 1 := fun hn => he (u64_toNat_inj (hn.trans hmax_n.symm))
+        rw [beq_eq_false_iff_ne.mpr he, decide_eq_false (by omega)]
+    · simp only [h0m, Bool.false_eq_true, ↓reduceIte]
+      by_cases h1m : (o == 1 && imm == 0xffffffffffffffff) = true
+      · simp only [h1m, ↓reduceIte]
+        simp only [Bool.and_eq_true, beq_iff_eq] at h1m
+        rcases h1m with ⟨rfl, rfl⟩
+        dsimp only [evalSym, evalCmp, evalCmpBool, Width.shift, bne]
+        change (if decide (va.toNat < (0xffffffffffffffff : UInt64).toNat) then (1 : UInt64)
+            else 0) =
+          if !(va == 0xffffffffffffffff) then 1 else 0
+        by_cases he : va = 0xffffffffffffffff
+        · rw [he]; rfl
+        · have hneN : va.toNat ≠ 2 ^ 64 - 1 := fun hn => he (u64_toNat_inj (hn.trans hmax_n.symm))
+          rw [beq_eq_false_iff_ne.mpr he, decide_eq_true (by omega)]; rfl
+      · simp only [h1m, Bool.false_eq_true, ↓reduceIte]
+        by_cases ho3 : (o == 3) = true
+        · have ho3' : o = 3 := beq_iff_eq.mp ho3
+          subst ho3'; simp only [beq_self_eq_true, ↓reduceIte]
+          by_cases hm : (imm == 0xffffffffffffffff) = true
+          · have hm' : imm = 0xffffffffffffffff := beq_iff_eq.mp hm
+            subst hm'; simp only [beq_self_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool]
+            change 1 = if decide (va.toNat ≤ (0xffffffffffffffff : UInt64).toNat) then 1 else 0
+            rw [decide_eq_true (by omega)]; rfl
+          · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+            by_cases hz : (imm == 0) = true
+            · have hz' : imm = 0 := beq_iff_eq.mp hz
+              subst hz'; simp only [beq_self_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool]
+              change (if va == 0 then (1 : UInt64) else 0) =
+                if decide (va.toNat ≤ 0) then 1 else 0
+              by_cases he0 : va = 0
+              · rw [he0]; rfl
+              · have hne0 : va.toNat ≠ 0 := fun h0 => he0 (u64_toNat_inj h0)
+                rw [beq_eq_false_iff_ne.mpr he0, decide_eq_false (by omega)]
+            · simp only [hz, Bool.false_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool]
+              have ha1 := u64_add1_toNat (Bool.eq_false_iff.mpr hm)
+              change (if decide (va.toNat < (imm + 1).toNat) then (1 : UInt64) else 0) =
+                if decide (va.toNat ≤ imm.toNat) then 1 else 0
+              by_cases hle : va.toNat ≤ imm.toNat
+              · rw [decide_eq_true hle, decide_eq_true (by omega)]
+              · rw [decide_eq_false hle, decide_eq_false (by omega)]
+        · simp only [ho3, Bool.false_eq_true, ↓reduceIte]
+          by_cases ho4 : (o == 4) = true
+          · have ho4' : o = 4 := beq_iff_eq.mp ho4
+            subst ho4'; simp only [beq_self_eq_true, ↓reduceIte]
+            by_cases hm : (imm == 0xffffffffffffffff) = true
+            · have hm' : imm = 0xffffffffffffffff := beq_iff_eq.mp hm
+              subst hm'; simp only [beq_self_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool]
+              change 0 = if decide ((0xffffffffffffffff : UInt64).toNat < va.toNat) then 1 else 0
+              rw [decide_eq_false (by omega)]; rfl
+            · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+              by_cases hz : (imm == 0) = true
+              · have hz' : imm = 0 := beq_iff_eq.mp hz
+                subst hz'
+                simp only [beq_self_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool, bne]
+                change (if !(va == 0) then (1 : UInt64) else 0) =
+                  if decide (0 < va.toNat) then 1 else 0
+                by_cases he0 : va = 0
+                · rw [he0]; rfl
+                · have hne0 : va.toNat ≠ 0 := fun h0 => he0 (u64_toNat_inj h0)
+                  rw [beq_eq_false_iff_ne.mpr he0, decide_eq_true (by omega)]; rfl
+              · simp only [hz, Bool.false_eq_true, ↓reduceIte, evalSym, evalCmp, evalCmpBool]
+                have ha1 := u64_add1_toNat (Bool.eq_false_iff.mpr hm)
+                change (if decide ((imm + 1).toNat ≤ va.toNat) then (1 : UInt64) else 0) =
+                  if decide (imm.toNat < va.toNat) then 1 else 0
+                by_cases hltI : imm.toNat < va.toNat
+                · rw [decide_eq_true hltI, decide_eq_true (by omega)]
+                · rw [decide_eq_false hltI, decide_eq_false (by omega)]
+          · simp only [ho4, Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [hw, Bool.false_eq_true, ↓reduceIte]; rfl
 
 /-! ### Store-Width Mask Soundness (`FUSEAMODE-TRUNC-ST4`) -/
 
@@ -653,73 +879,74 @@ private theorem u64_mod_of_and_mask {k : Nat} (m mask : UInt64)
   rw [UInt64.toNat_and, hmk, Nat.and_two_pow_sub_one_eq_mod] at h1
   exact h1
 
-public theorem memStore_storeValNorm (f0 : List UInt64) (l d p : Array UInt64)
+public theorem memStore_storeValNorm (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
     (mem : Mem 64) (bytes : Nat) (addr : UInt64) :
     ∀ (e : SymVal),
-      AVM.memStore mem bytes addr (evalSym f0 l d p (storeValNorm bytes e)) =
-      AVM.memStore mem bytes addr (evalSym f0 l d p e)
+      AVM.memStore mem bytes addr (evalSym f0 sp l d p (storeValNorm bytes e)) =
+      AVM.memStore mem bytes addr (evalSym f0 sp l d p e)
   | .andI e m => by
     unfold storeValNorm
     by_cases h1 : (bytes == 1 && (m &&& 0xff == 0xff)) = true
     · simp only [h1, ↓reduceIte]
       simp only [Bool.and_eq_true, beq_iff_eq] at h1
       rcases h1 with ⟨rfl, hm⟩
-      rw [memStore_storeValNorm f0 l d p mem 1 addr e]
-      exact (memStore_and_mask mem addr (evalSym f0 l d p e) m 1
+      rw [memStore_storeValNorm f0 sp l d p mem 1 addr e]
+      exact (memStore_and_mask mem addr (evalSym f0 sp l d p e) m 1
         (u64_mod_of_and_mask (k := 8) m 0xff (by decide) hm)).symm
     · simp only [h1, Bool.false_eq_true, ↓reduceIte]
       by_cases h2 : (bytes == 2 && (m &&& 0xffff == 0xffff)) = true
       · simp only [h2, ↓reduceIte]
         simp only [Bool.and_eq_true, beq_iff_eq] at h2
         rcases h2 with ⟨rfl, hm⟩
-        rw [memStore_storeValNorm f0 l d p mem 2 addr e]
-        exact (memStore_and_mask mem addr (evalSym f0 l d p e) m 2
+        rw [memStore_storeValNorm f0 sp l d p mem 2 addr e]
+        exact (memStore_and_mask mem addr (evalSym f0 sp l d p e) m 2
           (u64_mod_of_and_mask (k := 16) m 0xffff (by decide) hm)).symm
       · simp only [h2, Bool.false_eq_true, ↓reduceIte]
         by_cases h4 : (bytes == 4 && (m &&& 0xffffffff == 0xffffffff)) = true
         · simp only [h4, ↓reduceIte]
           simp only [Bool.and_eq_true, beq_iff_eq] at h4
           rcases h4 with ⟨rfl, hm⟩
-          rw [memStore_storeValNorm f0 l d p mem 4 addr e]
-          exact (memStore_and_mask mem addr (evalSym f0 l d p e) m 4
+          rw [memStore_storeValNorm f0 sp l d p mem 4 addr e]
+          exact (memStore_and_mask mem addr (evalSym f0 sp l d p e) m 4
             (u64_mod_of_and_mask (k := 32) m 0xffffffff (by decide) hm)).symm
         · simp only [h4, Bool.false_eq_true, ↓reduceIte]
-  | .slot _ | .imm _ | .loadRes _ _ | .divRes _ | .pureRes _
+  | .slot _ | .imm _ | .sp | .loadRes _ _ | .divRes _ | .pureRes _ _
   | .add _ _ | .shlI _ _ | .cmp _ _ _ _ | .elim1 _ _ | .elim2 _ _ => rfl
 
 /-! ## 4. Branch Condition Soundness (`SymCond.neg`, `mkCondOfNonZero`, 8-bit Signed Bridges) -/
 
-public theorem evalSymCond_neg (f0 : List UInt64) (l d p : Array UInt64) (c : SymCond) :
-    evalSymCond f0 l d p c.neg = !(evalSymCond f0 l d p c) := by
+public theorem evalSymCond_neg (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (c : SymCond) :
+    evalSymCond f0 sp l d p c.neg = !(evalSymCond f0 sp l d p c) := by
   cases c with
   | eq a b => rfl
   | ne a b =>
     dsimp only [SymCond.neg, evalSymCond, bne]
-    cases (evalSym f0 l d p a == evalSym f0 l d p b) <;> rfl
+    cases (evalSym f0 sp l d p a == evalSym f0 sp l d p b) <;> rfl
   | ult a b =>
     dsimp only [SymCond.neg, evalSymCond]
-    change decide (evalSym f0 l d p b ≤ evalSym f0 l d p a) =
-      !(decide (evalSym f0 l d p a < evalSym f0 l d p b))
-    by_cases h : evalSym f0 l d p a < evalSym f0 l d p b
-    · have hge : ¬(evalSym f0 l d p b ≤ evalSym f0 l d p a) := Nat.not_le_of_lt h
+    change decide (evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a) =
+      !(decide (evalSym f0 sp l d p a < evalSym f0 sp l d p b))
+    by_cases h : evalSym f0 sp l d p a < evalSym f0 sp l d p b
+    · have hge : ¬(evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a) := Nat.not_le_of_lt h
       rw [decide_eq_true h, decide_eq_false hge]; rfl
-    · have hge : evalSym f0 l d p b ≤ evalSym f0 l d p a := Nat.le_of_not_lt h
+    · have hge : evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a := Nat.le_of_not_lt h
       rw [decide_eq_false h, decide_eq_true hge]; rfl
   | uge a b =>
     dsimp only [SymCond.neg, evalSymCond]
-    change decide (evalSym f0 l d p a < evalSym f0 l d p b) =
-      !(decide (evalSym f0 l d p b ≤ evalSym f0 l d p a))
-    by_cases h : evalSym f0 l d p a < evalSym f0 l d p b
-    · have hge : ¬(evalSym f0 l d p b ≤ evalSym f0 l d p a) := Nat.not_le_of_lt h
+    change decide (evalSym f0 sp l d p a < evalSym f0 sp l d p b) =
+      !(decide (evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a))
+    by_cases h : evalSym f0 sp l d p a < evalSym f0 sp l d p b
+    · have hge : ¬(evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a) := Nat.not_le_of_lt h
       rw [decide_eq_true h, decide_eq_false hge]; rfl
-    · have hge : evalSym f0 l d p b ≤ evalSym f0 l d p a := Nat.le_of_not_lt h
+    · have hge : evalSym f0 sp l d p b ≤ evalSym f0 sp l d p a := Nat.le_of_not_lt h
       rw [decide_eq_false h, decide_eq_true hge]; rfl
   | sgt8 a => dsimp only [SymCond.neg, evalSymCond]
   | sle8 a => dsimp only [SymCond.neg, evalSymCond]; exact (Bool.not_not _).symm
   | sge8 a => rfl
   | slt8 a =>
     dsimp only [SymCond.neg, evalSymCond, isSge8, isSlt8, bne]
-    cases (evalSym f0 l d p a &&& 0x80 == 0) <;> rfl
+    cases (evalSym f0 sp l d p a &&& 0x80 == 0) <;> rfl
   | cmp o w a b => dsimp only [SymCond.neg, evalSymCond]
   | ncmp o w a b => dsimp only [SymCond.neg, evalSymCond]; exact (Bool.not_not _).symm
 
@@ -728,63 +955,145 @@ private theorem u64_beq_comm (a b : UInt64) : (a == b) = (b == a) := by
   · subst h; rfl
   · simp [beq_eq_false_iff_ne.mpr h, beq_eq_false_iff_ne.mpr (Ne.symm h)]
 
-public theorem evalSymCond_mkEq (f0 : List UInt64) (l d p : Array UInt64) (a b : SymVal) :
-    evalSymCond f0 l d p (mkEq a b) = (evalSym f0 l d p a == evalSym f0 l d p b) := by
+public theorem evalSymCond_mkEq (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (a b : SymVal) :
+    evalSymCond f0 sp l d p (mkEq a b) = (evalSym f0 sp l d p a == evalSym f0 sp l d p b) := by
   unfold mkEq
   split
   · rfl
   · exact u64_beq_comm _ _
 
-public theorem evalSymCond_mkNe (f0 : List UInt64) (l d p : Array UInt64) (a b : SymVal) :
-    evalSymCond f0 l d p (mkNe a b) = (evalSym f0 l d p a != evalSym f0 l d p b) := by
+public theorem evalSymCond_mkNe (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (a b : SymVal) :
+    evalSymCond f0 sp l d p (mkNe a b) = (evalSym f0 sp l d p a != evalSym f0 sp l d p b) := by
   unfold mkNe
   split
   · rfl
   · dsimp only [evalSymCond, bne]; rw [u64_beq_comm]
 
-public theorem evalSymCond_mkUlt (f0 : List UInt64) (l d p : Array UInt64) (a b : SymVal) :
-    evalSymCond f0 l d p (mkUlt a b) = decide (evalSym f0 l d p a < evalSym f0 l d p b) := by
+private theorem u64_ne_max_eq_lt (x : UInt64) :
+    (x != 0xffffffffffffffff) = decide (x < 0xffffffffffffffff) := by
+  by_cases h : x = 0xffffffffffffffff
+  · subst h
+    have hirr : ¬((0xffffffffffffffff : UInt64) < 0xffffffffffffffff) := Nat.lt_irrefl _
+    rw [bne_self_eq_false, decide_eq_false hirr]
+  · have hlt : x < 0xffffffffffffffff := by
+      change x.toNat < (0xffffffffffffffff : UInt64).toNat
+      have h1 : x.toNat < 2 ^ 64 := x.toBitVec.isLt
+      have h2 : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+      have h3 : x.toNat ≠ 2 ^ 64 - 1 := fun hn => h (u64_toNat_inj (hn.trans h2.symm))
+      omega
+    rw [bne_iff_ne.mpr h, decide_eq_true hlt]
+
+private theorem u64_eq_max_eq_ge (x : UInt64) :
+    (x == 0xffffffffffffffff) = decide (x ≥ 0xffffffffffffffff) := by
+  by_cases h : x = 0xffffffffffffffff
+  · subst h
+    have hrefl : (0xffffffffffffffff : UInt64) ≥ 0xffffffffffffffff := Nat.le_refl _
+    rw [beq_self_eq_true, decide_eq_true hrefl]
+  · have hng : ¬(x ≥ 0xffffffffffffffff) := by
+      change ¬((0xffffffffffffffff : UInt64).toNat ≤ x.toNat)
+      have h1 : x.toNat < 2 ^ 64 := x.toBitVec.isLt
+      have h2 : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+      have h3 : x.toNat ≠ 2 ^ 64 - 1 := fun hn => h (u64_toNat_inj (hn.trans h2.symm))
+      omega
+    rw [beq_eq_false_iff_ne.mpr h, decide_eq_false hng]
+
+private theorem evalSymCond_ult_rhs (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (e b : SymVal) :
+    evalSymCond f0 sp l d p
+      (match b with
+       | .imm vb => if vb == 0xffffffffffffffff then mkNe e (.imm 0xffffffffffffffff) else .ult e b
+       | _ => .ult e b) =
+    decide (evalSym f0 sp l d p e < evalSym f0 sp l d p b) := by
+  cases b with
+  | imm vb =>
+    dsimp only
+    by_cases hvb : (vb == 0xffffffffffffffff) = true
+    · have hvb' : vb = 0xffffffffffffffff := beq_iff_eq.mp hvb
+      subst hvb'
+      simp only [beq_self_eq_true, ↓reduceIte]
+      rw [evalSymCond_mkNe]
+      exact u64_ne_max_eq_lt (evalSym f0 sp l d p e)
+    · simp only [hvb, Bool.false_eq_true, ↓reduceIte]; rfl
+  | slot _ | sp | loadRes _ _ | divRes _ | pureRes _ _
+  | add _ _ | shlI _ _ | andI _ _ | cmp _ _ _ _ | elim1 _ _ | elim2 _ _ => rfl
+
+public theorem evalSymCond_mkUlt (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (a b : SymVal) :
+    evalSymCond f0 sp l d p (mkUlt a b) =
+      decide (evalSym f0 sp l d p a < evalSym f0 sp l d p b) := by
   cases a with
-  | imm v =>
-    unfold mkUlt
-    split
-    · next heq =>
-      have hv0 : v = 0 := by injection heq
+  | imm va =>
+    dsimp only [mkUlt]
+    by_cases hva : (va == 0) = true
+    · have hv0 : va = 0 := beq_iff_eq.mp hva
       subst hv0
+      simp only [beq_self_eq_true, ↓reduceIte]
       rw [evalSymCond_mkNe]
       dsimp only [evalSym, bne]
-      by_cases hb0 : evalSym f0 l d p b = 0
+      by_cases hb0 : evalSym f0 sp l d p b = 0
       · rw [hb0]; rfl
-      · have hneN : (evalSym f0 l d p b).toNat ≠ 0 := fun h0 =>
-          hb0 (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0))
-        have hlt : (0 : UInt64) < evalSym f0 l d p b := by
-          change (0 : Nat) < (evalSym f0 l d p b).toNat; omega
+      · have hneN : (evalSym f0 sp l d p b).toNat ≠ 0 := fun h0 =>
+          hb0 (u64_toNat_inj h0)
+        have hlt : (0 : UInt64) < evalSym f0 sp l d p b := by
+          change (0 : Nat) < (evalSym f0 sp l d p b).toNat; omega
         rw [beq_eq_false_iff_ne.mpr hb0]
         exact (decide_eq_true hlt).symm
-    · rfl
-  | _ => rfl
+    · simp only [hva, Bool.false_eq_true, ↓reduceIte]
+      exact evalSymCond_ult_rhs f0 sp l d p (.imm va) b
+  | slot _ | sp | loadRes _ _ | divRes _ | pureRes _ _
+  | add _ _ | shlI _ _ | andI _ _ | cmp _ _ _ _ | elim1 _ _ | elim2 _ _ =>
+    dsimp only [mkUlt]
+    exact evalSymCond_ult_rhs f0 sp l d p _ b
 
-public theorem evalSymCond_mkUge (f0 : List UInt64) (l d p : Array UInt64) (a b : SymVal) :
-    evalSymCond f0 l d p (mkUge a b) = decide (evalSym f0 l d p a ≥ evalSym f0 l d p b) := by
+private theorem evalSymCond_uge_rhs (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (e b : SymVal) :
+    evalSymCond f0 sp l d p
+      (match b with
+       | .imm vb => if vb == 0xffffffffffffffff then mkEq e (.imm 0xffffffffffffffff) else .uge e b
+       | _ => .uge e b) =
+    decide (evalSym f0 sp l d p e ≥ evalSym f0 sp l d p b) := by
+  cases b with
+  | imm vb =>
+    dsimp only
+    by_cases hvb : (vb == 0xffffffffffffffff) = true
+    · have hvb' : vb = 0xffffffffffffffff := beq_iff_eq.mp hvb
+      subst hvb'
+      simp only [beq_self_eq_true, ↓reduceIte]
+      rw [evalSymCond_mkEq]
+      exact u64_eq_max_eq_ge (evalSym f0 sp l d p e)
+    · simp only [hvb, Bool.false_eq_true, ↓reduceIte]; rfl
+  | slot _ | sp | loadRes _ _ | divRes _ | pureRes _ _
+  | add _ _ | shlI _ _ | andI _ _ | cmp _ _ _ _ | elim1 _ _ | elim2 _ _ => rfl
+
+public theorem evalSymCond_mkUge (f0 : List UInt64) (sp : UInt64) (l d p : Array UInt64)
+    (a b : SymVal) :
+    evalSymCond f0 sp l d p (mkUge a b) =
+      decide (evalSym f0 sp l d p a ≥ evalSym f0 sp l d p b) := by
   cases a with
-  | imm v =>
-    unfold mkUge
-    split
-    · next heq =>
-      have hv0 : v = 0 := by injection heq
+  | imm va =>
+    dsimp only [mkUge]
+    by_cases hva : (va == 0) = true
+    · have hv0 : va = 0 := beq_iff_eq.mp hva
       subst hv0
+      simp only [beq_self_eq_true, ↓reduceIte]
       rw [evalSymCond_mkEq]
       dsimp only [evalSym]
-      by_cases hb0 : evalSym f0 l d p b = 0
+      by_cases hb0 : evalSym f0 sp l d p b = 0
       · rw [hb0]; rfl
-      · have hneN : (evalSym f0 l d p b).toNat ≠ 0 := fun h0 =>
-          hb0 (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0))
-        have hng : ¬((0 : UInt64) ≥ evalSym f0 l d p b) := by
-          change ¬((evalSym f0 l d p b).toNat ≤ 0); omega
+      · have hneN : (evalSym f0 sp l d p b).toNat ≠ 0 := fun h0 =>
+          hb0 (u64_toNat_inj h0)
+        have hng : ¬((0 : UInt64) ≥ evalSym f0 sp l d p b) := by
+          change ¬((evalSym f0 sp l d p b).toNat ≤ 0); omega
         rw [beq_eq_false_iff_ne.mpr hb0]
         exact (decide_eq_false hng).symm
-    · rfl
-  | _ => rfl
+    · simp only [hva, Bool.false_eq_true, ↓reduceIte]
+      exact evalSymCond_uge_rhs f0 sp l d p (.imm va) b
+  | slot _ | sp | loadRes _ _ | divRes _ | pureRes _ _
+  | add _ _ | shlI _ _ | andI _ _ | cmp _ _ _ _ | elim1 _ _ | elim2 _ _ =>
+    dsimp only [mkUge]
+    exact evalSymCond_uge_rhs f0 sp l d p _ b
 
 private theorem sext64_56_toInt (x : UInt64) :
     (sext64 56 x).toInt =
@@ -956,23 +1265,25 @@ private theorem evalCmpBool_9_56_1 (x : UInt64) :
   rw [h1, h2, sext64_56_zero, sext64_56_one]
   exact decide_eq_decide.mpr (by omega)
 
-private theorem eval_ite_step {f0 : List UInt64} {l d p : Array UInt64}
+private theorem eval_ite_step {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
     {c : Bool} {t e : SymCond} {res : Bool}
-    (ht : c = true → evalSymCond f0 l d p t = res)
-    (he : c = false → evalSymCond f0 l d p e = res) :
-    evalSymCond f0 l d p (if c then t else e) = res := by
+    (ht : c = true → evalSymCond f0 sp l d p t = res)
+    (he : c = false → evalSymCond f0 sp l d p e = res) :
+    evalSymCond f0 sp l d p (if c then t else e) = res := by
   cases c with
   | true => exact ht rfl
   | false => exact he rfl
 
-public theorem evalSymCond_mkCondOfNonZero (f0 : List UInt64) (l d p : Array UInt64) (v : SymVal) :
-    evalSymCond f0 l d p (mkCondOfNonZero v) = (evalSym f0 l d p v != 0) := by
+public theorem evalSymCond_mkCondOfNonZero (f0 : List UInt64) (sp : UInt64)
+    (l d p : Array UInt64) (v : SymVal) :
+    evalSymCond f0 sp l d p (mkCondOfNonZero v) = (evalSym f0 sp l d p v != 0) := by
   cases v with
   | cmp o w a b =>
-    have hcmp : (evalCmp o w.shift (evalSym f0 l d p a) (evalSym f0 l d p b) != 0) =
-        evalCmpBool o w.shift (evalSym f0 l d p a) (evalSym f0 l d p b) := by
+    have hcmp :
+        (evalCmp o w.shift (evalSym f0 sp l d p a) (evalSym f0 sp l d p b) != 0) =
+        evalCmpBool o w.shift (evalSym f0 sp l d p a) (evalSym f0 sp l d p b) := by
       unfold evalCmp
-      cases evalCmpBool o w.shift (evalSym f0 l d p a) (evalSym f0 l d p b) <;> rfl
+      cases evalCmpBool o w.shift (evalSym f0 sp l d p a) (evalSym f0 sp l d p b) <;> rfl
     rw [evalSym, hcmp]
     unfold mkCondOfNonZero
     apply eval_ite_step
@@ -1019,21 +1330,23 @@ public theorem evalSymCond_mkCondOfNonZero (f0 : List UInt64) (l d p : Array UIn
 @[expose] public def LiveAgreeBits (row : Array UInt64) (f f' : List UInt64) : Prop :=
   ∀ v, liveBitGet row v = true → f.getD v 0 = f'.getD v 0
 
-public theorem evalSym_congr_live {row : Array UInt64} {f f' : List UInt64}
+public theorem evalSym_congr_live {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
     {l d p : Array UInt64} (h : LiveAgreeBits row f f') :
-    (∀ e : SymVal, e.allSlotsLive row = true → evalSym f l d p e = evalSym f' l d p e) ∧
+    (∀ e : SymVal, e.allSlotsLive row = true →
+      evalSym f sp l d p e = evalSym f' sp l d p e) ∧
     (∀ ts : List (SymVal × UInt64), SymVal.allSlotsLiveTerms row ts = true →
-      evalTerms f l d p ts = evalTerms f' l d p ts) := by
-  have hm : ∀ e : SymVal, e.allSlotsLive row = true → evalSym f l d p e = evalSym f' l d p e := by
+      evalTerms f sp l d p ts = evalTerms f' sp l d p ts) := by
+  have hm : ∀ e : SymVal, e.allSlotsLive row = true →
+      evalSym f sp l d p e = evalSym f' sp l d p e := by
     intro e
     induction e using SymVal.rec
         (motive_2 := fun ts => SymVal.allSlotsLiveTerms row ts = true →
-          evalTerms f l d p ts = evalTerms f' l d p ts)
+          evalTerms f sp l d p ts = evalTerms f' sp l d p ts)
         (motive_3 := fun q => q.1.allSlotsLive row = true →
-          evalSym f l d p q.1 = evalSym f' l d p q.1) with
+          evalSym f sp l d p q.1 = evalSym f' sp l d p q.1) with
     | slot s =>
       intro hl; exact h s.toNat hl
-    | imm _ | loadRes _ _ | divRes _ | pureRes _ =>
+    | imm _ | sp | loadRes _ _ | divRes _ | pureRes _ _ =>
       intro _; rfl
     | add ts off ihts =>
       intro hl; dsimp only [evalSym]; rw [ihts hl]
@@ -1064,16 +1377,16 @@ public theorem evalSym_congr_live {row : Array UInt64} {f f' : List UInt64}
     simp only [Bool.and_eq_true] at hl
     dsimp only [evalTerms]; rw [hm e0 hl.1, ih hl.2]
 
-public theorem evalSym_congr {row : Array UInt64} {f f' : List UInt64}
+public theorem evalSym_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
     {l d p : Array UInt64} (h : LiveAgreeBits row f f') {e : SymVal}
     (hl : e.allSlotsLive row = true) :
-    evalSym f l d p e = evalSym f' l d p e :=
+    evalSym f sp l d p e = evalSym f' sp l d p e :=
   (evalSym_congr_live h).1 e hl
 
-public theorem evalSymCond_congr {row : Array UInt64} {f f' : List UInt64}
+public theorem evalSymCond_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
     {l d p : Array UInt64} (h : LiveAgreeBits row f f') {c : SymCond}
     (hl : c.allSlotsLive row = true) :
-    evalSymCond f l d p c = evalSymCond f' l d p c := by
+    evalSymCond f sp l d p c = evalSymCond f' sp l d p c := by
   cases c with
   | eq a b | ne a b | ult a b | uge a b | cmp _ _ a b | ncmp _ _ a b =>
     dsimp only [SymCond.allSlotsLive] at hl
@@ -1083,10 +1396,10 @@ public theorem evalSymCond_congr {row : Array UInt64} {f f' : List UInt64}
     dsimp only [SymCond.allSlotsLive] at hl
     dsimp only [evalSymCond]; rw [evalSym_congr h hl]
 
-public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {m : Mem 64}
-    {l d p : Array UInt64} (h : LiveAgreeBits row f f') {ev : SymEvent}
+public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
+    {m : Mem 64} {l d p : Array UInt64} (h : LiveAgreeBits row f f') {ev : SymEvent}
     (hl : ev.allSlotsLive row = true) :
-    replayOneEvent f m l d p ev = replayOneEvent f' m l d p ev := by
+    replayOneEvent f sp m l d p ev = replayOneEvent f' sp m l d p ev := by
   cases ev with
   | load bytes a | pure1 tag a =>
     dsimp only [SymEvent.allSlotsLive] at hl
@@ -1101,41 +1414,41 @@ public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {m
     dsimp only [replayOneEvent]
     rw [evalSym_congr h hl.1.1, evalSym_congr h hl.1.2, evalSym_congr h hl.2]
 
-public theorem replayEvents_congr {row : Array UInt64} {f f' : List UInt64} {m : Mem 64}
-    {l d p : Array UInt64} (h : LiveAgreeBits row f f') :
+public theorem replayEvents_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
+    {m : Mem 64} {l d p : Array UInt64} (h : LiveAgreeBits row f f') :
     ∀ {evs : List SymEvent},
       (∀ ev, ev ∈ evs → ev.allSlotsLive row = true) →
-      replayEvents f m l d p evs = replayEvents f' m l d p evs
+      replayEvents f sp m l d p evs = replayEvents f' sp m l d p evs
   | [], _ => rfl
   | ev :: rest, hall => by
     simp only [replayEvents]
     rw [replayOneEvent_congr h (hall ev (List.mem_cons_self ..))]
-    cases replayOneEvent f' m l d p ev with
+    cases replayOneEvent f' sp m l d p ev with
     | none => rfl
     | some st =>
       exact replayEvents_congr h (fun e he => hall e (List.mem_cons_of_mem _ he))
 
-public theorem replayEvents_append (f0 : List UInt64) (m : Mem 64) (l d p : Array UInt64)
-    (es1 es2 : List SymEvent) :
-    replayEvents f0 m l d p (es1 ++ es2) =
-      match replayEvents f0 m l d p es1 with
+public theorem replayEvents_append (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
+    (l d p : Array UInt64) (es1 es2 : List SymEvent) :
+    replayEvents f0 sp m l d p (es1 ++ es2) =
+      match replayEvents f0 sp m l d p es1 with
       | none => none
-      | some (m1, l1, d1, p1) => replayEvents f0 m1 l1 d1 p1 es2 := by
+      | some (m1, l1, d1, p1) => replayEvents f0 sp m1 l1 d1 p1 es2 := by
   induction es1 generalizing m l d p with
   | nil => rfl
   | cons ev rest ih =>
     simp only [List.cons_append, replayEvents]
-    cases replayOneEvent f0 m l d p ev with
+    cases replayOneEvent f0 sp m l d p ev with
     | none => rfl
     | some st => exact ih st.1 st.2.1 st.2.2.1 st.2.2.2
 
 mutual
 /-- All `loadRes`/`divRes`/`pureRes` IDs inside `e` are strictly bounded by `(nL, nD, nP)`. -/
 @[expose] public def SymVal.idsOk (nL nD nP : Nat) : SymVal → Prop
-  | .slot _ | .imm _ => True
+  | .slot _ | .imm _ | .sp => True
   | .loadRes id _ => id < nL
   | .divRes id => id < nD
-  | .pureRes id => id < nP
+  | .pureRes id _ => id < nP
   | .add ts _ => SymVal.termsIdsOk nL nD nP ts
   | .shlI a _ | .andI a _ | .elim1 _ a => a.idsOk nL nD nP
   | .cmp _ _ a b | .elim2 a b => a.idsOk nL nD nP ∧ b.idsOk nL nD nP
@@ -1151,26 +1464,27 @@ private theorem array_getD_push_of_lt {α : Type} (a : Array α) (x d : α) {i :
   simp only [Array.getD, hi, hlt, ↓reduceDIte]
   exact Array.getElem_push_lt hi
 
-public theorem evalSym_prefix_eq {f0 : List UInt64} {l1 l2 d1 d2 p1 p2 : Array UInt64}
+public theorem evalSym_prefix_eq {f0 : List UInt64} {sp : UInt64}
+    {l1 l2 d1 d2 p1 p2 : Array UInt64}
     (hl : ∀ i, i < l1.size → l2.getD i 0 = l1.getD i 0)
     (hd : ∀ i, i < d1.size → d2.getD i 0 = d1.getD i 0)
     (hp : ∀ i, i < p1.size → p2.getD i 0 = p1.getD i 0) :
     (∀ e : SymVal, e.idsOk l1.size d1.size p1.size →
-      evalSym f0 l2 d2 p2 e = evalSym f0 l1 d1 p1 e) ∧
+      evalSym f0 sp l2 d2 p2 e = evalSym f0 sp l1 d1 p1 e) ∧
     (∀ ts : List (SymVal × UInt64), SymVal.termsIdsOk l1.size d1.size p1.size ts →
-      evalTerms f0 l2 d2 p2 ts = evalTerms f0 l1 d1 p1 ts) := by
+      evalTerms f0 sp l2 d2 p2 ts = evalTerms f0 sp l1 d1 p1 ts) := by
   have hm : ∀ e : SymVal, e.idsOk l1.size d1.size p1.size →
-      evalSym f0 l2 d2 p2 e = evalSym f0 l1 d1 p1 e := by
+      evalSym f0 sp l2 d2 p2 e = evalSym f0 sp l1 d1 p1 e := by
     intro e
     induction e using SymVal.rec
         (motive_2 := fun ts => SymVal.termsIdsOk l1.size d1.size p1.size ts →
-          evalTerms f0 l2 d2 p2 ts = evalTerms f0 l1 d1 p1 ts)
+          evalTerms f0 sp l2 d2 p2 ts = evalTerms f0 sp l1 d1 p1 ts)
         (motive_3 := fun q => q.1.idsOk l1.size d1.size p1.size →
-          evalSym f0 l2 d2 p2 q.1 = evalSym f0 l1 d1 p1 q.1) with
-    | slot _ | imm _ => intro _; rfl
+          evalSym f0 sp l2 d2 p2 q.1 = evalSym f0 sp l1 d1 p1 q.1) with
+    | slot _ | imm _ | sp => intro _; rfl
     | loadRes id bytes => intro h; dsimp only [evalSym]; rw [hl id h]
     | divRes id => intro h; dsimp only [evalSym]; rw [hd id h]
-    | pureRes id => intro h; dsimp only [evalSym]; rw [hp id h]
+    | pureRes id bytes => intro h; dsimp only [evalSym]; rw [hp id h]
     | add ts off ihts => intro h; dsimp only [evalSym]; rw [ihts h]
     | shlI a amt iha | andI a imm iha | elim1 tag a iha =>
       intro h; dsimp only [evalSym]; rw [iha h]
@@ -1198,10 +1512,10 @@ public theorem SymVal.idsOk_mono {nL nD nP nL' nD' nP' : Nat}
   induction e using SymVal.rec
       (motive_2 := fun ts => SymVal.termsIdsOk nL nD nP ts → SymVal.termsIdsOk nL' nD' nP' ts)
       (motive_3 := fun q => q.1.idsOk nL nD nP → q.1.idsOk nL' nD' nP') with
-  | slot _ | imm _ => intro _; trivial
+  | slot _ | imm _ | sp => intro _; trivial
   | loadRes _ _ => intro h; exact Nat.lt_of_lt_of_le h hL
   | divRes _ => intro h; exact Nat.lt_of_lt_of_le h hD
-  | pureRes _ => intro h; exact Nat.lt_of_lt_of_le h hP
+  | pureRes _ _ => intro h; exact Nat.lt_of_lt_of_le h hP
   | add _ _ ihts => exact ihts
   | shlI _ _ iha | andI _ _ iha | elim1 _ _ iha => exact iha
   | cmp _ _ _ _ iha ihb | elim2 _ _ iha ihb => intro h; exact ⟨iha h.1, ihb h.2⟩
@@ -1292,61 +1606,140 @@ public theorem idsOk_mkAndI {nL nD nP : Nat} {e : SymVal} (imm : UInt64)
   · simp only [hfull, ↓reduceIte]; exact he
   · simp only [hfull, Bool.false_eq_true, ↓reduceIte]
     cases e with
+    | imm _ => trivial
     | andI e0 m0 =>
       dsimp only
       by_cases hm : (m0 &&& imm == 0xffffffffffffffff) = true
       · simp only [hm, ↓reduceIte]; exact he
       · simp only [hm, Bool.false_eq_true, ↓reduceIte]; exact he
-    | loadRes id bytes =>
+    | loadRes id bytes | pureRes id bytes =>
       cases bytes with
       | zero => exact he
       | succ b1 =>
         cases b1 with
         | zero =>
-          by_cases h1 : (imm &&& 0xff == 0xff) = true
-          · simp only [h1, ↓reduceIte]; exact he
-          · simp only [h1, Bool.false_eq_true, ↓reduceIte]; exact he
+          by_cases h1 : (imm &&& 0xff == 0xff) = true <;>
+            simp only [h1, Bool.false_eq_true, ↓reduceIte] <;> exact he
         | succ b2 =>
           cases b2 with
           | zero =>
-            by_cases h2 : (imm &&& 0xffff == 0xffff) = true
-            · simp only [h2, ↓reduceIte]; exact he
-            · simp only [h2, Bool.false_eq_true, ↓reduceIte]; exact he
+            by_cases h2 : (imm &&& 0xffff == 0xffff) = true <;>
+              simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> exact he
           | succ b3 =>
             cases b3 with
             | zero => exact he
             | succ b4 =>
               cases b4 with
               | zero =>
-                by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true
-                · simp only [h4, ↓reduceIte]; exact he
-                · simp only [h4, Bool.false_eq_true, ↓reduceIte]; exact he
+                by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true <;>
+                  simp only [h4, Bool.false_eq_true, ↓reduceIte] <;> exact he
               | succ _ => exact he
+    | cmp _ _ _ _ =>
+      by_cases h1 : (imm &&& 1 == 1) = true
+      · simp only [h1, ↓reduceIte]; exact he
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]; trivial
+    | elim1 _ _ | elim2 _ _ =>
+      by_cases h4 : (imm &&& 0xffffffff == 0xffffffff) = true <;>
+        simp only [h4, Bool.false_eq_true, ↓reduceIte] <;> exact he
     | _ => exact he
 
-public theorem evalSym_push_load {f0 : List UInt64} {l d p : Array UInt64} {v : UInt64}
-    {e : SymVal} (h : e.idsOk l.size d.size p.size) :
-    evalSym f0 (l.push v) d p e = evalSym f0 l d p e :=
+public theorem idsOk_mkCmpI {nL nD nP : Nat} (o : CmpCode) (w : Width) {a : SymVal}
+    (imm : UInt64) (ha : a.idsOk nL nD nP) : (mkCmpI o w a imm).idsOk nL nD nP := by
+  unfold mkCmpI
+  by_cases hw : (w == .w64) = true
+  · simp only [hw, ↓reduceIte]
+    by_cases h0 : (o == 0 && imm == 0xffffffffffffffff) = true
+    · simp only [h0, ↓reduceIte]; exact ⟨ha, trivial⟩
+    · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+      by_cases h1 : (o == 1 && imm == 0xffffffffffffffff) = true
+      · simp only [h1, ↓reduceIte]; exact ⟨ha, trivial⟩
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+        by_cases h3 : (o == 3) = true
+        · simp only [h3, ↓reduceIte]
+          by_cases hm : (imm == 0xffffffffffffffff) = true
+          · simp only [hm, ↓reduceIte]; trivial
+          · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+            by_cases hz : (imm == 0) = true <;>
+              simp only [hz, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨ha, trivial⟩
+        · simp only [h3, Bool.false_eq_true, ↓reduceIte]
+          by_cases h4 : (o == 4) = true
+          · simp only [h4, ↓reduceIte]
+            by_cases hm : (imm == 0xffffffffffffffff) = true
+            · simp only [hm, ↓reduceIte]; trivial
+            · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+              by_cases hz : (imm == 0) = true <;>
+                simp only [hz, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨ha, trivial⟩
+          · simp only [h4, Bool.false_eq_true, ↓reduceIte]; exact ⟨ha, trivial⟩
+  · simp only [hw, Bool.false_eq_true, ↓reduceIte]; exact ⟨ha, trivial⟩
+
+public theorem replayEvents_noStore_mem_eq {f0 : List UInt64} {sp : UInt64} {m0 m1 : Mem 64}
+    {l0 d0 p0 l1 d1 p1 : Array UInt64} :
+    ∀ {evs : List SymEvent},
+      evs.all SymEvent.isNoStore = true →
+      replayEvents f0 sp m0 l0 d0 p0 evs = some (m1, l1, d1, p1) →
+      m1 = m0
+  | [], _, hrep => by
+    simp only [replayEvents, Option.some.injEq, Prod.mk.injEq] at hrep
+    exact hrep.1.symm
+  | ev :: rest, hno, hrep => by
+    simp only [List.all_cons, Bool.and_eq_true] at hno
+    simp only [replayEvents] at hrep
+    have h1 : ∀ {mA lA dA pA},
+        replayOneEvent f0 sp m0 l0 d0 p0 ev = some (mA, lA, dA, pA) → mA = m0 := by
+      intro mA lA dA pA hro
+      cases ev with
+      | store _ _ _ => cases hno.1
+      | load bytes addr =>
+        dsimp only [replayOneEvent] at hro
+        cases hml : AVM.memLoad m0 bytes false (evalSym f0 sp l0 d0 p0 addr) (bytesMask bytes) with
+        | none => rw [hml] at hro; cases hro
+        | some _ => rw [hml] at hro; exact (Prod.mk.inj (Option.some.inj hro)).1.symm
+      | div kind a b =>
+        dsimp only [replayOneEvent] at hro
+        cases hdv : evalDivKind kind (evalSym f0 sp l0 d0 p0 a) (evalSym f0 sp l0 d0 p0 b) with
+        | none => rw [hdv] at hro; cases hro
+        | some _ => rw [hdv] at hro; exact (Prod.mk.inj (Option.some.inj hro)).1.symm
+      | pure1 _ _ | pure2 _ _ | select _ _ _ | umulw _ _ | addc _ _ _ | subb _ _ _ =>
+        dsimp only [replayOneEvent] at hro
+        exact (Prod.mk.inj (Option.some.inj hro)).1.symm
+    cases hro : replayOneEvent f0 sp m0 l0 d0 p0 ev with
+    | none => rw [hro] at hrep; cases hrep
+    | some tup =>
+      rcases tup with ⟨mA, lA, dA, pA⟩
+      rw [hro] at hrep
+      exact (replayEvents_noStore_mem_eq hno.2 hrep).trans (h1 hro)
+
+public theorem evalSym_idsOk_zero {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
+    {e : SymVal} (h : e.idsOk 0 0 0) :
+    evalSym f0 sp l d p e = evalSym f0 sp #[] #[] #[] e :=
+  (evalSym_prefix_eq (l1 := #[]) (d1 := #[]) (p1 := #[])
+    (fun _ hi => absurd hi (Nat.not_lt_zero _))
+    (fun _ hi => absurd hi (Nat.not_lt_zero _))
+    (fun _ hi => absurd hi (Nat.not_lt_zero _))).1 e h
+
+public theorem evalSym_push_load {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
+    {v : UInt64} {e : SymVal} (h : e.idsOk l.size d.size p.size) :
+    evalSym f0 sp (l.push v) d p e = evalSym f0 sp l d p e :=
   (evalSym_prefix_eq (fun _ hi => array_getD_push_of_lt l v 0 hi)
     (fun _ _ => rfl) (fun _ _ => rfl)).1 e h
 
-public theorem evalSym_push_div {f0 : List UInt64} {l d p : Array UInt64} {v : UInt64}
-    {e : SymVal} (h : e.idsOk l.size d.size p.size) :
-    evalSym f0 l (d.push v) p e = evalSym f0 l d p e :=
+public theorem evalSym_push_div {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
+    {v : UInt64} {e : SymVal} (h : e.idsOk l.size d.size p.size) :
+    evalSym f0 sp l (d.push v) p e = evalSym f0 sp l d p e :=
   (evalSym_prefix_eq (fun _ _ => rfl)
     (fun _ hi => array_getD_push_of_lt d v 0 hi) (fun _ _ => rfl)).1 e h
 
-public theorem evalSym_push_pure {f0 : List UInt64} {l d p : Array UInt64} {v : UInt64}
-    {e : SymVal} (h : e.idsOk l.size d.size p.size) :
-    evalSym f0 l d (p.push v) e = evalSym f0 l d p e :=
+public theorem evalSym_push_pure {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
+    {v : UInt64} {e : SymVal} (h : e.idsOk l.size d.size p.size) :
+    evalSym f0 sp l d (p.push v) e = evalSym f0 sp l d p e :=
   (evalSym_prefix_eq (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ hi => array_getD_push_of_lt p v 0 hi)).1 e h
 
-public theorem evalSym_push_pure2 {f0 : List UInt64} {l d p : Array UInt64} {v0 v1 : UInt64}
-    {e : SymVal} (h : e.idsOk l.size d.size p.size) :
-    evalSym f0 l d ((p.push v0).push v1) e = evalSym f0 l d p e := by
-  have h1 := evalSym_push_pure (f0 := f0) (v := v0) h
-  have h2 := evalSym_push_pure (f0 := f0) (p := p.push v0) (v := v1)
+public theorem evalSym_push_pure2 {f0 : List UInt64} {sp : UInt64} {l d p : Array UInt64}
+    {v0 v1 : UInt64} {e : SymVal} (h : e.idsOk l.size d.size p.size) :
+    evalSym f0 sp l d ((p.push v0).push v1) e = evalSym f0 sp l d p e := by
+  have h1 := evalSym_push_pure (f0 := f0) (sp := sp) (v := v0) h
+  have h2 := evalSym_push_pure (f0 := f0) (sp := sp) (p := p.push v0) (v := v1)
     (SymVal.idsOk_mono (Nat.le_refl _) (Nat.le_refl _) (by simp) e h)
   exact h2.trans h1
 

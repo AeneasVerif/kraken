@@ -430,7 +430,7 @@ theorem bigMemsetZero8_zeroPeel_wf : (Func.zeroPeel bigMemsetZero8).Wf :=
 /-! ## 6. Constant-trip full unrolling (`constUnrollSingle`, `1 ≤ trip ≤ 16`) -/
 
 private def countStoresTF {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .call _ _ _ k => countStoresTF k
+  | .let_ _ k | .load _ _ k | .call _ _ _ k _ => countStoresTF k
   | .store _ _ k => 1 + countStoresTF k
   | .jnz _ t e => countStoresTF t + countStoresTF e
   | .group bs k => countStoresBs bs + countStoresTF k
@@ -443,7 +443,7 @@ where
 private def countOpsTF {rs : List Ty} (pred : {as rs' : List Ty} → OpCode as rs' → Bool) :
     TFlat rs → Nat
   | .let_ op k => (if pred op.code then 1 else 0) + countOpsTF pred k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countOpsTF pred k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countOpsTF pred k
   | .jnz _ t e => countOpsTF pred t + countOpsTF pred e
   | .group bs k => countOpsBs pred bs + countOpsTF pred k
   | _ => 0
