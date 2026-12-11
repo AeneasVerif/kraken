@@ -198,7 +198,7 @@ private def runPdrUnpacked (V : Verified6) (hPre : ∀ a b n, V.Pre a b n)
   | .error _ => false
   | .ok _ =>
     let V0 := aigPdr_verified6 hc
-    let V := V0.fuse
+    let V := V0
     let pp := V.pack64
     let runP (a : List UInt8) (w : Nat := 1835008) : UInt64 :=
       runPdrPacked V (fun _ _ _ => trivial) pp a w
@@ -228,9 +228,9 @@ private def runPdrUnpacked (V : Verified6) (hPre : ∀ a b n, V.Pre a b n)
 #guard
   match hcW : FastInterp.compile pdrWasmFiMod, hcC : FastInterp.compile aigIndInvLinkedMod with
   | .ok _, .ok _ =>
-    let VW := (pdrWasmFi_verified6 hcW).fuse
+    let VW := pdrWasmFi_verified6 hcW
     let ppW := VW.pack64
-    let VC := (aigIndInv_verified6 hcC).fuse
+    let VC := aigIndInv_verified6 hcC
     let ppC := VC.pack64
     let oracle (aig : ByteArray) : ByteArray :=
       pdrWasmSynthesizeInv VW (fun _ _ _ => trivial) ppW aig

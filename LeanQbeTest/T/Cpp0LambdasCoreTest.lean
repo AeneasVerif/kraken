@@ -20,9 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -38,9 +36,7 @@ meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -743,12 +739,10 @@ private def countOpcodeByte (pp : PackedProg) (op : UInt8) : Nat := Id.run do
   return cnt
 
 private def runFastSuite (fused : Bool) (sel : UInt32) (fuel : Nat := 100000) : FastSuiteRes :=
-  match FastInterp.compile FullSuite.lamFullMod_module with
+  match FastInterp.RB64.compileModuleOpt FullSuite.lamFullMod_module fused fused true with
   | .error (.unsupportedConstruct _ "callTable not supported") => .pendingCallTable
   | .error _ => .failed
-  | .ok P0 =>
-    let P1 := FastInterp.slotAlloc P0
-    let Pf := if fused then FastInterp.fuse P1 else P1
+  | .ok Pf =>
     let pp := packProg Pf
     let op131Cnt := countOpcodeByte pp 131
     let args : List UInt64 := [32, sel.toUInt64]

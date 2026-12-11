@@ -6,14 +6,14 @@ module
 
 import LeanQbe.T.Examples.FastInterp.Kit
 import LeanQbe.T.Examples.FastInterp.CecHybridFi
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.Notation
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.CecHybridFi
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.InterpVM

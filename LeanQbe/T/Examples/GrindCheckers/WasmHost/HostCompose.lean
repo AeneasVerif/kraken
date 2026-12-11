@@ -11,7 +11,6 @@ public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Inline
@@ -367,7 +366,7 @@ public theorem grindWasm_spec6At {wm : WModule} {checkerMod : Module} {checkerEn
     {P : Prog}
     (hc : FastInterp.compile (grindWasmLinkedMod wm checkerMod entryName guestName checkerName) =
       .ok P) : Verified6 :=
-  (grindWasmVerified6Raw H hc).slotAlloc.fuse
+  grindWasmVerified6Raw H hc
 
 /-- Soundness corollary for `runFastInterpPackedRc (grindWasmVerified6 H hc) ... = 1` (`<= std3`):
 zero certificate input, zero Lean Meta solver time! -/

@@ -172,7 +172,7 @@ private def runUnpacked (V : Verified6) (hPre : ∀ a b n, V.Pre a b n)
   | .error _ => false
   | .ok _ =>
     let V0 := aigIndInv_verified6 hc
-    let V := V0.fuse
+    let V := V0
     let pp := V.pack64
     let runP (a i : List UInt8) (w : Nat := 655360) : UInt64 :=
       runPacked V (fun _ _ _ => trivial) pp a i w
@@ -255,7 +255,7 @@ private theorem paradigmC_wasmPdr_certify_sound {P : Prog}
     (pp : PackedProg) (pdrOracle : ByteArray → ByteArray)
     (aig : ByteArray) (workCap : Nat)
     (hFit : aig.size + (pdrOracle aig).size + workCap < USize.size)
-    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc).fuse pp aig (pdrOracle aig)
+    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc) pp aig (pdrOracle aig)
       workCap trivial hFit = 20) :
     ∃ (g : Aiger19) (ci : IndInv),
       parseAiger19 aig.data.toList = some g ∧

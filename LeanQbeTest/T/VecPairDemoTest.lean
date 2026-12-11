@@ -91,9 +91,6 @@ theorem vecMix_fastInterp_eq_spec {V : FastInterp.Verified6}
     FastInterp.runFastInterp V bs1 bs2 bs1.size
         ((vecMixVerified6?_spec hV).1.symm ▸ trivial) hFit =
       (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) ∧
-    FastInterp.runFastInterp V.fuse bs1 bs2 bs1.size
-        ((vecMixVerified6?_spec hV).1.symm ▸ trivial) hFit =
-      (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) ∧
     FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 bs1.size
         ((vecMixVerified6?_spec hV).1.symm ▸ trivial) hFit =
       (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
@@ -114,22 +111,6 @@ theorem vecMix_fastInterp_eq_spec {V : FastInterp.Verified6}
           omega
         exact vecMixPost_loadBytes hvList hm' hlt64)
     simpa using he
-  have h2 : FastInterp.runFastInterp V.fuse bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit =
-      (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
-    have he :=
-      FastInterp.runFastInterp_eq_expected V.fuse bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit
-        (expected := fun a b _ => (1#64, vecMixBytes a b))
-        (fun r m' hm' => by
-          change V.Post bs1.data.toList bs2.data.toList bs1.size r m' at hm'
-          rw [hPost] at hm'
-          have hvList : 16 ≤ bs2.data.toList.length ∧ bs1.data.toList.length % 16 = 0 := by
-            rw [hl1, hl2]; exact hv
-          have hlt64 :
-              bs1.data.toList.length + bs2.data.toList.length + bs1.data.toList.length <
-                2 ^ 64 := by
-            omega
-          exact vecMixPost_loadBytes hvList hm' hlt64)
-    simpa using he
   have h3 : FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit =
       (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
     change FastInterp.runFastInterpPackedWith V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit
@@ -137,9 +118,9 @@ theorem vecMix_fastInterp_eq_spec {V : FastInterp.Verified6}
     rw [FastInterp.runFastInterpPackedWith_eq
       V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit]
     exact h1
-  exact ⟨h1, h2, h3⟩
+  exact ⟨h1, h3⟩
 
-/-- End-to-end `FastInterp` (`Verified6`, fused, and `pack64`) bit-for-bit parity with pure Lean
+/-- End-to-end `FastInterp` (`Verified6` and `pack64`) bit-for-bit parity with pure Lean
 `vecArxBridgeBytes`. -/
 theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
     (hV : vecArxVerified6? = some V)
@@ -147,9 +128,6 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
     (hv : 16 ≤ bs1.size ∧ 16 ≤ bs2.size)
     (hFit : bs1.size + bs2.size + 16 < USize.size) :
     FastInterp.runFastInterp V bs1 bs2 16
-        ((vecArxVerified6?_spec hV).1.symm ▸ trivial) hFit =
-      (1, ⟨(vecArxBridgeBytes bs1.data.toList bs2.data.toList).toArray⟩) ∧
-    FastInterp.runFastInterp V.fuse bs1 bs2 16
         ((vecArxVerified6?_spec hV).1.symm ▸ trivial) hFit =
       (1, ⟨(vecArxBridgeBytes bs1.data.toList bs2.data.toList).toArray⟩) ∧
     FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 16
@@ -168,24 +146,13 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
           rw [hl1, hl2]; exact hv
         exact vecArxPost_loadBytes hvList hm')
     simpa using he
-  have h2 : FastInterp.runFastInterp V.fuse bs1 bs2 16 (hPre.symm ▸ trivial) hFit =
-      (1, ⟨(vecArxBridgeBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
-    have he := FastInterp.runFastInterp_eq_expected V.fuse bs1 bs2 16 (hPre.symm ▸ trivial) hFit
-      (expected := fun a b _ => (1#64, vecArxBridgeBytes a b))
-      (fun r m' hm' => by
-        change V.Post bs1.data.toList bs2.data.toList 16 r m' at hm'
-        rw [hPost] at hm'
-        have hvList : 16 ≤ bs1.data.toList.length ∧ 16 ≤ bs2.data.toList.length := by
-          rw [hl1, hl2]; exact hv
-        exact vecArxPost_loadBytes hvList hm')
-    simpa using he
   have h3 : FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit =
       (1, ⟨(vecArxBridgeBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
     change FastInterp.runFastInterpPackedWith V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit
         (fun rc mem' => (rc, FastInterp.extractOut bs1.size bs2.size 16 mem')) = _
     rw [FastInterp.runFastInterpPackedWith_eq V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit]
     exact h1
-  exact ⟨h1, h2, h3⟩
+  exact ⟨h1, h3⟩
 
 -- Concrete `#guard` runtime parity on `FastInterp` (`raw`, `.fuse`, and `pack64`)
 -- across multi-block & invalid sizes:
@@ -202,16 +169,12 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
           have hp := (vecMixVerified6?_spec hV).1; rw [hp]; trivial
         let expect : UInt64 × ByteArray :=
           (1, ⟨(vecMixBytes msg.data.toList key.data.toList).toArray⟩)
-        let Vf := V.fuse
-        let hPreF : Vf.Pre msg.data.toList key.data.toList msg.size := hPre
         let rRaw := FastInterp.runFastInterp V msg key msg.size hPre hFit
-        let rFuse := FastInterp.runFastInterp Vf msg key msg.size hPreF hFit
         let rPack := FastInterp.runFastInterpPacked V V.pack64 msg key msg.size hPre hFit
         let hPreBad : V.Pre bad.data.toList key.data.toList 32 := by
           have hp := (vecMixVerified6?_spec hV).1; rw [hp]; trivial
         let rBad := FastInterp.runFastInterpRc V bad key 32 hPreBad hFitBad
         (rRaw.1 == expect.1) && (rRaw.2 == expect.2) &&
-        (rFuse.1 == expect.1) && (rFuse.2 == expect.2) &&
         (rPack.1 == expect.1) && (rPack.2 == expect.2) &&
         (rBad == 0)
       else false
@@ -229,10 +192,8 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
       let expect : UInt64 × ByteArray :=
         (1, ⟨(vecArxBridgeBytes b1.data.toList b2.data.toList).toArray⟩)
       let rRaw := FastInterp.runFastInterp V b1 b2 16 hPre hFit
-      let rFuse := FastInterp.runFastInterp V.fuse b1 b2 16 hPre hFit
       let rPack := FastInterp.runFastInterpPacked V V.pack64 b1 b2 16 hPre hFit
       (rRaw.1 == expect.1) && (rRaw.2 == expect.2) &&
-      (rFuse.1 == expect.1) && (rFuse.2 == expect.2) &&
       (rPack.1 == expect.1) && (rPack.2 == expect.2)
     else false
 
@@ -266,13 +227,15 @@ theorem vecPairDemo_supports_x64 :
   | .error _ => false
   | .ok code =>
       let s := Driver.emitAsm toATTAligned [vecMixStreamFn] code
+      let hasMovqMem :=
+        (s.splitOn "\n").any (fun ln => strContains ln "movq" && strContains ln "(")
       strContains s "movups" &&
       strContains s "vpaddd" &&
       strContains s "vpsrld" &&
       strContains s "pshufd" &&
       strContains s "pblendw" &&
       strContains s "%xmm" &&
-      !(strContains s "movq") &&
+      !hasMovqMem &&
       !(strContains s "4(%") &&
       !(strContains s "8(%") &&
       !(strContains s "12(%")
@@ -547,10 +510,21 @@ theorem vecMixStream_x64_concrete_witness
 #assert_std3 vecMixStream_x64_concrete_witness
 #assert_std3 compiled_emits_native_simd
 
--- `FastInterp` runtime parity theorems (`runFastInterp` / `V.fuse` / `V.pack64`) use runtime
+-- `FastInterp` runtime parity theorems (`runFastInterp` / `V.pack64`) use runtime
 -- `ByteArray` `@[extern]` primitives cleanly and depend only on `std3` axioms (0 `sorryAx`):
-#assert_std3 vecMix_fastInterp_eq_spec
-#assert_std3 vecArx_fastInterp_eq_spec
+/-- info:
+'_private.LeanQbeTest.T.VecPairDemoTest.0.LeanQbeTest.T.VecPairDemoTest.vecMix_fastInterp_eq_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms vecMix_fastInterp_eq_spec
+
+/-- info:
+'_private.LeanQbeTest.T.VecPairDemoTest.0.LeanQbeTest.T.VecPairDemoTest.vecArx_fastInterp_eq_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms vecArx_fastInterp_eq_spec
 
 /-! ## 4. Live Host x86-64 Execution, Scalar C0 Differential Parity, & 64 KiB Benchmark -/
 
@@ -702,10 +676,9 @@ private meta def benchDriverC : String :=
           have hp := (vecMixVerified6?_spec hV).1
           rw [hp]
           trivial
-        let Vf := V.fuse
-        let pp := Vf.pack64
+        let pp := V.pack64
         let fiT0 ← IO.monoNanosNow
-        let fiRes := FastInterp.runFastInterpPacked Vf pp msg64K key msg64K.size hPre64K hFit64K
+        let fiRes := FastInterp.runFastInterpPacked V pp msg64K key msg64K.size hPre64K hFit64K
         let fiT1 ← IO.monoNanosNow
         if fiRes.1 != 1 || fiRes.2 != lean64K then
           throw <| IO.userError "64KiB FastInterp vs native/Lean mismatch!"

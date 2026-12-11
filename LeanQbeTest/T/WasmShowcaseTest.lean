@@ -9,14 +9,12 @@ import LeanQbe.T.Examples.WasmShowcase.GuestAst
 import LeanQbe.T.Examples.WasmShowcase.GuestIsoAst
 import LeanQbe.T.Examples.WasmShowcase.HostWrapper
 import LeanQbe.T.Examples.WasmShowcase.Proofs
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Examples.WasmShowcase.GuestBytes
 meta import LeanQbe.T.Examples.WasmShowcase.GuestAst
 meta import LeanQbe.T.Examples.WasmShowcase.GuestIsoAst
 meta import LeanQbe.T.Examples.WasmShowcase.HostWrapper
 meta import LeanQbe.T.Examples.WasmShowcase.Proofs
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.PrintCpp
 
 /-!
@@ -146,7 +144,7 @@ private meta def runPackCase (V : Verified6) (pp : PackedProg)
   | .error e => throw <| IO.userError s!"FastInterp.compile failed: {reprStr e}"
   | .ok _ =>
     let V0 := lz4Fi_verified6 hc
-    let V := V0.slotAlloc.fuse
+    let V := V0
     let pp := V.pack64
     unless checkPacked V.P pp do
       throw <| IO.userError "checkPacked failed on slotAlloc.fuse"

@@ -12,10 +12,10 @@ import LeanQbe.T.Frontend.Hare.Std.Utf8
 import LeanQbe.T.Frontend.Hare.Std.Strconv
 import LeanQbe.T.LegalBase
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Instr
-import LeanQbe.T.FastInterp.CompileSoundCall
+import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.PrintC
 import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Frontend.Hare.Std.Endian
@@ -25,7 +25,7 @@ meta import LeanQbe.T.Frontend.Hare.Std.Base64
 meta import LeanQbe.T.Frontend.Hare.Std.Utf8
 meta import LeanQbe.T.Frontend.Hare.Std.Strconv
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.Std3Guard

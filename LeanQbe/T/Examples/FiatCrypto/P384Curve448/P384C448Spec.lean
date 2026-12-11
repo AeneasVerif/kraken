@@ -745,30 +745,11 @@ private theorem c448BinBoundsOk {as bs : List (BitVec 64)}
     · simp only [c448BinB, hi16, ↓reduceIte, mkBinEnv8, hi8]
       exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
-private theorem checkExprsFit64_ok' {B : Nat → Nat × Nat} {es : List E}
-    (h : checkExprsFit64 B es = true) :
-    ∀ e ∈ es, ∃ lo hi, e.rng B = some (lo, hi) ∧ hi < W64 := by
-  intro e he
-  unfold checkExprsFit64 at h
-  rw [List.all_eq_true] at h
-  have he' := h e he
-  cases hr : e.rng B with
-  | none => rw [hr] at he'; cases he'
-  | some p =>
-    rcases p with ⟨lo, hi⟩
-    rw [hr] at he'
-    exact ⟨lo, hi, rfl, of_decide_eq_true he'⟩
+private abbrev checkExprsFit64_ok' {B : Nat → Nat × Nat} {es : List E} :=
+  Core.checkExprsFit64_ok (B := B) (es := es)
 
-private theorem list_eq_of_map_ofNat {xs ys : List Nat}
-    (h : xs.map Int.ofNat = ys.map Int.ofNat) : xs = ys := by
-  induction xs generalizing ys with
-  | nil => cases ys <;> simp at h ⊢
-  | cons x xt ih =>
-    cases ys with
-    | nil => simp at h
-    | cons y yt =>
-      simp only [List.map_cons, List.cons.injEq] at h
-      rw [Int.ofNat.inj h.1, ih h.2]
+private abbrev list_eq_of_map_ofNat {xs ys : List Nat} :=
+  Core.list_eq_of_map_ofNat (xs := xs) (ys := ys)
 
 private theorem eval_c448BinCore {Γ : Env} {es : List E}
     {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}

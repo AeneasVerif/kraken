@@ -23,9 +23,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -42,9 +40,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -1663,7 +1659,7 @@ private def runFastInterpPacked64 (M : Module) (entry : String) (arenaSz : Nat)
   | .error (.unsupportedConstruct _ "callTable not supported") => .pendingCallTable
   | .error _ => .failed
   | .ok P0 =>
-    let Pf := FastInterp.fuse (FastInterp.slotAlloc P0)
+    let Pf := P0
     let pp := packProg Pf
     let op131Cnt := countOpcodeByte pp 131
     let baseOff : UInt64 := 64

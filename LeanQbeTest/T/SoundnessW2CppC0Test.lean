@@ -15,8 +15,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -28,8 +27,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
@@ -815,10 +813,9 @@ private def runFlat {argTys retTys : List Ty} (fn : Sym) (args : Tup Val argTys)
 
 private def runFast1 (fused : Bool) (fn : Sym) (args : List UInt64) (m0 : Mem 64) :
     IO (UInt64 × Mem 64) := do
-  let prog0 ← match FastInterp.compile w2Mod with
+  let prog ← match FastInterp.RB64.compileModuleOpt w2Mod fused fused true with
     | .ok p => pure p
     | .error _ => throw (IO.userError s!"FastInterp compile failed on {fn}")
-  let prog := if fused then FastInterp.fuse prog0 else prog0
   match FastInterp.AVM.run prog 600000 (FastInterp.AVM.init prog fn args m0) with
   | .done [r] m' => pure (r, m')
   | .done _ _ => throw (IO.userError s!"FastInterp {fn}: unexpected return arity")

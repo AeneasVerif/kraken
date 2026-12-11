@@ -1,7 +1,6 @@
 module
 
 public import BvDecideQbe
-public import BvDecideQbe.AriscaFFI
 public import BvDecideQbe.AriscaRunExec
 public import BvDecideQbe.FFI
 public import BvDecideQbe.Encode
@@ -9,7 +8,6 @@ public import BvDecideQbe.Prover
 public import BvDecideQbe.Cegar
 public import BvDecideQbeTest.TestCommon
 public meta import LeanQbeAttest
-public meta import BvDecideQbe.AriscaFFI
 public meta import BvDecideQbe.AriscaRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
@@ -111,7 +109,7 @@ open Lean.Meta
 open Lean.Meta.Tactic.BVDecide
 open Std.Tactic.BVDecide
 open BvDecideQbe
-open BvDecideQbe.AriscaFFI
+open BvDecideQbe.AriscaRunExecBridge
 open BvDecideQbe.AriscaRunExec
 open BvDecideQbeTest.TestCommon
 

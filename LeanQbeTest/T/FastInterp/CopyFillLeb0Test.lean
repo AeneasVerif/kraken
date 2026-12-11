@@ -6,9 +6,6 @@ module
 
 import LeanQbe.T.Inline
 import LeanQbe.T.InlinePlan
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.MemKernel
@@ -24,9 +21,6 @@ import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.MemKernel
@@ -45,7 +39,7 @@ Covers:
 1. Live `Kissat` `kissat_push_watch_slow` `.copyFill` (`dst[k] = src[k]; src[k] = 0xFFFFFFFFu`)
    recognition, `Pack64` `checkPacked` + `Pack64StdKernelCodec` round-trip, and differential
    execution parity (`AVM.step` == `execMemKernelFrame` == `execMemKernelHi` ==
-   `execMemKernelHiCPS`) across both Legacy FastInterp and RB64 pipelines.
+   `execMemKernelHiCPS`) across the native RB64 pipeline.
 2. Synthetic `.copyFill` suite (`w1`, `w4`, `w8`; `.const` & `.slot` fill; unrotated & rotated),
    disjointness/self-aliasing/overlap runtime fallback guards, and negative recognizer checks.
 3. Live `LratBytes` & synthetic `Leb128Kernel` implicit zero-init (`[movI sh, 0; movI acc, 0]`)
@@ -66,18 +60,10 @@ open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Shared Compilation & Differential Execution Helpers -/
 
-private def compileLegacy (M : Module) : Option Prog :=
+private def compileRB64 (M : Module) : Option Prog :=
   match FastInterp.compile M with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
-
-private def compileRB64 (M : Module) : Option Prog :=
-  match QbeToRB64.compileModule M with
-  | .error _ => none
-  | .ok r =>
-    match RB64.lower r with
-    | .error _ => none
-    | .ok lir => some (FastInterp.fuse (FastInterp.slotAlloc lir))
+  | .ok p => some p
 
 private def mkPatternBA (sz : Nat) (seed : Nat := 37) : ByteArray := Id.run do
   let mut ba := ByteArray.emptyWithCapacity sz
@@ -240,10 +226,9 @@ private def checkKissatPushWatchSlow (P : Prog) : Bool :=
       ovRejected && exactWordsOk
 
 #guard
-  match compileLegacy kissatWatchSubMod, compileRB64 kissatWatchSubMod with
-  | some pFi, some pRb =>
-    checkKissatPushWatchSlow pFi && checkKissatPushWatchSlow pRb
-  | _, _ => false
+  match compileRB64 kissatWatchSubMod with
+  | some pRb => checkKissatPushWatchSlow pRb
+  | none => false
 
 /-! ## 3. Synthetic `.copyFill` (`w1`/`w4`/`w8`, `.const`/`.slot`, Unrotated/Rotated, Guards) -/
 
@@ -380,12 +365,11 @@ private def checkLratPack64ZeroInit (P : Prog) (expectCount : Nat) : Bool :=
 
 #guard
   let lratOpt := fiPrepass (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
-  match compileLegacy lratBytesModule, compileLegacy lratOpt, compileRB64 lratOpt with
-  | some pRaw, some pOptFi, some pOptRb =>
+  match compileRB64 lratBytesModule, compileRB64 lratOpt with
+  | some pRaw, some pOptRb =>
     checkLratPack64ZeroInit pRaw 8 &&
-    checkLratPack64ZeroInit pOptFi 7 &&
     checkLratPack64ZeroInit pOptRb 7
-  | _, _, _ => false
+  | _, _ => false
 
 -- Both prologue orders (`[movI sSh, 0; movI sAcc, 0]` & `[movI sAcc, 0; movI sSh, 0]`)
 -- + dirty initial `(sAcc, sSh)` slots + negative branch-into-middle / external-branch-to-loopHdr!

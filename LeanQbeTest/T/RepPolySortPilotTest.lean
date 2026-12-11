@@ -36,8 +36,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -55,8 +54,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
@@ -489,8 +487,7 @@ private def assertEq {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String
 
 -- 3.2 Unfused & Fused `FastInterp` VM parity
 private def runFastInterpRep4 (fused : Bool) : Option (BitVec 64 × BitVec 64) := do
-  let prog0 ← (FastInterp.compile rep4FullMod).toOption
-  let prog := if fused then FastInterp.fuse prog0 else prog0
+  let prog ← (FastInterp.RB64.compileModuleOpt rep4FullMod fused fused true).toOption
   let m0 : Mem 64 := (List.replicate 4096 (0 : UInt8)).At 0#64
   let r1 ← match FastInterp.AVM.run prog 600000
       (FastInterp.AVM.init prog "run_rep_poly_4_driver" [256, 13] m0) with

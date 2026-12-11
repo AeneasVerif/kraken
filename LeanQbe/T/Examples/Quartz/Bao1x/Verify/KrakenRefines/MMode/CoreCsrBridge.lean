@@ -17,17 +17,27 @@ Strictly `<= std3`, zero-`sorry`, zero-`native_decide`, zero-`bv_decide`, zero-w
 CSR bridge extending Milestone 3 without forking any M3 module:
 1. **WARL-Masked CSR Coupling (`csrsAgree32`):** Couples live `CsrTrap.CsrFile` (`590` FF) to
    `Kraken.RISCV.CsrFile 32` across all 9 implemented M-mode CSRs (`0x300, 0x304, 0x305,
-   0x340..0x343, 0xbc0, 0xfc0`).
+   0x340..0x343, 0xbc0, 0xfc0`). Note: hardware POR initializes `mstatus.mpp = 3#2, spp = 1#1`
+   (`hwPackMstatus = 0x0000_1900#32`), so coupled Kraken POR traces start with `mstatus =
+   0x0000_1900#32` (preserving `WarlWriteClean` on `0x1900 ||| 0x8 = 0x1908`).
 2. **Relaxed Interrupt-Free Invariant (`NoActiveIrq`):** Replaces M3's strict `mieZero` so Boot0
    enabling `mstatus.mie = 1 ∧ mie[MEIE] = 1 ∧ mim[13] = 1` with quiet external IRQs preserves
    `irqArb.valid = 0#1` and `pendingIrq.valid = 0#1`.
-3. **Parametric Zicsr Refinement (`bao1x_csr_step_refines_kraken`):** Single parametric theorem
-   covering all 6 Zicsr instructions (`CSRRW`/`CSRRS`/`CSRRC`/`CSRRWI`/`CSRRSI`/`CSRRCI`) on
-   all 9 implemented CSRs directly over live `DecodeSpecs.rv32DecodeEval`, `srcPluginFn`,
-   `csrTrapEarlyMod`, `csrRmwMod`, `csrTrapNextMod`, and `memResultMuxFn`.
-4. **Boot0 CSR Setup & M-Mode Trap / `MRET` Bridges:** Direct Boot0 CSR setup projections and
-   `mModeTrap`/`MRET` bridges reusing `CsrMmuSpecs.csrTrap_eventPatchMerge_spec`.
--/
+3. **Parametric Unit-Level Zicsr Refinement (`bao1x_csr_step_refines_kraken`):** Single parametric
+   theorem covering all 6 Zicsr instructions (`CSRRW`/`CSRRS`/`CSRRC`/`CSRRWI`/`CSRRSI`/`CSRRCI`)
+   on all 9 implemented CSRs directly over live `DecodeSpecs.rv32DecodeEval`, `srcPluginFn`,
+   `csrTrapEarlyMod`, `csrRmwMod`, `csrTrapNextMod`, and `memResultMuxFn` (under unit-level
+   `nextIn` wiring and quiet external IRQ pins `extIrqPending = 0 ∧ (extIrq &&& cpuIrqPinMask)
+   = 0`).
+4. **Boot0 CSR Setup, Synchronous Trap, & Full `MRET` Kraken Refinement:**
+   - Boot0 CSR setup projections (`csrsAgree32_boot0_irq_enabled*`),
+   - Unit-level `bao1x_mModeTrap_refines_kraken` (parameterized by `hTval : excBadAddr = tval`,
+     noting RTL latches `exe.inst`/`dec.inst` on `ECALL`/`EBREAK`/illegal decode whereas Kraken
+     `MmioSem` writes `0`/`pcWord`),
+   - `bao1x_mret_updates_csrs` (including `f'.mstatus.mpp = .user`) and full Kraken `.MRET`
+     refinement **`bao1x_mret_refines_kraken`** proving `csrsAgree32` preservation with
+     `mstatus.mpp = .user` (`0#2`, RISC-V Priv Spec §3.1.6.1) and exact agreement with
+     `Operation.interp .rv32imacM .MRET`! -/
 
 set_option autoImplicit false
 
@@ -1155,12 +1165,14 @@ private theorem zicsr_decode_details (w : BitVec 32) (ins : Instr)
 
 public section
 
-/-- **Parametric Zicsr Single-Instruction Refinement (`bao1x_csr_step_refines_kraken`):**
+/-- **Parametric Unit-Level Zicsr Refinement (`bao1x_csr_step_refines_kraken`):**
 Covers ALL 6 Zicsr instructions (`CSRRW`/`CSRRS`/`CSRRC`/`CSRRWI`/`CSRRSI`/`CSRRCI`) on ALL 9
 implemented M-mode CSRs (`0x300, 0x304, 0x305, 0x340..0x343, 0xbc0, 0xfc0`) directly linking
 live `DecodeSpecs.rv32DecodeEval`, `AluBranchShift.{srcPluginFn, memResultMuxFn}`, and
 `CsrTrap.{zicsrDecode37Fn, csrTrapEarlyMod, csrRmwMod, csrTrapNextMod}` to
-`Kraken.RISCV.Operation.interp .rv32imacM` — preserving `csrsAgree32` and `NoActiveIrq`! -/
+`Kraken.RISCV.Operation.interp .rv32imacM` — preserving `csrsAgree32` and `NoActiveIrq` under
+unit-level `nextIn` hypotheses and quiet external IRQ pins (`extIrqPending = 0`,
+`(extIrq &&& cpuIrqPinMask) = 0`)! -/
 theorem bao1x_csr_step_refines_kraken [Kraken.Labels]
     (w : BitVec 32) (ins : Instr) (p : Std.Rco Int64) (pc : BitVec 32)
     (kind : ZicsrOpKind) (isImm : Bool) (rd : Reg) (arg5 : BitVec 5) (c : TrackedCsr)
@@ -1408,7 +1420,11 @@ theorem csrsAgree32_boot0_irq_enabled_por {hw : CsrTrap.CsrFile.interp}
   let h := csrsAgree32_boot0_irq_enabled 0x6000_0000#32 hAgree hMtvec hMieBit hMeieBit hMim13
   ⟨h.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
-/-- **Synchronous M-Mode Trap Refinement (`bao1x_mModeTrap_refines_kraken`):** -/
+/-- **Unit-Level Synchronous M-Mode Trap Refinement (`bao1x_mModeTrap_refines_kraken`):**
+Links `csrTrapNextMod.eval` to `Kraken.RISCV.mModeTrap` parameterized over `hTval : excBadAddr =
+tval` (noting RTL `CsrTrap.lean:892-893` latches `exe.inst`/`dec.inst` on `ECALL`/`EBREAK`/illegal
+decode while Kraken `MmioSem` supplies `0`/`pcWord`), under quiet external IRQ pins
+(`extIrqPending = 0`, `(extIrq &&& cpuIrqPinMask) = 0`). -/
 theorem bao1x_mModeTrap_refines_kraken (arg : CsrTrapNextIn.interp)
     (orig : Kraken.RISCV.MachineState 32) (cause : BitVec 4) (tval : BitVec 32)
     (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
@@ -1525,7 +1541,10 @@ theorem bao1x_mModeTrap_refines_kraken (arg : CsrTrapNextIn.interp)
   rw [show orig.data.csrs.mtvec &&& ~~~3#32 = hwPackMtvecBase (CsrFileRec.ofQ arg.2.1.1).mTrap
     from hAgree.mtvecBaseEq]
 
-/-- **`MRET` CSR Update Bridge (`bao1x_mret_updates_csrs`):** -/
+/-- **`MRET` CSR Update Bridge (`bao1x_mret_updates_csrs`):**
+Proves single-event `MRET` from `mstatus.mpp = .machine` stays in `.machine`, restores
+`mie := mpie`, sets `mpie := 1#1`, preserves `mprv`/`satp`/`mTrap`, and clears `mstatus.mpp :=
+.user` (`0#2`, RISC-V Priv Spec §3.1.6.1 when U-mode is implemented). -/
 theorem bao1x_mret_updates_csrs (arg : CsrTrapNextIn.interp)
     (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
     (hMppM : (CsrFileRec.ofQ arg.2.1.1).mstatus.mpp = Arch.VexRiscv.PrivMode.machine)
@@ -1537,7 +1556,8 @@ theorem bao1x_mret_updates_csrs (arg : CsrTrapNextIn.interp)
     let f' := CsrFileRec.ofQ (csrTrapNextMod.eval arg).1
     f'.privilege = Arch.VexRiscv.PrivMode.machine ∧
     f'.mstatus.mie = f.mstatus.mpie ∧ f'.mstatus.mpie = 1#1 ∧
-    f'.mstatus.mprv = f.mstatus.mprv ∧ f'.satp = f.satp ∧ f'.mTrap = f.mTrap := by
+    f'.mstatus.mprv = f.mstatus.mprv ∧ f'.satp = f.satp ∧ f'.mTrap = f.mTrap ∧
+    f'.mstatus.mpp = Arch.VexRiscv.PrivMode.user := by
   have hSpec := (csrTrap_eventPatchMerge_spec arg hNoRst hNoWr).1 hMR hNoSR hNoMT hNoST
   generalize csrTrapNextMod.eval arg = st' at hSpec ⊢
   rcases hSpec with ⟨hP, hMst, hSatp, _, hMT, _⟩
@@ -1547,9 +1567,131 @@ theorem bao1x_mret_updates_csrs (arg : CsrTrapNextIn.interp)
   have hPrivRec : (CsrFileRec.ofQ st'.1).privilege = Arch.VexRiscv.PrivMode.machine := by
     change Arch.VexRiscv.PrivMode.ofQ st'.1.1 = Arch.VexRiscv.PrivMode.machine
     rw [hP]; exact hMppM
+  have hMppU : (CsrFileRec.ofQ st'.1).mstatus.mpp = Arch.VexRiscv.PrivMode.user := by
+    change Arch.VexRiscv.PrivMode.ofQ st'.1.2.1.1 = Arch.VexRiscv.PrivMode.user
+    rw [congrArg Prod.fst hMst]; rfl
   exact ⟨hPrivRec, congrArg (fun t => t.2.2.1) hMst, congrArg (fun t => t.2.2.2.1) hMst,
     congrArg (fun t => t.2.2.2.2.2.2.2.2.1) hMst, congrArg SatpStateRec.ofQ hSatp,
-    congrArg TrapRegsRec.ofQ hMT⟩
+    congrArg TrapRegsRec.ofQ hMT, hMppU⟩
+
+/-- **Full `MRET` Refinement Against `Kraken.RISCV.Operation.interp .rv32imacM .MRET` (`<= std3`):**
+Proves that on any M-mode `MRET` from a post-trap state (`mstatus.mpp = .machine`) with quiet
+external IRQ pins (`extIrqPending = 0`, `(extIrq &&& cpuIrqPinMask) = 0`), live
+`csrTrapNextMod.eval arg` stays in `.machine`, clears `mstatus.mpp = .user` (`0#2`), preserves
+FULL `csrsAgree32` against Kraken's updated `mstatus` (`(ms &&& ~~~0x1888#32) ||| (mpie <<< 3) |||
+0x80#32`), and agrees identically with `Operation.interp .rv32imacM .MRET` jumping to
+`mepc &&& ~~~1#32`! -/
+theorem bao1x_mret_refines_kraken [Kraken.Labels]
+    (arg : CsrTrapNextIn.interp) (p : Std.Rco Int64) (d : MachineData 32)
+    (next : MachineData 32 → Kraken.RISCV.Effects 32)
+    (jmp : Int64 → MachineData 32 → Kraken.RISCV.Effects 32)
+    (hNoRst : arg.1 = 0#1) (hNoWr : csrWrFireOf arg = 0#1)
+    (hAgree : csrsAgree32 arg.2.1.1 d.csrs)
+    (hMppM : (CsrFileRec.ofQ arg.2.1.1).mstatus.mpp = Arch.VexRiscv.PrivMode.machine)
+    (hMR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.1 = 1#1)
+    (hNoSR : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 = 0#1)
+    (hNoMT : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.1 = 0#1)
+    (hNoST : arg.2.2.1.2.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1)
+    (hExtIn : (arg.2.2.2.2.2.1 &&& cpuIrqPinMask) = 0#32)
+    (hExtPrev : (CsrFileRec.ofQ arg.2.1.1).irqCsrs.extIrqPending = 0#32) :
+    let f  := CsrFileRec.ofQ arg.2.1.1
+    let f' := CsrFileRec.ofQ (csrTrapNextMod.eval arg).1
+    let ms := d.csrs.mstatus
+    let mpie := (ms.ushiftRight 7) &&& 1#32
+    let krCsrs' : Kraken.RISCV.CsrFile 32 :=
+      { d.csrs with mstatus := (ms &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32 }
+    let d' : MachineData 32 := { d with csrs := krCsrs' }
+    let tgt64 : Int64 := Int64.ofBitVec ((f.mTrap.epc &&& ~~~1#32).zeroExtend 64)
+    f'.privilege = Arch.VexRiscv.PrivMode.machine ∧
+    f'.mstatus.mpp = Arch.VexRiscv.PrivMode.user ∧
+    csrsAgree32 (csrTrapNextMod.eval arg).1 krCsrs' ∧
+    Operation.interp .rv32imacM .MRET p d next jmp = jmp tgt64 d' := by
+  have hSpec := (csrTrap_eventPatchMerge_spec arg hNoRst hNoWr).1 hMR hNoSR hNoMT hNoST
+  have hIrq := csrTrapNext_irq_proj arg
+  generalize csrTrapNextMod.eval arg = st' at hSpec hIrq ⊢
+  rcases hSpec with ⟨hP, hMst, hSatp, _, hMTrap, _⟩
+  rw [hNoRst, hNoWr, hExtIn] at hIrq
+  simp only [bv1_zero_and, bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte] at hIrq
+  have hMppM' : asBv2 arg.2.1.1.2.1.1 = 3#2 := hwPriv_eq_3_of_ofQ hMppM
+  rw [hMppM', show ((3#2 : BitVec 2) != 3#2) = false by decide] at hMst
+  simp only [Bool.false_eq_true, ↓reduceIte] at hMst
+  have hPrivRec : (CsrFileRec.ofQ st'.1).privilege = Arch.VexRiscv.PrivMode.machine := by
+    change Arch.VexRiscv.PrivMode.ofQ st'.1.1 = Arch.VexRiscv.PrivMode.machine
+    rw [hP]; exact hMppM
+  have hMstRec : (CsrFileRec.ofQ st'.1).mstatus =
+      { (CsrFileRec.ofQ arg.2.1.1).mstatus with
+          mpp := Arch.VexRiscv.PrivMode.user,
+          mie := (CsrFileRec.ofQ arg.2.1.1).mstatus.mpie,
+          mpie := 1#1 } :=
+    congrArg MstatusStateRec.ofQ hMst
+  have hMppU : (CsrFileRec.ofQ st'.1).mstatus.mpp = Arch.VexRiscv.PrivMode.user := by
+    rw [hMstRec]
+  have hMstMret :
+      let ms := d.csrs.mstatus
+      let mpie := (ms.ushiftRight 7) &&& 1#32
+      let ms' := (ms &&& ~~~0x1888#32) ||| (mpie <<< 3) ||| 0x80#32
+      (ms' &&& MSTATUS_WARL_MASK) = hwPackMstatus (CsrFileRec.ofQ st'.1).mstatus ∧
+      (ms' &&& ~~~MSTATUS_WARL_MASK) = 0#32 := by
+    have hOrigEq : d.csrs.mstatus = hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus :=
+      bv32_eq_of_mask_zero hAgree.mstatusEq hAgree.mstatusCanon
+    dsimp only; rw [hMstRec, hOrigEq]
+    have hClr : ∀ j : Fin 32, (~~~0x1888#32 : BitVec 32).getLsbD j.val =
+        !decide (j.val = 3 ∨ j.val = 7 ∨ j.val = 11 ∨ j.val = 12) := by decide
+    have hSet : ∀ j : Fin 32, (0x80#32 : BitVec 32).getLsbD j.val =
+        decide (j.val = 7) := by decide
+    have hBit : ∀ (i : Nat) (hi : i < 32),
+        let ms0 := hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus
+        (((ms0 &&& ~~~0x1888#32) ||| (((ms0.ushiftRight 7) &&& 1#32) <<< 3)) |||
+          0x80#32).getLsbD i =
+        (hwPackMstatus { (CsrFileRec.ofQ arg.2.1.1).mstatus with
+          mpp := Arch.VexRiscv.PrivMode.user,
+          mie := (CsrFileRec.ofQ arg.2.1.1).mstatus.mpie,
+          mpie := 1#1 }).getLsbD i := by
+      intro i hi; dsimp only
+      rw [hwPackMstatus_bit _ i hi, BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_and,
+        hClr ⟨i, hi⟩, hSet ⟨i, hi⟩]
+      by_cases h3 : i = 3
+      · subst h3
+        have h7b := hwPackMstatus_bit (CsrFileRec.ofQ arg.2.1.1).mstatus 7 (by decide)
+        simp only [show (7 : Nat) ≠ 1 by decide, show (7 : Nat) ≠ 3 by decide,
+          show (7 : Nat) ≠ 5 by decide, ↓reduceIte] at h7b
+        simp; simpa using h7b
+      · have hSh0 :
+            let ms0 := hwPackMstatus (CsrFileRec.ofQ arg.2.1.1).mstatus
+            (((ms0.ushiftRight 7) &&& 1#32) <<< 3).getLsbD i = false := by
+          dsimp only; rw [BitVec.getLsbD_shiftLeft]
+          by_cases hlt : i < 3; · simp [hlt]
+          · rw [BitVec.getLsbD_and]
+            have h1 : (1#32 : BitVec 32).getLsbD (i - 3) = false := by
+              change (1 : Nat).testBit (i - 3) = false
+              exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
+                (Nat.pow_le_pow_right (by decide) (by omega)))
+            simp [h1]
+        rw [hSh0, Bool.or_false, hwPackMstatus_bit _ i hi]
+        by_cases h7 : i = 7; · subst h7; simp
+        by_cases h11 : i = 11; · subst h11; simp [asBv2]; rfl
+        by_cases h12 : i = 12; · subst h12; simp [asBv2]; rfl
+        simp [h3, h7, h11, h12]
+    rw [BitVec.eq_of_getLsbD_eq hBit]; exact hwPackMstatus_and_mask _
+  have hMTrapRec : (CsrFileRec.ofQ st'.1).mTrap = (CsrFileRec.ofQ arg.2.1.1).mTrap :=
+    congrArg TrapRegsRec.ofQ hMTrap
+  have hAgree' : csrsAgree32 st'.1
+      { d.csrs with
+          mstatus := (d.csrs.mstatus &&& ~~~0x1888#32) |||
+            (((d.csrs.mstatus.ushiftRight 7) &&& 1#32) <<< 3) ||| 0x80#32 } :=
+    ⟨hPrivRec, by rw [← hAgree.satpZero]; exact congrArg SatpStateRec.ofQ hSatp,
+     hMstMret.1,
+     by rw [hwPackMie, hIrq.2.2.2.1, hIrq.2.2.2.2.2.1]; exact hAgree.mieEq,
+     by rw [hMTrapRec]; exact hAgree.mtvecBaseEq, by rw [hMTrapRec]; exact hAgree.mtvecEq,
+     by rw [hMTrapRec]; exact hAgree.mscratchEq, by rw [hMTrapRec]; exact hAgree.mepcEq,
+     by rw [hMTrapRec]; exact hAgree.mcauseEq, by rw [hMTrapRec]; exact hAgree.mtvalEq,
+     by rw [hIrq.2.1]; exact hAgree.mimEq,
+     by show d.csrs.mip = (_ &&& _); rw [hAgree.mipEq, hExtPrev, hIrq.1, BitVec.zero_and,
+          BitVec.zero_and],
+     hMstMret.2, hAgree.mieCanon, hAgree.mcauseCanon⟩
+  refine ⟨hPrivRec, hMppU, hAgree', ?_⟩
+  dsimp only [Operation.interp, Config.rv32imacM, Config.bits, Xlen.bits]
+  rw [hAgree.mepcEq]
 
 /-! ## 7. Axiom Hygiene Audit (`<= std3`) -/
 
@@ -1587,6 +1729,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mret_updates_csrs'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms bao1x_mret_updates_csrs
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mret_refines_kraken'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms bao1x_mret_refines_kraken
 
 end
 

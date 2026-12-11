@@ -377,14 +377,14 @@ public theorem aigIndInv_runFastInterpPackedRc_sound {P : Prog}
     (hc : FastInterp.compile aigIndInvLinkedMod = .ok P)
     (pp : PackedProg) (aig inv : ByteArray) (n : Nat)
     (hFit : aig.size + inv.size + n < USize.size)
-    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc).fuse pp aig inv n trivial hFit = 20) :
+    (h20 : runFastInterpPackedRc (aigIndInv_verified6 hc) pp aig inv n trivial hFit = 20) :
     ∃ (g : Aiger19) (ci : IndInv),
       parseAiger19 aig.data.toList = some g ∧
       parseIndInv inv.data.toList g.base.L = some ci ∧
       IndInvInit g ci ∧ IndInvConsec g ci ∧ IndInvSafety g ci ∧
       g.Safe ci.prop := by
   obtain ⟨_, _, _, _, _, hAcc, _⟩ :=
-    runFastInterpPackedRc_post (aigIndInv_verified6 hc).fuse pp aig inv n trivial hFit
+    runFastInterpPackedRc_post (aigIndInv_verified6 hc) pp aig inv n trivial hFit
   obtain ⟨g, ci, hP, hCi, _, hI, hC, hS, hAll⟩ := hAcc (congrArg UInt64.toBitVec h20)
   exact ⟨g, ci, hP, hCi, hI, hC, hS, hAll⟩
 

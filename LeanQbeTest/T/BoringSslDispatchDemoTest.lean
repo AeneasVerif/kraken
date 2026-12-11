@@ -15,9 +15,7 @@ import LeanQbe.T.Det.Reloc
 import LeanQbe.T.Det.RelocCheck
 import LeanQbe.T.Det.RelocLockstep
 import LeanQbe.T.Det.RelocBoundary
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -28,9 +26,7 @@ meta import LeanQbeTest.T.BoringSslDispatchDemoCommon
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -182,7 +178,7 @@ private def runFastDispatch (mT aT dT : UInt64) (fuel : Nat := 50000) :
   match FastInterp.compile bsslDemoMod_module with
   | .error _ => none
   | .ok P0 =>
-    let Pf := FastInterp.fuse (FastInterp.slotAlloc P0)
+    let Pf := P0
     let pp := packProg Pf
     let op131Cnt := countOpcodeByte pp callTableOpcode
     let args : List UInt64 := [64, mT, aT, dT]

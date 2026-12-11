@@ -390,8 +390,7 @@ private def runSuiteFastChecks : Bool :=
   match hc : FastInterp.compile hareCryptoSuiteUnit.mod with
   | .error _ => false
   | .ok _ =>
-    let VM0 := FastInterp.VerifiedMod.ofCompile hc
-    let VM := VM0.fuse
+    let VM := FastInterp.VerifiedMod.ofCompile hc
     let pp := VM.pack64
     let edOk :=
       match hEd : hareCryptoSuiteUnit.mod.fns.find? (·.name == "ed25519_derive_pubkey_bytes") with
@@ -473,15 +472,15 @@ private def runSuiteFastChecks : Bool :=
 
 #guard runSuiteFastChecks
 
-private theorem suite_interp_implies_fused_avm {P P' : FastInterp.Prog}
+private theorem suite_interp_implies_fused_avm {P : FastInterp.Prog}
     (hc : FastInterp.compile hareCryptoSuiteUnit.mod = .ok P)
-    (hf : P' = FastInterp.fuse P) (g : Fn) (hg : g ∈ hareCryptoSuiteUnit.mod.fns)
+    (g : Fn) (hg : g ∈ hareCryptoSuiteUnit.mod.fns)
     (fuel : Nat) (args : Tup Val g.as) (m m' : Mem 64) (res : Tup Val g.rs)
     (hrun : interpFn hareCryptoSuiteUnit.mod fuel g args m = .ok res m') :
-    ∃ steps, FastInterp.AVM.run P' steps
-      (FastInterp.AVM.init P' g.name (FastInterp.encTup args) m) =
+    ∃ steps, FastInterp.AVM.run P steps
+      (FastInterp.AVM.init P g.name (FastInterp.encTup args) m) =
       .done (FastInterp.encTup res) m' :=
-  let VM := (FastInterp.VerifiedMod.ofCompile hc).fuseWith P' hf
+  let VM := FastInterp.VerifiedMod.ofCompile hc
   VM.hMod.compileSound hg hrun
 
 /-! ## 4. `PrintC` (`ppTModule`, `ppTHeader`) + C99 `clang` ASan/UBSan Host Execution -/
