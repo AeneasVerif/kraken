@@ -1,7 +1,8 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Plain
-public import LeanQbe.T.Examples.Kissat.SolverArena
+public import LeanQbe.T.Examples.Kissat.DimacsLemmas
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.PlainStepTactics
 import Kraken.Mem
 import Kraken.Separation
@@ -27,6 +28,161 @@ set_option autoImplicit false
 set_option framecalc.check false
 
 @[expose] public section
+
+namespace LeanQbe.T.Examples.Kissat
+
+open Std Std.Sat Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.LratBytes
+open Kraken.Bedrock2.Test
+open scoped LeanQbe.T.FC
+
+export LeanQbe.T.Examples.Kissat.Ref
+  ( shiftDownClause shiftDownCnf CnfVarsPos cnfVarsPos_empty cnfVarsPos_add
+    shiftDownClause_sat_of_sat shiftDownCnf_unsat shiftDownCnf_add
+    shiftDownCnf_entails_add shiftDownCnf_entails_added shiftDownClause_kissatLits
+    entails_of_mem_or_false entails_resolve_to
+    nodup_map_of_inj nodup_length_le_of_lt nodup_lt_of_missing
+    inj_lt_of_missing le_of_surj_range1 )
+
+theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {f : Mem 64}
+    (h : t.bytes * xs.length ≤ 2 ^ 64) (hf : array a xs f) :
+    region a (t.bytes * xs.length) f :=
+  ⟨bytesOf xs, bytesOf_length xs, array_eq_bytesOf a xs h hf⟩
+
+theorem bytesOf_i8_eq_map (xs : List (BitVec 8)) :
+    bytesOf (t := i8) xs = xs.map UInt8.ofBitVec := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [bytesOf, List.flatMap_cons, List.map_cons, toBits, i8, Ty.bytes, Ty.size] at ih ⊢
+    rw [ih]
+    have h1 : Int.toBytes 1 (x.setWidth 8).toInt = [UInt8.ofBitVec x] := by
+      rw [BitVec.setWidth_eq, ← Int.toBytes_emod, show (8 * 1 : Nat) = 8 by rfl]
+      change Int.toBytes 1 (x.toInt % (2 ^ 8 : Int)) = [UInt8.ofBitVec x]
+      rw [BitVec.toInt_emod_two_pow]
+      exact toBytes_u8 (UInt8.ofBitVec x)
+    rw [h1]; rfl
+
+theorem byte1_eq_cell_i8 (a v : BitVec 64) : byte1 a v = cell (t := i8) a (v.setWidth 8) := by
+  unfold byte1 cell; congr 2
+  have h1 : (8 * i8.bytes : Nat) = 8 := rfl
+  rw [← Int.toBytes_emod (n := 1), ← Int.toBytes_emod (n := i8.bytes)]
+  congr 1
+  simp only [Int.take, toBits, i8, Ty.bytes, Ty.size, BitVec.setWidth_eq]
+  change (v.toNat : Int) % (2 ^ 8 : Int) = (v.setWidth 8).toInt % (2 ^ 8 : Int)
+  rw [BitVec.toInt_emod_two_pow, BitVec.toNat_setWidth]
+  exact_mod_cast (rfl : v.toNat % 2 ^ 8 = v.toNat % 2 ^ 8)
+
+theorem int4_eq_cell_i32 (a v : BitVec 64) : int4 a v = cell (t := i32) a (v.setWidth 32) := by
+  unfold int4 cell; congr 2
+  rw [← Int.toBytes_emod (n := 4), ← Int.toBytes_emod (n := i32.bytes)]
+  congr 1
+  simp only [Int.take, toBits, i32, Ty.bytes, Ty.size, BitVec.setWidth_eq]
+  change (v.toNat : Int) % (2 ^ 32 : Int) = (v.setWidth 32).toInt % (2 ^ 32 : Int)
+  rw [BitVec.toInt_emod_two_pow, BitVec.toNat_setWidth]
+  exact_mod_cast (rfl : v.toNat % 2 ^ 32 = v.toNat % 2 ^ 32)
+
+theorem byte1Array_eq_array_i8 (a : BitVec 64) (xs : List (BitVec 64)) :
+    byte1Array a xs = array (t := i8) a (xs.map (·.setWidth 8)) := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [byte1Array_cons, List.map_cons, array_cons, byte1_eq_cell_i8, ih]; rfl
+
+theorem int4Array_eq_array_i32 (a : BitVec 64) (xs : List (BitVec 64)) :
+    int4Array a xs = array (t := i32) a (xs.map (·.setWidth 32)) := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [int4Array_cons, List.map_cons, array_cons, int4_eq_cell_i32, ih]; rfl
+
+theorem region_to_array_i8 {a : BitVec 64} (k : Nat) (hk : k ≤ 2 ^ 64) {f : Mem 64}
+    (hf : region a k f) : ∃ xs : List (BitVec 8), xs.length = k ∧ array (t := i8) a xs f := by
+  obtain ⟨ws, hlen, hba⟩ := region_to_byte1Array k hk hf
+  rw [byte1Array_eq_array_i8] at hba
+  exact ⟨ws.map (·.setWidth 8), by simp [hlen], hba⟩
+
+theorem region_to_array_i32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64) {f : Mem 64}
+    (hf : region a (4 * k) f) :
+    ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs f := by
+  obtain ⟨ws, hlen, hia⟩ := region_to_int4Array k hk hf
+  rw [int4Array_eq_array_i32] at hia
+  exact ⟨ws.map (·.setWidth 32), by simp [hlen], hia⟩
+
+theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {f : Mem 64}
+    (hf : region a (8 * k) f) : ∃ xs : List (BitVec 64), xs.length = k ∧ array64 a xs f := by
+  obtain ⟨ws, hlen, hwa⟩ := region_to_word8Array k hk hf
+  rw [← array64_eq_word8Array] at hwa
+  exact ⟨ws, hlen, hwa⟩
+
+theorem bv32_zext64_eq (x : BitVec 32) : x.setWidth 64 = BitVec.ofNat 64 x.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  have hx := x.isLt
+  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 64)]
+
+theorem bv32_lshr_1 (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 := by
+  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+theorem bv32_xor_1 (x : BitVec 32) : (x ^^^ (1 : BitVec 32)).toNat = x.toNat ^^^ 1 := by
+  simp [BitVec.toNat_xor]
+
+theorem bv32_and_1 (x : BitVec 32) : (x &&& (1 : BitVec 32)).toNat = x.toNat % 2 := by
+  simp [BitVec.toNat_and, Nat.and_one_is_mod]
+
+theorem bv_ofNat_toNat_eq {n : Nat} (x : BitVec n) : BitVec.ofNat n x.toNat = x :=
+  BitVec.eq_of_toNat_eq (by simp)
+
+theorem litNeg_lt_two_mul {l mv : Nat} (hl : l < 2 * mv) : (l ^^^ 1) < 2 * mv := by
+  have h := litNeg_eq l; unfold litNeg at h; split at h <;> omega
+
+theorem bv64_mul4_nat (n : Nat) :
+    BitVec.ofNat 64 n * (4 : BitVec 64) = BitVec.ofNat 64 (4 * n) := by grind
+
+theorem bv64_trunc32_ofNat {n : Nat} (hn : n < 2 ^ 32) :
+    (BitVec.ofNat 64 n).setWidth 32 = BitVec.ofNat 32 n := by
+  apply BitVec.eq_of_toNat_eq
+  simp [Nat.mod_eq_of_lt hn]
+
+theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
+    (BitVec.ofNat 32 n).toNat = n := by
+  simp [Nat.mod_eq_of_lt hn]
+
+theorem bv64_ofNat_toNat {n : Nat} (hn : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat = n := by
+  simp [Nat.mod_eq_of_lt hn]
+
+theorem bv32_ult_eq {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
+    (BitVec.ofNat 32 a).ult (BitVec.ofNat 32 b) = decide (a < b) := by
+  simp [BitVec.ult, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+
+theorem trunc32_8_one : (1 : BitVec 32).setWidth 8 = 1#8 := rfl
+
+theorem i8_vals_sgt0 {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
+    (0#32).slt (b.signExtend 32) = true ↔ b = 1#8 := by
+  rcases hd with rfl | rfl | rfl <;> decide
+
+theorem i8_vals_slt0 {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
+    (b.signExtend 32).slt 0#32 = true ↔ b = 0xFF#8 := by
+  rcases hd with rfl | rfl | rfl <;> decide
+
+def valsBytes (mv : Nat) : Nat := ((2 * mv + 7) / 8) * 8
+def markBytes (mv : Nat) : Nat := ((mv + 7) / 8) * 8
+def u32VarBytes (mv : Nat) : Nat := ((4 * mv + 7) / 8) * 8
+
+theorem valsBytes_ge (mv : Nat) : 2 * mv ≤ valsBytes mv := by unfold valsBytes; omega
+theorem markBytes_ge (mv : Nat) : mv ≤ markBytes mv := by unfold markBytes; omega
+theorem u32VarBytes_ge (mv : Nat) : 4 * mv ≤ u32VarBytes mv := by unfold u32VarBytes; omega
+
+/-- Re-merge aligned header region with leading alignment pad into `region work_ptr work_len`. -/
+theorem pad_region_merge {work_ptr : BitVec 64} {pad avail : Nat} {m : Mem 64}
+    (hfit : pad + avail ≤ 2 ^ 64)
+    (hm : (region work_ptr pad ⋆ region (work_ptr + BitVec.ofNat 64 pad) avail) m) :
+    region work_ptr (pad + avail) m := by
+  rwa [region_merge_eq rfl hfit] at hm
+
+end LeanQbe.T.Examples.Kissat
 
 namespace LeanQbe.T.Examples.Kissat.Plain
 

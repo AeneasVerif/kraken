@@ -39,9 +39,9 @@ def _render_template(arch: str, suite: str) -> str:
     c = ARCH_CFG[arch]
     hdr = f"import LeanQbe.T.{c['ns']}.Isa\nimport LeanQbe.T.{c['ns']}.{c['pr_mod']}\nset_option autoImplicit false\n"
     if suite in ("kissat", "plain"):
-        mod = "LeanQbe.T.Examples.Kissat.Solver" if suite == "kissat" else "LeanQbe.T.Examples.Kissat.Plain"
-        ns = "LeanQbe.T.Examples.Kissat" if suite == "kissat" else "LeanQbe.T.Examples.Kissat.Plain"
-        fns = "kissatFns" if suite == "kissat" else "plainFns"
+        mod = "LeanQbe.T.Examples.Kissat.Plain"
+        ns = "LeanQbe.T.Examples.Kissat.Plain"
+        fns = "plainFns"
         return (
             f"import {mod}\nimport LeanQbe.T.Driver\n{hdr}\n"
             f"open LeanQbe.T {ns} LeanQbe.T.{c['ns']}\n\n"

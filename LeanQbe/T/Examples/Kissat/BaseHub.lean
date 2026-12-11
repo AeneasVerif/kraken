@@ -1164,10 +1164,6 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
-public import LeanQbe.T.Examples.Kissat.Solver
-public import LeanQbe.T.Examples.Kissat.SolverArena
-public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
-public import LeanQbe.T.Examples.Kissat.SolverSpec
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
