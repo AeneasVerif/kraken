@@ -166,10 +166,7 @@ def readLeb128 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fail : L
   }
 }
 
-/-- Lookup `idx = |lit|` and `val = evalAssignedLit values[idx] lit`. -/
-abbrev assignedLit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb lit : V i64)
-    (k : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
-  LratTrim.assignedLit vb lit k
+export LratTrim (assignedLit backtrack)
 
 /-- Bounds-checked trail push + assignment (`values[idx] := sign(lit)`). -/
 def assignLitChecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fail : L [])
@@ -187,11 +184,6 @@ def assignLitChecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (fa
     ⟨k te2⟩
   }
 }
-
-/-- Clear `values[|t|]` for every literal `t` in `[tb, te)`. -/
-abbrev backtrack {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (vb tb te : V i64)
-    (k : Expr V L rs) : Expr V L rs :=
-  LratTrim.backtrack vb tb te k
 
 /-- Parse `p cnf <mv> <nc>`, storing `mv` at `hdr+0`, `nc` at `hdr+8`,
 and body cursor at `hdr+72`. -/
