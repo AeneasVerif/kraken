@@ -328,7 +328,7 @@ LEAN_EXPORT lean_obj_res lean_copy_expand_array(lean_obj_arg a, bool expand) {
   return r;
 }
 
-LEAN_EXPORT lean_obj_res lean_copy_expand_array_nonlinear(lean_obj_arg a, bool expand) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_expand_array_nonlinear(lean_obj_arg a, bool expand) {
   return lean_copy_expand_array(a, expand);
 }
 
