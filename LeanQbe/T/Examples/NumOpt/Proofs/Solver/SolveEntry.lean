@@ -193,7 +193,7 @@ private theorem decodeProbWords_some_dims {pws : List (BitVec 64)} {P : UnifiedP
     1 ≤ P.p ∧ P.p ≤ bwenMaxDim ∧
     P.ng ≤ P.p ∧
     bwenProbBytesSize P.n P.p P.ng = pws.length * 8 := by
-  unfold decodeProbWords at h
+  unfold decodeProbWords buildUnifiedProbFromValidated at h
   split at h
   · cases h
   · dsimp only at h
@@ -274,7 +274,8 @@ private theorem validatedProb_of_parsed_decode {bufPtr : BitVec 64} {pws : List 
   rcases hlay with ⟨_, _, _, _, hnE, hpE, hngE, hn1, hnM, hp1, hpM, hngP, hsz, _,
     hpX, hpY, hpLp, hpLn, hpRho, hpLo, hpHi,
     hxW, hyW, hlpW, hlnW, hrhoW, hloW, hhiW, hgPos, _⟩
-  unfold decodeProbWords at hdec
+  unfold decodeProbWords buildUnifiedProbFromValidated probYOk probNonnegVecOk probBoxOk
+    probGrpOk probGPtrFn probGKindOpt probGWFn at hdec
   split at hdec
   · cases hdec
   · dsimp only at hdec

@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Ops
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
-public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
 import Init.Grind
 
 /-!
@@ -64,6 +63,12 @@ theorem pow2Nat_pos : ∀ k : Nat, 0 < pow2Nat k
     unfold pow2Nat
     have ih := pow2Nat_pos k
     grind
+
+theorem pow2Nat_eq_natCast : ∀ k : Nat, pow2Nat k = ((2 ^ k : Nat) : Rat)
+  | 0 => rfl
+  | k + 1 => by
+    change 2 * pow2Nat k = ((2 ^ (k + 1) : Nat) : Rat)
+    rw [pow2Nat_eq_natCast k, Nat.pow_succ, Rat.natCast_mul]; grind
 
 theorem pow2Nat_add (a b : Nat) : pow2Nat (a + b) = pow2Nat a * pow2Nat b := by
   induction a with
@@ -238,17 +243,15 @@ matching `iv64.h`). NaN stays NaN; `+Inf` stays `+Inf`; `-0.0` maps to `+minSubn
 @[expose] public def f64NextDn (b : BitVec 64) : BitVec 64 :=
   (f64NextUp (b ^^^ 0x8000000000000000#64)) ^^^ 0x8000000000000000#64
 
+theorem f64IsFinite_iff_exp_lt (b : BitVec 64) : f64IsFinite b = true ↔ f64Exp b < 2047 := by
+  unfold f64IsFinite f64Exp; simp only [decide_eq_true_eq, BitVec.lt_def]
+  have h2047 : (0x7FF#64 : BitVec 64).toNat = 2047 := rfl; rw [h2047]
+
 theorem f64MagRat_nonneg (b : BitVec 64) : 0 ≤ f64MagRat b := by
   unfold f64MagRat; dsimp only
-  have hnat : ∀ k : Nat, (0 : Rat) ≤ (k : Rat) := fun k => by
-    induction k with
-    | zero => decide
-    | succ m ih =>
-      have : ((m + 1 : Nat) : Rat) = (m : Rat) + 1 := by simp [Rat.natCast_add]
-      grind
   split
-  · exact Rat.mul_nonneg (hnat _) (Rat.le_of_lt (pow2Z_pos _))
-  · exact Rat.mul_nonneg (hnat _) (Rat.le_of_lt (pow2Z_pos _))
+  · exact Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt (pow2Z_pos _))
+  · exact Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt (pow2Z_pos _))
 
 theorem f64ValRat_abs (b : BitVec 64) : (f64ValRat b).abs = f64MagRat b := by
   unfold f64ValRat
@@ -310,29 +313,14 @@ theorem half_ulp_le_mixed (b : BitVec 64) :
       have h1 : pow2Z (-1074) = 2 * pow2Z (-1075) := by rw [← pow2Z_add_one]; rfl
       rw [h1]; grind
     rw [hhalf]
-    have hnn : 0 ≤ pow2Z (-53) * ((f64Mant b : Rat) * pow2Z (-1074)) := by
-      have hm : (0 : Rat) ≤ (f64Mant b : Rat) := by
-        induction f64Mant b with
-        | zero => decide
-        | succ k ih =>
-          have : ((k + 1 : Nat) : Rat) = (k : Rat) + 1 := by simp [Rat.natCast_add]
-          grind
-      exact Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos _))
-        (Rat.mul_nonneg hm (Rat.le_of_lt (pow2Z_pos _)))
+    have hnn : 0 ≤ pow2Z (-53) * ((f64Mant b : Rat) * pow2Z (-1074)) :=
+      Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos _))
+        (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt (pow2Z_pos _)))
     grind
   · simp only [he, Bool.false_eq_true, ↓reduceIte]
     have hpow52 : pow2Nat 52 ≤ ((2 ^ 52 + f64Mant b : Nat) : Rat) := by
-      have h1 : pow2Nat 52 = ((2 ^ 52 : Nat) : Rat) := by
-        have aux : ∀ k : Nat, pow2Nat k = ((2 ^ k : Nat) : Rat) := fun k => by
-          induction k with
-          | zero => rfl
-          | succ m ih =>
-            change 2 * pow2Nat m = ((2 ^ (m + 1) : Nat) : Rat)
-            rw [ih, Nat.pow_succ, Rat.natCast_mul]; grind
-        exact aux 52
-      rw [h1]
-      have hle : 2 ^ 52 ≤ 2 ^ 52 + f64Mant b := Nat.le_add_right _ _
-      exact (Rat.natCast_le_natCast).mpr hle
+      rw [pow2Nat_eq_natCast 52]
+      exact (Rat.natCast_le_natCast).mpr (Nat.le_add_right _ _)
     have hhalf : pow2Z ((f64Exp b : Int) - 1075) / 2 =
         pow2Z (-53) * (pow2Nat 52 * pow2Z ((f64Exp b : Int) - 1075)) := by
       rw [← pow2Z_ofNat 52]
@@ -425,12 +413,7 @@ public theorem one_add_pow_sub_one_le_gamma {u : Rat} (hu : 0 ≤ u) :
       have hnn : 0 ≤ ratPow (1 + u) k := ratPow_nonneg (by grind) k
       have hfactor : (1 + u) * (1 - ((k : Rat) + 1) * u) ≤ 1 - (k : Rat) * u := by
         have hsq : 0 ≤ ((k : Rat) + 1) * ratSq u := by
-          have hk0 : 0 ≤ (k : Rat) := by
-            induction k with
-            | zero => decide
-            | succ j ihj =>
-              have : ((j + 1 : Nat) : Rat) = (j : Rat) + 1 := by simp [Rat.natCast_add]
-              grind
+          have hk0 : 0 ≤ (k : Rat) := Rat.natCast_nonneg
           exact Rat.mul_nonneg (by grind) (ratSq_nonneg u)
         unfold ratSq at hsq; grind
       have hm := Rat.mul_le_mul_of_nonneg_left hfactor hnn
@@ -500,12 +483,6 @@ theorem f64MagRat_lt_of_absBits_lt {a b : BitVec 64}
   · have hbne : (f64Exp b == 0) = false := by
       simp only [beq_eq_false_iff_ne]; omega
     simp only [hbne, Bool.false_eq_true, ↓reduceIte]
-    have hp52 : ∀ k : Nat, pow2Nat k = ((2 ^ k : Nat) : Rat) := fun k => by
-      induction k with
-      | zero => rfl
-      | succ m ih =>
-        change 2 * pow2Nat m = ((2 ^ (m + 1) : Nat) : Rat)
-        rw [ih, Nat.pow_succ, Rat.natCast_mul]; grind
     by_cases ha0 : f64Exp a == 0
     · simp only [ha0, ↓reduceIte]
       have hlt52 : (f64Mant a : Rat) < ((2 ^ 52 : Nat) : Rat) :=
@@ -809,7 +786,6 @@ public theorem higham_dot_mixed_error {u eta : Rat} (hu : 0 ≤ u) (_heta : 0 �
       have heq : s (k + 1) - (s k + p k) + (s k - P + (p k - ab)) = s (k + 1) - (P + ab) := by
         grind
       rw [heq] at h1; grind
-    have hu_sp := Rat.mul_le_mul_of_nonneg_left hsp_abs hu
     have h1u_ih := Rat.mul_le_mul_of_nonneg_left ih (by grind : 0 ≤ 1 + u)
     -- (1 + u)^2 - 1 ≤ (1 + u)^(k+2) - 1
     have hpow2 : (1 + u) * (1 + u) ≤ ratPow (1 + u) (k + 2) := by

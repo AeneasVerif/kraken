@@ -554,6 +554,84 @@ public theorem finSum_swap {m n : Nat} (f : Fin m → Fin n → Rat) :
       rw [h2, finSum_add]; grind
   exact aux (List.finRange m)
 
+/-! ## 6. Rational Powers, Square Order Reflection, Monotone `Fin` Chains, & `rat_positivity` -/
+
+@[expose] public def ratPow (q : Rat) : Nat → Rat
+  | 0 => 1
+  | k + 1 => q * ratPow q k
+
+public theorem ratPow_zero (q : Rat) : ratPow q 0 = 1 := rfl
+public theorem ratPow_succ (q : Rat) (k : Nat) : ratPow q (k + 1) = q * ratPow q k := rfl
+
+public theorem ratPow_nonneg {q : Rat} (hq : 0 ≤ q) : ∀ k, 0 ≤ ratPow q k
+  | 0 => by unfold ratPow; decide
+  | k + 1 => Rat.mul_nonneg hq (ratPow_nonneg hq k)
+
+public theorem ratPow_pos {q : Rat} (hq : 0 < q) : ∀ k, 0 < ratPow q k
+  | 0 => by unfold ratPow; decide
+  | k + 1 => rat_mul_pos hq (ratPow_pos hq k)
+
+public theorem ratPow_le_one {q : Rat} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) : ∀ k, ratPow q k ≤ 1
+  | 0 => by unfold ratPow; decide
+  | k + 1 => by
+    unfold ratPow
+    have ih := ratPow_le_one hq0 hq1 k
+    have hnn := ratPow_nonneg hq0 k
+    have hm := Rat.mul_le_mul_of_nonneg_left ih hq0
+    grind
+
+public theorem ratPow_antitone {q : Rat} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (k : Nat) :
+    ratPow q (k + 1) ≤ ratPow q k := by
+  rw [ratPow_succ]
+  have hnn := ratPow_nonneg hq0 k
+  have hm := Rat.mul_le_mul_of_nonneg_right hq1 hnn
+  have h1 : 1 * ratPow q k = ratPow q k := by grind
+  rwa [h1] at hm
+
+/-- Order reflection for squares of nonnegative rationals: `0 ≤ a`, `0 ≤ b`, `a² ≤ b² → a ≤ b`. -/
+public theorem rat_le_of_sq_le {a b : Rat} (_ha : 0 ≤ a) (hb : 0 ≤ b)
+    (hsq : ratSq a ≤ ratSq b) : a ≤ b := by
+  by_cases hle : a ≤ b
+  · exact hle
+  · exfalso
+    have hpos := rat_mul_pos (by grind : 0 < a - b) (by grind : 0 < a + b)
+    unfold ratSq at hsq; grind
+
+/-- Absolute-value square bound: `0 ≤ b` and `a² ≤ b²` imply `|a| ≤ b`. -/
+public theorem rat_abs_le_of_sq_le {a b : Rat} (hb : 0 ≤ b)
+    (hsq : ratSq a ≤ ratSq b) : a.abs ≤ b := by
+  apply rat_le_of_sq_le (rat_abs_nonneg a) hb
+  rwa [rat_abs_sq]
+
+public theorem dot_vecSub_left {n : Nat} (u v w : RVec n) :
+    dot (vecSub u v) w = dot u w - dot v w := by
+  unfold dot vecSub
+  rw [← finSum_sub]
+  exact finSum_congr fun i => by grind
+
+/-- Monotone chain along `Fin (m + 1) → Nat` from adjacent-step monotonicity. -/
+public theorem fin_mono_of_adj {m : Nat} (f : Fin (m + 1) → Nat)
+    (hstep : ∀ i : Fin m, f i.castSucc ≤ f i.succ)
+    {a b : Fin (m + 1)} (hab : a.val ≤ b.val) : f a ≤ f b := by
+  have aux : ∀ d : Nat, ∀ i : Nat, (hi : i + d < m + 1) →
+      f ⟨i, by omega⟩ ≤ f ⟨i + d, hi⟩ := by
+    intro d; induction d with
+    | zero => intro i _; exact Nat.le_refl _
+    | succ d ih =>
+      intro i hi
+      exact Nat.le_trans (ih i (by omega)) (hstep ⟨i + d, by omega⟩)
+  have h := aux (b.val - a.val) a.val (by omega)
+  have hba : a.val + (b.val - a.val) = b.val := by omega
+  simpa [hba] using h
+
+/-- Zero-Mathlib `Rat` nonnegativity / positivity closer for `Spec/*`. -/
+macro "rat_positivity" : tactic =>
+  `(tactic| repeat first
+    | assumption | exact Rat.le_refl | exact ratSq_nonneg _ | exact rat_abs_nonneg _
+    | exact Rat.natCast_nonneg | exact normSq_nonneg _
+    | apply Rat.mul_nonneg | apply rat_mul_pos | apply rat_div_nonneg | apply rat_div_pos
+    | apply Rat.add_nonneg | apply ratPow_nonneg | apply ratPow_pos | decide)
+
 end
 
 end LeanQbe.T.Examples.NumOpt.Spec

@@ -52,12 +52,6 @@ open LeanQbe.T Float.Model
 
 public section
 
-theorem pow2Nat_eq_natCast : ∀ k : Nat, pow2Nat k = ((2 ^ k : Nat) : Rat)
-  | 0 => rfl
-  | k + 1 => by
-    change 2 * pow2Nat k = ((2 ^ (k + 1) : Nat) : Rat)
-    rw [pow2Nat_eq_natCast k, Nat.pow_succ, Rat.natCast_mul]; grind
-
 theorem pow2Z_ofNat_eq (k : Nat) : pow2Z (k : Int) = ((2 ^ k : Nat) : Rat) := by
   rw [pow2Z_ofNat, pow2Nat_eq_natCast]
 
@@ -194,10 +188,6 @@ theorem unpackSign_eq_f64Sign (b : BitVec 64) :
       have hne : (b.extractLsb' 63 1).toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq h)
       change (b.extractLsb' 63 1).toNat = 1; omega)
     simp [h1]
-
-theorem f64IsFinite_iff_exp_lt (b : BitVec 64) : f64IsFinite b = true ↔ f64Exp b < 2047 := by
-  unfold f64IsFinite f64Exp; simp only [decide_eq_true_eq, BitVec.lt_def]
-  have h2047 : (0x7FF#64 : BitVec 64).toNat = 2047 := rfl; rw [h2047]
 
 private theorem getLsbD_mask11 (j : Nat) :
     (0x7FF#64 : BitVec 64).getLsbD j = decide (j < 11) := by
@@ -560,18 +550,18 @@ public theorem unpack_compare_finite {a b : BitVec 64}
     | notANumber | infinity _ => rw [hub] at hfb; cases hfb
     | zero sb =>
       rw [hub] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
-      rw [← hva, ← hvb]; simp [UnpackedFloat.compare]
+      rw [← hva, ← hvb]; rfl
     | finite sb mb eb hmb =>
       rw [hub] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
       have hpos := rat_mul_pos (Rat.natCast_pos.mpr hmb) (pow2Z_pos eb)
       cases sb
       · simp only [signRat] at hvb; rw [← hva, ← hvb]
-        simp only [UnpackedFloat.compare,
-          show ¬((0 : Rat) < -1 * (mb : Rat) * pow2Z eb) by grind,
+        dsimp only [UnpackedFloat.compare]
+        simp only [show ¬((0 : Rat) < -1 * (mb : Rat) * pow2Z eb) by grind,
           show ¬((0 : Rat) = -1 * (mb : Rat) * pow2Z eb) by grind, ↓reduceIte]
       · simp only [signRat] at hvb; rw [← hva, ← hvb]
-        simp only [UnpackedFloat.compare,
-          show (0 : Rat) < 1 * (mb : Rat) * pow2Z eb by grind, ↓reduceIte]
+        dsimp only [UnpackedFloat.compare]
+        simp only [show (0 : Rat) < 1 * (mb : Rat) * pow2Z eb by grind, ↓reduceIte]
   | finite sa ma ea hma =>
     rw [hua] at hva; simp only [unpackedToRat?, Option.some.injEq] at hva
     have hpa := rat_mul_pos (Rat.natCast_pos.mpr hma) (pow2Z_pos ea)
@@ -581,11 +571,11 @@ public theorem unpack_compare_finite {a b : BitVec 64}
       rw [hub] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
       cases sa
       · simp only [signRat] at hva; rw [← hva, ← hvb]
-        simp only [UnpackedFloat.compare,
-          show -1 * (ma : Rat) * pow2Z ea < (0 : Rat) by grind, ↓reduceIte]
+        dsimp only [UnpackedFloat.compare]
+        simp only [show -1 * (ma : Rat) * pow2Z ea < (0 : Rat) by grind, ↓reduceIte]
       · simp only [signRat] at hva; rw [← hva, ← hvb]
-        simp only [UnpackedFloat.compare,
-          show ¬(1 * (ma : Rat) * pow2Z ea < (0 : Rat)) by grind,
+        dsimp only [UnpackedFloat.compare]
+        simp only [show ¬(1 * (ma : Rat) * pow2Z ea < (0 : Rat)) by grind,
           show ¬(1 * (ma : Rat) * pow2Z ea = (0 : Rat)) by grind, ↓reduceIte]
     | finite sb mb eb hmb =>
       rw [hub] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
@@ -594,7 +584,8 @@ public theorem unpack_compare_finite {a b : BitVec 64}
         (unpacked_bounds_of_unpack b sb mb eb hmb hub)
       cases sa <;> cases sb <;>
         (simp only [signRat] at hva hvb; rw [← hva, ← hvb]
-         simp only [UnpackedFloat.compare, hlex, Option.some.injEq])
+         dsimp only [UnpackedFloat.compare]; try rw [hlex]
+         simp only [Option.some.injEq])
       · by_cases h1 : (ma : Rat) * pow2Z ea < (mb : Rat) * pow2Z eb
         · simp only [h1, ↓reduceIte, Ordering.swap,
             show ¬(-1 * (ma : Rat) * pow2Z ea < -1 * (mb : Rat) * pow2Z eb) by grind,
@@ -621,56 +612,65 @@ public theorem unpack_compare_finite {a b : BitVec 64}
               show ¬(1 * (ma : Rat) * pow2Z ea < 1 * (mb : Rat) * pow2Z eb) by grind,
               show ¬(1 * (ma : Rat) * pow2Z ea = 1 * (mb : Rat) * pow2Z eb) by grind]
 
-private theorem fcmpLeaf_finite_cases {a b : BitVec 64} (ha : f64IsFinite a = true)
-    (hb : f64IsFinite b = true) (o : FCmpOp) :
-    fcmpLeaf o .d a b =
-      match o, (if f64ValRat a < f64ValRat b then Ordering.lt
-                else if f64ValRat a = f64ValRat b then .eq else .gt) with
-      | .eq, .eq | .ne, .lt | .ne, .gt | .lt, .lt | .le, .lt | .le, .eq
-      | .gt, .gt | .ge, .gt | .ge, .eq | .ord, _ => true
-      | _, _ => false := by
-  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]; dsimp only
-  by_cases h1 : f64ValRat a < f64ValRat b
-  · simp only [h1, ↓reduceIte]; cases o <;> rfl
-  · simp only [h1, ↓reduceIte]
-    by_cases h2 : f64ValRat a = f64ValRat b <;> (simp only [h2, ↓reduceIte]; cases o <;> rfl)
-
 theorem fcmpLeaf_eq_rat_lt {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .lt .d a b = true ↔ f64ValRat a < f64ValRat b := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> simp [h1, h2]
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · rename_i h1; exact ⟨fun _ => h1, fun _ => rfl⟩
+  · rename_i h1; split <;> exact ⟨fun h => Bool.noConfusion h, fun h => absurd h h1⟩
+
 theorem fcmpLeaf_eq_rat_le {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .le .d a b = true ↔ f64ValRat a ≤ f64ValRat b := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]; grind
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> (simp [h1, h2] <;> grind)
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · exact ⟨fun _ => by grind, fun _ => rfl⟩
+  · split
+    · exact ⟨fun _ => by grind, fun _ => rfl⟩
+    · exact ⟨fun h => Bool.noConfusion h, fun _ => by grind⟩
+
 theorem fcmpLeaf_eq_rat_gt {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .gt .d a b = true ↔ f64ValRat b < f64ValRat a := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]; grind
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> (simp [h1, h2] <;> grind)
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · exact ⟨fun h => Bool.noConfusion h, fun _ => by grind⟩
+  · split
+    · exact ⟨fun h => Bool.noConfusion h, fun _ => by grind⟩
+    · exact ⟨fun _ => by grind, fun _ => rfl⟩
+
 theorem fcmpLeaf_eq_rat_ge {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .ge .d a b = true ↔ f64ValRat b ≤ f64ValRat a := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]; grind
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> (simp [h1, h2] <;> grind)
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · exact ⟨fun h => Bool.noConfusion h, fun _ => by grind⟩
+  · split
+    · exact ⟨fun _ => by grind, fun _ => rfl⟩
+    · exact ⟨fun _ => by grind, fun _ => rfl⟩
+
 theorem fcmpLeaf_eq_rat_eq {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .eq .d a b = true ↔ f64ValRat a = f64ValRat b := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]; grind
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> simp [h1, h2]
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · exact ⟨fun h => Bool.noConfusion h, fun _ => by grind⟩
+  · split
+    · rename_i h2; exact ⟨fun _ => h2, fun _ => rfl⟩
+    · rename_i h2; exact ⟨fun h => Bool.noConfusion h, fun h => absurd h h2⟩
+
 theorem fcmpLeaf_eq_rat_ne {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .ne .d a b = true ↔ f64ValRat a ≠ f64ValRat b := by
-  rw [fcmpLeaf_finite_cases ha hb]; by_cases h1 : f64ValRat a < f64ValRat b
-  · simp [h1]; grind
-  · by_cases h2 : f64ValRat a = f64ValRat b <;> simp [h1, h2]
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+  split
+  · exact ⟨fun _ => by grind, fun _ => rfl⟩
+  · split
+    · rename_i h2; exact ⟨fun h => Bool.noConfusion h, fun h => absurd h2 h⟩
+    · rename_i h2; exact ⟨fun _ => h2, fun _ => rfl⟩
+
 theorem fcmpLeaf_ord_finite {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .ord .d a b = true := by
-  rw [fcmpLeaf_finite_cases ha hb]
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
+
 theorem fcmpLeaf_uno_finite {a b : BitVec 64} (ha : f64IsFinite a = true)
     (hb : f64IsFinite b = true) : fcmpLeaf .uno .d a b = false := by
-  rw [fcmpLeaf_finite_cases ha hb]
+  unfold fcmpLeaf; rw [unpack_compare_finite ha hb]
 
 theorem unpack_pinf : unpackFloat .d 0x7FF0000000000000#64 = .infinity .positive := rfl
 theorem unpack_ninf : unpackFloat .d 0xFFF0000000000000#64 = .infinity .negative := rfl
@@ -681,7 +681,7 @@ theorem fcmpLeaf_le_pinf {a : BitVec 64} (ha : f64IsFinite a = true) :
   unfold fcmpLeaf; rw [unpack_pinf]
   cases hu : unpackFloat .d a with
   | notANumber | infinity _ => rw [hu] at hfa; cases hfa
-  | zero _ | finite _ _ _ _ => simp [UnpackedFloat.compare]
+  | zero _ | finite _ _ _ _ => rfl
 
 theorem fcmpLeaf_ninf_le {a : BitVec 64} (ha : f64IsFinite a = true) :
     fcmpLeaf .le .d 0xFFF0000000000000#64 a = true := by
@@ -689,7 +689,7 @@ theorem fcmpLeaf_ninf_le {a : BitVec 64} (ha : f64IsFinite a = true) :
   unfold fcmpLeaf; rw [unpack_ninf]
   cases hu : unpackFloat .d a with
   | notANumber | infinity _ => rw [hu] at hfa; cases hfa
-  | zero _ | finite _ _ _ _ => simp [UnpackedFloat.compare]
+  | zero _ | finite _ _ _ _ => rfl
 
 private theorem unpack_eq_inf_iff (a : BitVec 64) (s : UnpackedFloat.Sign) :
     unpackFloat .d a = .infinity s ↔
@@ -729,15 +729,21 @@ theorem fcmpLeaf_eq_pinf_iff (a : BitVec 64) :
     fcmpLeaf .eq .d a 0x7FF0000000000000#64 = true ↔ a = 0x7FF0000000000000#64 := by
   rw [← unpack_eq_inf_iff a .positive]; unfold fcmpLeaf; rw [unpack_pinf]
   cases unpackFloat .d a with
-  | infinity s => cases s <;> (simp [UnpackedFloat.compare] <;> decide)
-  | _ => simp [UnpackedFloat.compare]
+  | infinity s =>
+    cases s
+    · constructor <;> (intro h; cases h)
+    · exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | _ => constructor <;> (intro h; cases h)
 
 theorem fcmpLeaf_eq_ninf_iff (a : BitVec 64) :
     fcmpLeaf .eq .d a 0xFFF0000000000000#64 = true ↔ a = 0xFFF0000000000000#64 := by
   rw [← unpack_eq_inf_iff a .negative]; unfold fcmpLeaf; rw [unpack_ninf]
   cases unpackFloat .d a with
-  | infinity s => cases s <;> (simp [UnpackedFloat.compare] <;> decide)
-  | _ => simp [UnpackedFloat.compare]
+  | infinity s =>
+    cases s
+    · exact ⟨fun _ => rfl, fun _ => rfl⟩
+    · constructor <;> (intro h; cases h)
+  | _ => constructor <;> (intro h; cases h)
 
 /-! ### `ivNextUp`/`ivNextDn` Equivalence and Exact ULP Step Formulas -/
 

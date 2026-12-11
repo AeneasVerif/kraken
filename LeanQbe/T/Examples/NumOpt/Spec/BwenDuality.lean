@@ -34,6 +34,9 @@ namespace LeanQbe.T.Examples.NumOpt.Spec
 
 /-! ## 1. Tier-1 Unified Template: `BwenProblem` -/
 
+/-- Maximum supported problem dimension (`1,048,576`, matching `BWEN_MAX_DIM`). -/
+@[expose] public def bwenMaxDim : Nat := 1048576
+
 /-- Box-Constrained Per-Index-Weighted Elastic Net (`BWEN`) over `Rat`. -/
 public structure BwenProblem (m n : Nat) where
   X : Fin m → Fin n → Rat
@@ -711,12 +714,7 @@ public theorem gap_safe_zero_cert {βstar β : RVec n} {θ : RVec m} {G : Rat}
         rw [rat_abs_eq, rat_abs_eq]; split <;> split <;> grind
       have hsq := rat_sq_le_sq_of_abs_le habs
       grind
-  -- Since βstar is a global minimizer, setting coordinate j to 0 cannot strictly decrease obj:
-  have hmin0 : P.obj βstar ≤ P.obj (setCoord βstar j 0) :=
-    hmin (setCoord βstar j 0) (P.setCoord_boxFeas hstar j h0in)
-  have hsub := P.obj_setCoord_sub βstar j 0
-  have hpen0 : P.penCoord j 0 = 0 := by unfold penCoord ratPosPart ratNegPart ratSq; simp; grind
-  rw [hpen0] at hsub
+  -- Since βstar is a global minimizer, coordinate j is fixed by `coordTarget`:
   have hgain0 : P.coordGain βstar j = 0 := by
     have h1 := P.coordGain_nonneg hstar j
     have h2 : P.obj βstar ≤ P.obj (setCoord βstar j (P.coordTarget βstar j)) :=
