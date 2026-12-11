@@ -866,22 +866,22 @@ Composes `Boot0ValidateSound.bao1xBoot0_validate_image_sound`,
 `Boot0EraseSecretsProof.bao1xBoot0_erase_secrets_sound`, and `Boot0CryptoKat.bao1xBoot0_jumpTo_exec`
 directly on `bao1x-boot0.img` under `Boot0Steps`:
 1. **Acceptance & Handoff:** Any `RustEntryBootRun` over `BOOT0_TO_BOOT1` or `BOOT0_TO_ALTBOOT1`
-   under `SigCheckCallContract env oracle` yields ONE continuous `Boot0Steps env N st0 stEnd` trace
-   landing in **`JumpedToBoot1 stEnd cfg.imgBase`** (`cfg.imgBase ∈ {BOOT1_START, LOADER_START}`,
-   `a0 = KERNEL_START`, `a1 = 0`), with `∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 cfg.imgBase
-   hdr k` (`KeyNotRevoked dmem0 k`, valid header/FC/tag/pubkey/sig), AND whenever
-   `k.val = DEVELOPER_KEY_SLOT`, **`SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec
-   stEnd.mmioLog`**!
-2. **Rejection & Trap:** Any `RustEntryRejectRun` where both `boot_order` configurations fail
-   executes the exact fallback retry (`0x6000_5d3c → 0x6000_5b18`) and exhaustion trap
-   (`0x6000_5d3c → 0x6000_5d48 → die_no_std 0x6000_5e60`), yielding a continuous `Boot0Steps` trace
-   into permanent **`TrappedInBoot0 env stTrap`**! -/
+   under trace-specific `SigCheckRunContract env oracle hRun.valRun` yields ONE continuous
+   `Boot0Steps env N st0 stEnd` trace landing in **`JumpedToBoot1 stEnd cfg.imgBase`**
+   (`cfg.imgBase ∈ {BOOT1_START, LOADER_START}`, `a0 = KERNEL_START`, `a1 = 0`), with
+   `∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 cfg.imgBase hdr k` (`KeyNotRevoked dmem0 k`,
+   valid header/FC/tag/pubkey/sig), AND whenever `k.val = DEVELOPER_KEY_SLOT`,
+   **`SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec stEnd.mmioLog`**!
+2. **Rejection & Trap (Unconditional):** Any `RustEntryRejectRun` where both `boot_order`
+   configurations fail executes the exact fallback retry (`0x6000_5d3c → 0x6000_5b18`) and
+   exhaustion trap (`0x6000_5d3c → 0x6000_5d48 → die_no_std 0x6000_5e60`), yielding a continuous
+   `Boot0Steps` trace into permanent **`TrappedInBoot0 env stTrap`**! -/
 theorem bao1xBoot0_rustEntry_boot_policy
-    (env : MmioEnv 32) (oracle : SigCheckOracle)
-    (hSigContract : SigCheckCallContract env oracle) :
+    (env : MmioEnv 32) (oracle : SigCheckOracle) :
     (∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spMain spVal : BitVec 32)
-       (dmem0 : Mem 32) (st0 stEnd : MmioState 32),
-       RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd →
+       (dmem0 : Mem 32) (st0 stEnd : MmioState 32)
+       (hRun : RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd),
+       SigCheckRunContract env oracle hRun.valRun →
        (∃ N : Nat, Boot0Steps env N st0 stEnd) ∧
        JumpedToBoot1 stEnd cfg.imgBase ∧
        ∃ k : Fin 4,
@@ -897,11 +897,11 @@ theorem bao1xBoot0_rustEntry_boot_policy
        pc32 hRej.stAfterLoop1 = 0x6000_5d48#32 ∧
        TrappedInBoot0 env stTrap) := by
   constructor
-  · intro cfg hdr spMain spVal dmem0 st0 stEnd hRun
+  · intro cfg hdr spMain spVal dmem0 st0 stEnd hRun hSigContract
     -- 1. Soundness of `validate_image` (`stValCall →* stValRet`)
     obtain ⟨⟨nVal, hValSteps⟩, k, hAcc, hOkRes, _, _, _, _⟩ :=
-      bao1xBoot0_validate_image_sound env oracle hSigContract cfg hdr spVal (spMain + 1320#32)
-        0x6000_5c2a#32 dmem0 hRun.stValCall hRun.stValRet hRun.valRun
+      bao1xBoot0_validate_image_sound env oracle cfg hdr spVal (spMain + 1320#32)
+        0x6000_5c2a#32 dmem0 hRun.stValCall hRun.stValRet hRun.valRun hSigContract
     have hKeq : k = hRun.valRun.k := by
       have h1 := hOkRes.keyIdx
       have hKVal : (BitVec.ofNat 32 k.val).toNat = k.val := by
