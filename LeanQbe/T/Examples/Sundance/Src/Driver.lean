@@ -301,7 +301,7 @@ static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
 
 /-! ## 2. `CPC1` `PROB` Validator, Workspace Partitioner & `SATM`/`BVMD`/`LRMD` Loaders -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_prob_loader "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_prob_loader "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -594,7 +594,7 @@ bool drv_load_lrmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 
 /-! ## 3. `"UFMD"` / `"DTMD"` Loader, Congruence Consistency & Occurs-Check Validator -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_ufdt_loader "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_ufdt_loader "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -823,7 +823,7 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 
 /-! ## 4. Independent 47-Op Arbitrary-Width `BitVec` Evaluator (`drv_bv_ops`, `drv_bv_preds`) -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_bv_ops "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_ops "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1146,7 +1146,7 @@ void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_bv_preds "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_preds "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1241,7 +1241,7 @@ void drv_eval_bv_pred(DrvEvalWs &ws, u32 tid, u32 op) {
 
 /-! ## 5. Arithmetic (`BigRat`), Core Bool, UF/DT & Full `PROB` DAG Model Validator -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_arith_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arith_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1455,7 +1455,7 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_arr_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arr_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1556,7 +1556,7 @@ void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_dag_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_dag_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1961,7 +1961,7 @@ extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
 
 /-! ## 6. Unified Theory Router & Fail-Closed Self-Certifying `"SUND"` Gate (`drv_router_gate`) -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_router_gate "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_router_gate "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
