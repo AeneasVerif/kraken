@@ -218,7 +218,7 @@ def planLoadGather {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap)
   | .store v a k =>
     let (live, kPlan, kAny) := planLoadGather inD baseOff .empty k
     (addUsedArg inD v (addUsedArg inD a live), .node1 kPlan, kAny)
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     let (live, kPlan, kAny) := planLoadGather (inD + bs.length) baseOff .empty k
     (addUsedArgs inD args live, .node1 kPlan, kAny)
   | .callTable _ bs idx args k =>
@@ -352,11 +352,11 @@ def loadGatherSweepFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)
     let v' := remapArg inD outD inEnv v
     let a' := remapArg inD outD inEnv a
     .store v' a' (loadGatherSweepFlat inD outD baseOff .empty kPlan k inEnv)
-  | .call f bs args k, inEnv =>
+  | .call f bs (hint := h) args k, inEnv =>
     let kPlan := match plan with | .node1 kp => kp | _ => .leaf
     let args' := remapArgs inD outD inEnv args
     let inEnv' := insertFreshWith (fun _ _ o => o) inD outD bs inEnv
-    .call f bs args'
+    .call f bs (hint := h) args'
       (loadGatherSweepFlat (inD + bs.length) (outD + bs.length) baseOff .empty kPlan k inEnv')
   | .callTable tbl bs idx args k, inEnv =>
     let kPlan := match plan with | .node1 kp => kp | _ => .leaf

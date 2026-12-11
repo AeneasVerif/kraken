@@ -324,14 +324,15 @@ private def peelCrossSpine (rs : List Ty) (facts : List CondThreadOpt.BoolFact) 
       mkApp5 (Lean.mkConst ``LeanQbe.T.TFlat.store) (listTyToExpr rs) (tyToExpr t)
         (argKToExpr t v) (argKToExpr i64 a) ke
     (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
-  | .call f (as := as) bs args k, inD, inE, outD =>
+  | .call f (as := as) bs (hint := hint) args k, inD, inE, outD =>
     let inE' := OptFlatPlanKit.insertTupEnv inD inE
       (CondThreadOpt.freshPVals bs (Tup.levels bs outD) outD)
     let (n, mkK, tf', inD2, inE2, outD2) :=
       peelCrossSpine rs facts k (inD + bs.length) inE' (outD + bs.length)
     let wrapOne (ke : Lean.Expr) :=
-      mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.call) (listTyToExpr rs) (Lean.toExpr f)
-        (listTyToExpr as) (listTyToExpr bs) (tupArgKToExpr as args) ke
+      mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
+        #[listTyToExpr rs, Lean.toExpr f, listTyToExpr as, listTyToExpr bs,
+          tupArgKToExpr as args, ke, inlineHintToExpr hint]
     (n + 1, fun ke => wrapOne (mkK ke), tf', inD2, inE2, outD2)
   | tf, inD, inE, outD => (0, id, tf, inD, inE, outD)
 

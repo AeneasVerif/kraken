@@ -108,7 +108,7 @@ private theorem Expr.checkCallsOk_mono {a b : List SigEntry} (hsub : ∀ x ∈ a
   | .roAddr _ k, h => Expr.checkCallsOk_mono hsub (k ()) h
   | .load _ _ k, h => Expr.checkCallsOk_mono hsub (k ()) h
   | .store _ _ k, h => Expr.checkCallsOk_mono hsub k h
-  | .call _ _ k, h => by
+  | .call _ _ k _, h => by
       simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
       exact ⟨any_sigBeq_mono hsub h.1, Expr.checkCallsOk_mono hsub (k (Tup.units _)) h.2⟩
   | .callTable _ _ _ k, h => by

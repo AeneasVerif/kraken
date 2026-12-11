@@ -733,7 +733,7 @@ private theorem compileTFlat_call_ct [Host]
     {initRegs : RegFile 32} {ra sp1 : BitVec 32} {R : Mem 32 → Prop}
     {src₀ srcPref : LeanQbe.T.CT.LeakTrace} {ps₀ ps : PubState}
     {tgt₀ tgtPref : Kraken.RISCV.CT.LeakTrace 32}
-    {g : Sym} {args : Tup (Arg K) as} {k : TFlat rs}
+    {g : Sym} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs}
     {vs : List ((t : Ty) × Val t)}
     {ls : List ((ts : List Ty) × ContG LeanQbe.T.CT.LeakTrace ts)}
     {lblStack : List (Label × Nat)} {nextLbl : Nat} {prog : Program} {nextLbl' : Nat}
@@ -742,12 +742,12 @@ private theorem compileTFlat_call_ct [Host]
     (hcal_le_sp1 : calleeBudget ≤ sp1.toNat)
     (hcal_fit : calleeBudget ≤ 2 ^ 32)
     (hCallees : CallEnvRelCT Γ allowed called calleeBudget)
-    (hcomp : compileTFlat fnName tmpBase numSlots fb (.call g bs args k)
+    (hcomp : compileTFlat fnName tmpBase numSlots fb (.call g bs (hint := hint) args k)
       vs.length lblStack nextLbl = some (prog, nextLbl'))
-    (hchk : checkTFlat allowed (.call g bs args k) = true)
-    (hcalSub : ∀ c ∈ flatCallees (.call g bs args k), c ∈ called)
-    (hmaxS : maxSlotsFlat (.call g bs args k) vs.length ≤ tmpBase)
-    (_hmaxJ : tmpBase + maxJumpArityFlat (.call g bs args k) ≤ numSlots)
+    (hchk : checkTFlat allowed (.call g bs (hint := hint) args k) = true)
+    (hcalSub : ∀ c ∈ flatCallees (.call g bs (hint := hint) args k), c ∈ called)
+    (hmaxS : maxSlotsFlat (.call g bs (hint := hint) args k) vs.length ≤ tmpBase)
+    (_hmaxJ : tmpBase + maxJumpArityFlat (.call g bs (hint := hint) args k) ≤ numSlots)
     (hls : LabelEnvRelCT finalPost initRegs ra sp1 tmpBase numSlots
       (Reserve calleeBudget sp1 ⋆ Owned pad (sp1 + BitVec.ofNat 32 (4 * (numSlots + 1))) ⋆ R)
       src₀ ps₀ tgt₀ vs ls lblStack)
@@ -759,7 +759,7 @@ private theorem compileTFlat_call_ct [Host]
       s slots m32 m64)
     (hvs : SlotEnvRel vs slots)
     (hwp : wpGen (ctAlignedObs .portable) Γ Q (fun _ _ _ _ _ => False)
-      (denote Val (ContG LeanQbe.T.CT.LeakTrace) (.call g bs args k) vs ls) m64
+      (denote Val (ContG LeanQbe.T.CT.LeakTrace) (.call g bs (hint := hint) args k) vs ls) m64
       (src₀ ++ srcPref))
     (hk0 : WP.IsInfixAt prog Host.prog k0)
     (hK : ∀ {m32' : Mem 32} {m64' : Mem 64} {cK : Program} {nl' : Nat}
@@ -1586,7 +1586,7 @@ theorem compileTFlat_ct [Host]
         compileTFlat_ct hraMod hsp1_eq hsp1_add hsp1_mod16 hcal_le_sp1 hfb_eq hbound_eq
           hbound_fit hcal_fit hps₀Sp hCallees k vs ls lblStack nextLbl
           hk hkchk hcalSub hmaxS hmaxJ hls hpubOk' hbody' hvs hsteps' hwpK k1 hpsK1 hk1
-  | .call _ bs _ k, vs, ls, lblStack, nextLbl, _, _,
+  | .call _ bs _ k _, vs, ls, lblStack, nextLbl, _, _,
       hcomp, hchk, hcalSub, hmaxS, hmaxJ, hls,
       _, _, _, _, _, _, _, hpubOk, hbody, hvs, hsteps, hwp, _, hpsK, hk0 =>
     compileTFlat_call_ct hsp1_mod16 hcal_le_sp1 hcal_fit hCallees hcomp hchk hcalSub hmaxS hmaxJ

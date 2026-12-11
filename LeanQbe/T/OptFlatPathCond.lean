@@ -94,10 +94,10 @@ def rewriteCrossTailFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
       .store (idxArg outD rv) (idxArg outD ra)
         (rewriteCrossTailFlat inD inE inLD inLE outD outLD facts k)
     | _, _ => .hlt
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match toRealArgs? (tupPOut (resolveEnvArgs inD inE args (fun _ => .imm default))) with
     | some rargs =>
-      .call f bs (idxArgs outD rargs)
+      .call f bs (hint := h) (idxArgs outD rargs)
         (rewriteCrossTailFlat (inD + bs.length)
           (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
           inLD inLE (outD + bs.length) outLD facts k)
@@ -249,10 +249,10 @@ def rewriteCrossPlanFlat {rs : List Ty} (inD : Nat) (inE : Trie ((t : Ty) × PVa
       .store (idxArg outD rv) (idxArg outD ra)
         (rewriteCrossPlanFlat inD inE inLD inLE inLE_tgt outD outLD facts pk k)
     | _, _ => .hlt
-  | .node1 pk, .call f bs args k =>
+  | .node1 pk, .call f bs (hint := h) args k =>
     match toRealArgs? (tupPOut (resolveEnvArgs inD inE args (fun _ => .imm default))) with
     | some rargs =>
-      .call f bs (idxArgs outD rargs)
+      .call f bs (hint := h) (idxArgs outD rargs)
         (rewriteCrossPlanFlat (inD + bs.length)
           (insertTupEnv inD inE (freshOptPVals bs (Tup.levels bs outD) outD))
           inLD inLE inLE_tgt (outD + bs.length) outLD facts pk k)

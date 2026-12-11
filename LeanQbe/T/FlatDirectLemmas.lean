@@ -180,12 +180,12 @@ theorem denote_toTFlat_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty
     rw [denoteArg_idxArg_flat hvs hv, denoteArg_idxArg_flat hvs ha]
     dsimp only
     rw [ih vs ls hvs hls]
-  | call f hargs _ ih =>
+  | @call _ _ f _ _ hint _ _ _ _ hargs _ ih =>
     intro vs ls hvs hls
     dsimp only [toTFlat, denote]
     rw [denoteArgs_idxArgs_flat hvs hargs]
     dsimp only
-    refine congrArg (Expr.call f _) (funext fun xs => ?_)
+    refine congrArg (Expr.call f _ · hint) (funext fun xs => ?_)
     have hk := ih (Tup.levels _ vs.length) xs (pushTup xs vs) ls (flatCtxMatch_pushTupV hvs xs) hls
     rwa [pushTup_length xs vs] at hk
   | callTable tbl hidx hargs _ ih =>
@@ -399,7 +399,7 @@ theorem toTFlat_denote_eq {rs : List Ty} :
     obtain ⟨a', hda, hidxa⟩ := denoteArg_idxArg_inv hΓ hvl a hwf.1.2
     dsimp only [denote]; rw [hdv, hda]; dsimp only [toTFlat]
     rw [hidxv, hidxa, toTFlat_denote_eq k hΓ hΔ hvl hll hwf.2]
-  | .call f bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
+  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', hda, hidx⟩ := denoteArgs_idxArgs_inv hΓ hvl args hwf.1
     dsimp only [denote]; rw [hda]; dsimp only [toTFlat]
@@ -655,7 +655,7 @@ theorem exprExtAux_denote_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [denote]; rw [hv, ha]; dsimp only [Expr.extAux, TFlat.extAux]
     exact exprExtAux_denote_eq k hΓ hΔ hwf.2 cs xs hsa
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, hsa => by
+  | .call f bs args k _, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, hsa => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote]; rw [ha]; dsimp only [Expr.extAux, TFlat.extAux]

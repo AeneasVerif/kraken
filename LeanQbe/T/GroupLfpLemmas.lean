@@ -334,12 +334,12 @@ theorem group_store {t : Ty} (v : Arg Val t) (a : Arg Val i64)
 
 /-- A group commutes with a `call` in its entry, for an arbitrary contract `Γ f`. This is the
 step that needs `Js^*`: the source is instantiated once, at `Js^*`, to obtain `P` and `E`. -/
-theorem group_call {f : Sym} {as bs : List Ty} (args : Tup (Arg Val) as)
+theorem group_call {f : Sym} {as bs : List Ty} {hint : InlineHint} (args : Tup (Arg Val) as)
     (k : Tup Val bs → Tup Cont sig → Expr Val Cont rs) (hG : DiagV G) (hD : MonoD D)
-    (hwf : Wf G D (.group bodies fun Js => .call f args fun r => k r Js)
-      (.group bodies fun Js => .call f args fun r => k r Js)) (m : Mem 64) :
-    wp Γ Q X (.group bodies fun Js => .call f args fun r => k r Js) m ↔
-      wp Γ Q X (.call f args fun r => .group bodies (k r)) m := by
+    (hwf : Wf G D (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js)
+      (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js)) (m : Mem 64) :
+    wp Γ Q X (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js) m ↔
+      wp Γ Q X (.call f (hint := hint) args fun r => .group bodies (k r)) m := by
   obtain ⟨hb, hk⟩ := Wf.group_inv hwf
   have hkr : ∀ (r : Tup Val bs) Js₁ Js₂,
       Wf (Tup.zip r r ++ G) (Tup.zip Js₁ Js₂ ++ D) (k r Js₁) (k r Js₂) :=

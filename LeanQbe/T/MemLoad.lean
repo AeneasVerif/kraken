@@ -538,7 +538,7 @@ def analyzeMem {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let (s, r, kt) := analyzeMem next nl baseOff immCache' k
     let w : WriteSpan := ⟨ak, t.bytes⟩
     (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
-  | .call _ (bs := bs) _ k =>
+  | .call _ (bs := bs) _ k _ =>
     let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
   | .callTable _ (bs := bs) _ _ k =>
@@ -646,8 +646,8 @@ def memLoadSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         if t.bytes ≤ 2 ^ 64 then ⟨ak, t, v.mout, v.mkey, v.mlow⟩ :: cache'
         else cache'
       memLoadSweep next baseOff cache'' (mstNode1 sc.2) k)
-  | .call f (bs := bs) args k =>
-    .call f (tupMOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupMOut args) fun xs =>
       memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
         (k (freshMVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
@@ -720,7 +720,7 @@ def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V 
   | .store v a k =>
     let k' := assumeElim k
     if k'.isHlt then .hlt else .store v a k'
-  | .call f args k => .call f args fun xs => assumeElim (k xs)
+  | .call f (hint := h) args k => .call f (hint := h) args fun xs => assumeElim (k xs)
   | .callTable tbl idx args k => .callTable tbl idx args fun xs => assumeElim (k xs)
   | .stackalloc size align body k =>
     .stackalloc size align (fun p d => assumeElim (body p d)) (fun xs => assumeElim (k xs))
@@ -767,7 +767,7 @@ def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
   | .store v a k =>
     let k' := k.assumeElim
     if k'.isHlt then .hlt else .store v a k'
-  | .call f bs args k => .call f bs args k.assumeElim
+  | .call f bs (hint := h) args k => .call f bs (hint := h) args k.assumeElim
   | .callTable tbl bs idx args k => .callTable tbl bs idx args k.assumeElim
   | .stackalloc size align ts body k => .stackalloc size align ts body.assumeElim k.assumeElim
   | .jnz c t e => TFlat.mkJnzAssume c t.assumeElim e.assumeElim

@@ -156,7 +156,7 @@ def readGroupStats (nl : Nat) : Nat → StatTrie → List BlkStat
 mutual
 /-- Single bottom-up `O(N)` pass collecting per-group incoming jump statistics. -/
 def collectStats {rs : List Ty} (nl : Nat) : TFlat rs → StatTree × StatTrie
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k =>
     let (sk, st) := collectStats nl k
     (.node1 sk, st)
@@ -208,7 +208,7 @@ def isThreadSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
 
 /-- Bounded AST node count for `TFlat` (returns `none` if `> budget` or contains `.group`). -/
 def tflatSmallNoGroup? {rs : List Ty} (budget : Nat) : TFlat rs → Option Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k =>
     match budget with
     | 0 => none
@@ -229,7 +229,7 @@ def tflatSmallNoGroup? {rs : List Ty} (budget : Nat) : TFlat rs → Option Nat
 mutual
 /-- Check whether `tf` contains a jump targeting label index `targetIdx`. -/
 def tflatJumpsTo {rs : List Ty} (targetIdx : Nat) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
     tflatJumpsTo targetIdx k
   | .jnz _ t e => tflatJumpsTo targetIdx t || tflatJumpsTo targetIdx e
@@ -331,7 +331,7 @@ structure BlockOracleInfo (rs : List Ty) where
 mutual
 /-- Exact AST node count of a `TFlat` expression (including nested `.group` blocks). -/
 def ctFlatSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k =>
     1 + ctFlatSize k
   | .stackalloc _ _ _ body k => 1 + ctFlatSize body + ctFlatSize k
@@ -349,7 +349,7 @@ mutual
 /-- True iff `tf` contains any `.call` instruction (used to avoid duplicating call sites). -/
 def ctHasCall {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => ctHasCall k
-  | .call _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ => true
+  | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ => true
   | .jnz _ t e => ctHasCall t || ctHasCall e
   | .group bs k => ctBlocksHasCall bs || ctHasCall k
   | _ => false
@@ -381,7 +381,7 @@ mutual
 /-- Accumulate into `acc` (length `n`) the blocks `[0..n)` of a `.group` at de Bruijn label
 offset `shift` directly jumped to by `tf`. -/
 def ctDirectRefs {rs : List Ty} (shift n : Nat) : TFlat rs → List Bool → List Bool
-  | .let_ _ k, acc | .roAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc
+  | .let_ _ k, acc | .roAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k _, acc
   | .callTable _ _ _ _ k, acc | .stackalloc _ _ _ _ k, acc =>
     ctDirectRefs shift n k acc
   | .jnz _ t e, acc => ctDirectRefs shift n e (ctDirectRefs shift n t acc)
@@ -527,7 +527,7 @@ mutual
 def buildCTPlan {rs : List Ty} (env : List (Option (BlockOracleInfo rs))) :
     TFlat rs → StatTree → (splitOnly : Bool := false) → CTPlan
   | .let_ _ k, .node1 sk, s | .roAddr _ k, .node1 sk, s | .load _ _ k, .node1 sk, s
-  | .store _ _ k, .node1 sk, s | .call _ _ _ k, .node1 sk, s
+  | .store _ _ k, .node1 sk, s | .call _ _ _ k _, .node1 sk, s
   | .callTable _ _ _ _ k, .node1 sk, s =>
     .node1 (buildCTPlan env k sk s)
   | .jnz _ t e, .node2 st se, s => .node2 (buildCTPlan env t st s) (buildCTPlan env e se s)
@@ -702,7 +702,7 @@ def validateInline {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     (validateInline b pk (k (.var none))).map (· + 1)
   | b + 1, .node1 pk, .store _ _ k =>
     (validateInline b pk k).map (· + 1)
-  | b + 1, .node1 pk, .call _ (bs := bs) _ k
+  | b + 1, .node1 pk, .call _ (bs := bs) _ k _
   | b + 1, .node1 pk, .callTable _ (bs := bs) _ _ k =>
     (validateInline b pk (k (noneArgTup bs))).map (· + 1)
   | b + 1, .node2 pt pe, .jnz c t e =>
@@ -740,9 +740,10 @@ def rewriteCTInline {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match toRealArg? (flattenArg v), toRealArg? (flattenArg a) with
     | some rv, some ra => .store rv ra (rewriteCTInline pk k)
     | _, _ => .hlt
-  | .node1 pk, .call f args k =>
+  | .node1 pk, .call f (hint := h) args k =>
     match toRealArgs? (flattenArgs args) with
-    | some rargs => .call f rargs fun xs => rewriteCTInline pk (k (toOptArgTup xs))
+    | some rargs =>
+      .call f (hint := h) rargs fun xs => rewriteCTInline pk (k (toOptArgTup xs))
     | none => .hlt
   | .node1 pk, .callTable tbl idx args k =>
     match toRealArg? (flattenArg idx), toRealArgs? (flattenArgs args) with
@@ -932,9 +933,9 @@ def rewriteCTAux {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match toRealArg? (flattenArg v), toRealArg? (flattenArg a) with
     | some rv, some ra => .store rv ra (rewriteCTAux pk k)
     | _, _ => .hlt
-  | .node1 pk, .call f args k =>
+  | .node1 pk, .call f (hint := h) args k =>
     match toRealArgs? (flattenArgs args) with
-    | some rargs => .call f rargs fun xs => rewriteCTAux pk (k (toOptArgTup xs))
+    | some rargs => .call f (hint := h) rargs fun xs => rewriteCTAux pk (k (toOptArgTup xs))
     | none => .hlt
   | .node1 pk, .callTable tbl idx args k =>
     match toRealArg? (flattenArg idx), toRealArgs? (flattenArgs args) with
@@ -1013,7 +1014,7 @@ def validateCTPlan {rs : List Ty} :
   | .node1 pk, .roAddr _ k
   | .node1 pk, .load _ _ k => validateCTPlan pk (k (.var (some ())))
   | .node1 pk, .store _ _ k => validateCTPlan pk k
-  | .node1 pk, .call _ (bs := bs) _ k
+  | .node1 pk, .call _ (bs := bs) _ k _
   | .node1 pk, .callTable _ (bs := bs) _ _ k =>
     validateCTPlan pk (k (toOptArgTup (Tup.units bs)))
   | .node2 pb pk, .stackalloc _ _ (ts := ts) body k =>

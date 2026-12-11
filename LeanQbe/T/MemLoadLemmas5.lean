@@ -108,7 +108,7 @@ public theorem TFlat.wfCheck_assumeElim {rs : List Ty} :
   | Γ, Δ, .let_ _ k, hwf | Γ, Δ, .load _ _ k, hwf | Γ, Δ, .store _ _ k, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf; dsimp only [TFlat.assumeElim]
     split <;> simp_all [TFlat.wfCheck, TFlat.wfCheck_assumeElim]
-  | Γ, Δ, .call f bs args k, hwf => by
+  | Γ, Δ, .call f bs args k _, hwf => by
     simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
   | Γ, Δ, .callTable tbl bs idx args k, hwf => by
@@ -193,7 +193,7 @@ private theorem assumeElim_wp_aux_tf {Γ : Env} {rs : List Ty} :
         · next hk =>
           exact TFlat.isHlt_wp _ k.assumeElim hk (assumeElim_wp_aux_tf k Q X vs ls _ hw.2)
         · simpa [denote, hv, ha] using ⟨hw.1, assumeElim_wp_aux_tf k Q X vs ls _ hw.2⟩
-  | .call f bs args k, Q, X, vs, ls, m, hw => by
+  | .call f bs args k _, Q, X, vs, ls, m, hw => by
     dsimp only [TFlat.assumeElim, denote] at hw ⊢; cases ha : denoteArgs vs args with
     | none => rw [ha] at hw; exact hw
     | some _ => rw [ha] at hw; obtain ⟨P, E, hΓ, hP, hE⟩ := hw; exact ⟨P, E, hΓ,

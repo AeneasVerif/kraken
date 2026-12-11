@@ -92,7 +92,7 @@ theorem wpGen_ctAligned_iff_ctDefault_of_noStores (prof : LeanQbe.T.CT.DoitProfi
       exact exists_congr fun v => and_congr_right fun _ =>
         wpGen_ctAligned_iff_ctDefault_of_noStores prof k (⟨t, v⟩ :: vs) ls m _ hns
   | .store _ _ _, _, _, _, _, hns => by cases hns
-  | .call g bs args k, vs, ls, m, tr, hns => by
+  | .call g bs args k _, vs, ls, m, tr, hns => by
     simp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hda : denoteArgs vs args with

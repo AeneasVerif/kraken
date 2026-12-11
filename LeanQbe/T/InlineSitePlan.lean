@@ -7,24 +7,27 @@ module
 public import LeanQbe.T.InlinePlan
 
 /-!
-# Per-Call-Site Inlining Plans (`SiteInlPlan`) and Target-Aware Per-Site Heuristic
+# Per-Call-Site Inlining Plans, Target Profiles, and Hybrid Override Lattice (`InlineSitePlan`)
 
-Phase 1 of the hybrid per-call-site inlining architecture with zero `IL.lean` / `Claims` diff:
+Implements the hybrid per-call-site inlining engine and planner (`INL-1` + `INL-2`):
 
 * `SiteInlPlan := List (Sym × List (Option Sym))`: untrusted per-caller DFS-preorder decision trace
   mapping each original `.call` site in a caller to `some calleeName` (inline) or `none` (leave
   out-of-line).
 * `SiteTree` / `splitSiteExpr` / `inlineExprSiteTree` / `Func.inlineSite` / `Fn.inlineSite`:
-  100%-PHOAS per-call-site inlining engine reusing `spliceRet` and `lookupCallee`.
+  100%-PHOAS per-call-site inlining engine reusing `spliceRet` and `lookupCallee` while preserving
+  surviving call-site `{hint : InlineHint}` annotations and passing `.callTable` through intact.
 * `inlineFnsSitePlan` / `inlineFnsSitePlanCands` / `Module.inlineSitePlan`: callee-first
   site-plan inlining with per-function `Fn.renorm`.
-* `inlPlanToSitePlan`: adapter converting legacy per-`(caller, callee)` `InlPlan` to `SiteInlPlan`.
+* `inlPlanToSitePlan`: adapter converting legacy per-`(caller, callee)` `InlPlan` to `SiteInlPlan`
+  (respecting `.noinline` call-site hints identically to `inlineExpr`).
 * `InlineTargetProfile` (`.x64`, `.arm64`, `.fastinterp`): 8-parameter target cost profile.
-* `InlSiteInfo` / `FnSiteSummary` / `Fn.siteSummary`: `O(N)` per-site loop-depth, live-across
-  GPR pressure, cold-branch detection, and constant-argument analysis in exact DFS preorder.
-* `siteInlPlanFor` / `Module.optInlineSiteFor`: target-aware per-site heuristic planner with
-  loop-depth weighting, automatic cold-path detection, single-site zero-growth bonus, constant-arg
-  specialization bonus, and score-prioritized per-caller effective-size budgeting.
+* `InlSiteInfo` / `FnSiteSummary` / `Fn.siteSummary`: `O(N)` per-site `InlineHint`, loop-depth,
+  live-across GPR pressure, cold-branch detection, and constant-argument analysis in DFS preorder.
+* `SiteInlineAction` / `resolveSiteAction` / `siteInlPlanFor` / `Module.optInlineSiteFor`:
+  3-level precedence lattice (call-site `InlineHint` > callee `FnInlineAttr` > target-aware
+  `InlineTargetProfile` heuristic) with automatic `.cold`-callee branch propagation and
+  score-prioritized per-caller effective-size budgeting.
 -/
 
 set_option autoImplicit false
@@ -82,7 +85,7 @@ def exprCallSyms {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Li
   | .roAddr _ k => exprCallSyms (k ())
   | .load _ _ k => exprCallSyms (k ())
   | .store _ _ k => exprCallSyms k
-  | .call f (bs := bs) _ k => f :: exprCallSyms (k (Tup.units bs))
+  | .call f (bs := bs) _ k _ => f :: exprCallSyms (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprCallSyms (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprCallSyms (body () ()) ++ exprCallSyms (k (Tup.units ts))
@@ -111,7 +114,7 @@ def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
   | .roAddr _ k => splitSiteExpr ds (k ())
   | .load _ _ k => splitSiteExpr ds (k ())
   | .store _ _ k => splitSiteExpr ds k
-  | .call _ (bs := bs) _ k =>
+  | .call _ (bs := bs) _ k _ =>
       match ds with
       | [] => (.call none .empty, [])
       | d :: rest =>
@@ -146,14 +149,15 @@ end
 mutual
 /-- Inline selected `.call` sites in `Expr V L rs` guided by `SiteTree`.
 Only splices at a `.call f` when the tree node carries `some nm` with `nm == f` and
-`lookupCallee cands f as bs = some callee`; any mismatch safely leaves the call out-of-line. -/
+`lookupCallee cands f as bs = some callee`; any mismatch safely leaves the call out-of-line
+with its original `{hint}` preserved. -/
 def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (t : SiteTree) : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExprSiteTree cands t (k xs)
   | .roAddr sym k => .roAddr sym fun v => inlineExprSiteTree cands t (k v)
   | .load ty a k => .load ty a fun v => inlineExprSiteTree cands t (k v)
   | .store v a k => .store v a (inlineExprSiteTree cands t k)
-  | .call f (as := as) (bs := bs) args k =>
+  | .call f (as := as) (bs := bs) (hint := h) args k =>
       let (dec, tk) := match t with
         | .call d tk => (d, tk)
         | _ => (none, .empty)
@@ -165,11 +169,11 @@ def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type
                 .group (sig := [bs])
                   (fun _ => .cons (fun xs => inlineExprSiteTree cands tk (k xs)) .nil)
                   (fun Js => spliceRet Js.1 (callee (Arg V) L args))
-            | none => .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+            | none => .call f (hint := h) args fun xs => inlineExprSiteTree cands tk (k xs)
           else
-            .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+            .call f (hint := h) args fun xs => inlineExprSiteTree cands tk (k xs)
       | none =>
-          .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+          .call f (hint := h) args fun xs => inlineExprSiteTree cands tk (k xs)
   | .callTable tbl idx args k =>
       .callTable tbl idx args fun xs => inlineExprSiteTree cands t (k xs)
   | .stackalloc size align body k =>
@@ -249,9 +253,11 @@ def Module.inlineSitePlan (M : Module) (plan : SiteInlPlan) : Module :=
 
 /-! ## 3. Legacy `InlPlan` to `SiteInlPlan` adapter -/
 
-/-- Expand a legacy callee-name list `callees` into per-site DFS-preorder decisions for `fn`. -/
+/-- Expand a legacy callee-name list `callees` into per-site DFS-preorder decisions for `fn`,
+skipping any site explicitly marked `.noinline` (matching `inlineExpr`). -/
 def fnInlPlanDecisions (callees : List Sym) (fn : Fn) : List (Option Sym) :=
-  (fnCallSyms fn).map fun f => if callees.contains f then some f else none
+  (fnCallSiteHints fn).map fun (f, h) =>
+    if h != .noinline && callees.contains f then some f else none
 
 /-- Convert a legacy `InlPlan` into an equivalent `SiteInlPlan` over a function list `fns`. -/
 def inlPlanToSitePlanFns (plan : InlPlan) (fns : List Fn) : SiteInlPlan :=
@@ -280,7 +286,7 @@ structure InlineTargetProfile where
   maxCallerEffSize : Nat := 1200
   /-- Spill penalty per register exceeding `availGprs` (`14` x64, `10` arm64, `0` fastinterp). -/
   spillPenaltyPerReg : Nat := 14
-  /-- Max candidate effective-IR size eligible for inlining (`240` native, `480` fastinterp). -/
+  /-- Max candidate effective-IR size eligible for heuristic inlining (`240` native, `480` FI). -/
   maxCandEffSize : Nat := 240
   /-- Penalty per callee loop when inlining at a non-loop (`loopDepth = 0`) site. -/
   coldLoopPenalty : Nat := 20
@@ -332,11 +338,14 @@ def inlCountImmArgs : {ts : List Ty} → Tup (Arg (fun _ => Nat)) ts → Nat
   | _ :: _, (.var _, as) => inlCountImmArgs as
 
 mutual
-/-- Compact first-order control/dataflow skeleton for per-site analysis, tracking constant
-argument counts and distinguishing normal `.ret` from cold `.exit`/`.hlt` terminators. -/
+/-- Compact first-order control/dataflow skeleton for per-site analysis, tracking call-site
+`InlineHint`s, constant argument counts, indirect `callTable` steps, and cold `.exit`/`.hlt`
+terminators. -/
 inductive InlSiteCNode where
   | step (cost : Nat) (nv : Nat) (uses : List Nat) (k : InlSiteCNode)
-  | call (f : Sym) (nv : Nat) (uses : List Nat) (constArgs : Nat) (k : InlSiteCNode)
+  | call (f : Sym) (hint : InlineHint) (nv : Nat) (uses : List Nat) (constArgs : Nat)
+      (k : InlSiteCNode)
+  | callTbl (nv : Nat) (uses : List Nat) (k : InlSiteCNode)
   | jnz (uses : List Nat) (t e : InlSiteCNode)
   | jmp (j : Nat) (uses : List Nat)
   | ret (uses : List Nat)
@@ -372,11 +381,11 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
       .step 1 nv (inlArgVars a) (toInlSiteCNode (nv + 1) nl (k nv))
   | .store v a k =>
       .step 1 nv (inlNatUnion (inlArgVars v) (inlArgVars a)) (toInlSiteCNode nv nl k)
-  | .call f (bs := bs) args k =>
-      .call f nv (inlTupVars args) (inlCountImmArgs args)
+  | .call f (bs := bs) (hint := h) args k =>
+      .call f h nv (inlTupVars args) (inlCountImmArgs args)
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .callTable _ (bs := bs) idx args k =>
-      .step 1 nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
+      .callTbl nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .stackalloc _ _ (ts := ts) body k =>
       .stack nv (toInlSiteCNode (nv + 1) 1 (body nv 0))
@@ -405,7 +414,8 @@ end
 symbol in `coldCallees`. -/
 def isColdSiteArm (coldCallees : List Sym) : InlSiteCNode → Bool
   | .step _ _ _ k => isColdSiteArm coldCallees k
-  | .call f _ _ _ k => coldCallees.contains f || isColdSiteArm coldCallees k
+  | .call f _ _ _ _ k => coldCallees.contains f || isColdSiteArm coldCallees k
+  | .callTbl _ _ k => isColdSiteArm coldCallees k
   | .jnz _ t e => isColdSiteArm coldCallees t && isColdSiteArm coldCallees e
   | .coldTerm _ => true
   | .ret _ | .jmp _ _ => false
@@ -419,7 +429,10 @@ def sweepInlSiteCNode (lblReach lblLive : List (Nat × List Nat)) :
   | .step _ nv uses k =>
       let (rk, lk, lr, ll) := sweepInlSiteCNode lblReach lblLive k
       (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
-  | .call _ nv uses _ k =>
+  | .call _ _ nv uses _ k =>
+      let (rk, lk, lr, ll) := sweepInlSiteCNode lblReach lblLive k
+      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
+  | .callTbl nv uses k =>
       let (rk, lk, lr, ll) := sweepInlSiteCNode lblReach lblLive k
       (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
   | .jnz uses t e =>
@@ -458,6 +471,7 @@ end
 /-- Per-call-site static analysis record emitted in exact DFS preorder of original `.call`s. -/
 structure InlSiteInfo where
   callee : Sym
+  hint : InlineHint := .auto
   loopDepth : Nat
   liveAcross : Nat
   inColdBranch : Bool
@@ -476,15 +490,21 @@ def collectInlSiteCNode (coldCallees : List Sym) (loopLbls : List Nat)
       let lkPre := lk.filter (· < nv)
       let lv0 := inlNatUnion lkPre uses
       (rk, lv0, cost + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls, sitesK)
-  | .call f nv uses constArgs k =>
+  | .call f h nv uses constArgs k =>
       let (rk, lk, szK, pkK, nCalls, sitesK) :=
         collectInlSiteCNode coldCallees loopLbls lblReach lblLive enclLoops inCold k
       let lkPre := lk.filter (· < nv)
       let lv0 := inlNatUnion lkPre uses
       let activeLoops := enclLoops.filter (fun lp => rk.contains lp)
       let site : InlSiteInfo :=
-        ⟨f, activeLoops.length, lkPre.length, inCold || coldCallees.contains f, constArgs⟩
+        ⟨f, h, activeLoops.length, lkPre.length, inCold || coldCallees.contains f, constArgs⟩
       (rk, lv0, 2 + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls + 1, site :: sitesK)
+  | .callTbl nv uses k =>
+      let (rk, lk, szK, pkK, nCalls, sitesK) :=
+        collectInlSiteCNode coldCallees loopLbls lblReach lblLive enclLoops inCold k
+      let lkPre := lk.filter (· < nv)
+      let lv0 := inlNatUnion lkPre uses
+      (rk, lv0, 2 + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls + 1, sitesK)
   | .jnz uses t e =>
       let coldT := inCold || isColdSiteArm coldCallees t
       let coldE := inCold || isColdSiteArm coldCallees e
@@ -565,7 +585,7 @@ def Fn.siteSummary (fn : Fn) (coldCallees : List Sym := []) : FnSiteSummary :=
     collectInlSiteCNode coldCallees loopLbls lr3 ll3 [] false cn
   ⟨fn.name, effSz, loopLbls.length, nCalls, Nat.max pk fn.as.length, isCold, sites⟩
 
-/-! ## 6. Target-aware per-site scoring and `siteInlPlanFor` planner -/
+/-! ## 6. Hybrid 3-level precedence lattice and target-aware `siteInlPlanFor` planner -/
 
 /-- Estimated inlining benefit for one call site under `profile`:
 loop-depth hotness multiplier (`0.1x` cold, `1x` `d=0`, `4x` `d=1`, `8x` `d≥2`) times
@@ -599,12 +619,63 @@ def InlineTargetProfile.siteCost (profile : InlineTargetProfile) (totalSites : N
     else 0
   baseDup + multiDup + spillCost + loopPenalty
 
-/-- True iff inlining `callee` at `site` has non-negative net benefit under `profile`. -/
+/-- True iff heuristic inlining of `callee` at `site` has non-negative net benefit under
+`profile`. -/
 def InlineTargetProfile.allowSite (profile : InlineTargetProfile) (totalSites : Nat)
     (site : InlSiteInfo) (callee : FnSiteSummary) : Bool :=
   !callee.isCold &&
   callee.effSize ≤ profile.maxCandEffSize &&
   profile.siteBenefit totalSites site callee ≥ profile.siteCost totalSites site callee
+
+/-- Resolved per-call-site action after applying the 3-level hybrid precedence lattice:
+call-site `InlineHint` > callee `FnInlineAttr` > `InlineTargetProfile` heuristic. -/
+inductive SiteInlineAction where
+  | skip
+  | forceAlways
+  | inlineWithinCap (priorityScore : Nat)
+  deriving DecidableEq, Repr
+
+/-- Extract all callee symbols explicitly marked `FnInlineAttr.cold` in `fnAttrs`. -/
+def coldSymsOfAttrs (fnAttrs : FnInlineAttrs) : List Sym :=
+  fnAttrs.filterMap fun (nm, attr) => if attr == .cold then some nm else none
+
+/-- Resolve the 3-level precedence lattice (`site.hint` > `FnInlineAttr` > `profile.allowSite`)
+for an available acyclic internal `callee` at call site `site`:
+1. Call-site `.noinline` -> `.skip` (overrides callee `.inline` / `.alwaysInline`).
+2. Call-site `.alwaysInline` -> `.forceAlways` (overrides callee `.noinline` / `.cold`,
+   `keepOutOfLine`, and caller/candidate size caps).
+3. Call-site `.inline` -> `.inlineWithinCap` with highest priority (overrides callee
+   `.noinline` / `.cold`, `keepOutOfLine`, `maxCandEffSize`, and `allowSite` cost check, while
+   respecting `profile.maxCallerEffSize`).
+4. Call-site `.auto` -> defers to `lookupFnInlineAttr fnAttrs callee.name` (and `keepOutOfLine`):
+   - `keepOutOfLine` or `.noinline` or `.cold` -> `.skip`
+   - `.alwaysInline` -> `.forceAlways`
+   - `.inline` -> `.inlineWithinCap` on non-cold paths within `maxCandEffSize`
+   - `.auto` -> `profile.allowSite` heuristic when `!coldCallees.contains callee.name`. -/
+def resolveSiteAction (profile : InlineTargetProfile) (totalSites : Nat)
+    (fnAttrs : FnInlineAttrs) (keepOutOfLine coldCallees : List Sym)
+    (site : InlSiteInfo) (callee : FnSiteSummary) : SiteInlineAction :=
+  let ben := profile.siteBenefit totalSites site callee
+  match site.hint with
+  | .noinline => .skip
+  | .alwaysInline => .forceAlways
+  | .inline => .inlineWithinCap (1000000 + ben)
+  | .auto =>
+      if keepOutOfLine.contains callee.name then .skip
+      else
+        match lookupFnInlineAttr fnAttrs callee.name with
+        | .noinline | .cold => .skip
+        | .alwaysInline => .forceAlways
+        | .inline =>
+            if !site.inColdBranch && !callee.isCold && !coldCallees.contains callee.name &&
+                callee.effSize ≤ profile.maxCandEffSize then
+              .inlineWithinCap (500000 + ben)
+            else .skip
+        | .auto =>
+            if !coldCallees.contains callee.name &&
+                profile.allowSite totalSites site callee then
+              .inlineWithinCap (ben - profile.siteCost totalSites site callee)
+            else .skip
 
 /-- Candidate site entry ranked by `(netScore DESC, calleeEffSize ASC, siteIdx ASC)`. -/
 structure RankedSite where
@@ -624,7 +695,8 @@ def insertRankedSite (p : RankedSite) : List RankedSite → List RankedSite
           (p.effSize < q.effSize || (p.effSize == q.effSize && p.idx ≤ q.idx)))
       if better then p :: q :: qs else q :: insertRankedSite p qs
 
-/-- Sort candidate sites by descending priority so hotter sites claim caller budget first. -/
+/-- Sort candidate sites by descending priority so higher-precedence and hotter sites claim caller
+budget first. -/
 def sortRankedSites : List RankedSite → List RankedSite
   | [] => []
   | p :: ps => insertRankedSite p (sortRankedSites ps)
@@ -634,71 +706,81 @@ def enumSitesAux (idx : Nat) : List InlSiteInfo → List (Nat × InlSiteInfo)
   | [] => []
   | s :: rest => (idx, s) :: enumSitesAux (idx + 1) rest
 
-/-- Select per-site DFS-preorder inline decisions for `caller` under `profile`, prioritizing
-highest net-benefit sites within `profile.maxCallerEffSize`. -/
+/-- Select per-site DFS-preorder inline decisions for `caller` under `profile`, honoring
+`.forceAlways` unconditionally and prioritizing `.inlineWithinCap` sites within
+`profile.maxCallerEffSize`. -/
 def selectSitesForCaller (profile : InlineTargetProfile) (siteCounts : List (Sym × Nat))
-    (keepOutOfLine coldCallees : List Sym) (cands : List (Fn × FnSiteSummary))
-    (caller : FnSiteSummary) : List (Option Sym) :=
+    (fnAttrs : FnInlineAttrs) (keepOutOfLine coldCallees : List Sym)
+    (cands : List (Fn × FnSiteSummary)) (caller : FnSiteSummary) : List (Option Sym) :=
   let indexed := enumSitesAux 0 caller.sites
-  let ranked := indexed.filterMap fun (idx, site) =>
-    if keepOutOfLine.contains site.callee || coldCallees.contains site.callee then none
-    else
+  let (initSz, forcedIdxs, ranked) := indexed.foldr
+    (fun (idx, site) (curSz, fAcc, rAcc) =>
       match cands.find? (fun p => p.1.name == site.callee) with
-      | none => none
+      | none => (curSz, fAcc, rAcc)
       | some (_, cal) =>
           let totalSites := lookupCallSite siteCounts cal.name
-          if profile.allowSite totalSites site cal then
-            let ben := profile.siteBenefit totalSites site cal
-            let cst := profile.siteCost totalSites site cal
-            some ⟨idx, site.callee, cal.effSize, ben - cst⟩
-          else none
+          match resolveSiteAction profile totalSites fnAttrs keepOutOfLine coldCallees
+              site cal with
+          | .skip => (curSz, fAcc, rAcc)
+          | .forceAlways => (curSz + cal.effSize, idx :: fAcc, rAcc)
+          | .inlineWithinCap score =>
+              (curSz, fAcc, ⟨idx, site.callee, cal.effSize, score⟩ :: rAcc))
+    (caller.effSize, [], [])
   let sorted := sortRankedSites ranked
   let (_, accepted) := sorted.foldl (fun (curSz, acc) r =>
     let nextSz := curSz + r.effSize
     if nextSz ≤ profile.maxCallerEffSize then (nextSz, r.idx :: acc)
     else (curSz, acc)
-  ) (caller.effSize, [])
+  ) (initSz, forcedIdxs)
   indexed.map fun (idx, site) =>
     if accepted.contains idx then some site.callee else none
 
-/-- Callee-first fold computing a per-call-site `SiteInlPlan` under `profile`, updating each
-candidate's summary after inlining so callers see post-inline `effSize` and `peakLive`. -/
+/-- Callee-first fold computing a per-call-site `SiteInlPlan` under `profile` and `fnAttrs`,
+retaining every processed internal function in `cands` (so call-site `.inline`/`.alwaysInline`
+overrides can target any preceding callee) and updating post-inline summaries. -/
 def siteInlPlanForAux (profile : InlineTargetProfile) (siteCounts : List (Sym × Nat))
-    (keepOutOfLine : List Sym) :
+    (fnAttrs : FnInlineAttrs) (keepOutOfLine : List Sym) :
     List Sym → List (Fn × FnSiteSummary) → List Fn → SiteInlPlan
   | _, _, [] => []
   | coldCallees, cands, fn :: rest =>
       let callerSummary := fn.siteSummary coldCallees
       let ds :=
-        selectSitesForCaller profile siteCounts keepOutOfLine coldCallees cands callerSummary
+        selectSitesForCaller profile siteCounts fnAttrs keepOutOfLine coldCallees
+          cands callerSummary
       let hasAny := ds.any Option.isSome
       let fn' :=
         if hasAny then
-          let candsFns := (siteDecisionTargets ds).filterMap (lookupFnByName (cands.map Prod.fst))
+          let candsFns :=
+            (siteDecisionTargets ds).filterMap (lookupFnByName (cands.map Prod.fst))
           (fn.inlineSite candsFns ds).renorm
         else fn
       let postSummary := if hasAny then fn'.siteSummary coldCallees else callerSummary
+      let attrIsCold := lookupFnInlineAttr fnAttrs fn'.name == .cold
       let coldCallees' :=
-        if postSummary.isCold && !coldCallees.contains fn'.name then fn'.name :: coldCallees
+        if (postSummary.isCold || attrIsCold) && !coldCallees.contains fn'.name then
+          fn'.name :: coldCallees
         else coldCallees
-      let cands' :=
-        if !keepOutOfLine.contains fn'.name && !postSummary.isCold &&
-            postSummary.effSize ≤ profile.maxCandEffSize then
-          (fn', postSummary) :: cands
-        else cands
-      let restPlan := siteInlPlanForAux profile siteCounts keepOutOfLine coldCallees' cands' rest
+      let cands' := (fn', postSummary) :: cands
+      let restPlan :=
+        siteInlPlanForAux profile siteCounts fnAttrs keepOutOfLine coldCallees' cands' rest
       if hasAny then (fn.name, ds) :: restPlan else restPlan
 
 /-- Compute a target-aware per-call-site `SiteInlPlan` for module `M` under `profile`
-(`.x64`, `.arm64`, or `.fastinterp`), with optional `keepOutOfLine` and `coldCallees` hints. -/
+(`.x64`, `.arm64`, or `.fastinterp`), resolving call-site `InlineHint` > callee `FnInlineAttr` >
+target heuristic, with optional `keepOutOfLine` and `coldCallees` tables. -/
 def siteInlPlanFor (profile : InlineTargetProfile) (M : Module)
-    (keepOutOfLine : List Sym := []) (coldCallees : List Sym := []) : SiteInlPlan :=
+    (fnAttrs : FnInlineAttrs := []) (keepOutOfLine : List Sym := [])
+    (coldCallees : List Sym := []) : SiteInlPlan :=
   let siteCounts := fnsCallSites M.fns
-  siteInlPlanForAux profile siteCounts keepOutOfLine coldCallees [] M.fns
+  let initCold :=
+    (coldSymsOfAttrs fnAttrs).foldr
+      (fun nm acc => if acc.contains nm then acc else nm :: acc) coldCallees
+  siteInlPlanForAux profile siteCounts fnAttrs keepOutOfLine initCold [] M.fns
 
-/-- Run verified target-aware per-call-site inlining + renormalization on `M`. -/
+/-- Run verified target-aware hybrid per-call-site inlining + renormalization on `M`. -/
 def Module.optInlineSiteFor (M : Module) (profile : InlineTargetProfile)
-    (keepOutOfLine : List Sym := []) (coldCallees : List Sym := []) : Module :=
-  M.inlineSitePlan (siteInlPlanFor profile M keepOutOfLine coldCallees)
+    (fnAttrs : FnInlineAttrs := []) (keepOutOfLine : List Sym := [])
+    (coldCallees : List Sym := []) : Module :=
+  M.inlineSitePlan (siteInlPlanFor profile M fnAttrs keepOutOfLine coldCallees)
 
 end LeanQbe.T

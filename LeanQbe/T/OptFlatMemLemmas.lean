@@ -231,7 +231,7 @@ private theorem memLoadSweepFlat_both :
               mstNode1 sc.2) hΓ hm hk)
       · simp only [hsz, ↓reduceIte]
         exact congrArg (TFlat.store _ _) (ih (baseOff, kbase, mstNode1 sc.2) hΓ hm hk),
-    @fun rs as Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ f bs args k hΓ _ _ hm hwf ih => by
+    @fun rs as Γ Δ vs ls inD outD inE hint ⟨baseOff, _, mst⟩ f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
       simp only [memLoadSweepFlat, denote]; rw [hda]; simp only [memLoadSweep, toTFlat]
@@ -239,7 +239,7 @@ private theorem memLoadSweepFlat_both :
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
         (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih (baseOff, [], mstNode1 (mstBody mst))
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs as Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ tbl bs idx args k hΓ _ _ hm hwf ih => by
@@ -550,12 +550,12 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     dsimp only [denote, LeanQbe.T.divConst]; rw [hv1, hv2, ha1, ha2]
     dsimp only [LeanQbe.T.divConst]; rw [flattenArg_varLift, flattenArg_varLift]
     exact congrArg (Expr.store v' a') (denote_divConst_eq_of_noDivRem k hΓ hΔ hk hdiv)
-  | .call f bs args k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+  | .call f bs (hint := hint) args k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
     obtain ⟨ha, hk⟩ := wf_call hwf
     obtain ⟨args', h1, h2⟩ := denoteArgs_liftEnv hΓ args ha
     dsimp only [denote, LeanQbe.T.divConst]; rw [h1, h2]; dsimp only [LeanQbe.T.divConst]
     rw [flattenArgs_varLift]
-    refine congrArg (Expr.call f args') (funext fun xs => ?_)
+    refine congrArg (Expr.call f args' · hint) (funext fun xs => ?_)
     rw [liftEnv_pushTup]
     exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv
   | .callTable tbl bs idx args k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by

@@ -283,13 +283,13 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
         dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
         exact congrArg (TFlat.store _ _) (ih _ hΓ hmV hmL hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,
-    @fun _ _ Δ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hmL hwf ih => by
+    @fun _ _ Δ _ _ inVD outVD _ _ inVE _ hint plan f bs args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
       cases plan with
       | node1 _ =>
         dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
-        refine congrArg (TFlat.call f bs _) ?_
+        refine congrArg (TFlat.call f bs _ · hint) ?_
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
         exact ih _ (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk
@@ -784,7 +784,7 @@ private theorem rewriteSpecFlat_both {rs : List Ty} :
         refine congrArg (TFlat.store _ _)
           (ih (outVD' := outVD) (outLD' := outLD) pk hΓ hmV hlr hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,
-    @fun _ _ Δ _ _ inVD outVD _ outLD inVE _ plan f bs args k hΓ _ hmV hlr hwf ih => by
+    @fun _ _ Δ _ _ inVD outVD _ outLD inVE _ hint plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
       cases plan with
@@ -792,7 +792,7 @@ private theorem rewriteSpecFlat_both {rs : List Ty} :
         dsimp only [rewriteSpecExpr, rewriteSpecFlat, toTFlat]
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
-        refine congrArg (TFlat.call f bs _)
+        refine congrArg (TFlat.call f bs _ · hint)
           (ih (outVD' := outVD + bs.length) (outLD' := outLD) pk
             (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,

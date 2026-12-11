@@ -556,7 +556,7 @@ private theorem compileTFlat_isSimplePic {fnName : Sym} {tmpBase numSlots fb : N
         rcases h with ⟨rfl, rfl⟩
         exact isSimplePicProg_append
           (isSimplePicProg_emitStoreHeap h1) (compileTFlat_isSimplePic k _ _ _ h2)
-  | .call _ bs args k, nv, lblStack, nextLbl, _, _, h => by
+  | .call _ bs args k _, nv, lblStack, nextLbl, _, _, h => by
     simp only [compileTFlat] at h
     cases hA : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
     | none => simp [hA] at h

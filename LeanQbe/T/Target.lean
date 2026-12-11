@@ -870,7 +870,7 @@ mutual
   | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOk I
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
-  | .call _ (as := as) (bs := bs) _ k =>
+  | .call _ (as := as) (bs := bs) _ k _ =>
     (I.assignArgs as).isSome && (I.assignRets bs).isSome && (k (Tup.units bs)).backendOk I
   | .callTable _ (as := as) (bs := bs) _ _ k =>
     I.frame.callIdxReg?.isSome && I.isLegalTy i32 &&

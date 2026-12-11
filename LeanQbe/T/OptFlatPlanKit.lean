@@ -114,9 +114,9 @@ mutual
     let v' := sp.argOut (resolveEnvArg inD inE v sp.dflt)
     let a' := sp.argOut (resolveEnvArg inD inE a sp.dflt)
     .store (idxArg outD v') (idxArg outD a') (sp.run k inD inE outD s)
-  | .call f bs args k, inD, inE, outD, s =>
+  | .call f bs (hint := h) args k, inD, inE, outD, s =>
     let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args sp.dflt)
-    .call f bs (idxArgs outD args')
+    .call f bs (hint := h) (idxArgs outD args')
       (sp.run k (inD + bs.length) (insertTupEnv inD inE (sp.freshTup bs outD))
         (outD + bs.length) s)
   | .callTable tbl bs idx args k, inD, inE, outD, s =>
@@ -209,7 +209,7 @@ mutual
 /-- Generic `O(N)` `TFlat` `BoolL` plan validator matching `validateBoolLPhoas`. -/
 @[expose] def validateBoolLFlat {rs : List Ty} (plan : BoolLPlan GroupBoolSpec)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × SgpImpl.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k =>
     match plan with | .node1 pk => validateBoolLFlat pk inLD inLE k | _ => false
   | .stackalloc _ _ ts body k => match plan with
@@ -253,7 +253,7 @@ mutual
   | .roAddr _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .load _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .store _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk k | _ => false
-  | .call _ (bs := bs) _ k =>
+  | .call _ (bs := bs) _ k _ =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
   | .callTable _ (bs := bs) _ _ k =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false

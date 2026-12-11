@@ -94,7 +94,7 @@ same-depth address reassociation runs in loop-free functions too. -/
     let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
     (.node1 false tk, isCandOp (inLoop || allAdd64) op.code || wk,
       isInLoopAdd64 inLoop op.code || ak)
-  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
     let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
     (.node1 false tk, wk, ak)
   | .stackalloc _ _ _ body k =>
@@ -400,7 +400,7 @@ mutual
     let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
     let (tk, uid', tbl') := collectDispSites curD kPlan k inD uid env tbl
     (.node1 none tk, uid', tbl')
-  | plan, .call _ bs _ k, inD, uid, env, tbl
+  | plan, .call _ bs _ k _, inD, uid, env, tbl
   | plan, .callTable _ bs _ _ k, inD, uid, env, tbl =>
     let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
     let (uid', env') := planInsertFresh curD bs.length inD uid env
@@ -1075,10 +1075,10 @@ under an untrusted `LoopTree`. -/
     let a' := (resolveEnvArg inDepth inEnv a).arOut
     .store (idxArg outDepth v') (idxArg outDepth a')
       (addrRangeSweepFlat curD next plan.step1 k inDepth inEnv outDepth sameDepth)
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     let args' := tupArOut (resolveEnvArgs inDepth inEnv args)
     let wrapped := freshARVals curD bs (Tup.levels bs outDepth) next
-    .call f bs (idxArgs outDepth args')
+    .call f bs (hint := h) (idxArgs outDepth args')
       (addrRangeSweepFlat curD (next + bs.length) plan.step1 k
         (inDepth + bs.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + bs.length) sameDepth)
   | .callTable tbl bs idx args k =>

@@ -391,9 +391,10 @@ meta partial def elabStmts (ctx : Ctx) : List (TSyntax `tqbe_stmt) → TermElabM
       let bs := resBinders.map (·.2)
       let asExpr := listLit tyConst argTys
       let bsExpr := listLit tyConst bs
+      let hintExpr := Lean.mkConst ``LeanQbe.T.InlineHint.auto
       let lam ← withTupleVars ctx resBinders fun ctx' => elabStmts ctx' rest
       return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
-        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam]
+        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam, hintExpr]
     | `(tqbe_stmt| $xs:tqbe_opt_param,* = call $f:tqbe_sym($as,*)) => do
       let lhs ← parseLhsBinders xs.getElems
       let resBinders ← resolveCallResultTys s lhs none
@@ -401,9 +402,10 @@ meta partial def elabStmts (ctx : Ctx) : List (TSyntax `tqbe_stmt) → TermElabM
       let bs := resBinders.map (·.2)
       let asExpr := listLit tyConst argTys
       let bsExpr := listLit tyConst bs
+      let hintExpr := Lean.mkConst ``LeanQbe.T.InlineHint.auto
       let lam ← withTupleVars ctx resBinders fun ctx' => elabStmts ctx' rest
       return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
-        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam]
+        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam, hintExpr]
     | `(tqbe_stmt| $xs:tqbe_opt_param,* =$k:tqbe_ty call_table ⟨$tbl:term⟩[$idx]($as,*)) => do
       let lhs ← parseLhsBinders xs.getElems
       let kt ← elabTy k
@@ -513,9 +515,10 @@ meta partial def elabStmts (ctx : Ctx) : List (TSyntax `tqbe_stmt) → TermElabM
       let (argTys, argsTup) ← elabArgListOpen ctx as.getElems
       let asExpr := listLit tyConst argTys
       let bsExpr := listLit tyConst []
+      let hintExpr := Lean.mkConst ``LeanQbe.T.InlineHint.auto
       let lam ← withTupleVars ctx [] fun ctx' => elabStmts ctx' rest
       return mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
-        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam]
+        #[ctx.V, ctx.L, ctx.rsExpr, ← symLit f, asExpr, bsExpr, argsTup, lam, hintExpr]
     | `(tqbe_stmt| call_table ⟨$tbl:term⟩[$idx]($as,*)) => do
       let tblExpr ← elabTermEnsuringType tbl (some (Lean.mkConst ``LeanQbe.T.CallTable))
       let (idxArg, _) ← elabArg ctx (some i32TyExpr) idx

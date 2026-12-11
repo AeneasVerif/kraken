@@ -106,10 +106,11 @@ signatures, `externs`, `exits`, `sigs`, and `namesNodup`. -/
 /-- Compute the exact `InlPlan` reproducing `Module.inlinePolicy` / `Module.optInlinePolicy`
 decisions on `M` (used by the untrusted oracle to preserve asm-SHA parity). -/
 @[expose] def policyToInlPlan (policy : InlinePolicy) (M : Module) : InlPlan :=
-  let needSites := policy.singleSiteMax > 0 || policy.maxTotalDup > 0
+  let policy' := policy.withModuleHints M.fns
+  let needSites := policy'.singleSiteMax > 0 || policy'.maxTotalDup > 0
   let siteCounts := if needSites then fnsCallSites M.fns else []
-  let loopCounts := if policy.requireLoopSite then fnsLoopCallSites M.fns else []
-  policyToInlPlanAux policy siteCounts loopCounts
+  let loopCounts := if policy'.requireLoopSite then fnsLoopCallSites M.fns else []
+  policyToInlPlanAux policy' siteCounts loopCounts
     (M.externs.map Extern.sig) M.exits [] [] M.fns
 
 /-- Compute the `W6-E` generic cost-model `InlPlan` on `M` (`0` per-symbol tables). -/

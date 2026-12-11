@@ -291,7 +291,7 @@ def checkPubTFlat (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty
   | .roAddr _ k, plan => checkPubTFlat (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK
-  | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
+  | .call _ bs _ k _, plan | .callTable _ bs _ _ k, plan =>
     checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
   | .stackalloc _ _ ts body k, plan =>
     checkPubTFlat (false :: pubEnv) [[]] body plan.branchT &&
@@ -353,7 +353,7 @@ def refineMasksTFlat (pubEnv : List Bool) (blkPub : List (List Bool))
     refineMasksTFlat (false :: markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
   | .store _ a k =>
     refineMasksTFlat (markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     refineMasksTFlat (pushRepeatedBool bs false pubEnv) blkPub depth numBlocks curMasks k
   | .stackalloc _ _ ts _ k =>
     refineMasksTFlat (pushRepeatedBool ts false pubEnv) blkPub depth numBlocks curMasks k
@@ -412,7 +412,7 @@ def inferPublicPlanAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : Li
   | .roAddr _ k => .seq (inferPublicPlanAux (true :: pubEnv) blkPub k)
   | .load _ a k => .seq (inferPublicPlanAux (false :: markArgPublic pubEnv a) blkPub k)
   | .store _ a k => .seq (inferPublicPlanAux (markArgPublic pubEnv a) blkPub k)
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     .seq (inferPublicPlanAux (pushRepeatedBool bs false pubEnv) blkPub k)
   | .stackalloc _ _ ts body k =>
     .branch (inferPublicPlanAux (false :: pubEnv) [[]] body)
@@ -460,7 +460,7 @@ def publicReturnMaskAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : L
   | .roAddr _ k, plan => publicReturnMaskAux (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => publicReturnMaskAux (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => publicReturnMaskAux (markArgPublic pubEnv a) blkPub k plan.seqK
-  | .call _ bs _ k, plan | .callTable _ bs _ _ k, plan =>
+  | .call _ bs _ k _, plan | .callTable _ bs _ _ k, plan =>
     publicReturnMaskAux (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
   | .stackalloc _ _ ts body k, plan =>
     match publicReturnMaskAux (false :: pubEnv) [[]] body plan.branchT,
@@ -736,18 +736,20 @@ inductive TraceRecon (prof : DoitProfile) {rs : List Ty} :
       TraceRecon prof (markArgPublic pubEnv a) blkPub k plan.seqK
         (markArgPubVal pv a addr) benv rest out →
       TraceRecon prof pubEnv blkPub (.store v a k) plan pv benv (.store t addr :: rest) out
-  | callRet {pubEnv blkPub} {f : Sym} {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as}
+  | callRet {pubEnv blkPub} {f : Sym} {as : List Ty} {bs : List Ty} {hint : InlineHint}
+      {args : Tup (Arg K) as}
       {k : TFlat rs} {plan : PubPlan} {pv : PubValEnv} {benv}
       {afterCall Δ_cal Δ_k : LeakTrace} {out : ReconOut} :
       splitAtMatchingRet 0 afterCall = some (Δ_cal, Δ_k) →
       TraceRecon prof (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
         (pushNonePubVals bs pv) benv Δ_k out →
-      TraceRecon prof pubEnv blkPub (.call f bs args k) plan pv benv
+      TraceRecon prof pubEnv blkPub (.call f bs (hint := hint) args k) plan pv benv
         (.call f :: afterCall) out
-  | callExit {pubEnv blkPub} {f : Sym} {as : List Ty} {bs : List Ty} {args : Tup (Arg K) as}
+  | callExit {pubEnv blkPub} {f : Sym} {as : List Ty} {bs : List Ty} {hint : InlineHint}
+      {args : Tup (Arg K) as}
       {k : TFlat rs} {plan : PubPlan} {pv : PubValEnv} {benv} {afterCall : LeakTrace} :
       splitAtMatchingRet 0 afterCall = none →
-      TraceRecon prof pubEnv blkPub (.call f bs args k) plan pv benv
+      TraceRecon prof pubEnv blkPub (.call f bs (hint := hint) args k) plan pv benv
         (.call f :: afterCall) ⟨[], []⟩
   | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {idxVal : BitVec 32}
       {args : Tup (Arg K) as} {k plan pv benv afterCall Δ_cal Δ_k out} :
@@ -925,7 +927,8 @@ def buildGroupJs₁ {rs : List Ty}
 
 mutual
 def nodeCountTFlat {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k =>
     nodeCountTFlat k + 1
   | .stackalloc _ _ _ body k => nodeCountTFlat body + nodeCountTFlat k + 1
   | .jnz _ t e => nodeCountTFlat t + nodeCountTFlat e + 1
@@ -953,7 +956,7 @@ def noVarRangeTFlat (d count : Nat) {rs : List Ty} : TFlat rs → Bool
   | .load _ a k => noVarRangeArg d count a && noVarRangeTFlat (d + 1) count k
   | .store v a k =>
     noVarRangeArg d count v && noVarRangeArg d count a && noVarRangeTFlat d count k
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     noVarRangeArgs d count args && noVarRangeTFlat (d + bs.length) count k
   | .callTable _ bs idx args k =>
     noVarRangeArg d count idx && noVarRangeArgs d count args &&
@@ -991,8 +994,8 @@ def collapseTFlat (d count : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .load t a k => .load t (collapseArg d count a) (collapseTFlat (d + 1) count k)
   | .store v a k =>
     .store (collapseArg d count v) (collapseArg d count a) (collapseTFlat d count k)
-  | .call f bs args k =>
-    .call f bs (collapseArgs d count args) (collapseTFlat (d + bs.length) count k)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) (collapseArgs d count args) (collapseTFlat (d + bs.length) count k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs (collapseArg d count idx) (collapseArgs d count args)
       (collapseTFlat (d + bs.length) count k)
@@ -1124,7 +1127,7 @@ theorem checkPubTFlat_leaf_of_allNil {rs : List Ty} (pubEnv : List Bool)
   | .roAddr _ k => checkPubTFlat_leaf_of_allNil (true :: pubEnv) blkPub hblk k
   | .load _ a k => checkPubTFlat_leaf_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k => checkPubTFlat_leaf_of_allNil (markArgPublic pubEnv a) blkPub hblk k
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     checkPubTFlat_leaf_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
   | .stackalloc _ _ ts body k => by
     dsimp only [checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
@@ -1175,7 +1178,7 @@ theorem inferPublicPlanAux_valid_of_allNil {rs : List Ty} (pubEnv : List Bool)
     inferPublicPlanAux_valid_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k =>
     inferPublicPlanAux_valid_of_allNil (markArgPublic pubEnv a) blkPub hblk k
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     inferPublicPlanAux_valid_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
   | .stackalloc _ _ ts body k => by
     dsimp only [inferPublicPlanAux, checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
@@ -2154,7 +2157,7 @@ private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
           rw [List.append_assoc, List.singleton_append]; exact hQ r _ out (.store htr) hret
         · intro g cs ys Δ_rem out htr
           rw [List.append_assoc, List.singleton_append]; exact hX g cs ys _ out (.store htr)
-  | .call f (as := as_cal) bs args k, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv,
+  | .call f (as := as_cal) bs args k _, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv,
       ls₁, ls₂, hls, Q₀, X₀, m, tr_src, hQ, hX, hw => by
     dsimp only [denote] at hw ⊢
     cases hda : denoteArgs vs args with

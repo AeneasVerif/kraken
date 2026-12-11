@@ -1075,7 +1075,7 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
     dsimp only [denote]; rw [hv, ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k hΓ hΔ hwf.2 acc
-  | .call _ bs args k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+  | .call _ bs args k _, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote]; rw [ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]

@@ -282,7 +282,7 @@ private theorem compileTFlat_labels_range {fnName : Sym} {tmpBase numSlots fb : 
         exact labelsInRange_append
           (labelsInRange_of_no_labels (isStraightRv32im_emitStoreHeap hs).2.1)
           (compileTFlat_labels_range k nv lblStack nextLbl hk)
-  | .call g bs args k, nv, lblStack, nextLbl, prog, nextLbl', h => by
+  | .call g bs args k _, nv, lblStack, nextLbl, prog, nextLbl', h => by
     simp only [compileTFlat] at h
     cases ha : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
     | none => simp [ha] at h
@@ -944,7 +944,7 @@ private theorem compileTFlat_isSome_of_check (fnName : Sym) (tmpBase numSlots fb
     cases es : emitStoreHeap _ v a (slotOfDepth nv) <;> simp [es] at hs
     cases ek : compileTFlat fnName tmpBase numSlots fb k nv lblStack nextLbl <;> simp [ek] at hk
     rfl
-  | .call g (as := as) bs args k, Γ, Δ, nv, lblStack, nextLbl, hlen, hwf, hchk => by
+  | .call g (as := as) bs args k _, Γ, Δ, nv, lblStack, nextLbl, hlen, hwf, hchk => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     simp only [checkTFlat, Bool.and_eq_true, decide_eq_true_eq] at hchk
     rcases hchk with ⟨⟨⟨⟨⟨⟨has8, hbs8⟩, _⟩, _⟩, _⟩, hargs⟩, hkchk⟩
@@ -1181,7 +1181,7 @@ private theorem compileTFlat_usedLabels_mem {fnName : Sym} {tmpBase numSlots fb 
         · exact Or.inl (by rw [program_labels_append]; exact List.mem_append_right _ h1)
         · exact Or.inr (Or.inl h2)
         · exact Or.inr (Or.inr h3)
-  | .call g bs args k, nv, lblStack, nextLbl, prog, nextLbl', h => by
+  | .call g bs args k _, nv, lblStack, nextLbl, prog, nextLbl', h => by
     simp only [compileTFlat] at h
     cases ha : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
     | none => simp [ha] at h
@@ -1426,7 +1426,7 @@ private theorem flatCallees_in_allowed {allowed : List SigEntry} {rs : List Ty} 
   | .store _ _ k, h => by
     simp only [checkTFlat, Bool.and_eq_true] at h
     exact flatCallees_in_allowed k h.2
-  | .call g as_bs args k, h => by
+  | .call g as_bs args k _, h => by
     simp only [checkTFlat, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h
     rcases h with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, ⟨s, hs, heq⟩⟩, _⟩, hk⟩
     intro x hx

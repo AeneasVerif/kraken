@@ -397,8 +397,8 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
     .load t a.abOut fun v => assumeBits (next + 1) F (k (ABVal.fresh v next))
   | .store v a k =>
     .store v.abOut a.abOut (assumeBits next F k)
-  | .call f (bs := bs) args k =>
-    .call f (tupAOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.abOut (tupAOut args) fun xs =>

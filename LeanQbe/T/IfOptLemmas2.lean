@@ -1089,7 +1089,7 @@ private theorem storeArmE_extract_taken {Γ : Env} {rs jTs : List Ty} {Q : Post 
       hOk, hAtom, hHits, hQend, haIn⟩
   | .let_ _, _, _, _, _, .load _ _ _, hsp, _, _, _, _, _, _
   | .let_ _, _, _, _, _, .store _ _ _, hsp, _, _, _, _, _, _
-  | .let_ _, _, _, _, _, .call _ _ _, hsp, _, _, _, _, _, _
+  | .let_ _, _, _, _, _, .call _ _ _ _, hsp, _, _, _, _, _, _
   | .let_ _, _, _, _, _, .jnz _ _ _, hsp, _, _, _, _, _, _
   | .let_ _, _, _, _, _, .jump _ _, hsp, _, _, _, _, _, _
   | .let_ _, _, _, _, _, .ret _, hsp, _, _, _, _, _, _
@@ -1098,7 +1098,7 @@ private theorem storeArmE_extract_taken {Γ : Env} {rs jTs : List Ty} {Q : Post 
   | .let_ _, _, _, _, _, .group _ _, hsp, _, _, _, _, _, _
   | .loadEmit _, _, _, _, _, .let_ _ _, hsp, _, _, _, _, _, _
   | .loadEmit _, _, _, _, _, .store _ _ _, hsp, _, _, _, _, _, _
-  | .loadEmit _, _, _, _, _, .call _ _ _, hsp, _, _, _, _, _, _
+  | .loadEmit _, _, _, _, _, .call _ _ _ _, hsp, _, _, _, _, _, _
   | .loadEmit _, _, _, _, _, .jnz _ _ _, hsp, _, _, _, _, _, _
   | .loadEmit _, _, _, _, _, .jump _ _, hsp, _, _, _, _, _, _
   | .loadEmit _, _, _, _, _, .ret _, hsp, _, _, _, _, _, _
@@ -1107,7 +1107,7 @@ private theorem storeArmE_extract_taken {Γ : Env} {rs jTs : List Ty} {Q : Post 
   | .loadEmit _, _, _, _, _, .group _ _, hsp, _, _, _, _, _, _
   | .loadReuse _ _, _, _, _, _, .let_ _ _, hsp, _, _, _, _, _, _
   | .loadReuse _ _, _, _, _, _, .store _ _ _, hsp, _, _, _, _, _, _
-  | .loadReuse _ _, _, _, _, _, .call _ _ _, hsp, _, _, _, _, _, _
+  | .loadReuse _ _, _, _, _, _, .call _ _ _ _, hsp, _, _, _, _, _, _
   | .loadReuse _ _, _, _, _, _, .jnz _ _ _, hsp, _, _, _, _, _, _
   | .loadReuse _ _, _, _, _, _, .jump _ _, hsp, _, _, _, _, _, _
   | .loadReuse _ _, _, _, _, _, .ret _, hsp, _, _, _, _, _, _
@@ -1116,7 +1116,7 @@ private theorem storeArmE_extract_taken {Γ : Env} {rs jTs : List Ty} {Q : Post 
   | .loadReuse _ _, _, _, _, _, .group _ _, hsp, _, _, _, _, _, _
   | .store _, _, _, _, _, .let_ _ _, hsp, _, _, _, _, _, _
   | .store _, _, _, _, _, .load _ _ _, hsp, _, _, _, _, _, _
-  | .store _, _, _, _, _, .call _ _ _, hsp, _, _, _, _, _, _
+  | .store _, _, _, _, _, .call _ _ _ _, hsp, _, _, _, _, _, _
   | .store _, _, _, _, _, .jnz _ _ _, hsp, _, _, _, _, _, _
   | .store _, _, _, _, _, .jump _ _, hsp, _, _, _, _, _, _
   | .store _, _, _, _, _, .ret _, hsp, _, _, _, _, _, _
@@ -1301,25 +1301,25 @@ private theorem tblSub_of_storeStepSpec {rs jTs : List Ty} {tgt : TermTarget rs 
     rcases hsp with ⟨_, _, _, rfl, _⟩
     exact ⟨fun _ h => h, fun _ h => h⟩
   | .let_ _, _, _, _, _, _, .load _ _ _, hsp | .let_ _, _, _, _, _, _, .store _ _ _, hsp
-  | .let_ _, _, _, _, _, _, .call _ _ _, hsp | .let_ _, _, _, _, _, _, .jnz _ _ _, hsp
+  | .let_ _, _, _, _, _, _, .call _ _ _ _, hsp | .let_ _, _, _, _, _, _, .jnz _ _ _, hsp
   | .let_ _, _, _, _, _, _, .jump _ _, hsp | .let_ _, _, _, _, _, _, .ret _, hsp
   | .let_ _, _, _, _, _, _, .exit _ _, hsp | .let_ _, _, _, _, _, _, .hlt, hsp
   | .let_ _, _, _, _, _, _, .group _ _, hsp
   | .loadEmit _, _, _, _, _, _, .let_ _ _, hsp | .loadEmit _, _, _, _, _, _, .store _ _ _, hsp
-  | .loadEmit _, _, _, _, _, _, .call _ _ _, hsp | .loadEmit _, _, _, _, _, _, .jnz _ _ _, hsp
+  | .loadEmit _, _, _, _, _, _, .call _ _ _ _, hsp | .loadEmit _, _, _, _, _, _, .jnz _ _ _, hsp
   | .loadEmit _, _, _, _, _, _, .jump _ _, hsp | .loadEmit _, _, _, _, _, _, .ret _, hsp
   | .loadEmit _, _, _, _, _, _, .exit _ _, hsp | .loadEmit _, _, _, _, _, _, .hlt, hsp
   | .loadEmit _, _, _, _, _, _, .group _ _, hsp
   | .loadReuse _ _, _, _, _, _, _, .let_ _ _, hsp
   | .loadReuse _ _, _, _, _, _, _, .store _ _ _, hsp
-  | .loadReuse _ _, _, _, _, _, _, .call _ _ _, hsp
+  | .loadReuse _ _, _, _, _, _, _, .call _ _ _ _, hsp
   | .loadReuse _ _, _, _, _, _, _, .jnz _ _ _, hsp
   | .loadReuse _ _, _, _, _, _, _, .jump _ _, hsp
   | .loadReuse _ _, _, _, _, _, _, .ret _, hsp
   | .loadReuse _ _, _, _, _, _, _, .exit _ _, hsp | .loadReuse _ _, _, _, _, _, _, .hlt, hsp
   | .loadReuse _ _, _, _, _, _, _, .group _ _, hsp
   | .store _, _, _, _, _, _, .let_ _ _, hsp | .store _, _, _, _, _, _, .load _ _ _, hsp
-  | .store _, _, _, _, _, _, .call _ _ _, hsp | .store _, _, _, _, _, _, .jnz _ _ _, hsp
+  | .store _, _, _, _, _, _, .call _ _ _ _, hsp | .store _, _, _, _, _, _, .jnz _ _ _, hsp
   | .store _, _, _, _, _, _, .jump _ _, hsp | .store _, _, _, _, _, _, .ret _, hsp
   | .store _, _, _, _, _, _, .exit _ _, hsp | .store _, _, _, _, _, _, .hlt, hsp
   | .store _, _, _, _, _, _, .group _ _, hsp => False.elim hsp

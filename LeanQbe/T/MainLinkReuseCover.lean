@@ -85,7 +85,7 @@ private theorem extAux_callees_sub {allowed : List SigEntry} {exits : List Sym} 
     extAux_callees_sub cs xs hsa (k ()) hcs hc
   | .store _ _ k, hcs, hc =>
     extAux_callees_sub cs xs hsa k hcs hc
-  | .call (as := as) (bs := bs) nm _ k, hcs, ⟨hm, hk⟩ =>
+  | .call (as := as) (bs := bs) nm _ k _, hcs, ⟨hm, hk⟩ =>
     extAux_callees_sub (addCalleeSig nm as bs cs) xs hsa (k (Tup.units _))
       (addCalleeSig_sub hcs hm) hk
   | .callTable (as := as) (bs := bs) tbl _ _ k, hcs, ⟨hm, hk⟩ =>
@@ -186,7 +186,7 @@ private theorem rawLegalCallsAux_acc (lt : LegalTarget) {rs : List Ty}
   | .roAddr _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .load _ _ k, _, hg => rawLegalCallsAux_acc lt cs (k ()) hg
   | .store _ _ k, _, hg => rawLegalCallsAux_acc lt cs k hg
-  | .call (as := as) (bs := bs) nm _ k, _, hg =>
+  | .call (as := as) (bs := bs) nm _ k _, _, hg =>
     rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (addCalleeSig_mem.mpr (Or.inl hg))
   | .callTable (as := as) (bs := bs) tbl _ _ k, _, hg =>
     rawLegalCallsAux_acc lt _ (k (Tup.units bs)) (foldl_addCalleeSig_mem tbl.targets _ hg)
@@ -229,7 +229,7 @@ private theorem calleesAux_mem_or (lt : LegalTarget) {rs : List Ty}
     calleesAux_mem_or lt cs cs' (k ()) hg
   | .store _ _ k, g, hg =>
     calleesAux_mem_or lt cs cs' k hg
-  | .call (as := as) (bs := bs) nm _ k, g, hg => by
+  | .call (as := as) (bs := bs) nm _ k _, g, hg => by
     dsimp only [Expr.calleesAux, addCalleeEntry, Expr.rawLegalCallsAux] at hg ⊢
     rcases calleesAux_mem_or lt _ _ (k (Tup.units bs)) hg with h | h
     · split at h

@@ -37,7 +37,7 @@ def TFlat.opsDet {rs : List Ty} : TFlat rs → Bool
   | .roAddr _ k => k.opsDet
   | .load _ _ k => k.opsDet
   | .store _ _ k => k.opsDet
-  | .call _ _ _ k => k.opsDet
+  | .call _ _ _ k _ => k.opsDet
   | .callTable _ _ _ _ k => k.opsDet
   | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => t.opsDet && e.opsDet
@@ -71,7 +71,7 @@ def Expr.opsDet {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Boo
   | .roAddr _ k => (k ()).opsDet
   | .load _ _ k => (k ()).opsDet
   | .store _ _ k => k.opsDet
-  | .call _ (bs := bs) _ k => (k (Tup.units bs)).opsDet
+  | .call _ (bs := bs) _ k _ => (k (Tup.units bs)).opsDet
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).opsDet
   | .stackalloc _ _ _ _ => false
   | .jnz _ t e => t.opsDet && e.opsDet

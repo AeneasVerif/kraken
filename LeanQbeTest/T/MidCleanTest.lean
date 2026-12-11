@@ -46,7 +46,7 @@ open LeanQbe.T
 
 mutual
 def countLoads {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .store _ _ k | .call _ _ _ k => countLoads k
+  | .let_ _ k | .store _ _ k | .call _ _ _ k _ => countLoads k
   | .load _ _ k => 1 + countLoads k
   | .jnz _ t e => countLoads t + countLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0

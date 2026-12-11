@@ -34,11 +34,11 @@ private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
     ExprSupports target allowTables k →
     ExprSupports target allowTables (.store v a k)
-  | call {rs as bs : List Ty} (f : Sym) (args : Tup (Arg Val) as)
+  | call {rs as bs : List Ty} {hint : InlineHint} (f : Sym) (args : Tup (Arg Val) as)
       (k : Tup Val bs → Expr Val Cont rs) :
     as.all target.supportsTy = true → bs.all target.supportsTy = true →
     (∀ xs, ExprSupports target allowTables (k xs)) →
-    ExprSupports target allowTables (.call f args k)
+    ExprSupports target allowTables (.call f (hint := hint) args k)
   | callTable {rs as bs : List Ty} (tbl : CallTable) (idx : Arg Val i32)
       (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) :
     allowTables = true → 32 ∈ target.bitWidths →
@@ -131,7 +131,7 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
       simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
         ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
       exact ExprSupports.store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl (by simpa using hs.2))
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro nv nl hs
     cases allowTables <;>
       simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
@@ -303,7 +303,7 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
       (valsTup_legalArg target hG hv_rel) (by rwa [hap]) ?_
     rw [hap]
     exact ih hG hD hs_k hwpk
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | call _ _ _ _ _ hs_k =>
     dsimp only [legalExpr]

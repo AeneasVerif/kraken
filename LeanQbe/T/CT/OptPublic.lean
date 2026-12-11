@@ -256,8 +256,8 @@ def optPublicWalk (prof : DoitProfile) (cfg : OptPublicCfg)
         .load t a (optPublicWalk prof cfg (false :: markArgPublic pubEnv a) blkPub k plan.seqK)
     else .load t a (optPublicWalk prof cfg (false :: markArgPublic pubEnv a) blkPub k plan.seqK)
   | .store v a k => .store v a (optPublicWalk prof cfg (markArgPublic pubEnv a) blkPub k plan.seqK)
-  | .call f bs args k =>
-    .call f bs args
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args
       (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args
@@ -467,16 +467,17 @@ inductive SimSuffix (prof : DoitProfile) (cfg : OptPublicCfg)
         (markArgPubVal pv a addr) benv rest Δ_tgt →
       SimSuffix prof cfg σCal pubEnv blkPub (.store v a k) plan pv benv
         (.store t addr :: rest) (.store t addr :: Δ_tgt)
-  | callRet {pubEnv blkPub f as bs} {args : Tup (Arg K) as} {k plan pv benv afterCall Δ_cal Δ_k}
-      {Δ_tgt} :
+  | callRet {pubEnv blkPub f as bs} {hint : InlineHint} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall Δ_cal Δ_k Δ_tgt} :
       splitAtMatchingRet 0 afterCall = some (Δ_cal, Δ_k) →
       SimSuffix prof cfg σCal (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
         (pushNonePubVals bs pv) benv Δ_k Δ_tgt →
-      SimSuffix prof cfg σCal pubEnv blkPub (.call f bs args k) plan pv benv
+      SimSuffix prof cfg σCal pubEnv blkPub (.call f bs (hint := hint) args k) plan pv benv
         (.call f :: afterCall) (.call f :: (σCal f Δ_cal ++ Δ_tgt))
-  | callExit {pubEnv blkPub f as bs} {args : Tup (Arg K) as} {k plan pv benv afterCall} :
+  | callExit {pubEnv blkPub f as bs} {hint : InlineHint} {args : Tup (Arg K) as}
+      {k plan pv benv afterCall} :
       splitAtMatchingRet 0 afterCall = none →
-      SimSuffix prof cfg σCal pubEnv blkPub (.call f bs args k) plan pv benv
+      SimSuffix prof cfg σCal pubEnv blkPub (.call f bs (hint := hint) args k) plan pv benv
         (.call f :: afterCall) (.call f :: σCal f afterCall)
   | callTableRet {pubEnv blkPub tbl f as bs} {idx : Arg K i32} {idxVal : BitVec 32}
       {args : Tup (Arg K) as} {k plan pv benv afterCall Δ_cal Δ_k Δ_tgt} :
@@ -607,7 +608,7 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count v h.1.1, shiftArgAbove_collapseArg d count a h.1.2,
       shiftTFlat_collapseTFlat d count k h.2]
-  | .call _ bs args k, h => by
+  | .call _ bs args k _, h => by
     simp only [noVarRangeTFlat, Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTupAbove_collapseArgs d count args h.1,
@@ -1870,7 +1871,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
             (markArgPubVal pv a a'.val) (hm.markArg hda) benv ls₁ ls₂ hls _
             (tr_src ++ [.store _ a'.val]) (tr_tgt ++ [.store _ a'.val])
             (hcbs.step [.store _ a'.val] [.store _ a'.val] fun _ _ => .store) hk
-    | call f bs args k =>
+    | call f bs args k hint =>
       rename_i as_cal; dsimp only
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       rw [denote_call_eq] at hw ⊢

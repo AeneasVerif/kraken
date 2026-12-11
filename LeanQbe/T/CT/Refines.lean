@@ -542,7 +542,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
       simp [mapCallBrackets]
     rw [hmap]
     exact ih hG hD _ _ (hbal.append rfl) hk
-  | @call _ _ f as bs args₁ _ _ k₂ hargs _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ k₂ hargs _ ih =>
     intro Q X hG hD m tr_src hbal ⟨P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault, WpEnvG.mapLeak, SpecG.mapLeak]
     rw [← trel_vals hG hargs]

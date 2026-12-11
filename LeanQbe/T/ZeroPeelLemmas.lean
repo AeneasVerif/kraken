@@ -528,7 +528,7 @@ private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg
           simp only [hSp, hA] at hm; split at hm
           · cases hm; exact ⟨rfl, rfl⟩
           · cases hm
-  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _, _, _, hm
+  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
   | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
@@ -595,7 +595,7 @@ private theorem matchBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               have hAddrVal := sigma_val_eq hEqAddr
               exact ⟨hAddrVal ▸ hwp.1, checkJump0Inc1_wp cont hChk hEnv (hAddrVal ▸ hwp.2)⟩
           · rw [ite_eq_right hChk] at hm; cases hm
-  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _, _, _, hm
+  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
   | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
@@ -654,7 +654,7 @@ private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
           (hwp.1 (by rw [sigma_val_eq hCEq, ← hLtEq]; exact hC)) baseA oVal hBs hO
     | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
   | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .store _ _ _, _, _, hm
-  | .call _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
+  | .call _ _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
 
 private theorem lookupL_2 {V : List Ty → Type} {ts0 ts1 ts2 : List Ty}
@@ -762,7 +762,7 @@ private theorem matchFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs
       | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
   | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchFillBody] at hm; cases hm
@@ -1253,9 +1253,10 @@ private theorem zpeelTFAux_store (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOf
     {rs : List Ty} {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.store v a k) = .store v a (zpeelTFAux cfg cenv hasOff k) := rfl
 private theorem zpeelTFAux_call (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
-    {rs : List Ty} (f : Sym) {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    zpeelTFAux cfg cenv hasOff (.call f bs args k) =
-      .call f bs args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+    {rs : List Ty} (f : Sym) {as : List Ty} (bs : List Ty) {hint : InlineHint}
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.call f bs (hint := hint) args k) =
+      .call f bs (hint := hint) args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
         (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
 private theorem zpeelTFAux_callTable (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
     {rs : List Ty} (tbl : CallTable) {as : List Ty} (bs : List Ty) (idx : Arg K i32)
@@ -1429,7 +1430,7 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
     rw [wfCheck_store_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_store, wfCheck_store_eq, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg cenv hasOff k G D h.2⟩
-  | cenv, hasOff, .call _ bs _ k, G, D, h => by
+  | cenv, hasOff, .call _ bs _ k _, G, D, h => by
     rw [wfCheck_call_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_call, wfCheck_call_eq, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
@@ -1853,7 +1854,7 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty}
       | some _ =>
         rw [hdv, hda] at hwp; dsimp only at hwp ⊢; rw [wp_store] at hwp ⊢
         exact ⟨hwp.1, zpeelTFAux_wp cfg cenv hasOff k G D hwf.2 vs ls₁ ls₂ hC hG hD₁ hD₂ hLs hwp.2⟩
-  | cenv, hasOff, .call f bs args k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
+  | cenv, hasOff, .call f bs args k _, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
     intro hwp
     rw [wfCheck_call_eq, Bool.and_eq_true] at hwf
     rw [zpeelTFAux_call, denote_call_eq]; rw [denote_call_eq] at hwp
@@ -2143,7 +2144,7 @@ private theorem zpeelTFAux_callsOk {allowed : List SigEntry} {exits : List Sym}
   | cenv, hasOff, .store _ _ k, h => by
     rw [zpeelTFAux_store]; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact zpeelTFAux_callsOk cfg cenv hasOff k h
-  | _, _, .call _ _ _ k, h => by
+  | _, _, .call _ _ _ k _, h => by
     rw [zpeelTFAux_call]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
   | _, _, .callTable _ _ _ _ k, h => by

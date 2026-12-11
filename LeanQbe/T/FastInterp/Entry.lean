@@ -174,7 +174,7 @@ private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
     dsimp only [emit]
     rw [list_getLast?_append_right _ _ hk.1]
     exact hk.2
-  | _, .call f bs args k => by
+  | _, .call f bs args k _ => by
     let pre := emitArgsTo ctx.depth ctx.depth args
     have hk := emit_last_isTerminator (base + pre.length + 1) (ctx.pushDepth bs.length) k
     refine ⟨by simp [emit], ?_⟩

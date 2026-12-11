@@ -553,7 +553,7 @@ theorem rb64_emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
   | .store v a k => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     rw [List.length_append, rb64_emitStore_length, rb64_emit_length _ ctx k]
-  | .call _ bs args k => by
+  | .call _ bs args k _ => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length]
     rw [rb64_emit_length _ (ctx.pushDepth bs.length) k]
@@ -607,7 +607,7 @@ theorem rb64_size_pos (dctx : DepthCtx) {rs : List Ty} :
     dsimp only [QbeToRB64.size]; have := rb64_sizeLoad_pos t a; omega
   | .store v a _ => by
     dsimp only [QbeToRB64.size]; have := rb64_sizeStore_pos v a; omega
-  | .call _ _ _ _ => by dsimp only [QbeToRB64.size]; omega
+  | .call _ _ _ _ _ => by dsimp only [QbeToRB64.size]; omega
   | .callTable _ _ _ _ _ => Nat.zero_lt_one
   | .roAddr _ _ => Nat.zero_lt_one
   | .stackalloc _ _ _ _ _ => Nat.zero_lt_one
@@ -931,7 +931,7 @@ theorem reqSlotsTFlat_ge_depth (dctx : DepthCtx) {rs : List Ty} :
     Nat.le_trans (opReqSlots_ge_depth dctx.depth op) (Nat.le_max_left _ _)
   | .load _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
   | .store _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
-  | .call _ _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
+  | .call _ _ _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
   | .callTable _ _ _ _ _ => Nat.le_refl _
   | .roAddr _ _ => Nat.le_refl _
   | .stackalloc _ _ _ _ _ => Nat.le_refl _

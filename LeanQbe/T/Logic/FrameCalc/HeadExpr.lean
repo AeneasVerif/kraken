@@ -145,7 +145,7 @@ partial def reduceHeadExpr (e : Lean.Expr) : Lean.Expr :=
   | some ``LeanQbe.T.Expr.jnz => if args.size == 6 then updArg 3 else e
   | some ``LeanQbe.T.Expr.jump | some ``LeanQbe.T.Expr.exit =>
     if args.size == 6 then updArg 5 else e
-  | some ``LeanQbe.T.Expr.call => if args.size == 8 then updArg 6 else e
+  | some ``LeanQbe.T.Expr.call => if args.size == 9 then updArg 6 else e
   | some ``LeanQbe.T.Expr.ret => if args.size == 4 then updArg 3 else e
   | _ => e
 

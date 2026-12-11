@@ -519,8 +519,8 @@ def pathCondOpt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     .load t (pOut a) fun v => pathCondOpt (next + 1) facts (k (PVal.fresh t v next))
   | .store v a k =>
     .store (pOut v) (pOut a) (pathCondOpt next facts k)
-  | .call f (bs := bs) args k =>
-    .call f (tupPOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupPOut args) fun xs =>
       pathCondOpt (next + bs.length) facts (k (freshPVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl (pOut idx) (tupPOut args) fun xs =>

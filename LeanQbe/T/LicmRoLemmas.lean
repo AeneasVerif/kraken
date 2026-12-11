@@ -353,7 +353,7 @@ private theorem scanPrefixLoads_supports (target : LegalTarget) {rs : List Ty} :
         · rfl
         · simp only [List.all, HoistLoad.supports, Bool.and_eq_true]
           exact ⟨hsupp.1, scanPrefixLoads_supports target k _ _ _ _ hsupp.2⟩
-  | .roAddr _ _, _, _, _, _, _ | .store _ _ _, _, _, _, _, _ | .call _ _ _ _, _, _, _, _, _
+  | .roAddr _ _, _, _, _, _, _ | .store _ _ _, _, _, _, _, _ | .call _ _ _ _ _, _, _, _, _, _
   | .stackalloc _ _ _ _ _, _, _, _, _, _ | .jnz _ _ _, _, _, _, _, _
   | .jump _ _, _, _, _, _, _ | .ret _, _, _, _, _, _ | .exit _ _, _, _, _, _, _
   | .hlt, _, _, _, _, _ | .group _ _, _, _, _, _, _ => rfl
@@ -433,7 +433,7 @@ private theorem analyzeRoTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .store _ _ k, next, env, ldTbl, inLoop, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeRoTFlat_supports target k next env [] _ hsupp.2
-  | .call _ _ _ k, next, env, ldTbl, inLoop, hsupp => by
+  | .call _ _ _ k _, next, env, ldTbl, inLoop, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeRoTFlat_supports target k _ _ [] _ hsupp.2
   | .stackalloc _ _ _ body k, next, env, ldTbl, inLoop, hsupp => by
@@ -1030,7 +1030,7 @@ private theorem scanPrefixLoads_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
           cases hj'; exact ⟨ts, vals vArgs, J, hJ, hw⟩⟩
   | .roAddr _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .store _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
-  | .call _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
+  | .call _ _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .callTable _ _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .stackalloc _ _ _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
   | .jnz _ _ _, _, next, _, _, envV, ldTbl, _, _, heb, hld, _
@@ -1052,7 +1052,7 @@ mutual
 private theorem noJumpInRange_mono (lo₁ hi₁ lo₂ hi₂ : Nat) (hlo : lo₁ ≤ lo₂) (hhi : hi₂ ≤ hi₁)
     {rs : List Ty} : (tf : TFlat rs) →
     Licm.noJumpInRange lo₁ hi₁ tf = true → Licm.noJumpInRange lo₂ hi₂ tf = true
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
   | .callTable _ _ _ _ k, h | .stackalloc _ _ _ _ k, h =>
     noJumpInRange_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
   | .jnz _ t e, h => by
@@ -1084,7 +1084,7 @@ private theorem memCleanReaches_mono (lo₁ hi₁ lo₂ hi₂ : Nat) (hlo : lo�
     Licm.memCleanReaches lo₁ hi₁ tf = true → Licm.memCleanReaches lo₂ hi₂ tf = true
   | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h =>
     memCleanReaches_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
-  | .store _ _ k, h | .call _ _ _ k, h | .callTable _ _ _ _ k, h | .stackalloc _ _ _ _ k, h =>
+  | .store _ _ k, h | .call _ _ _ k _, h | .callTable _ _ _ _ k, h | .stackalloc _ _ _ _ k, h =>
     noJumpInRange_mono lo₁ hi₁ lo₂ hi₂ hlo hhi k h
   | .jnz _ t e, h => by
     simp only [Licm.memCleanReaches, Bool.and_eq_true] at h ⊢
@@ -1683,7 +1683,7 @@ private theorem roSweep_denote_wp {Γ : Env} {rs : List Ty}
           (inLoop.map (fun rt => (Licm.roRtStep1 rt).2)) ls_src ls_out _
           hm heb (fun _ _ _ h => nomatch h)
           (hSafe.to_unreach (fun _ h => h) (fun _ h => h)) hw.2⟩
-  | .call f (bs := bs) args k, next, vs, envK, envV, ldTbl, inLoop, ls_src, ls_out, m,
+  | .call f (bs := bs) args k _, next, vs, envK, envV, ldTbl, inLoop, ls_src, ls_out, m,
       hm, heb, _, hSafe => by
     intro hw
     dsimp only [denote] at hw ⊢

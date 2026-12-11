@@ -107,7 +107,7 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
   | .roAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .load _ _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .store _ _ k, cs, xs, hsa => Expr.extAux k cs xs hsa
-  | .call g (as := as) (bs := bs) _ k, cs, xs, hsa =>
+  | .call g (as := as) (bs := bs) _ k _, cs, xs, hsa =>
     Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs hsa
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
@@ -599,7 +599,7 @@ mutual
   | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
   | .load _ _ k, acc => Expr.tablesAux (k ()) acc
   | .store _ _ k, acc => Expr.tablesAux k acc
-  | .call _ (bs := bs) _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
+  | .call _ (bs := bs) _ k _, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .callTable tbl (bs := bs) _ _ k, acc =>
     Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
   | .stackalloc _ _ (ts := ts) body k, acc =>

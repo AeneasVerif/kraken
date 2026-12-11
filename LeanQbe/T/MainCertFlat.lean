@@ -161,7 +161,7 @@ theorem compileModuleTables_of_flat_eq {I : Isa} {lt : LegalTarget} {raBytes : N
       (inE.insert inD ⟨t, CondThreadOpt.PVal.fresh t outD outD⟩) (outD + 1)
   | n + 1, .store _ _ k, inD, inE, outD =>
     stepCrossSpine facts n k inD inE outD
-  | n + 1, .call _ bs _ k, inD, inE, outD =>
+  | n + 1, .call _ bs _ k _, inD, inE, outD =>
     stepCrossSpine facts n k (inD + bs.length)
       (OptFlatPlanKit.insertTupEnv inD inE
         (CondThreadOpt.freshPVals bs (Tup.levels bs outD) outD))
@@ -580,7 +580,7 @@ theorem midStage_m5_short_plans_eq
 
 private theorem hasAnyGroup_of_tflatLoops_pos {rs : List Ty} :
     ∀ (tf : TFlat rs), 0 < tflatLoops tf → hasAnyGroup tf = true
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
   | .callTable _ _ _ _ k, h =>
     hasAnyGroup_of_tflatLoops_pos k h
   | .stackalloc _ _ _ body k, h => by

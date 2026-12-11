@@ -60,7 +60,7 @@ def wp (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) : Expr Val Cont rs �
   | .load t a k, m => ∃ v, loadVal m t a.val = some v ∧ wp Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ wp Γ Q X k (storeMem m t a.val v.val)
-  | .call f (as := as) (bs := bs) args k, m =>
+  | .call f (as := as) (bs := bs) args k _, m =>
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m')
@@ -118,7 +118,7 @@ def wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
       ∃ v, loadVal (roLoadMem ro.mem m) t a.val = some v ∧ wpRo ro Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ wpRo ro Γ Q X k (storeMem m t a.val v.val)
-  | .call f (as := as) (bs := bs) args k, m =>
+  | .call f (as := as) (bs := bs) args k _, m =>
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wpRo ro Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m')

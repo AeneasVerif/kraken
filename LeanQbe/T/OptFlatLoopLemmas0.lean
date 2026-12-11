@@ -153,12 +153,12 @@ private theorem licmSweepFlat_both :
         (ih (outD' := 0) (_, next + 1, env.insert next ⟨t, outD⟩, tbl, outD + 1) (.cons hΓ)
           (hm.cons t (outD, next)) hk),
     lr_store licmSweepFlat, licmSweep.eq_def,
-    fun ⟨plan, next, env, tbl, outD⟩ f bs args k hΓ _ _ hm hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ hint ⟨plan, next, env, tbl, outD⟩ f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote, licmSweepFlat]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
       rw [licmSweep.eq_def]; dsimp only [toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD), tbl,
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (freshGVals bs (Tup.levels bs outD) next)) hk),
@@ -328,12 +328,12 @@ private theorem roSweepFlat_both :
           (ih (outD' := 0) (_, next + 1, env.insert next ⟨t, outD⟩, outD + 1)
             (.cons hΓ) (hm.cons t outD) hk),
     lr_store roSweepFlat, roSweep.eq_def,
-    fun ⟨plan, next, env, outD⟩ f bs args k hΓ _ _ hm hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ hint ⟨plan, next, env, outD⟩ f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote, roSweepFlat]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
       rw [roSweep.eq_def]; dsimp only [toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD),
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (Tup.levels bs outD)) hk),

@@ -34,7 +34,7 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
   | .load t a k => sizeLoad t a + size (dctx.pushDepth 1) k
   | .store v a k => sizeStore v a + size dctx k
-  | .call _ (as := as) bs _ k => as.length + 1 + size (dctx.pushDepth bs.length) k
+  | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
   | .callTable _ _ _ _ _ => 1
   | .roAddr _ _ => 1
   | .stackalloc _ _ _ _ _ => 1
@@ -68,7 +68,7 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
     max (dctx.depth + 1) (reqSlotsTFlat (dctx.pushDepth 1) k)
   | .store _ _ k =>
     max (dctx.depth + 2) (reqSlotsTFlat dctx k)
-  | .call _ (as := as) bs _ k =>
+  | .call _ (as := as) bs _ k _ =>
     max (dctx.depth + max as.length bs.length) (reqSlotsTFlat (dctx.pushDepth bs.length) k)
   | .callTable _ _ _ _ _ => dctx.depth
   | .roAddr _ _ => dctx.depth
@@ -120,7 +120,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
     codeSt ++ emit (base + codeSt.length) ctx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns : RB64.Instr := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)

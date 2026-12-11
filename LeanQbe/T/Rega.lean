@@ -1797,7 +1797,7 @@ def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argHasVar a x && exprFreeOfVarL h x (k nv) (nv + 1) nl
   | .store v a k, nv, nl =>
     !argHasVar v x && !argHasVar a x && exprFreeOfVarL h x k nv nl
-  | .call (bs := bs) _ args k, nv, nl =>
+  | .call (bs := bs) _ args k _, nv, nl =>
     !argsHaveVar args x && exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
   | .callTable (bs := bs) _ idx args k, nv, nl =>
     !argHasVar idx x && !argsHaveVar args x &&
@@ -1933,7 +1933,7 @@ def deferScan {I : Isa} (h : I.Hints) {rs : List Ty} :
   | .roAddr _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .load _ _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .store _ _ k, nv, nl, ip, acc => deferScan h k nv nl (ip + 1) acc
-  | .call (bs := bs) _ _ k, nv, nl, ip, acc =>
+  | .call (bs := bs) _ _ k _, nv, nl, ip, acc =>
     deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
   | .callTable (bs := bs) _ _ _ k, nv, nl, ip, acc =>
     deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
@@ -2183,7 +2183,7 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
       | some (c, st2) =>
         prepend (mc ++ c)
           (lowerExpr I h E fn k nv nl (ip + 1) st2 ft fwd fwdTgts tables usesYmm spCur)
-  | .call f (as := as) (bs := bs) args k =>
+  | .call f (as := as) (bs := bs) args k _ =>
     match stepPre I h ip st with
     | none => .error "call: pre"
     | some (mc, st1) =>

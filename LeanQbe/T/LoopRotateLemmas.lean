@@ -1073,7 +1073,7 @@ private theorem rewriteRotWith_wp : (allowHdr : Bool) → (plan : RotPlan) →
     | _ => cases hwk <;> (dsimp only [validateRotPlanWith] at hval; cases hval)
   | allowHdr, .callP p => fun hwk hwk_diag hwf hval hnd hG hdiag hDk hD _ hw2 => by
     cases hwf with
-    | @call _ _ _ _ _ _ _ _ _ hargs hk =>
+    | @call _ _ _ _ _ _ _ _ _ _ hargs hk =>
       rcases hwk.rhs_call with ⟨argsk, _, rfl, hargsk, hkk⟩
       rcases hwk_diag.call_inv with ⟨_, hkkd⟩; dsimp only [validateRotPlanWith] at hval
       rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩

@@ -1817,7 +1817,7 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
         obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux k _ _ _ _ _ _ _ _ _ _ _ _ hr
         exact ⟨h1, h2, fun hcl =>
           (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerStore_clean hcl hst))⟩
-  | .call (as := as) (bs := bs) f args k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
+  | .call (as := as) (bs := bs) f args k _, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
       c, nv', nl', ip', he => by
     change (match stepPre I h ip st with
       | none => Except.error "call: pre" | some (mc, st1) =>
@@ -2329,7 +2329,7 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .stackalloc _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
@@ -2392,7 +2392,7 @@ private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List C
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
-  | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .callTable _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .stackalloc _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he

@@ -153,7 +153,7 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     let a0 ← argToArg0 i64 a
     let k0 ← tflatToTFlat0 tbl k
     .ok (.store t0 v0 a0 k0)
-  | .call f (as := as) bs args k => do
+  | .call f (as := as) bs args k _ => do
     let some fid := lookupSymId? tbl f
       | .error s!"ofTFlatModule: unknown call symbol '{f}'"
     let as0 ← tyListToTy0 as

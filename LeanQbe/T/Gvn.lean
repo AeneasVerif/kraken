@@ -255,8 +255,8 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>
     .store v.gout a.gout (gvn next tbl k)
-  | .call f (bs := bs) args k =>
-    .call f (tupGOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
   | .callTable ctbl (bs := bs) idx args k =>
     .callTable ctbl idx.gout (tupGOut args) fun xs =>

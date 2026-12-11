@@ -894,7 +894,7 @@ mutual
       let op ← liftE (storeInstr t)
       ins s!"{op} {argStr v}, {argStr a}"
       goExpr k
-    | .call f (bs := bs) args k => do
+    | .call f (bs := bs) args k _ => do
       let outs ← emitCall f bs args
       goExpr (k outs)
     | .callTable tbl (bs := bs) idx args k => do

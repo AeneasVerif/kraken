@@ -109,7 +109,7 @@ theorem compile_sound {M : Module} {P : Prog} (hc : compile M = .ok P)
 mutual
 theorem tflat_noStackAlloc_of_fiSupported {sigs : List SigEntry} {rs : List Ty} :
     (tf : TFlat rs) → tflatFiSupported sigs tf = true → tf.noStackAlloc = true
-  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
   | .callTable _ _ _ _ k, h => by
     simp only [tflatFiSupported, Bool.and_eq_true] at h
     exact tflat_noStackAlloc_of_fiSupported k h.2

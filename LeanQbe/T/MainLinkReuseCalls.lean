@@ -54,7 +54,7 @@ mutual
   | .roAddr _ k => Expr.rawExitsAux acc (k ())
   | .load _ _ k => Expr.rawExitsAux acc (k ())
   | .store _ _ k => Expr.rawExitsAux acc k
-  | .call _ (bs := bs) _ k => Expr.rawExitsAux acc (k (Tup.units bs))
+  | .call _ (bs := bs) _ k _ => Expr.rawExitsAux acc (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => Expr.rawExitsAux acc (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
     Expr.rawExitsAux (Expr.rawExitsAux acc (body () ())) (k (Tup.units ts))
@@ -138,7 +138,7 @@ private theorem expr_rawSpec {rs : List Ty} (acc : List SigEntry) (eacc : List S
   | .roAddr _ k => expr_rawSpec acc eacc (k ())
   | .load _ _ k => expr_rawSpec acc eacc (k ())
   | .store _ _ k => expr_rawSpec acc eacc k
-  | .call _ (bs := bs) _ k =>
+  | .call _ (bs := bs) _ k _ =>
     let ih := expr_rawSpec (addCalleeEntry _ acc) eacc (k (Tup.units bs))
     ⟨fun _ hx => ih.1 _ (addCalleeEntry_mem hx), ih.2.1, ⟨ih.1 _ addCalleeEntry_self, ih.2.2⟩⟩
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
@@ -208,9 +208,11 @@ private theorem wf_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
       (∀ v s', LblOk s' D → (tr s' (k v)).callsOk a x) → (tr s (.load t arg k)).callsOk a x)
     (hstore : ∀ {D t} (v : Arg V₁ t) (arg : Arg V₁ i64) (k : Expr V₁ L₁ rs) s, LblOk s D →
       (∀ s', LblOk s' D → (tr s' k).callsOk a x) → (tr s (.store v arg k)).callsOk a x)
-    (hcall : ∀ {D as bs} f (args : Tup (Arg V₁) as) (k : Tup V₁ bs → Expr V₁ L₁ rs) s,
+    (hcall : ∀ {D as bs} {hint : InlineHint} f (args : Tup (Arg V₁) as)
+      (k : Tup V₁ bs → Expr V₁ L₁ rs) s,
       LblOk s D → (f, as, bs) ∈ a →
-      (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) → (tr s (.call f args k)).callsOk a x)
+      (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) →
+      (tr s (.call f (hint := hint) args k)).callsOk a x)
     (hcallTable : ∀ {D as bs} tbl (idx : Arg V₁ i32) (args : Tup (Arg V₁) as)
       (k : Tup V₁ bs → Expr V₁ L₁ rs) s, LblOk s D → (∀ f ∈ tbl.targets, (f, as, bs) ∈ a) →
       (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) →
@@ -279,10 +281,11 @@ private theorem wf_callsOk4 {a : List SigEntry} {x : List Sym} {rs : List Ty}
     (hstore : ∀ {t} (v : Arg V₁ t) (arg : Arg V₁ i64) (k : Expr V₁ (fun _ => Unit) rs)
       pa pb pc pd, (∀ a' b' c' d', (tr a' b' c' d' k).callsOk a x) →
       (tr pa pb pc pd (.store v arg k)).callsOk a x)
-    (hcall : ∀ {as bs} f (args : Tup (Arg V₁) as) (k : Tup V₁ bs → Expr V₁ (fun _ => Unit) rs)
+    (hcall : ∀ {as bs} {hint : InlineHint} f (args : Tup (Arg V₁) as)
+      (k : Tup V₁ bs → Expr V₁ (fun _ => Unit) rs)
       pa pb pc pd, (f, as, bs) ∈ a →
       (∀ xs a' b' c' d', (tr a' b' c' d' (k xs)).callsOk a x) →
-      (tr pa pb pc pd (.call f args k)).callsOk a x)
+      (tr pa pb pc pd (.call f (hint := hint) args k)).callsOk a x)
     (hcallTable : ∀ {as bs} tbl (idx : Arg V₁ i32) (args : Tup (Arg V₁) as)
       (k : Tup V₁ bs → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ a) →
@@ -348,8 +351,10 @@ private theorem expr_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
     (hload : ∀ t arg (k : Unit → _), (tr (k ())).callsOk a x → (tr (.load t arg k)).callsOk a x)
     (hstore : ∀ {t} (v : Arg (fun _ => Unit) t) (arg : Arg (fun _ => Unit) i64) k,
       (tr k).callsOk a x → (tr (.store v arg k)).callsOk a x)
-    (hcall : ∀ {as bs} f (args : Tup (Arg (fun _ => Unit)) as) (k : Tup (fun _ => Unit) bs → _),
-      (f, as, bs) ∈ a → (∀ xs, (tr (k xs)).callsOk a x) → (tr (.call f args k)).callsOk a x)
+    (hcall : ∀ {as bs} {hint : InlineHint} f (args : Tup (Arg (fun _ => Unit)) as)
+      (k : Tup (fun _ => Unit) bs → _),
+      (f, as, bs) ∈ a → (∀ xs, (tr (k xs)).callsOk a x) →
+      (tr (.call f (hint := hint) args k)).callsOk a x)
     (hcallTable : ∀ {as bs} tbl (idx : Arg (fun _ => Unit) i32)
       (args : Tup (Arg (fun _ => Unit)) as)
       (k : Tup (fun _ => Unit) bs → _),
@@ -713,7 +718,7 @@ private theorem callsOkTF_assumeElim {a : List SigEntry} {x : List Sym} {rs : Li
     split
     · trivial
     · exact callsOkTF_assumeElim k h
-  | .call _ _ _ k, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
+  | .call _ _ _ k _, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
   | .stackalloc _ _ _ body k, h => ⟨callsOkTF_assumeElim body h.1, callsOkTF_assumeElim k h.2⟩
   | .jnz _ t e, h => by
@@ -764,7 +769,7 @@ private theorem callsOkTF_mergeRetsAux {a : List SigEntry} {x : List Sym} {rs : 
     PassFlatKit.callsOkTF a x (tf.mergeRetsAux baseIdx consts)
   | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h =>
     callsOkTF_mergeRetsAux baseIdx consts k h
-  | .call _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
+  | .call _ _ _ k _, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
   | .stackalloc _ _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
   | .jnz _ t e, h =>

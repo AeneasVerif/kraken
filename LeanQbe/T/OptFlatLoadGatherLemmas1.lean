@@ -257,7 +257,7 @@ private theorem loadGatherSweepFlat_wfCheck {rs : List Ty} :
     simp only [TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨⟨checkArg_remapArg he v hwf.1.1, checkArg_remapArg he a hwf.1.2⟩,
       loadGatherSweepFlat_wfCheck k he (GatherMapWf.empty Γ inD) hwf.2⟩
-  | .call f bs args k, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
+  | .call f bs args k _, Γ, Γ', Δ, inD, outD, bo, gm, plan, inEnv, he, _, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [loadGatherSweepFlat]
     simp only [TFlat.wfCheck, Bool.and_eq_true]
@@ -352,7 +352,7 @@ private theorem loadGatherSweepFlat_callsOkTF {allowed : List SigEntry} {exits :
   | .roAddr _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .load _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
   | .store _ _ k, _, _, _, _, _, _, hc => loadGatherSweepFlat_callsOkTF k hc
-  | .call _ _ _ k, _, _, _, _, _, _, hc =>
+  | .call _ _ _ k _, _, _, _, _, _, _, hc =>
     ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
   | .callTable _ _ _ _ k, _, _, _, _, _, _, hc =>
     ⟨hc.1, loadGatherSweepFlat_callsOkTF k hc.2⟩
@@ -624,7 +624,7 @@ private theorem loadGatherSweepFlat_wp {Γ_env : Env} {rs : List Ty} :
     exact and_congr_right fun m' =>
       loadGatherSweepFlat_wp k he hΔ hρ hm (GatherMapWf.empty Γ inD) hwf.2 _
         (GatherMapOk.empty ρ _ inD)
-  | .call f bs args k, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
+  | .call f bs args k _, Γ, Γ', Δ, inVs, outVs, ls, ρ, inD, outD, bo, gm, plan, inEnv,
       he, hΔ, hρ, hm, _, hwf, m, _ => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨avs, hda1, hda2⟩ := denoteArgs_remapArgs he args hwf.1

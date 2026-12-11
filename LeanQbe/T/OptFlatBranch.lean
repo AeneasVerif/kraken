@@ -52,7 +52,7 @@ mutual
 /-- Native `TFlat` mirror of `TailDup.validatePlan`, structurally recursive on `plan`. -/
 def validateDupPlanFlat {rs : List Ty} (plan : TailDup.DupPlan)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k =>
     match plan with
     | .node1 pk => validateDupPlanFlat pk inLD inLE k
@@ -163,11 +163,11 @@ def rewriteDupFlat {rs : List Ty} (plan : TailDup.DupPlan)
       .store (idxArg outVD v') (idxArg outVD a')
         (rewriteDupFlat pk inVD inVE inLD inLE outVD outLD k)
     | _ => .hlt
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match plan with
     | .node1 pk =>
       let args' := flattenArgs (resolveEnvArgs inVD inVE args)
-      .call f bs (idxArgs outVD args')
+      .call f bs (hint := h) (idxArgs outVD args')
         (rewriteDupFlat pk (inVD + bs.length)
           (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
           inLD inLE (outVD + bs.length) outLD k)
@@ -340,7 +340,7 @@ def validateSpecPlanFlat {rs : List Ty} (plan : TailDup.SpecPlan)
     match plan with
     | .node1 pk => validateSpecPlanFlat pk inVD inVE inLD inLE k
     | _ => false
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     match plan with
     | .node1 pk =>
       validateSpecPlanFlat pk (inVD + bs.length)
@@ -507,11 +507,11 @@ def rewriteSpecFlat {rs : List Ty} (plan : TailDup.SpecPlan)
       .store (idxArg outVD v') (idxArg outVD a')
         (rewriteSpecFlat pk inVD inVE inLD inLE outVD outLD k)
     | _ => .hlt
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match plan with
     | .node1 pk =>
       let args' := flattenArgs (resolveEnvArgs inVD inVE args)
-      .call f bs (idxArgs outVD args')
+      .call f bs (hint := h) (idxArgs outVD args')
         (rewriteSpecFlat pk (inVD + bs.length)
           (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
           inLD inLE (outVD + bs.length) outLD k)
@@ -762,7 +762,7 @@ def validateInlineFlat {W : Ty → Type} {LFlat : List Ty → Type} {rs : List T
       (inVE.insert inVD ⟨t, .var none⟩) k).map (· + 1)
   | b + 1, .node1 pk, inVD, inVE, .store _ _ k =>
     (validateInlineFlat checkJ inLD inLE b pk inVD inVE k).map (· + 1)
-  | b + 1, .node1 pk, inVD, inVE, .call _ bs _ k
+  | b + 1, .node1 pk, inVD, inVE, .call _ bs _ k _
   | b + 1, .node1 pk, inVD, inVE, .callTable _ bs _ _ k =>
     (validateInlineFlat checkJ inLD inLE b pk (inVD + bs.length)
       (insertTupEnv inVD inVE (noneArgTup bs)) k).map (· + 1)
@@ -836,12 +836,12 @@ def rewriteCTInlineFlat {rs : List Ty}
           (rewriteCTInlineFlat inLD inLE pk inVD inVE outVD outLD k)
       | _, _ => .hlt
     | _ => .hlt
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match plan with
     | .node1 pk =>
       match toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
       | some rargs =>
-        .call f bs (idxArgs outVD rargs)
+        .call f bs (hint := h) (idxArgs outVD rargs)
           (rewriteCTInlineFlat inLD inLE pk (inVD + bs.length)
             (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
             (outVD + bs.length) outLD k)
@@ -984,7 +984,7 @@ def validateCTPlanFlat {rs : List Ty} (plan : CTPlan)
     match plan with
     | .node1 pk => validateCTPlanFlat pk inVD inVE inLD inLE k
     | _ => false
-  | .call _ bs _ k | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     match plan with
     | .node1 pk =>
       validateCTPlanFlat pk (inVD + bs.length)
@@ -1249,12 +1249,12 @@ def rewriteCTFlat {rs : List Ty} (plan : CTPlan)
           (rewriteCTFlat pk inVD inVE inLD inLE outVD outLD k)
       | _, _ => .hlt
     | _ => .hlt
-  | .call f bs args k =>
+  | .call f bs (hint := h) args k =>
     match plan with
     | .node1 pk =>
       match toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
       | some rargs =>
-        .call f bs (idxArgs outVD rargs)
+        .call f bs (hint := h) (idxArgs outVD rargs)
           (rewriteCTFlat pk (inVD + bs.length)
             (insertFreshWith (fun _ _ od => .var (some od)) inVD outVD bs inVE)
             inLD inLE (outVD + bs.length) outLD k)

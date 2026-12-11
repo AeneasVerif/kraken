@@ -45,7 +45,8 @@ private inductive SameHead {V : Ty → Type} {L : List Ty → Type} {rs : List T
   | roAddr {sym k k'} : SameHead (.roAddr sym k) (.roAddr sym k')
   | load {t a k a' k'} : SameHead (.load t a k) (.load t a' k')
   | store {t v a k v' a' k'} : SameHead (.store (t := t) v a k) (.store v' a' k')
-  | call {f bs as args k args' k'} : SameHead (.call f bs (as := as) args k) (.call f args' k')
+  | call {f bs as hint args k args' k'} :
+      SameHead (.call f bs (as := as) (hint := hint) args k) (.call f (hint := hint) args' k')
   | callTable {tbl bs as idx args k idx' args' k'} :
       SameHead (.callTable tbl bs (as := as) idx args k) (.callTable tbl idx' args' k')
   | stackalloc {size align ts body k body' k'} :
@@ -74,7 +75,7 @@ private theorem denote_sameHead {V : Ty → Type} {L : List Ty → Type} {rs : L
     obtain ⟨hv, ha, _⟩ := wf_store hwf
     obtain ⟨_, hv'⟩ := ival_arg hΓ hv; obtain ⟨_, ha'⟩ := ival_arg hΓ ha
     dsimp only [denote]; rw [hv', ha']; exact .store
-  | call f bs args k =>
+  | call f bs args k _ =>
     obtain ⟨ha, _⟩ := wf_call hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [ha']; exact .call
   | callTable tbl bs idx args k =>
@@ -849,14 +850,15 @@ private theorem hoistDiamondFlat_eq {rs : List Ty} {jTs : List Ty} (jLbl : KL jT
       dsimp only [hoistDiamond, hoistDiamondFlat, toTFlat]
       exact congrArg (TFlat.store _ _) (hoistDiamondFlat_eq jLbl k rest hΓ hΔ hmV hk)
     | _ => rfl
-  | call f bs args k =>
+  | call f bs args k hint =>
     obtain ⟨ha, hk⟩ := wf_call hwf
     dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
     cases plan with
     | call rest =>
       dsimp only [hoistDiamond, hoistDiamondFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _) (hoistDiamondFlat_eq jLbl k rest (CtxTypes.push _ hΓ) hΔ
-        (trieCtxMatch_insertTupEnv hmV _) hk)
+      exact congrArg (TFlat.call f bs _ · hint)
+        (hoistDiamondFlat_eq jLbl k rest (CtxTypes.push _ hΓ) hΔ
+          (trieCtxMatch_insertTupEnv hmV _) hk)
     | _ => rfl
   | _ =>
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
@@ -1275,12 +1277,13 @@ private theorem ifOptShortFlat_eq {rs : List Ty} (bId : Nat) (b0 : TFlat rs)
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
       exact congrArg (TFlat.store _ _)
         (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k outVD hΓ hmV hk)
-    | call f bs args k =>
+    | call f bs args k hint =>
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dsimp only [ifOptShort, ifOptShortFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _) (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
-        (outVD + bs.length) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
+      exact congrArg (TFlat.call f bs _ · hint)
+        (ifOptShortFlat_eq bId b0 hΓ0 hΔ hmV0 hmL hb0 fuel k
+          (outVD + bs.length) (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hk)
     | callTable tbl bs idx args k =>
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
       dsimp only [denote]
@@ -1353,11 +1356,11 @@ private theorem ifOptWithFlat_both (bitsOnly : Bool) {rs : List Ty} :
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV v hv, denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
       exact congrArg (TFlat.store _ _) (ih depth hΓ hmV hmL hk),
-    fun depth f bs args k hΓ _ hmV hmL hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ _ _ hint depth f bs args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dsimp only [ifOptWith, ifOptWithFlat, toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih depth (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
     fun depth tbl bs idx args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
@@ -1634,7 +1637,7 @@ private theorem shouldDeferCmpFlat_eq :
   | _ + 1, _, .store _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
-  | _ + 1, _, .call _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
+  | _ + 1, _, .call _ _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
   | _ + 1, _, .callTable _ _ _ _ _, _, _, _, _, _, _, hΓ, hΔ, _, hwf => by
@@ -1786,14 +1789,14 @@ private theorem cmpSinkWithFlat_both :
         matArgFlat_eq od₁ _ mat₁ _ fun od₂ mat₂ _ => by
           dsimp only [toTFlat]
           exact congrArg (TFlat.store _ _) (ih (outD' := 0) mat₂ hΓ hm hk od₂ hIds),
-    @fun _ _ _ _ vs _ inD _ _ mat f bs args k hΓ _ _ hm hwf ih outD hIds => by
+    @fun _ _ _ _ vs _ inD _ _ hint mat f bs args k hΓ _ _ hm hwf ih outD hIds => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       have hlen : inD = vs.length := hm.1
       dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [cmpSink, cmpSinkWithFlat]
       exact matArgsFlat_eq _ _ mat _ fun od' mat' margs => by
         dsimp only [toTFlat]
-        exact congrArg (TFlat.call f bs (idxArgs od' margs))
+        exact congrArg (TFlat.call f bs (idxArgs od' margs) · hint)
           (ih (outD' := 0) mat' (ctxTypes_pushTup_rev _ hΓ)
             (trieCtxMatch_insertTupEnv hm (freshSVals bs (Tup.levels bs od') inD)) hk
             (od' + bs.length) (by rw [hlen]; exact hIds.freshSVals (Tup.levels bs od'))),

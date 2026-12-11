@@ -1318,8 +1318,8 @@ mutual
   | .roAddr sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
-  | .call f bs args k =>
-    .call f bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+  | .call f bs (hint := h) args k =>
+    .call f bs (hint := h) args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
       (benv ++ (bs.map fun _ => none).toArray) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)

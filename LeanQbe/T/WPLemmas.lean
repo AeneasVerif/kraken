@@ -35,8 +35,9 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     motive (.load t a k))
   (store : ∀ {t} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs), motive k →
     motive (.store v a k))
-  (call : ∀ (f : Sym) {as bs} (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs),
-    (∀ xs, motive (k xs)) → motive (.call f args k))
+  (call : ∀ (f : Sym) {as bs} {hint : InlineHint} (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs),
+    (∀ xs, motive (k xs)) → motive (.call f (hint := hint) args k))
   (callTable : ∀ (tbl : CallTable) {as bs} (idx : Arg V i32) (args : Tup (Arg V) as)
     (k : Tup V bs → Expr V L rs), (∀ xs, motive (k xs)) → motive (.callTable tbl idx args k))
   (stackalloc : ∀ (size align : Nat) {ts} (body : V i64 → L ts → Expr V L rs)
@@ -60,7 +61,7 @@ theorem Expr.induct : (e : Expr V L rs) → motive e
   | .roAddr sym k => roAddr sym k fun p => Expr.induct (k p)
   | .load t a k => load t a k fun v => Expr.induct (k v)
   | .store v a k => store v a k (Expr.induct k)
-  | .call f args k => call f args k fun xs => Expr.induct (k xs)
+  | .call f (hint := h) args k => call f (hint := h) args k fun xs => Expr.induct (k xs)
   | .callTable tbl idx args k => callTable tbl idx args k fun xs => Expr.induct (k xs)
   | .stackalloc size align body k =>
       stackalloc size align body k
@@ -296,7 +297,8 @@ theorem wp_call_of_spec {f : Sym} {as bs : List Ty} (args : Tup (Arg Val) as)
     wp Γ Q X (.call f args k) m :=
   ⟨_, _, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
 
-theorem wp_call_ret1 {f : Sym} {as : List Ty} {b : Ty} (args : Tup (Arg Val) as)
+theorem wp_call_ret1 {f : Sym} {as : List Ty} {b : Ty}
+    (args : Tup (Arg Val) as)
     (k : Tup Val [b] → Expr Val Cont rs) (Pred : Val b → Mem 64 → Prop)
     (hcall : Γ f as [b] (vals args) m (fun (r, ()) m' => Pred r m') (fun _ _ _ _ => False))
     (hk : ∀ r m', Pred r m' → wp Γ Q X (k (r, ())) m') :

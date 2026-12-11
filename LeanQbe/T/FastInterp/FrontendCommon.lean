@@ -91,7 +91,7 @@ def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .stackalloc _ _ _ _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     sigs.any (SigEntry.beq (f, as, bs)) && tflatFiSupported sigs k
   | .callTable tbl (as := as) bs _ _ k =>
     as.length < 65536 && bs.length < 65536 &&
@@ -279,7 +279,7 @@ mutual
 /-- Collect all `(tbl, as, bs)` call-table sites in `tf` (deduplicated, preserving order). -/
 def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
     TFlat rs → List CallTableKey
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
     collectTFlatCallTables acc k
   | .callTable tbl (as := as) bs _ _ k =>
     let key : CallTableKey := (tbl, as, bs)
@@ -356,7 +356,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .store (t := t) _ _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported store type")
-  | .call f (as := as) bs _ k =>
+  | .call f (as := as) bs _ k _ =>
     if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatErr sigs fnName k
     else .error (.unknownCall fnName f)
   | .callTable tbl (as := as) bs _ _ k =>
@@ -447,7 +447,8 @@ def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List
 mutual
 /-- Check that `tf` contains no `.callTable` instructions (used by backends without `callTable`). -/
 def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => tflatNoCallTable k
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
+    tflatNoCallTable k
   | .callTable _ _ _ _ _ => false
   | .stackalloc _ _ _ body k => tflatNoCallTable body && tflatNoCallTable k
   | .jnz _ t e => tflatNoCallTable t && tflatNoCallTable e

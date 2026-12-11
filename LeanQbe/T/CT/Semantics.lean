@@ -734,7 +734,7 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
     exact ⟨hok, ih hG hD _ _ (hbal.append rfl) hk⟩
-  | @call _ _ f as bs args₁ _ _ _ hargs _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ hargs _ ih =>
     intro Q X hG hD m tr hbal ⟨P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs]

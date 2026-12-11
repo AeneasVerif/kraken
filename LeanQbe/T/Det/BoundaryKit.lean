@@ -468,7 +468,7 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
   | .roAddr _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .load _ _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .store _ _ k, h => expr_checkCallsOk_mono hmono k h
-  | .call f (as := as) (bs := bs) _ k, h => by
+  | .call f (as := as) (bs := bs) _ k _, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true, List.any_eq_true, SigEntry.beq_iff_eq] at h ⊢
     rcases h with ⟨⟨s, hs, rfl⟩, hk⟩
     exact ⟨⟨(f, as, bs), hmono _ hs, rfl⟩, expr_checkCallsOk_mono hmono (k (Tup.units bs)) hk⟩

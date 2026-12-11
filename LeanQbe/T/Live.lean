@@ -155,7 +155,7 @@ def toTreeExpr {rs : List Ty} :
   | .store (t := t) v a k, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr k nv nl (ip + 1) tys
     (.store [] ip t v a tk, r)
-  | .call g (as := as) (bs := bs) args k, nv, nl, ip, tys =>
+  | .call g (as := as) (bs := bs) args k _, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
       (recordTypes (levelTypes nv bs) tys)
     (.call [] ip nv g as bs args tk, r)

@@ -26,7 +26,7 @@ def collectCalls (f : Fn) (useEarlyOpt : Bool := true) : List String :=
     | .roAddr _ k => goExpr (k ())
     | .load _ _ k => goExpr (k ())
     | .store _ _ k => goExpr k
-    | .call g _ k => g :: goExpr (k (Tup.units _))
+    | .call g _ k _ => g :: goExpr (k (Tup.units _))
     | .callTable tbl _ _ k => tbl.targets ++ goExpr (k (Tup.units _))
     | .stackalloc _ _ (ts := ts) body k => goExpr (body () ()) ++ goExpr (k (Tup.units ts))
     | .exit _ _ => []

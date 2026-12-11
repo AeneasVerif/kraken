@@ -43,7 +43,7 @@ theorem MemSumTree.noSeed_eq {rs : List Ty} :
     ∀ (next nl : Nat) (bo : BaseOffMap) (ic : List SymImmEntry) (e : Expr K KL rs),
       (analyzeMem next nl bo ic e).2.2.noSeed = true
   | _, _, _, _, .let_ _ _ | _, _, _, _, .roAddr _ _ | _, _, _, _, .load _ _ _
-  | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ | _, _, _, _, .callTable _ _ _ _
+  | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ _ | _, _, _, _, .callTable _ _ _ _
   | _, _, _, _, .stackalloc _ _ _ _
   | _, _, _, _, .jnz _ _ _ | _, _, _, _, .jump _ _
   | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt
@@ -173,7 +173,7 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
     obtain ⟨hw, hsp'⟩ := SummaryPreserves.addWrite.1 hsp
     exact SummaryPreserves.addWrite.2
       ⟨hw, analyzeMem_reach_sum next nl bo _ k inv lvl rt' hrt' hsp'⟩
-  | _, _, _, _, .call _ _ _, _, _, _, hf, hsp
+  | _, _, _, _, .call _ _ _ _, _, _, _, hf, hsp
   | _, _, _, _, .callTable _ _ _ _, _, _, _, hf, hsp
   | _, _, _, _, .stackalloc _ _ _ _, _, _, _, hf, hsp => by
     dsimp only [analyzeMem] at hf hsp; rw [trieMap_find?] at hf
@@ -813,7 +813,7 @@ private theorem memLoad_wp_aux {Γ : Env} {rs : List Ty}
       exact hc.store_push hakflt (hv.mkey_lt hG) ((hv.mkey_ev hG).trans (hv.mout_val hG).symm)
         (hv.mout_val hG) (hv.mout_val hG ▸ hv.mlow_good hG) haddr hbytes
     · exact hc.store_filter _ t aL.val vL.val haddr
-  | @call G D f as bs args₁ argsL k₁ kL hargs _ ih =>
+  | @call G D f as bs _ args₁ argsL k₁ kL hargs _ ih =>
     intro Q X Gk Dk G₂ D₂ next nl ρ baseOff baseOffK immCache _ preInvOf immInvOf frame ek e₂
       hwk hw2 hGk hG hG2 hD2 hKL hDn hbo hboK _ hfrSP hInvK hD m _ _ _ hInvM hw
     rcases hwk.rhs_call with ⟨_, kk, rfl, _, hkk⟩

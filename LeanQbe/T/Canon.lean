@@ -242,8 +242,8 @@ def canon {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     .load t a.cnout fun v => canon (next + 1) (k (CanonVal.fresh v next))
   | .store v a k =>
     .store v.cnout a.cnout (canon next k)
-  | .call f (bs := bs) args k =>
-    .call f (tupCnOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupCnOut args) fun xs =>
       canon (next + bs.length) (k (freshCanonVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.cnout (tupCnOut args) fun xs =>

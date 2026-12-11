@@ -164,7 +164,7 @@ private partial def cutJnzfGroupsAux (eTy : Lean.Expr) (rem : Nat) (e0 : Lean.Ex
     return (rem', mkAppN fn (args.set! 6 k'))
   else if (fn.isConstOf ``LeanQbe.T.Expr.let_ && args.size == 6) ||
       (fn.isConstOf ``LeanQbe.T.Expr.load && args.size == 6) ||
-      (fn.isConstOf ``LeanQbe.T.Expr.call && args.size == 8) then
+      (fn.isConstOf ``LeanQbe.T.Expr.call && args.size == 9) then
     let kIdx := args.size - 1
     match args[kIdx]!.consumeMData with
     | .lam nm bTy bBody bi =>

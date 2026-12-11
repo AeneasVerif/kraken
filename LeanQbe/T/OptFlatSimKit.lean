@@ -144,9 +144,9 @@ theorem wf_store {rs : List Ty} {t : Ty} {Γ Δ} {v : Arg K t} {a : Arg K i64} {
   dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
-theorem wf_call {rs as : List Ty} {Γ Δ} {f : Sym} {bs : List Ty}
+theorem wf_call {rs as : List Ty} {Γ Δ} {f : Sym} {bs : List Ty} {hint : InlineHint}
     {args : Tup (Arg K) as} {k : TFlat rs}
-    (h : (TFlat.call f bs args k).wfCheck Γ Δ = true) :
+    (h : (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true) :
     checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
   dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
 
@@ -519,13 +519,14 @@ private structure CoreSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List T
       VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.store v a k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
-  onCall : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (f : Sym) (bs : List Ty)
-    (args : Tup (Arg K) as) (k : TFlat rs), CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
-    (TFlat.call f bs args k).wfCheck Γ Δ = true →
+  onCall : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} {hint : InlineHint} (s : S)
+    (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
+    (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true →
     (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
       VM Γ' inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
-    P s (.call f bs args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+    P s (.call f bs (hint := hint) args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onCallTable : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (tbl : CallTable)
     (bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
     CtxTypes Γ vs → VM Γ inVD inVE vs → LR Δ inLD inLE ls →
@@ -605,8 +606,8 @@ private theorem coreSim_go {rs : List Ty} {W : Ty → Type} {L₁ L₂ : List Ty
   | .store v a k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     st.onStore s v a k hΓ hmV hmL hwf
       (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
-  | .call f bs args k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
-    st.onCall s f bs args k hΓ hmV hmL hwf
+  | .call f bs args k h, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
+    st.onCall (hint := h) s f bs args k hΓ hmV hmL hwf
       (fun s' hΓ' hmV' hmL' hk => coreSim_go st k s' hΓ' hmV' hmL' hk)
   | .callTable tbl bs idx args k, _, _, _, _, _, _, _, _, _, _, s, hΓ, hmV, hmL, hwf =>
     st.onCallTable s tbl bs idx args k hΓ hmV hmL hwf
@@ -678,12 +679,12 @@ structure KLSteps (W : Ty → Type) (S SB : Type)
     (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
       k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
     P s (.store v a k) Γ Δ vs ls inD inE outD
-  onCall : ∀ {rs as Γ Δ vs ls inD outD inE} (s : S) (f : Sym) (bs : List Ty)
+  onCall : ∀ {rs as Γ Δ vs ls inD outD inE} {hint : InlineHint} (s : S) (f : Sym) (bs : List Ty)
     (args : Tup (Arg K) as) (k : TFlat rs), CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
-    TrieCtxMatch inD inE vs → (TFlat.call f bs args k).wfCheck Γ Δ = true →
+    TrieCtxMatch inD inE vs → (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true →
     (∀ {Γ' vs' inD' outD' inE'} (s' : S), CtxTypes Γ' vs' → TrieCtxMatch inD' inE' vs' →
       k.wfCheck Γ' Δ = true → P s' k Γ' Δ vs' ls inD' inE' outD') →
-    P s (.call f bs args k) Γ Δ vs ls inD inE outD
+    P s (.call f bs (hint := hint) args k) Γ Δ vs ls inD inE outD
   onCallTable : ∀ {rs as Γ Δ vs ls inD outD inE} (s : S) (tbl : CallTable) (bs : List Ty)
     (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
     CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
@@ -835,13 +836,15 @@ structure RelSteps {rs : List Ty} (W : Ty → Type) (L₁ L₂ : List Ty → Typ
       TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
     P s (.store v a k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
-  onCall : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (f : Sym) (bs : List Ty)
-    (args : Tup (Arg K) as) (k : TFlat rs), CtxTypes Γ vs → CtxTypes Δ ls →
-    TrieCtxMatch inVD inVE vs → LR Δ inLD inLE ls → (TFlat.call f bs args k).wfCheck Γ Δ = true →
+  onCall : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} {hint : InlineHint} (s : S)
+    (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs),
+    CtxTypes Γ vs → CtxTypes Δ ls →
+    TrieCtxMatch inVD inVE vs → LR Δ inLD inLE ls →
+    (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true →
     (∀ {Γ' vs' inVD' outVD' inLD' outLD' inVE' inLE'} (s' : S), CtxTypes Γ' vs' →
       TrieCtxMatch inVD' inVE' vs' → LR Δ inLD' inLE' ls → k.wfCheck Γ' Δ = true →
       P s' k Γ' Δ vs' ls inVD' inVE' inLD' inLE' outVD' outLD') →
-    P s (.call f bs args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
+    P s (.call f bs (hint := hint) args k) Γ Δ vs ls inVD inVE inLD inLE outVD outLD
   onCallTable : ∀ {as Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (s : S) (tbl : CallTable)
     (bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
     CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs → LR Δ inLD inLE ls →
@@ -985,11 +988,11 @@ structure ScanSteps (L₁ L₂ : List Ty → Type) (S SB : Type)
   onStore : ∀ {rs t Γ Δ vs ls inLD inLE} (s : S) (v : Arg K t) (a : Arg K i64) (k : TFlat rs),
     CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls → (TFlat.store v a k).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' k Γ Δ vs ls inLD inLE) → P s (.store v a k) Γ Δ vs ls inLD inLE
-  onCall : ∀ {rs as Γ Δ vs ls inLD inLE} (s : S) (f : Sym) (bs : List Ty)
+  onCall : ∀ {rs as Γ Δ vs ls inLD inLE} {hint : InlineHint} (s : S) (f : Sym) (bs : List Ty)
     (args : Tup (Arg K) as) (k : TFlat rs), CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls →
-    (TFlat.call f bs args k).wfCheck Γ Δ = true →
+    (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true →
     (∀ (s' : S), P s' k (pushTypes bs Γ) Δ (pushTup (Tup.levels bs vs.length) vs) ls inLD inLE) →
-    P s (.call f bs args k) Γ Δ vs ls inLD inLE
+    P s (.call f bs (hint := hint) args k) Γ Δ vs ls inLD inLE
   onCallTable : ∀ {rs as Γ Δ vs ls inLD inLE} (s : S) (tbl : CallTable) (bs : List Ty)
     (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs),
     CtxTypes Γ vs → CtxLevels vs → LR Δ inLD inLE ls →
@@ -1144,10 +1147,11 @@ structure SweepSim {W : Ty → Type} {S : Type} (sw : OptFlatPlanKit.SweepKL W S
   load_p : ∀ {rs} (s : S) (outD : Nat) (t : Ty) (a : Arg W i64) (k : W t → Expr W KL rs),
     phoasE s outD (.load t a k) =
       .load t (sw.argOut a) (fun x => phoasE s (outD + 1) (k (bindSingle outD x)))
-  call_p : ∀ {rs as bs} (s : S) (outD : Nat) (f : Sym) (args : Tup (Arg W) as)
-      (k : Tup W bs → Expr W KL rs),
-    phoasE s outD (.call f args k) =
-      .call f (outArgs s args) (fun xs => phoasE s (outD + bs.length) (k (bindTup bs outD xs)))
+  call_p : ∀ {rs as bs} {hint : InlineHint} (s : S) (outD : Nat) (f : Sym)
+      (args : Tup (Arg W) as) (k : Tup W bs → Expr W KL rs),
+    phoasE s outD (.call f (hint := hint) args k) =
+      .call f (hint := hint) (outArgs s args)
+        (fun xs => phoasE s (outD + bs.length) (k (bindTup bs outD xs)))
   callTable_p : ∀ {rs as bs} (s : S) (outD : Nat) (tbl : CallTable) (idx : Arg W i32)
       (args : Tup (Arg W) as) (k : Tup W bs → Expr W KL rs),
     phoasE s outD (.callTable tbl idx args k) =
@@ -1234,13 +1238,13 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
       dsimp only [OptFlatPlanKit.SweepKL.run]
       rw [sp.store_p]; simp only [toTFlat]
       exact congrArg (TFlat.store _ _) (ih s hΓ hm hk),
-    fun s f bs args k hΓ _ _ hm hwf ih => by
+    @fun _ _ _ _ _ _ _ _ _ hint s f bs args k hΓ _ _ hm hwf ih => by
       have ⟨ha, hk⟩ := wf_call hwf
       simp only [denote]
       rw [OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
       dsimp only [OptFlatPlanKit.SweepKL.run]
       rw [sp.call_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
-      exact congrArg (TFlat.call f bs _)
+      exact congrArg (TFlat.call f bs _ · hint)
         (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
           (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
     fun s tbl bs idx args k hΓ _ _ hm hwf ih => by

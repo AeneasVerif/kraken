@@ -775,7 +775,7 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       simp only [hc.1, hall', Bool.and_self, ↓reduceIte]
       exact relocCheckFlatAux_extendRegions k h
   | .stackalloc _ _ _ _ _, h => by cases h
-  | .call f _ args k, h => by
+  | .call f _ args k _, h => by
       dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => sig hsig
       peel1 h => _ hc
       simp only [Bool.and_eq_true] at hc

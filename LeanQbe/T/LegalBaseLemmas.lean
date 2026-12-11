@@ -397,7 +397,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
   | .store _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
-  | .call _ _ _ k, h => by
+  | .call _ _ _ k _, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h

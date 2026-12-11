@@ -55,9 +55,9 @@ theorem inlineBlocksSiteTree_get (cands : List Fn) {V : Ty → Type} {L : List T
   | _ :: ts, _, .cons _ _, _, .there i, xs => inlineBlocksSiteTree_get cands ts i xs
 
 theorem inlineExprSiteTree_call (cands : List Fn) {V : Ty → Type} {L : List Ty → Type}
-    {as bs rs : List Ty} (t : SiteTree) (f : Sym) (args : Tup (Arg V) as)
+    {as bs rs : List Ty} {hint : InlineHint} (t : SiteTree) (f : Sym) (args : Tup (Arg V) as)
     (k : Tup V bs → Expr V L rs) :
-    inlineExprSiteTree cands t (.call f args k) =
+    inlineExprSiteTree cands t (.call f (hint := hint) args k) =
       let (dec, tk) := match t with
         | .call d tk => (d, tk)
         | _ => (none, .empty)
@@ -69,11 +69,11 @@ theorem inlineExprSiteTree_call (cands : List Fn) {V : Ty → Type} {L : List Ty
                 .group (sig := [bs])
                   (fun _ => .cons (fun xs => inlineExprSiteTree cands tk (k xs)) .nil)
                   (fun Js => spliceRet Js.1 (callee (Arg V) L args))
-            | none => .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+            | none => .call f (hint := hint) args fun xs => inlineExprSiteTree cands tk (k xs)
           else
-            .call f args fun xs => inlineExprSiteTree cands tk (k xs)
+            .call f (hint := hint) args fun xs => inlineExprSiteTree cands tk (k xs)
       | none =>
-          .call f args fun xs => inlineExprSiteTree cands tk (k xs) := by
+          .call f (hint := hint) args fun xs => inlineExprSiteTree cands tk (k xs) := by
   delta inlineExprSiteTree
   dsimp only [Expr.brecOn, Expr.rec, inlineExprSiteTree._f]
   cases t <;> rfl
@@ -524,6 +524,14 @@ theorem Module.inlineSitePlan_ok {Γ : Env} {M : Module} (plan : SiteInlPlan) :
     (fun pre0 fn0 post0 hsp0 => by simpa using hM.fnsOk pre0 fn0 post0 hsp0)
     pre fn post hsplit
 
+/-- Hybrid target-aware per-site inlining (`Module.optInlineSiteFor`) preserves `ModuleOk Γ` for
+any target profile, `FnInlineAttrs`, `keepOutOfLine`, and `coldCallees`. -/
+theorem Module.optInlineSiteFor_ok {Γ : Env} {M : Module} (profile : InlineTargetProfile)
+    (fnAttrs : FnInlineAttrs := []) (keepOutOfLine : List Sym := [])
+    (coldCallees : List Sym := []) (hM : ModuleOk Γ M) :
+    ModuleOk Γ (M.optInlineSiteFor profile fnAttrs keepOutOfLine coldCallees) :=
+  Module.inlineSitePlan_ok (siteInlPlanFor profile M fnAttrs keepOutOfLine coldCallees) hM
+
 private theorem siteCheckAcyclic_of_moduleOk {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     M.checkAcyclic = true := by
   simp only [Module.checkAcyclic, Bool.and_eq_true]
@@ -755,7 +763,7 @@ private theorem inlineExprSiteTree_supportsSource (target : LegalTarget) {cands 
           dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
           rw [Bool.and_eq_true, Bool.and_eq_true] at hs ⊢
           exact ⟨⟨hs.1.1, ihb _ _ _ _ .empty _ _ _ _ hs.1.2⟩, ihk _ _ .empty _ _ _ _ hs.2⟩
-  | @call _ _ f as bs args₁ _ _ _ _ _ ih =>
+  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
       intro t nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [toTFlat, TFlat.supportsSource] at hs
       rw [Bool.and_eq_true, Bool.and_eq_true] at hs
@@ -853,7 +861,7 @@ private theorem siteToTFlatDenoteSupports (target : LegalTarget) :
           | rfl
           | exact siteBoolAndKeepLeft hs fun h =>
               siteToTFlatDenoteSupports target k h vs ls nv nl
-  | _, .call _ _ args k, hs, vs, ls, _, nl => by
+  | _, .call _ _ args k _, hs, vs, ls, _, nl => by
       dsimp only [TFlat.supportsSource, denote] at hs ⊢
       cases denoteArgs vs args <;> first
         | rfl
@@ -1101,63 +1109,69 @@ private theorem lookupCallee_filterMap_lookupFnByName (cands : List Fn) :
             exact lookupCallee_filterMap_lookupFnByName cands xs f as bs
 
 mutual
-private def siteTreeOfCalls {rs : List Ty} (g : Sym → Option Sym) :
+private def siteTreeOfCallHints {rs : List Ty} (g : Sym × InlineHint → Option Sym) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree
-  | .let_ _ k => siteTreeOfCalls g (k (Tup.units _))
-  | .roAddr _ k => siteTreeOfCalls g (k ())
-  | .load _ _ k => siteTreeOfCalls g (k ())
-  | .store _ _ k => siteTreeOfCalls g k
-  | .call f (bs := bs) _ k => .call (g f) (siteTreeOfCalls g (k (Tup.units bs)))
-  | .callTable _ (bs := bs) _ _ k => siteTreeOfCalls g (k (Tup.units bs))
+  | .let_ _ k => siteTreeOfCallHints g (k (Tup.units _))
+  | .roAddr _ k => siteTreeOfCallHints g (k ())
+  | .load _ _ k => siteTreeOfCallHints g (k ())
+  | .store _ _ k => siteTreeOfCallHints g k
+  | .call f (bs := bs) (hint := h) _ k =>
+      .call (g (f, h)) (siteTreeOfCallHints g (k (Tup.units bs)))
+  | .callTable _ (bs := bs) _ _ k => siteTreeOfCallHints g (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
-      .stackalloc (siteTreeOfCalls g (body () ())) (siteTreeOfCalls g (k (Tup.units ts)))
-  | .jnz _ t e => .jnz (siteTreeOfCalls g t) (siteTreeOfCalls g e)
+      .stackalloc (siteTreeOfCallHints g (body () ()))
+        (siteTreeOfCallHints g (k (Tup.units ts)))
+  | .jnz _ t e => .jnz (siteTreeOfCallHints g t) (siteTreeOfCallHints g e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => .empty
   | .group (sig := sig) bodies k =>
-      .group (siteTreesOfBlocks g (bodies (Tup.units sig))) (siteTreeOfCalls g (k (Tup.units sig)))
+      .group (siteTreesOfBlockHints g (bodies (Tup.units sig)))
+        (siteTreeOfCallHints g (k (Tup.units sig)))
 
-private def siteTreesOfBlocks {rs : List Ty} (g : Sym → Option Sym) :
+private def siteTreesOfBlockHints {rs : List Ty} (g : Sym × InlineHint → Option Sym) :
     {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → List SiteTree
   | _, .nil => []
-  | _, .cons b bs => siteTreeOfCalls g (b (Tup.units _)) :: siteTreesOfBlocks g bs
+  | _, .cons b bs => siteTreeOfCallHints g (b (Tup.units _)) :: siteTreesOfBlockHints g bs
 end
 
-private theorem siteTreeAt_siteTreesOfBlocks (g : Sym → Option Sym) {rs : List Ty} :
+private theorem siteTreeAt_siteTreesOfBlockHints (g : Sym × InlineHint → Option Sym)
+    {rs : List Ty} :
     {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
     {tys : List Ty} → (i : Member tys sig) →
-    siteTreeAt (siteTreesOfBlocks g bs) i = siteTreeOfCalls g (bs.get i (Tup.units tys))
+    siteTreeAt (siteTreesOfBlockHints g bs) i =
+      siteTreeOfCallHints g (bs.get i (Tup.units tys))
   | _, .cons _ _, _, .here => rfl
-  | _, .cons _ bs, _, .there i => siteTreeAt_siteTreesOfBlocks g bs i
+  | _, .cons _ bs, _, .there i => siteTreeAt_siteTreesOfBlockHints g bs i
 
-private theorem splitSiteBlocks_map_callSyms (g : Sym → Option Sym) {rs : List Ty} :
+private theorem splitSiteBlocks_map_callHints (g : Sym × InlineHint → Option Sym) {rs : List Ty} :
     ∀ {sig : List (List Ty)} (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig),
       (∀ {ts} (i : Member ts sig) tl,
-        splitSiteExpr ((exprCallSyms (bs.get i (Tup.units ts))).map g ++ tl)
+        splitSiteExpr ((exprCallSiteHints (bs.get i (Tup.units ts))).map g ++ tl)
           (bs.get i (Tup.units ts)) =
-          (siteTreeOfCalls g (bs.get i (Tup.units ts)), tl)) →
-      ∀ tl, splitSiteBlocks ((blocksCallSyms bs).map g ++ tl) bs =
-        (siteTreesOfBlocks g bs, tl)
+          (siteTreeOfCallHints g (bs.get i (Tup.units ts)), tl)) →
+      ∀ tl, splitSiteBlocks ((blocksCallSiteHints bs).map g ++ tl) bs =
+        (siteTreesOfBlockHints g bs, tl)
   | _, .nil, _, _ => rfl
   | _, .cons b bs, hbi, tl => by
-      simp only [blocksCallSyms, List.map_append, List.append_assoc, splitSiteBlocks,
-        siteTreesOfBlocks]
-      have h0 : splitSiteExpr ((exprCallSyms (b (Tup.units _))).map g ++
-          ((blocksCallSyms bs).map g ++ tl)) (b (Tup.units _)) =
-          (siteTreeOfCalls g (b (Tup.units _)), (blocksCallSyms bs).map g ++ tl) :=
-        hbi .here ((blocksCallSyms bs).map g ++ tl)
-      rw [h0, splitSiteBlocks_map_callSyms g bs (fun i => hbi (.there i)) tl]
+      simp only [blocksCallSiteHints, List.map_append, List.append_assoc, splitSiteBlocks,
+        siteTreesOfBlockHints]
+      have h0 : splitSiteExpr ((exprCallSiteHints (b (Tup.units _))).map g ++
+          ((blocksCallSiteHints bs).map g ++ tl)) (b (Tup.units _)) =
+          (siteTreeOfCallHints g (b (Tup.units _)), (blocksCallSiteHints bs).map g ++ tl) :=
+        hbi .here ((blocksCallSiteHints bs).map g ++ tl)
+      rw [h0, splitSiteBlocks_map_callHints g bs (fun i => hbi (.there i)) tl]
 
-private theorem mem_blocksCallSyms_of_get {rs : List Ty} :
+private theorem mem_blocksCallSiteHints_of_get {rs : List Ty} :
     ∀ {sig : List (List Ty)} (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig)
-      {ts} (i : Member ts sig) {g : Sym},
-      g ∈ exprCallSyms (bs.get i (Tup.units ts)) → g ∈ blocksCallSyms bs
-  | _, .cons _ _, _, .here, _, hg => List.mem_append_left _ hg
-  | _, .cons _ bs, _, .there i', _, hg =>
-      List.mem_append_right _ (mem_blocksCallSyms_of_get bs i' hg)
+      {ts} (i : Member ts sig) {p : Sym × InlineHint},
+      p ∈ exprCallSiteHints (bs.get i (Tup.units ts)) → p ∈ blocksCallSiteHints bs
+  | _, .cons _ _, _, .here, _, hp => List.mem_append_left _ hp
+  | _, .cons _ bs, _, .there i', _, hp =>
+      List.mem_append_right _ (mem_blocksCallSiteHints_of_get bs i' hp)
 
-private theorem splitSiteExpr_map_callSyms (g : Sym → Option Sym) {rs : List Ty}
+private theorem splitSiteExpr_map_callHints (g : Sym × InlineHint → Option Sym) {rs : List Ty}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) :
-    ∀ tail, splitSiteExpr ((exprCallSyms e).map g ++ tail) e = (siteTreeOfCalls g e, tail) := by
+    ∀ tail,
+      splitSiteExpr ((exprCallSiteHints e).map g ++ tail) e = (siteTreeOfCallHints g e, tail) := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | roAddr _ _ ih => intro tail; exact ih () tail
@@ -1165,22 +1179,26 @@ private theorem splitSiteExpr_map_callSyms (g : Sym → Option Sym) {rs : List T
   | store _ _ _ ih => intro tail; exact ih tail
   | call f args k ih =>
       intro tail
-      simp only [exprCallSyms, List.map_cons, List.cons_append, splitSiteExpr, siteTreeOfCalls]
+      simp only [exprCallSiteHints, List.map_cons, List.cons_append, splitSiteExpr,
+        siteTreeOfCallHints]
       rw [ih (Tup.units _) tail]
   | callTable _ _ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | stackalloc _ _ _ _ ihb ihk =>
       intro tail
-      simp only [exprCallSyms, List.map_append, List.append_assoc, splitSiteExpr, siteTreeOfCalls]
+      simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
+        siteTreeOfCallHints]
       rw [ihb () () _, ihk (Tup.units _) tail]
   | jnz c t e iht ihe =>
       intro tail
-      simp only [exprCallSyms, List.map_append, List.append_assoc, splitSiteExpr, siteTreeOfCalls]
+      simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
+        siteTreeOfCallHints]
       rw [iht _, ihe _]
   | jump _ _ | ret _ | exit _ _ | hlt => intro tail; rfl
   | @group sig bodies k ihb ihk =>
       intro tail
-      simp only [exprCallSyms, List.map_append, List.append_assoc, splitSiteExpr, siteTreeOfCalls]
-      rw [splitSiteBlocks_map_callSyms g (bodies (Tup.units sig))
+      simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
+        siteTreeOfCallHints]
+      rw [splitSiteBlocks_map_callHints g (bodies (Tup.units sig))
             (fun i tl => ihb (Tup.units sig) i (Tup.units _) tl) _,
         ihk (Tup.units sig) tail]
 
@@ -1197,7 +1215,8 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
     {cands : List Fn} {G : Ctx V (fun _ => Unit)} {D : Ctx L (fun _ => Unit)}
     {e₁ : Expr V L rs} {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs}
     (hwf : Wf G D e₁ e₂)
-    (hno : ∀ f ∈ exprCallSyms e₂, ∀ as bs, lookupCallee cands f as bs = none) :
+    (hno : ∀ p ∈ exprCallSiteHints e₂,
+      (p.2 != .noinline) = true → ∀ as bs, lookupCallee cands p.1 as bs = none) :
     inlineExpr cands e₁ = e₁ := by
   induction hwf using Wf.induct with
   | let_ _ _ ih =>
@@ -1212,10 +1231,18 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
   | store _ _ _ ih =>
       dsimp only [inlineExpr]
       exact congrArg (Expr.store _ _) (ih hno)
-  | call f _ _ ih =>
-      rw [inlineExpr_call, hno f List.mem_cons_self]
-      exact congrArg (Expr.call f _) (funext fun xs =>
-        ih xs (Tup.units _) (fun g hg => hno g (List.mem_cons_of_mem _ hg)))
+  | @call _ _ f _ _ hint _ _ _ _ _ _ ih =>
+      rw [inlineExpr_call]
+      have hk : ∀ xs, inlineExpr cands _ = _ := fun xs =>
+        ih xs (Tup.units _) (fun p hp => hno p (List.mem_cons_of_mem _ hp))
+      cases hni : (hint == .noinline) with
+      | true =>
+          simp only [ite_true]
+          exact congrArg (Expr.call f _ · hint) (funext hk)
+      | false =>
+          have hne : (hint != .noinline) = true := by simp [bne, hni]
+          simp only [Bool.false_eq_true, ite_false, hno (f, hint) List.mem_cons_self hne]
+          exact congrArg (Expr.call f _ · hint) (funext hk)
   | callTable tbl _ _ _ ih =>
       dsimp only [inlineExpr]
       exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hno)
@@ -1223,13 +1250,13 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
       dsimp only [inlineExpr]
       congr 1
       · funext p d
-        exact ihb p () d () (fun g hg => hno g (List.mem_append_left _ hg))
+        exact ihb p () d () (fun p hp => hno p (List.mem_append_left _ hp))
       · funext xs
-        exact ihk xs (Tup.units _) (fun g hg => hno g (List.mem_append_right _ hg))
+        exact ihk xs (Tup.units _) (fun p hp => hno p (List.mem_append_right _ hp))
   | jnz _ _ _ iht ihe =>
       dsimp only [inlineExpr]
-      rw [iht (fun g hg => hno g (List.mem_append_left _ hg)),
-        ihe (fun g hg => hno g (List.mem_append_right _ hg))]
+      rw [iht (fun p hp => hno p (List.mem_append_left _ hp)),
+        ihe (fun p hp => hno p (List.mem_append_right _ hp))]
   | jump _ _ | ret _ | exit _ _ | hlt => rfl
   | @group _ _ sig b₁ b₂ _ _ _ _ ihb ihk =>
       dsimp only [inlineExpr]
@@ -1237,10 +1264,11 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
       · funext Js
         exact blocks_eq_of_get fun i xs => by
           rw [inlineBlocks_get]
-          exact ihb Js (Tup.units sig) i xs (Tup.units _) fun g hg =>
-            hno g (List.mem_append_left _ (mem_blocksCallSyms_of_get (b₂ (Tup.units sig)) i hg))
+          exact ihb Js (Tup.units sig) i xs (Tup.units _) fun p hp =>
+            hno p (List.mem_append_left _
+              (mem_blocksCallSiteHints_of_get (b₂ (Tup.units sig)) i hp))
       · funext Js
-        exact ihk Js (Tup.units sig) fun g hg => hno g (List.mem_append_right _ hg)
+        exact ihk Js (Tup.units sig) fun p hp => hno p (List.mem_append_right _ hp)
 
 private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
     {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -1248,77 +1276,88 @@ private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
     {G : Ctx V (fun _ => Unit)} {D : Ctx L (fun _ => Unit)}
     {e₁ : Expr V L rs} {e₂ : Expr (fun _ => Unit) (fun _ => Unit) rs}
     (hwf : Wf G D e₁ e₂)
-    (hlook : ∀ f ∈ exprCallSyms e₂, ∀ as bs,
-      (if cs.contains f then lookupCallee cands₁ f as bs else none) =
-        lookupCallee cands₂ f as bs) :
+    (hlook : ∀ p ∈ exprCallSiteHints e₂, (p.2 != .noinline) = true → ∀ as bs,
+      (if cs.contains p.1 then lookupCallee cands₁ p.1 as bs else none) =
+        lookupCallee cands₂ p.1 as bs) :
     inlineExprSiteTree cands₁
-        (siteTreeOfCalls (fun f => if cs.contains f then some f else none) e₂) e₁ =
+        (siteTreeOfCallHints
+          (fun (f, h) => if h != .noinline && cs.contains f then some f else none) e₂) e₁ =
       inlineExpr cands₂ e₁ := by
   induction hwf using Wf.induct with
   | let_ _ _ ih =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.let_ _) (funext fun xs => ih xs (Tup.units _) hlook)
   | roAddr sym _ ih =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.roAddr sym) (funext fun v => ih v () hlook)
   | load _ _ _ ih =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.load _ _) (funext fun v => ih v () hlook)
   | store _ _ _ ih =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.store _ _) (ih hlook)
   | callTable tbl _ _ _ ih =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hlook)
   | stackalloc size align _ _ ihb ihk =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       congr 1
       · funext p d
-        exact ihb p () d () (fun g hg => hlook g (List.mem_append_left _ hg))
+        exact ihb p () d () (fun p hp => hlook p (List.mem_append_left _ hp))
       · funext xs
-        exact ihk xs (Tup.units _) (fun g hg => hlook g (List.mem_append_right _ hg))
-  | @call _ _ f as bs _ _ _ _ _ _ ih =>
-      dsimp only [siteTreeOfCalls]
+        exact ihk xs (Tup.units _) (fun p hp => hlook p (List.mem_append_right _ hp))
+  | @call _ _ f as bs hint _ _ _ _ _ _ ih =>
+      dsimp only [siteTreeOfCallHints]
       rw [inlineExprSiteTree_call, inlineExpr_call]
       have hk : ∀ xs,
           inlineExprSiteTree cands₁
-              (siteTreeOfCalls (fun f => if cs.contains f then some f else none) _) _ =
+              (siteTreeOfCallHints
+                (fun (f, h) => if h != .noinline && cs.contains f then some f else none) _) _ =
             inlineExpr cands₂ _ := fun xs =>
-        ih xs (Tup.units _) (fun g hg => hlook g (List.mem_cons_of_mem _ hg))
-      have hf := hlook f List.mem_cons_self as bs
-      cases hc : cs.contains f with
-      | false =>
-          rw [hc] at hf
-          simp only [Bool.false_eq_true, ite_false] at hf ⊢
-          rw [← hf]
-          exact congrArg (Expr.call f _) (funext hk)
+        ih xs (Tup.units _) (fun p hp => hlook p (List.mem_cons_of_mem _ hp))
+      cases hni : (hint == .noinline) with
       | true =>
-          rw [hc] at hf
-          simp only [ite_true, beq_self_eq_true] at hf ⊢
-          rw [hf]
-          cases lookupCallee cands₂ f as bs with
-          | none => exact congrArg (Expr.call f _) (funext hk)
-          | some callee =>
-              dsimp only
-              congr 1
-              funext _
-              congr 1
-              exact funext hk
+          have hne : (hint != .noinline) = false := by simp [bne, hni]
+          simp only [hne, Bool.false_and, Bool.false_eq_true, ite_false, ite_true]
+          exact congrArg (Expr.call f _ · hint) (funext hk)
+      | false =>
+          have hne : (hint != .noinline) = true := by simp [bne, hni]
+          have hf := hlook (f, hint) List.mem_cons_self hne as bs
+          simp only [hne, Bool.true_and, Bool.false_eq_true, ite_false]
+          cases hc : cs.contains f with
+          | false =>
+              rw [hc] at hf
+              simp only [Bool.false_eq_true, ite_false] at hf ⊢
+              rw [← hf]
+              exact congrArg (Expr.call f _ · hint) (funext hk)
+          | true =>
+              rw [hc] at hf
+              simp only [ite_true, beq_self_eq_true] at hf ⊢
+              rw [hf]
+              cases lookupCallee cands₂ f as bs with
+              | none => exact congrArg (Expr.call f _ · hint) (funext hk)
+              | some callee =>
+                  dsimp only
+                  congr 1
+                  funext _
+                  congr 1
+                  exact funext hk
   | jnz _ _ _ iht ihe =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
-      rw [iht (fun g hg => hlook g (List.mem_append_left _ hg)),
-        ihe (fun g hg => hlook g (List.mem_append_right _ hg))]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
+      rw [iht (fun p hp => hlook p (List.mem_append_left _ hp)),
+        ihe (fun p hp => hlook p (List.mem_append_right _ hp))]
   | jump _ _ | ret _ | exit _ _ | hlt => rfl
   | @group _ _ sig b₁ b₂ _ _ _ _ ihb ihk =>
-      dsimp only [siteTreeOfCalls, inlineExprSiteTree, inlineExpr]
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       congr 1
       · funext Js
         exact blocks_eq_of_get fun i xs => by
-          rw [inlineBlocksSiteTree_get, inlineBlocks_get, siteTreeAt_siteTreesOfBlocks]
-          exact ihb Js (Tup.units sig) i xs (Tup.units _) fun g hg =>
-            hlook g (List.mem_append_left _ (mem_blocksCallSyms_of_get (b₂ (Tup.units sig)) i hg))
+          rw [inlineBlocksSiteTree_get, inlineBlocks_get, siteTreeAt_siteTreesOfBlockHints]
+          exact ihb Js (Tup.units sig) i xs (Tup.units _) fun p hp =>
+            hlook p (List.mem_append_left _
+              (mem_blocksCallSiteHints_of_get (b₂ (Tup.units sig)) i hp))
       · funext Js
-        exact ihk Js (Tup.units sig) fun g hg => hlook g (List.mem_append_right _ hg)
+        exact ihk Js (Tup.units sig) fun p hp => hlook p (List.mem_append_right _ hp)
 
 private theorem sitePlanFor_eq_nil_of_not_mem_inlPlanToSitePlanFns (plan : InlPlan) :
     ∀ {fns : List Fn} {nm : Sym},
@@ -1402,7 +1441,7 @@ private theorem fn_inlineSite_eq_inline_of_inlPlan (plan : InlPlan) (cands : Lis
       simp only [List.any_nil, Bool.not_false, ite_true]
       funext V L xs
       symm
-      refine inlineExpr_eq_self_of_no_match (hwf0 V L xs) fun f hf as bs => ?_
+      refine inlineExpr_eq_self_of_no_match (hwf0 V L xs) fun (f, h) hfh hni as bs => ?_
       dsimp only [selectPlanCands]
       rw [lookupCallee_filterMap_lookupFnByName]
       have hnot : (planFor plan fn.name).contains f = false := by
@@ -1415,9 +1454,10 @@ private theorem fn_inlineSite_eq_inline_of_inlPlan (plan : InlPlan) (cands : Lis
           | false => rfl
           | true =>
               have hsome : some f ∈ fnInlPlanDecisions (planFor plan fn.name) fn := by
-                dsimp only [fnInlPlanDecisions, fnCallSyms]
-                refine List.mem_map.mpr ⟨f, hf, ?_⟩
-                simp only [hmem, ite_true]
+                dsimp only [fnInlPlanDecisions, fnCallSiteHints]
+                refine List.mem_map.mpr ⟨(f, h), hfh, ?_⟩
+                dsimp only at hni
+                simp only [hni, hmem, Bool.and_self, ite_true]
               have htrue :
                   (fnInlPlanDecisions (planFor plan fn.name) fn).any Option.isSome = true :=
                 List.any_eq_true.mpr ⟨some f, hsome, rfl⟩
@@ -1438,14 +1478,18 @@ private theorem fn_inlineSite_eq_inline_of_inlPlan (plan : InlPlan) (cands : Lis
       have hsplit :
           (splitSiteExpr (fnInlPlanDecisions (planFor plan fn.name) fn)
             (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))).1 =
-          siteTreeOfCalls (fun f => if (planFor plan fn.name).contains f then some f else none)
+          siteTreeOfCallHints
+            (fun (f, h) =>
+              if h != .noinline && (planFor plan fn.name).contains f then some f else none)
             (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)) := by
-        have h := splitSiteExpr_map_callSyms
-          (fun f => if (planFor plan fn.name).contains f then some f else none)
+        have h := splitSiteExpr_map_callHints
+          (fun (f, h) =>
+            if h != .noinline && (planFor plan fn.name).contains f then some f else none)
           (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)) []
-        simpa [fnInlPlanDecisions, fnCallSyms] using congrArg Prod.fst h
+        simpa [fnInlPlanDecisions, fnCallSiteHints] using congrArg Prod.fst h
       rw [hsplit]
-      refine inlineExprSiteTree_eq_inlineExpr_of_wf (hwf0 V L xs) fun f hf as bs => ?_
+      refine inlineExprSiteTree_eq_inlineExpr_of_wf (hwf0 V L xs)
+        fun (f, h) hfh hni as bs => ?_
       dsimp only [selectPlanCands]
       rw [lookupCallee_filterMap_lookupFnByName, lookupCallee_filterMap_lookupFnByName]
       cases hcont : (planFor plan fn.name).contains f with
@@ -1453,9 +1497,10 @@ private theorem fn_inlineSite_eq_inline_of_inlPlan (plan : InlPlan) (cands : Lis
       | true =>
           have hmemTgt :
               f ∈ siteDecisionTargets (fnInlPlanDecisions (planFor plan fn.name) fn) := by
-            dsimp only [siteDecisionTargets, fnInlPlanDecisions, fnCallSyms]
+            dsimp only [siteDecisionTargets, fnInlPlanDecisions, fnCallSiteHints]
             refine List.mem_filterMap.mpr ⟨some f, ?_, rfl⟩
-            exact List.mem_map.mpr ⟨f, hf, by simp only [hcont, ite_true]⟩
+            dsimp only at hni
+            exact List.mem_map.mpr ⟨(f, h), hfh, by simp only [hni, hcont, Bool.and_self, ite_true]⟩
           have hcontTgt :
               (siteDecisionTargets (fnInlPlanDecisions (planFor plan fn.name) fn)).contains f =
                 true := by

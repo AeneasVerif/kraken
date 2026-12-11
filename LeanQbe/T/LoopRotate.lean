@@ -330,7 +330,7 @@ def validateLeaf {rs : List Ty} : Expr K BoolL rs → Nat → Option (Trie Unit)
   | .store v a k, nv => do
     let s ← validateLeaf k nv
     pure (addArgKey v (addArgKey a s))
-  | .call _ (bs := bs) args k, nv => do
+  | .call _ (bs := bs) args k _, nv => do
     let s ← validateLeaf (k (Tup.levels bs nv)) (nv + bs.length)
     pure (addArgsSet args s)
   | .callTable _ (bs := bs) idx args k, nv => do
@@ -438,7 +438,7 @@ def validateRotPlanWith {rs : List Ty} (allowHdr : Bool) :
   | .storeP p, .store v a k, nv => do
     let s ← validateRotPlanWith allowHdr p k nv
     pure (addArgKey v (addArgKey a s))
-  | .callP p, .call _ (bs := bs) args k, nv => do
+  | .callP p, .call _ (bs := bs) args k _, nv => do
     let s ← validateRotPlanWith allowHdr p (k (Tup.levels bs nv)) (nv + bs.length)
     pure (addArgsSet args s)
   | .callP p, .callTable _ (bs := bs) idx args k, nv => do
@@ -538,7 +538,8 @@ def flatExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | .roAddr sym k => .roAddr sym fun p => flatExpr (k (some (.var p)))
   | .load t a k => .load t (flatOptArg a) fun v => flatExpr (k (some (.var v)))
   | .store v a k => .store (flatOptArg v) (flatOptArg a) (flatExpr k)
-  | .call f args k => .call f (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
+  | .call f (hint := h) args k =>
+    .call f (hint := h) (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
   | .callTable tbl idx args k =>
     .callTable tbl (flatOptArg idx) (flatOptArgs args) fun xs => flatExpr (k (someVarsToOpt xs))
   | .stackalloc size align body k =>
@@ -678,8 +679,9 @@ def rewriteRotWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     .load t (flatOptArg a) fun v => rewriteRotWith allowHdr p (k (some (.var v)))
   | allowHdr, .storeP p, .store v a k =>
     .store (flatOptArg v) (flatOptArg a) (rewriteRotWith allowHdr p k)
-  | allowHdr, .callP p, .call f args k =>
-    .call f (flatOptArgs args) fun xs => rewriteRotWith allowHdr p (k (someVarsToOpt xs))
+  | allowHdr, .callP p, .call f (hint := h) args k =>
+    .call f (hint := h) (flatOptArgs args) fun xs =>
+      rewriteRotWith allowHdr p (k (someVarsToOpt xs))
   | allowHdr, .callP p, .callTable tbl idx args k =>
     .callTable tbl (flatOptArg idx) (flatOptArgs args) fun xs =>
       rewriteRotWith allowHdr p (k (someVarsToOpt xs))
@@ -927,7 +929,7 @@ def countTrues (ms : List (List Bool)) : Nat :=
 mutual
 /-- Whether `tf` contains at least one `.jump` targeting label index `tgt`. -/
 def hasBackJump (tgt : Nat) : {rs : List Ty} → TFlat rs → Bool
-  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _
   | _, .callTable _ _ _ _ k | _, .stackalloc _ _ _ _ k =>
     hasBackJump tgt k
   | _, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
@@ -945,7 +947,7 @@ end
 mutual
 /-- Count `.jump` occurrences targeting label `tgt` inside `tf`. -/
 def countBackJumps (tgt : Nat) : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k
+  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k _
   | _, .callTable _ _ _ _ k | _, .stackalloc _ _ _ _ k =>
     countBackJumps tgt k
   | _, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
@@ -991,7 +993,7 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) :
     let pk := match p with | .storeP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .storeP k' kp, e, kp)
-  | .call _ _ _ k, p =>
+  | .call _ _ _ k _, p =>
     let pk := match p with | .callP q => q | _ => .leaf
     let (k', e, kp) := markColdContJumps tgt k pk
     (wrapStepPlan .callP k' kp, e, kp)
@@ -1216,7 +1218,7 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
       let l := addIdxArgs nv (ts := [_, i64]) (v, a, ()) kl
       let p := if kr then .storeP kp else .leaf
       ⟨p, kr, 1 + ksz, kng, true, l, kj, kcj, [], none⟩
-  | .call _ (bs := bs) args k =>
+  | .call _ (bs := bs) args k _ =>
     match analyzeTFlat cfg (nv + bs.length) k with
     | ⟨kp, kr, ksz, kng, _, kl, kj, kcj, _, _⟩ =>
       let p := if kr then .callP kp else .leaf

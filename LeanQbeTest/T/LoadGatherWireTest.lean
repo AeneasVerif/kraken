@@ -83,7 +83,7 @@ private def countLoadsT : {rs : List Ty} → Ty → TFlat rs → Nat
   | _, target, .let_ _ k => countLoadsT target k
   | _, target, .load t _ k => (if t == target then 1 else 0) + countLoadsT target k
   | _, target, .store _ _ k => countLoadsT target k
-  | _, target, .call _ _ _ k => countLoadsT target k
+  | _, target, .call _ _ _ k _ => countLoadsT target k
   | _, target, .jnz _ t e => countLoadsT target t + countLoadsT target e
   | _, _, .jump _ _ | _, _, .ret _ | _, _, .exit _ _ | _, _, .hlt => 0
   | _, target, .group bs k => countLoadsB target bs + countLoadsT target k

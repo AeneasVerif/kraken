@@ -552,7 +552,7 @@ mutual
       let s := s!"  ::tqbe::store<{ppTy t}>(mem, {ppArg a}, {ppArg v});\n"
       let rest ← ppE symMap k
       pure (s ++ rest)
-    | .call f (bs := bs) args k => do
+    | .call f (bs := bs) args k _ => do
       let outs ← freshTup bs
       let s := ppAssignCall outs (symMap f) (ppArgsList args)
       let rest ← ppE symMap (k outs)

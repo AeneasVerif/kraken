@@ -136,7 +136,7 @@ def hasGroupFlat {rs : List Ty} : TFlat rs → Bool
   | .roAddr _ k => hasGroupFlat k
   | .load _ _ k => hasGroupFlat k
   | .store _ _ k => hasGroupFlat k
-  | .call _ _ _ k => hasGroupFlat k
+  | .call _ _ _ k _ => hasGroupFlat k
   | .callTable _ _ _ _ k => hasGroupFlat k
   | .stackalloc _ _ _ body k => hasGroupFlat body || hasGroupFlat k
   | .jnz _ t e => hasGroupFlat t || hasGroupFlat e
@@ -179,7 +179,7 @@ def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
   | .roAddr _ k => countHidsFlat hid k
   | .load _ _ k => countHidsFlat hid k
   | .store _ _ k => countHidsFlat hid k
-  | .call _ _ _ k => countHidsFlat hid k
+  | .call _ _ _ k _ => countHidsFlat hid k
   | .callTable _ _ _ _ k => countHidsFlat hid k
   | .stackalloc _ _ _ body k => countHidsFlat (countHidsFlat hid body) k
   | .jnz _ t e => countHidsFlat (countHidsFlat hid t) e
@@ -232,7 +232,7 @@ def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : 
             | none => env
         | _, _ => env
       inferHintFlatPass cfg sigs preserveScalRanges ls nv env' hid acc changed k
-  | .call f bs _ k =>
+  | .call f bs _ k _ =>
       let rks :=
         match sigs f with
         | some sig =>

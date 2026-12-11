@@ -184,7 +184,7 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
   | .store (t := t) v a k, m, w =>
     storeOk m t a.val ∧
       S.onStore a.val v.val w fun w' => wpGen S Γ Q X k (storeMem m t a.val v.val) w'
-  | .call f (as := as) (bs := bs) args k, m, w =>
+  | .call f (as := as) (bs := bs) args k _, m, w =>
     S.onCall f w fun w' =>
       ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
         (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧

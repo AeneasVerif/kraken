@@ -853,10 +853,11 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
   | .call f as bs args binders k => do
     let asE := listLit tyConst (as.map tyToExpr)
     let bsE := listLit tyConst (bs.map tyToExpr)
+    let hintE := Lean.mkConst ``LeanQbe.T.InlineHint.auto
     let argsE ← argListToTupExpr ctx args
     let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
-      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit f, asE, bsE, argsE, lamE]
+      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit f, asE, bsE, argsE, lamE, hintE]
   | .callTable tbl as bs idx args binders k => do
     let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
       (mkStrLit tbl.name)

@@ -76,7 +76,7 @@ private theorem wfCheck_specIvGeConst (w lo : Nat) {rs : List Ty} :
   | d, .store _ _ k, G, D, h => by
     dsimp only [specIvGeConst]; rw [wfCheck_store_eq, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_specIvGeConst w lo d k G D h.2⟩
-  | d, .call _ bs _ k, G, D, h => by
+  | d, .call _ bs _ k _, G, D, h => by
     dsimp only [specIvGeConst]; rw [wfCheck_call_eq, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_specIvGeConst w lo (d + bs.length) k (pushTypes bs G) D h.2⟩
   | d, .callTable _ bs _ _ k, G, D, h => by
@@ -155,7 +155,7 @@ private theorem wfCheck_checkJoinEntry0_ins {rs : List Ty} {GOuter : List Ty} {i
         rw [hL1] at hwf; rw [hL2]; exact hwf
       · rw [ite_eq_right (by simp [hjT])] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, _, _, hc, _ | .callTable _ _ _ _ _, _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, hc, _ | .callTable _ _ _ _ _, _, _, _, _, _, _, hc, _
   | .stackalloc _ _ _ _ _, _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, _, hc, _
   | .group _ _, _, _, _, _, _, _, hc, _ => by dsimp only [checkJoinEntry0] at hc; cases hc
@@ -215,7 +215,7 @@ private theorem wfCheck_checkTrueArmCounted_ins {rs : List Ty} {GOuter : List Ty
     rw [← pushTypes_append] at hb; exact ⟨hb, by simpa [pushTypes] using hk⟩
   | .group .nil _, _, _, _, _, _, hc, _ | .group (.cons _ (.cons _ _)) _, _, _, _, _, _, hc, _
   | .roAddr _ _, _, _, _, _, _, hc, _
-  | .call _ _ _ _, _, _, _, _, _, hc, _ | .callTable _ _ _ _ _, _, _, _, _, _, hc, _
+  | .call _ _ _ _ _, _, _, _, _, _, hc, _ | .callTable _ _ _ _ _, _, _, _, _, _, hc, _
   | .stackalloc _ _ _ _ _, _, _, _, _, _, hc, _ | .ret _, _, _, _, _, _, hc, _
   | .exit _ _, _, _, _, _, _, hc, _ | .hlt, _, _, _, _, _, hc, _ => by
     change false = true at hc; cases hc
@@ -244,7 +244,7 @@ private theorem wfCheck_inlineJumpTarget_loc {rs : List Ty} (nextBody : TFlat rs
   | .store _ _ k, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]; rw [wfCheck_store_eq, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_inlineJumpTarget_loc nextBody ivTy hNext k GLocal DPre h.2⟩
-  | .call _ bs _ k, GLocal, DPre, h => by
+  | .call _ bs _ k _, GLocal, DPre, h => by
     dsimp only [inlineJumpTarget]; rw [wfCheck_call_eq, Bool.and_eq_true] at h ⊢
     have hk := wfCheck_inlineJumpTarget_loc nextBody ivTy hNext k (pushTypes bs GLocal) DPre
       (by rw [← pushTypes_append]; exact h.2)
@@ -350,7 +350,7 @@ private theorem wfCheck_replaceJnzFalseWithExit {rs : List Ty} {GOuter : List Ty
       | isTrue _ => rfl | isFalse h => exact absurd rfl h
     · cases hm
   | .roAddr _ _, _, _, hm, _
-  | .load _ _ _, _, _, hm, _ | .store _ _ _, _, _, hm, _ | .call _ _ _ _, _, _, hm, _
+  | .load _ _ _, _, _, hm, _ | .store _ _ _, _, _, hm, _ | .call _ _ _ _ _, _, _, hm, _
   | .jump _ _, _, _, hm, _ | .ret _, _, _, hm, _ | .exit _ _, _, _, hm, _
   | .hlt, _, _, hm, _ | .group _ _, _, _, hm, _ => by dsimp only [matchCountedBody] at hm; cases hm
 
@@ -670,7 +670,7 @@ private theorem specIvGeConst_wp {Γ : Env} {rs : List Ty}
       | some _ =>
         rw [hdv, hda] at hwp; dsimp only at hwp ⊢; rw [wp_store] at hwp ⊢
         exact ⟨hwp.1, specIvGeConst_wp w lo hLo k d vs ls₁ ls₂ hIv hLs Q X _ hwp.2⟩
-  | .call f bs args k, d, vs, ls₁, ls₂, hIv, hLs => by
+  | .call f bs args k _, d, vs, ls₁, ls₂, hIv, hLs => by
     intro Q X m hwp
     dsimp only [specIvGeConst]; rw [denote_call_eq] at hwp ⊢
     cases hda : denoteArgs vs args with
@@ -983,7 +983,7 @@ private theorem checkJoinEntry0_imp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, _, _, _, _, hc, _, _
   | .group _ _, _, _, _, _, _, _, _, _, hc, _, _ => by dsimp only [checkJoinEntry0] at hc; cases hc
 
@@ -1128,7 +1128,7 @@ private theorem checkTrueArmCounted_imp_wp {Γ : Env} {rs : List Ty} {Q : Post r
       hc.2 hEnv hwp
   | .group .nil _, _, _, _, _, hc, _, _ | .group (.cons _ (.cons _ _)) _, _, _, _, _, hc, _, _
   | .roAddr _ _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, hc, _, _ => by
     change false = true at hc; cases hc
 
@@ -1295,7 +1295,7 @@ private theorem checkJoinEntry0_inline_wp {Γ : Env} {rs : List Ty} {Q : Post rs
         · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, _, _, _, _, hc, _, _
   | .group _ _, _, _, _, _, _, _, _, _, hc, _, _ => by dsimp only [checkJoinEntry0] at hc; cases hc
 
@@ -1485,7 +1485,7 @@ private theorem checkTrueArmCounted_inline_wp {Γ : Env} {rs : List Ty} {Q : Pos
       hc.2 hEnv hwp
   | .group .nil _, _, _, _, _, hc, _, _ | .group (.cons _ (.cons _ _)) _, _, _, _, _, hc, _, _
   | .roAddr _ _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _, _ | .ret _, _, _, _, _, hc, _, _
   | .exit _ _, _, _, _, _, hc, _, _ | .hlt, _, _, _, _, hc, _, _ => by
     change false = true at hc; cases hc
 
@@ -1537,7 +1537,7 @@ private theorem stripJnzFalse_of_cmpFalse {Γ : Env} {rs : List Ty} {Q : Post rs
     · cases hm
   | .roAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchCountedBody] at hm; cases hm
@@ -1608,7 +1608,7 @@ private theorem replaceJnzFalseWithExit_hdr_wp {Γ : Env} {rs : List Ty} {Q : Po
     · cases hm
   | .roAddr _ _, _, _, _, hm, _
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by
     dsimp only [matchCountedBody] at hm; cases hm
@@ -1683,7 +1683,7 @@ private theorem replaceJnzFalseWithExit_inline_hdr_wp {Γ : Env} {rs : List Ty} 
     · cases hm
   | .roAddr _ _, _, _, _, hm, _
   | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
   | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
   | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by
     dsimp only [matchCountedBody] at hm; cases hm
@@ -1714,7 +1714,7 @@ private theorem matchCountedBody_bnd_wf {rs : List Ty} {GOuter : List Ty} {D : L
     · cases hm
   | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchCountedBody] at hm; cases hm
@@ -1933,7 +1933,7 @@ private theorem stripJnzFalse_callsOk {allowed : List SigEntry} {exits : List Sy
     exact stripJnzFalse_callsOk k h
   | .jnz _ _ _, h => by
     dsimp only [stripJnzFalse]; simp only [PassFlatKit.callsOkTF_jnz] at h; exact h.2
-  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _, h
+  | .roAddr _ _, h | .load _ _ _, h | .store _ _ _, h | .call _ _ _ _ _, h
   | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h | .jump _ _, h
   | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
@@ -1948,7 +1948,7 @@ private theorem replaceJnzFalseWithExit_callsOk {allowed : List SigEntry} {exits
     dsimp only [replaceJnzFalseWithExit]
     simp only [PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump] at h ⊢
     exact ⟨h.1, trivial⟩
-  | _, .roAddr _ _, h | _, .load _ _ _, h | _, .store _ _ _, h | _, .call _ _ _ _, h
+  | _, .roAddr _ _, h | _, .load _ _ _, h | _, .store _ _ _, h | _, .call _ _ _ _ _, h
   | _, .callTable _ _ _ _ _, h | _, .stackalloc _ _ _ _ _, h | _, .jump _ _, h
   | _, .ret _, h | _, .exit _ _, h | _, .hlt, h | _, .group _ _, h => h
 
@@ -1966,7 +1966,7 @@ private theorem specIvGeConst_callsOk {allowed : List SigEntry} {exits : List Sy
   | d, .store _ _ k, h => by
     dsimp only [specIvGeConst]; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact specIvGeConst_callsOk w lo d k h
-  | d, .call _ bs _ k, h => by
+  | d, .call _ bs _ k _, h => by
     dsimp only [specIvGeConst]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, specIvGeConst_callsOk w lo (d + bs.length) k h.2⟩
   | d, .callTable _ bs _ _ k, h => by
@@ -2010,7 +2010,7 @@ private theorem inlineJumpTarget_callsOk_loc {allowed : List SigEntry} {exits : 
   | targetL, d, .store _ _ k, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact inlineJumpTarget_callsOk_loc nextBody ivTy hNext targetL d k h
-  | targetL, d, .call _ bs _ k, h => by
+  | targetL, d, .call _ bs _ k _, h => by
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_call] at h ⊢
     exact ⟨h.1, inlineJumpTarget_callsOk_loc nextBody ivTy hNext targetL (d + bs.length) k h.2⟩
   | targetL, d, .callTable _ bs _ _ k, h => by

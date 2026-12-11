@@ -97,10 +97,11 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
   (k : Expr K KL rs) (nv nl : Nat) :
     toTFlat (.store v a k) nv nl = .store (idxArg nv v) (idxArg nv a) (toTFlat k nv nl) := rfl
 
-@[simp] theorem toTFlat_call {rs : List Ty} (f : String) {as bs : List Ty}
+@[simp] theorem toTFlat_call {rs : List Ty} (f : String) {as bs : List Ty} {hint : InlineHint}
     (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
-    toTFlat (.call (bs := bs) f args k) nv nl =
-      .call f bs (idxArgs nv args) (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+    toTFlat (.call (bs := bs) (hint := hint) f args k) nv nl =
+      .call f bs (hint := hint) (idxArgs nv args)
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
 
 @[simp] theorem toTFlat_callTable {rs : List Ty} (tbl : CallTable) {as bs : List Ty}
     (idx : Arg K i32) (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
@@ -198,8 +199,9 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
 
 @[simp] theorem TFlat.isLegal_call (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))
-    {rs as : List Ty} (f : String) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    (TFlat.call f bs args k).isLegal target Γ Δ =
+    {rs as : List Ty} {hint : InlineHint} (f : String) (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    (TFlat.call f bs (hint := hint) args k).isLegal target Γ Δ =
       (target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
         k.isLegal target (pushNormal bs Γ) Δ) := rfl
 

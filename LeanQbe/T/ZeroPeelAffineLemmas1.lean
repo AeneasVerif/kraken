@@ -412,7 +412,7 @@ private theorem matchAffineBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Li
             · exact matchAffineBodyTail_wf cont hAll hwf htf.2 hm
       · rw [dite_eq_right ht] at hm; cases hm
   | .roAddr _ _, _, _, _, _, _, _, hm
-  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, _, _, hm
+  | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
   | .jnz _ _ _, _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, _, hm => by
@@ -481,7 +481,7 @@ public theorem matchAffineBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (L
       rw [hc] at hm; cases hm
   | .roAddr _ _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
   | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchAffineBody] at hm; cases hm
@@ -1480,7 +1480,7 @@ private def noCallExit {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallExit k
   | .jnz _ t e => noCallExit t && noCallExit e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ | .exit _ _ | .group _ _ => false
+  | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ | .exit _ _ | .group _ _ => false
 
 private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} : (tf : TFlat rs) → noCallExit tf = true → PassFlatKit.callsOkTF allowed exits tf
@@ -1495,7 +1495,7 @@ private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sy
   | .jump _ _, _ => by rw [PassFlatKit.callsOkTF_jump]; trivial
   | .ret _, _ => by rw [PassFlatKit.callsOkTF_ret]; trivial
   | .hlt, _ => by rw [PassFlatKit.callsOkTF_hlt]; trivial
-  | .call _ _ _ _, h | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
+  | .call _ _ _ _ _, h | .callTable _ _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .exit _ _, h | .group _ _, h =>
     by simp [noCallExit] at h
 
