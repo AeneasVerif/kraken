@@ -27,7 +27,7 @@ example : ¬ danglingProgram.usedLabels ⊆ Kraken.Program.labels danglingProgra
 example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineData) :
     Eventually (step1 (jumpProgram ++ otherProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, layout.start⟩ := by
-  refine Eventually.append_left jumpProgram otherProgram (by decide) _ _ ?_
+  refine Eventually.append_left jumpProgram otherProgram (by decide) ?_
   letI := layout.take jumpProgram
   kprologue jumpProgram with s
   sym => kstep; tactic =>
@@ -37,7 +37,7 @@ example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineDa
 example [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineData) :
     Eventually (step1 (otherProgram ++ jumpProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, (layout.drop otherProgram).start⟩ := by
-  refine Eventually.append_right otherProgram jumpProgram (by decide) _ _ ?_
+  refine Eventually.append_right otherProgram jumpProgram (by decide) ?_
   letI := layout.drop otherProgram
   kprologue jumpProgram with s
   sym => kstep; tactic =>

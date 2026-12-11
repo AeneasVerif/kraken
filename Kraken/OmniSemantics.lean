@@ -1,8 +1,7 @@
 module
 
 import Kraken.Attribute
-public import Kraken.Effects
-public import Kraken.Layout
+public import Kraken.Semantics
 
 public section
 
@@ -96,40 +95,162 @@ namespace Kraken
   dsimp only [require_access]
   split <;> rfl
 
-end Kraken
+abbrev Step (Instr Const Data : Type) : Type :=
+  Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop
 
-@[expose] def Kraken.FragmentSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
+section
+variable {Instr Const Data : Type} (step : Step Instr Const Data)
+
+class StepMono where
+  usedLabels : Program Instr Const → List Label
+  mono_of_zeroSizePrefix {p q : Program Instr Const} [Layout p] [Layout q]
+    (hlabels : p.toExecutable.labels ⊆ q.toExecutable.labels)
+    (hbound : usedLabels p ⊆ p.labels)
+    (hdirs : ∀ pc, Program.ContainsAddr p pc →
+      ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
+        (p.toExecutable.directivesAtAddress pc))
+    {post : MachineState Data → Prop} {init : MachineState Data}
+    (h : Eventually (step p.toExecutable) post init) :
+    Eventually (step q.toExecutable) post init
+
+abbrev StepMono.LabelClosed [StepMono step] (p : Program Instr Const) : Prop :=
+  StepMono.usedLabels step p ⊆ p.labels
+
+section
+variable {step} [StepMono step]
+
+theorem _root_.Eventually.append_left
+    (p₁ p₂ : Program Instr Const) [layout : WellFormedLayout (p₁ ++ p₂)]
+    (hbound : StepMono.LabelClosed step p₁)
+    {post : MachineState Data → Prop} {init : MachineState Data}
+    (h : letI := layout.take p₁
+         Eventually (step p₁.toExecutable) post init) :
+    Eventually (step (p₁ ++ p₂).toExecutable) post init :=
+  letI := layout.take p₁
+  StepMono.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂) hbound
+    (fun pc hpc => ⟨[], by rw [Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl,
+      by simp⟩) h
+
+theorem _root_.Eventually.append_right
+    (p₁ p₂ : Program Instr Const) [layout : WellFormedLayout (p₁ ++ p₂)]
+    (hbound : StepMono.LabelClosed step p₂)
+    {post : MachineState Data → Prop} {init : MachineState Data}
+    (h : letI := layout.drop p₁
+         Eventually (step p₂.toExecutable) post init) :
+    Eventually (step (p₁ ++ p₂).toExecutable) post init :=
+  letI := layout.drop p₁
+  StepMono.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
+    (Program.directivesAtAddress_append_right p₁ p₂) h
+
+end
+end
+
+section
+variable {Instr Const Data : Type} (interpInstr : InstrInterp Instr Data)
+
+@[expose] def step1 (e : Executable Instr Const) (s : MachineState Data)
+    (post : @Post (MachineState Data)) : Prop :=
+  (Executable.step interpInstr e s .done).All post
+
+section
+variable {interpInstr}
+
+theorem step_at
+    {p : Program Instr Const} [l : WellFormedLayout p]
+    {k : Nat} {d : Directive Instr Const} (hd : p[k]? = some d)
+    {post : @Post (MachineState Data)} {s : Data}
+    (h : letI := p.toExecutable.labels
+      (Directive.interp interpInstr d s
+        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
+        (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
+        (fun a s' => .done ⟨s', a⟩)).All
+          (Eventually (step1 interpInstr p.toExecutable) post)) :
+    Eventually (step1 interpInstr p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ := by
+  have hc : p.toExecutable.program[k]? = some {directive := d, size := l.size k} := by
+    simp [Layout.apply_getElem?, hd]
+  have hsucc := p.toExecutable.addrOf_succ hc
+  letI : Labels := p.toExecutable.labels
+  match hsize : l.size k with
+  | 0 =>
+    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Effects.All] using h
+  | _ + 1 =>
+    refine .step _ _ ?_ fun _ => id
+    show (Directives.interp interpInstr _ _ _ _).All _
+    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix
+      (Program.directivesAtAddress_addrOf p hd (by omega))]
+    simpa [Directives.interp, hsucc, hsize] using h
+
+theorem _root_.Eventually.mono_of_zeroSizePrefix
+    (instrUsedLabels : Instr → List Label)
+    (hInstr : ∀ {L₁ L₂ : Labels}, L₁ ⊆ L₂ →
+      ∀ i, (∀ l ∈ instrUsedLabels i, (L₁.label? l).isSome) →
+        ∀ s p next jmp, @interpInstr L₁ i s p next jmp = @interpInstr L₂ i s p next jmp)
+    {p q : Program Instr Const} [Layout p] [Layout q]
+    (hlabels : p.toExecutable.labels ⊆ q.toExecutable.labels)
+    (hbound : ∀ i, Directive.instr i ∈ p → ∀ l ∈ instrUsedLabels i, l ∈ p.labels)
+    (hdirs : ∀ pc, Program.ContainsAddr p pc →
+      ZeroSizePrefix (q.toExecutable.directivesAtAddress pc)
+        (p.toExecutable.directivesAtAddress pc))
+    {post : MachineState Data → Prop} {init : MachineState Data}
+    (h : Eventually (step1 interpInstr p.toExecutable) post init) :
+    Eventually (step1 interpInstr q.toExecutable) post init := by
+  induction h with
+  | done s hp => exact .done s hp
+  | step s mid_p hstep _ ih =>
+    by_cases hpc : Program.ContainsAddr p s.pc
+    · refine .step s mid_p ?_ ih
+      dsimp only [step1, Executable.step] at hstep ⊢
+      letI := q.toExecutable.labels
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (hdirs s.pc hpc),
+        ← Directives.interp_mono instrUsedLabels (hInstr hlabels) _
+          fun c hc i hci l hl => ?_]
+      · exact hstep
+      · obtain ⟨idx, rfl, -⟩ := Program.mem_directivesAtAddress p hc
+        exact label?_isSome_of_mem (hbound i (hci ▸ List.getElem_mem _) l hl)
+    · have hall0 : ZeroSizePrefix (p.toExecutable.directivesAtAddress s.pc) [] :=
+        ⟨p.toExecutable.directivesAtAddress s.pc, by simp,
+          fun c hc => Classical.byContradiction fun hz =>
+            hpc (Program.containsAddr_of_mem_directivesAtAddress p hc (Nat.pos_of_ne_zero hz))⟩
+      dsimp only [step1, Executable.step] at hstep
+      letI := p.toExecutable.labels
+      rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
+        Directives.interp, Effects.All] at hstep
+      exact ih ⟨s.data, s.pc⟩ hstep
+
+end
+end
+
+@[expose] def FragmentSpec {Instr Const Data : Type}
+    (step : Step Instr Const Data)
+    (p : Program Instr Const) [layout : WellFormedLayout p]
     (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
       ⟨s, layout.start⟩
 
-@[expose] def Kraken.CallSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
-    (entry : Kraken.Label) (ra : Int64)
+@[expose] def CallSpec {Instr Const Data : Type}
+    (step : Step Instr Const Data)
+    (p : Program Instr Const) [WellFormedLayout p]
+    (entry : Label) (ra : Int64)
     (Pre : Data → Prop) (Post : Data → Data → Prop)
     (h : entry ∈ p.labels := by decide) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = ra ∧ Post s st.data)
-      ⟨s, (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h)⟩
+      ⟨s, (p.toExecutable.labels.label? entry).get (label?_isSome_of_mem h)⟩
 
-theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
-    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop}
-    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
+theorem CallSpec.eq_of_findIdx? {Instr Const Data : Type}
+    {step : Step Instr Const Data}
+    {p : Program Instr Const} [WellFormedLayout p] {entry : Label} {k : Nat}
     (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
     {Pre : Data → Prop} {Post : Data → Data → Prop}
     {h : entry ∈ p.labels} :
-    Kraken.CallSpec step p entry ra Pre Post h =
+    CallSpec step p entry ra Pre Post h =
       ∀ s : Data, Pre s →
         Eventually (step p.toExecutable)
           (fun st => st.pc = ra ∧ Post s st.data)
           ⟨s, p.toExecutable.addrOf k⟩ := by
-  simp [Kraken.CallSpec, Kraken.label?_eq_some_addrOf hk]
+  simp [CallSpec, label?_eq_some_addrOf hk]
+
+end Kraken

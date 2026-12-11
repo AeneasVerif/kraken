@@ -124,6 +124,7 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
        AvxRegOrMem.interp_mono hL, MachineData.set_mono hL, MachineData.setAvx_mono hL,
        MachineData.setAvxLegacy_mono hL]
 
+public
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) :
@@ -133,23 +134,3 @@ theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label?
     simp only [Instr.interp, Operation.interp_mono hL (address_size := ⟨a⟩) op hb]
   | avx a _ op =>
     simp only [Instr.interp, AvxOperation.interp_mono hL (address_size := ⟨a⟩) op hb]
-
-theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L₁.label? l).isSome)
-    (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
-    (jmp : Int64 → MachineData → Effects) :
-    @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
-  cases d with
-  | instr i => exact Instr.interp_mono hL i hb s p next jmp
-  | word n _ => cases n <;> rfl
-  | _ => rfl
-
-public
-theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
-    (hb : ∀ c ∈ ds, ∀ l ∈ c.directive.usedLabels, (L₁.label? l).isSome)
-    (s : MachineData) (pc : Int64) (ret : Int64 → MachineData → Effects) :
-    @Directives.interp L₁ ds s pc ret = @Directives.interp L₂ ds s pc ret := by
-  induction ds generalizing s pc with
-  | nil => rfl
-  | cons c ds ih =>
-    simp only [Directives.interp, Directive.interp_mono hL c.directive (hb c List.mem_cons_self),
-      fun s pc => ih (fun c hc => hb c (List.mem_cons_of_mem _ hc)) s pc]
