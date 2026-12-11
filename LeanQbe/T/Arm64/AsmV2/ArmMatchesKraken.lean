@@ -136,7 +136,9 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
   | _ => False
 
 /-- PC-relative `ADRP` 4KB-page target matcher. Accepts explicit page-aligned `.int64`
-offsets as well as `.label l` targets resolved relative to 4 KiB page-aligned image base. -/
+offsets as well as `.label l` targets resolved relative to a 4 KiB page-aligned image base
+(`baseAddr % 4096 = 0`; only hardware-sound under `ArmXmlKrakenPageDecodeRel` /
+`Arm64V2PageCodeLoaded` / `Arm64.Native.byteSemRo`). -/
 def adrpTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
   | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
   | .label l =>
@@ -249,7 +251,8 @@ def pairMemMatches (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth
     off = signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)
 
 /-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5), including `:lo12:sym`
-for 4 KiB page-aligned `.rodata` addressing. -/
+for 4 KiB page-aligned addressing (`baseAddr % 4096 = 0`; only hardware-sound under
+`ArmXmlKrakenPageDecodeRel` / `Arm64V2PageCodeLoaded` / `Arm64.Native.byteSemRo`). -/
 def addSubEMatches (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
     (rhs : ExtOrImmReg) (dec : ArmXmlDecoded)
     (labels : String → Option Nat := fun _ => none) : Prop :=
@@ -493,5 +496,27 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
   | ⟨_, .PRFM prfop a⟩ =>
     memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec
   | _ => False
+
+/-- True iff `ins` does not use 4 KiB page-relative label resolution (`ADRP (.label _)` or
+`ADD :lo12:(.label _)`), which is only hardware-sound when `baseAddr % 4096 = 0`. -/
+def noPageRelInstr : Instr → Bool
+  | ⟨_, .ADRP _ (.label _)⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), _⟩)⟩ => false
+  | _ => true
+
+/-- True iff directive `d` avoids 4 KiB page-relative label instructions. -/
+def noPageRelDir : Directive → Bool
+  | .instr ins => noPageRelInstr ins
+  | _ => true
+
+/-- True iff every directive in `prog` avoids 4 KiB page-relative label instructions. -/
+def noPageRelProg (prog : Program) : Bool :=
+  prog.all noPageRelDir
+
+/-- Non-page-relative subset of `ArmMatchesKraken`, hardware-sound at every 4-byte-aligned
+load address (`ADRP (.label _)` and `ADD :lo12:(.label _)` are rejected). -/
+def ArmMatchesKrakenNoPage (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
+    (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
+  noPageRelInstr ins = true ∧ ArmMatchesKraken dec ins pc labels poolAddr
 
 end LeanQbe.T.Arm64.AsmV2
