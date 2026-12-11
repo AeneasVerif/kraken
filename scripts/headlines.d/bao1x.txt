@@ -347,3 +347,13 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtCoreRefines LeanQbe.
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtCoreRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.bao1xVexCore_ct_refines_kraken_zkt
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xQuartz_ct_refines_kraken_zkt
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtRefinesKraken LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.baochip1xSilicon_ct_of_cert
+
+# CT-3: 100% TCB-Free End-to-End Constant-Time Baochip-1x Silicon Proofs & Concrete Witnesses
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtConcreteWitness LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1x_core_ct_addMul32_two_secret_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtConcreteWitness LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1x_core_ct_memequal32_two_secret_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xVexCore_ct_memequal32_correct_and_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xQuartz_ct_memequal32_correct_and_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_ct_memequal32_correct_and_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_ct_memequal32_of_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_ct_addMul32_of_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1x_ct_endToEnd_nonvacuity_witness
