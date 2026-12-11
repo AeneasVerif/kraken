@@ -6,6 +6,7 @@ module
 
 import LeanQbe.Claims.Core.CecHybrid
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.CopyWiden
 import LeanQbe.T.Native.Std3Guard
 
@@ -14,7 +15,7 @@ import LeanQbe.T.Native.Std3Guard
 
 Focused smoke & signature test for `Cec.Proofs.HybFull`, `Cec.HybLink`, and
 `Claims.Core.CecHybrid`:
-1. Verifies linked module shape (`620` functions, sole extern `wasmGuestExtern`, `0` exits) for
+1. Verifies linked module shape (`584` functions, sole extern `wasmGuestExtern`, `0` exits) for
    both `cecHybLinkedMod` and `cecHybPlanLinkedMod`.
 2. Checks all exported headline theorem signatures (`0` `ModuleOk` hypotheses on soundness and
    accept/CEX non-vacuity) and concrete `768`-byte slab separation proofs.
@@ -40,17 +41,17 @@ open LeanQbe.T.Examples.Cec.Proofs.HybFull
 open LeanQbe.T.Examples.Cec.HybLink
 open LeanQbe.Claims.Core.CecHybrid
 
-/-! ## 1. Linked Module Shape Checks (`620` fns, `1` Wasm extern, `0` exits) -/
+/-! ## 1. Linked Module Shape Checks (`584` fns, `1` Wasm extern, `0` exits) -/
 
 example : cecHybModule.fns.length = 53 := rfl
 example : cecHybModule.externs.length = 13 := rfl
 example : cecHybModule.exits = [] := rfl
 
-example : cecHybLinkedMod.fns.length = 620 := by t_kernel_rfl
+example : cecHybLinkedMod.fns.length = 584 := by t_kernel_rfl
 example : cecHybLinkedMod.externs = [wasmGuestExtern] := rfl
 example : cecHybLinkedMod.exits = [] := rfl
 
-example : cecHybPlanLinkedMod.fns.length = 620 := by t_kernel_rfl
+example : cecHybPlanLinkedMod.fns.length = 584 := by t_kernel_rfl
 example : cecHybPlanLinkedMod.externs = [wasmGuestExtern] := rfl
 example : cecHybPlanLinkedMod.exits = [] := rfl
 

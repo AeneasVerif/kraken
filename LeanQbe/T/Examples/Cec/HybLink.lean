@@ -422,9 +422,13 @@ private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
     (hsub : ∀ x ∈ s₁, x ∈ s₂) {rs : List Ty} :
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → e.callsOk s₁ ex → e.callsOk s₂ ex
   | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
-  | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
+  | .roAddr _ k, hc | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
   | .call _ _ k _, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .callTable _ _ _ k, hc =>
+      ⟨fun f hf => hsub _ (hc.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .stackalloc _ _ body k, hc =>
+      ⟨expr_callsOk_mono hsub (body () ()) hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .jnz _ t e, hc => ⟨expr_callsOk_mono hsub t hc.1, expr_callsOk_mono hsub e hc.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, hc => hc

@@ -21,9 +21,8 @@ ops such as `OP_STRASH`, `OP_EQUIV_SIM`, `OP_EQUIV_SAT`, `OP_OUTPUT_SAT`, `OP_CE
 the linked Kissat (Tier 2).
 
 The `CecHybrid` host is `584` functions: `114` (`baHostMod`) + `417` (Kissat with the shared
-`u64_mul128` deduplicated) + `53`. This matches the `Claims/*/CecHybridGuest.lean` docstrings;
-[`CecHybridLinkTest.lean`](../../../../LeanQbeTest/T/CecHybridLinkTest.lean) still asserts the
-pre-Kissat-trim `620`.
+`u64_mul128` deduplicated) + `53`, matching `Claims/*/CecHybridGuest.lean` and
+[`CecHybridLinkTest.lean`](../../../../LeanQbeTest/T/CecHybridLinkTest.lean).
 
 Pure-Lean theories: [`Netlist/`](Netlist/) (structural Verilog parser
 [`Parser.lean`](Netlist/Parser.lean), cell library, lowering with `lower_step_sound` in
