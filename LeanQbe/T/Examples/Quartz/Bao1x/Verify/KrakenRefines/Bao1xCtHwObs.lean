@@ -2379,4 +2379,3 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 end AxiomAudit
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
-
