@@ -442,7 +442,64 @@ static inline void bwen_fast_dot2(const f64 *a, const f64 *b0, const f64 *b1,
   o1[0ULL] = t;
 }
 
-/* 3-tier AXPY: dst[i] += scale * src[i] (`n >= 256`: 2x v8f64; `>= 128`: 2x v4f64; `< 128`: scalar) */
+/* 4-column register-blocked dot: out4[k] = <X_base + k*n, r> (k=0..3)
+ * Uses 4 independent v4f64/f64 FMA accumulators (0 spills on AVX2/Zen 3). */
+static inline void bwen_fast_dot4(const f64 *X_base, u64 n, const f64 *r,
+                                  f64 *out4) {
+  const f64 *x0 = X_base;
+  const f64 *x1 = X_base + n;
+  const f64 *x2 = X_base + 2ULL * n;
+  const f64 *x3 = X_base + 3ULL * n;
+  u64 i = 0ULL;
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 128ULL) {
+    v4f64 a0 = c0_v4f64_zero();
+    v4f64 a1 = c0_v4f64_zero();
+    v4f64 a2 = c0_v4f64_zero();
+    v4f64 a3 = c0_v4f64_zero();
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      v4f64 vr = c0_v4f64_loadu(r + i);
+      a0 = c0_v4f64_fma(vr, c0_v4f64_loadu(x0 + i), a0);
+      a1 = c0_v4f64_fma(vr, c0_v4f64_loadu(x1 + i), a1);
+      a2 = c0_v4f64_fma(vr, c0_v4f64_loadu(x2 + i), a2);
+      a3 = c0_v4f64_fma(vr, c0_v4f64_loadu(x3 + i), a3);
+      i = i + 4ULL;
+    }
+    s0 = c0_v4f64_hsum(a0);
+    s1 = c0_v4f64_hsum(a1);
+    s2 = c0_v4f64_hsum(a2);
+    s3 = c0_v4f64_hsum(a3);
+  }
+  while (i < n) {
+    f64 ri = r[i];
+    s0 = c0_f64_fma(x0[i], ri, s0);
+    s1 = c0_f64_fma(x1[i], ri, s1);
+    s2 = c0_f64_fma(x2[i], ri, s2);
+    s3 = c0_f64_fma(x3[i], ri, s3);
+    i = i + 1ULL;
+  }
+#else
+  while (i < n) {
+    f64 ri = r[i];
+    s0 = s0 + x0[i] * ri;
+    s1 = s1 + x1[i] * ri;
+    s2 = s2 + x2[i] * ri;
+    s3 = s3 + x3[i] * ri;
+    i = i + 1ULL;
+  }
+#endif
+  out4[0ULL] = s0;
+  out4[1ULL] = s1;
+  out4[2ULL] = s2;
+  out4[3ULL] = s3;
+}
+
+/* 3-tier AXPY: dst[i] += scale * src[i] (n>=256: 2x v8f64; >=128: 2x v4f64; <128: scalar) */
 static inline void bwen_fast_axpy(f64 *dst, const f64 *src, f64 scale, u64 n) {
   u64 i = 0ULL;
 #if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
@@ -463,7 +520,7 @@ static inline void bwen_fast_axpy(f64 *dst, const f64 *src, f64 scale, u64 n) {
       c0_v8f64_storeu(dst + i, d0);
       i = i + 8ULL;
     }
-  } else if (n >= 128ULL) {
+  } else if (n >= 32ULL) {
     v4f64 vsc = c0_v4f64_splat(scale);
     u64 n8 = n & ~7ULL;
     while (i < n8) {
@@ -668,8 +725,9 @@ BWEN_FN bool bwen_precompute_norms_fused(const BwenProb *prob,
       j = j + 1ULL;
     }
     st->grp_frob[g] = frob;
-    /* Lazy spectral norm for GROUP_SGL: defer Gram/power iter until group activates */
-    if (kd == BWEN_KIND_GROUP_SGL && (g1 - g0) >= 2ULL && frob > 0.0) {
+    /* Lazy spectral norm for GROUP_SGL & ELITIST: defer Gram until activation */
+    if ((kd == BWEN_KIND_GROUP_SGL || kd == BWEN_KIND_ELITIST) &&
+        (g1 - g0) >= 2ULL && frob > 0.0) {
       st->grp_lip[g] = -1.0;
     } else {
       st->grp_lip[g] = frob;
@@ -838,13 +896,93 @@ static inline f64 bwen_update_coord_bwen(const BwenProb *prob,
   return iv_abs(diff);
 }
 
-/* Exact scalar CCD update for ELITIST_L12 block g maintaining s_g = sum |beta_j| */
+/* Exact O(dg^2) sorted Elitist L12 block-prox step (dg <= 32, pure group) */
+BWEN_FN f64 bwen_elitist_prox_step(const BwenProb *prob, BwenSolveState *st,
+                                   u64 g, u32 ignore_screen,
+                                   const f64 *grad_neg, f64 *d_step) {
+  u64 g0 = bwen_grp_start(prob, g);
+  u64 g1 = bwen_grp_end(prob, g);
+  u64 dg = g1 - g0;
+  f64 gw = bwen_grp_weight(prob, g);
+  f64 Lg = st->grp_lip[g];
+  f64 *u_val = d_step + dg;
+  f64 *u_sort = u_val + dg;
+  f64 *s_sgn = u_sort + dg;
+
+  u64 k = 0ULL;
+  while (k < dg) {
+    u64 jj = g0 + k;
+    f64 uk = 0.0;
+    f64 sk = 0.0;
+    if (ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE) {
+      f64 zj = Lg * st->beta[jj] + grad_neg[k];
+      if (zj > prob->lam_pos[jj]) {
+        sk = 1.0;
+        uk = zj - prob->lam_pos[jj];
+      } else if (zj < -prob->lam_neg[jj]) {
+        sk = -1.0;
+        uk = -zj - prob->lam_neg[jj];
+      }
+    }
+    u_val[k] = uk;
+    s_sgn[k] = sk;
+    /* Insertion-sort descending into u_sort[0..k] */
+    u64 pos = k;
+    while (pos > 0ULL && u_sort[pos - 1ULL] < uk) {
+      u_sort[pos] = u_sort[pos - 1ULL];
+      pos = pos - 1ULL;
+    }
+    u_sort[pos] = uk;
+    k = k + 1ULL;
+  }
+
+  f64 psum = 0.0;
+  f64 tau = 0.0;
+  u64 m = 0ULL;
+  while (m < dg) {
+    f64 um = u_sort[m];
+    if (!(um > 0.0)) {
+      break;
+    }
+    psum = psum + um;
+    f64 t_cand = (gw * psum) / (Lg + gw * (f64)(m + 1ULL));
+    if (um > t_cand) {
+      tau = t_cand;
+    } else {
+      break;
+    }
+    m = m + 1ULL;
+  }
+
+  f64 inv_L = 1.0 / Lg;
+  f64 step_md = 0.0;
+  k = 0ULL;
+  while (k < dg) {
+    u64 jj = g0 + k;
+    f64 diff = 0.0;
+    if (ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE) {
+      f64 nb = (u_val[k] > tau) ? (s_sgn[k] * (u_val[k] - tau) * inv_L) : 0.0;
+      diff = nb - st->beta[jj];
+      st->beta[jj] = nb;
+      f64 ad = iv_abs(diff);
+      if (ad > step_md) {
+        step_md = ad;
+      }
+    }
+    d_step[k] = diff;
+    k = k + 1ULL;
+  }
+  return step_md;
+}
+
+/* Exact block-prox (pure dg <= 32) or scalar CCD update for ELITIST_L12 block g */
 BWEN_FN f64 bwen_update_group_elitist(const BwenProb *prob,
                                       BwenSolveState *st, u64 g,
                                       u32 ignore_screen) {
   u64 n = prob->n;
   u64 g0 = bwen_grp_start(prob, g);
   u64 g1 = bwen_grp_end(prob, g);
+  u64 dg = g1 - g0;
   f64 gw = bwen_grp_weight(prob, g);
   if (gw == 0.0) {
     f64 md = 0.0;
@@ -870,6 +1008,175 @@ BWEN_FN f64 bwen_update_group_elitist(const BwenProb *prob,
       j = j + 1ULL;
     }
     return md;
+  }
+
+  /* Fast exact O(|g| log |g|) block-prox + lazy dg x dg Gram micro-steps */
+  if (dg >= 2ULL && dg <= 32ULL && dg * dg + 5ULL * dg <= 2ULL * n &&
+      st->grp_frob[g] > 0.0 && bwen_group_is_pure(prob, g0, g1)) {
+    bool any_act = false;
+    u64 k = 0ULL;
+    while (k < dg) {
+      if (ignore_screen != 0u || st->screen[g0 + k] == BWEN_SCREEN_ACTIVE) {
+        any_act = true;
+        break;
+      }
+      k = k + 1ULL;
+    }
+    if (!any_act) {
+      return 0.0;
+    }
+    bool built_gram = false;
+    if (st->grp_lip[g] < 0.0) {
+      st->grp_lip[g] = bwen_build_grp_gram_and_lip(prob, st, g);
+      built_gram = true;
+    }
+    if (st->grp_lip[g] > 0.0) {
+      f64 *grad_neg = st->beta_tmp + g0;
+      k = 0ULL;
+      while (k + 4ULL <= dg) {
+        u64 jj = g0 + k;
+        if (ignore_screen != 0u ||
+            (st->screen[jj] | st->screen[jj + 1ULL] |
+             st->screen[jj + 2ULL] | st->screen[jj + 3ULL]) == 0u) {
+          bwen_fast_dot4(prob->X + jj * n, n, st->r, grad_neg + k);
+        } else {
+          u64 q = 0ULL;
+          while (q < 4ULL) {
+            if (st->screen[jj + q] == BWEN_SCREEN_ACTIVE) {
+              grad_neg[k + q] = bwen_fast_dot(prob->X + (jj + q) * n, st->r, n);
+            } else {
+              grad_neg[k + q] = 0.0;
+            }
+            q = q + 1ULL;
+          }
+        }
+        k = k + 4ULL;
+      }
+      while (k < dg) {
+        u64 jj = g0 + k;
+        if (ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE) {
+          grad_neg[k] = bwen_fast_dot(prob->X + jj * n, st->r, n);
+        } else {
+          grad_neg[k] = 0.0;
+        }
+        k = k + 1ULL;
+      }
+
+      if (built_gram) {
+        const f64 *Gg = st->work_2n;
+        f64 *b_old = st->work_2n + dg * dg;
+        f64 *d_step = b_old + dg;
+        k = 0ULL;
+        while (k < dg) {
+          b_old[k] = st->beta[g0 + k];
+          k = k + 1ULL;
+        }
+        u32 ms = 0u;
+        while (ms < 3u) {
+          f64 smd = bwen_elitist_prox_step(prob, st, g, ignore_screen,
+                                           grad_neg, d_step);
+          if (smd <= 1e-15) {
+            break;
+          }
+          if (ms + 1u < 3u) {
+            k = 0ULL;
+            while (k < dg) {
+              if (d_step[k] != 0.0) {
+                bwen_fast_axpy(grad_neg, Gg + k * dg, -d_step[k], dg);
+              }
+              k = k + 1ULL;
+            }
+          }
+          ms = ms + 1u;
+        }
+        f64 max_diff = 0.0;
+        k = 0ULL;
+        while (k < dg) {
+          f64 diff = st->beta[g0 + k] - b_old[k];
+          if (diff != 0.0) {
+            bwen_fast_axpy(st->r, prob->X + (g0 + k) * n, -diff, n);
+            f64 ad = iv_abs(diff);
+            if (ad > max_diff) {
+              max_diff = ad;
+            }
+          }
+          k = k + 1ULL;
+        }
+        return max_diff;
+      }
+
+      f64 *d_step = st->work_2n;
+      f64 s_g = 0.0;
+      k = 0ULL;
+      while (k < dg) {
+        s_g = s_g + iv_abs(st->beta[g0 + k]);
+        d_step[k] = 0.0;
+        k = k + 1ULL;
+      }
+      f64 max_diff = 0.0;
+      bool r_chg = false;
+      /* Pass 1: zero coords using precomputed dot4 grad_neg (skips ~75% in O(1)!) */
+      k = 0ULL;
+      while (k < dg) {
+        u64 jj = g0 + k;
+        if ((ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE) &&
+            st->beta[jj] == 0.0) {
+          f64 cj = r_chg ? bwen_fast_dot(prob->X + jj * n, st->r, n) : grad_neg[k];
+          f64 add_l1 = gw * s_g;
+          if (cj > prob->lam_pos[jj] + add_l1 || -cj > prob->lam_neg[jj] + add_l1) {
+            f64 lj2 = st->col_norm2[jj];
+            f64 nb = bwen_scalar_prox_step(cj, lj2 + gw, prob->lam_pos[jj] + add_l1,
+                                           prob->lam_neg[jj] + add_l1,
+                                           prob->lo[jj], prob->hi[jj]);
+            if (nb != 0.0) {
+              st->beta[jj] = nb;
+              bwen_fast_axpy(st->r, prob->X + jj * n, -nb, n);
+              s_g = s_g + iv_abs(nb);
+              r_chg = true;
+              d_step[k] = 1.0;
+              f64 ad = iv_abs(nb);
+              if (ad > max_diff) {
+                max_diff = ad;
+              }
+            }
+          }
+        }
+        k = k + 1ULL;
+      }
+      /* Pass 2: previously nonzero coords (only ~2-3 per group) */
+      k = 0ULL;
+      while (k < dg) {
+        u64 jj = g0 + k;
+        if ((ignore_screen != 0u || st->screen[jj] == BWEN_SCREEN_ACTIVE) &&
+            st->beta[jj] != 0.0 && d_step[k] == 0.0) {
+          f64 ob = st->beta[jj];
+          f64 s_other = s_g - iv_abs(ob);
+          if (s_other < 0.0) {
+            s_other = 0.0;
+          }
+          f64 lj2 = st->col_norm2[jj];
+          f64 gj = r_chg ? bwen_fast_dot(prob->X + jj * n, st->r, n) : grad_neg[k];
+          f64 cj = gj + lj2 * ob;
+          f64 add_l1 = gw * s_other;
+          f64 nb = bwen_scalar_prox_step(cj, lj2 + gw, prob->lam_pos[jj] + add_l1,
+                                         prob->lam_neg[jj] + add_l1,
+                                         prob->lo[jj], prob->hi[jj]);
+          f64 diff = nb - ob;
+          if (diff != 0.0) {
+            st->beta[jj] = nb;
+            bwen_fast_axpy(st->r, prob->X + jj * n, -diff, n);
+            s_g = s_other + iv_abs(nb);
+            r_chg = true;
+            f64 ad = iv_abs(diff);
+            if (ad > max_diff) {
+              max_diff = ad;
+            }
+          }
+        }
+        k = k + 1ULL;
+      }
+      return max_diff;
+    }
   }
 
   f64 s_g = 0.0;
@@ -1555,6 +1862,10 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       } else {
         f64 P = bwen_eval_primal_fast(prob, st->beta, st->r);
         j = 0ULL;
+        while (j + 4ULL <= p) {
+          bwen_fast_dot4(prob->X + j * n, n, st->r, st->beta_tmp + j);
+          j = j + 4ULL;
+        }
         while (j < p) {
           st->beta_tmp[j] = bwen_fast_dot(prob->X + j * n, st->r, n);
           j = j + 1ULL;
@@ -1624,23 +1935,76 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
   u64 aa_max_dim = bwen_pool_aa_max_dim(prob, st);
   f64 prev_primal = iv_pinf();
   u64 act_len = 0ULL;
+  bool tall_cov = pure_bwen && (cov_cap > 0ULL) && (p <= cov_cap) && (n >= 4ULL * p);
+  bool xy_saved = false;
+  bool cov_all_valid = false;
+  f64 yy_norm2 = 0.0;
   if (cov_cap > 0ULL) {
     f64 *G_act = (f64 *)(st->extra_pool + bwen_pool_cov_off(st, n, p));
-    u32 *act_slot = (u32 *)(G_act + cov_cap * cov_cap + 3ULL * cov_cap + p);
+    f64 *xy_cov = G_act + cov_cap * cov_cap + 3ULL * cov_cap;
+    u32 *act_slot = (u32 *)(xy_cov + p);
     j = 0ULL;
     while (j < p) {
       act_slot[j] = 0xFFFFFFFFu;
       j = j + 1ULL;
     }
+    if (tall_cov && all_zero_beta && vr_ready_outer0) {
+      j = 0ULL;
+      while (j < p) {
+        xy_cov[j] = st->v_r[j];
+        j = j + 1ULL;
+      }
+      yy_norm2 = bwen_fast_dot(prob->y, prob->y, n);
+      xy_saved = true;
+    }
   }
 
   while (st->iters < max_iters && outer < 800ULL) {
     bool skip_outer_scan = (outer == 0ULL && vr_ready_outer0);
-    if (!skip_outer_scan) {
-      bwen_refresh_residual(prob, st->beta, st->r);
-    }
-    f64 P = bwen_eval_primal_fast(prob, st->beta, st->r);
+    bool fast_tall_outer = (outer > 0ULL) && tall_cov && xy_saved &&
+                           cov_all_valid && !use_exact_dual;
+    f64 P = 0.0;
+    f64 tall_yt = 0.0;
+    f64 tall_rr = 0.0;
     f64 p_eps = 64.0 * iv_u() * iv_max(1.0, iv_abs(prev_primal));
+    if (fast_tall_outer) {
+      f64 *G_act = (f64 *)(st->extra_pool + bwen_pool_cov_off(st, n, p));
+      const f64 *grad_act = G_act + cov_cap * cov_cap;
+      const f64 *xy_cov = grad_act + 3ULL * cov_cap;
+      const u32 *act_slot = (const u32 *)(xy_cov + p);
+      f64 b_xy = 0.0;
+      f64 b_gr = 0.0;
+      f64 pen = 0.0;
+      j = 0ULL;
+      while (j < p) {
+        f64 grj = grad_act[act_slot[j]];
+        st->v_r[j] = grj;
+        v_ext[j] = 0.0;
+        f64 bj = st->beta[j];
+        if (bj != 0.0) {
+          b_xy = b_xy + bj * xy_cov[j];
+          b_gr = b_gr + bj * grj;
+          pen = pen + bwen_coord_pen(prob, j, bj);
+        }
+        j = j + 1ULL;
+      }
+      tall_rr = yy_norm2 - (b_xy + b_gr);
+      if (tall_rr < 0.0) {
+        tall_rr = 0.0;
+      }
+      tall_yt = yy_norm2 - b_xy;
+      P = 0.5 * tall_rr + pen;
+      if (!iv_is_finite(P) || P > prev_primal + p_eps) {
+        fast_tall_outer = false;
+        cov_all_valid = false;
+      }
+    }
+    if (!fast_tall_outer) {
+      if (!skip_outer_scan) {
+        bwen_refresh_residual(prob, st->beta, st->r);
+      }
+      P = bwen_eval_primal_fast(prob, st->beta, st->r);
+    }
 
     /* If fast tier genuinely regressed beyond FP rounding noise (or non-finite),
      * roll back to beta_prev and execute one exact monotone covering cycle. */
@@ -1658,6 +2022,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       bwen_refresh_residual(prob, st->beta, st->r);
       P = bwen_eval_primal_fast(prob, st->beta, st->r);
       did_mono_fallback = true;
+      cov_all_valid = false;
       if (theta_ext != NULL) {
         u64 i = 0ULL;
         while (i < n) {
@@ -1668,16 +2033,42 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
     }
 
     /* Single fused pass over X: computes v_r = X^T r (and v_ext = X^T theta_ext) */
-    bool has_ext = (!skip_outer_scan) && (theta_ext != NULL) && (outer > 0ULL) &&
-                   (bwen_fast_dot(theta_ext, theta_ext, n) > 0.0);
+    bool has_ext = (!skip_outer_scan) && (!fast_tall_outer) && (theta_ext != NULL) &&
+                   (outer > 0ULL) && (bwen_fast_dot(theta_ext, theta_ext, n) > 0.0);
     if (skip_outer_scan) {
       j = 0ULL;
       while (j < p) {
         v_ext[j] = 0.0;
         j = j + 1ULL;
       }
-    } else {
+    } else if (!fast_tall_outer) {
       j = 0ULL;
+      if (!has_ext) {
+        while (j + 4ULL <= p) {
+          if ((st->screen[j] | st->screen[j + 1ULL] |
+               st->screen[j + 2ULL] | st->screen[j + 3ULL]) == 0u) {
+            bwen_fast_dot4(prob->X + j * n, n, st->r, st->v_r + j);
+            v_ext[j] = 0.0;
+            v_ext[j + 1ULL] = 0.0;
+            v_ext[j + 2ULL] = 0.0;
+            v_ext[j + 3ULL] = 0.0;
+          } else {
+            u64 q = 0ULL;
+            while (q < 4ULL) {
+              u64 jj = j + q;
+              if (st->screen[jj] == BWEN_SCREEN_ZERO &&
+                  prob->lo[jj] <= 0.0 && 0.0 <= prob->hi[jj]) {
+                st->v_r[jj] = 0.0;
+              } else {
+                st->v_r[jj] = bwen_fast_dot(prob->X + jj * n, st->r, n);
+              }
+              v_ext[jj] = 0.0;
+              q = q + 1ULL;
+            }
+          }
+          j = j + 4ULL;
+        }
+      }
       while (j < p) {
         if (st->screen[j] == BWEN_SCREEN_ZERO && prob->lo[j] <= 0.0 && 0.0 <= prob->hi[j]) {
           st->v_r[j] = 0.0;
@@ -1702,7 +2093,9 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       }
       global_gap = st->cert.gap_hi;
     } else {
-      f64 D_r = bwen_dual_from_v(prob, st->r, st->v_r, pzc, st);
+      f64 D_r = fast_tall_outer
+                    ? bwen_dual_from_v_stats(prob, st->v_r, tall_yt, tall_rr, pzc, st)
+                    : bwen_dual_from_v(prob, st->r, st->v_r, pzc, st);
       f64 a_r = st->alpha_tmp;
       f64 D_best = D_r;
       f64 a_best = a_r;
@@ -1723,38 +2116,115 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
         nudge = 0.99999999;
       }
       f64 a_safe = (pzc != 0u) ? (a_best * nudge) : a_best;
-      u64 i = 0ULL;
-      while (i < n) {
-        st->theta[i] = a_safe * th_src[i];
-        i = i + 1ULL;
+      if (!fast_tall_outer) {
+        u64 i = 0ULL;
+        while (i < n) {
+          st->theta[i] = a_safe * th_src[i];
+          i = i + 1ULL;
+        }
       }
       global_gap = (P > D_best) ? (P - D_best) : 0.0;
 
       if (screen_en) {
         screen_changed_r = bwen_fast_screen(prob, st, v_best, a_best, global_gap, P);
+        if (fast_tall_outer && screen_changed_r) {
+          bwen_refresh_residual(prob, st->beta, st->r);
+          cov_all_valid = false;
+        }
       }
 
       if (global_gap <= tol_int || cfg->tol == 0.0) {
-        if (proposal_only && cfg->tol > 0.0) {
-          st->cert.D_lo = D_best;
-          st->cert.P_hi = P;
-          st->cert.gap_hi = global_gap;
-          st->cert.rad_hi = iv_pinf();
-          st->cert.certified = 1ULL;
-          st->cert.screened_count = 0ULL;
-          st->cert.err_code = BWEN_OK;
-          return true;
-        }
-        bool cert_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                                 st->work_2n, &st->cert);
-        if (!cert_ok) {
-          if (bwen_rescale_dual_for_beta(prob, st->beta, st->r, st->theta, &st->cert)) {
-            cert_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                                st->work_2n, &st->cert);
+        if (fast_tall_outer) {
+          bwen_refresh_residual(prob, st->beta, st->r);
+          u64 i = 0ULL;
+          while (i < n) {
+            st->theta[i] = a_safe * st->r[i];
+            i = i + 1ULL;
           }
         }
-        if (cert_ok) {
-          return true;
+        /* Ensure dual theta is feasible over ALL p columns (incl. screened) */
+        if (screen_en && !fast_tall_outer && (use_ext || !pure_bwen)) {
+          j = 0ULL;
+          while (j + 4ULL <= p) {
+            bwen_fast_dot4(prob->X + j * n, n, st->r, st->v_r + j);
+            j = j + 4ULL;
+          }
+          while (j < p) {
+            st->v_r[j] = bwen_fast_dot(prob->X + j * n, st->r, n);
+            j = j + 1ULL;
+          }
+          f64 D_all = bwen_dual_from_v(prob, st->r, st->v_r, pzc, st);
+          f64 a_all = st->alpha_tmp;
+          f64 eps_all = 16.0 * (f64)(n + 1ULL) * iv_u();
+          if (eps_all > 1e-8) {
+            eps_all = 1e-8;
+          }
+          f64 a_s2 = (pzc != 0u) ? (a_all * (1.0 - eps_all)) : a_all;
+          u64 i = 0ULL;
+          while (i < n) {
+            st->theta[i] = a_s2 * st->r[i];
+            i = i + 1ULL;
+          }
+          if (pzc != 0u) {
+            f64 yt_a = bwen_fast_dot(prob->y, st->r, n);
+            f64 tt_a = bwen_fast_dot(st->r, st->r, n);
+            D_all = a_s2 * yt_a - 0.5 * a_s2 * a_s2 * tt_a;
+          }
+          D_best = D_all;
+          a_best = a_all;
+          global_gap = (P > D_all) ? (P - D_all) : 0.0;
+        }
+        if (proposal_only && cfg->tol > 0.0) {
+          if (global_gap <= 0.85 * cfg->tol) {
+            st->cert.D_lo = D_best;
+            st->cert.P_hi = P;
+            st->cert.gap_hi = global_gap;
+            st->cert.rad_hi = iv_pinf();
+            st->cert.certified = 1ULL;
+            st->cert.screened_count = 0ULL;
+            st->cert.err_code = BWEN_OK;
+            return true;
+          }
+        } else {
+          bool cert_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                                   st->work_2n, &st->cert);
+          if (!cert_ok) {
+            /* Retry with exact full-p v_r and progressive interval-safe nudges */
+            j = 0ULL;
+            while (j + 4ULL <= p) {
+              bwen_fast_dot4(prob->X + j * n, n, st->r, st->v_r + j);
+              j = j + 4ULL;
+            }
+            while (j < p) {
+              st->v_r[j] = bwen_fast_dot(prob->X + j * n, st->r, n);
+              j = j + 1ULL;
+            }
+            bwen_dual_from_v(prob, st->r, st->v_r, pzc, st);
+            f64 a_full = st->alpha_tmp;
+            f64 eps_b = 16.0 * (f64)(n + 1ULL) * iv_u();
+            u32 nr = 0u;
+            while (nr < 3u && !cert_ok) {
+              f64 a_try = a_full * (1.0 - eps_b);
+              u64 i = 0ULL;
+              while (i < n) {
+                st->theta[i] = a_try * st->r[i];
+                i = i + 1ULL;
+              }
+              cert_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                                  st->work_2n, &st->cert);
+              eps_b = eps_b * 4.0;
+              nr = nr + 1u;
+            }
+          }
+          if (!cert_ok) {
+            if (bwen_rescale_dual_for_beta(prob, st->beta, st->r, st->theta, &st->cert)) {
+              cert_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                                  st->work_2n, &st->cert);
+            }
+          }
+          if (cert_ok) {
+            return true;
+          }
         }
         if (st->cert.gap_hi > 10.0 * cfg->tol) {
           j = 0ULL;
@@ -1763,6 +2233,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
             j = j + 1ULL;
           }
         }
+        cov_all_valid = false;
         tol_int = iv_max(1e-15, tol_int * 0.2);
       }
     }
@@ -1771,6 +2242,9 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
      * stalled, unscreen and run one exact monotone covering cycle. */
     if (outer > 0ULL && !did_mono_fallback &&
         !(P < prev_primal - p_eps) && !(global_gap < 0.9 * prev_gap)) {
+      if (fast_tall_outer) {
+        bwen_refresh_residual(prob, st->beta, st->r);
+      }
       j = 0ULL;
       while (j < p) {
         st->screen[j] = BWEN_SCREEN_ACTIVE;
@@ -1781,11 +2255,16 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       bwen_refresh_residual(prob, st->beta, st->r);
       P = bwen_eval_primal_fast(prob, st->beta, st->r);
       j = 0ULL;
+      while (j + 4ULL <= p) {
+        bwen_fast_dot4(prob->X + j * n, n, st->r, st->v_r + j);
+        j = j + 4ULL;
+      }
       while (j < p) {
         st->v_r[j] = bwen_fast_dot(prob->X + j * n, st->r, n);
         j = j + 1ULL;
       }
       screen_changed_r = false;
+      cov_all_valid = false;
     }
     prev_primal = P;
     prev_gap = global_gap;
@@ -1869,6 +2348,9 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
     u64 n_units = pure_bwen ? p : ng;
     u64 max_inner = use_cov ? 500ULL : ((st->ws_len * 4ULL < n_units) ? 300ULL : 120ULL);
     u64 inner_chk = (u64)check_freq;
+    u64 prev_face = 0ULL;
+    u32 face_stable = 0u;
+    u64 polish_next = 10ULL;
 
     u64 it = 1ULL;
     while (it <= max_inner && st->iters < max_iters) {
@@ -1922,6 +2404,29 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
         }
       }
 
+      if (pure_bwen && (it % inner_chk) == 0ULL) {
+        u64 fh = bwen_face_hash_and_count(prob, st);
+        u64 fcnt = fh >> 48ULL;
+        if (fcnt > 0ULL && fh == prev_face) {
+          face_stable = face_stable + 1u;
+        } else {
+          prev_face = fh;
+          face_stable = 0u;
+        }
+        if (fcnt >= 1ULL && fcnt <= n && fcnt <= 160ULL && it >= polish_next &&
+            (face_stable >= 1u || it >= 20ULL)) {
+          bool pol_ok = use_cov
+                            ? bwen_active_face_polish_cov(prob, st, cov_cap, act_len)
+                            : bwen_active_face_polish_res(prob, st);
+          if (pol_ok) {
+            polish_next = it + inner_chk;
+            face_stable = 0u;
+          } else {
+            polish_next = it + 2ULL * inner_chk;
+          }
+        }
+      }
+
       if (!use_cov && (it % inner_chk) == 0ULL) {
         bool got_ext = false;
         if (theta_ext != NULL) {
@@ -1945,6 +2450,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       }
       it = it + 1ULL;
     }
+    cov_all_valid = tall_cov && use_cov && (act_len == p);
     outer = outer + 1ULL;
   }
 

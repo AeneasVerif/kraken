@@ -792,7 +792,7 @@ private theorem encodeSseMove_core {k : Nat} (hk : k ∈ [0, 1, 2])
         (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
         (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
         (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
     obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
       encodePacket_decodes_of_desc_w tail (hasFormSpec_sseMove hk isStore false) hval hmat
         (fun hc => by cases hc)
@@ -848,7 +848,7 @@ private theorem encodeSseMove_core {k : Nat} (hk : k ∈ [0, 1, 2])
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]; rfl) (by rw [hpkt, hsrm]; rfl)
             (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
           encodePacket_decodes_of_desc tail (hasFormSpec_sseMove hk false true) hval hmat
             (fun hc => by cases hc)
@@ -960,7 +960,7 @@ private theorem encodeSseBinNoImm_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
             (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
           encodePacket_decodes_of_desc tail (hasFormSpec_sseBinNoImm hk true) hval hmat
             (fun hc => by cases hc)
@@ -1000,7 +1000,7 @@ private theorem encodeSseBinNoImm_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
             (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
           encodePacket_decodes_of_desc_w tail (hasFormSpec_sseBinNoImm hk false) hval hmat
             (fun hc => by cases hc)
@@ -1089,7 +1089,7 @@ private theorem encodeSseBinImm_core {k : Nat} (hk : k ∈ [0, 1, 2])
               (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
               (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
               (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
           obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
             encodePacket_decodes_of_desc tail (hasFormSpec_sseBinImm hk true) hval hmat
               (fun hc => by cases hc)
@@ -1133,7 +1133,7 @@ private theorem encodeSseBinImm_core {k : Nat} (hk : k ∈ [0, 1, 2])
               (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
               (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
               (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
-        (by first | rfl | cases isStore <;> rfl)
+            (by first | rfl | cases isStore <;> rfl)
           obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
             encodePacket_decodes_of_desc_w tail (hasFormSpec_sseBinImm hk false) hval hmat
               (fun hc => by cases hc)

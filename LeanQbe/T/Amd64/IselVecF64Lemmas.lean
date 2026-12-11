@@ -613,12 +613,12 @@ public theorem x64EmitF64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
       cases pb with
       | vec vr =>
         simp only [x64StageF64Ins, Option.some.injEq, Prod.mk.injEq] at hlb
-          rcases hlb with ⟨_, rfl⟩
+        rcases hlb with ⟨_, rfl⟩
         exact (ne_of_not_mem_x64VecScratch
           (hpaV vr (pargVecs_sub_3_2 pa (.vec vr) (.imm cc) vr (by simp [pargVecs])))).1
       | imm _ =>
         simp only [x64StageF64Ins, Option.some.injEq, Prod.mk.injEq] at hlb
-          rcases hlb with ⟨_, rfl⟩
+        rcases hlb with ⟨_, rfl⟩
         decide
       | gpr _ => cases hlb
     have ⟨hna, hra_or, hsa⟩ := saveAlias_wp .mm14 vd ra0 va s2 hvd_ns.1.symm hra2
@@ -1539,7 +1539,7 @@ public theorem x64EmitUitofp64_spec {h : Host} {k : Nat} {n : Nat} {vd : RegMm}
                 have hns := ne_of_not_mem_x64Scratch hr
                 rw [hg6 r hns.1]; dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm, hg2,
                   Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm]
-                  dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm])
+                dsimp only; rw [Reg64s.get64_set64_of_ne _ _ _ _ hns.1.symm])
                 (fun vr hvr => by
                   simp only [x64VecScratch, List.mem_cons,
                     List.not_mem_nil, or_false, not_or] at hvr
