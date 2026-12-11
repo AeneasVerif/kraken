@@ -65,6 +65,7 @@ private structure CliOpts where
   bwn1MaxIters : UInt64 := 10000
   dumpStage1Path? : Option String := none
   dumpCscPath? : Option String := none
+  useCscJit : Bool := false
   deriving Inhabited
 
 private def parseSciFloat (raw : String) : IO Float := do
@@ -132,6 +133,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with dumpStage1Path? := some outPath }; rest := tl
     | "--dump-csc" :: outPath :: tl =>
       opts := { opts with dumpCscPath? := some outPath }; rest := tl
+    | "--csc-jit" :: tl =>
+      opts := { opts with useCscJit := true }; rest := tl
     | "--cert-beta" :: f :: tl =>
       opts := { opts with certBetaPath? := some f }; rest := tl
     | "--tol" :: tStr :: tl =>
@@ -143,7 +146,8 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with bwn1MaxIters := UInt64.ofNat (max 1 v) }; rest := tl
     | "--help" :: _ | "-h" :: _ =>
       IO.println
-        ("Usage: numopt_bench [--ref <bwen_ref>] [--mode all|check|solve|vsolv|twostage] " ++
+        ("Usage: numopt_bench [--ref <bwen_ref>] " ++
+         "[--mode all|check|solve|vsolv|twostage|csc-twostage] [--csc-jit] " ++
          "[--bwn1 <file.bwn1>] [--bwn1-dir <dir>] [--filter <substr>] " ++
          "[--cert-beta <beta.bin>] [--tol 1e-10] [--max-iters N] " ++
          "[--interp-check-max N] [--interp-solve-max N] [--vsolv-max-np N] " ++
@@ -954,12 +958,20 @@ private def dumpStage1CscImgFile (outPath : String) : IO Unit := do
 
 private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
     (cscJit vsolvJit chkJit : JitEntry) : IO Unit := do
-  IO.println ("## Table 5: Sparse CSC (`BWN2`) W^X JIT vs `g++ -O3` + Verified Stage-2 " ++
-    s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
-  IO.println ""
-  IO.println ("| Dataset | `n x p` | `nnz%` | CSC JIT (ms) | `g++ -O3` CSC (ms) | JIT/`g++` | " ++
-    "Stage-2 `vsolv` (ms) | `chk` (ms) | `csc`/`s2` It | `gap_hi` | Cert |")
-  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  if opts.useCscJit then
+    IO.println ("## Table 4: Sparse CSC (`BWN2`) W^X JIT + Verified Stage-2 " ++
+      s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
+    IO.println ""
+    IO.println ("| Dataset | `n x p` | Stage-1 CSC (ms) | Stage-2 `vsolv` (ms) | `chk` (ms) | " ++
+      "Total (ms) | `g++ -O3` (ms) | JIT/`g++` | `csc`/`s2` It | `gap_hi` | Scr% | Cert |")
+    IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  else
+    IO.println ("## Table 5: Sparse CSC (`BWN2`) W^X JIT vs `g++ -O3` + Verified Stage-2 " ++
+      s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
+    IO.println ""
+    IO.println ("| Dataset | `n x p` | `nnz%` | CSC JIT (ms) | `g++ -O3` CSC (ms) | JIT/`g++` | " ++
+      "Stage-2 `vsolv` (ms) | `chk` (ms) | `csc`/`s2` It | `gap_hi` | Cert |")
+    IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
   let mut ratios : Array Float := #[]
   let mut certOk : Nat := 0
   for path in paths do
@@ -1006,9 +1018,16 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
         if s2Hdr.itersOrErr == 0 then "CERT(0-cyc)" else s!"CERT({s2Hdr.itersOrErr})"
       else s!"FAIL(c={cscRc},s2={s2Rc})"
     if s2Rc == 1 && cscRc == 1 then certOk := certOk + 1
-    IO.println (s!"| {name} | `{n}x{p}` | {fmtRatio2 densPct |>.dropEnd 1}% | {fmtMs cscMs} | " ++
-      s!"{refStr} | {ratioStr} | {fmtMs s2Ms} | {chkStr} | " ++
-      s!"{cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certStr} |")
+    let scrPct := 100.0 * cscHdr.screened.toFloat / (max 1 p).toFloat
+    let totMs := cscMs + s2Ms
+    if opts.useCscJit then
+      IO.println (s!"| {name} | `{n}x{p}` | {fmtMs cscMs} | {fmtMs s2Ms} | {chkStr} | " ++
+        s!"{fmtMs totMs} | {refStr} | {ratioStr} | {cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
+        s!"`{fmtSci2 s2Hdr.gapHi}` | {fmtRatio2 scrPct |>.dropEnd 1}% | {certStr} |")
+    else
+      IO.println (s!"| {name} | `{n}x{p}` | {fmtRatio2 densPct |>.dropEnd 1}% | {fmtMs cscMs} | " ++
+        s!"{refStr} | {ratioStr} | {fmtMs s2Ms} | {chkStr} | " ++
+        s!"{cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certStr} |")
   if !ratios.isEmpty then
     let mut sumLog := 0.0
     for r in ratios do sumLog := sumLog + Float.log r
@@ -1062,7 +1081,7 @@ public def main (args : List String) : IO UInt32 := do
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
   IO.println ""
   if !bwn1Paths.isEmpty then
-    if opts.mode == "csc-twostage" then
+    if opts.mode == "csc-twostage" || opts.useCscJit then
       let (cscCode, cscEntry, cscJit) ←
         loadX64CodeImage bwenStage1CscImg "bwen2_solve_and_check_bytes"
       let cscEnt : JitEntry := ⟨cscCode, "bwen2_solve_and_check_bytes", cscEntry, cscJit⟩

@@ -635,7 +635,8 @@ def allBenchCases : Array BwenBenchCase := #[
 strictly `>= bwen2_solver_work_bytes(n, p, ng)`). -/
 public def bwen2SolverWorkBytes (n p _ng : Nat) : Nat :=
   let align8 (k : Nat) := (k + 7) / 8 * 8
-  64 + 1024 + (6 * p + 11 * n) * 8 + 2 * align8 p
+  let ccap := min (min n p) 96
+  64 + 2048 + (12 * p + 11 * n + ccap * ccap + 3 * ccap) * 8 + 2 * align8 p
 
 /-- Convert a dense `BWN1` wire buffer into a sparse CSC `BWN2` wire buffer (`nnz` exact). -/
 public def bwn1ToBwn2 (bwn1 : ByteArray) : Except String (ByteArray × Nat) := do
