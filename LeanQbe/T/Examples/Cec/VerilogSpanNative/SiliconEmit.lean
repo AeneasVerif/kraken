@@ -38,7 +38,7 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.ElabAigNative
 
-@[expose] public section
+public section
 
 /-- Read little-endian `u32` word `idx` from a `ByteArray` (returns `0` if out of bounds). -/
 def rdWordBA (ba : ByteArray) (idx : Nat) : Nat :=

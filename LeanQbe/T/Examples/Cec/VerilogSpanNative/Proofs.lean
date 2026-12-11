@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Program
 public import LeanQbe.T.Logic.Mem
+import LeanQbe.T.Examples.Cec.ElabAigNative.Proofs
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
@@ -30,7 +31,7 @@ open LeanQbe.T.Examples.Cec.ElabAigNative
 
 /-! ## 1. Function Contracts & `verilogSpanEnv` -/
 
-@[expose] public section
+public section
 
 def vspRd8Spec : Spec [i64, i64] [i64] :=
   fun (buf, pos, ()) m Q _ =>
@@ -221,7 +222,7 @@ def vspPass4DeadPosSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
             poId < numNets.toNat && rdWord witBs (oDead.toNat + poId) == 0) = true) →
         Q (rc, ()) m
 
-def verilogSpanCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def verilogSpanCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (nlBuf, nlLen, elagBuf, elagLen, witBuf, witLen, ()) m Q _ =>
     ∃ (nlBs elagBs witBs : List UInt8) (R : Mem 64 → Prop),
       nlLen.toNat = nlBs.length ∧
@@ -236,7 +237,7 @@ def verilogSpanCheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (rc = 1#64 → checkVerilogSpanWire nlBs elagBs witBs = true) →
         Q (rc, ()) m
 
-def verilogSpanEnv : Env
+@[expose] def verilogSpanEnv : Env
   | "vsp_rd8", [.bits 64, .bits 64], [.bits 64] => vspRd8Spec
   | "vsp_rd32", [.bits 64, .bits 64], [.bits 64] => vspRd32Spec
   | "vsp_skip_line_cmt", [.bits 64, .bits 64, .bits 64], [.bits 64] => vspSkipLineCmtSpec
@@ -345,28 +346,12 @@ private theorem sel_ne0 {P : Prop} [Decidable P] (h : (if P then 1#64 else 0#64)
   · exact hP
   · simp [hP] at h
 
-private theorem ult_true_iff {a b : BitVec 64} :
-    (a.ult b = true) ↔ a.toNat < b.toNat := by
-  simp [BitVec.ult]
-
-private theorem ult_false_iff {a b : BitVec 64} :
-    (a.ult b = false) ↔ b.toNat ≤ a.toNat := by
-  simp [BitVec.ult]
-
-private theorem ule_true_iff {a b : BitVec 64} :
-    (a.ule b = true) ↔ a.toNat ≤ b.toNat := by
-  simp [BitVec.ule]
-
 private theorem allRange_succ_of {n : Nat} {P : Nat → Bool}
     (h1 : allRange n P = true) (h2 : P n = true) : allRange (n + 1) P = true := by
   rw [allRange_iff]; intro i hi
   by_cases h : i = n
   · subst h; exact h2
   · exact allRange_iff.mp h1 i (by omega)
-
-private theorem ule_false_iff {a b : BitVec 64} :
-    (a.ule b = false) ↔ b.toNat < a.toNat := by
-  simp [BitVec.ule]
 
 private theorem wp_call_vsp {f : Sym} {as rs : List Ty} {Q : Post [i64]} {X : XPost}
     {args : Tup (Arg Val) as} {k : Tup Val rs → Expr Val Cont [i64]} {m : Mem 64}
@@ -384,28 +369,6 @@ private theorem wp_call_rd8 {Q : Post [i64]} {X : XPost} {buf pos : BitVec 64}
     (hk : wp verilogSpanEnv Q X (k (BitVec.ofNat 64 (rdByte bs pos.toNat), ())) m) :
     wp verilogSpanEnv Q X
       (.call (as := [i64, i64]) (bs := [i64]) "vsp_rd8" (.var buf, .var pos, ()) k) m :=
-  wp_call_vsp ⟨bs, R, hnw, hin, hm, hk⟩
-
-private theorem wp_call_rd32 {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hnw : buf.toNat + bs.length < 2 ^ 64)
-    (hin : 4 * idx.toNat + 4 ≤ bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp verilogSpanEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp verilogSpanEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "vsp_rd32" (.var buf, .var idx, ()) k) m :=
-  wp_call_vsp ⟨bs, R, hnw, hin, hm, hk⟩
-
-private theorem wp_call_rd32_imm {Q : Post [i64]} {X : XPost} {buf idx : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont [i64]} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hnw : buf.toNat + bs.length < 2 ^ 64)
-    (hin : 4 * idx.toNat + 4 ≤ bs.length)
-    (hm : (Eq (bs.At buf) ⋆ R) m)
-    (hk : wp verilogSpanEnv Q X (k (BitVec.ofNat 64 (rdWord bs idx.toNat), ())) m) :
-    wp verilogSpanEnv Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "vsp_rd32" (.var buf, .imm idx, ()) k) m :=
   wp_call_vsp ⟨bs, R, hnw, hin, hm, hk⟩
 
 private theorem take1_drop_eq (bs : List UInt8) {off : Nat} (h : off < bs.length) :
@@ -464,21 +427,6 @@ private theorem loadVal_rd8 {buf pos : BitVec 64} {bs : List UInt8}
   rw [hMidEq, hOffNat, hGet]
   apply BitVec.eq_of_toNat_eq
   simp [Int.ofBytes]
-
-private theorem u32LE_toBitVec_eq (b0 b1 b2 b3 : UInt8) :
-    (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
-      (b3.toUInt32 <<< 24)).toBitVec =
-    BitVec.ofNat 32 b0.toNat |||
-      (BitVec.ofNat 32 b1.toNat <<< 8) |||
-      (BitVec.ofNat 32 b2.toNat <<< 16) |||
-      (BitVec.ofNat 32 b3.toNat <<< 24) := by
-  simp only [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft]
-  have hu : ∀ x : UInt8, x.toUInt32.toBitVec = BitVec.ofNat 32 x.toNat := fun x => by
-    apply BitVec.eq_of_toNat_eq
-    have hx := x.toNat_lt
-    simp [Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 32)]
-  simp only [hu]
-  rfl
 
 private theorem take4_drop_eq (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
     (bs.drop off).take 4 = [bs[off], bs[off + 1], bs[off + 2], bs[off + 3]] := by

@@ -31,10 +31,10 @@ namespace LeanQbe.T.Examples.Cec.VerilogSpanNative
 
 open LeanQbe.T
 
-@[expose] public section
+public section
 
 /-- Read unsigned byte at `buf + pos` and zero-extend to `i64`. -/
-def vspRd8Fn : Fn := tqbe $vsp_rd8(%buf:l, %pos:l) -> l {
+@[expose] def vspRd8Fn : Fn := tqbe $vsp_rd8(%buf:l, %pos:l) -> l {
   %p:l = add %buf, %pos
   %b8:i8 = load %p
   %v:l = zext %b8
@@ -42,7 +42,7 @@ def vspRd8Fn : Fn := tqbe $vsp_rd8(%buf:l, %pos:l) -> l {
 }
 
 /-- Read 32-bit unsigned little-endian word `idx` at `buf + 4 * idx`. -/
-def vspRd32Fn : Fn := tqbe $vsp_rd32(%buf:l, %idx:l) -> l {
+@[expose] def vspRd32Fn : Fn := tqbe $vsp_rd32(%buf:l, %idx:l) -> l {
   %off:l = shl %idx, 2
   %p:l = add %buf, %off
   %w:w = load %p
@@ -51,7 +51,7 @@ def vspRd32Fn : Fn := tqbe $vsp_rd32(%buf:l, %idx:l) -> l {
 }
 
 /-- Advance past `// ... \n` starting at `%pos`, returning index after `\n` or `%len`. -/
-def vspSkipLineCmtFn : Fn := tqbe $vsp_skip_line_cmt(%buf:l, %len:l, %pos:l) -> l {
+@[expose] def vspSkipLineCmtFn : Fn := tqbe $vsp_skip_line_cmt(%buf:l, %len:l, %pos:l) -> l {
   loop @lp(%p:l = %pos) {
     %done:b = cugel %p, %len
     jnz %done, { ret %len }, {
@@ -64,7 +64,7 @@ def vspSkipLineCmtFn : Fn := tqbe $vsp_skip_line_cmt(%buf:l, %len:l, %pos:l) -> 
 }
 
 /-- Advance past `/* ... */` starting at `%pos`, returning `%len + 1` if unterminated. -/
-def vspSkipBlockCmtFn : Fn := tqbe $vsp_skip_block_cmt(%buf:l, %len:l, %pos:l) -> l {
+@[expose] def vspSkipBlockCmtFn : Fn := tqbe $vsp_skip_block_cmt(%buf:l, %len:l, %pos:l) -> l {
   loop @lp(%p:l = %pos) {
     %p1:l = add %p, 1
     %oob:b = cugel %p1, %len
@@ -87,7 +87,7 @@ def vspSkipBlockCmtFn : Fn := tqbe $vsp_skip_block_cmt(%buf:l, %len:l, %pos:l) -
 }
 
 /-- Skip Verilog whitespace (` `, `\t`, `\n`, `\r`), `//...\n`, and `/*...*/` comments. -/
-def vspSkipWsCmtsFn : Fn := tqbe $vsp_skip_ws_cmts(%buf:l, %len:l, %pos:l) -> l {
+@[expose] def vspSkipWsCmtsFn : Fn := tqbe $vsp_skip_ws_cmts(%buf:l, %len:l, %pos:l) -> l {
   loop @lp(%p:l = %pos) {
     %done:b = cugel %p, %len
     jnz %done, { ret %p }, {
@@ -134,7 +134,7 @@ def vspSkipWsCmtsFn : Fn := tqbe $vsp_skip_ws_cmts(%buf:l, %len:l, %pos:l) -> l 
 }
 
 /-- Pass 1: verify `nSpans` spans partition `[0, nlLen)` modulo whitespace & comments. -/
-def vspPass1Fn : Fn := tqbe $vsp_pass1(%nlBuf:l, %nlLen:l, %witBuf:l, %nSpans:l) -> l {
+@[expose] def vspPass1Fn : Fn := tqbe $vsp_pass1(%nlBuf:l, %nlLen:l, %witBuf:l, %nSpans:l) -> l {
   loop @lp(%idx:l = 0, %pos:l = 0) {
     %p1:l = call $vsp_skip_ws_cmts(%nlBuf, %nlLen, %pos)
     %done:b = cugel %idx, %nSpans
@@ -172,7 +172,8 @@ def vspPass1Fn : Fn := tqbe $vsp_pass1(%nlBuf:l, %nlLen:l, %witBuf:l, %nSpans:l)
 }
 
 /-- Pass 2a: verify instances (`spanIdx`, non-empty module name inside span, acyclic parent). -/
-def vspPass2InstsFn : Fn := tqbe $vsp_pass2_insts(%witBuf:l, %nSpans:l, %oInst:l, %nInsts:l) -> l {
+@[expose] def vspPass2InstsFn : Fn :=
+  tqbe $vsp_pass2_insts(%witBuf:l, %nSpans:l, %oInst:l, %nInsts:l) -> l {
   loop @lp(%i:l = 0) {
     %done:b = cugel %i, %nInsts
     jnz %done, { ret 1 }, {
@@ -219,7 +220,7 @@ def vspPass2InstsFn : Fn := tqbe $vsp_pass2_insts(%witBuf:l, %nSpans:l, %oInst:l
 }
 
 /-- Pass 2b: verify port bindings equate `ELAG` literals `netToLit[child] == netToLit[parent]`. -/
-def vspPass2PortsFn : Fn :=
+@[expose] def vspPass2PortsFn : Fn :=
   tqbe $vsp_pass2_ports(%elagBuf:l, %witBuf:l, %oPort:l, %oElagNet:l) -> l {
     %nInsts:l = call $vsp_rd32(%witBuf, 3:l)
     %nPorts:l = call $vsp_rd32(%witBuf, 4:l)
@@ -258,7 +259,7 @@ def vspPass2PortsFn : Fn :=
 
 /-- Pass 3: verify every cell record (`ASSIGN_COPY`, `COMB_OP`, `DFF_FLOP`, `ICG`,
 `BLACKBOX_CUT`) against `ELAG` v1. -/
-def vspPass3CellsFn : Fn :=
+@[expose] def vspPass3CellsFn : Fn :=
   tqbe $vsp_pass3_cells(%elagBuf:l, %witBuf:l, %oElagPi:l, %oElagFlop:l,
       %oElagPo:l, %oCell:l) -> l {
     %nInsts:l = call $vsp_rd32(%witBuf, 3:l)
@@ -451,7 +452,7 @@ def vspPass3CellsFn : Fn :=
   }
 
 /-- Pass 4a: verify every clock/reset trace hop (`0=BUF`, `1=INV`, `2=ICG_GATE`). -/
-def vspPass4ClkFn : Fn :=
+@[expose] def vspPass4ClkFn : Fn :=
   tqbe $vsp_pass4_clk(%elagBuf:l, %witBuf:l, %oElagNet:l, %oElagOp:l, %oClk:l) -> l {
     %nInsts:l = call $vsp_rd32(%witBuf, 3:l)
     %nClk:l = call $vsp_rd32(%witBuf, 6:l)
@@ -537,7 +538,7 @@ def vspPass4ClkFn : Fn :=
   }
 
 /-- Pass 4b-1: verify all `deadFlags[0..numNets)` are in `{0, 1}`. -/
-def vspPass4DeadFlagsFn : Fn :=
+@[expose] def vspPass4DeadFlagsFn : Fn :=
   tqbe $vsp_pass4_dead_flags(%witBuf:l, %oDead:l, %numNets:l) -> l {
     loop @lp(%id:l = 0) {
       %done:b = cugel %id, %numNets
@@ -554,7 +555,7 @@ def vspPass4DeadFlagsFn : Fn :=
   }
 
 /-- Pass 4b-2: verify no live `ELAG` op reads a dead net. -/
-def vspPass4DeadOpsFn : Fn :=
+@[expose] def vspPass4DeadOpsFn : Fn :=
   tqbe $vsp_pass4_dead_ops(%elagBuf:l, %witBuf:l, %oElagOp:l, %oDead:l, %numNets:l, %nOp:l) -> l {
     loop @lp(%k:l = 0) {
       %done:b = cugel %k, %nOp
@@ -627,7 +628,7 @@ def vspPass4DeadOpsFn : Fn :=
   }
 
 /-- Pass 4b-3: verify no `ELAG` flop `qId` or `nextId` is marked dead. -/
-def vspPass4DeadFlopsFn : Fn :=
+@[expose] def vspPass4DeadFlopsFn : Fn :=
   tqbe $vsp_pass4_dead_flops(%elagBuf:l, %witBuf:l, %oElagFlop:l, %oDead:l,
       %numNets:l, %nFlop:l) -> l {
     loop @lp(%u:l = 0) {
@@ -661,7 +662,7 @@ def vspPass4DeadFlopsFn : Fn :=
   }
 
 /-- Pass 4b-4: verify no `ELAG` PO `poId` is marked dead. -/
-def vspPass4DeadPosFn : Fn :=
+@[expose] def vspPass4DeadPosFn : Fn :=
   tqbe $vsp_pass4_dead_pos(%elagBuf:l, %witBuf:l, %oElagPo:l, %oDead:l, %numNets:l, %nPo:l) -> l {
     loop @lp(%p:l = 0) {
       %done:b = cugel %p, %nPo
@@ -685,7 +686,7 @@ def vspPass4DeadPosFn : Fn :=
 
 /-- Top-level 4-pass `VSP1` v1 Verilog-span witness checker (`6` read-only register args, `0`
 scratch). Returns `1` iff `Spec.checkVerilogSpanWire nlBs elagBs witBs = true`. -/
-def verilogSpanCheckFn : Fn :=
+@[expose] def verilogSpanCheckFn : Fn :=
   tqbe $verilog_span_check(%nlBuf:l, %nlLen:l, %elagBuf:l, %elagLen:l, %witBuf:l, %witLen:l) -> l {
     %eShort:b = cultl %elagLen, 32
     jnz %eShort, { ret 0 }, {
@@ -812,7 +813,7 @@ def verilogSpanCheckFn : Fn :=
   }
 
 /-- Complete read-only QBE-IR module (`15` functions, acyclic call graph, zero mutable scratch). -/
-def verilogSpanMod : Module :=
+@[expose] def verilogSpanMod : Module :=
   { fns :=
       [ vspRd8Fn
       , vspRd32Fn
