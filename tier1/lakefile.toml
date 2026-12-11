@@ -17,6 +17,7 @@ defaultTargets = [
   "PolyDenote",
   "Bao1xNetlistCore",
   "Bao1xNetlist",
+  "Bao1xBioNetlist",
 ]
 requiresModuleSystem = true
 enableArtifactCache = true
@@ -316,3 +317,14 @@ roots = ["Bao1xNetlist.SyntheticCec"]
 [[lean_lib]]
 name = "Bao1xLiveWholeChip"
 roots = ["Bao1xNetlist.LiveWholeChip"]
+
+# Baochip-1x BIO subsystem Tier-1 netlist loader & CI-safe self-test executable.
+[[lean_lib]]
+name = "Bao1xBioNetlist"
+roots = [
+  "Bao1xBioNetlist.BioNetlistLocate",
+]
+
+[[lean_exe]]
+name = "bio_netlist_locate_test"
+root = "Bao1xBioNetlist.BioNetlistLocateTest"
