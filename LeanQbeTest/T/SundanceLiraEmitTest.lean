@@ -9,6 +9,9 @@ import LeanQbe.T.Module
 import LeanQbe.T.Legal
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.InterpVM
+import LeanQbe.T.Examples.Sundance.Src.LiraTableau
+import LeanQbe.T.Examples.Sundance.Src.LraSimplex
+import LeanQbe.T.Examples.Sundance.Src.LiraBb
 import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 import LeanQbe.T.Examples.Sundance.Src.Driver
@@ -19,6 +22,9 @@ meta import Lean.Elab.Command
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.InterpVM
+meta import LeanQbe.T.Examples.Sundance.Src.LiraTableau
+meta import LeanQbe.T.Examples.Sundance.Src.LraSimplex
+meta import LeanQbe.T.Examples.Sundance.Src.LiraBb
 meta import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 meta import LeanQbe.T.Examples.Sundance.Src.Driver
@@ -54,6 +60,9 @@ namespace LeanQbeTest.T.SundanceLiraEmitTest
 
 open LeanQbe.T
 open LeanQbe.T.Native
+open LeanQbe.T.Examples.Sundance.Src.LiraTableau
+open LeanQbe.T.Examples.Sundance.Src.LraSimplex
+open LeanQbe.T.Examples.Sundance.Src.LiraBb
 open LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 open LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 open LeanQbe.T.Examples.Sundance.Src.Driver
@@ -75,7 +84,8 @@ open LeanQbe.T.Examples.Sundance.Src.Driver
 #guard sundanceSolverMod.externs.isEmpty
 #guard sundanceSolverMod.exits.isEmpty
 #guard [LegalTarget.aarch64, .scalar64, .x64, .x64SSE, .x64AVX2, .x64AVX512].all fun t =>
-  (farkasEmitFns ++ liraSmt2Fns).all fun f => f.body.isLegal t
+  (liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++ liraSmt2Fns).all fun f =>
+    f.body.isLegal t
 #guard (PrintC.ppTModule sundanceSolverMod).isOk
 #guard (PrintC.ppTHeader sundanceSolverMod).isOk
 
@@ -86,7 +96,10 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
 
 #eval show MetaM Unit from do
   checkAllowedAxioms
-    [ ``farkasEmitFns_wf
+    [ ``liraTableauFns_wf
+    , ``lraSimplexFns_wf
+    , ``liraBbFns_wf
+    , ``farkasEmitFns_wf
     , ``sundanceLiraCoreMod_wf
     , ``liraSmt2Fns_wf
     , ``sundanceLiraFullMod_wf
@@ -188,8 +201,120 @@ static int run_r66_bounds(void) {
   return 0;
 }
 
+static int64_t rd64s(const uint8_t *p, size_t off) {
+  uint64_t lo = (uint64_t)rd32(p, off);
+  uint64_t hi = (uint64_t)rd32(p, off + 4);
+  return (int64_t)(lo | (hi << 32));
+}
+
+static int run_idl_fast_bounds(void) {
+  size_t psz = 8u * 1024u * 1024u;
+  uint8_t *pool = (uint8_t *)calloc(1, psz);
+  if (!pool) return 20;
+  /* 1. Elementary cycle extraction + unit-weight LFK1 + push/backtrack + NO eq discovery */
+  uint64_t ctx = sundance_lira_ctx_new(
+    (uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 1024u, 20000u);
+  if (ctx == 0ULL) { free(pool); return 21; }
+  uint32_t x[6];
+  for (uint32_t i = 0u; i < 6u; i++) {
+    x[i] = sundance_lira_add_var(ctx, 1u, 200u + i, 1u);
+    if (x[i] != i) { free(pool); return 22; }
+  }
+  /* Unary x0 <= -3, binary x1 - x0 <= 2, equality x2 - x1 = 0, stem x4 - x2 <= 50,
+     branch x5 >= 10 (-x5 + 10 <= 0), chord x3 - x2 <= 4 */
+  uint32_t u0[1] = {x[0]}; int64_t c_pos[1] = {1}; int64_t c_neg[1] = {-1};
+  uint32_t p10[2] = {x[1], x[0]}; int64_t d2[2] = {1, -1};
+  uint32_t p21[2] = {x[2], x[1]};
+  uint32_t p42[2] = {x[4], x[2]};
+  uint32_t u5[1]  = {x[5]};
+  uint32_t p32[2] = {x[3], x[2]};
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, 3ULL, (uint64_t)(uintptr_t)u0, (uint64_t)(uintptr_t)c_pos, 1u));
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-2LL), (uint64_t)(uintptr_t)p10, (uint64_t)(uintptr_t)d2, 2u));
+  sundance_lira_push(ctx);
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 2u, 0ULL, (uint64_t)(uintptr_t)p21, (uint64_t)(uintptr_t)d2, 2u));
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-50LL), (uint64_t)(uintptr_t)p42, (uint64_t)(uintptr_t)d2, 2u));
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, 10ULL, (uint64_t)(uintptr_t)u5, (uint64_t)(uintptr_t)c_neg, 1u));
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-4LL), (uint64_t)(uintptr_t)p32, (uint64_t)(uintptr_t)d2, 2u));
+  if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 23; }
+  int64_t nd[6][2];
+  for (uint32_t i = 0u; i < 6u; i++) {
+    if (sundance_lira_get_model_i64(ctx, x[i], (uint64_t)(uintptr_t)nd[i]) != 1u ||
+        nd[i][1] != 1) { free(pool); return 24; }
+  }
+  if (!(nd[0][0] <= -3 && nd[1][0] - nd[0][0] <= 2 && nd[2][0] == nd[1][0] &&
+        nd[4][0] - nd[2][0] <= 50 && nd[5][0] >= 10 && nd[3][0] - nd[2][0] <= 4)) {
+    free(pool); return 25;
+  }
+  if (sundance_lira_no_implied_eq(ctx, x[1], x[2]) != 1u) { free(pool); return 26; }
+  /* Push cycle-closing unary bound -x3 + 0 <= 0 (x3 >= 0 vs x3 <= x2+4 = x1+4 <= x0+6 <= 3: SAT,
+     then -x3 + 4 <= 0 => x3 >= 4: UNSAT elementary 4-edge cycle excluding x4 & x5!) */
+  sundance_lira_push(ctx);
+  uint32_t u3[1] = {x[3]};
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, 4ULL, (uint64_t)(uintptr_t)u3, (uint64_t)(uintptr_t)c_neg, 1u));
+  if (sundance_lira_check_lira(ctx) != 20ULL) { free(pool); return 27; }
+  uint8_t wbuf[8192];
+  uint64_t wlen = sundance_lira_emit_witness(ctx, (uint64_t)(uintptr_t)wbuf, sizeof(wbuf), 0u);
+  if (wlen < 48ULL || rd32(wbuf, 0) != 2u || rd32(wbuf, 12) != 1u ||
+      rd32(wbuf, 24) != 0x314B464Cu) { free(pool); return 28; }
+  uint32_t plen = rd32(wbuf, 16);
+  uint32_t n_out = rd32(wbuf, 32);
+  /* Elementary cycle has 5 constraints (x0<=-3, x1-x0<=2, x2-x1=0, x3-x2<=4, -x3<=-4) + 1 homog */
+  if (n_out != 6u) { free(pool); return 29; }
+  for (uint32_t k = 0u; k + 1u < n_out; k++) {
+    int64_t wk = rd64s(wbuf, 24u + plen + 16u + k * 8u);
+    if (wk != 1LL && wk != -1LL) { free(pool); return 30; }
+  }
+  sundance_lira_backtrack(ctx, 1u);
+  if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 31; }
+
+  /* 2. Mid-SPFA >10^17 cumulative distance chain -> level-preserving LiraTableau fallback */
+  memset(pool, 0, psz);
+  ctx = sundance_lira_ctx_new((uint64_t)(uintptr_t)pool, (uint64_t)psz, 16u, 1024u, 30000u);
+  if (ctx == 0ULL) { free(pool); return 32; }
+  for (uint32_t i = 0u; i <= 105u; i++) {
+    if (sundance_lira_add_var(ctx, 1u, 300u + i, 0u) != i) { free(pool); return 33; }
+  }
+  uint32_t z0[1] = {0u};
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 2u, 0ULL, (uint64_t)(uintptr_t)z0, (uint64_t)(uintptr_t)c_pos, 1u));
+  for (uint32_t i = 0u; i < 105u; i++) {
+    if (i == 40u || i == 80u) sundance_lira_push(ctx);
+    uint32_t pi[2] = {i + 1u, i};
+    sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+      ctx, 0u, 1000000000000000ULL, (uint64_t)(uintptr_t)pi, (uint64_t)(uintptr_t)d2, 2u));
+  }
+  if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 34; }
+  int64_t end_nd[2] = {0, 0};
+  if (sundance_lira_get_model_i64(ctx, 105u, (uint64_t)(uintptr_t)end_nd) != 1u ||
+      end_nd[1] != 1LL || end_nd[0] > -105000000000000000LL) { free(pool); return 35; }
+  sundance_lira_push(ctx);
+  uint32_t z105[1] = {105u};
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, 104999999999999999ULL, (uint64_t)(uintptr_t)z105, (uint64_t)(uintptr_t)c_neg, 1u));
+  if (sundance_lira_check_lira(ctx) != 20ULL) { free(pool); return 36; }
+  sundance_lira_backtrack(ctx, 1u);
+  if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 37; }
+
+  /* 3. Mixed IDL assertions at levels 0..1 -> non-IDL 2*x + 3*y <= 1 fallback at level 2 */
+  sundance_lira_push(ctx);
+  uint32_t p01[2] = {0u, 1u}; int64_t c23[2] = {2, 3};
+  sundance_lira_assert_hyp(ctx, sundance_lira_add_hyp_i64(
+    ctx, 0u, (uint64_t)(-1LL), (uint64_t)(uintptr_t)p01, (uint64_t)(uintptr_t)c23, 2u));
+  if (sundance_lira_check_lira(ctx) != 10ULL) { free(pool); return 38; }
+  free(pool);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], \"--r66-bounds\") == 0) return run_r66_bounds();
+  if (argc == 2 && strcmp(argv[1], \"--idl-fast-bounds\") == 0) return run_idl_fast_bounds();
   if (argc != 4) return 2;
   FILE *fi = fopen(argv[1], \"rb\");
   if (!fi) return 2;
@@ -243,6 +368,10 @@ int main(int argc, char **argv) {
     if pBounds.exitCode != 0 then
       throw (IO.userError
         s!"r66-bounds ASan test failed (rc={pBounds.exitCode}): {pBounds.stdout} {pBounds.stderr}")
+    let pIdl ← IO.Process.output { cmd := binFile.toString, args := #["--idl-fast-bounds"] }
+    if pIdl.exitCode != 0 then
+      throw (IO.userError
+        s!"idl-fast-bounds ASan test failed (rc={pIdl.exitCode}): {pIdl.stdout} {pIdl.stderr}")
 
     let fm := FlatModule.ofModule sundanceSolverMod
     let abi : NativeAbi :=
@@ -314,35 +443,132 @@ int main(int argc, char **argv) {
        "(assert (and true (not false) (= i i) (< 0 1) (distinct (select (store a i 5) i) 5)))\n" ++
        "(check-sat)\n") 5
 
-    --    (f) Audit R66 `P1-1`: `>= 65` cancelled/vmap vars hitting a 2-edge `ORD1` conflict!
-    let mkOrd1Shared72 (logic : String) (withUf : Bool) : String := Id.run do
+    --    (f) Audit R66 `P1-1` + `SUN-IDL-FAST`: `>= 65` cancelled/vmap vars on 2-edge conflicts
+    --        (`ORD1` on `QF_RDL`, unit-weight `LFK1` `flags = 0` on `QF_LIA` and `QF_UFIDL`)!
+    let mkOrd1Shared72 (logic : String) (isReal withUf : Bool) : String := Id.run do
+      let srt := if isReal then "Real" else "Int"
+      let neg1 := if isReal then "(- 1.0)" else "(- 1)"
+      let zero := if isReal then "0.0" else "0"
       let mut s := s!"(set-logic {logic})\n"
-      if withUf then s := s ++ "(declare-fun g (Int) Int)\n"
-      s := s ++ "(declare-const x Int) (declare-const y Int)\n"
-      for i in [:70] do s := s ++ s!"(declare-const z{i} Int)\n"
+      if withUf then s := s ++ s!"(declare-fun g ({srt}) {srt})\n"
+      s := s ++ s!"(declare-const x {srt}) (declare-const y {srt})\n"
+      for i in [:70] do s := s ++ s!"(declare-const z{i} {srt})\n"
       s := s ++ "(assert (<= (+ (- x y)"
       for i in [:70] do s := s ++ s!" (- z{i} z{i})"
-      s := s ++ ") (- 1)))\n(assert (<= (- y x) 0))\n"
+      s := s ++ s!") {neg1}))\n(assert (<= (- y x) {zero}))\n"
       if withUf then s := s ++ "(assert (= (g x) (g x)))\n"
       return s ++ "(check-sat)\n"
-    let checkOrd1Vmap72 (label smt2 : String) : IO Unit := do
+    let checkMagicVmap72 (label smt2 : String) (wantMagic minVars : Nat) : IO Unit := do
       let sund ← runBoth label smt2.toUTF8 20
       unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 20 &&
              rdU32Le sund 12 == 4 && rdU32Le sund 28 == 1 && (rdU32Le sund 16 &&& 1) != 0 do
         throw (IO.userError s!"{label}: bad certified UNSAT SUND header")
       let cOff := rdU32Le sund 44; let cLen := rdU32Le sund 48
-      let mut foundOrd72 := false
+      let mut found := false
       let mut pos := cOff
       while pos + 8 <= cOff + cLen do
-        if rdU32Le sund pos == 0x3144524F && rdU32Le sund (pos + 4) >= 72 then
-          foundOrd72 := true
+        if rdU32Le sund pos == wantMagic && rdU32Le sund (pos + 4) >= minVars then
+          found := true
         pos := pos + 4
-      unless foundOrd72 do
-        throw (IO.userError s!"{label}: expected ORD1 magic with n_ord_vars >= 72 in cert")
-    checkOrd1Vmap72 "lira_ord1_72_vmap_unsat" (mkOrd1Shared72 "QF_LIA" false)
-    checkOrd1Vmap72 "ufidl_ord1_72_vmap_unsat" (mkOrd1Shared72 "QF_UFIDL" true)
+      unless found do
+        throw (IO.userError s!"{label}: expected magic {wantMagic} with n_vars >= {minVars}")
+    checkMagicVmap72 "rdl_lfk1_72_vmap_unsat" (mkOrd1Shared72 "QF_RDL" true false) 0x314B464C 73
+    checkMagicVmap72 "lira_lfk1_72_vmap_unsat" (mkOrd1Shared72 "QF_LIA" false false) 0x314B464C 73
+    checkMagicVmap72 "ufidl_lfk1_72_vmap_unsat" (mkOrd1Shared72 "QF_UFIDL" false true) 0x314B464C 73
+
+    --    (g) `SUN-IDL-FAST`: multi-hop `QF_IDL` elementary negative cycle (with non-cycle stems,
+    --        unary bounds, and `HYP_EQ`), multi-branch CDCL(T) `QF_IDL`, `QF_UFIDL` NO+IDL UNSAT,
+    --        strict `> 8`-edge `QF_RDL` zero-weight `<` cycle -> unit-weight `LFK1` (`0x314B464C`),
+    --        plus `> 10^15` coeff & `> 10^17` cumulative SPFA overflow fallback certified UNSAT!
+    let checkIdlUnitLfk (label smt2 : String) (wantEng : Nat := 4) : IO Unit := do
+      let sund ← runBoth label smt2.toUTF8 20
+      unless rdU32Le sund 0 == 0x444E5553 && rdU32Le sund 8 == 20 &&
+             rdU32Le sund 12 == wantEng && rdU32Le sund 28 == 1 && (rdU32Le sund 16 &&& 1) != 0 do
+        throw (IO.userError s!"{label}: bad certified UNSAT SUND header")
+      let cOff := rdU32Le sund 44; let cLen := rdU32Le sund 48
+      let mut hasLfk := false
+      let mut pos := cOff
+      while pos + 8 <= cOff + cLen do
+        if rdU32Le sund pos == 0x314B464C then hasLfk := true
+        if rdU32Le sund pos == 0x3144524F then
+          throw (IO.userError s!"{label}: expected LFK1, found ORD1")
+        pos := pos + 4
+      unless hasLfk do throw (IO.userError s!"{label}: missing LFK1 payload in CPCP AUX")
+
+    checkIdlUnitLfk "idl_fast_elem_cycle_unsat"
+      ("(set-logic QF_IDL)\n" ++
+       "(declare-const x0 Int) (declare-const x1 Int) (declare-const x2 Int)\n" ++
+       "(declare-const x3 Int) (declare-const s1 Int) (declare-const s2 Int)\n" ++
+       "(assert (and (<= x0 (- 5)) (<= (- x1 x0) 3) (= x2 x1) (<= (- x3 x2) 4)\n" ++
+       "  (<= (- s1 x1) 100) (>= s2 42) (>= x3 3)))\n(check-sat)\n")
+    checkIdlUnitLfk "idl_fast_cdcl_branches_unsat"
+      ("(set-logic QF_IDL)\n(declare-const a Int) (declare-const b Int) (declare-const c Int)\n" ++
+       "(assert (and (<= (- a b) 2) (or (and (<= (- b c) (- 5)) (<= (- c a) 2))\n" ++
+       "  (and (<= b 0) (>= a 3)))))\n(check-sat)\n")
+    checkIdlUnitLfk "ufidl_fast_cdcl_unsat"
+      ("(set-logic QF_UFIDL)\n(declare-fun f (Int) Int)\n" ++
+       "(declare-const x Int) (declare-const y Int) (declare-const z Int)\n" ++
+       "(assert (or (and (= x z) (distinct (f x) (f z)))\n" ++
+       "  (and (<= (- (f x) (f y)) (- 3)) (<= (- (f y) (f z)) 3) (>= (- (f x) (f z)) 1))))\n" ++
+       "(check-sat)\n")
+    checkIdlUnitLfk "nop_auflia_idl_fast_unsat"
+      ("(set-logic QF_AUFLIA)\n(declare-const a (Array Int Int))\n" ++
+       "(declare-const i Int) (declare-const j Int) (declare-const k Int)\n" ++
+       "(assert (or (and (= i j) (distinct (select (store a i 9) j) 9))\n" ++
+       "  (and (<= (- i j) (- 2)) (<= (- j k) 1) (>= (- i k) 0))))\n(check-sat)\n") 5
+    checkIdlUnitLfk "rdl_fast_10edge_strict_unsat"
+      ("(set-logic QF_RDL)\n" ++
+       "(declare-const r0 Real) (declare-const r1 Real) (declare-const r2 Real)\n" ++
+       "(declare-const r3 Real) (declare-const r4 Real) (declare-const r5 Real)\n" ++
+       "(declare-const r6 Real) (declare-const r7 Real) (declare-const r8 Real)\n" ++
+       "(declare-const r9 Real)\n" ++
+       "(assert (and (<= (- r1 r0) 1.0) (<= (- r2 r1) 1.0) (<= (- r3 r2) 1.0)\n" ++
+       "  (<= (- r4 r3) 1.0) (<= (- r5 r4) 1.0) (< (- r6 r5) (- 2.0))\n" ++
+       "  (<= (- r7 r6) (- 1.0)) (<= (- r8 r7) (- 1.0)) (<= (- r9 r8) (- 1.0))\n" ++
+       "  (<= (- r0 r9) 0.0)))\n(check-sat)\n")
+    checkIdlUnitLfk "idl_coeff_ovf_fallback_unsat"
+      ("(set-logic QF_IDL)\n(declare-const x Int) (declare-const y Int) (declare-const z Int)\n" ++
+       "(assert (and (<= (- x y) (- 2000000000000000))\n" ++
+       "  (<= (- y z) 2000000000000000) (<= (- z x) (- 1))))\n(check-sat)\n")
+
+    let mkDistOvfSmt2 (unsat : Bool) : String := Id.run do
+      let mut s := "(set-logic QF_IDL)\n"
+      for i in [:106] do s := s ++ s!"(declare-const u{i} Int)\n"
+      if unsat then
+        for i in [:105] do s := s ++ s!"(declare-const w{i} Int)\n"
+      s := s ++ "(assert (and (= u0 0)"
+      for i in [:105] do
+        s := s ++ s!" (<= (- u{i + 1} u{i}) (- 1000000000000000))"
+      if unsat then
+        s := s ++ " (<= (- w0 u105) 1000000000000000)"
+        for i in [:104] do
+          s := s ++ s!" (<= (- w{i + 1} w{i}) 1000000000000000)"
+        s := s ++ " (>= w104 1)"
+      return s ++ "))\n(check-sat)\n"
+    checkIdlUnitLfk "idl_dist_ovf_fallback_unsat" (mkDistOvfSmt2 true)
 
     -- 2. Validated SAT (`LRMD` & `UFMD` `kind = 5` on unmodified `PROB`):
+    checkSat "idl_fast_potential_sat"
+      ("(set-logic QF_IDL)\n" ++
+       "(declare-const x0 Int) (declare-const x1 Int)\n" ++
+       "(declare-const x2 Int) (declare-const x3 Int)\n" ++
+       "(assert (and (<= x0 (- 7)) (<= (- x1 x0) 4) (= x2 x1)\n" ++
+       "  (<= (- x3 x2) 15) (>= x3 (- 2))))\n(check-sat)\n")
+    checkSat "ufidl_fast_no_sat"
+      ("(set-logic QF_UFIDL)\n(declare-fun f (Int) Int)\n" ++
+       "(declare-const x Int) (declare-const y Int) (declare-const z Int)\n" ++
+       "(assert (and (<= (- x y) 0) (<= (- y z) (- 1)) (= (f x) (f y))\n" ++
+       "  (distinct (f x) (f z))))\n(check-sat)\n")
+    checkSat "rdl_fast_strict_frac_sat"
+      ("(set-logic QF_RDL)\n" ++
+       "(declare-const r1 Real) (declare-const r2 Real) (declare-const r3 Real)\n" ++
+       "(assert (and (> r3 0.0) (< (- r3 r2) 0.0) (< (- r2 r1) 0.0) (< r1 1.0)))\n" ++
+       "(check-sat)\n")
+    checkSat "idl_coeff_ovf_fallback_sat"
+      ("(set-logic QF_IDL)\n(declare-const x Int) (declare-const y Int)\n" ++
+       "(assert (and (<= (- x y) (- 2000000000000000)) (>= x (- 1500000000000000))))\n" ++
+       "(check-sat)\n")
+    checkSat "idl_dist_ovf_fallback_sat" (mkDistOvfSmt2 false)
     checkSat "lira_bignum_mul_sat"
       ("(set-logic QF_LIA)\n(declare-const x Int) (declare-const y Int)\n" ++
        "(assert (and (= y (* 18446744073709551616 x)) (= x 3)))\n(check-sat)\n")

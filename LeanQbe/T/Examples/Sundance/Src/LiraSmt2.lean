@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
@@ -1809,7 +1810,9 @@ bool ws_cpcp_record_theory_conflict(SmtLiraWs *ws, const i32 *cl_lits, u32 nc) {
     ws->cert_aux = reinterpret_cast<u8 *>(np);
   }
   ws->step_req.prob_lits = ar->lits; ws->step_req.var_tid_map = nullptr;
-  ws->step_req.aux_base_off = ws->n_cert_aux; ws->step_req.allow_ord1 = 1u;
+  ws->step_req.aux_base_off = ws->n_cert_aux;
+  ws->step_req.allow_ord1 =
+    (ar->logic_id == static_cast<u32>(LogicId::QF_RDL) && nc <= 8u) ? 1u : 0u;
   ws->step_req.arith_sort = asort; ws->step_req.n_prob_lits = ar->n_lits;
   u64 w = sundance_lira_emit_step_aux(ws->ctx_h, ws->cert_aux + ws->n_cert_aux,
                                       static_cast<u64>(ws->cap_cert_aux - ws->n_cert_aux),

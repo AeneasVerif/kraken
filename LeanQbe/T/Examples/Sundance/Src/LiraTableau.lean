@@ -106,6 +106,20 @@ static constexpr u64 LIRA_UNKNOWN   = 0ULL;
 static constexpr u64 LIRA_SAT       = 10ULL;
 static constexpr u64 LIRA_UNSAT     = 20ULL;
 
+static constexpr i64 IDL_COEFF_LIM  = 1000000000000000LL;
+static constexpr i64 IDL_DIST_LIM   = 100000000000000000LL;
+static constexpr i64 IDL_EPS_LIM    = 100000000LL;
+
+struct IdlEdge {
+  i64 weight;
+  i32 strict_eps;
+  i32 mult_sgn;
+  u32 src;
+  u32 dst;
+  u32 hyp_id;
+  u32 next_adj;
+};
+
 struct LiraHyp {
   u64 const_bi;
   u64 orig_const_bi;
@@ -131,6 +145,7 @@ _Static_assert(sizeof(LiraHyp) == 48, \"LiraHyp must be 48B\");
 _Static_assert(sizeof(ProvEntry) == 24, \"ProvEntry must be 24B\");
 _Static_assert(sizeof(EqElimRule) == 32, \"EqElimRule must be 32B\");
 _Static_assert(sizeof(BoundUndo) == 64, \"BoundUndo must be 64B\");
+_Static_assert(sizeof(IdlEdge) == 32, \"IdlEdge must be 32B\");
 
 struct LiraTableau {
   C0Heap *heap;      BiPool *pool;
@@ -183,6 +198,25 @@ struct LiraTableau {
   u32 cap_merge;     u32 *merge_cols;   BigRat *merge_rats;
   u32 *merge_cols2;  BigRat *merge_rats2;
   u32 cap_col_snap;  u32 *col_snap;
+
+  u32 idl_mode;      u32 idl_has_strict;
+  u32 idl_pot_dirty; u32 idl_stamp_gen;
+  u32 idl_n_nodes;   u32 idl_cap_nodes;
+  i64 *idl_d;        i64 *idl_eps;
+  u32 *idl_adj_head; u32 *idl_pred_node;
+  u32 *idl_pred_edge; u32 *idl_hop_len;
+  u32 *idl_seen_stamp; u32 *idl_undo_nodes;
+  i64 *idl_undo_d;   i64 *idl_undo_eps;
+  u32 *idl_queue;    u8  *idl_in_q;
+
+  u32 idl_trail_len; u32 idl_checked_len;
+  u32 idl_cap_trail; u32 idl_cap_levels;
+  u32 *idl_trail;    u32 *idl_trail_eoff;
+  u8  *idl_trail_ecnt; u32 *idl_level_lim;
+
+  u32 idl_n_edges;   u32 idl_cap_edges;
+  IdlEdge *idl_edges;
+  u32 idl_lfk_meta[4];
 
   u64 stat_pivots;   u64 stat_conflicts;
 };
@@ -274,6 +308,10 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
 bool lira_tab_ensure_vars(LiraTableau *tab, u32 need_vars);
 bool lira_tab_ensure_rows(LiraTableau *tab, u32 need_rows);
 bool lira_tab_ensure_merge(LiraTableau *tab, u32 need_len);
+bool lira_idl_ensure_nodes(LiraTableau *tab, u32 need_nodes);
+bool lira_idl_ensure_trail(LiraTableau *tab, u32 need_trail);
+bool lira_idl_ensure_levels(LiraTableau *tab, u32 need_lvls);
+bool lira_idl_ensure_edges(LiraTableau *tab, u32 need_edges);
 u32 lira_tab_add_var_full(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared, u8 is_orig);
 u32 lira_tab_add_var(LiraTableau *tab, u8 is_int, u32 dag_tid, u8 is_shared);
 
@@ -434,6 +472,99 @@ bool lira_tab_ensure_rows(LiraTableau *tab, u32 need_rows) {
   return true;
 }
 
+bool lira_idl_ensure_nodes(LiraTableau *tab, u32 need_nodes) {
+  if (need_nodes < tab->idl_cap_nodes) { return true; }
+  u32 oc = tab->idl_cap_nodes;
+  u32 nc = (oc < 32u) ? 32u : oc;
+  while (nc <= need_nodes) { nc = nc * 2u; }
+  C0Heap *h = tab->heap;
+  u64 pd = grow_arr(h, reinterpret_cast<u64>(tab->idl_d), oc, nc, 8ULL);
+  if (pd == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_d = reinterpret_cast<i64 *>(pd);
+  u64 pe = grow_arr(h, reinterpret_cast<u64>(tab->idl_eps), oc, nc, 8ULL);
+  if (pe == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_eps = reinterpret_cast<i64 *>(pe);
+  u64 pa = grow_arr(h, reinterpret_cast<u64>(tab->idl_adj_head), oc, nc, 4ULL);
+  if (pa == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_adj_head = reinterpret_cast<u32 *>(pa);
+  u64 pn = grow_arr(h, reinterpret_cast<u64>(tab->idl_pred_node), oc, nc, 4ULL);
+  if (pn == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_pred_node = reinterpret_cast<u32 *>(pn);
+  u64 pg = grow_arr(h, reinterpret_cast<u64>(tab->idl_pred_edge), oc, nc, 4ULL);
+  if (pg == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_pred_edge = reinterpret_cast<u32 *>(pg);
+  u64 ph = grow_arr(h, reinterpret_cast<u64>(tab->idl_hop_len), oc, nc, 4ULL);
+  if (ph == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_hop_len = reinterpret_cast<u32 *>(ph);
+  u64 ps = grow_arr(h, reinterpret_cast<u64>(tab->idl_seen_stamp), oc, nc, 4ULL);
+  if (ps == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_seen_stamp = reinterpret_cast<u32 *>(ps);
+  u64 pun = grow_arr(h, reinterpret_cast<u64>(tab->idl_undo_nodes), oc, nc, 4ULL);
+  if (pun == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_undo_nodes = reinterpret_cast<u32 *>(pun);
+  u64 pud = grow_arr(h, reinterpret_cast<u64>(tab->idl_undo_d), oc, nc, 8ULL);
+  if (pud == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_undo_d = reinterpret_cast<i64 *>(pud);
+  u64 pue = grow_arr(h, reinterpret_cast<u64>(tab->idl_undo_eps), oc, nc, 8ULL);
+  if (pue == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_undo_eps = reinterpret_cast<i64 *>(pue);
+  u64 pq = grow_arr(h, reinterpret_cast<u64>(tab->idl_queue), oc, nc, 4ULL);
+  if (pq == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_queue = reinterpret_cast<u32 *>(pq);
+  u64 piq = grow_arr(h, reinterpret_cast<u64>(tab->idl_in_q), oc, nc, 1ULL);
+  if (piq == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_in_q = reinterpret_cast<u8 *>(piq);
+  for (u32 i = oc; i < nc; i = i + 1u) {
+    tab->idl_adj_head[i] = LIRA_NONE;
+    tab->idl_pred_edge[i] = LIRA_NONE;
+  }
+  tab->idl_cap_nodes = nc;
+  return true;
+}
+
+bool lira_idl_ensure_trail(LiraTableau *tab, u32 need_trail) {
+  if (need_trail <= tab->idl_cap_trail) { return true; }
+  u32 oc = tab->idl_cap_trail;
+  u32 nc = (oc < 64u) ? 64u : oc;
+  while (nc < need_trail) { nc = nc * 2u; }
+  C0Heap *h = tab->heap;
+  u64 pt = grow_arr(h, reinterpret_cast<u64>(tab->idl_trail), oc, nc, 4ULL);
+  if (pt == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_trail = reinterpret_cast<u32 *>(pt);
+  u64 po = grow_arr(h, reinterpret_cast<u64>(tab->idl_trail_eoff), oc, nc, 4ULL);
+  if (po == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_trail_eoff = reinterpret_cast<u32 *>(po);
+  u64 pc = grow_arr(h, reinterpret_cast<u64>(tab->idl_trail_ecnt), oc, nc, 1ULL);
+  if (pc == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_trail_ecnt = reinterpret_cast<u8 *>(pc);
+  tab->idl_cap_trail = nc;
+  return true;
+}
+
+bool lira_idl_ensure_levels(LiraTableau *tab, u32 need_lvls) {
+  if (need_lvls <= tab->idl_cap_levels) { return true; }
+  u32 oc = tab->idl_cap_levels;
+  u32 nc = (oc < 64u) ? 64u : oc;
+  while (nc < need_lvls) { nc = nc * 2u; }
+  u64 pl = grow_arr(tab->heap, reinterpret_cast<u64>(tab->idl_level_lim), oc, nc, 4ULL);
+  if (pl == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_level_lim = reinterpret_cast<u32 *>(pl);
+  tab->idl_cap_levels = nc;
+  return true;
+}
+
+bool lira_idl_ensure_edges(LiraTableau *tab, u32 need_edges) {
+  if (need_edges <= tab->idl_cap_edges) { return true; }
+  u32 oc = tab->idl_cap_edges;
+  u32 nc = (oc < 64u) ? 64u : oc;
+  while (nc < need_edges) { nc = nc * 2u; }
+  u64 pe = grow_arr(tab->heap, reinterpret_cast<u64>(tab->idl_edges), oc, nc, sizeof(IdlEdge));
+  if (pe == 0ULL) { tab->oom_flag = 1u; return false; }
+  tab->idl_edges = reinterpret_cast<IdlEdge *>(pe);
+  tab->idl_cap_edges = nc;
+  return true;
+}
+
 LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_rows) {
   u64 h_addr = c0_heap_init(reinterpret_cast<u64>(pool_buf), pool_cap);
   if (h_addr == 0ULL) { return nullptr; }
@@ -527,6 +658,8 @@ LiraTableau *lira_tab_init(u8 *pool_buf, u64 pool_cap, u32 init_vars, u32 init_r
   for (u32 i = 0u; i < tab->cap_slack_ht; i = i + 1u) {
     tab->slack_ht_head[i] = LIRA_NONE;
   }
+  tab->idl_mode = 1u;
+  tab->idl_stamp_gen = 1u;
   return tab;
 }
 
