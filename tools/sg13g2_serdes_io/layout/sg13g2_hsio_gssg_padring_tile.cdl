@@ -1,0 +1,11 @@
+* Golden CDL for SiGeLink-Ultra Rev 4 4-Coil 3-Tile GSSG Pad-Ring (TX + Dedicated RX + EXT_CLK)
+* Split VCC_TX / VCC_RX / VCC_CLK domains + Unified TM2/TM1/M1-M5 VSS Ground Plane + 6x nmoscl_2!
+.INCLUDE sg13g2_hsio_tx_pad_macro.cdl
+.INCLUDE sg13g2_hsio_rx_pad_tile.cdl
+.INCLUDE sg13g2_hsio_extclk_pad_tile.cdl
+
+.SUBCKT sg13g2_hsio_gssg_padring_3tile VSS VCC_TX VCC_RX VCC_CLK VCM_RX VCM_CLK VBIAS DIN_P DIN_N RX_BN RX_BP TXN TXP RXN RXP EXT_CLKN EXT_CLKP
+X_TX  VSS VCC_TX  VBIAS  DIN_P DIN_N TXN TXP sg13g2_hsio_tx_pad_macro
+X_RX  VSS VCC_RX  VCM_RX RX_BN RX_BP RXN RXP sg13g2_hsio_rx_pad_tile
+X_CLK VSS VCM_CLK VCC_CLK EXT_CLKN EXT_CLKP  sg13g2_hsio_extclk_pad_tile
+.ENDS sg13g2_hsio_gssg_padring_3tile

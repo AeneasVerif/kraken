@@ -1,0 +1,26 @@
+[
+  {
+    "corner": "TT_1p2V",
+    "vdd": 1.2,
+    "cmos_ro_ghz": 1.58,
+    "rc_canary_mhz": 107.68
+  },
+  {
+    "corner": "SS_1p2V",
+    "vdd": 1.08,
+    "cmos_ro_ghz": 1.027,
+    "rc_canary_mhz": 68.0
+  },
+  {
+    "corner": "FF_1p2V",
+    "vdd": 1.32,
+    "cmos_ro_ghz": 2.273,
+    "rc_canary_mhz": 166.84
+  },
+  {
+    "corner": "TT_1p5V",
+    "vdd": 1.5,
+    "cmos_ro_ghz": 2.273,
+    "rc_canary_mhz": 147.17
+  }
+]

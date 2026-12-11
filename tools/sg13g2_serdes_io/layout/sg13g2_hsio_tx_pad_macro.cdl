@@ -1,0 +1,20 @@
+* Golden CDL for SiGeLink-Ultra Rev 4 TX RF Output Stage + Bridged T-Coil + 2kV HBM ESD + 2x nmoscl_2
+* Note: Physical GDSII implements 1x main CML output diff-pair + EM-safe rppd + Bridged T-coil (18.4fF cmim + ind3) + ESD/nmoscl_2.
+* Full multi-tap PMUX/dual-mode/CTLE/VCO/DFE remain transistor-level SPICE verified in spice/sg13g2_serdes_v5_ultra.sp.
+.SUBCKT sg13g2_hsio_tx_pad_macro VSS VCC_TX VBIAS DIN_P DIN_N TXN TXP
+M_TAIL  EM_TAIL VBIAS VSS    VSS sg13_lv_nmos W=109.92u L=0.26u m=1
+Q_N     COL_N   DIN_P EM_TAIL VSS npn13G2 AE=0.063p PE=1.94u NE=8 m=8
+Q_P     COL_P   DIN_N EM_TAIL VSS npn13G2 AE=0.063p PE=1.94u NE=8 m=8
+R_RN    TERM_N  VCC_TX rppd w=8u l=2.82u m=2
+R_RP    TERM_P  VCC_TX rppd w=8u l=2.82u m=2
+C_BR_N  TERM_N  COL_N  cap_cmim w=3.5u l=3.5u A=12.25p P=14u m=1
+C_BR_P  TERM_P  COL_P  cap_cmim w=3.5u l=3.5u A=12.25p P=14u m=1
+L_TC_N  TERM_N  TXN    COL_N  VSS inductor3 w=4u s=2.097u d=42.356u nr_r=2
+L_TC_P  COL_P   TXP    TERM_P VSS inductor3 w=4u s=2.097u d=42.356u nr_r=2
+D_VDD_N VCC_TX  TXN    VSS    diodevdd_2kv
+D_VDD_P VCC_TX  TXP    VSS    diodevdd_2kv
+D_VSS_N VCC_TX  TXN    VSS    diodevss_2kv
+D_VSS_P VCC_TX  TXP    VSS    diodevss_2kv
+D_CL    VCC_TX  VSS    nmoscl_2 m=2
+R_PTAP  VSS     VSS    ptap1 A=288p P=288u
+.ENDS sg13g2_hsio_tx_pad_macro
