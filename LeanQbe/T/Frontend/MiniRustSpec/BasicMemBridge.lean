@@ -28,19 +28,19 @@ QBE lowering soundness (`CompileSoundThm`) (`<= std3`, `0` sorry, `0` axiom):
 
 ```text
 Upstream/Specr/{ITree,Primitives,Collections}
-  └── Upstream/Prelude/{Main,Target}
-        └── Upstream/Mem/{Pointer,Interface,IntPtrCast,Basic,Concurrent}
-              └── Upstream/Lang/{Types..Machine} (verbatim AeneasBelt TCB)
-                    └── UpstreamWp ──┬──► StepKit (ITree/monad + expandNonAtomic stepping kit)
-                                     └──► Compile ──► CompileWf
-                                            └── CompileSound{Ops,} ──► CompileSound{Main,Thm}
-                                                  └── BasicMemCodec ──► ScalarLangKit
-                                                        ├── AeneasToReg{Base,}      (Machine → Reg)
-                                                        ├── RegToAeneas{Base,Stmt,} (Reg → Machine)
-                                                        └── AeneasProgram{Harness,Sim,Step,Bridge}
-                                                              └── BasicMemBridge ──► Examples
-                                                                    ├── Amd64/.../NativeMiniRustSpec
-                                                                    └── Arm64/.../NativeMiniRustSpec
+ └─ Upstream/Prelude/{Main,Target}
+  └─ Upstream/Mem/{Pointer,Interface,IntPtrCast,Basic,Concurrent}
+   └─ Upstream/Lang/{Types..Machine} (verbatim AeneasBelt TCB)
+    └─ UpstreamWp ─┬─► StepKit (ITree/monad + expandNonAtomic stepping kit)
+                   └─► Compile (+ PhoasKit) ─► CompileWf
+                        └─ RegSem (QBE-free) ─┬─► CompileSound{Ops,,Main,Thm}
+                                              └─► BasicMemCodec ─► ScalarLangKit
+                                                   ├─ AeneasToReg{Base,}
+                                                   ├─ RegToAeneas{Base,Stmt,}
+                                                   └─ AeneasProgram{Harness..Bridge}
+                                                       └─ BasicMemBridge ─► Examples
+                                                           ├─ Amd64/.../NativeMiniRustSpec
+                                                           └─ Arm64/.../NativeMiniRustSpec
 ```
 -/
 

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
+public import LeanQbe.T.Frontend.MiniRustSpec.RegSem
 
 /-!
 # `Upstream` `BasicMem` Scalar Codec & Memory Primitives (`MiniRustSpec.BasicMemCodec`)
@@ -32,7 +32,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr MiniRust
-open LeanQbe.T (Tup)
 
 public section
 
@@ -123,9 +122,9 @@ theorem decode_encode_uint (it : IntType) {x : Int}
       Ty.encode X86_64 (Prov := BasicProv) (.Int it) (.Int x) = .ret bs ∧
       bs.length = it.size.raw ∧
       (Ty.decode X86_64 (Prov := BasicProv) (.Int it) bs).run = .ret (some (.Int x)) := by
-  have hbounds := intToBitVec_toNat_unsigned it x hs hrep
+  have hbounds := canRepresent_unsigned_bounds it x hs hrep
   have hx_lo : 0 ≤ x := hbounds.1
-  have hx_hi_nat : x < ((2 ^ (it.size.raw * 8) : Nat) : Int) := hbounds.2.1
+  have hx_hi_nat : x < ((2 ^ (it.size.raw * 8) : Nat) : Int) := hbounds.2
   have hx_hi : x < (2 : Int) ^ (it.size.raw * 8) := by
     have hcast : ((2 ^ (it.size.raw * 8) : Nat) : Int) = (2 : Int) ^ (it.size.raw * 8) := by
       rw [Int.natCast_pow]; rfl
@@ -1240,44 +1239,12 @@ theorem pureLocalScalarFn_of_check {pf : ParsedFn} (h : checkPureLocalScalarFn p
       exact scalarRoundTrip_of_check
         (List.all_eq_true.mp h1.2 p (List.mem_of_find?_eq_some hf))
 
-/-! ## 5. Shared Alignment, Relational & `ValRel` Lemmas -/
+/-! ## 5. Shared Alignment & Relational Lemmas -/
 
 theorem align_one_isAligned (addr : Int) : Align.ONE.isAligned addr = true := by
   unfold Align.isAligned Align.ONE Align.bytes Align.bytesNat
   change (addr % 1 == 0) = true
   rw [Int.emod_one]; rfl
-
-theorem scalarValOk_of_valRel {ty : Ty} {s : STy} {v : Value BasicProv}
-    {qv : Tup QVal s.flatTys}
-    (hrt : ScalarRoundTrip ty) (hof : STy.ofTy ty = some s) (hrel : ValRel s v qv) :
-    ScalarValOk ty v := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · simp only [STy.ofTy] at hof
-    injection hof with hs; subst hs
-    cases v with
-    | Int x => exact hrel.1
-    | _ => exact False.elim hrel
-  · simp only [STy.ofTy] at hof
-    injection hof with hs; subst hs
-    cases v with
-    | Int x => exact hrel.1
-    | _ => exact False.elim hrel
-  · simp only [STy.ofTy, Option.some.injEq] at hof; subst hof
-    cases v with
-    | Bool _ => trivial
-    | _ => exact False.elim hrel
-  · unfold MiniRust.unitTy at hof
-    simp only [STy.ofTy] at hof
-    have hhd : (({ «end» := Size.ZERO, align := Align.ONE, packed_align := none } :
-        TupleHeadLayout) == ⟨Size.ZERO, Align.ONE, none⟩) = true := rfl
-    rw [hhd] at hof
-    simp only [↓reduceIte, Option.some.injEq] at hof; subst hof
-    cases v with
-    | Tuple vs =>
-        cases vs with
-        | nil => rfl
-        | cons _ _ => exact False.elim hrel
-    | _ => exact False.elim hrel
 
 theorem evalRelOp_compare_int {rop : RelOp} (l r : Int)
     (hnotCmp : (rop == .Cmp) = false) :

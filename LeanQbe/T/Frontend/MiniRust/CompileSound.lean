@@ -687,7 +687,7 @@ private theorem closed_compileBlocks_get {Γ : Env} {rs : List Ty} {Q : Post rs}
       ∀ (idx : BbId) (blk : BasicBlock),
         blks[idx]? = some blk →
         ∃ (j : Cont (flatTysList locals)),
-          lookupRepLabel blks.length Js idx = some j ∧
+          lookupRepLabel Js idx = some j ∧
           ∀ (xs : Tup QVal (flatTysList locals)) (km : Mem 64),
             LeanQbe.T.wp Γ Q X
               (compileBlockFrom sigs retTy hret retLocal frame JsAll (SEnv.unpack locals xs)

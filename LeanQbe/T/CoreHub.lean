@@ -184,6 +184,7 @@ public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
 public import LeanQbe.T.Frontend.MiniRustSpec.Examples
+public import LeanQbe.T.Frontend.MiniRustSpec.RegSem
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneas
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasBase
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasStmt
@@ -212,6 +213,7 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.Collections
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.ITree
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.Primitives
 public import LeanQbe.T.Frontend.MiniRustSpec.UpstreamWp
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
 public import LeanQbe.T.GvnLemmas

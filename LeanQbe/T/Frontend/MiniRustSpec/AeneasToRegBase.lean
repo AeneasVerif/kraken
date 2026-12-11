@@ -36,35 +36,53 @@ def PoolSingle (pool : SchedulerPool (BasicMem X86_64)) : Prop :=
 def PendingWp
     (P : Thread (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
       SchedulerPool (BasicMem X86_64) → Prop)
-    (Amr : Prop) :
-    PendingStep (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
-      SchedulerPool (BasicMem X86_64) → Prop
-  | .ret (.ok th), shared, pool => P th shared pool
-  | .ret (.error .Abort), _, _ => Amr
-  | .ret (.error _), _, _ => False
-  | .vis (.inl (.inl (.panic _))) _, _, _ => False
-  | .vis (.inl (.inl (.write _ _))) _, _, _ => False
-  | .vis (.inl (.inl (.pick _ _ _))) k, shared, pool =>
-      ∀ x, PendingWp P Amr (k x) shared pool
-  | .vis (.inl (.inl (.predict _ _))) k, shared, pool =>
-      ∃ x, PendingWp P Amr (k x) shared pool
-  | .vis (.inl (.inr .yield)) k, shared, pool =>
-      PoolSingle pool →
-      PendingWp P Amr (k ()) shared { pool with pending := [some (k ())] }
-  | .vis (.inl (.inr (.base cq))) k, shared, pool =>
-      SpecTreeWp
-        (fun
-          | .ok (resp, pool') => PendingWp P Amr (k resp) shared pool'
-          | .error .Abort => Amr
-          | .error _ => False)
-        (pool.handleConcReq cq).run
-  | .vis (.inr q) k, shared, pool =>
-      SpecTreeWp
-        (fun
-          | .ok (resp, shared') => PendingWp P Amr (k resp) shared' pool
-          | .error .Abort => Amr
-          | .error _ => False)
-        (shared.handleRaceMemCastReq q).run
+    (Amr : Prop)
+    (t : PendingStep (BasicMem X86_64)) :
+    SharedMem (BasicMem X86_64) → SchedulerPool (BasicMem X86_64) → Prop :=
+  ITree.rec
+    (fun r shared pool =>
+      match r with
+      | .ok th => P th shared pool
+      | .error e =>
+          match e with
+          | .Abort => Amr
+          | _ => False)
+    (fun q k ih shared pool =>
+      match q with
+      | .inl q12 =>
+          match q12 with
+          | .inl mq =>
+              match mq with
+              | .panic _ => False
+              | .write _ _ => False
+              | .pick _ _ _ => ∀ x, ih x shared pool
+              | .predict _ _ => ∃ x, ih x shared pool
+          | .inr cq =>
+              match cq with
+              | .yield =>
+                  PoolSingle pool →
+                  ih () shared { pool with pending := [some (k ())] }
+              | .base bq =>
+                  SpecTreeWp
+                    (fun r =>
+                      match r with
+                      | .ok (resp, pool') => ih resp shared pool'
+                      | .error e =>
+                          match e with
+                          | .Abort => Amr
+                          | _ => False)
+                    (pool.handleConcReq bq).run
+      | .inr mrq =>
+          SpecTreeWp
+            (fun r =>
+              match r with
+              | .ok (resp, shared') => ih resp shared' pool
+              | .error e =>
+                  match e with
+                  | .Abort => Amr
+                  | _ => False)
+            (shared.handleRaceMemCastReq mrq).run)
+    t
 
 /-- Shorthand for `PendingWp` over `expandNonAtomic t.run`. -/
 def RunLangWp
@@ -79,19 +97,22 @@ def RunLangWp
 /-- Lift a boundary invariant on `Machine` across mid-instruction `.yield` states. -/
 def FullInv (BoundaryInv : Machine (BasicMem X86_64) → Prop) (Amr : Prop)
     (m : Machine (BasicMem X86_64)) : Prop :=
-  match m.threads, m.pending with
-  | [_], [none] => BoundaryInv m
-  | [th], [some tr] =>
-      th.state = .Enabled →
-      PendingWp
-        (fun th1 shared1 pool1 =>
-          PoolSingle pool1 →
-          BoundaryInv (commitStepOutcome m.toGlobalEnv (.inl th1) shared1 pool1))
-        Amr
-        tr
-        ⟨m.mem, m.intptrcast⟩
-        { threads := [th], pending := [some tr], active_thread := 0, locks := m.locks }
-  | _, _ => True
+  match m.threads with
+  | [th] =>
+      match m.pending with
+      | [none] => BoundaryInv m
+      | [some tr] =>
+          th.state = .Enabled →
+          PendingWp
+            (fun th1 shared1 pool1 =>
+              PoolSingle pool1 →
+              BoundaryInv (commitStepOutcome m.toGlobalEnv (.inl th1) shared1 pool1))
+            Amr
+            tr
+            ⟨m.mem, m.intptrcast⟩
+            { threads := [th], pending := [some tr], active_thread := 0, locks := m.locks }
+      | _ => True
+  | _ => True
 
 /-- Dummy caller function with empty block map so stepping after callee return is impossible. -/
 def callerDummyFn (cc : CallingConvention) : Function :=
@@ -146,43 +167,22 @@ def mkCallerMachine (cc : CallingConvention) (retSz : Size) (retAl : Align) :
     stderr := .Stderr }
 
 /-- Memory and local-map correspondence between `StackFrame.locals`, `RegFrameState.locals`,
-and `BasicMem X86_64`. -/
-def FrameMemSim (pf : ParsedFn) (retSz : Size) (retAl : Align)
+and `BasicMem X86_64`, layered over `LocalSlotSim` + `PrefixPreserved` for caller return slot `0`
+plus the fixed `slotAddr 32` layout of live callee stack allocations. -/
+structure FrameMemSim (pf : ParsedFn) (retSz : Size) (retAl : Align)
     (cLocs : SpecMap LocalName (ThinPointer BasicProv))
     (rLocs : SpecMap LocalName (Option (Value BasicProv)))
-    (mm : BasicMem X86_64) : Prop :=
-  LocalKeysSorted cLocs ∧
-  LocalKeysSorted rLocs ∧
-  ∃ (h0 : 0 < mm.allocations.length),
-    (mm.allocations[0]'h0).addr = 16 ∧
-    (mm.allocations[0]'h0).live = true ∧
-    (mm.allocations[0]'h0).data.length = retSz.raw ∧
-    (mm.allocations[0]'h0).align = retAl ∧
-    (∀ k (hk : k < mm.allocations.length),
+    (mm : BasicMem X86_64) : Prop where
+  slotSim : LocalSlotSim pf.fn 1 rLocs cLocs mm
+  retPrefix : PrefixPreserved 1 ⟨[callerRetAlloc retSz retAl]⟩ mm
+  liveAddrs :
+    ∀ k (hk : k < mm.allocations.length),
       1 ≤ k → (mm.allocations[k]'hk).live = true →
       ∃ nm idx s,
         findLocalIdx pf.localEntries nm = some (idx, s) ∧
         cLocs.get nm = some ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩ ∧
         (mm.allocations[k]'hk).addr = slotAddr 32 idx ∧
-        (mm.allocations[k]'hk).data.length ≤ 8) ∧
-    (∀ nm,
-      match rLocs.get nm with
-      | none => cLocs.get nm = none
-      | some optV =>
-          ∃ ty idx s sz al k, ∃ (hk : k < mm.allocations.length),
-            pf.fn.locals.get nm = some ty ∧
-            findLocalIdx pf.localEntries nm = some (idx, s) ∧
-            ty.layout? X86_64 = some (.Sized sz al) ∧
-            1 ≤ k ∧
-            cLocs.get nm = some ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩ ∧
-            (mm.allocations[k]'hk).addr = slotAddr 32 idx ∧
-            (mm.allocations[k]'hk).live = true ∧
-            (mm.allocations[k]'hk).kind = .Stack ∧
-            (mm.allocations[k]'hk).align = al ∧
-            (mm.allocations[k]'hk).data.length = sz.raw ∧
-            (Ty.decode X86_64 (Prov := BasicProv) ty (mm.allocations[k]'hk).data).run =
-              .ret optV ∧
-            (∀ v, optV = some v → ScalarValOk ty v))
+        (mm.allocations[k]'hk).data.length ≤ 8
 
 /-- Boundary simulation between active callee `Machine` state and `RegFrameState`. -/
 def ActiveBoundarySim (pf : ParsedFn) (retSz : Size) (retAl : Align)
@@ -495,7 +495,7 @@ theorem runLangWp_naLoad_slot
         | none => expandNonAtomic (f bytes).run) :=
     expandNonAtomic_load_none (M := BasicMem X86_64) ptr sz al (fun bs => (f bs).run)
   rw [hexp] at hwp
-  unfold PendingWp at hwp
+  dsimp only [PendingWp] at hwp
   cases hszZ : sz.isZero with
   | true =>
       rw [handleRaceMemCastReq_beginNaLoad_zero hszZ hload] at hwp
@@ -507,7 +507,6 @@ theorem runLangWp_naLoad_slot
         hact hszZ rfl hload] at hwp
       dsimp only [SpecTreeWp] at hwp
       have hy := hwp hpool
-      unfold PendingWp at hy
       rw [handleRaceMemCastReq_endAccess_singleton] at hy
       dsimp only [SpecTreeWp] at hy
       rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
@@ -552,7 +551,7 @@ theorem runLangWp_naStore_slot
   unfold RunLangWp at hwp
   rw [show expandNonAtomic (triggerMem (.store ptr bs al .None) >>= f).run = _ from
     expandNonAtomic_store_none ptr bs al (fun () => (f ()).run)] at hwp
-  unfold PendingWp at hwp
+  dsimp only [PendingWp] at hwp
   cases hszZ : sz.isZero with
   | true =>
       rw [handleRaceMemCastReq_beginNaStore_zero hbsLen hszZ hstore] at hwp
@@ -564,7 +563,6 @@ theorem runLangWp_naStore_slot
         hact hbsLen hszZ rfl hstore] at hwp
       dsimp only [SpecTreeWp] at hwp
       have hy := hwp hpool
-      unfold PendingWp at hy
       rw [handleRaceMemCastReq_endAccess_singleton] at hy
       dsimp only [SpecTreeWp] at hy
       rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
@@ -604,7 +602,7 @@ theorem runLangWp_dealloc_slot
   unfold RunLangWp at hwp ⊢
   rw [show expandNonAtomic (triggerMem (.deallocate _ .Stack sz al) >>= f).run = _ from
     expandNonAtomic_deallocate _ .Stack sz al (fun () => (f ()).run)] at hwp
-  unfold PendingWp at hwp
+  dsimp only [PendingWp] at hwp
   rw [handleRaceMemCastReq_deallocate_of_empty hact
     (basicMem_memDealloc_at_slot hk hlive hkind hlen hal)] at hwp
   exact hwp
@@ -621,7 +619,7 @@ theorem runLangWp_endCall
   unfold RunLangWp at hwp ⊢
   rw [show expandNonAtomic (triggerMem (.endCall ()) >>= f).run = _ from
     expandNonAtomic_endCall () (fun () => (f ()).run)] at hwp
-  unfold PendingWp at hwp
+  dsimp only [PendingWp] at hwp
   rw [handleRaceMemCastReq_endCall] at hwp
   exact hwp
 
@@ -660,7 +658,7 @@ theorem runLangWp_alloc_slot
       .vis (.inr (.inl (.base (.allocate .Stack sz al)))) (fun p => expandNonAtomic (f p).run) :=
     expandNonAtomic_allocate (M := BasicMem X86_64) .Stack sz al (fun p => (f p).run)
   rw [hexp] at hwp
-  unfold PendingWp at hwp
+  dsimp only [PendingWp] at hwp
   dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
     SharedMem.handleMemReq, ConcurrentMemory.allocate, Memory.allocate, BasicMemory.allocate,
     Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
@@ -670,41 +668,42 @@ theorem runLangWp_alloc_slot
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
   exact hwp ⟨addr, hpred⟩
 
-/-! ## 4. Reusable `FrameMemSim` Transition Lemmas -/
+/-! ## 4. Reusable `FrameMemSim` Transition Lemmas (Layered Over `LocalSlotSim`) -/
 
-theorem frameMemSim_map {pf : ParsedFn} {retSz : Size} {retAl : Align}
+theorem frameMemSim_ret0 {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
     {rLocs : SpecMap LocalName (Option (Value BasicProv))}
     {mm : BasicMem X86_64}
-    (hsim : FrameMemSim pf retSz retAl cLocs rLocs mm) (nm : LocalName) :
-    match rLocs.get nm with
-    | none => cLocs.get nm = none
-    | some optV =>
-        ∃ ty idx s sz al k, ∃ (hk : k < mm.allocations.length),
-          pf.fn.locals.get nm = some ty ∧
-          findLocalIdx pf.localEntries nm = some (idx, s) ∧
-          ty.layout? X86_64 = some (.Sized sz al) ∧
-          1 ≤ k ∧
-          cLocs.get nm = some ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩ ∧
-          (mm.allocations[k]'hk).addr = slotAddr 32 idx ∧
-          (mm.allocations[k]'hk).live = true ∧
-          (mm.allocations[k]'hk).kind = .Stack ∧
-          (mm.allocations[k]'hk).align = al ∧
-          (mm.allocations[k]'hk).data.length = sz.raw ∧
-          (Ty.decode X86_64 (Prov := BasicProv) ty (mm.allocations[k]'hk).data).run =
-            .ret optV ∧
-          (∀ v, optV = some v → ScalarValOk ty v) := by
-  obtain ⟨_, _, _, _, _, _, _, _, hmap⟩ := hsim
-  exact hmap nm
+    (hsim : FrameMemSim pf retSz retAl cLocs rLocs mm) :
+    ∃ (h0 : 0 < mm.allocations.length),
+      (mm.allocations[0]'h0).addr = 16 ∧
+      (mm.allocations[0]'h0).live = true ∧
+      (mm.allocations[0]'h0).data.length = retSz.raw ∧
+      (mm.allocations[0]'h0).align = retAl := by
+  rcases hsim.retPrefix with ⟨_, h1, heq⟩
+  have h0 : 0 < mm.allocations.length := Nat.lt_of_lt_of_le (Nat.zero_lt_succ 0) h1
+  have ha0 : mm.allocations[0]'h0 = callerRetAlloc retSz retAl := heq 0 (Nat.zero_lt_succ 0)
+  exact ⟨h0, by rw [ha0]; rfl, by rw [ha0]; rfl, by rw [ha0]; exact List.length_replicate,
+    by rw [ha0]; rfl⟩
 
-private theorem frameMemSim_init (pf : ParsedFn) (retSz : Size) (retAl : Align) :
-    FrameMemSim pf retSz retAl SpecMap.empty SpecMap.empty ⟨[callerRetAlloc retSz retAl]⟩ := by
-  refine ⟨localKeysSorted_empty, localKeysSorted_empty, Nat.zero_lt_succ 0,
-    rfl, rfl, List.length_replicate, rfl, ?_, ?_⟩
-  · intro k hk hge; dsimp only [List.length] at hk; omega
-  · intro nm
-    have hr : (SpecMap.empty : SpecMap LocalName (Option (Value BasicProv))).get nm = none := rfl
-    rw [hr]; rfl
+theorem frameMemSim_congr_rLocs {pf : ParsedFn} {retSz : Size} {retAl : Align}
+    {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
+    {rLocs1 rLocs2 : SpecMap LocalName (Option (Value BasicProv))}
+    {mm : BasicMem X86_64}
+    (hs2 : LocalKeysSorted rLocs2)
+    (heq : ∀ nm, rLocs1.get nm = rLocs2.get nm)
+    (hsim : FrameMemSim pf retSz retAl cLocs rLocs1 mm) :
+    FrameMemSim pf retSz retAl cLocs rLocs2 mm where
+  slotSim := localSlotSim_congr_rLocs hsim.slotSim hs2 (fun nm => (heq nm).symm)
+  retPrefix := hsim.retPrefix
+  liveAddrs := hsim.liveAddrs
+
+private theorem frameMemSim_init (pf : ParsedFn) (retSz : Size) (retAl : Align)
+    (hScalar : ∀ nm ty, pf.fn.locals.get nm = some ty → ScalarRoundTrip ty) :
+    FrameMemSim pf retSz retAl SpecMap.empty SpecMap.empty ⟨[callerRetAlloc retSz retAl]⟩ where
+  slotSim := localSlotSim_empty pf.fn 1 ⟨[callerRetAlloc retSz retAl]⟩ (Nat.le_refl 1) hScalar
+  retPrefix := prefixPreserved_refl ⟨[callerRetAlloc retSz retAl]⟩
+  liveAddrs := fun k hk hge _ => by dsimp only [List.length] at hk; omega
 
 theorem frameMemSim_remove_none {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
@@ -714,24 +713,13 @@ theorem frameMemSim_remove_none {pf : ParsedFn} {retSz : Size} {retAl : Align}
     (hnone : rLocs.get nm = none) :
     (cLocs.remove nm).1 = none ∧
     FrameMemSim pf retSz retAl (cLocs.remove nm).2 (rLocs.remove nm).2 mm := by
-  obtain ⟨hcs, hrs, h0, ha0, hl0, hd0, hal0, hallocs, hmap⟩ := hsim
-  have hcnone : cLocs.get nm = none := by
-    have := hmap nm; rw [hnone] at this; exact this
-  have hrem1 : (cLocs.remove nm).1 = none := by
-    rw [specMap_remove_fst_eq_get hcs nm, hcnone]
-  refine ⟨hrem1, localKeysSorted_remove hcs nm, localKeysSorted_remove hrs nm,
-    h0, ha0, hl0, hd0, hal0, ?_, ?_⟩
-  · intro k hk hge hklive
-    obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hallocs k hk hge hklive
-    have hne : nm' ≠ nm := by
-      intro heq; subst heq; rw [hcnone] at hc'; cases hc'
-    refine ⟨nm', idx', s', hfi', ?_, ha', hdl'⟩
-    rw [specMap_get_remove_ne hcs hne]; exact hc'
-  · intro nm'
-    by_cases hne : nm' = nm
-    · rw [hne, specMap_get_remove_self hrs nm, specMap_get_remove_self hcs nm]
-    · rw [specMap_get_remove_ne hrs hne, specMap_get_remove_ne hcs hne]
-      exact hmap nm'
+  obtain ⟨hrem1, hslot'⟩ := localSlotSim_remove_none hsim.slotSim hnone
+  have hcnone : cLocs.get nm = none := (hsim.slotSim.dom_none nm).mp hnone
+  refine ⟨hrem1, ⟨hslot', hsim.retPrefix, fun k hk hge hklive => ?_⟩⟩
+  obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hsim.liveAddrs k hk hge hklive
+  have hne : nm' ≠ nm := fun heq => by subst heq; rw [hcnone] at hc'; cases hc'
+  exact ⟨nm', idx', s', hfi', (specMap_get_remove_ne hsim.slotSim.fSorted hne).trans hc',
+    ha', hdl'⟩
 
 theorem frameMemSim_remove_some {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
@@ -739,11 +727,9 @@ theorem frameMemSim_remove_some {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {mm : BasicMem X86_64} {nm : LocalName} {optV : Option (Value BasicProv)}
     (hsim : FrameMemSim pf retSz retAl cLocs rLocs mm)
     (hsome : rLocs.get nm = some optV) :
-    ∃ ty idx s sz al k, ∃ (hk : k < mm.allocations.length),
+    ∃ ty sz al k, ∃ (hk : k < mm.allocations.length),
       pf.fn.locals.get nm = some ty ∧
-      findLocalIdx pf.localEntries nm = some (idx, s) ∧
       ty.layout? X86_64 = some (.Sized sz al) ∧
-      1 ≤ k ∧
       (cLocs.remove nm).1 = some ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ ∧
       (mm.allocations[k]'hk).live = true ∧
       (mm.allocations[k]'hk).kind = .Stack ∧
@@ -751,62 +737,23 @@ theorem frameMemSim_remove_some {pf : ParsedFn} {retSz : Size} {retAl : Align}
       (mm.allocations[k]'hk).align = al ∧
       FrameMemSim pf retSz retAl (cLocs.remove nm).2 (rLocs.remove nm).2
         ⟨mm.allocations.set k { (mm.allocations[k]'hk) with live := false }⟩ := by
-  obtain ⟨hcs, hrs, h0, ha0, hl0, hd0, hal0, hallocs, hmap⟩ := hsim
-  have hmNm := hmap nm
-  rw [hsome] at hmNm
-  obtain ⟨ty, idx, s, sz, al, k, hk, hty, hfi, hlay, hk1, hcGet, haddr, hlive, hkind, hal,
-    hlen, _, _⟩ := hmNm
-  have hrem1 : (cLocs.remove nm).1 =
-      some ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ := by
-    rw [specMap_remove_fst_eq_get hcs nm, hcGet, haddr]
-  refine ⟨ty, idx, s, sz, al, k, hk, hty, hfi, hlay, hk1, hrem1, hlive, hkind, hlen, hal, ?_⟩
-  have hlenSet : (mm.allocations.set k
-      { (mm.allocations[k]'hk) with live := false }).length = mm.allocations.length :=
-    List.length_set
-  have h0' : 0 < (mm.allocations.set k
-      { (mm.allocations[k]'hk) with live := false }).length := by rw [hlenSet]; exact h0
-  have h0ne : 0 ≠ k := by omega
-  refine ⟨localKeysSorted_remove hcs nm, localKeysSorted_remove hrs nm, h0',
-    by rw [List.getElem_set_ne h0ne.symm]; exact ha0,
-    by rw [List.getElem_set_ne h0ne.symm]; exact hl0,
-    by rw [List.getElem_set_ne h0ne.symm]; exact hd0,
-    by rw [List.getElem_set_ne h0ne.symm]; exact hal0, ?_, ?_⟩
-  · intro k' hk' hge' hklive'
-    have hk'Orig : k' < mm.allocations.length := by rw [← hlenSet]; exact hk'
-    by_cases hkk : k' = k
-    · subst k'
-      simp only [List.getElem_set_self] at hklive'
-      cases hklive'
-    · simp only [List.getElem_set_ne (Ne.symm hkk)] at hklive' ⊢
-      obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hallocs k' hk'Orig hge' hklive'
-      have hneNm : nm' ≠ nm := by
-        intro heq; subst nm'
-        rw [hcGet] at hc'
-        injection hc' with hp; injection hp with _ hprov
-        injection hprov with hpair; injection hpair with hid _
-        injection hid with hi
-        exact hkk (Int.ofNat.inj hi.symm)
-      refine ⟨nm', idx', s', hfi', ?_, ha', hdl'⟩
-      rw [specMap_get_remove_ne hcs hneNm]; exact hc'
-  · intro nm'
-    by_cases hneNm : nm' = nm
-    · rw [hneNm, specMap_get_remove_self hrs nm, specMap_get_remove_self hcs nm]
-    · rw [specMap_get_remove_ne hrs hneNm, specMap_get_remove_ne hcs hneNm]
-      have hm' := hmap nm'
-      cases hr' : rLocs.get nm' <;> rw [hr'] at hm'
-      · exact hm'
-      · obtain ⟨ty', idx', s', sz', al', k', hk', hty', hfi', hlay', hk1', hc', haddr',
-          hlive', hkind', hal', hlen', hdec', hok'⟩ := hm'
-        have hidxNe : idx' ≠ idx := fun heq => by
-          subst idx'; exact hneNm (findLocalIdx_inj hfi' hfi).1
-        have hkNe : k' ≠ k := fun heq => by
-          subst k'
-          exact slotAddr_ne 32 hidxNe (haddr'.symm.trans haddr)
-        have hk'Set : k' < (mm.allocations.set k
-            { (mm.allocations[k]'hk) with live := false }).length := by rw [hlenSet]; exact hk'
-        refine ⟨ty', idx', s', sz', al', k', hk'Set, hty', hfi', hlay', hk1', hc', ?_⟩
-        simp only [List.getElem_set_ne (Ne.symm hkNe)]
-        exact ⟨haddr', hlive', hkind', hal', hlen', hdec', hok'⟩
+  obtain ⟨ty, sz, al, k, hk, hty, hlay, _, hrem1, hlive, hkind, hlen, hal, hpre', hslot'⟩ :=
+    localSlotSim_dealloc_at hsim.slotSim hsim.retPrefix hsome
+  have hcGet : cLocs.get nm = some ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ :=
+    (specMap_remove_fst_eq_get hsim.slotSim.fSorted nm).symm.trans hrem1
+  refine ⟨ty, sz, al, k, hk, hty, hlay, hrem1, hlive, hkind, hlen, hal, ⟨hslot', hpre', ?_⟩⟩
+  intro k' hk' hge' hklive'
+  have hk'Orig : k' < mm.allocations.length := by
+    dsimp only at hk'; rw [List.length_set] at hk'; exact hk'
+  by_cases hkk : k' = k
+  · subst k'; simp only [List.getElem_set_self] at hklive'; cases hklive'
+  · simp only [List.getElem_set_ne (Ne.symm hkk)] at hklive' ⊢
+    obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hsim.liveAddrs k' hk'Orig hge' hklive'
+    have hneNm : nm' ≠ nm := fun heq => by
+      subst nm'; rw [hcGet] at hc'; injection hc' with hp
+      exact hkk (basicProv_id_inj (congrArg ThinPointer.provenance hp)).symm
+    exact ⟨nm', idx', s', hfi', (specMap_get_remove_ne hsim.slotSim.fSorted hneNm).trans hc',
+      ha', hdl'⟩
 
 theorem frameMemSim_alloc_after_remove {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
@@ -842,12 +789,11 @@ theorem frameMemSim_alloc_after_remove {pf : ParsedFn} {retSz : Size} {retAl : A
       (cLocs.insertOnly nm newPtr)
       (rLocsBase.insertOnly nm (initLocalVal ty))
       ⟨mm.allocations ++ [newAlloc]⟩ := by
-  obtain ⟨_, sz', al', hlay', _, hsz8, hal3, _, _, _, hdecAll, hdecInit⟩ := hrt
+  obtain ⟨_, sz', al', hlay', _, hsz8, hal3, _⟩ := hrt
   rw [hlay] at hlay'
   injection hlay' with hlayEq; injection hlayEq with hszEq halEq; subst hszEq halEq
-  obtain ⟨hcs, _, h0, ha0, hl0, hd0, hal0, hallocs, hmap⟩ := hsim
-  have hcnone : cLocs.get nm = none := by
-    have := hmap nm; rw [hnone] at this; exact this
+  obtain ⟨_, ha0, _, hd0, _⟩ := frameMemSim_ret0 hsim
+  have hcnone : cLocs.get nm = none := (hsim.slotSim.dom_none nm).mp hnone
   have hidxLt : idx < 1024 := Nat.lt_trans (findLocalIdx_lt hfi) hpure.2.2.1
   have hpred :
       (if slotAddr 32 idx ≤ 0 then false
@@ -860,80 +806,35 @@ theorem frameMemSim_alloc_after_remove {pf : ParsedFn} {retSz : Size} {retAl : A
     intro a ha halive
     obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem ha
     by_cases hk0 : k = 0
-    · subst k
-      left
-      rw [ha0, hd0]
+    · subst k; left; rw [ha0, hd0]
       exact Int.le_trans (Int.add_le_add_left (Int.ofNat_le.mpr hretSz) 16) (by decide)
     · right
-      have hk1 : 1 ≤ k := by omega
-      obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hallocs k hk hk1 halive
-      have hneNm : nm' ≠ nm := fun heq => by
-        subst nm'; rw [hcnone] at hc'; cases hc'
+      obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hsim.liveAddrs k hk (by omega) halive
+      have hneNm : nm' ≠ nm := fun heq => by subst nm'; rw [hcnone] at hc'; cases hc'
       have hidxNe : idx' ≠ idx := fun heq => by
         subst idx'; exact hneNm (findLocalIdx_inj hfi' hfi).1
       exact ⟨idx', hidxNe, ha', hdl'⟩
-  refine ⟨hpred, localKeysSorted_insertOnly hcs nm _,
-    localKeysSorted_insertOnly hbaseSorted nm _, ?_⟩
-  let newAlloc : Allocation Unit Unit :=
-    { data := List.replicate sz.raw .Uninit
-      addr := slotAddr 32 idx
-      align := al
-      kind := .Stack
-      live := true
-      extra := () }
-  have h0' : 0 < (mm.allocations ++ [newAlloc]).length := by
-    rw [List.length_append, List.length_singleton]; omega
-  refine ⟨h0',
-    by rw [List.getElem_append_left h0]; exact ha0,
-    by rw [List.getElem_append_left h0]; exact hl0,
-    by rw [List.getElem_append_left h0]; exact hd0,
-    by rw [List.getElem_append_left h0]; exact hal0, ?_, ?_⟩
-  · intro k hk hge hklive
-    by_cases hlt : k < mm.allocations.length
-    · rw [List.getElem_append_left hlt] at hklive ⊢
-      obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hallocs k hlt hge hklive
-      have hneNm : nm' ≠ nm := fun heq => by
-        subst nm'; rw [hcnone] at hc'; cases hc'
-      refine ⟨nm', idx', s', hfi', ?_, ha', hdl'⟩
-      rw [specMap_get_insertOnly_ne cLocs hneNm]; exact hc'
-    · have hkEq : k = mm.allocations.length := by
-        rw [List.length_append, List.length_singleton] at hk; omega
-      subst k
-      rw [List.getElem_append_right (Nat.le_refl _)]
-      simp only [Nat.sub_self, List.getElem_cons_zero]
-      refine ⟨nm, idx, s, hfi, specMap_get_insertOnly_eq cLocs nm _, rfl, ?_⟩
-      show (List.replicate sz.raw AbstractByte.Uninit).length ≤ 8
-      rw [List.length_replicate]; exact hsz8
-  · intro nm'
-    by_cases hne : nm' = nm
-    · rw [hne, specMap_get_insertOnly_eq rLocsBase nm]
-      have hkNewLt : mm.allocations.length < (mm.allocations ++ [newAlloc]).length := by
-        rw [List.length_append, List.length_singleton]; exact Nat.lt_succ_self _
-      refine ⟨ty, idx, s, sz, al, mm.allocations.length, hkNewLt, hty, hfi, hlay,
-        Nat.succ_le_of_lt h0, specMap_get_insertOnly_eq cLocs nm _, ?_⟩
-      have hgetNew : (mm.allocations ++ [newAlloc])[mm.allocations.length]'hkNewLt =
-          newAlloc := by
-        rw [List.getElem_append_right (Nat.le_refl _)]
-        simp only [Nat.sub_self, List.getElem_cons_zero]
-      rw [hgetNew]
-      obtain ⟨optV', hdecOpt, hokOpt⟩ :=
-        hdecAll (List.replicate sz.raw .Uninit) List.length_replicate
-      rw [hdecInit] at hdecOpt
-      injection hdecOpt with hoptEq
-      exact ⟨rfl, rfl, rfl, rfl, List.length_replicate, hdecInit,
-        fun v hv => hokOpt v (hoptEq.symm.trans hv)⟩
-    · rw [specMap_get_insertOnly_ne rLocsBase hne, hbaseEq nm' hne]
-      have hm' := hmap nm'
-      cases hr' : rLocs.get nm' <;> rw [hr'] at hm'
-      · rw [specMap_get_insertOnly_ne cLocs hne]; exact hm'
-      · obtain ⟨ty', idx', s', sz', al', k', hk', hty', hfi', hlay', hk1', hc', haddr',
-          hlive', hkind', hal', hlen', hdec', hok'⟩ := hm'
-        have hk'App : k' < (mm.allocations ++ [newAlloc]).length := by
-          rw [List.length_append, List.length_singleton]; omega
-        refine ⟨ty', idx', s', sz', al', k', hk'App, hty', hfi', hlay', hk1', ?_, ?_⟩
-        · rw [specMap_get_insertOnly_ne cLocs hne]; exact hc'
-        · simp only [List.getElem_append_left hk']
-          exact ⟨haddr', hlive', hkind', hal', hlen', hdec', hok'⟩
+  obtain ⟨hpre', hslot'⟩ := localSlotSim_alloc_fresh hsim.slotSim hsim.retPrefix hty hlay
+    (slotAddr_aligned 32 idx al hal3)
+  have hslot'' := localSlotSim_congr_rLocs hslot' (localKeysSorted_insertOnly hbaseSorted nm _)
+    fun nm' => by
+      by_cases hne : nm' = nm
+      · subst hne; rw [specMap_get_insertOnly_eq, specMap_get_insertOnly_eq]
+      · rw [specMap_get_insertOnly_ne _ hne, specMap_get_insertOnly_ne _ hne, hbaseEq nm' hne]
+  refine ⟨hpred, ⟨hslot'', hpre', fun k hk hge hklive => ?_⟩⟩
+  by_cases hlt : k < mm.allocations.length
+  · rw [List.getElem_append_left hlt] at hklive ⊢
+    obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hsim.liveAddrs k hlt hge hklive
+    have hneNm : nm' ≠ nm := fun heq => by subst nm'; rw [hcnone] at hc'; cases hc'
+    exact ⟨nm', idx', s', hfi', (specMap_get_insertOnly_ne cLocs hneNm _).trans hc', ha', hdl'⟩
+  · have hkEq : k = mm.allocations.length := by
+      rw [List.length_append, List.length_singleton] at hk; omega
+    subst k
+    rw [List.getElem_append_right (Nat.le_refl _)]
+    simp only [Nat.sub_self, List.getElem_cons_zero]
+    refine ⟨nm, idx, s, hfi, specMap_get_insertOnly_eq cLocs nm _, rfl, ?_⟩
+    show (List.replicate sz.raw AbstractByte.Uninit).length ≤ 8
+    rw [List.length_replicate]; exact hsz8
 
 theorem frameMemSim_store {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {cLocs : SpecMap LocalName (ThinPointer BasicProv)}
@@ -950,65 +851,29 @@ theorem frameMemSim_store {pf : ParsedFn} {retSz : Size} {retAl : Align}
     (hok : ∀ v, newOptV = some v → ScalarValOk ty v) :
     FrameMemSim pf retSz retAl cLocs (rLocs.insertOnly nm newOptV)
       ⟨mm.allocations.set k { (mm.allocations[k]'hk) with data := bs }⟩ := by
-  obtain ⟨hcs, hrs, h0, ha0, hl0, hd0, hal0, hallocs, hmap⟩ := hsim
-  have hmNm := hmap nm
-  cases hrNm : rLocs.get nm <;> rw [hrNm] at hmNm
-  · rw [hmNm] at hcGet; cases hcGet
-  · obtain ⟨ty0, idx, s, sz0, al0, k0, hk0, hty0, hfi, hlay0, hk1, hc0, haddr0, hlive0,
-      hkind0, hal_k0, hlen0, _, _⟩ := hmNm
-    rw [hty] at hty0; injection hty0 with htyEq; subst htyEq
-    rw [hlay] at hlay0; injection hlay0 with hlEq; injection hlEq with hsEq haEq
-    subst hsEq haEq
-    rw [hc0] at hcGet
-    injection hcGet with hp; injection hp with _ hprov
-    injection hprov with hpair; injection hpair with hid _
-    injection hid with hi
-    have hkEq : k0 = k := Int.ofNat.inj hi
-    subst k0
-    have hlenSet : (mm.allocations.set k
-        { (mm.allocations[k]'hk) with data := bs }).length = mm.allocations.length :=
-      List.length_set
-    have h0' : 0 < (mm.allocations.set k
-        { (mm.allocations[k]'hk) with data := bs }).length := by rw [hlenSet]; exact h0
-    have h0ne : 0 ≠ k := by omega
-    refine ⟨hcs, localKeysSorted_insertOnly hrs nm newOptV, h0',
-      by rw [List.getElem_set_ne h0ne.symm]; exact ha0,
-      by rw [List.getElem_set_ne h0ne.symm]; exact hl0,
-      by rw [List.getElem_set_ne h0ne.symm]; exact hd0,
-      by rw [List.getElem_set_ne h0ne.symm]; exact hal0, ?_, ?_⟩
-    · intro k' hk' hge' hklive'
-      have hk'Orig : k' < mm.allocations.length := by rw [← hlenSet]; exact hk'
+  cases hrNm : rLocs.get nm with
+  | none => rw [(hsim.slotSim.dom_none nm).mp hrNm] at hcGet; cases hcGet
+  | some oldOptV =>
+      obtain ⟨ty0, sz0, al0, k0, hk0, hty0, hlay0, hk1, hc0, hlive0, _, _, _, hlen0, _, _⟩ :=
+        hsim.slotSim.slots nm oldOptV hrNm
+      rw [hty] at hty0; cases hty0
+      rw [hlay] at hlay0; injection hlay0 with hls; cases hls
+      rw [hc0] at hcGet; injection hcGet with hp
+      have hkEq : k0 = k := basicProv_id_inj (congrArg ThinPointer.provenance hp)
+      subst k0
+      obtain ⟨hpre', hslot'⟩ :=
+        localSlotSim_update_bytes hsim.slotSim hsim.retPrefix hk hrNm hty hlay hk1 hc0
+          hbsLen hdec hok
+      refine ⟨hslot', hpre', fun k' hk' hge' hklive' => ?_⟩
+      have hk'Orig : k' < mm.allocations.length := by
+        dsimp only at hk'; rw [List.length_set] at hk'; exact hk'
       by_cases hkk : k' = k
       · subst k'
         simp only [List.getElem_set_self] at hklive' ⊢
-        obtain ⟨_, _, _, _, _, _, hdl⟩ := hallocs k hk hk1 hlive0
-        have hbs8 : bs.length ≤ 8 := by omega
-        exact ⟨nm, idx, s, hfi, hc0, haddr0, hbs8⟩
+        obtain ⟨nm', idx', s', hfi', hc', ha', hdl'⟩ := hsim.liveAddrs k hk hk1 hlive0
+        exact ⟨nm', idx', s', hfi', hc', ha', by omega⟩
       · simp only [List.getElem_set_ne (Ne.symm hkk)] at hklive' ⊢
-        exact hallocs k' hk'Orig hge' hklive'
-    · intro nm'
-      by_cases hne : nm' = nm
-      · rw [hne, specMap_get_insertOnly_eq rLocs nm]
-        have hkSet : k < (mm.allocations.set k
-            { (mm.allocations[k]'hk) with data := bs }).length := by rw [hlenSet]; exact hk
-        refine ⟨ty, idx, s, sz, al, k, hkSet, hty, hfi, hlay, hk1, hc0, ?_⟩
-        simp only [List.getElem_set_self]
-        exact ⟨haddr0, hlive0, hkind0, hal_k0, hbsLen, hdec, hok⟩
-      · rw [specMap_get_insertOnly_ne rLocs hne]
-        have hm' := hmap nm'
-        cases hr' : rLocs.get nm' <;> rw [hr'] at hm'
-        · exact hm'
-        · obtain ⟨ty', idx', s', sz', al', k', hk', hty', hfi', hlay', hk1', hc', haddr',
-            hlive', hkind', hal', hlen', hdec', hok'⟩ := hm'
-          have hidxNe : idx' ≠ idx := fun heq => by
-            subst idx'; exact hne (findLocalIdx_inj hfi' hfi).1
-          have hkNe : k' ≠ k := fun heq => by
-            subst k'; exact slotAddr_ne 32 hidxNe (haddr'.symm.trans haddr0)
-          have hk'Set : k' < (mm.allocations.set k
-              { (mm.allocations[k]'hk) with data := bs }).length := by rw [hlenSet]; exact hk'
-          refine ⟨ty', idx', s', sz', al', k', hk'Set, hty', hfi', hlay', hk1', hc', ?_⟩
-          simp only [List.getElem_set_ne (Ne.symm hkNe)]
-          exact ⟨haddr', hlive', hkind', hal', hlen', hdec', hok'⟩
+        exact hsim.liveAddrs k' hk'Orig hge' hklive'
 
 /-! ## 5. `createFrame` Step-Through (`NdStepsTo` to `ActiveBoundarySim`) -/
 
@@ -1063,14 +928,15 @@ private theorem ndStepsTo_storageLive_fresh {pf : ParsedFn} {retSz : Size} {retA
         cmem'.memory := by
   have hrt := hpure.2.2.2.2.2 nm ty hty
   obtain ⟨idx, s, hfi, _⟩ := hpure.1.1 nm ty hty
-  have ⟨_, sz, al, hlay?, hlay, _, _, hvalSz, _⟩ := hrt
+  obtain ⟨sz, al, hlay?, hlay, _, _, hvalSz, _⟩ := hrt.2
   have htyFr : fr.func.locals.get nm = some ty := hfn ▸ hty
   obtain ⟨hrem1, hsimRem⟩ := frameMemSim_remove_none hsim hnone
-  have hremNone : (rLocs.remove nm).2.get nm = none := specMap_get_remove_self hsim.2.1 nm
+  have hremNone : (rLocs.remove nm).2.get nm = none :=
+    specMap_get_remove_self hsim.slotSim.rSorted nm
   have hbaseEq : ∀ nm', nm' ≠ nm → rLocs.get nm' = (rLocs.remove nm).2.get nm' :=
-    fun _ hne => (specMap_get_remove_ne hsim.2.1 hne).symm
+    fun _ hne => (specMap_get_remove_ne hsim.slotSim.rSorted hne).symm
   obtain ⟨hpred, hsimIns⟩ :=
-    frameMemSim_alloc_after_remove hpure hretSz hsimRem hremNone hsim.2.1 hbaseEq
+    frameMemSim_alloc_after_remove hpure hretSz hsimRem hremNone hsim.slotSim.rSorted hbaseEq
       hty hfi hrt hlay?
   have hdead : (fr.storageDead cmem nm).run =
       .ret (.ok ({ fr with locals := (fr.locals.remove nm).2 }, cmem)) := by
@@ -1244,43 +1110,38 @@ private theorem ndStepsTo_createFrame_storeArgs
                   have hrt := hscalar nm ty hty
                   have hvOk : ScalarValOk ty v :=
                     hArgsOk 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
-                  have ⟨_, sz, al, hlay?, hlay, _, hal3, _, _, hencDec, _⟩ := hrt
+                  obtain ⟨sz, al, hlay?, hlay, _, _, _, _, hencDec, _⟩ := hrt.2
                   obtain ⟨bs, henc, hbsLen, hdecBs⟩ := hencDec v hvOk
                   have hsomeNm := hsome nm (List.mem_cons_self ..)
                   cases hrNm : rLocs.get nm <;> rw [hrNm] at hsomeNm
                   · cases hsomeNm
-                  · have hmNm := frameMemSim_map hsim nm
-                    rw [hrNm] at hmNm
-                    obtain ⟨ty0, idx, _, sz0, al0, k, hk, hty0, _, hlay0, _, hcGet, haddr,
-                      hlive, _, _, hlen, _, _⟩ := hmNm
+                  · obtain ⟨ty0, sz0, al0, k, hk, hty0, hlay0, _, hcGet,
+                      hlive, _, _, halOk, hlen, _, _⟩ := hsim.slotSim.slots nm _ hrNm
                     rw [hty] at hty0; injection hty0 with hte; subst hte
                     rw [hlay?] at hlay0; injection hlay0 with hle
                     injection hle with hse hae; subst hse hae
-                    have halOk : al.isAligned (cm.memory.allocations[k]'hk).addr = true := by
-                      rw [haddr]; exact slotAddr_aligned 32 idx al hal3
                     have hchk := checkValue_of_scalarValOk env0 hrt hvOk
                     rcases cm with ⟨mm, act, next⟩
-                    dsimp only at cmAct hk hlive hlen halOk haddr hsim
+                    dsimp only at cmAct hk hlive hlen halOk hcGet hsim
                     subst cmAct
                     let cmNext : ConcurrentMemory (BasicMem X86_64) :=
                       ⟨⟨mm.allocations.set k
                         { (mm.allocations[k]'hk) with data := bs }⟩, [], next⟩
                     have htypedRes :
                         (env0.typedStore ⟨mm, [], next⟩
-                          ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩
+                          ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩
                           v ty al .None).run = .ret (.ok cmNext) := by
                       unfold GlobalEnv.typedStore
                       dsimp only [Memory.T]
                       rw [liftPanic_res_bind_ret _ hchk.2.1,
                         liftPanic_res_bind_ret (p := assertM true _) (a := ()) _ rfl,
                         liftPanic_res_bind_ret _ henc]
-                      exact atomicStore_at_slot hk (by rw [haddr]) hbsLen hlive hlen halOk
+                      exact atomicStore_at_slot hk rfl hbsLen hlive hlen halOk
                     have htyped := resultPanicM_unwrapM_ok htypedRes
                     have hsimNext : FrameMemSim pf retSz retAl cLocs
-                        (rLocs.insertOnly nm (some v)) cmNext.memory := by
-                      refine frameMemSim_store hk hsim hty hlay? ?_ hbsLen hdecBs
+                        (rLocs.insertOnly nm (some v)) cmNext.memory :=
+                      frameMemSim_store hk hsim hty hlay? hcGet hbsLen hdecBs
                         (fun v' hv' => by injection hv' with he; subst he; exact hvOk)
-                      rw [hcGet, haddr]
                     have hsomeRest :
                         ∀ nm' ∈ rest,
                           ((rLocs.insertOnly nm (some v)).get nm').isSome = true := by
@@ -1335,7 +1196,7 @@ theorem ndStepsTo_createFrame {pf : ParsedFn} {retTy : Ty}
             [{ stack := [callerDummyFrame pf.fn.calling_convention, calleeFr],
                state := .Enabled, unwind_payloads := [] }] }
         (initRegFrame pf.fn args BasicMemory.new) := by
-  have ⟨_, rs', ra', hrl', _, hRetSz8, _, _⟩ := hRetRT
+  obtain ⟨rs', ra', hrl', _, hRetSz8, _, _⟩ := hRetRT.2
   rw [hRetLay] at hrl'
   injection hrl' with heq; injection heq with hsEq haEq; subst hsEq haEq
   obtain ⟨hArgTysLen, hexArgTys⟩ := mapM_locals_props pf.fn.args hArgTys
@@ -1347,7 +1208,7 @@ theorem ndStepsTo_createFrame {pf : ParsedFn} {retTy : Ty}
     { func := pf.fn, locals := SpecMap.empty, stack_pop_action := popAct,
       next_block := pf.fn.start, next_stmt := 0, extra := () }
   have hsim0 : FrameMemSim pf retSz retAl frame0.locals SpecMap.empty m0.mem.memory :=
-    frameMemSim_init pf retSz retAl
+    frameMemSim_init pf retSz retAl hpure.2.2.2.2.2
   obtain ⟨frame1, mem1, hstepRet, hfn1, hpop1, hbb1, hst1, hex1, hact1, hsim1⟩ :=
     ndStepsTo_storageLive_fresh hpure hRetSz8 rfl rfl hsim0 rfl hretTy
   have hfreshArgs :
@@ -1389,22 +1250,12 @@ theorem ndStepsTo_createFrame {pf : ParsedFn} {retTy : Ty}
     unfold initRegFrame
     rw [hretTy]
     dsimp only
-    obtain ⟨hcs, _, h0, ha0, hl0, hd0, hal0, hallocs, hmap3⟩ := hsim3
-    have hrsInit : LocalKeysSorted
-        ((pf.fn.args.zip args).foldl (fun m (nm, v) => m.insertOnly nm (some v))
-          (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy))) :=
-      localKeysSorted_foldl_insertOnly_some (pf.fn.args.zip args)
-        (localKeysSorted_insertOnly localKeysSorted_empty _ _)
-    refine ⟨hcs, hrsInit, h0, ha0, hl0, hd0, hal0, hallocs, ?_⟩
-    intro nm
-    have hgetEq :
-        ((pf.fn.args.zip args).foldl (fun m (nm, v) => m.insertOnly nm (some v)) rLocs2).get nm =
-        ((pf.fn.args.zip args).foldl (fun m (nm, v) => m.insertOnly nm (some v))
-          (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy))).get nm :=
-      specMap_foldl_zip_insertOnly_some_get_agree pf.fn.args args rLocs2
-        (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy)) hArgsFnLen hpres2 nm
-    rw [← hgetEq]
-    exact hmap3 nm
+    exact frameMemSim_congr_rLocs
+      (localKeysSorted_foldl_insertOnly_some (pf.fn.args.zip args)
+        (localKeysSorted_insertOnly localKeysSorted_empty _ _))
+      (specMap_foldl_zip_insertOnly_some_get_agree pf.fn.args args rLocs2
+        (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy)) hArgsFnLen hpres2)
+      hsim3
 
 end
 

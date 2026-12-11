@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRust.Sem
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
 
@@ -95,26 +96,7 @@ def parseLocalTysGo (stackIds : List LocalId) (idx : Nat) : List MrType → Opti
 
 /-! ## 2. Tuple Append/Split & Repeat-Signature Label Lookup -/
 
-/-- Concatenate two right-nested tuples. -/
-def tupAppend {α : Type} {f : α → Type} :
-    {xs ys : List α} → Tup f xs → Tup f ys → Tup f (xs ++ ys)
-  | [], _, (), bs => bs
-  | _ :: _, _, (a, as), bs => (a, tupAppend as bs)
-
-/-- Split a right-nested tuple along `xs ++ ys`. -/
-def tupSplit {α : Type} {f : α → Type} :
-    (xs : List α) → {ys : List α} → Tup f (xs ++ ys) → Tup f xs × Tup f ys
-  | [], _, bs => ((), bs)
-  | _ :: xs, _, (a, rest) =>
-      let (as, bs) := tupSplit xs rest
-      ((a, as), bs)
-
-/-- Look up label `idx` inside `Tup L (List.replicate k ts)`. -/
-def lookupRepLabel {L : List Ty → Type} {ts : List Ty} :
-    (k : Nat) → Tup L (List.replicate k ts) → Nat → Option (L ts)
-  | 0, (), _ => none
-  | _ + 1, (j, _), 0 => some j
-  | k + 1, (_, js), idx + 1 => lookupRepLabel k js idx
+export PhoasKit (tupAppend tupSplit repSig lookupRepLabel)
 
 /-! ## 3. Typed PHOAS Local Values (`SVal`) & Environments (`SEnv`) -/
 
@@ -207,23 +189,23 @@ end SEnv
 /-! ## 4. PHOAS OpCode & Memory Emitters -/
 
 /-- Emit a single-result operation. -/
-def letOp1 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t r : Ty}
+abbrev letOp1 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t r : Ty}
     (c : OpCode [t] [r]) (a : Arg V t) (k : Arg V r → LeanQbe.T.Expr V L rs) :
     LeanQbe.T.Expr V L rs :=
-  .let_ (op1 c a) (fun (v, ()) => k (.var v))
+  PhoasKit.letOp1Arg c a k
 
 /-- Emit a two-operand single-result operation. -/
-def letOp2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t u r : Ty}
+abbrev letOp2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t u r : Ty}
     (c : OpCode [t, u] [r]) (a : Arg V t) (b : Arg V u)
     (k : Arg V r → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
-  .let_ (op2 c a b) (fun (v, ()) => k (.var v))
+  PhoasKit.letOp2Arg c a b k
 
 /-- Emit a jump to block `target` passing packed local environment `env`, or `.hlt` if OOB. -/
 def jumpBlock {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (Js : Tup L (List.replicate numBlocks (flatTysList locals)))
     (target : BbId) (env : SEnv V locals) : LeanQbe.T.Expr V L rs :=
-  match lookupRepLabel numBlocks Js target with
+  match lookupRepLabel Js target with
   | some j => .jump j (SEnv.pack env)
   | none => .hlt
 
