@@ -119,6 +119,26 @@ def operation (op : Operation) : String :=
   | .FENCE_I => "fence.i"
   | .ECALL => "ecall"
   | .EBREAK => "ebreak"
+  -- A extension (32-bit word atomics)
+  | .LR_W rd rs1 => two "lr.w" (reg rd) s!"({reg rs1})"
+  | .SC_W rd rs1 rs2 => three "sc.w" (reg rd) (reg rs2) s!"({reg rs1})"
+  | .AMO_W amo rd rs1 rs2 =>
+    let mn := match amo with
+      | .swap => "amoswap.w" | .add => "amoadd.w" | .xor => "amoxor.w"
+      | .and => "amoand.w" | .or => "amoor.w" | .min => "amomin.w"
+      | .max => "amomax.w" | .minu => "amominu.w" | .maxu => "amomaxu.w"
+    three mn (reg rd) (reg rs2) s!"({reg rs1})"
+  -- Zicsr extension
+  | .CSRRW rd rs1 csr => three "csrrw" (reg rd) (toString csr.toNat) (reg rs1)
+  | .CSRRS rd rs1 csr => three "csrrs" (reg rd) (toString csr.toNat) (reg rs1)
+  | .CSRRC rd rs1 csr => three "csrrc" (reg rd) (toString csr.toNat) (reg rs1)
+  | .CSRRWI rd uimm csr => three "csrrwi" (reg rd) (toString csr.toNat) (toString uimm)
+  | .CSRRSI rd uimm csr => three "csrrsi" (reg rd) (toString csr.toNat) (toString uimm)
+  | .CSRRCI rd uimm csr => three "csrrci" (reg rd) (toString csr.toNat) (toString uimm)
+  -- Machine-mode privileged & Bao1x cache-management
+  | .MRET => "mret"
+  | .WFI => "wfi"
+  | .CFLUSH_D_L1 => "cflush.d.l1"
 
 def instr (i : Instr) : String := operation i.op
 

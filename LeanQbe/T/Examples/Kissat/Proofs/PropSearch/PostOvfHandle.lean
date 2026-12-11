@@ -195,8 +195,8 @@ private theorem ovf_call_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
         fun hasDi =>
         Expr.jnz (Arg.var hasDi.1)
           (@Expr.call _ _ [i64] "kissat_flush_delayed_watches" [i64, i64] [.bool]
-            (Arg.var ctx.hp, Arg.var st.di, ()) fun fok =>
-            Expr.jump j5 (Arg.imm 0, Arg.var fok.1, ()))
+            (Arg.var ctx.hp, Arg.var st.di, ()) (fun fok =>
+            Expr.jump j5 (Arg.imm 0, Arg.var fok.1, ())) .auto)
           (Expr.jump j5 (Arg.var st.di, Arg.imm true, ()))) m := by
   have inv := hox.inv_ovf
   have hc0M : h0.CfgEq hMem0 := inv.cfg_eq.symm.trans inv.cfg_mem
@@ -452,7 +452,7 @@ private theorem ovf_call_push_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mM : M
         (@Expr.call _ _ [i64] "kissat_propagate_watch_overflow"
           [i64, i32, i32, i32] [.bool]
           (Arg.var ctx.hp, Arg.var repl, Arg.var other, Arg.var cref, ())
-          fun psh => Expr.jump j6 (Arg.var psh.1, ()))
+          (fun psh => Expr.jump j6 (Arg.var psh.1, ())) .auto)
         (Expr.jump j6 (Arg.imm false, ()))) mM := by
   have inv := hmid.inv0
   have hcvM : hM.cur_vars = h0.cur_vars := by rw [hmid.heqhM]; rfl

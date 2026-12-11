@@ -180,14 +180,16 @@ public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec
 public import LeanQbe.T.Frontend.MiniRustSpec.Compile
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMem
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
 public import LeanQbe.T.Frontend.MiniRustSpec.Examples
+public import LeanQbe.T.Frontend.MiniRustSpec.RegSem
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneas
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasBase
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasStmt
+public import LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit
+public import LeanQbe.T.Frontend.MiniRustSpec.StepKit
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.All
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.EnumWfCheck
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.LangStep
@@ -211,6 +213,7 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.Collections
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.ITree
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.Primitives
 public import LeanQbe.T.Frontend.MiniRustSpec.UpstreamWp
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
 public import LeanQbe.T.GvnLemmas
@@ -403,6 +406,7 @@ public import LeanQbe.T.MainCertFlatDecode
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
+public import LeanQbe.T.MainCertLayoutStaged
 public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc

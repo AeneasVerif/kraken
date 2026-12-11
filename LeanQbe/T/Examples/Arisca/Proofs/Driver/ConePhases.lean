@@ -280,7 +280,7 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
 
 @[expose] public def coneFindLoop : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
-  | _ + 1, @Expr.call _ _ _ _ _ [.bool] _ k =>
+  | _ + 1, @Expr.call _ _ _ _ _ [.bool] _ k _ =>
     match k (true, ()) with
     | .jnz _ t _ => t
     | _ => .ret (Arg.imm false, ())
@@ -288,9 +288,9 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
 
 @[expose] public def coneLoopExpr (cx : Val i64) (root k : Val i32) : Expr Val Cont [.bool] :=
   match ar_do_cone_body Val Cont (cx, ()) with
-  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 =>
+  | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 _ =>
     match k1 (true, root, ()) with
-    | .jnz _ (@Expr.call _ _ _ _ _ [.bool, .bits 32] _ k2) _ =>
+    | .jnz _ (@Expr.call _ _ _ _ _ [.bool, .bits 32] _ k2 _) _ =>
       match k2 (true, k, ()) with
       | .jnz _ e _ => coneFindLoop 30 e
       | _ => .ret (Arg.imm false, ())
@@ -307,7 +307,7 @@ private def coneAfterNwExpr (cx : Val i64) (root k i v : Val i32) (okL : Val .bo
   match coneLoopExpr cx root k with
   | .group (sig := [[.bool, .bits 32]]) bL _ =>
     match coneFindJnz 5 (Blocks.get (bL (J, ())) .here (okL, i, ())) with
-    | .jnz _ (@Expr.call _ _ _ _ _ [.bool, .bits 32] _ kNw) _ =>
+    | .jnz _ (@Expr.call _ _ _ _ _ [.bool, .bits 32] _ kNw _) _ =>
       match kNw (true, v, ()) with
       | .jnz _ t _ => t
       | e => e
@@ -361,7 +361,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
       aL.tMemOf sL ⋆ aL.qMemOf sL ⋆ R) mL)
     (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_store_rule" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var root, ()) fun p => Expr.ret (Arg.var p.fst, ())) mL := by
+      (Arg.var cx, Arg.var root, ()) (fun p => Expr.ret (Arg.var p.fst, ())) .auto) mL := by
   have ⟨htm0_l, htm1_l, _, htl0_l, hth0_l, _, htl1_l, hth1_l, hp0_l, hp1_l, _⟩ := hcap0
   have ⟨htm0L, htm1L, _, htl0L, hth0L, _, htl1L, hth1L, hp0L, hp1L, _⟩ := hlenL
   let Rstore : Mem 64 → Prop :=
@@ -513,8 +513,8 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
       wp Γ Q X kTrue mA)
     (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var sym, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) m := by
+      (Arg.var cx, Arg.var sym, ())
+      (fun p => Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) .auto) m := by
   have ⟨htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l, hp0_l, hp1_l,
     hqs_l, hql_l, hqh_l, hqm_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l,
     htbx_l, hix_eq⟩ := hcap0
@@ -712,8 +712,8 @@ private theorem cone_apply_v_wp {Γ : LeanQbe.T.Env}
       wp Γ Q X kTrue mA)
     (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var (2#32 * v), ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) m' := by
+      (Arg.var cx, Arg.var (2#32 * v), ())
+      (fun p => Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) .auto) m' := by
   have hoff_adr4 : BitVec.setWidth 64 off * 4#64 = BitVec.ofNat 64 (4 * off.toNat) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm off.toNat 4]

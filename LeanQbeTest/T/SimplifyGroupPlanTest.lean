@@ -55,6 +55,8 @@ def tflatGroupDepth {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => max (tflatGroupDepth t) (tflatGroupDepth e)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => 1 + max (tblocksGroupDepth bs) (tflatGroupDepth k)
+  | .roAddr _ k | .callTable _ _ _ _ k => tflatGroupDepth k
+  | .stackalloc _ _ _ body k => max (tflatGroupDepth body) (tflatGroupDepth k)
 
 def tblocksGroupDepth {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -68,6 +70,8 @@ def tflatGroupCount {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => tflatGroupCount t + tflatGroupCount e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => 1 + tblocksGroupCount bs + tflatGroupCount k
+  | .roAddr _ k | .callTable _ _ _ _ k => tflatGroupCount k
+  | .stackalloc _ _ _ body k => tflatGroupCount body + tflatGroupCount k
 
 def tblocksGroupCount {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

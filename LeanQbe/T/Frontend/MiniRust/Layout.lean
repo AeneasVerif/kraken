@@ -39,15 +39,6 @@ namespace PtrSize
   | .p32 => 4
   | .p64 => 8
 
-/-- Pointer width in bits (`32` for `p32`, `64` for `p64`). -/
-@[reducible] def bits : PtrSize → Nat
-  | .p32 => 32
-  | .p64 => 64
-
-/-- Corresponding `LeanQbe.T.Ty` bitvector type for a pointer. -/
-@[reducible] def toQbeTy (ps : PtrSize) : LeanQbe.T.Ty :=
-  .bits ps.bits
-
 end PtrSize
 
 /-- MiniRust little-endian target specification parameterized by pointer size. -/
@@ -59,12 +50,6 @@ namespace TargetSpec
 
 /-- Pointer size in bytes. -/
 @[reducible] def ptrBytes (tgt : TargetSpec) : Nat := tgt.ptrSize.bytes
-
-/-- Pointer width in bits. -/
-@[reducible] def ptrBits (tgt : TargetSpec) : Nat := tgt.ptrSize.bits
-
-/-- 32-bit little-endian target (e.g., RV32 Baochip-1x). -/
-def rv32 : TargetSpec := ⟨.p32⟩
 
 /-- 64-bit little-endian target (e.g., x86-64 / AArch64). -/
 def x64 : TargetSpec := ⟨.p64⟩
@@ -143,12 +128,6 @@ namespace IntType
 
 end IntType
 
-/-- Memory layout descriptor (`size` and `align`, both in bytes). -/
-structure Layout where
-  size : Nat
-  align : Nat
-  deriving DecidableEq, Repr, Inhabited
-
 /-- Round `n` up to a multiple of `a` (no-op when `a ≤ 1`). -/
 def alignUp (n a : Nat) : Nat :=
   if a ≤ 1 then n else ((n + a - 1) / a) * a
@@ -166,35 +145,6 @@ inductive MrType where
   deriving Repr, Inhabited
 
 namespace MrType
-
-/-- Zero-sized unit type `()`. -/
-def unit : MrType := .tuple []
-
-mutual
-  /-- Structural boolean equality on `MrType`. -/
-  def beq : MrType → MrType → Bool
-    | .int a, .int b => a == b
-    | .bool, .bool => true
-    | .ptr, .ptr => true
-    | .tuple fs1, .tuple fs2 => beqList fs1 fs2
-    | .array e1 n1, .array e2 n2 => beq e1 e2 && (n1 == n2)
-    | .enum t1 vs1, .enum t2 vs2 => (t1 == t2) && beqVariants vs1 vs2
-    | _, _ => false
-
-  /-- Structural boolean equality on `List MrType`. -/
-  def beqList : List MrType → List MrType → Bool
-    | [], [] => true
-    | x :: xs, y :: ys => beq x y && beqList xs ys
-    | _, _ => false
-
-  /-- Structural boolean equality on enum variant field lists. -/
-  def beqVariants : List (List MrType) → List (List MrType) → Bool
-    | [], [] => true
-    | x :: xs, y :: ys => beqList x y && beqVariants xs ys
-    | _, _ => false
-end
-
-instance : BEq MrType := ⟨MrType.beq⟩
 
 mutual
   /-- Compute alignment in bytes for a `MrType` under target `tgt` (always `≥ 1`). -/
@@ -245,25 +195,9 @@ mutual
         max vEnd (sizeVariantsEnd tgt tagSize vs)
 end
 
-/-- Combined `Layout` (`size`, `align`) for a `MrType` under `tgt`. -/
-def layout (tgt : TargetSpec) (t : MrType) : Layout :=
-  ⟨t.size tgt, t.align tgt⟩
-
 /-- Stride in bytes between consecutive elements of an array `[T; N]`. -/
 def elemStride (tgt : TargetSpec) (t : MrType) : Nat :=
   alignUp (t.size tgt) (t.align tgt)
-
-/-- Byte offset of field `idx` inside a tuple `fs` starting from byte cursor `cursor`. -/
-def fieldOffsetFrom (tgt : TargetSpec) (cursor : Nat) : List MrType → Nat → Option Nat
-  | [], _ => none
-  | t :: _, 0 => some (alignUp cursor (t.align tgt))
-  | t :: ts, k + 1 =>
-      let off := alignUp cursor (t.align tgt)
-      fieldOffsetFrom tgt (off + t.size tgt) ts k
-
-/-- Byte offset of field `idx` inside a tuple `fs`. -/
-def fieldOffset (tgt : TargetSpec) (fs : List MrType) (idx : Nat) : Option Nat :=
-  fieldOffsetFrom tgt 0 fs idx
 
 end MrType
 
@@ -276,15 +210,6 @@ inductive MrByte where
   | uninit
   | init (val : UInt8)
   deriving DecidableEq, Repr, Inhabited
-
-namespace MrByte
-
-/-- Extract concrete `UInt8` if initialized, else `none` (reading uninit is UB). -/
-def getInit? : MrByte → Option UInt8
-  | .uninit => none
-  | .init b => some b
-
-end MrByte
 
 /-- Encode a natural number `v` into `n` little-endian `UInt8` bytes. -/
 def encodeNat : Nat → Nat → List UInt8
@@ -323,12 +248,12 @@ end
 
 public section
 
-theorem encodeNat_length : ∀ (n v : Nat), (encodeNat n v).length = n
+private theorem encodeNat_length : ∀ (n v : Nat), (encodeNat n v).length = n
   | 0, _ => rfl
   | n + 1, v => congrArg Nat.succ (encodeNat_length n (v / 256))
 
-theorem decodeNat_encodeNat : ∀ (n v : Nat), decodeNat (encodeNat n v) = v % 2 ^ (8 * n)
-  | 0, v => by simp [encodeNat, decodeNat, Nat.mod_one]
+private theorem decodeNat_encodeNat : ∀ (n v : Nat), decodeNat (encodeNat n v) = v % 2 ^ (8 * n)
+  | 0, v => (Nat.mod_one v).symm
   | n + 1, v => by
       dsimp only [encodeNat, decodeNat]
       rw [decodeNat_encodeNat n (v / 256)]
@@ -344,7 +269,7 @@ theorem encodeInt_length (sz : IntSize) (v : BitVec sz.bits) :
     (encodeInt sz v).length = sz.bytes :=
   encodeNat_length sz.bytes v.toNat
 
-theorem IntSize.eight_mul_bytes (sz : IntSize) : 8 * sz.bytes = sz.bits := by
+private theorem IntSize.eight_mul_bytes (sz : IntSize) : 8 * sz.bytes = sz.bits := by
   cases sz <;> rfl
 
 /-- Fundamental little-endian roundtrip theorem: decoding `encodeInt sz v` recovers `v`. -/
@@ -374,7 +299,7 @@ theorem intOfBytes_eq_decodeNat : ∀ (bs : List UInt8), Int.ofBytes bs = (decod
       omega
 
 /-- Compatibility between MiniRust's `encodeNat` and Kraken's `Int.toBytes`. -/
-theorem intToBytes_eq_encodeNat :
+private theorem intToBytes_eq_encodeNat :
     ∀ (k : Nat) (z : Int) (v : Nat),
       z % (2 : Int) ^ (8 * k) = ((v % 2 ^ (8 * k) : Nat) : Int) →
       Int.toBytes k z = encodeNat k v

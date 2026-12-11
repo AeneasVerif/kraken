@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.Compile
+public import LeanQbe.T.Frontend.MiniRustSpec.RegSem
 public import LeanQbe.T.WPLemmas
 
 /-!
@@ -14,11 +14,11 @@ Establishes the value and memory simulation relations between verbatim AeneasBel
 (`BasicMem X86_64`) and `LeanQbe.T` (`Kraken.Mem 64`), plus core arithmetic/comparison
 bridge lemmas:
 - **`ValRel` / `ValsRel`**: relates `MiniRust.Value BasicProv` to flat `LeanQbe.T.Val` tuples.
-- **`MemRel` / `AllocRefines` / `AllocsDisjoint` / `HasFreeAddr`**: byte-level refinement
+- **`MemRel` / `AllocRefines` / `AllocsDisjoint`**: byte-level refinement
   between `BasicMem X86_64` and `Kraken.Mem 64`.
-- **Arithmetic & Comparison Bridges**: `intToBitVec_bringInBounds`, `canRepresent_bringInBounds`,
-  `intToBitVec_add`/`sub`/`neg`/`mul`, `intToBitVec_toNat_unsigned`, `intToBitVec_toInt_signed`,
-  `letOp1_wp`/`letOp2_wp`, `cmp_relOp_eq`, `cmp_relOp_ptr_eq`.
+- **Arithmetic & Comparison Bridges**: `intToBitVec_bringInBounds`,
+  `intToBitVec_add`/`sub`/`neg`/`mul`/`udiv`/`urem`, `intToBitVec_toNat_unsigned`,
+  `intToBitVec_toInt_signed`, `letOp1_wp`/`letOp2_wp`, `cmp_relOp_eq`, `cmp_relOp_ptr_eq`.
 -/
 
 set_option autoImplicit false
@@ -75,12 +75,6 @@ def AllocsDisjoint (allocs : List (Allocation Unit Unit)) : Prop :=
     allocs[i].addr + Int.ofNat allocs[i].data.length ≤ allocs[j].addr ∨
     allocs[j].addr + Int.ofNat allocs[j].data.length ≤ allocs[i].addr
 
-/-- Finite-address-space headroom invariant ensuring `BasicMemory.allocate` can always
-instantiate demonic `pickInt` for frame-local stack allocations. -/
-def HasFreeAddr (mm : BasicMem X86_64) : Prop :=
-  ∃ base : Int, 0 < base ∧ base + 65536 < (2 : Int) ^ 64 ∧
-    ∀ a ∈ mm.allocations, a.live = true → a.addr + Int.ofNat a.data.length ≤ base
-
 /-- External memory refinement parameterized by the list of frame-local `AllocId`s
 (which are promoted to SSA registers rather than materialized in `Kraken.Mem 64`). -/
 def MemRelEx (localIds : List AllocId) (mm : BasicMem X86_64) (km : Mem 64) : Prop :=
@@ -116,33 +110,6 @@ theorem intToBitVec_bringInBounds (it : IntType) (x : Int)
       split
       · rw [Int.sub_emod_right, Int.emod_emod]
       · rw [Int.emod_emod]
-
-theorem canRepresent_bringInBounds (it : IntType) (x : Int)
-    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) :
-    it.canRepresent (it.bringInBounds x) = true := by
-  unfold IntType.canRepresent SpecInt.inBounds IntType.bringInBounds SpecInt.bringInBounds
-  have hnz : it.size.isZero = false := by
-    unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
-  simp only [hnz, Bool.false_eq_true, Bool.not_false, Bool.true_and, ↓reduceIte, beq_iff_eq,
-    emod_eq_mod]
-  cases it.signed with
-  | Unsigned => exact (Int.emod_emod x _).symm
-  | Signed =>
-      dsimp only
-      split
-      · rename_i hge
-        rw [Int.sub_emod_right, Int.emod_emod]
-        simp only [hge, ↓reduceIte]
-      · rename_i hlt
-        rw [Int.emod_emod]
-        simp only [hlt, ↓reduceIte]
-
-theorem bringInBounds_of_canRepresent {it : IntType} {x : Int}
-    (hrep : it.canRepresent x = true) : it.bringInBounds x = x := by
-  unfold IntType.canRepresent SpecInt.inBounds at hrep
-  unfold IntType.bringInBounds
-  rw [Bool.and_eq_true, beq_iff_eq] at hrep
-  exact hrep.2.symm
 
 theorem intToBitVec_add (it : IntType) (a b : Int) :
     intToBitVec it (a + b) = intToBitVec it a + intToBitVec it b := by
@@ -229,33 +196,11 @@ theorem intToBitVec_mul (it : IntType) (a b : Int) :
 theorem intToBitVec_toNat_unsigned (it : IntType) (x : Int)
     (hs : it.signed = .Unsigned) (hrep : it.canRepresent x = true) :
     0 ≤ x ∧ x < (2 ^ (it.size.raw * 8) : Nat) ∧ (intToBitVec it x).toNat = x.toNat := by
-  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds at hrep
-  rw [hs] at hrep
-  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, emod_eq_mod, intOfNat_eq_cast] at hrep
-  rcases hrep with ⟨hnz, hxeq⟩
-  simp only [hnz, Bool.false_eq_true, ↓reduceIte] at hxeq
-  have hM : 0 < 2 ^ (it.size.raw * 8) := Nat.two_pow_pos _
-  have hm : (0 : Int) < (2 ^ (it.size.raw * 8) : Nat) := by omega
-  have hlo : 0 ≤ x := hxeq ▸ Int.emod_nonneg x (Int.ne_of_gt hm)
-  have hhi : x < (2 ^ (it.size.raw * 8) : Nat) := hxeq ▸ Int.emod_lt_of_pos x hm
+  obtain ⟨hlo, hhi⟩ := canRepresent_unsigned_bounds it x hs hrep
   refine ⟨hlo, hhi, ?_⟩
   unfold intToBitVec
   simp only [BitVec.toNat_ofNat, emod_eq_mod, intOfNat_eq_cast]
-  rw [← hxeq, Nat.mod_eq_of_lt (by omega)]
-
-/-- Any natural `n < 2 ^ (it.size.raw * 8)` is representable in an unsigned scalar `IntType`. -/
-theorem canRepresent_ofNat_unsigned (it : IntType)
-    (hs : it.signed = .Unsigned)
-    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
-    {n : Nat} (hlt : n < 2 ^ (it.size.raw * 8)) :
-    it.canRepresent (Int.ofNat n) = true := by
-  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds
-  rw [hs]
-  have hnz : it.size.isZero = false := by
-    unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
-  simp only [hnz, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte, beq_iff_eq]
-  change Int.ofNat n = Int.ofNat n % Int.ofNat (2 ^ (it.size.raw * 8))
-  rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, ← Int.natCast_emod, Nat.mod_eq_of_lt hlt]
+  rw [Int.emod_eq_of_lt hlo hhi, Nat.mod_eq_of_lt (by omega)]
 
 /-- `intToBitVec` on a non-negative `n < 2 ^ (it.size.raw * 8)` equals `BitVec.ofNat _ n`. -/
 theorem intToBitVec_ofNat_unsigned (it : IntType) {n : Nat}
@@ -373,6 +318,72 @@ theorem cmp_relOp_ptr_eq {rop : RelOp} {cop : CmpOp} {b : Bool} {l r : Int}
       apply Bool.eq_iff_iff.mpr
       simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq]
       try omega)
+
+theorem intToBitVec_udiv (it : IntType) {l r : Int}
+    (hs : it.signed = .Unsigned)
+    (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) (hr0 : r ≠ 0) :
+    intToBitVec it r ≠ 0 ∧
+      intToBitVec it (SpecInt.tdiv l r) = intToBitVec it l / intToBitVec it r := by
+  obtain ⟨hll, hlh, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
+  obtain ⟨hrl, hrh, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
+  refine ⟨?_, ?_⟩
+  · intro h0
+    have := congrArg BitVec.toNat h0
+    rw [hrn] at this
+    have hz : (0 : BitVec (it.size.raw * 8)).toNat = 0 := rfl
+    rw [hz] at this
+    omega
+  · apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_udiv, hln, hrn]
+    have htdiv : SpecInt.tdiv l r = ((l.toNat / r.toNat : Nat) : Int) := by
+      unfold SpecInt.tdiv
+      rw [← Int.toNat_of_nonneg hll, ← Int.toNat_of_nonneg hrl]
+      rfl
+    rw [htdiv]
+    unfold intToBitVec
+    simp only [BitVec.toNat_ofNat, Int.ofNat_eq_natCast]
+    have hq_lt : l.toNat / r.toNat < 2 ^ (it.size.raw * 8) :=
+      Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by omega)
+    have hmod :
+        (((l.toNat / r.toNat : Nat) : Int).emod ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat =
+          l.toNat / r.toNat := by
+      change (((l.toNat / r.toNat : Nat) : Int) % ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat = _
+      rw [← Int.natCast_emod, Nat.mod_eq_of_lt hq_lt]
+      rfl
+    rw [hmod, Nat.mod_eq_of_lt hq_lt]
+
+theorem intToBitVec_urem (it : IntType) {l r : Int}
+    (hs : it.signed = .Unsigned)
+    (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) (hr0 : r ≠ 0) :
+    intToBitVec it r ≠ 0 ∧
+      intToBitVec it (SpecInt.tmod l r) = intToBitVec it l % intToBitVec it r := by
+  obtain ⟨hll, hlh, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
+  obtain ⟨hrl, hrh, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
+  refine ⟨?_, ?_⟩
+  · intro h0
+    have := congrArg BitVec.toNat h0
+    rw [hrn] at this
+    have hz : (0 : BitVec (it.size.raw * 8)).toNat = 0 := rfl
+    rw [hz] at this
+    omega
+  · apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_umod, hln, hrn]
+    have htmod : SpecInt.tmod l r = ((l.toNat % r.toNat : Nat) : Int) := by
+      unfold SpecInt.tmod
+      rw [← Int.toNat_of_nonneg hll, ← Int.toNat_of_nonneg hrl]
+      rfl
+    rw [htmod]
+    unfold intToBitVec
+    simp only [BitVec.toNat_ofNat, Int.ofNat_eq_natCast]
+    have hq_lt : l.toNat % r.toNat < 2 ^ (it.size.raw * 8) :=
+      Nat.lt_of_le_of_lt (Nat.mod_le _ _) (by omega)
+    have hmod :
+        (((l.toNat % r.toNat : Nat) : Int).emod ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat =
+          l.toNat % r.toNat := by
+      change (((l.toNat % r.toNat : Nat) : Int) % ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat = _
+      rw [← Int.natCast_emod, Nat.mod_eq_of_lt hq_lt]
+      rfl
+    rw [hmod, Nat.mod_eq_of_lt hq_lt]
 
 end
 

@@ -24,7 +24,7 @@ flowchart TD
   MITER["Full Step Miter origCec2BA (1.93 MB, 227,137 gates, 13,867 outs)<br/>NativeShardCover (48 trim + cover) + NativeMulCut v2 (2 cut + MCL1)<br/>+ Tier1.Host.CecX64 (48 pos + 6 mut) + Tier1.Host.AriscaWasmX64 (4 BVP1 lanes)"]
 
   BRIDGE["Cec/Netlist/SiliconMiterBridge (<= std3, 0 FrontEndLowering)<br/>baochip1xSiliconCorrectness_of_zero_gap_posts + kernel BijectiveRMap 11548"]
-  VER["Bao1x/Verify/* (331/331 bao1x.txt <= std3)<br/>Baochip1xCorrectnessSpec + SiliconDatasheetTheorems + Baochip1xRefinesRv32"]
+  VER["Bao1x/Verify/* (327/327 bao1x.txt <= std3)<br/>Baochip1xCorrectnessSpec + SiliconDatasheetTheorems + Baochip1xRefinesRv32"]
   THM["tier1/Bao1xNetlist/LiveWholeChip.lean<br/>Live.baochip1x_silicon_verified (CLOSED ZERO-HYPOTHESIS GROUND THM)<br/>(<= std3 + 112 _native_obs across 8 verified x86-64 images)"]
 
   NL -->|"NativeHmacHkdf SHA-256"| VSP
@@ -49,7 +49,7 @@ flowchart TD
 
 | Layer | Modules / Artifacts | Trust Assumption | Verification / Audit Mechanism |
 | :--- | :--- | :--- | :--- |
-| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts}`, `tier1/Bao1xNetlist/{WholeAttest,Layer4Bridge}` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`331/331`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
+| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts}`, `tier1/Bao1xNetlist/{WholeAttest,Layer4Bridge}` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`327/327`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
 | **2. `8` Verified x86-64 JIT Images** | `NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordAig`, `NativeShardCover`, `NativeMulCut`, `Tier1.Host.CecX64`, `Tier1.Host.AriscaWasmX64` | Machine-checked QBE→x86-64 proofs + narrow `_native_obs` execution axiom | Pinned image digests via `LeanQbe.Attest.runExec(Batch)`; `auditStd3PlusNativeObs` enforces `imgs == 8` and strictly `<= std3` + `112` `_native_obs` on `Live.baochip1x_silicon_verified` (+ `6` mut obs). |
 | **3. TSMC Cell Library & Disk Artifacts** | `Netlist/StdCells{51,Seq}.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v`, `Netlist/CellLibAudit.lean`, `tier1/Bao1xNetlist/WrapperAudit.lean` | Auditable TCB (`~1,000` LOC Lean + `203` LOC Verilog) | Verified x86-64 `sha256HashProc` fail-closed check wired into `SiliconArtifactRoot`; `13` `CellLibAudit` + `12/12` in-kernel `WrapperAudit` `RawNetlistReactiveRound` proofs. |
 | **4. Front-End Lowering Boundary** | **Eliminated (`0` unproved lowering hypotheses)** | **Fully Discharged** | Closed end-to-end by `QuartzWordCerts` + `WordAigNative` (left), `VerilogSpanNative` + `ElabAigNative` (right), `ShardCoverNative` + `MulCutNative` v2 (miter), and `SiliconMiterBridge` (composition). |
@@ -91,7 +91,7 @@ The as-manufactured silicon target is `cram_axi` inside `vex-redacted-clean.v` (
 ## 5. Quick Verification Commands
 
 ```bash
-# 1. Audit all 272 Tier-0 Bao1x headlines (<= std3, no netlist required)
+# 1. Audit all 327 Tier-0 Bao1x headlines (<= std3, no netlist required)
 lake build audit_axioms
 lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 

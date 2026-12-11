@@ -33,7 +33,7 @@ and `hNoEbreakAll` across all four Baochip-1x hardware tiers:
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -316,7 +316,7 @@ theorem pipeGhostInv_append_left {img pad : ByteArray} {baseAddr : BitVec 32}
     codeMemHasImg := physMemHasBytes_append_left h.codeMemHasImg }
 
 /-- M2 data-memory domain containment predicate on `Kraken.RISCV.MachineState 32`. -/
-def KrakenDmemInM2 (ks : Kraken.RISCV.MachineState 32) : Prop :=
+@[expose] def KrakenDmemInM2 (ks : Kraken.RISCV.MachineState 32) : Prop :=
   ∀ a : BitVec 32, ks.data.dmem.get? a ≠ none → InM2Addr a
 
 private theorem mapM_id_mem_some {α : Type} {f : Nat → Option α} :
@@ -418,8 +418,8 @@ private theorem opInterp_preserves_dmem_dom [Kraken.Labels] (op : Operation) (p 
       (jmp t d').All Q → (jmp t d').All (fun s => Q s ∧ KrakenDmemInM2 s))
     (h : (op.interp .rv32im p d next jmp).All Q) :
     (op.interp .rv32im p d next jmp).All (fun s => Q s ∧ KrakenDmemInM2 s) := by
-  rcases d with ⟨regs, dmem⟩; dsimp only at hDom h ⊢
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  rcases d with ⟨regs, dmem, csrs⟩; dsimp only at hDom h ⊢
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h ⊢
   all_goals first
     | exact hNext _ hDom h
@@ -434,9 +434,9 @@ private theorem opInterp_preserves_dmem_dom [Kraken.Labels] (op : Operation) (p 
        | exact False.elim h
        | (simp only [hb]; exact hJmp _ _ hDom h)
        | (simp only [hb]; exact hNext _ hDom h))
-    | exact machineData_load_preserves_dom _ _ (d := ⟨regs, dmem⟩) hDom
+    | exact machineData_load_preserves_dom _ _ (d := ⟨regs, dmem, csrs⟩) hDom
         (fun _ _ hD' h0 => hNext _ hD' h0) h
-    | exact machineData_store_preserves_dom _ _ (d := ⟨regs, dmem⟩) hDom hNext h
+    | exact machineData_store_preserves_dom _ _ (d := ⟨regs, dmem, csrs⟩) hDom hNext h
 
 /-- Every `Kraken.RISCV.byteStep1 .rv32im` step preserves `KrakenDmemInM2`. -/
 theorem byteStep1_preserves_dmemInM2 {img : ByteArray} {baseAddr : BitVec 32}

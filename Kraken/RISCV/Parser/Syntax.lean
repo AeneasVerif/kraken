@@ -303,6 +303,42 @@ declare_syntax_cat riscv_fence_tso_op (behavior := both)
 /-- Total Store Ordering fence (`FENCE 0x3#4 0x3#4`). -/
 syntax_affixed "fence.tso" : riscv_fence_tso_op
 
+/-- Load-reserved word mnemonic (`lr.w`, RV32A). -/
+declare_syntax_cat riscv_lr_w_op (behavior := both)
+syntax_affixed "lr.w" : riscv_lr_w_op
+
+/-- Store-conditional word mnemonic (`sc.w`, RV32A). -/
+declare_syntax_cat riscv_sc_w_op (behavior := both)
+syntax_affixed "sc.w" : riscv_sc_w_op
+
+/-- Atomic memory operation word mnemonics (`amo*.w`, RV32A). -/
+declare_syntax_cat riscv_amo_w_op (behavior := both)
+syntax_affixed "amoswap.w" : riscv_amo_w_op
+syntax_affixed "amoadd.w" : riscv_amo_w_op
+syntax_affixed "amoxor.w" : riscv_amo_w_op
+syntax_affixed "amoand.w" : riscv_amo_w_op
+syntax_affixed "amoor.w" : riscv_amo_w_op
+syntax_affixed "amomin.w" : riscv_amo_w_op
+syntax_affixed "amomax.w" : riscv_amo_w_op
+syntax_affixed "amominu.w" : riscv_amo_w_op
+syntax_affixed "amomaxu.w" : riscv_amo_w_op
+
+/-- Zicsr register-operand mnemonics (`csrrw`, `csrrs`, `csrrc`). -/
+declare_syntax_cat riscv_csr_reg_op (behavior := both)
+syntax &"csrrw" : riscv_csr_reg_op
+syntax &"csrrs" : riscv_csr_reg_op
+syntax &"csrrc" : riscv_csr_reg_op
+
+/-- Zicsr immediate-operand mnemonics (`csrrwi`, `csrrsi`, `csrrci`). -/
+declare_syntax_cat riscv_csr_imm_op (behavior := both)
+syntax &"csrrwi" : riscv_csr_imm_op
+syntax &"csrrsi" : riscv_csr_imm_op
+syntax &"csrrci" : riscv_csr_imm_op
+
+/-- Bao1x L1 data-cache flush mnemonic (`cflush.d.l1`). -/
+declare_syntax_cat riscv_cflush_op (behavior := both)
+syntax_affixed "cflush.d.l1" : riscv_cflush_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
@@ -353,6 +389,17 @@ syntax riscv_fence_tso_op : riscv_instr
 syntax &"pause" : riscv_instr
 syntax &"ecall" : riscv_instr
 syntax &"ebreak" : riscv_instr
+-- A extension (32-bit word atomics)
+syntax withPosition(riscv_lr_w_op ppSpace lineEq riscv_reg ", " lineEq "(" riscv_reg ")") : riscv_instr
+syntax withPosition(riscv_sc_w_op ppSpace lineEq riscv_reg ", " lineEq riscv_reg ", " lineEq "(" riscv_reg ")") : riscv_instr
+syntax withPosition(riscv_amo_w_op ppSpace lineEq riscv_reg ", " lineEq riscv_reg ", " lineEq "(" riscv_reg ")") : riscv_instr
+-- Zicsr extension
+syntax withPosition(riscv_csr_reg_op ppSpace lineEq riscv_reg ", " lineEq riscv_imm ", " lineEq riscv_reg) : riscv_instr
+syntax withPosition(riscv_csr_imm_op ppSpace lineEq riscv_reg ", " lineEq riscv_imm ", " lineEq riscv_imm) : riscv_instr
+-- Machine-mode privileged & Bao1x cache-management
+syntax &"mret" : riscv_instr
+syntax &"wfi" : riscv_instr
+syntax riscv_cflush_op : riscv_instr
 
 /-- RISC-V directive (label declaration, instruction, or Lean term antiquotation). -/
 declare_syntax_cat riscv_directive (behavior := both)

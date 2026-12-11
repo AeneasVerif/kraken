@@ -29,8 +29,41 @@ Concise provenance for verified benchmark and elaboration-speedup milestones lan
     `aiger_cec_lean`, `sh3_stress_lean`), `LowerSound2c`/`LowerSound2d` diets preserved (`66K` /
     `84K`), `90/90 <= std3`, `0` `Claims` diff, `0/17` firewall, `preflight OK`.
 
-### Sundance Certified Solver Speedups & Sweeps (`SUN-FID-1d`, `SUN-FID-1e-simplex`)
+### Sundance Certified Solver Speedups & Sweeps (`strat10k` Ratchet, `SUN-FID-1c/1d/1e/1f`)
 
+- **Post-Landing `strat10k` DevRez Certified Sweep (`9cc1c2e37`, `2026-12-11`):**
+  - Full `10,000`-instance (`41` SMT-LIB2 logics, `@ 10.0 s`) 6-lane `--full-4stage --dual-check`
+    sweep (`60,000` tasks, `1,067.5 s`) on DevRez **AMD EPYC 9B45** (`Zen 5`,
+    `tjbp32.prod.google.com`, `clang 23.1.3 -O3`) post `SUN-FID-1d`, Audit R64 `PROB.ASSERTS`
+    lockdown, `SUN-FID-1e-simplex`, Audit R66 `FarkasEmit` bounds, `SUN-FID-1f` (`cc7a48183`),
+    `SUN-FID-1c` (`07b3a9225`), and `fix/r72-sundance-oom-cleanup` (`35fbdcb30`), plus a full
+    `10,000`-instance `--mode certified` (`sundance_solve_and_check`) + `--mode solve-only` parity
+    audit; full per-logic tables and next-target ranking in
+    [sundance_deviation_ledger.md](sundance_deviation_ledger.md).
+  - **Headline Results & Integrity:** **`sun_qbe_x64` solved `3,383 / 10,000`** (`1,704` SAT +
+    `1,679` certified UNSAT, **`+422`** vs `2,961` at `cfdae29e3`, **2.22×** `sundance_upstream`'s
+    `1,527`, beating upstream on `+2,275` instances; `sun_c0_x64`: `3,387 / 10,000`, `QBE/C0`
+    `W-GM(20ms) = 1.0128x`). **`0` cert failures, `0` standalone checker failures (`1,679/1,679`
+    accepted by both `sun_chk_qbe` and `sun_chk_c0`), `0` accepted FALSE-SAT (`53` raw-SAT models
+    caught and fail-closed by `check-model`), `0` cross-lane contradictions, `0` OOMs/errors**.
+  - **Upstream-Parity Ratchet & 4-Stage Overhead:** Remaining upstream-solved gap **`511 -> 419`**
+    (`1,108/1,527` common solved; strictly post-R64 `PROB.ASSERTS`-clean; `QF_UF` slashed
+    `106 -> 36`, `QF_BOOL` `26 -> 12`, `QF_IDL` `43 -> 29`, `UFLIA` `18 -> 8`, `UFDTLIA` `99 -> 64`,
+    while `177` UNSATs in `419` — and `426` globally — already solve in `solve-only` and now
+    honestly fail closed pending verified `CheckCoreExt` trichotomy/`ITE`/`DISTINCT`/`arity > 2`
+    rules). Certified overhead `(se+chk)/so`: **`1.3717x`** on `1,679` UNSAT (`sun_chk_qbe`, gm
+    `1.362x`; `1.3395x` on `sun_chk_c0`; **`1.2740x`** across all `3,383` solved; `1.2480x` UNSAT
+    excluding `2` `QF_UFBV` `bv_pouring.2` `subArt` and `1` `QF_BV` `soft_float` outliers).
+- **`SUN-FID-1c` (`07b3a9225` / PR `32273841f`, `2026-12-10`):**
+  - Reconciled `QF_UF` binary VSIDS max-heap + Luby restarts, verified `STEP_SUB_ART`/`STEP_SUB_CC`
+    / `PUSH` / `POP` certification for Bool constants & binary `distinct`, and fail-closed
+    `PROB.ASSERTS`-clean gating (`QF_UF` upstream-missed slashed `106 -> 36`, `SD-006` `7 -> 0`
+    closed).
+- **`SUN-FID-1f` (`cc7a48183` / PR `3702c175b`, `2026-12-10`):**
+  - Incremental two-pointer `lira_row_set_sorted` (`3.19s -> 0.04s` on `RwMutex`), hash-indexed
+    `lira_intern_slack`, and binary max-heap `ws_pick_decision` + blocking-literal watch lists
+    (`+17` certified solves `212 -> 229`, `1.84x` total / `1.79x` geomean, `6.28x` `RwMutex`,
+    `4.07x` `vlsat3`).
 - **`SUN-FID-1e-simplex` (`96dbfb5bd` / PR `20e76caf5`, `2026-12-10`):**
   - Lazy LRA model materialization (`lra_simplex_check` feasibility-only, materializing only on
     integral SAT in `LiraBb`), sparsest-column simplex pivots (first `n_rows` pivots, then Bland's
@@ -134,6 +167,84 @@ Concise provenance for verified benchmark and elaboration-speedup milestones lan
 | `SATLIB` | `50,304` | `50,280 / 50,280 / 50,280` | `1.0024× / 1.0132×` | `50,280 / 50,280 / 50,280` | `0.9881× / 0.9055×` |
 | `GBD (SAT Comp 2002–2026 + Untracked)` | `25,080` | `12,134 / 12,032 / 12,054` | `0.9866× / 1.0077×` | `11,297 / 11,390 / 11,392` | `0.9251× / 0.8793×` |
 | `SMT/HW/SV` | `855` | `825 / 825 / 825` | `0.9888× / 0.9719×` | `813 / 820 / 821` | `0.9517× / 0.7898×` |
+
+---
+
+## Full-Archive Pure-Lean `Pack64VM` Kissat Benchmark (`21f77d55a`, `2026-12-11`, Post-`IC-3` & Post-`SA-3`)
+
+- **Base Commit & Date:** `21f77d55afbb7ae461d8c0b44c5c8141b7821fef` (`21f77d55a`, `2026-12-11`),
+  post-`IC-3` (`4c51c6062`, `callTable` opcode `131` -> `.doCallTable`), post-`SA-3` (`92ebfad0f`,
+  `stackAddr` opcode `132` / `packArm132` + `CallBank.sp`), and post-`c68737518`
+  (`Mem*Kernel` inline & standalone `List.reverse` C99 shim fixes).
+- **`Pack64VM` Invariants (`scripts/check_pack64_vm.py`):**
+  - Source: `dispatch=flat_packop`, `flat_arms=162` (including opcodes `131` and `132`),
+    `wildcards=1`, `runtime_args=6<=6`.
+  - Compiled objects (`Pack64VMStep.c.o.export + Pack64VM.c.o.export + Pack64SuperChain.c.o.export`,
+    `source=local`): `hot_funcs=140`, `opcode_jmp*=[stepPacked:1, redArg:1, loop:1]`,
+    `rodata={'stepPacked': '0x2b8', 'stepPacked___redArg': '0x2b8', 'runPackedLoop___redArg': '0x400'}`,
+    `header_mod64=0..46 (47 B)`, `STRADDLE_64B=NO`.
+  - Static worker ELF64 (`kissat_fi_archive_worker_x86_64`, `1,473,816 B`,
+    `sha256=005704ce258a3d98ea21e445d1f291214d0e11d6afdc6a36471839376401cd56`, `0 PT_INTERP`,
+    `0 PT_DYNAMIC`, `unmodified_leanc_c=true`, `opt_pack64_c_invoked=false`,
+    `Pack64VM.c sha256=ca1146e3f1788695e6223e7526ed26d56a90e67cff6a18382782539a1325216a`,
+    `liblzma=built_source`): `opcode_jmp_tables=1`, `total_jmp*=1`, `ofbyte_calls=0`,
+    `header=0x2c6ed0 (mod64=16..43, 28 B)`, `STRADDLE_64B=NO`.
+  - Emitted `kissat.p64` (`508,066 B`, `sha256=789ba61ebc2b2c3d47eda0f8ca91ada8a4acf5a0bfc5f41a8f3da5f53f76367a`):
+    `vm_ir=fi`, `fns=419`, `insns=57,898`, `words_bytes=463,184`, `consts_bytes=728`,
+    `std_kernels=357`, `inputs_sha256=97e1e7cf0a9414a70eb02515db6c37b93bc3bcd3b3b1f7779b1bb7057d70dd3a`.
+- **Protocol & Hardware:**
+  - Canonical runner [`bench/kissat/run_fi_76k_devrez.sh`](../bench/kissat/run_fi_76k_devrez.sh)
+    in Mode `B2` (`@ 150.0 s` on the `63,239` `C1`-solved CNFs and `@ 15.0 s` on the `13,000` `C1`
+    timeouts/unknowns; `--max-work-mb 512`, LPT-ordered `76,239`-CNF archive streamed in-memory via
+    static `liblzma`). Paired against the Zen 5 `43629c2d1` native `C1`/`C0-direct`/`C4` dataset.
+  - Host: AMD EPYC Zen 5 (`tjbp32.prod.google.com`, `AMD EPYC 9B45 128-Core Processor`, CPU
+    family `26`, `512` CPUs across `2` sockets, `160` concurrent workers, cgroup
+    `memory.limit_in_bytes = 419,430,400,000`, `POST_BENCH_MEM_FAILCNT=0`, `worker wall_s=2,594.137 s`,
+    `409,508.9 s` total task wall time = `407,615.1 s` solver + `1,805.5 s` xz decode).
+  - Scope: Zen 5 (`x86_64`) only; AArch64 Mode `B2` was not run (`64` workers would exceed the `2 h`
+    DevRez lease window). `LeanQbe.T.Native.InterpVM` (`interpFlatCallBA`, the legacy fuel-bounded AST
+    interpreter) was not run over the `76,239`-CNF archive; its recorded speedup comparison against
+    `Pack64VM` is `61×`–`82×` on `LratBytes` (`e9ec84936`,
+    [LeanQbe/T/Examples/GrindCheckers/README.md](../LeanQbe/T/Examples/GrindCheckers/README.md#L167)).
+- **Soundness & Stability (`N = 76,239`):**
+  - `0` SAT/UNSAT disagreements (`disagreements=0` against archive expectations, `C1`, `C0-direct`,
+    and `C4`).
+  - `55,758 / 55,758` (`100.000%`) SAT witness models verified (`0` model verification failures).
+  - `0` crashes, `0` I/O errors (`io_err=0`), `0` OOM retries (`oom_retries=0`), `0` cgroup OOM
+    events (`POST_BENCH_MEM_FAILCNT=0`), clean lease release (`matched=0`).
+  - `41` `UNKNOWN` (`rc=0`) exits: `33` at the bounded `512 MiB` workspace cap (`15` in `C1`-solved,
+    `18` in `C1`-TO) plus `8` `16 MiB` `SATLIB` DIMACS parse edge cases.
+
+| Mode (`N = 76,239`, Zen 5 `x86_64`) | Solved (`%`) | SAT / UNSAT / TO / UNK | `PAR-2` | vs. `C1` (`W-GM / W-AM / Med / p90`, W–L) | vs. `C0-direct` (`W-GM / W-AM / Med / p90`, W–L) | vs. `C4` (`W-GM / W-AM / Med / p90`, W–L) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Mode `B2`** (`@150s` `C1`-solved / `@15s` `C1`-TO) | **`62,988`** (`82.62%`, `99.60%` of `C1`) | `55,758 / 7,230 / 13,210 / 41` | **`8.4386 s`** | `5.7658× / 9.5278× / 8.9182× / 11.2027×` (`+1 / -252`, `mut=62,987`) | `5.7853× / 9.3999× / 9.0208× / 11.6240×` (`+45 / -194`, `mut=62,943`) | `5.7678× / 9.4247× / 8.8412× / 11.5235×` (`+40 / -211`, `mut=62,948`) |
+| **Mode `A` projection** (`@15.0s` flat) | **`60,332`** (`79.14%`) | `54,215 / 6,117 / 15,866 / 41` | **`6.7315 s`** | `5.6242× / 9.5959× / 8.9053× / 10.8569×` (`+1 / -2,908`, `mut=60,331`) | `5.6572× / 9.9316× / 9.0100× / 11.2218×` (`+1 / -2,806`, `mut=60,331`) | `5.6373× / 9.8178× / 8.8260× / 11.0735×` (`+1 / -2,828`, `mut=60,331`) |
+| *(Pre-`IC-3`/`SA-3` `Pack64VM`, `d78a3c3b0`, Mode `B2`)* | `62,954` (`99.55%` of `C1`; `@15s`: `60,262`) | `55,732 / 7,222 / 13,249 / 36` | `8.6309 s` (`@15s`: `6.7667 s`) | `5.9851× / 9.9873× / 9.0666× / 14.1236×` (`mut=62,953`) | — | — |
+
+- *(Reference Zen 5 `43629c2d1` `@15s` native `PAR-2`: `C1 = 5.3883 s`, `C0-direct = 5.4237 s`, `C4 = 5.4177 s`. On the `N = 63,239` `C1`-solved `@150s` Mode `B1` subset, `Pack64VM` solves `62,987 / 63,239` with `PAR-2 = 4.0066 s` vs. `C1 = 0.3288 s`. Raw unfloored `GM` vs. `C1` in Mode `B2`: `7.9553×`; Mode `A` `@15s`: `7.8708×`. Unique `Pack64VM` Mode `B2` win over `@15s` `C1`/`C0-direct`/`C4`: `2017-2021_2020_influence-maximization_14069`, `SAT` in `10.220 s`, `model_ok=1`.)*
+
+#### `run_fi_76k_devrez.sh` Difficulty Buckets (`21f77d55a`, Mode `B2` vs. Zen 5 `C1`)
+
+| Native `C1` Bucket | Tasks | `C1` Solved | `Pack64VM` Solved | Mutual | `W-GM` (`20ms`) | `W-AM` | `Median` | `p90` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `<50ms` | `53,970` | `53,970` | `53,970` (`49,275 / 4,695`) | `53,970` | `5.24×` | `9.09×` | `8.85×` | `9.99×` |
+| `50-200ms` | `1,291` | `1,291` | `1,291` (`747 / 544`) | `1,291` | `12.62×` | `13.25×` | `11.24×` | `18.54×` |
+| `0.2-0.5s` | `3,111` | `3,111` | `3,111` (`2,716 / 395`) | `3,111` | `9.93×` | `10.03×` | `9.77×` | `14.20×` |
+| `0.5-1.5s` | `2,117` | `2,117` | `2,113` (`1,590 / 523`) | `2,113` | `10.33×` | `11.48×` | `9.74×` | `14.66×` |
+| `1.5-5s` | `1,405` | `1,405` | `1,324` (`673 / 651`) | `1,324` | `10.01×` | `10.52×` | `9.71×` | `14.20×` |
+| `5-15s` | `1,345` | `1,345` | `1,178` (`756 / 422`) | `1,178` | `8.58×` | `8.78×` | `8.97×` | `11.38×` |
+| `unpaired/C1-TO` | `13,000` | `0` | `1` (`1 / 0`) | `0` | `—` | `—` | `—` | `—` |
+| **ALL `C1`-Solved** | `63,239` | `63,239` | `62,987` (`55,757 / 7,230`) | `62,987` | **`5.77×`** | **`9.53×`** | **`8.92×`** | **`11.20×`** |
+
+#### Corpus Super-Group Breakdown (`21f77d55a`, Mode `B2` & `@15s`, `N = 76,239`)
+
+| Corpus Group | `N` | `Pack64VM` Mode `B2` (`SAT / UNSAT / TO / UNK`) | `@15s` Mode `A` | vs. `C1` (`W-GM / W-AM / Med`) | vs. `C0-direct` (`W-GM / W-AM`) | vs. `C4` (`W-GM / W-AM`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `SATLIB` | `50,304` | `50,280` (`47,485 / 2,795 / 16 / 8`) | `50,184` | `5.205× / 8.995× / 8.809×` | `5.204× / 9.064×` | `5.193× / 8.877×` |
+| `GBD (SAT Comp 2002–2026 + Untracked)` | `25,080` | `11,884` (`7,907 / 3,977 / 13,163 / 33`) | `9,374` | `9.368× / 9.550× / 10.434×` | `9.558× / 9.405×` | `9.489× / 9.443×` |
+| `SMT/HW/SV` | `855` | `824` (`366 / 458 / 31 / 0`) | `774` | `2.702× / 10.433× / 6.491×` | `2.730× / 10.535×` | `2.732× / 10.714×` |
+
+> *Automated tooling disclosure (`CONTRIBUTING.md`):* Section prose and tables compiled by Jetski from the `run_fi_76k_devrez.sh` Mode `B2` DevRez run on `21f77d55a`, `check_pack64_vm.py` checks, and paired `results_x64.jsonl.xz` native baselines.
 
 ---
 

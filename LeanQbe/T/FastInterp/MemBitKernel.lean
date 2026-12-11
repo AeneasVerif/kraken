@@ -126,7 +126,7 @@ deriving instance BEq for InvExpr, BitAddrSpec, BitOp, BitScanPred, MemBitOp, Me
 end
 
 /-- Classify a `MemBitKernelDesc` into its canonical kind. -/
-public def MemBitKernelDesc.kind (d : MemBitKernelDesc) : MemBitKind :=
+@[inline] public def MemBitKernelDesc.kind (d : MemBitKernelDesc) : MemBitKind :=
   match d.width, d.op with
   | .w8, .memcpy _ => .memcpy8
   | _, .memcpy _ => .memcpy4
@@ -261,7 +261,7 @@ Returns `none` iff a slot is out of bounds or a `.load8` address is out of bound
 /-! ## 3. Zero-Bounds-Check Pure-Lean Bitwise Update & Bitwise Scan Cores -/
 
 /-- Pure-`USize` slot-in-bounds predicate `s.toUSize * 8 + 7 < hiSz` (`0` boxed `Nat`). -/
-@[inline] public def membitSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
+@[always_inline] public def membitSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
   s.toUSize * 8 + 7 < hiSz
 
 public theorem membitSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
@@ -289,7 +289,7 @@ public theorem membitSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.siz
 
 /-- Pure-`USize` `Decidable` instance for `s.toNat * 8 + 7 < hi.size` given
 `hi.size < USize.size`. -/
-@[inline] public def decMemBitSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
+@[always_inline] public def decMemBitSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) : Decidable (s.toNat * 8 + 7 < hi.size) :=
   if h : membitSlotByteOkU hi.usize s then
     isTrue ((membitSlotByteOkU_iff hhi s).mp h)
@@ -297,7 +297,7 @@ public theorem membitSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.siz
     isFalse fun hs => h ((membitSlotByteOkU_iff hhi s).mpr hs)
 
 /-- Unboxed `UInt64` byte length `mem.usize.toUInt64` (equals `mem.size.toUInt64` under `hsz`). -/
-@[inline] public def membitU64Size (mem : @& ByteArray) : UInt64 :=
+@[always_inline] public def membitU64Size (mem : @& ByteArray) : UInt64 :=
   mem.usize.toUInt64
 
 public theorem membitU64Size_eq {mem : ByteArray} (hsz : mem.size < USize.size) :
@@ -576,7 +576,8 @@ decreasing_by exact hrem.2.symm ▸ Nat.sub_lt hrem.1 Nat.one_pos
 
 /-- Zero-bounds-check tail-recursive word-wise unary bitwise update:
 `dst[k] := evalBitOp op (src[k]) mask` for `k = 0 .. rem-1`. -/
-@[expose] public def membitUnaryLoopCore (w : MemWidth) (op : BitOp) (mask : UInt64)
+@[expose, always_inline]
+public def membitUnaryLoopCore (w : MemWidth) (op : BitOp) (mask : UInt64)
     (dstOff srcOff : USize) (rem : Nat) (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstOff.toNat + rem * w.bytes ≤ mem.size)
     (hfitS : srcOff.toNat + rem * w.bytes ≤ mem.size) : ByteArray :=
@@ -625,7 +626,8 @@ public theorem membitUnaryLoopCore_succ (w : MemWidth) (op : BitOp) (mask : UInt
 
 /-- Zero-bounds-check tail-recursive word-wise binary bitwise update:
 `dst[k] := evalBitOp op (srcA[k]) (srcB[k])` for `k = 0 .. rem-1`. -/
-@[expose] public def membitBinaryLoopCore (w : MemWidth) (op : BitOp)
+@[expose, always_inline]
+public def membitBinaryLoopCore (w : MemWidth) (op : BitOp)
     (dstOff srcAOff srcBOff : USize) (rem : Nat) (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfitD : dstOff.toNat + rem * w.bytes ≤ mem.size)
     (hfitA : srcAOff.toNat + rem * w.bytes ≤ mem.size)
@@ -683,7 +685,8 @@ public theorem membitBinaryLoopCore_succ (w : MemWidth) (op : BitOp)
 /-- Zero-bounds-check tail-recursive word-wise bitwise scan:
 returns `some k` for the smallest `0 ≤ k < rem` where `evalBitScanPred pred arr[k] arg = true`,
 or `none` if no element matches. -/
-@[expose] public def membitScanLoopCore (w : MemWidth) (pred : BitScanPred) (arg : UInt64)
+@[expose, always_inline]
+public def membitScanLoopCore (w : MemWidth) (pred : BitScanPred) (arg : UInt64)
     (arrOff : USize) (done rem : Nat) (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfit : arrOff.toNat + rem * w.bytes ≤ mem.size) : Option Nat :=
   have hrem := bit_rem_lt_usize hsz hfit
@@ -781,7 +784,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
   omega
 
 /-- Zero-allocation CPS `computeTripCount?`. -/
-@[expose] public def withComputeTripCount {α : Type} (i0 limVal : UInt64)
+@[expose, always_inline] public def withComputeTripCount {α : Type} (i0 limVal : UInt64)
     (inclusive idx32 isRotated : Bool) (onFail : Unit → α) (onOk : UInt64 → UInt64 → α) : α :=
   let finish : UInt64 → α := fun effLim =>
     if isRotated then
@@ -803,7 +806,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else finish limVal
 
 /-- Zero-allocation CPS `checkAddrRangeU64` passing proof witness to avoid redundant checks. -/
-@[expose] public def withCheckAddrRangeU64 {α : Type} (sz : UInt64) (w : MemWidth)
+@[expose, always_inline] public def withCheckAddrRangeU64 {α : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool) (onFail : Unit → α)
     (onOk : (start : UInt64) →
       checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some start → α) : α :=
@@ -847,8 +850,8 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else onFail ()
 
 /-- Zero-alloc unboxed validity checker for `InvExpr` over flat `hi`/`mem`. -/
-@[expose] public def evalInvExprOkHi (hi mem : @& ByteArray) (hhi : hi.size < USize.size)
-    (hsz : mem.size < USize.size) : InvExpr → Bool
+@[expose, specialize] public def evalInvExprOkHi (hi mem : @& ByteArray)
+    (hhi : hi.size < USize.size) (hsz : mem.size < USize.size) : InvExpr → Bool
   | .slot s => membitSlotByteOkU hi.usize s
   | .const _ => true
   | .mulI e _ _ | .subI e _ _ | .addI e _ _ => evalInvExprOkHi hi mem hhi hsz e
@@ -860,8 +863,8 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else false
 
 /-- Zero-alloc unboxed `UInt64` value evaluator for `InvExpr` (valid when `evalInvExprOkHi`). -/
-@[expose] public def evalInvExprValHi (hi mem : @& ByteArray) (hhi : hi.size < USize.size)
-    (hsz : mem.size < USize.size) : InvExpr → UInt64
+@[expose, specialize] public def evalInvExprValHi (hi mem : @& ByteArray)
+    (hhi : hi.size < USize.size) (hsz : mem.size < USize.size) : InvExpr → UInt64
   | .slot s =>
     if hs : membitSlotByteOkU hi.usize s then
       Frame.get hi s ((membitSlotByteOkU_iff hhi s).mp hs) hhi
@@ -883,7 +886,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else 0
 
 /-- Zero-alloc CPS evaluator for `InvExpr` over flat `hi`/`mem`. -/
-@[expose] public def withEvalInvExprHi {α : Type} (hi mem : @& ByteArray)
+@[expose, always_inline] public def withEvalInvExprHi {α : Type} (hi mem : @& ByteArray)
     (hhi : hi.size < USize.size) (hsz : mem.size < USize.size) (e : InvExpr)
     (onNone : Unit → α) (onSome : UInt64 → α) : α :=
   match e with
@@ -908,7 +911,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else onNone ()
 
 /-- Zero-closure `invExprDisjRange` specialized on flat `ByteArray` `hi`. -/
-@[expose] public def invExprDisjHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
+@[expose, specialize] public def invExprDisjHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (dstStart byteLen : UInt64) : InvExpr → Bool
   | .slot _ | .const _ => true
   | .mulI e _ _ | .subI e _ _ | .addI e _ _ => invExprDisjHi hi hhi dstStart byteLen e
@@ -919,7 +922,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     else false
 
 /-- Zero-closure `bitAddrDisjRange` specialized on flat `ByteArray` `hi`. -/
-@[expose] public def bitAddrDisjHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
+@[expose, always_inline] public def bitAddrDisjHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (dstStart byteLen : UInt64) (addr : BitAddrSpec) : Bool :=
   invExprDisjHi hi hhi dstStart byteLen addr.base &&
     match addr.off? with
@@ -927,7 +930,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
     | some e => invExprDisjHi hi hhi dstStart byteLen e
 
 /-- Resolve `(baseVal, offVal)` of a `BitAddrSpec` using `evalInvExpr`. -/
-@[expose] public def evalBitAddrSpec? (getSlot : Slot → Option UInt64) (mem : @& ByteArray)
+@[expose, inline] public def evalBitAddrSpec? (getSlot : Slot → Option UInt64) (mem : @& ByteArray)
     (hmem : mem.size < USize.size) (spec : BitAddrSpec) : Option (UInt64 × UInt64) :=
   match evalInvExpr getSlot mem hmem spec.base with
   | none => none
@@ -940,7 +943,7 @@ public theorem invLoad8_fit {mem : ByteArray} (hmem : mem.size < USize.size) {b 
       | some o => some (b, o)
 
 /-- Zero-alloc CPS `BitAddrSpec` resolver over flat `hi`/`mem`. -/
-@[expose] public def withBitAddrSpecHi {α : Type} (hi mem : @& ByteArray)
+@[expose, always_inline] public def withBitAddrSpecHi {α : Type} (hi mem : @& ByteArray)
     (hhi : hi.size < USize.size) (hsz : mem.size < USize.size) (spec : BitAddrSpec)
     (onNone : Unit → α) (onSome : UInt64 → UInt64 → α) : α :=
   withEvalInvExprHi hi mem hhi hsz spec.base onNone fun b =>
@@ -965,8 +968,8 @@ public theorem checkAddrRangeU64_fitU {mem : ByteArray} {w : MemWidth}
 /-- Generic execution engine parameterized by slot reader `getSlot` (shared by `execMemBitKernelHi`
 and `execMemBitKernelFrame`). Returns `some (exit, idxFinal, mem')` on guard success, or `none`
 for safe fallthrough to bytecode. -/
-@[expose] public def runMemBitCore (desc : MemBitKernelDesc) (getSlot : Slot → Option UInt64)
-    (mem : ByteArray) : Option (MemBitExit × UInt64 × ByteArray) :=
+@[expose, inline] public def runMemBitCore (desc : MemBitKernelDesc)
+    (getSlot : Slot → Option UInt64) (mem : ByteArray) : Option (MemBitExit × UInt64 × ByteArray) :=
   if hmem : mem.size < USize.size then
     let onIdxLim : UInt64 → UInt64 → Option (MemBitExit × UInt64 × ByteArray) :=
       fun i0 limVal =>
@@ -1099,8 +1102,8 @@ for safe fallthrough to bytecode. -/
   else none
 
 /-- Zero-closure CPS execution engine over flat concrete `ByteArray` `hi` and `mem`. -/
-@[expose] public def withMemBitHiCPS {α : Type} (desc : @& MemBitKernelDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) (hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size)
+@[expose, always_inline] public def withMemBitHiCPS {α : Type} (desc : @& MemBitKernelDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size) (hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size)
     (onFail : Unit → α) (onOk : MemBitExit → UInt64 → ByteArray → α) : α :=
   if hmem : mem.size < USize.size then
     let i0 : UInt64 := Frame.get hi desc.sIdx hsIdx hhi
@@ -1604,7 +1607,7 @@ public theorem execMemBitKernelHi_fallback_eq {desc : MemBitKernelDesc}
   · simp only [hsIdx, ↓reduceDIte] at h; cases h; exact ⟨rfl, rfl⟩
 
 /-- Execute a `MemBitKernelDesc` on an abstract frame `List UInt64` and `ByteArray`. -/
-@[expose] public def execMemBitKernelFrame (desc : MemBitKernelDesc) (f : List UInt64)
+@[expose, inline] public def execMemBitKernelFrame (desc : MemBitKernelDesc) (f : List UInt64)
     (mem : ByteArray) : Option (MemBitExit × List UInt64 × ByteArray) :=
   match runMemBitCore desc (fun s => some (AVM.frameGet f s)) mem with
   | none => none
@@ -2144,7 +2147,7 @@ public structure BitSymState where
 
 /-- Fast linear filter checking whether an instruction can appear in a `MemBitKernel` (`w4`/`w8`
 store or `w4`/`w8` load for scan). -/
-public def isMemBitTriggerInstr : Instr → Bool
+@[inline] public def isMemBitTriggerInstr : Instr → Bool
   | .st4 .. | .st8 .. | .st4x .. | .st8d ..
   | .ld4 .. | .ld8 .. | .ld4x .. | .ld8d .. => true
   | _ => false

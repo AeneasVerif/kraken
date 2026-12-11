@@ -39,7 +39,7 @@ against `Kraken.RISCV.byteStep1 .rv32im`:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -55,10 +55,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
 /-! ## 1. Static Decidable Image Properties & NOP-Padded Code Memory -/
 
 /-- Canonical RV32I `ADDI x0, x0, 0` NOP word (`0x00000013`). -/
-def nopWord32 : BitVec 32 := 0x00000013#32
+@[expose] def nopWord32 : BitVec 32 := 0x00000013#32
 
 /-- 16 bytes (4 little-endian `0x00000013` words) of trailing RV32I NOP padding. -/
-def nopPad16 : ByteArray :=
+@[expose] def nopPad16 : ByteArray :=
   ByteArray.mk #[
     0x13, 0x00, 0x00, 0x00,
     0x13, 0x00, 0x00, 0x00,
@@ -67,7 +67,7 @@ def nopPad16 : ByteArray :=
 
 /-- Code memory `codeMem` contains `img` at `baseAddr` followed by `padBytes` bytes of 4B-aligned
 RV32I NOP (`0x00000013`) padding for safe speculative instruction fetch past the image end. -/
-def PhysMemHasBytesNopPad (codeMem : PhysMem) (baseAddr : BitVec 32) (img : ByteArray)
+@[expose] def PhysMemHasBytesNopPad (codeMem : PhysMem) (baseAddr : BitVec 32) (img : ByteArray)
     (padBytes : Nat := 16) : Prop :=
   PhysMemHasBytes codeMem baseAddr img ∧
   ∀ pc : BitVec 32, pc.toNat % 4 = 0 →
@@ -135,7 +135,7 @@ theorem physMemHasBytesNopPad_of_append_nopPad16
     exact bv8_append4_eq_nop
 
 /-- Decidable `Bool` checker for `IsBareMModeRv32imInst`. -/
-def isBareMModeRv32imInstBool (inst : BitVec 32) : Bool :=
+@[expose] def isBareMModeRv32imInstBool (inst : BitVec 32) : Bool :=
   let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
   let c := d.ctrl
   (inst.extractLsb' 0 2 == 3#2) && (d.legal == 1#1) && (c.isCsr == 0#1) &&
@@ -166,7 +166,7 @@ theorem isBareMModeRv32imInst_of_bool {inst : BitVec 32}
   exact ⟨h1, h2, h3, h4, hMemLA, h6, h7, h8, hEnv, h10⟩
 
 /-- Decidable `Bool` checker ensuring that any BTFN-predicted branch/JAL offset is 4B-aligned. -/
-def btfnOffsetAlignedBool (inst : BitVec 32) : Bool :=
+@[expose] def btfnOffsetAlignedBool (inst : BitVec 32) : Bool :=
   let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
   if c.predBranched == 1#1 then
     let instHi := inst.extractLsb' 7 25
@@ -221,19 +221,19 @@ theorem btfnPredNextPc_nop_aligned (pc : BitVec 32) (hAl : pc.extractLsb' 0 2 = 
 
 /-- Decidable `Bool` checker ensuring every store word (`memEn = 1 ∧ memWr = 1`) is `SW`
 (`funct3 = 2#3`). -/
-def isFullWordIfStoreBool (inst : BitVec 32) : Bool :=
+@[expose] def isFullWordIfStoreBool (inst : BitVec 32) : Bool :=
   let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
   if c.memEn == 1#1 && c.memWr == 1#1 then
     inst.extractLsb' 12 3 == 2#3
   else true
 
 /-- Pure structural recursion over all 4B-aligned 32-bit little-endian words of `img`. -/
-def imgAllWordsLoop (p : BitVec 32 → Bool) (img : ByteArray) : Nat → Bool
+@[expose] def imgAllWordsLoop (p : BitVec 32 → Bool) (img : ByteArray) : Nat → Bool
   | 0 => true
   | k + 1 => p (readU32LE img (4 * k)) && imgAllWordsLoop p img k
 
 /-- Checks that `img.size % 4 = 0` and every 4B-aligned 32-bit word in `img` satisfies `p`. -/
-def imgAllWordsBool (p : BitVec 32 → Bool) (img : ByteArray) : Bool :=
+@[expose] def imgAllWordsBool (p : BitVec 32 → Bool) (img : ByteArray) : Bool :=
   (img.size % 4 == 0) && imgAllWordsLoop p img (img.size / 4)
 
 private theorem imgAllWordsLoop_spec {p : BitVec 32 → Bool} {img : ByteArray} :
@@ -261,15 +261,15 @@ theorem imgAllWordsBool_spec {p : BitVec 32 → Bool} {img : ByteArray}
 
 /-- Decidable `Bool` checker: every 4B-aligned word in `img` is a legal bare-M-mode RV32IM
 instruction with 4B-aligned BTFN target offset. -/
-def imgAllBareMModeBool (img : ByteArray) : Bool :=
+@[expose] def imgAllBareMModeBool (img : ByteArray) : Bool :=
   imgAllWordsBool (fun w => isBareMModeRv32imInstBool w && btfnOffsetAlignedBool w) img
 
 /-- Decidable `Bool` checker: every store word in `img` is full-word `SW` (`funct3 = 2#3`). -/
-def imgAllStoresFullWordBool (img : ByteArray) : Bool :=
+@[expose] def imgAllStoresFullWordBool (img : ByteArray) : Bool :=
   imgAllWordsBool isFullWordIfStoreBool img
 
 /-- Bundled static decidable image properties for M4 binary verification. -/
-def StaticImgOk (img : ByteArray) : Prop :=
+@[expose] def StaticImgOk (img : ByteArray) : Prop :=
   imgAllBareMModeBool img = true ∧ imgAllStoresFullWordBool img = true
 
 private theorem bv8_append4_assoc_crk (b3 b2 b1 b0 : BitVec 8) :
@@ -704,11 +704,11 @@ private theorem opInterp_al_mono [Kraken.Labels] (op : Operation) (p : Std.Rco I
     (hJmp : ∀ t s0 s1, (jmp0 t s0).All Q0 → (jmp1 t s1).All Q1)
     (h : (op.interp .rv32im p d0 next0 jmp0).All Q0) :
     (op.interp .rv32im p d1 next1 jmp1).All Q1 := by
-  rcases d0 with ⟨regs0, dmem0⟩
-  rcases d1 with ⟨regs1, dmem1⟩
+  rcases d0 with ⟨regs0, dmem0, csrs0⟩
+  rcases d1 with ⟨regs1, dmem1, csrs1⟩
   dsimp only at hRegs hSub h ⊢
   subst hRegs
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h ⊢
   all_goals first
     | exact hNext _ _ h
@@ -723,9 +723,10 @@ private theorem opInterp_al_mono [Kraken.Labels] (op : Operation) (p : Std.Rco I
        | exact False.elim h
        | (simp only [hb]; exact hJmp _ _ _ h)
        | (simp only [hb]; exact hNext _ _ h))
-    | exact machineData_load_al_mono _ _ (d0 := ⟨regs0, dmem0⟩) (d1 := ⟨regs0, dmem1⟩)
+    | exact machineData_load_al_mono _ _ (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         hSub (fun _ _ _ h0 => hNext _ _ h0) h
-    | exact machineData_store_al_mono _ _ (d0 := ⟨regs0, dmem0⟩) (d1 := ⟨regs0, dmem1⟩)
+    | exact machineData_store_al_mono _ _
+        (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         hSub hNext h
 
 private theorem machineData_load_accessStart_in_dmem (addr : BitVec 32) (mw : MemWidth)
@@ -791,11 +792,11 @@ private theorem opInterp_accessStart_in_dmem [Kraken.Labels] (op : Operation) (p
     {a : BitVec 32}
     (hStart : accessStart? (op.interp .rv32im p d1 next1 jmp1) = some a.toNat) :
     InM2Addr a := by
-  rcases d0 with ⟨regs0, dmem0⟩
-  rcases d1 with ⟨regs1, dmem1⟩
+  rcases d0 with ⟨regs0, dmem0, csrs0⟩
+  rcases d1 with ⟨regs1, dmem1, csrs1⟩
   dsimp only at hRegs h hDom hStart
   subst hRegs
-  cases op <;> simp only [Operation.interp, MachineData.setReg, MemExpr.eval,
+  cases op <;> dsimp only [Operation.interp, MachineData.setReg, MemExpr.eval,
     Config.rv32im, Config.bits, Xlen.bits] at h hStart
   all_goals first
     | (rw [hNextNone] at hStart; cases hStart)
@@ -812,10 +813,10 @@ private theorem opInterp_accessStart_in_dmem [Kraken.Labels] (op : Operation) (p
           rw [hJmpNone] at hStart; cases hStart)
        | (simp only [hb, Bool.false_eq_true, ↓reduceIte] at hStart;
           rw [hNextNone] at hStart; cases hStart))
-    | exact machineData_load_accessStart_in_dmem _ _ (d0 := ⟨regs0, dmem0⟩)
-        (d1 := ⟨regs0, dmem1⟩) h hDom hStart
-    | exact machineData_store_accessStart_in_dmem _ _ (d0 := ⟨regs0, dmem0⟩)
-        (d1 := ⟨regs0, dmem1⟩) h hDom hStart
+    | exact machineData_load_accessStart_in_dmem _ _ (d0 := ⟨regs0, dmem0, csrs0⟩)
+        (d1 := ⟨regs0, dmem1, csrs1⟩) h hDom hStart
+    | exact machineData_store_accessStart_in_dmem _ _ (d0 := ⟨regs0, dmem0, csrs0⟩)
+        (d1 := ⟨regs0, dmem1, csrs1⟩) h hDom hStart
 
 /-- Discharges `CoreStepGuard.decAccessOk` (both load/store alignment & M2 bounds AND branch
 target alignment) directly from `Kraken.RISCV.byteStep1 .rv32im img baseAddr ks Q` and M2 domain
@@ -945,12 +946,28 @@ theorem decAccessOk_of_kraken_byteStep1
     · simp only [hal, ↓reduceIte] at hJ; exact False.elim hJ
   have hEnvNone : c.envCtrl = .none := hBare.2.2.2.2.2.2.2.2.1
   have hIsCsr0 : c.isCsr = 0#1 := hBare.2.2.1
+  have hMemMgmt0 : c.memMgmt = 0#1 := hBare.2.2.2.2.2.1
+  have hMemLA : c.memEn = 1#1 → c.memLrsc = 0#1 ∧ c.memAmo = 0#1 := hBare.2.2.2.2.1
   have hAlDp := hDpEq ▸ hAlEff
   unfold bao1xDatapathStep bao1xDatapathStepOfCtrl at hAlDp hDpEq
   dsimp only at hAlDp hDpEq
-  rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl = .none from
-    hEnvNone] at hAlDp hDpEq
-  dsimp only at hAlDp hDpEq
+  have hNoA :
+      ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn == 1#1 &&
+        ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memLrsc == 1#1 ||
+          (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo == 1#1)) =
+      false := by
+    rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn with
+      h0 | h1
+    · rw [h0]; rfl
+    · obtain ⟨hl, ha⟩ := hMemLA h1; rw [h1, hl, ha]; rfl
+  rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.isCsr = 0#1 from
+        hIsCsr0,
+      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memMgmt = 0#1 from
+        hMemMgmt0,
+      hNoA,
+      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl = .none from
+        hEnvNone] at hAlDp hDpEq
+  simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte] at hAlDp hDpEq
   rw [hRs1Eq, hRs2Eq] at hAlDp hDpEq
   have hF3Lo2 : (inst.extractLsb' 12 3).extractLsb' 0 2 = inst.extractLsb' 12 2 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]

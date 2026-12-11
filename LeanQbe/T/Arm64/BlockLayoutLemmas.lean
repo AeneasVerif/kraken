@@ -1470,7 +1470,7 @@ private theorem arm_sim_branchHost (hl : LayoutHost pairTarget armLayoutOps)
                 | B tgt =>
                   cases tgt <;> try (cases hrel_ci; done)
                   rename_i tgtSym
-                  simp only [Directive.interp, Instr.interp, Operation.interp,
+                  dsimp only [Directive.interp, Instr.interp, Operation.interp,
                     ConstExpr.evalBranchTarget, Kraken.Effects.All] at hi1 hi2
                   cases hlq : l? with
                   | none =>

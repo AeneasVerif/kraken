@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
+public import LeanQbe.T.Frontend.PhoasKit
 
 /-!
 # Environment, Operator & Control-Flow WP Lemmas (`MiniRustSpec.CompileSoundMain`)
@@ -27,19 +28,7 @@ public section
 
 /-! ## 1. `Tup`, `SEnv` & `findLocalIdx` Lookup / Update Lemmas -/
 
-private theorem tupAppend_vals :
-    ∀ {as bs : List QTy} (xs : Tup (Arg QVal) as) (ys : Tup (Arg QVal) bs),
-      vals (tupAppend xs ys) = tupAppend (vals xs) (vals ys)
-  | [], _, (), _ => rfl
-  | _ :: _, _, (x, xs), ys => congrArg (x.val, ·) (tupAppend_vals xs ys)
-
-private theorem tupSplit_tupAppend {F : QTy → Type} :
-    ∀ (as : List QTy) {bs : List QTy} (xs : Tup F as) (ys : Tup F bs),
-      tupSplit as (tupAppend xs ys) = (xs, ys)
-  | [], _, (), _ => rfl
-  | _ :: as, _, (_, xs), ys => by
-      dsimp only [tupAppend, tupSplit]
-      rw [tupSplit_tupAppend as xs ys]
+open PhoasKit (tupAppend_vals tupSplit_tupAppend)
 
 theorem senv_get_set_eq :
     ∀ {locals : List STy} (env : SEnv QVal locals) (i : Nat) {s : STy} (sv : SVal QVal s),
@@ -119,7 +108,7 @@ theorem findLocalIdx_getElem_localSTys {locs : List (LocalName × STy)} {nm : Lo
       k ≤ idx ∧ (xs.map Prod.snd)[idx - k]? = some s := by
     intro k xs
     induction xs generalizing k with
-    | nil => intro hgo; simp [findLocalIdx.go] at hgo
+    | nil => intro hgo; cases hgo
     | cons hd tl ih =>
         intro hgo
         rcases hd with ⟨k', s'⟩

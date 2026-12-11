@@ -20,6 +20,8 @@ engines (`SUND_FLAG_MODEL_CHECKED`):
   entries and `QF_UFLIA` function tables;
 * `BVMD` (`0x444D5642`): fixed-width `BitVec w` (and `Bool`) multi-limb assignments;
 * `UFMD` (`0x444D4655`): uninterpreted-sort domain elements and congruence-closed UF tables;
+* `DTMD` (`0x444D5444`): `UFMD` entries preceded by datatype classes (constructor symbol and
+  argument classes of each class), rendered as constructor terms;
 * `ABVM` (`0x4D564241`): `BvTheoryElim` concrete `Bool`/`BitVec` values and `QF_UFBV` tables.
 
 `formatCountermodel` maps each symbol ID back to `Reified.symInfo`, unwraps `Preprocess` and
@@ -187,13 +189,14 @@ def resolveDomVal (domRats : Std.HashMap Nat ModelVal) : ModelVal → ModelVal
       (args.map (resolveDomAtom domRats), resolveDomAtom domRats ret))
   | v => v
 
-/-- Decode a `"UFMD"` uninterpreted-function model. -/
-def parseUfmd (b : ByteArray) : Option (Array (Nat × ModelVal)) := do
-  guard (b.size ≥ 16 && rdU32 b 0 == ufmdMagic && rdU32 b 4 == 1)
-  let nEnt := rdU32 b 8
-  let tot := rdU32 b 12
-  guard (16 ≤ tot && tot ≤ b.size)
-  let mut pos := 16
+/-- `"DTMD"` model magic (`0x444D5444`). -/
+def dtmdMagic : Nat := 0x444D5444
+
+/-- Decode `nEnt` `UFMD` entries starting at byte `pos0` (of `tot` bytes), with the values of
+the numeric domain elements. -/
+def parseUfEntries (b : ByteArray) (pos0 nEnt tot : Nat) :
+    Option (Array (Nat × ModelVal) × Std.HashMap Nat ModelVal) := do
+  let mut pos := pos0
   let mut out : Array (Nat × ModelVal) := Array.mkEmpty nEnt
   let mut domRats : Std.HashMap Nat ModelVal := {}
   for _ in [:nEnt] do
@@ -242,8 +245,42 @@ def parseUfmd (b : ByteArray) : Option (Array (Nat × ModelVal)) := do
     else
       failure
   guard (pos ≤ tot)
-  if domRats.isEmpty then return out
-  return out.map fun (sid, v) => (sid, resolveDomVal domRats v)
+  if domRats.isEmpty then return (out, domRats)
+  return (out.map fun (sid, v) => (sid, resolveDomVal domRats v), domRats)
+
+/-- Decode a `"UFMD"` uninterpreted-function model. -/
+def parseUfmd (b : ByteArray) : Option (Array (Nat × ModelVal)) := do
+  guard (b.size ≥ 16 && rdU32 b 0 == ufmdMagic && rdU32 b 4 == 1)
+  let tot := rdU32 b 12
+  guard (16 ≤ tot && tot ≤ b.size)
+  return (← parseUfEntries b 16 (rdU32 b 8) tot).1
+
+/-- A datatype class of a `DTMD` model: constructor symbol and argument classes. -/
+structure DtClass where
+  csym : Nat
+  args : Array Nat
+
+/-- Decode a `"DTMD"` model: `UFMD` entries, datatype classes, numeric domain values. -/
+def parseDtmd (b : ByteArray) :
+    Option (Array (Nat × ModelVal) × Std.HashMap Nat DtClass × Std.HashMap Nat ModelVal) := do
+  guard (b.size ≥ 24 && rdU32 b 0 == dtmdMagic && rdU32 b 4 == 1)
+  let tot := rdU32 b 12
+  guard (24 ≤ tot && tot ≤ b.size)
+  let nCls := rdU32 b 16
+  let mut pos := 24
+  let mut cls : Std.HashMap Nat DtClass := {}
+  for _ in [:nCls] do
+    guard (pos + 16 ≤ tot)
+    let eid := rdU32 b pos
+    let csym := rdU32 b (pos + 8)
+    let car := rdU32 b (pos + 12)
+    pos := pos + 16
+    guard (pos + car * 4 ≤ tot)
+    let args := (Array.range car).map fun j => rdU32 b (pos + j * 4)
+    pos := pos + car * 4
+    cls := cls.insert eid { csym, args }
+  let (out, domRats) ← parseUfEntries b (align8 pos) (rdU32 b 8) tot
+  return (out, cls, domRats)
 
 /-- Decode an `"ABVM"` (`QF_UFBV` / `QF_ABV`) model. -/
 def parseAbvm (b : ByteArray) : Option (Array (Nat × ModelVal)) := do
@@ -298,6 +335,7 @@ def parseModel (bytes : ByteArray) : Option (Array (Nat × ModelVal)) := do
   else if magic == lrmdMagic then parseLrmd bytes
   else if magic == bvmdMagic then parseBvmd bytes
   else if magic == ufmdMagic then parseUfmd bytes
+  else if magic == dtmdMagic then (parseDtmd bytes).map (·.1)
   else if magic == abvmMagic then parseAbvm bytes
   else none
 
@@ -312,6 +350,7 @@ def defaultSrtStr : Srt → String
   | .bool => "False"
   | .int => "0"
   | .usort _ => "u!0"
+  | .dt _ => "dt!0"
   | .bv w => reprStr (BitVec.ofNat w 0)
 
 /-- Default rendered return value for `RetMode`. -/
@@ -457,11 +496,36 @@ def formatFnVal (v : ModelVal) (sig : FnSig) (retMode : RetMode) : Option String
     return joinFnRows pairs retMode
   | _ => none
 
+/-- The value of class `v` at sort `s` as a term: constructors from `r.symInfo` applied to their
+argument values (`fuel` bounds the depth); `v!k` is an `Int` class `k` without a value in the
+model. -/
+def dtValExpr (r : Reified) (cls : Std.HashMap Nat DtClass) (domRats : Std.HashMap Nat ModelVal) :
+    Nat → Srt → ModelVal → Option Expr
+  | 0, _, _ => none
+  | fuel + 1, s, v =>
+    match s, v with
+    | .dt _, .dom eid => do
+      let c ← cls[eid]?
+      let info ← r.symInfo[c.csym]?
+      guard (info.sig.args.length == c.args.size)
+      let args ← (c.args.toList.zip info.sig.args).mapM fun (a, s) =>
+        dtValExpr r cls domRats fuel s (.dom a)
+      return mkAppN info.expr args.toArray
+    | .int, .dom eid =>
+      match domRats[eid]? with
+      | some (.int z) => some (toExpr z)
+      | _ => some (mkConst (.mkSimple s!"v!{eid}"))
+    | .int, .int z => some (toExpr z)
+    | .bv w, .bv _ val => some (toExpr (BitVec.ofNat w val))
+    | .usort _, .dom id => some (mkConst (.mkSimple s!"u!{id}"))
+    | _, _ => none
+
 /-- Pretty-print a binary SAT model against `r.symInfo` (atoms first, then function tables). -/
 def formatCountermodel (r : Reified) (model : ByteArray) (maxEntries : Nat := 32) :
     MetaM (Option MessageData) := do
   if r.symInfo.isEmpty then return none
   let some entries := parseModel model | return none
+  let (cls, domRats) := (parseDtmd model).map (fun (_, c, d) => (c, d)) |>.getD ({}, {})
   let mut bySid : Std.HashMap Nat ModelVal := {}
   for (sid, v) in entries do
     if sid < r.symInfo.size then
@@ -470,12 +534,17 @@ def formatCountermodel (r : Reified) (model : ByteArray) (maxEntries : Nat := 32
   for (info, sid) in r.symInfo.zipIdx do
     if !info.isAtom then continue
     let (dispE, _) := unwrapSym info
+    if let (.dt _, some v) := (info.sig.ret, bySid[sid]?) then
+      if let some e := dtValExpr r cls domRats 16 info.sig.ret v then
+        let fmt ← withOptions (·.set `pp.fieldNotation.generalized false) (ppExpr e)
+        lines := lines.push m!"  {dispE} := {fmt}"
+        continue
     let valStr := match bySid[sid]? with
       | some v => (formatScalar v info.sig.ret).getD (defaultSrtStr info.sig.ret)
       | none => defaultSrtStr info.sig.ret
     lines := lines.push m!"  {dispE} := {valStr}"
   for (info, sid) in r.symInfo.zipIdx do
-    if info.isAtom then continue
+    if info.isAtom || info.isDtFn then continue
     let (dispE, retMode) := unwrapSym info
     let valStr := match bySid[sid]? with
       | some v => (formatFnVal v info.sig retMode).getD s!"[_ ↦ {defaultRetStr retMode}]"

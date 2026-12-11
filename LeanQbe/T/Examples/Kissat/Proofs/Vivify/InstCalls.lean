@@ -370,7 +370,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, targ, ()) k) m := by
+      (Arg.var hp, targ, ()) k .auto) m := by
   have hspec := backtrackArrSetSpec_of_spec vivFullArrs_nodup (by decide) hBt
   have hm' : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆ (array64 (hp - 2304#64) e ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
@@ -461,7 +461,7 @@ public theorem inst_bt_rel_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, targ, ()) k) m := by
+      (Arg.var hp, targ, ()) k .auto) m := by
   refine inst_bt_raw_call_wp hBt targ r.bounds r.lens r.core r.fdec hm k
     fun h' vs' m' hcfg hb' hlen' hcw' hfd' hcl hoom _ hcv hal hfr hwl hdm hprob hfl htl hmcl
       hext _ _ _ hlvl0 hun hm' => ?_
@@ -509,7 +509,7 @@ public theorem inst_unreason_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_unreason" [i64, i32] []
-      (Arg.var hp, Arg.var cref, ()) k) m := by
+      (Arg.var hp, Arg.var cref, ()) k .auto) m := by
   have hsub : vivUnreasonArrs ⊆ vivFullArrs := by decide
   have hlen_u := viv_arrLensOk_subset hsub hlen
   have hmv := hb.max_vars_lt; unfold dimacsBound at hmv
@@ -576,7 +576,7 @@ public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post r
         ArrSet h vivFullArrs { vs with flags := fl', glue_used := gu' } ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_mark_added_literal" [i64, i32] []
-      (Arg.var hp, larg, ()) k) m := by
+      (Arg.var hp, larg, ()) k .auto) m := by
   have hsub : Proofs.Limits.markAddedArrs ⊆ vivFullArrs := by decide
   have hmv := hb.max_vars_lt; unfold dimacsBound at hmv
   have hfl_len : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
@@ -681,7 +681,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_best_watch_slice" [i64, i64, i32, i32] []
       (Arg.var hp,
        Arg.var ((h.arena + BitVec.setWidth 64 cref * 4#64) + 3#64 * 4#64),
-       Arg.var start, Arg.var new_sz, ()) k) m := by
+       Arg.var start, Arg.var new_sz, ()) k .auto) m := by
   have hwf := ha.refs_wf cref.toNat href
   have hal_len : h.arena_len.toNat ≤ vs.arena.length := by
     have hl : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)

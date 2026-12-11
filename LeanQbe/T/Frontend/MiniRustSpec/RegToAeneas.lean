@@ -19,43 +19,10 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr MiniRust
-open LeanQbe.T (Tup Sym)
 
 public section
 
 /-! ## 1. Frame Teardown, Return Store & Terminator Simulation -/
-
-private theorem specMap_get_eq_some_of_mem_entries {V : Type}
-    {m : SpecMap LocalName V} (hs : LocalKeysSorted m)
-    {nm : LocalName} {v : V} (hmem : (nm, v) ∈ m.entries) :
-    m.get nm = some v := by
-  unfold LocalKeysSorted at hs
-  unfold SpecMap.get
-  have go : ∀ (xs : List (LocalName × V)),
-      List.Pairwise (fun a b => lnNat a < lnNat b) (xs.map Prod.fst) →
-      (nm, v) ∈ xs →
-      xs.find? (fun (ek, _) => compare ek nm == .eq) = some (nm, v) := by
-    intro xs
-    induction xs with
-    | nil => intro _ hm; cases hm
-    | cons hd tl ih =>
-        intro hpw hm
-        rcases hd with ⟨ek, ev⟩
-        rw [List.map_cons, List.pairwise_cons] at hpw
-        rcases List.mem_cons.mp hm with heq | htl
-        · cases heq
-          have hself : (compare nm nm == .eq) = true :=
-            beq_iff_eq.mpr ((localName_compare_eq_iff nm nm).mpr rfl)
-          simp [List.find?, hself]
-        · have hlt : lnNat ek < lnNat nm :=
-            hpw.1 nm (List.mem_map.mpr ⟨(nm, v), htl, rfl⟩)
-          have hne : (compare ek nm == .eq) = false :=
-            Bool.eq_false_iff.mpr fun hb => by
-              have he := (localName_compare_eq_iff ek nm).mp (beq_iff_eq.mp hb)
-              subst he; exact Nat.lt_irrefl _ hlt
-          simp only [List.find?, hne]
-          exact ih hpw.2 htl
-  rw [go m.entries hs hmem]
 
 private theorem teardownLocals_loop_wp
     {fn : Function} {N0 : Nat} {mm0 : BasicMem X86_64}
@@ -116,7 +83,7 @@ private theorem teardownLocalsLang_wp
     unfold SpecMap.keys at hmem
     rcases List.mem_map.mp hmem with ⟨⟨nm', ptr⟩, hent, hfst⟩
     dsimp only at hfst; subst hfst
-    have hfGet := specMap_get_eq_some_of_mem_entries hsim.fSorted hent
+    have hfGet := specMap_get_of_mem_entries hsim.fSorted hent
     cases hr : rLocs.get nm' with
     | none => rw [(hsim.dom_none nm').mp hr] at hfGet; cases hfGet
     | some optV =>
@@ -133,20 +100,8 @@ private theorem basicMem_memStore_zst (mm : BasicMem X86_64)
   unfold BasicMemory.store
   rw [hal]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  have hlift0 :
-      (liftM (m := PanicM) (n := ResultPanicM)
-        ((Size.fromBytes (SpecList.len ([] : List (AbstractByte BasicProv)))).unwrapM
-          "BasicMemory.store: negative bytes length") :
-        ITree PanicSig (Except TerminationInfo Size)) =
-      .ret (.ok ⟨0⟩) := rfl
-  have hchk :
-      (mm.checkPtr ptr ⟨0⟩ : ITree PanicSig (Except TerminationInfo _)) =
-      .ret (.ok none) := rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  rw [hlift0]
-  dsimp only [ITree.bind, ExceptT.bindCont]
-  rw [hchk]
-  rfl
+  rw [liftPanic_res_bind_ret _ (size_fromBytes_specList_len [] _)]
+  exact exceptT_bind_ok _ (rfl : (mm.checkPtr ptr ⟨0⟩).run = .ret (.ok none))
 
 private theorem typedStoreLang_callerRet_wp
     {Post : Unit → SharedMem (BasicMem X86_64) → Prop}
@@ -221,23 +176,15 @@ private theorem typedStoreLang_callerRet_wp
     have hbsNil : bs = [] := List.eq_nil_of_length_eq_zero (hbsLen.trans hsz0)
     subst hbsNil
     unfold GlobalEnv.typedStoreLang
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-    simp only [hisOk, henc, bind_liftPanic_ret, ExceptT.bindCont, assertM,
-      Pure.pure, ITree.pure, triggerMem]
+    dsimp only [Memory.T]
+    rw [liftPanic_lang_bind_ret _ hisOk,
+      liftPanic_lang_bind_ret _ (rfl : assertM true _ = .ret ()),
+      liftPanic_lang_bind_ret _ henc]
     refine ⟨sh.mem.memory, basicMem_memStore_zst sh.mem.memory callerRetPtr retAl hal,
       (fun h => nomatch h), ?_⟩
     exact hPost [] _ rfl henc
       (fun i hi0 _ => ⟨Nat.lt_of_lt_of_le hi0 hN1, hpreEq i hi0⟩)
       (fun h => False.elim (hpos h))
-
-private theorem opt_ty_beq_some_unit {o : Option Ty}
-    (h : (o == some MiniRust.unitTy) = true) :
-    o = some MiniRust.unitTy := by
-  cases o with
-  | none => cases h
-  | some ty =>
-      have hty : (ty == MiniRust.unitTy) = true := h
-      exact congrArg some (ty_beq_unit_right hty)
 
 private theorem langDirectWp_liftPanic_ret {α : Type}
     {Post : α → SharedMem (BasicMem X86_64) → Prop} {Amr : Prop}
@@ -272,37 +219,38 @@ private theorem evalTerm_return_run_eq
     unfold SpecList.pop
     rw [list_getLast?_snoc, list_dropLast_snoc]
   have hmcs :
-      Thread.mutateCurStack (m := LangStepM (BasicMem X86_64))
+      (Thread.mutateCurStack (m := LangStepM (BasicMem X86_64))
         { stack := pre ++ [calleeFr], state := .Enabled, unwind_payloads := up }
         (fun stack => do
           let (popped, rest) := SpecList.pop stack
           let fr ← liftM (popped.unwrapM "evalTerminator Return: empty stack")
-          pure (fr, rest)) =
-      ExceptT.mk (.ret (.ok (calleeFr, { stack := pre, state := .Enabled,
-                                         unwind_payloads := up }))) := by
-    apply ExceptT.ext
+          pure (fr, rest))).run =
+      .ret (.ok (calleeFr, { stack := pre, state := .Enabled, unwind_payloads := up })) := by
     unfold Thread.mutateCurStack
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-    rw [hpop]
-    rfl
+    dsimp only
+    rw [hpop]; rfl
   unfold Thread.evalTerminatorLang
-  rw [hmcs]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T, ITree.bind,
-    ExceptT.bindCont]
-  simp only [hidxRetTy, bind_liftPanic_ret, ExceptT.bindCont, hlayM,
-    LayoutStrategy.expectAlign, Pure.pure, ITree.pure, hidxRetPtr, hpopEq]
+  rw [exceptT_bind_ok _ hmcs]
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ hidxRetTy, liftPanic_lang_bind_ret _ hlayM,
+    liftPanic_lang_bind_ret _
+      (rfl : (LayoutStrategy.Sized retSz retAl).expectAlign _ = .ret retAl),
+    liftPanic_lang_bind_ret _ hidxRetPtr, hpopEq]
+  rw [exceptT_bind_run, exceptT_bind_run]
   congr 1; funext r1
   cases r1 with
   | error _ => rfl
   | ok rv =>
       dsimp only [ExceptT.bindCont]
+      change ExceptT.run _ = ExceptT.run _
+      rw [exceptT_bind_run, exceptT_bind_run]
       congr 1; funext r2
       cases r2 with
       | error _ => rfl
       | ok _ =>
           dsimp only [ExceptT.bindCont]
-          rw [hassPre, bind_liftPanic_ret]
-          rfl
+          change ExceptT.run _ = ExceptT.run _
+          rw [liftPanic_lang_bind_ret _ hassPre]
 
 private def CallRetStop
     (m0 : Machine (BasicMem X86_64))
@@ -395,15 +343,11 @@ private theorem evalTerm_return_wp
   have hrt := hsim.locals_ok.hScalar pf.fn.ret retTy hretTy
   obtain ⟨hlayM, _⟩ := layout_of_scalarRoundTrip hrt hretLay
   have hrvOk : ScalarValOk retTy rv := hok rv rfl
-  have hidxRetTy : calleeFr.func.locals.indexAtM calleeFr.func.ret = .ret retTy := by
-    unfold SpecMap.indexAtM; rw [hsim.func_eq, hretTy]; rfl
-  have hidxRetPtr : calleeFr.locals.indexAtM calleeFr.func.ret =
-      .ret ⟨(m.mem.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ := by
-    unfold SpecMap.indexAtM; rw [hsim.func_eq, hfGet]; rfl
   have hassPre : assertM (!pre.isEmpty) "evalTerminator Return: empty caller stack" = .ret () := by
     unfold pre assertM; cases callers <;> rfl
   rw [evalTerm_return_run_eq pre calleeFr up m.toGlobalEnv
-    hidxRetTy hlayM hidxRetPtr hsim.pop_eq hassPre]
+    (specMap_indexAtM_of_get (hsim.func_eq.symm ▸ hretTy)) hlayM
+    (specMap_indexAtM_of_get (hsim.func_eq.symm ▸ hfGet)) hsim.pop_eq hassPre]
   apply LangDirectWp.bind
   refine typedLoadLang_wp_of_slot m.toGlobalEnv (sh := ⟨m.mem, m.intptrcast⟩)
     hk hrt hretLay hlive hlen halSlot hdec hrvOk fun nextId1 => ?_
@@ -416,7 +360,7 @@ private theorem evalTerm_return_wp
   apply LangDirectWp.bind
   refine typedStoreLang_callerRet_wp m.toGlobalEnv (sh := sh_td) hpre_td hrt hretLay
     hretAlign hRetSlot hrvOk fun bs sh_fin ha_fin henc hPresFin hSlotFin => ?_
-  apply langDirectWp_liftPanic_ret (jumpToBlock_snoc callers callerFr .Enabled up nextBb)
+  apply langDirectWp_liftPanic_ret (thread_jumpToBlock_snoc callers callerFr .Enabled up nextBb)
   apply AeneasMachineReach.here
   exact hStop _ bs rfl rfl (ha_fin.trans (ha_td.trans hsim.active_empty))
     hsim.env_eq hsim.locks_eq hPresFin henc hSlotFin
@@ -463,12 +407,7 @@ private theorem evalTerm_assume_wp
   simp only [Bool.and_eq_true] at hTermWf
   rcases hTermWf with ⟨⟨hretUnitB, hnbSome⟩, hcondInfB⟩
   have hty : pf.fn.locals.get retLoc = some MiniRust.unitTy := opt_ty_beq_some_unit hretUnitB
-  have hinfer : inferCoreExprTy pf.fn 32 condExpr = some .Bool := by
-    cases hi : inferCoreExprTy pf.fn 32 condExpr <;> rw [hi] at hcondInfB
-    · cases hcondInfB
-    · rename_i cty
-      have hcb : (cty == .Bool) = true := hcondInfB
-      exact congrArg some (ty_beq_right_of_scalarRoundTrip scalarRoundTrip_bool hcb)
+  have hinfer : inferCoreExprTy pf.fn 32 condExpr = some .Bool := opt_ty_beq_some_bool hcondInfB
   unfold regStepTerm SpecMap.containsKey at hStepBody
   simp only [hretUnitB, hnbSome, Bool.true_and, Bool.and_true] at hStepBody
   cases hr : stR.locals.get retLoc with
@@ -496,19 +435,8 @@ private theorem evalTerm_assume_wp
               obtain ⟨_, hwpVal⟩ :=
                 hvalFn (sh := ⟨m.mem, m.intptrcast⟩) hsim.locals_ok
               unfold Thread.evalTerminatorLang
-              apply LangDirectWp.bind
-              rw [evalPlaceLang_local_eq pre calleeFr .Enabled up
-                m.toGlobalEnv (hsim.func_eq.symm ▸ hty) hfGet]
-              show LangDirectWp _ _ ((do
-                let (evalArgs, self2) ←
-                  SpecList.mapStateM [condExpr] th fun arg th0 =>
-                    th0.evalValueLang m.toGlobalEnv arg
-                let (value, self3) ←
-                  self2.evalIntrinsicLang m.toGlobalEnv .Assume evalArgs MiniRust.unitTy
-                m.toGlobalEnv.placeStoreLang
-                  { ptr := ThinPointer.widen _ none, aligned := true } value MiniRust.unitTy
-                liftM (self3.jumpToBlock nb) :
-                LangStepM (BasicMem X86_64) _)).run ⟨m.mem, m.intptrcast⟩
+              rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up
+                m.toGlobalEnv (hsim.func_eq.symm ▸ hty) hfGet)]
               dsimp only [SpecList.mapStateM]
               apply LangDirectWp.bind
               apply LangDirectWp.bind
@@ -516,35 +444,27 @@ private theorem evalTerm_assume_wp
               have hAssm : (th.evalIntrinsicLang m.toGlobalEnv .Assume
                   [(.Bool true, .Bool)] MiniRust.unitTy).run =
                   .ret (.ok (MiniRust.unitValue, th)) := by
-                unfold Thread.evalIntrinsicLang GlobalEnv.evalSharedIntrinsicLang
-                have hlenNe :
-                    (SpecList.len [(Value.Bool (Prov := BasicProv) true, Ty.Bool)] != 1) =
-                    false := rfl
-                have hidx0 :
-                    SpecList.indexAtM [(Value.Bool (Prov := BasicProv) true, Ty.Bool)] 0 =
-                    .ret (Value.Bool true, Ty.Bool) := rfl
-                have huNe : (MiniRust.unitTy != MiniRust.unitTy) = false := by
-                  unfold bne
-                  have huEq : (MiniRust.unitTy == MiniRust.unitTy) = true := by
-                    show MiniRust.Ty.beq MiniRust.unitTy MiniRust.unitTy = true
-                    unfold MiniRust.unitTy MiniRust.Ty.beq MiniRust.Ty.beqFields
-                      MiniRust.Ty.beqOpt
-                    rfl
-                  rw [huEq]; rfl
-                dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-                simp only [hlenNe, Bool.false_eq_true, ↓reduceIte, hidx0, bind_liftPanic_ret,
-                  ExceptT.bindCont, huNe, Bool.not_true, Pure.pure, ExceptT.pure, ITree.pure]
-                rfl
-              show LangDirectWp _ _ ((do
-                let (value, self3) ←
-                  th.evalIntrinsicLang m.toGlobalEnv .Assume
-                    [(.Bool true, .Bool)] MiniRust.unitTy
-                m.toGlobalEnv.placeStoreLang
-                  { ptr := ThinPointer.widen _ none, aligned := true } value MiniRust.unitTy
-                liftM (self3.jumpToBlock nb) :
-                LangStepM (BasicMem X86_64) _)).run sh1
-              apply LangDirectWp.bind
-              rw [hAssm]
+                have hshared : (m.toGlobalEnv.evalSharedIntrinsicLang .Assume
+                    [(.Bool true, .Bool)] MiniRust.unitTy).run =
+                    .ret (.ok MiniRust.unitValue) := by
+                  unfold GlobalEnv.evalSharedIntrinsicLang
+                  have hlenNe :
+                      (SpecList.len [(Value.Bool (Prov := BasicProv) true, Ty.Bool)] != 1) =
+                      false := rfl
+                  have hidx0 :
+                      SpecList.indexAtM [(Value.Bool (Prov := BasicProv) true, Ty.Bool)] 0 =
+                      .ret (Value.Bool true, Ty.Bool) := rfl
+                  have huNe : (MiniRust.unitTy != MiniRust.unitTy) = false :=
+                    ty_bne_self_of_scalarRoundTrip scalarRoundTrip_unit
+                  simp only [hlenNe, Bool.false_eq_true, ↓reduceIte]
+                  rw [liftPanic_lang_bind_ret _ hidx0]
+                  simp only [huNe, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+                  rfl
+                unfold Thread.evalIntrinsicLang
+                rw [exceptT_bind_ok _ hshared]; rfl
+              rw [exceptT_pure_bind]
+              change LangDirectWp _ _ (ExceptT.run (th.evalIntrinsicLang _ _ _ _ >>= _)) sh1
+              rw [exceptT_bind_ok _ hAssm]
               unfold GlobalEnv.placeStoreLang
               simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
               apply LangDirectWp.bind
@@ -562,9 +482,7 @@ private theorem evalTerm_assume_wp
                 hk1 scalarRoundTrip_unit hlay hlive1 hlen1
                 (align_one_isAligned _) huOk
                 fun bs nextId2 _ hbsLen hdecBs => ?_
-              rw [jumpToBlock_snoc pre calleeFr .Enabled up nb]
-              dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-              show LangDirectWp _ _ (ITree.ret (Except.ok _)) _
+              apply langDirectWp_liftPanic_ret (thread_jumpToBlock_snoc pre calleeFr .Enabled up nb)
               have hsim1 : LocalSlotSim pf.fn m0.mem.memory.allocations.length
                   stR.locals calleeFr.locals sh1.mem.memory :=
                 hm1.symm ▸ hsim.locals_ok
@@ -650,9 +568,7 @@ private theorem evalTerminatorLang_wp
       cases hgt : (pf.fn.blocks.get target).isSome <;> rw [hgt] at hStepBody
       · exact False.elim hStepBody
       · unfold Thread.evalTerminatorLang
-        dsimp only
-        rw [jumpToBlock_snoc pre calleeFr .Enabled up target]
-        show LangDirectWp _ _ (ITree.ret (Except.ok _)) _
+        apply langDirectWp_liftPanic_ret (thread_jumpToBlock_snoc pre calleeFr .Enabled up target)
         refine hStepBody _ (calleeFr.jumpToBlock target) ?_
         exact {
           threads_eq := rfl
@@ -695,9 +611,9 @@ private theorem evalTerminatorLang_wp
                     unfold Thread.evalTerminatorLang
                     apply LangDirectWp.bind
                     refine hwpVal fun sh1 hm1 ha1 _ => ?_
-                    dsimp only
-                    rw [jumpToBlock_snoc pre calleeFr .Enabled up ((cases.get i).getD fallback)]
-                    show LangDirectWp _ _ (ITree.ret (Except.ok _)) sh1
+                    apply langDirectWp_liftPanic_ret
+                      (thread_jumpToBlock_snoc pre calleeFr .Enabled up
+                        ((cases.get i).getD fallback))
                     refine hStepBody _ (calleeFr.jumpToBlock ((cases.get i).getD fallback)) ?_
                     exact {
                       threads_eq := rfl
@@ -738,9 +654,8 @@ private theorem evalTerminatorLang_wp
                       obtain ⟨_, _, _, _, _, _, _, _, hfGet, _⟩ :=
                         hsim.locals_ok.slots retLoc optV hr
                       unfold Thread.evalTerminatorLang
-                      apply LangDirectWp.bind
-                      rw [evalPlaceLang_local_eq pre calleeFr .Enabled up m.toGlobalEnv
-                        (hsim.func_eq.symm ▸ hty) hfGet]
+                      rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up
+                        m.toGlobalEnv (hsim.func_eq.symm ▸ hty) hfGet)]
                       dsimp only [SpecList.mapStateM, Pure.pure, Bind.bind, ExceptT.bind,
                         ExceptT.pure, ExceptT.mk, ExceptT.run, ITree.bind, ITree.pure,
                         ExceptT.bindCont, Thread.evalIntrinsicLang,
@@ -845,11 +760,11 @@ private theorem arbMachineSim_step
     obtain ⟨hStmtsWf, hTermWf⟩ := hpure.1.2.2 (stR.bb, blk) hbbMem
     apply aeneasReach_of_langDirectWp hsim.threads_eq rfl hsim.pending_eq hsim.active_empty
     unfold Thread.stepLang
-    have hcur := curFrame_snoc (callers ++ [callerFr]) calleeFr .Enabled up
-    have hidxBlk : calleeFr.func.blocks.indexAtM calleeFr.next_block = .ret blk := by
-      unfold SpecMap.indexAtM; rw [hsim.func_eq, hsim.bb_eq, hblk]; rfl
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-    simp only [hcur, hidxBlk, bind_liftPanic_ret, ExceptT.bindCont]
+    have hidxBlk : calleeFr.func.blocks.indexAtM calleeFr.next_block = .ret blk :=
+      specMap_indexAtM_of_get (by rw [hsim.func_eq, hsim.bb_eq, hblk])
+    rw [liftPanic_lang_bind_ret _
+          (thread_curFrame_snoc (callers ++ [callerFr]) calleeFr .Enabled up),
+      liftPanic_lang_bind_ret _ hidxBlk]
     cases hstmt : blk.statements[stR.stmtIdx]? <;> rw [hstmt] at hStepBody
     · have hge : blk.statements.length ≤ stR.stmtIdx := List.getElem?_eq_none_iff.mp hstmt
       have hle : stR.stmtIdx ≤ blk.statements.length := hsim.stmt_le blk hblk
@@ -877,7 +792,8 @@ private theorem arbMachineSim_step
         have hto : (Int.ofNat stR.stmtIdx).toNat = stR.stmtIdx := rfl
         simp only [hnn, ↓reduceIte, hto, hstmt]; rfl
       rw [hcondF]
-      simp only [Bool.false_eq_true, ↓reduceIte, hidxS, bind_liftPanic_ret, ExceptT.bindCont]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [liftPanic_lang_bind_ret _ hidxS]
       dsimp only at hStepBody
       cases hreg : regStepStmt pf.fn stR s <;> rw [hreg] at hStepBody
       · exact False.elim hStepBody
@@ -899,7 +815,7 @@ private theorem arbMachineSim_step
           bb_eq := hbb'.trans (hsim.bb_eq.trans hbbEq.symm)
           stmt_eq := by
             rw [hstmt', hsim.stmt_eq, hidxEq]
-            simp [Int.ofNat_eq_natCast]
+            exact (Int.natCast_add stR.stmtIdx 1).symm
           stmt_le := fun blk' hblk' => by
             rw [hbbEq, hblk] at hblk'; cases hblk'
             rw [hidxEq]; omega
@@ -908,32 +824,6 @@ private theorem arbMachineSim_step
         }
 
 /-! ## 2. Frame Initialization (`Machine.createFrame`) & `aeneasCallWp_of_regFuncWp` -/
-
-private theorem bind_liftPanic_nd {α β : Type} (a : α)
-    (f : Except TerminationInfo α → SpecTree BasicProv (Except TerminationInfo β)) :
-    ITree.bind
-      (liftM (m := PanicM) (n := NdResultM BasicProv) (ITree.ret a) :
-        SpecTree BasicProv (Except TerminationInfo α)) f =
-    f (.ok a) := rfl
-
-private theorem bind_liftResult_nd {α β : Type} (a : α)
-    (f : Except TerminationInfo α → SpecTree BasicProv (Except TerminationInfo β)) :
-    ITree.bind
-      (liftM (m := ResultPanicM) (n := NdResultM BasicProv)
-        (ExceptT.mk (ITree.ret (Except.ok a))) :
-        SpecTree BasicProv (Except TerminationInfo α)) f =
-    f (.ok a) := rfl
-
-private theorem checkAbiCompatibility_self {ty : Ty} (hrt : ScalarRoundTrip ty) :
-    checkAbiCompatibility ty ty = .ret true := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · unfold MiniRust.unitTy
-    rw [checkAbiCompatibility.eq_def]
-    dsimp only [Bind.bind, Pure.pure, ITree.bind, ITree.pure, assertM]
-    rw [checkFieldsAbi.eq_def]; rfl
 
 private theorem storageLive_nd_wp
     {fn : Function} {N0 : Nat} {mm0 : BasicMem X86_64}
@@ -956,12 +846,12 @@ private theorem storageLive_nd_wp
     NdResultMWp Q Amr (fr.storageLive cm nm) := by
   have hrt := hsim.hScalar nm ty hty
   rcases hrt.2 with ⟨sz, al, hlay, hlayM, _, _, hvs, _⟩
-  have hidx : fr.func.locals.indexAtM nm = .ret ty := by
-    unfold SpecMap.indexAtM; rw [hfunc, hty]; rfl
+  have hidx : fr.func.locals.indexAtM nm = .ret ty :=
+    specMap_indexAtM_of_get (hfunc.symm ▸ hty)
   have hdead :
       ∃ cm1,
-        fr.storageDead cm nm =
-          ExceptT.mk (.ret (.ok ({ fr with locals := (fr.locals.remove nm).2 }, cm1))) ∧
+        (fr.storageDead cm nm).run =
+          .ret (.ok ({ fr with locals := (fr.locals.remove nm).2 }, cm1)) ∧
         cm1.active_accesses = [] ∧
         PrefixPreserved N0 mm0 cm1.memory ∧
         LocalSlotSim fn N0 (rLocs.remove nm).2 (fr.locals.remove nm).2 cm1.memory := by
@@ -969,58 +859,35 @@ private theorem storageLive_nd_wp
     | none =>
         obtain ⟨hfRm, hsim1⟩ := localSlotSim_remove_none hsim hr
         refine ⟨cm, ?_, hact, hpre, hsim1⟩
-        apply ExceptT.ext
         unfold StackFrame.storageDead
-        have hrmEq : fr.locals.remove nm = (none, (fr.locals.remove nm).2) :=
-          Prod.ext hfRm rfl
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-        rw [hrmEq]
-        have hbP : ∀ {α β : Type} (a : α)
-            (g : Except TerminationInfo α → ITree PanicSig (Except TerminationInfo β)),
-            ITree.bind
-              (liftM (m := PanicM) (n := ResultPanicM) (ITree.ret a) :
-                ITree PanicSig (Except TerminationInfo α)) g = g (.ok a) := fun _ _ => rfl
-        simp only [hidx, hlayM, hbP, ExceptT.bindCont,
-          LayoutStrategy.expectSize, LayoutStrategy.expectAlign, Pure.pure, ExceptT.pure,
-          ITree.pure]
-        rfl
+        dsimp only [Memory.T]
+        rw [liftPanic_res_bind_ret _ hidx, liftPanic_res_bind_ret _ hlayM,
+          liftPanic_res_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
+          liftPanic_res_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al)]
+        have hrmEq : fr.locals.remove nm = (none, (fr.locals.remove nm).2) := Prod.ext hfRm rfl
+        rw [hrmEq]; rfl
     | some optV =>
         obtain ⟨ty', sz', al', ptr, mm1, hty', hlayM', hfRm, hde, hpre1, hsim1⟩ :=
           localSlotSim_remove_some hsim hpre hr
         rw [hty] at hty'; cases hty'
         rw [hlayM] at hlayM'; injection hlayM' with hls; injection hls with hszE halE
         subst hszE halE
-        have hcde : cm.deallocate ptr .Stack sz al =
-            ExceptT.mk (.ret (.ok { cm with memory := mm1 })) := by
-          apply ExceptT.ext
-          unfold ConcurrentMemory.deallocate
-          change ITree.bind (Memory.deallocate cm.memory ptr .Stack sz al).run _ = _
-          rw [hde]
-          dsimp only [ITree.bind, ExceptT.bindCont]
-          cases ptr.provenance <;> (simp [hact, Pure.pure, ExceptT.pure, ExceptT.mk]; rfl)
         refine ⟨{ cm with memory := mm1 }, ?_, hact, hpre1, hsim1⟩
-        apply ExceptT.ext
         unfold StackFrame.storageDead
-        have hrmEq : fr.locals.remove nm = (some ptr, (fr.locals.remove nm).2) :=
-          Prod.ext hfRm rfl
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
+        dsimp only [Memory.T]
+        rw [liftPanic_res_bind_ret _ hidx, liftPanic_res_bind_ret _ hlayM,
+          liftPanic_res_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
+          liftPanic_res_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al)]
+        have hrmEq : fr.locals.remove nm = (some ptr, (fr.locals.remove nm).2) := Prod.ext hfRm rfl
         rw [hrmEq]
-        have hbP : ∀ {α β : Type} (a : α)
-            (g : Except TerminationInfo α → ITree PanicSig (Except TerminationInfo β)),
-            ITree.bind
-              (liftM (m := PanicM) (n := ResultPanicM) (ITree.ret a) :
-                ITree PanicSig (Except TerminationInfo α)) g = g (.ok a) := fun _ _ => rfl
-        simp only [hidx, hlayM, hbP, ExceptT.bindCont,
-          LayoutStrategy.expectSize, LayoutStrategy.expectAlign, hcde,
-          Pure.pure, ExceptT.pure, ITree.pure]
-        rfl
+        exact exceptT_bind_ok _ (concurrentMemory_deallocate_of_empty hact hde)
   obtain ⟨cm1, hdeadEq, hact1, hpre1, hsim1⟩ := hdead
   unfold NdResultMWp StackFrame.storageLive
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-  rw [hdeadEq, bind_liftResult_nd]
-  dsimp only [ExceptT.bindCont]
-  simp only [hidx, hlayM, bind_liftPanic_nd, ExceptT.bindCont,
-    LayoutStrategy.expectSize, LayoutStrategy.expectAlign]
+  rw [liftResult_nd_bind_ok _ hdeadEq]
+  dsimp only [Memory.T]
+  rw [liftPanic_nd_bind_ret _ hidx, liftPanic_nd_bind_ret _ hlayM,
+    liftPanic_nd_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
+    liftPanic_nd_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al)]
   unfold ConcurrentMemory.allocate
   change SpecTreeWp _
     (ITree.bind (ITree.bind (cm1.memory.allocate .Stack sz al () ()).run _) _)
@@ -1038,7 +905,7 @@ private theorem storageLive_nd_wp
     (localKeysSorted_insertOnly hsim.rSorted nm (initLocalVal ty))
     (fun nm' => by
       by_cases hne : nm' = nm
-      · subst hne; simp [specMap_get_insertOnly_eq]
+      · subst hne; rw [specMap_get_insertOnly_eq, specMap_get_insertOnly_eq]
       · rw [specMap_get_insertOnly_ne _ hne, specMap_get_insertOnly_ne _ hne,
             specMap_get_remove_ne hsim.rSorted hne])
   exact hPost _ _ hact1 hpre2 hsim2'
@@ -1069,171 +936,43 @@ private theorem typedStore_unwrap_nd_eq
   rw [hlay] at hlay'; injection hlay' with hls; cases hls
   obtain ⟨bs, henc, hbsLen, hdec⟩ := hencFn v hv
   refine ⟨bs, hbsLen, hdec, ?_⟩
-  have hst := basicMem_memStore_at_slot hk hbsLen hlive hlen hal
-  have hatom : (cm.atomicStore
-      ⟨(cm.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ bs al).run =
-      .ret (.ok { cm with memory :=
-        ⟨cm.memory.allocations.set k { (cm.memory.allocations[k]'hk) with data := bs }⟩ }) := by
-    unfold ConcurrentMemory.atomicStore
-    have hfrom :
-        (liftM (m := PanicM) (n := ResultPanicM)
-          ((Size.fromBytes (SpecList.len bs)).unwrapM
-            "ConcurrentMemory.atomicStore: negative bytes length") :
-          ITree PanicSig (Except TerminationInfo Size)) =
-        .ret (.ok ⟨bs.length⟩) := by
-      have hfs : Size.fromBytes (SpecList.len bs) = some ⟨bs.length⟩ := by
-        unfold Size.fromBytes SpecList.len
-        have hnot : ¬ (Int.ofNat bs.length < 0) := by simp only [Int.ofNat_eq_natCast]; omega
-        simp only [hnot, ↓reduceIte]; rfl
-      show (liftM (m := PanicM) (n := ResultPanicM) ((Size.fromBytes (SpecList.len bs)).unwrapM _) :
-        ITree PanicSig _) = _
-      rw [hfs]; rfl
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-    rw [hfrom]
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    change ITree.bind (Memory.store cm.memory _ bs al).run _ = _
-    rw [hst]
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    cases (Size.mk bs.length).isZero
-    · simp [hact, Pure.pure, ExceptT.pure, ExceptT.mk]; rfl
-    · rfl
   have hts : (env.typedStore cm
       ⟨(cm.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ v ty al .None).run =
       .ret (.ok { cm with memory :=
         ⟨cm.memory.allocations.set k { (cm.memory.allocations[k]'hk) with data := bs }⟩ }) := by
     unfold GlobalEnv.typedStore ConcurrentMemory.store
-    have hbP : ∀ {α β : Type} (a : α)
-        (g : Except TerminationInfo α → ITree PanicSig (Except TerminationInfo β)),
-        ITree.bind
-          (liftM (m := PanicM) (n := ResultPanicM) (ITree.ret a) :
-            ITree PanicSig (Except TerminationInfo α)) g = g (.ok a) := fun _ _ => rfl
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-    simp only [hisOk, henc, hbP, ExceptT.bindCont, assertM]
-    exact hatom
-  unfold ResultPanicM.unwrapM ResultM.unwrapM
-  rw [hts]; rfl
+    dsimp only [Memory.T]
+    rw [liftPanic_res_bind_ret _ hisOk,
+      liftPanic_res_bind_ret _ (rfl : assertM true _ = .ret ()),
+      liftPanic_res_bind_ret _ henc]
+    exact concurrentMemory_atomicStore_of_empty hact hbsLen (fun _ => rfl)
+      (basicMem_memStore_at_slot hk hbsLen hlive hlen hal)
+  exact resultPanicM_unwrapM_ok hts
 
-private theorem parseFn_args_props {sym : Sym} {fn : Function} {pf : ParsedFn}
-    {args : List (Value BasicProv)} {argTys : List Ty}
-    {qArgs : Tup QVal (flatTysList pf.argSTys)}
-    (hparse : parseFn sym fn = some pf)
-    (hpure : PureLocalScalarFn pf)
-    (hArgTys : pf.fn.args.mapM (fun nm => pf.fn.locals.get nm) = some argTys)
-    (hArgsRel : ValsRel pf.argSTys args qArgs) :
-    ArgTriplesOk pf.fn pf.fn.args args argTys := by
-  unfold parseFn at hparse
-  cases hle : (fn.locals.entries.mapM fun (nm, ty) => do
-      let s ← STy.ofTy ty; some (nm, s)) <;> rw [hle] at hparse
-  · simp at hparse
-  · rename_i locEntries
-    dsimp only [Bind.bind, Option.bind] at hparse
-    cases hai : (fn.args.mapM fun nm => findLocalIdx locEntries nm) <;> rw [hai] at hparse
-    · simp at hparse
-    · rename_i argIdxs
-      dsimp only [Bind.bind, Option.bind] at hparse
-      cases hretI : findLocalIdx locEntries fn.ret <;> rw [hretI] at hparse
-      · simp at hparse
-      · rename_i retPair
-        rcases retPair with ⟨retIdx, retSTy⟩
-        dsimp only [Bind.bind, Option.bind] at hparse
-        cases hstI : findBbIdx fn.blocks.entries fn.start <;> rw [hstI] at hparse
-        · simp at hparse
-        · simp only [Option.some.injEq] at hparse
-          subst hparse
-          dsimp only [ParsedFn.argSTys] at hArgTys hArgsRel ⊢
-          have go : ∀ (nms : List LocalName) (idxs : List (Nat × STy))
-              (tys : List Ty) (vs : List (Value BasicProv))
-              (qvs : Tup QVal (flatTysList (idxs.map Prod.snd))),
-              nms.mapM (findLocalIdx locEntries) = some idxs →
-              nms.mapM (fun nm => fn.locals.get nm) = some tys →
-              ValsRel (idxs.map Prod.snd) vs qvs →
-              ArgTriplesOk fn nms vs tys := by
-            intro nms
-            induction nms with
-            | nil =>
-                intro idxs tys vs qvs hi ht hvr
-                simp only [List.mapM_nil, Pure.pure, Option.some.injEq] at hi ht
-                subst hi ht
-                cases vs with
-                | nil => exact ArgTriplesOk.nil
-                | cons _ _ => exact False.elim hvr
-            | cons nm rest ih =>
-                intro idxs tys vs qvs hi ht hvr
-                rw [List.mapM_cons] at hi ht
-                cases h1 : findLocalIdx locEntries nm <;> rw [h1] at hi
-                · simp [Bind.bind, Option.bind] at hi
-                · rename_i pair1
-                  rcases pair1 with ⟨idx1, s1⟩
-                  cases h1r : rest.mapM (findLocalIdx locEntries) <;> rw [h1r] at hi
-                  · simp [Bind.bind, Option.bind] at hi
-                  · rename_i restIdxs
-                    simp only [Bind.bind, Option.bind, Pure.pure, Option.some.injEq] at hi
-                    subst hi
-                    cases h2 : fn.locals.get nm <;> rw [h2] at ht
-                    · simp [Bind.bind, Option.bind] at ht
-                    · rename_i ty1
-                      cases h2r : rest.mapM (fun nm' => fn.locals.get nm') <;> rw [h2r] at ht
-                      · simp [Bind.bind, Option.bind] at ht
-                      · rename_i restTys
-                        simp only [Bind.bind, Option.bind, Pure.pure, Option.some.injEq] at ht
-                        subst ht
-                        cases vs with
-                        | nil => exact False.elim hvr
-                        | cons v1 restVs =>
-                            dsimp only [List.map, ValsRel] at hvr
-                            obtain ⟨idx', s', hfind', hof'⟩ := hpure.1.1 nm ty1 h2
-                            dsimp only at hfind'
-                            rw [h1] at hfind'
-                            injection hfind' with hpEq
-                            injection hpEq with _ hsEq
-                            subst hsEq
-                            have hrt1 : ScalarRoundTrip ty1 := hpure.2.2.2.2.2 nm ty1 h2
-                            have hvOk1 : ScalarValOk ty1 v1 :=
-                              scalarValOk_of_valRel hrt1 hof' hvr.1
-                            exact ArgTriplesOk.cons h2 hrt1 hvOk1
-                              (ih restIdxs restTys restVs _ h1r h2r hvr.2)
-          exact go fn.args argIdxs argTys args qArgs hai hArgTys hArgsRel
-
-private theorem argTriples_lengths {fn : Function}
-    {nms : List LocalName} {vs : List (Value BasicProv)} {tys : List Ty}
-    (h : ArgTriplesOk fn nms vs tys) :
-    vs.length = nms.length ∧ tys.length = nms.length := by
-  induction h with
-  | nil => exact ⟨rfl, rfl⟩
-  | cons _ _ _ _ ih => simp [ih.1, ih.2]
-
-private theorem foldl_insertOnly_some_sorted {V : Type}
-    (pairs : List (LocalName × V)) :
-    ∀ {m : SpecMap LocalName (Option V)}, LocalKeysSorted m →
-      LocalKeysSorted (pairs.foldl (fun acc (nm, v) => acc.insertOnly nm (some v)) m) := by
-  induction pairs with
-  | nil => intro _ hs; exact hs
-  | cons hd tl ih =>
-      intro m hs
-      exact ih (localKeysSorted_insertOnly hs hd.1 (some hd.2))
-
-private theorem foldl_insertOnly_some_agree_of_outside {V : Type} :
-    ∀ (nms : List LocalName) (vs : List V)
-      (mA mB : SpecMap LocalName (Option V)),
-      vs.length = nms.length →
-      (∀ k, k ∉ nms → mA.get k = mB.get k) →
-      ∀ k,
-        ((nms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) mA).get k =
-        ((nms.zip vs).foldl (fun m (nm, v) => m.insertOnly nm (some v)) mB).get k
-  | [], [], mA, mB, _, hout, k => hout k (by simp)
-  | [], _ :: _, _, _, hlen, _, _ => by simp at hlen
-  | _ :: _, [], _, _, hlen, _, _ => by simp at hlen
-  | nm :: restNms, v :: restVs, mA, mB, hlen, hout, k => by
-      dsimp only [List.zip_cons_cons, List.foldl_cons]
-      refine foldl_insertOnly_some_agree_of_outside restNms restVs
-        (mA.insertOnly nm (some v)) (mB.insertOnly nm (some v))
-        (Nat.succ.inj hlen) (fun k' hk' => ?_) k
-      by_cases hkn : k' = nm
-      · subst hkn; simp [specMap_get_insertOnly_eq]
-      · rw [specMap_get_insertOnly_ne _ hkn, specMap_get_insertOnly_ne _ hkn]
-        exact hout k' (fun hm => by rcases List.mem_cons.mp hm with rfl | htl
-                                    · exact hkn rfl
-                                    · exact hk' htl)
+private theorem mapM_get_props {fn : Function} :
+    ∀ {nms : List LocalName} {tys : List Ty},
+      nms.mapM (fun nm => fn.locals.get nm) = some tys →
+      tys.length = nms.length ∧ ∀ nm ∈ nms, ∃ ty, fn.locals.get nm = some ty
+  | [], tys, h => by
+      simp only [List.mapM_nil, Pure.pure, Option.some.injEq] at h
+      subst h; exact ⟨rfl, fun _ hm => nomatch hm⟩
+  | nm :: rest, tys, h => by
+      rw [List.mapM_cons] at h
+      cases h1 : fn.locals.get nm with
+      | none => rw [h1] at h; cases h
+      | some ty =>
+          rw [h1] at h
+          cases hr : rest.mapM (fun nm' => fn.locals.get nm') with
+          | none => rw [hr] at h; cases h
+          | some rtys =>
+              rw [hr] at h
+              simp only [Bind.bind, Option.bind, Pure.pure, Option.some.injEq] at h
+              subst h
+              obtain ⟨hlen, hmem⟩ := mapM_get_props hr
+              refine ⟨congrArg Nat.succ hlen, fun nm' hm => ?_⟩
+              rcases List.mem_cons.mp hm with rfl | htl
+              · exact ⟨ty, h1⟩
+              · exact hmem nm' htl
 
 private theorem createFrame_loop1_wp
     {fn : Function} {N0 : Nat} {mm0 : BasicMem X86_64}
@@ -1287,13 +1026,13 @@ private theorem createFrame_loop1_wp
           ((rLocs.insertOnly nm (initLocalVal ty)).get k).isSome = true := by
         intro k hk
         by_cases hkn : k = nm
-        · subst hkn; simp [specMap_get_insertOnly_eq]
+        · subst hkn; rw [specMap_get_insertOnly_eq]; rfl
         · rw [specMap_get_insertOnly_ne _ hkn]; exact hk
       refine hPost rLocs2 fLocs2 cm2 hact2 hpre2 hsim2 ?_
         (fun k hk => hpres1 k (hpresIns k hk)) ?_
       · intro k hk
         rcases List.mem_cons.mp hk with rfl | htl
-        · exact hpres1 k (by simp [specMap_get_insertOnly_eq])
+        · exact hpres1 k (by rw [specMap_get_insertOnly_eq]; rfl)
         · exact hmemRest k htl
       · intro k hk
         have hkn : k ≠ nm := fun h => hk (h ▸ List.mem_cons_self ..)
@@ -1319,8 +1058,11 @@ private theorem createFrame_loop2_wp
         let local_ptr ← liftM (fr.locals.indexAtM nm)
         let mem' ← liftM (ResultPanicM.unwrapM (env.typedStore cm local_ptr v ty align .None))
         pure (ForInStep.yield mem')) :
-    ∀ {nms : List LocalName} {vs : List (Value BasicProv)} {tys : List Ty},
-      ArgTriplesOk fn nms vs tys →
+    ∀ (nms : List LocalName) (vs : List (Value BasicProv)) (tys : List Ty),
+      nms.mapM (fun nm => fn.locals.get nm) = some tys →
+      vs.length = tys.length →
+      (∀ (i : Nat) (h1 : i < vs.length) (h2 : i < tys.length),
+        ScalarValOk (tys[i]'h2) (vs[i]'h1)) →
       ∀ (rLocs : SpecMap LocalName (Option (Value BasicProv)))
         (cm : ConcurrentMemory (BasicMem X86_64))
         {Q : ConcurrentMemory (BasicMem X86_64) → Prop},
@@ -1337,94 +1079,118 @@ private theorem createFrame_loop2_wp
           Q cm') →
         NdResultMWp Q Amr
           (ForIn.forIn (m := NdResultM BasicProv) (nms.zip (vs.zip tys)) cm f) := by
-  intro nms vs tys htriples
-  induction htriples with
+  intro nms
+  induction nms with
   | nil =>
-      intro rLocs cm _ _ hsim hpre hact hPost
-      exact hPost cm hact hpre hsim
-  | @cons nm v ty restNms restVs restTys hty hrt hvOk _ ih =>
-      intro rLocs cm _ hliveNms hsim hpre hact hPost
-      have hrIsSome := hliveNms nm (List.mem_cons_self ..)
-      cases hr : rLocs.get nm with
-      | none => rw [hr] at hrIsSome; cases hrIsSome
-      | some oldOptV =>
-          obtain ⟨ty', sz, al, k, hk, hty', hlay, hkN, hfGet,
-                  hlive, _, _, halAl, hlen, _, _⟩ := hsim.slots nm oldOptV hr
-          rw [hty] at hty'; cases hty'
-          obtain ⟨hlayM, _⟩ := layout_of_scalarRoundTrip hrt hlay
-          obtain ⟨bs, hbsLen, hdecBs, hunwStore⟩ :=
-            typedStore_unwrap_nd_eq env hact hk hrt hlay hlive hlen halAl hvOk
-          have hidxArg : fn.locals.indexAtM nm = .ret ty := by
-            unfold SpecMap.indexAtM; rw [hty]; rfl
-          have habi : checkAbiCompatibility ty ty = .ret true :=
-            checkAbiCompatibility_self hrt
-          have hidxPtr : fr.locals.indexAtM nm =
-              .ret ⟨(cm.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ := by
-            unfold SpecMap.indexAtM; rw [hfGet]; rfl
-          dsimp only [List.zip_cons_cons, List.foldl_cons]
-          simp only [ForIn.forIn, List.forIn'_cons]
-          rw [hf nm v ty cm]
-          have hbody :
-              (do
-                let callee_arg_ty ← liftM (fn.locals.indexAtM nm)
-                let argCompat ← liftM (checkAbiCompatibility ty callee_arg_ty)
-                if !argCompat then
-                  throwUb "call ABI violation: argument types are not compatible"
-                let caller_lay ← liftM (ty.layout X86_64)
-                let align ← liftM (caller_lay.expectAlign "WF ensures function arguments are sized")
-                let local_ptr ← liftM (fr.locals.indexAtM nm)
-                let mem' ←
-                  liftM (ResultPanicM.unwrapM (env.typedStore cm local_ptr v ty align .None))
-                pure (ForInStep.yield mem') :
-                NdResultM BasicProv _) =
-              ExceptT.mk (.ret (.ok (ForInStep.yield
-                { cm with memory :=
-                    ⟨cm.memory.allocations.set k
-                      { (cm.memory.allocations[k]'hk) with data := bs }⟩ }))) := by
-            apply ExceptT.ext
-            dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-            simp only [hidxArg, bind_liftPanic_nd, ExceptT.bindCont, habi,
-              Bool.not_true, Bool.false_eq_true, ↓reduceIte, hlayM,
-              LayoutStrategy.expectAlign, hidxPtr, hunwStore,
-              Pure.pure, ExceptT.pure, ITree.pure]
-            rfl
-          rw [hbody]
-          change NdResultMWp _ Amr
-            (ForIn.forIn (m := NdResultM BasicProv) (restNms.zip (restVs.zip restTys))
-              { cm with memory :=
-                  ⟨cm.memory.allocations.set k
-                    { (cm.memory.allocations[k]'hk) with data := bs }⟩ } f)
-          obtain ⟨hpre1, hsim1⟩ :=
-            localSlotSim_update_bytes hsim hpre hk hr hty hlay hkN hfGet hbsLen hdecBs
-              (fun v' hv' => by cases hv'; exact hvOk)
-          refine ih (rLocs.insertOnly nm (some v)) _
-            (fun nm' hm' => by
-              by_cases hkn : nm' = nm
-              · subst hkn; simp [specMap_get_insertOnly_eq]
-              · rw [specMap_get_insertOnly_ne _ hkn]
-                exact hliveNms nm' (List.mem_cons_of_mem _ hm'))
-            hsim1 hpre1 hact hPost
+      intro vs tys hTys hLen _ rLocs cm _ _ hsim hpre hact hPost
+      simp only [List.mapM_nil, Pure.pure, Option.some.injEq] at hTys
+      subst hTys
+      cases vs with
+      | nil => exact hPost cm hact hpre hsim
+      | cons _ _ => exact nomatch hLen
+  | cons nm restNms ih =>
+      intro vs tys hTys hLen hOk rLocs cm _ hliveNms hsim hpre hact hPost
+      rw [List.mapM_cons] at hTys
+      cases hty : fn.locals.get nm with
+      | none => rw [hty] at hTys; cases hTys
+      | some ty =>
+          rw [hty] at hTys
+          cases hRestTys : restNms.mapM (fun nm' => fn.locals.get nm') with
+          | none => rw [hRestTys] at hTys; cases hTys
+          | some restTys =>
+              rw [hRestTys] at hTys
+              simp only [Bind.bind, Option.bind, Pure.pure, Option.some.injEq] at hTys
+              subst hTys
+              cases vs with
+              | nil => exact nomatch hLen
+              | cons v restVs =>
+                  have hRestLen : restVs.length = restTys.length := Nat.succ.inj hLen
+                  have hvOk : ScalarValOk ty v :=
+                    hOk 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
+                  have hRestOk : ∀ (i : Nat) (h1 : i < restVs.length) (h2 : i < restTys.length),
+                      ScalarValOk (restTys[i]'h2) (restVs[i]'h1) :=
+                    fun i h1 h2 => hOk (i + 1) (Nat.succ_lt_succ h1) (Nat.succ_lt_succ h2)
+                  have hrt : ScalarRoundTrip ty := hsim.hScalar nm ty hty
+                  have hrIsSome := hliveNms nm (List.mem_cons_self ..)
+                  cases hr : rLocs.get nm with
+                  | none => rw [hr] at hrIsSome; cases hrIsSome
+                  | some oldOptV =>
+                      obtain ⟨ty', sz, al, k, hk, hty', hlay, hkN, hfGet,
+                              hlive, _, _, halAl, hlen, _, _⟩ := hsim.slots nm oldOptV hr
+                      rw [hty] at hty'; cases hty'
+                      obtain ⟨hlayM, _⟩ := layout_of_scalarRoundTrip hrt hlay
+                      obtain ⟨bs, hbsLen, hdecBs, hunwStore⟩ :=
+                        typedStore_unwrap_nd_eq env hact hk hrt hlay hlive hlen halAl hvOk
+                      dsimp only [List.zip_cons_cons, List.foldl_cons]
+                      simp only [ForIn.forIn, List.forIn'_cons]
+                      rw [hf nm v ty cm]
+                      have hbody :
+                          (do
+                            let callee_arg_ty ← liftM (fn.locals.indexAtM nm)
+                            let argCompat ← liftM (checkAbiCompatibility ty callee_arg_ty)
+                            if !argCompat then
+                              throwUb "call ABI violation: argument types are not compatible"
+                            let caller_lay ← liftM (ty.layout X86_64)
+                            let align ← liftM (caller_lay.expectAlign
+                              "WF ensures function arguments are sized")
+                            let local_ptr ← liftM (fr.locals.indexAtM nm)
+                            let mem' ← liftM (ResultPanicM.unwrapM
+                              (env.typedStore cm local_ptr v ty align .None))
+                            pure (ForInStep.yield mem') :
+                            NdResultM BasicProv _) =
+                          ExceptT.mk (.ret (.ok (ForInStep.yield
+                            { cm with memory :=
+                                ⟨cm.memory.allocations.set k
+                                  { (cm.memory.allocations[k]'hk) with data := bs }⟩ }))) := by
+                        apply ExceptT.ext
+                        rw [liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hty),
+                          liftPanic_nd_bind_ret _
+                            (checkAbiCompatibility_self_of_scalarRoundTrip hrt)]
+                        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                        rw [liftPanic_nd_bind_ret _ hlayM,
+                          liftPanic_nd_bind_ret _
+                            (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al),
+                          liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hfGet),
+                          liftPanic_nd_bind_ret _ hunwStore]
+                        rfl
+                      rw [hbody]
+                      change NdResultMWp _ Amr
+                        (ForIn.forIn (m := NdResultM BasicProv)
+                          (restNms.zip (restVs.zip restTys))
+                          { cm with memory :=
+                              ⟨cm.memory.allocations.set k
+                                { (cm.memory.allocations[k]'hk) with data := bs }⟩ } f)
+                      obtain ⟨hpre1, hsim1⟩ :=
+                        localSlotSim_update_bytes hsim hpre hk hr hty hlay hkN hfGet hbsLen hdecBs
+                          (fun v' hv' => by cases hv'; exact hvOk)
+                      refine ih restVs restTys hRestTys hRestLen hRestOk
+                        (rLocs.insertOnly nm (some v)) _
+                        (fun nm' hm' => by
+                          by_cases hkn : nm' = nm
+                          · subst hkn; rw [specMap_get_insertOnly_eq]; rfl
+                          · rw [specMap_get_insertOnly_ne _ hkn]
+                            exact hliveNms nm' (List.mem_cons_of_mem _ hm'))
+                        hsim1 hpre1 hact hPost
 
 /-- **Main Direction 2 Theorem (`RegFuncWp → AeneasMachineCallWp`)**:
 Promoted-local `RegFuncWp` on a `PureLocalScalarFn` implies total-correctness
 `AeneasMachineCallWp` directly over unmodified `MiniRust.Machine.createFrame`
 and `MiniRust.Machine.step`. -/
-theorem aeneasCallWp_of_regFuncWp {sym : Sym} {fn : Function} {pf : ParsedFn}
-    (hparse : parseFn sym fn = some pf)
+theorem aeneasCallWp_of_regFuncWp {pf : ParsedFn}
     (hpure : PureLocalScalarFn pf)
     {args : List (Value BasicProv)} {argTys : List Ty}
-    {qArgs : Tup QVal (flatTysList pf.argSTys)}
     {retTy : Ty}
     {Qmr : Value BasicProv → Prop} {Amr : Prop}
     (hretTy : pf.fn.locals.get pf.fn.ret = some retTy)
     (hArgTys : pf.fn.args.mapM (fun nm => pf.fn.locals.get nm) = some argTys)
-    (hArgsRel : ValsRel pf.argSTys args qArgs)
+    (hArgsLen : args.length = argTys.length)
+    (hArgsOk : ∀ (i : Nat) (h1 : i < args.length) (h2 : i < argTys.length),
+      ScalarValOk (argTys[i]'h2) (args[i]'h1))
     (hRegWp : RegFuncWp (FnSpecEnv.empty X86_64) pf.fn args BasicMemory.new
       (fun v _ => Qmr v) (fun _ => Amr)) :
     AeneasMachineCallWp pf.fn (args.zip argTys) retTy Qmr Amr := by
-  have htriples : ArgTriplesOk pf.fn pf.fn.args args argTys :=
-    parseFn_args_props hparse hpure hArgTys hArgsRel
-  obtain ⟨hlenArgs, hlenTys⟩ := argTriples_lengths htriples
+  obtain ⟨hlenTys, hdeclArgs⟩ := mapM_get_props hArgTys
+  have hlenArgs : args.length = pf.fn.args.length := hArgsLen.trans hlenTys
   have hrtRet : ScalarRoundTrip retTy := hpure.2.2.2.2.2 pf.fn.ret retTy hretTy
   rcases hrtRet.2 with ⟨retSz0, retAl0, hretLay0, _⟩
   refine ⟨hretTy, ⟨retSz0, retAl0, hretLay0⟩, ?_⟩
@@ -1459,30 +1225,12 @@ theorem aeneasCallWp_of_regFuncWp {sym : Sym} {fn : Function} {pf : ParsedFn}
   apply NdResultMWp.bind
   apply NdResultMWp.bind
   have hsimEmpty : LocalSlotSim pf.fn m0.mem.memory.allocations.length
-      SpecMap.empty SpecMap.empty m0.mem.memory := {
-    n0_le := Nat.le_refl _
-    rSorted := localKeysSorted_empty
-    fSorted := localKeysSorted_empty
-    hScalar := hpure.2.2.2.2.2
-    dom_none := fun _ => ⟨fun _ => rfl, fun _ => rfl⟩
-    slots := fun _ _ h => nomatch h
-    disjoint := fun _ _ _ _ h => nomatch h
-  }
+      SpecMap.empty SpecMap.empty m0.mem.memory :=
+    localSlotSim_empty pf.fn m0.mem.memory.allocations.length m0.mem.memory
+      (Nat.le_refl _) hpure.2.2.2.2.2
   refine storageLive_nd_wp hsimEmpty (prefixPreserved_refl m0.mem.memory) hact0 rfl hretTy
     fun fLocsRet cmRet hactRet hpreRet hsimRet => ?_
   apply NdResultMWp.bind
-  have hdeclArgs : ∀ nm ∈ pf.fn.args, ∃ ty, pf.fn.locals.get nm = some ty := by
-    have go : ∀ {nms vs tys}, ArgTriplesOk pf.fn nms vs tys →
-        ∀ nm ∈ nms, ∃ ty, pf.fn.locals.get nm = some ty := by
-      intro nms vs tys htr
-      induction htr with
-      | nil => intro _ hm; cases hm
-      | @cons nm0 _ ty0 _ _ _ hty0 _ _ _ ih =>
-          intro nm hm
-          rcases List.mem_cons.mp hm with rfl | htl
-          · exact ⟨ty0, hty0⟩
-          · exact ih nm htl
-    exact go htriples
   refine createFrame_loop1_wp _ (fun _ _ => rfl) pf.fn.args
     (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy))
     { func := pf.fn,
@@ -1495,10 +1243,6 @@ theorem aeneasCallWp_of_regFuncWp {sym : Sym} {fn : Function} {pf : ParsedFn}
     fun rLocs1 fLocs1 cm1 hact1 hpre1 hsim1 hmemArgs _ houtArgs => ?_
   have hccNe : (pf.fn.calling_convention != pf.fn.calling_convention) = false := by
     cases pf.fn.calling_convention <;> rfl
-  have hidxRet : pf.fn.locals.indexAtM pf.fn.ret = .ret retTy := by
-    unfold SpecMap.indexAtM; rw [hretTy]; rfl
-  have habiRet : checkAbiCompatibility retTy retTy = .ret true :=
-    checkAbiCompatibility_self hrtRet
   have hlenZip : (args.zip argTys).length = pf.fn.args.length := by
     rw [List.length_zip, hlenArgs, hlenTys, Nat.min_self]
   have hlenNe : (SpecList.len pf.fn.args != SpecList.len (args.zip argTys)) = false := by
@@ -1536,13 +1280,15 @@ theorem aeneasCallWp_of_regFuncWp {sym : Sym} {fn : Function} {pf : ParsedFn}
                   (m0.toGlobalEnv.typedStore curMem local_ptr caller_val caller_ty align .None))
               pure (ForInStep.yield nextMem))
     pure (calleeFr1, memFinal)) ?_ ?_
-  · dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-    simp only [hccNe, Bool.false_eq_true, ↓reduceIte, ExceptT.bindCont,
-      hidxRet, bind_liftPanic_nd, habiRet, Bool.not_true, hlenNe]
+  · dsimp only [Memory.T]
+    simp only [hccNe, Bool.false_eq_true, ↓reduceIte]
+    rw [liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hretTy),
+      liftPanic_nd_bind_ret _ (checkAbiCompatibility_self_of_scalarRoundTrip hrtRet)]
+    simp only [Bool.not_true, Bool.false_eq_true, hlenNe, ↓reduceIte]
     rfl
   · apply NdResultMWp.bind
     refine createFrame_loop2_wp m0.toGlobalEnv calleeFr1 _ (fun _ _ _ _ => rfl)
-      htriples rLocs1 cm1 hmemArgs hsim1 hpre1 hact1
+      pf.fn.args args argTys hArgTys hArgsLen hArgsOk rLocs1 cm1 hmemArgs hsim1 hpre1 hact1
       fun cm2 hact2 hpre2 hsim2 => ?_
     dsimp only [Pure.pure]
     unfold NdResultMWp
@@ -1555,10 +1301,10 @@ theorem aeneasCallWp_of_regFuncWp {sym : Sym} {fn : Function} {pf : ParsedFn}
       dsimp only
       rw [hretTy]
       refine localSlotSim_congr_rLocs hsim2
-        (foldl_insertOnly_some_sorted _
+        (localKeysSorted_foldl_insertOnly_some _
           (localKeysSorted_insertOnly localKeysSorted_empty pf.fn.ret (initLocalVal retTy)))
         fun k => ?_
-      exact (foldl_insertOnly_some_agree_of_outside pf.fn.args args rLocs1
+      exact (specMap_foldl_zip_insertOnly_some_get_agree pf.fn.args args rLocs1
         (SpecMap.empty.insertOnly pf.fn.ret (initLocalVal retTy))
         hlenArgs houtArgs k).symm
     exact {

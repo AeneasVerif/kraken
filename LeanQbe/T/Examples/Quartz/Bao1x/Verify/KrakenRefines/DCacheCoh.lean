@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Write-Through DCache–DBus Coherence & Tag-Uniqueness Preservation
@@ -48,11 +48,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 /-! ## 0. Address, Word-Memory, One-Hot & RDW-Shielding Helpers -/
 
 /-- 32-byte-aligned DCache line base address (`pa[31:5] ++ 0#5`). -/
-def dcLineBase (pa : BitVec 32) : BitVec 32 :=
+@[expose] def dcLineBase (pa : BitVec 32) : BitVec 32 :=
   BitVec.cast (by decide : 27 + 5 = 32) (pa.extractLsb' 5 27 ++ 0#5)
 
 /-- 4-byte-aligned word address of beat `b` (`0..7`) within `pa`'s 32-byte cache line. -/
-def dcBeatAddr (pa : BitVec 32) (b : Nat) : BitVec 32 :=
+@[expose] def dcBeatAddr (pa : BitVec 32) (b : Nat) : BitVec 32 :=
   BitVec.cast (by decide : 27 + 3 + 2 = 32)
     ((pa.extractLsb' 5 27 ++ BitVec.ofNat 3 b) ++ 0#2)
 
@@ -253,7 +253,8 @@ theorem dcacheData_rdw_sets_collision_of_fullWord
 
 /-- Active/idle 5-phase refill coupling between `DataCache` loader, `DbusAxi`, and
 `Bao1xBusEnvState`. -/
-def DCacheRefillCoupling (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) : Prop :=
+@[expose] def DCacheRefillCoupling (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState) :
+    Prop :=
   let c := dcCtrl (cpuDCache s.1)
   let sBPhys := qget((cpuDCache s.1) .stageBMmu.physicalAddress)
   let axi := DbusAxi.DbusAxiStateRec.ofQ (cpuDbusAxi s.1)
@@ -345,47 +346,6 @@ theorem dcacheBusInv_of_cleanEntry (img : ByteArray) (baseAddr : BitVec 32)
 
 /-! ## 2. O(N) DAG-Preserving `DCacheStepView` on Live `Core.stepCpuAclk` -/
 
-private theorem qLet {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) : P (QEExpr.letE nm a body).interp :=
-  h a.interp rfl
-private theorem qBind {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) : P (QEExpr.bind nm a body).interp :=
-  h a.interp rfl
-private theorem qUpd {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)} {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2} {P : t2.interp → Prop}
-    (h : ∀ x : t.interp, x = v.interp → ∀ u : (p.plug t).interp,
-         u = p.upd s.interp idx.interp (fun _ => x) → P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
-  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
-private theorem qSL {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.letE nm a b).interp := h a.interp
-private theorem qSB {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.bind nm a b).interp := h a.interp
-private theorem qseq_bind_pairL_eq {In State Out : QType} (m : QSeqModule In State Out)
-    (st : State.interp) (arg : QEExpr QType.interp QType.interpFn In) :
-    (QExpr.get (QPath.hole.pairL Out) (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-      QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-        (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp = (m.stepFn st arg.interp).1 := rfl
-private theorem qcomb_bind_eq {In Out : QType} (m : QCombModule In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (m.body QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      m.eval arg.interp := rfl
-private theorem qfns_bind_eq {In Out : QType}
-    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (f QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      evalQFns f arg.interp := rfl
-private theorem qcomb_call_eq {In Out : QType} (m : QCombModule In Out) (x : In.interp) :
-    (QExpr.call (m.body QType.interp QType.interpFn).interp (QExpr.var x)).interp = m.eval x := rfl
 private theorem qStageRegsStep_in_eq (st : StageRegs.PipeStagesState.interp)
     (x : StageRegs.StageRegsStepIn.interp) (r : BitVec 1) (a : StageRegs.StageArbCtrl.interp)
     (h1 : x.1 = r) (h2 : x.2.1 = a) :
@@ -1059,19 +1019,21 @@ private theorem wbCommit_redo_zero (inp : PipeArb.WbCommitIn.interp)
     (hDcr : inp.2.2.2.2.2.1 = 0#1) : (PipeArb.wbCommitEval.eval inp).2.1 = 0#1 := by
   rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
   dsimp only at hDcr; subst hDcr
-  simp [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody, PipeArb.WbCommitIn,
-    PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
+    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp
 private theorem wbCommit_stuck_zero (inp : PipeArb.WbCommitIn.interp)
     (hWds : inp.2.2.1 = 0#1) (hDch : inp.2.2.2.2.2.2.1 = 0#1) :
     (PipeArb.wbCommitEval.eval inp).2.2.2.1 = 0#1 := by
   rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
   dsimp only at hWds hDch; subst hWds hDch
-  simp [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody, PipeArb.WbCommitIn,
-    PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
+    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  simp
 
 
 /-! ## 4. Modular Preservation Helpers & Main `dcacheBusInv_preserve` -/

@@ -105,8 +105,8 @@ theorem bv0_uf_congr (a b : BitVec 0) (f : BitVec 0 → BitVec 0) (h : a = b) : 
 /--
 satisfiable (in the fragment: 2 hypotheses, 7 nodes)
 counterexample:
-  x := 0x00#8
-  y := 0x00#8
+  x := 0x0f#8
+  y := 0x0f#8
 -/
 #guard_msgs (substring := true) in
 example (x y : BitVec 8) (h : x ≤ y) : x < y := by sundance

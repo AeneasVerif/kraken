@@ -590,8 +590,27 @@ def IsStraightRv32im (ds : List Directive) : Prop :=
   Kraken.Program.labels ds = [] ∧
   Program.usedLabels ds = []
 
-private theorem isStraightRv32im_nil : IsStraightRv32im [] := by
-  simp [IsStraightRv32im, Kraken.Program.labels, Program.usedLabels]
+private theorem isStraightRv32im_nil : IsStraightRv32im [] :=
+  ⟨fun _ h => False.elim (List.not_mem_nil h), rfl, rfl⟩
+
+private theorem isStraightRv32im_cons_instr {op : Operation} {ds : List Directive}
+    (h1 : isRv32imOp op = true)
+    (h2 : isWordOnlyStoreOp op = true)
+    (h3 : Operation.usedLabels op = [])
+    (hds : IsStraightRv32im ds) :
+    IsStraightRv32im (.instr ⟨op⟩ :: ds) := by
+  refine ⟨?_, hds.2.1, ?_⟩
+  · intro d hd
+    cases hd with
+    | head => exact ⟨h1, h2⟩
+    | tail _ h => exact hds.1 d h
+  · simp only [Program.usedLabels, List.flatMap_cons, Directive.usedLabels, Instr.usedLabels, h3,
+      List.nil_append]
+    exact hds.2.2
+
+local macro "solve_straight_rv32im" : tactic =>
+  `(tactic|
+    (repeat' refine isStraightRv32im_cons_instr rfl rfl rfl ?_) <;> exact isStraightRv32im_nil)
 
 private theorem isStraightRv32im_append {a b : List Directive}
     (ha : IsStraightRv32im a) (hb : IsStraightRv32im b) : IsStraightRv32im (a ++ b) := by
@@ -608,48 +627,33 @@ private theorem isStraightRv32im_append {a b : List Directive}
 private theorem isStraightRv32im_emitLi32 (rd : Reg) (v : BitVec 32) :
     IsStraightRv32im (emitLi32 rd v) := by
   unfold emitLi32
-  split <;>
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, ConstExpr.usedLabels]
+  split <;> solve_straight_rv32im
 
 theorem isStraightRv32im_emitAddSpImm (rd base : Reg) (off : Int) :
     IsStraightRv32im (emitAddSpImm rd base off) := by
   unfold emitAddSpImm
   split
-  · simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, ConstExpr.usedLabels]
+  · solve_straight_rv32im
   · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels]
+    solve_straight_rv32im
 
 theorem isStraightRv32im_emitLoadSlot (rd : Reg) (slotIdx : Nat) :
     IsStraightRv32im (emitLoadSlot rd slotIdx) := by
   unfold emitLoadSlot
   dsimp only
   split
-  · simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels]
+  · solve_straight_rv32im
   · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels]
+    solve_straight_rv32im
 
 theorem isStraightRv32im_emitStoreSlot (rs : Reg) (slotIdx : Nat) :
     IsStraightRv32im (emitStoreSlot rs slotIdx) := by
   unfold emitStoreSlot
   dsimp only
   split
-  · simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels]
+  · solve_straight_rv32im
   · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels]
+    solve_straight_rv32im
 
 theorem isStraightRv32im_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t}
     {slotOf : Nat → Nat} {ds : List Directive}
@@ -673,26 +677,17 @@ theorem isStraightRv32im_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t}
 private theorem isStraightRv32im_emitMaskWidth (rd : Reg) (n : Nat) :
     IsStraightRv32im (emitMaskWidth rd n) := by
   unfold emitMaskWidth
-  split <;>
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, ConstExpr.usedLabels]
+  split <;> solve_straight_rv32im
 
 private theorem isStraightRv32im_emitSextFrom (rd : Reg) (n : Nat) :
     IsStraightRv32im (emitSextFrom rd n) := by
   unfold emitSextFrom
-  split <;>
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels]
+  split <;> solve_straight_rv32im
 
 private theorem isStraightRv32im_emitMaskShiftAmt (n : Nat) :
     IsStraightRv32im (emitMaskShiftAmt n) := by
   unfold emitMaskShiftAmt
-  split <;>
-    simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-      isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-      Instr.usedLabels, Operation.usedLabels, ConstExpr.usedLabels]
+  split <;> solve_straight_rv32im
 
 private theorem isStraightRv32im_emitCmp (o : CmpOp) (n : Nat) :
     IsStraightRv32im (emitCmp o n) := by
@@ -701,9 +696,7 @@ private theorem isStraightRv32im_emitCmp (o : CmpOp) (n : Nat) :
     repeat (apply isStraightRv32im_append)
     all_goals first
       | exact isStraightRv32im_emitSextFrom _ _
-      | simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-          isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-          Instr.usedLabels, Operation.usedLabels, ConstExpr.usedLabels]
+      | solve_straight_rv32im
 
 private theorem isStraightRv32im_emitBinOp {t : Ty} {a b : Arg K t} {body : List Directive}
     {dstSlot : Nat} {slotOf : Nat → Nat} {ds : List Directive}
@@ -758,9 +751,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
           first
             | cases h
             | (apply isStraightRv32im_emitBinOp _ h
-               simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                 isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                 Directive.usedLabels, Instr.usedLabels, Operation.usedLabels])
+               solve_straight_rv32im)
         | bits n =>
           match n with
           | 8 | 16 | 32 =>
@@ -770,9 +761,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
               | exact isStraightRv32im_emitMaskWidth _ _
               | exact isStraightRv32im_emitSextFrom _ _
               | exact isStraightRv32im_emitMaskShiftAmt _
-              | simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                  isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                  Directive.usedLabels, Instr.usedLabels, Operation.usedLabels]
+              | solve_straight_rv32im
           | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
           | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
           | _ + 33 => cases h
@@ -784,10 +773,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
           first
             | cases h
             | (apply isStraightRv32im_emitUnOp _ h
-               simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                 isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                 Directive.usedLabels, Instr.usedLabels, Operation.usedLabels,
-                 ConstExpr.usedLabels])
+               solve_straight_rv32im)
         | bits n =>
           match n with
           | 8 | 16 | 32 =>
@@ -795,10 +781,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
             repeat apply isStraightRv32im_append
             all_goals first
               | exact isStraightRv32im_emitMaskWidth _ _
-              | simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                  isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                  Directive.usedLabels, Instr.usedLabels, Operation.usedLabels,
-                  ConstExpr.usedLabels]
+              | solve_straight_rv32im
           | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
           | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
           | _ + 33 => cases h
@@ -812,9 +795,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
           all_goals first
             | exact isStraightRv32im_emitMaskWidth _ _
             | exact isStraightRv32im_emitSextFrom _ _
-            | simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                Directive.usedLabels, Instr.usedLabels, Operation.usedLabels]
+            | solve_straight_rv32im
         | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
         | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
         | _ + 33 => cases h
@@ -851,9 +832,7 @@ theorem isStraightRv32im_emitOp {sig rs : List Ty} {code : OpCode sig rs}
                       (isStraightRv32im_emitLoadArg h1))
                     (isStraightRv32im_emitLoadArg h2)) ?_)
                 (isStraightRv32im_emitStoreSlot .t0 dstSlot)
-              simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-                isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels,
-                Directive.usedLabels, Instr.usedLabels, Operation.usedLabels]
+              solve_straight_rv32im
       | ofBool n =>
         rcases args with ⟨c, ⟨⟩⟩
         match n with
@@ -955,9 +934,7 @@ theorem isStraightRv32im_emitLoadHeap {t : Ty} {addrArg : Arg K i64} {dstSlot : 
          refine isStraightRv32im_append
            (isStraightRv32im_append (isStraightRv32im_emitLoadArg hc) ?_)
            (isStraightRv32im_emitStoreSlot .t0 dstSlot)
-         simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-           isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-           Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels])
+         solve_straight_rv32im)
 
 theorem isStraightRv32im_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
     {slotOf : Nat → Nat} {ds : List Directive}
@@ -978,9 +955,7 @@ theorem isStraightRv32im_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
           refine isStraightRv32im_append
             (isStraightRv32im_append (isStraightRv32im_emitLoadArg h0)
               (isStraightRv32im_emitLoadArg h1)) ?_
-          simp [IsStraightRv32im, isRv32imDirective, isRv32imOp, isWordOnlyStoreDirective,
-            isWordOnlyStoreOp, Kraken.Program.labels, Program.usedLabels, Directive.usedLabels,
-            Instr.usedLabels, Operation.usedLabels, MemExpr.usedLabels, ConstExpr.usedLabels]
+          solve_straight_rv32im
     | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
     | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
     | _ + 33 => cases h

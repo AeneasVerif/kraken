@@ -133,7 +133,7 @@ flagged by `width = .w4` and `op = .memcpy src` with `src.sOff?.isNone && src.of
   | .w1, .memcpy src => src.sOff?.isNone && src.off32
   | _, _ => false
 /-- Classify a `MemKernelDesc` into one of the 9 standard kernel kinds. -/
-public def MemKernelDesc.kind (d : MemKernelDesc) : MemKernelKind :=
+@[inline] public def MemKernelDesc.kind (d : MemKernelDesc) : MemKernelKind :=
   match d.width, d.op with
   | .w1, .memset (.const 0) => .memzero1
   | .w1, .memset _ => .memset1
@@ -314,7 +314,7 @@ decreasing_by
   omega
 
 /-- Unboxed `UInt64`/`USize` `memset` of `n` elements of width `w` at `startAddr`. -/
-public def runMemSetU (w : MemWidth) (val startAddr n : UInt64)
+@[inline] public def runMemSetU (w : MemWidth) (val startAddr n : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfit : startAddr.toNat + n.toNat * w.bytes ≤ mem.size) : ByteArray :=
   if n == 0 then mem
@@ -335,7 +335,7 @@ public def runMemSetU (w : MemWidth) (val startAddr n : UInt64)
 /-- Execute a verified contiguous `memset` of `n` elements of width `w` at `startAddr`:
 dispatches zero fills (`val &&& w.loadMask == 0`) to `memZeroSlice` (`ByteArray.copySlice`),
 and non-zero fills to zero-check `memsetLoopCore`. -/
-public def runMemSet (w : MemWidth) (val startAddr : UInt64) (n : Nat)
+@[inline] public def runMemSet (w : MemWidth) (val startAddr : UInt64) (n : Nat)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hfit : startAddr.toNat + n * w.bytes ≤ mem.size) : ByteArray :=
   have hwb : 1 ≤ w.bytes := by cases w <;> decide
@@ -800,7 +800,7 @@ decreasing_by
 
 /-- Execute a `MemKernelDesc` directly on an abstract frame `List UInt64` and `ByteArray`
 (matching `execLimbKernelFrame`'s interface for testing and `AVM` wrappers). -/
-@[expose] public def execMemKernelFrame (desc : MemKernelDesc) (f : List UInt64)
+@[expose, inline] public def execMemKernelFrame (desc : MemKernelDesc) (f : List UInt64)
     (mem : ByteArray) : Option (List UInt64 × ByteArray) :=
   if hmem : mem.size < USize.size then
     let i0 := AVM.frameGet f desc.sIdx
@@ -1637,7 +1637,7 @@ incjlt i, lim -> hdr`). -/
         | some desc => some desc
         | none => checkMemCondCopy1S2At fn slice liveIn hdr
 /-- Fast linear filter checking whether an instruction is a supported memory store. -/
-public def isMemStoreInstr : Instr → Bool
+@[inline] public def isMemStoreInstr : Instr → Bool
   | .st1 .. | .st4 .. | .st8 .. | .st1x .. | .st4x .. | .st8d .. => true
   | _ => false
 /-- Discover and validate all generic memory kernels in function `fn`.

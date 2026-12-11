@@ -384,7 +384,7 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
 
 /-- Total decoded instruction at bytecode PC `pc : Nat` (handling both base opcodes via
 `decodeWord` and superop leading bytes via `decodeBaseWord`). -/
-@[expose] public def decodePacked (pp : PackedProg) (pc : Nat) : Option Instr :=
+public def decodePacked (pp : PackedProg) (pc : Nat) : Option Instr :=
   if h : pc * 8 + 8 ≤ pp.words.size ∧ pp.words.size < packWordsLimit then
     let off := USize.ofNat (pc * 8)
     let hoff := pack_ofNat_mul8_le h.1 h.2
@@ -399,13 +399,13 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
   else
     none
 
-@[expose] public def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
+private def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
   match n with
   | 0 => false
   | k + 1 => anyBelow k p || p k
 
 /-- Stack-slab metadata parity and layout/cover check for `PackedProg` against `Prog`. -/
-@[expose] public def checkStackMeta (P : Prog) (pp : PackedProg) : Bool :=
+public def checkStackMeta (P : Prog) (pp : PackedProg) : Bool :=
   (pp.fnStackBytes == P.fnStackBytes) &&
   (pp.spInit == P.spInit) &&
   (P.fnStackBytes.isEmpty ||
@@ -414,7 +414,7 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `130` = `StdKer
 /-- Metadata validation for `PackedProg` against `Prog`, including the unconditional uninit-entry
 liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`) and stack-slab metadata parity
 (`checkStackMeta`). -/
-@[expose] public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
+public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   decide (P.code.size < packCodeLimit) &&
   decide (pp.words.size == P.code.size * 8) &&
   decide (pp.consts.size % 8 == 0) &&
@@ -429,7 +429,7 @@ liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`) and stack-slab me
 
 /-- Validate every `stdKernelOpcode` (`130`) word at `pc ∈ [i .. code.size)` in `pp.words`,
 ensuring side-table indices, function ownership, liveness, and kernel invariants all hold. -/
-@[expose] public def verifyMacroWordsLoop (P : Prog) (pp : PackedProg)
+private def verifyMacroWordsLoop (P : Prog) (pp : PackedProg)
     (hw : pp.words.size = P.code.size * 8) (hlt : pp.words.size < packWordsLimit)
     (i : Nat) : Bool :=
   if hi : i < P.code.size then
@@ -457,7 +457,7 @@ ensuring side-table indices, function ownership, liveness, and kernel invariants
 termination_by P.code.size - i
 
 /-- Byte-level validator for all `stdKernelOpcode` (`130`) words in `pp`. -/
-@[expose] public def verifyMacroWords (P : Prog) (pp : PackedProg) : Bool :=
+public def verifyMacroWords (P : Prog) (pp : PackedProg) : Bool :=
   if hw : pp.words.size = P.code.size * 8 then
     if hlt : pp.words.size < packWordsLimit then
       verifyMacroWordsLoop P pp hw hlt 0
@@ -472,7 +472,9 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
   if desc.skipDead == 0 then true
   else
     let L := desc.shape.len
-    have hLge : 2 ≤ L := by cases hsh : desc.shape <;> simp [L, hsh, SuperShape.len]
+    have hLge : 2 ≤ L := by
+      cases hsh : desc.shape <;> dsimp only [L] <;> rw [hsh] <;>
+        dsimp only [SuperShape.len] <;> decide
     if hL : pc + L ≤ codeSize then
       let d1 := words[pc * 8 + 1]'(by omega)
       if desc.skipDead == 1 then
@@ -525,7 +527,7 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
     else false
 
 /-- Check whether function `fn` contains any `skipDead ≠ 0` superinstruction in `words`. -/
-@[expose] public def fnHasSkipDeadSuper (words : ByteArray) (codeSize : Nat)
+private def fnHasSkipDeadSuper (words : ByteArray) (codeSize : Nat)
     (hw : words.size = codeSize * 8) (fn : FnInfo) : Bool :=
   anyBelow fn.codeLen.toNat fun k =>
     let pc := fn.entry.toNat + k
@@ -538,7 +540,7 @@ at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBit
 /-- Byte-level validator for dead-intermediate-slot superinstructions (`skipDead ≠ 0`):
 every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is validated against
 `computeLiveHintsBits P.fns fn (extractSlice P.code fn)`. -/
-@[expose] public def verifySuperDead (P : Prog) (pp : PackedProg) : Bool :=
+public def verifySuperDead (P : Prog) (pp : PackedProg) : Bool :=
   if hw : pp.words.size = P.code.size * 8 then
     if hlt : pp.words.size < packWordsLimit then
       allBelow P.fns.size fun fnIdx =>
@@ -560,7 +562,7 @@ every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is validated
     else false
   else false
 
-@[expose] public def checkLoop (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true)
+private def checkLoop (P : Prog) (pp : PackedProg) (hm : checkMeta P pp = true)
     (i : Nat) : Bool :=
   if hi : i < P.code.size then
     let ok :=
@@ -575,7 +577,7 @@ termination_by P.code.size - i
 /-- Pure Boolean translation validator verifying metadata match, `verifySuperWords P pp.words`,
 `verifySuperDead P pp`, `verifyMacroWords` (`128`/`129`/`130`), and exact `decodePacked` recovery
 of every `P.code[pc]`. -/
-@[expose] public def checkPacked (P : Prog) (pp : PackedProg) : Bool :=
+public def checkPacked (P : Prog) (pp : PackedProg) : Bool :=
   if hm : checkMeta P pp = true then
     verifySuperWords P pp.words && verifySuperDead P pp &&
       verifyMacroWords P pp && checkLoop P pp hm 0
@@ -587,9 +589,12 @@ of every `P.code[pc]`. -/
 private theorem pack_allBelow_iff (n : Nat) (p : Nat → Bool) :
     allBelow n p = true ↔ ∀ i, i < n → p i = true := by
   induction n with
-  | zero => simp [allBelow]
+  | zero =>
+    dsimp only [allBelow]
+    exact ⟨fun _ _ hi => absurd hi (Nat.not_lt_zero _), fun _ => rfl⟩
   | succ k ih =>
-    simp only [allBelow, Bool.and_eq_true, ih]
+    dsimp only [allBelow]
+    simp only [Bool.and_eq_true, ih]
     constructor
     · rintro ⟨h1, h2⟩ i hi
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
@@ -601,9 +606,12 @@ private theorem pack_allBelow_iff (n : Nat) (p : Nat → Bool) :
 private theorem pack_anyBelow_iff (n : Nat) (p : Nat → Bool) :
     anyBelow n p = true ↔ ∃ i, i < n ∧ p i = true := by
   induction n with
-  | zero => simp [anyBelow]
+  | zero =>
+    dsimp only [anyBelow]
+    exact ⟨fun h => Bool.noConfusion h, fun ⟨_, hi, _⟩ => absurd hi (Nat.not_lt_zero _)⟩
   | succ k ih =>
-    simp only [anyBelow, Bool.or_eq_true, ih]
+    dsimp only [anyBelow]
+    simp only [Bool.or_eq_true, ih]
     constructor
     · rintro (⟨i, hi, hp⟩ | hp)
       · exact ⟨i, Nat.lt_succ_of_lt hi, hp⟩
@@ -931,7 +939,8 @@ public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
   rw [hs] at hat
   dsimp only at hat
   have hne : (desc.shape.firstKind == BaseKind.jtstC8) = false := by
-    cases hk : desc.shape.firstKind <;> simp [hk, BaseKind.usesConsts] at hnc ⊢
+    cases hk : desc.shape.firstKind <;> rw [hk] at hnc <;>
+      first | exact Bool.noConfusion hnc | rfl
   simp only [hne, Bool.false_eq_true, ↓reduceIte] at hat
   exact Option.some.inj hat
 
@@ -1016,6 +1025,23 @@ public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array 
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
+private theorem pack_u8_range_halve {P : Nat → Prop} {a d : Nat}
+    (h1 : ∀ n, a ≤ n → n < a + d → P n)
+    (h2 : ∀ n, a + d ≤ n → n < a + (d + d) → P n) :
+    ∀ n, a ≤ n → n < a + (d + d) → P n := fun n ha hb =>
+  if h : n < a + d then h1 n ha h else h2 n (Nat.le_of_not_lt h) hb
+
+private theorem pack_u8_range_one {P : Nat → Prop} {a : Nat} (ha : P a) :
+    ∀ n, a ≤ n → n < a + 1 → P n := fun n h1 h2 => by
+  have : n = a := by omega
+  subst this; exact ha
+
+private theorem pack_forall_u8 {P : UInt8 → Prop}
+    (h : ∀ n, 0 ≤ n → n < 256 → P (UInt8.ofNat n)) (op : UInt8) : P op := by
+  have hop : UInt8.ofNat op.toNat = op := UInt8.ofNat_toNat
+  rw [← hop]
+  exact h op.toNat (Nat.zero_le _) op.toFin.isLt
+
 /-- Every valid `decodeWord` opcode is `< 127` (not a superop or retired op), `130`, `131`,
 `132`, `136..142`, or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
@@ -1027,8 +1053,19 @@ public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Inst
     (136 ≤ (pb0 words hoff).toNat ∧ (pb0 words hoff).toNat ≤ 142) ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
-  split at hdec <;>
-    first | (cases hdec; done) | (rename_i _ heq; rw [heq]; decide)
+  generalize pb0 words hoff = op at hdec ⊢
+  revert hdec op
+  refine pack_forall_u8 ?_
+  refine pack_u8_range_halve (d := 128) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 64) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 32) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 16) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 8) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 4) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 2) ?_ ?_ <;>
+  refine pack_u8_range_halve (d := 1) ?_ ?_ <;>
+  refine pack_u8_range_one ?_ <;>
+  first | (intro _; decide) | (intro h; exact nomatch (show none = some ins from h))
 
 /-- Pre-scaled branch target arithmetic:
 `imm32 &&& 7 = 0 → (imm32 >>> 3).toUSize * 8 = imm32.toUSize`. -/

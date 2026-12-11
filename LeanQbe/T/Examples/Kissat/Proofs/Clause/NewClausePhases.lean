@@ -288,10 +288,12 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     Expr Val Cont rs :=
   @Expr.rec Val Cont rs (fun _ => Expr Val Cont rs) (fun _ _ => PUnit)
     (fun {ts} _ _ ih => ih (ncDummyTup ts))
+    (fun _ _ ih => ih 0#64)
     (fun t _ _ ih => ih (ncDummyVal t))
     (fun _ _ _ ih => ih)
-    (fun f {_ _} args k _ => .call f args k)
+    (fun f {_ _} args k hint _ => .call f args k hint)
     (fun tbl {_ _} idx args k _ => .callTable tbl idx args k)
+    (fun sz al {_} body k _ _ => .stackalloc sz al body k)
     (fun c t e' _ _ => .jnz c t e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -304,10 +306,12 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     Expr Val Cont rs :=
   @Expr.rec Val Cont rs (fun _ => Expr Val Cont rs) (fun _ _ => PUnit)
     (fun {ts} _ _ ih => ih (ncDummyTup ts))
+    (fun sym k _ => .roAddr sym k)
     (fun t a k _ => .load t a k)
     (fun v a k _ => .store v a k)
-    (fun f {_ _} args k _ => .call f args k)
+    (fun f {_ _} args k hint _ => .call f args k hint)
     (fun tbl {_ _} idx args k _ => .callTable tbl idx args k)
+    (fun sz al {_} body k _ _ => .stackalloc sz al body k)
     (fun c t e' _ _ => .jnz c t e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -320,6 +324,7 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     (e : Expr Val Cont rs) : Expr Val Cont rs :=
   @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
     (fun op k => .let_ op k)
+    (fun sym k => .roAddr sym k)
     (fun t a k =>
       @Ty.casesOn (fun t' => (Val t' → Expr Val Cont rs) → Expr Val Cont rs) t
         (fun k' => .load .bool a k')
@@ -328,8 +333,9 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
         (fun p q k' => .load (.pair p q) a k')
         k)
     (fun u a k => .store u a k)
-    (fun f {_ _} args k => .call f args k)
+    (fun f {_ _} args k hint => .call f args k hint)
     (fun tbl {_ _} idx args k => .callTable tbl idx args k)
+    (fun sz al {_} body k => .stackalloc sz al body k)
     (fun c t e' => .jnz c t e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -341,26 +347,29 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     (e : Expr Val Cont rs) : Expr Val Cont rs :=
   @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
     (fun op k => .let_ op k)
+    (fun sym k => .roAddr sym k)
     (fun t a k => .load t a k)
     (fun u a k => .store u a k)
-    (fun f {_ bs} args k =>
+    (fun f {_ bs} args k hint =>
       @List.casesOn Ty (fun bs' => (Tup Val bs' → Expr Val Cont rs) → Expr Val Cont rs) bs
-        (fun k' => .call f args k')
+        (fun k' => .call f args k' hint)
         (fun t ts k' =>
           @List.casesOn Ty (fun ts' => (Tup Val (t :: ts') → Expr Val Cont rs) → Expr Val Cont rs)
             ts
             (fun k'' =>
               @Ty.casesOn (fun t' => (Val t' × PUnit → Expr Val Cont rs) → Expr Val Cont rs) t
-                (fun k''' => .call f (bs := [.bool]) args k''')
+                (fun k''' => .call f (bs := [.bool]) args k''' hint)
                 (fun n k''' =>
-                  if h : n = 64 then k''' (h ▸ v, ()) else .call f (bs := [.bits n]) args k''')
-                (fun fl k''' => .call f (bs := [.float fl]) args k''')
-                (fun p q k''' => .call f (bs := [.pair p q]) args k''')
+                  if h : n = 64 then k''' (h ▸ v, ())
+                  else .call f (bs := [.bits n]) args k''' hint)
+                (fun fl k''' => .call f (bs := [.float fl]) args k''' hint)
+                (fun p q k''' => .call f (bs := [.pair p q]) args k''' hint)
                 k'')
-            (fun u us k'' => .call f (bs := t :: u :: us) args k'')
+            (fun u us k'' => .call f (bs := t :: u :: us) args k'' hint)
             k')
         k)
     (fun tbl {_ _} idx args k => .callTable tbl idx args k)
+    (fun sz al {_} body k => .stackalloc sz al body k)
     (fun c t e' => .jnz c t e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -372,25 +381,27 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     (e : Expr Val Cont rs) : Expr Val Cont rs :=
   @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
     (fun op k => .let_ op k)
+    (fun sym k => .roAddr sym k)
     (fun t a k => .load t a k)
     (fun u a k => .store u a k)
-    (fun f {_ bs} args k =>
+    (fun f {_ bs} args k hint =>
       @List.casesOn Ty (fun bs' => (Tup Val bs' → Expr Val Cont rs) → Expr Val Cont rs) bs
-        (fun k' => .call f args k')
+        (fun k' => .call f args k' hint)
         (fun t ts k' =>
           @List.casesOn Ty (fun ts' => (Tup Val (t :: ts') → Expr Val Cont rs) → Expr Val Cont rs)
             ts
             (fun k'' =>
               @Ty.casesOn (fun t' => (Val t' × PUnit → Expr Val Cont rs) → Expr Val Cont rs) t
                 (fun k''' => k''' (v, ()))
-                (fun n k''' => .call f (bs := [.bits n]) args k''')
-                (fun fl k''' => .call f (bs := [.float fl]) args k''')
-                (fun p q k''' => .call f (bs := [.pair p q]) args k''')
+                (fun n k''' => .call f (bs := [.bits n]) args k''' hint)
+                (fun fl k''' => .call f (bs := [.float fl]) args k''' hint)
+                (fun p q k''' => .call f (bs := [.pair p q]) args k''' hint)
                 k'')
-            (fun u us k'' => .call f (bs := t :: u :: us) args k'')
+            (fun u us k'' => .call f (bs := t :: u :: us) args k'' hint)
             k')
         k)
     (fun tbl {_ _} idx args k => .callTable tbl idx args k)
+    (fun sz al {_} body k => .stackalloc sz al body k)
     (fun c t e' => .jnz c t e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -402,10 +413,12 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     Expr Val Cont rs :=
   @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
     (fun op k => .let_ op k)
+    (fun sym k => .roAddr sym k)
     (fun t a k => .load t a k)
     (fun u a k => .store u a k)
-    (fun f {_ _} args k => .call f args k)
+    (fun f {_ _} args k hint => .call f args k hint)
     (fun tbl {_ _} idx args k => .callTable tbl idx args k)
+    (fun sz al {_} body k => .stackalloc sz al body k)
     (fun _ t _ => t)
     (fun j args => .jump j args)
     (fun vs => .ret vs)
@@ -417,10 +430,12 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
     Expr Val Cont rs :=
   @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
     (fun op k => .let_ op k)
+    (fun sym k => .roAddr sym k)
     (fun t a k => .load t a k)
     (fun u a k => .store u a k)
-    (fun f {_ _} args k => .call f args k)
+    (fun f {_ _} args k hint => .call f args k hint)
     (fun tbl {_ _} idx args k => .callTable tbl idx args k)
+    (fun sz al {_} body k => .stackalloc sz al body k)
     (fun _ _ e' => e')
     (fun j args => .jump j args)
     (fun vs => .ret vs)

@@ -228,6 +228,7 @@ M1_VERIFIED_EXEC_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
+    "LeanQbe/T/MainCertLayoutStaged.lean",
     "LeanQbe/T/MainCertSegStaged.lean",
     "LeanQbe/T/MainCertInline.lean",
     "LeanQbe/T/MainCertScc.lean",
@@ -241,6 +242,7 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
         "ImageCheckElabCore",
         "MainCertInline",
         "MainCertInlineMeta",
+        "MainCertLayoutStaged",
         "MainCertMeta",
         "MainCertScc",
         "MainCertSegStaged",

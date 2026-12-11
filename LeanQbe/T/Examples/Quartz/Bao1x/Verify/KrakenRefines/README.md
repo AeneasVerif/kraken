@@ -16,7 +16,11 @@ completely outside the exported TCB.
 Milestone 3 landed in `65f77603d` (merge of `9524f010a`, 17 modules, `<= std3`, 0/17 firewall,
 full 49-instr RV32IM+RVC datapath equivalence; `c3df19f8f` later gated `memLrsc`/`memAmo` by
 `memEn` in bare-M-mode predicates so VexRiscv Espresso PLA don't-care bits on `JAL` instructions
-pass cleanly; `wc -l` at `226a01137` gives `25,931` lines for the 17 modules). Milestone 4 landed
+pass cleanly; `wc -l` at `c2a2d7d0d` gives `25,934` lines for the 17 modules; Audit R72
+`ab4c561b7` cut `12.86 MB` [`-96.74%`] public `.olean` and `14.61 MB` [`-48.75%`] total `.olean`
+across `DecodeBridge` [`3.836 → 0.181 MB`, `-95.28%`], `DecodeDatapath` [`2.406 → 0.164 MB`,
+`-93.19%`], and `Rv32/Examples/SumArray32Spec` [`7.056 → 0.089 MB`, `-98.74%`, `12.46×` faster cold
+elab], with `congr_eq 191 → 0`, `simp-bombs 22 → 0`, `split-bombs 45 → 0`). Milestone 4 landed
 in `69b7dafe9` (merge of `29bc43238`, `8` modules, `11,258` lines, `9` exported `<= std3`
 theorems, compile-time `TCB_FIREWALL_OK`).
 
@@ -113,7 +117,9 @@ Headline theorems are pinned in-file with `#guard_msgs in #print axioms` to
 - [`../../Netlist/README.md`](../../Netlist/README.md): silicon TCB and the certificate consumed by
   `baochip1xSilicon_kraken_of_cert`.
 - [`../../../../../Rv32/README.md`](../../../../../Rv32/README.md): Milestone 2 RV32IM compiler whose
-  `byteStep1` soundness theorems compose with these refinements.
-- [`Kraken/RISCV/Test/README.md`](../../../../../../../Kraken/RISCV/Test/README.md): differential tests
-  for Kraken's RISC-V semantics.
+  `byteStep1` soundness theorems compose with these refinements, plus `CT-3A` constant-time compiler
+  preservation ([`CtCompileProof.lean`](../../../../../Rv32/CtCompileProof.lean)).
+- [`Kraken/RISCV/Test/README.md`](../../../../../../../Kraken/RISCV/Test/README.md) & [`Kraken/RISCV/CT.lean`](../../../../../../../Kraken/RISCV/CT.lean):
+  differential tests for Kraken's RISC-V semantics, plus `CT-1` Zkt/Bao1x constant-time profiles
+  (`CtProfile.zkt_refines_bao1x`, `0` `import all` under `Kraken/RISCV/`, `[J1-b]` scanned).
 - [Bao1x verification architecture](../../BAOCHIP_VERIFICATION_ARCHITECTURE.md).

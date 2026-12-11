@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.UpstreamWp
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
 
@@ -143,18 +144,7 @@ def ofTup {V : QTy → Type} : {s : STy} → Tup V s.flatTys → SVal V s
 
 end SVal
 
-/-- Append two `Tup`s. -/
-def tupAppend {F : QTy → Type} : {as bs : List QTy} → Tup F as → Tup F bs → Tup F (as ++ bs)
-  | [], _, (), ys => ys
-  | _ :: _, _, (x, xs), ys => (x, tupAppend xs ys)
-
-/-- Split a `Tup` at `as`. -/
-def tupSplit {F : QTy → Type} : (as : List QTy) → {bs : List QTy} →
-    Tup F (as ++ bs) → Tup F as × Tup F bs
-  | [], _, ys => ((), ys)
-  | _ :: as, _, (x, rest) =>
-      let (xs, ys) := tupSplit as rest
-      ((x, xs), ys)
+export PhoasKit (tupAppend tupSplit repSig lookupRepLabel letOp1 letOp2)
 
 /-- Local variable register environment indexed by `List STy`. -/
 abbrev SEnv (V : QTy → Type) : List STy → Type
@@ -259,31 +249,7 @@ def parseFn (sym : Sym) (fn : Function) : Option ParsedFn := do
     startBbIdx := startBbIdx
   }
 
-/-! ## 4. QBE Codegen Helpers (`letOp1`, `letOp2`, Repeat-Signature Labels) -/
-
-def letOp1 {V : QTy → Type} {L : List QTy → Type} {t u : QTy} {rs : List QTy}
-    (c : OpCode [t] [u]) (a : Arg V t) (k : V u → LeanQbe.T.Expr V L rs) :
-    LeanQbe.T.Expr V L rs :=
-  .let_ (op1 c a) fun (r, ()) => k r
-
-def letOp2 {V : QTy → Type} {L : List QTy → Type} {t u w : QTy} {rs : List QTy}
-    (c : OpCode [t, u] [w]) (a : Arg V t) (b : Arg V u) (k : V w → LeanQbe.T.Expr V L rs) :
-    LeanQbe.T.Expr V L rs :=
-  .let_ (op2 c a b) fun (r, ()) => k r
-
-/-- Repeat a block parameter signature `n` times for `Expr.group`. -/
-@[reducible] def repSig (ts : List QTy) : Nat → List (List QTy)
-  | 0 => []
-  | n + 1 => ts :: repSig ts n
-
-/-- Lookup the `idx`-th label in a repeat-signature `Tup L (repSig ts n)`. -/
-def lookupRepLabel {L : List QTy → Type} {ts : List QTy} :
-    {n : Nat} → Tup L (repSig ts n) → Nat → Option (L ts)
-  | 0, (), _ => none
-  | _ + 1, (l, _), 0 => some l
-  | _ + 1, (_, ls), i + 1 => lookupRepLabel ls i
-
-/-! ## 5. Operator, Place, Value, Statement & Terminator Codegen -/
+/-! ## 4. Operator, Place, Value, Statement & Terminator Codegen -/
 
 /-- Emit a QBE unary integer op (`Neg` or `BitNot`). -/
 def emitIntUnOp {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}

@@ -1696,14 +1696,24 @@ public theorem cleanStepWord_eq (P : Prog) (pp : PackedProg)
 termination_by (⟨⟨pc, hi, mem, stk, retCount⟩, h⟩ : { s : VM.State // VM.SafeHalts P s })
 decreasing_by exact hss
 
+private def savedFramePcs : List VM.SavedFrame → List Nat
+  | [] => []
+  | f :: fs => f.pc.toNat :: savedFramePcs fs
+
+private theorem savedFramePcs_eq_map (stk : List VM.SavedFrame) :
+    savedFramePcs stk = stk.map (·.pc.toNat) := by
+  induction stk with
+  | nil => rfl
+  | cons _ _ ih => simp only [savedFramePcs, List.map_cons, ih]
+
 /-- Compute initial guest stack pointer `sp` at VM entry (`0` when `fnStackBytes` is empty). -/
 public def PackedProg.initSp (pp : PackedProg) (pc : USize) (stk : List VM.SavedFrame) : UInt64 :=
-  evalSpAt pp.fns pp.fnStackBytes pp.spInit pc.toNat (stk.map (·.pc.toNat))
+  evalSpAt pp.fns pp.fnStackBytes pp.spInit pc.toNat (savedFramePcs stk)
 
 public theorem PackedProg.initSp_eq (pp : PackedProg) (pc : USize) (stk : List VM.SavedFrame) :
     pp.initSp pc stk =
       evalSpAt pp.fns pp.fnStackBytes pp.spInit pc.toNat (stk.map (·.pc.toNat)) := by
-  unfold PackedProg.initSp; rfl
+  unfold PackedProg.initSp; rw [savedFramePcs_eq_map]
 
 /-- Initial `BankSpRel` for `CallBank.initEmpty` initialized from validated `pp` metadata. -/
 public theorem bankSpRel_of_initEmpty {P : Prog} {pp : PackedProg}

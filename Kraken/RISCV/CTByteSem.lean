@@ -270,14 +270,15 @@ theorem byteStepCT_fetch16_step {cfg : Config} {prof : CtProfile} {img : ByteArr
 /-- `byteStepDelta` is completely independent of data memory contents (`dmem`), because
 instruction fetch reads `img` and `Operation.leakEvents` reads only `regs`. -/
 theorem byteStepDelta_dmem_indep (cfg : Config) (prof : CtProfile) (img : ByteArray)
-    (baseAddr : BitVec cfg.bits) (regs : RegFile cfg.bits) (m₁ m₂ : Mem cfg.bits) (pc : Int64) :
-    byteStepDelta cfg prof img baseAddr ⟨⟨regs, m₁⟩, pc⟩ =
-      byteStepDelta cfg prof img baseAddr ⟨⟨regs, m₂⟩, pc⟩ := by
+    (baseAddr : BitVec cfg.bits) (regs : RegFile cfg.bits) (m₁ m₂ : Mem cfg.bits)
+    (csrs : CsrFile cfg.bits) (pc : Int64) :
+    byteStepDelta cfg prof img baseAddr ⟨⟨regs, m₁, csrs⟩, pc⟩ =
+      byteStepDelta cfg prof img baseAddr ⟨⟨regs, m₂, csrs⟩, pc⟩ := by
   letI : Kraken.Labels := ⟨fun _ => none⟩
   unfold byteStepDelta
   cases fetchDecode cfg img baseAddr pc with
   | none => rfl
-  | some p => exact congrArg _ (Operation.leakEvents_dmem_indep cfg prof p.2.op _ regs m₁ m₂)
+  | some p => exact congrArg _ (Operation.leakEvents_dmem_indep cfg prof p.2.op _ regs m₁ m₂ csrs)
 
 /-- **One-Step Disjoint-Memory Locality & Leakage Invariance (`byteStepCT_frame_mem`, `<= std3`):**
 any safe `byteStepCT` execution on data memory `st.ms.data.dmem` remains safe when framed with any
@@ -294,7 +295,7 @@ theorem byteStepCT_frame_mem {cfg : Config} {prof : CtProfile} {img : ByteArray}
         Q ⟨⟨{ st'.ms.data with dmem := d' }, st'.ms.pc⟩, st'.leak⟩) := by
   unfold byteStepCT at hstep ⊢
   rw [byteStepDelta_dmem_indep cfg prof img baseAddr st.ms.data.regs
-    (st.ms.data.dmem.union h) st.ms.data.dmem st.ms.pc]
+    (st.ms.data.dmem.union h) st.ms.data.dmem st.ms.data.csrs st.ms.pc]
   exact byteStep1_frame_mem hdisj hstep
 
 /-- **Multi-Step Disjoint-Memory Framing (`eventually_byteStepCT_frame_mem`, `<= std3`):**
@@ -318,10 +319,10 @@ theorem eventually_byteStepCT_frame_mem {cfg : Config} {prof : CtProfile} {img :
         mid_p ⟨⟨{ st'.ms.data with dmem := d' }, st'.ms.pc⟩, st'.leak⟩)
       (byteStepCT_frame_mem hdisj hstep) ?_
     rintro st' ⟨d', hdmem', hdisj', hmid⟩
-    rcases st' with ⟨⟨⟨regs', dm'⟩, pc'⟩, leak'⟩
+    rcases st' with ⟨⟨⟨regs', dm', csrs'⟩, pc'⟩, leak'⟩
     dsimp only at hdmem' hmid ⊢
     subst hdmem'
-    exact ih ⟨⟨⟨regs', d'⟩, pc'⟩, leak'⟩ hmid hdisj'
+    exact ih ⟨⟨⟨regs', d', csrs'⟩, pc'⟩, leak'⟩ hmid hdisj'
 
 /-- General byte-level leakage-delta projection across ANY capability refinement `p₁.Refines p₂`
 (e.g., `serialShiftEarlyOutMul → zkt` and `zkt → bao1x`). -/
@@ -384,21 +385,25 @@ theorem eventually_byteStepCT_project_profile (cfg : Config) {p₁ p₂ : CtProf
     subst hproj
     exact ih ⟨ms', k₁⟩ hmid ms' k₁ rfl
 
-private theorem byteStepDelta_eq_of_subConfig_safe {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
-    (hM : m₁ = true → m₂ = true) (hC : c₁ = true → c₂ = true)
+private theorem byteStepDelta_eq_of_subConfig_safe {x : Xlen}
+    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
+    (hsub : Config.SubConfig ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
     (prof : CtProfile) (img : ByteArray) (baseAddr : BitVec x.bits)
     (ms : MachineState x.bits) {P : MachineState x.bits → Prop}
-    (hsafe : byteStep1 { xlen := x, hasM := m₁, hasC := c₁ } img baseAddr ms P) :
-    byteStepDelta { xlen := x, hasM := m₁, hasC := c₁ } prof img baseAddr ms =
-      byteStepDelta { xlen := x, hasM := m₂, hasC := c₂ } prof img baseAddr ms := by
+    (hsafe : byteStep1 ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr ms P) :
+    byteStepDelta ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof img baseAddr ms =
+      byteStepDelta ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ prof img baseAddr ms := by
   letI : Kraken.Labels := ⟨fun _ => none⟩
   unfold byteStepDelta
-  rw [fetchDecode_subConfig_of_byteStep1 (m₂ := m₂) hC img baseAddr ms hsafe]
-  cases fetchDecode { xlen := x, hasM := m₂, hasC := c₂ } img baseAddr ms.pc with
+  have hC : c₁ = true → c₂ = true := hsub.2.2.1
+  rw [fetchDecode_subConfig_of_byteStep1 (m₂ := m₂) (a₂ := a₂) (z₂ := z₂) (p₂ := p₂) (cf₂ := cf₂)
+    hC img baseAddr ms hsafe]
+  cases fetchDecode ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ img baseAddr ms.pc with
   | none => rfl
   | some p =>
     exact congrArg _ (Operation.leakEvents_mono_config
-      (cfg₁ := ⟨x, m₁, c₁⟩) (cfg₂ := ⟨x, m₂, c₂⟩) ⟨rfl, hM, hC⟩ prof p.2.op _ ms.data)
+      (cfg₁ := ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩) (cfg₂ := ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
+      hsub prof p.2.op _ ms.data)
 
 /-- **One-Step Byte-Level Config Monotonicity (`byteStepCT_mono_config`, `<= std3`).** -/
 theorem byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig cfg₂)
@@ -406,15 +411,17 @@ theorem byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig
     (st : MachineStateCT cfg₁.bits) (Q : MachineStateCT cfg₁.bits → Prop)
     (hstep : byteStepCT cfg₁ prof img baseAddr st Q) :
     byteStepCT cfg₂ prof img (hsub.bits_eq ▸ baseAddr) (hsub.bits_eq ▸ st) (hsub.bits_eq ▸ Q) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hM, hC⟩ := hsub
-  dsimp only at hx hM hC
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hM, hC, hA, hZ, hP, hCf⟩ := hsub
+  dsimp only at hx hM hC hA hZ hP hCf
   cases hx
   unfold byteStepCT at hstep ⊢
-  rw [← byteStepDelta_eq_of_subConfig_safe hM hC prof img baseAddr st.ms hstep]
-  exact byteStep1_mono_config (cfg₁ := ⟨x₁, m₁, c₁⟩) (cfg₂ := ⟨x₁, m₂, c₂⟩)
-    ⟨rfl, hM, hC⟩ hstep
+  have hsub' : Config.SubConfig ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ :=
+    ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩
+  rw [← byteStepDelta_eq_of_subConfig_safe hsub' prof img baseAddr st.ms hstep]
+  exact byteStep1_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
+    (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩) hsub' hstep
 
 /-- **Multi-Step Byte-Level Config Monotonicity
 (`eventually_byteStepCT_mono_config`, `<= std3`).** -/
@@ -424,17 +431,18 @@ theorem eventually_byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg�
     (h : Eventually (byteStepCT cfg₁ prof img baseAddr) Q st) :
     Eventually (byteStepCT cfg₂ prof img (hsub.bits_eq ▸ baseAddr))
       (hsub.bits_eq ▸ Q) (hsub.bits_eq ▸ st) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hM, hC⟩ := hsub
-  dsimp only at hx hM hC
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hM, hC, hA, hZ, hP, hCf⟩ := hsub
+  dsimp only at hx hM hC hA hZ hP hCf
   cases hx
   induction h with
   | done s hp => exact .done s hp
   | step s mid_p hstep _ ih =>
     refine .step s mid_p ?_ ih
-    exact byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁⟩) (cfg₂ := ⟨x₁, m₂, c₂⟩)
-      ⟨rfl, hM, hC⟩ prof img baseAddr s mid_p hstep
+    exact byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
+      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
+      ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩ prof img baseAddr s mid_p hstep
 
 /-! ## 5. Operational Determinism, Reachability, Soundness & Lockstep Trace Splitting -/
 
@@ -1044,15 +1052,16 @@ theorem ByteIsConstantTimeAt.mono_config {Pub Sec : Type} {cfg₁ cfg₂ : Confi
     (hct : ByteIsConstantTimeAt cfg₁ prof img baseAddr ra mkInit valid funcPost) :
     ByteIsConstantTimeAt cfg₂ prof img (hsub.bits_eq ▸ baseAddr) ra
       (hsub.bits_eq ▸ mkInit) valid (hsub.bits_eq ▸ funcPost) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hm, hc⟩ := hsub
-  dsimp only at hx hm hc
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hsub
+  dsimp only at hx hm hc ha hz hp hcf
   cases hx
   obtain ⟨pubLeak, hra, hpub⟩ := hct
   exact ⟨pubLeak, hra, fun pub sec k₀ hv =>
-    eventually_byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁⟩) (cfg₂ := ⟨x₁, m₂, c₂⟩)
-      ⟨rfl, hm, hc⟩ prof img baseAddr _ _ (hpub pub sec k₀ hv)⟩
+    eventually_byteStepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
+      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
+      ⟨rfl, hm, hc, ha, hz, hp, hcf⟩ prof img baseAddr _ _ (hpub pub sec k₀ hv)⟩
 
 /-- **Multi-Step Constant-Time Memory Framing (`ByteIsConstantTimeAt.frame_mem`, `<= std3`):**
 frames any `ByteIsConstantTimeAt` proof with an arbitrary disjoint secret ambient heap

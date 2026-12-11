@@ -185,7 +185,7 @@ theorem extractLsb'_0_2_of_decode32_some {x : Xlen} {w : BitVec 32} {ins : Instr
       hfalse opLui rfl, hfalse opAuipc rfl, hfalse opJal rfl, hfalse opJalr rfl,
       hfalse opBranch rfl, hfalse opLoad rfl, hfalse opStore rfl, hfalse opImm rfl,
       hfalse opImm32 rfl, hfalse opReg rfl, hfalse opReg32 rfl, hfalse opMiscMem rfl,
-      hfalse opSystem rfl, Bool.false_eq_true, ↓reduceIte] at h
+      hfalse opAmo rfl, hfalse opSystem rfl, Bool.false_eq_true, ↓reduceIte] at h
     cases h
 
 theorem extractLsb'_0_2_ne_three_of_decode16_some {x : Xlen} {c : BitVec 16} {ins : Instr}
@@ -495,15 +495,15 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     {next₁ next₂ : MachineData cfg.bits → Effects cfg.bits}
     {jmp₁ jmp₂ : Int64 → MachineData cfg.bits → Effects cfg.bits}
     (hdisj : s.dmem.inter h = ∅)
-    (hnext : ∀ r d', d'.inter h = ∅ → (next₁ ⟨r, d'⟩).All Q →
-      (next₂ ⟨r, d'.union h⟩).All (FramePost h Q))
-    (hjmp : ∀ tgt r d', d'.inter h = ∅ → (jmp₁ tgt ⟨r, d'⟩).All Q →
-      (jmp₂ tgt ⟨r, d'.union h⟩).All (FramePost h Q))
+    (hnext : ∀ r d' cs, d'.inter h = ∅ → (next₁ ⟨r, d', cs⟩).All Q →
+      (next₂ ⟨r, d'.union h, cs⟩).All (FramePost h Q))
+    (hjmp : ∀ tgt r d' cs, d'.inter h = ∅ → (jmp₁ tgt ⟨r, d', cs⟩).All Q →
+      (jmp₂ tgt ⟨r, d'.union h, cs⟩).All (FramePost h Q))
     (hop : (Operation.interp cfg op p s next₁ jmp₁).All Q) :
     (Operation.interp cfg op p { s with dmem := s.dmem.union h } next₂ jmp₂).All
       (FramePost h Q) := by
-  rcases cfg with ⟨xlen, hasM, hasC⟩
-  rcases s with ⟨regs, dmem⟩
+  rcases cfg with ⟨xlen, hasM, hasC, hasA, hasZicsr, priv, hasCflush⟩
+  rcases s with ⟨regs, dmem, csrs⟩
   cases op with
   | LUI rd imm | AUIPC rd imm
   | ADDI rd rs1 imm | SLTI rd rs1 imm | SLTIU rd rs1 imm
@@ -511,56 +511,56 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
   | ADD rd rs1 rs2 | SUB rd rs1 rs2 | SLL rd rs1 rs2 | SLT rd rs1 rs2 | SLTU rd rs1 rs2
   | XOR rd rs1 rs2 | SRL rd rs1 rs2 | SRA rd rs1 rs2 | OR rd rs1 rs2 | AND rd rs1 rs2
   | FENCE _ _ | FENCE_I =>
-    exact hnext _ dmem hdisj hop
+    exact hnext _ dmem csrs hdisj hop
   | JAL rd target =>
-    exact hjmp _ _ dmem hdisj hop
+    exact hjmp _ _ dmem csrs hdisj hop
   | JALR rd rs1 offset =>
     cases hasC with
-    | true => exact hjmp _ _ dmem hdisj hop
+    | true => exact hjmp _ _ dmem csrs hdisj hop
     | false =>
       dsimp only [Operation.interp] at hop ⊢
       split at hop
       · exact hop.elim
-      · next hnot => rw [ite_eq_right hnot]; exact hjmp _ _ dmem hdisj hop
+      · next hnot => rw [ite_eq_right hnot]; exact hjmp _ _ dmem csrs hdisj hop
   | BEQ rs1 rs2 target | BNE rs1 rs2 target | BLT rs1 rs2 target
   | BGE rs1 rs2 target | BLTU rs1 rs2 target | BGEU rs1 rs2 target =>
     dsimp only [Operation.interp] at hop ⊢
     split at hop
-    · next hcond => rw [ite_eq_left hcond]; exact hjmp _ regs dmem hdisj hop
-    · next hcond => rw [ite_eq_right hcond]; exact hnext regs dmem hdisj hop
+    · next hcond => rw [ite_eq_left hcond]; exact hjmp _ regs dmem csrs hdisj hop
+    · next hcond => rw [ite_eq_right hcond]; exact hnext regs dmem csrs hdisj hop
   | LB rd src | LH rd src | LW rd src | LBU rd src | LHU rd src =>
     dsimp only [Operation.interp] at hop ⊢
-    exact load_frame_mem hdisj (fun _ hv => hnext _ dmem hdisj hv) hop
+    exact load_frame_mem hdisj (fun _ hv => hnext _ dmem csrs hdisj hv) hop
   | LD rd src | LWU rd src =>
     dsimp only [Operation.interp] at hop ⊢
     cases xlen with
     | RV32 => exact hop.elim
     | RV64 =>
       dsimp only at hop ⊢
-      exact load_frame_mem hdisj (fun _ hv => hnext _ dmem hdisj hv) hop
+      exact load_frame_mem hdisj (fun _ hv => hnext _ dmem csrs hdisj hv) hop
   | SB rs2 dst | SH rs2 dst | SW rs2 dst =>
     dsimp only [Operation.interp] at hop ⊢
-    exact store_frame_mem hdisj (fun d' hd' hv => hnext regs d' hd' hv) hop
+    exact store_frame_mem hdisj (fun d' hd' hv => hnext regs d' csrs hd' hv) hop
   | SD rs2 dst =>
     dsimp only [Operation.interp] at hop ⊢
     cases xlen with
     | RV32 => exact hop.elim
     | RV64 =>
       dsimp only at hop ⊢
-      exact store_frame_mem hdisj (fun d' hd' hv => hnext regs d' hd' hv) hop
+      exact store_frame_mem hdisj (fun d' hd' hv => hnext regs d' csrs hd' hv) hop
   | SLLI rd rs1 shamt | SRLI rd rs1 shamt | SRAI rd rs1 shamt =>
     dsimp only [Operation.interp] at hop ⊢
     generalize decide (shamt < xlen.bits) = ok at hop ⊢
     cases ok with
     | false => exact hop.elim
-    | true => exact hnext _ dmem hdisj hop
+    | true => exact hnext _ dmem csrs hdisj hop
   | ADDIW rd rs1 imm =>
     dsimp only [Operation.interp] at hop ⊢
     cases xlen with
     | RV32 => exact hop.elim
     | RV64 =>
       dsimp only at hop ⊢
-      exact hnext _ dmem hdisj hop
+      exact hnext _ dmem csrs hdisj hop
   | SLLIW rd rs1 shamt | SRLIW rd rs1 shamt | SRAIW rd rs1 shamt =>
     dsimp only [Operation.interp] at hop ⊢
     cases xlen with
@@ -570,18 +570,18 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
       generalize decide (shamt < 32) = ok at hop ⊢
       cases ok with
       | false => exact hop.elim
-      | true => exact hnext _ dmem hdisj hop
+      | true => exact hnext _ dmem csrs hdisj hop
   | ADDW rd rs1 rs2 | SUBW rd rs1 rs2 | SLLW rd rs1 rs2 | SRLW rd rs1 rs2 | SRAW rd rs1 rs2 =>
     dsimp only [Operation.interp, evalWordOp] at hop ⊢
     cases xlen with
     | RV32 => exact hop.elim
-    | RV64 => dsimp only at hop ⊢; exact hnext _ dmem hdisj hop
+    | RV64 => dsimp only at hop ⊢; exact hnext _ dmem csrs hdisj hop
   | MUL rd rs1 rs2 | MULH rd rs1 rs2 | MULHSU rd rs1 rs2 | MULHU rd rs1 rs2
   | DIV rd rs1 rs2 | DIVU rd rs1 rs2 | REM rd rs1 rs2 | REMU rd rs1 rs2 =>
     dsimp only [Operation.interp] at hop ⊢
     cases hasM with
     | false => exact hop.elim
-    | true => exact hnext _ dmem hdisj hop
+    | true => exact hnext _ dmem csrs hdisj hop
   | MULW rd rs1 rs2 | DIVW rd rs1 rs2 | DIVUW rd rs1 rs2 | REMW rd rs1 rs2 | REMUW rd rs1 rs2 =>
     dsimp only [Operation.interp, evalWordOp] at hop ⊢
     cases hasM with
@@ -589,9 +589,97 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     | true =>
       cases xlen with
       | RV32 => exact hop.elim
-      | RV64 => dsimp only at hop ⊢; exact hnext _ dmem hdisj hop
+      | RV64 => dsimp only at hop ⊢; exact hnext _ dmem csrs hdisj hop
   | ECALL | EBREAK =>
     exact hop.elim
+  | LR_W rd rs1 =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasA with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      exact load_frame_mem (s := ⟨regs, dmem, csrs⟩) hdisj
+        (fun val hv => hnext (regs.set rd (val.signExtend xlen.bits)) dmem { csrs with lrRes := true } hdisj hv) hop
+  | SC_W rd rs1 rs2 =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasA with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      cases hal : (!isAligned .W32 (regs.get rs1)) with
+      | true => simp only [hal, ↓reduceIte] at hop; exact hop.elim
+      | false =>
+        simp only [hal, Bool.false_eq_true, ↓reduceIte] at hop ⊢
+        cases hlr : csrs.lrRes with
+        | true =>
+          simp only [hlr, ↓reduceIte] at hop ⊢
+          exact store_frame_mem (s := ⟨regs, dmem, csrs⟩) hdisj
+            (fun d' hd' hv => hnext (regs.set rd 0#xlen.bits) d' { csrs with lrRes := false } hd' hv) hop
+        | false =>
+          simp only [hlr, Bool.false_eq_true, ↓reduceIte] at hop ⊢
+          exact hnext (regs.set rd 1#xlen.bits) dmem { csrs with lrRes := false } hdisj hop
+  | AMO_W amo rd rs1 rs2 =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasA with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      exact load_frame_mem (s := ⟨regs, dmem, csrs⟩) hdisj
+        (fun oldVal hv =>
+          store_frame_mem (s := ⟨regs, dmem, csrs⟩) hdisj
+            (fun d' hd' hv' => hnext (regs.set rd (oldVal.signExtend xlen.bits)) d' csrs hd' hv') hv) hop
+  | CSRRW rd rs1 csr | CSRRWI rd uimm csr =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasZicsr with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      cases hacc : csrAccessible priv csr with
+      | false => simp only [hacc] at hop; exact hop.elim
+      | true =>
+        simp only [hacc] at hop ⊢
+        exact hnext (regs.set rd (csrs.read csr)) dmem _ hdisj hop
+  | CSRRS rd rs1 csr | CSRRC rd rs1 csr =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasZicsr with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      cases hacc : csrAccessible priv csr (rs1 != .x0) with
+      | false => simp only [hacc] at hop; exact hop.elim
+      | true =>
+        simp only [hacc] at hop ⊢
+        cases h0 : (rs1 == .x0) <;> simp only [h0, Bool.false_eq_true, ↓reduceIte] at hop ⊢
+        · exact hnext (regs.set rd (csrs.read csr)) dmem _ hdisj hop
+        · exact hnext (regs.set rd (csrs.read csr)) dmem csrs hdisj hop
+  | CSRRSI rd uimm csr | CSRRCI rd uimm csr =>
+    dsimp only [Operation.interp, MachineData.setReg] at hop ⊢
+    cases hasZicsr with
+    | false => exact hop.elim
+    | true =>
+      dsimp only at hop ⊢
+      cases hacc : csrAccessible priv csr (uimm % 32 != 0) with
+      | false => simp only [hacc] at hop; exact hop.elim
+      | true =>
+        simp only [hacc] at hop ⊢
+        cases h0 : (uimm % 32 == 0) <;> simp only [h0, Bool.false_eq_true, ↓reduceIte] at hop ⊢
+        · exact hnext (regs.set rd (csrs.read csr)) dmem _ hdisj hop
+        · exact hnext (regs.set rd (csrs.read csr)) dmem csrs hdisj hop
+  | MRET =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases priv with
+    | U => exact hop.elim
+    | M => exact hjmp _ regs dmem _ hdisj hop
+  | WFI =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases priv with
+    | U => exact hop.elim
+    | M => exact hnext regs dmem csrs hdisj hop
+  | CFLUSH_D_L1 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasCflush with
+    | false => exact hop.elim
+    | true => exact hnext regs dmem csrs hdisj hop
 
 private theorem execDecoded_frame_mem {cfg : Config} {st : MachineState cfg.bits} {sz : Nat}
     {ins : Instr} {h : Mem cfg.bits} {Q : MachineState cfg.bits → Prop}
@@ -603,9 +691,9 @@ private theorem execDecoded_frame_mem {cfg : Config} {st : MachineState cfg.bits
   dsimp only [Kraken.Effects.All] at hexec ⊢
   letI : Kraken.Labels := ⟨fun _ => none⟩
   refine operation_interp_frame_mem ins.op hdisj ?_ ?_ hexec
-  · intro r d' hd' hq
+  · intro r d' cs hd' hq
     exact ⟨d', rfl, hd', hq⟩
-  · intro tgt r d' hd' hj
+  · intro tgt r d' cs hd' hj
     by_cases hal : (tgt.toBitVec.setWidth cfg.bits).toNat % cfg.ialign = 0
     · simp only [hal, ↓reduceIte] at hj ⊢
       exact ⟨d', rfl, hd', hj⟩
@@ -669,12 +757,13 @@ theorem ialign_mono {c₁ c₂ : Bool} (hC : c₁ = true → c₂ = true) (n : N
   · exact absurd (hC rfl) Bool.false_ne_true
   · exact h
 
-theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
+theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen}
+    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
     (hC : c₁ = true → c₂ = true) (img : ByteArray) (baseAddr : BitVec x.bits)
     (st : MachineState x.bits) {P : MachineState x.bits → Prop}
-    (hsafe : byteStep1 { xlen := x, hasM := m₁, hasC := c₁ } img baseAddr st P) :
-    fetchDecode { xlen := x, hasM := m₁, hasC := c₁ } img baseAddr st.pc =
-      fetchDecode { xlen := x, hasM := m₂, hasC := c₂ } img baseAddr st.pc := by
+    (hsafe : byteStep1 ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr st P) :
+    fetchDecode ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr st.pc =
+      fetchDecode ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ img baseAddr st.pc := by
   unfold byteStep1 stepB at hsafe
   unfold fetchDecode
   dsimp only [Config.bits, Config.ialign] at hsafe ⊢
@@ -702,18 +791,21 @@ theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen} {m₁ m₂ c₁ c₂ : Boo
     · simp only [hal, ↓reduceIte] at hsafe; exact hsafe.elim
   · simp only [hin, ↓reduceIte]
 
-private theorem execDecoded_mono_config {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
+private theorem execDecoded_mono_config {x : Xlen}
+    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
     (hM : m₁ = true → m₂ = true) (hC : c₁ = true → c₂ = true)
+    (hA : a₁ = true → a₂ = true) (hZ : z₁ = true → z₂ = true)
+    (hP : p₁ = .M → p₂ = .M) (hCf : cf₁ = true → cf₂ = true)
     {st : MachineState x.bits} {sz : Nat} {ins : Instr} {Q : MachineState x.bits → Prop}
-    (hexec : (execDecoded { xlen := x, hasM := m₁, hasC := c₁ } st sz ins .done).All Q) :
-    (execDecoded { xlen := x, hasM := m₂, hasC := c₂ } st sz ins .done).All Q := by
+    (hexec : (execDecoded ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ st sz ins .done).All Q) :
+    (execDecoded ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ st sz ins .done).All Q := by
   unfold execDecoded Instr.interp at hexec ⊢
   dsimp only [Kraken.Effects.All] at hexec ⊢
   letI : Kraken.Labels := ⟨fun _ => none⟩
-  have hcfg : Config.SubConfig { xlen := x, hasM := m₁, hasC := c₁ }
-      { xlen := x, hasM := m₂, hasC := c₂ } := ⟨rfl, hM, hC⟩
+  have hcfg : Config.SubConfig ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ :=
+    ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩
   have h1 := Operation.interp_mono_config hcfg ins.op _ st.data _ _ Q hexec
-  refine Operation.interp_all_mono { xlen := x, hasM := m₂, hasC := c₂ } ins.op _ st.data
+  refine Operation.interp_all_mono ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ ins.op _ st.data
     (fun _ => id) ?_ h1
   intro tgt d' hj
   dsimp only [Config.bits, Config.ialign] at hj ⊢
@@ -726,18 +818,18 @@ private theorem execDecoded_mono_config {x : Xlen} {m₁ m₂ c₁ c₂ : Bool}
     exact hj.elim
 
 /-- **Configuration Monotonicity (`byteStep1_mono_config`, `<= std3`):**
-enabling additional extensions (`M`, `C`) at the same `XLEN` preserves every safe `byteStep1`
-transition and postcondition. -/
+enabling additional extensions (`M`, `C`, `A`, `Zicsr`, `M`-mode, `Cflush`) at the same `XLEN`
+preserves every safe `byteStep1` transition and postcondition. -/
 theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
     (hsub : cfg₁.SubConfig cfg₂)
     {img : ByteArray} {baseAddr : BitVec cfg₁.bits}
     {st : MachineState cfg₁.bits} {Q : MachineState cfg₁.bits → Prop}
     (hstep : byteStep1 cfg₁ img baseAddr st Q) :
     byteStep1 cfg₂ img (hsub.bits_eq ▸ baseAddr) (hsub.bits_eq ▸ st) (hsub.bits_eq ▸ Q) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  rcases hsub with ⟨hx, hM, hC⟩
-  dsimp only at hx hM hC
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  rcases hsub with ⟨hx, hM, hC, hA, hZ, hP, hCf⟩
+  dsimp only at hx hM hC hA hZ hP hCf
   cases hx
   dsimp only [Config.SubConfig.bits_eq]
   unfold byteStep1 stepB at hstep ⊢
@@ -759,7 +851,7 @@ theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
             | some ins =>
               rw [hdec] at hstep
               dsimp only at hstep ⊢
-              exact execDecoded_mono_config hM hC hstep
+              exact execDecoded_mono_config hM hC hA hZ hP hCf hstep
           · simp only [h4, ↓reduceIte] at hstep; exact hstep.elim
         · rw [ite_eq_right h32] at hstep ⊢
           cases c₁ with
@@ -773,7 +865,7 @@ theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
             | some ins =>
               rw [hdec] at hstep
               dsimp only at hstep ⊢
-              exact execDecoded_mono_config hM hC hstep
+              exact execDecoded_mono_config hM hC hA hZ hP hCf hstep
       · simp only [h2, ↓reduceIte] at hstep; exact hstep.elim
     · simp only [hal, ↓reduceIte] at hstep; exact hstep.elim
   · simp only [hin, ↓reduceIte] at hstep ⊢

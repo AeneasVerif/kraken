@@ -107,6 +107,9 @@ instance : Gen MemExpr := ⟨oneOf #[
   do let off : Int := -((← nextNat 793) + 8)
      return { base := .sp, offset := .int64 (.ofInt off) }
 ]⟩
+instance : Gen AmoOp := ⟨gen_ctors% AmoOp⟩
+instance : Gen (BitVec 5) := ⟨BitVec.ofNat 5 <$> nextNat 32⟩
+instance : Gen (BitVec 12) := ⟨BitVec.ofNat 12 <$> nextNat 4096⟩
 instance : Gen Operation := ⟨gen_ctors% Operation⟩
 instance : Gen Instr := ⟨Instr.mk <$> gen⟩
 

@@ -707,6 +707,10 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
             )
             if (root / mod_to_rel_path(m)).is_file()
         ], "xed_closure.txt"),
+        ("rv32", [
+            p.with_suffix("").as_posix().replace("/", ".")
+            for p in list_lean_files(root, "LeanQbe/T/Rv32")
+        ], "rv32_closure.txt"),
     ]
     for key, roots_list, out_name in extra_specs:
         mods = sorted(compute_import_closure(roots_list, root, import_cache=imp_cache))
@@ -716,6 +720,10 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
     bad_xed = sorted(m for m in closures.get("xed", set()) if m.startswith((*X64_PFX, *ARM_PFX)))
     if bad_xed:
         errors.append(f"LeanQbeXed imports an architecture ({', '.join(bad_xed)})")
+
+    bad_rv32 = sorted(m for m in closures.get("rv32", set()) if m.startswith((*X64_PFX, *ARM_PFX)))
+    if bad_rv32:
+        errors.append(f"LeanQbeRv32 imports an architecture ({', '.join(bad_rv32)})")
 
     if scope != "arm64":
         for key, label in (
@@ -742,6 +750,9 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
         elif m.startswith("LeanQbe.T.Examples.Xed."):
             if m not in closures.get("xed", set()):
                 errors.append(f"{f} is not imported by LeanQbeXed (Spec/Db/Summary)")
+        elif m.startswith("LeanQbe.T.Rv32."):
+            if m not in closures.get("rv32", set()):
+                errors.append(f"{f} is not imported by LeanQbeRv32")
         elif m.startswith((
             "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
             *VIBESAT_ARM_PFX, *CEC_ARM_PFX,

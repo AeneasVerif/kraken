@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AesZkn
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 
 @[expose] public section
 
@@ -379,7 +380,6 @@ section CacheSpecs
 
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
-open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 
 /-- **ICache Reset Certificate:** asserting `rst = 1#1` clears `loader.valid`, `hadError`,
 `cmdSent`, `wayToAllocate = 0#2`, `wordIndex = 0#2`, and sets `flushPending = 1#1`. -/
@@ -393,32 +393,17 @@ theorem icache_reset_establishes
     ldr'.2.2.2.2.2.2.1 = 0#1 ∧
     ldr'.2.2.2.2.2.2.2.1 = 0#2 ∧
     ldr'.2.2.2.2.2.2.2.2.1 = 0#2 := by
-  dsimp only [evalQFns, icacheNextFn, icacheNext,
-    victimStep, beatStep, icacheCfg,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    ICacheNextModIn, ICacheState, ICacheStateRec.qtype,
-    ICacheLoaderState, ICacheLoaderStateRec.qtype]
-  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩
-  all_goals simp [BitVec.ofBool, bv1_one_or]
+  have ⟨hfp, hv, hhe, hcs, hwa, hwi⟩ :=
+    Specs.CacheSpecs.icache_reset_establishes (1#1, st, hit, mmu, ctrl, ()) rfl
+  exact ⟨hv, hhe, hfp, hcs, hwa, hwi⟩
 
 /-- **ICache Tag-Flusher Prefetch Halt:** while the hardware tag-flusher is active
 (`flushCounter[7] = 0#1`), `qICacheLookup` unconditionally asserts `prefetchHalt = 1#1`. -/
 theorem icache_flushing_halts_prefetch
     (inp : ICacheLookupIn.interp)
     (hFlush : inp.1.2.1.2.2.2.2.1.extractLsb' 7 1 = 0#1) :
-    (evalQFns icacheLookupFn inp).1 = 1#1 := by
-  rcases inp with ⟨⟨dec, ⟨lv, la, he, fp, fc, frp, cs, wa, wi, ⟨⟩⟩, ⟨⟩⟩, fl, fpc, mmu, brd, trd, ⟨⟩⟩
-  dsimp only at hFlush
-  dsimp only [evalQFns, icacheLookupFn, icacheLookup,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    ICacheLookupIn, ICacheLookupOut, ICacheLookupOutRec.qtype,
-    ICacheState, ICacheStateRec.qtype, ICacheLoaderState, ICacheLoaderStateRec.qtype]
-  rw [hFlush]
-  simp [BitVec.ofBool, bv1_one_or, bv1_or_one]
+    (evalQFns icacheLookupFn inp).1 = 1#1 :=
+  Specs.CacheSpecs.icache_flushing_halts_prefetch inp hFlush
 
 /-- **DataCache Reset Certificate:** asserting `rst = 1#1` clears `flusherWaitDone`,
 `flusherCounter = 0#8`, `lrScReserved`, `memCmdSent`, `loaderValid`, `loaderCounter = 0#3`,
@@ -438,48 +423,23 @@ theorem dataCache_reset_establishes
     ctrl'.2.2.2.2.2.2.2.1 = 0#1 ∧
     ctrl'.2.2.2.2.2.2.2.2.1 = 0#3 ∧
     ctrl'.2.2.2.2.2.2.2.2.2.1 = 1#4 ∧
-    ctrl'.2.2.2.2.2.2.2.2.2.2.1 = 0#1 := by
-  dsimp only [QCombModule.eval, dcacheNextMod, dcacheNextFn, dcacheNextBody,
-    stepFlushCounter, beatStep, victimStep, dcacheCfg,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut, DCacheNextOutRec.qtype,
-    DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype]
-  refine ⟨?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
-  all_goals simp [BitVec.ofBool, bv1_one_or]
+    ctrl'.2.2.2.2.2.2.2.2.2.2.1 = 0#1 :=
+  Specs.CacheSpecs.dcache_reset_establishes
+    (1#1, st, wbComb, exec, memStage, wb, flushMem, sramRd, ()) rfl
 
 /-- **DataCache Tag-Flusher Execute Halt:** while `flusherCounter[7] = 0#1`, `dcacheWbCombMod`
 unconditionally asserts `cpu.execHaltIt = 1#1`. -/
 theorem dataCache_flushing_halts_execute
     (inp : DCacheWbCombIn.interp)
     (hFlush : inp.1.2.2.2.1.2.2.2.1.extractLsb' 7 1 = 0#1) :
-    (dcacheWbCombMod.eval inp).1.1 = 1#1 := by
-  rcases inp with ⟨⟨sA, sBMmu, sB, ⟨ar, av, fwd, fc, fs, lr, ms, lv, lc, lw, le, lvp, ⟨⟩⟩, ⟨⟩⟩,
-    wbV, wbSd, mcR, mrV, mrD, mrE, ⟨⟩⟩
-  dsimp only at hFlush
-  dsimp only [QCombModule.eval, dcacheWbCombMod, dcacheWbCombFn, dcacheWbCombBody,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheWbCombIn, DCacheWbCombInRec.qtype, DCacheWbCombOut, DCacheWbCombOutRec.qtype,
-    DCacheCpuOut, DCacheCpuOutRec.qtype, DataCacheState, DataCacheStateRec.qtype,
-    DCacheCtrl, DCacheCtrlRec.qtype]
-  rw [hFlush]
-  rfl
+    (dcacheWbCombMod.eval inp).1.1 = 1#1 :=
+  Specs.CacheSpecs.dcache_flushing_halts_execute inp hFlush
 
 /-- **DataCache AMO Valid Latch Identity:** `ctrl'.amoResultValid` is unconditionally equal to
 the current cycle's `wb.isStuck`. -/
 theorem dataCache_amoResultValid_prev_wbStuck (arg : DCacheNextIn.interp) :
-    (dcacheNextMod.eval arg).1.2.2.2.1.2.1 = arg.2.2.2.2.2.1.2.1 := by
-  rcases arg with ⟨rst, st, wbComb, exec, memStage, ⟨wbV, wbS, wbF, wbSd, ⟨⟩⟩, flushMem, sramRd, ⟨⟩⟩
-  dsimp only [QCombModule.eval, dcacheNextMod, dcacheNextFn, dcacheNextBody,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    DCacheNextIn, DCacheNextInRec.qtype, DCacheNextOut, DCacheNextOutRec.qtype,
-    DataCacheState, DataCacheStateRec.qtype, DCacheCtrl, DCacheCtrlRec.qtype,
-    DCacheWbCtrlIn, DCacheWbCtrlInRec.qtype]
+    (dcacheNextMod.eval arg).1.2.2.2.1.2.1 = arg.2.2.2.2.2.1.2.1 :=
+  Specs.CacheSpecs.dcache_amoResultValid_prev_wbStuck arg
 
 end CacheSpecs
 

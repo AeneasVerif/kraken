@@ -413,8 +413,8 @@ private def extBranchFoldProg : Prog := {
   let pcMap : Array Nat := #[0, 1, 2, 3, 3, 5]
   let cert := computeCopyPropCert #[fn] fn fn' srcSlice pre liveIn cmap pcMap
   let okFast := checkCopyPropCertFast #[fn] fn fn' srcSlice pre liveIn cmap pcMap cert
-  let p0 : Prog := ⟨srcSlice, #[fn], #["mh"], #[]⟩
-  let p1 : Prog := ⟨pre, #[fn'], #["mh"], #[]⟩
+  let p0 : Prog := { code := srcSlice, fns := #[fn], fnNames := #["mh"] }
+  let p1 : Prog := { code := pre, fns := #[fn'], fnNames := #["mh"] }
   okFast &&
   [0, 7, 0xffffffffffffffff].all fun x =>
     runRes p0 "mh" [x] == runRes p1 "mh" [x]

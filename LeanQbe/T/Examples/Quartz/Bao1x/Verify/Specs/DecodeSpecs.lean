@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
 
-@[expose] public section
+public section
 
 /-!
 # Formal Specifications & Soundness Proofs for `Decode`
@@ -73,7 +73,7 @@ abbrev isFenceI (ins : BitVec 32) : BitVec 1 :=
     QType.interpFn) (.var ins)).interp
 
 /-- Plain-Lean predicate for RV32I ALU comparison ops (`SLT`/`SLTU`/`SLTI`/`SLTIU`). -/
-def isAluCompare (ins : BitVec 32) : Bool :=
+@[expose] def isAluCompare (ins : BitVec 32) : Bool :=
   let op := ins.extractLsb' 0 7
   let f3 := ins.extractLsb' 12 3
   let f7 := ins.extractLsb' 25 7
@@ -339,9 +339,9 @@ theorem rvcDecomp_eq_expandSpec (c : BitVec 16) (hleg : rvcLegal c = true) :
   have hEq : rvcDecompEval c = rv32ExpandSpec c := by
     unfold rvcDecompEval rvcDecompBody rv32ExpandSpec
     unfold rvcLegal at hleg
-    simp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      encR, encI, encS, encB, encU, encJ,
-      bv1_ofBool_ne_zero]
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      encR, encI, encS, encB, encU, encJ]
+    simp only [bv1_ofBool_ne_zero]
     rcases bv2_cases (c.extractLsb' 0 2) with hq | hq | hq | hq
     · -- Quadrant 00
       simp only [hq] at hleg ⊢
@@ -475,8 +475,8 @@ private theorem op_bit6_or_bit3_contra (ins : BitVec 32) (op : BitVec 7)
 theorem isFenceI_spec (ins : BitVec 32) (hleg : rv32LegalEval ins = 1#1) :
     isFenceI ins = 1#1 ↔ Rv32DecodeRef.isFenceI ins = true := by
   unfold isFenceI LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.isFenceI
-  simp only [QExpr.interp, QUnop.interp, QBinop.interp,
-    bv1_extract_eq_ofBool, bv1_isZero_ofBool, bv1_and_eq_one,
+  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
+  simp only [bv1_extract_eq_ofBool, bv1_isZero_ofBool, bv1_and_eq_one,
     bv1_ofBool_eq_one_iff, Bool.not_eq_true']
   constructor
   · rintro ⟨h14, h12, h6, h3⟩

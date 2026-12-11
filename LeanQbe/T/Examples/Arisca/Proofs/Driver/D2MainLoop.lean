@@ -166,8 +166,9 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
         Blocks.cons
           (fun p =>
             @Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-              (Arg.var cx, Arg.var p.fst, ()) fun p =>
-              Expr.jnz (Arg.var p.fst) (Expr.jump J ()) (Expr.ret (Arg.imm false, ())))
+              (Arg.var cx, Arg.var p.fst, ())
+              (fun p => Expr.jnz (Arg.var p.fst) (Expr.jump J ()) (Expr.ret (Arg.imm false, ())))
+              .auto)
           Blocks.nil)
       fun Js =>
       Expr.let_
@@ -205,8 +206,8 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
                               args := (Arg.imm 2, Arg.var v, ()) } fun p =>
                             Expr.jump Js.fst (Arg.var p.fst, ()))
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_build_R" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var v, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kOk (Expr.ret (Arg.imm false, ())) ) m1' := by
+      (Arg.var cx, Arg.var v, ())
+      (fun p => Expr.jnz (Arg.var p.fst) kOk (Expr.ret (Arg.imm false, ()))) .auto) m1' := by
   have hqcap32 : s0.qcap.toNat + 16 < 2 ^ 32 := by have := hb.cap_hi; omega
   have hpcap32 : s0.pcap.toNat < 2 ^ 32 := by rw [hb.pcap_eq]; have := hb.cap_hi; omega
   have hrcap30 : s0.rs_cap.toNat < 2 ^ 30 := by rw [hb.rs_cap_eq]; have := hb.cap_hi; omega

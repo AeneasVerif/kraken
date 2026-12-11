@@ -642,7 +642,7 @@ private theorem tr_call_prop_wp {Γ : Env}
         ArrSet h_p transReductionArrs vs_p ⋆ R_p ⋆ R) m_p →
       wp Γ Q X (k (r1, ())) m_p) :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_search_propagate" [i64] [i64]
-      (Arg.var hp, ()) k) m_l := by
+      (Arg.var hp, ()) k .auto) m_l := by
   dsimp only [RedMem] at hm_f
   cases useNodup
   · exact wp_call_of_spec _ _ (hProp (hp, ()) m_l _ _ ⟨h_l, F0, F_cur_l, ext_k, vs_f, R_f, R,

@@ -51,6 +51,137 @@ open LeanQbe.T.Examples.Quartz.Rv32im.Refinement
 
 /-! ## 5. Per-Opcode Agreement (`execDecoded_agrees_with_rv32imFullStep`) -/
 
+/-! ### Shared `decodeRv32imStrict` Opcode-Classification Helpers -/
+
+private theorem dec_isEcall_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ 0x73#7 := by decide) :
+    (decodeRv32imStrict word).base.isEcall = false := by
+  have hec : (word == instrEcall) = false := ne_ecall_of_opcode (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, hec] <;> rfl
+
+private theorem dec_isEbreak_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ 0x73#7 := by decide) :
+    (decodeRv32imStrict word).base.isEbreak = false := by
+  have heb : (word == instrEbreak) = false := ne_ebreak_of_opcode (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, heb] <;> rfl
+
+private theorem dec_isLoad_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcLoad := by decide) :
+    (decodeRv32imStrict word).base.isLoad = false := by
+  have h : (instrOpcode word == opcLoad) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h, Bool.false_and] <;> rfl
+
+private theorem dec_isStore_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcStore := by decide) :
+    (decodeRv32imStrict word).base.isStore = false := by
+  have h : (instrOpcode word == opcStore) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h, Bool.false_and] <;> rfl
+
+private theorem dec_isLui_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcLui := by decide) :
+    (decodeRv32imStrict word).base.isLui = false := by
+  have h : (instrOpcode word == opcLui) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h] <;> rfl
+
+private theorem dec_isAuipc_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcAuipc := by decide) :
+    (decodeRv32imStrict word).base.isAuipc = false := by
+  have h : (instrOpcode word == opcAuipc) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h] <;> rfl
+
+private theorem dec_isJal_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcJal := by decide) :
+    (decodeRv32imStrict word).base.isJal = false := by
+  have h : (instrOpcode word == opcJal) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h] <;> rfl
+
+private theorem dec_isJalr_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcJalr := by decide) :
+    (decodeRv32imStrict word).base.isJalr = false := by
+  have h : (instrOpcode word == opcJalr) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h, Bool.false_and] <;> rfl
+
+private theorem dec_isBranch_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcBranch := by decide) :
+    (decodeRv32imStrict word).base.isBranch = false := by
+  have h : (instrOpcode word == opcBranch) = false := beq_false_of_ne (hop ▸ hne)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, h, Bool.false_and] <;> rfl
+
+private theorem dec_regWe_false {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c)
+    (hneOp : c ≠ opcOp := by decide) (hneImm : c ≠ opcOpImm := by decide)
+    (hneLui : c ≠ opcLui := by decide) (hneAuipc : c ≠ opcAuipc := by decide)
+    (hneJal : c ≠ opcJal := by decide) (hneJalr : c ≠ opcJalr := by decide)
+    (hneLoad : c ≠ opcLoad := by decide) :
+    (decodeRv32imStrict word).base.regWe = false := by
+  have hOp : (instrOpcode word == opcOp) = false := beq_false_of_ne (hop ▸ hneOp)
+  have hImm : (instrOpcode word == opcOpImm) = false := beq_false_of_ne (hop ▸ hneImm)
+  have hLui : (instrOpcode word == opcLui) = false := beq_false_of_ne (hop ▸ hneLui)
+  have hAuipc : (instrOpcode word == opcAuipc) = false := beq_false_of_ne (hop ▸ hneAuipc)
+  have hJal : (instrOpcode word == opcJal) = false := beq_false_of_ne (hop ▸ hneJal)
+  have hJalr : (instrOpcode word == opcJalr) = false := beq_false_of_ne (hop ▸ hneJalr)
+  have hLoad : (instrOpcode word == opcLoad) = false := beq_false_of_ne (hop ▸ hneLoad)
+  simp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hOp, hImm, hLui, hAuipc,
+    hJal, hJalr, hLoad, Bool.false_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+
+private theorem dec_imm_eq_immI {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c)
+    (hneLui : c ≠ opcLui := by decide) (hneAuipc : c ≠ opcAuipc := by decide)
+    (hneJal : c ≠ opcJal := by decide) (hneBr : c ≠ opcBranch := by decide)
+    (hneSt : c ≠ opcStore := by decide) :
+    (decodeRv32imStrict word).base.imm = immI word := by
+  have hLui : (instrOpcode word == opcLui) = false := beq_false_of_ne (hop ▸ hneLui)
+  have hAuipc : (instrOpcode word == opcAuipc) = false := beq_false_of_ne (hop ▸ hneAuipc)
+  have hJal : (instrOpcode word == opcJal) = false := beq_false_of_ne (hop ▸ hneJal)
+  have hBr : (instrOpcode word == opcBranch) = false := beq_false_of_ne (hop ▸ hneBr)
+  have hSt : (instrOpcode word == opcStore) = false := beq_false_of_ne (hop ▸ hneSt)
+  dsimp only [decodeRv32imStrict]; cases isMulDivInstr word <;>
+    simp only [decodeRv32iStrict, hLui, hAuipc, hJal, hBr, hSt,
+      Bool.false_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+
+private theorem dec_isMulDiv_false_of_ne {word : BitVec 32} {c : BitVec 7}
+    (hop : instrOpcode word = c) (hne : c ≠ opcOp := by decide) :
+    isMulDivInstr word = false := by
+  simp only [isMulDivInstr, beq_false_of_ne (hop ▸ hne), Bool.false_and]
+
+private theorem dec_lui_wb (q : Rv32FullState) {word : BitVec 32}
+    (hop : instrOpcode word = opcLui) :
+    let d := decodeRv32imStrict word
+    let rs1Val := readReg q.regs (rvRs1 word)
+    let rs2Val := readReg q.regs (rvRs2 word)
+    let aluB := if d.base.useImm then d.base.imm else rs2Val
+    let execRes := if d.isMulDiv then MulDivOp.eval d.mulDivOp rs1Val rs2Val
+                   else AluOp.eval d.base.aluOp rs1Val aluB
+    (if d.base.isLui then d.base.imm
+     else if d.base.isAuipc then q.pc + d.base.imm
+     else execRes) = immU word := by
+  simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop,
+    hop, beq_self_eq_true, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
+
+private theorem dec_auipc_wb (q : Rv32FullState) {word : BitVec 32}
+    (hop : instrOpcode word = opcAuipc) :
+    let d := decodeRv32imStrict word
+    let rs1Val := readReg q.regs (rvRs1 word)
+    let rs2Val := readReg q.regs (rvRs2 word)
+    let aluB := if d.base.useImm then d.base.imm else rs2Val
+    let execRes := if d.isMulDiv then MulDivOp.eval d.mulDivOp rs1Val rs2Val
+                   else AluOp.eval d.base.aluOp rs1Val aluB
+    (if d.base.isLui then d.base.imm
+     else if d.base.isAuipc then q.pc + d.base.imm
+     else execRes) = q.pc + immU word := by
+  have hne : (opcAuipc == opcLui) = false := rfl
+  simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop,
+    hop, hne, beq_self_eq_true, Bool.or_true, Bool.false_eq_true, ↓reduceIte]
+
 private theorem execDecoded_lui {img : ByteArray} {baseAddr : BitVec 32}
     {word : BitVec 32} {q : Rv32FullState} {k : Kraken.RISCV.MachineState 32}
     {post : Kraken.RISCV.MachineState 32 → Prop}
@@ -61,27 +192,21 @@ private theorem execDecoded_lui {img : ByteArray} {baseAddr : BitVec 32}
       ⟨.LUI (Reg.ofBitVec5 (rvRd word)) (.int64 (rvImmU word))⟩ .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcLui := hop
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
     Kraken.Effects.All, Config.rv32im, Config.bits] at hexec
   rw [rvImmU_shl12, BitVec.signExtend_eq, ← hrel.pcEq] at hexec
   have hq := rv32imFullStep_simple_reg q word (immU word) halign
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, heb, opcOp, opcOpImm,
-        opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore, opcMiscMem])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcLui])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcLui])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcLoad])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcStore])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcJal])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcJalr])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcBranch])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcLui,
-        opcAuipc, opcJal, opcJalr, opcLoad, instrRd, rvRd])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcAuipc])
+    (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+          beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte])
+    (dec_isEcall_false hop') (dec_isEbreak_false hop')
+    (dec_isLoad_false hop') (dec_isStore_false hop')
+    (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+    (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+          beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and, Bool.false_eq_true,
+          ↓reduceIte]; rfl)
+    (dec_lui_wb q hop')
   rw [hq]
   exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) (immU word) _ _ _⟩
 
@@ -95,29 +220,21 @@ private theorem execDecoded_auipc {img : ByteArray} {baseAddr : BitVec 32}
       ⟨.AUIPC (Reg.ofBitVec5 (rvRd word)) (.int64 (rvImmU word))⟩ .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcAuipc := hop
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
     Kraken.Effects.All, Config.rv32im, Config.bits] at hexec
   rw [rvImmU_shl12, BitVec.signExtend_eq, ← hrel.pcEq] at hexec
   have hq := rv32imFullStep_simple_reg q word (q.pc + immU word) halign
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, heb, opcOp, opcOpImm,
-        opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore, opcMiscMem])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcAuipc])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcAuipc])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcAuipc, opcLoad])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcAuipc,
-        opcStore])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcAuipc, opcJal])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcAuipc, opcJalr])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcAuipc,
-        opcBranch])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcLui,
-        opcAuipc, opcJal, opcJalr, opcLoad, instrRd, rvRd])
-    (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcAuipc])
+    (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+          beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte])
+    (dec_isEcall_false hop') (dec_isEbreak_false hop')
+    (dec_isLoad_false hop') (dec_isStore_false hop')
+    (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+    (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+          beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and, Bool.false_eq_true,
+          ↓reduceIte]; rfl)
+    (dec_auipc_wb q hop')
   rw [hq]
   exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) (q.pc + immU word) _ _ _⟩
 
@@ -131,10 +248,6 @@ private theorem execDecoded_jal {img : ByteArray} {baseAddr : BitVec 32}
       ⟨.JAL (Reg.ofBitVec5 (rvRd word)) (.int64 (rvImmJ word))⟩ .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcJal := hop
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
     ConstExpr.evalBranchTarget, Kraken.Effects.All, Config.rv32im, Config.bits,
@@ -148,23 +261,21 @@ private theorem execDecoded_jal {img : ByteArray} {baseAddr : BitVec 32}
     have htgtNat : (q.pc + immJ word).toNat % 4 = 0 := by
       rw [htgtEq]; exact hal
     have hq := rv32imFullStep_jal_red q word halign htgtNat
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, heb, opcOp,
-          opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore, opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJal,
-          opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJal,
-          opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJal,
-          opcLui])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJal,
-          opcAuipc])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm,
-          opcLui, opcAuipc, opcJal, opcJalr, opcLoad, instrRd, rvRd])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui,
-          opcAuipc, opcJal])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_eq_true,
+            ↓reduceIte])
+      (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (dec_isLoad_false hop') (dec_isStore_false hop')
+      (dec_isLui_false hop') (dec_isAuipc_false hop')
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            beq_self_eq_true, Bool.false_eq_true, ↓reduceIte])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and, Bool.false_eq_true,
+            ↓reduceIte]; rfl)
+      (by have h1 : (opcJal == opcLui) = false := rfl
+          have h2 : (opcJal == opcAuipc) = false := rfl
+          simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            h1, h2, beq_self_eq_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte])
     rw [hq]
     refine ⟨rfl, _, hexec, ?_⟩
     exact
@@ -189,10 +300,6 @@ private theorem execDecoded_jalr {img : ByteArray} {baseAddr : BitVec 32}
       .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcJalr := hop
   have hf3' : instrFunct3 word = 0#3 := hf3
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
@@ -220,23 +327,18 @@ private theorem execDecoded_jalr {img : ByteArray} {baseAddr : BitVec 32}
     have hal' : ((readReg q.regs (rvRs1 word) + immI word) &&& ~~~1#32).toNat % 4 = 0 := hal
     simp only [hbit1', hal', Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hexec
     have hq := rv32imFullStep_jalr_red q word halign hal
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3', hec, heb, opcOp,
-          opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore, opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJalr,
-          opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJalr,
-          opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJalr, opcLui])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJalr,
-          opcAuipc])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcJalr, opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3', opcOp, opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3', opcOp, opcOpImm,
-          opcLui, opcAuipc, opcJal, opcJalr, opcLoad, instrRd, rvRd])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui, opcAuipc,
-          opcJal, opcBranch, opcStore, opcJalr])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3', beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
+            Bool.false_eq_true, ↓reduceIte])
+      (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (dec_isLoad_false hop') (dec_isStore_false hop')
+      (dec_isLui_false hop') (dec_isAuipc_false hop') (dec_isJal_false hop')
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3', beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3', beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.false_eq_true,
+            ↓reduceIte]; rfl)
+      (dec_imm_eq_immI hop')
     rw [hq]
     refine ⟨rfl, _, hexec, ?_⟩
     exact
@@ -273,40 +375,33 @@ private theorem execDecoded_branch_aux {img : ByteArray} {baseAddr : BitVec 32}
           .done ⟨k.data, Int64.ofBitVec (((k.pc.toBitVec.setWidth 32) + 4#32).zeroExtend 64)⟩)) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcBranch := hop
   have hne2 : (instrFunct3 word != 2#3) = true := bne_iff_ne.mpr hf3Not2
   have hne3 : (instrFunct3 word != 3#3) = true := bne_iff_ne.mpr hf3Not3
   have hdBr : (decodeRv32imStrict word).base.branchOp = BranchOp.ofBv (rvFunct3 word) := by
-    dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-    simp only [hop', hne2, hne3, opcOp, opcBranch]
-    simp [instrFunct3, rvFunct3]
+    simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+      hne2, hne3, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte]; rfl
+  have hIll : (decodeRv32imStrict word).base.isIllegal = false := by
+    simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+      hne2, hne3, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
+      Bool.false_eq_true, ↓reduceIte]
+  have hIsBr : (decodeRv32imStrict word).base.isBranch = true := by
+    simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+      hne2, hne3, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+  have hImm : (decodeRv32imStrict word).base.imm = immB word := by
+    have h1 : (opcBranch == opcLui) = false := rfl
+    have h2 : (opcBranch == opcAuipc) = false := rfl
+    have h3 : (opcBranch == opcJal) = false := rfl
+    simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+      h1, h2, h3, hne2, hne3, beq_self_eq_true, Bool.true_and, Bool.false_or,
+      Bool.false_eq_true, ↓reduceIte]
   cases cond
   · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hexec
     have hq := rv32imFullStep_branch_red q word false halign (fun h => by cases h)
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, hec, heb,
-          opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-          opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-          opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-          opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-          opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-          opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, opcOp,
-          opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcLui,
-          opcAuipc, opcJal, opcJalr, opcLoad, opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, opcOp,
-          opcLui, opcAuipc, opcJal, opcBranch])
-      (by rw [hdBr]; exact hcond)
+      hIll (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (dec_isLoad_false hop') (dec_isStore_false hop')
+      (dec_isJal_false hop') (dec_isJalr_false hop')
+      hIsBr (dec_regWe_false hop') hImm (by rw [hdBr]; exact hcond)
     rw [hq]
     refine ⟨rfl, _, hexec, ?_⟩
     exact
@@ -326,30 +421,11 @@ private theorem execDecoded_branch_aux {img : ByteArray} {baseAddr : BitVec 32}
         rw [int64_add_setWidth32, ← hrel.pcEq, rvImmB_setWidth32]
       have htgtNat : (q.pc + immB word).toNat % 4 = 0 := by
         rw [htgtEq]; exact hal
-      have hq := rv32imFullStep_branch_red q word true halign
-        (fun _ => htgtNat)
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, hec,
-            heb, opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-            opcMiscMem])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp,
-            opcBranch])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp,
-            opcBranch])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-            opcLoad])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-            opcStore])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-            opcJal])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcBranch,
-            opcJalr])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, opcOp,
-            opcBranch])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm,
-            opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcBranch])
-        (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hne2, hne3, opcOp,
-            opcLui, opcAuipc, opcJal, opcBranch])
-        (by rw [hdBr]; exact hcond)
+      have hq := rv32imFullStep_branch_red q word true halign (fun _ => htgtNat)
+        hIll (dec_isEcall_false hop') (dec_isEbreak_false hop')
+        (dec_isLoad_false hop') (dec_isStore_false hop')
+        (dec_isJal_false hop') (dec_isJalr_false hop')
+        hIsBr (dec_regWe_false hop') hImm (by rw [hdBr]; exact hcond)
       rw [hq]
       refine ⟨rfl, _, hexec, ?_⟩
       exact
@@ -449,10 +525,6 @@ private theorem execDecoded_load {img : ByteArray} {baseAddr : BitVec 32}
     (hexec : (execDecoded .rv32im k 4 ins .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcLoad := hop
   let addr : BitVec 32 := readReg q.regs (rvRs1 word) + immI word
   letI : Kraken.Labels := ⟨fun _ => none⟩
@@ -466,27 +538,18 @@ private theorem execDecoded_load {img : ByteArray} {baseAddr : BitVec 32}
       instrFunct3 word == 2#3 || instrFunct3 word == 4#3 || instrFunct3 word == 5#3) = true)
       (hmis : memAddrMisaligned ((rvFunct3 word).extractLsb' 0 2) addr = false) :=
     rv32imFullStep_load_red q word halign
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, heb,
-          opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-          opcMiscMem, hf3Valid])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad,
-          hf3Valid])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad,
-          opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad, opcLui])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad,
-          opcAuipc])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad, opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad,
-          opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLoad,
-          opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm,
-          opcLui, opcAuipc, opcJal, opcJalr, opcLoad, hf3Valid, instrRd, rvRd])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui,
-          opcAuipc, opcJal, opcBranch, opcStore, opcLoad])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3Valid, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
+            Bool.false_eq_true, ↓reduceIte])
+      (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3Valid, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte])
+      (dec_isStore_false hop') (dec_isLui_false hop') (dec_isAuipc_false hop')
+      (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3Valid, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.false_eq_true,
+            ↓reduceIte]; rfl)
+      (dec_imm_eq_immI hop')
       hmis
   unfold decodeLoad at hdec
   dsimp only at hdec
@@ -620,10 +683,6 @@ private theorem execDecoded_store {img : ByteArray} {baseAddr : BitVec 32}
     (hexec : (execDecoded .rv32im k 4 ins .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcStore := hop
   let addr : BitVec 32 := readReg q.regs (rvRs1 word) + immS word
   let rs2Val : BitVec 32 := readReg q.regs (rvRs2 word)
@@ -638,25 +697,22 @@ private theorem execDecoded_store {img : ByteArray} {baseAddr : BitVec 32}
       instrFunct3 word == 2#3) = true)
       (hmis : memAddrMisaligned ((rvFunct3 word).extractLsb' 0 2) addr = false) :=
     rv32imFullStep_store_red q word halign
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, heb,
-          opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-          opcMiscMem, hf3Valid])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcStore,
-          opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcStore,
-          hf3Valid])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcStore,
-          opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcStore,
-          opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcStore,
-          opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm,
-          opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcLui,
-          opcAuipc, opcJal, opcBranch, opcStore, hf3Valid])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3Valid, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
+            Bool.false_eq_true, ↓reduceIte])
+      (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (dec_isLoad_false hop')
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3Valid, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte])
+      (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+      (dec_regWe_false hop')
+      (by have h1 : (opcStore == opcLui) = false := rfl
+          have h2 : (opcStore == opcAuipc) = false := rfl
+          have h3 : (opcStore == opcJal) = false := rfl
+          have h4 : (opcStore == opcBranch) = false := rfl
+          simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            h1, h2, h3, h4, hf3Valid, beq_self_eq_true, Bool.true_and, Bool.false_and,
+            Bool.false_or, Bool.false_eq_true, ↓reduceIte])
       hmis
   unfold decodeStore at hdec
   dsimp only at hdec
@@ -772,10 +828,6 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
     (hexec : (execDecoded .rv32im k 4 ins .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcOpImm := hop
   have hopImmRed (hValid : (if instrFunct3 word == 1#3 then instrFunct7 word == 0x00#7
       else if instrFunct3 word == 5#3 then
@@ -791,35 +843,28 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
           mem := q.mem, mtvec := q.mtvec, mepc := q.mepc, mcause := q.mcause,
           mtval := q.mtval, trapped := false } := by
     apply rv32imFullStep_simple_reg q word val halign
-    · dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-      simp only [hop', hec, heb, opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr,
-        opcLoad, opcStore, opcMiscMem, beq_self_eq_true, Bool.true_and, hValid]
-      simp
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcOpImm]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcOpImm]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcLoad]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcStore]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcJal]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcJalr]
-    · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcBranch]
-    · dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-      simp only [hop', opcOp, opcOpImm, opcLui, opcAuipc, opcJal, opcJalr, opcLoad,
-        beq_self_eq_true, Bool.true_and, hValid]
-      have hne1 : (0x13#7 == 0x33#7) = false := rfl
-      simp only [hne1, Bool.false_and, Bool.false_or, Bool.true_or, Bool.true_and,
+    · simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+        hValid, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte]
-      rfl
-    · dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-      simp only [hop', opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcStore,
-        beq_self_eq_true, Bool.true_and, hValid]
-      have hne1 : (0x13#7 == 0x33#7) = false := rfl
-      have hne2 : (0x13#7 == 0x63#7) = false := rfl
-      have hne3 : (0x13#7 == 0x37#7) = false := rfl
-      have hne4 : (0x13#7 == 0x17#7) = false := rfl
-      have hne5 : (0x13#7 == 0x6F#7) = false := rfl
-      have hne6 : (0x13#7 == 0x23#7) = false := rfl
-      simp only [hne1, hne2, hne3, hne4, hne5, hne6, Bool.false_and, Bool.false_or, Bool.or_false,
-        Bool.true_and, Bool.false_eq_true, ↓reduceIte, hOp]
+    · exact dec_isEcall_false hop'
+    · exact dec_isEbreak_false hop'
+    · exact dec_isLoad_false hop'
+    · exact dec_isStore_false hop'
+    · exact dec_isJal_false hop'
+    · exact dec_isJalr_false hop'
+    · exact dec_isBranch_false hop'
+    · simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+        hValid, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.false_eq_true,
+        ↓reduceIte]; rfl
+    · have hne1 : (opcOpImm == opcOp) = false := rfl
+      have hne2 : (opcOpImm == opcBranch) = false := rfl
+      have hne3 : (opcOpImm == opcLui) = false := rfl
+      have hne4 : (opcOpImm == opcAuipc) = false := rfl
+      have hne5 : (opcOpImm == opcJal) = false := rfl
+      have hne6 : (opcOpImm == opcStore) = false := rfl
+      simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+        hValid, hne1, hne2, hne3, hne4, hne5, hne6, beq_self_eq_true, Bool.true_and,
+        Bool.false_and, Bool.false_or, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hOp]
       exact hVal
   unfold decodeOpImm at hdec
   dsimp only at hdec
@@ -950,16 +995,14 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
     (hexec : (execDecoded .rv32im k 4 ins .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcOp := hop
   unfold decodeOpReg at hdec
   dsimp only at hdec
   by_cases hf7z : (rvFunct7 word == 0#7) = true
   · rw [ite_eq_left hf7z] at hdec
     have hf7e : instrFunct7 word = 0x00#7 := beq_iff_eq.mp hf7z
+    have hnotM : isMulDivInstr word = false := by
+      simp only [isMulDivInstr, hop', hf7e, funct7MulDiv]; rfl
     have hq0 : (rv32imFullStep q word).1 =
         { pc := q.pc + 4#32
           regs := if rvRd word != 0#5 then writeReg q.regs (rvRd word)
@@ -971,39 +1014,26 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
           (instrFunct3 word != 0#3 && instrFunct3 word != 5#3 && true)) = true := by
         rcases bv3_cases (instrFunct3 word) with h | h | h | h | h | h | h | h <;> simp [h]
       apply rv32imFullStep_simple_reg q word _ halign
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, hec, heb,
-          opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-          opcMiscMem, funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, hec, opcOp,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, heb, opcOp,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcLoad,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcStore,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcJal,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcJalr,
-          funct7MulDiv]
-      · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcBranch,
-          funct7MulDiv]
-      · dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-        simp only [hop', hf7e, opcOp, opcOpImm, opcLui, opcAuipc, opcJal, opcJalr, opcLoad,
-          funct7MulDiv, beq_self_eq_true, Bool.true_or, Bool.true_and, hf3Valid]
-        have hne1 : (0x00#7 == 0x01#7) = false := rfl
-        simp only [hne1, Bool.false_eq_true, ↓reduceIte]
-        rfl
-      · dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-        simp only [hop', hf7e, opcOp, opcOpImm, opcLui, opcAuipc, funct7MulDiv,
-          beq_self_eq_true, Bool.true_or, Bool.true_and, ↓reduceIte, hf3Valid]
-        have hne1 : (0x33#7 == 0x13#7) = false := rfl
-        have hne2 : (0x33#7 == 0x37#7) = false := rfl
-        have hne3 : (0x33#7 == 0x17#7) = false := rfl
-        have hne4 : (0x00#7 == 0x20#7) = false := rfl
-        have hne5 : (0x00#7 == 0x01#7) = false := rfl
-        simp only [hne1, hne2, hne3, hne4, hne5, Bool.false_and, Bool.and_false, Bool.or_false,
+      · simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf7e,
+          beq_self_eq_true, Bool.true_or, Bool.true_and, hf3Valid, Bool.not_true,
           Bool.false_eq_true, ↓reduceIte]
+      · exact dec_isEcall_false hop'
+      · exact dec_isEbreak_false hop'
+      · exact dec_isLoad_false hop'
+      · exact dec_isStore_false hop'
+      · exact dec_isJal_false hop'
+      · exact dec_isJalr_false hop'
+      · exact dec_isBranch_false hop'
+      · simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf7e,
+          beq_self_eq_true, Bool.true_or, Bool.true_and, hf3Valid, Bool.false_eq_true,
+          ↓reduceIte]; rfl
+      · have hne1 : (opcOp == opcOpImm) = false := rfl
+        have hne2 : (opcOp == opcLui) = false := rfl
+        have hne3 : (opcOp == opcAuipc) = false := rfl
+        have hne4 : (0x00#7 == 0x20#7) = false := rfl
+        simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf7e,
+          hne1, hne2, hne3, hne4, beq_self_eq_true, Bool.true_or, Bool.true_and,
+          Bool.false_and, Bool.and_false, Bool.or_false, hf3Valid, Bool.false_eq_true, ↓reduceIte]
         rfl
     rcases bv3_cases (rvFunct3 word) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 <;>
     · rw [hf3] at hdec
@@ -1019,6 +1049,8 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
     by_cases hf7a : (rvFunct7 word == 0b0100000#7) = true
     · rw [ite_eq_left hf7a] at hdec
       have hf7e : instrFunct7 word = 0x20#7 := beq_iff_eq.mp hf7a
+      have hnotM : isMulDivInstr word = false := by
+        simp only [isMulDivInstr, hop', hf7e, funct7MulDiv]; rfl
       by_cases hf0 : (rvFunct3 word == 0#3) = true
       · rw [ite_eq_left hf0] at hdec; cases hdec
         have hf3e : instrFunct3 word = 0#3 := beq_iff_eq.mp hf0
@@ -1027,27 +1059,23 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
         rw [← hrel.readReg_eq (rvRs1 word), ← hrel.readReg_eq (rvRs2 word), ← hrel.pcEq] at hexec
         have hq := rv32imFullStep_simple_reg q word
           (readReg q.regs (rvRs1 word) - readReg q.regs (rvRs2 word)) halign
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3e, hf7e, hec,
-              heb, opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-              opcMiscMem, funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, hec, opcOp,
-              funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, heb, opcOp,
-              funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcLoad, funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcStore, funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcJal,
-              funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcJalr, funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcBranch, funct7MulDiv])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3e, hf7e, opcOp,
-              opcOpImm, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, funct7MulDiv, instrRd, rvRd])
-          (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3e, hf7e, opcOp,
-              opcOpImm, opcLui, opcAuipc, funct7MulDiv, AluOp.ofBv, AluOp.eval])
+          (by simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                beq_self_eq_true, Bool.true_or, Bool.or_true, Bool.true_and, Bool.not_true,
+                Bool.false_eq_true, ↓reduceIte])
+          (dec_isEcall_false hop') (dec_isEbreak_false hop')
+          (dec_isLoad_false hop') (dec_isStore_false hop')
+          (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+          (by simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                beq_self_eq_true, Bool.true_or, Bool.or_true, Bool.true_and, Bool.false_eq_true,
+                ↓reduceIte]; rfl)
+          (by have hne1 : (opcOp == opcOpImm) = false := rfl
+              have hne2 : (opcOp == opcLui) = false := rfl
+              have hne3 : (opcOp == opcAuipc) = false := rfl
+              have hne4 : (0x20#7 == 0x00#7) = false := rfl
+              simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                hne1, hne2, hne3, hne4, beq_self_eq_true, Bool.true_and, Bool.false_and,
+                Bool.or_true, Bool.true_or, Bool.or_false, Bool.false_eq_true,
+                ↓reduceIte]; rfl)
         rw [hq]
         exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
       · rw [ite_eq_right hf0] at hdec
@@ -1060,35 +1088,23 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
           have hq := rv32imFullStep_simple_reg q word
             ((readReg q.regs (rvRs1 word)).sshiftRight
               ((readReg q.regs (rvRs2 word)).toNat % 32)) halign
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3e, hf7e, hec,
-                heb, opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad,
-                opcStore, opcMiscMem, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, hec, opcOp,
-                funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, heb, opcOp,
-                funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-                opcLoad, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-                opcStore, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-                opcJal, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-                opcJalr, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-                opcBranch, funct7MulDiv])
-            (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3e, hf7e, opcOp,
-                opcOpImm, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, funct7MulDiv, instrRd, rvRd])
+            (by simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                  beq_self_eq_true, Bool.true_or, Bool.or_true, Bool.true_and, Bool.not_true,
+                  Bool.false_eq_true, ↓reduceIte])
+            (dec_isEcall_false hop') (dec_isEbreak_false hop')
+            (dec_isLoad_false hop') (dec_isStore_false hop')
+            (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+            (by simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                  beq_self_eq_true, Bool.true_or, Bool.or_true, Bool.true_and, Bool.false_eq_true,
+                  ↓reduceIte]; rfl)
             (by
-              dsimp only [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr]
-              simp only [hop', hf3e, hf7e, opcOp, opcOpImm, opcLui, opcAuipc, funct7MulDiv]
-              have hne1 : (0x33#7 == 0x13#7) = false := rfl
-              have hne2 : (0x33#7 == 0x37#7) = false := rfl
-              have hne3 : (0x33#7 == 0x17#7) = false := rfl
+              have hne1 : (opcOp == opcOpImm) = false := rfl
+              have hne2 : (opcOp == opcLui) = false := rfl
+              have hne3 : (opcOp == opcAuipc) = false := rfl
               have hne4 : (0x20#7 == 0x00#7) = false := rfl
-              have hne5 : (0x20#7 == 0x01#7) = false := rfl
               have hne6 : (5#3 == 0#3) = false := rfl
-              simp only [hne1, hne2, hne3, hne4, hne5, hne6, beq_self_eq_true, Bool.true_and,
+              simp only [decodeRv32imStrict, decodeRv32iStrict, hnotM, hop', hf3e, hf7e,
+                hne1, hne2, hne3, hne4, hne6, beq_self_eq_true, Bool.true_and,
                 Bool.false_and, Bool.or_true, Bool.true_or, Bool.or_false, Bool.false_or,
                 Bool.false_eq_true, ↓reduceIte]
               dsimp only [AluOp.ofBv, AluOp.eval]
@@ -1101,6 +1117,8 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
       by_cases hf7m : (rvFunct7 word == 1#7) = true
       · rw [ite_eq_left hf7m] at hdec
         have hf7e : instrFunct7 word = funct7MulDiv := beq_iff_eq.mp hf7m
+        have hIsM : isMulDivInstr word = true := by
+          simp only [isMulDivInstr, hop', hf7e, beq_self_eq_true, Bool.true_and]
         have hqM : (rv32imFullStep q word).1 =
             { pc := q.pc + 4#32
               regs := if rvRd word != 0#5 then writeReg q.regs (rvRd word)
@@ -1109,18 +1127,19 @@ private theorem execDecoded_opReg {img : ByteArray} {baseAddr : BitVec 32}
               mem := q.mem, mtvec := q.mtvec, mepc := q.mepc, mcause := q.mcause,
               mtval := q.mtval, trapped := false } := by
           apply rv32imFullStep_simple_reg q word _ halign
-          · simp [decodeRv32imStrict, isMulDivInstr, hop', hf7e]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, hec]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, heb]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcLoad]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcStore]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcJal]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp, opcJalr]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcBranch]
-          · simp [decodeRv32imStrict, isMulDivInstr, hop', hf7e, instrRd, rvRd]
-          · simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf7e, opcOp,
-              opcLui, opcAuipc, instrFunct3, rvFunct3]
+          · simp only [decodeRv32imStrict, hIsM, ↓reduceIte]
+          · exact dec_isEcall_false hop'
+          · exact dec_isEbreak_false hop'
+          · exact dec_isLoad_false hop'
+          · exact dec_isStore_false hop'
+          · exact dec_isJal_false hop'
+          · exact dec_isJalr_false hop'
+          · exact dec_isBranch_false hop'
+          · simp only [decodeRv32imStrict, hIsM, ↓reduceIte]; rfl
+          · have hne1 : (opcOp == opcLui) = false := rfl
+            have hne2 : (opcOp == opcAuipc) = false := rfl
+            simp only [decodeRv32imStrict, decodeRv32iStrict, hIsM, hop', hne1, hne2,
+              Bool.false_eq_true, ↓reduceIte]; rfl
         rcases bv3_cases (rvFunct3 word) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 <;>
         · rw [hf3] at hdec
           cases hdec
@@ -1145,10 +1164,6 @@ private theorem execDecoded_miscMem {img : ByteArray} {baseAddr : BitVec 32}
     (hexec : (execDecoded .rv32im k 4 ins .done).All post) :
     let q' := (rv32imFullStep q word).1
     q'.trapped = false ∧ ∃ k', post k' ∧ Rv32imRel img baseAddr q' k' := by
-  have hec : (word == instrEcall) = false :=
-    ne_ecall_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
-  have heb : (word == instrEbreak) = false :=
-    ne_ebreak_of_opcode (by rw [show instrOpcode word = rvOpcode word from rfl, hop]; decide)
   have hop' : instrOpcode word = opcMiscMem := hop
   unfold decodeMiscMem at hdec
   dsimp only at hdec
@@ -1158,22 +1173,13 @@ private theorem execDecoded_miscMem {img : ByteArray} {baseAddr : BitVec 32}
     dsimp only [execDecoded, Instr.interp, Operation.interp, Kraken.Effects.All,
       Config.rv32im, Config.bits] at hexec
     have hq := rv32imFullStep_nop_red q word halign
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hf3, hec, heb, opcOp,
-          opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore, opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', hec, opcOp, opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', heb, opcOp, opcMiscMem])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcMiscMem,
-          opcLoad])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcMiscMem,
-          opcStore])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcMiscMem,
-          opcJal])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcMiscMem,
-          opcJalr])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcMiscMem,
-          opcBranch])
-      (by simp [decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr, hop', opcOp, opcOpImm, opcLui,
-          opcAuipc, opcJal, opcJalr, opcLoad, opcMiscMem])
+      (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
+            hf3, beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
+            Bool.false_eq_true, ↓reduceIte])
+      (dec_isEcall_false hop') (dec_isEbreak_false hop')
+      (dec_isLoad_false hop') (dec_isStore_false hop')
+      (dec_isJal_false hop') (dec_isJalr_false hop') (dec_isBranch_false hop')
+      (dec_regWe_false hop')
     rw [hq]
     refine ⟨rfl, _, hexec, ?_⟩
     exact
@@ -1188,7 +1194,93 @@ private theorem execDecoded_miscMem {img : ByteArray} {baseAddr : BitVec 32}
     by_cases hfi : (rvFunct3 word == 1#3) = true
     · rw [ite_eq_left hfi] at hdec; cases hdec
       exact absurd rfl hnofencei
-    · rw [ite_eq_right hfi] at hdec; cases hdec
+    · rw [ite_eq_right hfi] at hdec
+      by_cases hcf : (word == 0x0000500f#32) = true
+      · rw [ite_eq_left hcf] at hdec; cases hdec
+        dsimp only [execDecoded, Instr.interp, Operation.interp, Config.rv32im,
+          Kraken.Effects.All] at hexec
+      · rw [ite_eq_right hcf] at hdec; cases hdec
+
+private theorem decodeSystem_not_all_rv32im {word : BitVec 32} {ins : Instr}
+    {k : Kraken.RISCV.MachineState 32} {post : Kraken.RISCV.MachineState 32 → Prop}
+    (hdec : decodeSystem word = some ins)
+    (hexec : (execDecoded .rv32im k 4 ins .done).All post) : False := by
+  unfold decodeSystem at hdec; dsimp only at hdec
+  by_cases hf0 : (rvFunct3 word == 0#3) = true
+  · rw [ite_eq_left hf0] at hdec
+    by_cases h1 : (word == 0x00000073#32) = true
+    · rw [ite_eq_left h1] at hdec; cases hdec; exact hexec
+    · rw [ite_eq_right h1] at hdec
+      by_cases h2 : (word == 0x00100073#32) = true
+      · rw [ite_eq_left h2] at hdec; cases hdec; exact hexec
+      · rw [ite_eq_right h2] at hdec
+        by_cases h3 : (word == 0x30200073#32) = true
+        · rw [ite_eq_left h3] at hdec; cases hdec; exact hexec
+        · rw [ite_eq_right h3] at hdec
+          by_cases h4 : (word == 0x10500073#32) = true
+          · rw [ite_eq_left h4] at hdec; cases hdec; exact hexec
+          · rw [ite_eq_right h4] at hdec; cases hdec
+  · rw [ite_eq_right hf0] at hdec
+    by_cases h1 : (rvFunct3 word == 1#3) = true
+    · rw [ite_eq_left h1] at hdec; cases hdec; exact hexec
+    · rw [ite_eq_right h1] at hdec
+      by_cases h2 : (rvFunct3 word == 2#3) = true
+      · rw [ite_eq_left h2] at hdec; cases hdec; exact hexec
+      · rw [ite_eq_right h2] at hdec
+        by_cases h3 : (rvFunct3 word == 3#3) = true
+        · rw [ite_eq_left h3] at hdec; cases hdec; exact hexec
+        · rw [ite_eq_right h3] at hdec
+          by_cases h5 : (rvFunct3 word == 5#3) = true
+          · rw [ite_eq_left h5] at hdec; cases hdec; exact hexec
+          · rw [ite_eq_right h5] at hdec
+            by_cases h6 : (rvFunct3 word == 6#3) = true
+            · rw [ite_eq_left h6] at hdec; cases hdec; exact hexec
+            · rw [ite_eq_right h6] at hdec
+              by_cases h7 : (rvFunct3 word == 7#3) = true
+              · rw [ite_eq_left h7] at hdec; cases hdec; exact hexec
+              · rw [ite_eq_right h7] at hdec; cases hdec
+
+private theorem ite_eq_some_cases {α : Type _} {c : Bool} {t e : Option α} {x : α}
+    (h : (if c = true then t else e) = some x) :
+    (c = true ∧ t = some x) ∨ (c ≠ true ∧ e = some x) := by
+  by_cases hc : c = true
+  · rw [ite_eq_left hc] at h; exact Or.inl ⟨hc, h⟩
+  · rw [ite_eq_right hc] at h; exact Or.inr ⟨hc, h⟩
+
+private theorem decodeAmo_not_all_rv32im {word : BitVec 32} {ins : Instr}
+    {k : Kraken.RISCV.MachineState 32} {post : Kraken.RISCV.MachineState 32 → Prop}
+    (hdec : decodeAmo word = some ins)
+    (hexec : (execDecoded .rv32im k 4 ins .done).All post) : False := by
+  unfold decodeAmo at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+    · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+      · cases hdec; exact hexec
+      · cases hdec
+    · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; exact hexec))
+      cases hdec
+  · cases hdec
+
+private theorem decodeSystem_ne_fenceI {word : BitVec 32} {ins : Instr}
+    (hdec : decodeSystem word = some ins) : ins.op ≠ .FENCE_I := by
+  intro hfi; unfold decodeSystem at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+    cases hdec
+  · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+    cases hdec
+
+private theorem decodeAmo_ne_fenceI {word : BitVec 32} {ins : Instr}
+    (hdec : decodeAmo word = some ins) : ins.op ≠ .FENCE_I := by
+  intro hfi; unfold decodeAmo at hdec; dsimp only at hdec
+  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+  · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+    · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
+      · cases hdec; cases hfi
+      · cases hdec
+    · repeat (rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩; · (cases hdec; cases hfi))
+      cases hdec
+  · cases hdec
 
 /-- Core single-word agreement between `Kraken.RISCV.execDecoded .rv32im` and
 `Quartz.Rv32im.Isa.rv32imFullStep` across every RV32IM instruction
@@ -1257,20 +1349,14 @@ theorem execDecoded_agrees_with_rv32imFullStep
                           exact execDecoded_miscMem hrel halign (beq_iff_eq.mp h12)
                             hdec hnofencei hexec
                         · rw [ite_eq_right h12] at hdec
-                          by_cases h13 : (rvOpcode word == opSystem) = true
+                          by_cases h13 : (rvOpcode word == opAmo) = true
                           · rw [ite_eq_left h13] at hdec
-                            unfold decodeSystem at hdec
-                            by_cases hec : (word == 0x00000073#32) = true
-                            · rw [ite_eq_left hec] at hdec; cases hdec
-                              dsimp only [execDecoded, Instr.interp, Operation.interp,
-                                Kraken.Effects.All] at hexec
-                            · rw [ite_eq_right hec] at hdec
-                              by_cases heb : (word == 0x00100073#32) = true
-                              · rw [ite_eq_left heb] at hdec; cases hdec
-                                dsimp only [execDecoded, Instr.interp, Operation.interp,
-                                  Kraken.Effects.All] at hexec
-                              · rw [ite_eq_right heb] at hdec; cases hdec
-                          · rw [ite_eq_right h13] at hdec; cases hdec
+                            exact False.elim (decodeAmo_not_all_rv32im hdec hexec)
+                          · rw [ite_eq_right h13] at hdec
+                            by_cases h14 : (rvOpcode word == opSystem) = true
+                            · rw [ite_eq_left h14] at hdec
+                              exact False.elim (decodeSystem_not_all_rv32im hdec hexec)
+                            · rw [ite_eq_right h14] at hdec; cases hdec
 
 private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
     (hdec : decode32 .RV32 word = some ins)
@@ -1379,17 +1465,18 @@ private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
                           · split at hdec
                             · next heq =>
                               exact hne ⟨beq_iff_eq.mp h12, beq_iff_eq.mp heq⟩
-                            · cases hdec
-                        · rw [ite_eq_right h12] at hdec
-                          by_cases h13 : (rvOpcode word == opSystem) = true
-                          · rw [ite_eq_left h13] at hdec
-                            unfold decodeSystem at hdec
-                            split at hdec
-                            · cases hdec; cases hfi
                             · split at hdec
                               · cases hdec; cases hfi
                               · cases hdec
-                          · rw [ite_eq_right h13] at hdec; cases hdec
+                        · rw [ite_eq_right h12] at hdec
+                          by_cases h13 : (rvOpcode word == opAmo) = true
+                          · rw [ite_eq_left h13] at hdec
+                            exact decodeAmo_ne_fenceI hdec hfi
+                          · rw [ite_eq_right h13] at hdec
+                            by_cases h14 : (rvOpcode word == opSystem) = true
+                            · rw [ite_eq_left h14] at hdec
+                              exact decodeSystem_ne_fenceI hdec hfi
+                            · rw [ite_eq_right h14] at hdec; cases hdec
 
 /-! ## 6. Theorem 1 — Independent Oracle Agreement (`kraken_agrees_with_rv32imFullStep`) -/
 

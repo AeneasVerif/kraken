@@ -81,7 +81,7 @@ public theorem viv_rel_mark_added_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
         ArrSet h vivFullArrs { vs with flags := fl', glue_used := gu' } ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_mark_added_literal" [i64, i32] []
-      (Arg.var hp, larg, ()) k) m := by
+      (Arg.var hp, larg, ()) k .auto) m := by
   have hsub : ([.flags, .glue_used] : List ArrayFieldTag) ⊆ vivFullArrs := by decide
   have hm_c := viv_carve_x hsub vivFullArrs_nodup (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm_c
@@ -203,7 +203,7 @@ public theorem viv_rel_markgarb_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_mark_garbage" [i64, i32] []
-      (Arg.var hp, carg, ()) k) m := by
+      (Arg.var hp, carg, ()) k .auto) m := by
   have hsub : vivMarkGarbArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hMark (hp, carg.val, ()) m _ X
     ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) e ⋆
@@ -327,7 +327,7 @@ public theorem viv_rel_reest_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_reestablish" [i64, i32] []
-      (Arg.var hp, carg, ()) k) m := by
+      (Arg.var hp, carg, ()) k .auto) m := by
   have hsub : vivReestablishArrs ⊆ vivFullArrs := by decide
   have hdb : DenseHdrBounds h := r.bounds
   have hte_len : h.trail_end.toNat ≤ vs.trail.length := by
@@ -409,7 +409,7 @@ public theorem viv_rel_inst_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (ir, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_instantiate" [i64, i32, i32] [i64]
-      (Arg.var hp, carg, sarg, ()) k) m := by
+      (Arg.var hp, carg, sarg, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hInst (hp, carg.val, sarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core, r.fdec, r.nodup, r.dw hdw0,
       r.lm, r.mrk, r.dm, hoom, hcr, hng, hsize, hsz, hnd_tmp, htmp_sub, har_sub, hdec, hm,

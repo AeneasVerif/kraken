@@ -20,12 +20,12 @@ meta import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
 # Closed x86-64 Realization of Native `WordAig` (`LeanQbe.T.Amd64.Examples.NativeWordAig`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, strictly `<= std3`:
-- `wordAigCert`: verified SysV x86-64 compiler certificate for all `36` functions of
+- `wordAigCert`: verified SysV x86-64 compiler certificate for all `24` functions of
   `wordAigAllUnit.mod` covering all `20` Quartz `WordOp`s + modular `.call` (tag `20`).
 - `wordAigImg`: kernel-validated `Nat`-literal x86-64 code image exporting
-  `["check_word_aig", "check_mod_word_miter"]`.
-- `wordAigReal` (`wordAigRealX64`): closed host-free `@[native_realization]` serving BOTH
-  `wordAigCheckProc` (`WAG1/WRD1/WAW1`) and `modWordToMiterCheckProc` (`W2AG/CEC2/MWW1`)
+  `["check_mod_word_miter"]`.
+- `wordAigReal` (`wordAigRealX64`): closed host-free `@[native_realization]` serving
+  `modWordToMiterCheckProc` (`W2AG/CEC2/MWW1`)
   directly via `LeanQbe.Attest.runExec` / `runExecBatch`.
 -/
 
@@ -39,26 +39,13 @@ open LeanQbe.T.Amd64.Native
 
 set_option maxHeartbeats 800000 in
 qbe_realize wordAigAllUnit
-  exports ["check_word_aig", "check_mod_word_miter"]
+  exports ["check_mod_word_miter"]
   (name := wordAig) (chunkSize := 2) (imageShards := 16)
 
 /-- Alias for `wordAigReal` matching the `*RealX64` naming convention. -/
 public noncomputable abbrev wordAigRealX64 :
     Realization byteSem wordAigAllUnit :=
   wordAigReal
-
-/-- Closed host-free x86-64 `CodeImage.Spec` for `check_word_aig`. -/
-public theorem wordAig_x64_spec :
-    wordAigImg.Spec byteSem wordAigDom "check_word_aig" wordAigAbi wordAigPost :=
-  wordAigReal.lift (by decide) wordAig_callSpec
-
-/-- Totality on x86-64 for `check_word_aig`: every admitted triple `#[aig, word, wit]`
-has a `byteSem` run satisfying `wordAigPost`. -/
-public theorem wordAig_x64_exists_returns {ins : NativeInputs}
-    (hdom : wordAigDom ins = true) :
-    ∃ obs, wordAigImg.Returns byteSem "check_word_aig" wordAigAbi ins obs ∧
-      wordAigCheckProc.Returns ins obs ∧ wordAigPost ins obs :=
-  wordAigReal.exists_returns (P := wordAigCheckProc) (by decide) hdom
 
 /-- Closed host-free x86-64 `CodeImage.Spec` for `check_mod_word_miter`. -/
 public theorem modWordToMiter_x64_spec :
@@ -75,8 +62,6 @@ public theorem modWordToMiter_x64_exists_returns {ins : NativeInputs}
   wordAigReal.exists_returns (P := modWordToMiterCheckProc) (by decide) hdom
 
 #assert_std3 wordAigReal
-#assert_std3 wordAig_x64_spec
-#assert_std3 wordAig_x64_exists_returns
 #assert_std3 modWordToMiter_x64_spec
 #assert_std3 modWordToMiter_x64_exists_returns
 

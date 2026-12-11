@@ -47,12 +47,12 @@ def sumArrayPadded : ByteArray :=
 
 theorem sumArrayPadded_size : sumArrayPadded.size = 264 := rfl
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 1000000 in
 theorem sumArray32_padded_bareMMode :
     imgAllBareMModeBool sumArrayPadded = true := by
   decide
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 1000000 in
 theorem sumArray32_padded_fullWord :
     imgAllStoresFullWordBool sumArrayPadded = true := by
   decide
@@ -102,23 +102,48 @@ def sumArrayInstOkBool (i : Nat) : Bool :=
        immS.toNat ≤ 48 && immS.toNat % 4 == 0)
   c.isDiv == 0#1 && brOk && spOk && stOk
 
-private def checkAll62 (p : Nat → Bool) : Nat → Bool
+private def checkRange (p : Nat → Bool) (lo : Nat) : Nat → Bool
   | 0 => true
-  | n + 1 => p n && checkAll62 p n
+  | n + 1 => p (lo + n) && checkRange p lo n
 
-private theorem checkAll62_spec {p : Nat → Bool} :
-    ∀ n, checkAll62 p n = true → ∀ i < n, p i = true
-  | 0, _, _, hi => nomatch hi
-  | n + 1, h, i, hi => by
-    simp only [checkAll62, Bool.and_eq_true] at h
-    rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
-    · exact checkAll62_spec n h.2 i hlt
+private theorem checkRange_spec {p : Nat → Bool} :
+    ∀ lo n, checkRange p lo n = true → ∀ i, lo ≤ i → i < lo + n → p i = true
+  | _, 0, _, _, hlo, hhi => by omega
+  | lo, n + 1, h, i, hlo, hhi => by
+    simp only [checkRange, Bool.and_eq_true] at h
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hhi) with hlt | rfl
+    · exact checkRange_spec lo n h.2 i hlo hlt
     · exact h.1
 
-set_option maxHeartbeats 2000000 in
+private theorem checkAll62_of_chunks {p : Nat → Bool}
+    (h0 : checkRange p 0 12 = true) (h1 : checkRange p 12 12 = true)
+    (h2 : checkRange p 24 10 = true) (h3 : checkRange p 34 10 = true)
+    (h4 : checkRange p 44 9 = true) (h5 : checkRange p 53 9 = true) :
+    ∀ i < 62, p i = true := by
+  intro i hi
+  by_cases h12 : i < 12
+  · exact checkRange_spec 0 12 h0 i (Nat.zero_le _) h12
+  · by_cases h24 : i < 24
+    · exact checkRange_spec 12 12 h1 i (by omega) h24
+    · by_cases h34 : i < 34
+      · exact checkRange_spec 24 10 h2 i (by omega) h34
+      · by_cases h44 : i < 44
+        · exact checkRange_spec 34 10 h3 i (by omega) h44
+        · by_cases h53 : i < 53
+          · exact checkRange_spec 44 9 h4 i (by omega) h53
+          · exact checkRange_spec 53 9 h5 i (by omega) hi
+
+private theorem sumArrayInstOk_c0 : checkRange sumArrayInstOkBool 0 12 = true := by decide
+private theorem sumArrayInstOk_c1 : checkRange sumArrayInstOkBool 12 12 = true := by decide
+private theorem sumArrayInstOk_c2 : checkRange sumArrayInstOkBool 24 10 = true := by decide
+private theorem sumArrayInstOk_c3 : checkRange sumArrayInstOkBool 34 10 = true := by decide
+private theorem sumArrayInstOk_c4 : checkRange sumArrayInstOkBool 44 9 = true := by decide
+private theorem sumArrayInstOk_c5 : checkRange sumArrayInstOkBool 53 9 = true := by decide
+
 theorem sumArrayInstOk_all :
     ∀ i < 62, sumArrayInstOkBool i = true :=
-  checkAll62_spec 62 (by decide)
+  checkAll62_of_chunks sumArrayInstOk_c0 sumArrayInstOk_c1 sumArrayInstOk_c2
+    sumArrayInstOk_c3 sumArrayInstOk_c4 sumArrayInstOk_c5
 
 def noUnbypPairBool (wi wj : BitVec 32) : Bool :=
   let di := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wi)
@@ -133,25 +158,83 @@ def noUnbypPairBool (wi wj : BitVec 32) : Bool :=
     (ci.bypEx == 1#1 && ci.bypMem == 1#1)
   ok1 && ok2
 
-private def sumArrayUnbypOkBool : Bool :=
-  checkAll62 (fun i =>
-    checkAll62 (fun j =>
-      if i == 20 && !(j == 21 || j == 22) then true
-      else noUnbypPairBool (sumArrayWord i) (sumArrayWord j)) 62) 62
+/-- Registers written by non-bypassed (`lw`/`lbu`/shift) instructions in `sumArray32` for `i ≠ 20`:
+`{x5, x6, x7, x10}`. Disjoint from every unused `rs1`/`rs2` field across all `62` words. -/
+private def isSumArrayUnbypRd (r : BitVec 5) : Bool :=
+  r == 5#5 || r == 6#5 || r == 7#5 || r == 10#5
 
-set_option maxHeartbeats 2000000 in
+private def sumArrayUnbypWordOk (i : Nat) : Bool :=
+  let w := sumArrayWord i
+  let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)
+  let c := d.ctrl
+  let rd := w.extractLsb' 7 5
+  let rs1 := w.extractLsb' 15 5
+  let rs2 := w.extractLsb' 20 5
+  let stageOk := (i == 20) ||
+    !(c.rfWe == 1#1 && !(c.bypEx == 1#1 && c.bypMem == 1#1)) || isSumArrayUnbypRd rd
+  let dec1Ok := !(d.rs1Use == 0#1) || !isSumArrayUnbypRd rs1
+  let dec2Ok := !(d.rs2Use == 0#1) || !isSumArrayUnbypRd rs2
+  stageOk && dec1Ok && dec2Ok
+
+private theorem sumArrayUnbypWords_c0 : checkRange sumArrayUnbypWordOk 0 12 = true := by decide
+private theorem sumArrayUnbypWords_c1 : checkRange sumArrayUnbypWordOk 12 12 = true := by decide
+private theorem sumArrayUnbypWords_c2 : checkRange sumArrayUnbypWordOk 24 10 = true := by decide
+private theorem sumArrayUnbypWords_c3 : checkRange sumArrayUnbypWordOk 34 10 = true := by decide
+private theorem sumArrayUnbypWords_c4 : checkRange sumArrayUnbypWordOk 44 9 = true := by decide
+private theorem sumArrayUnbypWords_c5 : checkRange sumArrayUnbypWordOk 53 9 = true := by decide
+
+private theorem sumArrayUnbypWords_all :
+    ∀ i < 62, sumArrayUnbypWordOk i = true :=
+  checkAll62_of_chunks sumArrayUnbypWords_c0 sumArrayUnbypWords_c1 sumArrayUnbypWords_c2
+    sumArrayUnbypWords_c3 sumArrayUnbypWords_c4 sumArrayUnbypWords_c5
+
+private theorem sumArrayUnbyp_20_21 :
+    noUnbypPairBool (sumArrayWord 20) (sumArrayWord 21) = true := by decide
+
+private theorem sumArrayUnbyp_20_22 :
+    noUnbypPairBool (sumArrayWord 20) (sumArrayWord 22) = true := by decide
+
 theorem sumArrayUnbyp_all :
     ∀ i < 62, ∀ j < 62, (i ≠ 20 ∨ j = 21 ∨ j = 22) →
       noUnbypPairBool (sumArrayWord i) (sumArrayWord j) = true := by
-  have hAll := checkAll62_spec 62 (by decide : sumArrayUnbypOkBool = true)
   intro i hi j hj hCond
-  have hJ := checkAll62_spec 62 (hAll i hi) j hj
   by_cases hi20 : i = 20
-  · rcases hCond with hne | rfl | rfl
-    · exact absurd hi20 hne
-    · simpa [hi20] using hJ
-    · simpa [hi20] using hJ
-  · simpa [hi20] using hJ
+  · subst hi20
+    rcases hCond with hne | rfl | rfl
+    · exact absurd rfl hne
+    · exact sumArrayUnbyp_20_21
+    · exact sumArrayUnbyp_20_22
+  · have hiOk := sumArrayUnbypWords_all i hi
+    have hjOk := sumArrayUnbypWords_all j hj
+    unfold sumArrayUnbypWordOk at hiOk hjOk
+    unfold noUnbypPairBool
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      beq_iff_eq, beq_eq_false_iff_ne] at hiOk hjOk ⊢
+    let ci := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl
+    have hStage :
+        ci.rfWe ≠ 1#1 ∨ (ci.bypEx = 1#1 ∧ ci.bypMem = 1#1) ∨
+        isSumArrayUnbypRd ((sumArrayWord i).extractLsb' 7 5) = true := by
+      rcases hiOk.1.1 with (h20 | hNeg) | hRd
+      · exact absurd h20 hi20
+      · simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, Bool.not_eq_false',
+          Bool.and_eq_true, beq_iff_eq] at hNeg
+        rcases hNeg with hWe | hByp
+        · exact Or.inl hWe
+        · exact Or.inr (Or.inl hByp)
+      · exact Or.inr (Or.inr hRd)
+    constructor
+    · rcases hStage with hWe | hByp | hRd
+      · left; left; right; exact hWe
+      · right; exact hByp
+      · rcases hjOk.1.2 with hUse | hNotRd
+        · left; left; left; exact hUse
+        · left; right; intro hEq; rw [← hEq] at hNotRd; rw [hRd] at hNotRd; cases hNotRd
+    · rcases hStage with hWe | hByp | hRd
+      · left; left; right; exact hWe
+      · right; exact hByp
+      · rcases hjOk.2 with hUse | hNotRd
+        · left; left; left; exact hUse
+        · left; right; intro hEq; rw [← hEq] at hNotRd; rw [hRd] at hNotRd; cases hNotRd
 
 theorem readWord32_sumArrayWord {codeMem : PhysMem} {baseAddr pc : BitVec 32}
     (hImg : PhysMemHasBytes codeMem baseAddr sumArrayPadded)

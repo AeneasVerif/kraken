@@ -370,11 +370,12 @@ public abbrev nZext (a : Arg Val i32) (k : BitVec 64 → Expr Val Cont [i64]) :
           (Expr.jump j7.1 (Arg.var off, Arg.var p2, Arg.var q, Arg.var ed, ()))) Blocks.nil)
       fun j6 => Expr.jnz (Arg.var b5.2.1)
         (@Expr.call _ _ [i64] "kissat_propagate_watch_overflow" [i64, i32, i32, i32] [.bool]
-          (Arg.var ctx.hp, Arg.var repl, Arg.var other, Arg.var cref, ()) fun ok =>
-         Expr.jump j6.1 (Arg.var ok.1, ())) (Expr.jump j6.1 (Arg.imm false, ()))) Blocks.nil)
+          (Arg.var ctx.hp, Arg.var repl, Arg.var other, Arg.var cref, ()) (fun ok =>
+         Expr.jump j6.1 (Arg.var ok.1, ())) .auto) (Expr.jump j6.1 (Arg.imm false, ()))) Blocks.nil)
       fun j5 => outerCmp64 CmpOp.ugt (Arg.var di) (Arg.imm 0) fun hasDi => Expr.jnz (Arg.var hasDi)
         (@Expr.call _ _ [i64] "kissat_flush_delayed_watches" [i64, i64] [.bool]
-          (Arg.var ctx.hp, Arg.var di, ()) fun fok => Expr.jump j5.1 (Arg.imm 0, Arg.var fok.1, ()))
+          (Arg.var ctx.hp, Arg.var di, ()) (fun fok =>
+          Expr.jump j5.1 (Arg.imm 0, Arg.var fok.1, ())) .auto)
         (Expr.jump j5.1 (Arg.var di, Arg.imm true, ())))
     (Expr.jump j4 (Arg.var off, Arg.var p2, Arg.var q, Arg.var ed, Arg.var di, brkOut, ()))
 @[expose] public def lookaheadFlushPrefetchExpr (delPtr wvecPtr wstkPtr j di : BitVec 64)
@@ -431,9 +432,9 @@ public abbrev nZext (a : Arg Val i32) (k : BitVec 64 → Expr Val Cont [i64]) :
                   outerLd i64 ctx.hp 120 fun wpR => Expr.jump j5.1 (Arg.var wpR, Arg.var b12.1,
                     Arg.var wlR, Arg.var wuR, Arg.var j, ())) Blocks.nil) fun j12 =>
                 @Expr.call _ _ [i64] "kissat_flush_delayed_slow" [i64, i64, i64] [.bool]
-                  (Arg.var ctx.hp, Arg.var j, Arg.var di, ()) fun ok =>
+                  (Arg.var ctx.hp, Arg.var j, Arg.var di, ()) (fun ok =>
                 Expr.jnz (Arg.var ok.1) (Expr.jump j12.1 (Arg.var confl, ()))
-                  (Expr.jump j12.1 (Arg.imm 2, ()))) Blocks.nil) fun j11 =>
+                  (Expr.jump j12.1 (Arg.imm 2, ()))) .auto) Blocks.nil) fun j11 =>
               outerCmp64 CmpOp.eq (Arg.var dsz) (Arg.imm 0) fun e1 => Expr.jnz (Arg.var e1)
                 (outerCmp64 CmpOp.ugt (Arg.var wl) (Arg.imm 0) fun e2 => Expr.jnz (Arg.var e2)
                   (nAdd64 (Arg.var wl) (Arg.imm 2) fun wl2 =>
@@ -524,7 +525,7 @@ public abbrev PostOvfLoopBuilder :=
     (mkLoop : PostOvfLoopBuilder)
     (hp prop0 tend0 wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl : BitVec 64)
     (clvl32 : BitVec 32) (recPh : Bool) : Expr Val Cont [i64] :=
-  @Expr.call Val Cont [i64] "kissat_get_watermark4" [i64] [i64] (Arg.var hp, ()) fun wm =>
+  @Expr.call Val Cont [i64] "kissat_get_watermark4" [i64] [i64] (Arg.var hp, ()) (fun wm =>
   outerBin OpCode.and (Arg.var wm.1) (Arg.imm 2) fun wm2 =>
   outerCmp64 CmpOp.ne (Arg.var wm2) (Arg.imm 0) fun bigbig =>
   outerLd i64 hp 168 fun fuel0 => outerLd i64 hp 792 fun unass0 => outerLd i64 hp 512 fun unfl0 =>
@@ -585,7 +586,7 @@ public abbrev PostOvfLoopBuilder :=
        outerSt i64 hp 512 (Arg.var unfl) <| ticksWrapExpr mode.dynProb hp ticks
          (if !mode.dynProb then searchRootFlushExpr false unfl hp else Expr.ret (Arg.imm 0, ()))))
     Blocks.nil) fun j0 => Expr.jump j0.1 (Arg.var prop0, Arg.var tend0, Arg.var wstk, Arg.var fuel0,
-    Arg.var unass0, Arg.var unfl0, Arg.imm 0, ())
+    Arg.var unass0, Arg.var unfl0, Arg.imm 0, ())) .auto
 @[expose] public def outerLoopBodyNewExpr (mode : PropSearchMode) (ignoreArg : Arg Val i64)
     (mkLoop : PostOvfLoopBuilder) (hp prop0 tend0 : BitVec 64) : Expr Val Cont [i64] :=
   outerLd i64 hp 64 fun vals => outerLd i64 hp 104 fun wvec => outerLd i64 hp 120 fun wstk =>

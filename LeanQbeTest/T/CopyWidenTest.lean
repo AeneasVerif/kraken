@@ -230,6 +230,7 @@ private def countLoadTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
   | .jnz _ t e => countLoadTy ty t + countLoadTy ty e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countLoadTyB ty bs + countLoadTy ty k
+  | .stackalloc _ _ _ body k => countLoadTy ty body + countLoadTy ty k
 
 private def countLoadTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -244,6 +245,7 @@ private def countStoreTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
   | .jnz _ t e => countStoreTy ty t + countStoreTy ty e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countStoreTyB ty bs + countStoreTy ty k
+  | .stackalloc _ _ _ body k => countStoreTy ty body + countStoreTy ty k
 
 private def countStoreTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

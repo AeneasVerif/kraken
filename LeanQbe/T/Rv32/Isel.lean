@@ -82,6 +82,10 @@ def emitLoadArg (rd : Reg) (t : Ty) (a : Arg K t) (slotOf : Nat → Nat) : Optio
 
 /-! ## 2. Sub-Word Canonicalization and Comparison Helpers -/
 
+/-- Supported sub-word and word integer bit-widths for RV32IM scalar ops (`i8`, `i16`, `i32`). -/
+def isRv32IntWidth (n : Nat) : Bool :=
+  n == 8 || n == 16 || n == 32
+
 /-- Canonicalize low `n` bits of `rd` by zero-extending from width `n` to 32 bits:
 * `n = 8`: `ANDI rd, rd, 0xFF`
 * `n = 16`: `SLLI rd, rd, 16; SRLI rd, rd, 16`
@@ -153,7 +157,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
     | .add t, (a, b, ()) =>
       match t with
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b
             ([.instr ⟨.ADD .t0 .t0 .t1⟩] ++ emitMaskWidth .t0 n) dstSlot slotOf
         else none
@@ -161,7 +165,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
     | .sub t, (a, b, ()) =>
       match t with
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b
             ([.instr ⟨.SUB .t0 .t0 .t1⟩] ++ emitMaskWidth .t0 n) dstSlot slotOf
         else none
@@ -169,7 +173,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
     | .mul t, (a, b, ()) =>
       match t with
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b
             ([.instr ⟨.MUL .t0 .t0 .t1⟩] ++ emitMaskWidth .t0 n) dstSlot slotOf
         else none
@@ -177,7 +181,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
     | .neg t, (a, ()) =>
       match t with
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitUnOp (.bits n) a ([.instr ⟨.SUB .t0 .x0 .t0⟩] ++ emitMaskWidth .t0 n) dstSlot slotOf
         else none
       | _ => none
@@ -185,7 +189,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
       match t with
       | .bool => emitBinOp .bool a b [.instr ⟨.AND .t0 .t0 .t1⟩] dstSlot slotOf
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b [.instr ⟨.AND .t0 .t0 .t1⟩] dstSlot slotOf
         else none
       | _ => none
@@ -193,7 +197,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
       match t with
       | .bool => emitBinOp .bool a b [.instr ⟨.OR .t0 .t0 .t1⟩] dstSlot slotOf
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b [.instr ⟨.OR .t0 .t0 .t1⟩] dstSlot slotOf
         else none
       | _ => none
@@ -201,7 +205,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
       match t with
       | .bool => emitBinOp .bool a b [.instr ⟨.XOR .t0 .t0 .t1⟩] dstSlot slotOf
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b [.instr ⟨.XOR .t0 .t0 .t1⟩] dstSlot slotOf
         else none
       | _ => none
@@ -209,7 +213,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
       match t with
       | .bool => emitUnOp .bool a [.instr ⟨.XORI .t0 .t0 (.int64 1)⟩] dstSlot slotOf
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitUnOp (.bits n) a
             ([.instr ⟨.XORI .t0 .t0 (.int64 (-1))⟩] ++ emitMaskWidth .t0 n) dstSlot slotOf
         else none
@@ -246,11 +250,11 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
         else none
       | _ => none
     | .udiv n, (a, b, ()) =>
-      if n == 8 || n == 16 || n == 32 then
+      if isRv32IntWidth n then
         emitBinOp (.bits n) a b [.instr ⟨.DIVU .t0 .t0 .t1⟩] dstSlot slotOf
       else none
     | .urem n, (a, b, ()) =>
-      if n == 8 || n == 16 || n == 32 then
+      if isRv32IntWidth n then
         emitBinOp (.bits n) a b [.instr ⟨.REMU .t0 .t0 .t1⟩] dstSlot slotOf
       else none
     | .sdiv n, (a, b, ()) =>
@@ -272,7 +276,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
     | .cmp o t _ _, (a, b, ()) =>
       match t with
       | .bits n =>
-        if n == 8 || n == 16 || n == 32 then
+        if isRv32IntWidth n then
           emitBinOp (.bits n) a b (emitCmp o n) dstSlot slotOf
         else none
       | _ => none
@@ -288,7 +292,7 @@ def emitOp {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig)
           emitStoreSlot .t0 dstSlot)
       | _, _, _ => none
     | .ofBool n, (c, ()) =>
-      if n == 8 || n == 16 || n == 32 then
+      if isRv32IntWidth n then
         emitUnOp .bool c [] dstSlot slotOf
       else none
     | .zext m n, (a, ()) =>

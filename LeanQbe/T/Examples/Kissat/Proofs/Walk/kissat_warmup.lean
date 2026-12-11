@@ -112,7 +112,7 @@ private theorem walk_warmup_after_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
         fun p_24 =>
        Expr.store (t := i64) (Arg.imm 1) (Arg.var p_24.fst)
          (@Expr.call Val Cont [] "kissat_backtrack" [i64, i64] []
-           (Arg.var hp, Arg.imm 0, PUnit.unit) fun _ =>
+           (Arg.var hp, Arg.imm 0, PUnit.unit) (fun _ =>
           Expr.let_
             { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 520, ()) }
             fun p_26 =>
@@ -121,7 +121,7 @@ private theorem walk_warmup_after_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                { sig := [i64, i64], code := OpCode.add i64,
                  args := (Arg.var hp, Arg.imm 600, ()) } fun p =>
               Expr.store (t := i64) (Arg.var h0.search_ticks) (Arg.var p.fst)
-                (Expr.ret PUnit.unit)))) m := by
+                (Expr.ret PUnit.unit))) .auto)) m := by
   obtain ⟨invB, hmB⟩ := hBrk
   let hB := bst.h; let extB := bst.ext; let vsB := bst.vs
   unfold WarmupMem at hmB
@@ -178,12 +178,12 @@ private def walkWarmupPropGroupExpr {rs : List Ty} (hp : BitVec 64)
                     args := (Arg.var ld, Arg.imm 0, ()) } fun p_54 =>
                 Expr.jnz (Arg.var p_54.fst)
                   (@Expr.call Val Cont _ "kissat_propagate_beyond_conflicts" [i64] [i64]
-                    (Arg.var hp, PUnit.unit) fun pr =>
+                    (Arg.var hp, PUnit.unit) (fun pr =>
                    Expr.let_
                      { sig := [i64, i64], code := OpCode.cmp .eq i64 .bool rfl,
                        args := (Arg.var pr.fst, Arg.imm 2, ()) } fun p =>
                    Expr.jnz (Arg.var p.fst) (Expr.jump B_prop PUnit.unit)
-                     (Expr.jump Js_4.fst PUnit.unit))
+                     (Expr.jump Js_4.fst PUnit.unit)) .auto)
                   (Expr.jump B_prop PUnit.unit))
                (Expr.jump B_prop PUnit.unit))
             (Expr.jump B_prop PUnit.unit))
@@ -284,7 +284,7 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
                    args := (Arg.var hp, Arg.imm 160, ()) } fun p_45 =>
                 Expr.store (t := i64) (Arg.var nlvl.fst) (Arg.var p_45.fst)
                   (@Expr.call Val Cont _ "kissat_assign" [i64, i32, i32] []
-                    (Arg.var hp, Arg.var lit, Arg.imm 4294967295, PUnit.unit) fun _ =>
+                    (Arg.var hp, Arg.var lit, Arg.imm 4294967295, PUnit.unit) (fun _ =>
                     Expr.group (sig := [[]])
                       (fun _Js =>
                         Blocks.cons
@@ -294,7 +294,7 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
                                 args := (Arg.var steps, Arg.imm 1, ()) } fun ns =>
                             Expr.jump L_out (Arg.var ns.fst, ()))
                           Blocks.nil)
-                      (fun Js => walkWarmupPropGroupExpr hp Js.fst)))))) m1 := by
+                      (fun Js => walkWarmupPropGroupExpr hp Js.fst)) .auto))))) m1 := by
   obtain ⟨hcfg10, hcv1, hmx1, hal1, _⟩ := walkWarmupInv_fields inv1 hdm0
   have hph_ptr : h1.phases = h0.phases := congrArg FullHdrCfg.phases hcfg10.symm
   have hpt_ptr : h1.phases_target = h0.phases_target :=
@@ -477,7 +477,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                                 Expr.store (t := i64) (Arg.var nlvl.fst) (Arg.var p_45.fst)
                                   (@Expr.call Val Cont _ "kissat_assign" [i64, i32, i32] []
                                     (Arg.var hp, Arg.var p_35.fst, Arg.imm 4294967295, PUnit.unit)
-                                    fun _ =>
+                                    (fun _ =>
                                     Expr.group (sig := [[]])
                                       (fun _Js =>
                                         Blocks.cons
@@ -487,7 +487,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                                                 args := (Arg.var steps, Arg.imm 1, ()) } fun ns =>
                                             Expr.jump L_out (Arg.var ns.fst, ()))
                                           Blocks.nil)
-                                      (fun Js => walkWarmupPropGroupExpr hp Js.fst))))))
+                                      (fun Js => walkWarmupPropGroupExpr hp Js.fst)) .auto)))))
                      Blocks.nil)
                  (fun Js_3 =>
                    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) }

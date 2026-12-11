@@ -41,20 +41,18 @@ namespace LeanQbe.T.LeanLCNF
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Sem
 
-@[expose] public section
-
 /-! ## 1. First-Order + FBIP Mutation Fragment (`inFirstOrderMutFragment`) & Classifiers -/
 
 /-- First-order + FBIP fragment check for an `LcVal` bound at type `ty`: admits `.isShared`
 bound at `.uint8` alongside all Phase-1 `LcVal.inFirstOrder` constructs. -/
-def LcVal.inFirstOrderMut (decls : List LcDecl) (ty : LcTy) : LcVal → Bool
+@[expose] public def LcVal.inFirstOrderMut (decls : List LcDecl) (ty : LcTy) : LcVal → Bool
   | .isShared _ => ty == .uint8
   | v => v.inFirstOrder decls ty
 
 mutual
 /-- First-order + FBIP fragment check for impure `LcCode`, admitting `.oset`, `.uset`, `.sset`,
 `.setTag`, and `.del` alongside all Phase-1 constructs. -/
-def LcCode.inFirstOrderMut (decls : List LcDecl)
+@[expose] public def LcCode.inFirstOrderMut (decls : List LcDecl)
     (jps : List (Nat × List LcTy)) : LcCode → Bool
   | .let_ _ ty v k => v.inFirstOrderMut decls ty && k.inFirstOrderMut decls jps
   | .jp j ps body k =>
@@ -74,7 +72,7 @@ def LcCode.inFirstOrderMut (decls : List LcDecl)
   | .del _ k => k.inFirstOrderMut decls jps
 
 /-- `inFirstOrderMut` over `cases` alternatives (all constructor tags `< 256`). -/
-def LcAlts.inFirstOrderMut (decls : List LcDecl)
+@[expose] public def LcAlts.inFirstOrderMut (decls : List LcDecl)
     (jps : List (Nat × List LcTy)) : List (LcPat × LcCode) → Bool
   | [] => true
   | (p, b) :: rest =>
@@ -83,14 +81,14 @@ def LcAlts.inFirstOrderMut (decls : List LcDecl)
 end
 
 /-- First-order + FBIP fragment check for a single declaration in `decls`. -/
-def LcDecl.inFirstOrderMut (decls : List LcDecl) (d : LcDecl) : Bool :=
+@[expose] public def LcDecl.inFirstOrderMut (decls : List LcDecl) (d : LcDecl) : Bool :=
   !isPrimName d.name &&
   !(d.params.isEmpty && !d.retTy.isScalar) &&
   decide (d.params.length ≤ regArgs + rtExtraSlots) &&
   d.body.inFirstOrderMut decls []
 
 /-- Whole-module first-order + FBIP mutation fragment predicate. -/
-def LcModule.inFirstOrderMutFragment (m : LcModule) : Bool :=
+@[expose] public def LcModule.inFirstOrderMutFragment (m : LcModule) : Bool :=
   symsNodup (m.decls.map (·.name)) &&
   symsNodup (m.decls.map fun d => mangleLc d.name) &&
   m.decls.all (LcDecl.inFirstOrderMut m.decls)
@@ -99,7 +97,7 @@ mutual
 /-- Decidable classifier for code whose mutation operations use only `.isShared` and `.oset`
 (without `.uset`, `.sset`, `.setTag`, or `.del`), where `HWp` and `HWpMut` coincide identically
 without object-header `LcnfObj.Wf` side conditions. -/
-def LcCode.isOsetOnlyMut : LcCode → Bool
+@[expose] public def LcCode.isOsetOnlyMut : LcCode → Bool
   | .let_ _ _ _ k => k.isOsetOnlyMut
   | .jp _ _ body k => body.isOsetOnlyMut && k.isOsetOnlyMut
   | .jmp _ _ | .ret _ | .unreach => true
@@ -108,33 +106,35 @@ def LcCode.isOsetOnlyMut : LcCode → Bool
   | .uset _ _ _ _ | .sset _ _ _ _ _ _ | .setTag _ _ _ | .del _ _ => false
 
 /-- `isOsetOnlyMut` across `cases` alternatives. -/
-def LcAlts.isOsetOnlyMut : List (LcPat × LcCode) → Bool
+@[expose] public def LcAlts.isOsetOnlyMut : List (LcPat × LcCode) → Bool
   | [] => true
   | (_, b) :: rest => b.isOsetOnlyMut && LcAlts.isOsetOnlyMut rest
 end
 
 /-- Module-level `isOsetOnlyMut` classifier. -/
-def LcModule.isOsetOnlyMut (m : LcModule) : Bool :=
+@[expose] public def LcModule.isOsetOnlyMut (m : LcModule) : Bool :=
   m.decls.all fun d => d.body.isOsetOnlyMut
 
 /-- Built-in primitives whose `HPrim.wp` transitions unconditionally preserve `∀ o ∈ σ.objs, o.Wf`
 (all pure `UIntN`/`USize` ops, `getObjTagNat`, `System.Platform.getNumBits`,
 `outOfBounds._redArg`). -/
-def isObjsWfSafePrim (name : String) (arity : Nat) : Bool :=
+@[expose] public def isObjsWfSafePrim (name : String) (arity : Nat) : Bool :=
   match splitDot name with
-  | ["System", "Platform", "getNumBits"] => arity == 0
-  | ["getObjTagNat"] => arity == 1 || arity == 2
-  | ["outOfBounds", "_redArg"] => arity == 1
-  | [ty, op] =>
-    match uintWidth? ty with
-    | some _ =>
-      op != "ofNat" && op != "ofNatLT" && op != "ofBitVec" &&
-        op != "repr" && op != "toNat" && op != "toBitVec"
-    | none => false
+  | [p0] => p0 == "getObjTagNat" && (arity == 1 || arity == 2)
+  | [p0, op] =>
+    if p0 == "outOfBounds" && op == "_redArg" then arity == 1
+    else
+      match uintWidth? p0 with
+      | some _ =>
+        op != "ofNat" && op != "ofNatLT" && op != "ofBitVec" &&
+          op != "repr" && op != "toNat" && op != "toBitVec"
+      | none => false
+  | [p0, p1, p2] =>
+    p0 == "System" && p1 == "Platform" && p2 == "getNumBits" && arity == 0
   | _ => false
 
 /-- `LcVal` classifier ensuring `HVal.wp` preserves `∀ o ∈ σ.objs, o.Wf`. -/
-def LcVal.objsWfSafe (decls : List LcDecl) : LcVal → Bool
+@[expose] public def LcVal.objsWfSafe (decls : List LcDecl) : LcVal → Bool
   | .fap f as =>
     if (decls.find? (·.name == f)).isSome then !isPrimName f
     else isObjsWfSafePrim f as.length
@@ -144,7 +144,7 @@ def LcVal.objsWfSafe (decls : List LcDecl) : LcVal → Bool
 mutual
 /-- `LcCode` classifier ensuring `HWp` preserves `∀ o ∈ σ.objs, o.Wf` at every step, lifting
 `HWp` directly to `HWpMut` even when `.uset`, `.sset`, `.setTag`, and `.del` are used. -/
-def LcCode.objsWfSafe (decls : List LcDecl) : LcCode → Bool
+@[expose] public def LcCode.objsWfSafe (decls : List LcDecl) : LcCode → Bool
   | .let_ _ _ v k => v.objsWfSafe decls && k.objsWfSafe decls
   | .jp _ _ body k => body.objsWfSafe decls && k.objsWfSafe decls
   | .jmp _ _ | .ret _ | .unreach => true
@@ -153,16 +153,14 @@ def LcCode.objsWfSafe (decls : List LcDecl) : LcCode → Bool
   | .inc _ _ _ k | .dec _ _ _ k | .del _ k => k.objsWfSafe decls
 
 /-- `objsWfSafe` across `cases` alternatives. -/
-def LcAlts.objsWfSafe (decls : List LcDecl) : List (LcPat × LcCode) → Bool
+@[expose] public def LcAlts.objsWfSafe (decls : List LcDecl) : List (LcPat × LcCode) → Bool
   | [] => true
   | (_, b) :: rest => b.objsWfSafe decls && LcAlts.objsWfSafe decls rest
 end
 
 /-- Module-level `objsWfSafe` classifier. -/
-def LcModule.objsWfSafe (m : LcModule) : Bool :=
+@[expose] public def LcModule.objsWfSafe (m : LcModule) : Bool :=
   m.decls.all fun d => d.body.objsWfSafe m.decls
-
-end
 
 end LeanQbe.T.LeanLCNF
 
@@ -181,13 +179,11 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
 
-@[expose] public section
-
 mutual
 /-- Tier-H weakest precondition for the FBIP mutation fragment: identical to `Sem.H.HWp`, adding
 the heap-object well-formedness witness `o.Wf` required by byte-level lowering on `.uset`, `.sset`,
 `.setTag`, and `.del`. -/
-def HWpMut (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
+@[expose] public def HWpMut (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
     (J : HJEnv) (ρ : HValEnv) (Q : HPost) (X : HXPost) : LcCode → HState → Prop
   | .let_ x ty v k, σ =>
     HVal.wp Δ rt ρ ty v (fun r σ' => HWpMut Δ rt retTy J (ρ.set x ty r) Q X k σ') X σ
@@ -279,7 +275,7 @@ def HWpMut (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
     | none => False
 
 /-- Pass 1 of `cases` dispatch for `HWpMut`. -/
-def HWpMutCtorAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
+@[expose] public def HWpMutCtorAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
     (J : HJEnv) (ρ : HValEnv) (Q : HPost) (X : HXPost) (tag : Nat) :
     List (LcPat × LcCode) → (HState → Prop) → HState → Prop
   | [], kDflt, σ => kDflt σ
@@ -289,7 +285,7 @@ def HWpMutCtorAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
   | (.dflt, _) :: rest, kDflt, σ => HWpMutCtorAlts Δ rt retTy J ρ Q X tag rest kDflt σ
 
 /-- Pass 2 of `cases` dispatch for `HWpMut`. -/
-def HWpMutDfltAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
+@[expose] public def HWpMutDfltAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
     (J : HJEnv) (ρ : HValEnv) (Q : HPost) (X : HXPost) : List (LcPat × LcCode) → HState → Prop
   | [], _ => False
   | (.dflt, b) :: _, σ => HWpMut Δ rt retTy J ρ Q X b σ
@@ -297,13 +293,13 @@ def HWpMutDfltAlts (Δ : HEnv) (rt : BitVec 64) (retTy : LcTy)
 end
 
 /-- Closed / acyclic Tier-H module correctness for the FBIP mutation fragment. -/
-def HModuleMutOk (Δ : HEnv) (m : LcModule) : Prop :=
+@[expose] public def HModuleMutOk (Δ : HEnv) (m : LcModule) : Prop :=
   ∀ d ∈ m.decls, ∀ rt as σ Q X,
     HInv rt σ → paramsMatch d.params as → Δ d.name as σ Q X →
     HWpMut Δ rt d.retTy HJEnv.empty (HValEnv.empty.bindAll d.params as) Q X d.body σ
 
 /-- Measure-indexed Tier-H module correctness for the FBIP mutation fragment. -/
-def HModuleMutOkIdx (Δ : Nat → HEnv) (m : LcModule) : Prop :=
+@[expose] public def HModuleMutOkIdx (Δ : Nat → HEnv) (m : LcModule) : Prop :=
   (∀ k, HEnv.le (Δ k) (Δ (k + 1))) ∧
   ∀ k, ∀ d ∈ m.decls, ∀ rt as σ Q X,
     HInv rt σ → paramsMatch d.params as → Δ k d.name as σ Q X →
@@ -311,7 +307,7 @@ def HModuleMutOkIdx (Δ : Nat → HEnv) (m : LcModule) : Prop :=
       rt d.retTy HJEnv.empty (HValEnv.empty.bindAll d.params as) Q X d.body σ
 
 /-- Body-level simulation interface for `inFirstOrderMut`. -/
-def HCodeMutSim (m : LcModule) (env : LEnv) : Prop :=
+@[expose] public def HCodeMutSim (m : LcModule) (env : LEnv) : Prop :=
   ∀ (Δ : HEnv) (Γ : Env) (rt : BitVec 64) (R : Mem 64 → Prop)
     (c : LCtx) (n n' : Nat) (code : LcCode) (e : LExpr)
     (QH : HPost) (XH : HXPost) (QT : Post [c.retTy.toTTy]) (XT : XPost)
@@ -329,11 +325,7 @@ def HCodeMutSim (m : LcModule) (env : LEnv) : Prop :=
     HWpMut Δ rt c.retTy JH ρH QH XH code σ →
     LExpr.wp Γ QT XT e ρL JL mem
 
-end
-
 /-! ## 2. Memory Footprint Store & Reclamation Lemmas for FBIP Operations -/
-
-public section
 
 private theorem tag_ne_special_mut {t : Nat} (ht : t ≤ 244) :
     t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
@@ -383,7 +375,7 @@ private theorem array64_split_at :
 
 /-- Store a 64-bit pointer/tagged word into object field `i` (`8 + 8 * i`), updating `lcnfObjMem`
 from `o` to `{ o with fields := o.fields.set i yv }` (requires zero `o.Wf` assumptions). -/
-theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
+public theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
     {F : Mem 64 → Prop} {m : Mem 64}
     (htag : o.tag ≤ 244) (hi : i < o.fields.length) (hm : (lcnfObjMem o ⋆ F) m) :
     let addr := o.addr + BitVec.ofNat 64 (8 + 8 * i)
@@ -501,7 +493,7 @@ private theorem bytes_reassemble_patch (base : BitVec 64) (bs patch : List UInt8
 
 /-- Store an `8/16/32/64`-bit scalar `yv : BitVec w` at byte offset `bOff` inside `o.scalarData`,
 updating `lcnfObjMem` to `{ o with scalarData := writeBytesAt o.scalarData bOff ... }`. -/
-theorem lcnfObjMem_store_scalar {o : LcnfObj} {bOff w : Nat} (yv : BitVec w)
+public theorem lcnfObjMem_store_scalar {o : LcnfObj} {bOff w : Nat} (yv : BitVec w)
     {F : Mem 64 → Prop} {m : Mem 64}
     (hwf : o.Wf) (htag : o.tag ≤ 244)
     (hw : w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64)
@@ -686,7 +678,7 @@ private theorem toBytes8_setTag_eq (o : LcnfObj) (cidx : Nat)
 
 /-- Store an 8-bit tag byte `cidx ≤ 244` at `o.addr + 7#64`, updating `lcnfObjMem` from `o` to
 `{ o with tag := cidx }`. -/
-theorem lcnfObjMem_store_i8_tag {o : LcnfObj} {cidx : Nat}
+public theorem lcnfObjMem_store_i8_tag {o : LcnfObj} {cidx : Nat}
     {F : Mem 64 → Prop} {m : Mem 64}
     (hwf : o.Wf) (htag : o.tag ≤ 244) (hcidx : cidx ≤ 244)
     (hm : (lcnfObjMem o ⋆ F) m) :
@@ -753,7 +745,7 @@ private theorem lowerIsShared_mono {c : LCtx} {x : Nat} {k : LArg → LM LExpr}
       loadAt i32 p.1 0 fun rc => cmpOp .ne 32 rc (imm 32 1) fun b => boolToU8 b k) :=
   bind_mono (var_mono c x) fun _ => loadAt_mono fun _ => cmpOp_mono fun _ => boolToU8_mono hk
 
-theorem lowerValMut_mono {m : LcModule} {env : LEnv}
+private theorem lowerValMut_mono {m : LcModule} {env : LEnv}
     (_hndNames : symsNodup (m.decls.map (·.name)) = true)
     (hnoConst : ∀ d ∈ m.decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
     (henv : LEnvOk m env)
@@ -776,7 +768,8 @@ private theorem inFirstOrderMut_of_mem_alts {decls : List LcDecl}
   induction alts with
   | nil => intro _ hp; cases hp
   | cons a rest ih =>
-    simp only [LcAlts.inFirstOrderMut, Bool.and_eq_true] at h
+    dsimp only [LcAlts.inFirstOrderMut] at h
+    simp only [Bool.and_eq_true] at h
     intro p hp
     rcases List.mem_cons.mp hp with rfl | hrest
     · refine ⟨fun ci nm hp1 => ?_, h.1.2⟩
@@ -784,29 +777,30 @@ private theorem inFirstOrderMut_of_mem_alts {decls : List LcDecl}
       exact of_decide_eq_true h.1.1
     · exact ih h.2 p hrest
 
-theorem lowerCodeMut_mono {m : LcModule} {env : LEnv}
+mutual
+private theorem lowerCodeMut_mono {m : LcModule} {env : LEnv}
     (hfrag : m.inFirstOrderMutFragment = true) (henv : LEnvOk m env) :
     ∀ (code : LcCode) (c : LCtx),
       code.inFirstOrderMut m.decls (c.jps.map fun p => (p.1, p.2.2)) = true →
       LMMono (lowerCode env c code)
   | .let_ x ty v k, c, hc => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
-    rw [lowerCode.eq_1]
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [lowerCode]
     cases hst : selfTailJump? c (.let_ x ty v k) with
     | some jump =>
       dsimp only [selfTailJump?] at hst
-      cases hcl : c.loop? with
-      | none => simp [hcl] at hst
-      | some lbl =>
-        simp only [hcl] at hst
-        cases v with
-        | fap f as =>
-          dsimp only at hst
-          split at hst
-          · injection hst with hj; subst hj
+      cases v with
+      | fap f as =>
+        cases hcl : c.loop? with
+        | none => rw [hcl] at hst; cases hst
+        | some lbl =>
+          rw [hcl] at hst; dsimp only at hst
+          by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
+          · rw [ite_eq_left hself] at hst
+            injection hst with hj; subst hj
             exact bind_mono (mapM_mono _ fun _ _ => argAt_mono _ _ _) fun _ => pure_mono _
-          · cases hst
-        | _ => simp at hst
+          · rw [ite_eq_right hself] at hst; cases hst
+      | _ => cases hcl : c.loop? <;> (rw [hcl] at hst; cases hst)
     | none =>
       have hfrag' := hfrag
       simp only [LcModule.inFirstOrderMutFragment, Bool.and_eq_true, List.all_eq_true] at hfrag'
@@ -818,8 +812,8 @@ theorem lowerCodeMut_mono {m : LcModule} {env : LEnv}
       exact lowerValMut_mono hfrag'.1.1 hnoConst henv c ty v hc.1
         (fun r => lowerCodeMut_mono hfrag henv k (c.bind x r ty) hc.2)
   | .jp j ps body k, c, hc => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
-    rw [lowerCode.eq_2]
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [lowerCode]
     refine bind_mono fresh_mono fun lbl =>
       bind_mono (mapM_mono ps fun p _ => freshVar_mono p.ty.toTTy) fun pvs => ?_
     let c' : LCtx := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
@@ -830,7 +824,7 @@ theorem lowerCodeMut_mono {m : LcModule} {env : LEnv}
     exact bind_mono (lowerCodeMut_mono hfrag henv body _ hcb) fun _ =>
       bind_mono (lowerCodeMut_mono hfrag henv k c' hck) fun _ => pure_mono _
   | .jmp j as, c, _ => by
-    rw [lowerCode.eq_3]
+    dsimp only [lowerCode]
     cases c.jps.lookup j with
     | none => exact lfail_mono
     | some pair =>
@@ -840,74 +834,73 @@ theorem lowerCodeMut_mono {m : LcModule} {env : LEnv}
       · exact lfail_mono
       · exact bind_mono (mapM_mono _ fun _ _ => argAt_mono _ _ _) fun _ => pure_mono _
   | .cases x alts, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_4, lowerAlts_eq_map]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]; rw [lowerAlts_eq_map]
     refine lowerCases_mono c x (alts.map fun p => (p.1, lowerCode env c p.2)) ?_
     intro p hp
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
-    have hlt : sizeOf a.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_cases ha
-    exact lowerCodeMut_mono hfrag henv a.2 c (inFirstOrderMut_of_mem_alts hc a ha).2
+    exact lowerAltsMut_mono hfrag henv alts c hc a ha
   | .ret a, c, _ => by
-    rw [lowerCode.eq_5]
+    dsimp only [lowerCode]
     exact bind_mono (argAt_mono c a c.retTy) fun _ => pure_mono _
   | .unreach, _, _ => by
-    rw [lowerCode.eq_6]
+    dsimp only [lowerCode]
     exact pure_mono _
   | .oset x _ y k, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_7]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c x) fun _ =>
       bind_mono (argAt_mono c y .tobject) fun _ =>
         storeAt_mono (lowerCodeMut_mono hfrag henv k c hc)
   | .uset x _ y k, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_8]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c y) fun _ =>
       bind_mono (var_mono c x) fun _ =>
         storeAt_mono (lowerCodeMut_mono hfrag henv k c hc)
   | .sset x _ _ y ty k, c, hc => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
-    rw [lowerCode.eq_9]
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [lowerCode]
     exact bind_mono (argAt_mono c (.var y) ty) fun _ =>
       bind_mono (var_mono c x) fun _ =>
         storeAt_mono (lowerCodeMut_mono hfrag henv k c hc.2)
   | .setTag x _ k, c, hc => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
-    rw [lowerCode.eq_10]
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c x) fun _ =>
       storeAt_mono (lowerCodeMut_mono hfrag henv k c hc.2)
   | .inc x _ _ k, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_11]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c x) fun _ =>
       emitInc_mono (lowerCodeMut_mono hfrag henv k c hc)
   | .dec x cnt _ k, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_12]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c x) fun _ =>
       emitDec_mono (lowerCodeMut_mono hfrag henv k c hc) cnt
   | .del x k, c, hc => by
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [lowerCode.eq_13]
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [lowerCode]
     exact bind_mono (var_mono c x) fun _ =>
       call0_mono (lowerCodeMut_mono hfrag henv k c hc)
-termination_by code => sizeOf code
-decreasing_by
-  all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.oset.sizeOf_spec]; omega)
-    | (simp only [LcCode.uset.sizeOf_spec]; omega)
-    | (simp only [LcCode.sset.sizeOf_spec]; omega)
-    | (simp only [LcCode.setTag.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
-    | (simp only [LcCode.del.sizeOf_spec]; omega)
-    | exact hlt
+
+private theorem lowerAltsMut_mono {m : LcModule} {env : LEnv}
+    (hfrag : m.inFirstOrderMutFragment = true) (henv : LEnvOk m env) :
+    ∀ (alts : List (LcPat × LcCode)) (c : LCtx),
+      LcAlts.inFirstOrderMut m.decls (c.jps.map fun p => (p.1, p.2.2)) alts = true →
+      ∀ a ∈ alts, LMMono (lowerCode env c a.2)
+  | [], _, _, _, ha => by cases ha
+  | (_, b) :: rest, c, hc, a, ha => by
+    dsimp only [LcAlts.inFirstOrderMut] at hc; simp only [Bool.and_eq_true] at hc
+    rcases List.mem_cons.mp ha with rfl | hrest
+    · exact lowerCodeMut_mono hfrag henv b c hc.1.2
+    · exact lowerAltsMut_mono hfrag henv rest c hc.2 a hrest
+end
 
 /-- Value simulation for `LcVal.inFirstOrderMut` (extending `lowerVal_sound_core` with
 `LcVal.isShared`). -/
-theorem lowerValMut_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
+private theorem lowerValMut_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop}
     {c : LCtx} {ty : LcTy} {v : LcVal}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -946,9 +939,9 @@ theorem lowerValMut_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
     subst n1
     dsimp only [HVal.wp] at hwp
     cases hgbv : ρH.getBV64? x with
-    | none => simp [hgbv] at hwp
+    | none => rw [hgbv] at hwp; exact False.elim hwp
     | some addr =>
-      simp only [hgbv] at hwp
+      rw [hgbv] at hwp; dsimp only at hwp
       rcases hwp with ⟨o, hoMem, haddrO, hK⟩
       obtain ⟨la, xt0, hlu0, _, hEvLa⟩ := hsim.varRel.getBV64? hgbv
       rw [hlu0] at hluVar
@@ -1072,15 +1065,15 @@ private theorem lowerOset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → HWpMut Δ rt c.retTy JH ρH QH XH k σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_7] at hrun
-  rw [HWpMut] at hwp
+  dsimp only [lowerCode] at hrun
+  dsimp only [HWpMut] at hwp
   cases hgx : ρH.getBV64? x with
-  | none => simp [hgx] at hwp
+  | none => rw [hgx] at hwp; exact False.elim hwp
   | some addr =>
     cases hgy : (ρH.evalArgAt y .tobject).bind Word.toBV64? with
-    | none => simp [hgx, hgy] at hwp
+    | none => rw [hgx, hgy] at hwp; exact False.elim hwp
     | some yv =>
-      simp only [hgx, hgy] at hwp
+      rw [hgx, hgy] at hwp; dsimp only at hwp
       rcases hwp with ⟨idx, hidx, haddr, htag, hi, hwpK⟩
       obtain ⟨la, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hgx
       have hxaId : argIdsBelow la n := ctxIdsBelow_lookup_var hsim.idsOk hluX
@@ -1126,15 +1119,15 @@ private theorem lowerUset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → HWpMut Δ rt c.retTy JH ρH QH XH k σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_8] at hrun
-  rw [HWpMut] at hwp
+  dsimp only [lowerCode] at hrun
+  dsimp only [HWpMut] at hwp
   cases hgx : ρH.getBV64? x with
-  | none => simp [hgx] at hwp
+  | none => rw [hgx] at hwp; exact False.elim hwp
   | some addr =>
     cases hgy : ρH.getBV64? y with
-    | none => simp [hgx, hgy] at hwp
+    | none => rw [hgx, hgy] at hwp; exact False.elim hwp
     | some yv =>
-      simp only [hgx, hgy] at hwp
+      rw [hgx, hgy] at hwp; dsimp only at hwp
       rcases hwp with ⟨idx, hidx, hwf, haddr, htag, hle, hoff, hwpK⟩
       obtain ⟨lax, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hgx
       obtain ⟨lay, _, hluY, _, hEvY⟩ := hsim.varRel.getBV64? hgy
@@ -1191,15 +1184,15 @@ private theorem lowerSset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → HWpMut Δ rt c.retTy JH ρH QH XH k σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_9] at hrun
-  rw [HWpMut] at hwp
+  dsimp only [lowerCode] at hrun
+  dsimp only [HWpMut] at hwp
   cases hgx : ρH.getBV64? x with
-  | none => simp [hgx] at hwp
+  | none => rw [hgx] at hwp; exact False.elim hwp
   | some addr =>
     cases hgy : (ρH.evalArgAt (.var y) ty).bind Word.toNat? with
-    | none => simp [hgx, hgy] at hwp
+    | none => rw [hgx, hgy] at hwp; exact False.elim hwp
     | some yNat =>
-      simp only [hgx, hgy] at hwp
+      rw [hgx, hgy] at hwp; dsimp only at hwp
       rcases hwp with ⟨idx, hidx, hwf, haddr, htag, hle, hoff, hwpK⟩
       -- Unpack `ρH.evalArgAt (.var y) ty = some ⟨.bits ty.width, ybv⟩`.
       have hyWord : ∃ ybv : BitVec ty.width,
@@ -1291,12 +1284,12 @@ private theorem lowerSetTag_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Pro
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → HWpMut Δ rt c.retTy JH ρH QH XH k σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_10] at hrun
-  rw [HWpMut] at hwp
+  dsimp only [lowerCode] at hrun
+  dsimp only [HWpMut] at hwp
   cases hgx : ρH.getBV64? x with
-  | none => simp [hgx] at hwp
+  | none => rw [hgx] at hwp; exact False.elim hwp
   | some addr =>
-    simp only [hgx] at hwp
+    rw [hgx] at hwp; dsimp only at hwp
     rcases hwp with ⟨idx, hidx, hwf, haddr, htag, hcidx, hwpK⟩
     obtain ⟨lax, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hgx
     have hxaId : argIdsBelow lax n := ctxIdsBelow_lookup_var hsim.idsOk hluX
@@ -1338,12 +1331,12 @@ private theorem lowerDel_step {m : LcModule} {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (σ'.mem rt ⋆ R) m' → HWpMut Δ rt c.retTy JH ρH QH XH k σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_13] at hrun
-  rw [HWpMut] at hwp
+  dsimp only [lowerCode] at hrun
+  dsimp only [HWpMut] at hwp
   cases hgx : ρH.getBV64? x with
-  | none => simp [hgx] at hwp
+  | none => rw [hgx] at hwp; exact False.elim hwp
   | some addr =>
-    simp only [hgx] at hwp
+    rw [hgx] at hwp; dsimp only at hwp
     obtain ⟨lax, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hgx
     rw [lm_bind_run] at hrun
     rcases hrun with ⟨⟨xa, _⟩, n1, hvarX, hcallRun⟩
@@ -1426,7 +1419,8 @@ private theorem LcVal.inFirstOrderMut_fap_of_find {decls : List LcDecl} {ty : Lc
     (hfind : decls.find? (·.name == f) = some d) :
     !Sem.isPrimName f = true ∧ d.params.length ≤ regArgs + rtExtraSlots ∧
       argsOkForTys as (d.params.map (·.ty)) = true := by
-  simp only [LcVal.inFirstOrderMut, LcVal.inFirstOrder, hfind] at hf
+  dsimp only [LcVal.inFirstOrderMut, LcVal.inFirstOrder] at hf
+  rw [hfind] at hf; dsimp only at hf
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
   exact ⟨hf.1.1, hf.1.2, hf.2⟩
 
@@ -1459,7 +1453,7 @@ private theorem evalArgAt_selfTail_ret_mut {ρH : HValEnv} {x : Nat} {ty retTy :
     | pair _ _ => simp [Word.toWidth] at htoW
   · cases hev
 
-theorem bindAll_fields_mut (ps : List LcParam) (as : List LArg) (c : LCtx) :
+public theorem bindAll_fields_mut (ps : List LcParam) (as : List LArg) (c : LCtx) :
     (c.bindAll ps as).jps = c.jps ∧
       (c.bindAll ps as).loop? = c.loop? ∧
       (c.bindAll ps as).fn = c.fn ∧
@@ -1490,10 +1484,10 @@ private theorem hwpMut_alts_iff_pred {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       cases p with
       | dflt => exact hc hk
       | ctor ci _ =>
-        simp only [HWpMutCtorAlts, altsPred]
+        dsimp only [HWpMutCtorAlts, altsPred]
         by_cases hci : ci = tag
-        · simp [hci]
-        · simp [hci, hc hk]
+        · rw [ite_eq_left hci, ite_eq_left hci]
+        · rw [ite_eq_right hci, ite_eq_right hci]; exact hc hk
 
 private theorem lowerSelfTail_step {m : LcModule} {Δ : HEnv} {Γ : Env}
     {c : LCtx} {x : Nat} {ty : LcTy} {v : LcVal} {k : LcCode}
@@ -1511,34 +1505,35 @@ private theorem lowerSelfTail_step {m : LcModule} {Δ : HEnv} {Γ : Env}
     (hwp : HWpMut Δ rt c.retTy JH ρH QH XH (.let_ x ty v k) σ) :
     LExpr.wp Γ QT XT e ρL JL mem := by
   dsimp only [selfTailJump?] at hst
-  cases hcl : c.loop? with
-  | none => simp [hcl] at hst
-  | some lbl =>
-    simp only [hcl] at hst
-    cases hv : v with
-    | fap f as =>
-      subst hv
-      dsimp only at hst
+  cases hv : v with
+  | fap f as =>
+    subst hv
+    cases hcl : c.loop? with
+    | none => rw [hcl] at hst; cases hst
+    | some lbl =>
+      rw [hcl] at hst; dsimp only at hst
       by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
-      · simp only [hself, ↓reduceIte] at hst
+      · rw [ite_eq_left hself] at hst
         injection hst with hj; subst hj
         cases hk : k with
         | ret arg =>
           cases arg with
           | var y =>
+            rw [hk] at hself
             dsimp only [isSelfTail] at hself
-            simp only [hk, Bool.and_eq_true, beq_iff_eq] at hself
+            simp only [Bool.and_eq_true, beq_iff_eq] at hself
             rcases hself with ⟨⟨rfl, rfl⟩, _⟩
             obtain ⟨d, hfind, hcParams⟩ := hloop lbl hcl
             obtain ⟨hnPrim, _, hargsOk⟩ := LcVal.inFirstOrderMut_fap_of_find hvFo hfind
             have hargsOkC : argsOkForTys as c.params = true := hcParams ▸ hargsOk
-            rw [HWpMut, HVal.wp.eq_10] at hwp
+            dsimp only [HWpMut, HVal.wp] at hwp
             cases hevH : ρH.evalArgsOwn as with
-            | none => simp [hevH] at hwp
+            | none => rw [hevH] at hwp; exact False.elim hwp
             | some ws =>
               have hnp : isPrimName c.fn = false := by
                 revert hnPrim; cases isPrimName c.fn <;> decide
-              simp only [hevH, hnp, Bool.false_eq_true, ↓reduceIte] at hwp
+              rw [hevH] at hwp; dsimp only at hwp
+              rw [ite_eq_right (Bool.eq_false_iff.mp hnp)] at hwp
               have ⟨P, E, hcall, hP, hE⟩ :
                   ∃ P E, Δ c.fn ws σ P E ∧
                     (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧
@@ -1558,17 +1553,17 @@ private theorem lowerSelfTail_step {m : LcModule} {Δ : HEnv} {Γ : Env}
               refine Sem.wp_jump hgetLoop hevL (hkLoop ws σ P E hcall hinv ?_ hE xs hws mem hm)
               intro r σ' hrP
               obtain ⟨r', htoW, hretWp⟩ := hP r σ' hrP
-              rw [HWpMut] at hretWp
+              dsimp only [HWpMut] at hretWp
               cases hevRet : (ρH.set x ty r').evalArgAt (.var x) c.retTy with
-              | none => simp [hevRet] at hretWp
+              | none => rw [hevRet] at hretWp; exact False.elim hretWp
               | some w =>
-                simp only [hevRet] at hretWp
+                rw [hevRet] at hretWp; dsimp only at hretWp
                 obtain ⟨rw, hrw, rfl⟩ := evalArgAt_selfTail_ret_mut htoW hevRet
                 exact ⟨rw, hrw, hretWp⟩
-          | erased => simp [isSelfTail, hk] at hself
-        | _ => simp [isSelfTail, hk] at hself
-      · simp [hself] at hst
-    | _ => simp [hv] at hst
+          | erased => rw [hk] at hself; cases hself
+        | _ => rw [hk] at hself; cases hself
+      · rw [ite_eq_right hself] at hst; cases hst
+  | _ => subst hv; cases hcl : c.loop? <;> (rw [hcl] at hst; cases hst)
 
 private theorem loopRel_of_eq_mut {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop}
     {c1 c2 : LCtx} {QH : HPost} {XH : HXPost} {JL : Frontend.C0.JEnv}
@@ -1657,8 +1652,8 @@ private theorem lowerJpMut_step {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : En
       HWpMut Δ rt cK.retTy JH_k ρH QH XH k σ →
       LExpr.wp Γ QT XT eK ρL JL_k mem) :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  rw [lowerCode.eq_2] at hrun
-  rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
+  dsimp only [lowerCode] at hrun
+  dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
   simp only [lm_bind_run] at hrun
   rcases hrun with ⟨lbl, n1, hfresh, pvs, n2, hpvs, b, n3, hbRun, kk, n4, hkkRun, hpure⟩
   simp only [fresh, modifyGet, StateT.run, MonadStateOf.modifyGet, StateT.modifyGet,
@@ -1678,14 +1673,14 @@ private theorem lowerJpMut_step {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : En
   let c' : LCtx := { c with jps := (j, n, ps.map (·.ty)) :: c.jps }
   have hpvTy : (mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty) = ps.map (·.ty.toTTy) :=
     mkFreshVars_map_ty _ (n + 1)
-  rw [LExpr.wp.eq_10]
+  dsimp only [LExpr.wp]
   intro Js hcl
   rcases Js with ⟨kL, ⟨⟩⟩
   have hJLbind : JL.bind (lBlockIds [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)])
       (lBlockSig [(n, mkFreshVars (ps.map (·.ty.toTTy)) (n + 1), b)]) (kL, PUnit.unit) =
       JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL := rfl
   rw [hJLbind] at hcl ⊢
-  rw [LExpr.closed.eq_2] at hcl
+  dsimp only [LExpr.closed] at hcl
   let kTyped : Cont (ps.map (·.ty.toTTy)) := hpvTy ▸ kL
   have hkSetEq : JL.set n ((mkFreshVars (ps.map (·.ty.toTTy)) (n + 1)).map (·.ty)) kL =
       JL.set n (ps.map (·.ty.toTTy)) kTyped :=
@@ -1694,7 +1689,7 @@ private theorem lowerJpMut_step {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : En
   let Jj : List Word → HState → Prop := fun ws σ' =>
     HInv rt σ' → ∀ (xs : Tup Val (ps.map (·.ty.toTTy))), wordsOfTup xs = ws →
       ∀ m', (HState.mem rt σ' ⋆ R) m' → kTyped xs m'
-  rw [HWpMut] at hwp
+  dsimp only [HWpMut] at hwp
   have hjp' : JpRel rt R c' (JH.set j Jj) (JL.set n (ps.map (·.ty.toTTy)) kTyped) :=
     jprel_push_jp_params_mut hsim.idsOk hsim.jpRel (Nat.le_refl n)
   have hBodyRule : ∀ (as : List Word) (σ' : HState), paramsMatch ps as →
@@ -1784,6 +1779,7 @@ private theorem lookup_map_jps_some_mut (j lbl : Nat) (ts : List LcTy) :
     · simp only [hbeq] at h; exact lookup_map_jps_some_mut j lbl ts rest h
     · simp only [hbeq] at h; injection h with hp; cases hp; rfl
 
+mutual
 private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
     (hfrag : m.inFirstOrderMutFragment = true) (henv : LEnvOk m env)
     {Δ : HEnv} {Γ : Env} (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ) :
@@ -1801,15 +1797,15 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
       LExpr.wp Γ QT XT e ρL JL mem
   | .let_ x ty v k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [lowerCode.eq_1] at hrun
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
+    dsimp only [lowerCode] at hrun
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
     cases hst : selfTailJump? c (.let_ x ty v k) with
     | some jump =>
       rw [hst] at hrun
       exact lowerSelfTail_step hc.1 hst hrun hsim hloop hinv hm hwp
     | none =>
       rw [hst] at hrun
-      rw [HWpMut] at hwp
+      dsimp only [HWpMut] at hwp
       have hkMono : ∀ r, LMMono (lowerCode env (c.bind x r ty) k) :=
         fun r => lowerCodeMut_mono hfrag henv k (c.bind x r ty) hc.2
       refine lowerValMut_sound hfrag henv hΓ hret hc.1 hrun hkMono hsim hinv hm
@@ -1829,23 +1825,24 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
           nK nK' eK hcK hrK hsK hloop hinv hm hwK)
   | .jmp j as, c, n, n', e, _, _, _, _, _, _, _, ρH, ρL, _, σ, mem, hc, hrun, hsim, _,
       hinv, hm, hwp => by
-    rw [lowerCode.eq_3] at hrun
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [HWpMut] at hwp
     cases hlu : List.lookup j c.jps with
     | none =>
       have hluMap := lookup_map_jps_none_mut j c.jps hlu
-      simp [hluMap] at hc
+      rw [hluMap] at hc; cases hc
     | some p =>
       rcases p with ⟨lbl, ts⟩
       have hluMap := lookup_map_jps_some_mut j lbl ts c.jps hlu
-      simp only [hluMap] at hc
+      rw [hluMap] at hc; dsimp only at hc
       have hneB : (as.length != ts.length) = false := by simp [argsOkForTys_length hc]
-      simp only [hlu, hneB, Bool.false_eq_true, ↓reduceIte] at hrun
+      rw [hlu] at hrun; dsimp only at hrun
+      simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hrun
       cases hevH : ρH.evalArgsOwn as with
-      | none => simp [hevH] at hwp
+      | none => rw [hevH] at hwp; exact False.elim hwp
       | some ws =>
-        simp only [hevH] at hwp
+        rw [hevH] at hwp; dsimp only at hwp
         rw [lm_bind_run] at hrun
         rcases hrun with ⟨las, n1, hmap, hpure⟩
         obtain ⟨hpe1, hn1Eq⟩ := pure_run_eq hpure
@@ -1856,9 +1853,9 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
         exact Sem.wp_jump hgetL hevL (hkL ws σ hwp hinv xs hws mem hm)
   | .cases x alts, c, n, n', e, rt, R, QH, XH, QT, XT, JH, ρH, ρL, JL, σ, mem, hc, hrun, hsim,
       hloop, hinv, hm, hwp => by
-    rw [lowerCode.eq_4] at hrun
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [HWpMut] at hwp
     rcases hwp with ⟨tag, hctag, haltsWp⟩
     obtain ⟨hdIff, hcIff⟩ :=
       hwpMut_alts_iff_pred (Δ := Δ) (rt := rt) (retTy := c.retTy) (JH := JH) (ρH := ρH)
@@ -1871,20 +1868,19 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
       (fun b => HWpMut Δ rt c.retTy JH ρH QH XH b σ)
       (lowerAlts_eq_map env c alts)
       (fun p hp => (inFirstOrderMut_of_mem_alts hc p hp).1)
-      (fun p hp => lowerCodeMut_mono hfrag henv p.2 c (inFirstOrderMut_of_mem_alts hc p hp).2)
+      (fun p hp => lowerAltsMut_mono hfrag henv alts c hc p hp)
       hrun hsim hm hwpPred ?_
     intro p hp nr nr' ek _ _ _ _ _ hek hsim' hwpP
-    have hlt : sizeOf p.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_cases hp
-    exact lowerCodeMut_sound_aux hfrag henv hΓ hret p.2 c nr nr' ek
-      (inFirstOrderMut_of_mem_alts hc p hp).2 hek hsim' hloop hinv hm hwpP
+    exact lowerAltsMut_sound_aux hfrag henv hΓ hret alts c hc hloop hinv hm
+      p hp nr nr' ek hek hsim' hwpP
   | .ret a, c, n, n', e, _, _, _, _, _, _, _, ρH, ρL, _, σ, mem, _,
       hrun, hsim, _, hinv, hm, hwp => by
-    rw [lowerCode.eq_5] at hrun
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [HWpMut] at hwp
     cases hevH : ρH.evalArgAt a c.retTy with
-    | none => simp [hevH] at hwp
+    | none => rw [hevH] at hwp; exact False.elim hwp
     | some w =>
-      simp only [hevH] at hwp
+      rw [hevH] at hwp; dsimp only at hwp
       obtain ⟨la, htyEq, hargRun, hEvLa⟩ := hsim.varRel.evalArgAt hevH
       rw [lm_bind_run] at hrun
       rcases hrun with ⟨la', n1, hlaRun, hpure⟩
@@ -1899,8 +1895,8 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
       exact Sem.wp_ret hevArgs (hsim.postRel w σ hwp htyEq mem hinv hm)
   | .unreach, c, n, n', e, rt, _, _, _, _, _, _, _, ρL, _, σ, mem, _,
       hrun, hsim, _, _, hm, hwp => by
-    rw [lowerCode.eq_6] at hrun
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [HWpMut] at hwp
     obtain ⟨hpe1, hnEq⟩ := pure_run_eq hrun
     subst hpe1; subst hnEq
     have himm : LArg.eval ρL i64 (imm64 panicUnreachable) =
@@ -1912,36 +1908,36 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
     exact Sem.wp_exit hevExit (hsim.xpostRel _ σ hwp mem hm)
   | .oset x i y k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [LcCode.inFirstOrderMut] at hc
+    dsimp only [LcCode.inFirstOrderMut] at hc
     exact lowerOset_step hrun hsim hinv hm hwp fun ek ρ' nr σ' m' hnr hek hagr hinv' hm' hwpK =>
       lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr n' ek hc hek
         (hsim.transfer hnr hagr (fun _ _ _ => rfl)) hloop hinv' hm' hwpK
   | .uset x i y k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [LcCode.inFirstOrderMut] at hc
+    dsimp only [LcCode.inFirstOrderMut] at hc
     exact lowerUset_step hrun hsim hinv hm hwp fun ek ρ' nr σ' m' hnr hek hagr hinv' hm' hwpK =>
       lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr n' ek hc hek
         (hsim.transfer hnr hagr (fun _ _ _ => rfl)) hloop hinv' hm' hwpK
   | .sset x mOff off y ty k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim,
       hloop, hinv, hm, hwp => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
     exact lowerSset_step hc.1 hrun hsim hinv hm hwp
       fun ek ρ' nr σ' m' hnr hek hagr hinv' hm' hwpK =>
         lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr n' ek hc.2 hek
           (hsim.transfer hnr hagr (fun _ _ _ => rfl)) hloop hinv' hm' hwpK
   | .setTag x cidx k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [LcCode.inFirstOrderMut, Bool.and_eq_true] at hc
+    dsimp only [LcCode.inFirstOrderMut] at hc; rw [Bool.and_eq_true] at hc
     exact lowerSetTag_step hrun hsim hinv hm hwp fun ek ρ' nr σ' m' hnr hek hagr hinv' hm' hwpK =>
       lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr n' ek hc.2 hek
         (hsim.transfer hnr hagr (fun _ _ _ => rfl)) hloop hinv' hm' hwpK
   | .inc x cnt chk k, c, n, n', e, _, _, _, _, _, _, _, ρH, _, _, σ, mem, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [lowerCode.eq_11] at hrun
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [HWpMut] at hwp
     cases hρ : ρH.getTypedBV64? x with
-    | none => simp [hρ] at hwp
+    | none => rw [hρ] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
       obtain ⟨la, hlu, _, hEvLa⟩ := hsim.varRel.getTypedBV64? hρ
@@ -1956,38 +1952,34 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
       subst hxa; subst hxt
       have hkMono : LMMono (lowerCode env c k) := lowerCodeMut_mono hfrag henv k c hc
       refine emitInc_wp hrunInc hkMono hEvLa hlaId hinv hm ?_
-      simp only [hρ] at hwp
+      rw [hρ] at hwp; dsimp only at hwp
       split
       · next hskip =>
-        split at hwp
-        · intro ek hek
-          exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c n n' ek hc hek hsim hloop hinv hm hwp
-        · exact absurd hskip ‹_›
+        rw [ite_eq_left hskip] at hwp
+        intro ek hek
+        exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c n n' ek hc hek hsim hloop hinv hm hwp
       · next hnoSkip =>
-        split at hwp
-        · exact absurd ‹_› hnoSkip
-        · split
-          · next hbit =>
-            split at hwp
-            · rcases hwp with ⟨rfl, rfl, hwpK⟩
-              refine ⟨rfl, rfl, fun ek ρ' J' nr nk hnr hek hagr hJ => ?_⟩
-              exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr nk ek hc hek
-                (HSimInv.transfer hsim hnr hagr hJ) hloop hinv hm hwpK
-            · exact absurd hbit ‹_›
-          · next hnbit =>
-            split at hwp
-            · exact absurd ‹_› hnbit
-            · rcases hwp with ⟨idx, hidx, haddr, hwf, _, hwpK⟩
-              refine ⟨idx, hidx, haddr, hwf, fun ek ρ' J' nr nk m' hnr hek hagr hJ hinv' hm' => ?_⟩
-              exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr nk ek hc hek
-                (HSimInv.transfer hsim hnr hagr hJ) hloop hinv' hm' hwpK
+        rw [ite_eq_right hnoSkip] at hwp
+        split
+        · next hbit =>
+          rw [ite_eq_left hbit] at hwp
+          rcases hwp with ⟨rfl, rfl, hwpK⟩
+          refine ⟨rfl, rfl, fun ek ρ' J' nr nk hnr hek hagr hJ => ?_⟩
+          exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr nk ek hc hek
+            (HSimInv.transfer hsim hnr hagr hJ) hloop hinv hm hwpK
+        · next hnbit =>
+          rw [ite_eq_right hnbit] at hwp
+          rcases hwp with ⟨idx, hidx, haddr, hwf, _, hwpK⟩
+          refine ⟨idx, hidx, haddr, hwf, fun ek ρ' J' nr nk m' hnr hek hagr hJ hinv' hm' => ?_⟩
+          exact lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr nk ek hc hek
+            (HSimInv.transfer hsim hnr hagr hJ) hloop hinv' hm' hwpK
   | .dec x cnt chk k, c, n, n', e, _, _, _, _, _, _, _, ρH, ρL, JL, σ, mem, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [lowerCode.eq_12] at hrun
-    rw [LcCode.inFirstOrderMut] at hc
-    rw [HWpMut] at hwp
+    dsimp only [lowerCode] at hrun
+    dsimp only [LcCode.inFirstOrderMut] at hc
+    dsimp only [HWpMut] at hwp
     cases hρ : ρH.getTypedBV64? x with
-    | none => simp [hρ] at hwp
+    | none => rw [hρ] at hwp; exact False.elim hwp
     | some p =>
       rcases p with ⟨ty, addr⟩
       obtain ⟨la, hlu, _, hEvLa⟩ := hsim.varRel.getTypedBV64? hρ
@@ -2001,7 +1993,7 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
       have hxt : xt = ty := (congrArg Prod.snd hlap).symm
       subst hxa; subst hxt
       have hkMono : LMMono (lowerCode env c k) := lowerCodeMut_mono hfrag henv k c hc
-      simp only [hρ] at hwp
+      rw [hρ] at hwp; dsimp only at hwp
       refine emitDec_wp hΓ hkMono cnt n n' e ρL JL σ mem hrunDec hsim.rtOk hsim.idsOk.1
         hEvLa hlaId hinv hm hwp ?_
       intro ek ρ' J' nr nk σ' m' hnr hek hagr hJ hinv' hm' hwpK
@@ -2009,23 +2001,40 @@ private theorem lowerCodeMut_sound_aux {m : LcModule} {env : LEnv}
         (HSimInv.transfer hsim hnr hagr hJ) hloop hinv' hm' hwpK
   | .del x k, c, n, n', e, _, _, _, _, _, _, _, _, _, _, _, _, hc, hrun, hsim, hloop,
       hinv, hm, hwp => by
-    rw [LcCode.inFirstOrderMut] at hc
+    dsimp only [LcCode.inFirstOrderMut] at hc
     exact lowerDel_step hΓ hrun hsim hinv hm hwp fun ek ρ' nr σ' m' hnr hek hagr hinv' hm' hwpK =>
       lowerCodeMut_sound_aux hfrag henv hΓ hret k c nr n' ek hc hek
         (hsim.transfer hnr hagr (fun _ _ _ => rfl)) hloop hinv' hm' hwpK
-termination_by code => sizeOf code
-decreasing_by
-  all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.oset.sizeOf_spec]; omega)
-    | (simp only [LcCode.uset.sizeOf_spec]; omega)
-    | (simp only [LcCode.sset.sizeOf_spec]; omega)
-    | (simp only [LcCode.setTag.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
-    | (simp only [LcCode.del.sizeOf_spec]; omega)
-    | exact hlt
+
+private theorem lowerAltsMut_sound_aux {m : LcModule} {env : LEnv}
+    (hfrag : m.inFirstOrderMutFragment = true) (henv : LEnvOk m env)
+    {Δ : HEnv} {Γ : Env} (hΓ : HCallEnvOk m Δ Γ) (hret : HEnv.RetTyped m Δ) :
+    ∀ (alts : List (LcPat × LcCode)) (c : LCtx)
+      {rt : BitVec 64} {R : Mem 64 → Prop} {QH : HPost} {XH : HXPost}
+      {QT : Post [c.retTy.toTTy]} {XT : XPost} {JH : HJEnv} {ρH : HValEnv}
+      {σ : HState} {mem : Mem 64},
+      LcAlts.inFirstOrderMut m.decls (c.jps.map fun p => (p.1, p.2.2)) alts = true →
+      (∀ lbl, c.loop? = some lbl →
+        ∃ d, m.decls.find? (·.name == c.fn) = some d ∧ c.params = d.params.map (·.ty)) →
+      HInv rt σ → (HState.mem rt σ ⋆ R) mem →
+      ∀ p ∈ alts, ∀ (nr nr' : Nat) (ek : LExpr)
+        {ρL' : Frontend.C0.VEnv} {JL' : Frontend.C0.JEnv},
+        (lowerCode env c p.2).run nr = .ok (ek, nr') →
+        HSimInv Δ rt R c nr QH XH QT XT JH ρH ρL' JL' →
+        HWpMut Δ rt c.retTy JH ρH QH XH p.2 σ →
+        LExpr.wp Γ QT XT ek ρL' JL' mem
+  | [] => by
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hp
+    cases hp
+  | (_, b) :: rest => by
+    intro c _ _ _ _ _ _ _ _ _ _ hc hloop hinv hm p hp nr nr' ek _ _ hek hsim' hwpP
+    dsimp only [LcAlts.inFirstOrderMut] at hc; simp only [Bool.and_eq_true] at hc
+    rcases List.mem_cons.mp hp with rfl | hrest
+    · exact lowerCodeMut_sound_aux hfrag henv hΓ hret b c nr nr' ek
+        hc.1.2 hek hsim' hloop hinv hm hwpP
+    · exact lowerAltsMut_sound_aux hfrag henv hΓ hret rest c
+        hc.2 hloop hinv hm p hrest nr nr' ek hek hsim' hwpP
+end
 
 /-! ## 5. `lowerModule`, Declaration, `ModuleOk`, and `semScc` Soundness -/
 
@@ -2074,7 +2083,7 @@ private theorem lookup_foldl_cons_mut :
       · exact Or.inl ⟨hd', rfl⟩
       · exact Or.inr (Or.inr hmem)
 
-theorem firstOrderLEnv_mut_ok {m : LcModule} (hfrag : m.inFirstOrderMutFragment = true) :
+private theorem firstOrderLEnv_mut_ok {m : LcModule} (hfrag : m.inFirstOrderMutFragment = true) :
     LEnvOk m (firstOrderLEnv m) := by
   simp only [LcModule.inFirstOrderMutFragment, Bool.and_eq_true] at hfrag
   have hnd := nodup_of_symsNodup hfrag.1.1
@@ -2084,14 +2093,11 @@ theorem firstOrderLEnv_mut_ok {m : LcModule} (hfrag : m.inFirstOrderMutFragment 
   simpa [firstOrderLEnv] using h
 
 /-- Full body simulation theorem for `inFirstOrderMutFragment` modules. -/
-theorem lowerCodeMut_sound {m : LcModule} (hfrag : m.inFirstOrderMutFragment = true) :
+public theorem lowerCodeMut_sound {m : LcModule} (hfrag : m.inFirstOrderMutFragment = true) :
     HCodeMutSim m (firstOrderLEnv m) := by
   intro Δ Γ rt R c n n' code e QH XH QT XT JH ρH ρL JL σ mem
     hΓ hret hc hrun hsim hloop hinv hm hwp
   exact lowerCodeMut_sound_aux hfrag (firstOrderLEnv_mut_ok hfrag) hΓ hret code c n n' e
     hc hrun hsim hloop hinv hm hwp
-
-
-end
 
 end LeanQbe.T.LeanLCNF.Perceus

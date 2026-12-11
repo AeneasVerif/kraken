@@ -162,7 +162,8 @@ quartz_struct! Baochip1xInRec where
   cacheSramExt  : VexCacheSramExtIn
   mboxSramExt   : MboxSramExtIn
 
--- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,166` silicon POs).
+-- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,591` output bits:
+-- `2,319` connected silicon POs + `1,272` internal/unconnected struct bits).
 quartz_struct! Baochip1xOutRec where
   ibusCmd       : IBusMemCmdOutRec
   jtagTdo       : BitVec 1
@@ -231,7 +232,8 @@ abbrev Baochip1xState : QType := Baochip1xStateRec.qtype
 /-- Top-level functional inputs to closed-loop `qBaochip1x` (true external `cram_axi` pins only). -/
 abbrev Baochip1xIn : QType := Baochip1xInRec.qtype
 
-/-- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,166` silicon POs). -/
+/-- Top-level functional outputs of closed-loop `qBaochip1x` (covering all `3,591` output bits:
+`2,319` connected silicon POs + `1,272` internal/unconnected struct bits). -/
 abbrev Baochip1xOut : QType := Baochip1xOutRec.qtype
 
 /-- Silicon-boundary wrapper input adding `ClockTicks5` and functional/scan select `testSe`. -/

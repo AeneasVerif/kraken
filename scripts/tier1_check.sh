@@ -54,7 +54,10 @@ RUN_BV_DECIDE=0
 EXTRA_MANIFESTS=()
 add_manifest() {
   local mf="$1"
-  [ -f "$mf" ] || return 0
+  if [ ! -f "$mf" ]; then
+    echo "tier1_check.sh: missing headline manifest: $mf" >&2
+    exit 1
+  fi
   local existing
   for existing in "${EXTRA_MANIFESTS[@]+"${EXTRA_MANIFESTS[@]}"}"; do
     [ "$existing" = "$mf" ] && return 0
@@ -90,7 +93,6 @@ for s in "${SUITES[@]}"; do
     bench)
       RUN_CORE=1
       RUN_BENCH=1
-      add_manifest "$ROOT/scripts/headlines.d/tier1/bench.txt"
       ;;
     bao1x)
       RUN_CORE=1
@@ -106,7 +108,7 @@ for s in "${SUITES[@]}"; do
       RUN_EXAMPLES=1
       RUN_BENCH=1
       RUN_BV_DECIDE=1
-      for opt_m in sundance examples bench; do
+      for opt_m in sundance examples; do
         add_manifest "$ROOT/scripts/headlines.d/tier1/${opt_m}.txt"
       done
       ;;

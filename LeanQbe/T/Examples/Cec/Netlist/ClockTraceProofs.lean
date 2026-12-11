@@ -41,12 +41,12 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cec.Netlist
 
-@[expose] public section
+public section
 
 /-! ## 1. Signal Valuation, Enable Evaluation & Direct Un-Folded Clock/Reset Semantics -/
 
 /-- Evaluate a `ClockTrace.Signal` under a bit-level net valuation `env : NetBit → Bool`. -/
-def evalSignal (env : NetBit → Bool) : Signal → Bool
+@[expose] def evalSignal (env : NetBit → Bool) : Signal → Bool
   | .const b => b
   | .net nb => env nb
 
@@ -283,10 +283,10 @@ theorem ActivePol.isActive_eq_beq (p : ActivePol) (b : Bool) :
   cases p <;> cases b <;> rfl
 
 theorem evalEffEnables_nil (env : NetBit → Bool) :
-    evalEffEnables env [] = true := rfl
+    evalEffEnables env [] = true := by rfl
 
 theorem evalEffEnables_cons (env : NetBit → Bool) (c : EnableCond) (cs : List EnableCond) :
-    evalEffEnables env (c :: cs) = (evalEnableCond env c && evalEffEnables env cs) := rfl
+    evalEffEnables env (c :: cs) = (evalEnableCond env c && evalEffEnables env cs) := by rfl
 
 theorem evalEffEnables_append (env : NetBit → Bool) (es₁ es₂ : List EnableCond) :
     evalEffEnables env (es₁ ++ es₂) = (evalEffEnables env es₁ && evalEffEnables env es₂) := by
@@ -373,7 +373,7 @@ theorem evalClockNetDirect_sound {drvMap : Std.HashMap NetBit TraceDriver} {fuel
     (h : evalClockNetDirect drvMap fuel rootClkActive env sig pol = some act) :
     ClockNetActive drvMap rootClkActive env sig pol act := by
   induction fuel generalizing sig pol act with
-  | zero => simp [evalClockNetDirect] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold evalClockNetDirect at h
     cases sig with
@@ -450,7 +450,7 @@ theorem traceClockSignal_compose {drvMap : Std.HashMap NetBit TraceDriver} {fuel
     traceClockSignal drvMap fuel visited sig (p.compose pol) enables =
       .ok { orig with polarity := p.compose orig.polarity } := by
   induction fuel generalizing visited sig pol enables orig with
-  | zero => simp [traceClockSignal] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceClockSignal at h ⊢
     cases sig with
@@ -490,7 +490,7 @@ theorem traceClockSignalFast_compose {drvMap : Std.HashMap NetBit TraceDriver} {
     traceClockSignalFast drvMap fuel visited sig (p.compose pol) enables =
       .ok { orig with polarity := p.compose orig.polarity } := by
   induction fuel generalizing visited sig pol enables orig with
-  | zero => simp [traceClockSignalFast] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceClockSignalFast at h ⊢
     cases sig with
@@ -536,7 +536,7 @@ theorem traceClockSignal_sound_aux {drvMap : Std.HashMap NetBit TraceDriver} {fu
       evalClockNetDirect drvMap fuel rootClkActive env sig pol = some act ∧
       evalClockOrigin rootClkActive env orig = (act && evalEffEnables env enables) := by
   induction fuel generalizing visited sig pol enables orig with
-  | zero => simp [traceClockSignal] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceClockSignal at h
     cases sig with
@@ -604,7 +604,7 @@ theorem traceClockSignalFast_sound_aux {drvMap : Std.HashMap NetBit TraceDriver}
       evalClockNetDirect drvMap fuel rootClkActive env sig pol = some act ∧
       evalClockOrigin rootClkActive env orig = (act && evalEffEnables env enables) := by
   induction fuel generalizing visited sig pol enables orig with
-  | zero => simp [traceClockSignalFast] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceClockSignalFast at h
     cases sig with
@@ -738,7 +738,7 @@ theorem traceResetSignalFast_compose {drvMap : Std.HashMap NetBit TraceDriver} {
     traceResetSignalFast drvMap fuel visited sig (p.compose pol) =
       .ok { orig with pol := p.compose orig.pol } := by
   induction fuel generalizing visited sig pol orig with
-  | zero => simp [traceResetSignalFast] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceResetSignalFast at h ⊢
     cases sig with
@@ -772,7 +772,7 @@ theorem traceResetSignal_sound {drvMap : Std.HashMap NetBit TraceDriver} {fuel :
     (h : traceResetSignal drvMap fuel visited sig pol = .ok orig) (env : NetBit → Bool) :
     ResetNetActive drvMap env sig pol (orig.pol.isActive (evalSignal env orig.rootReset)) := by
   induction fuel generalizing visited sig pol orig with
-  | zero => simp [traceResetSignal] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceResetSignal at h
     cases sig with
@@ -808,7 +808,7 @@ theorem traceResetSignalFast_sound {drvMap : Std.HashMap NetBit TraceDriver} {fu
     (h : traceResetSignalFast drvMap fuel visited sig pol = .ok orig) (env : NetBit → Bool) :
     ResetNetActive drvMap env sig pol (orig.pol.isActive (evalSignal env orig.rootReset)) := by
   induction fuel generalizing visited sig pol orig with
-  | zero => simp [traceResetSignalFast] at h
+  | zero => cases h
   | succ fuel ih =>
     unfold traceResetSignalFast at h
     cases sig with

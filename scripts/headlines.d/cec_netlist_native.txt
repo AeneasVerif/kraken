@@ -1,6 +1,6 @@
 # One per line: <module to import> <fully qualified constant>.
 # Generic Cec/Netlist reactive semantics, Verilog elaboration bridge, kernel BijectiveRMap 11548,
-# and verified Layer-4 native x86-64 checkers (ShardCoverNative, MulCutNative, ElabAigNative, WordAigNative, <= std3).
+# and verified Layer-4 native x86-64 checkers (ShardCoverNative, VerilogSpanNative, MulCutNative, ElabAigNative, WordAigNative, <= std3).
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_exists
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_unique_allDriven
 LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabDomainReactiveRound_unique_allDriven
@@ -26,16 +26,25 @@ LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCo
 LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.maskCover_x64_spec
 LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.trimWitness_x64_exists_returns
 LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.maskCover_x64_exists_returns
+LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert LeanQbe.T.Examples.Cec.VerilogSpanNative.verilogSpan_callSpec
+LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec LeanQbe.T.Examples.Cec.VerilogSpanNative.checkVerilogSpanWire_sound
+LeanQbe.T.Amd64.Examples.NativeVerilogSpan LeanQbe.T.Amd64.Examples.NativeVerilogSpan.verilogSpan_x64_spec
+LeanQbe.T.Amd64.Examples.NativeVerilogSpan LeanQbe.T.Amd64.Examples.NativeVerilogSpan.verilogSpan_x64_exists_returns
 LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.mulCut_callSpec
 LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.evalLit_eq_of_mulCutPost
+LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.mulCutLink_callSpec
+LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.miterEquiv_mul1Sub_of_mulCutLinkPosts
 LeanQbe.T.Amd64.Examples.NativeMulCut LeanQbe.T.Amd64.Examples.NativeMulCut.mulCut_x64_spec
 LeanQbe.T.Amd64.Examples.NativeMulCut LeanQbe.T.Amd64.Examples.NativeMulCut.mulCut_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMulCut LeanQbe.T.Amd64.Examples.NativeMulCut.mulCutLink_x64_spec
 LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.elabAig_callSpec
 LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.elabAigCheckProc_returns_check
+LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.elabToMiter_callSpec
+LeanQbe.T.Examples.Cec.ElabAigNative.MiterLinkSpec LeanQbe.T.Examples.Cec.ElabAigNative.elabWire_eq_origProb_right
 LeanQbe.T.Examples.Cec.ElabAigNative.Emit LeanQbe.T.Examples.Cec.ElabAigNative.emitElabAigWitness_matches
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_spec
 LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_exists_returns
-LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAig_callSpec
-LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.wordAigOk_of_post
-LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_spec
-LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.wordAig_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabToMiter_x64_spec
+LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordToMiter_callSpec
+LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSound LeanQbe.T.Examples.Quartz.Backend.WordAigNative.modWordPkg_eq_origProb_left_of_post
+LeanQbe.T.Amd64.Examples.NativeWordAig LeanQbe.T.Amd64.Examples.NativeWordAig.modWordToMiter_x64_spec

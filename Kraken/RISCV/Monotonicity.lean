@@ -50,13 +50,13 @@ theorem Operation.interp_mono (cfg : Config) (i : Operation)
   | LUI _ imm | AUIPC _ imm | JALR _ _ imm
   | ADDI _ _ imm | SLTI _ _ imm | SLTIU _ _ imm | XORI _ _ imm | ORI _ _ imm | ANDI _ _ imm
   | ADDIW _ _ imm =>
-    simp only [Operation.interp, ConstExpr.interp!_mono hL imm hb]
+    dsimp only [Operation.interp]; rw [ConstExpr.interp!_mono hL imm hb]
   | JAL _ target | BEQ _ _ target | BNE _ _ target | BLT _ _ target | BGE _ _ target
   | BLTU _ _ target | BGEU _ _ target =>
-    simp only [Operation.interp, ConstExpr.evalBranchTarget_mono hL target hb]
+    dsimp only [Operation.interp]; rw [ConstExpr.evalBranchTarget_mono hL target hb]
   | LB _ m | LH _ m | LW _ m | LD _ m | LBU _ m | LHU _ m | LWU _ m
   | SB _ m | SH _ m | SW _ m | SD _ m =>
-    simp only [Operation.interp, MemExpr.eval_mono hL m hb]
+    dsimp only [Operation.interp]; rw [MemExpr.eval_mono hL m hb]
   | _ => rfl
 
 theorem Instr.interp_mono (cfg : Config) (i : Instr)
@@ -138,7 +138,7 @@ private theorem evalWordOp_all_mono (cfg : Config) (f : BitVec 32 → BitVec 32 
     (hnext : ∀ s', (next₁ s').All post → (next₂ s').All post)
     (h : (evalWordOp cfg f rd rs1 rs2 s next₁).All post) :
     (evalWordOp cfg f rd rs1 rs2 s next₂).All post := by
-  rcases cfg with ⟨x, m, c⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
   cases x
   · cases h
   · exact hnext _ h
@@ -162,7 +162,7 @@ theorem Operation.interp_all_mono [Labels] (cfg : Config) (op : Operation)
     (hjmp : ∀ a s', (jmp₁ a s').All post → (jmp₂ a s').All post)
     (h : (op.interp cfg p s next₁ jmp₁).All post) :
     (op.interp cfg p s next₂ jmp₂).All post := by
-  rcases cfg with ⟨x, m, c⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
   cases op <;> dsimp only [Operation.interp, MachineData.setReg] at h ⊢
   all_goals first
     | exact hnext _ h
@@ -184,6 +184,22 @@ theorem Operation.interp_all_mono [Labels] (cfg : Config) (op : Operation)
             | exact MachineData.load_all_mono _ _ _ (fun _ _ => hnext _) h
             | exact MachineData.store_all_mono _ _ _ hnext h
             | exact match_bool_all_mono _ h (fun _ h => False.elim h) (fun _ => hnext _))
+    | (cases a with
+        | false => cases h
+        | true => first
+            | exact MachineData.load_all_mono _ _ _ (fun _ _ => hnext _) h
+            | exact MachineData.load_all_mono _ _ _ (fun _ _ => MachineData.store_all_mono _ _ _ (fun _ => hnext _)) h
+            | exact ite_all_mono h (fun _ h => False.elim h) (fun _ h =>
+                ite_all_mono h (fun _ h => MachineData.store_all_mono _ _ _ (fun _ => hnext _) h) (fun _ => hnext _)))
+    | (cases z with
+        | false => cases h
+        | true => exact match_bool_all_mono _ h (fun _ h => False.elim h) (fun _ => hnext _))
+    | (cases priv with
+        | U => cases h
+        | M => first | exact hjmp _ _ h | exact hnext _ h)
+    | (cases cf with
+        | false => cases h
+        | true => exact hnext _ h)
 
 private theorem Directive.interp_all_mono [Labels] (cfg : Config) (d : Directive)
     (s : MachineData cfg.bits) (p : Std.Rco Int64)
@@ -204,6 +220,17 @@ private theorem Directive.interp_all_mono [Labels] (cfg : Config) (d : Directive
     | zero => exact hnext _ h
     | succ _ => cases h
 
+private theorem csrAccessible_mono {p₁ p₂ : PrivMode} (hp : p₁ = .M → p₂ = .M) (csr : BitVec 12)
+    (isWrite : Bool) (h : csrAccessible p₁ csr isWrite = true) :
+    csrAccessible p₂ csr isWrite = true := by
+  unfold csrAccessible at h ⊢
+  cases p₁ with
+  | U =>
+    cases p₂ with
+    | U => exact h
+    | M => simp only [Bool.and_eq_true, Bool.and_true] at h ⊢; exact h.1
+  | M => rw [hp rfl]; exact h
+
 theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : cfg₁.SubConfig cfg₂)
     (op : Operation) (p : Std.Rco Int64)
     (s : MachineData cfg₁.bits)
@@ -213,19 +240,37 @@ theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
     (h : (op.interp cfg₁ p s next jmp).All post) :
     (op.interp cfg₂ p (hcfg.bits_eq ▸ s) (hcfg.bits_eq ▸ next) (hcfg.bits_eq ▸ jmp)).All
       (hcfg.bits_eq ▸ post) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hm, hc⟩ := hcfg
-  dsimp only at hx hm hc
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg
+  dsimp only at hx hm hc ha hz hp hcf
   cases hx
   cases op <;> first
     | exact h
     | (cases m₁ with
        | false => cases h
+       | true => have hm₂ := hm rfl; subst hm₂; exact h)
+    | (cases a₁ with
+       | false => cases h
+       | true => have ha₂ := ha rfl; subst ha₂; exact h)
+    | (cases cf₁ with
+       | false => cases h
+       | true => have hcf₂ := hcf rfl; subst hcf₂; exact h)
+    | (cases p₁ with
+       | U => cases h
+       | M => have hp₂ := hp rfl; subst hp₂; exact h)
+    | (cases z₁ with
+       | false => cases h
        | true =>
-         have hm₂ : m₂ = true := hm rfl
-         subst hm₂
-         exact h)
+         have hz₂ : z₂ = true := hz rfl
+         subst hz₂
+         dsimp only [Config.SubConfig.bits_eq, Operation.interp] at h ⊢
+         generalize hacc : csrAccessible p₁ _ _ = acc at h
+         cases acc with
+         | false => cases h
+         | true =>
+           rw [csrAccessible_mono hp _ _ hacc]
+           exact h)
     | (cases c₁ with
        | true =>
          have hc₂ : c₂ = true := hc rfl
@@ -258,14 +303,15 @@ theorem Directive.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
     (h : (d.interp cfg₁ s p next jmp).All post) :
     (d.interp cfg₂ (hcfg.bits_eq ▸ s) p (hcfg.bits_eq ▸ next) (hcfg.bits_eq ▸ jmp)).All
       (hcfg.bits_eq ▸ post) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hm, hc⟩ := hcfg
-  dsimp only at hx hm hc
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg
+  dsimp only at hx hm hc ha hz hp hcf
   cases hx
   cases d with
   | instr i =>
-    exact Instr.interp_mono_config (cfg₁ := ⟨x₁, m₁, c₁⟩) (cfg₂ := ⟨x₁, m₂, c₂⟩) ⟨rfl, hm, hc⟩
+    exact Instr.interp_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
+      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩) ⟨rfl, hm, hc, ha, hz, hp, hcf⟩
       i s p next jmp post h
   | label _ => exact h
   | byteArray _ => exact h
@@ -278,18 +324,19 @@ theorem Directives.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : 
     (h : (Directives.interp cfg₁ ds s pc ret).All post) :
     (Directives.interp cfg₂ ds (hcfg.bits_eq ▸ s) pc (hcfg.bits_eq ▸ ret)).All
       (hcfg.bits_eq ▸ post) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂⟩
-  obtain ⟨hx, hm, hc⟩ := hcfg
-  dsimp only at hx hm hc
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
+  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg
+  dsimp only at hx hm hc ha hz hp hcf
   cases hx
   induction ds generalizing s pc with
   | nil => exact h
   | cons c ds ih =>
     dsimp only [Directives.interp] at h ⊢
-    exact Directive.interp_all_mono ⟨x₁, m₂, c₂⟩ c.directive s _
+    exact Directive.interp_all_mono ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ c.directive s _
       (fun s' hs' => ih _ s' hs') (fun _ _ => id)
-      (Directive.interp_mono_config (cfg₁ := ⟨x₁, m₁, c₁⟩) (cfg₂ := ⟨x₁, m₂, c₂⟩) ⟨rfl, hm, hc⟩
+      (Directive.interp_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
+        (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩) ⟨rfl, hm, hc, ha, hz, hp, hcf⟩
         c.directive s _ _ _ post h)
 
 end Kraken.RISCV

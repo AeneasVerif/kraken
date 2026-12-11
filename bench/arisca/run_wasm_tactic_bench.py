@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Zero-bloat benchmark harness for LeanQbe's `arisca_wasm_decide` tactic.
+"""Zero-bloat benchmark harness for LeanQbe's `arisca_wasm_decide` tactic (`BvDecideQbe.AriscaRunExec`).
 
-Part A compares `arisca_wasm_decide` (cold `.so` synthesis vs warm `.so` cache
-hit, breaking out `reflect_blast_ms`, `so_ms`, `runner_ms`, `solve_ms`, and
-`proof_ms`) head-to-head against Lean `Std.Tactic.BVDecide` across bitwidths
-`2, 4, 8, 16, 32, 64` for every ported arithmetic family.
+Part A compares `arisca_wasm_decide` (`BvDecideQbe.AriscaRunExec` via `LeanQbe.Attest.runExec`;
+the earlier `LeanQbeTest.T.WasmAriscaPilotTactic` pilot was retired in `JIT-CONSOL-3`) head-to-head
+against Lean `Std.Tactic.BVDecide` across bitwidths `2, 4, 8, 16, 32, 64` for every ported
+arithmetic family.
 
 Part B evaluates external `.aig` benchmarks read at runtime from `--aig-dir` or
 `$ARISCA_BENCH_DIR` (with graceful skip when absent; ZERO `.aig` files in git),
@@ -42,6 +42,7 @@ def default_full_wasm_dir() -> Path:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+BVDQ_ROOT = REPO_ROOT / "bv_decide_qbe"
 DEFAULT_FULL_WASM_DIR = default_full_wasm_dir()
 DEFAULT_OUT_DIR = Path("/tmp/arisca_wasm_tactic_bench_out")
 GM_FLOOR_MS = 1.0
@@ -112,13 +113,7 @@ int main(int argc, char **argv) {
 }
 """
 
-PROFILE_RE = re.compile(
-    r"\[arisca_wasm_profile\]\s+"
-    r"w=(\d+)\s+A=(\d+)\s+vars=(\d+)\s+steps=(\d+)\s+"
-    r"reflect_blast_ms=([0-9.]+)\s+so_ms=([0-9.]+)\s+"
-    r"runner_ms=([0-9.]+)\s+solve_ms=([0-9.]+)\s+"
-    r"proof_ms=([0-9.]+)\s+total_ms=([0-9.]+)"
-)
+ARISCA_MS_RE = re.compile(r"\[arisca_wasm_ms\]\s+([0-9.]+)")
 SIMP_MS_RE = re.compile(r"\[simp_ms\]\s+([0-9.]+)")
 BVD_MS_RE = re.compile(r"\[bv_decide_ms\]\s+([0-9.]+)")
 RUNNER_RE = re.compile(r"RESULT=(\d+)\s+SOLVE_MS=([0-9.]+)")
@@ -207,18 +202,36 @@ def build_part_a_cases(widths_csv: str) -> list[dict[str, Any]]:
     return cases
 
 
-def render_arisca_lean(case: dict[str, Any]) -> str:
-    """Render an isolated single-theorem Lean file for `arisca_wasm_decide`."""
+def render_arisca_lean(case: dict[str, Any], policy: str = "auto") -> str:
+    """Render an isolated single-theorem Lean file for `BvDecideQbe.AriscaRunExec`."""
+    simp_part = ""
+    if case["simp_defs"]:
+        defs = ", ".join(case["simp_defs"])
+        simp_part = f"  bench_simp (simp only [{defs}])\n"
+    pol_arg = f" (policy := .{policy})" if policy else ""
     return (
-        "module\n\n"
-        "import LeanQbeTest.T.WasmAriscaPilotTacticCore\n"
+        "import BvDecideQbe.AriscaRunExec\n"
         "import LeanQbeTest.T.WasmAriscaCircuitGen\n"
-        "meta import LeanQbeTest.T.WasmAriscaPilotTactic\n\n"
+        "import Lean.Elab.Tactic\n\n"
         "set_option maxHeartbeats 800000\n"
+        "open Lean Elab Tactic in\n"
+        "elab \"bench_simp \" tac:tactic : tactic => do\n"
+        "  let t0 ← IO.monoNanosNow\n"
+        "  evalTactic tac\n"
+        "  let t1 ← IO.monoNanosNow\n"
+        "  IO.eprintln s!\"[simp_ms] {Float.ofNat (t1 - t0) / 1000000.0}\"\n\n"
+        "open Lean Elab Tactic in\n"
+        "elab \"bench_arisca \" tac:tactic : tactic => do\n"
+        "  let t0 ← IO.monoNanosNow\n"
+        "  evalTactic tac\n"
+        "  let t1 ← IO.monoNanosNow\n"
+        "  IO.eprintln s!\"[arisca_wasm_ms] {Float.ofNat (t1 - t0) / 1000000.0}\"\n\n"
+        "open BvDecideQbe\n"
         "open LeanQbeTest.T.WasmAriscaCircuitGen\n\n"
         f"theorem bench_goal {case['vars_decl']} :\n"
         f"    {case['lhs']} = {case['rhs']} := by\n"
-        "  arisca_wasm_decide\n"
+        f"{simp_part}"
+        f"  bench_arisca (arisca_wasm_decide{pol_arg})\n"
     )
 
 
@@ -307,38 +320,20 @@ def run_timed(cmd: list[str], cwd: Path, timeout_s: int,
 
 def run_part_a(args: argparse.Namespace, out_dir: Path,
                use_systemd: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Run Part A head-to-head tactic scaling and cold vs warm `.so` probe."""
+    """Run Part A head-to-head tactic scaling via `BvDecideQbe.AriscaRunExec`."""
+    if not (BVDQ_ROOT / "BvDecideQbe" / "AriscaRunExec.lean").is_file():
+        raise RuntimeError(f"missing BvDecideQbe.AriscaRunExec workspace at {BVDQ_ROOT}")
     cases = build_part_a_cases(args.widths)
     lean_tmp = out_dir / "lean_tmp"
     lean_tmp.mkdir(parents=True, exist_ok=True)
-    wasm_dir = Path(args.wasm_dir)
-    wasm_dir.mkdir(parents=True, exist_ok=True)
-    if wasm_dir.parent.name == "leanqbe":
-        os.chmod(wasm_dir.parent, 0o700)
-    os.chmod(wasm_dir, 0o700)
 
-    # Resolve `lean` binary and `LEAN_PATH` once to avoid per-invocation `lake` overhead
+    # Resolve `lean` binary and `LEAN_PATH` once inside `bv_decide_qbe/` (`BvDecideQbe.AriscaRunExec`).
     lean_bin = subprocess.check_output(
-        ["lake", "env", "which", "lean"], cwd=str(REPO_ROOT), text=True
+        ["lake", "env", "which", "lean"], cwd=str(BVDQ_ROOT), text=True
     ).strip()
     lean_path = subprocess.check_output(
-        ["lake", "env", "printenv", "LEAN_PATH"], cwd=str(REPO_ROOT), text=True
+        ["lake", "env", "printenv", "LEAN_PATH"], cwd=str(BVDQ_ROOT), text=True
     ).strip()
-
-    # Ensure warm cache exists before measuring warm runs
-    warm_seed = next(c for c in cases if c["family"] == "mul_comm" and c["width"] == 8)
-    seed_path = lean_tmp / "seed_warm.lean"
-    seed_path.write_text(render_arisca_lean(warm_seed))
-    run_timed(
-        [lean_bin, str(seed_path)], REPO_ROOT, max(60, args.timeout_sec),
-        {
-            "LEAN_PATH": lean_path,
-            "ARISCA_WASM_DIR": str(wasm_dir),
-            "ARISCA_WASM_PROFILE": "1",
-            "ARISCA_TRACK": args.track,
-        },
-        use_systemd=use_systemd,
-    )
 
     cold_rows: list[dict[str, Any]] = []
     if not args.warm_only:
@@ -346,66 +341,56 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
             c_case = next((c for c in cases if c["family"] == "mul_comm" and c["width"] == cw), None)
             if c_case is None:
                 continue
-            cold_dir = Path(tempfile.mkdtemp(prefix=f"arisca_cold_w{cw}_"))
-            try:
-                lp = lean_tmp / f"cold_mul_{cw}.lean"
-                lp.write_text(render_arisca_lean(c_case))
-                res = run_timed(
-                    [lean_bin, str(lp)], REPO_ROOT, max(120, args.timeout_sec),
-                    {
-                        "LEAN_PATH": lean_path,
-                        "ARISCA_WASM_DIR": str(cold_dir),
-                        "ARISCA_WASM_PROFILE": "1",
-                        "ARISCA_TRACK": args.track,
-                    },
-                    use_systemd=use_systemd,
-                )
-                combined = res["stdout"] + "\n" + res["stderr"]
-                m = PROFILE_RE.search(combined)
-                cold_rows.append({
-                    "mode": "cold_so",
-                    "family": c_case["family"],
-                    "width": cw,
-                    "status": "PASS" if res["rc"] == 0 and m else "FAIL",
-                    "wall_ms": round(res["wall_ms"], 3),
-                    "so_ms": float(m.group(6)) if m else None,
-                    "reflect_blast_ms": float(m.group(5)) if m else None,
-                    "runner_ms": float(m.group(7)) if m else None,
-                    "solve_ms": float(m.group(8)) if m else None,
-                    "proof_ms": float(m.group(9)) if m else None,
-                    "tactic_total_ms": float(m.group(10)) if m else None,
-                })
-                print(f"[cold] mul_comm w={cw}: {cold_rows[-1]['status']} "
-                      f"wall={cold_rows[-1]['wall_ms']:.1f}ms so={cold_rows[-1]['so_ms']}",
-                      flush=True)
-            finally:
-                shutil.rmtree(cold_dir, ignore_errors=True)
+            lp = lean_tmp / f"cold_mul_{cw}.lean"
+            lp.write_text(render_arisca_lean(c_case, policy=args.policy))
+            res = run_timed(
+                [lean_bin, str(lp)], BVDQ_ROOT, max(120, args.timeout_sec),
+                {"LEAN_PATH": lean_path},
+                use_systemd=use_systemd,
+            )
+            combined = res["stdout"] + "\n" + res["stderr"]
+            sm = SIMP_MS_RE.search(combined)
+            am = ARISCA_MS_RE.search(combined)
+            simp_ms = float(sm.group(1)) if sm else 0.0
+            arisca_ms = float(am.group(1)) if am else None
+            cold_rows.append({
+                "mode": f"run_exec_{args.policy}",
+                "family": c_case["family"],
+                "width": cw,
+                "status": "PASS" if res["rc"] == 0 and am else "FAIL",
+                "wall_ms": round(res["wall_ms"], 3),
+                "so_ms": None,
+                "reflect_blast_ms": None,
+                "runner_ms": None,
+                "solve_ms": round(arisca_ms, 3) if arisca_ms is not None else None,
+                "proof_ms": None,
+                "tactic_total_ms": round(simp_ms + arisca_ms, 3) if arisca_ms is not None else None,
+            })
+            print(f"[probe] mul_comm w={cw}: {cold_rows[-1]['status']} "
+                  f"wall={cold_rows[-1]['wall_ms']:.1f}ms tac={cold_rows[-1]['tactic_total_ms']}",
+                  flush=True)
 
     rows: list[dict[str, Any]] = []
     bvd_timed_out_families: set[str] = set()
     for idx, case in enumerate(cases):
         fam, w = case["family"], case["width"]
-        # 1. arisca_wasm_decide (warm .so cache)
+        # 1. arisca_wasm_decide (`BvDecideQbe.AriscaRunExec`)
         ap = lean_tmp / f"a_{fam}_{w}.lean"
-        ap.write_text(render_arisca_lean(case))
+        ap.write_text(render_arisca_lean(case, policy=args.policy))
         ares = run_timed(
-            [lean_bin, str(ap)], REPO_ROOT, args.timeout_sec,
-            {
-                "LEAN_PATH": lean_path,
-                "ARISCA_WASM_DIR": str(wasm_dir),
-                "ARISCA_WASM_PROFILE": "1",
-                "ARISCA_TRACK": args.track,
-            },
+            [lean_bin, str(ap)], BVDQ_ROOT, args.timeout_sec,
+            {"LEAN_PATH": lean_path},
             use_systemd=use_systemd,
         )
         acomb = (ares["stdout"] + "\n" + ares["stderr"]).strip()
-        am = PROFILE_RE.search(acomb)
+        asm = SIMP_MS_RE.search(acomb)
+        am = ARISCA_MS_RE.search(acomb)
+        asimp_ms = float(asm.group(1)) if asm else 0.0
+        aarisca_ms = float(am.group(1)) if am else None
         if ares["timed_out"]:
             astatus = "TIMEOUT"
         elif ares["rc"] == 0 and am:
             astatus = "PASS"
-        elif "RESULT=0" in acomb:
-            astatus = "PILOT_CAP"
         else:
             astatus = "FAIL"
 
@@ -415,15 +400,15 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
             "width": w,
             "status": astatus,
             "wall_ms": round(ares["wall_ms"], 3),
-            "tactic_ms": float(am.group(10)) if am else None,
-            "simp_ms": 0.0 if am else None,
-            "solver_ms": float(am.group(8)) if am else None,
-            "reflect_blast_ms": float(am.group(5)) if am else None,
-            "so_ms": float(am.group(6)) if am else None,
-            "runner_ms": float(am.group(7)) if am else None,
-            "proof_ms": float(am.group(9)) if am else None,
-            "aig_ands": int(am.group(2)) if am else None,
-            "dag_steps": int(am.group(4)) if am else None,
+            "tactic_ms": round(asimp_ms + aarisca_ms, 3) if aarisca_ms is not None else None,
+            "simp_ms": round(asimp_ms, 3) if asm else 0.0,
+            "solver_ms": round(aarisca_ms, 3) if aarisca_ms is not None else None,
+            "reflect_blast_ms": None,
+            "so_ms": None,
+            "runner_ms": None,
+            "proof_ms": None,
+            "aig_ands": None,
+            "dag_steps": None,
             "note": "" if astatus == "PASS" else (acomb.splitlines()[-1] if acomb else ""),
         })
 
@@ -450,7 +435,7 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
             bp = lean_tmp / f"b_{fam}_{w}.lean"
             bp.write_text(render_bv_decide_lean(case))
             bres = run_timed(
-                [lean_bin, str(bp)], REPO_ROOT, args.timeout_sec,
+                [lean_bin, str(bp)], BVDQ_ROOT, args.timeout_sec,
                 {"LEAN_PATH": lean_path},
                 use_systemd=use_systemd,
             )
@@ -864,6 +849,12 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--track", choices=("1b",), default="1b")
+    ap.add_argument(
+        "--policy",
+        choices=("auto", "nativeOnly", "interpOnly", "kernelOnly"),
+        default="auto",
+        help="Execution policy passed to BvDecideQbe.AriscaRunExec arisca_wasm_decide.",
+    )
     ap.add_argument("--spec", choices=("auto", "0", "1", "2"), default="auto")
     ap.add_argument("--part", choices=("all", "a", "b"), default="all")
     ap.add_argument("--widths", default="2,4,8,16,32,64")
@@ -895,8 +886,9 @@ def main() -> int:
         except json.JSONDecodeError:
             summary = {}
     summary["track"] = args.track
+    summary["policy"] = args.policy
     summary["spec"] = args.spec
-    summary["bv_decide_qbe_available"] = False
+    summary["bv_decide_qbe_available"] = (BVDQ_ROOT / "BvDecideQbe" / "AriscaRunExec.lean").is_file()
     if args.part in ("all", "a"):
         part_a_rows, cold_rows = run_part_a(args, out_dir, use_systemd)
         write_csv(out_dir / "part_a_tactic_head_to_head.csv", part_a_rows)

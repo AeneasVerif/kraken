@@ -24,8 +24,6 @@ Proved unconditionally sound against `LeanQbe.T.LeanLCNF.Sem.PWp` (`simpValue_so
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Passes
 
 open LeanQbe.T
@@ -35,22 +33,22 @@ open LeanQbe.T.LeanLCNF.Sem
 /-! ## 1. Abstract Environment (`SEnv`) & Invariants -/
 
 /-- Dominator-scoped value-simplification environment (tracked against transformed `ρ₂`). -/
-structure SEnv where
+private structure SEnv where
   sub : List (Nat × Nat) := []
   consts : List (Nat × PVal) := []
   tags : List (Nat × Nat) := []
   ctors : List (Nat × List LcArg × Option (List UInt8)) := []
 
 /-- Every recorded constant `(x, pv)` holds in `ρ₂`. -/
-@[expose] def ConstOk (consts : List (Nat × PVal)) (ρ₂ : PValEnv) : Prop :=
+private def ConstOk (consts : List (Nat × PVal)) (ρ₂ : PValEnv) : Prop :=
   ∀ x pv, (x, pv) ∈ consts → ρ₂ x = some pv
 
 /-- Every recorded tag `(x, t)` holds in `ρ₂`. -/
-@[expose] def TagOk (tags : List (Nat × Nat)) (ρ₂ : PValEnv) : Prop :=
+private def TagOk (tags : List (Nat × Nat)) (ρ₂ : PValEnv) : Prop :=
   ∀ x t, (x, t) ∈ tags → (ρ₂ x).bind PVal.tag? = some t
 
 /-- Every recorded symbolic constructor `(x, args, oscal)` holds in `ρ₂`. -/
-@[expose] def CtorOk (ctors : List (Nat × List LcArg × Option (List UInt8)))
+private def CtorOk (ctors : List (Nat × List LcArg × Option (List UInt8)))
     (ρ₂ : PValEnv) : Prop :=
   ∀ x args oscal, (x, args, oscal) ∈ ctors →
     ∃ cidx objs scal,
@@ -59,34 +57,34 @@ structure SEnv where
       (∀ bs, oscal = some bs → scal = bs)
 
 /-- Combined `SEnv` soundness invariant relative to `(ρ₁, ρ₂)` and `c`. -/
-@[expose] def SEnvOk (env : SEnv) (ρ₁ ρ₂ : PValEnv) (c : LcCode) : Prop :=
+private def SEnvOk (env : SEnv) (ρ₁ ρ₂ : PValEnv) (c : LcCode) : Prop :=
   SubstOk env.sub ρ₁ ρ₂ c ∧ NoShadow env.sub c ∧ NoMutKey env.sub c ∧
   ConstOk env.consts ρ₂ ∧ TagOk env.tags ρ₂ ∧ CtorOk env.ctors ρ₂
 
-@[expose] def lookupConst (cs : List (Nat × PVal)) (x : Nat) : Option PVal :=
+private def lookupConst (cs : List (Nat × PVal)) (x : Nat) : Option PVal :=
   (cs.find? fun p => p.1 == x).map Prod.snd
 
-@[expose] def lookupTag (ts : List (Nat × Nat)) (cs : List (Nat × PVal)) (x : Nat) : Option Nat :=
+private def lookupTag (ts : List (Nat × Nat)) (cs : List (Nat × PVal)) (x : Nat) : Option Nat :=
   match ts.find? (fun p => p.1 == x) with
   | some (_, t) => some t
   | none => (lookupConst cs x).bind PVal.tag?
 
-@[expose] def lookupCtor (ks : List (Nat × List LcArg × Option (List UInt8))) (x : Nat) :
+private def lookupCtor (ks : List (Nat × List LcArg × Option (List UInt8))) (x : Nat) :
     Option (List LcArg × Option (List UInt8)) :=
   (ks.find? fun p => p.1 == x).map Prod.snd
 
-@[expose] def evalArgConst (cs : List (Nat × PVal)) : LcArg → Option PVal
+private def evalArgConst (cs : List (Nat × PVal)) : LcArg → Option PVal
   | .erased => some .erased
   | .var y => lookupConst cs y
 
-@[expose] def evalArgsConst (cs : List (Nat × PVal)) : List LcArg → Option (List PVal)
+private def evalArgsConst (cs : List (Nat × PVal)) : List LcArg → Option (List PVal)
   | [] => some []
   | a :: as =>
     match evalArgConst cs a, evalArgsConst cs as with
     | some v, some vs => some (v :: vs)
     | _, _ => none
 
-theorem lookupConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} {x : Nat} {pv : PVal}
+private theorem lookupConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} {x : Nat} {pv : PVal}
     (hc : ConstOk cs ρ₂) (h : lookupConst cs x = some pv) : ρ₂ x = some pv := by
   dsimp only [lookupConst] at h
   cases hf : cs.find? (fun p => p.1 == x) with
@@ -98,7 +96,7 @@ theorem lookupConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} {x : Nat} 
     subst h hk
     exact hc _ _ (find_eq_some_mem hf)
 
-theorem lookupTag_sound {ts : List (Nat × Nat)} {cs : List (Nat × PVal)} {ρ₂ : PValEnv}
+private theorem lookupTag_sound {ts : List (Nat × Nat)} {cs : List (Nat × PVal)} {ρ₂ : PValEnv}
     {x t : Nat} (ht : TagOk ts ρ₂) (hc : ConstOk cs ρ₂)
     (h : lookupTag ts cs x = some t) : (ρ₂ x).bind PVal.tag? = some t := by
   dsimp only [lookupTag] at h
@@ -117,7 +115,7 @@ theorem lookupTag_sound {ts : List (Nat × Nat)} {cs : List (Nat × PVal)} {ρ�
       simp only [hl, Option.bind_some] at h
       rwa [lookupConst_sound hc hl, Option.bind_some]
 
-theorem lookupCtor_sound {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
+private theorem lookupCtor_sound {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
     {x : Nat} {args : List LcArg} {oscal : Option (List UInt8)}
     (hk : CtorOk ks ρ₂) (h : lookupCtor ks x = some (args, oscal)) :
     ∃ cidx objs scal,
@@ -135,13 +133,13 @@ theorem lookupCtor_sound {ks : List (Nat × List LcArg × Option (List UInt8))} 
     subst heq
     exact hk _ args oscal (find_eq_some_mem hf)
 
-theorem evalArgConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} {a : LcArg} {pv : PVal}
+private theorem evalArgConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} {a : LcArg} {pv : PVal}
     (hc : ConstOk cs ρ₂) (h : evalArgConst cs a = some pv) : ρ₂.evalArg a = some pv := by
   cases a with
-  | erased => simp [evalArgConst] at h; subst h; rfl
+  | erased => dsimp only [evalArgConst] at h; cases h; rfl
   | var y => exact lookupConst_sound hc h
 
-theorem evalArgsConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (hc : ConstOk cs ρ₂) :
+private theorem evalArgsConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (hc : ConstOk cs ρ₂) :
     ∀ {as : List LcArg} {vs : List PVal},
       evalArgsConst cs as = some vs → ρ₂.evalArgs as = some vs
   | [], _, h => by cases h; rfl
@@ -150,56 +148,68 @@ theorem evalArgsConst_sound {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (hc : Co
     cases ha : evalArgConst cs a <;> cases has : evalArgsConst cs as <;> simp [ha, has] at h
     subst h; simp [PValEnv.evalArgs, evalArgConst_sound hc ha, evalArgsConst_sound hc has]
 
-theorem ConstOk.set {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
+private theorem ConstOk.set {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
     (h : ConstOk cs ρ₂) : ConstOk (killConsts x cs) (ρ₂.set x r) := by
-  intro y pv hm; grind [ConstOk]
+  intro y pv hm
+  simp [PValEnv.set, mem_killConsts_ne hm, h y pv (mem_killConsts_left hm)]
 
-theorem ConstOk.cons {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
+private theorem ConstOk.cons {cs : List (Nat × PVal)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
     (h : ConstOk cs (ρ₂.set x r)) : ConstOk ((x, r) :: cs) (ρ₂.set x r) := by
   intro y pv hm; rcases List.mem_cons.mp hm with heq | htl
-  · cases heq; grind
+  · cases heq; simp [PValEnv.set]
   · exact h y pv htl
 
-theorem ConstOk.bindAll {cs : List (Nat × PVal)} {ρ₂ : PValEnv}
+private theorem ConstOk.bindAll {cs : List (Nat × PVal)} {ρ₂ : PValEnv}
     (ps : List LcParam) (as : List PVal) (h : ConstOk cs ρ₂) :
     ConstOk (killConstsParams ps cs) (ρ₂.bindAll ps as) := by
-  intro y pv hm; grind [ConstOk]
+  intro y pv hm
+  rw [PValEnv.bindAll_of_not_mem (mem_killConstsParams_not_mem hm)]
+  exact h y pv (mem_killConstsParams_left hm)
 
-theorem TagOk.set {ts : List (Nat × Nat)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
+private theorem TagOk.set {ts : List (Nat × Nat)} {ρ₂ : PValEnv} (x : Nat) (r : PVal)
     (h : TagOk ts ρ₂) : TagOk (killTags x ts) (ρ₂.set x r) := by
-  intro y t hm; grind [TagOk]
+  intro y t hm
+  simp [PValEnv.set, mem_killTags_ne hm, h y t (mem_killTags_left hm)]
 
-theorem TagOk.cons {ts : List (Nat × Nat)} {ρ₂ : PValEnv} (x tg : Nat) (r : PVal)
+private theorem TagOk.cons {ts : List (Nat × Nat)} {ρ₂ : PValEnv} (x tg : Nat) (r : PVal)
     (htg : r.tag? = some tg) (h : TagOk ts (ρ₂.set x r)) :
     TagOk ((x, tg) :: ts) (ρ₂.set x r) := by
   intro y t hm; rcases List.mem_cons.mp hm with heq | htl
-  · cases heq; grind
+  · cases heq; simp [PValEnv.set, htg]
   · exact h y t htl
 
-theorem TagOk.bindAll {ts : List (Nat × Nat)} {ρ₂ : PValEnv}
+private theorem TagOk.bindAll {ts : List (Nat × Nat)} {ρ₂ : PValEnv}
     (ps : List LcParam) (as : List PVal) (h : TagOk ts ρ₂) :
     TagOk (killTagsParams ps ts) (ρ₂.bindAll ps as) := by
-  intro y t hm; grind [TagOk]
+  intro y t hm
+  rw [PValEnv.bindAll_of_not_mem (mem_killTagsParams_not_mem hm)]
+  exact h y t (mem_killTagsParams_left hm)
 
-theorem CtorOk.set {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
+private theorem CtorOk.set {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
     (x : Nat) (r : PVal) (h : CtorOk ks ρ₂) : CtorOk (killCtors x ks) (ρ₂.set x r) := by
   intro y args oscal hm
   obtain ⟨cidx, objs, scal, hρ, hev, hsc⟩ := h y args oscal (mem_killCtors_left hm)
-  refine ⟨cidx, objs, scal, by grind, ?_, hsc⟩
-  rw [← hev]; exact PValEnv.evalArgs_agree fun _ _ => by grind
+  refine ⟨cidx, objs, scal, by simp [PValEnv.set, mem_killCtors_ne hm, hρ], ?_, hsc⟩
+  rw [← hev]; refine PValEnv.evalArgs_agree fun z hz => ?_
+  have hnu := mem_killCtors_not_uses hm
+  have hzx : z ≠ x := fun heq => by rw [heq, hnu] at hz; cases hz
+  simp [PValEnv.set, hzx]
 
-theorem CtorOk.bindAll {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
+private theorem CtorOk.bindAll {ks : List (Nat × List LcArg × Option (List UInt8))} {ρ₂ : PValEnv}
     (ps : List LcParam) (as : List PVal) (h : CtorOk ks ρ₂) :
     CtorOk (killCtorsParams ps ks) (ρ₂.bindAll ps as) := by
   intro y args oscal hm
   obtain ⟨cidx, objs, scal, hρ, hev, hsc⟩ := h y args oscal (mem_killCtorsParams_left hm)
-  refine ⟨cidx, objs, scal, by grind, ?_, hsc⟩
-  rw [← hev]; exact PValEnv.evalArgs_agree fun _ _ => by grind
+  refine ⟨cidx, objs, scal, ?_, ?_, hsc⟩
+  · rwa [PValEnv.bindAll_of_not_mem (mem_killCtorsParams_not_mem hm)]
+  · rw [← hev]; refine PValEnv.evalArgs_agree fun z hz => ?_
+    exact PValEnv.bindAll_of_not_mem
+      (argsUseVar_false_of_not_argsUseAnyParam (mem_killCtorsParams_not_uses hm) hz)
 
 /-! ## 2. Literal Reification & Primitive Simplification -/
 
 /-- Reify a constant `PVal` as a literal/scalar-ctor `LcVal` at binder type `ty`, if possible. -/
-@[expose] def pvalToLcVal? (ty : LcTy) : PVal → Option LcVal
+private def pvalToLcVal? (ty : LcTy) : PVal → Option LcVal
   | .nat n => some (.lit (.nat n))
   | .str s => some (.lit (.str s))
   | .bits w bv => if ty.width == w then some (.lit (.scalar bv.toNat)) else none
@@ -210,7 +220,7 @@ theorem CtorOk.bindAll {ks : List (Nat × List LcArg × Option (List UInt8))} {�
     else none
   | _ => none
 
-theorem pvalToLcVal?_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
+private theorem pvalToLcVal?_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
     {pv : PVal} {v : LcVal} {K : PPost} {X : PXPost}
     (h : pvalToLcVal? ty pv = some v) (hk : K pv) :
     PVal.wp ar Δ ρ ty v K X := by
@@ -230,46 +240,48 @@ theorem pvalToLcVal?_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy}
     · rw [ite_eq_right hw] at h; cases h
   | ctor cidx objs scal =>
     cases objs with
-    | cons _ _ => simp [pvalToLcVal?] at h
+    | cons _ _ => rw [show pvalToLcVal? ty (.ctor cidx _ scal) = none from rfl] at h; cases h
     | nil =>
       cases scal with
-      | cons _ _ => simp [pvalToLcVal?] at h
+      | cons _ _ => rw [show pvalToLcVal? ty (.ctor cidx [] _) = none from rfl] at h; cases h
       | nil =>
         dsimp only [pvalToLcVal?] at h
         by_cases hs : (!ty.isScalar) = true
         · rw [ite_eq_left hs] at h
           simp only [Option.some.injEq] at h; subst h
           simp only [Bool.not_eq_true'] at hs
-          simpa [PVal.wp, PValEnv.evalArgs, PVal.mkCtor, LcCtor.isScalar, hs] using hk
+          dsimp only [PVal.wp, PValEnv.evalArgs, PVal.mkCtor, LcCtor.isScalar]
+          rw [hs]
+          exact hk
         · rw [ite_eq_right hs] at h; cases h
-  | int _ | arr _ | barr _ | clo _ _ _ => simp [pvalToLcVal?] at h
+  | int _ | arr _ | barr _ | clo _ _ _ => cases h
 
 /-- Action returned by value simplification on a substituted `LcVal`. -/
-inductive SimpAction where
+private inductive SimpAction where
   | keep
   | copyVar (y : Nat)
   | foldLit (v : LcVal) (pv : PVal)
 
 /-- Check if an `LcArg` is known to equal `.nat n`. -/
-@[expose] def isConstNat (cs : List (Nat × PVal)) (a : LcArg) (n : Nat) : Bool :=
+private def isConstNat (cs : List (Nat × PVal)) (a : LcArg) (n : Nat) : Bool :=
   match evalArgConst cs a with
   | some (.nat m) => m == n
   | _ => false
 
 /-- Check if an `LcArg` is known to equal `.int z`. -/
-@[expose] def isConstInt (cs : List (Nat × PVal)) (a : LcArg) (z : Int) : Bool :=
+private def isConstInt (cs : List (Nat × PVal)) (a : LcArg) (z : Int) : Bool :=
   match evalArgConst cs a with
   | some (.int z') => z' == z
   | _ => false
 
 /-- Check if an `LcArg` is known to equal `.str s`. -/
-@[expose] def isConstStr (cs : List (Nat × PVal)) (a : LcArg) (s : String) : Bool :=
+private def isConstStr (cs : List (Nat × PVal)) (a : LcArg) (s : String) : Bool :=
   match evalArgConst cs a with
   | some (.str s') => s' == s
   | _ => false
 
 /-- Check if an `LcArg` is known to equal `.bits w (BitVec.ofNat w n)`. -/
-@[expose] def isConstBits (cs : List (Nat × PVal)) (a : LcArg) (w n : Nat) : Bool :=
+private def isConstBits (cs : List (Nat × PVal)) (a : LcArg) (w n : Nat) : Bool :=
   match evalArgConst cs a with
   | some (.bits w' bv) => w' == w && bv.toNat == n % 2 ^ w
   | _ => false
@@ -332,7 +344,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
     | _ => simp [hev] at h
 
 /-- Algebraic, identity, and reflexive simplifications for `Nat.*` primitives. -/
-@[expose] def simpNatPrim (ty : LcTy) (op : String) (args : List LcArg)
+private def simpNatPrim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   match args with
   | [.var y, .var z] =>
@@ -386,7 +398,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   | _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `UIntN.*` / `USize.*` primitives. -/
-@[expose] def simpUintPrim (ty : LcTy) (w : Nat) (op : String) (args : List LcArg)
+private def simpUintPrim (ty : LcTy) (w : Nat) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   match args with
   | [.var y, .var z] =>
@@ -426,7 +438,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   | _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `Int.*` primitives. -/
-@[expose] def simpIntPrim (ty : LcTy) (op : String) (args : List LcArg)
+private def simpIntPrim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   match args with
   | [.var y, .var z] =>
@@ -448,7 +460,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   | _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `Int64.*` primitives. -/
-@[expose] def simpInt64Prim (ty : LcTy) (op : String) (args : List LcArg)
+private def simpInt64Prim (ty : LcTy) (op : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   if op == "decEq" || op == "decLe" then
     match args with
@@ -466,7 +478,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   else .keep
 
 /-- Algebraic, identity, and reflexive simplifications for `String.*` primitives. -/
-@[expose] def simpStringPrim (ty : LcTy) (rest : List String) (args : List LcArg)
+private def simpStringPrim (ty : LcTy) (rest : List String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   match rest with
   | [op] =>
@@ -488,7 +500,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   | _ => .keep
 
 /-- Algebraic, identity, and reflexive simplifications for all built-in `primP` primitives. -/
-@[expose] def simpPrimAlg (ty : LcTy) (f : String) (args : List LcArg)
+private def simpPrimAlg (ty : LcTy) (f : String) (args : List LcArg)
     (cs : List (Nat × PVal)) : SimpAction :=
   match splitDot f with
   | p1 :: rest1 =>
@@ -523,7 +535,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
   | [] => .keep
 
 /-- Top-level single-expression value simplifier on an already-substituted `LcVal`. -/
-@[expose] def simpVal (ty : LcTy) (v : LcVal) (cs : List (Nat × PVal))
+private def simpVal (ty : LcTy) (v : LcVal) (cs : List (Nat × PVal))
     (ks : List (Nat × List LcArg × Option (List UInt8))) : SimpAction :=
   match v with
   | .oproj i y =>
@@ -598,7 +610,7 @@ private theorem isConstBits_sound {cs : List (Nat × PVal)} {ρ : PValEnv} {a : 
 /-! ## 3. Soundness of `simpNatPrim`, `simpUintPrim`, `simpPrimAlg`, and `simpVal` -/
 
 /-- Soundness predicate for a `SimpAction` relative to result `r` in environment `ρ`. -/
-@[expose] def SimpActionOk (ρ : PValEnv) (ty : LcTy) (r : PVal) : SimpAction → Prop
+private def SimpActionOk (ρ : PValEnv) (ty : LcTy) (r : PVal) : SimpAction → Prop
   | .keep => True
   | .copyVar y => ρ y = some r
   | .foldLit v pv => pv = r ∧ ∀ ar Δ K X, K r → PVal.wp ar Δ ρ ty v K X
@@ -648,28 +660,29 @@ private theorem evalArgs_four {ρ : PValEnv} {a1 a2 a3 : LcArg} {y : Nat} {vs : 
   · cases h
   cases h3 : ρ.evalArg a3 <;> rw [h3] at h
   · cases h
-  cases h4 : ρ y <;> simp [PValEnv.evalArg, h4] at h
+  dsimp only [PValEnv.evalArg] at h
+  cases h4 : ρ y <;> simp [h4] at h
   exact ⟨_, _, _, _, rfl, h.symm⟩
 
 private theorem isConstNat_eq {cs : List (Nat × PVal)} {ρ : PValEnv} {y n : Nat} {v : PVal}
     (hc : ConstOk cs ρ) (h : isConstNat cs (.var y) n = true) (hρ : ρ y = some v) :
     v = .nat n := by
-  have h0 := isConstNat_sound hc h; simp [PValEnv.evalArg, hρ] at h0; exact h0
+  have h0 := isConstNat_sound hc h; dsimp only [PValEnv.evalArg] at h0; simp [hρ] at h0; exact h0
 
 private theorem isConstInt_eq {cs : List (Nat × PVal)} {ρ : PValEnv} {y : Nat} {n : Int}
     {v : PVal} (hc : ConstOk cs ρ) (h : isConstInt cs (.var y) n = true) (hρ : ρ y = some v) :
     v = .int n := by
-  have h0 := isConstInt_sound hc h; simp [PValEnv.evalArg, hρ] at h0; exact h0
+  have h0 := isConstInt_sound hc h; dsimp only [PValEnv.evalArg] at h0; simp [hρ] at h0; exact h0
 
 private theorem isConstStr_eq {cs : List (Nat × PVal)} {ρ : PValEnv} {y : Nat} {t : String}
     {v : PVal} (hc : ConstOk cs ρ) (h : isConstStr cs (.var y) t = true) (hρ : ρ y = some v) :
     v = .str t := by
-  have h0 := isConstStr_sound hc h; simp [PValEnv.evalArg, hρ] at h0; exact h0
+  have h0 := isConstStr_sound hc h; dsimp only [PValEnv.evalArg] at h0; simp [hρ] at h0; exact h0
 
 private theorem isConstBits_eq {cs : List (Nat × PVal)} {ρ : PValEnv} {y w n : Nat} {v : PVal}
     (hc : ConstOk cs ρ) (h : isConstBits cs (.var y) w n = true) (hρ : ρ y = some v) :
     v = .bits w (BitVec.ofNat w n) := by
-  have h0 := isConstBits_sound hc h; simp [PValEnv.evalArg, hρ] at h0; exact h0
+  have h0 := isConstBits_sound hc h; dsimp only [PValEnv.evalArg] at h0; simp [hρ] at h0; exact h0
 
 private theorem simpNatPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
@@ -842,8 +855,8 @@ private theorem simpNatPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args
                                 exact foldLit_bool_ok hcnd.2 false
                               · rw [ite_eq_right hcnd]; trivial
                             · rw [ite_eq_right h_lt]; trivial
-  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] | _ :: _ :: _ :: _ =>
-    simp [simpNatPrim, SimpActionOk]
+  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
+  | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
 
 private theorem simpUintPrim_sound {ρ : PValEnv} {ty : LcTy} {w : Nat} {op : String}
     {args : List LcArg} {cs : List (Nat × PVal)} (hc : ConstOk cs ρ)
@@ -969,8 +982,8 @@ private theorem simpUintPrim_sound {ρ : PValEnv} {ty : LcTy} {w : Nat} {op : St
                       exact foldLit_bool_ok hcnd.2 false
                     · rw [ite_eq_right hcnd]; trivial
                   · rw [ite_eq_right h_lt]; trivial
-  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] | _ :: _ :: _ :: _ =>
-    simp [simpUintPrim, SimpActionOk]
+  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
+  | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
 
 private theorem simpIntPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
@@ -1029,8 +1042,8 @@ private theorem simpIntPrim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args
                 exact foldLit_bool_ok hcnd.2 false
               · rw [ite_eq_right hcnd]; trivial
             · rw [ite_eq_right (by simp [h_lt])]; trivial
-  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] | _ :: _ :: _ :: _ =>
-    simp [simpIntPrim, SimpActionOk]
+  | [] | [.erased] | [.var _] | .erased :: _ :: _ | [.var _, .erased] => trivial
+  | a1 :: a2 :: _ :: _ => cases a1 <;> cases a2 <;> trivial
 
 private theorem simpInt64Prim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
@@ -1039,28 +1052,26 @@ private theorem simpInt64Prim_sound {ρ : PValEnv} {ty : LcTy} {op : String} {ar
   dsimp only [simpInt64Prim]
   by_cases h_eq : (op == "decEq" || op == "decLe") = true
   · rw [ite_eq_left h_eq]
-    split
-    · rename_i y z
-      by_cases hcnd : (y == z && ty.width == 8) = true
-      · rw [ite_eq_left hcnd]
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
-        obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-        rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-        rw [(primInt64P_diag hr).1 h_eq]; exact foldLit_bool_ok hw true
-      · rw [ite_eq_right hcnd]; trivial
-    · trivial
+    rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+    dsimp only
+    by_cases hcnd : (y == z && ty.width == 8) = true
+    · rw [ite_eq_left hcnd]
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd h_eq
+      obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+      rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+      rw [(primInt64P_diag hr).1 h_eq]; exact foldLit_bool_ok hw true
+    · rw [ite_eq_right hcnd]; trivial
   · rw [ite_eq_right h_eq]
     by_cases h_lt : op = "decLt"
     · subst h_lt; simp only [beq_self_eq_true, ↓reduceIte]
-      split
-      · rename_i y z
-        by_cases hcnd : (y == z && ty.width == 8) = true
-        · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
-          obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-          rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-          rw [(primInt64P_diag hr).2 rfl]; exact foldLit_bool_ok hw false
-        · rw [ite_eq_right hcnd]; trivial
-      · trivial
+      rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+      dsimp only
+      by_cases hcnd : (y == z && ty.width == 8) = true
+      · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
+        obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+        rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+        rw [(primInt64P_diag hr).2 rfl]; exact foldLit_bool_ok hw false
+      · rw [ite_eq_right hcnd]; trivial
     · rw [ite_eq_right (by simp [h_lt])]
       by_cases h_arith : (op == "add" || op == "sub" || op == "mul" ||
           op == "land" || op == "lor" || op == "xor") = true
@@ -1080,49 +1091,71 @@ private theorem simpStringPrim_sound {ρ : PValEnv} {ty : LcTy} {rest : List Str
     dsimp only [simpStringPrim]
     by_cases hp : p = "propagateMark"
     · subst hp; simp only [beq_self_eq_true, ↓reduceIte]
-      split
-      · obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
-      · trivial
+      rcases args with _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
+      obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
     · rw [ite_eq_right (by simp [hp])]
       by_cases ha : p = "append"
       · subst ha; simp only [beq_self_eq_true, ↓reduceIte]
-        split
-        · rename_i x y
-          obtain ⟨va, vb, ha', hb', rfl⟩ := evalArgs_two hev
-          dsimp only [PValEnv.evalArg] at ha' hb'
-          by_cases hz : isConstStr cs (.var y) "" = true
-          · rw [ite_eq_left hz]
-            rwa [(primStringP_append_id (Or.inl rfl) hr).1 (isConstStr_eq hc hz hb')]
-          · rw [ite_eq_right hz]
-            by_cases hy : isConstStr cs (.var x) "" = true
-            · rw [ite_eq_left hy]
-              rwa [(primStringP_append_id (Or.inl rfl) hr).2 (isConstStr_eq hc hy ha')]
-            · rw [ite_eq_right hy]; trivial
-        · trivial
+        rcases args with _ | ⟨_ | x, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
+        dsimp only
+        obtain ⟨va, vb, ha', hb', rfl⟩ := evalArgs_two hev
+        dsimp only [PValEnv.evalArg] at ha' hb'
+        by_cases hz : isConstStr cs (.var y) "" = true
+        · rw [ite_eq_left hz]
+          rwa [(primStringP_append_id (Or.inl rfl) hr).1 (isConstStr_eq hc hz hb')]
+        · rw [ite_eq_right hz]
+          by_cases hy : isConstStr cs (.var x) "" = true
+          · rw [ite_eq_left hy]
+            rwa [(primStringP_append_id (Or.inl rfl) hr).2 (isConstStr_eq hc hy ha')]
+          · rw [ite_eq_right hy]; trivial
       · rw [ite_eq_right (by simp [ha])]
         by_cases heq : p = "decEq"
         · subst heq; simp only [beq_self_eq_true, ↓reduceIte]
-          split
-          · rename_i x y
-            by_cases hcnd : (x == y && ty.width == 8) = true
-            · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
-              obtain ⟨va, vb, ha', hb', rfl⟩ := evalArgs_two hev
-              rcases hcnd with ⟨rfl, hw⟩; rw [ha', Option.some.injEq] at hb'; subst hb'
-              rw [primStringP_diag hr]; exact foldLit_bool_ok hw true
-            · rw [ite_eq_right hcnd]; trivial
-          · trivial
+          rcases args with _ | ⟨_ | x, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
+          dsimp only
+          by_cases hcnd : (x == y && ty.width == 8) = true
+          · rw [ite_eq_left hcnd]; simp only [Bool.and_eq_true, beq_iff_eq] at hcnd
+            obtain ⟨va, vb, ha', hb', rfl⟩ := evalArgs_two hev
+            rcases hcnd with ⟨rfl, hw⟩; rw [ha', Option.some.injEq] at hb'; subst hb'
+            rw [primStringP_diag hr]; exact foldLit_bool_ok hw true
+          · rw [ite_eq_right hcnd]; trivial
         · rw [ite_eq_right (by simp [heq])]; trivial
   | [] | _ :: _ :: _ => trivial
+
+private theorem dite_opt_some {α : Type} {c : Prop} [Decidable c]
+    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
+    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P)
+    (h : dite c t e = some v) : P := by
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+private theorem uintWidth?_cases {ty : String} {w : Nat} (hw : uintWidth? ty = some w) :
+    (ty = "UInt8" ∧ w = 8) ∨ (ty = "UInt16" ∧ w = 16) ∨
+    (ty = "UInt32" ∧ w = 32) ∨ (ty = "UInt64" ∧ w = 64) ∨
+    (ty = "USize" ∧ w = 64) := by
+  unfold uintWidth? uintWidth?.match_1 at hw
+  exact dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inl ⟨rfl, rfl⟩) (fun _ =>
+    dite_opt_some (fun h hw => by subst h; cases hw; exact Or.inr (Or.inl ⟨rfl, rfl⟩)) (fun _ =>
+    dite_opt_some (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) (fun _ =>
+    dite_opt_some (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))) (fun _ =>
+    dite_opt_some (fun h hw => by
+      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))))
+      (fun _ hw => by cases hw))))) hw
 
 private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args : List LcArg}
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primP f vs = some r) :
     SimpActionOk ρ ty r (simpPrimAlg ty f args cs) := by
-  dsimp only [simpPrimAlg, primP] at hr ⊢
+  unfold primP at hr
+  dsimp only [simpPrimAlg]
   cases hsp : splitDot f with
-  | nil => simp [hsp] at hr
+  | nil => rw [hsp] at hr; cases hr
   | cons p1 rest1 =>
-    simp only [hsp] at hr ⊢
+    rw [hsp] at hr
+    dsimp only
     by_cases hstr : p1 = "String"
     · subst hstr; simp only [beq_self_eq_true, ↓reduceIte]; exact simpStringPrim_sound hc hev hr
     · rw [ite_eq_right (by simp [hstr])]
@@ -1144,60 +1177,48 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                 by_cases hop : (op == "toBits" || op == "ofBits" ||
                     op == "toModel" || op == "ofModel") = true
                 · rw [ite_eq_left hop]
-                  split
-                  · obtain ⟨vy, hy, rfl⟩ := evalArgs_one hev
-                    simp only [Bool.or_eq_true, beq_iff_eq] at hop
-                    rwa [primFloatP_unary_id
-                      (by rcases hop with ((rfl | rfl) | rfl) | rfl <;> simp) hr]
-                  · trivial
+                  rcases args with _ | ⟨_ | y, _ | _⟩ <;> try trivial
+                  obtain ⟨vy, hy, rfl⟩ := evalArgs_one hev
+                  simp only [Bool.or_eq_true, beq_iff_eq] at hop
+                  rwa [primFloatP_unary_id
+                    (by rcases hop with ((rfl | rfl) | rfl) | rfl <;> simp) hr]
                 · rw [ite_eq_right hop]; trivial
               · rw [ite_eq_right (by simp [hfl])]
                 by_cases harr : p1 = "Array"
                 · subst harr; simp only [beq_self_eq_true, ↓reduceIte]
                   by_cases hop : op = "propagateMark"
                   · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
-                    split
-                    · obtain ⟨_, _, _, _, hy, rfl⟩ := evalArgs_four hev; cases hr; exact hy
-                    · trivial
+                    rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩⟩⟩ <;> try trivial
+                    obtain ⟨_, _, _, _, hy, rfl⟩ := evalArgs_four hev; cases hr; exact hy
                   · rw [ite_eq_right (by simp [hop])]; trivial
                 · rw [ite_eq_right (by simp [harr])]
                   by_cases hba : p1 = "ByteArray"
                   · subst hba; simp only [beq_self_eq_true, ↓reduceIte]
                     by_cases hop : op = "propagateMark"
                     · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
-                      split
-                      · obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
-                      · trivial
+                      rcases args with _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
+                      obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
                     · rw [ite_eq_right (by simp [hop])]
                       by_cases heq : (op == "beq" || op == "decEq") = true
                       · rw [ite_eq_left heq]
-                        split
-                        · rename_i y z
-                          by_cases hcnd : (y == z && ty.width == 8) = true
-                          · rw [ite_eq_left hcnd]
-                            simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd heq
-                            obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
-                            rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-                            rw [primByteArrayP_diag heq hr]; exact foldLit_bool_ok hw true
-                          · rw [ite_eq_right hcnd]; trivial
-                        · trivial
+                        rcases args with _ | ⟨_ | y, _ | ⟨_ | z, _ | _⟩⟩ <;> try trivial
+                        dsimp only
+                        by_cases hcnd : (y == z && ty.width == 8) = true
+                        · rw [ite_eq_left hcnd]
+                          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd heq
+                          obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
+                          rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
+                          rw [primByteArrayP_diag heq hr]; exact foldLit_bool_ok hw true
+                        · rw [ite_eq_right hcnd]; trivial
                       · rw [ite_eq_right heq]; trivial
                   · rw [ite_eq_right (by simp [hba])]
                     cases hu : uintWidth? p1 with
                     | none => trivial
                     | some w =>
                       have hr' : primUintP w op vs = some r := by
-                        by_cases h1 : p1 = "UInt8"
-                        · subst h1; simp [uintWidth?] at hu; subst hu; exact hr
-                        · by_cases h2 : p1 = "UInt16"
-                          · subst h2; simp [uintWidth?] at hu; subst hu; exact hr
-                          · by_cases h3 : p1 = "UInt32"
-                            · subst h3; simp [uintWidth?] at hu; subst hu; exact hr
-                            · by_cases h4 : p1 = "UInt64"
-                              · subst h4; simp [uintWidth?] at hu; subst hu; exact hr
-                              · by_cases h5 : p1 = "USize"
-                                · subst h5; simp [uintWidth?] at hu; subst hu; exact hr
-                                · simp [uintWidth?] at hu
+                        rcases uintWidth?_cases hu with
+                          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+                          exact hr
                       exact simpUintPrim_sound hc hev hr'
       | [] | _ :: _ :: _ => trivial
 
@@ -1348,8 +1369,8 @@ private theorem simpVal_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcT
               subst hvs
               rw [hpr, Option.some.injEq] at hco
               cases hv : pvalToLcVal? ty r with
-              | none => simp only [← hco, hv]; exact halg
-              | some vl => simp only [← hco, hv]; exact ⟨hwp, pvalToLcVal?_sound hv hwp⟩
+              | none => rw [← hco]; dsimp only; rw [hv]; exact halg
+              | some vl => rw [← hco]; dsimp only; rw [hv]; exact ⟨hwp, pvalToLcVal?_sound hv hwp⟩
     · rw [ite_eq_right hp]; trivial
   | lit _ | erased | ap _ _ | ctor _ _ | pap _ _ | reset _ _ | reuse _ _ _ _ | isShared _ =>
     trivial
@@ -1357,7 +1378,7 @@ private theorem simpVal_sound {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcT
 /-! ## 4. Environment Update on Kept `let_` Bindings & Mutations -/
 
 /-- Record known constant/tag/ctor facts for a kept `let_ x ty v` binding. -/
-@[expose] def recordLet (env : SEnv) (x : Nat) (ty : LcTy) (v : LcVal) : SEnv :=
+private def recordLet (env : SEnv) (x : Nat) (ty : LcTy) (v : LcVal) : SEnv :=
   let sub' := env.sub.filter fun p => p.1 != x
   let cs0 := killConsts x env.consts
   let ts0 := killTags x env.tags
@@ -1518,7 +1539,7 @@ private theorem recordLet_wp {ar : PArity} {Δ : PEnv} {ρ₂ : PValEnv} {env : 
           exact hK r hc' ht' hk' hwp
   | fap f as =>
     by_cases hp : (pIsPrimName f && f != "outOfBounds._redArg") = true
-    · simp only [recordLet, hp, ↓reduceIte] at hK
+    · dsimp only [recordLet] at hK; rw [ite_eq_left hp] at hK
       simp only [Bool.and_eq_true, bne_iff_ne] at hp
       cases hco : (evalArgsConst env.consts as).bind (primP f) with
       | none =>
@@ -1539,7 +1560,7 @@ private theorem recordLet_wp {ar : PArity} {Δ : PEnv} {ρ₂ : PValEnv} {env : 
           cases htg : pv.tag? with
           | none => exact ht.set x pv
           | some tg => exact (ht.set x pv).cons x tg pv htg
-    · simp only [recordLet, hp] at hK
+    · dsimp only [recordLet] at hK; rw [ite_eq_right hp] at hK
       exact PVal.wp_conseq (PEnv.le_refl Δ)
         (fun r hr => hK r (base r).1 (base r).2.1 (base r).2.2 hr) (fun _ hx => hx) hwp
   | ap _ _ | oproj _ _ | uproj _ _ | sproj _ _ _
@@ -1549,7 +1570,7 @@ private theorem recordLet_wp {ar : PArity} {Δ : PEnv} {ρ₂ : PValEnv} {env : 
 
 /-- Update `SEnv` after mutating `x` with `oset`/`uset`/`sset`/`setTag` (conservatively killing
 `x` in `consts`/`ctors`, while updating/preserving `tags`). -/
-@[expose] def envAfterMut (env : SEnv) (x : Nat) (newTag : Option Nat := none) : SEnv :=
+private def envAfterMut (env : SEnv) (x : Nat) (newTag : Option Nat := none) : SEnv :=
   let ts0 := killTags x env.tags
   let ts1 := match newTag with | some tg => (x, tg) :: ts0 | none => ts0
   { env with consts := killConsts x env.consts, tags := ts1, ctors := killCtors x env.ctors }
@@ -1557,13 +1578,13 @@ private theorem recordLet_wp {ar : PArity} {Δ : PEnv} {ρ₂ : PValEnv} {env : 
 /-! ## 5. `simpCode` / `simpValue` Pass & Unconditional Soundness -/
 
 /-- Collapse a single-arm `cases` directly to its sole arm. -/
-@[expose] def collapseSingleAlt (x : Nat) : List (LcPat × LcCode) → LcCode
+private def collapseSingleAlt (x : Nat) : List (LcPat × LcCode) → LcCode
   | [(_, b)] => b
   | alts => .cases x alts
 
 mutual
 /-- Dominator-scoped value simplification & constant folding on `LcCode`. -/
-@[expose] def simpCode (env : SEnv) : LcCode → LcCode
+private def simpCode (env : SEnv) : LcCode → LcCode
   | .let_ x ty v k =>
     let v' := substVal env.sub v
     match simpVal ty v' env.consts env.ctors with
@@ -1609,7 +1630,7 @@ mutual
   | .del x k => .del (substVar env.sub x) (simpCode env k)
 
 /-- Simplify all arms of `cases x'`, refining `x'`'s known tag inside each `.ctor` arm. -/
-@[expose] def simpAlts (env : SEnv) (x' : Nat) :
+private def simpAlts (env : SEnv) (x' : Nat) :
     List (LcPat × LcCode) → List (LcPat × LcCode)
   | [] => []
   | (.ctor ci nm, b) :: rest =>
@@ -1618,7 +1639,7 @@ mutual
     (.dflt, simpCode env b) :: simpAlts env x' rest
 
 /-- Pass 1 of known-tag `cases` folding: simplify first `.ctor tag _` arm, else `kDflt`. -/
-@[expose] def simpSelectCtor (env : SEnv) (tag : Nat) :
+private def simpSelectCtor (env : SEnv) (tag : Nat) :
     List (LcPat × LcCode) → Option LcCode → Option LcCode
   | [], kDflt => kDflt
   | (.ctor ci _, b) :: rest, kDflt =>
@@ -1627,14 +1648,14 @@ mutual
   | (.dflt, _) :: rest, kDflt => simpSelectCtor env tag rest kDflt
 
 /-- Pass 2 of known-tag `cases` folding: simplify first `.dflt` arm, else `none`. -/
-@[expose] def simpSelectDflt (env : SEnv) : List (LcPat × LcCode) → Option LcCode
+private def simpSelectDflt (env : SEnv) : List (LcPat × LcCode) → Option LcCode
   | [] => none
   | (.dflt, b) :: _ => some (simpCode env b)
   | (.ctor _ _, _) :: rest => simpSelectDflt env rest
 end
 
 /-- Top-level value-simplification & constant-folding pass on `LcCode`. -/
-@[expose] def simpValue (c : LcCode) : LcCode :=
+public def simpValue (c : LcCode) : LcCode :=
   simpCode {} c
 
 private theorem PWp_cases_singleton {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
@@ -1642,9 +1663,9 @@ private theorem PWp_cases_singleton {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : 
     (h : PWp ar Δ J ρ Q X (.cases x [(p, b)])) : PWp ar Δ J ρ Q X b := by
   dsimp only [PWp] at h
   cases ht : (ρ x).bind PVal.tag? with
-  | none => simp [ht] at h
+  | none => rw [ht] at h; exact False.elim h
   | some tag =>
-    simp only [ht] at h
+    rw [ht] at h; dsimp only at h
     cases p with
     | dflt => exact h
     | ctor ci _ =>
@@ -1779,9 +1800,9 @@ private theorem simpCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       dsimp only [PWp] at hwp ⊢
       rw [← hxEq]
       cases htag : (ρ₁ x).bind PVal.tag? with
-      | none => simp [htag] at hwp
+      | none => rw [htag] at hwp; exact False.elim hwp
       | some tag =>
-        simp only [htag] at hwp ⊢
+        rw [htag] at hwp; dsimp only at hwp ⊢
         have htag2 : (ρ₂ (substVar env.sub x)).bind PVal.tag? = some tag := by
           rw [← hxEq]; exact htag
         exact simpAlts_ctor_sound alts env (substVar env.sub x) htag2
@@ -1828,49 +1849,64 @@ private theorem simpCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
     have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
     have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
     rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by simp [codeUsesVar, hz]))]
-    cases hx : ρ₁ x <;> cases hy' : ρ₁.evalArg y <;> simp [hx, hy'] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setObj i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-        (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-        (fun z hz => by simp [codeUsesVar, hz])
-        (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-        (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    cases hx : ρ₁ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy' : ρ₁.evalArg y with
+      | none => rw [hx, hy'] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+        cases hs : xv.setObj i yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp; dsimp only at hwp ⊢
+          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+            (fun z hz => by simp [codeUsesVar, hz])
+            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
   | .uset x i y k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
     dsimp only [simpCode, PWp] at hwp ⊢
     have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
     have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
     rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
-    cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setUsize i yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-        (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-        (fun z hz => by simp [codeUsesVar, hz])
-        (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-        (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    cases hx : ρ₁ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy' : ρ₁ y with
+      | none => rw [hx, hy'] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+        cases hs : xv.setUsize i yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp; dsimp only at hwp ⊢
+          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+            (fun z hz => by simp [codeUsesVar, hz])
+            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
   | .sset x n off y ty k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
     dsimp only [simpCode, PWp] at hwp ⊢
     have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
     have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
     rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
-    cases hx : ρ₁ x <;> cases hy' : ρ₁ y <;> simp [hx, hy'] at hwp ⊢
-    rename_i xv yv
-    cases hs : xv.setScalar n off ty yv with
-    | none => simp [hs] at hwp
-    | some xv' =>
-      simp only [hs] at hwp ⊢
-      exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-        (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-        (fun z hz => by simp [codeUsesVar, hz])
-        (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-        (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    cases hx : ρ₁ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy' : ρ₁ y with
+      | none => rw [hx, hy'] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+        cases hs : xv.setScalar n off ty yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp; dsimp only at hwp ⊢
+          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+            (fun z hz => by simp [codeUsesVar, hz])
+            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
   | .setTag x cidx k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
     dsimp only [simpCode, PWp] at hwp ⊢
     have hx_self : substVar env.sub x = x :=
@@ -1879,18 +1915,20 @@ private theorem simpCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
     rw [← hx_eq]
     cases hs : (ρ₁ x).bind (·.setTag cidx) with
-    | none => simp [hs] at hwp
+    | none => rw [hs] at hwp; exact False.elim hwp
     | some xv' =>
-      simp only [hs] at hwp ⊢
+      rw [hs] at hwp; dsimp only at hwp ⊢
       have htagNew : TagOk ((x, cidx) :: killTags x env.tags) (ρ₂.set x xv') := by
         intro y t hm
         rcases List.mem_cons.mp hm with heq | htl
         · cases heq
           cases hx0 : ρ₁ x with
-          | none => simp [hx0] at hs
+          | none => rw [hx0] at hs; cases hs
           | some xv =>
-            cases xv <;> simp [hx0, PVal.setTag] at hs
-            subst hs; simp [PValEnv.set, PVal.tag?]
+            rw [hx0] at hs; dsimp only [Option.bind] at hs
+            have hset : (ρ₂.set x xv') x = some xv' := by simp [PValEnv.set]
+            rw [hset]
+            cases xv <;> cases hs <;> rfl
         · exact ht.set x xv' y t htl
       exact simpCode_sound_go k (envAfterMut env x (some cidx))
         ⟨SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
@@ -2007,7 +2045,7 @@ private theorem simpSelectDflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : 
       PWp ar Δ J ρ₂ Q X res
   | [], _, _, _, _, _, _, _, _, _, h => False.elim h
   | (.dflt, b) :: _, env, _, hok, hns, hnm, hc, ht, hk, hsel, hwp => by
-    simp only [simpSelectDflt, Option.some.injEq] at hsel; subst hsel
+    dsimp only [simpSelectDflt] at hsel; cases hsel
     exact simpCode_sound_go b env (senvOk_alt_head hok hns hnm hc ht hk) hwp
   | (.ctor _ _, _) :: rest, env, _, hok, hns, hnm, hc, ht, hk, hsel, hwp =>
     simpSelectDflt_sound rest env
@@ -2017,7 +2055,7 @@ private theorem simpSelectDflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : 
 end
 
 /-- Unconditional Tier-P soundness of `simpValue` against `LeanQbe.T.LeanLCNF.Sem.PWp`. -/
-theorem simpValue_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
+public theorem simpValue_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} (c : LcCode)
     (h : PWp ar Δ J ρ Q X c) :
     PWp ar Δ J ρ Q X (simpValue c) := by
