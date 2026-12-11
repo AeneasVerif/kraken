@@ -959,7 +959,7 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _
   | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _ | .incjlt d a _ =>
     if h : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a then some ⟨h⟩ else none
-  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
+  | .movI d _ | .stackAddr d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
   | .jtst d _ _ | .jntst d _ _ | .jsgt8 d _ | .jslt8 d _ =>
     if h : Frame.SlotOk s.hi d then some ⟨h⟩ else none
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>

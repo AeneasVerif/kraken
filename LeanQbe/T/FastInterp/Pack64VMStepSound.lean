@@ -297,15 +297,16 @@ public theorem CallBank.execCallK_spec
         k env w pcByte' hi' mem bank' inv' hlt := by
   unfold CallBank.execCallK
   dsimp only
-  erw [CallBank.execCallByteCPS_eq]
+  erw [CallBank.execCallSpByteCPS_eq]
   refine ⟨_, _, _, _, _, ?_, rfl⟩
   have hm := (checkPacked_sound hchk).1
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  have hfsb : env.fnStackBytes = P.fnStackBytes := henv ▸ checkMeta_fnStackBytes_eq hm
   have hp := packLoopInv_props inv
   have hz : w.size < packWordsLimit := hp.2.2.2.1
   have hf : pcByte.toNat + 8 ≤ w.size := hOpEx.1
   have hOp : pb0 w hf = 70 := hOpEx.2
-  have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables⟩
+  have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
       ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
       (.call (pimm w pcByte hf hz) (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)) :=
     let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
@@ -323,7 +324,7 @@ public theorem CallBank.execCallK_spec
   rw [stepBank_of_instr_eq hc h hcall']
   dsimp only [bankOutToByte, stepBankAux, isCallOrRet]
   simp only [Bool.true_eq_false, ↓reduceDIte]
-  have hce := execCall_congr_fns hfns
+  have hce := execCallSp_congr_fns hfns hfsb
     (pcByte >>> 3) hi bank (pimm w pcByte hf hz) (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)
     hc.hhi hc.hbank hcall.1 (hcall.2 hcall.1).1 (hcall.2 hcall.1).2
     hcall'.1 (hcall'.2 hcall'.1).1 (hcall'.2 hcall'.1).2
@@ -376,11 +377,12 @@ public theorem CallBank.execCallTableK_spec
         k env w pcByte' hi' mem bank' inv' hlt := by
   unfold CallBank.execCallTableK
   dsimp only
-  erw [CallBank.execCallByteCPS_eq]
+  erw [CallBank.execCallSpByteCPS_eq]
   refine ⟨_, _, _, _, _, ?_, rfl⟩
   have hm := (checkPacked_sound hchk).1
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
   have hcts : env.callTables = P.callTables := henv ▸ checkMeta_callTables_eq hm
+  have hfsb : env.fnStackBytes = P.fnStackBytes := henv ▸ checkMeta_fnStackBytes_eq hm
   have hp := packLoopInv_props inv
   have hhi : hi.size < USize.size := hp.2.1
   have hbank : CallBankOk bank := hp.2.2.1
@@ -389,7 +391,7 @@ public theorem CallBank.execCallTableK_spec
   have hOp : pb0 w hf = callTableOpcode := hOpEx.2
   let imm := pimm w pcByte hf hz
   let tblIdx := imm &&& 0xffff
-  have hct : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables⟩
+  have hct : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
       ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
       (.callTable tblIdx (ps1 w pcByte hf hz) (ps2 w pcByte hf hz) (ps3 w pcByte hf hz)
         ((imm >>> 16) &&& 0xff).toUInt16 (imm >>> 24).toUInt16) :=
@@ -432,7 +434,7 @@ public theorem CallBank.execCallTableK_spec
         (Frame.get hi (ps1 w pcByte hf hz) hct'.1 hc.hhi).toNat]'(
         hct'.2.2 hc.hhi hct'.1 hct'.2.1).2.1 :=
     hfnEq.trans (pack_getElem_congr (pack_getElem_congr hcts rfl _ _) rfl _ _)
-  have hce := execCall_congr hfns
+  have hce := execCallSp_congr hfns hfsb
     (pcByte >>> 3) hi bank hfnEqP (ps2 w pcByte hf hz) (ps3 w pcByte hf hz)
     hc.hhi hc.hbank hfn (hcalEq ▸ hcal.2.2.1) (hcalEq ▸ hcal.2.2.2)
     ((hct'.2.2 hc.hhi hct'.1 hct'.2.1).2.2 _).1
@@ -490,21 +492,24 @@ public theorem CallBank.execRetK_spec
         k env w pcByte' hi' mem' bank' inv' hlt) := by
   unfold CallBank.execRetK
   dsimp only
-  erw [CallBank.execRetByteCPS_eq]
+  erw [CallBank.execRetSpByteCPS_eq]
   have hm := (checkPacked_sound hchk).1
+  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
+  have hfsb : env.fnStackBytes = P.fnStackBytes := henv ▸ checkMeta_fnStackBytes_eq hm
   have hp := packLoopInv_props inv
   have hhi : hi.size < USize.size := hp.2.1
   have hbank : CallBankOk bank := hp.2.2.1
   have hz : w.size < packWordsLimit := hp.2.2.2.1
   have hf : pcByte.toNat + 8 ≤ w.size := hOpEx.1
   have hOp : pb0 w hf = 68 := hOpEx.2
-  have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables⟩
+  have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
       ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
       (.ret (ps1 w pcByte hf hz)) :=
     let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
     cast_hins (dec_op68 hOp hdec) hins
   have hstep : ∀ (o : BankOut)
-      (ho : CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = o),
+      (ho : CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+        (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = o),
       PackStepSpec P pcByte hi mem bank (bankOutToByte o) := fun o ho => by
     refine PackStepSpec.of_packedStepRel fun pc hpcEq hc => ?_
     have hpcSame : pc = pcByte >>> 3 := by rw [hpcEq, pack_pcByte_shr3 hm hc.hpc]
@@ -518,14 +523,19 @@ public theorem CallBank.execRetK_spec
     rw [stepBank_of_instr_eq hc h (cast_hins h hc.hins)]
     dsimp only [stepBankAux, isCallOrRet]
     simp only [Bool.true_eq_false, ↓reduceDIte]
-    rw [ho]
+    have hre := execRetSp_congr hfns hfsb (pcByte >>> 3) hi mem bank
+      (ps1 w pcByte hf hz) hc.hhi hc.hbank hret.1 hret.1 hret.2 hret.2
+    rw [← hre, ho]
   have hfin : ∀ (o : BankOut)
-      (ho : CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = o)
+      (ho : CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+        (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = o)
       (fD : (rs : List UInt64) → (mem' : ByteArray) →
-        CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = .done rs mem' →
+        CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+          (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = .done rs mem' →
         List UInt64 × ByteArray)
       (fN : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
-        CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 =
+        CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+          (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 =
           .next pc' hi' mem' bank' →
         List UInt64 × ByteArray),
       (∀ rs mem' h, fD rs mem' h = (rs, mem')) →
@@ -533,12 +543,14 @@ public theorem CallBank.execRetK_spec
         fN pc' hi' mem' bank' h = k env w (pc' <<< 3) hi' mem' bank' inv' hlt) →
       (∃ rs mem', PackStepSpec P pcByte hi mem bank (.done rs mem') ∧
         @BankOut.casesOn
-          (fun x => CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = x →
+          (fun x => CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+            (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = x →
             List UInt64 × ByteArray) o fD fN ho = (rs, mem')) ∨
       (∃ pcByte' hi' mem' bank' inv' hlt,
         PackStepSpec P pcByte hi mem bank (.next pcByte' hi' mem' bank') ∧
         @BankOut.casesOn
-          (fun x => CallBank.execRet hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = x →
+          (fun x => CallBank.execRetSp env.fns env.fnStackBytes (pcByte >>> 3) hi mem bank
+            (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2 = x →
             List UInt64 × ByteArray) o fD fN ho = k env w pcByte' hi' mem' bank' inv' hlt) := by
     intro o ho fD fN hD hN
     cases o with
@@ -576,20 +588,20 @@ public theorem CallBank.execRetKNext_spec
 
 
 public theorem stepPackColdInv_eq {P : Prog} {env : PackEnv} (hfns : env.fns = P.fns)
-    (hct : env.callTables = P.callTables)
+    (hct : env.callTables = P.callTables) (hfsb : env.fnStackBytes = P.fnStackBytes)
     (pc : USize) (hi mem : ByteArray) (bank : CallBank)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (idx : UInt32) (hidx : idx.toNat < env.cold.size)
-    (hs1 : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables⟩
+    (hs1 : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
       ⟨pc, hi, mem, bank.toStack, bank.retCount⟩
       (env.cold[idx.toNat]'hidx))
     (hs2 : VM.InstrSafe P ⟨pc, hi, mem, bank.toStack, bank.retCount⟩
       (env.cold[idx.toNat]'hidx)) :
     stepPackColdInv env pc hi mem bank hmem hhi hbank idx hidx hs1 =
-      stepPackCold P env hfns hct pc hi mem bank hmem hhi hbank idx hidx hs2 := by
+      stepPackCold P env hfns hct hfsb pc hi mem bank hmem hhi hbank idx hidx hs2 := by
   unfold stepPackColdInv stepPackCold
   exact congrArg bankOutToByte
-    (stepBankAux_congr_prog rfl hfns rfl hct pc hi mem bank hmem hhi hbank _ _ _)
+    (stepBankAux_congr_prog rfl hfns rfl hct rfl hfsb pc hi mem bank hmem hhi hbank _ _ _)
 
 
 public theorem stepPackLimbStdInv_eq {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
@@ -603,6 +615,8 @@ public theorem stepPackLimbStdInv_eq {P : Prog} {pp : PackedProg} (hchk : checkP
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq (checkPacked_sound hchk).1
   have hct : env.callTables = P.callTables :=
     henv ▸ checkMeta_callTables_eq (checkPacked_sound hchk).1
+  have hfsb : env.fnStackBytes = P.fnStackBytes :=
+    henv ▸ checkMeta_fnStackBytes_eq (checkPacked_sound hchk).1
   unfold stepPackLimbStdInv stepPackLimbStd
   dsimp only
   split
@@ -615,7 +629,7 @@ public theorem stepPackLimbStdInv_eq {P : Prog} {pp : PackedProg} (hchk : checkP
     · next _ _ _ heq2 => cases heq.symm.trans heq2
     · next _ _ heq2 =>
         cases heq.symm.trans heq2
-        exact stepPackColdInv_eq hfns hct _ _ _ _ _ _ _ _ _ _ _
+        exact stepPackColdInv_eq hfns hct hfsb _ _ _ _ _ _ _ _ _ _ _
 
 
 
@@ -644,7 +658,7 @@ local macro "arm_sup" hOp:ident hchk:ident hp:ident thm:ident : tactic =>
 private def isValidPackOp (op : UInt8) : Bool :=
   (op.toNat < 127 && op != 49 && op != 101 && op != 108 && op != 109 &&
     op != 122 && op != 124 && op != 125) ||
-  op == 130 || op == 131 ||
+  op == 130 || op == 131 || op == 132 ||
   (136 ≤ op.toNat && op.toNat ≤ 173) || op == 255
 
 private theorem superDescOfOp?_none_of_invalid {op : UInt8} (h : isValidPackOp op = false) :
@@ -662,13 +676,14 @@ private theorem invalid_op_absurd {P : Prog} {pp : PackedProg}
   rw [hOp] at hval
   have hvalid : isValidPackOp op = true := by
     unfold isValidPackOp
-    rcases hval with ⟨hlt, _, hnot⟩ | rfl | rfl | ⟨hlo, hhi⟩ | rfl
+    rcases hval with ⟨hlt, _, hnot⟩ | rfl | rfl | rfl | ⟨hlo, hhi⟩ | rfl
     · have hne : (op != 49 && op != 101 && op != 108 && op != 109 &&
           op != 122 && op != 124 && op != 125) = true := by
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hnot
         simp [hnot]
       simp only [hlt, decide_true, Bool.true_and, Bool.and_assoc] at hne ⊢
       simp [hne]
+    · rfl
     · rfl
     · rfl
     · simp [hlo, (by omega : op.toNat ≤ 173)]
@@ -836,6 +851,14 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op131 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
     exact ⟨rfl, hf, hOp⟩
+  | op132 =>
+    have hB := PackOp.byte_eq hOp
+    dsimp only [stepPackedOp, packArm132]
+    refine pack_single_step hm hs fun hc => ?_
+    have h := dec_op132 hB (hdecBase 132 hB rfl)
+    rw [stepBank_of_instr_eq hc h (cast_hins h hc.hins)]
+    dsimp only [PackOut.ofBankOut, bankOutToByte, stepBankAux, isCallOrRet, packSet1]
+    simp only [Bool.true_eq_false, ↓reduceDIte, pcByte_add8_eq_shl3 hpcB]
   | op136 => arm_op hOp hm hpcB hdecBase packArm136 dec_op136 136
   | op137 => arm_op hOp hm hpcB hdecBase packArm137 dec_op137 137
   | op138 => arm_op hOp hm hpcB hdecBase packArm138 dec_op138 138

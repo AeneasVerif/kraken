@@ -431,7 +431,7 @@ int main(void) {
   lean_array_cptr(fns)[2] = mk_fn_info(10, 3, 0, 2, 4);
   lean_object *empty_arr = lean_alloc_array(0, 0);
 
-  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_object *pp = lean_alloc_ctor(0, 8, 8);
   lean_ctor_set(pp, 0, words);
   lean_ctor_set(pp, 1, consts);
   lean_ctor_set(pp, 2, cold);
@@ -439,6 +439,8 @@ int main(void) {
   lean_ctor_set(pp, 4, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 7, empty_arr);
+  lean_ctor_set_uint64(pp, sizeof(void*) * 8, 0ULL);
   pp->m_rc = 0; /* persistent */
 
   for (int iter = 0; iter < 3; iter++) {
@@ -544,11 +546,13 @@ int main(void) {
   lean_array_cptr(fns)[0] = mk_fn_info(0, 29, 2, 1, 16);
   lean_object *empty_arr = lean_alloc_array(0, 0);
 
-  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_object *pp = lean_alloc_ctor(0, 8, 8);
   lean_ctor_set(pp, 0, words); lean_ctor_set(pp, 1, consts); lean_ctor_set(pp, 2, cold);
   lean_ctor_set(pp, 3, fns); lean_ctor_set(pp, 4, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 7, empty_arr);
+  lean_ctor_set_uint64(pp, sizeof(void*) * 8, 0ULL);
   pp->m_rc = 0;
 
   lean_object *hi = lean_alloc_sarray(1, 128, 128);
@@ -655,11 +659,13 @@ int main(void) {
   lean_array_cptr(fns)[0] = mk_fn_info(0, 50, 17, 1, 32);
   lean_object *empty_arr = lean_alloc_array(0, 0);
 
-  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_object *pp = lean_alloc_ctor(0, 8, 8);
   lean_ctor_set(pp, 0, words); lean_ctor_set(pp, 1, consts); lean_ctor_set(pp, 2, cold);
   lean_ctor_set(pp, 3, fns); lean_ctor_set(pp, 4, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 7, empty_arr);
+  lean_ctor_set_uint64(pp, sizeof(void*) * 8, 0ULL);
   pp->m_rc = 0;
 
   lean_object *hi = lean_alloc_sarray(1, 256, 256);

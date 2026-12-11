@@ -590,7 +590,7 @@ public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = tr
     | none => exact hwf
     | some pair =>
       rcases pair with ⟨builds, tot⟩
-      dsimp only
+      change (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).wf = true
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
       have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
@@ -649,7 +649,7 @@ public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
     | none => exact hc
     | some pair =>
       rcases pair with ⟨builds, tot⟩
-      dsimp only
+      change (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables).closed = true
       obtain ⟨hbsz, htot_lt, htot, hbk⟩ := buildAllFns_inv hb
       have hinv := emitAllFns_inv (fnNames := P.fnNames) (callTables := P.callTables) htot htot_lt
       dsimp only at hinv
@@ -813,6 +813,81 @@ public theorem fuse_closed (P : Prog) (hc : P.closed = true) : (fuse P).closed =
   split
   · exact hc
   · exact fuseAmode_closed_aux _ (cleanProgJmps_closed (fuseCore P) (fuseCore_closed P hc))
+
+private theorem amodePackSlices0_fnStackBytes (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32)) :
+    (amodePackSlices0 fnNames fns slices callTables).fnStackBytes = #[] := by
+  unfold amodePackSlices0
+  have hgo : ∀ i newEntry codeAcc fnsAcc,
+      (amodePackSlices0.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).fnStackBytes =
+        #[] := by
+    intro i
+    induction hrem : fns.size - i generalizing i with
+    | zero =>
+      intro newEntry codeAcc fnsAcc
+      unfold amodePackSlices0.go
+      have hge : ¬ i < fns.size := by omega
+      simp [hge]
+    | succ k ih =>
+      intro newEntry codeAcc fnsAcc
+      unfold amodePackSlices0.go
+      have hlt : i < fns.size := by omega
+      simp only [hlt, ↓reduceDIte]
+      exact ih (i + 1) (by omega) _ _ _
+  exact hgo 0 0 _ _
+
+private theorem foldAmodeProg_fnStackBytes (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (foldAmodeProg P prot wholeFn).fnStackBytes = #[] := by
+  unfold foldAmodeProg
+  split
+  · exact hns
+  · dsimp only; split
+    · exact hns
+    · split <;> exact hns
+
+private theorem elimDeadProg1_fnStackBytes (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (elimDeadProg1 P prot wholeFn).1.fnStackBytes = #[] := by
+  unfold elimDeadProg1
+  split
+  · exact hns
+  · dsimp only; split
+    · exact hns
+    · split
+      · exact amodePackSlices0_fnStackBytes ..
+      · exact hns
+
+private theorem fuseAmode_fnStackBytes_aux (P : Prog) (hns : P.fnStackBytes = #[]) :
+    (fuseAmode P).fnStackBytes = #[] := by
+  rcases fuseAmode_step_eq_aux P with
+    h | ⟨prot, wholeFn, P1, r2, r3, r4, r5, hP1, hr2, hr3, hr4, hr5, h⟩
+  · rw [h]; exact hns
+  · have h1 : P1.fnStackBytes = #[] := hP1 ▸ foldAmodeProg_fnStackBytes P prot wholeFn hns
+    have h2 : r2.1.fnStackBytes = #[] := hr2 ▸ elimDeadProg1_fnStackBytes P1 prot wholeFn h1
+    have h3 : r3.1.fnStackBytes = #[] := hr3 ▸ elimDeadProg1_fnStackBytes r2.1 r2.2.1 wholeFn h2
+    have h4 : r4.1.fnStackBytes = #[] := hr4 ▸ elimDeadProg1_fnStackBytes r3.1 r3.2.1 wholeFn h3
+    have h5 : r5.1.fnStackBytes = #[] := hr5 ▸ elimDeadProg1_fnStackBytes r4.1 r4.2.1 wholeFn h4
+    rcases h with h | h | h | h <;> rw [h]
+    · exact h2
+    · exact h3
+    · exact h4
+    · exact h5
+
+/-- `fuse` preserves `fnStackBytes = #[]`. -/
+public theorem fuse_fnStackBytes (P : Prog) (hns : P.fnStackBytes = #[]) :
+    (fuse P).fnStackBytes = #[] := by
+  have hfc : ∀ Q : Prog, Q.fnStackBytes = #[] → (fuseCore Q).fnStackBytes = #[] := fun Q hq => by
+    unfold fuseCore; split; · exact hq
+    · cases buildAllFns Q 0 #[] 0 false with
+      | none => exact hq
+      | some pair => rcases pair with ⟨_, _⟩; simp [Prog.copyStackMeta, hq]
+  have hcp : ∀ Q : Prog, Q.fnStackBytes = #[] → (cleanProgJmps Q).fnStackBytes = #[] :=
+      fun Q hq => by
+    unfold cleanProgJmps; split; · exact hq
+    · dsimp only; split <;> simp [packSlicesFor, Prog.copyStackMeta, hq]
+  unfold fuse; split; · exact hns
+  · exact fuseAmode_fnStackBytes_aux _ (hcp (fuseCore P) (hfc P hns))
 
 /-! ## 4. Algebraic & Comparison Equivalence Helpers -/
 

@@ -19,6 +19,9 @@ public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileSound
 public import LeanQbe.T.FastInterp.CompileSoundCall
 public import LeanQbe.T.FastInterp.CompileSoundCommon
+public import LeanQbe.T.FastInterp.CompileStack
+public import LeanQbe.T.FastInterp.CompileStackSound
+public import LeanQbe.T.FastInterp.CompileStackWfLemmas
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Core.AVMState
 public import LeanQbe.T.FastInterp.Core.Slot

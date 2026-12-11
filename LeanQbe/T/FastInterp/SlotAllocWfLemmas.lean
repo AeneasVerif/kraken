@@ -239,7 +239,7 @@ private theorem emitAllSlotFns_aux (fnNames : Array String) (builds : Array FnSl
         Array.getElem_map]; rfl
   · have hstep :
         emitAllSlotFns fnNames builds i (prefixSlotSize builds i) codeAcc fnsAcc callTables =
-        ⟨codeAcc, fnsAcc, fnNames, callTables⟩ := by
+        ⟨codeAcc, fnsAcc, fnNames, callTables, #[], 0⟩ := by
       conv => lhs; unfold emitAllSlotFns
       simp only [hi, ↓reduceDIte]
     have hi_eq : i = builds.size := by omega
@@ -337,7 +337,7 @@ public structure SlotAllocCtx (P : Prog) where
 namespace SlotAllocCtx
 
 public abbrev P' {P : Prog} (ctx : SlotAllocCtx P) : Prog :=
-  emitAllSlotFns P.fnNames ctx.builds 0 0 #[] #[] P.callTables
+  Prog.copyStackMeta P (emitAllSlotFns P.fnNames ctx.builds 0 0 #[] #[] P.callTables)
 public theorem P'_callTables {P : Prog} (ctx : SlotAllocCtx P) :
     ctx.P'.callTables = P.callTables :=
   emitAllSlotFns_callTables P.fnNames ctx.builds 0 0 #[] #[] P.callTables
@@ -356,7 +356,7 @@ public abbrev b {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat} (hidx : idx < P.fn
 public theorem P'_fns_sz {P : Prog} (ctx : SlotAllocCtx P) : ctx.P'.fns.size = P.fns.size := by
   have ⟨hbsz, hlt, heq, _⟩ := buildAllSlotFns_inv ctx.hbuild
   have h1 := (emitAllSlotFns_inv (fnNames := P.fnNames) (callTables := P.callTables) heq hlt).2.1
-  dsimp only [SlotAllocCtx.P'] at h1 ⊢; rw [h1, hbsz]
+  dsimp only [SlotAllocCtx.P', Prog.copyStackMeta] at h1 ⊢; rw [h1, hbsz]
 
 public abbrev fn' {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat} (hidx : idx < P.fns.size) :
     FnInfo := ctx.P'.fns[idx]'(ctx.P'_fns_sz ▸ hidx)
@@ -369,7 +369,8 @@ private theorem P'_code_sz {P : Prog} (ctx : SlotAllocCtx P) :
     ctx.P'.code.size = prefixSlotSize ctx.builds ctx.builds.size ∧ ctx.P'.code.size < 2 ^ 32 := by
   have ⟨_, hlt, heq, _⟩ := buildAllSlotFns_inv ctx.hbuild
   have hcs := (emitAllSlotFns_inv (fnNames := P.fnNames) (callTables := P.callTables) heq hlt).2.2.1
-  dsimp only [SlotAllocCtx.P'] at hcs ⊢; rw [hcs]; exact ⟨by simp [prefixSlotSize, heq], hlt⟩
+  dsimp only [SlotAllocCtx.P', Prog.copyStackMeta] at hcs ⊢; rw [hcs]
+  exact ⟨by simp [prefixSlotSize, heq], hlt⟩
 
 public theorem fn'_info {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat} (hidx : idx < P.fns.size) :
     (ctx.fn' hidx).entry.toNat = prefixSlotSize ctx.builds idx ∧
@@ -387,7 +388,9 @@ public theorem fn'_info {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat} (hidx : id
       idx (hbsz ▸ hidx)
   refine ⟨he, hcl, ha.trans (congrArg FnInfo.arity hbfn),
     hrc.trans (congrArg FnInfo.retCount hbfn), hns, fun j hj => ?_⟩
-  have hc := hcode j hj; rw [hbfn] at hc; rw [he]; exact hc
+  have hc := hcode j hj; rw [hbfn] at hc
+  have he' : (ctx.fn' hidx).entry.toNat = prefixSlotSize ctx.builds idx := he
+  rw [he']; exact hc
 
 public theorem code_get {P : Prog} (ctx : SlotAllocCtx P) {idx : Nat} (hidx : idx < P.fns.size)
     {k : Nat} (hk : k < (ctx.slice hidx).size) :
@@ -501,6 +504,16 @@ private theorem wfRange_of_ctx {P : Prog} (ctx : SlotAllocCtx P) {k : Nat} (hk :
           (ctx.fn' hk).entry.toNat + (start + 1) by omega]
       exact ih (start + 1) (by omega)
 
+/-- `slotAlloc P` preserves `fnStackBytes = #[]`. -/
+public theorem slotAlloc_fnStackBytes (P : Prog) (hns : P.fnStackBytes = #[]) :
+    (slotAlloc P).fnStackBytes = #[] := by
+  unfold slotAlloc
+  split
+  · exact hns
+  · cases buildAllSlotFns P 0 #[] 0 false with
+    | none => exact hns
+    | some pair => rcases pair with ⟨_, _⟩; simp [Prog.copyStackMeta, hns]
+
 /-- `slotAlloc P` preserves `Prog.wf`. -/
 public theorem slotAlloc_wf (P : Prog) (hwf : P.wf = true) : (slotAlloc P).wf = true := by
   unfold slotAlloc
@@ -564,7 +577,19 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
           (ctx.b hk).pre[(ctx.b hk).pre.size - 1]'hsub_lt := by simp [Array.getD, hsub_lt]
       rwa [hgd] at hlast_term
 
-/-! ## 2. Descriptor-Level Slot/Target Remapping Bridges -/
+public theorem slotAllocCtx_sameStackMeta {P : Prog} (ctx : SlotAllocCtx P) :
+    SameStackMeta P ctx.P' := by
+  refine sameStackMeta_of_gated ctx.P'_fns_sz ?_ rfl rfl
+  refine checkFnContig_of_prefix ctx.P'.fns (prefixSlotSize ctx.builds)
+    (by simp [prefixSlotSize]) ?_
+  intro i hi
+  have hip : i < P.fns.size := ctx.P'_fns_sz ▸ hi
+  have hib : i < ctx.builds.size := ctx.builds_sz ▸ hip
+  obtain ⟨he, hcl, _, _, _, _⟩ := ctx.fn'_info hip
+  have hpre_pos := (checkFnSlotAlloc_spec (ctx.alloc_ok hip)).2.1
+  refine ⟨?_, he, ?_⟩
+  · rw [hcl]; exact hpre_pos
+  · rw [hcl]; exact prefixSlotSize_succ hib
 
 @[expose] public def saDescrRemap (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Descr → Descr
   | .const _ v => .const d0 v
@@ -592,6 +617,7 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
   | .brcI p a imm tgt => .brcI p (src a) imm tgt
   | .brv p b i tgt => .brv p (src b) (src i) tgt
   | .incbr i lim tgt => .incbr (src i) (src lim) tgt
+  | .stackAddr _ off => .stackAddr d0 off
 
 @[expose] public def saDescrRemapTgt (pm : Array Nat) (e ne : Nat) : Descr → Descr
   | .br c tgt => .br c (UInt32.ofNat (ne + pm.getD (tgt.toNat - e) 0))
@@ -603,7 +629,7 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
 
 @[expose] public def saDescrForEachUse (fns : Array FnInfo) (c : FnInfo) (p : Nat → Bool) :
     Descr → Bool
-  | .const _ _ | .br none _ | .trap => true
+  | .const _ _ | .stackAddr _ _ | .br none _ | .trap => true
   | .un _ _ a | .binI _ _ a _ | .ld _ _ _ a _ | .ldd _ _ a _ _
   | .br (some a) _ | .brcI _ a _ _ => p a.toNat
   | .bin _ _ a b | .binTrap _ _ a b | .bin2 _ _ _ a b | .st _ a b | .ldx _ _ _ a b _ _
@@ -620,7 +646,7 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
 @[expose] public def saDescrDef0? : Descr → Option Slot
   | .const d _ | .un _ d _ | .bin _ d _ _ | .binI _ d _ _ | .binTrap _ d _ _ | .tern _ d _ _ _
   | .bin2 _ d _ _ _ | .tern2 _ d _ _ _ _ | .ld _ _ d _ _ | .ldx _ _ d _ _ _ _ | .ldd _ d _ _ _
-  | .incbr d _ _ => some d
+  | .incbr d _ _ | .stackAddr d _ => some d
   | _ => none
 
 @[expose] public def saDescrDef1? : Descr → Option Slot
@@ -629,7 +655,8 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
 
 @[expose] public def saDescrIsDefSlot (fns : Array FnInfo) (v : Nat) : Descr → Bool
   | .const d _ | .un _ d _ | .bin _ d _ _ | .binI _ d _ _ | .binTrap _ d _ _ | .tern _ d _ _ _
-  | .ld _ _ d _ _ | .ldx _ _ d _ _ _ _ | .ldd _ d _ _ _ | .incbr d _ _ => v == d.toNat
+  | .ld _ _ d _ _ | .ldx _ _ d _ _ _ _ | .ldd _ d _ _ _ | .incbr d _ _ | .stackAddr d _ =>
+    v == d.toNat
   | .bin2 _ d0 d1 _ _ | .tern2 _ d0 d1 _ _ _ => v == d0.toNat || v == d1.toNat
   | .call fnIdx _ retBase =>
     match fns[fnIdx.toNat]? with
@@ -663,7 +690,7 @@ public theorem slotAlloc_closed (P : Prog) (hc : P.closed = true) :
   | _ => true
 
 @[expose] public def saDescrSlotWf (fns : Array FnInfo) (c : FnInfo) : Descr → Bool
-  | .const d _ | .br (some d) _ | .brcI _ d _ _ => d.toNat < c.numSlots.toNat
+  | .const d _ | .stackAddr d _ | .br (some d) _ | .brcI _ d _ _ => d.toNat < c.numSlots.toNat
   | .un _ d a | .binI _ d a _ | .ld _ _ d a _ | .st _ d a | .ldd _ d a _ _ | .std _ d a _
   | .brc _ d a _ | .brv _ d a _ | .incbr d a _ =>
     d.toNat < c.numSlots.toNat && a.toNat < c.numSlots.toNat

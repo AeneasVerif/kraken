@@ -52,6 +52,7 @@ inductive Descr where
   | brcI (p : UInt64 → UInt64 → Bool) (a : Slot) (imm : UInt64) (tgt : UInt32)
   | brv (p : UInt64 → Bool) (b i : Slot) (tgt : UInt32)
   | incbr (i lim : Slot) (tgt : UInt32)
+  | stackAddr (d : Slot) (off : UInt32)
 
 /-- Map every `Instr` constructor to its proof-level `Descr`. -/
 def Instr.sem : Instr → Descr
@@ -142,6 +143,7 @@ def Instr.sem : Instr → Descr
   | .jsgt8 a tgt => .brcI (fun x _ => isSgt8 x) a 0 tgt
   | .jslt8 a tgt => .brcI (fun x _ => isSlt8 x) a 0 tgt
   | .incjlt i lim tgt => .incbr i lim tgt
+  | .stackAddr d off => .stackAddr d off
 
 /-! ## IR Value Encoding / Decoding -/
 
@@ -324,6 +326,9 @@ def dstep (P : Prog) (d : Descr) (s : State) : StepResult :=
     let f' := frameSet s.frame i vi
     let vlim := frameGet f' lim
     .next { s with pc := if vi < vlim then tgt.toNat else s.pc + 1, frame := f' }
+  | .stackAddr dst off =>
+    let v := P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64
+    .next { s with pc := s.pc + 1, frame := frameSet s.frame dst v }
 
 /-- Single-step execution of `AVM` via `Instr.sem`. -/
 def step (P : Prog) (s : State) : StepResult :=

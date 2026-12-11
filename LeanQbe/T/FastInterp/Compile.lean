@@ -459,7 +459,7 @@ def instrReqSlots (fnMeta : Array (Nat × Nat)) (retCount : Nat) : Instr → Nat
   | .ld1 d a _ | .ld2 d a _ | .ld4 d a _ | .ld8 d a _ | .ldBool d a
   | .st1 d a | .st2 d a | .st4 d a | .st8 d a =>
     max (d.toNat + 1) (a.toNat + 1)
-  | .movI d _ | .jnz d _ => d.toNat + 1
+  | .movI d _ | .stackAddr d _ | .jnz d _ => d.toNat + 1
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>
     max (max (d.toNat + 1) (c.toNat + 1)) (max (a.toNat + 1) (b.toNat + 1))
   | .addc d0 d1 a b c _ _ | .subb d0 d1 a b c _ =>

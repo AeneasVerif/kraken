@@ -418,7 +418,8 @@ def fuseCore (P : Prog) : Prog :=
   else
     match buildAllFns P 0 #[] 0 false with
     | none => P
-    | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables
+    | some (builds, _) =>
+      Prog.copyStackMeta P (emitAllFns P.fnNames builds 0 0 #[] #[] P.callTables)
 
 /-- Set the local/branch target PC of any jump or branch instruction `ins`. -/
 def jmpSetTgt (ins : Instr) (tgt : UInt32) : Instr :=
@@ -870,13 +871,17 @@ def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
   let tot := slices.foldl (fun acc s => acc + s.size) 0
   go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
 
+/-- Pack `0`-based slices for `P`, preserving `P`'s active stack-slab metadata. -/
+@[inline] def packSlicesFor (P : Prog) (slices : Array (Array Instr)) : Prog :=
+  Prog.copyStackMeta P (packSlicesZero P.fnNames P.fns slices P.callTables)
+
 /-- Post-compile CFG jump threading, peephole cleanup, dead-block pruning, and chain layout
 across every function in `P` (with `wf && closed` guards). -/
 def cleanProgJmps (P : Prog) : Prog :=
   if !P.wf || !progClosed P || P.fns.size == 0 || 2 ^ 32 ≤ totalCodeLen P then P
   else
     let slices := cleanSlicesSeq P
-    let out := packSlicesZero P.fnNames P.fns slices P.callTables
+    let out := packSlicesFor P slices
     if out.wf && progClosed out then out else P
 
 /-- Post-compile verified superinstruction fusion pass (followed by `cleanProgJmps` and
