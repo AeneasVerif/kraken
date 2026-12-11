@@ -6,6 +6,7 @@ module
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
+public import LeanQbe.T.Examples.Crypto.Sha256.Program
 public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.SemExt.CT
@@ -145,36 +146,11 @@ open LeanQbe.T.Examples.Crypto.CtKit
   ⟨"hmac_xor_pad64", [i64, i64, i64], [], hmacXorPad64Body⟩
 /-! ## 3. Constant-Time SHA-256 Compression & Streaming Context (`init`, `update`, `final`) -/
 
-@[expose] public def sha256Round1K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+public abbrev sha256Round1K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (a b c d e f g h kt wt : V i32)
     (k : V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → Expr V L rs) :
     Expr V L rs :=
-  tqbe { %hk:w = add %h, %kt
-    %hkw:w = add %hk, %wt
-    %e6:w = rotr %e, 6
-    %e11:w = rotr %e, 11
-    %s1a:w = xor %e6, %e11
-    %e25:w = rotr %e, 25
-    %s1:w = xor %s1a, %e25
-    %hkw_s1:w = add %hkw, %s1
-    %fg:w = xor %f, %g
-    %efg:w = and %e, %fg
-    %ch:w = xor %g, %efg
-    %t1:w = add %hkw_s1, %ch
-    %d1:w = add %d, %t1
-    %a2:w = rotr %a, 2
-    %a13:w = rotr %a, 13
-    %s0a:w = xor %a2, %a13
-    %a22:w = rotr %a, 22
-    %s0:w = xor %s0a, %a22
-    %t1s0:w = add %t1, %s0
-    %bc_or:w = or %b, %c
-    %abc:w = and %a, %bc_or
-    %bc_and:w = and %b, %c
-    %maj:w = or %abc, %bc_and
-    %a1:w = add %t1s0, %maj
-    ⟨k a1 a b c d1 e f g⟩
-  }
+  Sha256.roundDynK a b c d e f g h kt wt k
 @[expose] public def sha256CompressWBody : Func [i64, i64, i64, i64] [] :=
   tqbe(%st:l, %blk:l, %kptr:l, %wptr:l) -> () { %h0:w = load %st
     %p1:l = add %st, 4
@@ -1081,7 +1057,7 @@ private theorem sha256Round1K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : Pos
     {m : Mem 64} {tr : LeakTrace}
     (hk : ∀ a' b' c' d' e' f' g' h', wpGen ObsSem.ct Γ Q X (k a' b' c' d' e' f' g' h') m tr) :
     wpGen ObsSem.ct Γ Q X (sha256Round1K a b c d e f g h kt wt k) m tr := by
-  dsimp only [sha256Round1K]; t_ct_unfold; exact hk _ _ _ _ _ _ _ _
+  dsimp only [sha256Round1K, Sha256.roundDynK]; t_ct_unfold; exact hk _ _ _ _ _ _ _ _
 public theorem sha256CompressW_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, sha256CompressWCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct Γ sha256CompressWBody xs m tr Q X := by

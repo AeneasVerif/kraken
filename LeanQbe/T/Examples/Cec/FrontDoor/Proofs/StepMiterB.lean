@@ -733,9 +733,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
   rintro ⟨cx, ⟨⟩⟩ m Q X
     ⟨s, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
       hdr0, hdr1, rm, aig0Bs, aig1Bs, R, hInit, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t2 := hInit.2.2
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
   have hRmap := t2.1
   have t6 := t2.2.2.2.2
   have hI0 := t6.2.1
@@ -753,9 +751,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
   have hLay := t26.2.2.2.2.2.2
   have hRmLen := hLay.2.2.1
   have hRmNw := hLay.2.2.2.2.2.2.2.1
-  rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
-  rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
-  clear hInit t2 t6 t11 t18 t26 hLay hHdr0 hHdr1
+  clear t2 t6 t11 t18 t26 hLay
   have hRmWf := parseRMap_wf hRmap
   have hRmSz : rm.entries.size = hdr1.L := hRmWf.entries_sz
   unfold aigerMaxM at hM0Max hM1Max

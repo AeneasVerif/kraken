@@ -309,7 +309,8 @@ theorem takeBits_buf_5 (bytes : ByteArray) (off : Nat) (b0 b1 b2 b3 b4 : Bool)
   (stepLegacyPrefix FieldEnv.empty b).isNone &&
   !(0x40 ≤ b && b ≤ 0x4F) &&
   (b != 0xC4) &&
-  (b != 0xC5)
+  (b != 0xC5) &&
+  (b != 0x62)
 
 private theorem stepLegacyPrefix_none_iff (env : FieldEnv) (b : UInt8) :
     stepLegacyPrefix env b = none ↔ stepLegacyPrefix FieldEnv.empty b = none := by
@@ -334,10 +335,11 @@ private theorem isOpcodeHead_parts {b0 : UInt8} (hop : isOpcodeHeadByte b0 = tru
     stepLegacyPrefix FieldEnv.empty b0 = none ∧
     !(0x40 ≤ b0 && b0 ≤ 0x4F) = true ∧
     (b0 != 0xC4) = true ∧
-    (b0 != 0xC5) = true := by
+    (b0 != 0xC5) = true ∧
+    (b0 != 0x62) = true := by
   unfold isOpcodeHeadByte at hop
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hop
-  exact ⟨hop.1.1.1, hop.1.1.2, hop.1.2, hop.2⟩
+  exact ⟨hop.1.1.1.1, hop.1.1.1.2, hop.1.1.2, hop.1.2, hop.2⟩
 
 private theorem resetRex_of_zero {env : FieldEnv} (h : env.get "REX" = 0) :
     resetRex env = env := by
@@ -405,7 +407,7 @@ theorem evalSpinePrefix_legacy (h66 hF3 : Bool) (rex? : Option (Bool × Bool × 
     evalSpinePrefix (ByteArray.mk (encodeSpine (.legacy h66 hF3 rex?) ++ b0 :: brest).toArray) =
       some (.legacy, mp, expectedLegacyEnv h66 hF3 rex? mp,
         (encodeSpine (.legacy h66 hF3 rex?)).length) := by
-  have ⟨hnone, _, hnec4, hnec5⟩ := isOpcodeHead_parts hop
+  have ⟨hnone, _, hnec4, hnec5, hne62⟩ := isOpcodeHead_parts hop
   let env0 := ((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1
   have hr0 : env0.get "REX" = 0 := rfl
   have hr66 : ((env0.set "OSZ" 1).set "PREFIX66" 1).get "REX" = 0 := rfl
@@ -494,7 +496,8 @@ theorem evalSpinePrefix_legacy (h66 hF3 : Bool) (rex? : Option (Bool × Bool × 
   rw [hrb]
   have hneC4 : (b0 == 0xC4) = false := by simpa [bne_iff_ne] using hnec4
   have hneC5 : (b0 == 0xC5) = false := by simpa [bne_iff_ne] using hnec5
-  simp only [hneC4, hneC5, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmp]
+  have hne62' : (b0 == 0x62) = false := by simpa [bne_iff_ne] using hne62
+  simp only [hneC4, hneC5, hne62', Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmp]
   cases rex? <;> rfl
 
 theorem evalSpinePrefix_vex3 (r x b : Bool) (mmmmm : BitVec 5) (w : Bool)
@@ -622,6 +625,59 @@ theorem evalSpinePrefix_vexAvx (r x b : Bool) (mmmmm : BitVec 5) (w : Bool)
       cases r <;> cases x <;> cases b <;> simp <;> omega
     rw [hmap]
     rfl
+
+theorem evalSpinePrefix_evex (r r4 x b : Bool) (map : BitVec 3) (w : Bool)
+    (vvvv : BitVec 4) (v4 : Bool) (pp : BitVec 2)
+    (z : Bool) (vl : BitVec 2) (bcrc : Bool) (aaa : BitVec 3) (hmap : map.toNat < 4)
+    (body : List UInt8) :
+    let sp := Spine.evex r r4 x b map w vvvv v4 pp z vl bcrc aaa
+    let env0 := ((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1
+    let p0 := UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+      (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat)
+    let p1 := UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + 4 + pp.toNat)
+    let p2 := UInt8.ofNat ((if z then 128 else 0) + vl.toNat * 32 +
+      (if bcrc then 16 else 0) + (if v4 then 0 else 1) * 8 + aaa.toNat)
+    evalSpinePrefix (ByteArray.mk (encodeSpine sp ++ body).toArray) =
+      some (.evex, map.toNat, decodeEvex env0 p0 p1 p2, 4) := by
+  intro sp env0 p0 p1 p2
+  have henc : encodeSpine sp = [0x62, p0, p1, p2] := rfl
+  have hscan : scanLegacyPrefixes (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 env0 14 =
+      (env0, 0) := by
+    rw [henc]
+    exact scanLegacyPrefixes_stop [] 0x62 (p0 :: p1 :: p2 :: body) _ 14 (by omega) (by decide)
+  unfold evalSpinePrefix
+  dsimp only
+  rw [hscan]
+  have hr0 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 0 = some 0x62 := by
+    rw [henc]; exact readByteAt?_cons_0 0x62 (p0 :: p1 :: p2 :: body)
+  have hr1 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 1 = some p0 := by
+    rw [henc]; simpa using readByteAt?_append_0 [0x62] (p0 :: p1 :: p2 :: body)
+  have hr2 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 2 = some p1 := by
+    rw [henc]; simpa using readByteAt?_append_0 [0x62, p0] (p1 :: p2 :: body)
+  have hr3 : readByteAt? (ByteArray.mk (encodeSpine sp ++ body).toArray) 3 = some p2 := by
+    rw [henc]; simpa using readByteAt?_append_0 [0x62, p0, p1] (p2 :: body)
+  have hlr :
+      (env0.get "PREFIX66" != 0 || env0.get "OSZ" != 0 ||
+        env0.get "REP" != 0 || env0.get "LOCK" != 0 || env0.get "REX" != 0) = false := by
+    decide
+  have hp0lt : (if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+      (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat < 256 := by
+    cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  have hp0nat : p0.toNat = (if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
+      (if b then 0 else 1) * 32 + (if r4 then 0 else 1) * 16 + map.toNat :=
+    toNat_ofNat_lt_256 hp0lt
+  have hzero : (p0.toNat / 4) % 4 = 0 := by
+    rw [hp0nat]; cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  have hmp : p0.toNat % 8 = map.toNat := by
+    rw [hp0nat]; cases r <;> cases x <;> cases b <;> cases r4 <;> simp <;> omega
+  rw [hr0]; dsimp only
+  rw [hlr]
+  simp only [show ((0x62 : UInt8) == 0xC4) = false from rfl,
+    show ((0x62 : UInt8) == 0xC5) = false from rfl,
+    show ((0x62 : UInt8) == 0x62) = true from rfl,
+    Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+  rw [hr1, hr2, hr3]; dsimp only
+  simp only [hzero, beq_self_eq_true, ↓reduceIte, hmp]
 
 /-! ## 4. `FieldEnv` Readback, `evalModrmTail_encodeRm`, `evalXedMem` & Bounds -/
 
@@ -1000,25 +1056,30 @@ theorem evalModrmTail_mem (pre : List UInt8) (reg3 : BitVec 3) (a : MemAddr) (ta
     rw [hu4]
     simp [expectedMemEnv, u32LE]
 
-@[expose] def expectedXedMem : MemAddr → XedMem
+@[expose] def expectedXedMemScaled (dispScale : Nat) : MemAddr → XedMem
   | .baseDisp base disp =>
     { base? := some (gpr64Names.getD (reg64Index base) "RAX")
     , index? := none, scale := 1
     , disp := match disp with | .none => 0 | .disp8 d => d.toNat | .disp32 d => d.toNat
-    , dispWidth := match disp with | .none => 0 | .disp8 _ => 8 | .disp32 _ => 32 }
+    , dispWidth := match disp with | .none => 0 | .disp8 _ => 8 | .disp32 _ => 32
+    , dispScale }
   | .sib base idx sc disp =>
     { base? := some (gpr64Names.getD (reg64Index base) "RAX")
     , index? := some (gpr64Names.getD (reg64Index idx) "RAX")
     , scale := 1 <<< (encScale sc).toNat
     , disp := match disp with | .none => 0 | .disp8 d => d.toNat | .disp32 d => d.toNat
-    , dispWidth := match disp with | .none => 0 | .disp8 _ => 8 | .disp32 _ => 32 }
+    , dispWidth := match disp with | .none => 0 | .disp8 _ => 8 | .disp32 _ => 32
+    , dispScale }
   | .idxOnly idx sc d32 =>
     { base? := none
     , index? := some (gpr64Names.getD (reg64Index idx) "RAX")
     , scale := 1 <<< (encScale sc).toNat
-    , disp := d32.toNat, dispWidth := 32 }
+    , disp := d32.toNat, dispWidth := 32, dispScale }
   | .ripRel d32 =>
-    { base? := some "RIP", index? := none, scale := 1, disp := d32.toNat, dispWidth := 32 }
+    { base? := some "RIP", index? := none, scale := 1, disp := d32.toNat, dispWidth := 32
+    , dispScale }
+
+@[expose] def expectedXedMem (a : MemAddr) : XedMem := expectedXedMemScaled 1 a
 
 private theorem rexb_regLo3_eq (r : Reg64) :
     (if regHi1 r then 1 else 0) * 8 + (regLo3 r).toNat = reg64Index r := by
@@ -1037,7 +1098,10 @@ theorem evalXedMem_expectedMemEnv (env : FieldEnv) (a : MemAddr)
     (hb : env.get "REXB" = if (addrRexXB a).2 then 1 else 0)
     (hd0 : env.get "DISP" = 0)
     (hdw0 : env.get "DISP_WIDTH" = 0) :
-    evalXedMem (expectedMemEnv env a) = expectedXedMem a := by
+    evalXedMem (expectedMemEnv env a) =
+      expectedXedMemScaled
+        (if env.get "VEXVALID" == 2 then (env.get "ELEMENT_SIZE" * env.get "NELEM") / 8 else 1)
+        a := by
   rcases a with ⟨base, disp⟩ | ⟨base, idx, sc, disp⟩ | ⟨idx, sc, d32⟩ | ⟨d32⟩
   · have hxb : (addrRexXB (.baseDisp base disp)).1 = false ∧
         (addrRexXB (.baseDisp base disp)).2 = regHi1 base := ⟨rfl, rfl⟩
@@ -1046,7 +1110,7 @@ theorem evalXedMem_expectedMemEnv (env : FieldEnv) (a : MemAddr)
     · have hbase4 : (if regHi1 base then 1 else 0) * 8 + 4 = reg64Index base :=
         regHi1_add4_of_rsp_r12 hsp
       cases disp <;>
-        simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem, hsp,
+        simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled, hsp,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, hrm, rmRmVal, hx, hb, hd0, hdw0, hbase4]
     · have hspF : (base == .rsp || base == .r12) = false := Bool.eq_false_iff.mpr hsp
       have hrm4 : (regLo3 base).toNat ≠ 4 := by
@@ -1056,13 +1120,13 @@ theorem evalXedMem_expectedMemEnv (env : FieldEnv) (a : MemAddr)
         simp only [validMemAddr, Bool.and_eq_true] at hval
         exact regLo3_ne5_of hval.1 hval.2
       cases disp
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem, hspF,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled, hspF,
           hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hrm4, hb, hd0, hdw0,
           hmod5 rfl, rexb_regLo3_eq base]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem, hspF,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled, hspF,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hrm4, hb,
           rexb_regLo3_eq base]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem, hspF,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled, hspF,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hrm4, hb,
           rexb_regLo3_eq base]
   · have hidxR : (idx != .rsp) = true := by
@@ -1084,42 +1148,42 @@ theorem evalXedMem_expectedMemEnv (env : FieldEnv) (a : MemAddr)
     · simp only [hhiI, Bool.false_eq_true, ↓reduceIte] at hx h2
       simp only [hhiB, Bool.false_eq_true, ↓reduceIte] at hb h1
       cases disp
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, hd0, hdw0,
           h1, h2, hne4, hmod5 rfl]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
     · simp only [hhiI, Bool.false_eq_true, ↓reduceIte] at hx h2
       simp only [hhiB, ↓reduceIte] at hb h1
       cases disp
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, hd0, hdw0,
           h1, h2, hne4, hmod5 rfl]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
     · simp only [hhiI, ↓reduceIte] at hx h2
       simp only [hhiB, Bool.false_eq_true, ↓reduceIte] at hb h1
       cases disp
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, hd0, hdw0,
           h1, h2, hne4, hmod5 rfl]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
     · simp only [hhiI, ↓reduceIte] at hx h2
       simp only [hhiB, ↓reduceIte] at hb h1
       cases disp
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, hd0, hdw0,
           h1, h2, hne4, hmod5 rfl]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
-      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMem,
+      · simp +decide [evalXedMem, expectedMemEnv, applyDispEnv, expectedXedMemScaled,
           FieldEnv.get_set_iff, hasz0, hm, rmModVal, dispMod, hrm, rmRmVal, hx, hb, h1, h2, hne4]
   · have hxb1 : (addrRexXB (.idxOnly idx sc d32)).1 = regHi1 idx := rfl
     rw [hxb1] at hx
@@ -1128,12 +1192,12 @@ theorem evalXedMem_expectedMemEnv (env : FieldEnv) (a : MemAddr)
     have h2 := rexb_regLo3_eq idx
     cases hhiI : regHi1 idx
     · simp only [hhiI, Bool.false_eq_true, ↓reduceIte] at hx h2
-      simp +decide [evalXedMem, expectedMemEnv, expectedXedMem, FieldEnv.get_set_iff,
+      simp +decide [evalXedMem, expectedMemEnv, expectedXedMemScaled, FieldEnv.get_set_iff,
         hasz0, hm, rmModVal, hrm, rmRmVal, hx, h2, hne4]
     · simp only [hhiI, ↓reduceIte] at hx h2
-      simp +decide [evalXedMem, expectedMemEnv, expectedXedMem, FieldEnv.get_set_iff,
+      simp +decide [evalXedMem, expectedMemEnv, expectedXedMemScaled, FieldEnv.get_set_iff,
         hasz0, hm, rmModVal, hrm, rmRmVal, hx, h2, hne4]
-  · simp +decide [evalXedMem, expectedMemEnv, expectedXedMem, FieldEnv.get_set_iff,
+  · simp +decide [evalXedMem, expectedMemEnv, expectedXedMemScaled, FieldEnv.get_set_iff,
       hasz0, hm, rmModVal, hrm, rmRmVal]
 
 end LeanQbe.T.Amd64.AsmV2

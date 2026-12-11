@@ -254,7 +254,7 @@ def run_merge_driver(args: list[str]) -> int:
 ARCH_CORE_EXCLUDE_RE = re.compile(
     r"^(?:Aiger(?:Witness|Bmc)Cert.*|Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|Arisca(?:Native)?Cert|KbNv.*)"
     r"|Cec(?:FrontDoor(?:19)?)?(?:Cert.*|Hyb(?:Guest)?Cert.*|NvTier2.*)?|Determinism"
-    r"|Examples\.Native(?:AriscaCheck|AriscaWasm.*|Cec.*|CheckCoreExt.*|HmacHkdf|SundanceCheck.*)|Kissat.*|LcnfC0.*Cert.*)$"
+    r"|Examples\.Native(?:AriscaCheck|AriscaWasm.*|Cec.*|CheckCoreExt.*|HmacHkdf)|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
 CORE_LIBS: tuple[str, ...] = (

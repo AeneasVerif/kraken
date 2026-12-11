@@ -54,14 +54,14 @@ open LeanQbe.T.Std.BigNum.Proofs
 
 /-! ## 1. Structural, ABI, PrintC & Multi-Target IL Legality Guards -/
 
-#guard biMod.fns.length == 30
-#guard (biMod.fns.map Fn.name).eraseDups.length == 30
+#guard biMod.fns.length == 26
+#guard (biMod.fns.map Fn.name).eraseDups.length == 26
 #guard biMod.checkAcyclic == true
 #guard biMod.externs.isEmpty
 #guard biMod.exits.isEmpty
 
-#guard bigNumMod.fns.length == 44
-#guard (bigNumMod.fns.map Fn.name).eraseDups.length == 44
+#guard bigNumMod.fns.length == 40
+#guard (bigNumMod.fns.map Fn.name).eraseDups.length == 40
 #guard bigNumMod.checkAcyclic == true
 #guard bigNumMod.externs.isEmpty
 #guard bigNumMod.exits.isEmpty

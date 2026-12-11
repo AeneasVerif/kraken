@@ -480,12 +480,17 @@ def tryArgPref (I : Isa) (st : SymState I) (pref : List I.Cond) (preferReg : Boo
         if slotWidthEq w wt then tryVec I st.regs (.immVec w c) (fun v => k (.vec v))
         else none
       | _, _ => none
+  | .float _, .var x => tryVec I st.regs (.var x) (fun v => k (.vec v))
   | .pair a b, .imm c =>
     k (.imm c) <|> match vecWidth? I (.pair a b) with
       | none => none
       | some w =>
         tryVec I st.regs (.immVec w ((toBits (.pair a b) c).setWidth 512)) (fun v => k (.vec v))
-  | .float _, _ => none
+  | .float f, .imm c =>
+    k (.imm c) <|> match vecWidth? I (.float f) with
+      | none => none
+      | some w =>
+        tryVec I st.regs (.immVec w ((toBits (.float f) c).setWidth 512)) (fun v => k (.vec v))
 
 /-- `pickPArgs` variant consulting `I.gpr.prefersRegImm` for argument `idx` (onwards) of `code`. -/
 def pickPArgsCode (I : Isa) (st : SymState I) (pref : List I.Cond) {sig₀ rs₀ : List Ty}
@@ -808,7 +813,8 @@ def isCmpOp {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | [.bits _, .bits _], .cmp _ (.bits _) .bool _ => true
   | _, _ => false
 
-/-- Whether scalar `op` must bypass `opScr?` so flag-output specs (`boolFlagOut?`/`aluZeroOut?`) hold. -/
+/-- Whether scalar `op` must bypass `opScr?` so flag-output specs
+(`boolFlagOut?`/`aluZeroOut?`) hold. -/
 def usePlainOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg I.Reg I.VReg I.Cond) sig)
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) rs) : Bool :=

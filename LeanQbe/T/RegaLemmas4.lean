@@ -954,7 +954,7 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                         (fun x _ hx hge => absurd (hA1.vw_lt x _ hx) (Nat.not_lt.mpr hge))
                         (fun q hq hge => by
                           rcases List.mem_cons.mp hq with h | h
-                          · cases h; exact fun _ _ _ hc => by cases hc
+                          · cases h; intro _ hc; simp [IsVecBankTy] at hc
                           · exact absurd (hA1.ctx_lt q h) (Nat.not_lt.mpr hge))
                     refine { hExt with
                       regs := fun q hq => ?_

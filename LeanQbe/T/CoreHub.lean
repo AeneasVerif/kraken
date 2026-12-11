@@ -148,6 +148,7 @@ public import LeanQbe.T.Frontend.Hare.Std.Bytes
 public import LeanQbe.T.Frontend.Hare.Std.Endian
 public import LeanQbe.T.Frontend.Hare.Std.Hash
 public import LeanQbe.T.Frontend.Hare.Std.Hex
+public import LeanQbe.T.Frontend.Hare.Std.Kit
 public import LeanQbe.T.Frontend.Hare.Std.Pem
 public import LeanQbe.T.Frontend.Hare.Std.Pem.Spec
 public import LeanQbe.T.Frontend.Hare.Std.Strconv
@@ -292,7 +293,6 @@ public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0GrindLemmas
 public import LeanQbe.T.Logic.C0GrindSyntax
 public import LeanQbe.T.Logic.C0GrindTactics
-public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0Switch
@@ -302,6 +302,7 @@ public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalc.C0StepperCore
 public import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 public import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
 public import LeanQbe.T.Logic.FrameCalc.FastProp
@@ -541,7 +542,6 @@ public import LeanQbe.T.RegaLemmas
 public import LeanQbe.T.RegaLemmas0
 public import LeanQbe.T.RegaLemmas1
 public import LeanQbe.T.RegaLemmas2
-public import LeanQbe.T.RegaLemmas3
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RegaLemmas3c
@@ -618,7 +618,6 @@ public import LeanQbe.T.Std.BigNum.Proofs.BigIntProofs
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatOps
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatProofs
-public import LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs
 public import LeanQbe.T.Std.BigNum.Proofs.QDeltaOps
 public import LeanQbe.T.Std.BigNum.Spec
 public import LeanQbe.T.Std.BigNum.Src.BigInt
@@ -650,6 +649,7 @@ public import LeanQbe.T.Std.Containers.Src.HashMap
 public import LeanQbe.T.Std.Containers.Src.RingBuf
 public import LeanQbe.T.Std.Containers.Src.Vec
 public import LeanQbe.T.StepSimp
+public import LeanQbe.T.StepSimpAttr
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.TailDup

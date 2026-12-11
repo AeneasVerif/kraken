@@ -297,38 +297,21 @@ theorem CtxLevels.pushTup {α : Type} :
   | [], _, h => h
   | a :: _, vs, h => CtxLevels.pushTup (vs := ⟨a, vs.length⟩ :: vs) (h.cons a)
 
-theorem ctxTypes_listGet? {α : Type} {f : α → Type} :
-    {Γ : List α} → {vs : List ((a : α) × f a)} → CtxTypes Γ vs →
-    ∀ {i : Nat} {a : α}, listGet? Γ i = some a →
-    ∃ v : f a, listGet? vs i = some ⟨a, v⟩ ∧ i < vs.length
-  | [], [], .nil, _, _, h => nomatch h
-  | a :: _, ⟨_, v⟩ :: vs, .cons _, 0, _, h => by
-    dsimp only [listGet?] at h; cases h
-    exact ⟨v, rfl, Nat.zero_lt_succ _⟩
-  | _ :: _, _ :: _, .cons hrest, i + 1, _, h => by
-    obtain ⟨v, hg, hlt⟩ := ctxTypes_listGet? hrest h
-    exact ⟨v, hg, Nat.succ_lt_succ hlt⟩
+theorem ctxTypes_listGet? {α : Type} {f : α → Type}
+    {Γ : List α} {vs : List ((a : α) × f a)} (hΓ : CtxTypes Γ vs)
+    {i : Nat} {a : α} (h : listGet? Γ i = some a) :
+    ∃ v : f a, listGet? vs i = some ⟨a, v⟩ ∧ i < vs.length :=
+  PassFlatKit.ctxTypes_listGet? hΓ h
 
 theorem checkArg_eq_true_iff {Γ : List Ty} {t : Ty} {idx : Nat} :
-    checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t := by
-  dsimp only [checkArg]
-  cases h : listGet? Γ idx with
-  | none => simp
-  | some t' =>
-    cases hdec : tyDecEq t' t with
-    | isFalse hne => simp [hdec]; exact hne
-    | isTrue heq => subst heq; simp [hdec]
+    checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t :=
+  PassFlatKit.checkArg_var_iff
 
 theorem checkJump_eq_true_iff {Δ : List (List Ty)} {ts : List Ty} {j : Nat} :
     (match listGet? Δ j with
      | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
-     | none => false) = true ↔ listGet? Δ j = some ts := by
-  cases h : listGet? Δ j with
-  | none => simp
-  | some ts' =>
-    cases hdec : listTyDecEq ts' ts with
-    | isFalse hne => simp [hdec]; exact hne
-    | isTrue heq => subst heq; simp [hdec]
+     | none => false) = true ↔ listGet? Δ j = some ts :=
+  PassFlatKit.checkJump_eq_true_iff
 
 private theorem denoteArg_idxArg_inv {Γ : List Ty} {vs : List ((t : Ty) × K t)}
     (hΓ : CtxTypes Γ vs) (hvl : CtxLevels vs) {t : Ty} (a : Arg K t)

@@ -11,6 +11,7 @@ import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.PassFlatKit
+import LeanQbe.T.StepSimp
 import Kraken.Mem
 
 /-!
@@ -40,26 +41,16 @@ namespace CopyWiden
 /-! ## Section 1: Shared Concrete Value, Context Lookup & Address Helpers -/
 
 public theorem lookupL_0 {L : List Ty → Type} {ts : List Ty} (l : L ts)
-    (ls : List ((ts : List Ty) × L ts)) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+    (ls : List ((ts : List Ty) × L ts)) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l :=
+  StepSimp.lookupL_zero l ls
 
 public theorem lookupL_1 {L : List Ty → Type} {ts0 ts1 : List Ty} (l0 : L ts0) (l1 : L ts1)
     (ls : List ((ts : List Ty) × L ts)) :
-    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ls) ts1 1 = some l1 := by
-  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ls) ts1 1 = some l1 :=
+  StepSimp.lookupL_zero l1 ls
 
-public theorem castTy_self {V : Ty → Type} : ∀ (t : Ty) (v : V t), castTy t t v = some v
-  | .bool, _ => rfl
-  | .bits _, _ => by dsimp only [castTy]; rw [dite_eq_left rfl]
-  | .float _, _ => by dsimp only [castTy]; rw [dite_eq_left rfl]
-  | .pair a b, _ => by
-    dsimp only [castTy]
-    cases tyDecEq a a with
-    | isFalse h => exact absurd rfl h
-    | isTrue _ =>
-      cases tyDecEq b b with
-      | isFalse h => exact absurd rfl h
-      | isTrue _ => rfl
+public theorem castTy_self {V : Ty → Type} (t : Ty) (v : V t) : castTy t t v = some v :=
+  StepSimp.castTy_self t v
 
 public theorem arg_val_var {t : Ty} (v : Val t) : (Arg.var v).val = v := rfl
 public theorem arg_val_imm {t : Ty} (v : Val t) : (Arg.imm (V := Val) v).val = v := rfl
@@ -70,9 +61,8 @@ public theorem wp_let_op1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (denote Val Cont (.let_ (op1 code a) k) vs ls) m =
       match denoteArg vs a with
       | some va => code.wp (va.val, ()) fun xs => wp Γ Q X (denote Val Cont k (pushTup xs vs) ls) m
-      | none => False := by
-  rw [denote_let_eq]; dsimp only [op1]; rw [denoteArgs_singleton_eq]
-  cases denoteArg vs a <;> rfl
+      | none => False :=
+  StepSimp.wp_denote_let_op1 code a k vs ls m
 
 public theorem wp_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {t1 t2 : Ty}
     (code : OpCode [t1, t2] ts) (a : Arg K t1) (b : Arg K t2) (k : TFlat rs)
@@ -81,9 +71,8 @@ public theorem wp_let_op2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
       match denoteArg vs a, denoteArg vs b with
       | some va, some vb =>
         code.wp (va.val, vb.val, ()) fun xs => wp Γ Q X (denote Val Cont k (pushTup xs vs) ls) m
-      | _, _ => False := by
-  rw [denote_let_eq]; dsimp only [op2]; rw [denoteArgs_pair_eq]
-  cases denoteArg vs a <;> cases denoteArg vs b <;> rfl
+      | _, _ => False :=
+  StepSimp.wp_denote_let_op2 code a b k vs ls m
 
 public theorem denoteArg_lvl {vsLocal vsRest : List ((t : Ty) × Val t)} {lvl d : Nat}
     {t : Ty} {v : Val t} (hd : vsLocal.length = d)
@@ -91,14 +80,13 @@ public theorem denoteArg_lvl {vsLocal vsRest : List ((t : Ty) × Val t)} {lvl d 
     denoteArg (vsLocal ++ vsRest) (.var (d - 1 - lvl)) = some (.var v) := by
   have hlt : lvl < vsLocal.length := by
     have := (List.getElem?_eq_some_iff.mp h).1; simpa using this
-  have hget : listGet? (vsLocal ++ vsRest) (d - 1 - lvl) = some ⟨t, v⟩ := by
-    rw [listGet?_eq_getElem?, List.getElem?_append_left (by omega), ← listGet?_eq_getElem?]
-    subst hd; exact listGet?_lvl h
-  dsimp only [denoteArg, lookupV]; rw [hget]; dsimp only; rw [castTy_self]
+  apply PassFlatKit.denoteArg_var_of_listGet?
+  rw [PassFlatKit.listGet?_append_left (by omega)]
+  subst hd; exact listGet?_lvl h
 
 public theorem denoteArg_var0 {vs : List ((t : Ty) × Val t)} {t : Ty} {v : Val t} :
-    denoteArg (⟨t, v⟩ :: vs) (.var 0) = some (.var v) := by
-  dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
+    denoteArg (⟨t, v⟩ :: vs) (.var 0) = some (.var v) :=
+  StepSimp.denoteArg_var0 vs v
 
 public theorem denoteArg_var0_app {vs rest : List ((t : Ty) × Val t)} {t : Ty} {v : Val t} :
     denoteArg ((⟨t, v⟩ :: vs) ++ rest) (.var 0) = some (.var v) := by
@@ -106,8 +94,8 @@ public theorem denoteArg_var0_app {vs rest : List ((t : Ty) × Val t)} {t : Ty} 
 
 public theorem denoteArg_var1 {vs : List ((t : Ty) × Val t)} {t0 t1 : Ty}
     {v0 : Val t0} {v1 : Val t1} :
-    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs) (.var 1) = some (.var v1) := by
-  dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
+    denoteArg (⟨t0, v0⟩ :: ⟨t1, v1⟩ :: vs) (.var 1) = some (.var v1) :=
+  StepSimp.denoteArg_var0 vs v1
 
 public theorem denoteArg_var1_app {vs rest : List ((t : Ty) × Val t)} {t0 t1 : Ty}
     {v0 : Val t0} {v1 : Val t1} :
@@ -134,13 +122,6 @@ public theorem denoteArg_tArgShift_len {vsLocal vsOuter : List ((t : Ty) × Val 
   subst hd
   have h := denoteArg_shiftArgAbove [] vsLocal vsOuter a
   simpa [tArgShift] using h.trans ha
-
-private theorem pushTup_append {α : Type} {f : α → Type} :
-    {as : List α} → (xs : Tup f as) → (a b : List ((x : α) × f x)) →
-    pushTup xs (a ++ b) = pushTup xs a ++ b
-  | [], (), _, _ => rfl
-  | _ :: _, (x, xs), a, b => by
-    dsimp only [pushTup]; rw [← List.cons_append, pushTup_append xs]
 
 private theorem denoteArg_tArgShift_body {vsLocal vsPre vsOuter : List ((t : Ty) × Val t)}
     {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)} {t : Ty}

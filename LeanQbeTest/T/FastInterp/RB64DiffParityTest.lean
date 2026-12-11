@@ -590,9 +590,9 @@ private def stageAriscaMod : Module :=
     let bs1 := ariscaFiInput1 (toBA mul2AigBytes)
     let bs2 := toBA mul2ArtBytes
     coreStaticGate db &&
-      db.cRb.op130Std == 39 && db.cFi.op130Std == 39 &&
+      db.cRb.op130Std == 40 && db.cFi.op130Std == 40 &&
       db.cRb.stdSubops.getD 0 0 == 30 &&
-      db.cRb.stdSubops.getD 2 0 == 4 &&
+      db.cRb.stdSubops.getD 2 0 == 5 &&
       db.cRb.stdSubops.getD 4 0 == 4 &&
       db.cRb.stdSubops.getD 10 0 == 1 &&
       db.cFi.coldOp255 == 10 && db.cRb.coldOp255 == 0 &&
@@ -722,7 +722,7 @@ private def rtR0R1Mod : Module :=
       dbSf.cRb.fns == 27 && dbSf.cRb.coldOp255 < dbSf.cFi.coldOp255 &&
       dbFull.cRb.fns == 107 && dbFull.cRb.op130Std == 12 &&
       dbFull.cRb.coldOp255 < dbFull.cFi.coldOp255 &&
-      dbRat.cRb.fns == 143 && dbRat.cRb.op130Std == 12 &&
+      dbRat.cRb.fns == 137 && dbRat.cRb.op130Std == 12 &&
       dbRat.cRb.coldOp255 < dbRat.cFi.coldOp255 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 0, f15, f25] ByteArray.empty 20000 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 1, f25, f15] ByteArray.empty 20000 &&

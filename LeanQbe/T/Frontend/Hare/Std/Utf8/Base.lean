@@ -1253,48 +1253,6 @@ private theorem store_sliceRunes {s : SliceVal} {rs : List (BitVec 32)} {i : Nat
         · rw [List.length_set]; exact h.2.1
         · rw [hd]; exact ⟨by rw [List.length_set]; exact h.2.2.1, hm1⟩
 
-private theorem wp_cmpSize_vars {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 64)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (op.evalBits false a b) m) :
-    Expr.Wp ρ Q Qret A
-      (Builders.cmp op (.var (V := Val) (t := .size) a) (.var (V := Val) (t := .size) b)) m := h
-
-public theorem wp_cmpU8 {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 8)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (op.evalBits false a b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp op (.var (V := Val) a) (.const (t := .u8) b)) m := h
-
-public theorem wp_cmpU32 {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 32)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (op.evalBits false a b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp op (.var (V := Val) a) (.const (t := .u32) b)) m := h
-
-public theorem wp_sliceIndexByte {retTy : HareTy} {ρ : _} {s : SliceVal}
-    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (i : BitVec 64) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
-    {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (bs[i.toNat]'hi).toBitVec m) :
-    Expr.Wp ρ Q Qret A (Expr.sliceIndex (t := .u8) (.var (V := Val) s) (.var i)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hsLen : i.toNat < s.len.toNat := by rw [hProps.2.1]; exact hi
-  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
-  dsimp only [Expr.Wp]
-  simp only [hsLen, ↓reduceIte]
-  exact ⟨p, (bs[i.toNat]'hi).toBitVec, hp, hld, h⟩
-
-public theorem wp_sliceStoreByte {retTy : HareTy} {ρ : _} {s : SliceVal}
-    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
-    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
-    {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
-    (h : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
-    Expr.Wp ρ Q Qret A (Expr.sliceStore (t := .u8) (.var (V := Val) s) (.var i) (.var v)) m := by
-  have hProps := sliceBytes_props_of_sep hm
-  have hsLen : i.toNat < s.len.toNat := by rw [hProps.2.1]; exact hi
-  obtain ⟨p, hp, hok, hm'⟩ := store_sliceBytes v hi hm
-  dsimp only [Expr.Wp]
-  simp only [hsLen, ↓reduceIte]
-  exact ⟨p, hp, hok, h _ hm'⟩
-
 public theorem wp_sliceIndexRune {retTy : HareTy} {ρ : _} {s : SliceVal}
     {rs : List (BitVec 32)} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
     (i : BitVec 64) (hi : i.toNat < rs.length) (hm : (sliceRunes s rs ⋆ R) m)
@@ -1321,16 +1279,6 @@ public theorem wp_sliceStoreRune {retTy : HareTy} {ρ : _} {s : SliceVal}
   dsimp only [Expr.Wp]
   simp only [hsLen, ↓reduceIte]
   exact ⟨p, hp, hok, h _ hm'⟩
-
-public theorem wp_var_ltSize {retTy : HareTy} {ρ : _} (a b : BitVec 64) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (a.ult b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp .lt (.var (V := Val) (t := .size) a)
-      (.var (V := Val) (t := .size) b)) m := h
-
-public theorem wp_var_leSize {retTy : HareTy} {ρ : _} (a b : BitVec 64) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (a.ule b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp .le (.var (V := Val) (t := .size) a)
-      (.var (V := Val) (t := .size) b)) m := h
 
 private theorem wp_mkTuple2 {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post (.tuple [t₁, t₂])}
     {Qret : Post retTy} {A : AbortPost} (v₁ : Val t₁) (v₂ : Val t₂) (m : _root_.Mem 64)

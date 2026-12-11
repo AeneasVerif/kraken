@@ -1020,6 +1020,76 @@ class TestFirewallRuleGroups(unittest.TestCase):
             )
             self.assertEqual(st_by_id["M3"]["violations"], [])
 
+    def test_kraken_split_lakefile_ownership_and_isolation(self) -> None:
+        import tomllib
+        import heavy_singleflight as hs
+        import lean_imports as li
+
+        repo_root = SCRIPTS_DIR.parent
+        doc = tomllib.loads((repo_root / "lakefile.toml").read_text(encoding="utf-8"))
+        libs = [x for x in doc.get("lean_lib", []) if isinstance(x, dict)]
+        by_name = {x["name"]: x for x in libs}
+        for req in ("KrakenCore", "KrakenX64", "KrakenAArch64", "Kraken", "KrakenRISCV", "KrakenTest"):
+            self.assertIn(req, by_name)
+
+        umbrella = by_name["Kraken"]
+        self.assertEqual(umbrella.get("roots"), [])
+        self.assertEqual(umbrella.get("globs"), [])
+        self.assertEqual(umbrella.get("needs"), ["KrakenCore", "KrakenX64", "KrakenAArch64"])
+        self.assertEqual(umbrella.get("defaultFacets"), ["extraDep"])
+        self.assertEqual(by_name["KrakenCore"].get("roots"), [])
+        self.assertEqual(by_name["KrakenX64"].get("roots"), [])
+
+        rev_libs = list(reversed(libs))
+
+        def owner_of(mod: str) -> str | None:
+            for entry in rev_libs:
+                for r in entry.get("roots", [entry["name"]]):
+                    if mod == r or mod.startswith(r + "."):
+                        return str(entry["name"])
+                if hs._lean_lib_matches_mod(entry, mod):
+                    return str(entry["name"])
+            return None
+
+        kraken_files = li.list_lean_file_strs(
+            repo_root, "Kraken", "Kraken.lean", "KrakenAArch64.lean", "KrakenRISCV.lean"
+        )
+        self.assertTrue(kraken_files)
+        for rel in kraken_files:
+            mod = li.rel_path_to_mod(rel)
+            owner = owner_of(mod)
+            self.assertIsNotNone(owner, f"unowned Kraken module: {mod} ({rel})")
+            self.assertNotEqual(owner, "Kraken", f"umbrella Kraken must not own {mod}")
+            if rel.endswith("Tests.lean"):
+                self.assertIn(owner, ("KrakenTest", "KrakenRISCV"))
+            elif rel == "Kraken.lean" or rel.startswith("Kraken/X64/"):
+                self.assertIn(owner, ("KrakenX64", "KrakenX64WIP"))
+            elif rel == "KrakenAArch64.lean" or rel.startswith("Kraken/AArch64/"):
+                self.assertEqual(owner, "KrakenAArch64")
+            elif rel == "KrakenRISCV.lean" or rel.startswith("Kraken/RISCV/"):
+                self.assertEqual(owner, "KrakenRISCV")
+            else:
+                self.assertIn(owner, ("KrakenCore", "KrakenFrameCalcDeps"))
+
+        imp_cache: dict[str, list[li.ImportStmt]] = {}
+        x64_cl = li.compute_import_closure(["LeanQbeAmd64"], repo_root, import_cache=imp_cache)
+        arm_cl = li.compute_import_closure(["LeanQbeArm64"], repo_root, import_cache=imp_cache)
+        x64_owners = {owner_of(m) for m in x64_cl if m.startswith("Kraken")}
+        arm_owners = {owner_of(m) for m in arm_cl if m.startswith("Kraken")}
+        self.assertNotIn("KrakenAArch64", x64_owners)
+        self.assertNotIn("Kraken", x64_owners)
+        self.assertNotIn("KrakenX64", arm_owners)
+        self.assertNotIn("Kraken", arm_owners)
+
+        core_mods = [g for g in by_name["KrakenCore"].get("globs", []) if isinstance(g, str)]
+        core_cl = li.compute_import_closure(core_mods, repo_root, import_cache=imp_cache)
+        leaked_isa = [
+            m for m in core_cl
+            if m in ("Kraken", "KrakenAArch64", "KrakenRISCV")
+            or m.startswith(("Kraken.X64.", "Kraken.AArch64.", "Kraken.RISCV."))
+        ]
+        self.assertEqual(leaked_isa, [])
+
 
 if __name__ == "__main__":
     unittest.main()

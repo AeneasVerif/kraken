@@ -66,6 +66,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeCheckCoreExt
 
 open LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
@@ -118,5 +119,36 @@ public theorem checkCoreExtX64_sundance_spec (workLen : Nat := 65536) :
     cceImg.Spec byteSem (checkCoreExtSundanceDom workLen) "cpc_check_sundance_core_bytes"
       (checkCoreExtSundanceAbi workLen) checkCoreExtSundancePost :=
   checkCoreExtRealX64.lift List.mem_cons_self (checkCoreExtSundance_callSpec workLen)
+
+/-- End-to-end host-free x86-64 `byteSem` `Prob.UnsatDt` soundness (`<= std3`) for
+`cpc_check_sundance_core_bytes`. -/
+public theorem checkCoreExtX64_sundance_unsatDt_sound {workLen : Nat}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {obs : NativeObs}
+    (hdom : checkCoreExtSundanceDom workLen #[in0, cert] = true)
+    (hret : cceImg.Returns byteSem "cpc_check_sundance_core_bytes"
+      (checkCoreExtSundanceAbi workLen) #[in0, cert] obs)
+    (hrc : obs.rc = 1#64) (hsp : splitIn0 in0 = some (p, rom)) :
+    LeanQbe.T.Examples.Cpc.Wire.DtDeclsWf p ∧ p.UnsatDt :=
+  checkCoreExt_sundance_unsatDt_sound
+    (checkCoreExtRealX64.returns (P := checkCoreExtSundanceProc workLen)
+      (ins := #[in0, cert]) List.mem_cons_self hdom hret)
+    hrc (by simp) hsp
+
+/-- Consistency: no contract of `cpc_check_sundance_core_bytes` is vacuous on admitted inputs. -/
+public theorem checkCoreExtX64_sundance_consistent (workLen : Nat := 65536) {ins : NativeInputs}
+    (hdom : checkCoreExtSundanceDom workLen ins = true) :
+    ¬ QbeCallSpec checkCoreExtUnit "cpc_check_sundance_core_bytes"
+        (checkCoreExtSundanceAbi workLen) (checkCoreExtSundanceDom workLen)
+        (fun _ _ => False) :=
+  checkCoreExtRealX64.consistent (P := checkCoreExtSundanceProc workLen) List.mem_cons_self hdom
+
+/-- Totality: every admitted input has a host-free x86-64 `byteSem` run satisfying
+`checkCoreExtSundancePost`. -/
+public theorem checkCoreExtX64_sundance_exists_returns (workLen : Nat := 65536)
+    {ins : NativeInputs} (hdom : checkCoreExtSundanceDom workLen ins = true) :
+    ∃ obs, cceImg.Returns byteSem "cpc_check_sundance_core_bytes"
+        (checkCoreExtSundanceAbi workLen) ins obs ∧
+      (checkCoreExtSundanceProc workLen).Returns ins obs ∧ checkCoreExtSundancePost ins obs :=
+  checkCoreExtRealX64.exists_returns (P := checkCoreExtSundanceProc workLen) List.mem_cons_self hdom
 
 end LeanQbe.T.Amd64.Examples.NativeCheckCoreExt

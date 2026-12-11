@@ -25,9 +25,10 @@ only for the opt-in `Bao1xLiveWholeChip` target. The overall architecture is des
 | [`QuartzWordCerts.lean`](QuartzWordCerts.lean) + [`QuartzWordCerts/`](QuartzWordCerts/) (`Codec`, `Soc`, `VexComb`, `VexSeq`) | Kernel-checked `62`-function modular `W2AG` v1 package for `qBaochip1xSiliconWrap` (`baochip1xModWordPkg_{wf,sound,calleesOk,root}`, `baochip1xQuartzPkgSb_{valid,parse}`), `0` `_native_obs`. |
 | [`WholeChipAlign.lean`](WholeChipAlign.lean) | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, table-driven `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
 | [`CecCore.lean`](CecCore.lean) | `FDP1` `SizedBytes` packing, per-shard `miterEquiv_of_chunkCecFdPost`, `attestedCombShardPack_of_cecFdPost`, and `MiterEquiv` -> `TraceEquiv` lifts (`quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv`, `silicon_traceEquiv_of_attested_shards`). |
-| [`AriscaBridge.lean`](AriscaBridge.lean) | AIG-pair -> `BVP1` encoder (`encodeAigPairToBvp1`), `aigPair_evalComb_eq_of_ariscaWasmPost`, and the axiom-free `mulStage1_uncond_equiv_of_lanes_and_shell`. |
+| [`AriscaBridge.lean`](AriscaBridge.lean) | Thin Bao1x wrapper over chip-agnostic [`AigToBvp1.lean`](../../../Cec/Seq/AigToBvp1.lean) (`184` LOC, decoupled in `52d0cc7b2`): AIG-pair -> `BVP1` encoder (`encodeAigPairToBvp1`), `aigPair_evalComb_eq_of_ariscaWasmPost`, and `mulStage1_uncond_equiv_of_lanes_and_shell`. |
 | [`Layer4Core.lean`](Layer4Core.lean) | `FrontEndLowering` / `NativeLayer4Lowering` contracts, native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), and `baochip1x_silicon_correctness{,_native_layer4,_native_layer4_live}`. |
-| [`ZeroGapCore.lean`](ZeroGapCore.lean) | Zero-gap composition core: `Baochip1xZeroGapCert` (including `sha256Digest nlBs = hexToBytes32Spec sha256HexVexRedactedClean`, added in a9c755e42), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and master `baochip1x_zero_gap_live` (no `FrontEndLowering` hypothesis). |
+| [`ZeroGapCore.lean`](ZeroGapCore.lean) | Zero-gap composition core: `Baochip1xZeroGapCert` (including `sha256Digest nlBs = hexToBytes32Spec sha256HexVexRedactedClean`, added in `a9c755e42`), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and master `baochip1x_zero_gap_live` (no `FrontEndLowering` hypothesis). |
+| [`SiliconMiterBao1x.lean`](SiliconMiterBao1x.lean) | Thin Bao1x specialization (`52d0cc7b2`) of the chip-agnostic Tier-0 master bridge [`SiliconMiterBridge.lean`](../../../Cec/Netlist/SiliconMiterBridge.lean), exporting `baochip1x_siliconStepEquiv_of_zero_gap_posts` and `baochip1xSiliconCorrectness_of_zero_gap_posts` (`<= std3`). |
 | [`fetch_netlist.sh`](fetch_netlist.sh) | Copies (`BAOCHIP_NETLIST_SRC`) or downloads (`BAOCHIP_NETLIST_URL`) the external netlist and checks its pinned SHA-256. |
 
 ## Tier-1 modules (`tier1/Bao1xNetlist/*`)
@@ -39,7 +40,7 @@ only for the opt-in `Bao1xLiveWholeChip` target. The overall architecture is des
 | [`Sha256Attest.lean`](../../../../../../tier1/Bao1xNetlist/Sha256Attest.lean) | `Bao1xNetlist` | Live verified x86-64 `sha256HashProc` attestation of the `3` in-repo artifacts (both `Cells/tsmc_seq_wrappers*.v` files and `StdCells51.lean`) plus fail-closed `attestSha256File`. |
 | [`WrapperAudit.lean`](../../../../../../tier1/Bao1xNetlist/WrapperAudit.lean) | `Bao1xNetlist` | In-kernel parse and `RawNetlistReactiveRound` truth tables for all `12` composite wrappers from the SHA-256-pinned Verilog, plus the `D-MB-CDN` async-vs-vendor-sync separation (`d_mb_cdn_async_vs_vendor_sync_bytes`). |
 | [`WholeAttest.lean`](../../../../../../tier1/Bao1xNetlist/WholeAttest.lean) | `Bao1xNetlist` | Auditor-facing specification (238 lines, no wire-format plumbing): `Baochip1xWholeShardPlan`, `CellLibAuditBundle`, `Baochip1xTcbRoot`, `mkSiliconArtifactRoot`, `Baochip1xSiliconCert`, `Baochip1xZeroGapSiliconCert`, `baochip1xZeroGapSiliconCert_of_posts`. |
-| [`Layer4Bridge.lean`](../../../../../../tier1/Bao1xNetlist/Layer4Bridge.lean) | `Bao1xNetlist` | `MetaM` certificate builders `declareLiveWholeChipCert{,NativeLayer4}` over `Layer4Core`. |
+| [`ZeroGapBridge.lean`](../../../../../../tier1/Bao1xNetlist/ZeroGapBridge.lean) | `Bao1xNetlist` | `MetaM` certificate builders `declareLiveWholeChipCert{,NativeLayer4}` over `Layer4Core`. |
 | [`ZeroGapBridge.lean`](../../../../../../tier1/Bao1xNetlist/ZeroGapBridge.lean) | `Bao1xNetlist` | `LiveZeroGapBundle` / `declareLiveWholeChipCertZeroGap` wiring `ZeroGapCore` + `Baochip1xTcbRoot` into `Live.baochip1x_silicon_verified` / `Live.silicon_correctness`. |
 | [`Layer4ComposeTest.lean`](../../../../../../tier1/Bao1xNetlist/Layer4ComposeTest.lean) | `Bao1xNetlist` | Live `NativeShardCover` + `NativeMulCut` composition into `layer4_e2e_miter_equiv` (`<= std3` + `5` `_native_obs`) plus non-vacuity tests (`physicalRawStep_not_singleStepEquiv`, `nonvacuity_siliconCert`, `nonvacuity_transfer_hyperproperty`). |
 | [`SyntheticCec.lean`](../../../../../../tier1/Bao1xNetlist/SyntheticCec.lean) | `Bao1xSyntheticCec` (opt-in, `--with-oracle`) | Self-contained `cecFdProc` theorems (`Tier1.Host.CecFdX64`): 3-shard `qDualPipe` `TraceEquiv`, `qFdreCosim` plus a non-equivalent mutant (return code 10), and `AddrMap` / `Lsu` cones. |
@@ -49,7 +50,8 @@ only for the opt-in `Bao1xLiveWholeChip` target. The overall architecture is des
 
 ```bash
 # Tier-0: built with the default LeanQbe library (LeanQbe.lean -> LeanQbe.T.Examples.Hub);
-# 44 Tier-0 netlist headlines are pinned <= std3 in scripts/headlines.d/bao1x.txt (327 total).
+# 53 Tier-0 netlist/miter headlines (46 Bao1x.Netlist/SiliconMiterBao1x + 7 Cec.Netlist)
+# are pinned <= std3 in scripts/headlines.d/bao1x.txt (339 total).
 lake build LeanQbe
 
 # Tier-1: builds Bao1xNetlistCore; on x64 also Bao1xNetlist plus
@@ -75,12 +77,21 @@ BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x
 - f9f1222dc (Bao1x PR 3b): `QuartzWordCerts*` updated after the `q*`-prefixed combinational
   wrappers became plain `QFns` (commit message: 6940/6940 Tier-1 bao1x jobs, 0/17 firewall).
 
+- `292ee50ab` (Wave 3 W3-3): pruned unused flat-v1 `check_word_aig` from `WordAigNative`
+  (`-7,323` net LOC, `-38.59 MiB` `.private`); [`NativeWordAig`](../../../../Amd64/Examples/NativeWordAig.lean)
+  is now a **`24`-function** modular image exporting `check_mod_word_miter` only.
+- `52d0cc7b2` (Wave 3 W3-2a): decoupled chip-agnostic `Cec/Netlist/SiliconMiterBridge` and hoisted
+  shared `Cec/Netlist/AigToBvp1` out of `Bao1x/Netlist/` into `SiliconMiterBao1x` + `AriscaBridge`
+  (`1,671 -> 184` LOC), bringing `Netlist/` to `14` `.lean` modules (`18` tracked files).
+
 ## Related
 
 - [`../Verify/KrakenRefines/README.md`](../Verify/KrakenRefines/README.md): Milestone 3 lifts
-  `Baochip1xSiliconCorrectness` to `Kraken.RISCV` refinement, and Milestone 4
-  ([`../Verify/EndToEnd/Bao1xEndToEnd.lean`](../Verify/EndToEnd/Bao1xEndToEnd.lean)) consumes it
-  via `bao1xSilicon_runs_{addMul32,sumArray32}_of_cert` for TCB-free compiled RV32IM silicon
-  execution (`9` exported `<= std3` theorems).
+  `Baochip1xSiliconCorrectness` to `Kraken.RISCV` refinement (+ `CT-2` `Bao1xCtRefinesKraken`), and
+  Milestone 4 ([`../Verify/EndToEnd/Bao1xEndToEnd.lean`](../Verify/EndToEnd/Bao1xEndToEnd.lean),
+  `9` exported `<= std3` theorems) + `CT-3`
+  ([`../Verify/EndToEnd/Bao1xCtEndToEnd.lean`](../Verify/EndToEnd/Bao1xCtEndToEnd.lean), `6`
+  exported `<= std3` TCB-free constant-time theorems) consume it for compiled RV32IM silicon
+  execution.
 - [`scripts/headlines.d/tier1/README.md`](../../../../../../scripts/headlines.d/tier1/README.md):
   Tier-1 headline manifests.

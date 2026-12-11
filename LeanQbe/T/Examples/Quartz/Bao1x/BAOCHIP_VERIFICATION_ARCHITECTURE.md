@@ -19,12 +19,12 @@ flowchart TD
 
   ARCH["Bao1x/Arch/* (36 files, <= std3)<br/>qBaochip1xSiliconWrap (11,548 FF, 5 clocks)"]
   QWC["Netlist/QuartzWordCerts (<= std3, 0 _native_obs)<br/>62-mod 98,160-op W2AG v1 baochip1xModWordPkg"]
-  MWW["NativeWordAig (MWW1 21.7 MB, 100 call frames)<br/>qBaochip1xSiliconWrap.stepFn -> origProb.outs[*].1 (135,203 Gold gates)"]
+  MWW["NativeWordAig (24-fn, MWW1 21.7 MB, 100 call frames)<br/>qBaochip1xSiliconWrap.stepFn -> origProb.outs[*].1 (135,203 Gold gates)"]
 
   MITER["Full Step Miter origCec2BA (1.93 MB, 227,137 gates, 13,867 outs)<br/>NativeShardCover (48 trim + cover) + NativeMulCut v2 (2 cut + MCL1)<br/>+ Tier1.Host.CecX64 (48 pos + 6 mut) + Tier1.Host.AriscaWasmX64 (4 BVP1 lanes)"]
 
-  BRIDGE["Cec/Netlist/SiliconMiterBridge (<= std3, 0 FrontEndLowering)<br/>baochip1xSiliconCorrectness_of_zero_gap_posts + kernel BijectiveRMap 11548"]
-  VER["Bao1x/Verify/* (327/327 bao1x.txt <= std3)<br/>Baochip1xCorrectnessSpec + SiliconDatasheetTheorems + Baochip1xRefinesRv32"]
+  BRIDGE["Cec/Netlist/SiliconMiterBridge + Netlist/SiliconMiterBao1x (<= std3, 0 FrontEndLowering)<br/>baochip1xSiliconCorrectness_of_zero_gap_posts + kernel BijectiveRMap 11548"]
+  VER["Bao1x/Verify/* (339/339 bao1x.txt <= std3)<br/>CorrectnessSpec + DatasheetTheorems + Bao1xEndToEnd + CT-2/CT-3 (Bao1xCtEndToEnd)"]
   THM["tier1/Bao1xNetlist/LiveWholeChip.lean<br/>Live.baochip1x_silicon_verified (CLOSED ZERO-HYPOTHESIS GROUND THM)<br/>(<= std3 + 112 _native_obs across 8 verified x86-64 images)"]
 
   NL -->|"NativeHmacHkdf SHA-256"| VSP
@@ -49,7 +49,7 @@ flowchart TD
 
 | Layer | Modules / Artifacts | Trust Assumption | Verification / Audit Mechanism |
 | :--- | :--- | :--- | :--- |
-| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts}`, `tier1/Bao1xNetlist/{WholeAttest,Layer4Bridge}` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`327/327`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
+| **1. Lean 4 Kernel** | `Arch/`, `Verify/` (incl. `KrakenRefines` M3/`CT-2` & `EndToEnd` M4/`CT-3`), `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts,SiliconMiterBao1x}`, `tier1/Bao1xNetlist/WholeAttest` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`339/339`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
 | **2. `8` Verified x86-64 JIT Images** | `NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordAig`, `NativeShardCover`, `NativeMulCut`, `Tier1.Host.CecX64`, `Tier1.Host.AriscaWasmX64` | Machine-checked QBE→x86-64 proofs + narrow `_native_obs` execution axiom | Pinned image digests via `LeanQbe.Attest.runExec(Batch)`; `auditStd3PlusNativeObs` enforces `imgs == 8` and strictly `<= std3` + `112` `_native_obs` on `Live.baochip1x_silicon_verified` (+ `6` mut obs). |
 | **3. TSMC Cell Library & Disk Artifacts** | `Netlist/StdCells{51,Seq}.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v`, `Netlist/CellLibAudit.lean`, `tier1/Bao1xNetlist/WrapperAudit.lean` | Auditable TCB (`~1,000` LOC Lean + `203` LOC Verilog) | Verified x86-64 `sha256HashProc` fail-closed check wired into `SiliconArtifactRoot`; `13` `CellLibAudit` + `12/12` in-kernel `WrapperAudit` `RawNetlistReactiveRound` proofs. |
 | **4. Front-End Lowering Boundary** | **Eliminated (`0` unproved lowering hypotheses)** | **Fully Discharged** | Closed end-to-end by `QuartzWordCerts` + `WordAigNative` (left), `VerilogSpanNative` + `ElabAigNative` (right), `ShardCoverNative` + `MulCutNative` v2 (miter), and `SiliconMiterBridge` (composition). |
@@ -84,14 +84,14 @@ The as-manufactured silicon target is `cram_axi` inside `vex-redacted-clean.v` (
    - `Tier1.Host.CecX64` (`48` positive `rc=20` + `6` negative-control mutants `rc=10`) + `Tier1.Host.AriscaWasmX64` (`4` `16×16` `BVP1` lanes `rc=20`).
 2. **Master Zero-Gap Ground Theorem (`LiveWholeChip.Live.baochip1x_silicon_verified`):**
    - Composed via `SiliconMiterBridge.baochip1xSiliconCorrectness_of_zero_gap_posts` (`<= std3`), directly inhabiting `Baochip1xSiliconCorrectness Baochip1xTcbRoot Live.siliconStep Live.rmap Live.invBit` AND `ByteSpanNetlistSat` on `vex-redacted-clean.v` with **zero hypotheses**.
-   - Immediately instantiates Use Cases 1A/1B/1C, Use Case 2 (`11,548`-FF `(Live.siliconStep ⊗ ChipRams18) → Rv32Trace` ISA refinement), Use Case 3 (`SiliconArtifactRoot`), universal `transfer_hyperproperty`, and all `11` turnkey corollaries in `SiliconDatasheetTheorems.lean` (including `Live.atpg_two_trace_noninterference`, 2-trace `CoreUser` Hamming separation, Mailbox zero-RDW, CSR bridge AW/AR mutex, Ticktimer lockout, and 20-bank IrqArray).
+   - Immediately instantiates Use Cases 1A/1B/1C, Use Case 2 (`11,548`-FF `(Live.siliconStep ⊗ ChipRams18) → Rv32Trace` ISA refinement), Use Case 3 (`SiliconArtifactRoot`), universal `transfer_hyperproperty`, and all `11` turnkey corollaries in `SiliconDatasheetTheorems.lean` (including `Live.atpg_two_trace_noninterference`, 2-trace `CoreUser` Hamming separation, Mailbox zero-RDW, CSR bridge AW/AR mutex, Ticktimer lockout, and 20-bank IrqArray), plus M4 (`Bao1xEndToEnd`, `9` `<= std3` theorems) and `CT-2`/`CT-3` (`Bao1xCtRefinesKraken` & `Bao1xCtEndToEnd`, `6` TCB-free constant-time theorems).
 
 ---
 
 ## 5. Quick Verification Commands
 
 ```bash
-# 1. Audit all 327 Tier-0 Bao1x headlines (<= std3, no netlist required)
+# 1. Audit all 339 Tier-0 Bao1x headlines (<= std3, no netlist required)
 lake build audit_axioms
 lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 

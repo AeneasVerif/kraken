@@ -48,60 +48,26 @@ private theorem sub_one_sub_add_one : {n l : Nat} → l < n → n + 1 - 1 - l = 
 private theorem add_succ_right_comm (a b : Nat) : a + (b + 1) = a + 1 + b :=
   (Nat.add_right_comm a 1 b).symm
 
-private theorem listGet?_lt_len {α : Type} :
-    (l : List α) → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
-  | [], _, _, h => nomatch h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: xs, _ + 1, _, h => Nat.succ_lt_succ (listGet?_lt_len xs h)
-
-private theorem listGet?_self_none {α : Type} : (l : List α) → listGet? l l.length = none
-  | [] => rfl
-  | _ :: xs => listGet?_self_none xs
-
-private theorem ctxTypes_len_eq {α : Type} {f : α → Type}
-    {Γ : List α} {vs : List ((a : α) × f a)} (h : CtxTypes Γ vs) : Γ.length = vs.length := by
-  induction h with
-  | nil => rfl
-  | cons _ ih => exact congrArg Nat.succ ih
-
-private theorem ctxTypes_pushTup {α : Type} {f : α → Type} :
-    {ts : List α} → {Γ : List α} → {vs : List ((a : α) × f a)} →
-    CtxTypes Γ vs → (xs : Tup f ts) → CtxTypes (pushTypes ts Γ) (pushTup xs vs)
-  | [], _, _, h, () => h
-  | _ :: _, _, _, h, (_, xs) => ctxTypes_pushTup (.cons h) xs
+open PassFlatKit (listGet?_self_none ctxTypes_len_eq ctxTypes_pushTup)
 
 /-! ## Prefix / Context-Extension Predicates (`SuffixExt`) -/
 
-private def SuffixExt {α : Type} (xs ys : List α) : Prop :=
-  xs.length ≤ ys.length ∧
-  ∀ l < xs.length, listGet? ys (ys.length - 1 - l) = listGet? xs (xs.length - 1 - l)
-
+private abbrev SuffixExt {α : Type} (xs ys : List α) : Prop := PassFlatKit.LvlExtends xs ys
 private theorem SuffixExt.refl {α : Type} (xs : List α) : SuffixExt xs xs :=
-  ⟨Nat.le_refl _, fun _ _ => rfl⟩
-
+  PassFlatKit.LvlExtends.refl xs
 private theorem SuffixExt.trans {α : Type} {xs ys zs : List α}
     (h1 : SuffixExt xs ys) (h2 : SuffixExt ys zs) : SuffixExt xs zs :=
-  ⟨Nat.le_trans h1.1 h2.1, fun l hl =>
-    (h2.2 l (Nat.lt_of_lt_of_le hl h1.1)).trans (h1.2 l hl)⟩
-
+  PassFlatKit.LvlExtends.trans h1 h2
 private theorem SuffixExt.cons_right {α : Type} (x : α) (xs : List α) :
     SuffixExt xs (x :: xs) :=
-  ⟨Nat.le_succ _, fun _ hl => by
-    dsimp only [List.length_cons]
-    rw [sub_one_sub_add_one hl]
-    rfl⟩
-
-private theorem SuffixExt.pushTypes_right {α : Type} :
-    (ts suf : List α) → SuffixExt suf (pushTypes ts suf)
-  | [], _ => SuffixExt.refl _
-  | t :: ts, suf => (SuffixExt.cons_right t suf).trans (SuffixExt.pushTypes_right ts (t :: suf))
-
-private theorem SuffixExt.pushTup_right {α : Type} {V : α → Type} :
-    {ts : List α} → (xs : Tup V ts) → (vs : List ((a : α) × V a)) →
-    SuffixExt vs (pushTup xs vs)
-  | [], (), vs => SuffixExt.refl vs
-  | _ :: _, (x, xs), vs =>
-    (SuffixExt.cons_right ⟨_, x⟩ vs).trans (SuffixExt.pushTup_right xs (⟨_, x⟩ :: vs))
+  PassFlatKit.LvlExtends.cons_right x xs
+private theorem SuffixExt.pushTypes_right {α : Type} (ts suf : List α) :
+    SuffixExt suf (pushTypes ts suf) :=
+  PassFlatKit.LvlExtends.pushTypes_right ts suf
+private theorem SuffixExt.pushTup_right {α : Type} {V : α → Type}
+    {ts : List α} (xs : Tup V ts) (vs : List ((a : α) × V a)) :
+    SuffixExt vs (pushTup xs vs) :=
+  PassFlatKit.LvlExtends.pushTup_right xs vs
 
 /-! ## Value Environment Invariants (`VEnvWf`, `VEnvOk`) -/
 
@@ -218,7 +184,7 @@ private theorem checkArg_sgpResolveArg {Γ Γ' : List Ty} {inVD outVD : Nat}
   | imm _ => rfl
   | var idx =>
     have hget := checkArg_eq_true_iff.mp hc
-    obtain ⟨w, hf, hcw⟩ := hV.2.2 t idx (listGet?_lt_len Γ hget) hget
+    obtain ⟨w, hf, hcw⟩ := hV.2.2 t idx (PassFlatKit.listGet?_lt_length hget) hget
     dsimp only [sgpResolveArg]; rw [hf]; dsimp only
     rw [PassFlatKit.castTy_self]; exact hcw
 
@@ -378,7 +344,7 @@ private theorem denoteArg_sgpResolveArg_val {Γ Γ' : List Ty} {inVD outVD : Nat
     | imm _ => rfl
     | var idx =>
       have hget := checkArg_eq_true_iff.mp hc
-      obtain ⟨w, hf, _, hwd⟩ := hV.2.2.2.2 t idx (listGet?_lt_len Γ hget) hget
+      obtain ⟨w, hf, _, hwd⟩ := hV.2.2.2.2 t idx (PassFlatKit.listGet?_lt_length hget) hget
       dsimp only [sgpResolveArg]; rw [hf]; dsimp only
       rw [PassFlatKit.castTy_self]; dsimp only [flattenArg]
       rw [hwd]
@@ -586,7 +552,7 @@ private theorem rewriteExprFlat_wfCheck {rs : List Ty}
     | @jump ts j args =>
       have ⟨hwf1, hwf2⟩ := band_true hwf
       have hget := checkJump_eq_true_iff.mp hwf1
-      obtain ⟨b, pl, hfB, hfP, hbp⟩ := hL.2.2 ts j (listGet?_lt_len Δ hget) hget
+      obtain ⟨b, pl, hfB, hfP, hbp⟩ := hL.2.2 ts j (PassFlatKit.listGet?_lt_length hget) hget
       have hbTrue : b = true := (sgpResolveBoolL_eq_of_find hfB).symm.trans hval
       have hbp' := hbp hbTrue
       dsimp only [rewriteExprFlat]
@@ -867,7 +833,7 @@ private theorem callsOkTF_rewriteExprFlat {a : List SigEntry} {e : List Sym} {rs
     cases tf with
     | @jump ts j _ =>
       have hget := checkJump_eq_true_iff.mp (band_true hwf).1
-      have hpl := hL.2 ts j (listGet?_lt_len Δ hget) hget
+      have hpl := hL.2 ts j (PassFlatKit.listGet?_lt_length hget) hget
       dsimp only [rewriteExprFlat]
       cases hres : sgpResolvePlanL inLD inLE ts j with
       | keep _ => exact trivial
@@ -1350,7 +1316,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       obtain ⟨args', hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 hwf2
       obtain ⟨args'', hda', hv⟩ := denoteArgs_sgpResolveArgs_vals hV hwf2 args' hda
       dsimp only [denote] at h; rw [hj, hda] at h; dsimp only [wp] at h
-      obtain ⟨b, pl, hfB, hfP, hbp⟩ := hL.2.2.2.2 ts j (listGet?_lt_len Δ hget) hget
+      obtain ⟨b, pl, hfB, hfP, hbp⟩ := hL.2.2.2.2 ts j (PassFlatKit.listGet?_lt_length hget) hget
       have hbTrue : b = true := (sgpResolveBoolL_eq_of_find hfB).symm.trans hval
       have hbp' := hbp hbTrue
       dsimp only [rewriteExprFlat]; rw [sgpResolvePlanL_eq_of_find hfP]

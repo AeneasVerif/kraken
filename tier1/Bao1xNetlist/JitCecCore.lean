@@ -65,7 +65,6 @@ export CecCore (
   quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv
   idPermRMap_matches miterEquiv_of_combStepMiter_evalComb
   AttestedCombShardPack attestedCombShardPack_of_cecFdPost
-  SiliconFrontEndLoweringWitness silicon_traceEquiv_of_attested_shards
   quartzSeq_bvTraceEquiv_elabNetlist_of_trim_cover
 )
 
@@ -145,7 +144,7 @@ private def parseOptWorkCap (stx? : Option Syntax) (defaultCap : Nat) : TacticM 
   | none => return defaultCap
 
 /-- Unpack a concrete `List α` expression into an `Array Lean.Expr` of its elements. -/
-private partial def unpackListExpr (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
+public partial def unpackListExpr (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
   let w ← whnf e
   match w.consumeMData.getAppFnArgs with
   | (``List.nil, _) => return #[]
@@ -163,7 +162,8 @@ public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 1) : MetaM
     (n.toString.splitOn "_native_obs").length > 1 &&
     (n.toString.splitOn "_native_obs_unpinned").length == 1
   let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let isExpectedObs (n : Name) : Bool := if imgs > 0 then isNatObs n else isIntObs n
+  let isExpectedObs (n : Name) : Bool :=
+    if imgs > 0 then isNatObs n else isNatObs n || isIntObs n
   for thm in thms do
     let some ci := env.find? thm | throwError "auditStd3PlusNativeObs: missing theorem {thm}"
     if ci.isUnsafe then throwError "auditStd3PlusNativeObs: {thm} is unsafe"

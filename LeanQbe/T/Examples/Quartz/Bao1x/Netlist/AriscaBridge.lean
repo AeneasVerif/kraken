@@ -102,76 +102,6 @@ theorem attestedBvp1PairPack_of_ariscaWasmPost {sb : SizedBytes} {outs : NativeO
 
 /-! ## 3. Unconditional `132`-FF `MulStage1` Congruence Theorems (`<= std3`) -/
 
-/-- **Unconditional `132`-FF `MulStage1` Equivalence Theorem (`<= std3`):**
-Given:
-1. Bit-exact equivalence of the `4` pure combinational partial-product lanes (`ll_32`, `lh_34`,
-   `hl_34`, `hh_32`, discharged in-process via `shippedAriscaProc` `runExecBatch`),
-2. Agreement of the extracted operand wires `(rs1, rs2, mulOp)` across Gold and Silicon, and
-3. Unconditional equivalence of the `132`-FF clock/enable/reset shell with the `4` lane outputs
-   abstracted as a shared `132`-bit input `m_in` (discharged in-process via `cecFdProc`),
-
-derives **unconditional** `∀ inp st, next_gold = next_impl` across ALL inputs and states
-(eliminating `rs1 = rs2 = 0` and `wb.valid = mem.valid = 0` restrictions). -/
-theorem mulStage1_uncond_equiv_of_lanes_and_shell {In State Out : Type}
-    (rs1Gold rs1Impl rs2Gold rs2Impl : In → State → BitVec 32)
-    (opGold opImpl : In → State → BitVec 2)
-    (llGold llImpl : BitVec 16 → BitVec 16 → BitVec 32)
-    (lhGold lhImpl : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34)
-    (hlGold hlImpl : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34)
-    (hhGold hhImpl : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 32)
-    (shellGold shellImpl :
-      In → State → (BitVec 32 × BitVec 34 × BitVec 34 × BitVec 32) → Out)
-    (hLL : ∀ a b, llGold a b = llImpl a b)
-    (hLH : ∀ a b op, lhGold a b op = lhImpl a b op)
-    (hHL : ∀ a b op, hlGold a b op = hlImpl a b op)
-    (hHH : ∀ a b op, hhGold a b op = hhImpl a b op)
-    (hOps : ∀ inp st,
-      rs1Gold inp st = rs1Impl inp st ∧
-      rs2Gold inp st = rs2Impl inp st ∧
-      opGold inp st = opImpl inp st)
-    (hShell : ∀ inp st mIn, shellGold inp st mIn = shellImpl inp st mIn) :
-    ∀ inp st,
-      let aLoG := BitVec.extractLsb' 0 16 (rs1Gold inp st)
-      let aHiG := BitVec.extractLsb' 16 16 (rs1Gold inp st)
-      let bLoG := BitVec.extractLsb' 0 16 (rs2Gold inp st)
-      let bHiG := BitVec.extractLsb' 16 16 (rs2Gold inp st)
-      let opG  := opGold inp st
-      let aLoI := BitVec.extractLsb' 0 16 (rs1Impl inp st)
-      let aHiI := BitVec.extractLsb' 16 16 (rs1Impl inp st)
-      let bLoI := BitVec.extractLsb' 0 16 (rs2Impl inp st)
-      let bHiI := BitVec.extractLsb' 16 16 (rs2Impl inp st)
-      let opI  := opImpl inp st
-      shellGold inp st
-        (llGold aLoG bLoG, lhGold aLoG bHiG opG, hlGold aHiG bLoG opG, hhGold aHiG bHiG opG) =
-      shellImpl inp st
-        (llImpl aLoI bLoI, lhImpl aLoI bHiI opI, hlImpl aHiI bLoI opI, hhImpl aHiI bHiI opI) := by
-  intro inp st
-  obtain ⟨hR1, hR2, hOp⟩ := hOps inp st
-  dsimp only
-  rw [hR1, hR2, hOp, hLL, hLH, hHL, hHH]
-  exact hShell inp st _
-
-/-- Bit-level `AigerSeq.evalComb` specialization of `mulStage1_uncond_equiv_of_lanes_and_shell`:
-combines `4` `shippedAriscaProc`-proved combinational AIG lane equalities with a `cecFdProc`-proved
-shell equality into full `132`-FF next-state agreement (`<= std3`). -/
-theorem mulStage1_evalComb_congr_of_lanes_and_shell {α β : Type}
-    (gLL_G gLL_I gLH_G gLH_I gHL_G gHL_I gHH_G gHH_I : AigerSeq)
-    (envLL envLH envHL envHH : α → Nat → Bool)
-    (shellG shellI : α → List Bool → List Bool → List Bool → List Bool → β)
-    (hLL : ∀ iv, gLL_G.evalComb iv = gLL_I.evalComb iv)
-    (hLH : ∀ iv, gLH_G.evalComb iv = gLH_I.evalComb iv)
-    (hHL : ∀ iv, gHL_G.evalComb iv = gHL_I.evalComb iv)
-    (hHH : ∀ iv, gHH_G.evalComb iv = gHH_I.evalComb iv)
-    (hShell : ∀ x mLL mLH mHL mHH, shellG x mLL mLH mHL mHH = shellI x mLL mLH mHL mHH) :
-    ∀ x,
-      shellG x (gLL_G.evalComb (envLL x)) (gLH_G.evalComb (envLH x))
-               (gHL_G.evalComb (envHL x)) (gHH_G.evalComb (envHH x)) =
-      shellI x (gLL_I.evalComb (envLL x)) (gLH_I.evalComb (envLH x))
-               (gHL_I.evalComb (envHL x)) (gHH_I.evalComb (envHH x)) := by
-  intro x
-  rw [hLL (envLL x), hLH (envLH x), hHL (envHL x), hHH (envHH x)]
-  exact hShell x _ _ _ _
-
 end
 
 /-! ## 4. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
@@ -179,13 +109,5 @@ end
 /-- info: 'AriscaBridge.aigPair_evalComb_eq_of_ariscaWasmPost' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms aigPair_evalComb_eq_of_ariscaWasmPost
-
-/-- info: 'AriscaBridge.mulStage1_uncond_equiv_of_lanes_and_shell' does not depend on any
-axioms -/
-#guard_msgs (whitespace := lax) in #print axioms mulStage1_uncond_equiv_of_lanes_and_shell
-
-/-- info: 'AriscaBridge.mulStage1_evalComb_congr_of_lanes_and_shell' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms mulStage1_evalComb_congr_of_lanes_and_shell
 
 end AriscaBridge

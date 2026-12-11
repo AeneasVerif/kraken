@@ -1,0 +1,84 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+/*
+ * spmv_sell32.comp - Arch B3 Sparse BWN2 SELL-32-sigma Wave32 Coalesced
+ * SpMV (K=1) / SpMM (K<=8) for transpose product V = X^T * R.
+ *
+ * Each Wave32 (32 lanes) owns one 32-column slice `s` of SELL-32-sigma:
+ *   lane l in [0..31] accumulates column `sorted_col = s * 32 + l`
+ *   reading coalesced 128-byte stripes `idx = slice_ptr[s] + k * 32 + l`.
+ * Dense residual `r[n]` stays resident in Strix Halo's 32 MB MALL.
+ */
+
+layout(local_size_x = 32, local_size_y = 4, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+  uint n;
+  uint p;
+  uint num_slices;
+  uint batch_k; /* 1 for single SpMV, >1 for batched SpMM */
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer SlicePtrBuf {
+  uint slice_ptr[]; /* [num_slices + 1] */
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer SliceLenBuf {
+  uint slice_len[]; /* [num_slices] */
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer ColPermBuf {
+  uint col_perm[]; /* [p] sorted_col -> orig_col */
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer RowIdxBuf {
+  uint row_idx[]; /* [total_slots] */
+};
+
+layout(std430, set = 0, binding = 4) readonly buffer ValF32Buf {
+  float val_f32[]; /* [total_slots] */
+};
+
+layout(std430, set = 0, binding = 5) readonly buffer RMatBuf {
+  float r_mat[]; /* [batch_k * n], row k is r_k[0..n) */
+};
+
+layout(std430, set = 0, binding = 6) writeonly buffer VOutBuf {
+  float v_out[]; /* [batch_k * p], row k is v_k[0..p) */
+};
+
+void main() {
+  uint lane = gl_LocalInvocationID.x;      /* 0..31 within Wave32 */
+  uint wave = gl_LocalInvocationID.y;      /* 0..3 */
+  uint s = gl_WorkGroupID.x * 4u + wave;
+  if (s >= pc.num_slices) {
+    return;
+  }
+
+  uint sorted_col = (s << 5u) + lane;
+  bool valid_col = (sorted_col < pc.p);
+  uint base = slice_ptr[s];
+  uint slen = slice_len[s];
+  uint bk = gl_WorkGroupID.y;
+  if (bk >= pc.batch_k) {
+    return;
+  }
+
+  uint r_off = bk * pc.n;
+  float acc = 0.0;
+
+  for (uint k = 0u; k < slen; ++k) {
+    uint slot = base + (k << 5u) + lane;
+    float xv = val_f32[slot];
+    if (xv != 0.0) {
+      uint row = row_idx[slot];
+      acc = fma(xv, r_mat[r_off + row], acc);
+    }
+  }
+
+  if (valid_col) {
+    uint orig_col = col_perm[sorted_col];
+    v_out[bk * pc.p + orig_col] = acc;
+  }
+}

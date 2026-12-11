@@ -291,17 +291,6 @@ theorem hexDecodeBytes_encodeBytes (bs : List UInt8) :
       have hcomb : b.toNat / 16 * 16 + b.toNat % 16 = b.toNat := by omega
       rw [h1, h2, hcomb, UInt8.ofNat_toNat]
 
-theorem forall_fin256 (P : Fin 256 → Prop)
-    (h : ∀ hi : Fin 16, ∀ lo : Fin 16, P ⟨hi.1 * 16 + lo.1, by omega⟩) :
-    ∀ i : Fin 256, P i := by
-  intro i
-  have hdiv : i.1 / 16 < 16 := by omega
-  have hmod : i.1 % 16 < 16 := Nat.mod_lt _ (by decide)
-  have heq : (⟨i.1 / 16 * 16 + i.1 % 16, by omega⟩ : Fin 256) = i := by
-    apply Fin.ext; dsimp only; omega
-  rw [← heq]
-  exact h ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩
-
 private theorem hexNibbleChar_decode_of_lower (c d : UInt8)
     (hl : hexIsLowerChar c = true) (hd : hexDecodeNibble c = some d) :
     hexNibbleChar d.toNat = c := by
@@ -433,17 +422,6 @@ theorem hexDecodeBytes_isSome_iff (s : List UInt8) :
                   · simp [ha]
                   · simp [hb]
                   · exact h2 c hc'
-
-theorem list_take_succ {α : Type} (xs : List α) (i : Nat) (hi : i < xs.length) :
-    xs.take (i + 1) = xs.take i ++ [xs[i]] := by
-  induction xs generalizing i with
-  | nil => cases hi
-  | cons x rest ih =>
-      cases i with
-      | zero => rfl
-      | succ i' =>
-          simp only [List.take_succ_cons, List.getElem_cons_succ, List.cons_append]
-          exact congrArg (x :: ·) (ih i' (by simpa using hi))
 
 private theorem hexEncodeBytes_take_succ (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
     hexEncodeBytes (bs.take (i + 1)) =
@@ -603,42 +581,6 @@ private theorem hexDecodeNibblePackedExpr_wp {retTy : HareTy} (b : BitVec 8) (m 
     unfold evalShrExact evalShlExact evalIntCast
     simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
     exact h
-
-private theorem list_set_pair_append {α : Type} (xs : List α)
-    (ys : List α) (hlen : 2 ≤ ys.length) (x1 x2 : α) :
-    ((xs ++ ys).set xs.length x1).set (xs.length + 1) x2 =
-      (xs ++ [x1, x2]) ++ ys.drop 2 := by
-  cases ys with
-  | nil => simp at hlen
-  | cons a rest =>
-      cases rest with
-      | nil => simp at hlen
-      | cons b rest' =>
-          simp only [List.drop_succ_cons, List.drop_zero, List.append_assoc, List.cons_append,
-            List.nil_append]
-          rw [List.set_append_right (s := xs) (i := xs.length) (h := Nat.le_refl _),
-            Nat.sub_self, List.set_cons_zero]
-          rw [List.set_append_right (s := xs) (i := xs.length + 1) (h := by omega),
-            show xs.length + 1 - xs.length = 1 by omega, List.set_cons_succ, List.set_cons_zero]
-
-theorem list_set_single_append {α : Type} (xs : List α) (ys : List α)
-    (hlen : 1 ≤ ys.length) (x : α) :
-    (xs ++ ys).set xs.length x = (xs ++ [x]) ++ ys.drop 1 := by
-  cases ys with
-  | nil => simp at hlen
-  | cons a rest =>
-      simp only [List.drop_succ_cons, List.drop_zero, List.append_assoc, List.cons_append,
-        List.nil_append]
-      rw [List.set_append_right (s := xs) (i := xs.length) (h := Nat.le_refl _),
-        Nat.sub_self, List.set_cons_zero]
-
-private theorem bv64_shl1_toNat (i : BitVec 64) {bound : Nat}
-    (hlt : 2 * i.toNat < bound) (hb : bound ≤ 2 ^ 64) :
-    (i <<< (1#32).toNat).toNat = 2 * i.toNat := by
-  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
-  change (i.toNat <<< 1) % 2 ^ 64 = 2 * i.toNat
-  rw [Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
-  exact Nat.mod_eq_of_lt (by omega)
 
 private theorem hexValidateExpr_wp {retTy : HareTy} (src : SliceVal) (sbs : List UInt8)
     (R : _root_.Mem 64 → Prop) (m : _root_.Mem 64) (hm : (sliceBytes src sbs ⋆ R) m)
@@ -1067,9 +1009,6 @@ private theorem hexDecodeNibblePackedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → T
           (.const _)))) fun _ _ =>
   .binop _ (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.const _))
     (.binop _ (.var (.head _)) (.const _))
-
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
 
 private theorem hexEncodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}

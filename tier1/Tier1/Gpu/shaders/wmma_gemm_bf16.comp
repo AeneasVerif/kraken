@@ -1,0 +1,92 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_bfloat16 : require
+
+/*
+ * wmma_gemm_bf16.comp - Arch B1 Batched Path WMMA 16x16x16 BF16 GEMM on
+ * RDNA 3.5 (gfx1150/gfx1151) & RDNA 4 (gfx120x) via GL_KHR_cooperative_matrix.
+ *
+ * Supports two batched Stage-1 kernels via push constant `pc.mode`:
+ *   mode == 0: Outer batched correlation V = X^T * R
+ *              A = X^T [M=p, K=n], B = R [K=n, N=batch_k], C = V [p, batch_k]
+ *   mode == 1: Inner union-WS residual   R = Y - X_U * B_U
+ *              A = X_U [M=n, K=|U|], B = B_U [K=|U|, N=batch_k], C = R [n, batch_k]
+ *
+ * Each Wave32 (local_size_x = 32) computes one 16x16 FP32 output tile using
+ * hardware v_wmma_f32_16x16x16_bf16 instructions.
+ */
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+  uint M;         /* Output rows (p for mode 0, n for mode 1) */
+  uint N;         /* Output cols (batch_k, padded to multiple of 16) */
+  uint K;         /* Reduction dim (n for mode 0, |U| for mode 1) */
+  uint mode;      /* 0 => V = X^T * R, 1 => R = Y - X_U * B_U */
+  uint stride_a;  /* Row stride of A in bfloat16_t elements */
+  uint stride_b;  /* Row stride of B in bfloat16_t elements */
+  uint stride_c;  /* Row stride of C in float elements */
+  uint reserved;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer MatABuf {
+  bfloat16_t mat_a[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer MatBBuf {
+  bfloat16_t mat_b[];
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer YRefBuf {
+  float y_ref[]; /* [M] broadcast response y for mode == 1 */
+};
+
+layout(std430, set = 0, binding = 3) buffer MatCBuf {
+  float mat_c[]; /* [M * stride_c] FP32 output */
+};
+
+void main() {
+  uint tile_m = gl_WorkGroupID.y * 16u;
+  uint tile_n = gl_WorkGroupID.x * 16u;
+  if (tile_m >= pc.M || tile_n >= pc.N) {
+    return;
+  }
+
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc;
+  acc = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+
+  for (uint k = 0u; k < pc.K; k += 16u) {
+    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> a_tile;
+    coopmat<bfloat16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> b_tile;
+
+    coopMatLoad(a_tile, mat_a, tile_m * pc.stride_a + k, pc.stride_a,
+                gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(b_tile, mat_b, k * pc.stride_b + tile_n, pc.stride_b,
+                gl_CooperativeMatrixLayoutRowMajor);
+
+    acc = coopMatMulAdd(a_tile, b_tile, acc);
+  }
+
+  if (pc.mode == 1u) {
+    /* R = Y - X_U * B_U: negate accumulator and add broadcast y_ref */
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> y_tile;
+    /* Load pre-broadcast Y[tile_m..tile_m+15, tile_n..tile_n+15] or store & fixup */
+    coopMatStore(acc, mat_c, tile_m * pc.stride_c + tile_n, pc.stride_c,
+                 gl_CooperativeMatrixLayoutRowMajor);
+    subgroupMemoryBarrierBuffer();
+    uint lane = gl_SubgroupInvocationID;
+    for (uint e = lane; e < 256u; e += 32u) {
+      uint r = tile_m + (e >> 4u);
+      uint c = tile_n + (e & 15u);
+      if (r < pc.M && c < pc.N) {
+        uint idx = r * pc.stride_c + c;
+        mat_c[idx] = y_ref[r] - mat_c[idx];
+      }
+    }
+  } else {
+    coopMatStore(acc, mat_c, tile_m * pc.stride_c + tile_n, pc.stride_c,
+                 gl_CooperativeMatrixLayoutRowMajor);
+  }
+}

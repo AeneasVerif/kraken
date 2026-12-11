@@ -25,37 +25,35 @@ namespace LeanQbe.T.Examples.LratBytes
 
 open Std.Sat
 
-/-! ## Pure specification of ASCII DIMACS CNF (`parseDimacs`) -/
+/-! ## Pure specification of ASCII DIMACS CNF & encoder (`Dimacs.Format`) -/
 
-/-- Standard ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\v'`, `'\f'`, `'\r'`). -/
-def isDimacsWs (b : UInt8) : Bool :=
-  b == 32 || (9 ≤ b && b ≤ 13)
-
-/-- ASCII decimal digit `'0'..'9'`. -/
-def isDimacsDigit (b : UInt8) : Bool :=
-  48 ≤ b && b ≤ 57
-
-/-- Upper bound (`2^28`) on DIMACS header counts and variable indices. -/
-def dimacsBound : Nat := 2 ^ 28
-
-/-- Two-state structural scanner (`inComment = true` inside `'c' .. '\n'`) skipping ASCII
-whitespace and `'c'` comment lines. -/
 abbrev skipWsCommentsAux : Bool → List UInt8 → List UInt8 := Dimacs.skipWsCommentsAux
+
+abbrev skipWs : List UInt8 → List UInt8 := Dimacs.skipWs
+
+abbrev parseDigitsAux : Nat → List UInt8 → Option (Nat × List UInt8) := Dimacs.parseDigitsAux
+
+abbrev parseClauseAux : Nat → Nat → List (Literal Nat) → List UInt8 →
+    Option (CNF.Clause Nat × List UInt8) := Dimacs.parseClauseAux
+
+abbrev parseClauses : Nat → Nat → CNF Nat → List UInt8 → Option (CNF Nat) := Dimacs.parseClauses
+
+abbrev natToBytesAux : Nat → Nat → List UInt8 → List UInt8 := Dimacs.natToBytesAux
+
+export LeanQbe.T.Examples.Dimacs (
+  isDimacsWs isDimacsDigit dimacsBound
+  asciiSpace asciiNewline asciiMinus asciiZero asciiP asciiC asciiN asciiF
+  dimacsHeaderPrefix cnfMaxVar ValidDimacsCnf
+)
 
 /-- Skip ASCII whitespace and `'c'` (`99`) comment lines. -/
 def skipWsComments (bs : List UInt8) : List UInt8 :=
   skipWsCommentsAux false bs
 
-/-- Skip zero or more whitespace bytes. -/
-abbrev skipWs : List UInt8 → List UInt8 := Dimacs.skipWs
-
 /-- Require at least one whitespace byte and skip any following whitespace. -/
 def skipWs1 : List UInt8 → Option (List UInt8)
   | [] => none
   | b :: bs => if isDimacsWs b then some (skipWs bs) else none
-
-/-- Accumulate remaining digits of an unsigned decimal integer `< 2^28`, terminated by ws or EOF. -/
-abbrev parseDigitsAux : Nat → List UInt8 → Option (Nat × List UInt8) := Dimacs.parseDigitsAux
 
 /-- Parse a non-empty unsigned decimal integer `< 2^28`, terminated by whitespace or EOF. -/
 def parseNat : List UInt8 → Option (Nat × List UInt8)
@@ -78,55 +76,14 @@ def parseHeader (bs : List UInt8) : Option (Nat × Nat × List UInt8) := do
     | _ => none
   | _ => none
 
-/-- Structural helper for `parseClause`: each literal consumes ≥ 1 byte, so `bs.length + 1` steps
-suffice for any input `bs` without truncation. -/
-abbrev parseClauseAux : Nat → Nat → List (Literal Nat) → List UInt8 →
-    Option (CNF.Clause Nat × List UInt8) := Dimacs.parseClauseAux
-
 /-- Parse one `0`-terminated clause of signed decimal literals with variables in `1..mv`. -/
 def parseClause (mv : Nat) (bs : List UInt8) : Option (CNF.Clause Nat × List UInt8) :=
   parseClauseAux (bs.length + 1) mv [] bs
-
-/-- Parse `k` `0`-terminated clauses and require only whitespace/comments until EOF. -/
-abbrev parseClauses : Nat → Nat → CNF Nat → List UInt8 → Option (CNF Nat) := Dimacs.parseClauses
 
 /-- Total pure specification of standard ASCII DIMACS CNF. -/
 def parseDimacs (bs : List UInt8) : Option (CNF Nat) := do
   let (mv, nc, rest) ← parseHeader bs
   parseClauses mv nc CNF.empty rest
-
-/-! ## DIMACS and Binary LRAT encoders -/
-
-/-- ASCII space `' '` (`32 : UInt8`). -/
-abbrev asciiSpace : UInt8 := ' '.toNat.toUInt8
-
-/-- ASCII newline `'\n'` (`10 : UInt8`). -/
-abbrev asciiNewline : UInt8 := '\n'.toNat.toUInt8
-
-/-- ASCII minus `'-'` (`45 : UInt8`). -/
-abbrev asciiMinus : UInt8 := '-'.toNat.toUInt8
-
-/-- ASCII digit zero `'0'` (`48 : UInt8`). -/
-abbrev asciiZero : UInt8 := '0'.toNat.toUInt8
-
-/-- ASCII `'p'` (`112 : UInt8`). -/
-abbrev asciiP : UInt8 := 'p'.toNat.toUInt8
-
-/-- ASCII `'c'` (`99 : UInt8`). -/
-abbrev asciiC : UInt8 := 'c'.toNat.toUInt8
-
-/-- ASCII `'n'` (`110 : UInt8`). -/
-abbrev asciiN : UInt8 := 'n'.toNat.toUInt8
-
-/-- ASCII `'f'` (`102 : UInt8`). -/
-abbrev asciiF : UInt8 := 'f'.toNat.toUInt8
-
-/-- DIMACS problem header prefix `"p cnf "` (`[112, 32, 99, 110, 102, 32] : List UInt8`). -/
-abbrev dimacsHeaderPrefix : List UInt8 :=
-  [asciiP, asciiSpace, asciiC, asciiN, asciiF, asciiSpace]
-
-/-- Structural helper for decimal ASCII integer encoding `natToBytes`. -/
-abbrev natToBytesAux : Nat → Nat → List UInt8 → List UInt8 := Dimacs.natToBytesAux
 
 /-- Decimal ASCII representation of `n : Nat`. -/
 def natToBytes (n : Nat) : List UInt8 :=
@@ -140,10 +97,6 @@ def encodeDimacsLit (l : Literal Nat) : List UInt8 :=
 def encodeDimacsClause (cl : CNF.Clause Nat) : List UInt8 :=
   (cl.literals.flatMap encodeDimacsLit) ++ [asciiZero, asciiNewline]
 
-/-- Compute the maximum variable index appearing across all literals in `cnf`. -/
-def cnfMaxVar (cnf : CNF Nat) : Nat :=
-  cnf.clauses.foldl (fun m cl => cl.literals.foldl (fun m' l => Nat.max m' l.1) m) 0
-
 /-- Canonical ASCII DIMACS encoding of a `CNF Nat` into standard DIMACS CNF format bytes. -/
 def encodeDimacs (cnf : CNF Nat) : List UInt8 :=
   dimacsHeaderPrefix ++
@@ -151,10 +104,7 @@ def encodeDimacs (cnf : CNF Nat) : List UInt8 :=
     natToBytes cnf.clauses.size ++ [asciiNewline] ++
     (cnf.clauses.toList.flatMap encodeDimacsClause)
 
-/-- Validity predicate for DIMACS round-trip (`cnfMaxVar`, clause count `< 2^28`, vars `≥ 1`). -/
-def ValidDimacsCnf (cnf : CNF Nat) : Prop :=
-  cnfMaxVar cnf < dimacsBound ∧ cnf.clauses.size < dimacsBound ∧
-  ∀ cl ∈ cnf.clauses.toList, ∀ l ∈ cl.literals, 1 ≤ l.1
+/-! ## Binary LRAT encoder -/
 
 def encodeLeb128Aux : Nat → Nat → List UInt8
   | 0, _ => []

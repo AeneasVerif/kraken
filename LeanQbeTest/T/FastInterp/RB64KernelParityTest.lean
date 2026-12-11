@@ -283,7 +283,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let lratMod := fiPrepassPar (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
   let ariscaMod := fiPrepassPar ariscaFiPlan ariscaFiMod
   suiteParityOk lratMod 24 0 0 &&
-  suiteParityOk ariscaMod 39 0 0
+  suiteParityOk ariscaMod 40 0 0
 
 -- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 357/357 op 130!
 #guard

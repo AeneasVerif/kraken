@@ -11,15 +11,14 @@ public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 public import LeanQbeAttest
-import Tier1.Host.X64
 meta import Lean
 meta import LeanQbeAttest
+meta import Tier1.PostKit
 meta import Bao1xNetlist.Sha256Attest
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
 meta import Bao1xNetlist.JitCecCore
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
-meta import Tier1.Host.X64
 
 /-!
 # In-Kernel Byte-Level Verification of All `12` TSMC 22ULP Composite Sequential Wrappers
@@ -68,15 +67,6 @@ open JitCecCore
 
 meta section
 
-private def locateWrapperAsset (relPath : String) : IO String := do
-  let cands :=
-    [ s!"../LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
-    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}"
-    , relPath ]
-  for p in cands do
-    if ← System.FilePath.pathExists p then return p
-  throw <| IO.userError s!"WrapperAudit: could not locate Netlist/{relPath}"
-
 private def exprToAstExpr : LeanQbe.T.Examples.Cec.Netlist.Expr → Lean.Expr
   | .ident s => mkApp (mkConst ``LeanQbe.T.Examples.Cec.Netlist.Expr.ident) (mkStrLit s)
   | _ => mkApp (mkConst ``LeanQbe.T.Examples.Cec.Netlist.Expr.ident) (mkStrLit "")
@@ -117,12 +107,12 @@ private def netModToExpr (m : NetlistModule) : Lean.Expr :=
     (mkConst ``Bool.false)
 
 elab "include_wrapper_str " s:str : term => do
-  let path ← locateWrapperAsset s.getString
+  let path ← Sha256Attest.locateNetlistAsset s.getString
   let bytes ← IO.FS.readBinFile path
   return mkStrLit (String.fromUTF8! bytes)
 
 elab "include_parsed_wrappers " s:str : term => do
-  let path ← locateWrapperAsset s.getString
+  let path ← Sha256Attest.locateNetlistAsset s.getString
   let bytes ← IO.FS.readBinFile path
   let txt := String.fromUTF8! bytes
   match parseDesign txt with
@@ -327,35 +317,37 @@ end
 
 meta section
 
-private def declareAttestedSrcSha256 (thmName srcConst expectedConst : Name)
-    (relPath expectedHex : String) : MetaM Unit := do
-  let path ← locateWrapperAsset relPath
-  let bytes ← IO.FS.readBinFile path
-  let (msgSb, prf) ← attestSha256File thmName bytes expectedHex
-  let asciiE := mkApp (mkConst ``asciiBytes) (mkConst srcConst)
-  let ofListE := mkApp (mkConst ``SizedBytes.ofList) asciiE
-  let hEqTy ← mkEq ofListE msgSb
-  let hEq := mkApp2 (mkConst ``id [.zero]) hEqTy (← mkEqRefl msgSb)
-  let expectedE := mkApp (mkConst ``hexToBytes32) (mkConst expectedConst)
-  let fullPrf := mkApp5 (mkConst ``sha256Digest_asciiBytes_of_sb)
-    (mkConst srcConst) msgSb expectedE hEq prf
-  let thmTy ← mkEq (mkApp (mkConst ``sha256Digest) asciiE) expectedE
+private def declareReusedSrcSha256 (thmName srcConst bytesConst shaPrfConst expectedConst : Name) :
+    MetaM Unit := do
+  let sbTy := Lean.mkConst ``SizedBytes
+  let asciiE := mkApp (Lean.mkConst ``asciiBytes) (Lean.mkConst srcConst)
+  let ofListE := mkApp (Lean.mkConst ``SizedBytes.ofList) asciiE
+  let msgSb := Lean.mkConst bytesConst
+  let eqConst := Lean.mkConst (bytesConst ++ `eq)
+  let eqTy ← inferType eqConst
+  let msgSbLit := eqTy.getArg! 2
+  let hEqLit := Tier1.PostKit.mkDefEqRefl sbTy ofListE msgSbLit
+  let hEq ← mkEqTrans hEqLit (← mkEqSymm eqConst)
+  let expectedE := mkApp (Lean.mkConst ``hexToBytes32) (Lean.mkConst expectedConst)
+  let fullPrf := mkApp5 (Lean.mkConst ``sha256Digest_asciiBytes_of_sb)
+    (Lean.mkConst srcConst) msgSb expectedE hEq (Lean.mkConst shaPrfConst)
+  let thmTy ← mkEq (mkApp (Lean.mkConst ``sha256Digest) asciiE) expectedE
   addDecl <| .thmDecl
     { name := thmName, levelParams := [], type := thmTy, value := fullPrf }
 
-elab "attest_wrapper_sources_sha256" : command => liftTermElabM do
-  declareAttestedSrcSha256
+elab "reuse_wrapper_sources_sha256" : command => liftTermElabM do
+  declareReusedSrcSha256
     `WrapperAudit.canonicalWrappers_sha256_verified
-    ``canonicalWrappersSrc ``sha256_tsmcSeqWrappers
-    "Cells/tsmc_seq_wrappers.v" sha256_tsmcSeqWrappers
-  declareAttestedSrcSha256
+    ``canonicalWrappersSrc ``tsmcSeqWrappers_bytes ``tsmcSeqWrappers_sha256_verified
+    ``sha256_tsmcSeqWrappers
+  declareReusedSrcSha256
     `WrapperAudit.vendorSyncWrappers_sha256_verified
-    ``vendorSyncWrappersSrc ``sha256_tsmcSeqWrappersVendorSync
-    "Cells/tsmc_seq_wrappers_vendor_sync.v" sha256_tsmcSeqWrappersVendorSync
+    ``vendorSyncWrappersSrc ``tsmcSeqWrappersVendorSync_bytes
+    ``tsmcSeqWrappersVendorSync_sha256_verified ``sha256_tsmcSeqWrappersVendorSync
 
 end
 
-attest_wrapper_sources_sha256
+reuse_wrapper_sources_sha256
 
 /-! ## 4. Empty-Driver-Map Clock/Reset Inversion & `RawNetlistReactiveRound` Helpers (`<= std3`) -/
 
@@ -1237,8 +1229,8 @@ theorem compositeWrappersRawReactive_verified : CompositeWrappersRawReactiveVeri
 end
 
 run_meta do
-  let cPath ← locateWrapperAsset "Cells/tsmc_seq_wrappers.v"
-  let vPath ← locateWrapperAsset "Cells/tsmc_seq_wrappers_vendor_sync.v"
+  let cPath ← Sha256Attest.locateNetlistAsset "Cells/tsmc_seq_wrappers.v"
+  let vPath ← Sha256Attest.locateNetlistAsset "Cells/tsmc_seq_wrappers_vendor_sync.v"
   let cTxt := String.fromUTF8! (← IO.FS.readBinFile cPath)
   let vTxt := String.fromUTF8! (← IO.FS.readBinFile vPath)
   match parseDesign cTxt, parseDesign vTxt with
@@ -1247,7 +1239,10 @@ run_meta do
            vd.modules.map (·.name) == compositeWrapperNames do
       throwError "WrapperAudit: parseDesign cross-check mismatch"
   | _, _ => throwError "WrapperAudit: parseDesign failed on wrapper files"
+  let imgs ← LeanQbe.Attest.loadedImages
+  unless imgs == 0 do
+    throwError "WrapperAudit: expected 0 newly loaded images (reuses Sha256Attest), got {imgs}"
   auditStd3PlusNativeObs [``compositeWrappersRawReactive_verified] 2
-  IO.println "WrapperAudit OK: 12/12 wrappers parsed & proved in-kernel + SHA-256 pinned!"
+  IO.println "WrapperAudit OK: 12/12 wrappers parsed & proved in-kernel + SHA-256 pinned (imgs=0)!"
 
 end WrapperAudit

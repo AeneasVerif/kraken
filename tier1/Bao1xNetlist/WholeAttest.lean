@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
-public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
 public import Bao1xNetlist.Sha256Attest
 public import Bao1xNetlist.WrapperAudit
@@ -16,17 +15,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 # Baochip-1x Top-Level Auditor Specification & Silicon Correctness Certificate (`WholeAttest`)
 
 Pure, self-contained auditor-facing specification (`<= std3`, zero solver/wire-format plumbing;
-all Layer-4 witness stitching lives in [`Layer4Bridge.lean`](Layer4Bridge.lean)):
+all zero-gap witness stitching lives in [`ZeroGapBridge.lean`](ZeroGapBridge.lean)):
 1. **`Baochip1xWholeShardPlan`, `CellLibAuditBundle`, & `Baochip1xTcbRoot`:**
    Exact `52`-shard accounting (`11,548` physical FFs + `2,319` connected POs), all `13`
    kernel-checked `CellLibAudit` theorems, AND `WrapperAudit.CompositeWrappersRawReactiveVerified`
    (all `12` composite wrappers parsed and proved in-kernel against `RawNetlistReactiveRound`
    directly from SHA-256-pinned `Cells/tsmc_seq_wrappers.v`).
-2. **Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`):**
-   Connects the physical `11,548`-FF, `2,319`-connected-PO silicon step function `siliconStep` and
-   unified miter `fullMiter` to `CorrectnessSpec.SiliconStepEquiv siliconStep rmap invBit`
-   (guarded by explicit `SiliconFunctionalPins` and projected via `projSiliconOut`).
-3. **Master Certificate (`Baochip1xSiliconCert` = `Baochip1xSiliconCorrectness Baochip1xTcbRoot`):**
+2. **Master Certificate (`Baochip1xSiliconCert` & `Baochip1xZeroGapSiliconCert`):**
    Wires `Sha256Attest.{tsmcSeqWrappers_sha256_verified, stdCells51_sha256_verified}`,
    `WrapperAudit.compositeWrappersRawReactive_verified`, and the live `vex-redacted-clean.v`
    SHA-256 proof directly into `SiliconArtifactRoot Baochip1xTcbRoot`, delivering full
@@ -118,9 +113,7 @@ def Baochip1xTcbRoot : Prop :=
    canonicalWholeShardPlan.connectedPoCount = 2319) ∧
   CompositeWrappersRawReactiveVerified
 
-/-! ## 2. Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`) -/
-
-export Layer4Core (FrontEndLowering)
+/-! ## 2. Top-Level Baochip-1x Certificates (`Baochip1xSiliconCert`, `Baochip1xZeroGapSiliconCert`) -/
 
 /-- Top-level auditor-facing Baochip-1x silicon correctness certificate instantiated with
 `Baochip1xTcbRoot` (`CellLibAuditBundle` + `CompositeWrappersRawReactiveVerified`). -/
@@ -187,14 +180,17 @@ theorem mkSiliconArtifactRoot
   caveatsCount := canonicalAuditCaveatList_count
 
 /-- Construct the master **`Baochip1xSiliconCert`** (`Baochip1xSiliconCorrectness
-Baochip1xTcbRoot`) directly from `SiliconArtifactRoot`, `FrontEndLowering`, kernel-checked
+Baochip1xTcbRoot`) directly from `SiliconArtifactRoot`, a physical `siliconStep`, kernel-checked
 `BijectiveRMap Baochip1xState.size`, and non-vacuous `SiliconStepEquiv` (`<= std3`). -/
 theorem baochip1xSiliconCert_of_siliconStep
     (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
+    (siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
+      BitVec Baochip1xState.size × BitVec 2319)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
-    (hBij : BijectiveRMap Baochip1xState.size rmap) (lo : FrontEndLowering rmap)
-    (hStep : SiliconStepEquiv lo.siliconStep rmap lo.invBit) :
-    Baochip1xSiliconCert lo.siliconStep rmap lo.invBit :=
+    (invBit : Fin Baochip1xState.size → Bool)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (hStep : SiliconStepEquiv siliconStep rmap invBit) :
+    Baochip1xSiliconCert siliconStep rmap invBit :=
   baochip1xSiliconCorrectness_of_siliconStepEquiv hArtifacts hBij hStep
 
 /-- Construct `Baochip1xZeroGapSiliconCert` directly from `SiliconMiterBridge` verified native

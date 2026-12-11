@@ -378,16 +378,15 @@ private theorem fdArenaMem_frame_out1 (s : FdCtxState) (cx : BitVec 64)
   simp only [sep_pull (bytesMem s.aig1_ptr aig1Bs)]
   simp only [sep_pull (Eq ((toFdCtx s').At cx))]
 
-/-- WP soundness proof for `fd_parse_outs` against `fdParseOutsSpec`. -/
-public theorem fd_parse_outs_wp (Γ : Env)
+/-- Base WP soundness proof for `fd_parse_outs` over `FdInitBase`. -/
+private theorem fd_parse_outs_base_wp (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
-    ∀ xs m Q X, fdParseOutsSpec xs m Q X → Func.wp Γ fd_parse_outs_body xs m Q X := by
+    ∀ xs m Q X, fdParseOutsSpecOf (fun h => h) FdInitBase xs m Q X →
+      Func.wp Γ fd_parse_outs_body xs m Q X := by
   rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
       R, hInit, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t := hInit.2.2
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t⟩
   have hM0 : s.M0.toNat = hdr0.M := t.2.2.2.2.1
   have hO0 : s.O0.toNat = hdr0.O := t.2.2.2.2.2.2.2.1
   have hM1 : s.M1.toNat = hdr1.M := t.2.2.2.2.2.2.2.2.2.1
@@ -400,8 +399,6 @@ public theorem fd_parse_outs_wp (Γ : Env)
   have hA1Len := hLay.2.1
   have hNw0 := hLay.2.2.2.2.2.1
   have hNw1 := hLay.2.2.2.2.2.2.1
-  rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
-  rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
   by_cases hIs : isImpl = 0#32
   · have hIsB : (isImpl == 0#32) = true := by simp [hIs]
     simp only [hIsB, ↓reduceIte] at hQ
@@ -455,6 +452,27 @@ public theorem fd_parse_outs_wp (Γ : Env)
       exact (hFr s1 out' (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
         (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
         (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)).symm ▸ hm'
+
+/-- Header-parametric WP soundness for `fd_parse_outs` (`v07` and `v19`). -/
+public theorem fd_parse_outs_wp_of {Hdr : Type} (toHdr : Hdr → AigerHdr)
+    (initOk : FdInitOkPred Hdr)
+    (hToBase : ∀ {s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm},
+      initOk s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm →
+      FdInitBase s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 (toHdr h0) (toHdr h1) rm)
+    (Γ : Env) (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
+    ∀ xs m Q X, fdParseOutsSpecOf toHdr initOk xs m Q X →
+      Func.wp Γ fd_parse_outs_body xs m Q X := by
+  rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
+    ⟨s, a0, a1, rmBs, cec2, pv, r1, l0, o0, l1, o1, h0, h1, rm, R, hInit, hm, hQ⟩
+  exact fd_parse_outs_base_wp Γ hPch hPnum (cx, isImpl, ()) m Q X
+    ⟨s, a0, a1, rmBs, cec2, pv, r1, l0, o0, l1, o1, toHdr h0, toHdr h1, rm, R,
+      hToBase hInit, hm, hQ⟩
+
+/-- WP soundness proof for `fd_parse_outs` against `fdParseOutsSpec`. -/
+public theorem fd_parse_outs_wp (Γ : Env)
+    (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
+    ∀ xs m Q X, fdParseOutsSpec xs m Q X → Func.wp Γ fd_parse_outs_body xs m Q X :=
+  fd_parse_outs_wp_of (fun h => h) FdInitOk fdInitOk_to_base Γ hPch hPnum
 
 private theorem parseAigAndsAux_step {bs : List UInt8} {I L total j pos pos1 pos2 : Nat}
     {acc : Array (UInt32 × UInt32)} {d0 d1 : UInt32}
@@ -1338,18 +1356,17 @@ private theorem fdArenaMem_frame_ands1 (s : FdCtxState) (cx : BitVec 64)
   simp only [sep_pull (bytesMem s.aig1_ptr aig1Bs)]
   simp only [sep_pull (fdCtxMem cx s')]
 
-/-- WP soundness proof for `fd_emit_ands` against `fdEmitAndsSpec`. -/
-public theorem fd_emit_ands_wp (Γ : Env)
+/-- Base WP soundness proof for `fd_emit_ands` over `FdInitBase`. -/
+private theorem fd_emit_ands_base_wp (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
     (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
     (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
-    ∀ xs m Q X, fdEmitAndsSpec xs m Q X → Func.wp Γ fd_emit_ands_body xs m Q X := by
+    ∀ xs m Q X, fdEmitAndsSpecOf (fun h => h) FdInitBase xs m Q X →
+      Func.wp Γ fd_emit_ands_body xs m Q X := by
   rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm, R,
       hInit, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t := hInit.2.2
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t⟩
   have hRmap := t.1
   have hIEq := t.2.1
   have hM0 := t.2.2.2.2.1
@@ -1372,8 +1389,6 @@ public theorem fd_emit_ands_wp (Γ : Env)
   have hA1Len := hLay.2.1
   have hNw0 := hLay.2.2.2.2.2.1
   have hNw1 := hLay.2.2.2.2.2.2.1
-  rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
-  rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
   have hRmWf := parseRMap_wf hRmap
   have hNPiM' : s.n_pi_m.toNat = s.I0.toNat + s.L0.toNat + rm.nFree := by
     rw [hNPiM, hI0, hL0]
@@ -1443,5 +1458,29 @@ public theorem fd_emit_ands_wp (Γ : Env)
           (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
           (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
           (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)).symm ▸ hm'
+
+/-- Header-parametric WP soundness for `fd_emit_ands` (`v07` and `v19`). -/
+public theorem fd_emit_ands_wp_of {Hdr : Type} (toHdr : Hdr → AigerHdr)
+    (initOk : FdInitOkPred Hdr)
+    (hToBase : ∀ {s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm},
+      initOk s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm →
+      FdInitBase s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 (toHdr h0) (toHdr h1) rm)
+    (Γ : Env) (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
+    (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
+    ∀ xs m Q X, fdEmitAndsSpecOf toHdr initOk xs m Q X →
+      Func.wp Γ fd_emit_ands_body xs m Q X := by
+  rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
+    ⟨s, a0, a1, rmBs, cec2, l0, o0, l1, o1, h0, h1, rm, R, hInit, hm, hQ⟩
+  exact fd_emit_ands_base_wp Γ hWr32 hPvar hRG hRI (cx, isImpl, ()) m Q X
+    ⟨s, a0, a1, rmBs, cec2, l0, o0, l1, o1, toHdr h0, toHdr h1, rm, R, hToBase hInit, hm, hQ⟩
+
+/-- WP soundness proof for `fd_emit_ands` against `fdEmitAndsSpec`. -/
+public theorem fd_emit_ands_wp (Γ : Env)
+    (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
+    (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
+    ∀ xs m Q X, fdEmitAndsSpec xs m Q X → Func.wp Γ fd_emit_ands_body xs m Q X :=
+  fd_emit_ands_wp_of (fun h => h) FdInitOk fdInitOk_to_base Γ hWr32 hPvar hRG hRI
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

@@ -1004,6 +1004,11 @@ private def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret :
       throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
     pure ()
 
+private def c0F64BuiltinRetTy? : String → Option QualType
+  | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
+  | "c0_f64_min" | "c0_f64_max" => some (QualType.plain .f64)
+  | _ => none
+
 private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option String
   | .var nm =>
     match ctx.lookupLocal nm with
@@ -1373,7 +1378,7 @@ mutual
       if let some hooked ← hooks.resolveCall ctx fnPath isG targs then
         return hooked
       if !isG && fnPath.length == 1 then
-        if let some bt := c0BuiltinRetTy? fnPath.head! then
+        if let some bt := c0BuiltinRetTy? fnPath.head! <|> c0F64BuiltinRetTy? fnPath.head! then
           return { expr := .call fnPath true (targs.map (·.expr)), ty := bt }
       let some stem ← resolveFnStemInScope ctx.sym ctx.curNs ctx.curUsings fnPath isG
         | throw s!"unknown function '{String.intercalate "::" fnPath}'"
@@ -1464,7 +1469,10 @@ mutual
       isMemBacked := fi.retTy.isRef
     }
 
-  partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
+  partial def checkIndirectFnPtrCallWith
+      (coerceArg : SymbolTable → QualType → TypedExpr → String → Option RefAbi →
+        Except String CppExpr)
+      (hooks : ResolveHooks) (ctx : CheckCtx)
       (calleeExpr : CppExpr) (retTy : QualType) (paramTys : List QualType)
       (targs : List TypedExpr) : Except String TypedExpr := do
     if targs.length != paramTys.length then
@@ -1479,7 +1487,7 @@ mutual
       let abi? := match pt.ty with
         | .ref inner => some (fnParamRefAbiForSig ctx.sym false retTy sigPs idx inner)
         | _ => none
-      let ce ← coerceAssignCompat ctx.sym pt a "argument to function-pointer call" abi?
+      let ce ← coerceArg ctx.sym pt a "argument to function-pointer call" abi?
       if !pt.isAnyRef then
         checkValueInitMoveCopy ctx.sym pt a "argument to function-pointer call"
         hooks.checkCopyable ctx pt
@@ -1491,6 +1499,12 @@ mutual
       isLVal := retTy.isRef
       isMemBacked := retTy.isRef
     }
+
+  partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
+      (calleeExpr : CppExpr) (retTy : QualType) (paramTys : List QualType)
+      (targs : List TypedExpr) : Except String TypedExpr :=
+    checkIndirectFnPtrCallWith (fun sym pt a desc abi? => coerceAssignCompat sym pt a desc abi?)
+      hooks ctx calleeExpr retTy paramTys targs
 
   /-- Validate mutability and type of an assignable `CppLVal`. -/
   partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :

@@ -191,6 +191,17 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
 def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
+def BitVec.packedTerOp {w : Nat} (c : Nat)
+    (op : BitVec c → BitVec c → BitVec c → BitVec c) (a b d : BitVec w) : BitVec w :=
+  if _ : c = 0 ∨ w < c then
+    a
+  else
+    let res_low := op (a.take c) (b.take c) (d.take c)
+    let res_high := BitVec.packedTerOp c op (a.drop c) (b.drop c) (d.drop c)
+    (BitVec.append res_high res_low).setWidth _
+termination_by w
+decreasing_by omega
+
 def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
 
@@ -208,6 +219,63 @@ def sseBinOp (op : Float32 → Float32 → Float32) (a b : BitVec 32) : BitVec 3
   else if b.toFloat32.isNaN then b ||| 0x400000#32
   else let r := op a.toFloat32 b.toFloat32; if r.isNaN then 0xffc00000#32 else r.toBitVec
 
+def BitVec.toFloat64 (v : BitVec 64) : Float :=
+  Float.ofBits (UInt64.ofBitVec v)
+
+def Float.toBitVec (f : Float) : BitVec 64 :=
+  UInt64.toBitVec (Float.toBits f)
+
+/-- An AVX/SSE scalar binary64 binary operation: a NaN operand propagates (quieted with bit 51
+`0x0008000000000000`, first operand winning), and an invalid operation yields QNaN indefinite
+`0xfff8000000000000`. -/
+def sseBinOp64 (op : Float → Float → Float) (a b : BitVec 64) : BitVec 64 :=
+  if a.toFloat64.isNaN then a ||| 0x0008000000000000#64
+  else if b.toFloat64.isNaN then b ||| 0x0008000000000000#64
+  else let r := op a.toFloat64 b.toFloat64
+       if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
+
+/-- AVX/SSE scalar binary64 square root (`vsqrtsd`). -/
+def sseSqrt64 (a : BitVec 64) : BitVec 64 :=
+  if a.toFloat64.isNaN then a ||| 0x0008000000000000#64
+  else let r := a.toFloat64.sqrt
+       if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
+
+/-- FMA3 scalar binary64 fused multiply-add (`vfmadd231sd dst, src1, src2`: `src1 * src2 + dst`). -/
+def sseFma231_64 (dst src1 src2 : BitVec 64) : BitVec 64 :=
+  if dst.toFloat64.isNaN then dst ||| 0x0008000000000000#64
+  else if src1.toFloat64.isNaN then src1 ||| 0x0008000000000000#64
+  else if src2.toFloat64.isNaN then src2 ||| 0x0008000000000000#64
+  else
+    let u := Float.Model.UnpackedFloat.fma .binary64
+      (Float.Model.UnpackedFloat.unpack .binary64 src1)
+      (Float.Model.UnpackedFloat.unpack .binary64 src2)
+      (Float.Model.UnpackedFloat.unpack .binary64 dst)
+    if u.isNaN then 0xfff8000000000000#64
+    else Float.Model.UnpackedFloat.pack .binary64 u
+
+/-- `vcvtsi2sd`: signed integer (`i32`/`i64`) to IEEE-754 `binary64` (RN-even). -/
+def sseCvtSi2Sd {n : Width} (v : n.type) : BitVec 64 :=
+  Float.Model.UnpackedFloat.pack .binary64
+    (Float.Model.UnpackedFloat.ofInt .binary64 v.toInt)
+
+/-- Truncate an `UnpackedFloat` toward zero to an exact integer (if finite). -/
+def sseTruncToInt : Float.Model.UnpackedFloat → Option Int
+  | .zero _ => some 0
+  | .finite s m e _ =>
+    let mag : Nat := if 0 ≤ e then m * 2 ^ e.toNat else m / 2 ^ (-e).toNat
+    some (match s with | .positive => (mag : Int) | .negative => -(mag : Int))
+  | .infinity _ | .notANumber => none
+
+/-- `vcvttsd2si`: IEEE-754 `binary64` to signed integer (`i32`/`i64`) truncating toward zero;
+out-of-range/NaN/Inf yields Intel integer indefinite (`intMin`). -/
+def sseCvtTsd2Si (n : Width) (a : BitVec 64) : n.type :=
+  match sseTruncToInt (Float.Model.UnpackedFloat.unpack .binary64 a) with
+  | some z =>
+    if -(2 ^ (n.bits - 1) : Int) ≤ z ∧ z < (2 ^ (n.bits - 1) : Int) then
+      BitVec.ofInt n.bits z
+    else BitVec.intMin n.bits
+  | none => BitVec.intMin n.bits
+
 structure StatusFlags where
   cf : Bool
   pf : Bool
@@ -216,6 +284,16 @@ structure StatusFlags where
   sf : Bool
   of : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- `vucomisd` RFLAGS result (`cf, pf, af, zf, sf, of`). -/
+def sseUcomisdFlags (a b : BitVec 64) : StatusFlags :=
+  match Float.Model.UnpackedFloat.compare
+      (Float.Model.UnpackedFloat.unpack .binary64 a)
+      (Float.Model.UnpackedFloat.unpack .binary64 b) with
+  | none     => ⟨true,  true,  false, true,  false, false⟩
+  | some .lt => ⟨true,  false, false, false, false, false⟩
+  | some .eq => ⟨false, false, false, true,  false, false⟩
+  | some .gt => ⟨false, false, false, false, false, false⟩
 
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
@@ -330,6 +408,14 @@ def AvxRegOrMem.interp {w} [Labels] [AddressSize]
 match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
+
+/-- Read the low 64 bits of an `AvxReg` or an unaligned 8-byte memory operand (for scalar `sd` ops). -/
+def AvxRegOrMem.interp64 {w} [Labels] [AddressSize]
+  (o : AvxRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
+  (ret : BitVec 64 → MachineData → Effects) :=
+match o with
+  | .avx r => ret ((s.zmms.get r).take 64) s
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) .W64 ret
 
 @[kstep]
 def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineData :=
@@ -937,6 +1023,119 @@ match i with
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
       s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
+  | .vaddsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· + ·) a b))))
+  | .vsubsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· - ·) a b))))
+  | .vmulsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· * ·) a b))))
+  | .vdivsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· / ·) a b))))
+  | .vsqrtsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseSqrt64 b))))
+  | .vfmadd231sd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      let c := (s.zmms.get dst).take 64
+      next (s.setAvxReg dst ((s.zmms.get dst).replaceLow (sseFma231_64 c a b))))
+  | .vucomisd src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next { s with status := sseUcomisdFlags a b })
+  | .vcvtsi2sd _ dst src1 src2 =>
+    src2.interp s p (fun v s =>
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseCvtSi2Sd v))))
+  | .vcvttsd2si n dst src =>
+    src.interp64 s p (fun a s =>
+      next (s.setReg dst (sseCvtTsd2Si n a)))
+  | .vpand dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) &&& b)))
+  | .vpxor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) ^^^ b)))
+  | .vpcmpeqd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      next (s.setAvxReg dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then BitVec.allOnes 32 else 0#32) a b)))
+  | .vpsrlq dst src imm =>
+    let a := s.zmms.get src
+    let count := ((imm.interp! p).toBitVec.take 8).toNat
+    next (s.setAvxReg dst (a.mapLanes 64 (fun x => if count < 64 then x >>> count else 0#64)))
+  | .vpsllq dst src imm =>
+    let a := s.zmms.get src
+    let count := ((imm.interp! p).toBitVec.take 8).toNat
+    next (s.setAvxReg dst (a.mapLanes 64 (fun x => if count < 64 then x <<< count else 0#64)))
+  | .vaddpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· + ·)) (s.zmms.get src1) b)))
+  | .vsubpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· - ·)) (s.zmms.get src1) b)))
+  | .vmulpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst (BitVec.packedBinOp 64 (sseBinOp64 (· * ·)) (s.zmms.get src1) b)))
+  | .vfmadd231pd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let c := s.zmms.get dst
+      next (s.setAvxReg dst (BitVec.packedTerOp 64 sseFma231_64 c a b)))
+  | .vbroadcastsd dst src =>
+    src.interp64 s p (fun a s =>
+      next (s.setAvxReg dst (BitVec.ofLanes w.bits 64 (fun _ => a))))
+  | .vunpcklpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      next (s.setAvxReg dst
+        (BitVec.packedBinOp 128
+          (fun x y => ((y.extractLsb' 0 64) ++ (x.extractLsb' 0 64)).setWidth 128) a b)))
+  | .vinsertf128 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let bit := (imm.interp! p).toBitVec.getLsbD 0
+      let res :=
+        if bit then
+          (((b.setWidth w.bits) <<< 128) ||| (a.extractLsb' 0 128).setWidth w.bits)
+        else
+          (((a.extractLsb' 128 (w.bits - 128)).setWidth w.bits <<< 128) ||| b.setWidth w.bits)
+      next (s.setAvxReg dst res))
+  | .vextractf128 dst src imm =>
+    let a := s.zmms.get src
+    let bit := (imm.interp! p).toBitVec.getLsbD 0
+    let res : BitVec 128 := if bit then a.extractLsb' 128 128 else a.extractLsb' 0 128
+    s.setAvx dst res p next
+  | .vmovupd dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vpandq dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) &&& b)))
+  | .vpxorq dst src1 src2 =>
+    src2.interp s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1) ^^^ b)))
+  | .vinsertf64x4 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+      let a := s.zmms.get src1
+      let bit := (imm.interp! p).toBitVec.getLsbD 0
+      let res :=
+        if bit then
+          (((b.setWidth w.bits) <<< 256) ||| (a.extractLsb' 0 256).setWidth w.bits)
+        else
+          (((a.extractLsb' 256 (w.bits - 256)).setWidth w.bits <<< 256) ||| b.setWidth w.bits)
+      next (s.setAvxReg dst res))
+  | .vextractf64x4 dst src imm =>
+    let a := s.zmms.get src
+    let bit := (imm.interp! p).toBitVec.getLsbD 0
+    let res : BitVec 256 := if bit then a.extractLsb' 256 256 else a.extractLsb' 0 256
+    s.setAvx dst res p next
 
 @[kstep]
 def Instr.interp [Labels]

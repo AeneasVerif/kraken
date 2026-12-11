@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
 public import Bao1xNetlist.WholeAttest
-public import Bao1xNetlist.Layer4Bridge
 public import Bao1xNetlist.AriscaMulBridge
 public import Tier1.PostKit
 public import LeanQbeAttest
@@ -16,8 +15,8 @@ meta import LeanQbeAttest
 meta import Tier1.PostKit
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.Layer4Core
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.QuartzWordCerts
 meta import Bao1xNetlist.WholeAttest
-meta import Bao1xNetlist.Layer4Bridge
 meta import Bao1xNetlist.AriscaMulBridge
 meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
@@ -57,10 +56,11 @@ open AriscaBridge
 open AriscaMulBridge
 open WholeAttest
 open Layer4Core
-open Layer4Bridge
 open ZeroGapCore
 
 meta section
+
+public abbrev mkSbLit : ByteArray → Lean.Expr := Tier1.PostKit.mkSbLit
 
 private abbrev mkDefEqRefl : Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr :=
   Tier1.PostKit.mkDefEqRefl
@@ -68,6 +68,33 @@ private abbrev mkDefEqRefl : Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr
 private abbrev mkSbValidProof : Lean.Expr → Lean.Expr := Tier1.PostKit.mkSbValidProof
 
 private abbrev buildListForallGen := Tier1.PostKit.buildListForallGen
+
+public def buildListForallAttested (predName : Name) (packExprs prfExprs : Array Lean.Expr) :
+    MetaM (Lean.Expr × Lean.Expr) :=
+  Tier1.PostKit.buildListForallGen (mkConst ``SizedBytes) packExprs prfExprs fun sbF =>
+    pure (mkApp (mkConst predName) sbF)
+
+/-- Extract `(inSbs, outsE)` from a `NativeProc.post _ (sizedInputs #[...]) ⟨_, outsE⟩` proof. -/
+public def destructNativePost (hPost : Lean.Expr) (nIns : Nat) :
+    MetaM (Array Lean.Expr × Lean.Expr) := do
+  let parts ← Tier1.PostKit.destructNativePost hPost nIns
+  return (parts.inSbs, parts.outsE)
+
+/-- Per-shard runtime inputs needed by `declareLiveWholeChipCertZeroGap` to discharge
+`hAlign`, `hOrigIdxLen`, `hTrimPosts`, and `hCoverPost` symbolically in `O(1)` per shard. -/
+public structure LiveShardSplitData where
+  subCec2BA : ByteArray
+  origIdxBA : ByteArray
+  outIdxsBA : ByteArray
+  hTrimPost : Lean.Expr
+  deriving Inhabited
+
+/-- Factor a large proof term out as a top-level theorem declaration so kernel WHNF memory
+stays bounded and `zeroGap_exists` checks in milliseconds. -/
+private def addCheckedThm (ns : Name) (tag : String) (val : Lean.Expr) : MetaM Lean.Expr := do
+  let nm := ns ++ Name.mkSimple s!"_chk_{tag}"
+  addDecl <| .thmDecl { name := nm, levelParams := [], type := ← inferType val, value := val }
+  return mkConst nm
 
 end
 
@@ -137,7 +164,44 @@ private structure ShardMulProofs where
   hCutsFrame    : Lean.Expr
   hLanesFrame   : Lean.Expr
 
-private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
+private def mkBltLen (sbE : Lean.Expr) : Lean.Expr :=
+  mkDefEqRefl (mkConst ``Bool)
+    (mkApp2 (mkConst ``Nat.blt)
+      (mkApp2 (mkConst ``Nat.mul) (mkNatLit 8) (mkApp (mkConst ``SizedBytes.len) sbE))
+      (mkNatLit 4294967296))
+    (mkConst ``Bool.true)
+
+private def mkAllBltLen (bsE : Lean.Expr) : Lean.Expr :=
+  let sbTy := mkConst ``SizedBytes
+  let lam := mkLambda `b .default sbTy
+    (mkApp2 (mkConst ``Nat.blt)
+      (mkApp2 (mkConst ``Nat.mul) (mkNatLit 8) (mkApp (mkConst ``SizedBytes.len) (mkBVar 0)))
+      (mkNatLit 4294967296))
+  mkDefEqRefl (mkConst ``Bool) (mkApp3 (mkConst ``List.all [.zero]) sbTy bsE lam) (mkConst ``Bool.true)
+
+private def mkSbConcatEq (a b full : Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst ``sbConcat_eq_of_fast)
+    #[a, b, full, mkBltLen a,
+      mkDefEqRefl (mkConst ``SizedBytes) (mkApp2 (mkConst ``sbConcatFast) a b) full]
+
+private def mkSbConcat3Eq (a b c full : Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst ``sbConcat3_eq_of_fast)
+    #[a, b, c, full, mkBltLen a, mkBltLen b,
+      mkDefEqRefl (mkConst ``SizedBytes)
+        (mkApp2 (mkConst ``sbConcatFast) a (mkApp2 (mkConst ``sbConcatFast) b c)) full]
+
+private def mkSbConcatListEq (bsE full : Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst ``sbConcatList_eq_of_fast)
+    #[bsE, full, mkAllBltLen bsE,
+      mkDefEqRefl (mkConst ``SizedBytes) (mkApp (mkConst ``sbConcatListFast) bsE) full]
+
+private def mkSbConcatAndListEq (a bsE full : Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst ``sbConcat_sbConcatList_eq_of_fast)
+    #[a, bsE, full, mkBltLen a, mkAllBltLen bsE,
+      mkDefEqRefl (mkConst ``SizedBytes)
+        (mkApp2 (mkConst ``sbConcatFast) a (mkApp (mkConst ``sbConcatListFast) bsE)) full]
+
+private def buildZeroGapShardAndMulProofs (ns : Name) (b : LiveZeroGapBundle)
     (origSb coverSb goldCutSb implCutSb mul1ShellSb cutsAndSubSb bvpLanesSb arListE : Lean.Expr) :
     MetaM ShardMulProofs := do
   let sbTy := mkConst ``SizedBytes
@@ -168,7 +232,7 @@ private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
       (← mkAppM ``HMod.hMod #[mkApp (mkConst ``SizedBytes.len) outIdxsSb, mkNatLit 4]) (mkNatLit 0)
     alignPrfs := alignPrfs.push (mkApp2 (mkConst ``sb_toList_len_mod4_eq_zero) outIdxsSb hMod)
     let hHdrV := mkSbValidProof hdr20Sb; let hBodyV := mkSbValidProof bodySb
-    let hSubSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) hdr20Sb bodySb) subSb
+    let hSubSplit := mkSbConcatEq hdr20Sb bodySb subSb
     let hHdrLen ← mkDecideProof (← mkLe (mkNatLit 16) (mkApp (mkConst ``SizedBytes.len) hdr20Sb))
     let rd12 := mkApp (mkConst ``UInt32.toNat)
       (mkApp2 (mkConst ``rdU32At) (mkApp (mkConst ``SizedBytes.toList) hdr20Sb) (mkNatLit 12))
@@ -177,7 +241,7 @@ private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
     origIdxPrfs := origIdxPrfs.push <|
       mkAppN (mkConst ``origIdx_len_eq_of_cecHdr20)
         #[origIdxSb, subSb, hdr20Sb, bodySb, hHdrV, hBodyV, hSubSplit, hHdrLen, hMatch]
-    let hWitSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) origIdxSb outIdxsSb) witSb
+    let hWitSplit := mkSbConcatEq origIdxSb outIdxsSb witSb
     trimPrfs := trimPrfs.push <|
       mkAppN (mkConst ``trimWitnessPost_of_sbSplit)
         #[origSb, subSb, witSb, origIdxSb, outIdxsSb, oT, hV1, hV2, hWitSplit, sd.hTrimPost]
@@ -237,11 +301,12 @@ private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
       (mkApp (mkConst ``List.nil [.zero]) tripleSbTy)]
   let projOutLam ← withLocalDeclD `t tripleSbTy fun tF => do
     mkLambdaFVars #[tF] (← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]])
-  let flatSbE := mkApp (mkConst ``sbConcatList) (← mkAppM ``List.map #[projOutLam, allListE])
+  let flatListE ← mkAppM ``List.map #[projOutLam, allListE]
+  let flatSbE := mkApp (mkConst ``sbConcatList) flatListE
   let origHdr20Sb := mkSbLit (b.origCec2BA.extract 0 20)
   let origBodySb := mkSbLit (b.origCec2BA.extract 20 b.origCec2BA.size)
   let hOrigHdrV := mkSbValidProof origHdr20Sb; let hOrigBodyV := mkSbValidProof origBodySb
-  let hOrigSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) origHdr20Sb origBodySb) origSb
+  let hOrigSplit := mkSbConcatEq origHdr20Sb origBodySb origSb
   let hOrigHdrLen ← mkDecideProof
     (← mkLe (mkNatLit 20) (mkApp (mkConst ``SizedBytes.len) origHdr20Sb))
   let rd16 := mkApp (mkConst ``UInt32.toNat)
@@ -252,7 +317,7 @@ private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
     (mkNatLit b.totalEnt)
   let covHdrSbE := mkApp (mkConst ``SizedBytes.ofList)
     (mkApp2 (mkConst ``encodeCoverHdr) (mkNatLit b.origOutCount) (mkNatLit b.totalEnt))
-  let hCovSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) covHdrSbE flatSbE) coverSb
+  let hCovSplit := mkSbConcatAndListEq covHdrSbE flatListE coverSb
   let p32 := mkNatLit (2 ^ 32)
   let mkLenLt (sbE : Lean.Expr) : MetaM Lean.Expr := do
     mkDecideProof (← mkLt (mkApp (mkConst ``SizedBytes.len) sbE) p32)
@@ -271,10 +336,21 @@ private def buildZeroGapShardAndMulProofs (b : LiveZeroGapBundle)
   let cutsListE := [mul1SubSb, mul1ShellSb, goldCutSb, implCutSb].foldr
     (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) sbTy e acc)
     (mkApp (mkConst ``List.nil [.zero]) sbTy)
-  let hCutsFrame := mkDefEqRefl sbTy
-    (mkApp (mkConst ``sbConcatList) (mkApp (mkConst ``frameSbList) cutsListE)) cutsAndSubSb
-  let hLanesFrame := mkDefEqRefl sbTy
-    (mkApp (mkConst ``sbConcatList) (mkApp (mkConst ``frameSbList) arListE)) bvpLanesSb
+  let hCutsFrame := mkSbConcatListEq (mkApp (mkConst ``frameSbList) cutsListE) cutsAndSubSb
+  let hLanesFrame := mkSbConcatListEq (mkApp (mkConst ``frameSbList) arListE) bvpLanesSb
+  let hOrigSplit ← addCheckedThm ns "origSplit" hOrigSplit
+  let hOrigOutEq ← addCheckedThm ns "origOutEq" hOrigOutEq
+  let hOutValid ← addCheckedThm ns "outValid" hOutValid
+  let hAlign ← addCheckedThm ns "align" hAlign
+  let hOrigIdxLen ← addCheckedThm ns "origIdxLen" hOrigIdxLen
+  let hTrimAll ← addCheckedThm ns "trimAll" hTrimAll
+  let hEntEq ← addCheckedThm ns "entEq" hEntEq
+  let hCovSplit ← addCheckedThm ns "covSplit" hCovSplit
+  let hNonMul1All ← addCheckedThm ns "nonMul1All" hNonMul1All
+  let hMulBufLens ← addCheckedThm ns "mulBufLens" hMulBufLens
+  let hCutsValid ← addCheckedThm ns "cutsValid" hCutsValid
+  let hCutsFrame ← addCheckedThm ns "cutsFrame" hCutsFrame
+  let hLanesFrame ← addCheckedThm ns "lanesFrame" hLanesFrame
   return { origHdr20Sb, origBodySb, nonMul1ListE, mul1Triple, hOrigHdrV, hOrigBodyV, hOrigSplit
          , hOrigHdrLen, hOrigOutEq, hOutValid, hAlign, hOrigIdxLen, hTrimAll, hEntEq, hCovSplit
          , hNonMul1All, hMulBufLens, hCutsValid, hCutsFrame, hLanesFrame }
@@ -290,10 +366,9 @@ private structure BoundarySliceProofs where
   hRmapAgree : Lean.Expr
   hPoIdxEq   : Lean.Expr
 
-private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
+private def buildZeroGapBoundaryProofs (ns : Name) (b : LiveZeroGapBundle)
     (invMaskC origSb wordWitSb emapSb : Lean.Expr)
     (sm : ShardMulProofs) : MetaM BoundarySliceProofs := do
-  let sbTy := mkConst ``SizedBytes
   let natTy := mkConst ``Nat
   let boolTy := mkConst ``Bool
   let stateSzE := mkApp (mkConst ``QType.size) (mkConst ``Baochip1xState)
@@ -316,7 +391,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
   let sliceSb (ba : ByteArray) (lo hi : Nat) : Lean.Expr := mkSbLit (ba.extract lo hi)
   let wHdr40Sb := sliceSb b.mwwBA 0 40
   let wRest0Sb := sliceSb b.mwwBA 40 b.mwwBA.size
-  let hWHdrSp := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) wHdr40Sb wRest0Sb) wordWitSb
+  let hWHdrSp := mkSbConcatEq wHdr40Sb wRest0Sb wordWitSb
   let mkHdrRd (off : Nat) : Lean.Expr := mkApp (mkConst ``UInt32.toNat)
     (mkApp2 (mkConst ``rdU32At) (mkApp (mkConst ``SizedBytes.toList) wHdr40Sb) (mkNatLit off))
   let hWordHdr := mkAppN (mkConst ``mwwHdr_of_split)
@@ -356,7 +431,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
     let leLam ← withLocalDeclD `x natTy fun xF => do
       mkLambdaFVars #[xF] (← mkLe (← mkAdd inSzE stateSzE) xF)
     mkEqMPR (← mkCongrArg leLam hEq8N) hGe
-  let hEmapSp0 := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) eHdr24Sb eRest0Sb) emapSb
+  let hEmapSp0 := mkSbConcatEq eHdr24Sb eRest0Sb emapSb
   let mkEmapRdWordEq (idx want : Nat) : MetaM Lean.Expr := do
     let hRdU := mkAppN (mkConst ``rdU32At_sbConcat_left)
       #[eHdr24Sb, eRest0Sb, emapSb, mkNatLit (4 * idx), mkSbValidProof eHdr24Sb,
@@ -393,11 +468,11 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
       let preS := sliceSb b.mwwBA 0 off
       let midS := sliceSb b.mwwBA off (off + 4)
       let postS := sliceSb b.mwwBA (off + 4) b.mwwBA.size
-      let hSp := mkDefEqRefl sbTy
-        (mkApp2 (mkConst ``sbConcat) preS (mkApp2 (mkConst ``sbConcat) midS postS)) wordWitSb
-      let hMid := mkAppN (mkConst ``rdU32At_sbMiddle)
-        #[preS, midS, postS, wordWitSb, mkNatLit 0, mkSbValidProof preS, mkSbValidProof midS,
-          mkSbValidProof postS, hSp,
+      let hSp := mkSbConcat3Eq preS midS postS wordWitSb
+      let hOff := mkDefEqRefl natTy (mkApp (mkConst ``SizedBytes.len) preS) (mkNatLit off)
+      let hMid := mkAppN (mkConst ``rdU32At_sbMiddle0)
+        #[preS, midS, postS, wordWitSb, mkNatLit off, mkSbValidProof preS, mkSbValidProof midS,
+          mkSbValidProof postS, hSp, hOff,
           ← mkDecideProof (← mkLe (mkNatLit 4) (mkApp (mkConst ``SizedBytes.len) midS))]
       mkEqTrans (← mkCongrArg (mkConst ``UInt32.toNat) hMid)
         (mkDefEqRefl natTy (mkApp (mkConst ``UInt32.toNat)
@@ -410,61 +485,50 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
   let hW24 ← mkMwwWordEq 24 2319
   let hRootBase ← mkMwwWordEq (rootFrOff + 4) rootBase
   let hRootInOff ← mkMwwWordEq rootSlOff rootInLitOff
-  let mkCongrApps (f : Lean.Expr) (eqs : Array Lean.Expr) : MetaM Lean.Expr := do
-    let mut acc ← mkEqRefl f
-    for he in eqs do
-      acc ← mkCongr acc he
-    return acc
-  let witListE := mkApp (mkConst ``SizedBytes.toList) wordWitSb
-  let rdWitLam := mkLambda `o .default natTy
-    (mkApp (mkConst ``UInt32.toNat) (mkApp2 (mkConst ``rdU32At) witListE (mkBVar 0)))
-  let hRBaseOff1 ← mkCongrArg (mkConst ``mwwFrameMetaOff) hW4
-  let hSub1 ← mkCongr (← mkCongrArg (mkConst ``Nat.sub) hW8) (← mkEqRefl (mkNatLit 1))
-  let hMul8 ← mkCongr (← mkEqRefl (mkApp (mkConst ``Nat.mul) (mkNatLit 8))) hSub1
-  let hRBaseOff ← mkEqTrans
-    (← mkCongr (← mkCongrArg (mkConst ``Nat.add)
-      (← mkCongr (← mkCongrArg (mkConst ``Nat.add) hRBaseOff1) hMul8)) (← mkEqRefl (mkNatLit 4)))
-    (mkDefEqRefl natTy
-      (← mkAdd (← mkAdd (mkApp (mkConst ``mwwFrameMetaOff) (mkNatLit nFns))
-        (← mkMul (mkNatLit 8) (← mkSub (mkNatLit nFr) (mkNatLit 1)))) (mkNatLit 4))
-      (mkNatLit (rootFrOff + 4)))
-  let hRBaseEq ← mkEqTrans (← mkCongrArg rdWitLam hRBaseOff) hRootBase
-  let hRLitOff ← mkEqTrans
-    (← mkCongrApps (mkApp (mkConst ``mwwSlotLitOff) witListE) #[hW4, hW8, hRBaseEq])
-    (← mkEqTrans (mkDefEqRefl natTy
-      (mkAppN (mkConst ``mwwSlotLitOff) #[witListE, mkNatLit nFns, mkNatLit nFr, mkNatLit rootBase])
-      (mkApp (mkConst ``UInt32.toNat) (mkApp2 (mkConst ``rdU32At) witListE (mkNatLit rootSlOff))))
-      hRootInOff)
-  let hSlOff ← mkCongrApps (mkConst ``mwwSlotLitsOff) #[hW4, hW8, hW12]
-  let hPiOffEq ← mkEqTrans
-    (← mkCongr (← mkCongrArg (mkConst ``Nat.add) hSlOff)
-      (← mkCongr (← mkEqRefl (mkApp (mkConst ``Nat.mul) (mkNatLit 4))) hRLitOff))
-    (mkDefEqRefl natTy
-      (← mkAdd (mkApp3 (mkConst ``mwwSlotLitsOff) (mkNatLit nFns) (mkNatLit nFr) (mkNatLit nSl))
-        (← mkMul (mkNatLit 4) (mkNatLit rootInLitOff)))
-      (mkApp (mkConst ``SizedBytes.len) wPrePiSb))
-  let hStOffEq ← mkEqTrans
-    (← mkCongr (← mkCongrArg (mkConst ``Nat.add) hSlOff)
-      (← mkCongr (← mkEqRefl (mkApp (mkConst ``Nat.mul) (mkNatLit 4)))
-        (← mkCongr (← mkCongrArg (mkConst ``Nat.add) hRLitOff) (← mkEqRefl inSzE))))
-    (mkDefEqRefl natTy
-      (← mkAdd (mkApp3 (mkConst ``mwwSlotLitsOff) (mkNatLit nFns) (mkNatLit nFr) (mkNatLit nSl))
-        (← mkMul (mkNatLit 4) (← mkAdd (mkNatLit rootInLitOff) inSzE)))
-      (mkApp (mkConst ``SizedBytes.len) wPreStSb))
-  let hPoOffEq ← mkEqTrans
-    (← mkCongrApps (mkConst ``mwwPoIdxOff) #[hW4, hW8, hW12, hW16, hW20])
-    (mkDefEqRefl natTy
-      (mkAppN (mkConst ``mwwPoIdxOff)
-        #[mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux])
-      (mkApp (mkConst ``SizedBytes.len) wPrePoSb))
-  let hRmOffEq ← mkEqTrans
-    (← mkCongrApps (mkConst ``mwwRmapOff) #[hW4, hW8, hW12, hW16, hW20, hW24])
-    (mkDefEqRefl natTy
-      (mkAppN (mkConst ``mwwRmapOff)
-        #[mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux, mkNatLit 2319])
-      (mkApp (mkConst ``SizedBytes.len) wPreRmSb))
+  let hFrOff := mkDefEqRefl natTy
+    (← mkAdd (← mkAdd (mkApp (mkConst ``mwwFrameMetaOff) (mkNatLit nFns))
+      (← mkMul (mkNatLit 8) (← mkSub (mkNatLit nFr) (mkNatLit 1)))) (mkNatLit 4))
+    (mkNatLit (rootFrOff + 4))
+  let hSlOff := mkDefEqRefl natTy
+    (← mkAdd (mkApp2 (mkConst ``mwwSlotMetaOff) (mkNatLit nFns) (mkNatLit nFr))
+      (← mkMul (mkNatLit 12) (mkNatLit rootBase)))
+    (mkNatLit rootSlOff)
+  let hPiOffConst := mkDefEqRefl natTy
+    (← mkAdd (mkApp3 (mkConst ``mwwSlotLitsOff) (mkNatLit nFns) (mkNatLit nFr) (mkNatLit nSl))
+      (← mkMul (mkNatLit 4) (mkNatLit rootInLitOff)))
+    (mkApp (mkConst ``SizedBytes.len) wPrePiSb)
+  let hStOffConst := mkDefEqRefl natTy
+    (← mkAdd (mkApp3 (mkConst ``mwwSlotLitsOff) (mkNatLit nFns) (mkNatLit nFr) (mkNatLit nSl))
+      (← mkMul (mkNatLit 4) (← mkAdd (mkNatLit rootInLitOff) inSzE)))
+    (mkApp (mkConst ``SizedBytes.len) wPreStSb)
+  let hPoOffConst := mkDefEqRefl natTy
+    (mkAppN (mkConst ``mwwPoIdxOff)
+      #[mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux])
+    (mkApp (mkConst ``SizedBytes.len) wPrePoSb)
+  let hRmOffConst := mkDefEqRefl natTy
+    (mkAppN (mkConst ``mwwRmapOff)
+      #[mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux, mkNatLit 2319])
+    (mkApp (mkConst ``SizedBytes.len) wPreRmSb)
+  let hPiOffEq := mkAppN (mkConst ``mwwPiOff_of_words)
+    #[wordWitSb, mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit (rootFrOff + 4),
+      mkNatLit rootBase, mkNatLit rootSlOff, mkNatLit rootInLitOff,
+      mkApp (mkConst ``SizedBytes.len) wPrePiSb,
+      hW4, hW8, hW12, hFrOff, hRootBase, hSlOff, hRootInOff, hPiOffConst]
+  let hStOffEq := mkAppN (mkConst ``mwwStOff_of_words)
+    #[wordWitSb, mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit (rootFrOff + 4),
+      mkNatLit rootBase, mkNatLit rootSlOff, mkNatLit rootInLitOff,
+      mkApp (mkConst ``SizedBytes.len) wPreStSb,
+      hW4, hW8, hW12, hFrOff, hRootBase, hSlOff, hRootInOff, hStOffConst]
+  let hPoOffEq := mkAppN (mkConst ``mwwPoOff_of_words)
+    #[wordWitSb, mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux,
+      mkApp (mkConst ``SizedBytes.len) wPrePoSb,
+      hW4, hW8, hW12, hW16, hW20, hPoOffConst]
+  let hRmOffEq := mkAppN (mkConst ``mwwRmOff_of_words)
+    #[wordWitSb, mkNatLit nFns, mkNatLit nFr, mkNatLit nSl, mkNatLit nSL, mkNatLit nAux,
+      mkNatLit 2319, mkApp (mkConst ``SizedBytes.len) wPreRmSb,
+      hW4, hW8, hW12, hW16, hW20, hW24, hRmOffConst]
   let mkMidSp (pre mid post full : Lean.Expr) : Lean.Expr :=
-    mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) pre (mkApp2 (mkConst ``sbConcat) mid post)) full
+    mkSbConcat3Eq pre mid post full
   let hMwwInPi ← do
     let pred ← withLocalDeclD `k natTy fun kF => withLocalDeclD `w (mkConst ``UInt32) fun wF => do
       mkLambdaFVars #[kF, wF] (← mkAppM ``BEq.beq #[wF, mkApp (mkConst ``canonicalBaochipPiLit) kF])
@@ -512,7 +576,7 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
     pure <| mkAppN (mkConst ``mwwRmap_of_slice)
       #[ wordWitSb, wPreRmSb, wRmSb, b.rmapFwdExpr, b.rmapInvExpr, b.rmapChkExpr, invMaskC
        , mkSbValidProof wPreRmSb, mkSbValidProof wRmSb
-       , mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) wPreRmSb wRmSb) wordWitSb, hRmOffEq
+       , mkSbConcatEq wPreRmSb wRmSb wordWitSb, hRmOffEq
        , ← mkDecideProof
            (← mkLe (← mkMul (mkNatLit 4) stateSzE) (mkApp (mkConst ``SizedBytes.len) wRmSb))
        , mkDefEqRefl boolTy chkE (mkConst ``Bool.true) ]
@@ -551,6 +615,15 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
        , ← mkDecideProof
            (← mkLe (← mkMul (mkNatLit 4) stateSzE) (mkApp (mkConst ``SizedBytes.len) eFlSb))
        , mkDefEqRefl boolTy chkE (mkConst ``Bool.true) ]
+  let hWordHdr ← addCheckedThm ns "wordHdr" hWordHdr
+  let hEmapDims ← addCheckedThm ns "emapDims" hEmapDims
+  let hOrigAVal ← addCheckedThm ns "origAVal" hOrigAVal
+  let hMwwInPi ← addCheckedThm ns "mwwInPi" hMwwInPi
+  let hMwwInSt ← addCheckedThm ns "mwwInSt" hMwwInSt
+  let hPoIdxEq ← addCheckedThm ns "poIdxEq" hPoIdxEq
+  let hRmapAgree ← addCheckedThm ns "rmapAgree" hRmapAgree
+  let hEmapPiBnd ← addCheckedThm ns "emapPiBnd" hEmapPiBnd
+  let hEmapFlop ← addCheckedThm ns "emapFlop" hEmapFlop
   return { hWordHdr, hEmapDims, hOrigAVal, hMwwInPi, hMwwInSt, hEmapPiBnd, hEmapFlop
          , hRmapAgree, hPoIdxEq }
 
@@ -559,7 +632,6 @@ private def buildZeroGapBoundaryProofs (b : LiveZeroGapBundle)
 ZERO-HYPOTHESIS** ground theorems `Live.baochip1x_silicon_verified` + `Live.silicon_correctness`
 via `baochip1x_zero_gap_live`, with ZERO `FrontEndLowering` or `NativeLayer4Lowering` parameters! -/
 public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) : MetaM Unit := do
-  let sbTy := mkConst ``SizedBytes
   let natTy := mkConst ``Nat
   let stateSzE := mkApp (mkConst ``QType.size) (mkConst ``Baochip1xState)
   let finStTy := mkApp (mkConst ``Fin) stateSzE
@@ -583,29 +655,86 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
   let (linkSbs, oL) ← destructNativePost b.hMulLinkPost 3
   let (shCecSbs, oShell) ← destructNativePost b.hMul1ShellCecPost 2
   let (mwSbs, oW) ← destructNativePost b.hModWordPost 3
-  let (_, oE) ← destructNativePost b.hElabPost 1
+  let (elabSbs, oE) ← destructNativePost b.hElabPost 1
   let (emapSbs, oM) ← destructNativePost b.hEmapPost 3
   let (vspSbs, oV) ← destructNativePost b.hVspPost 3
   let coverSb := covSbs[0]!; let goldCutSb := gCutSbs[0]!; let implCutSb := iCutSbs[0]!
   let cutsAndSubSb := linkSbs[0]!; let bvpLanesSb := linkSbs[1]!; let linkWitSb := linkSbs[2]!
   let mul1ShellSb := shCecSbs[0]!; let mul1ShellHintsSb := shCecSbs[1]!
-  let addSbDef (suffix : Name) (val : Lean.Expr) : MetaM Lean.Expr := do
-    let nm := ns ++ suffix
-    addDecl <| .defnDecl
-      { name := nm, levelParams := [], type := sbTy, value := val
-      , hints := .abbrev, safety := .safe }
-    return mkConst nm
-  let origC ← addSbDef `origCec2Bytes mwSbs[1]!
-  let wordWitC ← addSbDef `wordWitBytes mwSbs[2]!
-  let emapC ← addSbDef `emapWireBytes emapSbs[2]!
-  let vspC ← addSbDef `vspWitBytes vspSbs[2]!
-  let sm ← buildZeroGapShardAndMulProofs b origC coverSb goldCutSb implCutSb mul1ShellSb
+  let pkgC := mwSbs[0]!
+  let origC := mwSbs[1]!
+  let wordWitC := mwSbs[2]!
+  let elabC := elabSbs[0]!
+  let emapC := emapSbs[2]!
+  let nlC := vspSbs[0]!
+  let vspC := vspSbs[2]!
+  let hPkgEq ← do
+    let sbTy := mkConst ``SizedBytes
+    let pkgVal := (← getConstInfo ``QuartzWordCerts.baochip1xModWordPkg).value!
+    -- `ModWordPkg.mk (List.toArray [fn0, ..., fn61])`
+    let mut cur := (pkgVal.getArg! 0).getArg! 1
+    let mut fnExprs : Array Lean.Expr := #[]
+    while true do
+      match cur with
+      | .letE _ _ v b _ => cur := b.instantiate1 v
+      | _ =>
+        if cur.isAppOfArity ``List.cons 3 then
+          fnExprs := fnExprs.push (cur.getArg! 1)
+          cur := cur.getArg! 2
+        else break
+    let fns := QuartzWordCerts.baochip1xModWordPkg.fns
+    if fnExprs.size != fns.size then
+      throwError "ZeroGapBridge: expected {fns.size} fn exprs in baochip1xModWordPkg, got {fnExprs.size}"
+    let mut litExprs : Array Lean.Expr := Array.mkEmpty fns.size
+    let mut eqPrfs : Array Lean.Expr := Array.mkEmpty fns.size
+    let encFnC := mkConst ``encodeModWordFnSizedFast
+    for i in [0:fns.size] do
+      let litE := mkSbLit (encodeModWordFnBA fns[i]!)
+      litExprs := litExprs.push litE
+      let lhs := mkApp encFnC fnExprs[i]!
+      let ty ← mkEq lhs litE
+      let nm := ns ++ Name.mkSimple s!"_chk_pkgFn_{i}"
+      addDecl <| .thmDecl { name := nm, levelParams := [], type := ty, value := mkDefEqRefl sbTy lhs litE }
+      eqPrfs := eqPrfs.push (mkConst nm)
+    let nilSb := mkApp (mkConst ``List.nil [.zero]) sbTy
+    let mut hMap := mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkApp (mkConst ``List [.zero]) sbTy) nilSb
+    let mut lhsAcc := nilSb
+    let mut rhsAcc := nilSb
+    for revI in [0:fns.size] do
+      let i := fns.size - 1 - revI
+      let lhsI := mkApp encFnC fnExprs[i]!
+      let rhsI := litExprs[i]!
+      hMap := mkAppN (mkConst ``list_cons_eq) #[sbTy, lhsI, rhsI, lhsAcc, rhsAcc, eqPrfs[i]!, hMap]
+      lhsAcc := mkApp3 (mkConst ``List.cons [.zero]) sbTy lhsI lhsAcc
+      rhsAcc := mkApp3 (mkConst ``List.cons [.zero]) sbTy rhsI rhsAcc
+    let hConcat := mkDefEqRefl sbTy
+      (mkApp2 (mkConst ``sbConcatFast)
+        (mkApp (mkConst ``QuartzWordCerts.encodeModWordPkgHdrSized) (mkNatLit fns.size))
+        (mkApp (mkConst ``sbConcatListFast) rhsAcc))
+      pkgC
+    pure <| mkAppN (mkConst ``baochip1xQuartzPkgSb_eq_of_fnLits)
+      #[pkgC, rhsAcc, mkBltLen pkgC, hMap, hConcat]
+  let hNlEq := mkDefEqRefl (mkConst ``SizedBytes) b.nlSbExpr nlC
+  let hShaTy ← inferType b.hVexShaExpr
+  let shaFn := (hShaTy.getArg! 1).appFn!
+  let shaRhs := hShaTy.getArg! 2
+  let shaLam := mkLambda `s .default (mkConst ``SizedBytes)
+    (mkApp3 (mkConst ``Eq [.succ .zero])
+      (mkApp (mkConst ``List [.zero]) (mkConst ``UInt8))
+      (mkApp shaFn (mkApp (mkConst ``SizedBytes.toList) (mkBVar 0)))
+      shaRhs)
+  let hVexShaC ← mkEqMP (← mkCongrArg shaLam hNlEq) b.hVexShaExpr
+  let hPkgEq ← addCheckedThm ns "pkgEq" hPkgEq
+  let hVexShaC ← addCheckedThm ns "vexShaC" hVexShaC
+  let hArAll ← addCheckedThm ns "arAll" hArAll
+  let sm ← buildZeroGapShardAndMulProofs ns b origC coverSb goldCutSb implCutSb mul1ShellSb
     cutsAndSubSb bvpLanesSb arListE
-  let bp ← buildZeroGapBoundaryProofs b invMaskC origC wordWitC emapC sm
+  let bp ← buildZeroGapBoundaryProofs ns b invMaskC origC wordWitC emapC sm
   let hExPrf := mkAppN (mkConst ``ZeroGapCore.baochip1x_zero_gap_live)
     #[ mkConst ``Baochip1xTcbRoot, mkNatLit b.covCap, mkNatLit b.cecWorkCap
      , b.hArtifactsExpr, b.rmapExpr, invBitC, b.bijPrfExpr
-     , b.nlSbExpr, b.elabSbExpr, origC, emapC, vspC, wordWitC, coverSb
+     , nlC, elabC, pkgC, origC, emapC, vspC, wordWitC, coverSb
+     , hPkgEq
      , sm.origHdr20Sb, sm.origBodySb, mkNatLit b.origOutCount, mkNatLit b.totalEnt
      , sm.nonMul1ListE, sm.mul1Triple
      , goldCutSb, implCutSb, mul1ShellSb, mul1ShellHintsSb
@@ -615,7 +744,7 @@ public def declareLiveWholeChipCertZeroGap (ns : Name) (b : LiveZeroGapBundle) :
      , sm.hOutValid, sm.hAlign, sm.hOrigIdxLen, sm.hTrimAll, sm.hEntEq, sm.hCovSplit
      , b.hCoverPost, sm.hNonMul1All, sm.hMulBufLens, sm.hCutsValid, sm.hCutsFrame, sm.hLanesFrame
      , b.hGoldCutPost, b.hImplCutPost, b.hMulLinkPost, b.hMul1ShellCecPost, hArAll
-     , b.hModWordPost, bp.hWordHdr, b.hElabPost, b.hEmapPost, b.hVspPost, b.hVexShaExpr
+     , b.hModWordPost, bp.hWordHdr, b.hElabPost, b.hEmapPost, b.hVspPost, hVexShaC
      , bp.hEmapDims, bp.hOrigAVal, bp.hMwwInPi, bp.hMwwInSt, bp.hEmapPiBnd, bp.hEmapFlop
      , bp.hRmapAgree, bp.hPoIdxEq ]
   let exNm := ns ++ `zeroGap_exists

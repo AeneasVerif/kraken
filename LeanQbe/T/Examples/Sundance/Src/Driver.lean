@@ -301,7 +301,7 @@ static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
 
 /-! ## 2. `CPC1` `PROB` Validator, Workspace Partitioner & `SATM`/`BVMD`/`LRMD` Loaders -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_prob_loader "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_prob_loader "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -594,7 +594,7 @@ bool drv_load_lrmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 
 /-! ## 3. `"UFMD"` / `"DTMD"` Loader, Congruence Consistency & Occurs-Check Validator -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_ufdt_loader "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_ufdt_loader "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -823,7 +823,7 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 
 /-! ## 4. Independent 47-Op Arbitrary-Width `BitVec` Evaluator (`drv_bv_ops`, `drv_bv_preds`) -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_bv_ops "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_ops "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1146,7 +1146,7 @@ void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_bv_preds "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_preds "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1241,7 +1241,7 @@ void drv_eval_bv_pred(DrvEvalWs &ws, u32 tid, u32 op) {
 
 /-! ## 5. Arithmetic (`BigRat`), Core Bool, UF/DT & Full `PROB` DAG Model Validator -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_arith_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arith_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1455,7 +1455,7 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_arr_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arr_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1556,7 +1556,7 @@ void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op) {
 } // namespace sundance::drv
 "
 
-cpp0_decl! (wf := true, prune_inline := true) drv_dag_eval "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_dag_eval "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -1961,7 +1961,7 @@ extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
 
 /-! ## 6. Unified Theory Router & Fail-Closed Self-Certifying `"SUND"` Gate (`drv_router_gate`) -/
 
-cpp0_decl! (wf := true, prune_inline := true) drv_router_gate "
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_router_gate "
 #include \"sundance_driver.hpp\"
 
 namespace sundance::drv {
@@ -2330,12 +2330,12 @@ def sundanceDriverFns : List Fn :=
 /-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), unified verified
 `CheckCoreExt` (`checkCoreExtMod` `398` fns, supplying `liaBnPrims` `10`, all 10 verified
 sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
-`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biLimbOps` + `biCore` + `brCore` `36`),
+`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biCore` + `brCore` `30`),
 `Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
 `bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge`, `CdclT` + `BvTheoryElim`,
 `LiraSmt2` + `NopCombine`, and `sundanceDriverFns`. -/
 def sundanceSolverFns : List Fn :=
-  Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biLimbOps_fns ++ BigInt.biCore_fns ++
+  Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biCore_fns ++
   BigRat.brCore_fns ++ Header.sd_header_fns ++ Arena.sd_arena_fns ++ Parser.sd_parser_fns ++
   Cnf.sd_cnf_fns ++ kissatFns ++ [bvSolveBytesFn] ++ bvLowerFns ++ bvPolyEmitFns ++
   kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTFullFns ++ bvTheoryElimFns ++
@@ -2471,14 +2471,12 @@ theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf :=
 /-- Every function in the unified `sundanceSolverMod` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
 theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
-  let hOps : ∀ f ∈ BigInt.biLimbOps_fns, f.Wf := fun f hf => bigNumMod_wf_local f
-    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf)))
   let hBi : ∀ f ∈ BigInt.biCore_fns, f.Wf :=
     fun f hf => bigNumMod_wf_local f (List.mem_append_left _ (List.mem_append_right _ hf))
   let hBr : ∀ f ∈ BigRat.brCore_fns, f.Wf :=
     fun f hf => bigNumMod_wf_local f (List.mem_append_right _ hf)
   let h := append_wf Slab.c0AllocMod_wf checkCoreExtMod_wf_local
-  let h := append_wf h hOps; let h := append_wf h hBi; let h := append_wf h hBr
+  let h := append_wf h hBi; let h := append_wf h hBr
   let h := append_wf h Header.sd_header_fns_wf; let h := append_wf h Arena.sd_arena_fns_wf
   let h := append_wf h Parser.sd_parser_fns_wf; let h := append_wf h Cnf.sd_cnf_fns_wf
   let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local

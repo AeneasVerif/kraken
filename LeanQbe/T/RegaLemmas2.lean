@@ -266,6 +266,10 @@ private theorem assignSig_bits (I : Isa) (n : Nat) (ts : List Ty) (g : I.Reg) (g
     (vs : List I.VReg) : I.assignSig (.bits n :: ts) (g :: gs) vs =
     if I.frame.bitWidths.contains n = true then
       Option.map (AbiReg.gpr g, ·) (I.assignSig ts gs vs) else none := rfl
+private theorem assignSig_float (I : Isa) (f : Fmt) (ts : List Ty) (gs : List I.Reg)
+    (v : I.VReg) (vs : List I.VReg) : I.assignSig (.float f :: ts) gs (v :: vs) =
+    if I.vec.isAbiVec (.float f) = true then
+      Option.map (AbiReg.vec v, ·) (I.assignSig ts gs vs) else none := rfl
 private theorem assignSig_pair (I : Isa) (a b : Ty) (ts : List Ty) (gs : List I.Reg)
     (v : I.VReg) (vs : List I.VReg) : I.assignSig (.pair a b :: ts) gs (v :: vs) =
     if I.vec.isAbiVec (.pair a b) = true then
@@ -276,50 +280,12 @@ private theorem assignSig_gpr {I : Isa} {t : Ty} {ts : List Ty} {gs : List I.Reg
     (h : I.assignSig (t :: ts) gs vs = some (.gpr r, ls)) :
     ∃ gs', gs = r :: gs' ∧ I.assignSig ts gs' vs = some ls ∧
       (t = .bool ∨ ∃ n ∈ I.frame.bitWidths, t = .bits n) := by
-  cases gs with
-  | nil =>
-    cases t with
-    | pair a b =>
-      cases vs with
-      | nil => cases h
-      | cons _ _ =>
-        rw [assignSig_pair] at h
-        cases hv : I.vec.isAbiVec (.pair a b) <;>
-          simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
-        · cases h
-        · obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
-    | _ => cases h
-  | cons g gs' => cases t with
-    | bool =>
-      rw [assignSig_bool] at h; obtain ⟨_, hl, he⟩ := Option.map_eq_some_iff.mp h
-      cases he; exact ⟨_, rfl, hl, .inl rfl⟩
-    | bits n =>
-      rw [assignSig_bits] at h
-      cases hb : I.frame.bitWidths.contains n <;>
-        simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
-      · cases h
-      · obtain ⟨_, hl, he⟩ := Option.map_eq_some_iff.mp h; cases he
-        exact ⟨_, rfl, hl, .inr ⟨_, List.contains_iff_mem.mp hb, rfl⟩⟩
-    | float _ => cases h
-    | pair a b => cases vs with
-      | nil => cases h
-      | cons _ _ =>
-        rw [assignSig_pair] at h
-        cases hv : I.vec.isAbiVec (.pair a b) <;>
-          simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
-        · cases h
-        · obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
-
-private theorem assignSig_vec {I : Isa} {t : Ty} {ts : List Ty} {gs : List I.Reg}
-    {vs : List I.VReg} {v : I.VReg} {ls : Tup (AbiReg I.Reg I.VReg) ts}
-    (h : I.assignSig (t :: ts) gs vs = some (.vec v, ls)) :
-    ∃ vs', vs = v :: vs' ∧ I.assignSig ts gs vs' = some ls := by
   cases t with
-  | float _ => cases h
   | bool => cases gs with
     | nil => cases h
     | cons _ _ =>
-      rw [assignSig_bool] at h; obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
+      rw [assignSig_bool] at h; obtain ⟨_, hl, he⟩ := Option.map_eq_some_iff.mp h
+      cases he; exact ⟨_, rfl, hl, .inl rfl⟩
   | bits n => cases gs with
     | nil => cases h
     | cons _ _ =>
@@ -327,10 +293,41 @@ private theorem assignSig_vec {I : Isa} {t : Ty} {ts : List Ty} {gs : List I.Reg
       cases hb : I.frame.bitWidths.contains n <;>
         simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
       · cases h
+      · obtain ⟨_, hl, he⟩ := Option.map_eq_some_iff.mp h; cases he
+        exact ⟨_, rfl, hl, .inr ⟨_, List.contains_iff_mem.mp hb, rfl⟩⟩
+  | float f => cases vs with | nil => cases h | cons _ _ =>
+      rw [assignSig_float] at h
+      cases hv : I.vec.isAbiVec (.float f) <;>
+        simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+      · cases h
       · obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
-  | pair a b => cases vs with
-    | nil => cases h
-    | cons _ _ =>
+  | pair a b => cases vs with | nil => cases h | cons _ _ =>
+      rw [assignSig_pair] at h
+      cases hv : I.vec.isAbiVec (.pair a b) <;>
+        simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+      · cases h
+      · obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
+
+private theorem assignSig_vec {I : Isa} {t : Ty} {ts : List Ty} {gs : List I.Reg}
+    {vs : List I.VReg} {v : I.VReg} {ls : Tup (AbiReg I.Reg I.VReg) ts}
+    (h : I.assignSig (t :: ts) gs vs = some (.vec v, ls)) :
+    ∃ vs', vs = v :: vs' ∧ I.assignSig ts gs vs' = some ls := by
+  cases t with
+  | float f => cases vs with | nil => cases h | cons _ _ =>
+      rw [assignSig_float] at h
+      cases hv : I.vec.isAbiVec (.float f) <;>
+        simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+      · cases h
+      · obtain ⟨_, hl, he⟩ := Option.map_eq_some_iff.mp h; cases he; exact ⟨_, rfl, hl⟩
+  | bool => cases gs with | nil => cases h | cons _ _ =>
+      rw [assignSig_bool] at h; obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
+  | bits n => cases gs with | nil => cases h | cons _ _ =>
+      rw [assignSig_bits] at h
+      cases hb : I.frame.bitWidths.contains n <;>
+        simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
+      · cases h
+      · obtain ⟨_, _, hc⟩ := Option.map_eq_some_iff.mp h; cases hc
+  | pair a b => cases vs with | nil => cases h | cons _ _ =>
       rw [assignSig_pair] at h
       cases hv : I.vec.isAbiVec (.pair a b) <;>
         simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
@@ -531,12 +528,11 @@ theorem abiHeld_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MDa
         rw [BitVec.setWidth_eq, BitVec.setWidth_eq] at hw
         exact ⟨by simpa using hn, hw⟩
       · cases hsa
-    | pair _ _ =>
+    | pair _ _ | float _ =>
       dsimp only [toSymArg] at hsa
       simp only [Option.map_eq_some_iff] at hsa
       obtain ⟨_, _, rfl⟩ := hsa
       dsimp only [abiHeld] at hh; cases hh
-    | float _ => dsimp only [toSymArg] at hsa; cases hsa
 
 theorem skipOk_of_abiSkips {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) :

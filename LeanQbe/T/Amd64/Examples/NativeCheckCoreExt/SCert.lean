@@ -7,13 +7,13 @@ module
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.LratBytes
 public import LeanQbe.T.Amd64.Examples.NativeGrindLinarith
-public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.S01
-public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.S02
-public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.S08
-public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.S09
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.SFlat
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S01
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S03
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S05
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S06
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S09
+public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S10
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S11
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S12
 public import LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.S13
@@ -69,10 +69,10 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module SysV x86-64 `LinkedCert` & 23 Directive Slices (`NativeCheckCoreExt.SCert`)
 
 Assembles `cceX64Cert : LinkedCert x64Target ... checkCoreExtMod [] [] 0 2048` over all `401`
-functions of `checkCoreExtMod`, reusing cached `Amd64.LratBytes.lratCert`,
-`NativeGrindLinarith.{lfkCert, orderCert}` and `NativeSundanceCheck.{cert01, cert02, cert08,
-cert09}` (single-function chunks, re-sliced to the `checkCoreExtMod` order) alongside the
-51 new shards, then partitions `cceX64Cert.code` into 23 slices `ds0..ds22`.
+functions of `checkCoreExtMod`, reusing cached `Amd64.LratBytes.lratCert` and
+`NativeGrindLinarith.{lfkCert, orderCert}` (single-function chunks, re-sliced to the
+`checkCoreExtMod` order) alongside the 55 local shards, then partitions `cceX64Cert.code` into
+23 slices `ds0..ds22`.
 -/
 
 set_option autoImplicit false
@@ -113,12 +113,6 @@ public theorem chunksMaxBound_drop_le {T : Target} {lt : LegalTarget} {exits : L
     Nat.le_trans (chunksMaxBound_take_le _ _)
       (Nat.le_trans (chunksMaxBound_drop_le _ _) c.maxBound_le)⟩
 
-/-- The `SegChunks` of the first `n` chunks of a `SegChunks`. -/
-@[expose] public noncomputable def segTake (s : SegChunks x64Target x64LegalTarget [] 0 2048)
-    (n : Nat) : SegChunks x64Target x64LegalTarget [] 0 2048 :=
-  ⟨chunksFns (s.chunks.take n), s.chunks.take n, rfl,
-    Nat.le_trans (chunksMaxBound_take_le _ _) s.maxBound_le⟩
-
 @[expose] public noncomputable def segLfkA : SegChunks x64Target x64LegalTarget [] 0 2048 :=
   segOfCert NativeGrindLinarith.lfkCert 0 6
 
@@ -136,18 +130,6 @@ public theorem chunksMaxBound_drop_le {T : Target} {lt : LegalTarget} {exits : L
   ⟨orderUnit.mod.fns, NativeGrindLinarith.orderCert.chunks,
     NativeGrindLinarith.orderCert.fns_eq, NativeGrindLinarith.orderCert.maxBound_le⟩
 
-@[expose] public noncomputable def segOld01 : SegChunks x64Target x64LegalTarget [] 0 2048 :=
-  NativeSundanceCheck.cert01
-
-@[expose] public noncomputable def segOld02 : SegChunks x64Target x64LegalTarget [] 0 2048 :=
-  NativeSundanceCheck.cert02
-
-@[expose] public noncomputable def segOld08 : SegChunks x64Target x64LegalTarget [] 0 2048 :=
-  NativeSundanceCheck.cert08
-
-@[expose] public noncomputable def segOld09 : SegChunks x64Target x64LegalTarget [] 0 2048 :=
-  segTake NativeSundanceCheck.cert09 4
-
 private theorem segLfkA_fns_eq : segLfkA.fns = fnSlice0 := by
   rw [fnSlice0_eq]
   t_kernel_rfl
@@ -160,28 +142,12 @@ private theorem segLrat_fns_eq : segLrat.fns = fnSlice4 := by
   rw [fnSlice4_eq]
   t_kernel_rfl
 
-private theorem segOld01_fns_eq : segOld01.fns = fnSlice5 := by
-  rw [fnSlice5_eq]
-  t_kernel_rfl
-
-private theorem segOld02_fns_eq : segOld02.fns = fnSlice6 := by
-  rw [fnSlice6_eq]
-  t_kernel_rfl
-
 private theorem segLfkC_fns_eq : segLfkC.fns = fnSlice7 := by
   rw [fnSlice7_eq]
   t_kernel_rfl
 
 private theorem segOrd_fns_eq : segOrd.fns = fnSlice8 := by
   rw [fnSlice8_eq]
-  t_kernel_rfl
-
-private theorem segOld08_fns_eq : segOld08.fns = fnSlice9 := by
-  rw [fnSlice9_eq]
-  t_kernel_rfl
-
-private theorem segOld09_fns_eq : segOld09.fns = fnSlice10 := by
-  rw [fnSlice10_eq]
   t_kernel_rfl
 
 
@@ -191,10 +157,10 @@ private theorem segOld09_fns_eq : segOld09.fns = fnSlice10 := by
   [segLfkA, cert01, segLfkB, cert03]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [segLrat, segOld01]
+  [segLrat, cert05]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [segOld02, segLfkC, segOrd, segOld08, segOld09]
+  [cert06, segLfkC, segOrd, cert09, cert10]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
   [cert11, cert12]
@@ -267,8 +233,7 @@ public theorem cceX64_fns_eq :
   dsimp only [cceX64Segs, g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15,
     g16, g17, g18, g19, g20, g21, g22, SegChunks.allFns, List.cons_append, List.nil_append,
     List.append_nil]
-  rw [segLfkA_fns_eq, segLfkB_fns_eq, segLrat_fns_eq, segOld01_fns_eq, segOld02_fns_eq,
-    segLfkC_fns_eq, segOrd_fns_eq, segOld08_fns_eq, segOld09_fns_eq]
+  rw [segLfkA_fns_eq, segLfkB_fns_eq, segLrat_fns_eq, segLfkC_fns_eq, segOrd_fns_eq]
   simp only [cceFlatMod, List.append_nil]
   rfl
 

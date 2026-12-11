@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Frontend.Hare.Std.Kit
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Logic.Bytes
@@ -43,59 +44,6 @@ def sliceBytes (s : SliceVal) (bs : List UInt8) (m : _root_.Mem 64) : Prop :=
   match s.data with
   | none => bs = [] ∧ m = ∅
   | some p => p.addr.toNat + bs.length ≤ 2 ^ 64 ∧ bytes p.addr bs m
-
-/-- Tactic discharging `Expr.Sim ValEq LabelMono FnMono` obligations in loop-measure proofs. -/
-macro "hare_sim" : tactic =>
-  `(tactic| (
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
-      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
-      Expr.voidLit, Expr.doneLit, Expr.nullLit])
-    repeat
-      first
-      | intro _ _ _ _ _ _
-      | intro _ _ _
-      | intro _
-      | exact ExprList.Sim.nil
-      | refine ExprList.Sim.cons ?_ ?_
-      | exact ExprFields.Sim.nil
-      | refine ExprFields.Sim.cons ?_ ?_
-      | exact MatchArms.Sim.nil
-      | refine MatchArms.Sim.cons ?_ ?_
-      | refine SwitchCases.Sim.default ?_
-      | refine SwitchCases.Sim.case _ ?_ ?_
-      | exact Expr.Sim.const _
-      | exact Expr.Sim.abort _
-      | refine Expr.Sim.unop _ ?_
-      | refine Expr.Sim.binop _ ?_ ?_
-      | refine Expr.Sim.cast _ ?_
-      | refine Expr.Sim.isType _ ?_
-      | refine Expr.Sim.isNull ?_
-      | refine Expr.Sim.mkTuple ?_
-      | refine Expr.Sim.projTuple _ ?_
-      | refine Expr.Sim.mkStruct _ _ ?_
-      | refine Expr.Sim.projStruct _ ?_
-      | refine Expr.Sim.mkSlice ?_ ?_ ?_
-      | refine Expr.Sim.sliceLen ?_
-      | refine Expr.Sim.sliceCap ?_
-      | refine Expr.Sim.sliceData ?_
-      | refine Expr.Sim.deref ?_
-      | refine Expr.Sim.store ?_ ?_
-      | refine Expr.Sim.sliceIndex ?_ ?_
-      | refine Expr.Sim.sliceStore ?_ ?_ ?_
-      | refine Expr.Sim.subslice ?_ ?_ ?_
-      | refine Expr.Sim.let_ ?_ ?_
-      | refine Expr.Sim.if_ ?_ ?_ ?_
-      | refine Expr.Sim.switch_ ?_ ?_
-      | refine Expr.Sim.match_ ?_ ?_
-      | refine Expr.Sim.matchNull ?_ ?_ ?_
-      | refine Expr.Sim.block ?_
-      | refine Expr.Sim.loop ?_ ?_
-      | refine Expr.Sim.jump (by assumption) ?_
-      | refine Expr.Sim.ret ?_
-      | refine Expr.Sim.absurd ?_
-      | refine Expr.Sim.defer_ ?_ ?_
-      | refine Expr.Sim.call (by exact fun _ _ _ _ h => h) ?_
-      | refine Expr.Sim.var (by first | assumption | rfl)))
 
 /-! ## 2. Pure Endian Mathematical Specification -/
 
@@ -480,6 +428,156 @@ theorem store_sliceBytes {s : SliceVal} {bs : List UInt8} {i : Nat} (v : BitVec 
         refine ⟨hsep.1, by simp [hsep.2.1], ?_⟩
         rw [hdata]
         exact ⟨by simpa using hsep.2.2.1, by simpa [Nat.mul_one] using hbytes⟩
+
+/-! ### `sliceBytes` WP Combinators (`<= std3`) -/
+
+theorem wp_sliceIndexByte {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (i : BitVec 64) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
+    (h : Q (bs[i.toNat]'hi).toBitVec m) :
+    Expr.Wp ρ Q Qret A (Expr.sliceIndex (t := .u8) (.var (V := Val) s) (.var i)) m := by
+  have hProps := sliceBytes_props_of_sep hm
+  have hsLen : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
+  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
+  dsimp only [Expr.Wp]
+  simp only [hsLen, ↓reduceIte]
+  exact ⟨p, (bs[i.toNat]'hi).toBitVec, hp, hld, h⟩
+
+theorem wp_sliceIndexByte_const {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (i : BitVec 64) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
+    (h : Q bs[i.toNat].toBitVec m) :
+    Expr.Wp ρ Q Qret A (.sliceIndex (.var (V := Val) s) (.const (t := .size) i)) m := by
+  have hProps := sliceBytes_props_of_sep hm
+  have hsLen : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
+  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
+  dsimp only [Expr.Wp]
+  simp only [hsLen, ↓reduceIte]
+  exact ⟨p, bs[i.toNat].toBitVec, hp, hld, h⟩
+
+theorem wp_sliceIndexByte_off {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (base off : BitVec 64) (hi : (base + off).toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .u8} {Qret : Post retTy} {A : AbortPost}
+    (h : Q (bs[(base + off).toNat]'hi).toBitVec m) :
+    Expr.Wp ρ Q Qret A
+      (Expr.sliceIndex (t := .u8) (.var (V := Val) s) (.var (V := Val) base +ₕ size off)) m := by
+  have hProps := sliceBytes_props_of_sep hm
+  have hsLen : (base + off).toNat < s.len.toNat := hProps.2.1 ▸ hi
+  obtain ⟨p, hp, hld⟩ := loadHare_sliceBytes hi hm
+  dsimp only [Expr.Wp, BinOp.wp]
+  simp only [hsLen, ↓reduceIte]
+  exact ⟨p, (bs[(base + off).toNat]'hi).toBitVec, hp, hld, h⟩
+
+theorem wp_sliceIndex_var {retTy : HareTy} {src : SliceVal} {sbs : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .u8} {Qret : Post retTy}
+    {A : AbortPost} (idx : BitVec 64) (hIdx : idx.toNat < sbs.length)
+    (hm : (sliceBytes src sbs ⋆ R) m) (hQ : Q sbs[idx.toNat].toBitVec m) :
+    Expr.Wp [] Q Qret A (.sliceIndex (.var (V := Val) src) (.var (V := Val) idx)) m :=
+  wp_sliceIndexByte idx hIdx hm hQ
+
+theorem wp_sliceIndex_off {retTy : HareTy} {src : SliceVal} {sbs : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .u8} {Qret : Post retTy}
+    {A : AbortPost} (base k : BitVec 64) (hIdx : base.toNat + k.toNat < sbs.length)
+    (hm : (sliceBytes src sbs ⋆ R) m) (hQ : Q sbs[base.toNat + k.toNat].toBitVec m) :
+    Expr.Wp [] Q Qret A
+      (.sliceIndex (.var (V := Val) src) (.var (V := Val) base +ₕ size k)) m := by
+  have hPs := sliceBytes_props_of_sep hm
+  have hSum : (base + k).toNat = base.toNat + k.toNat :=
+    bv64_add_toNat base k hIdx (Nat.le_of_lt hPs.2.2)
+  exact wp_sliceIndexByte_off base k (hSum ▸ hIdx) hm (by simpa only [hSum] using hQ)
+
+theorem wp_sliceStoreByte {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
+    (h : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
+    Expr.Wp ρ Q Qret A
+      (Expr.sliceStore (t := .u8) (.var (V := Val) s) (.var i) (.var v)) m := by
+  have hProps := sliceBytes_props_of_sep hm
+  have hsLen : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
+  obtain ⟨p, hp, hok, hm'⟩ := store_sliceBytes v hi hm
+  dsimp only [Expr.Wp]
+  simp only [hsLen, ↓reduceIte]
+  exact ⟨p, hp, hok, h _ hm'⟩
+
+theorem wp_sliceStoreByte_idx {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
+    (hCont : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
+    Expr.Wp ρ Q Qret A
+      (.sliceStore (.var (V := Val) s) (.var (V := Val) i) (.var (t := .u8) (V := Val) v)) m :=
+  wp_sliceStoreByte i v hi hm hCont
+
+theorem wp_sliceStoreByte_const {retTy : HareTy} {ρ : _} {s : SliceVal}
+    {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (i : BitVec 64) (v : BitVec 8) (hi : i.toNat < bs.length) (hm : (sliceBytes s bs ⋆ R) m)
+    {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
+    (hCont : ∀ m', (sliceBytes s (bs.set i.toNat (UInt8.ofBitVec v)) ⋆ R) m' → Q () m') :
+    Expr.Wp ρ Q Qret A
+      (.sliceStore (.var (V := Val) s) (.const (t := .size) i) (.const (t := .u8) v)) m := by
+  have hProps := sliceBytes_props_of_sep hm
+  have hlt : i.toNat < s.len.toNat := hProps.2.1 ▸ hi
+  dsimp only [Expr.Wp]
+  simp only [hlt, ↓reduceIte]
+  obtain ⟨p, hp, hok, hm1⟩ := store_sliceBytes v hi hm
+  exact ⟨p, hp, hok, hCont _ hm1⟩
+
+theorem wp_sliceStore_var {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
+    {A : AbortPost} (idx : BitVec 64) (v : BitVec 8)
+    (hIdx : idx.toNat = pref.length) (hy : 1 ≤ ys.length)
+    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
+    (hCont : ∀ m',
+      (sliceBytes dst ((pref ++ [UInt8.ofBitVec v]) ++ ys.drop 1) ⋆ R) m' → Q () m') :
+    Expr.Wp [] Q Qret A
+      (.sliceStore (.var (V := Val) dst) (.var (V := Val) idx)
+        (.var (t := .u8) (V := Val) v)) m := by
+  have hLen : pref.length < (pref ++ ys).length := by rw [List.length_append]; omega
+  refine wp_sliceStoreByte idx v (hIdx ▸ hLen) hm fun m' hm' => hCont m' ?_
+  simpa only [hIdx, list_set_single_append pref ys hy (UInt8.ofBitVec v)] using hm'
+
+theorem wp_sliceStore_off {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
+    {A : AbortPost} (base k : BitVec 64) (v : BitVec 8)
+    (hIdx : base.toNat + k.toNat = pref.length) (hy : 1 ≤ ys.length)
+    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
+    (hCont : ∀ m',
+      (sliceBytes dst ((pref ++ [UInt8.ofBitVec v]) ++ ys.drop 1) ⋆ R) m' → Q () m') :
+    Expr.Wp [] Q Qret A
+      (.sliceStore (.var (V := Val) dst) (.var (V := Val) base +ₕ size k)
+        (.var (t := .u8) (V := Val) v)) m := by
+  have hPd := sliceBytes_props_of_sep hm
+  have hLen : pref.length < (pref ++ ys).length := by rw [List.length_append]; omega
+  have hSum : (base + k).toNat = base.toNat + k.toNat :=
+    bv64_add_toNat base k (hIdx ▸ hLen) (Nat.le_of_lt hPd.2.2)
+  have hIdx' : (base + k).toNat < (pref ++ ys).length := by omega
+  dsimp only [Expr.Wp, BinOp.wp]
+  simp only [show (base + k).toNat < dst.len.toNat from hPd.2.1 ▸ hIdx', ↓reduceIte]
+  obtain ⟨pd, hpd, hok, hm1⟩ := store_sliceBytes v hIdx' hm
+  refine ⟨pd, hpd, hok, hCont _ ?_⟩
+  simpa only [hSum, hIdx, list_set_single_append pref ys hy (UInt8.ofBitVec v)] using hm1
+
+theorem wp_sliceStore_const {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
+    {A : AbortPost} (base k : BitVec 64) (v : BitVec 8)
+    (hBaseK : base.toNat + k.toNat = pref.length) (h1ys : 1 ≤ ys.length)
+    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
+    (hQ : ∀ m', (sliceBytes dst (pref ++ [⟨v⟩] ++ ys.drop 1) ⋆ R) m' → Q () m') :
+    Expr.Wp [] Q Qret A ((Expr.var dst).sliceStore (.var base +ₕ size k) (u8 v)) m :=
+  wp_sliceStore_off (retTy := retTy) (Qret := Qret) (A := A) base k v hBaseK h1ys hm hQ
+
+theorem wp_sliceStore_var_const {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
+    {A : AbortPost} (base off : BitVec 64) (v : BitVec 8)
+    (hBaseK : base.toNat + off.toNat = pref.length) (h1ys : 1 ≤ ys.length)
+    (hm : (sliceBytes dst (pref ++ ys) ⋆ R) m)
+    (hQ : ∀ m', (sliceBytes dst (pref ++ [⟨v⟩] ++ ys.drop 1) ⋆ R) m' → Q () m') :
+    Expr.Wp [] Q Qret A ((Expr.var dst).sliceStore (.var base +ₕ .var off) (u8 v)) m :=
+  wp_sliceStore_const (retTy := retTy) (Qret := Qret) (A := A) base off v hBaseK h1ys hm hQ
 
 /-! ## 5. Pure Endian Round-Trip & Strict Canonicality Theorems (`<= std3`) -/
 
@@ -1225,20 +1323,6 @@ theorem endianMod_wf : endianMod.Wf := by
     | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
     | exact .head _
     | apply List.Mem.tail)
-
-theorem wp_call_fwd1 {a : HareTy} {ts : List HareTy} (S : FnSpec [a] (.tagged ts))
-    (x : Val a) (m : _root_.Mem 64) (Q : Post (.tagged ts)) (A : AbortPost)
-    (hS : S ⟨x, ()⟩ m Q A) :
-    Expr.Wp [] Q Q A (.call S (.cons (.var x) .nil)) m := by
-  dsimp only [Expr.Wp, ExprList.Wp]
-  exact ⟨Q, A, hS, fun _ _ h => h, fun _ _ h => h⟩
-
-theorem wp_call_fwd2 {a b : HareTy} {ts : List HareTy} (S : FnSpec [a, b] (.tagged ts))
-    (x : Val a) (y : Val b) (m : _root_.Mem 64) (Q : Post (.tagged ts)) (A : AbortPost)
-    (hS : S ⟨x, y, ()⟩ m Q A) :
-    Expr.Wp [] Q Q A (.call S (.cons (.var x) (.cons (.var y) .nil))) m := by
-  dsimp only [Expr.Wp, ExprList.Wp]
-  exact ⟨Q, A, hS, fun _ _ h => h, fun _ _ h => h⟩
 
 /-- Total abort-free WP correctness of `endianMod` (`<= std3`). -/
 theorem endianMod_wp : endianMod.Wp endianSpecs := by

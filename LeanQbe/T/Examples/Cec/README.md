@@ -199,9 +199,9 @@ Empirical only.
 | [`Ref/`](Ref/) (`3`), [`Model/`](Model/) (`6`), [`Spec/`](Spec/) (`67`), [`Proofs/`](Proofs/) (`76`), [`NvTier2/`](NvTier2/) (`17`) | Wire formats and miter semantics, models, contracts, proofs, Tier-2 non-vacuity |
 | [`Build/`](Build/) (`52`) | x64 / Arm64 flat modules, certificates, static oracles |
 | [`FrontDoor/`](FrontDoor/) (`26`), [`FrontDoor19/`](FrontDoor19/) (`18`), [`Witness/`](Witness/) (`17`), [`Bmc/`](Bmc/) (`16`), [`IndInv/`](IndInv/) (`18`) | Sub-checkers (sources, specs, proofs, linking) |
-| [`Seq/`](Seq/) (`22`), [`Netlist/`](Netlist/) (`18`) | Pure-Lean sequential and Verilog theories |
-| `ShardCoverNative/` (`4`), `MulCutNative/` (`9`), `ElabAigNative/` (`7`), `VerilogSpanNative/` (`6`) | Native helper checkers |
-| [`tools/cec/`](../../../../tools/cec/) (`24` files) | CLI builders and C99 drivers, C++20 hint generators, Python front ends, `4` test scripts |
+| [`Seq/`](Seq/) (`23`), [`Netlist/`](Netlist/) (`18`) | Pure-Lean sequential, Verilog, and chip-agnostic [`SiliconMiterBridge`](Netlist/SiliconMiterBridge.lean) / [`AigToBvp1`](Seq/AigToBvp1.lean) theories (`52d0cc7b2`) |
+| `ShardCoverNative/` (`4`), `MulCutNative/` (`9`), `ElabAigNative/` (`7`), `VerilogSpanNative/` (`6`) | Native netlist helper checkers (`cec_netlist_native.txt`: `49` `<= std3` headlines alongside `24`-fn `WordAigNative` exporting `check_mod_word_miter` only after `292ee50ab`) |
+| [`tools/cec/`](../../../../tools/cec/) (`25` files) | CLI builders and C99 drivers, C++20 hint generators, Python front ends, `4` test scripts |
 | [`test/cec/`](../../../../test/cec/) (`4` files) | ASan + UBSan hybrid smoke suite |
 
 ## Further reading

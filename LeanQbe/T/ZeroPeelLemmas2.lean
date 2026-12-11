@@ -462,10 +462,9 @@ private theorem listGet?_replicate_append {α : Type} (n : Nat) (x : α) (xs : L
       listGet?_cons_succ_eq]
     exact ih
 
-private theorem checkArg_var_eq (G : List Ty) {t : Ty} (idx : Nat) (h : listGet? G idx = some t) :
-    checkArg G t (.var idx) = true := by
-  dsimp only [checkArg]; rw [h]; dsimp only
-  cases tyDecEq t t with | isTrue _ => rfl | isFalse hne => exact absurd rfl hne
+private abbrev checkArg_var_eq (G : List Ty) {t : Ty} (idx : Nat) (h : listGet? G idx = some t) :
+    checkArg G t (.var idx) = true :=
+  PassFlatKit.checkArg_var_of_listGet? h
 
 private theorem wfCheck_jump_self {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (j : Nat) {t : Ty} (a : Arg K t) (hj : listGet? D j = some [t])
@@ -636,9 +635,9 @@ private theorem allIdxPairs_mem {α : Type} {xs : List α} {a b : α}
     · obtain ⟨ha, hb⟩ := ih h2
       exact ⟨List.Mem.tail _ ha, List.Mem.tail _ hb⟩
 
-private theorem listGet?_append_left_lt (G1 G2 : List Ty) {k : Nat} (hk : k < G1.length)
-    (h : listGet? G1 k = some i64) : listGet? (G1 ++ G2) k = some i64 := by
-  rw [listGet?_eq_getElem?, List.getElem?_append_left hk, ← listGet?_eq_getElem?]; exact h
+private abbrev listGet?_append_left_lt (G1 G2 : List Ty) {k : Nat} (hk : k < G1.length)
+    (h : listGet? G1 k = some i64) : listGet? (G1 ++ G2) k = some i64 :=
+  (PassFlatKit.listGet?_append_left (xs := G1) (ys := G2) hk).trans h
 
 private theorem wfCheck_mkPairChecks {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (w : Nat) (initArg : Arg K (.bits w)) (hInit : checkArg GOuter (.bits w) initArg = true)

@@ -700,6 +700,22 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
     if bad_rv32:
         errors.append(f"LeanQbeRv32 imports an architecture ({', '.join(bad_rv32)})")
 
+    kraken_core_roots = [
+        p.with_suffix("").as_posix().replace("/", ".")
+        for p in list_lean_files(root, "Kraken")
+        if len(p.parts) == 2 and p.name != "SeparationTests.lean"
+    ]
+    if kraken_core_roots:
+        c_kcore = compute_import_closure(kraken_core_roots, root, import_cache=imp_cache)
+        closures["kraken_core"] = c_kcore
+        bad_kcore = sorted(
+            m for m in c_kcore
+            if m in ("Kraken", "KrakenAArch64", "KrakenRISCV")
+            or m.startswith((*X64_PFX, *ARM_PFX, "Kraken.RISCV."))
+        )
+        if bad_kcore:
+            errors.append(f"KrakenCore imports an architecture ({', '.join(bad_kcore)})")
+
     if scope != "arm64":
         for key, label in (
             ("bootstrap0", "LeanQbeBootstrap0"),

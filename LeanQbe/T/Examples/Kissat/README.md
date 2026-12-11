@@ -228,8 +228,8 @@ certificates, which were last refreshed at `05e693bb3`
   In a local x86-64 `18`-CNF smoke run (`8` PHP/3SAT + `10` canaries), `FastInterp` ran at
   `13.143×` `clang -O3` (`11.933×` LeanQbe native) with `108/108` SAT/UNSAT model parity
   ([`docs/reports/fastinterp_arm64_readiness.md`](../../../../docs/reports/fastinterp_arm64_readiness.md)).
-  *(That report built the generated `Pack64VM` C with the then-current 128-way `switch` dispatch;
-  `scripts/opt_pack64_c.py` now defaults to `--mode 256` threaded dispatch.)*
+  *(That historical report built the generated `Pack64VM` C with an earlier 128-way `switch`
+  rewrite via `opt_pack64_c.py`, now retired in favor of unmodified `leanc` raw mode.)*
 - **Lockstep fidelity vs. upstream Kissat 4.0.4:** On `106` deduplicated test CNFs, historical
   baseline `6f898710a` matched upstream in `83 / 99` commonly solved exact `(status, conflicts,
   search_ticks)` lockstep (`85 / 99` ticks lockstep, `0` verdict disagreements; diagnosed in
@@ -258,9 +258,9 @@ internal header ([`Src/Header.lean`](Src/Header.lean): `KissatDimacs` `32 B`, `F
 | **Total (`Src/Full.lean`)** | **`kissatModule`** (`0` externs, `0` exits, acyclic) | **41** | **418** |
 
 Directory overview: `Src/` (`46` files, incl. `Header.lean`, `HeaderElab.lean`, `Config.lean`,
-`InlPolicy.lean`, `Full.lean`), `Spec/` (`527` files), `Proofs/` (`849` files), `Build/` (`699`
+`InlPolicy.lean`, `Full.lean`), `Spec/` (`527` files), `Proofs/` (`852` files), `Build/` (`699`
 files — x86-64/AArch64 certificates, inlining plans, oracles), `DetReloc/` (`50` files,
-address-independent determinism), `NvCdcl/` (`23` files, concrete CDCL non-vacuity run), `Ref/`
+address-independent determinism; `Det.RelocBoundary` `.olean` cut `-93.9%` in `333fddbc4`), `NvCdcl/` (`23` files, concrete CDCL non-vacuity run), `Ref/`
 (`4` files, DIMACS & CNF specs), `Plain*.lean` (`59`-fn minimal solver), `ExportCnf*.lean`
 (`ir_conditional` simplify-export wrapper), and [`../Vibesat/`](../Vibesat/) (GF(2) + cardinality
 extensions).

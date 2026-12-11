@@ -220,9 +220,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
       g0, g1, R, hInit, hOut0Eq, hOut1Eq, hG0Wf, hG1Wf,
       hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t2 := hInit.2.2
+  rcases hInit with ⟨⟨_, hM0Sum⟩, ⟨_, hM1Sum⟩, t2⟩
   have hRmap := t2.1
   have hIEq := t2.2.1
   have hOEq := t2.2.2.1
@@ -246,8 +244,6 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
   have t26 := t19.2.2.2.2.2.2.2
   have hO0Len := t26.2.2.2.1
   have hO1Len := t26.2.2.2.2.2.1
-  rcases parseAigerHdr_props hHdr0 with ⟨_, hM0Sum⟩
-  rcases parseAigerHdr_props hHdr1 with ⟨_, hM1Sum⟩
   have hM0Sum' : s.M0.toNat = s.I0.toNat + s.L0.toNat + s.A0.toNat := by
     rw [hM0, hI0, hL0, hA0]; exact hM0Sum
   have hM1Sum' : s.M1.toNat = s.I0.toNat + s.L1.toNat + s.A1.toNat := by
@@ -264,7 +260,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
     Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right _ _) _) hMaxN'
   have hCec64 : cec2Bs.length < 2 ^ 64 := by rw [hCecBs]; exact s.cec2_len.isLt
   obtain ⟨_, h20LeCec, hCecMin⟩ := fd_po_init_bds hNOM (hCecBs.trans hCecLen)
-  clear hInit t2 t6 t11 t19 t26
+  clear t2 t6 t11 t19 t26
   obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_po s cx
     (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
     lnxt0 out0 lnxt1 out1 R
