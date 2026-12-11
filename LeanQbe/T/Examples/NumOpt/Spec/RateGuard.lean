@@ -271,49 +271,12 @@ public theorem reciprocal_trapping_last_iterate_le (h : Nat → Rat)
 
 /-! ## 3. Geometric Contractive-with-Floor Engine (`ContractiveFloor`) -/
 
-@[expose] public def ratPow (q : Rat) : Nat → Rat
-  | 0 => 1
-  | k + 1 => q * ratPow q k
-
-public theorem ratPow_zero (q : Rat) : ratPow q 0 = 1 := rfl
-public theorem ratPow_succ (q : Rat) (k : Nat) : ratPow q (k + 1) = q * ratPow q k := rfl
-
-public theorem ratPow_nonneg {q : Rat} (hq : 0 ≤ q) : ∀ k, 0 ≤ ratPow q k
-  | 0 => by unfold ratPow; decide
-  | k + 1 => Rat.mul_nonneg hq (ratPow_nonneg hq k)
-
-public theorem ratPow_pos {q : Rat} (hq : 0 < q) : ∀ k, 0 < ratPow q k
-  | 0 => by unfold ratPow; decide
-  | k + 1 => rat_mul_pos hq (ratPow_pos hq k)
-
-public theorem ratPow_le_one {q : Rat} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) : ∀ k, ratPow q k ≤ 1
-  | 0 => by unfold ratPow; decide
-  | k + 1 => by
-    unfold ratPow
-    have ih := ratPow_le_one hq0 hq1 k
-    have hnn := ratPow_nonneg hq0 k
-    have hm := Rat.mul_le_mul_of_nonneg_left ih hq0
-    grind
-
-public theorem ratPow_antitone {q : Rat} (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (k : Nat) :
-    ratPow q (k + 1) ≤ ratPow q k := by
-  rw [ratPow_succ]
-  have hnn := ratPow_nonneg hq0 k
-  have hm := Rat.mul_le_mul_of_nonneg_right hq1 hnn
-  have h1 : 1 * ratPow q k = ratPow q k := by grind
-  rwa [h1] at hm
-
 /-- Exact Bernoulli-type rational upper bound: for `0 < q < 1`, `q^k ≤ 1 / (1 + k * (1-q)/q)`.
 Provides a completely computable, logarithm-free hitting time over `Rat`! -/
 public theorem ratPow_le_inv_bernoulli {q : Rat} (hq0 : 0 < q) (hq1 : q < 1) :
     ∀ k : Nat, ratPow q k ≤ 1 / (1 + (k : Rat) * ((1 - q) / q)) := by
   have hd : 0 < (1 - q) / q := rat_div_pos (by grind) hq0
-  have hnatNonneg : ∀ m : Nat, 0 ≤ (m : Rat) := fun m => by
-    induction m with
-    | zero => decide
-    | succ j ihj =>
-      have : ((j + 1 : Nat) : Rat) = (j : Rat) + 1 := by simp [Rat.natCast_add]
-      grind
+  have hnatNonneg : ∀ m : Nat, 0 ≤ (m : Rat) := fun _ => Rat.natCast_nonneg
   have hmain : ∀ m : Nat, ratPow q m * (1 + (m : Rat) * ((1 - q) / q)) ≤ 1 := by
     intro m
     induction m with

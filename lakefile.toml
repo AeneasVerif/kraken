@@ -823,7 +823,10 @@ precompileLibrary = true
 [[lean_lib]]
 name = "LeanQbeFrameCalcStepper"
 roots = []
-globs = ["LeanQbe.T.Logic.FrameCalc.C0Stepper"]
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.C0StepperCore",
+  "LeanQbe.T.Logic.FrameCalc.C0Stepper",
+]
 precompileLibrary = true
 
 [[lean_lib]]

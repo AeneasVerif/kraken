@@ -253,6 +253,7 @@ M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
     {
         "LeanQbe/T/Logic/FrameCalc/AC.lean",
         "LeanQbe/T/Logic/FrameCalc/C0Stepper.lean",
+        "LeanQbe/T/Logic/FrameCalc/C0StepperCore.lean",
         "LeanQbe/T/Logic/FrameCalc/FastProp.lean",
         # Meta-only `public meta def` signatures expose `Lean.Meta.Grind.GoalM`.
         "LeanQbe/T/Logic/FrameCalc/FastPropBv.lean",

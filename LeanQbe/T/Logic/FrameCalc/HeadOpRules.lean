@@ -332,6 +332,67 @@ theorem head_wp_op3_ffma_d {a b c : Arg Val f64} {va vb vc : BitVec 64} {k : K1 
         (unpackFloat .d va) (unpackFloat .d vb) (unpackFloat .d vc)) r → W (k (r, ()))) :
     W (.let_ (op3 (.ffma f64) a b c) k) := head_wp_ffma_d ha hb hc h
 
+theorem head_wp_op2_mkpair {a b : Ty} {x : Arg Val a} {y : Arg Val b}
+    {vx : Val a} {vy : Val b} {k : K1 rs (.pair a b)}
+    (hx : x.val = vx) (hy : y.val = vy) (h : W (k ((vx, vy), ()))) :
+    W (.let_ (op2 (.mkpair a b) x y) k) := head_wp_mkpair hx hy h
+
+theorem head_wp_op1_unpair {a b : Ty} {p : Arg Val (.pair a b)}
+    {v1 : Val a} {v2 : Val b} {k : K2 rs a b}
+    (h1 : p.val.1 = v1) (h2 : p.val.2 = v2) (h : W (k (v1, v2, ()))) :
+    W (.let_ (op1 (.unpair a b) p) k) := head_wp_unpair h1 h2 h
+
+theorem head_wp_op1_fneg_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : W (k (vecF64Map (· ^^^ 0x8000000000000000#64) d va, ()))) :
+    W (.let_ (op1 (.fneg (Ty.vec d f64)) a) k) := head_wp_fneg_vec ha h
+
+theorem head_wp_op1_fabs_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : W (k (vecF64Map (· &&& 0x7FFFFFFFFFFFFFFF#64) d va, ()))) :
+    W (.let_ (op1 (.fabs (Ty.vec d f64)) a) k) := head_wp_fabs_vec ha h
+
+theorem head_wp_op1_fsqrt_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
+    {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel1 Float.Model.UnpackedFloat.sqrt d va r → W (k (r, ()))) :
+    W (.let_ (op1 (.fsqrt (Ty.vec d f64)) a) k) := head_wp_fsqrt_vec ha h
+
+theorem head_wp_op2_fadd_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.add d va vb r → W (k (r, ()))) :
+    W (.let_ (op2 (.fadd (Ty.vec d f64)) a b) k) := head_wp_fadd_vec ha hb h
+
+theorem head_wp_op2_fsub_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.sub d va vb r → W (k (r, ()))) :
+    W (.let_ (op2 (.fsub (Ty.vec d f64)) a b) k) := head_wp_fsub_vec ha hb h
+
+theorem head_wp_op2_fmul_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.mul d va vb r → W (k (r, ()))) :
+    W (.let_ (op2 (.fmul (Ty.vec d f64)) a b) k) := head_wp_fmul_vec ha hb h
+
+theorem head_wp_op2_fdiv_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
+    {va vb : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel2 Float.Model.UnpackedFloat.div d va vb r → W (k (r, ()))) :
+    W (.let_ (op2 (.fdiv (Ty.vec d f64)) a b) k) := head_wp_fdiv_vec ha hb h
+
+theorem head_wp_op3_ffma_vec {d : Nat} {a b c : Arg Val (Ty.vec d f64)}
+    {va vb vc : Val (Ty.vec d f64)} {k : K1 rs (Ty.vec d f64)}
+    (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : ∀ r : Val (Ty.vec d f64),
+      vecFloatRel3 Float.Model.UnpackedFloat.fma d va vb vc r → W (k (r, ()))) :
+    W (.let_ (op3 (.ffma (Ty.vec d f64)) a b c) k) := head_wp_ffma_vec ha hb hc h
+
 end HeadOpLemmas
 
 end FC.Head

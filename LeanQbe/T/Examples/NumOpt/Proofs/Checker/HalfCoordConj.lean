@@ -104,7 +104,7 @@ private theorem fcmpLeaf_le_ninf_false {a : BitVec 64} (ha : f64IsFinite a = tru
   rw [hni]
   cases hu : unpackFloat .d a with
   | notANumber | infinity _ => rw [hu] at hfa; cases hfa
-  | zero _ | finite _ _ _ _ => simp [Float.Model.UnpackedFloat.compare]
+  | zero _ | finite _ _ _ _ => rfl
 
 private theorem decodeHiBound_of_not_nan_le {a b : BitVec 64}
     (ha : f64IsFinite a = true)

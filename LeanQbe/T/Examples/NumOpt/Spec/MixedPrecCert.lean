@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge3
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
@@ -157,12 +156,8 @@ private theorem f32IsFinite_iff_exp_lt (b : BitVec 32) :
   unfold f32IsFinite f32Exp
   simp [BitVec.lt_def]
 
-private theorem natCast_two_pow (k : Nat) : ((2 ^ k : Nat) : Rat) = pow2Nat k := by
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    rw [Nat.pow_succ, Nat.mul_comm, Rat.natCast_mul, ih]
-    rfl
+private theorem natCast_two_pow (k : Nat) : ((2 ^ k : Nat) : Rat) = pow2Nat k :=
+  (pow2Nat_eq_natCast k).symm
 
 /-- `f32ToF64` preserves the IEEE-754 sign bit for every `BitVec 32`. -/
 public theorem f32ToF64_sign (x : BitVec 32) :

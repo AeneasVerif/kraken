@@ -804,40 +804,6 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
   u64 g0 = bwen_grp_start(prob, g);
   u64 g1 = bwen_grp_end(prob, g);
   f64 gw = bwen_grp_weight(prob, g);
-  u64 dg = g1 - g0;
-
-  f64 vlo0 = 0.0;
-  f64 vhi0 = 0.0;
-  f64 lp0 = 0.0;
-  f64 ln0 = 0.0;
-  f64 vlo1 = 0.0;
-  f64 vhi1 = 0.0;
-  f64 lp1 = 0.0;
-  f64 ln1 = 0.0;
-  f64 vlo2 = 0.0;
-  f64 vhi2 = 0.0;
-  f64 lp2 = 0.0;
-  f64 ln2 = 0.0;
-  f64 vlo3 = 0.0;
-  f64 vhi3 = 0.0;
-  f64 lp3 = 0.0;
-  f64 ln3 = 0.0;
-  f64 vlo4 = 0.0;
-  f64 vhi4 = 0.0;
-  f64 lp4 = 0.0;
-  f64 ln4 = 0.0;
-  f64 vlo5 = 0.0;
-  f64 vhi5 = 0.0;
-  f64 lp5 = 0.0;
-  f64 ln5 = 0.0;
-  f64 vlo6 = 0.0;
-  f64 vhi6 = 0.0;
-  f64 lp6 = 0.0;
-  f64 ln6 = 0.0;
-  f64 vlo7 = 0.0;
-  f64 vhi7 = 0.0;
-  f64 lp7 = 0.0;
-  f64 ln7 = 0.0;
 
   f64 sq_hi = 0.0;
   bool any_lam = false;
@@ -851,17 +817,6 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
     f64 lp = prob->lam_pos[j];
     f64 ln = prob->lam_neg[j];
     if (lp > 0.0 || ln > 0.0) { any_lam = true; }
-    if (dg <= 8ULL) {
-      u64 k = j - g0;
-      if (k == 0ULL) { vlo0 = vlo; vhi0 = vhi; lp0 = lp; ln0 = ln; }
-      else if (k == 1ULL) { vlo1 = vlo; vhi1 = vhi; lp1 = lp; ln1 = ln; }
-      else if (k == 2ULL) { vlo2 = vlo; vhi2 = vhi; lp2 = lp; ln2 = ln; }
-      else if (k == 3ULL) { vlo3 = vlo; vhi3 = vhi; lp3 = lp; ln3 = ln; }
-      else if (k == 4ULL) { vlo4 = vlo; vhi4 = vhi; lp4 = lp; ln4 = ln; }
-      else if (k == 5ULL) { vlo5 = vlo; vhi5 = vhi; lp5 = lp; ln5 = ln; }
-      else if (k == 6ULL) { vlo6 = vlo; vhi6 = vhi; lp6 = lp; ln6 = ln; }
-      else { vlo7 = vlo; vhi7 = vhi; lp7 = lp; ln7 = ln; }
-    }
     f64 sp = f64_sub_hi(vhi, lp);
     f64 sn = f64_sub_hi(-vlo, ln);
     f64 sj = iv_max(0.0, iv_max(sp, sn));
@@ -884,47 +839,6 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
 
   /* SGL: bisect a in [a_lo, cur_alpha] using certified upper bound on ||S(a*v)||_2 */
   f64 a_hi = cur_alpha;
-  if (dg <= 8ULL) {
-    f64 c_sq_hi = f64_add_hi(
-        f64_add_hi(
-            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo0, vhi0, lp0, ln0),
-                       bwen_sgl_term_sq(a_hi, vlo1, vhi1, lp1, ln1)),
-            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo2, vhi2, lp2, ln2),
-                       bwen_sgl_term_sq(a_hi, vlo3, vhi3, lp3, ln3))),
-        f64_add_hi(
-            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo4, vhi4, lp4, ln4),
-                       bwen_sgl_term_sq(a_hi, vlo5, vhi5, lp5, ln5)),
-            f64_add_hi(bwen_sgl_term_sq(a_hi, vlo6, vhi6, lp6, ln6),
-                       bwen_sgl_term_sq(a_hi, vlo7, vhi7, lp7, ln7))));
-    if (f64_sqrt_hi(c_sq_hi) <= gw) {
-      return cur_alpha;
-    }
-    u32 it = 0u;
-    while (it < 52u) {
-      f64 mid = 0.5 * (a_lo + a_hi);
-      if (mid <= a_lo || mid >= a_hi) { break; }
-      f64 m_sq_hi = f64_add_hi(
-          f64_add_hi(
-              f64_add_hi(bwen_sgl_term_sq(mid, vlo0, vhi0, lp0, ln0),
-                         bwen_sgl_term_sq(mid, vlo1, vhi1, lp1, ln1)),
-              f64_add_hi(bwen_sgl_term_sq(mid, vlo2, vhi2, lp2, ln2),
-                         bwen_sgl_term_sq(mid, vlo3, vhi3, lp3, ln3))),
-          f64_add_hi(
-              f64_add_hi(bwen_sgl_term_sq(mid, vlo4, vhi4, lp4, ln4),
-                         bwen_sgl_term_sq(mid, vlo5, vhi5, lp5, ln5)),
-              f64_add_hi(bwen_sgl_term_sq(mid, vlo6, vhi6, lp6, ln6),
-                         bwen_sgl_term_sq(mid, vlo7, vhi7, lp7, ln7))));
-      if (f64_sqrt_hi(m_sq_hi) <= gw) {
-        a_lo = mid;
-      } else {
-        a_hi = mid;
-      }
-      it = it + 1u;
-    }
-    return f64_next_dn(a_lo);
-  }
-
-  /* Fallback for large groups (dg > 8) */
   f64 c_sq_hi = 0.0;
   j = g0;
   while (j < g1) {

@@ -672,9 +672,29 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
   summary := summary.push s!"poison_warmstart_rollback(rc=1,iters={recHdr.itersOrErr})"
   IO.println s!"Adversarial sanity checks: OK [{String.intercalate ", " summary.toList}]"
 
-private def stage1HexChar (n : UInt8) : Char :=
+private def stage1B64Char (n : UInt8) : Char :=
   let d := n.toNat
-  if d < 10 then Char.ofNat (48 + d) else Char.ofNat (87 + d)
+  if d < 26 then Char.ofNat (65 + d)
+  else if d < 52 then Char.ofNat (71 + d)
+  else if d < 62 then Char.ofNat (d - 4)
+  else if d == 62 then '+'
+  else '/'
+
+private def encodeB64Slice (bs : ByteArray) (off stop : Nat) : String := Id.run do
+  let mut out := ""
+  let mut j := off
+  while j < stop do
+    let b0 := bs.get! j
+    let has1 := j + 1 < stop
+    let has2 := j + 2 < stop
+    let b1 := if has1 then bs.get! (j + 1) else 0
+    let b2 := if has2 then bs.get! (j + 2) else 0
+    out := out.push (stage1B64Char (b0 >>> 2))
+    out := out.push (stage1B64Char (((b0 &&& 3) <<< 4) ||| (b1 >>> 4)))
+    out := out.push (if has1 then stage1B64Char (((b1 &&& 15) <<< 2) ||| (b2 >>> 6)) else '=')
+    out := out.push (if has2 then stage1B64Char (b2 &&& 63) else '=')
+    j := j + 3
+  return out
 
 private def dumpStage1ImgFile (outPath : String) : IO Unit := do
   let (s1Img, _, _, s1Jit) ←
@@ -703,45 +723,66 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
     "",
     "open LeanQbe.T.Native",
     "",
-    "private def hexNib (c : UInt8) : UInt8 :=",
-    "  if c >= 48 && c <= 57 then c - 48",
-    "  else if c >= 97 && c <= 102 then c - 87",
-    "  else if c >= 65 && c <= 70 then c - 55",
+    "private def b64Val (c : UInt8) : UInt8 :=",
+    "  if c >= 65 && c <= 90 then c - 65",
+    "  else if c >= 97 && c <= 122 then c - 71",
+    "  else if c >= 48 && c <= 57 then c + 4",
+    "  else if c == 43 then 62",
+    "  else if c == 47 then 63",
     "  else 0",
     "",
-    "private def decodeHex (chunks : Array String) : ByteArray := Id.run do",
+    "private def decodeBase64 (groups : Array (Array String)) : ByteArray := Id.run do",
     "  let mut total := 0",
-    "  for s in chunks do total := total + s.utf8ByteSize / 2",
+    "  for g in groups do",
+    "    for s in g do",
+    "      total := total + (s.utf8ByteSize / 4) * 3",
     "  let mut out := ByteArray.emptyWithCapacity total",
-    "  for s in chunks do",
-    "    let bs := s.toUTF8",
-    "    let mut i := 0",
-    "    while i + 1 < bs.size do",
-    "      let hi := hexNib (bs.get! i)",
-    "      let lo := hexNib (bs.get! (i + 1))",
-    "      out := out.push ((hi <<< 4) ||| lo)",
-    "      i := i + 2",
+    "  for g in groups do",
+    "    for s in g do",
+    "      let bs := s.toUTF8",
+    "      let mut i := 0",
+    "      while i + 3 < bs.size do",
+    "        let c0 := bs.get! i",
+    "        let c1 := bs.get! (i + 1)",
+    "        let c2 := bs.get! (i + 2)",
+    "        let c3 := bs.get! (i + 3)",
+    "        let v0 := b64Val c0",
+    "        let v1 := b64Val c1",
+    "        let v2 := b64Val c2",
+    "        let v3 := b64Val c3",
+    "        out := out.push ((v0 <<< 2) ||| (v1 >>> 4))",
+    "        if c2 != 61 then",
+    "          out := out.push ((v1 <<< 4) ||| (v2 >>> 2))",
+    "        if c3 != 61 then",
+    "          out := out.push ((v2 <<< 6) ||| v3)",
+    "        i := i + 4",
     "  return out",
-    "",
-    "private def textChunks : Array String := #["
+    ""
   ]
+  let mut rows : Array String := #[]
   let mut off := 0
   while off < bs.size do
-    let stop := min bs.size (off + 44)
-    let mut row := "  \""
-    let mut j := off
-    while j < stop do
-      let b := bs.get! j
-      row := row.push (stage1HexChar (b >>> 4)) |>.push (stage1HexChar (b &&& (0x0F : UInt8)))
-      j := j + 1
-    row := row ++ if stop < bs.size then "\"," else "\""
-    lines := lines.push row
+    let stop := min bs.size (off + 66)
+    rows := rows.push (encodeB64Slice bs off stop)
     off := stop
-  lines := lines.push "]"
-  lines := lines.push ""
+  let chunkLines := 350
+  let numChunks := max 1 ((rows.size + chunkLines - 1) / chunkLines)
+  let mut chunkNames : Array String := #[]
+  for ci in [:numChunks] do
+    let startRow := ci * chunkLines
+    let endRow := min rows.size (startRow + chunkLines)
+    let nm := s!"textChunk{ci}"
+    chunkNames := chunkNames.push nm
+    lines := lines.push s!"private def {nm} : Array String := #["
+    for ri in [startRow:endRow] do
+      let sep := if ri + 1 < endRow then "," else ""
+      lines := lines.push s!"  \"{rows[ri]!}\"{sep}"
+    lines := lines.push "]"
+    lines := lines.push ""
+  let chunksExpr := "#[" ++ String.intercalate ", " chunkNames.toList ++ "]"
   lines := lines.push "public def bwenStage1Img : CodeImage :="
   lines := lines.push "  { arch := .x86_64"
-  lines := lines.push "    text := decodeHex textChunks"
+  lines := lines.push s!"    text := decodeBase64 {chunksExpr}"
   lines := lines.push "    entries := ["
   let entriesArr := s1Img.entries.toArray
   for idx in [:entriesArr.size] do

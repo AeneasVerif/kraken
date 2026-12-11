@@ -130,20 +130,8 @@ public section
 /-- Monotone chain along `colPtr`: `a ≤ b → colPtr[a] ≤ colPtr[b]`. -/
 theorem csc_colPtr_le_of_le {M : CscMat} (hV : CscMatValid M)
     {a b : Fin (M.p + 1)} (hab : a.val ≤ b.val) :
-    M.colPtr a ≤ M.colPtr b := by
-  have aux : ∀ d : Nat, ∀ i : Nat, (hi : i + d < M.p + 1) →
-      M.colPtr ⟨i, by omega⟩ ≤ M.colPtr ⟨i + d, hi⟩ := by
-    intro d
-    induction d with
-    | zero => intro i _; exact Nat.le_refl _
-    | succ d ih =>
-      intro i hi
-      have hstep := hV.ptrMono ⟨i + d, by omega⟩
-      have hprev := ih i (by omega)
-      exact Nat.le_trans hprev hstep
-  have h := aux (b.val - a.val) a.val (by omega)
-  have hba : a.val + (b.val - a.val) = b.val := by omega
-  simpa [hba] using h
+    M.colPtr a ≤ M.colPtr b :=
+  fin_mono_of_adj M.colPtr hV.ptrMono hab
 
 /-- Every column pointer is bounded by `nnz`. -/
 theorem csc_colPtr_le_nnz {M : CscMat} (hV : CscMatValid M) (a : Fin (M.p + 1)) :
@@ -392,7 +380,7 @@ theorem checkCscMatValid_sound {M : CscMat} (h : checkCscMatValid M = true) :
 /-- Decode and validate a `BWN2` flat 64-bit word list into the **exact same `UnifiedProb`**
 as `BWN1` (`decodeProbWords`), matching `bwen2_parse_prob_bytes` + `bwen2_validate_csc`. -/
 @[expose] public def decodeBwn2ProbWords (pws : List (BitVec 64)) : Option UnifiedProb :=
-  if hlen8 : pws.length < 8 then none
+  if pws.length < 8 then none
   else
     let magic := pws.getD 0 0#64
     let ver := pws.getD 1 0#64
@@ -408,112 +396,12 @@ as `BWN1` (`decodeProbWords`), matching `bwen2_parse_prob_bytes` + `bwen2_valida
         expected ≠ 0 ∧ totalBytes = expected ∧ pws.length * 8 = expected then
       let M := extractCscMat pws n p nnz
       let offY := 8 + (p + 1) + bwenAlign8 (nnz * 4) / 8 + nnz
-      let offLp := offY + n
-      let offLn := offLp + p
-      let offRho := offLn + p
-      let offLo := offRho + p
-      let offHi := offLo + p
-      let offGPtr := offHi + p
-      let offGKind := offGPtr + bwenAlign8 ((ng + 1) * 4) / 8
-      let offGW := offGKind + bwenAlign8 (ng * 4) / 8
-      let effNg := if ng == 0 then 1 else ng
-      let cscOk := checkCscMatValid M
-      let yOk := (List.finRange n).all fun i => f64IsFinite (pws.getD (offY + i.val) 0#64)
-      let lpOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offLp + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let lnOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offLn + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let rhoOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offRho + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let loFn : Fin p → Option (Option Rat) :=
-        fun j => decodeLoBound (pws.getD (offLo + j.val) 0#64)
-      let hiFn : Fin p → Option (Option Rat) :=
-        fun j => decodeHiBound (pws.getD (offHi + j.val) 0#64)
-      let boxOk := (List.finRange p).all fun j =>
-        match loFn j, hiFn j with
-        | some l, some h => optBoundLe l h
-        | _, _ => false
-      let gPtrFn : Fin (effNg + 1) → Nat := fun k =>
-        if ng == 0 then (if k.val == 0 then 0 else p)
-        else getU32Word pws offGPtr k.val
-      let gKindOpt : Fin effNg → Option BlockKind := fun g =>
-        if ng == 0 then some .bwen
-        else decodeBlockKind (getU32Word pws offGKind g.val)
-      let gWFn : Fin effNg → Rat := fun g =>
-        if ng == 0 then 0
-        else f64ValRat (pws.getD (offGW + g.val) 0#64)
-      let grpOk :=
-        decide (gPtrFn ⟨0, Nat.zero_lt_succ _⟩ = 0) &&
-        decide (gPtrFn ⟨effNg, Nat.lt_succ_self _⟩ = p) &&
-        (List.finRange effNg).all (fun g =>
-          decide (gPtrFn g.castSucc < gPtrFn g.succ) &&
-          (gKindOpt g).isSome &&
-          (if ng == 0 then true
-           else let w := pws.getD (offGW + g.val) 0#64
-                f64IsFinite w && decide (0 ≤ f64ValRat w)))
-      if hval : cscOk = true ∧ yOk = true ∧ lpOk = true ∧ lnOk = true ∧ rhoOk = true ∧
-          boxOk = true ∧ grpOk = true then
-        have hlp_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offLp + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hln_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offLn + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hrho_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offRho + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hbox_all : ∀ j : Fin p, optBoundLe ((loFn j).getD none) ((hiFn j).getD none) = true :=
-          fun j => by
-            have hj := checkAllFin_sound _ hval.2.2.2.2.2.1 j
-            cases hl : loFn j <;> cases hh : hiFn j <;> simp [hl, hh] at hj ⊢
-            exact hj
-        have hgrp := hval.2.2.2.2.2.2
-        have hgp1 := Bool.and_eq_true_iff.mp hgrp
-        have hgp0 := Bool.and_eq_true_iff.mp hgp1.1
-        have hg0_eq : gPtrFn ⟨0, Nat.zero_lt_succ _⟩ = 0 := of_decide_eq_true hgp0.1
-        have hgl_eq : gPtrFn ⟨effNg, Nat.lt_succ_self _⟩ = p := of_decide_eq_true hgp0.2
-        have hgmono : ∀ g : Fin effNg, gPtrFn g.castSucc < gPtrFn g.succ := fun g => by
-          have hg := checkAllFin_sound _ hgp1.2 g
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hg).1).1
-        have hgw_nn : ∀ g : Fin effNg, 0 ≤ gWFn g := fun g => by
-          have hg := checkAllFin_sound _ hgp1.2 g
-          have hg3 := (Bool.and_eq_true_iff.mp hg).2
-          dsimp only [gWFn]
-          by_cases hng0 : (ng == 0) = true
-          · simp [hng0]
-          · simp only [hng0] at hg3
-            simp only [hng0, Bool.false_eq_true, ↓reduceIte]
-            exact of_decide_eq_true (Bool.and_eq_true_iff.mp hg3).2
-        some {
-          n := n
-          p := p
-          ng := ng
-          hn := ⟨hhdr.2.2.2.1, hhdr.2.2.2.2.1⟩
-          hp := ⟨hhdr.2.2.2.2.2.1, hhdr.2.2.2.2.2.2.1⟩
-          hng := hhdr.2.2.2.2.2.2.2.1
-          X := fun i j => cscEntry M i j
-          y := fun i => f64ValRat (pws.getD (offY + i.val) 0#64)
-          lamPos := fun j => f64ValRat (pws.getD (offLp + j.val) 0#64)
-          lamNeg := fun j => f64ValRat (pws.getD (offLn + j.val) 0#64)
-          rho := fun j => f64ValRat (pws.getD (offRho + j.val) 0#64)
-          lo := fun j => (loFn j).getD none
-          hi := fun j => (hiFn j).getD none
-          hlamPos := hlp_all
-          hlamNeg := hln_all
-          hrho := hrho_all
-          hbox := hbox_all
-          gPtr := gPtrFn
-          gKind := fun g => (gKindOpt g).getD .bwen
-          gWeight := gWFn
-          hgPtr0 := hg0_eq
-          hgPtrLast := hgl_eq
-          hgPtrMono := hgmono
-          hgWeight := hgw_nn
-        }
-      else none
+      buildUnifiedProbFromValidated pws n p ng offY
+        ⟨hhdr.2.2.2.1, hhdr.2.2.2.2.1⟩
+        ⟨hhdr.2.2.2.2.2.1, hhdr.2.2.2.2.2.2.1⟩
+        hhdr.2.2.2.2.2.2.2.1
+        (fun i j => cscEntry M i j)
+        (checkCscMatValid M)
     else none
 
 /-- Decode and validate a raw little-endian `BWN2` byte buffer into `UnifiedProb`. -/

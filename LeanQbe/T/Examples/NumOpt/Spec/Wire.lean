@@ -35,7 +35,6 @@ open LeanQbe.T
 @[expose] public def bwenWireVersion : BitVec 64 := 1#64
 @[expose] public def bwenWireHdrBytes : Nat := 64
 @[expose] public def bwenOutHdrBytes : Nat := 64
-@[expose] public def bwenMaxDim : Nat := 1048576
 
 @[expose] public def bwenKindBwen : Nat := 0
 @[expose] public def bwenKindElitist : Nat := 1
@@ -277,20 +276,8 @@ private theorem partition_unique_block :
           ∀ g' : Fin m, (ptr g'.castSucc ≤ x ∧ x < ptr g'.succ) → g' = g
   | 0, _, _, _, h0, h1 => by omega
   | m + 1, ptr, hmono, x, h0, h1 => by
-    have hle_chain : ∀ a b : Fin (m + 2), a.val ≤ b.val → ptr a ≤ ptr b := by
-      intro a b hab
-      have aux : ∀ d : Nat, ∀ i : Nat, (hi : i + d < m + 2) →
-          ptr ⟨i, by omega⟩ ≤ ptr ⟨i + d, hi⟩ := by
-        intro d; induction d with
-        | zero => intro i _; exact Nat.le_refl _
-        | succ d ih =>
-          intro i hi
-          have hstep := hmono ⟨i + d, by omega⟩
-          have hprev := ih i (by omega)
-          exact Nat.le_trans hprev (Nat.le_of_lt hstep)
-      have := aux (b.val - a.val) a.val (by omega)
-      have hba : a.val + (b.val - a.val) = b.val := by omega
-      simpa [hba] using this
+    have hle_chain : ∀ a b : Fin (m + 2), a.val ≤ b.val → ptr a ≤ ptr b :=
+      fun _ _ hab => fin_mono_of_adj ptr (fun g => Nat.le_of_lt (hmono g)) hab
     by_cases hlast : ptr ⟨m, by omega⟩ ≤ x
     · refine ⟨⟨m, Nat.lt_succ_self m⟩, hlast, h1, fun g' hg' => ?_⟩
       apply Fin.ext; dsimp only
@@ -329,25 +316,10 @@ public theorem finSum_rangeSum_partition {p m : Nat} (ptr : Fin (m + 1) → Nat)
 
 /-- Monotonicity of `P.gPtr`: `P.g1 g ≤ P.p` for every block `g`. -/
 public theorem UnifiedProb.g1_le_p (P : UnifiedProb) (g : Fin P.effNg) : P.g1 g ≤ P.p := by
-  have aux : ∀ d : Nat, ∀ i : Nat, (hi : i + d < P.effNg + 1) →
-      P.gPtr ⟨i, by dsimp only [effNg] at hi ⊢; omega⟩ ≤
-      P.gPtr ⟨i + d, by dsimp only [effNg] at hi ⊢; omega⟩ := by
-    intro d; induction d with
-    | zero => intro i _; exact Nat.le_refl _
-    | succ d ih =>
-      intro i hi
-      have hlt : i + d < (if P.ng == 0 then 1 else P.ng) := by dsimp only [effNg] at hi; omega
-      exact Nat.le_trans (ih i (by omega)) (Nat.le_of_lt (P.hgPtrMono ⟨i + d, hlt⟩))
-  have hgLt := g.isLt
-  have h := aux (P.effNg - g.succ.val) g.succ.val (by simp only [Fin.val_succ]; omega)
-  have heq : g.succ.val + (P.effNg - g.succ.val) = (if P.ng == 0 then 1 else P.ng) := by
-    dsimp only [effNg] at hgLt ⊢; simp only [Fin.val_succ]; omega
-  have hfin : (⟨g.succ.val + (P.effNg - g.succ.val),
-      by dsimp only [effNg] at hgLt ⊢; simp only [Fin.val_succ]; omega⟩ :
-      Fin ((if P.ng == 0 then 1 else P.ng) + 1)) =
-      ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ := Fin.ext heq
-  rw [hfin, P.hgPtrLast] at h
-  exact h
+  have h := fin_mono_of_adj P.gPtr (fun k => Nat.le_of_lt (P.hgPtrMono k))
+    (a := g.succ) (b := ⟨P.effNg, Nat.lt_succ_self _⟩)
+    (by have := g.isLt; simp only [Fin.val_succ]; omega)
+  rwa [P.hgPtrLast] at h
 
 /-! ### Exact Fenchel Conjugate Lemmas Matching `bwen_checker.h:220-682` -/
 
@@ -824,10 +796,145 @@ theorem checkAllFin_sound {n : Nat} (p : Fin n → Bool)
     (h : (List.finRange n).all p = true) : ∀ i : Fin n, p i = true := by
   intro i; exact (List.all_eq_true.mp h) i (List.mem_finRange i)
 
+/-- Non-telescopic tail validators shared by `BWN1` (`decodeProbWords`) and
+`BWN2` (`decodeBwn2ProbWords`), avoiding inline `._proof_*` `.olean` bloat. -/
+@[expose] public def probYOk (pws : List (BitVec 64)) (n offY : Nat) : Bool :=
+  (List.finRange n).all fun i => f64IsFinite (pws.getD (offY + i.val) 0#64)
+
+@[expose] public def probNonnegVecOk (pws : List (BitVec 64)) (p off : Nat) : Bool :=
+  (List.finRange p).all fun j =>
+    let w := pws.getD (off + j.val) 0#64
+    f64IsFinite w && decide (0 ≤ f64ValRat w)
+
+@[expose] public def probBoxOk (pws : List (BitVec 64)) (p offLo offHi : Nat) : Bool :=
+  (List.finRange p).all fun j =>
+    match decodeLoBound (pws.getD (offLo + j.val) 0#64),
+          decodeHiBound (pws.getD (offHi + j.val) 0#64) with
+    | some l, some h => optBoundLe l h
+    | _, _ => false
+
+@[expose] public def probGPtrFn (pws : List (BitVec 64)) (p ng offGPtr : Nat)
+    (k : Fin ((if ng == 0 then 1 else ng) + 1)) : Nat :=
+  if ng == 0 then (if k.val == 0 then 0 else p) else getU32Word pws offGPtr k.val
+
+@[expose] public def probGKindOpt (pws : List (BitVec 64)) (ng offGKind : Nat)
+    (g : Fin (if ng == 0 then 1 else ng)) : Option BlockKind :=
+  if ng == 0 then some .bwen else decodeBlockKind (getU32Word pws offGKind g.val)
+
+@[expose] public def probGWFn (pws : List (BitVec 64)) (ng offGW : Nat)
+    (g : Fin (if ng == 0 then 1 else ng)) : Rat :=
+  if ng == 0 then 0 else f64ValRat (pws.getD (offGW + g.val) 0#64)
+
+@[expose] public def probGrpOk (pws : List (BitVec 64)) (p ng offGPtr offGKind offGW : Nat) : Bool :=
+  let effNg := if ng == 0 then 1 else ng
+  decide (probGPtrFn pws p ng offGPtr ⟨0, Nat.zero_lt_succ _⟩ = 0) &&
+  decide (probGPtrFn pws p ng offGPtr ⟨effNg, Nat.lt_succ_self _⟩ = p) &&
+  (List.finRange effNg).all (fun g =>
+    decide (probGPtrFn pws p ng offGPtr g.castSucc < probGPtrFn pws p ng offGPtr g.succ) &&
+    (probGKindOpt pws ng offGKind g).isSome &&
+    (if ng == 0 then true
+     else let w := pws.getD (offGW + g.val) 0#64
+          f64IsFinite w && decide (0 ≤ f64ValRat w)))
+
+public theorem probNonnegVec_sound {pws : List (BitVec 64)} {p off : Nat}
+    (h : probNonnegVecOk pws p off = true) :
+    ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (off + j.val) 0#64) := fun j =>
+  of_decide_eq_true (Bool.and_eq_true_iff.mp (checkAllFin_sound _ h j)).2
+
+public theorem probBox_sound {pws : List (BitVec 64)} {p offLo offHi : Nat}
+    (h : probBoxOk pws p offLo offHi = true) :
+    ∀ j : Fin p,
+      optBoundLe ((decodeLoBound (pws.getD (offLo + j.val) 0#64)).getD none)
+                 ((decodeHiBound (pws.getD (offHi + j.val) 0#64)).getD none) = true := fun j => by
+  have hj := checkAllFin_sound _ h j
+  cases hl : decodeLoBound (pws.getD (offLo + j.val) 0#64) <;>
+    cases hh : decodeHiBound (pws.getD (offHi + j.val) 0#64)
+  · rw [hl, hh] at hj; cases hj
+  · rw [hl, hh] at hj; cases hj
+  · rw [hl, hh] at hj; cases hj
+  · rw [hl, hh] at hj; exact hj
+
+public theorem probGrp_gPtr0 {pws : List (BitVec 64)} {p ng offGPtr offGKind offGW : Nat}
+    (h : probGrpOk pws p ng offGPtr offGKind offGW = true) :
+    probGPtrFn pws p ng offGPtr ⟨0, Nat.zero_lt_succ _⟩ = 0 :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
+public theorem probGrp_gPtrLast {pws : List (BitVec 64)} {p ng offGPtr offGKind offGW : Nat}
+    (h : probGrpOk pws p ng offGPtr offGKind offGW = true) :
+    probGPtrFn pws p ng offGPtr ⟨if ng == 0 then 1 else ng, Nat.lt_succ_self _⟩ = p :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
+
+public theorem probGrp_gPtrMono {pws : List (BitVec 64)} {p ng offGPtr offGKind offGW : Nat}
+    (h : probGrpOk pws p ng offGPtr offGKind offGW = true) :
+    ∀ g : Fin (if ng == 0 then 1 else ng),
+      probGPtrFn pws p ng offGPtr g.castSucc < probGPtrFn pws p ng offGPtr g.succ := fun g =>
+  let hg := checkAllFin_sound _ (Bool.and_eq_true_iff.mp h).2 g
+  of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hg).1).1
+
+public theorem probGrp_gWeight {pws : List (BitVec 64)} {p ng offGPtr offGKind offGW : Nat}
+    (h : probGrpOk pws p ng offGPtr offGKind offGW = true) :
+    ∀ g : Fin (if ng == 0 then 1 else ng), 0 ≤ probGWFn pws ng offGW g := fun g => by
+  have hg3 := (Bool.and_eq_true_iff.mp (checkAllFin_sound _ (Bool.and_eq_true_iff.mp h).2 g)).2
+  dsimp only [probGWFn]
+  by_cases hng0 : (ng == 0) = true
+  · simp [hng0]
+  · simp only [hng0] at hg3
+    simp only [hng0, Bool.false_eq_true, ↓reduceIte]
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hg3).2
+
+/-- Shared non-telescopic `UnifiedProb` builder for `BWN1` (`decodeProbWords`) and
+`BWN2` (`decodeBwn2ProbWords`). Zero inline `by` proofs ⇒ zero `._proof_*` `.olean` bloat. -/
+@[expose] public def buildUnifiedProbFromValidated
+    (pws : List (BitVec 64)) (n p ng offY : Nat)
+    (hn : 1 ≤ n ∧ n ≤ bwenMaxDim) (hp : 1 ≤ p ∧ p ≤ bwenMaxDim) (hng : ng ≤ p)
+    (X : Fin n → Fin p → Rat) (xOk : Bool) : Option UnifiedProb :=
+  let offLp := offY + n
+  let offLn := offLp + p
+  let offRho := offLn + p
+  let offLo := offRho + p
+  let offHi := offLo + p
+  let offGPtr := offHi + p
+  let offGKind := offGPtr + bwenAlign8 ((ng + 1) * 4) / 8
+  let offGW := offGKind + bwenAlign8 (ng * 4) / 8
+  if hval : xOk = true ∧
+      probYOk pws n offY = true ∧
+      probNonnegVecOk pws p offLp = true ∧
+      probNonnegVecOk pws p offLn = true ∧
+      probNonnegVecOk pws p offRho = true ∧
+      probBoxOk pws p offLo offHi = true ∧
+      probGrpOk pws p ng offGPtr offGKind offGW = true then
+    some {
+      n := n
+      p := p
+      ng := ng
+      hn := hn
+      hp := hp
+      hng := hng
+      X := X
+      y := fun i => f64ValRat (pws.getD (offY + i.val) 0#64)
+      lamPos := fun j => f64ValRat (pws.getD (offLp + j.val) 0#64)
+      lamNeg := fun j => f64ValRat (pws.getD (offLn + j.val) 0#64)
+      rho := fun j => f64ValRat (pws.getD (offRho + j.val) 0#64)
+      lo := fun j => (decodeLoBound (pws.getD (offLo + j.val) 0#64)).getD none
+      hi := fun j => (decodeHiBound (pws.getD (offHi + j.val) 0#64)).getD none
+      hlamPos := probNonnegVec_sound hval.2.2.1
+      hlamNeg := probNonnegVec_sound hval.2.2.2.1
+      hrho := probNonnegVec_sound hval.2.2.2.2.1
+      hbox := probBox_sound hval.2.2.2.2.2.1
+      gPtr := probGPtrFn pws p ng offGPtr
+      gKind := fun g => (probGKindOpt pws ng offGKind g).getD .bwen
+      gWeight := probGWFn pws ng offGW
+      hgPtr0 := probGrp_gPtr0 hval.2.2.2.2.2.2
+      hgPtrLast := probGrp_gPtrLast hval.2.2.2.2.2.2
+      hgPtrMono := probGrp_gPtrMono hval.2.2.2.2.2.2
+      hgWeight := probGrp_gWeight hval.2.2.2.2.2.2
+    }
+  else none
+
 /-- Decode and validate a `BWN1` flat 64-bit word list into a `UnifiedProb` (matching
 `bwen_parse_prob_bytes` + `bwen_validate_prob` at `bwen_checker.h:152-212, 1320-1372`). -/
 @[expose] public def decodeProbWords (pws : List (BitVec 64)) : Option UnifiedProb :=
-  if hlen8 : pws.length < 8 then none
+  if pws.length < 8 then none
   else
     let magic := pws.getD 0 0#64
     let ver := pws.getD 1 0#64
@@ -841,114 +948,14 @@ theorem checkAllFin_sound {n : Nat} (p : Fin n → Bool)
         1 ≤ n ∧ n ≤ bwenMaxDim ∧ 1 ≤ p ∧ p ≤ bwenMaxDim ∧ ng ≤ p ∧
         expected ≠ 0 ∧ totalBytes = expected ∧ pws.length * 8 = expected then
       let offX := 8
-      let offY := offX + n * p
-      let offLp := offY + n
-      let offLn := offLp + p
-      let offRho := offLn + p
-      let offLo := offRho + p
-      let offHi := offLo + p
-      let offGPtr := offHi + p
-      let offGKind := offGPtr + bwenAlign8 ((ng + 1) * 4) / 8
-      let offGW := offGKind + bwenAlign8 (ng * 4) / 8
-      let effNg := if ng == 0 then 1 else ng
       let xOk := (List.finRange n).all fun i =>
         (List.finRange p).all fun j => f64IsFinite (pws.getD (offX + j.val * n + i.val) 0#64)
-      let yOk := (List.finRange n).all fun i => f64IsFinite (pws.getD (offY + i.val) 0#64)
-      let lpOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offLp + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let lnOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offLn + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let rhoOk := (List.finRange p).all fun j =>
-        let w := pws.getD (offRho + j.val) 0#64
-        f64IsFinite w && decide (0 ≤ f64ValRat w)
-      let loFn : Fin p → Option (Option Rat) :=
-        fun j => decodeLoBound (pws.getD (offLo + j.val) 0#64)
-      let hiFn : Fin p → Option (Option Rat) :=
-        fun j => decodeHiBound (pws.getD (offHi + j.val) 0#64)
-      let boxOk := (List.finRange p).all fun j =>
-        match loFn j, hiFn j with
-        | some l, some h => optBoundLe l h
-        | _, _ => false
-      let gPtrFn : Fin (effNg + 1) → Nat := fun k =>
-        if ng == 0 then (if k.val == 0 then 0 else p)
-        else getU32Word pws offGPtr k.val
-      let gKindOpt : Fin effNg → Option BlockKind := fun g =>
-        if ng == 0 then some .bwen
-        else decodeBlockKind (getU32Word pws offGKind g.val)
-      let gWFn : Fin effNg → Rat := fun g =>
-        if ng == 0 then 0
-        else f64ValRat (pws.getD (offGW + g.val) 0#64)
-      let grpOk :=
-        decide (gPtrFn ⟨0, Nat.zero_lt_succ _⟩ = 0) &&
-        decide (gPtrFn ⟨effNg, Nat.lt_succ_self _⟩ = p) &&
-        (List.finRange effNg).all (fun g =>
-          decide (gPtrFn g.castSucc < gPtrFn g.succ) &&
-          (gKindOpt g).isSome &&
-          (if ng == 0 then true
-           else let w := pws.getD (offGW + g.val) 0#64
-                f64IsFinite w && decide (0 ≤ f64ValRat w)))
-      if hval : xOk = true ∧ yOk = true ∧ lpOk = true ∧ lnOk = true ∧ rhoOk = true ∧
-          boxOk = true ∧ grpOk = true then
-        have hlp_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offLp + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hln_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offLn + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hrho_all : ∀ j : Fin p, 0 ≤ f64ValRat (pws.getD (offRho + j.val) 0#64) := fun j => by
-          have hj := checkAllFin_sound _ hval.2.2.2.2.1 j
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp hj).2
-        have hbox_all : ∀ j : Fin p, optBoundLe ((loFn j).getD none) ((hiFn j).getD none) = true :=
-          fun j => by
-            have hj := checkAllFin_sound _ hval.2.2.2.2.2.1 j
-            cases hl : loFn j <;> cases hh : hiFn j <;> simp [hl, hh] at hj ⊢
-            exact hj
-        have hgrp := hval.2.2.2.2.2.2
-        have hgp1 := Bool.and_eq_true_iff.mp hgrp
-        have hgp0 := Bool.and_eq_true_iff.mp hgp1.1
-        have hg0_eq : gPtrFn ⟨0, Nat.zero_lt_succ _⟩ = 0 := of_decide_eq_true hgp0.1
-        have hgl_eq : gPtrFn ⟨effNg, Nat.lt_succ_self _⟩ = p := of_decide_eq_true hgp0.2
-        have hgmono : ∀ g : Fin effNg, gPtrFn g.castSucc < gPtrFn g.succ := fun g => by
-          have hg := checkAllFin_sound _ hgp1.2 g
-          exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hg).1).1
-        have hgw_nn : ∀ g : Fin effNg, 0 ≤ gWFn g := fun g => by
-          have hg := checkAllFin_sound _ hgp1.2 g
-          have hg3 := (Bool.and_eq_true_iff.mp hg).2
-          dsimp only [gWFn]
-          by_cases hng0 : (ng == 0) = true
-          · simp [hng0]
-          · simp only [hng0] at hg3
-            simp only [hng0, Bool.false_eq_true, ↓reduceIte]
-            exact of_decide_eq_true (Bool.and_eq_true_iff.mp hg3).2
-        some {
-          n := n
-          p := p
-          ng := ng
-          hn := ⟨hhdr.2.2.2.1, hhdr.2.2.2.2.1⟩
-          hp := ⟨hhdr.2.2.2.2.2.1, hhdr.2.2.2.2.2.2.1⟩
-          hng := hhdr.2.2.2.2.2.2.2.1
-          X := fun i j => f64ValRat (pws.getD (offX + j.val * n + i.val) 0#64)
-          y := fun i => f64ValRat (pws.getD (offY + i.val) 0#64)
-          lamPos := fun j => f64ValRat (pws.getD (offLp + j.val) 0#64)
-          lamNeg := fun j => f64ValRat (pws.getD (offLn + j.val) 0#64)
-          rho := fun j => f64ValRat (pws.getD (offRho + j.val) 0#64)
-          lo := fun j => (loFn j).getD none
-          hi := fun j => (hiFn j).getD none
-          hlamPos := hlp_all
-          hlamNeg := hln_all
-          hrho := hrho_all
-          hbox := hbox_all
-          gPtr := gPtrFn
-          gKind := fun g => (gKindOpt g).getD .bwen
-          gWeight := gWFn
-          hgPtr0 := hg0_eq
-          hgPtrLast := hgl_eq
-          hgPtrMono := hgmono
-          hgWeight := hgw_nn
-        }
-      else none
+      buildUnifiedProbFromValidated pws n p ng (offX + n * p)
+        ⟨hhdr.2.2.2.1, hhdr.2.2.2.2.1⟩
+        ⟨hhdr.2.2.2.2.2.1, hhdr.2.2.2.2.2.2.1⟩
+        hhdr.2.2.2.2.2.2.2.1
+        (fun i j => f64ValRat (pws.getD (offX + j.val * n + i.val) 0#64))
+        xOk
     else none
 
 /-- Decoded certificate input buffer (`bwen_checker.h:1385-1389, 1438-1445`). -/

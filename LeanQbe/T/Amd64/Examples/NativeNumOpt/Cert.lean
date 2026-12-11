@@ -20,14 +20,15 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S10
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S11
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S12
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S13
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.S14
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert`s & 5 Directive Slices (`NativeNumOpt.Cert`)
 
 Assembles BOTH:
-- `bwenCheckerCert` (`31` fns, `9` cert shards grouped into `3` directive slices `ds0..ds2`)
-- `bwenVerifiedSolverCert` (`47` fns, reusing `cert00..cert08` + `cert09..cert13`, `5`
+- `bwenCheckerCert` (`37` fns, `9` cert shards grouped into `3` directive slices `ds0..ds2`)
+- `bwenVerifiedSolverCert` (`53` fns, reusing `cert00..cert08` + `cert09..cert13`, `5`
   slices `ds0..ds4`)
 -/
 
@@ -40,19 +41,19 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 @[expose] public noncomputable def g0 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert00, cert01, cert02]
+  [cert00, cert01, cert02, cert03]
 @[expose] public noncomputable def g1 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert03, cert04, cert05]
+  [cert04, cert05, cert06]
 @[expose] public noncomputable def g2 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert06, cert07, cert08]
+  [cert07, cert08, cert09]
 @[expose] public noncomputable def g3 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert09, cert10, cert11]
+  [cert10, cert11, cert12]
 @[expose] public noncomputable def g4 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert12, cert13]
+  [cert13, cert14]
 
 @[expose] public noncomputable def chkSegs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=

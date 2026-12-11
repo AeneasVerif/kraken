@@ -56,10 +56,15 @@ BWEN_FN f64 bwen_dual_shard_conj_hi(const BwenProb *prob, u64 g_start, u64 g_end
     out->err_code = BWEN_ERR_BAD_BUF;
     return iv_pinf();
   }
+  if (!iv_norm2_sq_f64(theta, prob->n, &out->tmp_lo, &out->tmp_hi)) {
+    out->err_code = BWEN_ERR_DUAL_NONFIN;
+    return iv_pinf();
+  }
+  f64 tau_hi = f64_sqrt_hi(out->tmp_hi);
   f64 shard_hi = 0.0;
   u64 g = g_start;
   while (g < g_end) {
-    f64 og_hi = bwen_group_conj_hi(prob, g, beta, theta, out);
+    f64 og_hi = bwen_group_conj_hi(prob, g, beta, theta, out, tau_hi);
     if (!iv_is_finite(og_hi)) {
       out->err_code = BWEN_ERR_DUAL_INFEAS;
       return iv_pinf();

@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64Rat
-public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 import Init.Grind
 
 /-!
@@ -445,119 +444,6 @@ public theorem perturbed_ccd_cycle_contraction
     have hne : 1 + c ≠ 0 := by grind
     grind
   rw [hl, hr] at hdiv; exact hdiv
-
-/-- **Path Descent Lemma (`<= std3`):**
-Discharges the `hPath` hypothesis of `perturbed_ccd_cycle_contraction` directly from per-step
-target error `eT` (and box-feasible accepted updates)!
-For every step `st` in `steps`:
-- If `st.accepted = false`: actual displacement is `0` and objective drop is `0`!
-- If `st.accepted = true` with `|st.value - coordTarget β j| ≤ eT` and `st.value ∈ [lo j, hi j]`:
-  `ratSq (st.value - β j) ≤ (4 / ρMin) * (P.obj β - P.obj (setCoord β j st.value)) +
-    (4 * cMax / ρMin + 2) * ratSq eT`! -/
-public theorem actualStepSq_le_of_target_err {ρMin cMax eT : Rat}
-    (hρ : 0 < ρMin) (hρLe : ∀ j, ρMin ≤ P.rho j)
-    (hcLe : ∀ j, P.curv j ≤ cMax)
-    (steps : List (ApproxStep n)) (β0 : RVec n)
-    (hβ0 : P.BoxFeas β0)
-    (hstepBox : ∀ st ∈ steps, st.accepted = true →
-      P.lo st.coord ≤ st.value ∧ st.value ≤ P.hi st.coord)
-    (hstepErr : ∀ pre st suf, steps = pre ++ st :: suf → st.accepted = true →
-      (st.value - P.coordTarget (approxCycle pre β0) st.coord).abs ≤ eT)
-    (hstepObj : ∀ pre st suf, steps = pre ++ st :: suf → st.accepted = true →
-      P.obj (setCoord (approxCycle pre β0) st.coord st.value) -
-      P.obj (setCoord (approxCycle pre β0) st.coord (P.coordTarget (approxCycle pre β0) st.coord)) ≤
-        (cMax / 2) * ratSq eT) :
-    actualStepSq steps β0 ≤
-      (4 / ρMin) * (P.obj β0 - P.obj (approxCycle steps β0)) +
-      (steps.length : Rat) * ((2 * cMax / ρMin + 2) * ratSq eT) := by
-  induction steps generalizing β0 with
-  | nil =>
-    simp only [actualStepSq, approxCycle, List.length_nil]
-    change (0 : Rat) ≤ (4 / ρMin) * (P.obj β0 - P.obj β0) +
-      (0 : Rat) * ((2 * cMax / ρMin + 2) * ratSq eT)
-    grind
-  | cons st rest ih =>
-    simp only [actualStepSq, approxCycle, List.length_cons]
-    let next := applyApproxStep β0 st
-    have hnextBox : P.BoxFeas next := by
-      dsimp only [next]; unfold applyApproxStep; split
-      · rename_i ha
-        exact P.setCoord_boxFeas hβ0 st.coord (hstepBox st List.mem_cons_self ha)
-      · exact hβ0
-    have hih := ih next hnextBox
-      (fun s hs ha => hstepBox s (List.mem_cons_of_mem st hs) ha)
-      (fun pre s suf hsp ha => by
-        have h := hstepErr (st :: pre) s suf (by rw [List.cons_append, hsp]) ha
-        simpa [approxCycle, next] using h)
-      (fun pre s suf hsp ha => by
-        have h := hstepObj (st :: pre) s suf (by rw [List.cons_append, hsp]) ha
-        simpa [approxCycle, next] using h)
-    have hfirst : ratSq (next st.coord - β0 st.coord) ≤
-        (4 / ρMin) * (P.obj β0 - P.obj next) + (2 * cMax / ρMin + 2) * ratSq eT := by
-      dsimp only [next]; unfold applyApproxStep
-      by_cases ha : st.accepted = true
-      · simp only [ha, ↓reduceIte]
-        have hval_eq : setCoord β0 st.coord st.value st.coord = st.value := by
-          unfold setCoord; simp
-        rw [hval_eq]
-        let t := P.coordTarget β0 st.coord
-        have herr : (st.value - t).abs ≤ eT := by
-          have := hstepErr [] st rest rfl ha
-          simpa [approxCycle, t] using this
-        have herrSq : ratSq (st.value - t) ≤ ratSq eT := by
-          have hnn : 0 ≤ eT := Rat.le_trans (rat_abs_nonneg _) herr
-          have habs : (st.value - t).abs ≤ eT.abs := by
-            have heT : eT.abs = eT := by rw [rat_abs_eq]; simp [hnn]
-            rw [heT]; exact herr
-          exact rat_sq_le_sq_of_abs_le habs
-        have htri :
-            ratSq (st.value - β0 st.coord) ≤ 2 * ratSq (t - β0 st.coord) + 2 * ratSq eT := by
-          have h1 := rat_sq_add_le_two_mul (st.value - t) (t - β0 st.coord)
-          have heq : st.value - t + (t - β0 st.coord) = st.value - β0 st.coord := by grind
-          rw [heq] at h1; grind
-        have hgain := P.coordGain_ge_half_quad hβ0 st.coord
-        have hcurv : ρMin ≤ P.curv st.coord := by
-          unfold curv
-          have h1 := normSq_nonneg (P.col st.coord)
-          have h2 := hρLe st.coord
-          change ρMin ≤ normSq (P.col st.coord) + P.rho st.coord
-          grind
-        have hgain_rho : (ρMin / 2) * ratSq (t - β0 st.coord) ≤ P.coordGain β0 st.coord := by
-          have hm := Rat.mul_le_mul_of_nonneg_right
-            (rat_div_le_div_of_nonneg_right hcurv (by decide : (0 : Rat) < 2))
-            (ratSq_nonneg (t - β0 st.coord))
-          dsimp only [t] at hm ⊢; grind
-        have hobj_err : P.obj (setCoord β0 st.coord st.value) - P.obj (setCoord β0 st.coord t) ≤
-            (cMax / 2) * ratSq eT := by
-          have := hstepObj [] st rest rfl ha
-          simpa [approxCycle, t] using this
-        have hdrop : (ρMin / 2) * ratSq (t - β0 st.coord) ≤
-            (P.obj β0 - P.obj (setCoord β0 st.coord st.value)) + (cMax / 2) * ratSq eT := by
-          unfold coordGain at hgain_rho; dsimp only [t] at hgain_rho; grind
-        have hmul := Rat.mul_le_mul_of_nonneg_left hdrop
-          (rat_div_nonneg (by decide : (0 : Rat) ≤ 4) hρ)
-        have hl : (4 / ρMin) * ((ρMin / 2) * ratSq (t - β0 st.coord)) =
-            2 * ratSq (t - β0 st.coord) := by
-          have hne : ρMin ≠ 0 := by grind
-          grind
-        have hr : (4 / ρMin) * ((P.obj β0 - P.obj (setCoord β0 st.coord st.value)) +
-            (cMax / 2) * ratSq eT) =
-            (4 / ρMin) * (P.obj β0 - P.obj (setCoord β0 st.coord st.value)) +
-            (2 * cMax / ρMin) * ratSq eT := by
-          have hne : ρMin ≠ 0 := by grind
-          grind
-        rw [hl, hr] at hmul; grind
-      · have haf : st.accepted = false := Bool.eq_false_iff.mpr ha
-        simp only [haf, Bool.false_eq_true, ↓reduceIte]
-        have hcpos : 0 ≤ cMax := Rat.le_trans (Rat.le_of_lt (P.curv_pos st.coord)) (hcLe st.coord)
-        have hnn : 0 ≤ (2 * cMax / ρMin + 2) * ratSq eT :=
-          Rat.mul_nonneg (by have := rat_div_nonneg (by grind : 0 ≤ 2 * cMax) hρ; grind)
-            (ratSq_nonneg eT)
-        have h0 : ratSq (β0 st.coord - β0 st.coord) = 0 := by unfold ratSq; grind
-        rw [h0]; grind
-    have hcast : ((rest.length + 1 : Nat) : Rat) = (rest.length : Rat) + 1 := by
-      simp [Rat.natCast_add]
-    rw [hcast]; grind
 
 /-- **Generalized Path Descent Lemma (`<= std3`, valid at box boundaries, `0`-kink, and `ρ = 0`):**
 Discharges `hPath` for BOTH `perturbed_ccd_cycle_contraction` (`cMin = ρMin`) AND

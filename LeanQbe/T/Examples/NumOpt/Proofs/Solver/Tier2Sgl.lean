@@ -8,10 +8,11 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2Sgl`: WP Proofs for SGL Bisection & Group Update (`<= std3`)
@@ -27,6 +28,7 @@ Verifies memory safety and termination (`<= std3`) of:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Sgl
@@ -567,7 +569,6 @@ private theorem wp_bwen_grp_weight {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
 
 /-! ## 4. FrameCalc WP Proof for `bwen_vsolv_sgl_bisect_t` -/
 
-set_option maxHeartbeats 800000 in
 /-- `bwen_vsolv_sgl_bisect_t` satisfies `bwenVsolvSglBisectTSpec` (read-only & terminating). -/
 public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
     ∀ xs m Q X, bwenVsolvSglBisectTSpec xs m Q X →
@@ -675,7 +676,286 @@ public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
 
 /-! ## 5. FrameCalc WP Proof for `bwen_vsolv_update_group_sgl` -/
 
-set_option maxHeartbeats 1600000 in
+private c0_subexpr! sglMainSub from bwen_vsolv_update_group_sgl_body at
+  [to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzF, to_jnz, jnzF]
+
+private c0_subexpr! sglLoop2Sub from sglMainSub at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0]
+
+private theorem sgl_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
+    {probPtr stPtr g0 g1 gw lg scale tStar : BitVec 64} {unif : Bool}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
+    {btL : List (BitVec 64)} {ml : Mem 64}
+    (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec)
+    (hVal : ValidatedProb ps pb P)
+    (hbL : sb.betaWs.length = P.p) (hrL : sb.rWs.length = P.n)
+    (hbtLL : btL.length = P.p)
+    (hg01 : g0.toNat < g1.toNat) (hg1p : g1.toNat ≤ P.p)
+    (hmL : SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs btL R ml)
+    (hQsgl : ∀ (md : BitVec 64) (betaWs' rWs' betaTmpWs' : List (BitVec 64)) (m' : Mem 64),
+      betaWs'.length = P.p → rWs'.length = P.n → betaTmpWs'.length = P.p →
+      SglMem probPtr stPtr ps pb st sb betaWs' rWs' betaTmpWs' R m' → Q (md, ()) m') :
+    wp Γ Q X (sglLoop2Sub probPtr stPtr ps.n g0 g1 gw lg
+      (st.pBetaTmp + g0 * 8#64) unif scale tStar) ml := by
+  unfold sglLoop2Sub
+  have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hpM : P.p ≤ bwenMaxDim := P.hp.2
+  have hg0Le : g0.toNat ≤ P.p := Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)
+  have hlpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hlnL : pb.lnWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hrhoL : pb.rhoWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_loop_inv (ts := [i64, f64])
+        (fun (j2, _, ()) ml2 =>
+          g0.toNat ≤ j2.toNat ∧ j2.toNat ≤ g1.toNat ∧
+          ∃ b2 r2 : List (BitVec 64),
+            b2.length = P.p ∧ r2.length = P.n ∧
+            SglMem probPtr stPtr ps pb st sb b2 r2 btL R ml2)
+        (fun (j2, _, ()) _ => g1.toNat - j2.toNat)
+        (fun J2 hJ2 => ?_)
+        (fun J2 (j2, maxDiff, ()) ml2 hinv2 ih2 => ?_)
+      · sym =>
+          fsteps
+          tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt hg01, sb.betaWs, sb.rWs, hbL, hrL, hmL⟩
+      · rcases hinv2 with ⟨hg0j2, hj2g1, b2, r2, hb2L, hr2L, hm2⟩
+        have hG2 := sgl_view_grad g0 hm2 hbtLL hg0Le hpM
+        have hdrop2L : (btL.drop g0.toNat).length = P.p - g0.toNat := by
+          simp [List.length_drop, hbtLL]
+        have hsub2 : (j2 - g0).toNat = j2.toNat - g0.toNat := BitVec.toNat_sub_of_le hg0j2
+        clear hmL
+        sym =>
+          fsteps_nogrp
+          · -- Loop 2 body (`j2 < g1`)
+            fjoin_same
+            · -- After computing `nb`: `if (diff != 0.0)`
+              fsteps_nogrp
+              fjoin! (fun (_ : Tup Val [f64]) ml3 =>
+                ∃ b3 r3 : List (BitVec 64),
+                  b3.length = P.p ∧ r3.length = P.n ∧
+                  SglMem probPtr stPtr ps pb st sb b3 r3 btL R ml3)
+              · -- After `if (diff != 0.0)`: `j2 = j2 + 1ULL`
+                fsteps
+                · tactic =>
+                    have hj2Lt : j2.toNat < g1.toNat := by assumption
+                    exact (bv64_step_le hj2Lt hg1p hpM).2.1
+                · tactic =>
+                    rename_i b3 r3 hb3 hr3 hm3
+                    have hj2Lt : j2.toNat < g1.toNat := by assumption
+                    have hst := bv64_step_le hj2Lt hg1p hpM
+                    exact ⟨hst.1 ▸ Nat.le_trans hg0j2 (Nat.le_succ _),
+                      hst.2.2, b3, r3, hb3, hr3, hm3⟩
+              · -- Entry of `if (diff != 0.0)`
+                fsteps_nogrp
+                · -- `diff != 0.0`: store `st->beta[j2]`, call `axpy`
+                  ftactic =>
+                    have hj2Lt : j2.toNat < g1.toNat := by assumption
+                    have hj2p : j2.toNat < P.p := Nat.lt_of_lt_of_le hj2Lt hg1p
+                    rename_i m3 pk _ hpk hm3
+                    clear_value m3
+                    have hpreL : (btL.take g0.toNat).length = g0.toNat :=
+                      List.length_take_of_le (hbtLL.symm ▸ hg0Le)
+                    have hm3S : SglMem probPtr stPtr ps pb st sb pk r2
+                        (btL.take g0.toNat ++ btL.drop g0.toNat) R m3 :=
+                      sgl_of_grad g0 (sep_cast hm3 (by ac_rfl)) hpreL hg0Le hpM
+                    rw [List.take_append_drop] at hm3S
+                    refine axpy_sgl_wp hAxpy rfl hm3S hVal hj2p hr2L
+                      fun r3 m4 hr3L hm4 => ?_
+                    sym =>
+                      fsteps_nogrp
+                      fjoin_same
+                      · fsteps
+                        tactic => exact ⟨pk, r3, hpk.trans hb2L, hr3L, hm4⟩
+                      · fsteps
+                · -- `diff == 0.0`
+                  tactic => exact ⟨b2, r2, hb2L, hr2L, hm2⟩
+            · -- Entry of `if (uniform_unb) ... else if (t_star > 0.0) ...`
+              ftactic =>
+                clear hm2
+                sym =>
+                  fsteps_nogrp
+                  · -- `uniform_unb`: compute `sj` and `scale * sj`
+                    fjoin_same
+                    · fsteps
+                    · fsteps_nogrp
+                      fjoin_same
+                      · fsteps
+                  · -- `!uniform_unb`: `if (t_star > 0.0)`
+                    fjoin_same
+                    fsteps_nogrp
+                    · -- `t_star > 0.0`: `bwen_vsolv_scalar_prox_step`
+                      fjoin_same
+                      ftactic =>
+                        clear hG2
+                        sym =>
+                          fsteps_nogrp
+                          · fjoin_same
+                            · fsteps
+                            · fsteps_nogrp
+                              fjoin_same
+                              · fsteps
+                          · fjoin_same
+                            · fsteps_nogrp
+                              fjoin_same
+                              · fsteps
+                              · fsteps_nogrp
+                    · -- `!(t_star > 0.0)`: `iv_clamp(0.0, lo[j2], hi[j2])`
+                      fjoin_same
+                      ftactic =>
+                        clear hG2
+                        sym => fsteps
+          · -- Loop 2 exit (`!(j2 < g1)`)
+            tactic => exact hQsgl maxDiff b2 r2 btL ml2 hb2L hr2L hbtLL hm2
+
+private theorem sgl_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
+    {probPtr stPtr g g0 g1 gw : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
+    (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec)
+    (hBisect : Γ.Has "bwen_vsolv_sgl_bisect_t" bwenVsolvSglBisectTSpec)
+    (hVal : ValidatedProb ps pb P)
+    (hWf : VsolvBufsWf P.n P.p P.ng st sb)
+    (hg : g.toNat < if (P.ng == 0) = true then 1 else P.ng)
+    (hg01 : g0.toNat < g1.toNat) (hg1p : g1.toNat ≤ P.p)
+    (hm0 : SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs sb.betaTmpWs R mem)
+    (hQsgl : ∀ (md : BitVec 64) (betaWs' rWs' betaTmpWs' : List (BitVec 64)) (m' : Mem 64),
+      betaWs'.length = P.p → rWs'.length = P.n → betaTmpWs'.length = P.p →
+      SglMem probPtr stPtr ps pb st sb betaWs' rWs' betaTmpWs' R m' → Q (md, ()) m') :
+    wp Γ Q X (sglMainSub probPtr stPtr g ps.n g0 g1 gw) mem := by
+  unfold sglMainSub
+  have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hpM : P.p ≤ bwenMaxDim := P.hp.2
+  have hg0Le : g0.toNat ≤ P.p := Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)
+  have hlpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hlnL : pb.lnWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hrhoL : pb.rhoWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases hWf with ⟨hbL, hthL, hscL, hcn2L, hcnhL, hgfL, hrL, hw2nL, hbpL, hbtL, hrtL⟩
+  have hWfMk : ∀ (b r bt : List (BitVec 64)),
+      b.length = P.p → r.length = P.n → bt.length = P.p →
+      VsolvBufsWf P.n P.p P.ng st { sb with betaWs := b, rWs := r, betaTmpWs := bt } :=
+    fun _ _ _ hb' hr' hbt' =>
+      ⟨hb', hthL, hscL, hcn2L, hcnhL, hgfL, hr', hw2nL, hbpL, hbt', hrtL⟩
+  have hG0 := sgl_view_grad g0 hm0 hbtL hg0Le hpM
+  have hgltEff : g.toNat < sb.gfrobWs.length := hgfL.symm ▸ hg
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      clear hgfL
+      -- Loop 1: `while (j < g1)` (mutates only `betaTmpWs`)
+      refine wp_loop_inv (ts := [.bool, .bool, f64, f64, i64])
+        (fun (_, _, _, _, j, ()) ml =>
+          g0.toNat ≤ j.toNat ∧ j.toNat ≤ g1.toNat ∧
+          ∃ btL : List (BitVec 64), btL.length = P.p ∧
+            SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs btL R ml)
+        (fun (_, _, _, _, j, ()) _ => g1.toNat - j.toNat)
+        (fun J1 hJ1 => ?_)
+        (fun J1 (unif, zbox, sSq, tHiSq, j, ()) ml hinv1 ih1 => ?_)
+      · sym =>
+          fsteps
+          tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt hg01, sb.betaTmpWs, hbtL, hm0⟩
+      · rcases hinv1 with ⟨hg0j, hjg1, btL, hbtLL, hmL⟩
+        have hGL := sgl_view_grad g0 hmL hbtLL hg0Le hpM
+        have hdropL : (btL.drop g0.toNat).length = P.p - g0.toNat := by
+          simp [List.length_drop, hbtLL]
+        have hsub : (j - g0).toNat = j.toNat - g0.toNat := BitVec.toNat_sub_of_le hg0j
+        clear hG0 hm0
+        sym =>
+          fsteps_nogrp
+          · -- Loop 1 body (`j < g1`)
+            fjoin_same
+            · -- After `uniform_unb` check: `zero_in_box` check
+              fsteps_nogrp
+              fjoin_same
+              · -- After `zero_in_box` check: `gj = (Lg > 0.0) ? dot(...) : 0.0`
+                fsteps_nogrp
+                fjoin_same
+                · -- After `gj`: store `grad_neg[j - g0] = gj`, compute `sj`, `x_inf`
+                  fsteps_nogrp
+                  ftactic =>
+                    rename_i m1 pk _ hpk hm1 _ _ _
+                    clear_value m1
+                    clear hGL hmL
+                    sym =>
+                      fjoin_same
+                      · -- After `sj`: `bwen_vsolv_scalar_prox_step`
+                        fsteps_nogrp
+                        fjoin_same
+                        · -- After `x_inf`: `t_hi_sq += x_inf*x_inf`, `j++`
+                          fsteps
+                          · tactic =>
+                              have hjLt : j.toNat < g1.toNat := by assumption
+                              exact (bv64_step_le hjLt hg1p hpM).2.1
+                          · tactic =>
+                              have hjLt : j.toNat < g1.toNat := by assumption
+                              have hst := bv64_step_le hjLt hg1p hpM
+                              have hpreL : (btL.take g0.toNat).length = g0.toNat :=
+                                List.length_take_of_le (hbtLL.symm ▸ hg0Le)
+                              have hm1S : SglMem probPtr stPtr ps pb st sb sb.betaWs
+                                  sb.rWs (btL.take g0.toNat ++ pk) R m1 :=
+                                sgl_of_grad g0 (sep_cast hm1 (by ac_rfl)) hpreL hg0Le hpM
+                              exact ⟨hst.1 ▸ Nat.le_trans hg0j (Nat.le_succ _),
+                                hst.2.2, btL.take g0.toNat ++ pk,
+                                take_append_pk_len hbtLL hg0Le hpk, hm1S⟩
+                        · -- Inside `bwen_vsolv_scalar_prox_step` (100% pure!)
+                          ftactic =>
+                            clear hm1
+                            sym =>
+                              fsteps_nogrp
+                              · fjoin_same
+                                · fsteps
+                                · fsteps_nogrp
+                                  fjoin_same
+                                  · fsteps
+                              · fjoin_same
+                                · fsteps_nogrp
+                                  fjoin_same
+                                  · fsteps
+                                  · fsteps_nogrp
+                      · -- Entry of `sj` (`if (zj > lp) ... else if (zj < -ln) ...`)
+                        fsteps_nogrp
+                        fjoin_same
+                        · fsteps
+                · -- Entry of `(Lg > 0.0) ? bwen_vsolv_dot(...) : 0.0`
+                  fsteps_nogrp
+                  ftactic =>
+                    have hjLt : j.toNat < g1.toNat := by assumption
+                    have hjp : j.toNat < P.p := Nat.lt_of_lt_of_le hjLt hg1p
+                    refine dot_sgl_wp hDot rfl hmL hVal hjp hrL fun dotVal => ?_
+                    sym => fsteps
+              · -- Entry of `if (prob->lo[j] > 0.0 || prob->hi[j] < 0.0)`
+                fsteps_nogrp
+            · -- Entry of `if (rho[j] != rho0 || is_finite(lo[j]) || is_finite(hi[j]))`
+              fsteps_nogrp
+          · -- Loop 1 exit (`!(j < g1)`): `s_norm, t_hi`, `if/else if` (bisect), Loop 2
+            fsteps_nogrp
+            fjoin_same
+            · -- After `if (uniform_unb) ... else if (...) { bisect }`: Loop 2
+              ftactic =>
+                dsimp only
+                fsplit_wp (sgl_loop2_wp hAxpy hVal hbL hrL hbtLL hg01 hg1p hmL hQsgl)
+            · -- Entry of `if (uniform_unb) ... else if (...) { bisect }`
+              fsteps_nogrp
+              · -- `uniform_unb`
+                fjoin_same
+                · fsteps
+              · -- `!uniform_unb`: `if (Lg > 0.0 && !(zbox && s_norm <= gw) && t_hi > 0)`
+                fjoin_same
+                fsteps_nogrp
+                fjoin0_same
+                · fsteps_nogrp
+                  ftactic =>
+                    have hWfL := hWfMk sb.betaWs sb.rWs btL hbL hrL hbtLL
+                    refine bisect_sgl_wp hBisect (by rfl) hmL hVal hWfL hg fun tSt => ?_
+                    sym => fsteps
+                · fsteps
+
 /-- `bwen_vsolv_update_group_sgl` satisfies `bwenVsolvUpdateGroupSglSpec`. -/
 public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -791,223 +1071,10 @@ public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
                             · fsteps_nogrp
         · -- Main path: `Lg`, `rho0`, `grad_neg`, Loop 1, bisect, Loop 2
           ftactic =>
-            clear hQ hWf0 hElit hcn2L
-            have hG0 := sgl_view_grad g0 hm0 hbtL hg0Le hpM
-            have hgltEff : g.toNat < sb.gfrobWs.length := hgfL.symm ▸ hg
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                clear hgfL
-                -- Loop 1: `while (j < g1)` (mutates only `betaTmpWs`)
-                refine wp_loop_inv (ts := [.bool, .bool, f64, f64, i64])
-                  (fun (_, _, _, _, j, ()) ml =>
-                    g0.toNat ≤ j.toNat ∧ j.toNat ≤ g1.toNat ∧
-                    ∃ btL : List (BitVec 64), btL.length = P.p ∧
-                      SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs btL R ml)
-                  (fun (_, _, _, _, j, ()) _ => g1.toNat - j.toNat)
-                  (fun J1 hJ1 => ?_)
-                  (fun J1 (unif, zbox, sSq, tHiSq, j, ()) ml hinv1 ih1 => ?_)
-                · sym =>
-                    fsteps
-                    tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt hg01, sb.betaTmpWs, hbtL, hm0⟩
-                · rcases hinv1 with ⟨hg0j, hjg1, btL, hbtLL, hmL⟩
-                  have hGL := sgl_view_grad g0 hmL hbtLL hg0Le hpM
-                  have hdropL : (btL.drop g0.toNat).length = P.p - g0.toNat := by
-                    simp [List.length_drop, hbtLL]
-                  have hsub : (j - g0).toNat = j.toNat - g0.toNat := BitVec.toNat_sub_of_le hg0j
-                  clear hG0 hm0
-                  sym =>
-                    fsteps_nogrp
-                    · -- Loop 1 body (`j < g1`)
-                      fjoin_same
-                      · -- After `uniform_unb` check: `zero_in_box` check
-                        fsteps_nogrp
-                        fjoin_same
-                        · -- After `zero_in_box` check: `gj = (Lg > 0.0) ? dot(...) : 0.0`
-                          fsteps_nogrp
-                          fjoin_same
-                          · -- After `gj`: store `grad_neg[j - g0] = gj`, compute `sj`, `x_inf`
-                            fsteps_nogrp
-                            ftactic =>
-                              rename_i m1 pk _ hpk hm1 _ _ _
-                              clear_value m1
-                              clear hGL hmL
-                              sym =>
-                                fjoin_same
-                                · -- After `sj`: `bwen_vsolv_scalar_prox_step`
-                                  fsteps_nogrp
-                                  fjoin_same
-                                  · -- After `x_inf`: `t_hi_sq += x_inf*x_inf`, `j++`
-                                    fsteps
-                                    · tactic =>
-                                        have hjLt : j.toNat < g1.toNat := by assumption
-                                        exact (bv64_step_le hjLt hg1p hpM).2.1
-                                    · tactic =>
-                                        have hjLt : j.toNat < g1.toNat := by assumption
-                                        have hst := bv64_step_le hjLt hg1p hpM
-                                        have hpreL : (btL.take g0.toNat).length = g0.toNat :=
-                                          List.length_take_of_le (hbtLL.symm ▸ hg0Le)
-                                        have hm1S : SglMem probPtr stPtr ps pb st sb sb.betaWs
-                                            sb.rWs (btL.take g0.toNat ++ pk) R m1 :=
-                                          sgl_of_grad g0 (sep_cast hm1 (by ac_rfl)) hpreL
-                                            hg0Le hpM
-                                        exact ⟨hst.1 ▸ Nat.le_trans hg0j (Nat.le_succ _),
-                                          hst.2.2, btL.take g0.toNat ++ pk,
-                                          take_append_pk_len hbtLL hg0Le hpk, hm1S⟩
-                                  · -- Inside `bwen_vsolv_scalar_prox_step` (100% pure!)
-                                    ftactic =>
-                                      clear hm1
-                                      sym =>
-                                        fsteps_nogrp
-                                        · fjoin_same
-                                          · fsteps
-                                          · fsteps_nogrp
-                                            fjoin_same
-                                            · fsteps
-                                        · fjoin_same
-                                          · fsteps_nogrp
-                                            fjoin_same
-                                            · fsteps
-                                            · fsteps_nogrp
-                                · -- Entry of `sj` (`if (zj > lp) ... else if (zj < -ln) ...`)
-                                  fsteps_nogrp
-                                  fjoin_same
-                                  · fsteps
-                          · -- Entry of `(Lg > 0.0) ? bwen_vsolv_dot(...) : 0.0`
-                            fsteps_nogrp
-                            ftactic =>
-                              have hjLt : j.toNat < g1.toNat := by assumption
-                              have hjp : j.toNat < P.p := Nat.lt_of_lt_of_le hjLt hg1p
-                              refine dot_sgl_wp hDot rfl hmL hVal hjp hrL fun dotVal => ?_
-                              sym => fsteps
-                        · -- Entry of `if (prob->lo[j] > 0.0 || prob->hi[j] < 0.0)`
-                          fsteps_nogrp
-                      · -- Entry of `if (rho[j] != rho0 || is_finite(lo[j]) || is_finite(hi[j]))`
-                        fsteps_nogrp
-                    · -- Loop 1 exit (`!(j < g1)`): `s_norm, t_hi`, `if/else if` (bisect), Loop 2
-                      fsteps_nogrp
-                      fjoin_same
-                      · -- After `if (uniform_unb) ... else if (...) { bisect }`: Loop 2
-                        fsteps_nogrp
-                        ftactic =>
-                          clear hGL J1 ih1 hg0j hjg1 hdropL hsub
-                          refine wp_loop_inv (ts := [i64, f64])
-                            (fun (j2, _, ()) ml2 =>
-                              g0.toNat ≤ j2.toNat ∧ j2.toNat ≤ g1.toNat ∧
-                              ∃ b2 r2 : List (BitVec 64),
-                                b2.length = P.p ∧ r2.length = P.n ∧
-                                SglMem probPtr stPtr ps pb st sb b2 r2 btL R ml2)
-                            (fun (j2, _, ()) _ => g1.toNat - j2.toNat)
-                            (fun J2 hJ2 => ?_)
-                            (fun J2 (j2, maxDiff, ()) ml2 hinv2 ih2 => ?_)
-                          · sym =>
-                              fsteps
-                              tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt hg01, sb.betaWs, sb.rWs,
-                                hbL, hrL, hmL⟩
-                          · rcases hinv2 with ⟨hg0j2, hj2g1, b2, r2, hb2L, hr2L, hm2⟩
-                            have hG2 := sgl_view_grad g0 hm2 hbtLL hg0Le hpM
-                            have hdrop2L : (btL.drop g0.toNat).length = P.p - g0.toNat := by
-                              simp [List.length_drop, hbtLL]
-                            have hsub2 : (j2 - g0).toNat = j2.toNat - g0.toNat :=
-                              BitVec.toNat_sub_of_le hg0j2
-                            clear hmL
-                            sym =>
-                              fsteps_nogrp
-                              · -- Loop 2 body (`j2 < g1`)
-                                fjoin_same
-                                · -- After computing `nb`: `if (diff != 0.0)`
-                                  fsteps_nogrp
-                                  fjoin! (fun (_ : Tup Val [f64]) ml3 =>
-                                    ∃ b3 r3 : List (BitVec 64),
-                                      b3.length = P.p ∧ r3.length = P.n ∧
-                                      SglMem probPtr stPtr ps pb st sb b3 r3 btL R ml3)
-                                  · -- After `if (diff != 0.0)`: `j2 = j2 + 1ULL`
-                                    fsteps
-                                    · tactic =>
-                                        have hj2Lt : j2.toNat < g1.toNat := by assumption
-                                        exact (bv64_step_le hj2Lt hg1p hpM).2.1
-                                    · tactic =>
-                                        rename_i b3 r3 hb3 hr3 hm3
-                                        have hj2Lt : j2.toNat < g1.toNat := by assumption
-                                        have hst := bv64_step_le hj2Lt hg1p hpM
-                                        exact ⟨hst.1 ▸ Nat.le_trans hg0j2 (Nat.le_succ _),
-                                          hst.2.2, b3, r3, hb3, hr3, hm3⟩
-                                  · -- Entry of `if (diff != 0.0)`
-                                    fsteps_nogrp
-                                    · -- `diff != 0.0`: store `st->beta[j2]`, call `axpy`
-                                      ftactic =>
-                                        have hj2Lt : j2.toNat < g1.toNat := by assumption
-                                        have hj2p : j2.toNat < P.p := Nat.lt_of_lt_of_le hj2Lt hg1p
-                                        rename_i m3 pk _ hpk hm3
-                                        clear_value m3
-                                        have hpreL : (btL.take g0.toNat).length = g0.toNat :=
-                                          List.length_take_of_le (hbtLL.symm ▸ hg0Le)
-                                        have hm3S : SglMem probPtr stPtr ps pb st sb pk r2
-                                            (btL.take g0.toNat ++ btL.drop g0.toNat) R m3 :=
-                                          sgl_of_grad g0 (sep_cast hm3 (by ac_rfl)) hpreL
-                                            hg0Le hpM
-                                        rw [List.take_append_drop] at hm3S
-                                        refine axpy_sgl_wp hAxpy rfl hm3S hVal hj2p hr2L
-                                          fun r3 m4 hr3L hm4 => ?_
-                                        sym =>
-                                          fsteps_nogrp
-                                          fjoin_same
-                                          · fsteps
-                                            tactic => exact ⟨pk, r3, hpk.trans hb2L, hr3L, hm4⟩
-                                          · fsteps
-                                    · -- `diff == 0.0`
-                                      tactic => exact ⟨b2, r2, hb2L, hr2L, hm2⟩
-                                · -- Entry of `if (uniform_unb) ... else if (t_star > 0.0) ...`
-                                  ftactic =>
-                                    clear hm2
-                                    sym =>
-                                      fsteps_nogrp
-                                      · -- `uniform_unb`: compute `sj` and `scale * sj`
-                                        fjoin_same
-                                        · fsteps
-                                        · fsteps_nogrp
-                                          fjoin_same
-                                          · fsteps
-                                      · -- `!uniform_unb`: `if (t_star > 0.0)`
-                                        fjoin_same
-                                        fsteps_nogrp
-                                        · -- `t_star > 0.0`: `bwen_vsolv_scalar_prox_step`
-                                          fjoin_same
-                                          ftactic =>
-                                            clear hG2
-                                            sym =>
-                                              fsteps_nogrp
-                                              · fjoin_same
-                                                · fsteps
-                                                · fsteps_nogrp
-                                                  fjoin_same
-                                                  · fsteps
-                                              · fjoin_same
-                                                · fsteps_nogrp
-                                                  fjoin_same
-                                                  · fsteps
-                                                  · fsteps_nogrp
-                                        · -- `!(t_star > 0.0)`: `iv_clamp(0.0, lo[j2], hi[j2])`
-                                          fjoin_same
-                                          ftactic =>
-                                            clear hG2
-                                            sym => fsteps
-                              · -- Loop 2 exit (`!(j2 < g1)`)
-                                tactic => exact hQsgl maxDiff b2 r2 btL ml2 hb2L hr2L hbtLL hm2
-                      · -- Entry of `if (uniform_unb) ... else if (...) { bisect }`
-                        fsteps_nogrp
-                        · -- `uniform_unb`
-                          fjoin_same
-                          · fsteps
-                        · -- `!uniform_unb`: `if (Lg > 0.0 && !(zbox && s_norm <= gw) && t_hi > 0)`
-                          fjoin_same
-                          fsteps_nogrp
-                          fjoin0_same
-                          · fsteps_nogrp
-                            ftactic =>
-                              have hWfL := hWfMk sb.betaWs sb.rWs btL hbL hrL hbtLL
-                              refine bisect_sgl_wp hBisect (by rfl) hmL hVal hWfL hg fun tSt => ?_
-                              sym => fsteps
-                          · fsteps
+            dsimp only
+            fsplit_wp (sgl_main_wp hDot hAxpy hBisect hVal hWf0 hg hg01 hg1p hm0 hQsgl)
+
+#assert_std3 bwen_vsolv_sgl_bisect_t_wp
+#assert_std3 bwen_vsolv_update_group_sgl_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Sgl
