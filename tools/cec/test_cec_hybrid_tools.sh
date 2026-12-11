@@ -64,182 +64,10 @@ root = pathlib.Path(sys.argv[1])
 tmp = pathlib.Path(sys.argv[2])
 sys.path.insert(0, str(root / "tools" / "cec"))
 import aig2cec2 as a2c
+import test_aig_fixtures as tf
 
-class Aig:
-    def __init__(self, n_pi: int) -> None:
-        self.n_pi = n_pi
-        self.gates: list[tuple[int, int]] = []
-
-    def pi(self, i: int) -> int:
-        return 2 * (i + 1)
-
-    def mk_and(self, a: int, b: int) -> int:
-        if a == 0 or b == 0 or a == (b ^ 1): return 0
-        if a == 1 or a == b: return b
-        if b == 1: return a
-        nid = self.n_pi + 1 + len(self.gates)
-        self.gates.append((a, b))
-        return nid * 2
-
-    def mk_or(self, a: int, b: int) -> int:
-        return self.mk_and(a ^ 1, b ^ 1) ^ 1
-
-    def mk_xor(self, a: int, b: int) -> int:
-        return self.mk_and(self.mk_and(a, b) ^ 1, self.mk_and(a ^ 1, b ^ 1) ^ 1)
-
-    def mk_ha(self, a: int, b: int) -> tuple[int, int]:
-        return self.mk_xor(a, b), self.mk_and(a, b)
-
-    def mk_fa(self, a: int, b: int, c: int) -> tuple[int, int]:
-        p = self.mk_xor(a, b)
-        s = self.mk_xor(p, c)
-        cout = self.mk_or(self.mk_and(a, b), self.mk_and(p, c))
-        return s, cout
-
-    def mk_mux(self, sel: int, t: int, f: int) -> int:
-        return self.mk_or(self.mk_and(sel, t), self.mk_and(sel ^ 1, f))
-
-    def mk_mux_xor(self, sel: int, t: int, f: int) -> int:
-        return self.mk_xor(f, self.mk_and(sel, self.mk_xor(t, f)))
-
-def add_ripple(g: Aig, xs: list[int], ys: list[int], c: int = 0) -> list[int]:
-    out = []
-    for x, y in zip(xs, ys):
-        s, c = g.mk_fa(x, y, c)
-        out.append(s)
-    return out
-
-def add_cla(g: Aig, xs: list[int], ys: list[int], c: int = 0) -> list[int]:
-    w = len(xs)
-    sums = []
-    for off in range(0, w, 4):
-        blk = min(4, w - off)
-        ps = [g.mk_or(xs[off + j], ys[off + j]) for j in range(blk)]
-        gs = [g.mk_and(xs[off + j], ys[off + j]) for j in range(blk)]
-        cs = [c]
-        for j in range(blk):
-            term = c
-            for k in range(j, -1, -1):
-                term = g.mk_and(ps[k], term)
-            cur_g = gs[j]
-            for m in range(j):
-                acc = gs[m]
-                for k in range(j, m, -1):
-                    acc = g.mk_and(ps[k], acc)
-                cur_g = g.mk_or(cur_g, acc)
-            cs.append(g.mk_or(cur_g, term))
-        for j in range(blk):
-            sums.append(g.mk_xor(g.mk_xor(xs[off + j], ys[off + j]), cs[j]))
-        c = cs[blk]
-    return sums
-
-def mul_array(g: Aig, xs: list[int], ys: list[int], out_w: int, bug_bit: int = -1) -> list[int]:
-    w = len(xs)
-    acc = [0] * out_w
-    for i in range(w):
-        c = 0
-        for j in range(w):
-            if i + j >= out_w:
-                break
-            pp = g.mk_and(xs[i], ys[j])
-            if bug_bit >= 0 and i == w - 1 and j == bug_bit:
-                pp ^= 1
-            s, c = g.mk_fa(acc[i + j], pp, c)
-            acc[i + j] = s
-        if i + w < out_w:
-            acc[i + w] = c
-    return acc
-
-def mul_wallace(g: Aig, xs: list[int], ys: list[int], out_w: int) -> list[int]:
-    cols: list[list[int]] = [[] for _ in range(out_w)]
-    for i, x in enumerate(xs):
-        for j, y in enumerate(ys):
-            if i + j < out_w:
-                cols[i + j].append(g.mk_and(x, y))
-    while any(len(c) > 2 for c in cols):
-        nxt: list[list[int]] = [[] for _ in range(out_w)]
-        for k in range(out_w):
-            col = cols[k]
-            idx = 0
-            while idx + 3 <= len(col):
-                s, c = g.mk_fa(col[idx], col[idx + 1], col[idx + 2])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 3
-            while idx + 2 <= len(col):
-                s, c = g.mk_ha(col[idx], col[idx + 1])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 2
-            while idx < len(col):
-                nxt[k].append(col[idx])
-                idx += 1
-        cols = nxt
-    v0 = [cols[k][0] if len(cols[k]) >= 1 else 0 for k in range(out_w)]
-    v1 = [cols[k][1] if len(cols[k]) >= 2 else 0 for k in range(out_w)]
-    return add_cla(g, v0, v1)
-
-def mul_booth_r4(g: Aig, xs: list[int], ys: list[int], out_w: int, bug: bool = False) -> list[int]:
-    n = len(xs)
-    # Unsigned radix-4 Booth over zero-extended multiplier `ys`:
-    # pairs (y_{2k+1}, y_{2k}, y_{2k-1}) with y_{-1}=0, y_{>=n}=0.
-    cols: list[list[int]] = [[] for _ in range(out_w)]
-    ext_y = [0] + ys + [0, 0]
-    for k in range(0, n + 1, 2):
-        ym = ext_y[k]
-        y0 = ext_y[k + 1]
-        yp = ext_y[k + 2]
-        # neg = yp; one = y0 ^ ym; two = (yp & ~y0 & ~ym) | (~yp & y0 & ym)
-        neg = yp
-        one = g.mk_xor(y0, ym)
-        two = g.mk_or(g.mk_and(yp, g.mk_and(y0 ^ 1, ym ^ 1)),
-                      g.mk_and(yp ^ 1, g.mk_and(y0, ym)))
-        if bug and k == 2:
-            two = 0
-        pp_row = []
-        for i in range(n + 1):
-            xi = xs[i] if i < n else 0
-            xm = xs[i - 1] if i > 0 else 0
-            mag = g.mk_or(g.mk_and(one, xi), g.mk_and(two, xm))
-            bit = g.mk_xor(mag, neg)
-            pp_row.append(bit)
-        for i, bit in enumerate(pp_row):
-            if k + i < out_w:
-                cols[k + i].append(bit)
-        if k < out_w:
-            cols[k].append(neg)
-        # Unsigned n-bit Booth row: when neg=1, (~mag)+1 yields 2^(k+n+1) - 2^k*mag;
-        # subtract neg * 2^(k+n+1) mod 2^out_w by adding neg at bits [k+n+1 .. out_w-1].
-        if k + n + 1 < out_w:
-            for j in range(k + n + 1, out_w):
-                cols[j].append(neg)
-
-    while any(len(c) > 2 for c in cols):
-        nxt: list[list[int]] = [[] for _ in range(out_w)]
-        for k in range(out_w):
-            col = cols[k]
-            idx = 0
-            while idx + 3 <= len(col):
-                s, c = g.mk_fa(col[idx], col[idx + 1], col[idx + 2])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 3
-            while idx + 2 <= len(col):
-                s, c = g.mk_ha(col[idx], col[idx + 1])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 2
-            while idx < len(col):
-                nxt[k].append(col[idx])
-                idx += 1
-        cols = nxt
-    v0 = [cols[k][0] if len(cols[k]) >= 1 else 0 for k in range(out_w)]
-    v1 = [cols[k][1] if len(cols[k]) >= 2 else 0 for k in range(out_w)]
-    return add_cla(g, v0, v1)
+Aig, add_ripple, add_cla = tf.Aig, tf.add_ripple, tf.add_cla
+mul_array, mul_wallace, mul_booth_r4 = tf.mul_array, tf.mul_wallace, tf.mul_booth_r4
 
 def emit_mul_case(name: str, w: int, out_w: int, kind: str) -> None:
     n_pi = 2 * w + (out_w if kind == "mac" else (1 + out_w if kind == "mux" else 0))
@@ -950,54 +778,14 @@ def add_lcu_bk(g: Aig, v0: list[int], v1: list[int]) -> list[int]:
 def mul_csa_lcu_upper(g: Aig, xs: list[int], ys: list[int], booth: bool) -> list[int]:
     w = len(xs)
     out_w = 2 * w
-    cols: list[list[int]] = [[] for _ in range(out_w)]
-    if not booth:
+    if booth:
+        cols = tf.booth_r4_cols(g, xs, ys, out_w)
+    else:
+        cols = [[] for _ in range(out_w)]
         for i, x in enumerate(xs):
             for j, y in enumerate(ys):
                 cols[i + j].append(g.mk_and(x, y))
-    else:
-        ext_y = [0] + ys + [0, 0]
-        for k in range(0, w + 1, 2):
-            ym, y0, yp = ext_y[k], ext_y[k + 1], ext_y[k + 2]
-            neg = yp
-            one = g.mk_xor(y0, ym)
-            two = g.mk_or(g.mk_and(yp, g.mk_and(y0 ^ 1, ym ^ 1)),
-                          g.mk_and(yp ^ 1, g.mk_and(y0, ym)))
-            for i in range(w + 1):
-                if k + i >= out_w:
-                    break
-                xi = xs[i] if i < w else 0
-                xm = xs[i - 1] if i > 0 else 0
-                mag = g.mk_or(g.mk_and(one, xi), g.mk_and(two, xm))
-                cols[k + i].append(g.mk_xor(mag, neg))
-            if k < out_w:
-                cols[k].append(neg)
-            if k + w + 1 < out_w:
-                for j in range(k + w + 1, out_w):
-                    cols[j].append(neg)
-    while any(len(c) > 2 for c in cols):
-        nxt: list[list[int]] = [[] for _ in range(out_w)]
-        for k in range(out_w):
-            col = cols[k]
-            idx = 0
-            while idx + 3 <= len(col):
-                s, c = g.mk_fa(col[idx], col[idx + 1], col[idx + 2])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 3
-            while idx + 2 <= len(col):
-                s, c = g.mk_ha(col[idx], col[idx + 1])
-                nxt[k].append(s)
-                if k + 1 < out_w:
-                    nxt[k + 1].append(c)
-                idx += 2
-            while idx < len(col):
-                nxt[k].append(col[idx])
-                idx += 1
-        cols = nxt
-    v0 = [cols[k][0] if len(cols[k]) >= 1 else 0 for k in range(out_w)]
-    v1 = [cols[k][1] if len(cols[k]) >= 2 else 0 for k in range(out_w)]
+    v0, v1 = tf.csa_reduce_2row(g, cols, out_w)
     return add_lcu_bk(g, v0, v1)[w:]
 
 def emit_upper_lcu_case(name: str, w: int, bug_mode: str = "") -> None:
@@ -1016,25 +804,7 @@ def emit_upper_lcu_case(name: str, w: int, bug_mode: str = "") -> None:
             cond = g.mk_and(cond, xs[k] if tx else (xs[k] ^ 1))
             cond = g.mk_and(cond, ys[k] if tz else (ys[k] ^ 1))
         o1[0] = g.mk_xor(o1[0], cond)
-    # Trim DCE'd lower sum gates via reachability (`clean`) before writing CEC2.
-    used: set[int] = set()
-    stk = [l >> 1 for l in (*o0, *o1) if l >= 2]
-    while stk:
-        nd = stk.pop()
-        if nd <= g.n_pi or nd in used:
-            continue
-        used.add(nd)
-        l0, l1 = g.gates[nd - (g.n_pi + 1)]
-        stk.append(l0 >> 1)
-        stk.append(l1 >> 1)
-    remap = {i: i for i in range(g.n_pi + 1)}
-    cgates: list[tuple[int, int]] = []
-    for nd in sorted(used):
-        l0, l1 = g.gates[nd - (g.n_pi + 1)]
-        remap[nd] = g.n_pi + 1 + len(cgates)
-        cgates.append(((remap[l0 >> 1] << 1) | (l0 & 1), (remap[l1 >> 1] << 1) | (l1 & 1)))
-    outs = [((remap[a >> 1] << 1) | (a & 1), (remap[b >> 1] << 1) | (b & 1))
-            for a, b in zip(o0, o1)]
+    cgates, outs = tf.prune_aig_coi(g.n_pi, g.gates, list(zip(o0, o1)))
     (tmp / "cases" / f"{name}.cec2").write_bytes(a2c.encode_cec2(g.n_pi, cgates, outs))
 
 for uw in (16, 24, 32):
@@ -1207,24 +977,19 @@ emit_signed_mux_b_sgn_16("mul_signed_mux_b_sgn_16_bug", bug=True)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
-timeout 300 python3 -u -B - "$HYB_GEN" "$TMP" <<'PY'
+timeout 300 python3 -u -B - "$HYB_GEN" "$TMP" "$ROOT" <<'PY'
 import os, pathlib, shutil, struct, subprocess, sys, time
 
 hyb_gen = sys.argv[1]
 tmp = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(pathlib.Path(sys.argv[3]) / "tools" / "cec"))
+import test_aig_fixtures as tf
+
 cec_hyb_cli = os.environ.get("CEC_HYB_CLI", "")
 if not cec_hyb_cli and pathlib.Path("/tmp/cec_hyb_cli").is_file():
     cec_hyb_cli = "/tmp/cec_hyb_cli"
 
-def read_cec2(p: pathlib.Path):
-    b = p.read_bytes()
-    magic, ver, n_pi, n_gates, n_out = struct.unpack_from("<5I", b, 0)
-    assert magic == 0x32434543 and ver == 2
-    words = struct.unpack_from(f"<{2 * (n_gates + n_out)}I", b, 20)
-    gates = [(words[2 * i], words[2 * i + 1]) for i in range(n_gates)]
-    off = 2 * n_gates
-    outs = [(words[off + 2 * i], words[off + 2 * i + 1]) for i in range(n_out)]
-    return n_pi, gates, outs
+read_cec2 = tf.read_cec2
 
 def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_art: bool, expect_cex: bool,
                              stats_out: dict | None = None):
@@ -1236,19 +1001,8 @@ def validate_ceh2_art_bridge(prob_p: pathlib.Path, ceh2_p: pathlib.Path, expect_
     pos = 8
     cur = n_pi + 1
     subst = [0] + [2 * i for i in range(1, n_pi + 1)] + [0xFFFFFFFF] * len(gates)
-    new_gates = []
-    ht = {}
-    def mk_and(l0: int, l1: int) -> int:
-        if l0 == 0 or l1 == 0 or l0 == (l1 ^ 1): return 0
-        if l0 == 1 or l0 == l1: return l1
-        if l1 == 1: return l0
-        if l0 > l1: l0, l1 = l1, l0
-        key = (l0, l1)
-        if key in ht: return ht[key]
-        nid = n_pi + 1 + len(new_gates)
-        new_gates.append(key)
-        ht[key] = nid * 2
-        return nid * 2
+    g_strash = tf.Aig(n_pi, strash=True)
+    new_gates, mk_and = g_strash.gates, g_strash.mk_and
 
     art_widths = []
     art_dims = []

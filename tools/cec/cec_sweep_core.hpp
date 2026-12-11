@@ -9,9 +9,15 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -94,6 +100,53 @@ inline bool verify_cex_batch_on_orig(const CecProb& prob,
   return false;
 }
 
+inline void fill_pi_pattern_words(uint64_t* base, uint32_t row_stride,
+                                   uint32_t n_pi, uint32_t sim_words,
+                                   uint64_t seed) {
+  // Word 0: pat 0 = all-0, pat 1 = all-1, pats 2..63 = walking-1 + random.
+  // Word 1: walking-1 on PIs 62..125 + random.
+  // Words 2..W-1: mixed 50% and biased densities so wide-fanin gates distinguish cleanly.
+  uint64_t rng = seed;
+  for (uint32_t k = 0; k < n_pi; ++k) {
+    uint64_t* row = &base[static_cast<size_t>(k + 1u) * row_stride];
+    for (uint32_t w = 0; w < sim_words; ++w) {
+      uint64_t v = splitmix64(rng);
+      if (w == 0u) {
+        v = (v & ~1ULL) | 2ULL;
+      } else if (w >= 2u) {
+        const uint32_t kind = (w - 2u) % 7u;
+        if (kind == 1u) v |= splitmix64(rng);
+        else if (kind == 2u) v &= splitmix64(rng);
+        else if (kind == 3u) v |= splitmix64(rng) | splitmix64(rng);
+        else if (kind == 4u) v &= splitmix64(rng) & splitmix64(rng);
+        else if (kind == 5u) v |= splitmix64(rng) | splitmix64(rng) | splitmix64(rng);
+        else if (kind == 6u) v &= splitmix64(rng) & splitmix64(rng) & splitmix64(rng);
+      }
+      row[w] = v;
+    }
+  }
+  const uint32_t walk0 = std::min(n_pi, 62u);
+  for (uint32_t k = 0; k < walk0; ++k) {
+    const uint32_t p = 2u + k;
+    for (uint32_t j = 0; j < walk0; ++j) {
+      uint64_t* rj = &base[static_cast<size_t>(j + 1u) * row_stride];
+      if (j == k) rj[0] |= (1ULL << p);
+      else rj[0] &= ~(1ULL << p);
+    }
+  }
+  if (sim_words > 1u && n_pi > 62u) {
+    const uint32_t walk1 = std::min(n_pi, 126u);
+    for (uint32_t k = 62u; k < walk1; ++k) {
+      const uint32_t p = k - 62u;
+      for (uint32_t j = 62u; j < walk1; ++j) {
+        uint64_t* rj = &base[static_cast<size_t>(j + 1u) * row_stride];
+        if (j == k) rj[1] |= (1ULL << p);
+        else rj[1] &= ~(1ULL << p);
+      }
+    }
+  }
+}
+
 // Fast 64-bit bit-parallel simulation on `orig` AIG.
 // Pattern 0 is always all-0 (used for deterministic phase normalization).
 inline bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
@@ -101,7 +154,6 @@ inline bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
                             std::vector<uint32_t>& out_cex_words) {
   const uint32_t orig_len = prob.orig_len();
   orig_sim.assign(static_cast<size_t>(orig_len) * W, 0ULL);
-  uint64_t rng = seed;
 
   if (prob.n_pi <= 9u &&
       (static_cast<uint64_t>(1u) << prob.n_pi) <= static_cast<uint64_t>(W) * 64ULL) {
@@ -115,49 +167,7 @@ inline bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
       }
     }
   } else {
-    // Word 0: pat 0 = all-0, pat 1 = all-1, pats 2..63 = walking-1 + random.
-    // Word 1: walking-1 on PIs 62..125 + random.
-    // Words 2..W-1: mixed 50% and biased densities (75%, 25%, 87.5%, 12.5%, 93.75%, 6.25%)
-    // so wide-fanin gates on high PI indices distinguish cleanly instead of collapsing to 0.
-    for (uint32_t k = 0; k < prob.n_pi; ++k) {
-      uint64_t* row = &orig_sim[static_cast<size_t>(k + 1u) * W];
-      for (uint32_t w = 0; w < W; ++w) {
-        uint64_t v = splitmix64(rng);
-        if (w == 0u) {
-          v &= ~1ULL;  // pat 0 = all-0
-          v |= 2ULL;   // pat 1 = all-1
-        } else if (w >= 2u) {
-          const uint32_t kind = (w - 2u) % 7u;
-          if (kind == 1u) v |= splitmix64(rng);
-          else if (kind == 2u) v &= splitmix64(rng);
-          else if (kind == 3u) v |= splitmix64(rng) | splitmix64(rng);
-          else if (kind == 4u) v &= splitmix64(rng) & splitmix64(rng);
-          else if (kind == 5u) v |= splitmix64(rng) | splitmix64(rng) | splitmix64(rng);
-          else if (kind == 6u) v &= splitmix64(rng) & splitmix64(rng) & splitmix64(rng);
-        }
-        row[w] = v;
-      }
-    }
-    const uint32_t walk0 = std::min(prob.n_pi, 62u);
-    for (uint32_t k = 0; k < walk0; ++k) {
-      const uint32_t p = 2u + k;
-      for (uint32_t j = 0; j < walk0; ++j) {
-        uint64_t* rj = &orig_sim[static_cast<size_t>(j + 1u) * W];
-        if (j == k) rj[0] |= (1ULL << p);
-        else rj[0] &= ~(1ULL << p);
-      }
-    }
-    if (W > 1u && prob.n_pi > 62u) {
-      const uint32_t walk1 = std::min(prob.n_pi, 126u);
-      for (uint32_t k = 62u; k < walk1; ++k) {
-        const uint32_t p = k - 62u;
-        for (uint32_t j = 62u; j < walk1; ++j) {
-          uint64_t* rj = &orig_sim[static_cast<size_t>(j + 1u) * W];
-          if (j == k) rj[1] |= (1ULL << p);
-          else rj[1] &= ~(1ULL << p);
-        }
-      }
-    }
+    fill_pi_pattern_words(orig_sim.data(), W, prob.n_pi, W, seed);
   }
 
   for (uint32_t g = 0; g < prob.n_gates; ++g) {
@@ -238,46 +248,7 @@ struct SimTable {
       }
       return;
     }
-    uint64_t rng = 0x5EED2026ULL;
-    for (uint32_t i = 1u; i <= n_pi; ++i) {
-      uint64_t* row = &data[static_cast<size_t>(i) * stride];
-      for (uint32_t w = 0u; w < stride; ++w) {
-        uint64_t v = splitmix64(rng);
-        if (w == 0u) {
-          v &= ~1ULL;
-          v |= 2ULL;
-        } else if (w >= 2u) {
-          const uint32_t kind = (w - 2u) % 7u;
-          if (kind == 1u) v |= splitmix64(rng);
-          else if (kind == 2u) v &= splitmix64(rng);
-          else if (kind == 3u) v |= splitmix64(rng) | splitmix64(rng);
-          else if (kind == 4u) v &= splitmix64(rng) & splitmix64(rng);
-          else if (kind == 5u) v |= splitmix64(rng) | splitmix64(rng) | splitmix64(rng);
-          else if (kind == 6u) v &= splitmix64(rng) & splitmix64(rng) & splitmix64(rng);
-        }
-        row[w] = v;
-      }
-    }
-    const uint32_t walk0 = std::min(n_pi, 62u);
-    for (uint32_t k = 0u; k < walk0; ++k) {
-      const uint32_t p = 2u + k;
-      for (uint32_t j = 0u; j < walk0; ++j) {
-        uint64_t* rj = &data[static_cast<size_t>(j + 1u) * stride];
-        if (j == k) rj[0] |= (1ULL << p);
-        else rj[0] &= ~(1ULL << p);
-      }
-    }
-    if (stride > 1u && n_pi > 62u) {
-      const uint32_t walk1 = std::min(n_pi, 126u);
-      for (uint32_t k = 62u; k < walk1; ++k) {
-        const uint32_t p = k - 62u;
-        for (uint32_t j = 62u; j < walk1; ++j) {
-          uint64_t* rj = &data[static_cast<size_t>(j + 1u) * stride];
-          if (j == k) rj[1] |= (1ULL << p);
-          else rj[1] &= ~(1ULL << p);
-        }
-      }
-    }
+    fill_pi_pattern_words(data.data(), stride, n_pi, stride, 0x5EED2026ULL);
   }
 
   void ensure(uint32_t nid) {
@@ -921,6 +892,164 @@ inline bool discharge_outputs(const CecProb& prob, const WorkingAig& waig,
     return true;
   }
   return false;
+}
+
+inline void seed_sig_map(
+    const SimTable& sim_tbl, uint32_t n_pi,
+    std::unordered_map<SigKey, std::vector<uint32_t>, SigKeyHash>& sig_map) {
+  uint32_t p = 0u;
+  sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
+  for (uint32_t i = 1u; i <= n_pi; ++i) {
+    const uint32_t lit = 2u * i;
+    const SigKey k = sim_tbl.norm_key(lit, p);
+    sig_map[k].push_back(lit ^ p);
+  }
+}
+
+inline void fold_and_solve_final_miter(
+    const CecProb& prob, WorkingAig& waig, const std::vector<uint32_t>& subst,
+    ConeScratch& scratch, uint64_t out_budget, Ceh2Writer& writer,
+    const char* strash_status, const char* sat_status, std::string& status_out) {
+  uint32_t acc = 0u;
+  for (const auto [ol, or_] : prob.outs) {
+    const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
+    const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
+    acc = waig.aig_or(acc, waig.aig_xor(nl, nr));
+  }
+  if (acc == 0u) {
+    writer.add_output_sat({});
+    status_out = strash_status;
+    return;
+  }
+  std::vector<uint32_t> out_cone;
+  bool dummy_cut = false;
+  scratch.extract(waig, acc, 0u, false, 0u, out_cone, dummy_cut);
+  auto final_res = solve_cone_with_core(waig, scratch, out_cone, acc, 0u, false, out_budget);
+  if (final_res.status == SatStatus::Sat && final_res.has_cex &&
+      verify_cex_on_orig(prob, final_res.pi_bits)) {
+    writer.clear();
+    writer.add_cex_pi(pack_pi_cex(prob.n_pi, final_res.pi_bits));
+    status_out = "SAT_FINAL";
+    return;
+  }
+  if (final_res.status == SatStatus::Unsat) {
+    writer.add_output_sat(final_res.cone);
+    status_out = sat_status;
+    return;
+  }
+  writer.add_output_sat(out_cone);
+  status_out = "UNKNOWN";
+}
+
+struct CommonSweepConfig {
+  std::string prob_path;
+  std::string hints_path;
+  std::string mode = "fraig";
+  uint64_t seed = 0x5EED2026ULL;
+  uint64_t merge_budget = 4000ULL;
+  uint64_t out_budget = 200000ULL;
+  uint32_t sim_words = 16u;
+  uint32_t cut_limit = 8192u;
+  uint32_t jobs = 1u;
+  bool quiet = false;
+};
+
+inline bool parse_u64_arg(const char* s, uint64_t& out) {
+  if (!s || !*s || s[0] == '-') return false;
+  errno = 0;
+  char* end = nullptr;
+  const unsigned long long v = std::strtoull(s, &end, 10);
+  if (errno != 0 || !end || *end != '\0') return false;
+  out = static_cast<uint64_t>(v);
+  return true;
+}
+
+// Returns: 1 = handled cleanly, 0 = not a common flag, 2 = invalid common option (error printed).
+inline int parse_common_sweep_cli_arg(int argc, char** argv, int& i, const char* prog,
+                                      CommonSweepConfig& cfg, void (*print_usage)()) {
+  const std::string arg = argv[i];
+  if (arg == "-q" || arg == "--quiet") {
+    cfg.quiet = true;
+    return 1;
+  }
+  if (arg == "--mode" && i + 1 < argc) {
+    cfg.mode = argv[++i];
+    if (cfg.mode != "fraig" && cfg.mode != "mono" && cfg.mode != "empty") {
+      std::cerr << prog << ": unknown --mode '" << cfg.mode << "'\n";
+      print_usage();
+      return 2;
+    }
+    return 1;
+  }
+  if (arg == "--seed" && i + 1 < argc) {
+    if (!parse_u64_arg(argv[++i], cfg.seed)) {
+      std::cerr << prog << ": invalid --seed\n";
+      return 2;
+    }
+    return 1;
+  }
+  if (arg == "--sim-words" && i + 1 < argc) {
+    uint64_t sw = 0;
+    if (!parse_u64_arg(argv[++i], sw) || sw == 0 || sw > 1024ULL) {
+      std::cerr << prog << ": --sim-words expects integer in [1, 1024]\n";
+      return 2;
+    }
+    cfg.sim_words = static_cast<uint32_t>(sw);
+    return 1;
+  }
+  if (arg == "--merge-budget" && i + 1 < argc) {
+    if (!parse_u64_arg(argv[++i], cfg.merge_budget)) {
+      std::cerr << prog << ": invalid --merge-budget\n";
+      return 2;
+    }
+    return 1;
+  }
+  if (arg == "--out-budget" && i + 1 < argc) {
+    if (!parse_u64_arg(argv[++i], cfg.out_budget)) {
+      std::cerr << prog << ": invalid --out-budget\n";
+      return 2;
+    }
+    return 1;
+  }
+  if ((arg == "-j" || arg == "--jobs") && i + 1 < argc) {
+    uint64_t jv = 0;
+    if (!parse_u64_arg(argv[++i], jv) || jv == 0 || jv > 128ULL) {
+      std::cerr << prog << ": -j/--jobs expects integer in [1, 128]\n";
+      return 2;
+    }
+    cfg.jobs = static_cast<uint32_t>(jv);
+    return 1;
+  }
+  return 0;
+}
+
+inline int assign_positional_cli_arg(const std::string& arg, const char* prog,
+                                     CommonSweepConfig& cfg, void (*print_usage)()) {
+  if (!arg.empty() && arg[0] == '-') {
+    std::cerr << prog << ": unknown option " << arg << "\n";
+    print_usage();
+    return 2;
+  }
+  if (cfg.prob_path.empty()) {
+    cfg.prob_path = arg;
+  } else if (cfg.hints_path.empty()) {
+    cfg.hints_path = arg;
+  } else {
+    std::cerr << prog << ": unexpected argument " << arg << "\n";
+    print_usage();
+    return 2;
+  }
+  return 0;
+}
+
+inline void write_ceh2_or_empty(const std::string& mode, const std::string& hints_path,
+                                Ceh2Writer& writer) {
+  if (mode == "empty") {
+    std::ofstream ofs(hints_path, std::ios::binary);
+    if (!ofs) throw std::runtime_error("cannot open " + hints_path);
+  } else {
+    writer.write_file(hints_path);
+  }
 }
 
 }  // namespace cec_tools

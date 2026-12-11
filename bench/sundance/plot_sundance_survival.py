@@ -19,38 +19,30 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import io
 import json
-import lzma
-import math
 from pathlib import Path
-import re
-import subprocess
 import sys
-import tempfile
-import xml.etree.ElementTree as ET
 from typing import Any, Sequence
 from xml.sax.saxutils import escape as xml_escape
 
 sys.dont_write_bytecode = True
 
 THIS_DIR = Path(__file__).resolve().parent
-if str(THIS_DIR) not in sys.path:
-    sys.path.insert(0, str(THIS_DIR))
+SCRIPTS_PERF_DIR = THIS_DIR.parents[1] / "scripts" / "perf"
+for _p in (str(THIS_DIR), str(SCRIPTS_PERF_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import analyze_sundance_bench as asb  # noqa: E402
+import plot_survival_kit as psk  # noqa: E402
+from plot_survival_kit import (  # noqa: E402
+    DEFAULT_ARM64_CPU, DEFAULT_GIT_REF, DEFAULT_GM_FLOOR_MS, DEFAULT_MAX_VERTICES, DEFAULT_X64_CPU,
+    MAX_DATASET_BYTES, MAX_SVG_BYTES, SVG_NS, decimate_step_points, fmt1, validate_style_text, validate_svg_document,
+)
 
-SVG_NS = "http://www.w3.org/2000/svg"
-DEFAULT_X64_CPU = "AMD EPYC Zen 5"
-DEFAULT_ARM64_CPU = "Arm Neoverse-V2"
-DEFAULT_GIT_REF = "artifacts"
 DEFAULT_TIMEOUT_S = 5.0
-DEFAULT_GM_FLOOR_MS = 20.0
 DEFAULT_TARGET_VERTICES = 280
-DEFAULT_MAX_VERTICES = 400
-MAX_SVG_BYTES = 40 * 1024 - 1  # strictly < 40 KB (40,959 B)
-MAX_DATASET_BYTES = 1000 * 1000 - 1  # strictly < 1 MB
 
 # Okabe-Ito colorblind-safe palette + distinct SVG dash patterns.
 OKABE_ITO_STYLES: dict[str, dict[str, str]] = {
@@ -64,666 +56,176 @@ OKABE_ITO_STYLES: dict[str, dict[str, str]] = {
 FALLBACK_COLORS: tuple[str, ...] = ("#56B4E9", "#009E73", "#CC79A7", "#E69F00", "#111827")
 FALLBACK_DASHES: tuple[str, ...] = ("", "6,3", "4,2,1.2,2", "2,2")
 
-_FORBIDDEN_TERM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("forbidden-arm-brand", re.compile(r"a" r"xion", re.IGNORECASE)),
-    ("forbidden-host-term", re.compile(r"bare[- ]?metal", re.IGNORECASE)),
-)
-_UNLABELED_RATIO_RE = re.compile(r"(?<![WI-])\b(?:GM|AM)\b")
-
-
-def validate_style_text(text: str, context: str = "output") -> None:
-    """Reject disallowed CPU/hosting terminology in SVG, CSV headers, and manifests."""
-    for rule_name, pat in _FORBIDDEN_TERM_PATTERNS:
-        m = pat.search(text)
-        if m:
-            raise ValueError(
-                f"Style policy violation ({rule_name}) in {context}: disallowed term {m.group(0)!r}"
-            )
-
 
 def sanitize_cpu_label(raw: str | None, arch: str) -> str:
     """Normalize CPU display labels for x86_64 and aarch64."""
-    is_arm = arch in ("arm64", "aarch64")
-    default = DEFAULT_ARM64_CPU if is_arm else DEFAULT_X64_CPU
-    if not raw or not raw.strip():
-        return default
-    cleaned = raw.strip()
-    validate_style_text(cleaned, context=f"{arch}_cpu")
-    low = cleaned.lower()
-    if is_arm and ("neoverse" in low or "aarch64" in low or "arm" in low):
-        return DEFAULT_ARM64_CPU
-    if not is_arm and ("epyc" in low or "zen" in low or "x86" in low or "amd" in low):
-        return DEFAULT_X64_CPU
-    return cleaned
+    return psk.sanitize_cpu_label(raw, arch, always_broad_alias=True)
 
 
 def normalize_lane_stem(lane: str) -> tuple[str, str]:
     """Split a lane ID like `sun_qbe_x64` into `(arch_key, solver_stem)`."""
-    ln = lane.strip()
-    if ln.endswith("_x64") or ln.endswith("_x86_64"):
-        stem = re.sub(r"_(?:x64|x86_64)$", "", ln)
-        return "x64", stem
-    if ln.endswith("_arm64") or ln.endswith("_aarch64"):
-        stem = re.sub(r"_(?:arm64|aarch64)$", "", ln)
-        return "arm64", stem
-    return "x64", ln
-
-
-def validate_svg_document(svg_text: str, max_vertices: int = DEFAULT_MAX_VERTICES) -> dict[str, Any]:
-    """Verify XML well-formedness, `< 40 KB` size, opaque background, labels, and vertex cap."""
-    validate_style_text(svg_text, context="SVG document")
-    root = ET.fromstring(svg_text)
-
-    bg_ok = any(
-        el.get("width") == "100%" and el.get("height") == "100%" and el.get("fill") == "#ffffff"
-        for el in root.findall(f"{{{SVG_NS}}}rect")
-    )
-    if not bg_ok:
-        raise ValueError("SVG missing opaque #ffffff background rect")
-
-    for text_el in root.iter(f"{{{SVG_NS}}}text"):
-        txt = "".join(text_el.itertext())
-        if _UNLABELED_RATIO_RE.search(txt):
-            raise ValueError(f"Unlabeled GM/AM ratio in SVG text element: {txt!r}")
-
-    curve_vertices: list[int] = []
-    for path_el in root.iter(f"{{{SVG_NS}}}path"):
-        if path_el.get("data-survival-curve") == "1":
-            d = path_el.get("d", "")
-            v_cnt = len(re.findall(r"[MLHVmlhv]", d))
-            curve_vertices.append(v_cnt)
-            if v_cnt > max_vertices:
-                raise ValueError(f"Survival curve exceeded vertex cap: {v_cnt} > {max_vertices}")
-
-    svg_bytes = len(svg_text.encode("utf-8"))
-    if svg_bytes > MAX_SVG_BYTES:
-        raise ValueError(f"SVG exceeds 40 KB budget: {svg_bytes} B > {MAX_SVG_BYTES}")
-
-    return {
-        "bytes": svg_bytes,
-        "curve_count": len(curve_vertices),
-        "curve_vertices": curve_vertices,
-        "max_curve_vertices": max(curve_vertices, default=0),
-    }
-
-
-def decimate_step_points(
-    sorted_times_ms: Sequence[float],
-    max_vertices: int = DEFAULT_TARGET_VERTICES,
-) -> list[tuple[float, int]]:
-    """Decimate sorted solve times `(t_ms, solved_count)` into `<= max_vertices` step vertices.
-
-    Each step transition normally emits 2 vertices `(t_i, y_prev)` and `(t_i, y_i)`, so we select
-    at most `(max_vertices - 2) // 2` representative quantile/log-spaced points while always
-    preserving the first and last solved points exactly.
-    """
-    n = len(sorted_times_ms)
-    if n == 0:
-        return []
-    max_pts = max(2, (max_vertices - 2) // 2)
-    if n <= max_pts:
-        idxs = list(range(n))
-    else:
-        # Uniform rank-quantile + log-time hybrid sampling, strictly monotonic and deduplicated.
-        picked: set[int] = {0, n - 1}
-        for k in range(1, max_pts - 1):
-            idx = int(round(k * (n - 1) / (max_pts - 1)))
-            picked.add(min(n - 1, max(0, idx)))
-        idxs = sorted(picked)
-
-    verts: list[tuple[float, int]] = [(sorted_times_ms[idxs[0]], 0)]
-    prev_y = 0
-    for idx in idxs:
-        t = sorted_times_ms[idx]
-        y = idx + 1
-        if t > verts[-1][0]:
-            verts.append((t, prev_y))
-        verts.append((t, y))
-        prev_y = y
-    return verts
+    return psk.split_lane_arch_and_stem(lane, asb.normalize_arch, force_raw_arch=False)
 
 
 def records_to_arch_dataset(
-    records: Sequence[dict[str, Any]],
-    include_certified_curve: bool = True,
+    records: Sequence[dict[str, Any]], include_certified_curve: bool = True,
 ) -> dict[str, Any]:
     """Organize deduplicated `sundance_bench_v1` records into dual-arch survival structures."""
-    deduped = asb._dedup_median_reps(records)
-    chk_idx = asb._extract_checker_timings(deduped)
-
-    by_arch: dict[str, dict[str, dict[str, Any]]] = {"x64": {}, "arm64": {}}
-    solvers_by_arch: dict[str, list[str]] = {"x64": [], "arm64": []}
-    timeout_s = max(
-        [DEFAULT_TIMEOUT_S, *(float(r["timeout_s"]) for r in deduped if r.get("timeout_s"))]
+    ing = psk.ingest_sundance_records(
+        records, asb, default_timeout_s=DEFAULT_TIMEOUT_S, min_timeout_floor=True,
+        collect_checkers=False, prefer_solve_only=False, strict_gt_zero=False,
+        require_sat_model_ok=False, include_certified_curve=include_certified_curve,
     )
-    commit = ""
-    suite = "dev"
-
-    for r in deduped:
-        ln = str(r["lane"])
-        if ln.startswith("sun_chk_"):
-            continue
-        arch_k, stem = normalize_lane_stem(ln)
-        if r.get("arch"):
-            norm_arch = asb.normalize_arch(r.get("arch"), ln)
-            arch_k = "arm64" if norm_arch == "aarch64" else "x64"
-        else:
-            norm_arch = "aarch64" if arch_k == "arm64" else "x86_64"
-        if not commit and r.get("git_sha"):
-            commit = str(r["git_sha"])
-        if r.get("suite_tier"):
-            suite = str(r["suite_tier"])
-
-        inst = asb.canonical_instance_id(r)
-        th = asb.canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown"))
-        v = str(r.get("verdict", "unknown")).lower()
-        row = by_arch[arch_k].setdefault(
-            inst,
-            {"id": inst, "theory": th, "verdict": v, "times_ms": {}},
-        )
-        if row["verdict"] not in ("sat", "unsat") and v in ("sat", "unsat"):
-            row["verdict"] = v
-
-        if stem not in solvers_by_arch[arch_k]:
-            solvers_by_arch[arch_k].append(stem)
-
-        solve_val = r.get("solve_ms") if r.get("solve_ms") is not None else r.get("solve_emit_ms")
-        if v in ("sat", "unsat") and solve_val is not None:
-            t_ms = float(solve_val)
-            if t_ms <= timeout_s * 1000.0 + 1e-3:
-                row["times_ms"][stem] = t_ms
-
-        # Also add `sun_qbe_cert` (`solve_emit_ms + check_native_ms` on UNSAT, `solve_ms` on SAT)
-        # so the survival plot visually shows the tiny gap between raw solving and certified solving!
-        if include_certified_curve and stem == "sun_qbe":
-            cert_stem = "sun_qbe_cert"
-            if cert_stem not in solvers_by_arch[arch_k]:
-                solvers_by_arch[arch_k].append(cert_stem)
-            if v == "sat":
-                cert_sat = (
-                    r.get("total_certified_ms")
-                    if r.get("total_certified_ms") is not None
-                    else (
-                        r.get("solve_emit_ms")
-                        if r.get("solve_emit_ms") is not None
-                        else r.get("solve_ms")
-                    )
-                )
-                if cert_sat is not None and float(cert_sat) <= timeout_s * 1000.0 + 1e-3:
-                    row["times_ms"][cert_stem] = float(cert_sat)
-            elif v == "unsat" and r.get("check_rc") == 1:
-                s_emit = r.get("solve_emit_ms")
-                c_ms = chk_idx.get((norm_arch, inst), {}).get("sun_chk_qbe")
-                if c_ms is None and r.get("check_native_ms") is not None:
-                    c_ms = float(r["check_native_ms"])
-                tot_ms: float | None = None
-                if s_emit is not None and c_ms is not None:
-                    tot_ms = float(s_emit) + float(c_ms)
-                elif r.get("total_certified_ms") is not None:
-                    tot_ms = float(r["total_certified_ms"])
-                if tot_ms is not None and tot_ms <= timeout_s * 1000.0 + 1e-3:
-                    row["times_ms"][cert_stem] = tot_ms
-
     return {
-        "x64_rows": list(by_arch["x64"].values()),
-        "arm64_rows": list(by_arch["arm64"].values()),
-        "x64_solvers": solvers_by_arch["x64"],
-        "arm64_solvers": solvers_by_arch["arm64"],
-        "timeout_s": timeout_s,
-        "commit": commit,
-        "suite": suite,
+        "x64_rows": ing["x64_rows"], "arm64_rows": ing["arm64_rows"],
+        "x64_solvers": ing["x64_solvers"], "arm64_solvers": ing["arm64_solvers"],
+        "timeout_s": ing["timeout_s"], "commit": ing["commit"], "suite": ing["suite"] or "dev",
     }
 
 
 def compute_arch_summary(
-    rows: Sequence[dict[str, Any]],
-    solvers: Sequence[str],
-    timeout_s: float,
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+    rows: Sequence[dict[str, Any]], solvers: Sequence[str], timeout_s: float, gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
 ) -> dict[str, dict[str, Any]]:
     """Compute solved count, PAR-2, `W-GM`, `W-AM`, and sorted solve times (ms) per solver stem."""
-    if not rows or not solvers:
-        return {}
-    ref = "sun_c0" if "sun_c0" in solvers else solvers[0]
-    n = len(rows)
-    timeout_ms = timeout_s * 1000.0
-    out: dict[str, dict[str, Any]] = {}
-
-    for s in solvers:
-        times_ms: list[float] = []
-        par2_s = 0.0
-        pairs: list[tuple[float, float]] = []
-        for r in rows:
-            t = r["times_ms"].get(s)
-            if t is not None and t <= timeout_ms + 1e-3:
-                clamped_t = min(timeout_ms, max(0.001, float(t)))
-                times_ms.append(clamped_t)
-                par2_s += clamped_t / 1000.0
-                rt = r["times_ms"].get(ref)
-                if rt is not None and rt <= timeout_ms + 1e-3:
-                    pairs.append((clamped_t, min(timeout_ms, max(0.001, float(rt)))))
-            else:
-                par2_s += 2.0 * timeout_s
-        times_ms.sort()
-        w_gm = 1.0 if s == ref else asb._geomean_ratios(pairs, gm_floor_ms)
-        sum_a = sum(a for a, _ in pairs)
-        sum_b = sum(b for _, b in pairs)
-        w_am = 1.0 if s == ref else ((sum_a / sum_b) if sum_b > 0.0 else None)
-        out[s] = {
-            "n_total": n,
-            "solved": len(times_ms),
-            "par2_s": round(par2_s / n, 4),
-            "ref": ref,
-            "w_gm": round(w_gm, 3) if w_gm is not None else None,
-            "w_am": round(w_am, 3) if w_am is not None else None,
-            "times_ms": times_ms,
-        }
-    return out
+    return psk.compute_survival_summary(
+        rows, solvers, timeout_s * 1000.0, default_refs=("sun_c0",), gm_floor_ms=gm_floor_ms,
+        include_sat_unsat=False, include_pct=False, include_n_mut=False,
+        exclude_self_pairs=False, round_par2=4, round_ratios=3,
+    )
 
 
 def export_survival_dataset(
-    out_dir: Path,
-    dataset: dict[str, Any],
-    *,
-    run_tag: str = "sundance_dev",
-    commit: str = "",
-    x64_cpu: str = DEFAULT_X64_CPU,
-    arm64_cpu: str = DEFAULT_ARM64_CPU,
-    filename: str = "survival.csv.xz",
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+    out_dir: Path, dataset: dict[str, Any], *, run_tag: str = "sundance_dev", commit: str = "",
+    x64_cpu: str = DEFAULT_X64_CPU, arm64_cpu: str = DEFAULT_ARM64_CPU,
+    filename: str = "survival.csv.xz", gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
 ) -> tuple[Path, Path, dict[str, Any]]:
     """Export integer-microsecond `.csv.xz` (`< 1 MB`) + `manifest.json` for `artifacts`."""
-    x64_cpu = sanitize_cpu_label(x64_cpu, "x64")
-    arm64_cpu = sanitize_cpu_label(arm64_cpu, "arm64")
-    validate_style_text(run_tag, "run_tag")
+    x64_cpu, arm64_cpu = sanitize_cpu_label(x64_cpu, "x64"), sanitize_cpu_label(arm64_cpu, "arm64")
     suite = str(dataset.get("suite") or "dev")
-    validate_style_text(suite, "suite")
     eff_commit = commit or str(dataset.get("commit") or "")
-    if eff_commit:
-        validate_style_text(eff_commit, "commit")
-    if not filename.endswith(".csv.xz"):
-        raise ValueError(f"Dataset filename must end with .csv.xz, got {filename!r}")
-
-    x64_rows: list[dict[str, Any]] = dataset.get("x64_rows") or []
-    arm64_rows: list[dict[str, Any]] = dataset.get("arm64_rows") or []
-    x64_sols: list[str] = dataset.get("x64_solvers") or []
-    arm64_sols: list[str] = dataset.get("arm64_solvers") or []
+    x64_rows, arm64_rows = dataset.get("x64_rows") or [], dataset.get("arm64_rows") or []
+    x64_sols, arm64_sols = dataset.get("x64_solvers") or [], dataset.get("arm64_solvers") or []
     timeout_s = float(dataset.get("timeout_s") or DEFAULT_TIMEOUT_S)
-
-    by_id: dict[str, dict[str, Any]] = {}
-    ordered_ids: list[str] = []
-    for arch_k, rows in (("x64", x64_rows), ("arm64", arm64_rows)):
-        for row in rows:
-            rid = row["id"]
-            if rid not in by_id:
-                by_id[rid] = {
-                    "id": rid,
-                    "theory": row.get("theory", "Prop"),
-                    "verdict": row.get("verdict", "unknown"),
-                    "x64": {},
-                    "arm64": {},
-                }
-                ordered_ids.append(rid)
-            by_id[rid][arch_k] = dict(row["times_ms"])
-
-    if not ordered_ids:
-        raise ValueError("Cannot export empty Sundance survival dataset")
-
-    csv_buf = io.StringIO()
     hdrs = [
-        "# leanqbe-sundance-survival v1",
-        f"# run_tag: {run_tag}",
-        f"# commit: {eff_commit}",
-        f"# suite: {suite}",
-        f"# timeout_s: {timeout_s:g}",
-        "# time_unit: us",
-        f"# x64_cpu: {x64_cpu}",
-        f"# arm64_cpu: {arm64_cpu}",
+        "# leanqbe-sundance-survival v1", f"# run_tag: {run_tag}", f"# commit: {eff_commit}",
+        f"# suite: {suite}", f"# timeout_s: {timeout_s:g}", "# time_unit: us",
+        f"# x64_cpu: {x64_cpu}", f"# arm64_cpu: {arm64_cpu}",
     ]
-    for h in hdrs:
-        validate_style_text(h, "CSV header")
-        csv_buf.write(h + "\n")
-
-    cols = ["id", "theory", "verdict"]
-    cols.extend(f"x64_{s}_us" for s in x64_sols)
-    cols.extend(f"arm64_{s}_us" for s in arm64_sols)
-    writer = csv.writer(csv_buf, lineterminator="\n")
-    writer.writerow(cols)
-    for rid in ordered_ids:
-        rec = by_id[rid]
-        row_out = [rec["id"], rec["theory"], rec["verdict"]]
-        for s in x64_sols:
-            v = rec["x64"].get(s)
-            row_out.append("" if v is None else str(max(1, int(round(v * 1000.0)))))
-        for s in arm64_sols:
-            v = rec["arm64"].get(s)
-            row_out.append("" if v is None else str(max(1, int(round(v * 1000.0)))))
-        writer.writerow(row_out)
-
-    csv_bytes = csv_buf.getvalue().encode("utf-8")
-    xz_bytes = lzma.compress(csv_bytes, preset=9, check=lzma.CHECK_CRC64)
-    if len(xz_bytes) > MAX_DATASET_BYTES:
-        raise ValueError(f"Compressed dataset exceeds 1 MB cap: {len(xz_bytes)} B")
-
-    summary: dict[str, Any] = {}
-    if x64_rows and x64_sols:
-        st = compute_arch_summary(x64_rows, x64_sols, timeout_s, gm_floor_ms)
-        summary["x64"] = {s: {k: v for k, v in d.items() if k != "times_ms"} for s, d in st.items()}
-    if arm64_rows and arm64_sols:
-        st = compute_arch_summary(arm64_rows, arm64_sols, timeout_s, gm_floor_ms)
-        summary["arm64"] = {s: {k: v for k, v in d.items() if k != "times_ms"} for s, d in st.items()}
-
-    manifest = {
-        "schema": "sundance_survival_manifest_v1",
-        "run_tag": run_tag,
-        "commit": eff_commit,
-        "suite": suite,
-        "dataset_file": filename,
-        "dataset_sha256": hashlib.sha256(xz_bytes).hexdigest(),
-        "dataset_bytes": len(xz_bytes),
-        "row_count": len(ordered_ids),
-        "timeout_s": timeout_s,
-        "gm_floor_ms": gm_floor_ms,
-        "hosts": {
-            **({"x64": {"arch": "x86_64", "cpu_label": x64_cpu}} if x64_rows else {}),
-            **({"arm64": {"arch": "aarch64", "cpu_label": arm64_cpu}} if arm64_rows else {}),
-        },
-        "x64_solvers": x64_sols,
-        "arm64_solvers": arm64_sols,
-        "summary": summary,
-    }
-    manifest_str = json.dumps(manifest, indent=2) + "\n"
-    validate_style_text(manifest_str, "manifest.json")
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    xz_path = out_dir / filename
-    manifest_path = out_dir / "manifest.json"
-    xz_path.write_bytes(xz_bytes)
-    manifest_path.write_text(manifest_str, encoding="utf-8")
-    return xz_path, manifest_path, manifest
+    manifest_base = {"schema": "sundance_survival_manifest_v1", "timeout_s": timeout_s, "gm_floor_ms": gm_floor_ms}
+    return psk.export_single_csv_dataset(
+        out_dir, x64_rows=x64_rows, arm64_rows=arm64_rows, x64_sols=x64_sols, arm64_sols=arm64_sols,
+        meta_fields=(("theory", "Prop"), ("verdict", "unknown")), merge_verdict=False,
+        empty_error="Cannot export empty Sundance survival dataset", header_lines=hdrs, unit_suffix="us",
+        val_fmt=lambda v: "" if v is None else str(max(1, int(round(v * 1000.0)))),
+        summary_fn=lambda r, s: compute_arch_summary(r, s, timeout_s, gm_floor_ms),
+        filename=filename, manifest_base=manifest_base,
+        hosts_meta=psk.build_hosts_meta(x64_rows, arm64_rows, x64_cpu, arm64_cpu),
+        run_tag=run_tag, commit=eff_commit, suite=suite, max_dataset_bytes=MAX_DATASET_BYTES,
+    )
 
 
 def load_exported_dataset(csv_xz_bytes: bytes) -> dict[str, Any]:
     """Parse an exported `survival.csv.xz` payload back into an arch dataset."""
-    txt = lzma.decompress(csv_xz_bytes).decode("utf-8")
-    meta: dict[str, str] = {}
-    body: list[str] = []
-    for ln in txt.splitlines():
-        if ln.startswith("#"):
-            if ":" in ln:
-                k, v = ln[1:].split(":", 1)
-                meta[k.strip()] = v.strip()
-        elif ln.strip():
-            body.append(ln)
-    reader = csv.DictReader(io.StringIO("\n".join(body)))
-    fnames = reader.fieldnames or []
-    unit_scale = 0.001 if meta.get("time_unit") == "us" else 1.0
-
-    x64_sols = [c[4:-3] for c in fnames if c.startswith("x64_") and (c.endswith("_us") or c.endswith("_ms"))]
-    arm64_sols = [c[6:-3] for c in fnames if c.startswith("arm64_") and (c.endswith("_us") or c.endswith("_ms"))]
-    sfx = "_us" if meta.get("time_unit") == "us" else "_ms"
-
-    x64_rows: list[dict[str, Any]] = []
-    arm64_rows: list[dict[str, Any]] = []
-    for row in reader:
-        rid = row.get("id") or row.get("sha12") or ""
-        raw_th = row.get("theory") or row.get("logic") or "Prop"
-        base = {
-            "id": rid,
-            "theory": asb.canonicalize_theory(raw_th),
-            "verdict": row.get("verdict", "unknown"),
-        }
-        if x64_sols:
-            tm = {
-                s: float(row[f"x64_{s}{sfx}"]) * unit_scale
-                for s in x64_sols
-                if row.get(f"x64_{s}{sfx}", "").strip()
+    txt = psk.decode_maybe_xz_bytes(csv_xz_bytes, "survival.csv.xz")
+    meta, keys, raw_rows, cap_ms, _ = psk.parse_dual_csv_timing_rows(
+        txt, header_unit_override=True, empty_error=None, default_cap_ms=DEFAULT_TIMEOUT_S * 1000.0,
+        round_int=False, omit_none=True,
+    )
+    def _build_rows(ak: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": row.get("id") or row.get("sha12") or "",
+                "theory": asb.canonicalize_theory(row.get("theory") or row.get("logic") or "Prop"),
+                "verdict": row.get("verdict", "unknown"),
+                "times_ms": tm,
             }
-            x64_rows.append({**base, "times_ms": tm})
-        if arm64_sols:
-            tm = {
-                s: float(row[f"arm64_{s}{sfx}"]) * unit_scale
-                for s in arm64_sols
-                if row.get(f"arm64_{s}{sfx}", "").strip()
-            }
-            arm64_rows.append({**base, "times_ms": tm})
-
+            for row, tm in raw_rows[ak]
+        ]
     return {
-        "x64_rows": x64_rows,
-        "arm64_rows": arm64_rows,
-        "x64_solvers": x64_sols,
-        "arm64_solvers": arm64_sols,
-        "timeout_s": float(meta.get("timeout_s") or DEFAULT_TIMEOUT_S),
-        "commit": meta.get("commit", ""),
-        "suite": meta.get("suite", "dev"),
-        "x64_cpu": meta.get("x64_cpu", DEFAULT_X64_CPU),
-        "arm64_cpu": meta.get("arm64_cpu", DEFAULT_ARM64_CPU),
+        "x64_rows": _build_rows("x64"), "arm64_rows": _build_rows("arm64"),
+        "x64_solvers": keys["x64"], "arm64_solvers": keys["arm64"],
+        "timeout_s": cap_ms / 1000.0, "commit": meta.get("commit", ""), "suite": meta.get("suite", "dev"),
+        "x64_cpu": meta.get("x64_cpu", DEFAULT_X64_CPU), "arm64_cpu": meta.get("arm64_cpu", DEFAULT_ARM64_CPU),
     }
 
 
-def _style_for(stem: str, idx: int) -> dict[str, str]:
-    if stem in OKABE_ITO_STYLES:
-        return OKABE_ITO_STYLES[stem]
-    return {
-        "label": stem,
-        "color": FALLBACK_COLORS[idx % len(FALLBACK_COLORS)],
-        "dash": FALLBACK_DASHES[idx % len(FALLBACK_DASHES)],
-    }
+def _style_for(stem: str, idx: int) -> dict[str, Any]:
+    return psk.style_for_key(
+        stem, idx, OKABE_ITO_STYLES, fallback_palette=FALLBACK_COLORS, fallback_styles=FALLBACK_DASHES, style_field="dash",
+    )
 
 
-def _render_panel_svg(
-    out: list[str],
-    px: float,
-    py: float,
-    pw: float,
-    ph: float,
-    title: str,
-    rows: Sequence[dict[str, Any]],
-    solvers: Sequence[str],
-    timeout_s: float,
-    *,
-    max_vertices: int = DEFAULT_TARGET_VERTICES,
-    show_legend: bool = True,
-    compact: bool = False,
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
-) -> None:
-    """Render one log-x survival curve panel into `out` SVG element strings."""
-    summary = compute_arch_summary(rows, solvers, timeout_s, gm_floor_ms=gm_floor_ms)
-    n_total = max(1, len(rows))
-    t_max_ms = max(10.0, timeout_s * 1000.0)
+def _panel_t_min_ms(summary: dict[str, dict[str, Any]], solvers: Sequence[str], t_max_ms: float) -> float:
     all_t = [t for s in solvers for t in summary.get(s, {}).get("times_ms", [])]
     t_min_ms = 0.05 if (all_t and min(all_t) < 1.0) else 1.0
-    if t_min_ms >= t_max_ms:
-        t_min_ms = t_max_ms / 100.0
-    log_min = math.log10(t_min_ms)
-    log_max = math.log10(t_max_ms)
-
-    def x_of(t_ms: float) -> float:
-        clamped = min(t_max_ms, max(t_min_ms, t_ms))
-        return px + pw * (math.log10(clamped) - log_min) / (log_max - log_min)
-
-    def y_of(cnt: float) -> float:
-        return py + ph - ph * (min(float(n_total), max(0.0, cnt)) / float(n_total))
-
-    out.append(
-        f'<rect x="{px:.1f}" y="{py:.1f}" width="{pw:.1f}" height="{ph:.1f}" '
-        f'fill="#f9fafb" stroke="#cbd5e1" stroke-width="1"/>'
-    )
-    title_fs = 11 if compact else 13
-    out.append(
-        f'<text x="{px + pw / 2:.1f}" y="{py - 7:.1f}" text-anchor="middle" '
-        f'font-size="{title_fs}" font-weight="600" fill="#0f172a">{xml_escape(title)}</text>'
-    )
-
-    # Horizontal y-grid & labels
-    y_steps = 4 if compact else 5
-    lbl_fs = 9 if compact else 10
-    for k in range(y_steps + 1):
-        val = int(round(n_total * k / y_steps))
-        yy = y_of(val)
-        out.append(
-            f'<line x1="{px:.1f}" y1="{yy:.1f}" x2="{px + pw:.1f}" y2="{yy:.1f}" '
-            f'stroke="#e2e8f0" stroke-width="0.8"/>'
-        )
-        out.append(
-            f'<text x="{px - 5:.1f}" y="{yy + 3:.1f}" text-anchor="end" '
-            f'font-size="{lbl_fs}" fill="#334155">{val}</text>'
-        )
-
-    # Vertical log10 x-grid & labels
-    exp_lo = int(math.ceil(log_min))
-    exp_hi = int(math.floor(log_max))
-    for e in range(exp_lo, exp_hi + 1):
-        t_tick = 10.0 ** e
-        xx = x_of(t_tick)
-        out.append(
-            f'<line x1="{xx:.1f}" y1="{py:.1f}" x2="{xx:.1f}" y2="{py + ph:.1f}" '
-            f'stroke="#e2e8f0" stroke-width="0.8"/>'
-        )
-        lbl = f"{t_tick:g}ms" if t_tick < 1000.0 else f"{t_tick / 1000.0:g}s"
-        out.append(
-            f'<text x="{xx:.1f}" y="{py + ph + (13 if compact else 15):.1f}" '
-            f'text-anchor="middle" font-size="{lbl_fs}" fill="#334155">{lbl}</text>'
-        )
-
-    # Survival step paths
-    lw = 1.6 if compact else 2.1
-    for idx, s in enumerate(solvers):
-        st = summary.get(s)
-        if not st or not st["times_ms"]:
-            continue
-        sty = _style_for(s, idx)
-        verts = decimate_step_points(st["times_ms"], max_vertices=max_vertices)
-        # Extend horizontal tail to right edge at final solved count
-        if verts[-1][0] < t_max_ms and len(verts) < DEFAULT_MAX_VERTICES:
-            verts.append((t_max_ms, verts[-1][1]))
-        cmds = [f"M{x_of(verts[0][0]):.1f},{y_of(verts[0][1]):.1f}"]
-        for tm, cnt in verts[1:]:
-            cmds.append(f"L{x_of(tm):.1f},{y_of(cnt):.1f}")
-        dash_attr = f' stroke-dasharray="{sty["dash"]}"' if sty["dash"] else ""
-        out.append(
-            f'<path data-survival-curve="1" data-solver="{xml_escape(s)}" '
-            f'd="{"".join(cmds)}" fill="none" stroke="{sty["color"]}" '
-            f'stroke-width="{lw}"{dash_attr}/>'
-        )
-
-    if show_legend and solvers:
-        lx = px + 10.0
-        ly = py + 10.0
-        row_h = 15.0
-        box_h = 8.0 + row_h * len(solvers)
-        box_w = min(pw - 20.0, 325.0)
-        out.append(
-            f'<rect x="{lx:.1f}" y="{ly:.1f}" width="{box_w:.1f}" height="{box_h:.1f}" '
-            f'rx="3" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>'
-        )
-        for idx, s in enumerate(solvers):
-            st = summary.get(s, {"solved": 0, "n_total": n_total, "w_gm": None, "w_am": None, "par2_s": 0.0})
-            sty = _style_for(s, idx)
-            ry = ly + 13.0 + idx * row_h
-            dash_attr = f' stroke-dasharray="{sty["dash"]}"' if sty["dash"] else ""
-            out.append(
-                f'<line x1="{lx + 6:.1f}" y1="{ry - 3.5:.1f}" x2="{lx + 24:.1f}" '
-                f'y2="{ry - 3.5:.1f}" stroke="{sty["color"]}" stroke-width="2.1"{dash_attr}/>'
-            )
-            wgm_txt = f"W-GM {st['w_gm']:.2f}x" if st.get("w_gm") is not None else "W-GM n/a"
-            wam_txt = f"W-AM {st['w_am']:.2f}x" if st.get("w_am") is not None else "W-AM n/a"
-            txt = f"{sty['label']}: {st['solved']}/{st['n_total']} ({wgm_txt}, {wam_txt})"
-            out.append(
-                f'<text x="{lx + 29:.1f}" y="{ry:.1f}" font-size="9.5" fill="#0f172a">'
-                f"{xml_escape(txt)}</text>"
-            )
+    return t_max_ms / 100.0 if t_min_ms >= t_max_ms else t_min_ms
 
 
 def render_overall_survival_svg(
-    dataset: dict[str, Any],
-    *,
-    proof_summary_line: str = "",
-    x64_cpu: str | None = None,
-    arm64_cpu: str | None = None,
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+    dataset: dict[str, Any], *, proof_summary_line: str = "", x64_cpu: str | None = None,
+    arm64_cpu: str | None = None, gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
 ) -> str:
     """Render `< 40 KB` overall dual-arch (or single-arch) Sundance survival SVG."""
-    x64_rows = dataset.get("x64_rows") or []
-    arm64_rows = dataset.get("arm64_rows") or []
-    x64_sols = dataset.get("x64_solvers") or []
-    arm64_sols = dataset.get("arm64_solvers") or []
+    x64_rows, arm64_rows = dataset.get("x64_rows") or [], dataset.get("arm64_rows") or []
+    x64_sols, arm64_sols = dataset.get("x64_solvers") or [], dataset.get("arm64_solvers") or []
     timeout_s = float(dataset.get("timeout_s") or DEFAULT_TIMEOUT_S)
-    suite = str(dataset.get("suite") or "dev")
-    commit = str(dataset.get("commit") or "")
+    suite, commit = str(dataset.get("suite") or "dev"), str(dataset.get("commit") or "")
     x_lbl = sanitize_cpu_label(x64_cpu or dataset.get("x64_cpu"), "x64")
     a_lbl = sanitize_cpu_label(arm64_cpu or dataset.get("arm64_cpu"), "arm64")
 
-    panels: list[tuple[str, list[dict[str, Any]], list[str]]] = []
-    if x64_rows and x64_sols:
-        panels.append((f"x86_64 ({x_lbl}, N={len(x64_rows)})", x64_rows, x64_sols))
-    if arm64_rows and arm64_sols:
-        panels.append((f"AArch64 ({a_lbl}, N={len(arm64_rows)})", arm64_rows, arm64_sols))
+    panels = [p for p in (
+        (f"x86_64 ({x_lbl}, N={len(x64_rows)})", "x64", x64_rows, x64_sols) if x64_rows and x64_sols else None,
+        (f"AArch64 ({a_lbl}, N={len(arm64_rows)})", "arm64", arm64_rows, arm64_sols) if arm64_rows and arm64_sols else None,
+    ) if p]
     if not panels:
         raise ValueError("No solver rows available to plot")
 
     dual = len(panels) == 2
-    width = 960 if dual else 640
-    height = 440 if proof_summary_line else 415
+    width, height = (960 if dual else 640), (440 if proof_summary_line else 415)
     hdr = f"Sundance SMT Survival ({suite}, timeout={timeout_s:g}s" + (f", {commit[:9]})" if commit else ")")
     if proof_summary_line:
         validate_style_text(proof_summary_line, "proof_summary_line")
 
+    curve_css_map: dict[tuple[str, str, str], str] = {}
+    curve_css_rules: list[str] = []
+    summaries = {ak: compute_arch_summary(rows, sols, timeout_s, gm_floor_ms=gm_floor_ms) for _, ak, rows, sols in panels}
+    for _, _, _, sols in panels:
+        psk.register_curve_css_styles(sols, _style_for, curve_css_map, curve_css_rules)
+    t_max_ms = max(10.0, timeout_s * 1000.0)
+    css = psk.DUAL_ARCH_2X2_CSS + "".join(curve_css_rules)
+
     def _build_svg(max_verts: int) -> str:
         out = [
-            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-            f'font-family="DejaVu Sans, Arial, sans-serif">',
-            '<rect width="100%" height="100%" fill="#ffffff"/>',
-            f'<text x="{width / 2:.1f}" y="24" text-anchor="middle" font-size="14.5" '
-            f'font-weight="700" fill="#0f172a">{xml_escape(hdr)}</text>',
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" font-family="DejaVu Sans, Arial, sans-serif">',
+            f'<style type="text/css">{css}</style><rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<text x="{fmt1(width / 2.0)}" y="24" class="tl">{xml_escape(hdr)}</text>',
         ]
-        if dual:
-            _render_panel_svg(
-                out, 58.0, 56.0, 405.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
-                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
+        geom = ((58.0, 405.0), (528.0, 405.0)) if dual else ((64.0, 545.0),)
+        for (px, pw), (ptitle, ak, rows, sols) in zip(geom, panels):
+            sm = summaries[ak]
+            psk.render_dual_arch_panel_svg(
+                out, px, 56.0, pw, 305.0, panel_id=f"overall_{ak}", title=ptitle, keys=sols, summary=sm,
+                style_fn=_style_for, n_total=max(1, len(rows)), t_min_ms=_panel_t_min_ms(sm, sols, t_max_ms),
+                t_max_ms=t_max_ms, x_ticks_ms=None, y_steps=5, show_left_y=True, show_right_y=False,
+                y_left_mode="count", show_timeout_line=False, show_legend=True, legend_mode="compact",
+                legend_loc="top_left", draw_endpoints=False, target_vertices=max_verts, max_vertices=max_verts,
+                curve_css_map=curve_css_map,
             )
-            _render_panel_svg(
-                out, 528.0, 56.0, 405.0, 305.0, panels[1][0], panels[1][1], panels[1][2], timeout_s,
-                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
-            )
-        else:
-            _render_panel_svg(
-                out, 64.0, 56.0, 545.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
-                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
-            )
-
-        out.append(
-            f'<text x="{width / 2:.1f}" y="394" text-anchor="middle" font-size="10.5" fill="#334155">'
-            f"Wall-clock solve time (log scale; W-GM floor={gm_floor_ms:g}ms) vs instances solved</text>"
-        )
+        out.append(f'<text x="{fmt1(width / 2.0)}" y="394" class="al">Wall-clock solve time (log scale; W-GM floor={gm_floor_ms:g}ms) vs instances solved</text>')
         if proof_summary_line:
-            out.append(
-                f'<text x="{width / 2:.1f}" y="418" text-anchor="middle" font-size="10" '
-                f'font-weight="600" fill="#0f172a">{xml_escape(proof_summary_line)}</text>'
-            )
+            out.append(f'<text x="{fmt1(width / 2.0)}" y="418" class="ft">{xml_escape(proof_summary_line)}</text>')
         out.append("</svg>\n")
         return "\n".join(out)
 
-    curve_cnt = sum(len(s) for _, _, s in panels)
-    max_verts = (
-        DEFAULT_TARGET_VERTICES
-        if curve_cnt <= 6
-        else min(DEFAULT_TARGET_VERTICES, max(36, 2200 // max(1, curve_cnt)))
-    )
-    while True:
-        svg_text = _build_svg(max_verts)
-        if len(svg_text.encode("utf-8")) <= MAX_SVG_BYTES or max_verts <= 12:
-            break
-        max_verts = max(12, int(max_verts * 0.72))
+    curve_cnt = sum(len(s) for _, _, _, s in panels)
+    init_verts = DEFAULT_TARGET_VERTICES if curve_cnt <= 6 else min(DEFAULT_TARGET_VERTICES, max(36, 2200 // max(1, curve_cnt)))
+    svg_text = psk.tighten_svg_to_budget(_build_svg, init_verts, 12, factor=0.72, max_bytes=MAX_SVG_BYTES)
     validate_svg_document(svg_text)
     return svg_text
 
 
 def render_per_theory_survival_svg(
-    dataset: dict[str, Any],
-    *,
-    arch: str = "x64",
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+    dataset: dict[str, Any], *, arch: str = "x64", gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
 ) -> str:
     """Render `< 40 KB` 2x4 small-multiple survival grid across all 8 canonical theories."""
     rows = dataset.get("arm64_rows") if arch == "arm64" else dataset.get("x64_rows")
@@ -737,92 +239,63 @@ def render_per_theory_survival_svg(
 
     timeout_s = float(dataset.get("timeout_s") or DEFAULT_TIMEOUT_S)
     cpu_lbl = sanitize_cpu_label(dataset.get(f"{arch}_cpu"), arch)
-    suite = str(dataset.get("suite") or "dev")
-
-    width = 980
+    suite, width = str(dataset.get("suite") or "dev"), 980
     ov_sum = compute_arch_summary(rows, sols, timeout_s, gm_floor_ms=gm_floor_ms)
-    leg_items: list[tuple[float, float, str, dict[str, str], str]] = []
+    curve_css_map: dict[tuple[str, str, str], str] = {}
+    curve_css_rules: list[str] = []
+    psk.register_curve_css_styles(sols, _style_for, curve_css_map, curve_css_rules)
+
+    leg_items: list[tuple[float, float, str, str]] = []
     leg_x, leg_y, max_x = 45.0, 36.5, width - 36.0
     for idx, s in enumerate(sols):
-        sty = _style_for(s, idx)
-        st = ov_sum.get(s, {})
+        sty, st = _style_for(s, idx), ov_sum.get(s, {})
         wgm = f"W-GM {st['w_gm']:.2f}x" if st.get("w_gm") is not None else "W-GM n/a"
         lbl = f"{sty['label']} ({st.get('solved', 0)}/{len(rows)}, {wgm})"
         item_w = 25.0 + len(lbl) * 5.6 + 16.0
         if leg_x > 45.0 and leg_x + item_w > max_x:
-            leg_x = 45.0
-            leg_y += 16.0
-        dash_attr = f' stroke-dasharray="{sty["dash"]}"' if sty["dash"] else ""
-        leg_items.append((leg_x, leg_y, lbl, sty, dash_attr))
+            leg_x, leg_y = 45.0, leg_y + 16.0
+        ck = (str(sty["color"]), str(sty["dash"]), str(sty.get("width", "1.9")))
+        leg_items.append((leg_x, leg_y, lbl, curve_css_map[ck]))
         leg_x += item_w
 
     present_set = {str(r.get("theory", "")) for r in rows}
-    grid_theories = list(asb.CANONICAL_THEORIES)
-    for th in asb.ARCHIVE_THEORIES:
-        if th not in grid_theories and th in present_set:
-            grid_theories.append(th)
-
-    extra_y = max(0.0, leg_y - 36.5)
-    pw, ph = 195.0, 165.0
-    x0, y0 = 46.0, 68.0 + extra_y
-    dx, dy = 236.0, 212.0
-    n_rows = max(2, (len(grid_theories) + 3) // 4)
-    height = int(round(500 + extra_y + (n_rows - 2) * dy))
+    grid_theories = list(asb.CANONICAL_THEORIES) + [
+        th for th in asb.ARCHIVE_THEORIES if th not in asb.CANONICAL_THEORIES and th in present_set
+    ]
+    extra_y, pw, ph, x0, dx, dy = max(0.0, leg_y - 36.5), 195.0, 165.0, 46.0, 236.0, 212.0
+    y0 = 68.0 + extra_y
+    height = int(round(500 + extra_y + (max(2, (len(grid_theories) + 3) // 4) - 2) * dy))
+    t_max_ms = max(10.0, timeout_s * 1000.0)
+    css = psk.DUAL_ARCH_2X2_CSS + "".join(curve_css_rules)
 
     def _build_svg(max_verts: int) -> str:
         out = [
-            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-            f'font-family="DejaVu Sans, Arial, sans-serif">',
-            '<rect width="100%" height="100%" fill="#ffffff"/>',
-            f'<text x="{width / 2:.1f}" y="22" text-anchor="middle" font-size="14" '
-            f'font-weight="700" fill="#0f172a">'
-            f"{xml_escape(f'Sundance {len(grid_theories)}-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)')}</text>",
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" font-family="DejaVu Sans, Arial, sans-serif">',
+            f'<style type="text/css">{css}</style><rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<text x="{fmt1(width / 2.0)}" y="22" class="tl">{xml_escape(f"Sundance {len(grid_theories)}-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)")}</text>',
         ]
-        for lx, ly, lbl, sty, dash_attr in leg_items:
-            out.append(
-                f'<line x1="{lx:.1f}" y1="{ly:.1f}" x2="{lx + 20:.1f}" y2="{ly:.1f}" '
-                f'stroke="{sty["color"]}" stroke-width="2.1"{dash_attr}/>'
-            )
-            out.append(
-                f'<text x="{lx + 25:.1f}" y="{ly + 3.5:.1f}" font-size="9.5" fill="#0f172a">'
-                f"{xml_escape(lbl)}</text>"
-            )
+        for lx, ly, lbl, cls in leg_items:
+            out.append(f'<path d="M{fmt1(lx)} {fmt1(ly)}h20" class="{cls}"/>')
+            out.append(f'<text x="{fmt1(lx + 25.0)}" y="{fmt1(ly + 3.5)}" style="font-size:9.5px;fill:#0f172a">{xml_escape(lbl)}</text>')
         for idx, th in enumerate(grid_theories):
-            col = idx % 4
-            row_i = idx // 4
-            px = x0 + col * dx
-            py = y0 + row_i * dy
             th_rows = [r for r in rows if r.get("theory") == th]
+            n_disp = len(th_rows)
             if not th_rows:
                 th_rows = [{"id": f"empty_{th}", "theory": th, "verdict": "unknown", "times_ms": {}}]
-                n_disp = 0
-            else:
-                n_disp = len(th_rows)
-            _render_panel_svg(
-                out,
-                px,
-                py,
-                pw,
-                ph,
-                f"{th} (N={n_disp})",
-                th_rows,
-                sols,
-                timeout_s,
-                max_vertices=max_verts,
-                show_legend=False,
-                compact=True,
-                gm_floor_ms=gm_floor_ms,
+            th_sum = compute_arch_summary(th_rows, sols, timeout_s, gm_floor_ms=gm_floor_ms)
+            psk.render_dual_arch_panel_svg(
+                out, x0 + (idx % 4) * dx, y0 + (idx // 4) * dy, pw, ph, panel_id=f"th_{th}", title=f"{th} (N={n_disp})",
+                keys=sols, summary=th_sum, style_fn=_style_for, n_total=max(1, len(th_rows)),
+                t_min_ms=_panel_t_min_ms(th_sum, sols, t_max_ms), t_max_ms=t_max_ms, x_ticks_ms=None,
+                y_steps=4, show_left_y=True, show_right_y=False, y_left_mode="count", show_timeout_line=False,
+                show_legend=False, draw_endpoints=False, target_vertices=max_verts, max_vertices=max_verts,
+                curve_css_map=curve_css_map,
             )
         out.append("</svg>\n")
         return "\n".join(out)
 
-    # Grid of canonical Sundance theories (adaptive vertex cap + decimation keeps < 40 KB)
-    max_verts = min(56, max(12, 1200 // max(1, len(grid_theories) * len(sols))))
-    while True:
-        svg_text = _build_svg(max_verts)
-        if len(svg_text.encode("utf-8")) <= MAX_SVG_BYTES or max_verts <= 10:
-            break
-        max_verts = max(10, int(max_verts * 0.72))
+    init_verts = min(56, max(12, 1200 // max(1, len(grid_theories) * len(sols))))
+    svg_text = psk.tighten_svg_to_budget(_build_svg, init_verts, 10, factor=0.72, max_bytes=MAX_SVG_BYTES)
     validate_svg_document(svg_text)
     return svg_text
 
@@ -875,84 +348,28 @@ def build_synthetic_invariant_dataset(
 
 
 def verify_plot_invariants(
-    dataset: dict[str, Any],
-    *,
-    mode: str = "overall",
-    proof_summary_line: str = "",
-    x64_cpu: str | None = None,
-    arm64_cpu: str | None = None,
-    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+    dataset: dict[str, Any], *, mode: str = "overall", proof_summary_line: str = "",
+    x64_cpu: str | None = None, arm64_cpu: str | None = None, gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
 ) -> tuple[str, dict[str, Any]]:
     """Verify `< 40 KB` SVG byte cap, determinism, labels, and `.csv.xz` `< 1 MB` round-trip."""
-    if mode == "per-theory":
-        svg1 = render_per_theory_survival_svg(dataset, gm_floor_ms=gm_floor_ms)
-        svg2 = render_per_theory_survival_svg(dataset, gm_floor_ms=gm_floor_ms)
-    else:
-        svg1 = render_overall_survival_svg(
-            dataset,
-            proof_summary_line=proof_summary_line,
-            x64_cpu=x64_cpu,
-            arm64_cpu=arm64_cpu,
-            gm_floor_ms=gm_floor_ms,
-        )
-        svg2 = render_overall_survival_svg(
-            dataset,
-            proof_summary_line=proof_summary_line,
-            x64_cpu=x64_cpu,
-            arm64_cpu=arm64_cpu,
-            gm_floor_ms=gm_floor_ms,
-        )
-    if svg1 != svg2:
-        raise AssertionError("Non-deterministic SVG output across identical renders")
-    info = validate_svg_document(svg1)
-    if "W-GM" not in svg1:
-        raise AssertionError("SVG missing explicit W-GM ratio label")
-    if mode == "overall" and "W-AM" not in svg1:
-        raise AssertionError("Overall SVG missing explicit W-AM ratio label")
+    def _render(ds: dict[str, Any]) -> str:
+        if mode == "per-theory":
+            return render_per_theory_survival_svg(ds, gm_floor_ms=gm_floor_ms)
+        return render_overall_survival_svg(ds, proof_summary_line=proof_summary_line, x64_cpu=x64_cpu, arm64_cpu=arm64_cpu, gm_floor_ms=gm_floor_ms)
 
-    with tempfile.TemporaryDirectory() as td:
+    def _exp_load(td: Path, ds: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         xz_p, _, mf = export_survival_dataset(
-            Path(td),
-            dataset,
-            x64_cpu=x64_cpu or str(dataset.get("x64_cpu") or DEFAULT_X64_CPU),
-            arm64_cpu=arm64_cpu or str(dataset.get("arm64_cpu") or DEFAULT_ARM64_CPU),
-            gm_floor_ms=gm_floor_ms,
+            td, ds, x64_cpu=x64_cpu or str(ds.get("x64_cpu") or DEFAULT_X64_CPU),
+            arm64_cpu=arm64_cpu or str(ds.get("arm64_cpu") or DEFAULT_ARM64_CPU), gm_floor_ms=gm_floor_ms,
         )
-        ds_rt = load_exported_dataset(xz_p.read_bytes())
-        rt_svg = (
-            render_per_theory_survival_svg(ds_rt, gm_floor_ms=gm_floor_ms)
-            if mode == "per-theory"
-            else render_overall_survival_svg(
-                ds_rt,
-                proof_summary_line=proof_summary_line,
-                x64_cpu=x64_cpu,
-                arm64_cpu=arm64_cpu,
-                gm_floor_ms=gm_floor_ms,
-            )
-        )
-        validate_svg_document(rt_svg)
+        return mf, load_exported_dataset(xz_p.read_bytes())
 
-    return svg1, {
-        "invariants_ok": True,
-        "mode": mode,
-        "deterministic": True,
-        "csv_xz_bytes": mf["dataset_bytes"],
-        **info,
-    }
+    svg1, mf, info = psk.verify_survival_roundtrip(_render, dataset, _exp_load, require_w_am=(mode == "overall"))
+    return svg1, {"invariants_ok": True, "mode": mode, "deterministic": True, "csv_xz_bytes": mf["dataset_bytes"], **info}
 
 
 def _load_git_show_bytes(git_ref: str, git_rel_path: str, cwd: Path) -> bytes:
-    proc = subprocess.run(
-        ["git", "show", f"{git_ref}:{git_rel_path}"],
-        cwd=str(cwd),
-        capture_output=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"git show {git_ref}:{git_rel_path} failed: {proc.stderr.decode('utf-8', 'replace')}"
-        )
-    return proc.stdout
+    return psk.git_run(cwd, ["show", f"{git_ref}:{git_rel_path}"])
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -995,11 +412,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(raw_argv)
 
     if args.svg is not None:
-        if not args.check_invariants:
-            raise ValueError("--svg is only supported together with --check-invariants")
-        info = validate_svg_document(args.svg.read_text(encoding="utf-8"))
-        print(json.dumps({"svg": str(args.svg), "invariants_ok": True, **info}))
-        return 0
+        return psk.handle_svg_invariant_arg(args.svg, args.check_invariants)
 
     proof_line = ""
     if args.jsonl:
