@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap

@@ -5,22 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_int
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_mul
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_cmp
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_divmod
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add_one
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_sub
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_muldiv
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2eHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_cases
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_muldiv_divmod
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
@@ -162,9 +150,8 @@ private theorem muldiv_mul_call_ret {Γ : Env}
     rw [hna_bv, hnb_bv]; exact hle_rest
   have hltR : (BitVec.ofNat 64 na).toNat + (BitVec.ofNat 64 nb).toNat < 2 ^ 64 := by
     rw [hna_bv, hnb_bv]; exact Nat.lt_trans (Nat.add_lt_add hna_lt hnb_lt) (by decide)
-  apply l2e_bn_mul_call_wp hMul hleA hleB hleR hltR hmMul
-  intro sRest' m1 prod tn1 hsRest'_len htn_le hsRest'_val hm1
-  dsimp only [prod, tn1] at htn_le hsRest'_val ⊢
+  apply bn_mul_call_wp _ hMul hleA hleB hleR hltR hmMul
+  intro sRest' m1 hsRest'_len htn_le hsRest'_val hm1
   have hz_eq : intMulDivRes op.toNat aVal bVal = aVal * bVal := by simp [intMulDivRes, hop6]
   have htakeA : sA'.take na = sA' :=
     List.take_of_length_le (by rw [hsA'_len]; exact Nat.le_refl _)
@@ -500,14 +487,14 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
   rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X
     ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, haRep, hbRep, hop,
       hscrLen, htn_max, halloc, hm, hk⟩
-  have hna_max : limbLenNat aVal.natAbs ≤ mpzMaxLimbs := l2e_intRep_limbLen_le haRep
-  have hnb_max : limbLenNat bVal.natAbs ≤ mpzMaxLimbs := l2e_intRep_limbLen_le hbRep
+  have hna_max : limbLenNat aVal.natAbs ≤ mpzMaxLimbs := intRep_limbLen_le haRep
+  have hnb_max : limbLenNat bVal.natAbs ≤ mpzMaxLimbs := intRep_limbLen_le hbRep
   have hna_lt : limbLenNat aVal.natAbs ≤ 33554429 := hna_max
   have hnb_lt : limbLenNat bVal.natAbs ≤ 33554429 := hnb_max
   have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by framecalc
   dsimp only [lcnf_int_muldiv]
-  apply l2e_int_bn_int_len_call_wp hIntLen haRep hm1
-  apply l2e_int_bn_int_len_call_wp hIntLen hbRep hm1
+  apply bn_int_len_call_wp hIntLen haRep hm1
+  apply bn_int_len_call_wp hIntLen hbRep hm1
   let na := limbLenNat aVal.natAbs
   let nb := limbLenNat bVal.natAbs
   apply wp_join_group (fun _ _ => False)
@@ -538,7 +525,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                     rw [hneed_eq, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt (by omega : 2 * (na + nb) + max na nb + 2 < 2 ^ 64)]
                     exact hscrLen
-                  apply l2e_int_bn_require_scratch_call_wp hReqScr hwf hneed_le hmReq
+                  apply bn_require_scratch_wf_call_wp hReqScr hwf hneed_le hmReq
                   let sA := scrLimbs.take na
                   let sB := (scrLimbs.drop na).take nb
                   let sRest := scrLimbs.drop (na + nb)
@@ -556,11 +543,11 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                     framecalc
                   have hbufB : scr + (8 : BitVec 64) * BitVec.ofNat 64 na =
                       scr + BitVec.ofNat 64 (8 * na) :=
-                    l2e_bv64_mul8_add (by omega : na < 2 ^ 60)
+                    bv64_mul8_add (by omega : na < 2 ^ 60)
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                        apply l2e_int_bn_load_int_call_wp hLoadInt haRep hsA_len hmLoad
+                        apply bn_load_int_call_wp hLoadInt haRep hsA_len hmLoad
                         intro sA' m2 hsA'_len hsA'_val hm2'
                         have hmLoadB : (lcnfHeap objs ⋆
                             array64 (scr + (8 : BitVec 64) * BitVec.ofNat 64 na) sB ⋆
@@ -569,12 +556,12 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                              array64 scr sA' ⋆
                              array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆ R)) m2 := by
                           rw [hbufB]; framecalc
-                        apply l2e_int_bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
+                        apply bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
                         intro sB' m3 hsB'_len hsB'_val hm3'
-                        have ⟨hlenA, hnegA⟩ := l2e_info_lshr1_and1 (len := na)
+                        have ⟨hlenA, hnegA⟩ := info_lshr1_and1 (len := na)
                           (negBit := if aVal < 0 then 1#64 else 0#64) (by omega)
                           (by by_cases h : aVal < 0 <;> simp [h])
-                        have ⟨hlenB, hnegB⟩ := l2e_info_lshr1_and1 (len := nb)
+                        have ⟨hlenB, hnegB⟩ := info_lshr1_and1 (len := nb)
                           (negBit := if bVal < 0 then 1#64 else 0#64) (by omega)
                           (by by_cases h : bVal < 0 <;> simp [h])
                         have hm8a : (8 : BitVec 64) * BitVec.ofNat 64 na =

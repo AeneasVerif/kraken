@@ -2,7 +2,7 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.H
 public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.ProofKit
 set_option autoImplicit false

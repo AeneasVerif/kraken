@@ -5,24 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_alloc
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_int_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_nat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_int
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_bitwise
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shl
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shr
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_dec_nat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_add_one
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_bits
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_slow
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_conv
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath

@@ -5,17 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_bits
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_alloc
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_require_scratch
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_from_limbs
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_len
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_load_nat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_bitwise
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shl
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_shr
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
