@@ -367,8 +367,8 @@ public theorem x64EmitV8F64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
           ((sseFma231_64 c4 a4 b4, sseFma231_64 c5 a5 b5),
            (sseFma231_64 c6 a6 b6, sseFma231_64 c7 a7 b7))), ()) := by
     intro a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 hw
-    simp only [OpCode.wp, liftFloatRel3, Ty.isFloatTree, Bool.and_self, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte, Fmt.format] at hw
+    dsimp only [OpCode.wp, liftFloatRel3, Ty.isFloatTree, Fmt.format] at hw
+    simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw
     have h0 := sseFma231_64_wp a0 b0 c0 _ hw
     have h1 := sseFma231_64_wp a1 b1 c1 _ h0
     have h2 := sseFma231_64_wp a2 b2 c2 _ h1
@@ -706,8 +706,8 @@ public theorem x64EmitV8F64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm} (isAb
                     (a2 ^^^ 0x8000000000000000#64, a3 ^^^ 0x8000000000000000#64)),
                    ((a4 ^^^ 0x8000000000000000#64, a5 ^^^ 0x8000000000000000#64),
                     (a6 ^^^ 0x8000000000000000#64, a7 ^^^ 0x8000000000000000#64))), ()) := by
-      simpa only [OpCode.wp, lift1, Ty.isFloatTree, Bool.and_self, Bool.not_true,
-        Bool.false_eq_true, ↓reduceIte, Fmt.width,
+      dsimp only [OpCode.wp, lift1, Ty.isFloatTree, Fmt.width] at hwp
+      simpa only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         show (1#64 <<< (64 - 1)) = 0x8000000000000000#64 by decide] using hwp
     refine ⟨⟨⟨_, hP', .cons (vecHolds_v8f64_of_setWidth ?_) .nil⟩, hd1⟩,
       vecFrame_upd (fun r hr => hg1 r (ne_of_not_mem_x64Scratch hr).1)
@@ -758,8 +758,8 @@ public theorem x64EmitV8F64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm} (isAb
                     (a2 &&& 0x7FFFFFFFFFFFFFFF#64, a3 &&& 0x7FFFFFFFFFFFFFFF#64)),
                    ((a4 &&& 0x7FFFFFFFFFFFFFFF#64, a5 &&& 0x7FFFFFFFFFFFFFFF#64),
                     (a6 &&& 0x7FFFFFFFFFFFFFFF#64, a7 &&& 0x7FFFFFFFFFFFFFFF#64))), ()) := by
-      simpa only [OpCode.wp, lift1, Ty.isFloatTree, Bool.and_self, Bool.not_true,
-        Bool.false_eq_true, ↓reduceIte, Fmt.width,
+      dsimp only [OpCode.wp, lift1, Ty.isFloatTree, Fmt.width] at hwp
+      simpa only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         show ~~~(1#64 <<< (64 - 1)) = 0x7FFFFFFFFFFFFFFF#64 by decide] using hwp
     refine ⟨⟨⟨_, hP', .cons (vecHolds_v8f64_of_setWidth ?_) .nil⟩, hd1⟩,
       vecFrame_upd (fun r hr => hg1 r (ne_of_not_mem_x64Scratch hr).1)
@@ -798,9 +798,9 @@ public theorem x64EmitF64VecBitBin512_spec {h : Host} {k : Nat} {t : Ty} (isAnd 
     rcases vs with ⟨⟨⟨⟨a0, a1⟩, ⟨a2, a3⟩⟩, ⟨⟨a4, a5⟩, ⟨a6, a7⟩⟩⟩,
                     ⟨⟨⟨b0, b1⟩, ⟨b2, b3⟩⟩, ⟨⟨b4, b5⟩, ⟨b6, b7⟩⟩⟩, ⟨⟩⟩
     cases d with
-    | gpr _ => dsimp only [x64EmitF64VecBitBinIns] at hc; cases hc
+    | gpr _ => dsimp only [x64EmitF64VecBitBinIns, f64VecShape?] at hc; cases hc
     | vec vd =>
-      dsimp only [x64EmitF64VecBitBinIns] at hc
+      dsimp only [x64EmitF64VecBitBinIns, f64VecShape?] at hc
       have hxb : ∀ x : BitVec 512,
           x = toBits (Ty.vec 3 f64)
             (((x.extractLsb' 0 64, x.extractLsb' 64 64),
@@ -916,7 +916,7 @@ public theorem x64EmitUnpairV4F64_spec {h : Host} {k : Nat} {v0 v1 : RegMm}
       ([v0, v1] ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') (as := [Ty.vec 2 f64, Ty.vec 2 f64])
         (.vec v0, .vec v1, ()) rvs) ∧ x64Mach.mem s' = x64Mach.mem s) post := by
-  dsimp only [x64EmitUnpairIns] at hc
+  dsimp only [x64EmitUnpairIns, f64VecShape?] at hc
   by_cases h01 : v0 = v1
   · subst h01; simp [regMm_beq_self] at hc
   · simp only [regMm_beq_false h01, Bool.false_eq_true, ↓reduceIte] at hc

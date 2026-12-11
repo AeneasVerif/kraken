@@ -159,8 +159,7 @@ private theorem and64_reg_fallsTo (rd rs : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd &&& s.regs.get64 rs)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    MachineData.setReg, q, Effects.All]
+  simp only [t_step_simp]
   intro _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 private theorem or64_reg_fallsTo (rd rs : Reg64) (s : MachineData) :
@@ -168,8 +167,7 @@ private theorem or64_reg_fallsTo (rd rs : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd ||| s.regs.get64 rs)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    MachineData.setReg, q, Effects.All]
+  simp only [t_step_simp]
   intro _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 private theorem xor64_reg_fallsTo (rd rs : Reg64) (s : MachineData) :
@@ -177,8 +175,7 @@ private theorem xor64_reg_fallsTo (rd rs : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd ^^^ s.regs.get64 rs)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    MachineData.setReg, q, Effects.All]
+  simp only [t_step_simp]
   intro _; exact hk _ ⟨rfl, rfl, rfl⟩
 
 private theorem shr64_32_fallsTo (rd : Reg64) (s : MachineData) :
@@ -186,9 +183,7 @@ private theorem shr64_32_fallsTo (rd : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd >>> 32)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, RegOrMem.interp, ShiftCountExpr.interp,
-    MachineData.set, MachineData.setReg, q,
-    Effects.All]
+  simp only [t_step_simp]
   intro _ _; exact hk _ ⟨rfl, rfl, by rfl⟩
 
 private theorem test8_self_fallsTo (rc : Reg64) (s : MachineData) :
@@ -360,7 +355,10 @@ public theorem x64EmitF64Add_spec {h : Host} {k : Nat} {vd : RegMm}
     x64Mach.FallsTo x64CondReads h k (emitClean c) ([] ++ x64Scratch) ([vd] ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') (as := [f64]) (.vec vd, ()) rvs) ∧
         x64Mach.mem s' = x64Mach.mem s) post :=
-  x64EmitF64Bin_spec vaddsd_fallsTo hc hpaV hvd hhold (sseBinOp64_add_wp va vb _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel2] using hwp))
+  x64EmitF64Bin_spec vaddsd_fallsTo hc hpaV hvd hhold
+    (sseBinOp64_add_wp va vb _ (by
+      dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format] at hwp
+      simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp))
 
 public theorem x64EmitF64Sub_spec {h : Host} {k : Nat} {vd : RegMm}
     {pa pb : PArg Reg64 RegMm CondCode f64} {c : List Instr} {clob : FlagMask}
@@ -373,7 +371,10 @@ public theorem x64EmitF64Sub_spec {h : Host} {k : Nat} {vd : RegMm}
     x64Mach.FallsTo x64CondReads h k (emitClean c) ([] ++ x64Scratch) ([vd] ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') (as := [f64]) (.vec vd, ()) rvs) ∧
         x64Mach.mem s' = x64Mach.mem s) post :=
-  x64EmitF64Bin_spec vsubsd_fallsTo hc hpaV hvd hhold (sseBinOp64_sub_wp va vb _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel2] using hwp))
+  x64EmitF64Bin_spec vsubsd_fallsTo hc hpaV hvd hhold
+    (sseBinOp64_sub_wp va vb _ (by
+      dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format] at hwp
+      simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp))
 
 public theorem x64EmitF64Mul_spec {h : Host} {k : Nat} {vd : RegMm}
     {pa pb : PArg Reg64 RegMm CondCode f64} {c : List Instr} {clob : FlagMask}
@@ -386,7 +387,10 @@ public theorem x64EmitF64Mul_spec {h : Host} {k : Nat} {vd : RegMm}
     x64Mach.FallsTo x64CondReads h k (emitClean c) ([] ++ x64Scratch) ([vd] ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') (as := [f64]) (.vec vd, ()) rvs) ∧
         x64Mach.mem s' = x64Mach.mem s) post :=
-  x64EmitF64Bin_spec vmulsd_fallsTo hc hpaV hvd hhold (sseBinOp64_mul_wp va vb _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel2] using hwp))
+  x64EmitF64Bin_spec vmulsd_fallsTo hc hpaV hvd hhold
+    (sseBinOp64_mul_wp va vb _ (by
+      dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format] at hwp
+      simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp))
 
 public theorem x64EmitF64Div_spec {h : Host} {k : Nat} {vd : RegMm}
     {pa pb : PArg Reg64 RegMm CondCode f64} {c : List Instr} {clob : FlagMask}
@@ -399,7 +403,10 @@ public theorem x64EmitF64Div_spec {h : Host} {k : Nat} {vd : RegMm}
     x64Mach.FallsTo x64CondReads h k (emitClean c) ([] ++ x64Scratch) ([vd] ++ x64VecScratch) clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') (as := [f64]) (.vec vd, ()) rvs) ∧
         x64Mach.mem s' = x64Mach.mem s) post :=
-  x64EmitF64Bin_spec vdivsd_fallsTo hc hpaV hvd hhold (sseBinOp64_div_wp va vb _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel2] using hwp))
+  x64EmitF64Bin_spec vdivsd_fallsTo hc hpaV hvd hhold
+    (sseBinOp64_div_wp va vb _ (by
+      dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel2, Fmt.format] at hwp
+      simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp))
 
 public theorem x64EmitF64Sqrt_spec {h : Host} {k : Nat} {vd : RegMm}
     {pa : PArg Reg64 RegMm CondCode f64} {la : List Instr} {ra : RegMm}
@@ -421,7 +428,10 @@ public theorem x64EmitF64Sqrt_spec {h : Host} {k : Nat} {vd : RegMm}
   rintro s1 ⟨hd1, hs1, hg1, hv1, hra1⟩
   refine Program.wp.mono (Directive.FallsTo.wp (vsqrtsd_fallsTo vd ra ra s1)) ?_
   rintro s' rfl
-  refine ⟨⟨⟨(sseSqrt64 va, ()), sseSqrt64_wp va _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel1] using hwp),
+  refine ⟨⟨⟨(sseSqrt64 va, ()),
+    sseSqrt64_wp va _ (by
+      dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel1, Fmt.format] at hwp
+      simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp),
     .cons (vecHolds_f64_of_setWidth ?_) .nil⟩, hd1⟩, ?_⟩
   · dsimp only [x64Mach]; rw [RegZmms.get512_set_xmm_same, replaceLow_64_setWidth, hra1]
   · refine vecFrame_upd (fun r hr => hg1 r (ne_of_not_mem_x64Scratch hr).1)
@@ -470,7 +480,9 @@ public theorem x64EmitF64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
   have hvd_ns := ne_of_not_mem_x64VecScratch hvd
   have ⟨hra0, hwa⟩ := x64StageF64_wp .mm14 hla
     (fun vr hr => hpaV vr (pargVecs_sub_3_1 pa pb pc vr hr)) hha
-  have hP := sseFma231_64_wp va vb vc _ (by simpa [OpCode.wp, Ty.isFloatTree, liftFloatRel3] using hwp)
+  have hP := sseFma231_64_wp va vb vc _ (by
+    dsimp only [OpCode.wp, Ty.isFloatTree, liftFloatRel3, Fmt.format] at hwp
+    simpa only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] using hwp)
   have stageAB : @Program.wp h (emitClean (la ++ lb))
       (fun s2 => s2.dmem = s.dmem ∧ s2.status = s.status ∧
         (∀ r, r ≠ .r10 → s2.regs.get64 r = s.regs.get64 r) ∧

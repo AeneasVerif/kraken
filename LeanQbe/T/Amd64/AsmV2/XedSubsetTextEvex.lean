@@ -13,7 +13,7 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-@[expose] def xedBlocksVecEvexRaw : List (String × List String) := [
+@[expose] def xedBlocksVecEvexMoveRaw : List (String × List String) := [
   ("VMOVDQU32", [
     "{",
     "ICLASS:      VMOVDQU32",
@@ -245,7 +245,10 @@ namespace LeanQbe.T.Amd64.AsmV2
       ++ " REG2=ZMM_N3():r:zf64 MEM0:r:vv:f64:TXT=BCASTSTR"),
     "IFORM:       VFMADD231PD_ZMMf64_MASKmskw_ZMMf64_MEMf64_AVX512",
     "}"
-  ]),
+  ])
+]
+
+@[expose] def xedBlocksVecEvexArithRaw : List (String × List String) := [
   ("VBROADCASTSD", [
     "{",
     "ICLASS:      VBROADCASTSD",
@@ -484,5 +487,8 @@ namespace LeanQbe.T.Amd64.AsmV2
     "}"
   ])
 ]
+
+@[expose] def xedBlocksVecEvexRaw : List (String × List String) :=
+  xedBlocksVecEvexMoveRaw ++ xedBlocksVecEvexArithRaw
 
 end LeanQbe.T.Amd64.AsmV2

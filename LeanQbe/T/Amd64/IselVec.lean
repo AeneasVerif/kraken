@@ -62,6 +62,25 @@ def x64IsF64Vec : Ty → Bool
   | .pair a b => a == b && x64IsF64Vec a
   | _ => false
 
+/-- Flat indexed classifier for scalar and packed `f64` vector types (`f64`/`v2f64`/`v4f64`/`v8f64`),
+preventing exponential dependent-matcher splitter bloat in `.olean` files. -/
+inductive F64VecShape : Ty → Type
+  | scalar : F64VecShape (.float .d)
+  | v2 : F64VecShape (Ty.vec 1 f64)
+  | v4 : F64VecShape (Ty.vec 2 f64)
+  | v8 : F64VecShape (Ty.vec 3 f64)
+
+/-- Total classifier returning `F64VecShape t` for `f64`, `v2f64`, `v4f64`, and `v8f64`. -/
+def f64VecShape? : (t : Ty) → Option (F64VecShape t)
+  | .float .d => some .scalar
+  | .pair a b =>
+    match f64VecShape? a, f64VecShape? b with
+    | some .scalar, some .scalar => some .v2
+    | some .v2, some .v2 => some .v4
+    | some .v4, some .v4 => some .v8
+    | _, _ => none
+  | _ => none
+
 /-- True iff `t` is a balanced `i32` or `f32` vector/leaf type. -/
 @[reducible] def x64IsVecBits (t : Ty) : Bool :=
   x64IsI32Vec t || x64IsF32Vec t
@@ -527,9 +546,8 @@ def x64StageF64Ins (tmp : RegMm) : PArg Reg64 RegMm CondCode f64 → Option (Lis
   | .imm c => some (x64Movi64Ins tmp c, tmp)
   | _ => none
 
-/-- Emit `mkpair` bridge (`i32 × i32 → v2i32`, `f64 × f64 → v2f64`, `v2f64 × v2f64 → v4f64`,
-or `v2 × v2 → v4`). -/
-def x64EmitMkpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
+/-- Non-`f64` fallback for `x64EmitMkpairIns` (`i32 × i32 → v2i32` or `v2 × v2 → v4`). -/
+def x64EmitMkpairFallbackIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
     (dsts : Tup (PDst Reg64 RegMm CondCode) [.pair a b]) : Option (List Instr × FlagMask) :=
   match a, b, pas, dsts with
   | .bits 32, .bits 32, (pa, pb, ()), (.vec vd, ()) => do
@@ -540,11 +558,28 @@ def x64EmitMkpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
       , insI (.or (.reg (q .r10)) (.reg (q .r11)))
       , x64Avx128I (.vmovIn .W64 (.xmm vd) (.reg (q .r10)))
       ], maskAll)
-  | .float .d, .float .d, (pa, pb, ()), (.vec vd, ()) => do
+  | a, b, (pa, pb, ()), (.vec vd, ()) =>
+    if h : a = b ∧ x64IsBridgeSubVec a ∧ a.size = 64 then do
+      let hb : b.size = 64 := h.1 ▸ h.2.2
+      let la ← x64LoadSubVec64Ins h.2.2 .mm14 pa
+      let lb ← x64LoadSubVec64Ins hb vd pb
+      some (la ++ lb ++
+        [ x64Avx128I (.pshufd (.avx (.xmm vd)) (.avx (.xmm vd)) (.int64 0x4e))
+        , x64TernlogI .w128 vd .mm14 .mm14 0xFE
+        ], maskNone)
+    else none
+  | _, _, _, _ => none
+
+/-- Emit `mkpair` bridge (`i32 × i32 → v2i32`, `f64 × f64 → v2f64`, `v2f64 × v2f64 → v4f64`,
+`v4f64 × v4f64 → v8f64`, or `v2 × v2 → v4`). -/
+def x64EmitMkpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
+    (dsts : Tup (PDst Reg64 RegMm CondCode) [.pair a b]) : Option (List Instr × FlagMask) :=
+  match f64VecShape? a, f64VecShape? b, pas, dsts with
+  | some .scalar, some .scalar, (pa, pb, ()), (.vec vd, ()) => do
     let (la, ra) ← x64StageF64Ins .mm14 pa
     let (lb, rb) ← x64StageF64Ins .mm15 pb
     some (la ++ lb ++ [x64Avx128I (.vunpcklpd (.xmm vd) (.xmm ra) (.avx (.xmm rb)))], maskNone)
-  | .pair (.float .d) (.float .d), .pair (.float .d) (.float .d), (pa, pb, ()), (.vec vd, ()) => do
+  | some .v2, some .v2, (pa, pb, ()), (.vec vd, ()) => do
     let stage128 (tmp helper : RegMm) :
         PArg Reg64 RegMm CondCode (Ty.vec 1 f64) → Option (List Instr × RegMm)
       | .vec vr => some ([], vr)
@@ -560,9 +595,7 @@ def x64EmitMkpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
     else (la, ra)
     some (la' ++ lb ++
       [x64AvxI .w256 (.vinsertf128 (.ymm vd) (.ymm ra') (.avx (.xmm rb)) (.int64 1))], maskNone)
-  | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-    .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-    (pa, pb, ()), (.vec vd, ()) => do
+  | some .v4, some .v4, (pa, pb, ()), (.vec vd, ()) => do
     let stage256 (tmp : RegMm) :
         PArg Reg64 RegMm CondCode (Ty.vec 2 f64) → Option (List Instr × RegMm)
       | .vec vr => some ([], vr)
@@ -573,20 +606,10 @@ def x64EmitMkpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [a, b])
     let (lb, rb) ← stage256 .mm15 pb
     some (la ++ lb ++
       [x64AvxI .w512 (.vinsertf64x4 (.zmm vd) (.zmm ra) (.avx (.ymm rb)) (.int64 1))], maskNone)
-  | a, b, (pa, pb, ()), (.vec vd, ()) =>
-    if h : a = b ∧ x64IsBridgeSubVec a ∧ a.size = 64 then do
-      let hb : b.size = 64 := h.1 ▸ h.2.2
-      let la ← x64LoadSubVec64Ins h.2.2 .mm14 pa
-      let lb ← x64LoadSubVec64Ins hb vd pb
-      some (la ++ lb ++
-        [ x64Avx128I (.pshufd (.avx (.xmm vd)) (.avx (.xmm vd)) (.int64 0x4e))
-        , x64TernlogI .w128 vd .mm14 .mm14 0xFE
-        ], maskNone)
-    else none
-  | _, _, _, _ => none
+  | _, _, pas, dsts => x64EmitMkpairFallbackIns pas dsts
 
-/-- Emit `unpair` bridge (`v2i32 → i32 × i32` or `v4 → v2 × v2`), requiring distinct outputs. -/
-def x64EmitUnpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a b])
+/-- Non-`f64` fallback for `x64EmitUnpairIns` (`v2i32 → i32 × i32` or `v4 → v2 × v2`). -/
+def x64EmitUnpairFallbackIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a b])
     (dsts : Tup (PDst Reg64 RegMm CondCode) [a, b]) : Option (List Instr × FlagMask) :=
   match a, b, pas, dsts with
   | .bits 32, .bits 32, (pa, ()), (.gpr d0, .gpr d1, ()) =>
@@ -602,43 +625,6 @@ def x64EmitUnpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a 
           , insI (.shr (.reg (q .r10)) (.imm8 (.int64 32)))
           , ins32I (.mov (.reg (d d1)) (.reg (d .r10)))
           ], maskAll)
-  | .float .d, .float .d, (pa, ()), (.vec v0, .vec v1, ()) =>
-    if v0 == v1 then none
-    else match pa with
-      | .vec vs =>
-        some ([ x64Avx128I (.pshufd (.avx (.xmm .mm14)) (.avx (.xmm vs)) (.int64 0x4e))
-              , x64Avx128I (.vmovq (.xmm v0) (.xmm vs))
-              , x64Avx128I (.vmovq (.xmm v1) (.xmm .mm14))
-              ], maskNone)
-      | .imm c => some (x64Movi64Ins v0 c.1 ++ x64Movi64Ins v1 c.2, maskNone)
-      | _ => none
-  | .pair (.float .d) (.float .d), .pair (.float .d) (.float .d), (pa, ()), (.vec v0, .vec v1, ()) =>
-    if v0 == v1 then none
-    else match pa with
-      | .vec vs =>
-        some ([ x64AvxI .w256 (.vextractf128 (.avx (.xmm .mm14)) (.ymm vs) (.int64 1))
-              , x64Avx128I (.vmovups (.avx (.xmm v0)) (.avx (.xmm vs)))
-              , x64Avx128I (.vmovups (.avx (.xmm v1)) (.avx (.xmm .mm14)))
-              ], maskNone)
-      | .imm c =>
-        some (x64Movi128VexIns v0 .mm14 c.1.1 c.1.2 ++
-              x64Movi128VexIns v1 .mm14 c.2.1 c.2.2, maskNone)
-      | _ => none
-  | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-    .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-    (pa, ()), (.vec v0, .vec v1, ()) =>
-    if v0 == v1 then none
-    else match pa with
-      | .vec vs =>
-        some ([ x64AvxI .w512 (.vextractf64x4 (.avx (.ymm .mm14)) (.zmm vs) (.int64 1))
-              , x64AvxI .w256 (.vmovups (.avx (.ymm v0)) (.avx (.ymm vs)))
-              , x64AvxI .w256 (.vmovups (.avx (.ymm v1)) (.avx (.ymm .mm14)))
-              ], maskNone)
-      | .imm c => do
-        let l0 ← x64VmoviWithIns .mm14 .w256 v0 ((toBits (Ty.vec 2 f64) c.1).setWidth 512)
-        let l1 ← x64VmoviWithIns .mm14 .w256 v1 ((toBits (Ty.vec 2 f64) c.2).setWidth 512)
-        some (l0 ++ l1, maskNone)
-      | _ => none
   | a, b, (pa, ()), (.vec v0, .vec v1, ()) =>
     if v0 == v1 then none
     else if h : a = b ∧ x64IsBridgeSubVec a ∧ a.size = 64 then
@@ -655,6 +641,48 @@ def x64EmitUnpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a 
       | _ => none
     else none
   | _, _, _, _ => none
+
+/-- Emit `unpair` bridge (`v2i32 → i32 × i32`, `v2f64 → f64 × f64`, `v4f64 → v2f64 × v2f64`,
+`v8f64 → v4f64 × v4f64`, or `v4 → v2 × v2`), requiring distinct outputs. -/
+def x64EmitUnpairIns {a b : Ty} (pas : Tup (PArg Reg64 RegMm CondCode) [.pair a b])
+    (dsts : Tup (PDst Reg64 RegMm CondCode) [a, b]) : Option (List Instr × FlagMask) :=
+  match f64VecShape? a, f64VecShape? b, pas, dsts with
+  | some .scalar, some .scalar, (pa, ()), (.vec v0, .vec v1, ()) =>
+    if v0 == v1 then none
+    else match pa with
+      | .vec vs =>
+        some ([ x64Avx128I (.pshufd (.avx (.xmm .mm14)) (.avx (.xmm vs)) (.int64 0x4e))
+              , x64Avx128I (.vmovq (.xmm v0) (.xmm vs))
+              , x64Avx128I (.vmovq (.xmm v1) (.xmm .mm14))
+              ], maskNone)
+      | .imm c => some (x64Movi64Ins v0 c.1 ++ x64Movi64Ins v1 c.2, maskNone)
+      | _ => none
+  | some .v2, some .v2, (pa, ()), (.vec v0, .vec v1, ()) =>
+    if v0 == v1 then none
+    else match pa with
+      | .vec vs =>
+        some ([ x64AvxI .w256 (.vextractf128 (.avx (.xmm .mm14)) (.ymm vs) (.int64 1))
+              , x64Avx128I (.vmovups (.avx (.xmm v0)) (.avx (.xmm vs)))
+              , x64Avx128I (.vmovups (.avx (.xmm v1)) (.avx (.xmm .mm14)))
+              ], maskNone)
+      | .imm c =>
+        some (x64Movi128VexIns v0 .mm14 c.1.1 c.1.2 ++
+              x64Movi128VexIns v1 .mm14 c.2.1 c.2.2, maskNone)
+      | _ => none
+  | some .v4, some .v4, (pa, ()), (.vec v0, .vec v1, ()) =>
+    if v0 == v1 then none
+    else match pa with
+      | .vec vs =>
+        some ([ x64AvxI .w512 (.vextractf64x4 (.avx (.ymm .mm14)) (.zmm vs) (.int64 1))
+              , x64AvxI .w256 (.vmovups (.avx (.ymm v0)) (.avx (.ymm vs)))
+              , x64AvxI .w256 (.vmovups (.avx (.ymm v1)) (.avx (.ymm .mm14)))
+              ], maskNone)
+      | .imm c => do
+        let l0 ← x64VmoviWithIns .mm14 .w256 v0 ((toBits (Ty.vec 2 f64) c.1).setWidth 512)
+        let l1 ← x64VmoviWithIns .mm14 .w256 v1 ((toBits (Ty.vec 2 f64) c.2).setWidth 512)
+        some (l0 ++ l1, maskNone)
+      | _ => none
+  | _, _, pas, dsts => x64EmitUnpairFallbackIns pas dsts
 
 /-- Shared dispatcher for wide (`≥ 128`-bit) binary `vpternlogd` ops (`and`/`or`/`xor`). -/
 def x64WideTernlogBinIns {t : Ty} (imm : BitVec 8)
@@ -851,12 +879,12 @@ def x64EmitV8F64BitUnaryIns (vd : RegMm) (pa : PArg Reg64 RegMm CondCode (Ty.vec
 def x64EmitF64VecBitBinIns {t : Ty} (isAnd : Bool)
     (pas : Tup (PArg Reg64 RegMm CondCode) [t, t])
     (dsts : Tup (PDst Reg64 RegMm CondCode) [t]) : Option (List Instr × FlagMask) :=
-  match t, pas, dsts with
-  | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+  match f64VecShape? t, pas, dsts with
+  | some .scalar, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitF64BinIns vd pa pb fun d s1 s2 =>
       if isAnd then x64Avx128I (.vpand (.xmm d) (.xmm s1) (.avx (.xmm s2)))
       else x64Avx128I (.vpxor (.xmm d) (.xmm s1) (.avx (.xmm s2)))
-  | .pair (.float .d) (.float .d), (pa, pb, ()), (.vec vd, ()) => do
+  | some .v2, (pa, pb, ()), (.vec vd, ()) => do
     let (la, ra) ← match pa with
       | .vec vr => some ([], vr)
       | .imm c => some (x64Movi128VexIns .mm14 .mm15 c.1 c.2, .mm14)
@@ -872,14 +900,11 @@ def x64EmitF64VecBitBinIns {t : Ty} (isAnd : Bool)
       then x64Avx128I (.vpand (.xmm vd) (.xmm ra') (.avx (.xmm rb)))
       else x64Avx128I (.vpxor (.xmm vd) (.xmm ra') (.avx (.xmm rb)))
     some (la' ++ lb ++ [op], maskNone)
-  | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-    (pa, pb, ()), (.vec vd, ()) =>
+  | some .v4, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitV4F64BinIns vd pa pb fun d s1 s2 =>
       if isAnd then x64AvxI .w256 (.vpand (.ymm d) (.ymm s1) (.avx (.ymm s2)))
       else x64AvxI .w256 (.vpxor (.ymm d) (.ymm s1) (.avx (.ymm s2)))
-  | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-          (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-    (pa, pb, ()), (.vec vd, ()) =>
+  | some .v8, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitV8F64BinIns vd pa pb fun d s1 s2 =>
       if isAnd then x64AvxI .w512 (.vpandq (.zmm d) (.zmm s1) (.avx (.zmm s2)))
       else x64AvxI .w512 (.vpxorq (.zmm d) (.zmm s1) (.avx (.zmm s2)))
@@ -1145,51 +1170,42 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
     x64BinInPlace128Ins (x64Is128Vec t) pas dsts fun d s =>
       x64Avx128I (.pblendw (.avx (.xmm d)) (.avx (.xmm s)) (.int64 (Int64.ofNat imm.toNat)))
   | .fadd t =>
-    match t, pas, dsts with
-    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitF64BinIns vd pa pb fun d s1 s2 =>
         x64Avx128I (.vaddsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v4, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV4F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w256 (.vaddpd (.ymm d) (.ymm s1) (.avx (.ymm s2)))
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v8, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV8F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w512 (.vaddpd (.zmm d) (.zmm s1) (.avx (.zmm s2)))
     | _, _, _ =>
       x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
         x64Avx128I (.addps (.avx (.xmm d)) (.avx (.xmm s)))
   | .fsub t =>
-    match t, pas, dsts with
-    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitF64BinIns vd pa pb fun d s1 s2 =>
         x64Avx128I (.vsubsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v4, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV4F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w256 (.vsubpd (.ymm d) (.ymm s1) (.avx (.ymm s2)))
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v8, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV8F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w512 (.vsubpd (.zmm d) (.zmm s1) (.avx (.zmm s2)))
     | _, _, _ =>
       x64BinInPlace128Ins (x64IsF32Vec t && t.size == 128) pas dsts fun d s =>
         x64Avx128I (.subps (.avx (.xmm d)) (.avx (.xmm s)))
   | .fmul t =>
-    match t, pas, dsts with
-    | .float .d, (pa, pb, ()), (.vec vd, ()) =>
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitF64BinIns vd pa pb fun d s1 s2 =>
         x64Avx128I (.vmulsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v4, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV4F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w256 (.vmulpd (.ymm d) (.ymm s1) (.avx (.ymm s2)))
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, pb, ()), (.vec vd, ()) =>
+    | some .v8, (pa, pb, ()), (.vec vd, ()) =>
       x64EmitV8F64BinIns vd pa pb fun d s1 s2 =>
         x64AvxI .w512 (.vmulpd (.zmm d) (.zmm s1) (.avx (.zmm s2)))
     | _, _, _ => none
@@ -1200,13 +1216,10 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
         x64Avx128I (.vdivsd (.xmm d) (.xmm s1) (.avx (.xmm s2)))
     | _, _, _ => none
   | .ffma t =>
-    match t, pas, dsts with
-    | .float .d, (pa, pb, pc, ()), (.vec vd, ()) => x64EmitF64FmaIns vd pa pb pc
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, pb, pc, ()), (.vec vd, ()) => x64EmitV4F64FmaIns vd pa pb pc
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, pb, pc, ()), (.vec vd, ()) => x64EmitV8F64FmaIns vd pa pb pc
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, pb, pc, ()), (.vec vd, ()) => x64EmitF64FmaIns vd pa pb pc
+    | some .v4, (pa, pb, pc, ()), (.vec vd, ()) => x64EmitV4F64FmaIns vd pa pb pc
+    | some .v8, (pa, pb, pc, ()), (.vec vd, ()) => x64EmitV8F64FmaIns vd pa pb pc
     | _, _, _ => none
   | .fsqrt t =>
     match t, pas, dsts with
@@ -1215,22 +1228,16 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
       some (la ++ [x64Avx128I (.vsqrtsd (.xmm vd) (.xmm ra) (.avx (.xmm ra)))], maskNone)
     | _, _, _ => none
   | .fneg t =>
-    match t, pas, dsts with
-    | .float .d, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa false
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, ()), (.vec vd, ()) => x64EmitV4F64BitUnaryIns vd pa false
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, ()), (.vec vd, ()) => x64EmitV8F64BitUnaryIns vd pa false
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa false
+    | some .v4, (pa, ()), (.vec vd, ()) => x64EmitV4F64BitUnaryIns vd pa false
+    | some .v8, (pa, ()), (.vec vd, ()) => x64EmitV8F64BitUnaryIns vd pa false
     | _, _, _ => none
   | .fabs t =>
-    match t, pas, dsts with
-    | .float .d, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa true
-    | .pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)),
-      (pa, ()), (.vec vd, ()) => x64EmitV4F64BitUnaryIns vd pa true
-    | .pair (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d)))
-            (.pair (.pair (.float .d) (.float .d)) (.pair (.float .d) (.float .d))),
-      (pa, ()), (.vec vd, ()) => x64EmitV8F64BitUnaryIns vd pa true
+    match f64VecShape? t, pas, dsts with
+    | some .scalar, (pa, ()), (.vec vd, ()) => x64EmitF64BitUnaryIns vd pa true
+    | some .v4, (pa, ()), (.vec vd, ()) => x64EmitV4F64BitUnaryIns vd pa true
+    | some .v8, (pa, ()), (.vec vd, ()) => x64EmitV8F64BitUnaryIns vd pa true
     | _, _, _ => none
   | .fcmp o t m h =>
     match t, m, h, pas, dsts with
