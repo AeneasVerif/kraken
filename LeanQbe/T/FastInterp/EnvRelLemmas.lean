@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.FrontendCommon
+public import LeanQbe.T.FastInterp.CompileSoundCommon
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.CodeLemmas
@@ -12,11 +13,11 @@ meta import LeanQbe.T.Logic.FrameCalc.FcFields
 /-!
 # Frame, Environment, and Step-Composition Lemmas (`LeanQbe.T.FastInterp.EnvRelLemmas`)
 
-Provides foundational relations and lemmas shared by `OpBridgeLemmas` and `RelLemmas`:
+Provides foundational relations and lemmas shared by `RB64` compiler and lowering proofs:
 * `ReachIn`: deterministic multi-step execution composition for `AVM.run`.
 * `EnvRel`: agreement between `FlatInterp` value environments (`vs`) and `AVM` frame slots.
-* `writeSlice`, `readSlice`, `initFrame`, `frameSet`, `materializeArg`, and `emitArgsTo`
-  preservation and execution lemmas.
+* `writeSlice`, `readSlice`, `initFrame`, `frameSet`, `lookupV`, and `evalArg`
+  preservation lemmas.
 * `wfRange` extraction (`codeSliceAt_wf`) giving `Instr.wf` for every emitted slice.
 -/
 
@@ -326,125 +327,5 @@ theorem codeSliceAt_idx_wf {P : Prog} {info : FnInfo}
     {i : Nat} (hi : i < xs.length) :
     xs[i].wf P.fns info = true :=
   codeSliceAt_wf hwf hcode hlo hhi (List.getElem_mem hi)
-
-/-! ## Materialization and Argument Tuple Execution -/
-
-theorem reachIn_materializeArg {P : Prog} {s : AVM.State} {vs : List ((t : Ty) × Val t)}
-    {scratch numSlots : Nat} {t : Ty} {a : Arg K t} {v : Val t}
-    (hcode : CodeSliceAt P.code s.pc (materializeArg vs.length scratch a).1)
-    (hrel : EnvRel vs s.frame)
-    (ha : evalArg vs a = some v)
-    (hsc_ge : vs.length ≤ scratch)
-    (hsc_lt : scratch + argImmCost a ≤ numSlots)
-    (h65 : numSlots < 65536)
-    (hlen : s.frame.length = numSlots) :
-    let res := materializeArg vs.length scratch a
-    let frame' := match a with
-      | .var _ => s.frame
-      | .imm _ => AVM.frameSet s.frame (UInt16.ofNat scratch) (encVal v)
-    let s' : AVM.State := { s with pc := s.pc + res.1.length, frame := frame' }
-    ReachIn P res.1.length s s' ∧
-      s'.stk = s.stk ∧
-      s'.mem = s.mem ∧
-      s'.retCount = s.retCount ∧
-      s'.frame.length = numSlots ∧
-      EnvRel vs s'.frame ∧
-      (∀ k, k < scratch → s'.frame[k]? = s.frame[k]?) ∧
-      AVM.frameGet s'.frame res.2.1 = encVal v ∧
-      res.2.2 = scratch + argImmCost a := by
-  cases a with
-  | var i =>
-    dsimp only [materializeArg, argImmCost]
-    refine ⟨reachIn_zero P s, rfl, rfl, rfl, hlen, hrel, fun _ _ => rfl, ?_, rfl⟩
-    exact envRel_lookupV hrel (by omega) ha
-  | imm c =>
-    dsimp only [materializeArg, argImmCost, evalArg] at ha ⊢
-    injection ha with ha; subst ha
-    have hget := codeSliceAt_singleton_get hcode
-    let s1 : AVM.State :=
-      { s with pc := s.pc + 1, frame := AVM.frameSet s.frame (UInt16.ofNat scratch) (encVal c) }
-    have hdstep : AVM.dstep P (Instr.movI (UInt16.ofNat scratch) (encVal c)).sem s =
-        AVM.StepResult.next s1 := rfl
-    refine ⟨reachIn_dstep hget hdstep, rfl, rfl, rfl,
-      by rw [frameSet_length]; exact hlen,
-      envRel_frameSet_ge hrel (by rw [u16_toNat_ofNat_lt (by omega)]; exact hsc_ge) (encVal c),
-      fun k hk => by
-        dsimp only [s1, AVM.frameSet]
-        exact List.getElem?_set_ne (by rw [u16_toNat_ofNat_lt (by omega)]; omega),
-      ?_, rfl⟩
-    dsimp only [argImmCost] at hsc_lt
-    exact frameGet_frameSet_self (encVal c) (by rw [u16_toNat_ofNat_lt (by omega), hlen]; omega)
-
-theorem reachIn_emitArgsTo {P : Prog} {vs : List ((t : Ty) × Val t)} {numSlots : Nat}
-    (h65 : numSlots < 65536) :
-    {ts : List Ty} → (dstBase : Nat) → (args : Tup (Arg K) ts) → (vargs : Tup Val ts) →
-    (s : AVM.State) →
-    CodeSliceAt P.code s.pc (emitArgsTo vs.length dstBase args) →
-    EnvRel vs s.frame →
-    evalArgs vs args = some vargs →
-    vs.length ≤ dstBase →
-    dstBase + ts.length ≤ numSlots →
-    s.frame.length = numSlots →
-    ReachIn P ts.length s
-      { s with pc := s.pc + ts.length, frame := AVM.writeSlice s.frame dstBase (encTup vargs) }
-  | [], dstBase, (), (), s, _, _, _, _, _, _ => by
-    simpa [encTup, AVM.writeSlice] using reachIn_zero P s
-  | _ :: ts, dstBase, (a, as), (v, vs'), s, hcode, hrel, hev, hle, hbd, hlen => by
-    dsimp only [evalArgs, Option.bind_eq_bind] at hev
-    cases ha : evalArg vs a with
-    | none => rw [ha] at hev; cases hev
-    | some va =>
-      cases has : evalArgs vs as with
-      | none => rw [ha, has] at hev; cases hev
-      | some vas =>
-        rw [ha, has] at hev
-        simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hev
-        rcases hev with ⟨rfl, rfl⟩
-        dsimp only [emitArgsTo] at hcode
-        have h1 := codeSliceAt_append_left (xs := [emitSrcMove (UInt16.ofNat dstBase)
-          (jumpSrcOfArg vs.length a)]) (ys := emitArgsTo vs.length (dstBase + 1) as) hcode
-        have h2 := codeSliceAt_append_right (xs := [emitSrcMove (UInt16.ofNat dstBase)
-          (jumpSrcOfArg vs.length a)]) (ys := emitArgsTo vs.length (dstBase + 1) as) hcode
-        simp only [List.length_singleton] at h2
-        have hget := codeSliceAt_singleton_get h1
-        have harg := envRel_evalArg hrel (by omega) ha
-        let frame1 := AVM.frameSet s.frame (UInt16.ofNat dstBase) (encVal va)
-        let s1 : AVM.State := { s with pc := s.pc + 1, frame := frame1 }
-        have hstep1 : ReachIn P 1 s s1 := by
-          cases ha' : a with
-          | var i =>
-            rw [ha'] at harg
-            dsimp only [jumpSrcOfArg] at harg
-            have hmov : emitSrcMove (UInt16.ofNat dstBase) (.slot (slotOf vs.length i)) =
-                .mov (UInt16.ofNat dstBase) (slotOf vs.length i) := rfl
-            rw [ha', show jumpSrcOfArg vs.length (.var i) = .slot (slotOf vs.length i) from rfl,
-              hmov] at hget
-            have hd : AVM.dstep P (Instr.mov (UInt16.ofNat dstBase) (slotOf vs.length i)).sem s =
-                .next s1 := by
-              dsimp only [Instr.sem, AVM.dstep]
-              rw [harg.1]
-              rfl
-            exact reachIn_dstep hget hd
-          | imm c =>
-            rw [ha'] at harg
-            have hmov : emitSrcMove (UInt16.ofNat dstBase) (.imm (encVal c)) =
-                .movI (UInt16.ofNat dstBase) (encVal c) := rfl
-            rw [ha', show jumpSrcOfArg vs.length (.imm c) = .imm (encVal c) from rfl, hmov] at hget
-            have hd : AVM.dstep P (Instr.movI (UInt16.ofNat dstBase) (encVal c)).sem s =
-                .next s1 := by
-              dsimp only [Instr.sem, AVM.dstep]
-              rw [harg]
-            exact reachIn_dstep hget hd
-        have hrel1 : EnvRel vs s1.frame :=
-          envRel_frameSet_ge hrel (s := UInt16.ofNat dstBase)
-            (by rw [u16_toNat_ofNat_lt (by omega)]; exact hle) (encVal va)
-        have hih := reachIn_emitArgsTo h65 (dstBase + 1) as vas s1 h2 hrel1 has
-          (by omega) (by simp only [List.length_cons] at hbd; omega)
-          (by simp [s1, frame1, frameSet_length, hlen])
-        have hcomb := reachIn_trans hstep1 hih
-        simp only [List.length_cons, Nat.add_comm ts.length 1] at hcomb ⊢
-        simpa [s1, frame1, AVM.frameSet, UInt16.toNat_ofNat',
-          Nat.mod_eq_of_lt (by omega : dstBase < 65536), encTup, AVM.writeSlice,
-          Nat.add_assoc] using hcomb
 
 end LeanQbe.T.FastInterp

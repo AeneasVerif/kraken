@@ -9,7 +9,7 @@ public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SlotAlloc
 public import LeanQbe.T.FastInterp.RB64.BlockOpt
 public import LeanQbe.T.FastInterp.RB64.ToFI
-public import LeanQbe.T.FastInterp.FuseAmode
+public import LeanQbe.T.FastInterp.Pack64KernelProt
 public import LeanQbe.T.FastInterp.Pack64
 
 /-!

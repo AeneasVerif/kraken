@@ -8,9 +8,6 @@ import LeanQbe.T.Inline
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.ScanKernelRecognizers
 import LeanQbe.T.FastInterp.ScanKernel
@@ -31,9 +28,6 @@ meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.ScanKernelRecognizers
 meta import LeanQbe.T.FastInterp.ScanKernel
@@ -422,15 +416,6 @@ private meta def checkArApplyHit (P : Prog) (pp : PackedProg) : Bool :=
   let bs1 := ariscaFiInput1 mul2AigBA
   let bs2 := mul2ArtBA
   let args6 := canonArgsList bs1.size bs2.size 16384
-  let legOk := match FastInterp.compilePar M with
-    | .error _ => false
-    | .ok p0 =>
-      let P := FastInterp.fusePar (FastInterp.slotAllocPar p0)
-      let pp := FastInterp.packProg P
-      let runOk := match runPackedOnArgs P pp "arisca_check_fi" args6 bs1 bs2 16384 500000 with
-        | some ([20], _) => true
-        | _ => false
-      checkArApplyHit P pp && pp.stdKernels.size == 40 && runOk
   let rbOk := match RB64.compileModuleToVMPar M with
     | .error _ => false
     | .ok cp =>
@@ -440,6 +425,6 @@ private meta def checkArApplyHit (P : Prog) (pp : PackedProg) : Bool :=
         | _ => false
       cp.isReady && checkArApplyHit cp.optLir cp.packed &&
         cp.packed.stdKernels.size == 40 && runOk
-  mockPackOk && legOk && rbOk
+  mockPackOk && rbOk
 
 end LeanQbeTest.T.FastInterp.ScanU64AndNzTest

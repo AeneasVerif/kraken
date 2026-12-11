@@ -5,7 +5,6 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
@@ -309,7 +308,7 @@ public theorem x25519_spec6At :
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle for `x25519Mod` (`<= std3`). -/
 @[expose] public def x25519Verified6 {P : Prog}
     (hc : FastInterp.compile x25519Mod = .ok P) : Verified6 :=
-  (x25519Verified6Raw hc).slotAlloc.fuse
+  x25519Verified6Raw hc
 
 /-- End-to-end `FastInterp` (`SlotAlloc` + `Fuse` + `Pack64`) bit-exact equivalence with pure
 RFC 7748 `x25519Spec` on all 32-byte inputs (`<= std3`). -/

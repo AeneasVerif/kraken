@@ -24,23 +24,14 @@ open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 
-/-- Translate a `Bitblast.Ref.Aig` and its `outs : List UInt32` into an `Arisca.Aig`. -/
-public abbrev ariscaAigOfBitblast := CircuitLib.AigBridge.ariscaAigOfBitblast
-
-/-- Node evaluation equivalence between `ariscaAigOfBitblast g outs` and `g` for all `n`. -/
-public abbrev bitblast_to_arisca_evalNode := CircuitLib.AigBridge.bitblast_to_arisca_evalNode
-
-/-- Literal evaluation equivalence between `ariscaAigOfBitblast g outs` and `g`. -/
-public abbrev bitblast_to_arisca_evalLit := CircuitLib.AigBridge.bitblast_to_arisca_evalLit
-
-/-- Miter soundness bridge: if `lsA` and `lsB` denote `w`-bit bitvectors `specA` and `specB`
-that agree for every valuation `σ`, then `ariscaCircuitProp 2#32` holds on
-`ariscaAigOfBitblast g (lsA ++ lsB)`. -/
-public abbrev bitblast_to_arisca_miter_sound :=
-  CircuitLib.AigBridge.bitblast_to_arisca_miter_sound
-
-/-- Packing `Bitblast.Ref.Aig` gates (`lo32 = lhs`, `hi32 = rhs`) into C0's AoS `u64 *aig`
-array satisfies `Arisca`'s `AigArraysRep` representation invariant directly. -/
-public abbrev ariscaAigOfBitblast_arraysRep := CircuitLib.AigBridge.ariscaAigOfBitblast_arraysRep
+public section
+export _root_.LeanQbe.T.Examples.CircuitLib.AigBridge (
+  ariscaAigOfBitblast
+  bitblast_to_arisca_evalNode
+  bitblast_to_arisca_evalLit
+  bitblast_to_arisca_miter_sound
+  ariscaAigOfBitblast_arraysRep
+)
+end
 
 end LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge

@@ -16,8 +16,7 @@ import LeanQbe.T.Frontend.C0.ToFlat
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 meta import Lean.Elab.Command
@@ -26,8 +25,7 @@ meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -895,8 +893,7 @@ private def leToU64 (bs : List UInt8) : BitVec 64 :=
 private def runFastInterpKernel (fused : Bool) (es : List lean__ConstEntry)
     (declKey word : BitVec 64) (initDiag : lean__Diagnostics) :
     Option (BitVec 64 × BitVec 32 × BitVec 32 × BitVec 64) := do
-  let prog0 ← (FastInterp.compile kernel_mod_module).toOption
-  let prog := if fused then FastInterp.fuse prog0 else prog0
+  let prog ← (FastInterp.RB64.compileModuleOpt kernel_mod_module fused fused true).toOption
   -- Guest memory layout (base 0):
   --   [0 .. 16)           : `lean__Environment` (`m_data = 32`, `m_len = es.length`)
   --   [16 .. 32)          : `lean__Diagnostics`
