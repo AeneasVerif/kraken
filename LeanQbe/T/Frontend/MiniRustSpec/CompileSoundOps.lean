@@ -17,8 +17,10 @@ bridge lemmas:
 - **`MemRel` / `AllocRefines` / `AllocsDisjoint` / `HasFreeAddr`**: byte-level refinement
   between `BasicMem X86_64` and `Kraken.Mem 64`.
 - **Arithmetic & Comparison Bridges**: `intToBitVec_bringInBounds`, `canRepresent_bringInBounds`,
-  `intToBitVec_add`/`sub`/`neg`/`mul`, `intToBitVec_toNat_unsigned`, `intToBitVec_toInt_signed`,
-  `letOp1_wp`/`letOp2_wp`, `cmp_relOp_eq`, `cmp_relOp_ptr_eq`.
+  `intToBitVec_add`/`sub`/`neg`/`mul`/`udiv`/`urem`, `intToBitVec_toNat_unsigned`,
+  `intToBitVec_toInt_signed`, `letOp1_wp`/`letOp2_wp`, `cmp_relOp_eq`, `cmp_relOp_ptr_eq`.
+- **Scalar Type Equality & Inversion**: `intType_beq_iff`, `ptrType_beq_raw_none`,
+  `sty_ofTy_int_inv`.
 -/
 
 set_option autoImplicit false
@@ -373,6 +375,110 @@ theorem cmp_relOp_ptr_eq {rop : RelOp} {cop : CmpOp} {b : Bool} {l r : Int}
       apply Bool.eq_iff_iff.mpr
       simp [CmpOp.evalBits, BitVec.ult, BitVec.ule, hln, hrn, heq]
       try omega)
+
+theorem intToBitVec_udiv (it : IntType) {l r : Int}
+    (hs : it.signed = .Unsigned)
+    (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) (hr0 : r ≠ 0) :
+    intToBitVec it r ≠ 0 ∧
+      intToBitVec it (SpecInt.tdiv l r) = intToBitVec it l / intToBitVec it r := by
+  obtain ⟨hll, hlh, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
+  obtain ⟨hrl, hrh, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
+  refine ⟨?_, ?_⟩
+  · intro h0
+    have := congrArg BitVec.toNat h0
+    rw [hrn] at this
+    have hz : (0 : BitVec (it.size.raw * 8)).toNat = 0 := rfl
+    rw [hz] at this
+    omega
+  · apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_udiv, hln, hrn]
+    have htdiv : SpecInt.tdiv l r = ((l.toNat / r.toNat : Nat) : Int) := by
+      unfold SpecInt.tdiv
+      rw [← Int.toNat_of_nonneg hll, ← Int.toNat_of_nonneg hrl]
+      rfl
+    rw [htdiv]
+    unfold intToBitVec
+    simp only [BitVec.toNat_ofNat, Int.ofNat_eq_natCast]
+    have hq_lt : l.toNat / r.toNat < 2 ^ (it.size.raw * 8) :=
+      Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by omega)
+    have hmod :
+        (((l.toNat / r.toNat : Nat) : Int).emod ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat =
+          l.toNat / r.toNat := by
+      change (((l.toNat / r.toNat : Nat) : Int) % ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat = _
+      rw [← Int.natCast_emod, Nat.mod_eq_of_lt hq_lt]
+      rfl
+    rw [hmod, Nat.mod_eq_of_lt hq_lt]
+
+theorem intToBitVec_urem (it : IntType) {l r : Int}
+    (hs : it.signed = .Unsigned)
+    (hl : it.canRepresent l = true) (hr : it.canRepresent r = true) (hr0 : r ≠ 0) :
+    intToBitVec it r ≠ 0 ∧
+      intToBitVec it (SpecInt.tmod l r) = intToBitVec it l % intToBitVec it r := by
+  obtain ⟨hll, hlh, hln⟩ := intToBitVec_toNat_unsigned it l hs hl
+  obtain ⟨hrl, hrh, hrn⟩ := intToBitVec_toNat_unsigned it r hs hr
+  refine ⟨?_, ?_⟩
+  · intro h0
+    have := congrArg BitVec.toNat h0
+    rw [hrn] at this
+    have hz : (0 : BitVec (it.size.raw * 8)).toNat = 0 := rfl
+    rw [hz] at this
+    omega
+  · apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_umod, hln, hrn]
+    have htmod : SpecInt.tmod l r = ((l.toNat % r.toNat : Nat) : Int) := by
+      unfold SpecInt.tmod
+      rw [← Int.toNat_of_nonneg hll, ← Int.toNat_of_nonneg hrl]
+      rfl
+    rw [htmod]
+    unfold intToBitVec
+    simp only [BitVec.toNat_ofNat, Int.ofNat_eq_natCast]
+    have hq_lt : l.toNat % r.toNat < 2 ^ (it.size.raw * 8) :=
+      Nat.lt_of_le_of_lt (Nat.mod_le _ _) (by omega)
+    have hmod :
+        (((l.toNat % r.toNat : Nat) : Int).emod ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat =
+          l.toNat % r.toNat := by
+      change (((l.toNat % r.toNat : Nat) : Int) % ((2 ^ (it.size.raw * 8) : Nat) : Int)).toNat = _
+      rw [← Int.natCast_emod, Nat.mod_eq_of_lt hq_lt]
+      rfl
+    rw [hmod, Nat.mod_eq_of_lt hq_lt]
+
+/-! ## 4. Shared `IntType` / `PtrType` Equality & `STy.ofTy` Inversion Helpers -/
+
+theorem intType_beq_iff (a b : IntType) : (a == b) = true ↔ a = b := by
+  rcases a with ⟨s1, ⟨n1⟩⟩
+  rcases b with ⟨s2, ⟨n2⟩⟩
+  change (s1 == s2 && n1 == n2) = true ↔ IntType.mk s1 ⟨n1⟩ = IntType.mk s2 ⟨n2⟩
+  have hs : (s1 == s2) = true ↔ s1 = s2 := by cases s1 <;> cases s2 <;> decide
+  rw [Bool.and_eq_true, hs, beq_iff_eq]
+  constructor
+  · rintro ⟨rfl, rfl⟩; rfl
+  · intro h; cases h; exact ⟨rfl, rfl⟩
+
+theorem ptrType_beq_raw_none {pt : PtrType} (h : (pt == .Raw .None) = true) :
+    pt = .Raw .None := by
+  cases pt with
+  | Raw mk => cases mk <;> first | rfl | cases h
+  | _ => cases h
+
+theorem sty_ofTy_int_inv {it : IntType} {s : STy} (h : STy.ofTy (.Int it) = some s) :
+    ∃ hsz, s = .int it hsz := by
+  change (if h1 : it.size.raw = 1 then some (.int it (Or.inl h1))
+    else if h2 : it.size.raw = 2 then some (.int it (Or.inr (Or.inl h2)))
+    else if h4 : it.size.raw = 4 then some (.int it (Or.inr (Or.inr (Or.inl h4))))
+    else if h8 : it.size.raw = 8 then some (.int it (Or.inr (Or.inr (Or.inr h8))))
+    else none) = some s at h
+  by_cases h1 : it.size.raw = 1
+  · rw [dite_eq_left h1] at h; cases h; exact ⟨Or.inl h1, rfl⟩
+  · rw [dite_eq_right h1] at h
+    by_cases h2 : it.size.raw = 2
+    · rw [dite_eq_left h2] at h; cases h; exact ⟨Or.inr (Or.inl h2), rfl⟩
+    · rw [dite_eq_right h2] at h
+      by_cases h4 : it.size.raw = 4
+      · rw [dite_eq_left h4] at h; cases h; exact ⟨Or.inr (Or.inr (Or.inl h4)), rfl⟩
+      · rw [dite_eq_right h4] at h
+        by_cases h8 : it.size.raw = 8
+        · rw [dite_eq_left h8] at h; cases h; exact ⟨Or.inr (Or.inr (Or.inr h8)), rfl⟩
+        · rw [dite_eq_right h8] at h; cases h
 
 end
 
