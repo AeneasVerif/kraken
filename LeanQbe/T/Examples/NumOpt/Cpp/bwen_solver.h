@@ -1782,7 +1782,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       g = g + 1ULL;
     }
   }
-  bool can_polish = pure_bwen || !has_sgl;
+  bool can_polish = true;
 
   /* Pure monotone tier (anderson_m == 0 or core-only work buffer):
    * Runs exact duplicate-free covering cycles with periodic certified gap check. */
@@ -1826,7 +1826,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
         f64 D = bwen_dual_from_v(prob, st->r, st->beta_tmp, pzc, st);
         f64 gap = (P > D) ? (P - D) : 0.0;
         if (gap <= tol_m) {
-          f64 nudge = 1.0 - 64.0 * (f64)(n + 1ULL) * iv_u();
+          f64 nudge = 1.0 - 8.0 * (f64)(n + 1ULL) * iv_u();
           if (nudge < 0.99999999) {
             nudge = 0.99999999;
           }
@@ -2070,7 +2070,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
       }
       const f64 *th_src = use_ext ? theta_ext : st->r;
       const f64 *v_best = use_ext ? v_ext : st->v_r;
-      f64 nudge = 1.0 - 64.0 * (f64)(n + 1ULL) * iv_u();
+      f64 nudge = 1.0 - 8.0 * (f64)(n + 1ULL) * iv_u();
       if (nudge < 0.99999999) {
         nudge = 0.99999999;
       }
@@ -2134,10 +2134,27 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
           global_gap = (P > D_all) ? (P - D_all) : 0.0;
         }
         if (proposal_only && cfg->tol > 0.0) {
+          f64 prop_gap = global_gap;
+          if (pure_bwen && pzc != 0u && !fast_tall_outer && global_gap <= 0.85 * cfg->tol) {
+            const f64 *th_p = (screen_en && (use_ext || !pure_bwen)) ? st->r : th_src;
+            const f64 *v_p = (screen_en && (use_ext || !pure_bwen)) ? st->v_r : v_best;
+            f64 tau_p = c0_f64_sqrt(bwen_fast_dot(th_p, th_p, n));
+            f64 a_p = bwen_safe_pzc_alpha(prob, st, v_p, a_best, tau_p);
+            f64 yt_p = bwen_fast_dot(prob->y, th_p, n);
+            f64 D_p = a_p * yt_p - 0.5 * a_p * a_p * (tau_p * tau_p);
+            if (P - D_p <= 0.85 * cfg->tol) {
+              u64 ip = 0ULL;
+              while (ip < n) {
+                st->theta[ip] = a_p * th_p[ip];
+                ip = ip + 1ULL;
+              }
+              prop_gap = (P > D_p) ? (P - D_p) : 0.0;
+            }
+          }
           if (global_gap <= 0.85 * cfg->tol) {
-            st->cert.D_lo = D_best;
+            st->cert.D_lo = P - prop_gap;
             st->cert.P_hi = P;
-            st->cert.gap_hi = global_gap;
+            st->cert.gap_hi = prop_gap;
             st->cert.rad_hi = iv_pinf();
             st->cert.certified = 1ULL;
             st->cert.screened_count = 0ULL;
@@ -2318,10 +2335,12 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
                                                 : ((inner_gap_chk > 5ULL) ? 5ULL : inner_gap_chk));
     u64 prev_face = 0ULL;
     u32 face_stable = 0u;
+    u64 grp_pol0 = has_sgl ? ((outer >= 3ULL) ? 2ULL : 40ULL)
+                           : ((outer >= 3ULL) ? 2ULL : 10ULL);
     u64 polish_next = small_p_fast
                           ? 4ULL
                           : ((!pure_bwen)
-                                 ? ((outer >= 3ULL) ? 2ULL : 10ULL)
+                                 ? grp_pol0
                                  : ((outer > 0ULL && st->ws_len <= 160ULL) ? 5ULL : 10ULL));
 
     u64 it = 1ULL;
@@ -2389,9 +2408,10 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
         if (small_p_fast) {
           pol_min_it = 4ULL;
         } else if (!pure_bwen) {
-          pol_min_it = (outer >= 3ULL) ? 2ULL : 15ULL;
+          pol_min_it = has_sgl ? ((outer >= 3ULL) ? 2ULL : 40ULL)
+                               : ((outer >= 3ULL) ? 2ULL : 15ULL);
         } else if (outer > 0ULL && st->ws_len <= 160ULL) {
-          pol_min_it = 10ULL;
+          pol_min_it = (global_gap > 10.0) ? 15ULL : 5ULL;
         }
         if (fcnt >= 1ULL && it >= polish_next &&
             !(outer == 0ULL && p > 512ULL && global_gap > 10.0) &&
