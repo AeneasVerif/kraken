@@ -350,6 +350,45 @@ public theorem bao1xBoot0_subtle_black_box_correct (env : MmioEnv 32)
 
 /-! ### 3.2 `FieldElement2625::conditional_assign` (`0x6001_1078..0x6001_117e`, 86 RV32IMC insns) -/
 
+private theorem cryptoRegion_eq_word {r : CryptoRegion} {b : BitVec 32} (n : Nat)
+    (w0 : Nat → BitVec 32) (hb : r.base = b) (hs : r.size = 4 * n)
+    (hk : (fun x => match x with | .word _ _ _ => true | .byte _ _ _ => false) r = true) :
+    r = .word b n ((fun x => match x with | .word _ _ w => w | _ => w0) r) := by
+  cases r with
+  | byte _ _ _ => cases hk
+  | word b' n' w' =>
+    dsimp only [CryptoRegion.base, CryptoRegion.size] at hb hs
+    have hn : n' = n := by omega
+    subst hb; subst hn; rfl
+
+private theorem cryptoRegion_eq_byte {r : CryptoRegion} {b : BitVec 32} (n : Nat)
+    (f0 : Nat → UInt8) (hb : r.base = b) (hs : r.size = n)
+    (hk : (fun x => match x with | .byte _ _ _ => true | .word _ _ _ => false) r = true) :
+    r = .byte b n ((fun x => match x with | .byte _ _ f => f | _ => f0) r) := by
+  cases r with
+  | word _ _ _ => cases hk
+  | byte b' n' f' =>
+    dsimp only [CryptoRegion.base, CryptoRegion.size] at hb hs
+    subst hb; subst hs; rfl
+
+private theorem cryptoMem_eq {m : CryptoMem} {a b c : CryptoRegion}
+    (h0 : m.r0 = a) (h1 : m.r1 = b) (h2 : m.r2 = c) : m = ⟨a, b, c⟩ := by
+  cases m; dsimp only at h0 h1 h2; rw [h0, h1, h2]
+
+private structure CtAssignCkpt where
+  pc   : BitVec 32
+  sp   : BitVec 32
+  ra   : BitVec 32
+  cal  : List (BitVec 32)
+  r0B  : BitVec 32
+  r0S  : Nat
+  r0K  : Bool
+  r1B  : BitVec 32
+  r1S  : Nat
+  r1K  : Bool
+  r2   : CryptoRegion
+  outL : List (BitVec 32)
+
 private theorem bv32_ct_select_zero (a b : BitVec 32) :
     (((b ^^^ a) &&& (0#32 - 0#32)) ^^^ a) = a := by
   have h0 : (0#32 - 0#32 : BitVec 32) = 0#32 := rfl
@@ -399,37 +438,42 @@ public theorem bao1xBoot0_fe2625_ct_assign_correct (env : MmioEnv 32)
     · exact ⟨by simp, hRa, trivial⟩
   let mask := 0#32 - choice
   let calRegs : List Reg := [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10]
-  let summary (s : CryptoSymState) :=
+  let summary (s : CryptoSymState) : CtAssignCkpt :=
     let w1 := match s.mem.r1 with | .word _ _ w => w | _ => a
-    let r0K := match s.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false
-    let r1K := match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .ra).eval,
-     calRegs.map (fun r => (s.regs.get r).eval),
-     s.mem.r0.base, s.mem.r0.size, r0K, s.mem.r1.base, s.mem.r1.size, r1K,
-     s.mem.r2, (List.range 10).map w1)
-  have hSum : (cryptoSymTrace tr_fe2625_ct_assign cs0).map summary =
-      some (0x6001_117e#32, spBase + 48#32, ra,
-            calRegs.map (fun r => st.mach.data.regs.get r),
-            spBase, 48, true, pA, 40, true, .word pB 10 b,
-            (List.range 10).map (fun i => (((b i ^^^ a i) &&& mask) ^^^ a i))) := rfl
+    { pc := s.pc, sp := (s.regs.get .sp).eval, ra := (s.regs.get .ra).eval,
+      cal := calRegs.map (fun r => (s.regs.get r).eval),
+      r0B := s.mem.r0.base, r0S := s.mem.r0.size,
+      r0K := match s.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false,
+      r1B := s.mem.r1.base, r1S := s.mem.r1.size,
+      r1K := match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false,
+      r2 := s.mem.r2, outL := (List.range 10).map w1 }
+  let exp : CtAssignCkpt :=
+    { pc := 0x6001_117e#32, sp := spBase + 48#32, ra := ra,
+      cal := calRegs.map (fun r => st.mach.data.regs.get r),
+      r0B := spBase, r0S := 48, r0K := true, r1B := pA, r1S := 40, r1K := true,
+      r2 := .word pB 10 b,
+      outL := (List.range 10).map (fun i => (((b i ^^^ a i) &&& mask) ^^^ a i)) }
+  have hSum : (cryptoSymTrace tr_fe2625_ct_assign cs0).map summary = some exp := rfl
   obtain ⟨cs85, hTrace85, hRes⟩ := option_map_some_exists hSum
-  have hPc85 : cs85.pc = 0x6001_117e#32 := congrArg Prod.fst hRes
-  have hSp85 : (cs85.regs.get .sp).eval = spBase + 48#32 := congrArg (fun t => t.2.1) hRes
-  have hRa85 : (cs85.regs.get .ra).eval = ra := congrArg (fun t => t.2.2.1) hRes
+  have hPc85 : cs85.pc = 0x6001_117e#32 := congrArg CtAssignCkpt.pc hRes
+  have hSp85 : (cs85.regs.get .sp).eval = spBase + 48#32 := congrArg CtAssignCkpt.sp hRes
+  have hRa85 : (cs85.regs.get .ra).eval = ra := congrArg CtAssignCkpt.ra hRes
   have hCalL : calRegs.map (fun r => (cs85.regs.get r).eval) =
-      calRegs.map (fun r => st.mach.data.regs.get r) := congrArg (fun t => t.2.2.2.1) hRes
-  have hR0B : cs85.mem.r0.base = spBase := congrArg (fun t => t.2.2.2.2.1) hRes
-  have hR0S : cs85.mem.r0.size = 48 := congrArg (fun t => t.2.2.2.2.2.1) hRes
+      calRegs.map (fun r => st.mach.data.regs.get r) := congrArg CtAssignCkpt.cal hRes
+  have hR0B : cs85.mem.r0.base = spBase := congrArg CtAssignCkpt.r0B hRes
+  have hR0S : cs85.mem.r0.size = 48 := congrArg CtAssignCkpt.r0S hRes
   have hR0K : (match cs85.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
-    congrArg (fun t => t.2.2.2.2.2.2.1) hRes
-  have hR1B : cs85.mem.r1.base = pA := congrArg (fun t => t.2.2.2.2.2.2.2.1) hRes
-  have hR1S : cs85.mem.r1.size = 40 := congrArg (fun t => t.2.2.2.2.2.2.2.2.1) hRes
+    congrArg CtAssignCkpt.r0K hRes
+  have hR1B : cs85.mem.r1.base = pA := congrArg CtAssignCkpt.r1B hRes
+  have hR1S : cs85.mem.r1.size = 40 := congrArg CtAssignCkpt.r1S hRes
   have hR1K : (match cs85.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
-    congrArg (fun t => t.2.2.2.2.2.2.2.2.2.1) hRes
-  have hR2Eq : cs85.mem.r2 = .word pB 10 b := congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.1) hRes
-  have hOutL : (List.range 10).map (match cs85.mem.r1 with | .word _ _ w => w | _ => a) =
+    congrArg CtAssignCkpt.r1K hRes
+  have hR2Eq : cs85.mem.r2 = .word pB 10 b := congrArg CtAssignCkpt.r2 hRes
+  let stackW' := match cs85.mem.r0 with | .word _ _ w => w | _ => stackW
+  let aOut := match cs85.mem.r1 with | .word _ _ w => w | _ => a
+  have hOutL : (List.range 10).map aOut =
       (List.range 10).map (fun i => (((b i ^^^ a i) &&& mask) ^^^ a i)) :=
-    congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.2) hRes
+    congrArg CtAssignCkpt.outL hRes
   have hCallee85 : ∀ r ∈ calRegs, (cs85.regs.get r).eval = st.mach.data.regs.get r := by
     intro r hr
     simp only [calRegs, List.map_cons, List.map_nil, List.cons.injEq, and_true] at hCalL
@@ -437,25 +481,9 @@ public theorem bao1xBoot0_fe2625_ct_assign_correct (env : MmioEnv 32)
     rcases hCalL with ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10⟩
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       assumption
-  let stackW' := match cs85.mem.r0 with | .word _ _ w => w | _ => stackW
-  let aOut := match cs85.mem.r1 with | .word _ _ w => w | _ => a
-  have hR0Eq : cs85.mem.r0 = .word spBase 12 stackW' := by
-    dsimp only [stackW']; cases hr0 : cs85.mem.r0 with
-    | byte _ _ _ => rw [hr0] at hR0K; cases hR0K
-    | word b0 n0 w0 =>
-      rw [hr0] at hR0B hR0S; dsimp only [CryptoRegion.base, CryptoRegion.size] at hR0B hR0S
-      subst hR0B; have hn : n0 = 12 := by omega
-      subst hn; rfl
-  have hR1Eq : cs85.mem.r1 = .word pA 10 aOut := by
-    dsimp only [aOut]; cases hr1 : cs85.mem.r1 with
-    | byte _ _ _ => rw [hr1] at hR1K; cases hR1K
-    | word b1 n1 w1 =>
-      rw [hr1] at hR1B hR1S; dsimp only [CryptoRegion.base, CryptoRegion.size] at hR1B hR1S
-      subst hR1B; have hn : n1 = 10 := by omega
-      subst hn; rfl
-  have hMem85 : cs85.mem = ⟨.word spBase 12 stackW', .word pA 10 aOut, .word pB 10 b⟩ := by
-    cases hm : cs85.mem; rw [hm] at hR0Eq hR1Eq hR2Eq; simp only at hR0Eq hR1Eq hR2Eq
-    rw [hR0Eq, hR1Eq, hR2Eq]
+  have hMem85 : cs85.mem = ⟨.word spBase 12 stackW', .word pA 10 aOut, .word pB 10 b⟩ :=
+    cryptoMem_eq (cryptoRegion_eq_word 12 stackW hR0B hR0S hR0K)
+      (cryptoRegion_eq_word 10 a hR1B hR1S hR1K) hR2Eq
   have hOutEq : ∀ i < 10, aOut i = (((b i ^^^ a i) &&& mask) ^^^ a i) := by
     intro i hi; have hget := congrArg (fun l => l.getD i 0#32) hOutL
     have hL : ((List.range 10).map aOut).getD i 0#32 = aOut i := by
@@ -523,6 +551,72 @@ private theorem bv32_or_shift_byte (a b : BitVec 32) (sh : Nat) (hsh : sh < 8)
     have h2shLe : 2 ^ sh ≤ 2 ^ 8 := Nat.pow_le_pow_right (by decide) (by omega)
     omega
   rw [hEq, BitVec.toNat_add, h2, h3, Nat.mod_eq_of_lt h2lt, Nat.add_comm]
+
+private structure Scalar29Ckpt where
+  pc   : BitVec 32
+  sp   : BitVec 32
+  ra   : BitVec 32
+  cal  : List (BitVec 32)
+  r0B  : BitVec 32
+  r0S  : Nat
+  r0K  : Bool
+  r1B  : BitVec 32
+  r1S  : Nat
+  r1K  : Bool
+  r2   : CryptoRegion
+  outL : List UInt8
+
+private theorem pack_div_mod (x d r : Nat) :
+    x % d + d * (x / d + r) = x + d * r := by
+  rw [Nat.mul_add, ← Nat.add_assoc, Nat.add_comm (x % d), Nat.div_add_mod]
+
+private theorem pack2_bytes (x k r : Nat) :
+    x / 2 ^ k % 256 + 256 * (x / 2 ^ (k + 8) % 256 + 256 * (x / 2 ^ (k + 16) + r)) =
+    x / 2 ^ k + 2 ^ 16 * r := by
+  have h256 : (256 : Nat) = 2 ^ 8 := rfl
+  have hd1 : x / 2 ^ (k + 8) / 256 = x / 2 ^ (k + 16) := by
+    rw [h256, Nat.div_div_eq_div_mul, ← Nat.pow_add, Nat.add_assoc]
+  have hd2 : x / 2 ^ k / 256 = x / 2 ^ (k + 8) := by
+    rw [h256, Nat.div_div_eq_div_mul, ← Nat.pow_add]
+  rw [← hd1, pack_div_mod, ← hd2, pack_div_mod, ← Nat.mul_assoc]
+
+private theorem pack3_bytes (x k r : Nat) :
+    x / 2 ^ k % 256 + 256 * (x / 2 ^ (k + 8) % 256 +
+      256 * (x / 2 ^ (k + 16) % 256 + 256 * (x / 2 ^ (k + 24) + r))) =
+    x / 2 ^ k + 2 ^ 24 * r := by
+  have h256 : (256 : Nat) = 2 ^ 8 := rfl
+  have hd1 : x / 2 ^ (k + 16) / 256 = x / 2 ^ (k + 24) := by
+    rw [h256, Nat.div_div_eq_div_mul, ← Nat.pow_add, Nat.add_assoc]
+  have hd2 : x / 2 ^ (k + 8) / 256 = x / 2 ^ (k + 16) := by
+    rw [h256, Nat.div_div_eq_div_mul, ← Nat.pow_add, Nat.add_assoc]
+  have hd3 : x / 2 ^ k / 256 = x / 2 ^ (k + 8) := by
+    rw [h256, Nat.div_div_eq_div_mul, ← Nat.pow_add]
+  rw [← hd1, pack_div_mod, ← hd2, pack_div_mod, ← hd3, pack_div_mod,
+      ← Nat.mul_assoc, ← Nat.mul_assoc]
+
+private theorem pack_split_step (y acc a b : Nat) (hab : a + b = 8) :
+    2 ^ a * (y % 2 ^ b) + 256 * (y / 2 ^ b + 2 ^ (29 - b) * acc) =
+    2 ^ a * (y + 2 ^ 29 * acc) := by
+  have h256 : (256 : Nat) = 2 ^ a * 2 ^ b := by rw [← Nat.pow_add, hab]
+  have h29 : b + (29 - b) = 29 := by omega
+  rw [h256, Nat.mul_assoc (2 ^ a), ← Nat.mul_add, pack_div_mod,
+      ← Nat.mul_assoc, ← Nat.pow_add, h29]
+
+private theorem pack_limb3 (x y acc k a b : Nat) (hab : a + b = 8) :
+    x / 2 ^ k % 256 + 256 * (x / 2 ^ (k + 8) % 256 +
+      256 * (x / 2 ^ (k + 16) % 256 + 256 * (x / 2 ^ (k + 24) +
+      2 ^ a * (y % 2 ^ b) + 256 * (y / 2 ^ b + 2 ^ (29 - b) * acc)))) =
+    x / 2 ^ k + 2 ^ (24 + a) * (y + 2 ^ 29 * acc) := by
+  rw [Nat.add_assoc (x / 2 ^ (k + 24)), pack_split_step y acc a b hab,
+      pack3_bytes, ← Nat.mul_assoc, ← Nat.pow_add]
+
+private theorem pack_limb2 (x y acc k a b : Nat) (hab : a + b = 8) :
+    x / 2 ^ k % 256 + 256 * (x / 2 ^ (k + 8) % 256 +
+      256 * (x / 2 ^ (k + 16) +
+      2 ^ a * (y % 2 ^ b) + 256 * (y / 2 ^ b + 2 ^ (29 - b) * acc))) =
+    x / 2 ^ k + 2 ^ (16 + a) * (y + 2 ^ 29 * acc) := by
+  rw [Nat.add_assoc (x / 2 ^ (k + 16)), pack_split_step y acc a b hab,
+      pack2_bytes, ← Nat.mul_assoc, ← Nat.pow_add]
 
 private theorem bv32_ushiftRight_toNat (x : BitVec 32) (sh : Nat) :
     (x.ushiftRight sh).toNat = x.toNat / 2 ^ sh := by
@@ -596,59 +690,48 @@ public theorem bao1xBoot0_scalar29_to_bytes_correct (env : MmioEnv 32)
       UInt8.ofBitVec ((s 8).setWidth 8), UInt8.ofBitVec (((s 8).ushiftRight 8).setWidth 8),
       UInt8.ofBitVec (((s 8).ushiftRight 16).setWidth 8) ]
   let calRegs : List Reg := [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7]
-  let summary (stS : CryptoSymState) :=
+  let summary (stS : CryptoSymState) : Scalar29Ckpt :=
     let ob := match stS.mem.r1 with | .byte _ _ b => b | _ => initOut
-    let r0K := match stS.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false
-    let r1K := match stS.mem.r1 with | .byte _ _ _ => true | .word _ _ _ => false
-    (stS.pc, (stS.regs.get .sp).eval, (stS.regs.get .ra).eval,
-     calRegs.map (fun r => (stS.regs.get r).eval),
-     stS.mem.r0.base, stS.mem.r0.size, r0K, stS.mem.r1.base, stS.mem.r1.size, r1K,
-     stS.mem.r2, (List.range 32).map ob)
-  have hSum : (cryptoSymTrace tr_scalar29_to_bytes cs0).map summary =
-      some (0x6000_e162#32, spBase + 32#32, ra,
-            calRegs.map (fun r => st.mach.data.regs.get r),
-            spBase, 32, true, pOut, 32, true, .word pIn 9 s, expBytes) := rfl
+    { pc := stS.pc, sp := (stS.regs.get .sp).eval, ra := (stS.regs.get .ra).eval,
+      cal := calRegs.map (fun r => (stS.regs.get r).eval),
+      r0B := stS.mem.r0.base, r0S := stS.mem.r0.size,
+      r0K := match stS.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false,
+      r1B := stS.mem.r1.base, r1S := stS.mem.r1.size,
+      r1K := match stS.mem.r1 with | .byte _ _ _ => true | .word _ _ _ => false,
+      r2 := stS.mem.r2, outL := (List.range 32).map ob }
+  let exp : Scalar29Ckpt :=
+    { pc := 0x6000_e162#32, sp := spBase + 32#32, ra := ra,
+      cal := calRegs.map (fun r => st.mach.data.regs.get r),
+      r0B := spBase, r0S := 32, r0K := true, r1B := pOut, r1S := 32, r1K := true,
+      r2 := .word pIn 9 s, outL := expBytes }
+  have hSum : (cryptoSymTrace tr_scalar29_to_bytes cs0).map summary = some exp := rfl
   obtain ⟨cs103, hTrace103, hRes⟩ := option_map_some_exists hSum
-  have hPc103 : cs103.pc = 0x6000_e162#32 := congrArg Prod.fst hRes
-  have hSp103 : (cs103.regs.get .sp).eval = spBase + 32#32 := congrArg (fun t => t.2.1) hRes
-  have hRa103 : (cs103.regs.get .ra).eval = ra := congrArg (fun t => t.2.2.1) hRes
+  have hPc103 : cs103.pc = 0x6000_e162#32 := congrArg Scalar29Ckpt.pc hRes
+  have hSp103 : (cs103.regs.get .sp).eval = spBase + 32#32 := congrArg Scalar29Ckpt.sp hRes
+  have hRa103 : (cs103.regs.get .ra).eval = ra := congrArg Scalar29Ckpt.ra hRes
   have hCalL : calRegs.map (fun r => (cs103.regs.get r).eval) =
-      calRegs.map (fun r => st.mach.data.regs.get r) := congrArg (fun t => t.2.2.2.1) hRes
-  have hR0B : cs103.mem.r0.base = spBase := congrArg (fun t => t.2.2.2.2.1) hRes
-  have hR0S : cs103.mem.r0.size = 32 := congrArg (fun t => t.2.2.2.2.2.1) hRes
+      calRegs.map (fun r => st.mach.data.regs.get r) := congrArg Scalar29Ckpt.cal hRes
+  have hR0B : cs103.mem.r0.base = spBase := congrArg Scalar29Ckpt.r0B hRes
+  have hR0S : cs103.mem.r0.size = 32 := congrArg Scalar29Ckpt.r0S hRes
   have hR0K : (match cs103.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
-    congrArg (fun t => t.2.2.2.2.2.2.1) hRes
-  have hR1B : cs103.mem.r1.base = pOut := congrArg (fun t => t.2.2.2.2.2.2.2.1) hRes
-  have hR1S : cs103.mem.r1.size = 32 := congrArg (fun t => t.2.2.2.2.2.2.2.2.1) hRes
+    congrArg Scalar29Ckpt.r0K hRes
+  have hR1B : cs103.mem.r1.base = pOut := congrArg Scalar29Ckpt.r1B hRes
+  have hR1S : cs103.mem.r1.size = 32 := congrArg Scalar29Ckpt.r1S hRes
   have hR1K : (match cs103.mem.r1 with | .byte _ _ _ => true | .word _ _ _ => false) = true :=
-    congrArg (fun t => t.2.2.2.2.2.2.2.2.2.1) hRes
-  have hR2Eq : cs103.mem.r2 = .word pIn 9 s := congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.1) hRes
+    congrArg Scalar29Ckpt.r1K hRes
+  have hR2Eq : cs103.mem.r2 = .word pIn 9 s := congrArg Scalar29Ckpt.r2 hRes
   let stackW' := match cs103.mem.r0 with | .word _ _ w => w | _ => stackW
   let outBytes := match cs103.mem.r1 with | .byte _ _ b => b | _ => initOut
-  have hOutL : (List.range 32).map outBytes = expBytes :=
-    congrArg (fun t => t.2.2.2.2.2.2.2.2.2.2.2) hRes
+  have hOutL : (List.range 32).map outBytes = expBytes := congrArg Scalar29Ckpt.outL hRes
   have hCallee103 : ∀ r ∈ calRegs, (cs103.regs.get r).eval = st.mach.data.regs.get r := by
     intro r hr
     simp only [calRegs, List.map_cons, List.map_nil, List.cons.injEq, and_true] at hCalL
     simp only [calRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hCalL with ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
-  have hR0Eq : cs103.mem.r0 = .word spBase 8 stackW' := by
-    dsimp only [stackW']; cases hr0 : cs103.mem.r0 with
-    | byte _ _ _ => rw [hr0] at hR0K; cases hR0K
-    | word b0 n0 w0 =>
-      rw [hr0] at hR0B hR0S; dsimp only [CryptoRegion.base, CryptoRegion.size] at hR0B hR0S
-      subst hR0B; have hn : n0 = 8 := by omega
-      subst hn; rfl
-  have hR1Eq : cs103.mem.r1 = .byte pOut 32 outBytes := by
-    dsimp only [outBytes]; cases hr1 : cs103.mem.r1 with
-    | word _ _ _ => rw [hr1] at hR1K; cases hR1K
-    | byte b1 n1 f1 =>
-      rw [hr1] at hR1B hR1S; dsimp only [CryptoRegion.base, CryptoRegion.size] at hR1B hR1S
-      subst hR1B; subst hR1S; rfl
-  have hMem103 : cs103.mem = ⟨.word spBase 8 stackW', .byte pOut 32 outBytes, .word pIn 9 s⟩ := by
-    cases hm : cs103.mem; rw [hm] at hR0Eq hR1Eq hR2Eq; simp only at hR0Eq hR1Eq hR2Eq
-    rw [hR0Eq, hR1Eq, hR2Eq]
+  have hMem103 : cs103.mem = ⟨.word spBase 8 stackW', .byte pOut 32 outBytes, .word pIn 9 s⟩ :=
+    cryptoMem_eq (cryptoRegion_eq_word 8 stackW hR0B hR0S hR0K)
+      (cryptoRegion_eq_byte 32 initOut hR1B hR1S hR1K) hR2Eq
   obtain ⟨st103, hB103, hLog103, hM103Pc, hM103Regs, hM103Mem⟩ :=
     cryptoSymTrace_sound env tr_scalar29_to_bytes chk_scalar29_to_bytes ⟨hPc, hAg0, hMem⟩ hTrace103
   obtain ⟨st104, hRet, hLog104, hPc104, hRegs104, hDmem104⟩ := boot0Step_ret env
@@ -679,38 +762,60 @@ public theorem bao1xBoot0_scalar29_to_bytes_correct (env : MmioEnv 32)
         bv32_or_shift_byte _ _ 3 (by decide) hs6]
     simp only [BitVec.toNat_setWidth, bv32_ushiftRight_toNat, leBytesToNat]
     have t8 : (s 8).toNat % 256 + 256 * ((s 8).toNat / 2 ^ 8 % 256 +
-        256 * ((s 8).toNat / 2 ^ 16 % 256 + 256 * 0)) = (s 8).toNat := by omega
+        256 * ((s 8).toNat / 2 ^ 16 % 256 + 256 * 0)) = (s 8).toNat := by
+      have h := pack3_bytes (s 8).toNat 0 0
+      change (s 8).toNat / 1 % 256 + 256 * ((s 8).toNat / 2 ^ 8 % 256 +
+          256 * ((s 8).toNat / 2 ^ 16 % 256 + 256 * ((s 8).toNat / 2 ^ 24 + 0))) =
+          (s 8).toNat / 1 + 0 at h
+      rw [Nat.div_one, Nat.div_eq_of_lt hBnd8, Nat.add_zero] at h
+      exact h
     have t7 : ∀ acc, (s 7).toNat / 2 ^ 5 % 256 + 256 * ((s 7).toNat / 2 ^ 13 % 256 +
         256 * ((s 7).toNat / 2 ^ 21 % 256 + 256 * acc)) = (s 7).toNat / 2 ^ 5 + 2 ^ 24 * acc := by
-      intro acc; omega
+      intro acc
+      have h := pack3_bytes (s 7).toNat 5 acc
+      change (s 7).toNat / 2 ^ 5 % 256 + 256 * ((s 7).toNat / 2 ^ 13 % 256 +
+          256 * ((s 7).toNat / 2 ^ 21 % 256 + 256 * ((s 7).toNat / 2 ^ 29 + acc))) =
+          (s 7).toNat / 2 ^ 5 + 2 ^ 24 * acc at h
+      rw [Nat.div_eq_of_lt h7, Nat.zero_add] at h
+      exact h
     have t6 : ∀ acc, (s 6).toNat / 2 ^ 2 % 256 + 256 * ((s 6).toNat / 2 ^ 10 % 256 +
         256 * ((s 6).toNat / 2 ^ 18 % 256 + 256 * ((s 6).toNat / 2 ^ 26 +
         2 ^ 3 * ((s 7).toNat % 2 ^ 5) + 256 * ((s 7).toNat / 2 ^ 5 + 2 ^ 24 * acc)))) =
-        (s 6).toNat / 2 ^ 2 + 2 ^ 27 * ((s 7).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 6).toNat / 2 ^ 2 + 2 ^ 27 * ((s 7).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb3 (s 6).toNat (s 7).toNat acc 2 3 5 rfl
     have t5 : ∀ acc, (s 5).toNat / 2 ^ 7 % 256 + 256 * ((s 5).toNat / 2 ^ 15 % 256 +
         256 * ((s 5).toNat / 2 ^ 23 + 2 ^ 6 * ((s 6).toNat % 2 ^ 2) +
         256 * ((s 6).toNat / 2 ^ 2 + 2 ^ 27 * acc))) =
-        (s 5).toNat / 2 ^ 7 + 2 ^ 22 * ((s 6).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 5).toNat / 2 ^ 7 + 2 ^ 22 * ((s 6).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb2 (s 5).toNat (s 6).toNat acc 7 6 2 rfl
     have t4 : ∀ acc, (s 4).toNat / 2 ^ 4 % 256 + 256 * ((s 4).toNat / 2 ^ 12 % 256 +
         256 * ((s 4).toNat / 2 ^ 20 % 256 + 256 * ((s 4).toNat / 2 ^ 28 +
         2 ^ 1 * ((s 5).toNat % 2 ^ 7) + 256 * ((s 5).toNat / 2 ^ 7 + 2 ^ 22 * acc)))) =
-        (s 4).toNat / 2 ^ 4 + 2 ^ 25 * ((s 5).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 4).toNat / 2 ^ 4 + 2 ^ 25 * ((s 5).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb3 (s 4).toNat (s 5).toNat acc 4 1 7 rfl
     have t3 : ∀ acc, (s 3).toNat / 2 ^ 1 % 256 + 256 * ((s 3).toNat / 2 ^ 9 % 256 +
         256 * ((s 3).toNat / 2 ^ 17 % 256 + 256 * ((s 3).toNat / 2 ^ 25 +
         2 ^ 4 * ((s 4).toNat % 2 ^ 4) + 256 * ((s 4).toNat / 2 ^ 4 + 2 ^ 25 * acc)))) =
-        (s 3).toNat / 2 ^ 1 + 2 ^ 28 * ((s 4).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 3).toNat / 2 ^ 1 + 2 ^ 28 * ((s 4).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb3 (s 3).toNat (s 4).toNat acc 1 4 4 rfl
     have t2 : ∀ acc, (s 2).toNat / 2 ^ 6 % 256 + 256 * ((s 2).toNat / 2 ^ 14 % 256 +
         256 * ((s 2).toNat / 2 ^ 22 + 2 ^ 7 * ((s 3).toNat % 2 ^ 1) +
         256 * ((s 3).toNat / 2 ^ 1 + 2 ^ 28 * acc))) =
-        (s 2).toNat / 2 ^ 6 + 2 ^ 23 * ((s 3).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 2).toNat / 2 ^ 6 + 2 ^ 23 * ((s 3).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb2 (s 2).toNat (s 3).toNat acc 6 7 1 rfl
     have t1 : ∀ acc, (s 1).toNat / 2 ^ 3 % 256 + 256 * ((s 1).toNat / 2 ^ 11 % 256 +
         256 * ((s 1).toNat / 2 ^ 19 % 256 + 256 * ((s 1).toNat / 2 ^ 27 +
         2 ^ 2 * ((s 2).toNat % 2 ^ 6) + 256 * ((s 2).toNat / 2 ^ 6 + 2 ^ 23 * acc)))) =
-        (s 1).toNat / 2 ^ 3 + 2 ^ 26 * ((s 2).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 1).toNat / 2 ^ 3 + 2 ^ 26 * ((s 2).toNat + 2 ^ 29 * acc) :=
+      fun acc => pack_limb3 (s 1).toNat (s 2).toNat acc 3 2 6 rfl
     have t0 : ∀ acc, (s 0).toNat % 256 + 256 * ((s 0).toNat / 2 ^ 8 % 256 +
         256 * ((s 0).toNat / 2 ^ 16 % 256 + 256 * ((s 0).toNat / 2 ^ 24 +
         2 ^ 5 * ((s 1).toNat % 2 ^ 3) + 256 * ((s 1).toNat / 2 ^ 3 + 2 ^ 26 * acc)))) =
-        (s 0).toNat + 2 ^ 29 * ((s 1).toNat + 2 ^ 29 * acc) := by intro acc; omega
+        (s 0).toNat + 2 ^ 29 * ((s 1).toNat + 2 ^ 29 * acc) := by
+      intro acc
+      have h := pack_limb3 (s 0).toNat (s 1).toNat acc 0 5 3 rfl
+      rw [Nat.pow_zero, Nat.div_one] at h
+      exact h
     rw [t8, t7, t6, t5, t4, t3, t2, t1, t0]; unfold scalar29Val
     have hH : ∀ (a0 a1 a2 a3 a4 a5 a6 a7 a8 : Nat),
         a0 + 2 ^ 29 * (a1 + 2 ^ 29 * (a2 + 2 ^ 29 * (a3 + 2 ^ 29 * (a4 + 2 ^ 29 * (a5 +
@@ -1216,6 +1321,60 @@ private theorem carry_preserves (x y k : Nat) :
   have h := Nat.div_add_mod x (2 ^ k)
   rw [Nat.add_mul, Nat.mul_comm (x / 2 ^ k) (2 ^ k)]; omega
 
+private theorem carry_add26_lt61 {a b : Nat} (ha : a < 2 ^ 60) (hb : b < 2 ^ 61) :
+    a + b / 2 ^ 26 < 2 ^ 61 := by omega
+
+private theorem carry_add25_lt61 {a b : Nat} (ha : a < 2 ^ 60) (hb : b < 2 ^ 61) :
+    a + b / 2 ^ 25 < 2 ^ 61 := by omega
+
+private theorem carry_mod_add_lt37 {a b : Nat} (hb : b < 2 ^ 61) :
+    a % 2 ^ 26 + b / 2 ^ 25 < 2 ^ 37 := by
+  have hm := Nat.mod_lt a (by decide : 0 < 2 ^ 26); omega
+
+private theorem carry_mod25_add_lt26 {a b : Nat} (hb : b < 2 ^ 42) :
+    a % 2 ^ 25 + b / 2 ^ 26 < 2 ^ 26 := by
+  have hm := Nat.mod_lt a (by decide : 0 < 2 ^ 25); omega
+
+private theorem carry_wrap19_lt42 {a b : Nat} (hb : b < 2 ^ 61) :
+    a % 2 ^ 26 + b / 2 ^ 25 * 19 < 2 ^ 42 := by
+  have hm := Nat.mod_lt a (by decide : 0 < 2 ^ 26); omega
+
+private theorem reduce_telescope
+    {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 c k19
+     b0 b1 b2 b3 b4 b5 b6 b7 b8 b9
+     x1 x2 x3 x4 x5 x6 x7 x8 x9 n0m x1m x4m x5m : Nat}
+    (hc9 : a9 + c = x9)
+    (hs89 : a8 + x9 = x8 + b9) (hs78 : a7 + x8 = x7 + b8) (hs67 : a6 + x7 = x6 + b7)
+    (hs45 : a4 + a5 = x4 + x5m) (hs56 : x5m + x6 = x5 + b6)
+    (hs34 : a3 + x4 = x3 + x4m) (hs40 : x4m + x5 = b4 + b5)
+    (hs23 : a2 + x3 = x2 + b3) (heq0 : a0 + a1 = n0m + x1m + k19)
+    (hs12 : x1m + x2 = x1 + b2) (hs01 : n0m + x1 = b0 + b1) :
+    (a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9) + c =
+    (b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9) + k19 := by
+  have h69 : a6 + a7 + a8 + a9 + c = x6 + b7 + b8 + b9 := by omega
+  have h36 : a3 + a4 + a5 + x6 = x3 + b4 + b5 + b6 := by omega
+  have h03 : a0 + a1 + a2 + x3 = b0 + b1 + b2 + b3 + k19 := by omega
+  omega
+
+private theorem mod_p25519_of_wrap (p A B c : Nat) (hpos : 0 < p) (hp : 2 ^ 255 = p + 19)
+    (hEq : A + c * 2 ^ 255 = B + 19 * c) : A % p = B % p := by
+  have hA : (A + c * p + 19 * c) % p = (B + 19 * c) % p := by
+    rw [← hEq, hp, Nat.mul_add, ← Nat.add_assoc, Nat.mul_comm c 19]
+  rw [Nat.add_right_comm A (c * p) (19 * c), Nat.add_mul_mod_self_right] at hA
+  have h1' : (A % p + (19 * c) % p) % p = (B % p + (19 * c) % p) % p := by
+    rw [← Nat.add_mod, ← Nat.add_mod]; exact hA
+  have hCancel : ∀ a b d, a < p → b < p → d < p → (a + d) % p = (b + d) % p → a = b := by
+    intro a b d ha hb hd he
+    by_cases c1 : a + d < p <;> by_cases c2 : b + d < p
+    · rw [Nat.mod_eq_of_lt c1, Nat.mod_eq_of_lt c2] at he; omega
+    · rw [Nat.mod_eq_of_lt c1, Nat.mod_eq_sub_mod (by omega),
+          Nat.mod_eq_of_lt (by omega)] at he; omega
+    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega),
+          Nat.mod_eq_of_lt c2] at he; omega
+    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega),
+          Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at he; omega
+  exact hCancel _ _ _ (Nat.mod_lt A hpos) (Nat.mod_lt B hpos) (Nat.mod_lt (19 * c) hpos) h1'
+
 /-- **Pure Algebraic Soundness of `dalekReduceSpec` (`<= std3`):**
 For ALL 10-limb 64-bit inputs with `∀ i, (L i).toNat < 2 ^ 60`, `dalekReduceSpec L` is exact
 modulo `p25519 = 2 ^ 255 - 19`, and every output limb fits cleanly within `< 2 ^ 26`! -/
@@ -1250,66 +1409,85 @@ public theorem dalekReduceSpec_mod_p25519 (L : Fin 10 → BitVec 64)
   let m4_2 := n4 % 2 ^ 26 + m3_1 / 2 ^ 25; let m8_1 := n8 + m7_1 / 2 ^ 25
   let m5_3 := m5_1 % 2 ^ 25 + m4_2 / 2 ^ 26; let m9_1 := n9 + m8_1 / 2 ^ 26
   let m0_2 := n0 % 2 ^ 26 + m9_1 / 2 ^ 25 * 19; let m1_3 := m1_1 % 2 ^ 25 + m0_2 / 2 ^ 26
+  have u1_1 : m1_1 < 2 ^ 61 := carry_add26_lt61 b1 (Nat.lt_trans b0 (by decide : 2 ^ 60 < 2 ^ 61))
+  have u5_1 : m5_1 < 2 ^ 61 := carry_add26_lt61 b5 (Nat.lt_trans b4 (by decide : 2 ^ 60 < 2 ^ 61))
+  have u2_1 : m2_1 < 2 ^ 61 := carry_add25_lt61 b2 u1_1
+  have u6_1 : m6_1 < 2 ^ 61 := carry_add25_lt61 b6 u5_1
+  have u3_1 : m3_1 < 2 ^ 61 := carry_add26_lt61 b3 u2_1
+  have u7_1 : m7_1 < 2 ^ 61 := carry_add26_lt61 b7 u6_1
+  have u4_2 : m4_2 < 2 ^ 37 := carry_mod_add_lt37 u3_1
+  have u8_1 : m8_1 < 2 ^ 61 := carry_add25_lt61 b8 u7_1
+  have u5_3 : m5_3 < 2 ^ 26 :=
+    carry_mod25_add_lt26 (Nat.lt_trans u4_2 (by decide : 2 ^ 37 < 2 ^ 42))
+  have u9_1 : m9_1 < 2 ^ 61 := carry_add26_lt61 b9 u8_1
+  have u0_2 : m0_2 < 2 ^ 42 := carry_wrap19_lt42 u9_1
+  have u1_3 : m1_3 < 2 ^ 26 := carry_mod25_add_lt26 u0_2
+  have lt64 : ∀ {x}, x < 2 ^ 61 → x < 2 ^ 64 := fun h => Nat.lt_trans h (by decide)
+  have lt32 : ∀ {x}, x < 2 ^ 26 → x < 2 ^ 32 := fun h => Nat.lt_trans h (by decide)
   have h1_1 : b1_1.toNat = m1_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, Nat.mod_eq_of_lt (lt64 u1_1)]
   have h5_1 : b5_1.toNat = m5_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, Nat.mod_eq_of_lt (lt64 u5_1)]
   have h2_1 : b2_1.toNat = m2_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h1_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h1_1, Nat.mod_eq_of_lt (lt64 u2_1)]
   have h6_1 : b6_1.toNat = m6_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h5_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h5_1, Nat.mod_eq_of_lt (lt64 u6_1)]
   have h3_1 : b3_1.toNat = m3_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h2_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h2_1, Nat.mod_eq_of_lt (lt64 u3_1)]
   have h7_1 : b7_1.toNat = m7_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h6_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h6_1, Nat.mod_eq_of_lt (lt64 u7_1)]
   have h4_2 : b4_2.toNat = m4_2 := by
-    rw [BitVec.toNat_add, bv64_and_m26_toNat, bv64_shr_toNat, h3_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_and_m26_toNat, bv64_shr_toNat, h3_1,
+        Nat.mod_eq_of_lt (Nat.lt_trans u4_2 (by decide : 2 ^ 37 < 2 ^ 64))]
   have h8_1 : b8_1.toNat = m8_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h7_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h7_1, Nat.mod_eq_of_lt (lt64 u8_1)]
   have h5_3 : b5_3.toNat = m5_3 := by
     rw [BitVec.toNat_add, bv64_and_m25_toNat, h5_1, bv64_shr_toNat, h4_2,
-        Nat.mod_eq_of_lt (by omega)]
+        Nat.mod_eq_of_lt (Nat.lt_trans u5_3 (by decide : 2 ^ 26 < 2 ^ 64))]
   have h9_1 : b9_1.toNat = m9_1 := by
-    rw [BitVec.toNat_add, bv64_shr_toNat, h8_1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, bv64_shr_toNat, h8_1, Nat.mod_eq_of_lt (lt64 u9_1)]
   have h0_2 : b0_2.toNat = m0_2 := by
     have h19 : (19#64 : BitVec 64).toNat = 19 := rfl
-    have hm9 : m9_1 < 2 ^ 61 := by omega
-    have hmul : m9_1 / 2 ^ 25 * 19 < 2 ^ 64 := by omega
+    have hu64 : m0_2 < 2 ^ 64 := Nat.lt_trans u0_2 (by decide : 2 ^ 42 < 2 ^ 64)
+    have hmul : m9_1 / 2 ^ 25 * 19 < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_left (m9_1 / 2 ^ 25 * 19) (n0 % 2 ^ 26)) hu64
     rw [BitVec.toNat_add, bv64_and_m26_toNat, BitVec.toNat_mul, bv64_shr_toNat, h9_1, h19,
-        Nat.mod_eq_of_lt hmul, Nat.mod_eq_of_lt (by omega)]
+        Nat.mod_eq_of_lt hmul, Nat.mod_eq_of_lt hu64]
   have h1_3 : b1_3.toNat = m1_3 := by
-    have hm9 : m9_1 < 2 ^ 61 := by omega
     rw [BitVec.toNat_add, bv64_and_m25_toNat, h1_1, bv64_shr_toNat, h0_2,
-        Nat.mod_eq_of_lt (by omega)]
+        Nat.mod_eq_of_lt (Nat.lt_trans u1_3 (by decide : 2 ^ 26 < 2 ^ 64))]
+  have mod26_lt32 : ∀ x, x % 2 ^ 26 < 2 ^ 32 := fun x =>
+    Nat.lt_trans (Nat.mod_lt x (by decide : 0 < 2 ^ 26)) (by decide)
+  have mod25_lt32 : ∀ x, x % 2 ^ 25 < 2 ^ 32 := fun x =>
+    Nat.lt_trans (Nat.mod_lt x (by decide : 0 < 2 ^ 25)) (by decide)
   have o0 : (dalekReduceSpec L ⟨0, by decide⟩).toNat = m0_2 % 2 ^ 26 := by
     change (u64Lo (b0_2 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m26_toNat, h0_2, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h0_2, Nat.mod_eq_of_lt (mod26_lt32 _)]
   have o1 : (dalekReduceSpec L ⟨1, by decide⟩).toNat = m1_3 := by
-    have hm9 : m9_1 < 2 ^ 61 := by omega
-    change (u64Lo b1_3).toNat = _; rw [u64Lo_toNat, h1_3, Nat.mod_eq_of_lt (by omega)]
+    change (u64Lo b1_3).toNat = _; rw [u64Lo_toNat, h1_3, Nat.mod_eq_of_lt (lt32 u1_3)]
   have o2 : (dalekReduceSpec L ⟨2, by decide⟩).toNat = m2_1 % 2 ^ 26 := by
     change (u64Lo (b2_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m26_toNat, h2_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h2_1, Nat.mod_eq_of_lt (mod26_lt32 _)]
   have o3 : (dalekReduceSpec L ⟨3, by decide⟩).toNat = m3_1 % 2 ^ 25 := by
     change (u64Lo (b3_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m25_toNat, h3_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h3_1, Nat.mod_eq_of_lt (mod25_lt32 _)]
   have o4 : (dalekReduceSpec L ⟨4, by decide⟩).toNat = m4_2 % 2 ^ 26 := by
     change (u64Lo (b4_2 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m26_toNat, h4_2, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h4_2, Nat.mod_eq_of_lt (mod26_lt32 _)]
   have o5 : (dalekReduceSpec L ⟨5, by decide⟩).toNat = m5_3 := by
-    change (u64Lo b5_3).toNat = _; rw [u64Lo_toNat, h5_3, Nat.mod_eq_of_lt (by omega)]
+    change (u64Lo b5_3).toNat = _; rw [u64Lo_toNat, h5_3, Nat.mod_eq_of_lt (lt32 u5_3)]
   have o6 : (dalekReduceSpec L ⟨6, by decide⟩).toNat = m6_1 % 2 ^ 26 := by
     change (u64Lo (b6_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m26_toNat, h6_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h6_1, Nat.mod_eq_of_lt (mod26_lt32 _)]
   have o7 : (dalekReduceSpec L ⟨7, by decide⟩).toNat = m7_1 % 2 ^ 25 := by
     change (u64Lo (b7_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m25_toNat, h7_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h7_1, Nat.mod_eq_of_lt (mod25_lt32 _)]
   have o8 : (dalekReduceSpec L ⟨8, by decide⟩).toNat = m8_1 % 2 ^ 26 := by
     change (u64Lo (b8_1 &&& 0x03ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m26_toNat, h8_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m26_toNat, h8_1, Nat.mod_eq_of_lt (mod26_lt32 _)]
   have o9 : (dalekReduceSpec L ⟨9, by decide⟩).toNat = m9_1 % 2 ^ 25 := by
     change (u64Lo (b9_1 &&& 0x01ffffff#64)).toNat = _
-    rw [u64Lo_toNat, bv64_and_m25_toNat, h9_1, Nat.mod_eq_of_lt (by omega)]
+    rw [u64Lo_toNat, bv64_and_m25_toNat, h9_1, Nat.mod_eq_of_lt (mod25_lt32 _)]
   constructor
   · unfold fe2625Val fe2625Val64
     rw [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9]
@@ -1320,16 +1498,17 @@ public theorem dalekReduceSpec_mod_p25519 (L : Fin 10 → BitVec 64)
         (m9_1 / 2 ^ 25) * 2 ^ 255 =
         (n0 + n1 * 2 ^ 26 + n2 * 2 ^ 51 + n3 * 2 ^ 77 + n4 * 2 ^ 102 + n5 * 2 ^ 128 +
          n6 * 2 ^ 153 + n7 * 2 ^ 179 + n8 * 2 ^ 204 + n9 * 2 ^ 230) + 19 * (m9_1 / 2 ^ 25) := by
-      have c0 := carry_preserves m0_2 (m1_1 % 2 ^ 25) 26
-      have c4 := carry_preserves m4_2 (m5_1 % 2 ^ 25) 26
       have c9 : m9_1 % 2 ^ 25 * 2 ^ 230 + m9_1 / 2 ^ 25 * 2 ^ 255 = m9_1 * 2 ^ 230 := by
         have := Nat.div_add_mod m9_1 (2 ^ 25)
         have hp : (2 : Nat) ^ 255 = 2 ^ 25 * 2 ^ 230 := by decide
         rw [hp, ← Nat.mul_assoc, ← Nat.add_mul, Nat.mul_comm (m9_1 / 2 ^ 25) (2 ^ 25),
             Nat.add_comm (m9_1 % 2 ^ 25) _, this]
       have eq0 : m0_2 % 2 ^ 26 + m1_3 * 2 ^ 26 =
-          n0 % 2 ^ 26 + 19 * (m9_1 / 2 ^ 25) + m1_1 % 2 ^ 25 * 2 ^ 26 := by
-        dsimp only [m1_3, m0_2] at c0 ⊢; rw [Nat.mul_comm (m9_1 / 2 ^ 25) 19] at c0; omega
+          n0 % 2 ^ 26 + m1_1 % 2 ^ 25 * 2 ^ 26 + 19 * (m9_1 / 2 ^ 25) := by
+        have c0 : m0_2 % 2 ^ 26 + m1_3 * 2 ^ 26 = m0_2 + m1_1 % 2 ^ 25 * 2 ^ 26 :=
+          carry_preserves m0_2 (m1_1 % 2 ^ 25) 26
+        rw [c0]; dsimp only [m0_2]
+        rw [Nat.mul_comm (m9_1 / 2 ^ 25) 19, Nat.add_right_comm]
       have hScale : ∀ (x y k s : Nat),
           x % 2 ^ k * 2 ^ s + (y + x / 2 ^ k) * 2 ^ (k + s) = x * 2 ^ s + y * 2 ^ (k + s) := by
         intro x y k s
@@ -1338,53 +1517,19 @@ public theorem dalekReduceSpec_mod_p25519 (L : Fin 10 → BitVec 64)
                 rw [Nat.pow_add, ← Nat.mul_assoc, ← Nat.add_mul]
           _ = (x + y * 2 ^ k) * 2 ^ s := by rw [carry_preserves]
           _ = x * 2 ^ s + y * 2 ^ (k + s) := by rw [Nat.add_mul, Nat.mul_assoc, ← Nat.pow_add]
-      have s89 := hScale m8_1 n9 26 204
-      have s78 := hScale m7_1 n8 25 179
-      have s67 := hScale m6_1 n7 26 153
-      have s56 := hScale m5_1 n6 25 128
-      have s45 := hScale m4_2 (m5_1 % 2 ^ 25) 26 102
-      have s34 := hScale m3_1 (n4 % 2 ^ 26) 25 77
-      have s40 := hScale n4 n5 26 102
-      have s23 := hScale m2_1 n3 26 51
-      have s12 := hScale m1_1 n2 25 26
-      have s01 : n0 % 2 ^ 26 + m1_1 * 2 ^ 26 = n0 + n1 * 2 ^ 26 := carry_preserves n0 n1 26
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at eq0 c9
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at s89 s78
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at s67 s56
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at s45 s34
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at s40 s23
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3] at s12 s01
-      dsimp only [m1_1, m5_1, m2_1, m6_1, m3_1, m7_1, m4_2, m8_1, m5_3, m9_1, m0_2, m1_3]
-      omega
-    have hModEq : ∀ (p A B c : Nat), 0 < p → 2 ^ 255 = p + 19 →
-        A + c * 2 ^ 255 = B + 19 * c → A % p = B % p := by
-      intro p A B c hpos hp hEq
-      have hA : (A + c * p + 19 * c) % p = (B + 19 * c) % p := by
-        rw [← hEq, hp, Nat.mul_add, ← Nat.add_assoc, Nat.mul_comm c 19]
-      rw [Nat.add_right_comm A (c * p) (19 * c), Nat.add_mul_mod_self_right] at hA
-      have h1' : (A % p + (19 * c) % p) % p = (B % p + (19 * c) % p) % p := by
-        rw [← Nat.add_mod, ← Nat.add_mod]; exact hA
-      have hCancel : ∀ a b d, a < p → b < p → d < p → (a + d) % p = (b + d) % p → a = b := by
-        intro a b d ha hb hd he
-        by_cases c1 : a + d < p <;> by_cases c2 : b + d < p
-        · rw [Nat.mod_eq_of_lt c1, Nat.mod_eq_of_lt c2] at he; omega
-        · rw [Nat.mod_eq_of_lt c1, Nat.mod_eq_sub_mod (by omega),
-              Nat.mod_eq_of_lt (by omega)] at he; omega
-        · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt c2] at he; omega
-        · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at he; omega
-      exact hCancel _ _ _ (Nat.mod_lt A hpos) (Nat.mod_lt B hpos) (Nat.mod_lt (19 * c) hpos) h1'
-    exact hModEq p25519 _ _ (m9_1 / 2 ^ 25) p25519_pos (by decide) hNoSub
+      exact reduce_telescope c9 (hScale m8_1 n9 26 204) (hScale m7_1 n8 25 179)
+        (hScale m6_1 n7 26 153) (hScale m4_2 (m5_1 % 2 ^ 25) 26 102) (hScale m5_1 n6 25 128)
+        (hScale m3_1 (n4 % 2 ^ 26) 25 77) (hScale n4 n5 26 102) (hScale m2_1 n3 26 51)
+        eq0 (hScale m1_1 n2 25 26) (carry_preserves n0 n1 26)
+    exact mod_p25519_of_wrap p25519 _ _ (m9_1 / 2 ^ 25) p25519_pos (by decide) hNoSub
   · intro ⟨i, hi⟩
-    have hm9 : m9_1 < 2 ^ 61 := by omega
     match i with
     | 0 => rw [o0]; exact Nat.mod_lt _ (by decide)
-    | 1 => rw [o1]; omega
+    | 1 => rw [o1]; exact u1_3
     | 2 => rw [o2]; exact Nat.mod_lt _ (by decide)
     | 3 => rw [o3]; exact Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
     | 4 => rw [o4]; exact Nat.mod_lt _ (by decide)
-    | 5 => rw [o5]; omega
+    | 5 => rw [o5]; exact u5_3
     | 6 => rw [o6]; exact Nat.mod_lt _ (by decide)
     | 7 => rw [o7]; exact Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
     | 8 => rw [o8]; exact Nat.mod_lt _ (by decide)
@@ -1419,6 +1564,127 @@ private theorem u64_add_hi_comm_inner (x y : BitVec 64) :
     (if (u64Lo x + u64Lo y).ult (u64Lo x) then 1#32 else 0#32) + (u64Hi y + u64Hi x) =
       u64Hi (x + y) := by
   rw [BitVec.add_comm (u64Hi y) (u64Hi x)]; exact u64_add_hi x y
+
+private structure ReduceHdr where
+  pc : BitVec 32
+  sp : BitVec 32
+  a0 : BitVec 32
+  a1 : BitVec 32
+  ra : BitVec 32
+
+private structure ReduceMemMeta where
+  r0B : BitVec 32
+  r0S : Nat
+  r0K : Bool
+  r1  : CryptoRegion
+  r2  : CryptoRegion
+  stk : List (BitVec 32)
+
+private structure ReduceC1RegsA where
+  t0 : BitVec 32
+  a4 : BitVec 32
+  a2 : BitVec 32
+  t1 : BitVec 32
+  a5 : BitVec 32
+  a6 : BitVec 32
+  a7 : BitVec 32
+  t4 : BitVec 32
+  t2 : BitVec 32
+  s2 : BitVec 32
+  t5 : BitVec 32
+
+private structure ReduceC1RegsB where
+  s0 : BitVec 32
+  s5 : BitVec 32
+  s6 : BitVec 32
+  s4 : BitVec 32
+
+private structure ReduceCkpt1 where
+  hdr : ReduceHdr
+  rA  : ReduceC1RegsA
+  rB  : ReduceC1RegsB
+  mem : ReduceMemMeta
+
+private structure ReduceC2aRegs where
+  t0 : BitVec 32
+  t1 : BitVec 32
+  a6 : BitVec 32
+  a7 : BitVec 32
+  s2 : BitVec 32
+  t5 : BitVec 32
+  s6 : BitVec 32
+  s4 : BitVec 32
+  t2 : BitVec 32
+  a2 : BitVec 32
+  s0 : BitVec 32
+
+private structure ReduceCkpt2a where
+  hdr : ReduceHdr
+  rA  : ReduceC2aRegs
+  t6  : BitVec 32
+  a5  : BitVec 32
+  a3  : BitVec 32
+  mem : CryptoMem
+
+private structure ReduceC2bRegs where
+  t0 : BitVec 32
+  t1 : BitVec 32
+  a6 : BitVec 32
+  a7 : BitVec 32
+  t2 : BitVec 32
+  t6 : BitVec 32
+  s5 : BitVec 32
+  a2 : BitVec 32
+  s3 : BitVec 32
+  s4 : BitVec 32
+  t3 : BitVec 32
+  t4 : BitVec 32
+
+private structure ReduceCkpt2b where
+  hdr : ReduceHdr
+  r   : ReduceC2bRegs
+  mem : CryptoMem
+
+private structure ReduceC3Regs where
+  a4 : BitVec 32
+  t5 : BitVec 32
+  t4 : BitVec 32
+  a7 : BitVec 32
+  a6 : BitVec 32
+  t0 : BitVec 32
+  t1 : BitVec 32
+  a5 : BitVec 32
+  t2 : BitVec 32
+  s0 : BitVec 32
+
+private structure ReduceC3Mem where
+  r0  : CryptoRegion
+  r1B : BitVec 32
+  r1S : Nat
+  r1K : Bool
+  r2B : BitVec 32
+  r2S : Nat
+  r2K : Bool
+  out : List (BitVec 32)
+
+private structure ReduceCkpt3 where
+  hdr : ReduceHdr
+  r   : ReduceC3Regs
+  mem : ReduceC3Mem
+
+private structure ReduceCkpt4 where
+  pc  : BitVec 32
+  sp  : BitVec 32
+  ra  : BitVec 32
+  cal : List (BitVec 32)
+  r0  : CryptoRegion
+  r1B : BitVec 32
+  r1S : Nat
+  r1K : Bool
+  r2B : BitVec 32
+  r2S : Nat
+  r2K : Bool
+  out : List (BitVec 32)
 
 private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop)
@@ -1491,61 +1757,97 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     · exact ⟨by simp, hA0.trans (BitVec.add_zero pOut).symm, rfl⟩
     · exact ⟨by simp, hA1.trans (BitVec.add_zero pIn).symm, rfl⟩
     · exact ⟨by simp, hRa, trivial⟩
-  let sum1 (s : CryptoSymState) :=
+  let e1Lo := inW 2 + ((inW 0).ushiftRight 26 ||| (inW 1 <<< 6))
+  let e5Lo := inW 10 + ((inW 8).ushiftRight 26 ||| (inW 9 <<< 6))
+  let sum1 (s : CryptoSymState) : ReduceCkpt1 :=
     let sw := match s.mem.r0 with | .word _ _ w => w | _ => stackW
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .a0).eval, (s.regs.get .a1).eval,
-     (s.regs.get .ra).eval,
-     (s.regs.get .t0).eval, (s.regs.get .a4).eval, (s.regs.get .a2).eval,
-     (s.regs.get .t1).eval, (s.regs.get .a5).eval,
-     (s.regs.get .a6).eval, (s.regs.get .a7).eval,
-     (s.regs.get .t4).eval, (s.regs.get .t2).eval, (s.regs.get .s2).eval, (s.regs.get .t5).eval,
-     (s.regs.get .s0).eval, (s.regs.get .s5).eval, (s.regs.get .s6).eval, (s.regs.get .s4).eval,
-     s.mem.r0.base, s.mem.r0.size,
-     (match s.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false),
-     s.mem.r1, s.mem.r2, (List.range 8).map sw)
+    { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+      rA  := { t0 := (s.regs.get .t0).eval, a4 := (s.regs.get .a4).eval,
+               a2 := (s.regs.get .a2).eval, t1 := (s.regs.get .t1).eval,
+               a5 := (s.regs.get .a5).eval, a6 := (s.regs.get .a6).eval,
+               a7 := (s.regs.get .a7).eval, t4 := (s.regs.get .t4).eval,
+               t2 := (s.regs.get .t2).eval, s2 := (s.regs.get .s2).eval,
+               t5 := (s.regs.get .t5).eval }
+      rB  := { s0 := (s.regs.get .s0).eval, s5 := (s.regs.get .s5).eval,
+               s6 := (s.regs.get .s6).eval, s4 := (s.regs.get .s4).eval }
+      mem := { r0B := s.mem.r0.base, r0S := s.mem.r0.size,
+               r0K := match s.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false,
+               r1 := s.mem.r1, r2 := s.mem.r2, stk := (List.range 8).map sw } }
+  let exp1 : ReduceCkpt1 :=
+    { hdr := { pc := 0x6000_f3a8#32, sp := spBase + 0#32,
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+      rA  := { t0 := e1Lo,
+               a4 := (if e1Lo.ult (inW 2) then 1#32 else 0#32) + ((inW 1).ushiftRight 26 + inW 3),
+               a2 := e1Lo.ushiftRight 25,
+               t1 := e5Lo,
+               a5 := ((inW 9).ushiftRight 26 + inW 11) +
+                     (if e5Lo.ult (inW 10) then 1#32 else 0#32),
+               a6 := inW 0, a7 := inW 8, t4 := inW 4, t2 := inW 5, s2 := inW 6, t5 := inW 7 }
+      rB  := { s0 := inW 12, s5 := inW 13, s6 := inW 14, s4 := inW 15 }
+      mem := { r0B := spBase, r0S := 32, r0K := true,
+               r1 := .word pOut 10 outInit, r2 := .word pIn 20 inW,
+               stk := [st.mach.data.regs.get .s7, st.mach.data.regs.get .s6,
+                       st.mach.data.regs.get .s5, st.mach.data.regs.get .s4,
+                       st.mach.data.regs.get .s3, st.mach.data.regs.get .s2,
+                       st.mach.data.regs.get .s1, st.mach.data.regs.get .s0] } }
   have hSum1 : (cryptoSymTrace tr_fe2625_reduce_1 ⟨PC_FE2625_REDUCE, r0, m0⟩).map sum1 =
-      some (0x6000_f3a8#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, ra,
-            inW 2 + ((inW 0).ushiftRight 26 ||| (inW 1 <<< 6)),
-            (if (inW 2 + ((inW 0).ushiftRight 26 ||| (inW 1 <<< 6))).ult (inW 2)
-              then 1#32 else 0#32) + ((inW 1).ushiftRight 26 + inW 3),
-            (inW 2 + ((inW 0).ushiftRight 26 ||| (inW 1 <<< 6))).ushiftRight 25,
-            inW 10 + ((inW 8).ushiftRight 26 ||| (inW 9 <<< 6)),
-            ((inW 9).ushiftRight 26 + inW 11) +
-              (if (inW 10 + ((inW 8).ushiftRight 26 ||| (inW 9 <<< 6))).ult (inW 10)
-                then 1#32 else 0#32),
-            inW 0, inW 8, inW 4, inW 5, inW 6, inW 7, inW 12, inW 13, inW 14, inW 15,
-            spBase, 32, true, .word pOut 10 outInit, .word pIn 20 inW,
-            [st.mach.data.regs.get .s7, st.mach.data.regs.get .s6, st.mach.data.regs.get .s5,
-             st.mach.data.regs.get .s4, st.mach.data.regs.get .s3, st.mach.data.regs.get .s2,
-             st.mach.data.regs.get .s1, st.mach.data.regs.get .s0]) := rfl
+      some exp1 := rfl
   obtain ⟨cs1, hTr1, hR1⟩ := option_map_some_exists hSum1
-  dsimp only [sum1] at hR1; simp only [Prod.mk.injEq] at hR1
-  rcases hR1 with ⟨c1Pc, c1Sp, c1A0, c1A1, c1Ra, c1T0, c1A4, c1A2, c1T1, c1A5,
-    c1A6, c1A7, c1T4, c1T2, c1S2, c1T5, c1S0, c1S5, c1S6, c1S4,
-    c1R0B, c1R0S, c1R0K, c1R1, c1R2, hStackVals⟩
+  let stackW1 := match cs1.mem.r0 with | .word _ _ w => w | _ => stackW
+  have c1Pc : cs1.pc = 0x6000_f3a8#32 := congrArg (fun c => c.hdr.pc) hR1
+  have c1Sp : (cs1.regs.get .sp).eval = spBase + 0#32 := congrArg (fun c => c.hdr.sp) hR1
+  have c1A0 : (cs1.regs.get .a0).eval = pOut + 0#32 := congrArg (fun c => c.hdr.a0) hR1
+  have c1A1 : (cs1.regs.get .a1).eval = pIn + 0#32 := congrArg (fun c => c.hdr.a1) hR1
+  have c1Ra : (cs1.regs.get .ra).eval = ra := congrArg (fun c => c.hdr.ra) hR1
+  have c1T0 : (cs1.regs.get .t0).eval = e1Lo := congrArg (fun c => c.rA.t0) hR1
+  have c1A4 : (cs1.regs.get .a4).eval =
+      (if e1Lo.ult (inW 2) then 1#32 else 0#32) + ((inW 1).ushiftRight 26 + inW 3) :=
+    congrArg (fun c => c.rA.a4) hR1
+  have c1A2 : (cs1.regs.get .a2).eval = e1Lo.ushiftRight 25 := congrArg (fun c => c.rA.a2) hR1
+  have c1T1 : (cs1.regs.get .t1).eval = e5Lo := congrArg (fun c => c.rA.t1) hR1
+  have c1A5 : (cs1.regs.get .a5).eval =
+      ((inW 9).ushiftRight 26 + inW 11) + (if e5Lo.ult (inW 10) then 1#32 else 0#32) :=
+    congrArg (fun c => c.rA.a5) hR1
+  have c1A6 : (cs1.regs.get .a6).eval = inW 0 := congrArg (fun c => c.rA.a6) hR1
+  have c1A7 : (cs1.regs.get .a7).eval = inW 8 := congrArg (fun c => c.rA.a7) hR1
+  have c1T4 : (cs1.regs.get .t4).eval = inW 4 := congrArg (fun c => c.rA.t4) hR1
+  have c1T2 : (cs1.regs.get .t2).eval = inW 5 := congrArg (fun c => c.rA.t2) hR1
+  have c1S2 : (cs1.regs.get .s2).eval = inW 6 := congrArg (fun c => c.rA.s2) hR1
+  have c1T5 : (cs1.regs.get .t5).eval = inW 7 := congrArg (fun c => c.rA.t5) hR1
+  have c1S0 : (cs1.regs.get .s0).eval = inW 12 := congrArg (fun c => c.rB.s0) hR1
+  have c1S5 : (cs1.regs.get .s5).eval = inW 13 := congrArg (fun c => c.rB.s5) hR1
+  have c1S6 : (cs1.regs.get .s6).eval = inW 14 := congrArg (fun c => c.rB.s6) hR1
+  have c1S4 : (cs1.regs.get .s4).eval = inW 15 := congrArg (fun c => c.rB.s4) hR1
+  have c1R0B : cs1.mem.r0.base = spBase := congrArg (fun c => c.mem.r0B) hR1
+  have c1R0S : cs1.mem.r0.size = 32 := congrArg (fun c => c.mem.r0S) hR1
+  have c1R0K : (match cs1.mem.r0 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
+    congrArg (fun c => c.mem.r0K) hR1
+  have c1R1 : cs1.mem.r1 = .word pOut 10 outInit := congrArg (fun c => c.mem.r1) hR1
+  have c1R2 : cs1.mem.r2 = .word pIn 20 inW := congrArg (fun c => c.mem.r2) hR1
+  have hStackVals : (List.range 8).map stackW1 =
+      [st.mach.data.regs.get .s7, st.mach.data.regs.get .s6, st.mach.data.regs.get .s5,
+       st.mach.data.regs.get .s4, st.mach.data.regs.get .s3, st.mach.data.regs.get .s2,
+       st.mach.data.regs.get .s1, st.mach.data.regs.get .s0] := congrArg (fun c => c.mem.stk) hR1
   obtain ⟨st1, hB1, hLog1, hPc1, hRegs1, hMem1⟩ :=
     cryptoSymTrace_sound env tr_fe2625_reduce_1 chk_fe2625_reduce_1 ⟨hPc, hAg0, hMem⟩ hTr1
-  let stackW1 := match cs1.mem.r0 with | .word _ _ w => w | _ => stackW
-  have hStack1Eq : cs1.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outInit, .word pIn 20 inW⟩ := by
-    have h0E : cs1.mem.r0 = .word spBase 8 stackW1 := by
-      dsimp only [stackW1]; cases h : cs1.mem.r0 with
-      | byte _ _ _ => rw [h] at c1R0K; cases c1R0K
-      | word b n w =>
-        rw [h] at c1R0B c1R0S; dsimp only [CryptoRegion.base, CryptoRegion.size] at c1R0B c1R0S
-        subst c1R0B; have : n = 8 := by omega
-        subst this; rfl
-    cases hm : cs1.mem; rw [hm] at h0E c1R1 c1R2; simp only at h0E c1R1 c1R2; rw [h0E, c1R1, c1R2]
+  have hStack1Eq : cs1.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outInit, .word pIn 20 inW⟩ :=
+    cryptoMem_eq (cryptoRegion_eq_word 8 stackW c1R0B c1R0S c1R0K) c1R1 c1R2
+  have he1Lo : e1Lo = u64Lo l1 + u64Lo (l0.ushiftRight 26) := by
+    dsimp only [e1Lo]; rw [hi0, hi1, hi2, u64_shr_lo l0 26 (by decide) (by decide)]
+  have he5Lo : e5Lo = u64Lo l5 + u64Lo (l4.ushiftRight 26) := by
+    dsimp only [e5Lo]; rw [hi8, hi9, hi10, u64_shr_lo l4 26 (by decide) (by decide)]
   have h1_t0 : st1.mach.data.regs.get .t0 = u64Lo l1_1 := by
-    rw [(hRegs1 .t0).1, c1T0, hi0, hi1, hi2, u64_shr_lo l0 26 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs1 .t0).1, c1T0, he1Lo, u64_add_lo]
   have h1_a4 : st1.mach.data.regs.get .a4 = u64Hi l1_1 := by
-    rw [(hRegs1 .a4).1, c1A4, hi0, hi1, hi2, hi3, u64_shr_lo l0 26 (by decide) (by decide),
+    rw [(hRegs1 .a4).1, c1A4, he1Lo, hi1, hi2, hi3,
         u64_shr_hi l0 26 (by decide), u64_add_hi_comm_inner]
   have h1_a2 : st1.mach.data.regs.get .a2 = (u64Lo l1_1).ushiftRight 25 := by
-    rw [(hRegs1 .a2).1, c1A2, hi0, hi1, hi2, u64_shr_lo l0 26 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs1 .a2).1, c1A2, he1Lo, u64_add_lo]
   have h1_t1 : st1.mach.data.regs.get .t1 = u64Lo l5_1 := by
-    rw [(hRegs1 .t1).1, c1T1, hi8, hi9, hi10, u64_shr_lo l4 26 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs1 .t1).1, c1T1, he5Lo, u64_add_lo]
   have h1_a5 : st1.mach.data.regs.get .a5 = u64Hi l5_1 := by
-    rw [(hRegs1 .a5).1, c1A5, hi8, hi9, hi10, hi11, u64_shr_lo l4 26 (by decide) (by decide),
+    rw [(hRegs1 .a5).1, c1A5, he5Lo, hi9, hi10, hi11,
         u64_shr_hi l4 26 (by decide), u64_add_hi_comm_sum]
   let m1 : CryptoMem := ⟨.word spBase 8 stackW1, .word pOut 10 outInit, .word pIn 20 inW⟩
   let r1c : CryptoRegs := mkCryptoRegs st1.mach.data.regs
@@ -1580,47 +1882,77 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     · exact ⟨by simp, (hRegs1 .s6).1.trans (c1S6.trans hi14), trivial⟩
     · exact ⟨by simp, (hRegs1 .s4).1.trans (c1S4.trans hi15), trivial⟩
   have hChk2 := boot0CheckTrace_split tr_fe2625_reduce_2 17 chk_fe2625_reduce_2
-  let sum2a (s : CryptoSymState) :=
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .a0).eval, (s.regs.get .a1).eval,
-     (s.regs.get .ra).eval,
-     (s.regs.get .t0).eval, (s.regs.get .t1).eval, (s.regs.get .a6).eval, (s.regs.get .a7).eval,
-     (s.regs.get .s2).eval, (s.regs.get .t5).eval, (s.regs.get .s6).eval, (s.regs.get .s4).eval,
-     (s.regs.get .t2).eval, (s.regs.get .a2).eval, (s.regs.get .s0).eval,
-     (s.regs.get .t6).eval, (s.regs.get .a5).eval, (s.regs.get .a3).eval, s.mem)
+  let e2Lo := u64Lo l2 + ((u64Lo l1_1).ushiftRight 25 ||| (u64Hi l1_1 <<< 7))
+  let e6Lo := u64Lo l6 + ((u64Lo l5_1).ushiftRight 25 ||| (u64Hi l5_1 <<< 7))
+  let sum2a (s : CryptoSymState) : ReduceCkpt2a :=
+    { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+      rA  := { t0 := (s.regs.get .t0).eval, t1 := (s.regs.get .t1).eval,
+               a6 := (s.regs.get .a6).eval, a7 := (s.regs.get .a7).eval,
+               s2 := (s.regs.get .s2).eval, t5 := (s.regs.get .t5).eval,
+               s6 := (s.regs.get .s6).eval, s4 := (s.regs.get .s4).eval,
+               t2 := (s.regs.get .t2).eval, a2 := (s.regs.get .a2).eval,
+               s0 := (s.regs.get .s0).eval }
+      t6 := (s.regs.get .t6).eval, a5 := (s.regs.get .a5).eval,
+      a3 := (s.regs.get .a3).eval, mem := s.mem }
+  let exp2a : ReduceCkpt2a :=
+    { hdr := { pc := 0x6000_f3dc#32, sp := spBase + 0#32,
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+      rA  := { t0 := u64Lo l1_1, t1 := u64Lo l5_1, a6 := u64Lo l0, a7 := u64Lo l4,
+               s2 := u64Lo l3, t5 := u64Hi l3, s6 := u64Lo l7, s4 := u64Hi l7,
+               t2 := e2Lo,
+               a2 := (if e2Lo.ult (u64Lo l2) then 1#32 else 0#32) +
+                     ((u64Hi l1_1).ushiftRight 25 + u64Hi l2),
+               s0 := e2Lo.ushiftRight 26 }
+      t6 := e6Lo,
+      a5 := ((u64Hi l5_1).ushiftRight 25 + u64Hi l6) +
+            (if e6Lo.ult (u64Lo l6) then 1#32 else 0#32),
+      a3 := e6Lo.ushiftRight 26, mem := m1 }
   have hSum2a : (cryptoSymTrace (tr_fe2625_reduce_2.take 17) ⟨0x6000_f3a8#32, r1c, m1⟩).map sum2a =
-      some (0x6000_f3dc#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, ra,
-            u64Lo l1_1, u64Lo l5_1, u64Lo l0, u64Lo l4,
-            u64Lo l3, u64Hi l3, u64Lo l7, u64Hi l7,
-            u64Lo l2 + ((u64Lo l1_1).ushiftRight 25 ||| (u64Hi l1_1 <<< 7)),
-            (if (u64Lo l2 + ((u64Lo l1_1).ushiftRight 25 ||| (u64Hi l1_1 <<< 7))).ult (u64Lo l2)
-              then 1#32 else 0#32) + ((u64Hi l1_1).ushiftRight 25 + u64Hi l2),
-            (u64Lo l2 + ((u64Lo l1_1).ushiftRight 25 ||| (u64Hi l1_1 <<< 7))).ushiftRight 26,
-            u64Lo l6 + ((u64Lo l5_1).ushiftRight 25 ||| (u64Hi l5_1 <<< 7)),
-            ((u64Hi l5_1).ushiftRight 25 + u64Hi l6) +
-              (if (u64Lo l6 + ((u64Lo l5_1).ushiftRight 25 ||| (u64Hi l5_1 <<< 7))).ult (u64Lo l6)
-                then 1#32 else 0#32),
-            (u64Lo l6 + ((u64Lo l5_1).ushiftRight 25 ||| (u64Hi l5_1 <<< 7))).ushiftRight 26,
-            m1) := rfl
+      some exp2a := rfl
   obtain ⟨cs2a, hTr2a, hR2a⟩ := option_map_some_exists hSum2a
-  dsimp only [sum2a] at hR2a; simp only [Prod.mk.injEq] at hR2a
-  rcases hR2a with ⟨c2aPc, c2aSp, c2aA0, c2aA1, c2aRa, c2aT0, c2aT1, c2aA6, c2aA7,
-    c2aS2, c2aT5, c2aS6, c2aS4, c2aT2, c2aA2, c2aS0, c2aT6, c2aA5, c2aA3, c2aMem⟩
+  have c2aPc : cs2a.pc = 0x6000_f3dc#32 := congrArg (fun c => c.hdr.pc) hR2a
+  have c2aSp : (cs2a.regs.get .sp).eval = spBase + 0#32 := congrArg (fun c => c.hdr.sp) hR2a
+  have c2aA0 : (cs2a.regs.get .a0).eval = pOut + 0#32 := congrArg (fun c => c.hdr.a0) hR2a
+  have c2aA1 : (cs2a.regs.get .a1).eval = pIn + 0#32 := congrArg (fun c => c.hdr.a1) hR2a
+  have c2aRa : (cs2a.regs.get .ra).eval = ra := congrArg (fun c => c.hdr.ra) hR2a
+  have c2aT0 : (cs2a.regs.get .t0).eval = u64Lo l1_1 := congrArg (fun c => c.rA.t0) hR2a
+  have c2aT1 : (cs2a.regs.get .t1).eval = u64Lo l5_1 := congrArg (fun c => c.rA.t1) hR2a
+  have c2aA6 : (cs2a.regs.get .a6).eval = u64Lo l0 := congrArg (fun c => c.rA.a6) hR2a
+  have c2aA7 : (cs2a.regs.get .a7).eval = u64Lo l4 := congrArg (fun c => c.rA.a7) hR2a
+  have c2aS2 : (cs2a.regs.get .s2).eval = u64Lo l3 := congrArg (fun c => c.rA.s2) hR2a
+  have c2aT5 : (cs2a.regs.get .t5).eval = u64Hi l3 := congrArg (fun c => c.rA.t5) hR2a
+  have c2aS6 : (cs2a.regs.get .s6).eval = u64Lo l7 := congrArg (fun c => c.rA.s6) hR2a
+  have c2aS4 : (cs2a.regs.get .s4).eval = u64Hi l7 := congrArg (fun c => c.rA.s4) hR2a
+  have c2aT2 : (cs2a.regs.get .t2).eval = e2Lo := congrArg (fun c => c.rA.t2) hR2a
+  have c2aA2 : (cs2a.regs.get .a2).eval =
+      (if e2Lo.ult (u64Lo l2) then 1#32 else 0#32) + ((u64Hi l1_1).ushiftRight 25 + u64Hi l2) :=
+    congrArg (fun c => c.rA.a2) hR2a
+  have c2aS0 : (cs2a.regs.get .s0).eval = e2Lo.ushiftRight 26 := congrArg (fun c => c.rA.s0) hR2a
+  have c2aT6 : (cs2a.regs.get .t6).eval = e6Lo := congrArg ReduceCkpt2a.t6 hR2a
+  have c2aA5 : (cs2a.regs.get .a5).eval =
+      ((u64Hi l5_1).ushiftRight 25 + u64Hi l6) + (if e6Lo.ult (u64Lo l6) then 1#32 else 0#32) :=
+    congrArg ReduceCkpt2a.a5 hR2a
+  have c2aA3 : (cs2a.regs.get .a3).eval = e6Lo.ushiftRight 26 := congrArg ReduceCkpt2a.a3 hR2a
+  have c2aMem : cs2a.mem = m1 := congrArg ReduceCkpt2a.mem hR2a
   obtain ⟨st2a, hB2a, hLog2a, hPc2a, hRegs2a, hMem2a⟩ := cryptoSymTrace_sound env _ hChk2.1
     ⟨hPc1.trans (congrArg pc64 c1Pc), hAg1c, hStack1Eq ▸ hMem1⟩ hTr2a
+  have he2Lo : e2Lo = u64Lo l2 + u64Lo (l1_1.ushiftRight 25) := by
+    dsimp only [e2Lo]; rw [u64_shr_lo l1_1 25 (by decide) (by decide)]
+  have he6Lo : e6Lo = u64Lo l6 + u64Lo (l5_1.ushiftRight 25) := by
+    dsimp only [e6Lo]; rw [u64_shr_lo l5_1 25 (by decide) (by decide)]
   have h2a_t2 : st2a.mach.data.regs.get .t2 = u64Lo l2_1 := by
-    rw [(hRegs2a .t2).1, c2aT2, u64_shr_lo l1_1 25 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs2a .t2).1, c2aT2, he2Lo, u64_add_lo]
   have h2a_a2 : st2a.mach.data.regs.get .a2 = u64Hi l2_1 := by
-    rw [(hRegs2a .a2).1, c2aA2, u64_shr_lo l1_1 25 (by decide) (by decide),
-        u64_shr_hi l1_1 25 (by decide), u64_add_hi_comm_inner]
+    rw [(hRegs2a .a2).1, c2aA2, he2Lo, u64_shr_hi l1_1 25 (by decide), u64_add_hi_comm_inner]
   have h2a_s0 : st2a.mach.data.regs.get .s0 = (u64Lo l2_1).ushiftRight 26 := by
-    rw [(hRegs2a .s0).1, c2aS0, u64_shr_lo l1_1 25 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs2a .s0).1, c2aS0, he2Lo, u64_add_lo]
   have h2a_t6 : st2a.mach.data.regs.get .t6 = u64Lo l6_1 := by
-    rw [(hRegs2a .t6).1, c2aT6, u64_shr_lo l5_1 25 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs2a .t6).1, c2aT6, he6Lo, u64_add_lo]
   have h2a_a5 : st2a.mach.data.regs.get .a5 = u64Hi l6_1 := by
-    rw [(hRegs2a .a5).1, c2aA5, u64_shr_lo l5_1 25 (by decide) (by decide),
-        u64_shr_hi l5_1 25 (by decide), u64_add_hi_comm_sum]
+    rw [(hRegs2a .a5).1, c2aA5, he6Lo, u64_shr_hi l5_1 25 (by decide), u64_add_hi_comm_sum]
   have h2a_a3 : st2a.mach.data.regs.get .a3 = (u64Lo l6_1).ushiftRight 26 := by
-    rw [(hRegs2a .a3).1, c2aA3, u64_shr_lo l5_1 25 (by decide) (by decide), u64_add_lo]
+    rw [(hRegs2a .a3).1, c2aA3, he6Lo, u64_add_lo]
   let r2ac : CryptoRegs := mkCryptoRegs st2a.mach.data.regs
     [(.sp, .ptr 0 spBase 0#32), (.a0, .ptr 1 pOut 0#32), (.a1, .ptr 2 pIn 0#32), (.ra, .val ra),
      (.t0, .val (u64Lo l1_1)), (.t1, .val (u64Lo l5_1)), (.a6, .val (u64Lo l0)),
@@ -1651,57 +1983,76 @@ private theorem fe2625_reduce_chunks12 (env : MmioEnv 32)
     · exact ⟨by simp, h2a_t6, trivial⟩
     · exact ⟨by simp, h2a_a5, trivial⟩
     · exact ⟨by simp, h2a_a3, trivial⟩
-  let sum2b (s : CryptoSymState) :=
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .a0).eval, (s.regs.get .a1).eval,
-     (s.regs.get .ra).eval,
-     (s.regs.get .t0).eval, (s.regs.get .t1).eval, (s.regs.get .a6).eval, (s.regs.get .a7).eval,
-     (s.regs.get .t2).eval, (s.regs.get .t6).eval,
-     (s.regs.get .s5).eval, (s.regs.get .a2).eval, (s.regs.get .s3).eval, (s.regs.get .s4).eval,
-     (s.regs.get .t3).eval, (s.regs.get .t4).eval, s.mem)
+  let e3Lo := u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26)
+  let e3Hi := ((u64Hi l2_1).ushiftRight 26 + u64Hi l3) +
+    (if e3Lo.ult (u64Lo l3) then 1#32 else 0#32)
+  let e7Lo := u64Lo l7 + ((u64Lo l6_1).ushiftRight 26 ||| (u64Hi l6_1 <<< 6))
+  let e7Hi := (u64Hi l7 + (u64Hi l6_1).ushiftRight 26) +
+    (if e7Lo.ult (u64Lo l7) then 1#32 else 0#32)
+  let sum2b (s : CryptoSymState) : ReduceCkpt2b :=
+    { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+      r   := { t0 := (s.regs.get .t0).eval, t1 := (s.regs.get .t1).eval,
+               a6 := (s.regs.get .a6).eval, a7 := (s.regs.get .a7).eval,
+               t2 := (s.regs.get .t2).eval, t6 := (s.regs.get .t6).eval,
+               s5 := (s.regs.get .s5).eval, a2 := (s.regs.get .a2).eval,
+               s3 := (s.regs.get .s3).eval, s4 := (s.regs.get .s4).eval,
+               t3 := (s.regs.get .t3).eval, t4 := (s.regs.get .t4).eval }
+      mem := s.mem }
+  let exp2b : ReduceCkpt2b :=
+    { hdr := { pc := 0x6000_f41c#32, sp := spBase + 0#32,
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+      r   := { t0 := u64Lo l1_1, t1 := u64Lo l5_1, a6 := u64Lo l0, a7 := u64Lo l4,
+               t2 := u64Lo l2_1, t6 := u64Lo l6_1, s5 := e3Lo, a2 := e3Hi,
+               s3 := e7Lo, s4 := e7Hi,
+               t3 := e3Lo.ushiftRight 25 ||| (e3Hi <<< 7),
+               t4 := e7Lo.ushiftRight 25 ||| (e7Hi <<< 7) }
+      mem := m1 }
   have hSum2b : (cryptoSymTrace (tr_fe2625_reduce_2.drop 17) ⟨0x6000_f3dc#32, r2ac, m1⟩).map sum2b =
-      some (0x6000_f41c#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, ra,
-            u64Lo l1_1, u64Lo l5_1, u64Lo l0, u64Lo l4, u64Lo l2_1, u64Lo l6_1,
-            u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26),
-            ((u64Hi l2_1).ushiftRight 26 + u64Hi l3) +
-              (if (u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26)).ult (u64Lo l3)
-                then 1#32 else 0#32),
-            u64Lo l7 + ((u64Lo l6_1).ushiftRight 26 ||| (u64Hi l6_1 <<< 6)),
-            (u64Hi l7 + (u64Hi l6_1).ushiftRight 26) +
-              (if (u64Lo l7 + ((u64Lo l6_1).ushiftRight 26 ||| (u64Hi l6_1 <<< 6))).ult (u64Lo l7)
-                then 1#32 else 0#32),
-            (u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26)).ushiftRight 25 |||
-              ((((u64Hi l2_1).ushiftRight 26 + u64Hi l3) +
-                (if (u64Lo l3 + ((u64Hi l2_1 <<< 6) ||| (u64Lo l2_1).ushiftRight 26)).ult (u64Lo l3)
-                  then 1#32 else 0#32)) <<< 7),
-            (u64Lo l7 + ((u64Lo l6_1).ushiftRight 26 ||| (u64Hi l6_1 <<< 6))).ushiftRight 25 |||
-              (((u64Hi l7 + (u64Hi l6_1).ushiftRight 26) +
-                (if (u64Lo l7 + ((u64Lo l6_1).ushiftRight 26 ||| (u64Hi l6_1 <<< 6))).ult (u64Lo l7)
-                  then 1#32 else 0#32)) <<< 7),
-            m1) := rfl
+      some exp2b := rfl
   obtain ⟨cs2b, hTr2b, hR2b⟩ := option_map_some_exists hSum2b
-  dsimp only [sum2b] at hR2b; simp only [Prod.mk.injEq] at hR2b
-  rcases hR2b with ⟨c2bPc, c2bSp, c2bA0, c2bA1, c2bRa, c2bT0, c2bT1, c2bA6, c2bA7,
-    c2bT2, c2bT6, c2bS5, c2bA2, c2bS3, c2bS4, c2bT3, c2bT4, c2bMem⟩
+  have c2bPc : cs2b.pc = 0x6000_f41c#32 := congrArg (fun c => c.hdr.pc) hR2b
+  have c2bSp : (cs2b.regs.get .sp).eval = spBase + 0#32 := congrArg (fun c => c.hdr.sp) hR2b
+  have c2bA0 : (cs2b.regs.get .a0).eval = pOut + 0#32 := congrArg (fun c => c.hdr.a0) hR2b
+  have c2bA1 : (cs2b.regs.get .a1).eval = pIn + 0#32 := congrArg (fun c => c.hdr.a1) hR2b
+  have c2bRa : (cs2b.regs.get .ra).eval = ra := congrArg (fun c => c.hdr.ra) hR2b
+  have c2bT0 : (cs2b.regs.get .t0).eval = u64Lo l1_1 := congrArg (fun c => c.r.t0) hR2b
+  have c2bT1 : (cs2b.regs.get .t1).eval = u64Lo l5_1 := congrArg (fun c => c.r.t1) hR2b
+  have c2bA6 : (cs2b.regs.get .a6).eval = u64Lo l0 := congrArg (fun c => c.r.a6) hR2b
+  have c2bA7 : (cs2b.regs.get .a7).eval = u64Lo l4 := congrArg (fun c => c.r.a7) hR2b
+  have c2bT2 : (cs2b.regs.get .t2).eval = u64Lo l2_1 := congrArg (fun c => c.r.t2) hR2b
+  have c2bT6 : (cs2b.regs.get .t6).eval = u64Lo l6_1 := congrArg (fun c => c.r.t6) hR2b
+  have c2bS5 : (cs2b.regs.get .s5).eval = e3Lo := congrArg (fun c => c.r.s5) hR2b
+  have c2bA2 : (cs2b.regs.get .a2).eval = e3Hi := congrArg (fun c => c.r.a2) hR2b
+  have c2bS3 : (cs2b.regs.get .s3).eval = e7Lo := congrArg (fun c => c.r.s3) hR2b
+  have c2bS4 : (cs2b.regs.get .s4).eval = e7Hi := congrArg (fun c => c.r.s4) hR2b
+  have c2bT3 : (cs2b.regs.get .t3).eval = e3Lo.ushiftRight 25 ||| (e3Hi <<< 7) :=
+    congrArg (fun c => c.r.t3) hR2b
+  have c2bT4 : (cs2b.regs.get .t4).eval = e7Lo.ushiftRight 25 ||| (e7Hi <<< 7) :=
+    congrArg (fun c => c.r.t4) hR2b
+  have c2bMem : cs2b.mem = m1 := congrArg ReduceCkpt2b.mem hR2b
   obtain ⟨st2b, hB2b, hLog2b, hPc2b, hRegs2b, hMem2b⟩ := cryptoSymTrace_sound env _ hChk2.2
     ⟨hPc2a.trans (congrArg pc64 c2aPc), hAg2ac, c2aMem ▸ hMem2a⟩ hTr2b
+  have he3Lo' : e3Lo = u64Lo l3 + u64Lo (l2_1.ushiftRight 26) := by
+    dsimp only [e3Lo]; rw [u64_shr_lo' l2_1 26 (by decide) (by decide)]
+  have he3Lo : e3Lo = u64Lo l3_1 := by rw [he3Lo', u64_add_lo]
+  have he3Hi : e3Hi = u64Hi l3_1 := by
+    dsimp only [e3Hi]; rw [he3Lo', u64_shr_hi l2_1 26 (by decide), u64_add_hi_comm_sum]
+  have he7Lo' : e7Lo = u64Lo l7 + u64Lo (l6_1.ushiftRight 26) := by
+    dsimp only [e7Lo]; rw [u64_shr_lo l6_1 26 (by decide) (by decide)]
+  have he7Lo : e7Lo = u64Lo l7_1 := by rw [he7Lo', u64_add_lo]
+  have he7Hi : e7Hi = u64Hi l7_1 := by
+    dsimp only [e7Hi]; rw [he7Lo', u64_shr_hi l6_1 26 (by decide), u64_add_hi_r]
   refine ⟨st2b, stackW1, hB1.trans (hB2a.trans hB2b), by rw [hLog2b, hLog2a, hLog1],
     hPc2b.trans (congrArg pc64 c2bPc), by rw [c2bMem] at hMem2b; exact hMem2b, hStackVals,
     (hRegs2b .sp).1.trans c2bSp, (hRegs2b .a0).1.trans c2bA0, (hRegs2b .a1).1.trans c2bA1,
     (hRegs2b .ra).1.trans c2bRa, (hRegs2b .t0).1.trans c2bT0, (hRegs2b .t1).1.trans c2bT1,
     (hRegs2b .a6).1.trans c2bA6, (hRegs2b .a7).1.trans c2bA7,
-    (hRegs2b .t2).1.trans c2bT2, (hRegs2b .t6).1.trans c2bT6, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [(hRegs2b .s5).1, c2bS5, u64_shr_lo' l2_1 26 (by decide) (by decide), u64_add_lo]
-  · rw [(hRegs2b .a2).1, c2bA2, u64_shr_lo' l2_1 26 (by decide) (by decide),
-        u64_shr_hi l2_1 26 (by decide), u64_add_hi_comm_sum]
-  · rw [(hRegs2b .s3).1, c2bS3, u64_shr_lo l6_1 26 (by decide) (by decide), u64_add_lo]
-  · rw [(hRegs2b .s4).1, c2bS4, u64_shr_lo l6_1 26 (by decide) (by decide),
-        u64_shr_hi l6_1 26 (by decide), u64_add_hi_r]
-  · rw [(hRegs2b .t3).1, c2bT3, u64_shr_lo' l2_1 26 (by decide) (by decide),
-        u64_shr_hi l2_1 26 (by decide), u64_add_hi_comm_sum, u64_add_lo,
-        u64_shr_lo l3_1 25 (by decide) (by decide)]
-  · rw [(hRegs2b .t4).1, c2bT4, u64_shr_lo l6_1 26 (by decide) (by decide),
-        u64_shr_hi l6_1 26 (by decide), u64_add_hi_r, u64_add_lo,
-        u64_shr_lo l7_1 25 (by decide) (by decide)]
+    (hRegs2b .t2).1.trans c2bT2, (hRegs2b .t6).1.trans c2bT6,
+    (hRegs2b .s5).1.trans (c2bS5.trans he3Lo), (hRegs2b .a2).1.trans (c2bA2.trans he3Hi),
+    (hRegs2b .s3).1.trans (c2bS3.trans he7Lo), (hRegs2b .s4).1.trans (c2bS4.trans he7Hi),
+    by rw [(hRegs2b .t3).1, c2bT3, he3Lo, he3Hi, u64_shr_lo l3_1 25 (by decide) (by decide)],
+    by rw [(hRegs2b .t4).1, c2bT4, he7Lo, he7Hi, u64_shr_lo l7_1 25 (by decide) (by decide)]⟩
 
 /-- **Universal 178-Step Machine-Code Proof of `FieldElement2625::reduce`
 (`0x6000_f326..0x6000_f554`, 178 strictly branchless RV32IMC insns directly on `bao1x-boot0.img`):**
@@ -1801,34 +2152,69 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let e4Lo := (u64Lo l4 &&& m26Expr) + u64Lo (l3_1.ushiftRight 25)
   let e4Hi := (u64Hi l3_1).ushiftRight 25 +
     (if e4Lo.ult (u64Lo l4 &&& m26Expr) then 1#32 else 0#32)
-  let sum3 (s : CryptoSymState) :=
+  let sum3 (s : CryptoSymState) : ReduceCkpt3 :=
     let w1 := match s.mem.r1 with | .word _ _ w => w | _ => outInit
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .a0).eval, (s.regs.get .a1).eval,
-     (s.regs.get .ra).eval,
-     (s.regs.get .a4).eval, (s.regs.get .t5).eval,
-     (s.regs.get .t4).eval, (s.regs.get .a7).eval, (s.regs.get .a6).eval, (s.regs.get .t0).eval,
-     (s.regs.get .t1).eval, (s.regs.get .a5).eval, (s.regs.get .t2).eval, (s.regs.get .s0).eval,
-     s.mem.r0, s.mem.r1.base, s.mem.r1.size,
-     (match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false),
-     s.mem.r2.base, s.mem.r2.size,
-     (match s.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false),
-     [w1 4, w1 5, w1 6, w1 7])
+    { hdr := { pc := s.pc, sp := (s.regs.get .sp).eval, a0 := (s.regs.get .a0).eval,
+               a1 := (s.regs.get .a1).eval, ra := (s.regs.get .ra).eval }
+      r   := { a4 := (s.regs.get .a4).eval, t5 := (s.regs.get .t5).eval,
+               t4 := (s.regs.get .t4).eval, a7 := (s.regs.get .a7).eval,
+               a6 := (s.regs.get .a6).eval, t0 := (s.regs.get .t0).eval,
+               t1 := (s.regs.get .t1).eval, a5 := (s.regs.get .a5).eval,
+               t2 := (s.regs.get .t2).eval, s0 := (s.regs.get .s0).eval }
+      mem := { r0 := s.mem.r0, r1B := s.mem.r1.base, r1S := s.mem.r1.size,
+               r1K := match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false,
+               r2B := s.mem.r2.base, r2S := s.mem.r2.size,
+               r2K := match s.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false,
+               out := [w1 4, w1 5, w1 6, w1 7] } }
+  let exp3 : ReduceCkpt3 :=
+    { hdr := { pc := 0x6000_f4f0#32, sp := spBase + 0#32,
+               a0 := pOut + 0#32, a1 := pIn + 0#32, ra := ra }
+      r   := { a4 := m26Expr, t5 := 0#32 + (19 : Int64).toBitVec.setWidth 32,
+               t4 := u64Lo l0 &&& m26Expr, a7 := u64Lo l1_1 &&& m25Expr,
+               a6 := u64Lo l2_1 &&& m26Expr, t0 := u64Lo l3_1 &&& m25Expr,
+               t1 := e8Lo &&& m26Expr, a5 := e9Lo &&& m25Expr,
+               t2 := (if e9Lo.ult (inW 18) then 1#32 else 0#32) + (e8Hi.ushiftRight 26 + inW 19),
+               s0 := e9Lo.ushiftRight 25 }
+      mem := { r0 := .word spBase 8 stackW1, r1B := pOut, r1S := 40, r1K := true,
+               r2B := pIn, r2S := 80, r2K := true,
+               out := [e4Lo &&& m26Expr,
+                       (e4Lo.ushiftRight 26 ||| (e4Hi <<< 6)) + (u64Lo l5_1 &&& m25Expr),
+                       u64Lo l6_1 &&& m26Expr, u64Lo l7_1 &&& m25Expr] } }
   have hSum3 : (cryptoSymTrace tr_fe2625_reduce_3 ⟨0x6000_f41c#32, r2bc, m1⟩).map sum3 =
-      some (0x6000_f4f0#32, spBase + 0#32, pOut + 0#32, pIn + 0#32, ra,
-            m26Expr, 0#32 + (19 : Int64).toBitVec.setWidth 32,
-            u64Lo l0 &&& m26Expr, u64Lo l1_1 &&& m25Expr,
-            u64Lo l2_1 &&& m26Expr, u64Lo l3_1 &&& m25Expr,
-            e8Lo &&& m26Expr, e9Lo &&& m25Expr,
-            (if e9Lo.ult (inW 18) then 1#32 else 0#32) + (e8Hi.ushiftRight 26 + inW 19),
-            e9Lo.ushiftRight 25,
-            .word spBase 8 stackW1, pOut, 40, true, pIn, 80, true,
-            [e4Lo &&& m26Expr,
-             (e4Lo.ushiftRight 26 ||| (e4Hi <<< 6)) + (u64Lo l5_1 &&& m25Expr),
-             u64Lo l6_1 &&& m26Expr, u64Lo l7_1 &&& m25Expr]) := rfl
+      some exp3 := rfl
   obtain ⟨cs3, hTr3, hR3⟩ := option_map_some_exists hSum3
-  dsimp only [sum3] at hR3; simp only [Prod.mk.injEq] at hR3
-  rcases hR3 with ⟨c3Pc, c3Sp, c3A0, c3A1, c3Ra, c3A4, c3T5, c3T4, c3A7, c3A6, c3T0,
-    c3T1, c3A5, c3T2, c3S0, c3R0, c3R1B, c3R1S, c3R1K, c3R2B, c3R2S, c3R2K, c3Out⟩
+  let outW3 := match cs3.mem.r1 with | .word _ _ w => w | _ => outInit
+  let inW3 := match cs3.mem.r2 with | .word _ _ w => w | _ => inW
+  have c3Pc : cs3.pc = 0x6000_f4f0#32 := congrArg (fun c => c.hdr.pc) hR3
+  have c3Sp : (cs3.regs.get .sp).eval = spBase + 0#32 := congrArg (fun c => c.hdr.sp) hR3
+  have c3A0 : (cs3.regs.get .a0).eval = pOut + 0#32 := congrArg (fun c => c.hdr.a0) hR3
+  have c3A1 : (cs3.regs.get .a1).eval = pIn + 0#32 := congrArg (fun c => c.hdr.a1) hR3
+  have c3Ra : (cs3.regs.get .ra).eval = ra := congrArg (fun c => c.hdr.ra) hR3
+  have c3A4 : (cs3.regs.get .a4).eval = m26Expr := congrArg (fun c => c.r.a4) hR3
+  have c3T5 : (cs3.regs.get .t5).eval = 0#32 + (19 : Int64).toBitVec.setWidth 32 :=
+    congrArg (fun c => c.r.t5) hR3
+  have c3T4 : (cs3.regs.get .t4).eval = u64Lo l0 &&& m26Expr := congrArg (fun c => c.r.t4) hR3
+  have c3A7 : (cs3.regs.get .a7).eval = u64Lo l1_1 &&& m25Expr := congrArg (fun c => c.r.a7) hR3
+  have c3A6 : (cs3.regs.get .a6).eval = u64Lo l2_1 &&& m26Expr := congrArg (fun c => c.r.a6) hR3
+  have c3T0 : (cs3.regs.get .t0).eval = u64Lo l3_1 &&& m25Expr := congrArg (fun c => c.r.t0) hR3
+  have c3T1 : (cs3.regs.get .t1).eval = e8Lo &&& m26Expr := congrArg (fun c => c.r.t1) hR3
+  have c3A5 : (cs3.regs.get .a5).eval = e9Lo &&& m25Expr := congrArg (fun c => c.r.a5) hR3
+  have c3T2 : (cs3.regs.get .t2).eval =
+      (if e9Lo.ult (inW 18) then 1#32 else 0#32) + (e8Hi.ushiftRight 26 + inW 19) :=
+    congrArg (fun c => c.r.t2) hR3
+  have c3S0 : (cs3.regs.get .s0).eval = e9Lo.ushiftRight 25 := congrArg (fun c => c.r.s0) hR3
+  have c3R0 : cs3.mem.r0 = .word spBase 8 stackW1 := congrArg (fun c => c.mem.r0) hR3
+  have c3R1B : cs3.mem.r1.base = pOut := congrArg (fun c => c.mem.r1B) hR3
+  have c3R1S : cs3.mem.r1.size = 40 := congrArg (fun c => c.mem.r1S) hR3
+  have c3R1K : (match cs3.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
+    congrArg (fun c => c.mem.r1K) hR3
+  have c3R2B : cs3.mem.r2.base = pIn := congrArg (fun c => c.mem.r2B) hR3
+  have c3R2S : cs3.mem.r2.size = 80 := congrArg (fun c => c.mem.r2S) hR3
+  have c3R2K : (match cs3.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
+    congrArg (fun c => c.mem.r2K) hR3
+  have c3Out : [outW3 4, outW3 5, outW3 6, outW3 7] =
+      [e4Lo &&& m26Expr, (e4Lo.ushiftRight 26 ||| (e4Hi <<< 6)) + (u64Lo l5_1 &&& m25Expr),
+       u64Lo l6_1 &&& m26Expr, u64Lo l7_1 &&& m25Expr] := congrArg (fun c => c.mem.out) hR3
   obtain ⟨st3, hB3, hLog3, hPc3, hRegs3, hMem3⟩ := cryptoSymTrace_sound env tr_fe2625_reduce_3
     chk_fe2625_reduce_3 ⟨hPc2b, hAg2bc, hMem2b⟩ hTr3
   have hm26Eq : m26Expr = m26 := rfl
@@ -1854,24 +2240,9 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
     rw [(hRegs3 .t2).1, c3T2, he9Lo, he8Hi, hi18, hi19, u64_shr_hi l8_1 26 (by decide)]
     have h1 : u64Lo l9_1 = u64Lo l9 + u64Lo (l8_1.ushiftRight 26) := (u64_add_lo _ _).symm
     rw [h1]; exact u64_add_hi_comm_inner l9 (l8_1.ushiftRight 26)
-  let outW3 := match cs3.mem.r1 with | .word _ _ w => w | _ => outInit
-  let inW3 := match cs3.mem.r2 with | .word _ _ w => w | _ => inW
-  have hMem3Eq : cs3.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outW3, .word pIn 20 inW3⟩ := by
-    have h1E : cs3.mem.r1 = .word pOut 10 outW3 := by
-      dsimp only [outW3]; cases h : cs3.mem.r1 with
-      | byte _ _ _ => rw [h] at c3R1K; cases c3R1K
-      | word b n w =>
-        rw [h] at c3R1B c3R1S; dsimp only [CryptoRegion.base, CryptoRegion.size] at c3R1B c3R1S
-        subst c3R1B; have : n = 10 := by omega
-        subst this; rfl
-    have h2E : cs3.mem.r2 = .word pIn 20 inW3 := by
-      dsimp only [inW3]; cases h : cs3.mem.r2 with
-      | byte _ _ _ => rw [h] at c3R2K; cases c3R2K
-      | word b n w =>
-        rw [h] at c3R2B c3R2S; dsimp only [CryptoRegion.base, CryptoRegion.size] at c3R2B c3R2S
-        subst c3R2B; have : n = 20 := by omega
-        subst this; rfl
-    cases hm : cs3.mem; rw [hm] at c3R0 h1E h2E; simp only at c3R0 h1E h2E; rw [c3R0, h1E, h2E]
+  have hMem3Eq : cs3.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outW3, .word pIn 20 inW3⟩ :=
+    cryptoMem_eq c3R0 (cryptoRegion_eq_word 10 outInit c3R1B c3R1S c3R1K)
+      (cryptoRegion_eq_word 20 inW c3R2B c3R2S c3R2K)
   have hOut4567 : [outW3 4, outW3 5, outW3 6, outW3 7] =
       [u64Lo l4_3, u64Lo l5_3, u64Lo l6_2, u64Lo l7_2] := by
     rw [c3Out, he4Lo, he4Hi, hm26Eq, hm25Eq]; dsimp only [m26, m25]
@@ -1916,48 +2287,55 @@ public theorem bao1xBoot0_fe2625_reduce_mod_p25519 (env : MmioEnv 32)
   let e0Lo := u64Lo l0_1 + p19Lo
   let e0Hi := (if e0Lo.ult p19Lo then 1#32 else 0#32) + p19Hi
   let calRegs : List Reg := [.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7]
-  let sum4 (s : CryptoSymState) :=
+  let sum4 (s : CryptoSymState) : ReduceCkpt4 :=
     let w1 := match s.mem.r1 with | .word _ _ w => w | _ => outW3
-    (s.pc, (s.regs.get .sp).eval, (s.regs.get .ra).eval,
-     calRegs.map (fun r => (s.regs.get r).eval), s.mem.r0,
-     s.mem.r1.base, s.mem.r1.size,
-     (match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false),
-     s.mem.r2.base, s.mem.r2.size,
-     (match s.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false),
-     (List.range 10).map w1)
+    { pc := s.pc, sp := (s.regs.get .sp).eval, ra := (s.regs.get .ra).eval,
+      cal := calRegs.map (fun r => (s.regs.get r).eval), r0 := s.mem.r0,
+      r1B := s.mem.r1.base, r1S := s.mem.r1.size,
+      r1K := match s.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false,
+      r2B := s.mem.r2.base, r2S := s.mem.r2.size,
+      r2K := match s.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false,
+      out := (List.range 10).map w1 }
+  let exp4 : ReduceCkpt4 :=
+    { pc := 0x6000_f554#32, sp := spBase + 32#32, ra := ra,
+      cal := [stackW1 7, stackW1 6, stackW1 5, stackW1 4,
+              stackW1 3, stackW1 2, stackW1 1, stackW1 0],
+      r0 := .word spBase 8 stackW1, r1B := pOut, r1S := 40, r1K := true,
+      r2B := pIn, r2S := 80, r2K := true,
+      out := [e0Lo &&& m26, u64Lo l1_2 + ((e0Hi <<< 6) ||| e0Lo.ushiftRight 26),
+              u64Lo l2_2, u64Lo l3_2, outW3 4, outW3 5, outW3 6, outW3 7,
+              u64Lo l8_2, u64Lo l9_2] }
   have hSum4 : (cryptoSymTrace tr_fe2625_reduce_4 ⟨0x6000_f4f0#32, r3c, m3⟩).map sum4 =
-      some (0x6000_f554#32, spBase + 32#32, ra,
-            [stackW1 7, stackW1 6, stackW1 5, stackW1 4,
-             stackW1 3, stackW1 2, stackW1 1, stackW1 0],
-            .word spBase 8 stackW1, pOut, 40, true, pIn, 80, true,
-            [e0Lo &&& m26, u64Lo l1_2 + ((e0Hi <<< 6) ||| e0Lo.ushiftRight 26),
-             u64Lo l2_2, u64Lo l3_2, outW3 4, outW3 5, outW3 6, outW3 7,
-             u64Lo l8_2, u64Lo l9_2]) := rfl
+      some exp4 := rfl
   obtain ⟨cs4, hTr4, hR4⟩ := option_map_some_exists hSum4
-  dsimp only [sum4] at hR4; simp only [Prod.mk.injEq] at hR4
-  rcases hR4 with ⟨c4Pc, c4Sp, c4Ra, c4Cal, c4R0, c4R1B, c4R1S, c4R1K, c4R2B, c4R2S, c4R2K, c4Out⟩
+  let outW := match cs4.mem.r1 with | .word _ _ w => w | _ => outW3
+  let inW' := match cs4.mem.r2 with | .word _ _ w => w | _ => inW3
+  have c4Pc : cs4.pc = 0x6000_f554#32 := congrArg ReduceCkpt4.pc hR4
+  have c4Sp : (cs4.regs.get .sp).eval = spBase + 32#32 := congrArg ReduceCkpt4.sp hR4
+  have c4Ra : (cs4.regs.get .ra).eval = ra := congrArg ReduceCkpt4.ra hR4
+  have c4Cal : calRegs.map (fun r => (cs4.regs.get r).eval) =
+      [stackW1 7, stackW1 6, stackW1 5, stackW1 4,
+       stackW1 3, stackW1 2, stackW1 1, stackW1 0] := congrArg ReduceCkpt4.cal hR4
+  have c4R0 : cs4.mem.r0 = .word spBase 8 stackW1 := congrArg ReduceCkpt4.r0 hR4
+  have c4R1B : cs4.mem.r1.base = pOut := congrArg ReduceCkpt4.r1B hR4
+  have c4R1S : cs4.mem.r1.size = 40 := congrArg ReduceCkpt4.r1S hR4
+  have c4R1K : (match cs4.mem.r1 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
+    congrArg ReduceCkpt4.r1K hR4
+  have c4R2B : cs4.mem.r2.base = pIn := congrArg ReduceCkpt4.r2B hR4
+  have c4R2S : cs4.mem.r2.size = 80 := congrArg ReduceCkpt4.r2S hR4
+  have c4R2K : (match cs4.mem.r2 with | .word _ _ _ => true | .byte _ _ _ => false) = true :=
+    congrArg ReduceCkpt4.r2K hR4
+  have c4Out : (List.range 10).map outW =
+      [e0Lo &&& m26, u64Lo l1_2 + ((e0Hi <<< 6) ||| e0Lo.ushiftRight 26),
+       u64Lo l2_2, u64Lo l3_2, outW3 4, outW3 5, outW3 6, outW3 7,
+       u64Lo l8_2, u64Lo l9_2] := congrArg ReduceCkpt4.out hR4
   obtain ⟨st4, hB4, hLog4, hPc4, hRegs4, hMem4⟩ := cryptoSymTrace_sound env tr_fe2625_reduce_4
     chk_fe2625_reduce_4 ⟨hPc3.trans (congrArg pc64 c3Pc), hAg3c, hMem3Eq ▸ hMem3⟩ hTr4
   obtain ⟨st5, hRet, hLog5, hPc5, hRegs5, hDmem5⟩ := boot0Step_ret env
     (hPc4.trans (congrArg pc64 c4Pc)) ((hRegs4 .ra).1.trans c4Ra) hRaAl boot0_ret_at_f554
-  let outW := match cs4.mem.r1 with | .word _ _ w => w | _ => outW3
-  let inW' := match cs4.mem.r2 with | .word _ _ w => w | _ => inW3
-  have hMem4Eq : cs4.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outW, .word pIn 20 inW'⟩ := by
-    have h1E : cs4.mem.r1 = .word pOut 10 outW := by
-      dsimp only [outW]; cases h : cs4.mem.r1 with
-      | byte _ _ _ => rw [h] at c4R1K; cases c4R1K
-      | word b n w =>
-        rw [h] at c4R1B c4R1S; dsimp only [CryptoRegion.base, CryptoRegion.size] at c4R1B c4R1S
-        subst c4R1B; have : n = 10 := by omega
-        subst this; rfl
-    have h2E : cs4.mem.r2 = .word pIn 20 inW' := by
-      dsimp only [inW']; cases h : cs4.mem.r2 with
-      | byte _ _ _ => rw [h] at c4R2K; cases c4R2K
-      | word b n w =>
-        rw [h] at c4R2B c4R2S; dsimp only [CryptoRegion.base, CryptoRegion.size] at c4R2B c4R2S
-        subst c4R2B; have : n = 20 := by omega
-        subst this; rfl
-    cases hm : cs4.mem; rw [hm] at c4R0 h1E h2E; simp only at c4R0 h1E h2E; rw [c4R0, h1E, h2E]
+  have hMem4Eq : cs4.mem = ⟨.word spBase 8 stackW1, .word pOut 10 outW, .word pIn 20 inW'⟩ :=
+    cryptoMem_eq c4R0 (cryptoRegion_eq_word 10 outW3 c4R1B c4R1S c4R1K)
+      (cryptoRegion_eq_word 20 inW3 c4R2B c4R2S c4R2K)
   have hc9Lo : c9Lo = u64Lo (l9_1.ushiftRight 25) := u64_shr_lo' l9_1 25 (by decide) (by decide)
   have hp19Lo : p19Lo = u64Lo (l9_1.ushiftRight 25 * 19#64) := by
     dsimp only [p19Lo]; rw [hc9Lo, u64_mul_lo]; rfl

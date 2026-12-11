@@ -693,6 +693,11 @@ if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
     timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT"
 fi
 
+if [ -f "$ROOT/scripts/check_boot0_bytes_sha256.py" ]; then
+  launch_step "3g" "== preflight: 3g. bao1xBoot0Bytes canonical SHA-256 guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_boot0_bytes_sha256.py" --root "$ROOT"
+fi
+
 launch_step "4" "" step_4_kissat_c0
 
 for i in "${!STEP_PIDS[@]}"; do

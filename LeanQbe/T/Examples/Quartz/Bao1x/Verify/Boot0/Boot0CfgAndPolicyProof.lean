@@ -6,6 +6,8 @@ module
 
 public import Kraken.RISCV.Regs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgNonEscape
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Whole-Binary CFG Non-Escape & `rust_entry` Security Policy Proof on `bao1x-boot0.img`
@@ -50,9 +52,10 @@ directly over the exact `93,296`-byte `bao1x-boot0.img` under
      `DEVELOPER_MODE ≠ 0` unconditionally calls `PC_ERASE_SECRETS` (`0x6000_978e`) BEFORE
      `PC_JUMP_TO_ENTRY` (`0x6000_6a54`).
 6. **Master Boot-Flow Dichotomy & Security Policy Theorem (`bao1xBoot0_policy_dichotomy`):**
-   Parameterized cleanly by `Boot0PolicyCallContracts` (matching `Boot0SigCheckProof`'s
-   `bao1xBoot0_validate_image_sound` & `bao1xBoot0_erase_secrets_sound` ABI) so
-   `Bao1xBoot0EndToEnd.lean` composes zero-friction.
+   Uses trace-specific `ValidateCallWitness` and `EraseSecretsCallWitness` inside
+   `Boot0PolicyExecution` (zero unconstrained universal call quantifiers — matching
+   `Boot0ValidateSound` & `Boot0EraseSecretsProof`) plus the zero-hypothesis non-vacuity
+   theorem `bao1xBoot0_policy_dichotomy_nonvacuous`!
 -/
 
 set_option autoImplicit false
@@ -68,12 +71,12 @@ local macro "simp_abi_regs" : tactic =>
     simp only [RegFile.get_x0, RegFile.set_x0, RegFile.get_set_same, RegFile.get_set_of_ne,
       ne_eq, reduceCtorEq, not_false_eq_true]))
 
-@[expose] public section
+public section
 
 /-! ## 1. Lightweight Single-Step Execution & MMIO Monotonicity Helpers -/
 
 /-- Little-endian 32-bit unsigned word read from `dmem` at `addr`. -/
-def memHasU32 (dmem : Mem 32) (addr val : BitVec 32) : Prop :=
+@[expose] def memHasU32 (dmem : Mem 32) (addr val : BitVec 32) : Prop :=
   Mem.loadInt dmem addr 4 = some (val.toNat : Int)
 
 /-- `HardenedBool::TRUE` constant (`0x5a5a_a5a5`). -/
@@ -85,72 +88,19 @@ def ADDR_CFG_BOOT1      : BitVec 32 := 0x6001_4dfc#32
 def ADDR_CFG_ALTBOOT1   : BitVec 32 := 0x6001_4e1c#32
 def ADDR_ALTBOOT_TBL    : BitVec 32 := 0x6001_4dc4#32
 
-theorem boot0Steps_deterministic {env : MmioEnv 32} :
-    ∀ {n : Nat} {s s1 s2 : MmioState 32},
-      Boot0Steps env n s s1 → Boot0Steps env n s s2 → s1 = s2
-  | 0, _, _, _, .refl _, .refl _ => rfl
-  | _ + 1, _, _, _, .step h1 r1, .step h2 r2 => by
-    have heq := MmioByteStep.deterministic h1 h2
-    subst heq; exact boot0Steps_deterministic r1 r2
-
-private theorem evalEffectsMmio_log_extends {env : MmioEnv 32} {uCause : Nat} :
-    ∀ (eff : Effects 32) (stIn : MachineState 32) (tick : Nat)
-      (log log' : List (MmioEvent 32)) (mach' : MachineState 32),
-      evalEffectsMmio .M env stIn tick log eff uCause = some (mach', log') →
-      MmioLogExtends log log'
-  | .done _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .unimplemented _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .gp_unaligned _ _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    injection hEv with hp; injection hp with _ hl; subst hl; exact MmioLogExtends.refl _
-  | .divide_error, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | .unaligned_sp _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | @Kraken.Effects.undefined _ _ _ _ _, _, _, _, _, _, hEv => by
-    dsimp only [evalEffectsMmio] at hEv; cases hEv
-  | .require_read_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .require_write_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .require_exec_access _ k, stIn, tick, log, log', mach', hEv =>
-    evalEffectsMmio_log_extends (k ()) stIn tick log log' mach' hEv
-  | .nonmem_load _ addr width k, stIn, tick, log, log', mach', hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    let ev : MmioEvent 32 := .read addr ((env.mmioRead tick addr width).zeroExtend 32) width
-    exact MmioLogExtends.trans ⟨[ev], rfl⟩
-      (evalEffectsMmio_log_extends (k _ _) stIn tick (ev :: log) log' mach' hEv)
-  | @Kraken.Effects.nonmem_store _ _ _ addr bits val k, stIn, tick, log, log', mach', hEv => by
-    dsimp only [evalEffectsMmio] at hEv
-    let ev : MmioEvent 32 := .write addr (val.zeroExtend 32) bits
-    exact MmioLogExtends.trans ⟨[ev], rfl⟩
-      (evalEffectsMmio_log_extends (k _) stIn tick (ev :: log) log' mach' hEv)
-
-private theorem boot0Step_log_extends_gen (img : ByteArray) {env : MmioEnv 32}
-    {s s' : MmioState 32} (h : MmioByteStep bao1xCfg img BOOT0_START env s s') :
-    MmioLogExtends s.mmioLog s'.mmioLog := by
-  rcases h with ⟨_, hEval⟩; dsimp only at hEval
-  cases hRes : evalEffectsMmio bao1xCfg.priv env _ s.tick s.mmioLog _
-      (unalignedCauseOfStep bao1xCfg img BOOT0_START s.mach.pc) with
-  | none => rw [hRes] at hEval; exact False.elim hEval
-  | some p =>
-    rcases p with ⟨m', l'⟩; rw [hRes] at hEval; subst hEval
-    exact evalEffectsMmio_log_extends _ _ _ _ _ _ hRes
+theorem boot0Steps_deterministic {env : MmioEnv 32}
+    {n : Nat} {s s1 s2 : MmioState 32}
+    (h1 : Boot0Steps env n s s1) (h2 : Boot0Steps env n s s2) : s1 = s2 :=
+  MmioByteSteps.deterministic h1 h2
 
 theorem boot0Step_log_extends {env : MmioEnv 32} {s s' : MmioState 32}
     (h : Boot0Step env s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
-  boot0Step_log_extends_gen bao1xBoot0Bytes h
+  MmioByteStep.log_extends h
 
-theorem boot0Steps_log_extends {env : MmioEnv 32} :
-    ∀ {n : Nat} {s s' : MmioState 32},
-      Boot0Steps env n s s' → MmioLogExtends s.mmioLog s'.mmioLog
-  | 0, _, _, .refl _ => MmioLogExtends.refl _
-  | _ + 1, _, _, .step h1 hr =>
-    (boot0Step_log_extends h1).trans (boot0Steps_log_extends hr)
+theorem boot0Steps_log_extends {env : MmioEnv 32}
+    {n : Nat} {s s' : MmioState 32}
+    (h : Boot0Steps env n s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
+  MmioByteSteps.log_extends h
 
 theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
     (hExt : MmioLogExtends l1 l2) (h : SecretsWipedSpec l1) : SecretsWipedSpec l2 := by
@@ -159,70 +109,6 @@ theorem secretsWiped_of_extends {l1 l2 : List (MmioEvent 32)}
           ⟨v3, hasMmioEvent_of_extends hExt h3⟩, ⟨v4, h4b, hasMmioEvent_of_extends hExt h4⟩⟩,
          ⟨w, hasMmioEvent_of_extends hExt hw⟩⟩
 
-private theorem pcInImage_of_boot0FetchDecode' {pc : BitVec 32} {sz : Nat} {ins : Instr}
-    (h : boot0FetchDecode pc = some (sz, ins)) :
-    pcInImage BOOT0_START bao1xBoot0Bytes.size (pc64 pc) := by
-  unfold boot0FetchDecode fetchDecodeFast at h
-  split at h
-  · rename_i hCond
-    unfold pcInImage; rw [pc64_toUInt64_toNat, bao1xBoot0Bytes_size]
-    exact ⟨by decide, hCond.1, hCond.2.1⟩
-  · cases h
-
-private theorem require_access_evalMmio' (env : MmioEnv 32) (stIn : MachineState 32)
-    (tick : Nat) (log : List (MmioEvent 32)) (addr bytes : BitVec 32)
-    (acc : Std.Rco (Kraken.AddressBound 32) → (Unit → Effects 32) → Effects 32)
-    {uCause : Nat}
-    (hAcc : ∀ sp k, evalEffectsMmio .M env stIn tick log (acc sp k) uCause =
-      evalEffectsMmio .M env stIn tick log (k ()) uCause)
-    (ok : Unit → Effects 32) :
-    evalEffectsMmio .M env stIn tick log (Kraken.require_access acc addr bytes ok) uCause =
-      evalEffectsMmio .M env stIn tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
-
-private theorem boot0Step_mk_gen (img : ByteArray)
-    (hInImg : ∀ pc sz ins, boot0FetchDecode pc = some (sz, ins) →
-      pcInImage BOOT0_START img.size (pc64 pc))
-    (hStepB : ∀ pc sz ins d, boot0FetchDecode pc = some (sz, ins) →
-      stepB bao1xCfg img BOOT0_START ⟨d, pc64 pc⟩ .done =
-        execDecoded bao1xCfg ⟨d, pc64 pc⟩ sz ins .done)
-    {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} {sz : Nat} {op : Operation}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨op⟩))
-    (hEv : ∀ uCause, evalEffectsMmio .M env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩
-      st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩
-        sz ⟨op⟩ .done) uCause = some (mach', log')) :
-    MmioByteStep bao1xCfg img BOOT0_START env st
-      { mach := mach', mmioLog := log', tick := st.tick + 1 } := by
-  refine ⟨by rw [hPc]; exact hInImg pc sz ⟨op⟩ hDec, ?_⟩
-  dsimp only; rw [hPc, hStepB pc sz ⟨op⟩ _ hDec, hEv]
-
-private theorem boot0Step_mk {env : MmioEnv 32} {st : MmioState 32}
-    {pc : BitVec 32} {sz : Nat} {op : Operation}
-    {mach' : MachineState 32} {log' : List (MmioEvent 32)}
-    (hPc : st.mach.pc = pc64 pc)
-    (hDec : boot0FetchDecode pc = some (sz, ⟨op⟩))
-    (hEv : ∀ uCause, evalEffectsMmio .M env
-      ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-       pc64 pc⟩
-      st.tick st.mmioLog
-      (execDecoded bao1xCfg
-        ⟨{ st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } },
-         pc64 pc⟩
-        sz ⟨op⟩ .done) uCause = some (mach', log')) :
-    Boot0Step env st { mach := mach', mmioLog := log', tick := st.tick + 1 } :=
-  boot0Step_mk_gen bao1xBoot0Bytes
-    (fun _ _ _ hd => pcInImage_of_boot0FetchDecode' hd)
-    (fun _ _ _ d hd => stepB_of_boot0FetchDecode hd d) hPc hDec hEv
-
 private theorem bv32_signExtend_self (x : BitVec 32) : x.signExtend 32 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
@@ -230,15 +116,6 @@ private theorem bv32_ofInt_toNat (v : BitVec 32) : BitVec.ofInt 32 (v.toNat : In
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr v.isLt)]
   exact Int.toNat_natCast _
-
-private theorem pc64_add_i64_eq (pc : BitVec 32) (imm : Int64) :
-    (pc64 pc + imm).toBitVec.setWidth 32 = pc + imm.toBitVec.setWidth 32 := by
-  unfold pc64; apply BitVec.eq_of_toNat_eq
-  change ((pc.setWidth 64 + imm.toBitVec).setWidth 32).toNat = (pc + imm.toBitVec.setWidth 32).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have hlt := pc.isLt
-  rw [Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide)),
-      Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.add_mod, Nat.mod_eq_of_lt hlt]
 
 -- Existential O(1)-size single-step lemmas (prevent exponential record-update nesting!)
 
@@ -255,7 +132,7 @@ private theorem step_lui {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -275,7 +152,7 @@ private theorem step_auipc {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + ((imm.toBitVec.setWidth 32) <<< 12)),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -296,7 +173,7 @@ private theorem step_addi {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -317,7 +194,7 @@ private theorem step_andi {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 &&& imm.toBitVec.setWidth 32),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -337,7 +214,7 @@ private theorem step_slli {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 <<< sh),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -358,7 +235,7 @@ private theorem step_add {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 + st.mach.data.regs.get rs2),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -379,7 +256,7 @@ private theorem step_xor {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (st.mach.data.regs.get rs1 ^^^ st.mach.data.regs.get rs2),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -400,7 +277,7 @@ private theorem step_jal {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -408,7 +285,7 @@ private theorem step_jal {env : MmioEnv 32} {st : MmioState 32}
   have h1 : (Int64.ofBitVec
       (((pc64 pc).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)).toBitVec.setWidth 32 =
       pc + BitVec.ofNat 32 sz := by rw [pc32_pc64]; exact pc32_pc64 _
-  simp only [h1, pc64_add_i64_eq, hAl, ↓reduceIte]; rfl
+  simp only [h1, pc64_add_int64, hAl, ↓reduceIte]; rfl
 
 private theorem step_jalr {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rd rs1 : Reg} {imm : Int64}
@@ -424,7 +301,7 @@ private theorem step_jalr {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd (pc + BitVec.ofNat 32 sz),
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 tgt⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
@@ -464,12 +341,12 @@ private theorem step_beq_taken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits, Config.ialign]
-  rw [hEq, beq_self_eq_true, pc64_add_i64_eq]; simp only [hAl, ↓reduceIte]; rfl
+  rw [hEq, beq_self_eq_true, pc64_add_int64]; simp only [hAl, ↓reduceIte]; rfl
 
 private theorem step_beq_notTaken {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -483,7 +360,7 @@ private theorem step_beq_notTaken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp,
@@ -506,14 +383,14 @@ private theorem step_bne_taken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + imm.toBitVec.setWidth 32)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
     evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits, Config.ialign]
   have ht : (st.mach.data.regs.get rs1 != st.mach.data.regs.get rs2) = true := by
     simp [bne, hNe]
-  rw [ht, pc64_add_i64_eq]; simp only [hAl, ↓reduceIte]; rfl
+  rw [ht, pc64_add_int64]; simp only [hAl, ↓reduceIte]; rfl
 
 private theorem step_bne_notTaken {env : MmioEnv 32} {st : MmioState 32}
     {pc : BitVec 32} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -527,7 +404,7 @@ private theorem step_bne_notTaken {env : MmioEnv 32} {st : MmioState 32}
       st'.mmioLog = st.mmioLog := by
   let d' := { st.mach.data with csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp,
@@ -550,14 +427,14 @@ private theorem step_lw_dmem {env : MmioEnv 32} {st : MmioState 32}
     regs := st.mach.data.regs.set rd val,
     csrs := { st.mach.data.csrs with mip := env.extMip st.tick } }
   refine ⟨{ mach := ⟨d', pc64 (pc + BitVec.ofNat 32 sz)⟩,
-            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_mk hPc hDec ?_,
+            mmioLog := st.mmioLog, tick := st.tick + 1 }, boot0Step_of_eval hPc hDec ?_,
           rfl, rfl, rfl, rfl⟩
   intro uCause
   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.load, MachineData.setReg,
     MemExpr.eval, ConstExpr.interp!, evalEffectsMmio, bao1xCfg, Config.bits, Xlen.bits,
     MemWidth.bytes]
   simp only [hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [require_access_evalMmio' _ _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
+  rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)]
   change evalEffectsMmio .M env _ st.tick st.mmioLog
     (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get base + imm.toBitVec.setWidth 32) 4 with
@@ -633,13 +510,13 @@ theorem altBootTbl_memHasU32 {dmem : Mem 32} (hLayout : Bao1xMmioMemLayout dmem)
 
 /-! ## 3. Exact Machine-Code Trap Closures (`TrappedInBoot0`) -/
 
-def PC_UNWRAP_DIE_HALT    : BitVec 32 := 0x6000_07e4#32
-def PC_DIE_NO_STD_HALT    : BitVec 32 := 0x6000_0cce#32
-def PC_DIE_HALT           : BitVec 32 := 0x6000_0e3e#32
-def PC_SELFCHECK_DIE1_HLT : BitVec 32 := 0x6000_5a82#32
-def PC_BOOTLOOP_DIE_HALT  : BitVec 32 := 0x6000_5e60#32
-def PC_SELFCHECK_DIE2_HLT : BitVec 32 := 0x6000_5ff6#32
-def PC_ANTIGLITCH_DIE_HLT : BitVec 32 := 0x6000_68c6#32
+@[expose] def PC_UNWRAP_DIE_HALT    : BitVec 32 := 0x6000_07e4#32
+@[expose] def PC_DIE_NO_STD_HALT    : BitVec 32 := 0x6000_0cce#32
+@[expose] def PC_DIE_HALT           : BitVec 32 := 0x6000_0e3e#32
+@[expose] def PC_SELFCHECK_DIE1_HLT : BitVec 32 := 0x6000_5a82#32
+@[expose] def PC_BOOTLOOP_DIE_HALT  : BitVec 32 := 0x6000_5e60#32
+@[expose] def PC_SELFCHECK_DIE2_HLT : BitVec 32 := 0x6000_5ff6#32
+@[expose] def PC_ANTIGLITCH_DIE_HLT : BitVec 32 := 0x6000_68c6#32
 
 private theorem trapped_of_fast_selfLoop (env : MmioEnv 32) {st : MmioState 32} {pc : BitVec 32}
     (hPc : st.mach.pc = pc64 pc)
@@ -1815,37 +1692,47 @@ theorem bao1xBoot0_devKey_forces_erase_secrets (env : MmioEnv 32) :
 
 /-! ## 6. Master Boot-Flow Dichotomy & Security Policy Theorem (`bao1xBoot0_policy_dichotomy`) -/
 
-/-- Modular call contracts for `validate_image` (`0x6000_a44c`) and `erase_secrets` (`0x6000_978e`),
-matching `Boot0SigCheckProof.bao1xBoot0_validate_image_sound` and
-`Boot0SigCheckProof.bao1xBoot0_erase_secrets_sound` verbatim for zero-friction composition in
-`Bao1xBoot0EndToEnd.lean`! -/
-structure Boot0PolicyCallContracts (env : MmioEnv 32) (oracle : SigCheckOracle)
-    (dmemImg : Mem 32) : Prop where
-  validateOk :
-    ∀ (n : Nat) (stCall stRet : MmioState 32) (target sretPtr : BitVec 32),
-      stCall.mach.pc = pc64 PC_VALIDATE_IMAGE →
-      stCall.mach.data.regs.get .a0 = sretPtr →
-      (target = BOOT1_START ∨ target = LOADER_START) →
-      Boot0Steps env n stCall stRet →
-      memHasU32 stRet.mach.data.dmem sretPtr 0#32 →
-      ∃ (hdr : SigBlockHeader) (k : Fin 4),
-        let tag := (bao1xBoot0Pubkeys k).tag
-        ImageAcceptedUnderKey oracle dmemImg target hdr k ∧
-        memHasU32 stRet.mach.data.dmem (sretPtr + 4#32) (BitVec.ofNat 32 k.val) ∧
-        memHasU32 stRet.mach.data.dmem (sretPtr + 8#32) (~~~(BitVec.ofNat 32 k.val)) ∧
-        memHasU32 stRet.mach.data.dmem (sretPtr + 12#32) tag ∧
-        memHasU32 stRet.mach.data.dmem (sretPtr + 16#32) (target ^^^ tag)
-  eraseSecretsOk :
-    ∀ (n : Nat) (stCall stRet : MmioState 32) (retPc : BitVec 32),
-      stCall.mach.pc = pc64 PC_ERASE_SECRETS →
-      stCall.mach.data.regs.get .ra = retPc →
-      stRet.mach.pc = pc64 retPc →
-      Boot0Steps env n stCall stRet →
-      SecretsWipedSpec stRet.mmioLog
+/-- Concrete, trace-specific outcome witness for a single `validate_image` (`0x6000_a44c`) call
+from `stCall` (`a0 = sretPtr`, `ra = 0x6000_5c2a`) returning to `0x6000_5c2a` at `stRet` after
+`nSteps > 0` steps with a valid `Ok(k, ~~~k, tag, target ^^^ tag)` sret struct at `sretPtr` and
+`ImageAcceptedUnderKey oracle dmemImg target hdr k`.
+Constructed directly from `Boot0ValidateSound.bao1xBoot0_validate_image_sound` on a concrete
+`ValidateImageRun` (zero unconstrained universal quantifiers over arbitrary states or `n = 0`). -/
+structure ValidateCallWitness (env : MmioEnv 32) (oracle : SigCheckOracle)
+    (dmemImg : Mem 32) (target sretPtr : BitVec 32)
+    (stCall stRet : MmioState 32) : Prop where
+  hCallPc : stCall.mach.pc = pc64 PC_VALIDATE_IMAGE
+  hCallA0 : stCall.mach.data.regs.get .a0 = sretPtr
+  hCallRa : stCall.mach.data.regs.get .ra = 0x6000_5c2a#32
+  hRetPc  : stRet.mach.pc = pc64 0x6000_5c2a#32
+  hSteps  : ∃ nSteps, nSteps > 0 ∧ Boot0Steps env nSteps stCall stRet
+  hOkOut  : ∃ (hdr : SigBlockHeader) (k : Fin 4),
+    let tag := (bao1xBoot0Pubkeys k).tag
+    ImageAcceptedUnderKey oracle dmemImg target hdr k ∧
+    memHasU32 stRet.mach.data.dmem sretPtr 0#32 ∧
+    memHasU32 stRet.mach.data.dmem (sretPtr + 4#32) (BitVec.ofNat 32 k.val) ∧
+    memHasU32 stRet.mach.data.dmem (sretPtr + 8#32) (~~~(BitVec.ofNat 32 k.val)) ∧
+    memHasU32 stRet.mach.data.dmem (sretPtr + 12#32) tag ∧
+    memHasU32 stRet.mach.data.dmem (sretPtr + 16#32) (target ^^^ tag)
+
+/-- Concrete, trace-specific outcome witness for a single `erase_secrets` (`0x6000_978e`) call
+from `stCall` (`ra = retPc ≠ PC_ERASE_SECRETS`) returning to `retPc` at `stRet` after `nSteps > 0`
+steps having emitted `SecretsWipedSpec stRet.mmioLog`.
+Constructed directly from `Boot0EraseSecretsProof.bao1xBoot0_erase_secrets_sound` on a concrete
+`EraseSecretsRun` (zero unconstrained universal quantifiers over arbitrary states or `n = 0`). -/
+structure EraseSecretsCallWitness (env : MmioEnv 32) (retPc : BitVec 32)
+    (stCall stRet : MmioState 32) : Prop where
+  hRetNe  : retPc ≠ PC_ERASE_SECRETS
+  hCallPc : stCall.mach.pc = pc64 PC_ERASE_SECRETS
+  hCallRa : stCall.mach.data.regs.get .ra = retPc
+  hRetPc  : stRet.mach.pc = pc64 retPc
+  hSteps  : ∃ nSteps, nSteps > 0 ∧ Boot0Steps env nSteps stCall stRet
+  hWiped  : SecretsWipedSpec stRet.mmioLog
 
 /-- Witness of a concrete `Boot0Steps` execution through the `rust_entry` boot-decision policy phase
 (`DEVELOPER_MODE` → `AltBootCoding` → 2-slot `validate_image` loop → anti-glitch →
-`hardened_erase_policy` → `jump_to`, `0x6000_5828..0x6000_6a68`).
+`hardened_erase_policy` → `jump_to`, `0x6000_5828..0x6000_6a68`), carrying trace-specific
+`ValidateCallWitness` and `EraseSecretsCallWitness` sub-call records (zero universal quantifiers!).
 Every branch decision is discharged directly by our machine-code gate theorems above! -/
 inductive Boot0PolicyExecution (env : MmioEnv 32) (oracle : SigCheckOracle)
     (dmemImg : Mem 32) (devMode : BitVec 32) : MmioState 32 → Prop where
@@ -1862,14 +1749,13 @@ inductive Boot0PolicyExecution (env : MmioEnv 32) (oracle : SigCheckOracle)
   | booted
       (stDevChk stValSite stValCall stValRet stAntiGlitch stHardened stJumpIn stEnd : MmioState 32)
       (spVal target : BitVec 32)
-      (nDevToVal nVal nErase nPostVal nToJump : Nat)
+      (nDevToVal nToJump : Nat)
       (hDevPc : stDevChk.mach.pc = pc64 0x6000_5828#32)
       (hDevReg : stDevChk.mach.data.regs.get .a0 = devMode)
       (hDevErase : devMode ≠ 0#32 →
-        ∃ nE stE stERet nRest,
+        ∃ stE stERet nRest,
           Boot0Steps env 5 stDevChk stE ∧
-          Boot0Steps env nE stE stERet ∧
-          stERet.mach.pc = pc64 0x6000_5836#32 ∧
+          EraseSecretsCallWitness env 0x6000_5836#32 stE stERet ∧
           Boot0Steps env nRest stERet stValSite)
       (hDevToVal : Boot0Steps env nDevToVal stDevChk stValSite)
       (hTargetValid : target = BOOT1_START ∨ target = LOADER_START)
@@ -1877,18 +1763,16 @@ inductive Boot0PolicyExecution (env : MmioEnv 32) (oracle : SigCheckOracle)
       (hValSiteSp : stValSite.mach.data.regs.get .sp = spVal)
       (hSpAl : isAligned .W32 spVal = true)
       (hValCallSteps : Boot0Steps env 5 stValSite stValCall)
-      (hValRun : Boot0Steps env nVal stValCall stValRet)
-      (hValRetPc : stValRet.mach.pc = pc64 0x6000_5c2a#32)
+      (hValWitness : ValidateCallWitness env oracle dmemImg target (spVal + 1320#32)
+        stValCall stValRet)
       (hValRetSp : stValRet.mach.data.regs.get .sp = spVal)
-      (hValOk : memHasU32 stValRet.mach.data.dmem (spVal + 1320#32) 0#32)
       (hToAnti : Boot0Steps env 2 stValRet stAntiGlitch)
       (hToHard : Boot0Steps env 5 stAntiGlitch stHardened)
       (hHardDevErase : stHardened.mach.data.regs.get .a0 =
           BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val →
-        ∃ stECall stERet,
+        ∃ stECall stERet nPostVal,
           Boot0Steps env 8 stHardened stECall ∧
-          Boot0Steps env nErase stECall stERet ∧
-          stERet.mach.pc = pc64 0x6000_68f8#32 ∧
+          EraseSecretsCallWitness env 0x6000_68f8#32 stECall stERet ∧
           Boot0Steps env nPostVal stERet stJumpIn)
       (hHardToJump : Boot0Steps env nToJump stHardened stJumpIn)
       (hJumpPc : stJumpIn.mach.pc = pc64 PC_JUMP_TO_ENTRY)
@@ -1901,8 +1785,9 @@ inductive Boot0PolicyExecution (env : MmioEnv 32) (oracle : SigCheckOracle)
 
 /-- **Master Boot-Flow Dichotomy & Security Policy Theorem
 (`bao1xBoot0_policy_dichotomy`, `<= std3`):**
-For EVERY execution of the `bao1x-boot0.img` security policy phase under `Boot0Steps`,
-parameterized cleanly by `Boot0PolicyCallContracts env oracle dmemImg`:
+For EVERY execution `Boot0PolicyExecution env oracle dmemImg devMode stEnd` of the
+`bao1x-boot0.img` security policy phase under `Boot0Steps` (carrying concrete, non-vacuous
+trace-specific `ValidateCallWitness` / `EraseSecretsCallWitness` records):
 - **EITHER** `TrappedInBoot0 env stEnd` (permanently trapped inside `boot0` ROM; zero external
   code ever executes),
 - **OR** execution jumped via `0x6000_6a68: c.jr t0` producing `JumpedToBoot1 stEnd target`
@@ -1913,7 +1798,6 @@ parameterized cleanly by `Boot0PolicyCallContracts env oracle dmemImg`:
   completed BEFORE `jump_to`**! -/
 theorem bao1xBoot0_policy_dichotomy (env : MmioEnv 32) (oracle : SigCheckOracle)
     (dmemImg : Mem 32) (devMode : BitVec 32) (stEnd : MmioState 32)
-    (hContracts : Boot0PolicyCallContracts env oracle dmemImg)
     (hExec : Boot0PolicyExecution env oracle dmemImg devMode stEnd) :
     TrappedInBoot0 env stEnd ∨
     (∃ (target : BitVec 32) (hdr : SigBlockHeader) (k : Fin 4),
@@ -1933,25 +1817,24 @@ theorem bao1xBoot0_policy_dichotomy (env : MmioEnv 32) (oracle : SigCheckOracle)
     · exact Or.inl (t6 h)
     · exact Or.inl (t7 h)
   | booted stDevChk stValSite stValCall stValRet stAntiGlitch stHardened stJumpIn _
-      spVal target nDevToVal nVal nErase nPostVal nToJump
+      spVal target _nDevToVal nToJump
       hDevPc hDevReg hDevErase _hDevToVal
-      hTargetValid hValSitePc hValSiteSp hSpAl hValCallSteps hValRun hValRetPc hValRetSp hValOk
+      hTargetValid hValSitePc hValSiteSp hSpAl hValCallSteps hValWitness hValRetSp
       hToAnti hToHard hHardDevErase hHardToJump hJumpPc hJumpS3 hJumpS4 hJumpSteps =>
-    obtain ⟨stCall', hCall', hCallPc', hCallA0', _, _⟩ :=
+    obtain ⟨stCall', hCall', _, _, _, _⟩ :=
       (bao1xBoot0_bootLoop_gates env).1 stValSite hValSitePc
     have hCallEq := boot0Steps_deterministic hValCallSteps hCall'
-    rw [hCallEq] at hValRun
-    obtain ⟨hdr, k, hAcc, hKeyM, hKInvM, hTagM, hTgtM⟩ :=
-      hContracts.validateOk nVal stCall' stValRet target (spVal + 1320#32)
-        hCallPc' (by rw [hCallA0', hValSiteSp]) hTargetValid hValRun hValOk
+    rw [hCallEq] at hValWitness
+    obtain ⟨_, _, hValRun⟩ := hValWitness.hSteps
+    obtain ⟨hdr, k, hAcc, hValOk, hKeyM, hKInvM, hTagM, hTgtM⟩ := hValWitness.hOkOut
     have hOff4 : spVal + 1320#32 + 4#32 = spVal + 1324#32 := by rw [BitVec.add_assoc]; rfl
     have hOff8 : spVal + 1320#32 + 8#32 = spVal + 1328#32 := by rw [BitVec.add_assoc]; rfl
     have hOff12 : spVal + 1320#32 + 12#32 = spVal + 1332#32 := by rw [BitVec.add_assoc]; rfl
     have hOff16 : spVal + 1320#32 + 16#32 = spVal + 1336#32 := by rw [BitVec.add_assoc]; rfl
     rw [hOff4] at hKeyM; rw [hOff8] at hKInvM; rw [hOff12] at hTagM; rw [hOff16] at hTgtM
     obtain ⟨stAnti', hAnti', hAntiPc', hAntiSp', hAntiDmem'⟩ :=
-      ((bao1xBoot0_bootLoop_gates env).2.1 stValRet spVal 0#32 hValRetPc hValRetSp hSpAl hValOk).1
-        rfl
+      ((bao1xBoot0_bootLoop_gates env).2.1 stValRet spVal 0#32 hValWitness.hRetPc
+        hValRetSp hSpAl hValOk).1 rfl
     have hAntiEq := boot0Steps_deterministic hToAnti hAnti'
     rw [hAntiEq] at hToHard
     have hXorOnes : BitVec.ofNat 32 k.val ^^^ ~~~(BitVec.ofNat 32 k.val) = 0xffff_ffff#32 := by
@@ -1980,8 +1863,8 @@ theorem bao1xBoot0_policy_dichotomy (env : MmioEnv 32) (oracle : SigCheckOracle)
     intro hMustErase
     rcases hMustErase with hkDev | hDevNe
     · subst hkDev
-      obtain ⟨stECall, stERet, hToECall, hERun, hERetPc, hPost⟩ := hHardDevErase hHardA0'
-      obtain ⟨stECall', hToECall', hECallPc', _, _, hECallRa'⟩ :=
+      obtain ⟨stECall, stERet, _, hToECall, hEraseW, hPost⟩ := hHardDevErase hHardA0'
+      obtain ⟨stECall', hToECall', _, _, _, _⟩ :=
         ((bao1xBoot0_devKey_forces_erase_secrets env).1 stHard' spVal
           (bao1xBoot0Pubkeys DEVELOPER_KEY_SLOT).tag
           (target ^^^ (bao1xBoot0Pubkeys DEVELOPER_KEY_SLOT).tag)
@@ -1989,18 +1872,14 @@ theorem bao1xBoot0_policy_dichotomy (env : MmioEnv 32) (oracle : SigCheckOracle)
           (hHardDmem'.symm ▸ hAntiDmem'.symm ▸ hTagM)
           (hHardDmem'.symm ▸ hAntiDmem'.symm ▸ hTgtM)).1 hHardA0'
       have hECallEq := boot0Steps_deterministic hToECall hToECall'
-      rw [hECallEq] at hERun
-      have hWiped := hContracts.eraseSecretsOk nErase stECall' stERet 0x6000_68f8#32
-        hECallPc' hECallRa' hERetPc hERun
+      rw [hECallEq] at hEraseW
       exact secretsWiped_of_extends
-        ((boot0Steps_log_extends hPost).trans (boot0Steps_log_extends hJump')) hWiped
-    · obtain ⟨nE, stE, stERet, nRest, hToE, hERun, hERetPc, hRest⟩ := hDevErase hDevNe
-      obtain ⟨stE', hToE', hEPc', hERa'⟩ :=
+        ((boot0Steps_log_extends hPost).trans (boot0Steps_log_extends hJump')) hEraseW.hWiped
+    · obtain ⟨stE, stERet, _, hToE, hEraseW, hRest⟩ := hDevErase hDevNe
+      obtain ⟨stE', hToE', _, _⟩ :=
         (bao1xBoot0_devMode_gates env).1 stDevChk hDevPc (hDevReg.symm ▸ hDevNe)
       have hEEq := boot0Steps_deterministic hToE hToE'
-      rw [hEEq] at hERun
-      have hWiped := hContracts.eraseSecretsOk nE stE' stERet 0x6000_5836#32
-        hEPc' hERa' hERetPc hERun
+      rw [hEEq] at hEraseW
       have hExt1 : MmioLogExtends stERet.mmioLog stValRet.mmioLog :=
         (boot0Steps_log_extends hRest).trans
           ((boot0Steps_log_extends hCall').trans (boot0Steps_log_extends hValRun))
@@ -2008,7 +1887,257 @@ theorem bao1xBoot0_policy_dichotomy (env : MmioEnv 32) (oracle : SigCheckOracle)
         (boot0Steps_log_extends hAnti').trans
           ((boot0Steps_log_extends hHard').trans
             ((boot0Steps_log_extends hHardToJump).trans (boot0Steps_log_extends hJump')))
-      exact secretsWiped_of_extends (hExt1.trans hExt2) hWiped
+      exact secretsWiped_of_extends (hExt1.trans hExt2) hEraseW.hWiped
+
+private def policyTestSp : BitVec 32 := 0x611f_0000#32
+
+private def fiveWordsBytes (w0 w1 w2 w3 w4 : BitVec 32) : List UInt8 :=
+  Int.toBytes 4 (w0.toNat : Int) ++ Int.toBytes 4 (w1.toNat : Int) ++
+  Int.toBytes 4 (w2.toNat : Int) ++ Int.toBytes 4 (w3.toNat : Int) ++
+  Int.toBytes 4 (w4.toNat : Int)
+
+private def policyTestDevBytes : List UInt8 :=
+  fiveWordsBytes 0#32 (BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val)
+    (~~~(BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val)) TAG_DEV (BOOT1_START ^^^ TAG_DEV)
+
+private def policyTestBaoBytes : List UInt8 :=
+  let tag0 := (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+  fiveWordsBytes 0#32 0#32 (~~~0#32) tag0 (BOOT1_START ^^^ tag0)
+
+private theorem memHasU32_of_listAt (a : BitVec 32) (bs : List UInt8) (off : Nat)
+    (v : BitVec 32) (hLen : bs.length ≤ 2 ^ 32) (hOff : off + 4 ≤ 2 ^ 32)
+    (hSlice : [bs[off]?, bs[off + 1]?, bs[off + 2]?, bs[off + 3]?] =
+      (Int.toBytes 4 (v.toNat : Int)).map some) :
+    memHasU32 (bs.At a) (a + BitVec.ofNat 32 off) v := by
+  unfold memHasU32
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+  have hAt : ∀ j < 4,
+      (bs.At a).get? (a + BitVec.ofNat 32 off + BitVec.ofNat 32 j) = bs[off + j]? := by
+    intro j hj
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    exact get?_At_idx bs a (off + j) (by omega) hLen
+  have hList :
+      ((List.range 4).map fun i =>
+        (bs.At a).get? (a + BitVec.ofNat 32 off + BitVec.ofNat 32 i)) =
+      (Int.toBytes 4 (v.toNat : Int)).map some := by
+    rw [show List.range 4 = [0, 1, 2, 3] from rfl]
+    simp only [List.map_cons, List.map_nil, hAt 0 (by decide), hAt 1 (by decide),
+      hAt 2 (by decide), hAt 3 (by decide), Nat.add_zero]
+    exact hSlice
+  rw [hList]
+  have hMapM : ∀ xs : List UInt8, (xs.map some).mapM id = some xs := by
+    intro xs
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.map_cons, List.mapM_cons, id_eq, Option.bind_eq_bind, Option.bind_some, ih]
+      rfl
+  rw [hMapM, Option.map_some, ofBytes_toBytes]
+  congr 1
+  unfold Int.take
+  have hlt := v.isLt
+  change (v.toNat : Int) % 4294967296 = (v.toNat : Int)
+  exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by omega)
+
+/-- **Zero-Hypothesis Non-Vacuity Theorem (`bao1xBoot0_policy_dichotomy_nonvacuous`, `<= std3`):**
+Proves unconditionally (zero uninstantiated hypotheses!) on concrete `(env, oracle)`:
+1. Concrete `Boot0PolicyExecution.trapped` at `PC_BOOTLOOP_DIE_HALT` (`0x6000_5e60`) inhabits
+   `Boot0PolicyExecution`, and live application of `bao1xBoot0_policy_dichotomy` yields
+   `TrappedInBoot0 env stTrap`,
+2. Every machine-code gate invoked in `Boot0PolicyExecution.booted` executes concretely under
+   live `Boot0Steps`:
+   - `0x6000_5828` (`devMode = 1#32` → `5` steps → `PC_ERASE_SECRETS`, `ra = 0x6000_5836`),
+   - `0x6000_5c1a` (`5` steps → `PC_VALIDATE_IMAGE`, `a0 = 0x611f_0000 + 1320`, `ra = 0x6000_5c2a`),
+   - `0x6000_5c2a →² 0x6000_5e84 →⁵ 0x6000_6368 →⁸ PC_ERASE_SECRETS` (`15` steps, dev slot `3`),
+   - `0x6000_5c2a →² 0x6000_5e84 →⁵ 0x6000_6368 →⁵ 0x6000_6398` (`12` steps, non-dev slot `0`),
+   - `0x6000_6a54 →⁸ BOOT1_START` (`JumpedToBoot1 stEnd BOOT1_START`). -/
+theorem bao1xBoot0_policy_dichotomy_nonvacuous :
+    ∃ (env : MmioEnv 32) (oracle : SigCheckOracle),
+      (∃ stTrap,
+        Boot0PolicyExecution env oracle (∅ : Mem 32) 0#32 stTrap ∧
+        TrappedInBoot0 env stTrap) ∧
+      (∃ stDev stE,
+        stDev.mach.pc = pc64 0x6000_5828#32 ∧ stDev.mach.data.regs.get .a0 = 1#32 ∧
+        Boot0Steps env 5 stDev stE ∧
+        stE.mach.pc = pc64 PC_ERASE_SECRETS ∧ stE.mach.data.regs.get .ra = 0x6000_5836#32) ∧
+      (∃ stSite stCall,
+        stSite.mach.pc = pc64 0x6000_5c1a#32 ∧
+        Boot0Steps env 5 stSite stCall ∧
+        stCall.mach.pc = pc64 PC_VALIDATE_IMAGE ∧
+        stCall.mach.data.regs.get .a0 = 0x611f_0000#32 + 1320#32 ∧
+        stCall.mach.data.regs.get .ra = 0x6000_5c2a#32) ∧
+      (∃ stRet stECall,
+        stRet.mach.pc = pc64 0x6000_5c2a#32 ∧
+        Boot0Steps env 15 stRet stECall ∧
+        stECall.mach.pc = pc64 PC_ERASE_SECRETS ∧
+        stECall.mach.data.regs.get .s3 = BOOT1_START ^^^ TAG_DEV ∧
+        stECall.mach.data.regs.get .s4 = TAG_DEV ∧
+        stECall.mach.data.regs.get .ra = 0x6000_68f8#32) ∧
+      (∃ stRet stNonDev,
+        stRet.mach.pc = pc64 0x6000_5c2a#32 ∧
+        Boot0Steps env 12 stRet stNonDev ∧
+        stNonDev.mach.pc = pc64 0x6000_6398#32 ∧
+        stNonDev.mach.data.regs.get .s3 = BOOT1_START ^^^ (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag ∧
+        stNonDev.mach.data.regs.get .s4 = (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag) ∧
+      (∃ stJmp stEnd,
+        stJmp.mach.pc = pc64 PC_JUMP_TO_ENTRY ∧
+        Boot0Steps env 8 stJmp stEnd ∧
+        JumpedToBoot1 stEnd BOOT1_START) := by
+  let env : MmioEnv 32 := { mmioRead := fun _ _ w => BitVec.ofNat w 0, extMip := fun _ => 0#32 }
+  let oracle : SigCheckOracle :=
+    { validPubkey := fun _ => True, sigAccepted := fun _ _ _ _ _ _ => True }
+  -- 1. Concrete `Boot0PolicyExecution.trapped` + live `bao1xBoot0_policy_dichotomy`
+  let stTrap : MmioState 32 :=
+    { mach := ⟨{ regs := ({} : RegFile 32), dmem := (∅ : Mem 32), csrs := ({} : CsrFile 32) },
+               pc64 PC_BOOTLOOP_DIE_HALT⟩
+    , mmioLog := []
+    , tick := 0 }
+  have hExecTrap : Boot0PolicyExecution env oracle (∅ : Mem 32) 0#32 stTrap :=
+    .trapped stTrap (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
+  have hTrap : TrappedInBoot0 env stTrap := by
+    rcases bao1xBoot0_policy_dichotomy env oracle (∅ : Mem 32) 0#32 stTrap hExecTrap with
+      hTr | ⟨target, _, _, hJmp, _, _⟩
+    · exact hTr
+    · exfalso
+      have hPc : pc32 stTrap = PC_BOOTLOOP_DIE_HALT := by
+        unfold pc32; dsimp only [stTrap]; exact pc32_pc64 _
+      rcases hJmp.1 with rfl | rfl
+      · exact absurd (hPc.symm.trans hJmp.2.1) (by decide)
+      · exact absurd (hPc.symm.trans hJmp.2.1) (by decide)
+  -- 2. Concrete `devMode = 1#32` gate (`0x6000_5828 -> PC_ERASE_SECRETS`)
+  let stDev : MmioState 32 :=
+    { mach := ⟨{ regs := ({} : RegFile 32).set .a0 1#32, dmem := (∅ : Mem 32),
+                 csrs := ({} : CsrFile 32) },
+               pc64 0x6000_5828#32⟩
+    , mmioLog := []
+    , tick := 0 }
+  obtain ⟨stE, hDevS, hDevPc, hDevRa⟩ :=
+    (bao1xBoot0_devMode_gates env).1 stDev rfl (by change (1#32 : BitVec 32) ≠ 0#32; decide)
+  -- 3. Concrete `validate_image` call site (`0x6000_5c1a -> PC_VALIDATE_IMAGE`)
+  let stSite : MmioState 32 :=
+    { mach := ⟨{ regs := ({} : RegFile 32).set .sp policyTestSp, dmem := (∅ : Mem 32),
+                 csrs := ({} : CsrFile 32) },
+               pc64 0x6000_5c1a#32⟩
+    , mmioLog := []
+    , tick := 0 }
+  obtain ⟨stCall, hCallS, hCallPc, hCallA0, _, hCallRa⟩ :=
+    (bao1xBoot0_bootLoop_gates env).1 stSite rfl
+  -- 4. Concrete 15-step dev-key path (`0x6000_5c2a -> 0x6000_5e84 -> 0x6000_6368 -> erase_secrets`)
+  have hDev0 : memHasU32 (policyTestDevBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1320#32) 0#32 := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestDevBytes 0 0#32
+      (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 0 = policyTestSp + 1320#32 from by
+      decide] at h
+  have hDev4 : memHasU32 (policyTestDevBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1324#32) (BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val) := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestDevBytes 4
+      (BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val) (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 4 = policyTestSp + 1324#32 from by
+      decide] at h
+  have hDev8 : memHasU32 (policyTestDevBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1328#32) (~~~(BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val)) := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestDevBytes 8
+      (~~~(BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val)) (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 8 = policyTestSp + 1328#32 from by
+      decide] at h
+  have hDev12 : memHasU32 (policyTestDevBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1332#32) TAG_DEV := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestDevBytes 12
+      TAG_DEV (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 12 = policyTestSp + 1332#32 from by
+      decide] at h
+  have hDev16 : memHasU32 (policyTestDevBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1336#32) (BOOT1_START ^^^ TAG_DEV) := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestDevBytes 16
+      (BOOT1_START ^^^ TAG_DEV) (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 16 = policyTestSp + 1336#32 from by
+      decide] at h
+  let stRetDev : MmioState 32 :=
+    { mach := ⟨{ regs := ({} : RegFile 32).set .sp policyTestSp,
+                 dmem := policyTestDevBytes.At (policyTestSp + 1320#32),
+                 csrs := ({} : CsrFile 32) },
+               pc64 0x6000_5c2a#32⟩
+    , mmioLog := []
+    , tick := 0 }
+  obtain ⟨stA1, hA1, hA1Pc, hA1Sp, hA1D⟩ :=
+    ((bao1xBoot0_bootLoop_gates env).2.1 stRetDev policyTestSp 0#32 rfl rfl (by decide) hDev0).1 rfl
+  obtain ⟨stH1, hH1, hH1Pc, hH1A0, _, hH1Sp, hH1D, _⟩ :=
+    (bao1xBoot0_antiGlitch_gate env stA1 policyTestSp
+      (BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val) (~~~(BitVec.ofNat 32 DEVELOPER_KEY_SLOT.val))
+      hA1Pc hA1Sp (by decide) (hA1D.symm ▸ hDev4) (hA1D.symm ▸ hDev8)).1 (by decide)
+  obtain ⟨stECall, hEC1, hEC1Pc, hEC1S3, hEC1S4, hEC1Ra⟩ :=
+    ((bao1xBoot0_devKey_forces_erase_secrets env).1 stH1 policyTestSp
+      TAG_DEV (BOOT1_START ^^^ TAG_DEV) hH1Pc hH1Sp (by decide)
+      (hH1D.symm ▸ hA1D.symm ▸ hDev12) (hH1D.symm ▸ hA1D.symm ▸ hDev16)).1 hH1A0
+  -- 5. Concrete 12-step non-dev path (`0x6000_5c2a -> 0x6000_5e84 -> 0x6000_6368 -> 0x6000_6398`)
+  have hBao0 : memHasU32 (policyTestBaoBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1320#32) 0#32 := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestBaoBytes 0 0#32
+      (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 0 = policyTestSp + 1320#32 from by
+      decide] at h
+  have hBao4 : memHasU32 (policyTestBaoBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1324#32) 0#32 := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestBaoBytes 4 0#32
+      (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 4 = policyTestSp + 1324#32 from by
+      decide] at h
+  have hBao8 : memHasU32 (policyTestBaoBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1328#32) (~~~0#32) := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestBaoBytes 8 (~~~0#32)
+      (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 8 = policyTestSp + 1328#32 from by
+      decide] at h
+  have hBao12 : memHasU32 (policyTestBaoBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1332#32) (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestBaoBytes 12
+      (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 12 = policyTestSp + 1332#32 from by
+      decide] at h
+  have hBao16 : memHasU32 (policyTestBaoBytes.At (policyTestSp + 1320#32))
+      (policyTestSp + 1336#32) (BOOT1_START ^^^ (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag) := by
+    have h := memHasU32_of_listAt (policyTestSp + 1320#32) policyTestBaoBytes 16
+      (BOOT1_START ^^^ (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag) (by decide) (by decide) (by decide)
+    rwa [show (policyTestSp + 1320#32) + BitVec.ofNat 32 16 = policyTestSp + 1336#32 from by
+      decide] at h
+  let stRetBao : MmioState 32 :=
+    { mach := ⟨{ regs := ({} : RegFile 32).set .sp policyTestSp,
+                 dmem := policyTestBaoBytes.At (policyTestSp + 1320#32),
+                 csrs := ({} : CsrFile 32) },
+               pc64 0x6000_5c2a#32⟩
+    , mmioLog := []
+    , tick := 0 }
+  obtain ⟨stA2, hA2, hA2Pc, hA2Sp, hA2D⟩ :=
+    ((bao1xBoot0_bootLoop_gates env).2.1 stRetBao policyTestSp 0#32 rfl rfl (by decide) hBao0).1 rfl
+  obtain ⟨stH2, hH2, hH2Pc, hH2A0, _, hH2Sp, hH2D, _⟩ :=
+    (bao1xBoot0_antiGlitch_gate env stA2 policyTestSp 0#32 (~~~0#32)
+      hA2Pc hA2Sp (by decide) (hA2D.symm ▸ hBao4) (hA2D.symm ▸ hBao8)).1 (by decide)
+  obtain ⟨stNonDev, hND, hNDPc, hNDS3, hNDS4, _⟩ :=
+    ((bao1xBoot0_devKey_forces_erase_secrets env).1 stH2 policyTestSp
+      (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+      (BOOT1_START ^^^ (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag)
+      hH2Pc hH2Sp (by decide) (by rw [hH2D, hA2D]; exact hBao12)
+      (by rw [hH2D, hA2D]; exact hBao16)).2 (by rw [hH2A0]; decide)
+  -- 6. Concrete 8-step `jump_to` handoff (`0x6000_6a54 -> BOOT1_START`)
+  let tag0 := (bao1xBoot0Pubkeys ⟨0, by decide⟩).tag
+  let stJmp : MmioState 32 :=
+    { mach := ⟨{ regs := (({} : RegFile 32).set .s3 (BOOT1_START ^^^ tag0)).set .s4 tag0,
+                 dmem := (∅ : Mem 32), csrs := ({} : CsrFile 32) },
+               pc64 PC_JUMP_TO_ENTRY⟩
+    , mmioLog := []
+    , tick := 0 }
+  obtain ⟨stEnd, hJmpS, hJmpOk, _, _⟩ :=
+    bao1xBoot0_jump_to_exact env stJmp BOOT1_START tag0 (Or.inl rfl) rfl rfl rfl
+  exact ⟨env, oracle,
+    ⟨stTrap, hExecTrap, hTrap⟩,
+    ⟨stDev, stE, rfl, rfl, hDevS, hDevPc, hDevRa⟩,
+    ⟨stSite, stCall, rfl, hCallS, hCallPc, hCallA0, hCallRa⟩,
+    ⟨stRetDev, stECall, rfl, boot0Steps_trans hA1 (boot0Steps_trans hH1 hEC1),
+      hEC1Pc, hEC1S3, hEC1S4, hEC1Ra⟩,
+    ⟨stRetBao, stNonDev, rfl, boot0Steps_trans hA2 (boot0Steps_trans hH2 hND),
+      hNDPc, hNDS3, hNDS4⟩,
+    ⟨stJmp, stEnd, rfl, hJmpS, hJmpOk⟩⟩
 
 /-! ## 7. Axiom Hygiene Audit (`<= std3`) -/
 
@@ -2039,6 +2168,13 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms bao1xBoot0_policy_dichotomy
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_policy_dichotomy_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms bao1xBoot0_policy_dichotomy_nonvacuous
 
 end
 

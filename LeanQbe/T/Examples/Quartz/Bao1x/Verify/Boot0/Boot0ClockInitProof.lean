@@ -21,7 +21,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ## 5. Theorem 5: Conservative Clocks, `StaticsInRom`, 350 MHz PLL, & `check_pll`
 (`ClockInit350Mhz`) -/
@@ -29,7 +29,7 @@ open Kraken.RISCV
 /-- External hardware liveness for `timer0` `EV_PENDING_ZERO` (`HW_TIMER0_BASE + 0x18`, bit 0
 eventually `1`).
 In each poll iteration (`lw a1, 24(s6); c.andi a1, 1; c.beqz a1, poll`), `tick` advances by `3`. -/
-def Timer0PendingLiveness (env : MmioEnv 32) : Prop :=
+@[expose] def Timer0PendingLiveness (env : MmioEnv 32) : Prop :=
   ∀ t : Nat, ∃ k : Nat, env.mmioRead (t + 3 * k) (HW_TIMER0_BASE + 0x18#32) 32 &&& 1#32 = 1#32
 
 private def clk5A_emitted : List (MmioEvent 32) :=

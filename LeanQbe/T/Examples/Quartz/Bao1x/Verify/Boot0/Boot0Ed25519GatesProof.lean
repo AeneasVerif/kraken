@@ -40,7 +40,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 
-@[expose] public section
+public section
 
 /-! ## 1. Verified Traces for `neg`, `sub_assign`, and Ed25519 Verification Gates -/
 

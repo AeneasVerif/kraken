@@ -23,65 +23,19 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-! ## 1. Universal Log-Extension Framing & Affine Symbolic Executor for `init_hash` -/
-
-private theorem evalEffectsMmio_extends (priv : PrivMode) (env : MmioEnv 32)
-    (orig : MachineState 32) (tick : Nat) (log : List (MmioEvent 32)) (e : Effects 32)
-    {s' : MachineState 32} {log' : List (MmioEvent 32)} {uCause : Nat}
-    (h : evalEffectsMmio priv env orig tick log e uCause = some (s', log')) :
-    MmioLogExtends log log' := by
-  induction e generalizing log with
-  | done s =>
-    simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h
-    rw [h.2]; exact MmioLogExtends.refl _
-  | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
-    exact ih () log h
-  | nonmem_load _ addr bits _ ih =>
-    have h1 := ih _ _ (_ :: log) h
-    exact MmioLogExtends.trans ⟨[_], rfl⟩ h1
-  | nonmem_store _ addr v _ ih =>
-    have h1 := ih _ (_ :: log) h
-    exact MmioLogExtends.trans ⟨[_], rfl⟩ h1
-  | unimplemented _ | gp_unaligned _ _ =>
-    cases priv with
-    | U => simp [evalEffectsMmio] at h
-    | M =>
-      simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h
-      rw [h.2]; exact MmioLogExtends.refl _
-  | divide_error | unaligned_sp _ | undefined _ =>
-    simp [evalEffectsMmio] at h
-
-private theorem mmioByteStep_mmioLogExtends (img : ByteArray) (baseAddr : BitVec 32)
-    {env : MmioEnv 32} {s s' : MmioState 32}
-    (h : MmioByteStep bao1xCfg img baseAddr env s s') : MmioLogExtends s.mmioLog s'.mmioLog := by
-  rcases h with ⟨_, hEv⟩
-  dsimp only at hEv
-  split at hEv
-  · rename_i res heq
-    subst hEv
-    exact evalEffectsMmio_extends bao1xCfg.priv env _ s.tick s.mmioLog _ heq
-  · exact False.elim hEv
-
-private theorem mmioByteSteps_mmioLogExtends (img : ByteArray) (baseAddr : BitVec 32)
-    {env : MmioEnv 32} :
-    ∀ {n : Nat} {s s' : MmioState 32},
-      MmioByteSteps bao1xCfg img baseAddr env n s s' → MmioLogExtends s.mmioLog s'.mmioLog
-  | 0, _, _, .refl _ => MmioLogExtends.refl _
-  | _ + 1, _, _, .step hs hrest =>
-    (mmioByteStep_mmioLogExtends img baseAddr hs).trans
-      (mmioByteSteps_mmioLogExtends img baseAddr hrest)
 
 /-- Every `Boot0Step` extends `mmioLog` monotonically (append-only newest-at-head). -/
 theorem boot0Step_mmioLogExtends {env : MmioEnv 32} {s s' : MmioState 32}
     (h : Boot0Step env s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
-  mmioByteStep_mmioLogExtends bao1xBoot0Bytes BOOT0_START h
+  MmioByteStep.log_extends h
 
 /-- Every `Boot0Steps` trace extends `mmioLog` monotonically. -/
 theorem boot0Steps_mmioLogExtends {env : MmioEnv 32} {n : Nat} {s s' : MmioState 32}
     (h : Boot0Steps env n s s') : MmioLogExtends s.mmioLog s'.mmioLog :=
-  mmioByteSteps_mmioLogExtends bao1xBoot0Bytes BOOT0_START h
+  MmioByteSteps.log_extends h
 
 /-- Affine symbolic value parameterized by loop index `j < limit` (stride `4 * j`). -/
 inductive AVal where
@@ -1458,7 +1412,7 @@ private theorem combohash_poll_dec :
   decide
 
 /-- Hardware liveness for `COMBOHASH.SFR_FR.MFSM_DONE` (bit 0 = 1) during `init_hash` poll. -/
-def CombohashDoneLiveness (env : MmioEnv 32) : Prop :=
+@[expose] def CombohashDoneLiveness (env : MmioEnv 32) : Prop :=
   ∀ t : Nat, ∃ k : Nat,
     env.mmioRead (t + 3 * k) (HW_COMBOHASH_BASE + 0x00c#32) 32 &&& 1#32 = 1#32
 

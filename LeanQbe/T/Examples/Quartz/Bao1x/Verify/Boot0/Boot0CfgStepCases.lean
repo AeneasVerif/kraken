@@ -24,7 +24,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 theorem bv_extractLsb'_toNat {w : Nat} (x : BitVec w) (s len : Nat) :
     (x.extractLsb' s len).toNat = (x.toNat / 2 ^ s) % 2 ^ len := by
   simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
@@ -378,7 +378,7 @@ inductive OpCfClass where
   | mret
   | trap
 
-def classifyOp : Operation → OpCfClass
+@[expose] def classifyOp : Operation → OpCfClass
   | .AUIPC rd t => match t with | .int64 imm => .auipc rd imm | _ => .fallthroughNoMtvec
   | .JAL rd t => match t with | .int64 imm => .jal rd imm | _ => .trap
   | .JALR rd rs1 t => match t with | .int64 imm => .jalr rd rs1 imm | _ => .trap
@@ -1163,7 +1163,7 @@ private theorem csrWrite_mtvec_ne (c : CsrFile 32) {csr : BitVec 12} (v : BitVec
   split; · rfl
   rfl
 
-def OpStepPost (pc : BitVec 32) (sz : Nat) (op : Operation)
+@[expose] def OpStepPost (pc : BitVec 32) (sz : Nat) (op : Operation)
     (dIn dOut : MachineData 32) (pcOut : BitVec 32) : Prop :=
   match classifyOp op with
   | .fallthroughNoMtvec =>
@@ -1235,6 +1235,16 @@ private theorem stepCasePost_of_done {env : MmioEnv 32} {dIn d' : MachineData 32
   refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
   unfold OpStepPost; rw [hcl]; exact ⟨by rw [pc32_pc64], hmt⟩
 
+private theorem evalEffectsMmio_ite_elim_cs {env : MmioEnv 32} {st : MachineState 32}
+    {tick uCause : Nat} {log : List (MmioEvent 32)} {p : Prop} [Decidable p]
+    {a b : Effects 32} {res : Option (MachineState 32 × List (MmioEvent 32))}
+    (h : evalEffectsMmio .M env st tick log (if p then a else b) uCause = res) :
+    evalEffectsMmio .M env st tick log a uCause = res ∨
+    evalEffectsMmio .M env st tick log b uCause = res := by
+  by_cases hp : p
+  · left; simp only [hp, ↓reduceIte] at h; exact h
+  · right; simp only [hp, ↓reduceIte] at h; exact h
+
 private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     {pc : BitVec 32} {tick sz uCause : Nat} {log log' : List (MmioEvent 32)}
     {op : Operation} {mach' : MachineState 32}
@@ -1264,11 +1274,11 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
   | ECALL | EBREAK =>
     dsimp only [Operation.interp, evalWordOp] at hRes
     exact stepCasePost_of_unimp hRes
-  | SLLI _ _ _ | SRLI _ _ _ | SRAI _ _ _ =>
-    dsimp only [Operation.interp, MachineData.setReg] at hRes
-    split at hRes
-    · exact stepCasePost_of_unimp hRes
-    · exact stepCasePost_of_done hRes rfl rfl
+  | SLLI _ _ sh | SRLI _ _ sh | SRAI _ _ sh =>
+    dsimp only [Operation.interp, MachineData.setReg, Config.bits, Xlen.bits] at hRes
+    cases hSh : decide (sh < 32) with
+    | false => rw [hSh] at hRes; exact stepCasePost_of_unimp hRes
+    | true => rw [hSh] at hRes; exact stepCasePost_of_done hRes rfl rfl
   | AUIPC rd imm =>
     cases imm with
     | int64 i =>
@@ -1313,7 +1323,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     cases target with
     | int64 i =>
       dsimp only [Operation.interp, ConstExpr.evalBranchTarget] at hRes
-      split at hRes
+      rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
       · rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
         · exact stepCasePost_of_trap ht1 ht2
         · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
@@ -1337,11 +1347,11 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     · exact stepCasePost_of_done hev rfl hmt
   | SC_W _ _ _ =>
     dsimp only [Operation.interp, MachineData.setReg] at hRes
-    split at hRes
+    rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
     · dsimp only [evalEffectsMmio, mModeTrap] at hRes
       injection hRes with hp; injection hp with hm _; subst hm
       exact stepCasePost_of_trap rfl rfl
-    · split at hRes
+    · rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
       · rcases evalEffectsMmio_store_elim hRes with ⟨ht1, ht2⟩ | ⟨d', _, hmt, hev⟩
         · exact stepCasePost_of_trap ht1 ht2
         · exact stepCasePost_of_done hev rfl hmt
@@ -1363,11 +1373,11 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       injection hRes with hp; injection hp with hm _; subst hm
       by_cases hc : (csr == 0x305#12) = true
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc, ↓reduceIte]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc, ↓reduceIte]
         refine ⟨by rw [pc32_pc64], fun hEq => ?_⟩
         injection hEq with _ hrs hcsr; subst hrs; subst hcsr; rfl
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         exact ⟨by rw [pc32_pc64], csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))⟩
   | CSRRS _ rs1 csr | CSRRC _ rs1 csr =>
     dsimp only [Operation.interp, MachineData.setReg, Config.rv32imacM, Config.priv] at hRes
@@ -1378,13 +1388,15 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       injection hRes with hp; injection hp with hm _; subst hm
       by_cases hc : (csr == 0x305#12) = true
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc, ↓reduceIte]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc, ↓reduceIte]
         exact ⟨by rw [pc32_pc64], fun hEq => by cases hEq⟩
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         refine ⟨by rw [pc32_pc64], ?_⟩
-        split; · rfl
-        · exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
+        by_cases h0 : (rs1 == .x0) = true
+        · simp only [h0, ↓reduceIte]
+        · simp only [h0]
+          exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
   | CSRRWI _ _ csr =>
     dsimp only [Operation.interp, MachineData.setReg, Config.rv32imacM, Config.priv] at hRes
     cases hAcc : csrAccessible .M csr true with
@@ -1394,10 +1406,10 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       injection hRes with hp; injection hp with hm _; subst hm
       by_cases hc : (csr == 0x305#12) = true
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc, ↓reduceIte]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc, ↓reduceIte]
         exact ⟨by rw [pc32_pc64], fun hEq => by cases hEq⟩
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         exact ⟨by rw [pc32_pc64], csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))⟩
   | CSRRSI _ uimm csr | CSRRCI _ uimm csr =>
     dsimp only [Operation.interp, MachineData.setReg, Config.rv32imacM, Config.priv] at hRes
@@ -1408,13 +1420,15 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       injection hRes with hp; injection hp with hm _; subst hm
       by_cases hc : (csr == 0x305#12) = true
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc, ↓reduceIte]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc, ↓reduceIte]
         exact ⟨by rw [pc32_pc64], fun hEq => by cases hEq⟩
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
-        unfold OpStepPost; simp only [classifyOp, hc]
+        unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         refine ⟨by rw [pc32_pc64], ?_⟩
-        split; · rfl
-        · exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
+        by_cases h0 : (uimm % 32 == 0) = true
+        · simp only [h0, ↓reduceIte]
+        · simp only [h0]
+          exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
   | MRET =>
     dsimp only [Operation.interp, Config.rv32imacM, Config.bits] at hRes
     rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
@@ -1530,7 +1544,7 @@ theorem boot0Step_step_cases {env : MmioEnv 32} {st st' : MmioState 32} {pc : Bi
   (`bao1xBoot0_whole_binary_nonEscape`) -/
 
 /-- Pure-GMP fast fetch-decode on `[0x6000_0000, 0x6001_4004)` (1000x faster than `boot0ByteAt`). -/
-def boot0FetchDecodeFast (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
+@[expose] def boot0FetchDecodeFast (pc : BitVec 32) : Option (Nat × Kraken.RISCV.Instr) :=
   fetchDecodeFast
     (fun off => BitVec.ofNat 16 (rawU32Fast off % 65536))
     (fun off => BitVec.ofNat 32 (rawU32Fast off))
