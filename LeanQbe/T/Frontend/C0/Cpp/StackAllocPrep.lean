@@ -1013,6 +1013,22 @@ private def checkAssignStackValue (ctx : EscapeCtx) (lv : CppLVal) (rhs : CppExp
     | .dot _ _ | .index _ _ =>
       match lvalRootLocal? lv with
       | some dstNm =>
+        if ctx.localRefs.contains dstNm then
+          let dDst := (ctx.taintedDepth.get? dstNm).getD 0
+          if dSrc > dDst then
+            throw ("cannot store pointer/reference to inner-scope local stack storage through " ++
+              s!"outer-scope reference '{dstNm}' (use-after-scope)")
+          match ctx.refTarget.get? dstNm with
+          | some tgt =>
+            let merged := (maxOpt (ctx.taintedDepth.get? tgt) (some dSrc)).getD dSrc
+            let nextNlp := if rhsNonLoc then ctx.nonLocalPtrs.insert tgt else ctx.nonLocalPtrs
+            return {
+              ctx with
+              taintedDepth := ctx.taintedDepth.insert tgt merged
+              nonLocalPtrs := nextNlp
+            }
+          | none =>
+            return { ctx with anyDerefStackStore := maxOpt ctx.anyDerefStackStore (some dSrc) }
         let dDst := ctx.localDepth.getD dstNm 0
         if dSrc > dDst then
           throw ("cannot store pointer/reference to inner-scope local stack storage into " ++
@@ -1219,12 +1235,27 @@ mutual
                 throw ("cannot store pointer to local stack storage into non-local output " ++
                   "(dangling pointer)")
               if let some dstNm := lvalRootLocal? lv then
-                let dDst := cur.localDepth.getD dstNm 0
-                if dSrc > dDst then
-                  throw ("cannot assign pointer/reference to inner-scope local stack storage " ++
-                    s!"into outer-scope variable '{dstNm}' (use-after-scope)")
-                let merged := (maxOpt (cur.taintedDepth.get? dstNm) (some dSrc)).getD dSrc
-                cur := { cur with taintedDepth := cur.taintedDepth.insert dstNm merged }
+                if cur.localRefs.contains dstNm then
+                  let dDst := (cur.taintedDepth.get? dstNm).getD 0
+                  if dSrc > dDst then
+                    throw ("cannot assign pointer/reference to inner-scope local stack storage " ++
+                      s!"through outer-scope reference '{dstNm}' (use-after-scope)")
+                  match cur.refTarget.get? dstNm with
+                  | some tgt =>
+                    let merged := (maxOpt (cur.taintedDepth.get? tgt) (some dSrc)).getD dSrc
+                    cur := { cur with taintedDepth := cur.taintedDepth.insert tgt merged }
+                  | none =>
+                    cur := {
+                      cur with
+                      anyDerefStackStore := maxOpt cur.anyDerefStackStore (some dSrc)
+                    }
+                else
+                  let dDst := cur.localDepth.getD dstNm 0
+                  if dSrc > dDst then
+                    throw ("cannot assign pointer/reference to inner-scope local stack storage " ++
+                      s!"into outer-scope variable '{dstNm}' (use-after-scope)")
+                  let merged := (maxOpt (cur.taintedDepth.get? dstNm) (some dSrc)).getD dSrc
+                  cur := { cur with taintedDepth := cur.taintedDepth.insert dstNm merged }
         | .discard => pure ()
       pure cur
     | .ifStmt _ t e? =>
