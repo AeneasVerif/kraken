@@ -229,6 +229,19 @@ private theorem gcd_lt_u64 (a b : BitVec 64) : Nat.gcd a.toNat b.toNat < 2 ^ 64 
 private theorem gcd_step_eq {a b : Nat} : Nat.gcd b (a % b) = Nat.gcd a b := by
   rw [Nat.gcd_comm b (a % b), ← Nat.gcd_rec, Nat.gcd_comm]
 
+private theorem u64_pair_argsOk (a b : UInt64) :
+    ∀ (i : Nat) (h1 : i < ([.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] :
+        List (Value BasicProv)).length)
+      (h2 : i < ([u64Ty, u64Ty] : List Ty).length),
+      ScalarValOk (([u64Ty, u64Ty] : List Ty)[i]'h2)
+        (([.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] :
+          List (Value BasicProv))[i]'h1) := by
+  intro i h1 h2
+  match i with
+  | 0 => exact u64_canRepresent_nat a.toBitVec.isLt
+  | 1 => exact u64_canRepresent_nat b.toBitVec.isLt
+  | _ + 2 => dsimp only [List.length] at h2; omega
+
 private theorem u64_pair_valsRel (a b : BitVec 64) :
     ValsRel [STy.u64, STy.u64] [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)]
       (a, b, ()) := by
@@ -253,9 +266,6 @@ private theorem gcd_callSpec {u : QbeUnit} {sym : Sym} {body : Func [i64, i64] [
 
 private theorem mrSpecGcd_parseFn :
     parseFn "mr_spec_gcd" mrSpecGcdFn = some mrSpecGcdParsed := rfl
-
-private theorem mrSpecGcd_compileFunc :
-    compileFunc [] "mr_spec_gcd" mrSpecGcdFn = some mrSpecGcdQbeFn := rfl
 
 private theorem mrSpecGcd_loop_regSafe (mm : BasicMem X86_64) :
     ∀ (b a : Nat), a < 2 ^ 64 → b < 2 ^ 64 →
@@ -315,9 +325,9 @@ theorem mrSpecGcd_callWp (a b : UInt64) :
       u64Ty
       (fun v => v = .Int (Int.ofNat (Nat.gcd a.toNat b.toNat)))
       False :=
-  (aeneasCallWp_iff_regFuncWp mrSpecGcd_parseFn mrSpecGcd_pureLocalScalar
-    (retTy := u64Ty) (argTys := [u64Ty, u64Ty]) rfl rfl
-    (u64_pair_valsRel a.toBitVec b.toBitVec)).mpr
+  (aeneasCallWp_iff_regFuncWp mrSpecGcd_pureLocalScalar
+    (retTy := u64Ty) (argTys := [u64Ty, u64Ty]) rfl rfl rfl
+    (u64_pair_argsOk a b)).mpr
     (RegSafeExec.mono (fun _ _ h => h.1) (fun _ h => h)
       (mrSpecGcd_regWp a b BasicMemory.new))
 
@@ -330,7 +340,7 @@ theorem mrSpecGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
       [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] (a, b, ()) :=
     u64_pair_valsRel a b
   have hRes := compileFunc_sound_aeneas (Γ := Γ) (X := X)
-    mrSpecGcd_parseFn mrSpecGcd_compileFunc mrSpecGcd_pureLocalScalar
+    mrSpecGcd_parseFn mrSpecGcd_pureLocalScalar
     rfl rfl hArgsRel
     (mrSpecGcd_callWp (UInt64.ofBitVec a) (UInt64.ofBitVec b))
     (fun mv qr hval hmv => by
@@ -453,9 +463,9 @@ theorem aeneasGcd_callWp (a b : UInt64) :
       u64Ty
       (fun v => v = .Int (Int.ofNat (Nat.gcd a.toNat b.toNat)))
       False :=
-  (aeneasCallWp_iff_regFuncWp aeneasGcd_parseFn aeneasGcd_pureLocalScalar
-    (retTy := u64Ty) (argTys := [u64Ty, u64Ty]) rfl rfl
-    (u64_pair_valsRel a.toBitVec b.toBitVec)).mpr
+  (aeneasCallWp_iff_regFuncWp aeneasGcd_pureLocalScalar
+    (retTy := u64Ty) (argTys := [u64Ty, u64Ty]) rfl rfl rfl
+    (u64_pair_argsOk a b)).mpr
     (RegSafeExec.mono (fun _ _ h => h.1) (fun _ h => h)
       (aeneasGcd_regWp a b BasicMemory.new))
 
@@ -504,7 +514,7 @@ theorem aeneasGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
       [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] (a, b, ()) :=
     u64_pair_valsRel a b
   have hRes := compileFunc_sound_safeStepsIO_u64_bin (Γ := Γ) (X := X)
-    aeneasGcd_parseFn aeneasGcd_compileFunc aeneasGcd_pureLocalScalar
+    aeneasGcd_parseFn aeneasGcd_pureLocalScalar
     (aeneasGcd_harness_checkWf (UInt64.ofBitVec a) (UInt64.ofBitVec b))
     rfl rfl rfl (a, b, ()) hArgsRel
     (aeneasGcd_safeStepsIO (UInt64.ofBitVec a) (UInt64.ofBitVec b))

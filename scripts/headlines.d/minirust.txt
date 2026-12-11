@@ -1,0 +1,108 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified MiniRust & MiniRustSpec (AeneasBelt) frontend soundness, bidirectional
+# operational equivalence, whole-program SafeStepsIO/SafeProgram bridges, and closed
+# dual-arch host-free x86-64 / AArch64 machine-byte realizations (<= std3, 0 unsafe).
+
+# MiniRust (custom-AST MIR with stack &mut borrows, enums, pointer indexing, multi-fn)
+LeanQbe.T.Frontend.MiniRust.CompileWf LeanQbe.T.Frontend.MiniRust.compileParsedFn_wf
+LeanQbe.T.Frontend.MiniRust.CompileWf LeanQbe.T.Frontend.MiniRust.compileFunc_wf
+LeanQbe.T.Frontend.MiniRust.CompileSound LeanQbe.T.Frontend.MiniRust.compileParsedBody_sound
+LeanQbe.T.Frontend.MiniRust.CompileSound LeanQbe.T.Frontend.MiniRust.compileFunc_sound
+LeanQbe.T.Frontend.MiniRust.CompileSound LeanQbe.T.Frontend.MiniRust.compileProgram_sound
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrCheckedAdd_compiled_wp
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrSumArray_compiled_wp
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrMutRefSwap_compiled_wp
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrOptionAdd_compiled_wp
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.miniRustDemoMod_ok
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrCheckedAdd_callSpec
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrSumArray_callSpec
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrMutRefSwap_callSpec
+LeanQbe.T.Frontend.MiniRust.Examples LeanQbe.T.Frontend.MiniRust.mrOptionAdd_callSpec
+
+# MiniRustSpec (verbatim AeneasBelt Upstream/** TCB + QBE soundness + SafeStepsIO bridge)
+LeanQbe.T.Frontend.MiniRustSpec.Upstream.Specr.ITree Specr.SafeStepsIO.toSafeSteps
+LeanQbe.T.Frontend.MiniRustSpec.Upstream.Mem.Basic MiniRust.BasicMemory.isOk_dereferenceable
+LeanQbe.T.Frontend.MiniRustSpec.StepKit LeanQbe.T.Frontend.MiniRustSpec.stepUntilYield_expand_load_pos
+LeanQbe.T.Frontend.MiniRustSpec.StepKit LeanQbe.T.Frontend.MiniRustSpec.machine_step_singleThread_run
+LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileParsedFn_wf
+LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileFunc_wf
+LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileProgram_wf
+LeanQbe.T.Frontend.MiniRustSpec.CompileSound LeanQbe.T.Frontend.MiniRustSpec.findLocalIdx_inj
+LeanQbe.T.Frontend.MiniRustSpec.CompileSound LeanQbe.T.Frontend.MiniRustSpec.coreFnOk_of_check
+LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm LeanQbe.T.Frontend.MiniRustSpec.compileParsedBody_sound
+LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm LeanQbe.T.Frontend.MiniRustSpec.compileFunc_sound
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.basicMem_slotAddr_valid_disjoint
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.decode_encode_uint
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.decode_encode_u64
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.decode_encode_u8
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.scalarRoundTrip_u64
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.scalarRoundTrip_u8
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.scalarRoundTrip_bool
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.scalarRoundTrip_unit
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.pureLocalScalarFn_of_check
+LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit LeanQbe.T.Frontend.MiniRustSpec.evalBinOpLang_int_sim
+LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit LeanQbe.T.Frontend.MiniRustSpec.evalUnOpLang_transmute_bool_1byte
+LeanQbe.T.Frontend.MiniRustSpec.AeneasToReg LeanQbe.T.Frontend.MiniRustSpec.regFuncWp_of_aeneasCallWp
+LeanQbe.T.Frontend.MiniRustSpec.RegToAeneas LeanQbe.T.Frontend.MiniRustSpec.aeneasCallWp_of_regFuncWp
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramHarness LeanQbe.T.Frontend.MiniRustSpec.pureLocalScalarFn_checkWf_prog_irrel
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramHarness LeanQbe.T.Frontend.MiniRustSpec.pureLocalScalarFn_checkWf_ok
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.finSafeStepsIO_intersect_safeStepsIO
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.aeneasReach_to_safeStepsIO
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.safeStepsIO_of_aeneasCallWp_u64_bin
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.safeProgramModLeak_of_aeneasCallWp_u64_bin
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.safeProgram_of_aeneasCallWp_u64_bin
+LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge LeanQbe.T.Frontend.MiniRustSpec.aeneasCallWp_of_safeStepsIO_u64_bin
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge LeanQbe.T.Frontend.MiniRustSpec.aeneasCallWp_iff_regFuncWp
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge LeanQbe.T.Frontend.MiniRustSpec.compileFunc_sound_aeneas
+LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge LeanQbe.T.Frontend.MiniRustSpec.compileFunc_sound_safeStepsIO_u64_bin
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.mrSpecGcd_callWp
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.mrSpecGcd_qbe_wp
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.mrSpecGcdMod_ok
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_parseFn
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_compileFunc
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_callWp
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_safeStepsIO
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_safeProgram
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_qbe_wp
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcdMod_ok
+LeanQbe.T.Frontend.MiniRustSpec.Examples LeanQbe.T.Frontend.MiniRustSpec.Examples.aeneasGcd_callSpec
+
+# Closed dual-arch host-free x86-64 machine-byte realizations (NativeMiniRust & NativeMiniRustSpec)
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrCheckedAdd_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrCheckedAdd_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrCheckedAdd_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrSumArray_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrSumArray_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrSumArray_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrMutRefSwap_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrMutRefSwap_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrMutRefSwap_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrOptionAdd_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrOptionAdd_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRust LeanQbe.T.Amd64.Examples.NativeMiniRust.mrOptionAdd_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.mrSpecGcd_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.mrSpecGcd_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.mrSpecGcd_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.aeneasGcd_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.aeneasGcd_x64_consistent
+LeanQbe.T.Amd64.Examples.NativeMiniRustSpec LeanQbe.T.Amd64.Examples.NativeMiniRustSpec.aeneasGcd_x64_exists_returns
+
+# Closed dual-arch host-free AArch64 machine-byte realizations (NativeMiniRust & NativeMiniRustSpec)
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrCheckedAdd_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrCheckedAdd_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrCheckedAdd_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrSumArray_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrSumArray_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrSumArray_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrMutRefSwap_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrMutRefSwap_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrMutRefSwap_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrOptionAdd_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrOptionAdd_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRust LeanQbe.T.Arm64.Examples.NativeMiniRust.mrOptionAdd_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.mrSpecGcd_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.mrSpecGcd_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.mrSpecGcd_arm64_exists_returns
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.aeneasGcd_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.aeneasGcd_arm64_consistent
+LeanQbe.T.Arm64.Examples.NativeMiniRustSpec LeanQbe.T.Arm64.Examples.NativeMiniRustSpec.aeneasGcd_arm64_exists_returns
