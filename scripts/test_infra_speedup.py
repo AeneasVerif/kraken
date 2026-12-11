@@ -284,7 +284,7 @@ class TestSelectTests(unittest.TestCase):
             ["python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"],
         )
         self.assertEqual(
-            st.select_suites(["LeanQbe/T/Examples/Kissat/Solver.lean"]),
+            st.select_suites(["LeanQbe/T/Examples/Kissat/Plain.lean"]),
             ["./test/kissat/run.sh"],
         )
         self.assertEqual(
