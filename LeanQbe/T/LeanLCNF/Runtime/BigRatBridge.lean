@@ -27,11 +27,11 @@ into `LeanLCNF` on top of `rtC0FullMod` (`38/38` `Lower.rtCalls`, `0` externs):
 1. **`bigRatC0Externs` (`24` `C0Extern` descriptors)**: exposes `bi_*`, `br_*`, and `qd_*` entry
    points (`passRt := false`, `≤ 4` SysV/AAPCS64 args) with kernel-checked ABI parity against
    both `bigNumMod` and `rtC0FullWithBigRatMod`.
-2. **Zero-duplication module composition (`rtC0FullWithBigRatMod`, `143` functions)**:
-   reuses the `8` `LcnfC0BigNum` unsigned limb primitives (`bn_trim`, `bn_copy`, `bn_zero`,
-   `bn_cmp_fixed`, `bn_cmp`, `bn_add`, `bn_add_one`, `bn_sub`) already inside `rtC0CoreMod` and
-   appends only the `36` additional `Std.BigNum` functions (`biLimbOps_fns ++ biCore_fns ++
-   brCore_fns`) alongside `rtC0FullMod` (`80 + 27 + 36 = 143` functions, `0` externs,
+2. **Zero-duplication module composition (`rtC0FullWithBigRatMod`, `137` functions)**:
+   reuses all `10` `LcnfC0BigNum` unsigned limb primitives (`bn_trim`, `bn_copy`, `bn_zero`,
+   `bn_cmp_fixed`, `bn_cmp`, `bn_add`, `bn_add_one`, `bn_sub`, `bn_mul`, `bn_divmod`) already
+   inside `rtC0CoreMod` and appends only the `30` additional `Std.BigNum` functions (`biCore_fns ++
+   brCore_fns`) alongside `rtC0FullMod` (`80 + 27 + 30 = 137` functions, `0` externs,
    `exits = ["lcnf_panic"]`).
 3. **Closed `ModuleOk` & Lean `Rat` corollaries (`<= std3`)**:
    - `bigRatDelta_cert`, `rtC0FullWithBigRat_cert`, `rtC0FullWithBigRatMod_moduleOk`
@@ -205,27 +205,27 @@ descriptors for `LeanLCNF` (`passRt := false`, `≤ 4` arguments). -/
       retTy := .usize
       passRt := false } ]
 
-/-! ## 2. Unified `rtC0FullWithBigRatMod` (`143` fns: `80` Core + `27` SoftFloat + `36` BigRat) -/
+/-! ## 2. Unified `rtC0FullWithBigRatMod` (`137` fns: `80` Core + `27` SoftFloat + `30` BigRat) -/
 
-/-- The `8` shared unsigned limb primitive rows from `LcnfC0BigNum` (`bn_trim`..`bn_sub`). -/
+/-- The `10` shared unsigned limb primitive rows from `LcnfC0BigNum` (`bn_trim`..`bn_divmod`). -/
 @[expose] public def sharedBnSpecs : List SpecEntry :=
-  limbPrimSpecs.take 8
+  limbPrimSpecs
 
-/-- The `36` `Std.BigNum` functions not already present in `rtC0CoreMod`:
-`6` `bi_bn_*` + `16` `bi_*` + `14` `br_*`/`qd_*`. -/
+/-- The `30` `Std.BigNum` functions not already present in `rtC0CoreMod`:
+`16` `bi_*` + `14` `br_*`/`qd_*`. -/
 @[expose] public def bigRatDeltaFns : List Fn :=
-  biLimbOps_fns ++ biCore_fns ++ brCore_fns
+  biCore_fns ++ brCore_fns
 
-/-- The `36` specification rows aligned 1-to-1 with `bigRatDeltaFns`. -/
+/-- The `30` specification rows aligned 1-to-1 with `bigRatDeltaFns`. -/
 @[expose] public def bigRatDeltaSpecs : List SpecEntry :=
-  limbPrimSpecs.drop 8 ++ biCoreSpecs ++ brCoreSpecs
+  biCoreSpecs ++ brCoreSpecs
 
-/-- All `143` verified pure-C0 runtime + SoftFloat + `BigRat`/`QDelta` functions. -/
+/-- All `137` verified pure-C0 runtime + SoftFloat + `BigRat`/`QDelta` functions. -/
 @[expose] public def rtC0FullWithBigRatFns : List Fn :=
   rtC0FullFns ++ bigRatDeltaFns
 
 /-- Closed unified `LeanLCNF` runtime + IEEE-754 SoftFloat + `Std.BigNum` `BigRat`/`QDelta`
-module (`143` functions, `0` externs, `exits = ["lcnf_panic"]`, `38/38` `Lower.rtCalls`). -/
+module (`137` functions, `0` externs, `exits = ["lcnf_panic"]`, `38/38` `Lower.rtCalls`). -/
 @[expose] public def rtC0FullWithBigRatMod : Module :=
   { fns := rtC0FullWithBigRatFns, externs := [], exits := rtC0CoreMod.exits }
 
@@ -236,11 +236,11 @@ module (`143` functions, `0` externs, `exits = ["lcnf_panic"]`, `38/38` `Lower.r
     externs := []
     exits := rtExitSyms }
 
-/-- Canonical `143`-row specification table for `rtC0FullWithBigRatMod`. -/
+/-- Canonical `137`-row specification table for `rtC0FullWithBigRatMod`. -/
 @[expose] public def rtC0FullWithBigRatSpecs : List SpecEntry :=
   rtC0FullSpecs ++ bigRatDeltaSpecs
 
-/-- Canonical `143`-row specification environment for `rtC0FullWithBigRatMod`. -/
+/-- Canonical `137`-row specification environment for `rtC0FullWithBigRatMod`. -/
 @[expose] public def rtC0FullWithBigRatEnv : Env :=
   Env.ofTable rtC0FullWithBigRatSpecs
 
@@ -264,9 +264,8 @@ private theorem sat_sharedBnSpecs_of_core {Γ : Env} (hCore : Γ.Sat rtC0CoreSpe
     Γ.Sat sharedBnSpecs := by
   have hBn : Γ.Sat Runtime.Spec.BigNum.specs := hCore.left.left.right
   intro e he
-  simp only [sharedBnSpecs, limbPrimSpecs, List.take, List.mem_cons, List.not_mem_nil,
-    or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  simp only [sharedBnSpecs, limbPrimSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_trim
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_copy
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_zero
@@ -275,6 +274,8 @@ private theorem sat_sharedBnSpecs_of_core {Γ : Env} (hCore : Γ.Sat rtC0CoreSpe
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_add
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_add_one
   · exact hBn _ Runtime.Spec.BigNum.mem_bn_sub
+  · exact hBn _ Runtime.Spec.BigNum.mem_bn_mul
+  · exact hBn _ Runtime.Spec.BigNum.mem_bn_divmod
 
 public theorem bigRatC0Externs_check_bigNum :
     checkC0Externs bigRatC0Externs (some bigNumMod) = true := by
@@ -290,8 +291,8 @@ public theorem bigRatC0Externs_check_full :
   have hmem := hDelta.2 e he
   simp only [rtC0FullWithBigRatMod, rtC0FullWithBigRatFns, List.any_append, hmem, Bool.or_true]
 
-public theorem rtC0FullWithBigRatFns_length : rtC0FullWithBigRatFns.length = 143 := by
-  have hDelta : bigRatDeltaFns.length = 36 := by decide
+public theorem rtC0FullWithBigRatFns_length : rtC0FullWithBigRatFns.length = 137 := by
+  have hDelta : bigRatDeltaFns.length = 30 := by decide
   simp only [rtC0FullWithBigRatFns, List.length_append, rtC0FullFns_length, hDelta]
 
 public theorem rtC0FullWithBigRatMod_checkAcyclic :
@@ -299,10 +300,8 @@ public theorem rtC0FullWithBigRatMod_checkAcyclic :
   t_kernel_rfl
 
 public theorem bigRatDelta_allFns_wf : AllFns Fn.Wf bigRatDeltaFns := by
-  have hMod : bigNumMod.fns =
-      ([bn_trim, bn_copy, bn_zero, bn_cmp_fixed, bn_cmp, bn_add, bn_add_one, bn_sub] ++
-        bigRatDeltaFns) := by
-    simp only [bigNumMod, biLimbPrims, bigRatDeltaFns, List.append_assoc]
+  have hMod : bigNumMod.fns = biLimbPrims ++ bigRatDeltaFns := by
+    simp only [bigNumMod, bigRatDeltaFns, List.append_assoc]
   exact allFns_drop_prefix (hMod ▸ bigNumMod_allFns_wf)
 
 public theorem rtC0FullWithBigRatMod_allFns_wf :
@@ -327,24 +326,20 @@ public theorem rtC0FullWithBigRatEnv_sat :
     rtC0FullWithBigRatEnv.Sat rtC0FullWithBigRatSpecs :=
   Env.Sat.ofTable_self rtC0FullWithBigRatSpecs_nodup
 
-/-- `Γ`-parametric segment certificate for the `36` delta `Std.BigNum` (`BigInt`/`BigRat`/
-`QDelta`) functions, consuming only the `8` shared `LcnfC0BigNum` limb specs from `rtC0CoreMod`. -/
+/-- `Γ`-parametric segment certificate for the `30` delta `Std.BigNum` (`BigInt`/`BigRat`/
+`QDelta`) functions, consuming only the `10` shared `LcnfC0BigNum` limb specs from `rtC0CoreMod`. -/
 public theorem bigRatDelta_cert : SegCert sharedBnSpecs bigRatDeltaFns bigRatDeltaSpecs := by
   intro Γ hShared hDelta
   have hBigNum : Γ.Sat bigNumSpecs := by
     have hEq : bigNumSpecs = sharedBnSpecs ++ bigRatDeltaSpecs := by
-      simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, limbPrimSpecs, List.take, List.drop,
-        List.cons_append, List.nil_append]
+      simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, List.append_assoc]
     rw [hEq]
     exact Env.Sat.append hShared hDelta
   have hAll := bigNumSegCert Γ (Env.Sat.nil Γ) hBigNum
-  have hFnsEq : bigNumMod.fns =
-      ([bn_trim, bn_copy, bn_zero, bn_cmp_fixed, bn_cmp, bn_add, bn_add_one, bn_sub] ++
-        bigRatDeltaFns) := by
-    simp only [bigNumMod, biLimbPrims, bigRatDeltaFns, List.append_assoc]
+  have hFnsEq : bigNumMod.fns = biLimbPrims ++ bigRatDeltaFns := by
+    simp only [bigNumMod, bigRatDeltaFns, List.append_assoc]
   have hSpecsEq : bigNumSpecs = sharedBnSpecs ++ bigRatDeltaSpecs := by
-    simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, limbPrimSpecs, List.take, List.drop,
-      List.cons_append, List.nil_append]
+    simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, List.append_assoc]
   rw [hFnsEq, hSpecsEq] at hAll
   exact tableImpl_drop_prefix rfl hAll
 
@@ -387,8 +382,7 @@ private theorem sat_bigNumSpecs_full : rtC0FullWithBigRatEnv.Sat bigNumSpecs := 
   have hShared := sat_sharedBnSpecs_of_core rtC0FullWithBigRatEnv_sat.left.left
   have hDelta := rtC0FullWithBigRatEnv_sat.right
   have hEq : bigNumSpecs = sharedBnSpecs ++ bigRatDeltaSpecs := by
-    simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, limbPrimSpecs, List.take, List.drop,
-      List.cons_append, List.nil_append]
+    simp only [bigNumSpecs, sharedBnSpecs, bigRatDeltaSpecs, List.append_assoc]
   rw [hEq]
   exact Env.Sat.append hShared hDelta
 
@@ -537,8 +531,7 @@ public theorem nv_bigRatBridge_nonvacuous :
     simpa [sep_assoc] using h1
   refine rtC0FullWithBigRatMod_fn_sound
     (fn := bi_pool_init)
-    (List.mem_append_right _ (List.mem_append_left _
-      (List.mem_append_right _ (List.mem_of_getElem? (i := 0) rfl))))
+    (List.mem_append_right _ (List.mem_append_left _ (List.mem_of_getElem? (i := 0) rfl)))
     (has_bi_pool_init (sat_biSpecs_of_bigNumSpecs sat_bigNumSpecs_full) _ _ _ _
       ⟨p0, p1, p2, p3, p4, (xs.drop 5).take 3, BigRat.Slot out,
         by rw [h3]; rfl, by rw [h3]; decide, hm0',

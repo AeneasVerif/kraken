@@ -2330,12 +2330,12 @@ def sundanceDriverFns : List Fn :=
 /-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), unified verified
 `CheckCoreExt` (`checkCoreExtMod` `398` fns, supplying `liaBnPrims` `10`, all 10 verified
 sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
-`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biLimbOps` + `biCore` + `brCore` `36`),
+`cpc_check_sundance_core_bytes`), `Std.BigNum` (`biCore` + `brCore` `30`),
 `Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
 `bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge`, `CdclT` + `BvTheoryElim`,
 `LiraSmt2` + `NopCombine`, and `sundanceDriverFns`. -/
 def sundanceSolverFns : List Fn :=
-  Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biLimbOps_fns ++ BigInt.biCore_fns ++
+  Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biCore_fns ++
   BigRat.brCore_fns ++ Header.sd_header_fns ++ Arena.sd_arena_fns ++ Parser.sd_parser_fns ++
   Cnf.sd_cnf_fns ++ kissatFns ++ [bvSolveBytesFn] ++ bvLowerFns ++ bvPolyEmitFns ++
   kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTFullFns ++ bvTheoryElimFns ++
@@ -2471,14 +2471,12 @@ theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf :=
 /-- Every function in the unified `sundanceSolverMod` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
 theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
-  let hOps : ∀ f ∈ BigInt.biLimbOps_fns, f.Wf := fun f hf => bigNumMod_wf_local f
-    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf)))
   let hBi : ∀ f ∈ BigInt.biCore_fns, f.Wf :=
     fun f hf => bigNumMod_wf_local f (List.mem_append_left _ (List.mem_append_right _ hf))
   let hBr : ∀ f ∈ BigRat.brCore_fns, f.Wf :=
     fun f hf => bigNumMod_wf_local f (List.mem_append_right _ hf)
   let h := append_wf Slab.c0AllocMod_wf checkCoreExtMod_wf_local
-  let h := append_wf h hOps; let h := append_wf h hBi; let h := append_wf h hBr
+  let h := append_wf h hBi; let h := append_wf h hBr
   let h := append_wf h Header.sd_header_fns_wf; let h := append_wf h Arena.sd_arena_fns_wf
   let h := append_wf h Parser.sd_parser_fns_wf; let h := append_wf h Cnf.sd_cnf_fns_wf
   let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local

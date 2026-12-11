@@ -854,74 +854,7 @@ def qdFloorSpec : Spec [i64, i64] [i64] :=
 
 /-! ## 7. Canonical `SpecEntry` Tables (`biSpecs`, `bigNumSpecs`) -/
 
-/-- `bi_bn_mul_add_row(out, b, nb, ai)` adds `ai * b[0..nb-1]` into `out[0..nb]`. -/
-def biBnMulAddRowSpec : Spec [i64, i64, i64, i64] [] :=
-  fun (out, b, nb, ai, ()) m Q _ =>
-    ∃ (outXs bXs : List (BitVec 64)) (R : Mem 64 → Prop),
-      nb.toNat + 1 ≤ outXs.length ∧
-      nb.toNat ≤ bXs.length ∧
-      (array64 out outXs ⋆ array64 b bXs ⋆ R) m ∧
-      ∀ outXs' m',
-        outXs'.length = outXs.length →
-        outXs'.drop (nb.toNat + 1) = outXs.drop (nb.toNat + 1) →
-        limbsVal (outXs'.take (nb.toNat + 1)) =
-          limbsVal (outXs.take nb.toNat) + ai.toNat * limbsVal (bXs.take nb.toNat) →
-        (array64 out outXs' ⋆ array64 b bXs ⋆ R) m' →
-        Q () m'
-
-/-- `bi_bn_shl1_add(r, nb, cin) -> carry` computes `(carry, r') = 2 * r + cin` (`cin ≤ 1`). -/
-def biBnShl1AddSpec : Spec [i64, i64, i64] [i64] :=
-  fun (r, nb, cin, ()) m Q _ =>
-    ∃ (rXs : List (BitVec 64)) (R : Mem 64 → Prop),
-      nb.toNat ≤ rXs.length ∧
-      cin.toNat ≤ 1 ∧
-      (array64 r rXs ⋆ R) m ∧
-      ∀ carry rXs' m',
-        rXs'.length = rXs.length →
-        rXs'.drop nb.toNat = rXs.drop nb.toNat →
-        carry.toNat ≤ 1 →
-        limbsVal (rXs'.take nb.toNat) + 2 ^ (64 * nb.toNat) * carry.toNat =
-          2 * limbsVal (rXs.take nb.toNat) + cin.toNat →
-        (array64 r rXs' ⋆ R) m' →
-        Q (carry, ()) m'
-
-/-- `bi_bn_sub_inplace(r, b, nb)` subtracts `b[0..nb-1]` from `r[0..nb-1]` modulo `2^(64*nb)`. -/
-def biBnSubInplaceSpec : Spec [i64, i64, i64] [] :=
-  fun (r, b, nb, ()) m Q _ =>
-    ∃ (rXs bXs : List (BitVec 64)) (R : Mem 64 → Prop),
-      nb.toNat ≤ rXs.length ∧
-      nb.toNat ≤ bXs.length ∧
-      (array64 r rXs ⋆ array64 b bXs ⋆ R) m ∧
-      ∀ (brw : Nat) rXs' m',
-        rXs'.length = rXs.length →
-        rXs'.drop nb.toNat = rXs.drop nb.toNat →
-        brw ≤ 1 →
-        limbsVal (rXs'.take nb.toNat) + limbsVal (bXs.take nb.toNat) =
-          limbsVal (rXs.take nb.toNat) + 2 ^ (64 * nb.toNat) * brw →
-        (array64 r rXs' ⋆ array64 b bXs ⋆ R) m' →
-        Q () m'
-
-/-- `bi_bn_divmod_word(aw, b, nb, r) -> qw`: 1-word (64-bit) restoring division step. -/
-def biBnDivmodWordSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (aw, b, nb, r, ()) m Q _ =>
-    ∃ (bXs rXs : List (BitVec 64)) (R : Mem 64 → Prop),
-      0 < nb.toNat ∧
-      nb.toNat ≤ bXs.length ∧
-      nb.toNat ≤ rXs.length ∧
-      0 < limbsVal (bXs.take nb.toNat) ∧
-      limbsVal (rXs.take nb.toNat) < limbsVal (bXs.take nb.toNat) ∧
-      (array64 b bXs ⋆ array64 r rXs ⋆ R) m ∧
-      ∀ qw rXs' m',
-        rXs'.length = rXs.length →
-        rXs'.drop nb.toNat = rXs.drop nb.toNat →
-        limbsVal (rXs'.take nb.toNat) < limbsVal (bXs.take nb.toNat) →
-        2 ^ 64 * limbsVal (rXs.take nb.toNat) + aw.toNat =
-          limbsVal (bXs.take nb.toNat) * qw.toNat + limbsVal (rXs'.take nb.toNat) →
-        (array64 b bXs ⋆ array64 r rXs' ⋆ R) m' →
-        Q (qw, ()) m'
-
-/-- `14`-row specification table for the unsigned limb primitives (`8` `LcnfC0BigNum` + `6`
-`bi_bn_*` multiply/divide primitives). -/
+/-- `10`-row specification table for the reused `LcnfC0BigNum` unsigned limb primitives. -/
 def limbPrimSpecs : List SpecEntry :=
   [ ⟨"bn_trim", [i64, i64], [i64], bnTrimSpec, false⟩
   , ⟨"bn_copy", [i64, i64, i64], [], bnCopySpec, false⟩
@@ -931,12 +864,8 @@ def limbPrimSpecs : List SpecEntry :=
   , ⟨"bn_add", [i64, i64, i64, i64, i64], [i64], bnAddSpec, false⟩
   , ⟨"bn_add_one", [i64, i64, i64], [i64], bnAddOneSpec, false⟩
   , ⟨"bn_sub", [i64, i64, i64, i64, i64], [i64], bnSubSpec, false⟩
-  , ⟨"bi_bn_mul_add_row", [i64, i64, i64, i64], [], biBnMulAddRowSpec, false⟩
-  , ⟨"bi_bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulSpec, false⟩
-  , ⟨"bi_bn_shl1_add", [i64, i64, i64], [i64], biBnShl1AddSpec, false⟩
-  , ⟨"bi_bn_sub_inplace", [i64, i64, i64], [], biBnSubInplaceSpec, false⟩
-  , ⟨"bi_bn_divmod_word", [i64, i64, i64, i64], [i64], biBnDivmodWordSpec, false⟩
-  , ⟨"bi_bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩ ]
+  , ⟨"bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulSpec, false⟩
+  , ⟨"bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩ ]
 
 /-- `16`-row specification table aligned 1-to-1 with `biCore_fns`. -/
 def biCoreSpecs : List SpecEntry :=
@@ -1095,34 +1024,14 @@ theorem has_bn_sub_of_bi {Γ : Env} (h : Γ.Sat biSpecs) : Γ.Has "bn_sub" bnSub
   Env.Sat.has_of_noExit_false
     (e := ⟨"bn_sub", [i64, i64, i64, i64, i64], [i64], bnSubSpec, false⟩)
     h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_mul_add_row_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
-    Γ.Has "bi_bn_mul_add_row" biBnMulAddRowSpec :=
+theorem has_bn_mul_of_bi {Γ : Env} (h : Γ.Sat biSpecs) : Γ.Has "bn_mul" bnMulSpec :=
   Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_mul_add_row", [i64, i64, i64, i64], [], biBnMulAddRowSpec, false⟩)
+    (e := ⟨"bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulSpec, false⟩)
     h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_mul_of_bi {Γ : Env} (h : Γ.Sat biSpecs) : Γ.Has "bi_bn_mul" bnMulSpec :=
+theorem has_bn_divmod_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
+    Γ.Has "bn_divmod" bnDivModSpec :=
   Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulSpec, false⟩)
-    h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_shl1_add_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
-    Γ.Has "bi_bn_shl1_add" biBnShl1AddSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_shl1_add", [i64, i64, i64], [i64], biBnShl1AddSpec, false⟩)
-    h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_sub_inplace_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
-    Γ.Has "bi_bn_sub_inplace" biBnSubInplaceSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_sub_inplace", [i64, i64, i64], [], biBnSubInplaceSpec, false⟩)
-    h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_divmod_word_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
-    Γ.Has "bi_bn_divmod_word" biBnDivmodWordSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_divmod_word", [i64, i64, i64, i64], [i64], biBnDivmodWordSpec, false⟩)
-    h (by simp [biSpecs, limbPrimSpecs]) rfl
-theorem has_bi_bn_divmod_of_bi {Γ : Env} (h : Γ.Sat biSpecs) :
-    Γ.Has "bi_bn_divmod" bnDivModSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"bi_bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩)
+    (e := ⟨"bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩)
     h (by simp [biSpecs, limbPrimSpecs]) rfl
 
 theorem has_bi_pool_init {Γ : Env} (h : Γ.Sat biSpecs) : Γ.Has "bi_pool_init" biPoolInitSpec :=

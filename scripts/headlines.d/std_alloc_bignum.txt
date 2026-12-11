@@ -63,12 +63,6 @@ LeanQbe.T.Std.Alloc.Proofs.AllocCert LeanQbe.T.Std.Alloc.Proofs.AllocCert.c0_fre
 LeanQbe.T.Std.Alloc.Proofs.AllocCert LeanQbe.T.Std.Alloc.Proofs.AllocCert.c0_realloc_sound
 LeanQbe.T.Std.Alloc.Proofs.AllocCert LeanQbe.T.Std.Alloc.Proofs.AllocCert.nv_alloc_mixed_lifecycle
 LeanQbe.T.Std.Alloc.Proofs.AllocCert LeanQbe.T.Std.Alloc.Proofs.AllocCert.nv_alloc_base0_safety
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_mul_add_row_wp
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_mul_wp
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_shl1_add_wp
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_sub_inplace_wp
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_divmod_word_wp
-LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs LeanQbe.T.Std.BigNum.Proofs.bi_bn_divmod_wp
 LeanQbe.T.Std.BigNum.Proofs.BigIntBase LeanQbe.T.Std.BigNum.Proofs.bi_pool_init_wp
 LeanQbe.T.Std.BigNum.Proofs.BigIntBase LeanQbe.T.Std.BigNum.Proofs.bi_is_neg_wp
 LeanQbe.T.Std.BigNum.Proofs.BigIntBase LeanQbe.T.Std.BigNum.Proofs.bi_limb_len_wp

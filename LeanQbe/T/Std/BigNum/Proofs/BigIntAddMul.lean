@@ -1096,7 +1096,7 @@ theorem bi_sub_wp (Γ : Env)
 
 private theorem bi_mul_general_wp {Γ : Env}
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hMul : Γ.Has "bi_bn_mul" bnMulSpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec)
     {pool a b : BitVec 64} {st : PoolState} {za zb : Int}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -1133,7 +1133,7 @@ private theorem bi_mul_general_wp {Γ : Env}
           Expr.let_ (Op.mk (OpCode.and i64) (Arg.var p_3.fst, Arg.imm 1, ())) fun p_5 =>
           Expr.let_ (Op.mk (OpCode.and i64) (Arg.var p_4.fst, Arg.imm 1, ())) fun p_6 =>
           Expr.let_ (Op.mk (OpCode.xor i64) (Arg.var p_5.fst, Arg.var p_6.fst, ())) fun p_7 =>
-          Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bi_bn_mul"
+          Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_mul"
             (Arg.var ld, Arg.var (BitVec.ofNat 64 na), Arg.var p.fst,
              Arg.var (BitVec.ofNat 64 nb), Arg.var p_2.fst, ()) fun p =>
           Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bi_pack_limbs"
@@ -1360,7 +1360,7 @@ theorem bi_mul_wp (Γ : Env)
     (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hMul : Γ.Has "bi_bn_mul" bnMulSpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
     (hPack : Γ.Has "bi_pack_limbs" biPackLimbsSpec) :
     ∀ xs m Q X, biMulSpec xs m Q X → Func.wp Γ bi_mul.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X

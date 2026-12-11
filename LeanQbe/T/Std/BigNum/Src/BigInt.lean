@@ -26,7 +26,7 @@ UBSan-clean C99, `FastInterp` base-0 safe):
     `[-2^62, 2^62)`) followed by `n` little-endian `u64` magnitude limbs.
 - **Reused verified unsigned limb core**: links the 8 self-contained, zero-exit `LcnfC0BigNum`
   primitives (`bn_trim`, `bn_copy`, `bn_zero`, `bn_cmp_fixed`, `bn_cmp`, `bn_add`, `bn_add_one`,
-  `bn_sub`) together with self-contained verified `bi_bn_mul` / `bi_bn_divmod` (`biLimbOps`).
+  `bn_sub`, `bn_mul`, `bn_divmod`).
 - **Exported API**: `bi_pool_init`, `bi_is_neg`, `bi_limb_len`, `bi_unpack_mag`, `bi_pack_limbs`,
   `bi_from_mag1`, `bi_from_i64`, `bi_cmp_pool_mag`, `bi_cmp`, `bi_neg`, `bi_add_core`, `bi_add`,
   `bi_sub`, `bi_mul`, `bi_divmod`, `bi_gcd`.
@@ -90,115 +90,6 @@ _Static_assert(offsetof(QDelta, rat) == 0, \"QDelta.rat offset\");
 _Static_assert(offsetof(QDelta, inf) == 16, \"QDelta.inf offset\");
 "
 
-bi_c0! biLimbOps "
-extern u64 bn_trim(u64 buf, u64 n);
-extern void bn_zero(u64 dst, u64 n);
-extern i64 bn_cmp_fixed(u64 a, u64 b, u64 n);
-
-void bi_bn_mul_add_row(u64 out, u64 b, u64 nb, u64 ai) {
-  u64 *op = (u64 *)out;
-  u64 *bp = (u64 *)b;
-  u64 carry = 0ULL;
-  u64 j = 0ULL;
-  while (j < nb) {
-    u64 lo = 0ULL;
-    u64 hi = 0ULL;
-    C0_TIE2(lo, hi, c0_umul128(ai, bp[j]));
-    u64 s1 = 0ULL;
-    bool c1 = false;
-    C0_TIE2(s1, c1, c0_addc64(op[j], lo, false));
-    u64 h1 = 0ULL;
-    bool d1 = false;
-    C0_TIE2(h1, d1, c0_addc64(hi, 0ULL, c1));
-    u64 s2 = 0ULL;
-    bool c2 = false;
-    C0_TIE2(s2, c2, c0_addc64(s1, carry, false));
-    u64 h2 = 0ULL;
-    bool d2 = false;
-    C0_TIE2(h2, d2, c0_addc64(h1, 0ULL, c2));
-    op[j] = s2;
-    carry = h2;
-    j = j + 1ULL;
-  }
-  op[nb] = carry;
-}
-
-u64 bi_bn_mul(u64 a, u64 na, u64 b, u64 nb, u64 out) {
-  u64 n = na + nb;
-  bn_zero(out, n);
-  if (na == 0ULL || nb == 0ULL) {
-    return 0ULL;
-  }
-  u64 *ap = (u64 *)a;
-  u64 i = 0ULL;
-  while (i < na) {
-    bi_bn_mul_add_row(out + 8ULL * i, b, nb, ap[i]);
-    i = i + 1ULL;
-  }
-  return bn_trim(out, n);
-}
-
-u64 bi_bn_shl1_add(u64 r, u64 nb, u64 cin) {
-  u64 *rp = (u64 *)r;
-  u64 carry = cin;
-  u64 j = 0ULL;
-  while (j < nb) {
-    u64 w = rp[j];
-    u64 nxt = w >> 63ULL;
-    rp[j] = (w << 1ULL) | carry;
-    carry = nxt;
-    j = j + 1ULL;
-  }
-  return carry;
-}
-
-void bi_bn_sub_inplace(u64 r, u64 b, u64 nb) {
-  u64 *rp = (u64 *)r;
-  u64 *bp = (u64 *)b;
-  bool brw = false;
-  u64 j = 0ULL;
-  while (j < nb) {
-    u64 d = 0ULL;
-    C0_TIE2(d, brw, c0_subb64(rp[j], bp[j], brw));
-    rp[j] = d;
-    j = j + 1ULL;
-  }
-}
-
-u64 bi_bn_divmod_word(u64 aw, u64 b, u64 nb, u64 r_out) {
-  u64 qw = 0ULL;
-  u64 bit = 64ULL;
-  while (bit > 0ULL) {
-    bit = bit - 1ULL;
-    u64 cin = (aw >> bit) & 1ULL;
-    u64 carry = bi_bn_shl1_add(r_out, nb, cin);
-    u64 ge = carry;
-    if (ge == 0ULL) {
-      if (bn_cmp_fixed(r_out, b, nb) >= 0) {
-        ge = 1ULL;
-      }
-    }
-    if (ge != 0ULL) {
-      bi_bn_sub_inplace(r_out, b, nb);
-      qw = qw | (1ULL << bit);
-    }
-  }
-  return qw;
-}
-
-void bi_bn_divmod(u64 a, u64 na, u64 b, u64 nb, u64 q_out, u64 r_out) {
-  bn_zero(q_out, na);
-  bn_zero(r_out, nb);
-  u64 *ap = (u64 *)a;
-  u64 *qp = (u64 *)q_out;
-  u64 i = na;
-  while (i > 0ULL) {
-    i = i - 1ULL;
-    qp[i] = bi_bn_divmod_word(ap[i], b, nb, r_out);
-  }
-}
-"
-
 bi_c0! biCore "
 #include \"c0_std_bignum.h\"
 
@@ -208,8 +99,8 @@ extern i64 bn_cmp(u64 a, u64 na, u64 b, u64 nb);
 extern u64 bn_add(u64 a, u64 na, u64 b, u64 nb, u64 out);
 extern u64 bn_add_one(u64 a, u64 na, u64 out);
 extern u64 bn_sub(u64 a, u64 na, u64 b, u64 nb, u64 out);
-extern u64 bi_bn_mul(u64 a, u64 na, u64 b, u64 nb, u64 out);
-extern void bi_bn_divmod(u64 a, u64 na, u64 b, u64 nb, u64 q, u64 r);
+extern u64 bn_mul(u64 a, u64 na, u64 b, u64 nb, u64 out);
+extern void bn_divmod(u64 a, u64 na, u64 b, u64 nb, u64 q, u64 r);
 
 u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words) {
   if (scratch_words > total_words) {
@@ -503,7 +394,7 @@ u64 bi_mul(BiPool *pool, u64 a, u64 b) {
   u64 ha = bi_unpack_mag(pool, a, scr);
   u64 hb = bi_unpack_mag(pool, b, b_buf);
   u64 rneg = (ha & 1ULL) ^ (hb & 1ULL);
-  u64 nl = bi_bn_mul((u64)scr, na, (u64)b_buf, nb, (u64)out_buf);
+  u64 nl = bn_mul((u64)scr, na, (u64)b_buf, nb, (u64)out_buf);
   return bi_pack_limbs(pool, rneg, out_buf, nl);
 }
 
@@ -565,7 +456,7 @@ u64 bi_divmod(BiPool *pool, u64 a, u64 b, u64 *rem_out) {
   u64 hb = bi_unpack_mag(pool, b, b_buf);
   u64 aneg = ha & 1ULL;
   u64 bneg = hb & 1ULL;
-  bi_bn_divmod((u64)scr, na, (u64)b_buf, nb, (u64)q_buf, (u64)r_buf);
+  bn_divmod((u64)scr, na, (u64)b_buf, nb, (u64)q_buf, (u64)r_buf);
   u64 q_len = bn_trim((u64)q_buf, na);
   u64 r_len = bn_trim((u64)r_buf, nb);
   u64 q_neg = aneg ^ bneg;
@@ -640,7 +531,7 @@ u64 bi_gcd(BiPool *pool, u64 a, u64 b) {
   u64 nu = ha >> 1ULL;
   u64 nv = hb >> 1ULL;
   while (nv > 0ULL) {
-    bi_bn_divmod((u64)u_buf, nu, (u64)v_buf, nv, (u64)q_buf, (u64)r_buf);
+    bn_divmod((u64)u_buf, nu, (u64)v_buf, nv, (u64)q_buf, (u64)r_buf);
     u64 nr = bn_trim((u64)r_buf, nv);
     bn_copy((u64)u_buf, (u64)v_buf, nv);
     nu = nv;
@@ -653,13 +544,12 @@ u64 bi_gcd(BiPool *pool, u64 a, u64 b) {
 
 /-! ## Linked Self-Contained `BigInt` Module (`biMod`, `0` externs, `0` exits) -/
 
-/-- Unsigned limb primitives (`8` reused `LcnfC0BigNum` primitives + `6` self-contained
-`bi_bn_*` multiply/divide primitives = `14` functions). -/
+/-- Unsigned limb primitives (`10` reused `LcnfC0BigNum` primitives). -/
 def biLimbPrims : List Fn :=
   [bn_trim, bn_copy, bn_zero, bn_cmp_fixed, bn_cmp,
-   bn_add, bn_add_one, bn_sub] ++ biLimbOps_fns
+   bn_add, bn_add_one, bn_sub, bn_mul, bn_divmod]
 
-/-- Complete self-contained `BigInt` QBE module (`14` limb primitives + `16` `bi_*` fns). -/
+/-- Complete self-contained `BigInt` QBE module (`10` limb primitives + `16` `bi_*` fns). -/
 def biMod : Module := { fns := biLimbPrims ++ biCore_fns, externs := [], exits := [] }
 
 end
