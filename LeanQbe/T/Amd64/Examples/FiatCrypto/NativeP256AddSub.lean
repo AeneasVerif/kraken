@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubNative
 public import LeanQbe.T.Native.ExecConfig
+import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -38,6 +40,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256AddSub
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.P256
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
@@ -115,29 +118,10 @@ private noncomputable def p256ASRealRaw : Realization x64ByteSem p256AddSubUnit 
 
 /-! ## 3. Public Arch-Free Realization, DOIT Witnesses, & Assembly Emitter -/
 
-public def p256AddSubCodeImage : CodeImage := p256ASImg
-
-public theorem p256AddSubReal_lift :
-    ∀ {fn abi dom post},
-      fn ∈ (["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs",
-        "p256_selectznz_limbs"] : List Sym) →
-      QbeCallSpec p256AddSubUnit fn abi dom post →
-      p256AddSubCodeImage.Spec x64ByteSem dom fn abi post := by
-  unfold p256AddSubCodeImage
-  exact p256ASRealRaw.lift
-
-@[native_realization] public def p256AddSubReal : Realization x64ByteSem p256AddSubUnit :=
-  Realization.mk p256AddSubCodeImage
-    ["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
-    p256AddSubReal_lift
-
-public theorem p256AddSubReal_exports :
-    p256AddSubReal.exports =
-      ["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"] := by
-  unfold p256AddSubReal; rfl
-
-public theorem p256AddSubReal_image : p256AddSubReal.image = p256AddSubCodeImage := by
-  unfold p256AddSubReal; rfl
+fiat_realization_defs! p256AddSubCodeImage p256AddSubReal_lift p256AddSubReal
+  p256AddSubReal_exports p256AddSubReal_image
+  x64ByteSem p256AddSubUnit p256ASImg p256ASRealRaw
+  ["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
 
 public noncomputable def p256ASX64AbiClean : Bool := abiClean p256ASCert.code
 public noncomputable def p256ASX64DoitSafe : Bool := x64ProgIsDoit p256ASCert.code
@@ -149,57 +133,28 @@ public theorem p256AS_x64_doit_syntactic : p256ASX64DoitSafe = true := p256AS_x6
 public theorem p256AS_x64_core_branchless : p256ASX64CoreBranchless = true :=
   p256AS_x64_core_branchless_raw
 
-public theorem p256_add_x64_spec :
-    p256AddSubCodeImage.Spec x64ByteSem p256ASBinDom "p256_add_limbs" p256ASBinAbi p256AddPost :=
-  p256AddSubReal_lift (by decide) p256Add_callSpec
+fiat_proc_spec! p256_add_x64_spec p256AddSubCodeImage x64ByteSem p256ASBinDom
+  "p256_add_limbs" p256ASBinAbi p256AddPost p256AddSubReal_lift p256Add_callSpec
+fiat_proc_spec! p256_sub_x64_spec p256AddSubCodeImage x64ByteSem p256ASBinDom
+  "p256_sub_limbs" p256ASBinAbi p256SubPost p256AddSubReal_lift p256Sub_callSpec
+fiat_proc_spec! p256_opp_x64_spec p256AddSubCodeImage x64ByteSem p256ASUnaryDom
+  "p256_opp_limbs" p256ASUnaryAbi p256OppPost p256AddSubReal_lift p256Opp_callSpec
+fiat_proc_spec! p256_selectznz_x64_spec p256AddSubCodeImage x64ByteSem p256SelectznzDom
+  "p256_selectznz_limbs" p256SelectznzAbi p256SelectznzPost p256AddSubReal_lift
+  p256Selectznz_callSpec
 
-public theorem p256_sub_x64_spec :
-    p256AddSubCodeImage.Spec x64ByteSem p256ASBinDom "p256_sub_limbs" p256ASBinAbi p256SubPost :=
-  p256AddSubReal_lift (by decide) p256Sub_callSpec
-
-public theorem p256_opp_x64_spec :
-    p256AddSubCodeImage.Spec x64ByteSem p256ASUnaryDom "p256_opp_limbs"
-      p256ASUnaryAbi p256OppPost :=
-  p256AddSubReal_lift (by decide) p256Opp_callSpec
-
-public theorem p256_selectznz_x64_spec :
-    p256AddSubCodeImage.Spec x64ByteSem p256SelectznzDom "p256_selectznz_limbs"
-      p256SelectznzAbi p256SelectznzPost :=
-  p256AddSubReal_lift (by decide) p256Selectznz_callSpec
-
-public theorem p256_add_x64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, p256AddSubCodeImage.Returns x64ByteSem "p256_add_limbs" p256ASBinAbi ins obs ∧
-      p256AddProc.Returns ins obs ∧ p256AddPost ins obs := by
-  have h := p256AddSubReal.exists_returns (P := p256AddProc)
-    (by rw [p256AddSubReal_exports]; decide) (p256ASBinDom_sized32 a b)
-  rwa [p256AddSubReal_image] at h
-
-public theorem p256_sub_x64_exists_returns (a b : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, p256AddSubCodeImage.Returns x64ByteSem "p256_sub_limbs" p256ASBinAbi ins obs ∧
-      p256SubProc.Returns ins obs ∧ p256SubPost ins obs := by
-  have h := p256AddSubReal.exists_returns (P := p256SubProc)
-    (by rw [p256AddSubReal_exports]; decide) (p256ASBinDom_sized32 a b)
-  rwa [p256AddSubReal_image] at h
-
-public theorem p256_opp_x64_exists_returns (a : Nat) :
-    let ins := sizedInputs #[SizedBytes.ofNat 32 a]
-    ∃ obs, p256AddSubCodeImage.Returns x64ByteSem "p256_opp_limbs" p256ASUnaryAbi ins obs ∧
-      p256OppProc.Returns ins obs ∧ p256OppPost ins obs := by
-  have h := p256AddSubReal.exists_returns (P := p256OppProc)
-    (by rw [p256AddSubReal_exports]; decide) (p256ASUnaryDom_sized32 a)
-  rwa [p256AddSubReal_image] at h
-
-public theorem p256_selectznz_x64_exists_returns (cond a b : Nat) :
-    let ins := sizedInputs
-      #[SizedBytes.ofNat 8 cond, SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]
-    ∃ obs, p256AddSubCodeImage.Returns x64ByteSem "p256_selectznz_limbs"
-        p256SelectznzAbi ins obs ∧
-      p256SelectznzProc.Returns ins obs ∧ p256SelectznzPost ins obs := by
-  have h := p256AddSubReal.exists_returns (P := p256SelectznzProc)
-    (by rw [p256AddSubReal_exports]; decide) (p256SelectznzDom_sized cond a b)
-  rwa [p256AddSubReal_image] at h
+fiat_proc_exists_bin! p256_add_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
+  "p256_add_limbs" p256ASBinAbi p256AddProc p256AddPost p256AddSubReal p256AddSubReal_exports
+  p256AddSubReal_image p256ASBinDom_sized32
+fiat_proc_exists_bin! p256_sub_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
+  "p256_sub_limbs" p256ASBinAbi p256SubProc p256SubPost p256AddSubReal p256AddSubReal_exports
+  p256AddSubReal_image p256ASBinDom_sized32
+fiat_proc_exists_unary! p256_opp_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
+  "p256_opp_limbs" p256ASUnaryAbi p256OppProc p256OppPost p256AddSubReal p256AddSubReal_exports
+  p256AddSubReal_image p256ASUnaryDom_sized32
+fiat_proc_exists_tern! p256_selectznz_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
+  "p256_selectznz_limbs" p256SelectznzAbi p256SelectznzProc p256SelectznzPost p256AddSubReal
+  p256AddSubReal_exports p256AddSubReal_image p256SelectznzDom_sized
 
 public def emitX64P256AddSubAsm : Except String String := do
   let hs := p256AddSubModule.fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)

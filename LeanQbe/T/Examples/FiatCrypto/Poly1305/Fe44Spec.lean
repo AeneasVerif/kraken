@@ -135,27 +135,11 @@ private theorem fe44AddExprs_len : fe44AddExprs.length = 3 := by t_kernel_rfl
 private theorem fe44SubExprs_len : fe44SubExprs.length = 3 := by t_kernel_rfl
 private theorem fe44CarryExprs_len : fe44CarryExprs.length = 3 := by t_kernel_rfl
 
-private theorem checkExprsFit64_ok' {B : Nat → Nat × Nat} {es : List E}
-    (h : checkExprsFit64 B es = true) :
-    ∀ e ∈ es, ∃ lo hi, e.rng B = some (lo, hi) ∧ hi < W64 := by
-  intro e he
-  unfold checkExprsFit64 at h
-  rw [List.all_eq_true] at h
-  have he' := h e he
-  cases hr : e.rng B with
-  | none => rw [hr] at he'; cases he'
-  | some p =>
-    rcases p with ⟨lo, hi⟩
-    rw [hr] at he'
-    exact ⟨lo, hi, rfl, of_decide_eq_true he'⟩
+private abbrev checkExprsFit64_ok' {B : Nat → Nat × Nat} {es : List E} :=
+  Core.checkExprsFit64_ok (B := B) (es := es)
 
-private def mkBinEnv3 (as bs : List (BitVec 64)) (i : Nat) : Nat :=
-  if i < 3 then (as[i]?.getD 0#64).toNat
-  else if i < 6 then (bs[i - 3]?.getD 0#64).toNat
-  else 0
-
-private def mkUnaryEnv3 (as : List (BitVec 64)) (i : Nat) : Nat :=
-  if i < 3 then (as[i]?.getD 0#64).toNat else 0
+private abbrev mkBinEnv3 := Core.mkBinEnvN 3
+private abbrev mkUnaryEnv3 := Core.mkUnaryEnvN 3
 
 private theorem fe44OfBVList_eq_of_match {ρ : Nat → Nat} {rs : List (BitVec 64)} {es : List E}
     {target : Fe44} (hrs : rs.length = 3) (hes : es.length = 3)
@@ -185,19 +169,19 @@ private theorem eval_fe44MulExprs (as bs : List (BitVec 64)) :
       (fe44_mul (fe44OfBVList as) (fe44OfBVList bs)).toList.map Int.ofNat := by
   unfold fe44MulExprs fe44_mul
   refine eval_fe44CarryReduceCoreE (mkBinEnv3 as bs) ?_ ?_ ?_ <;>
-    simp [E.eval, mkBinEnv3, fe44OfBVList]
+    simp [E.eval, mkBinEnv3, mkBinEnvN, fe44OfBVList]
 
 private theorem eval_fe44SqrExprs (as : List (BitVec 64)) :
     fe44SqrExprs.map (E.eval (mkUnaryEnv3 as)) =
       (fe44_sqr (fe44OfBVList as)).toList.map Int.ofNat := by
   unfold fe44SqrExprs fe44_sqr
   refine eval_fe44CarryReduceCoreE (mkUnaryEnv3 as) ?_ ?_ ?_ <;>
-    simp [E.eval, mkUnaryEnv3, fe44OfBVList]
+    simp [E.eval, mkUnaryEnv3, mkUnaryEnvN, fe44OfBVList]
 
 private theorem eval_fe44AddExprs (as bs : List (BitVec 64)) :
     fe44AddExprs.map (E.eval (mkBinEnv3 as bs)) =
       (fe44_add (fe44OfBVList as) (fe44OfBVList bs)).toList.map Int.ofNat := by
-  simp [fe44AddExprs, fe44_add, Fe44.toList, E.eval, mkBinEnv3, fe44OfBVList]
+  simp [fe44AddExprs, fe44_add, Fe44.toList, E.eval, mkBinEnv3, mkBinEnvN, fe44OfBVList]
 
 private theorem eval_fe44SubExprs (as bs : List (BitVec 64)) (hb : Fe44TightBV bs) :
     fe44SubExprs.map (E.eval (mkBinEnv3 as bs)) =
@@ -211,7 +195,7 @@ private theorem eval_fe44SubExprs (as bs : List (BitVec 64)) (hb : Fe44TightBV b
     have hnot : ¬ (3 + i < 3) := by omega
     have hlt : 3 + i < 6 := by omega
     have hsub : 3 + i - 3 = i := by omega
-    simp [mkBinEnv3, hi, hnot, hlt, hsub]
+    simp [mkBinEnv3, mkBinEnvN, hi, hnot, hlt, hsub]
   have e0 := hev 0 (by decide)
   have e1 := hev 1 (by decide)
   have e2 := hev 2 (by decide)
@@ -225,7 +209,7 @@ private theorem eval_fe44CarryExprs (as : List (BitVec 64)) :
       (fe44_carry (fe44OfBVList as)).toList.map Int.ofNat := by
   unfold fe44CarryExprs fe44_carry
   refine eval_fe44CarryReduceCoreE (mkUnaryEnv3 as) ?_ ?_ ?_ <;>
-    simp [E.eval, mkUnaryEnv3, fe44OfBVList]
+    simp [E.eval, mkUnaryEnv3, mkUnaryEnvN, fe44OfBVList]
 
 /-! ## 3. Generic Lowering-to-Spec Bridges for Binary & Unary `3×44` Kernels -/
 
@@ -255,7 +239,7 @@ private theorem fe44BinInputsAt {hi0 hi12 : Nat}
     refine ⟨pa, i, hget, ?_⟩
     have hge : as[i]? = some (as[i]'(has ▸ hi3)) := List.getElem?_eq_getElem (has ▸ hi3)
     have hbv : BitVec.ofNat 64 (mkBinEnv3 as bs i) = as[i]'(has ▸ hi3) := by
-      simp only [mkBinEnv3, hi3, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
+      simp only [mkBinEnv3, mkBinEnvN, hi3, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
         BitVec.setWidth_eq]
     rw [hbv]; exact hpa i hi3
   · have hj3 : i - 3 < 3 := by omega
@@ -264,8 +248,8 @@ private theorem fe44BinInputsAt {hi0 hi12 : Nat}
     refine ⟨pb, i - 3, hget, ?_⟩
     have hge : bs[i - 3]? = some (bs[i - 3]'(hbs ▸ hj3)) := List.getElem?_eq_getElem (hbs ▸ hj3)
     have hbv : BitVec.ofNat 64 (mkBinEnv3 as bs i) = bs[i - 3]'(hbs ▸ hj3) := by
-      simp only [mkBinEnv3, hi3, hi6, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
-        BitVec.setWidth_eq]
+      simp only [mkBinEnv3, mkBinEnvN, hi3, hi6, ↓reduceIte, hge, Option.getD_some,
+        BitVec.ofNat_toNat, BitVec.setWidth_eq]
     rw [hbv]; exact hpb (i - 3) hj3
 
 private theorem fe44UnaryInputsAt {hi0 hi12 : Nat}
@@ -288,7 +272,7 @@ private theorem fe44UnaryInputsAt {hi0 hi12 : Nat}
   refine ⟨pa, i, hget, ?_⟩
   have hge : as[i]? = some (as[i]'(has ▸ hi3)) := List.getElem?_eq_getElem (has ▸ hi3)
   have hbv : BitVec.ofNat 64 (mkUnaryEnv3 as i) = as[i]'(has ▸ hi3) := by
-    simp only [mkUnaryEnv3, hi3, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
+    simp only [mkUnaryEnv3, mkUnaryEnvN, hi3, ↓reduceIte, hge, Option.getD_some, BitVec.ofNat_toNat,
       BitVec.setWidth_eq]
   rw [hbv]; exact hpa i hi3
 
@@ -319,7 +303,7 @@ private theorem fe44BinBoundsOk {hi0 hi12 : Nat} {as bs : List (BitVec 64)}
     have h2 : ¬ (n + 6 < 3) := by omega
     have h3 : ¬ (n + 6 = 3) := by omega
     have h4 : ¬ (n + 6 < 6) := by omega
-    simp only [h1, h2, h3, h4, ↓reduceIte, mkBinEnv3]
+    simp only [h1, h2, h3, h4, ↓reduceIte, mkBinEnv3, mkBinEnvN]
     exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
 private theorem fe44UnaryBoundsOk {hi0 hi12 : Nat} {as : List (BitVec 64)}
@@ -339,7 +323,7 @@ private theorem fe44UnaryBoundsOk {hi0 hi12 : Nat} {as : List (BitVec 64)}
   | n + 3 =>
     have h1 : ¬ (n + 3 = 0) := by omega
     have h2 : ¬ (n + 3 < 3) := by omega
-    simp only [h1, h2, ↓reduceIte, mkUnaryEnv3]
+    simp only [h1, h2, ↓reduceIte, mkUnaryEnv3, mkUnaryEnvN]
     exact ⟨Nat.zero_le _, Nat.zero_le _⟩
 
 private theorem eval_fe44BinCore {Γ : Env} {B : Nat → Nat × Nat} {hi0 hi12 : Nat}

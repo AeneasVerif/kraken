@@ -1205,6 +1205,7 @@ public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Spec
 public import LeanQbe.T.Examples.FiatCrypto.Dettman.Dettman
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
+public import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 public import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
