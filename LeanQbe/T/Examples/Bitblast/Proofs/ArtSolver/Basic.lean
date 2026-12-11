@@ -47,19 +47,9 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure `Bitblast.Ref.Aig` ↔ `Arisca.Aig` Bridge & Miter UNSAT -/
 
-/-- Pure functional bridge converting a `Bitblast.Ref.Aig` and output literal list into an
-`Arisca.Aig` (`M = A + nodes.size`, `I = A`). -/
-public abbrev ariscaAigOfBitblast := CircuitLib.AigBridge.ariscaAigOfBitblast
-
-/-- Node evaluation equivalence between `ariscaAigOfBitblast g outs` and `g` for all nodes `n`. -/
-public abbrev bitblast_to_arisca_evalNode := CircuitLib.AigBridge.bitblast_to_arisca_evalNode
-
-/-- Literal evaluation equivalence between `ariscaAigOfBitblast g outs` and `g`. -/
-public abbrev bitblast_to_arisca_evalLit := CircuitLib.AigBridge.bitblast_to_arisca_evalLit
-
-/-- Packing `Bitblast.Ref.Aig` gates (`lo32 = lhs`, `hi32 = rhs`) into C0's AoS `u64 *aig`
-array satisfies `Arisca`'s `AigArraysRep` representation invariant directly. -/
-public abbrev ariscaAigOfBitblast_arraysRep := CircuitLib.AigBridge.ariscaAigOfBitblast_arraysRep
+export LeanQbe.T.Examples.CircuitLib.AigBridge
+  (ariscaAigOfBitblast bitblast_to_arisca_evalNode bitblast_to_arisca_evalLit
+    ariscaAigOfBitblast_arraysRep)
 
 /-- Top-level miter UNSAT bridge: `ariscaCircuitProp 2#32` on the two bitblasted output slices
 `lsA ++ lsB` certifies `.Unsat` for `BVLogicalExpr.not (.literal (.bin lhsExpr .eq rhsExpr))`. -/

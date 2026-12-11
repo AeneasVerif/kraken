@@ -622,8 +622,8 @@ private def trivUnsatBvBytes : List UInt8 :=
   | some db =>
     let bs1 := bvFiInput1 16 (toBA trivUnsatBvBytes)
     coreStaticGate db &&
-      db.cRb.op130Std == 344 &&
-      db.cRb.stdSubops.getD 0 0 == 171 &&
+      db.cRb.op130Std == 345 &&
+      db.cRb.stdSubops.getD 0 0 == 172 &&
       db.cRb.stdSubops.getD 2 0 == 75 &&
       db.cRb.stdSubops.getD 4 0 == 13 &&
       db.cRb.stdSubops.getD 6 0 == 76 &&
@@ -643,8 +643,8 @@ private def stageCecMod : Module :=
   | none => false
   | some db =>
     coreStaticGate db &&
-      db.cRb.op130Std == 354 &&
-      db.cRb.stdSubops.getD 0 0 == 181 &&
+      db.cRb.op130Std == 355 &&
+      db.cRb.stdSubops.getD 0 0 == 182 &&
       db.cRb.stdSubops.getD 2 0 == 75 &&
       db.cRb.stdSubops.getD 4 0 == 13 &&
       db.cRb.stdSubops.getD 6 0 == 76 &&
@@ -666,8 +666,8 @@ private def stageKissatMod : Module :=
     let bsUnsat := kissatFiInput1 10000 "p cnf 1 2\n1 0\n-1 0\n".toUTF8
     let bsSat := kissatFiInput1 10000 "p cnf 2 2\n1 2 0\n-1 2 0\n".toUTF8
     coreStaticGate db &&
-      db.cRb.op130Std == 357 &&
-      db.cRb.stdSubops.getD 0 0 == 182 &&
+      db.cRb.op130Std == 358 &&
+      db.cRb.stdSubops.getD 0 0 == 183 &&
       db.cRb.stdSubops.getD 2 0 == 76 &&
       db.cRb.stdSubops.getD 4 0 == 12 &&
       db.cRb.stdSubops.getD 6 0 == 76 &&
