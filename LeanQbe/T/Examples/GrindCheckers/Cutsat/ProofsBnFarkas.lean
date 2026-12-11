@@ -43,8 +43,7 @@ open scoped LeanQbe.T.FC
 /-- Semantic integer value of an `nVars + 1`-slot Mode 1 BigNum accumulator array under `ctx`. -/
 @[expose] public def accBnEval (ctx : Context) (as : List (BitVec 64))
     (nVars cap astr : Nat) : Int :=
-  accBnVal as 0 cap +
-    dotEval ctx ((List.range nVars).map fun v => accBnVal as ((v + 1) * astr) cap)
+  (GrindScalarCoeff.bigNum nVars 0 0 0 0 0 cap astr).accEval ctx as
 
 private theorem accBnWf_zero_slot (as : List (BitVec 64)) (off cap : Nat)
     (hlen : off + 2 * (cap + 1) ≤ as.length)
@@ -56,14 +55,8 @@ private theorem accBnWf_zero_slot (as : List (BitVec 64)) (off cap : Nat)
 
 public theorem accBnEval_zero (ctx : Context) (as : List (BitVec 64)) (nVars cap astr : Nat)
     (hz : ∀ u, u < nVars + 1 → accBnVal as (u * astr) cap = 0) :
-    accBnEval ctx as nVars cap astr = 0 := by
-  unfold accBnEval
-  have h0 : accBnVal as 0 cap = 0 := by simpa only [Nat.zero_mul] using hz 0 (by omega)
-  have hd : dotEval ctx ((List.range nVars).map fun v => accBnVal as ((v + 1) * astr) cap) = 0 := by
-    apply dotEval_zero_of_forall; intro v hv
-    simp only [List.length_map, List.length_range] at hv
-    simp only [List.getElem_map, List.getElem_range]; exact hz (v + 1) (by omega)
-  rw [h0, hd]; rfl
+    accBnEval ctx as nVars cap astr = 0 :=
+  (GrindScalarCoeff.bigNum nVars 0 0 0 0 0 cap astr).accEval_zero ctx as hz
 
 public theorem accBnEval_add_mul_fact (ctx : Context) (as as' fs : List (BitVec 64))
     (w : Int) (nVars ss fstr cap astr fid : Nat)
@@ -71,56 +64,19 @@ public theorem accBnEval_add_mul_fact (ctx : Context) (as as' fs : List (BitVec 
       accBnVal as' (u * astr) cap = accBnVal as (u * astr) cap +
         w * decodeSbnAt fs (fid * fstr + 1 + (1 + u) * ss)) :
     accBnEval ctx as' nVars cap astr =
-      accBnEval ctx as nVars cap astr + w * (decodeBnFact fs nVars ss fstr fid).eval ctx := by
-  unfold accBnEval Fact.eval decodeBnFact; dsimp only
-  have h0 : accBnVal as' 0 cap = accBnVal as 0 cap + w * decodeSbnAt fs (fid * fstr + 1 + ss) := by
-    simpa only [Nat.zero_mul, Nat.add_zero, Nat.one_mul] using hSdone 0 (by omega)
-  have hdot : dotEval ctx ((List.range nVars).map fun v => accBnVal as' ((v + 1) * astr) cap) =
-      dotEval ctx ((List.range nVars).map fun v => accBnVal as ((v + 1) * astr) cap) +
-        w * dotEval ctx ((List.range nVars).map fun v =>
-          decodeSbnAt fs (fid * fstr + 1 + (2 + v) * ss)) := by
-    apply dotEval_add_mul ctx w _ _ _ (by simp only [List.length_map, List.length_range])
-      (by simp only [List.length_map, List.length_range])
-    intro v hvLt; simp only [List.length_map, List.length_range] at hvLt
-    simp only [List.getElem_map, List.getElem_range]
-    have h1 := hSdone (v + 1) (by omega); rwa [show 1 + (v + 1) = 2 + v by omega] at h1
-  rw [h0, hdot, Int.mul_add]; omega
-
-public theorem accBnEval_eq_fact (ctx : Context) (as fs : List (BitVec 64))
-    (nVars ss fstr cap astr idx : Nat)
-    (h0 : decodeSbnAt fs (idx * fstr + 1 + ss) = accBnVal as 0 cap)
-    (hv : ∀ v, v < nVars →
-      decodeSbnAt fs (idx * fstr + 1 + (2 + v) * ss) = accBnVal as ((v + 1) * astr) cap) :
-    (decodeBnFact fs nVars ss fstr idx).eval ctx = accBnEval ctx as nVars cap astr := by
-  unfold Fact.eval decodeBnFact accBnEval; dsimp only; rw [h0]; congr 1
-  apply dotEval_ext ctx _ _ (by simp only [List.length_map, List.length_range]); intro v hvLt
-  simp only [List.length_map, List.length_range] at hvLt
-  simp only [List.getElem_map, List.getElem_range]; exact hv v hvLt
-
-public theorem accBnEval_dvd_mod_fact (ctx : Context) (as fs : List (BitVec 64))
-    (nVars ss fstr cap astr idx : Nat) (d : Int)
-    (h0 : decodeSbnAt fs (idx * fstr + 1 + ss) = (accBnVal as 0 cap).emod d)
-    (hv : ∀ v, v < nVars →
-      decodeSbnAt fs (idx * fstr + 1 + (2 + v) * ss) = (accBnVal as ((v + 1) * astr) cap).emod d)
-    (hdvd : d ∣ accBnEval ctx as nVars cap astr) :
-    d ∣ (decodeBnFact fs nVars ss fstr idx).eval ctx := by
-  have hsub : ∀ x : Int, d ∣ (x.emod d - x) := fun x => by
-    have := Int.mul_ediv_add_emod x d
-    exact ⟨-(x / d), by change (x % d) - x = d * -(x / d); rw [Int.mul_neg]; omega⟩
-  rw [show (decodeBnFact fs nVars ss fstr idx).eval ctx = accBnEval ctx as nVars cap astr +
-      ((decodeBnFact fs nVars ss fstr idx).eval ctx - accBnEval ctx as nVars cap astr) by omega]
-  apply Int.dvd_add hdvd; unfold Fact.eval decodeBnFact accBnEval; dsimp only
-  let csF := (List.range nVars).map fun v => decodeSbnAt fs (idx * fstr + 1 + (2 + v) * ss)
-  let csA := (List.range nVars).map fun v => accBnVal as ((v + 1) * astr) cap
-  rw [show (decodeSbnAt fs (idx * fstr + 1 + ss) + dotEval ctx csF) -
-      (accBnVal as 0 cap + dotEval ctx csA) =
-      (decodeSbnAt fs (idx * fstr + 1 + ss) - accBnVal as 0 cap) +
-      (dotEval ctx csF - dotEval ctx csA) by omega]
-  exact Int.dvd_add (by rw [h0]; exact hsub _) (dotEval_dvd_sub ctx d csF csA
-    (by simp only [csF, csA, List.length_map, List.length_range])
-    fun v hvLt => by
-      simp only [csF, List.length_map, List.length_range] at hvLt
-      simp only [csF, csA, List.getElem_map, List.getElem_range, hv v hvLt]; exact hsub _)
+      accBnEval ctx as nVars cap astr + w * (decodeBnFact fs nVars ss fstr fid).eval ctx :=
+  (GrindScalarCoeff.bigNum nVars 0 0 0 ss fstr cap astr).accEval_add_mul ctx as as'
+    (decodeBnFact fs nVars ss fstr fid) w (by simp [GrindScalarCoeff.bigNum, decodeBnFact])
+    (by
+      unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+      simpa only [Nat.add_zero, Nat.one_mul] using hSdone 0 (Nat.zero_lt_succ _))
+    (fun v hv => by
+      have hv' : v < nVars := hv
+      unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+        Option.map_some, Option.getD_some]
+      have h1 := hSdone (v + 1) (Nat.succ_lt_succ hv')
+      rwa [show 1 + (v + 1) = 2 + v by omega] at h1)
 
 public theorem sbnSlotWf_pos_of_neg0_lenPos (xs : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf xs 0 maxLimbs)
@@ -128,28 +84,11 @@ public theorem sbnSlotWf_pos_of_neg0_lenPos (xs : List (BitVec 64)) (maxLimbs : 
     let dn := (xs.getD 1 0#64).toNat; let mag := limbsVal ((xs.drop 2).take dn)
     0 < dn ∧ 0 < mag ∧ limbLenNat mag = dn ∧
       decodeSbnAt xs 0 = Int.ofNat mag ∧ 0 < decodeSbnAt xs 0 := by
-  have ⟨_, hlenLe, hblen, _, hnz, hdec⟩ := decodeSbnAt_eq_of_wf xs maxLimbs hwf
   have hdnPos : 0 < (xs.getD 1 0#64).toNat := bv64_toNat_pos_of_ne hlen
-  have hltD : (xs.getD 1 0#64).toNat ≤ (xs.drop 2).length := by
-    rw [List.length_drop]; omega
-  have hne : (xs.drop 2).take (xs.getD 1 0#64).toNat ≠ [] := fun he => by
-    have := congrArg List.length he
-    rw [List.length_take_of_le hltD] at this; simp only [List.length_nil] at this; omega
-  have hlast : ((xs.drop 2).take (xs.getD 1 0#64).toNat).getLast! ≠ 0#64 := by
-    rw [list_getLast!_eq_getLast _ hne, List.getLast_eq_getElem hne]
-    simp only [List.length_take_of_le hltD, List.getElem_take, List.getElem_drop]
-    have hnz' := hnz hdnPos
-    have hidx : 2 + (xs.getD 1 0#64).toNat - 1 = 2 + ((xs.getD 1 0#64).toNat - 1) := by omega
-    rw [hidx, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega),
-      Option.getD_some] at hnz'
-    exact hnz'
-  have hll := limbLenNat_eq_length_of_trimmed hne hlast
-  rw [List.length_take_of_le hltD] at hll
-  have hmagPos : 0 < limbsVal ((xs.drop 2).take (xs.getD 1 0#64).toNat) :=
-    limbLenNat_pos_iff.mp (by omega)
+  have ⟨_, hmagPos, hll⟩ := sbnSlot_msb_nz xs maxLimbs hwf hdnPos
   have hdecEq : decodeSbnAt xs 0 =
       Int.ofNat (limbsVal ((xs.drop 2).take (xs.getD 1 0#64).toNat)) := by
-    rw [hdec]; simp only [hneg, BitVec.toNat_ofNat, Nat.zero_mod, ↓reduceIte]
+    unfold decodeSbnAt; simp only [Nat.zero_add, hneg, BitVec.toNat_ofNat, Nat.zero_mod, ↓reduceIte]
   exact ⟨hdnPos, hmagPos, hll, hdecEq, by rw [hdecEq]; exact Int.ofNat_lt.mpr hmagPos⟩
 
 private theorem decodeSbnAt_nonneg_of_neg0 (xs : List (BitVec 64))
@@ -162,37 +101,14 @@ private theorem farkas_bn_step_holds (ctx : Context) (f : Fact) (w : Int)
     (outKind : Nat) (accOld : Int) (hfHolds : f.holds ctx)
     (hok : (outKind = 0 ∧ ((f.kind = 0 ∧ 0 ≤ w) ∨ f.kind = 1)) ∨ (outKind = 1 ∧ f.kind = 1))
     (hInv : (outKind = 0 → accOld ≤ 0) ∧ (outKind = 1 → accOld = 0)) :
-    (outKind = 0 → accOld + w * f.eval ctx ≤ 0) ∧ (outKind = 1 → accOld + w * f.eval ctx = 0) := by
-  constructor
-  · intro hk0; have hle := hInv.1 hk0
-    rcases hok with ⟨_, ⟨hfk0, hw0⟩ | hfk1⟩ | ⟨hk1, _⟩
-    · have hfLe : f.eval ctx ≤ 0 := by simpa only [Fact.holds, hfk0, ↓reduceIte] using hfHolds
-      have := Int.mul_nonpos_of_nonneg_of_nonpos hw0 hfLe; omega
-    · have hfEq : f.eval ctx = 0 := by
-        simpa only [Fact.holds, hfk1, Nat.one_ne_zero, ↓reduceIte] using hfHolds
-      rw [hfEq, Int.mul_zero]; omega
-    · omega
-  · intro hk1; have heq := hInv.2 hk1
-    rcases hok with ⟨hk0, _⟩ | ⟨_, hfk1⟩
-    · omega
-    · have hfEq : f.eval ctx = 0 := by
-        simpa only [Fact.holds, hfk1, Nat.one_ne_zero, ↓reduceIte] using hfHolds
-      rw [hfEq, Int.mul_zero, heq]; rfl
+    (outKind = 0 → accOld + w * f.eval ctx ≤ 0) ∧ (outKind = 1 → accOld + w * f.eval ctx = 0) :=
+  GrindScalarCoeff.farkas_weight_step_holds ctx f w outKind accOld hfHolds hok hInv
 
 public theorem dvdcomb_bn_step_holds (ctx : Context) (f : Fact) (w dVal accOld : Int)
     (hfHolds : f.holds ctx)
     (hok : (f.kind = 2 ∧ dVal ∣ w * f.div) ∨ f.kind = 1) (hInv : dVal ∣ accOld) :
-    dVal ∣ accOld + w * f.eval ctx := by
-  apply Int.dvd_add hInv
-  rcases hok with ⟨hfk2, hdvdWfd⟩ | hfk1
-  · have ⟨_, hfdDvd⟩ : 0 < f.div ∧ f.div ∣ f.eval ctx := by
-      simpa only [Fact.holds, hfk2, show (2 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 1 by decide,
-        ↓reduceIte] using hfHolds
-    rcases hfdDvd with ⟨k, hk⟩; rcases hdvdWfd with ⟨c, hc⟩
-    exact ⟨c * k, by rw [hk, ← Int.mul_assoc, hc, Int.mul_assoc]⟩
-  · have hfEq : f.eval ctx = 0 := by
-      simpa only [Fact.holds, hfk1, Nat.one_ne_zero, ↓reduceIte] using hfHolds
-    rw [hfEq, Int.mul_zero]; exact Int.dvd_zero _
+    dVal ∣ accOld + w * f.eval ctx :=
+  GrindScalarCoeff.dvdcomb_weight_step_holds ctx f w dVal accOld hfHolds hok hInv
 
 public theorem cmpResult64_eq0 (x y : Nat) (h : cmpResult64 x y = 0#64) : x = y := by
   dsimp only [cmpResult64] at h
@@ -206,17 +122,11 @@ public theorem dvd_of_mul_mag_eq (wXs qXs dXs fdXs : List (BitVec 64))
       limbsVal ((qXs.drop 2).take (qXs.getD 1 0#64).toNat) *
         limbsVal ((dXs.drop 2).take (dXs.getD 1 0#64).toNat)) :
     decodeSbnAt dXs 0 ∣ decodeSbnAt wXs 0 * decodeSbnAt fdXs 0 := by
-  unfold decodeSbnAt
-  simp only [Nat.zero_add, hd0, hfd0, BitVec.toNat_ofNat, Nat.zero_mod, ↓reduceIte]
-  let wM := limbsVal ((wXs.drop 2).take (wXs.getD 1 0#64).toNat)
-  let fM := limbsVal ((fdXs.drop 2).take (fdXs.getD 1 0#64).toNat)
-  let qM := limbsVal ((qXs.drop 2).take (qXs.getD 1 0#64).toNat)
-  let dM := limbsVal ((dXs.drop 2).take (dXs.getD 1 0#64).toNat)
-  have hZ : Int.ofNat wM * Int.ofNat fM = Int.ofNat dM * Int.ofNat qM := by
-    change ((wM * fM : Nat) : Int) = ((dM * qM : Nat) : Int); rw [hmul, Nat.mul_comm]
-  by_cases hw : (wXs.getD 0 0#64).toNat = 0
-  · simp only [hw, ↓reduceIte]; exact ⟨Int.ofNat qM, hZ⟩
-  · simp only [hw, ↓reduceIte]; exact ⟨-Int.ofNat qM, by rw [Int.neg_mul, Int.mul_neg, hZ]⟩
+  rw [decodeSbnAt_eq_signedInt dXs 0, decodeSbnAt_eq_signedInt wXs 0,
+    decodeSbnAt_eq_signedInt fdXs 0]
+  simp only [Nat.zero_add, hd0, hfd0, BitVec.toNat_ofNat, Nat.zero_mod, ne_eq, not_true_eq_false,
+    decide_false, signedInt, Bool.false_eq_true, ↓reduceIte]
+  exact signedInt_dvd_mul_of_mag_eq _ hmul
 
 /-- Bundled Mode 1 step dimensions & `BitVec 64` register bindings from `BnMetaCfg`. -/
 public structure BnStepCfg where
@@ -1438,14 +1348,11 @@ private theorem lia_farkas_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost
         have hpk3Kind : pk3.getD d0 0#64 = outKind := by
           rw [hpk3Eq, getD0_set_ne _ _ _ _ (by wnf_omega), getD0_set_ne _ _ _ _ (by wnf_omega),
             getD0_set_self _ _ _ (by wnf_omega)]
-        have hpk3Slot0 : sbnSlotWf pk3 (d0 + 1) cfg.maxLimbs := by
-          have h0 : pk3.getD (d0 + 1) 0#64 = 0#64 := by
-            rw [hpk3Eq, getD0_set_ne _ _ _ _ (by wnf_omega),
-              getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)]
-          have h1 : pk3.getD (d0 + 1 + 1) 0#64 = 0#64 := by
-            rw [hpk3Eq, getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)]
-          refine ⟨by wnf_omega, Or.inl (by rw [h0]; rfl), by rw [h1]; exact Nat.zero_le _,
-            fun _ => by rw [h0]; rfl, fun hp => absurd (h1 ▸ hp) (by decide)⟩
+        have hpk3Slot0 : sbnSlotWf pk3 (d0 + 1) cfg.maxLimbs :=
+          sbnSlotWf_of_zero_hdr pk3 (d0 + 1) cfg.maxLimbs (by wnf_omega)
+            (by rw [hpk3Eq, getD0_set_ne _ _ _ _ (by wnf_omega),
+                getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)])
+            (by rw [hpk3Eq, getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)])
         clear hmf1 hmf2 hmJ
         have hpk3LenF : pk3.length = cfg.maxFacts * cfg.fstr := by
           rw [hpk3, hpk2, hpk1, hfsLen]
@@ -1468,22 +1375,22 @@ private theorem lia_farkas_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost
           exact hStepNext oSl' t0' t1F m' hoSl'Len ht0' ht1FLen (by framecalc) hwf' hval'
         · intro ms' fsF t0F t1F m' hms'Len hfsFLen ht0F ht1F hm' hms'Eq hFPres hFWf hFk _ hFvals
           refine hOk ms' fsF t0F t1F m' hms'Len hfsFLen ht0F ht1F hm' hms'Eq hFPres hFWf
-            fun ctx hAll => ?_
-          have hEval : (decodeBnFact fsF cfg.nVars cfg.ss cfg.fstr cfg.nFacts).eval ctx =
-              accBnEval ctx asJ cfg.nVars cfg.cap cfg.astr := by
-            apply accBnEval_eq_fact ctx asJ fsF cfg.nVars cfg.ss cfg.fstr cfg.cap cfg.astr
-              cfg.nFacts (by
-                have h0 := hFvals 0 (by wnf_omega)
-                rwa [Nat.add_zero 1, Nat.one_mul, Nat.zero_mul] at h0)
-            intro v hv; have h1 := hFvals (v + 1) (by wnf_omega)
-            rwa [show 1 + (v + 1) = 2 + v by wnf_omega] at h1
-          have hkF : (decodeBnFact fsF cfg.nVars cfg.ss cfg.fstr cfg.nFacts).kind = outKind.toNat :=
-            by unfold decodeBnFact; dsimp only; rw [hFk]
-          have ⟨hle, heq⟩ := hInvJ ctx hAll; unfold Fact.holds; rw [hkF, hEval]
-          by_cases hk0 : outKind.toNat = 0
-          · simp only [hk0, ↓reduceIte]; exact hle hk0
-          · have hk1 : outKind.toNat = 1 := by wnf_omega
-            simp only [↓reduceIte, hk1]; exact heq hk1
+            fun ctx hAll =>
+              (GrindScalarCoeff.bigNum cfg.nVars cfg.maxFacts 0 cfg.maxLimbs cfg.ss cfg.fstr
+                cfg.cap cfg.astr).farkas_rule_holds ctx asJ fsF cfg.nFacts outKind.toNat hokLe
+                (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hFk])
+                (by
+                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                  have h0 := hFvals 0 (by wnf_omega)
+                  rwa [Nat.add_zero 1, Nat.one_mul] at h0)
+                (fun v hv => by
+                  have hv' : v < cfg.nVars := hv
+                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+                    List.getElem?_range hv', Option.map_some, Option.getD_some]
+                  have h1 := hFvals (v + 1) (by wnf_omega)
+                  rwa [show 1 + (v + 1) = 2 + v by wnf_omega] at h1)
+                (hInvJ ctx hAll)
 
 private theorem lia_farkas_bn_kind_check {Γ : Env} {Q : Post [i64]} {X : XPost}
     {wSlot outKind fkind : BitVec 64} {wXs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}

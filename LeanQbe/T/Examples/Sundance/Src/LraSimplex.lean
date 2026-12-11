@@ -99,6 +99,7 @@ static inline void lra_clear_conflict_if_below(LiraTableau *tab, u32 target_lvl)
   u32 cl1 = tab->idl_lfk_meta[3u];
   if (cl1 == 0u || target_lvl + 1u < cl1) {
     tab->has_conflict = 0u;
+    tab->has_gcd_conflict = 0u;
     tab->idl_lfk_meta[3u] = 0u;
     tab->n_conf = 0u;
   }

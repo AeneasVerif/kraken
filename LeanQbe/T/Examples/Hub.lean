@@ -1278,6 +1278,7 @@ public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastFarkas
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastTight
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.RuleSemantics
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Sem
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Wire
@@ -1583,6 +1584,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
@@ -1615,6 +1619,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitKit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashBase
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashDrivers
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveOps

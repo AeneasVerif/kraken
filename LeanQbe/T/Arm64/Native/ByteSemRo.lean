@@ -222,17 +222,19 @@ with `.label nm` placed at each entry's exact offset `absOff`. -/
   else .error "assembleArm64RoCodeImage: NX validity check failed"
 
 /-- Host-loading witness for a contiguous 4 KiB page-aligned NX AArch64 `RoCodeImage` grounded in
-the `148` official Arm `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenDecodeRel`). -/
+the `148` official Arm `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlKrakenPageDecodeRel`). Enforces
+`baseAddr % 4096 = 0` so `ADRP + ADD :lo12:` page-relative label resolution matches hardware. -/
 public structure Arm64V2RoCodeLoaded (img : RoCodeImage) (baseAddr : Int64) (h : _root_.Host) :
     Prop where
   arch_eq : img.arch = .aarch64
+  base_aligned_4096 : baseAddr.toUInt64.toNat % 4096 = 0
   fits_addr : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64
   layout_start : h.layout.start = baseAddr
   labels_unique : @_root_.Host.LabelsUnique h
   refines_prog : ∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
     Arm64PoolSound img.text poolAddr ∧
     (∀ sym tgt, labelsNat sym = some tgt → tgt ≤ img.text.size) ∧
-    CodeBlobRefinesProg (ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+    CodeBlobRefinesProg (ArmXmlKrakenPageDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
       arm64LabelsOf h.prog h.layout.toSpec (CodeBlob.mkChecked .aarch64 img.text)
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
@@ -327,7 +329,7 @@ private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
     have hrefK := href.2.2 k hklt; simp only [hdk] at hrefK
     have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
       unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
-    have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
+    have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).2.1
     let off := Kraken.Executable.sizeBefore exe k
     have hoff4Code : off + 4 ≤ img.codeSize := by dsimp only [off, exe] at hoffSz ⊢; omega
     have hoff4 : off + 4 ≤ img.text.size := Nat.le_trans hoff4Code hcle
@@ -353,7 +355,7 @@ private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
     have haddrEq : (h.layout.toSpec.apply h.prog).addrOf k = baseAddr + Int64.ofNat off := by
       change h.layout.start + Int64.ofNat off = _; rw [hload.layout_start]
     rw [← hszEq, hsz4, haddrEq] at htail; dsimp only [CodeBlob.mkChecked] at htail
-    change ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr
+    change ArmXmlKrakenPageDecodeRel baseAddr labelsNat poolAddr
       ((img.text.extract off (off + 4)).data.toList ++
         (img.text.extract (off + 4) img.text.size).data.toList)
       4 ins (baseAddr + Int64.ofNat off) (arm64LabelsOf exe) at htail
@@ -457,10 +459,11 @@ private theorem listNodup_nodup_arm : ∀ (xs : List String), listNodup xs = tru
 private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
     {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     {baseAddr : Int64} {labels : Kraken.Label → Int64}
+    (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
     (hlblMap : ∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) :
     ∀ (dirs : _root_.Program) (pc : Nat),
       pc + (dirs.map arm64DirSize).sum ≤ bytes.size →
-      DirsBytesSound {} bytes labelsNat poolAddr dirs pc →
+      DirsBytesSoundPage {} bytes labelsNat poolAddr dirs pc →
       ∀ k (_hk : k < dirs.length),
         let off := pc + ((dirs.take k).map arm64DirSize).sum
         let d := dirs[k]
@@ -469,7 +472,7 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
         | .instr ins =>
           1 ≤ 4 ∧ 4 ≤ 4 ∧
           ∀ tail : List UInt8,
-            ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr
+            ArmXmlKrakenPageDecodeRel baseAddr labelsNat poolAddr
               ((bytes.extract off (off + 4)).data.toList ++ tail) 4 ins
               (baseAddr + Int64.ofNat off) labels
         | .byteArray _ => False
@@ -487,13 +490,13 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
         have hsz' : pc + (rest.map arm64DirSize).sum ≤ bytes.size := by
           simpa [arm64DirSize] using hsz
         simpa [arm64DirSize] using
-          dirsBytesSound_zero_refines hlblMap rest pc hsz' hrest k' hk'
+          dirsBytesSound_zero_refines hbase4096 hlblMap rest pc hsz' hrest k' hk'
     | instr ins =>
       rcases hdbs with ⟨⟨dec, hdec, hm⟩, hrest⟩
       cases k with
       | zero =>
         simp only [List.take_zero, List.map_nil, List.sum_nil, Nat.add_zero, List.getElem_cons_zero]
-        refine ⟨by decide, by decide, fun tail => ⟨rfl, ?_⟩⟩
+        refine ⟨by decide, by decide, fun tail => ⟨hbase4096, rfl, ?_⟩⟩
         have hpc4 : pc + 4 ≤ bytes.size := by
           simp only [List.map_cons, List.sum_cons, arm64DirSize] at hsz; omega
         exact ⟨readU32LE bytes pc, dec, pc,
@@ -502,7 +505,7 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
         have hk' : k' < rest.length := by simp at hk; omega
         have hsz' : (pc + 4) + (rest.map arm64DirSize).sum ≤ bytes.size := by
           simp only [List.map_cons, List.sum_cons, arm64DirSize] at hsz; omega
-        have ih := dirsBytesSound_zero_refines hlblMap rest (pc + 4) hsz' hrest k' hk'
+        have ih := dirsBytesSound_zero_refines hbase4096 hlblMap rest (pc + 4) hsz' hrest k' hk'
         simpa [arm64DirSize, Nat.add_assoc] using ih
     | byteArray _ => exact False.elim hdbs
     | word _ _ => exact False.elim hdbs
@@ -634,12 +637,13 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
   mkArm64V2Host prog (mkArm64V2Layout baseAddr) hsmall
 
 /-- Every `assembleArm64RoCodeImage` build yields `Arm64V2RoCodeLoaded` (148 official Arm
-`ISA_A64_xml` rows + `ADRP + ADD :lo12:` page-aligned resolution) + `armTarget.RoAddrOk` + exact
-`codeSize` boundary at every non-wrapping `baseAddr`. -/
+`ISA_A64_xml` rows + `ADRP + ADD :lo12:` page-aligned resolution via `ArmXmlKrakenPageDecodeRel`) +
+`armTarget.RoAddrOk` + exact `codeSize` boundary at every 4 KiB-aligned non-wrapping `baseAddr`. -/
 public theorem arm64RoHostOfBuild_loaded (globals : List String)
     (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
+    (baseAddr : Int64) (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := arm64RoHostOfBuild globals code ds img ablob hbuild baseAddr
     h.prog = code ++ arm64RoTailDirs ablob ∧
     h.layout.toSpec = mkArm64V2Layout baseAddr ∧
@@ -681,7 +685,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       (baseAddr := baseAddr)
       (labels := fun sym => match lookupLabel ablob.allLabels sym with
         | some o => baseAddr + Int64.ofNat o | none => 0)
-      (fun _ _ h => by simp [h])
+      hbase4096 (fun _ _ h => by simp [h])
       code 0 (by rw [Nat.zero_add, hcodeSum]; exact hcodeLeBytes) hdbs k hk
     have hdk : code[k] = .label l := Option.some.inj ((List.getElem?_eq_getElem hk).symm.trans hck)
     simpa only [hdk, Nat.zero_add] using hd
@@ -786,7 +790,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       obtain ⟨hslt, hval⟩ := hidxSpec ablob.poolEntries s hidx
       rw [htxt]; exact ⟨by omega, (hpoolRead s hslt).trans hval⟩
   have href : CodeBlobRefinesProg
-      (ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.allLabels) (lookupPoolAddrRo ablob))
+      (ArmXmlKrakenPageDecodeRel baseAddr (lookupLabel ablob.allLabels) (lookupPoolAddrRo ablob))
       4 arm64EvalWord arm64LabelsOf h.prog h.layout.toSpec
       (CodeBlob.mkChecked .aarch64 img.text) := by
     refine ⟨htotSz.symm, by
@@ -803,7 +807,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
           baseAddr + Int64.ofNat ((code.take i).map arm64DirSize).sum := by
         change baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore (@Host.exe h) i) = _
         rw [hoff]
-      have hd := dirsBytesSound_zero_refines hlblMap code 0
+      have hd := dirsBytesSound_zero_refines hbase4096 hlblMap code 0
         (by rw [Nat.zero_add, hcodeSum]; exact hcodeLeBytes) hdbs i hiC
       simp only [Nat.zero_add] at hd; rw [hget]
       cases hc : code[i] with
@@ -811,7 +815,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       | instr ins =>
         rw [hc] at hd
         change 1 ≤ 4 ∧ 4 ≤ 4 ∧ ∀ tail,
-          ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.allLabels) (lookupPoolAddrRo ablob)
+          ArmXmlKrakenPageDecodeRel baseAddr (lookupLabel ablob.allLabels) (lookupPoolAddrRo ablob)
             ((img.text.extract (Kraken.Executable.sizeBefore (@Host.exe h) i)
               (Kraken.Executable.sizeBefore (@Host.exe h) i + 4)).data.toList ++ tail)
             4 ins (Kraken.Executable.addrOf (@Host.exe h) i) (arm64LabelsOf (@Host.exe h))
@@ -843,6 +847,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       | instr _ | word _ _ => rw [hd] at hsl; exact False.elim hsl
   have hload : Arm64V2RoCodeLoaded img baseAddr h := {
     arch_eq := harch
+    base_aligned_4096 := hbase4096
     fits_addr := hfit
     layout_start := rfl
     labels_unique := hu

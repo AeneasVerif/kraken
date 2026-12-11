@@ -198,12 +198,6 @@ public theorem exists_divCfg (ms : List (BitVec 64)) (hCfg : BnMetaCfg ms) :
       c.cap = (ms.getD 8 0#64).toNat ∧ c.astr = (ms.getD 9 0#64).toNat :=
   ⟨mkDivCfg ms hCfg, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem slot_idx01 (xs : List (BitVec 64)) (h : 2 ≤ xs.length) :
-    xs[0]'(by omega) = xs.getD 0 0#64 ∧ xs[0 / 8]'(by omega) = xs.getD 0 0#64 ∧
-    xs[8 / 8]'(by omega) = xs.getD 1 0#64 :=
-  have g : ∀ k (hk : k < 2), xs[k]'(by omega) = xs.getD k 0#64 := fun k hk =>
-    (getD0_eq_getElem xs k (by omega)).symm
-  ⟨g 0 (by decide), g 0 (by decide), g 1 (by decide)⟩
 public theorem bn_meta_idx (ms : List (BitVec 64)) (h : ms.length = 16) :
     ms[0]'(by omega) = ms.getD 0 0#64 ∧ ms[0 / 8]'(by omega) = ms.getD 0 0#64 ∧
     ms[8 / 8]'(by omega) = ms.getD 1 0#64 ∧ ms[16 / 8]'(by omega) = ms.getD 2 0#64 ∧
@@ -325,15 +319,6 @@ public theorem addr_slot_d (facts baseBv : BitVec 64) (base : Nat)
   rw [BitVec.toNat_add, BitVec.toNat_mul, hb, show (8#64 : BitVec 64).toNat = 8 from rfl,
     show (1#64 * 8#64).toNat = 8 from rfl, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-public theorem bn_slice1_ex (facts ptr : BitVec 64) (fs : List (BitVec 64)) (off ss : Nat)
-    (hb : off + ss ≤ fs.length) (hp : ptr = facts + BitVec.ofNat 64 (8 * off)) :
-    ∃ G : Mem 64 → Prop, array64 facts fs = (array64 ptr ((fs.drop off).take ss) ⋆ G) ∧
-      ∀ sl' : List (BitVec 64), sl'.length = ss →
-        (array64 ptr sl' ⋆ G) = array64 facts (fs.take off ++ sl' ++ fs.drop (off + ss)) :=
-  ⟨array64 facts (fs.take off) ⋆
-    array64 (facts + BitVec.ofNat 64 (8 * (off + ss))) (fs.drop (off + ss)),
-   by rw [hp]; exact array64_slice_out facts fs off ss hb,
-   fun sl' hsl => by rw [hp]; exact array64_slice_in facts fs sl' off ss hb hsl⟩
 public theorem bn_slice2_ex (facts ptr1 ptr2 : BitVec 64) (fs : List (BitVec 64))
     (off1 off2 ss : Nat) (h12 : off1 + ss ≤ off2) (h2 : off2 + ss ≤ fs.length)
     (hp1 : ptr1 = facts + BitVec.ofNat 64 (8 * off1))
@@ -423,42 +408,20 @@ public theorem bn_slot_of_lt_dst (fs0 fsV : List (BitVec 64)) (off maxLimbs ss l
   have hwfV := sbnSlotWf_of_eq_range fs0 fsV off maxLimbs (by omega) heq hwf0
   have ⟨hl, hw, hd⟩ := bn_slot_slice_wf_dec fsV off maxLimbs ss hss (by omega) hwfV
   ⟨hl, hw, hd.trans (decodeSbnAt_of_eq_range fs0 fsV off maxLimbs (by omega) heq hwf0)⟩
-public theorem sbnSlot_msb_nz (xs : List (BitVec 64)) (maxLimbs : Nat)
-    (hwf : sbnSlotWf xs 0 maxLimbs) (hpos : 0 < (xs.getD 1 0#64).toNat) :
-    let ln := (xs.getD 1 0#64).toNat
-    (xs.drop 2)[ln - 1]! ≠ 0#64 ∧ 0 < limbsVal ((xs.drop 2).take ln) ∧
-    limbLenNat (limbsVal ((xs.drop 2).take ln)) = ln := by
-  rcases hwf with ⟨hblen, _, hle, _, hnz⟩; simp only [Nat.zero_add] at hblen hle hnz
-  let ln := (xs.getD 1 0#64).toNat
-  have hlnD : ln ≤ (xs.drop 2).length := by simp only [List.length_drop]; omega
-  have hms : (xs.drop 2)[ln - 1]! ≠ 0#64 := by
-    have h1 := hnz hpos
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some] at h1
-    rw [getElem!_pos (xs.drop 2) (ln - 1) (by omega), List.getElem_drop]
-    have hidx : 2 + (ln - 1) = 2 + ln - 1 := by omega
-    simpa only [hidx] using h1
-  have hne : (xs.drop 2).take ln ≠ [] := fun he => by
-    have := congrArg List.length he
-    simp only [List.length_take_of_le hlnD, List.length_nil] at this; omega
-  have hlast : ((xs.drop 2).take ln).getLast! ≠ 0#64 := by
-    rw [list_getLast!_eq_getLast _ hne, List.getLast_eq_getElem hne]
-    simp only [List.length_take_of_le hlnD, List.getElem_take]
-    rw [← getElem!_pos (xs.drop 2) (ln - 1) (by omega)]; exact hms
-  have htrim : limbLenNat (limbsVal ((xs.drop 2).take ln)) = ln := by
-    have h := limbLenNat_eq_length_of_trimmed hne hlast
-    rwa [List.length_take_of_le hlnD] at h
-  exact ⟨hms, limbLenNat_pos_iff.mp (by dsimp only [ln] at htrim; omega), htrim⟩
 public theorem sbnSlot_zero_dec (xs : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf xs 0 maxLimbs) (hz : (xs.getD 1 0#64).toNat = 0) : decodeSbnAt xs 0 = 0 := by
   have h0 := hwf.2.2.2.1 hz
   simp only [decodeSbnAt, Nat.zero_add, h0, hz, ↓reduceIte, List.take_zero, limbsVal]; rfl
 public theorem sbn_exact_div_trimmed (aNeg : BitVec 64) (aMag dVal qLen : Nat)
-    (h01 : aNeg = 0#64 ∨ aNeg = 1#64) (hqTrim : limbLenNat (aMag / dVal) = qLen)
+    (_h01 : aNeg = 0#64 ∨ aNeg = 1#64) (hqTrim : limbLenNat (aMag / dVal) = qLen)
     (hrem : aMag % dVal = 0) :
     (if aNeg = 0#64 then Int.ofNat aMag else -Int.ofNat aMag) =
       Int.ofNat dVal * (if (if qLen = 0 then 0#64 else aNeg) = 0#64
         then Int.ofNat (aMag / dVal) else -Int.ofNat (aMag / dVal)) := by
-  have hdm : dVal * (aMag / dVal) = aMag := by have := Nat.div_add_mod aMag dVal; omega
+  have hneg : ∀ (b : BitVec 64) (n : Nat),
+      (if b = 0#64 then Int.ofNat n else -Int.ofNat n) = signedInt (decide (b ≠ 0#64)) n := by
+    intro b n; by_cases h : b = 0#64 <;> simp [signedInt, h]
+  rw [hneg, hneg]
   by_cases hq0 : qLen = 0
   · have h0 : aMag / dVal = 0 := by
       cases hq : aMag / dVal with
@@ -466,82 +429,36 @@ public theorem sbn_exact_div_trimmed (aNeg : BitVec 64) (aMag dVal qLen : Nat)
       | succ k =>
         have hpos : 0 < limbLenNat (k + 1) := limbLenNat_pos_iff.mpr (Nat.zero_lt_succ k)
         rw [hq] at hqTrim; omega
-    have ha0 : aMag = 0 := by rw [← hdm, h0, Nat.mul_zero]
-    subst ha0
-    simp only [hq0, ↓reduceIte, h0, show Int.ofNat 0 = (0 : Int) from rfl, Int.neg_zero,
-      ite_self, Int.mul_zero]
-  · simp only [hq0, ↓reduceIte]; rcases h01 with rfl | rfl
-    · simp only [↓reduceIte]
-      change (aMag : Int) = (dVal : Int) * ((aMag / dVal : Nat) : Int); rw [← Int.natCast_mul, hdm]
-    · have h10 : (1#64 : BitVec 64) ≠ 0#64 := (by decide); simp only [h10, ↓reduceIte]
-      change -(aMag : Int) = (dVal : Int) * -((aMag / dVal : Nat) : Int)
-      rw [Int.mul_neg, ← Int.natCast_mul, hdm]
+    have ha0 : aMag = 0 := by
+      have := Nat.div_add_mod aMag dVal; rw [h0, hrem, Nat.mul_zero] at this; omega
+    rw [h0, ha0, signedInt_zero_eq, signedInt_zero_eq, Int.mul_zero]
+  · simp only [hq0, ↓reduceIte]; exact signedInt_exact_div _ hrem
 public theorem sbn_ceil_div_int_add1 (cMag dVal : Nat) (hdPos : 0 < dVal)
     (hremNe : cMag % dVal ≠ 0) :
-    Int.ofNat (cMag / dVal + 1) = ceilDivInt (Int.ofNat cMag) (Int.ofNat dVal) := by
-  have hdm : Int.ofNat cMag =
-      Int.ofNat (cMag / dVal) * Int.ofNat dVal + Int.ofNat (cMag % dVal) := by
-    have h := Nat.div_add_mod cMag dVal; rw [Nat.mul_comm] at h; exact (congrArg Int.ofNat h).symm
-  have hrNe : Int.ofNat (cMag % dVal) ≠ 0 := fun h => hremNe (Int.ofNat.inj h)
-  have hdInt : (0 : Int) < Int.ofNat dVal := Int.ofNat_lt.mpr hdPos
-  have hr0 : (0 : Int) ≤ Int.ofNat (cMag % dVal) := Int.natCast_nonneg _
-  have hrd : Int.ofNat (cMag % dVal) < Int.ofNat dVal := Int.ofNat_lt.mpr (Nat.mod_lt cMag hdPos)
-  rw [ceilDivInt_of_nonneg hdInt hr0 hrd hdm]; simp only [hrNe, ↓reduceIte]; rfl
+    Int.ofNat (cMag / dVal + 1) = ceilDivInt (Int.ofNat cMag) (Int.ofNat dVal) :=
+  signedInt_ceilDiv_pos_rem hdPos hremNe
 public theorem sbn_ceil_div_int_else (cNeg : BitVec 64) (cMag dVal qLen : Nat)
-    (hdPos : 0 < dVal) (h01 : cNeg = 0#64 ∨ cNeg = 1#64) (hqTrim : limbLenNat (cMag / dVal) = qLen)
+    (hdPos : 0 < dVal) (_h01 : cNeg = 0#64 ∨ cNeg = 1#64) (hqTrim : limbLenNat (cMag / dVal) = qLen)
     (hElse : cNeg = 1#64 ∨ cMag % dVal = 0) :
     (if (if qLen = 0 then 0#64 else cNeg) = 0#64
       then Int.ofNat (cMag / dVal) else -Int.ofNat (cMag / dVal)) =
       ceilDivInt (if cNeg = 0#64 then Int.ofNat cMag else -Int.ofNat cMag) (Int.ofNat dVal) := by
-  have hdInt : (0 : Int) < Int.ofNat dVal := Int.ofNat_lt.mpr hdPos
-  rcases h01 with rfl | rfl
-  · have hrem0 : cMag % dVal = 0 := hElse.resolve_left (by decide)
-    have hdm : Int.ofNat cMag = Int.ofNat (cMag / dVal) * Int.ofNat dVal + 0 := by
-      have h := Nat.div_add_mod cMag dVal; rw [hrem0, Nat.add_zero, Nat.mul_comm] at h
-      rw [Int.add_zero]; exact (congrArg Int.ofNat h).symm
-    have hite : (if qLen = 0 then (0#64 : BitVec 64) else 0#64) = 0#64 := by split <;> rfl
-    rw [hite]; simp only [↓reduceIte]
-    rw [ceilDivInt_of_nonneg hdInt (Int.le_refl _) hdInt hdm]; simp only [↓reduceIte]
-  · have h10 : (1#64 : BitVec 64) ≠ 0#64 := by decide
-    have hdm : -(-Int.ofNat cMag) =
-        Int.ofNat (cMag / dVal) * Int.ofNat dVal + Int.ofNat (cMag % dVal) := by
-      rw [Int.neg_neg]; have h := Nat.div_add_mod cMag dVal; rw [Nat.mul_comm] at h
-      exact (congrArg Int.ofNat h).symm
-    have hr0 : (0 : Int) ≤ Int.ofNat (cMag % dVal) := Int.natCast_nonneg _
-    have hrd : Int.ofNat (cMag % dVal) < Int.ofNat dVal := Int.ofNat_lt.mpr (Nat.mod_lt cMag hdPos)
-    simp only [h10, ↓reduceIte]; rw [ceilDivInt_of_neg hdInt hr0 hrd hdm]
-    by_cases hq0 : qLen = 0
-    · have h0 : cMag / dVal = 0 := by
-        cases hq : cMag / dVal with
-        | zero => rfl
-        | succ k =>
-          have hpos : 0 < limbLenNat (k + 1) := limbLenNat_pos_iff.mpr (Nat.zero_lt_succ k)
-          rw [hq] at hqTrim; omega
-      rw [h0, show Int.ofNat 0 = (0 : Int) from rfl]; simp only [hq0, ↓reduceIte, Int.neg_zero]
-    · simp only [hq0, ↓reduceIte, h10]
-public theorem sbn_slot_copy_wf (src dst : List (BitVec 64)) (maxLimbs : Nat)
-    (hmlLe : maxLimbs ≤ 64) (hwf : sbnSlotWf src 0 maxLimbs) (hdst : maxLimbs + 2 ≤ dst.length) :
-    let ng := src.getD 0 0#64; let ln := src.getD 1 0#64
-    let body' := (src.drop 2).take ln.toNat ++ (dst.drop 2).drop ln.toNat
-    sbnSlotWf (ng :: ln :: body') 0 maxLimbs ∧
-      decodeSbnAt (ng :: ln :: body') 0 = decodeSbnAt src 0 := by
-  have ⟨hneg01, hlenLe, hblen, hz, _, hdecSrc⟩ := decodeSbnAt_eq_of_wf src maxLimbs hwf
-  let ng := src.getD 0 0#64; let ln := src.getD 1 0#64
-  have hng01 : ng = 0#64 ∨ ng = 1#64 := hneg01.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
-  have htrim : limbLenNat (limbsVal ((src.drop 2).take ln.toNat)) = ln.toNat := by
-    by_cases h0 : ln.toNat = 0; · simp only [h0, limbLenNat]; rfl
-    · exact (sbnSlot_msb_nz src maxLimbs hwf (Nat.pos_of_ne_zero h0)).2.2
-  have ⟨hwf', hdec'⟩ := sbnSlotWf_of_trimmed_copy ng (src.drop 2) (dst.drop 2) maxLimbs ln.toNat
-    hmlLe hlenLe (by simp only [List.length_drop]; dsimp only [ln]; omega)
-    (by simp only [List.length_drop]; omega) hng01
-    (fun h0 => BitVec.eq_of_toNat_eq (hz h0)) htrim
-  rw [bv64_ofNat_toNat ln] at hwf' hdec'; refine ⟨hwf', ?_⟩; rw [hdec', hdecSrc]
-  rcases hng01 with h0 | h1
-  · have h0n : (src.getD 0 0#64).toNat = 0 := by rw [show src.getD 0 0#64 = 0#64 from h0]; rfl
-    simp only [h0, h0n, ↓reduceIte, ln]
-  · have h10 : (1#64 : BitVec 64) ≠ 0#64 := by decide
-    have h1n : (src.getD 0 0#64).toNat ≠ 0 := by rw [show src.getD 0 0#64 = 1#64 from h1]; decide
-    simp only [h1, h10, h1n, ↓reduceIte, ln]
+  have hneg : ∀ (b : BitVec 64) (n : Nat),
+      (if b = 0#64 then Int.ofNat n else -Int.ofNat n) = signedInt (decide (b ≠ 0#64)) n := by
+    intro b n; by_cases h : b = 0#64 <;> simp [signedInt, h]
+  rw [hneg, hneg]
+  have hEl : decide (cNeg ≠ 0#64) = true ∨ cMag % dVal = 0 :=
+    hElse.imp (fun h1 => by simp [h1]) id
+  rw [← signedInt_ceilDiv_else _ hdPos hEl]
+  by_cases hq0 : qLen = 0
+  · have h0 : cMag / dVal = 0 := by
+      cases hq : cMag / dVal with
+      | zero => rfl
+      | succ k =>
+        have hpos : 0 < limbLenNat (k + 1) := limbLenNat_pos_iff.mpr (Nat.zero_lt_succ k)
+        rw [hq] at hqTrim; omega
+    rw [h0, signedInt_zero_eq, signedInt_zero_eq]
+  · simp only [hq0, ↓reduceIte]
 public theorem sbn_slot_neg_xor1 (tXs : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf tXs 0 maxLimbs) (hpos : 0 < (tXs.getD 1 0#64).toNat) :
     let tXs' := tXs.set 0 (tXs.getD 0 0#64 ^^^ 1#64)
@@ -750,26 +667,6 @@ public theorem ceildiv_set_hdr_v (c : DivCfg) (fs0 fsV : List (BitVec 64)) (kBv 
       (fun k _ => h3Ge _ (by omega)) hw,
     by rw [decodeSbnAt_of_eq_range fsV _ _ c.maxLimbs (by have := hw.1; omega)
       (fun k _ => h3Ge _ (by omega)) hw]; exact hd⟩
-public theorem bn_meta_same_cfg_of_set1 (ms ms2 : List (BitVec 64))
-    (_hms : ms.length = 16) (hms2 : ms2.length = 16) (hnfLt : (ms.getD 1 0#64).toNat < 4096)
-    (hPres : ∀ k, k < 16 → k ≠ 10 → ms2.getD k 0#64 = ms.getD k 0#64) :
-    let ms3 := ms2.set 1 (ms.getD 1 0#64 + 1#64)
-    ms3.length = 16 ∧ BnMetaSameCfg ms ms3 ∧ ms3.getD 3 0#64 = ms.getD 3 0#64 ∧
-    (ms3.getD 1 0#64).toNat = (ms.getD 1 0#64).toNat + 1 ∧ ms3.getD 10 0#64 = ms2.getD 10 0#64 := by
-  let ms3 := ms2.set 1 (ms.getD 1 0#64 + 1#64)
-  have hg : ∀ k, k < 16 → k ≠ 1 → ms3.getD k 0#64 = ms2.getD k 0#64 := fun k hk hne =>
-    getD0_set_ne ms2 1 k _ hne
-  have hs : ∀ k, k < 16 ∧ k ≠ 1 ∧ k ≠ 10 → ms3.getD k 0#64 = ms.getD k 0#64 :=
-    fun k ⟨hk, h1, h10⟩ => (hg k hk h1).trans (hPres k hk h10)
-  refine ⟨by simp only [List.length_set, hms2], ⟨by simp only [List.length_set, hms2],
-      hs 0 (by decide), hs 2 (by decide),
-      hs 4 (by decide), hs 5 (by decide), hs 6 (by decide), hs 7 (by decide), hs 8 (by decide),
-      hs 9 (by decide)⟩, hs 3 (by decide), by
-      simp only [List.getD_eq_getElem?_getD, List.length_set, hms2, show 1 < 16 by decide,
-        List.getElem?_eq_getElem, Option.getD_some, List.getElem_set_self]
-      rw [List.getD_eq_getElem?_getD] at hnfLt
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
-    hg 10 (by decide) (by decide)⟩
 public theorem bn_trim_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) {buf n : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont [i64]}
@@ -1630,7 +1527,7 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   · rintro mE ⟨fsE, t0E, t1E, t3E, hfsEL, ht0EL, ht1EL, ht3EL, hmE, hELt, hEWf, hESnd⟩
     sym => fsteps; ftactic =>
     rename_i mF ms3 ms3Eq hms3L hmF
-    have ⟨hms3L', hSame, hSp, hNf, hOff3⟩ := bn_meta_same_cfg_of_set1 ms0 ms2 hms0L hms2L
+    have ⟨hms3L', hSame, hSp, hNf, hOff3⟩ := bn_meta_finish_set1 ms0 ms2 hms0L hms2L
       (by wnf_omega) hms2Pres
     rw [hnfBv] at ms3Eq; rw [← ms3Eq] at hms3L' hSame hSp hNf hOff3
     have ⟨hPresDec, hPresWf⟩ := bnFact_pres_of_lt_dst c fs0 fsE hfsEL (by wnf_omega) hELt hfWfAll
@@ -1664,15 +1561,19 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
       h3L (by wnf_omega) h3Lt h3K h3Div h3V ho'L ho'Wf
     refine hJend m6 ⟨fsE, t0C, t1', t3, hEL, ht0CL, ht1', ht3L,
       by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L]; framecalc, hELt, hEWf,
-      fun ctx hsrc => ceilDiv_sound ctx _ _ (Int.ofNat dVal) hdIntPos hsrc
-        (by rw [hskEq] at hsk0; simp only [decodeBnFact]; rw [hEK, hsk0]; rfl)
-        (by simp only [decodeBnFact, List.length_map, List.length_range])
+      fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr c.cap
+        c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal) hdIntPos hsrc
+        (by rw [hskEq] at hsk0; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+            rw [hEK, hsk0]; rfl)
         (fun v hv => by
-          simp only [decodeBnFact, List.length_map, List.length_range, List.getElem_map,
-            List.getElem_range] at hv ⊢
-          exact hEV v hv)
-        (Or.inl ⟨by rw [hskEq] at hsk0; simp only [decodeBnFact]; rw [hsk0]; rfl, by
-          simp only [decodeBnFact]; rw [hEOc, ho'Dec, hcsDec']⟩)⟩
+          have hv' : v < c.nVars := hv
+          unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+            Option.map_some, Option.getD_some]
+          exact hEV v hv')
+        (Or.inl ⟨by rw [hskEq] at hsk0; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                    rw [hsk0]; rfl,
+          by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hEOc, ho'Dec, hcsDec']⟩)⟩
   · intro Jinner hJinner
     refine wp_join_unit _ _ (fun mS => mS = m5 ∧ (cnegBv = 1#64 ∨ cMag % dVal = 0)) ?_ ?_
     · rintro mS ⟨rfl, hElse⟩; sym => fsteps_nogrp; ftactic =>
@@ -1763,16 +1664,21 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
   rw [ho'Dec, ht0Val] at hEOc
   refine hJend1 m6 ⟨fsE, t0C, t1C, t3, hEL, ht0CL, ht1CL, ht3L,
     by dsimp only [fsE]; rw [← hOcIn ocSl' ho'L']; framecalc, hELt, hEWf,
-    fun ctx hsrc => ceilDiv_sound ctx _ _ (Int.ofNat dVal) hdIntPos hsrc
-      (by rw [hskEq] at hsk1; simp only [decodeBnFact]; rw [hEK, hsk1]; rfl)
-      (by simp only [decodeBnFact, List.length_map, List.length_range])
+    fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr c.cap
+      c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal) hdIntPos hsrc
+      (by rw [hskEq] at hsk1; unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+          rw [hEK, hsk1]; rfl)
       (fun v hv => by
-        simp only [decodeBnFact, List.length_map, List.length_range, List.getElem_map,
-          List.getElem_range] at hv ⊢
-        exact hEV v hv)
-      (Or.inr (Or.inl ⟨by rw [hskEq] at hsk1; simp only [decodeBnFact]; rw [hsk1]; rfl, by
-        simp only [decodeBnFact]; rw [hcsDec', hEOc]
-        exact sbn_exact_div_trimmed cnegBv cMag dVal cq.toNat hcNeg01 hqTrim (hcrIff.mp hcr0)⟩))⟩ }
+        have hv' : v < c.nVars := hv
+        unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+          Option.map_some, Option.getD_some]
+        exact hEV v hv')
+      (Or.inr (Or.inl ⟨by rw [hskEq] at hsk1; unfold GrindScalarCoeff.bigNum decodeBnFact
+                          dsimp only; rw [hsk1]; rfl,
+        by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hcsDec', hEOc]
+           exact sbn_exact_div_trimmed cnegBv cMag dVal cq.toNat hcNeg01 hqTrim
+             (hcrIff.mp hcr0)⟩))⟩ }
       · have hsk2 : (fs0.getD (srcId * c.fstr) 0#64).toNat = 2 := by
           rw [← hskEq]
           have : skind.toNat ≠ 0 := fun h => hskNe0 (BitVec.eq_of_toNat_eq h)
@@ -1790,17 +1696,21 @@ private theorem lia_ceildiv_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
             h1 h3 (by framecalc))
           fun fsE t0E t1E t3E mE hEL ht0E ht1E ht3E hmE hELt hEK hEWf hDivPos hDivEq hConstEq hEV =>
             hJend1 mE ⟨fsE, t0E, t1E, t3E, hEL, ht0E, ht1E, ht3E, by framecalc, hELt, hEWf,
-              fun ctx hsrc => ceilDiv_sound ctx _ _ (Int.ofNat dVal) hdIntPos hsrc
-                (by simp only [decodeBnFact]; rw [hEK, hsk2]; rfl)
-                (by simp only [decodeBnFact, List.length_map, List.length_range])
+              fun ctx hsrc => (GrindScalarCoeff.bigNum c.nVars c.maxFacts 0 c.maxLimbs c.ss c.fstr
+                c.cap c.astr).ceildiv_rule_holds ctx fs0 fsE srcId c.nFacts (Int.ofNat dVal)
+                hdIntPos hsrc
+                (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hEK, hsk2]; rfl)
                 (fun v hv => by
-                  simp only [decodeBnFact, List.length_map, List.length_range, List.getElem_map,
-                    List.getElem_range] at hv ⊢
-                  exact hEV v hv)
-                (Or.inr (Or.inr ⟨by simp only [decodeBnFact]; exact hsk2,
-                  by simp only [decodeBnFact]; rw [hcsDec']; exact hConstEq,
-                  by simp only [decodeBnFact]; exact hDivEq,
-                  by simp only [decodeBnFact]; exact hDivPos⟩))⟩
+                  have hv' : v < c.nVars := hv
+                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+                    Option.map_some, Option.getD_some]
+                  exact hEV v hv')
+                (Or.inr (Or.inr ⟨by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hsk2,
+                  by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                     rw [hcsDec']; exact hConstEq,
+                  by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hDivEq,
+                  by unfold GrindScalarCoeff.bigNum decodeBnFact; exact hDivPos⟩))⟩
 
 private theorem lia_ceildiv_bn_after_kind {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)

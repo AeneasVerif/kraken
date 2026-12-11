@@ -157,6 +157,154 @@ class TestStageAndAnalyzeKit(unittest.TestCase):
                 ["LeanQbe.Leaf", "LeanQbe.MetaLeaf", "LeanQbe.Hub", "LeanQbe.Root"],
             )
 
+    def test_c99_run_subproc_timeout_clamp_and_poll_error(self) -> None:
+        cc = shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            raise unittest.SkipTest("No host gcc/clang found")
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            child_c = tdir / "child.c"
+            child_bin = tdir / "child"
+            child_c.write_text(
+                r"""#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+int main(int argc, char **argv) {
+  if (argc > 1 && strcmp(argv[1], "ok") == 0) {
+    printf("hello\n");
+    return 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "rc7") == 0) {
+    return 7;
+  }
+  if (argc > 1 && strcmp(argv[1], "sleep") == 0) {
+    struct timespec ts = {5, 0};
+    nanosleep(&ts, NULL);
+    return 0;
+  }
+  return 2;
+}
+""",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 str(child_c), "-o", str(child_bin)],
+                check=True, capture_output=True, text=True,
+            )
+
+            harness_c = tdir / "harness.c"
+            harness_bin = tdir / "harness"
+            harness_c.write_text(
+                r"""#define _GNU_SOURCE
+#undef NDEBUG
+#include <assert.h>
+#include <errno.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/wait.h>
+
+static int g_fail_poll = 0;
+static int test_poll_wrapper(struct pollfd *fds, nfds_t nfds, int timeout) {
+  if (g_fail_poll) {
+    errno = EINVAL;
+    return -1;
+  }
+  return poll(fds, nfds, timeout);
+}
+
+#define poll test_poll_wrapper
+#define C99_RUNNER_KIT_FULL 1
+#include "c99_runner_kit.h"
+#undef poll
+
+static void assert_no_children(void) {
+  int st = 0;
+  pid_t w = waitpid(-1, &st, WNOHANG);
+  assert(w == -1 && errno == ECHILD);
+}
+
+int main(int argc, char **argv) {
+  assert(argc == 2);
+  const char *child = argv[1];
+  char outbuf[1024];
+  size_t outlen = 0;
+  C99SubprocResult res;
+  const char *err_tag = NULL;
+
+  /* 1. Huge timeout (1e12 s) must clamp without float-to-int overflow UB */
+  int rc = c99_run_subproc(-1, NULL, child, "ok", 1e12,
+                           outbuf, sizeof(outbuf), &outlen, &res, &err_tag);
+  assert(rc == 0);
+  assert(err_tag == NULL);
+  assert(res.timed_out == 0);
+  assert(res.exit_code == 0);
+  assert(strcmp(outbuf, "hello\n") == 0);
+  assert_no_children();
+
+  /* 2. Non-zero exit code */
+  rc = c99_run_subproc(-1, NULL, child, "rc7", 5.0,
+                       outbuf, sizeof(outbuf), &outlen, &res, &err_tag);
+  assert(rc == 0);
+  assert(res.exit_code == 7);
+  assert_no_children();
+
+  /* 3. NaN timeout must expire cleanly without UB or zombie */
+  volatile double zero = 0.0;
+  double nan_timeout = zero / zero;
+  rc = c99_run_subproc(-1, NULL, child, "sleep", nan_timeout,
+                       outbuf, sizeof(outbuf), &outlen, &res, &err_tag);
+  assert(rc == 0);
+  assert(res.timed_out == 1);
+  assert(res.exit_code == 124);
+  assert_no_children();
+
+  /* 4. Short timeout kills and reaps child */
+  rc = c99_run_subproc(-1, NULL, child, "sleep", 0.05,
+                       outbuf, sizeof(outbuf), &outlen, &res, &err_tag);
+  assert(rc == 0);
+  assert(res.timed_out == 1);
+  assert(res.exit_code == 124);
+  assert_no_children();
+
+  /* 5. poll() failure must kill/reap child, set POLL_ERR, and return -1 */
+  g_fail_poll = 1;
+  rc = c99_run_subproc(-1, NULL, child, "sleep", 5.0,
+                       outbuf, sizeof(outbuf), &outlen, &res, &err_tag);
+  g_fail_poll = 0;
+  assert(rc == -1);
+  assert(res.exit_code == -1);
+  assert(err_tag != NULL && strcmp(err_tag, "POLL_ERR") == 0);
+  assert_no_children();
+
+  puts("C99_RUN_SUBPROC_TESTS_OK");
+  return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            cmd = [
+                cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=undefined", "-fsanitize-undefined-trap-on-error",
+                "-I", str(PERF_DIR), str(harness_c), "-o", str(harness_bin),
+            ]
+            comp = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if comp.returncode != 0:
+                cmd_no_ubsan = [
+                    cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(PERF_DIR), str(harness_c), "-o", str(harness_bin),
+                ]
+                subprocess.run(cmd_no_ubsan, check=True, capture_output=True, text=True)
+            run_res = subprocess.run(
+                [str(harness_bin), str(child_bin)],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertIn("C99_RUN_SUBPROC_TESTS_OK", run_res.stdout)
+
     def test_analytics_math_and_dual_arch_report(self) -> None:
         # 6 samples per lane -> trim(0.2) drops 1 min and 1 max, averages middle 4
         xs = [100.0, 10.0, 12.0, 14.0, 16.0, 18.0]

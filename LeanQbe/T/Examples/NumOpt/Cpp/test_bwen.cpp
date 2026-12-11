@@ -1107,6 +1107,312 @@ void test_group_lasso_large_n_dual_cert() {
          "large-n Group LASSO PROPOSAL_ONLY theta passes 0-cycle check");
 }
 
+void test_r88_p0_12_malformed_proposal_only() {
+  /* R88 P0-12: BWEN_FLAG_PROPOSAL_ONLY must still run bwen_validate_prob so
+   * malformed group_ptr / group_kind / lo>hi / NaN fail closed (rc == 0) with 0 OOB. */
+  TestProb gp;
+  gp.init_basic(16, 12, 4101ULL);
+  gp.n_groups = 3ULL;
+  gp.group_ptr = {0u, 4u, 8u, 12u};
+  gp.group_kind.assign(3ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(3ULL, 0.2 * gp.max_xty());
+
+  std::vector<u8> aux(24ULL, 0u);
+  bwen_wr_f64(aux.data(), 0ULL, 1e-8);
+  bwen_wr_u64(aux.data(), 8ULL, 500ULL);
+  bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  u64 wlen = bwen_solver_work_bytes(gp.n, gp.p, gp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+
+  /* Case 1: group_ptr[1] = 0xFFFFFFFFu (32GB OOB if unvalidated) */
+  {
+    TestProb bad = gp;
+    bad.group_ptr = {0u, 0xFFFFFFFFu, 8u, 12u};
+    std::vector<u8> pbuf = bad.pack_bytes();
+    u64 rc = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                        aux.data(), aux.size(),
+                                        work.data(), work.size());
+    EXPECT(rc == 0ULL && bwen_rd_u64(work.data(), 0ULL) == 0ULL,
+           "P0-12: reject 0xFFFFFFFF group_ptr under PROPOSAL_ONLY");
+  }
+  /* Case 2: group_ptr[1] = 200 (> p = 12) */
+  {
+    TestProb bad = gp;
+    bad.group_ptr = {0u, 200u, 200u, 12u};
+    std::vector<u8> pbuf = bad.pack_bytes();
+    u64 rc = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                        aux.data(), aux.size(),
+                                        work.data(), work.size());
+    EXPECT(rc == 0ULL, "P0-12: reject group_ptr > p under PROPOSAL_ONLY");
+  }
+  /* Case 3: invalid group_kind > 2 and inverted box lo > hi */
+  {
+    TestProb bad = gp;
+    bad.group_kind[1ULL] = 99u;
+    std::vector<u8> pbuf = bad.pack_bytes();
+    EXPECT(bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                      aux.data(), aux.size(),
+                                      work.data(), work.size()) == 0ULL,
+           "P0-12: reject bad group_kind under PROPOSAL_ONLY");
+    bad = gp;
+    bad.lo[0ULL] = 5.0;
+    bad.hi[0ULL] = 1.0;
+    pbuf = bad.pack_bytes();
+    EXPECT(bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                      aux.data(), aux.size(),
+                                      work.data(), work.size()) == 0ULL,
+           "P0-12: reject lo > hi under PROPOSAL_ONLY");
+  }
+  /* Case 4: path solver also rejects malformed group_ptr under PROPOSAL_ONLY */
+  {
+    TestProb bad = gp;
+    bad.group_ptr = {0u, 0xFFFFFFFFu, 8u, 12u};
+    std::vector<u8> pbuf = bad.pack_bytes();
+    std::vector<u8> path_buf(40ULL, 0u);
+    bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+    bwen_wr_u64(path_buf.data(), 8ULL, 500ULL);
+    bwen_wr_u64(path_buf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    bwen_wr_u64(path_buf.data(), 24ULL, 1ULL);
+    bwen_wr_f64(path_buf.data(), 32ULL, 1.0);
+    u64 pwlen = bwen_path_work_bytes(bad.n, bad.p, bad.n_groups, 5u, 1ULL);
+    std::vector<u8> pwork(pwlen, 0u);
+    EXPECT(bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                 path_buf.data(), path_buf.size(),
+                                 pwork.data(), pwork.size()) == 0ULL,
+           "P0-12: path solver rejects 0xFFFFFFFF group_ptr under PROPOSAL_ONLY");
+  }
+}
+
+void test_r88_p0_12_nan_in_x_proposal_only() {
+  /* Hostile NaN/+Inf inside X under BWEN_FLAG_PROPOSAL_ONLY must fail closed via
+   * bwen_precompute_norms_fused (both core and path entrypoints). */
+  TestProb tp;
+  tp.init_basic(20, 12, 4202ULL);
+  tp.X[7ULL * tp.n + 13ULL] = iv_qnan();
+  std::vector<u8> pbuf = tp.pack_bytes();
+
+  std::vector<u8> aux(24ULL, 0u);
+  bwen_wr_f64(aux.data(), 0ULL, 1e-8);
+  bwen_wr_u64(aux.data(), 8ULL, 100ULL);
+  bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 rc_core = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                           aux.data(), aux.size(),
+                                           work.data(), work.size());
+  EXPECT(rc_core == 0ULL && bwen_rd_u64(work.data(), 0ULL) == 0ULL,
+         "P0-12: NaN in X with PROPOSAL_ONLY fails closed in core (rc==0)");
+
+  /* Also test +Inf in X on path entrypoint with PROPOSAL_ONLY */
+  tp.X[7ULL * tp.n + 13ULL] = iv_pinf();
+  pbuf = tp.pack_bytes();
+  std::vector<u8> path_buf(40ULL, 0u);
+  bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+  bwen_wr_u64(path_buf.data(), 8ULL, 100ULL);
+  bwen_wr_u64(path_buf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  bwen_wr_u64(path_buf.data(), 24ULL, 1ULL);
+  bwen_wr_f64(path_buf.data(), 32ULL, 1.0);
+  u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, 1ULL);
+  std::vector<u8> pwork(pwlen, 0u);
+  u64 rc_path = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                      path_buf.data(), path_buf.size(),
+                                      pwork.data(), pwork.size());
+  EXPECT(rc_path == 0ULL,
+         "P0-12: +Inf in X with PROPOSAL_ONLY fails closed in path (rc==0)");
+}
+
+void test_r88_p0_13_path_u64_overflow() {
+  /* R88 P0-13: u64 arithmetic wraparound with n_lams = 2^61 must return 0 cleanly */
+  u64 huge_lams = (1ULL << 61);
+  EXPECT(bwen_path_work_bytes(16ULL, 12ULL, 0ULL, 5u, huge_lams) == 0ULL,
+         "P0-13: bwen_path_work_bytes rejects 2^61 n_lams overflow");
+  EXPECT(bwen_path_work_bytes(16ULL, 12ULL, 0ULL, 5u, (1ULL << 58)) == 0ULL,
+         "P0-13: bwen_path_work_bytes rejects 2^58 n_lams overflow");
+  EXPECT(bwen_solver_core_bytes(16ULL, 12ULL, huge_lams) == 0ULL,
+         "P0-13: bwen_solver_core_bytes rejects huge n_groups");
+
+  TestProb tp;
+  tp.init_basic(16, 12, 4201ULL);
+  std::vector<u8> pbuf = tp.pack_bytes();
+  std::vector<u8> path_buf(32ULL, 0u); /* alen == 32, 32 + (1<<61)*8 wraps to 32! */
+  bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+  bwen_wr_u64(path_buf.data(), 8ULL, 500ULL);
+  bwen_wr_u64(path_buf.data(), 16ULL, 5ULL);
+  bwen_wr_u64(path_buf.data(), 24ULL, huge_lams);
+  u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u) + 4096ULL;
+  std::vector<u8> work(wlen, 0u);
+  EXPECT(bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                               path_buf.data(), path_buf.size(),
+                               work.data(), work.size()) == 0ULL,
+         "P0-13: bwen_solve_path_bytes rejects 2^61 n_lams wraparound");
+}
+
+void test_r88_p1_15_16_17_tiny_tight_inf_proposal() {
+  /* R88 P1-15: Tiny-scale problem (1e-12 scale, lam <= 1e-15) must not collapse theta=0 */
+  {
+    TestProb tp;
+    tp.init_basic(40, 20, 4301ULL, 0.3);
+    for (u64 i = 0ULL; i < tp.n; ++i) { tp.y[i] *= 1e-12; }
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.05 * lmax);
+    tp.lam_neg.assign(tp.p, 0.05 * lmax);
+    EXPECT(tp.lam_pos[0ULL] > 0.0 && tp.lam_pos[0ULL] <= 1e-12,
+           "P1-15: tiny-scale lam <= 1e-12");
+
+    std::vector<u8> pbuf = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    f64 tol = 1e-28;
+    bwen_wr_f64(aux.data(), 0ULL, tol);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u);
+    std::vector<u8> work(wlen, 0u);
+    u64 rc1 = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                         aux.data(), aux.size(),
+                                         work.data(), work.size());
+    EXPECT(rc1 == 1ULL, "P1-15: tiny-scale PROPOSAL_ONLY succeeded");
+    f64 th_norm = 0.0;
+    for (u64 i = 0ULL; i < tp.n; ++i) {
+      f64 ti = bwen_rd_f64(work.data(), BWEN_OUT_HDR_BYTES + (tp.p + i) * 8ULL);
+      th_norm += ti * ti;
+    }
+    EXPECT(th_norm > 0.0, "P1-15: tiny-scale theta did NOT collapse to 0");
+
+    std::vector<u8> vaux(24ULL + (tp.p + tp.n) * 8ULL, 0u);
+    bwen_wr_f64(vaux.data(), 0ULL, tol);
+    bwen_wr_u64(vaux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(vaux.data(), 16ULL, 0ULL);
+    std::memcpy(vaux.data() + 24ULL, work.data() + BWEN_OUT_HDR_BYTES,
+                (tp.p + tp.n) * 8ULL);
+    std::vector<u8> vwork(bwen_vsolv_work_bytes(tp.n, tp.p, tp.n_groups), 0u);
+    u64 rc2 = bwen_vsolv_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                               vaux.data(), vaux.size(),
+                                               vwork.data(), vwork.size());
+    EXPECT(rc2 == 1ULL && bwen_rd_u64(vwork.data(), 32ULL) == 0ULL,
+           "P1-15: tiny-scale PROPOSAL_ONLY passes Stage-2 in 0 cycles");
+  }
+
+  /* R88 P1-16: Mixed pzc==0 (rho[0]>0, rho[1..p-1]==0) with screening enabled
+   * in PROPOSAL_ONLY mode must emit strictly dual-feasible theta (0-cycle Stage-2) */
+  {
+    TestProb tp;
+    tp.init_basic(120, 300, 4302ULL, 0.5);
+    f64 lmax = tp.max_xty();
+    tp.lam_pos.assign(tp.p, 0.12 * lmax);
+    tp.lam_neg.assign(tp.p, 0.12 * lmax);
+    tp.rho[0ULL] = 0.05; /* forces pzc == 0u while coords 1..p-1 have rho == 0 */
+
+    std::vector<u8> pbuf = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    u64 wlen = bwen_solver_work_bytes(tp.n, tp.p, tp.n_groups, 5u);
+    std::vector<u8> work(wlen, 0u);
+    u64 rc1 = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                         aux.data(), aux.size(),
+                                         work.data(), work.size());
+    EXPECT(rc1 == 1ULL, "P1-16: mixed pzc==0 PROPOSAL_ONLY succeeded");
+
+    std::vector<u8> vaux(24ULL + (tp.p + tp.n) * 8ULL, 0u);
+    bwen_wr_f64(vaux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(vaux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(vaux.data(), 16ULL, 0ULL);
+    std::memcpy(vaux.data() + 24ULL, work.data() + BWEN_OUT_HDR_BYTES,
+                (tp.p + tp.n) * 8ULL);
+    std::vector<u8> vwork(bwen_vsolv_work_bytes(tp.n, tp.p, tp.n_groups), 0u);
+    u64 rc2 = bwen_vsolv_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                               vaux.data(), vaux.size(),
+                                               vwork.data(), vwork.size());
+    EXPECT(rc2 == 1ULL && bwen_rd_u64(vwork.data(), 32ULL) == 0ULL,
+           "P1-16: mixed pzc==0 PROPOSAL_ONLY passes Stage-2 in 0 cycles");
+  }
+
+  /* R88 P1-17: NaN / +Inf duality gap must NEVER collapse to 0.0 */
+  {
+    EXPECT(!iv_is_finite(bwen_safe_gap(iv_pinf(), iv_qnan())) &&
+           bwen_safe_gap(iv_pinf(), iv_qnan()) > 0.0,
+           "P1-17: bwen_safe_gap(+Inf, NaN) == +Inf");
+    EXPECT(!iv_is_finite(bwen_safe_gap(iv_pinf(), iv_pinf())) &&
+           bwen_safe_gap(iv_pinf(), iv_pinf()) > 0.0,
+           "P1-17: bwen_safe_gap(+Inf, +Inf) == +Inf");
+    EXPECT(!iv_is_finite(bwen_safe_gap(iv_qnan(), 0.0)),
+           "P1-17: bwen_safe_gap(NaN, 0) == +Inf");
+
+    TestProb huge;
+    huge.init_basic(16, 12, 4303ULL);
+    for (u64 i = 0ULL; i < huge.n; ++i) { huge.y[i] = 1e200; }
+    huge.lam_pos.assign(huge.p, 1.0);
+    huge.lam_neg.assign(huge.p, 1.0);
+    std::vector<u8> pbuf = huge.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-8);
+    bwen_wr_u64(aux.data(), 8ULL, 100ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    u64 wlen = bwen_solver_work_bytes(huge.n, huge.p, huge.n_groups, 5u);
+    std::vector<u8> work(wlen, 0u);
+    u64 rc = bwen_solve_and_check_bytes(pbuf.data(), pbuf.size(),
+                                        aux.data(), aux.size(),
+                                        work.data(), work.size());
+    EXPECT(rc == 0ULL && bwen_rd_u64(work.data(), 0ULL) == 0ULL &&
+           !(bwen_rd_f64(work.data(), 24ULL) <= 1.0),
+           "P1-17: y=1e200 PROPOSAL_ONLY does NOT falsely succeed with gap=0");
+  }
+}
+
+void test_r88_p1_18_sgl_tiny_norm_hessian() {
+  /* R88 P1-18: SGL active-face polish & PCG with tiny ng_a ~ 1e-150 and single-coord
+   * group (where sgl_inv3 = 1/ng_a^3 used to overflow and inv_n - sgl_inv3*b^2 -> -5.19e+33) */
+  const u64 n = 20ULL;
+  const u64 p = 24ULL;
+  TestProb gp;
+  gp.init_basic(n, p, 4401ULL);
+  gp.n_groups = 6ULL;
+  gp.group_ptr = {0u, 4u, 8u, 12u, 16u, 20u, 24u};
+  gp.group_kind.assign(6ULL, BWEN_KIND_GROUP_SGL);
+  gp.group_w.assign(6ULL, 1.0);
+  gp.lam_pos.assign(p, 0.0);
+  gp.lam_neg.assign(p, 0.0);
+
+  BwenProb prob = {n, p, gp.n_groups, gp.X.data(), gp.y.data(),
+                   gp.lam_pos.data(), gp.lam_neg.data(), gp.rho.data(),
+                   gp.lo.data(), gp.hi.data(), gp.group_ptr.data(),
+                   gp.group_kind.data(), gp.group_w.data()};
+  u64 wlen = bwen_solver_work_bytes(n, p, gp.n_groups, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 hdr_and_out = BWEN_OUT_HDR_BYTES + p * 8ULL + n * 8ULL + bwen_align8(p);
+  BwenSolveState *st = (BwenSolveState *)(work.data() + hdr_and_out +
+                                          bwen_align8(sizeof(BwenProb)) +
+                                          bwen_align8(sizeof(BwenSolveCfg)));
+  EXPECT(bwen_solve_init_state(&prob, work.data(), wlen, 5u, st),
+         "P1-18: init state ok");
+  for (u64 i = 0ULL; i < n; ++i) { st->r[i] = gp.y[i]; }
+  EXPECT(bwen_precompute_norms_fused(&prob, st, NULL), "P1-18: precompute norms ok");
+  for (u64 j = 0ULL; j < p; ++j) {
+    st->screen[j] = BWEN_SCREEN_ACTIVE;
+    st->beta[j] = 0.0;
+  }
+  /* Single-coord tiny-norm SGL group (3e-50 and 1e-150) + multi-coord tiny-norm (1e-150) */
+  st->beta[0ULL] = 3e-50;
+  st->beta[4ULL] = 1e-150;
+  st->beta[8ULL] = 1e-150;
+  st->beta[9ULL] = -1e-150;
+  st->ws_list[0ULL] = 0ULL;
+  st->ws_list[1ULL] = 1ULL;
+  st->ws_list[2ULL] = 2ULL;
+  st->ws_len = 3ULL;
+  bwen_refresh_residual(&prob, st->beta, st->r);
+
+  bwen_active_face_polish_res(&prob, st);
+  for (u64 j = 0ULL; j < p; ++j) {
+    EXPECT(iv_is_finite(st->beta[j]), "P1-18: polish beta finite at ng_a~1e-150");
+  }
+  bwen_active_face_pcg_res(&prob, st);
+  for (u64 j = 0ULL; j < p; ++j) {
+    EXPECT(iv_is_finite(st->beta[j]), "P1-18: PCG beta finite at ng_a~1e-150");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1129,6 +1435,11 @@ int main() {
   RUN_TEST(test_lazy_group_gram_sgl);
   RUN_TEST(test_regularization_path_bytes);
   RUN_TEST(test_group_lasso_large_n_dual_cert);
+  RUN_TEST(test_r88_p0_12_malformed_proposal_only);
+  RUN_TEST(test_r88_p0_12_nan_in_x_proposal_only);
+  RUN_TEST(test_r88_p0_13_path_u64_overflow);
+  RUN_TEST(test_r88_p1_15_16_17_tiny_tight_inf_proposal);
+  RUN_TEST(test_r88_p1_18_sgl_tiny_norm_hessian);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

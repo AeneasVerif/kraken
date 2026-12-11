@@ -19,9 +19,14 @@ zero-`bv_decide`, zero 255-bit `omega`:
    `leBytesToNat ((List.range 32).map b) / 2 ^ 255 = (b 31).toNat / 128`.
 3. Pure `Nat` soundness of `curve25519-dalek`'s `sqrt_ratio_i(u, v)` + sign selection
    (`dalekDecompress_sound`): exact extended twisted Edwards curve equation (`ExtPoint.Valid`,
-   `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`, `X ≠ 0 → X % 2 = sign`), plus exact bidirectional
-   equivalence to `Ed25519.Spec.edPointDecode` (and automatic exclusion of `(X = 0 ∧ sign = 1)`
-   under `¬edIsSmallOrder P`).
+   `ExtPoint.OnCurve`, `Z = 1`, `T = feMul X Y`, `Y = yRaw % p25519`, `X ≠ 0 → X % 2 = sign`),
+   faithfully capturing `curve25519-dalek`'s non-canonical `yRaw ≥ p25519` modular reduction
+   (`fe2625_reduce`) and acceptance of negative zero `(X = 0, sign = 1)`. Proves exact equivalence
+   to `Ed25519.Spec.edPointDecode` on canonical inputs (`yRaw < p25519 ∧ ¬(X = 0 ∧ sign = 1)`),
+   with automatic exclusion of `(X = 0, sign = 1)` under `¬edIsSmallOrder P` (making it 100% sound
+   both for the 4 canonical burned-in root keys and for `verify_prehashed`/`verify_strict`, where
+   `memcmp(R'.compress(), sig.take 32, 32) == 0` enforces canonical `edPointEncode` via
+   `edPointDecode_edPointEncode`).
 -/
 
 set_option autoImplicit false
@@ -898,11 +903,16 @@ private theorem extPoint_eta_zero (P : ExtPoint) (hX : P.X = 0) (hZ : P.Z = 1) (
   cases P; dsimp only at *; subst hX hZ hT; rfl
 
 /-- **Master Pure-`Nat` Soundness of `dalekDecompressSpec` (`<= std3`):**
-Proves unconditional curve validity on every accepted point, parity matching `sign`, AND exact
-equivalence to `Ed25519.Spec.edPointDecode` (every valid RFC 8032 `edPointDecode` is accepted with
-the identical `ExtPoint`; conversely, every accepted point with `yRaw < p25519` and
-`¬(P.X = 0 ∧ sign = 1)` — in particular every non-small-order point — satisfies
-`edPointDecode = some P`). -/
+Proves unconditional curve validity on every accepted point (`Y = yRaw % p25519`,
+`X ≠ 0 → X % 2 = sign`), faithfully modeling `curve25519-dalek`'s non-canonical `yRaw ≥ p25519`
+reduction (`fe2625_reduce`) and acceptance of negative zero `(X = 0, sign = 1)` — which diverge
+from strict RFC 8032 `edPointDecode` only on non-canonical inputs. Proves every valid RFC 8032
+`edPointDecode` is accepted with the identical `ExtPoint`, and conversely every accepted point with
+`yRaw < p25519` and `¬(P.X = 0 ∧ sign = 1)` — in particular every non-small-order point with
+`yRaw < p25519` — satisfies `edPointDecode = some P`. This is 100% sound for both the 4 canonical
+burned-in root keys (`Boot0Ed25519Spec`) and `verify_prehashed`/`verify_strict` (where
+`memcmp(R'.compress(), sig.take 32, 32) == 0` enforces canonical `edPointEncode` via
+`edPointDecode_edPointEncode`). -/
 public theorem dalekDecompress_sound (pk : Nat → UInt8) :
     let raw := leBytesToNat ((List.range 32).map pk)
     let yRaw := raw % 2 ^ 255

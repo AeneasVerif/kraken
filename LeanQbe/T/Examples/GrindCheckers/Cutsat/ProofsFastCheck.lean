@@ -4,19 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
+import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 0 Top-Level WP Proof: `lia_check_fast` (`GrindCheckers.Cutsat.ProofsFastCheck`)
 
 Complete FrameCalc WP soundness proof (`<= std3`, zero `sorry`, `set_option framecalc.check true`)
 for `lia_check_fast(prob, pwords, cert, cwords, work, wwords)`, composing all Mode 0 step specs
-into `liaCheckWordsSpec`.
+into `liaCheckWordsSpec` via `RuleSemantics` (`GrindScalarCoeff.i64`).
 -/
 
 set_option autoImplicit false
@@ -47,24 +45,10 @@ private theorem fast_sem_inv_append (ctx : Context) (ms ms' fs fs' bs : List (Bi
         (ms.getD 1 0#64).toNat).holds ctx)
     (hinv : FastSemInv ctx ms fs bs) :
     FastSemInv ctx ms' fs' bs := by
-  unfold FastSemInv at hinv ⊢
-  dsimp only at hinv ⊢
+  rw [GrindScalarCoeff.fastSemInv_iff] at hinv ⊢
   rw [hcfg.2.1, hcfg.2.2.1, hcfg.2.2.2.1, hcfg.2.2.2.2, hsp, hnf']
-  refine stackInv_append_derived ctx
-    (decodeFastFacts fs (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 2 0#64).toNat)
-    (decodeFastFacts fs' (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 2 0#64).toNat)
-    (ms.getD 1 0#64).toNat
-    (decodeFastBStack bs (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 4 0#64).toNat)
-    (ms.getD 3 0#64).toNat
-    (decodeFastFact fs' (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 1 0#64).toNat)
-    hinv.1 hinv.2
-    (fun i hi => by
-      rw [decodeFastFacts_getD _ _ _ _ i (by omega), decodeFastFacts_getD _ _ _ _ i (by omega)]
-      exact hpre i hi)
-    (decodeFastFacts_getD _ _ _ _ (ms.getD 1 0#64).toNat (by omega))
-    (fun hAll => hsound fun i hi => by
-      have := hAll i hi
-      rwa [decodeFastFacts_getD _ _ _ _ i (by omega)] at this)
+  exact (GrindScalarCoeff.i64 _ _ _ _).semInv_append_fact ctx fs fs' bs _ _ hmax hpre
+    (fun _ _ => trivial) hsound hinv
 
 /-! ## 2. Step-Dispatch Helper for `lia_check_fast` -/
 
@@ -839,15 +823,14 @@ public theorem lia_check_fast_wp (Γ : Env)
                       (by simp [hmp8Eq, hnhMf]) (by simp [hmp8Eq]) (by simp [hmp8Eq, hcs4])
                       (fun _ hj => by simp [hmp8Eq] at hj)
                       (fun ctx hHyps => by
-                        unfold FastSemInv; dsimp only
+                        rw [GrindScalarCoeff.fastSemInv_iff]
                         simp only [hmp8Eq, List.getD_eq_getElem?_getD,
-                          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-                        refine ⟨⟨by rw [decodeFastBStack_length]; exact Nat.zero_le _,
-                          fun _ hj => by simp at hj, fun _ _ _ hj => by simp at hj⟩, Or.inl ?_⟩
-                        intro i hi
-                        rw [decodeFastFacts_getD _ _ _ _ i (by omega)]
-                        have h1 := hInitHolds ctx hHyps i (by simpa [hmp8Eq] using hi)
-                        simpa [hmp8Eq] using h1)
+                          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+                          BitVec.toNat_ofNat, Nat.zero_mod]
+                        exact (GrindScalarCoeff.i64 _ _ _ _).check_init_semInv ctx fsL _ _ hnhMf
+                          (fun _ _ => trivial) fun i hi => by
+                            have h1 := hInitHolds ctx hHyps i (by simpa [hmp8Eq] using hi)
+                            simpa [hmp8Eq, GrindScalarCoeff.i64] using h1)
                       ?_ ?_ ?_
                     · dsimp only [R_loop]; rw [hbpEq, hapEq]; framecalc
                     · intro ms' fs' bs' as' m' hml' hfl' hbl' hal' hm'

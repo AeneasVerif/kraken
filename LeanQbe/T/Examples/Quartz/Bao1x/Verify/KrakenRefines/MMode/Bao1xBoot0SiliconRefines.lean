@@ -887,7 +887,11 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
   refine ⟨fun a0 inputs ramTrace hP hA hR hT => hSil.1 hCert a0 inputs ramTrace hP hA hR hT,
     ?_, ⟨hSil.2.2.1, hSil.2.2.2.2.2.1⟩,
     ⟨hSec.1, hSec.2.1, hSec.2.2.2.2.1, hSec.2.2.2.2.2⟩,
-    ⟨hCry.1, hCry.2.1, hCry.2.2.1⟩, hV01⟩
+    ⟨⟨hCry.1.sha256Consts.1, hCry.1.sha512Kat.2.2.1,
+      hCry.1.combohashTables.1, hCry.1.combohashTables.2.2.2.1⟩,
+     ⟨hCry.2.1.handoffAbi.1.2.2.2.1, hCry.2.1.handoffAbi.1.2.2.2.2.1,
+      hCry.2.1.handoffAbi.1.2.2.2.2.2.1⟩,
+     hCry.2.2.1⟩, hV01⟩
   intro a0 inputs ramTrace envTrace k n stTrace hPins hSiRun hCW
   have hInit := baochip1xSilicon_boot0_earlyInit_of_cert hCert a0 inputs ramTrace envTrace extTrace
     k (stTrace n) hPins hSiRun (fun hQ => (hCW hQ).2)

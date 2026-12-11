@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausPro
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -82,6 +83,12 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   Machine-code verification of all 107 RV32IMAC instructions across both outer `ed25519-dalek`
   wrappers (`VerifyingKey::verify_prehashed` `0x6000_6c72` and `VerifyingKey::verify_strict`
   `0x6001_3816`, including zero-assumption `bao1xBoot0_memcpy_unaligned_64_from1`, `decompress`,
-  `is_small_order`, and `memcmp(32)`), bridged directly to RFC 8032 `ed25519phVerifySpec` and
-  `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`).
+  `is_small_order`, `memcmp(32)`, and `sigTryFromContract_concrete`), bridged directly to RFC 8032
+  `ed25519phVerifySpec` and `ed25519VerifyStrictSpec`
+  (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`).
+- `Boot0Ed25519Combohash{Base,Drivers,Proof}`: Hardware `COMBOHASH` MMIO SHA-256/SHA-512
+  machine-code proofs (`bao1xBoot0_combohash_sha256_compress_block_correct`,
+  `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`, and
+  `bao1xBoot0_combohash_drivers_nonvacuous`), verifying FIPS 180-4 SHA-512 padding, final block
+  streaming, and digest readback over `Boot0Steps`.
 -/
