@@ -134,15 +134,9 @@ private theorem idxLt_getElem {xs : List (BitVec 32)} {n k : Nat}
 
 private theorem idxLt_of_perm {src dst : List (BitVec 32)} {n : Nat}
     (hsrc : src.length = n) (hdst : dst.length = n)
-    (hperm : (dst.take n).Perm (src.take n)) (hlt : IdxLt src n) : IdxLt dst n := by
-  rw [List.take_of_length_le (Nat.le_of_eq hdst),
-    List.take_of_length_le (Nat.le_of_eq hsrc)] at hperm
-  intro k hk
-  have hk_d : k < dst.length := hdst ▸ hk
-  obtain ⟨j, hj, hjeq⟩ := List.getElem_of_mem (hperm.mem_iff.mp (List.getElem_mem hk_d))
-  have h1 := hlt j (hsrc ▸ hj)
-  rw [List.getElem?_eq_getElem hk_d, Option.getD_some, ← hjeq]
-  rwa [List.getElem?_eq_getElem hj, Option.getD_some] at h1
+    (hperm : (dst.take n).Perm (src.take n)) (hlt : IdxLt src n) : IdxLt dst n :=
+  Lib.SortKit.perm_take_forall_getD 0#32 (P := fun v => v.toNat < n)
+    (Nat.le_of_eq hsrc.symm) (Nat.le_of_eq hdst.symm) hperm hlt
 
 private theorem radix_pair_ne {base n : BitVec 64} (hn_pos : 0 < n.toNat)
     (hn_lt : n.toNat < 2 ^ 32) :

@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.U64Helpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -38,32 +39,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
-
-private abbrev qC32 {rs : List Ty} (o : CmpOp) (a b : Arg Val i32)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.cmp o i32 .bool rfl, args := (a, b, ()) }
-    fun r => k (.var r.1)
-
-private abbrev qC64 {rs : List Ty} (o : CmpOp) (a b : Arg Val i64)
-    (k : Arg Val .bool → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp o i64 .bool rfl, args := (a, b, ()) }
-    fun r => k (.var r.1)
-
-private abbrev qBin32 {rs : List Ty} (c : OpCode [i32, i32] [i32]) (a b : Arg Val i32)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32, i32], code := c, args := (a, b, ()) } fun r => k (.var r.1)
-
-private abbrev qBin64 {rs : List Ty} (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64, i64], code := c, args := (a, b, ()) } fun r => k (.var r.1)
-
-private abbrev qZ32 {rs : List Ty} (a : Arg Val i32)
-    (k : Arg Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (a, ()) } fun r => k (.var r.1)
-
-private abbrev qTr64 {rs : List Ty} (a : Arg Val i64)
-    (k : Arg Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
-  Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (a, ()) } fun r => k (.var r.1)
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 
 private theorem iteGateDef_negAll {F_cur : List (List Nat)} {cv cond g t e : Nat}
     {w1 w2 : BitVec 64}

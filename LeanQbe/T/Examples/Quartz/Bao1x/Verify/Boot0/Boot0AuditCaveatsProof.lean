@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0HwDecodeBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 
 /-!
 # Baochip-1x `boot0` Silicon `AuditCaveats` Discharge
@@ -101,7 +102,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 @[expose] public def boot0AmoorOffs : List Nat := [0x394a, 0x139ec, 0x13a04, 0x13b10, 0x13b28]
 
 /-- Exact `5` `amoor.w` physical PCs in `bao1x-boot0.img`. -/
-@[expose] public def boot0AmoorPcs : List (BitVec 32) :=
+public def boot0AmoorPcs : List (BitVec 32) :=
   [0x6000_394a#32, 0x6001_39ec#32, 0x6001_3a04#32, 0x6001_3b10#32, 0x6001_3b28#32]
 
 /-- Exact `6` RV32A byte offsets in `bao1x-boot0.img` (`5` `amoor.w` targeting `0x6100_0008` +
@@ -110,7 +111,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
   [0x23c0, 0x394a, 0x139ec, 0x13a04, 0x13b10, 0x13b28]
 
 /-- Complete list of M-mode CSR addresses accessed by `bao1x-boot0.img` (`0` S-mode / `satp`). -/
-@[expose] public def boot0UsedCsrs : List (BitVec 12) :=
+public def boot0UsedCsrs : List (BitVec 12) :=
   [0x300#12, 0x304#12, 0x305#12, 0x340#12, 0x341#12, 0x342#12, 0xbc0#12, 0xfc0#12]
 
 /-- Byte length of executable code boundary `BOOT0_CODE_END - BOOT0_START = 0x14004`. -/
@@ -132,18 +133,18 @@ public inductive InBoot0CodeStream : Nat → Prop where
       InBoot0CodeStream (off + 4)
 
 /-- Spinlock loop PC set 1 containing `0x6000_394a` (`a2 = 0x6100_0008`). -/
-@[expose] public def spinLoop1Pcs : List (BitVec 32) :=
+public def spinLoop1Pcs : List (BitVec 32) :=
   [0x6000_394a#32, 0x6000_394e#32, 0x6000_3952#32, 0x6000_3954#32,
    0x6000_3958#32, 0x6000_395a#32, 0x6000_395e#32]
 
 /-- Spinlock loop PC set 2 containing BOTH `0x6001_39ec` and `0x6001_3a04` (`a2 = 0x6100_0008`). -/
-@[expose] public def spinLoop2Pcs : List (BitVec 32) :=
+public def spinLoop2Pcs : List (BitVec 32) :=
   [0x6001_39ec#32, 0x6001_39f0#32, 0x6001_39f4#32, 0x6001_39f6#32,
    0x6001_39f8#32, 0x6001_39fc#32, 0x6001_39fe#32, 0x6001_3a02#32,
    0x6001_3a04#32, 0x6001_3a08#32, 0x6001_3a0c#32]
 
 /-- Spinlock loop PC set 3 containing BOTH `0x6001_3b10` and `0x6001_3b28` (`a3 = 0x6100_0008`). -/
-@[expose] public def spinLoop3Pcs : List (BitVec 32) :=
+public def spinLoop3Pcs : List (BitVec 32) :=
   [0x6001_3b10#32, 0x6001_3b14#32, 0x6001_3b18#32, 0x6001_3b1a#32,
    0x6001_3b1c#32, 0x6001_3b20#32, 0x6001_3b22#32, 0x6001_3b26#32,
    0x6001_3b28#32, 0x6001_3b2c#32, 0x6001_3b30#32]
@@ -1147,20 +1148,8 @@ private theorem symAmoBlocks_check :
   decide
 
 private theorem regFile_set_get_ne (rf : RegFile 32) {rd r : Reg} (hne : r ≠ rd) (v : BitVec 32) :
-    (rf.set rd v).get r = rf.get r := by
-  cases rd <;> cases r <;> first | exact absurd rfl hne | rfl
-
-private theorem require_access_evalMmio_local {w : Nat} (priv : Kraken.RISCV.PrivMode)
-    (env : MmioEnv w) (orig : MachineState w) (tick : Nat) (log : List (MmioEvent w))
-    (access : Std.Rco (Kraken.AddressBound w) → (Unit → Effects w) → Effects w) {uCause : Nat}
-    (hAcc : ∀ span ok, evalEffectsMmio priv env orig tick log (access span ok) uCause =
-      evalEffectsMmio priv env orig tick log (ok ()) uCause)
-    (addr bytes : BitVec w) (ok : Unit → Effects w) :
-    evalEffectsMmio priv env orig tick log (Kraken.require_access access addr bytes ok) uCause =
-      evalEffectsMmio priv env orig tick log (ok ()) uCause := by
-  unfold Kraken.require_access; dsimp only; split
-  · exact hAcc _ _
-  · rw [hAcc, hAcc]
+    (rf.set rd v).get r = rf.get r :=
+  RegFile.get_set_of_ne rf hne.symm v
 
 private theorem evalEffectsMmio_load_preserves_reg {env : MmioEnv 32}
     {orig : MachineState 32} {tick : Nat} {log : List (MmioEvent 32)}
@@ -1177,7 +1166,7 @@ private theorem evalEffectsMmio_load_preserves_reg {env : MmioEnv 32}
   split at hEval
   · simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval
     rw [← hEval.1]
-  · rw [require_access_evalMmio_local _ _ _ _ _ .require_read_access (fun _ _ => rfl)] at hEval
+  · rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl)] at hEval
     cases hMem : Mem.loadInt s.dmem addr mw.bytes with
     | some i => rw [hMem] at hEval; exact hCont (.ofInt mw.bits i) s log resS resLog rfl hEval
     | none =>
@@ -1199,7 +1188,7 @@ private theorem evalEffectsMmio_store_preserves_reg {env : MmioEnv 32}
   split at hEval
   · simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval
     rw [← hEval.1]
-  · rw [require_access_evalMmio_local _ _ _ _ _ .require_write_access (fun _ _ => rfl)] at hEval
+  · rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl)] at hEval
     cases hMem : Mem.loadInt s.dmem addr mw.bytes with
     | some _ =>
       rw [hMem] at hEval; dsimp only at hEval
@@ -1219,6 +1208,16 @@ private def spinOpPreservesReg (r : Reg) : Operation → Bool
   | .JAL rd _       => decide (r ≠ rd)
   | .FENCE _ _      => true
   | _               => false
+
+private theorem evalEffectsMmio_ite_elim_ac {env : MmioEnv 32} {st : MachineState 32}
+    {tick uCause : Nat} {log : List (MmioEvent 32)} {p : Prop} [Decidable p]
+    {a b : Effects 32} {res : Option (MachineState 32 × List (MmioEvent 32))}
+    (h : evalEffectsMmio .M env st tick log (if p then a else b) uCause = res) :
+    evalEffectsMmio .M env st tick log a uCause = res ∨
+    evalEffectsMmio .M env st tick log b uCause = res := by
+  by_cases hp : p
+  · left; simp only [hp, ↓reduceIte] at h; exact h
+  · right; simp only [hp, ↓reduceIte] at h; exact h
 
 private theorem evalEffectsMmio_spinOp_preserves_reg {env : MmioEnv 32}
     {stIn : MachineState 32} {sz : Nat} {op : Operation} {r : Reg}
@@ -1252,17 +1251,17 @@ private theorem evalEffectsMmio_spinOp_preserves_reg {env : MmioEnv 32}
     rw [← hE1.1]; dsimp only; rw [regFile_set_get_ne _ hne, hd1]
   | BEQ rs1 rs2 tgt | BNE rs1 rs2 tgt =>
     unfold execDecoded Instr.interp Operation.interp at hEval
-    dsimp only at hEval
-    split at hEval
-    · split at hEval <;>
+    dsimp only [evalEffectsMmio] at hEval
+    rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval
+    · rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval <;>
         (simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval
          rw [← hEval.1])
     · simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval; rw [← hEval.1]
   | JAL rd tgt =>
     have hne : r ≠ rd := of_decide_eq_true hPres
     unfold execDecoded Instr.interp Operation.interp MachineData.setReg at hEval
-    dsimp only at hEval
-    split at hEval
+    dsimp only [evalEffectsMmio] at hEval
+    rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval
     · simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval
       rw [← hEval.1]; dsimp only; exact regFile_set_get_ne _ hne _
     · simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval

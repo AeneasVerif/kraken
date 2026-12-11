@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_rescale_scores_impl
 import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_rescale_scores
 import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_variable
@@ -104,5 +104,8 @@ public theorem cert : SegCert deps Src.Bump.fns Spec.Bump.specs := by
   refine ⟨SpecEntry.Impl.of (kissat_sort_bump_queue_wp Γ hSift), ?_⟩
   refine ⟨SpecEntry.Impl.of
     (kissat_bump_analyzed_wp Γ hDel hDr hBumpD hRedD hSort hMtf hBumpVar hDecay), trivial⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Bump.fns, Spec.Bump.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Bump

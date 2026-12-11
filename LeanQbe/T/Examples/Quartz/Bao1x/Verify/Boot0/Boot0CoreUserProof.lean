@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 
 /-- Generic O(depth) 4-way radix tree of optional values (`depth 5` = 1,024 SRAM bytes; `depth 3` =
 32 regs). -/

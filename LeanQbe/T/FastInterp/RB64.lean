@@ -63,8 +63,38 @@ def compileModuleToLIRPar (M : Module) (workers : Nat := 24) (threshold : Nat :=
     | .error e => .error (.lower e)
     | .ok P => .ok P
 
+/-- Optimize an `RB64.Prog` natively through `RB64.slotAlloc` and `RB64.optProg`
+(with `checkProgOpt` validation and `fiKernelProt` kernel-region masks). -/
+def optRB64 (R : Prog) (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true)
+    (truncSt4 : Bool := true) : Prog :=
+  let r1 := if useSlotAlloc then RB64.slotAlloc R else R
+  if useBlockOpt then RB64.optProg r1 truncSt4 fiKernelProt else r1
+
+/-- Parallel variant of `optRB64` (`RB64.slotAllocPar` + `RB64.optProgPar`). -/
+def optRB64Par (R : Prog) (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true)
+    (truncSt4 : Bool := true) (workers : Nat := 24) (threshold : Nat := 16) : Prog :=
+  let r1 := if useSlotAlloc then RB64.slotAllocPar R workers threshold else R
+  if useBlockOpt then RB64.optProgPar r1 truncSt4 fiKernelProt workers threshold else r1
+
+/-- Compile `M` through the full native `RB64S` pipeline
+(`QbeToRB64.compileModule ≫ RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`). -/
+def compileModuleOpt (M : Module) (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true)
+    (truncSt4 : Bool := true) : Except CompileError FastInterp.Prog :=
+  match QbeToRB64.compileModule M with
+  | .error e => .error e
+  | .ok R => .ok (optRB64 R useSlotAlloc useBlockOpt truncSt4).toFI
+
+/-- Parallel variant of `compileModuleOpt`
+(`QbeToRB64.compileModulePar ≫ RB64.slotAllocPar ≫ RB64.optProgPar ≫ Prog.toFI`). -/
+def compileModuleOptPar (M : Module) (useSlotAlloc : Bool := true) (useBlockOpt : Bool := true)
+    (truncSt4 : Bool := true) (workers : Nat := 24) (threshold : Nat := 16) :
+    Except CompileError FastInterp.Prog :=
+  match QbeToRB64.compileModulePar M workers threshold with
+  | .error e => .error e
+  | .ok R => .ok (optRB64Par R useSlotAlloc useBlockOpt truncSt4 workers threshold).toFI
+
 /-- Compile `M` end-to-end into a `CompiledProg`
-(RB64 + lowered + 256-slot alloc + fuse + Pack64). -/
+(RB64 + native `RB64.slotAlloc` + `RB64.optProg` + `Prog.toFI` + Pack64). -/
 def compileModuleToVM (M : Module) : Except PipelineError CompiledProg :=
   match QbeToRB64.compileModule M with
   | .error e => .error (.compile e)
@@ -72,11 +102,6 @@ def compileModuleToVM (M : Module) : Except PipelineError CompiledProg :=
     match RB64.compileVM R with
     | .error e => .error (.lower e)
     | .ok cp => .ok cp
-
-/-- Compute legacy `FastInterp` macro-kernel protection masks on an `RB64.Prog` via `Prog.toFI`
-for untrusted `RB64.optProg` / `RB64.optProgPar` (keeps `RB64/` strictly A7-clean). -/
-def fiKernelProt (P : Prog) : Array (Array Bool) × Array Bool :=
-  FastInterp.computeKernelProt P.toFI
 
 /-- Parallel variant of `compileModuleToVM`. -/
 def compileModuleToVMPar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :

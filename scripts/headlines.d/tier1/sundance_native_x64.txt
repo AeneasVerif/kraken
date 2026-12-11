@@ -1,0 +1,5 @@
+# Tier-1 `by sundance` native x86-64 `CheckCoreExt` checker theorems (`<= std3 + attest_obs`).
+GROUP tier1_sundance_native_x64 TIER1_ATTEST_OBS
+SundanceTacticNativeTest.Native checker_native
+SundanceTacticNativeTest.Native checker_auto
+SundanceTacticNativeTest.Native checker_native_large_ws

@@ -58,25 +58,14 @@ public theorem activateArrs_sub_parseClause : activateArrs ⊆ parseClauseArrs :
 public theorem tumbleFinishArrs_sub_parse : tumbleFinishArrs ⊆ parseArrs := by decide
 public theorem parseClauseArrs_sub_parse : parseClauseArrs ⊆ parseArrs := by decide
 
-/-- Merge updated array values for subset `sub` onto existing `ArrVals`. -/
-@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
-  ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
-
-public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ sub) : mergeArrVals sub vs' vs a = vs' a := by
-  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
-
-public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ sub) : mergeArrVals sub vs' vs a = vs a := by
-  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (mergeArrVals mergeArrVals_mem mergeArrVals_not_mem)
 
 public theorem arrLensOk_merge_sub {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}
     (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h as vs) :
-    ArrLensOk h' as (mergeArrVals sub vs' vs) := fun a ha => by
-  by_cases hs : a ∈ sub
-  · rw [mergeArrVals_mem hs]; exact hl_sub a hs
-  · rw [mergeArrVals_not_mem hs, expectedArrLen_congr_hdr hc a]; exact hl_all a ha
+    ArrLensOk h' as (mergeArrVals sub vs' vs) :=
+  Lib.arrLensOk_merge_sub_gen hc hl_sub hl_all
 
 public theorem parseClauseMem_carve_sub (sub : List ArrayFieldTag)
     (hsub : sub ⊆ parseClauseArrs) (hnd : sub.Nodup) (hp : BitVec 64) (h : FullHdr)

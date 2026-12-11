@@ -6,26 +6,27 @@ module
 
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Sem
+public import LeanQbe.T.FastInterp.RB64.SlotAlloc
+public import LeanQbe.T.FastInterp.RB64.BlockOpt
 public import LeanQbe.T.FastInterp.RB64.ToFI
-public import LeanQbe.T.FastInterp.SlotAlloc
-public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseAmode
 public import LeanQbe.T.FastInterp.Pack64
 
 /-!
 # Public RB64 Virtual Machine Facade (`LeanQbe.T.FastInterp.RB64.VM`)
 
-Exposes `RB64` as FastInterp's public virtual-machine ISA (`RB64.Prog`, `RB64.Sem`) while
-encapsulating FastInterp's existing verified 256-slot register allocator (`SlotAlloc`),
-superinstruction/amode fusion (`Fuse`), and 8-byte packed VM image (`Pack64`) as the internal
-lowering and packing backend:
+Exposes `RB64` as FastInterp's public virtual-machine ISA (`RB64.Prog`, `RB64.Sem`) with native
+verified `RB64S` mid-tier optimization (`RB64.slotAlloc` + `RB64.optProg` / `checkProgOpt`) and
+total 1-to-1 lowering (`Prog.toFI`) into the 8-byte packed VM image (`Pack64`):
 
 ```text
-RB64.Prog ──▶ RB64.lower ──▶ FI SlotAlloc/CopyProp ──▶ FI Fuse/Amode ──▶ Pack64 (checkPacked)
+RB64.Prog ──▶ RB64.slotAlloc ──▶ RB64.optProg (checkProgOpt) ──▶ Prog.toFI ──▶ Pack64 (checkPacked)
 ```
 
-This module is M1-clean (zero proof imports). Refinement of `CompiledProg` execution against
-`RB64.Sem` is stated in `RB64.Statements` (`VMBackendSound`) and closed in PR6 via
-`RB64.LowerProgLemmas` + `SlotAllocLemmas` + `FuseLemmas` + `Pack64Lemmas`.
+This module is M1-clean (zero proof imports) and A7-bridge-allowlisted. Refinement of
+`CompiledProg` execution against `RB64.Sem` is stated in `RB64.Statements` (`VMBackendSound`) and
+proved in `RB64.E2ELemmas` via `RB64.SlotAllocLemmas` + `RB64.BlockOptLemmas` + `RB64.ToFILemmas` +
+`Pack64Lemmas`.
 -/
 
 set_option autoImplicit false
@@ -37,31 +38,39 @@ namespace LeanQbe.T.FastInterp.RB64
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 
+/-- Compute `FastInterp` macro-kernel protection masks on an `RB64.Prog` via `Prog.toFI` for
+untrusted `RB64.optProg` / `RB64.optProgPar` (keeps core `RB64/` strictly A7-clean). -/
+def fiKernelProt (P : Prog) : Array (Array Bool) × Array Bool :=
+  FastInterp.computeKernelProt P.toFI
+
 /-- Compiled RB64 virtual-machine artifact bundling the public `RB64.Prog` together with its
-lowered, 256-slot allocated, fused, and 8-byte packed internal LIR backend images. -/
+natively slot-allocated, block-optimized, 1-to-1 lowered, and 8-byte packed VM images. -/
 structure CompiledProg where
   /-- Public RB64 program defining the reference semantics (`RB64.Sem`). -/
   src : RB64.Prog
-  /-- Directly lowered internal FastInterp LIR (`RB64.lower src`). -/
+  /-- Directly lowered internal FastInterp LIR (`src.toFI`). -/
   lir : FastInterp.Prog
-  /-- 256-slot register-allocated and copy-propagated internal LIR (`slotAlloc lir`). -/
+  /-- Natively 256-slot allocated & copy-propagated LIR (`(RB64.slotAlloc src).toFI`). -/
   allocLir : FastInterp.Prog
-  /-- Fused, CFG-cleaned, and CISC-amode-fused internal LIR (`fuse allocLir`). -/
+  /-- Natively block-optimized (`RB64.optProg` + `checkProgOpt`) LIR. -/
   optLir : FastInterp.Prog
   /-- 8-byte packed VM bytecode image (`packProg optLir`). -/
   packed : PackedProg
   /-- Translation-validator result `checkPacked optLir packed`. -/
   packedValid : Bool
-  /-- Lowering window hit statistics collected by `RB64.lowerWithStats`. -/
+  /-- Lowering window hit statistics (retained for reporting compatibility). -/
   windowStats : WindowStats
 
-/-- Lower, 256-slot allocate, fuse, and pack an `RB64.Prog` into a `CompiledProg`. -/
+/-- Optimize (`RB64.slotAlloc ≫ RB64.optProg`), lower (`Prog.toFI`), and pack an `RB64.Prog`
+into a `CompiledProg`. -/
 def compileVM (R : RB64.Prog) : Except LowerError CompiledProg :=
-  match lowerWithStats R with
-  | .error e => .error e
-  | .ok (lir, st) =>
-    let allocLir := FastInterp.slotAlloc lir
-    let optLir := FastInterp.fuse allocLir
+  if !R.wf then .error .badProg
+  else
+    let allocRb := RB64.slotAlloc R
+    let optRb := RB64.optProg allocRb true fiKernelProt
+    let lir := R.toFI
+    let allocLir := allocRb.toFI
+    let optLir := optRb.toFI
     let packed := FastInterp.packProg optLir
     let packedValid := FastInterp.checkPacked optLir packed
     .ok {
@@ -71,17 +80,19 @@ def compileVM (R : RB64.Prog) : Except LowerError CompiledProg :=
       optLir := optLir
       packed := packed
       packedValid := packedValid
-      windowStats := st
+      windowStats := {}
     }
 
-/-- Parallel lowering variant of `compileVM` using `RB64.lowerParWithStats`. -/
+/-- Parallel variant of `compileVM` using `RB64.slotAllocPar ≫ RB64.optProgPar`. -/
 def compileVMPar (R : RB64.Prog) (workers : Nat := 24) (threshold : Nat := 16) :
     Except LowerError CompiledProg :=
-  match lowerParWithStats R workers threshold with
-  | .error e => .error e
-  | .ok (lir, st) =>
-    let allocLir := FastInterp.slotAlloc lir
-    let optLir := FastInterp.fuse allocLir
+  if !R.wf then .error .badProg
+  else
+    let allocRb := RB64.slotAllocPar R workers threshold
+    let optRb := RB64.optProgPar allocRb true fiKernelProt workers threshold
+    let lir := R.toFI
+    let allocLir := allocRb.toFI
+    let optLir := optRb.toFI
     let packed := FastInterp.packProg optLir
     let packedValid := FastInterp.checkPacked optLir packed
     .ok {
@@ -91,7 +102,7 @@ def compileVMPar (R : RB64.Prog) (workers : Nat := 24) (threshold : Nat := 16) :
       optLir := optLir
       packed := packed
       packedValid := packedValid
-      windowStats := st
+      windowStats := {}
     }
 
 namespace CompiledProg

@@ -54,26 +54,8 @@ public theorem bv32_and_glue19_lt (x : BitVec 32) : (x &&& phGlueMask).toNat < 2
   rw [bv32_and_glue19_toNat]; exact Nat.mod_lt _ (by decide)
 
 public theorem bv32_lt_highbit_iff (r : BitVec 32) :
-    r.toNat < 0x80000000 ↔ (r &&& pwBinFlag) = 0#32 := by
-  constructor
-  · intro h
-    ext i hi
-    simp only [pwBinFlag, BitVec.getElem_and, BitVec.getElem_zero]
-    by_cases h31 : i = 31
-    · subst h31; rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow (by omega)]; simp
-    · have hm : (0x80000000#32 : BitVec 32)[i] = false := by
-        rw [BitVec.getElem_eq_testBit_toNat, show (0x80000000#32).toNat = 2 ^ 31 from rfl,
-          Nat.testBit_two_pow]
-        exact decide_eq_false (Ne.symm h31)
-      simp [hm]
-  · intro h
-    have h31 : (r &&& pwBinFlag)[31] = false := by rw [h]; rfl
-    rw [pwBinFlag, BitVec.getElem_and, show (0x80000000#32)[31] = true from rfl,
-      Bool.and_true, BitVec.getElem_eq_testBit_toNat] at h31
-    have hmod : (r.toNat / 2 ^ 31) % 2 = 0 := by
-      have h1 : (r.toNat >>> 31) &&& 1 = 0 := by simpa [Nat.testBit, bne_iff_ne] using h31.symm
-      rwa [Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod] at h1
-    have hlt := r.isLt; omega
+    r.toNat < 0x80000000 ↔ (r &&& pwBinFlag) = 0#32 :=
+  Common.bv32_lt_highbit_iff r
 
 public theorem bv32_or_shrk_bits (hdr : BitVec 32) :
     ((hdr ||| phShrk) &&& phGarb) = (hdr &&& phGarb) ∧ ((hdr ||| phShrk) &&& phShrk) ≠ 0#32 := by

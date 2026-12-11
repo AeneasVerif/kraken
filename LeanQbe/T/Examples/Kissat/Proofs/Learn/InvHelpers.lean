@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Witness Invariant Preservation Helpers for `Proofs.Learn` (`Proofs.Learn.InvHelpers`)
@@ -513,28 +514,10 @@ public theorem chronoAssign_preserves_learnSparse {F0 : CNF Nat} {F_cur : List (
 
 /-! ## 3. Arena Clause-Literal Swap & `OR (31 << 27)` Preservation -/
 
-private theorem list_countP_set {α : Type _} (p : α → Bool) :
-    ∀ (xs : List α) (i : Nat) (y : α) (_ : i < xs.length),
-      (xs.set i y).countP p + (if p xs[i] then 1 else 0) = xs.countP p + (if p y then 1 else 0)
-  | [], _, _, hi => by simp at hi
-  | x :: xs, 0, y, _ => by
-    simp only [List.set_cons_zero, List.countP_cons, List.getElem_cons_zero]
-    by_cases hpx : p x <;> by_cases hpy : p y <;> simp [hpx, hpy] <;> omega
-  | x :: xs, i + 1, y, hi => by
-    have ih := list_countP_set p xs i y (by simpa using hi)
-    simp only [List.set_cons_succ, List.countP_cons, List.getElem_cons_succ]
-    by_cases hpx : p x <;> simp [hpx] <;> omega
-
-private theorem list_swap_perm {α : Type _} [BEq α] [LawfulBEq α] (xs : List α) {i j : Nat}
+private theorem list_swap_perm {α : Type _} (xs : List α) {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) :
-    ((xs.set i (xs[j]'hj)).set j (xs[i]'hi)).Perm xs := by
-  by_cases hij : j = i
-  · subst hij; simp [List.set_getElem_self]
-  · rw [List.perm_iff_count]; intro a
-    have hc1 := list_countP_set (· == a) (xs.set i (xs[j]'hj)) j (xs[i]'hi) (by simpa using hj)
-    have hc2 := list_countP_set (· == a) xs i (xs[j]'hj) hi
-    simp only [List.count] at hc1 hc2 ⊢
-    rw [List.getElem_set_ne (Ne.symm hij)] at hc1; omega
+    ((xs.set i (xs[j]'hj)).set j (xs[i]'hi)).Perm xs :=
+  Lib.SortKit.list_swap_perm xs hi hj
 
 /-- Swapping two literals inside a clause in `vs.arena` preserves `ArenaClausesInv`,
 `SparseWatchSlicesInv`, `srch_ok`, and yields a `LearnCutCoreInvW` builder for any post-watch

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ValidateGates
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.Sha256.Spec
 import Kraken.RISCV.Regs
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Soundness of `validate_image` on `bao1x-boot0.img` under Zero-Axiom `SigCheckCallContract`
@@ -940,53 +941,130 @@ end -- public section (gates 4b-7)
 
 /-! ## 3. Satisfiable Zero-Axiom `SigCheckCallContract` & Master `validate_image` Soundness -/
 
-@[expose] public section
+public section
 
-/-- `Sha512` hasher struct (`168` bytes at `hasherPtr` in `dmem`) represents the running SHA-512
-state after absorbing `payload`: copying those `168` bytes to any `copyPtr` and executing
-`PC_SHA512_FINALIZE` (`0x6000_6d02`) yields `sha512 payload` (`64` bytes) at `outPtr`. -/
-def Sha512HasherHolds (env : MmioEnv 32) (dmem : Mem 32)
-    (hasherPtr : BitVec 32) (payload : List UInt8) : Prop :=
-  ∀ (n : Nat) (sFin sDone : MmioState 32) (outPtr copyPtr retPc : BitVec 32),
-    (∀ i < 168,
-      Mem.loadInt sFin.mach.data.dmem (copyPtr + BitVec.ofNat 32 i) 1 =
-      Mem.loadInt dmem (hasherPtr + BitVec.ofNat 32 i) 1) →
-    sFin.mach.pc = pc64 PC_SHA512_FINALIZE →
-    sFin.mach.data.regs.get .ra = retPc →
-    sFin.mach.data.regs.get .a0 = outPtr →
-    sFin.mach.data.regs.get .a1 = copyPtr →
-    Boot0Steps env n sFin sDone →
-    sDone.mach.pc = pc64 retPc →
-    MemBytesAt sDone.mach.data.dmem outPtr (sha512 payload)
+/-- Stack headroom (`16 KiB`) guaranteed below `sp` for Ed25519 / SHA-512 leaf calls inside
+2 MiB SRAM `[SRAM_BASE, SRAM_TOP)`. -/
+@[expose] def LEAF_STACK_BYTES : Nat := 16384
+
+/-- Minimal valid M-mode SRAM call-frame precondition for a leaf call at `st` returning to `retPc`:
+1. `Bao1xMmioMemLayout` and `SramMapped` hold on `st.mach.data.dmem`,
+2. `sp` is 4-byte aligned with `[sp - stackBytes, sp) ⊆ [SRAM_BASE, SRAM_TOP)`,
+3. The direct-mode M-mode trap vector `mtvec &&& ~~~3#32` is distinct from `retPc` (preventing
+   a 1-step misaligned/illegal trap from spoofing a normal return at `retPc`). -/
+@[expose] def ValidLeafCallFrame (st : MmioState 32) (retPc : BitVec 32)
+    (stackBytes : Nat) : Prop :=
+  let sp := st.mach.data.regs.get .sp
+  Bao1xMmioMemLayout st.mach.data.dmem ∧
+  SramMapped st.mach.data.dmem ∧
+  isAligned .W32 sp = true ∧
+  SRAM_BASE.toNat + stackBytes ≤ sp.toNat ∧
+  sp.toNat ≤ SRAM_TOP.toNat ∧
+  st.mach.data.csrs.mtvec &&& ~~~3#32 ≠ retPc
+
+/-- Address span `[base, base + len)` is disjoint from the downward SRAM stack frame
+`[sp - stackBytes, sp)`. -/
+@[expose] def DisjointFromStack (sp : BitVec 32) (stackBytes : Nat)
+    (base : BitVec 32) (len : Nat) : Prop :=
+  base.toNat + len ≤ sp.toNat - stackBytes ∨ sp.toNat ≤ base.toNat
+
+/-- Exact `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` (matching `PC_SHA512_FINALIZE`
+at `0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce` in `bao1x-boot0.img`):
+- `0..3`: `digest_ptr = HW_SEG_LKEY_MEM + 0x600#32` (`0x4002_0600`, 4 B LE)
+- `4..7`: `digest_len = 16#32` (4 B LE)
+- `8..23`: `block_len = payload.length / 128` (`u128`, 16 B LE)
+- `24..27`: `hw_base = HW_COMBOHASH_BASE` (`0x4002_b000`, 4 B LE)
+- `28..31`: `4` B alignment padding (`0`)
+- `32..159`: `128` B partial-block buffer (`tail` of length `rem = payload.length % 128`,
+  zero-padded to `128` B)
+- `160`: `pos = rem` (`1` B)
+- `161..167`: `7` B trailing alignment padding (`0`) -/
+@[expose] def sha512HasherStateBytes (payload : List UInt8) : List UInt8 :=
+  let blocks := payload.length / 128
+  let rem := payload.length % 128
+  let tail := payload.drop (128 * blocks)
+  let u32LE (w : BitVec 32) : List UInt8 :=
+    [ UInt8.ofBitVec (w.setWidth 8),
+      UInt8.ofBitVec ((w >>> 8).setWidth 8),
+      UInt8.ofBitVec ((w >>> 16).setWidth 8),
+      UInt8.ofBitVec ((w >>> 24).setWidth 8) ]
+  let u128LE (n : Nat) : List UInt8 :=
+    (List.range 16).map fun i => UInt8.ofNat ((n >>> (8 * i)) % 256)
+  u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++
+  u32LE 16#32 ++
+  u128LE blocks ++
+  u32LE HW_COMBOHASH_BASE ++
+  List.replicate 4 0 ++
+  tail ++ List.replicate (128 - rem) 0 ++
+  [UInt8.ofNat rem] ++
+  List.replicate 7 0
+
+/-- Pure memory-state predicate for the `168`-byte `bao1x_hal::sha512::Sha512` hasher struct
+at `hasherPtr` in `dmem` after absorbing `payload` (matching `PC_SHA512_FINALIZE` at
+`0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce`). Replaces any universal
+execution quantifier and is unconditionally inhabited (`sha512HasherHolds_nonvacuous`). -/
+@[expose] def Sha512HasherHolds (dmem : Mem 32) (hasherPtr : BitVec 32)
+    (payload : List UInt8) : Prop :=
+  MemBytesAt dmem hasherPtr (sha512HasherStateBytes payload)
+
+/-- Normal, non-zero-length, non-trapping first-return execution of a leaf call from `entryPc`
+to `retPc` under `Boot0Steps`:
+1. `n > 0` and `retPc ≠ entryPc` (rules out `n = 0` `MmioByteSteps.refl` counterexamples),
+2. starts at `stCall.mach.pc = pc64 entryPc` with `ra = retPc` and finishes at
+   `stRet.mach.pc = pc64 retPc` via `Boot0Steps env n stCall stRet`,
+3. `stCall.mach.data.csrs.mtvec &&& ~~~3#32 ≠ retPc` and no prefix step `k < n` visits
+   `retPc`, the active trap target `mtvec &&& ~~~3#32`, `0x6000_22cc` (`PC_START_TRAP &&& ~~~3`),
+   or `0x6000_0458` (`PC_ABORT &&& ~~~3`), ruling out trap-spoofed returns. -/
+@[expose] def NormalReturnSteps (env : MmioEnv 32) (n : Nat) (entryPc retPc : BitVec 32)
+    (stCall stRet : MmioState 32) : Prop :=
+  n > 0 ∧
+  retPc ≠ entryPc ∧
+  stCall.mach.pc = pc64 entryPc ∧
+  stCall.mach.data.regs.get .ra = retPc ∧
+  stRet.mach.pc = pc64 retPc ∧
+  Boot0Steps env n stCall stRet ∧
+  stCall.mach.data.csrs.mtvec &&& ~~~3#32 ≠ retPc ∧
+  ∀ k < n, ∀ sk, Boot0Steps env k stCall sk →
+    sk.mach.pc ≠ pc64 retPc ∧
+    sk.mach.pc ≠ pc64 (stCall.mach.data.csrs.mtvec &&& ~~~3#32) ∧
+    sk.mach.pc ≠ pc64 0x6000_22cc#32 ∧
+    sk.mach.pc ≠ pc64 0x6000_0458#32
+
+/-- Trivial accept-all `SigCheckOracle` witnessing unconditional non-vacuity of
+`SigCheckCallContract` for every `env` (`sigCheckCallContract_nonvacuous_acceptAll`). -/
+@[expose] def acceptAllSigOracle : SigCheckOracle where
+  validPubkey := fun _ => True
+  sigAccepted := fun _ _ _ _ _ _ => True
 
 /-- **Zero-Axiom Cryptographic Leaf Call Contract (`SigCheckCallContract`):**
 A pure `Prop` parameter (ZERO Lean axioms, strictly `<= std3`) specifying ONLY the 3 Ed25519
 cryptographic leaf functions called inside `validate_image`:
-1. `VerifyingKey::from_bytes` (`PC_VERIFYING_KEY_NEW = 0x6001_1232`): returning `disc ≠ 0`
-   implies `oracle.validPubkey pk`.
+1. `VerifyingKey::from_bytes` (`PC_VERIFYING_KEY_NEW = 0x6001_1232`): normal return with
+   `disc ≠ 0` implies `oracle.validPubkey pk`.
 2. `VerifyingKey::verify_prehashed` (`PC_VERIFY_PREHASHED = 0x6000_6c72`, `aadLen = 0`):
-   when `dmemImg` holds `payload` at `imgBase + UNSIGNED_LEN` and `hasherPtr` holds the SHA-512
-   state of `payload` (`Sha512HasherHolds`), returning `a0 = 0` implies
-   `oracle.sigAccepted pk sig imgBase signedLen 0#32 dmemImg`.
+   when `dmemImg` holds `payload` at `imgBase + UNSIGNED_LEN` and `hasherPtr` holds the
+   168-byte `Sha512` state of `payload` (`Sha512HasherHolds`), normal return with `a0 = 0`
+   implies `oracle.sigAccepted pk sig imgBase signedLen 0#32 dmemImg`.
 3. `VerifyingKey::verify_strict` (`PC_VERIFY_STRICT = 0x6001_3816`, `0 < aadLen ≤ 60`):
    when `dmemImg` holds `payload` at `imgBase + UNSIGNED_LEN` and `aad` at `imgBase + 0x48#32`,
    and `(msgPtr, msgLen)` in `stCall.mach.data.dmem` holds `aad ++ sha256Digest (sha512 payload)`,
-   returning `a0 = 0` implies `oracle.sigAccepted pk sig imgBase signedLen aadLen dmemImg`.
+   normal return with `a0 = 0` implies `oracle.sigAccepted pk sig imgBase signedLen aadLen dmemImg`.
 
-Every quantifier over `dmemImg` is tightly linked to `payload`/`aad`/`stCall.mach.data.dmem`,
-making `SigCheckCallContract env rfc8032Ed25519phOracle` directly satisfiable
-(see `sigCheckCallContract_mk_rfc8032`). -/
+Every leaf call carries `ValidLeafCallFrame`, `DisjointFromStack`, and `NormalReturnSteps`
+(ruling out `n = 0` `refl` and misaligned-`sp`/trap-spoofed returns). Unconditionally inhabited
+by `sigCheckCallContract_nonvacuous_acceptAll`, with Phase-2B RFC 8032 modular composition via
+`sigCheckCallContract_mk_rfc8032`. -/
 structure SigCheckCallContract (env : MmioEnv 32) (oracle : SigCheckOracle) : Prop where
   fromBytes_ok :
     ∀ (n : Nat) (stCall stRet : MmioState 32) (outPtr pkPtr retPc disc : BitVec 32)
       (pk : BitVec 256),
-      stCall.mach.pc = pc64 PC_VERIFYING_KEY_NEW →
-      stCall.mach.data.regs.get .ra = retPc →
+      ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES outPtr 4 →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES pkPtr 32 →
+      NormalReturnSteps env n PC_VERIFYING_KEY_NEW retPc stCall stRet →
       stCall.mach.data.regs.get .a0 = outPtr →
       stCall.mach.data.regs.get .a1 = pkPtr →
       memLoadPk32 stCall.mach.data.dmem pkPtr pk →
-      Boot0Steps env n stCall stRet →
-      stRet.mach.pc = pc64 retPc →
       memLoadU32 stRet.mach.data.dmem outPtr disc →
       disc ≠ 0#32 →
       oracle.validPubkey pk
@@ -994,8 +1072,11 @@ structure SigCheckCallContract (env : MmioEnv 32) (oracle : SigCheckOracle) : Pr
     ∀ (n : Nat) (stCall stRet : MmioState 32)
       (vkPtr hasherPtr sigPtr retPc imgBase signedLen : BitVec 32)
       (pk : BitVec 256) (sig : BitVec 512) (dmemImg : Mem 32) (payload : List UInt8),
-      stCall.mach.pc = pc64 PC_VERIFY_PREHASHED →
-      stCall.mach.data.regs.get .ra = retPc →
+      ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES hasherPtr 168 →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
+      NormalReturnSteps env n PC_VERIFY_PREHASHED retPc stCall stRet →
       stCall.mach.data.regs.get .a0 = vkPtr →
       stCall.mach.data.regs.get .a1 = hasherPtr →
       stCall.mach.data.regs.get .a2 = sigPtr →
@@ -1004,17 +1085,18 @@ structure SigCheckCallContract (env : MmioEnv 32) (oracle : SigCheckOracle) : Pr
       signedLen.toNat ≤ (ONEWAY_START - 132#32 - imgBase).toNat →
       payload.length = signedLen.toNat →
       MemBytesAt dmemImg (imgBase + BitVec.ofNat 32 UNSIGNED_LEN) payload →
-      Sha512HasherHolds env stCall.mach.data.dmem hasherPtr payload →
-      Boot0Steps env n stCall stRet →
-      stRet.mach.pc = pc64 retPc →
+      Sha512HasherHolds stCall.mach.data.dmem hasherPtr payload →
       stRet.mach.data.regs.get .a0 = 0#32 →
       oracle.sigAccepted pk sig imgBase signedLen 0#32 dmemImg
   verifyStrict_ok :
     ∀ (n : Nat) (stCall stRet : MmioState 32)
       (vkPtr msgPtr msgLen sigPtr retPc imgBase signedLen aadLen : BitVec 32)
       (pk : BitVec 256) (sig : BitVec 512) (dmemImg : Mem 32) (payload aad : List UInt8),
-      stCall.mach.pc = pc64 PC_VERIFY_STRICT →
-      stCall.mach.data.regs.get .ra = retPc →
+      ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES msgPtr msgLen.toNat →
+      DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
+      NormalReturnSteps env n PC_VERIFY_STRICT retPc stCall stRet →
       stCall.mach.data.regs.get .a0 = vkPtr →
       stCall.mach.data.regs.get .a1 = msgPtr →
       stCall.mach.data.regs.get .a2 = msgLen →
@@ -1030,8 +1112,6 @@ structure SigCheckCallContract (env : MmioEnv 32) (oracle : SigCheckOracle) : Pr
       MemBytesAt dmemImg (imgBase + 0x48#32) aad →
       MemBytesAt stCall.mach.data.dmem msgPtr (aad ++ sha256Digest (sha512 payload)) →
       msgLen = BitVec.ofNat 32 (aad ++ sha256Digest (sha512 payload)).length →
-      Boot0Steps env n stCall stRet →
-      stRet.mach.pc = pc64 retPc →
       stRet.mach.data.regs.get .a0 = 0#32 →
       oracle.sigAccepted pk sig imgBase signedLen aadLen dmemImg
 
@@ -1175,13 +1255,13 @@ structure ValidateImageRun (env : MmioEnv 32) (cfg : Boot0SecConfig) (hdr : SigB
   hRevChk2Pass : pc32 stAfterRev2 = 0x6000_ad4e#32
   -- 6. Gate 5c: `VerifyingKey::from_bytes` (`0x6001_1232`) + discriminant check (`0x6000_ae36`)
   nFrom        : Nat
-  hFromPc      : stFromCall.mach.pc = pc64 PC_VERIFYING_KEY_NEW
-  hFromRa      : stFromCall.mach.data.regs.get .ra = 0x6000_ad70#32
+  hFromFrame   : ValidLeafCallFrame stFromCall 0x6000_ad70#32 LEAF_STACK_BYTES
+  hFromSp      : stFromCall.mach.data.regs.get .sp = spVal
+  hFromNorm    : NormalReturnSteps env nFrom PC_VERIFYING_KEY_NEW 0x6000_ad70#32
+                   stFromCall stFromRet
   hFromA0      : stFromCall.mach.data.regs.get .a0 = spVal + 1040#32
   hFromA1      : stFromCall.mach.data.regs.get .a1 = spVal + 1320#32
   hFromPk      : memLoadPk32 stFromCall.mach.data.dmem (spVal + 1320#32) (bao1xBoot0Pubkeys k).pk
-  hFromSteps   : Boot0Steps env nFrom stFromCall stFromRet
-  hFromRetPc   : stFromRet.mach.pc = pc64 0x6000_ad70#32
   hFromDisc    : memLoadU32 stFromRet.mach.data.dmem (spVal + 1040#32) disc
   hVkChkPc     : stVkChk.mach.pc = pc64 0x6000_ae36#32
   hVkChkS4     : stVkChk.mach.data.regs.get .s4 = disc
@@ -1207,16 +1287,15 @@ structure ValidateImageRun (env : MmioEnv 32) (cfg : Boot0SecConfig) (hdr : SigB
       (∃ payload : List UInt8,
         payload.length = hdr.signedLen.toNat ∧
         MemBytesAt dmem0 (cfg.imgBase + BitVec.ofNat 32 UNSIGNED_LEN) payload ∧
-        Sha512HasherHolds env stSigCall.mach.data.dmem (spVal + 808#32) payload) ∧
-      stSigCall.mach.pc = pc64 PC_VERIFY_PREHASHED ∧
-      stSigCall.mach.data.regs.get .ra = 0x6000_b66a#32 ∧
+        Sha512HasherHolds stSigCall.mach.data.dmem (spVal + 808#32) payload) ∧
+      ValidLeafCallFrame stSigCall 0x6000_b66a#32 LEAF_STACK_BYTES ∧
+      stSigCall.mach.data.regs.get .sp = spVal ∧
+      NormalReturnSteps env nSig PC_VERIFY_PREHASHED 0x6000_b66a#32 stSigCall stSigRet ∧
       stSigCall.mach.data.regs.get .a0 = spVal + 408#32 ∧
       stSigCall.mach.data.regs.get .a1 = spVal + 808#32 ∧
       stSigCall.mach.data.regs.get .a2 = spVal + 744#32 ∧
       memLoadPk32 stSigCall.mach.data.dmem (spVal + 408#32) (bao1xBoot0Pubkeys k).pk ∧
       memLoadSig64 stSigCall.mach.data.dmem (spVal + 744#32) hdr.signature ∧
-      Boot0Steps env nSig stSigCall stSigRet ∧
-      stSigRet.mach.pc = pc64 0x6000_b66a#32 ∧
       Boot0Steps env 1 stSigRet stSigBr ∧
       pc32 stSigBr = 0x6000_bbe0#32) ∨
     (pc32 stAfterAad = 0x6000_b1b4#32 ∧
@@ -1236,14 +1315,15 @@ structure ValidateImageRun (env : MmioEnv 32) (cfg : Boot0SecConfig) (hdr : SigB
           (aad ++ sha256Digest (sha512 payload)) ∧
         stSigCall.mach.data.regs.get .a2 =
           BitVec.ofNat 32 (aad ++ sha256Digest (sha512 payload)).length) ∧
-      stSigCall.mach.pc = pc64 PC_VERIFY_STRICT ∧
-      stSigCall.mach.data.regs.get .ra = 0x6000_b5c4#32 ∧
+      ValidLeafCallFrame stSigCall 0x6000_b5c4#32 LEAF_STACK_BYTES ∧
+      stSigCall.mach.data.regs.get .sp = spVal ∧
+      DisjointFromStack (stSigCall.mach.data.regs.get .sp) LEAF_STACK_BYTES
+        (stSigCall.mach.data.regs.get .a1) (stSigCall.mach.data.regs.get .a2).toNat ∧
+      NormalReturnSteps env nSig PC_VERIFY_STRICT 0x6000_b5c4#32 stSigCall stSigRet ∧
       stSigCall.mach.data.regs.get .a0 = spVal + 408#32 ∧
       stSigCall.mach.data.regs.get .a3 = spVal + 744#32 ∧
       memLoadPk32 stSigCall.mach.data.dmem (spVal + 408#32) (bao1xBoot0Pubkeys k).pk ∧
       memLoadSig64 stSigCall.mach.data.dmem (spVal + 744#32) hdr.signature ∧
-      Boot0Steps env nSig stSigCall stSigRet ∧
-      stSigRet.mach.pc = pc64 0x6000_b5c4#32 ∧
       Boot0Steps env 1 stSigRet stSigBr ∧
       pc32 stSigBr = 0x6000_bb46#32)
   hAccPc       : stAcc.mach.pc = pc64 0x6000_bc44#32
@@ -1282,45 +1362,104 @@ structure ValidateImageRun (env : MmioEnv 32) (cfg : Boot0SecConfig) (hdr : SigB
   hPackSteps   : Boot0Steps env 19 stPack stAfterPack
   hRetDmem     : stRet.mach.data.dmem = stAfterPack.mach.data.dmem
 
-end -- @[expose] public section
+end -- public section (specs)
 
 public section
 
-/-- **Satisfiability Constructor for RFC 8032 / Ed25519ph Oracles
-(`sigCheckCallContract_mk_rfc8032`):**
-Directly proves that `SigCheckCallContract env oracle` is 100% satisfiable by any RFC 8032
-oracle (including `Boot0CryptoEd25519.rfc8032Ed25519phOracle` and `rfc8032Ed25519phStrictOracle`)
-given pure per-function leaf proofs over `PC_VERIFYING_KEY_NEW`, `PC_VERIFY_PREHASHED`, and
-`PC_VERIFY_STRICT`, with zero unconstrained `dmemImg` quantification! -/
+private theorem disjointFromStack_add_above {sp sp0 off : BitVec 32} {stackBytes len : Nat}
+    (hSp : sp = sp0) (hSpHi : sp.toNat ≤ SRAM_TOP.toNat) (hOff : off.toNat < 2048) :
+    DisjointFromStack sp stackBytes (sp0 + off) len := by
+  subst hSp
+  refine Or.inr ?_
+  have hTop : SRAM_TOP.toNat = 0x6120_0000 := by decide
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+/-- Exact byte length (`168`) of `sha512HasherStateBytes payload` for every `payload`. -/
+theorem sha512HasherStateBytes_length (payload : List UInt8) :
+    (sha512HasherStateBytes payload).length = 168 := by
+  unfold sha512HasherStateBytes
+  dsimp only
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
+    List.length_range, List.length_replicate, List.length_drop]
+  omega
+
+/-- **Zero-Hypothesis Non-Vacuity of `Sha512HasherHolds` (`sha512HasherHolds_nonvacuous`):**
+For EVERY `hasherPtr` with `hasherPtr.toNat + 168 ≤ 2 ^ 32` and EVERY `payload : List UInt8`,
+there exists a concrete `dmem : Mem 32` satisfying `Sha512HasherHolds dmem hasherPtr payload`. -/
+theorem sha512HasherHolds_nonvacuous (hasherPtr : BitVec 32) (payload : List UInt8)
+    (_hNoWrap : hasherPtr.toNat + 168 ≤ 2 ^ 32) :
+    ∃ dmem : Mem 32, Sha512HasherHolds dmem hasherPtr payload := by
+  let bs := sha512HasherStateBytes payload
+  have hLen : bs.length = 168 := sha512HasherStateBytes_length payload
+  refine ⟨bs.At hasherPtr, ?_⟩
+  change MemBytesAt (bs.At hasherPtr) hasherPtr bs
+  intro i hi
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+  simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
+    id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind]
+  have hGet : (bs.At hasherPtr).get? (hasherPtr + BitVec.ofNat 32 i) = some bs[i] := by
+    rw [get?_At_idx bs hasherPtr i (by omega) (by omega), List.getElem?_eq_getElem hi]
+  rw [hGet]
+  simp only [Option.bind_some, Option.map_some, Option.some.injEq]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+  simp only [Int.ofBytes, List.foldr_cons, List.foldr_nil]
+  omega
+
+/-- **Zero-Hypothesis Non-Vacuity of `SigCheckCallContract`
+(`sigCheckCallContract_nonvacuous_acceptAll`):**
+Proves unconditionally (with ZERO unproved assumptions) that `SigCheckCallContract env` is
+inhabited for EVERY `env : MmioEnv 32` via `acceptAllSigOracle`. -/
+theorem sigCheckCallContract_nonvacuous_acceptAll (env : MmioEnv 32) :
+    SigCheckCallContract env acceptAllSigOracle :=
+  { fromBytes_ok := by intros; trivial
+    verifyPrehashed_ok := by intros; trivial
+    verifyStrict_ok := by intros; trivial }
+
+/-- **RFC 8032 Modular Composition Constructor (`sigCheckCallContract_mk_rfc8032`):**
+Assembles `SigCheckCallContract env oracle` for any RFC 8032 oracle (including
+`Boot0CryptoEd25519.rfc8032Ed25519phOracle` and `rfc8032Ed25519phStrictOracle`) from the 3
+clean Phase-2B machine-code discharge obligations over `PC_VERIFYING_KEY_NEW`,
+`PC_VERIFY_PREHASHED`, and `PC_VERIFY_STRICT`, each guarded by `ValidLeafCallFrame`,
+`DisjointFromStack`, `NormalReturnSteps` (free of `n = 0` and trap-spoofing counterexamples),
+and the state-predicate `Sha512HasherHolds`. -/
 theorem sigCheckCallContract_mk_rfc8032 {env : MmioEnv 32}
     (validPk : BitVec 256 → Prop)
     (verifyPh : BitVec 256 → BitVec 512 → List UInt8 → Prop)
     (verifySt : BitVec 256 → BitVec 512 → List UInt8 → Prop)
     (hFrom : ∀ (n : Nat) (stCall stRet : MmioState 32) (outPtr pkPtr retPc disc : BitVec 32)
         (pk : BitVec 256),
-        stCall.mach.pc = pc64 PC_VERIFYING_KEY_NEW → stCall.mach.data.regs.get .ra = retPc →
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES outPtr 4 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES pkPtr 32 →
+        NormalReturnSteps env n PC_VERIFYING_KEY_NEW retPc stCall stRet →
         stCall.mach.data.regs.get .a0 = outPtr → stCall.mach.data.regs.get .a1 = pkPtr →
-        memLoadPk32 stCall.mach.data.dmem pkPtr pk → Boot0Steps env n stCall stRet →
-        stRet.mach.pc = pc64 retPc → memLoadU32 stRet.mach.data.dmem outPtr disc →
+        memLoadPk32 stCall.mach.data.dmem pkPtr pk → memLoadU32 stRet.mach.data.dmem outPtr disc →
         disc ≠ 0#32 → validPk pk)
     (hPh : ∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr hasherPtr sigPtr retPc : BitVec 32)
         (pk : BitVec 256) (sig : BitVec 512) (payload : List UInt8),
-        stCall.mach.pc = pc64 PC_VERIFY_PREHASHED → stCall.mach.data.regs.get .ra = retPc →
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES hasherPtr 168 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
+        NormalReturnSteps env n PC_VERIFY_PREHASHED retPc stCall stRet →
         stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = hasherPtr →
         stCall.mach.data.regs.get .a2 = sigPtr → memLoadPk32 stCall.mach.data.dmem vkPtr pk →
         memLoadSig64 stCall.mach.data.dmem sigPtr sig →
-        Sha512HasherHolds env stCall.mach.data.dmem hasherPtr payload →
-        Boot0Steps env n stCall stRet → stRet.mach.pc = pc64 retPc →
+        Sha512HasherHolds stCall.mach.data.dmem hasherPtr payload →
         stRet.mach.data.regs.get .a0 = 0#32 → verifyPh pk sig payload)
     (hSt : ∀ (n : Nat) (stCall stRet : MmioState 32) (vkPtr msgPtr msgLen sigPtr retPc : BitVec 32)
         (pk : BitVec 256) (sig : BitVec 512) (msg : List UInt8),
-        stCall.mach.pc = pc64 PC_VERIFY_STRICT → stCall.mach.data.regs.get .ra = retPc →
+        ValidLeafCallFrame stCall retPc LEAF_STACK_BYTES →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES vkPtr 32 →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES msgPtr msgLen.toNat →
+        DisjointFromStack (stCall.mach.data.regs.get .sp) LEAF_STACK_BYTES sigPtr 64 →
+        NormalReturnSteps env n PC_VERIFY_STRICT retPc stCall stRet →
         stCall.mach.data.regs.get .a0 = vkPtr → stCall.mach.data.regs.get .a1 = msgPtr →
         stCall.mach.data.regs.get .a2 = msgLen → stCall.mach.data.regs.get .a3 = sigPtr →
         memLoadPk32 stCall.mach.data.dmem vkPtr pk →
         memLoadSig64 stCall.mach.data.dmem sigPtr sig →
         MemBytesAt stCall.mach.data.dmem msgPtr msg → msgLen = BitVec.ofNat 32 msg.length →
-        Boot0Steps env n stCall stRet → stRet.mach.pc = pc64 retPc →
         stRet.mach.data.regs.get .a0 = 0#32 → verifySt pk sig msg) :
     SigCheckCallContract env
       { validPubkey := validPk
@@ -1335,19 +1474,19 @@ theorem sigCheckCallContract_mk_rfc8032 {env : MmioEnv 32}
                 verifySt pk sig (aad ++ sha256Digest (sha512 payload)) } :=
   { fromBytes_ok := hFrom
     verifyPrehashed_ok := fun n sC sR vkPtr hPtr sPtr rPc imgBase sLen pk sig dmemImg payload
-        hPc hRa hA0 hA1 hA2 hPk hSig _ hPLen hPMem hHash hSteps hRet hRes0 =>
+        hFrame hDvk hDh hDs hNorm hA0 hA1 hA2 hPk hSig _ hPLen hPMem hHash hRes0 =>
       ⟨payload, hPLen, hPMem, by
         simp only [↓reduceIte]
         exact hPh n sC sR vkPtr hPtr sPtr rPc pk sig payload
-          hPc hRa hA0 hA1 hA2 hPk hSig hHash hSteps hRet hRes0⟩
+          hFrame hDvk hDh hDs hNorm hA0 hA1 hA2 hPk hSig hHash hRes0⟩
     verifyStrict_ok := fun n sC sR vkPtr mPtr mLen sPtr rPc imgBase sLen aadLen pk sig dmemImg
-        payload aad hPc hRa hA0 hA1 hA2 hA3 hPk hSig hAadNz hAadLe _ hPLen hPMem hALen hAMem
-        hMsg hMLen hSteps hRet hRes0 =>
+        payload aad hFrame hDvk hDm hDs hNorm hA0 hA1 hA2 hA3 hPk hSig hAadNz hAadLe _
+        hPLen hPMem hALen hAMem hMsg hMLen hRes0 =>
       ⟨payload, hPLen, hPMem, by
         simp only [hAadNz, ↓reduceIte]
         exact ⟨hAadLe, aad, hALen, hAMem,
           hSt n sC sR vkPtr mPtr mLen sPtr rPc pk sig (aad ++ sha256Digest (sha512 payload))
-            hPc hRa hA0 hA1 hA2 hA3 hPk hSig hMsg hMLen hSteps hRet hRes0⟩⟩ }
+            hFrame hDvk hDm hDs hNorm hA0 hA1 hA2 hA3 hPk hSig hMsg hMLen hRes0⟩⟩ }
 
 /-- Any `ValidateImageRun` composes chronologically into ONE continuous `Boot0Steps` trace
 from `st0` (`PC_VALIDATE_IMAGE`) to `stRet` (`retPc`). -/
@@ -1367,11 +1506,11 @@ theorem ValidateImageRun.toBoot0Steps {env : MmioEnv 32} {cfg : Boot0SecConfig}
   obtain ⟨n17, h17⟩ := hRun.hPackToRet
   have hMid : ∃ nMid, Boot0Steps env nMid hRun.stAfterAad hRun.stSigBr := by
     rcases hRun.hSigBranch with
-      ⟨_, ⟨na, ha⟩, _, _, _, _, _, _, _, _, hCall, _, hBr, _⟩ |
-      ⟨_, ⟨na, nb, _, _, ha, _, _, hMax, _, hb⟩, _, _, _, _, _, _, _, hCall, _, hBr, _⟩
-    · exact ⟨_, MmioByteSteps.trans ha (MmioByteSteps.trans hCall hBr)⟩
+      ⟨_, ⟨na, ha⟩, _, _, _, hCallNorm, _, _, _, _, _, hBr, _⟩ |
+      ⟨_, ⟨na, nb, _, _, ha, _, _, hMax, _, hb⟩, _, _, _, _, hCallNorm, _, _, _, _, hBr, _⟩
+    · exact ⟨_, MmioByteSteps.trans ha (MmioByteSteps.trans hCallNorm.2.2.2.2.2.1 hBr)⟩
     · exact ⟨_, MmioByteSteps.trans ha (MmioByteSteps.trans hMax
-        (MmioByteSteps.trans hb (MmioByteSteps.trans hCall hBr)))⟩
+        (MmioByteSteps.trans hb (MmioByteSteps.trans hCallNorm.2.2.2.2.2.1 hBr)))⟩
   obtain ⟨nMid, hMid⟩ := hMid
   exact ⟨_, MmioByteSteps.trans h1 (MmioByteSteps.trans hRun.hMagicSteps
     (MmioByteSteps.trans h2 (MmioByteSteps.trans hRun.hVerSteps
@@ -1380,7 +1519,7 @@ theorem ValidateImageRun.toBoot0Steps {env : MmioEnv 32} {cfg : Boot0SecConfig}
     (MmioByteSteps.trans h5 (MmioByteSteps.trans hRun.hRevSteps
     (MmioByteSteps.trans h6 (MmioByteSteps.trans hRun.hRevChk1Stp
     (MmioByteSteps.trans h7 (MmioByteSteps.trans hRun.hRevChk2Stp
-    (MmioByteSteps.trans h8 (MmioByteSteps.trans hRun.hFromSteps
+    (MmioByteSteps.trans h8 (MmioByteSteps.trans hRun.hFromNorm.2.2.2.2.2.1
     (MmioByteSteps.trans h9 (MmioByteSteps.trans hRun.hVkChkStp
     (MmioByteSteps.trans h10 (MmioByteSteps.trans hRun.hLenSteps
     (MmioByteSteps.trans h11 (MmioByteSteps.trans hRun.hAadSteps
@@ -1512,8 +1651,10 @@ theorem bao1xBoot0_validate_image_sound
   have hValidPk : oracle.validPubkey (bao1xBoot0Pubkeys hRun.k).pk :=
     hSigContract.fromBytes_ok hRun.nFrom hRun.stFromCall hRun.stFromRet
       (spVal + 1040#32) (spVal + 1320#32) 0x6000_ad70#32 hRun.disc (bao1xBoot0Pubkeys hRun.k).pk
-      hRun.hFromPc hRun.hFromRa hRun.hFromA0 hRun.hFromA1 hRun.hFromPk
-      hRun.hFromSteps hRun.hFromRetPc hRun.hFromDisc hDiscNz
+      hRun.hFromFrame
+      (disjointFromStack_add_above hRun.hFromSp hRun.hFromFrame.2.2.2.2.1 (by decide))
+      (disjointFromStack_add_above hRun.hFromSp hRun.hFromFrame.2.2.2.2.1 (by decide))
+      hRun.hFromNorm hRun.hFromA0 hRun.hFromA1 hRun.hFromPk hRun.hFromDisc hDiscNz
   -- 7. `signed_len` bounds check via Gate 5d
   obtain ⟨stL', hLSteps', _, _, hLPass, _⟩ :=
     bao1xBoot0_validateImage_signedLen_gate env hRun.stLen spVal hdr.signedLen
@@ -1530,23 +1671,27 @@ theorem bao1xBoot0_validate_image_sound
   have hSigAcc : oracle.sigAccepted (bao1xBoot0Pubkeys hRun.k).pk hdr.signature
       cfg.imgBase hdr.signedLen hdr.aadLen dmem0 := by
     rcases hRun.hSigBranch with
-      ⟨hPcAad0, _, ⟨payload, hPLen, hPMem, hHash⟩, hCallPc, hCallRa, hCallA0, hCallA1, hCallA2,
-        hPk, hSig64, hCallSteps, hRetPc, hBrSteps, hBrPass⟩ |
+      ⟨hPcAad0, _, ⟨payload, hPLen, hPMem, hHash⟩, hCallFrame, hCallSp,
+        hCallNorm, hCallA0, hCallA1, hCallA2, hPk, hSig64, hBrSteps, hBrPass⟩ |
       ⟨hPcAadNz, ⟨_, _, stMax, stAfterMax, _, hMaxPc, hMaxA2, hMaxSteps, hMaxPass, _⟩,
         ⟨payload, aad, hPLen, hPMem, hALen, hAMem, hMsg, hMLen⟩,
-        hCallPc, hCallRa, hCallA0, hCallA3, hPk, hSig64, hCallSteps, hRetPc, hBrSteps, hBrPass⟩
+        hCallFrame, hCallSp, hMsgDisj,
+        hCallNorm, hCallA0, hCallA3, hPk, hSig64, hBrSteps, hBrPass⟩
     · have hAad0 : hdr.aadLen = 0#32 := hAPh.mp (hAEq ▸ hPcAad0)
       obtain ⟨stPh', hPhSteps', hPhAcc, _⟩ :=
         bao1xBoot0_validateImage_verifyPrehashed_branch env hRun.stSigRet
-          (hRun.stSigRet.mach.data.regs.get .a0) hRetPc rfl
+          (hRun.stSigRet.mach.data.regs.get .a0) hCallNorm.2.2.2.2.1 rfl
       have hRes0 : hRun.stSigRet.mach.data.regs.get .a0 = 0#32 :=
         hPhAcc.mp ((MmioByteSteps.deterministic hBrSteps hPhSteps') ▸ hBrPass)
       rw [hAad0]
       exact hSigContract.verifyPrehashed_ok hRun.nSig hRun.stSigCall hRun.stSigRet
         (spVal + 408#32) (spVal + 808#32) (spVal + 744#32) 0x6000_b66a#32 cfg.imgBase
         hdr.signedLen (bao1xBoot0Pubkeys hRun.k).pk hdr.signature dmem0 payload
-        hCallPc hCallRa hCallA0 hCallA1 hCallA2 hPk hSig64 hLenOk hPLen hPMem hHash
-        hCallSteps hRetPc hRes0
+        hCallFrame
+        (disjointFromStack_add_above hCallSp hCallFrame.2.2.2.2.1 (by decide))
+        (disjointFromStack_add_above hCallSp hCallFrame.2.2.2.2.1 (by decide))
+        (disjointFromStack_add_above hCallSp hCallFrame.2.2.2.2.1 (by decide))
+        hCallNorm hCallA0 hCallA1 hCallA2 hPk hSig64 hLenOk hPLen hPMem hHash hRes0
     · have hAadNz : hdr.aadLen ≠ 0#32 := hASt.mp (hAEq ▸ hPcAadNz)
       obtain ⟨stMax', hMaxSteps', _, _, hMaxLe, _⟩ :=
         bao1xBoot0_validateImage_aadLenMax_gate env stMax hdr.aadLen hMaxPc hMaxA2
@@ -1554,15 +1699,20 @@ theorem bao1xBoot0_validate_image_sound
         hMaxLe.mp ((MmioByteSteps.deterministic hMaxSteps hMaxSteps') ▸ hMaxPass)
       obtain ⟨stSt', hStSteps', hStAcc, _⟩ :=
         bao1xBoot0_validateImage_verifyStrict_branch env hRun.stSigRet
-          (hRun.stSigRet.mach.data.regs.get .a0) hRetPc rfl
+          (hRun.stSigRet.mach.data.regs.get .a0) hCallNorm.2.2.2.2.1 rfl
       have hRes0 : hRun.stSigRet.mach.data.regs.get .a0 = 0#32 :=
         hStAcc.mp ((MmioByteSteps.deterministic hBrSteps hStSteps') ▸ hBrPass)
       exact hSigContract.verifyStrict_ok hRun.nSig hRun.stSigCall hRun.stSigRet
         (spVal + 408#32) (hRun.stSigCall.mach.data.regs.get .a1)
         (hRun.stSigCall.mach.data.regs.get .a2) (spVal + 744#32) 0x6000_b5c4#32
         cfg.imgBase hdr.signedLen hdr.aadLen (bao1xBoot0Pubkeys hRun.k).pk hdr.signature
-        dmem0 payload aad hCallPc hCallRa hCallA0 rfl rfl hCallA3 hPk hSig64 hAadNz hAadLe
-        hLenOk hPLen hPMem hALen hAMem hMsg hMLen hCallSteps hRetPc hRes0
+        dmem0 payload aad
+        hCallFrame
+        (disjointFromStack_add_above hCallSp hCallFrame.2.2.2.2.1 (by decide))
+        hMsgDisj
+        (disjointFromStack_add_above hCallSp hCallFrame.2.2.2.2.1 (by decide))
+        hCallNorm hCallA0 rfl rfl hCallA3 hPk hSig64 hAadNz hAadLe
+        hLenOk hPLen hPMem hALen hAMem hMsg hMLen hRes0
   -- 9. Acceptance landing, post-loop gate, verified jump table, ARB check, and `Ok` packaging
   obtain ⟨stAcc', hAccSteps', _, hS5Zero, hS6Inv⟩ :=
     bao1xBoot0_validateImage_acceptLanding_gate env hRun.stAcc (BitVec.ofNat 32 hRun.k.val)

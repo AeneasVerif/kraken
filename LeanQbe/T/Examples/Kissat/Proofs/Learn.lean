@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Learn
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_determine_new_level
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_one_literal_on_conflict_level
 import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_eagerly_subsume_last_learned
@@ -28,6 +29,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 
@@ -54,9 +56,6 @@ public theorem specs_noExit :
     Spec.Learn.specs.all SpecEntry.noExit = true :=
   Spec.Learn.specs_noExit
 
-public theorem specs_xfree : ∀ e ∈ Spec.Learn.specs, Spec.XFree e.spec :=
-  Spec.Learn.specs_xfree
-
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
   decide
@@ -64,32 +63,22 @@ public theorem deps_nodup :
 /-- Top-level segmented soundness certificate for `Src.Learn` (`4` functions, `8` deps). -/
 public theorem cert : SegCert deps Src.Learn.fns Spec.Learn.specs := by
   intro Γ hDeps hOwn
-  have hReduce : Γ.Sat Spec.Reduce.specs := fun e he => hDeps e (by simp [deps, he])
-  have hRed : Γ.Has "kissat_reduce" Spec.Reduce.reduceSpec :=
-    Spec.Reduce.has_kissat_reduce hReduce
-  have hRedPurge : Γ.Has "kissat_reduce_purge" Spec.Reduce.reducePurgeSpec :=
-    Spec.Reduce.has_kissat_reduce_purge hReduce
+  have hReduce : Γ.Sat Spec.Reduce.specs := hDeps.left
+  have hExt := hDeps.right
+  have hRed := Spec.Reduce.has_kissat_reduce hReduce
+  have hRedPurge := Spec.Reduce.has_kissat_reduce_purge hReduce
   have hBt : Γ.Has "kissat_backtrack_after_conflict" backtrackAfterConflictSpec :=
-    hDeps.has (e := ⟨"kissat_backtrack_after_conflict", [i64, i64], [],
-        backtrackAfterConflictSpec, true⟩)
-      (by simp [deps]) backtrackAfterConflictSpec_xfree
+    SpecTable.has_at hExt 0 rfl backtrackAfterConflictSpec_xfree
   have hAsgn : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
-    hDeps.has (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [],
-        assignAtLevelSpec, true⟩)
-      (by simp [deps]) assignAtLevelSpec_xfree
+    SpecTable.has_at hExt 1 rfl assignAtLevelSpec_xfree
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-    hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-      (by simp [deps]) defragVectorsSpec_xfree
+    SpecTable.has_at hExt 2 rfl defragVectorsSpec_xfree
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    hDeps.has (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool],
-        pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
+    SpecTable.has_at hExt 3 rfl pushWatchSpec_xfree
   have hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec :=
-    hDeps.has (e := ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩)
-      (by simp [deps]) unwatchLargeSpec_xfree
+    SpecTable.has_at hExt 4 rfl unwatchLargeSpec_xfree
   have hAddCl : Γ.Has "kissat_new_clause" newClauseSpec :=
-    hDeps.has (e := ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], newClauseSpec, true⟩)
-      (by simp [deps]) newClauseSpec_xfree
+    SpecTable.has_at hExt 5 rfl newClauseSpec_xfree
   have hDnl := has_kissat_determine_new_level hOwn
   have hEsub := has_kissat_eagerly_subsume_last_learned hOwn
   simp only [Src.Learn.fns, Spec.Learn.specs]
@@ -100,5 +89,8 @@ public theorem cert : SegCert deps Src.Learn.fns Spec.Learn.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_eagerly_subsume_last_learned_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_learn_clause_wp Γ hBt hAsgn hDnl hDefrag hRed hRedPurge hAddCl hEsub⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Learn.fns, Spec.Learn.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Learn

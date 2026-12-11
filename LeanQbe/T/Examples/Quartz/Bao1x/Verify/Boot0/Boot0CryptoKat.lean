@@ -61,7 +61,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto
 
-@[expose] public section
+public section
 
 /-! ## 1. Binary Slice Helpers & FIPS 180-4 SHA-256 Constant Verification -/
 
@@ -199,11 +199,11 @@ theorem bao1xBoot0_sha512_constants_match_fips180_4 :
 /-! ## 3. FIPS 180-4 SHA-512 Known Answer Test (KAT) Directly on `bao1x-boot0.img` -/
 
 /-- The 37-byte SHA-512 KAT input string read directly from `bao1x-boot0.img` at `0x14544`. -/
-def boot0Sha512KatInput : List UInt8 :=
+@[expose] def boot0Sha512KatInput : List UInt8 :=
   boot0ReadBytes 0x14544 37
 
 /-- The 64-byte expected SHA-512 KAT digest read directly from `bao1x-boot0.img` at `0x14569`. -/
-def boot0Sha512KatExpected : List UInt8 :=
+@[expose] def boot0Sha512KatExpected : List UInt8 :=
   boot0ReadBytes 0x14569 64
 
 /-- Explicit 64-byte literal for the expected SHA-512 KAT digest (for fast kernel reduction). -/
@@ -632,39 +632,6 @@ theorem bao1xBoot0_sha512_kat_matches_fips180_4 :
 
 /-! ## 4. Exact Footprint, Non-Overlap, & Boundary Words of All 13 `COMBOHASH` Tables -/
 
-/-- Exact `(name, rodataOff, wordCount, dstOff, firstWord, lastWord)` specification of all `13`
-`COMBOHASH` constant tables in `bao1x-boot0.img` `.rodata` (verified word-for-word against
-`bao1x_api::sce::combohash`). Note that `SHA512_K`'s true last word (index `159`) is `0x4a475817`
-(the low 32 bits of `K512[79] = 0x6c44198c4a475817`), and `BLK2_X`, `BLK3_X`, `RIPMD_X`, and
-`RAMSEG_SHA3` have exact hardware-packed lookup/round tables. -/
-def combohashExactTables : List HashConstTableDesc :=
-  [ { name := "SHA256_H",    rodataOff := 0x145c4, wordCount :=   8, dstOff := 0x000,
-      firstWord := 0x6a09e667#32, lastWord := 0x5be0cd19#32 }
-  , { name := "SHA256_K",    rodataOff := 0x14664, wordCount :=  64, dstOff := 0x020,
-      firstWord := 0x428a2f98#32, lastWord := 0xc67178f2#32 }
-  , { name := "SHA512_H",    rodataOff := 0x14764, wordCount :=  16, dstOff := 0x120,
-      firstWord := 0x6a09e667#32, lastWord := 0x137e2179#32 }
-  , { name := "SHA512_K",    rodataOff := 0x147a4, wordCount := 160, dstOff := 0x160,
-      firstWord := 0x428a2f98#32, lastWord := 0x4a475817#32 }
-  , { name := "BLK2S_H",     rodataOff := 0x145c4, wordCount :=   8, dstOff := 0x3e0,
-      firstWord := 0x6a09e667#32, lastWord := 0x5be0cd19#32 }
-  , { name := "BLK2B_H",     rodataOff := 0x14764, wordCount :=  16, dstOff := 0x400,
-      firstWord := 0x6a09e667#32, lastWord := 0x137e2179#32 }
-  , { name := "BLK2_X",      rodataOff := 0x14a24, wordCount :=  20, dstOff := 0x440,
-      firstWord := 0x01234567#32, lastWord := 0xfb9e3cd0#32 }
-  , { name := "BLK3_H",      rodataOff := 0x145c4, wordCount :=   8, dstOff := 0x490,
-      firstWord := 0x6a09e667#32, lastWord := 0x5be0cd19#32 }
-  , { name := "BLK3_X",      rodataOff := 0x14a74, wordCount :=  14, dstOff := 0x4b0,
-      firstWord := 0x01234567#32, lastWord := 0xea2c347d#32 }
-  , { name := "RIPMD_H",     rodataOff := 0x14aac, wordCount :=   6, dstOff := 0x4e8,
-      firstWord := 0x67452301#32, lastWord := 0x00000000#32 }
-  , { name := "RIPMD_K",     rodataOff := 0x14ac4, wordCount :=  10, dstOff := 0x500,
-      firstWord := 0x00000000#32, lastWord := 0x00000000#32 }
-  , { name := "RIPMD_X",     rodataOff := 0x14aec, wordCount :=  40, dstOff := 0x528,
-      firstWord := 0xbefc5879#32, lastWord := 0x62de039b#32 }
-  , { name := "RAMSEG_SHA3", rodataOff := 0x14b8c, wordCount :=  58, dstOff := 0x5c8,
-      firstWord := 0x00082d35#32, lastWord := 0x80008008#32 } ]
-
 /-- Check that a list of `HashConstTableDesc` entries forms a strictly contiguous, non-overlapping
 partition starting at byte offset `startOff` and ending at `endOff`. -/
 def isContiguousDstLayout : Nat → List HashConstTableDesc → Nat → Bool
@@ -674,31 +641,26 @@ def isContiguousDstLayout : Nat → List HashConstTableDesc → Nat → Bool
     isContiguousDstLayout (cur + 4 * t.wordCount) ts endOff
 
 /-- **Theorem 4 (`bao1xBoot0_all_13_combohash_tables_exact`):**
-Verifies across ALL `13` `COMBOHASH` constant tables in `bao1x-boot0.img`:
-1. `combohashConstTables` and `combohashExactTables` both have `13` entries with identical
-   `(name, rodataOff, wordCount, dstOff)` layout,
+Verifies across ALL `13` `COMBOHASH` constant tables in `Boot0Header.combohashConstTables`:
+1. `combohashConstTables` has `13` entries with strictly contiguous, pairwise non-overlapping
+   `HW_SEG_LKEY_MEM` destinations `[0x000, 0x6b0)`,
 2. Total footprint is `428` 32-bit words = `1,712` (`0x6b0`) bytes, strictly inside `SCERAM`
    (`10,240` bytes),
-3. Destination offsets in `HW_SEG_LKEY_MEM` (`0x4002_0000..0x4002_06b0`) form a strictly
-   contiguous, pairwise non-overlapping partition `[0x000, 0x6b0)`,
-4. Every table lies within `bao1x-boot0.img` `.rodata` (`rodataOff + 4 * wordCount ≤ 93296`) and
-   its EXACT first and last 32-bit words in `bao1x-boot0.img` match `combohashExactTables`,
-5. All `6` words of `RIPMD_H` (`0x14aac`) and all `10` words of `RIPMD_K` (`0x14ac4`) match
+3. Every table lies within `bao1x-boot0.img` `.rodata` (`rodataOff + 4 * wordCount ≤ 93296`) and
+   its EXACT first and last 32-bit words in `bao1x-boot0.img` match `combohashConstTables`,
+4. All `6` words of `RIPMD_H` (`0x14aac`) and all `10` words of `RIPMD_K` (`0x14ac4`) match
    standard RIPEMD-160 / `bao1x_api::sce::combohash`. -/
 theorem bao1xBoot0_all_13_combohash_tables_exact :
     combohashConstTables.length = 13 ∧
-    combohashExactTables.length = 13 ∧
-    (combohashConstTables.map (fun t => (t.name, t.rodataOff, t.wordCount, t.dstOff))) =
-      (combohashExactTables.map (fun t => (t.name, t.rodataOff, t.wordCount, t.dstOff))) ∧
-    combohashConstTables.foldl (fun acc t => acc + t.wordCount) 0 = 428 ∧
-    4 * (combohashConstTables.foldl (fun acc t => acc + t.wordCount) 0) = 1712 ∧
     isContiguousDstLayout 0x000 combohashConstTables 0x6b0 = true ∧
+    4 * (combohashConstTables.foldl (fun acc t => acc + t.wordCount) 0) = 1712 ∧
+    combohashConstTables.foldl (fun acc t => acc + t.wordCount) 0 = 428 ∧
     (∀ i j : Fin 13, i ≠ j →
       let ti := combohashConstTables[i.val]'(i.isLt)
       let tj := combohashConstTables[j.val]'(j.isLt)
       ti.dstOff + 4 * ti.wordCount ≤ tj.dstOff ∨
       tj.dstOff + 4 * tj.wordCount ≤ ti.dstOff) ∧
-    (∀ t ∈ combohashExactTables,
+    (∀ t ∈ combohashConstTables,
       t.wordCount > 0 ∧
       t.rodataOff + 4 * t.wordCount ≤ bao1xBoot0Size ∧
       t.dstOff + 4 * t.wordCount ≤ 0x6b0 ∧
@@ -716,7 +678,7 @@ theorem bao1xBoot0_all_13_combohash_tables_exact :
 
 /-- Exact byte length of the official `v0.10.0` `bao1x-boot1.img` (`195,584` = `0x2fc00` bytes,
 commit `5397e1b4`, load address `BOOT1_START = 0x6002_0000`). -/
-def bao1xBoot1Size : Nat := 195584
+@[expose] def bao1xBoot1Size : Nat := 195584
 
 /-- Pinned SHA-256 hex digest of official `v0.10.0` `bao1x-boot1.img`. -/
 abbrev sha256HexBao1xBoot1 : String :=
@@ -730,11 +692,11 @@ abbrev md5HexBao1xBoot1 : String :=
 def RRAM_STORAGE_LEN : Nat := 0x40_0000
 
 /-- Maximum FIDO2/WebAuthn `aad` length (`bao1x_api::signatures::AAD_LENGTH`). -/
-def SIG_AAD_MAX_LEN : Nat := 60
+@[expose] def SIG_AAD_MAX_LEN : Nat := 60
 
 /-- Pinned `SignatureInFlash` header extracted verbatim from official `v0.10.0` `bao1x-boot1.img`
 (FIDO2/WebAuthn Ed25519 signed under burned-in slot `0` `"bao1"` with `aad_len = 37`). -/
-def bao1xBoot1Header : SigBlockHeader where
+@[expose] def bao1xBoot1Header : SigBlockHeader where
   signature    :=
     0x04ab43658a1027a805514b5942d164ecbde7c56d43d733b068fd9bd6b116104d#256 ++
     0xcf6d239b4d0c036d4ac2d0c587e6de927583a8e0864e5dc74a3de6f0f1bc20d7#256

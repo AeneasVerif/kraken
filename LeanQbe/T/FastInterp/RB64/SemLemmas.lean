@@ -755,6 +755,32 @@ theorem step_of_codeAt_bcall {P : Prog} {s : AVM.State} {fnIdx : UInt32}
       stk := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩ :: s.stk } := by
   dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; rw [hf]
 
+theorem step_of_codeAt_bcallt {P : Prog} {s : AVM.State} {tblIdx : UInt32}
+    {idxSlot argBase retBase : Slot} {arity retCount : UInt16}
+    {tbl : Array UInt32} {fnIdx : UInt32} {callee : FnInfo}
+    (h : P.code[s.pc]? = some (.bcallt tblIdx idxSlot argBase retBase arity retCount))
+    (hlt32 : (AVM.frameGet s.frame idxSlot).toNat < 2 ^ 32)
+    (htbl : P.callTables[tblIdx.toNat]? = some tbl)
+    (hent : tbl[(AVM.frameGet s.frame idxSlot).toNat]? = some fnIdx)
+    (hf : P.fns[fnIdx.toNat]? = some callee)
+    (har : callee.arity = arity) (hrc : callee.retCount = retCount) :
+    step P s = .next {
+      pc := callee.entry.toNat
+      frame := AVM.initFrame callee.numSlots.toNat
+        (AVM.readSlice s.frame argBase.toNat callee.arity.toNat)
+      retCount := callee.retCount.toNat
+      mem := s.mem
+      stk := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩ :: s.stk } := by
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]
+  simp only [hlt32, ↓reduceIte, htbl, hent, hf, har, hrc, beq_self_eq_true, Bool.and_self]
+
+theorem step_of_codeAt_stackAddr {P : Prog} {s : AVM.State} {d : Slot} {off : UInt32}
+    (h : P.code[s.pc]? = some (.stackAddr d off)) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64) } := by
+  dsimp only [step]; rw [h]; rfl
+
 theorem step_of_codeAt_bret_nil {P : Prog} {s : AVM.State} {resBase : Slot}
     (h : P.code[s.pc]? = some (.bret resBase)) (hstk : s.stk = []) :
     step P s = .done (AVM.readSlice s.frame resBase.toNat s.retCount) s.mem := by

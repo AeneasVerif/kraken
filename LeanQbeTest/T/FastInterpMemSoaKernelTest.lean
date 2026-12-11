@@ -305,7 +305,7 @@ private def buildAriscaMergeFrame (ns : Nat) (d : MemSoaDesc)
       d.headerOff < d.exitOff &&
       (extractSlice P.code fn).size > d.exitOff
 
-/-- info: some (24, 1664, 190, 209, 1854, 1872) -/
+/-- info: some (24, 1665, 190, 209, 1855, 1873) -/
 #guard_msgs in
 #eval match compileRB64Plan ariscaFiPlan ariscaFiMod >>= findMergeProductsSoa with
   | none => none

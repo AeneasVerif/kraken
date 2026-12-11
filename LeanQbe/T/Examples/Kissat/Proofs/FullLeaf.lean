@@ -194,86 +194,22 @@ public theorem kissatFns_split_parts :
 /-! ## 2. Leaf Subsystem Certificates & Shape Equalities -/
 
 private def prePropLeafCerts : List SubsystemCert :=
-  [ ⟨Src.Float64.fns, Spec.Float64.specs, [], Proofs.Float64.specs_sigs,
-      Spec.Float64.specs_noExit, Proofs.Float64.cert⟩
-  , ⟨Src.Dimacs.fns, Spec.Dimacs.specs, [], Proofs.Dimacs.specs_sigs,
-      Spec.Dimacs.specs_noExit, Proofs.Dimacs.cert⟩
-  , ⟨Src.Limits.fns, Spec.Limits.specs, Spec.Float64.specs, Proofs.Limits.specs_sigs,
-      Proofs.Limits.specs_noExit, Proofs.Limits.cert⟩
-  , ⟨Src.Arena.fns, Spec.Arena.specs, [], Proofs.Arena.specs_sigs,
-      Spec.Arena.specs_noExit, Proofs.Arena.cert⟩
-  , ⟨Src.Watch.fns, Spec.Watch.specs, [], Proofs.Watch.specs_sigs,
-      Proofs.Watch.specs_noExit, Proofs.Watch.cert⟩
-  , ⟨Src.Heap.fns, Spec.Heap.specs, [], Proofs.Heap.specs_sigs,
-      Spec.Heap.specs_noExit, Proofs.Heap.cert⟩
-  , ⟨Src.Backtrack.fns, Spec.Backtrack.specs, Proofs.Backtrack.deps,
-      Proofs.Backtrack.specs_sigs, Proofs.Backtrack.specs_noExit, Proofs.Backtrack.cert⟩
-  , ⟨Src.Clause.fns, Spec.Clause.specs, Proofs.Clause.deps, Proofs.Clause.specs_sigs,
-      Proofs.Clause.specs_noExit, Proofs.Clause.cert⟩
-  , ⟨Src.Tiers.fns, Spec.Tiers.specs, Spec.Float64.specs, Proofs.Tiers.sigs_eq,
-      Spec.Tiers.specs_noExit, Proofs.Tiers.segCert⟩
-  , ⟨Src.Bump.fns, Spec.Bump.specs, Proofs.Bump.deps, Proofs.Bump.specs_sigs,
-      Proofs.Bump.specs_noExit, Proofs.Bump.cert⟩
-  , ⟨Src.Internal.fns, Spec.Internal.fullSpecs, Spec.Internal.deps,
-      Proofs.Internal.fullSpecs_sigs, Proofs.Internal.fullSpecs_noExit, Proofs.Internal.fullCert⟩ ]
+  [ Proofs.Float64.subsysCert, Proofs.Dimacs.subsysCert, Proofs.Limits.subsysCert
+  , Proofs.Arena.subsysCert, Proofs.Watch.subsysCert, Proofs.Heap.subsysCert
+  , Proofs.Backtrack.subsysCert, Proofs.Clause.subsysCert, Proofs.Tiers.subsysCert
+  , Proofs.Bump.subsysCert, Proofs.Internal.fullSubsysCert ]
 
 private def postPropLeafCerts : List SubsystemCert :=
-  [ ⟨Src.Parse.fns, Spec.Parse.specs, Proofs.Parse.deps, Proofs.Parse.specs_sigs,
-      Proofs.Parse.specs_noExit, Proofs.Parse.cert⟩
-  , ⟨Src.Collect.fns, Spec.Collect.specs, Proofs.Collect.deps, Proofs.Collect.specs_sigs,
-      Proofs.Collect.specs_noExit, Proofs.Collect.cert⟩
-  , ⟨Src.Compact.fns, Spec.Compact.specs, Proofs.Compact.compactDeps, Proofs.Compact.specs_sigs,
-      Spec.Compact.specs_noExit, Proofs.Compact.cert⟩
-  , ⟨Src.Reduce.fns, Spec.Reduce.specs, Proofs.Reduce.deps, Proofs.Reduce.specs_sigs,
-      Proofs.Reduce.specs_noExit, Proofs.Reduce.cert⟩
-  , ⟨Src.Deduce.fns, Spec.Deduce.specs, Proofs.Deduce.deps, Proofs.Deduce.specs_sigs,
-      Spec.Deduce.specs_noExit, Proofs.Deduce.cert⟩
-  , ⟨Src.Minimize.fns, Spec.Minimize.specs, Proofs.Minimize.deps, Proofs.Minimize.specs_sigs,
-      Proofs.Minimize.specs_noExit, Proofs.Minimize.cert⟩
-  , ⟨Src.Learn.fns, Spec.Learn.specs, Proofs.Learn.deps, Proofs.Learn.specs_sigs,
-      Proofs.Learn.specs_noExit, Proofs.Learn.cert⟩
-  , ⟨Src.Analyze.fns, Spec.Analyze.specs, Proofs.Analyze.deps, Proofs.Analyze.specs_sigs,
-      Spec.Analyze.specs_noExit, Proofs.Analyze.cert⟩
-  , ⟨Src.Decide.fns, Spec.Decide.specs, Proofs.Decide.deps, Proofs.Decide.specs_sigs,
-      List.all_eq_true.mpr Proofs.Decide.specs_noExit, Proofs.Decide.cert⟩
-  , ⟨Src.Restart.fns, Spec.Restart.specs, Proofs.Restart.deps, Proofs.Restart.specs_sigs,
-      List.all_eq_true.mpr Proofs.Restart.specs_noExit, Proofs.Restart.cert⟩
-  , ⟨Src.Extend.fns, Spec.Extend.specs, [], Proofs.Extend.specs_sigs,
-      Spec.Extend.specs_noExit, Proofs.Extend.cert⟩
-  , ⟨Src.Lucky.fns, Spec.Lucky.specs, Proofs.Lucky.deps, Proofs.Lucky.specs_sigs,
-      Spec.Lucky.specs_noExit, Proofs.Lucky.cert⟩
-  , ⟨Src.Vivify.fns, Spec.Vivify.specs, Proofs.Vivify.deps, Proofs.Vivify.specs_sigs,
-      Proofs.Vivify.specs_noExit, Proofs.Vivify.cert⟩
-  , ⟨Src.Backbone.fns, Spec.Backbone.specs, Proofs.Backbone.deps, Proofs.Backbone.specs_sigs,
-      Proofs.Backbone.specs_noExit, Proofs.Backbone.cert⟩
-  , ⟨Src.Transitive.fns, Spec.Transitive.specs, Proofs.Transitive.deps,
-      Proofs.Transitive.specs_sigs, Proofs.Transitive.specs_noExit, Proofs.Transitive.cert⟩
-  , ⟨Src.Substitute.fns, Spec.Substitute.specs, Proofs.Substitute.deps,
-      Proofs.Substitute.specs_sigs, Proofs.Substitute.specs_noExit, Proofs.Substitute.cert⟩
-  , ⟨Src.Dense.fns, Spec.Dense.specs, Proofs.Dense.deps, Proofs.Dense.specs_sigs,
-      Spec.Dense.specs_noExit, Proofs.Dense.cert⟩
-  , ⟨Src.Congruence.fns, Spec.Congruence.specs, Proofs.Congruence.deps,
-      Proofs.Congruence.specs_sigs, Proofs.Congruence.specs_noExit, Proofs.Congruence.cert⟩
-  , ⟨Src.Kitten.fns, Spec.Kitten.allSpecs, [], Proofs.Kitten.allSpecs_sigs,
-      Proofs.Kitten.allSpecs_noExit, Proofs.Kitten.cert⟩
-  , ⟨Src.Sweep.fns, Spec.Sweep.specs, Proofs.Sweep.deps, Proofs.Sweep.specs_sigs,
-      Spec.Sweep.specs_noExit, Proofs.Sweep.cert⟩
-  , ⟨Src.Forward.fns, Spec.Forward.specs, Proofs.Forward.deps, Proofs.Forward.specs_sigs,
-      Spec.Forward.specs_noExit, Proofs.Forward.cert⟩
-  , ⟨Src.Gates.fns, Spec.Gates.specs, Proofs.Gates.deps, Proofs.Gates.specs_sigs,
-      Proofs.Gates.specs_noExit, Proofs.Gates.cert⟩
-  , ⟨Src.Definition.fns, Spec.Definition.specs, Proofs.Definition.deps,
-      Proofs.Definition.specs_sigs, Proofs.Definition.specs_noExit, Proofs.Definition.cert⟩
-  , ⟨Src.Eliminate.fns, Spec.Eliminate.specs, Proofs.Eliminate.deps,
-      Proofs.Eliminate.specs_sigs, Spec.Eliminate.specs_noExit, Proofs.Eliminate.cert⟩
-  , ⟨Src.Factor.fns, Spec.Factor.specs, Proofs.Factor.deps, Proofs.Factor.specs_sigs,
-      Proofs.Factor.specs_noExit, Proofs.Factor.cert⟩
-  , ⟨Src.Reorder.fns, Spec.Reorder.specs, Proofs.Reorder.deps, Proofs.Reorder.specs_sigs,
-      Proofs.Reorder.specs_noExit, Proofs.Reorder.cert⟩
-  , ⟨Src.Probe.fns, Spec.Probe.specs, Proofs.Probe.deps, Proofs.Probe.specs_sigs,
-      Proofs.Probe.specs_noExit, Proofs.Probe.cert⟩
-  , ⟨Src.Walk.fns, Spec.Walk.specs, Proofs.Walk.deps, Proofs.Walk.specs_sigs,
-      Proofs.Walk.specs_noExit, Proofs.Walk.cert⟩ ]
+  [ Proofs.Parse.subsysCert, Proofs.Collect.subsysCert, Proofs.Compact.subsysCert
+  , Proofs.Reduce.subsysCert, Proofs.Deduce.subsysCert, Proofs.Minimize.subsysCert
+  , Proofs.Learn.subsysCert, Proofs.Analyze.subsysCert, Proofs.Decide.subsysCert
+  , Proofs.Restart.subsysCert, Proofs.Extend.subsysCert, Proofs.Lucky.subsysCert
+  , Proofs.Vivify.subsysCert, Proofs.Backbone.subsysCert, Proofs.Transitive.subsysCert
+  , Proofs.Substitute.subsysCert, Proofs.Dense.subsysCert, Proofs.Congruence.subsysCert
+  , Proofs.Kitten.subsysCert, Proofs.Sweep.subsysCert, Proofs.Forward.subsysCert
+  , Proofs.Gates.subsysCert, Proofs.Definition.subsysCert, Proofs.Eliminate.subsysCert
+  , Proofs.Factor.subsysCert, Proofs.Reorder.subsysCert, Proofs.Probe.subsysCert
+  , Proofs.Walk.subsysCert ]
 
 private def fullLeafCerts : List SubsystemCert :=
   prePropLeafCerts ++ postPropLeafCerts
@@ -281,12 +217,12 @@ private def fullLeafCerts : List SubsystemCert :=
 private theorem preProp_allFns_eq :
     SubsystemCert.allFns prePropLeafCerts = prePropLeafFns := by
   simp only [SubsystemCert.allFns, prePropLeafCerts, prePropLeafFns, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.append_assoc]
+    List.flatMap_nil, List.append_nil, List.append_assoc]; rfl
 
 private theorem postProp_allFns_eq :
     SubsystemCert.allFns postPropLeafCerts = postPropLeafFns := by
   simp only [SubsystemCert.allFns, postPropLeafCerts, postPropLeafFns, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.append_assoc]
+    List.flatMap_nil, List.append_nil, List.append_assoc]; rfl
 
 private theorem fullLeaf_allFns_eq :
     SubsystemCert.allFns fullLeafCerts = fullLeafFns := by
@@ -300,12 +236,12 @@ private theorem fullLeaf_allFns_eq :
 private theorem preProp_allSpecs_eq :
     SubsystemCert.allSpecs prePropLeafCerts = prePropLeafSpecs := by
   simp only [SubsystemCert.allSpecs, prePropLeafCerts, prePropLeafSpecs, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.append_assoc]
+    List.flatMap_nil, List.append_nil, List.append_assoc]; rfl
 
 private theorem postProp_allSpecs_eq :
     SubsystemCert.allSpecs postPropLeafCerts = postPropLeafSpecs := by
   simp only [SubsystemCert.allSpecs, postPropLeafCerts, postPropLeafSpecs, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil, List.append_assoc]
+    List.flatMap_nil, List.append_nil, List.append_assoc]; rfl
 
 private theorem fullLeaf_allSpecs_eq :
     SubsystemCert.allSpecs fullLeafCerts = fullLeafSpecs := by

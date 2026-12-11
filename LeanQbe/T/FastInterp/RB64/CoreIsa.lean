@@ -198,6 +198,10 @@ inductive CoreOp where
   | umulw (dlo dhi a b : Slot)
   /-- CallBank function call reading `arity` args at `argBase`, writing results at `retBase`. -/
   | bcall (fn : UInt32) (argBase retBase : Slot)
+  /-- Indirect CallBank call via `callTables[tblIdx]` indexed by 32-bit `idxSlot`. -/
+  | bcallt (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+  /-- Compute 64-bit guest stack slab address `d := sp + off.toUInt64` from active `sp`. -/
+  | stackAddr (d : Slot) (off : UInt32)
   /-- CallBank return of `retCount` values starting at `resBase`. -/
   | bret (resBase : Slot)
   /-- Unconditional trap (undefined behavior / fault). -/
@@ -244,7 +248,7 @@ def CoreOp.wf (fns : Array FnInfo) (caller : FnInfo) (ins : CoreOp) : Bool :=
     ok2 d a && amt.toNat < 64
   | .sllizw d a amt | .sraiw d a amt =>
     ok2 d a && amt.toNat < 32
-  | .movi d _ =>
+  | .movi d _ | .stackAddr d _ =>
     ok1 d
   | .jmp tgt =>
     tgtInRange caller tgt
@@ -263,6 +267,10 @@ def CoreOp.wf (fns : Array FnInfo) (caller : FnInfo) (ins : CoreOp) : Bool :=
     | some callee =>
       argBase.toNat + callee.arity.toNat ≤ ns &&
         retBase.toNat + callee.retCount.toNat ≤ ns
+  | .bcallt _ idxSlot argBase retBase arity retCount =>
+    ok1 idxSlot &&
+      argBase.toNat + arity.toNat ≤ ns &&
+      retBase.toNat + retCount.toNat ≤ ns
   | .bret resBase =>
     resBase.toNat + caller.retCount.toNat ≤ ns
   | .trap => true

@@ -26,17 +26,6 @@ namespace Spill
 
 open Live Rega SpillFlags
 
-/-- Build worst-case dummy `PArg`s (all GPR inputs mapped to `r0`, matching `rd = r0`) for probing
-`I.gpr.zeroUpper32Op` independently of register assignment. -/
-def dummyPArgsZ32 {I : Isa} (r0 : I.Reg) :
-    {sig : List Ty} → Tup (Arg VNat) sig → Option (Tup (PArg I.Reg I.VReg I.Cond) sig)
-  | [], () => some ()
-  | .bool :: _, (.var _, as) => (dummyPArgsZ32 r0 as).map (.gpr r0, ·)
-  | .bool :: _, (.imm b, as) => (dummyPArgsZ32 r0 as).map (.imm b, ·)
-  | .bits _ :: _, (.var _, as) => (dummyPArgsZ32 r0 as).map (.gpr r0, ·)
-  | .bits _ :: _, (.imm c, as) => (dummyPArgsZ32 r0 as).map (.imm c, ·)
-  | _, _ => none
-
 def isSextCode {sig ts : List Ty} : OpCode sig ts → Bool
   | .sext _ _ => true
   | _ => false

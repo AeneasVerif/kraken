@@ -36,24 +36,9 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Src.Minimize
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec & Header Projection Helpers -/
-
-private theorem bv8_and8_eq0_sw {a : BitVec 8}
-    (h : BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) :
-    (a &&& 8#8) = 0#8 := by
-  revert a h; decide
-
-private theorem bv8_and8_ne0_sw {a : BitVec 8}
-    (h : ¬ (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32))) :
-    (a &&& 8#8) ≠ 0#8 := by
-  revert a h; decide
-
-private theorem bv8_or8_sw (a : BitVec 8) :
-    BitVec.setWidth 8 (BitVec.setWidth 32 a ||| 8#32) = a ||| 8#8 := by
-  revert a; decide
 
 private theorem list_set_eq {α : Type} {xs : List α} {i j : Nat} {v w : α}
     (hij : i = j) (hvw : v = w) : xs.set i v = xs.set j w := by

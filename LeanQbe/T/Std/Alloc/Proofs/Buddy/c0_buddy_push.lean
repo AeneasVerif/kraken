@@ -8,6 +8,7 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
+import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -194,62 +195,19 @@ public theorem c0_buddy_push_wp (Γ : Env) :
               ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
             have hlay' : st'.LayoutWf h poolBase poolCap :=
               layoutWf_of_sameLayout hlay hsame hFlen (by rw [List.length_set, hbh_len])
-            have hbm' : st'.BuddyMetaWf := by
-              refine ⟨hFbw, fun k => ?_, fun k hk1 hk2 => ?_, fun sc => ?_, hbm.2.2.2.2⟩
-              · by_cases hkeq : k = ordFin
-                · subst hkeq
-                  have hgd_bh : bh'.getD ord.toNat nilPage = pidx := by
-                    simp [bh', List.getD_eq_getElem?_getD, hord_bh]
-                  refine ⟨by
-                    dsimp only [st', bl', ordFin]; rw [ite_eq_left rfl, hgd_bh]; exact hFdll,
-                    by simpa [st', bl'] using List.nodup_cons.mpr ⟨hpidx_not_bl ordFin, hnd_ord⟩,
-                    ?_, fun i => ?_⟩
-                  · simp only [st', hdr', bl', ordFin, ↓reduceIte]
-                    change (st.hdr.buddy_nonempty ||| (1#64 <<< BitVec.ofNat 64 ord.toNat)).getLsbD
-                        ord.toNat = decide (pidx.toNat :: st.buddyLists ordFin ≠ [])
-                    rw [bv64_or_shl_getLsbD _ (by unfold numOrders at hord; omega)
-                      ord.toNat (by unfold numOrders at hord; omega)]
-                    simp
-                  · simp only [st', bl', ↓reduceIte, List.mem_cons, hFlen]
-                    constructor
-                    · rintro (rfl | him)
-                      · exact ⟨hp_lt, hFst, by rw [hFsc]; exact bv8_ofNat_toNat_ord _ hord⟩
-                      · have ⟨hilt, hifr, hiord⟩ := ((hbm.2.1 ordFin).2.2.2 i).mp him
-                        have ⟨hm1, hm2, _, _, _⟩ :=
-                          hFmeta i hilt (fun heq => hpidx_not_bl ordFin (heq ▸ him))
-                        exact ⟨hilt, hm1.trans hifr, by rw [hm2]; exact hiord⟩
-                    · rintro ⟨hilt, hifr, hiord⟩
-                      by_cases hieq : i = pidx.toNat
-                      · exact Or.inl hieq
-                      · have ⟨hm1, hm2, _, _, _⟩ := hFmeta i hilt hieq
-                        exact Or.inr (((hbm.2.1 ordFin).2.2.2 i).mpr
-                          ⟨hilt, hm1 ▸ hifr, by rw [← hm2]; exact hiord⟩)
-                · have hk_ne_ord : k.val ≠ ord.toNat := fun heq => hkeq (Fin.ext heq)
-                  have hgd_bh : bh'.getD k.val nilPage = st.buddyHeads.getD k.val nilPage := by
-                    simp [bh', List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hk_ne_ord)]
-                  refine ⟨by
-                    dsimp only [st', bl']; rw [ite_eq_right hkeq, hgd_bh]; exact hFother k hkeq,
-                    by simpa [st', bl', hkeq] using (hbm.2.1 k).2.1, ?_, ?_⟩
-                  · simp only [st', hdr', bl', hkeq, ↓reduceIte]
-                    change (st.hdr.buddy_nonempty ||| (1#64 <<< BitVec.ofNat 64 ord.toNat)).getLsbD
-                        k.val = decide (st.buddyLists k ≠ [])
-                    rw [bv64_or_shl_getLsbD _ (by unfold numOrders at hord; omega) k.val
-                      (by have := k.isLt; omega), decide_eq_false hk_ne_ord, Bool.or_false]
-                    exact (hbm.2.1 k).2.2.1
-                  · simpa only [st', bl', hkeq, ↓reduceIte] using buddyMem_preserved_of_meta hFlen
-                      (hpidx_not_bl k)
-                      (fun j hj hne => let ⟨m1, m2, _⟩ := hFmeta j hj hne; ⟨m1, m2⟩)
-                      (fun _ => by rw [hFsc, bv8_ofNat_toNat_ord _ hord]; exact hk_ne_ord.symm)
-                      (hbm.2.1 k).2.2.2
-              · change (st.hdr.buddy_nonempty ||| (1#64 <<< BitVec.ofNat 64 ord.toNat)).getLsbD k =
-                  false
-                rw [bv64_or_shl_getLsbD _ (by unfold numOrders at hord; omega) k hk2,
-                  decide_eq_false (by omega), Bool.or_false]
-                exact hbm.2.2.1 k hk1 hk2
-              · exact ⟨hFslab sc, (hbm.2.2.2.1 sc).2.1, (hbm.2.2.2.1 sc).2.2.1,
-                  slabMem_preserved_of_meta hFlen (hpidx_not_sl sc)
-                    (fun j hj hne => let ⟨m1, m2, _, m4, _⟩ := hFmeta j hj hne; ⟨m1, m2, m4⟩)
-                    (fun hsl _ _ => by rw [hFst] at hsl; nomatch hsl) (hbm.2.2.2.1 sc).2.2.2⟩
+            have ⟨hfam_bud', hfam_slab'⟩ := dllFamily_push_pair
+              (P := fun pm k => pm.state = pageFree ∧ pm.sc_or_ord.toNat = k)
+              (Q := fun pm c =>
+                pm.state = pageSlab ∧ pm.sc_or_ord.toNat = c ∧ 0 < pm.free_cnt.toNat)
+              ⟨hbm.2.1, hbm.2.2.1⟩ hbm.2.2.2 (by decide) hp_lt ordFin hord_bh hFlen
+              hFdll hFother hFslab hpidx_not_bl hpidx_not_sl
+              (fun _ _ _ h1 h2 => h1.2.symm.trans h2.2)
+              (fun _ _ _ ⟨m1, m2, _⟩ => by simp only [m1, m2])
+              (fun _ _ _ ⟨m1, m2, _, m4, _⟩ => by simp only [m1, m2, m4])
+              (fun j hj hne => hFmeta j hj hne)
+              ⟨hFst, by rw [hFsc]; exact bv8_ofNat_toNat_ord _ hord⟩
+              (fun _ h => by rw [hFst] at h; nomatch h.1)
+            have hbm' : st'.BuddyMetaWf := ⟨hFbw, hfam_bud'.1, hfam_bud'.2, hfam_slab'⟩
             have hlive' : st'.liveAt = st.liveAt :=
               liveAt_eq_of_set_nonlive rfl rfl hFlen
                 (fun j hj hne => let ⟨m1, m2, m3, _, m5⟩ := hFmeta j hj hne; ⟨m1, m2, m3, m5⟩)
@@ -287,100 +245,29 @@ public theorem c0_buddy_push_wp (Γ : Env) :
               · rw [getD_set_self_pm st.pages hp_lt pmNew]
               · rw [getD_set_self_pm st.pages hp_lt pmNew]
               · rw [hdata1]; framecalc using hm_p1
-        · have hne' : st.buddyHeads.getD ord.toNat nilPage ≠ nilPage := by rwa [← hold_eq]
-          obtain ⟨old, rest, hold_lt, hbl_eq, hhd_eq, _, _⟩ := PageDll.hd_ne_nil hdll_ord hne'
-          have hold_toNat : (st.buddyHeads[ord.toNat]'hord_bh).toNat = old := by
-            rw [hold_eq, hhd_eq]; exact ofNat32_toNat_of_le (by omega)
-          have hp1_len : pages1.length = st.pages.length := by simp [pages1]
-          have hold_lt1 : old < pages1.length := by omega
-          have hold_ne_pidx : old ≠ pidx.toNat := by
-            intro heq; subst heq
-            exact hpidx_not_bl ordFin (by rw [hbl_eq]; exact List.mem_cons_self)
-          have hm_p1_sp := hm_p1
-          rw [pageMetaArray_split_mul st.metaAddr pages1 old hold_lt1] at hm_p1_sp
-          unfold pageMetaCell at hm_p1_sp
-          have hmul_old : BitVec.setWidth 64 (st.buddyHeads[ord.toNat]'hord_bh) * 48#64 =
-              BitVec.ofNat 64 (48 * old) := by rw [bv32_sw64_mul48, hold_toNat]
-          have hm_old :
-              (bytes (st.hdr.meta_ptr +
-                BitVec.setWidth 64 (st.buddyHeads[ord.toNat]'hord_bh) * 48#64)
-                 (pages1[old]'hold_lt1).toBytes ⋆
-                (bytes h st.hdr.toBytes ⋆
-                 array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                 pageMetaArray st.metaAddr (pages1.take old) ⋆
-                 pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * old + 48))
-                   (pages1.drop (old + 1)) ⋆
-                 region st.poolBase st.prefixPad ⋆
-                 array (t := i32) (h + 176#64) st.slabHeads ⋆
-                 cell (t := i32) (h + 268#64) st.flags ⋆
-                 dataPagesMem st.dataBase st.pages st.pages.length ⋆
-                 region st.dataEnd st.tailSlack ⋆
-                 region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * pageSize) ⋆ R)) m1 := by
-            rw [hmul_old]
-            unfold HeapState.metaAddr at hm_p1_sp ⊢
-            framecalc using hm_p1_sp
-          clear hm_p1 hm_p1_sp
+        · obtain ⟨old, rest, hold_lt1, hold_ne_pidx, hbl_eq, _, hmul_old⟩ :=
+            push_hd_ne_focus hlen_max hord_bh hdll_ord (hpidx_not_bl ordFin) pmNew hnil
+          rw [pageMetaArray_split_mul st.metaAddr pages1 old hold_lt1, ← hmul_old] at hm_p1
+          unfold pageMetaCell HeapState.metaAddr at hm_p1
           sym =>
             fsteps
             tactic =>
               rename_i _ m2 hm2
-              let pmOld' : C0PageMeta := { pages1[old]'hold_lt1 with prev_page := pidx }
-              let pages2 : List C0PageMeta := pages1.set old pmOld'
-              have hgd_old : pages1.getD old default = pages1[old]'hold_lt1 :=
-                getD_eq_getElem_pm pages1 hold_lt1
-              have hpmOld_eq : pmOld' =
-                  { pages1.getD old default with prev_page := BitVec.ofNat 32 pidx.toNat } := by
-                dsimp only [pmOld']; rw [hgd_old, hpidx_ofNat]
-              have hbw2 : PagesBlockWf pages2 :=
-                PagesBlockWf.set_same_meta hbw1 pmOld' (by rw [hgd_old]) (by rw [hgd_old])
-                  (by rw [hgd_old]) (by rw [hgd_old]) (by rw [hgd_old])
-              have hdll2_ord : PageDll pages2 nilPage pidx
-                  (pidx.toNat :: st.buddyLists ordFin) := by
-                rw [hbl_eq] at hdll_ord hnd_ord ⊢
-                have hnot : pidx.toNat ∉ old :: rest := by
-                  rw [← hbl_eq]; exact hpidx_not_bl ordFin
-                have hp_cons := PageDll.push_cons hdll_ord hnd_ord hp_lt hnot pmNew rfl hold_eq
-                simpa [pages2, pages1, hpmOld_eq, hpidx_ofNat] using hp_cons
-              have hold_not_other : ∀ k : Fin 24, k ≠ ordFin → old ∉ st.buddyLists k := by
-                intro k hkne hmem
-                have ⟨_, _, hk_ord⟩ := ((hbm.2.1 k).2.2.2 old).mp hmem
-                have ⟨_, _, ho_ord⟩ := ((hbm.2.1 ordFin).2.2.2 old).mp
-                  (by rw [hbl_eq]; exact List.mem_cons_self)
-                exact hkne (Fin.ext (by omega))
-              have hold_not_slab : ∀ sc : Fin 23, old ∉ st.slabLists sc := by
-                intro sc hmem
-                have ⟨_, hsl, _, _⟩ := ((hbm.2.2.2.1 sc).2.2.2 old).mp hmem
-                have ⟨_, hfr, _⟩ := ((hbm.2.1 ordFin).2.2.2 old).mp
-                  (by rw [hbl_eq]; exact List.mem_cons_self)
-                rw [hfr] at hsl; nomatch hsl
-              have hfp2 : freePagesCount pages2 = freePagesCount st.pages + (1 <<< ord.toNat) := by
-                rw [freePagesCount_set_same_state pmOld' (by rw [hgd_old]) (by rw [hgd_old]), hfp1]
-              have hdata2 : dataPagesMem st.dataBase pages2 st.pages.length =
-                  (region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * pageSize) ⋆
-                    dataPagesMem st.dataBase st.pages st.pages.length) := by
-                rw [dataPagesMem_set_same_pageMem st.dataBase pages1 pmOld'
-                  (by rw [hgd_old]; unfold pageMem; rfl), hdata1]
-              refine hJ pages2 m2 ⟨by simp [pages2, pages1], hbw2, hdll2_ord,
-                fun k hkne => PageDll.set_of_not_mem
-                  (PageDll.set_of_not_mem (hbm.2.1 k).1 (hpidx_not_bl k) pmNew)
-                  (hold_not_other k hkne) pmOld',
-                fun sc => PageDll.set_of_not_mem
-                  (PageDll.set_of_not_mem (hbm.2.2.2.1 sc).1 (hpidx_not_sl sc) pmNew)
-                  (hold_not_slab sc) pmOld',
-                hfp2, fun j _ hne => ?_, ?_, ?_, ?_, ?_⟩
-              · have ⟨m1, m2, m3, m4, m5⟩ := meta5_set_same (pages := pages1) (idx := old) pmOld'
-                  (by rw [hgd_old]) (by rw [hgd_old]) (by rw [hgd_old]) (by rw [hgd_old])
-                  (by rw [hgd_old]) j
-                rw [getD_set_ne_pm st.pages hne pmNew] at m1 m2 m3 m4 m5
-                exact ⟨m1, m2, m3, m4, m5⟩
-              · rw [getD_set_ne_pm pages1 (Ne.symm hold_ne_pidx) pmOld',
-                  getD_set_self_pm st.pages hp_lt pmNew]
-              · rw [getD_set_ne_pm pages1 (Ne.symm hold_ne_pidx) pmOld',
-                  getD_set_self_pm st.pages hp_lt pmNew]
-              · rw [getD_set_ne_pm pages1 (Ne.symm hold_ne_pidx) pmOld',
-                  getD_set_self_pm st.pages hp_lt pmNew]
-              · rw [hmul_old] at hm2
-                rw [hdata2, pageMetaArray_split_replace_mul st.metaAddr pages1 pmOld' old hold_lt1]
-                unfold pageMetaCell; unfold HeapState.metaAddr at hm2 ⊢; framecalc using hm2
+              obtain ⟨h2len, hbw2, hdll2_ord, hother2, hslab2, hfp2_1, hdata2_1, hmeta2, hp2⟩ :=
+                push_cons_pages2 st.dataBase
+                  (P1 := fun pm k => pm.state = pageFree ∧ pm.sc_or_ord.toNat = k)
+                  (P2 := fun pm c =>
+                    pm.state = pageSlab ∧ pm.sc_or_ord.toNat = c ∧ 0 < pm.free_cnt.toNat)
+                  ordFin hord_bh hbm.2.1 hbm.2.2.2.1
+                  (fun _ _ _ h1 h2 => h1.2.symm.trans h2.2)
+                  (fun _ _ _ h1 h2 => by rw [h1.1] at h2; nomatch h2.1)
+                  hp_lt hpidx_not_bl hpidx_not_sl pmNew rfl rfl hold_lt1 hold_ne_pidx
+                  hbl_eq hbw1
+              refine hJ _ m2 ⟨h2len, hbw2, hdll2_ord, hother2, hslab2, hfp2_1.trans hfp1,
+                fun j _ hj => hmeta2 j hj, by rw [hp2], by rw [hp2], by rw [hp2], ?_⟩
+              rw [hmul_old] at hm2
+              rw [hdata2_1, hdata1,
+                pageMetaArray_split_replace_mul st.metaAddr pages1 _ old hold_lt1]
+              unfold pageMetaCell HeapState.metaAddr; framecalc using hm2
 
 end LeanQbe.T.Std.Alloc.Proofs.Buddy

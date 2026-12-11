@@ -692,9 +692,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
       p, g0, g1, R, hInit, hLn0Eq, hLn1Eq, hG0Wf, hG1Wf,
       hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hProb, hTakeP, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t2 := hInit.2.2
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
   have hRmap := t2.1
   have hIEq := t2.2.1
   have hOBd := t2.2.2.2.1
@@ -722,9 +720,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
   have hLay := t26.2.2.2.2.2.2
   have hRmLen := hLay.2.2.1
   have hRmNw := hLay.2.2.2.2.2.2.2.1
-  rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
-  rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
-  clear hInit t2 t6 t11 t17 t26 hLay hHdr0 hHdr1
+  clear t2 t6 t11 t17 t26 hLay
   have hg0M : g0.M = hdr0.M := by unfold AigerSeq.M; rw [hg0I, hg0L, hg0A, hM0Sum]
   have hg1M : g1.M = hdr1.M := by unfold AigerSeq.M; rw [hg1I, hg1L, hg1A, hM1Sum]
   unfold aigerMaxM at hM0Max hM1Max

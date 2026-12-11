@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -47,17 +48,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
-
-private def mergeArrVals (sub : List ArrayFieldTag) (vsNew vsOld : ArrVals) : ArrVals :=
-  ArrVals.ofFn fun a => if a ∈ sub then vsNew a else vsOld a
-
-private theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vsNew vsOld : ArrVals}
-    {a : ArrayFieldTag} (h : a ∈ sub) : (mergeArrVals sub vsNew vsOld) a = vsNew a := by
-  simp only [mergeArrVals, ArrVals.get_ofFn, h, ↓reduceIte]
-
-private theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vsNew vsOld : ArrVals}
-    {a : ArrayFieldTag} (h : a ∉ sub) : (mergeArrVals sub vsNew vsOld) a = vsOld a := by
-  simp only [mergeArrVals, ArrVals.get_ofFn, h, ↓reduceIte]
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 private def elimCandsArrs : List ArrayFieldTag := [.flags, .values]
 private def elimTmkArrs : List ArrayFieldTag := [.tarjan_mark]

@@ -472,7 +472,7 @@ public theorem x64EmitV8F64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
           | none => rw [hv] at hlb; cases hlb
           | some _ =>
             rw [hv] at hlb; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hlb
-                      rcases hlb with ⟨_, rfl⟩; decide
+            rcases hlb with ⟨_, rfl⟩; decide
         | gpr _ => dsimp only [x64StageV8F64Ins] at hlb; cases hlb
       rw [RegZmms.get512_set_zmm_of_ne _ hrb14.symm, hrb2]
     · rw [hb] at hrb2

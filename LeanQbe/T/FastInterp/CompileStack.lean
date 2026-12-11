@@ -60,11 +60,6 @@ end
 def fnStackSlabBytes {rs : List Ty} (tf : TFlat rs) : Nat :=
   stackAlignUp (tflatMaxStackBytes 0 tf) 16
 
-/-- Prefix sum of per-function stack frame slabs `slabs[0 .. k)`. -/
-def prefixStackBytes (slabs : Array UInt32) : Nat → Nat
-  | 0 => 0
-  | k + 1 => prefixStackBytes slabs k + (slabs.getD k 0).toNat
-
 /-- Total sum of all per-function stack frame slabs in `P` (static acyclic upper bound). -/
 def Prog.totalStackBytes (P : Prog) : Nat :=
   prefixStackBytes P.fnStackBytes P.fnStackBytes.size

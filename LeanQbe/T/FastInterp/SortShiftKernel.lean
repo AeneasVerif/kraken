@@ -653,6 +653,14 @@ public theorem execSortShiftHiCPS_eq {α : Type} (desc : SortShiftDesc)
   else if b == key && a != key then some a
   else none
 
+/-- Match a decrement-by-1 instruction (`subI d a 1 m`, or RB64 canonical `addI d a m m` for
+`m ∈ {0xffffffff, 0xffffffffffffffff}`). -/
+@[inline] def sortDec1? : Instr → Option (Slot × Slot × UInt64)
+  | .subI d a k m => if k == 1 then some (d, a, m) else none
+  | .addI d a imm m =>
+    if imm == m && (m == 0xffffffff || m == 0xffffffffffffffff) then some (d, a, m) else none
+  | _ => none
+
 /-- Check fallthrough or trailing `jmp exitPc` after the `jult` latch of `SortShiftKernel`. -/
 @[inline] def sortShiftFallOk (slice : Array Instr) (st : Nat) (exitPc : UInt32) (exitOff : Nat) :
     Bool :=
@@ -687,18 +695,19 @@ def checkSortShiftInsAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
           slice[st + 8]?, slice[st + 9]?, slice[st + 10]? with
     | some (.shlI tA0 sJ0 3 0xffffffffffffffff),
       some (.addM tA1 a1 b1 0xffffffffffffffff),
-      some (.subI sJ2d sJ2s 1 0xffffffffffffffff),
+      some ins2,
       some (.st8 sVal3 tA3),
       some (.jeqI sJ4 0 exitPc),
-      some (.subI tV5 sJ5 1 0xffffffffffffffff),
+      some ins5,
       some (.shlI tV6d tV6s 3 0xffffffffffffffff),
       some (.addM tV7d a7 b7 0xffffffffffffffff),
       some (.ld8 sVal8 tV8 0xffffffffffffffff),
       some (.lshrI tK9 sVal9 sh),
       some (.jult sKey10 tK10 backPc) =>
-      match sortCommArg? a1 b1 tA0, sortCommArg? a7 b7 tV6d with
-      | some sBase1, some sBase7 =>
-        if e ≤ exitPc.toNat then
+      match sortDec1? ins2, sortDec1? ins5,
+            sortCommArg? a1 b1 tA0, sortCommArg? a7 b7 tV6d with
+      | some (sJ2d, sJ2s, m2), some (tV5, sJ5, m5), some sBase1, some sBase7 =>
+        if m2 == 0xffffffffffffffff && m5 == 0xffffffffffffffff && e ≤ exitPc.toNat then
           let exitOff := exitPc.toNat - e
           let fallOk : Bool := sortShiftFallOk slice st exitPc exitOff
           let exitLive := liveIn.getD exitOff #[]
@@ -730,7 +739,7 @@ def checkSortShiftInsAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
             }
           else none
         else none
-      | _, _ => none
+      | _, _, _, _ => none
     | _, _, _, _, _, _, _, _, _, _, _ => none
 
 /-- Check fallthrough or trailing `jmp exitPc` after the `mov sPp, sP` restore block of
@@ -772,55 +781,58 @@ def checkHeapSiftUpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array
       some (.st4x sPv2 sHp2 sP2 0),
       some (.st4x sP3 sPs3 sPv3 0),
       some (.jeqI sPp4 0 exitPc),
-      some (.subI tSub5 sPp5 1 subMask),
+      some ins5,
       some (.lshrI tNext6 tSub6 1),
       some (.ld4x sPv7 sHp7 tNext7 0 0xffffffff),
       some (.juge sPv8 sNvars8 exitPc2),
       some (.mov sP9 sPp9),
       some (.mov sPp10 tNext10),
       some (.jmp backPc) =>
-      if e ≤ restorePc.toNat && e ≤ exitPc.toNat then
-        let restoreOff := restorePc.toNat - e
-        let exitOff := exitPc.toNat - e
-        match slice[restoreOff]? with
-        | some (.mov sPpR sPR) =>
-          let exitLive := liveIn.getD exitOff #[]
-          let pcsOk :=
-            exitPc2 == exitPc && backPc.toNat == e + st &&
-            restoreOff < slice.size && exitOff < slice.size &&
-            heapRestoreFallOk slice restoreOff exitPc exitOff &&
-            exitLive.size == ns
-          let maskOk := subMask == 0xffffffff || subMask == 0xffffffffffffffff
-          let regsOk :=
-            tSc1 == tSc0 &&
-            sPv2 == sPv0 && sPv3 == sPv0 && sPv7 == sPv0 && sPv8 == sPv0 &&
-            sP3 == sP2 && sP9 == sP2 && sPR == sP2 &&
-            sHp7 == sHp2 &&
-            sPp5 == sPp4 && sPp9 == sPp4 && sPp10 == sPp4 && sPpR == sPp4 &&
-            tSub6 == tSub5 && tNext7 == tNext6 && tNext10 == tNext6
-          let slots : List Slot :=
-            [sP2, sPp4, sPv0, sHp2, sPs3, sSc0, sNvars8, sVsc1, tSc0, tSub5, tNext6]
-          let boundsOk := slots.all (·.toNat < ns)
-          let written : List Slot := [sP2, sPp4, sPv0, tSc0, tSub5, tNext6]
-          let ro : List Slot := [sHp2, sPs3, sSc0, sNvars8, sVsc1]
-          let roDisj := written.all (fun w => ro.all (fun r => w != r))
-          let coreDisj :=
-            sP2 != sPp4 && sP2 != sPv0 && sPp4 != sPv0 &&
-            tSc0 != sP2 && tSc0 != sPp4 && tSc0 != sPv0 &&
-            tSub5 != sPp4 &&
-            tNext6 != sP2 && tNext6 != sPp4 && tNext6 != sPv0
-          let deadSlots : List Slot := [sP2, sPv0, tSc0, tSub5, tNext6]
-          let deadOk := deadSlots.all (fun t => !(exitLive.getD t.toNat false))
-          if pcsOk && maskOk && regsOk && boundsOk && roDisj && coreDisj && deadOk then
-            some {
-              sP := sP2, sPp := sPp4, sPv := sPv0,
-              sHp := sHp2, sPs := sPs3, sSc := sSc0,
-              sNvars := sNvars8, sVsc := sVsc1,
-              headerOff := st, exitOff := exitOff
-            }
-          else none
-        | _ => none
-      else none
+      match sortDec1? ins5 with
+      | some (tSub5, sPp5, subMask) =>
+        if e ≤ restorePc.toNat && e ≤ exitPc.toNat then
+          let restoreOff := restorePc.toNat - e
+          let exitOff := exitPc.toNat - e
+          match slice[restoreOff]? with
+          | some (.mov sPpR sPR) =>
+            let exitLive := liveIn.getD exitOff #[]
+            let pcsOk :=
+              exitPc2 == exitPc && backPc.toNat == e + st &&
+              restoreOff < slice.size && exitOff < slice.size &&
+              heapRestoreFallOk slice restoreOff exitPc exitOff &&
+              exitLive.size == ns
+            let maskOk := subMask == 0xffffffff || subMask == 0xffffffffffffffff
+            let regsOk :=
+              tSc1 == tSc0 &&
+              sPv2 == sPv0 && sPv3 == sPv0 && sPv7 == sPv0 && sPv8 == sPv0 &&
+              sP3 == sP2 && sP9 == sP2 && sPR == sP2 &&
+              sHp7 == sHp2 &&
+              sPp5 == sPp4 && sPp9 == sPp4 && sPp10 == sPp4 && sPpR == sPp4 &&
+              tSub6 == tSub5 && tNext7 == tNext6 && tNext10 == tNext6
+            let slots : List Slot :=
+              [sP2, sPp4, sPv0, sHp2, sPs3, sSc0, sNvars8, sVsc1, tSc0, tSub5, tNext6]
+            let boundsOk := slots.all (·.toNat < ns)
+            let written : List Slot := [sP2, sPp4, sPv0, tSc0, tSub5, tNext6]
+            let ro : List Slot := [sHp2, sPs3, sSc0, sNvars8, sVsc1]
+            let roDisj := written.all (fun w => ro.all (fun r => w != r))
+            let coreDisj :=
+              sP2 != sPp4 && sP2 != sPv0 && sPp4 != sPv0 &&
+              tSc0 != sP2 && tSc0 != sPp4 && tSc0 != sPv0 &&
+              tSub5 != sPp4 &&
+              tNext6 != sP2 && tNext6 != sPp4 && tNext6 != sPv0
+            let deadSlots : List Slot := [sP2, sPv0, tSc0, tSub5, tNext6]
+            let deadOk := deadSlots.all (fun t => !(exitLive.getD t.toNat false))
+            if pcsOk && maskOk && regsOk && boundsOk && roDisj && coreDisj && deadOk then
+              some {
+                sP := sP2, sPp := sPp4, sPv := sPv0,
+                sHp := sHp2, sPs := sPs3, sSc := sSc0,
+                sNvars := sNvars8, sVsc := sVsc1,
+                headerOff := st, exitOff := exitOff
+              }
+            else none
+          | _ => none
+        else none
+      | none => none
     | _, _, _, _, _, _, _, _, _, _, _, _ => none
 
 /-- Recognize either a keyed `u64` insertion-sort shift loop or a binary-heap sift-up loop at

@@ -293,7 +293,6 @@ public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0GrindLemmas
 public import LeanQbe.T.Logic.C0GrindSyntax
 public import LeanQbe.T.Logic.C0GrindTactics
-public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0Switch
@@ -543,7 +542,6 @@ public import LeanQbe.T.RegaLemmas
 public import LeanQbe.T.RegaLemmas0
 public import LeanQbe.T.RegaLemmas1
 public import LeanQbe.T.RegaLemmas2
-public import LeanQbe.T.RegaLemmas3
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RegaLemmas3c
@@ -592,6 +590,7 @@ public import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
+public import LeanQbe.T.Std.Alloc.Proofs.Lib.Unlink
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.MemOps
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.Tables
 public import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_calloc
@@ -632,6 +631,7 @@ public import LeanQbe.T.Std.Containers.Proofs.BinaryHeap
 public import LeanQbe.T.Std.Containers.Proofs.BitSet
 public import LeanQbe.T.Std.Containers.Proofs.BitSetBase
 public import LeanQbe.T.Std.Containers.Proofs.Cert
+public import LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 public import LeanQbe.T.Std.Containers.Proofs.ExecKit
 public import LeanQbe.T.Std.Containers.Proofs.HashMap
 public import LeanQbe.T.Std.Containers.Proofs.RingBuf
@@ -651,6 +651,7 @@ public import LeanQbe.T.Std.Containers.Src.HashMap
 public import LeanQbe.T.Std.Containers.Src.RingBuf
 public import LeanQbe.T.Std.Containers.Src.Vec
 public import LeanQbe.T.StepSimp
+public import LeanQbe.T.StepSimpAttr
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.TailDup

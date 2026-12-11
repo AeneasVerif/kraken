@@ -51,20 +51,20 @@ sites). -/
 @[expose] public def ALLOC_LOCK_ADDR : BitVec 32 := 0x6100_0008#32
 
 /-- Map `Boot0Aperture` to `Arch/Soc/AxiTypes.AxiAperture`. -/
-@[expose] public def Boot0Aperture.toAxiAperture : Boot0Aperture → AxiAperture
+public def Boot0Aperture.toAxiAperture : Boot0Aperture → AxiAperture
   | .m0     => .m0
   | .m1     => .m1
   | .m2     => .m2
   | .decerr => .decerr
 
 /-- PMA IO region (`PA[31:28] ∈ {4, 5} ∪ {A..F}`), matching `Arch/Soc/AddrMap.isIoRange`. -/
-@[expose] public def isIoRangeSpec (pa : BitVec 32) : Bool :=
+public def isIoRangeSpec (pa : BitVec 32) : Bool :=
   let hi3 := pa.extractLsb' 29 3
   hi3 == 2#3 || (hi3.getLsbD 2 && (hi3.getLsbD 1 || hi3.getLsbD 0))
 
 /-- CSR bridge address-range hit (`PA[31:18] == 0x3800`, i.e. `0xE000_0000..0xE003_FFFF`),
 matching `Arch/Soc/AddrMap.isCsrBridgeWordAddr`. -/
-@[expose] public def isCsrBridgeAddrSpec (pa : BitVec 32) : Bool :=
+public def isCsrBridgeAddrSpec (pa : BitVec 32) : Bool :=
   pa.extractLsb' 18 14 == 0x3800#14
 
 /-- Live Quartz evaluation of Baochip-1x's `1 → 3` AXI4 crossbar decoder (`Arch/Soc/AddrMap`). -/
@@ -87,7 +87,7 @@ public abbrev hwCsrBankId (pa : BitVec 32) : Nat :=
   (pa.extractLsb' 12 6).toNat
 
 /-- All `19` external M0 (`p_axi_*`) peripheral bases referenced by `bao1x-boot0.img`. -/
-@[expose] public def boot0M0Bases : List (BitVec 32) :=
+public def boot0M0Bases : List (BitVec 32) :=
   [ HW_RRC_BASE
   , HW_CORESUB_SRAMTRM_BASE
   , HW_SEG_LKEY_MEM
@@ -110,15 +110,15 @@ public abbrev hwCsrBankId (pa : BitVec 32) : Nat :=
 
 /-- All `4` on-chip M1 (`CsrSubsys`) peripheral bases referenced by `bao1x-boot0.img` paired with
 their canonical `Arch/Soc/AddrMap` CSR bank IDs (`2`, `9`, `11`, `28`). -/
-@[expose] public def boot0M1BasesWithBank : List (BitVec 32 × Nat) :=
+public def boot0M1BasesWithBank : List (BitVec 32 × Nat) :=
   [ (HW_COREUSER_BASE,   AddrMap.bankCoreUser)
   , (HW_IRQARRAY13_BASE, AddrMap.bankIrqArray13)
   , (HW_IRQARRAY15_BASE, AddrMap.bankIrqArray15)
   , (HW_TIMER0_BASE,     AddrMap.bankCramsocTimer) ]
 
-/-- All `8` M2 cacheable memory regions referenced by `bao1x-boot0.img` (RRAM partitions, OWC,
+/-- All `8` M2 regions in `Boot0Header` (RRAM partitions, OWC,
 IFR, Main SRAM, and allocator spinlock `0x6100_0008`). -/
-@[expose] public def boot0M2Regions : List (BitVec 32) :=
+public def boot0M2Regions : List (BitVec 32) :=
   [ BOOT0_START
   , BOOT1_START
   , LOADER_START
@@ -548,8 +548,8 @@ private theorem rvcDecomp_hint_lui (c : BitVec 16)
       Rv32DecodeRef.encU (BitVec.signExtend 20 (c.extractLsb' 12 1 ++ c.extractLsb' 2 5)) 0#5
         Rv32DecodeRef.opLui := by
     unfold DecodeSpecs.rvcDecompEval Arch.VexRiscv.Decode.rvcDecompBody Rv32DecodeRef.encU
-    simp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, bv1_ofBool_ne_zero,
-      hq, hf, hrd]
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+    simp only [bv1_ofBool_ne_zero, hq, hf, hrd]
     simp
   refine ⟨hDecomp.trans hExp.symm, ?_⟩
   rw [hExp, DecodeSpecs.rv32Legal_eq_isa]

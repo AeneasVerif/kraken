@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_vector_sift
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -35,17 +34,13 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Watch
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
-private def WsortHoleParent (wvec ws : List (BitVec 32)) (lo n root : Nat) : Prop :=
-  lo ≤ root ∧ root < n ∧
-  ∀ c, c = 2 * root + 1 ∨ c = 2 * root + 2 → c < n → root ≠ lo →
-    watchOff wvec (wsVal ws c) ≤ watchOff wvec (wsVal ws ((root - 1) / 2))
+private abbrev WsortHoleParent (wvec ws : List (BitVec 32)) (lo n root : Nat) : Prop :=
+  NatHoleParent (fun ys k => watchOff wvec (ys[k]?.getD 0#32).toNat) ws lo n root
 
-private def WsortMaxHeapExcept (wvec ws : List (BitVec 32)) (lo n root : Nat) : Prop :=
-  ∀ i, lo ≤ i → i < n → i ≠ root →
-    let p := watchOff wvec (wsVal ws i)
-    (2 * i + 1 < n → watchOff wvec (wsVal ws (2 * i + 1)) ≤ p) ∧
-    (2 * i + 2 < n → watchOff wvec (wsVal ws (2 * i + 2)) ≤ p)
+private abbrev WsortMaxHeapExcept (wvec ws : List (BitVec 32)) (lo n root : Nat) : Prop :=
+  NatMaxHeapExcept (fun ys k => watchOff wvec (ys[k]?.getD 0#32).toNat) ws lo n root
 
 private theorem wsortMaxHeap_sift_done {wvec ws : List (BitVec 32)} {lo n root : Nat}
     (hmax : WsortMaxHeapExcept wvec ws lo n root)
@@ -53,8 +48,8 @@ private theorem wsortMaxHeap_sift_done {wvec ws : List (BitVec 32)} {lo n root :
       watchOff wvec (wsVal ws (2 * root + 1)) ≤ watchOff wvec (wsVal ws root))
     (h2 : 2 * root + 2 < n →
       watchOff wvec (wsVal ws (2 * root + 2)) ≤ watchOff wvec (wsVal ws root)) :
-    WsortMaxHeap wvec ws lo n := fun i hlo hi =>
-  if hir : i = root then hir ▸ ⟨h1, h2⟩ else hmax i hlo hi hir
+    WsortMaxHeap wvec ws lo n :=
+  natMaxHeap_sift_done hmax h1 h2
 
 private theorem wsort_sift_step {wvec ws : List (BitVec 32)} {lo n root ch : Nat}
     (hlo : lo ≤ root) (hch : ch < n) (hrel : ch = 2 * root + 1 ∨ ch = 2 * root + 2)
@@ -68,55 +63,9 @@ private theorem wsort_sift_step {wvec ws : List (BitVec 32)} {lo n root ch : Nat
       (2 * root + 2 < n →
         watchOff wvec (wsVal ws (2 * root + 2)) ≤ watchOff wvec (wsVal ws ch))) :
     WsortMaxHeapExcept wvec (swapIdx ws root ch) lo n ch ∧
-    WsortHoleParent wvec (swapIdx ws root ch) lo n ch := by
-  let ws' := swapIdx ws root ch
-  let key : List (BitVec 32) → Nat → Nat := fun xs k => watchOff wvec (wsVal xs k)
-  have hk_root : key ws' root = key ws ch := by simp [key, ws', wsVal_swap hil hjl]
-  have hk_ch : key ws' ch = key ws root := by
-    have : root < ch := by omega
-    simp [key, ws', wsVal_swap hil hjl, show ch ≠ root by omega]
-  have hk_other : ∀ k, k ≠ root → k ≠ ch → key ws' k = key ws k := fun k hkr hkc => by
-    simp [key, ws', wsVal_swap hil hjl, hkr, hkc]
-  have hrc : root < ch := by omega
-  have hpar_ch : (ch - 1) / 2 = root := by omega
-  dsimp only [key] at hk_root hk_ch hk_other
-  refine ⟨fun i hloi hi hich => ?_, ⟨by omega, hch, fun c hc hc_lt _ => ?_⟩⟩
-  · change (2 * i + 1 < n → key ws' (2 * i + 1) ≤ key ws' i) ∧
-      (2 * i + 2 < n → key ws' (2 * i + 2) ≤ key ws' i)
-    dsimp only [key]
-    by_cases hir : i = root
-    · subst hir; rw [hk_root]
-      refine ⟨fun hc1 => ?_, fun hc2 => ?_⟩
-      · by_cases h1c : 2 * i + 1 = ch
-        · rw [h1c, hk_ch]; omega
-        · rw [hk_other _ (by omega) h1c]; exact hmaxch.1 hc1
-      · by_cases h2c : 2 * i + 2 = ch
-        · rw [h2c, hk_ch]; omega
-        · rw [hk_other _ (by omega) h2c]; exact hmaxch.2 hc2
-    · rw [hk_other i hir hich]; have hold := hmax i hloi hi hir
-      refine ⟨fun hc1 => ?_, fun hc2 => ?_⟩
-      · by_cases h1c : 2 * i + 1 = ch
-        · have : (ch - 1) / 2 = i := by rw [← h1c]; omega
-          omega
-        · by_cases h1r : 2 * i + 1 = root
-          · rw [h1r, hk_root]
-            have hpr : (root - 1) / 2 = i := by rw [← h1r]; omega
-            rw [← hpr]; exact hpar.2.2 ch hrel hch (by omega)
-          · rw [hk_other _ h1r h1c]; exact hold.1 hc1
-      · by_cases h2c : 2 * i + 2 = ch
-        · have : (ch - 1) / 2 = i := by rw [← h2c]; omega
-          omega
-        · by_cases h2r : 2 * i + 2 = root
-          · rw [h2r, hk_root]
-            have hpr : (root - 1) / 2 = i := by rw [← h2r]; omega
-            rw [← hpr]; exact hpar.2.2 ch hrel hch (by omega)
-          · rw [hk_other _ h2r h2c]; exact hold.2 hc2
-  · change key ws' c ≤ key ws' ((ch - 1) / 2)
-    dsimp only [key]; rw [hpar_ch, hk_root, hk_other c (by omega) (by omega)]
-    have hmch := hmax ch (by omega) hch (by omega)
-    rcases hc with rfl | rfl
-    · exact hmch.1 hc_lt
-    · exact hmch.2 hc_lt
+    WsortHoleParent wvec (swapIdx ws root ch) lo n ch :=
+  natMaxHeap_sift_step 0#32 (fun x => watchOff wvec x.toNat) hlo hch hrel hil hjl hmax hpar hlt
+    hmaxch
 
 /-- FrameCalc WP soundness proof for `kissat_vector_sift`. -/
 public theorem kissat_vector_sift_wp (Γ : Env) :

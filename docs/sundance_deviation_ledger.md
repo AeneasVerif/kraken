@@ -7,11 +7,11 @@
   rules, modeled structurally on [kissat_deviation_ledger.md](kissat_deviation_ledger.md) and
   aligned with [sundance_fidelity_spec.md](reports/sundance_fidelity_spec.md).
 - **Sundance Modules Covered:**
-  - Verified native checker (`SundanceCheck`): [Check/Header.lean](../LeanQbe/T/Examples/Sundance/Check/Header.lean),
-    [Check/Full.lean](../LeanQbe/T/Examples/Sundance/Check/Full.lean),
-    [Check/SubBvpLrat.lean](../LeanQbe/T/Examples/Sundance/Check/SubBvpLrat.lean), and
-    [Check/SubCcLfk.lean](../LeanQbe/T/Examples/Sundance/Check/SubCcLfk.lean)
-    (`0x0088` `SubArt` consolidated in [Cpc/CheckCore/Src/SubArt.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubArt.lean)).
+  - Verified native checker (`CheckCoreExt`): [Cpc/CheckCore/Src/Header.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/Header.lean),
+    [Cpc/CheckCore/Src/SubAcCrpLia.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean),
+    [Cpc/CheckCore/Src/SubBvpLrat.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean),
+    [Cpc/CheckCore/Src/SubCcLfk.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean), and
+    [Cpc/CheckCore/Src/SubArt.lean](../LeanQbe/T/Examples/Cpc/CheckCore/Src/SubArt.lean).
   - Native solver & certificate emission (`Sundance/Src`):
     [Src/Header.lean](../LeanQbe/T/Examples/Sundance/Src/Header.lean),
     [Src/Cnf.lean](../LeanQbe/T/Examples/Sundance/Src/Cnf.lean),

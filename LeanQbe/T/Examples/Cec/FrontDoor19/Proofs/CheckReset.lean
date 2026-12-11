@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
+public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.InitCtx
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Src.CheckReset
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Inv
@@ -1132,5 +1133,60 @@ public theorem fd19_check_resets_wp (Γ : Env)
   · intro _
     rw [wp_ret]
     exact hQ false lnxt0' m0 hL0Len' (fun h => by cases h) (by framecalc using hmScan)
+
+/-! ## 4. `fd19_init_ctx` Instantiation via Shared `fd_init_ctx_wp_of` -/
+
+private theorem sep_perm19 {P Q : Mem 64 → Prop} (hEq : P = Q) {m : Mem 64} (hm : P m) : Q m :=
+  hEq ▸ hm
+
+/-- FrameCalc V2 WP soundness for `fd19_init_ctx` instantiated from `fd_init_ctx_wp_of`. -/
+public theorem fd19_init_ctx_wp (Γ : Env)
+    (hParseHdr : Γ.Has "fd19_parse_hdr" fd19ParseHdrSpec)
+    (hScanRmap : Γ.Has "fd_scan_rmap" fdScanRmapSpec)
+    (hSetupLayout : Γ.Has "fd_setup_layout" fdSetupLayoutSpec)
+    (hCheckResets : Γ.Has "fd19_check_resets" fd19CheckResetsSpec) :
+    ∀ xs m Q X, fd19InitCtxSpec xs m Q X → Func.wp Γ fd19_init_ctx_body xs m Q X :=
+  fd_init_ctx_wp_of AigerHdr19.toAigerHdr "fd19_parse_hdr"
+    (fun bs hdr pos tail => parseAigerHdr19 bs = some (hdr, pos) ∧ hdr.C = 0 ∧ tail)
+    (fun bs hdr pos => parseAigerHdr19 bs = some (hdr, pos) ∧ hdr.C = 0)
+    (fun _ _ cx =>
+      Expr.call "fd19_check_resets" (as := [i64]) (bs := [.bool]) (Arg.var cx, ()) fun p =>
+        Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.var cx, ())) (Expr.ret (Arg.imm 0, ())))
+    _ (fun ⟨h1, h2, h3⟩ => ⟨⟨h1, h2⟩, h3⟩)
+    (fun ⟨h, _⟩ =>
+      let p := parseAigerHdr19_props h
+      ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.2.2.2.2.1⟩)
+    Γ hParseHdr hScanRmap hSetupLayout
+    (fun descPtr cxPtr d aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1
+        hdr0 hdr1 rm s R Q _ m hQFail hQOk hCxNz hBase
+        ⟨hH0, hC0⟩ ⟨hH1, hC1⟩ hWp hWc hA0p hA1p hRmp hm => by
+      have hInit19 : Fd19InitOk s cxPtr aig0Bs aig1Bs rmapBs cec2Bs
+          piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
+        ⟨⟨_, hH0⟩, ⟨_, hH1⟩, hC0, hC1, hBase.2.2⟩
+      apply wp_call_of_spec; apply hCheckResets
+      dsimp only [vals, Arg.val]
+      refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
+        hdr0, hdr1, rm, (cecPairDescMem descPtr d ⋆ R), hInit19,
+        by rw [hA0p, hA1p, hRmp]; exact sep_perm19 (by ac_rfl) hm, ?_⟩
+      intro okC lnxt0' m6 hLn0' hCOk hm6
+      rw [hA0p, hA1p, hRmp] at hm6
+      rcases fdInitBase_buf_lens hBase with ⟨hCL, hPiL, hR1L, _, hO0L, hL1L, hO1L, _⟩
+      have hBase' := fdInitBase_with_bufs hBase hCL hPiL hR1L hLn0' hO0L hL1L hO1L
+      rw [wp_jnz]; constructor
+      · intro hOkC
+        dsimp only [Arg.val] at hOkC
+        obtain ⟨ln0, lr0, p20, ln1, lr1, p21, hLat0, hLat1, hReset⟩ := hCOk hOkC
+        rw [wp_ret]
+        exact hQOk cxPtr s cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1
+          hdr0 hdr1 rm ln0 lr0 p20 ln1 lr1 p21 m6 hCxNz
+          ⟨⟨_, hH0⟩, ⟨_, hH1⟩, hC0, hC1, hBase'.2.2⟩ hH0 hH1 hLat0 hLat1 hReset
+          hWp hWc hA0p hA1p hRmp (sep_perm19 (by ac_rfl) hm6)
+      · intro _
+        obtain ⟨workBs', hWLen', _, hmF2⟩ := fd_arena_collapse_base (m := m6) hBase' hWp hWc
+          (R := cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
+            bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)
+          (sep_perm19 (by ac_rfl) hm6)
+        rw [wp_ret]
+        exact hQFail workBs' m6 hWLen' (sep_perm19 (by ac_rfl) hmF2))
 
 end LeanQbe.T.Examples.Cec.FrontDoor19.Proofs

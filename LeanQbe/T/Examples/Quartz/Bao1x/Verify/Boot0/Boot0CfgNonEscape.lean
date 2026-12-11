@@ -26,7 +26,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-@[expose] public section
+public section
 /-- Landmark address of `_start_trap` (Bao1x M-mode IRQ/trap vector installed at `0x6000_3684`). -/
 def PC_START_TRAP : BitVec 32 := 0x6000_22ce#32
 /-- Unique `MRET` instruction address in the entire `93,296`-byte `bao1x-boot0.img`. -/
@@ -107,7 +107,7 @@ theorem bao1xBoot0_rodata_tables_and_mtvec_exact :
 vtable calls/tail-calls, and the `1` `MRET` at `0x6000_2368`).
 All `798` `AUIPC+JALR` direct pairs, all `3,005` direct jumps/branches, both `mtvec` writes,
 and all synchronous traps are **100% discharged unconditionally** without any hypothesis! -/
-def Boot0IndirectDiscipline (st : MmioState 32) : Prop :=
+@[expose] def Boot0IndirectDiscipline (st : MmioState 32) : Prop :=
   let pc := pc32 st
   let off := pc.toNat - BOOT0_START.toNat
   (boot0FetchDecode pc = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) →

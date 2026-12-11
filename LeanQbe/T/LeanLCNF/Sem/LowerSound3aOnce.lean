@@ -868,6 +868,31 @@ private theorem hArrayPrimWp_globalsPres {op : String} {as : List Word}
     HArrayPrimWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
   gp_globals_pres
 
+private theorem hArrMkBody_globalsPres {wlist : Word} {K : HPost} {X : HXPost} {σ : HState}
+    (h : hArrMkBody wlist K X σ) :
+    hArrMkBody wlist (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
+
+private theorem hArrToListBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
+    (h : hArrToListBody wa K σ) :
+    hArrToListBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
+  gp_globals_pres
+
+private theorem hArrReplicateBody_globalsPres {wn wv : Word} {K : HPost} {X : HXPost} {σ : HState}
+    (h : hArrReplicateBody wn wv K X σ) :
+    hArrReplicateBody wn wv (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
+
+private theorem hArrPopBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
+    (h : hArrPopBody wa K σ) :
+    hArrPopBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
+  gp_globals_pres
+
+private theorem hArrSwapBody_globalsPres {cb : Bool} {wa wi wj : Word} {K : HPost} {X : HXPost}
+    {σ : HState} (h : hArrSwapBody cb wa wi wj K X σ) :
+    hArrSwapBody cb wa wi wj (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
+
 private theorem hArrayPrimExtWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HArrayPrimExtWp op as K X σ) :
     HArrayPrimExtWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
@@ -876,6 +901,21 @@ private theorem hArrayPrimExtWp_globalsPres {op : String} {as : List Word}
 private theorem hByteArrayPrimWp_globalsPres {op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HByteArrayPrimWp op as K X σ) :
     HByteArrayPrimWp op as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
+
+private theorem hBaMkBody_globalsPres {wa : Word} {K : HPost} {σ : HState}
+    (h : hBaMkBody wa K σ) :
+    hBaMkBody wa (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
+  gp_globals_pres
+
+private theorem hBaDataBody_globalsPres {wba : Word} {K : HPost} {X : HXPost} {σ : HState}
+    (h : hBaDataBody wba K X σ) :
+    hBaDataBody wba (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
+
+private theorem hBaSetBody_globalsPres {ub : BitVec 64} {wba wi wb : Word} {K : HPost} {σ : HState}
+    (h : hBaSetBody ub wba wi wb K σ) :
+    hBaSetBody ub wba wi wb (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
   gp_globals_pres
 
 private theorem hByteArrayPrimExtWp_globalsPres {op : String} {as : List Word}
@@ -900,320 +940,45 @@ private theorem hStringPosOp_globalsPres {op : BitVec 64} {rw : Nat} {ws wi we :
   gp_globals_pres
 
 private theorem hStrToList_globalsPres {w0 : Word} {K : HPost} {σ : HState}
-    (h : match w0.toBV64? with
-      | none => False
-      | some s =>
-        ∃ sObj ∈ σ.objs, sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-          (sObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs ∧
-            RcSound s σ.objs) ∧
-          let cps := utf8DecodeFrom (strPayload sObj) 0
-          24 * cps.length ≤ σ.st.rem ∧
-          ∀ res st' resObjs objs',
-            st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            ExclListMem res cps resObjs → DecObjRel s σ.objs objs' →
-            K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }) :
-    match w0.toBV64? with
-      | none => False
-      | some s =>
-        ∃ sObj ∈ σ.objs, sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-          (sObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs ∧
-            RcSound s σ.objs) ∧
-          let cps := utf8DecodeFrom (strPayload sObj) 0
-          24 * cps.length ≤ σ.st.rem ∧
-          ∀ res st' resObjs objs',
-            st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-            ExclListMem res cps resObjs → DecObjRel s σ.objs objs' →
-            GlobalsPres σ { σ with st := st', objs := resObjs ++ objs' } ∧
-              K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' } := by
-  cases hw0 : w0.toBV64? with
-  | none => rw [hw0] at h; cases h
-  | some _ =>
-    rw [hw0] at h; dsimp only at h ⊢
-    rcases h with ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem, hk⟩
-    exact ⟨sObj, hso, hsa, hsc, hwf, hrc, hmem,
-      fun res st' resObjs objs' h1 h2 h3 h4 =>
-        ⟨globalsPres_append_dec h1 h4, hk res st' resObjs objs' h1 h2 h3 h4⟩⟩
+    (h : hStrToListBody w0 K σ) :
+    hStrToListBody w0 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
+  gp_globals_pres
 
 private theorem hStrOfList_globalsPres {w0 : Word} {K : HPost} {X : HXPost} {σ : HState}
-    (h : match w0.toBV64? with
-      | none => False
-      | some cs =>
-        ∃ cps, IsListInHeap σ.objs cs cps ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-          (cs ≠ 1#64 → ∃ o ∈ σ.objs, o.addr = cs ∧
-            (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-              lcnfHeapClosed σ.objs ∧ RcSound cs σ.objs)) ∧
-          let bs := utf8EncodeList cps
-          if strMaxCap ≤ bs.length then X panicCapCode σ
-          else
-            canAllocBytes σ.st (strAllocBytes (bs.length + 1)) ∧
-            ∀ r st' objs',
-              r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-              let rObj := mkStrObj r 1#32 (bs.length + 1) bs (cps.length % 2 ^ 64)
-              StrCanon rObj → DecObjRel cs σ.objs objs' →
-              K (Word.i64 r) { σ with st := st', objs := rObj :: objs' }) :
-    match w0.toBV64? with
-      | none => False
-      | some cs =>
-        ∃ cps, IsListInHeap σ.objs cs cps ∧ (∀ o ∈ σ.objs, o.Wf) ∧
-          (cs ≠ 1#64 → ∃ o ∈ σ.objs, o.addr = cs ∧
-            (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
-              lcnfHeapClosed σ.objs ∧ RcSound cs σ.objs)) ∧
-          let bs := utf8EncodeList cps
-          if strMaxCap ≤ bs.length then X panicCapCode σ
-          else
-            canAllocBytes σ.st (strAllocBytes (bs.length + 1)) ∧
-            ∀ r st' objs',
-              r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-              let rObj := mkStrObj r 1#32 (bs.length + 1) bs (cps.length % 2 ^ 64)
-              StrCanon rObj → DecObjRel cs σ.objs objs' →
-              GlobalsPres σ { σ with st := st', objs := rObj :: objs' } ∧
-                K (Word.i64 r) { σ with st := st', objs := rObj :: objs' } := by
-  cases hw0 : w0.toBV64? with
-  | none => rw [hw0] at h; cases h
-  | some _ =>
-    rw [hw0] at h; dsimp only at h ⊢
-    rcases h with ⟨cps, hl, hwf, hrc, hrest⟩
-    refine ⟨cps, hl, hwf, hrc, ?_⟩
-    try dsimp only at hrest ⊢
-    by_cases hcap : strMaxCap ≤ (utf8EncodeList cps).length
-    · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
-    · rw [ite_eq_right hcap] at hrest ⊢
-      exact ⟨hrest.1, fun r st' objs' h1 h2 h3 h4 h5 h6 =>
-        ⟨globalsPres_cons_dec h3 h6, hrest.2 r st' objs' h1 h2 h3 h4 h5 h6⟩⟩
+    (h : hStrOfListBody w0 K X σ) :
+    hStrOfListBody w0 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
 
 private theorem hStrPush_globalsPres {w0 w1 : Word} {K : HPost} {X : HXPost} {σ : HState}
-    (h : match w0.toBV64?, w1.toBits? 32 with
-      | some s, some c =>
-        ∃ (k : Nat) (hk : k < σ.objs.length),
-          let sObj := σ.objs[k]'hk
-          sObj.addr = s ∧ StrCanon sObj ∧
-          let bs := strPayload sObj ++ utf8EncodeBytes c.toNat
-          if strMaxCap ≤ bs.length then X panicCapCode σ
-          else
-            let inPlace := sObj.rc = 1#32 ∧ bs.length + 1 ≤ sObj.cap
-            let newCap := if inPlace then sObj.cap
-              else strGrowCap sObj.rc sObj.cap (bs.length + 1)
-            (¬ inPlace → canAllocBytes σ.st (strAllocBytes newCap) ∧
-              (sObj.rc = 1#32 → 1 ≤ σ.st.workCap)) ∧
-            ∀ r st',
-              r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-              (inPlace → r = s ∧ st' = σ.st) →
-              let rObj := mkStrObj r 1#32 newCap bs ((sObj.strLen + 1) % 2 ^ 64)
-              StrCanon rObj →
-              let objs' :=
-                if sObj.rc = 1#32 then σ.objs.set k rObj
-                else rObj :: σ.objs.set k (sObj.withRc (decNonExclRc sObj.rc))
-              K (Word.i64 r) { σ with st := st', objs := objs' }
-      | _, _ => False) :
-    match w0.toBV64?, w1.toBits? 32 with
-      | some s, some c =>
-        ∃ (k : Nat) (hk : k < σ.objs.length),
-          let sObj := σ.objs[k]'hk
-          sObj.addr = s ∧ StrCanon sObj ∧
-          let bs := strPayload sObj ++ utf8EncodeBytes c.toNat
-          if strMaxCap ≤ bs.length then X panicCapCode σ
-          else
-            let inPlace := sObj.rc = 1#32 ∧ bs.length + 1 ≤ sObj.cap
-            let newCap := if inPlace then sObj.cap
-              else strGrowCap sObj.rc sObj.cap (bs.length + 1)
-            (¬ inPlace → canAllocBytes σ.st (strAllocBytes newCap) ∧
-              (sObj.rc = 1#32 → 1 ≤ σ.st.workCap)) ∧
-            ∀ r st',
-              r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-              (inPlace → r = s ∧ st' = σ.st) →
-              let rObj := mkStrObj r 1#32 newCap bs ((sObj.strLen + 1) % 2 ^ 64)
-              StrCanon rObj →
-              let objs' :=
-                if sObj.rc = 1#32 then σ.objs.set k rObj
-                else rObj :: σ.objs.set k (sObj.withRc (decNonExclRc sObj.rc))
-              GlobalsPres σ { σ with st := st', objs := objs' } ∧
-                K (Word.i64 r) { σ with st := st', objs := objs' }
-      | _, _ => False := by
-  cases hw0 : w0.toBV64? with
-  | none => rw [hw0] at h; cases h
-  | some _ =>
-    rw [hw0] at h
-    cases hw1 : w1.toBits? 32 with
-    | none => rw [hw1] at h; cases h
-    | some c =>
-      rw [hw1] at h; dsimp only at h ⊢
-      rcases h with ⟨k, hk, ha, hc, hrest⟩
-      refine ⟨k, hk, ha, hc, ?_⟩
-      try dsimp only at hrest ⊢
-      by_cases hcap : strMaxCap ≤ (strPayload σ.objs[k] ++ utf8EncodeBytes c.toNat).length
-      · rw [ite_eq_left hcap] at hrest ⊢; exact hrest
-      · rw [ite_eq_right hcap] at hrest ⊢
-        exact ⟨hrest.1, fun r st' h1 h2 h3 h4 h5 h6 =>
-          ⟨baSetPres_globalsPres hk h3, hrest.2 r st' h1 h2 h3 h4 h5 h6⟩⟩
+    (h : hStrPushBody w0 w1 K X σ) :
+    hStrPushBody w0 w1 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
+  gp_globals_pres
 
 private theorem hStrCompare_globalsPres {w0 w1 : Word} {K : HPost} {σ : HState}
-    (h : match w0.toBV64?, w1.toBV64? with
-      | some s1, some s2 =>
-        if s1 = s2 then K (Word.i8 ((strCmpOpVal 2#64 [] []).setWidth 8)) σ
-        else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
-          ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
-            K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
-      | _, _ => False) :
-    match w0.toBV64?, w1.toBV64? with
-      | some s1, some s2 =>
-        if s1 = s2 then
-          GlobalsPres σ σ ∧ K (Word.i8 ((strCmpOpVal 2#64 [] []).setWidth 8)) σ
-        else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
-          ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
-            GlobalsPres σ σ ∧
-            K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
-      | _, _ => False := by
-  cases hw0 : w0.toBV64? with
-  | none => rw [hw0] at h; cases h
-  | some bv0 =>
-    rw [hw0] at h
-    cases hw1 : w1.toBV64? with
-    | none => rw [hw1] at h; cases h
-    | some bv1 =>
-      rw [hw1] at h; dsimp only at h ⊢
-      by_cases hsq : bv0 = bv1
-      · rw [ite_eq_left hsq] at h ⊢; exact ⟨GlobalsPres.refl σ, h⟩
-      · rw [ite_eq_right hsq] at h ⊢
-        rcases h with ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, hk⟩
-        exact ⟨s1, hs1, ha1, hc1, s2, hs2, ha2, hc2, ⟨GlobalsPres.refl σ, hk⟩⟩
+    (h : hStrCompareBody w0 w1 K σ) :
+    hStrCompareBody w0 w1 (fun r σ' => GlobalsPres σ σ' ∧ K r σ') σ := by
+  gp_globals_pres
 
 private theorem hStringPrimExtWp_globalsPres {parts : List String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} (h : HStringPrimExtWp parts as K X σ) :
     HStringPrimExtWp parts as (fun r σ' => GlobalsPres σ σ' ∧ K r σ') X σ := by
-  by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]
-  · rcases h1 with rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
-      exact hStrToList_globalsPres h)
-  by_cases h2 : parts = ["ofList"] ∨ parts = ["mk"]
-  · rcases h2 with rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
-      exact hStrOfList_globalsPres h)
-  by_cases h3 : parts = ["push"]
-  · subst h3
-    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-    exact hStrPush_globalsPres h
-  by_cases h4 : parts = ["compare"]
-  · subst h4
-    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-    exact hStrCompare_globalsPres h
-  by_cases h5 : parts = ["Pos", "Raw", "get"] ∨ parts = ["Pos", "Raw", "get!"] ∨
-      parts = ["get"] ∨ parts = ["get!"] ∨ parts = ["Internal", "get"]
-  · rcases h5 with rfl | rfl | rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h6 :
-      parts = ["Pos", "Raw", "get'"] ∨ parts = ["get'"] ∨ parts = ["decodeChar"]
-  · rcases h6 with rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h7 : parts = ["Pos", "Raw", "next"] ∨ parts = ["next"] ∨ parts = ["Internal", "next"]
-  · rcases h7 with rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h8 : parts = ["Pos", "Raw", "next'"] ∨ parts = ["Pos", "next"]
-  · rcases h8 with rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h9 :
-      parts = ["Pos", "Raw", "atEnd"] ∨ parts = ["atEnd"] ∨ parts = ["Internal", "atEnd"]
-  · rcases h9 with rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h10 : parts = ["Pos", "Raw", "isValid"]
-  · subst h10
-    rcases as with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim h
-    exact hStringPosOp_globalsPres h
-  by_cases h11 :
-      parts = ["Pos", "Raw", "extract"] ∨ parts = ["extract"] ∨ parts = ["Internal", "extract"]
-  · rcases h11 with rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  by_cases h12 : parts = ["getUTF8Byte"] ∨ parts = ["getUtf8Byte"] ∨
-      parts = ["Internal", "getUTF8Byte"]
-  · rcases h12 with rfl | rfl | rfl <;> (
-      rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
-      exact hStringPosOp_globalsPres h)
-  unfold HStringPrimExtWp HStringPrimExtWp.match_3 at h
-  dsimp only at h
-  rcases parts with _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩
-  · cases h
-  · simp only [List.cons.injEq, and_true, not_or] at h1 h2 h3 h4 h5 h6 h7 h9 h11 h12
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
-    exfalso; revert h
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            first
-              | exact h1.1 hc | exact h1.2 hc | exact h2.1 hc | exact h2.2 hc
-              | exact h3 hc | exact h4 hc | exact h5.2.2.1 hc | exact h5.2.2.2.1 hc
-              | exact h6.2.1 hc | exact h6.2.2 hc | exact h7.2.1 hc | exact h9.2.1 hc
-              | exact h11.2.1 hc | exact h12.1 hc | exact h12.2.1 hc
-              | (subst hc; cases h))
-          (fun _ => ?_))
-  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h7 h8 h9 h11 h12
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
-    exfalso; revert h
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    first
-                      | exact h5.2.2.2.2 rfl hc2 | exact h7.2.2 rfl hc2 | exact h9.2.2 rfl hc2
-                      | exact h11.2.2 rfl hc2 | exact h12.2.2 rfl hc2 | exact h8.2 rfl hc2
-                      | (subst hc2; cases h2))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
-  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h6 h7 h8 h9 h10 h11
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
-    exfalso; revert h
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    subst hc2; revert h2
-                    repeat first
-                      | exact False.elim
-                      | (refine dite_true_false
-                          (fun hc3 h3 => by
-                            first
-                              | exact h5.1 rfl rfl hc3 | exact h5.2.1 rfl rfl hc3
-                              | exact h6.1 rfl rfl hc3 | exact h7.1 rfl rfl hc3
-                              | exact h8.1 rfl rfl hc3 | exact h9.1 rfl rfl hc3
-                              | exact h10 rfl rfl hc3 | exact h11.1 rfl rfl hc3
-                              | (subst hc3; cases h3))
-                          (fun _ => ?_)))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
-  · dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at h
-    exfalso; revert h
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    subst hc2; revert h2
-                    repeat first
-                      | exact False.elim
-                      | (refine dite_true_false
-                          (fun hc3 h3 => by subst hc3; cases h3)
-                          (fun _ => ?_)))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
+  unfold HStringPrimExtWp at h ⊢
+  generalize hStrExtKind? parts = k? at h ⊢
+  rcases k? with _ | k
+  · exact False.elim h
+  · cases k <;> rcases as with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim h
+    · exact hStrToList_globalsPres h
+    · exact hStrOfList_globalsPres h
+    · exact hStrPush_globalsPres h
+    · exact hStrCompare_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
+    · exact hStringPosOp_globalsPres h
 
 private theorem hPrim_wp_uint_eq_once {rt : BitVec 64} {name ty op : String} {as : List Word}
     {K : HPost} {X : HXPost} {σ : HState} {w : Nat}

@@ -126,6 +126,81 @@ def iter_c0_blocks(txt: str, pat: re.Pattern[str] = DEFAULT_C0_BLOCK_RE) -> list
     ]
 
 
+_CRP_RPN_ELAB_RE = re.compile(r"^\s*elab_crp_(bv64|int)_core!\s*$", re.M)
+
+
+def _render_crp_rpn_c0(root: pathlib.Path, profile: str) -> tuple[str, str]:
+    """Render `(block_name, c0_src)` from `CommRing/RpnProgCommon.lean` (`mkCommRingRpnProg`)."""
+    common_txt = (
+        root / "LeanQbe/T/Examples/GrindCheckers/CommRing/RpnProgCommon.lean"
+    ).read_text(encoding="utf-8")
+    str_lit_re = re.compile(r'"((?:\\.|[^"\\])*)"', re.S)
+
+    def _lean_def_str(def_name: str) -> str:
+        m = re.search(rf'def\s+{re.escape(def_name)}\s*:\s*String\s*:=\s*"((?:\\.|[^"\\])*)"', common_txt, re.S)
+        if not m:
+            raise RuntimeError(f"Missing `{def_name}` in CommRing/RpnProgCommon.lean")
+        return unescape_lean_c0_str(m.group(1))
+
+    tmpl = _lean_def_str("commRingRpnArithTemplate") + _lean_def_str("commRingRpnEvalTemplate")
+    bn_src = _lean_def_str("crpIntBnSrc")
+    cfg_name = "bv64RpnProgCfg" if profile == "bv64" else "intRpnProgCfg"
+    cm = re.search(rf"def\s+{cfg_name}\s*:\s*CommRingRpnProgCfg\s+where\n(.*?)(?:\n\n|\n/--|\nend\b)", common_txt, re.S)
+    if not cm:
+        raise RuntimeError(f"Missing `{cfg_name}` in CommRing/RpnProgCommon.lean")
+    fields: dict[str, str | bool] = {"prefixSrc": "", "extraInitHdr": "", "extraInitPool": ""}
+    for fm in re.finditer(r"^  ([A-Za-z0-9_]+)\s*:=\s*(.*?)(?=\n  [A-Za-z0-9_]+\s*:=|\Z)", cm.group(1), re.M | re.S):
+        key, rhs = fm.group(1), fm.group(2).strip()
+        if rhs in ("true", "false"):
+            fields[key] = rhs == "true"
+        elif rhs == "crpIntBnSrc":
+            fields[key] = bn_src
+        else:
+            fields[key] = "".join(unescape_lean_c0_str(sm.group(1)) for sm in str_lit_re.finditer(rhs))
+    tag = str(fields["tag"])
+    fallible = bool(fields["fallibleCombine"])
+    mk_comb = lambda le: (
+        f"  u64 kp1 = crp_{tag}_combine(work, unit, ttop, {le});\n  if (kp1 == 0ULL) {{ return 0ULL; }}\n  u64 k = kp1 - 1ULL;"
+        if fallible else f"  u64 k = crp_{tag}_combine(work, unit, ttop, {le});"
+    )
+    repls = (
+        ("@PREFIX_SRC@", str(fields["prefixSrc"])),
+        ("@TAG@", tag),
+        ("@POOL_UNITS@", str(fields["poolUnits"])),
+        ("@COEF_ZERO@", str(fields["coefZero"])),
+        ("@COEF_ONE@", str(fields["coefOne"])),
+        ("@ADD_SUM_BODY@", str(fields["addSumBody"])),
+        ("@COMB_EMPTY@", "1ULL" if fallible else "0ULL"),
+        ("@COMB_SCAN_CHK@", "\n    if (j == 0ULL) { return 0ULL; }" if fallible else ""),
+        ("@COMB_RET@", "k + 1ULL" if fallible else "k"),
+        ("@OP_NEG_BODY@", str(fields["opNegBody"])),
+        ("@ADDSUB_NEG_BODY@", str(fields["addsubNegBody"])),
+        ("@COMB_CALL_AB@", mk_comb("alen + blen")),
+        ("@MUL_PROD_BODY@", str(fields["mulProdBody"])),
+        ("@COMB_CALL_CNT@", mk_comb("cnt")),
+        ("@OP1_DECODE_STMT@", str(fields["op1DecodeStmt"])),
+        ("@OP1_ZERO_COND@", str(fields["op1ZeroCond"])),
+        ("@OP1_COEF_EXPR@", str(fields["op1CoefExpr"])),
+        ("@MIN_WWORDS@", str(fields["minWwords"])),
+        ("@UNIT_SHIFT@", str(fields["unitShift"])),
+        ("@EXTRA_INIT_HDR@", str(fields["extraInitHdr"])),
+        ("@EXTRA_INIT_POOL@", str(fields["extraInitPool"])),
+    )
+    src = tmpl
+    for k, v in repls:
+        src = src.replace(k, v)
+    return ("crpBv64Core" if profile == "bv64" else "crpIntCore"), src
+
+
+def iter_crp_rpn_blocks(root: pathlib.Path, txt: str) -> list[tuple[int, str, str]]:
+    """Extract `elab_crp_{bv64,int}_core!` blocks rendered from `CommRing/RpnProgCommon.lean`."""
+    out: list[tuple[int, str, str]] = []
+    for m in _CRP_RPN_ELAB_RE.finditer(txt):
+        bname, bsrc = _render_crp_rpn_c0(root, m.group(1))
+        out.append((m.start(), bname, bsrc))
+    return out
+
+
 def strip_local_includes(src: str, hdr_names: set[str]) -> str:
     """Remove `#include "<hdr>"` directives naming already-inlined bundle headers."""
     return "\n".join(
@@ -263,9 +338,10 @@ def dump_c0_tu(
     for rel in rel_files:
         txt = (root / rel).read_text(encoding="utf-8")
         allowed = only_blocks.get(rel) if isinstance(only_blocks, dict) else only_blocks
-        f_blocks = iter_c0_blocks(txt, block_re)
+        f_blocks = [*iter_c0_blocks(txt, block_re), *iter_crp_rpn_blocks(root, txt)]
         if extra_blocks_fn is not None:
-            f_blocks = sorted([*f_blocks, *extra_blocks_fn(txt)], key=lambda x: x[0])
+            f_blocks.extend(extra_blocks_fn(txt))
+        f_blocks.sort(key=lambda x: x[0])
         matched = 0
         for _, bname, body in f_blocks:
             if allowed is not None and bname not in allowed:

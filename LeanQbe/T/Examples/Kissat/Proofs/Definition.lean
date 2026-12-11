@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_certify_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_max_vars
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
@@ -154,5 +154,8 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_find_definition_dir_wp Γ hDefMaxV hExtract hShrink hAssignLvl0⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_dir_wp Γ hEqDir hAnd hIte hFindDefDir⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Definition.fns, Spec.Definition.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

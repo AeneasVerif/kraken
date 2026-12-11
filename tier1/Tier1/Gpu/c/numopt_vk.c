@@ -26,7 +26,8 @@ typedef void    *VkInstance;
 typedef void    *VkPhysicalDevice;
 typedef void   (*PFN_vkVoidFunction)(void);
 
-#define VK_SUCCESS 0
+#define VK_SUCCESS    0
+#define VK_INCOMPLETE 5
 #define VK_MAKE_API_VERSION(v, maj, min, pat) \
   ((((uint32_t)(v)) << 29) | (((uint32_t)(maj)) << 22) | \
    (((uint32_t)(min)) << 12) | ((uint32_t)(pat)))
@@ -314,7 +315,8 @@ int numopt_gpu_probe_caps(NumOptGpuCaps *out_caps) {
     dev_count = 16u;
   }
   VkPhysicalDevice devs[16];
-  if (p_enum_pd(inst, &dev_count, devs) != VK_SUCCESS || dev_count == 0) {
+  VkResult enum_res = p_enum_pd(inst, &dev_count, devs);
+  if ((enum_res != VK_SUCCESS && enum_res != VK_INCOMPLETE) || dev_count == 0) {
     p_destroy_inst(inst, NULL);
     dlclose(lib);
     return 0;

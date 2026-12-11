@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_count_occurrences
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_opts
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_extended
@@ -34,6 +35,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 /-- Small-footprint upstream specification table covering all `extern` callees of `Src.Dense`. -/
@@ -58,67 +60,42 @@ open LeanQbe.T.Examples.Kissat.Src.Dense
 public theorem specs_sigs :
     Spec.Dense.specs.map SpecEntry.sig = Src.Dense.fns.map Fn.sig := rfl
 
+public theorem specs_noExit :
+    Spec.Dense.specs.all SpecEntry.noExit = true := rfl
+
 public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := hDeps.left
   have hExt := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
-      (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+    SpecTable.has_at hExt 0 rfl (by xfree)
+  have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
+    SpecTable.has_at hExt 1 rfl pushWatchSpec_xfree
+  have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
+    SpecTable.has_at hExt 2 rfl assignAtLevelSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-      (List.mem_of_getElem? (i := 3) rfl) backtrackSpec_xfree
+    SpecTable.has_at hExt 3 rfl backtrackSpec_xfree
+  have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
+    SpecTable.has_at hExt 5 rfl searchPropagateSpec_xfree
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-      (List.mem_of_getElem? (i := 6) rfl) Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hExt 6 rfl Spec.PropSearch.flushTrailSpec_xfree
   have hFlushDense : Γ.Has "kissat_flush_trail" flushTrailSpec :=
     fun a m Q X hs => hFlush a m Q X (dense_flushTrail_le_propSearch a m Q X hs)
-  have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
-      (List.mem_of_getElem? (i := 12) rfl) sparseCollectSpec_xfree
-  have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩)
-      (List.mem_of_getElem? (i := 5) rfl) searchPropagateSpec_xfree
-  have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩)
-      (List.mem_of_getElem? (i := 11) rfl) flushBinaryWatchesSpec_xfree
+  have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
+    SpecTable.has_at hExt 7 rfl Spec.Collect.watchLargeClausesSpec_xfree
+  have hFlushConn : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
+    SpecTable.has_at hExt 8 rfl Spec.Collect.flushLargeConnectedSpec_xfree
   have hFlushDedup : Γ.Has "kissat_flush_large_watches_dedup"
       Spec.Collect.flushLargeWatchesDedupSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_flush_large_watches_dedup", [i64], [],
-        Spec.Collect.flushLargeWatchesDedupSpec, true⟩)
-      (List.mem_of_getElem? (i := 9) rfl) Spec.Collect.flushLargeWatchesDedupSpec_xfree
-  have hFlushConn : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_flush_large_connected", [i64], [],
-        Spec.Collect.flushLargeConnectedSpec, true⟩)
-      (List.mem_of_getElem? (i := 8) rfl) Spec.Collect.flushLargeConnectedSpec_xfree
+    SpecTable.has_at hExt 9 rfl Spec.Collect.flushLargeWatchesDedupSpec_xfree
   have hFlushElim : Γ.Has "kissat_flush_elim_large_clauses"
       Spec.Collect.flushElimLargeClausesSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_flush_elim_large_clauses", [i64], [],
-        Spec.Collect.flushElimLargeClausesSpec, true⟩)
-      (List.mem_of_getElem? (i := 10) rfl) Spec.Collect.flushElimLargeClausesSpec_xfree
-  have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_watch_large_clauses", [i64], [],
-        Spec.Collect.watchLargeClausesSpec, true⟩)
-      (List.mem_of_getElem? (i := 7) rfl) Spec.Collect.watchLargeClausesSpec_xfree
-  have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (List.mem_of_getElem? (i := 1) rfl) pushWatchSpec_xfree
-  have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
-      (List.mem_of_getElem? (i := 2) rfl) assignAtLevelSpec_xfree
+    SpecTable.has_at hExt 10 rfl Spec.Collect.flushElimLargeClausesSpec_xfree
+  have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
+    SpecTable.has_at hExt 11 rfl flushBinaryWatchesSpec_xfree
+  have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
+    SpecTable.has_at hExt 12 rfl sparseCollectSpec_xfree
   have hOpts := Spec.Dense.has_kissat_enter_dense_mode_opts hOwn
   have hLit := Spec.Dense.has_kissat_dense_propagate_literal hOwn
   have hDenseProp := Spec.Dense.has_kissat_dense_propagate hOwn
@@ -138,5 +115,8 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_wp Γ hLit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_flush_units_wp Γ hDenseProp hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_mark_removed_clause_wp Γ⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Dense.fns, Spec.Dense.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

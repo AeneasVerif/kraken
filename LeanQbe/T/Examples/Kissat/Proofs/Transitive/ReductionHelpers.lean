@@ -184,14 +184,7 @@ public theorem denseM6CapBounds_of_cfgEq {h h' : FullHdr} (hb : DenseM6CapBounds
   exact { delayed_cap_lt := by rw [hd]; exact hb.delayed_cap_lt
           scratch_cap_lt := by rw [hs]; exact hb.scratch_cap_lt }
 
-public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-public theorem m6ExtW2aRel_trans {e1 e2 e3 : List (BitVec 64)}
-    (h12 : M6ExtW2aRel e1 e2) (h23 : M6ExtW2aRel e2 e3) : M6ExtW2aRel e1 e3 := fun h1 =>
-  let ⟨hi2, hw12⟩ := h12 h1
-  let ⟨hi3, hw23⟩ := h23 hi2
-  ⟨hi3, fun k hk1 hk8 => (hw23 k hk1 hk8).trans (hw12 k hk1 hk8)⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (m6ExtW2aRel_refl m6ExtW2aRel_trans)
 
 /-- Header frame maintained across the reduction loop (`probing` may differ from `h0.probing`). -/
 public structure TransRedLoopFrame (h h' : FullHdr) : Prop where

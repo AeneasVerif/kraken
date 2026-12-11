@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Transitive
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_reduce_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_less
 import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_sort_candidates
@@ -27,6 +28,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Transitive
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 
@@ -55,57 +57,29 @@ public theorem specs_noExit :
     Spec.Transitive.specs.all SpecEntry.noExit = true :=
   Spec.Transitive.specs_noExit
 
-public theorem specs_xfree : ∀ e ∈ Spec.Transitive.specs, Spec.XFree e.spec :=
-  Spec.Transitive.specs_xfree
-
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
   decide
-
-public theorem deps_xfree : ∀ e ∈ deps, Spec.XFree e.spec := by
-  intro e he
-  simp only [deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Spec.Tiers.addTicksSpec_xfree
-  · unfold removeBinWatchCtxSpec; xfree
-  · unfold assignUnitCtxSpec; xfree
-  · unfold backtrackCtxSpec; xfree
-  · unfold prioritizeBinariesCapCtxSpec; xfree
-  · unfold searchPropagateCtxSpec; xfree
-  · unfold defragVectorsCtxSpec; xfree
-  · exact Spec.PropSearch.flushTrailSpec_xfree
 
 /-- Top-level segmented soundness certificate for `Src.Transitive` (`4` functions, `8` deps). -/
 public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := by
   intro Γ hDeps hOwn
   have hTicks : Γ.Has "kissat_add_ticks" Spec.Tiers.addTicksSpec :=
-    hDeps.has (e := ⟨"kissat_add_ticks", [i64, i64], [], Spec.Tiers.addTicksSpec, true⟩)
-      (by simp [deps]) Spec.Tiers.addTicksSpec_xfree
+    SpecTable.has_at hDeps 0 rfl Spec.Tiers.addTicksSpec_xfree
   have hDel : Γ.Has "kissat_remove_binary_watch" (removeBinWatchCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_remove_binary_watch", [i64, i32, i32], [],
-        removeBinWatchCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold removeBinWatchCtxSpec; xfree)
+    SpecTable.has_at hDeps 1 rfl (by unfold removeBinWatchCtxSpec; xfree)
   have hAu : Γ.Has "kissat_assign_unit" (assignUnitCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_assign_unit", [i64, i32], [.bool],
-        assignUnitCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold assignUnitCtxSpec; xfree)
+    SpecTable.has_at hDeps 2 rfl (by unfold assignUnitCtxSpec; xfree)
   have hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold backtrackCtxSpec; xfree)
+    SpecTable.has_at hDeps 3 rfl (by unfold backtrackCtxSpec; xfree)
   have hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_prioritize_binaries", [i64], [.bool],
-        prioritizeBinariesCapCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold prioritizeBinariesCapCtxSpec; xfree)
+    SpecTable.has_at hDeps 4 rfl (by unfold prioritizeBinariesCapCtxSpec; xfree)
   have hProp : Γ.Has "kissat_search_propagate" (searchPropagateCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64],
-        searchPropagateCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold searchPropagateCtxSpec; xfree)
+    SpecTable.has_at hDeps 5 rfl (by unfold searchPropagateCtxSpec; xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec EmpCtx) :=
-    hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsCtxSpec EmpCtx, true⟩)
-      (by simp [deps]) (by unfold defragVectorsCtxSpec; xfree)
+    SpecTable.has_at hDeps 6 rfl (by unfold defragVectorsCtxSpec; xfree)
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
-    hDeps.has (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-      (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+    SpecTable.has_at hDeps 7 rfl Spec.PropSearch.flushTrailSpec_xfree
   have hLess := has_kissat_transitive_less hOwn
   have hSort := has_kissat_transitive_sort_candidates hOwn
   have hLit := has_kissat_transitive_reduce_literal hOwn
@@ -116,5 +90,8 @@ public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_sort_candidates_wp Γ hLess⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_transitive_reduction_wp Γ hBt hPri hSort hLit hProp hDefrag hFlush⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Transitive.fns, Spec.Transitive.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Transitive

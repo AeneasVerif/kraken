@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Header, Array-Length & `ArrSet` Helpers for `Proofs.Dense` (`Proofs.Dense.Basic`)
@@ -30,15 +30,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-! ## 1. Header, Array-Length & `M6ExtW2aRel` Helpers -/
 
-public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-public theorem m6ExtW2aRel_trans {e0 e1 e2 : List (BitVec 64)}
-    (h01 : M6ExtW2aRel e0 e1) (h12 : M6ExtW2aRel e1 e2) : M6ExtW2aRel e0 e2 :=
-  fun hi0 =>
-    let ⟨hi1, hp01⟩ := h01 hi0
-    let ⟨hi2, hp12⟩ := h12 hi1
-    ⟨hi2, fun k h1 h8 => (hp12 k h1 h8).trans (hp01 k h1 h8)⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (m6ExtW2aRel_refl m6ExtW2aRel_trans arrLensOk_congr_hdr)
 
 public theorem denseHdrBounds_max_vars_lt32 {h : FullHdr} (hb : DenseHdrBounds h) :
     h.max_vars.toNat < 2 ^ 32 := by
@@ -48,10 +41,6 @@ public theorem arrLensOk_get {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVa
     (hl : ArrLensOk h as vs) {a : ArrayFieldTag} (ha : a ∈ as) :
     (vs a).length = expectedArrLen h a :=
   hl a ha
-
-public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
-  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
 
 public theorem arrLensOk_mono {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
     (hsub : as ⊆ bs) (hl : ArrLensOk h bs vs) : ArrLensOk h as vs :=

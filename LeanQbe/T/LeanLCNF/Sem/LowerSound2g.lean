@@ -530,6 +530,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have hlId := hargsIds listArg (List.mem_cons_of_mem _ List.mem_cons_self)
     have hlW := hargsEv.2 (listArg, wlist) (List.mem_cons_of_mem _ List.mem_cons_self)
     ns_step_str hwp
+    unfold hArrMkBody at hwp
     cases hw : wlist.toBV64? with
     | none => rw [hw] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some list =>
@@ -543,6 +544,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
     have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
     ns_step_str hwp
+    unfold hArrToListBody at hwp
     cases hwa : wa.toBV64? with
     | none => rw [hwa] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some arr =>
@@ -561,6 +563,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have hvW := hargsEv.2 (vArg, wv)
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
     ns_step_str hwp
+    unfold hArrReplicateBody at hwp
     cases hwn : wn.toBV64? with
     | none => rw [hwn] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some nv =>
@@ -669,6 +672,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have haId := hargsIds arrArg (List.mem_cons_of_mem _ List.mem_cons_self)
     have haW := hargsEv.2 (arrArg, wa) (List.mem_cons_of_mem _ List.mem_cons_self)
     ns_step_str hwp
+    unfold hArrPopBody at hwp
     cases hwa : wa.toBV64? with
     | none => rw [hwa] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some arr =>
@@ -692,6 +696,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have hjW := hargsEv.2 (jArg, wj) (List.mem_cons_of_mem _
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
     ns_step_str hwp
+    unfold hArrSwapBody at hwp
     cases hwa : wa.toBV64? with
     | none => rw [hwa] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some arr =>
@@ -722,6 +727,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
     have hjW := hargsEv.2 (jArg, wj) (List.mem_cons_of_mem _
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
     ns_step_str hwp
+    unfold hArrSwapBody at hwp
     cases hwa : wa.toBV64? with
     | none => rw [hwa] at hwp; ns_reduce_opt at hwp; exact False.elim hwp
     | some arr =>
@@ -737,7 +743,7 @@ public theorem arrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
             (haW.toRtArgBV64 hwa) hiId (hiW.toRtArgBV64 hwi) hjId (hjW.toRtArgBV64 hwj) hinv hm hX
             hwp hk64
   simp only [not_or] at h4 h6
-  unfold HArrayPrimExtWp.match_3 at hwp
+  unfold HArrayPrimExtWp.match_1 at hwp
   rw [dite_eq_right h1, dite_eq_right h2, dite_eq_right h3, dite_eq_right h4.1,
     dite_eq_right h4.2, dite_eq_right h6.1, dite_eq_right h6.2, dite_eq_right h8,
     dite_eq_right h9, dite_eq_right h10, dite_eq_right h11] at hwp

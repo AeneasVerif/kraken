@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Lucky
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_order
 import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_polar
 import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_scan
@@ -27,6 +28,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lucky
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Lucky
 
 /-- Small-footprint upstream specification table covering all `extern` callees of `Src.Lucky`
@@ -48,17 +50,11 @@ public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hAna := Spec.Analyze.has_kissat_analyze hAn
   have hAssign : Γ.Has "kissat_assign" luckyAssignSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_assign", [i64, i32, i32], [], luckyAssignSpec, true⟩)
-      (List.mem_of_getElem? (i := 0) rfl) luckyAssignSpec_xfree
+    SpecTable.has_at hExt 0 rfl luckyAssignSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" luckyBacktrackSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_backtrack", [i64, i64], [], luckyBacktrackSpec, true⟩)
-      (List.mem_of_getElem? (i := 1) rfl) luckyBacktrackSpec_xfree
+    SpecTable.has_at hExt 1 rfl luckyBacktrackSpec_xfree
   have hProp : Γ.Has "kissat_search_propagate" luckyPropagateSpec :=
-    Env.Sat.has hExt
-      (e := ⟨"kissat_search_propagate", [i64], [i64], luckyPropagateSpec, true⟩)
-      (List.mem_of_getElem? (i := 2) rfl) luckyPropagateSpec_xfree
+    SpecTable.has_at hExt 2 rfl luckyPropagateSpec_xfree
   have hOrd := Spec.Lucky.has_kissat_lucky_order hOwn
   have hScan := Spec.Lucky.has_kissat_lucky_scan hOwn
   have hPolar := Spec.Lucky.has_kissat_lucky_polar hOwn
@@ -68,5 +64,8 @@ public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_scan_wp Γ hOrd hAssign hBt hProp hAna⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_polar_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_wp Γ hPolar hScan hAssign hBt hProp⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Lucky.fns, Spec.Lucky.specs, deps, specs_sigs, Spec.Lucky.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Lucky

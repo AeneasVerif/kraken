@@ -20,9 +20,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
-@[expose] public section
+public section
 
-def immJ32Nat (w : Nat) : Nat :=
+@[expose] def immJ32Nat (w : Nat) : Nat :=
   let s := Nat.div w 0x80000000
   let raw :=
     Nat.add (Nat.add (Nat.mul s 0x100000) (Nat.mul (Nat.mod (Nat.div w 0x1000) 256) 0x1000))
@@ -30,18 +30,18 @@ def immJ32Nat (w : Nat) : Nat :=
                (Nat.mul (Nat.mod (Nat.div w 0x200000) 1024) 2))
   match Nat.beq s 1 with | true => Nat.add raw 0xFFE00000 | false => raw
 
-def immB32Nat (w : Nat) : Nat :=
+@[expose] def immB32Nat (w : Nat) : Nat :=
   let s := Nat.div w 0x80000000
   let raw := Nat.add (Nat.add (Nat.mul s 0x1000) (Nat.mul (Nat.mod (Nat.div w 128) 2) 0x800))
              (Nat.add (Nat.mul (Nat.mod (Nat.div w 0x2000000) 64) 32)
                (Nat.mul (Nat.mod (Nat.div w 256) 16) 2))
   match Nat.beq s 1 with | true => Nat.add raw 0xFFFFE000 | false => raw
 
-def immI32Nat (w : Nat) : Nat :=
+@[expose] def immI32Nat (w : Nat) : Nat :=
   let raw := Nat.div w 0x100000
   match Nat.ble 2048 raw with | true => Nat.add raw 0xFFFFF000 | false => raw
 
-def cImmJ32Nat (h : Nat) : Nat :=
+@[expose] def cImmJ32Nat (h : Nat) : Nat :=
   let s := Nat.mod (Nat.div h 4096) 2
   let raw := Nat.add
     (Nat.add (Nat.add (Nat.mul s 2048) (Nat.mul (Nat.mod (Nat.div h 256) 2) 1024))
@@ -53,7 +53,7 @@ def cImmJ32Nat (h : Nat) : Nat :=
                (Nat.mul (Nat.mod (Nat.div h 8) 8) 2)))
   match Nat.beq s 1 with | true => Nat.add raw 0xFFFFF000 | false => raw
 
-def cImmB32Nat (h : Nat) : Nat :=
+@[expose] def cImmB32Nat (h : Nat) : Nat :=
   let s := Nat.mod (Nat.div h 4096) 2
   let raw := Nat.add
     (Nat.add (Nat.mul s 256) (Nat.mul (Nat.mod (Nat.div h 32) 4) 64))
@@ -62,7 +62,7 @@ def cImmB32Nat (h : Nat) : Nat :=
                (Nat.mul (Nat.mod (Nat.div h 8) 4) 2)))
   match Nat.beq s 1 with | true => Nat.add raw 0xFFFFFE00 | false => raw
 
-def checkInsn32Slow (off w : Nat) (isEntry nxt4Ok : Bool) : Bool :=
+@[expose] def checkInsn32Slow (off w : Nat) (isEntry nxt4Ok : Bool) : Bool :=
   let op7 := Nat.mod w 128
   match Nat.beq op7 0x6f with
   | true =>
@@ -146,7 +146,7 @@ def checkInsn32Slow (off w : Nat) (isEntry nxt4Ok : Bool) : Bool :=
             | true => match Nat.beq off 0x044c with | true => true | false => Nat.beq off 0x3680
             | false => false
 
-def checkInsn16Slow (off lo16 : Nat) (nxt2Ok : Bool) : Bool :=
+@[expose] def checkInsn16Slow (off lo16 : Nat) (nxt2Ok : Bool) : Bool :=
   let q := Nat.mod lo16 4
   let f3 := Nat.div lo16 8192
   match Nat.beq q 1 with
@@ -180,7 +180,7 @@ def checkInsn16Slow (off lo16 : Nat) (nxt2Ok : Bool) : Bool :=
         | true => isVtableJalrOff off
 
 -- Ultra-fast slot checker: avoids extracting 32-bit `w` on all ~15,000 non-CF instructions!
-def checkSlot (off cur mCode mEnt : Nat) : Bool :=
+@[expose] def checkSlot (off cur mCode mEnt : Nat) : Bool :=
   match Nat.beq (Nat.mod mCode 2) 1 with
   | false => Nat.beq (Nat.mod mEnt 2) 0
   | true =>

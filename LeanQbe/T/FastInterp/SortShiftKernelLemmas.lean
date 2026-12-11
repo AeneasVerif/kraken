@@ -27,6 +27,50 @@ private theorem ss_and_all1 (x : UInt64) : x &&& 0xffffffffffffffff = x :=
     rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 64 - 1) = x.toNat
     rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt x.toNat_lt])
 
+private theorem ss_add_mask_eq_sub1 (x m : UInt64)
+    (hm : m = 0xffffffff ∨ m = 0xffffffffffffffff) :
+    (x + m) &&& m = (x - 1) &&& m := by
+  by_cases hx0 : x = 0
+  · subst hx0; rcases hm with rfl | rfl <;> decide
+  · have hxPos : 1 ≤ x.toNat := by
+      have : x.toNat ≠ 0 := fun h => hx0 (UInt64.toNat.inj h)
+      omega
+    have hsub : (x - 1).toNat = x.toNat - 1 := by
+      rw [UInt64.toNat_sub_of_le x 1 (UInt64.le_iff_toNat_le.mpr
+        (by rw [show (1 : UInt64).toNat = 1 from rfl]; exact hxPos))]
+      rfl
+    have hxLt := x.toNat_lt
+    rcases hm with rfl | rfl
+    · apply UInt64.toNat.inj
+      rw [UInt64.toNat_and, UInt64.toNat_and, UInt64.toNat_add, hsub]
+      have hmask : (0xffffffff : UInt64).toNat = 2 ^ 32 - 1 := by decide
+      rw [hmask, Nat.and_two_pow_sub_one_eq_mod, Nat.and_two_pow_sub_one_eq_mod]
+      change ((x.toNat + (2 ^ 32 - 1)) % 2 ^ 64) % 2 ^ 32 = (x.toNat - 1) % 2 ^ 32
+      omega
+    · rw [ss_and_all1, ss_and_all1]
+      apply UInt64.toNat.inj
+      rw [UInt64.toNat_add, hsub]
+      have hmask : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+      rw [hmask]
+      change (x.toNat + (2 ^ 64 - 1)) % 2 ^ 64 = x.toNat - 1
+      omega
+
+private theorem sortDec1?_eq {i : Instr} {d a : Slot} {m : UInt64}
+    (h : sortDec1? i = some (d, a, m)) :
+    i = .subI d a 1 m ∨ (i = .addI d a m m ∧ (m = 0xffffffff ∨ m = 0xffffffffffffffff)) := by
+  induction i <;> try exact km_none_elim h
+  · rename_i d' a' imm' m'
+    dsimp only [sortDec1?] at h
+    obtain ⟨hc, hq⟩ := km_ite_some h
+    cases hq
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+    exact Or.inr ⟨by rw [hc.1], hc.2⟩
+  · rename_i d' a' k' m'
+    dsimp only [sortDec1?] at h
+    obtain ⟨rfl, hq⟩ := km_eq1 h
+    cases hq
+    exact Or.inl rfl
+
 private theorem sortCommArg?_spec {a b key out : Slot}
     (h : sortCommArg? a b key = some out) :
     (a = key ∧ b = out ∧ out ≠ key) ∨ (b = key ∧ a = out ∧ out ≠ key) := by
@@ -106,20 +150,29 @@ private theorem step_subI1 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
     {k : Nat} {d s : Slot} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.subI d s 1 0xffffffffffffffff))
+    (hk : slice[k]? = some (.subI d s 1 0xffffffffffffffff) ∨
+      slice[k]? = some (.addI d s 0xffffffffffffffff 0xffffffffffffffff))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
     LocalSteps P pc hi mem (pc + 1)
       (Frame.set hi d (getSlotD hi s - 1) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hs hhi, ss_and_all1]
+  rcases hk with hsub | hadd
+  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hsub
+    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
+    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
+      rw [pc_add1_toNat hwf hk1Lt]; omega
+    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
+    dsimp only [vmStep0, VM.stepSafeAux]
+    rw [getSlotD_eq hs hhi, ss_and_all1]
+  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hadd
+    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
+    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
+      rw [pc_add1_toNat hwf hk1Lt]; omega
+    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
+    dsimp only [vmStep0, VM.stepSafeAux]
+    rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ (Or.inr rfl), ss_and_all1]
 
 private theorem step_st8 {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hwf : Prog.wf P = true)
@@ -265,20 +318,29 @@ private theorem step_subI1_mask {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
     {k : Nat} {d s : Slot} {m : UInt64} {pc : USize} {hi mem : ByteArray}
-    (hk : slice[k]? = some (.subI d s 1 m))
+    (hk : slice[k]? = some (.subI d s 1 m) ∨
+      (slice[k]? = some (.addI d s m m) ∧ (m = 0xffffffff ∨ m = 0xffffffffffffffff)))
     (hpc : pc.toNat = fn.entry.toNat + k) (hk1 : k + 1 < slice.size)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
     (hd : Frame.SlotOk hi d) (hs : Frame.SlotOk hi s) :
     LocalSteps P pc hi mem (pc + 1)
       (Frame.set hi d ((getSlotD hi s - 1) &&& m) hd hhi) mem ∧
       (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-  obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hk
-  have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
-  have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
-    rw [pc_add1_toNat hwf hk1Lt]; omega
-  refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
-  dsimp only [vmStep0, VM.stepSafeAux]
-  rw [getSlotD_eq hs hhi]
+  rcases hk with hsub | ⟨hadd, hm⟩
+  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hsub
+    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
+    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
+      rw [pc_add1_toNat hwf hk1Lt]; omega
+    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
+    dsimp only [vmStep0, VM.stepSafeAux]
+    rw [getSlotD_eq hs hhi]
+  · obtain ⟨hpcLt, hget⟩ := code_at_pc hcode hpc hadd
+    have hk1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (k + 1) hk1).1; omega
+    have hpc1 : (pc + 1).toNat = fn.entry.toNat + (k + 1) := by
+      rw [pc_add1_toNat hwf hk1Lt]; omega
+    refine ⟨.one hpcLt hmem hhi hget rfl ⟨hd, hs⟩ ?_, hpc1⟩
+    dsimp only [vmStep0, VM.stepSafeAux]
+    rw [getSlotD_eq hs hhi, ss_add_mask_eq_sub1 _ _ hm]
 
 private theorem step_juge {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hwf : Prog.wf P = true)
@@ -486,19 +548,33 @@ private theorem checkSortShiftInsAt_contract {P : Prog} {fn : FnInfo} {slice : A
     revert hchk
     km_pg slice[st]?, kmShlI3, kmShlI3_eq => ⟨tA0, sJ0⟩, hs0
     km_pg slice[st + 1]?, kmAddM64, kmAddM64_eq => ⟨tA1, a1, b1⟩, hs1
-    km_pg slice[st + 2]?, (kmSubI64 1), kmSubI64_eq => ⟨sJ2d, sJ2s⟩, hs2
+    km_pg slice[st + 2]?, kmAny, kmAny_eq => ins2, hs2Raw
     km_pg slice[st + 3]?, kmSt8, kmSt8_eq => ⟨sVal3, tA3⟩, hs3
     km_pg slice[st + 4]?, kmJeqI0, kmJeqI0_eq => ⟨sJ4, exitPc⟩, hs4
-    km_pg slice[st + 5]?, (kmSubI64 1), kmSubI64_eq => ⟨tV5, sJ5⟩, hs5
+    km_pg slice[st + 5]?, kmAny, kmAny_eq => ins5, hs5Raw
     km_pg slice[st + 6]?, kmShlI3, kmShlI3_eq => ⟨tV6d, tV6s⟩, hs6
     km_pg slice[st + 7]?, kmAddM64, kmAddM64_eq => ⟨tV7d, a7, b7⟩, hs7
     km_pg slice[st + 8]?, kmLd8_64, kmLd8_64_eq => ⟨sVal8, tV8⟩, hs8
     km_pg slice[st + 9]?, kmLshrI, kmLshrI_eq => ⟨tK9, sVal9, sh⟩, hs9
     km_pg slice[st + 10]?, kmJult, kmJult_eq => ⟨sKey10, tK10, backPc⟩, hs10
     intro hchk
+    obtain ⟨⟨sJ2d, sJ2s, m2⟩, hd2, hchk⟩ := km_opt_bind hchk
+    obtain ⟨⟨tV5, sJ5, m5⟩, hd5, hchk⟩ := km_opt_bind hchk
     obtain ⟨sBase1, hm1, hchk⟩ := km_opt_bind hchk
     obtain ⟨sBase7, hm7, hchk⟩ := km_opt_bind hchk
-    obtain ⟨heLe, hchk⟩ := km_prop_ite hchk
+    obtain ⟨hmLe, hchk⟩ := km_ite_bind hchk
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hmLe
+    rcases hmLe with ⟨⟨rfl, rfl⟩, heLe⟩
+    have hs2 : slice[st + 2]? = some (.subI sJ2d sJ2s 1 0xffffffffffffffff) ∨
+        slice[st + 2]? = some (.addI sJ2d sJ2s 0xffffffffffffffff 0xffffffffffffffff) := by
+      rcases sortDec1?_eq hd2 with rfl | ⟨rfl, _⟩
+      · exact Or.inl hs2Raw
+      · exact Or.inr hs2Raw
+    have hs5 : slice[st + 5]? = some (.subI tV5 sJ5 1 0xffffffffffffffff) ∨
+        slice[st + 5]? = some (.addI tV5 sJ5 0xffffffffffffffff 0xffffffffffffffff) := by
+      rcases sortDec1?_eq hd5 with rfl | ⟨rfl, _⟩
+      · exact Or.inl hs5Raw
+      · exact Or.inr hs5Raw
     obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
       List.all_cons, List.all_nil, Bool.and_true, Bool.not_eq_true'] at hcond
@@ -938,6 +1014,11 @@ private structure HeapSiftUpContract (P : Prog) (fn : FnInfo) (liveIn : Array (A
                 (liveIn.getD d.exitOff #[]).getD u.toNat false = true →
                 getSlotD hiN u = getSlotD hi u)
 
+private theorem sort_opt_bind {α β : Type} {o : Option α} {f : α → Option β} {d : β}
+    (h : (match o with | some v => f v | none => none) = some d) :
+    ∃ v, o = some v ∧ f v = some d := by
+  cases o with | none => cases h | some v => exact ⟨v, rfl, h⟩
+
 set_option smartUnfolding false in
 private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : HeapSiftUpDesc}
@@ -957,7 +1038,7 @@ private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Arr
     km_pg slice[st + 2]?, kmSt4x0, kmSt4x0_eq => ⟨sPv2, sHp2, sP2⟩, hs2
     km_pg slice[st + 3]?, kmSt4x0, kmSt4x0_eq => ⟨sP3, sPs3, sPv3⟩, hs3
     km_pg slice[st + 4]?, kmJeqI0, kmJeqI0_eq => ⟨sPp4, exitPc⟩, hs4
-    km_pg slice[st + 5]?, kmSubI1, kmSubI1_eq => ⟨tSub5, sPp5, subMask⟩, hs5
+    km_pg slice[st + 5]?, kmAny, kmAny_eq => ins5, hs5Raw
     km_pg slice[st + 6]?, kmLshrI1, kmLshrI1_eq => ⟨tNext6, tSub6⟩, hs6
     km_pg slice[st + 7]?, kmLd4x0, kmLd4x0_eq => ⟨sPv7, sHp7, tNext7⟩, hs7
     km_pg slice[st + 8]?, kmJuge, kmJuge_eq => ⟨sPv8, sNvars8, exitPc2⟩, hs8
@@ -965,6 +1046,13 @@ private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Arr
     km_pg slice[st + 10]?, kmMov, kmMov_eq => ⟨sPp10, tNext10⟩, hs10
     km_pg slice[st + 11]?, kmJmp, kmJmp_eq => backPc, hs11
     intro hchk
+    obtain ⟨⟨tSub5, sPp5, subMask⟩, hd5, hchk⟩ := sort_opt_bind hchk
+    have hs5 : slice[st + 5]? = some (.subI tSub5 sPp5 1 subMask) ∨
+        (slice[st + 5]? = some (.addI tSub5 sPp5 subMask subMask) ∧
+          (subMask = 0xffffffff ∨ subMask = 0xffffffffffffffff)) := by
+      rcases sortDec1?_eq hd5 with rfl | ⟨rfl, hm⟩
+      · exact Or.inl hs5Raw
+      · exact Or.inr ⟨hs5Raw, hm⟩
     obtain ⟨heLe, hchk⟩ := km_ite_bind hchk
     simp only [Bool.and_eq_true, decide_eq_true_eq] at heLe
     rcases heLe with ⟨heRest, heExit⟩

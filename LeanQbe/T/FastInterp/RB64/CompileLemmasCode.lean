@@ -558,7 +558,12 @@ theorem rb64_emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length]
     rw [rb64_emit_length _ (ctx.pushDepth bs.length) k]
     rfl
-  | .callTable _ _ _ _ _ => rfl
+  | .callTable _ bs idx args k => by
+    dsimp only [QbeToRB64.emit, QbeToRB64.size]
+    simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length,
+      rb64_materializeArg_length]
+    rw [rb64_emit_length _ (ctx.pushDepth bs.length) k]
+    rfl
   | .jnz (.imm true) t _ => rb64_emit_length base ctx t
   | .jnz (.imm false) _ e => rb64_emit_length base ctx e
   | .jnz (.var _) t e => by
@@ -608,7 +613,7 @@ theorem rb64_size_pos (dctx : DepthCtx) {rs : List Ty} :
   | .store v a _ => by
     dsimp only [QbeToRB64.size]; have := rb64_sizeStore_pos v a; omega
   | .call _ _ _ _ _ => by dsimp only [QbeToRB64.size]; omega
-  | .callTable _ _ _ _ _ => Nat.zero_lt_one
+  | .callTable _ _ _ _ _ => by dsimp only [QbeToRB64.size]; omega
   | .roAddr _ _ => Nat.zero_lt_one
   | .stackalloc _ _ _ _ _ => Nat.zero_lt_one
   | .jnz (.imm true) t _ => rb64_size_pos dctx t
@@ -671,6 +676,33 @@ theorem rb64CodeAt_call {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
   have h2 := rb64CodeSliceAt_append_right h12
   simp only [List.length_append, List.length_singleton] at h3
   exact ⟨h1, rb64CodeSliceAt_singleton_get h2, h3⟩
+
+theorem rb64CodeAt_callTable {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : RB64CodeAt R pc ctx (.callTable tbl bs idx args k)) :
+    let preArgs := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
+    let (preIdx, idxSlot, _) := QbeToRB64.materializeArg ctx.depth (ctx.depth + as.length) idx
+    let callIns : RB64.Instr := match lookupCallTableIdx ctx.ctTable tbl as bs with
+      | some tblIdx =>
+        .bcallt (UInt32.ofNat tblIdx) idxSlot
+          (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
+          (UInt16.ofNat as.length) (UInt16.ofNat bs.length)
+      | none => .trap
+    RB64.CodeSliceAt R.code pc preArgs ∧
+      RB64.CodeSliceAt R.code (pc + preArgs.length) preIdx ∧
+      R.code[pc + preArgs.length + preIdx.length]? = some callIns ∧
+      RB64CodeAt R (pc + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k := by
+  dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
+  have h123 := rb64CodeSliceAt_append_left h
+  have h4 := rb64CodeSliceAt_append_right h
+  have h12 := rb64CodeSliceAt_append_left h123
+  have h3 := rb64CodeSliceAt_append_right h123
+  have h1 := rb64CodeSliceAt_append_left h12
+  have h2 := rb64CodeSliceAt_append_right h12
+  simp only [List.length_append, List.length_singleton] at h3 h4
+  rw [← Nat.add_assoc] at h3
+  rw [← Nat.add_assoc, ← Nat.add_assoc] at h4
+  exact ⟨h1, h2, rb64CodeSliceAt_singleton_get h3, h4⟩
 
 theorem rb64CodeAt_jnz_imm_true {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {t e : TFlat rs} (h : RB64CodeAt R pc ctx (.jnz (.imm true) t e)) :
@@ -932,7 +964,7 @@ theorem reqSlotsTFlat_ge_depth (dctx : DepthCtx) {rs : List Ty} :
   | .load _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
   | .store _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
   | .call _ _ _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
-  | .callTable _ _ _ _ _ => Nat.le_refl _
+  | .callTable _ _ _ _ _ => by dsimp only [QbeToRB64.reqSlotsTFlat]; omega
   | .roAddr _ _ => Nat.le_refl _
   | .stackalloc _ _ _ _ _ => Nat.le_refl _
   | .jnz (.imm true) t _ => reqSlotsTFlat_ge_depth dctx t

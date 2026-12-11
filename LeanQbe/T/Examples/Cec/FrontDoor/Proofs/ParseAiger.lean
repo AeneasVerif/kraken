@@ -1235,16 +1235,15 @@ private theorem fdArenaMem_frame_lnxt1 (s : FdCtxState) (cx : BitVec 64)
   simp only [sep_pull (bytesMem s.aig1_ptr aig1Bs)]
   simp only [sep_pull (Eq ((toFdCtx s').At cx))]
 
-/-- WP soundness proof for `fd_parse_latches` against `fdParseLatchesSpec`. -/
-public theorem fd_parse_latches_wp (Γ : Env)
+/-- Base WP soundness proof for `fd_parse_latches` over `FdInitBase`. -/
+private theorem fd_parse_latches_base_wp (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
-    ∀ xs m Q X, fdParseLatchesSpec xs m Q X → Func.wp Γ fd_parse_latches_body xs m Q X := by
+    ∀ xs m Q X, fdParseLatchesSpecOf (fun h => h) FdInitBase xs m Q X →
+      Func.wp Γ fd_parse_latches_body xs m Q X := by
   rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
       R, hInit, hm, hQ⟩
-  rcases hInit.1 with ⟨_, hHdr0⟩
-  rcases hInit.2.1 with ⟨_, hHdr1⟩
-  have t := hInit.2.2
+  rcases hInit with ⟨hHdr0P, hHdr1P, t⟩
   have hM0 := t.2.2.2.2.1
   have hI0 := t.2.2.2.2.2.1
   have hL0 := t.2.2.2.2.2.2.1
@@ -1255,8 +1254,6 @@ public theorem fd_parse_latches_wp (Γ : Env)
   have hL0Len := tBuf.2.2.2.1
   have hL1Len := tBuf.2.2.2.2.2.1
   have hLay := tBuf.2.2.2.2.2.2.2
-  have hHdr0P := parseAigerHdr_props hHdr0
-  have hHdr1P := parseAigerHdr_props hHdr1
   have hA0Len := hLay.1
   have hA1Len := hLay.2.1
   have hNw0 := hLay.2.2.2.2.2.1
@@ -1314,5 +1311,26 @@ public theorem fd_parse_latches_wp (Γ : Env)
       · rwa [hFrame s1 lnxt' (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
           (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)
           (hs1 ▸ rfl) (hs1 ▸ rfl) (hs1 ▸ rfl)]
+
+/-- Header-parametric WP soundness for `fd_parse_latches` (`v07` and `v19`). -/
+public theorem fd_parse_latches_wp_of {Hdr : Type} (toHdr : Hdr → AigerHdr)
+    (initOk : FdInitOkPred Hdr)
+    (hToBase : ∀ {s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm},
+      initOk s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 h0 h1 rm →
+      FdInitBase s cx a0 a1 rmBs cec2 pv r1 l0 o0 l1 o1 (toHdr h0) (toHdr h1) rm)
+    (Γ : Env) (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
+    ∀ xs m Q X, fdParseLatchesSpecOf toHdr initOk xs m Q X →
+      Func.wp Γ fd_parse_latches_body xs m Q X := by
+  rintro ⟨cx, isImpl, ⟨⟩⟩ m Q X
+    ⟨s, a0, a1, rmBs, cec2, pv, r1, l0, o0, l1, o1, h0, h1, rm, R, hInit, hm, hQ⟩
+  exact fd_parse_latches_base_wp Γ hPch hPnum (cx, isImpl, ()) m Q X
+    ⟨s, a0, a1, rmBs, cec2, pv, r1, l0, o0, l1, o1, toHdr h0, toHdr h1, rm, R,
+      hToBase hInit, hm, hQ⟩
+
+/-- WP soundness proof for `fd_parse_latches` against `fdParseLatchesSpec`. -/
+public theorem fd_parse_latches_wp (Γ : Env)
+    (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec) :
+    ∀ xs m Q X, fdParseLatchesSpec xs m Q X → Func.wp Γ fd_parse_latches_body xs m Q X :=
+  fd_parse_latches_wp_of (fun h => h) FdInitOk fdInitOk_to_base Γ hPch hPnum
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs
