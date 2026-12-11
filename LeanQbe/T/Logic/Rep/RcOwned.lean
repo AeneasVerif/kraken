@@ -20,9 +20,8 @@ and Lean 4 `lean_object*` runtime values:
   surjective `BytesRep LeanObjHdr`, and `isPersistent`/`isExcl`/`isShared`/`incRc`/`decRc` laws.
 * `RcOwnedRep α ρ`: extends `OwnedRep α ρ` with `isScalar`, `isPersistent`, `isExcl`, `shareRel`,
   and the fundamental RC conservation law `share_drop_cancel`.
-* Generic RC contracts (`incValSpec`, `decValSpec`, `copyValSpec`, `exclMutSpec`), pure-value
-  handle duplication (`copyVal_of_incVal_pure`), and 0-leak `RaiiStack` restoration
-  (`inc_dec_zero_leak`).
+* Generic RC contracts (`incValSpec`, `decValSpec`, `copyValSpec`, `exclMutSpec`) and 0-leak
+  `RaiiStack` restoration (`inc_dec_zero_leak`).
 * Concrete `RcObjHeap β` / `RcObjCellAt` / `rcObjRefOwnedRep` model for `.regHandle i64`
   `obj_ref<T>` with full alloc/inc/dec/FBIP/0-leak lifecycle theorems.
 -/
@@ -84,9 +83,9 @@ def LeanObjHdr.isPersistent (h : LeanObjHdr) : Bool :=
 def LeanObjHdr.isExcl (h : LeanObjHdr) : Bool :=
   h.rc == 1#32
 
-/-- True when `1 < h.rc.toNat` (shared heap object). -/
+/-- True when `1 < h.rc.toNat && h.rc.toNat < 2 ^ 31` (shared positive `i32` heap object). -/
 def LeanObjHdr.isShared (h : LeanObjHdr) : Bool :=
-  1 < h.rc.toNat
+  1 < h.rc.toNat && h.rc.toNat < 2 ^ 31
 
 /-- Classify a heap header into `.persistent`, `.excl`, or `.shared rc`. -/
 def LeanObjHdr.kind (h : LeanObjHdr) : RcKind :=
@@ -94,13 +93,15 @@ def LeanObjHdr.kind (h : LeanObjHdr) : RcKind :=
   else if h.isExcl then .excl
   else .shared h.rc.toNat
 
-/-- Reference-count increment on `LeanObjHdr` (no-op on persistent objects `rc = 0`). -/
+/-- Reference-count increment on `LeanObjHdr` (no-op on persistent `rc = 0` or saturated `i32`
+`rc + 1 ≥ 2 ^ 31`). -/
 def LeanObjHdr.incRc (h : LeanObjHdr) : LeanObjHdr :=
-  if h.rc == 0#32 then h else { h with rc := h.rc + 1#32 }
+  if h.rc == 0#32 || !(h.rc.toNat + 1 < 2 ^ 31) then h else { h with rc := h.rc + 1#32 }
 
-/-- Reference-count decrement on `LeanObjHdr` (no-op on persistent objects `rc = 0`). -/
+/-- Reference-count decrement on `LeanObjHdr` (no-op on persistent `rc = 0` or negative `i32`
+`rc ≥ 2 ^ 31`). -/
 def LeanObjHdr.decRc (h : LeanObjHdr) : LeanObjHdr :=
-  if h.rc == 0#32 then h else { h with rc := h.rc - 1#32 }
+  if h.rc == 0#32 || !(h.rc.toNat < 2 ^ 31) then h else { h with rc := h.rc - 1#32 }
 
 /-- True iff `p` is an immediate tagged Lean scalar (`(p &&& 1#64) ≠ 0`). -/
 def isTaggedScalar (p : BitVec 64) : Bool :=
@@ -149,14 +150,15 @@ def RcObjHeap.incAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : RcObjHeap �
   | some e => H.insert p { e with hdr := e.hdr.incRc }
 
 /-- Decrement the reference count of heap object `p` (persistent: no-op; excl: erase; shared:
-decrement `rc` by 1). -/
+decrement `rc` by 1 when `rc < 2 ^ 31`). -/
 def RcObjHeap.decAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : RcObjHeap β :=
   match H p with
   | none => H
   | some e =>
     if e.hdr.isPersistent then H
     else if e.hdr.isExcl then H.erase p
-    else H.insert p { e with hdr := e.hdr.decRc }
+    else if e.hdr.rc.toNat < 2 ^ 31 then H.insert p { e with hdr := e.hdr.decRc }
+    else H
 
 /-- FBIP in-place payload update on heap object `p` preserving its `LeanObjHdr` unchanged. -/
 def RcObjHeap.setVal {β : Type} (H : RcObjHeap β) (p : BitVec 64) (v' : β) : RcObjHeap β :=
@@ -164,10 +166,11 @@ def RcObjHeap.setVal {β : Type} (H : RcObjHeap β) (p : BitVec 64) (v' : β) : 
   | none => H
   | some e => H.insert p { e with val := v' }
 
-/-- Well-formedness of an `obj_ref<β>` handle `p` against `H : RcObjHeap β`. -/
+/-- Well-formedness of an `obj_ref<β>` handle `p` against `H : RcObjHeap β` (signed `i32`
+`m_rc` overflow-safe bound `rc + 1 < 2 ^ 31`). -/
 def RcObjRefWf {β : Type} (H : RcObjHeap β) (p : BitVec 64) : Prop :=
   p = 0#64 ∨ isTaggedScalar p = true ∨
-    ∃ e, H p = some e ∧ e.hdr.rc.toNat + 1 < 2 ^ 32
+    ∃ e, H p = some e ∧ e.hdr.rc.toNat + 1 < 2 ^ 31
 
 /-- Classify a handle `p` against `H : RcObjHeap β` (`none` if null or dangling). -/
 def RcObjHeap.kindAt {β : Type} (H : RcObjHeap β) (p : BitVec 64) : Option RcKind :=
@@ -320,15 +323,15 @@ theorem LeanObjHdr.toBytes_eq_fields (h : LeanObjHdr) :
   dsimp only [LeanObjHdr.decRc, LeanObjHdr.isPersistent] at hp ⊢
   simp [hp]
 
-theorem LeanObjHdr.decRc_incRc (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 32) :
+theorem LeanObjHdr.decRc_incRc (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) :
     h.incRc.decRc = h := by
   by_cases h0 : h.rc = 0#32
   · have hp : h.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
     rw [LeanObjHdr.incRc_of_persistent hp, LeanObjHdr.decRc_of_persistent hp]
-  · have hrcNe0 : h.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+  · have hno32 : h.rc.toNat + 1 < 2 ^ 32 := by omega
     have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
     have haddToNat : (h.rc + 1#32).toNat = h.rc.toNat + 1 := by
-      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno]
+      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
     have haddNe0 : h.rc + 1#32 ≠ 0#32 := by
       intro hz
       have htn := congrArg BitVec.toNat hz
@@ -337,8 +340,12 @@ theorem LeanObjHdr.decRc_incRc (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 32) 
       omega
     have hbeq0 : (h.rc == 0#32) = false := beq_false_of_ne h0
     have hbeqAdd : ((h.rc + 1#32) == 0#32) = false := beq_false_of_ne haddNe0
+    have haddLt : (h.rc + 1#32).toNat < 2 ^ 31 := by omega
+    have hdecNo : decide (h.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
+    have hdecAdd : decide ((h.rc + 1#32).toNat < 2 ^ 31) = true := decide_eq_true haddLt
     dsimp only [LeanObjHdr.incRc, LeanObjHdr.decRc]
-    simp only [hbeq0, hbeqAdd, Bool.false_eq_true, ↓reduceIte, BitVec.add_sub_cancel]
+    simp only [hbeq0, hbeqAdd, hdecNo, hdecAdd, Bool.false_eq_true, Bool.false_or,
+      Bool.not_true, ↓reduceIte, BitVec.add_sub_cancel]
 
 @[simp] theorem isTaggedScalar_zero : isTaggedScalar 0#64 = false := by
   decide
@@ -418,25 +425,29 @@ theorem RcObjHeap.decAt_of_persistent {β : Type} {H : RcObjHeap β} {p : BitVec
   simp [hpers]
 
 theorem RcObjHeap.decAt_incAt {β : Type} {H : RcObjHeap β} {p : BitVec 64} {e : RcObjEntry β}
-    (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 32) :
+    (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 31) :
     (H.incAt p).decAt p = H := by
   by_cases h0 : e.hdr.rc = 0#32
   · have hpers : e.hdr.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
     rw [RcObjHeap.incAt_of_persistent hp hpers, RcObjHeap.decAt_of_persistent hp hpers]
-  · have hrcNe0 : e.hdr.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+  · have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
     have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
     have haddToNat : (e.hdr.rc + 1#32).toNat = e.hdr.rc.toNat + 1 := by
-      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno]
+      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
     have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne h0
+    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
     have hincEq : e.hdr.incRc = { e.hdr with rc := e.hdr.rc + 1#32 } := by
       dsimp only [LeanObjHdr.incRc]
-      simp [hbeq0]
+      simp [hbeq0, hdecNo]
     have haddNe0 : e.hdr.rc + 1#32 ≠ 0#32 := by
       intro hz
       have htn := congrArg BitVec.toNat hz
       rw [haddToNat] at htn
       change e.hdr.rc.toNat + 1 = 0 at htn
       omega
+    have hrcPos : e.hdr.rc.toNat ≠ 0 := by
+      intro hz
+      exact h0 (BitVec.eq_of_toNat_eq hz)
     have haddNe1 : e.hdr.rc + 1#32 ≠ 1#32 := by
       intro hz
       have htn := congrArg BitVec.toNat hz
@@ -449,12 +460,16 @@ theorem RcObjHeap.decAt_incAt {β : Type} {H : RcObjHeap β} {p : BitVec 64} {e 
     have hnotExcl : e.hdr.incRc.isExcl = false := by
       rw [hincEq]
       exact beq_false_of_ne haddNe1
+    have hincLt : e.hdr.incRc.rc.toNat < 2 ^ 31 := by
+      rw [hincEq]
+      change (e.hdr.rc + 1#32).toNat < 2 ^ 31
+      omega
     dsimp only [RcObjHeap.incAt, RcObjHeap.decAt]
     rw [hp]
     dsimp only
     rw [RcObjHeap.insert_self]
     dsimp only
-    simp only [hnotPers, hnotExcl, Bool.false_eq_true, ↓reduceIte,
+    simp only [hnotPers, hnotExcl, hincLt, Bool.false_eq_true, ↓reduceIte,
       LeanObjHdr.decRc_incRc e.hdr hno, RcObjHeap.insert_insert_same]
     exact RcObjHeap.insert_self_eq hp
 
@@ -516,6 +531,16 @@ end
 
 /-! ## 3. Exposed `BytesRep LeanObjHdr`, Generic RC Contracts & Concrete `rcObjRefOwnedRep` -/
 
+public section
+
+/-- Linear (non-exposed) register-handle predicate for an owned `obj_ref<T>` handle. Kept
+unexposed so `(rcObjRefOwnedRep heapInv).rep.IsPureVal` cannot be proven to duplicate an owned
+handle without calling `incValSpec`/`copyValSpec`. -/
+def rcObjRefArgPred (vs : Tup Val [i64]) (p : BitVec 64) : Mem 64 → Prop :=
+  pureSep (vs.1 = p)
+
+end
+
 @[expose] public section
 
 /-- Surjective 8-byte `.regHandle i64` `BytesRep` for `LeanObjHdr` (`atPtr = cell64 p h.toWord`).
@@ -534,15 +559,15 @@ def LeanObjHdr.bytesRep : BytesRep LeanObjHdr :=
     true
     (fun _ => LeanObjHdr.toBytes_fromBytes)
 
-/-- Contract for `lean_inc` / copy-bump: preserves `O.rep.argPred` and advances `O.res` via
-`O.shareRel`. -/
+/-- Contract for `lean_inc` / copy-bump: preserves `O.rep.argPred`, preserves `O.wf r' a`, and
+advances `O.res` via `O.shareRel`. -/
 def RcOwnedRep.incValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
     Spec O.rep.abi.valTys [] :=
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
-      ∀ r' m', O.shareRel r a r' →
+      ∀ r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m' → Q () m'
 
 /-- Contract for `lean_dec` / RAII `~obj_ref()`: consumes `O.rep.argPred` and advances `O.res`
@@ -551,15 +576,15 @@ def RcOwnedRep.decValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
     Spec O.rep.abi.valTys [] :=
   O.toOwnedRep.dtorValSpec
 
-/-- Contract for copy-constructing an RC handle: produces two `O.rep.argPred` handles to `a`
-while advancing `O.res r ↦ O.res r'` via `O.shareRel`. -/
+/-- Contract for copy-constructing an RC handle: produces two `O.rep.argPred` handles to `a`,
+preserving `O.wf r' a` while advancing `O.res r ↦ O.res r'` via `O.shareRel`. -/
 def RcOwnedRep.copyValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
     Spec O.rep.abi.valTys O.rep.abi.valTys :=
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
-      ∀ vs' r' m', O.shareRel r a r' →
+      ∀ vs' r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs' a ⋆ R_fr) m' → Q vs' m'
 
 /-- FBIP exclusive in-place mutation contract: when `O.isExcl r a`, mutates `a ↦ a'` and updates
@@ -579,13 +604,21 @@ def RcOwnedRep.exclMutSpec {α ρ : Type} (O : RcOwnedRep α ρ)
         (O.res r' ⋆ O.rep.argPred vs' a' ⋆ R_fr) m' →
         Q vs' m'
 
-/-- Spatial footprint of one concrete heap-allocated RC object (`LeanObjHdr` at `p`, payload at
-`p + 8`). -/
+/-- Aligned byte offset of the payload inside `RcObjCellAt R` (`8` when `R.align ∣ 8`, or
+`alignUp 8 R.align` when `R.align > 8`). -/
+def rcObjPayOff {β : Type} (R : BytesRep β) : Nat :=
+  alignUp 8 R.align
+
+/-- Spatial footprint of one concrete heap-allocated RC object (`LeanObjHdr` at `p`, optional
+alignment padding `[p + 8, p + rcObjPayOff R)`, and payload at `p + rcObjPayOff R`). -/
 def RcObjCellAt {β : Type} (R : BytesRep β) (p : BitVec 64) (e : RcObjEntry β) :
     Mem 64 → Prop :=
-  LeanObjHdr.bytesRep.atPtr p e.hdr ⋆ R.atPtr (p + 8#64) e.val
+  let payOff := rcObjPayOff R
+  LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
+    region (p + 8#64) (payOff - 8) ⋆
+    R.atPtr (p + BitVec.ofNat 64 payOff) e.val
 
-/-- Concrete `.regHandle i64` `RcOwnedRep` for `obj_ref<β>` over `RcObjHeap β` and heap
+/-- Concrete linear `.regHandle i64` `RcOwnedRep` for `obj_ref<β>` over `RcObjHeap β` and heap
 invariant `heapInv : RcObjHeap β → Mem 64 → Prop`. -/
 def rcObjRefOwnedRep {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
     RcOwnedRep (BitVec 64) (RcObjHeap β) where
@@ -594,7 +627,7 @@ def rcObjRefOwnedRep {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
     align := 8
     abi := .regHandle i64
     atPtr := cell64
-    argPred := fun vs p => pureSep (vs.1 = p)
+    argPred := rcObjRefArgPred
     size_pos := by decide
     align_pos := by decide
     align_dvd_size := Nat.dvd_refl 8
@@ -625,7 +658,7 @@ def rcObjRefOwnedRep {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
 
 end
 
-/-! ## 4. Conservation, Pure-Value Duplication & Concrete Lifecycle Theorems -/
+/-! ## 4. Conservation & Concrete Lifecycle Theorems -/
 
 public section
 
@@ -635,31 +668,6 @@ theorem LeanObjHdr.bytesRep_atPtr_eq_cell64 (p : BitVec 64) (h : LeanObjHdr) :
 
 theorem LeanObjHdr.bytesRep_isPureVal : LeanObjHdr.bytesRep.toRep.IsPureVal :=
   fun _ _ _ hm => hm.2
-
-theorem Rep.pureVal_dup {α : Type} {R : Rep α} (hpure : R.IsPureVal)
-    {vs : Tup Val R.abi.valTys} {a : α} {P : Mem 64 → Prop} {m : Mem 64}
-    (hm : (R.argPred vs a ⋆ P) m) :
-    (R.argPred vs a ⋆ R.argPred vs a ⋆ P) m := by
-  obtain ⟨m₁, m₂, _, _, h1, _⟩ := sep_iff.mp hm
-  have he : m₁ = ∅ := emp_iff.mp (hpure vs a m₁ h1)
-  subst he
-  have h1' : ∀ f, emp f → R.argPred vs a f := fun f hf => (emp_iff.mp hf).symm ▸ h1
-  have hemp : (emp ⋆ (R.argPred vs a ⋆ P)) m := by
-    rw [emp_sep]
-    exact hm
-  have hdup : (R.argPred vs a ⋆ (R.argPred vs a ⋆ P)) m := sep_mono h1' hemp
-  rwa [← sep_assoc] at hdup
-
-/-- For any `R.IsPureVal` RC representation, duplicating the handle after `incValSpec` satisfies
-`copyValSpec` directly. -/
-theorem RcOwnedRep.copyVal_of_incVal_pure {α ρ : Type} (O : RcOwnedRep α ρ)
-    (hpure : O.rep.IsPureVal) {vs : Tup Val O.rep.abi.valTys} {r' : ρ} {a : α}
-    {R_fr : Mem 64 → Prop} {m' : Mem 64}
-    (hm' : (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m') :
-    (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs a ⋆ R_fr) m' := by
-  have h1 : (O.rep.argPred vs a ⋆ (O.res r' ⋆ R_fr)) m' := sep_cast hm' (by ac_rfl)
-  have h2 := Rep.pureVal_dup hpure h1
-  exact sep_cast h2 (by ac_rfl)
 
 /-- Fundamental 0-leak RC scope conservation theorem: incrementing `a` (`shareRel r a r₁`) and
 then unwinding `a` via RAII restores the exact original resource `r`. -/
@@ -688,26 +696,36 @@ theorem RcOwnedRep.inc_dec_persistent_noop {α ρ : Type} (O : RcOwnedRep α ρ)
 
 theorem RcObjCellAt.to_header_cell64 {β : Type} (R : BytesRep β)
     (p : BitVec 64) (e : RcObjEntry β) :
-    RcObjCellAt R p e = (cell64 p e.hdr.toWord ⋆ R.atPtr (p + 8#64) e.val) :=
+    RcObjCellAt R p e =
+      (cell64 p e.hdr.toWord ⋆
+        region (p + 8#64) (rcObjPayOff R - 8) ⋆
+        R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val) :=
   rfl
 
 theorem RcObjCellAt.to_region {β : Type} (R : BytesRep β) {p : BitVec 64} {e : RcObjEntry β}
-    {m : Mem 64} (hfit : 8 + R.size ≤ 2 ^ 64) (hm : RcObjCellAt R p e m) :
-    region p (8 + R.size) m := by
-  have hm' : (region p 8 ⋆ region (p + 8#64) R.size) m :=
-    sep_mono2 (fun _ => LeanObjHdr.bytesRep.atPtr_to_region) (fun _ => R.atPtr_to_region) m hm
-  obtain ⟨m₁, m₂, hu, hd, ⟨bs₁, hl₁, rfl⟩, ⟨bs₂, hl₂, rfl⟩⟩ := sep_iff.mp hm'
-  have happ := Mem.At_append_sep bs₁ bs₂ p (by omega)
-  rw [hl₁] at happ
-  exact ⟨bs₁ ++ bs₂, by rw [List.length_append]; omega,
-    ((congrFun happ m).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
-
-theorem rcObjRefOwnedRep_isPureVal {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop) :
-    (rcObjRefOwnedRep heapInv).rep.IsPureVal :=
-  fun _ _ _ hm => hm.2
+    {m : Mem 64} (hfit : rcObjPayOff R + R.size ≤ 2 ^ 64) (hm : RcObjCellAt R p e m) :
+    region p (rcObjPayOff R + R.size) m := by
+  have hle : 8 ≤ rcObjPayOff R := le_alignUp 8 R.align_pos
+  dsimp only [RcObjCellAt] at hm
+  have hm1 : (region p 8 ⋆ region (p + 8#64) (rcObjPayOff R - 8) ⋆
+      region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size) m := by
+    refine sep_mono2 (sep_mono2 ?_ (fun _ h => h)) ?_ m hm
+    · exact fun _ h => LeanObjHdr.bytesRep.atPtr_to_region h
+    · exact fun _ h => R.atPtr_to_region h
+  have hm2 : ((region p 8 ⋆ region (p + 8#64) (rcObjPayOff R - 8)) ⋆
+      region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size) m :=
+    sep_cast hm1 (by ac_rfl)
+  have hPad : (region p 8 ⋆ region (p + 8#64) (rcObjPayOff R - 8)) =
+      region p (rcObjPayOff R) := by
+    have hsplit := region_split_add p 8 (rcObjPayOff R - 8) (by omega)
+    rw [Nat.add_sub_of_le hle] at hsplit
+    exact hsplit.symm
+  rw [hPad] at hm2
+  have hFull := region_split_add p (rcObjPayOff R) R.size hfit
+  exact (congrFun hFull m).mpr hm2
 
 theorem RcObjHeap.setVal_preserves_wf {β : Type} {H : RcObjHeap β} {p : BitVec 64}
-    {e : RcObjEntry β} (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 32) (v' : β) :
+    {e : RcObjEntry β} (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 31) (v' : β) :
     RcObjRefWf (H.setVal p v') p := by
   right; right
   refine ⟨{ e with val := v' }, ?_, hno⟩
@@ -735,8 +753,8 @@ theorem RcObjHeap.alloc_inc_dec_drop_zero_leak {β : Type} {H : RcObjHeap β} {p
     (((H.insert p e).incAt p).decAt p).decAt p = H := by
   intro e
   have hmem : (H.insert p e) p = some e := RcObjHeap.insert_self H p e
-  have hno : e.hdr.rc.toNat + 1 < 2 ^ 32 := by
-    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 32
+  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by
+    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31
     decide
   rw [RcObjHeap.decAt_incAt hmem hno]
   dsimp only [RcObjHeap.decAt]

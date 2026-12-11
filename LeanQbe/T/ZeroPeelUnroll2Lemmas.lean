@@ -42,24 +42,26 @@ private theorem matchPrefixSum4Tail_fields {ivIsSecond isLt : Bool} {bnd : Arg K
       (la? : Option (Arg K i64 × BitVec 64 × Option (Arg K i64))) (hs : Bool)
       {sp : PrefixSum4Spec},
       matchPrefixSum4Tail ivIsSecond env la? hs isLt bnd u = some sp →
-      sp.isLt = isLt ∧ sp.bound = bnd
-  | _, .let_ op k, _, la?, hs, _, h => by
+      sp.isLt = isLt ∧ sp.bound = bnd := by
+  intro rs u env la? hs sp h
+  cases u with
+  | let_ op k =>
     rw [matchPrefixSum4Tail_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true => rw [ite_eq_left rfl] at h; exact matchPrefixSum4Tail_fields k _ la? hs h
-  | _, .load _ _ k, _, _, _, _, h => by
+  | load _ _ k =>
     obtain ⟨_, _, _, _, _, _, _, h'⟩ := matchPrefixSum4Tail_load_elim h
     exact matchPrefixSum4Tail_fields k _ _ false h'
-  | _, .store _ _ k, _, _, _, _, h => by
+  | store _ _ k =>
     obtain ⟨_, _, _, _, _, _, _, _, h'⟩ := matchPrefixSum4Tail_store_elim h
     exact matchPrefixSum4Tail_fields k _ _ true h'
-  | _, .jump 0 _, _, _, _, _, h => by
-    obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := matchPrefixSum4Tail_jump0_elim h; exact ⟨rfl, rfl⟩
-  | _, .call _ _ _ _, _, _, _, _, h | _, .jnz _ _ _, _, _, _, _, h
-  | _, .jump (_ + 1) _, _, _, _, _, h | _, .ret _, _, _, _, _, h
-  | _, .exit _ _, _, _, _, _, h | _, .hlt, _, _, _, _, h
-  | _, .group _ _, _, _, _, _, h => by cases h
+  | jump j _ =>
+    cases j with
+    | zero =>
+      obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := matchPrefixSum4Tail_jump0_elim h; exact ⟨rfl, rfl⟩
+    | succ _ => cases h
+  | _ => cases h
 
 private theorem matchPrefixSum4Tail_checkTrueArm {ivIsSecond isLt : Bool} {bnd : Arg K i64} :
     ∀ {rs : List Ty} (u : TFlat rs) (e1 e2 : Array Sym2)
@@ -67,52 +69,52 @@ private theorem matchPrefixSum4Tail_checkTrueArm {ivIsSecond isLt : Bool} {bnd :
       {sp : PrefixSum4Spec},
       EnvIvSub e1 e2 →
       matchPrefixSum4Tail ivIsSecond e1 la? hs isLt bnd u = some sp →
-      checkTrueArm2 false ivIsSecond i32 e2 u = true
-  | _, .let_ op k, _, _, la?, hs, _, hSub, h => by
+      checkTrueArm2 false ivIsSecond i32 e2 u = true := by
+  intro rs u e1 e2 la? hs sp hSub h
+  cases u with
+  | let_ op k =>
     rw [matchPrefixSum4Tail_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true =>
       rw [ite_eq_left rfl] at h; rw [checkTrueArm2_let, hp, Bool.true_and]
       exact matchPrefixSum4Tail_checkTrueArm k _ _ la? hs (evalSym2Op_ivSub hSub op) h
-  | _, .load _ _ k, _, _, _, _, _, hSub, h => by
+  | load _ _ k =>
     obtain ⟨_, _, _, b, d, o, _, h'⟩ := matchPrefixSum4Tail_load_elim h
     rw [checkTrueArm2_load]
     exact matchPrefixSum4Tail_checkTrueArm k _ _ (some (b, d, o)) false
       (envIvSub_push_other hSub (.loadedU32 b d o) trivial) h'
-  | _, .store _ _ k, e1, e2, _, _, _, hSub, h => by
+  | store _ _ k =>
     obtain ⟨_, _, _, _, _, _, _, _, h'⟩ := matchPrefixSum4Tail_store_elim h
     rw [checkTrueArm2_store]; exact matchPrefixSum4Tail_checkTrueArm k e1 e2 _ true hSub h'
-  | _, .jump 0 _, _, e2, _, _, _, hSub, h => by
-    obtain ⟨_, rfl, _, _, _, _, hInc, _, _⟩ := matchPrefixSum4Tail_jump0_elim h
-    rw [checkTrueArm2_jump0]; change (if _ : pairSig 64 i32 ivIsSecond =
-      pairSig 64 i32 ivIsSecond then _ else false) = true
-    rw [dite_eq_left rfl]; exact matchInc1Sym2_of_sub (argToSym2_ivSub hSub _).1 hInc
-  | _, .call _ _ _ _, _, _, _, _, _, _, h | _, .jnz _ _ _, _, _, _, _, _, _, h
-  | _, .jump (_ + 1) _, _, _, _, _, _, _, h | _, .ret _, _, _, _, _, _, _, h
-  | _, .exit _ _, _, _, _, _, _, _, h | _, .hlt, _, _, _, _, _, _, h
-  | _, .group _ _, _, _, _, _, _, _, h => by cases h
+  | jump j _ =>
+    cases j with
+    | zero =>
+      obtain ⟨_, rfl, _, _, _, _, hInc, _, _⟩ := matchPrefixSum4Tail_jump0_elim h
+      rw [checkTrueArm2_jump0]; change (if _ : pairSig 64 i32 ivIsSecond =
+        pairSig 64 i32 ivIsSecond then _ else false) = true
+      rw [dite_eq_left rfl]; exact matchInc1Sym2_of_sub (argToSym2_ivSub hSub _).1 hInc
+    | succ _ => cases h
+  | _ => cases h
 
 private theorem matchPrefixSum4Body_checkTrueArm {ivIsSecond : Bool} :
     ∀ {rs : List Ty} (body : TFlat rs) (e1 e2 : Array Sym2) {sp : PrefixSum4Spec},
       EnvIvSub e1 e2 →
       matchPrefixSum4Body ivIsSecond e1 body = some sp →
-      checkTrueArm2 false ivIsSecond i32 e2 (stripJnzTrue body) = true
-  | _, .let_ op k, _, _, _, hSub, h => by
+      checkTrueArm2 false ivIsSecond i32 e2 (stripJnzTrue body) = true := by
+  intro rs body e1 e2 sp hSub h
+  cases body with
+  | let_ op k =>
     rw [matchPrefixSum4Body_let] at h
     cases hp : isTotalPureOp op.code <;> rw [hp] at h
     case false => cases h
     case true =>
       rw [ite_eq_left rfl] at h; rw [stripJnzTrue_let, checkTrueArm2_let, hp, Bool.true_and]
       exact matchPrefixSum4Body_checkTrueArm k _ _ (evalSym2Op_ivSub hSub op) h
-  | _, .jnz _ t _, e1, e2, _, hSub, h => by
+  | jnz _ t _ =>
     obtain ⟨_, _, _, hm'⟩ := matchPrefixSum4Body_jnz_elim h
     rw [stripJnzTrue_jnz]; exact matchPrefixSum4Tail_checkTrueArm t e1 e2 none false hSub hm'
-  | _, .roAddr _ _, _, _, _, _, h | _, .load _ _ _, _, _, _, _, h | _, .store _ _ _, _, _, _, _, h
-  | _, .call _ _ _ _, _, _, _, _, h | _, .callTable _ _ _ _ _, _, _, _, _, h
-  | _, .stackalloc _ _ _ _ _, _, _, _, _, h | _, .jump _ _, _, _, _, _, h
-  | _, .ret _, _, _, _, _, h | _, .exit _ _, _, _, _, _, h
-  | _, .hlt, _, _, _, _, h | _, .group _ _, _, _, _, _, h => by cases h
+  | _ => cases h
 
 private theorem matchPrefixSum4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -138,8 +140,10 @@ private theorem matchPrefixSum4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
       loadVal m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) = some v ∧
       storeOk m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) ∧
       JLoop (mkPairVal 64 i32 ivIsSecond (iVal + 1#64) (accVal + v))
-        (storeMem m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) accVal)
-  | .let_ op k, _, _, _, _, _, _, hEnv, hM0, hMS, hm, hwp => by
+        (storeMem m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) accVal) := by
+  intro tf env vsLocal la? hasStored mCur sp hEnv hM0 hMS hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchPrefixSum4Tail_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -152,7 +156,7 @@ private theorem matchPrefixSum4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
         obtain ⟨res, hP, hm', _⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         rw [pushTup_append_assoc] at hP
         exact matchPrefixSum4Tail_spec k hm' hM0 hMS hm hP
-  | .load _ a k, _, _, _, _, _, _, hEnv, hM0, _, hm, hwp => by
+  | load _ a k =>
     obtain ⟨_, hHSF, rfl, bArg, disp, o?, hAddr, hm'⟩ := matchPrefixSum4Tail_load_elim hm
     have hmEq := hM0 hHSF; subst hmEq; rw [denote_load_eq] at hwp
     cases hda : denoteArg _ a <;> rw [hda] at hwp
@@ -164,7 +168,7 @@ private theorem matchPrefixSum4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
       exact matchPrefixSum4Tail_spec k (sym2EnvMatch_push1 hEnv
         (s := .loadedU32 bArg disp o?) ⟨bA, oVal, v, hdb, hdo, hAddrEq ▸ hlv, rfl⟩)
         (fun _ => rfl) (fun h => by cases h) hm' hk
-  | .store v a k, _, _, _, _, _, _, hEnv, hM0, _, hm, hwp => by
+  | store v a k =>
     obtain ⟨hHSF, rfl, bArg, disp, o?, rfl, hvS, hAddr, hm'⟩ := matchPrefixSum4Tail_store_elim hm
     have hmEq := hM0 hHSF; subst hmEq; rw [denote_store_eq] at hwp
     cases hdv : denoteArg _ v <;> rw [hdv] at hwp
@@ -181,36 +185,32 @@ private theorem matchPrefixSum4Tail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
         rw [hSw] at hAddrEq; rw [← hAddrEq, sigma_val_eq hvRel] at hwp
         exact matchPrefixSum4Tail_spec k hEnv (fun h => by cases h)
           (fun _ => ⟨bArg, disp, o?, bA, oVal, rfl, hdb, hdo, hwp.1, rfl⟩) hm' hwp.2
-  | .jump 0 args, _, _, _, _, _, _, hEnv, _, hMS, hm, hwp => by
-    obtain ⟨hHST, rfl, b0, d0, o0, hLa, hInc, hSym, rfl⟩ := matchPrefixSum4Tail_jump0_elim hm
-    obtain ⟨bArgS, dispS, o?S, bAS, oValS, hLaEq, hdbS, hdoS, hStOk, hmCurEq⟩ := hMS hHST
-    rw [hLa] at hLaEq; obtain ⟨rfl, rfl, rfl⟩ := Option.some.inj hLaEq
-    rw [denote_jump_eq, lookupL_0] at hwp
-    cases hda : denoteArgs _ args <;> rw [hda] at hwp
-    case none => exact False.elim (wp_hlt_false hwp)
-    case some vArgs =>
-      dsimp only at hwp; rw [wp_jump] at hwp
-      obtain ⟨ivA, hdIv, hIvEq⟩ := denoteArg_getPairIv_val 64 i32 ivIsSecond hda
-      have hStep := matchInc1Sym2_correct (argToSym2_correct hEnv _ hdIv) hInc
-      rw [hIvEq] at hStep
-      obtain ⟨accA, hdaAcc, hAccEq⟩ := denoteArg_getPairAcc_val 64 i32 ivIsSecond hda
-      have hAccRel := argToSym2_correct hEnv _ hdaAcc; rw [hSym] at hAccRel
-      obtain ⟨acc32, bA1, oVal1, v, hAcc32, hdb1, hdo1, hld1, hvEq⟩ := hAccRel
-      rw [hdbS] at hdb1; cases hdb1; rw [hdoS] at hdo1; cases hdo1
-      have hValEq : accA.val = accVal + v := by rw [sigma_val_eq hAcc32]; exact sigma_val_eq hvEq
-      have hSw : iVal.setWidth 64 = iVal := rfl
-      rw [hSw] at hld1
-      refine ⟨bAS, oValS, v, hdbS, hdoS, hld1, hStOk, ?_⟩
-      rw [← mkPairVal_eta 64 i32 ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq, hmCurEq] at hwp
-      exact hwp
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, hm, _
-  | .call _ _ _ _ _, _, _, _, _, _, _, _, _, _, hm, _
-  | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, hm, _
-  | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, hm, _
-  | .jnz _ _ _, _, _, _, _, _, _, _, _, _, hm, _
-  | .jump (_ + 1) _, _, _, _, _, _, _, _, _, _, hm, _ | .ret _, _, _, _, _, _, _, _, _, _, hm, _
-  | .exit _ _, _, _, _, _, _, _, _, _, _, hm, _ | .hlt, _, _, _, _, _, _, _, _, _, hm, _
-  | .group _ _, _, _, _, _, _, _, _, _, _, hm, _ => by cases hm
+  | jump j args =>
+    cases j with
+    | zero =>
+      obtain ⟨hHST, rfl, b0, d0, o0, hLa, hInc, hSym, rfl⟩ := matchPrefixSum4Tail_jump0_elim hm
+      obtain ⟨bArgS, dispS, o?S, bAS, oValS, hLaEq, hdbS, hdoS, hStOk, hmCurEq⟩ := hMS hHST
+      rw [hLa] at hLaEq; obtain ⟨rfl, rfl, rfl⟩ := Option.some.inj hLaEq
+      rw [denote_jump_eq, lookupL_0] at hwp
+      cases hda : denoteArgs _ args <;> rw [hda] at hwp
+      case none => exact False.elim (wp_hlt_false hwp)
+      case some vArgs =>
+        dsimp only at hwp; rw [wp_jump] at hwp
+        obtain ⟨ivA, hdIv, hIvEq⟩ := denoteArg_getPairIv_val 64 i32 ivIsSecond hda
+        have hStep := matchInc1Sym2_correct (argToSym2_correct hEnv _ hdIv) hInc
+        rw [hIvEq] at hStep
+        obtain ⟨accA, hdaAcc, hAccEq⟩ := denoteArg_getPairAcc_val 64 i32 ivIsSecond hda
+        have hAccRel := argToSym2_correct hEnv _ hdaAcc; rw [hSym] at hAccRel
+        obtain ⟨acc32, bA1, oVal1, v, hAcc32, hdb1, hdo1, hld1, hvEq⟩ := hAccRel
+        rw [hdbS] at hdb1; cases hdb1; rw [hdoS] at hdo1; cases hdo1
+        have hValEq : accA.val = accVal + v := by rw [sigma_val_eq hAcc32]; exact sigma_val_eq hvEq
+        have hSw : iVal.setWidth 64 = iVal := rfl
+        rw [hSw] at hld1
+        refine ⟨bAS, oValS, v, hdbS, hdoS, hld1, hStOk, ?_⟩
+        rw [← mkPairVal_eta 64 i32 ivIsSecond (vals vArgs), hStep, ← hAccEq, hValEq, hmCurEq] at hwp
+        exact hwp
+    | succ _ => cases hm
+  | _ => cases hm
 
 private theorem matchPrefixSum4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -231,8 +231,10 @@ private theorem matchPrefixSum4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs}
       loadVal m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) = some v ∧
       storeOk m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) ∧
       JLoop (mkPairVal 64 i32 ivIsSecond (iVal + 1#64) (accVal + v))
-        (storeMem m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) accVal)
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+        (storeMem m0 i32 (scanElemAddr bA.val sp.baseDisp oVal iVal) accVal) := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchPrefixSum4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -245,7 +247,7 @@ private theorem matchPrefixSum4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs}
         obtain ⟨res, hP, hm', _⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         rw [pushTup_append_assoc] at hP
         exact matchPrefixSum4Body_step hBnd hCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨_, _, hc, hm'⟩ := matchPrefixSum4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchPrefixSum4Tail_fields t env none false hm'
     rw [denote_jnz_eq] at hwp
@@ -259,10 +261,7 @@ private theorem matchPrefixSum4Body_step {Γ : Env} {rs : List Ty} {Q : Post rs}
       have hcTrue : cV.val = true := by
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hCmp
       exact matchPrefixSum4Tail_spec t hEnv (fun _ => rfl) (fun h => by cases h) hm' (hwp.1 hcTrue)
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 private theorem stripJnzTrue_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -279,8 +278,10 @@ private theorem stripJnzTrue_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : P
       (⟨_, JLoop⟩ :: lsOuter)) m0 →
     wp Γ Q X (denote Val Cont (stripJnzTrue tf)
       (vsLocal ++ pushTup (mkPairVal 64 i32 ivIsSecond iVal accVal) vsOuter)
-      (⟨_, JLoop⟩ :: lsOuter)) m0
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+      (⟨_, JLoop⟩ :: lsOuter)) m0 := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchPrefixSum4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -294,7 +295,7 @@ private theorem stripJnzTrue_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : P
         obtain ⟨res, hP, hm', hBack⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         refine hBack _ ?_; rw [pushTup_append_assoc] at hP ⊢
         exact stripJnzTrue_of_matchPrefixSum4 hBnd hCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨_, _, hc, hm'⟩ := matchPrefixSum4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchPrefixSum4Tail_fields t env none false hm'
     rw [stripJnzTrue_jnz]; rw [denote_jnz_eq] at hwp
@@ -307,10 +308,7 @@ private theorem stripJnzTrue_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : P
       rw [hBndEq] at hBnd; rw [hBnd] at hdb'; cases hdb'
       exact hwp.1 (by
         have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hCmp)
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 private theorem stripJnzFalse_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -327,8 +325,10 @@ private theorem stripJnzFalse_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : 
       (⟨_, JLoop⟩ :: lsOuter)) m0 →
     wp Γ Q X (denote Val Cont (stripJnzFalse tf)
       (vsLocal ++ pushTup (mkPairVal 64 i32 ivIsSecond iVal accVal) vsOuter)
-      (⟨_, JLoop⟩ :: lsOuter)) m0
-  | .let_ op k, _, _, hEnv, hm, hwp => by
+      (⟨_, JLoop⟩ :: lsOuter)) m0 := by
+  intro tf env vsLocal hEnv hm hwp
+  cases tf with
+  | let_ op k =>
     rw [matchPrefixSum4Body_let] at hm
     cases hp : isTotalPureOp op.code <;> rw [hp] at hm
     case false => cases hm
@@ -342,7 +342,7 @@ private theorem stripJnzFalse_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : 
         obtain ⟨res, hP, hm', hBack⟩ := totalPure_let_wp_step2 hEnv op hp hda hwp
         refine hBack _ ?_; rw [pushTup_append_assoc] at hP ⊢
         exact stripJnzFalse_of_matchPrefixSum4 hBnd hNotCmp k hm' hm hP
-  | .jnz c t _, env, _, hEnv, hm, hwp => by
+  | jnz c t _ =>
     obtain ⟨_, _, hc, hm'⟩ := matchPrefixSum4Body_jnz_elim hm
     obtain ⟨hLtEq, hBndEq⟩ := matchPrefixSum4Tail_fields t env none false hm'
     rw [stripJnzFalse_jnz]; rw [denote_jnz_eq] at hwp
@@ -355,10 +355,7 @@ private theorem stripJnzFalse_of_matchPrefixSum4 {Γ : Env} {rs : List Ty} {Q : 
       rw [hBndEq] at hBnd; rw [hBnd] at hdb'; cases hdb'
       exact hwp.2 (Bool.eq_false_iff.mpr
         (by have hC := sigma_val_eq hEqC; change cV.val = _ at hC; rw [hC, ← hLtEq]; exact hNotCmp))
-  | .load _ _ _, _, _, _, hm, _ | .store _ _ _, _, _, _, hm, _
-  | .call _ _ _ _ _, _, _, _, hm, _ | .jump _ _, _, _, _, hm, _
-  | .ret _, _, _, _, hm, _ | .exit _ _, _, _, _, hm, _
-  | .hlt, _, _, _, hm, _ | .group _ _, _, _, _, hm, _ => by cases hm
+  | _ => cases hm
 
 /-! ## Section 2: Factored `PrefixSum4` Core & Wrapper WP -/
 

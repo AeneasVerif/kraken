@@ -1200,16 +1200,16 @@ mutual
       [{ ty := bTy, name := some "h2" }] ++ bParams
     let savedSroa := st0.sroaVars
     let savedLocs := st0.localTypes
-    if isSroa then
-      modify fun s => {
-        s with
-        sroaVars := savedSroa.insert "a" (plainTy, aNames) |>.insert "b" (plainTy, bNames)
-      }
-    else
-      modify fun s => {
-        s with
-        localTypes := savedLocs.insert "a" plainTy |>.insert "b" plainTy
-      }
+    let helperSroa : Std.HashMap String (QualType × List String) :=
+      if isSroa then
+        ({} : Std.HashMap String (QualType × List String)).insert "a" (plainTy, aNames)
+          |>.insert "b" (plainTy, bNames)
+      else {}
+    let helperLocs : Std.HashMap String QualType :=
+      let base := ({} : Std.HashMap String QualType).insert "h1" bTy |>.insert "h2" bTy
+      if isSroa then base
+      else base.insert "a" plainTy |>.insert "b" plainTy
+    modify fun s => { s with sroaVars := helperSroa, localTypes := helperLocs }
     let (eqPre, eqBody') ← runIsolatedPre (lowerScalarExpr eqBody)
     modify fun s => { s with sroaVars := savedSroa, localTypes := savedLocs }
     let bothNone := CppExpr.binary .logand (.unary .lognot (.var "h1"))
@@ -1262,8 +1262,9 @@ mutual
       [{ ty := bTy, name := some "ok2" }] ++ mkPs okComps bOkNms ++ mkPs errComps bErrNms
     let savedSroa := st0.sroaVars
     let savedLocs := st0.localTypes
-    let mut sroaM := savedSroa
-    let mut locM := savedLocs
+    let mut sroaM : Std.HashMap String (QualType × List String) := {}
+    let mut locM : Std.HashMap String QualType :=
+      ({} : Std.HashMap String QualType).insert "ok1" bTy |>.insert "ok2" bTy
     if !okIsVoid then
       if okSroa then
         sroaM := sroaM.insert "a_ok" (plainOk, aOkNms) |>.insert "b_ok" (plainOk, bOkNms)
@@ -1287,6 +1288,29 @@ mutual
     }
     registerHelperFn fd
     pure fnName
+
+  private partial def mergeInnerPtrConst (x y : QualType) : QualType :=
+    let ty' := match x.ty, y.ty with
+      | .ptr p1, .ptr p2 =>
+        let p := mergeInnerPtrConst p1 p2
+        .ptr { p with isConst := p1.isConst || p2.isConst }
+      | .span e1, .span e2 =>
+        let e := mergeInnerPtrConst e1 e2
+        .span { e with isConst := e1.isConst || e2.isConst }
+      | .optional e1, .optional e2 => .optional (mergeInnerPtrConst e1 e2)
+      | .expected o1 er1, .expected o2 er2 =>
+        .expected (mergeInnerPtrConst o1 o2) (mergeInnerPtrConst er1 er2)
+      | _, _ => x.ty
+    { x with ty := ty' }
+
+  private partial def mergeSroaTernaryQual (tqt eqt : QualType) (expectedTy? : Option QualType) :
+      QualType :=
+    let merged0 := { mergeInnerPtrConst tqt eqt with isConst := tqt.isConst && eqt.isConst }
+    match expectedTy? with
+    | some exp =>
+      let m := mergeInnerPtrConst merged0 exp
+      { m with isConst := merged0.isConst || exp.isConst }
+    | none => merged0
 
   /-- Lower an expression of builtin SROA type into `(origType, scalarComponentExprs)`,
   hoisting multi-return function calls to `preStmts` as needed. -/
@@ -1463,12 +1487,12 @@ mutual
       let (thnPre, elsPre, qt, thnCs, elsCs) ←
         if isUntypedSroaExpr thn && !isUntypedSroaExpr els then
           let (ePre, (eqt, eCs)) ← runIsolatedPre (lowerSroaExpr els expectedTy?)
-          let (tPre, (_, tCs)) ← runIsolatedPre (lowerSroaExpr thn (some eqt))
-          pure (tPre, ePre, eqt, tCs, eCs)
+          let (tPre, (tqt, tCs)) ← runIsolatedPre (lowerSroaExpr thn (some eqt))
+          pure (tPre, ePre, mergeSroaTernaryQual tqt eqt expectedTy?, tCs, eCs)
         else
           let (tPre, (tqt, tCs)) ← runIsolatedPre (lowerSroaExpr thn expectedTy?)
-          let (ePre, (_, eCs)) ← runIsolatedPre (lowerSroaExpr els (some tqt))
-          pure (tPre, ePre, tqt, tCs, eCs)
+          let (ePre, (eqt, eCs)) ← runIsolatedPre (lowerSroaExpr els (some tqt))
+          pure (tPre, ePre, mergeSroaTernaryQual tqt eqt expectedTy?, tCs, eCs)
       let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym qt)
       let mut tmpVars : List String := []
       for ct in compTys do

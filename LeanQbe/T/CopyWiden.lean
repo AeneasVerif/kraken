@@ -997,7 +997,11 @@ bytes, gated on `cfg.useVec16 = true`. -/
 inductive BaseKey where
   | local (lvl : Nat)
   | param (idx : Nat)
-  deriving DecidableEq, Repr
+  deriving Repr
+
+@[expose] section
+deriving instance DecidableEq for BaseKey
+end
 
 /-- Per-local-binding affine pointer provenance (`some (key, off)` means `base(key) + off`). -/
 abbrev BaseOffEnv := Array (Option (BaseKey × BitVec 64))

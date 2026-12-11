@@ -90,6 +90,7 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
+public import LeanQbe.T.DualArchCertElab
 public import LeanQbe.T.DualArchCertKit
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Exec.Core
@@ -699,6 +700,7 @@ public import LeanQbe.T.ZeroPeelAffineLemmas
 public import LeanQbe.T.ZeroPeelAffineLemmas1
 public import LeanQbe.T.ZeroPeelAffineLemmas2
 public import LeanQbe.T.ZeroPeelAffineLemmas3
+public import LeanQbe.T.ZeroPeelCoreLemmas
 public import LeanQbe.T.ZeroPeelLebLemmas
 public import LeanQbe.T.ZeroPeelLemmas
 public import LeanQbe.T.ZeroPeelLemmas1

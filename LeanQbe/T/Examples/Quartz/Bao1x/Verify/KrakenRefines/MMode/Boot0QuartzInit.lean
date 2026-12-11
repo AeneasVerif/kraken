@@ -931,7 +931,9 @@ public theorem m0WriteEvent_is_write (addr data : BitVec 32) (strb : BitVec 4) :
 /-- Deterministic single-cycle step of `ExtSocPeriphsState` on M0 command `cmd`.
 Supports both simultaneous `AW+W` and decoupled `AW`-then-`W` / `W`-then-`AW` AXI4-Lite writes,
 updating `regs` via `applyStrb32` and prepending committed `Kraken.RISCV.MmioEvent`s (using
-`m0WriteEvent` for exact `SB`/`SH`/`SW` width and lane decoding) to `m0Log`. -/
+`m0WriteEvent` for exact `SB`/`SH`/`SW` width and lane decoding; AXI4-Lite reads lack an `arsize`
+channel and always log the full 32-bit `rdata` word, refined against Kraken 8/16/32-bit
+lane-extracted reads by `SocStepView.M0EventRefines`/`M0LogRefines`). -/
 @[expose] public def ExtSocPeriphsState.step (e : ExtSocPeriphsState) (cmd : ExtSocPeriphsCmd) :
     ExtSocPeriphsState :=
   let awFire : Bool := (!e.awPending && e.bValid == 0#1) && (cmd.awValid == 1#1)

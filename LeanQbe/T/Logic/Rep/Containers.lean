@@ -430,9 +430,11 @@ def expValueOrSpec {α ε : Type} (RV : Rep α) (RE : Rep ε) :
 
 /-! ### 3.3 `span<T>` -/
 
-/-- 16-byte in-memory `span<T>` header + contiguous element array `arrayBy R s.data s.xs`. -/
+/-- 16-byte in-memory `span<T>` header + contiguous element array `arrayBy R s.data s.xs`,
+requiring `s.xs.length < 2 ^ 64` so the 64-bit length cell never wraps. -/
 def SpanAt {α : Type} (R : Rep α) (p : BitVec 64) (s : SpanState α) : Mem 64 → Prop :=
-  cell64 p s.data ⋆
+  pureSep (s.xs.length < 2 ^ 64) ⋆
+    cell64 p s.data ⋆
     cell64 (p + 8#64) (BitVec.ofNat 64 s.xs.length) ⋆
     arrayBy R s.data s.xs
 
@@ -714,6 +716,13 @@ def rbMapInsertSpec {γ κ ν : Type} (RK : BytesRep κ) (RV : BytesRep ν) (lay
           st'.tree.find (C.lt c) k = some v ∧
           (∀ k', (C.lt c k k' = true ∨ C.lt c k' k = true) →
             st'.tree.find (C.lt c) k' = st.tree.find (C.lt c) k') ∧
+          (((st.tree.find (C.lt c) k).isSome ∧
+              live' = live ∧
+              st'.addrs.Perm st.addrs) ∨
+            (st.tree.find (C.lt c) k = none ∧
+              ∃ pNew : BitVec 64, pNew ≠ 0#64 ∧ live pNew = none ∧
+                live' = live.insert pNew lay.nodeSize ∧
+                st'.addrs.Perm (pNew :: st.addrs))) ∧
           (res live' ⋆ O.rep.argPred mapArgs' st' ⋆ RK.argPred kArgs k ⋆
             RV.argPred vArgs v ⋆ R_fr) m') →
         Q mapArgs' m'

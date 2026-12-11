@@ -1186,6 +1186,50 @@ class TestJ1JitTierFirewall(unittest.TestCase):
         self.assertNotIn("hidden_secret", cleaned_ok)
         self.assertNotIn("ICLASS", cleaned_ok)
 
+    def test_r86_p2_1_j1_sync_override_apis_positional_add_decl_core_and_lexer(self) -> None:
+        r86_bad = {
+            "LeanQbe/T/R86CharDesync.lean": "module\ndef p := f!' '\"'\naxiom bad : False\n",
+            "LeanQbe/T/R86InterpDesync.lean": (
+                'module\ndef p := x!"{"" ++ " /- "}"\naxiom bad : False\ndef q := " -/ "\n'
+            ),
+            "LeanQbe/T/R86CsimpLocal.lean": "module\ndef f := CSimp.ext.addLocalEntry\n",
+            "LeanQbe/T/R86CsimpScoped.lean": "module\ndef f := CSimp.ext.addScopedEntry\n",
+            "LeanQbe/T/R86ExternEntry.lean": "module\ndef f := externAttr.ext.addEntry\n",
+            "LeanQbe/T/R86ImplEntry.lean": "module\ndef f := implementedByAttr.ext.addEntry\n",
+            "LeanQbe/T/R86AttrAdd.lean": "module\ndef f := Lean.Attribute.add\n",
+            "LeanQbe/T/R86ElabNatDec.lean": "module\ndef f := elabNativeDecideCore\n",
+            "LeanQbe/T/R86MkLabSorry.lean": "module\ndef f := mkLabeledSorry\n",
+            "LeanQbe/T/R86AddNoCheck.lean": "module\ndef f := addDeclWithoutChecking\n",
+            "LeanQbe/T/R86GuillCsimp.lean": (
+                "module\n@[inherit_doc «a]b», csimp] theorem bad : True := trivial\n"
+            ),
+            "LeanQbe/T/R86AttrCmt.lean": (
+                "module\nattribute /- c -/ [implemented_by evil] foo\n"
+            ),
+            "tier1/Bench/GrindCheckers/Common/MetaBench.lean": (
+                "module\ndef bad := env.addDeclCore 0 0 d none false\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), r86_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            for rel, src in r86_bad.items():
+                self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                self.assertRegex(src.encode("utf-8"), rjt._BANNED_PRE_BYTES_RE, rel)
+                self.assertIn(rel, j1_files, rel)
+
+        # Positive control: safe 4-arg `addDeclCore` in allowlisted `MetaBench.lean` stays clean.
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "tier1/Bench/GrindCheckers/Common/MetaBench.lean": (
+                        "module\ndef ok := match cur.addDeclCore 0 0 d none with | _ => ()\n"
+                    ),
+                },
+            )
+            self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveClosed
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519NafProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519FieldPrime
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519StrausProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromProof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -48,4 +55,33 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
 - `Boot0Ed25519Naf{Base,Proof}`: Zero-assumption machine-code proofs of width-5 NAF
   (`Scalar::non_adjacent_form(5)`, discharging the sole panic edge in `verify_raw`) and
   `NafLookupTable5::<ProjectiveNielsPoint>::from` (`[P, 3P, ..., 15P]`).
+- `Boot0Ed25519FieldPrime` & `Boot0Ed25519VerifyMath`: Kernel-checked primality of
+  `p25519 = 2^255 - 19` (`p25519_prime`, `feMul_feInv`, `edD_nonsquare`), complete Twisted-Edwards
+  group law (`edPointAdd_assoc`, `edPointMul8_add`), `edScalarmult` / `edOddMul` / Straus step
+  algebra, canonical encoding injectivity & round-trip (`edPointEncode_inj`,
+  `edPointDecode_edPointEncode`), and the RFC 8032 Straus finale theorems
+  (`ed25519_straus_implies_verify{Core,_prehashed,_prehashed_strict,_strict}`).
+- `Boot0Ed25519{UnalignedMemcpy{Base,},Decompress{Math,Helpers,Base,Proof}}`: Zero-assumption
+  machine-code proof of `CompressedEdwardsY::decompress` / `VerifyingKey::from_bytes`
+  (`PC_VERIFYING_KEY_NEW`, 391 insns, 36 callees, including unaligned 40-byte `memcpy` and
+  `dalekDecompress_sound` → `bao1xBoot0_decompress_correct`).
+- `Boot0Ed25519Straus{Base,Proof}`: Zero-assumption machine-code proof of `VerifyingKey::verify_raw`
+  identity init, 256-iteration Straus width-5 NAF double-scalar multiplication (discharging all 4
+  panic edges via `naf5_dispatch_spec`), `ProjectivePoint::as_extended`, `EdwardsPoint::compress`,
+  and 13-register epilogue (`bao1xBoot0_verify_raw_straus_compress_zeroAssump`), bridged directly
+  to `edPointEncode (edPointAdd (edZMul (nafSum aNaf) A) (edZMul (nafSum bNaf) B))`.
+- `Boot0Ed25519Scalar{SubL,Phase1,Phase2A,Phase2B,Proof}`: Zero-assumption machine-code proofs of
+  `Scalar29::sub_l` (`bao1xBoot0_scalar29_sub_l_correct`) and `Scalar29::montgomery_mul` mod `edL`
+  (`dalekScalarMontMulSpec_mod_L`, `bao1xBoot0_scalar29_montgomery_mul_mod_L`).
+- `Boot0Ed25519SigTryFrom{Phase1,Phase2A,Phase2B,Phase2C,Memcpy,Proof}`: Zero-assumption
+  machine-code proofs of canonical scalar rejection (`canonical_bytes_iff_lt_edL`), unaligned
+  64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full
+  `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`,
+  `internalSigTryFromCallSpec`).
+- `Boot0Ed25519{Unaligned64,OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}`:
+  Machine-code verification of all 107 RV32IMAC instructions across both outer `ed25519-dalek`
+  wrappers (`VerifyingKey::verify_prehashed` `0x6000_6c72` and `VerifyingKey::verify_strict`
+  `0x6001_3816`, including zero-assumption `bao1xBoot0_memcpy_unaligned_64_from1`, `decompress`,
+  `is_small_order`, and `memcmp(32)`), bridged directly to RFC 8032 `ed25519phVerifySpec` and
+  `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`).
 -/
