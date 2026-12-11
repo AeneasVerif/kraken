@@ -12,11 +12,17 @@ import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 /-!
 # M-Mode Core Boot0 Non-CSR ISA Refinement Bridges (`<= std3`)
-Extends M3 (`KrakenRefines/*`) without forking M3 under `Kraken.RISCV.MmioByteStep .rv32imacM`:
-1. 16-bit RVC fetch/decompress (`DecompBufInv`, `PipeRvcInv`, `bao1x_rvc_fetch_refines_kraken`).
-2. `CFLUSH_D_L1` + `FENCE_I` cache-flush (`CacheFlushPhase`, `bao1x_cacheFlush_refines_kraken_nop`).
-3. `AMO_W` on M2 SRAM (`dcache_amo_m2_two_phase_spec`, `bao1x_amoM2_refines_kraken`).
-4. Pure RV32IM M2 delegation (`bao1x_rv32im_m2_refines_mmioStep`,
+Unit-level & M3-delegation bridges extending Milestone 3 (`KrakenRefines/*`) without forking M3
+under `Kraken.RISCV.MmioByteStep .rv32imacM`:
+1. 16-bit RVC fetch/decompress & 32-bit `JALR` (`DecompBufInv`, `PipeRvcInv`,
+   `bao1xDatapathStepRvc` at `pred = 0#1`, `bao1x_rvc_fetch_refines_kraken`,
+   `bao1x_rv32_jalr_datapath_eq_kraken` covering all `2 mod 4` targets, and
+   `bao1x_rvc_spanning32_stitch`).
+2. `CFLUSH_D_L1` + `FENCE_I` decode/NOP & single-step cache-flush coherence (`CacheFlushPhase`,
+   `{i,d}cache_flush_step_preserves_coh`, `bao1x_cacheFlush_refines_kraken_nop`).
+3. `AMO_W` on M2 SRAM (`dcache_amo_m2_two_phase_spec` hit-case 2-phase spec,
+   `bao1x_amoM2_refines_kraken` linking `amoAluMod` + `lsu_{load,store}` to `MmioByteStep`).
+4. M3 bare-RV32IM (`ialign = 4`) M2 delegation (`bao1x_rv32im_m2_refines_mmioStep`,
    `coreBusStep_rv32im_m2_refines_mmioStep`).
 -/
 set_option autoImplicit false
@@ -348,8 +354,10 @@ public theorem pipeRvcInv_of_bareMMode (codeMem : PhysMem) {s : CoreBridge.CoreW
     , decodeIsRvc := sw.decodeIsRvc }
   Fetch.DecompStateRec.ofQ ((Fetch.decompNext (var := QType.interp) (fn := QType.interpFn)
     (.const 0#1) (.const resetVec) (.const dec.toQ) (.const stepIn.toQ)).interp)
-/-- Live Bao1x RVC-aware datapath step (`Core.lean:840, 847`): evaluates live EX units with `isRvc`
-on jumps (`+2` link & 2-byte `IALIGN`), delegating non-jumps to M3's `bao1xDatapathStep`. -/
+/-- Live Bao1x RVC-aware datapath step (`Core.lean:840, 847`, unit-level with `pred = 0#1`):
+evaluates live EX units with `isRvc` on `JAL`/`JALR` (`+2` vs `+4` link & 2-byte `IALIGN` matching
+both Bao1x `branchUnitFn` and Kraken `.rv32imacM` `hasC = true`), delegating non-jumps to M3's
+`bao1xDatapathStep`. -/
 @[expose] public def bao1xDatapathStepRvc (isRvc : BitVec 1) (w pc : BitVec 32)
     (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -371,9 +379,7 @@ on jumps (`+2` link & 2-byte `IALIGN`), delegating non-jumps to M3's `bao1xDatap
       let s' := if c.rfWe == 1#1 then { s with regs := s.regs.set rd aluOut } else s
       if brOut.branchDo == 1#1 then
         let tgt32 : BitVec 32 := (brOut.targetPcHi ++ 0#1).cast (by decide)
-        match c.branchCtrl with
-        | .jalr => if isRvc != 1#1 && tgt32.getLsbD 1 then .gp_unaligned tgt32 4 else jmp32 tgt32 s'
-        | _ => jmp32 tgt32 s'
+        jmp32 tgt32 s'
       else next s'
     | _, _, _, _ => bao1xDatapathStep w pc s next jmp32
   | _ => bao1xDatapathStep w pc s next jmp32
@@ -687,8 +693,7 @@ public theorem bao1x_rvc_datapath_eq_kraken [Kraken.Labels]
         reg_ofBitVec5_bne_x0]
       dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg,
         Config.rv32imacM, Config.bits, Xlen.bits]
-      simp only [show (1#1 != 1#1) = false by decide, Bool.false_and, Bool.false_eq_true,
-        ↓reduceIte, pc64_setWidth32]
+      simp only [pc64_setWidth32]
       obtain ⟨hAluE, _, _, hDoR, hTgtR⟩ := rvc_jump_eval _ _ pc (w.extractLsb' 7 25) c.aluBwCtrl
         c.srcLessUns
       rw [hDoR, hTgtR, hAluE, BitVec.add_comm 2#32 pc, hImms.1, bv32_hi31_append0_eq_and_not1]
@@ -710,6 +715,64 @@ public theorem bao1x_rvc_datapath_eq_kraken [Kraken.Labels]
           first | exact absurd hE hEnv | rfl)
       · dsimp only; cases hB : dec.ctrl.branchCtrl <;>
           first | exact absurd hB hNeJal | exact absurd hB hNeJalr | rfl
+
+private theorem rv32_jalr_eval (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+    (bw : AluBitwiseCtrl) (lu : BitVec 1) :
+    let src := evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1, rs2, pc, instHi, Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, lu, 0#1, ())
+    let boR := AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
+      (BranchCtrl.jalr.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31, instHi, src, ()))
+    evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, bw.toQ, src, ()) = 4#32 + pc ∧
+    boR.branchDo = 1#1 ∧ boR.targetPcHi = (rs1 + (AluBranchShift.immI
+      (var := QType.interp) (fn := QType.interpFn) (.var instHi)).interp).extractLsb' 1 31 := by
+  dsimp only
+  have hSrc : (evalQFns AluBranchShift.srcPluginFn (0#1, rs1, rs2, pc, instHi,
+      Src1Ctrl.pcInc.toQ, Src2Ctrl.pc.toQ, 0#1, lu, 0#1, ())).2.2.1 = 4#32 + pc := by
+    dsimp only [evalQFns, AluBranchShift.srcPluginFn, AluBranchShift.srcPluginCore,
+      Src1Ctrl.toQ, Src2Ctrl.toQ]; dsimp_qcore; rfl
+  generalize evalQFns AluBranchShift.srcPluginFn _ = src at hSrc ⊢
+  refine ⟨by dsimp only [evalQFns, AluBranchShift.intAluFn, AluBranchShift.intAluCore,
+      AluCtrl.toQ]; dsimp_qcore; exact hSrc, ?_, ?_⟩
+  all_goals dsimp only [evalQFns, AluBranchShift.branchUnitFn, AluBranchShift.branchUnitCore,
+    AluBranchShift.BranchOut.ofQ, AluBranchShift.BranchOut.qtype, BranchCtrl.toQ]; dsimp_qcore
+  all_goals first | rfl | simp
+
+/-- **32-Bit `JALR` Datapath Agreement (`bao1x_rv32_jalr_datapath_eq_kraken`, `<= std3`):**
+For ALL 32-bit RV32I `JALR rd rs1 imm` instructions (`isRvc = 0#1`) and ALL target addresses —
+explicitly including `tgt32 % 4 == 2` (`tgt32.getLsbD 1 = true`, zero `.gp_unaligned` trap,
+matching both Bao1x RTL `branchUnitFn` and Kraken `.rv32imacM` with `hasC = true` across all `49`
+Boot0 EarlyInit 32-bit `JALR`s to `2 mod 4` targets) — live `bao1xDatapathStepRvc 0#1` agrees
+identically with `Kraken.RISCV.Operation.interp .rv32imacM (.JALR rd rs1 imm)`! -/
+public theorem bao1x_rv32_jalr_datapath_eq_kraken [Kraken.Labels]
+    (w : BitVec 32) (rd rs1 : Reg) (imm : ConstExpr) (pc : BitVec 32)
+    (s : Kraken.RISCV.MachineData 32)
+    (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
+    (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
+    (hdec : Kraken.RISCV.decode32 .RV32 w = some ⟨.JALR rd rs1 imm⟩) :
+    let p4 : Std.Rco Int64 :=
+      ⟨Int64.ofBitVec (pc.zeroExtend 64), Int64.ofBitVec ((pc + 4#32).zeroExtend 64)⟩
+    bao1xDatapathStepRvc 0#1 w pc s next jmp32 =
+      Kraken.RISCV.Operation.interp .rv32imacM (.JALR rd rs1 imm) p4 s next
+        (fun t s' => jmp32 (t.toBitVec.setWidth 32) s') := by
+  have hctrl := bao1x_decode_ctrl_of_kraken w ⟨.JALR rd rs1 imm⟩ hdec
+  have hOpSpec := (decode32_op_spec w ⟨.JALR rd rs1 imm⟩ hdec).2.1
+  have hImms := imm_extract_eq_kraken w
+  rcases hOpSpec with ⟨_, _, rfl, rfl, rfl⟩
+  unfold bao1xDatapathStepRvc
+  generalize Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w) = dec at hctrl ⊢
+  rcases dec with ⟨_, _, _, c⟩
+  rcases hctrl with ⟨⟨_, hIsCsr, _, _, _, hMemMgmt, _⟩,
+    _, _, hRfWe, hS1, hS2, hFz, hSub, hAlu, hBr, _, _, _, hMemEn, hEnv⟩
+  dsimp only at *; rw [hIsCsr, hMemMgmt, hMemEn, hEnv, hS1, hS2, hFz, hSub, hAlu, hBr, hRfWe,
+    reg_ofBitVec5_bne_x0]
+  dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg,
+    Config.rv32imacM, Config.bits, Xlen.bits]
+  simp only [pc64_setWidth32]
+  obtain ⟨hAluE, hDoR, hTgtR⟩ := rv32_jalr_eval _ _ pc (w.extractLsb' 7 25) c.aluBwCtrl
+    c.srcLessUns
+  rw [hDoR, hTgtR, hAluE, BitVec.add_comm 4#32 pc, hImms.1, bv32_hi31_append0_eq_and_not1]
+  simp only [beq_self_eq_true, ↓reduceIte, rvRd, rvRs1]
+  congr 1; exact setMachineData_if_rfWe' s (w.extractLsb' 7 5) (pc + 4#32)
 private theorem expandRvc_only_rv32i_or_ebreak (c : BitVec 16) (exp32 : BitVec 32)
     (ins : Kraken.RISCV.Instr) (hExp : Kraken.RISCV.expandRvc .RV32 c = some exp32)
     (hDec : Kraken.RISCV.decode32 .RV32 exp32 = some ins) : isRvcAllowedOp ins.op := by
@@ -755,8 +818,10 @@ private theorem expandRvc_only_rv32i_or_ebreak (c : BitVec 16) (exp32 : BitVec 3
             ⟨by decide, by decide, fun _ => rfl⟩) (gI (by decide))) (gR (by decide)))
             (gS (by decide))))) ⟨by decide, by decide, fun h => by cases h⟩))
   exact (decode32_op_spec exp32 ins hDec).2.2 hP.1 hP.2.1 hP.2.2
-/-- **Headline 1 (16-Bit RVC Fetch/Decompress Refinement):** under `PipeRvcInv`, on any legal RV32C
-halfword at `pc`, live `rvcStitcher`/`decompNext` advance `+2` and match `stepB .rv32imacM`. -/
+/-- **Headline 1 (Unit-Level 16-Bit RVC Fetch/Decompress Refinement):** under `PipeRvcInv`, on any
+legal RV32C halfword at `pc`, standalone `rvcStitchEval`, `decompStepEval`, and
+`bao1xDatapathStepRvc 1#1` (`pred = 0#1`) advance `decodePc` by `+2` and match `stepB .rv32imacM`
+(whole-core `Core.stepCpuAclk` lifting is performed in `CoreMModeRefines`). -/
 public theorem bao1x_rvc_fetch_refines_kraken (img : ByteArray) (baseAddr pc : BitVec 32)
     (codeMem : PhysMem) (s : CoreBridge.CoreWithRams) (resetVec injectInst exp32 : BitVec 32)
     (ins : Kraken.RISCV.Instr) (ks : Kraken.RISCV.MachineState 32)
@@ -1088,8 +1153,11 @@ private theorem mmioByteStep_of_fetch32_exact
     ms.mmioLog (unalignedCauseOfStep .rv32imacM img baseAddr stIn.pc) hS1
     (CT.stepB_deterministic .rv32imacM img baseAddr stIn)
   subst hEq; exact ⟨hIn, by dsimp only; rw [hEv]⟩
-/-- **Headline 2 (`CFLUSH_D_L1` + `FENCE_I` Cache-Flush Refinement):** live decode triggers flush
-with zero reg/mem writes, refining `Operation.interp .rv32imacM`'s NOP and `MmioByteStep`. -/
+/-- **Headline 2 (`CFLUSH_D_L1` + `FENCE_I` Static Decode & Kraken NOP Refinement):** proves
+`rv32DecodeEval` decodes both words as legal non-reg/non-mem incremental ops (`rfWe = 0`,
+`memEn = 0`, `branchCtrl = .inc`, `envCtrl = .none`) matching Kraken `Operation.interp .rv32imacM`
+NOP and `MmioByteStep` (single-step cache-flush coherence is proved separately in
+`icache_flush_step_preserves_coh` and `dcache_flush_step_preserves_coh`). -/
 public theorem bao1x_cacheFlush_refines_kraken_nop
     (img : ByteArray) (baseAddr pc w : BitVec 32) (env : MmioEnv 32) (ms : MmioState 32)
     (hWord : w = 0x0000_100f#32 ∨ w = 0x0000_500f#32) (hM2 : InM2Aperture baseAddr img.size)
@@ -1346,8 +1414,10 @@ private theorem memAgrees32_applyMaskedWord32_full {mem0 : PhysMem} {dmem : Mem 
   simp only [hF 0 (by decide), hF 1 (by decide), hF 2 (by decide), hF 3 (by decide), ↓reduceIte]
   exact memAgrees32_writeByte (memAgrees32_writeByte (memAgrees32_writeByte
     (memAgrees32_writeByte hMem addr _) (addr + 1#32) _) (addr + 2#32) _) (addr + 3#32) _
-/-- **Headline 3 (`AMO_W` on Non-IO M2 SRAM Refinement):** for ANY RV32A `AMO_W` on aligned M2 SRAM
-(`hwIsIoRange = 0#1`), links `Lsu.amoAluMod` + `lsu_{load,store}_eq_kraken` to `MmioByteStep`. -/
+/-- **Headline 3 (`AMO_W` ALU + LSU M2 SRAM Refinement):** for ANY RV32A `AMO_W` on aligned M2
+SRAM (`hwIsIoRange = 0#1`), links `Lsu.amoAluMod` + `lsu_{load,store}_eq_kraken` to `MmioByteStep`
+(hit-case 2-phase `DataCache` + `wbStageComb` RMW behavior is proved separately in
+`dcache_amo_m2_two_phase_spec`). -/
 public theorem bao1x_amoM2_refines_kraken (img : ByteArray) (baseAddr pc w : BitVec 32)
     (amo : AmoOp) (rd rs1 rs2 : Reg) (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem)
     (env : MmioEnv 32) (ms : MmioState 32) (oldVal : BitVec 32)
@@ -1493,8 +1563,9 @@ private theorem byteStep1_rv32im_lift_mmio (img : ByteArray) (baseAddr : BitVec 
     (byteStep1_mono_config rv32im_sub_rv32imacM hExact1)
     (CT.stepB_deterministic .rv32imacM img baseAddr stIn)
   subst hEqM; exact ⟨ksM, hExact1, ⟨hIn, by dsimp only; rw [hMmioEq]⟩, hCsr0⟩
-/-- **Headline 4 (Pure RV32IM M2 Delegation to `MmioByteStep .rv32imacM`):** lifts M3's
-`instExec_refines_kraken_byteStep1` via `byteStep1_mono_config` + `evalEffectsMmio_of_all`. -/
+/-- **Headline 4 (M3 Bare-RV32IM `ialign = 4` M2 Delegation to `MmioByteStep .rv32imacM`):** lifts
+M3's `instExec_refines_kraken_byteStep1` (`Config.rv32im`, 4-byte aligned, no RVC) via
+`byteStep1_mono_config` + `evalEffectsMmio_of_all`. -/
 public theorem bao1x_rv32im_m2_refines_mmioStep (img : ByteArray) (baseAddr pc inst : BitVec 32)
     (codeMem : PhysMem) (regs0 : Fin 32 → BitVec 32) (mem0 : PhysMem) (rd : Fin 32)
     (wbData nextPc : BitVec 32) (mem' : PhysMem) (env : MmioEnv 32) (ms : MmioState 32)
@@ -1552,6 +1623,12 @@ info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rvc_fetc
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in #print axioms bao1x_rvc_fetch_refines_kraken
+/--
+info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rv32_jalr_datapath_eq_kraken'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms bao1x_rv32_jalr_datapath_eq_kraken
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rvc_spanning32_stitch'
 depends on axioms: [propext, Classical.choice, Quot.sound]
