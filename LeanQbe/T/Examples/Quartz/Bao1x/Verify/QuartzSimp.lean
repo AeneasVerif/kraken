@@ -34,6 +34,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 
 /-! ## 1. `QExpr`, `QEExpr`, `QFns`, and `QSeqModule` Evaluation Unfolding -/
@@ -122,6 +123,127 @@ attribute [quartz_simp] bindQFns_interp
 @[quartz_simp] theorem qseq_outAt_eq {In State Out : QType} (m : QSeqModule In State Out)
     (s0 : State.interp) (inputs : Nat → In.interp) (k : Nat) :
     m.outAt s0 inputs k = (m.stepFn (m.stateAt s0 inputs k) (inputs k)).2 := rfl
+
+/-! ### 1b. O(N) DAG-Preserving `QEExpr` / `QExpr` Binding & Call Proof Helpers -/
+
+theorem qeexpr_letE_elim {tx t : QType} {nm : String}
+    {a : QExpr QType.interp QType.interpFn tx}
+    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
+    {P : t.interp → Prop}
+    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
+    P (QEExpr.letE nm a body).interp :=
+  h a.interp rfl
+
+theorem qeexpr_bind_elim {tx t : QType} {nm : String}
+    {a : QEExpr QType.interp QType.interpFn tx}
+    {body : tx.interp → QEExpr QType.interp QType.interpFn t}
+    {P : t.interp → Prop}
+    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) :
+    P (QEExpr.bind nm a body).interp :=
+  h a.interp rfl
+
+theorem qeexpr_bind_upd_elim {t t2 : QType} {nm : String} {p : QPath}
+    {idx : QExpr QType.interp QType.interpFn p.indices}
+    {s : QExpr QType.interp QType.interpFn (p.plug t)}
+    {v : QExpr QType.interp QType.interpFn t}
+    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2}
+    {P : t2.interp → Prop}
+    (h : ∀ x : t.interp, x = v.interp →
+         ∀ u : (p.plug t).interp, u = p.upd s.interp idx.interp (fun _ => x) →
+         P (body u).interp) :
+    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
+  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
+
+theorem qLet {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
+    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
+    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) : P (QEExpr.letE nm a body).interp :=
+  h a.interp rfl
+
+theorem qBind {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
+    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
+    (h : ∀ x : tx.interp, x = a.interp → P (body x).interp) : P (QEExpr.bind nm a body).interp :=
+  h a.interp rfl
+
+theorem qUpd {t t2 : QType} {nm : String} {p : QPath}
+    {idx : QExpr QType.interp QType.interpFn p.indices}
+    {s : QExpr QType.interp QType.interpFn (p.plug t)} {v : QExpr QType.interp QType.interpFn t}
+    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2} {P : t2.interp → Prop}
+    (h : ∀ x : t.interp, x = v.interp → ∀ u : (p.plug t).interp,
+         u = p.upd s.interp idx.interp (fun _ => x) → P (body u).interp) :
+    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp :=
+  h v.interp rfl (p.upd s.interp idx.interp (fun _ => v.interp)) rfl
+
+theorem qSL {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
+    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
+    (h : ∀ x, P (b x).interp) : P (QEExpr.letE nm a b).interp :=
+  h a.interp
+
+theorem qSB {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
+    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
+    (h : ∀ x, P (b x).interp) : P (QEExpr.bind nm a b).interp :=
+  h a.interp
+
+theorem qseq_bind_pairL_apply {In State Out : QType} (m : QSeqModule In State Out)
+    {st : State.interp} {arg : QEExpr QType.interp QType.interpFn In}
+    {P : State.interp → Prop} (h : P (m.stepFn st arg.interp).1) :
+    P (QExpr.get (QPath.hole.pairL Out)
+      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+        QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
+          (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
+      QExpr.tt).interp := h
+
+theorem qfns_bind_pairL_apply {In A B : QType}
+    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In (.pair A B))
+    {arg : QEExpr QType.interp QType.interpFn In}
+    {P : A.interp → Prop} (h : P (evalQFns f arg.interp).1) :
+    P (QExpr.get (QPath.hole.pairL B)
+      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+        QEExpr.ret (QExpr.call (f QType.interp QType.interpFn).interp
+          (QExpr.var anf_elem)))).interp)
+      QExpr.tt).interp := h
+
+theorem qcomb_bind_pairL_apply {In A B : QType} (m : QCombModule In (.pair A B))
+    {arg : QEExpr QType.interp QType.interpFn In}
+    {P : A.interp → Prop} (h : P (m.eval arg.interp).1) :
+    P (QExpr.get (QPath.hole.pairL B)
+      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+        QEExpr.ret (QExpr.call (m.body QType.interp QType.interpFn).interp
+          (QExpr.var anf_elem)))).interp)
+      QExpr.tt).interp := h
+
+theorem qseq_bind_pairL_eq {In State Out : QType} (m : QSeqModule In State Out)
+    (st : State.interp) (arg : QEExpr QType.interp QType.interpFn In) :
+    (QExpr.get (QPath.hole.pairL Out)
+      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+        QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
+          (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
+      QExpr.tt).interp = (m.stepFn st arg.interp).1 := rfl
+
+theorem qcomb_bind_eq {In Out : QType} (m : QCombModule In Out)
+    (arg : QEExpr QType.interp QType.interpFn In) :
+    (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+      QEExpr.ret (QExpr.call (m.body QType.interp QType.interpFn).interp
+        (QExpr.var anf_elem)))).interp = m.eval arg.interp := rfl
+
+theorem qfns_bind_eq {In Out : QType}
+    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In Out)
+    (arg : QEExpr QType.interp QType.interpFn In) :
+    (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+      QEExpr.ret (QExpr.call (f QType.interp QType.interpFn).interp
+        (QExpr.var anf_elem)))).interp = evalQFns f arg.interp := rfl
+
+theorem qfns_bind_pairL_eq {In A B : QType}
+    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In (.pair A B))
+    (arg : QEExpr QType.interp QType.interpFn In) :
+    (QExpr.get (QPath.hole.pairL B)
+      (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
+        QEExpr.ret (QExpr.call (f QType.interp QType.interpFn).interp
+          (QExpr.var anf_elem)))).interp)
+      QExpr.tt).interp = (evalQFns f arg.interp).1 := rfl
+
+theorem qcomb_call_eq {In Out : QType} (m : QCombModule In Out) (x : In.interp) :
+    (QExpr.call (m.body QType.interp QType.interpFn).interp (QExpr.var x)).interp =
+      m.eval x := rfl
 
 /-! ## 2. `QType.pack` / `QType.unpack` & `QVec` Round-Trip & Indexing Lemmas -/
 
@@ -291,6 +413,40 @@ theorem bv1_or_right_one (a b : BitVec 1) (h : b = 1#1) : (a ||| b) = 1#1 := by
 
 theorem bv1_or_left_one (a b : BitVec 1) (h : a = 1#1) : (a ||| b) = 1#1 := by
   subst h; rcases bv1_cases b with rfl | rfl <;> rfl
+
+theorem bv1_and_eq_one_iff (a b : BitVec 1) : (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 :=
+  bv1_and_eq_one a b
+
+theorem bv1_or_eq_one_iff (a b : BitVec 1) : (a ||| b) = 1#1 ↔ a = 1#1 ∨ b = 1#1 :=
+  bv1_or_eq_one a b
+
+theorem bv1_or_eq_zero_iff (a b : BitVec 1) : (a ||| b) = 0#1 ↔ a = 0#1 ∧ b = 0#1 := by
+  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
+
+theorem bv1_or_eq_zero {a b : BitVec 1} (h : (a ||| b) = 0#1) : a = 0#1 ∧ b = 0#1 :=
+  (bv1_or_eq_zero_iff a b).mp h
+
+theorem bv1_not_eq_one_iff (a : BitVec 1) : BitVec.ofBool (a == 0#1) = 1#1 ↔ a = 0#1 := by
+  rcases bv1_cases a with rfl | rfl <;> decide
+
+theorem bv1_not_eq_zero_iff (a : BitVec 1) : BitVec.ofBool (a == 0#1) = 0#1 ↔ a = 1#1 := by
+  rcases bv1_cases a with rfl | rfl <;> decide
+
+theorem bv1_not_self (a : BitVec 1) : BitVec.ofBool (a == 0#1) = ~~~a := by
+  rcases bv1_cases a with rfl | rfl <;> decide
+
+theorem bv1_double_not (a : BitVec 1) :
+    BitVec.ofBool (BitVec.ofBool (a == 0#1) == 0#1) = a := by
+  rcases bv1_cases a with rfl | rfl <;> decide
+
+theorem bv1_eq_zero_iff_ne_one (a : BitVec 1) : a = 0#1 ↔ a ≠ 1#1 := by
+  rcases bv1_cases a with rfl | rfl <;> decide
+
+theorem qne_eq_one_iff {w : Nat} (a b : BitVec w) :
+    BitVec.ofBool (BitVec.ofBool (a == b) == 0#1) = 1#1 ↔ a ≠ b := by
+  by_cases h : a = b
+  · subst h; simp
+  · simp [beq_false_of_ne h, h]
 
 @[quartz_simp] theorem bv1_not_zero : (~~~(0#1)) = 1#1 := rfl
 @[quartz_simp] theorem bv1_not_one  : (~~~(1#1)) = 0#1 := rfl

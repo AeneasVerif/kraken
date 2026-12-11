@@ -31,7 +31,7 @@ shadow invariants over live `CoreBusStep`:
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -48,41 +48,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. O(N) Fetch/Decomp/ICache/Stages View (`FetchStageViewAt`) -/
 
-private theorem qLet {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, x = a.interp → P (body x).interp) : P (QEExpr.letE nm a body).interp := h _ rfl
-private theorem qBind {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {body : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, x = a.interp → P (body x).interp) : P (QEExpr.bind nm a body).interp := h _ rfl
-private theorem qUpd {t t2 : QType} {nm : String} {p : QPath}
-    {idx : QExpr QType.interp QType.interpFn p.indices}
-    {s : QExpr QType.interp QType.interpFn (p.plug t)} {v : QExpr QType.interp QType.interpFn t}
-    {body : (p.plug t).interp → QEExpr QType.interp QType.interpFn t2} {P : t2.interp → Prop}
-    (h : ∀ x, x = v.interp → ∀ u, u = p.upd s.interp idx.interp (fun _ => x) → P (body u).interp) :
-    P (QEExpr.bind nm (QEExpr.upd p idx s v) body).interp := h _ rfl _ rfl
-private theorem qSL {tx t : QType} {nm : String} {a : QExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.letE nm a b).interp := h a.interp
-private theorem qSB {tx t : QType} {nm : String} {a : QEExpr QType.interp QType.interpFn tx}
-    {b : tx.interp → QEExpr QType.interp QType.interpFn t} {P : t.interp → Prop}
-    (h : ∀ x, P (b x).interp) : P (QEExpr.bind nm a b).interp := h a.interp
-private theorem qseq_bind_pairL_eq {In State Out : QType} (m : QSeqModule In State Out)
-    (st : State.interp) (arg : QEExpr QType.interp QType.interpFn In) :
-    (QExpr.get (QPath.hole.pairL Out) (QExpr.var (QEExpr.bind "anf_elem" arg (fun anf_elem =>
-      QEExpr.ret (QExpr.call (m.step QType.interp QType.interpFn).interp
-        (QExpr.binop QBinop.mkPair (QExpr.var st) (QExpr.var anf_elem))))).interp)
-      QExpr.tt).interp = (m.stepFn st arg.interp).1 := rfl
-private theorem qcomb_bind_eq {In Out : QType} (m : QCombModule In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (m.body QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      m.eval arg.interp := rfl
-private theorem qfns_bind_eq {In Out : QType}
-    (f : ∀ (var : QType → Type) (fn : QType → QType → Type), QFns var fn In Out)
-    (arg : QEExpr QType.interp QType.interpFn In) :
-    (QEExpr.bind "anf_elem" arg (fun anf_elem => QEExpr.ret (QExpr.call
-      (f QType.interp QType.interpFn).interp (QExpr.var anf_elem)))).interp =
-      evalQFns f arg.interp := rfl
 private theorem qFetchStep_modIn_eq (ft : Fetch.FetchState.interp) (x : Fetch.FetchModIn.interp)
     (r : BitVec 1) (rv : BitVec 32) (h1 : x.1 = r) (h2 : x.2.1 = rv) :
     (Fetch.qFetchStep.stepFn ft x).1 = (Fetch.qFetchStep.stepFn ft (r, rv, x.2.2.1, ())).1 := by
@@ -441,7 +406,7 @@ theorem stepCpuAclk_fetchStageView (st : CpuAclkState.interp) (inp : CpuAclkIn.i
 
 /-- Decode stage currently holds a valid hit with a BTFN-predicted branch/JAL (`predBranched = 1`).
 While active, `s1` can never advance into `s2` (either `dec` is stuck or `ibusFlush = 1`). -/
-def decPredActive (s : CoreBridge.CoreWithRams) : Prop :=
+@[expose] def decPredActive (s : CoreBridge.CoreWithRams) : Prop :=
   (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 ∧
   qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 ∧
   (Decode.Rv32DecodedRec.ofQ
@@ -494,7 +459,7 @@ theorem fetchPcLockstepInv_of_cleanEntry {img : ByteArray} {baseAddr pc0 : BitVe
 /-- **Program-Independent Speculative-Decode Shadow Invariant (`SpecDecodeBoundInv`):**
 Whenever `mem` holds a mispredicting branch/JALR (`mem.branchDo = 1`), any in-flight `ex` or
 valid `s2` decode instruction lies strictly on the 1- or 2-step BTFN fallthrough of `m`. -/
-def SpecDecodeBoundInv (s : CoreBridge.CoreWithRams) (g : PipeGhost) : Prop :=
+@[expose] def SpecDecodeBoundInv (s : CoreBridge.CoreWithRams) (g : PipeGhost) : Prop :=
   ∀ m, g.memG = some m →
     (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 1#1 →
     (∀ e, g.exG = some e → e.pc = btfnPredNextPc m.pc m.inst) ∧
@@ -623,15 +588,6 @@ private theorem nextPc_bareMMode_eq (pcReg s2Pc jumpPc : BitVec 32)
     rw [h4Eq]; exact hB1 (pcReg + 4#32) hAdd4Al
   · exact hS2Eq
   · exact hS2Eq
-
-private theorem bv1_or_eq_zero {a b : BitVec 1} (h : (a ||| b) = 0#1) : a = 0#1 ∧ b = 0#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> simp at h ⊢
-
-private theorem bv1_ofBool_eq_one {b : Bool} (h : BitVec.ofBool b = 1#1) : b = true := by
-  cases b <;> simp at h ⊢
-
-private theorem bv1_ofBool_eq_zero {b : Bool} (h : BitVec.ofBool b = 0#1) : b = false := by
-  cases b <;> simp at h ⊢
 
 /-- Consolidated Wave-1–3 + next-state Fetch/Decomp/ICache/Stages summary derived once from
 `FetchStageView` + `FullCoreInv` + `CoreStepGuard`. -/
@@ -1279,7 +1235,7 @@ theorem fetchPcLockstepInv_preserve
         rw [w.ibusEqs.2.2.1] at hRd1; exact ((bv1_and_eq_one_iff _ _).mp hRd1).1
       have hHv0 : qget(icD.hitValid) = 0#1 := by
         rw [w.ibusEqs.2.2.1] at hRd1
-        exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hRd1).2)
+        exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hRd1).2)
       have hFire0 : v.arbOut.1.2.2.2.2.2.1 = 0#1 := by
         rw [hArb.2.2.2.2.2.2.2.2.2.2.1, v.hArbJmp.2.2.2.1, w.stitchEqs.1, hHv0]; simp
       have hDecPcEq : decSt'.decodePc = decSt.decodePc := by
@@ -1531,10 +1487,10 @@ theorem specDecodeBoundInv_and_stagePcs_preserve
       obtain ⟨e, hEG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.exPresence.mpr hExV1)
       have hES0 : v.arbOut.2.1.2.2.2.1 = 0#1 := by
         rw [hArb.2.2.2.2.2.2.2.1] at hEM1
-        exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hEM1).1)
+        exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hEM1).1)
       have hER0 : v.arbOut.2.1.2.1 = 0#1 := by
         rw [hArb.2.2.2.2.2.2.2.1] at hEM1
-        exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hEM1).2)
+        exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hEM1).2)
       have hRd0 : v.wbCommit.2.1 = 0#1 := (bv1_or_eq_zero (w.exRemEq ▸ hER0)).1
       have hMB0 : ((cpuStages s.1).2.1.1 &&& (cpuStages s.1).2.1.2.2.2.2.2.1) = 0#1 :=
         (bv1_or_eq_zero (w.exRemEq ▸ hER0)).2
@@ -1585,7 +1541,7 @@ theorem specDecodeBoundInv_and_stagePcs_preserve
         obtain ⟨hDV1, hDM1⟩ := (bv1_and_eq_one_iff _ _).mp hExV1'
         have hDSt0 : v.arbOut.1.2.2.2.1 = 0#1 := by
           rw [hArb.2.2.2.2.2.2.2.2.2.1] at hDM1
-          exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hDM1).1)
+          exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hDM1).1)
         have hDF0 : v.decFlushNext = 0#1 := by
           rw [v.hFetchDecomp.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hDR0, hDSt0] at hIbFl0
           simpa [bv1_and_one] using (bv1_or_eq_zero (bv1_or_eq_zero hIbFl0).2).1
@@ -1643,7 +1599,7 @@ theorem specDecodeBoundInv_and_stagePcs_preserve
       obtain ⟨e, hEG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.exPresence.mpr hExV1)
       have hER0 : v.arbOut.2.1.2.1 = 0#1 := by
         rw [hArb.2.2.2.2.2.2.2.1] at hEM1
-        exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hEM1).2)
+        exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hEM1).2)
       have hMB0 := (bv1_or_eq_zero (w.exRemEq ▸ hER0)).2
       exact Or.inl ⟨e, hEG, hMPc'.symm.trans ((hStgVals.2.2.2.2.1 hMS0).trans
         (hFull.pipe.stageSpec.exSpec e hEG).stageMatch.1), fun hM1 => by
@@ -1666,14 +1622,14 @@ theorem specDecodeBoundInv_and_stagePcs_preserve
       obtain ⟨hS2, hHv⟩ := (bv1_and_eq_one_iff _ _).mp (w.stitchEqs.1 ▸ hDV1)
       have hDR0 : v.arbOut.1.2.1 = 0#1 := by
         rw [hArb.2.2.2.2.2.2.2.2.2.1] at hDM1
-        exact beq_iff_eq.mp (bv1_ofBool_eq_one ((bv1_and_eq_one_iff _ _).mp hDM1).2)
+        exact beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hDM1).2)
       have hMB0 := (bv1_or_eq_zero (w.decRemEq ▸ hDR0)).2
       exact Or.inl ⟨hExPc'.symm.trans (hStgVals.2.1 hES0), hS2, hHv, fun hM1 => by
         change (stg.mem.valid &&& stg.mem.branchDo) = 0#1 at hMB0
         rw [hM1, bv1_one_and] at hMB0; exact hMB0⟩
     · simp only [hES1, show (1#1 != 0#1) = true by decide, ↓reduceIte] at hExV1'
       obtain ⟨hER0, hExV1⟩ := (bv1_and_eq_one_iff _ _).mp hExV1'
-      have hER0' : v.arbOut.2.1.2.1 = 0#1 := beq_iff_eq.mp (bv1_ofBool_eq_one hER0)
+      have hER0' : v.arbOut.2.1.2.1 = 0#1 := beq_iff_eq.mp ((bv1_ofBool_eq_one_iff _).mp hER0)
       have hMB0 := (bv1_or_eq_zero (w.exRemEq ▸ hER0')).2
       obtain ⟨e, hEG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.exPresence.mpr hExV1)
       exact Or.inr ⟨e, hEG, hExPc'.symm.trans ((hStgVals.2.2.1 hES1).trans
