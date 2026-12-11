@@ -17,13 +17,19 @@ import argparse
 import json
 import os
 import stat
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-GIB = 1024 * 1024 * 1024
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _common import resolve_lake_cache_dir  # noqa: E402, F401
+from _prune_common import GIB as _GIB_FLOAT  # noqa: E402
+
+GIB = int(_GIB_FLOAT)
 
 
 @dataclass(frozen=True)
@@ -33,36 +39,6 @@ class CacheEntry:
     lru_ts: float
     nlink: int
     kind: str  # "artifact" | "output" | "other"
-
-
-def resolve_lake_cache_dir(
-    root: Path | None = None,
-    *,
-    env: dict[str, str] | None = None,
-    home: Path | None = None,
-) -> Path:
-    """Resolve the canonical unified `LAKE_CACHE_DIR` via `scripts/common.sh`."""
-    scripts_dir = Path(__file__).resolve().parent
-    repo_root = scripts_dir.parent if root is None else root
-    eff_home = Path.home() if home is None else home
-    sub_env: dict[str, str] = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "HOME": str(eff_home),
-    }
-    if env is None:
-        sub_env.update(os.environ)
-        if home is not None:
-            sub_env["HOME"] = str(eff_home)
-    else:
-        sub_env["LEANQBE_NO_LEAN_PROBE"] = "1"
-        sub_env.update(env)
-    out = subprocess.check_output(
-        ["bash", "-c", 'source "$1"; leanqbe_resolve_lake_cache_dir "$2"', "_",
-         str(scripts_dir / "common.sh"), str(repo_root)],
-        env=sub_env,
-        text=True,
-    ).strip()
-    return Path(out)
 
 
 def _is_tmp_file(name: str) -> bool:

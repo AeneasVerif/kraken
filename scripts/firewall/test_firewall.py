@@ -18,9 +18,13 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import check_firewall as cf  # noqa: E402
 import firewall as fw  # noqa: E402
+import l2_audit  # noqa: E402
+import rdeps_scope  # noqa: E402
 from firewall import allowlists as fw_allowlists  # noqa: E402
 from firewall import rules_data_purity as rdp  # noqa: E402
 from firewall import rules_modsys as rm  # noqa: E402
+
+REPO_ROOT = SCRIPTS_DIR.parent
 
 
 def _write_files(root: Path, files: dict[str, str]) -> Path:
@@ -125,7 +129,16 @@ class TestFirewallRuleGroups(unittest.TestCase):
                         "public import LeanQbe.T.Amd64.Base\n"
                         "meta import LeanQbe.T.MainCert\n"
                         "meta import LeanQbe.T.Arm64.Extra\n"
+                        "meta import HelperLeanBridge\n"
                     ),
+                    "HelperLeanBridge.lean": "module\npublic import Lean\n",
+                    "LeanQbe/T/Amd64/OkParam.lean": (
+                        "module\npublic import LeanQbe.T.Examples.Kissat.Src.Full\n"
+                    ),
+                    "LeanQbe/T/Examples/Kissat/Src/Full.lean": (
+                        "module\npublic import Kraken.Attribute\n"
+                    ),
+                    "Kraken/Attribute.lean": "module\npublic meta import Lean\n",
                 },
             )
             by_id = _by_id(fw.run_audit(root))
@@ -143,8 +156,66 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     "guard-direct-forbidden",
                     "guard-transitive-leak",
                     "guard-cross-arch",
+                    "guard-lean-meta",
                 },
             )
+            self.assertNotIn("LeanQbe/T/Amd64/OkParam.lean", {v.file for v in l5.violations})
+
+    def test_real_repo_l1_through_l5_rdeps_and_frontier_metadata(self) -> None:
+        reports = cf.run_audit(REPO_ROOT, require_isa=True)
+        by_id = _by_id(reports)
+        self.assertIn("L5", by_id)
+        for gid, grp in by_id.items():
+            self.assertEqual(
+                grp.violations,
+                [],
+                f"{gid} reported unexpected violations: {grp.violations}",
+            )
+        expected_l5 = {
+            "LeanQbe/T/Amd64/KissatFidelityParam.lean",
+            "LeanQbe/T/Arm64/KissatFidelityParam.lean",
+            "LeanQbe/T/CompileGuard.lean",
+            "LeanQbeTest/T/KissatFidelityCompileGuardX64.lean",
+            "LeanQbeTest/T/KissatFidelityCompileGuardArm64.lean",
+        }
+        self.assertTrue(expected_l5.issubset(set(by_id["L5"].files)))
+
+        direct_rdeps = rdeps_scope.compute_rdeps(REPO_ROOT, ["LeanQbe/T/CompileGuard.lean"])
+        assert direct_rdeps is not None
+        self.assertIn("LeanQbeTest.T.KissatFidelityCompileGuardX64", direct_rdeps)
+        self.assertIn("LeanQbeTest.T.KissatFidelityCompileGuardArm64", direct_rdeps)
+        for changed in ("LeanQbe/T/Main.lean", "LeanQbe/T/Amd64/Isa.lean", "LeanQbe/T/Arm64/Isa.lean"):
+            rdeps = rdeps_scope.compute_rdeps(REPO_ROOT, [changed], max_rdeps=None)
+            assert rdeps is not None
+            if "Arm64" not in changed:
+                self.assertIn("LeanQbeTest.T.KissatFidelityCompileGuardX64", rdeps)
+            if "Amd64" not in changed:
+                self.assertIn("LeanQbeTest.T.KissatFidelityCompileGuardArm64", rdeps)
+
+        for mod in (
+            "LeanQbe.T.Amd64.KissatFidelityParam",
+            "LeanQbe.T.Arm64.KissatFidelityParam",
+            "LeanQbeTest.T.KissatFidelityCompileGuardX64",
+            "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
+        ):
+            self.assertIn(mod, l2_audit.CANARY_FRONTIER)
+
+        lakefile = (REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8")
+        self.assertIn('name = "LeanQbeCompileGuards"', lakefile)
+        self.assertLess(
+            lakefile.index('name = "LeanQbeCompileGuards"'),
+            lakefile.rindex('name = "LeanQbe"'),
+        )
+        headlines_path = REPO_ROOT / "scripts" / "headlines.d" / "kissat_fidelity_param.txt"
+        self.assertTrue(headlines_path.is_file())
+        entries = [
+            line.strip().split()
+            for line in headlines_path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual(len(entries), 60)
+        for pair in entries:
+            self.assertEqual(len(pair), 2)
 
     def test_d1_d2_data_proof_rules(self) -> None:
         with tempfile.TemporaryDirectory() as td:
