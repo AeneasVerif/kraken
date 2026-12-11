@@ -129,7 +129,7 @@ inductive ConstExpr
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
   -- clang and gcc seem to always use 64-bit arithmetic (MCValue has an int64).
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe Label ConstExpr where coe := .label
 instance : Coe Int64 ConstExpr where coe := .int64
 instance {n} [OfNat Int64 n] : OfNat ConstExpr n where ofNat := .int64 (OfNat.ofNat n)
@@ -137,10 +137,10 @@ attribute [coe] ConstExpr.label
 attribute [coe] ConstExpr.int64
 
 structure RegOrSpW where (w : RegWidth) (reg : RegOrSp w)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 structure RegOrZrW where (w : RegWidth) (reg : RegOrZr w)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Architectural extension types for arithmetic instructions.
@@ -149,7 +149,7 @@ Architectural extension types for arithmetic instructions.
   also aliased as `LSL`, respectively, depending on operand width.
 -/
 inductive ExtendType | UXTB | SXTB | UXTH | SXTH | UXTW | SXTW | UXTX | SXTX
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Architectural extension types for memory addressing index registers.
@@ -158,13 +158,13 @@ Architectural extension types for memory addressing index registers.
 - `SXTX`/`UXTX` require a 64-bit index register `Xn`.
 -/
 inductive MemExtendType | UXTW | SXTW | UXTX | SXTX
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Shift amount applied after extension in arithmetic instructions.
 -/
 inductive ExtendAmount | E0 | E1 | E2 | E3 | E4
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Shift amount applied to index registers in memory addressing.
@@ -175,7 +175,7 @@ Shift amount applied to index registers in memory addressing.
   - `E3` (`#3`) for 64-bit (`.W64`, 8-byte) operations.
 -/
 inductive MemExtendAmount | E0 | E1 | E2 | E3
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Shift types for shifted-register operands.
@@ -183,7 +183,7 @@ Shift types for shifted-register operands.
 - `ROR` (rotate right) is only valid in logical instructions.
 -/
 inductive ShiftType | LSL | LSR | ASR | ROR
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Optional shift for immediate operands in arithmetic instructions.
@@ -191,7 +191,7 @@ Optional shift for immediate operands in arithmetic instructions.
   or shifted left by 12 bits (`S12`, `LSL #12`).
 -/
 inductive ImmShift | S0 | S12
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Allowed shift amounts for move wide immediate instructions.
@@ -204,7 +204,7 @@ inductive MovShift : RegWidth → Type
   | LSL16 {w} : MovShift w
   | LSL32     : MovShift .W64
   | LSL48     : MovShift .W64
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 @[expose, kstep, simp, reducible] def MovShift.toNat {w} : MovShift w → Nat
   | .LSL0  => 0
@@ -219,31 +219,31 @@ Addressing indexing mode for immediate memory offsets.
 - `none` (Option.none): Offset addressing (`[Xn, #imm]`) without base writeback.
 -/
 inductive Index | Pre | Post
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /-- Combined extension type and shift amount for arithmetic instructions. -/
 structure Extend where
   type : ExtendType
   amount : ExtendAmount
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /-- Combined extension type and shift amount for memory index registers. -/
 structure MemExtend where
   type : MemExtendType
   amount : MemExtendAmount
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /-- Register operand with extension and shift for arithmetic instructions (`Xm, <extend> #<amount>`). -/
 structure ExtRegExpr where
   reg : RegOrZrW
   ext : Extend
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /-- Register operand with extension and shift for memory addressing (`[Xn, Xm, <extend> #<amount>]`). -/
 structure MemExtRegExpr where
   reg : RegOrZrW
   ext : MemExtend
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 12-bit unsigned immediate operand with optional `LSL #0` or `LSL #12` shift for arithmetic instructions.
@@ -252,7 +252,7 @@ structure MemExtRegExpr where
 structure ImmExpr where
   imm : ConstExpr -- 12-bit unsigned immediate value, must be in [0, 4095] when evaluated.
   shift : ImmShift
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Shifted register operand for logical and arithmetic instructions (`Xm, <shift> #<amount>`).
@@ -263,7 +263,7 @@ structure ShiftRegExpr (w : RegWidth) where
   reg : RegOrZr w
   amount : Int64 -- Must be in the range $[0, 31]$ for 32-bit instructions and [0, 63] for 64-bit instructions.
   shift : ShiftType
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 Memory access byte offset. Valid architectural ranges depend on the addressing mode and access size:
@@ -278,17 +278,17 @@ Memory access byte offset. Valid architectural ranges depend on the addressing m
 structure ImmAddrExpr where
   imm : ConstExpr
   index : Option Index
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 -- Address given by label (PC relative).
 structure LitAddrExpr where
   label : Label
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 -- Value held in literal pool (PC relative).
 structure LitPoolExpr where
   expr : ConstExpr
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive CondCode | EQ | NE | CS | CC | MI | PL | VS | VC | HI | LS | GE | LT | GT | LE | AL | NV
   deriving Repr, Hashable, Lean.ToExpr
@@ -309,7 +309,7 @@ abbrev CondCode.LO := CondCode.CC
   | .AL => .NV | .NV => .AL
 
 inductive AddrOff | imm (_ : ImmAddrExpr) | reg (_ : MemExtRegExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe ImmAddrExpr AddrOff where coe := .imm
 instance : Coe MemExtRegExpr AddrOff where coe := .reg
 instance : Coe ConstExpr ImmAddrExpr where coe := fun e => { imm := e, index := none }
@@ -324,7 +324,7 @@ attribute [coe] AddrOff.imm
 attribute [coe] AddrOff.reg
 
 inductive Literal | addr (_ : LitAddrExpr) | pool (_ : LitPoolExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe LitAddrExpr Literal where coe := .addr
 instance : Coe LitPoolExpr Literal where coe := .pool
 attribute [coe] Literal.addr
@@ -333,22 +333,22 @@ attribute [coe] Literal.pool
 structure AddrExpr where
   base : RegOrSp .W64 -- Memory base register is always Xn|SP.
   off : AddrOff
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 structure UnscaledAddrExpr where
   base : RegOrSp .W64 -- Memory base register is always Xn|SP.
   imm : ConstExpr -- Literal `imm` must be a 9-bit signed unscaled integer in [-256, 255].
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive AddrOrLit | addr (_ : AddrExpr) | lit (_ : Literal)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe AddrExpr AddrOrLit where coe := .addr
 instance : Coe Literal AddrOrLit where coe := .lit
 attribute [coe] AddrOrLit.addr
 attribute [coe] AddrOrLit.lit
 
 inductive ExtOrImmReg | ext (_ : ExtRegExpr) | imm (_ : ImmExpr)
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 instance : Coe ExtRegExpr ExtOrImmReg where coe := .ext
 instance : Coe ImmExpr ExtOrImmReg where coe := .imm
 instance : Coe ConstExpr ImmExpr where coe := fun e => { imm := e, shift := .S0 }
@@ -368,7 +368,7 @@ inductive PrefetchOp
   | pldl1keep | pldl1strm | pldl2keep | pldl2strm | pldl3keep | pldl3strm
   | plil1keep | plil1strm | plil2keep | plil2strm | plil3keep | plil3strm
   | pstl1keep | pstl1strm | pstl2keep | pstl2strm | pstl3keep | pstl3strm
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 instance : ToString PrefetchOp where
   toString
@@ -383,6 +383,12 @@ instance : ToString PrefetchOp where
     | .pstl3keep => "pstl3keep" | .pstl3strm => "pstl3strm"
 
 @[expose] section
+deriving instance DecidableEq for
+  ConstExpr, RegOrSpW, RegOrZrW, ExtendType, MemExtendType, ExtendAmount,
+  MemExtendAmount, ShiftType, ImmShift, MovShift, Index, Extend, MemExtend,
+  ExtRegExpr, MemExtRegExpr, ImmExpr, ShiftRegExpr, ImmAddrExpr, LitAddrExpr,
+  LitPoolExpr, AddrOff, Literal, AddrExpr, UnscaledAddrExpr, AddrOrLit,
+  ExtOrImmReg, PrefetchOp
 deriving instance BEq for
   MemWidth, RegWidth, XReg, XRegOrSp, XRegOrXzr, RegOrSp, RegOrZr, ConstExpr,
   ExtendType, MemExtendType, ExtendAmount, MemExtendAmount, ShiftType, ImmShift,
@@ -517,15 +523,18 @@ inductive Operation : RegWidth → Type
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
   deriving Repr, Hashable, Lean.ToExpr
 
-private inductive OpField (w : RegWidth) where
+inductive OpField (w : RegWidth) where
   | regZr (_ : RegOrZr w) | regSp (_ : RegOrSp w)
   | regZr32 (_ : RegOrZr .W32) | regZr64 (_ : RegOrZr .W64)
   | addr (_ : AddrExpr) | unscaled (_ : UnscaledAddrExpr) | addrLit (_ : AddrOrLit)
   | extImm (_ : ExtOrImmReg) | shiftReg (_ : ShiftRegExpr w) | const (_ : ConstExpr)
   | nat (_ : Nat) | movShift (_ : MovShift w) | cc (_ : CondCode) | prf (_ : PrefetchOp)
-  deriving DecidableEq
 
-private def Operation.encode {w : RegWidth} : Operation w → Nat × List (OpField w)
+@[expose] section
+deriving instance DecidableEq for OpField
+end
+
+@[expose] def Operation.encode {w : RegWidth} : Operation w → Nat × List (OpField w)
   | .LDR a b => (0, [.regZr a, .addrLit b])
   | .STR a b => (1, [.regZr a, .addr b])
   | .LDUR a b => (2, [.regZr a, .unscaled b])
@@ -745,12 +754,15 @@ private theorem Operation.decode_encode {w : RegWidth} (op : Operation w) :
     Operation.decode w (Operation.encode op) = some op := by
   cases op <;> rfl
 
-def Operation.decEq {w : RegWidth} : DecidableEq (Operation w) := fun a b =>
+theorem Operation.encode_injective {w : RegWidth} {a b : Operation w}
+    (h : Operation.encode a = Operation.encode b) : a = b := by
+  have h' := congrArg (Operation.decode w) h
+  rw [Operation.decode_encode, Operation.decode_encode] at h'
+  exact Option.some.inj h'
+
+@[expose] def Operation.decEq {w : RegWidth} : DecidableEq (Operation w) := fun a b =>
   if h : Operation.encode a = Operation.encode b then
-    isTrue (by
-      have h' := congrArg (Operation.decode w) h
-      rw [Operation.decode_encode, Operation.decode_encode] at h'
-      exact Option.some.inj h')
+    isTrue (Operation.encode_injective h)
   else
     isFalse (fun hab => h (congrArg Operation.encode hab))
 
@@ -759,7 +771,11 @@ instance {w : RegWidth} : DecidableEq (Operation w) := Operation.decEq
 structure Instr where
   operation_size : RegWidth
   operation : Operation operation_size
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
+
+@[expose] section
+deriving instance DecidableEq for Instr
+end
 
 abbrev Directive := Kraken.Directive Instr ConstExpr
 
