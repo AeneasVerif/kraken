@@ -39,8 +39,10 @@ open LeanQbe.T.Frontend.C0
 structure DeduceBindings : Type where
   typeBinds : Std.HashMap String QualType := {}
   valBinds : Std.HashMap String (QualType × Int) := {}
+  skolemValBinds : Std.HashMap String (QualType × Nat) := {}
   typePackBinds : Std.HashMap String (List QualType) := {}
   valPackBinds : Std.HashMap String (QualType × List Int) := {}
+  skolemPackBound : Std.HashSet String := {}
   deriving Inhabited
 
 /-- Context passed to the structural unifier. -/
@@ -54,10 +56,12 @@ structure DeduceCtx : Type where
   expandAliasApp : List String → Bool → List TemplateArg → List String →
     Except String (Option QualType) := fun _ _ _ _ => pure none
   constEnv : ConstEvalEnv := {}
+  constScope? : Option ConstEvalScope := none
+  isDerivedFrom : QualType → QualType → Bool := fun _ _ => false
   exactMode : Bool := false
   strictSubsumption : Bool := false
 
-/-- Structural equality on normalized `QualType`s (treating `structTag [c]` == `named [c]`). -/
+/-- Structural equality on normalized `QualType`s (treating `structTag p` == `named p`). -/
 def canonQualEq (a b : QualType) : Bool :=
   constQualEq {} a b
 
@@ -65,11 +69,40 @@ def canonQualEq (a b : QualType) : Bool :=
 def canonArgEq : CanonTemplateArg → CanonTemplateArg → Bool
   | .typeArg t1, .typeArg t2 => canonQualEq t1 t2
   | .valArg ty1 v1, .valArg ty2 v2 => canonQualEq ty1 ty2 && v1 == v2
+  | .skolemVal ty1 id1, .skolemVal ty2 id2 => canonQualEq ty1 ty2 && id1 == id2
   | _, _ => false
 
 /-- Structural equality on canonical template argument lists. -/
 def canonArgsEq (as bs : List CanonTemplateArg) : Bool :=
   as.length == bs.length && (as.zip bs).all fun (a, b) => canonArgEq a b
+
+private def dctxResolveAlias (dctx : DeduceCtx) (qt : QualType) : QualType :=
+  match dctx.constScope? with
+  | some sc =>
+    let r1 := (sc.resolveType none qt).toOption.getD qt
+    sc.resolveAlias r1
+  | none => resolveConstAlias dctx.constEnv qt
+
+private def dctxLookupEnumBase (dctx : DeduceCtx) (p : List String) : Option QualType :=
+  match dctx.constScope? with
+  | some sc => sc.lookupEnumBase p
+  | none => lookupConstEnumBase? dctx.constEnv p
+
+private def dctxNormConst (dctx : DeduceCtx) (qt : QualType) (v : Int) : Int :=
+  normalizeConstForTyCore (dctxResolveAlias dctx) (dctxLookupEnumBase dctx) qt v
+
+private def dctxEvalConst (dctx : DeduceCtx) (e : CppExpr) : Except String Int :=
+  match dctx.constScope? with
+  | some sc => evalConstIntWithScope sc [] {} 1024 e
+  | none => evalConstInt dctx.constEnv {} 1024 e
+
+private def isScalarNumericWith (resolveAlias : QualType → QualType)
+    (lookupEnumBase : List String → Option QualType) (qt : QualType) : Bool :=
+  let rqt := resolveAlias qt
+  match rqt.ty with
+  | .bool | .int _ _ | .f64 | .enumTag _ _ => true
+  | .named p _ => (lookupEnumBase p).isSome
+  | _ => false
 
 private def bindTypeParam (binds : DeduceBindings) (nm : String) (ty : QualType) :
     Except String DeduceBindings := do
@@ -85,7 +118,9 @@ private def bindValParam (dctx : DeduceCtx) (binds : DeduceBindings) (nm : Strin
     Except String DeduceBindings := do
   let some nty := dctx.nttpTypes.get? nm
     | return binds
-  let nv := normalizeConstForTy dctx.constEnv nty v
+  if binds.skolemValBinds.contains nm then
+    throw s!"conflicting deduction for non-type template parameter '{nm}' (concrete vs skolem)"
+  let nv := dctxNormConst dctx nty v
   if let some (_, prev) := binds.valBinds.get? nm then
     if prev != nv then
       throw (s!"conflicting deduction for non-type template parameter '{nm}': " ++
@@ -93,6 +128,46 @@ private def bindValParam (dctx : DeduceCtx) (binds : DeduceBindings) (nm : Strin
     pure binds
   else
     pure { binds with valBinds := binds.valBinds.insert nm (nty, nv) }
+
+private def bindSkolemValParam (dctx : DeduceCtx) (binds : DeduceBindings) (nm : String)
+    (skTy : QualType) (skId : Nat) : Except String DeduceBindings := do
+  let some _ := dctx.nttpTypes.get? nm
+    | return binds
+  if binds.valBinds.contains nm then
+    throw s!"conflicting deduction for non-type template parameter '{nm}' (skolem vs concrete)"
+  if let some (_, prevId) := binds.skolemValBinds.get? nm then
+    if prevId != skId then
+      throw s!"conflicting deduction for non-type template parameter '{nm}' (distinct skolems)"
+    pure binds
+  else
+    pure { binds with skolemValBinds := binds.skolemValBinds.insert nm (skTy, skId) }
+
+private def checkConcreteCompat (dctx : DeduceCtx) (pNorm aNorm : QualType)
+    (allowConv : Bool) : Except String Unit := do
+  let pr := dctxResolveAlias dctx pNorm
+  let ar := dctxResolveAlias dctx aNorm
+  if dctx.exactMode then
+    if !canonQualEq pr ar then
+      throw (s!"type mismatch in specialization: expected '{ppCanonQualType pr}', " ++
+        s!"got '{ppCanonQualType ar}'")
+    return ()
+  let prNoC := if pr.isAnyRef then pr else { pr with isConst := false }
+  let arNoC := if ar.isAnyRef then ar else { ar with isConst := false }
+  if dctx.strictSubsumption then
+    if !canonQualEq pr ar && !canonQualEq prNoC arNoC then
+      throw (s!"type mismatch in partial ordering: '{ppCanonQualType pr}' " ++
+        s!"vs '{ppCanonQualType ar}'")
+    return ()
+  if canonQualEq prNoC arNoC then
+    return ()
+  if allowConv &&
+      isScalarNumericWith (dctxResolveAlias dctx) (dctxLookupEnumBase dctx) prNoC &&
+      isScalarNumericWith (dctxResolveAlias dctx) (dctxLookupEnumBase dctx) arNoC then
+    return ()
+  if dctx.isDerivedFrom arNoC prNoC then
+    return ()
+  throw (s!"type mismatch in template deduction: expected '{ppCanonQualType pr}', " ++
+    s!"got '{ppCanonQualType ar}'")
 
 private def lookupInstOrigin? (dctx : DeduceCtx) (path : List String) : Option InstOriginInfo :=
   (dctx.instOrigin.get? (manglePath path)).orElse fun () =>
@@ -234,19 +309,19 @@ mutual
   /-- Structurally unify template parameter type `paramTy` against concrete argument `argTy`. -/
   partial def unifyQualType (dctx : DeduceCtx) (binds : DeduceBindings)
       (paramTy argTy : QualType) (topLevel : Bool := false)
-      (argIsLVal : Bool := true) : Except String DeduceBindings := do
+      (argIsLVal : Bool := true) (allowConv : Bool := false) : Except String DeduceBindings := do
     -- Expand alias template applications before reference/cv checks
     if let .templateApp tpath isG ptargs tail := paramTy.ty then
       if let some expanded ← dctx.expandAliasApp tpath isG ptargs tail then
         return ← unifyQualType dctx binds (composeQual paramTy.isConst expanded) argTy
-          topLevel argIsLVal
+          topLevel argIsLVal allowConv
     -- Handle outer references on `paramTy`
     if dctx.exactMode then
       match paramTy.ty, argTy.ty with
-      | .ref pIn, .ref aIn => return ← unifyQualType dctx binds pIn aIn false argIsLVal
+      | .ref pIn, .ref aIn => return ← unifyQualType dctx binds pIn aIn false argIsLVal false
       | .ref _, _ =>
         throw s!"expected lvalue reference matching '{ppCanonQualType paramTy}'"
-      | .rvalRef pIn, .rvalRef aIn => return ← unifyQualType dctx binds pIn aIn false false
+      | .rvalRef pIn, .rvalRef aIn => return ← unifyQualType dctx binds pIn aIn false false false
       | .rvalRef _, _ =>
         throw s!"expected rvalue reference matching '{ppCanonQualType paramTy}'"
       | _, _ => pure ()
@@ -261,7 +336,7 @@ mutual
             if pIn.isConst && !aIn.isConst then
               throw s!"'const T&' does not subsume non-const 'T&' in partial ordering"
             return ← unifyQualType dctx binds (stripConstIf pIn.isConst pIn)
-              (stripConstIf pIn.isConst aIn) false true
+              (stripConstIf pIn.isConst aIn) false true false
           | _ =>
             throw s!"lvalue reference '{ppCanonQualType paramTy}' requires lvalue reference"
         else
@@ -272,7 +347,7 @@ mutual
             if aIn.isConst then
               throw s!"cannot bind non-const reference '{ppCanonQualType paramTy}' to const"
           return ← unifyQualType dctx binds (stripConstIf pIn.isConst pIn)
-            (stripConstIf pIn.isConst aIn) false argIsLVal
+            (stripConstIf pIn.isConst aIn) false argIsLVal (topLevel && pIn.isConst)
       | .rvalRef pIn =>
         if dctx.strictSubsumption then
           match argTy.ty with
@@ -282,7 +357,7 @@ mutual
             if pIn.isConst && !aIn.isConst then
               throw s!"'const T&&' does not subsume non-const 'T&&' in partial ordering"
             return ← unifyQualType dctx binds (stripConstIf pIn.isConst pIn)
-              (stripConstIf pIn.isConst aIn) false false
+              (stripConstIf pIn.isConst aIn) false false false
           | .ref _ =>
             if let some fwdNm := isFwdRefPattern dctx pIn then
               return ← bindTypeParam binds fwdNm argTy
@@ -301,9 +376,10 @@ mutual
           if !pIn.isConst && aIn.isConst then
             throw s!"cannot bind non-const rvalue ref '{ppCanonQualType paramTy}' to const"
           return ← unifyQualType dctx binds (stripConstIf pIn.isConst pIn)
-            (stripConstIf pIn.isConst aIn) false false
+            (stripConstIf pIn.isConst aIn) false false topLevel
       | _ => pure ()
     -- Decay array-to-pointer and strip top-level cv-qualifiers for by-value function params
+    let effAllowConv := allowConv || (!dctx.exactMode && !dctx.strictSubsumption && topLevel)
     let aNorm :=
       if !dctx.exactMode && topLevel then
         let aVal := argTy.stripRef
@@ -324,12 +400,7 @@ mutual
         else
           let deduced := stripConstIf pNorm.isConst aNorm
           return ← bindTypeParam binds nm deduced
-      if dctx.exactMode then
-        let pr := resolveConstAlias dctx.constEnv pNorm
-        let ar := resolveConstAlias dctx.constEnv aNorm
-        if !canonQualEq pr ar then
-          throw (s!"type mismatch in specialization: expected '{ppCanonQualType pr}', " ++
-            s!"got '{ppCanonQualType ar}'")
+      checkConcreteCompat dctx pNorm aNorm effAllowConv
       return binds
     | .named (head :: rest) false =>
       if !rest.isEmpty && dctx.tparamNames.contains head then
@@ -339,19 +410,14 @@ mutual
           let fullPath := match boundTy.ty with
             | .structTag p g | .named p g | .unionTag p g | .enumTag p g => (p ++ rest, g)
             | _ => ([head] ++ rest, false)
-          let pr := resolveConstAlias dctx.constEnv
+          let pr := dctxResolveAlias dctx
             { ty := .named fullPath.1 fullPath.2, isConst := pNorm.isConst }
-          let ar := resolveConstAlias dctx.constEnv aNorm
+          let ar := dctxResolveAlias dctx aNorm
           if !canonQualEq pr ar then
             throw (s!"type mismatch in specialization: '{ppCanonQualType pr}' " ++
               s!"vs '{ppCanonQualType ar}'")
         return binds
-      if dctx.exactMode then
-        let pr := resolveConstAlias dctx.constEnv pNorm
-        let ar := resolveConstAlias dctx.constEnv aNorm
-        if !canonQualEq pr ar then
-          throw (s!"type mismatch in specialization: '{ppCanonQualType pr}' " ++
-            s!"vs '{ppCanonQualType ar}'")
+      checkConcreteCompat dctx pNorm aNorm effAllowConv
       return binds
     | _ => pure ()
     if dctx.exactMode && !pNorm.isAnyRef && pNorm.isConst != aNorm.isConst then
@@ -360,6 +426,11 @@ mutual
     match pNorm.ty with
     | .ptr pIn =>
       match aNorm.ty with
+      | .nullptrTy =>
+        if dctx.exactMode || dctx.strictSubsumption then
+          throw (s!"cannot deduce pointer parameter '{ppCanonQualType pNorm}' " ++
+            s!"from '{ppCanonQualType aNorm}'")
+        pure binds
       | .ptr aIn =>
         if dctx.exactMode then
           unifyQualType dctx binds pIn aIn false
@@ -371,15 +442,27 @@ mutual
               !(pIn.ty matches .named [_] false) then
             throw (s!"cannot discard const qualifier converting '{ppCanonQualType aNorm}' " ++
               s!"to '{ppCanonQualType pNorm}'")
-          let aIn' := stripConstIf pIn.isConst aIn
-          unifyQualType dctx binds (stripConstIf pIn.isConst pIn) aIn' false
+          if !dctx.strictSubsumption && (pIn.ty == .void || dctx.isDerivedFrom aIn pIn) &&
+              (pIn.isConst || !aIn.isConst) then
+            pure binds
+          else
+            let aIn' := stripConstIf pIn.isConst aIn
+            unifyQualType dctx binds (stripConstIf pIn.isConst pIn) aIn' false
       | .array aIn _ =>
         if dctx.exactMode then
           throw s!"cannot match pointer pattern '{ppCanonQualType pNorm}' against array"
         if dctx.strictSubsumption && pIn.isConst && !aIn.isConst then
           throw s!"'const T *' does not subsume non-const array in partial ordering"
-        let aIn' := stripConstIf pIn.isConst aIn
-        unifyQualType dctx binds (stripConstIf pIn.isConst pIn) aIn' false
+        if !dctx.strictSubsumption && !pIn.isConst && aIn.isConst &&
+            !(pIn.ty matches .named [_] false) then
+          throw (s!"cannot discard const qualifier converting '{ppCanonQualType aNorm}' " ++
+            s!"to '{ppCanonQualType pNorm}'")
+        if !dctx.strictSubsumption && (pIn.ty == .void || dctx.isDerivedFrom aIn pIn) &&
+            (pIn.isConst || !aIn.isConst) then
+          pure binds
+        else
+          let aIn' := stripConstIf pIn.isConst aIn
+          unifyQualType dctx binds (stripConstIf pIn.isConst pIn) aIn' false
       | _ =>
         throw (s!"cannot deduce pointer parameter '{ppCanonQualType pNorm}' " ++
           s!"from '{ppCanonQualType aNorm}'")
@@ -491,12 +574,7 @@ mutual
           s!"got '{orig.tmplCanonPath}'")
       unifyTemplateArgList dctx binds ptargs orig.args
     | _ =>
-      if dctx.exactMode then
-        let pr := resolveConstAlias dctx.constEnv pNorm
-        let ar := resolveConstAlias dctx.constEnv aNorm
-        if !canonQualEq pr ar then
-          throw (s!"type mismatch in specialization: expected '{ppCanonQualType pr}', " ++
-            s!"got '{ppCanonQualType ar}'")
+      checkConcreteCompat dctx pNorm aNorm effAllowConv
       pure binds
 
   /-- Unify a template argument pattern list `patArgs` (supporting trailing `Ts...` / `Ns...`)
@@ -529,6 +607,13 @@ mutual
           cur ← bindValParam dctx cur nNm v
         else
           deferredExprs := deferredExprs ++ [(.var nNm, aty, v)]
+      | .exprArg (.var nNm), .skolemVal skTy skId =>
+        if dctx.nttpTypes.contains nNm then
+          cur ← bindSkolemValParam dctx cur nNm skTy skId
+        else
+          throw s!"non-type template argument '{nNm}' does not match skolemized parameter"
+      | .exprArg _, .skolemVal _ _ =>
+        throw "concrete non-type template expression does not match skolemized parameter"
       | .exprArg e, .valArg aty v =>
         deferredExprs := deferredExprs ++ [(e, aty, v)]
       | _, _ =>
@@ -546,7 +631,7 @@ mutual
           | .typeArg cqt =>
             let stepBinds ← unifyQualType stepCtx cur tyPat cqt false
             cur ← mergeSinglePackStep dctx packs cur stepBinds
-          | .valArg _ _ =>
+          | .valArg _ _ | .skolemVal _ _ =>
             throw "expected type argument for variadic type pattern"
         cur := ensureEmptyPackBinds dctx packs cur
       | .packExpandExpr ePat =>
@@ -555,21 +640,28 @@ mutual
           let some nty := dctx.nttpPackTypes.get? nNm
             | throw s!"unknown non-type parameter pack '{nNm}' in specialization pattern"
           let mut vals : List Int := []
+          let mut sawSkolem := false
           for targ in tailTargets do
             match targ with
-            | .valArg _ v => vals := vals ++ [normalizeConstForTy dctx.constEnv nty v]
+            | .valArg _ v => vals := vals ++ [dctxNormConst dctx nty v]
+            | .skolemVal _ _ => sawSkolem := true
             | .typeArg _ => throw s!"expected constant value for non-type pack '{nNm}'"
-          cur := { cur with valPackBinds := cur.valPackBinds.insert nNm (nty, vals) }
+          if sawSkolem then
+            cur := { cur with skolemPackBound := cur.skolemPackBound.insert nNm }
+          else
+            cur := { cur with valPackBinds := cur.valPackBinds.insert nNm (nty, vals) }
         | _ =>
           throw "non-deducible expression pack expansion in specialization pattern"
       | _ => pure ()
     -- Pass 2: verify concrete or dependent NTTP expressions (e.g. `0`, `N + 1`)
     if !deferredExprs.isEmpty then
-      let subEnv : SubstEnv := { typeMap := cur.typeBinds, valMap := cur.valBinds }
+      let subEnv : SubstEnv := {
+        typeMap := cur.typeBinds, valMap := cur.valBinds, constEnv := dctx.constEnv
+      }
       for (e, aty, av) in deferredExprs do
         let eSub ← substExpr subEnv e
-        let ev ← evalConstInt dctx.constEnv {} 1024 eSub
-        let nv := normalizeConstForTy dctx.constEnv aty ev
+        let ev ← dctxEvalConst dctx eSub
+        let nv := dctxNormConst dctx aty ev
         if nv != av then
           throw s!"non-type template argument mismatch ({nv} != {av})"
     pure cur
@@ -580,7 +672,9 @@ def mkDeduceCtx (tparams : List TemplateParam) (instOrigin : Std.HashMap String 
     (resolveTmplPath : List String → Bool → Option String) (constEnv : ConstEvalEnv)
     (exactMode : Bool := false) (strictSubsumption : Bool := false)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : DeduceCtx := Id.run do
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none)
+    (isDerivedFrom : QualType → QualType → Bool := fun _ _ => false) : DeduceCtx := Id.run do
   let mut tnames : Std.HashSet String := {}
   let mut nttps : Std.HashMap String QualType := {}
   let mut tpacks : Std.HashSet String := {}
@@ -594,7 +688,8 @@ def mkDeduceCtx (tparams : List TemplateParam) (instOrigin : Std.HashMap String 
   return {
     tparamNames := tnames, nttpTypes := nttps
     typePackNames := tpacks, nttpPackTypes := npacks
-    instOrigin, resolveTmplPath, expandAliasApp, constEnv, exactMode, strictSubsumption
+    instOrigin, resolveTmplPath, expandAliasApp, constEnv, constScope?, isDerivedFrom
+    exactMode, strictSubsumption
   }
 
 private def hasPackTemplateParam (tparams : List TemplateParam) : Bool :=
@@ -636,13 +731,14 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
         remExplicit := rest
         match earg with
         | .typeArg ty => binds ← bindTypeParam binds nm ty
-        | .valArg _ _ =>
+        | .valArg _ _ | .skolemVal _ _ =>
           throw s!"template parameter '{nm}' expects a type argument, got a value"
     | .nonTypeParam _ nm _ =>
       if let earg :: rest := remExplicit then
         remExplicit := rest
         match earg with
         | .valArg _ v => binds ← bindValParam dctx binds nm v
+        | .skolemVal skTy skId => binds ← bindSkolemValParam dctx binds nm skTy skId
         | .typeArg _ =>
           throw s!"non-type template parameter '{nm}' expects a constant expression, got a type"
     | .typePackParam nm =>
@@ -650,18 +746,23 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
       for earg in remExplicit do
         match earg with
         | .typeArg ty => ts := ts ++ [ty]
-        | .valArg _ _ => throw s!"type parameter pack '{nm}' expects type arguments"
+        | .valArg _ _ | .skolemVal _ _ =>
+          throw s!"type parameter pack '{nm}' expects type arguments"
       remExplicit := []
       if !ts.isEmpty then
         binds := { binds with typePackBinds := binds.typePackBinds.insert nm ts }
     | .nonTypePackParam nty nm =>
       let mut vs : List Int := []
+      let mut sawSkolem := false
       for earg in remExplicit do
         match earg with
-        | .valArg _ v => vs := vs ++ [normalizeConstForTy dctx.constEnv nty v]
+        | .valArg _ v => vs := vs ++ [dctxNormConst dctx nty v]
+        | .skolemVal _ _ => sawSkolem := true
         | .typeArg _ => throw s!"non-type parameter pack '{nm}' expects constant values"
       remExplicit := []
-      if !vs.isEmpty then
+      if sawSkolem then
+        binds := { binds with skolemPackBound := binds.skolemPackBound.insert nm }
+      else if !vs.isEmpty then
         binds := { binds with valPackBinds := binds.valPackBinds.insert nm (nty, vs) }
   if !remExplicit.isEmpty then
     throw s!"too many explicit template arguments ({explicitArgs.length} > {tparams.length})"
@@ -694,49 +795,113 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
     binds := ensureEmptyPackBinds dctx packs binds
   pure binds
 
-/-- Rank conversion quality of an instantiated function template against concrete args.
-`some 0` = exact; `some 1` = const qual / ref binding / array decay; `none` = invalid. -/
-def rankInstantiatedFnParams (fnParams : List ParamDecl) (argTys : List (Option QualType))
-    (argIsLVals : List Bool := []) : Option Nat := Id.run do
-  let mut maxRank : Nat := 0
+/-- True iff conversion rank vector `a` strictly dominates `b` under ISO C++ `[over.ics.rank]`
+(no worse in any parameter and strictly better in at least one). -/
+def isBetterRankList (a b : List Nat) : Bool :=
+  a.length == b.length &&
+  (a.zip b).all (fun (x, y) => x ≤ y) &&
+  (a.zip b).any (fun (x, y) => x < y)
+
+/-- True iff every argument in rank vector `rs` is an exact match (`0`). -/
+def rankListIsExact (rs : List Nat) : Bool :=
+  rs.all (· == 0)
+
+/-- Rank conversion quality of a concrete or instantiated function signature against call args.
+Per-arg rank: `0` = exact; `1` = const-qual / ref binding / array decay; `2` = numeric /
+`nullptr` / `void*` / derived-to-base conversion; `none` = incompatible. -/
+def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
+    (lookupEnumBase : List String → Option QualType)
+    (isDerivedFrom : QualType → QualType → Bool)
+    (fnParams : List ParamDecl) (argTys : List (Option QualType))
+    (argIsLVals : List Bool := []) : Option (List Nat) := Id.run do
+  if argTys.length > fnParams.length then return none
+  for p in fnParams.drop argTys.length do
+    if p.defaultVal.isNone then return none
+  let mut ranks : List Nat := []
   for i in [:argTys.length] do
     let some p := fnParams[i]? | return none
-    if let some aTy := argTys[i]! then
+    match argTys[i]! with
+    | none => ranks := ranks ++ [0]
+    | some aTyRaw =>
       let isLv := argIsLVals[i]?.getD true
-      let aVal := aTy.stripRef
-      let r? : Option Nat := match p.ty.ty with
-        | .ref pIn =>
+      let pTy := resolveAlias p.ty
+      let aTy := resolveAlias aTyRaw
+      let aVal := resolveAlias aTy.stripRef
+      let aNoC := { aVal with isConst := false }
+      let r? : Option Nat := match pTy.ty with
+        | .ref pInRaw =>
+          let pIn := resolveAlias pInRaw
+          let pNoC := { pIn with isConst := false }
+          let sameBase := canonQualEq pNoC aNoC
+          let deriv := !sameBase && isDerivedFrom aNoC pNoC
           if !pIn.isConst then
             if aVal.isConst || !isLv || aTy.isRValRef then none
-            else some 0
-          else if !isLv || aTy.isRValRef || !aVal.isConst then some 1
-          else some 0
-        | .rvalRef pIn =>
-          if aTy.isRValRef || !isLv then
-            if pIn.isConst && !aVal.isConst then some 1 else some 0
+            else if sameBase then some 0
+            else if deriv then some 2
+            else none
           else
-            some 0
-        | .ptr pIn =>
+            if sameBase then
+              if !isLv || aTy.isRValRef || !aVal.isConst then some 1 else some 0
+            else if deriv then some 2
+            else if isScalarNumericWith resolveAlias lookupEnumBase pNoC &&
+                    isScalarNumericWith resolveAlias lookupEnumBase aNoC then some 2
+            else none
+        | .rvalRef pInRaw =>
+          let pIn := resolveAlias pInRaw
+          let pNoC := { pIn with isConst := false }
+          let sameBase := canonQualEq pNoC aNoC
+          let deriv := !sameBase && isDerivedFrom aNoC pNoC
+          if aTy.isRef || (isLv && !aTy.isRValRef) then none
+          else if !pIn.isConst && aVal.isConst then none
+          else if sameBase then
+            if pIn.isConst && !aVal.isConst then some 1 else some 0
+          else if deriv then some 2
+          else if isScalarNumericWith resolveAlias lookupEnumBase pNoC &&
+                  isScalarNumericWith resolveAlias lookupEnumBase aNoC then some 2
+          else none
+        | .ptr pInRaw =>
+          let pIn := resolveAlias pInRaw
+          let pNoC := { pIn with isConst := false }
           match aVal.ty with
-          | .ptr aIn =>
+          | .nullptrTy => some 2
+          | .ptr aInRaw =>
+            let aIn := resolveAlias aInRaw
+            let aInNoC := { aIn with isConst := false }
             if !pIn.isConst && aIn.isConst then none
-            else if pIn.isConst && !aIn.isConst then some 1
-            else some 0
-          | .array aIn _ =>
-            if !pIn.isConst && aIn.isConst then none else some 1
-          | _ => some 1
-        | .span pIn =>
+            else if canonQualEq pNoC aInNoC then
+              if pIn.isConst && !aIn.isConst then some 1 else some 0
+            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some 2
+            else none
+          | .array aInRaw _ =>
+            let aIn := resolveAlias aInRaw
+            let aInNoC := { aIn with isConst := false }
+            if !pIn.isConst && aIn.isConst then none
+            else if canonQualEq pNoC aInNoC then some 1
+            else if pIn.ty == .void || isDerivedFrom aInNoC pNoC then some 2
+            else none
+          | _ => none
+        | .span pInRaw =>
+          let pIn := resolveAlias pInRaw
+          let pNoC := { pIn with isConst := false }
           match aVal.ty with
-          | .span aIn =>
+          | .span aInRaw =>
+            let aIn := resolveAlias aInRaw
+            let aInNoC := { aIn with isConst := false }
             if !pIn.isConst && aIn.isConst then none
-            else if pIn.isConst && !aIn.isConst then some 1
-            else some 0
-          | _ => some 1
-        | _ => some 0
+            else if canonQualEq pNoC aInNoC then
+              if pIn.isConst && !aIn.isConst then some 1 else some 0
+            else none
+          | _ => none
+        | _ =>
+          let pNoC := { pTy with isConst := false }
+          if canonQualEq pNoC aNoC then some 0
+          else if isScalarNumericWith resolveAlias lookupEnumBase pNoC &&
+                  isScalarNumericWith resolveAlias lookupEnumBase aNoC then some 2
+          else none
       match r? with
       | none => return none
-      | some r => if r > maxRank then maxRank := r
-  return some maxRank
+      | some r => ranks := ranks ++ [r]
+  return some ranks
 
 /-- Match a class template partial specialization `(specTParams, specArgs)` against concrete
 canonical arguments `targetArgs`. Fails if any pattern mismatches or any param stays unbound. -/
@@ -745,10 +910,11 @@ def matchClassPartialSpec (instOrigin : Std.HashMap String InstOriginInfo)
     (specTParams : List TemplateParam) (specArgs : List TemplateArg)
     (targetArgs : List CanonTemplateArg)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) :
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) :
     Except String DeduceBindings := do
   let dctx := mkDeduceCtx specTParams instOrigin resolveTmplPath constEnv (exactMode := true)
-    (expandAliasApp := expandAliasApp)
+    (expandAliasApp := expandAliasApp) (constScope? := constScope?)
   let binds ← unifyTemplateArgList dctx {} specArgs targetArgs
   for tp in specTParams do
     match tp with
@@ -756,7 +922,7 @@ def matchClassPartialSpec (instOrigin : Std.HashMap String InstOriginInfo)
       if !binds.typeBinds.contains nm then
         throw s!"could not deduce template type parameter '{nm}' in partial specialization"
     | .nonTypeParam _ nm _ =>
-      if !binds.valBinds.contains nm then
+      if !binds.valBinds.contains nm && !binds.skolemValBinds.contains nm then
         throw s!"could not deduce non-type template parameter '{nm}' in partial specialization"
     | .typePackParam _ | .nonTypePackParam _ _ => pure ()
   pure binds
@@ -765,25 +931,36 @@ private structure SkolemState where
   instOrigin : Std.HashMap String InstOriginInfo
   nextIdx : Nat := 0
 
-private def evalSkolemExprArg (constEnv : ConstEvalEnv) (valSkolems : Std.HashMap String Int)
+private def evalSkolemExprArg (constEnv : ConstEvalEnv)
+    (constScope? : Option ConstEvalScope)
+    (skolemVarInfo : Std.HashMap String (QualType × Nat))
     (e : CppExpr) : StateM SkolemState CanonTemplateArg := do
-  let typedLocs := valSkolems.toList.foldl (fun m (k, v) =>
-    m.insert k (QualType.plain CppType.u64, v)) ({} : Std.HashMap String (QualType × Int))
-  match evalConstTypedWithTypedLocals constEnv typedLocs 1024 e with
+  match e with
+  | .var nm =>
+    if let some (ty, id) := skolemVarInfo.get? nm then
+      return .skolemVal ty id
+  | _ => pure ()
+  let evalRes := match constScope? with
+    | some sc => evalConstTypedWithScope sc [] none {} 1024 e
+    | none => evalConstTypedWithTypedLocals constEnv {} 1024 e
+  match evalRes with
   | .ok c => pure (.valArg (qualTypeOfConstInt c) c.val)
   | .error _ =>
     let st ← get
-    let skV : Int := Int.ofNat (920001 + st.nextIdx)
+    let skId := 100000 + st.nextIdx
     set { st with nextIdx := st.nextIdx + 1 }
-    pure (.valArg (QualType.plain CppType.u64) skV)
+    pure (.skolemVal (QualType.plain CppType.u64) skId)
 
 private partial def skolemizeQualType (constEnv : ConstEvalEnv)
-    (typeSkolems : Std.HashMap String QualType) (valSkolems : Std.HashMap String Int)
+    (constScope? : Option ConstEvalScope)
+    (typeSkolems : Std.HashMap String QualType)
+    (skolemVarInfo : Std.HashMap String (QualType × Nat))
     (resolveTmplPath : List String → Bool → Option String)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
       Except String (Option QualType))
     (qt : QualType) : StateM SkolemState QualType := do
-  let go := skolemizeQualType constEnv typeSkolems valSkolems resolveTmplPath expandAliasApp
+  let go := skolemizeQualType constEnv constScope? typeSkolems skolemVarInfo
+    resolveTmplPath expandAliasApp
   match qt.ty with
     | .named [nm] false =>
       match typeSkolems.get? nm with
@@ -795,8 +972,9 @@ private partial def skolemizeQualType (constEnv : ConstEvalEnv)
     | .array e len? => pure { qt with ty := .array (← go e) len? }
     | .arrayExpr e lenE =>
       let e' ← go e
-      match ← evalSkolemExprArg constEnv valSkolems lenE with
+      match ← evalSkolemExprArg constEnv constScope? skolemVarInfo lenE with
       | .valArg _ v => pure { qt with ty := .array e' (some v.toNat) }
+      | .skolemVal _ id => pure { qt with ty := .array e' (some (900001 + id)) }
       | _ => pure { qt with ty := .arrayExpr e' lenE }
     | .optional e => pure { qt with ty := .optional (← go e) }
     | .expected o er => pure { qt with ty := .expected (← go o) (← go er) }
@@ -806,8 +984,9 @@ private partial def skolemizeQualType (constEnv : ConstEvalEnv)
     | .inplaceVector e c => pure { qt with ty := .inplaceVector (← go e) c }
     | .inplaceVectorExpr e capE =>
       let e' ← go e
-      match ← evalSkolemExprArg constEnv valSkolems capE with
+      match ← evalSkolemExprArg constEnv constScope? skolemVarInfo capE with
       | .valArg _ v => pure { qt with ty := .inplaceVector e' v.toNat }
+      | .skolemVal _ id => pure { qt with ty := .inplaceVector e' (900001 + id) }
       | _ => pure { qt with ty := .inplaceVectorExpr e' capE }
     | .tuple ts => pure { qt with ty := .tuple (← ts.mapM go) }
     | .fnPtr ret ps => pure { qt with ty := .fnPtr (← go ret) (← ps.mapM go) }
@@ -821,7 +1000,7 @@ private partial def skolemizeQualType (constEnv : ConstEvalEnv)
       for ta in targs do
         match ta with
         | .typeArg t => cargs := cargs ++ [.typeArg (← go t)]
-        | .exprArg e => cargs := cargs ++ [← evalSkolemExprArg constEnv valSkolems e]
+        | .exprArg e => cargs := cargs ++ [← evalSkolemExprArg constEnv constScope? skolemVarInfo e]
         | _ => pure ()
       let st ← get
       let skNm := s!"__skolem_inst_{tmplCanon}_{st.nextIdx}"
@@ -832,40 +1011,55 @@ private partial def skolemizeQualType (constEnv : ConstEvalEnv)
       pure { ty := .structTag [skNm] false, isConst := qt.isConst }
     | _ => pure qt
 
+private structure SkolemMaps where
+  typeMap : Std.HashMap String QualType := {}
+  exprMap : Std.HashMap String CppExpr := {}
+  typePackMap : Std.HashMap String (List QualType) := {}
+  exprPackMap : Std.HashMap String (List CppExpr) := {}
+  varInfo : Std.HashMap String (QualType × Nat) := {}
+
 private def buildSkolemMaps (tparams : List TemplateParam) (packArity : Nat) :
-    Std.HashMap String QualType × Std.HashMap String Int ×
-    Std.HashMap String (List QualType) × Std.HashMap String (QualType × List Int) := Id.run do
+    SkolemMaps := Id.run do
   let mut tSk : Std.HashMap String QualType := {}
-  let mut vSk : Std.HashMap String Int := {}
+  let mut eSk : Std.HashMap String CppExpr := {}
   let mut tpSk : Std.HashMap String (List QualType) := {}
-  let mut vpSk : Std.HashMap String (QualType × List Int) := {}
+  let mut epSk : Std.HashMap String (List CppExpr) := {}
+  let mut vInfo : Std.HashMap String (QualType × Nat) := {}
   for i in [:tparams.length] do
     match tparams[i]! with
     | .typeParam nm _ =>
       tSk := tSk.insert nm (QualType.plain (.structTag [s!"__skolem_T_{i}"] false))
-    | .nonTypeParam _ nm _ =>
-      vSk := vSk.insert nm (Int.ofNat (900001 + i))
+    | .nonTypeParam ty nm _ =>
+      let vNm := s!"__skolem_V_{i}"
+      eSk := eSk.insert nm (.var vNm)
+      vInfo := vInfo.insert vNm (ty, i)
     | .typePackParam nm =>
       let elems := (List.range packArity).map fun j =>
         QualType.plain (.structTag [s!"__skolem_P_{i}_{j}"] false)
       tpSk := tpSk.insert nm elems
     | .nonTypePackParam ty nm =>
-      let elems := (List.range packArity).map fun j => Int.ofNat (910001 + i * 16 + j)
-      vpSk := vpSk.insert nm (ty, elems)
-  return (tSk, vSk, tpSk, vpSk)
+      let mut es : List CppExpr := []
+      for j in [:packArity] do
+        let vNm := s!"__skolem_VP_{i}_{j}"
+        es := es ++ [.var vNm]
+        vInfo := vInfo.insert vNm (ty, 1000 + i * 16 + j)
+      epSk := epSk.insert nm es
+  return {
+    typeMap := tSk, exprMap := eSk, typePackMap := tpSk, exprPackMap := epSk, varInfo := vInfo
+  }
 
 private def fnTemplateSubsumesAt (instOrigin : Std.HashMap String InstOriginInfo)
     (resolveTmplPath : List String → Bool → Option String) (constEnv : ConstEvalEnv)
     (tparamsA : List TemplateParam) (paramsA : List ParamDecl)
     (tparamsB : List TemplateParam) (paramsB : List ParamDecl) (packArity : Nat)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : Bool := Id.run do
-  let (tSk, vSk, tpSk, vpSk) := buildSkolemMaps tparamsB packArity
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) : Bool := Id.run do
+  let sk := buildSkolemMaps tparamsB packArity
   let subEnv : SubstEnv := {
-    typeMap := tSk
-    valMap := vSk.fold (fun m k v => m.insert k (QualType.plain CppType.u64, v)) {}
-    typePackMap := tpSk
-    valPackMap := vpSk
+    typeMap := sk.typeMap, exprMap := sk.exprMap
+    typePackMap := sk.typePackMap, exprPackMap := sk.exprPackMap
+    constEnv
   }
   let expandedB : List ParamDecl ←
     match substParamList subEnv paramsB with
@@ -873,10 +1067,11 @@ private def fnTemplateSubsumesAt (instOrigin : Std.HashMap String InstOriginInfo
     | .error _ => return false
   let skComp : StateM SkolemState (List (Option QualType)) :=
     expandedB.mapM fun p => do
-      pure (some (← skolemizeQualType constEnv tSk vSk resolveTmplPath expandAliasApp p.ty))
+      pure (some (← skolemizeQualType constEnv constScope? sk.typeMap sk.varInfo
+        resolveTmplPath expandAliasApp p.ty))
   let (skArgs, skSt) := skComp.run { instOrigin }
   let dctxA := mkDeduceCtx tparamsA skSt.instOrigin resolveTmplPath constEnv
-    (strictSubsumption := true) (expandAliasApp := expandAliasApp)
+    (strictSubsumption := true) (expandAliasApp := expandAliasApp) (constScope? := constScope?)
   let skLVals := expandedB.map fun p => !p.ty.isRValRef
   match deduceFnTemplateBindings dctxA tparamsA [] paramsA skArgs skLVals with
   | .ok _ => true
@@ -889,15 +1084,16 @@ def fnTemplateSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
     (tparamsA : List TemplateParam) (paramsA : List ParamDecl)
     (tparamsB : List TemplateParam) (paramsB : List ParamDecl)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : Bool :=
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) : Bool :=
   if hasPackTemplateParam tparamsB then
     fnTemplateSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA paramsA tparamsB paramsB 0 expandAliasApp &&
+      tparamsA paramsA tparamsB paramsB 0 expandAliasApp constScope? &&
     fnTemplateSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA paramsA tparamsB paramsB 2 expandAliasApp
+      tparamsA paramsA tparamsB paramsB 2 expandAliasApp constScope?
   else
     fnTemplateSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA paramsA tparamsB paramsB 0 expandAliasApp
+      tparamsA paramsA tparamsB paramsB 0 expandAliasApp constScope?
 
 /-- True iff `fA` is strictly more specialized than `fB`. -/
 def isMoreSpecializedFn (instOrigin : Std.HashMap String InstOriginInfo)
@@ -905,30 +1101,26 @@ def isMoreSpecializedFn (instOrigin : Std.HashMap String InstOriginInfo)
     (tparamsA : List TemplateParam) (paramsA : List ParamDecl)
     (tparamsB : List TemplateParam) (paramsB : List ParamDecl)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : Bool :=
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) : Bool :=
   fnTemplateSubsumes instOrigin resolveTmplPath constEnv
-    tparamsB paramsB tparamsA paramsA expandAliasApp &&
+    tparamsB paramsB tparamsA paramsA expandAliasApp constScope? &&
   !fnTemplateSubsumes instOrigin resolveTmplPath constEnv
-    tparamsA paramsA tparamsB paramsB expandAliasApp
+    tparamsA paramsA tparamsB paramsB expandAliasApp constScope?
 
 private def classSpecSubsumesAt (instOrigin : Std.HashMap String InstOriginInfo)
     (resolveTmplPath : List String → Bool → Option String) (constEnv : ConstEvalEnv)
     (tparamsA : List TemplateParam) (specArgsA : List TemplateArg)
     (tparamsB : List TemplateParam) (specArgsB : List TemplateArg) (packArity : Nat)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) :
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) :
     Bool := Id.run do
-  let (tSk, vSk, tpSk, vpSk) := buildSkolemMaps tparamsB packArity
-  let valMapB : Std.HashMap String (QualType × Int) :=
-    tparamsB.foldl (fun m tp =>
-      match tp with
-      | .nonTypeParam ty nm _ =>
-        match vSk.get? nm with
-        | some v => m.insert nm (ty, v)
-        | none => m
-      | _ => m) {}
+  let sk := buildSkolemMaps tparamsB packArity
   let subEnv : SubstEnv := {
-    typeMap := tSk, valMap := valMapB, typePackMap := tpSk, valPackMap := vpSk
+    typeMap := sk.typeMap, exprMap := sk.exprMap
+    typePackMap := sk.typePackMap, exprPackMap := sk.exprPackMap
+    constEnv
   }
   let expandedB : List TemplateArg ←
     match substTemplateArgList subEnv specArgsB with
@@ -939,16 +1131,17 @@ private def classSpecSubsumesAt (instOrigin : Std.HashMap String InstOriginInfo)
     for ta in expandedB do
       match ta with
       | .typeArg qt =>
-        let qtSk ← skolemizeQualType constEnv tSk vSk resolveTmplPath expandAliasApp qt
+        let qtSk ← skolemizeQualType constEnv constScope? sk.typeMap sk.varInfo
+          resolveTmplPath expandAliasApp qt
         out := out ++ [.typeArg qtSk]
       | .exprArg e =>
-        out := out ++ [← evalSkolemExprArg constEnv vSk e]
+        out := out ++ [← evalSkolemExprArg constEnv constScope? sk.varInfo e]
       | _ => return none
     pure (some out)
   let (skCanon?, skSt) := skComp.run { instOrigin }
   let some skCanon := skCanon? | return false
   match matchClassPartialSpec skSt.instOrigin resolveTmplPath constEnv
-      tparamsA specArgsA skCanon expandAliasApp with
+      tparamsA specArgsA skCanon expandAliasApp constScope? with
   | .ok _ => true
   | .error _ => false
 
@@ -958,15 +1151,16 @@ def classSpecSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
     (tparamsA : List TemplateParam) (specArgsA : List TemplateArg)
     (tparamsB : List TemplateParam) (specArgsB : List TemplateArg)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : Bool :=
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) : Bool :=
   if hasPackTemplateParam tparamsB then
     classSpecSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA specArgsA tparamsB specArgsB 0 expandAliasApp &&
+      tparamsA specArgsA tparamsB specArgsB 0 expandAliasApp constScope? &&
     classSpecSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA specArgsA tparamsB specArgsB 2 expandAliasApp
+      tparamsA specArgsA tparamsB specArgsB 2 expandAliasApp constScope?
   else
     classSpecSubsumesAt instOrigin resolveTmplPath constEnv
-      tparamsA specArgsA tparamsB specArgsB 0 expandAliasApp
+      tparamsA specArgsA tparamsB specArgsB 0 expandAliasApp constScope?
 
 /-- True iff class partial specialization `specA` is strictly more specialized than `specB`. -/
 def isMoreSpecializedClassSpec (instOrigin : Std.HashMap String InstOriginInfo)
@@ -974,10 +1168,11 @@ def isMoreSpecializedClassSpec (instOrigin : Std.HashMap String InstOriginInfo)
     (tparamsA : List TemplateParam) (specArgsA : List TemplateArg)
     (tparamsB : List TemplateParam) (specArgsB : List TemplateArg)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
-      Except String (Option QualType) := fun _ _ _ _ => pure none) : Bool :=
+      Except String (Option QualType) := fun _ _ _ _ => pure none)
+    (constScope? : Option ConstEvalScope := none) : Bool :=
   classSpecSubsumes instOrigin resolveTmplPath constEnv
-    tparamsB specArgsB tparamsA specArgsA expandAliasApp &&
+    tparamsB specArgsB tparamsA specArgsA expandAliasApp constScope? &&
   !classSpecSubsumes instOrigin resolveTmplPath constEnv
-    tparamsA specArgsA tparamsB specArgsB expandAliasApp
+    tparamsA specArgsA tparamsB specArgsB expandAliasApp constScope?
 
 end LeanQbe.T.Frontend.C0.Cpp

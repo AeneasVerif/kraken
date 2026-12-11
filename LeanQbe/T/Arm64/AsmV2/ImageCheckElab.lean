@@ -93,11 +93,8 @@ private def packImageMeta (metas : Array Arm64ChunkMeta) (globals : Array String
     match ordOf.get? l with
     | some i => hints := hints ||| (i <<< (8 * rpc))
     | none => throwError "arm64_image_check: undefined label '{l}'"
-  let mut entries : Array (String × Nat) := #[]
-  for g in globals do
-    match ordOf.get? g with
-    | some i => entries := entries.push (g, labels[i]!.2)
-    | none => throwError "arm64_image_check: exported entry '{g}' is not a label"
+  let (entries, _) ← resolveExportEntries "arm64_image_check" "exported entry" globals ordOf
+    (fun i => labels[i]!.2) " is not a label"
   let d0 : ImageLit :=
     { textNat := 0, textLen := 0, codeEnd := pc, numLabels := labels.size, keyBits, lblKeys,
       lblOffs, hints, pool := pool.toList, entries := entries.toList }
@@ -176,6 +173,24 @@ private def readUInt64List (cmd what : String) (e : Lean.Expr) : MetaM (List UIn
   return out.toList
 
 private def unquoteMeta (e : Lean.Expr) : MetaM Arm64ChunkMeta := do
+  if let .const skNm [] := e.consumeMData then
+    if let some payload ← readSynMeta? skNm then
+      let lines := splitLinesExact payload
+      unless lines.size ≥ 1 do
+        throwError "arm64_img_meta: empty metadata payload for '{skNm}'"
+      let hdr := (lines[0]!.splitOn "\t").toArray
+      unless hdr.size == 4 do
+        throwError "arm64_img_meta: malformed metadata header for '{skNm}'"
+      let codeBytes ← natFromHex "arm64_img_meta" "codeBytes" hdr[0]!
+      let nLbls ← natFromHex "arm64_img_meta" "label count" hdr[1]!
+      let nRefs ← natFromHex "arm64_img_meta" "ref count" hdr[2]!
+      let pool ← decodeHexUInt64List "arm64_img_meta" "pool" hdr[3]!
+      unless lines.size == 1 + nLbls + nRefs do
+        throwError "arm64_img_meta: metadata line count mismatch for '{skNm}'"
+      let labels ← decodeStrNatLines "arm64_img_meta" "labels" (lines.extract 1 (1 + nLbls))
+      let refs ← decodeNatStrLines "arm64_img_meta" "refs"
+        (lines.extract (1 + nLbls) lines.size)
+      return { codeBytes, labels := labels.toList, refs := refs.toList, pool }
   let w ← kwhnf "arm64_img_meta" e
   unless w.isAppOfArity ``Arm64ChunkMeta.mk 4 do
     throwError "arm64_img_meta: expected Arm64ChunkMeta.mk, got{indentExpr w}"
@@ -189,6 +204,14 @@ private def unquoteMeta (e : Lean.Expr) : MetaM Arm64ChunkMeta := do
       ← strOfExpr "arm64_img_meta" "ref label" tgtE)
   let pool ← readUInt64List "arm64_img_meta" "pool" (w.getArg! 3)
   return { codeBytes, labels := labels.toList, refs := refs.toList, pool }
+
+private def encodeImageLitD0 (d0 : ImageLit) : String :=
+  let hdrFields :=
+    [natToHex d0.codeEnd, natToHex d0.numLabels, natToHex d0.keyBits, natToHex d0.lblKeys,
+      natToHex d0.lblOffs, natToHex d0.hints, encodeHexUInt64List d0.pool,
+      natToHex d0.entries.length]
+  String.intercalate "\n" <|
+    String.intercalate "\t" hdrFields :: encodeStrNatLines d0.entries.toArray
 
 private def unquoteImageLit (e : Lean.Expr) : MetaM ImageLit := do
   let w ← kwhnf "arm64_image_check" e
@@ -207,6 +230,32 @@ private def unquoteImageLit (e : Lean.Expr) : MetaM ImageLit := do
     hints := ← natOf "arm64_image_check" "hints" (w.getArg! 7),
     pool, entries := entries.toList }
 
+private def readImageLitD0 (cmd : String) (metaNm : Name) : MetaM ImageLit := do
+  let d0Nm := metaNm ++ `d0
+  if let some payload ← readSynMeta? d0Nm then
+    let lines := splitLinesExact payload
+    unless lines.size ≥ 1 do
+      throwError "{cmd}: empty d0 metadata for '{metaNm}'"
+    let hdr := (lines[0]!.splitOn "\t").toArray
+    unless hdr.size == 8 do
+      throwError "{cmd}: malformed d0 metadata header for '{metaNm}'"
+    let codeEnd ← natFromHex cmd "codeEnd" hdr[0]!
+    let numLabels ← natFromHex cmd "numLabels" hdr[1]!
+    let keyBits ← natFromHex cmd "keyBits" hdr[2]!
+    let lblKeys ← natFromHex cmd "lblKeys" hdr[3]!
+    let lblOffs ← natFromHex cmd "lblOffs" hdr[4]!
+    let hints ← natFromHex cmd "hints" hdr[5]!
+    let pool ← decodeHexUInt64List cmd "pool" hdr[6]!
+    let nEntries ← natFromHex cmd "entry count" hdr[7]!
+    unless lines.size == 1 + nEntries do
+      throwError "{cmd}: d0 entry count mismatch for '{metaNm}'"
+    let entries ← decodeStrNatLines cmd "entries" (lines.extract 1 lines.size)
+    return {
+      textNat := 0, textLen := 0, codeEnd := codeEnd, numLabels := numLabels,
+      keyBits := keyBits, lblKeys := lblKeys, lblOffs := lblOffs, hints := hints,
+      pool := pool, entries := entries.toList }
+  unquoteImageLit (mkConst d0Nm)
+
 /-- Emit Pass-1 `Arm64ChunkMeta` for one directive slice. -/
 scoped syntax "arm64_meta_shard " ident " := " term:max : command
 
@@ -218,9 +267,15 @@ scoped elab_rules : command
       let m ← scanDirsMeta dirsE
       let val := mkApp4 (mkConst ``Arm64ChunkMeta.mk) (mkNatLit m.codeBytes) (toExpr m.labels)
         (toExpr m.refs) (toExpr m.pool)
-      addDef declNm (mkConst ``Arm64ChunkMeta) val false
+      addDef declNm (mkConst ``Arm64ChunkMeta) val false (expose := false)
+      let hdr := String.intercalate "\t"
+        [natToHex m.codeBytes, natToHex m.labels.length, natToHex m.refs.length,
+          encodeHexUInt64List m.pool]
+      let payload := String.intercalate "\n" <|
+        hdr :: encodeStrNatLines m.labels.toArray ++ encodeNatStrLines m.refs.toArray
+      emitSynMeta declNm payload
 
-/-- Merge `Arm64ChunkMeta` shards into `metaNm.d0` and `metaNm.starts`. -/
+/-- Merge `Arm64ChunkMeta` shards into unexposed `metaNm.{d0, starts}` (+ `_synMeta`). -/
 scoped syntax "arm64_img_meta " ident " := " term " exports " "[" str,* "]"
   (&" allowDup")? : command
 
@@ -233,9 +288,12 @@ scoped elab_rules : command
       let skEs ← exprListOf "arm64_img_meta" "meta shards" sksE
       let metas ← (skEs.mapM unquoteMeta : MetaM _)
       let (d0, starts) ← packImageMeta metas globals dup?.isNone
-      addDef (metaNm ++ `d0) (mkConst ``ImageLit) (quoteLit d0) false
+      let (d0Nm, startsNm) := (metaNm ++ `d0, metaNm ++ `starts)
+      addDef d0Nm (mkConst ``ImageLit) (quoteLit d0) false (expose := false)
+      emitSynMeta d0Nm (encodeImageLitD0 d0)
       let natPairTy := mkPairTy (mkConst ``Nat) (mkConst ``Nat)
-      addDef (metaNm ++ `starts) (mkListTy natPairTy) (toExpr starts.toList) false
+      addDef startsNm (mkListTy natPairTy) (toExpr starts.toList) false (expose := false)
+      emitSynMeta startsNm (encodeNatPairs starts)
 
 /-- Pass-2 instruction encoder using `ImageLit.encodeCodeSlice` (`locPc = 0`). -/
 scoped syntax "arm64_encode_shard " ident " := " term:max " from " ident " at " num : command
@@ -248,12 +306,14 @@ scoped elab_rules : command
       let dirsE ← elabClosedDirs dirs
       let starts ← readStarts2 "arm64_encode_shard" metaNm
       let ((pc0, _), _) ← checkShardRange "arm64_encode_shard" starts idx.getNat
+      let d0 ← readImageLitD0 "arm64_encode_shard" metaNm
       let codeE ← kwhnf "arm64_encode_shard" (mkApp5 (mkConst ``ImageLit.encodeCodeSlice)
-        (mkConst (metaNm ++ `d0)) dirsE (mkNatLit pc0) (mkNatLit 0) (mkNatLit 0))
+        (quoteLit d0) dirsE (mkNatLit pc0) (mkNatLit 0) (mkNatLit 0))
       unless codeE.isAppOfArity ``Option.some 2 do
         throwError "arm64_encode_shard: shard {idx.getNat} instruction encoding failed"
       let sliceNat ← natOf "arm64_encode_shard" "sliceNat" (codeE.getArg! 1)
-      addDef sliceNm (mkConst ``Nat) (mkRawNatLit sliceNat) true
+      addDef sliceNm (mkConst ``Nat) (mkRawNatLit sliceNat) false (expose := false)
+      emitSynMeta sliceNm (natToHex sliceNat)
 
 /-- Assemble computable `litNm : ImageLit` and `litNm.metaOk` from encoded slices. -/
 scoped syntax "arm64_img_lit " ident " := " ident " with " term " exports " "[" str,* "]" : command
@@ -266,7 +326,7 @@ scoped elab_rules : command
     liftTermElabM do
       let slicesE ← elabChecked slices (mkListTy (mkConst ``Nat))
       let starts ← readStarts2 "arm64_img_lit" metaNm
-      let d0 ← unquoteImageLit (mkConst (metaNm ++ `d0))
+      let d0 ← readImageLitD0 "arm64_img_lit" metaNm
       let codeNat ← assembleShardedNat "arm64_img_lit" (starts.map (·.1)) slicesE 0 true
       let d := finishImageLit d0 codeNat
       addDef litNm (mkConst ``ImageLit) (quoteLit d) true
@@ -288,10 +348,9 @@ scoped elab_rules : command
       let ((pc0, m0), (pc1, m1)) ← checkShardRange "arm64_walk_shard" starts idx.getNat
       let natTy := mkConst ``Nat
       let pairTy := mkPairTy natTy natTy
-      let optTy := mkApp (mkConst ``Option [.zero]) pairTy
+      let optTy := mkOptionTy pairTy
       let lhs := mkApp4 (mkConst ``ImageLit.walk) (mkConst litNm) dirsE (mkNatLit pc0) (mkNatLit m0)
-      let rhs := mkApp2 (mkConst ``Option.some [.zero]) pairTy
-        (mkPair natTy natTy (mkNatLit pc1) (mkNatLit m1))
+      let rhs := mkSomeExpr pairTy (mkPair natTy natTy (mkNatLit pc1) (mkNatLit m1))
       addEqThm walkNm optTy lhs rhs
 
 /-- Compose `arm64_walk_shard`s into `litNm.{core, loaded, hosts}`. -/
@@ -309,22 +368,17 @@ scoped elab_rules : command
       let walkEs ← elabTermArray walks.getElems
       let some uPf ← elabUnique? dirs (some u)
         | throwError "arm64_chain_image: missing uniqueness proof"
-      let hprogE ← Term.elabTerm hprog none
-      Term.synthesizeSyntheticMVarsNoPostponing
-      let hprogE ← instantiateMVars hprogE
+      let hprogE ← elabUncheckedTerm hprog
       let chunkEs ← exprListOf "arm64_chain_image" "chunks" chunksE
       let litC := mkConst litNm
       let natTy := mkConst ``Nat
       let pairTy := mkPairTy natTy natTy
-      let optTy := mkApp (mkConst ``Option [.zero]) pairTy
+      let optTy := mkOptionTy pairTy
       let (codeEndC, numLblC) :=
         (mkApp (mkConst ``ImageLit.codeEnd) litC, mkApp (mkConst ``ImageLit.numLabels) litC)
-      let basePf ← mkAppM ``And.intro
-        #[mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy codeEndC,
-          mkApp2 (mkConst ``Eq.refl [.succ .zero]) natTy numLblC]
+      let basePf ← mkNatEqAndBase [codeEndC, numLblC]
       let chainPf ← foldBackwardChain "arm64_chain_image" chunkEs walkEs
-        (mkApp (mkConst ``List.nil [.zero]) progTy)
-        (fun d t => mkApp3 (mkConst ``List.cons [.zero]) progTy d t) basePf
+        (mkListNil progTy) (mkListCons progTy) basePf
         fun i dsE _ wTy tailChunks => do
           unless wTy.isAppOfArity ``Eq 3 do
             throwError "arm64_chain_image: walk {i} is not an equality"
@@ -334,18 +388,16 @@ scoped elab_rules : command
           let (pc1, m1) := (rhsPair.getArg! 2, rhsPair.getArg! 3)
           let vars := #[(`pcMid, natTy, pc1), (`mMid, natTy, m1)]
           let mkConj (xs : Array Lean.Expr) : MetaM Lean.Expr := mkAppM ``And #[
-            mkApp3 (mkConst ``Eq [.succ .zero]) optTy
-              (mkApp4 (mkConst ``ImageLit.walk) litC dsE pc0 m0)
-              (mkApp2 (mkConst ``Option.some [.zero]) pairTy (mkPair natTy natTy xs[0]! xs[1]!)),
+            mkEqProp optTy (mkApp4 (mkConst ``ImageLit.walk) litC dsE pc0 m0)
+              (mkSomeExpr pairTy (mkPair natTy natTy xs[0]! xs[1]!)),
             mkAppN (mkConst ``WalkChainOk) #[litC, tailChunks, xs[0]!, codeEndC, xs[1]!, numLblC]]
           return (vars, mkConj)
       let walkAll ← mkAppM ``ImageLit.walk_of_chain
         #[litC, chunksE, mkNatLit 0, codeEndC, mkNatLit 0, numLblC, chainPf]
       let walkDirs ← mkAppM ``Eq.mp #[← mkAppM ``congrArg
-        #[.lam `p progTy (mkApp3 (mkConst ``Eq [.succ .zero]) optTy
+        #[.lam `p progTy (mkEqProp optTy
             (mkApp4 (mkConst ``ImageLit.walk) litC (.bvar 0) (mkNatLit 0) (mkNatLit 0))
-            (mkApp2 (mkConst ``Option.some [.zero]) pairTy
-              (mkPair natTy natTy codeEndC numLblC))) .default,
+            (mkSomeExpr pairTy (mkPair natTy natTy codeEndC numLblC))) .default,
           ← mkAppM ``Eq.symm #[hprogE]],
         walkAll]
       let coreNm := litNm ++ `core

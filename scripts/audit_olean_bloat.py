@@ -279,6 +279,30 @@ class CensusSummary:
         }
 
 
+KRAKEN_EXCLUDE_DIRS: frozenset[str] = frozenset({"Kraken", "archive"})
+
+
+def _is_excluded_kraken_rel(rel_posix: str) -> bool:
+    """Return True for Kraken/ or archive/ paths excluded from LeanQbe bomb checks."""
+    norm = rel_posix.lstrip("./")
+    if not norm:
+        return False
+    parts = norm.split("/")
+    top = parts[0]
+    return top in KRAKEN_EXCLUDE_DIRS or (len(parts) == 1 and top.startswith("Kraken"))
+
+
+def _reg_item_dict(mod: str, cur_b: int, base_b: int | None, delta: int, src: str, k: str) -> dict[str, object]:
+    return {
+        "module": mod,
+        f"cur_{k}_bytes": cur_b,
+        f"base_{k}_bytes": base_b,
+        "delta_bytes": delta,
+        "delta_mb": round(delta / 1_000_000.0, 3),
+        "source": src,
+    }
+
+
 @dataclass(frozen=True)
 class PubRegressionItem:
     module: str
@@ -288,18 +312,25 @@ class PubRegressionItem:
     source: str
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "module": self.module,
-            "cur_pub_bytes": self.cur_pub_bytes,
-            "base_pub_bytes": self.base_pub_bytes,
-            "delta_bytes": self.delta_bytes,
-            "delta_mb": round(self.delta_bytes / 1_000_000.0, 3),
-            "source": self.source,
-        }
+        return _reg_item_dict(self.module, self.cur_pub_bytes, self.base_pub_bytes, self.delta_bytes, self.source, "pub")
 
 
 @dataclass(frozen=True)
-class PubRegressionReport:
+class PrivRegressionItem:
+    """Per-module `.olean.private` delta for `check_priv_regression`."""
+
+    module: str
+    cur_priv_bytes: int
+    base_priv_bytes: int | None
+    delta_bytes: int
+    source: str
+
+    def to_dict(self) -> dict[str, object]:
+        return _reg_item_dict(self.module, self.cur_priv_bytes, self.base_priv_bytes, self.delta_bytes, self.source, "priv")
+
+
+@dataclass(frozen=True)
+class _RegressionReportBase:
     base_ref: str
     threshold_mb: float
     rdeps_count: int
@@ -309,7 +340,6 @@ class PubRegressionReport:
     total_delta_bytes: int
     max_delta_bytes: int
     exceeded: bool
-    items: list[PubRegressionItem] = field(default_factory=list)
 
     @property
     def total_delta_mb(self) -> float:
@@ -330,6 +360,18 @@ class PubRegressionReport:
             "exceeded": self.exceeded,
             "items": [it.to_dict() for it in shown],
         }
+
+
+@dataclass(frozen=True)
+class PubRegressionReport(_RegressionReportBase):
+    items: list[PubRegressionItem] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PrivRegressionReport(_RegressionReportBase):
+    """Aggregate `.olean.private` size ratchet report across changed Lean rdeps."""
+
+    items: list[PrivRegressionItem] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -534,18 +576,32 @@ def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
     ]
 
 
-def iter_lean_files(root: Path) -> list[Path]:
-    """Collect all `.lean` files under `root`, skipping build/VCS directories."""
+def iter_lean_files(
+    root: Path,
+    *,
+    exclude_kraken: bool = False,
+) -> list[Path]:
+    """Collect all `.lean` files under `root`, skipping build/VCS (and optional Kraken/archive)."""
     files: list[Path] = []
+    root_resolved = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in DEFAULT_SKIP_DIRS)
+        skip_dirs = set(DEFAULT_SKIP_DIRS)
+        if exclude_kraken and Path(dirpath).resolve() == root_resolved:
+            skip_dirs.update(KRAKEN_EXCLUDE_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        at_root = exclude_kraken and Path(dirpath).resolve() == root_resolved
         for fn in sorted(filenames):
-            if fn.endswith(".lean"):
+            if fn.endswith(".lean") and not (at_root and fn.startswith("Kraken")):
                 files.append(Path(dirpath) / fn)
     return files
 
 
-def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
+def list_changed_lean_files(
+    root: Path,
+    base_ref: str,
+    *,
+    exclude_kraken: bool = False,
+) -> list[Path]:
     """Return `.lean` files added/copied/modified/renamed relative to `base_ref` (incl. untracked)."""
     cmd = [
         "git",
@@ -586,6 +642,8 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
                 rel_paths.add(p)
     result: list[Path] = []
     for rel in sorted(rel_paths):
+        if exclude_kraken and _is_excluded_kraken_rel(rel):
+            continue
         full = root / rel
         if full.is_file():
             result.append(full)
@@ -604,7 +662,7 @@ def scan_simp_bombs_in_files(
     opwp_hits: list[OpWpHit] = []
     interp_hits: list[InterpSimpHit] = []
     arrset_hits: list[ArrSetSimpHit] = []
-    if not check_opwp and not check_interp_simp and not check_arrset_simp:
+    if not (check_opwp or check_interp_simp or check_arrset_simp):
         return opwp_hits, interp_hits, arrset_hits
     root_resolved = root.resolve()
     for f in files:
@@ -612,46 +670,33 @@ def scan_simp_bombs_in_files(
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        want_opwp = check_opwp and ("OpCode.wp" in text)
-        want_interp = check_interp_simp and ("Operation.interp" in text)
-        want_arrset = check_arrset_simp and _has_arrset_substring(text)
-        if not want_opwp and not want_interp and not want_arrset:
+        w_opwp = check_opwp and ("OpCode.wp" in text)
+        w_interp = check_interp_simp and ("Operation.interp" in text)
+        w_arr = check_arrset_simp and _has_arrset_substring(text)
+        if not (w_opwp or w_interp or w_arr):
             continue
         try:
             rel = f.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             rel = f.as_posix()
         stripped = strip_lean_comments_and_strings(text)
-        if want_opwp and "OpCode.wp" in stripped:
-            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-                text, stripped, OPWP_RE
-            ):
-                opwp_hits.append(
-                    OpWpHit(file=rel, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
+        if w_opwp and "OpCode.wp" in stripped:
+            opwp_hits.extend(
+                OpWpHit(file=rel, line=ln, opwp_line=tl, tactic=tac, snippet=sn)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(text, stripped, OPWP_RE)
+            )
+        if w_interp and "Operation.interp" in stripped:
+            interp_hits.extend(
+                InterpSimpHit(file=rel, line=ln, interp_line=tl, tactic=tac, snippet=sn)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(text, stripped, OP_INTERP_RE)
+            )
+        if w_arr and _has_arrset_substring(stripped):
+            arrset_hits.extend(
+                ArrSetSimpHit(file=rel, line=ln, arrset_line=tl, tactic=tac, symbol=sym, snippet=sn)
+                for ln, tl, tac, sym, sn in _find_simp_hits_with_symbol(
+                    text, stripped, ARRSET_SIMP_RE
                 )
-        if want_interp and "Operation.interp" in stripped:
-            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-                text, stripped, OP_INTERP_RE
-            ):
-                interp_hits.append(
-                    InterpSimpHit(
-                        file=rel, line=line, interp_line=t_line, tactic=tactic, snippet=snippet
-                    )
-                )
-        if want_arrset and _has_arrset_substring(stripped):
-            for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
-                text, stripped, ARRSET_SIMP_RE
-            ):
-                arrset_hits.append(
-                    ArrSetSimpHit(
-                        file=rel,
-                        line=line,
-                        arrset_line=t_line,
-                        tactic=tactic,
-                        symbol=symbol,
-                        snippet=snippet,
-                    )
-                )
+            )
     return opwp_hits, interp_hits, arrset_hits
 
 
@@ -1248,6 +1293,16 @@ def _scan_and_census_worker(task: tuple[str, str, float, float | None, bool, str
     return (stat, info)
 
 
+def _iter_filtered_olean_files(d: Path, module_filter: frozenset[str] | None):
+    if module_filter is not None and len(module_filter) <= 2048:
+        for mod in sorted(module_filter):
+            p = d / (mod.replace(".", "/") + ".olean")
+            if p.is_file():
+                yield p
+        return
+    yield from _iter_olean_files(d)
+
+
 def _scan_and_census_olean_dirs(
     olean_dirs: Sequence[tuple[str, Path] | Path],
     *,
@@ -1259,8 +1314,10 @@ def _scan_and_census_olean_dirs(
     run_census: bool = False,
     count_objs: bool = True,
     collect_matchers: bool = False,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> tuple[list[OleanStat], int, CensusSummary | None, dict[str, int]]:
     """Scan `.olean*` directories, preferring newer artifacts, with optional binary census."""
+    mod_filter = frozenset(module_filter) if module_filter is not None else None
     chosen: dict[str, tuple[Path, float, str]] = {}
     for idx, item in enumerate(olean_dirs):
         if isinstance(item, tuple):
@@ -1269,13 +1326,15 @@ def _scan_and_census_olean_dirs(
             label, d = (f"dir{idx}", item)
         if not d.is_dir():
             continue
-        for pub_path in _iter_olean_files(d):
+        for pub_path in _iter_filtered_olean_files(d, mod_filter):
+            rel = pub_path.relative_to(d).with_suffix("")
+            module = ".".join(rel.parts)
+            if mod_filter is not None and module not in mod_filter:
+                continue
             try:
                 art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=())
             except OSError:
                 continue
-            rel = pub_path.relative_to(d).with_suffix("")
-            module = ".".join(rel.parts)
             prev = chosen.get(module)
             if prev is None or art_mtime > prev[1]:
                 chosen[module] = (pub_path, art_mtime, label)
@@ -1440,6 +1499,7 @@ def _scan_olean_dirs_internal(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> tuple[list[OleanStat], int]:
     """Scan one or more `.lake/build/lib/lean` dirs, selecting the newer `.olean` per module."""
     stats, stale_count, _, _ = _scan_and_census_olean_dirs(
@@ -1452,6 +1512,7 @@ def _scan_olean_dirs_internal(
         run_census=False,
         count_objs=False,
         collect_matchers=False,
+        module_filter=module_filter,
     )
     return stats, stale_count
 
@@ -1464,6 +1525,7 @@ def scan_olean_dirs(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> list[OleanStat]:
     """Scan `.olean*` sizes and `congr_eq_*` counts, preferring the newer artifact per module."""
     stats, _ = _scan_olean_dirs_internal(
@@ -1473,6 +1535,7 @@ def scan_olean_dirs(
         sort_by=sort_by,
         source_root=source_root,
         fresh_only=fresh_only,
+        module_filter=module_filter,
     )
     return stats
 
@@ -1485,6 +1548,7 @@ def scan_olean_dir(
     sort_by: str = "pub",
     source_root: Path | None = None,
     fresh_only: bool = True,
+    module_filter: frozenset[str] | set[str] | None = None,
 ) -> list[OleanStat]:
     """Scan `.olean` (+ `.olean.private`, `.olean.server`) sizes and `congr_eq_*` counts."""
     return scan_olean_dirs(
@@ -1494,6 +1558,7 @@ def scan_olean_dir(
         sort_by=sort_by,
         source_root=source_root,
         fresh_only=fresh_only,
+        module_filter=module_filter,
     )
 
 
@@ -2013,13 +2078,26 @@ def compute_changed_module_rdeps(root: Path, base_ref: str) -> list[str]:
     return rdeps if rdeps is not None else sorted(set(seeds))
 
 
-def _load_base_pub_bytes_from_json(json_path: Path) -> dict[str, int]:
+def _load_base_bytes_from_json(json_path: Path, byte_field: str) -> dict[str, int]:
+    """Load per-module byte sizes from a prior `audit_olean_bloat.py --json` report."""
     data = json.loads(json_path.read_text(encoding="utf-8"))
     out: dict[str, int] = {}
     for row in data.get("top_oleans", []):
-        if isinstance(row, dict) and isinstance(row.get("module"), str) and isinstance(row.get("pub_bytes"), int):
-            out[row["module"]] = row["pub_bytes"]
+        if (
+            isinstance(row, dict)
+            and isinstance(row.get("module"), str)
+            and isinstance(row.get(byte_field), int)
+        ):
+            out[row["module"]] = row[byte_field]
     return out
+
+
+def _load_base_pub_bytes_from_json(json_path: Path) -> dict[str, int]:
+    return _load_base_bytes_from_json(json_path, "pub_bytes")
+
+
+def _load_base_priv_bytes_from_json(json_path: Path) -> dict[str, int]:
+    return _load_base_bytes_from_json(json_path, "priv_bytes")
 
 
 def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
@@ -2033,103 +2111,96 @@ def _module_existed_at_git_ref(root: Path, ref: str, module: str) -> bool:
     return proc.returncode == 0
 
 
-def check_pub_regression(
-    root: Path,
-    base_ref: str,
-    threshold_mb: float,
-    cur_stats: Sequence[OleanStat],
-    *,
-    olean_dirs: Sequence[tuple[str, Path]] = (),
-    base_olean_dir: Path | None = None,
-    base_json: Path | None = None,
-    warm_dir: Path | None = None,
-) -> PubRegressionReport:
-    """Measure public `.olean` byte regression over `git diff` rdeps against `base_ref`."""
-    del warm_dir  # Kept in signature for caller compatibility.
-    rdeps = compute_changed_module_rdeps(root, base_ref)
-    if not rdeps:
-        return PubRegressionReport(
-            base_ref=base_ref,
-            threshold_mb=threshold_mb,
-            rdeps_count=0,
-            checked_count=0,
-            unbaselined_count=0,
-            baseline_kind="none",
-            total_delta_bytes=0,
-            max_delta_bytes=0,
-            exceeded=False,
-            items=[],
-        )
+def _scan_dir_base_bytes(d: Path, rdep_set: set[str], byte_field: str) -> dict[str, int]:
+    return {
+        s.module: int(getattr(s, byte_field))
+        for s in scan_olean_dir(d, source_root=None, fresh_only=False, module_filter=rdep_set)
+    }
 
-    rdep_set = set(rdeps)
+
+def _evaluate_regression(
+    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
+    metric: str, report_cls, item_cls, olean_dirs: Sequence[tuple[str, Path]] = (),
+    base_olean_dir: Path | None = None, base_json: Path | None = None,
+    rdeps: Sequence[str] | None = None, missing_existing_base_zero: bool = True,
+):
+    """Shared implementation for `pub` and `priv` rdep regression checks."""
+    eff_rdeps = list(compute_changed_module_rdeps(root, base_ref) if rdeps is None else rdeps)
+    if not eff_rdeps:
+        return report_cls(base_ref, threshold_mb, 0, 0, 0, "none", 0, 0, False, [])
+
+    rdep_set = set(eff_rdeps)
     cur_by_mod = {s.module: s for s in cur_stats if s.module in rdep_set}
+    byte_field = f"{metric}_bytes"
 
-    baseline_kind = "none"
-    base_map: dict[str, int] = {}
+    bkind, base_map = "none", {}
     if base_json is not None and base_json.is_file():
-        baseline_kind = f"json:{base_json}"
-        base_map = _load_base_pub_bytes_from_json(base_json)
+        bkind, base_map = f"json:{base_json}", _load_base_bytes_from_json(base_json, byte_field)
     elif base_olean_dir is not None and base_olean_dir.is_dir():
-        baseline_kind = f"dir:{base_olean_dir}"
-        for s in scan_olean_dir(base_olean_dir, source_root=None, fresh_only=False):
-            if s.module in rdep_set:
-                base_map[s.module] = s.pub_bytes
+        bkind, base_map = f"dir:{base_olean_dir}", _scan_dir_base_bytes(base_olean_dir, rdep_set, byte_field)
     else:
-        dir_labels = {lbl: d for lbl, d in olean_dirs}
-        local_d = dir_labels.get("local")
-        warm_d = dir_labels.get("warm")
+        dirs = {lbl: d for lbl, d in olean_dirs}
+        local_d, warm_d = dirs.get("local"), dirs.get("warm")
         if local_d is not None and warm_d is not None and local_d.resolve() != warm_d.resolve():
-            baseline_kind = f"warm:{warm_d}"
-            for s in scan_olean_dir(warm_d, source_root=None, fresh_only=False):
-                if s.module in rdep_set:
-                    base_map[s.module] = s.pub_bytes
+            bkind, base_map = f"warm:{warm_d}", _scan_dir_base_bytes(warm_d, rdep_set, byte_field)
 
-    items: list[PubRegressionItem] = []
-    unbaselined = 0
-    total_delta = 0
-    max_delta = 0
+    raw_items: list[tuple[str, int, int | None, int, str]] = []
+    unbaselined = total_delta = max_delta = 0
     for mod in sorted(cur_by_mod):
         cur = cur_by_mod[mod]
+        cur_bytes = int(getattr(cur, byte_field))
         base_bytes: int | None = None
         if mod in base_map:
             base_bytes = base_map[mod]
-        elif baseline_kind.startswith("warm:") and cur.source == "warm":
-            base_bytes = cur.pub_bytes
-        elif not _module_existed_at_git_ref(root, base_ref, mod):
+        elif bkind.startswith("warm:") and cur.source == "warm":
+            base_bytes = cur_bytes
+        elif bkind != "none" and not _module_existed_at_git_ref(root, base_ref, mod):
             base_bytes = 0
-        elif baseline_kind.startswith(("dir:", "warm:")):
+        elif missing_existing_base_zero and bkind.startswith(("dir:", "warm:")):
             base_bytes = 0
-
         if base_bytes is None:
             unbaselined += 1
             continue
-        delta = cur.pub_bytes - base_bytes
+        delta = cur_bytes - base_bytes
         total_delta += delta
-        if delta > max_delta:
-            max_delta = delta
-        items.append(
-            PubRegressionItem(
-                module=mod,
-                cur_pub_bytes=cur.pub_bytes,
-                base_pub_bytes=base_bytes,
-                delta_bytes=delta,
-                source=cur.source,
-            )
-        )
+        max_delta = max(max_delta, delta)
+        raw_items.append((mod, cur_bytes, base_bytes, delta, cur.source))
 
-    items.sort(key=lambda it: (-it.delta_bytes, -it.cur_pub_bytes, it.module))
-    exceeded = (total_delta / 1_000_000.0) > threshold_mb
-    return PubRegressionReport(
-        base_ref=base_ref,
-        threshold_mb=threshold_mb,
-        rdeps_count=len(rdeps),
-        checked_count=len(items),
-        unbaselined_count=unbaselined,
-        baseline_kind=baseline_kind,
-        total_delta_bytes=total_delta,
-        max_delta_bytes=max_delta,
-        exceeded=exceeded,
-        items=items,
+    raw_items.sort(key=lambda it: (-it[3], -it[1], it[0]))
+    items = [item_cls(m, cb, bb, d, s) for m, cb, bb, d, s in raw_items]
+    return report_cls(
+        base_ref, threshold_mb, len(eff_rdeps), len(items), unbaselined,
+        bkind, total_delta, max_delta, (total_delta / 1_000_000.0) > threshold_mb, items,
+    )
+
+
+def check_pub_regression(
+    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
+    olean_dirs: Sequence[tuple[str, Path]] = (), base_olean_dir: Path | None = None,
+    base_json: Path | None = None, warm_dir: Path | None = None, rdeps: Sequence[str] | None = None,
+) -> PubRegressionReport:
+    """Measure public `.olean` byte regression over `git diff` rdeps against `base_ref`."""
+    del warm_dir  # Kept in signature for caller compatibility.
+    return _evaluate_regression(
+        root, base_ref, threshold_mb, cur_stats, metric="pub",
+        report_cls=PubRegressionReport, item_cls=PubRegressionItem, olean_dirs=olean_dirs,
+        base_olean_dir=base_olean_dir, base_json=base_json, rdeps=rdeps,
+        missing_existing_base_zero=True,
+    )
+
+
+def check_priv_regression(
+    root: Path, base_ref: str, threshold_mb: float, cur_stats: Sequence[OleanStat], *,
+    olean_dirs: Sequence[tuple[str, Path]] = (), base_olean_dir: Path | None = None,
+    base_json: Path | None = None, warm_dir: Path | None = None, rdeps: Sequence[str] | None = None,
+) -> PrivRegressionReport:
+    """Measure `.olean.private` byte regression over `git diff` rdeps against `base_ref`."""
+    del warm_dir
+    return _evaluate_regression(
+        root, base_ref, threshold_mb, cur_stats, metric="priv",
+        report_cls=PrivRegressionReport, item_cls=PrivRegressionItem, olean_dirs=olean_dirs,
+        base_olean_dir=base_olean_dir, base_json=base_json, rdeps=rdeps,
+        missing_existing_base_zero=False,
     )
 
 
@@ -2222,16 +2293,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--fail-on-priv-regression",
+        type=float,
+        default=None,
+        metavar="MB",
+        help=(
+            "Fail (exit 1) if net private `.olean.private` growth across `git diff` Lake rdeps "
+            "vs `--base` exceeds `<MB>` megabytes."
+        ),
+    )
+    p.add_argument(
         "--base-olean-dir",
         type=Path,
         default=None,
-        help="Optional baseline `.lake/build/lib/lean` directory for `--fail-on-pub-regression`.",
+        help="Optional baseline `.lake/build/lib/lean` directory for `--fail-on-{pub,priv}-regression`.",
     )
     p.add_argument(
         "--base-json",
         type=Path,
         default=None,
         help="Optional baseline JSON output from `audit_olean_bloat.py --json`.",
+    )
+    p.add_argument(
+        "--exclude-kraken",
+        action="store_true",
+        help="Skip `Kraken/`, `Kraken*.lean`, and `archive/` when running static bomb scans.",
     )
     p.add_argument(
         "--check-opwp",
@@ -2324,7 +2410,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _collect_static_files(root: Path, base_ref: str | None, paths: Sequence[Path]) -> list[Path]:
+def _collect_static_files(
+    root: Path, base_ref: str | None, paths: Sequence[Path], *, exclude_kraken: bool = False
+) -> list[Path]:
+    root_resolved = root.resolve()
     if paths:
         out: list[Path] = []
         for p in paths:
@@ -2333,10 +2422,34 @@ def _collect_static_files(root: Path, base_ref: str | None, paths: Sequence[Path
                 out.append(full)
             elif full.is_dir():
                 out.extend(iter_lean_files(full))
-        return out
+        if not exclude_kraken:
+            return out
+        return [
+            f for f in out
+            if not _is_excluded_kraken_rel(
+                f.resolve().relative_to(root_resolved).as_posix()
+                if f.resolve().is_relative_to(root_resolved) else f.as_posix()
+            )
+        ]
     if base_ref is not None:
-        return list_changed_lean_files(root, base_ref)
-    return iter_lean_files(root)
+        return list_changed_lean_files(root, base_ref, exclude_kraken=exclude_kraken)
+    return iter_lean_files(root, exclude_kraken=exclude_kraken)
+
+
+def _print_regression_report(kind: str, report: _RegressionReportBase) -> None:
+    status = "FAIL" if report.exceeded else "OK"
+    print(
+        f"{kind} regression check (base={report.base_ref}, "
+        f"rdeps={report.rdeps_count}, checked={report.checked_count}, "
+        f"unbaselined={report.unbaselined_count}, "
+        f"baseline={report.baseline_kind}): {status} "
+        f"(delta={report.total_delta_mb:+.2f} MB, limit={report.threshold_mb:.2f} MB)"
+    )
+    for it in report.items[:15]:
+        cv = getattr(it, f"cur_{kind}_bytes")
+        bv = getattr(it, f"base_{kind}_bytes")
+        b_desc = "new" if bv is None else f"{bv / 1e6:.2f}"
+        print(f"  {it.delta_bytes / 1e6:+7.2f} MB (cur={cv / 1e6:.2f}, base={b_desc})  {it.module}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2354,9 +2467,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.check_split_bombs
         or args.fail_on_split_bombs
     )
+    want_pub_reg = args.fail_on_pub_regression is not None
+    want_priv_reg = args.fail_on_priv_regression is not None
+    want_reg = want_pub_reg or want_priv_reg
     implicit_static = (
         (not has_explicit_static)
-        and args.fail_on_pub_regression is None
+        and (not want_reg)
         and (args.base is not None or bool(args.paths))
     )
     check_opwp = (
@@ -2387,8 +2503,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     fail_split_bombs = args.fail_on_split_bombs
 
     run_census = (args.top > 0) if args.census is None else bool(args.census)
-    want_pub_reg = args.fail_on_pub_regression is not None
-    need_olean_scan = (args.top > 0) or run_census or check_split_bombs or want_pub_reg
+    reg_base_ref = args.base if args.base is not None else "HEAD~1"
+    only_reg_olean_scan = want_reg and not (args.top > 0 or run_census or check_split_bombs)
+    precomputed_rdeps: list[str] | None = None
+    reg_mod_filter: frozenset[str] | None = None
+    if only_reg_olean_scan:
+        precomputed_rdeps = compute_changed_module_rdeps(root, reg_base_ref)
+        if precomputed_rdeps:
+            reg_mod_filter = frozenset(precomputed_rdeps)
+    need_olean_scan = (
+        (args.top > 0)
+        or run_census
+        or check_split_bombs
+        or (want_reg and (precomputed_rdeps is None or bool(precomputed_rdeps)))
+    )
 
     olean_dirs: list[tuple[str, Path]] = []
     all_stats: list[OleanStat] = []
@@ -2414,6 +2542,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 run_census=run_census,
                 count_objs=run_census,
                 collect_matchers=check_split_bombs or run_census,
+                module_filter=reg_mod_filter,
             )
             if args.top > 0:
                 top_stats = all_stats[: args.top]
@@ -2425,7 +2554,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     bomb_roots: dict[str, MatcherRootCensus] = {}
     scanned_lean_count = 0
     if check_opwp or check_interp_simp or check_arrset_simp or check_split_bombs:
-        lean_files = _collect_static_files(root, args.base, args.paths)
+        lean_files = _collect_static_files(
+            root,
+            args.base,
+            args.paths,
+            exclude_kraken=args.exclude_kraken,
+        )
         scanned_lean_count = len(lean_files)
         if check_opwp or check_interp_simp or check_arrset_simp:
             opwp_hits, interp_simp_hits, arrset_simp_hits = scan_simp_bombs_in_files(
@@ -2449,24 +2583,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
     pub_reg_report: PubRegressionReport | None = None
-    if want_pub_reg:
-        base_ref = args.base if args.base is not None else "HEAD~1"
-        pub_reg_report = check_pub_regression(
-            root,
-            base_ref,
-            float(args.fail_on_pub_regression),
-            all_stats,
-            olean_dirs=olean_dirs,
-            base_olean_dir=args.base_olean_dir,
-            base_json=args.base_json,
-            warm_dir=args.warm_dir,
+    priv_reg_report: PrivRegressionReport | None = None
+    if want_reg:
+        if precomputed_rdeps is None:
+            precomputed_rdeps = compute_changed_module_rdeps(root, reg_base_ref)
+        reg_kw = dict(
+            olean_dirs=olean_dirs, base_olean_dir=args.base_olean_dir,
+            base_json=args.base_json, warm_dir=args.warm_dir, rdeps=precomputed_rdeps,
         )
+        if want_pub_reg:
+            pub_reg_report = check_pub_regression(
+                root, reg_base_ref, float(args.fail_on_pub_regression), all_stats, **reg_kw
+            )
+        if want_priv_reg:
+            priv_reg_report = check_priv_regression(
+                root, reg_base_ref, float(args.fail_on_priv_regression), all_stats, **reg_kw
+            )
 
     total_pub_bytes = sum(s.pub_bytes for s in all_stats)
     total_all_bytes = sum(s.total_bytes for s in all_stats)
     total_congr = sum(s.congr_eq_count for s in all_stats)
 
     if args.json:
+        top_reg = args.top if args.top > 0 else 20
         payload: dict[str, object] = {
             "root": str(root),
             "base": args.base,
@@ -2481,8 +2620,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "top_oleans": [s.to_dict() for s in top_stats],
             "census_enabled": run_census,
             "census": census.to_dict(top_n=args.top) if (run_census and census is not None) else None,
-            "pub_regression": pub_reg_report.to_dict(top_n=args.top if args.top > 0 else 20)
+            "pub_regression": pub_reg_report.to_dict(top_n=top_reg)
             if pub_reg_report is not None
+            else None,
+            "priv_regression": priv_reg_report.to_dict(top_n=top_reg)
+            if priv_reg_report is not None
             else None,
             "opwp_checked": check_opwp,
             "opwp_scanned_files": scanned_lean_count if check_opwp else 0,
@@ -2523,26 +2665,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"congr_eq={total_congr}, {stale_desc})"
                 )
                 if args.top > 0 and top_stats:
-                    if run_census and census is not None and census.binary_module_count > 0:
-                        print(
-                            f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6} "
-                            f"{'RlzMB':>7} {'PubObj':>9} {'PrivObj':>9}  Module"
+                    show_cen = bool(run_census and census is not None and census.binary_module_count > 0)
+                    extra_hdr = f" {'RlzMB':>7} {'PubObj':>9} {'PrivObj':>9}" if show_cen else ""
+                    print(f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6}{extra_hdr}  Module")
+                    for s in top_stats:
+                        stale_tag = " [STALE]" if s.stale else ""
+                        extra_col = (
+                            f" {s.realized_pub_mb:7.2f} {s.pub_objs:9d} {s.priv_objs:9d}"
+                            if show_cen
+                            else ""
                         )
-                        for s in top_stats:
-                            stale_tag = " [STALE]" if s.stale else ""
-                            print(
-                                f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d} "
-                                f"{s.realized_pub_mb:7.2f} {s.pub_objs:9d} {s.priv_objs:9d}  "
-                                f"{s.module}{stale_tag}"
-                            )
-                    else:
-                        print(f"{'Pub MB':>8} {'Tot MB':>8} {'Congr':>6}  Module")
-                        for s in top_stats:
-                            stale_tag = " [STALE]" if s.stale else ""
-                            print(
-                                f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}  "
-                                f"{s.module}{stale_tag}"
-                            )
+                        print(f"{s.pub_mb:8.2f} {s.total_mb:8.2f} {s.congr_eq_count:6d}{extra_col}  {s.module}{stale_tag}")
         if run_census and census is not None and census.binary_module_count > 0:
             print(
                 f"olean census ({census.binary_module_count} binary modules): "
@@ -2577,40 +2710,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                         f"{r.max_arms:4d} {'Y' if r.has_str_lit else '.':>3}  {r.root}"
                     )
         if pub_reg_report is not None:
-            status = "FAIL" if pub_reg_report.exceeded else "OK"
-            print(
-                f"pub regression check (base={pub_reg_report.base_ref}, "
-                f"rdeps={pub_reg_report.rdeps_count}, checked={pub_reg_report.checked_count}, "
-                f"unbaselined={pub_reg_report.unbaselined_count}, "
-                f"baseline={pub_reg_report.baseline_kind}): {status} "
-                f"(delta={pub_reg_report.total_delta_mb:+.2f} MB, "
-                f"limit={pub_reg_report.threshold_mb:.2f} MB)"
-            )
-            for it in pub_reg_report.items[:15]:
-                base_desc = "new" if it.base_pub_bytes is None else f"{it.base_pub_bytes / 1e6:.2f}"
-                print(
-                    f"  {it.delta_bytes / 1e6:+7.2f} MB "
-                    f"(cur={it.cur_pub_bytes / 1e6:.2f}, base={base_desc})  {it.module}"
-                )
-        if check_opwp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(f"opwp simp check ({scope}): {len(opwp_hits)} hit(s)")
-            for h in opwp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
-        if check_interp_simp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(f"Operation.interp simp check ({scope}): {len(interp_simp_hits)} hit(s)")
-            for h in interp_simp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
-        if check_arrset_simp:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
-            print(
-                f"ArrVals/ArrayFieldTag simp check ({scope}): {len(arrset_simp_hits)} hit(s)"
-            )
-            for h in arrset_simp_hits:
-                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
+            _print_regression_report("pub", pub_reg_report)
+        if priv_reg_report is not None:
+            _print_regression_report("priv", priv_reg_report)
+        scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
+        for flag, title, hits in (
+            (check_opwp, "opwp simp check", opwp_hits),
+            (check_interp_simp, "Operation.interp simp check", interp_simp_hits),
+            (check_arrset_simp, "ArrVals/ArrayFieldTag simp check", arrset_simp_hits),
+        ):
+            if flag:
+                print(f"{title} ({scope}): {len(hits)} hit(s)")
+                for h in hits:
+                    print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
         if check_split_bombs:
-            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
             print(
                 f"split-bomb check ({scope}, roots={len(bomb_roots)}, "
                 f"min_arms={args.split_bomb_min_arms}): {len(split_bomb_hits)} hit(s)"
@@ -2628,6 +2741,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or (fail_arrset_simp and arrset_simp_hits)
         or (fail_split_bombs and split_bomb_hits)
         or (pub_reg_report is not None and pub_reg_report.exceeded)
+        or (priv_reg_report is not None and priv_reg_report.exceeded)
     ):
         return 1
     return 0
