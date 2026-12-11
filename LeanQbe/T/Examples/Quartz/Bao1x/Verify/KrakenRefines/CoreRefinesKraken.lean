@@ -725,7 +725,8 @@ private theorem opInterp_al_mono [Kraken.Labels] (op : Operation) (p : Std.Rco I
        | (simp only [hb]; exact hNext _ _ h))
     | exact machineData_load_al_mono _ _ (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         hSub (fun _ _ _ h0 => hNext _ _ h0) h
-    | exact machineData_store_al_mono _ _ (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
+    | exact machineData_store_al_mono _ _
+        (d0 := ⟨regs0, dmem0, csrs0⟩) (d1 := ⟨regs0, dmem1, csrs1⟩)
         hSub hNext h
 
 private theorem machineData_load_accessStart_in_dmem (addr : BitVec 32) (mw : MemWidth)
@@ -953,12 +954,16 @@ theorem decAccessOk_of_kraken_byteStep1
   have hNoA :
       ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn == 1#1 &&
         ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memLrsc == 1#1 ||
-          (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo == 1#1)) = false := by
-    rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn with h0 | h1
+          (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memAmo == 1#1)) =
+      false := by
+    rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn with
+      h0 | h1
     · rw [h0]; rfl
     · obtain ⟨hl, ha⟩ := hMemLA h1; rw [h1, hl, ha]; rfl
-  rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.isCsr = 0#1 from hIsCsr0,
-      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memMgmt = 0#1 from hMemMgmt0,
+  rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.isCsr = 0#1 from
+        hIsCsr0,
+      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memMgmt = 0#1 from
+        hMemMgmt0,
       hNoA,
       show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.envCtrl = .none from
         hEnvNone] at hAlDp hDpEq

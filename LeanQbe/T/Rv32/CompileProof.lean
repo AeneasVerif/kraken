@@ -1214,7 +1214,8 @@ theorem compileTFlatFn_fnSpec_aligned [Host] {Γ : Env} {allowed : List SigEntry
             (emitStoreSlot .ra numSlots).length) := by
         simpa [List.length_append, Nat.add_assoc] using hkStoreArgs
       apply step1_of_wp_cps hkStoreArgs'
-      apply emitStoreRegsToSlots_wp (s := { s with regs := r2, dmem := dmem2 }) argRegs 0 hSt argRegs_ne_t3
+      apply emitStoreRegsToSlots_wp (s := { s with regs := r2, dmem := dmem2 })
+        argRegs 0 hSt argRegs_ne_t3
         (by rw [hsp2]; exact hsp1_mod4) hdmem2_slots hargs2
         (by
           have h1' := fnArgs_le_fnVarSlots f

@@ -891,23 +891,23 @@ private theorem unpack_byteStep1_ct {img : ByteArray} {baseAddr pc : BitVec 32}
   | some ins => rw [hdec] at hStep; exact ⟨hIn, hAlKs, h4, ins, rfl, hStep⟩
 
 private theorem accessStartCt?_dmem_indep [Kraken.Labels]
-    (op : Operation) (p : Std.Rco Int64) (regs : RegFile 32) (m₁ m₂ : Mem 32) :
-    accessStartCt? (op.interp .rv32im p ⟨regs, m₁⟩ (fun _ => .divide_error)
+    (op : Operation) (p : Std.Rco Int64) (regs : RegFile 32) (csrs : CsrFile 32) (m₁ m₂ : Mem 32) :
+    accessStartCt? (op.interp .rv32im p ⟨regs, m₁, csrs⟩ (fun _ => .divide_error)
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7)) =
-    accessStartCt? (op.interp .rv32im p ⟨regs, m₂⟩ (fun _ => .divide_error)
+    accessStartCt? (op.interp .rv32im p ⟨regs, m₂, csrs⟩ (fun _ => .divide_error)
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7)) := by
   have hLd : ∀ (addr : BitVec 32) (mw : MemWidth)
       (r1 r2 : mw.type → MachineData 32 → Kraken.RISCV.Effects 32),
-      accessStartCt? (MachineData.load ⟨regs, m₁⟩ addr mw r1) =
-      accessStartCt? (MachineData.load ⟨regs, m₂⟩ addr mw r2) := by
+      accessStartCt? (MachineData.load ⟨regs, m₁, csrs⟩ addr mw r1) =
+      accessStartCt? (MachineData.load ⟨regs, m₂, csrs⟩ addr mw r2) := by
     intro addr mw r1 r2; unfold MachineData.load
     split
     · rfl
     · rw [accessStartCt?_req_read, accessStartCt?_req_read]
   have hSt : ∀ (addr : BitVec 32) (mw : MemWidth) (v : mw.type)
       (r1 r2 : MachineData 32 → Kraken.RISCV.Effects 32),
-      accessStartCt? (MachineData.store ⟨regs, m₁⟩ addr v r1) =
-      accessStartCt? (MachineData.store ⟨regs, m₂⟩ addr v r2) := by
+      accessStartCt? (MachineData.store ⟨regs, m₁, csrs⟩ addr v r1) =
+      accessStartCt? (MachineData.store ⟨regs, m₂, csrs⟩ addr v r2) := by
     intro addr mw v r1 r2; unfold MachineData.store
     split
     · rfl
@@ -1059,8 +1059,10 @@ theorem exLeak_of_byteStepDelta_eq
     { ks₂.data with dmem := padWordZeroCt ks₂.data.dmem (src₂.2.2.1 &&& ~~~3#32) }
   have hLeakFull : ins.op.leakEvents .rv32im .bao1x p sFull₁ =
       ins.op.leakEvents .rv32im .bao1x p sFull₂ := by
-    rw [Operation.leakEvents_dmem_indep .rv32im .bao1x ins.op p ks₁.data.regs _ ks₁.data.dmem,
-        Operation.leakEvents_dmem_indep .rv32im .bao1x ins.op p ks₂.data.regs _ ks₂.data.dmem]
+    rw [Operation.leakEvents_dmem_indep .rv32im .bao1x ins.op p ks₁.data.regs _
+          ks₁.data.dmem ks₁.data.csrs,
+        Operation.leakEvents_dmem_indep .rv32im .bao1x ins.op p ks₂.data.regs _
+          ks₂.data.dmem ks₂.data.csrs]
     exact hLeak
   have hF : ∀ x : BitVec 5, (Reg.ofBitVec5 x).toFin = ⟨x.toNat, x.isLt⟩ := by decide
   have hRs1Eq₁ : sFull₁.regs.get (Reg.ofBitVec5 (w.extractLsb' 15 5)) = rs1₁ := by
@@ -1086,6 +1088,18 @@ theorem exLeak_of_byteStepDelta_eq
   have hF3Lo2 : (w.extractLsb' 12 3).extractLsb' 0 2 = w.extractLsb' 12 2 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]
   have hEnvNone : c.envCtrl = .none := hBare.2.2.2.2.2.2.2.2.1
+  have hIsCsr0 : c.isCsr = 0#1 := hBare.2.2.1
+  have hMemMgmt0 : c.memMgmt = 0#1 := hBare.2.2.2.2.2.1
+  have hMemLA : c.memEn = 1#1 → c.memLrsc = 0#1 ∧ c.memAmo = 0#1 := hBare.2.2.2.2.1
+  have hNoA :
+      ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn == 1#1 &&
+        ((Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memLrsc == 1#1 ||
+          (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memAmo == 1#1)) =
+      false := by
+    rcases bv1_cases (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn with
+      h0 | h1
+    · rw [h0]; rfl
+    · obtain ⟨hl, ha⟩ := hMemLA h1; rw [h1, hl, ha]; rfl
   constructor
   · intro hMem1
     have hDp₁ := bao1x_datapath_eq_kraken_rv32im w ins p pc sFull₁
@@ -1099,8 +1113,15 @@ theorem exLeak_of_byteStepDelta_eq
     have hS₁ : accessStartCt? (ins.op.interp .rv32im p sFull₁
         (fun _ => .divide_error) (fun _ _ => .divide_error)) = some src₁.2.2.1.toNat := by
       rw [← hDp₁]; unfold bao1xDatapathStep bao1xDatapathStepOfCtrl; dsimp only
-      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
-        hEnvNone]; dsimp only; rw [hRs1Eq₁, hRs2Eq₁]
+      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.isCsr = 0#1 from
+          hIsCsr0,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memMgmt = 0#1 from
+          hMemMgmt0,
+        hNoA,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
+        hEnvNone]
+      simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [hRs1Eq₁, hRs2Eq₁]
       simp only [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn =
           1#1 from hMem1, beq_self_eq_true, ↓reduceIte, hF3Lo2]
       rw [hMis₁ hMem1]
@@ -1114,8 +1135,15 @@ theorem exLeak_of_byteStepDelta_eq
     have hS₂ : accessStartCt? (ins.op.interp .rv32im p sFull₂
         (fun _ => .divide_error) (fun _ _ => .divide_error)) = some src₂.2.2.1.toNat := by
       rw [← hDp₂]; unfold bao1xDatapathStep bao1xDatapathStepOfCtrl; dsimp only
-      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
-        hEnvNone]; dsimp only; rw [hRs1Eq₂, hRs2Eq₂]
+      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.isCsr = 0#1 from
+          hIsCsr0,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memMgmt = 0#1 from
+          hMemMgmt0,
+        hNoA,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
+        hEnvNone]
+      simp only [show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [hRs1Eq₂, hRs2Eq₂]
       simp only [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn =
           1#1 from hMem1, beq_self_eq_true, ↓reduceIte, hF3Lo2]
       rw [hMis₂ hMem1]
@@ -1146,8 +1174,13 @@ theorem exLeak_of_byteStepDelta_eq
     have hNoAcc : accessStartCt? (ins.op.interp .rv32im p sFull₁
         (fun _ => .divide_error) (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7)) = none := by
       rw [← hDp₁]; unfold bao1xDatapathStep bao1xDatapathStepOfCtrl; dsimp only
-      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
-        hEnvNone]; dsimp only
+      rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.isCsr = 0#1 from
+          hIsCsr0,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memMgmt = 0#1 from
+          hMemMgmt0,
+        hNoA,
+        show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
+        hEnvNone]
       simp only [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn =
           0#1 from hMem0, show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
       split
@@ -1169,7 +1202,8 @@ theorem exLeak_of_byteStepDelta_eq
       rw [hNextPcEq, hPc₁] at hexec'
       exact not_memOp_of_no_accessStart ins.op p ks₁.data hexec'
         (by
-          have := accessStartCt?_dmem_indep ins.op p ks₁.data.regs ks₁.data.dmem sFull₁.dmem
+          have := accessStartCt?_dmem_indep ins.op p ks₁.data.regs ks₁.data.csrs
+            ks₁.data.dmem sFull₁.dmem
           exact this.trans hNoAcc)
     have hEffEq : bao1xDatapathStep w pc sFull₁ (fun _ => .divide_error)
           (fun t _ => .gp_unaligned t 7) =
@@ -1179,9 +1213,13 @@ theorem exLeak_of_byteStepDelta_eq
       exact opInterp_branchEff_eq_of_leakEvents_eq ins.op p sFull₁ sFull₂ hLeakFull hNotMem
     unfold bao1xDatapathStep bao1xDatapathStepOfCtrl at hEffEq
     dsimp only at hEffEq
-    rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
+    rw [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.isCsr = 0#1 from
+        hIsCsr0,
+      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memMgmt = 0#1 from
+        hMemMgmt0,
+      hNoA,
+      show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.envCtrl = .none from
       hEnvNone] at hEffEq
-    dsimp only at hEffEq
     rw [hRs1Eq₁, hRs2Eq₁, hRs1Eq₂, hRs2Eq₂] at hEffEq
     simp only [show (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn = 0#1 from
       hMem0, show (0#1 == 1#1) = false by decide, Bool.false_eq_true, ↓reduceIte] at hEffEq

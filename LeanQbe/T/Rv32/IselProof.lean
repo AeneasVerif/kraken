@@ -343,7 +343,8 @@ private theorem body_arith_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     {r2 : RegFile 32} {a b : BitVec n}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        (fun s' => s' =
+          { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
         E { s with regs := r', dmem := s.dmem })
     (hf : ((f32 (a.zeroExtend 32) (b.zeroExtend 32)).setWidth n) = fn a b)
     (hscr : ScratchOnly s.regs r2)
@@ -371,7 +372,8 @@ private theorem body_bit_bool_wp {op : Operation}
     {r2 : RegFile 32} {a b : Bool}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        (fun s' => s' =
+          { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
         E { s with regs := r', dmem := s.dmem })
     (hf : f32 (BitVec.ofNat 32 a.toNat) (BitVec.ofNat 32 b.toNat) = BitVec.ofNat 32 (fb a b).toNat)
     (hscr : ScratchOnly s.regs r2)
@@ -395,7 +397,8 @@ private theorem body_bit_bits_wp {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     {r2 : RegFile 32} {a b : BitVec n}
     (hop : ∀ r' : RegFile 32,
       Program.wp .rv32im [.instr ⟨op⟩]
-        (fun s' => s' = { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
+        (fun s' => s' =
+          { s with regs := r'.set .t0 (f32 (r'.get .t0) (r'.get .t1)), dmem := s.dmem })
         E { s with regs := r', dmem := s.dmem })
     (hf : f32 (a.zeroExtend 32) (b.zeroExtend 32) = (fn a b).zeroExtend 32)
     (hscr : ScratchOnly s.regs r2)

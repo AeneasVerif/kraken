@@ -1197,7 +1197,8 @@ private theorem execDecoded_miscMem {img : ByteArray} {baseAddr : BitVec 32}
     · rw [ite_eq_right hfi] at hdec
       by_cases hcf : (word == 0x0000500f#32) = true
       · rw [ite_eq_left hcf] at hdec; cases hdec
-        dsimp only [execDecoded, Instr.interp, Operation.interp, Config.rv32im, Kraken.Effects.All] at hexec
+        dsimp only [execDecoded, Instr.interp, Operation.interp, Config.rv32im,
+          Kraken.Effects.All] at hexec
       · rw [ite_eq_right hcf] at hdec; cases hdec
 
 private theorem decodeSystem_not_all_rv32im {word : BitVec 32} {ins : Instr}

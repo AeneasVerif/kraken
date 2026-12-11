@@ -456,25 +456,11 @@ public theorem bao1x_decode_legal_of_kraken (w : BitVec 32) (ins : Kraken.RISCV.
       · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
         · have hf5' := beq_iff_eq.mp hf5
           rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-        · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-          · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-          · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-            · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-            · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-              · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-              · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-                · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-                  · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                  · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-                    · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                    · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-                      · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                      · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
-                        · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                        · rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, hnone⟩
-                          · have hf5' := beq_iff_eq.mp hf5; rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo]
-                          · cases hnone
+        · repeat
+            (rcases ite_eq_some_iff h with ⟨hf5, _⟩ | ⟨_, h⟩
+             · have hf5' := beq_iff_eq.mp hf5
+               rw [hop', hf3', hf5']; simp [Kraken.RISCV.opAmo, Rv32DecodeRef.opAmo])
+          cases h
     · cases hnone
   -- SYSTEM (ECALL / EBREAK / MRET / WFI / Zicsr)
   rcases ite_eq_some_iff hdec with ⟨hop, h⟩ | ⟨_, hnone⟩
@@ -1626,7 +1612,8 @@ private theorem bao1x_decode_ctrl_amo (w : BitVec 32) (ins : Kraken.RISCV.Instr)
         cases hins
         have hcls : rv32ClassifyEval w = mkOneHotClass 6 := by
           unfold rv32ClassifyEval LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.rv32Classify
-          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+            QPath.get, QPath.upd,
             QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
             LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.Rv32Class, Rv32ClassRec.qtype,
             QExpr.btrue, QExpr.bfalse, mkOneHotClass]
@@ -1641,7 +1628,8 @@ private theorem bao1x_decode_ctrl_amo (w : BitVec 32) (ins : Kraken.RISCV.Instr)
       · have hf5' := beq_iff_eq.mp hf5; cases hins
         have hcls : rv32ClassifyEval w = mkOneHotClass 7 := by
           unfold rv32ClassifyEval LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.rv32Classify
-          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+            QPath.get, QPath.upd,
             QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
             LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.Rv32Class, Rv32ClassRec.qtype,
             QExpr.btrue, QExpr.bfalse, mkOneHotClass]
@@ -1657,7 +1645,8 @@ private theorem bao1x_decode_ctrl_amo (w : BitVec 32) (ins : Kraken.RISCV.Instr)
             w.extractLsb' 27 5 = f5 → rv32ClassifyEval w = mkOneHotClass 8 := by
           intro f5 hf5s hf5eq
           unfold rv32ClassifyEval LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.rv32Classify
-          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+          dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+            QPath.get, QPath.upd,
             QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
             LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.Rv32Class, Rv32ClassRec.qtype,
             QExpr.btrue, QExpr.bfalse, mkOneHotClass]
@@ -1667,24 +1656,13 @@ private theorem bao1x_decode_ctrl_amo (w : BitVec 32) (ins : Kraken.RISCV.Instr)
               Decode.opReg, Decode.opAmo, Decode.opSystem, Decode.opLui, Decode.opAuipc,
               Decode.opJal, Decode.opJalr, Decode.opBranch, Decode.opMiscMem]; rfl)
         rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-        · cases hins; rw [hclsAmo _ (Or.inr (Or.inl rfl)) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-        · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-          · cases hins; rw [hclsAmo _ (Or.inl rfl) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-          · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-            · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inl rfl))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-            · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-              · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-              · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-                · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-                · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-                  · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-                  · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-                    · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-                    · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
-                      · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-                      · rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, hnone⟩
-                        · cases hins; rw [hclsAmo _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))) (beq_iff_eq.mp hf5)]; exact hctrlAmo
-                        · cases hnone
+        · cases hins
+          rw [hclsAmo _ (by simp) (beq_iff_eq.mp hf5)]; exact hctrlAmo
+        · repeat
+            (rcases ite_eq_some_iff h with ⟨hf5, hins⟩ | ⟨_, h⟩
+             · cases hins
+               rw [hclsAmo _ (by simp) (beq_iff_eq.mp hf5)]; exact hctrlAmo)
+          cases h
   · cases hnone
 
 private theorem bao1x_decode_ctrl_system (w : BitVec 32) (ins : Kraken.RISCV.Instr)
@@ -1748,19 +1726,11 @@ private theorem bao1x_decode_ctrl_system (w : BitVec 32) (ins : Kraken.RISCV.Ins
         (rw [hop', hf3eq]; simp [Decode.opLoad, Decode.opStore, Decode.opImm, Decode.opReg,
           Decode.opAmo, Decode.opSystem, Decode.opLui, Decode.opAuipc, Decode.opJal,
           Decode.opJalr, Decode.opBranch, Decode.opMiscMem]; rfl)
-    rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
-    · cases hins; rw [hclsOfF3 1#3 (Or.inl rfl) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-    · rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
-      · cases hins; rw [hclsOfF3 2#3 (Or.inr (Or.inl rfl)) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-      · rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
-        · cases hins; rw [hclsOfF3 3#3 (Or.inr (Or.inr (Or.inl rfl))) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-        · rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
-          · cases hins; rw [hclsOfF3 5#3 (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-          · rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
-            · cases hins; rw [hclsOfF3 6#3 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-            · rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, hnone⟩
-              · cases hins; rw [hclsOfF3 7#3 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) (beq_iff_eq.mp hf3)]; exact hctrlCsr
-              · cases hnone
+    repeat
+      (rcases ite_eq_some_iff h with ⟨hf3, hins⟩ | ⟨_, h⟩
+       · cases hins
+         rw [hclsOfF3 _ (by simp) (beq_iff_eq.mp hf3)]; exact hctrlCsr)
+    cases h
 
 /-- **Instruction Control Decode Agreement (`bao1x_decode_ctrl_of_kraken`):**
 For every 32-bit word `w` decoded by `Kraken.RISCV.decode32 .RV32 w = some ins`, Bao1x's live
