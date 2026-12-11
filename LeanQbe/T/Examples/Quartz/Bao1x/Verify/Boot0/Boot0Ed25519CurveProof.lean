@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveOps
 
 Strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`, zero-`native_decide`,
 zero-`bv_decide` RV32IMAC machine-code proofs directly over `Boot0Steps` on `bao1x-boot0.img`,
-with **ZERO unproved field-multiplication, squaring, or reduction assumptions**:
+parameterized over `CurveBaseContracts` / `SmallOrderContracts` (instantiated with zero
+assumptions in `Boot0Ed25519CurveClosed.lean`):
 
 1. `bao1xBoot0_fe2625_reduce63_mod_p25519` (`0x6000_f326`, 178 insns, re-exported)
 2. `bao1xBoot0_ed_as_projective_niels_correct` (`0x6001_1180`, 61 insns, re-exported)
@@ -356,7 +357,7 @@ private theorem chk_so_all :
 private def roOneW : Nat → BitVec 32 := fun i => boot0U32At (RODATA_FE2625_ONE_OFF + 4 * i)
 private theorem hOneEq : (CryptoRegionV2.rodata RODATA_FE2625_ONE_OFF 40).asSep =
     (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).asSep := rodata_one_eq_word
-private theorem hOneV : (CryptoRegionV2.word 0x6001_6830#32 10 roOneW).Valid :=
+private theorem hOneV : WordNoWrap 0x6001_6830#32 10 :=
   ⟨by decide, by decide⟩
 private theorem hOneBnd : Fe2625Bnd (2 ^ 26) roOneW := rodata_one_bnd
 private theorem hOneVal : feVal roOneW = 1 := rodata_one_val
@@ -432,8 +433,8 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     (hPc : st.mach.pc = pc64 PC_ED_IS_SMALL_ORDER)
     (hSp : st.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 176)))
     (hA0 : st.mach.data.regs.get .a0 = pIn) (hRa : st.mach.data.regs.get .ra = ra)
-    (hVCal : (CryptoRegionV2.word spCal calWords calW).Valid)
-    (hVStk : (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 176 stkW).Valid)
+    (hVCal : WordNoWrap spCal calWords)
+    (hVStk : WordNoWrap (spCal + BitVec.ofNat 32 (4 * calWords)) 176)
     (hVIn : ExtPointValid pIn)
     (hBX : Fe2625Bnd (2 ^ 26) xW) (hBY : Fe2625Bnd (2 ^ 26) yW) (hBZ : Fe2625Bnd (2 ^ 26) zW)
     (hMem : st.mach.data.dmem =⋆
@@ -504,12 +505,12 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     rw [show spF + BitVec.ofNat 32 (4 * 161) + BitVec.ofNat 32 (4 * 10) =
       spF + BitVec.ofNat 32 (4 * 171) by rw [BitVec.add_assoc]; rfl] at h6
     rw [h0, h1, h2, h3a, h3b, h3c, h4, h5, h6]; ac_rfl
-  have hVSl : ∀ o m w, 0 < m → o + m ≤ 176 →
-      (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * o)) m w).Valid := fun o m _ hm ho =>
-    wordRegionV2_valid_offset (off := o) (m := m) hVStk hm ho
-  have hVI : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pIn + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w := fun _ => 0#32) hVIn (by decide) h
+  have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 176 →
+      WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
+    wordNoWrap_offset (off := o) (m := m) hVStk hm ho
+  have hVI : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pIn + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVIn (by decide) h
   have hExtV : ∀ o, o + 40 ≤ 176 → ExtPointValid (spF + BitVec.ofNat 32 (4 * o)) := fun o ho =>
     hVSl o 40 (fun _ => 0#32) (by decide) ho
   have hProjV : ∀ o, o + 30 ≤ 176 → ProjPointValid (spF + BitVec.ofNat 32 (4 * o)) := fun o ho =>
@@ -544,7 +545,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
       0x6001_3df4#32 ((spF + 684#32) + (-684 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_1b04#32, (spF + 684#32) + (-320 : Int64).toBitVec.setWidth 32, pIn + 40#32, 40#32)
-      hPc (hSp.trans hSpF.symm) hA0 rfl hRa (hVSl 171 5 _ (by decide) (by decide)) hM0
+      hPc (hSp.trans hSpF.symm) hA0 rfl hRa (hVSl 171 5 stkW (by decide) (by decide)) hM0
       (by rw [BitVec.add_assoc]; simp) rfl
   let rSv := (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 171)) 5 svW).asSep
   let c1 : CurveCal12 := { c0 with s0 := pIn }
@@ -552,7 +553,8 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
     hAt1.updCal (by
       dsimp only [c0P, c1, c0]
       exact CurveCal12.ext (BitVec.zero_add pIn) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
-  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ := carve_top_stack so.base.hMemcpyPos (calW := calW) hMc hVCal
+  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ :=
+    carve_top_stack_nw so.base.hMemcpyPos (calW := calW) hMc hVCal
   let frM0 := rSv ⋆ rPad ⋆ rQ0 ⋆ rC0 ⋆ rS 81 stk81 ⋆ rS 101 stk101 ⋆ rD0 ⋆
     rS 151 stk151 ⋆ rS 161 stk161 ⋆ rI 0 xW ⋆ rI 20 zW ⋆ rI 30 tW ⋆ rOne ⋆ frame
   have hM1' : st1.mach.data.dmem =⋆
@@ -780,8 +782,8 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
     (hSp : st.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 176)))
     (hA0 : st.mach.data.regs.get .a0 = pIn)
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
-    (hVCal : (CryptoRegionV2.word spCal calWords calW).Valid)
-    (hVStk : (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 176 stkW).Valid)
+    (hVCal : WordNoWrap spCal calWords)
+    (hVStk : WordNoWrap (spCal + BitVec.ofNat 32 (4 * calWords)) 176)
     (hVIn : ExtPointValid pIn)
     (hBX : Fe2625Bnd (2 ^ 26) xW) (hBY : Fe2625Bnd (2 ^ 26) yW) (hBZ : Fe2625Bnd (2 ^ 26) zW)
     (hMem : st.mach.data.dmem =⋆
@@ -832,9 +834,9 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
        ExtPointRegion (spF + BitVec.ofNat 32 (4 * 111)) c3x c3y c3z c3t ⋆
        rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) := hAt10.reframe (by
     dsimp only [spF, rC, rS, rSv, rOne, rFix, rPad, stk151, stk161]; ac_rfl)
-  have hVSl : ∀ o m w, 0 < m → o + m ≤ 176 →
-      (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * o)) m w).Valid := fun o m _ hm ho =>
-    wordRegionV2_valid_offset (off := o) (m := m) hVStk hm ho
+  have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 176 →
+      WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
+    wordNoWrap_offset (off := o) (m := m) hVStk hm ho
   have hExtUnf : ∀ (o o1 o2 o3 : Nat) (a b c d : Nat → BitVec 32),
       o1 = o + 10 → o2 = o + 20 → o3 = o + 30 →
       ExtPointRegion (spF + BitVec.ofNat 32 (4 * o)) a b c d =
@@ -1101,8 +1103,8 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pP)
     (hA2 : st.mach.data.regs.get .a2 = pQ)
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
-    (hVCal : (CryptoRegionV2.word spCal calWords calW).Valid)
-    (hVStk : (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 96 stkW).Valid)
+    (hVCal : WordNoWrap spCal calWords)
+    (hVStk : WordNoWrap (spCal + BitVec.ofNat 32 (4 * calWords)) 96)
     (hVOut : ExtPointValid pOut) (hVP : ExtPointValid pP) (hVQ : ExtPointValid pQ)
     (hBPx : Fe2625Bnd (2 ^ 26) pxW) (hBPy : Fe2625Bnd (2 ^ 26) pyW)
     (hBPz : Fe2625Bnd (2 ^ 26) pzW) (hBPt : Fe2625Bnd (2 ^ 26) ptW)
@@ -1150,19 +1152,18 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
   let stk30 := fun i => stkW (30 + i); let stk40 := fun i => stkW (40 + i)
   let stk50 := fun i => stkW (50 + i); let stk60 := fun i => stkW (60 + i)
   let stk70 := fun i => stkW (70 + i); let stk80 := fun i => stkW (80 + i)
-  have hVSl : ∀ o m w, 0 < m → o + m ≤ 96 →
-      (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * o)) m w).Valid := fun o m _ hm ho =>
-    wordRegionV2_valid_offset (off := o) (m := m) hVStk hm ho
-  have hVO : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pOut + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w :=
-      fun _ => 0#32) hVOut (by decide) h
-  have hVP' : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pP + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w := fun _ => 0#32) hVP (by decide) h
-  have hVQ' : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pQ + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w := fun _ => 0#32) hVQ (by decide) h
+  have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 96 →
+      WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
+    wordNoWrap_offset (off := o) (m := m) hVStk hm ho
+  have hVO : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pOut + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVOut (by decide) h
+  have hVP' : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pP + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVP (by decide) h
+  have hVQ' : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pQ + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVQ (by decide) h
   have hExtO : ∀ a b c d, ExtPointRegion pOut a b c d = rO 0 a ⋆ rO 10 b ⋆ rO 20 c ⋆ rO 30 d := by
     intro a b c d; unfold ExtPointRegion; dsimp only [rO]
     rw [show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero]
@@ -1196,7 +1197,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
       0x6001_3df4#32 ((spF + 360#32) + (-360 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_0c5a#32,
         (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32, 0#32 + (pP + 40#32), 40#32)
-      hPc (hSp.trans hSpF.symm) hA0 hA1 hA2 hRa (hVSl 90 6 _ (by decide) (by decide)) hM0
+      hPc (hSp.trans hSpF.symm) hA0 hA1 hA2 hRa (hVSl 90 6 stkW (by decide) (by decide)) hM0
       (by rw [BitVec.add_assoc]; simp) rfl
   let rSv := (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 90)) 6 svW).asSep
   let c1 : CurveCal12 :=
@@ -1205,7 +1206,7 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
     dsimp only [c0P, c1, c0]
     exact CurveCal12.ext (BitVec.zero_add pP) (by rw [BitVec.add_assoc]; rfl)
       (BitVec.zero_add pOut) rfl (BitVec.zero_add pQ) rfl rfl rfl rfl rfl rfl rfl)
-  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ := carve_top_stack cb.hMemcpyPos (calW := calW) hCal.1 hVCal
+  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ := carve_top_stack_nw cb.hMemcpyPos (calW := calW) hCal.1 hVCal
   let frM0 := rSv ⋆ rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 stk50 ⋆
     rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆
     rQ 0 q0 ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0
@@ -1463,8 +1464,8 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     (hA0 : st.mach.data.regs.get .a0 = pOut) (hA1 : st.mach.data.regs.get .a1 = pP)
     (hA2 : st.mach.data.regs.get .a2 = pQ)
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
-    (hVCal : (CryptoRegionV2.word spCal calWords calW).Valid)
-    (hVStk : (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * calWords)) 96 stkW).Valid)
+    (hVCal : WordNoWrap spCal calWords)
+    (hVStk : WordNoWrap (spCal + BitVec.ofNat 32 (4 * calWords)) 96)
     (hVOut : ExtPointValid pOut) (hVP : ExtPointValid pP) (hVQ : ExtPointValid pQ)
     (hBPx : Fe2625Bnd (2 ^ 26) pxW) (hBPy : Fe2625Bnd (2 ^ 26) pyW)
     (hBPz : Fe2625Bnd (2 ^ 26) pzW) (hBPt : Fe2625Bnd (2 ^ 26) ptW)
@@ -1512,19 +1513,18 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
   let stk30 := fun i => stkW (30 + i); let stk40 := fun i => stkW (40 + i)
   let stk50 := fun i => stkW (50 + i); let stk60 := fun i => stkW (60 + i)
   let stk70 := fun i => stkW (70 + i); let stk80 := fun i => stkW (80 + i)
-  have hVSl : ∀ o m w, 0 < m → o + m ≤ 96 →
-      (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * o)) m w).Valid := fun o m _ hm ho =>
-    wordRegionV2_valid_offset (off := o) (m := m) hVStk hm ho
-  have hVO : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pOut + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w :=
-      fun _ => 0#32) hVOut (by decide) h
-  have hVP' : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pP + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w := fun _ => 0#32) hVP (by decide) h
-  have hVQ' : ∀ o w, o + 10 ≤ 40 →
-      (CryptoRegionV2.word (pQ + BitVec.ofNat 32 (4 * o)) 10 w).Valid := fun o _ h =>
-    wordRegionV2_valid_offset (n := 40) (off := o) (m := 10) (w := fun _ => 0#32) hVQ (by decide) h
+  have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 96 →
+      WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
+    wordNoWrap_offset (off := o) (m := m) hVStk hm ho
+  have hVO : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pOut + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVOut (by decide) h
+  have hVP' : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pP + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVP (by decide) h
+  have hVQ' : ∀ o (_w : Nat → BitVec 32), o + 10 ≤ 40 →
+      WordNoWrap (pQ + BitVec.ofNat 32 (4 * o)) 10 := fun o _ h =>
+    wordNoWrap_offset (n := 40) (off := o) (m := 10) hVQ (by decide) h
   have hExtO : ∀ a b c d, ExtPointRegion pOut a b c d = rO 0 a ⋆ rO 10 b ⋆ rO 20 c ⋆ rO 30 d := by
     intro a b c d; unfold ExtPointRegion; dsimp only [rO]
     rw [show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero]
@@ -1558,7 +1558,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
       0x6001_3df4#32 ((spF + 360#32) + (-360 : Int64).toBitVec.setWidth 32) c0P
       (0x6001_1724#32,
         (spF + 360#32) + (-200 : Int64).toBitVec.setWidth 32, 0#32 + (pP + 40#32), 40#32)
-      hPc (hSp.trans hSpF.symm) hA0 hA1 hA2 hRa (hVSl 90 6 _ (by decide) (by decide)) hM0
+      hPc (hSp.trans hSpF.symm) hA0 hA1 hA2 hRa (hVSl 90 6 stkW (by decide) (by decide)) hM0
       (by rw [BitVec.add_assoc]; simp) rfl
   let rSv := (CryptoRegionV2.word (spF + BitVec.ofNat 32 (4 * 90)) 6 svW).asSep
   let c1 : CurveCal12 :=
@@ -1567,7 +1567,7 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
     dsimp only [c0P, c1, c0]
     exact CurveCal12.ext (BitVec.zero_add pP) (by rw [BitVec.add_assoc]; rfl)
       (BitVec.zero_add pOut) rfl (BitVec.zero_add pQ) rfl rfl rfl rfl rfl rfl rfl)
-  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ := carve_top_stack cb.hMemcpyPos (calW := calW) hCal.1 hVCal
+  obtain ⟨_, hVTM0, hSpTM0, hSpEqM0⟩ := carve_top_stack_nw cb.hMemcpyPos (calW := calW) hCal.1 hVCal
   let frM0 := rSv ⋆ rS 0 stk0 ⋆ rS 10 stk10 ⋆ rS 20 stk20 ⋆ rS 30 stk30 ⋆ rS 50 stk50 ⋆
     rS 60 stk60 ⋆ rS 70 stk70 ⋆ rS 80 stk80 ⋆ rP 0 pxW ⋆ rP 20 pzW ⋆ rP 30 ptW ⋆
     rQ 0 q0 ⋆ rQ 10 q1 ⋆ rQ 20 q2 ⋆ rQ 30 q3 ⋆ rOut0

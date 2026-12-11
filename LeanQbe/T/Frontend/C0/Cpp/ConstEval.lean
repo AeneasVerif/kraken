@@ -301,32 +301,51 @@ def evalTypeSizeAlign (env : ConstEvalEnv) (qt : QualType) : Except String (Nat 
   typeSizeAlign env.layoutEnv c0ty
 
 /-- Compute byte offset of field `fld` inside aggregate type `qt` under `env`. -/
-def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except String Nat := do
-  let c0ty ← constQualTypeToC0Type env qt
-  fieldByteOffset env.layoutEnv c0ty fld
+def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except String Nat :=
+  evalFieldOffsetCore
+    { layoutEnv := env.layoutEnv
+      resolveAlias := resolveConstAlias env
+      lookupEnumBase := lookupConstEnumBase? env } qt fld
 
-/-- Compute and register SysV LP64 layout for concrete `ClassDecl` `cd` under `canonName`. -/
-def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
-    (cd : ClassDecl) : ConstEvalEnv := Id.run do
-  if cd.isForwardDecl then return env
-  let mut c0Fields : List FieldDecl := []
-  for f in cd.fields do
-    match constQualTypeToC0Type env f.ty with
+/-- Compute and register SysV LP64 layout for concrete aggregate `canonName` with explicit
+header fields (`__base` / `__vtag`) and scope-aware type/enum/aggregate resolution. -/
+def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName : String)
+    (isUnion : Bool) (hdrFields : List FieldDecl) (cppFields : List CppFieldDecl)
+    (resolveAlias : QualType → QualType)
+    (lookupEnumBase : List String → Option QualType)
+    (resolveAggRef? : List String → Option C0Type) : ConstEvalEnv := Id.run do
+  let mut c0Fields : List FieldDecl := hdrFields
+  for f in cppFields do
+    match constQualTypeToC0TypeCore env.layoutEnv resolveAlias lookupEnumBase f.ty
+        resolveAggRef? (refAsPtr := true) with
     | .ok cty => c0Fields := c0Fields ++ [{ name := f.name, ty := cty, bitWidth := f.bitWidth }]
     | .error _ => return env
   let lay : AggregateLayout ←
     if c0Fields.isEmpty then
-      pure { isUnion := cd.isUnion, size := 1, align := 1, fields := [] }
+      pure { isUnion, size := 1, align := 1, fields := [] }
     else
-      match layoutAggregate env.layoutEnv cd.isUnion c0Fields with
+      match layoutAggregate env.layoutEnv isUnion c0Fields with
       | .ok l => pure l
       | .error _ => return env
   let le :=
-    if cd.isUnion then
+    if isUnion then
       { env.layoutEnv with unions := env.layoutEnv.unions.insert canonName lay }
     else
       { env.layoutEnv with structs := env.layoutEnv.structs.insert canonName lay }
   return { env with layoutEnv := le }
+
+/-- Compute and register SysV LP64 layout for concrete `ClassDecl` `cd` under `canonName`. -/
+def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
+    (cd : ClassDecl) : ConstEvalEnv :=
+  if cd.isForwardDecl || cd.baseClass.isSome || !cd.bases.isEmpty then env
+  else
+    let isPoly :=
+      cd.methods.any (fun m => m.isVirtual || m.isOverride || m.isFinal || m.isPureVirtual) ||
+      (cd.dtor.map (fun d => d.isVirtual || d.isOverride || d.isFinal || d.isPureVirtual)
+        |>.getD false)
+    let hdr := if isPoly then [{ name := some "__vtag", ty := .u32 }] else []
+    env.registerClassLayoutWith canonName cd.isUnion hdr cd.fields
+      (resolveConstAlias env) (lookupConstEnumBase? env) (fun _ => none)
 
 private def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (v : Int) : ConstInt :=
   constIntOfQualTypeCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
@@ -391,7 +410,7 @@ private def lookupEvalFnExact? (fns : Std.HashMap String ConstEvalFn) (path : Li
 
 private def lookupEvalFn? (fns : Std.HashMap String ConstEvalFn) (path : List String) :
     Option ConstEvalFn :=
-  (lookupEvalFnExact? fns path).orElse fun () => path.getLast?.bind fns.get?
+  lookupEvalFnExact? fns path
 
 private def resolveConstAliasInNs (env : ConstEvalEnv) (fnNs? : Option (List String))
     (qt : QualType) : QualType :=
@@ -431,9 +450,7 @@ def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
           let nsHit := (nsPrefixes ns).findSome? fun pfx =>
             let fp := pfx ++ path
             (lookupConstKeyExact? env.consts fp).map fun v =>
-              let ty? := (lookupConstTyKeyExact? env.constTys fp).orElse fun () =>
-                lookupConstTyKey? env.constTys path
-              (ty?, v)
+              (lookupConstTyKeyExact? env.constTys fp, v)
           if let some hit := nsHit then pure (some hit)
           else if !isQual then
             match path with
@@ -842,6 +859,21 @@ def evalConstIntWithScope (scope : ConstEvalScope) (initNs : List String := [])
     m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
   pure (← evalConstTypedWithScope scope initNs none typedLocs fuel e).val
 
+/-- Evaluate a constant expression under explicit `scope` with typed `(QualType × Int)` locals. -/
+def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
+  let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
+    m.insert k (constIntOfQualTypeCore scope.resolveAlias scope.lookupEnumBase qt v))
+    ({} : Std.HashMap String ConstInt)
+  evalConstTypedWithScope scope initNs none locs fuel e
+
+/-- Evaluate an integer/boolean constant expression under explicit `scope` with typed locals. -/
+def evalConstIntWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  pure (← evalConstTypedWithScopeTypedLocals scope initNs typedLocals fuel e).val
+
 /-- Evaluate a constant expression under `env` with typed `(QualType × Int)` locals. -/
 def evalConstTypedWithTypedLocals (env : ConstEvalEnv)
     (typedLocals : Std.HashMap String (QualType × Int) := {})
@@ -860,10 +892,7 @@ def evalConstIntWithTypedLocals (env : ConstEvalEnv)
 def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
   let typedLocs := locals.toList.foldl (fun m (k, v) =>
-    let ci := match env.constTys.get? k with
-      | some qt => constIntOfEnvQualType env qt v
-      | none => constIntOfLit v .none true
-    m.insert k ci) ({} : Std.HashMap String ConstInt)
+    m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
   pure (← evalConstTypedWithScope env.toScope [] none typedLocs fuel e).val
 
 /-- Evaluate `e` as a non-negative compile-time `Nat` dimension/capacity. -/
@@ -898,6 +927,10 @@ partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
         let np1 := if p1.isAnyRef then p1 else { p1 with isConst := false }
         let np2 := if p2.isAnyRef then p2 else { p2 with isConst := false }
         constQualEq env np1 np2
+  | .anonAggregate isU1 f1, .anonAggregate isU2 f2 =>
+    isU1 == isU2 && f1.length == f2.length &&
+      (f1.zip f2).all fun (a, b) =>
+        a.name == b.name && a.bitWidth == b.bitWidth && constQualEq env a.ty b.ty
   | .structTag p1 _, .structTag p2 _
   | .structTag p1 _, .named p2 _
   | .named p1 _, .structTag p2 _
@@ -908,7 +941,7 @@ partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
   | .enumTag p1 _, .enumTag p2 _
   | .enumTag p1 _, .named p2 _
   | .named p1 _, .enumTag p2 _ =>
-    manglePath p1 == manglePath p2
+    p1 == p2
   | _, _ => ra.ty == rb.ty
 
 private def builtinTraitBaseName? (raw : String) (isVarForm : Bool) : Option String :=

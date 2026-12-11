@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Tiers
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 
@@ -34,17 +35,16 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def hint_kissat_tiers_ensure_init : x64Isa.Hints := _decH #[
   "134100000000030804000dN0000000"]
 @[expose] def ext_kissat_tiers_ensure_init : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_tiers_ensure_init
 
 @[expose] def hint_kissat_add_ticks : x64Isa.Hints := _decH #[
   "44424540120000000024556020001040010230klpki3080m40XmWW00Z//t+/N000022000"]
-@[expose] def ext_kissat_add_ticks : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+@[expose] def ext_kissat_add_ticks : List (SigEntry × Nat) := Oracle.Tiers.ext_kissat_add_ticks
 
 @[expose] def hint_kissat_sync_tier_limits : x64Isa.Hints := _decH #[
   "5341117020710145010001020230Xeq30804000dx/N00001200"]
 @[expose] def ext_kissat_sync_tier_limits : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_sync_tier_limits
 
 @[expose] def hint_kissat_compute_tier_limits_mode : x64Isa.Hints := _decH #[
   "YJ281404090A0607074B0C0D0C0C1B0E0D0E0B1C0E0D0E0E1C0B0D03030102024B0C0D0C03010244052702",
@@ -54,66 +54,61 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWWWZmWiWWeaYXmW20eWWWeWWWWWWWWWmYWWgWWWWWWW80aWWWamWWYWWWfWeXWWbWWWWWWW40iuWWWXfWYWq",
   "WWXmbaWbYneqoW00dx/t/x/o/alu/x/b/lyn/mnuykd+dN000052045600"]
 @[expose] def ext_kissat_compute_tier_limits_mode : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80)]
+  Oracle.Tiers.ext_kissat_compute_tier_limits_mode
 
 @[expose] def hint_kissat_compute_and_set_tier_limits : x64Isa.Hints := _decH #[
   "2340C00030000000XN0000000"]
 @[expose] def ext_kissat_compute_and_set_tier_limits : List (SigEntry × Nat) :=
-  [(("kissat_compute_tier_limits_mode", [i64, i64], []), 128)]
+  Oracle.Tiers.ext_kissat_compute_and_set_tier_limits
 
 @[expose] def hint_kissat_update_tier_limits : x64Isa.Hints := _decH #[
   "C343102240C110702070A0717200000000145010001020230aWnmy30aW80YW4000Z+dxx/N00001200"]
 @[expose] def ext_kissat_update_tier_limits : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 128)]
+  Oracle.Tiers.ext_kissat_update_tier_limits
 
 @[expose] def hint_kissat_record_glue_used : x64Isa.Hints := _decH #[
   "E4421070D0601010621020131020130000000024556020001245C7020001040010230dWcWi30XWXWWW80mW",
   "mWW40ZWZWW00X+/+/x/N000022000"]
 @[expose] def ext_kissat_record_glue_used : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_record_glue_used
 
 @[expose] def hint_kissat_get_tier1_limit : x64Isa.Hints := _decH #[
   "544240111413001100100245560200011451110101040010230keu308040cWW00Z/z/N000022000"]
 @[expose] def ext_kissat_get_tier1_limit : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_get_tier1_limit
 
 @[expose] def hint_kissat_get_tier2_limit : x64Isa.Hints := _decH #[
   "64411073702011024556020001040010230da308040ZW00Y//N000022000"]
 @[expose] def ext_kissat_get_tier2_limit : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_get_tier2_limit
 
 @[expose] def hint_kissat_delaying : x64Isa.Hints := _decH #[
   "52D243104013001100100000000124556020001040010230ZmC0mX00eWH0Xm00Z/l+T000022000"]
-@[expose] def ext_kissat_delaying : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+@[expose] def ext_kissat_delaying : List (SigEntry × Nat) := Oracle.Tiers.ext_kissat_delaying
 
 @[expose] def hint_kissat_bump_delay : x64Isa.Hints := _decH #[
   "62D243102070120000000124556020001040010231E51yZmC0X00H0inm00l+l+T000022000"]
-@[expose] def ext_kissat_bump_delay : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+@[expose] def ext_kissat_bump_delay : List (SigEntry × Nat) := Oracle.Tiers.ext_kissat_bump_delay
 
 @[expose] def hint_kissat_reduce_delay : x64Isa.Hints := _decH #[
   "42D24310120000000124556020001040010230dZmC0X00H0ZXm00Z//+T000022000"]
 @[expose] def ext_kissat_reduce_delay : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_reduce_delay
 
 @[expose] def hint_kissat_get_watermark : x64Isa.Hints := _decH #[
   "32D2431200110010124556020001040010230ZmC0X00H0Xm00X/+T000022000"]
 @[expose] def ext_kissat_get_watermark : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_get_watermark
 
 @[expose] def hint_kissat_set_watermark : x64Isa.Hints := _decH #[
   "23D2420000000136B45560300030400102362307022700ZmC0X00H0Xm00X/+T000122000"]
 @[expose] def ext_kissat_set_watermark : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_set_watermark
 
 @[expose] def hint_kissat_decision_rate_init : x64Isa.Hints := _decH #[
   "83411010411010101200000000145010001020230greaa3080XW40XWW00d///z/N00001200"]
 @[expose] def ext_kissat_decision_rate_init : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Tiers.ext_kissat_decision_rate_init
 
 @[expose] def hint_kissat_decision_rate_update : x64Isa.Hints := _decH #[
   "YB3411010411010101870307071101240604010101310703034G380D5D030G07010A0D010D0303030G0G0G",
@@ -122,19 +117,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWWW80eWWWWWWWWfeWXWWWWXWWWWWWXW40mWWcWWWWWcimueWWWWWXWW00+/lz/a+lz//bklz////zl/////z/",
   "N00004204500"]
 @[expose] def ext_kissat_decision_rate_update : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_add_slow", [i64, i64], [i64]), 48)]
+  Oracle.Tiers.ext_kissat_decision_rate_update
 
 @[expose] def hint_kissat_decision_rate_allow : x64Isa.Hints := _decH #[
   "C3411010A2401333C04021A123001100100000000014501000202023R23030dkia3080mmWXW40ZcWW00dsw",
   "/+z/N00011200"]
 @[expose] def ext_kissat_decision_rate_allow : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_div", [i64, i64], [i64]), 80)]
+  Oracle.Tiers.ext_kissat_decision_rate_allow
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_tiers_init,
     hint_kissat_tiers_ensure_init, hint_kissat_add_ticks, hint_kissat_sync_tier_limits,
@@ -145,11 +134,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_decision_rate_init, hint_kissat_decision_rate_update,
     hint_kissat_decision_rate_allow]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_from_u64", [i64], [i64]), 16),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("f64u_div", [i64, i64], [i64]), 80)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Tiers.ext
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Tiers

@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.Ops
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared LSD Radix-Sort & C0 Array/Loop Proof Kit (`Proofs.Lib.RadixSortLemmas`)
@@ -25,40 +26,27 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-! ## 1. Closed-Form Stride-8, Offset, Byte-Extract & Truncation Lemmas -/
 
-private theorem bv64_mul8_eq (a : BitVec 64) : BitVec.ofNat 64 (8 * a.toNat) = a * 8#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64), Nat.mul_comm]
 public theorem bv64_add_off_toNat (k : Nat) {a : BitVec 64} (h : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  have hk : k < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left k a.toNat) h
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt h]
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k :=
+  Common.bv64_add_off_toNat k h
 public theorem bv64_sub_off_toNat (k : Nat) {a : BitVec 64} (hk : k < 2 ^ 64) (h : k ≤ a.toNat) :
-    (a - BitVec.ofNat 64 k).toNat = a.toNat - k := by
-  have hle : BitVec.ofNat 64 k ≤ a :=
-    BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact h)
-  rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
+    (a - BitVec.ofNat 64 k).toNat = a.toNat - k :=
+  Common.bv64_sub_off_toNat k hk h
 public theorem bv64_trunc32_toNat {a : BitVec 64} (h : a.toNat < 2 ^ 32) :
-    (a.setWidth 32).toNat = a.toNat := by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt h]
+    (a.setWidth 32).toNat = a.toNat :=
+  Common.bv64_trunc32_toNat h
 public theorem bv64_trunc32_eq_ofNat {a : BitVec 64} (h : a.toNat < 2 ^ 32) :
     a.setWidth 32 = BitVec.ofNat 32 a.toNat :=
-  BitVec.eq_of_toNat_eq (by rw [bv64_trunc32_toNat h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h])
+  Common.bv64_trunc32_eq_ofNat h
 public theorem bv32_zext64_add1_trunc32 (x : BitVec 32) :
-    (x.setWidth 64 + 1#64).setWidth 32 = x + 1#32 := by
-  apply BitVec.eq_of_toNat_eq; have hx := x.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_add, bv32_zext64_toNat,
-    show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by pruned_omega : x.toNat + 1 < 2 ^ 64),
-    BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-private theorem bv64_and255_toNat (x : BitVec 64) : (x &&& 255#64).toNat = x.toNat % 256 := by
-  rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
+    (x.setWidth 64 + 1#64).setWidth 32 = x + 1#32 :=
+  Common.bv32_zext64_add1_trunc32 x
 public theorem bv64_byte_nat_toNat (x : BitVec 64) (sh : Nat) :
-    ((x >>> sh) &&& 255#64).toNat = (x.toNat / 2 ^ sh) % 256 := by
-  rw [bv64_and255_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    ((x >>> sh) &&& 255#64).toNat = (x.toNat / 2 ^ sh) % 256 :=
+  Common.bv64_byte_nat_toNat x sh
 public theorem bv64_byte_nat_lt (x : BitVec 64) (sh : Nat) :
-    ((x >>> sh) &&& 255#64).toNat < 256 := by
-  rw [bv64_and255_toNat]; exact Nat.mod_lt _ (by decide)
+    ((x >>> sh) &&& 255#64).toNat < 256 :=
+  Common.bv64_byte_nat_lt x sh
 
 /-! ## 2. Pure 256-Way LSD Radix-Sort Counting, Prefix Sums & Stable Scatter -/
 

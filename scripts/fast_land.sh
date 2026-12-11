@@ -261,7 +261,7 @@ if [ "$needs_kissat_warm" -eq 1 ]; then
   run_cgroup --mem "${CHECK_MEM_MAX:-48G}" --unit-prefix leanqbe-land \
     --timeout "$CHECK_TIMEOUT" --log "$LOG_DIR/prebuild.log" -- \
     env "LEAN_NUM_THREADS=$warm_jobs" lake build --wfail \
-    LeanQbe.T.Examples.Kissat.Solver LeanQbe.T.Examples.Kissat.Plain \
+    LeanQbe.T.Examples.Kissat.Plain \
     LeanQbe.T.Examples.Kissat.Src.Full \
     LeanQbe.T.PrintCpp LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Arm64.Targ \
     LeanQbeTest.T.KissatC0Test Kraken.X64.PrintATT Kraken.AArch64.Print \

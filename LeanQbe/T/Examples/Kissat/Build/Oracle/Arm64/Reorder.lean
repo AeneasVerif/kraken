@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS73
@@ -127,22 +128,15 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "v/t/yrv++/xvladvl+n+ttc//bv/yd///yavxo////V0008B0123FGHIJKL00"]
   { h with crossData := CrossOracleS73.cd_arm_kissat_reorder_impl }
 @[expose] def ext_kissat_reorder_impl : List (SigEntry × Nat) :=
-  [(("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_move_to_front", [i64, i32], []), 0),
-   (("kissat_rescale_scores_impl", [i64], []), 144)]
+  Oracle.Reorder.sigs_kissat_reorder_impl.zip [48, 80, 0, 144]
 
 @[expose] def hint_kissat_reorder : armIsa.Hints := _decH #["23M0P1001A00100010004000dN0000000"]
 @[expose] def ext_kissat_reorder : List (SigEntry × Nat) :=
-  [(("kissat_reorder_impl", [i64], [i64]), 304)]
+  Oracle.Reorder.sigs_kissat_reorder.zip [304]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_reorder_sift, hint_kissat_reorder_impl,
     hint_kissat_reorder]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_add_slow", [i64, i64], [i64]), 48),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("kissat_move_to_front", [i64, i32], []), 0),
-   (("kissat_rescale_scores_impl", [i64], []), 144)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Reorder.sigs.zip [48, 80, 0, 144]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Reorder

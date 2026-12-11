@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS76
@@ -37,21 +38,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "zzZil/htvdytz/sxkdxN0000302400"]
   { h with crossData := CrossOracleS76.cd_x64_kissat_preprocess }
 @[expose] def ext_kissat_preprocess : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1624),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 616),
-   (("kissat_compact", [i64], [i64]), 1208),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 112),
-   (("kissat_probe", [i64, .bool], [i64]), 1448)]
+  Oracle.Search.sigs_kissat_preprocess.zip [1624, 1080, 616, 1208, 112, 1448]
 
 @[expose] def hint_kissat_simplify : x64Isa.Hints := _decH #[
   "O5016112021151C00200A100A50060710060720112010060690016001000000000000000024B6502000124",
   "B6D02000414B01000114B01000034BL5NC163010914B010004020014231542303022300auWcWaW+WeZXeiu",
   "WaC0maWmWWWWeYWWWX10XWmeYefWYmqaWnWmWG0YWWWWWWWWW00d+j+/lvlb/w+tt+z+/+V00021000"]
 @[expose] def ext_kissat_simplify : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_probe", [i64, .bool], [i64]), 1448),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1576)]
+  Oracle.Search.sigs_kissat_simplify.zip [232, 1448, 1576]
 
 @[expose] def hint_kissat_search : x64Isa.Hints :=
   let h := _decH #[
@@ -72,65 +66,26 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "044024800"]
   { h with crossData := CrossOracleS77.cd_x64_kissat_search }
 @[expose] def ext_kissat_search : List (SigEntry × Nat) :=
-  [(("kissat_flush_trail", [i64], [i64]), 1096),
-   (("kissat_lucky", [i64], [i64]), 1624),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_reduce", [i64, .bool], [i64]), 1304),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_restart", [i64], []), 264),
-   (("kissat_reorder_impl", [i64], [i64]), 352),
-   (("kissat_rephase", [i64], []), 1288),
-   (("kissat_simplify", [i64, .bool, .bool], [i64]), 1608),
-   (("kissat_decide", [i64], [i64]), 232),
-   (("kissat_switch_search_mode", [i64], []), 224),
-   (("kissat_analyze", [i64], [i64]), 1448)]
+  Oracle.Search.sigs_kissat_search.zip
+    [1096, 1624, 32, 1080, 1304, 80, 48, 264, 352, 1288, 1608, 232, 224, 1448]
 
 @[expose] def hint_kissat_solve_bytes_seeded : x64Isa.Hints := _decH #[
   "U610101060706070606060807050C04111003110100063116061I011C110630016001000000009542OHPBT",
   "D9G165010602021K4307329020035231AI22A1522920aYeWaWWWWWW00XWWeWmWWWWW00mWaWgnaYXaL0Xeo0",
   "0l/z+//t/YztvuoL000320200"]
 @[expose] def ext_kissat_solve_bytes_seeded : List (SigEntry × Nat) :=
-  [(("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 200),
-   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1128),
-   (("kissat_preprocess", [i64], [i64]), 1656),
-   (("kissat_search", [i64], [i64]), 1704),
-   (("kissat_extend_stack", [i64], []), 40),
-   (("kissat_unpermute_model", [i64], []), 0),
-   (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
+  Oracle.Search.sigs_kissat_solve_bytes_seeded.zip [200, 1128, 1656, 1704, 40, 0, 48]
 
 @[expose] def hint_kissat_solve_bytes : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_solve_bytes : List (SigEntry × Nat) :=
-  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1752)]
+  Oracle.Search.sigs_kissat_solve_bytes.zip [1752]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_preprocess, hint_kissat_simplify,
     hint_kissat_search, hint_kissat_solve_bytes_seeded, hint_kissat_solve_bytes]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_lucky", [i64], [i64]), 1624),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 616),
-   (("kissat_compact", [i64], [i64]), 1208),
-   (("kissat_scale_delta_probe", [i64, i64], [i64]), 112),
-   (("kissat_probe", [i64, .bool], [i64]), 1448),
-   (("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1576),
-   (("kissat_flush_trail", [i64], [i64]), 1096),
-   (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_reduce", [i64, .bool], [i64]), 1304),
-   (("f64u_mul", [i64, i64], [i64]), 80),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_restart", [i64], []), 264),
-   (("kissat_reorder_impl", [i64], [i64]), 352),
-   (("kissat_rephase", [i64], []), 1288),
-   (("kissat_decide", [i64], [i64]), 232),
-   (("kissat_switch_search_mode", [i64], []), 224),
-   (("kissat_analyze", [i64], [i64]), 1448),
-   (("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]), 200),
-   (("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 1128),
-   (("kissat_extend_stack", [i64], []), 40),
-   (("kissat_unpermute_model", [i64], []), 0),
-   (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
+  Oracle.Search.sigs.zip
+    [1624, 1080, 616, 1208, 112, 1448, 232, 1576, 1096, 32, 1304, 80, 48, 264, 352, 1288, 232, 224,
+     1448, 200, 1128, 40, 0, 48]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search

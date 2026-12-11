@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS03
@@ -103,7 +104,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "R5U0U1N0T0J0J0L0L090L0J0J0M0M0T0T090T1J1J2J1U2U2U1L1T1M01040C40908B626066636263636aogr",
   "bgmWW900000YaXYWoY00//////v+/V0aa00069ABCDE00"]
 @[expose] def ext_kissat_init_arenas : List (SigEntry × Nat) :=
-  [(("kissat_init_ptrs", [i64, i64, i64], []), 0)]
+  Oracle.Internal.sigs_kissat_init_arenas.zip [0]
 
 @[expose] def hint_kissat_init_state_impl : armIsa.Hints :=
   let h := _decH #[
@@ -115,22 +116,16 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//oii/+sjv//x/+kl/z//V000159ABCD00"]
   { h with crossData := CrossOracleS03.cd_arm_kissat_init_state_impl }
 @[expose] def ext_kissat_init_state_impl : List (SigEntry × Nat) :=
-  [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
-   (("kissat_calc_max_vars", [i64, i64, i64, i64], [i64]), 0),
-   (("kissat_init_arenas", [i64, i64, i64, i64], []), 64),
-   (("kissat_init_header", [i64, i64, i64, i64], []), 0),
-   (("kissat_zero_tables_part1", [i64], []), 0),
-   (("kissat_zero_tables_part2", [i64], []), 144)]
+  Oracle.Internal.sigs_kissat_init_state_impl.zip [0, 0, 64, 0, 0, 144]
 
 @[expose] def hint_kissat_init_state : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_init_state : List (SigEntry × Nat) :=
-  [(("kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool]), 208)]
+  Oracle.Internal.sigs_kissat_init_state.zip [208]
 
 @[expose] def hint_kissat_init_workspace : armIsa.Hints := _decH #[
   "55I0F0H0K0C2001K00100000000102093326260600e009040X//500001900"]
 @[expose] def ext_kissat_init_workspace : List (SigEntry × Nat) :=
-  [(("kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool]), 208),
-   (("kissat_tiers_init", [i64], []), 0)]
+  Oracle.Internal.sigs_kissat_init_workspace.zip [208, 0]
 
 @[expose] def hint_kissat_init_fresh_variable : armIsa.Hints := _decH #[
   "XA3D1C1T1E1F1G1M1U1N111213141J1O0L0B05150515051B0B1J0B0JAD1J0I0B0J2J3D2J1J1D0I7J081J0J",
@@ -138,10 +133,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWWWWW00eWWXWWWWWWWWWWWWWWWWWW00mWWWWamWWWWWvpaWWWWW00d/l//z///+l/////////////V0",
   "00079ABCDEF00"]
 @[expose] def ext_kissat_init_fresh_variable : List (SigEntry × Nat) :=
-  [(("f64u_inv_u64", [i64], [i64]), 48),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_heap", [i64, i32], []), 0)]
+  Oracle.Internal.sigs_kissat_init_fresh_variable.zip [48, 48, 0, 0]
 
 @[expose] def hint_kissat_classify : armIsa.Hints := _decH #[
   "P2D1B0B090D0B091D0D080D0D0D1C0D0D0B0B080J0B0B0D0D0B30000000014J1B1010224JEB1D201008469",
@@ -155,12 +147,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_init_state, hint_kissat_init_workspace, hint_kissat_init_fresh_variable,
     hint_kissat_classify]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("f64u_inv_u64", [i64], [i64]), 48),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_push_heap", [i64, i32], []), 0)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Internal.sigs.zip [0, 0, 48, 48, 0, 0]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Internal

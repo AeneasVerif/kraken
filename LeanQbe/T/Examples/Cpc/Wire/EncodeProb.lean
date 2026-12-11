@@ -2057,12 +2057,13 @@ private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
         show p.sortOf outSid.toNat = .bv (hi - lo + 1) by
           rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1, hsidVal1]
           rfl]
-      unfold evalCoreTerm evalPureOp?; dsimp only [List.map]
+      unfold evalCoreTerm; dsimp only [List.map]
       rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf4
         (bmapRel_mono hext13 hbm) (defRel_mono hext13 hdf)]
       rcases evalCoreTerm M defVals astEnv arg with ⟨σ, _⟩
-      cases σ <;> first | rfl | (dsimp only; rw [(hhiEv p hPfx M dagEnv hmf2).2 hi rfl,
-        (hloEv p hPfx M dagEnv hmf3).2 lo rfl]; rfl)
+      cases σ <;> first | rfl |
+        (dsimp only [evalPureOp?, evalPureOpWith?]
+         rw [(hhiEv p hPfx M dagEnv hmf2).2 hi rfl, (hloEv p hPfx M dagEnv hmf3).2 lo rfl]; rfl)
     | bvZeroExtend k _ | bvSignExtend k _ | bvRepeat k _
     | bvRotateLeft k _ | bvRotateRight k _ | intToBv k =>
       dsimp only [IndexedOp.singleIdxInfo?] at hc
@@ -2077,11 +2078,12 @@ private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
       have hmf2 := matchesFinal_of_extends hext3 hmf3
       rw [(hopEv p hPfx M dagEnv hmf).2,
         sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1, hsidVal1]
-      unfold evalCoreTerm evalPureOp?; dsimp only [List.map]
+      unfold evalCoreTerm; dsimp only [List.map]
       rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf3
         (bmapRel_mono hext12 hbm) (defRel_mono hext12 hdf)]
       rcases evalCoreTerm M defVals astEnv arg with ⟨σ, _⟩
-      cases σ <;> first | rfl | (dsimp only; rw [(hkEv p hPfx M dagEnv hmf2).2 k rfl]; rfl)
+      cases σ <;> first | rfl |
+        (dsimp only [evalPureOp?, evalPureOpWith?]; rw [(hkEv p hPfx M dagEnv hmf2).2 k rfl]; rfl)
   | .theoryOp op retSort args, b, _, _, bmap, hsb, hc => by
     unfold compileCoreTerm at hc; peel1 hc => _ hbad
     simp only [Bool.or_eq_true, not_or] at hbad

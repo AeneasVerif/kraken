@@ -39,12 +39,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     LeanQbeTest.T.XedSpecD0Test LeanQbeTest.T.XedDbD1Test
 fi
 cat > "$OUT/emit_kissat_printc.lean" <<'EOF'
-import LeanQbe.T.Examples.Kissat.Solver
+import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.PrintC
-open LeanQbe.T LeanQbe.T.Examples.Kissat
+open LeanQbe.T LeanQbe.T.Examples.Kissat.Plain
 def main (args : List String) : IO UInt32 := do
   let out := args.headD "/tmp"
-  match PrintC.ppTModule kissatModule, PrintC.ppTHeader kissatModule with
+  match PrintC.ppTModule plainModule, PrintC.ppTHeader plainModule with
   | .ok csrc, .ok hsrc =>
     IO.FS.writeFile s!"{out}/kissat_printc.c" csrc
     IO.FS.writeFile s!"{out}/kissat_printc.h" hsrc

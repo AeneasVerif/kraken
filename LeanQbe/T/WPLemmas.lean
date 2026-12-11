@@ -1,7 +1,9 @@
 module
 
 public import LeanQbe.T.WP
+public import LeanQbe.T.Wf
 public import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Lemmas about `LeanQbe.T.WP`
@@ -11,6 +13,7 @@ public import LeanQbe.T.OpsLemmas
 * `closed_iff`: positional characterization of `Closed`.
 * `wp_mono` (proved via `induction e using Expr.induct`), `Spec.Mono`, `Func.spec_mono`,
   `wp_env_mono`, `Func.spec_env_mono`.
+* Separation-logic frame rules (`Func.wp_frame`, `Func.wp_frame_pure`, `Func.wp_frame_sep`).
 * Loop and join rules (`wp_loop`, `wp_loop1`, `wp_join`), call discharge (`wp_call_of_spec`,
   `wp_call_ret1`), and user operation-spec helpers (`wp_let_op1`/`2`/`3`, `wp_addc`, `wp_subb`,
   `wp_umulw`).
@@ -391,5 +394,381 @@ theorem wp_umulw {n : Nat} (a b : Arg Val (.bits n))
   omega
 
 end
+
+/-! ## Separation-logic frame rules for `Func.wp` (`<= std3`) -/
+
+section WpFrame
+
+open Std Std.ExtHashMap
+
+private def WpDiagV (G : Ctx Val Val) : Prop :=
+  ∀ p ∈ G, p.2.1 = p.2.2
+
+private theorem wpDiagV_cons {G : Ctx Val Val} {t : Ty} {v : Val t} (hG : WpDiagV G) :
+    WpDiagV (⟨t, v, v⟩ :: G) := by
+  intro p hp
+  rcases List.mem_cons.mp hp with rfl | hp'
+  · rfl
+  · exact hG p hp'
+
+private theorem wpDiagV_zip_self : {ts : List Ty} → (xs : Tup Val ts) →
+    WpDiagV (Tup.zip xs xs)
+  | [], () => fun _ h => nomatch h
+  | _ :: _, (_, xs) => fun p hp => by
+    cases hp with
+    | head => rfl
+    | tail _ hp => exact wpDiagV_zip_self xs p hp
+
+private theorem wpDiagV_zip_append {G : Ctx Val Val} {ts : List Ty} {xs : Tup Val ts}
+    (hG : WpDiagV G) : WpDiagV (Tup.zip xs xs ++ G) := by
+  intro p hp
+  rcases List.mem_append.mp hp with h1 | h2
+  · exact wpDiagV_zip_self xs p h1
+  · exact hG p h2
+
+private theorem wpArgRel_eq_val {G : Ctx Val Val} (hG : WpDiagV G) {t : Ty}
+    {a₁ a₂ : Arg Val t} (h : ArgRel G t a₁ a₂) : a₁.val = a₂.val := by
+  cases h with
+  | var hm => exact hG _ hm
+  | imm _ => rfl
+
+private theorem wpTRel_argRel_eq_vals {G : Ctx Val Val} (hG : WpDiagV G) :
+    {ts : List Ty} → {as₁ as₂ : Tup (Arg Val) ts} →
+    TRel (ArgRel G) as₁ as₂ → vals as₁ = vals as₂
+  | [], (), (), .nil => rfl
+  | _ :: _, (_, _), (_, _), .cons h hs =>
+    Prod.ext (wpArgRel_eq_val hG h) (wpTRel_argRel_eq_vals hG hs)
+
+private def wpFrameCont {ts : List Ty} (r : Mem 64) (J : Cont ts) : Cont ts :=
+  fun xs m => m.inter r = ∅ → J xs (m.union r)
+
+private def wpFrameConts (r : Mem 64) : {sig : List (List Ty)} → Tup Cont sig → Tup Cont sig
+  | [], () => ()
+  | _ :: _, (J, Js) => (wpFrameCont r J, wpFrameConts r Js)
+
+private def WpFrameD (r : Mem 64) (D : Ctx Cont Cont) : Prop :=
+  ∀ p ∈ D, ∀ xs m, m.inter r = ∅ → p.2.1 xs m → p.2.2 xs (m.union r)
+
+private theorem wpFrameD_zip (r : Mem 64) :
+    {sig : List (List Ty)} → (Js : Tup Cont sig) →
+    WpFrameD r (Tup.zip (wpFrameConts r Js) Js)
+  | [], () => fun _ h => nomatch h
+  | _ :: _, (_, Js) => fun p hp => by
+    cases hp with
+    | head => intro xs m hdisj h; exact h hdisj
+    | tail _ hp => exact wpFrameD_zip r Js p hp
+
+private theorem wp_mem_union_assoc (a b c : Mem 64) :
+    (a.union b).union c = a.union (b.union c) := by
+  apply ExtHashMap.ext_getElem?
+  intro k
+  simpa only [ExtHashMap.union_eq, ExtHashMap.getElem?_union] using (Option.or_assoc).symm
+
+mutual
+private theorem wp_frame_aux {r : Mem 64} {Γ₁ Γ₂ : Env} {rs : List Ty}
+    (hΓ : ∀ f as bs args m₁ P E, m₁.inter r = ∅ →
+      Γ₁ f as bs args m₁ P E →
+      Γ₂ f as bs args (m₁.union r)
+        (fun vs m' => (P vs ⋆ Eq r) m')
+        (fun g cs xs m' => (E g cs xs ⋆ Eq r) m'))
+    {G : Ctx Val Val} {D : Ctx Cont Cont}
+    {e₁ e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
+    WpDiagV G → WpFrameD r D → ∀ {m : Mem 64}, m.inter r = ∅ →
+    wp Γ₁ Q X e₁ m →
+    wp Γ₂ (fun vs m' => (Q vs ⋆ Eq r) m') (fun g cs xs m' => (X g cs xs ⋆ Eq r) m')
+      e₂ (m.union r) := by
+  cases hwf with
+  | let_ hop hk =>
+    intro Q X hG hD m hdisj h
+    cases hop with
+    | mk code hargs =>
+      dsimp only [wp, Op.wp] at h ⊢
+      rw [← wpTRel_argRel_eq_vals hG hargs]
+      exact OpCode.wp_mono code _
+        (fun res => wp_frame_aux hΓ (hk res res) (wpDiagV_zip_append hG) hD hdisj) h
+  | roAddr _ _ =>
+    intro _ _ _ _ _ _ h
+    exact False.elim h
+  | load t ha hk =>
+    intro Q X hG hD m hdisj ⟨v, hv, hcont⟩
+    rw [wpArgRel_eq_val hG ha] at hv
+    have hM : (Eq m ⋆ Eq r) (m.union r) := sep_iff.mpr ⟨m, r, rfl, hdisj, rfl, rfl⟩
+    exact ⟨v, loadVal_frame hM hv, wp_frame_aux hΓ (hk v v) (wpDiagV_cons hG) hD hdisj hcont⟩
+  | @store _ _ _ v₁ v₂ _ _ _ _ hv ha hk =>
+    intro Q X hG hD m hdisj ⟨hok, hcont⟩
+    rw [wpArgRel_eq_val hG ha] at hok
+    rw [wpArgRel_eq_val hG hv, wpArgRel_eq_val hG ha] at hcont
+    have hM : (Eq m ⋆ Eq r) (m.union r) := sep_iff.mpr ⟨m, r, rfl, hdisj, rfl, rfl⟩
+    have hst := storeMem_frame hM hok v₂.val
+    rw [sep_iff] at hst
+    rcases hst with ⟨_, _, hu, hdisj', rfl, rfl⟩
+    refine ⟨storeOk_frame hM hok, ?_⟩
+    rw [← hu]
+    exact wp_frame_aux hΓ hk hG hD hdisj' hcont
+  | call f hargs hk =>
+    intro Q X hG hD m hdisj ⟨P, E, hcall, hP, hE⟩
+    rw [wpTRel_argRel_eq_vals hG hargs] at hcall
+    refine ⟨fun vs m' => (P vs ⋆ Eq r) m', fun g cs xs m' => (E g cs xs ⋆ Eq r) m',
+      hΓ f _ _ _ m P E hdisj hcall, ?_, ?_⟩
+    · intro res m' hsep
+      rw [sep_iff] at hsep
+      rcases hsep with ⟨m₁, _, hu, hd, hp, rfl⟩
+      rw [← hu]
+      exact wp_frame_aux hΓ (hk res res) (wpDiagV_zip_append hG) hD hd (hP res m₁ hp)
+    · intro g cs xs m' hsep
+      rw [sep_iff] at hsep ⊢
+      rcases hsep with ⟨m₁, r', hu, hd, he, hre⟩
+      exact ⟨m₁, r', hu, hd, hE g cs xs m₁ he, hre⟩
+  | callTable tbl hidx hargs hk =>
+    intro Q X hG hD m hdisj ⟨f, hf, P, E, hcall, hP, hE⟩
+    rw [wpArgRel_eq_val hG hidx] at hf
+    rw [wpTRel_argRel_eq_vals hG hargs] at hcall
+    refine ⟨f, hf, fun vs m' => (P vs ⋆ Eq r) m', fun g cs xs m' => (E g cs xs ⋆ Eq r) m',
+      hΓ f _ _ _ m P E hdisj hcall, ?_, ?_⟩
+    · intro res m' hsep
+      rw [sep_iff] at hsep
+      rcases hsep with ⟨m₁, _, hu, hd, hp, rfl⟩
+      rw [← hu]
+      exact wp_frame_aux hΓ (hk res res) (wpDiagV_zip_append hG) hD hd (hP res m₁ hp)
+    · intro g cs xs m' hsep
+      rw [sep_iff] at hsep ⊢
+      rcases hsep with ⟨m₁, r', hu, hd, he, hre⟩
+      exact ⟨m₁, r', hu, hd, hE g cs xs m₁ he, hre⟩
+  | @stackalloc _ _ size align _ _ _ k₁ _ hbody hk =>
+    intro Q X hG hD m hdisj ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm done₂ hdone₂ => ?_⟩
+    rw [sep_iff] at hm
+    rcases hm with ⟨mr, seg, hu, hd_mr_seg, rfl, rfl⟩
+    have hd_m_seg : m.inter (bs.At p) = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk'
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+      have h0 := eq_empty_iff_forall_not_mem.mp hd_mr_seg k
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+        ExtHashMap.mem_union_iff] at h0
+      exact h0 ⟨Or.inl hk'.1, hk'.2⟩
+    have hd_r_seg : r.inter (bs.At p) = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk'
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+      have h0 := eq_empty_iff_forall_not_mem.mp hd_mr_seg k
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+        ExtHashMap.mem_union_iff] at h0
+      exact h0 ⟨Or.inr hk'.1, hk'.2⟩
+    have hd_mseg_r : (m.union (bs.At p)).inter r = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk'
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+        ExtHashMap.mem_union_iff] at hk'
+      rcases hk'.1 with hm_k | hs_k
+      · have h0 := eq_empty_iff_forall_not_mem.mp hdisj k
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+        exact h0 ⟨hm_k, hk'.2⟩
+      · have h0 := eq_empty_iff_forall_not_mem.mp hd_r_seg k
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+        exact h0 ⟨hk'.2, hs_k⟩
+    have hm_all_eq : (m.union (bs.At p)).union r = m_all := by
+      rw [← hu, wp_mem_union_assoc, union_comm_of_disjoint (bs.At p) r (disjoint_symm hd_r_seg),
+        ← wp_mem_union_assoc]
+    have hm₁ : (Eq m ⋆ bytes p bs) (m.union (bs.At p)) :=
+      sep_iff.mpr ⟨m, bs.At p, rfl, hd_m_seg, rfl, rfl⟩
+    let done₁ : Cont _ := wpFrameCont r done₂
+    have hD1 : WpFrameD r [⟨_, done₁, done₂⟩] := by
+      intro q hq
+      cases hq with
+      | head => intro xs m₁ hd₁ h1; exact h1 hd₁
+      | tail _ hq => exact nomatch hq
+    have hdone₁ : ∀ res m_out₁,
+        (∃ m₁', (Eq m₁' ⋆ region p size) m_out₁ ∧ wp Γ₁ Q X (k₁ res) m₁') →
+        done₁ res m_out₁ := by
+      rintro res m_out₁ ⟨m₁', hsep', hk₁⟩ hd_out_r
+      rw [sep_iff] at hsep'
+      rcases hsep' with ⟨_, seg', hu', hd', rfl, hreg'⟩
+      have hd_m1_r : m₁'.inter r = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+        have h0 := eq_empty_iff_forall_not_mem.mp hd_out_r k
+        rw [← hu', ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at h0
+        exact h0 ⟨Or.inl hk'.1, hk'.2⟩
+      have hd_seg_r : seg'.inter r = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+        have h0 := eq_empty_iff_forall_not_mem.mp hd_out_r k
+        rw [← hu', ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at h0
+        exact h0 ⟨Or.inr hk'.1, hk'.2⟩
+      have hd_m1r_seg : (m₁'.union r).inter seg' = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at hk'
+        rcases hk'.1 with h1 | h2
+        · have h0 := eq_empty_iff_forall_not_mem.mp hd' k
+          rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+          exact h0 ⟨h1, hk'.2⟩
+        · have h0 := eq_empty_iff_forall_not_mem.mp hd_seg_r k
+          rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+          exact h0 ⟨hk'.2, h2⟩
+      have hu_out : (m₁'.union r).union seg' = m_out₁.union r := by
+        rw [← hu', wp_mem_union_assoc, union_comm_of_disjoint r seg' (disjoint_symm hd_seg_r),
+          ← wp_mem_union_assoc]
+      exact hdone₂ res (m_out₁.union r)
+        ⟨m₁'.union r, sep_iff.mpr ⟨m₁'.union r, seg', hu_out, hd_m1r_seg, rfl, hreg'⟩,
+          wp_frame_aux hΓ (hk res res) (wpDiagV_zip_append hG) hD hd_m1_r hk₁⟩
+    have hbody' := wp_frame_aux hΓ (hbody p p done₁ done₂) (wpDiagV_cons hG) hD1 hd_mseg_r
+      (h p bs hal hlen (m.union (bs.At p)) hm₁ done₁ hdone₁)
+    rw [hm_all_eq] at hbody'
+    refine wp_mono ?_ ?_ _ m_all hbody'
+    · intro vs m_out hsep
+      rw [sep_iff] at hsep
+      rcases hsep with ⟨m_a, _, hu_a, hd_a, ⟨m₁', hsep₁, hq₁⟩, rfl⟩
+      rw [sep_iff] at hsep₁
+      rcases hsep₁ with ⟨_, seg', hu₁, hd₁, rfl, hreg'⟩
+      have hd_m1_r : m₁'.inter r = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+        have h0 := eq_empty_iff_forall_not_mem.mp hd_a k
+        rw [← hu₁, ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at h0
+        exact h0 ⟨Or.inl hk'.1, hk'.2⟩
+      have hd_seg_r : seg'.inter r = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk'
+        have h0 := eq_empty_iff_forall_not_mem.mp hd_a k
+        rw [← hu₁, ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at h0
+        exact h0 ⟨Or.inr hk'.1, hk'.2⟩
+      have hd_m1r_seg : (m₁'.union r).inter seg' = ∅ := by
+        rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+        intro k hk'
+        rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+          ExtHashMap.mem_union_iff] at hk'
+        rcases hk'.1 with h1 | h2
+        · have h0 := eq_empty_iff_forall_not_mem.mp hd₁ k
+          rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+          exact h0 ⟨h1, hk'.2⟩
+        · have h0 := eq_empty_iff_forall_not_mem.mp hd_seg_r k
+          rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+          exact h0 ⟨hk'.2, h2⟩
+      refine ⟨m₁'.union r, sep_iff.mpr ⟨m₁'.union r, seg', ?_, hd_m1r_seg, rfl, hreg'⟩,
+        sep_iff.mpr ⟨m₁', r, rfl, hd_m1_r, hq₁, rfl⟩⟩
+      rw [← hu_a, ← hu₁, wp_mem_union_assoc,
+        union_comm_of_disjoint r seg' (disjoint_symm hd_seg_r), ← wp_mem_union_assoc]
+    · intro g cs xs m_out hsep
+      rw [sep_assoc, sep_comm (region p size) (Eq r), ← sep_assoc] at hsep
+      exact hsep
+  | jnz hc ht he =>
+    intro Q X hG hD m hdisj h
+    dsimp only [wp] at h ⊢
+    rw [wpArgRel_eq_val hG hc] at h
+    exact ⟨fun h1 => wp_frame_aux hΓ ht hG hD hdisj (h.1 h1),
+      fun h2 => wp_frame_aux hΓ he hG hD hdisj (h.2 h2)⟩
+  | jump hj hargs =>
+    intro Q X hG hD m hdisj h
+    dsimp only [wp] at h ⊢
+    rw [← wpTRel_argRel_eq_vals hG hargs]
+    exact hD _ hj _ m hdisj h
+  | ret hvs =>
+    intro Q X hG _ m hdisj h
+    dsimp only [wp] at h ⊢
+    rw [← wpTRel_argRel_eq_vals hG hvs]
+    exact sep_iff.mpr ⟨m, r, rfl, hdisj, h, rfl⟩
+  | exit f hargs =>
+    intro Q X hG _ m hdisj h
+    dsimp only [wp] at h ⊢
+    rw [← wpTRel_argRel_eq_vals hG hargs]
+    exact sep_iff.mpr ⟨m, r, rfl, hdisj, h, rfl⟩
+  | hlt => intro _ _ _ _ _ _ h; exact False.elim h
+  | group hb hk =>
+    intro Q X hG hD m hdisj h Js hc
+    have hD' : WpFrameD r (Tup.zip (wpFrameConts r Js) Js ++ D) := by
+      intro p hp
+      rcases List.mem_append.mp hp with hp | hp
+      · exact wpFrameD_zip r Js p hp
+      · exact hD p hp
+    have hcl := closed_frame_aux hΓ (hb (wpFrameConts r Js) Js) hG hD' hc
+    exact wp_frame_aux hΓ (hk (wpFrameConts r Js) Js) hG hD' hdisj (h (wpFrameConts r Js) hcl)
+
+private theorem closed_frame_aux {r : Mem 64} {Γ₁ Γ₂ : Env} {rs : List Ty}
+    (hΓ : ∀ f as bs args m₁ P E, m₁.inter r = ∅ →
+      Γ₁ f as bs args m₁ P E →
+      Γ₂ f as bs args (m₁.union r)
+        (fun vs m' => (P vs ⋆ Eq r) m')
+        (fun g cs xs m' => (E g cs xs ⋆ Eq r) m'))
+    {G : Ctx Val Val} {D : Ctx Cont Cont} {sig : List (List Ty)}
+    {bs₁ bs₂ : Blocks Val Cont rs sig} (hwfb : WfB G D bs₁ bs₂)
+    {Q : Post rs} {X : XPost}
+    (hG : WpDiagV G) (hD : WpFrameD r D)
+    {Js : Tup Cont sig}
+    (hc : Closed Γ₂ (fun vs m' => (Q vs ⋆ Eq r) m')
+            (fun g cs xs m' => (X g cs xs ⋆ Eq r) m') bs₂ Js) :
+    Closed Γ₁ Q X bs₁ (wpFrameConts r Js) := by
+  cases hwfb with
+  | nil => trivial
+  | cons hbh hbs =>
+    rcases Js with ⟨J, Js'⟩
+    exact ⟨fun xs m hwp hdisj =>
+        hc.1 xs (m.union r) (wp_frame_aux hΓ (hbh xs xs) (wpDiagV_zip_append hG) hD hdisj hwp),
+      closed_frame_aux hΓ hbs hG hD hc.2⟩
+end
+
+/-- General separation-logic frame rule for `Func.wp` (mirroring `Func.wpRo_frame`):
+any disjoint heap fragment `r` is preserved untouched (`⋆ Eq r`) across well-formed
+execution provided every callee in `Γ₁` admits framing by `r` into `Γ₂`. -/
+theorem Func.wp_frame {r : Mem 64} {Γ₁ Γ₂ : Env} {as rs : List Ty}
+    (hΓ : ∀ f as' bs' args m₁ P E, m₁.inter r = ∅ →
+      Γ₁ f as' bs' args m₁ P E →
+      Γ₂ f as' bs' args (m₁.union r)
+        (fun vs m' => (Std.ExtHashMap.sep (P vs) (Eq r)) m')
+        (fun g cs xs m' => (Std.ExtHashMap.sep (E g cs xs) (Eq r)) m'))
+    {fn : Func as rs} (hwf : fn.Wf) {xs : Tup Val as} {m : Mem 64}
+    {Q : Post rs} {X : XPost} (hdisj : m.inter r = ∅)
+    (hwp : Func.wp Γ₁ fn xs m Q X) :
+    Func.wp Γ₂ fn xs (m.union r)
+      (fun vs m' => (Std.ExtHashMap.sep (Q vs) (Eq r)) m')
+      (fun g cs xs m' => (Std.ExtHashMap.sep (X g cs xs) (Eq r)) m') :=
+  wp_frame_aux hΓ (hwf Val Val Cont Cont xs xs) (wpDiagV_zip_self xs)
+    (fun _ h => nomatch h) hdisj hwp
+
+/-- Leaf/no-call specialization of `Func.wp_frame`. -/
+theorem Func.wp_frame_pure {r : Mem 64} {Γ : Env} {as rs : List Ty}
+    {fn : Func as rs} (hwf : fn.Wf) {xs : Tup Val as} {m : Mem 64}
+    {Q : Post rs} {X : XPost} (hdisj : m.inter r = ∅)
+    (hwp : Func.wp (fun _ _ _ _ _ _ _ => False) fn xs m Q X) :
+    Func.wp Γ fn xs (m.union r)
+      (fun vs m' => (Std.ExtHashMap.sep (Q vs) (Eq r)) m')
+      (fun g cs xs m' => (Std.ExtHashMap.sep (X g cs xs) (Eq r)) m') :=
+  Func.wp_frame (fun _ _ _ _ _ _ _ _ h => False.elim h) hwf hdisj hwp
+
+/-- Separation-logic frame rule for `Func.wp` with an arbitrary heap predicate `R`. -/
+theorem Func.wp_frame_sep {R : Mem 64 → Prop} {Γ₁ Γ₂ : Env} {as rs : List Ty}
+    (hΓ : ∀ f as' bs' args m₁ P E r, m₁.inter r = ∅ → R r →
+      Γ₁ f as' bs' args m₁ P E →
+      Γ₂ f as' bs' args (m₁.union r)
+        (fun vs m' => (Std.ExtHashMap.sep (P vs) (Eq r)) m')
+        (fun g cs xs m' => (Std.ExtHashMap.sep (E g cs xs) (Eq r)) m'))
+    {fn : Func as rs} (hwf : fn.Wf) {xs : Tup Val as} {m M : Mem 64}
+    {Q : Post rs} {X : XPost}
+    (hM : (Std.ExtHashMap.sep (Eq m) R) M)
+    (hwp : Func.wp Γ₁ fn xs m Q X) :
+    Func.wp Γ₂ fn xs M
+      (fun vs m' => (Std.ExtHashMap.sep (Q vs) R) m')
+      (fun g cs xs m' => (Std.ExtHashMap.sep (X g cs xs) R) m') := by
+  rw [sep_iff] at hM
+  rcases hM with ⟨_, r, rfl, hdisj, rfl, hR⟩
+  exact wp_mono
+    (fun vs _ h => sep_mono_r (fun _ heq => heq ▸ hR) h)
+    (fun g cs ys _ h => sep_mono_r (fun _ heq => heq ▸ hR) h)
+    (fn Val Cont xs) (m.union r)
+    (Func.wp_frame (fun f as' bs' args m₁ P E hd hc => hΓ f as' bs' args m₁ P E r hd hR hc)
+      hwf hdisj hwp)
+
+end WpFrame
 
 end LeanQbe.T

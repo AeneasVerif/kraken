@@ -130,7 +130,7 @@ wall-time ratios are faster):
 - **Sundance `dev` 4-Stage Self-Certifying SMT Proof Overhead (`320` SMT2 + `4` CPC1, `56` certified
   UNSAT proofs; commit `05e693bb3`):**
   `162/320` solved identically by `LeanQbe` and `clang -O3` (`0` contradictions, `100%` checked
-  SAT models & UNSAT CPCP certificates); standalone `sundance_check_bytes` (`sun_chk_qbe`) median
+  SAT models & UNSAT CPCP certificates); standalone `cpc_check_sundance_core_bytes` (`sun_chk_qbe`) median
   check time is `0.021 ms` (`32.69 MB/s`, `9.8%` median share of certified runtime, `1.369×`
   geomean `total_certified / solve_only`) on AMD EPYC Zen 5 and `0.018 ms` (`31.52 MB/s`, `8.5%`
   median share, `1.394×` geomean `total_certified / solve_only`) on Arm Neoverse-V2.

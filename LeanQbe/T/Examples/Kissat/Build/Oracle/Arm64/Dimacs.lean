@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS00
@@ -89,14 +90,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "000000225I6J02000035I6J7K1H3010145I6JGH7K1F4010525I6J112010025I6J112010425I6J112010108",
   "0010230450676M6C6L676C646aWWWwWWc00XXXXmXXWWWeeWWWWW20mmmYWWqmmaWXWbWmG0YWWWWWpWWW00++",
   "kk+h+kY+/nzr/n++V000054608200"]
-@[expose] def ext_kissat_check_model : List (SigEntry × Nat) :=
-  [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
-   (("kissat_next_lit", [i64, i64], [i64]), 0)]
+@[expose] def ext_kissat_check_model : List (SigEntry × Nat) := Oracle.Dimacs.ext_kissat_check_model
 
 @[expose] def hint_kissat_skip_clause : armIsa.Hints := _decH #[
   "43505150540011001000000000000000224J5I0200010406704900000qA000l+d3000024600"]
-@[expose] def ext_kissat_skip_clause : List (SigEntry × Nat) :=
-  [(("kissat_next_lit", [i64, i64], [i64]), 0)]
+@[expose] def ext_kissat_skip_clause : List (SigEntry × Nat) := Oracle.Dimacs.ext_kissat_skip_clause
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_is_ws, hint_kissat_is_digit,
     hint_kissat_skip_ws_comments, hint_kissat_skip_ws1, hint_kissat_read_nat,
