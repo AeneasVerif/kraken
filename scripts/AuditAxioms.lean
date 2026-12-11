@@ -350,7 +350,9 @@ private def checkPurityNode (env : Environment) (initMods : Std.HashSet Name)
         if impOk then (errs, needsPriv, acc.allowedImp.insert impName)
         else if !isPriv && (c matches .str _ "ctorIdx") && impName == Name.str c "_impl" then
           (errs, true, acc.allowedImp)
-        else (errs.push s!"@[implemented_by {impName}] on {c} (from {root})", needsPriv, acc.allowedImp)
+        else
+          (errs.push s!"@[implemented_by {impName}] on {c} (from {root})",
+            needsPriv, acc.allowedImp)
     let errs :=
       if Lean.isExtern env c && !isTrustedInitDef initMods env c ci then
         errs.push s!"@[extern] decl {c} (from {root})"
