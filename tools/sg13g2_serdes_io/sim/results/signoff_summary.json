@@ -1,0 +1,95 @@
+{
+  "project": "SiGeLink-Ultra (IHP SG13G2 BiCMOS Multi-Standard SerDes + TTIHP Silicon Canary)",
+  "serial_reviews_completed": 5,
+  "analog_rev4_gdsii": {
+    "tx_pad_macro": {
+      "size_um": [
+        388.0,
+        310.0
+      ],
+      "klayout_drc": 0,
+      "antenna_drc": 0,
+      "lvs": "MATCH",
+      "nmoscl_2": 2,
+      "cmim_bridge_fF": 18.4
+    },
+    "rx_pad_tile": {
+      "size_um": [
+        388.0,
+        310.0
+      ],
+      "klayout_drc": 0,
+      "antenna_drc": 0,
+      "lvs": "MATCH",
+      "nmoscl_2": 2,
+      "sec_rppd_ohm": 35,
+      "bc_clamps": 4
+    },
+    "extclk_pad_tile": {
+      "size_um": [
+        388.0,
+        310.0
+      ],
+      "klayout_drc": 0,
+      "antenna_drc": 0,
+      "lvs": "MATCH",
+      "nmoscl_2": 2,
+      "beol_cmim_pF": 3.46
+    },
+    "gssg_padring_3tile": {
+      "size_um": [
+        1188.0,
+        310.0
+      ],
+      "klayout_drc": 0,
+      "antenna_drc": 0,
+      "lvs": "MATCH",
+      "metal_layers_density_pass": "7/7 + GatPoly"
+    }
+  },
+  "digital_pnr_signoff": {
+    "dig_v3_1_rev32_hardened": {
+      "die_mm2": 0.3679,
+      "stdcells": 12202,
+      "util_pct": 64.2,
+      "sync_icgs": 12,
+      "power_1v2_mW": 48.0,
+      "drc": 0,
+      "lvs": 0,
+      "antenna": 0,
+      "hold_vio": 0,
+      "fmax_1v2_mhz": [
+        190.2,
+        300.3,
+        450.5
+      ],
+      "fmax_1v5_mhz": [
+        301.2,
+        444.4,
+        613.5
+      ],
+      "verilator": "8/8 PASS (66/66 Clause 49 slips)",
+      "sdf_gls": "3/3 PASS (0 SDF errors)"
+    },
+    "tt_canary_rev31_final": {
+      "die_mm2": 0.0928,
+      "stdcells": 4125,
+      "util_pct": 86.3,
+      "decaps": 694,
+      "icgs": 0,
+      "topmetal2_shapes": 0,
+      "vgnd_bounce_mV": 5.95,
+      "vpwr_drop_mV": 20.95,
+      "power_1v2_mW": 11.12,
+      "sta_1648_1650": 0,
+      "drc": 0,
+      "lvs": 0,
+      "antenna": 0,
+      "hold_vio": 0,
+      "fmax_1v08_mhz": 201.2,
+      "fmax_1v2_met_mhz": 250.0,
+      "verilator": "8/8 PASS (16/16 Mode-3, 19b EOM)",
+      "sdf_gls": "3/3 FULL-INTERCONNECT PASS (incl. CSR 0x09)"
+    }
+  }
+}

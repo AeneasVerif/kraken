@@ -69,6 +69,7 @@ structure Leb128KernelDesc where
   ptrCmpGe : Bool := false
   isRotated : Bool := false
   signExt : Bool := false
+  zeroInit : Bool := false
   headerOff : Nat
   contOff : Nat
   doneOff : Nat
@@ -680,8 +681,8 @@ otherwise returns `some (exit, hi')` (memory is never modified). -/
             have hSh : desc.sSh.toNat * 8 + 7 < hi.size := (slotByteOkU_iff hhi desc.sSh).mp hShU
             let ptr0 := Frame.get hi desc.sPtr hPtr hhi
             let endPtr := Frame.get hi desc.sEnd hEnd hhi
-            let acc0 := Frame.get hi desc.sAcc hAcc hhi
-            let sh0 := Frame.get hi desc.sSh hSh hhi
+            let acc0 := if desc.zeroInit then 0 else Frame.get hi desc.sAcc hAcc hhi
+            let sh0 := if desc.zeroInit then 0 else Frame.get hi desc.sSh hSh hhi
             withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr0 endPtr acc0 sh0
               desc.maxShift desc.ptrCmpGe desc.isRotated (fun _ => none)
               fun ex ptrF accF shF lastB =>
@@ -722,8 +723,8 @@ linearly (`0 lean_inc_ref`, `0 hi/mem COW`, `0 Option/Prod boxing`). -/
             have hSh : desc.sSh.toNat * 8 + 7 < hi.size := (slotByteOkU_iff hhi desc.sSh).mp hShU
             let ptr0 := Frame.get hi desc.sPtr hPtr hhi
             let endPtr := Frame.get hi desc.sEnd hEnd hhi
-            let acc0 := Frame.get hi desc.sAcc hAcc hhi
-            let sh0 := Frame.get hi desc.sSh hSh hhi
+            let acc0 := if desc.zeroInit then 0 else Frame.get hi desc.sAcc hAcc hhi
+            let sh0 := if desc.zeroInit then 0 else Frame.get hi desc.sSh hSh hhi
             withScanLeb128U64USize mem (memU64Size mem) rfl hmem ptr0 endPtr acc0 sh0
               desc.maxShift desc.ptrCmpGe desc.isRotated (fun _ => .fallback hi mem)
               fun ex ptrF accF shF lastB =>
@@ -920,8 +921,8 @@ sibling-tail-calls `runPackedLoop` with `0` stack growth). -/
             have hSh : desc.sSh.toNat * 8 + 7 < hi.size := (slotByteOkU_iff hhi desc.sSh).mp hShU
             let ptr0 := Frame.get hi desc.sPtr hPtr hhi
             let endPtr := Frame.get hi desc.sEnd hEnd hhi
-            let acc0 := Frame.get hi desc.sAcc hAcc hhi
-            let sh0 := Frame.get hi desc.sSh hSh hhi
+            let acc0 := if desc.zeroInit then 0 else Frame.get hi desc.sAcc hAcc hhi
+            let sh0 := if desc.zeroInit then 0 else Frame.get hi desc.sSh hSh hhi
             have hlinEq : execLeb128KernelHiLin desc hi mem hhi =
                 match scanLeb128U64Large mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
                     desc.isRotated with
@@ -1134,8 +1135,8 @@ public theorem execLeb128KernelHiLin_ok {desc : Leb128KernelDesc}
   if mem.size < USize.size then
     let ptr0 := AVM.frameGet f desc.sPtr
     let endPtr := AVM.frameGet f desc.sEnd
-    let acc0 := AVM.frameGet f desc.sAcc
-    let sh0 := AVM.frameGet f desc.sSh
+    let acc0 := if desc.zeroInit then 0 else AVM.frameGet f desc.sAcc
+    let sh0 := if desc.zeroInit then 0 else AVM.frameGet f desc.sSh
     let res? :=
       if desc.signExt then
         scanLeb128I64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe desc.isRotated
@@ -1396,17 +1397,56 @@ def matchLeb128RotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array 
       else none
     | _ => none
 
+/-- Match an unrotated or rotated LEB128 loop body directly at `loopHdr` (`zeroInit = false`). -/
+def matchLeb128LoopAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (loopHdr : Nat) : Option Leb128KernelDesc :=
+  match matchLeb128UnrotAt fn slice liveIn loopHdr with
+  | some d => some d
+  | none => matchLeb128RotAt fn slice liveIn loopHdr
+
+/-- Check that no branch in `slice` jumps into `hdr + 1` and every branch targeting `hdr + 2`
+(`loopHdr`) is the loop's own backedge (`contOff + 4` if rotated, else `hdr + 11`). -/
+def leb128PrologueCfgOk (fnEntry : Nat) (slice : Array Instr) (hdr : Nat)
+    (d0 : Leb128KernelDesc) : Bool :=
+  let midPc := fnEntry + hdr + 1
+  let loopPc := fnEntry + hdr + 2
+  let backOff := if d0.isRotated then d0.contOff + 4 else hdr + 11
+  allBelow slice.size fun k =>
+    match instrTgt? (slice.getD k .trap) with
+    | none => true
+    | some t =>
+      let tn := t.toNat
+      tn != midPc && (tn != loopPc || k == backOff)
+
+/-- Try matching a 2-instruction `[movI s1, 0; movI s2, 0]` zero-init prologue (`{s1, s2} =
+{sSh, sAcc}`) at `hdr` immediately preceding a valid LEB128 loop at `hdr + 2`. -/
+def matchLeb128ZeroInitAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (hdr : Nat) : Option Leb128KernelDesc :=
+  match slice[hdr]?, slice[hdr + 1]? with
+  | some (.movI s1 0), some (.movI s2 0) =>
+    match matchLeb128LoopAt fn slice liveIn (hdr + 2) with
+    | none => none
+    | some d0 =>
+      if ((s1 == d0.sSh && s2 == d0.sAcc) || (s1 == d0.sAcc && s2 == d0.sSh)) &&
+          leb128PrologueCfgOk fn.entry.toNat slice hdr d0 then
+        some { d0 with zeroInit := true, headerOff := hdr }
+      else none
+  | _, _ => none
+
 /-- Decidable recognizer & validator for a candidate LEB128 varint loop at offset `hdr` inside `fn`
-(supports both unrotated top-tested loops and rotated do-while loops). -/
+(supports both unrotated top-tested loops and rotated do-while loops, absorbing a preceding
+`[movI sh, 0; movI acc, 0]` zero-init prologue when present). -/
 def checkLeb128KernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) (hdr : Nat) : Option Leb128KernelDesc :=
   let _ := fns
   let ns := fn.numSlots.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size then none
   else
-    match matchLeb128UnrotAt fn slice liveIn hdr with
+    match matchLeb128ZeroInitAt fn slice liveIn hdr with
     | some d => some d
-    | none => matchLeb128RotAt fn slice liveIn hdr
+    | none =>
+      if 2 ≤ hdr && (matchLeb128ZeroInitAt fn slice liveIn (hdr - 2)).isSome then none
+      else matchLeb128LoopAt fn slice liveIn hdr
 
 /-- Fast linear filter checking whether an instruction is a 64-bit dynamic shift (`shlM`). -/
 @[inline] def isLeb128TriggerInstr : Instr → Bool
@@ -1445,8 +1485,7 @@ def recognizeProgLeb128Kernels (P : Prog) : Array (Nat × Leb128KernelDesc) :=
 def leb128DescSlotsLive (row : Array Bool) (d : Leb128KernelDesc) : Bool :=
   row.getD d.sPtr.toNat false &&
   row.getD d.sEnd.toNat false &&
-  row.getD d.sAcc.toNat false &&
-  row.getD d.sSh.toNat false
+  (d.zeroInit || (row.getD d.sAcc.toNat false && row.getD d.sSh.toNat false))
 
 /-- Validate an array of `(fnIdx, Leb128KernelDesc)` side-table entries against `P`. -/
 def checkLeb128SideTable (P : Prog) (entries : Array (Nat × Leb128KernelDesc)) : Bool :=
@@ -1600,8 +1639,8 @@ public theorem execLeb128KernelHi_eq_spec (desc : Leb128KernelDesc) (hi mem : By
               if hSh : desc.sSh.toNat * 8 + 7 < hi.size then
                 let ptr0 := Frame.get hi desc.sPtr hPtr hhi
                 let endPtr := Frame.get hi desc.sEnd hEnd hhi
-                let acc0 := Frame.get hi desc.sAcc hAcc hhi
-                let sh0 := Frame.get hi desc.sSh hSh hhi
+                let acc0 := if desc.zeroInit then 0 else Frame.get hi desc.sAcc hAcc hhi
+                let sh0 := if desc.zeroInit then 0 else Frame.get hi desc.sSh hSh hhi
                 let res? :=
                   if desc.signExt then
                     scanLeb128I64 mem ptr0 endPtr acc0 sh0 desc.maxShift desc.ptrCmpGe
@@ -1649,8 +1688,10 @@ public theorem execLeb128KernelHi_eq_spec (desc : Leb128KernelDesc) (hi mem : By
             rw [withScanLeb128U64USize_eq hmem]
             unfold scanLeb128I64
             generalize scanLeb128U64 mem (Frame.get hi desc.sPtr hPtr hhi)
-              (Frame.get hi desc.sEnd hEnd hhi) (Frame.get hi desc.sAcc hAcc hhi)
-              (Frame.get hi desc.sSh hSh hhi) desc.maxShift desc.ptrCmpGe desc.isRotated = res?
+              (Frame.get hi desc.sEnd hEnd hhi)
+              (if desc.zeroInit then 0 else Frame.get hi desc.sAcc hAcc hhi)
+              (if desc.zeroInit then 0 else Frame.get hi desc.sSh hSh hhi)
+              desc.maxShift desc.ptrCmpGe desc.isRotated = res?
             cases res? with
             | none => cases desc.signExt <;> rfl
             | some r =>

@@ -19,7 +19,7 @@ esac
 ARCH="$DEFAULT_ARCH"
 OUT_PATH=""
 EMIT_P64=""
-VM_IR="fi"
+VM_IR="rb64"
 WORK_DIR="${FI_ARCHIVE_BUILD_DIR:-/tmp/fi_archive_worker_build}"
 JOBS=""
 SKIP_LEAN_BUILD=0
@@ -30,7 +30,7 @@ usage: bash bench/kissat/build_fi_archive_worker.sh [options]
   --arch <x86_64|aarch64|both>   Target architecture (default: host arch)
   -o, --out <path>               Output ELF path (or output directory when --arch both)
   --emit-p64 <path>              Also emit and checkPacked-verify kissat.p64 to <path>
-  --vm-ir <fi|rb64>              FastInterp frontend IR when --emit-p64 is set (default: fi)
+  --vm-ir <fi|rb64>              FastInterp frontend IR when --emit-p64 is set (default: rb64)
   --work-dir <dir>               Scratch build cache directory (default: /tmp/fi_archive_worker_build)
   -j, --jobs <N>                 Parallel compile jobs (default: min(16, nproc))
   --skip-lean-build              Reuse existing .lake/build/ir or warm-main-wt C IR without Lake build
@@ -309,13 +309,14 @@ def emit_kissat_p64_code_only(
         frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile failed: {reprStr e}")
-  let (P0, _) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"rb64 lower failed: {reprStr e}")"""
+  let Rsa := LeanQbe.T.FastInterp.RB64.slotAllocPar R
+  let Ropt := LeanQbe.T.FastInterp.RB64.optProgPar Rsa true LeanQbe.T.FastInterp.RB64.fiKernelProt
+  let P := Ropt.toFI"""
     else:
         frontend_lean = """  let P0 ← match compilePar M with
     | .ok p => pure p
-    | .error e => throw (IO.userError s!"compile failed: {reprStr e}")"""
+    | .error e => throw (IO.userError s!"compile failed: {reprStr e}")
+  let P := fusePar (slotAllocPar P0)"""
 
     post = (
         stg_fi.LOADER_POSTAMBLE
@@ -411,7 +412,6 @@ open LeanQbe.T LeanQbe.T.FastInterp FiKissatArchiveEmit in
 def main : IO UInt32 := do
   let M := stageKissatFiMod
 {frontend_lean}
-  let P := fusePar (slotAllocPar P0)
   let pp := packProg P
   if !(checkPacked P pp) then
     throw (IO.userError "checkPacked validation failed on kissat")
@@ -1065,7 +1065,7 @@ for arch in arches:
         stem = mod.rsplit(".", 1)[-1]
         c_src = ir_dir / f"{mod.replace('.', '/')}.c"
         o_out = obj_dir / f"{stem}.o"
-        extra_cc = vm_noinline_cc if stem == "Pack64VM" else []
+        extra_cc = vm_noinline_cc if stem in ("Pack64VM", "Pack64VMStep", "CallBank") else []
         compile_tasks.append((stem, [str(clang23), *lean_common_flags, *extra_cc, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
@@ -1171,13 +1171,19 @@ for arch in arches:
         capture_output=True, text=True, check=False,
     )
     if chk.returncode != 0 and arch == "x86_64" and "STRADDLE_64B=YES" in (chk.stderr + chk.stdout):
-        # 64B function alignment puts runPackedLoop___redArg entry at mod64=0 -> header mod64=40..60 (STRADDLE_64B=NO).
-        try_link(["-Wl,-mllvm,-align-all-functions=6"])
-        chk = subprocess.run(
-            [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
-             "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
-            capture_output=True, text=True, check=False,
-        )
+        for retry_fl in (
+            ["-Wl,-mllvm,-align-all-functions=6"],
+            ["-Wl,-mllvm,-align-all-functions=5"],
+            ["-Wl,-mllvm,-x86-experimental-pref-innermost-loop-alignment=5"],
+        ):
+            try_link(retry_fl)
+            chk = subprocess.run(
+                [sys.executable, "-B", str(root / "scripts/check_pack64_vm.py"),
+                 "--root", str(root), "--elf", str(out_bin), "--objdump", objdump_bin],
+                capture_output=True, text=True, check=False,
+            )
+            if chk.returncode == 0 or "STRADDLE_64B=YES" not in (chk.stderr + chk.stdout):
+                break
 
     if chk.returncode != 0:
         sys.stderr.write(chk.stdout)

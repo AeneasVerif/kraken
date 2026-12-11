@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Core
+public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.HdrRecord
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 public import LeanQbe.T.Logic.Mem
@@ -666,5 +667,109 @@ public theorem cec2_rejoin_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
     rw [← hJoin]; exact hm
   framecalc using hFrame
 
+/-! ## 6. Shared `FdInitBase` Projection & Arena Collapse Helpers -/
+
+/-- Project `FdInitOk` (`v07`) directly onto `FdInitBase`. -/
+public theorem fdInitOk_to_base {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitOk s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
+    FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm := by
+  rcases h with ⟨⟨_, hHdr0⟩, ⟨_, hHdr1⟩, hTail⟩
+  exact ⟨parseAigerHdr_props hHdr0, parseAigerHdr_props hHdr1, hTail⟩
+
+public theorem fdInitBase_buf_lens {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
+    cec2Bs.length = s.cec2_len.toNat ∧ piVal.length = hdr0.I ∧ r1Latch.length = hdr1.L ∧
+    lnxt0.length = hdr0.L ∧ out0.length = hdr0.O ∧ lnxt1.length = hdr1.L ∧
+    out1.length = hdr1.O ∧ FdLayoutWf s ctxPtr aig0Bs aig1Bs rmapBs :=
+  h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+public theorem fdInitBase_with_bufs {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs cec2Bs' : List UInt8}
+    {piVal piVal' r1Latch r1Latch' lnxt0 lnxt0' out0 out0' lnxt1 lnxt1' out1 out1' :
+      List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm)
+    (hCec : cec2Bs'.length = s.cec2_len.toNat)
+    (hPi : piVal'.length = hdr0.I) (hR1 : r1Latch'.length = hdr1.L)
+    (hL0 : lnxt0'.length = hdr0.L) (hO0 : out0'.length = hdr0.O)
+    (hL1 : lnxt1'.length = hdr1.L) (hO1 : out1'.length = hdr1.O) :
+    FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs'
+      piVal' r1Latch' lnxt0' out0' lnxt1' out1' hdr0 hdr1 rm := by
+  have t := h.2.2
+  exact ⟨h.1, h.2.1, t.1, t.2.1, t.2.2.1, t.2.2.2.1,
+    t.2.2.2.2.1, t.2.2.2.2.2.1, t.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hCec, hPi, hR1, hL0, hO0, hL1, hO1,
+    t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+
+public theorem fdInitBase_with_pos0 {s : FdCtxState} {ctxPtr p : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
+    FdInitBase { s with pos0 := p } ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
+  h
+
+public theorem fdInitBase_with_pos1 {s : FdCtxState} {ctxPtr p : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
+    FdInitBase { s with pos1 := p } ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
+  h
+
+/-- Collapse `fdArenaMem` back to `bytesMem d.work_ptr workBs'` under `FdInitBase`. -/
+public theorem fd_arena_collapse_base {s : FdCtxState} {ctxPtr : BitVec 64}
+    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
+    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
+    {hdr0 hdr1 : AigerHdr} {rm : RMap}
+    {d : CecPairDescState} {R : Mem 64 → Prop} {m : Mem 64}
+    (hInit : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
+      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm)
+    (hWp : s.work_ptr = d.work_ptr) (hWc : s.work_cap = d.work_cap)
+    (hm : (fdArenaMem s ctxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R) m) :
+    ∃ workBs' : List UInt8,
+      workBs'.length = d.work_cap.toNat ∧
+      workBs'.take cec2Bs.length = cec2Bs ∧
+      (bytesMem d.work_ptr workBs' ⋆ R) m := by
+  have t := hInit.2.2
+  have hOEq : hdr0.O = hdr1.O := t.2.2.1
+  have hI0 : s.I0.toNat = hdr0.I := t.2.2.2.2.2.1
+  have hL0 : s.L0.toNat = hdr0.L := t.2.2.2.2.2.2.1
+  have hO0 : s.O0.toNat = hdr0.O := t.2.2.2.2.2.2.2.1
+  have hL1 : s.L1.toNat = hdr1.L := t.2.2.2.2.2.2.2.2.2.2.2.1
+  have hO1 : s.O1.toNat = hdr1.O := t.2.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases fdInitBase_buf_lens hInit with
+    ⟨hCecBs, hPiLen, hR1Len, hL0Len, hO0Len, hL1Len, hO1Len, hLay⟩
+  have hNoWrap := hLay.2.2.2.2.2.2.2.2.2.2.1
+  rcases hLay.2.2.2.2.2.2.2.2.2.2.2.2 with
+    ⟨hCtxLe, hPtrPi, hPtrR1, hPtrL0, hPtrO0, hPtrL1, hPtrO1, hScrLe⟩
+  have hSOEq : s.O0 = s.O1 := BitVec.eq_of_toNat_eq (by rw [hO0, hO1, hOEq])
+  obtain ⟨wb, hLen, hTake, hm'⟩ := fdArenaMem_to_bytesMem
+    hCecBs (by rw [hPiLen, hI0]) (by rw [hR1Len, hL1]) (by rw [hL0Len, hL0])
+    (by rw [hO0Len, hO0]) (by rw [hL1Len, hL1]) (by rw [hO1Len, hO1])
+    hPtrPi hPtrR1 hPtrL0 hPtrO0 hPtrL1 hPtrO1 hScrLe hCtxLe hNoWrap hSOEq hm
+  rw [hWc] at hLen; rw [hWp] at hm'
+  exact ⟨wb, hLen, hTake, hm'⟩
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

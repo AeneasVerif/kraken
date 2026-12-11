@@ -5,8 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Shared Pure Helper Lemmas for `Proofs.Minimize` (`Proofs.Minimize.Basic`)
@@ -59,21 +60,9 @@ public theorem bv8_bit2_or_self :
 public theorem bv8_bit4_or_self :
     ∀ x : BitVec 8, (x &&& 4#8) ≠ 0#8 → (x ||| 4#8) = x := by decide
 
-public theorem bv8_zext32_zero_iff (a : BitVec 8) :
-    a.setWidth 32 = 0#32 ↔ a = 0#8 := by
-  grind
-
-public theorem bv8_and_zext32_zero_iff (a b : BitVec 8) :
-    (a.setWidth 32 &&& b.setWidth 32 = 0#32) ↔ (a &&& b = 0#8) := by
-  grind [Nat.and_lt_two_pow]
-
-public theorem bv8_or_zext32_trunc8 (a b : BitVec 8) :
-    (a.setWidth 32 ||| b.setWidth 32).setWidth 8 = a ||| b := by
-  ext i hi; simp [BitVec.getElem_or]
-
-public theorem bv8_and_zext32_trunc8 (a b : BitVec 8) :
-    (a.setWidth 32 &&& b.setWidth 32).setWidth 8 = a &&& b := by
-  ext i hi; simp [BitVec.getElem_and]
+export LeanQbe.T.Examples.Kissat.Proofs.Common
+  (bv8_zext32_zero_iff bv8_and_zext32_zero_iff bv8_or_zext32_trunc8 bv8_and_zext32_trunc8
+   bv32_zext64_lshr1_mul4_div4 bv32_zext64_lshr1_mul4_nat_div4)
 
 public theorem bv64_lshr_1 (x : BitVec 64) : (x >>> 1).toNat = x.toNat / 2 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
@@ -158,83 +147,10 @@ public theorem getElem?_getD_of_getElem {α : Type _} (d : α) {xs ys : List α}
     xs[i]?.getD d = ys[j]'hj := by
   subst hxy hij; rw [List.getElem?_eq_getElem hj, Option.getD_some]
 
-private theorem perm_middle_swap {α : Type _} (a : α) (l₁ l₂ : List α) :
-    (l₁ ++ a :: l₂).Perm (a :: (l₁ ++ l₂)) := by
-  induction l₁ with
-  | nil => exact List.Perm.refl _
-  | cons b bs ih =>
-    simpa [List.cons_append] using (List.Perm.cons b ih).trans (List.Perm.swap a b _)
-
 public theorem list_swap_perm {α : Type _} (xs : List α) {i j : Nat}
     (hij : i < j) (hj : j < xs.length) :
-    ((xs.set i (xs[j]'hj)).set j (xs[i]'(by omega))).Perm xs := by
-  have hi : i < xs.length := by omega
-  have heq : xs = xs.take i ++ xs[i] ::
-      ((xs.drop (i + 1)).take (j - i - 1) ++ xs[j] :: xs.drop (j + 1)) := by
-    have hs1 := List.take_append_drop i xs
-    have hd1 : xs.drop i = xs[i] :: xs.drop (i + 1) := List.drop_eq_getElem_cons hi
-    have hj_d : j - i - 1 < (xs.drop (i + 1)).length := by simp; omega
-    have hs2 := List.take_append_drop (j - i - 1) (xs.drop (i + 1))
-    have hd2 : (xs.drop (i + 1)).drop (j - i - 1) = xs[j] :: xs.drop (j + 1) := by
-      rw [List.drop_drop, show i + 1 + (j - i - 1) = j by omega]
-      exact List.drop_eq_getElem_cons hj
-    rw [← hs2, hd2] at hd1
-    conv => lhs; rw [← hs1, hd1]
-  have hsw : ((xs.set i (xs[j]'hj)).set j (xs[i]'hi)) =
-      xs.take i ++ xs[j] ::
-        ((xs.drop (i + 1)).take (j - i - 1) ++ xs[i] :: xs.drop (j + 1)) := by
-    apply List.ext_getElem
-    · simp; omega
-    · intro k hk1 hk2
-      have hmid_len : ((xs.drop (i + 1)).take (j - i - 1)).length = j - i - 1 := by
-        simp; omega
-      have hti_len : (xs.take i).length = i := by simp; omega
-      by_cases hki : k < i
-      · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
-        rw [List.getElem_append_left (by omega), List.getElem_take]
-      · have hti_le : (xs.take i).length ≤ k := by rw [hti_len]; omega
-        by_cases hkei : k = i
-        · subst hkei
-          rw [List.getElem_set_ne (by omega), List.getElem_set_self]
-          simp only [List.getElem_append_right hti_le, hti_len, Nat.sub_self,
-            List.getElem_cons_zero]
-        · simp only [List.getElem_append_right hti_le, hti_len]
-          rcases Nat.exists_eq_succ_of_ne_zero (by omega : k - i ≠ 0) with ⟨d0, hd0⟩
-          simp only [hd0, List.getElem_cons_succ]
-          by_cases hkj : k = j
-          · subst k
-            rw [List.getElem_set_self]
-            have hmid_le : ((xs.drop (i + 1)).take (j - i - 1)).length ≤ d0 := by
-              rw [hmid_len]; omega
-            have h0 : d0 - (j - i - 1) = 0 := by omega
-            simp only [List.getElem_append_right hmid_le, hmid_len, h0, List.getElem_cons_zero]
-          · rw [List.getElem_set_ne (Ne.symm hkj), List.getElem_set_ne (Ne.symm hkei)]
-            by_cases hk_lt_j : k < j
-            · have hmid_lt : d0 < ((xs.drop (i + 1)).take (j - i - 1)).length := by
-                rw [hmid_len]; omega
-              simp only [List.getElem_append_left hmid_lt, List.getElem_take, List.getElem_drop]
-              congr 1; omega
-            · have hmid_le : ((xs.drop (i + 1)).take (j - i - 1)).length ≤ d0 := by
-                rw [hmid_len]; omega
-              have hk_sub : d0 - (j - i - 1) = k - j := by omega
-              simp only [List.getElem_append_right hmid_le, hmid_len, hk_sub]
-              rcases Nat.exists_eq_succ_of_ne_zero (by omega : k - j ≠ 0) with ⟨d, hd⟩
-              simp only [hd, List.getElem_cons_succ, List.getElem_drop]
-              congr 1; omega
-  rw [hsw]
-  conv => rhs; rw [heq]
-  apply List.Perm.append_left
-  let mid := (xs.drop (i + 1)).take (j - i - 1)
-  have hp1 : (xs[j]'hj :: (mid ++ xs[i]'hi :: xs.drop (j + 1))).Perm
-      (xs[j]'hj :: xs[i]'hi :: (mid ++ xs.drop (j + 1))) :=
-    List.Perm.cons _ (perm_middle_swap (xs[i]'hi) mid (xs.drop (j + 1)))
-  have hp2 : (xs[j]'hj :: xs[i]'hi :: (mid ++ xs.drop (j + 1))).Perm
-      (xs[i]'hi :: xs[j]'hj :: (mid ++ xs.drop (j + 1))) :=
-    List.Perm.swap _ _ _
-  have hp3 : (xs[i]'hi :: xs[j]'hj :: (mid ++ xs.drop (j + 1))).Perm
-      (xs[i]'hi :: (mid ++ xs[j]'hj :: xs.drop (j + 1))) :=
-    List.Perm.cons _ (perm_middle_swap (xs[j]'hj) mid (xs.drop (j + 1))).symm
-  simpa [mid, List.append_assoc] using (hp1.trans hp2).trans hp3
+    ((xs.set i (xs[j]'hj)).set j (xs[i]'(by omega))).Perm xs :=
+  Lib.SortKit.list_swap_perm_lt xs hij hj
 
 public theorem mem_filter_map_toNat_take {xs : List (BitVec 32)} {n l : Nat} :
     l ∈ ((xs.take n).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat ↔

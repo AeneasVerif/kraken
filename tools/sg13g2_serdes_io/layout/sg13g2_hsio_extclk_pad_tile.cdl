@@ -1,0 +1,12 @@
+* Golden CDL for SiGeLink-Ultra Rev 4 T-Coil-Free EXT_CLK Bypass Tile (0 coils + 3.46pF BEOL cmim + 2x nmoscl_2!)
+.SUBCKT sg13g2_hsio_extclk_pad_tile VSS VCM_CLK VCC_CLK EXT_CLKN EXT_CLKP
+R_RN    EXT_CLKN VCM_CLK rppd w=8u l=2.82u m=2
+R_RP    EXT_CLKP VCM_CLK rppd w=8u l=2.82u m=2
+C_DEC   VCC_CLK  VSS     cap_cmim w=24u l=24u A=576p P=96u m=4
+D_VDD_N VCC_CLK  EXT_CLKN VSS diodevdd_2kv
+D_VDD_P VCC_CLK  EXT_CLKP VSS diodevdd_2kv
+D_VSS_N VCC_CLK  EXT_CLKN VSS diodevss_2kv
+D_VSS_P VCC_CLK  EXT_CLKP VSS diodevss_2kv
+D_CL    VCC_CLK  VSS     nmoscl_2 m=2
+R_PTAP  VSS      VSS     ptap1 A=112p P=112u
+.ENDS sg13g2_hsio_extclk_pad_tile

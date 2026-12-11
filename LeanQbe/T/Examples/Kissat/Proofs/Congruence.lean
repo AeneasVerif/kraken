@@ -14,7 +14,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_find
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_merge
@@ -93,12 +94,12 @@ public theorem specs_noExit :
 /-- Canonical upward-only `39`-function segment certificate for `Kissat.Src.Congruence`. -/
 public theorem cert : SegCert deps Src.Congruence.fns Spec.Congruence.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left
-  have hClause : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.right
-  have hCollect : Γ.Sat Spec.Collect.specs := hDeps.left.left.left.right
-  have hLimits : Γ.Sat Spec.Limits.specs := hDeps.left.left.right
-  have hWatch : Γ.Sat Spec.Watch.specs := hDeps.left.right
-  have hDense : Γ.Sat Spec.Dense.specs := hDeps.right
+  have hArena : Γ.Sat Spec.Arena.specs := by sat_proj hDeps
+  have hClause : Γ.Sat Spec.Clause.specs := by sat_proj hDeps
+  have hCollect : Γ.Sat Spec.Collect.specs := by sat_proj hDeps
+  have hLimits : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
+  have hWatch : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
+  have hDense : Γ.Sat Spec.Dense.specs := by sat_proj hDeps
   have hNext : Γ.Has "kissat_arena_next" Spec.Arena.arenaNextSpec :=
     SpecTable.has_at hArena 0 rfl (by xfree)
   have hAddUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
@@ -248,5 +249,8 @@ public theorem cert : SegCert deps Src.Congruence.fns Spec.Congruence.specs := b
   · exact SpecEntry.Impl.of
       (kissat_congruence_wp Γ hFind hBin hUnits hIte hFid hWorkExt hWorkMrg hSave hRestore hFwd
         hDenseProp hNext hWatchPush hDefrag hFlush)
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Congruence.fns, Spec.Congruence.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

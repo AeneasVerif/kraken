@@ -191,7 +191,7 @@ private theorem test8_self_fallsTo (rc : Reg64) (s : MachineData) :
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ s'.regs = s.regs ∧
         CondCode.nz.interp s'.status = ((s.regs.get64 rc).setWidth 8 != 0#8)) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, Operand.interp, RegOrMem.interp, b8]
+  simp only [t_step_simp]
   intro _
   refine hk _ ⟨rfl, rfl, rfl, ?_⟩
   simp [CondCode.interp, bne, BitVec.and_self, StatusFlags.from_result]
@@ -201,7 +201,7 @@ private theorem cmov64_reg_fallsTo (cc : CondCode) (rd rs : Reg64) (s : MachineD
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ s'.status = s.status ∧
         s'.regs = if cc.interp s.status then s.regs.set64 rd (s.regs.get64 rs) else s.regs) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, Operation.interp, RegOrMem.interp, MachineData.setReg, q]
+  simp only [t_step_simp]
   split <;> exact hk _ ⟨rfl, rfl, rfl, by simp [*]⟩
 
 private theorem x64StageF64_wp [Host] (tmp : RegMm) {pa : PArg Reg64 RegMm CondCode f64}

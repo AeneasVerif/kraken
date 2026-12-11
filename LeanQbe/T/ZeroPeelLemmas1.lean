@@ -924,15 +924,10 @@ public theorem lookupV_append_drop {V : Ty → Type} :
     rw [List.length_cons, h1]
     exact lookupV_append_drop vsLocal vsRest t idx (Nat.le_of_succ_le_succ hi)
 
-public theorem listGet?_append_drop {α : Type} :
-    (GLocal GRest : List α) → (idx : Nat) → GLocal.length ≤ idx →
-    listGet? (GLocal ++ GRest) idx = listGet? GRest (idx - GLocal.length)
-  | [], _, _, _ => rfl
-  | _ :: _, _, 0, hi => by simp at hi
-  | _ :: GLocal, GRest, idx + 1, hi => by
-    have h1 : idx + 1 - (GLocal.length + 1) = idx - GLocal.length := by omega
-    rw [List.length_cons, h1]
-    exact listGet?_append_drop GLocal GRest idx (Nat.le_of_succ_le_succ hi)
+public theorem listGet?_append_drop {α : Type}
+    (GLocal GRest : List α) (idx : Nat) (hi : GLocal.length ≤ idx) :
+    listGet? (GLocal ++ GRest) idx = listGet? GRest (idx - GLocal.length) :=
+  PassFlatKit.listGet?_append_drop GLocal GRest idx hi
 
 
 /-! ## WF of Wide Store Chain & Wrapper (`mkStoreChain`, `mkWideBody`, `mkWideWrapper`) -/
@@ -1480,13 +1475,8 @@ public theorem callsOk_mkDoWhileTail {allowed : List SigEntry} {exits : List Sym
 /-! ## Stack, Tuple & Store-Chain Semantic Helpers -/
 
 public theorem listGet?_eq_getElem? {α : Type} (l : List α) (i : Nat) :
-    listGet? l i = l[i]? := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons a xs ih =>
-    cases i with
-    | zero => rfl
-    | succ j => rw [listGet?_cons_succ_eq, List.getElem?_cons_succ]; exact ih j
+    listGet? l i = l[i]? :=
+  PassFlatKit.listGet?_eq_getElem? l i
 
 public theorem castTy_some_eq {f : Ty → Type} :
     {a b : Ty} → {v : f a} → {w : f b} →

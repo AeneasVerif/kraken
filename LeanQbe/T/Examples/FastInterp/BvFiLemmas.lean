@@ -10,6 +10,7 @@ public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
+import LeanQbe.T.Det.InlineDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
@@ -275,7 +276,7 @@ public theorem bv_solve_fi_base0_wp_of {M : Module} {Γ : Env}
       linkEntryEnv_entry (bvFiSpec_of_base0 bs1 bs2 n hfit)⟩
 
 /-- Parametric Level-A operational determinism corollary at base-0 over any closed `(M, Γ)`. -/
-public theorem bv_solve_fi_base0_detOutcome_of {M : Module} {Γ : Env}
+public theorem bv_solve_fi_base0_detOutcome_of {M : Module} [ModuleNoStackAlloc M] {Γ : Env}
     (hM : ModuleOk Γ M) (hExt : M.externs = []) (hEx : M.exits = [])
     (hFresh : "bv_solve_fi" ∉ M.names)
     (hExtMem : bvSolveBytesExtern.sig ∈ M.sigs)
@@ -287,8 +288,10 @@ public theorem bv_solve_fi_base0_detOutcome_of {M : Module} {Γ : Env}
     BvFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (bvFiModOf M) fuel bv_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (bvFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
+        .ok out.1 out.2 := by
+  haveI : ModuleNoStackAlloc (bvFiModOf M) :=
+    linkEntry_noStackAlloc bv_solve_fi bvSolveBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec (bvFiModOf_moduleOk hM hEx hFresh hExtMem hSpec) hExt
     (bvFiModOf_entry_mem M)
     (linkEntryEnv_entry (bvFiSpec_of_base0 bs1 bs2 n hfit))
 
@@ -319,8 +322,24 @@ public theorem bv_solve_fi_base0_detOutcome_pkg (pkg : KissatUnsatPkg)
     BvFiBase0Post bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (bvFiModOf (kbPlanLinkedMod pkg)) fuel bv_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec (kbPlanFiMod_moduleOk pkg hEntry hmod) rfl
+        .ok out.1 out.2 := by
+  have hKwf : ∀ fn ∈ kissatModule.fns, fn.Wf := fun fn hfn => full_moduleOk.wf_mem hfn
+  have hKPlan : (kissatModule.inlinePlan fullPlan).noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet
+      (Module.inlinePlan_opsDet fullPlan hKwf
+        (Module.opsDet_of_exprOpsDet hKwf (by t_kernel_rfl)))).noStackAlloc
+  have hBb : bitblastModule.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => (kbPlanFiMod_moduleOk pkg hEntry hmod).wf_mem
+        (List.mem_append_left _ (List.mem_append_right _ hfn))) (by t_kernel_rfl))).noStackAlloc
+  haveI : ModuleNoStackAlloc (kbPlanLinkedMod pkg) := by
+    refine ⟨?_⟩
+    simp only [kbPlanLinkedMod, bitblastPlanLinkedModOfPkg, hmod,
+      Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+    exact ⟨hKPlan, hBb⟩
+  haveI : ModuleNoStackAlloc (bvFiModOf (kbPlanLinkedMod pkg)) :=
+    linkEntry_noStackAlloc bv_solve_fi bvSolveBytesExtern (by t_kernel_rfl)
+  exact detOutcome_spec (kbPlanFiMod_moduleOk pkg hEntry hmod) rfl
     (bvFiModOf_entry_mem (kbPlanLinkedMod pkg))
     (linkEntryEnv_entry (bvFiSpec_of_base0 bs1 bs2 n hfit))
 

@@ -10,31 +10,12 @@ public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.MainCertSegApi
-import LeanQbeTest.T.GrindDirectLinarith.CertS00
-import LeanQbeTest.T.GrindDirectLinarith.CertS01
-import LeanQbeTest.T.GrindDirectLinarith.CertS02
-import LeanQbeTest.T.GrindDirectLinarith.CertS03
-import LeanQbeTest.T.GrindDirectLinarith.CertS04
-import LeanQbeTest.T.GrindDirectLinarith.CertS05
-import LeanQbeTest.T.GrindDirectLinarith.CertS06
-import LeanQbeTest.T.GrindDirectLinarith.CertS07
-import LeanQbeTest.T.GrindDirectLinarith.CertS08
-import LeanQbeTest.T.GrindDirectLinarith.CertS09
-import LeanQbeTest.T.GrindDirectLinarith.CertS10
-import LeanQbeTest.T.GrindDirectLinarith.CertS11
-import LeanQbeTest.T.GrindDirectLinarith.CertS12
-import LeanQbeTest.T.GrindDirectLinarith.CertS13
-import LeanQbeTest.T.GrindDirectLinarith.CertS14
-import LeanQbeTest.T.GrindDirectLinarith.CertS15
-import LeanQbeTest.T.GrindDirectLinarith.CertS16
-import LeanQbeTest.T.GrindDirectLinarith.CertS17
-import LeanQbeTest.T.GrindDirectLinarith.CertS18
-import LeanQbeTest.T.GrindDirectLinarith.CertS19
-import LeanQbeTest.T.GrindDirectLinarith.CertS20
-import LeanQbeTest.T.GrindDirectLinarith.CertS21
-import LeanQbeTest.T.GrindDirectLinarith.CertS22
-import LeanQbeTest.T.GrindDirectLinarith.CertS23
-import LeanQbeTest.T.GrindDirectLinarith.CertS24
+import LeanQbeTest.T.GrindDirectLinarith.CertG0
+import LeanQbeTest.T.GrindDirectLinarith.CertG1
+import LeanQbeTest.T.GrindDirectLinarith.CertG2
+import LeanQbeTest.T.GrindDirectLinarith.CertG3
+import LeanQbeTest.T.GrindDirectLinarith.CertG4
+import LeanQbeTest.T.GrindDirectLinarith.CertG5
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -68,31 +49,31 @@ open LeanQbe.T.Amd64.Native
 
 private noncomputable def lfkDirectGroups :
     List (CheckedSegGroup x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS00.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS01.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS02.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS03.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS04.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS05.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS06.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS07.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS08.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS09.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS10.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS11.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS12.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS13.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS14.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS15.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS16.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS17.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS18.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS19.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS20.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS21.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS22.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS23.grp,
-    LeanQbeTest.T.GrindDirectLinarith.CertS24.grp ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG0.grp00,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.grp01,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.grp02,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.grp03,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.grp04,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.grp05,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.grp06,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.grp07,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.grp08,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.grp09,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.grp10,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.grp11,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.grp12,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.grp13,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.grp14,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.grp15,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.grp16,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.grp17,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.grp18,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.grp19,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.grp20,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.grp21,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.grp22,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.grp23,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.grp24 ]
 
 private theorem lfkDirect_fns_eq :
     lfkDirectFlat.mod.fns = SegChunks.allFns (lfkDirectGroups.map (·.seg)) := by
@@ -112,41 +93,41 @@ private noncomputable def lfkDirectCert :
   LinkedCert.ofCheckedSegGroups lfkDirectGroups lfkDirect_fns_eq lfkDirect_chain lfkDirect_meta
 
 private noncomputable def segs0 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS00.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS01.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS02.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS03.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG0.seg00,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.seg01,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.seg02,
+    LeanQbeTest.T.GrindDirectLinarith.CertG0.seg03 ]
 
 private noncomputable def segs1 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS04.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS05.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS06.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS07.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG1.seg04,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.seg05,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.seg06,
+    LeanQbeTest.T.GrindDirectLinarith.CertG1.seg07 ]
 
 private noncomputable def segs2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS08.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS09.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS10.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS11.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG2.seg08,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.seg09,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.seg10,
+    LeanQbeTest.T.GrindDirectLinarith.CertG2.seg11 ]
 
 private noncomputable def segs3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS12.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS13.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS14.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS15.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG3.seg12,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.seg13,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.seg14,
+    LeanQbeTest.T.GrindDirectLinarith.CertG3.seg15 ]
 
 private noncomputable def segs4 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS16.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS17.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS18.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS19.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG4.seg16,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.seg17,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.seg18,
+    LeanQbeTest.T.GrindDirectLinarith.CertG4.seg19 ]
 
 private noncomputable def segs5 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [ LeanQbeTest.T.GrindDirectLinarith.CertS20.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS21.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS22.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS23.seg,
-    LeanQbeTest.T.GrindDirectLinarith.CertS24.seg ]
+  [ LeanQbeTest.T.GrindDirectLinarith.CertG5.seg20,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.seg21,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.seg22,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.seg23,
+    LeanQbeTest.T.GrindDirectLinarith.CertG5.seg24 ]
 
 private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
 private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)

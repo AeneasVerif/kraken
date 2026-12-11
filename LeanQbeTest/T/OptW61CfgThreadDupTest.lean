@@ -320,8 +320,9 @@ def fourInstrJnzLatch : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
 #guard countBlocks (reifyFunc (Func.tailDup fourInstrJnzLatch { maxLatchInstrs := 3 })) ==
   countBlocks (reifyFunc fourInstrJnzLatch)
 
-/-- `4`-predecessor `.jnz` loop latch: blocked at `maxLatchPreds := 3`, allowed under default
-`maxLatchPreds := 8` (when `maxLatchInstrs := 2`). -/
+/-- `4`-predecessor `.jnz` loop latch with a bare `.jnz` jump arm: blocked under default
+`maxLatchPreds := 2` / `allowBareJnzLatch := false` and at `maxLatchPreds := 3`, and allowed
+at `maxLatchPreds := 8, allowBareJnzLatch := true` (when `maxLatchInstrs := 2`). -/
 def fourPredJnzLatch : Func [i64, i64] [i64] := fun _ _ (tag, x, ()) =>
   .group (sig := [[i64, i64], [i64]])
     (fun (hdr, exitB, ()) =>
@@ -354,10 +355,18 @@ def fourPredJnzLatch : Func [i64, i64] [i64] := fun _ _ (tag, x, ()) =>
         .ret (.var r3, ())) .nil))
     (fun (hdr, _, ()) => .jump hdr (.var x, .imm 0, ()))
 
-#guard countBlocks
-    (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2, maxLatchPreds := 3 })) ==
+#guard countBlocks (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2 })) ==
   countBlocks (reifyFunc fourPredJnzLatch)
-#guard countBlocks (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2 })) <
+#guard countBlocks
+    (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2, maxLatchPreds := 8 })) ==
+  countBlocks (reifyFunc fourPredJnzLatch)
+#guard countBlocks
+    (reifyFunc (Func.tailDup fourPredJnzLatch
+      { maxLatchInstrs := 2, maxLatchPreds := 3, allowBareJnzLatch := true })) ==
+  countBlocks (reifyFunc fourPredJnzLatch)
+#guard countBlocks
+    (reifyFunc (Func.tailDup fourPredJnzLatch
+      { maxLatchInstrs := 2, maxLatchPreds := 8, allowBareJnzLatch := true })) <
   countBlocks (reifyFunc fourPredJnzLatch)
 
 /-! ## 3. Formal Soundness Proofs (`Wf`, `Func.spec`, `callsOk`) -/
@@ -443,13 +452,12 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
   | some f =>
     let (okX, nodesX, jnzX) := midCheckIr LegalTarget.x64 f
     let (okA, nodesA, jnzA) := midCheckIr LegalTarget.aarch64 f
-    -- `OPT-14` tight duplicates one 1-insn `.jnz` latch in `plain_prop_lit`; Wave D `F2`
-    -- loop-invariant callee-saved promotion + cold spill sinking puts x64 insns at `368`,
-    -- spSt `24`.
+    -- `OPT-14` tight + `WAVE9-KISSAT-1` + `INL-2` places `plain_prop_lit` at
+    -- `irX=(375,46)`, `irA=(373,46)`, `x64Ins=330`, `spSt=21`.
     match flatCompileX64Lines f with
     | .ok lines =>
-      okX && okA && nodesX ≤ 322 && jnzX ≤ 37 && nodesA ≤ 322 && jnzA ≤ 37 &&
-        countX64Insns lines ≤ 368 && countX64SpSt lines ≤ 24
+      okX && okA && nodesX ≤ 375 && jnzX ≤ 46 && nodesA ≤ 373 && jnzA ≤ 46 &&
+        countX64Insns lines ≤ 330 && countX64SpSt lines ≤ 21
     | .error _ => false
   | none => false
 

@@ -12,6 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -613,23 +614,9 @@ mutual
     match e with
     | .thisExpr => { sc with needsThis := true }
     | .var nm => checkFreeIdentForImplicit env bound nm false sc
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .field s _ | .arrow s _ | .stdMove s | .optSome _ s
-    | .expErr _ _ s => scanImplicitExpr env bound s sc
-    | .expOk _ _ (some s) => scanImplicitExpr env bound s sc
-    | .binary _ l r | .index l r | .spanMake _ l r =>
-      scanImplicitExpr env bound r (scanImplicitExpr env bound l sc)
-    | .ternary c t f =>
-      scanImplicitExpr env bound f
-        (scanImplicitExpr env bound t (scanImplicitExpr env bound c sc))
     | .call [nm] false args =>
       let sc1 := checkFreeIdentForImplicit env bound nm true sc
       args.foldl (fun acc a => scanImplicitExpr env bound a acc) sc1
-    | .call _ _ args | .ctorCall _ args | .stdCall _ _ args | .tupleLit args =>
-      args.foldl (fun acc a => scanImplicitExpr env bound a acc) sc
-    | .callExpr c args | .methodCall c _ args | .arrowMethodCall c _ args =>
-      args.foldl (fun acc a => scanImplicitExpr env bound a acc)
-        (scanImplicitExpr env bound c sc)
     | .lambda _ innerCaps innerPs _ _ innerBody =>
       let sc1 := innerCaps.foldl (fun acc c => match c with
         | .byVal nm | .byRef nm => checkFreeIdentForImplicit env bound nm false acc
@@ -641,15 +628,14 @@ mutual
         | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => b.insert nm
         | .thisCap => b) innerBnd1
       (scanImplicitStmtList env innerBnd2 innerBody sc1).1
-    | _ => sc
+    | other => AstMap.foldExprChildren (fun acc a => scanImplicitExpr env bound a acc) sc other
 
   private partial def scanImplicitLVal (env : LambdaEnv) (bound : Std.HashSet String)
       (lv : CppLVal) (sc : ImplicitScan) : ImplicitScan :=
     match lv with
     | .var nm => checkFreeIdentForImplicit env bound nm false sc
-    | .deref p | .arrow p _ | .exprDot p _ => scanImplicitExpr env bound p sc
-    | .index a i => scanImplicitExpr env bound i (scanImplicitExpr env bound a sc)
     | .dot b _ => scanImplicitLVal env bound b sc
+    | other => AstMap.foldLValExprs (fun acc a => scanImplicitExpr env bound a acc) sc other
 
   private partial def scanImplicitStmtList (env : LambdaEnv) (bound0 : Std.HashSet String)
       (ss : List CppStmt) (sc0 : ImplicitScan) : ImplicitScan × Std.HashSet String :=
@@ -657,77 +643,15 @@ mutual
 
   private partial def scanImplicitStmt (env : LambdaEnv) (bound : Std.HashSet String)
       (s : CppStmt) (sc : ImplicitScan) : ImplicitScan × Std.HashSet String :=
-    match s with
-    | .block ss =>
-      let (sc', _) := scanImplicitStmtList env bound ss sc
-      (sc', bound)
-    | .decl _ nm init =>
-      let sc' := match init with
-        | .zeroInit => sc
-        | .expr e => scanImplicitExpr env bound e sc
-        | .ctorArgs es => es.foldl (fun acc a => scanImplicitExpr env bound a acc) sc
-      (sc', bound.insert nm)
-    | .autoDecl _ nm e =>
-      (scanImplicitExpr env bound e sc, bound.insert nm)
-    | .structBindDecl _ _ vars e =>
-      let sc' := scanImplicitExpr env bound e sc
-      let bnd' := vars.foldl (fun b v => if v.isDiscard then b else b.insert v.name) bound
-      (sc', bnd')
-    | .ctorDecl _ nm args =>
-      let sc' := args.foldl (fun acc a => scanImplicitExpr env bound a acc) sc
-      (sc', bound.insert nm)
-    | .assign lv _ rhs =>
-      (scanImplicitExpr env bound rhs (scanImplicitLVal env bound lv sc), bound)
-    | .incDec lv _ => (scanImplicitLVal env bound lv sc, bound)
-    | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-    | .staticAssertStmt e _ | .tryVoidStmt e =>
-      (scanImplicitExpr env bound e sc, bound)
-    | .tryStmt _ nm e =>
-      (scanImplicitExpr env bound e sc, bound.insert nm)
-    | .callStmt tgts fn isG args =>
-      let sc1 := match fn, isG with
-        | [nm], false => checkFreeIdentForImplicit env bound nm true sc
-        | _, _ => sc
-      let sc2 := args.foldl (fun acc a => scanImplicitExpr env bound a acc) sc1
-      let (sc3, bnd3) := tgts.foldl (fun (a, b) t => match t with
-        | .decl _ nm => (a, b.insert nm)
-        | .lval lv => (scanImplicitLVal env b lv a, b)
-        | .discard => (a, b)) (sc2, bound)
-      (sc3, bnd3)
-    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let sc1 := scanImplicitExpr env bound c sc
-      let (sc2, _) := scanImplicitStmt env bound t sc1
-      let sc3 := match e? with
-        | some el => (scanImplicitStmt env bound el sc2).1
-        | none => sc2
-      (sc3, bound)
-    | .whileStmt c b | .doWhileStmt b c =>
-      let sc1 := scanImplicitExpr env bound c sc
-      let (sc2, _) := scanImplicitStmt env bound b sc1
-      (sc2, bound)
-    | .forStmt i? c? st? b =>
-      let (sc1, fBnd) := match i? with
-        | some (.block ss) => scanImplicitStmtList env bound ss sc
-        | some i => scanImplicitStmt env bound i sc
-        | none => (sc, bound)
-      let sc2 := match c? with | some c => scanImplicitExpr env fBnd c sc1 | none => sc1
-      let sc3 := match st? with | some st => (scanImplicitStmt env fBnd st sc2).1 | none => sc2
-      let (sc4, _) := scanImplicitStmt env fBnd b sc3
-      (sc4, bound)
-    | .rangeFor _ nm r b =>
-      let sc1 := scanImplicitExpr env bound r sc
-      let (sc2, _) := scanImplicitStmt env (bound.insert nm) b sc1
-      (sc2, bound)
-    | .switchStmt scrut arms =>
-      let sc1 := scanImplicitExpr env bound scrut sc
-      let sc2 := arms.foldl (fun acc arm =>
-        let a1 := arm.vals.foldl (fun x v => scanImplicitExpr env bound v x) acc
-        (scanImplicitStmtList env bound arm.body a1).1) sc1
-      (sc2, bound)
-    | .retStmt es =>
-      (es.foldl (fun acc a => scanImplicitExpr env bound a acc) sc, bound)
-    | .labelStmt _ inner => scanImplicitStmt env bound inner sc
-    | _ => (sc, bound)
+    let sc0 := match s with
+      | .callStmt _ [nm] false _ => checkFreeIdentForImplicit env bound nm true sc
+      | _ => sc
+    AstMap.foldStmtScoped
+      (fun b acc e => scanImplicitExpr env b e acc)
+      (fun b acc lv => scanImplicitLVal env b lv acc)
+      (fun b acc st => scanImplicitStmt env b st acc)
+      (fun b acc ss => scanImplicitStmtList env b ss acc)
+      bound sc0 s
 end
 
 private structure BodyRewriteCfg : Type where
@@ -755,19 +679,6 @@ mutual
           else .var nm
         | none => .var nm
       else .var nm
-    | .cast ty s => .cast ty (rewriteCapExpr cfg bound s)
-    | .staticCast ty s => .staticCast ty (rewriteCapExpr cfg bound s)
-    | .reinterpretCast ty s => .reinterpretCast ty (rewriteCapExpr cfg bound s)
-    | .sizeofExpr s => .sizeofExpr (rewriteCapExpr cfg bound s)
-    | .unary op s => .unary op (rewriteCapExpr cfg bound s)
-    | .binary op l r =>
-      .binary op (rewriteCapExpr cfg bound l) (rewriteCapExpr cfg bound r)
-    | .ternary c t f =>
-      .ternary (rewriteCapExpr cfg bound c) (rewriteCapExpr cfg bound t)
-        (rewriteCapExpr cfg bound f)
-    | .field b fld => .field (rewriteCapExpr cfg bound b) fld
-    | .arrow p fld => .arrow (rewriteCapExpr cfg bound p) fld
-    | .index a i => .index (rewriteCapExpr cfg bound a) (rewriteCapExpr cfg bound i)
     | .call [nm] false args =>
       let args' := args.map (rewriteCapExpr cfg bound)
       if bound.contains nm then .call [nm] false args'
@@ -788,23 +699,7 @@ mutual
             else .call [nm] false args'
         | none => .call [nm] false args'
       else .call [nm] false args'
-    | .call fn isG args => .call fn isG (args.map (rewriteCapExpr cfg bound))
-    | .callExpr c args =>
-      .callExpr (rewriteCapExpr cfg bound c) (args.map (rewriteCapExpr cfg bound))
-    | .methodCall o m args =>
-      .methodCall (rewriteCapExpr cfg bound o) m (args.map (rewriteCapExpr cfg bound))
-    | .arrowMethodCall p m args =>
-      .arrowMethodCall (rewriteCapExpr cfg bound p) m (args.map (rewriteCapExpr cfg bound))
-    | .ctorCall ty args => .ctorCall ty (args.map (rewriteCapExpr cfg bound))
-    | .stdMove s => .stdMove (rewriteCapExpr cfg bound s)
-    | .stdCall fn ts args => .stdCall fn ts (args.map (rewriteCapExpr cfg bound))
-    | .optSome t v => .optSome t (rewriteCapExpr cfg bound v)
-    | .expOk t1 t2 v? => .expOk t1 t2 (v?.map (rewriteCapExpr cfg bound))
-    | .expErr t1 t2 v => .expErr t1 t2 (rewriteCapExpr cfg bound v)
-    | .spanMake t p n =>
-      .spanMake t (rewriteCapExpr cfg bound p) (rewriteCapExpr cfg bound n)
-    | .tupleLit es => .tupleLit (es.map (rewriteCapExpr cfg bound))
-    | other => other
+    | other => AstMap.mapExprChildrenM (m := Id) (rewriteCapExpr cfg bound) other
 
   private partial def rewriteCapLVal (cfg : BodyRewriteCfg) (bound : Std.HashSet String)
       (lv : CppLVal) : CppLVal :=
@@ -821,11 +716,8 @@ mutual
           else .var nm
         | none => .var nm
       else .var nm
-    | .deref p => .deref (rewriteCapExpr cfg bound p)
-    | .arrow p fld => .arrow (rewriteCapExpr cfg bound p) fld
-    | .index a i => .index (rewriteCapExpr cfg bound a) (rewriteCapExpr cfg bound i)
     | .dot b fld => .dot (rewriteCapLVal cfg bound b) fld
-    | .exprDot b fld => .exprDot (rewriteCapExpr cfg bound b) fld
+    | other => AstMap.mapLValExprsM (m := Id) (rewriteCapExpr cfg bound) other
 
   private partial def rewriteCapStmtList (cfg : BodyRewriteCfg) (bound0 : Std.HashSet String)
       (ss : List CppStmt) : List CppStmt × Std.HashSet String :=
@@ -835,79 +727,8 @@ mutual
 
   private partial def rewriteCapStmt (cfg : BodyRewriteCfg) (bound : Std.HashSet String)
       (s : CppStmt) : CppStmt × Std.HashSet String :=
-    match s with
-    | .block ss => (.block (rewriteCapStmtList cfg bound ss).1, bound)
-    | .decl ty nm init =>
-      let init' := match init with
-        | .zeroInit => CppInitVal.zeroInit
-        | .expr e => .expr (rewriteCapExpr cfg bound e)
-        | .ctorArgs es => .ctorArgs (es.map (rewriteCapExpr cfg bound))
-      (.decl ty nm init', bound.insert nm)
-    | .autoDecl ty nm e =>
-      (.autoDecl ty nm (rewriteCapExpr cfg bound e), bound.insert nm)
-    | .structBindDecl isC isR vars e =>
-      let e' := rewriteCapExpr cfg bound e
-      let bnd' := vars.foldl (fun b v => if v.isDiscard then b else b.insert v.name) bound
-      (.structBindDecl isC isR vars e', bnd')
-    | .ctorDecl ty nm args =>
-      (.ctorDecl ty nm (args.map (rewriteCapExpr cfg bound)), bound.insert nm)
-    | .assign lv op? rhs =>
-      (.assign (rewriteCapLVal cfg bound lv) op? (rewriteCapExpr cfg bound rhs), bound)
-    | .incDec lv isInc => (.incDec (rewriteCapLVal cfg bound lv) isInc, bound)
-    | .exprStmt e => (.exprStmt (rewriteCapExpr cfg bound e), bound)
-    | .callStmt tgts fn isG args =>
-      let args' := args.map (rewriteCapExpr cfg bound)
-      let (tgts', bnd') := tgts.foldl (fun (ts, b) t => match t with
-        | .decl dty nm => (ts ++ [.decl dty nm], b.insert nm)
-        | .lval lv => (ts ++ [.lval (rewriteCapLVal cfg b lv)], b)
-        | .discard => (ts ++ [.discard], b)) ([], bound)
-      (.callStmt tgts' fn isG args', bnd')
-    | .ifStmt c t e? =>
-      (.ifStmt (rewriteCapExpr cfg bound c) (rewriteCapStmt cfg bound t).1
-        (e?.map fun el => (rewriteCapStmt cfg bound el).1), bound)
-    | .ifConstexprStmt c t e? =>
-      (.ifConstexprStmt (rewriteCapExpr cfg bound c) (rewriteCapStmt cfg bound t).1
-        (e?.map fun el => (rewriteCapStmt cfg bound el).1), bound)
-    | .whileStmt c b =>
-      (.whileStmt (rewriteCapExpr cfg bound c) (rewriteCapStmt cfg bound b).1, bound)
-    | .doWhileStmt b c =>
-      (.doWhileStmt (rewriteCapStmt cfg bound b).1 (rewriteCapExpr cfg bound c), bound)
-    | .forStmt i? c? st? b =>
-      let (i'?, fBnd) := match i? with
-        | some (.block ss) =>
-          let (ss', b') := rewriteCapStmtList cfg bound ss
-          (some (.block ss'), b')
-        | some i =>
-          let (i', b') := rewriteCapStmt cfg bound i
-          (some i', b')
-        | none => (none, bound)
-      let c'? := c?.map (rewriteCapExpr cfg fBnd)
-      let st'? := st?.map fun st => (rewriteCapStmt cfg fBnd st).1
-      let b' := (rewriteCapStmt cfg fBnd b).1
-      (.forStmt i'? c'? st'? b', bound)
-    | .rangeFor ty nm r b =>
-      let r' := rewriteCapExpr cfg bound r
-      let b' := (rewriteCapStmt cfg (bound.insert nm) b).1
-      (.rangeFor ty nm r' b', bound)
-    | .switchStmt scrut arms =>
-      let scrut' := rewriteCapExpr cfg bound scrut
-      let arms' := arms.map fun arm => {
-        arm with
-        vals := arm.vals.map (rewriteCapExpr cfg bound)
-        body := (rewriteCapStmtList cfg bound arm.body).1
-      }
-      (.switchStmt scrut' arms', bound)
-    | .retStmt es => (.retStmt (es.map (rewriteCapExpr cfg bound)), bound)
-    | .labelStmt l inner =>
-      let (inner', bnd') := rewriteCapStmt cfg bound inner
-      (.labelStmt l inner', bnd')
-    | .assumeStmt c => (.assumeStmt (rewriteCapExpr cfg bound c), bound)
-    | .checkStmt c ln => (.checkStmt (rewriteCapExpr cfg bound c) ln, bound)
-    | .assertStmt c ln => (.assertStmt (rewriteCapExpr cfg bound c) ln, bound)
-    | .staticAssertStmt c m => (.staticAssertStmt (rewriteCapExpr cfg bound c) m, bound)
-    | .tryStmt ty nm e => (.tryStmt ty nm (rewriteCapExpr cfg bound e), bound.insert nm)
-    | .tryVoidStmt e => (.tryVoidStmt (rewriteCapExpr cfg bound e), bound)
-    | other => (other, bound)
+    AstMap.mapStmtScoped (rewriteCapExpr cfg) (rewriteCapLVal cfg)
+      (rewriteCapStmt cfg) (rewriteCapStmtList cfg) bound s
 end
 
 /-! ## Return-Type Deduction over Concrete / Rewritten Bodies -/
@@ -1343,41 +1164,10 @@ mutual
     match e with
     | .lambda defCap caps ps rt? isMut body =>
       desugarLambdaNode env defCap caps ps rt? isMut body
-    | .cast ty s => pure (.cast ty (← desugarExpr env s))
-    | .staticCast ty s => pure (.staticCast ty (← desugarExpr env s))
-    | .reinterpretCast ty s => pure (.reinterpretCast ty (← desugarExpr env s))
-    | .sizeofExpr s => pure (.sizeofExpr (← desugarExpr env s))
-    | .unary op s => pure (.unary op (← desugarExpr env s))
-    | .binary op l r => pure (.binary op (← desugarExpr env l) (← desugarExpr env r))
-    | .ternary c t f =>
-      pure (.ternary (← desugarExpr env c) (← desugarExpr env t) (← desugarExpr env f))
-    | .field b fld => pure (.field (← desugarExpr env b) fld)
-    | .arrow p fld => pure (.arrow (← desugarExpr env p) fld)
-    | .index a i => pure (.index (← desugarExpr env a) (← desugarExpr env i))
-    | .call fn isG args => pure (.call fn isG (← args.mapM (desugarExpr env)))
-    | .callExpr c args => pure (.callExpr (← desugarExpr env c) (← args.mapM (desugarExpr env)))
-    | .methodCall o m args =>
-      pure (.methodCall (← desugarExpr env o) m (← args.mapM (desugarExpr env)))
-    | .arrowMethodCall p m args =>
-      pure (.arrowMethodCall (← desugarExpr env p) m (← args.mapM (desugarExpr env)))
-    | .ctorCall ty args => pure (.ctorCall ty (← args.mapM (desugarExpr env)))
-    | .stdMove s => pure (.stdMove (← desugarExpr env s))
-    | .stdCall fn ts args => pure (.stdCall fn ts (← args.mapM (desugarExpr env)))
-    | .optSome t v => pure (.optSome t (← desugarExpr env v))
-    | .expOk t1 t2 v? => pure (.expOk t1 t2 (← v?.mapM (desugarExpr env)))
-    | .expErr t1 t2 v => pure (.expErr t1 t2 (← desugarExpr env v))
-    | .spanMake t p n => pure (.spanMake t (← desugarExpr env p) (← desugarExpr env n))
-    | .tupleLit es => pure (.tupleLit (← es.mapM (desugarExpr env)))
-    | other => pure other
+    | other => AstMap.mapExprChildrenM (desugarExpr env) other
 
-  private partial def desugarLVal (env : LambdaEnv) (lv : CppLVal) : LambdaM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← desugarExpr env p))
-    | .arrow p fld => pure (.arrow (← desugarExpr env p) fld)
-    | .index a i => pure (.index (← desugarExpr env a) (← desugarExpr env i))
-    | .dot b fld => pure (.dot (← desugarLVal env b) fld)
-    | .exprDot b fld => pure (.exprDot (← desugarExpr env b) fld)
+  private partial def desugarLVal (env : LambdaEnv) (lv : CppLVal) : LambdaM CppLVal :=
+    AstMap.mapLValExprsM (desugarExpr env) lv
 
   private partial def desugarStmtList (env0 : LambdaEnv) (ss : List CppStmt) :
       LambdaM (List CppStmt × LambdaEnv) := do
@@ -1454,11 +1244,6 @@ mutual
                              moveOnlyClasses := st'.moveOnlyClasses }
       let rty := (resolveTypeInScope env'.sym env'.curNs env'.curUsings ty).toOption.getD ty
       pure (.ctorDecl ty nm args', env'.pushLocal { name := nm, ty := rty })
-    | .assign lv op? rhs =>
-      pure (.assign (← desugarLVal env lv) op? (← desugarExpr env rhs), env)
-    | .incDec lv isInc =>
-      pure (.incDec (← desugarLVal env lv) isInc, env)
-    | .exprStmt e => pure (.exprStmt (← desugarExpr env e), env)
     | .callStmt tgts fn isG args =>
       let args' ← args.mapM (desugarExpr env)
       let mut tgts' : List CppCallTarget := []
@@ -1472,21 +1257,6 @@ mutual
         | .lval lv => tgts' := tgts' ++ [.lval (← desugarLVal next lv)]
         | .discard => tgts' := tgts' ++ [.discard]
       pure (.callStmt tgts' fn isG args', next)
-    | .ifStmt c t e? =>
-      let c' ← desugarExpr env c
-      let (t', _) ← desugarStmt env t
-      let e'? ← e?.mapM fun el => do pure (← desugarStmt env el).1
-      pure (.ifStmt c' t' e'?, env)
-    | .ifConstexprStmt c t e? =>
-      let c' ← desugarExpr env c
-      let (t', _) ← desugarStmt env t
-      let e'? ← e?.mapM fun el => do pure (← desugarStmt env el).1
-      pure (.ifConstexprStmt c' t' e'?, env)
-    | .whileStmt c b =>
-      pure (.whileStmt (← desugarExpr env c) (← desugarStmt env b).1, env)
-    | .doWhileStmt b c =>
-      let (b', _) ← desugarStmt env b
-      pure (.doWhileStmt b' (← desugarExpr env c), env)
     | .forStmt i? c? st? b =>
       let (i'?, fEnv) ← match i? with
         | some (.block ss) =>
@@ -1525,20 +1295,17 @@ mutual
         let (body', _) ← desugarStmtList env arm.body
         pure { arm with vals := vals', body := body' }
       pure (.switchStmt scrut' arms', env)
-    | .retStmt es => pure (.retStmt (← es.mapM (desugarExpr env)), env)
     | .labelStmt l inner =>
       let (inner', next) ← desugarStmt env inner
       pure (.labelStmt l inner', next)
-    | .assumeStmt c => pure (.assumeStmt (← desugarExpr env c), env)
-    | .checkStmt c ln => pure (.checkStmt (← desugarExpr env c) ln, env)
-    | .assertStmt c ln => pure (.assertStmt (← desugarExpr env c) ln, env)
-    | .staticAssertStmt c m => pure (.staticAssertStmt (← desugarExpr env c) m, env)
     | .tryStmt ty nm e =>
       let e' ← desugarExpr env e
       let rty := (resolveTypeInScope env.sym env.curNs env.curUsings ty).toOption.getD ty
       pure (.tryStmt ty nm e', env.pushLocal { name := nm, ty := rty })
-    | .tryVoidStmt e => pure (.tryVoidStmt (← desugarExpr env e), env)
-    | other => pure (other, env)
+    | other =>
+      let s' ← AstMap.mapStmtChildrenM (desugarExpr env) (desugarLVal env)
+        (fun st => do pure (← desugarStmt env st).1) other
+      pure (s', env)
 end
 
 /-! ## Top-Level Unit Traversal & `auto` Function Return Deduction -/
@@ -1591,6 +1358,19 @@ def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
             }
             initClsDecls := initClsDecls.insert clsCanon { cd with methods := cd.methods ++ [md] }
   let runUnit : LambdaM (List CppDecl) := do
+    let mkOutOfLineEnv (qc : List String) (retTy : QualType) (ps : List ParamDecl) :
+        LambdaM LambdaEnv := do
+      let st ← get
+      let clsCanon := qc.headD ""
+      let ci? := st.sym.classes.get? clsCanon
+      let cNs := ci?.map (·.nsPath) |>.getD []
+      let cUs := (st.sym.activeUsings cNs).merge
+        { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
+      pure {
+        sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
+        curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
+        locals := mkParamLocals st.sym retTy ps
+      }
     let mut out : List CppDecl := []
     for (d : CppDecl) in unit0.decls do
       modify fun s => { s with emittedClasses := [] }
@@ -1709,46 +1489,17 @@ def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
           let b' ← od.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.operatorDecl { od with body := b' })
         | .outOfLineCtor qc ctor => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-            locals := mkParamLocals st.sym (QualType.plain .void) ctor.params
-          }
+          let env ← mkOutOfLineEnv qc (QualType.plain .void) ctor.params
           let ins' ← ctor.inits.mapM fun mi => do
             pure { mi with args := ← mi.args.mapM (desugarExpr env) }
           let b' ← ctor.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineCtor qc { ctor with inits := ins', body := b' })
         | .outOfLineDtor qc dtor => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-          }
+          let env ← mkOutOfLineEnv qc (QualType.plain .void) []
           let b' ← dtor.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineDtor qc { dtor with body := b' })
         | .outOfLineAssignOp qc aop => do
-          let st ← get
-          let clsCanon := qc.headD ""
-          let ci? := st.sym.classes.get? clsCanon
-          let cNs := ci?.map (·.nsPath) |>.getD []
-          let cUs := (st.sym.activeUsings cNs).merge
-            { typeAliases := ci?.map (·.typeAliases) |>.getD {} }
-          let env : LambdaEnv := {
-            sym := st.sym, clsDecls := st.clsDecls, moveOnlyClasses := st.moveOnlyClasses
-            curNs := cNs, curUsings := cUs, enclosingClass? := some (clsCanon, false)
-            locals := mkParamLocals st.sym aop.retTy [aop.param]
-          }
+          let env ← mkOutOfLineEnv qc aop.retTy [aop.param]
           let b' ← aop.body.mapM fun b => do pure (← desugarStmtList env b).1
           pure (.outOfLineAssignOp qc { aop with body := b' })
         | other => pure other

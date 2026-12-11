@@ -486,11 +486,9 @@ public theorem matchAffineBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (L
   | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
     dsimp only [matchAffineBody] at hm; cases hm
 
-public theorem listGet?_eq_getElem? {α : Type} : (xs : List α) → (i : Nat) →
-    listGet? xs i = xs[i]?
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, i + 1 => listGet?_eq_getElem? xs i
+public theorem listGet?_eq_getElem? {α : Type} (xs : List α) (i : Nat) :
+    listGet? xs i = xs[i]? :=
+  PassFlatKit.listGet?_eq_getElem? xs i
 
 private theorem pushTypes_singleton (t : Ty) (G : List Ty) : pushTypes [t] G = t :: G := rfl
 

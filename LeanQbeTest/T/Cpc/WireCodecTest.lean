@@ -15,6 +15,8 @@ import LeanQbe.T.Examples.Cpc.Stage1.Holes
 import LeanQbe.T.Examples.Cpc.Stage1.Lower
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.Examples.Cpc.Audit
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 meta import Lean
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
@@ -126,11 +128,7 @@ private def putU32LE (ba : ByteArray) (byteOff : Nat) (w : UInt32) : ByteArray :
   | _, _, _ => false
 #guard limbsToSmtString? [0x30000] == none
 
-private def mkStep (op : StepOp) (concl : TermId)
-    (prems : Array FactId := #[]) (args : Array UInt32 := #[]) : StepRec :=
-  { header := { opc := op.toUInt16, flags := stepFlagNone, concl,
-                nPrem := UInt32.ofNat prems.size, nArg := UInt32.ofNat args.size },
-    prems, args }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkStep)
 
 /-- Hand-assembled valid `Prob` + `Cert` pair (`p ∧ ¬p ⊢ false`) with odd `nPool` / `nAsserts` /
 `stepWords` / `auxBytes` and `CERT.NODEX` exercising 8-byte alignment zero-padding everywhere. -/

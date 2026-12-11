@@ -6,13 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.Base
-import LeanQbe.T.AbiLemmas
-import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.Cells
+public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
@@ -31,7 +28,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reorder
 
 open Std.ExtHashMap
-open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -40,114 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 
-/-! ## 1. `array (t := i32)` ↔ `array64` Pair Reinterpretation -/
-
-/-- Pack adjacent `u32` pairs into little-endian `u64` words. -/
-@[expose] public def packPairs64 : List (BitVec 32) → List (BitVec 64)
-  | [] => []
-  | lo :: hi :: rest => ((hi.setWidth 64 <<< 32) ||| lo.setWidth 64) :: packPairs64 rest
-  | [_] => []
-
-/-- Unpack `u64` words back into little-endian `u32` pairs. -/
-@[expose] public def unpackPairs32 : List (BitVec 64) → List (BitVec 32)
-  | [] => []
-  | w :: rest => w.setWidth 32 :: (w >>> 32).setWidth 32 :: unpackPairs32 rest
-
-public theorem packPairs64_length : ∀ xs : List (BitVec 32),
-    (packPairs64 xs).length = xs.length / 2
-  | [] => rfl
-  | [_] => by simp [packPairs64]
-  | _ :: _ :: rest => by
-    simp only [packPairs64, List.length_cons, packPairs64_length rest]; omega
-
-public theorem unpackPairs32_length (ys : List (BitVec 64)) :
-    (unpackPairs32 ys).length = 2 * ys.length := by
-  induction ys with
-  | nil => rfl
-  | cons _ _ ih => simp only [unpackPairs32, List.length_cons, ih]; omega
-
-private theorem toBytes_8_split (w : BitVec 64) :
-    Int.toBytes 8 (w.toNat : Int) =
-      Int.toBytes 4 ((w.setWidth 32).toNat : Int) ++
-        Int.toBytes 4 (((w >>> 32).setWidth 32).toNat : Int) := by
-  have hw0 : ((w.setWidth 32).toNat : Int) = (w.toNat : Int) % (2 : Int) ^ (8 * 4) := by
-    simp only [BitVec.toNat_setWidth]; omega
-  have hw1 : (((w >>> 32).setWidth 32).toNat : Int) =
-      ((w.toNat : Int) / (2 : Int) ^ 32) % (2 : Int) ^ (8 * 4) := by
-    simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
-  rw [hw0, hw1, Int.toBytes_emod (n := 4) (x := (w.toNat : Int)),
-    Int.toBytes_emod (n := 4) (x := (w.toNat : Int) / (2 : Int) ^ 32)]
-  have hd : ∀ k : Int, (((k / 256) / 256) / 256) / 256 = k / (2 : Int) ^ 32 := fun k => by omega
-  simp only [Int.toBytes, Int.take, List.cons_append, List.nil_append, hd]
-
-private theorem cell_i32_eq_int4 (a : BitVec 64) (v : BitVec 32) :
-    cell (t := i32) a v = int4 a (v.setWidth 64) := by
-  unfold cell int4
-  simp only [Ty.bytes, Ty.size, toBits, BitVec.setWidth_eq]
-  congr 2
-  rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := ((v.setWidth 64).toNat : Int))]
-  congr 1; dsimp only [Int.take]
-  simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul, BitVec.toInt_eq_msb_cond,
-    BitVec.toNat_setWidth]
-  have hlt : 0 ≤ (v.toNat : Int) ∧ (v.toNat : Int) < (2 ^ 32 : Int) :=
-    ⟨Int.natCast_nonneg _, by exact_mod_cast v.isLt⟩
-  have hlt64 : v.toNat < 2 ^ 64 := Nat.lt_trans v.isLt (by decide)
-  rw [Nat.mod_eq_of_lt hlt64]
-  cases v.msb
-  · simp
-  · simp only [↓reduceIte, Int.natCast_pow, Int.cast_ofNat_Int]; omega
-
-private theorem cell64_eq_cell_i32_pair (a w : BitVec 64) :
-    cell64 a w =
-      (cell (t := i32) a (w.setWidth 32) ⋆ cell (t := i32) (a + 4) ((w >>> 32).setWidth 32)) := by
-  rw [cell64_eq_word8, word8_eq_int4_sep, cell_i32_eq_int4, cell_i32_eq_int4,
-    int4_setWidth32, int4_setWidth32]
-  have hdrop : (Int.toBytes 8 (w.toNat : Int)).drop 4 =
-      Int.toBytes 4 ((w >>> 32).toNat : Int) := by
-    have h1 : (((w >>> 32).setWidth 32).toNat : Int) =
-        ((w >>> 32).toNat : Int) % (2 : Int) ^ (8 * 4) := by
-      simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
-    rw [toBytes_8_split, List.drop_left' (by simp [Int.toBytes_length]), h1, Int.toBytes_emod]
-  unfold int4; rw [hdrop]
-
-private theorem pack_pair_word (lo hi : BitVec 32) :
-    let w : BitVec 64 := (hi.setWidth 64 <<< 32) ||| lo.setWidth 64
-    w.setWidth 32 = lo ∧ (w >>> 32).setWidth 32 = hi := by
-  dsimp only; constructor <;> (apply BitVec.eq_of_getElem_eq; intro k hk; grind)
-
-public theorem array_i32_eq_array64_pack (a : BitVec 64) (xs : List (BitVec 32))
-    (heven : xs.length % 2 = 0) :
-    array (t := i32) a xs = array64 a (packPairs64 xs) := by
-  match xs with
-  | [] => rfl
-  | [_] => simp at heven
-  | lo :: hi :: rest =>
-    have hrest : rest.length % 2 = 0 := by simp at heven; omega
-    have hlo : (((hi.setWidth 64 <<< 32) ||| lo.setWidth 64).setWidth 32) = lo :=
-      (pack_pair_word lo hi).1
-    have hhi : ((((hi.setWidth 64 <<< 32) ||| lo.setWidth 64) >>> 32).setWidth 32) = hi :=
-      (pack_pair_word lo hi).2
-    have hstep : a + BitVec.ofNat 64 (Ty.bytes i32) + BitVec.ofNat 64 (Ty.bytes i32) = a + 8 := by
-      change a + 4#64 + 4#64 = a + 8#64; bv_omega
-    have h4 : a + BitVec.ofNat 64 (Ty.bytes i32) = a + 4 := by
-      change a + 4#64 = a + 4; rfl
-    rw [array_cons, array_cons, packPairs64, array64_cons,
-      cell64_eq_cell_i32_pair, hlo, hhi, ← h4, hstep,
-      array_i32_eq_array64_pack (a + 8) rest hrest, sep_assoc]
-
-public theorem array64_eq_array_i32_unpack (a : BitVec 64) (ys : List (BitVec 64)) :
-    array64 a ys = array (t := i32) a (unpackPairs32 ys) := by
-  induction ys generalizing a with
-  | nil => rfl
-  | cons w rest ih =>
-    have hstep : a + BitVec.ofNat 64 (Ty.bytes i32) + BitVec.ofNat 64 (Ty.bytes i32) = a + 8 := by
-      change a + 4#64 + 4#64 = a + 8#64; bv_omega
-    have h4 : a + BitVec.ofNat 64 (Ty.bytes i32) = a + 4 := by
-      change a + 4#64 = a + 4; rfl
-    rw [array64_cons, cell64_eq_cell_i32_pair, unpackPairs32, array_cons, array_cons,
-      ← h4, hstep, ih (a + 8), sep_assoc]
-
-/-! ## 2. `WsortBounded` & Bit-Vector Index Helpers -/
+/-! ## 1. `WsortBounded` & Bit-Vector Index Helpers -/
 
 public theorem wb_zero (ws : List (BitVec 32)) (cv : Nat) : WsortBounded ws 0 cv :=
   fun _ hi => absurd hi (Nat.not_lt_zero _)
@@ -312,7 +201,7 @@ public theorem reorderMem_to_flat {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (htm : vs.tarjan_mark.length % 2 = 0) (htr : vs.tarjan_reach.length % 2 = 0)
     (hm : (ReorderMem hp h vs ⋆ R) m) :
     (ReorderFlatMem hp h vs.values vs.flags vs.arena vs.watch_vec vs.watch_stk vs.wsort
-      vs.q_prev vs.q_next vs.q_stamp (packPairs64 vs.tarjan_mark) (packPairs64 vs.tarjan_reach)
+      vs.q_prev vs.q_next vs.q_stamp (packU32ToU64 vs.tarjan_mark) (packU32ToU64 vs.tarjan_reach)
       vs.score vs.heap vs.pos ⋆ R) m := by
   simp only [ReorderMem, ArrSet, reorderArrs, reorderReadArrs, reorderMutArrs,
     List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL,
@@ -329,7 +218,7 @@ to `u32[]`). -/
     (hpA psA : List (BitVec 32)) : ArrVals :=
   { vs0 with
     wsort := ws, q_prev := qp, q_next := qn, q_stamp := qs,
-    tarjan_mark := unpackPairs32 wl, tarjan_reach := unpackPairs32 wr,
+    tarjan_mark := unpackU64ToU32 wl, tarjan_reach := unpackU64ToU32 wr,
     score := sc, heap := hpA, pos := psA }
 
 /-- Refold `ReorderFlatMem` back into `ReorderMem hp h (mkReorderArrVals ...)` with unpacked
@@ -364,8 +253,8 @@ public theorem mkReorderArrVals_pres {vs0 : ArrVals}
     (hps : psA.length = vs0.pos.length) :
     ReorderArrsPres vs0 (mkReorderArrVals vs0 ws qp qn qs wl wr sc hpA psA) :=
   ⟨rfl, rfl, rfl, rfl, rfl, hws, hqp, hqn, hqs,
-   by simp [mkReorderArrVals, unpackPairs32_length, hwl]; omega,
-   by simp [mkReorderArrVals, unpackPairs32_length, hwr]; omega,
+   by simp [mkReorderArrVals, unpackU64ToU32_length, hwl]; omega,
+   by simp [mkReorderArrVals, unpackU64ToU32_length, hwr]; omega,
    hsc, hhp, hps⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reorder

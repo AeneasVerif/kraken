@@ -23,6 +23,8 @@ import LeanQbe.T.Examples.Cpc.Stage1.Holes
 import LeanQbe.T.Examples.Cpc.Stage1.Lower
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -73,22 +75,11 @@ open LeanQbe.T.Examples.Cpc.Dag
 
 /-! ## 1. Hand-Built Combined `PROB ‖ CERT` DAG Unit Tests (`#guard`) -/
 
-private def mkStep (op : StepOp) (concl : TermId)
-    (prems : Array FactId := #[]) (args : Array UInt32 := #[]) : StepRec :=
-  { header := { opc := op.toUInt16, flags := stepFlagNone, concl,
-                nPrem := UInt32.ofNat prems.size, nArg := UInt32.ofNat args.size },
-    prems, args }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkStep)
 
-private def finalizeProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
+private abbrev finalizeProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
     (pool : Array UInt32) (lits : Array UInt64) (asserts lemmas : Array TermId) : Prob :=
-  let hdr0 : ProbHeader :=
-    { magic := probMagic, version := formatVersion,
-      nSorts := UInt32.ofNat sorts.size, nSyms := UInt32.ofNat syms.size,
-      nNodes := UInt32.ofNat nodes.size, nPool := UInt32.ofNat pool.size,
-      nLit := UInt32.ofNat lits.size, nAsserts := UInt32.ofNat asserts.size,
-      nLemmas := UInt32.ofNat lemmas.size, nDt := 0, probBytes := 0, romBytes := 0 }
-  { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
-    sorts, syms, nodes, pool, lits, asserts, lemmas, dt := #[] }
+  CpcTestKit.mkProb sorts syms nodes pool lits asserts lemmas
 
 private def finalizeCert (sortsX : Array SortRec) (symsX : Array SymRec)
     (nodesX : Array NodeRec) (poolX : Array UInt32) (litsX : Array UInt64)
@@ -470,7 +461,7 @@ private theorem validateStep_assume {p : Prob} {c : Cert} {allNodes : Array Vali
   unfold validateCertStepsLoop
   dsimp only
   rw [hop, hfr]
-  simp [hltN, hgetN, hbool, hltA, hgetA, hrest, mkStep, stepFlagNone]
+  simp [hltN, hgetN, hbool, hltA, hgetA, hrest, stepFlagNone]
 
 private theorem validateStep_lemma {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)}
@@ -488,7 +479,7 @@ private theorem validateStep_lemma {p : Prob} {c : Cert} {allNodes : Array Valid
   unfold validateCertStepsLoop
   dsimp only
   rw [hop, hfr]
-  simp [hltN, hgetN, hbool, hltL, hgetL, hrest, mkStep, stepFlagNone]
+  simp [hltN, hgetN, hbool, hltL, hgetL, hrest, stepFlagNone]
 
 private theorem validateStep_push {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
     {stepIdx : Nat} {facts : Array (Option TermId)} {scopes : List (Nat × TermId)}
@@ -505,7 +496,7 @@ private theorem validateStep_push {p : Prob} {c : Cert} {allNodes : Array ValidN
   unfold validateCertStepsLoop
   dsimp only
   rw [hop, hfr]
-  simp [hltN, hgetN, hbool, hdepth, hrest, mkStep, stepFlagNone]
+  simp [hltN, hgetN, hbool, hdepth, hrest, stepFlagNone]
 
 private theorem validateStep_pop {p : Prob} {c : Cert} {allNodes : Array ValidNodeInfo}
     {stepIdx pushIdx : Nat} {facts : Array (Option TermId)} {scopesTail : List (Nat × TermId)}
@@ -525,7 +516,7 @@ private theorem validateStep_pop {p : Prob} {c : Cert} {allNodes : Array ValidNo
   unfold validateCertStepsLoop
   dsimp only
   rw [hop, hfr]
-  simp [hltN, hgetN, hbool, hpremLt, hpremFact, himp, hrest, htl, mkStep, stepFlagNone]
+  simp [hltN, hgetN, hbool, hpremLt, hpremFact, himp, hrest, stepFlagNone]
 
 private theorem coreDag_wf : coreDag.Wf := by
   let pSorts : Array SmtSort := #[.bool, .int, .bv 8]

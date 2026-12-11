@@ -133,8 +133,12 @@ theorem collatzUnit_rb64_runChecked_returns
 #assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp
 #assert_std3 LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound
 #assert_std3 LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.rb64_to_optRB64_toFI_sound
 #assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split
+#assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Prog
+#assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Opt
 #assert_std3 LeanQbe.T.FastInterp.VerifiedModProp.ofRB64
+#assert_std3 LeanQbe.T.FastInterp.VerifiedMod.ofRB64Opt
 #assert_std3 LeanQbe.T.FastInterp.VerifiedMod.ofRB64
 #assert_std3 LeanQbe.T.FastInterp.VerifiedProg.ofVerifiedModProp
 #assert_std3 LeanQbe.T.FastInterp.VerifiedProg.ofRB64
@@ -147,8 +151,12 @@ theorem collatzUnit_rb64_runChecked_returns
   ``LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp,
   ``LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound,
   ``LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound,
+  ``LeanQbe.T.FastInterp.RB64.rb64_to_optRB64_toFI_sound,
   ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split,
+  ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Prog,
+  ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Opt,
   ``LeanQbe.T.FastInterp.VerifiedModProp.ofRB64,
+  ``LeanQbe.T.FastInterp.VerifiedMod.ofRB64Opt,
   ``LeanQbe.T.FastInterp.VerifiedMod.ofRB64,
   ``LeanQbe.T.FastInterp.VerifiedProg.ofVerifiedModProp,
   ``LeanQbe.T.FastInterp.VerifiedProg.ofRB64
@@ -255,6 +263,7 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
   ``LeanQbe.T.FastInterp.Verified6.ofSpecRB64,
   ``LeanQbe.T.FastInterp.Verified.ofSpecRB64,
   ``LeanQbe.T.FastInterp.compileAutoParRB64,
+  ``LeanQbe.T.FastInterp.compileAutoParRB64Opt,
   ``LeanQbe.T.FastInterp.FastInterpRealization.compile,
   ``LeanQbe.T.FastInterp.FastInterpRealization.compileRB64Strict,
   ``collatzFi_rb64_packed_rc_sound,

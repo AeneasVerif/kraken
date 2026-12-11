@@ -1272,6 +1272,42 @@ private theorem cborStep_mt6 {maxDepth pos val p1 : Nat} {bs : List UInt8} {stk 
    fun hnd => by by_cases h : p1 < bs.length <;> simp [cborStepDet, hdec, h, hnd],
    fun hlt hstk => by simp [cborStepDet, hdec, hlt, hstk, cborFrmArr]⟩
 
+private def cborPopFramesSpecPin (md sl : Nat) : Spec [i64, i64, i64, i64] [i64] :=
+  fun (srcPtr, pos, workPtr, sp, ()) m Q _ =>
+    ∃ (src : List UInt8) (ws : List (BitVec 64)) (stk : List CborFrame) (R : Mem 64 → Prop),
+      pos.toNat ≤ sl ∧ sl ≤ src.length ∧ src.length ≤ 2 ^ 64 ∧ 5 * md ≤ 2 ^ 61 ∧
+      sp.toNat = stk.length ∧ CborStackMem md sl stk ws ∧ (∀ fr ∈ stk, fr.curStart ≤ pos.toNat) ∧
+      (bytes srcPtr src ⋆ array64 workPtr ws ⋆ R) m ∧
+      ∀ (rc : BitVec 64) (ws' : List (BitVec 64)) (m' : Mem 64), ws'.length = ws.length →
+        (match cborPopFrames src pos.toNat stk with
+         | some stk' => rc = BitVec.ofNat 64 stk'.length ∧ CborStackMem md sl stk' ws' ∧
+             (∀ fr ∈ stk', fr.curStart ≤ pos.toNat)
+         | none => rc = 0xffffffffffffffff#64) →
+        (bytes srcPtr src ⋆ array64 workPtr ws' ⋆ R) m' → Q (rc, ()) m'
+
+private def cborPushFrameSpecPin (md sl : Nat) : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (workPtr, sp, kind, rem, cstart, ()) m Q _ =>
+    ∃ (ws : List (BitVec 64)) (stk : List CborFrame) (R : Mem 64 → Prop),
+      sp.toNat = stk.length ∧ stk.length < md ∧ 5 * md ≤ 2 ^ 61 ∧
+      kind.toNat ≤ 3 ∧ cstart.toNat ≤ sl ∧ CborStackMem md sl stk ws ∧ (array64 workPtr ws ⋆ R) m ∧
+      ∀ (ws' : List (BitVec 64)) (m' : Mem 64),
+        CborStackMem md sl (⟨kind.toNat, rem.toNat, 0, 0, cstart.toNat⟩ :: stk) ws' →
+        (array64 workPtr ws' ⋆ R) m' → Q (sp + 1#64, ()) m'
+
+private theorem hPopFrames_pin {Γ : Env} (hPop : Γ.Has "cbor_pop_frames" cborPopFramesSpec)
+    (md sl : Nat) : Γ.Has "cbor_pop_frames" (cborPopFramesSpecPin md sl) :=
+  fun _ _ _ _ h =>
+    hPop _ _ _ _ (by
+      rcases h with ⟨src, ws, stk, R, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+      exact ⟨src, ws, stk, md, sl, R, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩)
+
+private theorem hPushFrame_pin {Γ : Env} (hPush : Γ.Has "cbor_push_frame" cborPushFrameSpec)
+    (md sl : Nat) : Γ.Has "cbor_push_frame" (cborPushFrameSpecPin md sl) :=
+  fun _ _ _ _ h =>
+    hPush _ _ _ _ (by
+      rcases h with ⟨ws, stk, R, h1, h2, h3, h4, h5, h6, h7, h8⟩
+      exact ⟨ws, stk, md, sl, R, h1, h2, h3, h4, h5, h6, h7, h8⟩)
+
 end
 
 local macro "cbor_pop_tac" hPop:term:arg ctx:term:arg hws:term:arg hstk:term:arg hrun:term:arg
@@ -1360,6 +1396,8 @@ theorem cborValidateDet_wp (Γ : Env)
       exact fun he => Nat.ne_of_gt hpos0 (hbsLen.symm.trans (congrArg List.length he))
     let ctx : CborValCtx srcPtr srcLen workPtr workCap src wb R Q :=
       ⟨hsLen, h40, hwbLe, hm5, hwbFit, hQ⟩
+    have hPopFrames := hPopFrames_pin hPopFrames maxDepth srcLen.toNat
+    have hPushFrame := hPushFrame_pin hPushFrame maxDepth srcLen.toNat
     sym =>
       fsteps_nogrp
       tactic =>

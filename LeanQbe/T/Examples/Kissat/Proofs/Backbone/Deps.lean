@@ -69,15 +69,7 @@ public theorem denseM6CapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
     { delayed_cap_lt := by simpa only [hdc] using hb.delayed_cap_lt
       scratch_cap_lt := by simpa only [hsc] using hb.scratch_cap_lt }
 
-public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-public theorem m6ExtW2aRel_trans {e0 e1 e2 : List (BitVec 64)}
-    (h01 : M6ExtW2aRel e0 e1) (h12 : M6ExtW2aRel e1 e2) : M6ExtW2aRel e0 e2 :=
-  fun hi0 =>
-    let ⟨hi1, hp01⟩ := h01 hi0
-    let ⟨hi2, hp12⟩ := h12 hi1
-    ⟨hi2, fun k h1 h8 => (hp12 k h1 h8).trans (hp01 k h1 h8)⟩
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (m6ExtW2aRel_refl m6ExtW2aRel_trans)
 
 public theorem m6Geom_wm4Write {hp : BitVec 64} {ext : List (BitVec 64)} (hg : M6Geom hp ext)
     (v : BitVec 64) : M6Geom hp (wm4Write ext v) := by

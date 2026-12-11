@@ -1,0 +1,34 @@
+{
+  "12G_TT": {
+    "eye_height_mV": 1017.4,
+    "eye_width_UI": 0.556,
+    "err_of_56": 0,
+    "max_vce_13g2_V": 1.191,
+    "max_vce_13g2v_V": 1.969,
+    "pass": true
+  },
+  "12G_FF": {
+    "eye_height_mV": 1096.7,
+    "eye_width_UI": 0.593,
+    "err_of_56": 0,
+    "max_vce_13g2_V": 1.297,
+    "max_vce_13g2v_V": 2.068,
+    "pass": true
+  },
+  "24G_TT": {
+    "eye_height_mV": 1018.3,
+    "eye_width_UI": 0.605,
+    "err_of_56": 0,
+    "max_vce_13g2_V": 1.164,
+    "max_vce_13g2v_V": 1.987,
+    "pass": true
+  },
+  "24G_FF": {
+    "eye_height_mV": 129.7,
+    "eye_width_UI": 0.469,
+    "err_of_56": 0,
+    "max_vce_13g2_V": 1.267,
+    "max_vce_13g2v_V": 2.134,
+    "pass": false
+  }
+}

@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem sub_wp_call {Γ : Env} {rs ps rets : List Ty} {Q : Post rs} {X : XPost}

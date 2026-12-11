@@ -74,24 +74,17 @@ private theorem pushTypes_ivSig (w : Nat) (isTwo : Bool) (G : List Ty) :
   cases isTwo <;> rfl
 
 public theorem listGet?_lvl {α : Type} {l : List α} {lvl : Nat} {x : α}
-    (h : l.reverse[lvl]? = some x) : listGet? l (l.length - 1 - lvl) = some x := by
-  rw [listGet?_eq_getElem?]
-  have hlt : lvl < l.length := by
-    have := (List.getElem?_eq_some_iff.mp h).1; simpa using this
-  rw [List.getElem?_reverse (by omega)] at h
-  exact h
+    (h : l.reverse[lvl]? = some x) : listGet? l (l.length - 1 - lvl) = some x :=
+  PassFlatKit.listGet?_lvl h
 
 public theorem rev_getElem?_cons {α : Type} {l : List α} {lvl : Nat} {x y : α}
     (h : l.reverse[lvl]? = some x) : (y :: l).reverse[lvl]? = some x := by
   have hlt := (List.getElem?_eq_some_iff.mp h).1
   rw [List.reverse_cons, List.getElem?_append_left hlt]; exact h
 
-private theorem checkVar_of_listGet? {G : List Ty} {idx : Nat} {t : Ty}
-    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true := by
-  dsimp only [checkArg]; rw [h]; dsimp only
-  cases tyDecEq t t with
-  | isTrue _ => rfl
-  | isFalse hne => exact absurd rfl hne
+private abbrev checkVar_of_listGet? {G : List Ty} {idx : Nat} {t : Ty}
+    (h : listGet? G idx = some t) : checkArg G t (.var idx) = true :=
+  PassFlatKit.checkArg_var_of_listGet? h
 
 private theorem checkArg_var_append_left {GLocal GRest : List Ty} {t : Ty} {idx : Nat}
     (h : idx < GLocal.length) (hc : checkArg GLocal t (.var idx) = true) :

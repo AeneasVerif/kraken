@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.BvAigOps
+import LeanQbe.T.Examples.CircuitLib.RadixTree
 
 /-!
 # Certified `BVP1` → `Aig` Miter Bitblaster (`Cec.BvAigBlast`)
@@ -33,153 +34,18 @@ open LeanQbe.T.Examples.Cec.Seq
 
 /-! ## 1. `BVProg.RadixTree` Lookup Lemmas (`idx < 2^32`) -/
 
-private theorem nat_beq_false_loc {a b : Nat} (h : a ≠ b) : Nat.beq a b = false := by
-  cases hc : Nat.beq a b
-  · rfl
-  · exact absurd (Nat.beq_eq.mp hc) h
-
-private theorem r_blt0 : Nat.blt 0 2 = true := rfl
-private theorem r_blt1 : Nat.blt 1 2 = true := rfl
-private theorem r_blt2 : Nat.blt 2 2 = false := rfl
-private theorem r_blt3 : Nat.blt 3 2 = false := rfl
-private theorem r_beq00 : Nat.beq 0 0 = true := rfl
-private theorem r_beq10 : Nat.beq 1 0 = false := rfl
-private theorem r_beq22 : Nat.beq 2 2 = true := rfl
-private theorem r_beq32 : Nat.beq 3 2 = false := rfl
-
-private theorem radix_getAux_empty_loc {α : Type} (fuel idx : Nat) :
-    RadixTree.getAux (α := α) fuel .empty idx = none := by
-  cases fuel <;> rfl
-
-private theorem radix_getAux_insertAux_same_loc {α : Type} :
-    ∀ (fuel : Nat) (t : RadixTree α) (idx : Nat) (x : α),
-      idx < 4 ^ fuel →
-      RadixTree.getAux fuel (RadixTree.insertAux fuel t idx x) idx = some x
-  | 0, .empty, _, _, _ => rfl
-  | 0, .node _ _ _ _ _, _, _, _ => rfl
-  | fuel + 1, t, idx, x, hlt => by
-    have hpow : 4 ^ (fuel + 1) = 4 ^ fuel * 4 := Nat.pow_succ 4 fuel
-    cases t with
-    | empty =>
-      by_cases h0 : idx = 0
-      · subst h0; rfl
-      · have hq : idx / 4 < 4 ^ fuel := by omega
-        have hrem : idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 := by omega
-        have hne0 := nat_beq_false_loc h0
-        rcases hrem with hr | hr | hr | hr <;>
-          (dsimp only [RadixTree.insertAux]
-           simp only [hne0, hr, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-           dsimp only [RadixTree.getAux]
-           simp only [hne0, hr, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-           exact radix_getAux_insertAux_same_loc fuel .empty (idx / 4) x hq)
-    | node v c0 c1 c2 c3 =>
-      by_cases h0 : idx = 0
-      · subst h0; rfl
-      · have hq : idx / 4 < 4 ^ fuel := by omega
-        have hrem : idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 := by omega
-        have hne0 := nat_beq_false_loc h0
-        rcases hrem with hr | hr | hr | hr
-        · dsimp only [RadixTree.insertAux]; simp only [hne0, hr, r_blt0, r_beq00]
-          dsimp only [RadixTree.getAux]; simp only [hne0, hr, r_blt0, r_beq00]
-          exact radix_getAux_insertAux_same_loc fuel c0 (idx / 4) x hq
-        · dsimp only [RadixTree.insertAux]; simp only [hne0, hr, r_blt1, r_beq10]
-          dsimp only [RadixTree.getAux]; simp only [hne0, hr, r_blt1, r_beq10]
-          exact radix_getAux_insertAux_same_loc fuel c1 (idx / 4) x hq
-        · dsimp only [RadixTree.insertAux]; simp only [hne0, hr, r_blt2, r_beq22]
-          dsimp only [RadixTree.getAux]; simp only [hne0, hr, r_blt2, r_beq22]
-          exact radix_getAux_insertAux_same_loc fuel c2 (idx / 4) x hq
-        · dsimp only [RadixTree.insertAux]; simp only [hne0, hr, r_blt3, r_beq32]
-          dsimp only [RadixTree.getAux]; simp only [hne0, hr, r_blt3, r_beq32]
-          exact radix_getAux_insertAux_same_loc fuel c3 (idx / 4) x hq
-
-private theorem radix_getAux_insertAux_ne_loc {α : Type} :
-    ∀ (fuel : Nat) (t : RadixTree α) (i j : Nat) (x : α),
-      i < 4 ^ fuel → j < 4 ^ fuel → i ≠ j →
-      RadixTree.getAux fuel (RadixTree.insertAux fuel t i x) j = RadixTree.getAux fuel t j
-  | 0, _, i, j, _, hi, hj, _ => by rw [Nat.pow_zero] at hi hj; omega
-  | fuel + 1, t, i, j, x, hi, hj, hne => by
-    have hpow : 4 ^ (fuel + 1) = 4 ^ fuel * 4 := Nat.pow_succ 4 fuel
-    cases t with
-    | empty =>
-      rw [radix_getAux_empty_loc]
-      by_cases hi0 : i = 0
-      · subst hi0
-        have hbj := nat_beq_false_loc (show j ≠ 0 from fun h => hne h.symm)
-        dsimp only [RadixTree.insertAux]
-        dsimp only [RadixTree.getAux]; simp only [hbj]
-        have hrj : j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 := by omega
-        rcases hrj with hr | hr | hr | hr <;>
-          (simp only [hr, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-           exact radix_getAux_empty_loc fuel (j / 4))
-      · have hbi := nat_beq_false_loc hi0
-        by_cases hj0 : j = 0
-        · subst hj0
-          have hri : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-          rcases hri with hr | hr | hr | hr <;>
-            (dsimp only [RadixTree.insertAux]
-             simp only [hbi, hr, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-             rfl)
-        · have hbj := nat_beq_false_loc hj0
-          have hiq : i / 4 < 4 ^ fuel := by omega
-          have hjq : j / 4 < 4 ^ fuel := by omega
-          have hri : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-          have hrj : j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 := by omega
-          rcases hri with h1 | h1 | h1 | h1 <;> rcases hrj with h2 | h2 | h2 | h2 <;>
-            (dsimp only [RadixTree.insertAux]
-             simp only [hbi, h1, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-             dsimp only [RadixTree.getAux]
-             simp only [hbj, h2, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10,
-               r_beq22, r_beq32])
-          all_goals
-            first
-            | exact radix_getAux_empty_loc fuel (j / 4)
-            | (rw [radix_getAux_insertAux_ne_loc fuel .empty (i / 4) (j / 4) x hiq hjq (by omega)]
-               exact radix_getAux_empty_loc fuel (j / 4))
-    | node v c0 c1 c2 c3 =>
-      by_cases hi0 : i = 0
-      · subst hi0
-        have hbj := nat_beq_false_loc (show j ≠ 0 from fun h => hne h.symm)
-        dsimp only [RadixTree.insertAux]
-        conv => lhs; dsimp only [RadixTree.getAux]
-        conv => rhs; dsimp only [RadixTree.getAux]
-        simp only [hbj]
-      · have hbi := nat_beq_false_loc hi0
-        by_cases hj0 : j = 0
-        · subst hj0
-          have hri : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-          rcases hri with hr | hr | hr | hr <;>
-            (dsimp only [RadixTree.insertAux]
-             simp only [hbi, hr, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-             rfl)
-        · have hbj := nat_beq_false_loc hj0
-          have hiq : i / 4 < 4 ^ fuel := by omega
-          have hjq : j / 4 < 4 ^ fuel := by omega
-          have hri : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
-          have hrj : j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 := by omega
-          rcases hri with h1 | h1 | h1 | h1 <;> rcases hrj with h2 | h2 | h2 | h2 <;>
-            (dsimp only [RadixTree.insertAux]
-             simp only [hbi, h1, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10, r_beq22, r_beq32]
-             conv => lhs; dsimp only [RadixTree.getAux]
-             conv => rhs; dsimp only [RadixTree.getAux]
-             simp only [hbj, h2, r_blt0, r_blt1, r_blt2, r_blt3, r_beq00, r_beq10,
-               r_beq22, r_beq32])
-          all_goals
-            first
-            | rfl
-            | exact radix_getAux_insertAux_ne_loc fuel _ (i / 4) (j / 4) x hiq hjq (by omega)
-
 public theorem radixGet_empty {α : Type} (idx : Nat) :
-    (RadixTree.empty : RadixTree α).get? idx = none := rfl
+    (RadixTree.empty : RadixTree α).get? idx = none :=
+  CircuitLib.RadixTree.radixTree_get?_empty idx
 
 public theorem radixGet_insert_same {α : Type} (t : RadixTree α) {idx : Nat} (x : α)
     (h : idx < u32Bound) : (t.insert idx x).get? idx = some x :=
-  radix_getAux_insertAux_same_loc 16 t idx x (by dsimp only [u32Bound] at h; exact h)
+  CircuitLib.RadixTree.radixTree_get?_insert_same t x h
 
 public theorem radixGet_insert_ne {α : Type} (t : RadixTree α) {i j : Nat} (x : α)
     (hi : i < u32Bound) (hj : j < u32Bound) (hne : i ≠ j) :
     (t.insert i x).get? j = t.get? j :=
-  radix_getAux_insertAux_ne_loc 16 t i j x
-    (by dsimp only [u32Bound] at hi; exact hi) (by dsimp only [u32Bound] at hj; exact hj) hne
+  CircuitLib.RadixTree.radixTree_get?_insert_ne t x hi hj hne
 
 /-! ## 2. Primary-Input Variable Allocation (`blastVars`) & Lockstep Valuation -/
 

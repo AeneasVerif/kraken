@@ -87,18 +87,6 @@ def hostArch? : Option Arch :=
   else if t.startsWith "aarch64" || t.startsWith "arm64" then some .aarch64
   else none
 
-/-- Runtime check for x86-64 AVX-512F hardware + OS support (reads `/proc/cpuinfo` `flags` on
-Linux, zero extra C externs), with `LEANQBE_NO_AVX512=1` escape hatch to force AVX2 baseline. -/
-def hostSupportsAvx512f : IO Bool := do
-  if hostArch? != some .x86_64 then return false
-  if let some v ← IO.getEnv "LEANQBE_NO_AVX512" then
-    if v == "1" || v == "true" then return false
-  try
-    let txt ← IO.FS.readFile "/proc/cpuinfo"
-    return (txt.splitOn "avx512f").length > 1
-  catch _ =>
-    return false
-
 private def anonFlags : UInt32 :=
   if System.Platform.isOSX then 0x1002 else 0x22
 
@@ -243,26 +231,43 @@ def Code.run (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
 
 /-- Immutable, page-aligned, `PROT_READ`-only mapping of a `ByteArray` shared zero-copy across
 calls and worker tasks. Constructor is `private`: a `RoBuf` exists only if `RoBuf.load` succeeded.
-Call `RoBuf.free` (or use `RoBuf.withLoaded`) to release the mapping cleanly. -/
+State `(alive, activeReaders)` is updated atomically via `IO.Ref.modifyGet` so concurrent `free`
+calls cannot double-`munmap` and defer `munmap` until the last active reader/call exits. -/
 structure RoBuf where
   private mk ::
   private base : USize
   private len : USize
-  private alive : IO.Ref Bool
+  private state : IO.Ref (Bool × Nat)
 
 /-- Logical byte length of `b`. -/
 def RoBuf.size (b : RoBuf) : Nat := b.len.toNat
 
-/-- Base virtual address of `b` (fails if `b` has already been freed). -/
-def RoBuf.addr (b : RoBuf) : IO UInt64 := do
-  unless ← b.alive.get do fail "robuf already freed"
+/-- Base virtual address of `b` (private; fails if `b` has already been freed). -/
+private def RoBuf.addr (b : RoBuf) : IO UInt64 := do
+  let (alive, _) ← b.state.get
+  unless alive do fail "robuf already freed"
   return b.base.toUInt64
+
+/-- Atomically pin `b` for an active reader or native call; returns `false` if already freed. -/
+private def RoBuf.acquire (b : RoBuf) : IO Bool :=
+  b.state.modifyGet fun (alive, readers) =>
+    if alive then (true, (true, readers + 1)) else (false, (false, readers))
+
+/-- Release a pin acquired via `RoBuf.acquire`, unmapping if `free` was deferred until now. -/
+private def RoBuf.release (b : RoBuf) : IO Unit := do
+  let shouldUnmap ← b.state.modifyGet fun (alive, readers) =>
+    let readers' := readers - 1
+    (!alive && readers' == 0, (alive, readers'))
+  if shouldUnmap then
+    sysMunmap b.base b.len
 
 /-- Map `src` bytes into an immutable `PROT_READ` anonymous private mapping.
 Verifies full readback before returning; unmaps cleanly on any error. -/
 def RoBuf.load (src : ByteArray) : IO RoBuf := do
   if System.Platform.isWindows then
     fail "Windows host is unsupported"
+  unless hostArch?.isSome do
+    fail "unsupported host architecture"
   if src.isEmpty || src.size ≥ 2 ^ 40 then
     fail "empty or oversized read-only buffer"
   let n := src.size.toUSize
@@ -278,13 +283,15 @@ def RoBuf.load (src : ByteArray) : IO RoBuf := do
   unless (← peek base n) == src do
     sysMunmap base n
     fail "robuf readback mismatch"
-  let alive ← IO.mkRef true
-  return ⟨base, n, alive⟩
+  let state ← IO.mkRef (true, 0)
+  return ⟨base, n, state⟩
 
-/-- Unmap `b`. Idempotent: calling `free` more than once is a no-op. -/
+/-- Unmap `b`. Idempotent and concurrency-safe: transitions `alive := false` atomically, cannot
+double-`munmap`, and defers `munmap` until the last active `RoBuf.read` / `Code.runWithRo` exits. -/
 def RoBuf.free (b : RoBuf) : IO Unit := do
-  if ← b.alive.get then
-    b.alive.set false
+  let shouldUnmap ← b.state.modifyGet fun (alive, readers) =>
+    if alive then (readers == 0, (false, readers)) else (false, (false, readers))
+  if shouldUnmap then
     sysMunmap b.base b.len
 
 /-- Scoped RAII helper: maps `src` into a `RoBuf`, runs `k`, and unmaps in `finally`. -/
@@ -294,10 +301,13 @@ def RoBuf.withLoaded {α : Type} (src : ByteArray) (k : RoBuf → IO α) : IO α
 
 /-- Bounds- and lifetime-checked readback of `[off, off + len)` from `b`. -/
 def RoBuf.read (b : RoBuf) (off len : Nat) : IO ByteArray := do
-  unless ← b.alive.get do fail "read after robuf freed"
-  unless off + len ≤ b.len.toNat do fail "robuf read out of bounds"
-  if len == 0 then return ByteArray.empty
-  peek (b.base + off.toUSize) len.toUSize
+  unless ← b.acquire do fail "read after robuf freed"
+  try
+    unless off + len ≤ b.len.toNat do fail "robuf read out of bounds"
+    if len == 0 then return ByteArray.empty
+    peek (b.base + off.toUSize) len.toUSize
+  finally
+    b.release
 
 /-- Register argument (`a0..a5`) for `Code.runWithRo`, supporting both per-call mutable `Buf`s
 and pre-mapped zero-copy immutable `RoBuf`s. -/
@@ -310,68 +320,75 @@ inductive RoArg where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Execute `c` at `entry` with zero-copy `PROT_READ` buffers `roBufs` plus per-call mutable
-scratch buffers `bufs`. `roBufs` are never copied or unmapped by this call. -/
+scratch buffers `bufs`. Referenced `roBufs` are pinned across the call and released in `finally`. -/
 def Code.runWithRo (c : Code) (entry : Nat) (roBufs : Array RoBuf) (bufs : Array Buf)
     (args : Array RoArg) (reads : Array (Nat × Nat × Nat) := #[]) : IO RunResult := do
   unless entry < c.size.toNat && args.size ≤ 6 do
     fail "bad entry offset or more than 6 arguments"
-  for x in args do
-    match x with
-    | .imm _ => pure ()
-    | .ptr i | .len i =>
-      unless i < bufs.size do fail "bad buffer index"
-    | .roPtr i | .roLen i =>
-      if h : i < roBufs.size then
-        unless ← roBufs[i].alive.get do fail "robuf already freed"
-      else
-        fail "bad robuf index"
-  if bufs.isEmpty then
-    unless reads.isEmpty do fail "read out of bounds"
-    let mut a : Array UInt64 := Array.mkEmpty args.size
-    for x in args do
-      match x with
-      | .imm v => a := a.push v
-      | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
-      | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
-      | .ptr _ | .len _ => a := a.push 0
-    let g (i : Nat) : UInt64 := a.getD i 0
-    let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
-    return { rc, outputs := #[] }
-  let mut offs : Array Nat := Array.mkEmpty bufs.size
-  let mut total := 0
-  for b in bufs do
-    offs := offs.push total
-    total := total + (b.size / 4096 + 1) * 4096
-  unless 0 < total && total < 2 ^ 40 do fail "arena size"
-  let base ← sysMmap total.toUSize 3 anonFlags
-  if base == 0 then fail "arena mmap failed"
-  if base.toNat + total ≥ 2 ^ 63 then
-    sysMunmap base total.toUSize
-    fail "arena address range exceeds 2^63"
+  let mut pinned : Array RoBuf := Array.mkEmpty args.size
   try
-    let addr (i : Nat) : Nat := if h : i < offs.size then base.toNat + offs[i] else 0
-    for i in [:bufs.size] do
-      if !bufs[i]!.init.isEmpty then
-        poke (addr i).toUSize bufs[i]!.init 0
-    let mut a : Array UInt64 := Array.mkEmpty args.size
     for x in args do
       match x with
-      | .imm v => a := a.push v
-      | .ptr i => a := a.push (addr i).toUInt64
-      | .len i => a := a.push bufs[i]!.size.toUInt64
-      | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
-      | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
-    let g (i : Nat) : UInt64 := a.getD i 0
-    let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
-    let mut outs := Array.mkEmpty reads.size
-    for (i, off, len) in reads do
-      unless i < bufs.size && off + len ≤ bufs[i]!.size do fail "read out of bounds"
-      let chunk ← if len == 0 then pure ByteArray.empty
-        else peek (addr i + off).toUSize len.toUSize
-      outs := outs.push chunk
-    return { rc, outputs := outs }
+      | .imm _ => pure ()
+      | .ptr i | .len i =>
+        unless i < bufs.size do fail "bad buffer index"
+      | .roPtr i | .roLen i =>
+        if h : i < roBufs.size then
+          let b := roBufs[i]
+          unless ← b.acquire do fail "robuf already freed"
+          pinned := pinned.push b
+        else
+          fail "bad robuf index"
+    if bufs.isEmpty then
+      unless reads.isEmpty do fail "read out of bounds"
+      let mut a : Array UInt64 := Array.mkEmpty args.size
+      for x in args do
+        match x with
+        | .imm v => a := a.push v
+        | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
+        | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
+        | .ptr _ | .len _ => a := a.push 0
+      let g (i : Nat) : UInt64 := a.getD i 0
+      let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+      return { rc, outputs := #[] }
+    let mut offs : Array Nat := Array.mkEmpty bufs.size
+    let mut total := 0
+    for b in bufs do
+      offs := offs.push total
+      total := total + (b.size / 4096 + 1) * 4096
+    unless 0 < total && total < 2 ^ 40 do fail "arena size"
+    let base ← sysMmap total.toUSize 3 anonFlags
+    if base == 0 then fail "arena mmap failed"
+    if base.toNat + total ≥ 2 ^ 63 then
+      sysMunmap base total.toUSize
+      fail "arena address range exceeds 2^63"
+    try
+      let addr (i : Nat) : Nat := if h : i < offs.size then base.toNat + offs[i] else 0
+      for i in [:bufs.size] do
+        if !bufs[i]!.init.isEmpty then
+          poke (addr i).toUSize bufs[i]!.init 0
+      let mut a : Array UInt64 := Array.mkEmpty args.size
+      for x in args do
+        match x with
+        | .imm v => a := a.push v
+        | .ptr i => a := a.push (addr i).toUInt64
+        | .len i => a := a.push bufs[i]!.size.toUInt64
+        | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
+        | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
+      let g (i : Nat) : UInt64 := a.getD i 0
+      let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+      let mut outs := Array.mkEmpty reads.size
+      for (i, off, len) in reads do
+        unless i < bufs.size && off + len ≤ bufs[i]!.size do fail "read out of bounds"
+        let chunk ← if len == 0 then pure ByteArray.empty
+          else peek (addr i + off).toUSize len.toUSize
+        outs := outs.push chunk
+      return { rc, outputs := outs }
+    finally
+      sysMunmap base total.toUSize
   finally
-    sysMunmap base total.toUSize
+    for b in pinned do
+      b.release
 
 end
 

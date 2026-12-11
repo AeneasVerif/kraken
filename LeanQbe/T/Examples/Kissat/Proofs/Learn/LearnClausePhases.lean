@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Src.Learn
 
 c0_subexpr! learnUnitSub from kissat_learn_clause_body at [to_jnz, jnzT]
@@ -209,13 +209,6 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (by rw [hdr_set_iterating_self]; exact learnMem_unfocus_hdr hm_f')
 
 /-! ## 2. O(n) Max-Level Tail Scan & Swap (`learn_scan_wp`) -/
-
-private theorem bv64_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 60) :
-    (k * 4#64).toNat / 4 = k.toNat := by
-  have h4 : (k * 4#64).toNat = 4 * k.toNat := by
-    rw [BitVec.toNat_mul]; simp only [BitVec.reduceToNat]
-    rw [Nat.mod_eq_of_lt (by omega)]; omega
-  rw [h4]; omega
 
 private theorem lc_zext_lshr1_mul4_div4 (y : BitVec 32) :
     ((y.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4 = y.toNat / 2 := by

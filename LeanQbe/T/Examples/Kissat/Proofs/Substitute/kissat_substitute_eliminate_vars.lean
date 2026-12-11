@@ -42,7 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private abbrev ElimRestShrink : List ArrayFieldTag :=
@@ -751,7 +751,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
               · ftactic =>
                   have hk_lt : k.toNat < ucnt.toNat := BitVec.lt_def.mp (by assumption)
                   have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat (by omega)
-                  have hk_i : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4 k (by omega)
+                  have hk_i : (k * 4#64).toNat / 4 = k.toNat := bv64_mul4_div4 (by omega)
                   have hlit_i : vs.shrink_stk[(k * 4#64).toNat / 4]'(by rw [hk_i]; omega) =
                       vs0.shrink_stk[k.toNat]?.getD 0#32 := by
                     rw [← hpu.sh_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]

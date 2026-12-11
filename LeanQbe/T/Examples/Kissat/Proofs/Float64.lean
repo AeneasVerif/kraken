@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Src.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_msb64
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_round_pack
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_add_slow
@@ -27,7 +28,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Float64.kissat_set_watermark4
 /-!
 # Canonical Upward-Only Certificate Hub for `Float64` (`Proofs.Float64`)
 
-Assembles `SegCert [] Src.Float64.fns Spec.Float64.specs` from the `15` FrameCalc leaf WP proofs
+Assembles `SegCert [] Src.Float64.fns Spec.Float64.specs` from the `16` FrameCalc leaf WP proofs
 in `LeanQbe.T.Examples.Kissat.Proofs.Float64.*` (`0` `Proof.*` imports, `0` `public section`).
 -/
 
@@ -37,6 +38,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Float64
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Float64
 
 public theorem specs_sigs : Spec.Float64.specs.map SpecEntry.sig = Src.Float64.fns.map Fn.sig :=
@@ -72,5 +74,8 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Float64.fns Spec.Float64
     , ⟨⟨rfl, rfl, rfl⟩, kissat_get_watermark4_wp Γ⟩
     , ⟨⟨rfl, rfl, rfl⟩, kissat_set_watermark4_wp Γ⟩
     , trivial ⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Float64.fns, Spec.Float64.specs, [], specs_sigs, Spec.Float64.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

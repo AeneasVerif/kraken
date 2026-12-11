@@ -9,6 +9,8 @@ import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.FastInterp.Compile
 meta import Lean
@@ -236,54 +238,13 @@ private def assertEqRc (label : String) (got exp : UInt64) : Lean.MetaM Unit := 
   if got != exp then
     throwError "{label}: expected rc={exp}, got rc={got}"
 
-private def mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
-    (pool : Array UInt32 := #[]) (lits : Array UInt64 := #[])
-    (asserts : Array TermId := #[]) (lemmas : Array TermId := #[])
-    (dt : Array UInt32 := #[]) (romBytes : UInt32 := 0) : Prob :=
-  let hdr0 : ProbHeader := {
-    nSorts := UInt32.ofNat sorts.size
-    nSyms := UInt32.ofNat syms.size
-    nNodes := UInt32.ofNat nodes.size
-    nPool := UInt32.ofNat pool.size
-    nLit := UInt32.ofNat lits.size
-    nAsserts := UInt32.ofNat asserts.size
-    nLemmas := UInt32.ofNat lemmas.size
-    nDt := UInt32.ofNat dt.size
-    probBytes := 0
-    romBytes := romBytes
-  }
-  let hdr : ProbHeader := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes }
-  { header := hdr, sorts, syms, nodes, pool, lits, asserts, lemmas, dt }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkProb mkStep)
 
-private def mkStep (opc : StepOp) (concl : TermId) (prems : Array FactId := #[])
-    (args : Array UInt32 := #[]) (flags : UInt16 := stepFlagNone) : StepRec :=
-  { header := {
-      opc := opc.toUInt16
-      flags := flags
-      nPrem := UInt32.ofNat prems.size
-      nArg := UInt32.ofNat args.size
-      concl := concl
-    }
-    prems, args }
-
-private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 0)
+private abbrev mkCert (steps : Array StepRec) (maxDepth : UInt32 := 0)
     (sortsX : Array SortRec := #[]) (symsX : Array SymRec := #[])
     (nodesX : Array NodeRec := #[]) (poolX : Array UInt32 := #[])
     (litsX : Array UInt64 := #[]) (aux : List UInt8 := []) : Cert :=
-  let stepWords := steps.foldl (fun acc s => acc + 4 + s.prems.size + s.args.size) 0
-  let hdr : CertHeader := {
-    nSortsX := UInt32.ofNat sortsX.size
-    nSymsX := UInt32.ofNat symsX.size
-    nNodesX := UInt32.ofNat nodesX.size
-    nPoolX := UInt32.ofNat poolX.size
-    nLitX := UInt32.ofNat litsX.size
-    nSteps := UInt32.ofNat steps.size
-    stepWords := UInt32.ofNat stepWords
-    auxBytes := UInt32.ofNat aux.length
-    maxDepth := maxDepth
-    scratchBytes := 0
-  }
-  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux }
+  CpcTestKit.mkCert steps maxDepth sortsX symsX nodesX poolX litsX 0 aux
 
 /-- Build a `Real` fixture with one `realLit` limb sequence and a `realEq` Bool assertion. -/
 private def mkRealLitProb (limbs : Array UInt64) : ByteArray :=

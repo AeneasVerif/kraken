@@ -1,0 +1,22 @@
+# One per line: <module to import> <fully qualified constant>.
+# NumOpt verified convex optimization (BWEN / Elitist / Group-SGL), x86-64 realizations,
+# mixed-precision / CSC / sharded theory, and EVEX-512 SIMD suite (<= std3, 0 unsafe).
+LeanQbe.T.Examples.NumOpt.Proc LeanQbe.T.Examples.NumOpt.bwen_checker_duality_sound
+LeanQbe.T.Examples.NumOpt.Proc LeanQbe.T.Examples.NumOpt.bwen_vsolv_duality_sound
+LeanQbe.T.Examples.NumOpt.Proc LeanQbe.T.Examples.NumOpt.bwen_vsolv_code_convergence_sound
+LeanQbe.T.Examples.NumOpt.Proc LeanQbe.T.Examples.NumOpt.bwen_vsolv_rho0_convergence_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerReal
+LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerOutX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverReal
+LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverX64_spec
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.fcvt_s_to_d_exact
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec_sharded
+LeanQbe.T.Examples.NumOpt.Spec.WireCsc LeanQbe.T.Examples.NumOpt.Spec.finSum_eq_csc_sum
+LeanQbe.T.Examples.NumOpt.Spec.WireCsc LeanQbe.T.Examples.NumOpt.Spec.finSum_eq_csc_sum_slice
+LeanQbe.T.Examples.NumOpt.Spec.WireShard LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_of_shards
+LeanQbe.T.Examples.NumOpt.Spec.WireShard LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_of_shards_tol
+LeanQbe.T.Amd64.AsmV2.EvexSimd512 LeanQbe.T.Amd64.AsmV2.EvexSimd512.evex_disp_compression_ok
+LeanQbe.T.Amd64.AsmV2.EvexSimd512 LeanQbe.T.Amd64.AsmV2.EvexSimd512.evex_samples_all_encode
+LeanQbe.T.Amd64.AsmV2.EvexSimd512 LeanQbe.T.Amd64.AsmV2.EvexSimd512.evex_simd512_suite_refines_sound

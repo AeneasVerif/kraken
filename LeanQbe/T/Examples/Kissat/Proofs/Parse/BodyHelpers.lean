@@ -175,7 +175,7 @@ public theorem parseHdrBounds_tumble_init {h : FullHdr} (hb : ParseHdrBounds h)
 
 public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
-  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+  Lib.arrLensOk_congr_hdr hc hl
 
 public theorem arrLensOk_set_glue_used {h : FullHdr} {vs : ArrVals} (hl : ArrLensOk h parseArrs vs)
     {gu' : List (BitVec 32)} (hgu : gu'.length = 64) :

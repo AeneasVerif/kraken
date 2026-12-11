@@ -77,7 +77,7 @@ theorem checker_auto (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 x86_64_only
 #assert_sundance_axioms checker_auto native
 
-/-! ## Workspace retry: this certificate is rejected at `checkWorkLen` and needs `2^23` bytes -/
+/-! ## Workspace retry: this certificate is rejected at `checkWorkLen` and needs `2^24` bytes -/
 
 x86_64_only
 set_option sundance.checker "native" in

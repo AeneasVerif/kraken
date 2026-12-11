@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -79,21 +80,8 @@ public theorem transReductionArrs_subset_probeArrs : transReductionArrs ⊆ prob
 public theorem flags_mem_probeArrs : ArrayFieldTag.flags ∈ probeArrs := by decide
 public theorem glueUsed_mem_probeArrs : ArrayFieldTag.glue_used ∈ probeArrs := by decide
 
-/-- Merge updated array values for subset `sub` onto existing `ArrVals`. -/
-@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
-  ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
-
-public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ sub) : mergeArrVals sub vs' vs a = vs' a := by
-  unfold mergeArrVals
-  rw [ArrVals.get_ofFn]
-  simp [ha]
-
-public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ sub) : mergeArrVals sub vs' vs a = vs a := by
-  unfold mergeArrVals
-  rw [ArrVals.get_ofFn]
-  simp [ha]
+export LeanQbe.T.Examples.Kissat.Proofs.Lib
+  (mergeArrVals mergeArrVals_mem mergeArrVals_not_mem)
 
 /-! ## 2. `ProbeMem` Carve/Merge & `wmMem` Splitting -/
 
@@ -128,10 +116,8 @@ public theorem probeMem_merge_sub (sub : List ArrayFieldTag) (hsub : sub ⊆ pro
 
 public theorem arrLensOk_merge_sub {sub : List ArrayFieldTag} {h h' : FullHdr} (hc : h.CfgEq h')
     {vs vs' : ArrVals} (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h probeArrs vs) :
-    ArrLensOk h' probeArrs (mergeArrVals sub vs' vs) := fun a ha => by
-  by_cases hs : a ∈ sub
-  · rw [mergeArrVals_mem hs]; exact hl_sub a hs
-  · rw [mergeArrVals_not_mem hs, expectedArrLen_congr_hdr hc a]; exact hl_all a ha
+    ArrLensOk h' probeArrs (mergeArrVals sub vs' vs) :=
+  Lib.arrLensOk_merge_sub_gen hc hl_sub hl_all
 
 public theorem probeMem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (R : Mem 64 → Prop) :

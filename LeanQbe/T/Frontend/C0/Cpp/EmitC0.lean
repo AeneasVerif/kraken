@@ -91,6 +91,8 @@ mutual
     | .int false n => s!"u{n}"
     | .int true n => s!"i{n}"
     | .f64 => "f64"
+    | .v4f64 => "v4f64"
+    | .v8f64 => "v8f64"
     | .ptr elem => s!"{emitC0Type elem} *"
     | .array elem (some len) => s!"{emitC0Type elem}[{len}]"
     | .array elem none => s!"{emitC0Type elem}[]"

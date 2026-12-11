@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Cert
 public import LeanQbe.T.Native.ExecConfig
+import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
@@ -38,6 +40,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256Ecc
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.P256Ecc
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
@@ -107,25 +110,9 @@ private noncomputable def p256EccRealRaw : Realization arm64ByteSem p256EccUnit 
 
 /-! ## 3. Public Arch-Free Realization, `FEAT_DIT` Witnesses, & Assembly Emitter -/
 
-public def p256EccCodeImage : CodeImage := p256EccImg.image
-
-public theorem p256EccReal_lift :
-    ∀ {fn abi dom post},
-      fn ∈ (["p256_scalarmult_bytes"] : List Sym) →
-      QbeCallSpec p256EccUnit fn abi dom post →
-      p256EccCodeImage.Spec arm64ByteSem dom fn abi post := by
-  unfold p256EccCodeImage
-  exact p256EccRealRaw.lift
-
-@[native_realization] public def p256EccReal : Realization arm64ByteSem p256EccUnit :=
-  Realization.mk p256EccCodeImage ["p256_scalarmult_bytes"] p256EccReal_lift
-
-public theorem p256EccReal_exports :
-    p256EccReal.exports = ["p256_scalarmult_bytes"] := by
-  unfold p256EccReal; rfl
-
-public theorem p256EccReal_image : p256EccReal.image = p256EccCodeImage := by
-  unfold p256EccReal; rfl
+fiat_realization_defs! p256EccCodeImage p256EccReal_lift p256EccReal
+  p256EccReal_exports p256EccReal_image
+  arm64ByteSem p256EccUnit p256EccImg.image p256EccRealRaw ["p256_scalarmult_bytes"]
 
 public noncomputable def p256EccArm64AbiClean : Bool := abiClean p256EccCert.code
 public noncomputable def p256EccArm64DoitSafe : Bool := armProgIsDoit p256EccCert.code
@@ -139,10 +126,9 @@ public theorem p256Ecc_arm64_doit_syntactic : p256EccArm64DoitSafe = true :=
 public theorem p256Ecc_arm64_field_branchless : p256EccArm64FieldBranchless = true :=
   p256Ecc_arm64_field_branchless_raw
 
-public theorem p256Ecc_arm64_spec :
-    p256EccCodeImage.Spec arm64ByteSem p256ScalarmultDom "p256_scalarmult_bytes"
-      p256ScalarmultAbi p256ScalarmultPost :=
-  p256EccReal_lift (by decide) p256Scalarmult_callSpec
+fiat_proc_spec! p256Ecc_arm64_spec p256EccCodeImage arm64ByteSem p256ScalarmultDom
+  "p256_scalarmult_bytes" p256ScalarmultAbi p256ScalarmultPost p256EccReal_lift
+  p256Scalarmult_callSpec
 
 public theorem p256Ecc_arm64_exists_returns (s pt : List UInt8)
     (hs : s.length = 32) (hpt : pt.length = 64)

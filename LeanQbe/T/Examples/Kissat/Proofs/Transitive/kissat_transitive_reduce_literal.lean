@@ -213,15 +213,6 @@ private theorem tr_lit_del_side_and_tomb_eq {F0 : CNF Nat} {F_cur : List (List N
     (wstk'.set p 0xFFFFFFFF#32)).flags.length
   exact hfl_len
 
-private theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
-  fun hi => ⟨hi, fun _ _ _ => rfl⟩
-
-private theorem m6ExtW2aRel_trans {e1 e2 e3 : List (BitVec 64)}
-    (h12 : M6ExtW2aRel e1 e2) (h23 : M6ExtW2aRel e2 e3) : M6ExtW2aRel e1 e3 := fun h1 =>
-  let ⟨hi2, hw12⟩ := h12 h1
-  let ⟨hi3, hw23⟩ := h23 hi2
-  ⟨hi3, fun k hk1 hk8 => (hw23 k hk1 hk8).trans (hw12 k hk1 hk8)⟩
-
 private theorem transLitHdrStep_ant_sz (h : FullHdr) (as' : BitVec 64) :
     TransLitHdrStep h (h.set_ant_sz as') := by
   rw [TransLitHdrStep]; cases h; rfl

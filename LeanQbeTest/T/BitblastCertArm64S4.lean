@@ -1,0 +1,45 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.MainCertSegApi
+public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbe.T.Examples.Bitblast.Build.Flat
+public import LeanQbeTest.T.BitblastCertArm64S3
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
+meta import Lean
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Examples.Bitblast.Build.Flat
+meta import LeanQbeTest.T.BitblastCertArm64S3
+meta import LeanQbe.T.MainHints
+
+/-!
+# Bitblast AAPCS64 Arm64 Certificate Slice 4/6 (`[44, 54)`)
+
+Kernel-checked native `(flat := true)` certificate (`bitblastCertArm64S4`) for functions `[44, 54)`
+of `bitblastFlatMod` on `armTarget` against `bitblastCertArm64S3.exportedExt`.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbeTest.T.BitblastCertArm64S4
+
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Bitblast.Build
+open LeanQbeTest.T.BitblastCertArm64S3
+
+/-- Slice 4 sub-module (`[44, 54)`, `10` functions). -/
+@[expose] noncomputable def bitblastSlice4ModArm64 : Module :=
+  { fns := (bitblastFlatMod.fns.drop 44).take 10 }
+
+open scoped LeanQbe.T in
+linked_seg_cert! bitblastCertArm64S4
+  armTarget armLayout armLegalTarget armLabelClean
+  bitblastSlice4ModArm64 (hints := live) (ext := bitblastCertArm64S3.exportedExt)
+  (chunkSize := 4) (maxDirs := 2500) (compileExt := true)
+
+end LeanQbeTest.T.BitblastCertArm64S4

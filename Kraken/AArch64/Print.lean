@@ -1,6 +1,7 @@
 module
 
 public import Kraken.AArch64.Syntax
+public import Kraken.PrintKit
 
 public section
 /-!
@@ -37,8 +38,8 @@ def constRaw : ConstExpr → String
   | .pg_hi21 e => s!":pg_hi21:{constRaw e}"
   | .lo12 e => s!":lo12:{constRaw e}"
   | .before_current_instruction | .after_current_instruction => "."
-  | .add a b => s!"({constRaw a} + {constRaw b})"
-  | .sub a b => s!"({constRaw a} - {constRaw b})"
+  | .add a b => Kraken.PrintKit.parenAdd (constRaw a) (constRaw b)
+  | .sub a b => Kraken.PrintKit.parenSub (constRaw a) (constRaw b)
 
 def const : ConstExpr → String
   | .int64 i => s!"#{i}"
@@ -103,9 +104,10 @@ def addrOrLit : AddrOrLit → String
   | .lit (.pool { expr }) => s!"={constRaw expr}"
 
 def operation {w} (op : Operation w) : String :=
-  let two (mn a b : String) := s!"{mn} {a}, {b}"
-  let three (mn a b c : String) := s!"{mn} {a}, {b}, {c}"
-  let four (mn a b c d : String) := s!"{mn} {a}, {b}, {c}, {d}"
+  open Kraken.PrintKit in
+  let two := op2
+  let three := op3
+  let four := op4
   match op with
   | .LDR d s => two "ldr" (regOrZr d) (addrOrLit s)
   | .STR s d => two "str" (regOrZr s) (addr d)
@@ -204,17 +206,11 @@ def operation {w} (op : Operation w) : String :=
 
 def instr (i : Instr) : String := operation i.operation
 
-/-- The assembler directive for a data word of `bytes` bytes, in the GNU AArch64 spelling. Sizes
-without a dedicated directive use the GNU `.<n>byte` spelling. -/
-def dataWordDirective : Nat → String
-  | 1 => ".byte" | 2 => ".hword" | 4 => ".word" | 8 => ".xword"
-  | n => s!".{n}byte"
+def dataWordDirective : Nat → String :=
+  Kraken.PrintKit.dataWordDirectiveWith ".hword" ".word" ".xword"
 
-def directive : _root_.Directive → String
-  | .instr i => instr i
-  | .label l => s!"{l}:"
-  | .byteArray bs => ".byte " ++ ", ".intercalate (bs.toList.map toString)
-  | .word n e => s!"{dataWordDirective n} {constRaw e}"
+def directive : _root_.Directive → String :=
+  Kraken.PrintKit.directiveWith instr dataWordDirective constRaw
 
 end Kraken.AArch64.Print
 
@@ -223,4 +219,4 @@ instance : ToString Directive := ⟨Kraken.AArch64.Print.directive⟩
 
 /-- Print a program in AArch64 assembly syntax, one directive per line. -/
 def Kraken.AArch64.print (p : _root_.Program) : String :=
-  "\n".intercalate (p.map Print.directive)
+  Kraken.PrintKit.printProgram Print.directive p

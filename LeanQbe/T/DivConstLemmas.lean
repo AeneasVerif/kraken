@@ -5,6 +5,7 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.WP
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.StepSimp
 
 /-!
 # Correctness of `DivConst`
@@ -717,51 +718,6 @@ theorem sDivCert_sound {n : Nat} {d : BitVec n} {A s : Nat}
 
 /-! ## Emitter WP soundness -/
 
-private theorem wp_bv_add {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs) (h : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (op2 (.add (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_add]; simpa [Ty.hasFloat, lift2] using h
-
-private theorem wp_bv_sub {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs) (h : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (op2 (.sub (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_sub]; simpa [Ty.hasFloat, lift2] using h
-
-private theorem wp_bv_mul {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs) (h : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (op2 (.mul (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_mul]; simpa [Ty.hasFloat, lift2] using h
-
-private theorem wp_bv_and {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs) (h : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (.let_ (op2 (.and (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_and]; simpa [lift2] using h
-
-private theorem wp_bv_lshr {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs)
-    (h : wp Γ Q X (k (a.val >>> (b.val.toNat % n), ())) m) :
-    wp Γ Q X (.let_ (op2 (.lshr (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_lshr]; simpa [Ty.hasFloat, lift2] using h
-
-private theorem wp_bv_ashr {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n] → Expr Val Cont rs)
-    (h : wp Γ Q X (k (a.val.sshiftRight (b.val.toNat % n), ())) m) :
-    wp Γ Q X (.let_ (op2 (.ashr (.bits n)) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_ashr]; simpa [Ty.hasFloat, lift2] using h
-
-private theorem wp_bv_umulw {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n, .bits n] → Expr Val Cont rs)
-    (h : wp Γ Q X (k (a.val * b.val, BitVec.ofNat n (a.val.toNat * b.val.toNat / 2 ^ n), ())) m) :
-    wp Γ Q X (.let_ (op2 (.umulw n) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_umulw]; exact h
-
-private theorem wp_bv_smulw {Γ rs Q X m n} (a b : Arg Val (.bits n))
-    (k : Tup Val [.bits n, .bits n] → Expr Val Cont rs)
-    (h : wp Γ Q X (k (a.val * b.val,
-      (BitVec.ofInt (n + n) (a.val.toInt * b.val.toInt)).extractLsb' n n, ())) m) :
-    wp Γ Q X (.let_ (op2 (.smulw n) a b) k) m := by
-  rw [wp_let_op2, OpCode.wp_smulw]; exact h
-
 theorem emitUDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {n : Nat} {x : Arg Val (.bits n)} {d : BitVec n}
     {k : Arg Val (.bits n) → Expr Val Cont rs} {e' : Expr Val Cont rs}
@@ -782,7 +738,9 @@ theorem emitUDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
           rw [hfp] at he; dsimp only at he
           split at he <;> first | contradiction | (rename_i hc; cases he)
           obtain ⟨_, _, hshn, rfl, hne⟩ := pow2ShiftCert_sound hc
-          exact ⟨hne, wp_bv_lshr _ _ _ (hcont hne (.var _) (udiv_twoPow_eq hshn x.val))⟩
+          refine ⟨hne, ?_⟩
+          simp only [t_step_simp]
+          exact hcont hne (.var _) (udiv_twoPow_eq hshn x.val)
         | none =>
           rw [hfp] at he; dsimp only at he
           cases hfm : findUMagic n d with
@@ -792,10 +750,13 @@ theorem emitUDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
             cases addShift <;> dsimp only at he <;>
               split at he <;> first | contradiction | (rename_i hc; cases he)
             · obtain ⟨hne, hdiv⟩ := uNoAddCert_sound hc x.val
-              exact ⟨hne, wp_bv_umulw _ _ _ (wp_bv_lshr _ _ _ (hcont hne (.var _) hdiv))⟩
+              refine ⟨hne, ?_⟩
+              simp only [t_step_simp]
+              exact hcont hne (.var _) hdiv
             · obtain ⟨hne, hdiv⟩ := uAddShiftCert_sound hc x.val
-              exact ⟨hne, wp_bv_umulw _ _ _ (wp_bv_sub _ _ _ (wp_bv_lshr _ _ _
-                (wp_bv_add _ _ _ (wp_bv_lshr _ _ _ (hcont hne (.var _) hdiv)))))⟩
+              refine ⟨hne, ?_⟩
+              simp only [t_step_simp]
+              exact hcont hne (.var _) hdiv
 
 theorem emitURemConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {n : Nat} {x : Arg Val (.bits n)} {d : BitVec n}
@@ -817,13 +778,14 @@ theorem emitURemConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
           rw [hfp] at he; dsimp only at he
           split at he <;> first | contradiction | (rename_i hc; cases he)
           obtain ⟨hn2, _, hshn, rfl, hne⟩ := pow2ShiftCert_sound hc
-          exact ⟨hne, wp_bv_and _ _ _ (hcont hne (.var _) (urem_twoPow_eq hn2 hshn x.val))⟩
+          refine ⟨hne, ?_⟩
+          simp only [t_step_simp]
+          exact hcont hne (.var _) (urem_twoPow_eq hn2 hshn x.val)
         | none =>
           rw [hfp] at he; dsimp only at he
-          exact emitUDivConst_wp he fun hne q hq =>
-            wp_bv_mul _ _ _ (wp_bv_sub _ _ _ (by
-              refine hcont hne (.var _) ?_; rw [Arg.val_var, Arg.val_var, Arg.val_imm, hq]
-              exact sub_udiv_mul_eq_urem x.val d))
+          refine emitUDivConst_wp he fun hne q hq => ?_
+          simp only [t_step_simp]
+          exact hcont hne (.var _) (by rw [hq]; exact sub_udiv_mul_eq_urem x.val d)
 
 theorem emitSDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {n : Nat} {x : Arg Val (.bits n)} {d : BitVec n}
@@ -850,11 +812,13 @@ theorem emitSDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
             obtain ⟨_, _, _, rfl, hne0, hne1⟩ := sPow2Cert_sound hc
             split at he
             · rename_i hsh1; obtain rfl : sh = 1 := eq_of_beq hsh1; cases he
-              exact ⟨hne0, hne1, wp_bv_lshr _ _ _ (wp_bv_add _ _ _ (wp_bv_ashr _ _ _
-                (hcont hne0 hne1 (.var _) (sdiv_twoPow_one_eq hc x.val))))⟩
+              refine ⟨hne0, hne1, ?_⟩
+              simp only [t_step_simp]
+              exact hcont hne0 hne1 (.var _) (sdiv_twoPow_one_eq hc x.val)
             · cases he
-              exact ⟨hne0, hne1, wp_bv_ashr _ _ _ (wp_bv_lshr _ _ _ (wp_bv_add _ _ _
-                (wp_bv_ashr _ _ _ (hcont hne0 hne1 (.var _) (sdiv_twoPow_ge_eq hc x.val)))))⟩
+              refine ⟨hne0, hne1, ?_⟩
+              simp only [t_step_simp]
+              exact hcont hne0 hne1 (.var _) (sdiv_twoPow_ge_eq hc x.val)
           · cases he
         | none =>
           rw [hfp] at he; dsimp only at he
@@ -882,33 +846,32 @@ theorem emitSDivConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
                   m := by
                 intro t ht
                 by_cases hs0 : s = 0
-                · simp only [hs0, beq_self_eq_true, ↓reduceIte]
-                  refine wp_bv_lshr _ _ _ (wp_bv_add _ _ _ (hcont hne0 hne1 (.var _) ?_))
-                  rw [Arg.val_var, Arg.val_var, Arg.val_imm, ht]
+                · simp only [hs0, beq_self_eq_true, ↓reduceIte, t_step_simp]
+                  refine hcont hne0 hne1 (.var _) ?_
+                  rw [ht]
                   simpa [hs0, tVal, hiVal, mult] using hq_eq
                 · have hsne : (s == 0) = false := beq_false_of_ne hs0
-                  simp only [hsne, Bool.false_eq_true, ↓reduceIte]
-                  refine wp_bv_ashr _ _ _ (wp_bv_lshr _ _ _ (wp_bv_add _ _ _
-                    (hcont hne0 hne1 (.var _) ?_)))
-                  rw [Arg.val_var, Arg.val_var, Arg.val_imm, Arg.val_imm, ht]
+                  simp only [hsne, Bool.false_eq_true, ↓reduceIte, t_step_simp]
+                  refine hcont hne0 hne1 (.var _) ?_
+                  rw [ht]
                   simpa [hsne, tVal, hiVal, mult] using hq_eq
-              refine wp_bv_smulw _ _ _ ?_; dsimp only [Arg.val_imm]
+              simp only [t_step_simp]
               by_cases hc1 : (decide (0 < d.toInt) && decide ((BitVec.ofInt n
                   (if 0 < d.toInt then (A : Int) else -(A : Int))).toInt < 0)) = true
-              · simp only [hc1, ↓reduceIte]
-                exact wp_bv_add _ _ _ (hafter (.var _) (by
-                  simp only [tVal, Arg.val_var, hiVal, mult, hc1, ↓reduceIte]))
+              · simp only [hc1, ↓reduceIte, t_step_simp]
+                exact hafter (.var _) (by
+                  simp only [tVal, hiVal, mult, hc1, ↓reduceIte, t_step_simp])
               · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
                 by_cases hc2 : (decide (d.toInt < 0) && decide (0 < (BitVec.ofInt n
                     (if 0 < d.toInt then (A : Int) else -(A : Int))).toInt)) = true
-                · simp only [hc2, ↓reduceIte]
-                  exact wp_bv_sub _ _ _ (hafter (.var _) (by
-                    simp only [tVal, Arg.val_var, hiVal, mult, hc1, hc2,
-                      Bool.false_eq_true, ↓reduceIte]))
+                · simp only [hc2, ↓reduceIte, t_step_simp]
+                  exact hafter (.var _) (by
+                    simp only [tVal, hiVal, mult, hc1, hc2, Bool.false_eq_true, ↓reduceIte,
+                      t_step_simp])
                 · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
                   exact hafter (.var _) (by
-                    simp only [tVal, Arg.val_var, hiVal, mult, hc1, hc2,
-                      Bool.false_eq_true, ↓reduceIte])
+                    simp only [tVal, hiVal, mult, hc1, hc2, Bool.false_eq_true, ↓reduceIte,
+                      t_step_simp])
             · cases he
 
 theorem emitSRemConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -929,10 +892,9 @@ theorem emitSRemConst_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
         have hne1 : d ≠ BitVec.allOnes n := hd ▸ one_ne_allOnes_of_two_le hn2
         cases he; refine ⟨hne0, hne1, hcont hne0 hne1 (.imm 0#n) ?_⟩; rw [hd]; simp
       · dsimp only at he
-        exact emitSDivConst_wp he fun hne0 hne1 q hq =>
-          wp_bv_mul _ _ _ (wp_bv_sub _ _ _ (by
-            refine hcont hne0 hne1 (.var _) ?_; rw [Arg.val_var, Arg.val_var, Arg.val_imm, hq]
-            exact sub_sdiv_mul_eq_srem x.val d))
+        refine emitSDivConst_wp he fun hne0 hne1 q hq => ?_
+        simp only [t_step_simp]
+        exact hcont hne0 hne1 (.var _) (by rw [hq]; exact sub_sdiv_mul_eq_srem x.val d)
 
 /-! ## `divConst` WP preservation (`divConst_wp`) -/
 

@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4 bv32_setWidth64_toNat
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv32_setWidth64_toNat
 
 private theorem ra_wp_call {Γ : Env} {rs ps rets : List Ty} {Q : Post rs} {X : XPost}
     {f : String} {args : Tup (Arg Val) ps} {k : Tup Val rets → Expr Val Cont rs}
@@ -270,7 +270,7 @@ private theorem ra_clear_tmk_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk 
         have hk1_1 : (k1 + 1).toNat = k1.toNat + 1 :=
           bv64_add1_toNat (by rw [hmv_out] at hun_le; omega)
         have hk1_div : (k1 * 4#64).toNat / 4 = k1.toNat :=
-          bv64_mul4_div4 k1 (by rw [hmv_out] at hun_le; omega)
+          bv64_mul4_div4 (by rw [hmv_out] at hun_le; omega)
         have hk1_ws1 : k1.toNat < vs_out.work_stk1.length := by rw [hws1l_o]; omega
         have hk1_ws1' : (k1 * 4#64).toNat / 4 < vs_out.work_stk1.length := by
           rw [hk1_div]; exact hk1_ws1
@@ -282,7 +282,7 @@ private theorem ra_clear_tmk_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk 
         have hu_shr : (BitVec.setWidth 64 (u >>> 1#32)).toNat = u.toNat / 2 := by grind
         have hu_tmk : ((BitVec.setWidth 64 (u >>> 1#32)) * 4#64).toNat / 4 < tmk'.length := by
           have : ((BitVec.setWidth 64 (u >>> 1#32)) * 4#64).toNat / 4 = u.toNat / 2 := by
-            rw [bv64_mul4_div4 _ (by rw [hu_shr, hu_eq]; omega), hu_shr]
+            rw [bv64_mul4_div4 (by rw [hu_shr, hu_eq]; omega), hu_shr]
           rw [this, hu_eq, htmk'_len]; omega
         sym =>
           fsteps_nogrp
@@ -389,7 +389,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
     · ftactic =>
         have hk2_lt : k2.toNat < un.toNat := by assumption
         have hk2_1 : (k2 + 1).toNat = k2.toNat + 1 := bv64_add1_toNat (by omega)
-        have hk2_div : (k2 * 4#64).toNat / 4 = k2.toNat := bv64_mul4_div4 k2 (by omega)
+        have hk2_div : (k2 * 4#64).toNat / 4 = k2.toNat := bv64_mul4_div4 (by omega)
         have hk2_ws1 : k2.toNat < vs7.work_stk1.length := by rw [hws1l7]; omega
         obtain ⟨hu_lt, hu_ent⟩ := he7.ustk_ok k2.toNat hk2_lt
         let u := vs7.work_stk1[(k2 * 4#64).toNat / 4]'(by rw [hk2_div]; exact hk2_ws1)
@@ -574,7 +574,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
               have hp_lt_ar : p.toNat < vs_out.arena.length := by rw [harl_o]; omega
               have hp2_lt_ar : p.toNat + 2 < vs_out.arena.length := by rw [harl_o]; omega
               have hp_div : (p * 4#64).toNat / 4 = p.toNat :=
-                bv64_mul4_div4 p (by rw [hac_out] at hale_o; omega)
+                bv64_mul4_div4 (by rw [hac_out] at hale_o; omega)
               have hp2_div : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 := by grind
               have hp_ar' : (p * 4#64).toNat / 4 < vs_out.arena.length := by
                 rw [hp_div]; exact hp_lt_ar

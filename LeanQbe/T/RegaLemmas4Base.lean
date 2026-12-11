@@ -1,7 +1,9 @@
 module
 
 public import LeanQbe.T.RegaLemmas2
-public import LeanQbe.T.RegaLemmas3
+public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaLemmas3c
+public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RodataLemmas
 
 /-!

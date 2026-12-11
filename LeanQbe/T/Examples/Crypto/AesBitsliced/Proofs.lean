@@ -201,14 +201,45 @@ private theorem ortho8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   dsimp only [ortho8K, ortho8Words]; repeat refine orthoPairK_ct _ _ _ _ rfl ?_
   exact hk
 
+private theorem evalBpGatesK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (reg : RegTree (BitVec 64)) (gs : List BpGate)
+    (k : RegTree (BitVec 64) → Expr Val (ContG LeakTrace) rs)
+    (hk : wpGen ObsSem.ct Γ Q X (k (evalBpGates (· ^^^ ·) (· &&& ·) (~~~ ·) reg gs)) m tr) :
+    wpGen ObsSem.ct Γ Q X (evalBpGatesK reg gs k) m tr := by
+  induction gs generalizing reg with
+  | nil => exact hk
+  | cons g gs ih => cases g <;> exact ⟨rfl, ih _ hk⟩
+
+private theorem wpGen_let_xor64_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (a b : BitVec 64) (k : Tup Val [i64] → Expr Val (ContG LeakTrace) rs)
+    (hk : ∀ v, v = a ^^^ b → wpGen ObsSem.ct Γ Q X (k (v, ())) m tr) :
+    wpGen ObsSem.ct Γ Q X (.let_ (Op.mk (.xor i64) (.var a, .var b, ())) k) m tr :=
+  ⟨rfl, hk _ rfl⟩
+
+private theorem wpGen_let_rotr64_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (a s : BitVec 64) (k : Tup Val [i64] → Expr Val (ContG LeakTrace) rs)
+    (hk : ∀ v, v = a.rotateRight (s.toNat % 64) → wpGen ObsSem.ct Γ Q X (k (v, ())) m tr) :
+    wpGen ObsSem.ct Γ Q X (.let_ (Op.mk (.rotr i64) (.var a, .imm s, ())) k) m tr :=
+  ⟨rfl, hk _ rfl⟩
+
+private theorem bpSboxKOf_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (gs : List BpGate) (q : BsWords) {k}
+    (hk : let r := bpSboxWordsOf gs q
+      wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
+    wpGen ObsSem.ct Γ Q X (bpSboxKOf gs q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr :=
+  evalBpGatesK_ct _ gs _ hk
+
 private theorem bpSboxK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (q : BsWords) {k}
     (hk : let r := bpSboxWords q
       wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
-    wpGen ObsSem.ct Γ Q X (bpSboxK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [bpSboxK, bpSboxWords]; repeat refine ⟨rfl, ?_⟩
-  exact hk
+    wpGen ObsSem.ct Γ Q X (bpSboxK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr :=
+  bpSboxKOf_ct bpSboxGates q hk
 
 private theorem shiftRowsWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -232,8 +263,12 @@ private theorem mixColumnsK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : let r := mixColumnsWords q
       wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
     wpGen ObsSem.ct Γ Q X (mixColumnsK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [mixColumnsK, mixColumnsWords]; repeat refine ⟨rfl, ?_⟩
-  exact hk
+  dsimp only [mixColumnsK]
+  repeat (first
+    | (refine wpGen_let_rotr64_ct _ _ _ fun v hv => ?_; try simp only at hv)
+    | (refine wpGen_let_xor64_ct _ _ _ fun v hv => ?_; try simp only at hv))
+  simp only
+  unfold mixColumnsWords at hk; extract_lets at hk; grind
 
 private theorem gf128StepK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}

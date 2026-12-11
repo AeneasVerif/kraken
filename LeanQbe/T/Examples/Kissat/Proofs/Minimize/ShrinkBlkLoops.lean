@@ -32,6 +32,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Src.Minimize
 
 c0_subexpr! shrinkReasonSub from kissat_shrink_block_body at
@@ -46,34 +47,6 @@ c0_subexpr! shrinkClLoopSub from shrinkReasonSub at
    to_group, body 0]
 
 /-! ## 1. BitVec / C0 Helpers -/
-
-private theorem bv8_and2_eq0_sw {a : BitVec 8}
-    (h : BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 2#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) :
-    (a &&& 2#8) = 0#8 := by
-  revert a h; decide
-
-private theorem bv8_and2_ne0_sw {a : BitVec 8}
-    (h : ¬ (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 2#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32))) :
-    (a &&& 2#8) ≠ 0#8 := by
-  revert a h; decide
-
-private theorem bv8_and8_eq0_sw {a : BitVec 8}
-    (h : BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) :
-    (a &&& 8#8) = 0#8 := by
-  revert a h; decide
-
-private theorem bv8_and8_ne0_sw {a : BitVec 8}
-    (h : ¬ (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
-      BitVec.setWidth 32 (BitVec.setWidth 8 0#32))) :
-    (a &&& 8#8) ≠ 0#8 := by
-  revert a h; decide
-
-private theorem bv8_or8_sw (a : BitVec 8) :
-    BitVec.setWidth 8 (BitVec.setWidth 32 a ||| 8#32) = a ||| 8#8 := by
-  revert a; decide
 
 private theorem bv8_and8_eq0_c0 {a : BitVec 8}
     (h : ((a.setWidth 32 &&& (8#8).setWidth 32) == (0#8).setWidth 32) = true) :

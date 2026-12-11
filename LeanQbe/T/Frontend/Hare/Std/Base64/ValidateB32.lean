@@ -32,10 +32,6 @@ open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
-local macro "hare_mem" : tactic =>
-  `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
-
-
 public theorem b32DecCharPackedBV_mask63 (fl c : BitVec 8) :
     have isHex := (fl &&& 1#8) != 0#8
     ∀ d, b32DecodeChar isHex ⟨c⟩ = some d →
@@ -171,13 +167,18 @@ private theorem b32DecodeChar_pad (isHex : Bool) : b32DecodeChar isHex 61 = none
   cases isHex <;> decide
 
 private theorem b32Dec1_spec (isHex : Bool) (c0 c1 : UInt8) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none) →
+    ((∃ c ∈ [c0, c1], b32DecodeChar isHex c = none) →
       b32Dec1 isHex c0 c1 = none) ∧
     (∀ d0 d1, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       (d1.toNat % 4 ≠ 0 → b32Dec1 isHex c0 c1 = none) ∧
       (d1.toNat % 4 = 0 → ∃ bs, b32Dec1 isHex c0 c1 = some bs ∧ bs.length = 1)) := by
   constructor
-  · rintro (h | h) <;> cases b32DecodeChar isHex c0 <;> simp [b32Dec1, h]
+  · rintro ⟨c, hc, hbad⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    dsimp only [b32Dec1]
+    cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
+    cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
+    (rcases hc with rfl | rfl <;> simp [h0, h1] at hbad)
   · intro d0 d1 h0 h1
     simp only [b32Dec1, h0, h1]
     constructor
@@ -185,20 +186,21 @@ private theorem b32Dec1_spec (isHex : Bool) (c0 c1 : UInt8) :
     · intro hz; simp [hz]
 
 private theorem b32Dec2_spec (isHex : Bool) (c0 c1 c2 c3 : UInt8) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3], b32DecodeChar isHex c = none) →
       b32Dec2 isHex c0 c1 c2 c3 = none) ∧
     (∀ d0 d1 d2 d3, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       b32DecodeChar isHex c2 = some d2 → b32DecodeChar isHex c3 = some d3 →
       (d3.toNat % 16 ≠ 0 → b32Dec2 isHex c0 c1 c2 c3 = none) ∧
       (d3.toNat % 16 = 0 → ∃ bs, b32Dec2 isHex c0 c1 c2 c3 = some bs ∧ bs.length = 2)) := by
   constructor
-  · rintro (h | h | h | h)
-    · simp [b32Dec2, h]
-    · cases b32DecodeChar isHex c0 <;> simp [b32Dec2, h]
-    · cases b32DecodeChar isHex c0 <;> cases b32DecodeChar isHex c1 <;> simp [b32Dec2, h]
-    · cases b32DecodeChar isHex c0 <;> cases b32DecodeChar isHex c1 <;>
-        cases b32DecodeChar isHex c2 <;> simp [b32Dec2, h]
+  · rintro ⟨c, hc, hbad⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    dsimp only [b32Dec2]
+    cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
+    cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
+    cases h2 : b32DecodeChar isHex c2 <;> first | rfl |
+    cases h3 : b32DecodeChar isHex c3 <;> first | rfl |
+    (rcases hc with rfl | rfl | rfl | rfl <;> simp [h0, h1, h2, h3] at hbad)
   · intro d0 d1 d2 d3 h0 h1 h2 h3
     simp only [b32Dec2, h0, h1, h2, h3]
     constructor
@@ -206,9 +208,7 @@ private theorem b32Dec2_spec (isHex : Bool) (c0 c1 c2 c3 : UInt8) :
     · intro hz; simp [hz]
 
 private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-        b32DecodeChar isHex c4 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3, c4], b32DecodeChar isHex c = none) →
       b32Dec3 isHex c0 c1 c2 c3 c4 = none) ∧
     (∀ d0 d1 d2 d3 d4, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       b32DecodeChar isHex c2 = some d2 → b32DecodeChar isHex c3 = some d3 →
@@ -216,15 +216,15 @@ private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
       (d4.toNat % 2 ≠ 0 → b32Dec3 isHex c0 c1 c2 c3 c4 = none) ∧
       (d4.toNat % 2 = 0 → ∃ bs, b32Dec3 isHex c0 c1 c2 c3 c4 = some bs ∧ bs.length = 3)) := by
   constructor
-  · intro hbad
+  · rintro ⟨c, hc, hbad⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
     dsimp only [b32Dec3]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
     cases h2 : b32DecodeChar isHex c2 <;> first | rfl |
     cases h3 : b32DecodeChar isHex c3 <;> first | rfl |
     cases h4 : b32DecodeChar isHex c4 <;> first | rfl |
-    (rcases hbad with h | h | h | h | h
-      <;> simp [h0, h1, h2, h3, h4] at h)
+    (rcases hc with rfl | rfl | rfl | rfl | rfl <;> simp [h0, h1, h2, h3, h4] at hbad)
   · intro d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
     dsimp only [b32Dec3]
     simp only [h0, h1, h2, h3, h4]
@@ -233,10 +233,7 @@ private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
     · intro hz; simp [hz]
 
 private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-        b32DecodeChar isHex c4 = none ∨ b32DecodeChar isHex c5 = none ∨
-        b32DecodeChar isHex c6 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3, c4, c5, c6], b32DecodeChar isHex c = none) →
       b32Dec4 isHex c0 c1 c2 c3 c4 c5 c6 = none) ∧
     (∀ d0 d1 d2 d3 d4 d5 d6, b32DecodeChar isHex c0 = some d0 →
       b32DecodeChar isHex c1 = some d1 → b32DecodeChar isHex c2 = some d2 →
@@ -245,7 +242,8 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
       (d6.toNat % 8 ≠ 0 → b32Dec4 isHex c0 c1 c2 c3 c4 c5 c6 = none) ∧
       (d6.toNat % 8 = 0 → ∃ bs, b32Dec4 isHex c0 c1 c2 c3 c4 c5 c6 = some bs ∧ bs.length = 4)) := by
   constructor
-  · intro hbad
+  · rintro ⟨c, hc, hbad⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
     dsimp only [b32Dec4]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
@@ -254,8 +252,8 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
     cases h4 : b32DecodeChar isHex c4 <;> first | rfl |
     cases h5 : b32DecodeChar isHex c5 <;> first | rfl |
     cases h6 : b32DecodeChar isHex c6 <;> first | rfl |
-    (rcases hbad with h | h | h | h | h | h | h
-      <;> simp [h0, h1, h2, h3, h4, h5, h6] at h)
+    (rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [h0, h1, h2, h3, h4, h5, h6] at hbad)
   · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
     dsimp only [b32Dec4]
     simp only [h0, h1, h2, h3, h4, h5, h6]
@@ -265,7 +263,7 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
 
 private theorem b32Tail2_spec (isHex usePad : Bool) (c0 c1 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, 61, 61, 61, 61, 61, 61] else t = [c0, c1]) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none) →
+    ((∃ c ∈ [c0, c1], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex usePad t = none) ∧
     (∀ d0 d1, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       (d1.toNat % 4 ≠ 0 → b32DecodeBytes isHex usePad t = none) ∧
@@ -284,8 +282,7 @@ private theorem b32_ne61_of_some {isHex : Bool} {c d : UInt8}
 private theorem b32Tail4_spec (isHex usePad : Bool) (c0 c1 c2 c3 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, c3, 61, 61, 61, 61] else t = [c0, c1, c2, c3])
     (hne23 : usePad = true → (c2 = 61 ∧ c3 = 61 → False)) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex usePad t = none) ∧
     (∀ d0 d1 d2 d3, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       b32DecodeChar isHex c2 = some d2 → b32DecodeChar isHex c3 = some d3 →
@@ -299,12 +296,9 @@ private theorem b32Tail4_spec (isHex usePad : Bool) (c0 c1 c2 c3 : UInt8) (t : L
     dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
-      by_cases h2 : c2 = 61
-      · have h3 : c3 ≠ 61 := fun h => absurd ⟨h2, h⟩ (hne23 rfl)
-        simp [h2, h3, b32DecodeChar_pad]
-      · by_cases h3 : c3 = 61
-        · simp [h2, h3, b32DecodeChar_pad]
-        · simp [h2, h3, hsp.1 hbad]
+      by_cases h2 : c2 = 61 <;> by_cases h3 : c3 = 61
+      · exact absurd ⟨h2, h3⟩ (hne23 rfl)
+      all_goals simp [h2, h3, beq_false_of_ne, b32DecodeChar_pad, hsp.1 hbad]
     · intro d0 d1 d2 d3 h0 h1 h2 h3
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
@@ -313,9 +307,7 @@ private theorem b32Tail4_spec (isHex usePad : Bool) (c0 c1 c2 c3 : UInt8) (t : L
 private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, c3, c4, 61, 61, 61] else t = [c0, c1, c2, c3, c4])
     (hne4 : usePad = true → c4 ≠ 61) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-        b32DecodeChar isHex c4 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3, c4], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex usePad t = none) ∧
     (∀ d0 d1 d2 d3 d4, b32DecodeChar isHex c0 = some d0 → b32DecodeChar isHex c1 = some d1 →
       b32DecodeChar isHex c2 = some d2 → b32DecodeChar isHex c3 = some d3 →
@@ -331,11 +323,8 @@ private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t 
     dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
-      by_cases h2 : c2 = 61
-      · simp [h2, hn4, b32DecodeChar_pad]
-      · by_cases h3 : c3 = 61
-        · simp [h2, h3, hn4, b32DecodeChar_pad]
-        · simp [h2, h3, hn4, hsp.1 hbad]
+      by_cases h2 : c2 = 61 <;> by_cases h3 : c3 = 61 <;>
+        simp [h2, h3, hn4, b32DecodeChar_pad, hsp.1 hbad]
     · intro d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
@@ -344,10 +333,7 @@ private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t 
 private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, c3, c4, c5, c6, 61] else t = [c0, c1, c2, c3, c4, c5, c6])
     (hne56 : usePad = true → (c5 = 61 ∧ c6 = 61 → False)) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-        b32DecodeChar isHex c4 = none ∨ b32DecodeChar isHex c5 = none ∨
-        b32DecodeChar isHex c6 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3, c4, c5, c6], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex usePad t = none) ∧
     (∀ d0 d1 d2 d3 d4 d5 d6, b32DecodeChar isHex c0 = some d0 →
       b32DecodeChar isHex c1 = some d1 → b32DecodeChar isHex c2 = some d2 →
@@ -367,25 +353,13 @@ private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt
     dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
-      rcases hn56 with h5 | h6
-      · by_cases h2 : c2 = 61
-        · simp [h2, h5, b32DecodeChar_pad]
-        · by_cases h3 : c3 = 61
-          · simp [h2, h3, h5, b32DecodeChar_pad]
-          · by_cases h4 : c4 = 61
-            · simp [h2, h3, h4, h5, b32DecodeChar_pad]
-            · by_cases h6 : c6 = 61
-              · simp [h2, h3, h4, h5, h6, b32DecodeChar_pad]
-              · simp [h2, h3, h4, h5, h6, hsp.1 hbad]
-      · by_cases h2 : c2 = 61
-        · simp [h2, h6, b32DecodeChar_pad]
-        · by_cases h3 : c3 = 61
-          · simp [h2, h3, h6, b32DecodeChar_pad]
-          · by_cases h4 : c4 = 61
-            · simp [h2, h3, h4, h6, b32DecodeChar_pad]
-            · by_cases h5 : c5 = 61
-              · simp [h2, h3, h4, h5, h6, b32DecodeChar_pad]
-              · simp [h2, h3, h4, h5, h6, hsp.1 hbad]
+      by_cases h2 : c2 = 61 <;> by_cases h3 : c3 = 61 <;> by_cases h4 : c4 = 61 <;>
+        by_cases h5 : c5 = 61 <;> by_cases h6 : c6 = 61 <;>
+        simp only [Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false,
+          ↓reduceIte, Bool.false_eq_true, beq_self_eq_true, bne_self_eq_false, b32DecodeChar_pad,
+          hsp.1 hbad, *]
+      all_goals try exact absurd ⟨‹_›, ‹_›⟩ (hne56 rfl)
+      all_goals simp_all [b32DecodeChar_pad]
     · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
@@ -396,10 +370,7 @@ private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt
         hsp.2 d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
 
 private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (hne7 : c7 ≠ 61) :
-    ((b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-        b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-        b32DecodeChar isHex c4 = none ∨ b32DecodeChar isHex c5 = none ∨
-        b32DecodeChar isHex c6 = none ∨ b32DecodeChar isHex c7 = none) →
+    ((∃ c ∈ [c0, c1, c2, c3, c4, c5, c6, c7], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex true [c0, c1, c2, c3, c4, c5, c6, c7] = none) ∧
     (∀ d0 d1 d2 d3 d4 d5 d6 d7, b32DecodeChar isHex c0 = some d0 →
       b32DecodeChar isHex c1 = some d1 → b32DecodeChar isHex c2 = some d2 →
@@ -411,7 +382,8 @@ private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (
   have hc7 : (c7 == 61) = false := beq_false_of_ne hne7
   dsimp only [b32DecodeBytes, List.isEmpty_nil]
   constructor
-  · intro hbad
+  · rintro ⟨c, hc, hbad⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
     simp only [Bool.true_and, hc7, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
@@ -421,16 +393,10 @@ private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (
     cases h5 : b32DecodeChar isHex c5 <;> first | rfl |
     cases h6 : b32DecodeChar isHex c6 <;> first | rfl |
     cases h7 : b32DecodeChar isHex c7 <;> first | rfl |
-    (rcases hbad with h | h | h | h | h | h | h | h
-      <;> simp [h0, h1, h2, h3, h4, h5, h6, h7] at h)
+    (rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [h0, h1, h2, h3, h4, h5, h6, h7] at hbad)
   · intro d0 d1 d2 d3 d4 d5 d6 d7 h0 h1 h2 h3 h4 h5 h6 h7
     simp [hc7, h0, h1, h2, h3, h4, h5, h6, h7]
-
-private theorem wp_cmpU8_eq {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
-    {A : AbortPost} (a b : Val .u8) (m : _root_.Mem 64) (hQ : Q (a == b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp .eq (.var a) (u8 b)) m := by
-  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-  exact hQ
 
 private theorem b32_add_lt_of_le {b k n : Nat} (hk : k < 8) (h : b + 8 ≤ n) : b + k < n :=
   Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk b) h
@@ -514,9 +480,9 @@ private theorem wp_nc_b32 {retTy : HareTy} {Q : Post .size} {Qret : Post retTy}
     refine wp_let (wp_sliceIndex_off base 6#64 hidx6 hm ?_)
     refine wp_let (wp_sliceIndex_off base 7#64 hidx7 hm ?_)
     refine wp_let (wp_hAnd_cmpU8 _ _ 61#8 61#8 m ?_)
-    refine wp_let (wp_cmpU8_eq _ 61#8 m ?_)
+    refine wp_let (wp_cmp_eq8 _ 61#8 m ?_)
     refine wp_let (wp_hAnd_cmpU8 _ _ 61#8 61#8 m ?_)
-    refine wp_let (wp_cmpU8_eq _ 61#8 m ?_)
+    refine wp_let (wp_cmp_eq8 _ 61#8 m ?_)
     refine wp_if (wp_hAnd_vars _ _ m ?_)
     simp only [hP, ↓reduceIte, List.getD, ha2, ha3, ha4, ha5, ha6, ha7] at hQ
     constructor
@@ -617,89 +583,6 @@ private theorem nat_5n_add_le {n fb k r : Nat} (hk : k ≤ r) (h : 8 * fb + r = 
     5 * fb + k ≤ n :=
   Nat.le_trans (Nat.add_le_add (Nat.mul_le_mul_right fb (by decide)) hk) (Nat.le_of_eq h)
 
-private theorem b32_tail_2_lt_len (fb n : Nat) (h : 8 * fb + 2 = n) : 5 * fb + 1 ≤ n :=
-  nat_5n_add_le (Nat.le_succ 1) h
-
-private theorem b32_tail_4_lt_len (fb n : Nat) (h : 8 * fb + 4 = n) : 5 * fb + 2 ≤ n :=
-  nat_5n_add_le (by decide) h
-
-private theorem b32_tail_5_lt_len (fb n : Nat) (h : 8 * fb + 5 = n) : 5 * fb + 3 ≤ n :=
-  nat_5n_add_le (by decide) h
-
-private theorem b32_tail_7_lt_len (fb n : Nat) (h : 8 * fb + 7 = n) : 5 * fb + 4 ≤ n :=
-  nat_5n_add_le (by decide) h
-
-private theorem b32_tail_pad_lt_len {k : Nat} (hk : k ≤ 8) (fb n : Nat) (h : 8 * fb + 8 = n) :
-    5 * fb + k ≤ n :=
-  nat_5n_add_le hk h
-
-private theorem b32_or_none_2 {isHex : Bool} {c0 c1 : UInt8} {k : Nat} (hk : k < 2)
-    (h : b32DecodeChar isHex ([c0, c1][k]'hk) = none) :
-    b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none := by
-  cases k with
-  | zero => exact Or.inl h
-  | succ k => cases k with
-    | zero => exact Or.inr h
-    | succ _ => exact absurd hk (Nat.not_lt_of_ge (Nat.le_add_left _ _))
-
-private theorem b32_or_none_4 {isHex : Bool} {c0 c1 c2 c3 : UInt8} {k : Nat} (hk : k < 4)
-    (h : b32DecodeChar isHex ([c0, c1, c2, c3][k]'hk) = none) :
-    b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-    b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none := by
-  rcases k with _ | _ | _ | _ | k
-  · exact Or.inl h
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr (Or.inl h))
-  · exact Or.inr (Or.inr (Or.inr h))
-  · exact absurd hk (Nat.not_lt_of_ge (Nat.le_add_left _ _))
-
-private theorem b32_or_none_5 {isHex : Bool} {c0 c1 c2 c3 c4 : UInt8} {k : Nat} (hk : k < 5)
-    (h : b32DecodeChar isHex ([c0, c1, c2, c3, c4][k]'hk) = none) :
-    b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-    b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-    b32DecodeChar isHex c4 = none := by
-  rcases k with _ | _ | _ | _ | _ | k
-  · exact Or.inl h
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr (Or.inl h))
-  · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr h)))
-  · exact absurd hk (Nat.not_lt_of_ge (Nat.le_add_left _ _))
-
-private theorem b32_or_none_7 {isHex : Bool} {c0 c1 c2 c3 c4 c5 c6 : UInt8} {k : Nat}
-    (hk : k < 7) (h : b32DecodeChar isHex ([c0, c1, c2, c3, c4, c5, c6][k]'hk) = none) :
-    b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-    b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-    b32DecodeChar isHex c4 = none ∨ b32DecodeChar isHex c5 = none ∨
-    b32DecodeChar isHex c6 = none := by
-  rcases k with _ | _ | _ | _ | _ | _ | _ | k
-  · exact Or.inl h
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr (Or.inl h))
-  · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h)))))
-  · exact absurd hk (Nat.not_lt_of_ge (Nat.le_add_left _ _))
-
-private theorem b32_or_none_8 {isHex : Bool} {c0 c1 c2 c3 c4 c5 c6 c7 : UInt8} {k : Nat}
-    (hk : k < 8)
-    (h : b32DecodeChar isHex ([c0, c1, c2, c3, c4, c5, c6, c7][k]'hk) = none) :
-    b32DecodeChar isHex c0 = none ∨ b32DecodeChar isHex c1 = none ∨
-    b32DecodeChar isHex c2 = none ∨ b32DecodeChar isHex c3 = none ∨
-    b32DecodeChar isHex c4 = none ∨ b32DecodeChar isHex c5 = none ∨
-    b32DecodeChar isHex c6 = none ∨ b32DecodeChar isHex c7 = none := by
-  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | k
-  · exact Or.inl h
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr (Or.inl h))
-  · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))))
-  · exact absurd hk (Nat.not_lt_of_ge (Nat.le_add_left _ _))
-
 private theorem b32_elem_of_drop_prefix {sbs t suf : List UInt8} {b k : Nat}
     (ht : sbs.drop b = t ++ suf) (hk : k < t.length) (hkb : b + k < sbs.length) :
     sbs[b + k]'hkb = t[k]'hk := by
@@ -725,95 +608,6 @@ private theorem b32_last_list {isHex : Bool} {sbs t suf : List UInt8} {b : Nat} 
   have hk : nc - 1 < t.length := by rw [htLen]; exact Nat.sub_lt hpos Nat.zero_lt_one
   rw [← b32_elem_of_drop_prefix ht hk hkb]
   exact hLast
-
-private theorem b32_tail2_hts {isHex usePad : Bool} {sbs suf : List UInt8} {b : Nat}
-    {c0 c1 dLast : UInt8} (ht : sbs.drop b = [c0, c1] ++ suf) (hbLe : b + 2 ≤ sbs.length)
-    (htSpec : if usePad then ([c0, c1] ++ suf) = [c0, c1, 61, 61, 61, 61, 61, 61]
-      else ([c0, c1] ++ suf) = [c0, c1])
-    (hPre : ∀ k, ∀ hk : b + k < sbs.length, k < 2 →
-      (b32DecodeChar isHex sbs[b + k]).isSome = true)
-    (hLast : b32DecodeChar isHex (sbs[b + 1]'(Nat.lt_of_lt_of_le
-      (Nat.add_lt_add_left (by decide : 1 < 2) b) hbLe)) = some dLast) :
-    (dLast.toNat % 4 ≠ 0 → b32DecodeBytes isHex usePad (sbs.drop b) = none) ∧
-    (dLast.toNat % 4 = 0 →
-      ∃ bs, b32DecodeBytes isHex usePad (sbs.drop b) = some bs ∧ bs.length = 1) := by
-  obtain ⟨d0, hd0⟩ := b32_pre_list 0 2 ht (by decide) rfl hbLe hPre
-  have hd1 := b32_last_list 2 ht (by decide) rfl
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 2 - 1 < 2) b) hbLe) hLast
-  rw [ht]; exact (b32Tail2_spec isHex usePad c0 c1 ([c0, c1] ++ suf) htSpec).2 d0 dLast hd0 hd1
-
-private theorem b32_tail4_hts {isHex usePad : Bool} {sbs suf : List UInt8} {b : Nat}
-    {c0 c1 c2 c3 dLast : UInt8} (ht : sbs.drop b = [c0, c1, c2, c3] ++ suf)
-    (hbLe : b + 4 ≤ sbs.length)
-    (htSpec : if usePad then ([c0, c1, c2, c3] ++ suf) = [c0, c1, c2, c3, 61, 61, 61, 61]
-      else ([c0, c1, c2, c3] ++ suf) = [c0, c1, c2, c3])
-    (hne23 : usePad = true → (c2 = 61 ∧ c3 = 61 → False))
-    (hPre : ∀ k, ∀ hk : b + k < sbs.length, k < 4 →
-      (b32DecodeChar isHex sbs[b + k]).isSome = true)
-    (hLast : b32DecodeChar isHex (sbs[b + 3]'(Nat.lt_of_lt_of_le
-      (Nat.add_lt_add_left (by decide : 3 < 4) b) hbLe)) = some dLast) :
-    (dLast.toNat % 16 ≠ 0 → b32DecodeBytes isHex usePad (sbs.drop b) = none) ∧
-    (dLast.toNat % 16 = 0 →
-      ∃ bs, b32DecodeBytes isHex usePad (sbs.drop b) = some bs ∧ bs.length = 2) := by
-  obtain ⟨d0, hd0⟩ := b32_pre_list 0 4 ht (by decide) rfl hbLe hPre
-  obtain ⟨d1, hd1⟩ := b32_pre_list 1 4 ht (by decide) rfl hbLe hPre
-  obtain ⟨d2, hd2⟩ := b32_pre_list 2 4 ht (by decide) rfl hbLe hPre
-  have hd3 := b32_last_list 4 ht (by decide) rfl
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 4 - 1 < 4) b) hbLe) hLast
-  rw [ht]
-  exact (b32Tail4_spec isHex usePad c0 c1 c2 c3 ([c0, c1, c2, c3] ++ suf) htSpec hne23).2
-    d0 d1 d2 dLast hd0 hd1 hd2 hd3
-
-private theorem b32_tail5_hts {isHex usePad : Bool} {sbs suf : List UInt8} {b : Nat}
-    {c0 c1 c2 c3 c4 dLast : UInt8} (ht : sbs.drop b = [c0, c1, c2, c3, c4] ++ suf)
-    (hbLe : b + 5 ≤ sbs.length)
-    (htSpec : if usePad then ([c0, c1, c2, c3, c4] ++ suf) = [c0, c1, c2, c3, c4, 61, 61, 61]
-      else ([c0, c1, c2, c3, c4] ++ suf) = [c0, c1, c2, c3, c4])
-    (hne4 : usePad = true → c4 ≠ 61)
-    (hPre : ∀ k, ∀ hk : b + k < sbs.length, k < 5 →
-      (b32DecodeChar isHex sbs[b + k]).isSome = true)
-    (hLast : b32DecodeChar isHex (sbs[b + 4]'(Nat.lt_of_lt_of_le
-      (Nat.add_lt_add_left (by decide : 4 < 5) b) hbLe)) = some dLast) :
-    (dLast.toNat % 2 ≠ 0 → b32DecodeBytes isHex usePad (sbs.drop b) = none) ∧
-    (dLast.toNat % 2 = 0 →
-      ∃ bs, b32DecodeBytes isHex usePad (sbs.drop b) = some bs ∧ bs.length = 3) := by
-  obtain ⟨d0, hd0⟩ := b32_pre_list 0 5 ht (by decide) rfl hbLe hPre
-  obtain ⟨d1, hd1⟩ := b32_pre_list 1 5 ht (by decide) rfl hbLe hPre
-  obtain ⟨d2, hd2⟩ := b32_pre_list 2 5 ht (by decide) rfl hbLe hPre
-  obtain ⟨d3, hd3⟩ := b32_pre_list 3 5 ht (by decide) rfl hbLe hPre
-  have hd4 := b32_last_list 5 ht (by decide) rfl
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 5 - 1 < 5) b) hbLe) hLast
-  rw [ht]
-  exact (b32Tail5_spec isHex usePad c0 c1 c2 c3 c4 ([c0, c1, c2, c3, c4] ++ suf) htSpec hne4).2
-    d0 d1 d2 d3 dLast hd0 hd1 hd2 hd3 hd4
-
-private theorem b32_tail7_hts {isHex usePad : Bool} {sbs suf : List UInt8} {b : Nat}
-    {c0 c1 c2 c3 c4 c5 c6 dLast : UInt8}
-    (ht : sbs.drop b = [c0, c1, c2, c3, c4, c5, c6] ++ suf)
-    (hbLe : b + 7 ≤ sbs.length)
-    (htSpec : if usePad then
-        ([c0, c1, c2, c3, c4, c5, c6] ++ suf) = [c0, c1, c2, c3, c4, c5, c6, 61]
-      else ([c0, c1, c2, c3, c4, c5, c6] ++ suf) = [c0, c1, c2, c3, c4, c5, c6])
-    (hne56 : usePad = true → (c5 = 61 ∧ c6 = 61 → False))
-    (hPre : ∀ k, ∀ hk : b + k < sbs.length, k < 7 →
-      (b32DecodeChar isHex sbs[b + k]).isSome = true)
-    (hLast : b32DecodeChar isHex (sbs[b + 6]'(Nat.lt_of_lt_of_le
-      (Nat.add_lt_add_left (by decide : 6 < 7) b) hbLe)) = some dLast) :
-    (dLast.toNat % 8 ≠ 0 → b32DecodeBytes isHex usePad (sbs.drop b) = none) ∧
-    (dLast.toNat % 8 = 0 →
-      ∃ bs, b32DecodeBytes isHex usePad (sbs.drop b) = some bs ∧ bs.length = 4) := by
-  obtain ⟨d0, hd0⟩ := b32_pre_list 0 7 ht (by decide) rfl hbLe hPre
-  obtain ⟨d1, hd1⟩ := b32_pre_list 1 7 ht (by decide) rfl hbLe hPre
-  obtain ⟨d2, hd2⟩ := b32_pre_list 2 7 ht (by decide) rfl hbLe hPre
-  obtain ⟨d3, hd3⟩ := b32_pre_list 3 7 ht (by decide) rfl hbLe hPre
-  obtain ⟨d4, hd4⟩ := b32_pre_list 4 7 ht (by decide) rfl hbLe hPre
-  obtain ⟨d5, hd5⟩ := b32_pre_list 5 7 ht (by decide) rfl hbLe hPre
-  have hd6 := b32_last_list 7 ht (by decide) rfl
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 7 - 1 < 7) b) hbLe) hLast
-  rw [ht]
-  exact (b32Tail7_spec isHex usePad c0 c1 c2 c3 c4 c5 c6
-      ([c0, c1, c2, c3, c4, c5, c6] ++ suf) htSpec hne56).2
-    d0 d1 d2 d3 d4 d5 dLast hd0 hd1 hd2 hd3 hd4 hd5 hd6
 
 private theorem b32_tail_finish {isHex usePad : Bool} {sbs pref bs : List UInt8}
     {fbBV ncBV fOutBV outTailBV : BitVec 64} {m : _root_.Mem 64}
@@ -886,6 +680,142 @@ private theorem b32_tail_mask_ok {isHex usePad : Bool} {sbs pref : List UInt8}
     exact b32_tail_finish hSp' hbs hfOutNat hPrefLen hOutTail hncLe8 hbsLen
       (by omega) hSbsLt hSome
 
+private theorem b32_tail_valid_2457 {isHex usePad : Bool} {sbs pref : List UInt8}
+    {fbBV fOutBV baseBV ncBV : BitVec 64} {m : _root_.Mem 64} {Q : Post .size}
+    {dLast : UInt8}
+    (hSbsLt : sbs.length < 2 ^ 64)
+    (hFitLen : 8 * fbBV.toNat + ncBV.toNat ≤ sbs.length)
+    (hOutFit : 5 * fbBV.toNat + (5 * ncBV.toNat) / 8 ≤ sbs.length)
+    (hfOutNat : fOutBV.toNat = 5 * fbBV.toNat)
+    (hBaseNat : baseBV.toNat = 8 * fbBV.toNat) (hPrefLen : pref.length = 5 * fbBV.toNat)
+    (hSp' : ∀ r, b32DecodeBytes isHex usePad (sbs.drop (8 * fbBV.toNat)) = r →
+      b32DecodeBytes isHex usePad sbs = match r with
+        | some suf => some (pref ++ suf) | none => none)
+    (hNone : b32DecodeBytes isHex usePad sbs = none → Q 0xffffffffffffffff#64 m)
+    (hSome : ∀ out, b32DecodeBytes isHex usePad sbs = some out →
+      out.length ≤ sbs.length → Q (BitVec.ofNat 64 out.length) m)
+    (hPre : ∀ k, ∀ hk : baseBV.toNat + k < sbs.length, k < ncBV.toNat →
+      (b32DecodeChar isHex sbs[baseBV.toNat + k]).isSome = true)
+    (hncPos : 1 ≤ ncBV.toNat)
+    (hLast : b32DecodeChar isHex (sbs[baseBV.toNat + (ncBV.toNat - 1)]'(by omega)) = some dLast)
+    (hCls : (∃ c0 c1 suf, ncBV = 2#64 ∧ sbs.drop (8 * fbBV.toNat) = [c0, c1] ++ suf ∧
+        (if usePad then [c0, c1] ++ suf = [c0, c1, 61, 61, 61, 61, 61, 61]
+          else [c0, c1] ++ suf = [c0, c1])) ∨
+      (∃ c0 c1 c2 c3 suf, ncBV = 4#64 ∧ sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3] ++ suf ∧
+        (if usePad then [c0, c1, c2, c3] ++ suf = [c0, c1, c2, c3, 61, 61, 61, 61]
+          else [c0, c1, c2, c3] ++ suf = [c0, c1, c2, c3]) ∧
+        (usePad = true → (c2 = 61 ∧ c3 = 61 → False))) ∨
+      (∃ c0 c1 c2 c3 c4 suf, ncBV = 5#64 ∧
+        sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4] ++ suf ∧
+        (if usePad then [c0, c1, c2, c3, c4] ++ suf = [c0, c1, c2, c3, c4, 61, 61, 61]
+          else [c0, c1, c2, c3, c4] ++ suf = [c0, c1, c2, c3, c4]) ∧
+        (usePad = true → c4 ≠ 61)) ∨
+      (∃ c0 c1 c2 c3 c4 c5 c6 suf, ncBV = 7#64 ∧
+        sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4, c5, c6] ++ suf ∧
+        (if usePad then [c0, c1, c2, c3, c4, c5, c6] ++ suf = [c0, c1, c2, c3, c4, c5, c6, 61]
+          else [c0, c1, c2, c3, c4, c5, c6] ++ suf = [c0, c1, c2, c3, c4, c5, c6]) ∧
+        (usePad = true → (c5 = 61 ∧ c6 = 61 → False)))) :
+    let pmBV := if ncBV == 2#64 then 3#64 else if ncBV == 4#64 then 15#64
+      else if ncBV == 5#64 then 1#64 else if ncBV == 7#64 then 7#64 else 0#64
+    let outTailBV := ((ncBV <<< (2#32).toNat) + ncBV) >>> (3#32).toNat
+    ((BitVec.ofNat 64 dLast.toNat &&& pmBV) ≠ 0#64 → Q 0xffffffffffffffff#64 m) ∧
+    ((BitVec.ofNat 64 dLast.toNat &&& pmBV) = 0#64 → Q (fOutBV + outTailBV) m) := by
+  have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < ncBV.toNat →
+      (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
+  rcases hCls with ⟨c0, c1, suf, rfl, ht, htSpec⟩ |
+      ⟨c0, c1, c2, c3, suf, rfl, ht, htSpec, hne⟩ |
+      ⟨c0, c1, c2, c3, c4, suf, rfl, ht, htSpec, hne⟩ |
+      ⟨c0, c1, c2, c3, c4, c5, c6, suf, rfl, ht, htSpec, hne⟩
+  · obtain ⟨d0, hd0⟩ := b32_pre_list 0 2 ht (by decide) rfl hFitLen hPre'
+    have hd1 := b32_last_list 2 ht (by decide) rfl _ (by simpa [hBaseNat] using hLast)
+    have hts := (b32Tail2_spec isHex usePad c0 c1 ([c0, c1] ++ suf) htSpec).2 d0 dLast hd0 hd1
+    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) ≠ 0#64 →
+        Q 0xffffffffffffffff#64 m) ∧
+      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) = 0#64 → Q _ m)
+    exact b32_tail_mask_ok (ncBV := 2#64) (mask := 3) (by simp) hSp' (by rw [ht]; exact hts)
+      hfOutNat hPrefLen rfl (by decide) hOutFit hSbsLt hNone hSome
+  · obtain ⟨d0, hd0⟩ := b32_pre_list 0 4 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d1, hd1⟩ := b32_pre_list 1 4 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d2, hd2⟩ := b32_pre_list 2 4 ht (by decide) rfl hFitLen hPre'
+    have hd3 := b32_last_list 4 ht (by decide) rfl _ (by simpa [hBaseNat] using hLast)
+    have hts := (b32Tail4_spec isHex usePad c0 c1 c2 c3
+      ([c0, c1, c2, c3] ++ suf) htSpec hne).2 d0 d1 d2 dLast hd0 hd1 hd2 hd3
+    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) ≠ 0#64 →
+        Q 0xffffffffffffffff#64 m) ∧
+      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) = 0#64 → Q _ m)
+    exact b32_tail_mask_ok (ncBV := 4#64) (mask := 15) (by simp) hSp' (by rw [ht]; exact hts)
+      hfOutNat hPrefLen rfl (by decide) hOutFit hSbsLt hNone hSome
+  · obtain ⟨d0, hd0⟩ := b32_pre_list 0 5 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d1, hd1⟩ := b32_pre_list 1 5 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d2, hd2⟩ := b32_pre_list 2 5 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d3, hd3⟩ := b32_pre_list 3 5 ht (by decide) rfl hFitLen hPre'
+    have hd4 := b32_last_list 5 ht (by decide) rfl _ (by simpa [hBaseNat] using hLast)
+    have hts := (b32Tail5_spec isHex usePad c0 c1 c2 c3 c4
+      ([c0, c1, c2, c3, c4] ++ suf) htSpec hne).2 d0 d1 d2 d3 dLast hd0 hd1 hd2 hd3 hd4
+    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) ≠ 0#64 →
+        Q 0xffffffffffffffff#64 m) ∧
+      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) = 0#64 → Q _ m)
+    exact b32_tail_mask_ok (ncBV := 5#64) (mask := 1) (by simp) hSp' (by rw [ht]; exact hts)
+      hfOutNat hPrefLen rfl (by decide) hOutFit hSbsLt hNone hSome
+  · obtain ⟨d0, hd0⟩ := b32_pre_list 0 7 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d1, hd1⟩ := b32_pre_list 1 7 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d2, hd2⟩ := b32_pre_list 2 7 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d3, hd3⟩ := b32_pre_list 3 7 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d4, hd4⟩ := b32_pre_list 4 7 ht (by decide) rfl hFitLen hPre'
+    obtain ⟨d5, hd5⟩ := b32_pre_list 5 7 ht (by decide) rfl hFitLen hPre'
+    have hd6 := b32_last_list 7 ht (by decide) rfl _ (by simpa [hBaseNat] using hLast)
+    have hts := (b32Tail7_spec isHex usePad c0 c1 c2 c3 c4 c5 c6
+      ([c0, c1, c2, c3, c4, c5, c6] ++ suf) htSpec hne).2 d0 d1 d2 d3 d4 d5 dLast
+      hd0 hd1 hd2 hd3 hd4 hd5 hd6
+    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) ≠ 0#64 →
+        Q 0xffffffffffffffff#64 m) ∧
+      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) = 0#64 → Q _ m)
+    exact b32_tail_mask_ok (ncBV := 7#64) (mask := 7) (by simp) hSp' (by rw [ht]; exact hts)
+      hfOutNat hPrefLen rfl (by decide) hOutFit hSbsLt hNone hSome
+
+private theorem b32_tailCharsCheck_pm_wp {retTy : HareTy}
+    {fDec : FnSpec [.u8, .u8] .u16} {src : SliceVal} {sbs : List UInt8}
+    {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (flags : BitVec 8) (isHex : Bool) (baseBV ncBV fOutBV : BitVec 64)
+    (hDecSpec : ∀ c : UInt8, ∀ Q' A' m',
+      (∀ p, ((p &&& 0x100#16) == 0#16) = !(b32DecodeChar isHex c).isSome →
+        (∀ d, b32DecodeChar isHex c = some d →
+          (p &&& 0x3f#16).setWidth 8 = d.toBitVec ∧ d.toNat < 64) → Q' p m') →
+      fDec ⟨flags, c, ()⟩ m' Q' A')
+    (hncPos : 1 ≤ ncBV.toNat) (hncLe8 : ncBV.toNat ≤ 8)
+    (hBound : baseBV.toNat + ncBV.toNat ≤ sbs.length)
+    (hm : (sliceBytes src sbs ⋆ R) m)
+    {Q : Post .size} {Qret : Post retTy} {A : AbortPost}
+    (hNone : (∃ k, k < ncBV.toNat ∧ ∃ hk : baseBV.toNat + k < sbs.length,
+        b32DecodeChar isHex sbs[baseBV.toNat + k] = none) →
+      Q 0xffffffffffffffff#64 m)
+    (hLast : ∀ dLast : UInt8,
+      (∀ k, ∀ hk : baseBV.toNat + k < sbs.length, k < ncBV.toNat →
+        (b32DecodeChar isHex sbs[baseBV.toNat + k]).isSome = true) →
+      b32DecodeChar isHex
+        (sbs[baseBV.toNat + (ncBV.toNat - 1)]'(Nat.lt_of_lt_of_le
+          (Nat.add_lt_add_left (Nat.sub_lt hncPos Nat.zero_lt_one) _) hBound)) =
+        some dLast →
+      let pmBV := if ncBV == 2#64 then 3#64 else if ncBV == 4#64 then 15#64
+        else if ncBV == 5#64 then 1#64 else if ncBV == 7#64 then 7#64 else 0#64
+      let outTailBV := ((ncBV <<< (2#32).toNat) + ncBV) >>> (3#32).toNat
+      ((BitVec.ofNat 64 dLast.toNat &&& pmBV) ≠ 0#64 → Q 0xffffffffffffffff#64 m) ∧
+      ((BitVec.ofNat 64 dLast.toNat &&& pmBV) = 0#64 → Q (fOutBV + outTailBV) m)) :
+    Expr.Wp [] Q Qret A
+      (letₕ pm := ifₕ (Builders.cmp .eq (.var ncBV) (size 2#64)) thenₕ size 3#64
+        elseₕ ifₕ (Builders.cmp .eq (.var ncBV) (size 4#64)) thenₕ size 15#64
+        elseₕ ifₕ (Builders.cmp .eq (.var ncBV) (size 5#64)) thenₕ size 1#64
+        elseₕ ifₕ (Builders.cmp .eq (.var ncBV) (size 7#64)) thenₕ size 7#64
+        elseₕ size 0#64;
+      letₕ outTail := ((.var ncBV <<ₕ u32 2#32) +ₕ .var ncBV) >>ₕ u32 3#32;
+      letₕ okRet := .var fOutBV +ₕ .var outTail;
+      tailCharsCheckExpr fDec src baseBV flags ncBV pm okRet) m := by
+  refine wp_let (wp_pm_b32 ncBV m ?_)
+  refine wp_let (wp_outTail_b32 ncBV m ?_)
+  refine wp_let (wp_addSize fOutBV _ m ?_)
+  exact tailCharsCheckExpr_wp (b32DecodeChar isHex) flags baseBV ncBV _ _
+    hDecSpec hncPos hncLe8 hBound hm hNone hLast
+
 private theorem b32_pre_char {isHex : Bool} {sbs : List UInt8} {b nc i : Nat}
     (hBound : b + nc ≤ sbs.length) (hi : i < nc)
     (hPre : ∀ k, ∀ hk : b + k < sbs.length, k < nc →
@@ -950,26 +880,27 @@ private theorem b32_pad_tail_invalid_core {isHex : Bool} {sbs : List UInt8}
     rw [b32_elem_of_drop_prefix ht hk hkb] at hnone
     rw [hDrop8]
     exact (b32Tail2_spec isHex true c0 c1 [c0, c1, 61, 61, 61, 61, 61, 61] rfl).1
-      (b32_or_none_2 hk hnone)
+      ⟨_, List.getElem_mem hk, hnone⟩
   · have ht : sbs.drop baseBV.toNat = [c0, c1, c2, c3] ++ [61, 61, 61, 61] := hDrop8
     rw [b32_elem_of_drop_prefix ht hk hkb] at hnone
     rw [hDrop8]
     exact (b32Tail4_spec isHex true c0 c1 c2 c3 [c0, c1, c2, c3, 61, 61, 61, 61]
-      rfl (fun _ => h23)).1 (b32_or_none_4 hk hnone)
+      rfl (fun _ => h23)).1 ⟨_, List.getElem_mem hk, hnone⟩
   · have ht : sbs.drop baseBV.toNat = [c0, c1, c2, c3, c4] ++ [61, 61, 61] := hDrop8
     rw [b32_elem_of_drop_prefix ht hk hkb] at hnone
     rw [hDrop8]
     exact (b32Tail5_spec isHex true c0 c1 c2 c3 c4 [c0, c1, c2, c3, c4, 61, 61, 61]
-      rfl (fun _ => h4)).1 (b32_or_none_5 hk hnone)
+      rfl (fun _ => h4)).1 ⟨_, List.getElem_mem hk, hnone⟩
   · have ht : sbs.drop baseBV.toNat = [c0, c1, c2, c3, c4, c5, c6] ++ [61] := hDrop8
     rw [b32_elem_of_drop_prefix ht hk hkb] at hnone
     rw [hDrop8]
     exact (b32Tail7_spec isHex true c0 c1 c2 c3 c4 c5 c6 [c0, c1, c2, c3, c4, c5, c6, 61]
-      rfl (fun _ => h56)).1 (b32_or_none_7 hk hnone)
-  · have hElem8 := b32_elem_of_drop hDrop8 hkb
-    rw [hElem8.2] at hnone
+      rfl (fun _ => h56)).1 ⟨_, List.getElem_mem hk, hnone⟩
+  · have hk' : k < ([c0, c1, c2, c3, c4, c5, c6, c7] : List UInt8).length := by simpa using hk
+    rw [b32_elem_of_drop_prefix hDrop8 hk' hkb] at hnone
     rw [hDrop8]
-    exact (b32Tail8_spec isHex c0 c1 c2 c3 c4 c5 c6 c7 h7).1 (b32_or_none_8 hk hnone)
+    exact (b32Tail8_spec isHex c0 c1 c2 c3 c4 c5 c6 c7 h7).1
+      ⟨_, List.getElem_mem hk', hnone⟩
 
 private theorem b32_pad_tail_valid_8 {isHex : Bool} {sbs pref : List UInt8}
     {fbBV fOutBV baseBV : BitVec 64} {m : _root_.Mem 64} {Q : Post .size}
@@ -1042,58 +973,29 @@ private theorem b32Validate_pad_tail_valid_aux {isHex : Bool} {sbs pref : List U
     ((BitVec.ofNat 64 dLast.toNat &&& pmBV) ≠ 0#64 → Q 0xffffffffffffffff#64 m) ∧
     ((BitVec.ofNat 64 dLast.toNat &&& pmBV) = 0#64 → Q (fOutBV + outTailBV) m) := by
   have h8len : 8 * fbBV.toNat + 8 = sbs.length := hBaseNat ▸ hBaseLen
-  have h8le : 8 * fbBV.toNat + 8 ≤ sbs.length := Nat.le_of_eq h8len
+  have hDropFb : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4, c5, c6, c7] := hBaseNat ▸ hDrop8
   rcases hCls with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ |
       ⟨rfl, h23, rfl, rfl, rfl, rfl⟩ | ⟨rfl, h4, rfl, rfl, rfl⟩ |
       ⟨rfl, h56, rfl⟩ | ⟨rfl, h7⟩
-  · have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1] ++ [61, 61, 61, 61, 61, 61] :=
-      hBaseNat ▸ hDrop8
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 2 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail2_hts (usePad := true) ht
-      (Nat.le_trans (Nat.add_le_add_left (by decide) _) h8le) rfl hPre'
-      (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 2#64) (mask := 3) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_pad_lt_len (by decide) _ _ h8len) hSbsLt hNone hSome
-  · have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3] ++ [61, 61, 61, 61] :=
-      hBaseNat ▸ hDrop8
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 4 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail4_hts (usePad := true) ht
-      (Nat.le_trans (Nat.add_le_add_left (by decide) _) h8le) rfl (fun _ => h23) hPre'
-      (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 4#64) (mask := 15) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_pad_lt_len (by decide) _ _ h8len) hSbsLt hNone hSome
-  · have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4] ++ [61, 61, 61] :=
-      hBaseNat ▸ hDrop8
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 5 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail5_hts (usePad := true) ht
-      (Nat.le_trans (Nat.add_le_add_left (by decide) _) h8le) rfl (fun _ => h4) hPre'
-      (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 5#64) (mask := 1) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_pad_lt_len (by decide) _ _ h8len) hSbsLt hNone hSome
-  · have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4, c5, c6] ++ [61] :=
-      hBaseNat ▸ hDrop8
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 7 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail7_hts (usePad := true) ht
-      (Nat.le_trans (Nat.add_le_add_left (by decide) _) h8le) rfl (fun _ => h56) hPre'
-      (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 7#64) (mask := 7) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_pad_lt_len (by decide) _ _ h8len) hSbsLt hNone hSome
+  · exact b32_tail_valid_2457 hSbsLt
+      (Nat.le_trans (Nat.add_le_add_left (by decide) _) (Nat.le_of_eq h8len))
+      (nat_5n_add_le (by decide) h8len) hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre
+      (by decide) hLast (Or.inl ⟨c0, c1, [61, 61, 61, 61, 61, 61], rfl, hDropFb, rfl⟩)
+  · exact b32_tail_valid_2457 hSbsLt
+      (Nat.le_trans (Nat.add_le_add_left (by decide) _) (Nat.le_of_eq h8len))
+      (nat_5n_add_le (by decide) h8len) hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre
+      (by decide) hLast
+      (Or.inr (Or.inl ⟨c0, c1, c2, c3, [61, 61, 61, 61], rfl, hDropFb, rfl, fun _ => h23⟩))
+  · exact b32_tail_valid_2457 hSbsLt
+      (Nat.le_trans (Nat.add_le_add_left (by decide) _) (Nat.le_of_eq h8len))
+      (nat_5n_add_le (by decide) h8len) hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre
+      (by decide) hLast
+      (Or.inr (Or.inr (Or.inl ⟨c0, c1, c2, c3, c4, [61, 61, 61], rfl, hDropFb, rfl, fun _ => h4⟩)))
+  · exact b32_tail_valid_2457 hSbsLt
+      (Nat.le_trans (Nat.add_le_add_left (by decide) _) (Nat.le_of_eq h8len))
+      (nat_5n_add_le (by decide) h8len) hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre
+      (by decide) hLast
+      (Or.inr (Or.inr (Or.inr ⟨c0, c1, c2, c3, c4, c5, c6, [61], rfl, hDropFb, rfl, fun _ => h56⟩)))
   · exact b32_pad_tail_valid_8 hSbsLt hBaseLen hfOutNat hBaseNat hPrefLen hDrop8 h7 hSp' hSome
       hPre (by simpa using hLast)
 
@@ -1162,17 +1064,13 @@ private theorem b32Validate_pad_tail_wp {retTy : HareTy}
   constructor
   · intro h; exact absurd h (by rw [hne0]; decide)
   · intro _
-    refine wp_let (wp_pm_b32 ncBV m ?_)
-    refine wp_let (wp_outTail_b32 ncBV m ?_)
-    refine wp_let (wp_addSize fOutBV _ m ?_)
-    refine tailCharsCheckExpr_wp (b32DecodeChar isHex) flags baseBV ncBV _ _
-      hDecSpec hncPos hncLe8
-      (Nat.le_trans (Nat.add_le_add_left hncLe8 _) (Nat.le_of_eq hBaseLen)) hm ?_ ?_
-    · intro ⟨k, hk, hkb, hnone⟩
-      exact hNone (hSp' none (b32_pad_tail_invalid_core hBaseNat hDrop8 hk hkb hnone hCls))
-    · intro dLast hPre hLast
-      exact b32Validate_pad_tail_valid_aux hSbsLt hBaseLen hfOutNat hBaseNat hPrefLen hDrop8
-        hSp' hNone hSome hPre hCls hLast
+    refine b32_tailCharsCheck_pm_wp flags isHex baseBV ncBV fOutBV hDecSpec hncPos hncLe8
+      (Nat.le_trans (Nat.add_le_add_left hncLe8 _) (Nat.le_of_eq hBaseLen)) hm
+      (fun ⟨k, hk, hkb, hnone⟩ =>
+        hNone (hSp' none (b32_pad_tail_invalid_core hBaseNat hDrop8 hk hkb hnone hCls)))
+      (fun dLast hPre hLast =>
+        b32Validate_pad_tail_valid_aux hSbsLt hBaseLen hfOutNat hBaseNat hPrefLen hDrop8
+          hSp' hNone hSome hPre hCls hLast)
 
 private theorem b32_raw_tail_invalid_aux {isHex : Bool} {sbs : List UInt8}
     {fbBV baseBV r8BV : BitVec 64} {k : Nat}
@@ -1188,27 +1086,23 @@ private theorem b32_raw_tail_invalid_aux {isHex : Bool} {sbs : List UInt8}
   rcases hMod with hm2 | hm4 | hm5 | hm7
   · rw [hm2] at hBaseAdd hk
     obtain ⟨c0, c1, hd⟩ := b32_drop_of_len2 hBaseAdd
-    rw [(b32_elem_of_drop hd hkb).2] at hnone
-    rw [hd]
-    exact (b32Tail2_spec isHex false c0 c1 [c0, c1] rfl).1 (b32_or_none_2 hk hnone)
+    rw [(b32_elem_of_drop hd hkb).2] at hnone; rw [hd]
+    exact (b32Tail2_spec isHex false c0 c1 [c0, c1] rfl).1 ⟨_, List.getElem_mem hk, hnone⟩
   · rw [hm4] at hBaseAdd hk
     obtain ⟨c0, c1, c2, c3, hd⟩ := b32_drop_of_len4 hBaseAdd
-    rw [(b32_elem_of_drop hd hkb).2] at hnone
-    rw [hd]
+    rw [(b32_elem_of_drop hd hkb).2] at hnone; rw [hd]
     exact (b32Tail4_spec isHex false c0 c1 c2 c3 [c0, c1, c2, c3]
-      rfl (fun h => absurd h Bool.false_ne_true)).1 (b32_or_none_4 hk hnone)
+      rfl (fun h => absurd h Bool.false_ne_true)).1 ⟨_, List.getElem_mem hk, hnone⟩
   · rw [hm5] at hBaseAdd hk
     obtain ⟨c0, c1, c2, c3, c4, hd⟩ := b32_drop_of_len5 hBaseAdd
-    rw [(b32_elem_of_drop hd hkb).2] at hnone
-    rw [hd]
+    rw [(b32_elem_of_drop hd hkb).2] at hnone; rw [hd]
     exact (b32Tail5_spec isHex false c0 c1 c2 c3 c4 [c0, c1, c2, c3, c4]
-      rfl (fun h => absurd h Bool.false_ne_true)).1 (b32_or_none_5 hk hnone)
+      rfl (fun h => absurd h Bool.false_ne_true)).1 ⟨_, List.getElem_mem hk, hnone⟩
   · rw [hm7] at hBaseAdd hk
     obtain ⟨c0, c1, c2, c3, c4, c5, c6, hd⟩ := b32_drop_of_len7 hBaseAdd
-    rw [(b32_elem_of_drop hd hkb).2] at hnone
-    rw [hd]
+    rw [(b32_elem_of_drop hd hkb).2] at hnone; rw [hd]
     exact (b32Tail7_spec isHex false c0 c1 c2 c3 c4 c5 c6 [c0, c1, c2, c3, c4, c5, c6]
-      rfl (fun h => absurd h Bool.false_ne_true)).1 (b32_or_none_7 hk hnone)
+      rfl (fun h => absurd h Bool.false_ne_true)).1 ⟨_, List.getElem_mem hk, hnone⟩
 
 private theorem b32_raw_tail_valid_aux {isHex : Bool} {sbs pref : List UInt8}
     {fbBV fOutBV baseBV r8BV : BitVec 64} {m : _root_.Mem 64} {Q : Post .size}
@@ -1235,58 +1129,33 @@ private theorem b32_raw_tail_valid_aux {isHex : Bool} {sbs pref : List UInt8}
   have hBaseAdd : 8 * fbBV.toNat + sbs.length % 8 = sbs.length := by
     rw [hfbNat]; exact Nat.div_add_mod sbs.length 8
   rcases hMod with hm2 | hm4 | hm5 | hm7
-  · have hnc2 : r8BV = 2#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm2])
-    subst hnc2; rw [hm2] at hBaseAdd
+  · have hr : r8BV = 2#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm2])
+    subst hr; rw [hm2] at hBaseAdd
     obtain ⟨c0, c1, hd⟩ := b32_drop_of_len2 hBaseAdd
-    have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1] ++ [] := by simpa using hd
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 2 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail2_hts (usePad := false) ht (Nat.le_of_eq hBaseAdd) rfl hPre'
-      (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 3) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 2#64) (mask := 3) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_2_lt_len _ _ hBaseAdd) hSbsLt hNone hSome
-  · have hnc4 : r8BV = 4#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm4])
-    subst hnc4; rw [hm4] at hBaseAdd
+    exact b32_tail_valid_2457 hSbsLt (Nat.le_of_eq hBaseAdd) (nat_5n_add_le (by decide) hBaseAdd)
+      hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre (by decide) hLast
+      (Or.inl ⟨c0, c1, [], rfl, by simpa using hd, rfl⟩)
+  · have hr : r8BV = 4#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm4])
+    subst hr; rw [hm4] at hBaseAdd
     obtain ⟨c0, c1, c2, c3, hd⟩ := b32_drop_of_len4 hBaseAdd
-    have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3] ++ [] := by simpa using hd
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 4 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail4_hts (usePad := false) ht (Nat.le_of_eq hBaseAdd) rfl
-      (fun h => absurd h Bool.false_ne_true) hPre' (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 15) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 4#64) (mask := 15) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_4_lt_len _ _ hBaseAdd) hSbsLt hNone hSome
-  · have hnc5 : r8BV = 5#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm5])
-    subst hnc5; rw [hm5] at hBaseAdd
+    exact b32_tail_valid_2457 hSbsLt (Nat.le_of_eq hBaseAdd) (nat_5n_add_le (by decide) hBaseAdd)
+      hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre (by decide) hLast
+      (Or.inr (Or.inl ⟨c0, c1, c2, c3, [], rfl, by simpa using hd, rfl,
+        fun h => absurd h Bool.false_ne_true⟩))
+  · have hr : r8BV = 5#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm5])
+    subst hr; rw [hm5] at hBaseAdd
     obtain ⟨c0, c1, c2, c3, c4, hd⟩ := b32_drop_of_len5 hBaseAdd
-    have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4] ++ [] := by simpa using hd
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 5 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail5_hts (usePad := false) ht (Nat.le_of_eq hBaseAdd) rfl
-      (fun h => absurd h Bool.false_ne_true) hPre' (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 1) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 5#64) (mask := 1) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_5_lt_len _ _ hBaseAdd) hSbsLt hNone hSome
-  · have hnc7 : r8BV = 7#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm7])
-    subst hnc7; rw [hm7] at hBaseAdd
+    exact b32_tail_valid_2457 hSbsLt (Nat.le_of_eq hBaseAdd) (nat_5n_add_le (by decide) hBaseAdd)
+      hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre (by decide) hLast
+      (Or.inr (Or.inr (Or.inl ⟨c0, c1, c2, c3, c4, [], rfl, by simpa using hd, rfl,
+        fun h => absurd h Bool.false_ne_true⟩)))
+  · have hr : r8BV = 7#64 := BitVec.eq_of_toNat_eq (by simp [hr8, hm7])
+    subst hr; rw [hm7] at hBaseAdd
     obtain ⟨c0, c1, c2, c3, c4, c5, c6, hd⟩ := b32_drop_of_len7 hBaseAdd
-    have ht : sbs.drop (8 * fbBV.toNat) = [c0, c1, c2, c3, c4, c5, c6] ++ [] := by simpa using hd
-    have hPre' : ∀ k, ∀ hk : 8 * fbBV.toNat + k < sbs.length, k < 7 →
-        (b32DecodeChar isHex sbs[8 * fbBV.toNat + k]).isSome = true := hBaseNat ▸ hPre
-    have hts := b32_tail7_hts (usePad := false) ht (Nat.le_of_eq hBaseAdd) rfl
-      (fun h => absurd h Bool.false_ne_true) hPre' (by simpa [hBaseNat] using hLast)
-    change ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) ≠ 0#64 →
-        Q 0xffffffffffffffff#64 m) ∧
-      ((BitVec.ofNat 64 dLast.toNat &&& BitVec.ofNat 64 7) = 0#64 → Q _ m)
-    exact b32_tail_mask_ok (ncBV := 7#64) (mask := 7) (by simp) hSp' hts hfOutNat hPrefLen
-      rfl (by decide) (b32_tail_7_lt_len _ _ hBaseAdd) hSbsLt hNone hSome
+    exact b32_tail_valid_2457 hSbsLt (Nat.le_of_eq hBaseAdd) (nat_5n_add_le (by decide) hBaseAdd)
+      hfOutNat hBaseNat hPrefLen hSp' hNone hSome hPre (by decide) hLast
+      (Or.inr (Or.inr (Or.inr ⟨c0, c1, c2, c3, c4, c5, c6, [], rfl, by simpa using hd, rfl,
+        fun h => absurd h Bool.false_ne_true⟩)))
 
 private theorem b32_raw_mod8_arith {n prefLen : Nat}
     (h136 : n % 8 ≠ 1 ∧ n % 8 ≠ 3 ∧ n % 8 ≠ 6) (hp : prefLen = 5 * (n / 8)) :
@@ -1353,16 +1222,12 @@ private theorem b32Validate_raw_tail_wp {retTy : HareTy}
     constructor
     · intro h; exact absurd h (by rw [hne0]; decide)
     · intro _
-      refine wp_let (wp_pm_b32 r8BV m ?_)
-      refine wp_let (wp_outTail_b32 r8BV m ?_)
-      refine wp_let (wp_addSize fOutBV _ m ?_)
-      refine tailCharsCheckExpr_wp (b32DecodeChar isHex) flags baseBV r8BV _ _
-        hDecSpec hPos hLe8 hBound hm ?_ ?_
-      · intro ⟨k, hk, hkb, hnone⟩
-        exact hNone (hSp' none (b32_raw_tail_invalid_aux hModNz hr8 hfbNat hBaseNat hk hkb hnone))
-      · intro dLast hPre hLast
-        exact b32_raw_tail_valid_aux hSbsLt hModNz hr8 hfbNat hfOutNat hBaseNat hPrefLen hSp'
-          hNone hSome dLast hPre hLast
+      exact b32_tailCharsCheck_pm_wp flags isHex baseBV r8BV fOutBV hDecSpec hPos hLe8 hBound hm
+        (fun ⟨k, hk, hkb, hnone⟩ =>
+          hNone (hSp' none (b32_raw_tail_invalid_aux hModNz hr8 hfbNat hBaseNat hk hkb hnone)))
+        (fun dLast hPre hLast =>
+          b32_raw_tail_valid_aux hSbsLt hModNz hr8 hfbNat hfOutNat hBaseNat hPrefLen hSp'
+            hNone hSome dLast hPre hLast)
 
 private theorem b32_len_mod8_bad (usePad : Bool) (r8BV : BitVec 64) {n : Nat}
     (hr8 : r8BV.toNat = n % 8) :
@@ -1468,20 +1333,6 @@ private theorem b32_fb_arith (usePad : Bool) (n : Nat) (hPos : 0 < n) (hLt : n <
     let fb := if usePad then n / 8 - 1 else n / 8
     fb * 8 ≤ n ∧ 5 * fb < 2 ^ 64 ∧ 8 * fb < 2 ^ 64 := by
   cases usePad <;> simp at hOk ⊢ <;> omega
-
-private theorem bv64_mul5_toNat (x : BitVec 64) (h : 5 * x.toNat < 2 ^ 64) :
-    ((x <<< (2#32).toNat) + x).toNat = 5 * x.toNat := by
-  have h1 : (x <<< (2#32).toNat).toNat = 4 * x.toNat := by
-    rw [BitVec.toNat_shiftLeft, show (2#32 : BitVec 32).toNat = 2 from rfl]
-    change (x.toNat <<< 2) % 2 ^ 64 = _
-    rw [Nat.shiftLeft_eq, show (2 ^ 2 : Nat) = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
-  rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_mul8_toNat (x : BitVec 64) (h : 8 * x.toNat < 2 ^ 64) :
-    (x <<< (3#32).toNat).toNat = 8 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, show (3#32 : BitVec 32).toNat = 3 from rfl]
-  change (x.toNat <<< 3) % 2 ^ 64 = _
-  rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl, Nat.mul_comm x.toNat 8, Nat.mod_eq_of_lt h]
 
 private theorem b32_pad_base_add8 {n fb base : Nat} (hPos : 0 < n) (hMod : n % 8 = 0)
     (hfb : fb = n / 8 - 1) (hbase : base = 8 * fb) : base + 8 ≤ n := by

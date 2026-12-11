@@ -144,176 +144,6 @@ private def rawBlockToExpr {D C : Type} [Lean.ToExpr (List D)] [Lean.ToExpr C]
   mkApp6 (Lean.mkConst ``LeanQbe.T.BlockLayout.RawBlock.mk) dirTy cTy
     (Lean.toExpr b.lbls) (Lean.toExpr b.synLbl?) (Lean.toExpr b.body) (origTermToExpr cTy b.term)
 
-/-- Evaluate one chunk `[start, start + count)` of `planOrderEdges`'s candidate-edge collector. -/
-private def evalEdgesRawChunk {D C : Type} (ops : BlockLayout.LayoutOps D C)
-    (bs : Array (BlockLayout.RawBlock D C)) (lmap : List (Sym × Nat))
-    (succs preds : Array (List Nat)) (dom hdrMask : Array BlockLayout.BlockMask)
-    (loopDepth : Array Nat) (innerHdr : Array Int) (isColdAny : BlockLayout.BlockMask)
-    (start count : Nat) (acc : List BlockLayout.WeightedEdge) :
-    List BlockLayout.WeightedEdge :=
-  let n := bs.size
-  let lastMustStayLast : Bool :=
-    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
-  let isBackEdge (u v : Nat) : Bool := v < n && BlockLayout.inBitMask dom[u]! v
-  let staysInLoop (u v : Nat) : Bool :=
-    let hu := innerHdr[u]!
-    if hu ≥ 0 then BlockLayout.inBitMask hdrMask[hu.toNat]! v else true
-  let leadsToDeeper (u v : Nat) : Bool :=
-    if loopDepth[v]! > loopDepth[u]! then true
-    else if !BlockLayout.inBitMask isColdAny v && loopDepth[v]! == loopDepth[u]! then
-      match succs[v]! with
-      | [w] => w < n && loopDepth[w]! > loopDepth[u]!
-      | _ => false
-    else false
-  let scoreEdge (u v : Nat) (isUncond isBestArm origFt : Bool) : Int :=
-    let cu := BlockLayout.inBitMask isColdAny u; let cv := BlockLayout.inBitMask isColdAny v
-    let tier : Int := if !cu && !cv then 2 else if cu && cv then 1 else 0
-    let sameL : Int := if staysInLoop u v then 1 else 0
-    let d : Int := if sameL == 1 then Int.ofNat (Nat.min loopDepth[u]! loopDepth[v]!) else 0
-    let uncond : Int := if isUncond then 1 else 0
-    let deeper : Int := if leadsToDeeper u v then 1 else 0
-    let retPen : Int :=
-      if BlockLayout.blockIsNoFall bs[v]! && preds[v]!.length > 1 then -1 else 0
-    let hot : Int := (if isUncond then 1 else if isBestArm then 2 else 0) + retPen
-    let oft : Int := if origFt then 1 else 0
-    tier * 1000000 + d * 10000 + sameL * 2000 + uncond * 500 + deeper * 200 +
-      hot * 40 + oft * 10
-  let isLatchOnly (bm : BlockLayout.BlockMask) (v : Nat) : Bool :=
-    BlockLayout.inBitMask bm v &&
-      let bv := bs[v]!
-      bv.body.length ≤ 2 && !bv.body.any ops.isCall &&
-        let ss := succs[v]!
-        !ss.isEmpty &&
-          ss.any (fun w => isBackEdge v w) &&
-          ss.all (fun w => isBackEdge v w || !BlockLayout.inBitMask bm w)
-  let isContinueHop (bm : BlockLayout.BlockMask) (v : Nat) : Bool :=
-    BlockLayout.inBitMask bm v &&
-      let bv := bs[v]!
-      bv.body.length ≤ 2 && !bv.body.any ops.hasMem && !bv.body.any ops.isCall &&
-        match succs[v]! with
-        | [w] => w < n && isLatchOnly bm w
-        | _ => false
-  let isTinyOuterScanFastLatch (hu : Int) (bm : BlockLayout.BlockMask) (u v : Nat) : Bool :=
-    hu ≥ 0 && u == hu.toNat && preds[v]!.length == 1 &&
-      bs[u]!.body.length + bs[v]!.body.length ≤ 6 &&
-      isLatchOnly bm v &&
-      (succs[u]!).any fun s =>
-        s < n && s != v &&
-          (loopDepth[s]! > loopDepth[u]! ||
-           (succs[s]!).any (fun s2 => s2 < n && loopDepth[s2]! > loopDepth[u]!))
-  let armHotScore (u v : Nat) (origFt : Bool) : Int :=
-    let hu := innerHdr[u]!
-    let inL : Int := if hu ≥ 0 && BlockLayout.inBitMask hdrMask[hu.toNat]! v then 1 else 0
-    let notC : Int := if BlockLayout.inBitMask isColdAny v then 0 else 1
-    let deeper : Int := if leadsToDeeper u v then 1 else 0
-    let nonLatch : Int :=
-      if hu ≥ 0 then
-        let bm := hdrMask[hu.toNat]!
-        if isLatchOnly bm v && !isTinyOuterScanFastLatch hu bm u v then 0
-        else if isContinueHop bm v then 1
-        else 2
-      else 2
-    let oft : Int := if origFt then 1 else 0
-    inL * 1000 + notC * 200 + deeper * 50 + nonLatch * 20 + oft
-  BlockLayout.foldRange start count acc fun u acc =>
-    if lastMustStayLast && u == n - 1 then acc
-    else
-      let b := bs[u]!
-      match b.term with
-      | .fallthrough true => acc
-      | .fallthrough false =>
-        if u + 1 < n then
-          let v := u + 1
-          if BlockLayout.blockEndsInCall ops b then { prio := 1000000000, u, v } :: acc
-          else if !isBackEdge u v then { prio := scoreEdge u v true true true, u, v } :: acc
-          else acc
-        else acc
-      | .jmp tgt =>
-        match BlockLayout.lookupBid lmap tgt with
-        | some v =>
-          if v != 0 && v != u && !isBackEdge u v then
-            { prio := scoreEdge u v true true false, u, v } :: acc
-          else acc
-        | none => acc
-      | .condFall _ tgt =>
-        let t? := BlockLayout.lookupBid lmap tgt
-        let f? : Option Nat := if u + 1 < n then some (u + 1) else none
-        let candT := match t? with
-          | some v => v != 0 && v != u && !isBackEdge u v
-          | none => false
-        let candF := match f? with
-          | some v => v != 0 && v != u && t? != some v && !isBackEdge u v
-          | none => false
-        match t?, f? with
-        | some tv, some fv =>
-          if candT && candF then
-            let st := armHotScore u tv false; let sf := armHotScore u fv true
-            { prio := scoreEdge u fv false (sf ≥ st) true, u, v := fv } ::
-            { prio := scoreEdge u tv false (st > sf) false, u, v := tv } :: acc
-          else if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc
-          else if candF then { prio := scoreEdge u fv false true true, u, v := fv } :: acc
-          else acc
-        | some tv, none =>
-          if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc else acc
-        | none, some fv =>
-          if candF then { prio := scoreEdge u fv false true true, u, v := fv } :: acc else acc
-        | none, none => acc
-      | .condJmp _ tgt fall =>
-        let t? := BlockLayout.lookupBid lmap tgt; let f? := BlockLayout.lookupBid lmap fall
-        let candT := match t? with
-          | some v => v != 0 && v != u && !isBackEdge u v
-          | none => false
-        let candF := match f? with
-          | some v => v != 0 && v != u && t? != some v && !isBackEdge u v
-          | none => false
-        match t?, f? with
-        | some tv, some fv =>
-          if candT && candF then
-            let st := armHotScore u tv false; let sf := armHotScore u fv false
-            { prio := scoreEdge u fv false (sf ≥ st) false, u, v := fv } ::
-            { prio := scoreEdge u tv false (st > sf) false, u, v := tv } :: acc
-          else if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc
-          else if candF then { prio := scoreEdge u fv false true false, u, v := fv } :: acc
-          else acc
-        | some tv, none =>
-          if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc else acc
-        | none, some fv =>
-          if candF then { prio := scoreEdge u fv false true false, u, v := fv } :: acc else acc
-        | none, none => acc
-
-/-- Evaluate one slice of `planOrderChainMerge`'s `sortedEdges.foldl`. -/
-private def evalChainMergeChunk {D C : Type} (bs : Array (BlockLayout.RawBlock D C))
-    (preds : Array (List Nat)) (dom hdrMask : Array BlockLayout.BlockMask)
-    (loopDepth : Array Nat) (innerHdr : Array Int) (isColdAny : BlockLayout.BlockMask)
-    (st : Array Nat × Array Nat × Array Nat × BlockLayout.BlockMask)
-    (edges : List BlockLayout.WeightedEdge) :
-    Array Nat × Array Nat × Array Nat × BlockLayout.BlockMask :=
-  let n := bs.size
-  let lastMustStayLast : Bool :=
-    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
-  let isBackEdge (u v : Nat) : Bool := v < n && BlockLayout.inBitMask dom[u]! v
-  let staysInLoop (u v : Nat) : Bool :=
-    let hu := innerHdr[u]!
-    if hu ≥ 0 then BlockLayout.inBitMask hdrMask[hu.toNat]! v else true
-  let hasOtherNonDomWarmPred (u v : Nat) : Bool :=
-    !BlockLayout.inBitMask isColdAny u && !BlockLayout.inBitMask isColdAny v &&
-      (preds[v]!).any fun p =>
-        p < n && p != u && !BlockLayout.inBitMask isColdAny p && !isBackEdge p v &&
-          !BlockLayout.inBitMask dom[u]! p
-  edges.foldl (fun (ch, ct, cn, mh) e =>
-    let u := e.u; let v := e.v; let cu := ch[u]!; let cv := ch[v]!
-    if cu != cv && ct[cu]! == u && v == cv && !BlockLayout.inBitMask mh cv then
-      let mandatory := e.prio ≥ (1000000000 : Int)
-      if (!mandatory && !BlockLayout.inBitMask isColdAny u &&
-            BlockLayout.inBitMask isColdAny v && loopDepth[u]! > 0) ||
-         (!mandatory && !staysInLoop u v) || (!mandatory && hasOtherNonDomWarmPred u v) ||
-         (lastMustStayLast && ct[cu]! == n - 1) then (ch, ct, cn, mh)
-      else
-        let cn' := cn.set! u v; let ct' := ct.set! cu ct[cv]!
-        let mh' := BlockLayout.maskSet mh cv
-        let ch' := BlockLayout.updateChainHeads n cn' cu n cv ch; (ch', ct', cn', mh')
-    else (ch, ct, cn, mh)) st
-
 /-- Pre-evaluate staged `BlockLayout.emitPerm` intermediates for large functions (`bs.size > 64`),
 eliminating `Array.ofFn` `Nat.brecOn` kernel blowups and chunking bucket/check/flatMap sweeps. -/
 private def evalDedupStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
@@ -322,28 +152,8 @@ private def evalDedupStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     (order : List Nat) (flipMask : Nat) : Option EvalDedupStageData := do
   let some decEq := ops.dirDecEq? | none
   let n := bs.size
-  let icca : Array Bool := Array.ofFn fun (i : Fin n) =>
-    let bid := i.1
-    if _ : 0 < bid then
-      let prev := bs[bid - 1]'(by omega)
-      match prev.term with
-      | .fallthrough false => BlockLayout.blockEndsInCall ops prev
-      | _ => false
-    else false
-  let tgt : Array Nat := Array.ofFn fun (i : Fin n) =>
-    let bid := i.1
-    let b := bs[bid]
-    if bid == 0 || b.body.isEmpty then n + 1
-    else
-      match b.term with
-      | .fallthrough true => n
-      | .jmp t =>
-        match BlockLayout.lookupBid lmap t with
-        | some v => if v < n then v else n + 1
-        | none => n + 1
-      | .fallthrough false =>
-        if bid + 1 < n && !BlockLayout.blockEndsInCall ops b then bid + 1 else n + 1
-      | _ => n + 1
+  let icca : Array Bool := Array.ofFn (BlockLayout.isCallContAt ops bs)
+  let tgt : Array Nat := Array.ofFn (BlockLayout.tgtHintAt ops bs lmap)
   let initRep := (List.range n).toArray
   let chunkSz : Nat := 48
   let mut curRep := initRep
@@ -352,32 +162,13 @@ private def evalDedupStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
   let mut rounds : Array EvalDedupRoundData := #[]
   for _ in [:3] do
     let nxt := BlockLayout.buildNextInOrder n curKept (Array.replicate n n)
-    let bkts : Array (List Nat) := curKept.foldl (fun acc bid =>
-      if bid == 0 then acc
-      else
-        let rt := tgt[bid]?.getD (n + 1)
-        if rt ≤ n then
-          let key := if rt < n then curRep[rt]?.getD rt else n
-          if hk : key < acc.size then acc.set key (bid :: acc[key]) else acc
-        else acc) (Array.replicate (n + 1) [])
+    let bkts := BlockLayout.dedupBuckets n tgt curRep curKept
     let mut st : Array Nat × Bool := ((List.range n).toArray, false)
     let mut start := 0
     let mut chunkOuts : Array (Nat × Nat × Lean.Expr × Bool) := #[]
     while start < n + 1 do
       let cnt := min chunkSz (n + 1 - start)
-      st := BlockLayout.foldRange start cnt st fun key (sr, ch) =>
-        let bktRev := bkts[key]?.getD []
-        match bktRev with
-        | [] | [_] => (sr, ch)
-        | _ =>
-          let bkt := bktRev.reverse
-          let classes := BlockLayout.groupBucketClasses ops decEq bs bkt.length bkt []
-          classes.foldl (fun (sr1, ch1) cls =>
-            let canon := BlockLayout.pickClassCanon icca nxt n key cls
-            cls.foldl (fun (sr2, ch2) b =>
-              if b != canon && !(icca[b]?.getD false) && b < sr2.size then
-                (sr2.set! b canon, true)
-              else (sr2, ch2)) (sr1, ch1)) (sr, ch)
+      st := BlockLayout.dedupStepRange ops decEq bs icca nxt bkts start cnt st
       chunkOuts := chunkOuts.push (start, cnt, Lean.toExpr st.1, st.2)
       start := start + cnt
     if !st.2 then
@@ -431,29 +222,6 @@ private def evalDedupStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
       initRepLit := Lean.toExpr initRep, rounds, merged? := none,
       termsLit := encTerms terms, refsLit := Lean.toExpr refs }
 
-private def evalCfgChunk {D C : Type} (bs : Array (BlockLayout.RawBlock D C))
-    (lmap : List (Sym × Nat)) (start count : Nat)
-    (init : Array (List Nat) × Array (List Nat)) : Array (List Nat) × Array (List Nat) :=
-  let n := bs.size
-  BlockLayout.foldRange start count init fun i (succs, preds) =>
-    let b := bs[i]!
-    let ss : List Nat :=
-      match b.term with
-      | .fallthrough true => []
-      | .fallthrough false => if i + 1 < n then [i + 1] else []
-      | .jmp tgt => match BlockLayout.lookupBid lmap tgt with | some s => [s] | none => []
-      | .condFall _ tgt =>
-        let s1 := match BlockLayout.lookupBid lmap tgt with | some s => [s] | none => []
-        let s2 := if i + 1 < n then [i + 1] else []
-        s1 ++ s2.filter (fun x => !s1.contains x)
-      | .condJmp _ tgt fall =>
-        let s1 := match BlockLayout.lookupBid lmap tgt with | some s => [s] | none => []
-        let s2 := match BlockLayout.lookupBid lmap fall with | some s => [s] | none => []
-        s1 ++ s2.filter (fun x => !s1.contains x)
-    let succs' := succs.set! i ss
-    let preds' := ss.foldl (fun ps s => if s < n then ps.set! s (i :: ps[s]!) else ps) preds
-    (succs', preds')
-
 private def evalDomsStage (n : Nat) (reach : BlockLayout.BlockMask)
     (preds : Array (List Nat)) : Option EvalDomsStageData := Id.run do
   let base := Array.replicate n reach
@@ -467,16 +235,7 @@ private def evalDomsStage (n : Nat) (reach : BlockLayout.BlockMask)
     let mut chunks : Array (Nat × Nat × Lean.Expr × Bool) := #[]
     while start < n do
       let cnt := min 32 (n - start)
-      st := BlockLayout.foldRange start cnt st fun u (d, changed) =>
-        if BlockLayout.inBitMask reach u then
-          let rpreds := (preds[u]!).filter (fun p => BlockLayout.inBitMask reach p)
-          match rpreds with
-          | [] => (d, changed)
-          | p0 :: ps =>
-            let nd0 := ps.foldl (fun acc p => BlockLayout.maskAnd acc d[p]!) d[p0]!
-            let nd := BlockLayout.maskSet nd0 u
-            if !BlockLayout.maskEq nd d[u]! then (d.set! u nd, true) else (d, changed)
-        else (d, changed)
+      st := BlockLayout.domsRange reach preds start cnt st
       chunks := chunks.push (start, cnt, Lean.toExpr st.1, st.2)
       start := start + cnt
     rounds := rounds.push (chunks, st.2)
@@ -495,34 +254,10 @@ private def evalLoopsStage (n : Nat) (reach : BlockLayout.BlockMask)
   let mut start := 0
   while start < n do
     let cnt := min 32 (n - start)
-    hSt := BlockLayout.foldRange start cnt hSt fun u (hm, ih) =>
-      if BlockLayout.inBitMask reach u then
-        succs[u]!.foldl (fun (hm1, ih1) h =>
-          if h < n && BlockLayout.inBitMask dom[u]! h then
-            let ih2 := BlockLayout.maskSet ih1 h
-            let bm0 := BlockLayout.maskSet hm1[h]! h
-            let bm1 :=
-              if u != h && !BlockLayout.inBitMask bm0 u then
-                let bmStart := BlockLayout.maskSet bm0 u
-                BlockLayout.foldWork (n * 2 + 2) [u] bmStart fun x rest bm =>
-                  preds[x]!.foldl (fun (wk, b) p =>
-                    if p < n && BlockLayout.inBitMask reach p && !BlockLayout.inBitMask b p then
-                      (p :: wk, BlockLayout.maskSet b p)
-                    else (wk, b)) (rest, bm)
-              else bm0
-            (hm1.set! h bm1, ih2)
-          else (hm1, ih1)) (hm, ih)
-      else (hm, ih)
+    hSt := BlockLayout.loopsHdrRange n reach succs preds dom start cnt hSt
     hdrChunks := hdrChunks.push (start, cnt, Lean.toExpr hSt.1, Lean.toExpr hSt.2)
     start := start + cnt
-  let (hdrMask, isHdr) := hSt
-  let loops : List (Nat × Nat × BlockLayout.BlockMask) :=
-    BlockLayout.foldRange 0 n [] fun h acc =>
-      if BlockLayout.inBitMask isHdr h then
-        (BlockLayout.maskPopcount n hdrMask[h]!, h, hdrMask[h]!) :: acc
-      else acc
-  let sortedLoops :=
-    BlockLayout.mergeSort (fun a b => a.1 < b.1 || (a.1 == b.1 && a.2.1 < b.2.1)) loops
+  let sortedLoops := BlockLayout.loopsSorted n hSt.1 hSt.2
   let mut dSt : Array Nat × Array Int := (Array.replicate n 0, Array.replicate n (-1))
   let mut depthLoops : Array (Nat × Nat × Nat × Array (Nat × Nat × Lean.Expr × Lean.Expr)) := #[]
   for (sz, h, bmask) in sortedLoops do
@@ -530,126 +265,11 @@ private def evalLoopsStage (n : Nat) (reach : BlockLayout.BlockMask)
     let mut dChunks : Array (Nat × Nat × Lean.Expr × Lean.Expr) := #[]
     while cStart < n do
       let cnt := min 32 (n - cStart)
-      dSt := BlockLayout.foldRange cStart cnt dSt fun b (ld1, ih1) =>
-        if BlockLayout.inBitMask bmask b then
-          let ld2 := ld1.set! b (ld1[b]! + 1)
-          let ih2 := if ih1[b]! == -1 then ih1.set! b (Int.ofNat h) else ih1
-          (ld2, ih2)
-        else (ld1, ih1)
+      dSt := BlockLayout.loopsDepthRange h bmask cStart cnt dSt
       dChunks := dChunks.push (cStart, cnt, Lean.toExpr dSt.1, Lean.toExpr dSt.2)
       cStart := cStart + cnt
     depthLoops := depthLoops.push (sz, h, bmask, dChunks)
   return { hdrChunks, sortedLit := Lean.toExpr sortedLoops, depthLoops }
-
-private def evalPredsChunk {D C : Type} (bs : Array (BlockLayout.RawBlock D C))
-    (succs : Array (List Nat)) (dom : Array BlockLayout.BlockMask)
-    (isColdAny : BlockLayout.BlockMask) (chainHead chainNext : Array Nat)
-    (st : BlockLayout.BlockMask × BlockLayout.BlockMask × Array BlockLayout.BlockMask ×
-      Array BlockLayout.BlockMask)
-    (cids : List Nat) :
-    BlockLayout.BlockMask × BlockLayout.BlockMask × Array BlockLayout.BlockMask ×
-      Array BlockLayout.BlockMask :=
-  let n := bs.size
-  let isBackEdge (u v : Nat) : Bool := v < n && BlockLayout.inBitMask dom[u]! v
-  cids.foldl (fun (cc, cr, cp, cwfp) cid =>
-    let mems := BlockLayout.collectChainMembers n chainNext n cid []
-    let isC := mems.all fun b => BlockLayout.inBitMask isColdAny b
-    let cc' := if isC then BlockLayout.maskSet cc cid else cc
-    let cr' :=
-      if mems.length == 1 && BlockLayout.blockIsNoFall bs[cid]! then BlockLayout.maskSet cr cid
-      else cr
-    let (cp', cwfp') := mems.foldl (fun (cp1, cwfp1) b =>
-      succs[b]!.foldl (fun (cp2, cwfp2) w =>
-        if w < n then
-          let cw := chainHead[w]!
-          if cw != cid then
-            let cp3 := cp2.set! cw (BlockLayout.maskSet cp2[cw]! cid)
-            let cwfp3 :=
-              if !BlockLayout.inBitMask isColdAny b && !isBackEdge b w then
-                cwfp2.set! cw (BlockLayout.maskSet cwfp2[cw]! cid)
-              else cwfp2
-            (cp3, cwfp3)
-          else (cp2, cwfp2)
-        else (cp2, cwfp2)) (cp1, cwfp1)) (cp, cwfp)
-    (cc', cr', cp', cwfp')) st
-
-private def evalPickChunk {D C : Type} (bs : Array (BlockLayout.RawBlock D C))
-    (succs : Array (List Nat)) (hdrMask : Array BlockLayout.BlockMask) (innerHdr : Array Int)
-    (chainHead chainTail : Array Nat) (chainHeads : List Nat)
-    (chainIsCold chainIsRet : BlockLayout.BlockMask)
-    (chainPreds chainWarmFwdPreds : Array BlockLayout.BlockMask)
-    (start count : Nat) (init : List Nat × BlockLayout.BlockMask) :
-    List Nat × BlockLayout.BlockMask :=
-  let n := bs.size
-  let lastMustStayLast : Bool :=
-    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
-  let numChains := chainHeads.length
-  let lastCid : Nat := cond lastMustStayLast (chainHead[n - 1]!) n
-  let pickMin (xs : List Nat) : Option Nat :=
-    xs.foldl (fun acc x => match acc with | none => some x | some m => some (Nat.min m x)) none
-  BlockLayout.foldRange start count init fun _ (ord, placed) =>
-    let curC := ord.head!; let curTail := chainTail[curC]!; let hu := innerHdr[curTail]!
-    let eligible (cw : Nat) : Bool :=
-      !BlockLayout.inBitMask placed cw && (cw != lastCid || ord.length + 1 == numChains)
-    let hasPlacedPred (cid : Nat) : Bool := (chainPreds[cid]! &&& placed) != 0
-    let allWarmFwdPredsPlaced (cid : Nat) : Bool :=
-      let req := chainWarmFwdPreds[cid]!; (req &&& placed) == req
-    let pickBest (cands : List Nat) : Option Nat :=
-      let topo := cands.filter allWarmFwdPredsPlaced
-      if !topo.isEmpty then pickMin topo
-      else let ready := cands.filter hasPlacedPred
-           pickMin (if ready.isEmpty then cands else ready)
-    let tailSuccCs : List Nat :=
-      (succs[curTail]!).filterMap fun w =>
-        if w < n then
-          let cw := chainHead[w]!; if cw == w && eligible cw then some cw else none
-        else none
-    let nxt1? : Option Nat :=
-      if hu ≥ 0 then
-        let bm := hdrMask[hu.toNat]!
-        let sameLTopo := tailSuccCs.filter fun cw =>
-          !BlockLayout.inBitMask chainIsCold cw && BlockLayout.inBitMask bm cw &&
-            allWarmFwdPredsPlaced cw
-        match pickMin sameLTopo with
-        | some c => some c
-        | none =>
-          pickBest (chainHeads.filter fun cw =>
-            eligible cw && !BlockLayout.inBitMask chainIsCold cw && BlockLayout.inBitMask bm cw)
-      else none
-    let nxt2? : Option Nat :=
-      match nxt1? with
-      | some c => some c
-      | none =>
-        pickMin (tailSuccCs.filter fun cw =>
-          !BlockLayout.inBitMask chainIsCold cw && allWarmFwdPredsPlaced cw)
-    let nxt3? : Option Nat :=
-      match nxt2? with
-      | some c => some c
-      | none =>
-        ord.findSome? fun prevC =>
-          let hp : Int := innerHdr[prevC]!
-          if hp ≥ 0 then
-            let bm := hdrMask[hp.toNat]!
-            let remL := chainHeads.filter fun cw =>
-              eligible cw && !BlockLayout.inBitMask chainIsCold cw && BlockLayout.inBitMask bm cw
-            if !remL.isEmpty then pickBest remL else none
-          else none
-    let nxt4? : Option Nat :=
-      match nxt3? with
-      | some c => some c
-      | none =>
-        pickBest (chainHeads.filter fun cw => eligible cw && !BlockLayout.inBitMask chainIsCold cw)
-    let nxtC? : Option Nat :=
-      match nxt4? with
-      | some c => some c
-      | none =>
-        let remC := chainHeads.filter eligible
-        let nonRet := remC.filter fun cw => !BlockLayout.inBitMask chainIsRet cw
-        if !nonRet.isEmpty then
-          let tsNr := tailSuccCs.filter fun cw => nonRet.contains cw
-          pickMin (if tsNr.isEmpty then nonRet else tsNr)
-        else pickMin remC
-    match nxtC? with | some c => (c :: ord, BlockLayout.maskSet placed c) | none => (ord, placed)
 
 /-- Evaluate staged `BlockLayout.layoutDirs` + `planOrder` intermediates when `raw` takes the
 nontrivial permutation path (`> 2` blocks). Returns `none` for trivial/fallback inputs. -/
@@ -678,7 +298,7 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     let mut cStart := 0
     while cStart < bs.size do
       let cnt := min 32 (bs.size - cStart)
-      cSt := evalCfgChunk bs lmap cStart cnt cSt
+      cSt := BlockLayout.cfgRange bs lmap cStart cnt cSt
       cfgChunks := cfgChunks.push (cStart, cnt, Lean.toExpr cSt)
       cStart := cStart + cnt
   let reach := BlockLayout.computeReachMask bs.size cfg.1
@@ -701,7 +321,7 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     let mut eStart := 0
     while eStart < bs.size do
       let cnt := min 32 (bs.size - eStart)
-      eAcc := evalEdgesRawChunk ops bs lmap cfg.1 cfg.2 dom loops.1 loops.2.1 loops.2.2
+      eAcc := BlockLayout.planEdgesRange ops bs lmap cfg.1 cfg.2 dom loops.1 loops.2.1 loops.2.2
         cold eStart cnt eAcc
       edgesChunks := edgesChunks.push (eStart, cnt, weightedEdgesToExpr eAcc)
       eStart := eStart + cnt
@@ -715,7 +335,7 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     while !rem.isEmpty do
       let sl := rem.take 32
       rem := rem.drop 32
-      mSt := evalChainMergeChunk bs cfg.2 dom loops.1 loops.2.1 loops.2.2 cold mSt sl
+      mSt := BlockLayout.planChainMergeSlice bs cfg.2 dom loops.1 loops.2.1 loops.2.2 cold mSt sl
       mergeChunks := mergeChunks.push (weightedEdgesToExpr sl, Lean.toExpr mSt)
   let preds := planOrderChainPreds bs cfg.1 dom cold merge.1 merge.2.2.1 merge.2.2.2
   let mut predsChunks : Array (Lean.Expr × Lean.Expr) := #[]
@@ -729,7 +349,7 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     while !rem.isEmpty do
       let sl := rem.take 32
       rem := rem.drop 32
-      pSt := evalPredsChunk bs cfg.1 dom cold merge.1 merge.2.2.1 pSt sl
+      pSt := BlockLayout.planChainPredsSlice bs cfg.1 dom cold merge.1 merge.2.2.1 pSt sl
       predsChunks := predsChunks.push (Lean.toExpr sl, Lean.toExpr pSt)
   let order := planOrderPick bs cfg.1 loops.1 loops.2.2 merge.1 merge.2.1 merge.2.2.1
     preds.1 preds.2.1 preds.2.2.1 preds.2.2.2.1 preds.2.2.2.2
@@ -741,7 +361,7 @@ def evalLayoutStage {D C : Type} (ops : BlockLayout.LayoutOps D C)
     let mut pkStart := 1
     while pkStart < 1 + totalSteps do
       let cnt := min 32 (1 + totalSteps - pkStart)
-      pkSt := evalPickChunk bs cfg.1 loops.1 loops.2.2 merge.1 merge.2.1 preds.1
+      pkSt := BlockLayout.planPickRange bs cfg.1 loops.1 loops.2.2 merge.1 merge.2.1 preds.1
         preds.2.1 preds.2.2.1 preds.2.2.2.1 preds.2.2.2.2 pkStart cnt pkSt
       pickChunks := pickChunks.push (pkStart, cnt, Lean.toExpr pkSt.1, Lean.toExpr pkSt.2)
       pkStart := pkStart + cnt

@@ -77,7 +77,8 @@ def unalignedCauseOfStep (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg
   match fetchDecode cfg img baseAddr pc with
   | some (_, ins) =>
     match ins.op with
-    | .JALR _ _ _ => 0
+    | .JAL _ _ | .JALR _ _ _ | .BEQ _ _ _ | .BNE _ _ _ | .BLT _ _ _ | .BGE _ _ _
+    | .BLTU _ _ _ | .BGEU _ _ _ | .MRET => 0
     | .SB _ _ | .SH _ _ | .SW _ _ | .SD _ _ | .SC_W _ _ _ | .AMO_W _ _ _ _ => 6
     | _ => 4
   | none => 0

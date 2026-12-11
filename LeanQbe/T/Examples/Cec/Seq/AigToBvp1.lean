@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
+public import LeanQbe.T.Examples.CircuitLib.RadixTree
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 
 /-!
@@ -109,15 +110,7 @@ def encodeAigPairToBvp1 (gA gB : AigerSeq) : Option (List Nat) :=
     | _, _ => none
 
 /-- Build a `BVProgInit.Assignment` mapping every variable `i` to 1-bit `BitVec.ofBool (iv i)`. -/
-def assignOfBoolEnv (iv : Nat → Bool) (n : Nat) : BVProgInit.Assignment :=
-  let rec build (lo len : Nat) : BVProgInit.Assignment :=
-    match len with
-    | 0 => .leaf ⟨BitVec.ofBool (iv lo)⟩
-    | 1 => .leaf ⟨BitVec.ofBool (iv lo)⟩
-    | m + 2 =>
-      let half := (m + 2) / 2
-      .branch (lo + half) (build lo half) (build (lo + half) (m + 2 - half))
-  build 0 n
+abbrev assignOfBoolEnv := CircuitLib.RadixTree.bvpAssignOfBool
 
 end
 
@@ -126,54 +119,14 @@ end
 
 public section
 
-private theorem assignOfBoolEnv_build_get (iv : Nat → Bool) :
-    ∀ (len lo i : Nat), lo ≤ i → i < lo + len →
-      (assignOfBoolEnv.build iv lo len).get i = ⟨BitVec.ofBool (iv i)⟩ := by
-  intro len
-  induction len using Nat.strongRecOn with
-  | ind len ih =>
-    intro lo i hlo hhi
-    match len with
-    | 0 => omega
-    | 1 =>
-      have : i = lo := by omega
-      subst this
-      unfold assignOfBoolEnv.build Lean.RArray.get
-      rfl
-    | m + 2 =>
-      have hhalf : (m + 2) / 2 < m + 2 := by omega
-      have hrem : m + 2 - (m + 2) / 2 < m + 2 := by omega
-      by_cases hlt : i < lo + (m + 2) / 2
-      · have hble : (lo + (m + 2) / 2).ble i = false := by
-          cases h : (lo + (m + 2) / 2).ble i
-          · rfl
-          · have := Nat.ble_eq.mp h; omega
-        have hstep : (assignOfBoolEnv.build iv lo (m + 2)).get i =
-            (assignOfBoolEnv.build iv lo ((m + 2) / 2)).get i := by
-          conv => lhs; unfold assignOfBoolEnv.build; unfold Lean.RArray.get
-          dsimp only
-          rw [hble]
-        rw [hstep]
-        exact ih _ hhalf lo i hlo hlt
-      · have hble : (lo + (m + 2) / 2).ble i = true := Nat.ble_eq.mpr (by omega)
-        have hstep : (assignOfBoolEnv.build iv lo (m + 2)).get i =
-            (assignOfBoolEnv.build iv (lo + (m + 2) / 2) (m + 2 - (m + 2) / 2)).get i := by
-          conv => lhs; unfold assignOfBoolEnv.build; unfold Lean.RArray.get
-          dsimp only
-          rw [hble]
-        rw [hstep]
-        exact ih _ hrem (lo + (m + 2) / 2) i (by omega) (by omega)
-
 private theorem assignOfBoolEnv_get (iv : Nat → Bool) {n i : Nat} (hi : i < n) :
     (assignOfBoolEnv iv n).get i = ⟨BitVec.ofBool (iv i)⟩ :=
-  assignOfBoolEnv_build_get iv n 0 i (Nat.zero_le _) (by omega)
+  CircuitLib.RadixTree.bvpAssignOfBool_get iv hi
 
 private theorem bvExpr_eval_var1 (iv : Nat → Bool) {n i : Nat} (hi : i < n) :
     BVProgInit.BVExpr.eval (assignOfBoolEnv iv n) (BVProgInit.BVExpr.var (w := 1) i) =
-      BitVec.ofBool (iv i) := by
-  unfold BVProgInit.BVExpr.eval
-  rw [assignOfBoolEnv_get iv hi]
-  rfl
+      BitVec.ofBool (iv i) :=
+  CircuitLib.RadixTree.bvExpr_eval_var1 iv hi
 
 private theorem u32_and_one_toNat (l : UInt32) : (l &&& 1).toNat = l.toNat % 2 := by
   change (l.toBitVec &&& (1#32 : BitVec 32)).toNat = l.toNat % 2
@@ -188,185 +141,16 @@ private theorem bvExpr_eval_bitVec1_and (a b : Bool) :
     (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
   cases a <;> cases b <;> rfl
 
-private theorem radix_beq_false {a : Nat} (h : a ≠ 0) : Nat.beq a 0 = false := by
-  cases hq : Nat.beq a 0
-  · rfl
-  · exact absurd (Nat.eq_of_beq_eq_true hq) h
-
-private theorem radixTree_getAux_empty {α : Type} :
-    ∀ (f idx : Nat), BVProgInit.RadixTree.getAux (α := α) f .empty idx = none
-  | 0, _ => rfl
-  | _ + 1, _ => rfl
-
-private theorem radix_blt0 : Nat.blt 0 2 = true := rfl
-private theorem radix_blt1 : Nat.blt 1 2 = true := rfl
-private theorem radix_blt2 : Nat.blt 2 2 = false := rfl
-private theorem radix_blt3 : Nat.blt 3 2 = false := rfl
-private theorem radix_beq00 : Nat.beq 0 0 = true := rfl
-private theorem radix_beq10 : Nat.beq 1 0 = false := rfl
-private theorem radix_beq22 : Nat.beq 2 2 = true := rfl
-private theorem radix_beq32 : Nat.beq 3 2 = false := rfl
-
-private theorem radixTree_getAux_insertAux_same {α : Type} :
-    ∀ (f : Nat) (t : BVProgInit.RadixTree α) (idx : Nat) (x : α),
-      idx < 4 ^ f →
-      BVProgInit.RadixTree.getAux f (BVProgInit.RadixTree.insertAux f t idx x) idx = some x
-  | 0, t, idx, _, h => by
-    have h0 : idx = 0 := by omega
-    subst h0; cases t <;> rfl
-  | f + 1, t, idx, x, h => by
-    by_cases h0 : idx = 0
-    · subst h0
-      cases t <;> simp [BVProgInit.RadixTree.insertAux, BVProgInit.RadixTree.getAux]
-    · have hbeq := radix_beq_false h0
-      have hdiv : idx / 4 < 4 ^ f := by
-        have hp : 4 ^ (f + 1) = 4 ^ f * 4 := Nat.pow_succ 4 f
-        omega
-      have hmod : idx % 4 < 4 := Nat.mod_lt idx (by decide)
-      cases t with
-      | empty =>
-        rcases (show idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 by omega) with
-          hm | hm | hm | hm
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt0, radix_beq00]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt0, radix_beq00]
-          exact radixTree_getAux_insertAux_same f .empty (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt1, radix_beq10]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt1, radix_beq10]
-          exact radixTree_getAux_insertAux_same f .empty (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt2, radix_beq22]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt2, radix_beq22]
-          exact radixTree_getAux_insertAux_same f .empty (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt3, radix_beq32]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt3, radix_beq32]
-          exact radixTree_getAux_insertAux_same f .empty (idx / 4) x hdiv
-      | node v c0 c1 c2 c3 =>
-        rcases (show idx % 4 = 0 ∨ idx % 4 = 1 ∨ idx % 4 = 2 ∨ idx % 4 = 3 by omega) with
-          hm | hm | hm | hm
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt0, radix_beq00]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt0, radix_beq00]
-          exact radixTree_getAux_insertAux_same f c0 (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt1, radix_beq10]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt1, radix_beq10]
-          exact radixTree_getAux_insertAux_same f c1 (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt2, radix_beq22]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt2, radix_beq22]
-          exact radixTree_getAux_insertAux_same f c2 (idx / 4) x hdiv
-        · unfold BVProgInit.RadixTree.insertAux
-          simp only [hbeq, hm, radix_blt3, radix_beq32]
-          unfold BVProgInit.RadixTree.getAux
-          simp only [hbeq, hm, radix_blt3, radix_beq32]
-          exact radixTree_getAux_insertAux_same f c3 (idx / 4) x hdiv
-
-private theorem radixTree_getAux_insertAux_ne {α : Type} :
-    ∀ (f : Nat) (t : BVProgInit.RadixTree α) (i j : Nat) (x : α),
-      i < 4 ^ f → j < 4 ^ f → i ≠ j →
-      BVProgInit.RadixTree.getAux f (BVProgInit.RadixTree.insertAux f t i x) j =
-        BVProgInit.RadixTree.getAux f t j
-  | 0, _, i, j, _, hi, hj, hne => by omega
-  | f + 1, t, i, j, x, hi, hj, hne => by
-    have hp : 4 ^ (f + 1) = 4 ^ f * 4 := Nat.pow_succ 4 f
-    by_cases hi0 : i = 0
-    · subst hi0
-      have hj0 : j ≠ 0 := fun h => hne h.symm
-      have hbj := radix_beq_false hj0
-      cases t with
-      | empty =>
-        unfold BVProgInit.RadixTree.insertAux
-        unfold BVProgInit.RadixTree.getAux
-        simp only [hbj]
-        rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-          hm | hm | hm | hm <;>
-          simp only [hm, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-            radix_beq00, radix_beq10, radix_beq22, radix_beq32, radixTree_getAux_empty]
-      | node v c0 c1 c2 c3 =>
-        unfold BVProgInit.RadixTree.insertAux
-        conv => lhs; unfold BVProgInit.RadixTree.getAux
-        conv => rhs; unfold BVProgInit.RadixTree.getAux
-        simp only [hbj]
-    · have hbi := radix_beq_false hi0
-      by_cases hj0 : j = 0
-      · subst hj0
-        cases t with
-        | empty =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hm | hm | hm | hm <;>
-          (unfold BVProgInit.RadixTree.insertAux
-           simp only [hbi, hm, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32]
-           rfl)
-        | node v c0 c1 c2 c3 =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hm | hm | hm | hm <;>
-          (unfold BVProgInit.RadixTree.insertAux
-           simp only [hbi, hm, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32]
-           rfl)
-      · have hbj := radix_beq_false hj0
-        have hi4 : i / 4 < 4 ^ f := by omega
-        have hj4 : j / 4 < 4 ^ f := by omega
-        cases t with
-        | empty =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hmi | hmi | hmi | hmi <;>
-          rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-            hmj | hmj | hmj | hmj <;>
-          (unfold BVProgInit.RadixTree.insertAux
-           simp only [hbi, hmi, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32]
-           conv => lhs; unfold BVProgInit.RadixTree.getAux
-           simp only [hbj, hmj, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32, radixTree_getAux_empty])
-          · rw [radixTree_getAux_insertAux_ne f .empty (i / 4) (j / 4) x hi4 hj4 (by omega)]
-            exact radixTree_getAux_empty f (j / 4)
-          · rw [radixTree_getAux_insertAux_ne f .empty (i / 4) (j / 4) x hi4 hj4 (by omega)]
-            exact radixTree_getAux_empty f (j / 4)
-          · rw [radixTree_getAux_insertAux_ne f .empty (i / 4) (j / 4) x hi4 hj4 (by omega)]
-            exact radixTree_getAux_empty f (j / 4)
-          · rw [radixTree_getAux_insertAux_ne f .empty (i / 4) (j / 4) x hi4 hj4 (by omega)]
-            exact radixTree_getAux_empty f (j / 4)
-        | node v c0 c1 c2 c3 =>
-          rcases (show i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 by omega) with
-            hmi | hmi | hmi | hmi <;>
-          rcases (show j % 4 = 0 ∨ j % 4 = 1 ∨ j % 4 = 2 ∨ j % 4 = 3 by omega) with
-            hmj | hmj | hmj | hmj <;>
-          (unfold BVProgInit.RadixTree.insertAux
-           simp only [hbi, hmi, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32]
-           conv => lhs; unfold BVProgInit.RadixTree.getAux
-           conv => rhs; unfold BVProgInit.RadixTree.getAux
-           simp only [hbj, hmj, radix_blt0, radix_blt1, radix_blt2, radix_blt3,
-             radix_beq00, radix_beq10, radix_beq22, radix_beq32])
-          · exact radixTree_getAux_insertAux_ne f c0 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact radixTree_getAux_insertAux_ne f c1 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact radixTree_getAux_insertAux_ne f c2 (i / 4) (j / 4) x hi4 hj4 (by omega)
-          · exact radixTree_getAux_insertAux_ne f c3 (i / 4) (j / 4) x hi4 hj4 (by omega)
-
 private theorem radixTree_get?_insert_same {α : Type} (t : BVProgInit.RadixTree α)
     {idx : Nat} (h : idx < BVProgInit.u32Bound) (x : α) :
     (t.insert idx x).get? idx = some x :=
-  radixTree_getAux_insertAux_same 16 t idx x (by unfold BVProgInit.u32Bound at h; omega)
+  CircuitLib.RadixTree.radixTree_get?_insert_same t x h
 
 private theorem radixTree_get?_insert_ne {α : Type} (t : BVProgInit.RadixTree α)
     {i j : Nat} (hi : i < BVProgInit.u32Bound) (hj : j < BVProgInit.u32Bound)
     (hne : i ≠ j) (x : α) :
     (t.insert i x).get? j = t.get? j :=
-  radixTree_getAux_insertAux_ne 16 t i j x
-    (by unfold BVProgInit.u32Bound at hi; omega)
-    (by unfold BVProgInit.u32Bound at hj; omega) hne
+  CircuitLib.RadixTree.radixTree_get?_insert_ne t x hi hj hne
 
 private theorem isU32_of_lt {x : Nat} (h : x < BVProgInit.u32Bound) :
     BVProgInit.isU32 x = true := by

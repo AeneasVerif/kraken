@@ -13,6 +13,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.TemplateMangle
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateSubst
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateDeduce
 public import LeanQbe.T.Frontend.C0.Cpp.MonoState
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -502,40 +503,23 @@ mutual
   private partial def prepareConstExpr (curNs : List String) (usings : ScopeUsings)
       (e : CppExpr) : MonoM CppExpr := do
     match e with
-    | .sizeofTy ty => pure (.sizeofTy (← normalizeQualType curNs usings ty true))
-    | .alignofTy ty => pure (.alignofTy (← normalizeQualType curNs usings ty true))
-    | .offsetof ty fld => pure (.offsetof (← normalizeQualType curNs usings ty true) fld)
     | .sizeofPack nm =>
       throw s!"'sizeof...({nm})' is only valid inside a variadic template"
     | .packExpand _ =>
       throw "parameter pack expansion '...' is only valid inside a variadic template"
     | .foldExpr _ _ _ _ =>
       throw "fold expression is only valid inside a variadic template"
-    | .cast ty s =>
-      pure (.cast (← normalizeQualType curNs usings ty true) (← prepareConstExpr curNs usings s))
-    | .staticCast ty s =>
-      pure (.staticCast (← normalizeQualType curNs usings ty true)
-        (← prepareConstExpr curNs usings s))
-    | .reinterpretCast ty s =>
-      pure (.reinterpretCast (← normalizeQualType curNs usings ty true)
-        (← prepareConstExpr curNs usings s))
-    | .unary op s => pure (.unary op (← prepareConstExpr curNs usings s))
-    | .binary op l r =>
-      pure (.binary op (← prepareConstExpr curNs usings l) (← prepareConstExpr curNs usings r))
-    | .ternary c t f =>
-      pure (.ternary (← prepareConstExpr curNs usings c)
-        (← prepareConstExpr curNs usings t) (← prepareConstExpr curNs usings f))
     | .templateQualVar path isG targs tail =>
       if let some bExpr ← tryEvalBuiltinTypeTrait curNs usings path targs tail then
         return bExpr
       let (instPath, instIsG) ← resolveTemplateClassApp curNs usings path isG targs
       pure (.qualVar (instPath ++ tail) instIsG)
     | .templateCall path isG targs tail args =>
-      let e' ← monoExpr curNs usings {} (.templateCall path isG targs tail args)
-      pure e'
-    | .call fn isG args =>
-      pure (.call fn isG (← args.mapM (prepareConstExpr curNs usings)))
-    | other => pure other
+      monoExpr curNs usings {} (.templateCall path isG targs tail args)
+    | other =>
+      AstMap.mapExprTypesAndChildrenM
+        (fun ty => normalizeQualType curNs usings ty true)
+        (prepareConstExpr curNs usings) other
 
   /-- Resolve a class or alias template application `path<targs>` to `(path, isG)`. -/
   private partial def resolveTemplateClassApp (curNs : List String) (usings : ScopeUsings)
@@ -810,11 +794,11 @@ mutual
       let vc ← evalMonoConstInt curNs usings constLocs cond
       if vc != 0 then
         let (thn', _) ← pruneIfConstexprStmt curNs usings constLocs thn
-        pure (wrapScopedBranchMono thn', constLocs)
+        pure (wrapScopedBranch thn', constLocs)
       else match els? with
         | some els =>
           let (els', _) ← pruneIfConstexprStmt curNs usings constLocs els
-          pure (wrapScopedBranchMono els', constLocs)
+          pure (wrapScopedBranch els', constLocs)
         | none => pure (.empty, constLocs)
     | .staticAssertStmt cond msg =>
       let vc ← evalMonoConstInt curNs usings constLocs cond
@@ -1580,61 +1564,12 @@ mutual
   private partial def monoExpr (curNs : List String) (usings : ScopeUsings)
       (mEnv : MiniTypeEnv) (e : CppExpr) : MonoM CppExpr := do
     match e with
-    | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr | .thisExpr | .var _ | .qualVar _ _ =>
-      pure e
     | .sizeofPack nm =>
       throw s!"'sizeof...({nm})' is only valid inside a variadic template"
     | .packExpand _ =>
       throw "parameter pack expansion '...' is only valid inside a variadic template"
     | .foldExpr _ _ _ _ =>
       throw "fold expression is only valid inside a variadic template"
-    | .cast ty s =>
-      pure (.cast (← normalizeQualType curNs usings ty false) (← monoExpr curNs usings mEnv s))
-    | .staticCast ty s =>
-      pure (.staticCast (← normalizeQualType curNs usings ty false)
-        (← monoExpr curNs usings mEnv s))
-    | .reinterpretCast ty s =>
-      pure (.reinterpretCast (← normalizeQualType curNs usings ty false)
-        (← monoExpr curNs usings mEnv s))
-    | .sizeofTy ty => pure (.sizeofTy (← normalizeQualType curNs usings ty false))
-    | .sizeofExpr s => pure (.sizeofExpr (← monoExpr curNs usings mEnv s))
-    | .alignofTy ty => pure (.alignofTy (← normalizeQualType curNs usings ty false))
-    | .offsetof ty fld => pure (.offsetof (← normalizeQualType curNs usings ty false) fld)
-    | .unary op s => pure (.unary op (← monoExpr curNs usings mEnv s))
-    | .binary op l r =>
-      pure (.binary op (← monoExpr curNs usings mEnv l) (← monoExpr curNs usings mEnv r))
-    | .ternary c t f =>
-      pure (.ternary (← monoExpr curNs usings mEnv c)
-        (← monoExpr curNs usings mEnv t) (← monoExpr curNs usings mEnv f))
-    | .field b fld => pure (.field (← monoExpr curNs usings mEnv b) fld)
-    | .arrow p fld => pure (.arrow (← monoExpr curNs usings mEnv p) fld)
-    | .index a i => pure (.index (← monoExpr curNs usings mEnv a) (← monoExpr curNs usings mEnv i))
-    | .callExpr callee args =>
-      pure (.callExpr (← monoExpr curNs usings mEnv callee)
-        (← args.mapM (monoExpr curNs usings mEnv)))
-    | .ctorCall ty args =>
-      pure (.ctorCall (← normalizeQualType curNs usings ty false)
-        (← args.mapM (monoExpr curNs usings mEnv)))
-    | .stdMove s => pure (.stdMove (← monoExpr curNs usings mEnv s))
-    | .stdCall fn tys args =>
-      let tys' ← tys.mapM fun t => normalizeQualType curNs usings t false
-      pure (.stdCall fn tys' (← args.mapM (monoExpr curNs usings mEnv)))
-    | .optSome ty? v =>
-      let ty'? ← ty?.mapM fun t => normalizeQualType curNs usings t false
-      pure (.optSome ty'? (← monoExpr curNs usings mEnv v))
-    | .optNone ty? => pure (.optNone (← ty?.mapM fun t => normalizeQualType curNs usings t false))
-    | .expOk o? er? v? =>
-      let o'? ← o?.mapM fun t => normalizeQualType curNs usings t false
-      let er'? ← er?.mapM fun t => normalizeQualType curNs usings t false
-      pure (.expOk o'? er'? (← v?.mapM (monoExpr curNs usings mEnv)))
-    | .expErr o? er? v =>
-      let o'? ← o?.mapM fun t => normalizeQualType curNs usings t false
-      let er'? ← er?.mapM fun t => normalizeQualType curNs usings t false
-      pure (.expErr o'? er'? (← monoExpr curNs usings mEnv v))
-    | .spanMake ty? p l =>
-      let ty'? ← ty?.mapM fun t => normalizeQualType curNs usings t false
-      pure (.spanMake ty'? (← monoExpr curNs usings mEnv p) (← monoExpr curNs usings mEnv l))
-    | .tupleLit es => pure (.tupleLit (← es.mapM (monoExpr curNs usings mEnv)))
     | .lambda defCap caps ps rt? isMut body =>
       let caps' ← caps.mapM fun
         | .initVal nm ie => do pure (.initVal nm (← monoExpr curNs usings mEnv ie))
@@ -1803,6 +1738,10 @@ mutual
           let (fp, fg) := instFullPath fNs fLocal
           return .call fp fg args'
       pure (.call fnPath isG args')
+    | other =>
+      AstMap.mapExprTypesAndChildrenM
+        (fun ty => normalizeQualType curNs usings ty false)
+        (monoExpr curNs usings mEnv) other
 
   private partial def selectAndInstantiateMemberTemplate (curNs : List String)
       (usings : ScopeUsings) (ents : List MemberTmplEntry) (rawExplicitArgs : List TemplateArg)
@@ -1854,14 +1793,8 @@ mutual
       | _ => throw s!"ambiguous call to member function template '{(ents.head!.md.name)}'"
 
   private partial def monoLVal (curNs : List String) (usings : ScopeUsings) (mEnv : MiniTypeEnv)
-      (lv : CppLVal) : MonoM CppLVal := do
-    match lv with
-    | .var _ => pure lv
-    | .deref p => pure (.deref (← monoExpr curNs usings mEnv p))
-    | .arrow p fld => pure (.arrow (← monoExpr curNs usings mEnv p) fld)
-    | .index a i => pure (.index (← monoExpr curNs usings mEnv a) (← monoExpr curNs usings mEnv i))
-    | .dot b fld => pure (.dot (← monoLVal curNs usings mEnv b) fld)
-    | .exprDot b fld => pure (.exprDot (← monoExpr curNs usings mEnv b) fld)
+      (lv : CppLVal) : MonoM CppLVal :=
+    AstMap.mapLValExprsM (monoExpr curNs usings mEnv) lv
 
   private partial def monoStmtList (curNs : List String) (usings : ScopeUsings)
       (mEnv : MiniTypeEnv) (stmts : List CppStmt) : MonoM (List CppStmt × MiniTypeEnv) := do
@@ -1876,16 +1809,12 @@ mutual
   private partial def monoStmt (curNs : List String) (usings : ScopeUsings)
       (mEnv : MiniTypeEnv) (s : CppStmt) : MonoM (CppStmt × MiniTypeEnv) := do
     match s with
-    | .empty | .breakStmt | .continueStmt | .gotoStmt _ => pure (s, mEnv)
     | .block ss =>
       let (ss', _) ← monoStmtList curNs usings mEnv ss
       pure (.block ss', mEnv)
     | .decl ty nm init =>
       let ty' ← normalizeQualType curNs usings ty false
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (CppInitVal.expr (← monoExpr curNs usings mEnv e))
-        | .ctorArgs as => pure (CppInitVal.ctorArgs (← as.mapM (monoExpr curNs usings mEnv)))
+      let init' ← AstMap.mapInitValExprsM (monoExpr curNs usings mEnv) init
       pure (.decl ty' nm init', { mEnv with locals := mEnv.locals.insert nm ty' })
     | .autoDecl ty nm init =>
       let ty' ← normalizeQualType curNs usings ty false
@@ -1895,17 +1824,10 @@ mutual
         | some inf => { mEnv with locals := mEnv.locals.insert nm (applyAutoQual ty' inf) }
         | none => mEnv
       pure (.autoDecl ty' nm init', mEnv')
-    | .structBindDecl isC isR vars init =>
-      let init' ← monoExpr curNs usings mEnv init
-      pure (.structBindDecl isC isR vars init', mEnv)
     | .ctorDecl ty nm args =>
       let ty' ← normalizeQualType curNs usings ty false
       let args' ← args.mapM (monoExpr curNs usings mEnv)
       pure (.ctorDecl ty' nm args', { mEnv with locals := mEnv.locals.insert nm ty' })
-    | .assign lv op? rhs =>
-      pure (.assign (← monoLVal curNs usings mEnv lv) op? (← monoExpr curNs usings mEnv rhs), mEnv)
-    | .incDec lv isInc => pure (.incDec (← monoLVal curNs usings mEnv lv) isInc, mEnv)
-    | .exprStmt e => pure (.exprStmt (← monoExpr curNs usings mEnv e), mEnv)
     | .callStmt tgts fn isG args =>
       let args' ← args.mapM (monoExpr curNs usings mEnv)
       let mut cur := mEnv
@@ -1919,28 +1841,6 @@ mutual
         | .lval lv => tgts' := tgts' ++ [.lval (← monoLVal curNs usings cur lv)]
         | .discard => tgts' := tgts' ++ [.discard]
       pure (.callStmt tgts' fn isG args', cur)
-    | .ifStmt c t e? =>
-      let c' ← monoExpr curNs usings mEnv c
-      let (t', _) ← monoStmt curNs usings mEnv t
-      let e'? ← match e? with
-        | some els => let (ep, _) ← monoStmt curNs usings mEnv els; pure (some ep)
-        | none => pure none
-      pure (.ifStmt c' t' e'?, mEnv)
-    | .ifConstexprStmt c t e? =>
-      let c' ← monoExpr curNs usings mEnv c
-      let (t', _) ← monoStmt curNs usings mEnv t
-      let e'? ← match e? with
-        | some els => let (ep, _) ← monoStmt curNs usings mEnv els; pure (some ep)
-        | none => pure none
-      pure (.ifConstexprStmt c' t' e'?, mEnv)
-    | .whileStmt c b =>
-      let c' ← monoExpr curNs usings mEnv c
-      let (b', _) ← monoStmt curNs usings mEnv b
-      pure (.whileStmt c' b', mEnv)
-    | .doWhileStmt b c =>
-      let (b', _) ← monoStmt curNs usings mEnv b
-      let c' ← monoExpr curNs usings mEnv c
-      pure (.doWhileStmt b' c', mEnv)
     | .forStmt i? c? st? b =>
       let (i'?, forEnv) ← match i? with
         | some (.block ss) =>
@@ -1983,24 +1883,20 @@ mutual
         let (bd', _) ← monoStmtList curNs usings mEnv a.body
         pure { a with vals := vs', body := bd' }
       pure (.switchStmt sc' arms', mEnv)
-    | .retStmt vs => pure (.retStmt (← vs.mapM (monoExpr curNs usings mEnv)), mEnv)
     | .labelStmt lbl inner =>
       let (inner', next) ← monoStmt curNs usings mEnv inner
       pure (.labelStmt lbl inner', next)
-    | .assumeStmt c => pure (.assumeStmt (← monoExpr curNs usings mEnv c), mEnv)
-    | .checkStmt c ln => pure (.checkStmt (← monoExpr curNs usings mEnv c) ln, mEnv)
-    | .assertStmt c ln => pure (.assertStmt (← monoExpr curNs usings mEnv c) ln, mEnv)
-    | .staticAssertStmt c msg =>
-      pure (.staticAssertStmt (← monoExpr curNs usings mEnv c) msg, mEnv)
     | .tryStmt ty nm e =>
       let ty' ← normalizeQualType curNs usings ty false
       let e' ← monoExpr curNs usings mEnv e
       pure (.tryStmt ty' nm e', { mEnv with locals := mEnv.locals.insert nm ty' })
-    | .tryVoidStmt e => pure (.tryVoidStmt (← monoExpr curNs usings mEnv e), mEnv)
     | .usingStmt (.typeAlias alias tgt) =>
       let tgt' ← normalizeQualType curNs usings tgt false
       pure (.usingStmt (.typeAlias alias tgt'), mEnv)
-    | .usingStmt _ => pure (s, mEnv)
+    | other =>
+      let s' ← AstMap.mapStmtChildrenM (monoExpr curNs usings mEnv) (monoLVal curNs usings mEnv)
+        (fun st => do pure (← monoStmt curNs usings mEnv st).1) other
+      pure (s', mEnv)
 end
 
 /-! ## Phase 3: Monomorphize Concrete Root Declarations & Emit Topological Output -/

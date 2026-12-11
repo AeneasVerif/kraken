@@ -173,6 +173,18 @@ public theorem bv64_shr1_toNat (x : BitVec 64) :
     (x >>> 1#64).toNat = x.toNat / 2 := by
   wnf_omega
 
+public theorem bv64_ushr1_nat_toNat (x : BitVec 64) :
+    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
+  wnf_omega
+
+public theorem bv32_zext64_lshr1_mul4_div4 (x : BitVec 32) :
+    (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 := by
+  wnf_omega
+
+public theorem bv32_zext64_lshr1_mul4_nat_div4 (x : BitVec 32) :
+    (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat / 2 := by
+  wnf_omega
+
 @[wnf_wrap]
 public theorem bv64_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
     (k * 4#64).toNat / 4 = k.toNat := by
@@ -274,6 +286,43 @@ public theorem bv32_and_garb_red_eq_zero {hdr : BitVec 32}
     (h : (hdr &&& 0x00480000#32) = 0#32) : (hdr &&& 0x00080000#32) = 0#32 := by
   c0_bv_pack
 
+public theorem bv32_lt_highbit_iff (x : BitVec 32) :
+    x.toNat < 0x80000000 ↔ (x &&& 0x80000000#32) = 0#32 := by
+  refine ⟨fun hx => ?_, fun hand => ?_⟩
+  · have hx_eq : x = x &&& 0x7FFFFFFF#32 := (bv32_lit_lo31_props hx).1.symm
+    have h1 := (bv32_mask_7fffffff_basic x).1; rwa [← hx_eq] at h1
+  · have h31 : x[31] = false := by
+      simpa [show (0x80000000#32 : BitVec 32)[31] = true from rfl] using congrArg (·[31]) hand
+    have htb := BitVec.getElem_eq_testBit_toNat (x := x) (i := 31) (by decide)
+    rw [h31, Nat.testBit_eq_decide_div_mod_eq] at htb
+    have hlt := x.isLt
+    by_cases hge : 0x80000000 ≤ x.toNat
+    · have hdiv : x.toNat / 2 ^ 31 = 1 := by omega
+      simp [hdiv] at htb
+    · omega
+
+public theorem bv32_and_7fffffff_toNat_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
+    (x &&& 0x7FFFFFFF#32).toNat = x.toNat := by
+  rw [(bv32_lit_lo31_props hx).1]
+
+public theorem bv32_bit21_clear_pres3 (w : BitVec 32) :
+    ((w &&& ~~~0x00200000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
+    ((w &&& ~~~0x00200000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) ∧
+    ((w &&& ~~~0x00200000#32) &&& 0x00C80000#32) = (w &&& 0x00C80000#32) := by
+  refine ⟨?_, ?_, ?_⟩ <;> rw [BitVec.and_assoc] <;> rfl
+
+public theorem bv32_clear_shrk_rsn3 (hdr : BitVec 32) (hng : (hdr &&& 0x00080000#32) = 0#32) :
+    let nhdr := hdr &&& ~~~0x00A00000#32
+    (nhdr &&& 0x00800000#32) = 0#32 ∧ (nhdr &&& 0x00080000#32) = 0#32 ∧
+    (nhdr &&& 0x00880000#32) = 0#32 := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [BitVec.and_assoc, show (~~~0x00A00000#32 &&& 0x00800000#32) = 0#32 from rfl,
+      BitVec.and_zero]
+  · rw [BitVec.and_assoc, show (~~~0x00A00000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
+    exact hng
+  · rw [BitVec.and_assoc, show (~~~0x00A00000#32 &&& 0x00880000#32) = 0x00080000#32 from rfl]
+    exact hng
+
 /-! ## 4. `BitVec 8` Sign-Extension Helpers (`values` domain `{0, 1, 0xFF}`) -/
 
 public theorem bv8_sext32_sgt0_iff {b : BitVec 8} (hb : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
@@ -314,5 +363,49 @@ public theorem bv8_dom_zero_of_not_pos_neg {b : BitVec 8} (hb : b = 0#8 ∨ b = 
   · rfl
   · exact absurd (by decide) hnp
   · exact absurd (by decide) hnn
+
+public theorem bv8_zext32_zero_iff (a : BitVec 8) :
+    a.setWidth 32 = 0#32 ↔ a = 0#8 := by
+  revert a; decide
+
+public theorem bv8_and_zext32_zero_iff (a b : BitVec 8) :
+    (a.setWidth 32 &&& b.setWidth 32 = 0#32) ↔ (a &&& b = 0#8) := by
+  grind [Nat.and_lt_two_pow]
+
+public theorem bv8_or_zext32_trunc8 (a b : BitVec 8) :
+    (a.setWidth 32 ||| b.setWidth 32).setWidth 8 = a ||| b := by
+  ext i hi; simp [BitVec.getElem_or]
+
+public theorem bv8_and_zext32_trunc8 (a b : BitVec 8) :
+    (a.setWidth 32 &&& b.setWidth 32).setWidth 8 = a &&& b := by
+  ext i hi; simp [BitVec.getElem_and]
+
+public theorem bv8_and2_eq0_sw {a : BitVec 8}
+    (h : BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 2#32) =
+      BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) :
+    (a &&& 2#8) = 0#8 := by
+  revert a h; decide
+
+public theorem bv8_and2_ne0_sw {a : BitVec 8}
+    (h : ¬ (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 2#32) =
+      BitVec.setWidth 32 (BitVec.setWidth 8 0#32))) :
+    (a &&& 2#8) ≠ 0#8 := by
+  revert a h; decide
+
+public theorem bv8_and8_eq0_sw {a : BitVec 8}
+    (h : BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
+      BitVec.setWidth 32 (BitVec.setWidth 8 0#32)) :
+    (a &&& 8#8) = 0#8 := by
+  revert a h; decide
+
+public theorem bv8_and8_ne0_sw {a : BitVec 8}
+    (h : ¬ (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 8#32) =
+      BitVec.setWidth 32 (BitVec.setWidth 8 0#32))) :
+    (a &&& 8#8) ≠ 0#8 := by
+  revert a h; decide
+
+public theorem bv8_or8_sw (a : BitVec 8) :
+    BitVec.setWidth 8 (BitVec.setWidth 32 a ||| 8#32) = a ||| 8#8 := by
+  revert a; decide
 
 end LeanQbe.T.Examples.Kissat.Proofs.Common

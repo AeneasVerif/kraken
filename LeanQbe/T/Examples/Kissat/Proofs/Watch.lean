@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_vector_radix_sort
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.kissat_defrag_vectors_impl
@@ -40,10 +41,9 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Watch
-
-/-! ## 1. Table Metadata & `Spec.XFree` Coverage -/
 
 public theorem specs_length : Spec.Watch.specs.length = 17 := rfl
 
@@ -54,89 +54,23 @@ public theorem specs_nodup : (Spec.Watch.specs.map SpecEntry.name).Nodup := by d
 
 public theorem specs_noExit : Spec.Watch.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Watch.specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [Spec.Watch.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl
-  · exact vectorSiftSpec_xfree
-  · exact vectorRadixSortSpec_xfree
-  · exact defragVectorsImplSpec_xfree
-  · exact pushWatchSlowSpec_xfree
-  · exact pushWatchImplSpec_xfree
-  · exact defragVectorsSpec_xfree
-  · exact pushWatchSpec_xfree
-  · exact popWatchSpec_xfree
-  · exact unwatchLargeSpec_xfree
-  · exact hasBinarySpec_xfree
-  · exact removeBinaryWatchSpec_xfree
-  · exact deleteBinarySpec_xfree
-  · exact prioritizeBinariesSpec_xfree
-  · exact sortBinaryWatchesSpec_xfree
-  · exact hasTernarySpec_xfree
-  · exact factorUnwatchLargeSpec_xfree
-  · exact factorFlushLargeSpec_xfree
-
-/-! ## 2. Canonical Table `Γ.Has` Projections -/
-
-public theorem has_vector_sift {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_vector_sift" vectorSiftSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_vector_sift", [i64, i64, i64, i64], [], vectorSiftSpec, true⟩)
-    (by simp [Spec.Watch.specs]) vectorSiftSpec_xfree
-
-public theorem has_vector_radix_sort {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_vector_radix_sort" vectorRadixSortSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_vector_radix_sort", [i64, i64, i64, i64, i64, i64], [],
-      vectorRadixSortSpec, true⟩)
-    (by simp [Spec.Watch.specs]) vectorRadixSortSpec_xfree
-
-public theorem has_defrag_vectors_impl {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_defrag_vectors_impl", [i64], [], defragVectorsImplSpec, true⟩)
-    (by simp [Spec.Watch.specs]) defragVectorsImplSpec_xfree
-
-public theorem has_push_watch_slow {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_push_watch_slow" pushWatchSlowSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool],
-      pushWatchSlowSpec, true⟩)
-    (by simp [Spec.Watch.specs]) pushWatchSlowSpec_xfree
-
-public theorem has_push_watch_impl {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_push_watch_impl" pushWatchImplSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_push_watch_impl", [i64, i32, i32, i32, i32], [.bool],
-      pushWatchImplSpec, true⟩)
-    (by simp [Spec.Watch.specs]) pushWatchImplSpec_xfree
-
-public theorem has_defrag_vectors {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-    (by simp [Spec.Watch.specs]) defragVectorsSpec_xfree
-
-public theorem has_remove_binary_watch {Γ : Env} (h : Γ.Sat Spec.Watch.specs) :
-    Γ.Has "kissat_remove_binary_watch" removeBinaryWatchSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_remove_binary_watch", [i64, i32, i32], [],
-      removeBinaryWatchSpec, true⟩)
-    (by simp [Spec.Watch.specs]) removeBinaryWatchSpec_xfree
-
-/-! ## 3. Canonical `17`-Function `SegCert` Assembly -/
-
 /-- Closed upward-only `SegCert` covering all `17` functions in `Src.Watch.fns` (`0` deps). -/
 public theorem cert : SegCert [] Src.Watch.fns Spec.Watch.specs := by
   intro Γ _ hOwn
-  have hSift := has_vector_sift hOwn
-  have hRadix := has_vector_radix_sort hOwn
-  have hDefragImpl := has_defrag_vectors_impl hOwn
-  have hSlow := has_push_watch_slow hOwn
-  have hImpl := has_push_watch_impl hOwn
-  have hDefrag := has_defrag_vectors hOwn
-  have hRem := has_remove_binary_watch hOwn
+  have hSift : Γ.Has "kissat_vector_sift" vectorSiftSpec :=
+    SpecTable.has_at hOwn 0 rfl vectorSiftSpec_xfree
+  have hRadix : Γ.Has "kissat_vector_radix_sort" vectorRadixSortSpec :=
+    SpecTable.has_at hOwn 1 rfl vectorRadixSortSpec_xfree
+  have hDefragImpl : Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec :=
+    SpecTable.has_at hOwn 2 rfl defragVectorsImplSpec_xfree
+  have hSlow : Γ.Has "kissat_push_watch_slow" pushWatchSlowSpec :=
+    SpecTable.has_at hOwn 3 rfl pushWatchSlowSpec_xfree
+  have hImpl : Γ.Has "kissat_push_watch_impl" pushWatchImplSpec :=
+    SpecTable.has_at hOwn 4 rfl pushWatchImplSpec_xfree
+  have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
+    SpecTable.has_at hOwn 5 rfl defragVectorsSpec_xfree
+  have hRem : Γ.Has "kissat_remove_binary_watch" removeBinaryWatchSpec :=
+    SpecTable.has_at hOwn 10 rfl removeBinaryWatchSpec_xfree
   simp only [Src.Watch.fns, Spec.Watch.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vector_sift_wp Γ⟩
@@ -156,5 +90,8 @@ public theorem cert : SegCert [] Src.Watch.fns Spec.Watch.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_has_ternary_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_factor_unwatch_large_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_factor_flush_large_wp Γ hDefrag⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Watch.fns, Spec.Watch.specs, [], specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

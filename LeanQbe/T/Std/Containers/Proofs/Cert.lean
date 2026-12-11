@@ -213,56 +213,52 @@ private theorem bytes_to_region (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : bytes a (List.replicate n (0 : UInt8)) m) : region a n m :=
   ⟨List.replicate n 0, List.length_replicate, h.symm⟩
 
+private theorem bytes_rep_peel (a : BitVec 64) (k n2 : Nat)
+    (hfit : a.toNat + (k + n2) ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes a (List.replicate (k + n2) (0 : UInt8)) ⋆ R) m) :
+    (bytes (a + BitVec.ofNat 64 k) (List.replicate n2 (0 : UInt8)) ⋆ region a k ⋆ R) m := by
+  have h1 := bytes_prefix a (List.replicate (k + n2) (0 : UInt8)) k
+    (by simp) (by have := a.isLt; simp; omega)
+  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
+    show k + n2 - k = n2 by omega] at h1
+  rw [h1] at hm
+  have hm' : (bytes a (List.replicate k (0 : UInt8)) ⋆
+      (bytes (a + BitVec.ofNat 64 k) (List.replicate n2 (0 : UInt8)) ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  exact sep_cast (sep_mono (bytes_to_region a k) hm') (by ac_rfl)
+
 private theorem nvContainersMem_split :
     (region 0x10000#64 16 ⋆ region 0x10010#64 24 ⋆ region 0x10028#64 32 ⋆
       region 0x11000#64 33500 ⋆ bytes 0x10048#64 (List.replicate 4024 0)) nvContainersMem := by
-  have hm0 : bytes 0x10000#64 (List.replicate 37596 (0 : UInt8)) nvContainersMem := rfl
-  have h1 := bytes_prefix 0x10000#64 (List.replicate 37596 (0 : UInt8)) 16
+  have hm0 : (bytes 0x10000#64 (List.replicate (16 + 37580) (0 : UInt8)) ⋆ emp)
+      nvContainersMem := by
+    rw [sep_emp]; rfl
+  have hm1 := bytes_rep_peel 0x10000#64 16 37580 (by decide) hm0
+  rw [show (0x10000#64 : BitVec 64) + 16#64 = 0x10010#64 from rfl,
+    show 37580 = 24 + 37556 from rfl] at hm1
+  have hm2 := bytes_rep_peel 0x10010#64 24 37556 (by decide)
+    (R := region 0x10000#64 16 ⋆ emp) (sep_cast hm1 (by ac_rfl))
+  rw [show (0x10010#64 : BitVec 64) + 24#64 = 0x10028#64 from rfl,
+    show 37556 = 32 + 37524 from rfl] at hm2
+  have hm3 := bytes_rep_peel 0x10028#64 32 37524 (by decide)
+    (R := region 0x10010#64 24 ⋆ region 0x10000#64 16 ⋆ emp) (sep_cast hm2 (by ac_rfl))
+  rw [show (0x10028#64 : BitVec 64) + 32#64 = 0x10048#64 from rfl,
+    show 37524 = 4024 + 33500 from rfl] at hm3
+  have hp4 := bytes_prefix 0x10048#64 (List.replicate (4024 + 33500) (0 : UInt8)) 4024
     (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; decide)
   rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show 0x10000#64 + 16#64 = 0x10010#64 from rfl] at h1
-  rw [h1] at hm0
-  have h2 := bytes_prefix 0x10010#64 (List.replicate 37580 (0 : UInt8)) 24
-    (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; decide)
-  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show 0x10010#64 + 24#64 = 0x10028#64 from rfl] at h2
-  rw [h2] at hm0
-  have hm2 : (bytes 0x10000#64 (List.replicate 16 0) ⋆ bytes 0x10010#64 (List.replicate 24 0) ⋆
-      bytes 0x10028#64 (List.replicate 37556 0)) nvContainersMem := sep_cast hm0 (by ac_rfl)
-  have h3 := bytes_prefix 0x10028#64 (List.replicate 37556 (0 : UInt8)) 32
-    (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; decide)
-  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show 0x10028#64 + 32#64 = 0x10048#64 from rfl] at h3
-  rw [h3] at hm2
-  have hm3 : (bytes 0x10000#64 (List.replicate 16 0) ⋆ bytes 0x10010#64 (List.replicate 24 0) ⋆
-      bytes 0x10028#64 (List.replicate 32 0) ⋆
-      bytes 0x10048#64 (List.replicate 37524 0)) nvContainersMem := sep_cast hm2 (by ac_rfl)
-  have h4 := bytes_prefix 0x10048#64 (List.replicate 37524 (0 : UInt8)) 4024
-    (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; decide)
-  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show 0x10048#64 + 4024#64 = 0x11000#64 from rfl,
-    show 37524 - 4024 = 33500 from rfl] at h4
-  rw [h4] at hm3
-  have ha0 : (bytes 0x10000#64 (List.replicate 16 0) ⋆
-      (bytes 0x10010#64 (List.replicate 24 0) ⋆ bytes 0x10028#64 (List.replicate 32 0) ⋆
-       bytes 0x10048#64 (List.replicate 4024 0) ⋆ bytes 0x11000#64 (List.replicate 33500 0)))
-      nvContainersMem := sep_cast hm3 (by ac_rfl)
-  have hb0 := sep_mono (bytes_to_region 0x10000#64 16) ha0
-  have ha1 : (bytes 0x10010#64 (List.replicate 24 0) ⋆
-      (region 0x10000#64 16 ⋆ bytes 0x10028#64 (List.replicate 32 0) ⋆
-       bytes 0x10048#64 (List.replicate 4024 0) ⋆ bytes 0x11000#64 (List.replicate 33500 0)))
-      nvContainersMem := sep_cast hb0 (by ac_rfl)
-  have hb1 := sep_mono (bytes_to_region 0x10010#64 24) ha1
-  have ha2 : (bytes 0x10028#64 (List.replicate 32 0) ⋆
-      (region 0x10000#64 16 ⋆ region 0x10010#64 24 ⋆
-       bytes 0x10048#64 (List.replicate 4024 0) ⋆ bytes 0x11000#64 (List.replicate 33500 0)))
-      nvContainersMem := sep_cast hb1 (by ac_rfl)
-  have hb2 := sep_mono (bytes_to_region 0x10028#64 32) ha2
-  have ha3 : (bytes 0x11000#64 (List.replicate 33500 0) ⋆
-      (region 0x10000#64 16 ⋆ region 0x10010#64 24 ⋆ region 0x10028#64 32 ⋆
-       bytes 0x10048#64 (List.replicate 4024 0))) nvContainersMem := sep_cast hb2 (by ac_rfl)
-  have hb3 := sep_mono (bytes_to_region 0x11000#64 33500) ha3
-  exact sep_cast hb3 (by ac_rfl)
+    show 4024 + 33500 - 4024 = 33500 from rfl,
+    show (0x10048#64 : BitVec 64) + 4024#64 = 0x11000#64 from rfl] at hp4
+  rw [hp4] at hm3
+  have hm4 : (bytes 0x11000#64 (List.replicate 33500 (0 : UInt8)) ⋆
+      (bytes 0x10048#64 (List.replicate 4024 (0 : UInt8)) ⋆ region 0x10028#64 32 ⋆
+        region 0x10010#64 24 ⋆ region 0x10000#64 16 ⋆ emp)) nvContainersMem :=
+    sep_cast hm3 (by ac_rfl)
+  have hm5 : ((region 0x10000#64 16 ⋆ region 0x10010#64 24 ⋆ region 0x10028#64 32 ⋆
+      region 0x11000#64 33500 ⋆ bytes 0x10048#64 (List.replicate 4024 0)) ⋆ emp)
+      nvContainersMem :=
+    sep_cast (sep_mono (bytes_to_region 0x11000#64 33500) hm4) (by ac_rfl)
+  rwa [sep_emp] at hm5
 
 public section
 
@@ -440,145 +436,129 @@ private theorem heap_init_alloc_sound {poolBase poolCap : BitVec 64} {R : Mem 64
   · exact hQ h m' (Or.inr ⟨hnz, hheq, hal, hfit, hmin,
       sep_mono (fun _ hs => ⟨st, allocWf_of_empty hwf he, he, hs⟩) hm'.2⟩)
 
+private theorem cont_sound (fn : Fn) {specs : List SpecEntry} {spec : Spec fn.as fn.rs}
+    (hsat : c0ContainersEnv.Sat specs)
+    (hhas : ∀ {Γ : Env}, Γ.Sat specs → Γ.Has fn.name spec)
+    (hmem : fn ∈ c0ContainersOnlyFns) :
+    ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
+  fun xs m Q X h => c0ContainersMod_fn_sound
+    (by simp only [c0ContainersMod, c0ContainersFns, List.mem_append]; exact Or.inr hmem)
+    (hhas hsat xs m Q X h)
+
+private theorem arena_sound (fn : Fn) {spec : Spec fn.as fn.rs}
+    (hhas : ∀ {Γ : Env}, Γ.Sat Spec.Arena.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_arena_fns) :
+    ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
+  cont_sound fn sat_arena hhas (by simp [c0ContainersOnlyFns, hm])
+
+private theorem vec_sound (fn : Fn) {spec : Spec fn.as fn.rs}
+    (hhas : ∀ {Γ : Env}, Γ.Sat Spec.Vec.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_vec_fns) :
+    ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
+  cont_sound fn sat_vec hhas (by simp [c0ContainersOnlyFns, hm])
+
+private theorem map_sound (fn : Fn) {spec : Spec fn.as fn.rs}
+    (hhas : ∀ {Γ : Env}, Γ.Sat Spec.HashMap.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_map_fns) :
+    ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
+  cont_sound fn sat_map hhas (by simp [c0ContainersOnlyFns, hm])
+
 theorem c0_arena_init_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_init.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_arena_init)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_arena_fns])
-    (Spec.Arena.has_c0_arena_init sat_arena xs m Q X h)
+  arena_sound c0_arena_init Spec.Arena.has_c0_arena_init (by simp [c0_arena_fns])
 
 theorem c0_arena_alloc_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaAllocSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_alloc.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_arena_alloc)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_arena_fns])
-    (Spec.Arena.has_c0_arena_alloc sat_arena xs m Q X h)
+  arena_sound c0_arena_alloc Spec.Arena.has_c0_arena_alloc (by simp [c0_arena_fns])
 
 theorem c0_arena_mark_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaMarkSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_mark.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_arena_mark)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_arena_fns])
-    (Spec.Arena.has_c0_arena_mark sat_arena xs m Q X h)
+  arena_sound c0_arena_mark Spec.Arena.has_c0_arena_mark (by simp [c0_arena_fns])
 
 theorem c0_arena_reset_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaResetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_reset.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_arena_reset)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_arena_fns])
-    (Spec.Arena.has_c0_arena_reset sat_arena xs m Q X h)
+  arena_sound c0_arena_reset Spec.Arena.has_c0_arena_reset (by simp [c0_arena_fns])
 
 theorem c0_arena_free_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_free.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_arena_free)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_arena_fns])
-    (Spec.Arena.has_c0_arena_free sat_arena xs m Q X h)
+  arena_sound c0_arena_free Spec.Arena.has_c0_arena_free (by simp [c0_arena_fns])
 
 theorem c0_vec_init_sound :
     ∀ xs m Q X, Spec.Vec.c0VecInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_init.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_init)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_init sat_vec xs m Q X h)
+  vec_sound c0_vec_init Spec.Vec.has_c0_vec_init (by simp [c0_vec_fns])
 
 theorem c0_vec_free_sound :
     ∀ xs m Q X, Spec.Vec.c0VecFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_free.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_free)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_free sat_vec xs m Q X h)
+  vec_sound c0_vec_free Spec.Vec.has_c0_vec_free (by simp [c0_vec_fns])
 
 theorem c0_vec_reserve_sound :
     ∀ xs m Q X, Spec.Vec.c0VecReserveSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_reserve.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_reserve)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_reserve sat_vec xs m Q X h)
+  vec_sound c0_vec_reserve Spec.Vec.has_c0_vec_reserve (by simp [c0_vec_fns])
 
 theorem c0_vec_push_sound :
     ∀ xs m Q X, Spec.Vec.c0VecPushSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_push.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_push)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_push sat_vec xs m Q X h)
+  vec_sound c0_vec_push Spec.Vec.has_c0_vec_push (by simp [c0_vec_fns])
 
 theorem c0_vec_pop_sound :
     ∀ xs m Q X, Spec.Vec.c0VecPopSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_pop.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_pop)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_pop sat_vec xs m Q X h)
+  vec_sound c0_vec_pop Spec.Vec.has_c0_vec_pop (by simp [c0_vec_fns])
 
 theorem c0_vec_get_sound :
     ∀ xs m Q X, Spec.Vec.c0VecGetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_get.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_get)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_get sat_vec xs m Q X h)
+  vec_sound c0_vec_get Spec.Vec.has_c0_vec_get (by simp [c0_vec_fns])
 
 theorem c0_vec_set_sound :
     ∀ xs m Q X, Spec.Vec.c0VecSetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_set.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_vec_set)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_vec_fns])
-    (Spec.Vec.has_c0_vec_set sat_vec xs m Q X h)
+  vec_sound c0_vec_set Spec.Vec.has_c0_vec_set (by simp [c0_vec_fns])
 
 theorem c0_map_hash_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapHashSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_hash.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_hash)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_hash sat_map xs m Q X h)
+  map_sound c0_map_hash Spec.HashMap.has_c0_map_hash (by simp [c0_map_fns])
 
 theorem c0_map_insert_fresh_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapInsertFreshSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_insert_fresh.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_insert_fresh)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_insert_fresh sat_map xs m Q X h)
+  map_sound c0_map_insert_fresh Spec.HashMap.has_c0_map_insert_fresh (by simp [c0_map_fns])
 
 theorem c0_map_rehash_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapRehashSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_rehash.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_rehash)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_rehash sat_map xs m Q X h)
+  map_sound c0_map_rehash Spec.HashMap.has_c0_map_rehash (by simp [c0_map_fns])
 
 theorem c0_map_init_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_init.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_init)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_init sat_map xs m Q X h)
+  map_sound c0_map_init Spec.HashMap.has_c0_map_init (by simp [c0_map_fns])
 
 theorem c0_map_free_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_free.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_free)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_free sat_map xs m Q X h)
+  map_sound c0_map_free Spec.HashMap.has_c0_map_free (by simp [c0_map_fns])
 
 theorem c0_map_get_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapGetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_get.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_get)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_get sat_map xs m Q X h)
+  map_sound c0_map_get Spec.HashMap.has_c0_map_get (by simp [c0_map_fns])
 
 theorem c0_map_del_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapDelSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_del.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_del)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_del sat_map xs m Q X h)
+  map_sound c0_map_del Spec.HashMap.has_c0_map_del (by simp [c0_map_fns])
 
 theorem c0_map_put_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapPutSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_put.body xs m Q X :=
-  fun xs m Q X h => c0ContainersMod_fn_sound (fn := c0_map_put)
-    (by simp [c0ContainersMod, c0ContainersFns, c0ContainersOnlyFns, c0_map_fns])
-    (Spec.HashMap.has_c0_map_put sat_map xs m Q X h)
+  map_sound c0_map_put Spec.HashMap.has_c0_map_put (by simp [c0_map_fns])
 
 /-! ## 4. Concrete `Mem 64` End-to-End Non-Vacuity Proof (`<= std3`) -/
 

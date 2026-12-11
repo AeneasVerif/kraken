@@ -54,12 +54,6 @@ open OptFlatSimKit
   (listGet?_append_self wf_let wf_load wf_store wf_call wf_jnz wf_jump wf_group wf_cons)
 open OptFlatPlanKit (ctxTypes_pushTup_rev)
 
-private theorem listGet?_lt_length {α : Type} :
-    (l : List α) → {i : Nat} → {x : α} → listGet? l i = some x → i < l.length
-  | [], _, _, h => nomatch h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: xs, _ + 1, _, h => Nat.succ_lt_succ (listGet?_lt_length xs h)
-
 /-! ## Private `assumeElim` Proofs -/
 
 private theorem denoteArg_ex {V : Ty → Type} {Γ vs} (hΓ : CtxTypes Γ vs)

@@ -1092,4 +1092,21 @@ public theorem wrap6_spec6At_of_wp {Γ : Env} {M : Module}
     rw [hn, Std.ExtHashMap.sep_emp] at hm'
     exact ⟨hpost, hm'⟩
 
+/-- `Module.link` preserves `ModuleNoStackAlloc`. -/
+public theorem module_link_noStackAlloc {M1 M2 : Module}
+    [h1 : ModuleNoStackAlloc M1] [h2 : ModuleNoStackAlloc M2] :
+    ModuleNoStackAlloc (M1.link M2) := by
+  refine ⟨?_⟩
+  simp only [Module.link, Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+  exact ⟨h1.noStackAlloc, h2.noStackAlloc⟩
+
+/-- `linkEntry` preserves `ModuleNoStackAlloc` whenever the wrapper body has no `stackalloc`. -/
+public theorem linkEntry_noStackAlloc {M : Module} [hM : ModuleNoStackAlloc M]
+    (entry : Fn) (ext : Extern) (hEntry : (reifyFunc entry.body).noStackAlloc = true) :
+    ModuleNoStackAlloc (linkEntry M entry ext) := by
+  refine ⟨?_⟩
+  simp only [linkEntry, fiEntryWrapMod, Module.link, Module.noStackAlloc,
+    List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
+  exact ⟨hM.noStackAlloc, hEntry⟩
+
 end LeanQbe.T.Examples.FastInterp

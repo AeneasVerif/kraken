@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.Rules
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.Ops
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
@@ -20,6 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 
 open Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-! ## 1. Closed-Form Stride-8, Offset, Byte-Extract & Truncation Lemmas -/
 
@@ -135,19 +137,6 @@ private theorem rdxPlace_inj {f : Nat → Nat} {n i j : Nat}
   · exact rdxPlace_inj_lt hlt hj
   · exact absurd rfl hij
   · exact Ne.symm (rdxPlace_inj_lt hgt hi)
-private theorem perm_of_nodup_subset_len {α : Type _} [DecidableEq α] {xs ys : List α}
-    (hnd : xs.Nodup) (hsub : ∀ x ∈ xs, x ∈ ys) (hlen : xs.length = ys.length) : xs.Perm ys := by
-  induction xs generalizing ys with
-  | nil => cases ys with | nil => exact .nil | cons _ _ => simp at hlen
-  | cons a t ih =>
-    have ha_nd := List.nodup_cons.mp hnd
-    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem (hsub a List.mem_cons_self)
-    refine (List.Perm.cons a (ih ha_nd.2 (fun x hx => ?_)
-      (by simp only [List.length_cons, List.length_append] at hlen ⊢; omega))).trans
-      List.perm_middle.symm
-    have hxy := hsub x (List.mem_cons_of_mem a hx)
-    simp only [List.mem_append, List.mem_cons] at hxy ⊢
-    exact hxy.elim Or.inl (fun h => h.elim (fun h' => absurd (h' ▸ hx) ha_nd.1) Or.inr)
 private theorem rdx_place_surj {f : Nat → Nat} {n : Nat} :
     ((List.finRange n).map (fun i : Fin n => (⟨rdxPlace f n i.1, rdxPlace_lt i.2⟩ : Fin n))).Perm
       (List.finRange n) ∧ ∀ u < n, ∃ iu < n, rdxPlace f n iu = u := by

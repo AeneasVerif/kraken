@@ -54,6 +54,17 @@ public theorem chain_add8_add8 (o : USize) : (o + 8) + 8 = o + 16 := by
     rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
   rw [hsum]
 
+public theorem chain_add8_add16 (o : USize) : (o + 8) + 16 = o + 24 := by
+  apply USize.toBitVec_inj.mp
+  have h8 : (8 : USize).toBitVec = 8#System.Platform.numBits := rfl
+  have h16 : (16 : USize).toBitVec = 16#System.Platform.numBits := rfl
+  have h24 : (24 : USize).toBitVec = 24#System.Platform.numBits := rfl
+  rw [USize.toBitVec_add, USize.toBitVec_add, USize.toBitVec_add, h8, h16, h24, BitVec.add_assoc]
+  have hsum : (8#System.Platform.numBits) + (16#System.Platform.numBits) =
+      24#System.Platform.numBits := by
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  rw [hsum]
+
 public theorem chain_add8_shl1 (o : USize) : (o + 8) + ((8 : USize) <<< (1 : USize)) = o + 24 := by
   have hsh : ((8 : USize) <<< (1 : USize)) = 16 := by
     apply USize.toBitVec_inj.mp

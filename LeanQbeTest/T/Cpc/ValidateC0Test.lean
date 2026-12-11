@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.Cpc.Stage1.Holes
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Cert
 meta import LeanQbe.T.Examples.Cpc.Ref.Validate
@@ -282,50 +284,15 @@ private def remapStage1Bundle (in0 cert : ByteArray) : Option (ByteArray × Byte
     some (ByteArray.mk (p'.toBytes ++ rom).toArray, c'.toByteArray)
   | _, _ => none
 
-private def emptyCert : Cert :=
-  { header := { magic := certMagic, version := formatVersion,
-                nSortsX := 0, nSymsX := 0, nNodesX := 0, nPoolX := 0, nLitX := 0,
-                nSteps := 0, stepWords := 0, maxDepth := 0, scratchBytes := 0, auxBytes := 0 },
-    sortsX := #[], symsX := #[], nodesX := #[], poolX := #[], litsX := #[],
-    steps := #[], aux := [] }
+open LeanQbeTest.T.Cpc.CpcTestKit (mkStep mkCert)
 
-private def mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
+private abbrev emptyCert : Cert := CpcTestKit.emptyCert
+
+private abbrev mkProb (sorts : Array SortRec) (syms : Array SymRec) (nodes : Array NodeRec)
     (pool : Array UInt32 := #[]) (lits : Array UInt64 := #[])
     (asserts : Array TermId := #[]) (lemmas : Array TermId := #[])
     (rom : List UInt8 := []) : Prob × ByteArray :=
-  let hdr0 : ProbHeader :=
-    { magic := probMagic, version := formatVersion,
-      nSorts := UInt32.ofNat sorts.size, nSyms := UInt32.ofNat syms.size,
-      nNodes := UInt32.ofNat nodes.size, nPool := UInt32.ofNat pool.size,
-      nLit := UInt32.ofNat lits.size, nAsserts := UInt32.ofNat asserts.size,
-      nLemmas := UInt32.ofNat lemmas.size, nDt := 0, probBytes := 0,
-      romBytes := UInt32.ofNat rom.length }
-  let p : Prob :=
-    { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
-      sorts, syms, nodes, pool, lits, asserts, lemmas, dt := #[] }
-  (p, ByteArray.mk (p.toBytes ++ rom).toArray)
-
-private def mkStep (op : StepOp) (concl : TermId)
-    (prems : Array FactId := #[]) (args : Array UInt32 := #[])
-    (flags : UInt16 := stepFlagNone) : StepRec :=
-  { header := { opc := op.toUInt16, flags, concl,
-                nPrem := UInt32.ofNat prems.size, nArg := UInt32.ofNat args.size },
-    prems, args }
-
-private def mkCert (steps : Array StepRec) (maxDepth : UInt32 := 4)
-    (sortsX : Array SortRec := #[]) (symsX : Array SymRec := #[])
-    (nodesX : Array NodeRec := #[]) (poolX : Array UInt32 := #[])
-    (litsX : Array UInt64 := #[]) (scratchBytes : UInt32 := 0)
-    (aux : List UInt8 := []) : Cert :=
-  let stepWords : Nat := steps.foldl (fun acc s => acc + 4 + s.prems.size + s.args.size) 0
-  let hdr : CertHeader :=
-    { magic := certMagic, version := formatVersion,
-      nSortsX := UInt32.ofNat sortsX.size, nSymsX := UInt32.ofNat symsX.size,
-      nNodesX := UInt32.ofNat nodesX.size, nPoolX := UInt32.ofNat poolX.size,
-      nLitX := UInt32.ofNat litsX.size, nSteps := UInt32.ofNat steps.size,
-      stepWords := UInt32.ofNat stepWords, maxDepth,
-      scratchBytes, auxBytes := UInt32.ofNat aux.length }
-  { header := hdr, sortsX, symsX, nodesX, poolX, litsX, steps, aux }
+  CpcTestKit.mkProbWithRom sorts syms nodes pool lits asserts lemmas rom
 
 /-- Write a little-endian `u32` at byte offset `off` inside a `ByteArray`. -/
 private def patchU32LE (ba : ByteArray) (off : Nat) (val : UInt32) : ByteArray :=
