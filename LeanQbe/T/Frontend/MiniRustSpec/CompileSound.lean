@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMem
+public import LeanQbe.T.Frontend.MiniRustSpec.StepKit
 
 /-!
 # Promoted-Local Semantics, Static Typing & AeneasBelt `Machine` Specs (`MiniRustSpec.CompileSound`)
@@ -360,31 +361,6 @@ def AeneasMachineReach
     (∀ m, Stop m → Inv m) →
     (∀ m, MachineStepWp Inv AbortPost m → Inv m) →
     Inv m0
-
-/-- Reconstruct a `Machine` after one `stepUntilYield` pass in `Machine.step`. -/
-def commitStepOutcome (env : GlobalEnv (BasicMem X86_64))
-    (outcome : Thread (BasicMem X86_64) ⊕ PendingStep (BasicMem X86_64))
-    (shared1 : SharedMem (BasicMem X86_64))
-    (pool1 : SchedulerPool (BasicMem X86_64)) : Machine (BasicMem X86_64) :=
-  let (threads', pending') := match outcome with
-    | .inl thread1 =>
-      (pool1.threads.set pool1.active_thread.toNat thread1,
-       pool1.pending.set pool1.active_thread.toNat none)
-    | .inr k' =>
-      (pool1.threads,
-       pool1.pending.set pool1.active_thread.toNat (some k'))
-  { prog := env.prog
-    mem := shared1.mem
-    intptrcast := shared1.intptrcast
-    threads := threads'
-    pending := pending'
-    active_thread := pool1.active_thread
-    locks := pool1.locks
-    global_ptrs := env.global_ptrs
-    fn_ptrs := env.fn_ptrs
-    vtable_ptrs := env.vtable_ptrs
-    stdout := env.stdout
-    stderr := env.stderr }
 
 /-- Exact AeneasBelt function-call WP directly over unmodified `MiniRust.Machine.createFrame`
 and `MiniRust.Machine.step` (`Upstream/Lang/{StepHelpers,LangStep,Machine}.lean`):

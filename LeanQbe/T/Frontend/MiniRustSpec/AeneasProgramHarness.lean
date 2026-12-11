@@ -928,17 +928,7 @@ theorem basicMemory_leakCheck_noHeap {mm : BasicMem X86_64}
           · exact htl
           · exact htl
           · exact htl
-  change (do
-    let _ ← forIn' mm.allocations () fun allocation _ _ => do
-      if allocation.live then
-        match allocation.kind with
-        | .Heap => throwMemoryLeak
-        | .Global | .Function | .Stack | .VTable => pure ()
-      pure (ForInStep.yield ())
-    pure () : ResultPanicM Unit).run = .ret (.ok ())
-  change ITree.bind (forIn' mm.allocations () _ : ResultPanicM Unit).run _ = _
-  rw [go mm.allocations hnoHeap]
-  rfl
+  exact exceptT_bind_ok (fun _ => pure ()) (go mm.allocations hnoHeap)
 
 /-- `Ty.encode X86_64 (.Int u64IntTy) rv = .ret bs` implies `rv = .Int (Int.ofNat r)` for some
 `r < 2 ^ 64`. -/

@@ -34,11 +34,6 @@ public section
 
 /-! ## 1. `Ty.encode` / `Ty.decode` Round-Trips (`u64`, `u8`, `bool`, `unitTy`) -/
 
-private theorem bind_liftM_option_ret {α β : Type} (x : α)
-    (f : Option α → ITree PanicSig (Option β)) :
-    ITree.bind (liftM (m := ITree PanicSig) (n := OptionT (ITree PanicSig))
-      (ITree.ret x)).run f = f (some x) := rfl
-
 private theorem mapM_data_init {Prov : Type} :
     ∀ (xs : List UInt8),
       (xs.map fun b => AbstractByte.Init (Prov := Prov) b none).mapM AbstractByte.data = some xs
@@ -120,10 +115,7 @@ theorem decode_encode_u64 {x : Int} (hrep : u64IntTy.canRepresent x = true) :
     omega
   dsimp only [Bind.bind, OptionT.bind, OptionT.mk, Pure.pure, OptionT.pure,
     ITree.bind, ITree.pure]
-  rw [hdec]
-  change ITree.bind (liftM (m := ITree PanicSig) (n := OptionT (ITree PanicSig))
-    (ITree.ret x)).run _ = _
-  rw [bind_liftM_option_ret]
+  rw [hdec, itree_bind_optionT_liftM_ret]
 
 /-- Exact `Ty.encode` / `Ty.decode` round-trip for `u8IntTy` on `X86_64`. -/
 theorem decode_encode_u8 {x : Int} (hrep : u8IntTy.canRepresent x = true) :
@@ -185,10 +177,7 @@ theorem decode_encode_u8 {x : Int} (hrep : u8IntTy.canRepresent x = true) :
     rw [hu8, Nat.mod_eq_of_lt (by omega), Int.ofNat_eq_natCast, Int.toNat_of_nonneg hx_lo]
   dsimp only [Bind.bind, OptionT.bind, OptionT.mk, Pure.pure, OptionT.pure,
     ITree.bind, ITree.pure]
-  rw [hdec]
-  change ITree.bind (liftM (m := ITree PanicSig) (n := OptionT (ITree PanicSig))
-    (ITree.ret x)).run _ = _
-  rw [bind_liftM_option_ret]
+  rw [hdec, itree_bind_optionT_liftM_ret]
 
 /-- Validity of a `Value BasicProv` at a supported scalar local `Ty`. -/
 @[expose] def ScalarValOk : Ty → Value BasicProv → Prop
@@ -316,11 +305,7 @@ private theorem decode_uint_total (it : IntType)
             rfl
           dsimp only [Bind.bind, OptionT.bind, OptionT.mk, Pure.pure, OptionT.pure,
             ITree.bind, ITree.pure]
-          rw [hx]
-          change ∃ optV,
-            ITree.bind (liftM (m := ITree PanicSig) (n := OptionT (ITree PanicSig))
-              (ITree.ret x)).run _ = .ret optV ∧ _
-          rw [bind_liftM_option_ret]
+          rw [hx, itree_bind_optionT_liftM_ret]
           refine ⟨some (.Int x), rfl, fun v hv => ?_⟩
           cases hv
           have hfirst : first.toNat < 2 ^ (1 * 8) := first.toBitVec.isLt
@@ -412,10 +397,7 @@ theorem scalarRoundTrip_bool : ScalarRoundTrip .Bool := by
                   ITree.ret (AbstractByte.Init byte frag) := rfl
               dsimp only [Bind.bind, OptionT.bind, OptionT.mk, OptionT.fail, Pure.pure,
                 OptionT.pure]
-              rw [hidx0]
-              change ITree.bind (liftM (m := ITree PanicSig) (n := OptionT (ITree PanicSig))
-                (ITree.ret (AbstractByte.Init byte frag))).run _ = _
-              rw [bind_liftM_option_ret]
+              rw [hidx0, itree_bind_optionT_liftM_ret]
               dsimp only
               split
               · rename_i hc; injection hc with he _; exact False.elim (h0 he)
@@ -735,10 +717,33 @@ private theorem specList_writeSubslice_full {α : Type} (xs bs : SpecList α)
   have h0 : (0 : Int).toNat = 0 := rfl
   rw [h0, List.take_zero, List.nil_append, Nat.zero_add, hlen, List.drop_length, List.append_nil]
 
-private theorem bind_liftM_ret {α β : Type} (x : α)
-    (f : α → ExceptT TerminationInfo (ITree PanicSig) β) :
-    ITree.bind (liftM (m := ITree PanicSig) (n := ResultPanicM) (ITree.ret x)).run
-      (ExceptT.bindCont f) = (f x).run := rfl
+/-- `Ty.decode` on any `ScalarRoundTrip` type is independent of the `BEq BasicProv` instance. -/
+theorem ty_decode_beq_congr {ty : Ty} (hrt : ScalarRoundTrip ty)
+    (inst1 inst2 : BEq BasicProv) (bs : List (AbstractByte BasicProv)) :
+    (@MiniRust.Ty.decode X86_64 inferInstance BasicProv inst1 ty bs).run =
+    (@MiniRust.Ty.decode X86_64 inferInstance BasicProv inst2 ty bs).run := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
+  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
+  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
+  · unfold MiniRust.unitTy
+    rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
+    dsimp only [OptionT.run, OptionT.bind, OptionT.mk, Bind.bind, Pure.pure, OptionT.pure]
+    rw [MiniRust.Ty.decodeTupleFields.eq_def, MiniRust.Ty.decodeTupleFields.eq_def]
+
+/-- `checkAbiCompatibility ty ty` succeeds purely for every `ScalarRoundTrip` type. -/
+theorem checkAbiCompatibility_self_of_scalarRoundTrip {ty : Ty}
+    (hrt : ScalarRoundTrip ty) : checkAbiCompatibility ty ty = .ret true := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · rw [checkAbiCompatibility.eq_def]; rfl
+  · rw [checkAbiCompatibility.eq_def]; rfl
+  · rw [checkAbiCompatibility.eq_def]; rfl
+  · unfold MiniRust.unitTy
+    rw [checkAbiCompatibility.eq_def]
+    dsimp only [Option.isNone, assertM, Pure.pure, ITree.pure, Bind.bind, ITree.bind, List.length]
+    have hne : ((0 : Nat) != 0) = false := rfl
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    rw [checkFieldsAbi.eq_def]; rfl
 
 /-- `BasicMemory.checkPtr` on live slot `k` at offset `0` (`sz.raw > 0`). -/
 theorem basicMem_checkPtr_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
@@ -753,11 +758,7 @@ theorem basicMem_checkPtr_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
     unfold Size.isZero; exact beq_eq_false_iff_ne.mpr (Nat.ne_of_gt hsz)
   rw [hszZ]
   simp only [Bool.false_eq_true, ↓reduceIte]
-  change ITree.bind
-    (liftM (m := ITree PanicSig) (n := ResultPanicM)
-      (SpecList.indexAtM mm.allocations (Int.ofNat k))).run _ = _
-  rw [specList_indexAtM_ofNat mm.allocations hk, bind_liftM_ret]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ExceptT.pure]
+  rw [liftPanic_res_bind_ret _ (specList_indexAtM_ofNat mm.allocations hk)]
   rw [hlive, Int.sub_self]
   have haSz : (mm.allocations[k]'hk).size = sz := by
     unfold Allocation.size; exact congrArg Size.mk hlen
@@ -789,34 +790,21 @@ theorem basicMem_memLoad_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size} {a
     have hchk : (mm.checkPtr ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ sz).run =
         .ret (.ok none) := by
       unfold BasicMemory.checkPtr; rw [hszZ]; rfl
-    change ITree.bind (mm.checkPtr _ sz).run _ = _
-    rw [hchk]
-    dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
+    rw [exceptT_bind_ok _ hchk]
     have hnil : (mm.allocations[k]'hk).data = [] :=
       List.eq_nil_of_length_eq_zero (hlen.trans hsz0)
     rw [hnil]; rfl
   · have hszPos : 0 < sz.raw := Nat.pos_of_ne_zero hsz0
-    change ITree.bind (mm.checkPtr _ sz).run _ = _
-    rw [basicMem_checkPtr_at_slot hk hszPos hlive hlen]
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.indexAtM mm.allocations (Int.ofNat k))).run _ = _
-    rw [specList_indexAtM_ofNat mm.allocations hk, bind_liftM_ret]
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ExceptT.pure,
-      ITree.bind, ITree.pure, ExceptT.bindCont]
+    rw [exceptT_bind_ok _ (basicMem_checkPtr_at_slot hk hszPos hlive hlen)]
+    dsimp only
+    rw [liftPanic_res_bind_ret _ (specList_indexAtM_ofNat mm.allocations hk)]
+    rw [exceptT_pure_bind]
     have hoff : Size.ZERO.bytes = 0 := rfl
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.subsliceWithLengthM (mm.allocations[k]'hk).data Size.ZERO.bytes sz.bytes)).run
-      _ = _
-    rw [hoff, specList_subslice_full (mm.allocations[k]'hk).data hlen, bind_liftM_ret]
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.setM mm.allocations (Int.ofNat k) (mm.allocations[k]'hk))).run _ = _
-    rw [specList_setM_ofNat mm.allocations hk, bind_liftM_ret]
+    rw [liftPanic_res_bind_ret _ (by
+      rw [hoff]; exact specList_subslice_full (mm.allocations[k]'hk).data hlen)]
+    rw [liftPanic_res_bind_ret _ (specList_setM_ofNat mm.allocations hk _)]
     dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
-    rw [List.set_getElem_self]
+    rw [List.set_getElem_self]; rfl
 
 /-- Uniform `Memory.store` reduction on live aligned slot `k` (`sz.raw ≥ 0`, covering ZST `unitTy`
 as well as `u64`/`u8`/`bool`). -/
@@ -834,29 +822,14 @@ theorem basicMem_memStore_at_slot {mm : BasicMem X86_64} {k : Nat}
   unfold BasicMemory.store
   rw [hal]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  have hfrom : (Size.fromBytes (SpecList.len bs)).unwrapM
-      "BasicMemory.store: negative bytes length" = .ret ⟨bs.length⟩ := by
-    have hfs : Size.fromBytes (SpecList.len bs) = some ⟨bs.length⟩ := by
-      unfold Size.fromBytes SpecList.len
-      have hnot : ¬ (Int.ofNat bs.length < 0) := by
-        simp only [Int.ofNat_eq_natCast]; omega
-      simp only [hnot, ↓reduceIte]; rfl
-    rw [hfs]; rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  change ITree.bind
-    (liftM (m := ITree PanicSig) (n := ResultPanicM)
-      ((Size.fromBytes (SpecList.len bs)).unwrapM
-        "BasicMemory.store: negative bytes length")).run _ = _
-  rw [hfrom, bind_liftM_ret]
+  rw [liftPanic_res_bind_ret _ (size_fromBytes_specList_len bs _)]
   by_cases hsz0 : sz.raw = 0
   · have hbsZ : (Size.mk bs.length).isZero = true := by
       unfold Size.isZero; simp [hbsLen, hsz0]
     have hchk : (mm.checkPtr ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩
         ⟨bs.length⟩).run = .ret (.ok none) := by
       unfold BasicMemory.checkPtr; rw [hbsZ]; rfl
-    change ITree.bind (mm.checkPtr _ ⟨bs.length⟩).run _ = _
-    rw [hchk]
-    dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
+    rw [exceptT_bind_ok _ hchk]
     have hbsNil : bs = [] := List.eq_nil_of_length_eq_zero (hbsLen.trans hsz0)
     have hdataNil : (mm.allocations[k]'hk).data = [] :=
       List.eq_nil_of_length_eq_zero (hlen.trans hsz0)
@@ -868,25 +841,15 @@ theorem basicMem_memStore_at_slot {mm : BasicMem X86_64} {k : Nat}
   · have hszPos : 0 < (Size.mk bs.length).raw := by dsimp only; omega
     have hlenBs : (mm.allocations[k]'hk).data.length = (Size.mk bs.length).raw :=
       hlen.trans hbsLen.symm
-    change ITree.bind (mm.checkPtr _ ⟨bs.length⟩).run _ = _
-    rw [basicMem_checkPtr_at_slot hk hszPos hlive hlenBs]
-    dsimp only [ITree.bind, ExceptT.bindCont]
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.indexAtM mm.allocations (Int.ofNat k))).run _ = _
-    rw [specList_indexAtM_ofNat mm.allocations hk, bind_liftM_ret]
-    dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ExceptT.pure,
-      ITree.bind, ITree.pure, ExceptT.bindCont]
+    rw [exceptT_bind_ok _ (basicMem_checkPtr_at_slot hk hszPos hlive hlenBs)]
+    dsimp only
+    rw [liftPanic_res_bind_ret _ (specList_indexAtM_ofNat mm.allocations hk)]
+    rw [exceptT_pure_bind]
     have hoff : Size.ZERO.bytes = 0 := rfl
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.writeSubsliceAtIndexM (mm.allocations[k]'hk).data Size.ZERO.bytes bs)).run _ = _
-    rw [hoff, specList_writeSubslice_full (mm.allocations[k]'hk).data bs (hbsLen.trans hlen.symm),
-      bind_liftM_ret]
-    change ITree.bind
-      (liftM (m := ITree PanicSig) (n := ResultPanicM)
-        (SpecList.setM mm.allocations (Int.ofNat k) _)).run _ = _
-    rw [specList_setM_ofNat mm.allocations hk, bind_liftM_ret]
+    rw [liftPanic_res_bind_ret _ (by
+      rw [hoff]; exact specList_writeSubslice_full (mm.allocations[k]'hk).data bs
+        (hbsLen.trans hlen.symm))]
+    rw [liftPanic_res_bind_ret _ (specList_setM_ofNat mm.allocations hk _)]
     rfl
 
 /-- Uniform `Memory.deallocate` reduction on live stack slot `k` (`sz.raw ≥ 0`). -/
@@ -902,11 +865,8 @@ theorem basicMem_memDealloc_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
   show (mm.deallocate ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩ .Stack sz al
     (fun () () => pure ())).run = _
   unfold BasicMemory.deallocate
-  change ITree.bind
-    (liftM (m := ITree PanicSig) (n := ResultPanicM)
-      (SpecList.indexAtM mm.allocations (Int.ofNat k))).run _ = _
-  rw [specList_indexAtM_ofNat mm.allocations hk, bind_liftM_ret]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Pure.pure, ExceptT.pure]
+  rw [liftPanic_res_bind_ret _ (specList_indexAtM_ofNat mm.allocations hk)]
+  dsimp only
   have haSz : (mm.allocations[k]'hk).size = sz := by
     unfold Allocation.size; exact congrArg Size.mk hlen
   have haddrNe : ((mm.allocations[k]'hk).addr != (mm.allocations[k]'hk).addr) = false :=
@@ -915,13 +875,26 @@ theorem basicMem_memDealloc_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
   have hszNe : (sz != sz) = false := by rcases sz with ⟨sr⟩; exact bne_self_eq_false sr
   have halNe : (al != al) = false := by rcases al with ⟨ar⟩; exact bne_self_eq_false ar
   rw [hlive, hkind, haSz, hal]
-  simp only [Bool.not_true, Bool.false_eq_true, haddrNe, hkindNe, hszNe, halNe, ↓reduceIte,
-    ITree.bind, ITree.pure, ExceptT.bindCont]
-  change ITree.bind
-    (liftM (m := ITree PanicSig) (n := ResultPanicM)
-      (SpecList.setM mm.allocations (Int.ofNat k) _)).run _ = _
-  rw [specList_setM_ofNat mm.allocations hk, bind_liftM_ret]
+  simp only [Bool.not_true, Bool.false_eq_true, haddrNe, hkindNe, hszNe, halNe, ↓reduceIte]
+  rw [exceptT_pure_bind]
+  rw [liftPanic_res_bind_ret _ (specList_setM_ofNat mm.allocations hk _)]
   rfl
+
+/-- `ConcurrentMemory.atomicStore` on live aligned slot `k` with empty `active_accesses`. -/
+theorem atomicStore_at_slot {mm : BasicMem X86_64} {next : AccessId}
+    {k : Nat} {sz : Size} {al : Align} {bs : List (AbstractByte BasicProv)}
+    {p : ThinPointer BasicProv}
+    (hk : k < mm.allocations.length)
+    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
+    (hbs : bs.length = sz.raw)
+    (hlive : (mm.allocations[k]'hk).live = true)
+    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
+    (hal : al.isAligned (mm.allocations[k]'hk).addr = true) :
+    (ConcurrentMemory.atomicStore (M := BasicMem X86_64) ⟨mm, [], next⟩ p bs al).run =
+      .ret (.ok ⟨⟨mm.allocations.set k { (mm.allocations[k]'hk) with data := bs }⟩, [], next⟩) := by
+  subst hp
+  exact concurrentMemory_atomicStore_of_empty rfl hbs (fun _ => rfl)
+    (basicMem_memStore_at_slot hk hbs hlive hlen hal)
 
 /-! ## 4. Additional `SpecMap.remove` Lookup Lemmas & `PureLocalScalarFn` -/
 

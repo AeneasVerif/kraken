@@ -190,190 +190,40 @@ private theorem LangSim.bindExcept {α₁ β₁ α₂ β₂ : Type}
   · exact False.elim hr
   · exact hf m1' m2' _ _ hr
 
-theorem beginNaStore_at_slot {mm : BasicMem X86_64} {next : AccessId}
-    {k : Nat} {sz : Size} {al : Align} {bs : List (AbstractByte BasicProv)}
-    {p : ThinPointer BasicProv}
-    (hk : k < mm.allocations.length)
-    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
-    (hbs : bs.length = sz.raw)
-    (hlive : (mm.allocations[k]'hk).live = true)
-    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
-    (hal : al.isAligned (mm.allocations[k]'hk).addr = true) :
-    (ConcurrentMemory.beginNaStore (M := BasicMem X86_64) ⟨mm, [], next⟩ p bs al).run =
-      let mm' : BasicMem X86_64 :=
-        ⟨mm.allocations.set k { (mm.allocations[k]'hk) with data := bs }⟩
-      if sz.isZero then
-        .ret (.ok (none, ⟨mm', [], next⟩))
-      else
-        let acc : Access := ⟨.Store, .None, ⟨Int.ofNat k⟩, (mm.allocations[k]'hk).addr, sz⟩
-        .ret (.ok (some next, ⟨mm', [(next, acc)], next + 1⟩)) := by
-  have hmStore := basicMem_memStore_at_slot hk hbs hlive hlen hal
-  subst hp
-  have hfrom : (Size.fromBytes (SpecList.len bs)).unwrapM
-      "ConcurrentMemory.beginNaStore: negative bytes length" = .ret sz := by
-    have hfs : Size.fromBytes (SpecList.len bs) = some sz := by
-      unfold Size.fromBytes SpecList.len
-      have hnot : ¬ (Int.ofNat bs.length < 0) := by simp only [Int.ofNat_eq_natCast]; omega
-      simp only [hnot, ↓reduceIte]
-      cases sz; dsimp only at hbs; subst hbs; rfl
-    rw [hfs]; rfl
-  unfold ConcurrentMemory.beginNaStore
-  rw [hfrom]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    Bind.bind, ExceptT.bind, ExceptT.bindCont, ExceptT.mk, ExceptT.run,
-    Pure.pure, ExceptT.pure, ITree.bind, ITree.pure]
-  change ITree.bind (Memory.store mm _ bs al).run _ = _
-  rw [hmStore]
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
-  cases hszZ : sz.isZero <;> rfl
-
-private theorem beginNaLoad_at_slot {mm : BasicMem X86_64} {next : AccessId}
-    {k : Nat} {sz : Size} {al : Align} {p : ThinPointer BasicProv}
-    (hk : k < mm.allocations.length)
-    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
-    (hlive : (mm.allocations[k]'hk).live = true)
-    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
-    (hal : al.isAligned (mm.allocations[k]'hk).addr = true) :
-    (ConcurrentMemory.beginNaLoad (M := BasicMem X86_64) ⟨mm, [], next⟩ p sz al).run =
-      if sz.isZero then
-        .ret (.ok ((mm.allocations[k]'hk).data, none, ⟨mm, [], next⟩))
-      else
-        let acc : Access := ⟨.Load, .None, ⟨Int.ofNat k⟩, (mm.allocations[k]'hk).addr, sz⟩
-        .ret (.ok ((mm.allocations[k]'hk).data, some next, ⟨mm, [(next, acc)], next + 1⟩)) := by
-  have hmLoad := basicMem_memLoad_at_slot hk hlive hlen hal
-  subst hp
-  unfold ConcurrentMemory.beginNaLoad
-  change ITree.bind (Memory.load mm _ sz al).run _ = _
-  rw [hmLoad]
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
-  cases hszZ : sz.isZero <;> rfl
-
-theorem handleRaceMemCastReq_beginNaLoad {mm : BasicMem X86_64} {next : AccessId}
-    {ipc : IntPtrCast BasicProv} {k : Nat} {sz : Size} {al : Align} {p : ThinPointer BasicProv}
-    (hk : k < mm.allocations.length)
-    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
-    (hlive : (mm.allocations[k]'hk).live = true)
-    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
-    (hal : al.isAligned (mm.allocations[k]'hk).addr = true) :
-    (SharedMem.handleRaceMemCastReq (M := BasicMem X86_64) ⟨⟨mm, [], next⟩, ipc⟩
-      (.inl (.beginNaLoad p sz al))).run =
-      if sz.isZero then
-        .ret (.ok (((mm.allocations[k]'hk).data, none), ⟨⟨mm, [], next⟩, ipc⟩))
-      else
-        let acc : Access := ⟨.Load, .None, ⟨Int.ofNat k⟩, (mm.allocations[k]'hk).addr, sz⟩
-        .ret (.ok (((mm.allocations[k]'hk).data, some next),
-          ⟨⟨mm, [(next, acc)], next + 1⟩, ipc⟩)) := by
-  have hna := beginNaLoad_at_slot (next := next) hk hp hlive hlen hal
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    Bind.bind, ExceptT.bind, ExceptT.bindCont, ExceptT.mk, ExceptT.run,
-    Pure.pure, ExceptT.pure]
-  change ITree.bind
-    (ITree.liftPanic
-      (ConcurrentMemory.beginNaLoad (M := BasicMem X86_64) ⟨mm, [], next⟩ p sz al).run)
-    _ = _
-  rw [hna]
-  cases sz.isZero <;> rfl
-
-theorem handleRaceMemCastReq_beginNaStore {mm : BasicMem X86_64} {next : AccessId}
-    {ipc : IntPtrCast BasicProv} {k : Nat} {sz : Size} {al : Align}
-    {bs : List (AbstractByte BasicProv)} {p : ThinPointer BasicProv}
-    (hk : k < mm.allocations.length)
-    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
-    (hbs : bs.length = sz.raw)
-    (hlive : (mm.allocations[k]'hk).live = true)
-    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
-    (hal : al.isAligned (mm.allocations[k]'hk).addr = true) :
-    (SharedMem.handleRaceMemCastReq (M := BasicMem X86_64) ⟨⟨mm, [], next⟩, ipc⟩
-      (.inl (.beginNaStore p bs al))).run =
-      if sz.isZero then
-        .ret (.ok (none,
-          ⟨⟨⟨mm.allocations.set k { (mm.allocations[k]'hk) with data := bs }⟩, [], next⟩, ipc⟩))
-      else
-        let acc : Access := ⟨.Store, .None, ⟨Int.ofNat k⟩, (mm.allocations[k]'hk).addr, sz⟩
-        .ret (.ok (some next,
-          ⟨⟨⟨mm.allocations.set k { (mm.allocations[k]'hk) with data := bs }⟩,
-            [(next, acc)], next + 1⟩, ipc⟩)) := by
-  have hna := beginNaStore_at_slot (next := next) hk hp hbs hlive hlen hal
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    Bind.bind, ExceptT.bind, ExceptT.bindCont, ExceptT.mk, ExceptT.run,
-    Pure.pure, ExceptT.pure]
-  change ITree.bind
-    (ITree.liftPanic
-      (ConcurrentMemory.beginNaStore (M := BasicMem X86_64) ⟨mm, [], next⟩ p bs al).run)
-    _ = _
-  rw [hna]
-  cases sz.isZero <;> rfl
-
-theorem handleRaceMemCastReq_deallocate {mm : BasicMem X86_64} {next : AccessId}
-    {ipc : IntPtrCast BasicProv} {k : Nat} {sz : Size} {al : Align} {p : ThinPointer BasicProv}
-    (hk : k < mm.allocations.length)
-    (hp : p = ⟨(mm.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩)
-    (hlive : (mm.allocations[k]'hk).live = true)
-    (hkind : (mm.allocations[k]'hk).kind = .Stack)
-    (hlen : (mm.allocations[k]'hk).data.length = sz.raw)
-    (hal : (mm.allocations[k]'hk).align = al) :
-    (SharedMem.handleRaceMemCastReq (M := BasicMem X86_64) ⟨⟨mm, [], next⟩, ipc⟩
-      (.inl (.base (.deallocate p .Stack sz al)))).run =
-      .ret (.ok ((),
-        ⟨⟨⟨mm.allocations.set k { (mm.allocations[k]'hk) with live := false }⟩,
-          [], next⟩, ipc⟩)) := by
-  have hmd := basicMem_memDealloc_at_slot hk hlive hkind hlen hal
-  subst hp
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    SharedMem.handleMemReq,
-    Bind.bind, ExceptT.bind, ExceptT.bindCont, ExceptT.mk, ExceptT.run,
-    Pure.pure, ExceptT.pure]
-  change ITree.bind
-    (ITree.liftPanic (ConcurrentMemory.deallocate (M := BasicMem X86_64)
-      ⟨mm, [], next⟩ _ .Stack sz al).run) _ = _
-  unfold ConcurrentMemory.deallocate
-  change ITree.bind
-    (ITree.liftPanic (ITree.bind (Memory.deallocate mm _ .Stack sz al).run _)) _ = _
-  rw [hmd]
-  rfl
-
-private theorem expandNonAtomic_ret {M : Type} [inst : Memory M] {α : Type} (a : α) :
-    expandNonAtomic (M := M) (.ret a) = .ret a := rfl
-
-private theorem expandNonAtomic_load {M : Type} [inst : Memory M] {α : Type}
-    (ptr : ThinPointer inst.Provenance) (len : Size) (align : Align)
-    (k : SpecList (AbstractByte inst.Provenance) → ITree (LangStepSig M) α) :
-    expandNonAtomic (.vis (.inr (.inl (.load ptr len align .None))) k) =
-      .vis (.inr (.inl (.beginNaLoad ptr len align))) (fun (bytes, tokOpt) =>
-        match tokOpt with
-        | some tok =>
-          .vis (.inl (.inr .yield)) fun () =>
-            .vis (.inr (.inl (.endAccess tok))) fun () => expandNonAtomic (k bytes)
-        | none => expandNonAtomic (k bytes)) := rfl
-
-private theorem expandNonAtomic_store {M : Type} [inst : Memory M] {α : Type}
-    (ptr : ThinPointer inst.Provenance) (bytes : SpecList (AbstractByte inst.Provenance))
-    (align : Align) (k : Unit → ITree (LangStepSig M) α) :
-    expandNonAtomic (.vis (.inr (.inl (.store ptr bytes align .None))) k) =
-      .vis (.inr (.inl (.beginNaStore ptr bytes align))) (fun
-        | some tok =>
-          .vis (.inl (.inr .yield)) fun () =>
-            .vis (.inr (.inl (.endAccess tok))) fun () => expandNonAtomic (k ())
-        | none => expandNonAtomic (k ())) := rfl
-
-private theorem expandNonAtomic_deallocate {M : Type} [inst : Memory M] {α : Type}
-    (ptr : ThinPointer inst.Provenance) (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : Unit → ITree (LangStepSig M) α) :
-    expandNonAtomic (.vis (.inr (.inl (.deallocate ptr kind sz al))) k) =
-      .vis (.inr (.inl (.base (.deallocate ptr kind sz al))))
-        (fun r => expandNonAtomic (k r)) := rfl
-
-private theorem expandNonAtomic_allocate {M : Type} [inst : Memory M] {α : Type}
+theorem stepUntilYield_expand_allocate
     (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : ThinPointer inst.Provenance → ITree (LangStepSig M) α) :
-    expandNonAtomic (.vis (.inr (.inl (.allocate kind sz al))) k) =
-      .vis (.inr (.inl (.base (.allocate kind sz al))))
-        (fun r => expandNonAtomic (k r)) := rfl
-
-private theorem expandNonAtomic_endCall {M : Type} [inst : Memory M] {α : Type}
-    (ex : inst.FrameExtra) (k : Unit → ITree (LangStepSig M) α) :
-    expandNonAtomic (.vis (.inr (.inl (.endCall ex))) k) =
-      .vis (.inr (.inl (.base (.endCall ex)))) (fun r => expandNonAtomic (k r)) := rfl
+    (k : ThinPointer BasicProv → ITree (LangStepSig (BasicMem X86_64))
+      (Except TerminationInfo (Thread (BasicMem X86_64))))
+    (mm : BasicMem X86_64) (next : AccessId) (ipc : IntPtrCast BasicProv)
+    (pool : SchedulerPool (BasicMem X86_64))
+    (hv : Target.validSize X86_64 sz = true) :
+    stepUntilYield (expandNonAtomic
+      (ITree.vis (E := LangStepSig (BasicMem X86_64))
+        (.inr (.inl (MemReq.allocate kind sz al))) k))
+      ⟨⟨mm, [], next⟩, ipc⟩ pool =
+    .vis (.pick .int (some {
+        start := 1
+        «end» := (2 : Int) ^ (Target.ptrSize X86_64).bits.toNat
+        divisor := al.bytes })
+        (fun addr =>
+          if addr ≤ 0 then false
+          else if !(al.isAligned addr) then false
+          else if !(SpecInt.inBounds (addr + sz.bytes) .Unsigned (Target.ptrSize X86_64))
+            then false
+          else if mm.allocations.any (fun a => a.live && a.overlaps addr sz) then false
+          else true))
+      (fun x =>
+        let alloc : Allocation Unit Unit :=
+          ⟨List.replicate sz.raw .Uninit, x.val, al, kind, true, ()⟩
+        let ptr : ThinPointer BasicProv :=
+          ⟨x.val, some (⟨Int.ofNat mm.allocations.length⟩, ())⟩
+        stepUntilYield (expandNonAtomic (k ptr))
+          ⟨⟨⟨mm.allocations ++ [alloc]⟩, [], next⟩, ipc⟩ pool) := by
+  rw [expandNonAtomic_allocate, stepUntilYield_vis_inr]
+  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq, SharedMem.handleMemReq,
+    ConcurrentMemory.allocate, Memory.allocate]
+  unfold BasicMemory.allocate
+  rw [hv]; rfl
 
 /-- Core split-step interpreter bridge: whenever `LangSim R mm1 mm2 t1 t2` holds with empty
 `active_accesses` and `SpecTreeWp` holds on `m2`'s `stepUntilYield (expandNonAtomic t2)`
@@ -427,215 +277,67 @@ theorem stepUntilYield_of_langSim
   | ret hr =>
       rename_i a1 a2
       cases a1 <;> cases a2
-      · rw [expandNonAtomic_ret, stepUntilYield.eq_def] at hWp2
+      · rw [expandNonAtomic_ret, stepUntilYield_ret_error] at hWp2
         exact False.elim hWp2
       · exact False.elim hr
       · exact False.elim hr
-      · rw [expandNonAtomic_ret, stepUntilYield.eq_def] at hWp2 ⊢
-        dsimp only [ITree.bind] at hWp2 ⊢
+      · rw [expandNonAtomic_ret, stepUntilYield_ret_ok] at hWp2 ⊢
         exact .next _ out err (hDone _ _ next1 next2 _ _ hr hWp2)
   | panic =>
       exact False.elim hWp2
   | @load mm1 mm2 sz al p1 p2 k hk1 hk2 k1 k2 hp1 hp2 hl1 hl2 hd hdl hal1 hal2 hcont ih =>
-      have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := by rw [hd]; exact hdl
-      have hreq1 := handleRaceMemCastReq_beginNaLoad (next := next1) (ipc := ipc1)
-        hk1 hp1 hl1 hdl1 hal1
-      have hreq2 := handleRaceMemCastReq_beginNaLoad (next := next2) (ipc := ipc2)
-        hk2 hp2 hl2 hdl hal2
-      by_cases hsz0 : sz.raw = 0
-      · have hszZ : sz.isZero = true := by unfold Size.isZero; simp [hsz0]
-        rw [hszZ] at hreq1 hreq2; dsimp only [↓reduceIte] at hreq1 hreq2
-        have hstep1 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.load p1 sz al .None))) k1))
-            ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-            stepUntilYield (expandNonAtomic (k1 (mm2.allocations[k]'hk2).data))
-              ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 := by
-          rw [expandNonAtomic_load, stepUntilYield.eq_def]; dsimp only
-          rw [hreq1, hd]; rfl
-        have hstep2 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.load p2 sz al .None))) k2))
-            ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-            stepUntilYield (expandNonAtomic (k2 (mm2.allocations[k]'hk2).data))
-              ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 := by
-          rw [expandNonAtomic_load, stepUntilYield.eq_def]; dsimp only
-          rw [hreq2]; rfl
-        exact hstep1.symm ▸ ih (hstep2 ▸ hWp2)
-      · have hszZ : sz.isZero = false := by
-          unfold Size.isZero; exact beq_eq_false_iff_ne.mpr hsz0
-        simp only [hszZ, Bool.false_eq_true, ↓reduceIte] at hreq1 hreq2
-        let acc1 : Access := ⟨.Load, .None, ⟨Int.ofNat k⟩, (mm1.allocations[k]'hk1).addr, sz⟩
-        let acc2 : Access := ⟨.Load, .None, ⟨Int.ofNat k⟩, (mm2.allocations[k]'hk2).addr, sz⟩
-        have hstep1 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.load p1 sz al .None))) k1))
-            ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-            .ret (.ok (.inr (.vis (.inr (.inl (.endAccess next1)))
-              (fun () => expandNonAtomic (k1 (mm2.allocations[k]'hk2).data))),
-              ⟨⟨mm1, [(next1, acc1)], next1 + 1⟩, ipc1⟩, pool1)) := by
-          rw [expandNonAtomic_load, stepUntilYield.eq_def]; dsimp only
-          rw [hreq1, hd]; dsimp only [Bind.bind, ITree.bind]
-          rw [stepUntilYield.eq_def]
-        have hstep2 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.load p2 sz al .None))) k2))
-            ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-            .ret (.ok (.inr (.vis (.inr (.inl (.endAccess next2)))
-              (fun () => expandNonAtomic (k2 (mm2.allocations[k]'hk2).data))),
-              ⟨⟨mm2, [(next2, acc2)], next2 + 1⟩, ipc2⟩, pool2)) := by
-          rw [expandNonAtomic_load, stepUntilYield.eq_def]; dsimp only
-          rw [hreq2]; dsimp only [Bind.bind, ITree.bind]
-          rw [stepUntilYield.eq_def]
-        have hWp2' := hstep2 ▸ hWp2
-        dsimp only [SpecTreeWp] at hWp2'
-        exact hstep1.symm ▸ .next _ out err (hYield mm1 mm2 next1 next2 acc1 acc2 _ _ hcont hWp2')
+      have hm1 := basicMem_memLoad_at_slot hk1 hl1 (hd ▸ hdl) hal1
+      have hm2 := basicMem_memLoad_at_slot hk2 hl2 hdl hal2
+      rw [hd] at hm1
+      subst hp1 hp2
+      cases hsz : sz.isZero with
+      | true =>
+          rw [stepUntilYield_expand_load_zero _ sz al k1 ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 hsz hm1]
+          rw [stepUntilYield_expand_load_zero _ sz al k2 ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 hsz hm2]
+            at hWp2
+          exact ih hWp2
+      | false =>
+          rw [stepUntilYield_expand_load_pos _ sz al k1 ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1
+            rfl hsz rfl hm1]
+          rw [stepUntilYield_expand_load_pos _ sz al k2 ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2
+            rfl hsz rfl hm2] at hWp2
+          exact .next _ out err (hYield mm1 mm2 next1 next2 _ _ _ _ hcont hWp2)
   | @store mm1 mm2 sz al p1 p2 bs k hk1 hk2 k1 k2
       hp1 hp2 hbs hl1 hl2 hdl1 hdl2 hal1 hal2 hcont ih =>
-      have hreq1 := handleRaceMemCastReq_beginNaStore (next := next1) (ipc := ipc1)
-        hk1 hp1 hbs hl1 hdl1 hal1
-      have hreq2 := handleRaceMemCastReq_beginNaStore (next := next2) (ipc := ipc2)
-        hk2 hp2 hbs hl2 hdl2 hal2
-      let mm1' : BasicMem X86_64 :=
-        ⟨mm1.allocations.set k { (mm1.allocations[k]'hk1) with data := bs }⟩
-      let mm2' : BasicMem X86_64 :=
-        ⟨mm2.allocations.set k { (mm2.allocations[k]'hk2) with data := bs }⟩
-      by_cases hsz0 : sz.raw = 0
-      · have hszZ : sz.isZero = true := by unfold Size.isZero; simp [hsz0]
-        rw [hszZ] at hreq1 hreq2; dsimp only [↓reduceIte] at hreq1 hreq2
-        have hstep1 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.store p1 bs al .None))) k1))
-            ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-            stepUntilYield (expandNonAtomic (k1 ())) ⟨⟨mm1', [], next1⟩, ipc1⟩ pool1 := by
-          rw [expandNonAtomic_store, stepUntilYield.eq_def]; dsimp only
-          rw [hreq1]; rfl
-        have hstep2 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.store p2 bs al .None))) k2))
-            ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-            stepUntilYield (expandNonAtomic (k2 ())) ⟨⟨mm2', [], next2⟩, ipc2⟩ pool2 := by
-          rw [expandNonAtomic_store, stepUntilYield.eq_def]; dsimp only
-          rw [hreq2]; rfl
-        exact hstep1.symm ▸ ih (hstep2 ▸ hWp2)
-      · have hszZ : sz.isZero = false := by
-          unfold Size.isZero; exact beq_eq_false_iff_ne.mpr hsz0
-        simp only [hszZ, Bool.false_eq_true, ↓reduceIte] at hreq1 hreq2
-        let acc1 : Access := ⟨.Store, .None, ⟨Int.ofNat k⟩, (mm1.allocations[k]'hk1).addr, sz⟩
-        let acc2 : Access := ⟨.Store, .None, ⟨Int.ofNat k⟩, (mm2.allocations[k]'hk2).addr, sz⟩
-        have hstep1 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.store p1 bs al .None))) k1))
-            ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-            .ret (.ok (.inr (.vis (.inr (.inl (.endAccess next1)))
-              (fun () => expandNonAtomic (k1 ()))),
-              ⟨⟨mm1', [(next1, acc1)], next1 + 1⟩, ipc1⟩, pool1)) := by
-          rw [expandNonAtomic_store, stepUntilYield.eq_def]; dsimp only
-          rw [hreq1]; dsimp only [Bind.bind, ITree.bind]
-          rw [stepUntilYield.eq_def]
-        have hstep2 : stepUntilYield
-            (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.store p2 bs al .None))) k2))
-            ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-            .ret (.ok (.inr (.vis (.inr (.inl (.endAccess next2)))
-              (fun () => expandNonAtomic (k2 ()))),
-              ⟨⟨mm2', [(next2, acc2)], next2 + 1⟩, ipc2⟩, pool2)) := by
-          rw [expandNonAtomic_store, stepUntilYield.eq_def]; dsimp only
-          rw [hreq2]; dsimp only [Bind.bind, ITree.bind]
-          rw [stepUntilYield.eq_def]
-        have hWp2' := hstep2 ▸ hWp2
-        dsimp only [SpecTreeWp] at hWp2'
-        exact hstep1.symm ▸ .next _ out err (hYield mm1' mm2' next1 next2 acc1 acc2 _ _ hcont hWp2')
+      have hm1 := basicMem_memStore_at_slot hk1 hbs hl1 hdl1 hal1
+      have hm2 := basicMem_memStore_at_slot hk2 hbs hl2 hdl2 hal2
+      subst hp1 hp2
+      cases hsz : sz.isZero with
+      | true =>
+          rw [stepUntilYield_expand_store_zero _ bs sz al k1 ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1
+            hbs hsz hm1]
+          rw [stepUntilYield_expand_store_zero _ bs sz al k2 ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2
+            hbs hsz hm2] at hWp2
+          exact ih hWp2
+      | false =>
+          rw [stepUntilYield_expand_store_pos _ bs sz al k1 ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1
+            rfl hbs hsz rfl hm1]
+          rw [stepUntilYield_expand_store_pos _ bs sz al k2 ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2
+            rfl hbs hsz rfl hm2] at hWp2
+          exact .next _ out err (hYield _ _ next1 next2 _ _ _ _ hcont hWp2)
   | @deallocStack mm1 mm2 sz al p1 p2 k hk1 hk2 k1 k2
       hp1 hp2 hl1 hl2 hkd1 hkd2 hdl1 hdl2 ha1 ha2 _ ih =>
-      have hreq1 := handleRaceMemCastReq_deallocate (next := next1) (ipc := ipc1)
-        hk1 hp1 hl1 hkd1 hdl1 ha1
-      have hreq2 := handleRaceMemCastReq_deallocate (next := next2) (ipc := ipc2)
-        hk2 hp2 hl2 hkd2 hdl2 ha2
-      have hstep1 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64)
-            (.vis (.inr (.inl (.deallocate p1 .Stack sz al))) k1))
-          ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-          stepUntilYield (expandNonAtomic (k1 ()))
-            ⟨⟨⟨mm1.allocations.set k { (mm1.allocations[k]'hk1) with live := false }⟩,
-              [], next1⟩, ipc1⟩ pool1 := by
-        rw [expandNonAtomic_deallocate, stepUntilYield.eq_def]; dsimp only
-        rw [hreq1]; rfl
-      have hstep2 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64)
-            (.vis (.inr (.inl (.deallocate p2 .Stack sz al))) k2))
-          ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-          stepUntilYield (expandNonAtomic (k2 ()))
-            ⟨⟨⟨mm2.allocations.set k { (mm2.allocations[k]'hk2) with live := false }⟩,
-              [], next2⟩, ipc2⟩ pool2 := by
-        rw [expandNonAtomic_deallocate, stepUntilYield.eq_def]; dsimp only
-        rw [hreq2]; rfl
-      exact hstep1.symm ▸ ih (hstep2 ▸ hWp2)
+      have hm1 := basicMem_memDealloc_at_slot hk1 hl1 hkd1 hdl1 ha1
+      have hm2 := basicMem_memDealloc_at_slot hk2 hl2 hkd2 hdl2 ha2
+      subst hp1 hp2
+      rw [stepUntilYield_expand_dealloc _ .Stack sz al k1 ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 rfl hm1]
+      rw [stepUntilYield_expand_dealloc _ .Stack sz al k2 ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 rfl hm2]
+        at hWp2
+      exact ih hWp2
   | @allocStack mm1 mm2 idx sz al k1 k2 hsz hal hv hl8 hcnt hv2 _ ih =>
-      have hne1 := basicMem_allocate_nonempty_le8 hsz hal hl8 hcnt
-      let distr : IntDistribution := {
-        start := 1
-        «end» := (2 : Int) ^ (Target.ptrSize X86_64).bits.toNat
-        divisor := al.bytes
-      }
-      let pred (mm : BasicMem X86_64) (addr : Int) : Bool :=
-        if addr ≤ 0 then false
-        else if !(al.isAligned addr) then false
-        else if !(SpecInt.inBounds (addr + sz.bytes) .Unsigned (Target.ptrSize X86_64)) then false
-        else if mm.allocations.any (fun a => a.live && a.overlaps addr sz) then false
-        else true
-      have hstep1 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64)
-            (.vis (.inr (.inl (.allocate .Stack sz al))) k1))
-          ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-          .vis (.pick .int (some distr) (pred mm1)) (fun x =>
-            let alloc1 : Allocation Unit Unit :=
-              ⟨List.replicate sz.raw .Uninit, x.val, al, .Stack, true, ()⟩
-            let p1 : ThinPointer BasicProv :=
-              ⟨x.val, some (⟨Int.ofNat mm1.allocations.length⟩, ())⟩
-            stepUntilYield (expandNonAtomic (k1 p1))
-              ⟨⟨⟨mm1.allocations ++ [alloc1]⟩, [], next1⟩, ipc1⟩ pool1) := by
-        rw [expandNonAtomic_allocate, stepUntilYield.eq_def]
-        dsimp only [SharedMem.handleRaceMemCastReq,
-          SharedMem.handleRaceMemReq, SharedMem.handleMemReq, ConcurrentMemory.allocate,
-          Memory.allocate]
-        unfold BasicMemory.allocate
-        rw [hv]; rfl
-      have hstep2 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64)
-            (.vis (.inr (.inl (.allocate .Stack sz al))) k2))
-          ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-          .vis (.pick .int (some distr) (pred mm2)) (fun x =>
-            let alloc2 : Allocation Unit Unit :=
-              ⟨List.replicate sz.raw .Uninit, x.val, al, .Stack, true, ()⟩
-            let p2 : ThinPointer BasicProv :=
-              ⟨x.val, some (⟨Int.ofNat mm2.allocations.length⟩, ())⟩
-            stepUntilYield (expandNonAtomic (k2 p2))
-              ⟨⟨⟨mm2.allocations ++ [alloc2]⟩, [], next2⟩, ipc2⟩ pool2) := by
-        rw [expandNonAtomic_allocate, stepUntilYield.eq_def]
-        dsimp only [SharedMem.handleRaceMemCastReq,
-          SharedMem.handleRaceMemReq, SharedMem.handleMemReq, ConcurrentMemory.allocate,
-          Memory.allocate]
-        unfold BasicMemory.allocate
-        rw [hv]; rfl
-      have hWp2' := hstep2 ▸ hWp2
-      refine hstep1.symm ▸
-        .pick .int (some distr) (pred mm1) out err _ hne1 fun ⟨addr1, hp1⟩ => ?_
-      have hal1 : al.isAligned addr1 = true := by
-        dsimp only [pred] at hp1
-        split at hp1
-        · cases hp1
-        · split at hp1
-          · cases hp1
-          · rename_i hna
-            cases h : al.isAligned addr1
-            · exact False.elim (hna (by simp [h]))
-            · rfl
-      exact ih addr1 hal1 (hWp2' ⟨slotAddr 64 idx, hv2⟩)
+      rw [stepUntilYield_expand_allocate .Stack sz al k1 mm1 next1 ipc1 pool1 hv]
+      rw [stepUntilYield_expand_allocate .Stack sz al k2 mm2 next2 ipc2 pool2 hv] at hWp2
+      refine .pick .int _ _ out err _ (basicMem_allocate_nonempty_le8 hsz hal hl8 hcnt)
+        fun ⟨addr1, hp1⟩ => ih addr1 (alloc_pick_isAligned hp1) (hWp2 ⟨slotAddr 64 idx, hv2⟩)
   | @endCall mm1 mm2 k1 k2 _ ih =>
-      have hstep1 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.endCall ()))) k1))
-          ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 =
-          stepUntilYield (expandNonAtomic (k1 ())) ⟨⟨mm1, [], next1⟩, ipc1⟩ pool1 := by
-        rw [expandNonAtomic_endCall, stepUntilYield.eq_def]; rfl
-      have hstep2 : stepUntilYield
-          (expandNonAtomic (M := BasicMem X86_64) (.vis (.inr (.inl (.endCall ()))) k2))
-          ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 =
-          stepUntilYield (expandNonAtomic (k2 ())) ⟨⟨mm2, [], next2⟩, ipc2⟩ pool2 := by
-        rw [expandNonAtomic_endCall, stepUntilYield.eq_def]; rfl
-      exact hstep1.symm ▸ ih (hstep2 ▸ hWp2)
+      rw [stepUntilYield_expand_endCall () k1]
+      rw [stepUntilYield_expand_endCall () k2] at hWp2
+      exact ih hWp2
 
 
 end
@@ -754,6 +456,12 @@ private theorem langSim_bindLiftResultPanic {α β₁ β₂ : Type}
       | error e => exact .ret (hErr e)
   | vis q _ => cases q with | panic msg => exact .panic
 
+theorem expectSize_sized_ret (sz : Size) (al : Align) (msg : String) :
+    (LayoutStrategy.Sized sz al).expectSize msg = .ret sz := rfl
+
+theorem expectAlign_sized_ret (sz : Size) (al : Align) (msg : String) :
+    (LayoutStrategy.Sized sz al).expectAlign msg = .ret al := rfl
+
 private theorem langSim_typedLoad
     (env1 env2 : GlobalEnv (BasicMem X86_64))
     {mm1 mm2 : BasicMem X86_64} {p1 p2 : ThinPointer BasicProv}
@@ -774,13 +482,9 @@ private theorem langSim_typedLoad
       (env2.typedLoadLang p2 ty alReq .None).run := by
   unfold GlobalEnv.typedLoadLang
   dsimp only [Memory.T, Memory.targetInst]
-  rw [hlay]
-  have hliftLay : (liftM (ITree.ret (LayoutStrategy.Sized sz al) : PanicM _) :
-      LangStepM (BasicMem X86_64) _) = pure (.Sized sz al) := rfl
-  simp only [hliftLay, pure_bind]
-  have hliftSz : (liftM ((LayoutStrategy.Sized sz al).expectSize
-      "the callers ensure `ty` is sized") : LangStepM (BasicMem X86_64) _) = pure sz := rfl
-  simp only [hliftSz, pure_bind]
+  rw [liftPanic_lang_bind_ret _ hlay, liftPanic_lang_bind_ret _ hlay,
+      liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+      liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _)]
   have hloadStep :
       LangSim (OkRel fun m1' m2' b1 b2 => m1' = mm1 ∧ m2' = mm2 ∧ b1 = b2) mm1 mm2
         (triggerMem (M := BasicMem X86_64) (.load p1 sz alReq .None)).run
@@ -827,8 +531,7 @@ private theorem langSim_typedStore
       (env2.typedStoreLang p2 val ty alReq .None).run := by
   unfold GlobalEnv.typedStoreLang
   dsimp only [Memory.T, Memory.targetInst]
-  have hirr := (checkValue_env_irrel_of_scalarRoundTrip env1 env2 hrt val).1
-  rw [hirr]
+  rw [(checkValue_env_irrel_of_scalarRoundTrip env1 env2 hrt val).1]
   refine langSim_bindLiftPanic _ fun _ => ?_
   refine langSim_bindLiftPanic _ fun _ => ?_
   cases henc : ty.encode X86_64 (Prov := BasicProv) val with
@@ -837,52 +540,8 @@ private theorem langSim_typedStore
       | panic msg => exact .panic
   | ret bs =>
       have hbs : bs.length = sz.raw := encode_length_of_scalarRoundTrip hrt hlay? henc
-      have hlift : (liftM (ITree.ret bs : PanicM _) : LangStepM (BasicMem X86_64) _) =
-          pure bs := rfl
-      simp only [hlift, pure_bind]
       exact .store hk1 hk2 hp1 hp2 hbs hl1 hl2 hdl1 hdl2 hal1 hal2
         (.ret (show OkRel _ _ _ (.ok ()) (.ok ()) from ⟨bs, hbs, rfl, rfl⟩))
-
-private theorem evalPlaceLang_local_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (nm : LocalName) :
-    th.evalPlaceLang env (.Local nm) = (do
-      let cur ← liftM th.curFrame
-      let ty ← liftM (cur.func.locals.indexAtM nm)
-      let some ptr := cur.locals.get nm
-        | throwUb "access to a dead local"
-      return (({ ptr := ptr.widen none, aligned := true }, ty), th)) := rfl
-
-theorem evalValueLang_constant_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (c : Constant) (ty : Ty) :
-    th.evalValueLang env (.Constant c ty) = (do
-      let v ← liftM (env.evalConstant c)
-      return ((v, ty), th)) := rfl
-
-theorem evalValueLang_tuple_nil_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (ty : Ty) :
-    th.evalValueLang env (.Tuple [] ty) = pure ((.Tuple [], ty), th) := rfl
-
-theorem evalValueLang_load_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (pe : PlaceExpr) :
-    th.evalValueLang env (.Load pe) = (do
-      let ((place, ty), s1) ← th.evalPlaceLang env pe
-      let v ← env.placeLoadLang place ty
-      return ((v, ty), s1)) := rfl
-
-theorem evalValueLang_unOp_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (op : UnOp) (arg : ValueExpr) :
-    th.evalValueLang env (.UnOp op arg) = (do
-      let (ov, s1) ← th.evalValueLang env arg
-      let res ← env.evalUnOpLang op ov
-      return (res, s1)) := rfl
-
-theorem evalValueLang_binOp_eq {M : Type} [inst : Memory M]
-    (th : Thread M) (env : GlobalEnv M) (op : BinOp) (l r : ValueExpr) :
-    th.evalValueLang env (.BinOp op l r) = (do
-      let (lv, s1) ← th.evalValueLang env l
-      let (rv, s2) ← s1.evalValueLang env r
-      let res ← env.evalBinOpLang op lv rv
-      return (res, s2)) := rfl
 
 private theorem langSim_evalPlace_local
     {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
@@ -915,17 +574,17 @@ private theorem langSim_evalPlace_local
         env2 (.Local nm)).run := by
   intro th1 th2
   rw [evalPlaceLang_local_eq, evalPlaceLang_local_eq]
-  have hcur1 : (liftM (⟨[callerFr1, fr1], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame :
-      LangStepM (BasicMem X86_64) _) = pure fr1 := rfl
-  have hcur2 : (liftM (⟨[callerFr2, fr2], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame :
-      LangStepM (BasicMem X86_64) _) = pure fr2 := rfl
-  simp only [hcur1, hcur2, pure_bind, hfn1, hfn2]
-  unfold SpecMap.indexAtM Option.unwrapM
+  rw [liftPanic_lang_bind_ret _ (rfl : th1.curFrame = .ret fr1),
+      liftPanic_lang_bind_ret _ (rfl : th2.curFrame = .ret fr2)]
+  dsimp only [List.getLast]
+  rw [hfn1, hfn2]
   cases htyGet : pf.fn.locals.get nm with
-  | none => exact .panic
+  | none =>
+      rw [specMap_indexAtM_of_none htyGet]
+      exact .panic
   | some ty =>
-      have hliftTy : (liftM (pure ty : PanicM _) : LangStepM (BasicMem X86_64) _) = pure ty := rfl
-      simp only [hliftTy, pure_bind]
+      rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet),
+          liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet)]
       have hrel := hinv.locsRel nm
       cases hg1 : fr1.locals.get nm <;> cases hg2 : fr2.locals.get nm <;> rw [hg1, hg2] at hrel
       · exact .ret rfl
@@ -1215,22 +874,20 @@ private theorem langSim_storageDead
   unfold StackFrame.storageDeadLang
   dsimp only [Memory.T, Memory.targetInst]
   rw [hfn1, hfn2]
-  unfold SpecMap.indexAtM Option.unwrapM
   cases htyGet : pf.fn.locals.get nm with
-  | none => exact .panic
+  | none =>
+      rw [specMap_indexAtM_of_none htyGet]
+      exact .panic
   | some ty =>
       have hrt := hpure.2.2.2.2.2 nm ty htyGet
       obtain ⟨_, sz, al, hlay?, hlay, _⟩ := hrt
-      have hliftTy : (liftM (pure ty : PanicM _) : LangStepM (BasicMem X86_64) _) = pure ty := rfl
-      simp only [hliftTy, pure_bind, hlay]
-      have hliftLay : (liftM (ITree.ret (LayoutStrategy.Sized sz al) : PanicM _) :
-          LangStepM (BasicMem X86_64) _) = pure (.Sized sz al) := rfl
-      simp only [hliftLay, pure_bind]
-      have hliftSz : (liftM ((LayoutStrategy.Sized sz al).expectSize
-          "WF ensures all locals are sized") : LangStepM (BasicMem X86_64) _) = pure sz := rfl
-      have hliftAl : (liftM ((LayoutStrategy.Sized sz al).expectAlign
-          "WF ensures all locals are sized") : LangStepM (BasicMem X86_64) _) = pure al := rfl
-      simp only [hliftSz, hliftAl, pure_bind]
+      rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet),
+          liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet),
+          liftPanic_lang_bind_ret _ hlay, liftPanic_lang_bind_ret _ hlay,
+          liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret sz al _)]
       have hr1 := specMap_remove_fst_eq_get hinv.sorted1 nm
       have hr2 := specMap_remove_fst_eq_get hinv.sorted2 nm
       have hrel := hinv.locsRel nm
@@ -1313,23 +970,21 @@ private theorem langSim_storageLive
   have hfn1' : f1.func = pf.fn := by rw [hf1Eq]; exact hfn1
   have hfn2' : f2.func = pf.fn := by rw [hf2Eq]; exact hfn2
   rw [hfn1', hfn2']
-  unfold SpecMap.indexAtM Option.unwrapM
   cases htyGet : pf.fn.locals.get nm with
-  | none => exact .panic
+  | none =>
+      rw [specMap_indexAtM_of_none htyGet]
+      exact .panic
   | some ty =>
       obtain ⟨idx, s, hfind, _⟩ := hpure.1.1 nm ty htyGet
       have hrt := hpure.2.2.2.2.2 nm ty htyGet
       obtain ⟨_, sz, al, hlay?, hlay, hsz8, hal3, hvSz, _⟩ := hrt
-      have hliftTy : (liftM (pure ty : PanicM _) : LangStepM (BasicMem X86_64) _) = pure ty := rfl
-      simp only [hliftTy, pure_bind, hlay]
-      have hliftLay : (liftM (ITree.ret (LayoutStrategy.Sized sz al) : PanicM _) :
-          LangStepM (BasicMem X86_64) _) = pure (.Sized sz al) := rfl
-      simp only [hliftLay, pure_bind]
-      have hliftSz : (liftM ((LayoutStrategy.Sized sz al).expectSize
-          "WF ensures all locals are sized") : LangStepM (BasicMem X86_64) _) = pure sz := rfl
-      have hliftAl : (liftM ((LayoutStrategy.Sized sz al).expectAlign
-          "WF ensures all locals are sized") : LangStepM (BasicMem X86_64) _) = pure al := rfl
-      simp only [hliftSz, hliftAl, pure_bind]
+      rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet),
+          liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get htyGet),
+          liftPanic_lang_bind_ret _ hlay, liftPanic_lang_bind_ret _ hlay,
+          liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret sz al _),
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret sz al _)]
       obtain ⟨hl8, hcnt⟩ := memFrameInv_live_bounds hpure hinv1
       have hv2 := memFrameInv_slotAddr_valid hpure hinv1 hnone2 hfind hsz8 hal3
       refine .allocStack hsz8 hal3 hvSz hl8 hcnt hv2 fun addr1 hal1 => ?_
@@ -1513,17 +1168,15 @@ private theorem langSim_evalStatement
           subst m1' m2'
           dsimp only
           rw [halPl1, halPl2]
-          dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Memory.T, Memory.targetInst]
+          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          dsimp only [Memory.T, Memory.targetInst]
           have hrt := hpure.2.2.2.2.2 nm ty hty
           obtain ⟨_, sz', al', hlay?', hlay', _⟩ := hpure.2.2.2.2.2 nm ty hty
           rw [hlay?] at hlay?'; injection hlay?' with hls
           injection hls with hszEq halEq; subst hszEq halEq
-          rw [hlay']
-          have hlLay : (liftM (ITree.ret (LayoutStrategy.Sized sz al) : PanicM _) :
-              LangStepM (BasicMem X86_64) _) = pure (.Sized sz al) := rfl
-          have hlSz : (liftM ((LayoutStrategy.Sized sz al).expectSize
-              "WF ensures deinits are sized") : LangStepM (BasicMem X86_64) _) = pure sz := rfl
-          simp only [hlLay, hlSz, pure_bind]
+          rw [liftPanic_lang_bind_ret _ hlay', liftPanic_lang_bind_ret _ hlay',
+              liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _),
+              liftPanic_lang_bind_ret _ (expectSize_sized_ret sz al _)]
           unfold deinitLang
           have hkShape := forall2_getElem hinv.shape k hk1 hk2
           have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
@@ -1801,98 +1454,80 @@ private theorem langSim_evalTerminator
             let fr ← liftM (popped.unwrapM "evalTerminator Return: empty stack")
             pure (fr, rest)) = pure (fr2, ⟨[callerFr2], .Enabled, []⟩) := rfl
       simp only [hmut1, hmut2, pure_bind, hfn1, hfn2, hpop1, hpop2]
-      unfold SpecMap.indexAtM Option.unwrapM
-      cases hretTy : pf.fn.locals.get pf.fn.ret with
-      | none => exact .panic
-      | some retTy =>
-          rw [hretU64] at hretTy
-          injection hretTy with hretEq; subst hretEq
-          have hu64Lay : (Ty.Int u64IntTy).layout? X86_64 =
-              some (.Sized (Size.mk 8) (Align.mk 3)) := rfl
-          have hu64LayM : (Ty.Int u64IntTy).layout X86_64 =
-              .ret (.Sized (Size.mk 8) (Align.mk 3)) := rfl
-          have hlTy : (liftM (pure (Ty.Int u64IntTy) : PanicM _) :
-              LangStepM (BasicMem X86_64) _) = pure (Ty.Int u64IntTy) := rfl
-          have hlLay : (liftM (ITree.ret (LayoutStrategy.Sized (Size.mk 8) (Align.mk 3)) :
-              PanicM _) : LangStepM (BasicMem X86_64) _) =
-              pure (.Sized (Size.mk 8) (Align.mk 3)) := rfl
-          have hlAl : (liftM ((LayoutStrategy.Sized (Size.mk 8) (Align.mk 3)).expectAlign
-              "the return value is a local and thus sized") : LangStepM (BasicMem X86_64) _) =
-              pure (Align.mk 3) := rfl
-          simp only [hlTy, hu64LayM, hlLay, hlAl, pure_bind]
-          have hrel := hinv.locsRel pf.fn.ret
-          cases hg1 : fr1.locals.get pf.fn.ret with
-          | none =>
-              cases hg2 : fr2.locals.get pf.fn.ret <;> rw [hg1, hg2] at hrel
-              · exact .panic
-              · exact False.elim hrel
-          | some p1Loc =>
-              cases hg2 : fr2.locals.get pf.fn.ret with
-              | none => rw [hg1, hg2] at hrel; exact False.elim hrel
-              | some p2Loc =>
-                  rw [hg1, hg2] at hrel
-                  obtain ⟨ty', sz', al', _, _, k, hk1, hk2, _, hty', hlay?', _, hp1, hp2,
-                    _, hl2, _, hal2, hdl2⟩ := hrel
-                  rw [hretU64] at hty'; injection hty' with htyEq; subst htyEq
-                  rw [hu64Lay] at hlay?'; injection hlay?' with hls
-                  injection hls with hszEq halEq; subst hszEq halEq
-                  have hlPtr1 : (liftM (pure p1Loc : PanicM _) : LangStepM (BasicMem X86_64) _) =
-                      pure p1Loc := rfl
-                  have hlPtr2 : (liftM (pure p2Loc : PanicM _) : LangStepM (BasicMem X86_64) _) =
-                      pure p2Loc := rfl
-                  simp only [hlPtr1, hlPtr2, pure_bind]
-                  have hkShape := forall2_getElem hinv.shape k hk1 hk2
-                  have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-                  have halA1 : (Align.mk 3).isAligned (mm1.allocations[k]'hk1).addr = true := by
-                    have := hkShape.2.2.2.2.1; rwa [hkShape.2.1, hal2] at this
-                  have halA2 : (Align.mk 3).isAligned (mm2.allocations[k]'hk2).addr = true := by
-                    have := hkShape.2.2.2.2.2; rwa [hal2] at this
-                  refine LangSim.bindExcept
-                    (langSim_typedLoad env1 env2 scalarRoundTrip_u64 hu64LayM
-                      hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2 halA1 halA2) ?_
-                  rintro _ _ retVal _ ⟨rfl, rfl, rfl⟩
-                  refine LangSim.bindExcept (langSim_teardownLocals hpure hfn1 hfn2 hinv hres) ?_
-                  rintro m1' m2' _ _ ⟨locs1', locs2', hinvT, hresT⟩
-                  have hAss1 : (liftM (assertM (![callerFr1].isEmpty)
-                      "evalTerminator Return: empty caller stack") :
-                      LangStepM (BasicMem X86_64) _) = pure () := rfl
-                  have hAss2 : (liftM (assertM (![callerFr2].isEmpty)
-                      "evalTerminator Return: empty caller stack") :
-                      LangStepM (BasicMem X86_64) _) = pure () := rfl
-                  simp only [hAss1, hAss2, pure_bind]
-                  obtain ⟨h3_1, h3_2, ha3_1, ha3_2⟩ := hresT
-                  have h3Shape := forall2_getElem hinvT.shape 3 h3_1 h3_2
-                  have hl3_2 := hinvT.resSlot.1
-                  have hl3_1 : (m1'.allocations[3]'h3_1).live = true := h3Shape.2.2.2.1.trans hl3_2
-                  have hdl3_2 : (m2'.allocations[3]'h3_2).data.length = (Size.mk 8).raw :=
-                    hinvT.resSlot.2.2.2
-                  have hdl3_1 : (m1'.allocations[3]'h3_1).data.length = (Size.mk 8).raw := by
-                    rw [h3Shape.1]; exact hdl3_2
-                  have hal3_2 : (Align.mk 3).isAligned (m2'.allocations[3]'h3_2).addr = true := by
-                    have := h3Shape.2.2.2.2.2; rwa [hinvT.resSlot.2.2.1] at this
-                  have hal3_1 : (Align.mk 3).isAligned (m1'.allocations[3]'h3_1).addr = true := by
-                    have := h3Shape.2.2.2.2.1; rwa [h3Shape.2.1, hinvT.resSlot.2.2.1] at this
-                  have hp3_1 : (⟨addr3_1, some (⟨3⟩, ())⟩ : ThinPointer BasicProv) =
-                      ⟨(m1'.allocations[3]'h3_1).addr, some (⟨Int.ofNat 3⟩, ())⟩ := by
-                    rw [ha3_1]; rfl
-                  have hp3_2 : (⟨addr3_2, some (⟨3⟩, ())⟩ : ThinPointer BasicProv) =
-                      ⟨(m2'.allocations[3]'h3_2).addr, some (⟨Int.ofNat 3⟩, ())⟩ := by
-                    rw [ha3_2]; rfl
-                  refine LangSim.bindExcept
-                    (langSim_typedStore env1 env2 scalarRoundTrip_u64 hu64Lay h3_1 h3_2 hp3_1 hp3_2
-                      hl3_1 hl3_2 hdl3_1 hdl3_2 hal3_1 hal3_2) ?_
-                  rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
-                  have hinvF := memFrameInv_store hinvT h3_1 h3_2 (hbs.trans hdl3_2.symm)
-                  have hresF := resAddrInv_set ⟨h3_1, h3_2, ha3_1, ha3_2⟩ h3_1 h3_2
-                    { (m1'.allocations[3]'h3_1) with data := bs }
-                    { (m2'.allocations[3]'h3_2) with data := bs } rfl rfl
-                  have h3F : 3 < (m2'.allocations.set 3
-                      { (m2'.allocations[3]'h3_2) with data := bs }).length := by
-                    simpa using h3_2
-                  exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
-                    Or.inr ⟨h3F, rfl, rfl, hinvF.shape, hresF, hinvF.noHeap2,
-                      hinvF.resSlot.1, hinvF.resSlot.2.1, hinvF.resSlot.2.2.1,
-                      hinvF.resSlot.2.2.2⟩)
+      have hu64Lay : (Ty.Int u64IntTy).layout? X86_64 =
+          some (.Sized (Size.mk 8) (Align.mk 3)) := rfl
+      have hu64LayM : (Ty.Int u64IntTy).layout X86_64 =
+          .ret (.Sized (Size.mk 8) (Align.mk 3)) := rfl
+      rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hretU64),
+          liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hretU64),
+          liftPanic_lang_bind_ret _ hu64LayM, liftPanic_lang_bind_ret _ hu64LayM,
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret (Size.mk 8) (Align.mk 3) _),
+          liftPanic_lang_bind_ret _ (expectAlign_sized_ret (Size.mk 8) (Align.mk 3) _)]
+      have hrel := hinv.locsRel pf.fn.ret
+      cases hg1 : fr1.locals.get pf.fn.ret with
+      | none =>
+          cases hg2 : fr2.locals.get pf.fn.ret <;> rw [hg1, hg2] at hrel
+          · rw [specMap_indexAtM_of_none hg1, specMap_indexAtM_of_none hg2]; exact .panic
+          · exact False.elim hrel
+      | some p1Loc =>
+          cases hg2 : fr2.locals.get pf.fn.ret with
+          | none => rw [hg1, hg2] at hrel; exact False.elim hrel
+          | some p2Loc =>
+              rw [hg1, hg2] at hrel
+              obtain ⟨ty', sz', al', _, _, k, hk1, hk2, _, hty', hlay?', _, hp1, hp2,
+                _, hl2, _, hal2, hdl2⟩ := hrel
+              rw [hretU64] at hty'; injection hty' with htyEq; subst htyEq
+              rw [hu64Lay] at hlay?'; injection hlay?' with hls
+              injection hls with hszEq halEq; subst hszEq halEq
+              rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hg1),
+                  liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hg2)]
+              have hkShape := forall2_getElem hinv.shape k hk1 hk2
+              have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
+              have halA1 : (Align.mk 3).isAligned (mm1.allocations[k]'hk1).addr = true := by
+                have := hkShape.2.2.2.2.1; rwa [hkShape.2.1, hal2] at this
+              have halA2 : (Align.mk 3).isAligned (mm2.allocations[k]'hk2).addr = true := by
+                have := hkShape.2.2.2.2.2; rwa [hal2] at this
+              refine LangSim.bindExcept
+                (langSim_typedLoad env1 env2 scalarRoundTrip_u64 hu64LayM
+                  hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2 halA1 halA2) ?_
+              rintro _ _ retVal _ ⟨rfl, rfl, rfl⟩
+              refine LangSim.bindExcept (langSim_teardownLocals hpure hfn1 hfn2 hinv hres) ?_
+              rintro m1' m2' _ _ ⟨locs1', locs2', hinvT, hresT⟩
+              rw [liftPanic_lang_bind_ret _ (rfl : assertM (![callerFr1].isEmpty) _ = .ret ()),
+                  liftPanic_lang_bind_ret _ (rfl : assertM (![callerFr2].isEmpty) _ = .ret ())]
+              obtain ⟨h3_1, h3_2, ha3_1, ha3_2⟩ := hresT
+              have h3Shape := forall2_getElem hinvT.shape 3 h3_1 h3_2
+              have hl3_2 := hinvT.resSlot.1
+              have hl3_1 : (m1'.allocations[3]'h3_1).live = true := h3Shape.2.2.2.1.trans hl3_2
+              have hdl3_2 : (m2'.allocations[3]'h3_2).data.length = (Size.mk 8).raw :=
+                hinvT.resSlot.2.2.2
+              have hdl3_1 : (m1'.allocations[3]'h3_1).data.length = (Size.mk 8).raw := by
+                rw [h3Shape.1]; exact hdl3_2
+              have hal3_2 : (Align.mk 3).isAligned (m2'.allocations[3]'h3_2).addr = true := by
+                have := h3Shape.2.2.2.2.2; rwa [hinvT.resSlot.2.2.1] at this
+              have hal3_1 : (Align.mk 3).isAligned (m1'.allocations[3]'h3_1).addr = true := by
+                have := h3Shape.2.2.2.2.1; rwa [h3Shape.2.1, hinvT.resSlot.2.2.1] at this
+              have hp3_1 : (⟨addr3_1, some (⟨3⟩, ())⟩ : ThinPointer BasicProv) =
+                  ⟨(m1'.allocations[3]'h3_1).addr, some (⟨Int.ofNat 3⟩, ())⟩ := by
+                rw [ha3_1]; rfl
+              have hp3_2 : (⟨addr3_2, some (⟨3⟩, ())⟩ : ThinPointer BasicProv) =
+                  ⟨(m2'.allocations[3]'h3_2).addr, some (⟨Int.ofNat 3⟩, ())⟩ := by
+                rw [ha3_2]; rfl
+              refine LangSim.bindExcept
+                (langSim_typedStore env1 env2 scalarRoundTrip_u64 hu64Lay h3_1 h3_2 hp3_1 hp3_2
+                  hl3_1 hl3_2 hdl3_1 hdl3_2 hal3_1 hal3_2) ?_
+              rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
+              have hinvF := memFrameInv_store hinvT h3_1 h3_2 (hbs.trans hdl3_2.symm)
+              have hresF := resAddrInv_set ⟨h3_1, h3_2, ha3_1, ha3_2⟩ h3_1 h3_2
+                { (m1'.allocations[3]'h3_1) with data := bs }
+                { (m2'.allocations[3]'h3_2) with data := bs } rfl rfl
+              have h3F : 3 < (m2'.allocations.set 3
+                  { (m2'.allocations[3]'h3_2) with data := bs }).length := by
+                simpa using h3_2
+              exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+                Or.inr ⟨h3F, rfl, rfl, hinvF.shape, hresF, hinvF.noHeap2,
+                  hinvF.resSlot.1, hinvF.resSlot.2.1, hinvF.resSlot.2.2.1,
+                  hinvF.resSlot.2.2.2⟩)
 
 theorem langSim_stepLang
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
@@ -1910,20 +1545,21 @@ theorem langSim_stepLang
   rcases hpair with ⟨fr1, fr2, hth1, hth2, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv, hres⟩
   subst hth1 hth2
   unfold Thread.stepLang
-  have hcur1 : (liftM (⟨[callerFr1, fr1], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame :
-      LangStepM (BasicMem X86_64) _) = pure fr1 := rfl
-  have hcur2 : (liftM (⟨[callerFr2, fr2], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame :
-      LangStepM (BasicMem X86_64) _) = pure fr2 := rfl
-  simp only [hcur1, hcur2, pure_bind, hfn1, hfn2, hblk, hstmt]
-  unfold SpecMap.indexAtM Option.unwrapM
+  have hcur1 : (⟨[callerFr1, fr1], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame =
+      .ret fr1 := rfl
+  have hcur2 : (⟨[callerFr2, fr2], .Enabled, []⟩ : Thread (BasicMem X86_64)).curFrame =
+      .ret fr2 := rfl
+  rw [liftPanic_lang_bind_ret _ hcur1, liftPanic_lang_bind_ret _ hcur2, hfn1, hfn2, hblk, hstmt]
   cases hblkGet : pf.fn.blocks.get fr2.next_block with
-  | none => exact .panic
+  | none =>
+      rw [specMap_indexAtM_of_none hblkGet]
+      exact .panic
   | some blk =>
       obtain ⟨bbIdx, _, hbbElem⟩ := hpure.1.2.1 fr2.next_block blk hblkGet
       have hbbMem : (fr2.next_block, blk) ∈ pf.bbEntries := List.mem_of_getElem? hbbElem
       have hblkWf := hpure.1.2.2 (fr2.next_block, blk) hbbMem
-      have hlBlk : (liftM (pure blk : PanicM _) : LangStepM (BasicMem X86_64) _) = pure blk := rfl
-      simp only [hlBlk, pure_bind]
+      rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hblkGet),
+          liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hblkGet)]
       by_cases hend : (fr2.next_stmt == SpecList.len blk.statements) = true
       · simp only [hend, ↓reduceIte]
         exact langSim_evalTerminator hpure hretU64 env1 env2 hpairOrig hblkWf.2
@@ -1936,9 +1572,8 @@ theorem langSim_stepLang
           | some stmt =>
               have hstMem : stmt ∈ blk.statements := List.mem_of_getElem? hstGet
               have hswf : CoreStmtWf pf.fn stmt = true := hblkWf.1 stmt hstMem
-              have hlSt : (liftM (pure stmt : PanicM _) : LangStepM (BasicMem X86_64) _) =
-                  pure stmt := rfl
-              simp only [hlSt, pure_bind]
+              rw [liftPanic_lang_bind_ret _ (rfl : (pure stmt : PanicM _) = .ret stmt),
+                  liftPanic_lang_bind_ret _ (rfl : (pure stmt : PanicM _) = .ret stmt)]
               refine LangSim.bindExcept
                 (langSim_evalStatement hpure env1 env2 hpairOrig hswf) ?_
               rintro m1' m2' t1' t2' ⟨⟨f1', f2', rfl, rfl, hf1', hf2', hb', hs', hp1', hp2',

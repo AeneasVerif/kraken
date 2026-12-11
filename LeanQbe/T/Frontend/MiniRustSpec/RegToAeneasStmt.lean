@@ -68,7 +68,7 @@ private theorem evalValWf_of_scalarValOk {ty : Ty} {v : Value BasicProv}
         | cons _ _ => exact False.elim hv
     | _ => exact False.elim hv
 
-theorem evalPlaceLang_local_eq
+theorem evalPlaceLang_local_snoc_eq
     (pre : List (StackFrame (BasicMem X86_64)))
     (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
     (up : List (ThinPointer BasicProv))
@@ -81,54 +81,9 @@ theorem evalPlaceLang_local_eq
     (th.evalPlaceLang env (.Local nm)).run =
       .ret (.ok (({ ptr := ptr.widen none, aligned := true }, ty), th)) := by
   intro th
-  rw [Thread.evalPlaceLang.eq_def]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  have hcur : th.curFrame = .ret fr := curFrame_snoc pre fr st up
-  have hidx : fr.func.locals.indexAtM nm = .ret ty := by
-    unfold SpecMap.indexAtM; rw [hty]; rfl
-  change ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-    th.curFrame)) _ = _
-  rw [hcur]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont]
-  change ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-    (fr.func.locals.indexAtM nm))) _ = _
-  rw [hidx]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont]
-  rw [hptr]; rfl
-
-theorem bind_liftPanic_ret {α β : Type} (a : α)
-    (f : Except TerminationInfo α →
-      ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo β)) :
-    ITree.bind
-      (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64)) (ITree.ret a) :
-        ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo α)) f =
-    f (.ok a) := rfl
-
-private theorem bind_liftResult_ret {α β : Type} (a : α)
-    (f : Except TerminationInfo α →
-      ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo β)) :
-    ITree.bind
-      (liftM (m := ResultPanicM) (n := LangStepM (BasicMem X86_64))
-        (ExceptT.mk (ITree.ret (Except.ok a))) :
-        ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo α)) f =
-    f (.ok a) := rfl
-
-private theorem decode_beq_irrel {ty : Ty} (hrt : ScalarRoundTrip ty)
-    (inst1 inst2 : BEq BasicProv) (bs : List (AbstractByte BasicProv)) :
-    (@Ty.decode X86_64 _ BasicProv inst1 ty bs).run =
-    (@Ty.decode X86_64 _ BasicProv inst2 ty bs).run := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [Ty.decode.eq_def, Ty.decode.eq_def]
-  · rw [Ty.decode.eq_def, Ty.decode.eq_def]
-  · rw [Ty.decode.eq_def, Ty.decode.eq_def]
-  · unfold MiniRust.unitTy
-    rw [Ty.decode.eq_def, Ty.decode.eq_def]
-    dsimp only [OptionT.run, OptionT.bind, OptionT.mk, Bind.bind, Pure.pure, OptionT.pure]
-    rw [Ty.decodeTupleFields.eq_def, Ty.decodeTupleFields.eq_def]
+  rw [evalPlaceLang_local_eq, liftPanic_lang_bind_ret _ (curFrame_snoc pre fr st up),
+    liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get hty), hptr]
+  rfl
 
 theorem typedLoadLang_wp_of_slot
     {Post : Value BasicProv → SharedMem (BasicMem X86_64) → Prop}
@@ -155,37 +110,15 @@ theorem typedLoadLang_wp_of_slot
   obtain ⟨hlayM, _⟩ := layout_of_scalarRoundTrip hrt hlay
   obtain ⟨hchk, _, hderef⟩ := checkValue_of_scalarValOk env hrt hv
   unfold GlobalEnv.typedLoadLang
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  change LangDirectWp Post Amr
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-      (ty.layout X86_64))) _) sh
-  rw [hlayM]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont, LayoutStrategy.expectSize, Pure.pure, triggerMem]
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ hlayM,
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz slotAl).expectSize _ = .ret sz)]
   refine ⟨(sh.mem.memory.allocations[k]'hk).data, sh.mem.memory,
     basicMem_memLoad_at_slot hk hlive hlen hal, fun _ => rfl, ?_⟩
-  have hdecM :
-      (@Ty.decode (Memory.T (BasicMem X86_64)) _ (Memory.Provenance (BasicMem X86_64)) _
-        ty (sh.mem.memory.allocations[k]'hk).data).run = .ret (some v) := by
-    exact (decode_beq_irrel hrt _ _ _).trans hdec
-  change LangDirectWp Post Amr
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-      (OptionT.run (@Ty.decode (Memory.T (BasicMem X86_64)) _
-        (Memory.Provenance (BasicMem X86_64)) _
-        ty (sh.mem.memory.allocations[k]'hk).data)))) _) _
-  rw [hdecM]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont]
-  change LangDirectWp Post Amr
-    (ITree.bind
-      (ExceptT.mk (ITree.liftPanic (E := LangStepSig (BasicMem X86_64))
-        (env.checkValue v ty).run)).run _) _
-  rw [hchk]
-  dsimp only [ExceptT.mk, ExceptT.run, ITree.liftPanic, ITree.bind, ExceptT.bindCont]
-  change LangDirectWp Post Amr (ITree.bind (env.checkValueDerefLang v ty).run _) _
-  rw [hderef]
+  dsimp only [ITree.bind, ExceptT.bindCont]
+  change LangDirectWp Post Amr (ExceptT.run _) _
+  rw [liftPanic_lang_bind_ret _ ((ty_decode_beq_congr hrt _ _ _).trans hdec),
+    liftResult_lang_bind_ok _ hchk, exceptT_bind_ok _ hderef]
   exact hPost _
 
 theorem typedStoreLang_wp_of_slot
@@ -221,21 +154,10 @@ theorem typedStoreLang_wp_of_slot
   rw [hlay] at hlay'; injection hlay' with hls; cases hls
   obtain ⟨bs, henc, hbsLen, hdec⟩ := hencFn v hv
   unfold GlobalEnv.typedStoreLang
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  change LangDirectWp Post Amr
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-      (ResultPanicM.isOk (env.checkValue v ty)))) _) sh
-  rw [hisOk]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont, assertM, Pure.pure]
-  change LangDirectWp Post Amr
-    (ITree.bind (ExceptT.run (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64))
-      (ty.encode X86_64 v))) _) sh
-  rw [henc]
-  dsimp only [MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    ExceptT.mk, ExceptT.run, Functor.map, Function.comp, ITree.bind, ITree.pure,
-    ExceptT.bindCont, triggerMem]
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ hisOk,
+    liftPanic_lang_bind_ret _ (rfl : assertM true _ = .ret ()),
+    liftPanic_lang_bind_ret _ henc]
   refine ⟨_, basicMem_memStore_at_slot hk hbsLen hlive hlen hal, fun _ => rfl, ?_⟩
   exact hPost bs _ henc hbsLen hdec
 
@@ -251,7 +173,6 @@ private theorem evalUnOpLang_transmute_bool_1byte
   have hrep : (IntType.mk sg ⟨1⟩).canRepresent (if b then 1 else 0) = true := by
     cases sg <;> cases b <;> rfl
   refine ⟨hrep, ?_⟩
-  unfold GlobalEnv.evalUnOpLang GlobalEnv.evalCastOpLang GlobalEnv.transmuteLang
   have hlayB : Ty.Bool.layout X86_64 = .ret (.Sized ⟨1⟩ Align.ONE) := rfl
   have hpow1 : Align.fromBytes (Size.mk 1).bytes = some Align.ONE := by decide
   have hlayI : (Ty.Int ⟨sg, ⟨1⟩⟩).layout X86_64 = .ret (.Sized ⟨1⟩ Align.ONE) := by
@@ -266,24 +187,37 @@ private theorem evalUnOpLang_transmute_bool_1byte
       .ret (some (.Int (if b then 1 else 0))) := by
     rw [Ty.decode.eq_def]
     cases sg <;> cases b <;> rfl
-  have hchkI : env.checkValue (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩) =
-      ExceptT.mk (.ret (.ok ())) := by
-    apply ExceptT.ext
+  have hchkI : (env.checkValue (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩)).run =
+      .ret (.ok ()) := by
     rw [GlobalEnv.checkValue.eq_def]
     dsimp only [ensureElseUb]
     rw [hrep]; rfl
-  have hderefI : env.checkValueDerefLang (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩) =
-      ExceptT.mk (.ret (.ok ())) := by
-    apply ExceptT.ext
+  have hderefI : (env.checkValueDerefLang (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩)).run =
+      .ret (.ok ()) := by
     rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
+  have htrans : (env.transmuteLang (.Bool b) .Bool (.Int ⟨sg, ⟨1⟩⟩)).run =
+      .ret (.ok (.Int (if b then 1 else 0))) := by
+    unfold GlobalEnv.transmuteLang
+    dsimp only [Memory.T]
+    rw [liftPanic_lang_bind_ret _ hlayB, liftPanic_lang_bind_ret _ hlayI,
+      liftPanic_lang_bind_ret _
+        (rfl : (LayoutStrategy.Sized ⟨1⟩ Align.ONE).expectSize _ = .ret ⟨1⟩),
+      liftPanic_lang_bind_ret _
+        (rfl : (LayoutStrategy.Sized ⟨1⟩ Align.ONE).expectSize _ = .ret ⟨1⟩),
+      liftPanic_lang_bind_ret _ (rfl : assertM (Size.mk 1 == Size.mk 1) _ = .ret ()),
+      liftPanic_lang_bind_ret _ hencB,
+      liftPanic_lang_bind_ret _ hdecI,
+      liftResult_lang_bind_ok _ hchkI,
+      exceptT_bind_ok _ hderefI]
+    rfl
+  unfold GlobalEnv.evalUnOpLang GlobalEnv.evalCastOpLang
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ hlayB, liftPanic_lang_bind_ret _ hlayI,
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized ⟨1⟩ Align.ONE).expectSize _ = .ret ⟨1⟩),
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized ⟨1⟩ Align.ONE).expectSize _ = .ret ⟨1⟩)]
   have hszNe : (Size.mk 1 != Size.mk 1) = false := rfl
-  have hszEq : (Size.mk 1 == Size.mk 1) = true := rfl
-  simp only [hlayB, hlayI, hencB, bind_liftPanic_ret, ExceptT.bindCont,
-    LayoutStrategy.expectSize, Pure.pure, ExceptT.pure, ITree.pure, assertM,
-    hszNe, hszEq, Bool.false_eq_true, ↓reduceIte]
-  rw [hdecI]
-  simp only [bind_liftPanic_ret, ExceptT.bindCont, hchkI, bind_liftResult_ret, hderefI]
+  simp only [hszNe, Bool.false_eq_true, ↓reduceIte]
+  rw [exceptT_bind_ok _ htrans]
   rfl
 
 private theorem evalBinOpLang_int_eq
@@ -313,42 +247,30 @@ private theorem evalBinOpLang_int_eq
       · cases hpure
       · cases hpure
         refine ⟨hrep, ?_⟩
-        have hev : GlobalEnv.evalIntBinOp .AddUnchecked l r it1 =
-            ExceptT.mk (.ret (.ok (l + r))) := by
-          apply ExceptT.ext
-          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]
-          rw [hrep]; rfl
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-        rw [hev, bind_liftResult_ret]
-        dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure]
+        have hev : (GlobalEnv.evalIntBinOp .AddUnchecked l r it1).run = .ret (.ok (l + r)) := by
+          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]; rw [hrep]; rfl
+        rw [liftResult_lang_bind_ok _ hev]
+        dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
         rw [bringInBounds_of_canRepresent hrep]; rfl
   | SubUnchecked =>
       cases hrep : it1.canRepresent (l - r) <;> rw [hrep] at hpure
       · cases hpure
       · cases hpure
         refine ⟨hrep, ?_⟩
-        have hev : GlobalEnv.evalIntBinOp .SubUnchecked l r it1 =
-            ExceptT.mk (.ret (.ok (l - r))) := by
-          apply ExceptT.ext
-          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]
-          rw [hrep]; rfl
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-        rw [hev, bind_liftResult_ret]
-        dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure]
+        have hev : (GlobalEnv.evalIntBinOp .SubUnchecked l r it1).run = .ret (.ok (l - r)) := by
+          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]; rw [hrep]; rfl
+        rw [liftResult_lang_bind_ok _ hev]
+        dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
         rw [bringInBounds_of_canRepresent hrep]; rfl
   | MulUnchecked =>
       cases hrep : it1.canRepresent (l * r) <;> rw [hrep] at hpure
       · cases hpure
       · cases hpure
         refine ⟨hrep, ?_⟩
-        have hev : GlobalEnv.evalIntBinOp .MulUnchecked l r it1 =
-            ExceptT.mk (.ret (.ok (l * r))) := by
-          apply ExceptT.ext
-          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]
-          rw [hrep]; rfl
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-        rw [hev, bind_liftResult_ret]
-        dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure]
+        have hev : (GlobalEnv.evalIntBinOp .MulUnchecked l r it1).run = .ret (.ok (l * r)) := by
+          dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb]; rw [hrep]; rfl
+        rw [liftResult_lang_bind_ok _ hev]
+        dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
         rw [bringInBounds_of_canRepresent hrep]; rfl
   | Div =>
       cases hr0 : (r == 0) <;> rw [hr0] at hpure
@@ -357,15 +279,12 @@ private theorem evalBinOpLang_int_eq
         · cases hpure
         · cases hpure
           refine ⟨hrep, ?_⟩
-          have hev : GlobalEnv.evalIntBinOp .Div l r it1 =
-              ExceptT.mk (.ret (.ok (SpecInt.tdiv l r))) := by
-            apply ExceptT.ext
+          have hev : (GlobalEnv.evalIntBinOp .Div l r it1).run = .ret (.ok (SpecInt.tdiv l r)) := by
             dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb, Bind.bind, Pure.pure,
               ExceptT.bind, ExceptT.pure, ExceptT.mk, ExceptT.run]
             rw [hr0, hrep]; rfl
-          dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-          rw [hev, bind_liftResult_ret]
-          dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure]
+          rw [liftResult_lang_bind_ok _ hev]
+          dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
           rw [bringInBounds_of_canRepresent hrep]; rfl
       · cases hpure
   | DivExact =>
@@ -376,15 +295,13 @@ private theorem evalBinOpLang_int_eq
         · cases hmod : (SpecInt.tmod l r != 0) <;> rw [hmod] at hpure
           · cases hpure
             refine ⟨hrep, ?_⟩
-            have hev : GlobalEnv.evalIntBinOp .DivExact l r it1 =
-                ExceptT.mk (.ret (.ok (SpecInt.tdiv l r))) := by
-              apply ExceptT.ext
+            have hev : (GlobalEnv.evalIntBinOp .DivExact l r it1).run =
+                .ret (.ok (SpecInt.tdiv l r)) := by
               dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb, Bind.bind, Pure.pure,
                 ExceptT.bind, ExceptT.pure, ExceptT.mk, ExceptT.run]
               rw [hr0, hrep, hmod]; rfl
-            dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-            rw [hev, bind_liftResult_ret]
-            dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure]
+            rw [liftResult_lang_bind_ok _ hev]
+            dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
             rw [bringInBounds_of_canRepresent hrep]; rfl
           · cases hpure
       · cases hpure
@@ -395,15 +312,11 @@ private theorem evalBinOpLang_int_eq
         · cases hpure
         · cases hpure
           refine ⟨canRepresent_bringInBounds it1 (SpecInt.tmod l r) hsz1, ?_⟩
-          have hev : GlobalEnv.evalIntBinOp .Rem l r it1 =
-              ExceptT.mk (.ret (.ok (SpecInt.tmod l r))) := by
-            apply ExceptT.ext
+          have hev : (GlobalEnv.evalIntBinOp .Rem l r it1).run = .ret (.ok (SpecInt.tmod l r)) := by
             dsimp only [GlobalEnv.evalIntBinOp, ensureElseUb, Bind.bind, Pure.pure,
               ExceptT.bind, ExceptT.pure, ExceptT.mk, ExceptT.run]
             rw [hr0, hrep]; rfl
-          dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-          rw [hev, bind_liftResult_ret]
-          rfl
+          rw [liftResult_lang_bind_ok _ hev]; rfl
       · cases hpure
   | _ => cases hallow
 
@@ -500,7 +413,7 @@ private theorem evalValueLang_rel_helper
                     cases heval
                     refine ⟨rfl, fun {sh} hsim => ⟨trivial, fun hPost => ?_⟩⟩
                     obtain ⟨_, hwpL⟩ := hlFn hsim
-                    rw [Thread.evalValueLang.eq_def]
+                    rw [evalValueLang_binOp_eq]
                     apply LangDirectWp.bind
                     refine hwpL fun sh1 hm1 ha1 hi1 => ?_
                     have hsim1 : LocalSlotSim fn N0 rLocs fr.locals sh1.mem.memory :=
@@ -508,7 +421,6 @@ private theorem evalValueLang_rel_helper
                     obtain ⟨_, hwpR⟩ := hrFn hsim1
                     apply LangDirectWp.bind
                     refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                    apply LangDirectWp.bind
                     have hrelEq : (env.evalBinOpLang (.Rel rop)
                         (.Int l, .Int it1) (.Int r, .Int it2)).run =
                         .ret (.ok (.Bool b, .Bool)) := by
@@ -516,7 +428,7 @@ private theorem evalValueLang_rel_helper
                       dsimp only [Bind.bind, Pure.pure, ExceptT.bind, ExceptT.pure,
                         ExceptT.mk, ExceptT.run, ITree.bind, ITree.pure, ExceptT.bindCont]
                       rw [hrelOp]
-                    rw [hrelEq]
+                    rw [exceptT_bind_ok _ hrelEq]
                     exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
                 | _ => exact nomatch heval
             | _ => exact nomatch heval
@@ -544,7 +456,7 @@ private theorem evalValueLang_rel_helper
                       cases heval
                       refine ⟨rfl, fun {sh} hsim => ⟨trivial, fun hPost => ?_⟩⟩
                       obtain ⟨⟨_, hlm, _⟩, hwpL⟩ := hlFn hsim
-                      rw [Thread.evalValueLang.eq_def]
+                      rw [evalValueLang_binOp_eq]
                       apply LangDirectWp.bind
                       refine hwpL fun sh1 hm1 ha1 hi1 => ?_
                       have hsim1 : LocalSlotSim fn N0 rLocs fr.locals sh1.mem.memory :=
@@ -552,7 +464,6 @@ private theorem evalValueLang_rel_helper
                       obtain ⟨⟨_, hrm, _⟩, hwpR⟩ := hrFn hsim1
                       apply LangDirectWp.bind
                       refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                      apply LangDirectWp.bind
                       have hcmpPtr : GlobalEnv.comparePtr lp rp =
                           .ret (compare lp.thin_pointer.addr rp.thin_pointer.addr) := by
                         unfold GlobalEnv.comparePtr
@@ -563,12 +474,10 @@ private theorem evalValueLang_rel_helper
                           (.Ptr lp, .Ptr pt1) (.Ptr rp, .Ptr pt2)).run =
                           .ret (.ok (.Bool b, .Bool)) := by
                         unfold GlobalEnv.evalBinOpLang
-                        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-                        rw [hcmpPtr, bind_liftPanic_ret]
-                        dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk,
-                          ITree.pure]
-                        rw [hrelOp]
-                      rw [hrelEq]
+                        rw [liftPanic_lang_bind_ret _ hcmpPtr]
+                        dsimp only [Pure.pure, ExceptT.pure, ExceptT.mk, ExceptT.run]
+                        rw [hrelOp]; rfl
+                      rw [exceptT_bind_ok _ hrelEq]
                       exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
                 | _ => exact nomatch heval
             | _ => exact nomatch heval
@@ -634,7 +543,7 @@ theorem evalValueLang_wp
                               · simp only [h1, h2, h4, h8, ↓reduceDIte] at hof
                                 cases hof
                       refine ⟨rfl, fun _ => ⟨⟨hsz, hrep⟩, fun hPost => ?_⟩⟩
-                      rw [Thread.evalValueLang.eq_def]
+                      rw [evalValueLang_constant_eq]
                       exact hPost _ rfl rfl rfl
               | _ => exact nomatch hinfer
           | Bool b =>
@@ -643,7 +552,7 @@ theorem evalValueLang_wp
                   dsimp only [inferCoreExprTy, regEvalVal] at hinfer heval
                   cases hinfer; cases heval
                   refine ⟨rfl, fun _ => ⟨trivial, fun hPost => ?_⟩⟩
-                  rw [Thread.evalValueLang.eq_def]
+                  rw [evalValueLang_constant_eq]
                   exact hPost _ rfl rfl rfl
               | _ => exact nomatch hinfer
           | PointerWithoutProvenance addr =>
@@ -658,7 +567,7 @@ theorem evalValueLang_wp
                     rw [Bool.and_eq_true] at hcond
                     refine ⟨rfl, fun _ =>
                       ⟨⟨ptrType_beq_raw_none hcond.1, rfl, hcond.2⟩, fun hPost => ?_⟩⟩
-                    rw [Thread.evalValueLang.eq_def]
+                    rw [evalValueLang_constant_eq]
                     exact hPost _ rfl rfl rfl
               | _ => exact nomatch hinfer
           | _ => exact nomatch hinfer
@@ -670,9 +579,7 @@ theorem evalValueLang_wp
               · cases heval
               · cases hinfer; cases heval
                 refine ⟨rfl, fun _ => ⟨ty_beq_unit_right hu, fun hPost => ?_⟩⟩
-                rw [Thread.evalValueLang.eq_def]
-                dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-                rw [Thread.evalValueListLang.eq_def]
+                rw [evalValueLang_tuple_nil_eq]
                 exact hPost _ rfl rfl rfl
           | cons _ _ => exact nomatch hinfer
       | Load pe =>
@@ -694,15 +601,9 @@ theorem evalValueLang_wp
                     have hrt := hsim.hScalar nm eTy hinfer
                     have hvOk := hok v rfl
                     refine ⟨evalValWf_of_scalarValOk hrt hvOk, fun hPost => ?_⟩
-                    rw [Thread.evalValueLang.eq_def]
-                    apply LangDirectWp.bind
-                    have hpl := evalPlaceLang_local_eq pre fr st up env
-                      (hfunc.symm ▸ hinfer) hfGet
-                    rw [hpl]
-                    show LangDirectWp _ _ (do
-                      let v' ← env.placeLoadLang
-                        { ptr := ThinPointer.widen _ none, aligned := true } eTy
-                      pure ((v', eTy), _)).run sh
+                    rw [evalValueLang_load_eq,
+                      exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre fr st up env
+                        (hfunc.symm ▸ hinfer) hfGet)]
                     unfold GlobalEnv.placeLoadLang
                     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
                     apply LangDirectWp.bind
@@ -735,29 +636,22 @@ theorem evalValueLang_wp
                               obtain ⟨⟨hsz, _⟩, hwpA⟩ := hargFn hsim
                               have hrepNeg := canRepresent_bringInBounds it (-av) hsz
                               refine ⟨⟨hsz, hrepNeg⟩, fun hPost => ?_⟩
-                              rw [Thread.evalValueLang.eq_def]
+                              rw [evalValueLang_unOp_eq]
                               apply LangDirectWp.bind
                               refine hwpA fun sh1 hm1 ha1 hi1 => ?_
-                              apply LangDirectWp.bind
                               have hchkN : (env.checkValue (.Int (it.bringInBounds (-av)))
                                   (.Int it)).run = .ret (.ok ()) := by
                                 rw [GlobalEnv.checkValue.eq_def]
                                 dsimp only [ensureElseUb]; rw [hrepNeg]; rfl
                               have hunOp : (env.evalUnOpLang (.Int .Neg) (.Int av, .Int it)).run =
                                   .ret (.ok (.Int (it.bringInBounds (-av)), .Int it)) := by
-                                have hunwN : ResultPanicM.unwrapM
-                                    (env.checkValue (.Int (it.bringInBounds (-av))) (.Int it)) =
-                                    .ret () := by
-                                  unfold ResultPanicM.unwrapM ResultM.unwrapM; rw [hchkN]; rfl
-                                have hevN : GlobalEnv.evalIntUnOp .Neg av it =
-                                    ExceptT.mk (.ret (.ok (it.bringInBounds (-av)))) := rfl
                                 unfold GlobalEnv.evalUnOpLang
-                                dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-                                rw [hevN, bind_liftResult_ret]
-                                dsimp only [ExceptT.bindCont]
-                                rw [hunwN, bind_liftPanic_ret]
+                                rw [liftResult_lang_bind_ok _
+                                    (rfl : (GlobalEnv.evalIntUnOp .Neg av it).run =
+                                      .ret (.ok (it.bringInBounds (-av)))),
+                                  liftPanic_lang_bind_ret _ (resultPanicM_unwrapM_ok hchkN)]
                                 rfl
-                              rw [hunOp]
+                              rw [exceptT_bind_ok _ hunOp]
                               exact hPost sh1 hm1 ha1 hi1
                           | _ => exact nomatch heval
                     | _ => exact nomatch hinfer
@@ -792,11 +686,10 @@ theorem evalValueLang_wp
                                     refine ⟨rfl, fun {sh} hsim => ?_⟩
                                     obtain ⟨_, hwpA⟩ := hargFn hsim
                                     refine ⟨⟨Or.inl hsz1, hrepD⟩, fun hPost => ?_⟩
-                                    rw [Thread.evalValueLang.eq_def]
+                                    rw [evalValueLang_unOp_eq]
                                     apply LangDirectWp.bind
                                     refine hwpA fun sh1 hm1 ha1 hi1 => ?_
-                                    apply LangDirectWp.bind
-                                    rw [htrEq]
+                                    rw [exceptT_bind_ok _ htrEq]
                                     exact hPost sh1 hm1 ha1 hi1
                                 | _ => exact nomatch heval
                         | _ => exact nomatch hinfer
@@ -849,7 +742,7 @@ theorem evalValueLang_wp
                                           obtain ⟨hrepRes, hbinEq⟩ :=
                                             evalBinOpLang_int_eq env hsz1 hguard.2 hp
                                           refine ⟨⟨hsz1, hrepRes⟩, fun hPost => ?_⟩
-                                          rw [Thread.evalValueLang.eq_def]
+                                          rw [evalValueLang_binOp_eq]
                                           apply LangDirectWp.bind
                                           refine hwpL fun sh1 hm1 ha1 hi1 => ?_
                                           have hsim1 :
@@ -858,8 +751,7 @@ theorem evalValueLang_wp
                                           obtain ⟨_, hwpR⟩ := hrFn hsim1
                                           apply LangDirectWp.bind
                                           refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                                          apply LangDirectWp.bind
-                                          rw [hbinEq]
+                                          rw [exceptT_bind_ok _ hbinEq]
                                           exact hPost sh2 (hm2.trans hm1)
                                             (ha2.trans ha1) (hi2.trans hi1)
                                     | _ => exact nomatch heval
@@ -915,12 +807,12 @@ theorem storageDeadLang_wp
     LangDirectWp Post Amr (fr.storageDeadLang nm).run sh := by
   have hrt := hsim.hScalar nm ty hty
   rcases hrt.2 with ⟨sz, al, hlay, hlayM, _⟩
-  have hidx : fr.func.locals.indexAtM nm = .ret ty := by
-    unfold SpecMap.indexAtM; rw [hfunc, hty]; rfl
   unfold StackFrame.storageDeadLang
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-  simp only [hidx, hlayM, bind_liftPanic_ret, ExceptT.bindCont,
-    LayoutStrategy.expectSize, LayoutStrategy.expectAlign, Pure.pure, ExceptT.pure, ITree.pure]
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get (hfunc.symm ▸ hty)),
+    liftPanic_lang_bind_ret _ hlayM,
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al)]
   cases hr : rLocs.get nm with
   | none =>
       obtain ⟨hfRm, hsim'⟩ := localSlotSim_remove_none hsim hr
@@ -937,7 +829,6 @@ theorem storageDeadLang_wp
       have hrmEq : fr.locals.remove nm = (some ptr, (fr.locals.remove nm).2) :=
         Prod.ext hfRm rfl
       rw [hrmEq]
-      dsimp only [triggerMem, ITree.bind, ExceptT.bindCont]
       exact ⟨mm', hde, hPost _ rfl rfl hpre' hsim'⟩
 
 private theorem storageLiveLang_wp
@@ -964,12 +855,11 @@ private theorem storageLiveLang_wp
   unfold StackFrame.storageLiveLang
   apply LangDirectWp.bind
   refine storageDeadLang_wp hsim hpre hfunc hty fun sh1 ha1 hi1 hpre1 hsim1 => ?_
-  have hidx : fr.func.locals.indexAtM nm = .ret ty := by
-    unfold SpecMap.indexAtM; rw [hfunc, hty]; rfl
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, Memory.T]
-  simp only [hidx, hlayM, bind_liftPanic_ret, ExceptT.bindCont,
-    LayoutStrategy.expectSize, LayoutStrategy.expectAlign, Pure.pure, ExceptT.pure, ITree.pure,
-    triggerMem]
+  dsimp only [Memory.T]
+  rw [liftPanic_lang_bind_ret _ (specMap_indexAtM_of_get (hfunc.symm ▸ hty)),
+    liftPanic_lang_bind_ret _ hlayM,
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
+    liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectAlign _ = .ret al)]
   refine ⟨hvs, fun addr hal => ?_⟩
   obtain ⟨hpre2, hsim2⟩ := localSlotSim_alloc_fresh hsim1 hpre1 hty hlay hal
   have hsim2' := localSlotSim_congr_rLocs hsim2
@@ -999,9 +889,7 @@ private theorem incNextStmt_wp
             pure ((), { fr0 with next_stmt := fr0.next_stmt + 1 })
         pure self2 : LangStepM (BasicMem X86_64) (Thread (BasicMem X86_64)))).run
       sh := by
-  rw [mutateCurFrame_snoc_panic pre fr .Enabled up _ rfl]
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  rw [bind_liftPanic_ret]
+  rw [liftPanic_lang_bind_ret _ (mutateCurFrame_snoc_panic pre fr .Enabled up _ rfl)]
   exact hPost
 
 theorem evalStatementLang_wp
@@ -1089,8 +977,8 @@ theorem evalStatementLang_wp
               refine ⟨rfl, rfl, fun hPost => ?_⟩
               apply LangDirectWp.bind
               unfold Thread.evalStatementLang
-              apply LangDirectWp.bind
-              rw [evalPlaceLang_local_eq pre calleeFr .Enabled up env (hfunc.symm ▸ hty) hfGet]
+              rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up env
+                (hfunc.symm ▸ hty) hfGet)]
               exact incNextStmt_wp pre calleeFr up sh
                 (hPost _ sh rfl rfl hfunc rfl rfl rfl hpre hsim)
       | _ => exact nomatch hwf
@@ -1116,23 +1004,14 @@ theorem evalStatementLang_wp
                   refine ⟨rfl, rfl, fun hPost => ?_⟩
                   apply LangDirectWp.bind
                   unfold Thread.evalStatementLang
-                  apply LangDirectWp.bind
-                  rw [evalPlaceLang_local_eq pre calleeFr .Enabled up env
-                    (hfunc.symm ▸ hty) hfGet]
-                  show LangDirectWp _ _ ((do
-                    let val0 ← env.placeLoadLang
-                      { ptr := ThinPointer.widen _ none, aligned := true } ty
-                    let (val1, self2) ← th.retagValLang env val0 ty fn_entry
-                    env.placeStoreLang
-                      { ptr := ThinPointer.widen _ none, aligned := true } val1 ty
-                    pure self2 : LangStepM (BasicMem X86_64) _)).run sh
+                  rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up env
+                    (hfunc.symm ▸ hty) hfGet)]
                   unfold GlobalEnv.placeLoadLang GlobalEnv.placeStoreLang
                   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
                   apply LangDirectWp.bind
                   refine typedLoadLang_wp_of_slot env hk hrt hlay hlive hlen
                     (align_one_isAligned _) hdec hvOk fun nextId1 => ?_
-                  apply LangDirectWp.bind
-                  rw [retagValLang_of_scalarValOk th env fn_entry hrt hvOk]
+                  rw [exceptT_bind_ok _ (retagValLang_of_scalarValOk th env fn_entry hrt hvOk)]
                   apply LangDirectWp.bind
                   refine typedStoreLang_wp_of_slot env
                     (sh := { sh with mem := { sh.mem with next_access_id := nextId1 } })
@@ -1169,18 +1048,14 @@ theorem evalStatementLang_wp
               refine ⟨rfl, rfl, fun hPost => ?_⟩
               apply LangDirectWp.bind
               unfold Thread.evalStatementLang
-              apply LangDirectWp.bind
-              rw [evalPlaceLang_local_eq pre calleeFr .Enabled up env (hfunc.symm ▸ hty) hfGet]
-              show LangDirectWp _ _ ((do
-                if !true then throwUb _
-                let lay ← liftM (ty.layout X86_64)
-                let sz0 ← liftM (lay.expectSize "WF ensures deinits are sized")
-                deinitLang _ sz0 Align.ONE
-                pure th : LangStepM (BasicMem X86_64) _)).run sh
-              dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-              simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hlayM,
-                bind_liftPanic_ret, ExceptT.bindCont, LayoutStrategy.expectSize,
-                Pure.pure, ExceptT.pure, ITree.pure, deinitLang, triggerMem]
+              rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up env
+                (hfunc.symm ▸ hty) hfGet)]
+              simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [Memory.T]
+              rw [liftPanic_lang_bind_ret _ hlayM,
+                liftPanic_lang_bind_ret _
+                  (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz)]
+              unfold deinitLang
               have hrepLen :
                   (List.replicate sz.bytesNat (AbstractByte.Uninit (Prov := BasicProv))).length =
                   sz.raw := List.length_replicate ..
@@ -1231,15 +1106,10 @@ theorem evalStatementLang_wp
                     refine ⟨rfl, rfl, fun hPost => ?_⟩
                     apply LangDirectWp.bind
                     unfold Thread.evalStatementLang
-                    apply LangDirectWp.bind
-                    rw [evalPlaceLang_local_eq pre calleeFr .Enabled up env
-                      (hfunc.symm ▸ hty) hfGet]
+                    rw [exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre calleeFr .Enabled up env
+                      (hfunc.symm ▸ hty) hfGet)]
                     apply LangDirectWp.bind
                     refine hwpVal fun sh1 hm1 ha1 hi1 => ?_
-                    show LangDirectWp _ _ ((do
-                      env.placeStoreLang
-                        { ptr := ThinPointer.widen _ none, aligned := true } tv.val dstTy
-                      pure th : LangStepM (BasicMem X86_64) _)).run sh1
                     unfold GlobalEnv.placeStoreLang
                     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
                     apply LangDirectWp.bind

@@ -251,62 +251,6 @@ public section
 
 /-! ## 2. Basic `SpecMap`, `Ty`, `ScalarRoundTrip`, and `parseFn` Lemmas -/
 
-private theorem bind_liftPanic_nd_ret {α β : Type} (x : α)
-    (f : Except TerminationInfo α → SpecTree BasicProv (Except TerminationInfo β)) :
-    ITree.bind (liftM (m := PanicM) (n := NdResultM BasicProv) (ITree.ret x)) f =
-      f (.ok x) := rfl
-
-private theorem bind_liftPanic_res_ret {α β : Type} (x : α)
-    (f : Except TerminationInfo α → PanicM (Except TerminationInfo β)) :
-    ITree.bind (liftM (m := PanicM) (n := ResultPanicM) (ITree.ret x)) f =
-      f (.ok x) := rfl
-
-theorem bind_liftPanic_lang_ret {α β : Type} (x : α)
-    (f : Except TerminationInfo α →
-      ITree (LangStepSig (BasicMem X86_64)) (Except TerminationInfo β)) :
-    ITree.bind (liftM (m := PanicM) (n := LangStepM (BasicMem X86_64)) (ITree.ret x)) f =
-      f (.ok x) := rfl
-
-theorem bind_liftResult_nd_ok {α β : Type} (x : α)
-    (f : Except TerminationInfo α → SpecTree BasicProv (Except TerminationInfo β)) :
-    ITree.bind (liftM (m := ResultPanicM) (n := NdResultM BasicProv) (ITree.ret (.ok x))) f =
-      f (.ok x) := rfl
-
-theorem ty_decode_beq_congr {ty : Ty} (hrt : ScalarRoundTrip ty)
-    (inst1 inst2 : BEq BasicProv) (bs : List (AbstractByte BasicProv)) :
-    (@MiniRust.Ty.decode X86_64 inferInstance BasicProv inst1 ty bs).run =
-    (@MiniRust.Ty.decode X86_64 inferInstance BasicProv inst2 ty bs).run := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
-  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
-  · rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
-  · unfold MiniRust.unitTy
-    rw [MiniRust.Ty.decode.eq_def, MiniRust.Ty.decode.eq_def]
-    dsimp only [OptionT.run, OptionT.bind, OptionT.mk, Bind.bind, Pure.pure, OptionT.pure]
-    rw [MiniRust.Ty.decodeTupleFields.eq_def, MiniRust.Ty.decodeTupleFields.eq_def]
-
-theorem specMap_indexAtM_of_get {K V : Type} [Ord K] {m : SpecMap K V} {k : K} {v : V}
-    (h : m.get k = some v) : m.indexAtM k = .ret v := by
-  unfold SpecMap.indexAtM; rw [h]; rfl
-
-theorem specMap_indexAtM_of_none {K V : Type} [Ord K] {m : SpecMap K V} {k : K}
-    (h : m.get k = none) : m.indexAtM k = specPanic "Map::index_at: missing key" := by
-  unfold SpecMap.indexAtM; rw [h]; rfl
-
-private theorem checkAbiCompatibility_self_of_scalarRoundTrip {ty : Ty}
-    (hrt : ScalarRoundTrip ty) : checkAbiCompatibility ty ty = .ret true := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · rw [checkAbiCompatibility.eq_def]; rfl
-  · unfold MiniRust.unitTy
-    rw [checkAbiCompatibility.eq_def]
-    dsimp only [Option.isNone, assertM, Pure.pure, ITree.pure, Bind.bind, ITree.bind, List.length]
-    have hne : ((0 : Nat) != 0) = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte]
-    rw [checkFieldsAbi.eq_def]
-    rfl
-
 theorem scalarValOk_of_encode_ret {ty : Ty} {v : Value BasicProv}
     {bs : List (AbstractByte BasicProv)}
     (hrt : ScalarRoundTrip ty)
@@ -557,15 +501,12 @@ private theorem ndStepsTo_bind {α β : Type} {m : NdResultM BasicProv α}
     | error e => cases e <;> exact hr
   exact hf Q A (hm _ A hm')
 
-private theorem ndStepsTo_liftPanic_ret {α : Type} {p : PanicM α} {a : α}
-    (hp : p = .ret a) : NdStepsTo (liftM (m := PanicM) p) a := by
-  subst hp; exact ndStepsTo_ret rfl
-
-private theorem ndStepsTo_liftResultPanic_ok {α : Type} {r : ResultPanicM α} {a : α}
-    (hr : r.run = .ret (.ok a)) : NdStepsTo (liftM (m := ResultPanicM) r) a := by
-  apply ndStepsTo_ret
-  show ITree.liftPanic r.run = .ret (.ok a)
-  rw [hr]; rfl
+private theorem ndStepsTo_of_run_eq {α : Type} {m₁ m₂ : NdResultM BasicProv α} {a : α}
+    (h : m₁.run = m₂.run) (h2 : NdStepsTo m₂ a) : NdStepsTo m₁ a := by
+  intro Q A hwp
+  unfold NdResultMWp at hwp
+  rw [h] at hwp
+  exact h2 Q A hwp
 
 private theorem ndStepsTo_pickInt {distr : IntDistribution} {pred : Int → Bool} {addr : Int}
     (hpred : pred addr = true) :
@@ -664,60 +605,40 @@ theorem machineStepWp_singleThread
         | .error _ => False)
       (stepUntilYield tr0 shared0 pool0) := by
   intro tr0 shared0 pool0
-  unfold MachineStepWp Machine.step at hstep
-  have hany : (!(m.threads.any fun thread => thread.state == .Enabled)) = false := by
-    rw [hth, List.any_cons, hthEn]; rfl
-  rw [hany] at hstep
-  simp only [Bool.false_eq_true, ↓reduceIte] at hstep
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    Pure.pure, ExceptT.pure, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-    Functor.map, Function.comp, ITree.liftPanic, ITree.pure, ITree.bind, pickInt,
-    SpecTreeWp] at hstep
-  have hpick := hstep ⟨(0 : Int), by
-    dsimp only [ChoiceType.Carrier, SpecList.get?]
-    have h0 : (0 : Int).toNat = 0 := rfl
-    have hnot : ¬ ((0 : Int) < 0) := by decide
-    simp only [hnot, ↓reduceIte, h0, hth, List.getElem?_cons_zero, hthEn]
-    rfl⟩
-  cases pendOpt with
-  | some k =>
-      have hidxP : SpecList.indexAtM m.pending 0 = .ret (some k) := by
-        rw [hpend]; rfl
-      dsimp only [Function.comp, ITree.pure, ITree.bind, ExceptT.bindCont] at hpick
-      rw [hidxP, bind_liftPanic_nd_ret] at hpick
-      dsimp only [ExceptT.bindCont] at hpick
-      simp only [Machine.toSchedulerPool, Machine.toGlobalEnv, hth, hpend] at hpick
-      change SpecTreeWp _ (stepUntilYield k shared0 pool0 >>= _) at hpick
-      rw [SpecTreeWp.bind] at hpick
-      refine SpecTreeWp.mono ?_ hpick
-      intro r hr
-      cases r with
-      | ok p =>
-          rcases p with ⟨outcome, shared1, pool1⟩
-          cases outcome <;> exact hr
-      | error e => cases e <;> exact hr
-  | none =>
-      have hidxP : SpecList.indexAtM m.pending 0 = .ret none := by
-        rw [hpend]; rfl
-      have hidxT : SpecList.indexAtM m.threads 0 = .ret th := by
-        rw [hth]; rfl
-      dsimp only [Function.comp, ITree.pure, ITree.bind, ExceptT.bindCont] at hpick
-      rw [hidxP, bind_liftPanic_nd_ret] at hpick
-      dsimp only [ExceptT.bindCont] at hpick
-      rw [hidxT, bind_liftPanic_nd_ret] at hpick
-      dsimp only [ExceptT.bindCont] at hpick
-      simp only [Machine.toSchedulerPool, Machine.toGlobalEnv, hth, hpend] at hpick
-      change SpecTreeWp _
-        (stepUntilYield (expandNonAtomic (th.stepLang m.toGlobalEnv).run) shared0 pool0 >>= _)
-        at hpick
-      rw [SpecTreeWp.bind] at hpick
-      refine SpecTreeWp.mono ?_ hpick
-      intro r hr
-      cases r with
-      | ok p =>
-          rcases p with ⟨outcome, shared1, pool1⟩
-          cases outcome <;> exact hr
-      | error e => cases e <;> exact hr
+  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hthEn
+  unfold MachineStepWp at hstep
+  rw [hrun] at hstep
+  have hpred0 : pred 0 = true := by
+    rw [hpred 0, hth]; simp [SpecList.get?, hthEn]; rfl
+  have hpick := hstep ⟨0, hpred0⟩
+  have hidxP : SpecList.indexAtM m.pending 0 = .ret pendOpt := by rw [hpend]; rfl
+  dsimp only at hpick
+  rw [liftPanic_nd_bind_ret _ hidxP] at hpick
+  have hpoolEq : ({ m with active_thread := 0 } : Machine (BasicMem X86_64)).toSchedulerPool =
+      pool0 := by
+    unfold Machine.toSchedulerPool; simp only [hth, hpend]; rfl
+  have hstepTr :
+      SpecTreeWp
+        (fun | .ok m' => Next m' | .error .Abort => Amr | .error _ => False)
+        (ExceptT.mk (stepUntilYield tr0 shared0 pool0) >>= fun (outcome, shared1, pool1) =>
+          pure (commitStepOutcome m.toGlobalEnv outcome shared1 pool1)).run := by
+    cases pendOpt with
+    | some k =>
+        dsimp only [tr0] at hpick ⊢
+        rw [exceptT_pure_bind, hpoolEq] at hpick
+        exact hpick
+    | none =>
+        have hidxT : SpecList.indexAtM m.threads 0 = .ret th := by rw [hth]; rfl
+        dsimp only [tr0] at hpick ⊢
+        rw [liftPanic_nd_bind_ret _ hidxT, exceptT_pure_bind, hpoolEq] at hpick
+        exact hpick
+  change SpecTreeWp _ (stepUntilYield tr0 shared0 pool0 >>= _) at hstepTr
+  rw [SpecTreeWp.bind] at hstepTr
+  refine SpecTreeWp.mono ?_ hstepTr
+  intro r hr
+  cases r with
+  | ok p => exact hr
+  | error e => cases e <;> exact hr
 
 /-! ## 4. `RunLangWp` Bind & Memory Reduction Lemmas -/
 
@@ -731,9 +652,7 @@ theorem runLangWp_bind_ok {α : Type}
     (hwp : RunLangWp P Amr (m >>= f) shared pool) :
     RunLangWp P Amr (f a) shared pool := by
   unfold RunLangWp at hwp ⊢
-  change PendingWp P Amr (expandNonAtomic (ITree.bind m.run (ExceptT.bindCont f)))
-    shared pool at hwp
-  rw [hm] at hwp
+  rw [exceptT_bind_ok _ hm] at hwp
   exact hwp
 
 theorem runLangWp_bind_ub {α : Type}
@@ -745,9 +664,7 @@ theorem runLangWp_bind_ub {α : Type}
     (hm : m.run = .ret (.error (.Ub msg)))
     (hwp : RunLangWp P Amr (m >>= f) shared pool) : False := by
   unfold RunLangWp at hwp
-  change PendingWp P Amr (expandNonAtomic (ITree.bind m.run (ExceptT.bindCont f)))
-    shared pool at hwp
-  rw [hm] at hwp
+  rw [exceptT_bind_error _ hm] at hwp
   exact hwp
 
 theorem runLangWp_liftPanic_ret {α : Type}
@@ -759,8 +676,9 @@ theorem runLangWp_liftPanic_ret {α : Type}
     (hp : p = .ret a)
     (hwp : RunLangWp P Amr (liftM p >>= f) shared pool) :
     RunLangWp P Amr (f a) shared pool := by
-  subst hp
-  exact runLangWp_bind_ok rfl hwp
+  unfold RunLangWp at hwp ⊢
+  rw [liftPanic_lang_bind_ret _ hp] at hwp
+  exact hwp
 
 theorem runLangWp_liftPanic_panic {α : Type}
     {P : Thread (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
@@ -782,9 +700,9 @@ theorem runLangWp_liftResultPanic_ok {α : Type}
     (hr : r.run = .ret (.ok a))
     (hwp : RunLangWp P Amr (liftM r >>= f) shared pool) :
     RunLangWp P Amr (f a) shared pool := by
-  refine runLangWp_bind_ok ?_ hwp
-  show ITree.liftPanic r.run = .ret (.ok a)
-  rw [hr]; rfl
+  unfold RunLangWp at hwp ⊢
+  rw [liftResult_lang_bind_ok _ hr] at hwp
+  exact hwp
 
 /-- Step `triggerMem (.load ptr sz al .None)` across `beginNaLoad` (+ `.yield` + `endAccess`). -/
 theorem runLangWp_naLoad_slot
@@ -811,63 +729,43 @@ theorem runLangWp_naLoad_slot
       PoolSingle pool' ∧
       pool'.threads = pool.threads ∧
       RunLangWp P Amr (f (shared.mem.memory.allocations[k]'hk).data) shared' pool' := by
+  let ptr : ThinPointer BasicProv :=
+    ⟨(shared.mem.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩
   have hload := basicMem_memLoad_at_slot hk hlive hlen hal
   unfold RunLangWp at hwp
-  dsimp only [triggerMem, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    ITree.bind] at hwp
-  unfold expandNonAtomic at hwp
+  have hexp :
+      expandNonAtomic (triggerMem (M := BasicMem X86_64) (.load ptr sz al .None) >>= f).run =
+      .vis (.inr (.inl (.beginNaLoad ptr sz al))) (fun (bytes, tokOpt) =>
+        match tokOpt with
+        | some tok =>
+          .vis (.inl (.inr .yield)) fun () =>
+            .vis (.inr (.inl (.endAccess tok))) fun () => expandNonAtomic (f bytes).run
+        | none => expandNonAtomic (f bytes).run) :=
+    expandNonAtomic_load_none (M := BasicMem X86_64) ptr sz al (fun bs => (f bs).run)
+  rw [hexp] at hwp
   unfold PendingWp at hwp
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    ConcurrentMemory.beginNaLoad, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run,
-    ExceptT.bindCont, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-    Functor.map, Function.comp] at hwp
-  change SpecTreeWp _
-    (ITree.bind
-      (ITree.liftPanic
-        (ITree.bind (Memory.load shared.mem.memory _ sz al).run _))
-      _) at hwp
-  rw [hload] at hwp
-  by_cases hsz0 : sz.raw = 0
-  · have hszZ : sz.isZero = true := by unfold Size.isZero; simp [hsz0]
-    dsimp only [ITree.bind, ExceptT.bindCont] at hwp
-    rw [hszZ] at hwp
-    simp only [↓reduceIte, Pure.pure, ExceptT.pure, ExceptT.mk,
-      ITree.liftPanic, ITree.pure, ITree.bind, ExceptT.bindCont] at hwp
-    dsimp only [SpecTreeWp] at hwp
-    exact ⟨{ shared with mem := { shared.mem with memory := shared.mem.memory } },
-      pool, rfl, hact, hpool, rfl, hwp⟩
-  · have hszZ : sz.isZero = false := by
-      unfold Size.isZero; exact beq_eq_false_iff_ne.mpr hsz0
-    dsimp only [ITree.bind, ExceptT.bindCont] at hwp
-    rw [hszZ, hact] at hwp
-    simp only [Bool.false_eq_true, ↓reduceIte, List.any_nil, Pure.pure, ExceptT.pure,
-      ExceptT.mk, ITree.liftPanic, ITree.pure, ITree.bind, ExceptT.bindCont,
-      SpecList.push, List.nil_append] at hwp
-    dsimp only [SpecTreeWp] at hwp
-    unfold PendingWp at hwp
-    have hy := hwp hpool
-    unfold PendingWp at hy
-    dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-      ConcurrentMemory.endAccess, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run] at hy
-    simp only [List.any_cons, List.any_nil, beq_self_eq_true, Bool.or_false,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.filter_cons, List.filter_nil,
-      bne_self_eq_false, Pure.pure, ExceptT.pure, ExceptT.mk, ITree.pure] at hy
-    rw [bind_liftResult_nd_ok] at hy
-    dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk,
-      ITree.pure, SpecTreeWp] at hy
-    rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
-    let shared' : SharedMem (BasicMem X86_64) :=
-      { mem :=
-          { memory := shared.mem.memory
-            active_accesses := []
-            next_access_id := shared.mem.next_access_id + 1 }
-        intptrcast := shared.intptrcast }
-    let pendTr : PendingStep (BasicMem X86_64) :=
-      .vis (.inr (.inl (.endAccess shared.mem.next_access_id))) fun () =>
-        expandNonAtomic (f (shared.mem.memory.allocations[k]'hk).data).run
-    let pool' : SchedulerPool (BasicMem X86_64) :=
-      { pool with pending := [some pendTr] }
-    exact ⟨shared', pool', rfl, rfl, ⟨th0, some pendTr, hth0, hthEn0, rfl, hact0⟩, rfl, hy⟩
+  cases hszZ : sz.isZero with
+  | true =>
+      rw [handleRaceMemCastReq_beginNaLoad_zero hszZ hload] at hwp
+      dsimp only [SpecTreeWp] at hwp
+      exact ⟨{ shared with mem := { shared.mem with memory := shared.mem.memory } },
+        pool, rfl, hact, hpool, rfl, hwp⟩
+  | false =>
+      rw [handleRaceMemCastReq_beginNaLoad_pos (prov := (⟨Int.ofNat k⟩, ()))
+        hact hszZ rfl hload] at hwp
+      dsimp only [SpecTreeWp] at hwp
+      have hy := hwp hpool
+      unfold PendingWp at hy
+      rw [handleRaceMemCastReq_endAccess_singleton] at hy
+      dsimp only [SpecTreeWp] at hy
+      rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
+      let pendTr := mkEndAccessStep shared.mem.next_access_id
+        (expandNonAtomic (f (shared.mem.memory.allocations[k]'hk).data).run)
+      exact ⟨{ shared with mem :=
+          { memory := shared.mem.memory, active_accesses := [],
+            next_access_id := shared.mem.next_access_id + 1 } },
+        { pool with pending := [some pendTr] }, rfl, rfl,
+        ⟨th0, some pendTr, hth0, hthEn0, rfl, hact0⟩, rfl, hy⟩
 
 /-- Step `triggerMem (.store ptr bs al .None)` across `beginNaStore` (+ `.yield` + `endAccess`). -/
 theorem runLangWp_naStore_slot
@@ -896,74 +794,36 @@ theorem runLangWp_naStore_slot
       PoolSingle pool' ∧
       pool'.threads = pool.threads ∧
       RunLangWp P Amr (f ()) shared' pool' := by
+  let ptr : ThinPointer BasicProv :=
+    ⟨(shared.mem.memory.allocations[k]'hk).addr, some (⟨Int.ofNat k⟩, ())⟩
   have hstore := basicMem_memStore_at_slot hk hbsLen hlive hlen hal
-  have hfrom : (Size.fromBytes (SpecList.len bs)).unwrapM
-      "ConcurrentMemory.beginNaStore: negative bytes length" = .ret ⟨bs.length⟩ := by
-    have hfs : Size.fromBytes (SpecList.len bs) = some ⟨bs.length⟩ := by
-      unfold Size.fromBytes SpecList.len
-      have hnot : ¬ (Int.ofNat bs.length < 0) := by
-        simp only [Int.ofNat_eq_natCast]; omega
-      simp only [hnot, ↓reduceIte]; rfl
-    rw [hfs]; rfl
   unfold RunLangWp at hwp
-  dsimp only [triggerMem, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    ITree.bind] at hwp
-  unfold expandNonAtomic at hwp
+  rw [show expandNonAtomic (triggerMem (.store ptr bs al .None) >>= f).run = _ from
+    expandNonAtomic_store_none ptr bs al (fun () => (f ()).run)] at hwp
   unfold PendingWp at hwp
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    ConcurrentMemory.beginNaStore, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run,
-    ExceptT.bindCont, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-    Functor.map, Function.comp] at hwp
-  rw [hfrom] at hwp
-  change SpecTreeWp _
-    (ITree.bind
-      (ITree.liftPanic
-        (ITree.bind (Memory.store shared.mem.memory _ bs al).run _))
-      _) at hwp
-  rw [hstore] at hwp
-  by_cases hsz0 : bs.length = 0
-  · have hszZ : (Size.mk bs.length).isZero = true := by unfold Size.isZero; simp [hsz0]
-    dsimp only [ITree.bind, ExceptT.bindCont] at hwp
-    rw [hszZ] at hwp
-    simp only [↓reduceIte, Pure.pure, ExceptT.pure, ExceptT.mk,
-      ITree.liftPanic, ITree.pure, ITree.bind, ExceptT.bindCont] at hwp
-    dsimp only [SpecTreeWp] at hwp
-    refine ⟨_, pool, rfl, ?_, hpool, rfl, hwp⟩
-    exact hact
-  · have hszZ : (Size.mk bs.length).isZero = false := by
-      unfold Size.isZero; exact beq_eq_false_iff_ne.mpr hsz0
-    dsimp only [ITree.bind, ExceptT.bindCont] at hwp
-    rw [hszZ, hact] at hwp
-    simp only [Bool.false_eq_true, ↓reduceIte, List.any_nil, Pure.pure, ExceptT.pure,
-      ExceptT.mk, ITree.liftPanic, ITree.pure, ITree.bind, ExceptT.bindCont,
-      SpecList.push, List.nil_append] at hwp
-    dsimp only [SpecTreeWp] at hwp
-    unfold PendingWp at hwp
-    have hy := hwp hpool
-    unfold PendingWp at hy
-    dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-      ConcurrentMemory.endAccess, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run] at hy
-    simp only [List.any_cons, List.any_nil, beq_self_eq_true, Bool.or_false,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.filter_cons, List.filter_nil,
-      bne_self_eq_false, Pure.pure, ExceptT.pure, ExceptT.mk, ITree.pure] at hy
-    rw [bind_liftResult_nd_ok] at hy
-    dsimp only [ExceptT.bindCont, Pure.pure, ExceptT.pure, ExceptT.mk,
-      ITree.pure, SpecTreeWp] at hy
-    rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
-    let shared' : SharedMem (BasicMem X86_64) :=
-      { mem :=
-          { memory :=
-              ⟨shared.mem.memory.allocations.set k
-                { (shared.mem.memory.allocations[k]'hk) with data := bs }⟩
-            active_accesses := []
-            next_access_id := shared.mem.next_access_id + 1 }
-        intptrcast := shared.intptrcast }
-    let pendTr : PendingStep (BasicMem X86_64) :=
-      .vis (.inr (.inl (.endAccess shared.mem.next_access_id))) fun () =>
-        expandNonAtomic (f ()).run
-    let pool' : SchedulerPool (BasicMem X86_64) :=
-      { pool with pending := [some pendTr] }
-    exact ⟨shared', pool', rfl, rfl, ⟨th0, some pendTr, hth0, hthEn0, rfl, hact0⟩, rfl, hy⟩
+  cases hszZ : sz.isZero with
+  | true =>
+      rw [handleRaceMemCastReq_beginNaStore_zero hbsLen hszZ hstore] at hwp
+      dsimp only [SpecTreeWp] at hwp
+      refine ⟨_, pool, rfl, ?_, hpool, rfl, hwp⟩
+      exact hact
+  | false =>
+      rw [handleRaceMemCastReq_beginNaStore_pos (prov := (⟨Int.ofNat k⟩, ()))
+        hact hbsLen hszZ rfl hstore] at hwp
+      dsimp only [SpecTreeWp] at hwp
+      have hy := hwp hpool
+      unfold PendingWp at hy
+      rw [handleRaceMemCastReq_endAccess_singleton] at hy
+      dsimp only [SpecTreeWp] at hy
+      rcases hpool with ⟨th0, _, hth0, hthEn0, _, hact0⟩
+      let pendTr := mkEndAccessStep shared.mem.next_access_id (expandNonAtomic (f ()).run)
+      exact ⟨{ shared with mem :=
+          { memory := ⟨shared.mem.memory.allocations.set k
+              { (shared.mem.memory.allocations[k]'hk) with data := bs }⟩,
+            active_accesses := [],
+            next_access_id := shared.mem.next_access_id + 1 } },
+        { pool with pending := [some pendTr] }, rfl, rfl,
+        ⟨th0, some pendTr, hth0, hthEn0, rfl, hact0⟩, rfl, hy⟩
 
 /-- Step `triggerMem (.deallocate ptr .Stack sz al)` on live stack slot `k`. -/
 theorem runLangWp_dealloc_slot
@@ -989,32 +849,28 @@ theorem runLangWp_dealloc_slot
               ⟨shared.mem.memory.allocations.set k
                 { (shared.mem.memory.allocations[k]'hk) with live := false }⟩ } }
       pool := by
-  have hdealloc := basicMem_memDealloc_at_slot hk hlive hkind hlen hal
-  unfold RunLangWp at hwp
-  dsimp only [triggerMem, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    ITree.bind] at hwp
-  unfold expandNonAtomic at hwp
+  unfold RunLangWp at hwp ⊢
+  rw [show expandNonAtomic (triggerMem (.deallocate _ .Stack sz al) >>= f).run = _ from
+    expandNonAtomic_deallocate _ .Stack sz al (fun () => (f ()).run)] at hwp
   unfold PendingWp at hwp
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
-    SharedMem.handleMemReq, ConcurrentMemory.deallocate,
-    Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-    Functor.map, Function.comp] at hwp
-  change SpecTreeWp _
-    (ITree.bind
-      (ITree.liftPanic
-        (ITree.bind (Memory.deallocate shared.mem.memory _ .Stack sz al).run _))
-      _) at hwp
-  rw [hdealloc] at hwp
-  dsimp only [ITree.liftPanic, ITree.pure, ITree.bind, ExceptT.bindCont] at hwp
-  have hanyF : (shared.mem.active_accesses.any fun (_, other) =>
-      other.alloc_id == Memory.allocId (M := BasicMem X86_64) (⟨Int.ofNat k⟩, ())) =
-      false := by
-    rw [hact]; rfl
-  rw [hanyF] at hwp
-  simp only [Bool.false_eq_true, ↓reduceIte, Pure.pure, ExceptT.pure,
-    ExceptT.mk, ITree.pure, ITree.bind, ExceptT.bindCont] at hwp
-  dsimp only [SpecTreeWp] at hwp
+  rw [handleRaceMemCastReq_deallocate_of_empty hact
+    (basicMem_memDealloc_at_slot hk hlive hkind hlen hal)] at hwp
+  exact hwp
+
+/-- Step `triggerMem (.endCall ())` through `expandNonAtomic` and `handleRaceMemCastReq`. -/
+theorem runLangWp_endCall
+    {P : Thread (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
+      SchedulerPool (BasicMem X86_64) → Prop}
+    {Amr : Prop} {shared : SharedMem (BasicMem X86_64)}
+    {pool : SchedulerPool (BasicMem X86_64)}
+    {f : Unit → LangStepM (BasicMem X86_64) (Thread (BasicMem X86_64))}
+    (hwp : RunLangWp P Amr (triggerMem (.endCall ()) >>= f) shared pool) :
+    RunLangWp P Amr (f ()) shared pool := by
+  unfold RunLangWp at hwp ⊢
+  rw [show expandNonAtomic (triggerMem (.endCall ()) >>= f).run = _ from
+    expandNonAtomic_endCall () (fun () => (f ()).run)] at hwp
+  unfold PendingWp at hwp
+  rw [handleRaceMemCastReq_endCall] at hwp
   exact hwp
 
 /-- Step `triggerMem (.allocate .Stack sz al)` instantiating `pickInt` at `addr`. -/
@@ -1046,10 +902,12 @@ theorem runLangWp_alloc_slot
       { shared with mem :=
           { shared.mem with memory := ⟨shared.mem.memory.allocations ++ [newAlloc]⟩ } }
       pool := by
-  unfold RunLangWp at hwp
-  dsimp only [triggerMem, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-    ITree.bind] at hwp
-  unfold expandNonAtomic at hwp
+  unfold RunLangWp at hwp ⊢
+  have hexp :
+      expandNonAtomic (triggerMem (M := BasicMem X86_64) (.allocate .Stack sz al) >>= f).run =
+      .vis (.inr (.inl (.base (.allocate .Stack sz al)))) (fun p => expandNonAtomic (f p).run) :=
+    expandNonAtomic_allocate (M := BasicMem X86_64) .Stack sz al (fun p => (f p).run)
+  rw [hexp] at hwp
   unfold PendingWp at hwp
   dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq,
     SharedMem.handleMemReq, ConcurrentMemory.allocate, Memory.allocate, BasicMemory.allocate,
@@ -1431,18 +1289,11 @@ private theorem ndStepsTo_storageLive_fresh {pf : ParsedFn} {retSz : Size} {retA
   have hdead : (fr.storageDead cmem nm).run =
       .ret (.ok ({ fr with locals := (fr.locals.remove nm).2 }, cmem)) := by
     unfold StackFrame.storageDead
-    have hidxM := specMap_indexAtM_of_get htyFr
-    dsimp only [Memory.T, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-    rw [hidxM, bind_liftPanic_res_ret]
-    dsimp only [ExceptT.bindCont]
-    rw [hlay, bind_liftPanic_res_ret]
-    dsimp only [ExceptT.bindCont, LayoutStrategy.expectSize, LayoutStrategy.expectAlign,
-      Pure.pure, ITree.pure]
-    rw [bind_liftPanic_res_ret]
-    dsimp only [ExceptT.bindCont, LayoutStrategy.expectAlign, Pure.pure, ITree.pure]
-    rw [bind_liftPanic_res_ret]
-    dsimp only [ExceptT.bindCont]
-    rw [hrem1]
+    dsimp only [Memory.T]
+    rw [liftPanic_res_bind_ret _ (specMap_indexAtM_of_get htyFr),
+      liftPanic_res_bind_ret _ hlay,
+      liftPanic_res_bind_ret (p := LayoutStrategy.expectSize (.Sized sz al) _) _ rfl,
+      liftPanic_res_bind_ret (p := LayoutStrategy.expectAlign (.Sized sz al) _) _ rfl, hrem1]
     rfl
   let newAlloc : Allocation Unit Unit :=
     { data := List.replicate sz.raw .Uninit
@@ -1459,20 +1310,24 @@ private theorem ndStepsTo_storageLive_fresh {pf : ParsedFn} {retSz : Size} {retA
     { cmem with memory := ⟨cmem.memory.allocations ++ [newAlloc]⟩ }
   refine ⟨fr', cmem', ?_, rfl, rfl, rfl, rfl, rfl, hact, hsimIns⟩
   unfold StackFrame.storageLive
-  refine ndStepsTo_bind (ndStepsTo_liftResultPanic_ok hdead) ?_
-  dsimp only
-  refine ndStepsTo_bind (ndStepsTo_liftPanic_ret (specMap_indexAtM_of_get htyFr)) ?_
-  refine ndStepsTo_bind (ndStepsTo_liftPanic_ret hlay) ?_
-  refine ndStepsTo_bind (ndStepsTo_liftPanic_ret rfl) ?_
-  refine ndStepsTo_bind (ndStepsTo_liftPanic_ret rfl) ?_
-  unfold ConcurrentMemory.allocate
-  refine ndStepsTo_bind (a := (newPtr, cmem')) ?_ (by dsimp only; exact ndStepsTo_pure _)
-  refine ndStepsTo_bind (a := (newPtr, cmem'.memory)) ?_ (by dsimp only; exact ndStepsTo_pure _)
-  show NdStepsTo (BasicMemory.allocate cmem.memory .Stack sz al () ()) _
-  unfold BasicMemory.allocate
-  rw [hvalSz]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  exact ndStepsTo_bind (ndStepsTo_pickInt hpred) (ndStepsTo_pure _)
+  refine ndStepsTo_of_run_eq (m₂ := do
+    let (ptr, mem2) ← cmem.allocate .Stack sz al
+    let locals' := (fr.locals.remove nm).2.insertOnly nm ptr
+    pure ({ fr with locals := locals' }, mem2)) ?_ ?_
+  · dsimp only [Memory.T]
+    rw [liftResult_nd_bind_ok _ hdead,
+      liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get htyFr),
+      liftPanic_nd_bind_ret _ hlay,
+      liftPanic_nd_bind_ret (p := LayoutStrategy.expectSize (.Sized sz al) _) _ rfl,
+      liftPanic_nd_bind_ret (p := LayoutStrategy.expectAlign (.Sized sz al) _) _ rfl]
+  · unfold ConcurrentMemory.allocate
+    refine ndStepsTo_bind (a := (newPtr, cmem')) ?_ (by dsimp only; exact ndStepsTo_pure _)
+    refine ndStepsTo_bind (a := (newPtr, cmem'.memory)) ?_ (by dsimp only; exact ndStepsTo_pure _)
+    show NdStepsTo (BasicMemory.allocate cmem.memory .Stack sz al () ()) _
+    unfold BasicMemory.allocate
+    rw [hvalSz]
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact ndStepsTo_bind (ndStepsTo_pickInt hpred) (ndStepsTo_pure _)
 
 private theorem ndStepsTo_createFrame_storeArgs
     {pf : ParsedFn} {retSz : Size} {retAl : Align}
@@ -1533,53 +1388,24 @@ private theorem ndStepsTo_createFrame_storeArgs
                     injection hle with hse hae; subst hse hae
                     have halOk : al.isAligned (cm.memory.allocations[k]'hk).addr = true := by
                       rw [haddr]; exact slotAddr_aligned 32 idx al hal3
-                    have hstoreSlot := basicMem_memStore_at_slot hk hbsLen hlive hlen halOk
                     have hchk := checkValue_of_scalarValOk env0 hrt hvOk
-                    have hfrom : (Size.fromBytes (SpecList.len bs)).unwrapM
-                        "ConcurrentMemory.atomicStore: negative bytes length" =
-                        .ret ⟨bs.length⟩ := by
-                      have hfs : Size.fromBytes (SpecList.len bs) = some ⟨bs.length⟩ := by
-                        unfold Size.fromBytes SpecList.len
-                        have hnot : ¬ (Int.ofNat bs.length < 0) := by
-                          simp only [Int.ofNat_eq_natCast]; omega
-                        simp only [hnot, ↓reduceIte]; rfl
-                      rw [hfs]; rfl
+                    rcases cm with ⟨mm, act, next⟩
+                    dsimp only at cmAct hk hlive hlen halOk haddr hsim
+                    subst cmAct
                     let cmNext : ConcurrentMemory (BasicMem X86_64) :=
-                      { cm with memory :=
-                          ⟨cm.memory.allocations.set k
-                            { (cm.memory.allocations[k]'hk) with data := bs }⟩ }
-                    have htyped :
-                        ResultPanicM.unwrapM
-                          (env0.typedStore cm
-                            ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩
-                            v ty al .None) = .ret cmNext := by
-                      unfold ResultPanicM.unwrapM ResultM.unwrapM GlobalEnv.typedStore
-                      dsimp only [Memory.T, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-                      rw [hchk.2.1, bind_liftPanic_res_ret]
-                      simp only [ExceptT.bindCont, assertM, ↓reduceIte, Pure.pure, ITree.pure]
-                      rw [bind_liftPanic_res_ret]
-                      dsimp only [ExceptT.bindCont]
-                      rw [henc, bind_liftPanic_res_ret]
-                      dsimp only [ExceptT.bindCont, ConcurrentMemory.store,
-                        ConcurrentMemory.atomicStore, Bind.bind, ExceptT.bind,
-                        ExceptT.mk, ExceptT.run]
-                      rw [hfrom, bind_liftPanic_res_ret, ← haddr]
-                      dsimp only [ExceptT.bindCont]
-                      change ITree.bind
-                        (ITree.bind (Memory.store cm.memory _ bs al).run _) _ = _
-                      rw [hstoreSlot]
-                      dsimp only [ITree.bind, ExceptT.bindCont]
-                      cases (Size.mk bs.length).isZero
-                      · have hanyF : (cm.active_accesses.any fun (_, other) =>
-                            ({ ty := .Store, atomicity := .Atomic,
-                               alloc_id := Memory.allocId (M := BasicMem X86_64)
-                                 (⟨Int.ofNat k⟩, ()),
-                               addr := (cm.memory.allocations[k]'hk).addr,
-                               len := ⟨bs.length⟩ } : Access).races other) = false := by
-                          rw [cmAct]; rfl
-                        simp only [Bool.false_eq_true, ↓reduceIte, hanyF]
-                        rfl
-                      · rfl
+                      ⟨⟨mm.allocations.set k
+                        { (mm.allocations[k]'hk) with data := bs }⟩, [], next⟩
+                    have htypedRes :
+                        (env0.typedStore ⟨mm, [], next⟩
+                          ⟨slotAddr 32 idx, some (⟨Int.ofNat k⟩, ())⟩
+                          v ty al .None).run = .ret (.ok cmNext) := by
+                      unfold GlobalEnv.typedStore
+                      dsimp only [Memory.T]
+                      rw [liftPanic_res_bind_ret _ hchk.2.1,
+                        liftPanic_res_bind_ret (p := assertM true _) (a := ()) _ rfl,
+                        liftPanic_res_bind_ret _ henc]
+                      exact atomicStore_at_slot hk (by rw [haddr]) hbsLen hlive hlen halOk
+                    have htyped := resultPanicM_unwrapM_ok htypedRes
                     have hsimNext : FrameMemSim pf retSz retAl cLocs
                         (rLocs.insertOnly nm (some v)) cmNext.memory := by
                       refine frameMemSim_store hk hsim hty hlay? ?_ hbsLen hdecBs
@@ -1596,22 +1422,23 @@ private theorem ndStepsTo_createFrame_storeArgs
                     obtain ⟨cm', hrestStep, hact', hsim'⟩ :=
                       ndStepsTo_createFrame_storeArgs env0 cLocs rest vs' tys' cmNext
                         (rLocs.insertOnly nm (some v))
-                        (Nat.succ.inj hvl) (Nat.succ.inj htl) hrest hsomeRest cmAct hsimNext
+                        (Nat.succ.inj hvl) (Nat.succ.inj htl) hrest hsomeRest rfl hsimNext
                     refine ⟨cm', ?_, hact', hsim'⟩
                     dsimp only [List.zip_cons_cons, List.foldl_cons]
                     rw [List.forIn_cons]
                     refine ndStepsTo_bind (a := ForInStep.yield cmNext) ?_ hrestStep
-                    refine ndStepsTo_bind
-                      (ndStepsTo_liftPanic_ret (specMap_indexAtM_of_get hty)) ?_
-                    refine ndStepsTo_bind
-                      (ndStepsTo_liftPanic_ret
-                        (checkAbiCompatibility_self_of_scalarRoundTrip hrt)) ?_
-                    dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                    refine ndStepsTo_bind (ndStepsTo_liftPanic_ret hlay) ?_
-                    refine ndStepsTo_bind (ndStepsTo_liftPanic_ret rfl) ?_
-                    refine ndStepsTo_bind
-                      (ndStepsTo_liftPanic_ret (specMap_indexAtM_of_get hcGet)) ?_
-                    exact ndStepsTo_bind (ndStepsTo_liftPanic_ret htyped) (ndStepsTo_pure _)
+                    apply ndStepsTo_ret
+                    rw [liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hty),
+                      liftPanic_nd_bind_ret _
+                        (checkAbiCompatibility_self_of_scalarRoundTrip hrt)]
+                    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                    dsimp only [Memory.T]
+                    rw [liftPanic_nd_bind_ret _ hlay,
+                      liftPanic_nd_bind_ret
+                        (p := LayoutStrategy.expectAlign (.Sized sz al) _) _ rfl,
+                      liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hcGet),
+                      liftPanic_nd_bind_ret _ htyped]
+                    rfl
 
 theorem ndStepsTo_createFrame {pf : ParsedFn} {retTy : Ty}
     {retSz : Size} {retAl : Align}
@@ -1754,15 +1581,14 @@ theorem ndStepsTo_createFrame {pf : ParsedFn} {retTy : Ty}
       have hz : (args.zip argTys).length = pf.fn.args.length := by
         simp [List.length_zip, hArgsLen, hArgTysLen]
       rw [hz]; exact bne_self_eq_false _
+    refine ndStepsTo_of_run_eq ?_
+      (ndStepsTo_bind (f := fun mem3 => pure (frame2, mem3)) hstepStores (ndStepsTo_pure _))
     rw [hccNe]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    refine ndStepsTo_bind (ndStepsTo_liftPanic_ret (specMap_indexAtM_of_get hretTy)) ?_
-    refine ndStepsTo_bind
-      (ndStepsTo_liftPanic_ret (checkAbiCompatibility_self_of_scalarRoundTrip hRetRT)) ?_
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [hlenNe]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact ndStepsTo_bind hstepStores (ndStepsTo_pure _)
+    rw [liftPanic_nd_bind_ret _ (specMap_indexAtM_of_get hretTy),
+      liftPanic_nd_bind_ret _ (checkAbiCompatibility_self_of_scalarRoundTrip hRetRT)]
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hlenNe]
+    rfl
   · refine ⟨frame2, rfl, rfl, hact3, hfn2, hpop2, hbb2, hst2, hex2, ?_⟩
     unfold initRegFrame
     rw [hretTy]

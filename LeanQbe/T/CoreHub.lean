@@ -188,6 +188,7 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Examples
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneas
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasBase
 public import LeanQbe.T.Frontend.MiniRustSpec.RegToAeneasStmt
+public import LeanQbe.T.Frontend.MiniRustSpec.StepKit
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.All
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.EnumWfCheck
 public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Lang.LangStep
