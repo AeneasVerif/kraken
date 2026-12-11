@@ -79,7 +79,7 @@ theorem hostTraceToByte_operation_leakEvents [Kraken.Labels] (prof : CtProfile)
   | div _ _ _ => cases prof.divDiel <;> rfl
   | baseAlu | memLoad _ _ | memStore _ _ | condBranch _ _ _
   | uncondJump | indirectJump _ _ | fence | fenceI | trap
-  | atomic _ | csr _ | mret | wfi | cflush => rfl
+  | atomic _ | sc _ | csr _ | mret | wfi | cflush => rfl
 
 /-- Total functionalization of `PubRun` (`<= std3`), uniquely determined via `PubRun_det`. -/
 noncomputable def pubRunTrace [Host] (ps₀ : PubState)
