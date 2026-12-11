@@ -170,6 +170,67 @@ theorem hclkGlue_layout_checks :
 theorem qHclkGlue_wf : qHclkGlue.Wf :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 
+/-! ## 4. Functional Theorems: `ahb_size_bodge` & `axi_aw_bodge` (`<= std3`) -/
+
+/-- Exact case table of `ahb_size_bodge` and `axi_aw_bodge` (`bio_bdma.sv:1483-1521`)
+over arbitrary 32-bit `aw_addr` and 4-bit `w_strb`. -/
+theorem hclkGlue_ahb_size_bodge_spec (aw : BitVec 32) (stb : BitVec 4) (hready : BitVec 1) :
+    let out := HclkGlueOut.ofQ
+      (evalQFns qHclkGlue.body (HclkGlueIn.toQ
+        { peri_cdc_axil_aw_addr := aw, peri_cdc_axil_w_strb := stb, ahbm_hready := hready }))
+    let aligned := aw &&& 0xfffffffc#32
+    (stb = 0x1#4 → out.ahb_size_bodge = 0#3 ∧ out.axi_aw_bodge = aligned) ∧
+    (stb = 0x2#4 → out.ahb_size_bodge = 0#3 ∧ out.axi_aw_bodge = aligned + 1#32) ∧
+    (stb = 0x4#4 → out.ahb_size_bodge = 0#3 ∧ out.axi_aw_bodge = aligned + 2#32) ∧
+    (stb = 0x8#4 → out.ahb_size_bodge = 0#3 ∧ out.axi_aw_bodge = aligned + 3#32) ∧
+    (stb = 0x3#4 → out.ahb_size_bodge = 1#3 ∧ out.axi_aw_bodge = aligned) ∧
+    (stb = 0xc#4 → out.ahb_size_bodge = 1#3 ∧ out.axi_aw_bodge = aligned + 2#32) ∧
+    (stb = 0xf#4 → out.ahb_size_bodge = 2#3 ∧ out.axi_aw_bodge = aw) ∧
+    out.bridge_arsize = 2#2 ∧ out.ahbm_hsel = 1#1 ∧ out.ahbm_hreadym = hready := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+  · intro h; subst h
+    dsimp only [HclkGlueOut.ofQ, HclkGlueIn.toQ, HclkGlueIn.qtype, HclkGlueOut.qtype, evalQFns,
+      qHclkGlue, mkCombE, evalHclkGlue, evalAhbSizeBodge, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct, QType.interp]
+    exact ⟨by decide, rfl⟩
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue

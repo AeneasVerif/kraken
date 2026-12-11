@@ -472,6 +472,195 @@ theorem qCdcLevelToPulse_wf : qCdcLevelToPulse.Wf :=
 theorem qCdcL2pBank_wf : qCdcL2pBank.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
+/-! ## 6. Shared `BitVec` Evaluation Helpers & Functional Theorems (`<= std3`) -/
+
+/-- Extracting 1 bit at index `k` equals `BitVec.ofBool (x.getLsbD k)`. -/
+theorem extractLsb1_eq_ofBool {n : Nat} (x : BitVec n) (k : Nat) :
+    x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  have hj0 : j = 0 := by omega
+  subst hj0
+  simp
+
+/-- Extracting 1 bit at index `k` and testing `!= 0#1` equals `getLsbD k`. -/
+theorem extractLsb1_ne_zero {n : Nat} (x : BitVec n) (k : Nat) :
+    (x.extractLsb' k 1 != 0#1) = x.getLsbD k := by
+  rw [extractLsb1_eq_ofBool]
+  cases x.getLsbD k <;> rfl
+
+theorem bv1_ofBool_ne_zero (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
+  cases b <;> rfl
+
+theorem bv1_and_ne_zero (a b : BitVec 1) :
+    ((a &&& b) != 0#1) = ((a != 0#1) && (b != 0#1)) := by
+  revert a b; decide
+
+theorem bv1_or_ne_zero (a b : BitVec 1) :
+    ((a ||| b) != 0#1) = ((a != 0#1) || (b != 0#1)) := by
+  revert a b; decide
+
+theorem bv1_not_ne_zero (a : BitVec 1) :
+    ((BitVec.ofBool (a == 0#1)) != 0#1) = !(a != 0#1) := by
+  revert a; decide
+
+theorem bv1_ne_zero_eq_getLsbD0 (a : BitVec 1) : (a != 0#1) = a.getLsbD 0 := by
+  revert a; decide
+
+/-- Denotational step equation for `qSccFf w` over arbitrary state and inputs. -/
+theorem qSccFf_step_eq (w : Nat) (st : SccFfState w) (inp : SccFfIn w) :
+    let res := (qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)
+    let q_sc := (inp.set &&& ~~~inp.clr) ||| (st.q &&& ~~~(inp.set ^^^ inp.clr))
+    let q_body := (inp.clobber &&& inp.value) ||| (~~~inp.clobber &&& q_sc)
+    let q_next := if inp.reset_n == 0#1 then 0#w else q_body
+    SccFfState.ofQ w res.1 = { q := q_next } ∧
+    SccFfOut.ofQ w res.2 = { q := st.q } := by
+  have hnot : (BitVec.ofBool (inp.reset_n == 0#1) != 0#1) = (inp.reset_n == 0#1) := by
+    cases h : (inp.reset_n == 0#1) <;> rfl
+  constructor
+  · change SccFfState.mk
+      (if (BitVec.ofBool (inp.reset_n == 0#1) != 0#1) = true then 0#w
+       else (inp.clobber &&& inp.value) |||
+         (~~~inp.clobber &&& ((inp.set &&& ~~~inp.clr) ||| (st.q &&& ~~~(inp.set ^^^ inp.clr)))))
+      = _
+    rw [hnot]
+  · rfl
+
+/-- Asynchronous active-low reset of `scc_ff`: `reset_n = 0` drives next `q` to `0#w`. -/
+theorem qSccFf_reset (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
+    (hrst : inp.reset_n = 0#1) :
+    (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q =
+      0#w := by
+  have h := (qSccFf_step_eq w st inp).1
+  rw [h]
+  simp [hrst]
+
+/-- Per-bit functional specification of `scc_ff` (`reset_n = 1`):
+`clobber[i]` loads `value[i]`; else `set[i] ∧ ¬clr[i]` sets `1`;
+else `¬set[i] ∧ clr[i]` clears `0`; else (including simultaneous `set[i] = clr[i] = 1`) holds. -/
+theorem qSccFf_step_bit (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
+    (hrst : inp.reset_n = 1#1) (i : Nat) (hi : i < w) :
+    (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q.getLsbD i =
+      if inp.clobber.getLsbD i then inp.value.getLsbD i
+      else if inp.set.getLsbD i && !inp.clr.getLsbD i then true
+      else if !inp.set.getLsbD i && inp.clr.getLsbD i then false
+      else st.q.getLsbD i := by
+  have h := (qSccFf_step_eq w st inp).1
+  rw [h]
+  simp only [hrst, beq_iff_eq, BitVec.reduceEq, ↓reduceIte]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hi,
+    decide_true, Bool.true_and]
+  cases inp.clobber.getLsbD i <;> cases inp.value.getLsbD i <;>
+    cases inp.set.getLsbD i <;> cases inp.clr.getLsbD i <;> cases st.q.getLsbD i <;> rfl
+
+/-- Vector-level `scc_ff` step when `reset_n = 1` and `clobber = 0` (all 3 `bio_bdma` instances). -/
+theorem qSccFf_step_no_clobber (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
+    (hrst : inp.reset_n = 1#1) (hclob : inp.clobber = 0#w) :
+    (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q =
+      (inp.set &&& ~~~inp.clr) ||| (st.q &&& ~~~(inp.set ^^^ inp.clr)) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [qSccFf_step_bit w st inp hrst i hi]
+  simp only [hclob, BitVec.getLsbD_zero, Bool.false_eq_true, ↓reduceIte,
+    BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hi,
+    decide_true, Bool.true_and]
+  cases inp.set.getLsbD i <;> cases inp.clr.getLsbD i <;> cases st.q.getLsbD i <;> rfl
+
+/-- Simultaneous `set[i] = true` and `clr[i] = true` (with `clobber[i] = false`) holds `q[i]`. -/
+theorem qSccFf_simultaneous_set_clr_holds (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
+    (hrst : inp.reset_n = 1#1) (i : Nat) (hi : i < w)
+    (hclob : inp.clobber.getLsbD i = false)
+    (hset : inp.set.getLsbD i = true) (hclr : inp.clr.getLsbD i = true) :
+    (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q.getLsbD i =
+      st.q.getLsbD i := by
+  rw [qSccFf_step_bit w st inp hrst i hi, hclob, hset, hclr]
+  rfl
+
+/-- Exact priority semantics of `qPriorityDemux4Mod w` (`stb[0]` highest → `stb[3]` lowest). -/
+theorem qPriorityDemux4_eval (w : Nat) (stb : BitVec 4) (d0 d1 d2 d3 : BitVec w) :
+    let inp : PriorityDemux4In w :=
+      { stb := stb, data_in := .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) }
+    (PriorityDemuxOut.ofQ w
+      (evalQFns (qPriorityDemux4Mod w).body (PriorityDemux4In.toQ w inp))).data_out =
+      if stb.getLsbD 0 then d0
+      else if stb.getLsbD 1 then d1
+      else if stb.getLsbD 2 then d2
+      else if stb.getLsbD 3 then d3
+      else 0#w := by
+  change (if (stb.extractLsb' 0 1 != 0#1) = true then d0
+          else if (stb.extractLsb' 1 1 != 0#1) = true then d1
+          else if (stb.extractLsb' 2 1 != 0#1) = true then d2
+          else if (stb.extractLsb' 3 1 != 0#1) = true then d3
+          else 0#w) = _
+  rw [extractLsb1_ne_zero stb 0, extractLsb1_ne_zero stb 1,
+      extractLsb1_ne_zero stb 2, extractLsb1_ne_zero stb 3]
+
+/-- Exact priority semantics of `qPriorityDemux5Mod w` (`stb[0]` highest → `stb[4]` lowest). -/
+theorem qPriorityDemux5_eval (w : Nat) (stb : BitVec 5) (d0 d1 d2 d3 d4 : BitVec w) :
+    let inp : PriorityDemux5In w :=
+      { stb := stb, data_in := .cons d0 (.cons d1 (.cons d2 (.cons d3 (.cons d4 .nil)))) }
+    (PriorityDemuxOut.ofQ w
+      (evalQFns (qPriorityDemux5Mod w).body (PriorityDemux5In.toQ w inp))).data_out =
+      if stb.getLsbD 0 then d0
+      else if stb.getLsbD 1 then d1
+      else if stb.getLsbD 2 then d2
+      else if stb.getLsbD 3 then d3
+      else if stb.getLsbD 4 then d4
+      else 0#w := by
+  change (if (stb.extractLsb' 0 1 != 0#1) = true then d0
+          else if (stb.extractLsb' 1 1 != 0#1) = true then d1
+          else if (stb.extractLsb' 2 1 != 0#1) = true then d2
+          else if (stb.extractLsb' 3 1 != 0#1) = true then d3
+          else if (stb.extractLsb' 4 1 != 0#1) = true then d4
+          else 0#w) = _
+  rw [extractLsb1_ne_zero stb 0, extractLsb1_ne_zero stb 1,
+      extractLsb1_ne_zero stb 2, extractLsb1_ne_zero stb 3,
+      extractLsb1_ne_zero stb 4]
+
+/-- Self-strobed 1-bit 4-way `priority_demux` (as instantiated 128× in `bio_bdma` GPIO logic)
+collapses identically to the 4-way OR of `(valid[i] && req[i])`. -/
+theorem priorityDemux1x4_selfStrobe_eq_or (v0 v1 v2 v3 r0 r1 r2 r3 : Bool) :
+    let stb : BitVec 4 :=
+      BitVec.ofBool (v3 && r3) ++ BitVec.ofBool (v2 && r2) ++
+      BitVec.ofBool (v1 && r1) ++ BitVec.ofBool (v0 && r0)
+    let inp : PriorityDemux4In 1 := {
+      stb := stb,
+      data_in := .cons (BitVec.ofBool r0) (.cons (BitVec.ofBool r1)
+        (.cons (BitVec.ofBool r2) (.cons (BitVec.ofBool r3) .nil)))
+    }
+    (PriorityDemuxOut.ofQ 1
+      (evalQFns qPriorityDemux1x4.body (PriorityDemux4In.toQ 1 inp))).data_out =
+      BitVec.ofBool ((v0 && r0) || (v1 && r1) || (v2 && r2) || (v3 && r3)) := by
+  cases v0 <;> cases v1 <;> cases v2 <;> cases v3 <;>
+    cases r0 <;> cases r1 <;> cases r2 <;> cases r3 <;> rfl
+
+/-- `cdc_level_to_pulse` single-cycle pulse on `aclk` after a rising edge of `in_a`
+(settled low `in_a_d = 0, pulse = 0` → `in_a = 1` for 3 fast ticks while `tick_a = 0`):
+outputs `out_b = 0` on cycles 0 and 1, `out_b = 1` on cycle 2, and `out_b = 0` on cycle 3. -/
+theorem qCdcLevelToPulse_rising_edge_pulse (rst0 rst1 rst2 rst3 : BitVec 1) :
+    let s0 : CdcL2pState := { slow := { in_a_d := 0#1 }, fast := { pulse := 0#3 } }
+    let i0 : CdcL2pIn := { reset := rst0, tick_a := 0#1, tick_faster := 1#1, in_a := 1#1 }
+    let i1 : CdcL2pIn := { reset := rst1, tick_a := 0#1, tick_faster := 1#1, in_a := 1#1 }
+    let i2 : CdcL2pIn := { reset := rst2, tick_a := 0#1, tick_faster := 1#1, in_a := 1#1 }
+    let i3 : CdcL2pIn := { reset := rst3, tick_a := 0#1, tick_faster := 1#1, in_a := 1#1 }
+    let r0 := qCdcLevelToPulse.stepFn (CdcL2pState.toQ s0) (CdcL2pIn.toQ i0)
+    let r1 := qCdcLevelToPulse.stepFn r0.1 (CdcL2pIn.toQ i1)
+    let r2 := qCdcLevelToPulse.stepFn r1.1 (CdcL2pIn.toQ i2)
+    let r3 := qCdcLevelToPulse.stepFn r2.1 (CdcL2pIn.toQ i3)
+    (CdcL2pOut.ofQ r0.2).out_b = 0#1 ∧
+    (CdcL2pOut.ofQ r1.2).out_b = 0#1 ∧
+    (CdcL2pOut.ofQ r2.2).out_b = 1#1 ∧
+    (CdcL2pOut.ofQ r3.2).out_b = 0#1 := by
+  revert rst0 rst1 rst2 rst3
+  decide
+
+/-- `ICG` functional-mode (`cmatpg = 0`) core tick equivalence: core `j` ticks on an `aclk` edge
+iff `aclkTick = 1` and `stall = 0`. -/
+theorem icgCoreTickFunc_iff (aclkTick stall : BitVec 1) :
+    icgCoreTickFunc aclkTick stall = 1#1 ↔ aclkTick = 1#1 ∧ stall = 0#1 := by
+  revert aclkTick stall
+  decide
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims

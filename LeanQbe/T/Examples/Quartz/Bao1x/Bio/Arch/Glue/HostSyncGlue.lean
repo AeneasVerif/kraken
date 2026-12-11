@@ -317,6 +317,73 @@ theorem qDmaReqEventGlue_wf : qDmaReqEventGlue.Wf :=
 theorem qHostMemRdataMux_wf : qHostMemRdataMux.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
+/-! ## 6. Functional Theorems (`<= std3`) -/
+
+/-- `a_restart` is a 3-cycle `aclk` delay of host `restart` (`bio_bdma.sv:447-449`). -/
+theorem hostAclkSync_restart_3cycle_delay
+    (st0 : HostAclkSyncState) (inp0 inp1 inp2 : HostAclkSyncIn) :
+    let r0 := qHostAclkSync.stepFn (HostAclkSyncState.toQ st0) (HostAclkSyncIn.toQ inp0)
+    let r1 := qHostAclkSync.stepFn r0.1 (HostAclkSyncIn.toQ inp1)
+    let r2 := qHostAclkSync.stepFn r1.1 (HostAclkSyncIn.toQ inp2)
+    (HostAclkSyncState.ofQ r2.1).a_restart = inp0.restart := by
+  rfl
+
+/-- Word-reversed `sr_evstat` gating (`bio_bdma.sv:603-604`):
+`sr_evstat[e] = dmareq[(5 - e)*32 +: 32] &&& cr_evmap[e]` for all `e ∈ 0..5`. -/
+theorem dmaReqEvent_sr_evstat_word_reversal
+    (st : DmaReqEventState) (dmareq : BitVec 192)
+    (m0 m1 m2 m3 m4 m5 : BitVec 32) :
+    let evmap : QVec (BitVec 32) 6 :=
+      .cons m0 (.cons m1 (.cons m2 (.cons m3 (.cons m4 (.cons m5 .nil)))))
+    let out := DmaReqEventOut.ofQ
+      (qDmaReqEventGlue.stepFn (DmaReqEventState.toQ st)
+        (DmaReqEventIn.toQ { dmareq := dmareq, cr_evmap := evmap })).2
+    out.sr_evstat =
+      .cons (dmareq.extractLsb' 160 32 &&& m0)
+      (.cons (dmareq.extractLsb' 128 32 &&& m1)
+      (.cons (dmareq.extractLsb' 96 32 &&& m2)
+      (.cons (dmareq.extractLsb' 64 32 &&& m3)
+      (.cons (dmareq.extractLsb' 32 32 &&& m4)
+      (.cons (dmareq.extractLsb' 0 32 &&& m5) .nil))))) := by
+  rfl
+
+/-- `HostMemRdataMux` captures `host_mem_rdata_capture[0..3]` with fixed priority `0 > 1 > 2 > 3`
+and holds `st.host_mem_rdata` when `host_mem_rd = 0#4` (`bio_bdma.sv:1691-1701`). -/
+theorem hostMemRdataMux_priority (st : HostMemRdataState) (rd : BitVec 4)
+    (c0 c1 c2 c3 : BitVec 32) :
+    let inp : HostMemRdataIn := {
+      host_mem_rd := rd,
+      host_mem_rdata_capture := .cons c0 (.cons c1 (.cons c2 (.cons c3 .nil)))
+    }
+    let next := HostMemRdataState.ofQ
+      (qHostMemRdataMux.stepFn (HostMemRdataState.toQ st) (HostMemRdataIn.toQ inp)).1
+    next.host_mem_rdata =
+      if rd.getLsbD 0 then c0
+      else if rd.getLsbD 1 then c1
+      else if rd.getLsbD 2 then c2
+      else if rd.getLsbD 3 then c3
+      else st.host_mem_rdata := by
+  have hbit (k : Nat) : (rd.extractLsb' k 1 != 0#1) = rd.getLsbD k := by
+    have h : rd.extractLsb' k 1 = BitVec.ofBool (rd.getLsbD k) := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      have hj0 : j = 0 := by omega
+      subst hj0; simp
+    rw [h]; cases rd.getLsbD k <;> rfl
+  let inp0 := HostMemRdataIn.mk rd (.cons c0 (.cons c1 (.cons c2 (.cons c3 .nil))))
+  have hnext :
+      (HostMemRdataState.ofQ
+        (qHostMemRdataMux.stepFn (HostMemRdataState.toQ st)
+          (HostMemRdataIn.toQ inp0)).1).host_mem_rdata =
+      (if (rd.extractLsb' 0 1 != 0#1) = true then c0
+       else if (rd.extractLsb' 1 1 != 0#1) = true then c1
+       else if (rd.extractLsb' 2 1 != 0#1) = true then c2
+       else if (rd.extractLsb' 3 1 != 0#1) = true then c3
+       else st.host_mem_rdata) := rfl
+  dsimp only [inp0] at hnext
+  dsimp only
+  rw [hnext, hbit 0, hbit 1, hbit 2, hbit 3]
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue
