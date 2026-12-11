@@ -86,41 +86,6 @@ theorem dite_opt_imp {α : Type _} {c : Prop} [Decidable c]
   · rw [dite_eq_left hc] at h; exact ht hc h
   · rw [dite_eq_right hc] at h; exact he hc h
 
-/-- Shared `String.Pos.Raw.*` / cursor WP body factored for splitter-free `retTy`/`globalsPres`. -/
-@[expose] def hStrPosOpBody (op : BitVec 64) (rw : Nat) (ws wi we : Word)
-    (K : HPost) (X : HXPost) (σ : HState) : Prop :=
-  match ws.toBV64?, wi.toBV64?, we.toBV64? with
-  | some s, some idxV, some endV =>
-    ∃ (k : Nat) (hk : k < σ.objs.length),
-      let sObj := σ.objs[k]'hk
-      let objs := σ.objs.eraseIdx k
-      sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ objs, o.Wf) ∧
-      let bs := strPayload sObj
-      if op = 3#64 then
-        let range := strPosExtractRange bs idxV endV
-        let (b, e) := (range.1, range.2)
-        let sub := if b < e then (bs.take e).drop b else []
-        let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-        canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-        ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-          let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-          StrCanon rObj → K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-      else if op = 1#64 ∧ ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
-        let nextK (newLimbs : List (BitVec 64)) : Prop :=
-          if 33554429 < newLimbs.length then X panicCapCode σ
-          else
-            canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
-            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-              let rObj := mkMpzObj r 1#32 newLimbs
-              MpzCanon rObj →
-              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-        if (idxV &&& 1#64) = 0#64 then
-          ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
-            nextK (mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
-        else nextK [0x8000000000000000#64]
-      else K ⟨.bits rw, (strPosOpVal op bs idxV endV).setWidth rw⟩ σ
-  | _, _, _ => False
-
 /-! ## 2. Tactic Syntax -/
 
 /-- Reduce `Option`/`List`/`Bool` matchers and `_sparseCasesOn_*` without realizing splitters. -/

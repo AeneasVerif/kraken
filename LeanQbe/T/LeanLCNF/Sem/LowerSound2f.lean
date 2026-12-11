@@ -594,7 +594,7 @@ private theorem hBaExt_other_false {op : String} {ws : List Word}
     (h6a : op ≠ "set!") (h6b : op ≠ "set") (h6c : op ≠ "uset")
     (h8a : op ≠ "beq") (h8b : op ≠ "decEq") (h8c : op ≠ "decidableLT") (h8d : op ≠ "compare")
     (hwp : HByteArrayPrimExtWp op ws K X σ) : False := by
-  unfold HByteArrayPrimExtWp HByteArrayPrimExtWp.match_3 at hwp
+  unfold HByteArrayPrimExtWp HByteArrayPrimExtWp.match_1 at hwp
   dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
   revert hwp
   repeat first
@@ -1223,105 +1223,6 @@ private theorem hStrExt_compare {w1 w2 : Word} {K : HPost} {X : HXPost} {σ : HS
           ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
             K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
       | _, _ => False := rfl
-
-private theorem hStrExt_other_false {parts : List String} {ws : List Word}
-    {K : HPost} {X : HXPost} {σ : HState}
-    (h1 : parts ≠ ["toListImpl"] ∧ parts ≠ ["data"])
-    (h2 : parts ≠ ["ofList"] ∧ parts ≠ ["mk"])
-    (h3 : parts ≠ ["push"])
-    (h4 : parts ≠ ["compare"])
-    (h5 : parts ≠ ["get"] ∧ parts ≠ ["get!"] ∧ parts ≠ ["Internal", "get"] ∧
-      parts ≠ ["Pos", "Raw", "get"] ∧ parts ≠ ["Pos", "Raw", "get!"])
-    (h6 : parts ≠ ["get'"] ∧ parts ≠ ["decodeChar"] ∧ parts ≠ ["Pos", "Raw", "get'"])
-    (h7 : parts ≠ ["next"] ∧ parts ≠ ["Internal", "next"] ∧ parts ≠ ["Pos", "Raw", "next"])
-    (h8 : parts ≠ ["Pos", "next"] ∧ parts ≠ ["Pos", "Raw", "next'"])
-    (h9 : parts ≠ ["atEnd"] ∧ parts ≠ ["Internal", "atEnd"] ∧ parts ≠ ["Pos", "Raw", "atEnd"])
-    (h10 : parts ≠ ["getUTF8Byte"] ∧ parts ≠ ["getUtf8Byte"] ∧
-      parts ≠ ["Internal", "getUTF8Byte"])
-    (h11 : parts ≠ ["Pos", "Raw", "isValid"])
-    (h12 : parts ≠ ["extract"] ∧ parts ≠ ["Internal", "extract"] ∧
-      parts ≠ ["Pos", "Raw", "extract"])
-    (hwp : HStringPrimExtWp parts ws K X σ) : False := by
-  unfold HStringPrimExtWp HStringPrimExtWp.match_3 at hwp
-  rcases parts with _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩
-  · dsimp only [isPrimName._sparseCasesOn_1] at hwp
-  · simp only [ne_eq, List.cons.injEq, and_true] at h1 h2 h3 h4 h5 h6 h7 h9 h10 h12
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    exfalso; revert hwp
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            first
-              | exact h1.1 hc | exact h1.2 hc | exact h2.1 hc | exact h2.2 hc
-              | exact h3 hc | exact h4 hc | exact h5.1 hc | exact h5.2.1 hc
-              | exact h6.1 hc | exact h6.2.1 hc | exact h7.1 hc | exact h9.1 hc
-              | exact h10.1 hc | exact h10.2.1 hc | exact h12.1 hc
-              | (subst hc; cases h))
-          (fun _ => ?_))
-  · simp only [ne_eq, List.cons.injEq, and_true, not_and] at h5 h7 h8 h9 h10 h12
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    exfalso; revert hwp
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    first
-                      | exact h5.2.2.1 rfl hc2 | exact h7.2.1 rfl hc2 | exact h9.2.1 rfl hc2
-                      | exact h10.2.2 rfl hc2 | exact h12.2.1 rfl hc2 | exact h8.1 rfl hc2
-                      | (subst hc2; cases h2))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
-  · simp only [ne_eq, List.cons.injEq, and_true, not_and] at h5 h6 h7 h8 h9 h11 h12
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    exfalso; revert hwp
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    subst hc2; revert h2
-                    repeat first
-                      | exact False.elim
-                      | (refine dite_true_false
-                          (fun hc3 h3 => by
-                            first
-                              | exact h5.2.2.2.1 rfl rfl hc3 | exact h5.2.2.2.2 rfl rfl hc3
-                              | exact h6.2.2 rfl rfl hc3 | exact h7.2.2 rfl rfl hc3
-                              | exact h8.2 rfl rfl hc3 | exact h9.2.2 rfl rfl hc3
-                              | exact h11 rfl rfl hc3 | exact h12.2.2 rfl rfl hc3
-                              | (subst hc3; cases h3))
-                          (fun _ => ?_)))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
-  · dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    exfalso; revert hwp
-    repeat first
-      | exact False.elim
-      | (refine dite_true_false
-          (fun hc h => by
-            subst hc; revert h
-            repeat first
-              | exact False.elim
-              | (refine dite_true_false
-                  (fun hc2 h2 => by
-                    subst hc2; revert h2
-                    repeat first
-                      | exact False.elim
-                      | (refine dite_true_false
-                          (fun hc3 h3 => by subst hc3; cases h3)
-                          (fun _ => ?_)))
-                  (fun _ => ?_)))
-          (fun _ => ?_))
 
 public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {parts : List String} {args : List LArg}
