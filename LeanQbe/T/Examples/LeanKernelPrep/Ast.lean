@@ -690,7 +690,8 @@ public theorem ast_env_find_wp (Γ : Env) (X : XPost)
          | some idx => r.1 = true ∧ r.2.1 = BitVec.ofNat 64 (idx + 1)
          | none => r.1 = false ∧ r.2.1 = 0#64) ∧ m' = m) X := by
   rcases hwf with ⟨hlen, _, hfitC, _⟩
-  have hm0 : (Eq (env.At pEnv) ⋆ ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆ R) m := by
+  have hm0 :
+      (Eq (env.At pEnv) ⋆ ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆ R) m := by
     unfold EnvAt at hm; framecalc
   clear hm
   dsimp only [Func.wp, lean__Environment__find_body]

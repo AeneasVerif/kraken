@@ -11,9 +11,6 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FastInterp.MemLemmas
@@ -36,9 +33,6 @@ meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Logic.Mem
 meta import LeanQbe.T.Logic.Bytes
 meta import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.MemLemmas
@@ -70,12 +64,12 @@ Strictly arch-free leaf test (`0` `public import`, `0` X64/Arm64 imports) verify
    lookup via `LocalCtx`, structural congruence, proof irrelevance (`p1 == p2` at `Prop`), all
    error codes (`1..8`), and RAII `ScopedDiagnostics` restoration (`enabled == 7`) on both normal
    and error returns.
-3. Multi-engine execution parity across `Spec`, `FlatInterp`, `FastInterp` (BOTH legacy
-   `compile ≫ slotAlloc ≫ fuse ≫ packProg` AND `QbeToRB64.compileModule ≫ RB64.slotAlloc ≫
-   Prog.toFI ≫ packProg` via `AVM.run`, `VM.runSafe`, `runPackedSafe`, plus `RB64.run`), and
-   `PrintC` C99 compiled and executed under ASan + UBSan — plus `FastInterp` & `FlatInterp` parity
-   on `rt_mod_module` (`lean_rt_slab_alloc_entry`) and `ast_mod_module` (`ast_subst_levels`,
-   `ast_instantiate_bvar0`, `ast_abstract_fvar`, `ast_level_imax`).
+3. Multi-engine execution parity across `Spec`, `FlatInterp`, `FastInterp.RB64`
+   (`QbeToRB64.compileModule ≫ RB64.slotAlloc` via `RB64.run` and
+   `FastInterp.RB64.compileModuleOpt ≫ packProg` via `AVM.run`, `VM.runSafe`, `runPackedSafe`),
+   and `PrintC` C99 compiled and executed under ASan + UBSan — plus `FastInterp.RB64` &
+   `FlatInterp` parity on `rt_mod_module` (`lean_rt_slab_alloc_entry`) and `ast_mod_module`
+   (`ast_subst_levels`, `ast_instantiate_bvar0`, `ast_abstract_fvar`, `ast_level_imax`).
 4. Strict `<= std3` axiom audit via `AxiomAudit.checkAllowedAxioms`.
 -/
 
@@ -293,8 +287,8 @@ private def sampleNodes : List Ast.lean__ExprNode := [
   mkExprNode 4#8 nameProof2 lvlZero,                      -- 14: nodeProof2
   mkExprNode 4#8 nameAliasPropP lvlZero,                  -- 15: nodeAliasPropP
   mkExprNode 4#8 nameProof3 lvlZero,                      -- 16: nodeProof3
-  mkExprNode 7#8 exprType0 nodePropP,                     -- 17: nodeForallImpred (Type 0 -> P : Prop)
-  mkExprNode 7#8 nodeNat exprType0,                       -- 18: nodeForallMax (Nat -> Type 0 : Type 1)
+  mkExprNode 7#8 exprType0 nodePropP,                     -- 17: nodeForallImpred (Type0 -> P)
+  mkExprNode 7#8 nodeNat exprType0,                       -- 18: nodeForallMax (Nat -> Type0)
   mkExprNode 5#8 nodeIdNat exprFVar1,                     -- 19: nodeAppFVar
   mkExprNode 4#8 999#64 lvlZero,                          -- 20: nodeUnknownConst
   mkExprNode 5#8 nodeIdNat nodeProof1,                    -- 21: nodeTypeMismatchApp
@@ -318,10 +312,18 @@ private def testInitDiag : Runtime.lean__Diagnostics :=
   { enabled := initEnabled, checks := 10#32, last_err := 0#64 }
 
 -- Verify manual LE byte encoders match `c0_record_bytes!` `.toBytes` bit-for-bit (kernel-checked!)
-example : sampleConsts.all (fun c => encodeConstEntryBytes c == c.toBytes && c.toBytes.length == 32) = true := by decide
-example : sampleNodes.all (fun n => encodeExprNodeBytes n == n.toBytes && n.toBytes.length == 32) = true := by decide
-example : sampleLocals.all (fun l => encodeLocalEntryBytes l == l.toBytes && l.toBytes.length == 16) = true := by decide
-example : (encodeDiagBytes testInitDiag == testInitDiag.toBytes && testInitDiag.toBytes.length == 16) = true := by decide
+example :
+    sampleConsts.all (fun c => encodeConstEntryBytes c == c.toBytes && c.toBytes.length == 32) =
+      true := by decide
+example :
+    sampleNodes.all (fun n => encodeExprNodeBytes n == n.toBytes && n.toBytes.length == 32) =
+      true := by decide
+example :
+    sampleLocals.all (fun l => encodeLocalEntryBytes l == l.toBytes && l.toBytes.length == 16) =
+      true := by decide
+example :
+    (encodeDiagBytes testInitDiag == testInitDiag.toBytes && testInitDiag.toBytes.length == 16) =
+      true := by decide
 
 /-! ## 3. Scenario Suite & Pure `Spec` Reference Assertions -/
 
@@ -344,30 +346,34 @@ private structure NativeCase where
   initEn : BitVec 8
   exprRaw : BitVec 32
 
+private def mkDeclCase (label : String) (declName exprRaw : BitVec 64) (fuel : Nat := 20) :
+    DeclCase :=
+  { label, declName, exprRaw, fuel }
+
 private def declCases : List DeclCase := [
-  { label := "sort0_prop_ok",          declName := 100#64, exprRaw := exprProp,               fuel := 20 },
-  { label := "sort1_type0_ok",         declName := 101#64, exprRaw := exprType0,              fuel := 20 },
-  { label := "const_polysort1_ok",     declName := 102#64, exprRaw := nodePolySort1,          fuel := 20 },
-  { label := "app_id_zero_ok",         declName := 103#64, exprRaw := nodeAppIdZero,          fuel := 20 },
-  { label := "app_lam_zero_ok",        declName := 104#64, exprRaw := nodeAppLamZero,         fuel := 20 },
-  { label := "let_zeta_delta_ok",      declName := 105#64, exprRaw := nodeLetValid,           fuel := 20 },
-  { label := "forall_imax_impred_ok",  declName := 106#64, exprRaw := nodeForallImpred,       fuel := 20 },
-  { label := "forall_imax_max_ok",     declName := 107#64, exprRaw := nodeForallMax,          fuel := 20 },
-  { label := "forall_nat_nat_ok",      declName := 108#64, exprRaw := nodePiNatToNat,         fuel := 20 },
-  { label := "lam_const_zero_ok",      declName := 109#64, exprRaw := nodeLamConstZero,       fuel := 20 },
-  { label := "app_fvar_lctx_ok",       declName := 110#64, exprRaw := nodeAppFVar,            fuel := 20 },
-  { label := "err_unknown_const_1",    declName := 111#64, exprRaw := nodeUnknownConst,       fuel := 20 },
-  { label := "err_already_declared_2", declName := nameNat,exprRaw := nodeZero,               fuel := 20 },
-  { label := "err_has_metavars_3",     declName := 112#64, exprRaw := exprMVar1,              fuel := 20 },
-  { label := "err_has_bvar_4",         declName := 113#64, exprRaw := exprBVar0,              fuel := 20 },
-  { label := "err_unknown_fvar_4",     declName := 114#64, exprRaw := exprFVarUnknown,        fuel := 20 },
-  { label := "err_type_mismatch_app_5",declName := 115#64, exprRaw := nodeTypeMismatchApp,    fuel := 20 },
-  { label := "err_type_mismatch_let_5",declName := 116#64, exprRaw := nodeTypeMismatchLet,    fuel := 20 },
-  { label := "err_type_mismatch_lam_5",declName := 117#64, exprRaw := nodeLamMismatch,        fuel := 20 },
-  { label := "err_app_fn_expected_6",  declName := 118#64, exprRaw := nodeAppFnExpected,      fuel := 20 },
-  { label := "err_sort_expected_7",    declName := 119#64, exprRaw := nodeSortExpectedForall, fuel := 20 },
-  { label := "err_out_of_fuel_0_8",    declName := 120#64, exprRaw := exprProp,               fuel := 0 },
-  { label := "err_out_of_fuel_2_8",    declName := 121#64, exprRaw := nodeAppCongL,           fuel := 2 }
+  mkDeclCase "sort0_prop_ok"           100#64 exprProp,
+  mkDeclCase "sort1_type0_ok"          101#64 exprType0,
+  mkDeclCase "const_polysort1_ok"      102#64 nodePolySort1,
+  mkDeclCase "app_id_zero_ok"          103#64 nodeAppIdZero,
+  mkDeclCase "app_lam_zero_ok"         104#64 nodeAppLamZero,
+  mkDeclCase "let_zeta_delta_ok"       105#64 nodeLetValid,
+  mkDeclCase "forall_imax_impred_ok"   106#64 nodeForallImpred,
+  mkDeclCase "forall_imax_max_ok"      107#64 nodeForallMax,
+  mkDeclCase "forall_nat_nat_ok"       108#64 nodePiNatToNat,
+  mkDeclCase "lam_const_zero_ok"       109#64 nodeLamConstZero,
+  mkDeclCase "app_fvar_lctx_ok"        110#64 nodeAppFVar,
+  mkDeclCase "err_unknown_const_1"     111#64 nodeUnknownConst,
+  mkDeclCase "err_already_declared_2"  nameNat nodeZero,
+  mkDeclCase "err_has_metavars_3"      112#64 exprMVar1,
+  mkDeclCase "err_has_bvar_4"          113#64 exprBVar0,
+  mkDeclCase "err_unknown_fvar_4"      114#64 exprFVarUnknown,
+  mkDeclCase "err_type_mismatch_app_5" 115#64 nodeTypeMismatchApp,
+  mkDeclCase "err_type_mismatch_let_5" 116#64 nodeTypeMismatchLet,
+  mkDeclCase "err_type_mismatch_lam_5" 117#64 nodeLamMismatch,
+  mkDeclCase "err_app_fn_expected_6"   118#64 nodeAppFnExpected,
+  mkDeclCase "err_sort_expected_7"     119#64 nodeSortExpectedForall,
+  mkDeclCase "err_out_of_fuel_0_8"     120#64 exprProp 0,
+  mkDeclCase "err_out_of_fuel_2_8"     121#64 nodeAppCongL 2
 ]
 
 private def defEqCases : List DefEqCase := [
@@ -388,64 +394,74 @@ private def defEqCases : List DefEqCase := [
   { label := "defeq_err_out_of_fuel_8",  aRaw := nodeAppIdZero,  bRaw := nodeZero,   fuel := 0 }
 ]
 
+private def mkNativeCase (label : String) (declName : BitVec 16) (exprRaw : BitVec 64)
+    (fuel : BitVec 8 := 20#8) (initEn : BitVec 8 := 7#8) : NativeCase :=
+  { label, declName, fuel, initEn, exprRaw := BitVec.setWidth 32 exprRaw }
+
 private def nativeCases : List NativeCase := [
-  { label := "native_sort0",            declName := 200#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 exprProp },
-  { label := "native_app_id_zero",      declName := 201#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeAppIdZero },
-  { label := "native_let_zeta",         declName := 202#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeLetValid },
-  { label := "native_polysort1",        declName := 203#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodePolySort1 },
-  { label := "native_forall_impred",    declName := 204#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeForallImpred },
-  { label := "native_lam_const_zero",   declName := 205#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeLamConstZero },
-  { label := "native_already_decl_2",   declName := 1#16,   fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeZero },
-  { label := "native_type_mismatch_5",  declName := 206#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeTypeMismatchApp },
-  { label := "native_unknown_const_1",  declName := 207#16, fuel := 20#8, initEn := 7#8, exprRaw := BitVec.setWidth 32 nodeUnknownConst },
-  { label := "native_out_of_fuel_8",    declName := 208#16, fuel := 0#8,  initEn := 7#8, exprRaw := BitVec.setWidth 32 exprProp }
+  mkNativeCase "native_sort0"           200#16 exprProp,
+  mkNativeCase "native_app_id_zero"     201#16 nodeAppIdZero,
+  mkNativeCase "native_let_zeta"        202#16 nodeLetValid,
+  mkNativeCase "native_polysort1"       203#16 nodePolySort1,
+  mkNativeCase "native_forall_impred"   204#16 nodeForallImpred,
+  mkNativeCase "native_lam_const_zero"  205#16 nodeLamConstZero,
+  mkNativeCase "native_already_decl_2"  1#16   nodeZero,
+  mkNativeCase "native_type_mismatch_5" 206#16 nodeTypeMismatchApp,
+  mkNativeCase "native_unknown_const_1" 207#16 nodeUnknownConst,
+  mkNativeCase "native_out_of_fuel_8"   208#16 exprProp 0#8
 ]
 
 private def errRet (code : Nat) : BitVec 64 :=
   0xFFFF000000000000#64 ||| BitVec.ofNat 64 code
 
--- Spot-check `Spec` semantics + RAII `enabled == 7#32` restoration on every feature and error code
-#guard let res := Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 100#64 exprProp testInitDiag 20
-  res.1 == exprType0 && diagEq res.2 { testInitDiag with checks := testInitDiag.checks + 3#32 }
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 101#64 exprType0 testInitDiag 20).1 == exprType1
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 102#64 nodePolySort1 testInitDiag 20).1 == exprType1
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 103#64 nodeAppIdZero testInitDiag 20).1 == nodeNat
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 105#64 nodeLetValid testInitDiag 20).1 == nodeNat
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 106#64 nodeForallImpred testInitDiag 20).1 == exprProp
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 107#64 nodeForallMax testInitDiag 20).1 == exprType1
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 109#64 nodeLamConstZero testInitDiag 20).1 == nodePiNatToNat
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 110#64 nodeAppFVar testInitDiag 20).1 == nodeNat
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 111#64 nodeUnknownConst testInitDiag 20).1 == errRet 1
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals nameNat nodeZero testInitDiag 20).1 == errRet 2
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 112#64 exprMVar1 testInitDiag 20).1 == errRet 3
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 113#64 exprBVar0 testInitDiag 20).1 == errRet 4
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 114#64 exprFVarUnknown testInitDiag 20).1 == errRet 4
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 115#64 nodeTypeMismatchApp testInitDiag 20).1 == errRet 5
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 116#64 nodeTypeMismatchLet testInitDiag 20).1 == errRet 5
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 117#64 nodeLamMismatch testInitDiag 20).1 == errRet 5
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 118#64 nodeAppFnExpected testInitDiag 20).1 == errRet 6
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 119#64 nodeSortExpectedForall testInitDiag 20).1 == errRet 7
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 120#64 exprProp testInitDiag 0).1 == errRet 8
-#guard (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals 121#64 nodeAppCongL testInitDiag 2).1 == errRet 8
+private def specCheckDecl (declName exprRaw : BitVec 64) (fuel : Nat := 20) :=
+  Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals declName exprRaw testInitDiag fuel
 
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeAliasNat nodeNat testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeAppIdZero nodeZero testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeLetValid nodeZero testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodePolySort1 exprType0 testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeProof1 nodeProof2 testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeProof1 nodeProof3 testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeAppCongL nodeAppCongR testInitDiag 20).1 == 1#64
-#guard (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals nodeZero nodeNat testInitDiag 20).1 == 0#64
+private def specIsDefEq (aRaw bRaw : BitVec 64) (fuel : Nat := 20) :=
+  Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals aRaw bRaw testInitDiag fuel
+
+-- Spot-check `Spec` semantics + RAII `enabled == 7#32` restoration on every feature and error code
+#guard let res := specCheckDecl 100#64 exprProp
+  res.1 == exprType0 && diagEq res.2 { testInitDiag with checks := testInitDiag.checks + 3#32 }
+#guard (specCheckDecl 101#64 exprType0).1 == exprType1
+#guard (specCheckDecl 102#64 nodePolySort1).1 == exprType1
+#guard (specCheckDecl 103#64 nodeAppIdZero).1 == nodeNat
+#guard (specCheckDecl 105#64 nodeLetValid).1 == nodeNat
+#guard (specCheckDecl 106#64 nodeForallImpred).1 == exprProp
+#guard (specCheckDecl 107#64 nodeForallMax).1 == exprType1
+#guard (specCheckDecl 109#64 nodeLamConstZero).1 == nodePiNatToNat
+#guard (specCheckDecl 110#64 nodeAppFVar).1 == nodeNat
+#guard (specCheckDecl 111#64 nodeUnknownConst).1 == errRet 1
+#guard (specCheckDecl nameNat nodeZero).1 == errRet 2
+#guard (specCheckDecl 112#64 exprMVar1).1 == errRet 3
+#guard (specCheckDecl 113#64 exprBVar0).1 == errRet 4
+#guard (specCheckDecl 114#64 exprFVarUnknown).1 == errRet 4
+#guard (specCheckDecl 115#64 nodeTypeMismatchApp).1 == errRet 5
+#guard (specCheckDecl 116#64 nodeTypeMismatchLet).1 == errRet 5
+#guard (specCheckDecl 117#64 nodeLamMismatch).1 == errRet 5
+#guard (specCheckDecl 118#64 nodeAppFnExpected).1 == errRet 6
+#guard (specCheckDecl 119#64 nodeSortExpectedForall).1 == errRet 7
+#guard (specCheckDecl 120#64 exprProp 0).1 == errRet 8
+#guard (specCheckDecl 121#64 nodeAppCongL 2).1 == errRet 8
+
+#guard (specIsDefEq nodeAliasNat nodeNat).1 == 1#64
+#guard (specIsDefEq nodeAppIdZero nodeZero).1 == 1#64
+#guard (specIsDefEq nodeLetValid nodeZero).1 == 1#64
+#guard (specIsDefEq nodePolySort1 exprType0).1 == 1#64
+#guard (specIsDefEq nodeProof1 nodeProof2).1 == 1#64
+#guard (specIsDefEq nodeProof1 nodeProof3).1 == 1#64
+#guard (specIsDefEq nodeAppCongL nodeAppCongR).1 == 1#64
+#guard (specIsDefEq nodeZero nodeNat).1 == 0#64
 
 #guard declCases.all fun c =>
-  (Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals c.declName c.exprRaw testInitDiag c.fuel).2.enabled == initEnabled
+  (specCheckDecl c.declName c.exprRaw c.fuel).2.enabled == initEnabled
 #guard defEqCases.all fun c =>
-  (Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals c.aRaw c.bRaw testInitDiag c.fuel).2.enabled == initEnabled
+  (specIsDefEq c.aRaw c.bRaw c.fuel).2.enabled == initEnabled
 #guard nativeCases.all fun c =>
   let req := Spec.packNativeReq c.declName c.fuel c.initEn c.exprRaw
   (Spec.checkNative sampleConsts sampleNodes req).2.enabled == BitVec.zeroExtend 32 c.initEn
 
-/-! ## 4. Guest Memory Layouts & `FlatInterp` / `FastInterp` (`Legacy` + `RB64` + `Pack64`) Parity -/
+/-! ## 4. Guest Memory Layouts & `FlatInterp` / `FastInterp.RB64` (`Pack64`) Parity -/
 
 private theorem memRefines_at0 (mem : ByteArray) (hsz : mem.size < USize.size) :
     MemRefines mem (mem.data.toList.At 0#64) := by
@@ -490,7 +506,7 @@ private def buildTcMemBytes : List UInt8 :=
 -- Guest memory layout at base 0 for `lean_kernel_check_native`:
 --   [0 .. 32*|cs|)       : `ConstEntry[]`
 --   [nodesOff .. +32*|n|): `ExprNode[]`
---   [workOff  .. +64)    : zeroed 64-byte `work` (`Environment` 32B | `LocalCtx` 16B | `Diagnostics` 16B)
+--   [workOff  .. +64)    : zeroed 64B `work` (`Env` 32B | `LocalCtx` 16B | `Diagnostics` 16B)
 private def buildNativeMemBytes : List UInt8 :=
   sampleConsts.flatMap encodeConstEntryBytes ++
   sampleNodes.flatMap encodeExprNodeBytes ++
@@ -508,23 +524,10 @@ private structure VerifiedFIProg where
   hcl : progClosed prog = true
   hchk : checkPacked prog pp = true
 
-private def mkLegacyFIProg? (M : Module) : Option VerifiedFIProg := do
-  let p0 ← (FastInterp.compile M).toOption
-  let p1 := FastInterp.slotAlloc p0
-  let pf := FastInterp.fuse p1
-  let pp := packProg pf
-  if hwf : pf.wf = true then
-    if hcl : progClosed pf = true then
-      if hchk : checkPacked pf pp = true then
-        some ⟨pf, pp, hwf, hcl, hchk⟩
-      else none
-    else none
-  else none
-
 private def mkRB64FIProg? (M : Module) : Option (RB64.Prog × VerifiedFIProg) := do
   let rb0 ← (QbeToRB64.compileModule M).toOption
   let rb1 := RB64.slotAlloc rb0
-  let pf := rb1.toFI
+  let pf ← (FastInterp.RB64.compileModuleOpt M).toOption
   let pp := packProg pf
   if hwf : pf.wf = true then
     if hcl : progClosed pf = true then
@@ -581,13 +584,14 @@ private def nativeMemBytes : List UInt8 := buildNativeMemBytes
 private def nativeMemBA : ByteArray := ⟨nativeMemBytes.toArray⟩
 private def nativeMemAt0 : Mem 64 := nativeMemBytes.At 0#64
 
-private def tcLegacyFI? : Option VerifiedFIProg := mkLegacyFIProg? TypeChecker.tcCleanMod
-private def tcRB64FI? : Option (RB64.Prog × VerifiedFIProg) := mkRB64FIProg? TypeChecker.tcCleanMod
+private def tcRB64FI? : Option (RB64.Prog × VerifiedFIProg) :=
+  mkRB64FIProg? TypeChecker.tcCleanMod
 
-private def checkTc6ArgParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : VerifiedFIProg)
+private def checkTc6ArgParity (rb : RB64.Prog) (vpRb : VerifiedFIProg)
     (fnName : String) (arg2 arg3 arg4 : BitVec 64)
     (want : BitVec 64 × Runtime.lean__Diagnostics) : Bool :=
-  let argsU64 : List UInt64 := [0, 32, arg2.toNat.toUInt64, arg3.toNat.toUInt64, arg4.toNat.toUInt64, 48]
+  let argsU64 : List UInt64 :=
+    [0, 32, arg2.toNat.toUInt64, arg3.toNat.toUInt64, arg4.toNat.toUInt64, 48]
   let flatOk :=
     match interpModule TypeChecker.tcCleanMod 50000 fnName
         [i64, i64, i64, i64, i64, i64] [i64]
@@ -595,11 +599,6 @@ private def checkTc6ArgParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : 
     | .ok (retBv, ()) mOut =>
       retBv == want.1 && diagEq (readDiagFromMem mOut 48) want.2
     | _ => false
-  let legOk :=
-    match runVerifiedFI vpLeg fnName argsU64 tcMemBA with
-    | some (retVal, memOut) =>
-      BitVec.ofNat 64 retVal.toNat == want.1 && diagEq (readDiagFromBA memOut 48) want.2
-    | none => false
   let rbFiOk :=
     match runVerifiedFI vpRb fnName argsU64 tcMemBA with
     | some (retVal, memOut) =>
@@ -610,9 +609,9 @@ private def checkTc6ArgParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : 
     | some (retVal, mOut) =>
       BitVec.ofNat 64 retVal.toNat == want.1 && diagEq (readDiagFromMem mOut 48) want.2
     | none => false
-  flatOk && legOk && rbFiOk && rbSemOk
+  flatOk && rbFiOk && rbSemOk
 
-private def checkNativeParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : VerifiedFIProg)
+private def checkNativeParity (rb : RB64.Prog) (vpRb : VerifiedFIProg)
     (c : NativeCase) : Bool :=
   let req := Spec.packNativeReq c.declName c.fuel c.initEn c.exprRaw
   let want := Spec.checkNative sampleConsts sampleNodes req
@@ -634,11 +633,6 @@ private def checkNativeParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : 
     | .ok (retBv, ()) mOut =>
       retBv == want.1 && diagEq (readDiagFromMem mOut diagOff) want.2
     | _ => false
-  let legOk :=
-    match runVerifiedFI vpLeg "lean_kernel_check_native" argsU64 nativeMemBA with
-    | some (retVal, memOut) =>
-      BitVec.ofNat 64 retVal.toNat == want.1 && diagEq (readDiagFromBA memOut diagOff) want.2
-    | none => false
   let rbFiOk :=
     match runVerifiedFI vpRb "lean_kernel_check_native" argsU64 nativeMemBA with
     | some (retVal, memOut) =>
@@ -649,36 +643,35 @@ private def checkNativeParity (vpLeg : VerifiedFIProg) (rb : RB64.Prog) (vpRb : 
     | some (retVal, mOut) =>
       BitVec.ofNat 64 retVal.toNat == want.1 && diagEq (readDiagFromMem mOut diagOff) want.2
     | none => false
-  flatOk && legOk && rbFiOk && rbSemOk
+  flatOk && rbFiOk && rbSemOk
 
 private def testTcFullParity : Bool :=
-  match tcLegacyFI?, tcRB64FI? with
-  | some vpLeg, some (rb, vpRb) =>
+  match tcRB64FI? with
+  | some (rb, vpRb) =>
     let declOk := declCases.all fun c =>
       let want := Spec.checkDeclEntry sampleConsts sampleNodes sampleLocals
         c.declName c.exprRaw testInitDiag c.fuel
-      checkTc6ArgParity vpLeg rb vpRb "lean_kernel_check_decl_entry"
+      checkTc6ArgParity rb vpRb "lean_kernel_check_decl_entry"
         c.declName c.exprRaw (BitVec.ofNat 64 c.fuel) want
     let defEqOk := defEqCases.all fun c =>
       let want := Spec.isDefEqEntry sampleConsts sampleNodes sampleLocals
         c.aRaw c.bRaw testInitDiag c.fuel
-      checkTc6ArgParity vpLeg rb vpRb "lean_kernel_is_def_eq_entry"
+      checkTc6ArgParity rb vpRb "lean_kernel_is_def_eq_entry"
         c.aRaw c.bRaw (BitVec.ofNat 64 c.fuel) want
     let nativeOk := nativeCases.all fun c =>
-      checkNativeParity vpLeg rb vpRb c
+      checkNativeParity rb vpRb c
     declOk && defEqOk && nativeOk
-  | _, _ => false
+  | none => false
 
 /-- info: true -/
 #guard_msgs in
 #eval testTcFullParity
 
-/-! ## 5. `Runtime` (`rt_mod_module`) & `Ast` (`ast_mod_module`) `FastInterp` + `FlatInterp` Parity -/
+/-! ## 5. `Runtime` & `Ast` (`rt_mod_module`, `ast_mod_module`) `FastInterp.RB64` Parity -/
 
 private def testRuntimeAndAstParity : Bool :=
-  match mkLegacyFIProg? Runtime.rt_mod_module, mkRB64FIProg? Runtime.rt_mod_module,
-        mkLegacyFIProg? Ast.ast_mod_module, mkRB64FIProg? Ast.ast_mod_module with
-  | some rtLeg, some (rtRb, rtVPRb), some astLeg, some (astRb, astVPRb) =>
+  match mkRB64FIProg? Runtime.rt_mod_module, mkRB64FIProg? Ast.ast_mod_module with
+  | some (rtRb, rtVPRb), some (astRb, astVPRb) =>
     -- 1. `lean_rt_slab_alloc_entry` on a 96-byte guest buffer: [0..24) SlabArena, [32..96) 64B slab
     let arena0 : Runtime.lean__SlabArena := { base := 32#64, cur := 32#64, lim := 96#64 }
     let rtBytes0 : List UInt8 := encodeSlabArenaBytes arena0 ++ List.replicate 72 (0 : UInt8)
@@ -714,7 +707,7 @@ private def testRuntimeAndAstParity : Bool :=
         match runRB64Sem rtRb "lean_rt_slab_alloc_entry" [0, 32, 3, 5] rtBytes0 with
         | some (r1, _) => r1 == 32
         | none => false
-      runSeq rtLeg && runSeq rtVPRb && rb1Ok
+      runSeq rtVPRb && rb1Ok
 
     -- 2. `ast_mod_module` pure handle primitives (`ast_subst_levels`, `ast_instantiate_bvar0`,
     --    `ast_abstract_fvar`, `ast_level_imax`)
@@ -727,10 +720,6 @@ private def testRuntimeAndAstParity : Bool :=
             (a0, a1, ()) (astMem0.At 0#64) with
         | .ok (r, ()) _ => r == want
         | _ => false
-      let lOk :=
-        match runVerifiedFI astLeg fnName argsU64 astBA0 with
-        | some (r, _) => BitVec.ofNat 64 r.toNat == want
-        | none => false
       let rOk :=
         match runVerifiedFI astVPRb fnName argsU64 astBA0 with
         | some (r, _) => BitVec.ofNat 64 r.toNat == want
@@ -739,7 +728,7 @@ private def testRuntimeAndAstParity : Bool :=
         match runRB64Sem astRb fnName argsU64 astMem0 with
         | some (r, _) => BitVec.ofNat 64 r.toNat == want
         | none => false
-      fOk && lOk && rOk && rbSemOk
+      fOk && rOk && rbSemOk
     let checkAst3 (fnName : String) (a0 a1 a2 : BitVec 64) (want : BitVec 64) : Bool :=
       let argsU64 : List UInt64 := [a0.toNat.toUInt64, a1.toNat.toUInt64, a2.toNat.toUInt64]
       let fOk :=
@@ -747,10 +736,6 @@ private def testRuntimeAndAstParity : Bool :=
             (a0, a1, a2, ()) (astMem0.At 0#64) with
         | .ok (r, ()) _ => r == want
         | _ => false
-      let lOk :=
-        match runVerifiedFI astLeg fnName argsU64 astBA0 with
-        | some (r, _) => BitVec.ofNat 64 r.toNat == want
-        | none => false
       let rOk :=
         match runVerifiedFI astVPRb fnName argsU64 astBA0 with
         | some (r, _) => BitVec.ofNat 64 r.toNat == want
@@ -759,7 +744,7 @@ private def testRuntimeAndAstParity : Bool :=
         match runRB64Sem astRb fnName argsU64 astMem0 with
         | some (r, _) => BitVec.ofNat 64 r.toNat == want
         | none => false
-      fOk && lOk && rOk && rbSemOk
+      fOk && rOk && rbSemOk
     let astOk :=
       checkAst3 "lean__ast_subst_levels" exprSortUPlus1 0#64 lvlNat1
         (Ast.substLevelsSpec exprSortUPlus1 0#64 lvlNat1) &&
@@ -777,7 +762,7 @@ private def testRuntimeAndAstParity : Bool :=
       checkAst2 "lean__ast_level_imax" lvlNat1 lvlNat2 (Ast.levelImax lvlNat1 lvlNat2) &&
       checkAst2 "lean__ast_level_imax" lvlNat3 lvlNat1 (Ast.levelImax lvlNat3 lvlNat1)
     rtFlat1Ok && rtPipelinesOk && astOk
-  | _, _, _, _ => false
+  | _, _ => false
 
 /-- info: true -/
 #guard_msgs in

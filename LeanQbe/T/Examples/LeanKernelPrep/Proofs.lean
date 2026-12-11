@@ -123,8 +123,10 @@ private theorem tcWrapFns_eq :
 private theorem tcSccBfs_eq :
     tcSccBfs =
       [{ toFn := TypeChecker.lean__whnf, maxFrame := tcSccMaxFrame, minEntry := tcSccMinEntry },
-       { toFn := TypeChecker.lean__is_def_eq, maxFrame := tcSccMaxFrame, minEntry := tcSccMinEntry },
-       { toFn := TypeChecker.lean__infer_type, maxFrame := tcSccMaxFrame, minEntry := tcSccMinEntry }] :=
+       { toFn := TypeChecker.lean__is_def_eq, maxFrame := tcSccMaxFrame,
+         minEntry := tcSccMinEntry },
+       { toFn := TypeChecker.lean__infer_type, maxFrame := tcSccMaxFrame,
+         minEntry := tcSccMinEntry }] :=
   rfl
 
 /-! ## 2. `LinkRec` & `BudgetEnv.semScc` Soundness for the 3-Way Mutual SCC -/

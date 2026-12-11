@@ -1363,6 +1363,14 @@ public import LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
 public import LeanQbe.T.Examples.HareCrypto.CryptoBridge
 public import LeanQbe.T.Examples.HareCrypto.Ed25519Bridge
 public import LeanQbe.T.Examples.HareCrypto.Sha256Bridge
+public import LeanQbe.T.Examples.LeanKernelPrep.Ast
+public import LeanQbe.T.Examples.LeanKernelPrep.Proofs
+public import LeanQbe.T.Examples.LeanKernelPrep.ProofsBase
+public import LeanQbe.T.Examples.LeanKernelPrep.ProofsInfer
+public import LeanQbe.T.Examples.LeanKernelPrep.ProofsWhnfDefEq
+public import LeanQbe.T.Examples.LeanKernelPrep.Runtime
+public import LeanQbe.T.Examples.LeanKernelPrep.Spec
+public import LeanQbe.T.Examples.LeanKernelPrep.TypeChecker
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

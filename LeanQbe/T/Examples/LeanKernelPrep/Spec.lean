@@ -497,7 +497,8 @@ public theorem spec_enabled_shift (cs : List lean__ConstEntry) (nodes : List lea
                       refine kResDiagShift_try (ihI nd.a1 d3) fun vTy d4 => ?_
                       refine kResDiagShift_try (ihE vTy nd.a0 d4) fun eqV d5 => ?_
                       cases (eqV == 0#64)
-                      · simp only [Bool.false_eq_true, ↓reduceIte]; exact ihI (instantiateBVar0Spec nd.a2 nd.a1) d5
+                      · simp only [Bool.false_eq_true, ↓reduceIte]
+                        exact ihI (instantiateBVar0Spec nd.a2 nd.a1) d5
                       · simp only [↓reduceIte]; exact kResDiagShift_err 5#32 d5 en
                     · simp only [↓reduceIte]; exact kResDiagShift_err 7#32 d3 en
                 · simp only [↓reduceIte]
@@ -517,7 +518,8 @@ public theorem spec_enabled_shift (cs : List lean__ConstEntry) (nodes : List lea
                         · simp only [Bool.false_eq_true, ↓reduceIte]
                           refine kResDiagShift_try (ihE bTy piNd.a1 d5) fun eqC d6 => ?_
                           cases (eqC == 0#64)
-                          · simp only [Bool.false_eq_true, ↓reduceIte]; exact kResDiagShift_ok nd.a2 d6 en
+                          · simp only [Bool.false_eq_true, ↓reduceIte]
+                            exact kResDiagShift_ok nd.a2 d6 en
                           · simp only [↓reduceIte]; exact kResDiagShift_err 5#32 d6 en
                         · simp only [↓reduceIte]; exact kResDiagShift_err 5#32 d5 en
                       · simp only [↓reduceIte]; exact kResDiagShift_err 5#32 d4 en

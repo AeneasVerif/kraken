@@ -210,7 +210,8 @@ infer_type}`. -/
       InferTypeSpec k
   | _, _, _ => fun _ _ _ _ => False
 
-/-- Fixed environment for Chunk-0 leaf helpers (`lean__Environment__find`, `lean__LocalCtx__find_type`). -/
+/-- Fixed environment for Chunk-0 leaf helpers
+(`lean__Environment__find`, `lean__LocalCtx__find_type`). -/
 @[expose] def tcLeafEnv : Env
   | "lean__Environment__find", [.bits 64, .bits 64], [.bool, .bits 64] => EnvFindSpec
   | "lean__LocalCtx__find_type", [.bits 64, .bits 64], [.bool, .bits 64] => LctxFindSpec
@@ -338,7 +339,7 @@ public theorem kernelMem_focus_const {pEnv pLctx pDiag : BitVec 64}
   rw [hEq] at hm
   framecalc
 
-/-- Helper translating `KResDiagShift` into the exact RAII postcondition after `~ScopedDiagnostics()`
+/-- Translates `KResDiagShift` into the exact RAII postcondition after `~ScopedDiagnostics()`
 restores `diag.enabled := origEn`. -/
 public theorem kResPost_of_shift {pEnv pLctx pDiag : BitVec 64}
     {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}

@@ -372,7 +372,8 @@ public theorem slab_alloc_obj_wp (Γ : Env) (X : XPost)
             have hcond : 8 ≤ csSz.toNat ∧ csSz.toNat % 8 = 0 ∧
                 csSz.toNat ≤ a.lim.toNat - a.cur.toNat := ⟨hsz8, hmod0, hszLe⟩
             have hzxEq : BitVec.setWidth 64 csSz = BitVec.ofNat 64 csSz.toNat := by bv_omega
-            have hCurAdd : (a.cur + BitVec.ofNat 64 csSz.toNat).toNat = a.cur.toNat + csSz.toNat := by
+            have hCurAdd :
+                (a.cur + BitVec.ofNat 64 csSz.toNat).toNat = a.cur.toNat + csSz.toNat := by
               rw [BitVec.toNat_add, BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
             have hRem' : a.lim.toNat - (a.cur + BitVec.ofNat 64 csSz.toNat).toNat =

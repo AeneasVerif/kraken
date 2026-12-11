@@ -340,7 +340,8 @@ private theorem tcArm64_pinned_spec (packedReq : UInt64)
         kernelNativePost packedReq ins ⟨rv.1, outs⟩,
       fun _ _ _ _ => False,
       rfl, ?_, fun _ _ _ _ h => h,
-      ⟨rfl, rfl, rfl, tcCert_checkNative_sem tcArm64Cert tcArm64_chunksShape tcMaxFuel (Nat.le_refl _)
+      ⟨rfl, rfl, rfl,
+        tcCert_checkNative_sem tcArm64Cert tcArm64_chunksShape tcMaxFuel (Nat.le_refl _)
         (pConsts, BitVec.ofNat 64 bsC.length, pNodes, BitVec.ofNat 64 bsN.length,
           pWork, packedReq.toBitVec, ()) m _ _
         ⟨hfuel, cs, nodes, emp, hcBv, hnBv, hfitC, hfitN, hmPre, ?_⟩⟩⟩
@@ -391,16 +392,19 @@ private def sampleNativeConsts : List lean__ConstEntry := [
     name_raw := 7#64, type_raw := mkNode 6, val_raw := 0#64 }
 ]
 
+private def mkSampleNode (tag : BitVec 8) (a0 a1 a2 : BitVec 64 := 0#64) : lean__ExprNode :=
+  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := tag, a0 := a0, a1 := a1, a2 := a2 }
+
 private def sampleNativeNodes : List lean__ExprNode := [
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 4#8, a0 := 1#64, a1 := 0#64, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 4#8, a0 := 2#64, a1 := 0#64, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 7#8, a0 := mkNode 0, a1 := mkNode 0, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 6#8, a0 := mkNode 0, a1 := mkBVar 0#64, a2 := mkNode 2 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 4#8, a0 := 3#64, a1 := 0#64, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 5#8, a0 := mkNode 4, a1 := mkNode 1, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 4#8, a0 := 6#64, a1 := 0#64, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 4#8, a0 := 7#64, a1 := 0#64, a2 := 0#64 },
-  { m_rc := 0#32, m_cs_sz := 32#16, m_other := 3#8, m_tag := 5#8, a0 := mkNode 4, a1 := mkNode 7, a2 := 0#64 }
+  mkSampleNode 4#8 1#64 0#64 0#64,
+  mkSampleNode 4#8 2#64 0#64 0#64,
+  mkSampleNode 7#8 (mkNode 0) (mkNode 0) 0#64,
+  mkSampleNode 6#8 (mkNode 0) (mkBVar 0#64) (mkNode 2),
+  mkSampleNode 4#8 3#64 0#64 0#64,
+  mkSampleNode 5#8 (mkNode 4) (mkNode 1) 0#64,
+  mkSampleNode 4#8 6#64 0#64 0#64,
+  mkSampleNode 4#8 7#64 0#64 0#64,
+  mkSampleNode 5#8 (mkNode 4) (mkNode 7) 0#64
 ]
 
 private noncomputable def sampleNativeInputs : NativeInputs :=
@@ -502,8 +506,9 @@ theorem tc_arm64_typeMismatch_raii_returns :
   · simpa [show (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).1 =
       0xFFFF000000000005#64 by decide] using hrc
   · rw [hdiag]
-    have hEq : (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2.enabled =
-        7#32 := by decide
+    have hEq :
+        (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2.enabled =
+          7#32 := by decide
     have hS := lean__Diagnostics.slice_enabled
       (checkNative sampleNativeConsts sampleNativeNodes reqTypeMismatch.toBitVec).2
     have hS0 := lean__Diagnostics.slice_enabled

@@ -141,6 +141,22 @@ private theorem kernelMem_unpack {pEnv pLctx pDiag : BitVec 64}
         LocalCtxAt pLctx lctx ls ⋆ R)) m := by
   unfold KernelMem EnvAt DiagAt at hm; framecalc
 
+private theorem kernelMem_pack {pEnv pLctx pDiag : BitVec 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {diag : lean__Diagnostics} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (env.At pEnv) ⋆ Eq (diag.At pDiag) ⋆
+      (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
+        LocalCtxAt pLctx lctx ls ⋆ R)) m) :
+    KernelMem pEnv env cs nodes pLctx lctx ls pDiag diag R m := by
+  unfold KernelMem EnvAt DiagAt; framecalc
+
+private theorem wp_let_sub {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (h : wp Γ Q X (k (a - b, ())) m) :
+    wp Γ Q X (Expr.let_ (op2 (OpCode.sub i64) (Arg.var a) (Arg.imm b)) k) m := by
+  rw [wp]; simpa [op2, Op.wp, OpCode.wp, lift2, vals, Arg.val] using h
+
 private theorem wp_env_find_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {pEnv key : BitVec 64} {k : Tup Val [Ty.bool, i64] → Expr Val Cont rs}
     {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
@@ -224,8 +240,9 @@ private theorem substLevels_eq_param {val lvl : BitVec 64}
     (1#64 ||| 3#64 <<< (1#64 : BitVec 64)) |||
       ((((lvl &&& 255#64) |||
         ((((lvl >>> (8#64 : BitVec 64)) &&& 65535#64) +
-          ((((val >>> (4#64 : BitVec 64)) &&& 16777215#64) >>> (8#64 : BitVec 64)) &&& 65535#64)) &&&
-          65535#64) <<< (8#64 : BitVec 64)) &&& 16777215#64) <<< (4#64 : BitVec 64)) =
+          ((((val >>> (4#64 : BitVec 64)) &&& 16777215#64) >>> (8#64 : BitVec 64)) &&&
+            65535#64)) &&& 65535#64) <<< (8#64 : BitVec 64)) &&&
+        16777215#64) <<< (4#64 : BitVec 64)) =
       substLevelsSpec val 0#64 lvl := by
   have hs1 : (val >>> (1#64 : BitVec 64)) = val >>> 1 := by simp
   have hs4 : (val >>> (4#64 : BitVec 64)) = val >>> 4 := by simp
@@ -267,6 +284,266 @@ private theorem substLevels_eq_other {val lvl : BitVec 64}
   unfold substLevelsSpec
   simp only [h, ↓reduceIte]
 
+/-! ## Shared `TRY` & Tail-Call RAII Combinators -/
+
+private theorem wp_try_err_ret {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {pEnv pLctx pDiag : BitVec 64} {origEn errCode : BitVec 32}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {d1 : lean__Diagnostics} {R : Mem 64 → Prop} {resSpec : KRes} {m1 : Mem 64}
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hm1U : (Eq (env.At pEnv) ⋆ Eq (d1.At pDiag) ⋆
+      (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
+        LocalCtxAt pLctx lctx ls ⋆ R)) m1)
+    (hEq : propErr errCode d1 = resSpec) :
+    wp Γ Q X
+      (Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+        (Expr.ret (Arg.imm false, Arg.imm 0#64, Arg.var errCode, PUnit.unit))) m1 := by
+  have hEqH := hide_intro hEq
+  clear hEq
+  sym =>
+    fsteps
+    tactic =>
+      rw [← hide_elim hEqH]
+      dsimp only [RaiiPost, propErr]
+      refine ⟨rfl, rfl, rfl, kernelMem_pack (by framecalc)⟩
+
+private theorem wp_try_infer {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {k k' : Nat} {pEnv pLctx arg fuel' pDiag : BitVec 64} {origEn : BitVec 32}
+    {okCont : Tup Val [Ty.bool, i64, i32] → Expr Val Cont [Ty.bool, i64, i32]}
+    {hint : InlineHint} {mCur : Mem 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {dCur : lean__Diagnostics} {R : Mem 64 → Prop}
+    {resSpec : KRes} {contSpec : BitVec 64 → lean__Diagnostics → KRes}
+    (hInfer : ∀ k' < k, ∀ xs m Q X, InferTypeSpec k' xs m Q X →
+      Γ "lean__infer_type" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X)
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hk' : k' < k) (hf' : fuel'.toNat = k')
+    (hEnvWf : EnvWf env cs nodes) (hLctxWf : LocalCtxWf lctx ls)
+    (hmCur : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dCur R mCur)
+    (hRes : Hide (tryKRes (Spec.inferType cs nodes ls arg dCur k') contSpec = resSpec))
+    (hOk : ∀ (r : Tup Val [Ty.bool, i64, i32]) (m1 : Mem 64) (d1 : lean__Diagnostics),
+      (Eq (env.At pEnv) ⋆ Eq (d1.At pDiag) ⋆
+        (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
+          LocalCtxAt pLctx lctx ls ⋆ R)) m1 →
+      KernelMem pEnv env cs nodes pLctx lctx ls pDiag d1 R m1 →
+      Hide (contSpec r.2.1 d1 = resSpec) →
+      wp Γ Q X (okCont r) m1) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [Ty.bool, i64, i32]) "lean__infer_type"
+        (Arg.var pEnv, Arg.var pLctx, Arg.var arg, Arg.var fuel', Arg.var pDiag, PUnit.unit)
+        (fun r => Expr.jnz (Arg.var r.1) (okCont r)
+          (Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+            (Expr.ret (Arg.imm false, Arg.imm 0#64, Arg.var r.2.2.1, PUnit.unit))))
+        hint) mCur := by
+  rw [wp]; dsimp only [vals, Arg.val]
+  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+      (Spec.inferType cs nodes ls arg dCur k'),
+    X, ?_, ?_, fun _ _ _ _ h => h⟩
+  · apply hInfer k' hk'
+    refine ⟨by omega, env, cs, nodes, lctx, ls, dCur, R, hEnvWf, hLctxWf, hmCur, ?_⟩
+    rw [hf']; exact fun r m' h => h
+  · intro r m1 ⟨hr1, hr2, hr3, hm1⟩
+    have hR := hide_elim hRes
+    cases hok : r.1 with
+    | false =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      have hEq : propErr r.2.2.1 (Spec.inferType cs nodes ls arg dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_false (by rw [← hr1, hok]), hr3]
+      exact wp_try_err_ret hQ (kernelMem_unpack hm1) hEq
+    | true =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+      have hEq : contSpec r.2.1 (Spec.inferType cs nodes ls arg dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_true (by rw [← hr1, hok]), hr2]
+      exact hOk r m1 _ (kernelMem_unpack hm1) hm1 (hide_intro hEq)
+
+private theorem wp_try_whnf {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {k k' : Nat} {pEnv pLctx arg fuel' pDiag : BitVec 64} {origEn : BitVec 32}
+    {okCont : Tup Val [Ty.bool, i64, i32] → Expr Val Cont [Ty.bool, i64, i32]}
+    {hint : InlineHint} {mCur : Mem 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {dCur : lean__Diagnostics} {R : Mem 64 → Prop}
+    {resSpec : KRes} {contSpec : BitVec 64 → lean__Diagnostics → KRes}
+    (hWhnf : ∀ k' < k, ∀ xs m Q X, WhnfSpec k' xs m Q X →
+      Γ "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X)
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hk' : k' < k) (hf' : fuel'.toNat = k')
+    (hEnvWf : EnvWf env cs nodes) (hLctxWf : LocalCtxWf lctx ls)
+    (hmCur : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dCur R mCur)
+    (hRes : Hide (tryKRes (Spec.whnf cs nodes ls arg dCur k') contSpec = resSpec))
+    (hOk : ∀ (r : Tup Val [Ty.bool, i64, i32]) (m1 : Mem 64) (d1 : lean__Diagnostics),
+      (Eq (env.At pEnv) ⋆ Eq (d1.At pDiag) ⋆
+        (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
+          LocalCtxAt pLctx lctx ls ⋆ R)) m1 →
+      KernelMem pEnv env cs nodes pLctx lctx ls pDiag d1 R m1 →
+      Hide (contSpec r.2.1 d1 = resSpec) →
+      wp Γ Q X (okCont r) m1) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [Ty.bool, i64, i32]) "lean__whnf"
+        (Arg.var pEnv, Arg.var pLctx, Arg.var arg, Arg.var fuel', Arg.var pDiag, PUnit.unit)
+        (fun r => Expr.jnz (Arg.var r.1) (okCont r)
+          (Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+            (Expr.ret (Arg.imm false, Arg.imm 0#64, Arg.var r.2.2.1, PUnit.unit))))
+        hint) mCur := by
+  rw [wp]; dsimp only [vals, Arg.val]
+  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+      (Spec.whnf cs nodes ls arg dCur k'),
+    X, ?_, ?_, fun _ _ _ _ h => h⟩
+  · apply hWhnf k' hk'
+    refine ⟨by omega, env, cs, nodes, lctx, ls, dCur, R, hEnvWf, hLctxWf, hmCur, ?_⟩
+    rw [hf']; exact fun r m' h => h
+  · intro r m1 ⟨hr1, hr2, hr3, hm1⟩
+    have hR := hide_elim hRes
+    cases hok : r.1 with
+    | false =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      have hEq : propErr r.2.2.1 (Spec.whnf cs nodes ls arg dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_false (by rw [← hr1, hok]), hr3]
+      exact wp_try_err_ret hQ (kernelMem_unpack hm1) hEq
+    | true =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+      have hEq : contSpec r.2.1 (Spec.whnf cs nodes ls arg dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_true (by rw [← hr1, hok]), hr2]
+      exact hOk r m1 _ (kernelMem_unpack hm1) hm1 (hide_intro hEq)
+
+private theorem wp_try_defEq {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {k k' : Nat} {pEnv pLctx argA argB fuel' pDiag : BitVec 64} {origEn : BitVec 32}
+    {okCont : Tup Val [Ty.bool, i64, i32] → Expr Val Cont [Ty.bool, i64, i32]}
+    {hint : InlineHint} {mCur : Mem 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {dCur : lean__Diagnostics} {R : Mem 64 → Prop}
+    {resSpec : KRes} {contSpec : BitVec 64 → lean__Diagnostics → KRes}
+    (hDefEq : ∀ k' < k, ∀ xs m Q X, IsDefEqSpec k' xs m Q X →
+      Γ "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X)
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hk' : k' < k) (hf' : fuel'.toNat = k')
+    (hEnvWf : EnvWf env cs nodes) (hLctxWf : LocalCtxWf lctx ls)
+    (hmCur : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dCur R mCur)
+    (hRes : Hide (tryKRes (Spec.isDefEq cs nodes ls argA argB dCur k') contSpec = resSpec))
+    (hOk : ∀ (r : Tup Val [Ty.bool, i64, i32]) (m1 : Mem 64) (d1 : lean__Diagnostics),
+      (Eq (env.At pEnv) ⋆ Eq (d1.At pDiag) ⋆
+        (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
+          LocalCtxAt pLctx lctx ls ⋆ R)) m1 →
+      KernelMem pEnv env cs nodes pLctx lctx ls pDiag d1 R m1 →
+      Hide (contSpec r.2.1 d1 = resSpec) →
+      wp Γ Q X (okCont r) m1) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [Ty.bool, i64, i32])
+        "lean__is_def_eq"
+        (Arg.var pEnv, Arg.var pLctx, Arg.var argA, Arg.var argB,
+          Arg.var fuel', Arg.var pDiag, PUnit.unit)
+        (fun r => Expr.jnz (Arg.var r.1) (okCont r)
+          (Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+            (Expr.ret (Arg.imm false, Arg.imm 0#64, Arg.var r.2.2.1, PUnit.unit))))
+        hint) mCur := by
+  rw [wp]; dsimp only [vals, Arg.val]
+  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+      (Spec.isDefEq cs nodes ls argA argB dCur k'),
+    X, ?_, ?_, fun _ _ _ _ h => h⟩
+  · apply hDefEq k' hk'
+    refine ⟨by omega, env, cs, nodes, lctx, ls, dCur, R, hEnvWf, hLctxWf, hmCur, ?_⟩
+    rw [hf']; exact fun r m' h => h
+  · intro r m1 ⟨hr1, hr2, hr3, hm1⟩
+    have hR := hide_elim hRes
+    cases hok : r.1 with
+    | false =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      have hEq : propErr r.2.2.1 (Spec.isDefEq cs nodes ls argA argB dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_false (by rw [← hr1, hok]), hr3]
+      exact wp_try_err_ret hQ (kernelMem_unpack hm1) hEq
+    | true =>
+      rw [wp]; dsimp only [Arg.val]
+      refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+      have hEq : contSpec r.2.1 (Spec.isDefEq cs nodes ls argA argB dCur k').2 = resSpec := by
+        rw [← hR, tryKRes_true (by rw [← hr1, hok]), hr2]
+      exact hOk r m1 _ (kernelMem_unpack hm1) hm1 (hide_intro hEq)
+
+private theorem wp_tail_whnf {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {k k' : Nat} {pEnv pLctx arg fuel' pDiag : BitVec 64} {origEn : BitVec 32}
+    {hint : InlineHint} {mCur : Mem 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {dCur : lean__Diagnostics} {R : Mem 64 → Prop} {resSpec : KRes}
+    (hWhnf : ∀ k' < k, ∀ xs m Q X, WhnfSpec k' xs m Q X →
+      Γ "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X)
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hk' : k' < k) (hf' : fuel'.toNat = k')
+    (hEnvWf : EnvWf env cs nodes) (hLctxWf : LocalCtxWf lctx ls)
+    (hmCur : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dCur R mCur)
+    (hRes : Hide (Spec.whnf cs nodes ls arg dCur k' = resSpec)) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [Ty.bool, i64, i32]) "lean__whnf"
+        (Arg.var pEnv, Arg.var pLctx, Arg.var arg, Arg.var fuel', Arg.var pDiag, PUnit.unit)
+        (fun r => Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+          (Expr.ret (Arg.var r.1, Arg.var r.2.1, Arg.var r.2.2.1, PUnit.unit)))
+        hint) mCur := by
+  rw [wp]; dsimp only [vals, Arg.val]
+  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
+    X, ?_, ?_, fun _ _ _ _ h => h⟩
+  · apply hWhnf k' hk'
+    refine ⟨by omega, env, cs, nodes, lctx, ls, dCur, R, hEnvWf, hLctxWf, hmCur, ?_⟩
+    rw [hf', hide_elim hRes]; exact fun r m' h => h
+  · intro r m1 ⟨hr1, hr2, hr3, hm1⟩
+    have hm1U := kernelMem_unpack hm1
+    clear hm1 hRes
+    sym =>
+      fsteps
+      tactic => exact ⟨hr1, hr2, hr3, kernelMem_pack (by framecalc)⟩
+
+private theorem wp_tail_defEq {Γ : Env} {Q : Post [Ty.bool, i64, i32]} {X : XPost}
+    {k k' : Nat} {pEnv pLctx argA argB fuel' pDiag : BitVec 64} {origEn : BitVec 32}
+    {hint : InlineHint} {mCur : Mem 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {dCur : lean__Diagnostics} {R : Mem 64 → Prop} {resSpec : KRes}
+    (hDefEq : ∀ k' < k, ∀ xs m Q X, IsDefEqSpec k' xs m Q X →
+      Γ "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X)
+    (hQ : ∀ r m',
+      RaiiPost pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec r m' → Q r m')
+    (hk' : k' < k) (hf' : fuel'.toNat = k')
+    (hEnvWf : EnvWf env cs nodes) (hLctxWf : LocalCtxWf lctx ls)
+    (hmCur : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dCur R mCur)
+    (hRes : Hide (Spec.isDefEq cs nodes ls argA argB dCur k' = resSpec)) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [Ty.bool, i64, i32])
+        "lean__is_def_eq"
+        (Arg.var pEnv, Arg.var pLctx, Arg.var argA, Arg.var argB,
+          Arg.var fuel', Arg.var pDiag, PUnit.unit)
+        (fun r => Expr.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+          (Expr.ret (Arg.var r.1, Arg.var r.2.1, Arg.var r.2.2.1, PUnit.unit)))
+        hint) mCur := by
+  rw [wp]; dsimp only [vals, Arg.val]
+  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
+    X, ?_, ?_, fun _ _ _ _ h => h⟩
+  · apply hDefEq k' hk'
+    refine ⟨by omega, env, cs, nodes, lctx, ls, dCur, R, hEnvWf, hLctxWf, hmCur, ?_⟩
+    rw [hf', hide_elim hRes]; exact fun r m' h => h
+  · intro r m1 ⟨hr1, hr2, hr3, hm1⟩
+    have hm1U := kernelMem_unpack hm1
+    clear hm1 hRes
+    sym =>
+      fsteps
+      tactic => exact ⟨hr1, hr2, hr3, kernelMem_pack (by framecalc)⟩
+
+private abbrev sortZeroRaw : BitVec 64 :=
+  (1#64 ||| 3#64 <<< (1#64 : BitVec 64)) ||| (0#64 &&& 16777215#64) <<< (4#64 : BitVec 64)
+
+private theorem sortZero_raw_eq : sortZeroRaw = sortZero := by
+  decide
+
 /-! ## Step Lemma 1: `whnf_step_wp` -/
 
 /-- Polymorphic-`Γ` inductive WP step lemma for `lean__whnf` at fuel budget `k`. -/
@@ -300,57 +577,41 @@ public theorem whnf_step_wp (Γ : Env) (k : Nat)
         have hf0 : fuel = 0#64 := by assumption
         subst hf0
         have hRes' := hide_elim hRes
-        have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
-        rw [h0] at hRes'; unfold whnf errRes at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [show (0#64 : BitVec 64).toNat = 0 from rfl] at hRes'; unfold whnf errRes at hRes'
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hsc : isScalar e = true := (isScalar_true_iff e).mpr (by assumption)
         have htag : scalarTag e = 2#64 := by assumption
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold whnf at hRes'
         simp only [hsc, ↓reduceIte, htag, beq_self_eq_true, errRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hsc : isScalar e = true := (isScalar_true_iff e).mpr (by assumption)
-        have htag : scalarTag e ≠ 2#64 := by assumption
-        have hbeq : (scalarTag e == 2#64) = false := beq_false_of_ne htag
+        have hbeq : (scalarTag e == 2#64) = false := beq_false_of_ne (by assumption)
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold whnf at hRes'
         simp only [hsc, ↓reduceIte, hbeq, Bool.false_eq_true, okRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hsc : isScalar e = false := (isScalar_false_iff e).mpr (by assumption)
-        have hge : nodes.length ≤ nodeIdx e := nodeIdx_ge_of_le hEnvWf.2.1 (by assumption)
-        have hgn : getNode? nodes e = none := getNode?_eq_none_of_ge hge
+        have hgn := getNode?_eq_none_of_ge (nodeIdx_ge_of_le hEnvWf.2.1 (by assumption))
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold whnf at hRes'
         simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, errRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', hfSub⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', hfSub⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hfk' : f' < k := by omega
         have hsc : isScalar e = false := (isScalar_false_iff e).mpr (by assumption)
         have hndB : isNode e = true := (isNode_true_iff e).mpr ⟨by assumption, by assumption⟩
         have hlt : nodeIdx e < nodes.length := nodeIdx_lt_of_not_le hEnvWf.2.1 (by assumption)
         have hgn : getNode? nodes e = some nodes[nodeIdx e] := getNode?_eq_some hndB hlt
         let d1 : lean__Diagnostics := { dOn with checks := diag.checks + 1#32 }
-        refine wp_focus_node hEnvWf hlt
-          (by unfold KernelMem EnvAt DiagAt; framecalc)
+        refine wp_focus_node hEnvWf hlt (by unfold KernelMem EnvAt DiagAt; framecalc)
           fun hm1 RestN hmNd => ?_
         have hRes1 := hide_elim hRes; clear hRes
         rw [hf'] at hRes1; unfold whnf at hRes1
@@ -368,9 +629,7 @@ public theorem whnf_step_wp (Γ : Env) (k : Nat)
                 fun rFind hrFind => ?_
               cases hfc : findConst cs nd.a0 with
               | none =>
-                rw [hfc] at hrFind hRes1
-                rcases hrFind with ⟨hf1, _⟩
-                dsimp only at hRes1
+                rw [hfc] at hrFind hRes1; rcases hrFind with ⟨hf1, _⟩; dsimp only at hRes1
                 have hRes := hide_intro hRes1; clear hRes1 hmNd hm1
                 rw [wp]; dsimp only [Arg.val]
                 refine ⟨fun h => by rw [hf1] at h; exact absurd h (by decide), fun _ => ?_⟩
@@ -378,543 +637,244 @@ public theorem whnf_step_wp (Γ : Env) (k : Nat)
                   fsteps
                   tactic =>
                     rw [← hide_elim hRes]
-                    refine ⟨rfl, rfl, rfl, ?_⟩
-                    dsimp only [errRes, d1, dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+                    exact ⟨rfl, rfl, rfl,
+                      kernelMem_pack (by dsimp only [errRes, d1, dOn]; framecalc)⟩
               | some ci =>
-                rw [hfc] at hrFind hRes1
-                rcases hrFind with ⟨hf1, hf2⟩
+                rw [hfc] at hrFind hRes1; rcases hrFind with ⟨hf1, hf2⟩
                 have hciLt : ci < cs.length := findConst_lt hfc
                 have hcsGet : cs[ci]? = some cs[ci] := List.getElem?_eq_getElem hciLt
                 simp only [hcsGet] at hRes1
                 rw [wp]; dsimp only [Arg.val]
                 refine ⟨fun _ => ?_, fun h => by rw [hf1] at h; exact absurd h (by decide)⟩
-                have hciSub : rFind.2.1 - 1#64 = BitVec.ofNat 64 ci :=
-                  ci_sub_one_eq hf2 hciLt hEnvWf.2.2.1
+                have hciSub := ci_sub_one_eq hf2 hciLt hEnvWf.2.2.1
                 refine wp_focus_const hEnvWf hciLt hm1 fun RestC hmCe => ?_
                 rw [← hciSub] at hmCe
                 generalize hceEq : cs[ci] = ce at hmCe hRes1
                 have hRes := hide_intro hRes1; clear hRes1
-                -- Step past `env.consts_ptr()`, `ce->m_tag`, `ce->val_raw`, and `subst_levels`
+                have hTailConst : ∀ body : BitVec 64,
+                    ce.m_tag = 1#8 → ce.val_raw ≠ 0#64 →
+                    body = substLevelsSpec ce.val_raw 0#64 nd.a1 →
+                    Hide (whnf cs nodes ls body d1 f' = resSpec) := by
+                  intro body hdef hvnz hsub
+                  have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
+                    simp [hdef, hvnz]
+                  have h1 := hide_elim hRes
+                  simp only [hcond, ↓reduceIte] at h1
+                  exact hide_intro (by rwa [hsub])
                 sym =>
                   fsteps
                   · tactic =>
-                      -- `subst_levels` arm 1: Sort + matching Param 0
-                      have hsub : _ = substLevelsSpec ce.val_raw 0#64 nd.a1 :=
-                        substLevels_eq_param (by assumption) (by assumption)
-                          (by assumption) (by assumption)
-                      have hdef : ce.m_tag = 1#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                      have hvnz : ce.val_raw ≠ 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
-                        simp [hdef, hvnz]
-                      have hRes1 := hide_elim hRes
-                      simp only [hcond, ↓reduceIte] at hRes1
-                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                        X, hWhnf f' hfk' (pEnv, pLctx, _, fuel - 1#64, pDiag, ()) _ _ X
-                          ⟨by omega, env, cs, nodes, lctx, ls, d1, R,
-                           hEnvWf, hLctxWf, hm1,
-                           fun r0 m0 h => by
-                             rw [hfSub] at h
-                             have h' : KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                 (whnf cs nodes ls (substLevelsSpec ce.val_raw 0#64 nd.a1) d1 f')
-                                 r0 m0 := by rwa [← hsub]
-                             dsimp only [d1, dOn] at h'
-                             rwa [hRes1] at h'⟩,
-                        ?_, fun _ _ _ _ h => h⟩
-                      intro rW mW hrW
-                      have hmWU := kernelMem_unpack hrW.2.2.2
-                      clear hRes1 hmNd hmCe hm1
-                      sym =>
-                        fsteps
-                        tactic =>
-                          refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt; framecalc
+                      exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1
+                        (hTailConst _ (bv8_setWidth32_eq (by decide) (by assumption))
+                          (by assumption) (substLevels_eq_param (by assumption) (by assumption)
+                            (by assumption) (by assumption)))
                   · tactic =>
-                      -- `subst_levels` arm 2: Sort, param_id != 0
-                      have hsub : _ = substLevelsSpec ce.val_raw 0#64 nd.a1 :=
-                        substLevels_eq_sort_noparam (by assumption) (by assumption)
-                          (fun ⟨_, hne⟩ => absurd hne (by assumption))
-                      have hdef : ce.m_tag = 1#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                      have hvnz : ce.val_raw ≠ 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
-                        simp [hdef, hvnz]
-                      have hRes1 := hide_elim hRes
-                      simp only [hcond, ↓reduceIte] at hRes1
-                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                        X, hWhnf f' hfk' (pEnv, pLctx, _, fuel - 1#64, pDiag, ()) _ _ X
-                          ⟨by omega, env, cs, nodes, lctx, ls, d1, R,
-                           hEnvWf, hLctxWf, hm1,
-                           fun r0 m0 h => by
-                             rw [hfSub] at h
-                             have h' : KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                 (whnf cs nodes ls (substLevelsSpec ce.val_raw 0#64 nd.a1) d1 f')
-                                 r0 m0 := by rwa [← hsub]
-                             dsimp only [d1, dOn] at h'
-                             rwa [hRes1] at h'⟩,
-                        ?_, fun _ _ _ _ h => h⟩
-                      intro rW mW hrW
-                      have hmWU := kernelMem_unpack hrW.2.2.2
-                      clear hRes1 hmNd hmCe hm1
-                      sym =>
-                        fsteps
-                        tactic =>
-                          refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt; framecalc
+                      exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1
+                        (hTailConst _ (bv8_setWidth32_eq (by decide) (by assumption))
+                          (by assumption) (substLevels_eq_sort_noparam (by assumption)
+                            (by assumption) (fun ⟨_, hne⟩ => absurd hne (by assumption))))
                   · tactic =>
-                      -- `subst_levels` arm 3: Sort, kind != PARAM
-                      have hsub : _ = substLevelsSpec ce.val_raw 0#64 nd.a1 :=
-                        substLevels_eq_sort_noparam (by assumption) (by assumption)
-                          (fun ⟨hne, _⟩ => absurd hne (by assumption))
-                      have hdef : ce.m_tag = 1#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                      have hvnz : ce.val_raw ≠ 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
-                        simp [hdef, hvnz]
-                      have hRes1 := hide_elim hRes
-                      simp only [hcond, ↓reduceIte] at hRes1
-                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                        X, hWhnf f' hfk' (pEnv, pLctx, _, fuel - 1#64, pDiag, ()) _ _ X
-                          ⟨by omega, env, cs, nodes, lctx, ls, d1, R,
-                           hEnvWf, hLctxWf, hm1,
-                           fun r0 m0 h => by
-                             rw [hfSub] at h
-                             have h' : KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                 (whnf cs nodes ls (substLevelsSpec ce.val_raw 0#64 nd.a1) d1 f')
-                                 r0 m0 := by rwa [← hsub]
-                             dsimp only [d1, dOn] at h'
-                             rwa [hRes1] at h'⟩,
-                        ?_, fun _ _ _ _ h => h⟩
-                      intro rW mW hrW
-                      have hmWU := kernelMem_unpack hrW.2.2.2
-                      clear hRes1 hmNd hmCe hm1
-                      sym =>
-                        fsteps
-                        tactic =>
-                          refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt; framecalc
+                      exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1
+                        (hTailConst _ (bv8_setWidth32_eq (by decide) (by assumption))
+                          (by assumption) (substLevels_eq_sort_noparam (by assumption)
+                            (by assumption) (fun ⟨hne, _⟩ => absurd hne (by assumption))))
                   · tactic =>
-                      -- `subst_levels` arm 4: scalar non-Sort
-                      have hsub : ce.val_raw = substLevelsSpec ce.val_raw 0#64 nd.a1 :=
-                        substLevels_eq_other (fun ⟨_, hne⟩ => absurd hne (by assumption))
-                      have hdef : ce.m_tag = 1#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                      have hvnz : ce.val_raw ≠ 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
-                        simp [hdef, hvnz]
-                      have hRes1 := hide_elim hRes
-                      simp only [hcond, ↓reduceIte] at hRes1
-                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                        X, hWhnf f' hfk' (pEnv, pLctx, ce.val_raw, fuel - 1#64, pDiag, ()) _ _ X
-                          ⟨by omega, env, cs, nodes, lctx, ls, d1, R,
-                           hEnvWf, hLctxWf, hm1,
-                           fun r0 m0 h => by
-                             rw [hfSub] at h
-                             have h' : KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                 (whnf cs nodes ls (substLevelsSpec ce.val_raw 0#64 nd.a1) d1 f')
-                                 r0 m0 := by rwa [← hsub]
-                             dsimp only [d1, dOn] at h'
-                             rwa [hRes1] at h'⟩,
-                        ?_, fun _ _ _ _ h => h⟩
-                      intro rW mW hrW
-                      have hmWU := kernelMem_unpack hrW.2.2.2
-                      clear hRes1 hmNd hmCe hm1
-                      sym =>
-                        fsteps
-                        tactic =>
-                          refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt; framecalc
+                      exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1
+                        (hTailConst _ (bv8_setWidth32_eq (by decide) (by assumption))
+                          (by assumption) (substLevels_eq_other
+                            (fun ⟨_, hne⟩ => absurd hne (by assumption))))
                   · tactic =>
-                      -- `subst_levels` arm 5: non-scalar
-                      have hsub : ce.val_raw = substLevelsSpec ce.val_raw 0#64 nd.a1 :=
-                        substLevels_eq_other (fun ⟨hne, _⟩ => absurd (by assumption) hne)
-                      have hdef : ce.m_tag = 1#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                      have hvnz : ce.val_raw ≠ 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = true := by
-                        simp [hdef, hvnz]
-                      have hRes1 := hide_elim hRes
-                      simp only [hcond, ↓reduceIte] at hRes1
-                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                        X, hWhnf f' hfk' (pEnv, pLctx, ce.val_raw, fuel - 1#64, pDiag, ()) _ _ X
-                          ⟨by omega, env, cs, nodes, lctx, ls, d1, R,
-                           hEnvWf, hLctxWf, hm1,
-                           fun r0 m0 h => by
-                             rw [hfSub] at h
-                             have h' : KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                 (whnf cs nodes ls (substLevelsSpec ce.val_raw 0#64 nd.a1) d1 f')
-                                 r0 m0 := by rwa [← hsub]
-                             dsimp only [d1, dOn] at h'
-                             rwa [hRes1] at h'⟩,
-                        ?_, fun _ _ _ _ h => h⟩
-                      intro rW mW hrW
-                      have hmWU := kernelMem_unpack hrW.2.2.2
-                      clear hRes1 hmNd hmCe hm1
-                      sym =>
-                        fsteps
-                        tactic =>
-                          refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt; framecalc
+                      exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1
+                        (hTailConst _ (bv8_setWidth32_eq (by decide) (by assumption))
+                          (by assumption) (substLevels_eq_other
+                            (fun ⟨hne, _⟩ => absurd (by assumption) hne)))
                   · tactic =>
-                      -- `ce.val_raw == 0` -> `ok(e)`
                       have hv0 : ce.val_raw = 0#64 := by assumption
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = false := by
-                        simp [hv0]
                       have hRes1 := hide_elim hRes
-                      simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hRes1
+                      simp only [show (ce.m_tag == 1#8 && ce.val_raw != 0#64) = false by simp [hv0],
+                        Bool.false_eq_true, ↓reduceIte] at hRes1
                       rw [← hRes1]
-                      refine ⟨rfl, rfl, rfl, ?_⟩
-                      dsimp only [okRes, d1, dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+                      exact ⟨rfl, rfl, rfl,
+                        kernelMem_pack (by dsimp only [okRes, d1, dOn]; framecalc)⟩
                   · tactic =>
-                      -- `ce.m_tag != 1` -> `ok(e)`
                       have hndef : ce.m_tag ≠ 1#8 := bv8_setWidth32_ne (by decide) (by assumption)
-                      have hcond : (ce.m_tag == 1#8 && ce.val_raw != 0#64) = false := by
-                        simp [hndef]
                       have hRes1 := hide_elim hRes
-                      simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hRes1
+                      simp only [show (ce.m_tag == 1#8 && ce.val_raw != 0#64) = false by
+                          simp [hndef], Bool.false_eq_true, ↓reduceIte] at hRes1
                       rw [← hRes1]
-                      refine ⟨rfl, rfl, rfl, ?_⟩
-                      dsimp only [okRes, d1, dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+                      exact ⟨rfl, rfl, rfl,
+                        kernelMem_pack (by dsimp only [okRes, d1, dOn]; framecalc)⟩
           · tactic =>
-              -- Case 4.2: `nd.m_tag == NODE_TAG_LET (8)` -> `infer_type`, `is_def_eq`, zeta `whnf`
+              -- Case 4.2: `nd.m_tag == NODE_TAG_LET (8)`
               have htag : nd.m_tag = 8#8 := bv8_setWidth32_eq (by decide) (by assumption)
-              have hRes1 := hide_elim hRes; clear hRes
-              simp only [htag, beq_self_eq_true, ↓reduceIte,
-                show (8#8 == 4#8) = false by decide, Bool.false_eq_true] at hRes1
-              rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-              refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                  (inferType cs nodes ls nd.a1 d1 f'),
-                X, hInfer f' hfk' (pEnv, pLctx, nd.a1, fuel - 1#64, pDiag, ()) _ _ X
-                  ⟨by omega, env, cs, nodes, lctx, ls, d1, R, hEnvWf, hLctxWf, hm1,
-                   fun _ _ h => by simpa only [hfSub] using h⟩,
-                ?_, fun _ _ _ _ h => h⟩
-              intro r1 m2 hr1
-              have hm2U := kernelMem_unpack hr1.2.2.2
-              cases hok1 : r1.1 with
-              | false =>
-                have hrf : (inferType cs nodes ls nd.a1 d1 f').1.1 = false := by
-                  rw [← hr1.1, hok1]
-                rw [tryKRes_false hrf] at hRes1
-                have hRes := hide_intro hRes1; clear hRes1 hmNd
-                sym =>
-                  fsteps
-                  tactic =>
-                    rw [← hide_elim hRes]
-                    refine ⟨rfl, rfl, hr1.2.2.1, ?_⟩
-                    unfold KernelMem EnvAt DiagAt propErr; framecalc
-              | true =>
-                have hrt : (inferType cs nodes ls nd.a1 d1 f').1.1 = true := by
-                  rw [← hr1.1, hok1]
-                rw [tryKRes_true hrt, ← hr1.2.1] at hRes1
-                let d2 := (inferType cs nodes ls nd.a1 d1 f').2
-                have hm2 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d2 R m2 := hr1.2.2.2
-                have hRes := hide_intro hRes1; clear hRes1 hmNd
-                refine wp_focus_node hEnvWf hlt hm2 fun _ RestN2 hmNd2 => ?_
-                rw [hndEq] at hmNd2
-                sym =>
-                  fsteps
-                  tactic =>
-                    have hRes1 := hide_elim hRes; clear hRes
-                    rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                    refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                        (isDefEq cs nodes ls r1.2.1 nd.a0 d2 f'),
-                      X, hDefEq f' hfk' (pEnv, pLctx, r1.2.1, nd.a0, fuel - 1#64, pDiag, ()) m2 _ X
-                        ⟨by omega, env, cs, nodes, lctx, ls, d2, R, hEnvWf, hLctxWf, hm2,
-                         fun _ _ h => by simpa only [hfSub] using h⟩,
-                      ?_, fun _ _ _ _ h => h⟩
-                    intro r2 m3 hr2
-                    have hm3U := kernelMem_unpack hr2.2.2.2
-                    cases hok2 : r2.1 with
-                    | false =>
-                      have hrf2 : (isDefEq cs nodes ls r1.2.1 nd.a0 d2 f').1.1 = false := by
-                        rw [← hr2.1, hok2]
-                      rw [tryKRes_false hrf2] at hRes1
-                      have hRes := hide_intro hRes1; clear hRes1 hmNd2 hm2U
-                      sym =>
-                        fsteps
-                        tactic =>
-                          rw [← hide_elim hRes]
-                          refine ⟨rfl, rfl, hr2.2.2.1, ?_⟩
-                          unfold KernelMem EnvAt DiagAt propErr; framecalc
-                    | true =>
-                      have hrt2 : (isDefEq cs nodes ls r1.2.1 nd.a0 d2 f').1.1 = true := by
-                        rw [← hr2.1, hok2]
-                      rw [tryKRes_true hrt2, ← hr2.2.1] at hRes1
-                      let d3 := (isDefEq cs nodes ls r1.2.1 nd.a0 d2 f').2
-                      have hm3 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d3 R m3 :=
-                        hr2.2.2.2
-                      have hRes := hide_intro hRes1; clear hRes1 hmNd2 hm2U
-                      refine wp_focus_node hEnvWf hlt hm3 fun _ RestN3 hmNd3 => ?_
-                      rw [hndEq] at hmNd3
-                      sym =>
-                        fsteps
-                        · tactic =>
-                            have heq0 : r2.2.1 = 0#64 := by assumption
-                            have hRes1 := hide_elim hRes
-                            simp only [heq0, beq_self_eq_true, ↓reduceIte, errRes] at hRes1
-                            clear hmNd3 hm3
-                            sym =>
-                              fsteps
-                              tactic =>
-                                rw [← hRes1]
-                                refine ⟨rfl, rfl, rfl, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
-                        · tactic =>
-                            have hne0 : r2.2.1 ≠ 0#64 := by assumption
-                            have hbf : (r2.2.1 == 0#64) = false := beq_false_of_ne hne0
-                            have hred : nd.a1 = instantiateBVar0Spec nd.a2 nd.a1 := by
-                              have hb : nd.a2 = 1#64 := by assumption
-                              simp [instantiateBVar0Spec, hb]
-                            have hRes1 := hide_elim hRes
-                            simp only [hbf, Bool.false_eq_true, ↓reduceIte, ← hred] at hRes1
-                            rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                            refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                              X, hWhnf f' hfk' (pEnv, pLctx, nd.a1, fuel - 1#64, pDiag, ()) m3 _ X
-                                ⟨by omega, env, cs, nodes, lctx, ls, d3, R,
-                                 hEnvWf, hLctxWf, hm3,
-                                 fun _ _ h => by simpa only [hfSub, d3, hRes1] using h⟩,
-                              ?_, fun _ _ _ _ h => h⟩
-                            intro rW mW hrW
-                            have hmWU := kernelMem_unpack hrW.2.2.2
-                            clear hRes1 hmNd3 hm3U
-                            sym =>
-                              fsteps
-                              tactic =>
-                                refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
-                        · tactic =>
-                            have hne0 : r2.2.1 ≠ 0#64 := by assumption
-                            have hbf : (r2.2.1 == 0#64) = false := beq_false_of_ne hne0
-                            have hred : nd.a2 = instantiateBVar0Spec nd.a2 nd.a1 := by
-                              have hb : nd.a2 ≠ 1#64 := by assumption
-                              simp [instantiateBVar0Spec, hb]
-                            have hRes1 := hide_elim hRes
-                            simp only [hbf, Bool.false_eq_true, ↓reduceIte, ← hred] at hRes1
-                            rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                            refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                              X, hWhnf f' hfk' (pEnv, pLctx, nd.a2, fuel - 1#64, pDiag, ()) m3 _ X
-                                ⟨by omega, env, cs, nodes, lctx, ls, d3, R,
-                                 hEnvWf, hLctxWf, hm3,
-                                 fun _ _ h => by simpa only [hfSub, d3, hRes1] using h⟩,
-                              ?_, fun _ _ _ _ h => h⟩
-                            intro rW mW hrW
-                            have hmWU := kernelMem_unpack hrW.2.2.2
-                            clear hRes1 hmNd3 hm3U
-                            sym =>
-                              fsteps
-                              tactic =>
-                                refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
-          · tactic =>
-              -- Case 4.3: `nd.m_tag == NODE_TAG_APP (5)` -> `whnf(nd.a0)`, beta if `LAM`
-              have htag : nd.m_tag = 5#8 := bv8_setWidth32_eq (by decide) (by assumption)
-              have hRes1 := hide_elim hRes; clear hRes
-              simp only [htag, beq_self_eq_true, ↓reduceIte,
-                show (5#8 == 4#8) = false by decide,
-                show (5#8 == 8#8) = false by decide, Bool.false_eq_true] at hRes1
-              rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-              refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                  (whnf cs nodes ls nd.a0 d1 f'),
-                X, hWhnf f' hfk' (pEnv, pLctx, nd.a0, fuel - 1#64, pDiag, ()) _ _ X
-                  ⟨by omega, env, cs, nodes, lctx, ls, d1, R, hEnvWf, hLctxWf, hm1,
-                   fun _ _ h => by simpa only [hfSub] using h⟩,
-                ?_, fun _ _ _ _ h => h⟩
-              intro r1 m2 hr1
-              have hm2U := kernelMem_unpack hr1.2.2.2
-              cases hok1 : r1.1 with
-              | false =>
-                have hrf : (whnf cs nodes ls nd.a0 d1 f').1.1 = false := by
-                  rw [← hr1.1, hok1]
-                rw [tryKRes_false hrf] at hRes1
-                have hRes := hide_intro hRes1; clear hRes1 hmNd
-                sym =>
-                  fsteps
-                  tactic =>
-                    rw [← hide_elim hRes]
-                    refine ⟨rfl, rfl, hr1.2.2.1, ?_⟩
-                    unfold KernelMem EnvAt DiagAt propErr; framecalc
-              | true =>
-                have hrt : (whnf cs nodes ls nd.a0 d1 f').1.1 = true := by
-                  rw [← hr1.1, hok1]
-                rw [tryKRes_true hrt, ← hr1.2.1] at hRes1
-                let d2 := (whnf cs nodes ls nd.a0 d1 f').2
-                have hm2 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d2 R m2 := hr1.2.2.2
-                have hRes := hide_intro hRes1; clear hRes1 hmNd
-                -- Instantiate the shared `group` join block `J0 () := return ok(e)` cleanly!
-                rw [wp]; dsimp only [Arg.val]
-                refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
-                rw [wp]
-                intro ⟨JOk, ⟨⟩⟩ ⟨hJOk, _⟩
-                have hRetOk : Hide (okRes e d2 = resSpec) → JOk () m2 := by
-                  intro hOk
-                  refine hJOk () m2 ?_
-                  clear hm2
+              have hResLet := hide_intro (by
+                have h1 := hide_elim hRes
+                simp only [htag, beq_self_eq_true, ↓reduceIte,
+                  show (8#8 == 4#8) = false by decide, Bool.false_eq_true] at h1
+                exact h1)
+              clear hRes
+              refine wp_try_infer hInfer hQ hfk' hfSub hEnvWf hLctxWf hm1 hResLet
+                fun r1 m2 d2 hm2U hm2 hRes2 => ?_
+              clear hmNd hm1 hResLet
+              refine wp_focus_node hEnvWf hlt hm2 fun _ RestN2 hmNd2 => ?_
+              rw [hndEq] at hmNd2
+              sym =>
+                fsteps
+                tactic =>
+                  refine wp_try_defEq hDefEq hQ hfk' hfSub hEnvWf hLctxWf hm2 hRes2
+                    fun r2 m3 d3 hm3U hm3 hRes3 => ?_
+                  clear hmNd2 hm2 hm2U hRes2
+                  refine wp_focus_node hEnvWf hlt hm3 fun _ RestN3 hmNd3 => ?_
+                  rw [hndEq] at hmNd3
                   sym =>
                     fsteps
-                    tactic =>
-                      rw [← hide_elim hOk]
-                      refine ⟨rfl, rfl, rfl, ?_⟩
-                      unfold KernelMem EnvAt DiagAt okRes; framecalc
+                    · tactic =>
+                        have heq0 : r2.2.1 = 0#64 := by assumption
+                        have hRes1 := hide_elim hRes3
+                        simp only [heq0, beq_self_eq_true, ↓reduceIte, errRes] at hRes1
+                        clear hmNd3 hm3
+                        sym =>
+                          fsteps
+                          tactic =>
+                            rw [← hRes1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by framecalc)⟩
+                    · tactic =>
+                        have hbf := beq_false_of_ne (by assumption : r2.2.1 ≠ 0#64)
+                        have hred : nd.a1 = instantiateBVar0Spec nd.a2 nd.a1 := by
+                          have hb : nd.a2 = 1#64 := by assumption
+                          simp [instantiateBVar0Spec, hb]
+                        exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm3 (hide_intro (by
+                          have h1 := hide_elim hRes3
+                          simp only [hbf, Bool.false_eq_true, ↓reduceIte, ← hred] at h1; exact h1))
+                    · tactic =>
+                        have hbf := beq_false_of_ne (by assumption : r2.2.1 ≠ 0#64)
+                        have hred : nd.a2 = instantiateBVar0Spec nd.a2 nd.a1 := by
+                          have hb : nd.a2 ≠ 1#64 := by assumption
+                          simp [instantiateBVar0Spec, hb]
+                        exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm3 (hide_intro (by
+                          have h1 := hide_elim hRes3
+                          simp only [hbf, Bool.false_eq_true, ↓reduceIte, ← hred] at h1; exact h1))
+          · tactic =>
+              -- Case 4.3: `nd.m_tag == NODE_TAG_APP (5)`
+              have htag : nd.m_tag = 5#8 := bv8_setWidth32_eq (by decide) (by assumption)
+              have hResApp := hide_intro (by
+                have h1 := hide_elim hRes
+                simp only [htag, beq_self_eq_true, ↓reduceIte,
+                  show (5#8 == 4#8) = false by decide,
+                  show (5#8 == 8#8) = false by decide, Bool.false_eq_true] at h1
+                exact h1)
+              clear hRes
+              refine wp_try_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm1 hResApp
+                fun r1 m2 d2 hm2U hm2 hRes2 => ?_
+              clear hmNd hm1 hResApp
+              rw [wp]
+              intro ⟨JOk, ⟨⟩⟩ ⟨hJOk, _⟩
+              have hRetOk : Hide (okRes e d2 = resSpec) → JOk () m2 := by
+                intro hOk
+                refine hJOk () m2 ?_
+                clear hm2
                 sym =>
                   fsteps
-                  · tactic =>
-                      have hfnNdB : isNode r1.2.1 = true :=
-                        (isNode_true_iff r1.2.1).mpr ⟨by assumption, by assumption⟩
-                      have hfnLt : nodeIdx r1.2.1 < nodes.length :=
-                        nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                      have hfnGn : getNode? nodes r1.2.1 = some nodes[nodeIdx r1.2.1] :=
-                        getNode?_eq_some hfnNdB hfnLt
-                      have hRes1 := hide_elim hRes; clear hRes
-                      simp only [hfnGn] at hRes1
-                      refine wp_focus_node hEnvWf hfnLt hm2 fun _ RestFn hmFnNd => ?_
-                      generalize hfnEq : nodes[nodeIdx r1.2.1] = fnNd at hmFnNd hRes1
-                      have hRes := hide_intro hRes1; clear hRes1
-                      sym =>
-                        fsteps
-                        · tactic =>
-                            have hlam : fnNd.m_tag = 6#8 :=
-                              bv8_setWidth32_eq (by decide) (by assumption)
-                            have hRes1 := hide_elim hRes; clear hRes
-                            simp only [hlam, beq_self_eq_true, ↓reduceIte] at hRes1
-                            have hRes := hide_intro hRes1; clear hRes1
-                            refine wp_focus_node hEnvWf hlt hm2 fun _ RestN2 hmNd2 => ?_
-                            rw [hndEq] at hmNd2
-                            sym =>
-                              fsteps
-                              · tactic =>
-                                  have hred : nd.a1 = instantiateBVar0Spec fnNd.a1 nd.a1 := by
-                                    have hb : fnNd.a1 = 1#64 := by assumption
-                                    simp [instantiateBVar0Spec, hb]
-                                  have hRes1 := hide_elim hRes
-                                  rw [← hred] at hRes1
-                                  rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                                    X, hWhnf f' hfk' (pEnv, pLctx, nd.a1, fuel - 1#64, pDiag, ())
-                                      m2 _ X
-                                      ⟨by omega, env, cs, nodes, lctx, ls, d2, R,
-                                       hEnvWf, hLctxWf, hm2,
-                                       fun _ _ h => by simpa only [hfSub, d2, hRes1] using h⟩,
-                                    ?_, fun _ _ _ _ h => h⟩
-                                  intro rW mW hrW
-                                  have hmWU := kernelMem_unpack hrW.2.2.2
-                                  clear hRes1 hmFnNd hmNd2 hm2U
-                                  sym =>
-                                    fsteps
-                                    tactic =>
-                                      refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                                      unfold KernelMem EnvAt DiagAt; framecalc
-                              · tactic =>
-                                  have hred : fnNd.a1 = instantiateBVar0Spec fnNd.a1 nd.a1 := by
-                                    have hb : fnNd.a1 ≠ 1#64 := by assumption
-                                    simp [instantiateBVar0Spec, hb]
-                                  have hRes1 := hide_elim hRes
-                                  rw [← hred] at hRes1
-                                  rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R resSpec,
-                                    X, hWhnf f' hfk' (pEnv, pLctx, fnNd.a1, fuel - 1#64, pDiag, ())
-                                      m2 _ X
-                                      ⟨by omega, env, cs, nodes, lctx, ls, d2, R,
-                                       hEnvWf, hLctxWf, hm2,
-                                       fun _ _ h => by simpa only [hfSub, d2, hRes1] using h⟩,
-                                    ?_, fun _ _ _ _ h => h⟩
-                                  intro rW mW hrW
-                                  have hmWU := kernelMem_unpack hrW.2.2.2
-                                  clear hRes1 hmFnNd hmNd2 hm2U
-                                  sym =>
-                                    fsteps
-                                    tactic =>
-                                      refine ⟨hrW.1, hrW.2.1, hrW.2.2.1, ?_⟩
-                                      unfold KernelMem EnvAt DiagAt; framecalc
-                        · tactic =>
-                            have hnlam : fnNd.m_tag ≠ 6#8 :=
-                              bv8_setWidth32_ne (by decide) (by assumption)
-                            have hbf : (fnNd.m_tag == 6#8) = false := beq_false_of_ne hnlam
-                            have hRes1 := hide_elim hRes
-                            simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hRes1
-                            exact hide_intro hRes1
-                  · tactic =>
-                      have hge : nodes.length ≤ nodeIdx r1.2.1 :=
-                        nodeIdx_ge_of_not_lt hEnvWf.2.1 (by assumption)
-                      have hRes1 := hide_elim hRes
-                      simp only [getNode?_eq_none_of_ge hge] at hRes1
-                      exact hide_intro hRes1
-                  · tactic =>
-                      have hnf : isNode r1.2.1 = false :=
-                        (isNode_false_iff r1.2.1).mpr (Or.inr (by assumption))
-                      have hRes1 := hide_elim hRes
-                      simp only [getNode?_eq_none_of_false hnf] at hRes1
-                      exact hide_intro hRes1
-                  · tactic =>
-                      have hnf : isNode r1.2.1 = false :=
-                        (isNode_false_iff r1.2.1).mpr (Or.inl (by assumption))
-                      have hRes1 := hide_elim hRes
-                      simp only [getNode?_eq_none_of_false hnf] at hRes1
-                      exact hide_intro hRes1
+                  tactic =>
+                    rw [← hide_elim hOk]
+                    exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [okRes]; framecalc)⟩
+              sym =>
+                fsteps
+                · tactic =>
+                    have hfnNdB : isNode r1.2.1 = true :=
+                      (isNode_true_iff r1.2.1).mpr ⟨by assumption, by assumption⟩
+                    have hfnLt := nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
+                    have hfnGn := getNode?_eq_some hfnNdB hfnLt
+                    have hRes1 := hide_elim hRes2; clear hRes2
+                    simp only [hfnGn] at hRes1
+                    refine wp_focus_node hEnvWf hfnLt hm2 fun _ RestFn hmFnNd => ?_
+                    generalize hfnEq : nodes[nodeIdx r1.2.1] = fnNd at hmFnNd hRes1
+                    have hRes := hide_intro hRes1; clear hRes1
+                    sym =>
+                      fsteps
+                      · tactic =>
+                          have hlam : fnNd.m_tag = 6#8 :=
+                            bv8_setWidth32_eq (by decide) (by assumption)
+                          have hRes1 := hide_elim hRes; clear hRes
+                          simp only [hlam, beq_self_eq_true, ↓reduceIte] at hRes1
+                          have hRes := hide_intro hRes1; clear hRes1
+                          refine wp_focus_node hEnvWf hlt hm2 fun _ RestN2 hmNd2 => ?_
+                          rw [hndEq] at hmNd2
+                          sym =>
+                            fsteps
+                            · tactic =>
+                                have hred : nd.a1 = instantiateBVar0Spec fnNd.a1 nd.a1 := by
+                                  have hb : fnNd.a1 = 1#64 := by assumption
+                                  simp [instantiateBVar0Spec, hb]
+                                exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm2
+                                  (hide_intro (by have h1 := hide_elim hRes; rwa [← hred] at h1))
+                            · tactic =>
+                                have hred : fnNd.a1 = instantiateBVar0Spec fnNd.a1 nd.a1 := by
+                                  have hb : fnNd.a1 ≠ 1#64 := by assumption
+                                  simp [instantiateBVar0Spec, hb]
+                                exact wp_tail_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm2
+                                  (hide_intro (by have h1 := hide_elim hRes; rwa [← hred] at h1))
+                      · tactic =>
+                          have hbf := beq_false_of_ne
+                            (bv8_setWidth32_ne (c := 6) (by decide) (by assumption))
+                          have hRes1 := hide_elim hRes
+                          simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hRes1
+                          exact hide_intro hRes1
+                · tactic =>
+                    have hge := nodeIdx_ge_of_not_lt hEnvWf.2.1 (by assumption)
+                    have hRes1 := hide_elim hRes2
+                    simp only [getNode?_eq_none_of_ge hge] at hRes1; exact hide_intro hRes1
+                · tactic =>
+                    have hnf := (isNode_false_iff r1.2.1).mpr (Or.inr (by assumption))
+                    have hRes1 := hide_elim hRes2
+                    simp only [getNode?_eq_none_of_false hnf] at hRes1; exact hide_intro hRes1
+                · tactic =>
+                    have hnf := (isNode_false_iff r1.2.1).mpr (Or.inl (by assumption))
+                    have hRes1 := hide_elim hRes2
+                    simp only [getNode?_eq_none_of_false hnf] at hRes1; exact hide_intro hRes1
           · tactic =>
               have htag : nd.m_tag = 6#8 := bv8_setWidth32_eq (by decide) (by assumption)
               have hRes1 := hide_elim hRes
-              simp only [htag,
-                show (6#8 == 4#8) = false by decide,
-                show (6#8 == 8#8) = false by decide,
-                show (6#8 == 5#8) = false by decide,
+              simp only [htag, show (6#8 == 4#8) = false by decide,
+                show (6#8 == 8#8) = false by decide, show (6#8 == 5#8) = false by decide,
                 show (6#8 == 6#8 || 6#8 == 7#8) = true by decide,
                 Bool.false_eq_true, ↓reduceIte, okRes] at hRes1
-              rw [← hRes1]
-              refine ⟨rfl, rfl, rfl, ?_⟩
-              dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+              rw [← hRes1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
           · tactic =>
               have htag : nd.m_tag = 7#8 := bv8_setWidth32_eq (by decide) (by assumption)
               have hRes1 := hide_elim hRes
-              simp only [htag,
-                show (7#8 == 4#8) = false by decide,
-                show (7#8 == 8#8) = false by decide,
-                show (7#8 == 5#8) = false by decide,
+              simp only [htag, show (7#8 == 4#8) = false by decide,
+                show (7#8 == 8#8) = false by decide, show (7#8 == 5#8) = false by decide,
                 show (7#8 == 6#8 || 7#8 == 7#8) = true by decide,
                 Bool.false_eq_true, ↓reduceIte, okRes] at hRes1
-              rw [← hRes1]
-              refine ⟨rfl, rfl, rfl, ?_⟩
-              dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+              rw [← hRes1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
           · tactic =>
-              have h4 : (nd.m_tag == 4#8) = false :=
-                beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-              have h8 : (nd.m_tag == 8#8) = false :=
-                beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-              have h5 : (nd.m_tag == 5#8) = false :=
-                beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-              have h6 : (nd.m_tag == 6#8) = false :=
-                beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-              have h7 : (nd.m_tag == 7#8) = false :=
-                beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
+              have h4 := beq_false_of_ne (bv8_setWidth32_ne (c := 4) (by decide) (by assumption))
+              have h8 := beq_false_of_ne (bv8_setWidth32_ne (c := 8) (by decide) (by assumption))
+              have h5 := beq_false_of_ne (bv8_setWidth32_ne (c := 5) (by decide) (by assumption))
+              have h6 := beq_false_of_ne (bv8_setWidth32_ne (c := 6) (by decide) (by assumption))
+              have h7 := beq_false_of_ne (bv8_setWidth32_ne (c := 7) (by decide) (by assumption))
               have hRes1 := hide_elim hRes
               simp only [h4, h8, h5, h6, h7, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
                 errRes] at hRes1
-              rw [← hRes1]
-              refine ⟨rfl, rfl, rfl, ?_⟩
-              dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+              rw [← hRes1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hsc : isScalar e = false := (isScalar_false_iff e).mpr (by assumption)
-        have hndF : isNode e = false := (isNode_false_iff e).mpr (Or.inr (by assumption))
-        have hgn : getNode? nodes e = none := getNode?_eq_none_of_false hndF
+        have hgn := getNode?_eq_none_of_false (nodes := nodes)
+          ((isNode_false_iff e).mpr (Or.inr (by assumption)))
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold whnf at hRes'
         simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, errRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hsc : isScalar e = false := (isScalar_false_iff e).mpr (by assumption)
-        have hndF : isNode e = false := (isNode_false_iff e).mpr (Or.inl (by assumption))
-        have hgn : getNode? nodes e = none := getNode?_eq_none_of_false hndF
+        have hgn := getNode?_eq_none_of_false (nodes := nodes)
+          ((isNode_false_iff e).mpr (Or.inl (by assumption)))
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold whnf at hRes'
         simp only [hsc, Bool.false_eq_true, ↓reduceIte, hgn, errRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
 
 /-! ## Step Lemma 2: `is_def_eq_step_wp` -/
 
@@ -947,671 +907,364 @@ public theorem is_def_eq_step_wp (Γ : Env) (k : Nat)
         have hf0 : fuel = 0#64 := by assumption
         subst hf0
         have hRes' := hide_elim hRes
-        have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
-        rw [h0] at hRes'; unfold isDefEq errRes at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [show (0#64 : BitVec 64).toNat = 0 from rfl] at hRes'; unfold isDefEq errRes at hRes'
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', _⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hab : a = b := by assumption
         have hRes' := hide_elim hRes
         rw [hf'] at hRes'; unfold isDefEq at hRes'
         simp only [hab, beq_self_eq_true, ↓reduceIte, okRes] at hRes'
-        rw [← hRes']
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
+        rw [← hRes']; exact ⟨rfl, rfl, rfl, kernelMem_pack (by dsimp only [dOn]; framecalc)⟩
     · tactic =>
         -- Branch 2: `a != b` -> `whnf(a)`, `whnf(b)`, structural + proof irrelevance
-        have hfnz : fuel ≠ 0#64 := by assumption
-        obtain ⟨f', hf', hfSub⟩ := fuel_succ_of_ne_zero hfnz
+        obtain ⟨f', hf', hfSub⟩ := fuel_succ_of_ne_zero (by assumption : fuel ≠ 0#64)
         have hfk' : f' < k := by omega
-        have hne : a ≠ b := by assumption
-        have hbf : (a == b) = false := beq_false_of_ne hne
+        have hbf := beq_false_of_ne (by assumption : a ≠ b)
         let d1 : lean__Diagnostics := { dOn with checks := diag.checks + 1#32 }
-        have hRes1 := hide_elim hRes; clear hRes
-        rw [hf'] at hRes1; unfold isDefEq at hRes1
-        simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hRes1
-        -- Call 1: `TRY(auto wa, whnf(env, lctx, a, fuel - 1, diag))`
-        rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-        refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-            (whnf cs nodes ls a d1 f'),
-          X, hWhnf f' hfk' (pEnv, pLctx, a, fuel - 1#64, pDiag, ()) _ _ X
-            ⟨by omega, env, cs, nodes, lctx, ls, d1, R, hEnvWf, hLctxWf,
-             by unfold KernelMem EnvAt DiagAt; dsimp only [d1, dOn]; framecalc,
-             fun _ _ h => by simpa only [hfSub] using h⟩,
-          ?_, fun _ _ _ _ h => h⟩
-        intro r1 m2 hr1
-        have hm2U := kernelMem_unpack hr1.2.2.2
-        cases hok1 : r1.1 with
-        | false =>
-          have hrf : (whnf cs nodes ls a d1 f').1.1 = false := by rw [← hr1.1, hok1]
-          rw [tryKRes_false hrf] at hRes1
-          have hRes := hide_intro hRes1; clear hRes1
+        have hRes1 := hide_intro (by
+          have h1 := hide_elim hRes
+          rw [hf'] at h1; unfold isDefEq at h1
+          simp only [hbf, Bool.false_eq_true, ↓reduceIte] at h1; exact h1)
+        clear hRes
+        refine wp_try_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf
+          (by unfold KernelMem EnvAt DiagAt; dsimp only [d1, dOn]; framecalc) hRes1
+          fun r1 m2 d2 hm2U hm2 hRes2 => ?_
+        clear hRes1
+        apply wp_let_sub
+        refine wp_try_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hm2 hRes2
+          fun r2 m3 d3 hm3U hm3 hRes3 => ?_
+        clear hm2 hm2U hRes2
+        -- Step `ceql wa wb` + `jnz` without entering `Expr.group`
+        rw [wp]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, Prod.fst]
+        rw [wp]; dsimp only [Arg.val]
+        refine ⟨fun hEq => ?_, fun hNe => ?_⟩
+        · have hwab : r1.2.1 = r2.2.1 := of_decide_eq_true hEq
+          have hRes1 := hide_elim hRes3
+          simp only [hwab, beq_self_eq_true, ↓reduceIte, okRes] at hRes1
+          clear hm3
           sym =>
             fsteps
-            tactic =>
-              rw [← hide_elim hRes]
-              refine ⟨rfl, rfl, hr1.2.2.1, ?_⟩
-              unfold KernelMem EnvAt DiagAt propErr; framecalc
-        | true =>
-          have hrt : (whnf cs nodes ls a d1 f').1.1 = true := by rw [← hr1.1, hok1]
-          rw [tryKRes_true hrt, ← hr1.2.1] at hRes1
-          let d2 := (whnf cs nodes ls a d1 f').2
-          have hm2 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d2 R m2 := hr1.2.2.2
-          have hRes := hide_intro hRes1; clear hRes1
-          sym =>
-            fsteps
-            tactic =>
-              -- Call 2: `TRY(auto wb, whnf(env, lctx, b, fuel - 1, diag))`
-              have hRes1 := hide_elim hRes; clear hRes
-              rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-              refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                  (whnf cs nodes ls b d2 f'),
-                X, hWhnf f' hfk' (pEnv, pLctx, b, fuel - 1#64, pDiag, ()) m2 _ X
-                  ⟨by omega, env, cs, nodes, lctx, ls, d2, R, hEnvWf, hLctxWf, hm2,
-                   fun _ _ h => by simpa only [hfSub, d2] using h⟩,
-                ?_, fun _ _ _ _ h => h⟩
-              intro r2 m3 hr2
-              have hm3U := kernelMem_unpack hr2.2.2.2
-              cases hok2 : r2.1 with
-              | false =>
-                have hrf2 : (whnf cs nodes ls b d2 f').1.1 = false := by rw [← hr2.1, hok2]
-                rw [tryKRes_false hrf2] at hRes1
-                have hRes := hide_intro hRes1; clear hRes1 hm2 hm2U
-                sym =>
-                  fsteps
-                  tactic =>
-                    rw [← hide_elim hRes]
-                    refine ⟨rfl, rfl, hr2.2.2.1, ?_⟩
-                    unfold KernelMem EnvAt DiagAt propErr; framecalc
-              | true =>
-                have hrt2 : (whnf cs nodes ls b d2 f').1.1 = true := by rw [← hr2.1, hok2]
-                rw [tryKRes_true hrt2, ← hr2.2.1] at hRes1
-                let d3 := (whnf cs nodes ls b d2 f').2
-                have hm3 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d3 R m3 := hr2.2.2.2
-                have hRes := hide_intro hRes1; clear hRes1 hm2 hm2U
-                -- Step `jnz true` + `ceql wa wb` cleanly without entering `Expr.group`!
-                rw [wp]; dsimp only [Arg.val]
-                refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
-                rw [wp]; dsimp only [Op.wp, OpCode.wp, vals, Arg.val, Prod.fst]
-                rw [wp]; dsimp only [Arg.val]
-                refine ⟨fun hEq => ?_, fun hNe => ?_⟩
-                · -- `wa == wb` -> `ok(1)`
-                  have hwab : r1.2.1 = r2.2.1 := of_decide_eq_true hEq
-                  have hRes1 := hide_elim hRes
-                  simp only [hwab, beq_self_eq_true, ↓reduceIte, okRes] at hRes1
-                  clear hm3
+            tactic => rw [← hRes1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by framecalc)⟩
+        · have hbfw := beq_false_of_ne (of_decide_eq_false hNe)
+          have hRes := hide_intro (by
+            have h1 := hide_elim hRes3
+            simp only [hbfw, Bool.false_eq_true, ↓reduceIte] at h1; exact h1)
+          clear hRes3
+          rw [wp]
+          intro ⟨JPI, ⟨⟩⟩ ⟨hJPI, _⟩
+          have hRunPI : ∀ (dJ : lean__Diagnostics) (mJ : Mem 64),
+              KernelMem pEnv env cs nodes pLctx lctx ls pDiag dJ R mJ →
+              Hide (proofIrrelStep
+                (fun x dx => inferType cs nodes ls x dx f')
+                (fun x dx => whnf cs nodes ls x dx f')
+                (fun x y dx => isDefEq cs nodes ls x y dx f')
+                r1.2.1 r2.2.1 dJ = resSpec) →
+              JPI () mJ := by
+            intro dJ mJ hmJ hPi
+            refine hJPI () mJ ?_
+            have hPiU := hide_intro (by
+              have h1 := hide_elim hPi; unfold proofIrrelStep at h1; exact h1)
+            clear hPi
+            apply wp_let_sub
+            refine wp_try_infer hInfer hQ hfk' hfSub hEnvWf hLctxWf hmJ hPiU
+              fun rTa mTa dTa hmTaU hmTa hPi2 => ?_
+            clear hmJ hPiU
+            apply wp_let_sub
+            refine wp_try_infer hInfer hQ hfk' hfSub hEnvWf hLctxWf hmTa hPi2
+              fun rSa mSa dSa hmSaU hmSa hPi3 => ?_
+            clear hmTa hmTaU hPi2
+            apply wp_let_sub
+            refine wp_try_whnf hWhnf hQ hfk' hfSub hEnvWf hLctxWf hmSa hPi3
+              fun rSw mSw dSw hmSwU hmSw hPi4 => ?_
+            clear hmSa hmSaU hPi3
+            sym =>
+              fsteps
+              · tactic =>
+                  have hsz : rSw.2.1 = sortZero := by
+                    have hc : rSw.2.1 = sortZeroRaw := by assumption
+                    rw [hc, sortZero_raw_eq]
+                  have hPi5 := hide_intro (by
+                    have h1 := hide_elim hPi4
+                    simp only [hsz, beq_self_eq_true, ↓reduceIte] at h1; exact h1)
+                  refine wp_try_infer hInfer hQ hfk' hfSub hEnvWf hLctxWf hmSw hPi5
+                    fun rTb mTb dTb hmTbU hmTb hPi6 => ?_
+                  clear hmSw hmSwU hPi4 hPi5
+                  apply wp_let_sub
+                  exact wp_tail_defEq hDefEq hQ hfk' hfSub hEnvWf hLctxWf hmTb hPi6
+              · tactic =>
+                  have hnsz : rSw.2.1 ≠ sortZero := by
+                    have hc : rSw.2.1 ≠ sortZeroRaw := by assumption
+                    rwa [sortZero_raw_eq] at hc
+                  have hPi1 := hide_elim hPi4
+                  simp only [beq_false_of_ne hnsz, Bool.false_eq_true, ↓reduceIte, okRes] at hPi1
+                  rw [← hPi1]; exact ⟨rfl, rfl, rfl, kernelMem_pack (by framecalc)⟩
+          -- Now dispatch structural check (`wa`, `wb` nodes) into `ok(1)` or `hRunPI`
+          rw [wp]
+          intro ⟨JWa, ⟨⟩⟩ ⟨hJWa, _⟩
+          have hWaFalse : isNode r1.2.1 = false → JWa (false, ()) m3 := by
+            intro hnf
+            refine hJWa (false, ()) m3 ?_
+            have hRes1 := hide_elim hRes
+            simp only [getNode?_eq_none_of_false hnf] at hRes1
+            sym =>
+              fsteps
+              tactic => exact hRunPI d3 m3 hm3 (hide_intro hRes1)
+          have hWaTrue : isNode r1.2.1 = true → JWa (true, ()) m3 := by
+            intro hnt
+            refine hJWa (true, ()) m3 ?_
+            sym =>
+              fsteps
+              · tactic =>
+                  have hwaLt := nodeIdx_lt_of_lt (e := r1.2.1) hEnvWf.2.1 (by assumption)
+                  have hwaGn := getNode?_eq_some hnt hwaLt
+                  have hntB := (isNode_true_iff r2.2.1).mpr ⟨by assumption, by assumption⟩
+                  have hwbLt := nodeIdx_lt_of_lt (e := r2.2.1) hEnvWf.2.1 (by assumption)
+                  have hwbGn := getNode?_eq_some hntB hwbLt
+                  have hRes1 := hide_elim hRes; clear hRes
+                  simp only [hwaGn, hwbGn] at hRes1
+                  refine wp_focus_node hEnvWf hwaLt hm3 fun _ RestA hmNa => ?_
+                  generalize hnaEq : nodes[nodeIdx r1.2.1] = na at hmNa hRes1
+                  have hRes := hide_intro hRes1; clear hRes1
                   sym =>
                     fsteps
                     tactic =>
-                      rw [← hRes1]
-                      refine ⟨rfl, rfl, rfl, ?_⟩
-                      unfold KernelMem EnvAt DiagAt; framecalc
-                · -- `wa != wb`: structural check + shared `group` join for `proofIrrelStep`!
-                  have hwn : r1.2.1 ≠ r2.2.1 := of_decide_eq_false hNe
-                  have hbfw : (r1.2.1 == r2.2.1) = false := beq_false_of_ne hwn
-                  have hRes1 := hide_elim hRes; clear hRes
-                  simp only [hbfw, Bool.false_eq_true, ↓reduceIte] at hRes1
-                  have hRes := hide_intro hRes1; clear hRes1
-                  rw [wp]
-                  intro ⟨JPI, ⟨⟩⟩ ⟨hJPI, _⟩
-                  have hRunPI : ∀ (dJ : lean__Diagnostics) (mJ : Mem 64),
-                      KernelMem pEnv env cs nodes pLctx lctx ls pDiag dJ R mJ →
-                      Hide (proofIrrelStep
-                        (fun x dx => inferType cs nodes ls x dx f')
-                        (fun x dx => whnf cs nodes ls x dx f')
-                        (fun x y dx => isDefEq cs nodes ls x y dx f')
-                        r1.2.1 r2.2.1 dJ = resSpec) →
-                      JPI () mJ := by
-                        intro dJ mJ hmJ hPi
-                        refine hJPI () mJ ?_
-                        have hmJU := kernelMem_unpack hmJ
-                        have hPi1 := hide_elim hPi; clear hPi
-                        unfold proofIrrelStep at hPi1
-                        -- Step PI.1: `TRY(auto ta, infer_type(wa))`
-                        sym =>
-                          fsteps
-                          tactic =>
-                            rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                            refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                (inferType cs nodes ls r1.2.1 dJ f'),
-                              X, hInfer f' hfk' (pEnv, pLctx, r1.2.1, fuel - 1#64, pDiag, ()) mJ _ X
-                                ⟨by omega, env, cs, nodes, lctx, ls, dJ, R, hEnvWf, hLctxWf, hmJ,
-                                 fun _ _ h => by simpa only [hfSub] using h⟩,
-                              ?_, fun _ _ _ _ h => h⟩
-                            intro rTa mTa hrTa
-                            have hmTaU := kernelMem_unpack hrTa.2.2.2
-                            cases hokTa : rTa.1 with
-                            | false =>
-                              have hrf := show (inferType cs nodes ls r1.2.1 dJ f').1.1 = false by
-                                rw [← hrTa.1, hokTa]
-                              rw [tryKRes_false hrf] at hPi1
-                              have hPiH := hide_intro hPi1; clear hPi1 hmJ hmJU
-                              sym =>
-                                fsteps
-                                tactic =>
-                                  rw [← hide_elim hPiH]
-                                  refine ⟨rfl, rfl, hrTa.2.2.1, ?_⟩
-                                  unfold KernelMem EnvAt DiagAt propErr; framecalc
-                            | true =>
-                              have hrt := show (inferType cs nodes ls r1.2.1 dJ f').1.1 = true by
-                                rw [← hrTa.1, hokTa]
-                              rw [tryKRes_true hrt, ← hrTa.2.1] at hPi1
-                              let dTa := (inferType cs nodes ls r1.2.1 dJ f').2
-                              have hmTa : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dTa R mTa :=
-                                hrTa.2.2.2
-                              have hPiH := hide_intro hPi1; clear hPi1 hmJ hmJU
-                              sym =>
-                                fsteps
-                                tactic =>
-                                  -- Step PI.2: `TRY(auto sa, infer_type(ta))`
-                                  have hPi1 := hide_elim hPiH; clear hPiH
-                                  rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                      (inferType cs nodes ls rTa.2.1 dTa f'),
-                                    X, hInfer f' hfk' (pEnv, pLctx, rTa.2.1, fuel - 1#64, pDiag, ())
-                                      mTa _ X
-                                      ⟨by omega, env, cs, nodes, lctx, ls, dTa, R, hEnvWf, hLctxWf,
-                                       hmTa, fun _ _ h => by simpa only [hfSub, dTa] using h⟩,
-                                    ?_, fun _ _ _ _ h => h⟩
-                                  intro rSa mSa hrSa
-                                  have hmSaU := kernelMem_unpack hrSa.2.2.2
-                                  cases hokSa : rSa.1 with
-                                  | false =>
-                                    have hrf := show (inferType cs nodes ls rTa.2.1 dTa f').1.1 =
-                                        false by rw [← hrSa.1, hokSa]
-                                    rw [tryKRes_false hrf] at hPi1
-                                    have hPiH := hide_intro hPi1; clear hPi1 hmTa hmTaU
-                                    sym =>
-                                      fsteps
-                                      tactic =>
-                                        rw [← hide_elim hPiH]
-                                        refine ⟨rfl, rfl, hrSa.2.2.1, ?_⟩
-                                        unfold KernelMem EnvAt DiagAt propErr; framecalc
-                                  | true =>
-                                    have hrt := show (inferType cs nodes ls rTa.2.1 dTa f').1.1 =
-                                        true by rw [← hrSa.1, hokSa]
-                                    rw [tryKRes_true hrt, ← hrSa.2.1] at hPi1
-                                    let dSa := (inferType cs nodes ls rTa.2.1 dTa f').2
-                                    have hmSa : KernelMem pEnv env cs nodes pLctx lctx ls pDiag
-                                        dSa R mSa := hrSa.2.2.2
-                                    have hPiH := hide_intro hPi1; clear hPi1 hmTa hmTaU
-                                    sym =>
-                                      fsteps
-                                      tactic =>
-                                        -- Step PI.3: `TRY(auto sa_w, whnf(sa))`
-                                        have hPi1 := hide_elim hPiH; clear hPiH
-                                        rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                        refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                                            (whnf cs nodes ls rSa.2.1 dSa f'),
-                                          X, hWhnf f' hfk'
-                                            (pEnv, pLctx, rSa.2.1, fuel - 1#64, pDiag, ()) mSa _ X
-                                            ⟨by omega, env, cs, nodes, lctx, ls, dSa, R,
-                                             hEnvWf, hLctxWf, hmSa,
-                                             fun _ _ h => by simpa only [hfSub, dSa] using h⟩,
-                                          ?_, fun _ _ _ _ h => h⟩
-                                        intro rSw mSw hrSw
-                                        have hmSwU := kernelMem_unpack hrSw.2.2.2
-                                        cases hokSw : rSw.1 with
-                                        | false =>
-                                          have hrf := show (whnf cs nodes ls rSa.2.1 dSa f').1.1 =
-                                              false by rw [← hrSw.1, hokSw]
-                                          rw [tryKRes_false hrf] at hPi1
-                                          have hPiH := hide_intro hPi1; clear hPi1 hmSa hmSaU
-                                          sym =>
-                                            fsteps
-                                            tactic =>
-                                              rw [← hide_elim hPiH]
-                                              refine ⟨rfl, rfl, hrSw.2.2.1, ?_⟩
-                                              unfold KernelMem EnvAt DiagAt propErr; framecalc
-                                        | true =>
-                                          have hrt := show (whnf cs nodes ls rSa.2.1 dSa f').1.1 =
-                                              true by rw [← hrSw.1, hokSw]
-                                          rw [tryKRes_true hrt, ← hrSw.2.1] at hPi1
-                                          let dSw := (whnf cs nodes ls rSa.2.1 dSa f').2
-                                          have hmSw : KernelMem pEnv env cs nodes pLctx lctx ls
-                                              pDiag dSw R mSw := hrSw.2.2.2
-                                          have hPiH := hide_intro hPi1; clear hPi1 hmSa hmSaU
-                                          sym =>
-                                            fsteps
-                                            · tactic =>
-                                                -- `sa_w == Sort 0` -> `TRY(tb, infer_type(wb))`, `is_def_eq(ta, tb)`
-                                                have hsz : rSw.2.1 = sortZero := by
-                                                  have hc : rSw.2.1 =
-                                                      (1#64 ||| 3#64 <<< (1#64 : BitVec 64)) |||
-                                                      (0#64 &&& 16777215#64) <<< (4#64 : BitVec 64) :=
-                                                    by assumption
-                                                  have h7 : ((1#64 ||| 3#64 <<< (1#64 : BitVec 64)) |||
-                                                      (0#64 &&& 16777215#64) <<< (4#64 : BitVec 64) :
-                                                      BitVec 64) = sortZero := by decide
-                                                  rw [hc, h7]
-                                                have hPi1 := hide_elim hPiH; clear hPiH
-                                                simp only [hsz, beq_self_eq_true, ↓reduceIte] at hPi1
-                                                rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                                refine ⟨KResPost pEnv env cs nodes pLctx lctx ls
-                                                    pDiag R (inferType cs nodes ls r2.2.1 dSw f'),
-                                                  X, hInfer f' hfk'
-                                                    (pEnv, pLctx, r2.2.1, fuel - 1#64, pDiag, ())
-                                                    mSw _ X
-                                                    ⟨by omega, env, cs, nodes, lctx, ls, dSw, R,
-                                                     hEnvWf, hLctxWf, hmSw,
-                                                     fun _ _ h => by simpa only [hfSub, dSw] using h⟩,
-                                                  ?_, fun _ _ _ _ h => h⟩
-                                                intro rTb mTb hrTb
-                                                have hmTbU := kernelMem_unpack hrTb.2.2.2
-                                                cases hokTb : rTb.1 with
-                                                | false =>
-                                                  have hrf := show (inferType cs nodes ls r2.2.1
-                                                      dSw f').1.1 = false by rw [← hrTb.1, hokTb]
-                                                  rw [tryKRes_false hrf] at hPi1
-                                                  have hPiH := hide_intro hPi1; clear hPi1 hmSw hmSwU
-                                                  sym =>
-                                                    fsteps
-                                                    tactic =>
-                                                      rw [← hide_elim hPiH]
-                                                      refine ⟨rfl, rfl, hrTb.2.2.1, ?_⟩
-                                                      unfold KernelMem EnvAt DiagAt propErr
-                                                      framecalc
-                                                | true =>
-                                                  have hrt := show (inferType cs nodes ls r2.2.1
-                                                      dSw f').1.1 = true by rw [← hrTb.1, hokTb]
-                                                  rw [tryKRes_true hrt, ← hrTb.2.1] at hPi1
-                                                  let dTb := (inferType cs nodes ls r2.2.1 dSw f').2
-                                                  have hmTb : KernelMem pEnv env cs nodes pLctx
-                                                      lctx ls pDiag dTb R mTb := hrTb.2.2.2
-                                                  have hPiH := hide_intro hPi1; clear hPi1 hmSw hmSwU
-                                                  sym =>
-                                                    fsteps
-                                                    tactic =>
-                                                      have hPi1 := hide_elim hPiH
-                                                      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                                      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls
-                                                          pDiag R resSpec,
-                                                        X, hDefEq f' hfk'
-                                                          (pEnv, pLctx, rTa.2.1, rTb.2.1,
-                                                           fuel - 1#64, pDiag, ()) mTb _ X
-                                                          ⟨by omega, env, cs, nodes, lctx, ls,
-                                                           dTb, R, hEnvWf, hLctxWf, hmTb,
-                                                           fun _ _ h => by
-                                                             simpa only [hfSub, dTb, hPi1] using h⟩,
-                                                        ?_, fun _ _ _ _ h => h⟩
-                                                      intro rEq mEq hrEq
-                                                      have hmEqU := kernelMem_unpack hrEq.2.2.2
-                                                      clear hPi1 hmTb hmTbU
-                                                      sym =>
-                                                        fsteps
-                                                        tactic =>
-                                                          refine ⟨hrEq.1, hrEq.2.1, hrEq.2.2.1, ?_⟩
-                                                          unfold KernelMem EnvAt DiagAt; framecalc
-                                            · tactic =>
-                                                -- `sa_w != Sort 0` -> `ok(0)`
-                                                have hnsz : rSw.2.1 ≠ sortZero := by
-                                                  have hc : rSw.2.1 ≠
-                                                      (1#64 ||| 3#64 <<< (1#64 : BitVec 64)) |||
-                                                      (0#64 &&& 16777215#64) <<< (4#64 : BitVec 64) :=
-                                                    by assumption
-                                                  have h7 : ((1#64 ||| 3#64 <<< (1#64 : BitVec 64)) |||
-                                                      (0#64 &&& 16777215#64) <<< (4#64 : BitVec 64) :
-                                                      BitVec 64) = sortZero := by decide
-                                                  rwa [h7] at hc
-                                                have hbf := beq_false_of_ne hnsz
-                                                have hPi1 := hide_elim hPiH
-                                                simp only [hbf, Bool.false_eq_true, ↓reduceIte,
-                                                  okRes] at hPi1
-                                                rw [← hPi1]
-                                                refine ⟨rfl, rfl, rfl, ?_⟩
-                                                unfold KernelMem EnvAt DiagAt; framecalc
-                  -- Now dispatch the structural check (`wa`, `wb` nodes) into `ok(1)` or `hRunPI`!
-                  rw [wp]
-                  intro ⟨JWa, ⟨⟩⟩ ⟨hJWa, _⟩
-                  have hWaFalse : isNode r1.2.1 = false → JWa (false, ()) m3 := by
-                    intro hnf
-                    refine hJWa (false, ()) m3 ?_
-                    have hRes1 := hide_elim hRes
-                    simp only [getNode?_eq_none_of_false hnf] at hRes1
-                    sym =>
-                      fsteps
-                      tactic => exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                  have hWaTrue : isNode r1.2.1 = true → JWa (true, ()) m3 := by
-                    intro hnt
-                    refine hJWa (true, ()) m3 ?_
-                    sym =>
-                      fsteps
-                      · tactic =>
-                          -- Both `wa` and `wb` are valid nodes `na`, `nb`!
-                          have hwaLt : nodeIdx r1.2.1 < nodes.length :=
-                            nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                          have hwaGn : getNode? nodes r1.2.1 = some nodes[nodeIdx r1.2.1] :=
-                            getNode?_eq_some hnt hwaLt
-                          have hntB : isNode r2.2.1 = true :=
-                            (isNode_true_iff r2.2.1).mpr ⟨by assumption, by assumption⟩
-                          have hwbLt : nodeIdx r2.2.1 < nodes.length :=
-                            nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                          have hwbGn : getNode? nodes r2.2.1 = some nodes[nodeIdx r2.2.1] :=
-                            getNode?_eq_some hntB hwbLt
-                          have hRes1 := hide_elim hRes; clear hRes
-                          simp only [hwaGn, hwbGn] at hRes1
-                          refine wp_focus_node hEnvWf hwaLt hm3 fun _ RestA hmNa => ?_
-                          generalize hnaEq : nodes[nodeIdx r1.2.1] = na at hmNa hRes1
-                          have hRes := hide_intro hRes1; clear hRes1
-                          sym =>
-                            fsteps
-                            tactic =>
-                              -- Loaded `na.m_tag`; now focus `nb` to load `nb.m_tag`
-                              refine wp_focus_node hEnvWf hwbLt hm3 fun _ RestB hmNb => ?_
-                              have hRes1 := hide_elim hRes; clear hRes
-                              generalize hnbEq : nodes[nodeIdx r2.2.1] = nb at hmNb hRes1
-                              have hRes := hide_intro hRes1; clear hRes1
-                              clear hmNa
-                              sym =>
-                                fsteps
-                                · tactic =>
-                                    -- `na.m_tag == nb.m_tag`
-                                    have htagEq : na.m_tag = nb.m_tag := by
-                                      have hc : BitVec.setWidth 32 na.m_tag =
-                                          BitVec.setWidth 32 nb.m_tag := by assumption
-                                      have h1 := congrArg BitVec.toNat hc
-                                      have ha : na.m_tag.toNat < 256 := na.m_tag.isLt
-                                      have hb : nb.m_tag.toNat < 256 := nb.m_tag.isLt
-                                      simp only [BitVec.toNat_setWidth] at h1
-                                      rw [Nat.mod_eq_of_lt (by omega),
-                                        Nat.mod_eq_of_lt (by omega)] at h1
-                                      exact BitVec.eq_of_toNat_eq h1
-                                    have hRes1 := hide_elim hRes; clear hRes
-                                    simp only [← htagEq, beq_self_eq_true, ↓reduceIte] at hRes1
-                                    have hRes := hide_intro hRes1; clear hRes1
-                                    clear hmNb
-                                    refine wp_focus_node hEnvWf hwaLt hm3 fun _ _ hmNaTag => ?_
-                                    rw [hnaEq] at hmNaTag
-                                    sym =>
-                                      fsteps_nogrp
-                                      · tactic =>
-                                          -- `na.m_tag == NODE_TAG_CONST (4)`
-                                          have h4 : na.m_tag = 4#8 :=
-                                            bv8_setWidth32_eq (by decide) (by assumption)
-                                          have hRes1 := hide_elim hRes; clear hRes
-                                          simp only [h4, beq_self_eq_true, ↓reduceIte] at hRes1
-                                          have hRes := hide_intro hRes1; clear hRes1
-                                          clear hmNaTag
-                                          refine wp_focus_node hEnvWf hwaLt hm3 fun _ _ hmNa2 => ?_
-                                          rw [hnaEq] at hmNa2
-                                          sym =>
-                                            fsteps
-                                            tactic =>
-                                              clear hmNa2
-                                              refine wp_focus_node hEnvWf hwbLt hm3 fun _ _ hmNb2 => ?_
-                                              rw [hnbEq] at hmNb2
-                                              sym =>
-                                                fsteps
-                                                · tactic =>
-                                                    have ha0 : na.a0 = nb.a0 := by assumption
-                                                    clear hmNb2
-                                                    refine wp_focus_node hEnvWf hwaLt hm3 fun _ _ hmNa3 => ?_
-                                                    rw [hnaEq] at hmNa3
-                                                    sym =>
-                                                      fsteps
-                                                      tactic =>
-                                                        clear hmNa3
-                                                        refine wp_focus_node hEnvWf hwbLt hm3 fun _ _ hmNb3 => ?_
-                                                        rw [hnbEq] at hmNb3
-                                                        sym =>
-                                                          fsteps
-                                                          · tactic =>
-                                                              have ha1 : na.a1 = nb.a1 := by assumption
-                                                              have hRes1 := hide_elim hRes
-                                                              simp only [ha0, ha1, beq_self_eq_true,
-                                                                Bool.and_self, ↓reduceIte, okRes] at hRes1
-                                                              clear hmNb3 hm3
-                                                              sym =>
-                                                                fsteps
-                                                                tactic =>
-                                                                  rw [← hRes1]
-                                                                  refine ⟨rfl, rfl, rfl, ?_⟩
-                                                                  unfold KernelMem EnvAt DiagAt; framecalc
-                                                          · tactic =>
-                                                              have ha1 : na.a1 ≠ nb.a1 := by assumption
-                                                              have hbf1 := beq_false_of_ne ha1
-                                                              have hRes1 := hide_elim hRes
-                                                              simp only [hbf1, Bool.and_false,
-                                                                Bool.false_eq_true, ↓reduceIte] at hRes1
-                                                              exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                                                · tactic =>
-                                                    have ha0 : na.a0 ≠ nb.a0 := by assumption
-                                                    have hbf0 := beq_false_of_ne ha0
-                                                    have hRes1 := hide_elim hRes
-                                                    simp only [hbf0, Bool.false_and,
-                                                      Bool.false_eq_true, ↓reduceIte] at hRes1
-                                                    exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                                      · tactic =>
-                                          -- `na.m_tag != 4`: shared `JElse` + `JStruct` for `5 || 7 || 6`
-                                          have hn4 : (na.m_tag == 4#8) = false :=
-                                            beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-                                          have hRes1 := hide_elim hRes; clear hRes
-                                          simp only [hn4, Bool.false_eq_true, ↓reduceIte] at hRes1
-                                          have hRes := hide_intro hRes1; clear hRes1
-                                          rw [wp]
-                                          intro ⟨JElse, ⟨⟩⟩ ⟨hJElse, _⟩
-                                          have hGoPI : ∀ dJ mJ,
-                                              KernelMem pEnv env cs nodes pLctx lctx ls pDiag dJ R mJ →
-                                              Hide (proofIrrelStep
-                                                (fun x dx => inferType cs nodes ls x dx f')
-                                                (fun x dx => whnf cs nodes ls x dx f')
-                                                (fun x y dx => isDefEq cs nodes ls x y dx f')
-                                                r1.2.1 r2.2.1 dJ = resSpec) →
-                                              JElse () mJ := by
-                                            intro dJ mJ hmJ hPi
-                                            refine hJElse () mJ ?_
-                                            sym =>
-                                              fsteps
-                                              tactic => exact hRunPI dJ mJ hmJ hPi
-                                          clear hJElse
-                                          rw [wp]
-                                          intro ⟨JStruct, ⟨⟩⟩ ⟨hJStruct, _⟩
-                                          have hStructTrue :
-                                              (na.m_tag == 5#8 || na.m_tag == 7#8 || na.m_tag == 6#8) = true →
-                                              JStruct () m3 := by
-                                            intro hntS
-                                            refine hJStruct () m3 ?_
-                                            have hRes1 := hide_elim hRes
-                                            simp only [hntS, ↓reduceIte] at hRes1
-                                            have hResS := hide_intro hRes1; clear hRes1
+                      refine wp_focus_node hEnvWf hwbLt hm3 fun _ RestB hmNb => ?_
+                      have hRes1 := hide_elim hRes; clear hRes hmNa
+                      generalize hnbEq : nodes[nodeIdx r2.2.1] = nb at hmNb hRes1
+                      have hRes := hide_intro hRes1; clear hRes1
+                      sym =>
+                        fsteps
+                        · tactic =>
+                            have htagEq : na.m_tag = nb.m_tag := by
+                              have hc : BitVec.setWidth 32 na.m_tag =
+                                  BitVec.setWidth 32 nb.m_tag := by assumption
+                              have h1 := congrArg BitVec.toNat hc
+                              have ha := na.m_tag.isLt; have hb := nb.m_tag.isLt
+                              simp only [BitVec.toNat_setWidth] at h1
+                              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1
+                              exact BitVec.eq_of_toNat_eq h1
+                            have hRes := hide_intro (by
+                              have h1 := hide_elim hRes
+                              simp only [← htagEq, beq_self_eq_true, ↓reduceIte] at h1; exact h1)
+                            clear hmNb
+                            refine wp_focus_node hEnvWf hwaLt hm3 fun _ _ hmNaTag => ?_
+                            rw [hnaEq] at hmNaTag
+                            sym =>
+                              fsteps_nogrp
+                              · tactic =>
+                                  have h4 :=
+                                    bv8_setWidth32_eq (by decide) (by assumption : _ = 4#32)
+                                  have hRes := hide_intro (by
+                                    have h1 := hide_elim hRes
+                                    simp only [h4, beq_self_eq_true, ↓reduceIte] at h1; exact h1)
+                                  clear hmNaTag
+                                  refine wp_focus_node hEnvWf hwaLt hm3 fun _ _ hmNa2 => ?_
+                                  rw [hnaEq] at hmNa2
+                                  sym =>
+                                    fsteps
+                                    tactic =>
+                                      clear hmNa2
+                                      refine wp_focus_node hEnvWf hwbLt hm3 fun _ _ hmNb2 => ?_
+                                      rw [hnbEq] at hmNb2
+                                      sym =>
+                                        fsteps
+                                        · tactic =>
+                                            have ha0 : na.a0 = nb.a0 := by assumption
+                                            clear hmNb2
+                                            refine wp_focus_node hEnvWf hwaLt hm3
+                                              fun _ _ hmNa3 => ?_
+                                            rw [hnaEq] at hmNa3
                                             sym =>
                                               fsteps
                                               tactic =>
-                                                clear hmNaTag
-                                                refine wp_focus_node hEnvWf hwbLt hm3 fun _ _ hmNb2 => ?_
-                                                rw [hnbEq] at hmNb2
+                                                clear hmNa3
+                                                refine wp_focus_node hEnvWf hwbLt hm3
+                                                  fun _ _ hmNb3 => ?_
+                                                rw [hnbEq] at hmNb3
                                                 sym =>
                                                   fsteps
-                                                  tactic =>
-                                                    have hRes1 := hide_elim hResS; clear hResS
-                                                    rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                                    refine ⟨KResPost pEnv env cs nodes pLctx lctx ls
-                                                        pDiag R (isDefEq cs nodes ls na.a0 nb.a0 d3 f'),
-                                                      X, hDefEq f' hfk'
-                                                        (pEnv, pLctx, na.a0, nb.a0, fuel - 1#64, pDiag, ())
-                                                        m3 _ X
-                                                        ⟨by omega, env, cs, nodes, lctx, ls, d3, R,
-                                                         hEnvWf, hLctxWf, hm3,
-                                                         fun _ _ h => by simpa only [hfSub, d3] using h⟩,
-                                                      ?_, fun _ _ _ _ h => h⟩
-                                                    intro rEq0 m4 hrEq0
-                                                    have hm4U := kernelMem_unpack hrEq0.2.2.2
-                                                    cases hokEq0 : rEq0.1 with
-                                                    | false =>
-                                                      have hrf := show (isDefEq cs nodes ls na.a0 nb.a0 d3 f').1.1 =
-                                                          false by rw [← hrEq0.1, hokEq0]
-                                                      rw [tryKRes_false hrf] at hRes1
-                                                      have hResH := hide_intro hRes1; clear hRes1 hmNb2 hm3 hm3U
+                                                  · tactic =>
+                                                      have ha1 : na.a1 = nb.a1 := by assumption
+                                                      have hRes1 := hide_elim hRes
+                                                      simp only [ha0, ha1, beq_self_eq_true,
+                                                        Bool.and_self, ↓reduceIte, okRes] at hRes1
+                                                      clear hmNb3 hm3
                                                       sym =>
                                                         fsteps
                                                         tactic =>
-                                                          rw [← hide_elim hResH]
-                                                          refine ⟨rfl, rfl, hrEq0.2.2.1, ?_⟩
-                                                          unfold KernelMem EnvAt DiagAt propErr; framecalc
-                                                    | true =>
-                                                      have hrt := show (isDefEq cs nodes ls na.a0 nb.a0 d3 f').1.1 =
-                                                          true by rw [← hrEq0.1, hokEq0]
-                                                      rw [tryKRes_true hrt, ← hrEq0.2.1] at hRes1
-                                                      let d4 := (isDefEq cs nodes ls na.a0 nb.a0 d3 f').2
-                                                      have hm4 : KernelMem pEnv env cs nodes pLctx lctx ls
-                                                          pDiag d4 R m4 := hrEq0.2.2.2
-                                                      have hResH := hide_intro hRes1; clear hRes1 hmNb2 hm3 hm3U
+                                                          rw [← hRes1]
+                                                          exact ⟨rfl, rfl, rfl,
+                                                            kernelMem_pack (by framecalc)⟩
+                                                  · tactic =>
+                                                      have hbf1 := beq_false_of_ne
+                                                        (by assumption : na.a1 ≠ nb.a1)
+                                                      have hRes1 := hide_elim hRes
+                                                      simp only [hbf1, Bool.and_false,
+                                                        Bool.false_eq_true, ↓reduceIte] at hRes1
+                                                      exact hRunPI d3 m3 hm3 (hide_intro hRes1)
+                                        · tactic =>
+                                            have hbf0 := beq_false_of_ne
+                                              (by assumption : na.a0 ≠ nb.a0)
+                                            have hRes1 := hide_elim hRes
+                                            simp only [hbf0, Bool.false_and,
+                                              Bool.false_eq_true, ↓reduceIte] at hRes1
+                                            exact hRunPI d3 m3 hm3 (hide_intro hRes1)
+                              · tactic =>
+                                  have hn4 := beq_false_of_ne
+                                    (bv8_setWidth32_ne (c := 4) (by decide) (by assumption))
+                                  have hRes := hide_intro (by
+                                    have h1 := hide_elim hRes
+                                    simp only [hn4, Bool.false_eq_true, ↓reduceIte] at h1; exact h1)
+                                  rw [wp]; intro ⟨JElse, ⟨⟩⟩ ⟨hJElse, _⟩
+                                  have hGoPI : ∀ dJ mJ,
+                                      KernelMem pEnv env cs nodes pLctx lctx ls pDiag dJ R mJ →
+                                      Hide (proofIrrelStep
+                                        (fun x dx => inferType cs nodes ls x dx f')
+                                        (fun x dx => whnf cs nodes ls x dx f')
+                                        (fun x y dx => isDefEq cs nodes ls x y dx f')
+                                        r1.2.1 r2.2.1 dJ = resSpec) →
+                                      JElse () mJ := by
+                                    intro dJ mJ hmJ hPi
+                                    refine hJElse () mJ ?_
+                                    sym => fsteps; tactic => exact hRunPI dJ mJ hmJ hPi
+                                  clear hJElse
+                                  rw [wp]; intro ⟨JStruct, ⟨⟩⟩ ⟨hJStruct, _⟩
+                                  have hStructTrue :
+                                      (na.m_tag == 5#8 || na.m_tag == 7#8 || na.m_tag == 6#8) =
+                                        true →
+                                      JStruct () m3 := by
+                                    intro hntS
+                                    refine hJStruct () m3 ?_
+                                    have hResS := hide_intro (by
+                                      have h1 := hide_elim hRes
+                                      simp only [hntS, ↓reduceIte] at h1; exact h1)
+                                    sym =>
+                                      fsteps
+                                      tactic =>
+                                        clear hmNaTag
+                                        refine wp_focus_node hEnvWf hwbLt hm3 fun _ _ hmNb2 => ?_
+                                        rw [hnbEq] at hmNb2
+                                        sym =>
+                                          fsteps
+                                          tactic =>
+                                            refine wp_try_defEq hDefEq hQ hfk' hfSub hEnvWf hLctxWf
+                                              hm3 hResS fun rEq0 m4 d4 hm4U hm4 hRes4 => ?_
+                                            clear hmNb2 hm3 hm3U hResS
+                                            sym =>
+                                              fsteps
+                                              · tactic =>
+                                                  have hbt : (rEq0.2.1 != 0#64) = true :=
+                                                    bne_iff_ne.mpr (by assumption)
+                                                  have hRes4' := hide_intro (by
+                                                    have h1 := hide_elim hRes4
+                                                    simp only [hbt, ↓reduceIte] at h1; exact h1)
+                                                  refine wp_focus_node hEnvWf hwaLt hm4
+                                                    fun _ _ hmNa4 => ?_
+                                                  rw [hnaEq] at hmNa4
+                                                  sym =>
+                                                    fsteps
+                                                    tactic =>
+                                                      clear hmNa4
+                                                      refine wp_focus_node hEnvWf hwbLt hm4
+                                                        fun _ _ hmNb4 => ?_
+                                                      rw [hnbEq] at hmNb4
                                                       sym =>
                                                         fsteps
-                                                        · tactic =>
-                                                            have heq0Nz : rEq0.2.1 ≠ 0#64 := by assumption
-                                                            have hRes1 := hide_elim hResH; clear hResH
-                                                            have hbt : (rEq0.2.1 != 0#64) = true := by simp [heq0Nz]
-                                                            simp only [hbt, ↓reduceIte] at hRes1
-                                                            have hResH := hide_intro hRes1; clear hRes1
-                                                            refine wp_focus_node hEnvWf hwaLt hm4 fun _ _ hmNa4 => ?_
-                                                            rw [hnaEq] at hmNa4
-                                                            sym =>
-                                                              fsteps
-                                                              tactic =>
-                                                                clear hmNa4
-                                                                refine wp_focus_node hEnvWf hwbLt hm4 fun _ _ hmNb4 => ?_
-                                                                rw [hnbEq] at hmNb4
-                                                                sym =>
-                                                                  fsteps
-                                                                  tactic =>
-                                                                    have hRes1 := hide_elim hResH; clear hResH
-                                                                    rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                                                                    refine ⟨KResPost pEnv env cs nodes pLctx lctx ls
-                                                                        pDiag R (isDefEq cs nodes ls na.a1 nb.a1 d4 f'),
-                                                                      X, hDefEq f' hfk'
-                                                                        (pEnv, pLctx, na.a1, nb.a1, fuel - 1#64, pDiag, ())
-                                                                        m4 _ X
-                                                                        ⟨by omega, env, cs, nodes, lctx, ls, d4, R,
-                                                                         hEnvWf, hLctxWf, hm4,
-                                                                         fun _ _ h => by simpa only [hfSub, d4] using h⟩,
-                                                                      ?_, fun _ _ _ _ h => h⟩
-                                                                    intro rEq1 m5 hrEq1
-                                                                    have hm5U := kernelMem_unpack hrEq1.2.2.2
-                                                                    cases hokEq1 : rEq1.1 with
-                                                                    | false =>
-                                                                      have hrf := show (isDefEq cs nodes ls na.a1 nb.a1 d4 f').1.1 =
-                                                                          false by rw [← hrEq1.1, hokEq1]
-                                                                      rw [tryKRes_false hrf] at hRes1
-                                                                      have hResF := hide_intro hRes1; clear hRes1 hmNb4 hm4 hm4U
-                                                                      sym =>
-                                                                        fsteps
-                                                                        tactic =>
-                                                                          rw [← hide_elim hResF]
-                                                                          refine ⟨rfl, rfl, hrEq1.2.2.1, ?_⟩
-                                                                          unfold KernelMem EnvAt DiagAt propErr; framecalc
-                                                                    | true =>
-                                                                      have hrt := show (isDefEq cs nodes ls na.a1 nb.a1 d4 f').1.1 =
-                                                                          true by rw [← hrEq1.1, hokEq1]
-                                                                      rw [tryKRes_true hrt, ← hrEq1.2.1] at hRes1
-                                                                      let d5 := (isDefEq cs nodes ls na.a1 nb.a1 d4 f').2
-                                                                      have hm5 : KernelMem pEnv env cs nodes pLctx lctx ls
-                                                                          pDiag d5 R m5 := hrEq1.2.2.2
-                                                                      have hResF := hide_intro hRes1; clear hRes1 hmNb4 hm4 hm4U
-                                                                      sym =>
-                                                                        fsteps
-                                                                        · tactic =>
-                                                                            have heq1Nz : rEq1.2.1 ≠ 0#64 := by assumption
-                                                                            have hbt1 : (rEq1.2.1 != 0#64) = true := by simp [heq1Nz]
-                                                                            have hRes1 := hide_elim hResF
-                                                                            simp only [hbt1, ↓reduceIte, okRes] at hRes1
-                                                                            rw [← hRes1]
-                                                                            refine ⟨rfl, rfl, rfl, ?_⟩
-                                                                            unfold KernelMem EnvAt DiagAt; framecalc
-                                                                        · tactic =>
-                                                                            have heq1Z : rEq1.2.1 = 0#64 := by assumption
-                                                                            have hRes1 := hide_elim hResF
-                                                                            simp only [heq1Z, bne_self_eq_false,
-                                                                              Bool.false_eq_true, ↓reduceIte] at hRes1
-                                                                            exact hGoPI d5 m5 hm5 (hide_intro hRes1)
-                                                        · tactic =>
-                                                            have heq0Z : rEq0.2.1 = 0#64 := by assumption
-                                                            have hRes1 := hide_elim hResH
-                                                            simp only [heq0Z, bne_self_eq_false,
-                                                              Bool.false_eq_true, ↓reduceIte] at hRes1
-                                                            exact hGoPI d4 m4 hm4 (hide_intro hRes1)
-                                          clear hJStruct
-                                          sym =>
-                                            fsteps
-                                            · tactic =>
-                                                have h5 : na.m_tag = 5#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                                                simp [h5]
-                                            · tactic =>
-                                                have h7 : na.m_tag = 7#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                                                simp [h7]
-                                            · tactic =>
-                                                have h6 : na.m_tag = 6#8 := bv8_setWidth32_eq (by decide) (by assumption)
-                                                simp [h6]
-                                            · tactic =>
-                                                have hn5 : (na.m_tag == 5#8) = false :=
-                                                  beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-                                                have hn7 : (na.m_tag == 7#8) = false :=
-                                                  beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-                                                have hn6 : (na.m_tag == 6#8) = false :=
-                                                  beq_false_of_ne (bv8_setWidth32_ne (by decide) (by assumption))
-                                                have hRes1 := hide_elim hRes
-                                                simp only [hn5, hn7, hn6, Bool.or_self,
-                                                  Bool.false_eq_true, ↓reduceIte] at hRes1
-                                                exact hGoPI d3 m3 hm3 (hide_intro hRes1)
-                                · tactic =>
-                                    -- `na.m_tag != nb.m_tag`
-                                    have htagNe : na.m_tag ≠ nb.m_tag := by
-                                      intro h; apply (by assumption : BitVec.setWidth 32 na.m_tag ≠ BitVec.setWidth 32 nb.m_tag); rw [h]
-                                    have hbf := beq_false_of_ne htagNe
-                                    have hRes1 := hide_elim hRes
-                                    simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hRes1
-                                    exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                      · tactic =>
-                          -- `wb.node_idx() >= num_nodes`
-                          have hwaLt : nodeIdx r1.2.1 < nodes.length :=
-                            nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                          have hwaGn : getNode? nodes r1.2.1 = some nodes[nodeIdx r1.2.1] :=
-                            getNode?_eq_some hnt hwaLt
-                          have hgeB : nodes.length ≤ nodeIdx r2.2.1 :=
-                            nodeIdx_ge_of_not_lt hEnvWf.2.1 (by assumption)
-                          have hRes1 := hide_elim hRes
-                          simp only [hwaGn, getNode?_eq_none_of_ge hgeB] at hRes1
-                          exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                      · tactic =>
-                          -- `(wb & 7) != 0`
-                          have hwaLt : nodeIdx r1.2.1 < nodes.length :=
-                            nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                          have hwaGn : getNode? nodes r1.2.1 = some nodes[nodeIdx r1.2.1] :=
-                            getNode?_eq_some hnt hwaLt
-                          have hnfB : isNode r2.2.1 = false :=
-                            (isNode_false_iff r2.2.1).mpr (Or.inr (by assumption))
-                          have hRes1 := hide_elim hRes
-                          simp only [hwaGn, getNode?_eq_none_of_false hnfB] at hRes1
-                          exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                      · tactic =>
-                          -- `wb == 0`
-                          have hwaLt : nodeIdx r1.2.1 < nodes.length :=
-                            nodeIdx_lt_of_lt hEnvWf.2.1 (by assumption)
-                          have hwaGn : getNode? nodes r1.2.1 = some nodes[nodeIdx r1.2.1] :=
-                            getNode?_eq_some hnt hwaLt
-                          have hnfB : isNode r2.2.1 = false :=
-                            (isNode_false_iff r2.2.1).mpr (Or.inl (by assumption))
-                          have hRes1 := hide_elim hRes
-                          simp only [hwaGn, getNode?_eq_none_of_false hnfB] at hRes1
-                          exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                      · tactic =>
-                          -- `wa.node_idx() >= num_nodes`
-                          have hgeA : nodes.length ≤ nodeIdx r1.2.1 :=
-                            nodeIdx_ge_of_not_lt hEnvWf.2.1 (by assumption)
-                          have hRes1 := hide_elim hRes
-                          simp only [getNode?_eq_none_of_ge hgeA] at hRes1
-                          exact hRunPI d3 m3 hm3 (hide_intro hRes1)
-                  -- Dispatch `wa.is_node()` into `JWa`!
-                  sym =>
-                    fsteps
-                    · tactic =>
-                        exact hWaTrue ((isNode_true_iff r1.2.1).mpr ⟨by assumption, by assumption⟩)
-                    · tactic =>
-                        exact hWaFalse ((isNode_false_iff r1.2.1).mpr (Or.inr (by assumption)))
-                    · tactic =>
-                        exact hWaFalse ((isNode_false_iff r1.2.1).mpr (Or.inl (by assumption)))
+                                                        tactic =>
+                                                          refine wp_try_defEq hDefEq hQ hfk' hfSub
+                                                            hEnvWf hLctxWf hm4 hRes4'
+                                                            fun rEq1 m5 d5 hm5U hm5 hRes5 => ?_
+                                                          clear hmNb4 hm4 hm4U hRes4 hRes4'
+                                                          sym =>
+                                                            fsteps
+                                                            · tactic =>
+                                                                have hbt1 : (rEq1.2.1 != 0#64) =
+                                                                    true :=
+                                                                  bne_iff_ne.mpr (by assumption)
+                                                                have h1 := hide_elim hRes5
+                                                                simp only [hbt1, ↓reduceIte,
+                                                                  okRes] at h1
+                                                                rw [← h1]
+                                                                exact ⟨rfl, rfl, rfl,
+                                                                  kernelMem_pack (by framecalc)⟩
+                                                            · tactic =>
+                                                                have hz1 : rEq1.2.1 = 0#64 :=
+                                                                  by assumption
+                                                                have h1 := hide_elim hRes5
+                                                                simp only [hz1, bne_self_eq_false,
+                                                                  Bool.false_eq_true, ↓reduceIte]
+                                                                  at h1
+                                                                exact hGoPI d5 m5 hm5
+                                                                  (hide_intro h1)
+                                              · tactic =>
+                                                  have hz0 : rEq0.2.1 = 0#64 := by assumption
+                                                  have h1 := hide_elim hRes4
+                                                  simp only [hz0, bne_self_eq_false,
+                                                    Bool.false_eq_true, ↓reduceIte] at h1
+                                                  exact hGoPI d4 m4 hm4 (hide_intro h1)
+                                  clear hJStruct
+                                  sym =>
+                                    fsteps
+                                    · tactic =>
+                                        simp [bv8_setWidth32_eq (c := 5) (by decide)
+                                          (by assumption)]
+                                    · tactic =>
+                                        simp [bv8_setWidth32_eq (c := 7) (by decide)
+                                          (by assumption)]
+                                    · tactic =>
+                                        simp [bv8_setWidth32_eq (c := 6) (by decide)
+                                          (by assumption)]
+                                    · tactic =>
+                                        have hn5 := beq_false_of_ne
+                                          (bv8_setWidth32_ne (c := 5) (by decide) (by assumption))
+                                        have hn7 := beq_false_of_ne
+                                          (bv8_setWidth32_ne (c := 7) (by decide) (by assumption))
+                                        have hn6 := beq_false_of_ne
+                                          (bv8_setWidth32_ne (c := 6) (by decide) (by assumption))
+                                        have h1 := hide_elim hRes
+                                        simp only [hn5, hn7, hn6, Bool.or_self,
+                                          Bool.false_eq_true, ↓reduceIte] at h1
+                                        exact hGoPI d3 m3 hm3 (hide_intro h1)
+                        · tactic =>
+                            have htagNe : na.m_tag ≠ nb.m_tag := by
+                              intro h
+                              apply (by assumption :
+                                BitVec.setWidth 32 na.m_tag ≠ BitVec.setWidth 32 nb.m_tag)
+                              rw [h]
+                            have h1 := hide_elim hRes
+                            simp only [beq_false_of_ne htagNe, Bool.false_eq_true, ↓reduceIte] at h1
+                            exact hRunPI d3 m3 hm3 (hide_intro h1)
+              · tactic =>
+                  have hwaGn := getNode?_eq_some hnt
+                    (nodeIdx_lt_of_lt (e := r1.2.1) hEnvWf.2.1 (by assumption))
+                  have hgeB := nodeIdx_ge_of_not_lt (e := r2.2.1) hEnvWf.2.1 (by assumption)
+                  have h1 := hide_elim hRes
+                  simp only [hwaGn, getNode?_eq_none_of_ge hgeB] at h1
+                  exact hRunPI d3 m3 hm3 (hide_intro h1)
+              · tactic =>
+                  have hwaGn := getNode?_eq_some hnt
+                    (nodeIdx_lt_of_lt (e := r1.2.1) hEnvWf.2.1 (by assumption))
+                  have hnfB := (isNode_false_iff r2.2.1).mpr (Or.inr (by assumption))
+                  have h1 := hide_elim hRes
+                  simp only [hwaGn, getNode?_eq_none_of_false hnfB] at h1
+                  exact hRunPI d3 m3 hm3 (hide_intro h1)
+              · tactic =>
+                  have hwaGn := getNode?_eq_some hnt
+                    (nodeIdx_lt_of_lt (e := r1.2.1) hEnvWf.2.1 (by assumption))
+                  have hnfB := (isNode_false_iff r2.2.1).mpr (Or.inl (by assumption))
+                  have h1 := hide_elim hRes
+                  simp only [hwaGn, getNode?_eq_none_of_false hnfB] at h1
+                  exact hRunPI d3 m3 hm3 (hide_intro h1)
+              · tactic =>
+                  have hgeA := nodeIdx_ge_of_not_lt (e := r1.2.1) hEnvWf.2.1 (by assumption)
+                  have h1 := hide_elim hRes
+                  simp only [getNode?_eq_none_of_ge hgeA] at h1
+                  exact hRunPI d3 m3 hm3 (hide_intro h1)
+          sym =>
+            fsteps
+            · tactic => exact hWaTrue ((isNode_true_iff r1.2.1).mpr ⟨by assumption, by assumption⟩)
+            · tactic => exact hWaFalse ((isNode_false_iff r1.2.1).mpr (Or.inr (by assumption)))
+            · tactic => exact hWaFalse ((isNode_false_iff r1.2.1).mpr (Or.inl (by assumption)))
 
 end LeanQbe.T.Examples.LeanKernelPrep.Proofs
