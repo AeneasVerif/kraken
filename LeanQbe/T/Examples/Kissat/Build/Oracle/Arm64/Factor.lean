@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Factor
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS67
@@ -123,8 +124,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "zv+//z/zpjxl/dlptxsXa//tytyr/xyqyqlbl/b///b/xp/ul///ufptb///V0000B356789ABCDE00"]
   { h with crossData := CrossOracleS67.cd_arm_kissat_factor_connect_clauses }
 @[expose] def ext_kissat_factor_connect_clauses : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208)]
+  Oracle.Factor.sigs_kissat_factor_connect_clauses.zip [128, 208]
 
 @[expose] def hint_kissat_factor_match_large : armIsa.Hints := _decH #[
   "K54182A17241A050A150405562B0B12010F02010F3001A0010000000024G76CB8Q421A432105664686F686",
@@ -297,11 +297,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "ZmZN000JB356789ABCDE00"]
   { h with crossData := CrossOracleS70.cd_arm_kissat_factor_commit }
 @[expose] def ext_kissat_factor_commit : List (SigEntry × Nat) :=
-  [(("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_init_fresh_variable", [i64, i32], []), 112),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_factor_unwatch_large", [i64, i32, i32], []), 0)]
+  Oracle.Factor.sigs_kissat_factor_commit.zip [112, 112, 208, 0, 0]
 
 @[expose] def hint_kissat_factor_try_literal : armIsa.Hints :=
   let h := _decH #[
@@ -328,9 +324,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "W70mWWWWWWW007B356789ABCDE00"]
   { h with crossData := CrossOracleS71.cd_arm_kissat_factor_try_literal }
 @[expose] def ext_kissat_factor_try_literal : List (SigEntry × Nat) :=
-  [(("kissat_factor_scan_candidates", [i64, i32, i32, i64], [i32]), 160),
-   (("kissat_factor_filter_row", [i64, i32, i32, i32, i32, i32], [i32]), 112),
-   (("kissat_factor_commit", [i64, i32], [.bool]), 464)]
+  Oracle.Factor.sigs_kissat_factor_try_literal.zip [160, 112, 464]
 
 @[expose] def hint_kissat_factor_update_literal : armIsa.Hints :=
   let h := _decH #[
@@ -388,11 +382,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "///hw+sivxo///zzh/W70000B356789ABCDE00"]
   { h with crossData := CrossOracleS72.cd_arm_kissat_factor }
 @[expose] def ext_kissat_factor : List (SigEntry × Nat) :=
-  [(("kissat_factor_connect_clauses", [i64], []), 304),
-   (("kissat_factor_try_literal", [i64, i32, i64], [.bool]), 624),
-   (("kissat_factor_update_literal", [i64, i64, i64, i64, i64, i64], [i32]), 0),
-   (("kissat_bubble_down", [i64, i32], []), 0),
-   (("kissat_factor_flush_large", [i64], []), 128)]
+  Oracle.Factor.sigs_kissat_factor.zip [304, 624, 0, 0, 128]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_factor_steps_cap,
     hint_kissat_factor_clause_lines, hint_kissat_factor_heap_up, hint_kissat_factor_heap_down,
@@ -401,13 +391,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_factor_pick_candidate, hint_kissat_factor_filter_row, hint_kissat_factor_commit,
     hint_kissat_factor_try_literal, hint_kissat_factor_update_literal, hint_kissat_factor]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 128),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
-   (("kissat_defrag_vectors_impl", [i64], []), 112),
-   (("kissat_init_fresh_variable", [i64, i32], []), 112),
-   (("kissat_mark_added_literal", [i64, i32], []), 0),
-   (("kissat_factor_unwatch_large", [i64, i32, i32], []), 0),
-   (("kissat_bubble_down", [i64, i32], []), 0)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Factor.sigs.zip [128, 208, 112, 112, 0, 0, 0]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Factor

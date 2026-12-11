@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Analyze
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS20
@@ -69,11 +70,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "+tl/l///zz//zzydn//x+l/xxxxzxWqlx//zxx/z/wV00007023456700"]
   { h with crossData := CrossOracleS20.cd_arm_kissat_analyze_failed_literal }
 @[expose] def ext_kissat_analyze_failed_literal : List (SigEntry × Nat) :=
-  [(("kissat_reset_analyzed", [i64], []), 0),
-   (("kissat_backtrack_without_updating_phases", [i64, i64], []), 160),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_bump_analyzed", [i64, .bool], []), 288),
-   (("kissat_update_smooth", [i64, i64], []), 144)]
+  Oracle.Analyze.sigs_kissat_analyze_failed_literal.zip [0, 160, 64, 288, 144]
 
 @[expose] def hint_kissat_restore_bump_analyzed_mode : armIsa.Hints := _decH #[
   "XB3102101C0R0C1K1J151I024G0G0H010H1803010H2B010H2G0T022G2B0B0B0H022C02021C03020H022102",
@@ -81,8 +78,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "MIK52Y01921G80201020016S6868606D6X66XWiWWaWuWiWaWuWeWiYrYH0eaWeaWmXWWXWmWmXWWWWW00aYWb",
   "YmgWqWameWfWoWeWW40aWWWWeWaWWWeWWWaWWW00/tx/rw/h+t/s/d/b+h/l/lN00001000"]
 @[expose] def ext_kissat_restore_bump_analyzed_mode : List (SigEntry × Nat) :=
-  [(("kissat_bump_analyzed", [i64, .bool], []), 288),
-   (("kissat_reset_analyzed", [i64], []), 0)]
+  Oracle.Analyze.sigs_kissat_restore_bump_analyzed_mode.zip [288, 0]
 
 @[expose] def hint_kissat_analyze_reason_side_literals : armIsa.Hints :=
   let h := _decH #[
@@ -106,9 +102,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "/xlp/o/b/t//lN0001A02345679AB00"]
   { h with crossData := CrossOracleS21.cd_arm_kissat_analyze_reason_side_literals }
 @[expose] def ext_kissat_analyze_reason_side_literals : List (SigEntry × Nat) :=
-  [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_div", [i64, i64], [i64]), 80)]
+  Oracle.Analyze.ext_kissat_analyze_reason_side_literals
 
 @[expose] def hint_kissat_analyze_core : armIsa.Hints :=
   let h := _decH #[
@@ -123,43 +117,19 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "sX+///V0004302300"]
   { h with crossData := CrossOracleS21.cd_arm_kissat_analyze_core }
 @[expose] def ext_kissat_analyze_core : List (SigEntry × Nat) :=
-  [(("kissat_one_literal_on_conflict_level", [i64], [i64]), 336),
-   (("kissat_deduce_first_uip_clause", [i64], [i64]), 464),
-   (("kissat_shrink_and_minimize_impl", [i64], [i64]), 368),
-   (("kissat_analyze_reason_side_literals", [i64], []), 176),
-   (("kissat_update_smooth", [i64, i64], []), 144),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1168),
-   (("kissat_reset_analyzed", [i64], []), 0),
-   (("kissat_bump_analyzed", [i64, .bool], []), 288),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 128),
-   (("kissat_restore_bump_analyzed_mode", [i64, .bool], []), 304),
-   (("kissat_analyze_failed_literal", [i64], [i64]), 352)]
+  Oracle.Analyze.sigs_kissat_analyze_core.zip
+    [336, 464, 368, 176, 144, 1168, 0, 288, 0, 128, 304, 352]
 
 @[expose] def hint_kissat_analyze : armIsa.Hints := _decH #[
   "8240314033403240420011001000000001A23011M6naeWH080XWY4000l/z/xN0001000"]
 @[expose] def ext_kissat_analyze : List (SigEntry × Nat) :=
-  [(("kissat_analyze_core", [i64], [i64]), 1232),
-   (("kissat_decision_rate_update", [i64], []), 128)]
+  Oracle.Analyze.sigs_kissat_analyze.zip [1232, 128]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_analyze_failed_literal,
     hint_kissat_restore_bump_analyzed_mode, hint_kissat_analyze_reason_side_literals,
     hint_kissat_analyze_core, hint_kissat_analyze]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_reset_analyzed", [i64], []), 0),
-   (("kissat_backtrack_without_updating_phases", [i64, i64], []), 160),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
-   (("kissat_bump_analyzed", [i64, .bool], []), 288),
-   (("kissat_update_smooth", [i64, i64], []), 144),
-   (("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 48),
-   (("f64u_div", [i64, i64], [i64]), 80),
-   (("kissat_one_literal_on_conflict_level", [i64], [i64]), 336),
-   (("kissat_deduce_first_uip_clause", [i64], [i64]), 464),
-   (("kissat_shrink_and_minimize_impl", [i64], [i64]), 368),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1168),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 128),
-   (("kissat_decision_rate_update", [i64], []), 128)]
+  Oracle.Analyze.sigs.zip [0, 160, 64, 288, 144, 0, 48, 80, 336, 464, 368, 1168, 128, 128]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Analyze

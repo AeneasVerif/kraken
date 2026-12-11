@@ -20,4 +20,24 @@ open LeanQbe.T
   ("kissat_swap_averages", ["kissat_ext_set64", "kissat_ext_get64"])
 ]
 
+@[expose] def ext_kissat_scale_delta_probe : List (SigEntry × Nat) :=
+  [(("f64u_log10_u64", [i64], [i64]), 64),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48),
+   (("f64u_from_u64", [i64], [i64]), 16)]
+
+@[expose] def ext_kissat_update_smooth : List (SigEntry × Nat) :=
+  [(("f64u_from_u64", [i64], [i64]), 16),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48)]
+
+@[expose] def ext_kissat_scale_delta : List (SigEntry × Nat) := ext_kissat_scale_delta_probe
+
+@[expose] def ext_kissat_swap_averages : List (SigEntry × Nat) :=
+  [(("kissat_mode_state_init", [i64], []), 0)]
+
+@[expose] def ext : List (SigEntry × Nat) := ext_kissat_scale_delta_probe
+
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Limits
