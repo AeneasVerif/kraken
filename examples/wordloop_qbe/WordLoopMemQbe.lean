@@ -1343,13 +1343,26 @@ theorem toT_ok_of_callSpec {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
       bs₁.size)) hw2 hd2
     (BitVec.ofNat 64 ((Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn)).length +
       bs₁.size + bs₂.size)) hw3 hd3
-  obtain ⟨Q', hQ', hpost⟩ := hcall'
+  let Q' : Mem 64 → BitVec 64 → Prop := fun mem' val =>
+    ∃ bs₁' bs₂' bs₃' : ByteArray,
+      ReadsBytes mem'
+        (BitVec.ofNat 64 (Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn)).length)
+        bs₁.size bs₁' ∧
+      ReadsBytes mem'
+        (BitVec.ofNat 64 ((Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn)).length +
+          bs₁.size))
+        bs₂.size bs₂' ∧
+      ReadsBytes mem'
+        (BitVec.ofNat 64 ((Module.globBytesList 0 0 (mod (TVar Val) (TLabel Cont) TFn)).length +
+          bs₁.size + bs₂.size))
+        bs₃.size bs₃' ∧
+      Q (bs₁', bs₂', bs₃', val)
   generalize hexp : Module.exportNames 0 0 (mod (TVar Val) (TLabel Cont) TFn) = exps at hrel
   cases hrel with
   | @cons _ _ _ _ f_e _ _ hf _ =>
     have hexp1 : f_e = entrySym mod := by
       unfold entrySym; rw [hexp]
-    have hΓentry := hf _ _ Q' hQ'
+    have hΓentry := hf _ _ Q' hcall'
     obtain ⟨i_e, S_e, args_e, Qw_e, hS_e, hname_e, hF_e, heq_e⟩ := hΓentry
     have hname_e' : entrySym mod = fnSym i_e := hexp1 ▸ hname_e
     have hsig_i : (Module.fnSigs 0 0 (mod (TVar Val) (TLabel Cont) TFn))[i_e]? =
@@ -1410,7 +1423,7 @@ theorem toT_ok_of_callSpec {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
         (hEqAs ▸ callArgsBase0 (globBytes mod).size bs₁.size bs₂.size bs₃.size)
         ((callMemBase0 mod bs₁ bs₂ bs₃).data.toList.At 0#64)
         (fun r m' => Q' m' (hEqRs ▸ r).1) (fun _ _ _ _ => False) := by
-      have hG := hf _ _ Q' hQ'
+      have hG := hf _ _ Q' hcall'
       rw [hmem3Eq, ← hgSize] at hG
       dsimp only [entryFn] at hEqAs hEqRs ⊢
       rw [← hname_e', ← hexp1]
@@ -1440,7 +1453,7 @@ theorem toT_ok_of_callSpec {mod : PModuleTy byteArraySig} (hwf : mod.Wf)
         ⟨List.mem_append_left _ (List.mem_map_of_mem hentryMem), hΓentry2⟩
     refine ⟨envOf Fs, entryFn, hModOk, hentryMem, hnameEntry, ⟨hEqAs, hEqRs⟩, hfitTot, ?_⟩
     refine LeanQbe.T.wp_mono (fun r m' hq' => ?_) (fun _ _ _ _ hx => hx) _ _ hwp0
-    obtain ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩ := hpost m' (hEqRs ▸ r).1 hq'
+    obtain ⟨b₁', b₂', b₃', hr₁, hr₂, hr₃, hq⟩ := hq'
     rw [← hgSize] at hr₁ hr₂ hr₃
     unfold ReadsBytes at hr₁ hr₂ hr₃
     rw [loadBytes_eq] at hr₁ hr₂ hr₃

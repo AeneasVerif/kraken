@@ -531,15 +531,16 @@ theorem demoMod_fastInterp_eq_refInterp_uncond (bs₁ bs₂ bs₃ : ByteArray)
     have hFit64 : 16 + bs₁.size + bs₂.size + bs₃.size < 2 ^ 64 :=
       Nat.lt_of_lt_of_le hFit USize.size_le
     have hspec := Demo.demoMod_callSpec bs₁ bs₂ bs₃ hFit64
+    have hsafe := hspec.toSafe Demo.demoMod_wf.toParametric
     let hdom := demoMod_fastInterpDom bs₁ bs₂ bs₃ hFit
-    fastInterpCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hdom =
-      refCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe trivial ∧
-    fastInterpCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hdom =
+    fastInterpCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom =
+      refCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe trivial ∧
+    fastInterpCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom =
       Demo.demoExpected bs₁ bs₂ bs₃ := by
-  intro hFit64 hspec hdom
-  refine ⟨fastInterpCallInterp_eq_refCallInterp Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hdom
+  intro hFit64 hspec hsafe hdom
+  refine ⟨fastInterpCallInterp_eq_refCallInterp Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom
       ⟨_, hspec⟩, ?_⟩
-  exact (fastInterpCallInterp.sound Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hdom
+  exact (fastInterpCallInterp.sound Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom
     _ hspec).symm
 
 /-- Checked `Pack64VM` specialization on `Demo.demoMod` (given compiled `(P, hc)` and
@@ -554,16 +555,17 @@ theorem demoMod_fastInterp_eq_refInterp
     have hFit64 : 16 + bs₁.size + bs₂.size + bs₃.size < 2 ^ 64 :=
       Nat.lt_of_lt_of_le hFit USize.size_le
     have hspec := Demo.demoMod_callSpec bs₁ bs₂ bs₃ hFit64
-    fastInterpPack64CallChecked Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hc pp hchk
+    have hsafe := hspec.toSafe Demo.demoMod_wf.toParametric
+    fastInterpPack64CallChecked Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hc pp hchk
         hFitG =
-      refEvalCall Demo.demoMod Demo.demoMod_wf.toParametric bs₁ bs₂ bs₃ hspec.toSafe ∧
-    fastInterpPack64CallChecked Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe hc pp hchk
+      refEvalCall Demo.demoMod Demo.demoMod_wf.toParametric bs₁ bs₂ bs₃ hsafe ∧
+    fastInterpPack64CallChecked Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hc pp hchk
         hFitG =
       Demo.demoExpected bs₁ bs₂ bs₃ := by
-  intro hFitG hFit64 hspec
-  refine ⟨fastInterpPack64CallChecked_eq_refInterp Demo.demoMod_wf bs₁ bs₂ bs₃ hspec.toSafe
+  intro hFitG hFit64 hspec hsafe
+  refine ⟨fastInterpPack64CallChecked_eq_refInterp Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe
       hc pp hchk hFitG ⟨_, hspec⟩, ?_⟩
-  exact (fastInterpPack64CallChecked_sound Demo.demoMod_wf hspec.toSafe hc pp hchk hFitG
+  exact (fastInterpPack64CallChecked_sound Demo.demoMod_wf hsafe hc pp hchk hFitG
     hspec).symm
 
 /-! ## 5. Purity & Axiom Audit (`#assert_std3` on QBE Lowering; `#print axioms` on FastInterp) -/
