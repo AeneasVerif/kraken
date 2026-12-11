@@ -33,16 +33,16 @@ regression tests in `SundanceDriverTest`.
 
 ## Layout
 
-File and line counts are from `git ls-files` / `wc -l` at `c2a2d7d0d`.
+File and line counts are from `git ls-files` / `wc -l` at `415d4a2c6`.
 
 | Dir | Files / lines | Contents |
 | --- | ---: | --- |
 | [`Src/`](Src/) | 26 / 41,870 | Solver sources: SMT-LIB2 parser and frontend (`Parser`, `Cnf`), `Driver` (`sundanceSolverMod`, routing plus fail-closed UNSAT/SAT and `drv_prob_matches_orig` gates), `KissatBridge` + `KissatLrat` (Prop / `QF_BV`), `CdclT` + `Egraph` / `Ematch` / `DtQuant` (UF / DT / quantifiers), `LiraSmt2` / `LraSimplex` / `LiraTableau` / `LiraBb` / `FarkasEmit` (arithmetic), `NopCombine` (Nelson-Oppen combination), `BvTheoryElim` / `BvLower` / `ArrayTheory`. Proved facts are well-formedness (`*_wf`), `0` externs, and `0` exits, not functional correctness. |
 | [`Check/`](Check/) | 7 / 4,290 | Legacy checker C0 sources (`Full`, `Validate`, `Rules`, `SubBvpLrat`, `SubCcLfk`, shared headers) |
 | [`Spec/`](Spec/) | 15 / 2,820 | Semantics extension over `Cpc.SmtLib2` (`SmtExt`), per-step soundness (`StepSound`), per-function FrameCalc contracts (`Spec/Check/*`) |
-| [`Proofs/`](Proofs/) | 53 / 62,615 | Legacy checker WP proofs (`Proofs/Check/*`), shared lemmas (`Proofs/Lib/*`), `CheckCert`, `DualArchCert` |
+| [`Proofs/`](Proofs/) | 53 / 62,622 | Legacy checker WP proofs (`Proofs/Check/*`), shared lemmas (`Proofs/Lib/*`), `CheckCert`, `DualArchCert` |
 | [`Ref/`](Ref/) | 2 / 722 | Pure wire formats/decoders (`Wire`) and byte fixtures (`Corpus`) |
-| [`Tactic/`](Tactic/) | 8 / 6,940 | `by sundance` reified goals (`Form`), encoder + soundness (`Encode`, `EncodeSound`), prefix extension (`Extends`, `ExtendsDecode`), refutation bridges (`Refute`, `RefuteCheckCoreExt`, `RefuteWireBridge`) |
+| [`Tactic/`](Tactic/) | 12 / 12,198 | `by sundance` reified goals & quantifiers (`Form`), inductive datatypes (`Datatype`, `DatatypeSound`), encoder + soundness (`Encode`, `EncodeSound{,Base}`), prefix extension (`Extends`, `ExtendsDecode`), refutation bridges (`Refute`, `RefuteCheckCoreExt{,Base}`, `RefuteWireBridge`) |
 
 ## Key theorems
 
@@ -58,13 +58,27 @@ File and line counts are from `git ls-files` / `wc -l` at `c2a2d7d0d`.
 ## `by sundance` tactic
 
 The entry point is `elab "sundance"` in
-[`tier1/SundanceTactic/Tactic.lean`](../../../../tier1/SundanceTactic/Tactic.lean). It negates the
-goal, reifies it, encodes it to `PROB` bytes, and runs the untrusted solver
-(`set_option sundance.solver auto|native|interp`; the native backend is built by
-`tier1/SundanceTactic/native/build.sh`). It then runs the verified `CheckCoreExt` checker through
-`LeanQbe.Attest.runExec` (`set_option sundance.checker auto|interp|native`) and closes the goal
-with `checkCoreExt_refute_prefix_sized`. Examples are in
-[`tier1/Test/SundanceTacticTest/Tactic.lean`](../../../../tier1/Test/SundanceTacticTest/Tactic.lean).
+[`tier1/SundanceTactic/Tactic.lean`](../../../../tier1/SundanceTactic/Tactic.lean) (`11` `.lean`
+files under `tier1/SundanceTactic/`). It negates and preprocesses the goal (`Nat → Int` in
+[`Preprocess.lean`](../../../../tier1/SundanceTactic/Preprocess.lean)), reifies `ite`/`dite`/`cond`/`bif`/`max`/`min`
+([`IteLemmas.lean`](../../../../tier1/SundanceTactic/IteLemmas.lean)), inductive datatypes
+([`Datatypes.lean`](../../../../tier1/SundanceTactic/Datatypes.lean), `SmtDatatype` / `deriving SmtDatatype`),
+first-order `∀`/`∃` quantifiers, mixed `QF_UFLIA` (`Goal.lowerUflia`), and `BitVec w` (`QF_BV`/`QF_UFBV`),
+encodes the goal to `PROB` bytes, and runs the untrusted solver (`set_option sundance.solver auto|native|interp`;
+the native backend is built by `tier1/SundanceTactic/native/build.sh` with LCNF-hoist fix in
+[`Solve.lean`](../../../../tier1/SundanceTactic/Solve.lean)). It then runs the verified `401`-function
+`CheckCoreExt` checker through `LeanQbe.Attest.runExec` (`set_option sundance.checker auto|interp|native`)
+— using closed host-free `@[native_realization]` images on both x86-64 and AArch64
+([`Amd64/Examples/NativeCheckCoreExt.lean`](../../Amd64/Examples/NativeCheckCoreExt.lean) &
+[`Arm64/Examples/NativeCheckCoreExt.lean`](../../Arm64/Examples/NativeCheckCoreExt.lean), `80+80`
+cert shards, wired via [`Tier1/Host/CheckCoreExtX64.lean`](../../../../tier1/Tier1/Host/CheckCoreExtX64.lean) &
+[`CheckCoreExtArm64.lean`](../../../../tier1/Tier1/Host/CheckCoreExtArm64.lean)) or pure `Pack64VM` —
+and closes the goal with `checkCoreExt_refute_prefix_sized`. Examples and native tests live in
+[`tier1/Test/SundanceTacticTest/`](../../../../tier1/Test/SundanceTacticTest/Tactic.lean)
+(incl. [`Quant.lean`](../../../../tier1/Test/SundanceTacticTest/Quant.lean),
+[`Nat.lean`](../../../../tier1/Test/SundanceTacticTest/Nat.lean),
+[`DatatypesTactic.lean`](../../../../tier1/Test/SundanceTacticTest/DatatypesTactic.lean)) and
+[`tier1/Test/SundanceTacticNativeTest/Native.lean`](../../../../tier1/Test/SundanceTacticNativeTest/Native.lean).
 
 ## Axiom status
 
@@ -100,8 +114,9 @@ Other tooling:
   and [`bench/sundance/run_devrez.sh`](../../../../bench/sundance/run_devrez.sh): static
   dual-arch DevRez bundles and sweeps (`--tier strat10k|full73k`).
 - [`docs/sundance_deviation_ledger.md`](../../../../docs/sundance_deviation_ledger.md): fidelity
-  and deviation ledger. Its `strat10k` upstream-parity ratchet currently allows at most 398
-  upstream-solved instances that Sundance misses (`511 -> 471 -> 417 -> 398` so far).
+  and deviation ledger. Its `strat10k` upstream-parity ratchet allows at most **`419`**
+  upstream-solved instances that Sundance misses after landing post-R64 verified DevRez (`9cc1c2e37`,
+  `3,383 / 10,000` solved, `2.22×` upstream geomean; ratchet trail `511 -> 471 -> 417 -> 419`).
 - [`docs/reports/sundance_fidelity_spec.md`](../../../../docs/reports/sundance_fidelity_spec.md):
   cross-lane fidelity spec (`SUN-ROAD-8`, historical).
 
@@ -124,3 +139,5 @@ certificate, "chk" = checker time.
 | SUN-FID-1c (Audit R64 reconciled) | `32273841f` (merge `07b3a9225`) | Binary VSIDS max-heap + Luby restarts in `CdclT`, verified `STEP_SUB_ART` (`0x0088`) / `STEP_SUB_CC` (`0x0082`) / `PUSH`/`POP` certification for Bool constants & binary `distinct`, fail-closed `UNKNOWN` on uncertifiable `>= 3`-arg `distinct` / term-ITE / arity`> 2` congruence while preserving validated `UFMD` SAT models and `100%` `PROB.ASSERTS` immutability (`0` `CheckCore/Src` edits). |
 | Audit R72 OOM cleanup | `9e61e8ba5` (merge `35fbdcb30`) | Per-array `grow_arr` OOM check/writeback in `LiraTableau.lira_intern_slack` and exact per-buffer/`w_init_cap` cleanup in `LiraSmt2.ws_cdcl_aux_sync`/`ws_cdcl_aux_free` (ASan/UBSan fault-injection harness `OOM_ALL_TESTS_PASSED`). |
 | Audit R73 hardening | `5f1f75df8` (merge `79364bd3b`) | Fixed `AR_INLINE2` gate arity sizing in `CdclTBase.cdclt_cpcp_encode_gate` (`2,707`-node `QF_UF` solved in `8 MiB` workspace) and hardened all `10` remaining batched `grow_arr` OOM sites across `LiraTableau` (`8`) and `LiraBb` (`2`) (`135`-point ASan/UBSan OOM sweep, `0` leaks). |
+| Post-R64 `strat10k` DevRez ratchet | `95bdf8b42` (merge `3462d062d`) | Reconciled `strat10k` DevRez certified sweep (`3,383 / 10,000` solved, `2.22×` upstream geomean, `0` cert/checker/contradictions) and ratcheted ledger `511 -> 419`. |
+| PR 347 (`by sundance` + dual-arch native `CheckCoreExt`) | `eeeee2aa3` / `1b1d4aaeb` / `7eee74d58` / `d6cf14788` | Added `ite`/`dite`/`cond`/`bif`/`max`/`min`, `SmtDatatype`, first-order quantifiers (`Quant.lean`), `Nat -> Int` preprocessing, mixed `QF_UFLIA`, `BitVec w`, `Solve.lean` LCNF hoist fix, and `80+80`-shard dual-arch x86-64/AArch64 `NativeCheckCoreExt` + `SundanceTacticNativeTest`. |

@@ -178,7 +178,7 @@ Wasm32 vs. native same-host overhead is `1.357×` W-GM. In native mode one circu
 | [`ArtCore.lean`](ArtCore.lean), [`ArtCoreB.lean`](ArtCoreB.lean), [`ArtSound*.lean`](ArtSound.lean) | Pure-Lean ART checkers and soundness (`6` files) |
 | [`Src/`](Src/) (`6`) | `45`-function C0 checker: `Header`, `HeaderElab`, `Parse`, `Poly`, `Driver`, `Module` |
 | [`Spec/`](Spec/) (`60`), [`Proofs/`](Proofs/) (`95`) | Semantic invariants, per-function contracts and proofs, `BitblastBridge` |
-| [`Build/`](Build/) (`149`) | Flat reifications, `310`-function `GuestWm` (`GuestWmS00..S44`), `.wasm` decode provenance (`GuestWmWasm*`, `10` files), `GuestFlat` / `GuestEmit`, static oracles `Oracle/{Amd64,Arm64}/` |
+| [`Build/`](Build/) (`149`) | Flat reifications, `310`-function `GuestWm` (`GuestWmS00..S44`), `.wasm` decode provenance (`GuestWmWasm*`, `10` files), `GuestFlat` / `GuestEmit`, static oracles `Oracle/{Amd64,Arm64}/` (`WasmGuestS00..S25` oracle tables migrated onto shared [`OracleDecoder`](../../OracleDecoder.lean) in `784cffa9b`, `-7,228` net LOC) |
 | [`WasmFull/`](WasmFull/) (`7`) | `47`-function C0 host, specs, proofs, multi-chunk linking |
 | [`WasmGuestFull/`](WasmGuestFull/) (`27`) | C++20 solver (`src/`), freestanding shim (`wasm_shim/`), `build_wasm.py` |
 
