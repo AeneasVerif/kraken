@@ -209,7 +209,16 @@ if [ "$RUN_CORE" -eq 1 ]; then
     fi
   fi
   if [ "$RUN_SUNDANCE" -eq 1 ]; then
-    TIER1_TARGETS+=(SundanceTactic SundanceTacticTest)
+    TIER1_TARGETS+=(
+      SundanceTactic
+      SundanceTacticTest
+      Tier1HostCheckCoreExtX64
+      Tier1HostCheckCoreExtArm64
+      SundanceTacticNativeTest
+    )
+    if [ "$HOST_ARCH" = "x64" ]; then
+      add_manifest "$ROOT/scripts/headlines.d/tier1/sundance_native_x64.txt"
+    fi
   fi
   if [ "$RUN_EXAMPLES" -eq 1 ]; then
     TIER1_TARGETS+=(PolyDenote PolyNorm lz4_pack64_bench)

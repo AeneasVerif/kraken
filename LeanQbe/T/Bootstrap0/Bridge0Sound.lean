@@ -376,7 +376,7 @@ private theorem tflatToTFlat0_checkCallsOk0 {tbl : List (Sym × Sym0)}
     dsimp only [Expr.callsOk] at hco
     dsimp only [TFlat0.checkCallsOk0]
     exact tflatToTFlat0_checkCallsOk0 hsym hal hex k k0 vT lT vs ls hk0 hwf.2 hvs hls hco
-  | _, .call f (as := as) bs args k, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
+  | _, .call f (as := as) bs args k _, tf0, vT, lT, vs, ls, htf, hwf, hvs, hls, hco => by
     dsimp only [tflatToTFlat0] at htf
     dsimp only [TFlat.wfCheck] at hwf; rw [Bool.and_eq_true] at hwf
     cases hfid : lookupSymId? tbl f with

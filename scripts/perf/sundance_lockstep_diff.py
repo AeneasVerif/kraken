@@ -348,7 +348,7 @@ private def mapTFlatSyms (m : Sym → Sym) {{rs : List Ty}} : TFlat rs → TFlat
   | .roAddr sym k => .roAddr (m sym) (mapTFlatSyms m k)
   | .load t a k => .load t a (mapTFlatSyms m k)
   | .store v a k => .store v a (mapTFlatSyms m k)
-  | .call f bs args k => .call (m f) bs args (mapTFlatSyms m k)
+  | .call f bs args k hint => .call (m f) bs args (mapTFlatSyms m k) hint
   | .callTable tbl bs idx args k =>
     .callTable {{ tbl with name := m tbl.name, targets := tbl.targets.map m }} bs idx args
       (mapTFlatSyms m k)

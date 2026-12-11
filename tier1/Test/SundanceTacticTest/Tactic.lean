@@ -99,8 +99,8 @@ set_option sundance.checker "interp" in
 theorem checker_interp (x y : Int) (h : x ≤ y) : ¬ y < x := by sundance
 #assert_sundance_axioms checker_interp interp
 
--- Follow-on shard PR adds `NativeCheckCoreExt` (`@[native_realization]` for `checkCoreExtUnit`);
--- until then, `sundance.checker "native"` fails closed with no silent fallback.
+-- Without importing `Tier1.Host.CheckCoreExt{X64,Arm64}`, `sundance.checker "native"` fails closed
+-- with no silent fallback to the interpreter.
 /--
 error: attest: no Realization for `LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtUnit`
 -/

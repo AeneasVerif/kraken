@@ -239,7 +239,7 @@ end
 
 mutual
 private def countStoreTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
       countStoreTy ty k
   | .store (t := t) _ _ k => (if t == ty then 1 else 0) + countStoreTy ty k
   | .jnz _ t e => countStoreTy ty t + countStoreTy ty e

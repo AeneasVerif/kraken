@@ -22,3 +22,7 @@ LeanQbe.T.Arm64.Examples.NativeSundanceCheck LeanQbe.T.Arm64.Examples.NativeSund
 LeanQbe.T.Arm64.Examples.NativeSundanceCheck LeanQbe.T.Arm64.Examples.NativeSundanceCheck.sundanceCheckArm64_returns_accept
 LeanQbe.T.Arm64.Examples.NativeSundanceCheck LeanQbe.T.Arm64.Examples.NativeSundanceCheck.sundanceCheckArm64_returns_reject
 LeanQbe.T.Arm64.Examples.NativeSundanceCheck LeanQbe.T.Arm64.Examples.NativeSundanceCheck.sundanceCheckArm64_nvAccept_unsat
+LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtRealX64
+LeanQbe.T.Amd64.Examples.NativeCheckCoreExt LeanQbe.T.Amd64.Examples.NativeCheckCoreExt.checkCoreExtX64_sundance_spec
+LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtRealArm64
+LeanQbe.T.Arm64.Examples.NativeCheckCoreExt LeanQbe.T.Arm64.Examples.NativeCheckCoreExt.checkCoreExtArm64_sundance_spec
