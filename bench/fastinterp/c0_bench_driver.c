@@ -13,16 +13,28 @@
  * best-of-R (`--reps R`) `CLOCK_MONOTONIC` milliseconds alongside exact `rc` / `chk`.
  */
 #define _POSIX_C_SOURCE 200809L
-#include <inttypes.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
+#include "../../scripts/perf/c99_runner_kit.h"
 
-static double elapsed_ms(struct timespec t0, struct timespec t1) {
-  return (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
-         (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+static int parse_common_flag(
+    int argc, char **argv, int *argi,
+    uint64_t *reps, uint64_t *iters, size_t *work_bytes) {
+  const char *a = argv[*argi];
+  if (reps && strcmp(a, "--reps") == 0 && *argi + 1 < argc) {
+    *reps = strtoull(argv[*argi + 1], NULL, 10);
+    *argi += 2;
+    return 1;
+  }
+  if (iters && strcmp(a, "--iters") == 0 && *argi + 1 < argc) {
+    *iters = strtoull(argv[*argi + 1], NULL, 10);
+    *argi += 2;
+    return 1;
+  }
+  if (work_bytes && strcmp(a, "--work-bytes") == 0 && *argi + 1 < argc) {
+    *work_bytes = (size_t)strtoull(argv[*argi + 1], NULL, 10);
+    *argi += 2;
+    return 1;
+  }
+  return 0;
 }
 
 #if !defined(BENCH_COLLATZ)
@@ -38,27 +50,6 @@ static uint8_t *alloc_aligned64(size_t sz) {
 }
 #endif
 
-#if defined(BENCH_LRAT) || defined(BENCH_ARISCA) || defined(BENCH_BV) || defined(BENCH_CEC)
-static uint8_t *read_bin_file(const char *path, size_t *out_len) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    fprintf(stderr, "ERROR: cannot open '%s'\n", path);
-    exit(2);
-  }
-  if (fseek(f, 0, SEEK_END) != 0) exit(2);
-  long sz = ftell(f);
-  if (sz < 0) exit(2);
-  rewind(f);
-  size_t n = (size_t)sz;
-  uint8_t *buf = (uint8_t *)malloc(n == 0 ? 1u : n);
-  if (!buf) exit(2);
-  if (n > 0 && fread(buf, 1, n, f) != n) exit(2);
-  fclose(f);
-  *out_len = n;
-  return buf;
-}
-#endif
-
 #if defined(BENCH_BIGNUM) || defined(BENCH_ARISCA) || defined(BENCH_BV) || defined(BENCH_CEC)
 static uint8_t *pack_fi_input1(uint64_t w0, uint64_t w1, const uint8_t *pay, size_t pay_len,
                                size_t *out_len) {
@@ -71,7 +62,9 @@ static uint8_t *pack_fi_input1(uint64_t w0, uint64_t w1, const uint8_t *pay, siz
   *out_len = n;
   return b;
 }
+#endif
 
+#if defined(BENCH_LRAT) || defined(BENCH_BIGNUM) || defined(BENCH_ARISCA) || defined(BENCH_BV) || defined(BENCH_CEC)
 typedef uint64_t (*fi6_fn_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 
 static uint64_t run_fi6_best_of(
@@ -107,7 +100,7 @@ static uint64_t run_fi6_best_of(
               rc, rc_ref);
       exit(1);
     }
-    double ms = elapsed_ms(t0, t1);
+    double ms = c99_elapsed_ms(t0, t1);
     if (ms < best) best = ms;
   }
   *best_ms = best;
@@ -161,9 +154,7 @@ int main(int argc, char **argv) {
   int sweep = 0;
   int argi = 1;
   while (argi < argc && argv[argi][0] == '-') {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, NULL, NULL)) {
     } else if (strcmp(argv[argi], "--sweep") == 0) {
       sweep = 1;
       argi++;
@@ -202,7 +193,7 @@ int main(int argc, char **argv) {
     } else if (rc != rc_ref) {
       return 1;
     }
-    double ms = elapsed_ms(t0, t1);
+    double ms = c99_elapsed_ms(t0, t1);
     if (ms < best) best = ms;
   }
   printf("rc=%" PRIu64 " ms=%.3f\n", rc_ref, best);
@@ -216,6 +207,14 @@ extern uint64_t lrat_check_bytes(
     const uint8_t *cnf_ptr, uint64_t cnf_len,
     const uint8_t *prf_ptr, uint64_t prf_len,
     uint8_t *work_ptr, uint64_t work_len);
+
+static uint64_t lrat_fi_wrap(
+    uint64_t p1, uint64_t l1, uint64_t p2, uint64_t l2, uint64_t po, uint64_t n) {
+  return lrat_check_bytes(
+      (const uint8_t *)(uintptr_t)p1, l1,
+      (const uint8_t *)(uintptr_t)p2, l2,
+      (uint8_t *)(uintptr_t)po, n);
+}
 
 static const uint8_t NV_DIMACS_BYTES[] =
     "p cnf 1 2\n1 0\n-1 0\n";
@@ -232,15 +231,7 @@ int main(int argc, char **argv) {
   const char *cnf_path = NULL, *lrat_path = NULL;
   int argi = 1;
   while (argi < argc) {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--work-bytes") == 0 && argi + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters, &work_bytes)) {
     } else if (strcmp(argv[argi], "--cnf") == 0 && argi + 1 < argc) {
       cnf_path = argv[argi + 1];
       argi += 2;
@@ -262,12 +253,13 @@ int main(int argc, char **argv) {
     prf_len = sizeof(NV_LRAT_ACCEPT_BYTES);
     cnf = (uint8_t *)malloc(cnf_len);
     prf = (uint8_t *)malloc(prf_len);
+    if (!cnf || !prf) exit(2);
     memcpy(cnf, NV_DIMACS_BYTES, cnf_len);
     memcpy(prf, NV_LRAT_ACCEPT_BYTES, prf_len);
     if (work_bytes == 0u) work_bytes = 512u;
   } else if (cnf_path && lrat_path) {
-    cnf = read_bin_file(cnf_path, &cnf_len);
-    prf = read_bin_file(lrat_path, &prf_len);
+    cnf = c99_read_bin_file(cnf_path, &cnf_len);
+    prf = c99_read_bin_file(lrat_path, &prf_len);
     if (work_bytes == 0u) {
       size_t s = 64u * (cnf_len + prf_len);
       work_bytes = (s < 65536u) ? 65536u : s;
@@ -277,37 +269,10 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  uint8_t *slab = alloc_aligned64(cnf_len + prf_len + work_bytes);
-  uint64_t rc_ref = 0ULL;
-  int have_ref = 0;
-  double best = 1e30;
-  if (iters == 0ULL) iters = 1ULL;
-  if (reps == 0ULL) reps = 1ULL;
-  for (uint64_t r = 0ULL; r < reps; r++) {
-    memcpy(slab, cnf, cnf_len);
-    memcpy(slab + cnf_len, prf, prf_len);
-    memset(slab + cnf_len + prf_len, 0, work_bytes);
-    const uint8_t *cp = slab;
-    const uint8_t *pp = slab + cnf_len;
-    uint8_t *wp = slab + cnf_len + prf_len;
-    struct timespec t0, t1;
-    uint64_t rc = 0ULL;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    for (uint64_t i = 0ULL; i < iters; i++) {
-      rc = lrat_check_bytes(cp, (uint64_t)cnf_len, pp, (uint64_t)prf_len, wp, (uint64_t)work_bytes);
-    }
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    if (!have_ref) {
-      rc_ref = rc;
-      have_ref = 1;
-    } else if (rc != rc_ref) {
-      return 1;
-    }
-    double ms = elapsed_ms(t0, t1);
-    if (ms < best) best = ms;
-  }
+  double best = 0.0;
+  uint64_t rc_ref = run_fi6_best_of(
+      lrat_fi_wrap, cnf, cnf_len, prf, prf_len, work_bytes, iters, reps, NULL, &best);
   printf("rc=%" PRIu64 " ms=%.3f\n", rc_ref, best);
-  free(slab);
   free(cnf);
   free(prf);
   return 0;
@@ -391,12 +356,7 @@ int main(int argc, char **argv) {
   uint64_t reps = 1ULL, iters = 1ULL;
   int argi = 1;
   while (argi < argc && argv[argi][0] == '-') {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters, NULL)) {
     } else {
       fprintf(stderr, "ERROR: uf driver: unknown flag '%s'\n", argv[argi]);
       return 2;
@@ -430,7 +390,7 @@ int main(int argc, char **argv) {
     } else if (rc != rc_ref) {
       return 1;
     }
-    double ms = elapsed_ms(t0, t1);
+    double ms = c99_elapsed_ms(t0, t1);
     if (ms < best) best = ms;
   }
   printf("rc=%" PRIu64 " chk=0x%016" PRIx64 " ms=%.3f\n", rc_ref, rc_ref, best);
@@ -487,12 +447,7 @@ int main(int argc, char **argv) {
   const char *filter = "all";
   int argi = 1;
   while (argi < argc) {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters_override = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters_override, NULL)) {
     } else if (strcmp(argv[argi], "--case") == 0 && argi + 1 < argc) {
       filter = argv[argi + 1];
       argi += 2;
@@ -548,15 +503,7 @@ int main(int argc, char **argv) {
   const char *aig_path = NULL, *art_path = NULL;
   int argi = 1;
   while (argi < argc) {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--work-bytes") == 0 && argi + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters, &work_bytes)) {
     } else if (strcmp(argv[argi], "--aig") == 0 && argi + 1 < argc) {
       aig_path = argv[argi + 1];
       argi += 2;
@@ -578,18 +525,13 @@ int main(int argc, char **argv) {
     art_len = sizeof(MUL2_ART_WORDS);
     aig = (uint8_t *)malloc(aig_len);
     art = (uint8_t *)malloc(art_len);
+    if (!aig || !art) exit(2);
     memcpy(aig, MUL2_AIG_BYTES, aig_len);
-    for (size_t i = 0u; i < sizeof(MUL2_ART_WORDS) / 4u; i++) {
-      uint32_t w = MUL2_ART_WORDS[i];
-      art[4u * i + 0u] = (uint8_t)(w & 0xffu);
-      art[4u * i + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      art[4u * i + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      art[4u * i + 3u] = (uint8_t)((w >> 24) & 0xffu);
-    }
+    c99_u32_words_to_le(MUL2_ART_WORDS, art_len, art);
     if (work_bytes == 0u) work_bytes = 16384u;
   } else if (aig_path && art_path) {
-    aig = read_bin_file(aig_path, &aig_len);
-    art = read_bin_file(art_path, &art_len);
+    aig = c99_read_bin_file(aig_path, &aig_len);
+    art = c99_read_bin_file(art_path, &art_len);
     if (work_bytes == 0u) {
       size_t s = 64u * (aig_len + art_len);
       work_bytes = (s < 1048576u) ? 1048576u : s;
@@ -627,17 +569,9 @@ int main(int argc, char **argv) {
   const char *prog_path = NULL;
   int argi = 1;
   while (argi < argc) {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters, &work_bytes)) {
     } else if (strcmp(argv[argi], "--fuel") == 0 && argi + 1 < argc) {
       fuel = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--work-bytes") == 0 && argi + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[argi + 1], NULL, 10);
       argi += 2;
     } else if (strcmp(argv[argi], "--prog") == 0 && argi + 1 < argc) {
       prog_path = argv[argi + 1];
@@ -655,16 +589,11 @@ int main(int argc, char **argv) {
   if (builtin_triv) {
     prog_len = sizeof(TRIV_UNSAT_WORDS);
     prog = (uint8_t *)malloc(prog_len);
-    for (size_t i = 0u; i < sizeof(TRIV_UNSAT_WORDS) / 4u; i++) {
-      uint32_t w = TRIV_UNSAT_WORDS[i];
-      prog[4u * i + 0u] = (uint8_t)(w & 0xffu);
-      prog[4u * i + 1u] = (uint8_t)((w >> 8) & 0xffu);
-      prog[4u * i + 2u] = (uint8_t)((w >> 16) & 0xffu);
-      prog[4u * i + 3u] = (uint8_t)((w >> 24) & 0xffu);
-    }
+    if (!prog) exit(2);
+    c99_u32_words_to_le(TRIV_UNSAT_WORDS, prog_len, prog);
     if (work_bytes == 0u) work_bytes = 4096u;
   } else if (prog_path) {
-    prog = read_bin_file(prog_path, &prog_len);
+    prog = c99_read_bin_file(prog_path, &prog_len);
     if (work_bytes == 0u) work_bytes = 4u * 1024u * 1024u;
   } else {
     fprintf(stderr, "ERROR: bv driver requires --builtin-triv or --prog\n");
@@ -704,15 +633,7 @@ int main(int argc, char **argv) {
   const char *prob_path = NULL, *hints_path = NULL;
   int argi = 1;
   while (argi < argc) {
-    if (strcmp(argv[argi], "--reps") == 0 && argi + 1 < argc) {
-      reps = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--iters") == 0 && argi + 1 < argc) {
-      iters = strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
-    } else if (strcmp(argv[argi], "--work-bytes") == 0 && argi + 1 < argc) {
-      work_bytes = (size_t)strtoull(argv[argi + 1], NULL, 10);
-      argi += 2;
+    if (parse_common_flag(argc, argv, &argi, &reps, &iters, &work_bytes)) {
     } else if (strcmp(argv[argi], "--prob") == 0 && argi + 1 < argc) {
       prob_path = argv[argi + 1];
       argi += 2;
@@ -732,11 +653,12 @@ int main(int argc, char **argv) {
   if (builtin_nv) {
     prob_len = sizeof(NV_CEC_PROB);
     prob = (uint8_t *)malloc(prob_len);
+    if (!prob) exit(2);
     memcpy(prob, NV_CEC_PROB, prob_len);
     if (work_bytes == 0u) work_bytes = 4096u;
   } else if (prob_path && hints_path) {
-    prob = read_bin_file(prob_path, &prob_len);
-    hints = read_bin_file(hints_path, &hints_len);
+    prob = c99_read_bin_file(prob_path, &prob_len);
+    hints = c99_read_bin_file(hints_path, &hints_len);
     if (work_bytes == 0u) work_bytes = 4u * 1024u * 1024u;
   } else {
     fprintf(stderr, "ERROR: cec driver requires --builtin-nv or --prob + --hints\n");

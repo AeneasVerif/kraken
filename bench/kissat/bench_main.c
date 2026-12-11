@@ -1,13 +1,8 @@
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
-#include <assert.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "../../scripts/perf/c99_runner_kit.h"
 #include <sys/mman.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 #include "../../test/guarded_buf.h"
 #include "kissat_verify.h"
@@ -16,25 +11,6 @@
 extern uint64_t kissat_solve_bytes(
     const uint8_t *cnf_ptr, uint64_t cnf_len,
     uint8_t *work_ptr, uint64_t work_len, uint64_t fuel);
-
-static uint8_t *read_file_bytes(const char *path, size_t *out_len) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    fprintf(stderr, "ERROR: cannot open %s\n", path);
-    exit(2);
-  }
-  if (fseek(f, 0, SEEK_END) != 0) exit(2);
-  long sz = ftell(f);
-  if (sz < 0) exit(2);
-  rewind(f);
-  size_t n = (size_t)sz;
-  uint8_t *buf = (uint8_t *)malloc(n == 0 ? 1 : n);
-  assert(buf != NULL);
-  if (n > 0 && fread(buf, 1, n, f) != n) exit(2);
-  fclose(f);
-  *out_len = n;
-  return buf;
-}
 
 /* FullHdr layout (144 u64 words = 1152 bytes, LeanQbe/T/Examples/Kissat/Src/Header.lean:120-154).
  * Note: M2 (FullFastSched / FullFast) aliases hdr[140] (fwd_sub_cnt) -> last_probe_ticks
@@ -106,20 +82,28 @@ static kissat_ref_stats_t run_kissat_ref(const char *kbin, const char *cnf_path)
   close(pfd[1]);
   FILE *fp = fdopen(pfd[0], "r");
   if (fp) {
+    struct {
+      const char *key;
+      uint64_t *dst;
+    } kmap[] = {
+      { "conflicts", &st.conflicts },
+      { "decisions", &st.decisions },
+      { "propagations", &st.propagations },
+      { "reductions", &st.reductions },
+      { "restarts", &st.restarts },
+      { "vivified", &st.vivified },
+      { "substituted", &st.substituted },
+      { "congruent", &st.congruent },
+      { "swept", &st.swept },
+      { "eliminated", &st.eliminated },
+      { "factored", &st.factored },
+      { "transitive_reduced", &st.transitive_reduced },
+    };
     char buf[512];
     while (fgets(buf, sizeof(buf), fp)) {
-      if (parse_kissat_stat(buf, "conflicts", &st.conflicts)) continue;
-      if (parse_kissat_stat(buf, "decisions", &st.decisions)) continue;
-      if (parse_kissat_stat(buf, "propagations", &st.propagations)) continue;
-      if (parse_kissat_stat(buf, "reductions", &st.reductions)) continue;
-      if (parse_kissat_stat(buf, "restarts", &st.restarts)) continue;
-      if (parse_kissat_stat(buf, "vivified", &st.vivified)) continue;
-      if (parse_kissat_stat(buf, "substituted", &st.substituted)) continue;
-      if (parse_kissat_stat(buf, "congruent", &st.congruent)) continue;
-      if (parse_kissat_stat(buf, "swept", &st.swept)) continue;
-      if (parse_kissat_stat(buf, "eliminated", &st.eliminated)) continue;
-      if (parse_kissat_stat(buf, "factored", &st.factored)) continue;
-      if (parse_kissat_stat(buf, "transitive_reduced", &st.transitive_reduced)) continue;
+      for (size_t ki = 0; ki < sizeof(kmap) / sizeof(kmap[0]); ki++) {
+        if (parse_kissat_stat(buf, kmap[ki].key, kmap[ki].dst)) break;
+      }
     }
     fclose(fp);
   } else {
@@ -134,8 +118,7 @@ static kissat_ref_stats_t run_kissat_ref(const char *kbin, const char *cnf_path)
     }
   }
   clock_gettime(CLOCK_MONOTONIC, &t1);
-  st.ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
-          (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+  st.ms = c99_elapsed_ms(t0, t1);
   return st;
 }
 
@@ -323,6 +306,61 @@ static void write_dimacs_model(FILE *out, const int8_t *vals, uint64_t mv) {
   flush_v_buf(out, obuf, &opos);
 }
 
+static int handle_sat_model(
+    const char *path, const uint8_t *raw, size_t cnf_len,
+    const guarded_buf_t *gw, size_t work_len, uintptr_t pad, const uint64_t *hdr,
+    int no_verify, int print_model, const char *dump_model_path) {
+  if (work_len < pad + 72ULL) {
+    fprintf(stderr, "FAIL %s: truncated SAT header\n", path);
+    return 1;
+  }
+  uint64_t mv = hdr[0];
+  uintptr_t vals_ptr = (uintptr_t)hdr[8];
+  uintptr_t ws_lo = (uintptr_t)hdr + 72ULL;
+  uintptr_t ws_hi = (uintptr_t)gw->ptr + work_len;
+  if (mv > 0ULL &&
+      (vals_ptr < ws_lo || vals_ptr > ws_hi || mv > (uint64_t)(ws_hi - vals_ptr) / 2ULL)) {
+    fprintf(stderr, "FAIL %s: invalid SAT model pointer\n", path);
+    return 1;
+  }
+  const int8_t *vals = (const int8_t *)vals_ptr;
+  if (!no_verify) {
+    if (!kissat_verify_dimacs_model((const char *)raw, cnf_len, vals, mv)) {
+      fprintf(stderr, "FAIL %s: invalid SAT model\n", path);
+      return 1;
+    }
+  } else if (print_model || dump_model_path) {
+    for (uint64_t v = 0ULL; v < mv; v++) {
+      int8_t pos = vals[v * 2ULL];
+      int8_t neg = vals[v * 2ULL + 1ULL];
+      if (!((pos == 1 && neg == -1) || (pos == -1 && neg == 1))) {
+        fprintf(stderr, "FAIL %s: inconsistent SAT model polarity\n", path);
+        return 1;
+      }
+    }
+  }
+  if (print_model) {
+    write_dimacs_model(stdout, vals, mv);
+  }
+  if (dump_model_path) {
+    if (strcmp(dump_model_path, "-") == 0) {
+      if (!print_model) write_dimacs_model(stdout, vals, mv);
+    } else {
+      FILE *mf = fopen(dump_model_path, "w");
+      if (!mf) {
+        fprintf(stderr, "FAIL %s: cannot open dump-model %s\n", path, dump_model_path);
+        return 1;
+      }
+      write_dimacs_model(mf, vals, mv);
+      if (fclose(mf) != 0) {
+        fprintf(stderr, "FAIL %s: failed writing dump-model %s\n", path, dump_model_path);
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
   int argi = 1;
   int telemetry = 0;
@@ -410,7 +448,7 @@ int main(int argc, char **argv) {
   for (int i = argi; i < argc; i++) {
     const char *path = argv[i];
     size_t cnf_len = 0;
-    uint8_t *raw = read_file_bytes(path, &cnf_len);
+    uint8_t *raw = c99_read_bin_file(path, &cnf_len);
     guarded_buf_t gc = adaptive_work
         ? alloc_guarded_thp(raw, cnf_len, 0, kissat_should_disable_thp(cnf_len))
         : alloc_guarded(raw, cnf_len, 0);
@@ -456,8 +494,7 @@ int main(int argc, char **argv) {
       oom_retries++;
     }
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
-                (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double ms = c99_elapsed_ms(t0, t1);
     uintptr_t wp = (uintptr_t)gw.ptr;
     uintptr_t pad = (wp & 7u) ? (8u - (wp & 7u)) : 0u;
     const uint64_t *hdr = (const uint64_t *)(gw.ptr + pad);
@@ -472,55 +509,10 @@ int main(int argc, char **argv) {
       pad += 288ULL * 8ULL;
       hdr = hdr + 288;
     }
-    if (got == 10ULL) {
-      if (work_len < pad + 72ULL) {
-        fprintf(stderr, "FAIL %s: truncated SAT header\n", path);
-        return 1;
-      }
-      uint64_t mv = hdr[0];
-      uintptr_t vals_ptr = (uintptr_t)hdr[8];
-      uintptr_t ws_lo = (uintptr_t)hdr + 72ULL;
-      uintptr_t ws_hi = (uintptr_t)gw.ptr + work_len;
-      if (mv > 0ULL &&
-          (vals_ptr < ws_lo || vals_ptr > ws_hi || mv > (uint64_t)(ws_hi - vals_ptr) / 2ULL)) {
-        fprintf(stderr, "FAIL %s: invalid SAT model pointer\n", path);
-        return 1;
-      }
-      const int8_t *vals = (const int8_t *)vals_ptr;
-      if (!no_verify) {
-        if (!kissat_verify_dimacs_model((const char *)raw, cnf_len, vals, mv)) {
-          fprintf(stderr, "FAIL %s: invalid SAT model\n", path);
-          return 1;
-        }
-      } else if (print_model || dump_model_path) {
-        for (uint64_t v = 0ULL; v < mv; v++) {
-          int8_t pos = vals[v * 2ULL];
-          int8_t neg = vals[v * 2ULL + 1ULL];
-          if (!((pos == 1 && neg == -1) || (pos == -1 && neg == 1))) {
-            fprintf(stderr, "FAIL %s: inconsistent SAT model polarity\n", path);
-            return 1;
-          }
-        }
-      }
-      if (print_model) {
-        write_dimacs_model(stdout, vals, mv);
-      }
-      if (dump_model_path) {
-        if (strcmp(dump_model_path, "-") == 0) {
-          if (!print_model) write_dimacs_model(stdout, vals, mv);
-        } else {
-          FILE *mf = fopen(dump_model_path, "w");
-          if (!mf) {
-            fprintf(stderr, "FAIL %s: cannot open dump-model %s\n", path, dump_model_path);
-            return 1;
-          }
-          write_dimacs_model(mf, vals, mv);
-          if (fclose(mf) != 0) {
-            fprintf(stderr, "FAIL %s: failed writing dump-model %s\n", path, dump_model_path);
-            return 1;
-          }
-        }
-      }
+    if (got == 10ULL &&
+        handle_sat_model(path, raw, cnf_len, &gw, work_len, pad, hdr,
+                         no_verify, print_model, dump_model_path) != 0) {
+      return 1;
     }
     uint64_t conflicts = 0, learned = 0, min_rem = 0;
     if (full_tel) {
