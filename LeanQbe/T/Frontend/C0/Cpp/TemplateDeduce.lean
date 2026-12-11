@@ -55,39 +55,8 @@ structure DeduceCtx : Type where
   exactMode : Bool := false
 
 /-- Structural equality on normalized `QualType`s (treating `structTag [c]` == `named [c]`). -/
-partial def canonQualEq (a b : QualType) : Bool :=
-  a.isConst == b.isConst &&
-  match a.ty, b.ty with
-  | .void, .void | .bool, .bool | .f64, .f64 | .auto, .auto | .nullptrTy, .nullptrTy => true
-  | .int s1 w1, .int s2 w2 => s1 == s2 && w1 == w2
-  | .ptr e1, .ptr e2 | .ref e1, .ref e2 | .rvalRef e1, .rvalRef e2
-  | .optional e1, .optional e2 | .span e1, .span e2
-  | .uniquePtr e1, .uniquePtr e2 | .boringArray e1, .boringArray e2 => canonQualEq e1 e2
-  | .expected o1 e1, .expected o2 e2 => canonQualEq o1 o2 && canonQualEq e1 e2
-  | .array e1 n1, .array e2 n2 => n1 == n2 && canonQualEq e1 e2
-  | .inplaceVector e1 c1, .inplaceVector e2 c2 => c1 == c2 && canonQualEq e1 e2
-  | .tuple ts1, .tuple ts2 =>
-    ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => canonQualEq x y
-  | .fnPtr r1 ps1, .fnPtr r2 ps2 =>
-    let nr1 := if r1.isAnyRef then r1 else { r1 with isConst := false }
-    let nr2 := if r2.isAnyRef then r2 else { r2 with isConst := false }
-    canonQualEq nr1 nr2 && ps1.length == ps2.length &&
-      (ps1.zip ps2).all fun (p1, p2) =>
-        let np1 := if p1.isAnyRef then p1 else { p1 with isConst := false }
-        let np2 := if p2.isAnyRef then p2 else { p2 with isConst := false }
-        canonQualEq np1 np2
-  | .structTag p1 _, .structTag p2 _
-  | .structTag p1 _, .named p2 _
-  | .named p1 _, .structTag p2 _
-  | .named p1 _, .named p2 _
-  | .unionTag p1 _, .unionTag p2 _
-  | .unionTag p1 _, .named p2 _
-  | .named p1 _, .unionTag p2 _
-  | .enumTag p1 _, .enumTag p2 _
-  | .enumTag p1 _, .named p2 _
-  | .named p1 _, .enumTag p2 _ =>
-    manglePath p1 == manglePath p2
-  | _, _ => a.ty == b.ty
+def canonQualEq (a b : QualType) : Bool :=
+  constQualEq {} a b
 
 /-- Structural equality on canonical template arguments. -/
 def canonArgEq : CanonTemplateArg → CanonTemplateArg → Bool

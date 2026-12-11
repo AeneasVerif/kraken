@@ -528,6 +528,39 @@ def projectPtrVtagExpr (ptr : CppExpr) (depth : Nat) : CppExpr :=
     .field bk "__vtag"
 
 /-- Assignable lvalue `(ptr->__base...).__vtag` across `depth` hops. -/
+private def resolveDirectCallSroaRet? (sym : SymbolTable) (fn : String) :
+    SroaM (Option (List (String × QualType))) := do
+  if fn.endsWith "__sroa" then
+    let stem := (fn.dropEnd 6).toString
+    let cls? :=
+      if let some (cls, _) := findCtorByMangled sym stem then some cls
+      else if stem.endsWith "__ctor" then some ((stem.dropEnd 6).toString)
+      else none
+    match cls? with
+    | some cls =>
+      requestHelper (.ctorSroa cls stem)
+      pure ((sym.classes.get? cls).bind fun ci =>
+        match ci.kind with | .sroa fl => some fl | _ => none)
+    | none => pure none
+  else
+    pure ((sym.fnByMangled.get? fn).bind fun fi =>
+      (sroaFieldsOfValueQual? sym fi.retTy).map (·.2))
+
+private def allocSroaTargets (pfx : String) (flat : List (String × QualType)) :
+    SroaM (List CppCallTarget × List CppExpr) := do
+  let mut tgts : List CppCallTarget := []
+  let mut vars : List CppExpr := []
+  for (_, t) in flat do
+    let tmp ← freshTmp pfx
+    tgts := tgts ++ [.decl t tmp]
+    vars := vars ++ [.var tmp]
+  pure (tgts, vars)
+
+private def methodCallSroaRet? (sym : SymbolTable) (meth : String) :
+    Option (List (String × QualType)) :=
+  (findMethodByMangled sym meth).bind fun (_, mi) =>
+    (sroaFieldsOfValueQual? sym mi.retTy).map (·.2)
+
 private def projectPtrVtagLVal (ptr : CppExpr) (depth : Nat) : CppLVal :=
   if depth == 0 then
     .arrow ptr "__vtag"
@@ -799,23 +832,7 @@ where
           hs := hs ++ h
           out := out ++ [e']
       | .call [fn] isG subArgs =>
-        let sroaRet? : Option (List (String × QualType)) ←
-          if fn.endsWith "__sroa" then
-            let stem := (fn.dropEnd 6).toString
-            let cls? :=
-              if let some (cls, _) := findCtorByMangled ctx.sym stem then some cls
-              else if stem.endsWith "__ctor" then some ((stem.dropEnd 6).toString)
-              else none
-            match cls? with
-            | some cls =>
-              requestHelper (.ctorSroa cls stem)
-              pure ((ctx.sym.classes.get? cls).bind fun ci =>
-                match ci.kind with | .sroa fl => some fl | _ => none)
-            | none => pure none
-          else
-            pure ((ctx.sym.fnByMangled.get? fn).bind fun fi =>
-              (sroaFieldsOfValueQual? ctx.sym fi.retTy).map (·.2))
-        match sroaRet? with
+        match (← resolveDirectCallSroaRet? ctx.sym fn) with
         | some flat =>
           registerDirectCallHelper ctx.sym fn
           let (hSub, subArgs') ← lowerSroaExprList ctx subArgs
@@ -826,12 +843,7 @@ where
             hs := hs ++ [.decl t0 tmp (.expr (.call [fn] isG subArgs'))]
             out := out ++ [.var tmp]
           | _ =>
-            let mut tgts : List CppCallTarget := []
-            let mut vars : List CppExpr := []
-            for (_, t) in flat do
-              let tmp ← freshTmp "sarg"
-              tgts := tgts ++ [.decl t tmp]
-              vars := vars ++ [.var tmp]
+            let (tgts, vars) ← allocSroaTargets "sarg" flat
             hs := hs ++ [.callStmt tgts [fn] isG subArgs']
             out := out ++ vars
         | none =>
@@ -839,9 +851,7 @@ where
           hs := hs ++ h
           out := out ++ [e']
       | .methodCall obj meth subArgs =>
-        let sroaRet? := (findMethodByMangled ctx.sym meth).bind fun (_, mi) =>
-          (sroaFieldsOfValueQual? ctx.sym mi.retTy).map (·.2)
-        match sroaRet? with
+        match methodCallSroaRet? ctx.sym meth with
         | some flat =>
           let (hM, vars) ← lowerMethodCallSroaRets ctx obj meth false subArgs flat
           hs := hs ++ hM
@@ -851,9 +861,7 @@ where
           hs := hs ++ h
           out := out ++ [e']
       | .arrowMethodCall ptr meth subArgs =>
-        let sroaRet? := (findMethodByMangled ctx.sym meth).bind fun (_, mi) =>
-          (sroaFieldsOfValueQual? ctx.sym mi.retTy).map (·.2)
-        match sroaRet? with
+        match methodCallSroaRet? ctx.sym meth with
         | some flat =>
           let (hM, vars) ← lowerMethodCallSroaRets ctx ptr meth true subArgs flat
           hs := hs ++ hM
@@ -1380,48 +1388,25 @@ where
             let fVars := flat.map fun (sf, _) => CppExpr.var s!"{nm}__f_{sf}"
             return ([.retStmt (pfx ++ fVars)], ctx)
         | .call [fn] isG subArgs =>
-          let sroaRet? : Option (List (String × QualType)) ←
-            if fn.endsWith "__sroa" then
-              let stem := (fn.dropEnd 6).toString
-              let cls? :=
-                if let some (cls, _) := findCtorByMangled ctx.sym stem then some cls
-                else if stem.endsWith "__ctor" then some ((stem.dropEnd 6).toString)
-                else none
-              match cls? with
-              | some cls =>
-                requestHelper (.ctorSroa cls stem)
-                pure ((ctx.sym.classes.get? cls).bind fun ci =>
-                  match ci.kind with | .sroa fl => some fl | _ => none)
-              | none => pure none
-            else
-              pure ((ctx.sym.fnByMangled.get? fn).bind fun fi =>
-                (sroaFieldsOfValueQual? ctx.sym fi.retTy).map (·.2))
-          if let some flat := sroaRet? then
+          if let some flat ← resolveDirectCallSroaRet? ctx.sym fn then
             registerDirectCallHelper ctx.sym fn
             let (hSub, subArgs') ← lowerSroaExpr.lowerSroaExprList ctx subArgs
             match pfx, flat with
             | [], [(_, _)] =>
               return (hSub ++ [.retStmt [.call [fn] isG subArgs']], ctx)
             | _, _ =>
-              let mut tgts : List CppCallTarget := []
-              let mut vars : List CppExpr := []
-              for (_, t) in flat do
-                let tmp ← freshTmp "sret"
-                tgts := tgts ++ [.decl t tmp]
-                vars := vars ++ [.var tmp]
+              let (tgts, vars) ← allocSroaTargets "sret" flat
               return (hSub ++ [.callStmt tgts [fn] isG subArgs', .retStmt (pfx ++ vars)], ctx)
         | .methodCall obj meth subArgs =>
-          if let some (_, mi) := findMethodByMangled ctx.sym meth then
-            if let some (_, flat) := sroaFieldsOfValueQual? ctx.sym mi.retTy then
-              let (hM, vars) ←
-                lowerSroaExpr.lowerMethodCallSroaRets ctx obj meth false subArgs flat
-              return (hM ++ [.retStmt (pfx ++ vars)], ctx)
+          if let some flat := methodCallSroaRet? ctx.sym meth then
+            let (hM, vars) ←
+              lowerSroaExpr.lowerMethodCallSroaRets ctx obj meth false subArgs flat
+            return (hM ++ [.retStmt (pfx ++ vars)], ctx)
         | .arrowMethodCall ptr meth subArgs =>
-          if let some (_, mi) := findMethodByMangled ctx.sym meth then
-            if let some (_, flat) := sroaFieldsOfValueQual? ctx.sym mi.retTy then
-              let (hM, vars) ←
-                lowerSroaExpr.lowerMethodCallSroaRets ctx ptr meth true subArgs flat
-              return (hM ++ [.retStmt (pfx ++ vars)], ctx)
+          if let some flat := methodCallSroaRet? ctx.sym meth then
+            let (hM, vars) ←
+              lowerSroaExpr.lowerMethodCallSroaRets ctx ptr meth true subArgs flat
+            return (hM ++ [.retStmt (pfx ++ vars)], ctx)
         | _ => pure ()
       let (hs, vals') ← lowerSroaExpr.lowerSroaExprList ctx vals
       pure (hs ++ [.retStmt (pfx ++ vals')], ctx)

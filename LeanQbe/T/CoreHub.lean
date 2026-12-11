@@ -148,6 +148,7 @@ public import LeanQbe.T.Frontend.Hare.Std.Bytes
 public import LeanQbe.T.Frontend.Hare.Std.Endian
 public import LeanQbe.T.Frontend.Hare.Std.Hash
 public import LeanQbe.T.Frontend.Hare.Std.Hex
+public import LeanQbe.T.Frontend.Hare.Std.Kit
 public import LeanQbe.T.Frontend.Hare.Std.Pem
 public import LeanQbe.T.Frontend.Hare.Std.Pem.Spec
 public import LeanQbe.T.Frontend.Hare.Std.Strconv

@@ -58,45 +58,54 @@ structure HierarchyPlan : Type where
   topoClasses : List String := []
   deriving Inhabited
 
-private def paramTypesEqH (a b : List ParamDecl) : Bool :=
-  a.length == b.length && (a.zip b).all fun (pa, pb) => pa.ty == pb.ty
+/-- Equality on parameter lists, optionally stripping top-level value `const` on parameter types. -/
+def paramTypesEqCore (ignoreTopConst : Bool) (a b : List ParamDecl) : Bool :=
+  a.length == b.length &&
+  (a.zip b).all fun (pa, pb) =>
+    if ignoreTopConst then
+      { pa.ty with isConst := false } == { pb.ty with isConst := false }
+    else pa.ty == pb.ty
 
-private def clsUsingsH (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
+/-- Effective `ScopeUsings` inside class `ci` (enclosing namespace usings + class type aliases). -/
+def clsScopeUsings (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
   (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
 
-private def resolveParamsInClsH (sym : SymbolTable) (ci : ClassInfo) (desc : String)
+/-- Resolve parameter types of a class member in class scope, rejecting `auto` parameters. -/
+def resolveParamListInCls (sym : SymbolTable) (ci : ClassInfo) (desc : String)
     (ps : List ParamDecl) : Except String (List ParamDecl) := do
-  let us := clsUsingsH sym ci
+  let us := clsScopeUsings sym ci
   ps.mapM fun p => do
     let rty ← resolveTypeInScope sym ci.nsPath us p.ty
     if rty.hasAuto then
       throw s!"C++0 does not allow 'auto' in parameter type of '{desc}'"
     pure { p with ty := rty }
 
-private def resolveInClassSigsH (sym : SymbolTable) (cd : ClassDecl) :
-    Except String ClassDecl := do
+private def resolveInClassSigsH (sym : SymbolTable) (cd : ClassDecl)
+    (clsErrCtx : String := "in hierarchy resolution") : Except String ClassDecl := do
   let some ci := sym.classes.get? cd.name
-    | throw s!"unknown class '{cd.name}' in hierarchy resolution"
-  let us := clsUsingsH sym ci
+    | throw s!"unknown class '{cd.name}' {clsErrCtx}"
+  let us := clsScopeUsings sym ci
   let methods' ← cd.methods.mapM fun m => do
     let rret ← resolveTypeInScope sym ci.nsPath us m.retTy
     if rret.hasAuto then
       throw s!"C++0 does not allow 'auto' in return type of '{cd.name}::{m.name}'"
-    let rps ← resolveParamsInClsH sym ci s!"{cd.name}::{m.name}" m.params
+    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{m.name}" m.params
     pure { m with retTy := rret, params := rps }
   let ctors' ← cd.ctors.mapM fun c => do
-    let rps ← resolveParamsInClsH sym ci s!"{cd.name}::{cd.name}" c.params
+    let rps ← resolveParamListInCls sym ci s!"{cd.name}::{cd.name}" c.params
     pure { c with params := rps }
   pure { cd with methods := methods', ctors := ctors' }
 
 /-- Merge out-of-line `Cls::m`, `Cls::Cls`, and `Cls::~Cls` definitions into `ClassDecl`s
-early so `Hierarchy` and `VTable` see complete method/destructor bodies. -/
-def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
+so `Hierarchy`/`VTable` and `ClassRaii` see complete method/destructor bodies. -/
+def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
+    (ignoreTopParamConst : Bool := false) (rejectPureVirtual : Bool := true)
+    (clsErrCtx : String := "in hierarchy resolution") : Except String CppUnit := do
   let mut clsMap : Std.HashMap String ClassDecl := {}
   for d in unit.decls do
     if let .classDecl cd := d then
       if !cd.isForwardDecl then
-        let cd' ← resolveInClassSigsH sym cd
+        let cd' ← resolveInClassSigsH sym cd clsErrCtx
         clsMap := clsMap.insert cd.name cd'
   for d in unit.decls do
     match d with
@@ -105,12 +114,13 @@ def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit) : Except Stri
         let some cd := clsMap.get? clsCanon
           | throw s!"unknown class '{clsCanon}' in out-of-line method '{fd.name}'"
         let idx? := cd.methods.findIdx? fun m =>
-          m.name == fd.name && m.isConst == fd.isConstMethod && paramTypesEqH m.params fd.params
+          m.name == fd.name && m.isConst == fd.isConstMethod &&
+            paramTypesEqCore ignoreTopParamConst m.params fd.params
         let some idx := idx?
           | throw (s!"out-of-line method '{clsCanon}::{fd.name}' does not match any " ++
               s!"declaration in class '{clsCanon}' (check signature and 'const' qualifier)")
         let orig := cd.methods[idx]!
-        if orig.isPureVirtual then
+        if rejectPureVirtual && orig.isPureVirtual then
           throw s!"pure virtual method '{clsCanon}::{fd.name}' ('= 0') cannot be defined"
         if orig.body.isSome && fd.body.isSome then
           throw s!"duplicate definition of method '{clsCanon}::{fd.name}'"
@@ -133,7 +143,8 @@ def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit) : Except Stri
     | .outOfLineCtor [clsCanon] ctor =>
       let some cd := clsMap.get? clsCanon
         | throw s!"unknown class '{clsCanon}' in out-of-line constructor"
-      let idx? := cd.ctors.findIdx? fun c => paramTypesEqH c.params ctor.params
+      let idx? := cd.ctors.findIdx? fun c =>
+        paramTypesEqCore ignoreTopParamConst c.params ctor.params
       let some idx := idx?
         | throw s!"out-of-line constructor '{clsCanon}::{clsCanon}' matches no in-class declaration"
       let orig := cd.ctors[idx]!
@@ -218,7 +229,7 @@ private def computeSlotKey (introMethods : List MethodDecl) (m : MethodDecl) : S
   else
     let baseKey := mangleFnName m.name (m.params.map (·.ty)) true false
     let hasConstTwin := virtSame.any fun other =>
-      other.isConst != m.isConst && paramTypesEqH other.params m.params
+      other.isConst != m.isConst && paramTypesEqCore false other.params m.params
     if hasConstTwin && m.isConst then s!"{baseKey}__c" else baseKey
 
 private def classDeclaresVirtual (cd : ClassDecl) : Bool :=
@@ -289,7 +300,7 @@ def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
       if effAcc != .public_ then
         throw (s!"non-public inheritance on '{clsNm}' is unsupported in C++0 " ++
           "(use ': public Base')")
-      let us := clsUsingsH sym0 ci
+      let us := clsScopeUsings sym0 ci
       let some baseCanon ← resolveClassInScope sym0 ci.nsPath us bs.basePath bs.isGlobal
         | throw s!"unknown base class '{String.intercalate "::" bs.basePath}' for '{clsNm}'"
       if baseCanon == clsNm then
@@ -390,7 +401,8 @@ def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
     let mut updatedMethods : List MethodDecl := []
     for m in cd.methods do
       let matchIdx? := curSlots.findIdx? fun sl =>
-        sl.methodName == m.name && sl.isConst == m.isConst && paramTypesEqH sl.params m.params
+        sl.methodName == m.name && sl.isConst == m.isConst &&
+          paramTypesEqCore false sl.params m.params
       match matchIdx? with
       | some idx =>
         let sl := curSlots[idx]!
