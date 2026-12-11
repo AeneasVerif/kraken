@@ -612,21 +612,6 @@ public theorem f64_sq_sum_4lane_finite_implies_all_finite {s0 s1 s2 s3 : BitVec 
 
 /-! ## 2. Theorem 1 — Zero-`abs_s` Cauchy–Schwarz Dot Enclosure (`iv_dot_norm_enclosure`) -/
 
-/-- Order reflection for squares of nonnegative rationals: `0 ≤ a`, `0 ≤ b`, `a² ≤ b² → a ≤ b`. -/
-public theorem rat_le_of_sq_le {a b : Rat} (_ha : 0 ≤ a) (hb : 0 ≤ b)
-    (hsq : ratSq a ≤ ratSq b) : a ≤ b := by
-  by_cases hle : a ≤ b
-  · exact hle
-  · exfalso
-    have hpos := rat_mul_pos (by grind : 0 < a - b) (by grind : 0 < a + b)
-    unfold ratSq at hsq; grind
-
-/-- Absolute-value square bound: `0 ≤ b` and `a² ≤ b²` imply `|a| ≤ b`. -/
-public theorem rat_abs_le_of_sq_le {a b : Rat} (hb : 0 ≤ b)
-    (hsq : ratSq a ≤ ratSq b) : a.abs ≤ b := by
-  apply rat_le_of_sq_le (rat_abs_nonneg a) hb
-  rwa [rat_abs_sq]
-
 /-- Cauchy–Schwarz bound on the absolute inner product `∑ |a_i b_i| ≤ c_a · c_b`. -/
 public theorem finSum_abs_mul_le {n : Nat} {a b : RVec n} {c_a c_b : Rat}
     (hca0 : 0 ≤ c_a) (hcb0 : 0 ≤ c_b)
@@ -880,12 +865,6 @@ public theorem iv_dot_norm_fma_enclosure {n d : Nat} (hd : d ≤ n)
   rw [rat_abs_le_iff] at herr_bd; grind
 
 /-! ## 3. Theorem 2A — Certified Mixed-Precision `X_f32 + delta_j` Enclosure -/
-
-public theorem dot_vecSub_left {n : Nat} (u v w : RVec n) :
-    dot (vecSub u v) w = dot u w - dot v w := by
-  unfold dot vecSub
-  rw [← finSum_sub]
-  exact finSum_congr fun i => by grind
 
 /-- **Theorem 2A (Pure `Rat`, `<= std3`):** Certified mixed-precision `X_f32 + delta_j` enclosure.
 Combines an `f64` dot-product enclosure `(s_hat - ⟨xt_j, theta⟩).abs ≤ err_dot` over the widened

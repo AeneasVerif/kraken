@@ -271,7 +271,8 @@ theorem decodeProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List (Bi
               P'.gWeight g = P.gWeight ⟨g.val, Nat.lt_of_lt_of_eq g.isLt (by rw [hng])⟩) by
     obtain ⟨P', hdec, hn, hp, hng, rest⟩ := h
     exact ⟨P', hn, hp, hng, hdec, rest⟩
-  unfold decodeProbWords
+  unfold decodeProbWords buildUnifiedProbFromValidated probYOk probNonnegVecOk probBoxOk
+    probGrpOk probGPtrFn probGKindOpt probGWFn
   rcases hpars with ⟨h8, hmag, hver, hfl, hnE, hpE, hngE, hn1, hnM, hp1, hpM, hngP, hsz, htot,
     _, _, _, _, _, _, _, hxW, hyW, hlpW, hlnW, hrhoW, hloW, hhiW, hgPos, _⟩
   have hlen8 : ¬(pws.length < 8) := by omega
@@ -296,7 +297,7 @@ theorem decodeProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List (Bi
           (pws.getD 4 0#64).toNat := by
     rw [hnW, hpW, hngW]
     exact ⟨hmag, hver, hfl, hn1, hnM, hp1, hpM, hngP, hszPos, by omega, hsz.symm⟩
-  simp only [eq_false hlen8, ↓reduceDIte]
+  simp only [eq_false hlen8, ↓reduceIte]
   simp only [eq_true hhdr, ↓reduceDIte]
   rcases hval with ⟨hPn, hPp, hPng, _, _, _, _, _, _, _, _,
     hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL, hgL, hX, hY, hC, hGpos, hGzero⟩

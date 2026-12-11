@@ -60,19 +60,8 @@ public theorem sum_eq {m T : Nat} (sp : ShardPartition m T) (f : Fin m → Rat) 
 
 /-- Monotonicity of `sPtr` across arbitrary indices `a ≤ b`. -/
 public theorem sPtr_mono_le {m T : Nat} (sp : ShardPartition m T) {a b : Fin (T + 1)}
-    (hab : a.val ≤ b.val) : sp.sPtr a ≤ sp.sPtr b := by
-  have aux : ∀ d : Nat, ∀ i : Nat, (hi : i + d < T + 1) →
-      sp.sPtr ⟨i, by omega⟩ ≤ sp.sPtr ⟨i + d, hi⟩ := by
-    intro d
-    induction d with
-    | zero => intro i _; exact Nat.le_refl _
-    | succ d ih =>
-      intro i hi
-      have hstep := sp.hsPtrMono ⟨i + d, by omega⟩
-      exact Nat.le_trans (ih i (by omega)) (Nat.le_of_lt hstep)
-  have h := aux (b.val - a.val) a.val (by omega)
-  have hba : a.val + (b.val - a.val) = b.val := by omega
-  simpa [hba] using h
+    (hab : a.val ≤ b.val) : sp.sPtr a ≤ sp.sPtr b :=
+  fin_mono_of_adj sp.sPtr (fun t => Nat.le_of_lt (sp.hsPtrMono t)) hab
 
 @[expose] public def locateAux :
     ∀ (T : Nat) (ptr : Fin (T + 1) → Nat)
