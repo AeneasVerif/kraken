@@ -333,8 +333,8 @@ A verified `64`-function C0 bitblaster (`bv_solve_bytes`,
   ([BvDecideQbePlugin.lean](../bv_decide_qbe/BvDecideQbePlugin.lean)):** Passes `59/59` applicable
   upstream Lean 4 `bv_decide` tests
   ([run_upstream_suite.py](../bv_decide_qbe/scripts/run_upstream_suite.py), default `arisca := false`)
-  and optionally dispatches algebraic miters (`bv_decide_qbe.arisca`) to bundled `libarisca_qbe.so`
-  ([AriscaFFI.lean](../bv_decide_qbe/BvDecideQbe/AriscaFFI.lean), audited live via
+  and optionally dispatches algebraic miters (`bv_decide_qbe.arisca`) via `runExec`
+  ([AriscaRunExec.lean](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean), audited live via
   [so_layout_audit.sh](../bv_decide_qbe/scripts/so_layout_audit.sh) `--arisca` and
   [AriscaTest.lean](../bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* under
   default `import BvDecideQbe`, `bv_decide_qbe` and `bv_decide_qbe (arisca := true)` mint a

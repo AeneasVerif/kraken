@@ -514,8 +514,8 @@ Verbatim measurement provenance from
   (`0.894× W-GM / 0.882× W-AM`, lower is faster) presets vs. upstream `bv_decide`, using pure-Lean
   ELF64 `.o` + `.a` emission (no host `cc`/`as`/`ar`) and optionally dispatching algebraic miters
   (`bv_decide_qbe.arisca`, landed in `20d6703f`) to bundled **`libarisca_qbe.so`** (`baCert` host +
-  `T/Wasm`-lowered `arisca_wasm_solve_aig` guest, reusable zero-copy `WasmArena` FFI in
-  [AriscaFFI.lean](../bv_decide_qbe/BvDecideQbe/AriscaFFI.lean), audited live via
+  `T/Wasm`-lowered `arisca_wasm_solve_aig` guest, now routed via `runExec` in
+  [AriscaRunExec.lean](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean), audited live via
   [so_layout_audit.sh](../bv_decide_qbe/scripts/so_layout_audit.sh) `--arisca` and
   [AriscaTest.lean](../bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)).
 
