@@ -1475,15 +1475,32 @@ private def isMemBackedMiniExpr (mEnv : MiniTypeEnv) : CppExpr → Bool
   | .field b _ => isMemBackedMiniExpr mEnv b
   | _ => false
 
-private def checkFreeIdentMini (st : MonoState) (mEnv : MiniTypeEnv) (bound : Std.HashSet String)
-    (nm : String) (isCallCallee : Bool) (acc : List String × Bool) : List String × Bool :=
+private partial def hasNonStaticClassMethod? (st : MonoState) (clsCanon meth : String)
+    (fuel : Nat := 16) : Bool :=
+  if fuel == 0 then false
+  else
+    let fromConcrete := (lookupClassDeclAny? st clsCanon).any fun cd =>
+      cd.methods.any (fun m => m.name == meth && !m.isStatic)
+    let fromLazy := (st.lazyClassMethods.getD clsCanon []).any fun e =>
+      e.md.name == meth && !e.md.isStatic
+    let fromTmpl := (st.classTmplMethods.getD clsCanon []).any fun e =>
+      e.md.name == meth && !e.md.isStatic
+    if fromConcrete || fromLazy || fromTmpl then true
+    else match lookupClassBaseCanon? st clsCanon with
+      | some bc => hasNonStaticClassMethod? st bc meth (fuel - 1)
+      | none => false
+
+private def checkFreeIdentMini (st : MonoState) (mEnv : MiniTypeEnv)
+    (bound : Std.HashSet String) (nm : String) (isCallCallee : Bool)
+    (acc : List String × Bool) : List String × Bool :=
   if bound.contains nm then acc
   else if mEnv.locals.contains nm && nm != "this" then
     (if acc.1.contains nm then acc.1 else acc.1 ++ [nm], acc.2)
+  else if !mEnv.locals.contains "this" then acc
   else match mEnv.enclosingClass? with
     | some clsCanon =>
       let isFld := (lookupClassFieldInHierarchy? st clsCanon nm).isSome
-      let isMeth := isCallCallee && (lookupClassMethodRetTy? st clsCanon nm).isSome
+      let isMeth := isCallCallee && hasNonStaticClassMethod? st clsCanon nm
       if isFld || isMeth then (acc.1, true) else acc
     | none => acc
 
@@ -1496,6 +1513,26 @@ mutual
     | .call [nm] false args =>
       let a1 := checkFreeIdentMini st mEnv b nm true a
       args.foldl (scanFreeExpr st mEnv b) a1
+    | .templateCall [nm] false targs [] args =>
+      let a1 := checkFreeIdentMini st mEnv b nm true a
+      AstMap.foldExprChildren (scanFreeExpr st mEnv b) a1
+        (.templateCall [nm] false targs [] args)
+    | .lambda innerDefCap innerCaps innerPs _ _ innerBody =>
+      let a1 := innerCaps.foldl (fun acc c => match c with
+        | .byVal nm | .byRef nm => checkFreeIdentMini st mEnv b nm false acc
+        | .thisCap => (acc.1, true)
+        | .initVal _ ie | .initRef _ ie => scanFreeExpr st mEnv b acc ie) a
+      let a2 := innerPs.foldl (fun acc p => match p.defaultVal with
+        | some de => scanFreeExpr st mEnv b acc de
+        | none => acc) a1
+      if innerDefCap == .none then a2
+      else
+        let b1 := innerPs.foldl (fun bnd p => match p.name with
+          | some nm => bnd.insert nm | none => bnd) b
+        let b2 := innerCaps.foldl (fun bnd c => match c with
+          | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
+          | .thisCap => bnd) b1
+        (scanFreeStmtList st mEnv b2 a2 innerBody).1
     | _ => AstMap.foldExprChildren (scanFreeExpr st mEnv b) a e
 
   private partial def scanFreeLVal (st : MonoState) (mEnv : MiniTypeEnv)
@@ -1552,13 +1589,56 @@ mutual
       else if hasThis then
         match mEnv.enclosingClass? with
         | some clsC =>
-          if (lookupClassMethodRetTy? st clsC nm).isSome then
+          if (lookupClassMethodRetTy? st clsC nm).isSome ||
+             !(lookupClassTmplMethodsInHierarchy st clsC nm).isEmpty then
             .arrowMethodCall (.arrow .thisExpr "__cap_this") nm args'
           else if (lookupClassFieldInHierarchy? st clsC nm).isSome then
             .callExpr (.arrow (.arrow .thisExpr "__cap_this") nm) args'
           else .call [nm] false args'
         | none => .call [nm] false args'
       else .call [nm] false args'
+    | .templateCall path isG targs tail args =>
+      let targs' := targs.map fun
+        | .exprArg ex => .exprArg (rwCapExpr st mEnv valCaps refCaps hasThis b ex)
+        | .packExpandExpr ex => .packExpandExpr (rwCapExpr st mEnv valCaps refCaps hasThis b ex)
+        | other => other
+      let args' := args.map (rwCapExpr st mEnv valCaps refCaps hasThis b)
+      match path, isG, tail with
+      | [nm], false, [] =>
+        if !b.contains nm && hasThis then
+          match mEnv.enclosingClass? with
+          | some clsC =>
+            if !(lookupClassTmplMethodsInHierarchy st clsC nm).isEmpty then
+              .methodTemplateCall (.arrow .thisExpr "__cap_this") true nm targs' args'
+            else .templateCall path isG targs' tail args'
+          | none => .templateCall path isG targs' tail args'
+        else .templateCall path isG targs' tail args'
+      | _, _, _ => .templateCall path isG targs' tail args'
+    | .lambda innerDefCap innerCaps innerPs innerRt? innerMut innerBody =>
+      let caps' := innerCaps.map fun
+        | .byVal nm =>
+          if !b.contains nm && (valCaps.contains nm || refCaps.contains nm) then
+            .initVal nm (rwCapExpr st mEnv valCaps refCaps hasThis b (.var nm))
+          else .byVal nm
+        | .byRef nm =>
+          if !b.contains nm && (valCaps.contains nm || refCaps.contains nm) then
+            .initRef nm (rwCapExpr st mEnv valCaps refCaps hasThis b (.var nm))
+          else .byRef nm
+        | .initVal nm ie => .initVal nm (rwCapExpr st mEnv valCaps refCaps hasThis b ie)
+        | .initRef nm ie => .initRef nm (rwCapExpr st mEnv valCaps refCaps hasThis b ie)
+        | .thisCap => .thisCap
+      let ps' := innerPs.map fun p =>
+        { p with defaultVal := p.defaultVal.map (rwCapExpr st mEnv valCaps refCaps hasThis b) }
+      let b1 := innerPs.foldl (fun bnd p => match p.name with
+        | some nm => bnd.insert nm | none => bnd) b
+      let b2 := innerCaps.foldl (fun bnd c => match c with
+        | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
+        | .thisCap => bnd) b1
+      let innerHasThis := hasThis && (innerDefCap != .none || innerCaps.any (· == .thisCap))
+      let innerValCaps := if innerDefCap == .none then {} else valCaps
+      let innerRefCaps := if innerDefCap == .none then {} else refCaps
+      let body' := (rwCapStmtList st mEnv innerValCaps innerRefCaps innerHasThis b2 innerBody).1
+      .lambda innerDefCap caps' ps' innerRt? innerMut body'
     | other =>
       AstMap.mapExprChildrenM (m := Id) (rwCapExpr st mEnv valCaps refCaps hasThis b) other
 
@@ -1631,6 +1711,7 @@ mutual
         | some is => (collectMiniRetStmt st curNs usings env is).2
         | none => env
       ((collectMiniRetStmt st curNs usings env1 b).1, env)
+    | .rangeFor _ _ _ b => ((collectMiniRetStmt st curNs usings env b).1, env)
     | .switchStmt _ arms =>
       (arms.foldl (fun acc a => acc ++ collectMiniReturnTys st curNs usings env a.body) [], env)
     | .labelStmt _ inner => collectMiniRetStmt st curNs usings env inner
@@ -1668,6 +1749,48 @@ private partial def isMoveOnlyMiniTy (st : MonoState) (qt : QualType) (fuel : Na
         cd.fields.any (fun f => isMoveOnlyMiniTy st f.ty (fuel - 1))
     | none => false
   | _ => false
+
+private def unifyMiniPairTy (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (t1 t2 : QualType) : Except String QualType := do
+  let v1 := resolveTypeInMono st curNs usings { t1.stripRef with isConst := false }
+  let v2 := resolveTypeInMono st curNs usings { t2.stripRef with isConst := false }
+  if canonQualEq v1 v2 then
+    return v1
+  let u1 := unwrapMiniEnum st curNs usings v1
+  let u2 := unwrapMiniEnum st curNs usings v2
+  if isArithMiniTy u1.ty && isArithMiniTy u2.ty then
+    if let some ut := usualArithMiniTy u1.ty u2.ty then
+      return QualType.plain ut
+  match v1.ty, v2.ty with
+  | .nullptrTy, .ptr _ => return v2
+  | .ptr _, .nullptrTy => return v1
+  | .ptr p1, .ptr p2 =>
+    if canonQualEq { p1 with isConst := false } { p2 with isConst := false } then
+      return QualType.plain (.ptr { p1 with isConst := p1.isConst || p2.isConst })
+  | _, _ => pure ()
+  throw s!"conflicting deduced return types in lambda: '{repr t1}' vs '{repr t2}'"
+
+private def deduceMiniLambdaRetTy (st : MonoState) (curNs : List String)
+    (usings : ScopeUsings) (mEnv : MiniTypeEnv) (body : List CppStmt) :
+    Except String QualType := do
+  let rets := collectMiniReturnTys st curNs usings mEnv body
+  match rets with
+  | [] => pure (QualType.plain .void)
+  | r0 :: rest =>
+    match r0 with
+    | none =>
+      if rest.any (·.isSome) then
+        throw "conflicting deduced return types in lambda ('void' vs non-void value)"
+      pure (QualType.plain .void)
+    | some t0 =>
+      let mut acc := t0
+      for r in rest do
+        match r with
+        | none =>
+          throw "conflicting deduced return types in lambda (non-void value vs 'void')"
+        | some ti =>
+          acc ← unifyMiniPairTy st curNs usings acc ti
+      pure acc
 
 def mkMemBackedSet (params : List ParamDecl) : Std.HashSet String :=
   params.foldl (fun acc p =>
@@ -1795,15 +1918,18 @@ def desugarLambdaArgInMono (curNs : List String) (usings : ScopeUsings) (mEnv : 
   let (fp, fg) := instFullPath curNs rawClsNm
   let rwBody := rewriteLambdaBodyCaps st0 mEnv valCaps refCaps hasThisCap paramBound body
   let mut bLocals := capLocals
+  if hasThisCap then
+    if let some thisPtrTy := mEnv.locals.get? "this" then
+      bLocals := bLocals.insert "this" thisPtrTy
   for p in namedPs do
     if let some pnm := p.name then bLocals := bLocals.insert pnm p.ty
-  let bodyMini : MiniTypeEnv := { locals := bLocals }
-  let retTy : QualType := match rt? with
-    | some rt => rt
-    | none =>
-      match collectMiniReturnTys st0 curNs usings bodyMini body with
-      | some t :: _ => t
-      | _ => QualType.plain .void
+  let bodyMini : MiniTypeEnv := {
+    locals := bLocals
+    enclosingClass? := mEnv.enclosingClass?
+  }
+  let retTy : QualType ← match rt? with
+    | some rt => pure rt
+    | none => MonadExcept.ofExcept (deduceMiniLambdaRetTy st0 curNs usings bodyMini body)
   let ctorDecl : CtorDecl := {
     className := rawClsNm, params := ctorParams, inits := ctorInits
     body := some [], isInline := true

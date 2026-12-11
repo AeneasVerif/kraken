@@ -1679,9 +1679,9 @@ mutual
       let memberBase ← parseBaseQualType
       let memberTy ← parsePtrRefChain memberBase
       if ← matchCppKw "operator" then
-        if isVirtual then
-          failAt "virtual operator overloading is unsupported in C++0"
         if ← matchSym "=" then
+          if isVirtual then
+            failAt "virtual operator overloading is unsupported in C++0"
           let params ← parseParams
           let [param] := params
             | failAt s!"'{clsName}::operator=' expects exactly 1 parameter, got {params.length}"
@@ -1717,6 +1717,55 @@ mutual
         let op ← parseOverloadOp
         let params ← parseParams
         let isConst ← matchKw "const"
+        if op == .call then
+          if isStatic then
+            failAt s!"'operator()' in '{clsName}' cannot be static"
+          let mut isOverride := false
+          let mut isFinal := false
+          while true do
+            if ← matchCppKw "override" then isOverride := true
+            else if ← matchCppKw "final" then isFinal := true
+            else break
+          inlAttr ← mergeInlineAttr inlAttr (← parseInlineAttrs)
+          checkForbiddenKw (← peekTok) (allowDelete := true)
+          let isVirtM := isVirtual || isOverride || isFinal
+          let mut isPureVirtual := false
+          let mut isDel := false
+          let body? ←
+            if ← matchSym ";" then pure none
+            else if ← matchSym "=" then
+              let zTok ← nextTok
+              match zTok.kind with
+              | .intLit 0 _ _ =>
+                if !isVirtM then
+                  failAt s!"non-virtual '{clsName}::operator()' cannot have '= 0'"
+                isPureVirtual := true; expectSym ";"; pure none
+              | .cppKw "delete" => expectSym ";"; isDel := true; pure none
+              | _ => failAt s!"expected '0' or 'delete' after '=' on '{clsName}::operator()'"
+            else pure (some (← parseBlockStmts))
+          if isVirtM || isDel then
+            cd := {
+              cd with
+              methods := cd.methods ++ [{
+                name := "__op_call", retTy := memberTy, params, body := body?
+                access := curAccess, isConst, isStatic := false
+                isInline := isInline || isConstexpr, inlineAttr := inlAttr
+                isConstexpr, isDeleted := isDel
+                isVirtual := isVirtM, isOverride, isFinal, isPureVirtual
+              }]
+            }
+          else
+            cd := {
+              cd with
+              operators := cd.operators ++ [{
+                op := .call, retTy := memberTy, params, body := body?
+                access := curAccess, isConst, isStatic := false
+                isInline := isInline || isConstexpr, inlineAttr := inlAttr, isExplicit
+              }]
+            }
+          continue
+        if isVirtual then
+          failAt "virtual operator overloading is unsupported in C++0"
         let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
         let op' := refineOpArity op true params.length
         cd := {
