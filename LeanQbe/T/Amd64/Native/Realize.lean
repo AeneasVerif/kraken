@@ -266,7 +266,8 @@ public theorem x64Avx512_hostNativeSem_eq (hostOf : Int64 → _root_.Host) :
 
 /-- Host-pinned AVX-512F `Realization` builder from an acyclic `LinkedCert`. -/
 @[expose] public def realizeLinkedAvx512_pinned (U : QbeUnit) {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean U.mod [] [] nX maxBound)
+    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean
+      U.mod [] [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf) :
@@ -296,7 +297,8 @@ targeting the shared `Amd64.Native.byteSem` semantics. -/
 /-- **Host-free AVX-512F x86-64 `Realization` builder** from an acyclic `LinkedCert`,
 targeting the shared `Amd64.Native.byteSem` semantics. -/
 @[expose] public def realizeLinkedAvx512 (U : QbeUnit) {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean U.mod [] [] nX maxBound)
+    (cert : LinkedCert x64Target x64Layout x64Avx512LegalTarget x64LabelClean
+      U.mod [] [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)

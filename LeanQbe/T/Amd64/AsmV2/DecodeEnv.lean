@@ -1076,7 +1076,8 @@ public theorem envAt_set_evex_meta {p : EncPacket} {d : XedFormDesc} {isOne isRe
   have hmeta : (env.set k v).get "ELEMENT_SIZE" = st1.evexEsize ∧
       (env.set k v).get "NELEM" = st1.evexNelem := by
     rcases hst with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact ⟨FieldEnv.get_set_eq _ _ _, by rw [hget "NELEM" (by decide)]; exact hEnv.2.2.2.2.2.2.2.2⟩
+    · exact ⟨FieldEnv.get_set_eq _ _ _,
+        by rw [hget "NELEM" (by decide)]; exact hEnv.2.2.2.2.2.2.2.2⟩
     · exact ⟨by rw [hget "ELEMENT_SIZE" (by decide)]; exact hEnv.2.2.2.2.2.2.2.1,
         FieldEnv.get_set_eq _ _ _⟩
   dsimp only [EnvAt]
@@ -1514,7 +1515,8 @@ private theorem evalGuard_of_applyGuardState_priv {p : EncPacket} {d : XedFormDe
       · cases hlig : isVexLigIclass d.key.iclass
         · simp only [hvx, hlig, Bool.not_false, Bool.and_self, ↓reduceIte] at heVl ⊢
           exact hvlEq.symm.trans heVl
-        · simp only [hvx, hlig, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at heVl
+        · simp only [hvx, hlig, Bool.not_true, Bool.and_false, Bool.false_eq_true,
+            ↓reduceIte] at heVl
           rw [hvlSeen] at heVl; cases heVl
     · simp only [hz, ↓reduceIte] at heVl ⊢
       exact hvlEq.symm.trans heVl

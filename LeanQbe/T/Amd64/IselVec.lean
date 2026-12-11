@@ -62,7 +62,8 @@ def x64IsF64Vec : Ty → Bool
   | .pair a b => a == b && x64IsF64Vec a
   | _ => false
 
-/-- Flat indexed classifier for scalar and packed `f64` vector types (`f64`/`v2f64`/`v4f64`/`v8f64`),
+/-- Flat indexed classifier for scalar and packed `f64` vector types
+(`f64`/`v2f64`/`v4f64`/`v8f64`),
 preventing exponential dependent-matcher splitter bloat in `.olean` files. -/
 inductive F64VecShape : Ty → Type
   | scalar : F64VecShape (.float .d)
@@ -775,14 +776,14 @@ def x64StageV4F64Ins (tmp : RegMm) :
     (x64VmoviWithIns .mm14 .w256 tmp ((toBits (Ty.vec 2 f64) c).setWidth 512)).map (·, tmp)
   | _ => none
 
-/-- Emit 3-operand VEX256 `v4f64` binary instruction (`vaddpd`/`vsubpd`/`vmulpd`/`vpand`/`vpxor`). -/
+/-- Emit 3-operand VEX256 `v4f64` binary op (`vaddpd`/`vsubpd`/`vmulpd`/`vpand`/`vpxor`). -/
 def x64EmitV4F64BinIns (vd : RegMm) (pa pb : PArg Reg64 RegMm CondCode (Ty.vec 2 f64))
     (mk : RegMm → RegMm → RegMm → Instr) : Option (List Instr × FlagMask) := do
   let (la, ra) ← x64StageV4F64Ins .mm14 pa
   let (lb, rb) ← x64StageV4F64Ins .mm15 pb
   some (la ++ lb ++ [mk vd ra rb], maskNone)
 
-/-- Emit FMA3 VEX256 `v4f64` fused multiply-add (`vfmadd231pd`, `a * b + c`) with aliasing safety. -/
+/-- Emit FMA3 VEX256 `v4f64` FMA (`vfmadd231pd`, `a * b + c`) with aliasing safety. -/
 def x64EmitV4F64FmaIns (vd : RegMm) (pa pb pc : PArg Reg64 RegMm CondCode (Ty.vec 2 f64)) :
     Option (List Instr × FlagMask) := do
   let (la, ra0) ← x64StageV4F64Ins .mm14 pa

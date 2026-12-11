@@ -413,7 +413,8 @@ private theorem x64EmitMkpair_dstVec {a b : Ty} {pas : Tup (PArg Reg64 RegMm Con
   have hfb : ∀ {x y : Ty} {px : Tup (PArg Reg64 RegMm CondCode) [x, y]}
       {dx : Tup (PDst Reg64 RegMm CondCode) [.pair x y]},
       x64EmitMkpairFallbackIns px dx = some (c, clob) → ∃ vd, dx = (.vec vd, ()) := by
-    intro x y px dx h; unfold x64EmitMkpairFallbackIns at h; split at h <;> first | exact ⟨_, rfl⟩ | cases h
+    intro x y px dx h; unfold x64EmitMkpairFallbackIns at h
+    split at h <;> first | exact ⟨_, rfl⟩ | cases h
   unfold x64EmitMkpairIns at hc
   split at hc <;> first | exact ⟨_, rfl⟩ | exact hfb hc
 
@@ -1616,7 +1617,8 @@ theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig r
     | float f =>
       cases f with
       | d =>
-        subst h; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+        subst h; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases pas with ⟨pa, pb, ⟨⟩⟩
+        rcases dsts with ⟨pd, ⟨⟩⟩
         dsimp only [x64VopIns] at hc
         exact x64EmitF64Cmp_spec o hc hpaV hhold hwp
       | h | s | q => dsimp only [x64VopIns] at hc; cases hc

@@ -267,7 +267,8 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
     beq_false_of_ne hm, ite_eq_right Bool.false_ne_true,
     ite_eq_right (by simp [h2, h3, h4, h5, h6, h7, h8]),
     beq_false_of_ne h9, ite_eq_right Bool.false_ne_true,
-    beq_false_of_ne h10, beq_false_of_ne h11, rolesUseZmm_of_rolesHasVec_false hvec, hvec, hvex]; rfl
+    beq_false_of_ne h10, beq_false_of_ne h11, rolesUseZmm_of_rolesHasVec_false hvec,
+    hvec, hvex]; rfl
 
 private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
     (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",

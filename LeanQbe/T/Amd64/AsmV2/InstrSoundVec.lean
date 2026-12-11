@@ -791,7 +791,8 @@ private theorem encodeSseMove_core {k : Nat} (hk : k ∈ [0, 1, 2])
         (by simp [desc, sseMoveDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
         (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
         (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
-        (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+        (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
     obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
       encodePacket_decodes_of_desc_w tail (hasFormSpec_sseMove hk isStore false) hval hmat
         (fun hc => by cases hc)
@@ -846,7 +847,8 @@ private theorem encodeSseMove_core {k : Nat} (hk : k ∈ [0, 1, 2])
             (by simp [desc, sseMoveDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]; rfl) (by rw [hpkt, hsrm]; rfl)
-            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
           encodePacket_decodes_of_desc tail (hasFormSpec_sseMove hk false true) hval hmat
             (fun hc => by cases hc)
@@ -957,7 +959,8 @@ private theorem encodeSseBinNoImm_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 
             (by simp [desc, sseBinNoImmDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
-            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
           encodePacket_decodes_of_desc tail (hasFormSpec_sseBinNoImm hk true) hval hmat
             (fun hc => by cases hc)
@@ -996,7 +999,8 @@ private theorem encodeSseBinNoImm_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 
             (by simp [desc, sseBinNoImmDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
             (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
             (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
-            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+            (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
         obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
           encodePacket_decodes_of_desc_w tail (hasFormSpec_sseBinNoImm hk false) hval hmat
             (fun hc => by cases hc)
@@ -1084,7 +1088,8 @@ private theorem encodeSseBinImm_core {k : Nat} (hk : k ∈ [0, 1, 2])
               (by simp [desc, sseBinImmDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
               (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
               (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
-              (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+              (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
           obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
             encodePacket_decodes_of_desc tail (hasFormSpec_sseBinImm hk true) hval hmat
               (fun hc => by cases hc)
@@ -1127,7 +1132,8 @@ private theorem encodeSseBinImm_core {k : Nat} (hk : k ∈ [0, 1, 2])
               (by simp [desc, sseBinImmDesc]) hpp hf3 (by rw [hpkt]; exact hmap) h66ok
               (by rw [hrw]; exact option_elim_const_true _) (Or.inl hdf)
               (by rw [hpkt, hopc]) (by rw [hpkt, hsrm]; rfl)
-              (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl) (by first | rfl | cases isStore <;> rfl)
+              (by rw [hpkt, hmod, hrf]; rfl) (by rw [hpkt, himm]; rfl)
+        (by first | rfl | cases isStore <;> rfl)
           obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
             encodePacket_decodes_of_desc_w tail (hasFormSpec_sseBinImm hk false) hval hmat
               (fun hc => by cases hc)
@@ -1747,34 +1753,46 @@ theorem encodeAvxPacket_sound
         o0, oMask, o1, hops, hmsk, hm0, hm1⟩
     | vaddpd rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 0) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vsubpd rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 1) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vmulpd rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 2) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vfmadd231pd rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 3) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vpandq rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 4) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vpxorq rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
-      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩ :=
+      obtain ⟨x, hxd, hl, ha0, hs0, hl0, hr0, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩ :=
         encodeEvexPd3_core (k := 5) (by decide) tail h hrip
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2, hops, hmsk, hm0, hm1, hm2⟩
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
+        hops, hmsk, hm0, hm1, hm2⟩
     | vpternlogd d s2 s3 imm => exact encodeEvexTernlogD_sound tail h hrip
     | vpsrlq rd rs imm =>
       cases rd with | zmm _ => cases rs with | zmm _ => exact encodeEvexShiftQ_sound false tail h

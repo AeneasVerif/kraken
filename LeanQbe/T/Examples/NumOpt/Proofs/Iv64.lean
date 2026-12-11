@@ -721,6 +721,138 @@ private theorem iv_dot_rump_finish {n : Nat} {as bs : List (BitVec 64)}
     hloB.2.2 hhiB.2.2
   dsimp only; rwa [hdotEq]
 
+private theorem dotLoop4Inv_step (as bs : List (BitVec 64)) (n4 : Nat)
+    (s0 s1 s2 s3 a0 a1 a2 a3 i p0 p1 p2 p3 s0' s1' s2' s3' a0' a1' a2' a3' : BitVec 64)
+    (hiLt : i.toNat < n4) (hn4 : n4 < 2 ^ 51) (hn4Mod4 : n4 % 4 = 0)
+    (hinv : dotLoop4Inv as bs n4 s0 s1 s2 s3 a0 a1 a2 a3 i)
+    (hp0 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD i.toNat 0#64)) (unpackFloat .d (bs.getD i.toNat 0#64))) p0)
+    (hp1 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 1) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 1) 0#64))) p1)
+    (hp2 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 2) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 2) 0#64))) p2)
+    (hp3 : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d (as.getD (i.toNat + 3) 0#64))
+      (unpackFloat .d (bs.getD (i.toNat + 3) 0#64))) p3)
+    (hs0' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s0) (unpackFloat .d p0)) s0')
+    (hs1' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s1) (unpackFloat .d p1)) s1')
+    (hs2' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s2) (unpackFloat .d p2)) s2')
+    (hs3' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d s3) (unpackFloat .d p3)) s3')
+    (ha0' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a0) (unpackFloat .d (p0 &&& ivAbsMask))) a0')
+    (ha1' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a1) (unpackFloat .d (p1 &&& ivAbsMask))) a1')
+    (ha2' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a2) (unpackFloat .d (p2 &&& ivAbsMask))) a2')
+    (ha3' : floatResultRel .d (UnpackedFloat.add .binary64
+      (unpackFloat .d a3) (unpackFloat .d (p3 &&& ivAbsMask))) a3') :
+    dotLoop4Inv as bs n4 s0' s1' s2' s3' a0' a1' a2' a3' (i + (4 : BitVec 64)) := by
+  rcases hinv with ⟨hiLe, hiMod4, hq0, hq1⟩
+  have hi4 : (i + (4 : BitVec 64)).toNat = i.toNat + 4 :=
+    bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
+  refine ⟨by rw [hi4]; omega, by rw [hi4]; omega,
+    fun h => by rw [hi4] at h; omega, fun _ hfinAll => ?_⟩
+  have hqStep : (i + (4 : BitVec 64)).toNat / 4 = i.toNat / 4 + 1 := by rw [hi4]; omega
+  obtain ⟨hs0f', hs1f', hs2f', hs3f', ha0f', ha1f', ha2f', ha3f'⟩ := hfinAll
+  have hs0OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite hs0' hs0f').2 ▸ hs0f')).1
+  have hs1OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite hs1' hs1f').2 ▸ hs1f')).1
+  have hs2OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite hs2' hs2f').2 ▸ hs2f')).1
+  have hs3OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite hs3' hs3f').2 ▸ hs3f')).1
+  have ha0OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite ha0' ha0f').2 ▸ ha0f')).1
+  have ha1OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite ha1' ha1f').2 ▸ ha1f')).1
+  have ha2OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite ha2' ha2f').2 ▸ ha2f')).1
+  have ha3OldF := (f64IsFinite_operands_of_fadd
+    ((floatResultRel_eq_pack_of_finite ha3' ha3f').2 ▸ ha3f')).1
+  let q := i.toNat / 4
+  have h4q : 4 * q = i.toNat := by omega
+  let prodR (idx : Nat) : Rat :=
+    f64ValRat (f64Mul (as.getD idx 0#64) (bs.getD idx 0#64))
+  have hL0 := iv_dot_step_lane s0 p0 s0' a0 a0'
+    (as.getD i.toNat 0#64) (bs.getD i.toNat 0#64) q
+    ((List.range q).foldl (fun acc k => acc + prodR (4 * k)) 0)
+    ((List.range q).foldl (fun acc k => acc + (prodR (4 * k)).abs) 0)
+    hp0 hs0' ha0' hs0f' ha0f'
+    (fun h0 => by
+      obtain ⟨rfl, _, _, _, rfl, _, _, _⟩ := hq0 h0
+      rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    (fun h1 => by
+      have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
+        ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
+      have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k)) q
+      exact ⟨hba.1, hba.2, hprev.1, hprev.2.2.2.2.1⟩)
+  have hL1 := iv_dot_step_lane s1 p1 s1' a1 a1'
+    (as.getD (i.toNat + 1) 0#64) (bs.getD (i.toNat + 1) 0#64) q
+    ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 1)) 0)
+    ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 1)).abs) 0)
+    hp1 hs1' ha1' hs1f' ha1f'
+    (fun h0 => by
+      obtain ⟨_, rfl, _, _, _, rfl, _, _⟩ := hq0 h0
+      rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    (fun h1 => by
+      have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
+        ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
+      have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 1)) q
+      exact ⟨hba.1, hba.2, hprev.2.1, hprev.2.2.2.2.2.1⟩)
+  have hL2 := iv_dot_step_lane s2 p2 s2' a2 a2'
+    (as.getD (i.toNat + 2) 0#64) (bs.getD (i.toNat + 2) 0#64) q
+    ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 2)) 0)
+    ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 2)).abs) 0)
+    hp2 hs2' ha2' hs2f' ha2f'
+    (fun h0 => by
+      obtain ⟨_, _, rfl, _, _, _, rfl, _⟩ := hq0 h0
+      rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    (fun h1 => by
+      have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
+        ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
+      have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 2)) q
+      exact ⟨hba.1, hba.2, hprev.2.2.1, hprev.2.2.2.2.2.2.1⟩)
+  have hL3 := iv_dot_step_lane s3 p3 s3' a3 a3'
+    (as.getD (i.toNat + 3) 0#64) (bs.getD (i.toNat + 3) 0#64) q
+    ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 3)) 0)
+    ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 3)).abs) 0)
+    hp3 hs3' ha3' hs3f' ha3f'
+    (fun h0 => by
+      obtain ⟨_, _, _, rfl, _, _, _, rfl⟩ := hq0 h0
+      rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    (fun h1 => by
+      have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
+        ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
+      have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 3)) q
+      exact ⟨hba.1, hba.2, hprev.2.2.2.1, hprev.2.2.2.2.2.2.2⟩)
+  constructor
+  · intro idx hidx
+    rw [hi4] at hidx
+    by_cases hlt : idx < i.toNat
+    · exact (hq1 (by omega) ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
+        ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).1 idx hlt
+    · have hcases : idx = i.toNat ∨ idx = i.toNat + 1 ∨
+          idx = i.toNat + 2 ∨ idx = i.toNat + 3 := by omega
+      rcases hcases with rfl | rfl | rfl | rfl
+      · exact ⟨hL0.2.2.1, hL0.2.2.2.1, hL0.2.2.2.2.1, hL0.2.2.2.2.2.1⟩
+      · exact ⟨hL1.2.2.1, hL1.2.2.2.1, hL1.2.2.2.2.1, hL1.2.2.2.2.2.1⟩
+      · exact ⟨hL2.2.2.1, hL2.2.2.2.1, hL2.2.2.2.2.1, hL2.2.2.2.2.2.1⟩
+      · exact ⟨hL3.2.2.1, hL3.2.2.2.1, hL3.2.2.2.2.1, hL3.2.2.2.2.2.1⟩
+  · dsimp only
+    have h4q' : 4 * (i.toNat / 4) = i.toNat := by omega
+    rw [hqStep, show q + 1 - 1 = q by omega]
+    simp only [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, h4q']
+    dsimp only [q, prodR] at hL0 hL1 hL2 hL3
+    exact ⟨hL0.2.2.2.2.2.2.1, hL1.2.2.2.2.2.2.1, hL2.2.2.2.2.2.2.1, hL3.2.2.2.2.2.2.1,
+      hL0.2.2.2.2.2.2.2, hL1.2.2.2.2.2.2.2, hL2.2.2.2.2.2.2.2, hL3.2.2.2.2.2.2.2⟩
+
 set_option maxHeartbeats 600000 in
 /-- `iv_dot_f64` satisfies `ivDotF64Spec` via `iv_dot_rump_enclosure`. -/
 public theorem iv_dot_f64_wp (Γ : Env)
@@ -792,124 +924,20 @@ public theorem iv_dot_f64_wp (Γ : Env)
               rename_i p0 hp0 p1 hp1 p2 hp2 p3 hp3 s0' hs0' s1' hs1' s2' hs2' s3' hs3'
                 a0' ha0' a1' ha1' a2' ha2' ha3'
               have hiLt : i.toNat < n4 := by assumption
-              have hi4 : (i + (4 : BitVec 64)).toNat = i.toNat + 4 :=
-                bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
               have hi3 : i.toNat + 3 < n.toNat := by dsimp only [n4] at hn4_eq; omega
-              refine ⟨by rw [hi4]; omega, by rw [hi4]; omega,
-                fun h => by rw [hi4] at h; omega, fun _ hfinAll => ?_⟩
-              have hqStep : (i + (4 : BitVec 64)).toNat / 4 = i.toNat / 4 + 1 := by rw [hi4]; omega
-              obtain ⟨hs0f', hs1f', hs2f', hs3f', ha0f', ha1f', ha2f', ha3f'⟩ := hfinAll
-              have hga0 : as[i.toNat]'(by omega) = as.getD i.toNat 0#64 :=
-                getElem_eq_getD as 0#64 (by omega) rfl
-              have hgb0 : bs[i.toNat]'(by omega) = bs.getD i.toNat 0#64 :=
-                getElem_eq_getD bs 0#64 (by omega) rfl
-              have hga1 : as[i.toNat + 1]'(by omega) = as.getD (i.toNat + 1) 0#64 :=
-                getElem_eq_getD as 0#64 (by omega) rfl
-              have hgb1 : bs[i.toNat + 1]'(by omega) = bs.getD (i.toNat + 1) 0#64 :=
-                getElem_eq_getD bs 0#64 (by omega) rfl
-              have hga2 : as[i.toNat + 2]'(by omega) = as.getD (i.toNat + 2) 0#64 :=
-                getElem_eq_getD as 0#64 (by omega) rfl
-              have hgb2 : bs[i.toNat + 2]'(by omega) = bs.getD (i.toNat + 2) 0#64 :=
-                getElem_eq_getD bs 0#64 (by omega) rfl
-              have hga3 : as[i.toNat + 3]'(by omega) = as.getD (i.toNat + 3) 0#64 :=
-                getElem_eq_getD as 0#64 (by omega) rfl
-              have hgb3 : bs[i.toNat + 3]'(by omega) = bs.getD (i.toNat + 3) 0#64 :=
-                getElem_eq_getD bs 0#64 (by omega) rfl
-              rw [hga0, hgb0] at hp0; rw [hga1, hgb1] at hp1
-              rw [hga2, hgb2] at hp2; rw [hga3, hgb3] at hp3
-              have hs0OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite hs0' hs0f').2 ▸ hs0f')).1
-              have hs1OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite hs1' hs1f').2 ▸ hs1f')).1
-              have hs2OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite hs2' hs2f').2 ▸ hs2f')).1
-              have hs3OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite hs3' hs3f').2 ▸ hs3f')).1
-              have ha0OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite ha0' ha0f').2 ▸ ha0f')).1
-              have ha1OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite ha1' ha1f').2 ▸ ha1f')).1
-              have ha2OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite ha2' ha2f').2 ▸ ha2f')).1
-              have ha3OldF := (f64IsFinite_operands_of_fadd
-                ((floatResultRel_eq_pack_of_finite ha3' ha3f').2 ▸ ha3f')).1
-              let q := i.toNat / 4
-              have h4q : 4 * q = i.toNat := by omega
-              let prodR (idx : Nat) : Rat :=
-                f64ValRat (f64Mul (as.getD idx 0#64) (bs.getD idx 0#64))
-              have hL0 := iv_dot_step_lane s0 p0 s0' a0 a0'
-                (as.getD i.toNat 0#64) (bs.getD i.toNat 0#64) q
-                ((List.range q).foldl (fun acc k => acc + prodR (4 * k)) 0)
-                ((List.range q).foldl (fun acc k => acc + (prodR (4 * k)).abs) 0)
-                hp0 hs0' ha0' hs0f' ha0f'
-                (fun h0 => by
-                  obtain ⟨rfl, _, _, _, rfl, _, _, _⟩ := hq0 h0
-                  rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
-                (fun h1 => by
-                  have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
-                    ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
-                  have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k)) q
-                  exact ⟨hba.1, hba.2, hprev.1, hprev.2.2.2.2.1⟩)
-              have hL1 := iv_dot_step_lane s1 p1 s1' a1 a1'
-                (as.getD (i.toNat + 1) 0#64) (bs.getD (i.toNat + 1) 0#64) q
-                ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 1)) 0)
-                ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 1)).abs) 0)
-                hp1 hs1' ha1' hs1f' ha1f'
-                (fun h0 => by
-                  obtain ⟨_, rfl, _, _, _, rfl, _, _⟩ := hq0 h0
-                  rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
-                (fun h1 => by
-                  have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
-                    ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
-                  have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 1)) q
-                  exact ⟨hba.1, hba.2, hprev.2.1, hprev.2.2.2.2.2.1⟩)
-              have hL2 := iv_dot_step_lane s2 p2 s2' a2 a2'
-                (as.getD (i.toNat + 2) 0#64) (bs.getD (i.toNat + 2) 0#64) q
-                ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 2)) 0)
-                ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 2)).abs) 0)
-                hp2 hs2' ha2' hs2f' ha2f'
-                (fun h0 => by
-                  obtain ⟨_, _, rfl, _, _, _, rfl, _⟩ := hq0 h0
-                  rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
-                (fun h1 => by
-                  have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
-                    ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
-                  have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 2)) q
-                  exact ⟨hba.1, hba.2, hprev.2.2.1, hprev.2.2.2.2.2.2.1⟩)
-              have hL3 := iv_dot_step_lane s3 p3 s3' a3 r
-                (as.getD (i.toNat + 3) 0#64) (bs.getD (i.toNat + 3) 0#64) q
-                ((List.range q).foldl (fun acc k => acc + prodR (4 * k + 3)) 0)
-                ((List.range q).foldl (fun acc k => acc + (prodR (4 * k + 3)).abs) 0)
-                hp3 hs3' ha3' hs3f' ha3f'
-                (fun h0 => by
-                  obtain ⟨_, _, _, rfl, _, _, _, rfl⟩ := hq0 h0
-                  rw [h0]; exact ⟨rfl, rfl, rfl, rfl⟩)
-                (fun h1 => by
-                  have hprev := (hq1 h1 ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
-                    ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).2
-                  have hba := foldl_range_sum_abs_le (fun k => prodR (4 * k + 3)) q
-                  exact ⟨hba.1, hba.2, hprev.2.2.2.1, hprev.2.2.2.2.2.2.2⟩)
-              constructor
-              · intro idx hidx
-                rw [hi4] at hidx
-                by_cases hlt : idx < i.toNat
-                · exact (hq1 (by omega) ⟨hs0OldF, hs1OldF, hs2OldF, hs3OldF,
-                    ha0OldF, ha1OldF, ha2OldF, ha3OldF⟩).1 idx hlt
-                · have hcases : idx = i.toNat ∨ idx = i.toNat + 1 ∨
-                      idx = i.toNat + 2 ∨ idx = i.toNat + 3 := by omega
-                  rcases hcases with rfl | rfl | rfl | rfl
-                  · exact ⟨hL0.2.2.1, hL0.2.2.2.1, hL0.2.2.2.2.1, hL0.2.2.2.2.2.1⟩
-                  · exact ⟨hL1.2.2.1, hL1.2.2.2.1, hL1.2.2.2.2.1, hL1.2.2.2.2.2.1⟩
-                  · exact ⟨hL2.2.2.1, hL2.2.2.2.1, hL2.2.2.2.2.1, hL2.2.2.2.2.2.1⟩
-                  · exact ⟨hL3.2.2.1, hL3.2.2.2.1, hL3.2.2.2.2.1, hL3.2.2.2.2.2.1⟩
-              · dsimp only
-                have h4q' : 4 * (i.toNat / 4) = i.toNat := by omega
-                rw [hqStep, show q + 1 - 1 = q by omega]
-                simp only [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-                  h4q']
-                dsimp only [q, prodR] at hL0 hL1 hL2 hL3
-                exact ⟨hL0.2.2.2.2.2.2.1, hL1.2.2.2.2.2.2.1, hL2.2.2.2.2.2.2.1, hL3.2.2.2.2.2.2.1,
-                  hL0.2.2.2.2.2.2.2, hL1.2.2.2.2.2.2.2, hL2.2.2.2.2.2.2.2, hL3.2.2.2.2.2.2.2⟩
+              rw [getElem_eq_getD as 0#64 (by omega) rfl,
+                getElem_eq_getD bs 0#64 (by omega) rfl] at hp0
+              rw [getElem_eq_getD as 0#64 (by omega) rfl,
+                getElem_eq_getD bs 0#64 (by omega) rfl] at hp1
+              rw [getElem_eq_getD as 0#64 (by omega) rfl,
+                getElem_eq_getD bs 0#64 (by omega) rfl] at hp2
+              rw [getElem_eq_getD as 0#64 (by omega) rfl,
+                getElem_eq_getD bs 0#64 (by omega) rfl] at hp3
+              exact dotLoop4Inv_step as bs n4 s0 s1 s2 s3 a0 a1 a2 a3 i
+                p0 p1 p2 p3 s0' s1' s2' s3' a0' a1' a2' r
+                hiLt (by dsimp only [n4] at hn4_eq; omega) (by dsimp only [n4] at hn4_eq; omega)
+                ⟨hiLe, hiMod4, hq0, hq1⟩
+                hp0 hp1 hp2 hp3 hs0' hs1' hs2' hs3' ha0' ha1' ha2' ha3'
           · -- Goal 2: Exit Loop 1 (`i = n4`): combine `(s0 + s1) + (s2 + s3)` and enter tail loop
             ftactic =>
               have hiEq : i.toNat = n4 := by dsimp only [n4] at *; omega

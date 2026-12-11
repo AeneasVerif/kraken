@@ -967,7 +967,8 @@ private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String
   · injection hg with hg; subst hg
     have ih := hnb1 hnb; exact { ih with novsr := fun _ => ih.novsr rfl }
   · injection hg with hg; subst hg
-    have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl, novsr := fun _ => ih.novsr rfl }
+    have ih := hnb1 hnb
+    exact { ih with evex := fun _ => ih.evex rfl, novsr := fun _ => ih.novsr rfl }
   · injection hg with hg; subst hg
     have ih := hnb1 hnb; exact { ih with evex := fun _ => ih.evex rfl }
   · injection hg with hg; subst hg
@@ -1197,7 +1198,8 @@ private theorem scanPatToks_mono_priv :
       · have ih : ScanMono { st with
             seenEvex := st.seenEvex || !mid.isEmpty
             modIs3? := some true, regFixed? := rf } stEnd := by
-          rcases hmid with rfl | rfl <;> (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
+          rcases hmid with rfl | rfl <;>
+            (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
         have hopEq := ih.opFrozen (by simp)
         have hsrmEq := ih.srmFrozen (by simp)
         simp only [Bool.not_eq_true', decide_eq_false_iff_not, Bool.or_eq_true, not_or] at hok
@@ -1219,7 +1221,8 @@ private theorem scanPatToks_mono_priv :
       · have ih : ScanMono { st with
             seenEvex := st.seenEvex || !mid.isEmpty
             modIs3? := some false, regFixed? := rf } stEnd := by
-          rcases hmid with rfl | rfl <;> (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
+          rcases hmid with rfl | rfl <;>
+            (subst hrest; exact scanPatToks_mono_priv hnb (fun _ => rfl) hrec)
         have hopEq := ih.opFrozen (by simp)
         have hsrmEq := ih.srmFrozen (by simp)
         simp only [Bool.not_eq_true', decide_eq_false_iff_not, Bool.or_eq_true, not_or] at hok

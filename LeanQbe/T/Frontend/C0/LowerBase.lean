@@ -295,7 +295,7 @@ def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
     for pt in paramTys do
       if (← resolveType env pt) == .f64 || (← resolveType env pt) == .v4f64 ||
           (← resolveType env pt) == .v8f64 then
-        throw (s!"f64/v4f64/v8f64 parameter is not supported in multi-return function '{fnName}' " ++
+        throw (s!"f64/v4f64/v8f64 param is not supported in multi-return function '{fnName}' " ++
           "(unsupported by target ABIs)")
 
 def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)

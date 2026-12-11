@@ -24,7 +24,8 @@ open Kraken
 
 private theorem zmmToReg64_matches {r : RegMm} {r64 : Reg64} (h : xmmToReg64? r = some r64) :
     xedZmmRegMatches r
-      (zmmNames.getD (0 * 16 + ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat)) "ZMM0") := by
+      (zmmNames.getD
+        (0 * 16 + ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat)) "ZMM0") := by
   unfold xedZmmRegMatches
   cases r <;> dsimp only [xmmToReg64?] at h <;> cases h <;> decide
 
@@ -110,11 +111,16 @@ private theorem packetMatchesDesc_evex {p : EncPacket} {d : XedFormDesc}
   have hnv' : (!d.reqNovsr || vvvv == 0#4) = true := by rcases hnovsr with h | h <;> simp [h]
   have hi2' : (match p.imm, d.key.immShape with
       | .none, .none => true | .u8 _, .simm8 => true | .u8 _, .uimm8 => true
-      | .u16 _, .simmz => expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 1
-      | .u32 _, .simmz => expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) != 1
-      | .u16 _, .uimmv => expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 1
-      | .u32 _, .uimmv => expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 2
-      | .u64 _, .uimmv => expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 3
+      | .u16 _, .simmz =>
+        expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 1
+      | .u32 _, .simmz =>
+        expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) != 1
+      | .u16 _, .uimmv =>
+        expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 1
+      | .u32 _, .uimmv =>
+        expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 2
+      | .u64 _, .uimmv =>
+        expectedEosz (.evex r false x b map w vvvv false pp false 2#2 false 0#3) == 3
       | _, _ => false) = true := hi2
   simp only [Bool.and_eq_true]
   exact ⟨⟨by exact hmod, hnv'⟩, hi2'⟩
@@ -600,7 +606,8 @@ theorem encodeEvexMove_core (isUpd : Bool)
     refine ⟨_, hxd, rfl, hvf.1, hvf.2.1, hvf.2.2.1, hvf.2.2.2.2.1, rfl, hvf.2.2.2.1, trivial,
       o0, oMask, o1, hopsEq, ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
         hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩, ?_, ?_⟩
-    · exact ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
+    · exact ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
     · exact ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
                         exact zmmToReg64_matches hs⟩
   | .avx (.zmm rd), .mem a =>
@@ -629,7 +636,8 @@ theorem encodeEvexMove_core (isUpd : Bool)
         simpa [evexMoveDesc] using hroles
       obtain ⟨o0, oMask, o1, hopsEq, ho0, hoM, ho1⟩ := nonSuppOps_3 hroles3
       have hvf := evex_fields_of_final hfin (by rw [hpkt])
-      have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+      have hreg := hfin.2.2.2.1
+      rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
       obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
         ⟨hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
         (by cases isUpd <;> decide) (by cases isUpd <;> decide)
@@ -639,7 +647,8 @@ theorem encodeEvexMove_core (isUpd : Bool)
         o0, oMask, o1, hopsEq, ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩, ?_,
         ⟨mem, hmem, hmw, hxm⟩⟩
-      exact ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
+      exact ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
   | .mem a, .avx (.zmm rs) =>
     cases hs : xmmToReg64? rs <;> simp only [hs] at h <;> try (cases h; done)
     obtain ⟨_, _, hk'⟩ := withRipEst_spec h
@@ -666,7 +675,8 @@ theorem encodeEvexMove_core (isUpd : Bool)
         simpa [evexMoveDesc] using hroles
       obtain ⟨o0, oMask, o1, hopsEq, ho0, hoM, ho1⟩ := nonSuppOps_3 hroles3
       have hvf := evex_fields_of_final hfin (by rw [hpkt])
-      have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+      have hreg := hfin.2.2.2.1
+      rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
       obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
         ⟨hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho0
         (by cases isUpd <;> decide) (by cases isUpd <;> decide)
@@ -676,7 +686,8 @@ theorem encodeEvexMove_core (isUpd : Bool)
         o0, oMask, o1, hopsEq, ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
         ⟨mem, hmem, hmw, hxm⟩, ?_⟩
-      exact ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩
+      exact ⟨_, ho1, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩
   | .mem _, .mem _ => cases h
 
 theorem encodeEvexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5])
@@ -732,7 +743,8 @@ theorem encodeEvexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5])
       o0, oMask, o1, o2, hopsEq,
       ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
         hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩, ?_, ?_, ?_⟩
-    · exact ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
+    · exact ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
     · exact ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
         hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩
     · exact ⟨_, ho2, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
@@ -763,7 +775,8 @@ theorem encodeEvexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5])
         simpa [evexPd3Desc] using hroles
       obtain ⟨o0, oMask, o1, o2, hopsEq, ho0, hoM, ho1, ho2⟩ := nonSuppOps_4 hroles4
       have hvf := evex_fields_of_final hfin (by rw [hpkt])
-      have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+      have hreg := hfin.2.2.2.1
+      rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
       obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
         ⟨hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho2
         (by rcases hkC with rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
@@ -776,7 +789,8 @@ theorem encodeEvexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5])
         ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩, ?_, ?_,
         ⟨mem, hmem, hmw, hxm⟩⟩
-      · exact ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
+      · exact ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩
       · exact ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
           hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩
 
@@ -829,7 +843,8 @@ theorem encodeEvexTernlogD_sound {resRip : Nat → ConstExpr → Except String (
           o0, oMask, o1, o2, o3, n, hopsEq,
           ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
             hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-          ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+          ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
           ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
             hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩,
           ⟨_, ho2, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
@@ -839,7 +854,8 @@ theorem encodeEvexTernlogD_sound {resRip : Nat → ConstExpr → Except String (
         obtain ⟨_, _, hk'⟩ := withRipEst_spec h
           (evex_mem_body_len_eq "VPTERNLOGD" 64 3#3 false (encReg64 _) 1#2 0x25 _ a (.u8 imm8))
         try dsimp only [bind, Bind.bind, Except.bind] at hk'
-        cases ha : resolveMemAddrScaled 64 (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+        cases ha : resolveMemAddrScaled 64
+            (fun _ disp => resRip (encodePacket p).length disp) 0 a with
         | error _ => rw [ha] at hk'; cases hk'
         | ok ma =>
           rw [ha] at hk'; simp only [Except.ok.injEq] at hk'
@@ -856,11 +872,13 @@ theorem encodeEvexTernlogD_sound {resRip : Nat → ConstExpr → Except String (
           obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
             encodePacket_decodes_of_desc_w tail (hasFormSpec_evexTernlogD false) hval hmat
               (fun hc => by cases hc)
-          have hroles5 : collectOpRoles form.operands = some [.zmmR, .mask1, .zmmN, .mem, .imm] := by
+          have hroles5 :
+              collectOpRoles form.operands = some [.zmmR, .mask1, .zmmN, .mem, .imm] := by
             simpa [evexTernlogDDesc] using hroles
           obtain ⟨o0, oMask, o1, o2, o3, hopsEq, ho0, hoM, ho1, ho2, ho3⟩ := nonSuppOps_5 hroles5
           have hvf := evex_fields_of_final hfin (by rw [hpkt])
-          have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+          have hreg := hfin.2.2.2.1
+          rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
           have himmE := hfin.2.2.2.2.2; simp only [ImmEnvAt, hpkt] at himmE
           obtain ⟨iv, hiv, hivEq⟩ := ho3
           obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
@@ -871,7 +889,8 @@ theorem encodeEvexTernlogD_sound {resRip : Nat → ConstExpr → Except String (
             o0, oMask, o1, o2, o3, n, hopsEq,
             ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
               hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-            ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+            ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
             ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
               hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩,
             ⟨mem, hmem, hmw, hxm⟩,
@@ -959,7 +978,8 @@ theorem encodeEvexBroadcastSd_sound {resRip : Nat → ConstExpr → Except Strin
       o0, oMask, o1, hopsEq,
       ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
         hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-      ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+      ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
       ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
                   exact xmm32ToReg64_matches hs⟩⟩
   | .mem a =>
@@ -987,7 +1007,8 @@ theorem encodeEvexBroadcastSd_sound {resRip : Nat → ConstExpr → Except Strin
         simpa [evexBroadcastSdDesc] using hroles
       obtain ⟨o0, oMask, o1, hopsEq, ho0, hoM, ho1⟩ := nonSuppOps_3 hroles3
       have hvf := evex_fields_of_final hfin (by rw [hpkt])
-      have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+      have hreg := hfin.2.2.2.1
+      rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
       obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
         ⟨hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
       have hmw : o1.width = "q" :=
@@ -996,7 +1017,8 @@ theorem encodeEvexBroadcastSd_sound {resRip : Nat → ConstExpr → Except Strin
         o0, oMask, o1, hopsEq,
         ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-        ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+        ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
         ⟨mem, hmem, hmw, hxm⟩⟩
 
 theorem encodeEvexInsert64x4_sound {resRip : Nat → ConstExpr → Except String (BitVec 32)}
@@ -1044,7 +1066,8 @@ theorem encodeEvexInsert64x4_sound {resRip : Nat → ConstExpr → Except String
         o0, oMask, o1, o2, o3, n, hopsEq,
         ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-        ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+        ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
         ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
           hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩,
         ⟨_, ho2, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
@@ -1054,7 +1077,8 @@ theorem encodeEvexInsert64x4_sound {resRip : Nat → ConstExpr → Except String
       obtain ⟨_, _, hk'⟩ := withRipEst_spec h
         (evex_mem_body_len_eq "VINSERTF64X4" 32 3#3 true (encReg64 _) 1#2 0x1A _ a (.u8 imm8))
       try dsimp only [bind, Bind.bind, Except.bind] at hk'
-      cases ha : resolveMemAddrScaled 32 (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+      cases ha : resolveMemAddrScaled 32
+          (fun _ disp => resRip (encodePacket p).length disp) 0 a with
       | error _ => rw [ha] at hk'; cases hk'
       | ok ma =>
         rw [ha] at hk'; simp only [Except.ok.injEq] at hk'
@@ -1075,7 +1099,8 @@ theorem encodeEvexInsert64x4_sound {resRip : Nat → ConstExpr → Except String
           simpa [evexInsert64x4Desc] using hroles
         obtain ⟨o0, oMask, o1, o2, o3, hopsEq, ho0, hoM, ho1, ho2, ho3⟩ := nonSuppOps_5 hroles5
         have hvf := evex_fields_of_final hfin (by rw [hpkt])
-        have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+        have hreg := hfin.2.2.2.1
+        rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
         have himmE := hfin.2.2.2.2.2; simp only [ImmEnvAt, hpkt] at himmE
         obtain ⟨iv, hiv, hivEq⟩ := ho3
         obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
@@ -1086,7 +1111,8 @@ theorem encodeEvexInsert64x4_sound {resRip : Nat → ConstExpr → Except String
           o0, oMask, o1, o2, o3, n, hopsEq,
           ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
             hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
-          ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
+          ⟨_, ho0, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hd⟩,
           ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.1,
             hvf.2.2.2.2.2.2.2.2.2.2.1, vex_vvvv_reg64_idx]; exact zmmToReg64_matches hn⟩,
           ⟨mem, hmem, hmw, hxm⟩,
@@ -1138,13 +1164,15 @@ theorem encodeEvexExtract64x4_sound {resRip : Nat → ConstExpr → Except Strin
           hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
         ⟨_, ho0, by rw [hvf.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.1, hreg.2.2]
                     exact ymm32ToReg64_matches hd⟩,
-        ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩,
+        ⟨_, ho1, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩,
         hev, h0, h256, by rw [hiv, hivEq, himmE.1, hnEq]⟩
     | .mem a =>
       obtain ⟨_, _, hk'⟩ := withRipEst_spec h
         (evex_mem_body_len_eq "VEXTRACTF64X4" 32 3#3 true 0#4 1#2 0x1B _ a (.u8 imm8))
       try dsimp only [bind, Bind.bind, Except.bind] at hk'
-      cases ha : resolveMemAddrScaled 32 (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+      cases ha : resolveMemAddrScaled 32
+          (fun _ disp => resRip (encodePacket p).length disp) 0 a with
       | error _ => rw [ha] at hk'; cases hk'
       | ok ma =>
         rw [ha] at hk'; simp only [Except.ok.injEq] at hk'
@@ -1165,7 +1193,8 @@ theorem encodeEvexExtract64x4_sound {resRip : Nat → ConstExpr → Except Strin
           simpa [evexExtract64x4Desc] using hroles
         obtain ⟨o0, oMask, o1, o2, hopsEq, ho0, hoM, ho1, ho2⟩ := nonSuppOps_4 hroles4
         have hvf := evex_fields_of_final hfin (by rw [hpkt])
-        have hreg := hfin.2.2.2.1; rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
+        have hreg := hfin.2.2.2.1
+        rw [show p.modrm? = some (regLo3 _, .mem ma) by rw [hpkt]] at hreg
         have himmE := hfin.2.2.2.2.2; simp only [ImmEnvAt, hpkt] at himmE
         obtain ⟨iv, hiv, hivEq⟩ := ho2
         obtain ⟨mem, hmem, hxm⟩ := mem_matches_of_role_scaled hfin (by rw [hpkt]) ha
@@ -1177,7 +1206,8 @@ theorem encodeEvexExtract64x4_sound {resRip : Nat → ConstExpr → Except Strin
           ⟨by rw [hoM, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; rfl,
             hvf.2.2.2.2.2.2.2.2.2.2.2.2.1, hvf.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
           ⟨mem, hmem, hmw, hxm⟩,
-          ⟨_, ho1, by rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩,
+          ⟨_, ho1, by
+              rw [hvf.2.2.2.2.2.2.1, hvf.2.2.2.2.2.1, hreg.2.1]; exact zmmToReg64_matches hs⟩,
           hev, h0, h256, by rw [hiv, hivEq, himmE.1, hnEq]⟩
 
 end LeanQbe.T.Amd64.AsmV2

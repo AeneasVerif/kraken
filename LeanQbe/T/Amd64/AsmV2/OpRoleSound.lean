@@ -151,7 +151,8 @@ private theorem decodeVex3_get_meta (env : FieldEnv) (p1 p2 : UInt8)
 
 private theorem decodeEvex_get_meta (env : FieldEnv) (p0 p1 p2 : UInt8)
     (h0 : env.get "ELEMENT_SIZE" = 0 ∧ env.get "NELEM" = 0) :
-    (decodeEvex env p0 p1 p2).get "ELEMENT_SIZE" = 0 ∧ (decodeEvex env p0 p1 p2).get "NELEM" = 0 := by
+    (decodeEvex env p0 p1 p2).get "ELEMENT_SIZE" = 0 ∧
+    (decodeEvex env p0 p1 p2).get "NELEM" = 0 := by
   unfold decodeEvex; apply setLong64Sizes_get_meta
   exact set_get_meta (set_get_meta (set_get_meta (set_get_meta (set_get_meta
     (set_get_meta (set_get_meta (set_get_meta (set_get_meta (set_get_meta
@@ -797,7 +798,8 @@ public theorem nonSuppOps_5 {form : XedForm} {env : FieldEnv} {r0 r1 r2 r3 r4 : 
 
 public theorem nonSuppOps_4 {form : XedForm} {env : FieldEnv} {r0 r1 r2 r3 : OpRole}
     (hc : collectOpRoles form.operands = some [r0, r1, r2, r3]) :
-    ∃ o0 o1 o2 o3, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [o0, o1, o2, o3] ∧
+    ∃ o0 o1 o2 o3, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") =
+      [o0, o1, o2, o3] ∧
       RoleOpMatches env r0 o0 ∧ RoleOpMatches env r1 o1 ∧
       RoleOpMatches env r2 o2 ∧ RoleOpMatches env r3 o3 := by
   have hf := collectOpRoles_evalOps env form.operands hc
@@ -1289,7 +1291,8 @@ public theorem resolveMemAddr_spec {resRip : Nat → ConstExpr → Except String
           refine ⟨hvd, ?_⟩
           unfold xedMemMatches
           rw [hb, hi]
-          refine ⟨by dsimp only [expectedXedMem, expectedXedMemScaled]; rw [gpr64Names_reg64Index], rfl, rfl,
+          refine ⟨by dsimp only [expectedXedMem, expectedXedMemScaled]; rw [gpr64Names_reg64Index],
+            rfl, rfl,
             (fun i hbad => by cases hbad), ?_⟩
           rw [(expectedXedMem_baseDisp_fields rb disp).1,
             (expectedXedMem_baseDisp_fields rb disp).2]
@@ -1314,7 +1317,8 @@ public theorem resolveMemAddr_spec {resRip : Nat → ConstExpr → Except String
             refine ⟨validMemAddr_sib_of_baseDisp hvd hne, ?_⟩
             unfold xedMemMatches
             rw [hb, hi]
-            refine ⟨by dsimp only [expectedXedMem, expectedXedMemScaled]; rw [gpr64Names_reg64Index],
+            refine ⟨by dsimp only [expectedXedMem, expectedXedMemScaled]
+                       rw [gpr64Names_reg64Index],
               by dsimp only [expectedXedMem, expectedXedMemScaled]; rw [gpr64Names_reg64Index]; rfl,
               by dsimp only [expectedXedMem, expectedXedMemScaled]; rw [toNat_encScale],
               (fun i hi => by cases hi; exact hne'), ?_⟩

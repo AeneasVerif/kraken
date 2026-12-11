@@ -410,7 +410,8 @@ before unfolding the dispatch table. -/
         let s2 ← decodeAvxRm? "dq" .W128 o2
         let n ← o3.imm?
         some { len := len,
-               instr := .avx .W64 .W256 (.vinsertf128 (.ymm rd) (.ymm r1) s2 (.int64 (Int64.ofNat n))) }
+               instr := .avx .W64 .W256
+                 (.vinsertf128 (.ymm rd) (.ymm r1) s2 (.int64 (Int64.ofNat n))) }
       | _ => none
     else none
   | "VEXTRACTF128" =>
@@ -951,8 +952,10 @@ public theorem iclassUsesF3_avx_of_xedMatches {x : XedDecodedInst} {az : Width} 
     | vbroadcastsd rd _ =>
       cases aw with
       | W128 => cases hbody
-      | W256 => cases rd with | ymm _ => rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
-      | W512 => cases rd with | zmm _ => rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
+      | W256 => cases rd with | ymm _ =>
+          rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
+      | W512 => cases rd with | zmm _ =>
+          rcases hbody with ⟨hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
     | vinsertf128 rd r1 _ _ =>
       cases aw with | W128 | W512 => cases hbody | W256 =>
       cases rd with | ymm _ => cases r1 with | ymm _ =>
@@ -1901,7 +1904,8 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
     | vinsertf64x4 rd r1 s2 imm =>
       cases aw with
       | W128 | W256 => cases hm
-      | W512 => cases rd with | zmm _ => cases r1 with | zmm _ => exact (decEvexInsertExtract64x4 L hc).1 hm
+      | W512 => cases rd with | zmm _ => cases r1 with | zmm _ =>
+          exact (decEvexInsertExtract64x4 L hc).1 hm
     | vextractf64x4 d rs imm =>
       cases aw with
       | W128 | W256 => cases hm

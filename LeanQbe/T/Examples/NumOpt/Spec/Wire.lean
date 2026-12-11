@@ -825,7 +825,8 @@ theorem checkAllFin_sound {n : Nat} (p : Fin n → Bool)
     (g : Fin (if ng == 0 then 1 else ng)) : Rat :=
   if ng == 0 then 0 else f64ValRat (pws.getD (offGW + g.val) 0#64)
 
-@[expose] public def probGrpOk (pws : List (BitVec 64)) (p ng offGPtr offGKind offGW : Nat) : Bool :=
+@[expose] public def probGrpOk (pws : List (BitVec 64))
+    (p ng offGPtr offGKind offGW : Nat) : Bool :=
   let effNg := if ng == 0 then 1 else ng
   decide (probGPtrFn pws p ng offGPtr ⟨0, Nat.zero_lt_succ _⟩ = 0) &&
   decide (probGPtrFn pws p ng offGPtr ⟨effNg, Nat.lt_succ_self _⟩ = p) &&

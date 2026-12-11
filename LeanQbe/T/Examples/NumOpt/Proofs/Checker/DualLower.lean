@@ -292,7 +292,8 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           tactic =>
-                            refine hRetErr out2 bwenErrDualNonfin ivNInfBits _ rfl rfl rfl rfl rfl ?_
+                            refine hRetErr out2 bwenErrDualNonfin ivNInfBits _
+                              rfl rfl rfl rfl rfl ?_
                             dsimp only [bwenErrDualNonfin, ivNInfBits]
                             framecalc
                       clear hJ
@@ -362,7 +363,8 @@ public theorem bwen_dual_lower_wp (Γ : Env)
                                       dsimp only [UnifiedProb.effNg] at hngEq ⊢; omega
                                     refine head_wp_call
                                       (vs := (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ())) rfl
-                                      (hGrpConj (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ()) ml _ X
+                                      (hGrpConj (probPtr, g, betaPtr, thetaPtr, outPtr, tauHi, ())
+                                        ml _ X
                                         ⟨ps, pb, P, betaWs, thetaWs, outL, R,
                                           (hProbEq outL ml).mpr hmlExp, hVal,
                                           hbetaL, hthetaL, hThetaFin, hTauF, hTauNN, hTauSq, hgLt,

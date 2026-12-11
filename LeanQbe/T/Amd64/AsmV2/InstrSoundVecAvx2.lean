@@ -337,7 +337,8 @@ theorem encodeVexPd3_core {k : Nat} (hk : k ∈ [0, 1, 2, 3, 4, 5, 6, 7]) {aw : 
       ∃ o0 o1 o2, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2] ∧
         (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
         (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
-        xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s2 o2 pc (encodePacket p).length labels := by
+        xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s2 o2 pc
+          (encodePacket p).length labels := by
   have haw : aw = .W128 ∨ aw = .W256 := by
     cases aw <;> first | exact Or.inl rfl | exact Or.inr rfl | cases h
   let ic := (vexPd3Info k).1

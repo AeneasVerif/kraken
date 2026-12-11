@@ -616,7 +616,8 @@ private theorem stepPatTok_capture_core {p : EncPacket} {d : XedFormDesc} {isOne
     ScanMono st1 stEnd ∧ EnvAt p d isOne isRel st1 env1 ∧
     matchPatToks (ByteArray.mk (encodePacket p ++ tail).toArray)
       (.capture "MOD" modPat :: .guard "MOD" gop 3 :: mid ++
-        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]]) env (scanPreBytes p st).length [] =
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]]) env
+        (scanPreBytes p st).length [] =
       some (env1, (scanPreBytes p st1).length) := by
   intro st1 env1
   simp only [Bool.not_eq_true', Bool.or_eq_true] at hok
@@ -647,7 +648,8 @@ private theorem stepPatTok_capture_core {p : EncPacket} {d : XedFormDesc} {isOne
     rw [hrem]; simp [List.append_assoc]
   have hstep : matchPatToks (ByteArray.mk (encodePacket p ++ tail).toArray)
       (.capture "MOD" modPat :: .guard "MOD" gop 3 :: mid ++
-        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]]) env (scanPreBytes p st).length [] =
+        [.capture "REG" rp, .capture "RM" [.wild, .wild, .wild]]) env
+        (scanPreBytes p st).length [] =
       some (env1, (scanPreBytes p st1).length) := by
     rw [matchPatToks_modrm_seq_mid _ modPat rp gop mid env _ hgs]
     have hlen1 : (scanPreBytes p st1).length = (scanPreBytes p st).length + 1 := by
@@ -1440,7 +1442,8 @@ private theorem matchPatToks_of_scanPatToks_aux {p : EncPacket} {d : XedFormDesc
                       have h66F : h66 = false := by cases h66 <;> simp at hdfOk ⊢
                       have hspInv := hEnv.1.2.2.2.2.2.2
                       rw [hsp0] at hspInv; simp [hspInv.2.2.2.2.1, h66F]
-                    | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _ | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+                    | vex3 _ _ _ _ _ _ _ | vexAvx _ _ _ _ _ _ _ _
+                    | evex _ _ _ _ _ _ _ _ _ _ _ _ _ =>
                       have hspInv := hEnv.1.2.2.2.2.2.2; rw [hsp0] at hspInv; exact hspInv.2.2.2.1
                   have heosz3 : env.get "EOSZ" = 3 := hEnv.2.1 (by simp [hdfS]) hosz0
                   let env1 := (env.set "EOSZ" 3).set "OSZ" 0

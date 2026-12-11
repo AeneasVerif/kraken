@@ -409,7 +409,8 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              -- `bool norms_ok = true; if (cfg->warm_start == 2u && st->iters == 0ULL) { norms_ok = precompute_norms(prob, st); }`
+              -- `bool norms_ok = true; if (cfg->warm_start == 2u && st->iters == 0ULL)`
+              -- `{ norms_ok = precompute_norms(prob, st); }`
               refine wp_join_group
                 (fun (xs : Tup Val [.bool]) mN =>
                   ∃ (stN : BwenVsolvStateStruct) (sbN : VsolvBufs),
@@ -485,7 +486,8 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     have hwCoreN : UnifiedCertWitness P sbN.betaWs cfgW.tol stN.cert.D_lo
                         stN.cert.P_hi stN.cert.gap_hi :=
                       hBetaN ▸ hDloN ▸ hPhiN ▸ hGapN ▸ hwCore
-                    have hconv2N : cfgPtrWork ≠ 0#64 → ∀ P' : UnifiedProb, ValidatedProb psP pbP P' →
+                    have hconv2N : cfgPtrWork ≠ 0#64 →
+                        ∀ P' : UnifiedProb, ValidatedProb psP pbP P' →
                         Tier1SolveConverges P' cfgW.tol (bwenVsolvMaxItersEff cfgW) sbN.betaWs :=
                       fun hne P' hVal' => hBetaN ▸ hconv2 hne P' hVal'
                     obtain ⟨RstN, hStN⟩ := vsolv_split_bprev_scr stPtrWork stN sbN
@@ -507,8 +509,9 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     · rcases hinv3 with ⟨hjLe, bpWs, scrBs, hbpL, hscL, hbpEq, hml⟩
                       have hmlO : (array64 stPtrWork (stWords stN) ⋆ array64 stN.pBeta sbN.betaWs ⋆
                           array64 stN.pBetaPrev bpWs ⋆ array (t := i8) stN.pScreen scrBs ⋆
-                          OpaqueFrame (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
-                            OpaqueFrame RstN ⋆ TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
+                          OpaqueFrame (ProbMem probPtrWork psP pbP ⋆
+                            BwenVsolvCfgMem cfgPtrWork cfgW ⋆ OpaqueFrame RstN ⋆
+                            TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
                         rw [hStN] at hml; unfold OpaqueFrame stWords; exact sep_cast hml (by ac_rfl)
                       dsimp only [stWords] at hmlO; clear hml
                       have hsbNL : sbN.betaWs.length = psP.p.toNat := hwfN.1
@@ -528,21 +531,26 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             · intro k hk; rw [hj1] at hk
                               by_cases hkj : k = j.toNat
                               · subst hkj
-                                rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
+                                rw [GrindCheckers.Common.getD_eq_getElem _ _ _
+                                      (by simp [hbpL]; omega),
                                   List.getElem_set_self,
                                   GrindCheckers.Common.getD_eq_getElem sbN.betaWs _ _
                                     (by rw [hwfN.1]; omega)]
-                              · rw [GrindCheckers.Common.getD_eq_getElem _ _ _ (by simp [hbpL]; omega),
+                              · rw [GrindCheckers.Common.getD_eq_getElem _ _ _
+                                      (by simp [hbpL]; omega),
                                   List.getElem_set_ne (by omega),
                                   ← GrindCheckers.Common.getD_eq_getElem _ _ _ (by omega)]
                                 exact hbpEq k (by omega)
-                            · rw [hStN]; unfold OpaqueFrame at *; dsimp only [stWords] at *; framecalc
+                            · rw [hStN]; unfold OpaqueFrame at *
+                              dsimp only [stWords] at *; framecalc
                         · ftactic =>
                             have hbpFull : bpWs = sbN.betaWs :=
                               list_eq_of_getD (by rw [hbpL, hwfN.1]) fun k hk => hbpEq k (by omega)
                             subst hbpFull
-                            let sb3 : VsolvBufs := { sbN with betaPrevWs := sbN.betaWs, scrBs := scrBs }
-                            have hml3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
+                            let sb3 : VsolvBufs :=
+                              { sbN with betaPrevWs := sbN.betaWs, scrBs := scrBs }
+                            have hml3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork
+                              ab psP pbP
                                 cfgW stN sb3 R RprobTail Rtail ml := by
                               rw [hStN]; unfold OpaqueFrame at hmlO; exact sep_cast hmlO (by ac_rfl)
                             clear hmlO; obtain ⟨_, hm3Rd⟩ := vsolv_open_st_rd hml3
@@ -553,21 +561,25 @@ private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 clear hm3Rd
                                 obtain ⟨Rscr, hScr⟩ := vsolv_split_screen stPtrWork stN sb3
                                 have hmScr : (ProbMem probPtrWork psP pbP ⋆
-                                    array64 stN.pTheta sb3.thetaWs ⋆ array64 stN.pColNormHi sb3.cnhWs ⋆
+                                    array64 stN.pTheta sb3.thetaWs ⋆
+                                      array64 stN.pColNormHi sb3.cnhWs ⋆
                                     array (t := i8) stN.pScreen sb3.scrBs ⋆
                                     BwenCertOutMem stPtrWork stN.cert ⋆ (Rscr ⋆
                                       BwenVsolvCfgMem cfgPtrWork cfgW ⋆
                                       TailMem workPtr auxPtr ab R RprobTail Rtail)) ml := by
-                                  rw [hScr sb3.scrBs stN.cert] at hml3; exact sep_cast hml3 (by ac_rfl)
+                                  rw [hScr sb3.scrBs stN.cert] at hml3
+                                  exact sep_cast hml3 (by ac_rfl)
                                 refine head_wp_call
                                   (vs := (probPtrWork, stN.pTheta, stN.pColNormHi, stN.pScreen,
                                     stPtrWork, ())) rfl
                                   (hScreen (probPtrWork, stN.pTheta, stN.pColNormHi, stN.pScreen,
                                     stPtrWork, ()) ml _ X
-                                    ⟨psP, pbP, P, sb3.thetaWs, sb3.cnhWs, sb3.scrBs, stN.cert, _, hmScr,
+                                    ⟨psP, pbP, P, sb3.thetaWs, sb3.cnhWs, sb3.scrBs,
+                                      stN.cert, _, hmScr,
                                       hVal, by rw [hwfN.2.1, hPn], by rw [hwfN.2.2.2.2.1, hPp],
                                       by rw [hscL, hPp],
-                                      fun cnt scrBs4 out3 m4 hsc4L hDlo3 hPhi3 hGap3 _ _ _ _ hm4 _ =>
+                                      fun cnt scrBs4 out3 m4 hsc4L hDlo3 hPhi3 hGap3
+                                          _ _ _ _ hm4 _ =>
                                         ?_⟩)
                                 let st3 : BwenVsolvStateStruct := { stN with cert := out3 }
                                 let sb4 : VsolvBufs := { sb3 with scrBs := scrBs4 }
@@ -916,7 +928,8 @@ private theorem post_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   hwf2 hm3 hok2 hconv2 => ?_⟩)
           have hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st2 :=
             vsolvPtrsAt_of_eq hptrs1 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11'
-          fsplit_wp (post_solve_wp hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB hawsB
+          fsplit_wp (post_solve_wp hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ
+            hwwsZ8 hpwsB hawsB
             hLayout hneedP hpM hCfgW hPtrs hFromProbP hRevStateP hptrs2 hwf2 hm3
             (fun hfc => let ⟨P, hVal, _, _, _, _, _, _, hw⟩ := hok2 hfc; ⟨P, hVal, hw⟩) hconv2)
 
@@ -1110,7 +1123,8 @@ public theorem post_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           sym =>
             fstep
             ftactic =>
-              fsplit_wp (post_init_wp hCore hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ hwwsZ8 hpwsB
+              fsplit_wp (post_init_wp hCore hScreen hPreNorm hPins hCheckVal hRefr hRescale hQ
+                hwwsZ8 hpwsB
                 hawsB hLayout hneedP hnM hpM hAlenAws hAuxArrEq hCfg3 hPtrs hprobWorkNe
                 hst0 hToProb hFromProbP hRevStateP hptrs1 (hwf0 st1) hm2S)
 

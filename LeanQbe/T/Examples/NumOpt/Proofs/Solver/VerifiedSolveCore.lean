@@ -813,7 +813,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                 (fun _ (chkFreq, ()) => ?_) (fun Jcf hJcf => ?_)
               rotate_left 1
               · sym => fsteps_nogrp; all_goals tactic => exact hJcf _
-              -- `st->iters = 0ULL; while (j < p) { screen[j] = 0; if (warm_start == 0) beta[j] = clamp; }`
+              -- `st->iters = 0ULL; while (j < p) { screen[j] = 0;`
+              -- `if (warm_start == 0) beta[j] = clamp; }`
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -945,7 +946,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                             tactic =>
                               refine ⟨betaWs', hbetaL, fun h0 => absurd h0 (by assumption), ?_⟩
                               apply fullMem_view.mpr; framecalc
-                    · -- Exit init loop (`j = p`)! Fast 0-cycle exit on `warm_start == 2u`, then `precompute_norms`!
+                    · -- Exit init loop (`j = p`): fast 0-cycle exit on `warm_start == 2u`,
+                      -- then `precompute_norms`.
                       ftactic =>
                         let sbInit : VsolvBufs := { sb with scrBs := scrBs', betaWs := betaWs' }
                         have hWfInit : VsolvBufsWf P.n P.p P.ng st0 sbInit :=
@@ -960,7 +962,8 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                           (fun _ mP ⟨stP, sbP, hPtrsP, hItPZ, hBwsP, hScrP, hWfP2, hmP⟩ => ?_)
                           (fun Jpre hJpre => ?_)
                         rotate_left 1
-                        · -- Entry of `if (cfg->warm_start == 2u) { if (bwen_check_cert_validated(...)) return true; }`
+                        · -- Entry of `if (cfg->warm_start == 2u)`
+                          -- `{ if (bwen_check_cert_validated(...)) return true; }`
                           sym =>
                             fsteps_nogrp
                             · -- `cfg.warmStart == 2#32`
@@ -1007,8 +1010,10 @@ private theorem bwen_vsolv_solve_core_wp_gen (Γ : Env)
                             · -- `!precompute_norms`: set `err_code = 3`, return `false`
                               have hm1V := fullMem_view.mp hm1
                               let stErr : BwenVsolvStateStruct :=
-                                { st1 with cert := { st1.cert with errCode := bwenErrPrimalNonfin } }
-                              have hNotX : ¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
+                                { st1 with cert :=
+                                    { st1.cert with errCode := bwenErrPrimalNonfin } }
+                              have hNotX :
+                                  ¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
                                 fun hX => by have hT := hCompPre hX; cases hT
                               sym =>
                                 fsteps_nogrp
