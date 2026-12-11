@@ -9,3 +9,5 @@ SundanceTacticTest.Tactic lia_lin
 SundanceTacticTest.Tactic uf_congr
 SundanceTacticTest.Tactic uf_or
 SundanceTacticTest.Tactic checker_interp
+SundanceTacticNativeTest.Arm64Check SundanceTacticNativeTest.Arm64Check.checkCoreExtArm64_smoke
+SundanceTacticNativeTest.Arm64Check SundanceTacticNativeTest.Arm64Check.checkCoreExtArm64_returns_unsatDt

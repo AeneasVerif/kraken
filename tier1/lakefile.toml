@@ -162,7 +162,7 @@ name = "SundanceTacticTest"
 srcDir = "Test"
 globs = ["SundanceTacticTest.+"]
 
-# Opt-in `by sundance` tests on the native x86-64 checker (builds `Tier1HostCheckCoreExtX64`).
+# Opt-in `by sundance` native-checker tests (builds `Tier1HostCheckCoreExtX64` and `Tier1HostCheckCoreExtArm64`).
 [[lean_lib]]
 name = "SundanceTacticNativeTest"
 srcDir = "Test"

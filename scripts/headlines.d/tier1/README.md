@@ -26,7 +26,8 @@ architecture, non-circularity invariants, TCB caps, and package topology.
 | [`tier1_oracle_x64.txt`](tier1_oracle_x64.txt) | `tier1_oracle_x64` | 10 | `scripts/tier1_check.sh --with-oracle` (x86-64) |
 | [`tier1_oracle_arm64.txt`](tier1_oracle_arm64.txt) | `tier1_oracle_arm64` | 10 | `scripts/tier1_check.sh --with-oracle` (AArch64) |
 | [`examples.txt`](examples.txt) | `tier1_examples` | 14 | `scripts/tier1_check.sh --suite examples` |
-| [`sundance.txt`](sundance.txt) | `tier1_sundance` | 9 | `scripts/tier1_check.sh --suite sundance` |
+| [`sundance.txt`](sundance.txt) | `tier1_sundance` | 11 | `scripts/tier1_check.sh --suite sundance` |
+| [`sundance_native_x64.txt`](sundance_native_x64.txt) | `tier1_sundance_native_x64` | 3 | `scripts/tier1_check.sh --suite sundance` (x86-64 only) |
 | [`bao1x.txt`](bao1x.txt) | `bao1x` | 20 | `scripts/tier1_check.sh --suite bao1x` (x86-64 only) |
 | [`bao1x_oracle_x64.txt`](bao1x_oracle_x64.txt) | `bao1x_oracle_x64` | 9 | `scripts/tier1_check.sh --suite bao1x --with-oracle` (x86-64 only) |
 | [`bv_decide_qbe.txt`](bv_decide_qbe.txt) | `tier1_bv_decide_arisca` | 14 | `bv_decide_qbe/scripts/check.sh` (also `scripts/tier1_check.sh --suite bv_decide`) |
