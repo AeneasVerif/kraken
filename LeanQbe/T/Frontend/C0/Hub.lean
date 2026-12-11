@@ -15,8 +15,11 @@ public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
 public import LeanQbe.T.Frontend.C0.Cpp.Elab
 public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
 public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
+public import LeanQbe.T.Frontend.C0.Cpp.FnEraseLower
 public import LeanQbe.T.Frontend.C0.Cpp.FnPtrLower
+public import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
 public import LeanQbe.T.Frontend.C0.Cpp.LambdaDesugar
+public import LeanQbe.T.Frontend.C0.Cpp.LambdaGeneric
 public import LeanQbe.T.Frontend.C0.Cpp.Lexer
 public import LeanQbe.T.Frontend.C0.Cpp.Lower
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
@@ -29,6 +32,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateDeduce

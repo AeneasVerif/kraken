@@ -18,6 +18,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
+public import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
 public import LeanQbe.T.Notation
 public meta import Lean.Elab.Command
 public meta import LeanQbe.T.Frontend.C0.Syntax
@@ -34,6 +35,7 @@ public meta import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public meta import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public meta import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public meta import LeanQbe.T.Frontend.C0.Cpp.ElabCore
+public meta import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
 public meta import LeanQbe.T.Notation
 
 /-!
@@ -67,15 +69,79 @@ open LeanQbe.T
 open LeanQbe.T.Notation
 open LeanQbe.T.Frontend.C0
 
+private meta def inlineHintToLeanExpr : InlineHint → Lean.Expr
+  | .auto => Lean.mkConst ``LeanQbe.T.InlineHint.auto
+  | .inline => Lean.mkConst ``LeanQbe.T.InlineHint.inline
+  | .noinline => Lean.mkConst ``LeanQbe.T.InlineHint.noinline
+  | .alwaysInline => Lean.mkConst ``LeanQbe.T.InlineHint.alwaysInline
+
+private meta def fnInlineAttrToLeanExpr : FnInlineAttr → Lean.Expr
+  | .auto => Lean.mkConst ``LeanQbe.T.FnInlineAttr.auto
+  | .inline => Lean.mkConst ``LeanQbe.T.FnInlineAttr.inline
+  | .noinline => Lean.mkConst ``LeanQbe.T.FnInlineAttr.noinline
+  | .alwaysInline => Lean.mkConst ``LeanQbe.T.FnInlineAttr.alwaysInline
+  | .cold => Lean.mkConst ``LeanQbe.T.FnInlineAttr.cold
+
+private meta def fnInlineAttrsToLeanExpr (attrs : FnInlineAttrs) : Lean.Expr :=
+  let symTy := Lean.mkConst ``LeanQbe.T.Sym
+  let attrTy := Lean.mkConst ``LeanQbe.T.FnInlineAttr
+  let pairTy := mkApp2 (Lean.mkConst ``Prod [Level.zero, Level.zero]) symTy attrTy
+  let nilE := mkApp (Lean.mkConst ``List.nil [Level.zero]) pairTy
+  attrs.foldr (fun (s, a) acc =>
+    let pairE := mkApp4 (Lean.mkConst ``Prod.mk [Level.zero, Level.zero])
+      symTy attrTy (mkStrLit s) (fnInlineAttrToLeanExpr a)
+    mkApp3 (Lean.mkConst ``List.cons [Level.zero]) pairTy pairE acc) nilE
+
+/-- Rewrite `.auto` `InlineHint` arguments on elaborated `LeanQbe.T.Expr.call` and
+`LeanQbe.T.TFlat.call` terms according to `fnAttrs`, preserving definitional equality between
+PHOAS `Func` bodies and `TFlat` reifications for `c0_wf_of_denote`. -/
+private meta partial def applyInlineHintsToLeanExpr (attrs : FnInlineAttrs) (e : Lean.Expr) :
+    Lean.Expr :=
+  if attrs.isEmpty then e
+  else
+    let rec go (x : Lean.Expr) : Lean.Expr :=
+      match x with
+      | .lam n t b bi => .lam n t (go b) bi
+      | .letE n t v b nd => .letE n t (go v) (go b) nd
+      | .mdata d b => .mdata d (go b)
+      | .app .. =>
+        let fn := x.getAppFn
+        let args := x.getAppArgs.map go
+        let args' :=
+          match fn with
+          | .const nm _ =>
+            if nm == ``LeanQbe.T.Expr.call && args.size == 9 then
+              match args[3]!, args[8]! with
+              | .lit (.strVal callee), .const hNm _ =>
+                if hNm == ``LeanQbe.T.InlineHint.auto then
+                  let hint := fnAttrToCallHint (lookupFnInlineAttr attrs callee)
+                  if hint != .auto then args.set! 8 (inlineHintToLeanExpr hint) else args
+                else args
+              | _, _ => args
+            else if nm == ``LeanQbe.T.TFlat.call && args.size == 7 then
+              match args[1]!, args[6]! with
+              | .lit (.strVal callee), .const hNm _ =>
+                if hNm == ``LeanQbe.T.InlineHint.auto then
+                  let hint := fnAttrToCallHint (lookupFnInlineAttr attrs callee)
+                  if hint != .auto then args.set! 6 (inlineHintToLeanExpr hint) else args
+                else args
+              | _, _ => args
+            else args
+          | _ => args
+        mkAppN fn args'
+      | other => other
+    go e
+
 /-- Elaborate an already-lowered `C0.TranslationUnit` into kernel `Func`/`Fn`/`Module`
-definitions, optionally emitting `O(|lfn|)` `Func.Wf` proofs via `C0.c0_wf_of_denote`. -/
+definitions, optionally emitting `O(|lfn|)` `Func.Wf` proofs via `C0.c0_wf_of_denote` and
+applying C++0 surface `fnAttrs` (`FnInlineAttr` / `InlineHint`). -/
 meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (rodataTables : Bool := false)
-    (forceCompact : Bool := false) :
+    (forceCompact : Bool := false) (fnAttrs : FnInlineAttrs := []) :
     CommandElabM Unit := do
   let lmod ← elabC0LModPrelude tu exits forceExpose pruneInline flattenElseIf
     balancedSwitch cyclic rodataTables
@@ -117,7 +183,7 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
   let mut fnConstNames : Array Name := #[]
   let mut wfEntries : Array (Name × Name) := #[]
   for lfn in lmod.fns do
-    if useCompactDenote then
+    if useCompactDenote && fnAttrs.isEmpty then
       let (rawAs, rawRs) := lFnSigExprs lfn
       match encodeLFnTFlat lfn with
       | .ok (fuel, blob) =>
@@ -141,13 +207,26 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
         let wfVal := mkApp3 (Lean.mkConst ``C0.c0_wf_denote_func) asExpr rsExpr tfExpr
         wfEntries := wfEntries.push (← addWfThm lfn leanName bodyName asExpr rsExpr wfVal)
         fnConstNames := fnConstNames.push leanName
+    else if useCompactDenote then
+      let (rawAs, rawRs) := lFnSigExprs lfn
+      let rawTf ← match lFnToTFlatExpr lfn with
+        | .ok e => pure (applyInlineHintsToLeanExpr fnAttrs e)
+        | .error err => throwError "elabCpp0TU: {err}"
+      let (asExpr, rsExpr, tfExpr) ← c0ShareCommon (rawAs, rawRs, rawTf)
+      let funcTy := mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr
+      let funcExpr := mkApp3 (Lean.mkConst ``C0.c0_denote_func) asExpr rsExpr tfExpr
+      let (leanName, bodyName) ← emitFnDecls lfn funcTy funcExpr asExpr rsExpr
+      let wfVal := mkApp3 (Lean.mkConst ``C0.c0_wf_denote_func) asExpr rsExpr tfExpr
+      wfEntries := wfEntries.push (← addWfThm lfn leanName bodyName asExpr rsExpr wfVal)
+      fnConstNames := fnConstNames.push leanName
     else
-      let (funcExpr, asExpr, rsExpr) ← liftTermElabM (lFnToLeanExprM lfn)
+      let (funcExpr0, asExpr, rsExpr) ← liftTermElabM (lFnToLeanExprM lfn)
+      let funcExpr := applyInlineHintsToLeanExpr fnAttrs funcExpr0
       let funcTy := mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr
       let (leanName, bodyName) ← emitFnDecls lfn funcTy funcExpr asExpr rsExpr
       if emitWf then
         let tfExpr ← match lFnToTFlatExpr lfn with
-          | .ok e => pure e
+          | .ok e => pure (applyInlineHintsToLeanExpr fnAttrs e)
           | .error err => throwError "elabCpp0TU: {err}"
         let (funcTyS, _) ← c0ShareCommon (funcTy, funcExpr)
         let funcUniv ← liftTermElabM (getLevel funcTyS)
@@ -158,6 +237,11 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
       fnConstNames := fnConstNames.push leanName
   if let some pfx := modPrefix? then
     let fnsName ← elabC0ModuleFooter ns pfx fnConstNames.toList lmod forceExpose emitModule false
+    if !fnAttrs.isEmpty then
+      let attrsName := ns ++ Name.mkSimple (pfx.toString ++ "_fn_attrs")
+      let attrsTy := Lean.mkConst ``LeanQbe.T.FnInlineAttrs
+      let attrsVal := fnInlineAttrsToLeanExpr fnAttrs
+      liftCoreM <| addExposedDecl attrsName attrsTy attrsVal forceExpose
     if emitWf then
       let fnType := Lean.mkConst ``LeanQbe.T.Fn
       let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
