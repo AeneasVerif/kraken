@@ -844,6 +844,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
