@@ -46,8 +46,9 @@
 #     and native-code tactics (`bv_decide`, `native_decide`, `decide +native`, `ofReduceBool`,
 #     `ofReduceNat`) outside comments and string/char literals.
 #  3. Checks import closures (`LeanQbe` arch-free, `LeanQbeAmd64` / `LeanQbeBootstrap0` /
-#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, reachability of `LeanQbe/T/`
-#     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
+#     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, `LeanQbeRv32` / `LeanQbeXed`
+#     arch-free, reachability of `LeanQbe/T/` from `LeanQbe`, `LeanQbe{Amd64,Arm64,Rv32,Xed}`,
+#     and `LeanQbeBootstrap0`; no retired untyped files).
 #  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
 #      and barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms --strict-std3`

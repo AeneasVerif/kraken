@@ -1269,6 +1269,11 @@ private def lowerPopcnt64Expr {V : Ty → Type} {L : List Ty → Type} {rs : Lis
   | .hlt => .hlt
   | .group bodies k =>
     .group (fun ls => lowerPopcnt64Blocks (bodies ls)) (fun ls => lowerPopcnt64Expr (k ls))
+  | .roAddr sym k => .roAddr sym fun p => lowerPopcnt64Expr (k p)
+  | .callTable tbl idx args k => .callTable tbl idx args fun xs => lowerPopcnt64Expr (k xs)
+  | .stackalloc sz al body k =>
+    .stackalloc sz al (fun p done => lowerPopcnt64Expr (body p done))
+      (fun xs => lowerPopcnt64Expr (k xs))
 
 private def lowerPopcnt64Blocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig

@@ -85,17 +85,26 @@ static inline uint64_t vm_eval_cmp(uint8_t o, uint8_t sh, uint64_t a, uint64_t b
 
 static inline uint8_t unsuper_first_op(uint8_t op) {
     switch (op) {
+        case 166: case 167: case 168: case 169: return 1;
+        case 170: return 3;
+        case 163: case 165: return 6;
         case 2: case 5: case 7: case 14: return 29;
         case 8: case 33: case 79: return 17;
         case 15: case 19: case 20: case 52: return 11;
-        case 53: return 12;
+        case 53: case 159: return 12;
+        case 156: case 157: return 18;
         case 23: return 78;
-        case 24: case 43: case 55: return 10;
-        case 30: case 38: case 40: case 54: case 60: case 64: case 73: return 9;
+        case 24: case 43: case 55: case 162: return 10;
+        case 171: return 27;
+        case 161: return 28;
+        case 30: case 38: case 40: case 54: case 60: case 64: case 73: case 158: return 9;
         case 36: return 16;
         case 49: case 59: return 42;
+        case 173: return 50;
+        case 172: return 61;
         case 56: case 154: return 74;
-        case 62: case 63: case 76: case 143: case 144: case 147: return 4;
+        case 164: return 75;
+        case 62: case 63: case 76: case 143: case 144: case 147: case 160: return 4;
         case 69: return 25;
         case 71: return 21;
         case 145: return 66;

@@ -252,9 +252,9 @@ theorem signTest_wf : signTest.Wf := by t_wf_reify
 theorem signTest_spec (Γ : Env) (x : BitVec 32) (m : Mem 64) (X : XPost) :
     Func.spec Γ signTest (x, ()) m (fun (r, ()) m' => m' = m ∧ r.msb = false) X := by
   dsimp only [Func.spec, Func.wp, signTest]
-  simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, OpCode.wp_and, liftCmp, lift2,
-    CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, true_and]
-  refine ⟨fun _ => rfl, fun h => ?_⟩
+  dsimp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, OpCode.wp_and, liftCmp, lift2,
+    CmpOp.evalBits, cast_eq]
+  refine ⟨fun _ => ⟨rfl, rfl⟩, fun h => ⟨rfl, ?_⟩⟩
   have h' : x.msb = false := by rw [← BitVec.slt_zero_eq_msb]; exact h
   rw [BitVec.msb_and, h', Bool.false_and]
 

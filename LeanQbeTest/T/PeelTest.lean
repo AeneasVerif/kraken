@@ -343,6 +343,8 @@ def countGroups {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countGroups t + countGroups e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k => 1 + countGroupsB bodies + countGroups k
+  | .roAddr _ k | .callTable _ _ _ _ k => countGroups k
+  | .stackalloc _ _ _ body k => countGroups body + countGroups k
 
 def countGroupsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

@@ -338,6 +338,11 @@ def verify_lakefile(
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeXed")
         elif "LeanQbeXed" in data.get("defaultTargets", []):
             errors.append("lakefile.toml LeanQbeXed must not be in defaultTargets")
+    if tracked and any(m.startswith("LeanQbe.T.Rv32.") for m in tracked):
+        if "LeanQbeRv32" not in entries:
+            errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeRv32")
+        elif "LeanQbeRv32" in data.get("defaultTargets", []):
+            errors.append("lakefile.toml LeanQbeRv32 must not be in defaultTargets")
     if tracked and any(m.startswith("LeanQbe.Bedrock2.") for m in tracked):
         if "LeanQbeBedrock2" not in entries:
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeBedrock2")

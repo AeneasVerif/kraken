@@ -1198,7 +1198,11 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
 
     def test_r50_p1_1_bv_decide_check_sh_fail_closed_audit_axioms(self) -> None:
         chk = (REPO_ROOT / "bv_decide_qbe" / "scripts" / "check.sh").read_text(encoding="utf-8")
-        m_blk = re.search(r'(if ! AUDIT_BIN=.*?\n  "\$REPO_ROOT/scripts/headlines\.d/tier1/bv_decide_qbe\.txt"\n)', chk, re.S)
+        m_blk = re.search(
+            r'(if ! AUDIT_BIN=.*?"\$REPO_ROOT/scripts/headlines\.d/tier1/bv_decide_qbe\.txt"\nfi\n)',
+            chk,
+            re.S,
+        )
         self.assertIsNotNone(m_blk)
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -1213,7 +1217,10 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             harness.write_text(f"#!/usr/bin/env bash\nset -euo pipefail\nREPO_ROOT=\"{repo}\"\nTOTAL_STEPS=8\nRUN_SCOPE=()\n{m_blk.group(1)}\necho \"== bv_decide_qbe/scripts/check.sh: ALL PASSED ==\"\n", encoding="utf-8")  # type: ignore[union-attr]
             lake, marker = fake_bin / "lake", tmp / "audit_ran.log"
             env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}", "AUDIT_AXIOMS_CACHE_DIR": str(cache_dir)}
-            for body, needle in (("#!/usr/bin/env bash\nexit 1\n", ""), ("#!/usr/bin/env bash\nexit 0\n", "audit_axioms")):
+            for body, needle in (
+                ("#!/usr/bin/env bash\nexit 1\n", ""),
+                ("#!/usr/bin/env bash\nif [ \"${1:-}\" = setup-file ]; then echo '{}'; exit 0; fi\nexit 0\n", "audit_axioms"),
+            ):
                 lake.write_text(body, encoding="utf-8")
                 lake.chmod(0o755)
                 r = subprocess.run(["bash", str(harness)], env=env, capture_output=True, text=True)
@@ -1222,7 +1229,8 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
                 if needle:
                     self.assertIn(needle, r.stderr)
             lake.write_text(
-                f"#!/usr/bin/env bash\nset -euo pipefail\nif [ \"${{1:-}}\" = build ]; then mkdir -p \"{repo}/.lake/build/bin\"; "
+                f"#!/usr/bin/env bash\nset -euo pipefail\nif [ \"${{1:-}}\" = setup-file ]; then echo '{{}}'; exit 0; fi\n"
+                f"if [ \"${{1:-}}\" = build ]; then mkdir -p \"{repo}/.lake/build/bin\"; "
                 f"printf '#!/usr/bin/env bash\\nprintf \"%%s\\\\n\" \"$*\" > \"{marker}\"\\n' > \"{repo}/.lake/build/bin/audit_axioms\"; "
                 f"chmod +x \"{repo}/.lake/build/bin/audit_axioms\"; exit 0; fi\nshift; exec \"$@\"\n",
                 encoding="utf-8",

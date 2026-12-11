@@ -82,6 +82,7 @@ private def countPrefetchTF {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countPrefetchTF t + countPrefetchTF e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countPrefetchBs bs + countPrefetchTF k
+  | .stackalloc _ _ _ body k => countPrefetchTF body + countPrefetchTF k
 
 private def countPrefetchBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

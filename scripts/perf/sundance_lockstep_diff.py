@@ -345,9 +345,15 @@ private def numShards : Nat := {NUM_SHARDS}
 mutual
 private def mapTFlatSyms (m : Sym → Sym) {{rs : List Ty}} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (mapTFlatSyms m k)
+  | .roAddr sym k => .roAddr (m sym) (mapTFlatSyms m k)
   | .load t a k => .load t a (mapTFlatSyms m k)
   | .store v a k => .store v a (mapTFlatSyms m k)
   | .call f bs args k => .call (m f) bs args (mapTFlatSyms m k)
+  | .callTable tbl bs idx args k =>
+    .callTable {{ tbl with name := m tbl.name, targets := tbl.targets.map m }} bs idx args
+      (mapTFlatSyms m k)
+  | .stackalloc sz al ts body k =>
+    .stackalloc sz al ts (mapTFlatSyms m body) (mapTFlatSyms m k)
   | .jnz c t e => .jnz c (mapTFlatSyms m t) (mapTFlatSyms m e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
