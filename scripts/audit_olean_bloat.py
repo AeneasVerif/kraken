@@ -2142,7 +2142,24 @@ def _evaluate_regression(
         dirs = {lbl: d for lbl, d in olean_dirs}
         local_d, warm_d = dirs.get("local"), dirs.get("warm")
         if local_d is not None and warm_d is not None and local_d.resolve() != warm_d.resolve():
-            bkind, base_map = f"warm:{warm_d}", _scan_dir_base_bytes(warm_d, rdep_set, byte_field)
+            # Only trust an implicit warm-main-wt git worktree as baseline if its HEAD matches base_ref.
+            warm_stale = False
+            warm_root = warm_d.parent.parent.parent.parent  # <wt>/.lake/build/lib/lean -> <wt>
+            if (warm_root / ".git").exists():
+                w_sha = subprocess.run(
+                    ["git", "-C", str(warm_root), "rev-parse", "HEAD"],
+                    capture_output=True, text=True, check=False, timeout=5,
+                ).stdout.strip()
+                b_sha = subprocess.run(
+                    ["git", "-C", str(root), "rev-parse", f"{base_ref}^{{commit}}"],
+                    capture_output=True, text=True, check=False, timeout=5,
+                ).stdout.strip()
+                if w_sha and b_sha and w_sha != b_sha:
+                    warm_stale = True
+            if not warm_stale:
+                bkind, base_map = f"warm:{warm_d}", _scan_dir_base_bytes(warm_d, rdep_set, byte_field)
+            else:
+                bkind = f"warm-stale:{warm_d}"
 
     raw_items: list[tuple[str, int, int | None, int, str]] = []
     unbaselined = total_delta = max_delta = 0
