@@ -792,19 +792,6 @@ private theorem checkArg_head2 (t t' : Ty) (G : List Ty) :
   dsimp only [checkArg, listGet?]; cases tyDecEq t t with
   | isTrue _ => rfl | isFalse h => exact absurd rfl h
 
-private theorem allIdxPairs_mem {α : Type} {xs : List α} {p : α × α}
-    (hp : p ∈ allIdxPairs xs) : p.1 ∈ xs ∧ p.2 ∈ xs := by
-  induction xs with
-  | nil => simp [allIdxPairs] at hp
-  | cons x xs ih =>
-    dsimp only [allIdxPairs] at hp
-    rw [List.mem_append] at hp
-    rcases hp with h | h
-    · rcases List.mem_map.mp h with ⟨y, hy, rfl⟩
-      exact ⟨List.Mem.head _, List.Mem.tail _ hy⟩
-    · have h' := ih h
-      exact ⟨List.Mem.tail _ h'.1, List.Mem.tail _ h'.2⟩
-
 private theorem wfCheck_mkAffPairChecks {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     (is32 : Bool) (initArg : Arg K (affIvTy is32))
     (hInit : checkArg GOuter (affIvTy is32) initArg = true)
@@ -872,7 +859,7 @@ private theorem wfCheck_mkAffStreamBounds {rs : List Ty} {GOuter : List Ty} {D :
   | [], G, ivs, cont, _, _, _, hivs, hCont => by
     dsimp only [mkAffStreamBounds]
     refine wfCheck_mkAffPairChecks is32 initArg hInit hLab1 (allIdxPairs ivs) G cont ?_ hCont
-    intro p hp; obtain ⟨h1, h2⟩ := allIdxPairs_mem hp
+    intro p hp; obtain ⟨h1, h2⟩ := ZeroPeel.allIdxPairs_aff_mem hp
     exact ⟨(hivs p.1 h1).1, (hivs p.1 h1).2, (hivs p.2 h2).1, (hivs p.2 h2).2⟩
   | st :: rest, G, ivs, cont, hRem, hIni64, hSts, hivs, hCont => by
     have hSt := hSts st (List.Mem.head _)

@@ -897,7 +897,8 @@ partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
       if sBase != .void && tBase != .void && sBase != tBase && !upOk then
         throw s!"{ctxDesc}: incompatible pointer types {repr srcInner.ty} * -> {repr tgtInner.ty} *"
     | .array elemInner _ =>
-      checkPtrConstCompat elemInner tgtInner ctxDesc
+      let effElem := { elemInner with isConst := srcVal.isConst || elemInner.isConst }
+      checkPtrConstCompat effElem tgtInner ctxDesc
       let sBase := stripNestedPtrConst sym elemInner.ty
       let tBase := stripNestedPtrConst sym tgtInner.ty
       if tBase != .void && sBase != tBase then
@@ -1368,8 +1369,11 @@ mutual
         return hooked
       let aVal := ta.ty.stripRef
       match aVal.ty with
-      | .ptr elem | .array elem _ =>
+      | .ptr elem =>
         pure { expr := .index ta.expr ti.expr, ty := elem, isLVal := true, isMemBacked := true }
+      | .array elem _ =>
+        let elemTy := { elem with isConst := aVal.isConst || elem.isConst }
+        pure { expr := .index ta.expr ti.expr, ty := elemTy, isLVal := true, isMemBacked := true }
       | other => throw s!"subscript '[]' on non-pointer/array type {repr other}"
     | .call fnPath isG args =>
       let targs ← args.mapM (checkExpr hooks ctx)
@@ -1555,9 +1559,14 @@ mutual
     | .index a i =>
       let ta ← checkExpr hooks ctx a
       let ti ← checkExpr hooks ctx i
-      match ta.ty.stripRef.ty with
-      | .ptr elem | .array elem _ =>
+      let aVal := ta.ty.stripRef
+      match aVal.ty with
+      | .ptr elem =>
         if elem.isConst then
+          throw "cannot write to element of const pointer/array"
+        pure (.index ta.expr ti.expr, elem)
+      | .array elem _ =>
+        if aVal.isConst || elem.isConst then
           throw "cannot write to element of const pointer/array"
         pure (.index ta.expr ti.expr, elem)
       | other => throw s!"subscript assignment on non-pointer/array {repr other}"
@@ -1654,7 +1663,7 @@ mutual
           let elem' := { pElem with isConst := inner.isConst || pElem.isConst }
           pure { ty := .ptr elem', isConst := declTy.isConst }
         | .array aElem _ =>
-          let elem' := { aElem with isConst := inner.isConst || aElem.isConst }
+          let elem' := { aElem with isConst := inner.isConst || iv.isConst || aElem.isConst }
           pure { ty := .ptr elem', isConst := declTy.isConst }
         | other => throw s!"cannot deduce 'auto *' from non-pointer type {repr other}"
       else throw s!"unsupported auto pointer pattern {repr declTy}"
@@ -2123,6 +2132,8 @@ mutual
       | _ => pure (.unary .addrOf (.field (← lowerExprToC0 ctx (.var nm)) fld))
     | .field base fld =>
       match base with
+      | .unary .deref p =>
+        pure (.unary .addrOf (.arrow (← lowerExprToC0 ctx p) fld))
       | .call [fn] _ args =>
         if fnRetIsRef ctx.sym fn then
           pure (.unary .addrOf (.arrow (← lowerCallRaw ctx fn args) fld))
@@ -2205,6 +2216,10 @@ mutual
       if fnRetIsRef ctx.sym fn then
         pure (.arrow (← lowerCallRaw ctx fn args) fld)
       else throw s!"cannot assign through field '{fld}' of non-reference call '{fn}'"
+    | .exprDot (.unary .deref p) fld =>
+      pure (.arrow (← lowerExprToC0 ctx p) fld)
+    | .exprDot (.index a i) fld =>
+      pure (.dot (.index (← lowerExprToC0 ctx a) (← lowerExprToC0 ctx i)) fld)
     | .exprDot _ fld =>
       throw s!"cannot lower assignment to field '{fld}' of arbitrary expression"
 

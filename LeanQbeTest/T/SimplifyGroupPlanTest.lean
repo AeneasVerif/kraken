@@ -3,7 +3,7 @@ module
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.Opt
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
@@ -11,7 +11,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.Opt
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.Kissat.Plain
@@ -283,7 +283,7 @@ def deepLadderFn (n : Nat) : Func [i64] [i64] :=
 /-! ## 4. Real-corpus soundness `#guard`s (`LratBytes`, `LeanLCNF.Demo`, `Kissat.Full`) -/
 
 def demoTfs : List LeanQbe.T.Frontend.C0.TFlatFn :=
-  (LeanLCNF.lowerModule LeanLCNF.Demo.lcnfProgram).toOption.getD []
+  (LeanLCNF.lowerModuleFast LeanLCNF.Demo.lcnfProgram).toOption.getD []
 
 def demoFns : List Fn := Frontend.C0.tflatFnsToFns demoTfs
 

@@ -17,10 +17,10 @@ paired `SegChunks` / `LinkedCert` / `LinkedCertScc` containers enabling single-f
 dual-architecture compilation certificates across Waves 3–8 (declarative command macros
 `cert_target_*!` and `dual_*_cert!` live in `LeanQbe.T.DualArchCertElab`).
 
-All non-`Prop` `CertTarget`, `DualCertTargets`, and `DualAbiTargets` structure projections are
-`[reducible]`, so `MainCertMeta` (`withReducible (whnf ...)`) unfolds directly to pure `Isa` and
-`LegalTarget` constants with `meta import *.Isa` alone (`0` `meta import *.Targ`, preserving
-firewall Rule M2).
+`BenchAbi.certTarget` and `DualAbiTargets.certTargets` are `@[expose, reducible]`, and
+`MainCertMeta.whnfReducibleProj` reduces structure projections on `CertTarget`,
+`DualCertTargets`, and `DualAbiTargets` directly to pure `Isa` and `LegalTarget` constants with
+`meta import *.Isa` alone (`0` `meta import *.Targ`, preserving firewall Rule M2).
 -/
 
 set_option autoImplicit false

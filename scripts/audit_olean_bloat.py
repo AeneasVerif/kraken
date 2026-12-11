@@ -3,22 +3,21 @@
 
 Provides five bloat diagnostics and CI regression guards:
   1. Static `OpCode.wp` check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` /
-     `simp_all` invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to
-     synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public
-     `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe and not flagged.
-  2. Static `Operation.interp` check (`--check-interp-simp` / `--fail-on-interp-simp`): flags
-     `simp` / `simpa` / `simp_all` invocations whose argument list mentions `Operation.interp`
-     (which forces Lean 4 to synthesize up to 95 `Operation.interp.match_*.congr_eq_*` lemmas
-     into the module's public `.olean`, adding ~12.5 MB per AArch64 file). `dsimp` / `dsimp only`
-     and non-matching names such as `AvxOperation.interp` or `Operation.interp_mono` are ignored.
+     `simp_all` / `simp_rw` / `simp_arith` / `attribute [... simp ...]` mentions of `OpCode.wp`
+     (which forces Lean 4 to synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into
+     the module's public `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe.
+  2. Static `Operation.interp` / `AvxOperation.interp` check (`--check-interp-simp` /
+     `--fail-on-interp-simp`): flags `simp*` / `attribute [... simp ...]` mentions of
+     `Operation.interp` (up to 95 arms) or `AvxOperation.interp` (61 arms). `dsimp` / `dsimp only`
+     and non-matching names such as `Operation.interp_mono` or `AvxOperation.interp_mono` are
+     ignored.
   3. Static `ArrVals.{set,get}` / `ArrayFieldTag.{elemTy,ptr}` check (`--check-arrset-simp` /
-     `--fail-on-arrset-simp`): flags `simp` / `simpa` / `simp_all` invocations whose argument
-     list mentions any of those 41-arm `ArrayFieldTag` matchers (which forces Lean 4 to
-     synthesize 41 `congr_eq_*` lemmas into the module's public `.olean`, adding ~1-2.1 MB per
-     Kissat proof file). `dsimp` / `dsimp only` and rewrite lemmas such as
-     `ArrVals.get_set_of_not_mem` or `ArrayFieldTag.ptr_congr_hdr` are ignored.
-     Combined convenience flags `--check-simp-bombs` / `--fail-on-simp-bombs` run all three
-     static checks.
+     `--fail-on-arrset-simp`): flags `simp*` / `attribute [... simp ...]` mentions of those
+     41-arm `ArrayFieldTag` matchers (which forces Lean 4 to synthesize 41 `congr_eq_*` lemmas
+     into the module's public `.olean`, adding ~1-2.1 MB per Kissat proof file). `dsimp` /
+     `dsimp only` and rewrite lemmas such as `ArrVals.get_set_of_not_mem` or
+     `ArrayFieldTag.ptr_congr_hdr` are ignored. Combined convenience flags `--check-simp-bombs` /
+     `--fail-on-simp-bombs` run all three static checks.
   4. Census-driven split/matcher bomb check (`--check-split-bombs` / `--fail-on-split-bombs`):
      discovers large (`>= K` arms) or string-literal-pattern matcher definitions directly from
      the `.olean` + `.olean.private` census (no hardcoded internals) and flags `simp* [f]`,
@@ -42,6 +41,7 @@ import json
 import multiprocessing
 import os
 import re
+import stat as stat_mod
 import struct
 import subprocess
 import sys
@@ -55,23 +55,48 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from _audit_olean_regression import (  # noqa: E402
+    ATTR_CMD_RE,
+    DECL_START_RE,
     GIT_SUBPROCESS_TIMEOUT_SEC,
+    GUILLEMET_RE,
     KRAKEN_EXCLUDE_DIRS,
+    LOCAL_FUN_RE,
+    LOCAL_HAVE_RE,
+    LOCAL_INTRO_RE,
+    LOCAL_LET_RE,
+    LOCAL_PARAM_RE,
+    LOCAL_TUPLE_BINDER_RE,
+    OPEN_IN_RE,
+    SIMPLE_IDENT_RE,
     PrivRegressionItem,
     PrivRegressionReport,
     PubRegressionItem,
     PubRegressionReport,
     _RegressionReportBase,
+    _attr_adds_simp,
+    _build_decl_index,
+    _build_detailed_scope_index,
+    _build_scope_index,
+    _check_warm_root_stale,
     _collect_deleted_and_renamed_lean_modules,
+    _collect_local_binders_before,
+    _collect_open_in_spans,
     _evaluate_regression,
     _is_excluded_kraken_rel,
+    _iter_attr_simp_targets,
     _load_base_bytes_from_json,
     _load_base_priv_bytes_from_json,
     _load_base_pub_bytes_from_json,
+    _match_open_bomb,
     _module_existed_at_git_ref,
+    _parse_open_clause,
     _print_regression_report,
     _reg_item_dict,
+    _resolve_warm_root,
     _scan_dir_base_bytes,
+    _skip_balanced,
+    _skip_ws,
+    _strip_guillemets,
     check_priv_regression,
     check_pub_regression,
     compute_changed_module_rdeps,
@@ -103,10 +128,17 @@ def _resolve_warm_olean_default(warm_dir: Path | None) -> Path:
     return _default_warm_olean_dir()
 CONGR_EQ_RE = re.compile(rb"congr_eq_\d+")
 SIMP_HEAD_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(simp_all|simpa|simp)(?![A-Za-z0-9_'])"
+    r"(?<![A-Za-z0-9_.])(simp_all|simp_rw|simp_arith|simpa|simp)(?![A-Za-z0-9_'])"
 )
-OPWP_RE = re.compile(r"(?<![A-Za-z0-9_])OpCode\.wp(?![A-Za-z0-9_'])")
-OP_INTERP_RE = re.compile(r"(?<![A-Za-z0-9_])Operation\.interp(?![A-Za-z0-9_.'])")
+_IDENT_SEG = r"(?:«[^»\n]+»|[A-Za-z_][A-Za-z0-9_'?!]*)"
+OPWP_RE = re.compile(
+    r"(?<![A-Za-z0-9_«])(?:«OpCode»|OpCode)\.(?:«wp»|wp)(?![A-Za-z0-9_'»])"
+)
+OP_INTERP_RE = re.compile(
+    r"(?<![A-Za-z0-9_«])"
+    r"(?:(?:«Operation»|Operation)|(?:«AvxOperation»|AvxOperation))\.(?:«interp»|interp)"
+    r"(?![A-Za-z0-9_.'»])"
+)
 ARRSET_SIMP_SUBSTRINGS = (
     "ArrVals.set",
     "ArrVals.get",
@@ -114,43 +146,28 @@ ARRSET_SIMP_SUBSTRINGS = (
     "ArrayFieldTag.ptr",
 )
 ARRSET_SIMP_RE = re.compile(
-    r"(?<![A-Za-z0-9_])"
-    r"(?:ArrVals\.(?:set|get)|ArrayFieldTag\.(?:elemTy|ptr))"
-    r"(?![A-Za-z0-9_.'])"
+    r"(?<![A-Za-z0-9_«])"
+    r"(?:(?:«ArrVals»|ArrVals)\.(?:«set»|set|«get»|get)"
+    r"|(?:«ArrayFieldTag»|ArrayFieldTag)\.(?:«elemTy»|elemTy|«ptr»|ptr))"
+    r"(?![A-Za-z0-9_.'»])"
 )
+_OPWP_OPEN_MAP: dict[str, tuple[str, ...]] = {"OpCode": ("wp",)}
+_INTERP_OPEN_MAP: dict[str, tuple[str, ...]] = {
+    "Operation": ("interp",),
+    "AvxOperation": ("interp",),
+}
+_ARRSET_OPEN_MAP: dict[str, tuple[str, ...]] = {
+    "ArrVals": ("set", "get"),
+    "ArrayFieldTag": ("elemTy", "ptr"),
+}
 EQ_SUFFIX_RE = re.compile(r"^(?:congr_eq|eq)_(\d+)$")
 IDENT_TOKEN_RE = re.compile(
-    r"(?:_root_\.)?([A-Za-z_][A-Za-z0-9_'?!]*(?:\.[A-Za-z_][A-Za-z0-9_'?!]*)*)"
+    rf"(?:(?:«_root_»|_root_)\.)?({_IDENT_SEG}(?:\.{_IDENT_SEG})*)"
 )
 DELTA_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])delta(?![A-Za-z0-9_'])([^\n;·⊢]*)")
 SPLIT_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])split(?![A-Za-z0-9_'])")
 SPLIT_CONTEXT_KW_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(unfold|dsimp|rw)(?![A-Za-z0-9_'])([^\n;·⊢]*)"
-)
-DECL_START_RE = re.compile(
-    r"(?m)^(?:@[A-Za-z0-9_.\[\] ,:=]+\s+)*"
-    r"(?:(?:public|private|protected|noncomputable|partial|unsafe|local|scoped|meta)\s+)*"
-    r"(?:theorem|lemma|def|abbrev|instance|example)\b"
-    r"(?:\s+([A-Za-z_][A-Za-z0-9_.'?!]*))?"
-)
-SIMPLE_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_'?!]*")
-LOCAL_LET_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:let(?:\s+rec)?|let_fun|letI)\s+([A-Za-z_][A-Za-z0-9_'?!]*)(?![A-Za-z0-9_.'])"
-)
-LOCAL_TUPLE_BINDER_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:let|obtain|rcases)\s+[^:=\n]*?⟨([^⟩\n]+)⟩"
-)
-LOCAL_HAVE_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:have|haveI|suffices)\s+([A-Za-z_][A-Za-z0-9_'?!]*)\s*(?::|:=|←)"
-)
-LOCAL_INTRO_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:intro|intros)\s+([^\n;·⊢:=]+)"
-)
-LOCAL_PARAM_RE = re.compile(
-    r"[\(\{]\s*([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*:"
-)
-LOCAL_FUN_RE = re.compile(
-    r"(?<![A-Za-z0-9_.'])(?:fun|λ)\s+([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*=>"
 )
 
 CENSUS_CLASSES: tuple[str, ...] = (
@@ -312,6 +329,7 @@ class OleanStat:
     priv_objs: int = 0
     realized_pub_mb: float = 0.0
     realized_priv_mb: float = 0.0
+    has_private: bool = True
 
     @property
     def pub_mb(self) -> float:
@@ -332,6 +350,7 @@ class OleanStat:
             "total_mb": round(self.total_mb, 3),
             "congr_eq_count": self.congr_eq_count,
             "stale": self.stale,
+            "has_private": self.has_private,
             "artifact_mtime": self.artifact_mtime,
             "source_mtime": self.source_mtime,
             "source": self.source,
@@ -342,29 +361,6 @@ class OleanStat:
             "realized_pub_mb": round(self.realized_pub_mb, 3),
             "realized_priv_mb": round(self.realized_priv_mb, 3),
         }
-
-
-def _skip_ws(text: str, pos: int) -> int:
-    n = len(text)
-    while pos < n and text[pos] in " \t\r\n":
-        pos += 1
-    return pos
-
-
-def _skip_balanced(text: str, pos: int, open_ch: str, close_ch: str) -> int:
-    """Given `text[pos] == open_ch`, return index just after matching `close_ch` (or len)."""
-    n = len(text)
-    depth = 0
-    while pos < n:
-        c = text[pos]
-        if c == open_ch:
-            depth += 1
-        elif c == close_ch:
-            depth -= 1
-            if depth == 0:
-                return pos + 1
-        pos += 1
-    return n
 
 
 def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
@@ -393,10 +389,17 @@ def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
         ):
             pos += 4
             continue
-        if c in "+-" and pos + 1 < n and (stripped[pos + 1].isalpha() or stripped[pos + 1] == "_"):
+        if c in "+-" and pos + 1 < n and (
+            stripped[pos + 1].isalpha() or stripped[pos + 1] in "_«"
+        ):
             pos += 1
-            while pos < n and (stripped[pos].isalnum() or stripped[pos] in "_'."):
-                pos += 1
+            while pos < n:
+                if stripped[pos] == "«":
+                    pos = _skip_balanced(stripped, pos, "«", "»")
+                elif stripped[pos].isalnum() or stripped[pos] in "_'.":
+                    pos += 1
+                else:
+                    break
             continue
         return None
 
@@ -405,10 +408,58 @@ def _find_simp_hits_with_symbol(
     src: str,
     stripped: str,
     target_re: re.Pattern[str],
+    open_map: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[tuple[int, int, str, str, str]]:
-    """Return `(simp_line, target_line, tactic, symbol, snippet)` for matching `simp* [...]`."""
+    """Return `(simp_line, target_line, tactic, symbol, snippet)` for matching `simp*`/`attribute`."""
     orig_lines: list[str] | None = None
     hits: list[tuple[int, int, str, str, str]] = []
+    bare_targets = (
+        frozenset(m for members in open_map.values() for m in members)
+        if open_map
+        else frozenset()
+    )
+    want_open = bool(open_map) and any(
+        (p in stripped) for p in (open_map or ())
+    ) and ("open" in stripped or "namespace" in stripped)
+    open_in_spans: list[tuple[int, int, list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    detailed_scopes: tuple[list[int], list[list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    decl_index: tuple[list[int], list[str]] | None = None
+    binders_cache: dict[tuple[int, int], set[str]] = {}
+
+    def _resolve_open_bare(pos: int, tok: str) -> str | None:
+        nonlocal open_in_spans, detailed_scopes, decl_index
+        if not want_open or tok not in bare_targets or open_map is None:
+            return None
+        if open_in_spans is None:
+            open_in_spans = _collect_open_in_spans(stripped)
+        if detailed_scopes is None:
+            detailed_scopes = _build_detailed_scope_index(stripped)
+        matched_sym = _match_open_bomb(pos, tok, open_map, open_in_spans, detailed_scopes)
+        if matched_sym is None:
+            return None
+        if decl_index is None:
+            decl_index = _build_decl_index(stripped)
+        d_starts, _ = decl_index
+        d_idx = bisect.bisect_right(d_starts, pos) - 1
+        decl_start = d_starts[d_idx] if d_idx >= 0 else 0
+        ck = (decl_start, pos)
+        binders = binders_cache.get(ck)
+        if binders is None:
+            binders = _collect_local_binders_before(stripped, decl_start, pos)
+            binders_cache[ck] = binders
+        if tok in binders:
+            return None
+        return matched_sym
+
+    def _record(head_pos: int, target_pos: int, tactic: str, symbol: str) -> None:
+        nonlocal orig_lines
+        if orig_lines is None:
+            orig_lines = src.splitlines()
+        simp_line = stripped.count("\n", 0, head_pos) + 1
+        target_line = stripped.count("\n", 0, target_pos) + 1
+        snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
+        hits.append((simp_line, target_line, tactic, _strip_guillemets(symbol), snippet))
+
     for m in SIMP_HEAD_RE.finditer(stripped):
         tactic = m.group(1)
         span = _parse_simp_bracket_span(stripped, m.end())
@@ -417,14 +468,38 @@ def _find_simp_hits_with_symbol(
         b_start, b_end = span
         bracket_body = stripped[b_start:b_end]
         target_m = target_re.search(bracket_body)
-        if target_m is None:
+        if target_m is not None:
+            _record(m.start(), b_start + target_m.start(), tactic, target_m.group(0))
             continue
-        if orig_lines is None:
-            orig_lines = src.splitlines()
-        simp_line = stripped.count("\n", 0, m.start()) + 1
-        target_line = stripped.count("\n", 0, b_start + target_m.start()) + 1
-        snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
-        hits.append((simp_line, target_line, tactic, target_m.group(0), snippet))
+        if want_open:
+            for tok, is_root_q in _iter_bare_simp_tokens(bracket_body):
+                if "." in tok or is_root_q:
+                    continue
+                sym = _resolve_open_bare(m.start(), tok)
+                if sym is not None:
+                    tm = re.search(rf"(?<![A-Za-z0-9_«])(?:«{re.escape(tok)}»|{re.escape(tok)})(?![A-Za-z0-9_.'»])", bracket_body)
+                    t_pos = b_start + (tm.start() if tm is not None else 0)
+                    _record(m.start(), t_pos, tactic, sym)
+                    break
+
+    for attr_pos, t_off, t_text in _iter_attr_simp_targets(stripped):
+        target_m = target_re.search(t_text)
+        if target_m is not None:
+            _record(attr_pos, t_off + target_m.start(), "attribute[simp]", target_m.group(0))
+            continue
+        if want_open:
+            for tm in IDENT_TOKEN_RE.finditer(t_text):
+                if tm.group(0).startswith(("_root_.", "«_root_».")):
+                    continue
+                tok = _strip_guillemets(tm.group(1))
+                if "." in tok:
+                    continue
+                sym = _resolve_open_bare(attr_pos, tok)
+                if sym is not None:
+                    _record(attr_pos, t_off + tm.start(), "attribute[simp]", sym)
+                    break
+
+    hits.sort(key=lambda h: (h[0], h[1], h[2]))
     return hits
 
 
@@ -432,50 +507,105 @@ def _find_simp_hits_from_stripped(
     src: str,
     stripped: str,
     target_re: re.Pattern[str],
+    open_map: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[tuple[int, int, str, str]]:
-    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp* [...]` calls."""
+    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp*`/`attribute` calls."""
     return [
         (simp_line, target_line, tactic, snippet)
         for simp_line, target_line, tactic, _symbol, snippet in _find_simp_hits_with_symbol(
-            src, stripped, target_re
+            src, stripped, target_re, open_map=open_map
         )
     ]
 
 
-def _has_arrset_substring(text: str) -> bool:
-    return any(sub in text for sub in ARRSET_SIMP_SUBSTRINGS)
+_OPEN_OPWP_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«OpCode»|OpCode)(?![A-Za-z0-9_'])"
+)
+_OPEN_INTERP_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«(?:Avx)?Operation»|(?:Avx)?Operation)(?![A-Za-z0-9_'])"
+)
+_OPEN_ARRSET_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:open(?:\s+scoped)?|namespace)\b[^()\n]*(?:«(?:ArrVals|ArrayFieldTag)»|ArrVals|ArrayFieldTag)(?![A-Za-z0-9_'])"
+)
+
+
+def _has_simp_or_attr_simp(text: str) -> bool:
+    return "simp" in text and (
+        SIMP_HEAD_RE.search(text) is not None or "attribute" in text
+    )
+
+
+def _has_opwp_candidate(text: str, *, simp_checked: bool = False) -> bool:
+    return (
+        "OpCode" in text
+        and "wp" in text
+        and (simp_checked or _has_simp_or_attr_simp(text))
+        and ("OpCode." in text or "«OpCode»." in text or _OPEN_OPWP_RE.search(text) is not None)
+    )
+
+
+def _has_interp_candidate(text: str, *, simp_checked: bool = False) -> bool:
+    return (
+        "Operation" in text
+        and "interp" in text
+        and (simp_checked or _has_simp_or_attr_simp(text))
+        and (
+            "Operation." in text
+            or "«Operation»." in text
+            or "«AvxOperation»." in text
+            or _OPEN_INTERP_RE.search(text) is not None
+        )
+    )
+
+
+def _has_arrset_substring(text: str, *, simp_checked: bool = False) -> bool:
+    has_arr = "ArrVals" in text and ("set" in text or "get" in text)
+    has_tag = "ArrayFieldTag" in text and ("elemTy" in text or "ptr" in text)
+    if not (has_arr or has_tag):
+        return False
+    if not (simp_checked or _has_simp_or_attr_simp(text)):
+        return False
+    return (
+        "ArrVals." in text
+        or "«ArrVals»." in text
+        or "ArrayFieldTag." in text
+        or "«ArrayFieldTag»." in text
+        or _OPEN_ARRSET_RE.search(text) is not None
+    )
 
 
 def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
-    """Return all `simp`/`simpa`/`simp_all` calls in `src` whose `[...]` list mentions `OpCode.wp`."""
-    if "OpCode.wp" not in src:
+    """Return `simp*`/`attribute [simp]` hits mentioning `OpCode.wp`."""
+    if not _has_opwp_candidate(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
-    if "OpCode.wp" not in stripped:
+    if not _has_opwp_candidate(stripped):
         return []
     return [
         OpWpHit(file=rel_path, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
-        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(src, stripped, OPWP_RE)
+        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
+            src, stripped, OPWP_RE, open_map=_OPWP_OPEN_MAP
+        )
     ]
 
 
 def find_interp_simp_hits(src: str, rel_path: str) -> list[InterpSimpHit]:
-    """Return all `simp`/`simpa`/`simp_all` calls in `src` mentioning `Operation.interp`."""
-    if "Operation.interp" not in src:
+    """Return `simp*`/`attribute [simp]` hits mentioning `Operation.interp` or `AvxOperation.interp`."""
+    if not _has_interp_candidate(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
-    if "Operation.interp" not in stripped:
+    if not _has_interp_candidate(stripped):
         return []
     return [
         InterpSimpHit(file=rel_path, line=line, interp_line=t_line, tactic=tactic, snippet=snippet)
         for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
-            src, stripped, OP_INTERP_RE
+            src, stripped, OP_INTERP_RE, open_map=_INTERP_OPEN_MAP
         )
     ]
 
 
 def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
-    """Return `simp*` calls mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
+    """Return `simp*`/`attribute [simp]` hits mentioning `ArrVals.{set,get}` or `ArrayFieldTag.{elemTy,ptr}`."""
     if not _has_arrset_substring(src):
         return []
     stripped = strip_lean_comments_and_strings(src)
@@ -491,7 +621,7 @@ def find_arrset_simp_hits(src: str, rel_path: str) -> list[ArrSetSimpHit]:
             snippet=snippet,
         )
         for line, t_line, tactic, symbol, snippet in _find_simp_hits_with_symbol(
-            src, stripped, ARRSET_SIMP_RE
+            src, stripped, ARRSET_SIMP_RE, open_map=_ARRSET_OPEN_MAP
         )
     ]
 
@@ -536,9 +666,21 @@ def scan_simp_bombs_in_files(
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        w_opwp = check_opwp and ("OpCode.wp" in text)
-        w_interp = check_interp_simp and ("Operation.interp" in text)
-        w_arr = check_arrset_simp and _has_arrset_substring(text)
+        if "simp" not in text:
+            continue
+        w_opwp = check_opwp and ("OpCode" in text and "wp" in text)
+        w_interp = check_interp_simp and ("Operation" in text and "interp" in text)
+        w_arr = check_arrset_simp and (
+            ("ArrVals" in text and ("set" in text or "get" in text))
+            or ("ArrayFieldTag" in text and ("elemTy" in text or "ptr" in text))
+        )
+        if not (w_opwp or w_interp or w_arr):
+            continue
+        if not _has_simp_or_attr_simp(text):
+            continue
+        w_opwp = w_opwp and _has_opwp_candidate(text, simp_checked=True)
+        w_interp = w_interp and _has_interp_candidate(text, simp_checked=True)
+        w_arr = w_arr and _has_arrset_substring(text, simp_checked=True)
         if not (w_opwp or w_interp or w_arr):
             continue
         try:
@@ -546,21 +688,25 @@ def scan_simp_bombs_in_files(
         except ValueError:
             rel = f.as_posix()
         stripped = strip_lean_comments_and_strings(text)
-        if w_opwp and "OpCode.wp" in stripped:
+        if w_opwp and _has_opwp_candidate(stripped):
             opwp_hits.extend(
                 OpWpHit(file=rel, line=ln, opwp_line=tl, tactic=tac, snippet=sn)
-                for ln, tl, tac, sn in _find_simp_hits_from_stripped(text, stripped, OPWP_RE)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(
+                    text, stripped, OPWP_RE, open_map=_OPWP_OPEN_MAP
+                )
             )
-        if w_interp and "Operation.interp" in stripped:
+        if w_interp and _has_interp_candidate(stripped):
             interp_hits.extend(
                 InterpSimpHit(file=rel, line=ln, interp_line=tl, tactic=tac, snippet=sn)
-                for ln, tl, tac, sn in _find_simp_hits_from_stripped(text, stripped, OP_INTERP_RE)
+                for ln, tl, tac, sn in _find_simp_hits_from_stripped(
+                    text, stripped, OP_INTERP_RE, open_map=_INTERP_OPEN_MAP
+                )
             )
         if w_arr and _has_arrset_substring(stripped):
             arrset_hits.extend(
                 ArrSetSimpHit(file=rel, line=ln, arrset_line=tl, tactic=tac, symbol=sym, snippet=sn)
                 for ln, tl, tac, sym, sn in _find_simp_hits_with_symbol(
-                    text, stripped, ARRSET_SIMP_RE
+                    text, stripped, ARRSET_SIMP_RE, open_map=_ARRSET_OPEN_MAP
                 )
             )
     return opwp_hits, interp_hits, arrset_hits
@@ -1103,8 +1249,22 @@ def _scan_and_census_worker(task: tuple[str, str, float, float | None, bool, str
         return None
     priv_path = pub_path.with_name(pub_path.name + ".private")
     srv_path = pub_path.with_name(pub_path.name + ".server")
-    priv_bytes = priv_path.stat().st_size if priv_path.is_file() else 0
-    server_bytes = srv_path.stat().st_size if srv_path.is_file() else 0
+    has_private = False
+    priv_bytes = 0
+    try:
+        st_priv = priv_path.lstat()
+        if stat_mod.S_ISREG(st_priv.st_mode):
+            priv_bytes = st_priv.st_size
+            has_private = True
+    except OSError:
+        pass
+    server_bytes = 0
+    try:
+        st_srv = srv_path.lstat()
+        if stat_mod.S_ISREG(st_srv.st_mode):
+            server_bytes = st_srv.st_size
+    except OSError:
+        pass
 
     if run_census or collect_matchers:
         info = inspect_olean_module(
@@ -1155,15 +1315,35 @@ def _scan_and_census_worker(task: tuple[str, str, float, float | None, bool, str
         priv_objs=priv_objs,
         realized_pub_mb=rlz_pub_mb,
         realized_priv_mb=rlz_priv_mb,
+        has_private=has_private,
     )
     return (stat, info)
+
+
+def _is_non_symlink_olean(base_dir: Path, mod: str) -> Path | None:
+    parts = mod.split(".")
+    cur = base_dir
+    for part in parts[:-1]:
+        cur = cur / part
+        try:
+            if cur.is_symlink() or not cur.is_dir():
+                return None
+        except OSError:
+            return None
+    p = cur / (parts[-1] + ".olean")
+    try:
+        if p.is_symlink() or not p.is_file():
+            return None
+    except OSError:
+        return None
+    return p
 
 
 def _iter_filtered_olean_files(d: Path, module_filter: frozenset[str] | None):
     if module_filter is not None and len(module_filter) <= 2048:
         for mod in sorted(module_filter):
-            p = d / (mod.replace(".", "/") + ".olean")
-            if p.is_file():
+            p = _is_non_symlink_olean(d, mod)
+            if p is not None:
                 yield p
         return
     yield from _iter_olean_files(d)
@@ -1227,7 +1407,9 @@ def _scan_and_census_olean_dirs(
             if mod_filter is not None and module not in mod_filter:
                 continue
             try:
-                art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=(".private",))
+                art_mtime = artifact_mtime(
+                    pub_path, stem_trace=True, sidecars=(), require_sidecars_fresh=(".private",)
+                )
             except OSError:
                 continue
             src_mtime, is_stale = _module_freshness(module, art_mtime, label)
@@ -1534,7 +1716,7 @@ def _parse_bare_simp_item(raw_item: str) -> tuple[str, bool] | None:
     m = IDENT_TOKEN_RE.fullmatch(s)
     if m is None:
         return None
-    return (m.group(1), m.group(0).startswith("_root_."))
+    return (_strip_guillemets(m.group(1)), m.group(0).startswith(("_root_.", "«_root_».")))
 
 
 def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
@@ -1547,9 +1729,9 @@ def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
     depth = 0
     start = 0
     for i, ch in enumerate(inner):
-        if ch in "([{⟨":
+        if ch in "([{⟨«":
             depth += 1
-        elif ch in ")]}⟩":
+        elif ch in ")]}⟩»":
             if depth > 0:
                 depth -= 1
         elif ch == "," and depth == 0:
@@ -1563,152 +1745,6 @@ def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
             yield parsed
 
 
-def _build_scope_index(stripped: str) -> tuple[list[int], list[frozenset[str]]]:
-    """Build per-offset active Lean namespace/`open` scope snapshots from stripped source."""
-    offsets: list[int] = [0]
-    snapshots: list[frozenset[str]] = [frozenset()]
-    ns_stack: list[str] = []
-    block_stack: list[tuple[str, list[str]]] = []
-    opened_stack: list[set[str]] = [set()]
-
-    def _current_scopes() -> frozenset[str]:
-        active: set[str] = set()
-        for i in range(1, len(ns_stack) + 1):
-            active.add(".".join(ns_stack[:i]))
-        for frame in opened_stack:
-            active.update(frame)
-        return frozenset(active)
-
-    pos = 0
-    for raw_line in stripped.splitlines(keepends=True):
-        s = raw_line.strip()
-        changed = False
-        if s:
-            m_ns = re.match(r"^namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\b", s)
-            if m_ns:
-                parts = m_ns.group(1).split(".")
-                block_stack.append(("namespace", parts))
-                ns_stack.extend(parts)
-                opened_stack.append(set())
-                changed = True
-            elif (
-                m_sec := re.match(
-                    r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*"
-                    r"section(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$",
-                    s,
-                )
-            ) is not None:
-                sec_parts = m_sec.group(1).split(".") if m_sec.group(1) else []
-                block_stack.append(("section", sec_parts))
-                opened_stack.append(set())
-                changed = True
-            elif re.match(
-                r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*mutual\s*$",
-                s,
-            ):
-                block_stack.append(("mutual", []))
-                opened_stack.append(set())
-                changed = True
-            else:
-                m_end = re.match(r"^end(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$", s)
-                if m_end:
-                    if block_stack:
-                        end_name = m_end.group(1)
-                        if end_name is None:
-                            kind, parts = block_stack.pop()
-                            if kind == "namespace" and parts:
-                                del ns_stack[-len(parts) :]
-                            if len(opened_stack) > 1:
-                                opened_stack.pop()
-                            changed = True
-                        else:
-                            ep = end_name.split(".")
-                            kind, parts = block_stack[-1]
-                            if kind == "section" and parts == ep:
-                                block_stack.pop()
-                                if len(opened_stack) > 1:
-                                    opened_stack.pop()
-                                changed = True
-                            elif kind == "namespace" and len(ep) <= len(ns_stack) and ns_stack[-len(ep) :] == ep:
-                                del ns_stack[-len(ep) :]
-                                if parts == ep:
-                                    block_stack.pop()
-                                    if len(opened_stack) > 1:
-                                        opened_stack.pop()
-                                elif len(ep) < len(parts) and parts[-len(ep) :] == ep:
-                                    block_stack[-1] = ("namespace", parts[: -len(ep)])
-                                else:
-                                    rem = len(ep)
-                                    while rem > 0 and block_stack and block_stack[-1][0] == "namespace":
-                                        _, bparts = block_stack.pop()
-                                        if len(opened_stack) > 1:
-                                            opened_stack.pop()
-                                        rem -= len(bparts)
-                                changed = True
-                else:
-                    m_op = re.match(r"^(?:open(?:\s+scoped)?|export)\s+(.+)$", s)
-                    if m_op:
-                        rest = re.sub(r"\([^)]*\)", " ", m_op.group(1))
-                        rest = re.split(r"\b(?:in|hiding|renaming)\b", rest, maxsplit=1)[0]
-                        for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", rest):
-                            opened_stack[-1].add(tok)
-                            for i in range(1, len(ns_stack) + 1):
-                                opened_stack[-1].add(".".join(ns_stack[:i]) + "." + tok)
-                        changed = True
-        if changed:
-            offsets.append(pos)
-            snapshots.append(_current_scopes())
-        pos += len(raw_line)
-    return offsets, snapshots
-
-
-def _build_decl_index(stripped: str) -> tuple[list[int], list[str]]:
-    """Index top-level declaration start offsets and names in stripped Lean source."""
-    starts: list[int] = []
-    names: list[str] = []
-    for m in DECL_START_RE.finditer(stripped):
-        starts.append(m.start())
-        names.append(m.group(1) or "")
-    return starts, names
-
-
-def _collect_local_binders_before(
-    stripped: str,
-    decl_start: int,
-    pos: int,
-) -> set[str]:
-    """Collect unqualified local binder names (`let`, `have`, `intro`, params, `fun`) before `pos`."""
-    if pos <= decl_start:
-        return set()
-    seg = stripped[decl_start:pos]
-    binders: set[str] = set()
-    for m in LOCAL_LET_RE.finditer(seg):
-        binders.add(m.group(1))
-    for m in LOCAL_TUPLE_BINDER_RE.finditer(seg):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident not in ("_", "rfl"):
-                binders.add(ident)
-    for m in LOCAL_HAVE_RE.finditer(seg):
-        binders.add(m.group(1))
-    for m in LOCAL_INTRO_RE.finditer(seg):
-        for tok in m.group(1).split():
-            if SIMPLE_IDENT_RE.fullmatch(tok) and tok != "_":
-                binders.add(tok)
-            else:
-                break
-    for m in LOCAL_FUN_RE.finditer(seg):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident != "_":
-                binders.add(ident)
-    sig_end = seg.find(":=")
-    sig = seg if sig_end == -1 else seg[:sig_end]
-    for m in LOCAL_PARAM_RE.finditer(sig):
-        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
-            if ident != "_":
-                binders.add(ident)
-    return binders
-
-
 def _resolve_bomb_token(
     tok: str,
     mod_name: str,
@@ -1716,6 +1752,7 @@ def _resolve_bomb_token(
     all_tails: Mapping[str, set[str]],
     *,
     active_scopes: frozenset[str] | set[str] | None = None,
+    open_entries: Sequence[tuple[str, frozenset[str] | None, frozenset[str]]] | None = None,
     local_binders: set[str] | None = None,
     is_root_qualified: bool = False,
 ) -> str | None:
@@ -1728,16 +1765,35 @@ def _resolve_bomb_token(
         cands = [r for r in cands if r == tok]
         if not cands:
             return None
-    elif "." not in tok and active_scopes is not None:
-        cands = [
-            r for r in cands if ("." not in r) or (r.rsplit(".", 1)[0] in active_scopes)
-        ]
+    elif "." not in tok and (active_scopes is not None or open_entries is not None):
+        if open_entries is not None:
+            exact: list[str] = []
+            suf_hits: list[str] = []
+            for r in cands:
+                if "." not in r:
+                    exact.append(r)
+                    continue
+                parent = r.rsplit(".", 1)[0]
+                if active_scopes and parent in active_scopes:
+                    exact.append(r)
+                    continue
+                for ns, only, hidden in open_entries:
+                    if (only is None or tok in only) and tok not in hidden:
+                        if parent == ns or parent.endswith("." + ns):
+                            suf_hits.append(r)
+                            break
+            cands = exact if exact else suf_hits
+        else:
+            cands = [
+                r for r in cands if ("." not in r) or (r.rsplit(".", 1)[0] in (active_scopes or ()))
+            ]
         if not cands:
             return None
     if len(cands) == 1:
         r = cands[0]
         if (
             active_scopes is None
+            and open_entries is None
             and "." not in tok
             and not is_root_qualified
             and len(all_tails.get(tok, ())) > 1
@@ -1758,12 +1814,17 @@ def find_split_bomb_hits(
     all_tails: Mapping[str, set[str]] | None = None,
     _suffix_to_roots: Mapping[str, list[str]] | None = None,
 ) -> list[SplitBombHit]:
-    """Flag `simp* [f]`, `delta f.match_N`, and `split` (after unfolding `f`) for bomb roots."""
+    """Flag `simp* [f]`, `attribute [simp] f`, `delta f.match_N`, and `split` for bomb roots."""
     if not bomb_roots:
         return []
     suffix_to_roots = (
         _suffix_to_roots if _suffix_to_roots is not None else _build_bomb_lookup(bomb_roots)
     )
+    generic_tails: dict[str, list[str]] = collections.defaultdict(list)
+    for r in sorted(bomb_roots):
+        tail = r.rsplit(".", 1)[-1]
+        if tail not in suffix_to_roots and "." in r:
+            generic_tails[tail].append(r)
     tails = all_tails if all_tails is not None else {
         r.rsplit(".", 1)[-1]: {r} for r in bomb_roots
     }
@@ -1772,13 +1833,17 @@ def find_split_bomb_hits(
     mod_name = rel_path[:-5].replace("/", ".") if rel_path.endswith(".lean") else rel_path.replace("/", ".")
     hits: list[SplitBombHit] = []
     seen_sites: set[tuple[int, str, str]] = set()
-    scope_index: tuple[list[int], list[frozenset[str]]] | None = None
+    detailed_scopes: tuple[list[int], list[list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
+    open_in_spans: list[tuple[int, int, list[tuple[str, frozenset[str] | None, frozenset[str]]]]] | None = None
     decl_index: tuple[list[int], list[str]] | None = None
     binders_cache: dict[tuple[int, int], set[str]] = {}
 
     def _resolve_at(pos: int, tok: str, is_root_qualified: bool = False) -> str | None:
-        nonlocal scope_index, decl_index
-        if tok not in suffix_to_roots:
+        nonlocal detailed_scopes, open_in_spans, decl_index
+        tok = _strip_guillemets(tok)
+        in_main = tok in suffix_to_roots
+        in_generic = (not in_main) and ("." not in tok) and (not is_root_qualified) and (tok in generic_tails)
+        if not in_main and not in_generic:
             return None
         if "." in tok or is_root_qualified:
             return _resolve_bomb_token(
@@ -1788,13 +1853,23 @@ def find_split_bomb_hits(
                 tails,
                 is_root_qualified=is_root_qualified,
             )
-        if scope_index is None:
-            scope_index = _build_scope_index(stripped)
+        if detailed_scopes is None:
+            detailed_scopes = _build_detailed_scope_index(stripped)
+        if open_in_spans is None:
+            open_in_spans = _collect_open_in_spans(stripped)
         if decl_index is None:
             decl_index = _build_decl_index(stripped)
-        s_offs, s_snaps = scope_index
+        s_offs, s_snaps = detailed_scopes
         s_idx = bisect.bisect_right(s_offs, pos) - 1
-        active: set[str] = set(s_snaps[s_idx]) if s_idx >= 0 else set()
+        entries: list[tuple[str, frozenset[str] | None, frozenset[str]]] = (
+            list(s_snaps[s_idx]) if s_idx >= 0 else []
+        )
+        for sp_start, sp_end, opens in open_in_spans:
+            if sp_start <= pos <= sp_end:
+                entries.extend(opens)
+        active: set[str] = {
+            ns for ns, only, hidden in entries if (only is None or tok in only) and tok not in hidden
+        }
         d_starts, d_names = decl_index
         d_idx = bisect.bisect_right(d_starts, pos) - 1
         decl_start = d_starts[d_idx] if d_idx >= 0 else 0
@@ -1812,12 +1887,14 @@ def find_split_bomb_hits(
         if local_binders is None:
             local_binders = _collect_local_binders_before(stripped, decl_start, pos)
             binders_cache[cache_key] = local_binders
+        lookup = generic_tails if in_generic else suffix_to_roots
         return _resolve_bomb_token(
             tok,
             mod_name,
-            suffix_to_roots,
+            lookup,
             tails,
             active_scopes=active,
+            open_entries=entries,
             local_binders=local_binders,
             is_root_qualified=False,
         )
@@ -1854,16 +1931,27 @@ def find_split_bomb_hits(
             if r is not None:
                 _add_hit(m.start(), m.group(1), tok, r)
 
+    for attr_pos, _t_off, t_text in _iter_attr_simp_targets(stripped):
+        for tm in IDENT_TOKEN_RE.finditer(t_text):
+            tok = _strip_guillemets(tm.group(1))
+            r = _resolve_at(
+                attr_pos,
+                tok,
+                is_root_qualified=tm.group(0).startswith(("_root_.", "«_root_».")),
+            )
+            if r is not None:
+                _add_hit(attr_pos, "attribute[simp]", tok, r)
+
     for m in DELTA_TACTIC_RE.finditer(stripped):
         for tm in IDENT_TOKEN_RE.finditer(m.group(1)):
-            tok = tm.group(1)
+            tok = _strip_guillemets(tm.group(1))
             if ".match_" not in tok:
                 continue
             base_tok = tok.split(".match_", 1)[0]
             r = _resolve_at(
                 m.start(),
                 base_tok,
-                is_root_qualified=tm.group(0).startswith("_root_."),
+                is_root_qualified=tm.group(0).startswith(("_root_.", "«_root_».")),
             )
             if r is not None:
                 _add_hit(m.start(), "delta", tok, r)
@@ -1896,7 +1984,9 @@ def find_split_bomb_hits(
             else:
                 before_at = re.split(r"\bat\b", arg_text, maxsplit=1)[0]
                 for tm in IDENT_TOKEN_RE.finditer(before_at):
-                    cand_tokens.append((tm.group(1), tm.group(0).startswith("_root_.")))
+                    cand_tokens.append(
+                        (_strip_guillemets(tm.group(1)), tm.group(0).startswith(("_root_.", "«_root_».")))
+                    )
             for tok, is_root_q in cand_tokens:
                 r = _resolve_at(um_abs, tok, is_root_qualified=is_root_q)
                 if r is not None:
@@ -2072,12 +2162,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--check-interp-simp",
         action="store_true",
-        help="Run static scan for `simp`/`simpa`/`simp_all` mentioning `Operation.interp`.",
+        help="Run static scan for `simp*`/`attribute [simp]` mentioning `Operation.interp` or `AvxOperation.interp`.",
     )
     p.add_argument(
         "--fail-on-interp-simp",
         action="store_true",
-        help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` simp hit is found.",
+        help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` / `AvxOperation.interp` simp hit is found.",
     )
     p.add_argument(
         "--check-arrset-simp",
@@ -2244,6 +2334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     olean_dirs: list[tuple[str, Path]] = []
     all_stats: list[OleanStat] = []
+    reg_stats: list[OleanStat] = []
     top_stats: list[OleanStat] = []
     total_stale = 0
     census: CensusSummary | None = None
@@ -2256,10 +2347,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             warm_dir=args.warm_dir,
         )
         if olean_dirs:
-            all_stats, total_stale, census, decl_kinds = _scan_and_census_olean_dirs(
+            reg_stats, total_stale, census, decl_kinds = _scan_and_census_olean_dirs(
                 olean_dirs,
-                min_pub_mb=args.min_pub_mb,
-                min_congr=args.min_congr,
+                min_pub_mb=0.0 if want_reg else args.min_pub_mb,
+                min_congr=0 if want_reg else args.min_congr,
                 sort_by=args.sort,
                 source_root=root,
                 fresh_only=args.fresh_only,
@@ -2269,6 +2360,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 module_filter=reg_mod_filter,
                 prefer_local=want_reg,
             )
+            if want_reg and (args.min_pub_mb > 0.0 or args.min_congr > 0):
+                min_pub_bytes = int(args.min_pub_mb * 1_000_000.0)
+                all_stats = [
+                    s
+                    for s in reg_stats
+                    if s.pub_bytes >= min_pub_bytes and s.congr_eq_count >= args.min_congr
+                ]
+            else:
+                all_stats = reg_stats
             if args.top > 0:
                 top_stats = all_stats[: args.top]
 
@@ -2319,11 +2419,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if want_pub_reg:
             pub_reg_report = check_pub_regression(
-                root, reg_base_ref, float(args.fail_on_pub_regression), all_stats, **reg_kw
+                root, reg_base_ref, float(args.fail_on_pub_regression), reg_stats, **reg_kw
             )
         if want_priv_reg:
             priv_reg_report = check_priv_regression(
-                root, reg_base_ref, float(args.fail_on_priv_regression), all_stats, **reg_kw
+                root, reg_base_ref, float(args.fail_on_priv_regression), reg_stats, **reg_kw
             )
 
     total_pub_bytes = sum(s.pub_bytes for s in all_stats)

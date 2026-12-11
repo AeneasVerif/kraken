@@ -266,10 +266,8 @@ private theorem shiftReg_of_matches {op : ArmXmlOp} {allowRor : Bool} {w : RegWi
 private theorem addSubESp_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrSp w} {rhs : ExtOrImmReg} {dec : ArmXmlDecoded}
     {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    {labels : String → Option Nat}
     (mk : RegOrSp w → RegOrSp w → ExtOrImmReg → _root_.Instr)
-    (hnoLo12 : ∀ l sh, rhs ≠ .imm ⟨.lo12 (.label l), sh⟩)
-    (hm : addSubEMatches immOp extOp w (regSpCode rd) (regSpCode rn) rhs dec labels)
+    (hm : addSubEMatches immOp extOp w (regSpCode rd) (regSpCode rn) rhs dec)
     (hlhs : lhs = (normExtOrImmReg rhs >>= fun r => some (mk rd rn r)))
     (himm : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, immOp, w, vals⟩ =
       some (mk (decRegOrSp w (vals.fget .rd)) (decRegOrSp w (vals.fget .rn)) (.imm {
@@ -290,14 +288,13 @@ private theorem addSubESp_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
   cases rhs with
   | imm im =>
     rcases im with ⟨imm, shift⟩
-    rcases hm with ⟨hop, hsh, ⟨v, hev, rfl⟩ | ⟨_, l, _, himmEq, _, _⟩⟩
-    · dsimp only at hop hsh; subst hop
-      rw [hlhs, himm]; dsimp only [normExtOrImmReg, normConstExpr, bind, Option.bind]
-      rw [hev]; dsimp only
-      rw [int64_ofInt_natCast, hrd, hrn, hsh, decImmShift_immShiftCode,
-        decRegOrSp_regSpCode, decRegOrSp_regSpCode]
-      exact ⟨rfl, rfl⟩
-    · exact absurd (himmEq ▸ rfl) (hnoLo12 l shift)
+    rcases hm with ⟨hop, hsh, v, hev, rfl⟩
+    dsimp only at hop hsh; subst hop
+    rw [hlhs, himm]; dsimp only [normExtOrImmReg, normConstExpr, bind, Option.bind]
+    rw [hev]; dsimp only
+    rw [int64_ofInt_natCast, hrd, hrn, hsh, decImmShift_immShiftCode,
+      decRegOrSp_regSpCode, decRegOrSp_regSpCode]
+    exact ⟨rfl, rfl⟩
   | ext er =>
     rcases er with ⟨⟨rw, rreg⟩, ⟨etype, eamt⟩⟩
     rcases hm with ⟨hop, hrw, hrm, hopt, himm3⟩
@@ -311,10 +308,8 @@ private theorem addSubESp_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
 private theorem addSubEZr_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
     {rd : RegOrZr w} {rn : RegOrSp w} {rhs : ExtOrImmReg} {dec : ArmXmlDecoded}
     {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    {labels : String → Option Nat}
     (mk : RegOrZr w → RegOrSp w → ExtOrImmReg → _root_.Instr)
-    (hnoLo12 : ∀ l sh, rhs ≠ .imm ⟨.lo12 (.label l), sh⟩)
-    (hm : addSubEMatches immOp extOp w (regZrCode rd) (regSpCode rn) rhs dec labels)
+    (hm : addSubEMatches immOp extOp w (regZrCode rd) (regSpCode rn) rhs dec)
     (hlhs : lhs = (normExtOrImmReg rhs >>= fun r => some (mk rd rn r)))
     (himm : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, immOp, w, vals⟩ =
       some (mk (decRegOrZr w (vals.fget .rd)) (decRegOrSp w (vals.fget .rn)) (.imm {
@@ -335,14 +330,13 @@ private theorem addSubEZr_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
   cases rhs with
   | imm im =>
     rcases im with ⟨imm, shift⟩
-    rcases hm with ⟨hop, hsh, ⟨v, hev, rfl⟩ | ⟨_, l, _, himmEq, _, _⟩⟩
-    · dsimp only at hop hsh; subst hop
-      rw [hlhs, himm]; dsimp only [normExtOrImmReg, normConstExpr, bind, Option.bind]
-      rw [hev]; dsimp only
-      rw [int64_ofInt_natCast, hrd, hrn, hsh, decImmShift_immShiftCode,
-        decRegOrZr_regZrCode, decRegOrSp_regSpCode]
-      exact ⟨rfl, rfl⟩
-    · exact absurd (himmEq ▸ rfl) (hnoLo12 l shift)
+    rcases hm with ⟨hop, hsh, v, hev, rfl⟩
+    dsimp only at hop hsh; subst hop
+    rw [hlhs, himm]; dsimp only [normExtOrImmReg, normConstExpr, bind, Option.bind]
+    rw [hev]; dsimp only
+    rw [int64_ofInt_natCast, hrd, hrn, hsh, decImmShift_immShiftCode,
+      decRegOrZr_regZrCode, decRegOrSp_regSpCode]
+    exact ⟨rfl, rfl⟩
   | ext er =>
     rcases er with ⟨⟨rw, rreg⟩, ⟨etype, eamt⟩⟩
     rcases hm with ⟨hop, hrw, hrm, hopt, himm3⟩
@@ -870,29 +864,16 @@ public theorem normInstr_eq_decodeToKrakenWith
   rcases ins with ⟨w, op⟩
   cases op with
   | ADD_e _ _ _ =>
-    exact addSubESp_norm_decode (fun a b r => ⟨w, .ADD_e a b r⟩)
-      (fun l sh heq => by subst heq; simp [noLitAddrInstr] at hno) hm rfl
+    exact addSubESp_norm_decode (fun a b r => ⟨w, .ADD_e a b r⟩) hm rfl
       (fun _ _ => rfl) (fun _ _ => rfl)
   | ADDS_e _ _ _ =>
-    exact addSubEZr_norm_decode (labels := fun _ => none) (fun a b r => ⟨w, .ADDS_e a b r⟩)
-      (fun l sh heq => by
-        subst heq; rcases hm with ⟨_, _, _, _, _, ⟨_, hev, _⟩ | ⟨_, _, _, _, hnone, _⟩⟩
-        · simp [evalConstInt, bind, Except.bind] at hev
-        · cases hnone) hm rfl
+    exact addSubEZr_norm_decode (fun a b r => ⟨w, .ADDS_e a b r⟩) hm rfl
       (fun _ _ => rfl) (fun _ _ => rfl)
   | SUB_e _ _ _ =>
-    exact addSubESp_norm_decode (labels := fun _ => none) (fun a b r => ⟨w, .SUB_e a b r⟩)
-      (fun l sh heq => by
-        subst heq; rcases hm with ⟨_, _, _, _, _, ⟨_, hev, _⟩ | ⟨_, _, _, _, hnone, _⟩⟩
-        · simp [evalConstInt, bind, Except.bind] at hev
-        · cases hnone) hm rfl
+    exact addSubESp_norm_decode (fun a b r => ⟨w, .SUB_e a b r⟩) hm rfl
       (fun _ _ => rfl) (fun _ _ => rfl)
   | SUBS_e _ _ _ =>
-    exact addSubEZr_norm_decode (labels := fun _ => none) (fun a b r => ⟨w, .SUBS_e a b r⟩)
-      (fun l sh heq => by
-        subst heq; rcases hm with ⟨_, _, _, _, _, ⟨_, hev, _⟩ | ⟨_, _, _, _, hnone, _⟩⟩
-        · simp [evalConstInt, bind, Except.bind] at hev
-        · cases hnone) hm rfl
+    exact addSubEZr_norm_decode (fun a b r => ⟨w, .SUBS_e a b r⟩) hm rfl
       (fun _ _ => rfl) (fun _ _ => rfl)
   | AND_i _ _ _ => exact logImmSp_norm_decode .AND_i hm rfl (fun _ _ => rfl)
   | ORR_i _ _ _ => exact logImmSp_norm_decode .ORR_i hm rfl (fun _ _ => rfl)

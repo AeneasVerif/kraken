@@ -1,11 +1,11 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Bootstrap0.Splice0
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.BasicElab
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.Bootstrap0.Splice0
 
 /-!

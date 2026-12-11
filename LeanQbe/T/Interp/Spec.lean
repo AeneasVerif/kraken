@@ -15,20 +15,21 @@ reduction specification for verified JIT-accelerated Lean 4 kernel reduction (`L
   immutable `.rodata` sections (`rodataSectionTag = 0x52`, supporting `RO-1..5` tables), zero
   `Std.HashMap`, and zero `Nat.log2` in the executable decoder.
 - **Pure Linear Arena (`SpecArena`):**
-  Structurally-recursive `List`-backed page-strided linear memory holding mutable input/scratch
-  `regions`, immutable `.rodata` `roRegions` (SLRO: loadable via `.roAddr` + `.load`, writes
-  fault cleanly), and lexical `.stackalloc` `stackRegions` (`SA-1..4`, aligned downward from
-  `defaultGuestSp` and popped on scope exit).
+  Structurally-recursive `List`-backed page-strided linear memory holding input/scratch `regions`
+  (inputs read-only in Mode S via `storeMemSfi`), immutable `.rodata` `roRegions` (SLRO: loadable
+  via `.roAddr` + `.load`, writes fault cleanly), and lexical `.stackalloc` `stackRegions`
+  (`SA-1..4`, aligned downward from `defaultGuestSp` with mandatory `stackGuardBytes` (`4096` B)
+  inter-frame guard gaps and cumulative `defaultSfiStackBytes` (`32768` B) budget).
 - **Mode V (`runVerifiedFlatNat` / `runVerifiedLqb0Nat`, Proof-Carrying Zero-SFI):**
   Backedge/call-fuelled nested structural interpreter (`evalStraight` over `TFlat.rec` +
   `interpBackedge` over `Nat.rec`) supporting arbitrary-arity (`>6`-arg, `IC-5`) internal callees,
   `.rodata`, and lexical `.stackalloc`, accepting an erased `Prop` UB-freedom witness
   `FlatCallSafe`.
 - **Mode S (`runSafeFlatNat` / `runSafeLqb0Nat`, Total SFI Sandbox):**
-  UB-free bounds-checked linear memory (`.trapped .oobMem`, including `.rodata` write attempts
-  and stack overflow), trapping div/rem-by-zero and `INT_MIN / -1` (`.trapped .divByZero`),
-  bounded call-stack depth (`.trapped .callDepth`), and trapping illegal ops
-  (`.trapped .illegalOp`).
+  UB-free bounds-checked linear memory (`.trapped .oobMem`, including `.rodata` writes, input-slice
+  writes, inter-frame/straddling stack accesses, and stack-byte budget overflow), trapping
+  div/rem-by-zero and `INT_MIN / -1` (`.trapped .divByZero`), bounded call-stack depth
+  (`.trapped .callDepth`), and trapping illegal ops (`.trapped .illegalOp`).
 - **Monotone-Fuel Upper-Bound & Mode S → Mode V Theorems:**
   `runFlatNat_mono`, `runSafeFlatNat_mono`, `runVerifiedFlatNat_never_ub`,
   `runSafeFlatNat_ok_implies_backedge`, and `flatCallSafe_of_runSafeFlatNat_ok`.
@@ -89,6 +90,27 @@ public structure DecodedFlatModule where
     let (bs, pos3) ← readRawBytesAux len ba pos2 []
     decodeRodataListAux k ba pos3 ((name, bs) :: acc)
 
+/-- Decode an optional trailing `0x52` `.rodata` section table starting at `pos` through EOF.
+When `pos == ba.size` (all legacy `InterpCodec` blobs), decodes to `some []`. -/
+@[expose] public def decodeRodataSection (ba : ByteArray) (pos : Nat) :
+    Option (List SpecRodataEntry) :=
+  if pos == ba.size then
+    some []
+  else
+    match readByte ba pos with
+    | some (tag, pos1) =>
+      if tag == rodataSectionTag then
+        match decodeVarNat ba pos1 with
+        | some (nRo, pos2) =>
+          match decodeRodataListAux nRo ba pos2 [] with
+          | some (ro, pos3) =>
+            if pos3 == ba.size then some ro else none
+          | none => none
+        | none => none
+      else
+        none
+    | none => none
+
 /-- Pure structurally-recursive decoder from `InterpCodec` `FlatFn`-list bytes (+ optional
 trailing `0x52` `.rodata` section table) to `DecodedFlatModule`.
 When `pos2 == ba.size` (all legacy `InterpCodec` blobs), decodes with `rodata = []`. -/
@@ -100,22 +122,9 @@ When `pos2 == ba.size` (all legacy `InterpCodec` blobs), decodes with `rodata = 
     match decodeFlatFnListAux len ba pos1 (Array.emptyWithCapacity len) with
     | none => none
     | some (fns, pos2) =>
-      if pos2 == ba.size then
-        some ⟨fns.toList, []⟩
-      else
-        match readByte ba pos2 with
-        | some (tag, pos3) =>
-          if tag == rodataSectionTag then
-            match decodeVarNat ba pos3 with
-            | some (nRo, pos4) =>
-              match decodeRodataListAux nRo ba pos4 [] with
-              | some (ro, pos5) =>
-                if pos5 == ba.size then some ⟨fns.toList, ro⟩ else none
-              | none => none
-            | none => none
-          else
-            none
-        | none => none
+      match decodeRodataSection ba pos2 with
+      | some ro => some ⟨fns.toList, ro⟩
+      | none => none
 
 /-- Decode a canonical `SizedBytes`-encoded `FlatModule` payload (verifying the sentinel bit
 `prog.n >>> (8 * prog.len) = 1` in one native shift). -/
@@ -199,16 +208,35 @@ public abbrev SpecRegion := UInt64 × List UInt8
 /-- One named immutable `.rodata` region `(sym, baseAddr, bytes)`. -/
 public abbrev SpecRoRegion := Sym × UInt64 × List UInt8
 
+/-- Default cumulative `.stackalloc` byte budget matching `maxNativeStack` (`32768` B). -/
+@[expose] public def defaultSfiStackBytes : Nat := maxNativeStack
+
+/-- Mandatory unmapped guard gap (`4096` B, 1 page) separating adjacent `.stackalloc` frames
+and separating the lowest stack frame from `arenaLimit`. -/
+@[expose] public def stackGuardBytes : Nat := 4096
+
+/-- Deterministically allocate a 16-byte aligned lexical `.stackalloc` frame separated from the
+outer frame starting at `sp` by at least `stackGuardBytes` (`4096` B) of unmapped space. -/
+@[expose] public def nextSpecStackSp (sp size : Nat) : Option (Nat × BitVec 64) :=
+  if stackGuardBytes + size ≤ sp && sp ≤ 0xFFFFFFFFFFFFFFFF then
+    let sp' := ((sp - stackGuardBytes - size) / 16) * 16
+    some (sp', BitVec.ofNat 64 sp')
+  else
+    none
+
 /-- Pure structurally-recursive multi-region linear arena supporting:
-- mutable `regions` (read-only input slices + mutable scratch buffers),
+- `regions` (`numInputRegions` input slices read-only in Mode S + mutable scratch buffers),
 - immutable `roRegions` (SLRO `.rodata` tables: loadable, never storable),
-- lexical `stackRegions` + guest `sp` (downward-growing `.stackalloc` frames above `arenaLimit`). -/
+- lexical `stackRegions` + guest `sp` + cumulative `stackUsed` (guard-gapped downward-growing
+  `.stackalloc` frames above `arenaLimit + stackGuardBytes`). -/
 public structure SpecArena where
   regions : List SpecRegion
   roRegions : List SpecRoRegion := []
   stackRegions : List SpecRegion := []
   sp : Nat := defaultGuestSp
   arenaLimit : Nat := arenaBaseAddr
+  numInputRegions : Nat := 0
+  stackUsed : Nat := 0
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Lay out input byte lists at `arenaStride` spacing starting from `cursor`. -/
@@ -253,7 +281,9 @@ public structure SpecArena where
     roRegions := roRegs
     stackRegions := []
     sp := defaultGuestSp
-    arenaLimit := c3 }
+    arenaLimit := c3
+    numInputRegions := inRegs.length
+    stackUsed := 0 }
 
 /-- Pure structural lookup of a `.rodata` symbol's base address. -/
 @[expose] public def SpecArena.lookupRoAddr (arena : SpecArena) (sym : Sym) : Option (BitVec 64) :=
@@ -262,17 +292,21 @@ public structure SpecArena where
     | (name, base, _) :: rest => if name == sym then some base.toBitVec else go rest
   go arena.roRegions
 
-/-- Push a fresh zero-initialized lexical `.stackalloc` frame at `(sp', p)`. -/
+/-- Push a fresh zero-initialized lexical `.stackalloc` frame at `sp'`, charging `size` bytes
+against `stackUsed`. -/
 @[expose] public def SpecArena.pushStackFrame (arena : SpecArena) (sp' size : Nat) : SpecArena :=
   { arena with
     stackRegions := (UInt64.ofNat sp', List.replicate size 0) :: arena.stackRegions
-    sp := sp' }
+    sp := sp'
+    stackUsed := arena.stackUsed + size }
 
-/-- Pop the innermost lexical `.stackalloc` frame and restore outer `oldSp`. -/
-@[expose] public def SpecArena.popStackFrame (arena : SpecArena) (oldSp : Nat) : SpecArena :=
+/-- Pop the innermost lexical `.stackalloc` frame and restore outer `(oldSp, oldUsed)`. -/
+@[expose] public def SpecArena.popStackFrame (arena : SpecArena) (oldSp oldUsed : Nat) :
+    SpecArena :=
   { arena with
     stackRegions := arena.stackRegions.tail
-    sp := oldSp }
+    sp := oldSp
+    stackUsed := oldUsed }
 
 /-- Pure structural exact-length prefix extraction (`none` if `bs.length < len`). -/
 @[expose] public def listTakeExact : List UInt8 → Nat → Option (List UInt8)
@@ -384,6 +418,37 @@ immutable `roRegions`). -/
       | .pair x y =>
         some (ofBits (.pair x y) (BitVec.ofNat (x.size + y.size) (littleEndian bs)))
 
+/-- Check whether `addr` falls inside any of the first `skip` regions (read-only input slices). -/
+@[expose] public def addrInInputRegions : Nat → List SpecRegion → UInt64 → Bool
+  | 0, _, _ => false
+  | _ + 1, [], _ => false
+  | skip + 1, (base, bs) :: rest, addr =>
+    if base ≤ addr && (addr - base).toNat < bs.length then
+      true
+    else
+      addrInInputRegions skip rest addr
+
+/-- Locate the mutable region containing `addr` (rejecting read-only input regions with
+`idx < skip`) and write `nb` LE bytes of `raw` structurally. -/
+@[expose] public def storeBytesRegionsFrom (skip idx : Nat) (regions : List SpecRegion)
+    (addr : UInt64) (nb raw : Nat) : Option (List SpecRegion) :=
+  match regions with
+  | [] => none
+  | (base, bs) :: rest =>
+    if base ≤ addr then
+      let off := (addr - base).toNat
+      if off < bs.length then
+        if idx < skip then
+          none
+        else
+          (listWriteSlice bs off nb raw).map fun bs' => (base, bs') :: rest
+      else
+        (storeBytesRegionsFrom skip (idx + 1) rest addr nb raw).map fun rest' =>
+          (base, bs) :: rest'
+    else
+      (storeBytesRegionsFrom skip (idx + 1) rest addr nb raw).map fun rest' =>
+        (base, bs) :: rest'
+
 /-- Pure structural typed store matching `LeanQbe.T.storeMem` / `ArenaMem.storeMem`.
 Strictly targets mutable `regions` and active `stackRegions`; writes to immutable `roRegions`
 return `none` (SLRO). -/
@@ -401,6 +466,26 @@ return `none` (SLRO). -/
       match storeBytesRegions arena.stackRegions uaddr nb raw with
       | some sregs' => some { arena with stackRegions := sregs' }
       | none => none
+
+/-- Mode S SFI typed store: identical to `SpecArena.storeMem`, except writes targeting read-only
+input slices (`idx < arena.numInputRegions`) always fail with `none` (trapping `.oobMem`). -/
+@[expose] public def SpecArena.storeMemSfi (arena : SpecArena) (t : Ty) (addr : BitVec 64)
+    (v : Val t) : Option SpecArena :=
+  let nb := t.bytes
+  if nb == 0 then
+    some arena
+  else
+    let uaddr := UInt64.ofBitVec addr
+    if addrInInputRegions arena.numInputRegions arena.regions uaddr then
+      none
+    else
+      let raw := (toBits t v).toNat
+      match storeBytesRegionsFrom arena.numInputRegions 0 arena.regions uaddr nb raw with
+      | some regs' => some { arena with regions := regs' }
+      | none =>
+        match storeBytesRegions arena.stackRegions uaddr nb raw with
+        | some sregs' => some { arena with stackRegions := sregs' }
+        | none => none
 
 /-- Evaluate a C ABI argument against `SpecArena`. -/
 @[expose] public def SpecArena.evalNativeArg (arena : SpecArena) (numInputs : Nat) :
@@ -534,22 +619,24 @@ straight-line ops; supports `.roAddr`, lexical `.stackalloc`, and arbitrary-arit
     | _, _ => .ub
   | .stackalloc size align ts body k =>
     if checkStackAllocOk size align then
-      match nextGuestSp arena.sp size with
+      match nextSpecStackSp arena.sp size with
       | some (sp', p) =>
-        if arena.arenaLimit ≤ sp' then
+        if arena.arenaLimit + stackGuardBytes ≤ sp' &&
+           arena.stackUsed + size ≤ defaultSfiStackBytes then
           let arenaAll := arena.pushStackFrame sp' size
           match evalStraight onJump onCall (some ts) [] (⟨i64, p⟩ :: vs) arenaAll body with
           | .done ts' vargs arenaOut =>
-            let arenaPop := arenaOut.popStackFrame arena.sp
+            let arenaPop := arenaOut.popStackFrame arena.sp arena.stackUsed
             match listTyDecEq ts' ts with
             | isTrue hts =>
               let vargs' : Tup Val ts := hts ▸ vargs
               evalStraight onJump onCall doneSig? ls (pushTup vargs' vs) arenaPop k
             | isFalse _ => .ub
-          | .ok rets arenaOut => .ok rets (arenaOut.popStackFrame arena.sp)
+          | .ok rets arenaOut => .ok rets (arenaOut.popStackFrame arena.sp arena.stackUsed)
           | .outOfFuel => .outOfFuel
           | .ub => .ub
-          | .exit sym eargs arenaOut => .exit sym eargs (arenaOut.popStackFrame arena.sp)
+          | .exit sym eargs arenaOut =>
+            .exit sym eargs (arenaOut.popStackFrame arena.sp arena.stackUsed)
         else .outOfFuel
       | none => .outOfFuel
     else .ub
@@ -745,7 +832,7 @@ limit traps `.callDepth`). -/
   | .store (t := t) v a k =>
     match specEvalArg vs v, specEvalArg vs a with
     | some v_val, some a_val =>
-      match arena.storeMem t a_val v_val with
+      match arena.storeMemSfi t a_val v_val with
       | some arena' => evalStraightSfi depth onJump onCall doneSig? ls vs arena' k
       | none => .trapped .oobMem
     | _, _ => .trapped .illegalOp
@@ -780,19 +867,20 @@ limit traps `.callDepth`). -/
     | _, _ => .trapped .illegalOp
   | .stackalloc size align ts body k =>
     if checkStackAllocOk size align then
-      match nextGuestSp arena.sp size with
+      match nextSpecStackSp arena.sp size with
       | some (sp', p) =>
-        if arena.arenaLimit ≤ sp' then
+        if arena.arenaLimit + stackGuardBytes ≤ sp' &&
+           arena.stackUsed + size ≤ defaultSfiStackBytes then
           let arenaAll := arena.pushStackFrame sp' size
           match evalStraightSfi depth onJump onCall (some ts) [] (⟨i64, p⟩ :: vs) arenaAll body with
           | .done ts' vargs arenaOut =>
-            let arenaPop := arenaOut.popStackFrame arena.sp
+            let arenaPop := arenaOut.popStackFrame arena.sp arena.stackUsed
             match listTyDecEq ts' ts with
             | isTrue hts =>
               let vargs' : Tup Val ts := hts ▸ vargs
               evalStraightSfi depth onJump onCall doneSig? ls (pushTup vargs' vs) arenaPop k
             | isFalse _ => .trapped .illegalOp
-          | .ok rets arenaOut => .ok rets (arenaOut.popStackFrame arena.sp)
+          | .ok rets arenaOut => .ok rets (arenaOut.popStackFrame arena.sp arena.stackUsed)
           | .trapped kind => .trapped kind
           | .outOfFuel => .outOfFuel
         else .trapped .oobMem
@@ -989,12 +1077,14 @@ private theorem evalStraight_mono {rs : List Ty}
     by_cases hchk : checkStackAllocOk size align = true
     · rw [ite_true_of hchk] at hne
       rw [ite_true_of hchk, ite_true_of hchk]
-      cases hsp : nextGuestSp arena.sp size with
+      cases hsp : nextSpecStackSp arena.sp size with
       | none => rfl
       | some pair =>
         rcases pair with ⟨sp', p⟩
         rw [hsp] at hne; dsimp only at hne ⊢
-        by_cases hlim : arena.arenaLimit ≤ sp'
+        by_cases hlim :
+            (decide (arena.arenaLimit + stackGuardBytes ≤ sp') &&
+              decide (arena.stackUsed + size ≤ defaultSfiStackBytes)) = true
         · rw [ite_true_of hlim] at hne
           rw [ite_true_of hlim, ite_true_of hlim]
           cases hb : evalStraight onJump₁ onCall₁ (some ts) [] (⟨i64, p⟩ :: vs)
@@ -1220,7 +1310,7 @@ private theorem evalStraightSfi_mono {rs : List Ty} (depth : Nat)
       | none => rfl
       | some av =>
         rw [hv, ha] at hne; dsimp only at hne ⊢
-        cases hs : arena.storeMem _ av vv with
+        cases hs : arena.storeMemSfi _ av vv with
         | none => rfl
         | some arena' => rw [hs] at hne; exact evalStraightSfi_mono depth hJump hCall k d _ _ _ hne
   | .call f bs args k _, d, ls, vs, arena, hne => by
@@ -1271,12 +1361,14 @@ private theorem evalStraightSfi_mono {rs : List Ty} (depth : Nat)
     by_cases hchk : checkStackAllocOk size align = true
     · rw [ite_true_of hchk] at hne
       rw [ite_true_of hchk, ite_true_of hchk]
-      cases hsp : nextGuestSp arena.sp size with
+      cases hsp : nextSpecStackSp arena.sp size with
       | none => rfl
       | some pair =>
         rcases pair with ⟨sp', p⟩
         rw [hsp] at hne; dsimp only at hne ⊢
-        by_cases hlim : arena.arenaLimit ≤ sp'
+        by_cases hlim :
+            (decide (arena.arenaLimit + stackGuardBytes ≤ sp') &&
+              decide (arena.stackUsed + size ≤ defaultSfiStackBytes)) = true
         · rw [ite_true_of hlim] at hne
           rw [ite_true_of hlim, ite_true_of hlim]
           cases hb : evalStraightSfi depth onJump₁ onCall₁ (some ts) [] (⟨i64, p⟩ :: vs)
@@ -1409,6 +1501,94 @@ public theorem runSafeLqb0Nat_mono {prog : SizedBytes} {fn : Sym} {abi : NativeA
     rw [hdec] at hrun; dsimp only at hrun ⊢
     rw [interpSfiBackedgeCall_mono hle (hrun ▸ hne), hrun]
 
+/-- Any successful `storeBytesRegionsFrom` write produces the exact same result under
+`storeBytesRegions` (unconditional, no gappedness hypothesis required). -/
+public theorem storeBytesRegionsFrom_some_implies_storeBytesRegions :
+    ∀ (skip idx : Nat) (regions : List SpecRegion) (addr : UInt64) (nb raw : Nat)
+      {regs' : List SpecRegion},
+      storeBytesRegionsFrom skip idx regions addr nb raw = some regs' →
+      storeBytesRegions regions addr nb raw = some regs'
+  | _, _, [], _, _, _, _, h => by cases h
+  | skip, idx, (base, bs) :: rest, addr, nb, raw, regs', h => by
+    unfold storeBytesRegionsFrom at h
+    unfold storeBytesRegions
+    by_cases hle : base ≤ addr
+    · rw [ite_true_of hle] at h ⊢
+      by_cases hoff : (addr - base).toNat < bs.length
+      · rw [ite_true_of hoff] at h ⊢
+        by_cases hsk : idx < skip
+        · rw [ite_true_of hsk] at h; cases h
+        · rw [ite_false_of hsk] at h; exact h
+      · rw [ite_false_of hoff] at h ⊢
+        cases hrec : storeBytesRegionsFrom skip (idx + 1) rest addr nb raw with
+        | none => rw [hrec] at h; cases h
+        | some rest' =>
+          rw [hrec] at h
+          rw [storeBytesRegionsFrom_some_implies_storeBytesRegions skip (idx + 1) rest addr nb raw
+            hrec]
+          exact h
+    · rw [ite_false_of hle] at h ⊢
+      cases hrec : storeBytesRegionsFrom skip (idx + 1) rest addr nb raw with
+      | none => rw [hrec] at h; cases h
+      | some rest' =>
+        rw [hrec] at h
+        rw [storeBytesRegionsFrom_some_implies_storeBytesRegions skip (idx + 1) rest addr nb raw
+          hrec]
+        exact h
+
+private theorem storeBytesRegionsFrom_eq_of_not_in :
+    ∀ (skip idx : Nat) (regions : List SpecRegion) (addr : UInt64) (nb raw : Nat),
+      addrInInputRegions (skip - idx) regions addr = false →
+      storeBytesRegionsFrom skip idx regions addr nb raw =
+        storeBytesRegions regions addr nb raw
+  | _, _, [], _, _, _, _ => rfl
+  | skip, idx, (base, bs) :: rest, addr, nb, raw, hnot => by
+    unfold storeBytesRegionsFrom storeBytesRegions
+    by_cases hsk : idx < skip
+    · have hsub : skip - idx = (skip - (idx + 1)) + 1 := by omega
+      rw [hsub] at hnot
+      unfold addrInInputRegions at hnot
+      by_cases hhit : (decide (base ≤ addr) && decide ((addr - base).toNat < bs.length)) = true
+      · rw [ite_true_of hhit] at hnot; cases hnot
+      · rw [ite_false_of hhit] at hnot
+        have ih := storeBytesRegionsFrom_eq_of_not_in skip (idx + 1) rest addr nb raw hnot
+        by_cases hle : base ≤ addr
+        · have hnotoff : ¬ (addr - base).toNat < bs.length := by
+            intro hoff
+            exact hhit (Bool.and_eq_true_iff.mpr ⟨decide_eq_true hle, decide_eq_true hoff⟩)
+          rw [ite_true_of hle, ite_true_of hle, ite_false_of hnotoff, ite_false_of hnotoff, ih]
+        · rw [ite_false_of hle, ite_false_of hle, ih]
+    · have hsub0 : skip - (idx + 1) = 0 := by omega
+      have ih := storeBytesRegionsFrom_eq_of_not_in skip (idx + 1) rest addr nb raw
+        (by rw [hsub0]; rfl)
+      by_cases hle : base ≤ addr
+      · rw [ite_true_of hle, ite_true_of hle]
+        by_cases hoff : (addr - base).toNat < bs.length
+        · rw [ite_true_of hoff, ite_true_of hoff, ite_false_of hsk]
+        · rw [ite_false_of hoff, ite_false_of hoff, ih]
+      · rw [ite_false_of hle, ite_false_of hle, ih]
+
+/-- Every successful Mode S `SpecArena.storeMemSfi` produces the exact same `SpecArena` under
+Mode V `SpecArena.storeMem` (unconditional). -/
+public theorem SpecArena.storeMemSfi_some_implies_storeMem {arena arena' : SpecArena}
+    {t : Ty} {addr : BitVec 64} {v : Val t}
+    (h : arena.storeMemSfi t addr v = some arena') :
+    arena.storeMem t addr v = some arena' := by
+  unfold SpecArena.storeMemSfi at h
+  unfold SpecArena.storeMem
+  by_cases hz : (t.bytes == 0) = true
+  · rw [ite_true_of hz] at h ⊢; exact h
+  · rw [ite_false_of hz] at h ⊢; dsimp only at h ⊢
+    by_cases hin : addrInInputRegions arena.numInputRegions arena.regions (UInt64.ofBitVec addr) =
+        true
+    · rw [ite_true_of hin] at h; cases h
+    · have hinF : addrInInputRegions (arena.numInputRegions - 0) arena.regions
+          (UInt64.ofBitVec addr) = false := by
+        simpa [Nat.sub_zero] using Bool.eq_false_iff.mpr hin
+      rw [ite_false_of hin] at h
+      rw [storeBytesRegionsFrom_eq_of_not_in arena.numInputRegions 0 arena.regions _ _ _ hinF] at h
+      exact h
+
 private theorem sfiEvalOp_ok_eq_specEvalOp {vs : List ((t : Ty) × Val t)} {rs : List Ty}
     {op : Op K rs} {r : Tup Val rs} (h : sfiEvalOp vs op = .ok r) :
     specEvalOp vs op = some r := by
@@ -1483,12 +1663,13 @@ private theorem evalStraightSfi_ok_done_implies_straight {rs : List Ty} (depth :
       cases ha : specEvalArg vs a with
       | none => rw [hv, ha] at h; cases h
       | some av =>
-        rw [hv, ha] at h; dsimp only at h
-        cases hs : arena.storeMem _ av vv with
+        rw [hv, ha] at h; dsimp only at h ⊢
+        cases hs : arena.storeMemSfi _ av vv with
         | none => rw [hs] at h; cases h
         | some a1 =>
           rw [hs] at h
-          dsimp only [evalStraight]; rw [hv, ha]; dsimp only; rw [hs]
+          dsimp only [evalStraight]; rw [hv, ha]; dsimp only
+          rw [SpecArena.storeMemSfi_some_implies_storeMem hs]
           exact evalStraightSfi_ok_done_implies_straight depth hJump hCall k d _ _ _ h
   | .call f bs args k _, d, ls, vs, arena, h => by
     dsimp only [evalStraightSfi] at h ⊢
@@ -1540,12 +1721,14 @@ private theorem evalStraightSfi_ok_done_implies_straight {rs : List Ty} (depth :
     dsimp only [evalStraightSfi] at h ⊢
     by_cases hchk : checkStackAllocOk size align = true
     · rw [ite_true_of hchk] at h ⊢
-      cases hsp : nextGuestSp arena.sp size with
+      cases hsp : nextSpecStackSp arena.sp size with
       | none => rw [hsp] at h; cases h
       | some pair =>
         rcases pair with ⟨sp', p⟩
         rw [hsp] at h; dsimp only at h ⊢
-        by_cases hlim : arena.arenaLimit ≤ sp'
+        by_cases hlim :
+            (decide (arena.arenaLimit + stackGuardBytes ≤ sp') &&
+              decide (arena.stackUsed + size ≤ defaultSfiStackBytes)) = true
         · rw [ite_true_of hlim] at h ⊢
           dsimp only [evalStraight]; rw [ite_true_of hchk, hsp]; dsimp only; rw [ite_true_of hlim]
           cases hb : evalStraightSfi depth onJumpS onCallS (some ts) [] (⟨i64, p⟩ :: vs)

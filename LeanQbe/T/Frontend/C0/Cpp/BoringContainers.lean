@@ -1133,8 +1133,9 @@ private def copySpanLoopStmts : List CppStmt :=
         (.index (.var "src") (.var "__k"))]) ]
 
 private def mkBoringMeth (name : String) (retTy : QualType) (params : List ParamDecl)
-    (body : List CppStmt) (isConst : Bool := false) : MethodDecl :=
-  { name, retTy, params, body := some body, isConst, isInline := true }
+    (body : List CppStmt) (isConst : Bool := false) (access : Access := .public_) :
+    MethodDecl :=
+  { name, retTy, params, body := some body, isConst, isInline := true, access }
 
 private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     Except String ClassDecl := do
@@ -1232,10 +1233,18 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
         mkCopy [{ ty := voidPtrTy, name := some "h" }, { ty := srcSpanTy, name := some "src" }]
           (.var "h") [.assign (.var "m_heap") none (.var "h")] ]
   let cElem := { elem with isConst := true }
+  let cptrTy := QualType.plain (.ptr cElem)
   let mkSpE := CppExpr.spanMake (some elem) (.var "m_data") (.var "m_size")
-  let mkCSpE := CppExpr.spanMake (some cElem)
-    (.cast (QualType.plain (.ptr cElem)) (.var "m_data")) (.var "m_size")
-
+  let mkCSpE := CppExpr.spanMake (some cElem) (.cast cptrTy (.var "m_data")) (.var "m_size")
+  let atBody : List CppStmt := [
+    .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
+    .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
+  ]
+  let backBody : List CppStmt := [
+    .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
+    .retStmt [.unary .addrOf (.index (.var "m_data")
+      (.binary .sub (.var "m_size") (.intLit 1 .ull true)))]
+  ]
   let (arrCtors, arrAssignOps) := mkMoveOnlySpecials clsNm constRefSelf rvalRefSelf retRefSelf [
     { className := clsNm, params := []
       inits := [{ fieldName := "m_data", args := [.nullptr] },
@@ -1263,16 +1272,11 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
       mkBoringMeth "Init" boolTy
         [{ ty := voidPtrTy, name := some "h" }, { ty := u64Ty, name := some "n" }]
         (resetStmts ++ [.assign (.var "m_heap") none (.var "h")] ++ allocTailStmts),
-      mkBoringMeth "__data_raw" ptrTy [] [.retStmt [.var "m_data"]] true,
-      mkBoringMeth "__at_ptr" ptrTy [{ ty := u64Ty, name := some "idx" }] [
-        .checkStmt (.binary .lt (.var "idx") (.var "m_size")) 0,
-        .retStmt [.unary .addrOf (.index (.var "m_data") (.var "idx"))]
-      ] true,
-      mkBoringMeth "__back_ptr" ptrTy [] [
-        .checkStmt (.binary .gt (.var "m_size") (.intLit 0 .ull true)) 0,
-        .retStmt [.unary .addrOf (.index (.var "m_data")
-          (.binary .sub (.var "m_size") (.intLit 1 .ull true)))]
-      ] true,
+      mkBoringMeth "__data_raw" ptrTy [] [.retStmt [.var "m_data"]] true .private_,
+      mkBoringMeth "__at_ptr" ptrTy [{ ty := u64Ty, name := some "idx" }] atBody true .private_,
+      mkBoringMeth "__cat_ptr" cptrTy [{ ty := u64Ty, name := some "idx" }] atBody true,
+      mkBoringMeth "__back_ptr" ptrTy [] backBody true .private_,
+      mkBoringMeth "__cback_ptr" cptrTy [] backBody true,
       mkBoringMeth "__make_span" (QualType.plain (.span elem)) [] [.retStmt [mkSpE]] true,
       mkBoringMeth "__make_cspan" (QualType.plain (.span cElem)) [] [.retStmt [mkCSpE]] true,
       mkBoringMeth "__last" (QualType.plain (.span elem)) [{ ty := u64Ty, name := some "cnt" }]
@@ -2383,8 +2387,9 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
         else return some { expr := dE, ty := QualType.plain (.ptr elem) }
       | "MakeSpan", [] => return mkContainerSpanCall ci recv.expr elem isArrow recvIsConst
       | "MakeConstSpan", [] => return mkContainerSpanCall ci recv.expr elem isArrow true
-      | "front", [] => return ← mkPtrDeref "__at_ptr" [.intLit 0 .ull true]
-      | "back", [] => return ← mkPtrDeref "__back_ptr" []
+      | "front", [] =>
+        return ← mkPtrDeref (if recvIsConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
+      | "back", [] => return ← mkPtrDeref (if recvIsConst then "__cback_ptr" else "__back_ptr") []
       | "last", [cnt] =>
         if !isIntScalarTy (unwrapUnscopedEnum ctx.sym cnt.ty.stripRef.ty) then
           throw "Array::last count must be an integer type"
@@ -2476,8 +2481,7 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     let idxCast := CppExpr.cast (QualType.plain CppType.u64) ti.expr
     let isC := ta.ty.stripRef.isConst
     let idxInfo? : Option (String × QualType) := match bkind with
-      | .array elem => some ("__at_ptr", elem)
-      | .inplaceVec elem _ => some (if isC then "__cat_ptr" else "__at_ptr", elem)
+      | .array elem | .inplaceVec elem _ => some (if isC then "__cat_ptr" else "__at_ptr", elem)
       | _ => none
     let some (mNm, elem) := idxInfo? | return none
     let some [atMi] := ci.methods.get? mNm | return none

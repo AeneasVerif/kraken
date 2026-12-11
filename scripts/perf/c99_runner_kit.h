@@ -487,6 +487,29 @@ static inline void c99_drain_fd(int fd, char *dst, size_t cap,
   }
 }
 
+static inline int c99_wait_reap(pid_t pid, int *status_out, int options) {
+  pid_t w;
+  do {
+    w = waitpid(pid, status_out, options);
+  } while (w < 0 && errno == EINTR);
+  if (w == pid) return 1;
+  if (w < 0) return -1;
+  return 0;
+}
+
+static inline void c99_kill_and_reap(pid_t pid, int *status_out,
+                                     int *reaped, int *have_status) {
+  kill(-pid, SIGKILL);
+  kill(pid, SIGKILL);
+  if (!*reaped) {
+    int rw = c99_wait_reap(pid, status_out, 0);
+    if (rw != 0) {
+      *reaped = 1;
+      if (rw > 0) *have_status = 1;
+    }
+  }
+}
+
 static inline int c99_run_subproc(
     int cpu, const char *work_dir, const char *bin_path, const char *args_str,
     double timeout_s, char *outbuf, size_t out_cap, size_t *outlen_ptr,
@@ -552,41 +575,57 @@ static inline int c99_run_subproc(
   char errbuf[4096];
   size_t outlen = 0, errlen = 0;
   int out_eof = 0, err_eof = 0;
-  int status = 0, reaped = 0, timed_out = 0;
+  int status = 0, reaped = 0, have_status = 0, timed_out = 0, poll_err = 0;
 
   while (!(out_eof && err_eof && reaped)) {
     double rem = timeout_s - (c99_now_sec() - t0);
-    if (rem <= 0.0) {
+    if (!(rem > 0.0)) {
       timed_out = 1;
-      kill(-pid, SIGKILL);
-      kill(pid, SIGKILL);
-      if (!reaped) {
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-        reaped = 1;
-      }
+      c99_kill_and_reap(pid, &status, &reaped, &have_status);
       break;
     }
 
     struct pollfd pfds[2];
     nfds_t nfds = 0;
-    if (!out_eof) { pfds[nfds].fd = pfd_out[0]; pfds[nfds].events = POLLIN; pfds[nfds].revents = 0; nfds++; }
-    if (!err_eof) { pfds[nfds].fd = pfd_err[0]; pfds[nfds].events = POLLIN; pfds[nfds].revents = 0; nfds++; }
+    if (!out_eof) {
+      pfds[nfds].fd = pfd_out[0];
+      pfds[nfds].events = POLLIN;
+      pfds[nfds].revents = 0;
+      nfds++;
+    }
+    if (!err_eof) {
+      pfds[nfds].fd = pfd_err[0];
+      pfds[nfds].events = POLLIN;
+      pfds[nfds].revents = 0;
+      nfds++;
+    }
 
     if (nfds > 0) {
-      int pms = (int)(rem * 1000.0);
-      if (pms < 1) pms = 1;
-      if (pms > 200) pms = 200;
-      if (poll(pfds, nfds, pms) < 0 && errno != EINTR) break;
+      double rem_ms = rem * 1000.0;
+      if (!(rem_ms >= 1.0)) rem_ms = 1.0;
+      if (rem_ms > 200.0) rem_ms = 200.0;
+      int pms = (int)rem_ms;
+      if (poll(pfds, nfds, pms) < 0 && errno != EINTR) {
+        poll_err = 1;
+        c99_kill_and_reap(pid, &status, &reaped, &have_status);
+        break;
+      }
     }
 
     if (!out_eof) c99_drain_fd(pfd_out[0], outbuf, out_cap, &outlen, &out_eof);
     if (!err_eof) c99_drain_fd(pfd_err[0], errbuf, sizeof(errbuf), &errlen, &err_eof);
 
-    if (!reaped && waitpid(pid, &status, WNOHANG) == pid) reaped = 1;
-    if (out_eof && err_eof && !reaped) {
-      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-      reaped = 1;
+    if (!reaped) {
+      int rw = c99_wait_reap(pid, &status, (out_eof && err_eof) ? 0 : WNOHANG);
+      if (rw != 0) {
+        reaped = 1;
+        if (rw > 0) have_status = 1;
+      }
     }
+  }
+
+  if (!reaped) {
+    c99_kill_and_reap(pid, &status, &reaped, &have_status);
   }
 
   if (!out_eof) c99_drain_fd(pfd_out[0], outbuf, out_cap, &outlen, &out_eof);
@@ -600,16 +639,22 @@ static inline int c99_run_subproc(
   *outlen_ptr = outlen;
   res->wall_ms = (t1 - t0) * 1000.0;
   res->timed_out = timed_out;
-  if (timed_out) res->exit_code = 124;
-  else if (WIFEXITED(status)) res->exit_code = WEXITSTATUS(status);
-  else if (WIFSIGNALED(status)) res->exit_code = -WTERMSIG(status);
-  else res->exit_code = -1;
 
   if (errlen > 0) {
     size_t copy_n = errlen < sizeof(res->stderr_tail) - 1 ? errlen : sizeof(res->stderr_tail) - 1;
     memcpy(res->stderr_tail, errbuf, copy_n);
     res->stderr_tail[copy_n] = '\0';
   }
+
+  if (poll_err) {
+    res->exit_code = -1;
+    if (err_tag) *err_tag = "POLL_ERR";
+    return -1;
+  }
+  if (timed_out) res->exit_code = 124;
+  else if (have_status && WIFEXITED(status)) res->exit_code = WEXITSTATUS(status);
+  else if (have_status && WIFSIGNALED(status)) res->exit_code = -WTERMSIG(status);
+  else res->exit_code = -1;
   return 0;
 }
 

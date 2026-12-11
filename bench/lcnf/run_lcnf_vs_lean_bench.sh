@@ -62,7 +62,7 @@ if [ "$SKIP_BUILD" != "1" ]; then
   echo "== 1. Bounded build of LeanLCNF + x86-64 codegen + C0 runtime modules =="
   "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 1200 --wfail \
     LeanQbe.T.LeanLCNF.BasicElab \
-    LeanQbe.T.LeanLCNF.Lower1 \
+    LeanQbe.T.LeanLCNF.Lower1Fast \
     LeanQbe.T.LeanLCNF.Sem.LowerSound0 \
     LeanQbe.T.LeanLCNF.LcnfC0Full \
     LeanQbe.T.Driver \
@@ -81,7 +81,7 @@ echo "== 2. Prepare shared verbatim Lean 4 benchmark module (BenchKernelsMod.lea
   cat <<'EOF'
 import LeanQbe.T.LeanLCNF.Basic
 import LeanQbe.T.LeanLCNF.BasicElab
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Sem.LowerSound0
 import LeanQbe.T.LeanLCNF.LcnfC0Full
 import LeanQbe.T.Driver
@@ -115,7 +115,7 @@ private def emitAsmFile (tag : String) (fns : List Fn) (out : System.FilePath) :
 def main (args : List String) : IO Unit := do
   match args with
   | [kernOut, rtOut, metaOut] =>
-    let tfs ← IO.ofExcept (lowerModule benchLcMod)
+    let tfs ← IO.ofExcept (lowerModuleFast benchLcMod)
     let kernFns := Frontend.C0.tflatFnsToFns tfs
     if kernFns.isEmpty then
       throw (IO.userError "benchLcMod lowered 0 functions!")
@@ -137,7 +137,7 @@ cat > "$OUT/probe_closure.lean" <<'EOF'
 import Lean
 import LeanQbe.T.LeanLCNF.Basic
 import LeanQbe.T.LeanLCNF.BasicElab
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Sem.LowerSound0
 import LeanQbe.T.LeanLCNF.LcnfC0Full
 import LeanQbe.T.Driver
