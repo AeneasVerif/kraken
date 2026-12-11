@@ -471,26 +471,34 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                       exact ⟨hwf', by dsimp only [valFn]; simp [hrfEq, hval']⟩⟩
         · intro ms' fsF t0F t1F m' hms' hfsF ht0F ht1F hm' hmsEq hFPres hFWf hFk hFdiv hFvals
           refine hOk ms' fsF t0F t1F m' hms' hfsF ht0F ht1F (by framecalc) hmsEq hFPres hFWf
-            fun ctx hAll => ?_
-          have hkF : (decodeBnFact fsF cfg.nVars cfg.ss cfg.fstr cfg.nFacts).kind = 2 := by
-            unfold decodeBnFact; dsimp only; rw [hFk]; rfl
-          have hdF : (decodeBnFact fsF cfg.nVars cfg.ss cfg.fstr cfg.nFacts).div =
-              decodeSbnAt dXs 0 := by unfold decodeBnFact; dsimp only; rw [hFdiv, hfs4Div]
-          unfold Fact.holds; rw [hkF, hdF]
-          simp only [show (2 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 1 by decide, ↓reduceIte]
-          refine ⟨hdPos, ?_⟩
-          by_cases hrf : rflag ≠ 0#64
-          · exact accBnEval_dvd_mod_fact ctx asJ fsF cfg.nVars cfg.ss cfg.fstr cfg.cap cfg.astr
-              cfg.nFacts (decodeSbnAt dXs 0) (by simpa [valFn, hrf] using hFvals 0 (by omega))
-              (fun v hv => by
-                have h := hFvals (v + 1) (by omega)
-                simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega] using h) (hInv ctx hAll)
-          · rw [accBnEval_eq_fact ctx asJ fsF cfg.nVars cfg.ss cfg.fstr cfg.cap cfg.astr
-              cfg.nFacts (by simpa [valFn, hrf] using hFvals 0 (by omega))
-              (fun v hv => by
-                have h := hFvals (v + 1) (by omega)
-                simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega] using h)]
-            exact hInv ctx hAll
+            fun ctx hAll =>
+              (GrindScalarCoeff.bigNum cfg.nVars cfg.maxFacts 0 cfg.maxLimbs cfg.ss cfg.fstr
+                cfg.cap cfg.astr).dvdcomb_rule_holds ctx asJ fsF cfg.nFacts (decodeSbnAt dXs 0)
+                (decide (rflag ≠ 0#64)) hdPos
+                (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hFk]; rfl)
+                (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hFdiv, hfs4Div])
+                (by
+                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                  by_cases hrf : rflag = 0#64
+                  · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+                      ↓reduceIte]
+                    simpa [valFn, hrf] using hFvals 0 (by omega)
+                  · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+                    simpa [valFn, hrf] using hFvals 0 (by omega))
+                (fun v hv => by
+                  have hv' : v < cfg.nVars := hv
+                  unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
+                  simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+                    List.getElem?_range hv', Option.map_some, Option.getD_some]
+                  by_cases hrf : rflag = 0#64
+                  · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+                      ↓reduceIte]
+                    simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega]
+                      using hFvals (v + 1) (by omega)
+                  · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+                    simpa [valFn, hrf, show 1 + (v + 1) = 2 + v by omega]
+                      using hFvals (v + 1) (by omega))
+                (hInv ctx hAll)
 
 private theorem lia_dvdcomb_bn_j_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCmp : Γ.Has "bn_cmp" bnCmpSpec) (hMul : Γ.Has "bn_mul" bnMulSpec)

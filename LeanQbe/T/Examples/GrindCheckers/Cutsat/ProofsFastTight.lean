@@ -4,18 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
+import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 0 WP Proof: `lia_dvdtight_fast` (`GrindCheckers.Cutsat.ProofsFastTight`)
 
 Complete FrameCalc WP soundness proof (`<= std3`, zero `sorry`, `set_option framecalc.check true`)
-for Mode 0 (`i64`/`i128`) divisibility tightening (`OP_DVD_TIGHT`: `dvd_le_tight_mod`).
+for Mode 0 (`i64`/`i128`) divisibility tightening (`OP_DVD_TIGHT`: `dvd_le_tight_mod`),
+unified onto `RuleSemantics` (`GrindScalarCoeff.i64`, `dvdtight_rule_holds`).
 -/
 
 set_option autoImplicit false
@@ -423,8 +422,7 @@ private theorem lia_dvdtight_fast_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPo
             rw [fs'Eq, hdt2]; congr 1; simp only [hbl2]; exact hsrcEq
           refine ⟨fs', by omega, by framecalc, by omega, ?_, ?_, ?_, ?_, ?_⟩
           · intro idx hidx
-            have hle := Nat.mul_le_mul_right stride (show idx + 1 ≤ nFacts by omega)
-            rw [hfs'Eq, decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega))]
+            rw [hfs'Eq, decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (by omega) idx hidx]
             exact h2Pre idx hidx
           · rw [hfs'Eq, getD0_set_ne _ _ _ _ (by omega)]; exact h2k
           · rw [hfs'Eq, getD0_set_ne _ _ _ _ (by omega)]; exact h2d
@@ -609,14 +607,12 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                     have hff2Pre : ∀ idx, idx < nFacts →
                         decodeFastFact ff2 nVars stride idx = decodeFastFact fs nVars stride idx :=
                       fun idx hidx => by
-                        have hle := Nat.mul_le_mul_right stride (show idx + 1 ≤ nFacts by omega)
                         rw [hff2Eq,
-                          decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
-                            (Or.inr (by omega)),
-                          decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
-                            (Or.inr (by omega)),
-                          decodeFastFact_set_other _ nVars stride idx _ _ hstrEq
-                            (Or.inr (by omega))]
+                          decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq
+                            (Nat.le_add_right _ 1) idx hidx,
+                          decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (Nat.le_refl _) idx hidx,
+                          decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq
+                            (Nat.le_add_right _ 2) idx hidx]
                     have hff2Hdr : ff2.getD (nFacts * stride) 0#64 = 0#64 ∧
                         ff2.getD (nFacts * stride + 1) 0#64 = 0#64 ∧
                         ff2.getD (nFacts * stride + 2) 0#64 = newC := by
@@ -634,25 +630,28 @@ private theorem lia_dvdtight_fast_fin_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                     intro ms' fs' m' hms'Len hfs'Len hm' hms'Eq h2Pre h2k h2d h2c h2cp
                     refine hOk ms' fs' as9 m' hms'Len hfs'Len has9Len
                       (by framecalc) hms'Eq h2Pre (fun ctx hAll => ?_)
-                    refine dvdTight_sound ctx
-                      (decodeFastFact fs nVars stride idDvd)
-                      (decodeFastFact fs nVars stride idLe)
-                      (decodeFastFact fs' nVars stride nFacts)
-                      tVal.toInt (Int.ofNat gVal.toNat) (Int.ofNat_lt.mpr hgPos)
-                      (by unfold decodeFastFact; dsimp only; rw [hDvdKind]; rfl)
-                      (by unfold decodeFastFact; dsimp only; rw [hLeKind]; rfl)
-                      (by unfold decodeFastFact; dsimp only; rw [h2k]; rfl)
+                    refine (GrindScalarCoeff.i64 nVars 0 0 stride).dvdtight_rule_holds ctx fs fs'
+                      idDvd idLe nFacts tVal.toInt (Int.ofNat gVal.toNat) (Int.ofNat_lt.mpr hgPos)
+                      (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+                          rw [hDvdKind]; rfl)
+                      (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; rw [hLeKind]; rfl)
+                      (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; rw [h2k]; rfl)
                       (hAll idDvd hidDvdLt) (hAll idLe hidLeLt)
-                      (by unfold decodeFastFact; dsimp only; exact hgd)
-                      (by simp [decodeFastFact])
-                      (by unfold decodeFastFact; dsimp only
-                          apply List.map_congr_left; intro u hu
-                          rw [h2cp u (List.mem_range.mp hu)])
+                      (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; exact hgd)
                       (fun u hu => by
-                        have huN : u < nVars := by simpa [decodeFastFact] using hu
-                        simp only [decodeFastFact, List.getElem_map, List.getElem_range]
-                        exact hVDvd u huN)
-                      (by unfold decodeFastFact; dsimp only; rw [h2c]; exact hnewCInt)
+                        have hu' : u < nVars := hu
+                        unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+                        simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+                          List.getElem?_range hu', Option.map_some, Option.getD_some]
+                        exact congrArg BitVec.toInt (h2cp u hu'))
+                      (fun u hu => by
+                        have hu' : u < nVars := hu
+                        unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+                        simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+                          List.getElem?_range hu', Option.map_some, Option.getD_some]
+                        exact hVDvd u hu')
+                      (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+                          rw [h2c]; exact hnewCInt)
 
 private theorem lia_dvdtight_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMulAdd : Γ.Has "lia_acc128_mul_add" liaAcc128MulAddSpec)

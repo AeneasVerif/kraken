@@ -7,15 +7,13 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastFarkas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proof for `lia_dvdcomb_fast` (`GrindCheckers.Cutsat.ProofsFastDvdComb`)
 
 Complete FrameCalc WP soundness proof (`set_option framecalc.check true`, `<= std3`) for Mode 0
-divisibility combination (`OP_DVD_COMB`: `lia_dvdcomb_fast`).
+divisibility combination (`OP_DVD_COMB`: `lia_dvdcomb_fast`), unified onto `RuleSemantics`
+(`GrindScalarCoeff.i64`, `dvdcomb_weight_step_holds`, `dvdcomb_rule_holds`).
 -/
 
 set_option autoImplicit false
@@ -32,40 +30,25 @@ open scoped LeanQbe.T.FC
 /-! ## 4. `lia_dvdcomb_fast_wp` -/
 
 private theorem dvdcomb_accum_step_holds (ctx : Context) (f : Fact) (w dNew q : BitVec 64)
-    (accOld : Int)
-    (hfHolds : f.holds ctx)
-    (hwNe : w ≠ 0x8000000000000000#64)
+    (accOld : Int) (hfHolds : f.holds ctx) (hwNe : w ≠ 0x8000000000000000#64)
     (hok : (f.kind = 2 ∧
             (let wmag := if (w >>> 63#64) ≠ 0#64 then 0#64 - w else w
              (wmag.toNat : Int) * f.div = (q.toNat : Int) * (dNew.toNat : Int))) ∨
            f.kind = 1)
     (hInv : Int.ofNat dNew.toNat ∣ accOld) :
-    Int.ofNat dNew.toNat ∣ accOld + w.toInt * f.eval ctx := by
-  apply Int.dvd_add hInv
-  rcases hok with ⟨hfk2, hmul⟩ | hfk1
-  · have ⟨_, hfdDvd⟩ : 0 < f.div ∧ f.div ∣ f.eval ctx := by
-      simpa [Fact.holds, hfk2] using hfHolds
-    have ⟨hneg, _, hwInt⟩ := bv64_signed_mag w hwNe
-    have hdvdWfd : Int.ofNat dNew.toNat ∣ w.toInt * f.div := by
-      let wmag := if (w >>> 63#64) ≠ 0#64 then 0#64 - w else w
-      have hmulZ : (Int.ofNat wmag.toNat) * f.div =
-          Int.ofNat dNew.toNat * Int.ofNat q.toNat := by
-        change (wmag.toNat : Int) * f.div = (dNew.toNat : Int) * (q.toNat : Int)
-        rw [hmul, Int.mul_comm]
-      rw [hwInt]
-      rcases hneg with h0 | h1
-      · simp only [wmag, h0, ↓reduceIte] at hmulZ ⊢
-        exact ⟨Int.ofNat q.toNat, hmulZ⟩
-      · have hne0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
-        simp only [wmag, h1, hne0, ↓reduceIte] at hmulZ ⊢
-        refine ⟨-Int.ofNat q.toNat, ?_⟩
-        rw [Int.neg_mul, Int.mul_neg, hmulZ]
-    rcases hfdDvd with ⟨k, hk⟩
-    rcases hdvdWfd with ⟨c, hc⟩
-    exact ⟨c * k, by rw [hk, ← Int.mul_assoc, hc, Int.mul_assoc]⟩
-  · have hfEq : f.eval ctx = 0 := by simpa [Fact.holds, hfk1] using hfHolds
-    rw [hfEq, Int.mul_zero]
-    exact Int.dvd_zero _
+    Int.ofNat dNew.toNat ∣ accOld + w.toInt * f.eval ctx :=
+  GrindScalarCoeff.dvdcomb_weight_step_holds ctx f w.toInt (Int.ofNat dNew.toNat) accOld hfHolds
+    (hok.imp (fun ⟨hfk2, hmul⟩ => ⟨hfk2, by
+      have ⟨hfPos, _⟩ : 0 < f.div ∧ f.div ∣ f.eval ctx := by simpa [Fact.holds, hfk2] using hfHolds
+      have ⟨_, hwInt⟩ := bv64_toSignedInt w hwNe
+      have hfdEq : f.div = (f.div.toNat : Int) :=
+        (Int.toNat_of_nonneg (Int.le_of_lt hfPos)).symm
+      rw [hwInt, hfdEq]
+      exact signedInt_dvd_mul_of_mag_eq _ (Int.ofNat.inj (by
+        change ((if (w >>> 63#64) ≠ 0#64 then 0#64 - w else w).toNat * f.div.toNat : Nat) =
+          ((q.toNat * dNew.toNat : Nat) : Int)
+        rw [Int.natCast_mul, Int.natCast_mul, ← hfdEq]; exact hmul))⟩) id)
+    hInv
 
 private theorem lia_dvdcomb_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hFin : Γ.Has "lia_acc128_finish" liaAcc128FinishSpec)
@@ -191,27 +174,31 @@ private theorem lia_dvdcomb_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XP
         exact hJok (ret, ()) m' ⟨v', hret, by framecalc, fun h1 =>
           ⟨fun hne => absurd hrf hne, fun _ => hok h1⟩⟩
   · intro ms' fsF m' hms'Len hfsFLen hm' hms'Eq hFPres hFk hFd hFvals
-    refine hOk ms' fsF m' hms'Len hfsFLen hm' hms'Eq hFPres fun ctx hAll => ?_
-    have hDvdAcc := hInv ctx hAll
-    have hKind2 : (decodeFastFact fsF nVars stride nFacts).kind = 2 := by
-      unfold decodeFastFact; dsimp only; rw [hFk]; rfl
-    have hDivEq : (decodeFastFact fsF nVars stride nFacts).div = Int.ofNat dNew.toNat := by
-      unfold decodeFastFact; dsimp only; rw [hFd]
-    simp only [Fact.holds, hKind2, hDivEq, Nat.reduceEqDiff, ↓reduceIte]
-    refine ⟨show (0 : Int) < (dNew.toNat : Int) by omega, ?_⟩
-    by_cases hrf : rflag = 0#64
-    · rw [acc128Eval_eq_fact ctx asJ fsF nVars stride nFacts
-        (by simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).2 hrf)
+    refine hOk ms' fsF m' hms'Len hfsFLen hm' hms'Eq hFPres fun ctx hAll =>
+      (GrindScalarCoeff.i64 nVars maxFacts 0 stride).dvdcomb_rule_holds ctx asJ fsF nFacts
+        (Int.ofNat dNew.toNat) (decide (rflag ≠ 0#64)) (Int.ofNat_lt.mpr hdNewPos)
+        (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; rw [hFk]; rfl)
+        (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; rw [hFd])
+        (by
+          unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+          by_cases hrf : rflag = 0#64
+          · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+            simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).2 hrf
+          · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+            simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).1 hrf)
         (fun v hv => by
-          have h := (hFvals (v + 1) (Nat.succ_lt_succ hv)).2 hrf
-          rwa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega] at h)]
-      exact hDvdAcc
-    · exact acc128Eval_dvd_mod_fact ctx asJ fsF nVars stride nFacts (Int.ofNat dNew.toNat)
-        (by simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).1 hrf)
-        (fun v hv => by
-          have h := (hFvals (v + 1) (Nat.succ_lt_succ hv)).1 hrf
-          rwa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega] at h)
-        hDvdAcc
+          have hv' : v < nVars := hv
+          unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+            Option.map_some, Option.getD_some]
+          by_cases hrf : rflag = 0#64
+          · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+            simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
+              using (hFvals (v + 1) (Nat.succ_lt_succ hv')).2 hrf
+          · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+            simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
+              using (hFvals (v + 1) (Nat.succ_lt_succ hv')).1 hrf)
+        (hInv ctx hAll)
 
 private abbrev eFastCheckDvd
     (w wShr fd q dNew : BitVec 64) (Jchk : Cont []) : Expr Val Cont [i64] :=
