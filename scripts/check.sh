@@ -385,7 +385,7 @@ fi
 
 # Determine scoped Step 1 build targets
 if [ "$RESOLVED_SCOPE" = "full" ]; then
-  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
 elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   printf '%s\n' "$CHANGED_FILES" >"$TMP/changed_files.txt"
   if mapfile -t TARGETS < <(
@@ -399,10 +399,10 @@ elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   else
     echo "   rdeps exceeded cap or hit core/deleted file; failing closed to full"
     RESOLVED_SCOPE="full"
-    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
+    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed KrakenRISCV LeanQbeRv32 leanqbe leanqbe-arm64)
   fi
 else
-  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed)
+  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed KrakenRISCV LeanQbeRv32)
   if [ "$RESOLVED_SCOPE" = "x64" ]; then
     TARGETS+=(LeanQbeAmd64 LeanQbeClaimsX64 LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe)
   else
