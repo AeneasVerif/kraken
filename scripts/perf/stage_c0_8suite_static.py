@@ -16,16 +16,12 @@ Pure Python 3 stdlib only (reuses `asm_census.py`, `bench_util.py`, and `c0_8sui
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-import contextlib
-import datetime
 import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
 from typing import Any
 
 sys.dont_write_bytecode = True
@@ -83,33 +79,11 @@ SUNDANCE_WK_FILES_REL: list[str] = [
     "wk/sundance_chk_lrat512.cert",
 ]
 
-SUNDANCE_CHK_BENCH_DRV_C = r"""#define _POSIX_C_SOURCE 200809L
-#include <inttypes.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
+SUNDANCE_CHK_BENCH_DRV_C = r"""#include "c99_runner_kit.h"
 
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t cert_ptr, uint64_t cert_len,
                                               uint64_t work_ptr, uint64_t work_len);
-
-static uint8_t *read_bin(const char *path, size_t *out_len) {
-  FILE *f = fopen(path, "rb");
-  if (!f) { fprintf(stderr, "ERROR: cannot open '%s'\n", path); exit(2); }
-  if (fseek(f, 0, SEEK_END) != 0) exit(2);
-  long sz = ftell(f);
-  if (sz < 0) exit(2);
-  rewind(f);
-  size_t n = (size_t)sz;
-  uint8_t *b = (uint8_t *)malloc(n == 0 ? 1u : n);
-  if (!b) exit(2);
-  if (n > 0 && fread(b, 1, n, f) != n) exit(2);
-  fclose(f);
-  *out_len = n;
-  return b;
-}
 
 int main(int argc, char **argv) {
   uint64_t reps = 1ULL, iters = 1ULL, work_bytes = 4194304ULL;
@@ -126,7 +100,7 @@ int main(int argc, char **argv) {
   if (reps == 0ULL) reps = 1ULL;
   if (iters == 0ULL) iters = 1ULL;
   size_t plen = 0, clen = 0;
-  uint8_t *pb = read_bin(prob_p, &plen), *cb = read_bin(cert_p, &clen);
+  uint8_t *pb = c99_read_bin_file(prob_p, &plen), *cb = c99_read_bin_file(cert_p, &clen);
   void *raw_w = NULL;
   size_t wcap = (size_t)((work_bytes + 63ULL) & ~63ULL);
   if (posix_memalign(&raw_w, 64u, wcap ? wcap : 64u) != 0 || !raw_w) return 2;
@@ -145,7 +119,7 @@ int main(int argc, char **argv) {
     clock_gettime(CLOCK_MONOTONIC, &t1);
     if (r == 0ULL) rc_ref = rc;
     else if (rc != rc_ref) { fprintf(stderr, "ERROR: non-deterministic rc\n"); return 1; }
-    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double ms = c99_elapsed_ms(t0, t1);
     if (ms < best_ms) best_ms = ms;
   }
   uint64_t chk = (0xcbf29ce484222325ULL ^ rc_ref ^ ((uint64_t)plen << 16) ^ ((uint64_t)clen << 32));
@@ -302,43 +276,71 @@ def probe_static_linker(cc_bin: str, arch: str, work_dir: pathlib.Path) -> tuple
     return chosen_base, qbe_cmd
 
 
+def set_cc_env_for_arch(arch: str, cc_override: str | None = None) -> str:
+    """Resolve `cc_bin` for `arch` and export `CC` / `AARCH64_CC`."""
+    cc_bin = resolve_cc_for_arch(arch, cc_override)
+    os.environ["AARCH64_CC" if arch == "aarch64" else "CC"] = cc_bin
+    return cc_bin
+
+
+def compile_static_c99_bin(
+    arch: str,
+    cc_bin: str,
+    base_link_cmd: list[str],
+    src_path: pathlib.Path,
+    out_bin: pathlib.Path,
+    *,
+    extra_cflags: list[str] | None = None,
+    cc_override: str | None = None,
+    label: str | None = None,
+    prefer_base_link_arm64: bool = False,
+) -> dict[str, Any]:
+    """Compile a standalone static C99 ELF64 binary (`0` `PT_INTERP`, `0` `PT_DYNAMIC`)."""
+    if not src_path.is_file():
+        raise FileNotFoundError(f"Missing {src_path}")
+    ex_flags = list(extra_cflags or ())
+    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument", *ex_flags]
+    attempts: list[list[str]] = []
+    if cc_override:
+        attempts.append([cc_override, *c_flags, "-static"])
+    elif arch == "x86_64":
+        gcc_hit = shutil.which("gcc")
+        if gcc_hit:
+            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *ex_flags, "-static"])
+        attempts.append([*base_link_cmd, *c_flags])
+    else:
+        pair = [[*base_link_cmd, *c_flags], [cc_bin, *c_flags, "-static"]]
+        attempts.extend(pair if prefer_base_link_arm64 else list(reversed(pair)))
+
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    last_err = ""
+    for cmd in attempts:
+        res = subprocess.run([*cmd, str(src_path), "-o", str(out_bin)],
+                             capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            try:
+                return verify_static_binary(out_bin, arch)
+            except RuntimeError as exc:
+                last_err = str(exc)
+                continue
+        last_err = res.stderr or res.stdout
+    raise RuntimeError(f"Failed compiling static {label or out_bin.name} for {arch}: {last_err}")
+
+
 def compile_static_runner(
     arch: str,
     cc_bin: str,
     base_link_cmd: list[str],
     out_bin: pathlib.Path,
     runner_cc_override: str | None = None,
+    *,
+    extra_cflags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
-    runner_src = PERF_DIR / "fi_suite_runner.c"
-    if not runner_src.is_file():
-        raise FileNotFoundError(f"Missing {runner_src}")
-
-    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
-    attempts: list[list[str]] = []
-    if runner_cc_override:
-        attempts.append([runner_cc_override, *c_flags, "-static"])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-static"])
-        attempts.append([*base_link_cmd, *c_flags])
-    else:
-        attempts.append([cc_bin, *c_flags, "-static"])
-        attempts.append([*base_link_cmd, *c_flags])
-
-    last_err = ""
-    for cmd in attempts:
-        res = subprocess.run(
-            [*cmd, str(runner_src), "-o", str(out_bin)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0:
-            return verify_static_binary(out_bin, arch)
-        last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static fi_suite_runner for {arch}: {last_err}")
+    return compile_static_c99_bin(
+        arch, cc_bin, base_link_cmd, PERF_DIR / "fi_suite_runner.c", out_bin,
+        extra_cflags=extra_cflags, cc_override=runner_cc_override, label="fi_suite_runner",
+    )
 
 
 def stage_fixtures(root: pathlib.Path, suites: list[str], out_dir: pathlib.Path) -> list[str]:
@@ -395,19 +397,9 @@ def ensure_export_objs(
         if (suites is not None and prof.SUNDANCE_CHECK_SUITE in suites)
         else prof.SUITES_ALL
     )
-    unique_targets = prof.suite_build_targets(arches, target_universe)
-    subprocess.run(
-        ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-        cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False,
-    )
-    prof._run(
-        [
-            "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-            "bash", str(root / "scripts/build_bounded.sh"),
-            "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-            *unique_targets,
-        ],
-        cwd=root, timeout=1200.0,
+    prof.run_build_bounded(
+        root, prof.suite_build_targets(arches, target_universe),
+        jobs=min(8, max(1, jobs)), timeout=1200.0, stop_beam=True, clean_cpath=True,
     )
 
 
@@ -427,11 +419,7 @@ def stage_arch_bundle(
     work_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Emit, compile, statically link, verify, and manifest one arch bundle into `out_dir`."""
-    cc_bin = resolve_cc_for_arch(arch, cc_override)
-    if arch == "aarch64":
-        os.environ["AARCH64_CC"] = cc_bin
-    else:
-        os.environ["CC"] = cc_bin
+    cc_bin = set_cc_env_for_arch(arch, cc_override)
 
     out_dir = out_dir.resolve()
     bin_dir = out_dir / "bin"
@@ -439,13 +427,7 @@ def stage_arch_bundle(
 
     build_suites = expand_build_suites(suites)
 
-    if work_dir is not None:
-        work_dir.mkdir(parents=True, exist_ok=True)
-        ctx = contextlib.nullcontext(str(work_dir))
-    else:
-        ctx = tempfile.TemporaryDirectory(prefix=f"stage_c0_{arch}_")
-
-    with ctx as td_str:
+    with prof.shared_workdir_ctx(work_dir, f"stage_c0_{arch}_") as td_str:
         wdir = pathlib.Path(td_str)
         base_link_cmd, qbe_link_cmd = probe_static_linker(cc_bin, arch, wdir)
 
@@ -482,7 +464,7 @@ def stage_arch_bundle(
                 d_obj = drv_dir / "drv_sundancecheck.o"
                 drv_objs[s] = d_obj
                 compile_tasks.append((
-                    [cc_bin, *drv_flags, "-c", str(sc_drv_c), "-o", str(d_obj)],
+                    [cc_bin, *drv_flags, f"-I{PERF_DIR}", "-c", str(sc_drv_c), "-o", str(d_obj)],
                     d_obj,
                 ))
 
@@ -508,10 +490,7 @@ def stage_arch_bundle(
                 panic_stub_o,
             ))
 
-        with ThreadPoolExecutor(max_workers=jobs) as ex:
-            futs = [ex.submit(prof._run, cmd) for cmd, _ in compile_tasks]
-            for fut in futs:
-                fut.result()
+        prof.run_parallel(lambda item: prof._run(item[0]), compile_tasks, jobs)
 
         suite_deps: dict[str, list[str]] = {
             "Collatz": ["Collatz"], "UnionFind": ["UnionFind"], "LRAT": ["LRAT"],
@@ -539,10 +518,7 @@ def stage_arch_bundle(
             link_tasks.append((c_out.name, [*base_link_cmd, *(str(p) for p in c_objs), "-o", str(c_out)], c_out))
             link_tasks.append((q_out.name, [*qbe_link_cmd, *(str(p) for p in q_objs), "-o", str(q_out)], q_out))
 
-        with ThreadPoolExecutor(max_workers=jobs) as ex:
-            futs = [ex.submit(prof._run, cmd) for _, cmd, _ in link_tasks]
-            for fut in futs:
-                fut.result()
+        prof.run_parallel(lambda item: prof._run(item[1]), link_tasks, jobs)
 
         binaries: dict[str, dict[str, Any]] = {}
         for name, _, bpath in link_tasks:
@@ -564,15 +540,13 @@ def stage_arch_bundle(
     workload_specs = build_workload_specs(suites)
     (out_dir / "workloads.tsv").write_text(format_workloads_tsv(workload_specs), encoding="utf-8")
 
-    git_rev = prof._run(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
-    cc_ver = prof._run([cc_bin, "--version"]).stdout.splitlines()[0].strip()
     manifest = {
         "schema_version": 1,
-        "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_utc": prof.utc_timestamp_iso(),
         "arch": arch,
-        "git_rev": git_rev,
+        "git_rev": prof.git_short_rev(ROOT),
         "cc": cc_bin,
-        "cc_version": cc_ver,
+        "cc_version": prof.cc_version_line(cc_bin),
         "static_link_cmd": base_link_cmd,
         "qbe_static_link_cmd": qbe_link_cmd,
         "opt_flags": opt_flags or "default",
@@ -601,14 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output bundle directory")
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel workers")
-    ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
-    ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
-    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
-    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
-    ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
-    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
-    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch/emit_obj dir for fast reuse")
-    ap.add_argument("--skip-build", action="store_true", help="Skip pre-restoring Lean :o artifacts via build_bounded.sh")
+    prof.add_common_emit_args(ap)
     ap.add_argument("--no-build-runner", action="store_true", help="Skip compiling fi_suite_runner into bin/")
     ap.add_argument("--keep-intermediates", action="store_true", help="Save .s files in <out-dir>/intermediates")
     ap.add_argument("--dry-run", action="store_true", help="Print staging plan without compiling")
@@ -631,22 +598,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan, indent=2))
         return 0
 
-    wdir_ctx = (
-        contextlib.nullcontext(str(args.work_dir.resolve()))
-        if args.work_dir is not None
-        else tempfile.TemporaryDirectory(prefix="stage_c0_shared_")
-    )
-    with wdir_ctx as shared_wdir:
+    with prof.shared_workdir_ctx(args.work_dir, "stage_c0_shared_") as shared_wdir:
         shared_path = pathlib.Path(shared_wdir)
         if not args.skip_build:
             ensure_export_objs(ROOT, arches, shared_path, jobs=args.jobs, suites=suites)
         for arch in arches:
-            if args.out_dir is None:
-                dest = pathlib.Path(f"/tmp/c0_8suite_{arch}")
-            elif len(arches) > 1:
-                dest = args.out_dir / arch
-            else:
-                dest = args.out_dir
+            dest = prof.resolve_arch_out_dir(args.out_dir, arch, arches, pathlib.Path(f"/tmp/c0_8suite_{arch}"))
             manifest = stage_arch_bundle(
                 arch=arch,
                 suites=suites,
