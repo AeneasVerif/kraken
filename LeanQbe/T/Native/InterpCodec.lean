@@ -590,7 +590,7 @@ private theorem decodeSymList_decodes : Decodes decodeSymList symListBytes := by
   rw [hrec]
   simp only [List.reverse_nil, List.nil_append, List.length_append, Nat.add_assoc]
 
-public def inlineHintToNat : InlineHint → Nat
+@[expose] public def inlineHintToNat : InlineHint → Nat
   | .auto => 0
   | .inline => 1
   | .noinline => 2

@@ -94,7 +94,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                      fun c3 =>
                    Expr.jnz (Arg.var c3.1)
                      (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
-                       (Arg.var hp, Arg.imm 5#64, ()) fun wm =>
+                       (Arg.var hp, Arg.imm 5#64, ()) (fun wm =>
                       tLet (OpCode.cmp CmpOp.ule i64 Ty.bool rfl)
                         (Arg.var wm.1, Arg.var tick_lim, ()) fun c4 =>
                       Expr.jnz (Arg.var c4.1)
@@ -105,7 +105,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                          Expr.load i32 (Arg.var pa.1) fun cr =>
                          tLet (OpCode.sub i64) (Arg.var p.1, Arg.imm 1#64, ()) fun rem1 =>
                          @Expr.call Val Cont rs "kissat_vivify_clause" [i64, i32] [i64]
-                           (Arg.var hp, Arg.var cr, ()) fun vc =>
+                           (Arg.var hp, Arg.var cr, ()) (fun vc =>
                          tLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
                            (Arg.var vc.1, Arg.imm 20#64, ()) fun c20 =>
                          Expr.jnz (Arg.var c20.1)
@@ -136,7 +136,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                      Expr.jnz (Arg.var cpr.1)
                                        (@Expr.call Val Cont rs "kissat_propagate_ignore"
                                           [i64, i64] [i64]
-                                          (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) fun pr =>
+                                          (Arg.var hp, Arg.imm 0xFFFFFFFF#64, ()) (fun pr =>
                                         tLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl)
                                           (Arg.var pr.1, Arg.imm 1#64, ()) fun c1p =>
                                         Expr.jnz (Arg.var c1p.1)
@@ -151,10 +151,10 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                            Expr.jnz (Arg.var c2p.1)
                                              (Expr.jump Jret
                                                (Arg.var rem1.1, Arg.imm 1#64, Arg.var p.2.1, ()))
-                                             (Expr.jump J7.1 (Arg.imm 1#64, ()))))
+                                             (Expr.jump J7.1 (Arg.imm 1#64, ())))) .auto)
                                        (Expr.jump J7.1 (Arg.imm 1#64, ())))
-                                    (Expr.jump J7.1 (Arg.imm 1#64, ()))))))
-                        (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
+                                    (Expr.jump J7.1 (Arg.imm 1#64, ())))))) .auto)
+                        (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ()))) .auto)
                      (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
                   (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))
                (Expr.jump Jret (Arg.var p.1, Arg.imm 1#64, Arg.var p.2.1, ())))

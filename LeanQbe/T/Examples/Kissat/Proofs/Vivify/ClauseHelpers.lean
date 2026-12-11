@@ -667,7 +667,7 @@ public theorem viv_rel_markgarb_tmp_call {Γ : Env} {rs : List Ty} {Q : Post rs}
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_mark_garbage" [i64, i32] []
-      (Arg.var hp, carg, ()) k) m := by
+      (Arg.var hp, carg, ()) k .auto) m := by
   have hsub : vivMarkGarbArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hMark (hp, carg.val, ()) m _ X
     ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) e ⋆
@@ -755,7 +755,7 @@ public theorem viv_rel_unit_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_assign_unit" [i64, i32] [Ty.bool]
-      (Arg.var hp, Arg.var lit, ()) k) m := by
+      (Arg.var hp, Arg.var lit, ()) k .auto) m := by
   have hsub : assignUnitArrs ⊆ vivFullArrs := by decide
   have hm_c := viv_carve_x hsub vivFullArrs_nodup (by decide) hm
   refine wp_call_of_spec _ _ (hUnit (hp, lit, ()) m _ X ?_)
@@ -824,7 +824,7 @@ public theorem viv_rel_bt_pres_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, targ, ()) k) m := by
+      (Arg.var hp, targ, ()) k .auto) m := by
   have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
     (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
@@ -938,7 +938,7 @@ public theorem viv_rel_sort_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         ArrSet h vivFullArrs { vs with tmp_lits := tmp' } ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_sort_by_counts" [i64, i32] []
-      (Arg.var hp, Arg.var sz, ()) k) m := by
+      (Arg.var hp, Arg.var sz, ()) k .auto) m := by
   have hsub : vivSiftCountsArrs ⊆ vivFullArrs := by decide
   have hm1 := viv_carve_x hsub vivFullArrs_nodup vivSiftCountsArrs_nodup hm
   refine wp_call_of_spec _ _ (hSort (hp, sz, ()) m _ X
@@ -964,7 +964,7 @@ public theorem viv_rel_best_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (bi ≠ 0xFFFFFFFF#32 → bi.toNat < 2 * h.cur_vars.toNat ∧ vs.values[bi.toNat]?.getD 0#8 = 1#8) →
       wp Γ Q X (k (bi, ())) m) :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_best_implied" [i64, i32] [i32]
-      (Arg.var hp, Arg.var sz, ()) k) m := by
+      (Arg.var hp, Arg.var sz, ()) k .auto) m := by
   have hsub : vivBestImpliedArrs ⊆ vivFullArrs := by decide
   have hm1 := viv_carve_x hsub vivFullArrs_nodup vivBestImpliedArrs_nodup hm
   exact wp_call_of_spec _ _ (hBest (hp, sz, ()) m _ X
@@ -1014,7 +1014,7 @@ public theorem viv_rel_finish_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       wp Γ Q X (k (rv, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_finish" [i64, i32, i32, .bool, i32, .bool]
       [i64] (Arg.var hp, Arg.var cref, Arg.var nsz, Arg.var confl, Arg.var implied,
-        Arg.var all_done, ()) k) m := by
+        Arg.var all_done, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hFinish (hp, cref, nsz, confl, implied, all_done, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, r.m6, r.bounds, r.cap, r.lens, r.core, r.fdec,
       r.nodup, r.dw hdw0, r.lm, r.mrk, r.dm, hoom, hsz_le, hcr, hng, hsz_ar, hnd_tmp, htmp_sub,

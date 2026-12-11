@@ -862,7 +862,7 @@ public theorem walk_run_ret_enter_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
 /-- AST block for `kissat_walk_run`'s shared exit:
 `kissat_watch_large_clauses` + optional `kissat_search_propagate` + `walk_cnt_stat += 1; ret`. -/
 @[expose, reducible] public def walkRunLeaveDenseRetExpr (hp : Val i64) : Expr Val Cont [] :=
-  @Expr.call Val Cont _ "kissat_watch_large_clauses" [i64] [] (Arg.var hp, ()) fun _ =>
+  @Expr.call Val Cont _ "kissat_watch_large_clauses" [i64] [] (Arg.var hp, ()) (fun _ =>
   Expr.group
     (fun _Js =>
       Blocks.cons
@@ -897,7 +897,7 @@ public theorem walk_run_ret_enter_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
            (fun _Js_1 =>
              Blocks.cons (fun (_ : Tup Val []) => Expr.jump Js.fst ()) Blocks.nil)
            fun Js_in =>
-           @Expr.call Val Cont _ "kissat_search_propagate" [i64] [i64] (Arg.var hp, ()) fun p_26 =>
+           @Expr.call Val Cont _ "kissat_search_propagate" [i64] [i64] (Arg.var hp, ()) (fun p_26 =>
            Expr.let_
              { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 .bool rfl,
                args := (Arg.var p_26.fst, Arg.imm 1, ()) }
@@ -908,8 +908,8 @@ public theorem walk_run_ret_enter_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
                  args := (Arg.var hp, Arg.imm 1024, ()) }
                fun p =>
               Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst) (Expr.jump Js_in.fst ()))
-             (Expr.jump Js_in.fst ())))
-      (Expr.jump Js.fst ())
+             (Expr.jump Js_in.fst ())) .auto))
+      (Expr.jump Js.fst ())) .auto
 
 private theorem walk_false_lit_entailed {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)

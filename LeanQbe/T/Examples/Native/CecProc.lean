@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Det.InlineDet
 
 /-!
 # Arch-Free Verified CEC v2 Combinational Checker (`LeanQbe.T.Examples.Native.CecProc`)
@@ -69,6 +70,31 @@ public theorem cecUnit_externs : cecUnit.mod.externs = [] := rfl
 
 /-- `cecUnit` has zero abnormal exits. -/
 public theorem cecUnit_exits : cecUnit.mod.exits = [] := rfl
+
+private theorem cecPlanLinkedMod_noStackAlloc : cecPlanLinkedMod.noStackAlloc = true := by
+  have hKwf : ∀ fn ∈ kissatModule.fns, fn.Wf := fun fn hfn =>
+    cecLinked_uninl_moduleOk.wf_mem (List.mem_append_left _ (List.mem_append_left _ hfn))
+  have hKDet : kissatModule.opsDet = true :=
+    Module.opsDet_of_exprOpsDet hKwf (by t_kernel_rfl)
+  have hKPlan : (kissatModule.inlinePlan fullPlan).noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.inlinePlan_opsDet fullPlan hKwf hKDet)).noStackAlloc
+  have hBb : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => cecPlanLinked_moduleOk.wf_mem
+        (List.mem_append_left _ (List.mem_append_right _ hfn))) (by t_kernel_rfl))).noStackAlloc
+  have hCec : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.noStackAlloc = true :=
+    (ModuleNoStackAlloc.of_opsDet (Module.opsDet_of_exprOpsDet
+      (fun fn hfn => cecPlanLinked_moduleOk.wf_mem
+        (List.mem_append_right _ hfn)) (by t_kernel_rfl))).noStackAlloc
+  simp only [cecPlanLinkedMod, cecLinkedModOf, cecKbCoreModOf, Module.link,
+    Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+  exact ⟨⟨hKPlan, hBb⟩, hCec⟩
+
+/-- `cecPlanLinkedMod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance : ModuleNoStackAlloc cecPlanLinkedMod := ⟨cecPlanLinkedMod_noStackAlloc⟩
+
+/-- `cecUnit.mod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance : ModuleNoStackAlloc cecUnit.mod := ⟨cecPlanLinkedMod_noStackAlloc⟩
 
 /-- Certified interpreter realization of `cecUnit` (`0` externs, `<= std3`), registered for
 automatic `runExec` discovery via `@[interp_realization]`. -/
@@ -204,6 +230,10 @@ public theorem cecProc_sound (workCap : Nat := cecWorkCapDefault) :
   dom := cecDom workCap
   post := cecPost
   spec := cec_callSpec workCap
+
+/-- `(cecProc workCap).unit.mod` contains no `Expr.stackalloc` nodes (`<= std3`). -/
+public instance (workCap : Nat) : ModuleNoStackAlloc (cecProc workCap).unit.mod :=
+  ⟨cecPlanLinkedMod_noStackAlloc⟩
 
 /-- Convenience `NativeProc` pre-configured with `1 MiB` Kitten-enabled scratch capacity. -/
 @[expose] public def cecProcKitten : NativeProc :=

@@ -385,8 +385,8 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
         Rcur ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mB →
       wp Γ Q X kTrue mB) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
-      (Arg.var cx, Arg.var sym, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ())) ) mA := by
+      (Arg.var cx, Arg.var sym, ())
+      (fun p => Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) .auto) mA := by
   have htcap30 : s0.tcap.toNat < 2 ^ 30 := by rw [hb.tcap_eq]; have := hb.cap_hi; omega
   have hqcap32 : s0.qcap.toNat + 16 < 2 ^ 32 := by have := hb.cap_hi; omega
   have hpcap32 : s0.pcap.toNat < 2 ^ 32 := by rw [hb.pcap_eq]; have := hb.cap_hi; omega

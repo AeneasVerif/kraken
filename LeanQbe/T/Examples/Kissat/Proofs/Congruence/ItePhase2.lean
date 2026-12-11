@@ -49,12 +49,12 @@ public abbrev phase2PushOneAst (Js_p2 : Cont [i64, .bool, i64])
     (pshOom : Arg Val .bool) (i2 : BitVec 64) (contOk : Expr Val Cont [i32]) :
     Expr Val Cont [i32] :=
   @Expr.call Val Cont [i32] "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool]
-    (.var hp, .var u, .var szAnd, .var cr32, .imm 2, ()) fun p_ok =>
+    (.var hp, .var u, .var szAnd, .var cr32, .imm 2, ()) (fun p_ok =>
   Expr.jnz (.var p_ok.1)
     contOk
     (qBin64 (.add i64) (.var hp) (.imm 760) fun p_oom =>
      @Expr.store Val Cont [i32] i64 (.imm 1#64) p_oom
-       (Expr.jump Js_p2 (.var tk2, pshOom, .var i2, ())))
+       (Expr.jump Js_p2 (.var tk2, pshOom, .var i2, ())))) .auto
 
 private theorem ite_arrLensOk_watchPush_of_cong {h : FullHdr} {vs : ArrVals}
     (hl : ArrLensOk h congExtractItesArrs vs) : ArrLensOk h watchPushArrs vs := by

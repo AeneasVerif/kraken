@@ -149,7 +149,7 @@ private theorem condEq_pair2 {F_cur : List (List Nat)} {cv lit : Nat} {w1 w2 : B
 
 private abbrev ceqDedupAst (ceq u : BitVec 64) : Expr Val Cont [i64] :=
   @Expr.call Val Cont [i64] "kissat_congruence_u64_sort" [i64, i64] []
-    (.var ceq, .var u, ()) fun _ =>
+    (.var ceq, .var u, ()) (fun _ =>
     Expr.group (sig := [[i64, i64]])
       (fun Js => Blocks.cons (fun p5 =>
         qC64 .ult (.var p5.2.1) (.var u) fun p6 =>
@@ -178,7 +178,7 @@ private abbrev ceqDedupAst (ceq u : BitVec 64) : Expr Val Cont [i64] :=
                 Expr.jump Js1.1 (pq, ())))
               (Expr.jump Js1.1 (.var p5.1, ())))
           (Expr.ret (.var p5.1, ()))) Blocks.nil)
-      fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ())
+      fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ())) .auto
 
 private theorem ceq_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSort : Γ.Has "kissat_congruence_u64_sort" congU64SortSpec)
@@ -317,7 +317,7 @@ private abbrev ceqLoop1Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 
           fun Js =>
           @Expr.call Val Cont [i64] "kissat_congruence_bsearch_u64"
             [i64, i64, i64, i64] [.bool]
-            (.var cb, .var end0, .var end1, p28, ()) fun p29 =>
+            (.var cb, .var end0, .var end1, p28, ()) (fun p29 =>
           Expr.jnz (.var p29.1)
             (Expr.group (sig := [[i64]])
               (fun _Js6 => Blocks.cons (fun p => Expr.jump Js.1 (.var p.1, ())) Blocks.nil)
@@ -356,7 +356,7 @@ private abbrev ceqLoop1Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 
                   qC32 .ne p (.imm 0) fun c =>
                   Expr.jnz c (Expr.jump Jhi.1 (p23, ())) (Expr.jump Jhi.1 (p24, ())))
                 (Expr.jump JsE.1 (.var p19.1, ())))
-            (Expr.jump Js.1 (.var p19.1, ())))
+            (Expr.jump Js.1 (.var p19.1, ()))) .auto)
         (Expr.jump Jk (.var p19.1, ()))) Blocks.nil)
     fun Js5 => Expr.jump Js5.1 (.var u, .var i, ())
 
@@ -554,7 +554,7 @@ private abbrev ceqLoop2Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 
           fun Js =>
           @Expr.call Val Cont [i64] "kissat_congruence_bsearch_u64"
             [i64, i64, i64, i64] [.bool]
-            (.var cb, .var i, .var end0, p28, ()) fun p29 =>
+            (.var cb, .var i, .var end0, p28, ()) (fun p29 =>
           Expr.jnz (.var p29.1)
             (Expr.group (sig := [[i64]])
               (fun _Js6 => Blocks.cons (fun p => Expr.jump Js.1 (.var p.1, ())) Blocks.nil)
@@ -593,7 +593,7 @@ private abbrev ceqLoop2Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 
                   qC32 .ne p (.imm 0) fun c =>
                   Expr.jnz c (Expr.jump Jhi.1 (p24, ())) (Expr.jump Jhi.1 (p23, ())))
                 (Expr.jump JsE.1 (.var p19.1, ())))
-            (Expr.jump Js.1 (.var p19.1, ())))
+            (Expr.jump Js.1 (.var p19.1, ()))) .auto)
         (Expr.jump Jk (.var p19.1, ()))) Blocks.nil)
     fun Js5 => Expr.jump Js5.1 (.var u, .var end0, ())
 

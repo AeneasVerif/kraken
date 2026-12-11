@@ -277,7 +277,7 @@ private theorem flushTrail_bt_call_wp {Γ : Env} {X : XPost}
     (hJ1 : ∀ m1, (∃ h1 vs1, FtBtState F0 F_cur hp h0 ext vs0 h1 vs1 R m1) → j1 () m1) :
     wp Γ (fun _ _ => False) X
       (@Expr.call Val Cont [] "kissat_backtrack" [i64, i64] []
-        (Arg.var hp, Arg.imm 0#64, ()) fun _ => Expr.jump j1 ()) m := by
+        (Arg.var hp, Arg.imm 0#64, ()) (fun _ => Expr.jump j1 ()) .auto) m := by
   let _ := hm6
   c0_hcall hBt
   have hmv32 : h0.max_vars.toNat < 2 ^ 31 := by
@@ -438,7 +438,7 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           h'.fuel.toNat < h0.fuel.toNat)) →
       (FlushTrailM6Mem hp h' ext' vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (@Expr.call Val Cont [i64] "kissat_search_propagate" [i64] [i64] (Arg.var hp, ()) fun pr =>
+      (@Expr.call Val Cont [i64] "kissat_search_propagate" [i64] [i64] (Arg.var hp, ()) (fun pr =>
         ftLet (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var pr.1, Arg.imm 1#64, ()) fun c1 =>
         Expr.jnz (Arg.var c1.1)
           (@Expr.group Val Cont [i64] [[]] (fun _ =>
@@ -464,7 +464,7 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 ftLet (OpCode.cmp CmpOp.ne i64 Ty.bool rfl)
                   (Arg.var oom, Arg.imm 0#64, ()) fun c3 =>
                   Expr.jnz (Arg.var c3.1) (Expr.ret (Arg.imm 0#64, ()))
-                    (Expr.jump j2 ())))) m1 := by
+                    (Expr.jump j2 ())))) .auto) m1 := by
   c0_hcall hProp
   let Rpr := ArrSet h1 (flushTrailArrs.filter (· ∉ propSearchArrs)) vs1 ⋆ R
   have hm_pr : (PropSearchM6Mem hp h1 ext vs1 ⋆ Rpr) m1 := by

@@ -271,7 +271,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
-      (Arg.var hp, targ, ()) k) m := by
+      (Arg.var hp, targ, ()) k .auto) m := by
   have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
     (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
@@ -375,7 +375,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (pr, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_propagate_ignore" [i64, i64] [i64]
-      (Arg.var hp, iarg, ()) k) m := by
+      (Arg.var hp, iarg, ()) k .auto) m := by
   have hsub := propSearchArrs_sub_full
   refine wp_call_of_spec _ _ (hProp (hp, iarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
@@ -456,7 +456,7 @@ public theorem viv_rel_ded_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     work_stk1 := ws1', work_stk2 := ws2' } ⋆ R) m' →
       wp Γ Q X (k (olen, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_deduce" [i64, i32, i32, i32] [i32]
-      (Arg.var hp, carg, sarg, iarg, ()) k) m := by
+      (Arg.var hp, carg, sarg, iarg, ()) k .auto) m := by
   have hsub : vivDeduceArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hDed (hp, carg.val, sarg.val, iarg.val, ()) m _ X
     ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) e ⋆
@@ -552,7 +552,7 @@ public theorem viv_rel_commit_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (cr, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_commit" [i64, i32, i32, i32] [i64]
-      (Arg.var hp, carg, oarg, iarg, ()) k) m := by
+      (Arg.var hp, carg, oarg, iarg, ()) k .auto) m := by
   have hsub : vivCommitArrs ⊆ vivFullArrs := by decide
   refine wp_call_of_spec _ _ (hCommit (hp, carg.val, oarg.val, iarg.val, ()) m _ X
     ⟨F0, F_cur, e, h, vs, ArrSet h (vivFullArrs.filter (· ∉ vivCommitArrs)) vs ⋆ R,
@@ -648,7 +648,7 @@ public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_assign" [i64, i32, i32] []
-      (Arg.var hp, larg, rarg, ()) k) m := by
+      (Arg.var hp, larg, rarg, ()) k .auto) m := by
   have hAsg := assignArrSetSpec_of_spec vivFullArrs_nodup vivAssignArrs_sub_full hAssign
   obtain ⟨hnl1, hnl, hte_lt, hbd', hcfg', hlen', hw'⟩ :=
     viv_decide_assign (lit := larg.val) r.bounds r.lens r.core hlit hval0

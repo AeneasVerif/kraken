@@ -125,7 +125,7 @@ private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
   qC64 .ule (.var cnt) (.imm 1) fun p0 =>
   Expr.jnz p0 (Expr.ret (.var cnt, ()))
     (@Expr.call Val Cont [i64] "kissat_congruence_u64_sort" [i64, i64] []
-      (.var out, .var cnt, ()) fun _ =>
+      (.var out, .var cnt, ()) (fun _ =>
       Expr.group (sig := [[i64, i64]])
         (fun Js => Blocks.cons (fun p =>
           qC64 .ult (.var p.2.1) (.var cnt) fun p1 =>
@@ -154,7 +154,7 @@ private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
                   Expr.jump Js1.1 (pq, ())))
                 (Expr.jump Js1.1 (.var p.1, ())))
             (Expr.ret (.var p.1, ()))) Blocks.nil)
-        fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ()))
+        fun Js => Expr.jump Js.1 (.imm 1, .imm 1, ())) .auto)
 
 private theorem condbin_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSort : Γ.Has "kissat_congruence_u64_sort" congU64SortSpec)
