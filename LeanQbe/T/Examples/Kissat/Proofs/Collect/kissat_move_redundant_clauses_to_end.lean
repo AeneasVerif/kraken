@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_claus
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_buffered
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -31,6 +32,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 private theorem end_buf_post_to_end_post {h : FullHdr}
     {ar arPre arOut arTail scr scr' scrOut rsns rsns' : List (BitVec 32)} {vals : List (BitVec 8)}

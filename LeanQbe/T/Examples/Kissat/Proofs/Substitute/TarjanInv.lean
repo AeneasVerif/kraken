@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Pure pigeonhole helper: an injection `f : Fin k → Fin n` missing some `v < n` gives `k < n`. -/
 public theorem tarjan_inj_lt_of_missing {k n v : Nat} (f : Nat → Nat)

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Src.Extend
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_weaken_binary
 import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_weaken_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_extend_stack
@@ -25,6 +26,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Extend
 
 public theorem specs_sigs : Spec.Extend.specs.map SpecEntry.sig = Src.Extend.fns.map Fn.sig :=
@@ -41,5 +43,8 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Extend.fns Spec.Extend.s
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_stack_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_unpermute_model_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_wp Γ hStack hUnperm⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Extend.fns, Spec.Extend.specs, [], specs_sigs, Spec.Extend.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Extend

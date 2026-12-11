@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_collect_lit_rank
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches_range
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_rewatch_clauses_range
@@ -70,81 +70,6 @@ public theorem specs_nodup : (Spec.Collect.specs.map SpecEntry.name).Nodup := by
 
 public theorem specs_noExit : Spec.Collect.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Collect.specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [Spec.Collect.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact collectLitRankSpec_xfree
-  · exact flushBinaryWatchesRangeSpec_xfree
-  · exact rewatchClausesRangeSpec_xfree
-  · exact rewatchArenaImplSpec_xfree
-  · exact watchLargeClausesSpec_xfree
-  · exact flushLargeConnectedSpec_xfree
-  · exact flushLargeWatchesDedupSpec_xfree
-  · exact flushElimLargeClausesSpec_xfree
-  · exact flushBinaryWatchesImplSpec_xfree
-  · exact flushBinaryWatchesSpec_xfree
-  · exact sparseSweepClauseSpec_xfree
-  · exact rewatchArenaSpec_xfree
-  · exact movePass2Spec_xfree
-  · exact moveBufSpec_xfree
-  · exact moveEndSpec_xfree
-  · exact sparseCollectImplSpec_xfree
-  · exact markReasonsSpec_xfree
-  · exact sparseCollectReduceSpec_xfree
-  · exact sparseCollectSpec_xfree
-  · exact denseCollectSpec_xfree
-  · exact markReasonsSpec_xfree
-
-/-! ## 2. Canonical Table `Γ.Has` Projections -/
-
-public theorem has_collect_lit_rank {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_collect_lit_rank" collectLitRankSpec :=
-  SpecTable.has_at h 0 rfl collectLitRankSpec_xfree
-
-public theorem has_flush_binary_watches_range {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_flush_binary_watches_range" flushBinaryWatchesRangeSpec :=
-  SpecTable.has_at h 1 rfl flushBinaryWatchesRangeSpec_xfree
-
-public theorem has_rewatch_clauses_range {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_rewatch_clauses_range" rewatchClausesRangeSpec :=
-  SpecTable.has_at h 2 rfl rewatchClausesRangeSpec_xfree
-
-public theorem has_rewatch_arena_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_rewatch_arena_impl" rewatchArenaImplSpec :=
-  SpecTable.has_at h 3 rfl rewatchArenaImplSpec_xfree
-
-public theorem has_flush_binary_watches_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_flush_binary_watches_impl" flushBinaryWatchesImplSpec :=
-  SpecTable.has_at h 8 rfl flushBinaryWatchesImplSpec_xfree
-
-public theorem has_sparse_sweep_clause {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec :=
-  SpecTable.has_at h 10 rfl sparseSweepClauseSpec_xfree
-
-public theorem has_move_redundant_pass2 {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_move_redundant_pass2" movePass2Spec :=
-  SpecTable.has_at h 12 rfl movePass2Spec_xfree
-
-public theorem has_move_redundant_buffered {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_move_redundant_buffered" moveBufSpec :=
-  SpecTable.has_at h 13 rfl moveBufSpec_xfree
-
-public theorem has_move_redundant_clauses_to_end {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_move_redundant_clauses_to_end" moveEndSpec :=
-  SpecTable.has_at h 14 rfl moveEndSpec_xfree
-
-public theorem has_sparse_collect_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_sparse_collect_impl" sparseCollectImplSpec :=
-  SpecTable.has_at h 15 rfl sparseCollectImplSpec_xfree
-
-public theorem has_mark_reason_clauses_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
-    Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec :=
-  SpecTable.has_at h 16 rfl markReasonsSpec_xfree
-
-/-! ## 3. Canonical `21`-Function `SegCert` Assembly -/
-
 /-- Upward-only `SegCert` covering all `21` functions in `Src.Collect.fns`. -/
 public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   intro Γ hDeps hOwn
@@ -168,17 +93,28 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
     SpecTable.has_at hWt 7 rfl popWatchSpec_xfree
   have hFactorFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec :=
     SpecTable.has_at hWt 16 rfl (by unfold factorFlushLargeSpec; xfree)
-  have hRank := has_collect_lit_rank hOwn
-  have hFlushRange := has_flush_binary_watches_range hOwn
-  have hRewRange := has_rewatch_clauses_range hOwn
-  have hRewImpl := has_rewatch_arena_impl hOwn
-  have hFlushImpl := has_flush_binary_watches_impl hOwn
-  have hSweep := has_sparse_sweep_clause hOwn
-  have hPass2 := has_move_redundant_pass2 hOwn
-  have hBuf := has_move_redundant_buffered hOwn
-  have hMoveEnd := has_move_redundant_clauses_to_end hOwn
-  have hSparseImpl := has_sparse_collect_impl hOwn
-  have hMarkImpl := has_mark_reason_clauses_impl hOwn
+  have hRank : Γ.Has "kissat_collect_lit_rank" collectLitRankSpec :=
+    SpecTable.has_at hOwn 0 rfl collectLitRankSpec_xfree
+  have hFlushRange : Γ.Has "kissat_flush_binary_watches_range" flushBinaryWatchesRangeSpec :=
+    SpecTable.has_at hOwn 1 rfl flushBinaryWatchesRangeSpec_xfree
+  have hRewRange : Γ.Has "kissat_rewatch_clauses_range" rewatchClausesRangeSpec :=
+    SpecTable.has_at hOwn 2 rfl rewatchClausesRangeSpec_xfree
+  have hRewImpl : Γ.Has "kissat_rewatch_arena_impl" rewatchArenaImplSpec :=
+    SpecTable.has_at hOwn 3 rfl rewatchArenaImplSpec_xfree
+  have hFlushImpl : Γ.Has "kissat_flush_binary_watches_impl" flushBinaryWatchesImplSpec :=
+    SpecTable.has_at hOwn 8 rfl flushBinaryWatchesImplSpec_xfree
+  have hSweep : Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec :=
+    SpecTable.has_at hOwn 10 rfl sparseSweepClauseSpec_xfree
+  have hPass2 : Γ.Has "kissat_move_redundant_pass2" movePass2Spec :=
+    SpecTable.has_at hOwn 12 rfl movePass2Spec_xfree
+  have hBuf : Γ.Has "kissat_move_redundant_buffered" moveBufSpec :=
+    SpecTable.has_at hOwn 13 rfl moveBufSpec_xfree
+  have hMoveEnd : Γ.Has "kissat_move_redundant_clauses_to_end" moveEndSpec :=
+    SpecTable.has_at hOwn 14 rfl moveEndSpec_xfree
+  have hSparseImpl : Γ.Has "kissat_sparse_collect_impl" sparseCollectImplSpec :=
+    SpecTable.has_at hOwn 15 rfl sparseCollectImplSpec_xfree
+  have hMarkImpl : Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec :=
+    SpecTable.has_at hOwn 16 rfl markReasonsSpec_xfree
   simp only [Src.Collect.fns, Spec.Collect.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     trivial⟩
@@ -204,5 +140,8 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sparse_collect_wp Γ hSparseImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_collect_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_mark_reason_clauses_wp Γ hMarkImpl⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Collect.fns, Spec.Collect.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

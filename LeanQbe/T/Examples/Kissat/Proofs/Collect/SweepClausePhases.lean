@@ -1011,23 +1011,10 @@ public theorem sc_step_keep {h : FullHdr} {vs : ArrVals} {src dst old_sz new_sz 
 public theorem bv32_bit21_clear_pres (w : BitVec 32) :
     ((w &&& ~~~0x00200000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) ∧
     ((w &&& ~~~0x00200000#32) &&& 0x00800000#32) = (w &&& 0x00800000#32) ∧
-    ((w &&& ~~~0x00200000#32) &&& 0x00C80000#32) = (w &&& 0x00C80000#32) := by
-  refine ⟨?_, ?_, ?_⟩ <;> rw [BitVec.and_assoc] <;> rfl
+    ((w &&& ~~~0x00200000#32) &&& 0x00C80000#32) = (w &&& 0x00C80000#32) :=
+  Common.bv32_bit21_clear_pres3 w
 
-public theorem bv32_lt_highbit_iff (x : BitVec 32) :
-    x.toNat < 0x80000000 ↔ (x &&& 0x80000000#32) = 0#32 := by
-  refine ⟨fun hx => ?_, fun hand => ?_⟩
-  · have hx_eq : x = x &&& 0x7FFFFFFF#32 := BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl,
-        Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx])
-    have h1 := (bv32_mask_7fffffff_basic x).1; rwa [← hx_eq] at h1
-  · have h31 : x[31] = false := by
-      simpa [show (0x80000000#32)[31] = true from rfl] using congrArg (·[31]) hand
-    have htb := BitVec.getElem_eq_testBit_toNat (x := x) (i := 31) (by decide)
-    rw [h31] at htb
-    have hmod : (x.toNat / 2 ^ 31) % 2 = 0 := by
-      simpa [Nat.testBit, Nat.shiftRight_eq_div_pow] using htb.symm
-    have := x.isLt; omega
+export LeanQbe.T.Examples.Kissat.Proofs.Common (bv32_lt_highbit_iff)
 
 public theorem arenaClausesInv_zero {F_cur : List (List Nat)} {cv : Nat} {ar : List (BitVec 32)} :
     ArenaClausesInv F_cur cv 0 ar :=

@@ -437,3 +437,54 @@ open LeanQbe.T.Examples.Kissat.Spec
     expectedArrLen h .scratch_buf = h.scratch_cap.toNat := rfl
 
 end LeanQbe.T.Examples.Kissat.Spec.Dense
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Lib
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+
+/-! ## Shared `ArrLensOk`, `mergeArrVals`, and `M6ExtW2aRel` Combinators -/
+
+public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
+  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
+
+/-- Merge updated array contents on subset `sub` onto existing `ArrVals`. -/
+@[expose] public def mergeArrVals (sub : List ArrayFieldTag) (vs' vs : ArrVals) : ArrVals :=
+  ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
+
+public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
+    {a : ArrayFieldTag} (ha : a ∈ sub) : mergeArrVals sub vs' vs a = vs' a := by
+  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
+
+public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
+    {a : ArrayFieldTag} (ha : a ∉ sub) : mergeArrVals sub vs' vs a = vs a := by
+  unfold mergeArrVals; rw [ArrVals.get_ofFn]; simp [ha]
+
+public theorem mergeArrVals_eq_of_unowned {sub : List ArrayFieldTag} {vs vs' : ArrVals}
+    (hun : ∀ a, a ∉ sub → vs' a = vs a) : mergeArrVals sub vs' vs = vs' := by
+  apply ArrVals.ext; intro a
+  by_cases ha : a ∈ sub
+  · exact mergeArrVals_mem ha
+  · exact (mergeArrVals_not_mem ha).trans (hun a ha).symm
+
+public theorem arrLensOk_merge_sub_gen {as sub : List ArrayFieldTag} {h h' : FullHdr}
+    (hc : h.CfgEq h') {vs vs' : ArrVals}
+    (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h as vs) :
+    ArrLensOk h' as (mergeArrVals sub vs' vs) := fun a ha => by
+  by_cases hs : a ∈ sub
+  · rw [mergeArrVals_mem hs]; exact hl_sub a hs
+  · rw [mergeArrVals_not_mem hs, expectedArrLen_congr_hdr hc a]; exact hl_all a ha
+
+public theorem m6ExtW2aRel_refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
+  fun hi => ⟨hi, fun _ _ _ => rfl⟩
+
+public theorem m6ExtW2aRel_trans {e0 e1 e2 : List (BitVec 64)}
+    (h01 : M6ExtW2aRel e0 e1) (h12 : M6ExtW2aRel e1 e2) : M6ExtW2aRel e0 e2 :=
+  fun hi0 =>
+    let ⟨hi1, hp01⟩ := h01 hi0
+    let ⟨hi2, hp12⟩ := h12 hi1
+    ⟨hi2, fun k h1 h8 => (hp12 k h1 h8).trans (hp01 k h1 h8)⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Lib

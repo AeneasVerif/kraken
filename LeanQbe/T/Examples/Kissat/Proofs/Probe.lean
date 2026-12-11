@@ -14,7 +14,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe
@@ -429,12 +430,12 @@ private theorem transRed_implies_with {Γ : Env}
 
 private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec.Probe.specs) :
     ProbeFramedDeps Γ probeEmpFrame :=
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
-  have hDense : Γ.Sat Spec.Dense.specs := hDeps.left.left.left.left.left.right
-  have hPS : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.left.right
-  have hTrans : Γ.Sat Spec.Transitive.specs := hDeps.left.left.left.right
-  have hF64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
-  have hLim : Γ.Sat Spec.Limits.specs := hDeps.left.right
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
+  have hDense : Γ.Sat Spec.Dense.specs := by sat_proj hDeps
+  have hPS : Γ.Sat Spec.PropSearch.specs := by sat_proj hDeps
+  have hTrans : Γ.Sat Spec.Transitive.specs := by sat_proj hDeps
+  have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   { probeDt := probeDt_implies_hPres <| SpecTable.has_at hOwn 0 rfl (by xfree)
   , delaying := delaying_implies_hPres (Spec.Tiers.has_kissat_delaying hTiers)
   , reduceDelay := reduceDelay_implies_hPres (Spec.Tiers.has_kissat_reduce_delay hTiers)
@@ -471,11 +472,14 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
 public theorem cert : SegCert deps Src.Probe.fns Spec.Probe.specs := by
   intro Γ hDeps hOwn
   have pdeps := mkProbeDeps hDeps hOwn
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   simp only [Src.Probe.fns, Spec.Probe.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_probe_delta_ticks_wp Γ (Spec.Tiers.has_kissat_get_watermark hTiers)⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_probe_wp Γ pdeps⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Probe.fns, Spec.Probe.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_apply_core
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_imported_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_cone
@@ -41,6 +42,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Sweep
 
 /-- Small-footprint upstream specification table covering all `15` `extern` callees of
@@ -116,5 +118,8 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_sweep_variables_wp Γ hMaxV hDenseProp hOcc hSIn hSOut hSNext hCands hVar hFind⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_wp Γ hMaxV hVars⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Sweep.fns, Spec.Sweep.specs, deps, specs_sigs, Spec.Sweep.specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

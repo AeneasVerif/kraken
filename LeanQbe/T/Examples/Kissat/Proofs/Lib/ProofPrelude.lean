@@ -77,12 +77,8 @@ public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVa
 public theorem arrLensOk_ofFn_merge {h h' : FullHdr} {sub as : List ArrayFieldTag}
     {vs vs' : ArrVals} (hcfg : h.CfgEq h')
     (hlen_as : ArrLensOk h as vs) (hlen_sub : ArrLensOk h' sub vs') :
-    ArrLensOk h' as (ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a) := by
-  intro a ha
-  rw [ArrVals.get_ofFn]
-  by_cases hmem : a ∈ sub
-  · simp only [hmem, ↓reduceIte]; exact hlen_sub a hmem
-  · simp only [hmem, ↓reduceIte]; exact (hlen_as a ha).trans (expectedArrLen_congr_hdr hcfg a).symm
+    ArrLensOk h' as (ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a) :=
+  arrLensOk_merge_sub_gen hcfg hlen_sub hlen_as
 
 public theorem arrSet_congr_hdr_vals {h h' : FullHdr} {as : List ArrayFieldTag}
     {vs vs' : ArrVals} (hc : h.CfgEq h') (heq : ∀ a ∈ as, vs' a = vs a) :

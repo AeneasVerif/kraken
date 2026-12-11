@@ -42,7 +42,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Expanded `10`-array heap footprint of `kissat_determine_representatives`. -/
 public abbrev TarjanSccOpen (F : SubstExtraFrame) (hp : BitVec 64) (h0 h : FullHdr)
@@ -406,8 +406,8 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 BitVec.eq_of_toNat_eq (by grind)
               have hdsp1 : (dsp + 1#64).toNat = dsp.toNat + 1 := bv64_add1_toNat (by omega)
               have htc_i : (h3.tmp_cnt * 4#64).toNat / 4 = h3.tmp_cnt.toNat :=
-                bv64_mul4_div4 h3.tmp_cnt (by omega)
-              have hdsp_i : (dsp * 4#64).toNat / 4 = dsp.toNat := bv64_mul4_div4 dsp (by omega)
+                bv64_mul4_div4 (by omega)
+              have hdsp_i : (dsp * 4#64).toNat / 4 = dsp.toNat := bv64_mul4_div4 (by omega)
               have hpk_ws : pk_ws = vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) := pk_ws_h
               have hpk_ws_l : pk_ws.length = 2 * h0.max_vars.toNat := by rw [hpk_ws]; exact hdp_l
               sym =>
@@ -740,7 +740,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
             Nat.le_trans hd3.dsp_le (Nat.le_trans hd3.top_le hd3.reached_le)
           have hdsp_i : ((dsp - 1#64) * 4#64).toNat / 4 = dsp.toNat - 1 := by
-            rw [bv64_mul4_div4 _ (by rw [hdsp_sub]; omega), hdsp_sub]
+            rw [bv64_mul4_div4 (by rw [hdsp_sub]; omega), hdsp_sub]
           have hlt_stk2 : dsp.toNat - 1 < vs3.work_stk2.length := by omega
           let lit := vs3.work_stk2[dsp.toNat - 1]'hlt_stk2
           have hlit_get : lit = vs3.work_stk2[dsp.toNat - 1]?.getD 0#32 := by
@@ -896,7 +896,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                       (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
                         rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
                       4#64).toNat / 4]'(by
-                        rw [hlit_i4, bv64_mul4_div4 _ (by rw [hshl_1]; omega), hshl_1]; omega)) +
+                        rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega)) +
                     BitVec.setWidth 64 (vs3.wsort[((dsp - 1#64) * 4#64).toNat / 4]'(by
                       rw [hdsp_i]; omega))) * 4#64).toNat / 4 =
                     watchOff vs0.watch_vec (lit.toNat ^^^ 1) + pos32.toNat := by
@@ -904,16 +904,16 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
                           rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
                         4#64).toNat / 4]'(by
-                          rw [hlit_i4, bv64_mul4_div4 _ (by rw [hshl_1]; omega), hshl_1]; omega) =
+                          rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega) =
                       vs3.watch_vec[2 * (lit.toNat ^^^ 1)]'(by omega) :=
                     getElem_congr_idx _ _ (by
-                      rw [hlit_i4, bv64_mul4_div4 _ (by rw [hshl_1]; omega), hshl_1])
+                      rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1])
                   rw [ho, hpos_i4]; grind
                 have hw0_get : vs3.watch_stk[((BitVec.setWidth 64 (vs3.watch_vec[(BitVec.setWidth 64
                       (vs3.work_stk2[((dsp - 1#64) * 4#64).toNat / 4]'(by
                         rw [hdsp_i]; omega) ^^^ 1#32) <<< (1 : Nat) *
                       4#64).toNat / 4]'(by
-                        rw [hlit_i4, bv64_mul4_div4 _ (by rw [hshl_1]; omega), hshl_1]; omega)) +
+                        rw [hlit_i4, bv64_mul4_div4 (by rw [hshl_1]; omega), hshl_1]; omega)) +
                     BitVec.setWidth 64 (vs3.wsort[((dsp - 1#64) * 4#64).toNat / 4]'(by
                       rw [hdsp_i]; omega))) * 4#64).toNat / 4]'(by
                         rw [hidx_f]; exact hidx_lt) = w0 :=
