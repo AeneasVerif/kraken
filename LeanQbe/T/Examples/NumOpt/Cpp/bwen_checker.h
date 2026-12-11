@@ -884,18 +884,15 @@ BWEN_FN f64 bwen_sgl_bisect_alpha(const BwenProb *prob, u64 g,
  * using outward-rounded rescaling (plus Kaczmarz half-space projection for
  * unbounded zero-lambda NNLS-style coordinates).
  */
-BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
-                                              const f64 *r, f64 *theta_out,
-                                              BwenCertOut *out) {
+/*
+ * Phase 1 of dual rescaling: cyclic Kaczmarz half-space projection for
+ * unbounded zero-lambda coordinates (e.g., NNLS). Mutates theta_out[0..n-1]
+ * and out->tmp_{lo,hi} in place.
+ */
+BWEN_FN void bwen_rescale_kaczmarz_project(const BwenProb *prob,
+                                           f64 *theta_out,
+                                           BwenCertOut *out) {
   u64 n = prob->n;
-  u64 p = prob->p;
-  u64 i = 0ULL;
-  while (i < n) {
-    if (!iv_is_finite(r[i])) { return false; }
-    theta_out[i] = r[i];
-    i = i + 1ULL;
-  }
-
   /* Check for unbounded zero-lambda coordinates (e.g., NNLS) needing projection */
   bool has_zero_lam_unb = false;
   u64 ng = bwen_eff_n_groups(prob);
@@ -980,6 +977,19 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
       sw = sw + 1u;
     }
   }
+}
+
+/*
+ * Phase 2 of dual rescaling: compute certified maximal feasible scaling factor
+ * alpha in [0, 1] (and optimal line-search alpha when all blocks have Omega_g^* == 0).
+ * Read-only on theta_out; uses out->tmp_{lo,hi} as scratch.
+ */
+BWEN_FN f64 bwen_rescale_compute_alpha(const BwenProb *prob,
+                                       const f64 *theta_out,
+                                       BwenCertOut *out) {
+  u64 n = prob->n;
+  u64 p = prob->p;
+  u64 ng = bwen_eff_n_groups(prob);
 
   /* Check if all blocks have Omega_g^* == 0 on dual domain (allows optimal alpha) */
   bool pure_zero_conj = true;
@@ -993,7 +1003,7 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
     }
     j = j + 1ULL;
   }
-  g = 0ULL;
+  u64 g = 0ULL;
   while (g < ng && pure_zero_conj) {
     if (bwen_grp_kind(prob, g) == BWEN_KIND_ELITIST && bwen_grp_weight(prob, g) > 0.0) {
       pure_zero_conj = false;
@@ -1050,7 +1060,7 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
     /* Maximize D(a * theta) = a * <y, theta> - 0.5 * a^2 * ||theta||^2 on [0, alpha] */
     f64 yt = 0.0;
     f64 tt = 0.0;
-    i = 0ULL;
+    u64 i = 0ULL;
     while (i < n) {
       yt = yt + prob->y[i] * theta_out[i];
       tt = tt + theta_out[i] * theta_out[i];
@@ -1067,6 +1077,22 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
       alpha = 0.0;
     }
   }
+  return alpha;
+}
+
+BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
+                                        const f64 *r, f64 *theta_out,
+                                        BwenCertOut *out) {
+  u64 n = prob->n;
+  u64 i = 0ULL;
+  while (i < n) {
+    if (!iv_is_finite(r[i])) { return false; }
+    theta_out[i] = r[i];
+    i = i + 1ULL;
+  }
+
+  bwen_rescale_kaczmarz_project(prob, theta_out, out);
+  f64 alpha = bwen_rescale_compute_alpha(prob, theta_out, out);
 
   i = 0ULL;
   while (i < n) {

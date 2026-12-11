@@ -332,7 +332,6 @@ public theorem bwen_sgl_term_sq_wp (Γ : Env)
       · fsteps
     · fsteps
 
-set_option maxHeartbeats 1200000 in
 /-- `bwen_sgl_bisect_alpha` satisfies `bwenSglBisectAlphaSpec` (memory-safe & terminating). -/
 public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec)
@@ -380,7 +379,8 @@ public theorem bwen_sgl_bisect_alpha_wp (Γ : Env)
             have hg01 : g0.toNat ≤ g1.toNat := by omega
             have hg1p : g1.toNat ≤ P.p := by omega
             refine wp_loop_inv (ts := [f64, .bool, i64])
-              (fun (_, _, j, ()) ml => j.toNat ≤ g1.toNat ∧
+              (fun (_, _, j, ()) ml =>
+                j.toNat ≤ g1.toNat ∧
                 ∃ outL, SglFlat probPtr thetaPtr outPtr ps pb thetaWs outL R ml)
               (fun (_, _, j, ()) _ => g1.toNat - j.toNat)
               (fun J1 hJ1 => ?_) (fun J1 (sqHi, anyLam, j, ()) ml hinv1 ih1 => ?_)

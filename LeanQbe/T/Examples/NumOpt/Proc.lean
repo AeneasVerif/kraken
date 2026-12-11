@@ -23,11 +23,11 @@ Packages BOTH verified NumOpt C0 modules as arch-free `QbeUnit`s, `@[interp_real
 `NativeProc`s compatible with BOTH `InterpVM` AND closed x86-64 `byteSem` JIT
 (`LeanQbe.Attest.runExec`):
 
-1. **`bwenCheckerUnit` / `bwenCheckerProc` / `bwenCheckerOutProc`** (`31` verified functions):
+1. **`bwenCheckerUnit` / `bwenCheckerProc` / `bwenCheckerOutProc`** (`39` verified functions):
    - `bwen_checker_duality_sound`: returning `1#64` proves BOTH Tier-1 `BwenProblem` optimality
      gap + universal dual sphere AND Tier-2 Elitist/Group-SGL weak-duality optimality gap
      (`≤ gap_hi ≤ tol`).
-2. **`bwenVerifiedSolverUnit` / `bwenVerifiedSolverProc`** (`47` verified functions):
+2. **`bwenVerifiedSolverUnit` / `bwenVerifiedSolverProc`** (`55` verified functions):
    - `bwen_vsolv_duality_sound`: returning `1#64` proves the returned `beta` in
      `work[64..64+8*p)` achieves BOTH Tier-1 optimality gap + universal dual sphere AND Tier-2
      weak-duality optimality gap (`≤ gap_hi ≤ tol`).
@@ -52,7 +52,7 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit`s & `@[interp_realization]`s -/
 
-/-- Closed verified 31-function QBE unit for `iv64.h` + `bwen_checker.h`. -/
+/-- Closed verified 39-function QBE unit for `iv64.h` + `bwen_checker.h`. -/
 @[expose] public def bwenCheckerUnit : QbeUnit :=
   ⟨Src.Checker.bwenCheckerMod, bwenCheckerEnv, bwenCheckerModule_ok⟩
 
@@ -61,7 +61,7 @@ open LeanQbe.T.Examples.GrindCheckers.Common
     InterpRealization bwenCheckerUnit :=
   InterpRealization.ofUnit bwenCheckerUnit rfl
 
-/-- Closed verified 47-function QBE unit for `iv64.h` + `bwen_checker.h` +
+/-- Closed verified 55-function QBE unit for `iv64.h` + `bwen_checker.h` +
 `bwen_verified_solver.h`. -/
 @[expose] public def bwenVerifiedSolverUnit : QbeUnit :=
   ⟨Src.VerifiedSolver.bwenVerifiedSolverMod, bwenVerifiedSolverEnv, bwenVerifiedSolverModule_ok⟩

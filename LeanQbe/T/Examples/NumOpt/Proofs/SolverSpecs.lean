@@ -13,7 +13,7 @@ meta import LeanQbe.T.Frontend.C0.ProjectElab
 /-!
 # `NumOpt.Proofs.SolverSpecs`: Hoisted Canonical Specs for All 16 VerifiedSolver Functions
 
-Decouples all 10 parallel `Proofs/Solver/*` leaves from each other and reuses the entire 31-fn
+Decouples all 10 parallel `Proofs/Solver/*` leaves from each other and reuses the entire 39-fn
 `CheckerSpecs` prefix verbatim via `bwenVerifiedSolverFns_eq`:
 1. Struct & heap models: `BwenVsolvCfgStruct/Mem` (`32` B), `BwenVsolvStateStruct/Mem` (`168` B),
    `VsolvBufs`, `VsolvBufsWf`, `VsolvStateMem` (zero `extra_pool`, zero `ws_list`!).
@@ -623,7 +623,7 @@ def bwenVsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] 
               bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 = BitVec.ofNat 64 P.n) →
         Q (rc, ()) m'
 
-/-! ## 3. Canonical Segment Lists, Environment, & Prefix Sharing (`47` Functions) -/
+/-! ## 3. Canonical Segment Lists, Environment, & Prefix Sharing (`55` Functions) -/
 
 def verifiedSolverFns : List Fn :=
   [bwen_vsolv_work_bytes, bwen_vsolv_dot, bwen_vsolv_axpy,

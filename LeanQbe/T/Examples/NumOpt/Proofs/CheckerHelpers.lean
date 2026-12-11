@@ -6,7 +6,13 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 import Init.Grind
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 
 /-!
 # `NumOpt.Proofs.CheckerHelpers`: Shared Pure & Framing Lemmas for Checker Leaves
@@ -22,14 +28,19 @@ Shared zero-duplication lemmas imported by all parallel `Proofs/Checker/*` leave
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
+set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC FC.Head LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 public section
 
@@ -67,13 +78,6 @@ theorem bwenProbBytesSize_lt_2_60 (n p ng : Nat) :
     have hng : ng ≤ p := by omega
     have hnp : n * p ≤ 1048576 * 1048576 := Nat.mul_le_mul hn hp
     split <;> omega
-
-theorem bwenProbBytesSize_mod8 (n p ng : Nat) :
-    bwenProbBytesSize n p ng % 8 = 0 := by
-  unfold bwenProbBytesSize bwenWireHdrBytes bwenAlign8
-  split
-  · rfl
-  · dsimp only; split <;> omega
 
 theorem bwenAlign8_div8_mul8 (x : Nat) : (bwenAlign8 x / 8) * 8 = bwenAlign8 x := by
   unfold bwenAlign8; omega
@@ -786,6 +790,445 @@ theorem normSq_col_eq {n n' : Nat} (hn : n' = n)
     (hx : ∀ i : Fin n', f64ValRat (colWs.getD i.val 0#64) = xCol ⟨i.val, by omega⟩) :
     normSq (fun i : Fin n' => f64ValRat (colWs.getD i.val 0#64)) = normSq xCol := by
   subst hn; unfold normSq; exact finSum_congr fun i => by dsimp only; rw [hx i]
+
+/-! ## 5. Protected Spatial Shield, CertOut Tmp Split, Column Slice & Group Accessors -/
+
+/-- Protected opaque spatial wrapper registered with `FC.registerProtectedSpatialHead` in
+`Proofs.Tactics` so `framecalc` keeps untouched heap regions collapsed to a single atom. -/
+@[expose] def Shield (P : Mem 64 → Prop) : Mem 64 → Prop := P
+
+theorem shield_intro {P : Mem 64 → Prop} {m : Mem 64} (h : P m) : Shield P m := h
+theorem shield_elim {P : Mem 64 → Prop} {m : Mem 64} (h : Shield P m) : P m := h
+
+/-- Canonical `BwenCertOutMem` split isolating `tmp_lo` (+32) and `tmp_hi` (+40) while shielding
+the remaining 7 words. -/
+theorem bwenCertOutMem_split_tmp (outPtr : BitVec 64) (s : BwenCertOutStruct) :
+    BwenCertOutMem outPtr s =
+      (cell64 (outPtr + 32#64) s.tmp_lo ⋆ cell64 (outPtr + 40#64) s.tmp_hi ⋆
+        Shield (array64 outPtr [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
+                array64 (outPtr + 48#64) [s.certified, s.screenedCount, s.errCode])) := by
+  unfold BwenCertOutMem BwenCertOutStruct.toWords Shield
+  have h1 := array64_split_at outPtr
+    [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi, s.tmp_lo, s.tmp_hi,
+     s.certified, s.screenedCount, s.errCode] 4 (by simp)
+  have h2 := array64_split_add outPtr
+    [s.tmp_lo, s.tmp_hi, s.certified, s.screenedCount, s.errCode] 4 2 (by simp)
+  rw [h1]
+  change (array64 outPtr [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
+    array64 (outPtr + BitVec.ofNat 64 (8 * 4))
+      [s.tmp_lo, s.tmp_hi, s.certified, s.screenedCount, s.errCode]) = _
+  rw [h2]
+  change (array64 outPtr [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
+    (array64 (outPtr + 32#64) [s.tmp_lo, s.tmp_hi] ⋆
+     array64 (outPtr + 48#64) [s.certified, s.screenedCount, s.errCode])) = _
+  have hpair : array64 (outPtr + 32#64) [s.tmp_lo, s.tmp_hi] =
+      (cell64 (outPtr + 32#64) s.tmp_lo ⋆ cell64 (outPtr + 40#64) s.tmp_hi) := by
+    simp only [array64, sep_emp, BitVec.add_assoc]; rfl
+  rw [hpair]; ac_rfl
+
+theorem bwenCertOutMem_join_tmp (outPtr : BitVec 64) (s : BwenCertOutStruct)
+    (lo' hi' : BitVec 64) :
+    (cell64 (outPtr + 32#64) lo' ⋆ cell64 (outPtr + 40#64) hi' ⋆
+      Shield (array64 outPtr [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
+              array64 (outPtr + 48#64) [s.certified, s.screenedCount, s.errCode])) =
+      BwenCertOutMem outPtr { s with tmp_lo := lo', tmp_hi := hi' } :=
+  (bwenCertOutMem_split_tmp outPtr { s with tmp_lo := lo', tmp_hi := hi' }).symm
+
+theorem col_addr_eq {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
+    ps.pX + j * ps.n * 8#64 = ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n)) := by
+  have hPn : ps.n.toNat = P.n := hVal.1
+  have hnM : P.n ≤ bwenMaxDim := P.hn.2
+  have hpM : P.p ≤ bwenMaxDim := P.hp.2
+  unfold bwenMaxDim at hnM hpM
+  congr 1; apply BitVec.eq_of_toNat_eq
+  have hjnLt : j.toNat * P.n < 2 ^ 41 := by
+    have := Nat.mul_le_mul (show j.toNat ≤ 1048576 by omega) hnM; omega
+  rw [BitVec.toNat_mul, BitVec.toNat_mul, hPn, show (8#64 : BitVec 64).toNat = 8 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega), Nat.mul_comm 8]
+
+theorem col_fit {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
+    j.toNat * P.n + P.n ≤ pb.xWs.length := by
+  have hxL : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
+  have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n (by omega)
+  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p] at h1; omega
+
+theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {P : UnifiedProb} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (ProbMem probPtr ps pb ⋆ R) m)
+    (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
+    ∃ Ra, (array64 (ps.pX + j * ps.n * 8#64) ((pb.xWs.drop (j.toNat * P.n)).take P.n) ⋆ Ra) m := by
+  rw [col_addr_eq hVal hj]
+  unfold ProbMem at hm
+  rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)] at hm
+  refine ⟨BwenProbMem probPtr ps ⋆
+    array64 ps.pX (pb.xWs.take (j.toNat * P.n)) ⋆
+    array64 (ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n + P.n)))
+      (pb.xWs.drop (j.toNat * P.n + P.n)) ⋆
+    array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+    (if ps.nGroups = 0#64 then emp
+     else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+          array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by ac_rfl)⟩
+
+theorem gPtr_le_of_le (P : UnifiedProb)
+    (a b : Fin ((if P.ng == 0 then 1 else P.ng) + 1)) (hab : a.val ≤ b.val) :
+    P.gPtr a ≤ P.gPtr b := by
+  have aux : ∀ d i : Nat, (hi : i + d < (if P.ng == 0 then 1 else P.ng) + 1) →
+      P.gPtr ⟨i, by omega⟩ ≤ P.gPtr ⟨i + d, hi⟩ := by
+    intro d
+    induction d with
+    | zero => intro i _; exact Nat.le_refl _
+    | succ d ih =>
+      intro i hi
+      exact Nat.le_trans (ih i (by omega))
+        (Nat.le_of_lt (P.hgPtrMono ⟨i + d, by omega⟩))
+  have hb := b.isLt
+  have h := aux (b.val - a.val) a.val (by omega)
+  have heq : (⟨a.val + (b.val - a.val), by omega⟩ :
+      Fin ((if P.ng == 0 then 1 else P.ng) + 1)) = b :=
+    Fin.ext (by dsimp only; omega)
+  rwa [heq] at h
+
+theorem gPtr_bounds (P : UnifiedProb) (g : Nat) (hg : g < P.effNg) :
+    P.g0 ⟨g, hg⟩ < P.g1 ⟨g, hg⟩ ∧ P.g1 ⟨g, hg⟩ ≤ P.p := by
+  unfold UnifiedProb.g0 UnifiedProb.g1
+  refine ⟨P.hgPtrMono ⟨g, hg⟩, ?_⟩
+  have hle := gPtr_le_of_le P (⟨g, hg⟩ : Fin P.effNg).succ
+    ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ (by
+      unfold UnifiedProb.effNg at hg; dsimp only [Fin.succ]; omega)
+  rwa [P.hgPtrLast] at hle
+
+theorem valid_ng_pos {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    (hVal : ValidatedProb ps pb P) (hne : ps.nGroups ≠ 0#64) : P.ng > 0 := by
+  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
+  cases h : P.ng with
+  | zero => exact absurd (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl)) hne
+  | succ _ => exact Nat.succ_pos _
+
+theorem valid_effNg {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    (hVal : ValidatedProb ps pb P) :
+    (ps.nGroups = 0#64 → (1#64 : BitVec 64).toNat = P.effNg) ∧
+    (ps.nGroups ≠ 0#64 → ps.nGroups.toNat = P.effNg) := by
+  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
+  constructor
+  · intro h0
+    have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
+    unfold UnifiedProb.effNg; simp [hP0]
+  · intro hne
+    have hPpos := valid_ng_pos hVal hne
+    have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
+    unfold UnifiedProb.effNg; simp [hneB, hPng]
+
+theorem valid_grp_g0 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg) :
+    (ps.nGroups = 0#64 → (0#64 : BitVec 64).toNat = P.g0 ⟨g.toNat, hg⟩) ∧
+    (ps.nGroups ≠ 0#64 →
+      g.toNat < pb.gPtrWs.length ∧
+      (pb.gPtrWs.getD g.toNat 0#32).toNat = P.g0 ⟨g.toNat, hg⟩) := by
+  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
+  constructor
+  · intro h0
+    have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
+    have hg0 : g.toNat = 0 := by
+      unfold UnifiedProb.effNg at hg
+      simp only [hP0, beq_self_eq_true, ↓reduceIte] at hg; omega
+    unfold UnifiedProb.g0
+    have hfin : (⟨g.toNat, hg⟩ : Fin P.effNg).castSucc = ⟨0, Nat.zero_lt_succ _⟩ :=
+      Fin.ext (by simp [hg0])
+    rw [hfin, P.hgPtr0]; rfl
+  · intro hne
+    have hPpos := valid_ng_pos hVal hne
+    have hlen := (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
+    have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
+    have hglt : g.toNat < P.ng := by
+      unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
+    exact ⟨by omega,
+      (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
+        (⟨g.toNat, hg⟩ : Fin P.effNg).castSucc⟩
+
+theorem valid_grp_g1 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg) :
+    (ps.nGroups = 0#64 → ps.p.toNat = P.g1 ⟨g.toNat, hg⟩) ∧
+    (ps.nGroups ≠ 0#64 →
+      g.toNat + 1 < pb.gPtrWs.length ∧
+      (pb.gPtrWs.getD (g.toNat + 1) 0#32).toNat = P.g1 ⟨g.toNat, hg⟩) := by
+  have hPp : ps.p.toNat = P.p := hVal.2.1
+  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
+  constructor
+  · intro h0
+    have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
+    have hg0 : g.toNat = 0 := by
+      unfold UnifiedProb.effNg at hg
+      simp only [hP0, beq_self_eq_true, ↓reduceIte] at hg; omega
+    unfold UnifiedProb.g1
+    have hfin : (⟨g.toNat, hg⟩ : Fin P.effNg).succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
+      apply Fin.ext; unfold UnifiedProb.effNg
+      simp only [hP0, beq_self_eq_true, ↓reduceIte, Fin.val_succ, hg0]
+    rw [hfin, P.hgPtrLast, hPp]
+  · intro hne
+    have hPpos := valid_ng_pos hVal hne
+    have hlen := (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
+    have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
+    have hglt : g.toNat < P.ng := by
+      unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
+    exact ⟨by omega,
+      (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
+        (⟨g.toNat, hg⟩ : Fin P.effNg).succ⟩
+
+theorem valid_grp_lens {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hne : ps.nGroups ≠ 0#64) :
+    g.toNat < P.ng ∧ g.toNat < pb.gPtrWs.length ∧ g.toNat + 1 < pb.gPtrWs.length ∧
+    g.toNat < pb.gKindWs.length ∧ g.toNat < pb.gWws.length ∧
+    (g + 1#64).toNat = g.toNat + 1 ∧
+    (pb.gPtrWs.getD g.toNat 0#32).toNat = P.g0 ⟨g.toNat, hg⟩ ∧
+    (pb.gPtrWs.getD (g.toNat + 1) 0#32).toNat = P.g1 ⟨g.toNat, hg⟩ := by
+  have hPpos := valid_ng_pos hVal hne
+  have hlens := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos
+  have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
+  have hglt : g.toNat < P.ng := by
+    unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
+  have hpM := P.hp.2; have hngP := P.hng
+  have hadd : (g + 1#64).toNat = g.toNat + 1 :=
+    bv64_add1_toNat g (by unfold bwenMaxDim at hpM; omega)
+  exact ⟨hglt, by omega, by omega, by omega, by omega, hadd,
+    ((valid_grp_g0 hVal hg).2 hne).2, ((valid_grp_g1 hVal hg).2 hne).2⟩
+
+theorem probMem_view_hdr {probPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {F : Mem 64 → Prop} {m : Mem 64} (hm : (ProbMem probPtr ps pb ⋆ F) m) :
+    ∃ R', (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆ Shield R') m := by
+  unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
+  exact ⟨array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+    array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+    (if ps.nGroups = 0#64 then emp
+     else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+          array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+          array64 ps.pGroupW pb.gWws) ⋆ F,
+    sep_cast hm (by unfold Shield; ac_rfl)⟩
+
+theorem probMem_view_grp_pos {probPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {F : Mem 64 → Prop} {m : Mem 64} (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hne : ps.nGroups ≠ 0#64) :
+    ∃ R', (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+      array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+      array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+      array64 ps.pGroupW pb.gWws ⋆ Shield R') m := by
+  unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
+  rw [ite_eq_right hne] at hm
+  exact ⟨array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+    array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆ F,
+    sep_cast hm (by unfold Shield; ac_rfl)⟩
+
+/-- Frame-polymorphic WP combinator for inline `bwen_grp_start(prob, g)`. -/
+theorem wp_bwen_grp_start {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {F : Mem 64 → Prop} {m : Mem 64} {k : Tup Cont [[i64]] → Tup Val [i64] → Expr Val Cont rs}
+    (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hk : ∀ (J : Cont [i64]) (g0 : BitVec 64), g0.toNat = P.g0 ⟨g.toNat, hg⟩ →
+      wp Γ Q X (k (J, ()) (g0, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
+        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+        .load i64 (Arg.var p.fst) fun ld =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+        .jnz (Arg.var p.fst)
+          (.jump Js.fst (Arg.imm 0, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
+           .load i64 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 4, ())) fun p =>
+           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+           .load i32 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
+           .jump Js.fst (Arg.var p.fst, ())))) m := by
+  refine wp_join_same (fun (g0, ()) => g0.toNat = P.g0 ⟨g.toNat, hg⟩)
+    (fun J (g0, ()) h => hk J g0 h) (fun J hJ => ?_)
+  by_cases hng0 : ps.nGroups = 0#64
+  · obtain ⟨_, hH⟩ := probMem_view_hdr hm
+    sym => fsteps; tactic => exact (valid_grp_g0 hVal hg).1 hng0
+  · obtain ⟨_, h1, _, _, _, _, hEq, _⟩ := valid_grp_lens hVal hg hng0
+    obtain ⟨_, hmP⟩ := probMem_view_grp_pos hm hng0
+    sym =>
+      fsteps
+      tactic =>
+        rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl]
+        exact hEq
+
+/-- Frame-polymorphic WP combinator for inline `bwen_grp_end(prob, g)`. -/
+theorem wp_bwen_grp_end {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {F : Mem 64 → Prop} {m : Mem 64} {k : Tup Cont [[i64]] → Tup Val [i64] → Expr Val Cont rs}
+    (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hk : ∀ (J : Cont [i64]) (g1 : BitVec 64), g1.toNat = P.g1 ⟨g.toNat, hg⟩ →
+      wp Γ Q X (k (J, ()) (g1, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
+        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+        .load i64 (Arg.var p.fst) fun ld =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+        .jnz (Arg.var p.fst)
+          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 8, ())) fun p =>
+           .load i64 (Arg.var p.fst) fun ld =>
+           .jump Js.fst (Arg.var ld, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
+           .load i64 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.add i64) (Arg.var g, Arg.imm 1, ())) fun p =>
+           .let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+           .load i32 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
+           .jump Js.fst (Arg.var p.fst, ())))) m := by
+  refine wp_join_same (fun (g1, ()) => g1.toNat = P.g1 ⟨g.toNat, hg⟩)
+    (fun J (g1, ()) h => hk J g1 h) (fun J hJ => ?_)
+  by_cases hng0 : ps.nGroups = 0#64
+  · obtain ⟨_, hH⟩ := probMem_view_hdr hm
+    sym => fsteps; tactic => exact (valid_grp_g1 hVal hg).1 hng0
+  · obtain ⟨_, _, h2, _, _, hadd, _, hEq⟩ := valid_grp_lens hVal hg hng0
+    obtain ⟨_, hmP⟩ := probMem_view_grp_pos hm hng0
+    sym =>
+      fsteps
+      tactic =>
+        rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl]
+        exact hEq
+
+/-- Frame-polymorphic WP combinator for inline `bwen_grp_kind(prob, g)`. -/
+theorem wp_bwen_grp_kind {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {F : Mem 64 → Prop} {m : Mem 64} {k : Tup Cont [[i32]] → Tup Val [i32] → Expr Val Cont rs}
+    (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hk : ∀ (J : Cont [i32]) (kd : BitVec 32), wp Γ Q X (k (J, ()) (kd, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
+        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+        .load i64 (Arg.var p.fst) fun ld =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+        .jnz (Arg.var p.fst)
+          (.jump Js.fst (Arg.imm 0, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 88, ())) fun p =>
+           .load i64 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 4, ())) fun p =>
+           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+           .load i32 (Arg.var p.fst) fun ld =>
+           .jump Js.fst (Arg.var ld, ())))) m := by
+  refine wp_join_same_uncond (fun J (kd, ()) => hk J kd) (fun J hJ => ?_)
+  by_cases hng0 : ps.nGroups = 0#64
+  · obtain ⟨_, hH⟩ := probMem_view_hdr hm; sym => fsteps
+  · obtain ⟨_, _, _, h3, _, _, _, _⟩ := valid_grp_lens hVal hg hng0
+    obtain ⟨_, hmP⟩ := probMem_view_grp_pos hm hng0; sym => fsteps
+
+/-- Frame-polymorphic WP combinator for inline `bwen_grp_weight(prob, g)`. -/
+theorem wp_bwen_grp_weight {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {F : Mem 64 → Prop} {m : Mem 64} {k : Tup Cont [[f64]] → Tup Val [f64] → Expr Val Cont rs}
+    (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hk : ∀ (J : Cont [f64]) (gw : BitVec 64), wp Γ Q X (k (J, ()) (gw, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[f64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
+        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+        .load i64 (Arg.var p.fst) fun ld =>
+        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+        .jnz (Arg.var p.fst)
+          (.jump Js.fst (Arg.imm 0, ()))
+          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 96, ())) fun p =>
+           .load i64 (Arg.var p.fst) fun ld =>
+           .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 8, ())) fun p =>
+           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+           .load f64 (Arg.var p.fst) fun ld =>
+           .jump Js.fst (Arg.var ld, ())))) m := by
+  refine wp_join_same_uncond (fun J (gw, ()) => hk J gw) (fun J hJ => ?_)
+  by_cases hng0 : ps.nGroups = 0#64
+  · obtain ⟨_, hH⟩ := probMem_view_hdr hm; sym => fsteps
+  · obtain ⟨_, _, _, _, h4, _, _, _⟩ := valid_grp_lens hVal hg hng0
+    obtain ⟨_, hmP⟩ := probMem_view_grp_pos hm hng0; sym => fsteps
+
+/-- Fused 4-accessor combinator (`g0`, `g1`, `kd`, `gw`) for any `ProbMem ⋆ F` heap. -/
+theorem wp_bwen_grp_all {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Cont [[i64]] → Tup Val [i64] → Tup Cont [[i64]] → Tup Val [i64] →
+      Tup Cont [[i32]] → Tup Val [i32] → Tup Cont [[f64]] → Tup Val [f64] → Expr Val Cont rs}
+    (hm : (ProbMem probPtr ps pb ⋆ F) m)
+    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
+    (hk : ∀ (J0 : Cont [i64]) (g0 : BitVec 64) (J1 : Cont [i64]) (g1 : BitVec 64)
+      (Jk : Cont [i32]) (kd : BitVec 32) (Jw : Cont [f64]) (gw : BitVec 64),
+      g0.toNat ≤ g1.toNat → g1.toNat ≤ P.p →
+      wp Γ Q X (k (J0, ()) (g0, ()) (J1, ()) (g1, ()) (Jk, ()) (kd, ()) (Jw, ()) (gw, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]]) (fun Js0 => Blocks.cons (fun p0 =>
+        Expr.group (sig := [[i64]]) (fun Js1 => Blocks.cons (fun p1 =>
+          Expr.group (sig := [[i32]]) (fun Jsk => Blocks.cons (fun pk =>
+            Expr.group (sig := [[f64]])
+              (fun Jsw => Blocks.cons (fun pw => k Js0 p0 Js1 p1 Jsk pk Jsw pw) Blocks.nil)
+              (fun Js =>
+                .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+                .load i64 (Arg.var p.fst) fun ld =>
+                .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+                .jnz (Arg.var p.fst)
+                  (.jump Js.fst (Arg.imm 0, ()))
+                  (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 96, ())) fun p =>
+                   .load i64 (Arg.var p.fst) fun ld =>
+                   .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 8, ())) fun p =>
+                   .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+                   .load f64 (Arg.var p.fst) fun ld =>
+                   .jump Js.fst (Arg.var ld, ())))) Blocks.nil)
+            (fun Js =>
+              .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+              .load i64 (Arg.var p.fst) fun ld =>
+              .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+              .jnz (Arg.var p.fst)
+                (.jump Js.fst (Arg.imm 0, ()))
+                (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 88, ())) fun p =>
+                 .load i64 (Arg.var p.fst) fun ld =>
+                 .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 4, ())) fun p =>
+                 .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+                 .load i32 (Arg.var p.fst) fun ld =>
+                 .jump Js.fst (Arg.var ld, ())))) Blocks.nil)
+          (fun Js =>
+            .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+            .load i64 (Arg.var p.fst) fun ld =>
+            .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+            .jnz (Arg.var p.fst)
+              (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 8, ())) fun p =>
+               .load i64 (Arg.var p.fst) fun ld =>
+               .jump Js.fst (Arg.var ld, ()))
+              (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
+               .load i64 (Arg.var p.fst) fun ld =>
+               .let_ (Op.mk (.add i64) (Arg.var g, Arg.imm 1, ())) fun p =>
+               .let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+               .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+               .load i32 (Arg.var p.fst) fun ld =>
+               .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
+               .jump Js.fst (Arg.var p.fst, ())))) Blocks.nil)
+        (fun Js =>
+          .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
+          .load i64 (Arg.var p.fst) fun ld =>
+          .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
+          .jnz (Arg.var p.fst)
+            (.jump Js.fst (Arg.imm 0, ()))
+            (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
+             .load i64 (Arg.var p.fst) fun ld =>
+             .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 4, ())) fun p =>
+             .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
+             .load i32 (Arg.var p.fst) fun ld =>
+             .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
+             .jump Js.fst (Arg.var p.fst, ())))) m := by
+  have hgBd := gPtr_bounds P g.toNat hg
+  refine wp_bwen_grp_start hm hVal hg fun J0 g0 hg0 => ?_
+  refine wp_bwen_grp_end hm hVal hg fun J1 g1 hg1 => ?_
+  refine wp_bwen_grp_kind hm hVal hg fun Jk kd => ?_
+  refine wp_bwen_grp_weight hm hVal hg fun Jw gw => ?_
+  exact hk J0 g0 J1 g1 Jk kd Jw gw (by omega) (by omega)
 
 end
 
