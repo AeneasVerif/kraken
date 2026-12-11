@@ -1483,5 +1483,35 @@ public theorem vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool} {
         (fun r => hfr.1 r List.not_mem_nil) hmem
       simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hrun
 
+/-- Conditional epilogue `vzeroupper` preserves all GPRs, memory, and `≤ 128`-bit ABI holdings. -/
+public theorem epilogue_vzero_abi_ok {T : Target} {host : T.mach.Host} {usesYmm : Bool}
+    {ts : List Ty} {locs : Tup (AbiReg T.Reg T.VReg) ts} {xs : Tup Val ts} {k : Nat}
+    {s : T.mach.MData} {post : T.mach.State → Prop}
+    (hc : (T.frame.epilogueVzero (usesYmm && abiVecs128Ok ts)).IsInfixAt (T.mach.prog host) k)
+    (hab : TRel (T.mach.AbiHolds s) locs xs)
+    (kont : ∀ s', TRel (T.mach.AbiHolds s') locs xs →
+      (∀ r, T.mach.getGpr s' r = T.mach.getGpr s r) → T.mach.mem s' = T.mach.mem s →
+      T.mach.Run host (k + (T.frame.epilogueVzero (usesYmm && abiVecs128Ok ts)).length) s' post) :
+    T.mach.Run host k s post := by
+  dsimp only [FrameIsa.epilogueVzero] at hc kont
+  cases hdo : usesYmm && abiVecs128Ok ts with
+  | false =>
+    have h0 := kont s hab (fun _ => rfl) rfl
+    simpa only [hdo, Bool.false_eq_true, ↓reduceIte, List.length_nil, Nat.add_zero] using h0
+  | true =>
+    have h128 : abiVecs128Ok ts = true := (Bool.and_eq_true _ _).mp hdo |>.2
+    cases hvz : T.frame.epilogueVzero? with
+    | none =>
+      have h0 := kont s hab (fun _ => rfl) rfl
+      simpa only [hdo, hvz, ↓reduceIte, Option.getD_none, List.length_nil, Nat.add_zero] using h0
+    | some vz =>
+      have hc' : vz.IsInfixAt (T.mach.prog host) k := by
+        simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hc
+      obtain ⟨vClob, hft⟩ := T.frameSpec.spec.epilogueVzero_spec hvz
+      refine hft hc' fun s' ⟨hlow, hmem⟩ hfr => ?_
+      have hrun := kont s' (trel_abiHolds_vzero (fun r => hfr.1 r List.not_mem_nil) hlow h128 hab)
+        (fun r => hfr.1 r List.not_mem_nil) hmem
+      simpa only [hdo, hvz, ↓reduceIte, Option.getD_some] using hrun
+
 end Rega
 end LeanQbe.T

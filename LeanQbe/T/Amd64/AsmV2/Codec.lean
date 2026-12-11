@@ -1165,6 +1165,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
   | aw, .vfmadd231pd rd r1 s2 => encodeVexPd3 "VFMADD231PD" 2#5 true 0xB8 aw resRip rd r1 s2
   | .W256, .vbroadcastsd (.ymm rd) s => encodeVbroadcastsd resRip rd s
   | aw, .vunpcklpd rd r1 s2 => encodeVexPd3 "VUNPCKLPD" 1#5 false 0x14 aw resRip rd r1 s2
+  | aw, .vunpckhpd rd r1 s2 => encodeVexPd3 "VUNPCKHPD" 1#5 false 0x15 aw resRip rd r1 s2
   | .W256, .vinsertf128 (.ymm rd) (.ymm r1) s2 imm => encodeVinsertf128 resRip rd r1 s2 imm
   | .W256, .vextractf128 d (.ymm rs) imm => encodeVextractf128 resRip d rs imm
   | _, _ => throw "unsupported Kraken.X64 AVX/EVEX operation"

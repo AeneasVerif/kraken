@@ -979,7 +979,9 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOpt.SolverEnc0
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.SolverEnc1
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.SolverLit
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.SolverMeta
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
+public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1ImgData
 public import LeanQbe.T.Amd64.Examples.NativeNumOptChecker
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds

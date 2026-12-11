@@ -1029,6 +1029,8 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
       (c, cl, false, isZ, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((tryAluMemVar I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryFuseVecFma I st1 vh opN.code opN.args dsts).map fun (c, cl) =>
+      (c, cl, true, false, false, killFlags I cl st1.flags, none, [], none)) <|>
     (pickPArgsCode I st1 (tupDstFlags dsts) opN.code 0 opN.args fun pas =>
       if dstVecs.isEmpty && (tupArgVecs pas).isEmpty then
         ((lowerOpAddrScr I st1 vh opN.code pas dsts).map fun (c, cl, scr, sa) =>
@@ -1596,7 +1598,7 @@ def loadSextNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat) (st : SymS
         Nat.beq x nv && h.dest.find? nv' == h.dest.find? nv && fusesLoad I h st' nv' ip' op
       | none => false
     | _ => false
-  isGprTy I t && (sextAt (ip + 1) (nv + 1) e ||
+  (isGprTy I t && (sextAt (ip + 1) (nv + 1) e ||
     match e with
     | .let_ op k =>
       cmpVarImm? op.code op.args == some nv &&
@@ -1608,6 +1610,14 @@ def loadSextNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat) (st : SymS
             ((jumpAvoids h nv tt && sextAt (ip + 3) (nv + 2) ee) ||
               (jumpAvoids h nv ee && sextAt (ip + 4) (nv + 2) tt))
         | _ => false
+    | _ => false)) ||
+  ((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome &&
+    match e with
+    | .let_ (ts := ts) op k =>
+      let stv := { st' with vecWidths := match vecWidth? I t with
+        | some w => st.vecWidths.insert nv w | none => st.vecWidths }
+      ffmaLoadOp? I h stv nv (nv + 1) (ip + 1) op &&
+        exprFreeOfVarL h nv (k (Tup.levels ts (nv + 1))) (nv + 1 + ts.length) 0
     | _ => false)
 
 def lowerLoad (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) (t : Ty) (a : Arg VNat i64)
@@ -1615,6 +1625,11 @@ def lowerLoad (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) (t : Ty) 
   if h.elide.getD ip false || fuse then
     if isGprTy I t then
       some ([], { st1 with memDefs := st1.memDefs.insert nv (t, a) })
+    else if (vecWidth? I t).isSome then
+      some ([], { st1 with
+        memDefs := st1.memDefs.insert nv (t, a)
+        vecWidths := match vecWidth? I t with
+          | some w => st1.vecWidths.insert nv w | none => st1.vecWidths })
     else none
   else
     let vh := h.variant.getD ip .default
@@ -1788,46 +1803,6 @@ def deferLeaNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat)
         | none => false
       | none => false
     | _, _ => false
-
-mutual
-/-- Label-aware variable-freedom check (mirroring `denote` label levels `nl`). -/
-def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
-    Expr VNat LNat rs → Nat → Nat → Bool
-  | .let_ (ts := ts) op k, nv, nl =>
-    !argsHaveVar op.args x && exprFreeOfVarL h x (k (Tup.levels ts nv)) (nv + ts.length) nl
-  | .roAddr _ k, nv, nl =>
-    exprFreeOfVarL h x (k nv) (nv + 1) nl
-  | .load _ a k, nv, nl =>
-    !argHasVar a x && exprFreeOfVarL h x (k nv) (nv + 1) nl
-  | .store v a k, nv, nl =>
-    !argHasVar v x && !argHasVar a x && exprFreeOfVarL h x k nv nl
-  | .call (bs := bs) _ args k _, nv, nl =>
-    !argsHaveVar args x && exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
-  | .callTable (bs := bs) _ idx args k, nv, nl =>
-    !argHasVar idx x && !argsHaveVar args x &&
-      exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
-  | .stackalloc _ _ _ _, _, _ => false
-  | .jnz c t e, nv, nl =>
-    !argHasVar c x && exprFreeOfVarL h x t nv nl && exprFreeOfVarL h x e nv nl
-  | .jump j args, _, _ =>
-    !argsHaveVar args x &&
-      match h.entry.find? j with
-      | some en => en.live.all fun (sa, _) => !symArgEq sa (.var x)
-      | none => true
-  | .ret vs, _, _ => !argsHaveVar vs x
-  | .exit _ args, _, _ => !argsHaveVar args x
-  | .hlt, _, _ => true
-  | .group (sig := sig) bodies k, nv, nl =>
-    let ls := Tup.levels sig nl
-    exprFreeOfVarL h x (k ls) nv (nl + sig.length) &&
-      blocksFreeOfVarL h x (bodies ls) nv (nl + sig.length)
-
-def blocksFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks VNat LNat rs sig → Nat → Nat → Bool
-  | _, .nil, _, _ => true
-  | _, .cons (ts := ts) b bs, nv, nl =>
-    exprFreeOfVarL h x (b (Tup.levels ts nv)) (nv + ts.length) nl && blocksFreeOfVarL h x bs nv nl
-end
 
 /-- Check if `op` is `lshr/ashr (.bits w) (.var x) (.imm (w - 1))` with `w ∈ {32, 64}`. -/
 def signShiftVar? {ts : List Ty} (op : Op VNat ts) : Option (Nat × Nat) :=

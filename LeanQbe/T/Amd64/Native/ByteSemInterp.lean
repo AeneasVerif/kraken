@@ -951,6 +951,7 @@ private theorem decodeToKrakenBody_avx {x : XedDecodedInst} (h : x.iclass ∈ av
   rcases List.mem_cons.mp h with h | h; · delta decodeToKrakenBody; rw [h]; rfl
   rcases List.mem_cons.mp h with h | h; · delta decodeToKrakenBody; rw [h]; rfl
   rcases List.mem_cons.mp h with h | h; · delta decodeToKrakenBody; rw [h]; rfl
+  rcases List.mem_cons.mp h with h | h; · delta decodeToKrakenBody; rw [h]; rfl
   cases h
 
 private theorem decLea (L : Labels) {x : XedDecodedInst} {pc : Int64} {w : Width}

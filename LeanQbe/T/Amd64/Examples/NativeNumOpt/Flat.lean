@@ -6,19 +6,21 @@ module
 
 public import LeanQbe.T.Main
 public import LeanQbe.T.Flat
+public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
 public import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 meta import Lean
+meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.NumOpt.Src.Checker
 meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
 
 /-!
-# Materialized `TFlatFn` Data Leaf for `NumOpt` (`NativeNumOpt.Flat`)
+# Materialized Plan-Inlined `TFlatFn` Data Leaf for `NumOpt` (`NativeNumOpt.Flat`)
 
-Materializes all `55` functions of `bwenVerifiedSolverMod` (the first `39` of which
-equal `bwenCheckerMod`) into exposed noncomputable `TFlatFn` slices
-(`fnSlice0..fnSlice21`) with per-function kernel `rfl` bridges for parallel sharded
+Materializes all `55` functions of `bwenVerifiedSolverMod.inlinePlan numOptInlPlan` (the first `39`
+of which equal `bwenCheckerMod.inlinePlan numOptInlPlan`) into exposed noncomputable `TFlatFn`
+slices (`fnSlice0..fnSlice21`) with per-function kernel `rfl` bridges for parallel sharded
 `seg_cert!`.
 -/
 
@@ -31,13 +33,35 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 public section
 
-private theorem numopt_cons_eq {x y : Fn} {xs ys : List Fn} (hx : x = y) (hxs : xs = ys) :
-    x :: xs = y :: ys := by
-  rw [hx, hxs]
+/-- Verified post-proof `InlPlan` for Stage-2 `bwenCheckerMod` & `bwenVerifiedSolverMod`:
+inlines directed-rounding `f64_*_{hi,lo}` leaves and `iv_norm_enclose_pair` into the hot
+certification and verified-solver loops without exploding any shard. -/
+@[expose] public def numOptInlPlan : InlPlan :=
+  let nextLeaves := ["f64_next_up", "f64_next_dn"]
+  [ ("f64_add_lo", nextLeaves)
+  , ("f64_add_hi", nextLeaves)
+  , ("f64_sub_lo", nextLeaves)
+  , ("f64_sub_hi", nextLeaves)
+  , ("f64_mul_lo", nextLeaves)
+  , ("f64_mul_hi", nextLeaves)
+  , ("f64_div_lo", nextLeaves)
+  , ("f64_div_hi", nextLeaves)
+  , ("f64_sqrt_lo", nextLeaves)
+  , ("f64_sqrt_hi", nextLeaves)
+  , ("iv_norm_dot_err_hi", ["f64_mul_hi", "f64_add_hi"])
+  , ("iv_norm_enclose_pair", ["iv_norm_dot_err_hi", "f64_sub_lo", "f64_add_hi"])
+  , ("bwen_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
+  , ("bwen_coord_conj_hi_p", ["f64_sub_hi"])
+  , ("bwen_dual_lower", ["f64_mul_hi", "f64_sub_lo", "f64_add_hi", "f64_div_hi"])
+  ]
 
-private theorem numopt_append_eq {xs1 xs2 ys1 ys2 : List Fn}
-    (h1 : xs1 = ys1) (h2 : xs2 = ys2) : xs1 ++ xs2 = ys1 ++ ys2 := by
-  rw [h1, h2]
+private theorem numopt_inl_cons_eq (plan : InlPlan) (cands : List Fn) (fn fn' : Fn)
+    (rest out : List Fn)
+    (h1 : fn' = (fn.inline (selectPlanCands plan cands fn.name)).renorm)
+    (h2 : out = inlineFnsPlan plan (fn' :: cands) rest) :
+    fn' :: out = inlineFnsPlan plan cands (fn :: rest) := by
+  dsimp only [inlineFnsPlan]
+  rw [← h1, ← h2]
 
 meta section
 
@@ -61,6 +85,7 @@ private def peelListElems (listE : Lean.Expr) : Lean.MetaM (Array Lean.Expr) := 
 run_cmd do
   let ns ← getCurrNamespace
   let pfx := ns ++ `numOptFlatMod
+  let planE := Lean.mkConst (ns ++ `numOptInlPlan)
   let solvSrcE :=
     mkApp (Lean.mkConst ``LeanQbe.T.Module.fns)
       (Lean.mkConst ``VerifiedSolver.bwenVerifiedSolverMod)
@@ -68,8 +93,9 @@ run_cmd do
     mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst ``Checker.bwenCheckerMod)
   let solvArr ← liftTermElabM <| peelListElems solvSrcE
   let chkArr ← liftTermElabM <| peelListElems chkSrcE
+  let inlMod := VerifiedSolver.bwenVerifiedSolverMod.inlinePlan numOptInlPlan
   let tfs : List TFlatFn :=
-    VerifiedSolver.bwenVerifiedSolverMod.fns.map fun fn =>
+    inlMod.fns.map fun fn =>
       ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
   let fnTy := Lean.mkConst ``LeanQbe.T.Fn
@@ -90,62 +116,22 @@ run_cmd do
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr := #[]
-    let mut solvSrcParts : Array Lean.Expr := #[]
-    let mut solvEqNms : Array Name := #[]
-    let mut chkSrcParts : Array Lean.Expr := #[]
-    let mut chkEqNms : Array Name := #[]
     for si in [:slices.size] do
       let (a, b) := slices[si]!
       let fSub := (flatArr.extract a b).toList
       let fnSub := (fnArr.extract a b).toList
-      let solvSub := (solvArr.extract a b).toList
       let fpNm := ns ++ Name.mkSimple s!"flatSlice{si}"
       let fnNm := ns ++ Name.mkSimple s!"fnSlice{si}"
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
-      let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
-      let mut restFlat := nilFnE
-      let mut restSrc := nilFnE
-      for revK in [:(b - a)] do
-        let k := (b - a) - 1 - revK
-        let i := a + k
-        let fFlatE := fnArr[i]!
-        let fSrcE := solvArr[i]!
-        let stNm := ns ++ `numOptFlatStep ++ Name.mkSimple s!"f{i}"
-        addKernelEqThm stNm fnTy fFlatE fSrcE .one
-        restProof := mkAppN (Lean.mkConst ``numopt_cons_eq)
-          #[fFlatE, fSrcE, restFlat, restSrc, Lean.mkConst stNm, restProof]
-        restFlat := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fFlatE restFlat
-        restSrc := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fSrcE restSrc
-      let pEqNm := ns ++ Name.mkSimple s!"fnSlice{si}_eq"
-      let srcListE := InlineMeta.mkListLit 1 fnTy solvSub
-      addCertThm pEqNm (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy (Lean.mkConst fnNm) srcListE)
-        restProof
       fnParts := fnParts.push (Lean.mkConst fnNm)
-      solvSrcParts := solvSrcParts.push srcListE
-      solvEqNms := solvEqNms.push pEqNm
-      if si < 14 then
-        let chkSub := (chkArr.extract a b).toList
-        let mut cProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
-        let mut cFlat := nilFnE
-        let mut cSrc := nilFnE
-        for revK in [:(b - a)] do
-          let k := (b - a) - 1 - revK
-          let i := a + k
-          let fFlatE := fnArr[i]!
-          let fChkE := chkArr[i]!
-          let stNm := ns ++ `numOptChkStep ++ Name.mkSimple s!"f{i}"
-          addKernelEqThm stNm fnTy fFlatE fChkE .one
-          cProof := mkAppN (Lean.mkConst ``numopt_cons_eq)
-            #[fFlatE, fChkE, cFlat, cSrc, Lean.mkConst stNm, cProof]
-          cFlat := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fFlatE cFlat
-          cSrc := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fChkE cSrc
-        let cpEqNm := ns ++ Name.mkSimple s!"fnSlice{si}_chk_eq"
-        let chkListE := InlineMeta.mkListLit 1 fnTy chkSub
-        addCertThm cpEqNm (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy (Lean.mkConst fnNm) chkListE)
-          cProof
-        chkSrcParts := chkSrcParts.push chkListE
-        chkEqNms := chkEqNms.push cpEqNm
+    -- Build candidate list prefix expressions candsArr[i] = [fnArr[i-1], ..., fnArr[0]]
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 56
+    let mut curCands := nilFnE
+    for i in [:55] do
+      candsArr := candsArr.push curCands
+      curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
+    candsArr := candsArr.push curCands
     let catExpr (u : Level) (ty : Lean.Expr) (nilE : Lean.Expr) (ps : Array Lean.Expr) :
         Lean.Expr :=
       ps.foldr (fun p acc => mkApp3 (Lean.mkConst ``List.append [u]) ty p acc) nilE
@@ -155,51 +141,80 @@ run_cmd do
         (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
         (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
       addCertDef nm modTy modVal false
-    -- VerifiedSolver module equality
+    let mkInlStep (stepPfx : Name) (srcArr : Array Lean.Expr) (count : Nat) :
+        CoreM (Lean.Expr × Lean.Expr × Lean.Expr) := do
+      let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
+      let mut restOut := nilFnE
+      let mut restSrc := nilFnE
+      for revK in [:count] do
+        let i := count - 1 - revK
+        let fFlatE := fnArr[i]!
+        let fSrcE := srcArr[i]!
+        let candsE := candsArr[i]!
+        let fNmE := mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) fSrcE
+        let selE := mkApp3 (Lean.mkConst ``LeanQbe.T.selectPlanCands) planE candsE fNmE
+        let rhsE := mkApp (Lean.mkConst ``LeanQbe.T.Fn.renorm)
+          (mkApp2 (Lean.mkConst ``LeanQbe.T.Fn.inline) selE fSrcE)
+        let stNm := stepPfx ++ Name.mkSimple s!"f{i}"
+        addKernelEqThm stNm fnTy fFlatE rhsE .one
+        restProof := mkAppN (Lean.mkConst ``numopt_inl_cons_eq)
+          #[planE, candsE, fSrcE, fFlatE, restSrc, restOut, Lean.mkConst stNm, restProof]
+        restOut := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fFlatE restOut
+        restSrc := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fSrcE restSrc
+      return (restProof, restOut, restSrc)
+    -- VerifiedSolver plan-inlined module equality
     let solvFlatModNm := ns ++ `bwenVerifiedSolverFlatMod
     mkMod solvFlatModNm (catExpr 1 fnTy nilFnE fnParts)
-    let mut sProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
-    let mut sFlat := nilFnE
-    let mut sSrc := nilFnE
-    for revSi in [:slices.size] do
-      let si := slices.size - 1 - revSi
-      let fp := fnParts[si]!
-      let sp := solvSrcParts[si]!
-      sProof := mkAppN (Lean.mkConst ``numopt_append_eq)
-        #[fp, sFlat, sp, sSrc, Lean.mkConst solvEqNms[si]!, sProof]
-      sFlat := mkApp3 (Lean.mkConst ``List.append [1]) fnTy fp sFlat
-      sSrc := mkApp3 (Lean.mkConst ``List.append [1]) fnTy sp sSrc
-    let solvSpineNm := ns ++ `bwenVerifiedSolverFns_spine_eq
-    addKernelEqThm solvSpineNm listFnTy (catExpr 1 fnTy nilFnE solvSrcParts) solvSrcE .one
+    let (sProof, sOutList, sSrcList) ← mkInlStep (ns ++ `numOptFlatStep) solvArr 55
     let solvFlatFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst solvFlatModNm)
+    let solvFlatListEqNm := ns ++ `bwenVerifiedSolverFlatList_eq
+    addKernelEqThm solvFlatListEqNm listFnTy solvFlatFnsE sOutList .one
+    let solvSpineNm := ns ++ `bwenVerifiedSolverFns_spine_eq
+    addKernelEqThm solvSpineNm listFnTy sSrcList solvSrcE .one
+    let solvInlModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns)
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.Module.inlinePlan)
+        (Lean.mkConst ``VerifiedSolver.bwenVerifiedSolverMod) planE)
+    let solvInlCongr := mkAppN (Lean.mkConst ``congrArg [2, 2])
+      #[listFnTy, listFnTy, sSrcList, solvSrcE,
+        mkApp2 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE,
+        Lean.mkConst solvSpineNm]
+    let solvStep1 := mkAppN (Lean.mkConst ``Eq.trans [2])
+      #[listFnTy, solvFlatFnsE, sOutList,
+        mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE sSrcList,
+        Lean.mkConst solvFlatListEqNm, sProof]
     addCertThm (ns ++ `bwenVerifiedSolverFlatMod_fns_eq)
-      (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy solvFlatFnsE solvSrcE)
+      (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy solvFlatFnsE solvInlModFnsE)
       (mkAppN (Lean.mkConst ``Eq.trans [2])
-        #[listFnTy, solvFlatFnsE, catExpr 1 fnTy nilFnE solvSrcParts, solvSrcE,
-          sProof, Lean.mkConst solvSpineNm])
-    -- Checker module equality (slices 0..13)
+        #[listFnTy, solvFlatFnsE,
+          mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE sSrcList,
+          solvInlModFnsE, solvStep1, solvInlCongr])
+    -- Checker plan-inlined module equality (slices 0..13, first 39 fns)
     let chkParts := fnParts.extract 0 14
     let chkFlatModNm := ns ++ `bwenCheckerFlatMod
     mkMod chkFlatModNm (catExpr 1 fnTy nilFnE chkParts)
-    let mut cProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
-    let mut cFlat := nilFnE
-    let mut cSrc := nilFnE
-    for revSi in [:14] do
-      let si := 13 - revSi
-      let fp := chkParts[si]!
-      let sp := chkSrcParts[si]!
-      cProof := mkAppN (Lean.mkConst ``numopt_append_eq)
-        #[fp, cFlat, sp, cSrc, Lean.mkConst chkEqNms[si]!, cProof]
-      cFlat := mkApp3 (Lean.mkConst ``List.append [1]) fnTy fp cFlat
-      cSrc := mkApp3 (Lean.mkConst ``List.append [1]) fnTy sp cSrc
-    let chkSpineNm := ns ++ `bwenCheckerFns_spine_eq
-    addKernelEqThm chkSpineNm listFnTy (catExpr 1 fnTy nilFnE chkSrcParts) chkSrcE .one
+    let (cProof, cOutList, cSrcList) ← mkInlStep (ns ++ `numOptChkStep) chkArr 39
     let chkFlatFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst chkFlatModNm)
+    let chkFlatListEqNm := ns ++ `bwenCheckerFlatList_eq
+    addKernelEqThm chkFlatListEqNm listFnTy chkFlatFnsE cOutList .one
+    let chkSpineNm := ns ++ `bwenCheckerFns_spine_eq
+    addKernelEqThm chkSpineNm listFnTy cSrcList chkSrcE .one
+    let chkInlModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns)
+      (mkApp2 (Lean.mkConst ``LeanQbe.T.Module.inlinePlan)
+        (Lean.mkConst ``Checker.bwenCheckerMod) planE)
+    let chkInlCongr := mkAppN (Lean.mkConst ``congrArg [2, 2])
+      #[listFnTy, listFnTy, cSrcList, chkSrcE,
+        mkApp2 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE,
+        Lean.mkConst chkSpineNm]
+    let chkStep1 := mkAppN (Lean.mkConst ``Eq.trans [2])
+      #[listFnTy, chkFlatFnsE, cOutList,
+        mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE cSrcList,
+        Lean.mkConst chkFlatListEqNm, cProof]
     addCertThm (ns ++ `bwenCheckerFlatMod_fns_eq)
-      (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy chkFlatFnsE chkSrcE)
+      (mkApp3 (Lean.mkConst ``Eq [2]) listFnTy chkFlatFnsE chkInlModFnsE)
       (mkAppN (Lean.mkConst ``Eq.trans [2])
-        #[listFnTy, chkFlatFnsE, catExpr 1 fnTy nilFnE chkSrcParts, chkSrcE,
-          cProof, Lean.mkConst chkSpineNm])
+        #[listFnTy, chkFlatFnsE,
+          mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFnE cSrcList,
+          chkInlModFnsE, chkStep1, chkInlCongr])
 
 end
 

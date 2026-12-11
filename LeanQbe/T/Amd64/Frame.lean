@@ -295,7 +295,8 @@ def x64VzeroUpper : List Directive := emitClean [x64VzeroUpperI]
   tableStride := 8
   callTable := x64CallTable
   emitTable := x64EmitTable
-  preCallVzero? := some x64VzeroUpper
+  preCallVzero? := none
+  epilogueVzero? := some x64VzeroUpper
   roAddr? := some (fun rd sym => x64SymAddr sym rd)
   spOff? := some x64SpOff
 

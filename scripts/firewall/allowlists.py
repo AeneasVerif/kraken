@@ -446,8 +446,7 @@ J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = frozenset(
     {
         "attest/Test/AttestTest.lean",
         "attest/Test/AttestInterpTest.lean",
-        "attest/Test/AttestInterpX64Test.lean",
-        "attest/Test/AttestInterpArm64Test.lean",
+        "attest/Test/AttestCommon.lean",
     }
 )
 J1_BANNED_TOKEN_PRE_RE = re.compile(

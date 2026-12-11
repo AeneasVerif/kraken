@@ -1533,6 +1533,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
+public import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0Checker
 public import LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
@@ -1721,10 +1722,12 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.DecodeDatapat
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2Base
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.ICacheCoh
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.MmioFabricBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeAuxPreserve
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInvBase

@@ -18,8 +18,8 @@ meta import LeanQbe.T.Native.Std3Guard
 Static inlining plan and IR optimization bundle (`<= std3`) for the unified Sundance solver
 (`sundanceSolverMod`, `1206` fns):
 
-- `sundanceSolverFiPlan`: `179`-entry curated `InlPlan` across `BigRat`/`BigInt`/`Quad`/
-  checker/arena/Kissat/Bitblast/EGraph/CDCL(T)/LIRA hot leaf helpers while keeping `MemKernel`,
+- `sundanceSolverFiPlan`: `103`-entry curated `InlPlan` across `BigRat`/`BigInt`/`Quad`/
+  arena/Kissat/Bitblast/EGraph/CDCL(T)/LIRA hot leaf helpers while keeping `MemKernel`,
   `SortShiftKernel`, `ScanKernel`, `IndirectScanKernel`, `Float64`, `LimbAdd`, and `AddMul`
   kernels intact (`std`: `414 → 464`, `limbs = 4`, `P2`: `218985 → 170020`, superops:
   `19806 → 20548`).
@@ -39,8 +39,8 @@ open LeanQbe.T.Examples.Sundance.Src.Driver
 
 /-! ## 1. Unified Sundance Solver Plan & `Wf` Bundle (`sundanceSolverMod`, `1206` fns) -/
 
-/-- Curated `179`-entry acyclic `InlPlan` for `sundanceSolverMod` (`1206` fns) targeting small
-loop-free hot helpers across `BigInt`/`BigRat`/`Quad`/Checker/Arena/Kissat/Bitblast/CDCL(T)/LIRA
+/-- Curated `103`-entry acyclic `InlPlan` for `sundanceSolverMod` (`1206` fns) targeting small
+loop-free hot helpers across `BigInt`/`BigRat`/`Quad`/Arena/Kissat/Bitblast/CDCL(T)/LIRA
 while preserving all `op 130` stdkernels and `limbs = 4`. -/
 @[expose] public def sundanceSolverFiPlan : InlPlan :=
   [ ("bi_gcd", ["bi_is_neg"])
@@ -49,82 +49,6 @@ while preserving all `op 130` stdkernels and `limbs = 4`. -/
   , ("br_sub", ["bi_sub"])
   , ("qd_cmp", ["br_cmp"])
   , ("qd_floor", ["bi_is_neg", "bi_sub", "br_floor"])
-  , ("sc_rd64", ["sc_rd32"])
-  , ("sc_prob_section_off", ["sc_rd32", "sc_align8"])
-  , ("sc_cert_section_off", ["sc_rd32", "sc_align8"])
-  , ("sc_find_step_off", ["sc_rd32"])
-  , ("sc_validate_sorts", ["sc_rd32"])
-  , ("sc_validate_syms", ["sc_rd32"])
-  , ("sc_validate_ids_lt", ["sc_rd32"])
-  , ("sc_validate_prob_nodes", ["sc_rd32"])
-  , ("sc_validate_dt", ["sc_rd32"])
-  , ("sc_dt_has_dtid", ["sc_rd32"])
-  , ("sc_dt_sym_count", ["sc_rd32"])
-  , ("sc_dt_validate_ctor", ["sc_rd32"])
-  , ("sc_dt_sort_inhab", ["sc_rd32"])
-  , ("sc_dt_ctor_inhab", ["sc_rd32"])
-  , ("sc_validate_dt_decls", ["sc_rd32"])
-  , ("sc_validate_prob_ext_closed", ["sc_rd32"])
-  , ("sc_validate_cert_nodes", ["sc_rd32"])
-  , ("sc_validate_steps", ["sc_rd32"])
-  , ("sc_check_lit_typed", ["sc_rd32", "sc_rd64"])
-  , ("sc_read_nat_lit", ["sc_rd32", "sc_rd64"])
-  , ("sc_check_pool_kinds_eq", ["sc_rd32"])
-  , ("sc_check_pool_sorts_eq", ["sc_rd32"])
-  , ("sc_check_pool_bv_concat", ["sc_rd32"])
-  , ("sc_check_binder_pool", ["sc_rd32"])
-  , ("sc_check_dt_tester_sym", ["sc_rd32"])
-  , ("sc_check_inline1_typed", ["sc_rd32"])
-  , ("sc_check_inline2_typed", ["sc_rd32"])
-  , ("sc_check_pooled_typed", ["sc_rd32"])
-  , ("sc_check_node_typed_one", ["sc_rd32"])
-  , ("sc_check_prob_typed", ["sc_rd32"])
-  , ("sc_validate_prob", ["sc_rd32"])
-  , ("sc_validate_cert", ["sc_rd32"])
-  , ("sc_match_not", ["sc_rd32"])
-  , ("sc_unwrap_not", ["sc_rd32"])
-  , ("sc_child_in_op", ["sc_rd32"])
-  , ("sc_check_tseitin_2lit", ["sc_unwrap_not", "sc_rd32", "sc_match_not"])
-  , ("sc_check_tseitin_3lit", ["sc_rd32", "sc_match_not", "sc_unwrap_not"])
-  , ("sc_check_tseitin_nary", ["sc_rd32", "sc_match_not", "sc_unwrap_not"])
-  , ("sc_check_tseitin", ["sc_rd32"])
-  , ("sc_dt_find_ctor", ["sc_rd32"])
-  , ("sc_dt_find_pair", ["sc_rd32"])
-  , ("sc_dt_term_ctor", ["sc_rd32"])
-  , ("sc_check_dt_split", ["sc_rd32"])
-  , ("sc_check_dt_core", ["sc_rd32", "sc_unwrap_not"])
-  , ("sc_check_dt_cycle", ["sc_unwrap_not", "sc_rd32"])
-  , ("sc_check_subst_iter", ["sc_rd32"])
-  , ("sc_check_dt_quant", ["sc_rd32", "sc_unwrap_not"])
-  , ("sc_eq_matches", ["sc_rd32"])
-  , ("sc_lit_justifies_eq", ["sc_unwrap_not"])
-  , ("sc_justify_eq", ["sc_rd32", "sc_lit_justifies_eq"])
-  , ("sc_check_sub_cc", ["sc_rd32"])
-  , ("sc_lin_read_const", ["sc_rd32", "sc_rd64"])
-  , ("sc_lin_accum_expr", ["sc_rd32"])
-  , ("sc_match_lfk_atom", ["sc_unwrap_not", "sc_rd32", "sc_rd64"])
-  , ("sc_justify_lfk_hyp", ["sc_rd64", "sc_rd32"])
-  , ("sc_validate_vmap", ["sc_rd32"])
-  , ("sc_check_ord_edges", ["sc_rd64"])
-  , ("sc_check_sub_lfk", ["sc_rd32", "sc_rd64", "sc_align8"])
-  , ("sc_match_bb_path_bound", ["sc_rd64", "sc_rd32"])
-  , ("sc_check_bb_leaf", ["sc_rd32", "sc_rd64", "sc_align8"])
-  , ("sc_check_sub_lia_bb", ["sc_rd32", "sc_rd64"])
-  , ("sc_bv_read_monom", ["sc_rd32", "sc_rd64"])
-  , ("sc_bv_accum_expr", ["sc_rd32"])
-  , ("sc_bv_neg_poly_acc", ["sc_rd64"])
-  , ("sc_bv_lit_matches_hyp", ["sc_rd32", "sc_unwrap_not"])
-  , ("sc_bv_justify_hyp", ["sc_rd32"])
-  , ("sc_bv_check_sop", ["sc_rd64", "sc_rd32"])
-  , ("sc_bv_match_goal_lit", ["sc_rd32", "sc_rd64", "sc_unwrap_not"])
-  , ("sc_bv_justify_goal", ["sc_rd32"])
-  , ("sc_check_sub_bvp", ["sc_rd32", "sc_rd64", "sc_align8"])
-  , ("sc_lrat_skip_ws_comments", ["sc_lrat_is_ws"])
-  , ("sc_lrat_parse_nat", ["sc_lrat_is_ws"])
-  , ("sc_lrat_lit_in_clause", ["sc_unwrap_not", "sc_rd32"])
-  , ("sc_lrat_formula_entails_cl", ["sc_rd32"])
-  , ("sc_check_sub_lrat", ["sc_rd32"])
-  , ("sundance_check_bytes", ["sc_rd32", "sc_align8"])
   , ("sundance__arena_init", ["sundance__arena_mk_const0"])
   , ("sundance__arena_mk_node",
       ["sundance__arena_mk_const0", "sundance__arena_mk_unary", "sundance__arena_mk_binary"])

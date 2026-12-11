@@ -260,36 +260,6 @@ def jumpAvoidsFlat {rs : List Ty} {I : Isa} (h : I.Hints) (x vDepth : Nat) (vEnv
     | none => false
   | _ => false
 
-def loadSextNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vDepth : Nat) (vEnv : Trie Nat)
-    (lEnv : List Nat) (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
-    (e : TFlat rs) : Bool :=
-  let st' := { st with memDefs := st.memDefs.insert nv (t, a) }
-  let sextAt : Nat → Trie Nat → Nat → Nat → TFlat rs → Bool := fun vd' ve' ip' nv' e' =>
-    match e' with
-    | .let_ op _ =>
-      let op' := flatOp vd' ve' op
-      match sextVar? op'.code op'.args with
-      | some (_, _, x) =>
-        Nat.beq x nv && h.dest.find? nv' == h.dest.find? nv && fusesLoad I h st' nv' ip' op'
-      | none => false
-    | _ => false
-  isGprTy I t && (sextAt vDepth vEnv (ip + 1) (nv + 1) e ||
-    match e with
-    | .let_ (ts := ts) op k =>
-      let op' := flatOp vDepth vEnv op
-      cmpVarImm? op'.code op'.args == some nv &&
-        (match h.dest.find? (nv + 1) with | some (.flag _) => true | _ => false) &&
-        fusesLoad I h st' (nv + 1) (ip + 1) op' &&
-        let vd2 := vDepth + ts.length
-        let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
-        match k with
-        | .jnz (.var cx) tt ee =>
-          Nat.beq (flatVar vd2 ve2 cx) (nv + 1) && (h.pre.find? (ip + 2)).isNone &&
-            ((jumpAvoidsFlat h nv vd2 ve2 lEnv tt && sextAt vd2 ve2 (ip + 3) (nv + 2) ee) ||
-              (jumpAvoidsFlat h nv vd2 ve2 lEnv ee && sextAt vd2 ve2 (ip + 4) (nv + 2) tt))
-        | _ => false
-    | _ => false)
-
 mutual
 /-- Instruction-pointer count consumed by `lowerFlatExpr` on `tf` starting at `(nv, nl)`. -/
 def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × Nat
@@ -438,6 +408,48 @@ def blocksFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
       (nv + ts.length) nl &&
       blocksFreeOfVarFlat h x bs vd ve le nv nl
 end
+
+/-- Flat mirror of `Rega.loadSextNext`. -/
+def loadSextNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vDepth : Nat) (vEnv : Trie Nat)
+    (lEnv : List Nat) (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
+    (e : TFlat rs) : Bool :=
+  let st' := { st with memDefs := st.memDefs.insert nv (t, a) }
+  let sextAt : Nat → Trie Nat → Nat → Nat → TFlat rs → Bool := fun vd' ve' ip' nv' e' =>
+    match e' with
+    | .let_ op _ =>
+      let op' := flatOp vd' ve' op
+      match sextVar? op'.code op'.args with
+      | some (_, _, x) =>
+        Nat.beq x nv && h.dest.find? nv' == h.dest.find? nv && fusesLoad I h st' nv' ip' op'
+      | none => false
+    | _ => false
+  (isGprTy I t && (sextAt vDepth vEnv (ip + 1) (nv + 1) e ||
+    match e with
+    | .let_ (ts := ts) op k =>
+      let op' := flatOp vDepth vEnv op
+      cmpVarImm? op'.code op'.args == some nv &&
+        (match h.dest.find? (nv + 1) with | some (.flag _) => true | _ => false) &&
+        fusesLoad I h st' (nv + 1) (ip + 1) op' &&
+        let vd2 := vDepth + ts.length
+        let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
+        match k with
+        | .jnz (.var cx) tt ee =>
+          Nat.beq (flatVar vd2 ve2 cx) (nv + 1) && (h.pre.find? (ip + 2)).isNone &&
+            ((jumpAvoidsFlat h nv vd2 ve2 lEnv tt && sextAt vd2 ve2 (ip + 3) (nv + 2) ee) ||
+              (jumpAvoidsFlat h nv vd2 ve2 lEnv ee && sextAt vd2 ve2 (ip + 4) (nv + 2) tt))
+        | _ => false
+    | _ => false)) ||
+  ((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome &&
+    match e with
+    | .let_ (ts := ts) op k =>
+      let op' := flatOp vDepth vEnv op
+      let stv := { st' with vecWidths := match vecWidth? I t with
+        | some w => st.vecWidths.insert nv w | none => st.vecWidths }
+      let vd2 := vDepth + ts.length
+      let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
+      ffmaLoadOp? I h stv nv (nv + 1) (ip + 1) op' &&
+        exprFreeOfVarFlat h nv k vd2 ve2 lEnv (nv + 1 + ts.length) 0
+    | _ => false)
 
 /-- Flat mirror of `Rega.deferExtraNext`. -/
 def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
