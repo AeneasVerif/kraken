@@ -1618,7 +1618,8 @@ private def synthesizeFnRefThunk (sym : SymbolTable) (tuIdx : Nat) (sigKey : Str
   let thNm := s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}"
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
   let thParams := envParam :: namedArgs
-  let argExprs : List CppExpr := (List.range namedArgs.length).map fun k => .var s!"__fa_{k}"
+  let argExprs : List CppExpr := namedArgs.zipIdx.map fun (p, k) =>
+    .var (p.name.getD s!"__fa_{k}")
   let body : List CppStmt := match tgt with
     | .staticFn tgtMangled =>
       if retTy.ty == .void then [.callStmt [] [tgtMangled] true argExprs]
@@ -1716,7 +1717,10 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
     checkFnRefTableAbi sym0 retTy paramTys
     let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
     let namedArgs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-      { ty := pt, name := some s!"__fa_{k}" }
+      let isOwnedRaii := !pt.isAnyRef &&
+        (classNameOfQualType? sym0 pt).any fun cls =>
+          (sym0.classes.get? cls).any (·.needsDtor)
+      { ty := pt, name := some (if isOwnedRaii then s!"__fa_{k}__mvin" else s!"__fa_{k}") }
     let targets := scan.targetsByCls.getD clsNm []
     let mut thunkNames : List String := []
     for j in [:targets.length] do

@@ -108,6 +108,19 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
+private def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
+    Except String Unit := do
+  match qt.stripRef.ty with
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    if let some ci := sym.classes.get? nm then
+      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
+      let hasDelCopy := ci.ctors.any fun c =>
+        c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
+      if ci.isMoveOnly || needsDtor || hasDelCopy || ci.hasDeletedCopyAssign then
+        throw (s!"{ctxDesc}: move-only/RAII or non-copyable class '{nm}' cannot be copied " ++
+          "by value")
+  | _ => pure ()
+
 private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
     Except String QualType := do
   match qt.ty with
@@ -127,6 +140,7 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
       if ci.isPolymorphic || ci.isAbstract then
         throw (s!"{ctxDesc}: polymorphic/abstract class '{nm}' cannot be stored by value " ++
           "inside optional/expected (use pointer 'T *')")
+      checkCopyableStdValueTy sym ctxDesc qt
       if ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8 then
         pure { qt with isConst := false }
       else
@@ -726,6 +740,7 @@ private def ensureSpanSubHelper (elemTy : QualType) (twoArg : Bool) : LowerStdM 
 private def ensureMinMaxHelper (isMax : Bool) (valTy : QualType) (cmpBody : CppExpr) :
     LowerStdM String := do
   let tag := if isMax then "max" else "min"
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym s!"std::{tag}" valTy)
   let plainTy := { valTy with isConst := false }
   let fnName := s!"cpp0_std_{tag}_{mangleStdType plainTy}"
   let chosen := CppExpr.ternary cmpBody (.var "b") (.var "a")
@@ -740,6 +755,7 @@ private def ensureMinMaxHelper (isMax : Bool) (valTy : QualType) (cmpBody : CppE
 
 private def ensureClampHelper (valTy : QualType) (ltVLo ltHiV : CppExpr) :
     LowerStdM String := do
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym "std::clamp" valTy)
   let plainTy := { valTy with isConst := false }
   let fnName := s!"cpp0_std_clamp_{mangleStdType plainTy}"
   let bodyE := CppExpr.ternary ltVLo (.var "lo") (.ternary ltHiV (.var "hi") (.var "v"))
