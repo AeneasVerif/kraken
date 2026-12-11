@@ -786,15 +786,16 @@ private theorem walkWith_segOk (DecodeRel : Arm64V2DecodeRel) (d : ImageLit)
   | .byteArray _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
   | .word _ _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
 
-/-- Per-instruction soundness of non-page-relative `ImageLit.instrOk`. -/
-private theorem instrOk_decodeRel (d : ImageLit) (base : Int64) (labelsNat : String → Option Nat)
-    (labels : Kraken.Label → Int64)
+/-- Per-instruction soundness of non-page-relative `ImageLit.instrOk` into
+`ArmXmlKrakenDecodeRel` (intermediate layer lifted to `byteSem` which enforces `base % 4 = 0`). -/
+private theorem instrOk_decodeRel_plain (d : ImageLit) (base : Int64)
+    (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64)
     (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
       ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
     (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
     (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat) (hc : d.instrOk pc ins = true)
     (tail : List UInt8) :
-    ArmXmlKrakenNoPageDecodeRel base labelsNat d.poolAddr
+    ArmXmlKrakenDecodeRel base labelsNat d.poolAddr
       ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels := by
   unfold ImageLit.instrOk at hc
   cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
@@ -806,8 +807,22 @@ private theorem instrOk_decodeRel (d : ImageLit) (base : Int64) (labelsNat : Str
     have hbytes : (d.text.extract pc (pc + 4)).data.toList = (u32ToLEBytes w).data.toList := by
       rw [toList_extract, Nat.add_sub_cancel_left]
       exact text_slice_u32 d.textNat w hle (Nat.eq_of_beq_eq_true hc)
-    exact ⟨noPageRelInstr_of_encodeInstr_none henc, rfl, w, dec, pc,
+    exact ⟨rfl, w, dec, pc,
       by rw [hbytes]; exact armDecodeWordList_u32 w tail, hdec, rfl, hlbl, hmk⟩
+
+/-- Per-instruction soundness of 4-byte-aligned non-page-relative `ImageLit.instrOk`. -/
+private theorem instrOk_decodeRel (d : ImageLit) (base : Int64)
+    (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64)
+    (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
+      ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
+    (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
+    (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat) (hc : d.instrOk pc ins = true)
+    (tail : List UInt8) :
+    ArmXmlKrakenNoPageDecodeRel base labelsNat d.poolAddr
+      ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels :=
+  ArmXmlKrakenNoPageDecodeRel_of_decodeRel hbase4
+    (instrOk_decodeRel_plain d base labelsNat labels hres hlbl pc ins hle hc tail)
 
 /-- Per-instruction soundness of 4 KiB page-aligned `ImageLit.instrOkPage` (`base % 4096 = 0`). -/
 private theorem instrOkPage_decodeRel (d : ImageLit) (base : Int64)
@@ -1196,19 +1211,33 @@ private theorem coreFactsWith_loaded (DecodeRel : Arm64V2DecodeRel)
         rw [sizeBefore_eq, hoff]
       · rw [hoff]; exact label_addr base (d.prog dirs) hsmall hu hk' }
 
-/-- **Non-page-relative soundness of `checkImageCore`.** Every passing check guarantees
-`ArmXmlKrakenNoPageDecodeRel` (no `ADRP (.label _)` or `ADD :lo12:(.label _)`) at every
-non-wrapping load address. -/
+/-- **4-byte-aligned non-page-relative soundness of `checkImageCore`.** Every passing check
+guarantees `ArmXmlKrakenNoPageDecodeRel` (`base % 4 = 0`, no `ADRP (.label _)` or
+`ADD :lo12:(.label _)`) at every 4-byte-aligned non-wrapping load address. -/
 public theorem checkImageCore_loaded_noPage {dirs : Program} {d : ImageLit}
     {globals : List String}
     (h : checkImageCore dirs d globals = true)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
       (d.prog dirs)[j]? = some (.label l) → i = j)
-    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    (base : Int64) (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
   coreFactsWith_loaded ArmXmlKrakenNoPageDecodeRel (coreFacts h) hu base hfit
     (fun labelsNat labels hres hlbl pc ins hle hc tail =>
-      instrOk_decodeRel d base labelsNat labels hres hlbl pc ins hle hc tail)
+      instrOk_decodeRel d base hbase4 labelsNat labels hres hlbl pc ins hle hc tail)
+
+/-- **4-byte-aligned soundness of `checkImageCore`.** Produces
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel`, enforcing `base % 4 = 0`. -/
+public theorem checkImageCore_loaded_aligned {dirs : Program} {d : ImageLit}
+    {globals : List String}
+    (h : checkImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
+  { base_aligned_4 := hbase4
+    loaded := checkImageCore_loaded_noPage h hu base hbase4 hfit }
 
 /-- **Soundness of `checkImageCore`.** If the check passes and the host program's labels are
 unique, the image is loaded (`Arm64V2CodeLoaded`) at every non-wrapping address (and contains no
@@ -1219,7 +1248,9 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
       (d.prog dirs)[j]? = some (.label l) → i = j)
     (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf h base) :=
-  (checkImageCore_loaded_noPage h hu base hfit).mono fun _ _ _ _ _ _ _ _ hr => hr.2
+  coreFactsWith_loaded ArmXmlKrakenDecodeRel (coreFacts h) hu base hfit
+    (fun labelsNat labels hres hlbl pc ins hle hc tail =>
+      instrOk_decodeRel_plain d base labelsNat labels hres hlbl pc ins hle hc tail)
 
 /-- **4 KiB Page-Aligned Soundness of `checkPageImageCore`.** Enforces
 `base.toUInt64.toNat % 4096 = 0` so `ADRP (.label _)` and `ADD :lo12:(.label _)` instructions
@@ -1306,6 +1337,16 @@ public theorem checkImage_loaded {dirs : Program} {d : ImageLit} {globals : List
     (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf (checkImage_core h) base) :=
   checkImageCore_loaded (checkImage_core h) (checkImage_labelsUnique h) base hfit
+
+/-- **4-byte-aligned soundness of `checkImage`.** Requires `base % 4 = 0` and produces
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel`. -/
+public theorem checkImage_loaded_aligned {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImage dirs d globals = true) (base : Int64)
+    (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base
+      (imageHostOf (checkImage_core h) base) :=
+  checkImageCore_loaded_aligned (checkImage_core h) (checkImage_labelsUnique h) base hbase4 hfit
 
 /-- **4 KiB Page-Aligned Soundness of `checkPageImage`.** Requires
 `base.toUInt64.toNat % 4096 = 0` and produces `Arm64V2PageCodeLoaded`. -/
