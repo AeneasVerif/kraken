@@ -329,17 +329,33 @@ def mkMarkDead (varNm : String) : CppStmt :=
 def mkMarkLive (varNm : String) : CppStmt :=
   .exprStmt (.stdCall "__cpp_mv_live" [] [.var varNm])
 
+/-- Peel arbitrary nested `.stdMove` wrappers to reach the underlying operand expression. -/
+partial def peelStdMove : CppExpr → CppExpr
+  | .stdMove sub => peelStdMove sub
+  | e => e
+
+/-- True iff `e` is a compile-time constant false condition (`false` or `0`). -/
+def isConstFalseCpp : CppExpr → Bool
+  | .boolLit false => true
+  | .intLit 0 _ _ => true
+  | _ => false
+
 structure MoveLowerState where
   sym : SymbolTable
   mt : MoveTable
   enclosingClass? : Option String := none
+  thisIsConst : Bool := false
   retTy : QualType := QualType.plain .void
   freshId : Nat := 0
   localTys : Std.HashMap String QualType := {}
+  addrTakenLocals : Std.HashSet String := {}
   preStmts : List CppStmt := []
   liveXferTemps : List (String × String) := []
 
 abbrev MoveLowerM := StateT MoveLowerState (Except String)
+
+def registerMoveLocal (nm : String) (ty : QualType) : MoveLowerM Unit :=
+  modify fun st => { st with localTys := st.localTys.insert nm ty }
 
 def freshMoveTmp (pfx : String) : MoveLowerM String := do
   let st ← get
@@ -364,6 +380,19 @@ def withIsolatedMovePre {α : Type} (act : MoveLowerM α) :
 def emitLiveTempCleanups (temps : List (String × String)) : List CppStmt :=
   temps.reverse.flatMap fun (tmp, dm) =>
     [.exprStmt (.methodCall (.var tmp) dm []), mkMarkDead tmp]
+
+/-- Filter out ONLY a transfer temp directly lifetime-extended by `const T & r = tmp;`
+(or all temps on `return`), so non-const `T &` decls and subexpression temps still destroy at
+full-expression exit. -/
+def filterNonExtendedTemps (s : CppStmt) (ss : List CppStmt)
+    (temps : List (String × String)) : List (String × String) :=
+  if s matches .retStmt _ then []
+  else match ss with
+    | [.decl ty _ (.expr (.var tmpNm))] =>
+      match ty.ty with
+      | .ref inner => if inner.isConst then temps.filter (·.1 != tmpNm) else temps
+      | _ => temps
+    | _ => temps
 
 partial def stripRValRefType (qt : QualType) : QualType :=
   match qt.ty with
@@ -392,30 +421,6 @@ partial def exprToMoveLVal? : CppExpr → Option CppLVal
     | none => some (.exprDot b f)
   | _ => none
 
-partial def isMoveLValMemBacked (st : MoveLowerState) : CppLVal → Bool
-  | .var nm =>
-    match st.localTys.get? nm with
-    | some ty =>
-      if ty.isAnyRef then true
-      else match classNameOfQualType? st.sym ty with
-        | some cls => (st.sym.classes.get? cls).any fun ci => ci.kind == .memOnly
-        | none => (ty.ty matches .array _ _)
-    | none => false
-  | .deref _ | .index _ _ => true
-  | .arrow .thisExpr _ =>
-    match st.enclosingClass?.bind st.sym.classes.get? with
-    | some ci => ci.kind == .memOnly
-    | none => true
-  | .arrow _ _ => true
-  | .dot b _ => isMoveLValMemBacked st b
-  | .exprDot b _ =>
-    match b with
-    | .call [fn] _ _ => (st.sym.fnByMangled.get? fn).any (·.retTy.isAnyRef)
-    | .methodCall _ m _ | .arrowMethodCall _ m _ =>
-      let realM := (parseVirtDispatchTag? m).map (·.2) |>.getD m
-      (findMethodByMangled st.sym realM).any (·.2.retTy.isAnyRef)
-    | _ => false
-
 /-- Strip `.rvalRef` while preserving `inner.isConst` so `inferMoveExprTy` never drops `const`. -/
 private partial def stripRValRefKeepConst (qt : QualType) : QualType :=
   match qt.ty with
@@ -429,39 +434,49 @@ private partial def stripRValRefKeepConst (qt : QualType) : QualType :=
 
 mutual
   partial def inferMoveExprTyIn (sym : SymbolTable) (enclosingClass? : Option String)
-      (localTys : Std.HashMap String QualType) : CppExpr → Option QualType
+      (thisIsConst : Bool) (localTys : Std.HashMap String QualType) : CppExpr → Option QualType
     | .var nm => (localTys.get? nm).map stripRValRefKeepConst
     | .thisExpr =>
       enclosingClass?.map fun cls =>
-        QualType.plain (.ptr (QualType.plain (.structTag [cls] false)))
+        QualType.plain (.ptr { ty := .structTag [cls] false, isConst := thisIsConst })
     | .cast t _ | .staticCast t _ | .reinterpretCast t _ | .ctorCall t _ =>
       some (stripRValRefKeepConst t)
     | .unary .deref p =>
-      (inferMoveExprTyIn sym enclosingClass? localTys p).bind fun pt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr elem => some (stripRValRefKeepConst elem)
         | _ => none
     | .unary .addrOf sub =>
-      (inferMoveExprTyIn sym enclosingClass? localTys sub).map fun et =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys sub).map fun et =>
         QualType.plain (.ptr et.stripRef)
     | .binary .add a b =>
-      match inferMoveExprTyIn sym enclosingClass? localTys a,
-            inferMoveExprTyIn sym enclosingClass? localTys b with
+      match inferMoveExprTyIn sym enclosingClass? thisIsConst localTys a,
+            inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b with
       | some ta, _ =>
         if ta.stripRef.isPtr then some ta.stripRef
-        else inferMoveExprTyIn sym enclosingClass? localTys b
+        else inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b
       | none, some tb => if tb.stripRef.isPtr then some tb.stripRef else none
       | _, _ => none
     | .binary .sub a _ =>
-      (inferMoveExprTyIn sym enclosingClass? localTys a).bind fun ta =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys a).bind fun ta =>
         if ta.stripRef.isPtr then some ta.stripRef else none
+    | .ternary _ t f =>
+      match inferMoveExprTyIn sym enclosingClass? thisIsConst localTys t,
+            inferMoveExprTyIn sym enclosingClass? thisIsConst localTys f with
+      | some tt, some tf => some { tt with isConst := tt.isConst || tf.isConst }
+      | some tt, none => some tt
+      | none, some tf => some tf
+      | none, none => none
     | .index a _ =>
-      (inferMoveExprTyIn sym enclosingClass? localTys a).bind fun aty =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys a).bind fun aty =>
         match aty.stripRef.ty with
-        | .ptr elem | .array elem _ | .span elem => some (stripRValRefKeepConst elem)
+        | .ptr elem | .span elem => some (stripRValRefKeepConst elem)
+        | .array elem _ =>
+          let e := stripRValRefKeepConst elem
+          some { e with isConst := aty.stripRef.isConst || e.isConst }
         | _ => none
     | .arrow p fld =>
-      (inferMoveExprTyIn sym enclosingClass? localTys p).bind fun pt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr inner =>
           (classNameOfQualType? sym inner).bind fun cls =>
@@ -471,7 +486,7 @@ mutual
                 { f with isConst := inner.isConst || f.isConst }
         | _ => none
     | .field b fld =>
-      (inferMoveExprTyIn sym enclosingClass? localTys b).bind fun bt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
         (classNameOfQualType? sym bt.stripRef).bind fun cls =>
           (sym.classes.get? cls).bind fun ci =>
             (ci.fields.find? (·.name == fld)).map fun fi =>
@@ -480,7 +495,7 @@ mutual
     | .call [fn] _ args =>
       if fn.startsWith fnCallSentinelPfx then
         args.head?.bind fun callee =>
-          (inferMoveExprTyIn sym enclosingClass? localTys callee).bind fun ct =>
+          (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys callee).bind fun ct =>
             match ct.stripRef.ty with
             | .fnPtr retTy _ => some (stripRValRefKeepConst retTy)
             | _ => none
@@ -491,19 +506,19 @@ mutual
       (findMethodByMangled sym realM).map fun (_, mi) => stripRValRefKeepConst mi.retTy
     | .stdCall "__cpp_span_data" [elem] _ =>
       some (QualType.plain (.ptr (stripRValRefKeepConst elem)))
-    | .stdMove sub => inferMoveExprTyIn sym enclosingClass? localTys sub
+    | .stdMove sub => inferMoveExprTyIn sym enclosingClass? thisIsConst localTys sub
     | _ => none
 
   partial def inferMoveLValTyIn (sym : SymbolTable) (enclosingClass? : Option String)
-      (localTys : Std.HashMap String QualType) : CppLVal → Option QualType
+      (thisIsConst : Bool) (localTys : Std.HashMap String QualType) : CppLVal → Option QualType
     | .var nm => (localTys.get? nm).map stripRValRefKeepConst
     | .deref p =>
-      (inferMoveExprTyIn sym enclosingClass? localTys p).bind fun pt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr elem => some (stripRValRefKeepConst elem)
         | _ => none
     | .arrow p fld =>
-      (inferMoveExprTyIn sym enclosingClass? localTys p).bind fun pt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr inner =>
           (classNameOfQualType? sym inner).bind fun cls =>
@@ -513,19 +528,22 @@ mutual
                 { f with isConst := inner.isConst || f.isConst }
         | _ => none
     | .index a _ =>
-      (inferMoveExprTyIn sym enclosingClass? localTys a).bind fun aty =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys a).bind fun aty =>
         match aty.stripRef.ty with
-        | .ptr elem | .array elem _ | .span elem => some (stripRValRefKeepConst elem)
+        | .ptr elem | .span elem => some (stripRValRefKeepConst elem)
+        | .array elem _ =>
+          let e := stripRValRefKeepConst elem
+          some { e with isConst := aty.stripRef.isConst || e.isConst }
         | _ => none
     | .dot b fld =>
-      (inferMoveLValTyIn sym enclosingClass? localTys b).bind fun bt =>
+      (inferMoveLValTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
         (classNameOfQualType? sym bt.stripRef).bind fun cls =>
           (sym.classes.get? cls).bind fun ci =>
             (ci.fields.find? (·.name == fld)).map fun fi =>
               let f := stripRValRefKeepConst fi.ty
               { f with isConst := bt.stripRef.isConst || f.isConst }
     | .exprDot b fld =>
-      (inferMoveExprTyIn sym enclosingClass? localTys b).bind fun bt =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
         (classNameOfQualType? sym bt.stripRef).bind fun cls =>
           (sym.classes.get? cls).bind fun ci =>
             (ci.fields.find? (·.name == fld)).map fun fi =>
@@ -534,10 +552,60 @@ mutual
 end
 
 def inferMoveExprTy (st : MoveLowerState) (e : CppExpr) : Option QualType :=
-  inferMoveExprTyIn st.sym st.enclosingClass? st.localTys e
+  inferMoveExprTyIn st.sym st.enclosingClass? st.thisIsConst st.localTys e
 
 def inferMoveLValTy (st : MoveLowerState) (lv : CppLVal) : Option QualType :=
-  inferMoveLValTyIn st.sym st.enclosingClass? st.localTys lv
+  inferMoveLValTyIn st.sym st.enclosingClass? st.thisIsConst st.localTys lv
+
+/-- If `e` is a direct, indirect, or method call returning an lvalue reference `T &` / `const T &`,
+return that reference `QualType` (preserving inner `const`). -/
+def exprRetRefTyIn? (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) : CppExpr → Option QualType
+  | .call [fn] _ args =>
+    if fn.startsWith fnCallSentinelPfx then
+      args.head?.bind fun callee =>
+        (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys callee).bind fun ct =>
+          match ct.stripRef.ty with
+          | .fnPtr retTy _ => if retTy.isRef then some retTy else none
+          | _ => none
+    else
+      (sym.fnByMangled.get? fn).bind fun fi => if fi.retTy.isRef then some fi.retTy else none
+  | .methodCall _ m _ | .arrowMethodCall _ m _ =>
+    let realM := (parseVirtDispatchTag? m).map (·.2) |>.getD m
+    (findMethodByMangled sym realM).bind fun (_, mi) =>
+      if mi.retTy.isRef then some mi.retTy else none
+  | _ => none
+
+def exprRetRefTy? (st : MoveLowerState) (e : CppExpr) : Option QualType :=
+  exprRetRefTyIn? st.sym st.enclosingClass? st.thisIsConst st.localTys e
+
+/-- True iff `e` denotes a syntactic lvalue (variable, member, deref, subscript, or call/method
+returning an lvalue reference `T &` / `const T &`). -/
+def isSyntacticLValIn (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (e : CppExpr) : Bool :=
+  match e with
+  | .var _ | .field _ _ | .arrow _ _ | .index _ _ | .unary .deref _ => true
+  | _ => (exprRetRefTyIn? sym enclosingClass? thisIsConst localTys e).isSome
+
+partial def isMoveLValMemBacked (st : MoveLowerState) : CppLVal → Bool
+  | .var nm =>
+    match st.localTys.get? nm with
+    | some ty =>
+      if ty.isAnyRef then true
+      else match classNameOfQualType? st.sym ty with
+        | some cls =>
+          st.addrTakenLocals.contains nm ||
+          (st.sym.classes.get? cls).any fun ci => ci.kind == .memOnly
+        | none => (ty.ty matches .array _ _)
+    | none => false
+  | .deref _ | .index _ _ => true
+  | .arrow .thisExpr _ =>
+    match st.enclosingClass?.bind st.sym.classes.get? with
+    | some ci => ci.kind == .memOnly
+    | none => true
+  | .arrow _ _ => true
+  | .dot b _ => isMoveLValMemBacked st b
+  | .exprDot b _ => (exprRetRefTy? st b).isSome
 
 /-- If `fn` is a synthesized `__val` or `__sroa` helper for a class move constructor, return that
 class's canonical name. -/
@@ -555,11 +623,11 @@ def isMoveCtorHelper? (sym : SymbolTable) (fn : String) : Option String :=
 /-- Resolve the parameter list for a `.call [fn] _ args` expression (returns `(skipFirst, params)`
 where `skipFirst = true` for `__mem` ctor calls and `fnCallSentinelPfx` indirect calls). -/
 def lookupCallTargetParams (sym : SymbolTable) (enclosingClass? : Option String)
-    (localTys : Std.HashMap String QualType) (fn : String) (args : List CppExpr) :
-    Option (Bool × List ParamDecl) :=
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (fn : String)
+    (args : List CppExpr) : Option (Bool × List ParamDecl) :=
   if fn.startsWith fnCallSentinelPfx then
     args.head?.bind fun callee =>
-      (inferMoveExprTyIn sym enclosingClass? localTys callee).bind fun ct =>
+      (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys callee).bind fun ct =>
         match ct.stripRef.ty with
         | .fnPtr _ paramTys => some (true, paramTys.map fun pt => { ty := pt })
         | _ => none
@@ -581,8 +649,9 @@ def lookupCallTargetParams (sym : SymbolTable) (enclosingClass? : Option String)
 /-- Determine per-argument consume flags (`true` for by-value and `T &&` params; `false` for
 lvalue references `const T &` / `T &`). -/
 def callArgConsumeFlags (sym : SymbolTable) (enclosingClass? : Option String)
-    (localTys : Std.HashMap String QualType) (fn : String) (args : List CppExpr) : List Bool :=
-  match lookupCallTargetParams sym enclosingClass? localTys fn args with
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (fn : String)
+    (args : List CppExpr) : List Bool :=
+  match lookupCallTargetParams sym enclosingClass? thisIsConst localTys fn args with
   | some (skipFirst, params) =>
     let pFlags := params.map fun p => !p.ty.isRef
     let full := if skipFirst then false :: pFlags else pFlags
@@ -1023,15 +1092,6 @@ mutual
       pure (s, if reach then env.insert nm .moved else env, reach)
     | .exprStmt (.stdCall "__cpp_mv_live" [] [.var nm]) =>
       pure (s, if reach then env.insert nm .live else env, reach)
-    | .exprStmt (.stdCall "__cpp_cond_dtor" [] [.var nm, .var dm]) =>
-      let dtorCall := CppStmt.exprStmt (.methodCall (.var nm) dm [])
-      if !reach then return (.empty, env, false)
-      match env.get? nm with
-      | some .moved => pure (.empty, env, true)
-      | some .maybeMoved =>
-        modify fun s0 => { s0 with needsAliveVar := s0.needsAliveVar.insert nm }
-        pure (.ifStmt (.var (aliveFlagName nm)) (.block [dtorCall]) none, env, true)
-      | _ => pure (dtorCall, env, true)
     | .exprStmt (.methodCall (.var nm) dm []) =>
       if (findClassByDtorMangled st.sym dm).isSome then
         if !reach then return (.empty, env, false)
@@ -1092,7 +1152,8 @@ mutual
       modify fun s0 => { s0 with breakEnvs := [], contEnvs := [] }
       let (_, envB1, ftB1) ← pruneScopedDtorStmt env reach b
       let st1 ← get
-      let backEnvs := (if ftB1 then [envB1] else []) ++ st1.contEnvs
+      let backEnvs :=
+        if isConstFalseCpp c then [] else (if ftB1 then [envB1] else []) ++ st1.contEnvs
       let headerEnv := match backEnvs with
         | [] => env
         | h :: tl =>
@@ -1104,7 +1165,9 @@ mutual
       }
       let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv reach b
       let st2 ← get
-      let exitEnvs := (if ftB2 then [envB2] else []) ++ st2.contEnvs ++ st2.breakEnvs
+      let condExits :=
+        if isConstTrueCpp c then [] else (if ftB2 then [envB2] else []) ++ st2.contEnvs
+      let exitEnvs := condExits ++ st2.breakEnvs
       let outEnv := match exitEnvs with
         | [] => env
         | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
@@ -1155,7 +1218,8 @@ mutual
             | h :: tl => (tl.foldl mergeMoveEnvs h, true)
           let (stp, _, _) ← pruneScopedDtorStmt stepEnv stepReach stS
           pure (some stp)
-      let exitEnvs := (if ftI && c?.isSome then [headerEnv] else []) ++ st2.breakEnvs
+      let exitEnvs :=
+        (if ftI && c?.isSome && !(c?.any isConstTrueCpp) then [headerEnv] else []) ++ st2.breakEnvs
       let outEnv := match exitEnvs with
         | [] => env
         | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h) forSnap
