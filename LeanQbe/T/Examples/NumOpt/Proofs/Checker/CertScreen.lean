@@ -13,6 +13,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `NumOpt.Proofs.Checker.CertScreen`: Verified Gap-Safe Screening (`bwen_cert_screen_wp`)
@@ -593,6 +594,20 @@ private c0_subexpr! elitistBranchSub from bwen_cert_screen_body at
    to_group, entry, entry, to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzF,
    to_group, entry, to_jnz, jnzT]
 
+private c0_subexpr! bwenBranchRule3Sub from bwenBranchSub at
+  [to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzT,
+   to_group, entry, to_jnz, jnzF, to_group, entry,
+   to_call "iv_dot_f64", callSkip, to_jnz, jnzT,
+   to_call "f64_add_hi", callSkip, to_group, entry,
+   to_jnz, jnzT, to_jnz, jnzT, to_group, body 0]
+
+private c0_subexpr! bwenBranchRules12Sub from bwenBranchSub at
+  [to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzT,
+   to_group, entry, to_jnz, jnzF, to_group, entry,
+   to_call "iv_dot_f64", callSkip, to_jnz, jnzT,
+   to_call "f64_add_hi", callSkip, to_group, entry,
+   to_jnz, jnzT, to_jnz, jnzT, to_group, entry]
+
 /-! ## 4. Branch 3 (`ELITIST`): Memory-Safety & Termination (`elitist_branch_wp`) -/
 
 private theorem elitist_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -999,6 +1014,334 @@ private theorem group_sgl_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 6. Branch 1 (`BWEN` / `gw = 0`): Tier-1 Gap-Safe Soundness (`bwen_branch_wp`) -/
 
+private theorem bwen_branch_rule3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {probPtr thetaPtr colNormPtr screenPtr outPtr j hj lp ln rho vlo : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {thetaWs colNormWs : List (BitVec 64)} {scrBs0 : List (BitVec 8)}
+    {out0 : BwenCertOutStruct} {R : Mem 64 → Prop} {J : Cont []} {m4 : Mem 64}
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
+    (hVal : ValidatedProb ps pb P) (hjLt : j.toNat < P.p)
+    (hhj : hj = pb.hiWs.getD j.toNat 0#64)
+    (hlp : lp = pb.lpWs.getD j.toNat 0#64)
+    (hln : ln = pb.lnWs.getD j.toNat 0#64)
+    (hrho : rho = pb.rhoWs.getD j.toNat 0#64)
+    (hvloF : f64IsFinite vlo = true)
+    (hCorrLo : ∀ loVal hiVal hlo hhi hcurv βstar,
+      Tier1Ctx P thetaWs colNormWs out0.rad_hi scrBs0 loVal hiVal hlo hhi hcurv βstar →
+      f64ValRat vlo ≤ (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar ⟨j.toNat, hjLt⟩)
+    (hSt4 : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R m4)
+    (hJ : ∀ m', ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R m' → J () m') :
+    wp Γ Q X (bwenBranchRule3Sub screenPtr j hj vlo lp ln rho (J, ())) m4 := by
+  unfold bwenBranchRule3Sub
+  subst hhj hlp hln hrho
+  let jF : Fin P.p := ⟨j.toNat, hjLt⟩
+  have hCj := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 jF
+  obtain ⟨scr4, out4, hInv4, hOut4, hm4⟩ := hSt4
+  have hscrL4 : scr4.length = P.p := hInv4.1
+  have hjS4 : j.toNat < scr4.length := by omega
+  have hSt4' : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R m4 := ⟨scr4, out4, hInv4, hOut4, hm4⟩
+  dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+    BwenCertOutMem, BwenCertOutStruct.toWords] at hm4
+  fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+    screenPtr scrBs0 outPtr out0 R)
+  · rename_i m5 hSt5
+    fjump; exact hSt5
+  · sym =>
+      fsteps_nogrp
+      · -- `screen_out[j] == 0 && fin(hj)`
+        ftactic =>
+          have hhjF : f64IsFinite (pb.hiWs.getD j.toNat 0#64) = true :=
+            (f64IsFinite_iff_expMask _).mpr (by assumption)
+          -- `base_h = (hj <= 0.0) ? -ln : lp`
+          fjoin_same (fun (bh, _) =>
+            f64IsFinite bh = true ∧
+            f64ValRat bh =
+              if f64ValRat (pb.hiWs.getD j.toNat 0#64) ≤ 0 then -P.lamNeg jF
+              else P.lamPos jF)
+          · rename_i bh hbh
+            sym =>
+              fsteps_nogrp
+              fcall hMulHi; rename_i rhHi hrhHi
+              fsteps_nogrp
+              fcall hAddHi; rename_i thrHi hthrHi
+              fsteps_nogrp
+              ftactic =>
+                fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+                  screenPtr scrBs0 outPtr out0 R)
+                · rename_i m5 hSt5
+                  fjump; exact hSt5
+                · sym =>
+                    fsteps_nogrp
+                    · -- Rule 3 fires: store HI (3)
+                      ftactic =>
+                        have hthrF : f64IsFinite thrHi = true :=
+                          (f64IsFinite_iff_expMask thrHi).mpr (by assumption)
+                        obtain ⟨_, hrhF, haddGe⟩ := hthrHi hthrF
+                        obtain ⟨_, _, hmulGe⟩ := hrhHi hrhF
+                        have hgtV : f64ValRat thrHi < f64ValRat vlo :=
+                          (fcmpLeaf_eq_rat_gt hvloF hthrF).mp (by assumption)
+                        refine ⟨scr4.set j.toNat 3#8, out4, ?_, hOut4, ?_⟩
+                        · refine screenInv_set hInv4 jF 3#8 fun loVal hiVal
+                              hlo hhi hcurv βstar hctx => ?_
+                          have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) =
+                              some (some (hiVal jF)) := by
+                            rw [← hhi jF]; exact hCj.2.2.2.2.2.2.2
+                          obtain ⟨_, hhjV⟩ := decodeHiBound_some_some hhiD
+                          have hcb := hCorrLo loVal hiVal hlo hhi hcurv βstar hctx
+                          have hsat : βstar jF =
+                              (P.toBwenProblem loVal hiVal hlo hhi hcurv).hi jF := by
+                            refine tier1_screen_hi _ hctx.2.1 hctx.2.2.1 jF ?_
+                            change (if hiVal jF ≤ 0 then -P.lamNeg jF else P.lamPos jF) +
+                              P.rho jF * hiVal jF < _
+                            rw [← hhjV, ← hbh, ← hCj.2.2.2.2.2.1]
+                            grind
+                          exact ⟨fun h => absurd h (by decide),
+                            fun h => absurd h (by decide), fun _ => hsat⟩
+                        · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+                            BwenCertOutMem, BwenCertOutStruct.toWords]
+                          framecalc
+                    · ftactic => exact hSt4'
+                    · ftactic => exact hSt4'
+          · -- Entry of `base_h`
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hle : f64ValRat (pb.hiWs.getD j.toNat 0#64) ≤ 0 :=
+                    (fcmpLeaf_le_zero_iff hhjF).mp (by assumption)
+                  rw [f64IsFinite_fneg, f64ValRat_neg, hCj.2.2.2.1]
+                  exact ⟨hCj.2.2.1, by simp only [hle, ↓reduceIte]⟩
+              · ftactic =>
+                  have hnot : ¬(f64ValRat (pb.hiWs.getD j.toNat 0#64) ≤ 0) :=
+                    fun h => by
+                      have ht := (fcmpLeaf_le_zero_iff hhjF).mpr h
+                      have hf : fcmpLeaf .le .d (pb.hiWs.getD j.toNat 0#64) 0#64 = false :=
+                        by assumption
+                      rw [ht] at hf; cases hf
+                  rw [hCj.2.1]
+                  exact ⟨hCj.1, by simp only [hnot, ↓reduceIte]⟩
+      · ftactic => exact hSt4'
+      · ftactic => exact hSt4'
+
+private theorem bwen_branch_rules12_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {probPtr thetaPtr colNormPtr screenPtr outPtr j lj hj lp ln rho vlo vhi : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {thetaWs colNormWs : List (BitVec 64)} {scrBs0 : List (BitVec 8)}
+    {out0 : BwenCertOutStruct} {R : Mem 64 → Prop} {J : Cont []} {m3 : Mem 64}
+    (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
+    (hMulLo : Γ.Has "f64_mul_lo" f64MulLoSpec)
+    (hVal : ValidatedProb ps pb P) (hjLt : j.toNat < P.p)
+    (hlj : lj = pb.loWs.getD j.toNat 0#64)
+    (hhj : hj = pb.hiWs.getD j.toNat 0#64)
+    (hlp : lp = pb.lpWs.getD j.toNat 0#64)
+    (hln : ln = pb.lnWs.getD j.toNat 0#64)
+    (hrho : rho = pb.rhoWs.getD j.toNat 0#64)
+    (hvloF : f64IsFinite vlo = true) (hvhiF : f64IsFinite vhi = true)
+    (hCorr : ∀ loVal hiVal hlo hhi hcurv βstar,
+      Tier1Ctx P thetaWs colNormWs out0.rad_hi scrBs0 loVal hiVal hlo hhi hcurv βstar →
+      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+      f64ValRat vlo ≤ B.corr βstar ⟨j.toNat, hjLt⟩ ∧
+      B.corr βstar ⟨j.toNat, hjLt⟩ ≤ f64ValRat vhi)
+    (hSt3 : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R m3)
+    (hJ : ∀ m', ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R m' → J () m') :
+    wp Γ Q X (bwenBranchRules12Sub screenPtr j lj hj vlo vhi lp ln rho (J, ())) m3 := by
+  unfold bwenBranchRules12Sub
+  subst hlj hhj hlp hln hrho
+  let jF : Fin P.p := ⟨j.toNat, hjLt⟩
+  have hCj := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 jF
+  -- Join R2_else: `else if (iv_is_finite(lj))`
+  fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+    screenPtr scrBs0 outPtr out0 R)
+  · -- Body of R2_else: Rule 2
+    rename_i m4 hSt4
+    obtain ⟨scr4, out4, hInv4, hOut4, hm4⟩ := hSt4
+    have hscrL4 : scr4.length = P.p := hInv4.1
+    have hjS4 : j.toNat < scr4.length := by omega
+    have hSt4' : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+        screenPtr scrBs0 outPtr out0 R m4 := ⟨scr4, out4, hInv4, hOut4, hm4⟩
+    dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+      BwenCertOutMem, BwenCertOutStruct.toWords] at hm4
+    fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+      screenPtr scrBs0 outPtr out0 R)
+    · rename_i m5 hSt5
+      fjump; exact hSt5
+    · sym =>
+        fsteps_nogrp
+        · -- `iv_is_finite(lj)`
+          ftactic =>
+            have hljF : f64IsFinite (pb.loWs.getD j.toNat 0#64) = true :=
+              (f64IsFinite_iff_expMask _).mpr (by assumption)
+            -- `base_l = (lj >= 0.0) ? lp : -ln`
+            fjoin_same (fun (bl, _) =>
+              f64IsFinite bl = true ∧
+              f64ValRat bl =
+                if 0 ≤ f64ValRat (pb.loWs.getD j.toNat 0#64) then P.lamPos jF
+                else -P.lamNeg jF)
+            · rename_i bl hbl
+              sym =>
+                fsteps_nogrp
+                fcall hMulLo; rename_i rlLo hrlLo
+                fsteps_nogrp
+                fcall hAddLo; rename_i thrLo hthrLo
+                fsteps_nogrp
+                ftactic =>
+                  fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+                    screenPtr scrBs0 outPtr out0 R)
+                  · rename_i m5 hSt5
+                    fjump; exact hSt5
+                  · sym =>
+                      fsteps_nogrp
+                      · -- Rule 2 fires: store LO (2)
+                        ftactic =>
+                          have hthrF : f64IsFinite thrLo = true :=
+                            (f64IsFinite_iff_expMask thrLo).mpr (by assumption)
+                          obtain ⟨_, hrlF, haddLe⟩ := hthrLo hthrF
+                          obtain ⟨_, _, hmulLe⟩ := hrlLo hrlF
+                          have hltV : f64ValRat vhi < f64ValRat thrLo :=
+                            (fcmpLeaf_eq_rat_lt hvhiF hthrF).mp (by assumption)
+                          refine ⟨scr4.set j.toNat 2#8, out4, ?_, hOut4, ?_⟩
+                          · refine screenInv_set hInv4 jF 2#8 fun loVal hiVal
+                                hlo hhi hcurv βstar hctx => ?_
+                            have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) =
+                                some (some (loVal jF)) := by
+                              rw [← hlo jF]; exact hCj.2.2.2.2.2.2.1
+                            obtain ⟨_, hljV⟩ := decodeLoBound_some_some hloD
+                            have hcb := hCorr loVal hiVal hlo hhi hcurv βstar hctx
+                            have hsat : βstar jF =
+                                (P.toBwenProblem loVal hiVal hlo hhi hcurv).lo jF := by
+                              refine tier1_screen_lo _ hctx.2.1 hctx.2.2.1 jF ?_
+                              change _ <
+                                (if 0 ≤ loVal jF then P.lamPos jF else -P.lamNeg jF) +
+                                P.rho jF * loVal jF
+                              rw [← hljV, ← hbl, ← hCj.2.2.2.2.2.1]
+                              grind
+                            exact ⟨fun h => absurd h (by decide),
+                              fun _ => hsat, fun h => absurd h (by decide)⟩
+                          · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+                              BwenCertOutMem, BwenCertOutStruct.toWords]
+                            framecalc
+                      · ftactic => exact hSt4'
+                      · ftactic => exact hSt4'
+            · -- Entry of `base_l`
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hge : 0 ≤ f64ValRat (pb.loWs.getD j.toNat 0#64) :=
+                      (fcmpLeaf_ge_zero_iff hljF).mp (by assumption)
+                    rw [hCj.2.1]
+                    exact ⟨hCj.1, by simp only [hge, ↓reduceIte]⟩
+                · ftactic =>
+                    have hnot : ¬(0 ≤ f64ValRat (pb.loWs.getD j.toNat 0#64)) :=
+                      fun h => by
+                        have ht := (fcmpLeaf_ge_zero_iff hljF).mpr h
+                        have hf : fcmpLeaf .ge .d (pb.loWs.getD j.toNat 0#64) 0#64 = false :=
+                          by assumption
+                        rw [ht] at hf; cases hf
+                    rw [f64IsFinite_fneg, f64ValRat_neg, hCj.2.2.2.1]
+                    exact ⟨hCj.2.2.1, by simp only [hnot, ↓reduceIte]⟩
+        · ftactic => exact hSt4'
+  · -- Entry of R2_else: Rule 1
+    obtain ⟨scr2, out3, hInv2, hOut3, hm3⟩ := hSt3
+    have hscrL2 : scr2.length = P.p := hInv2.1
+    have hjS : j.toNat < scr2.length := by omega
+    have hSt3' : ScreenState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+        screenPtr scrBs0 outPtr out0 R m3 := ⟨scr2, out3, hInv2, hOut3, hm3⟩
+    dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+      BwenCertOutMem, BwenCertOutStruct.toWords] at hm3
+    sym =>
+      fsteps_nogrp
+      · -- `lj <= 0 && 0 <= hj`
+        ftactic =>
+          have hljLe0 : fcmpLeaf .le .d (pb.loWs.getD j.toNat 0#64) 0#64 = true := by assumption
+          have hhjGe0 : fcmpLeaf .le .d 0#64 (pb.hiWs.getD j.toNat 0#64) = true := by assumption
+          -- Join R1_cond1: `vhi < lp || hj <= 0`
+          fjoin0_same (f64IsFinite (pb.hiWs.getD j.toNat 0#64) = true →
+            f64ValRat vhi < P.lamPos jF ∨ f64ValRat (pb.hiWs.getD j.toNat 0#64) ≤ 0)
+          · rename_i hCond1
+            -- Join R1_cond2: `vlo > -ln || lj >= 0`
+            fjoin0_same (f64IsFinite (pb.loWs.getD j.toNat 0#64) = true →
+              -P.lamNeg jF < f64ValRat vlo ∨ 0 ≤ f64ValRat (pb.loWs.getD j.toNat 0#64))
+            · rename_i hCond2
+              -- Rule 1 fires: store ZERO (1)
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine ⟨scr2.set j.toNat 1#8, out3, ?_, hOut3, ?_⟩
+                  · refine screenInv_set hInv2 jF 1#8 fun loVal hiVal hlo hhi hcurv βstar hctx => ?_
+                    have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) =
+                        some (some (loVal jF)) := by
+                      rw [← hlo jF]; exact hCj.2.2.2.2.2.2.1
+                    have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) =
+                        some (some (hiVal jF)) := by
+                      rw [← hhi jF]; exact hCj.2.2.2.2.2.2.2
+                    obtain ⟨hljF, hljV⟩ := decodeLoBound_some_some hloD
+                    obtain ⟨hhjF, hhjV⟩ := decodeHiBound_some_some hhiD
+                    have hcb := hCorr loVal hiVal hlo hhi hcurv βstar hctx
+                    have hlo0 : loVal jF ≤ 0 := by
+                      rw [← hljV]; exact (fcmpLeaf_le_zero_iff hljF).mp hljLe0
+                    have hhi0 : 0 ≤ hiVal jF := by
+                      rw [← hhjV]
+                      simpa [f64ValRat_zero] using
+                        (fcmpLeaf_eq_rat_le f64IsFinite_zero hhjF).mp hhjGe0
+                    have hpos : (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar jF <
+                        P.lamPos jF ∨ hiVal jF ≤ 0 := by
+                      rcases hCond1 hhjF with h | h
+                      · left; grind
+                      · right; rw [← hhjV]; exact h
+                    have hneg : -P.lamNeg jF <
+                        (P.toBwenProblem loVal hiVal hlo hhi hcurv).corr βstar jF ∨
+                        0 ≤ loVal jF := by
+                      rcases hCond2 hljF with h | h
+                      · left; grind
+                      · right; rw [← hljV]; exact h
+                    have hzero : βstar jF = 0 :=
+                      tier1_screen_zero _ hctx.2.1 hctx.2.2.1 jF hlo0 hhi0 hpos hneg
+                    exact ⟨fun _ => hzero,
+                      fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+                  · dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+                      BwenCertOutMem, BwenCertOutStruct.toWords]
+                    framecalc
+            · -- Entry of R1_cond2
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    intro _
+                    left
+                    have hnf : f64IsFinite
+                        (pb.lnWs.getD j.toNat 0#64 ^^^ 0x8000000000000000#64) = true := by
+                      rw [f64IsFinite_fneg]; exact hCj.2.2.1
+                    have hgt := (fcmpLeaf_eq_rat_gt hvloF hnf).mp (by assumption)
+                    rw [f64ValRat_neg, hCj.2.2.2.1] at hgt
+                    exact hgt
+                · ftactic =>
+                    intro hljF
+                    right
+                    exact (fcmpLeaf_ge_zero_iff hljF).mp (by assumption)
+                · ftactic => exact hSt3'
+          · -- Entry of R1_cond1
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  intro _
+                  left
+                  have hlt :=
+                    (fcmpLeaf_eq_rat_lt hvhiF (b := pb.lpWs.getD j.toNat 0#64) hCj.1).mp
+                      (by assumption)
+                  rw [hCj.2.1] at hlt
+                  exact hlt
+              · ftactic =>
+                  intro hhjF
+                  right
+                  exact (fcmpLeaf_le_zero_iff hhjF).mp (by assumption)
+              · ftactic => exact hSt3'
+      · ftactic => exact hSt3'
+      · ftactic => exact hSt3'
+
 private theorem bwen_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr thetaPtr colNormPtr screenPtr outPtr g0 g1 : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -1198,406 +1541,17 @@ private theorem bwen_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 colNormPtr colNormWs screenPtr scrBs0 outPtr out0 R)
                                               · -- Rule 3 (`if (screen_out[j] == 0 && fin(hj))`)
                                                 rename_i m4 hSt4
-                                                obtain ⟨scr4, out4, hInv4, hOut4, hm4⟩ := hSt4
-                                                have hscrL4 : scr4.length = P.p := hInv4.1
-                                                have hjS4 : j.toNat < scr4.length := by omega
-                                                have hSt4' : ScreenState probPtr ps pb P thetaPtr
-                                                    thetaWs colNormPtr colNormWs screenPtr scrBs0
-                                                    outPtr out0 R m4 :=
-                                                  ⟨scr4, out4, hInv4, hOut4, hm4⟩
-                                                dsimp only [ScreenMem, ProbMem, BwenProbMem,
-                                                  BwenProbStruct.toWords, BwenCertOutMem,
-                                                  BwenCertOutStruct.toWords] at hm4
-                                                fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs
-                                                  colNormPtr colNormWs screenPtr scrBs0
-                                                  outPtr out0 R)
-                                                · rename_i m5 hSt5
-                                                  fjump; exact hSt5
-                                                · sym =>
-                                                    fsteps_nogrp
-                                                    · -- `screen_out[j] == 0 && fin(hj)`
-                                                      ftactic =>
-                                                        have hhjF : f64IsFinite hj = true :=
-                                                          (f64IsFinite_iff_expMask hj).mpr (by
-                                                            rw [← hhiElem]; assumption)
-                                                        -- `base_h = (hj <= 0.0) ? -ln : lp`
-                                                        fjoin_same (fun (bh, _) =>
-                                                          f64IsFinite bh = true ∧
-                                                          f64ValRat bh =
-                                                            if f64ValRat hj ≤ 0 then -P.lamNeg jF
-                                                            else P.lamPos jF)
-                                                        · rename_i bh hbh
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            fcall hMulHi; rename_i rhHi hrhHi
-                                                            fsteps_nogrp
-                                                            fcall hAddHi; rename_i thrHi hthrHi
-                                                            fsteps_nogrp
-                                                            ftactic =>
-                                                              fjoin0 (ScreenState probPtr ps pb P
-                                                                thetaPtr thetaWs colNormPtr
-                                                                colNormWs screenPtr scrBs0
-                                                                outPtr out0 R)
-                                                              · rename_i m5 hSt5
-                                                                fjump; exact hSt5
-                                                              · sym =>
-                                                                  fsteps_nogrp
-                                                                  · -- Rule 3 fires: store HI (3)
-                                                                    ftactic =>
-                                                                      have hthrF :
-                                                                          f64IsFinite thrHi = true
-                                                                        :=
-                                                                        (f64IsFinite_iff_expMask
-                                                                          thrHi).mpr (by assumption)
-                                                                      obtain ⟨_, hrhF, haddGe⟩ :=
-                                                                        hthrHi hthrF
-                                                                      obtain ⟨_, _, hmulGe⟩ :=
-                                                                        hrhHi hrhF
-                                                                      rw [hrhElem, hhiElem]
-                                                                        at hmulGe
-                                                                      have hgtV : f64ValRat thrHi <
-                                                                          f64ValRat vlo :=
-                                                                        (fcmpLeaf_eq_rat_gt hvloF
-                                                                          hthrF).mp (by assumption)
-                                                                      refine ⟨scr4.set j.toNat 3#8,
-                                                                        out4, ?_, hOut4, ?_⟩
-                                                                      · refine screenInv_set hInv4
-                                                                          jF 3#8 fun loVal hiVal
-                                                                          hlo hhi hcurv βstar
-                                                                          hctx => ?_
-                                                                        have hhiD : decodeHiBound hj
-                                                                            = some (some (hiVal jF))
-                                                                          := by
-                                                                            rw [← hhi jF]
-                                                                            exact hCj.2.2.2.2.2.2.2
-                                                                        obtain ⟨_, hhjV⟩ :=
-                                                                          decodeHiBound_some_some
-                                                                            hhiD
-                                                                        have hcb := hCorr loVal
-                                                                          hiVal hlo hhi hcurv βstar
-                                                                          hctx
-                                                                        have hsat : βstar jF =
-                                                                            (P.toBwenProblem loVal
-                                                                              hiVal hlo hhi
-                                                                              hcurv).hi jF := by
-                                                                          refine tier1_screen_hi _
-                                                                            hctx.2.1 hctx.2.2.1 jF
-                                                                            ?_
-                                                                          change (if hiVal jF ≤ 0
-                                                                            then -P.lamNeg jF
-                                                                            else P.lamPos jF) +
-                                                                            P.rho jF * hiVal jF < _
-                                                                          rw [← hhjV, ← hbh,
-                                                                            ← hCj.2.2.2.2.2.1]
-                                                                          grind
-                                                                        exact ⟨fun h => absurd h
-                                                                          (by decide),
-                                                                          fun h => absurd h
-                                                                          (by decide),
-                                                                          fun _ => hsat⟩
-                                                                      · dsimp only [ScreenMem,
-                                                                          ProbMem, BwenProbMem,
-                                                                          BwenProbStruct.toWords,
-                                                                          BwenCertOutMem,
-                                                                          BwenCertOutStruct.toWords]
-                                                                        framecalc
-                                                                  · ftactic => exact hSt4'
-                                                                  · ftactic => exact hSt4'
-                                                        · -- Entry of `base_h`
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                have hle : f64ValRat hj ≤ 0 :=
-                                                                  (fcmpLeaf_le_zero_iff hhjF).mp
-                                                                    (by rw [← hhiElem]; assumption)
-                                                                rw [hlnElem, f64IsFinite_fneg,
-                                                                  f64ValRat_neg, hCj.2.2.2.1]
-                                                                exact ⟨hCj.2.2.1, by simp [hle]⟩
-                                                            · ftactic =>
-                                                                have hnot : ¬(f64ValRat hj ≤ 0) :=
-                                                                  fun h => by
-                                                                    have ht :=
-                                                                      (fcmpLeaf_le_zero_iff
-                                                                        hhjF).mpr h
-                                                                    rw [← hhiElem] at ht
-                                                                    have hf : fcmpLeaf .le .d
-                                                                        (pb.hiWs[j.toNat]'hjHi)
-                                                                        0#64 = false :=
-                                                                      by assumption
-                                                                    rw [ht] at hf; cases hf
-                                                                rw [hlpElem, hCj.2.1]
-                                                                exact ⟨hCj.1, by simp [hnot]⟩
-                                                    · ftactic => exact hSt4'
-                                                    · ftactic => exact hSt4'
+                                                fsplit_wp (bwen_branch_rule3_wp hAddHi hMulHi hVal
+                                                  hjLt hhiElem hlpElem hlnElem hrhElem hvloF
+                                                  (fun loVal hiVal hlo hhi hcurv βstar hctx =>
+                                                    (hCorr loVal hiVal hlo hhi hcurv βstar hctx).1)
+                                                  hSt4)
+                                                assumption
                                               · -- Entry of R12_after: Rule 1 + Rule 2
-                                                -- Join R2_else: `else if (iv_is_finite(lj))`
-                                                fjoin0 (ScreenState probPtr ps pb P thetaPtr thetaWs
-                                                  colNormPtr colNormWs screenPtr scrBs0
-                                                  outPtr out0 R)
-                                                · -- Body of R2_else: Rule 2
-                                                  rename_i m4 hSt4
-                                                  obtain ⟨scr4, out4, hInv4, hOut4, hm4⟩ := hSt4
-                                                  have hscrL4 : scr4.length = P.p := hInv4.1
-                                                  have hjS4 : j.toNat < scr4.length := by omega
-                                                  have hSt4' : ScreenState probPtr ps pb P thetaPtr
-                                                      thetaWs colNormPtr colNormWs screenPtr scrBs0
-                                                      outPtr out0 R m4 :=
-                                                    ⟨scr4, out4, hInv4, hOut4, hm4⟩
-                                                  dsimp only [ScreenMem, ProbMem, BwenProbMem,
-                                                    BwenProbStruct.toWords, BwenCertOutMem,
-                                                    BwenCertOutStruct.toWords] at hm4
-                                                  fjoin0 (ScreenState probPtr ps pb P thetaPtr
-                                                    thetaWs colNormPtr colNormWs screenPtr scrBs0
-                                                    outPtr out0 R)
-                                                  · rename_i m5 hSt5
-                                                    fjump; exact hSt5
-                                                  · sym =>
-                                                      fsteps_nogrp
-                                                      · -- `iv_is_finite(lj)`
-                                                        ftactic =>
-                                                          have hljF : f64IsFinite lj = true :=
-                                                            (f64IsFinite_iff_expMask lj).mpr (by
-                                                              rw [← hloElem]; assumption)
-                                                          -- `base_l = (lj >= 0.0) ? lp : -ln`
-                                                          fjoin_same (fun (bl, _) =>
-                                                            f64IsFinite bl = true ∧
-                                                            f64ValRat bl =
-                                                              if 0 ≤ f64ValRat lj then P.lamPos jF
-                                                              else -P.lamNeg jF)
-                                                          · rename_i bl hbl
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              fcall hMulLo; rename_i rlLo hrlLo
-                                                              fsteps_nogrp
-                                                              fcall hAddLo; rename_i thrLo hthrLo
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                fjoin0 (ScreenState probPtr ps pb P
-                                                                  thetaPtr thetaWs colNormPtr
-                                                                  colNormWs screenPtr scrBs0
-                                                                  outPtr out0 R)
-                                                                · rename_i m5 hSt5
-                                                                  fjump; exact hSt5
-                                                                · sym =>
-                                                                    fsteps_nogrp
-                                                                    · -- Rule 2 fires: store LO (2)
-                                                                      ftactic =>
-                                                                        have hthrF :
-                                                                            f64IsFinite thrLo = true
-                                                                          :=
-                                                                          (f64IsFinite_iff_expMask
-                                                                            thrLo).mpr
-                                                                            (by assumption)
-                                                                        obtain ⟨_, hrlF, haddLe⟩ :=
-                                                                          hthrLo hthrF
-                                                                        obtain ⟨_, _, hmulLe⟩ :=
-                                                                          hrlLo hrlF
-                                                                        rw [hrhElem, hloElem]
-                                                                          at hmulLe
-                                                                        have hltV : f64ValRat vhi <
-                                                                            f64ValRat thrLo :=
-                                                                          (fcmpLeaf_eq_rat_lt hvhiF
-                                                                            hthrF).mp
-                                                                            (by assumption)
-                                                                        refine ⟨scr4.set j.toNat
-                                                                          2#8, out4, ?_, hOut4, ?_⟩
-                                                                        · refine screenInv_set hInv4
-                                                                            jF 2#8 fun loVal hiVal
-                                                                            hlo hhi hcurv βstar
-                                                                            hctx => ?_
-                                                                          have hloD : decodeLoBound
-                                                                              lj =
-                                                                              some (some (loVal jF))
-                                                                            := by
-                                                                              rw [← hlo jF]
-                                                                              exact
-                                                                                hCj.2.2.2.2.2.2.1
-                                                                          obtain ⟨_, hljV⟩ :=
-                                                                            decodeLoBound_some_some
-                                                                              hloD
-                                                                          have hcb := hCorr loVal
-                                                                            hiVal hlo hhi hcurv
-                                                                            βstar hctx
-                                                                          have hsat : βstar jF =
-                                                                              (P.toBwenProblem loVal
-                                                                                hiVal hlo hhi
-                                                                                hcurv).lo jF := by
-                                                                            refine tier1_screen_lo _
-                                                                              hctx.2.1 hctx.2.2.1 jF
-                                                                              ?_
-                                                                            change _ <
-                                                                              (if 0 ≤ loVal jF
-                                                                               then P.lamPos jF
-                                                                               else -P.lamNeg jF) +
-                                                                              P.rho jF * loVal jF
-                                                                            rw [← hljV, ← hbl,
-                                                                              ← hCj.2.2.2.2.2.1]
-                                                                            grind
-                                                                          exact ⟨fun h => absurd h
-                                                                            (by decide),
-                                                                            fun _ => hsat,
-                                                                            fun h => absurd h
-                                                                            (by decide)⟩
-                                                                        · dsimp only [ScreenMem,
-                                                                           ProbMem, BwenProbMem,
-                                                                           BwenProbStruct.toWords,
-                                                                           BwenCertOutMem,
-                                                                           BwenCertOutStruct.toWords
-                                                                           ]
-                                                                          framecalc
-                                                                    · ftactic => exact hSt4'
-                                                                    · ftactic => exact hSt4'
-                                                          · -- Entry of `base_l`
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  have hge : 0 ≤ f64ValRat lj :=
-                                                                    (fcmpLeaf_ge_zero_iff hljF).mp
-                                                                      (by
-                                                                        rw [← hloElem]; assumption)
-                                                                  rw [hlpElem, hCj.2.1]
-                                                                  exact ⟨hCj.1, by simp [hge]⟩
-                                                              · ftactic =>
-                                                                  have hnot : ¬(0 ≤ f64ValRat lj) :=
-                                                                    fun h => by
-                                                                      have ht :=
-                                                                        (fcmpLeaf_ge_zero_iff
-                                                                          hljF).mpr h
-                                                                      rw [← hloElem] at ht
-                                                                      have hf : fcmpLeaf .ge .d
-                                                                          (pb.loWs[j.toNat]'hjLo)
-                                                                          0#64 = false :=
-                                                                        by assumption
-                                                                      rw [ht] at hf; cases hf
-                                                                  rw [hlnElem, f64IsFinite_fneg,
-                                                                    f64ValRat_neg, hCj.2.2.2.1]
-                                                                  exact ⟨hCj.2.2.1, by simp [hnot]⟩
-                                                      · ftactic => exact hSt4'
-                                                · -- Entry of R2_else: Rule 1
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · -- `lj <= 0 && 0 <= hj`
-                                                      ftactic =>
-                                                        have hljLe0 : fcmpLeaf .le .d lj 0#64 = true
-                                                          := by rw [← hloElem]; assumption
-                                                        have hhjGe0 : fcmpLeaf .le .d 0#64 hj = true
-                                                          := by rw [← hhiElem]; assumption
-                                                        -- Join R1_cond1: `vhi < lp || hj <= 0`
-                                                        fjoin0_same (f64IsFinite hj = true →
-                                                          f64ValRat vhi < P.lamPos jF ∨
-                                                          f64ValRat hj ≤ 0)
-                                                        · rename_i hCond1
-                                                          -- Join R1_cond2: `vlo > -ln || lj >= 0`
-                                                          fjoin0_same (f64IsFinite lj = true →
-                                                            -P.lamNeg jF < f64ValRat vlo ∨
-                                                            0 ≤ f64ValRat lj)
-                                                          · rename_i hCond2
-                                                            -- Rule 1 fires: store ZERO (1)
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                refine ⟨scr2.set j.toNat 1#8, out3,
-                                                                  ?_, hOut3, ?_⟩
-                                                                · refine screenInv_set hInv2 jF 1#8
-                                                                    fun loVal hiVal hlo hhi hcurv
-                                                                    βstar hctx => ?_
-                                                                  have hloD : decodeLoBound lj =
-                                                                      some (some (loVal jF)) := by
-                                                                    rw [← hlo jF]
-                                                                    exact hCj.2.2.2.2.2.2.1
-                                                                  have hhiD : decodeHiBound hj =
-                                                                      some (some (hiVal jF)) := by
-                                                                    rw [← hhi jF]
-                                                                    exact hCj.2.2.2.2.2.2.2
-                                                                  obtain ⟨hljF, hljV⟩ :=
-                                                                    decodeLoBound_some_some hloD
-                                                                  obtain ⟨hhjF, hhjV⟩ :=
-                                                                    decodeHiBound_some_some hhiD
-                                                                  have hcb := hCorr loVal hiVal hlo
-                                                                    hhi hcurv βstar hctx
-                                                                  have hlo0 : loVal jF ≤ 0 := by
-                                                                    rw [← hljV]
-                                                                    exact (fcmpLeaf_le_zero_iff
-                                                                      hljF).mp hljLe0
-                                                                  have hhi0 : 0 ≤ hiVal jF := by
-                                                                    rw [← hhjV]
-                                                                    simpa [f64ValRat_zero] using
-                                                                      (fcmpLeaf_eq_rat_le
-                                                                        f64IsFinite_zero hhjF).mp
-                                                                        hhjGe0
-                                                                  have hpos : (P.toBwenProblem loVal
-                                                                      hiVal hlo hhi hcurv).corr
-                                                                      βstar jF < P.lamPos jF ∨
-                                                                      hiVal jF ≤ 0 := by
-                                                                    rcases hCond1 hhjF with h | h
-                                                                    · left; grind
-                                                                    · right; rw [← hhjV]; exact h
-                                                                  have hneg : -P.lamNeg jF <
-                                                                      (P.toBwenProblem loVal hiVal
-                                                                        hlo hhi hcurv).corr βstar jF
-                                                                      ∨ 0 ≤ loVal jF := by
-                                                                    rcases hCond2 hljF with h | h
-                                                                    · left; grind
-                                                                    · right; rw [← hljV]; exact h
-                                                                  have hzero : βstar jF = 0 :=
-                                                                    tier1_screen_zero _ hctx.2.1
-                                                                      hctx.2.2.1 jF hlo0 hhi0
-                                                                      hpos hneg
-                                                                  exact ⟨fun _ => hzero,
-                                                                    fun h => absurd h (by decide),
-                                                                    fun h => absurd h (by decide)⟩
-                                                                · dsimp only [ScreenMem, ProbMem,
-                                                                    BwenProbMem,
-                                                                    BwenProbStruct.toWords,
-                                                                    BwenCertOutMem,
-                                                                    BwenCertOutStruct.toWords]
-                                                                  framecalc
-                                                          · -- Entry of R1_cond2
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  intro _
-                                                                  left
-                                                                  have hnf : f64IsFinite
-                                                                      (pb.lnWs[j.toNat]'hjLn ^^^
-                                                                        0x8000000000000000#64) =
-                                                                      true := by
-                                                                    rw [f64IsFinite_fneg, hlnElem]
-                                                                    exact hCj.2.2.1
-                                                                  have hgt :=
-                                                                    (fcmpLeaf_eq_rat_gt hvloF
-                                                                      hnf).mp (by assumption)
-                                                                  rw [f64ValRat_neg, hlnElem,
-                                                                    hCj.2.2.2.1] at hgt
-                                                                  exact hgt
-                                                              · ftactic =>
-                                                                  intro hljF
-                                                                  right
-                                                                  exact (fcmpLeaf_ge_zero_iff
-                                                                    hljF).mp
-                                                                    (by rw [← hloElem]; assumption)
-                                                              · ftactic => exact hSt3
-                                                        · -- Entry of R1_cond1
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                intro _
-                                                                left
-                                                                have hlt :=
-                                                                  (fcmpLeaf_eq_rat_lt hvhiF
-                                                                    (b := pb.lpWs[j.toNat]'hjLp)
-                                                                    (by rw [hlpElem]; exact hCj.1)
-                                                                    ).mp (by assumption)
-                                                                rw [hlpElem, hCj.2.1] at hlt
-                                                                exact hlt
-                                                            · ftactic =>
-                                                                intro hhjF
-                                                                right
-                                                                exact (fcmpLeaf_le_zero_iff hhjF).mp
-                                                                  (by rw [← hhiElem]; assumption)
-                                                            · ftactic => exact hSt3
-                                                    · ftactic => exact hSt3
-                                                    · ftactic => exact hSt3
+                                                fsplit_wp (bwen_branch_rules12_wp hAddLo hMulLo
+                                                  hVal hjLt hloElem hhiElem hlpElem hlnElem hrhElem
+                                                  hvloF hvhiF hCorr hSt3)
+                                                assumption
                                           · ftactic => exact hSt3
                                           · ftactic => exact hSt3
                                   · -- `iv_dot_f64` returned `false`
@@ -1930,5 +1884,7 @@ public theorem bwen_cert_screen_wp (Γ : Env)
                     have hne : (P.ng == 0) = false := beq_false_of_ne (by
                       intro h; exact hc (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl)))
                     simp [hne, hPng]
+
+#assert_std3 bwen_cert_screen_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen
