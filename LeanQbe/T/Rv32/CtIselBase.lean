@@ -565,7 +565,7 @@ theorem host_addrOf_ne_of_lt_instr [Host] {k kEnd : Nat} {ins : Instr}
 theorem effects_all_and {w : Nat} {eff : Effects w} (hdet : eff.deterministic = true)
     {P Q : MachineState w → Prop} (hP : eff.All P) (hQ : eff.All Q) :
     eff.All (fun st => P st ∧ Q st) := by
-  rw [effects_all_iff_run_of_deterministic eff hdet 0] at hP hQ ⊢
+  rw [effects_all_iff_eval_of_deterministic eff hdet] at hP hQ ⊢
   obtain ⟨st₁, h1, hp⟩ := hP
   obtain ⟨st₂, h2, hq⟩ := hQ
   rw [h1] at h2
