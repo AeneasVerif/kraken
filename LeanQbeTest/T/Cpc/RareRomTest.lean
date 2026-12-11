@@ -6,6 +6,8 @@ module
 
 import LeanQbe.T.Native.NatBytes
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Cpc.CpcTestKit
+meta import LeanQbeTest.T.Cpc.CpcTestKit
 import LeanQbe.T.Examples.Cpc.Rare.DecodeK
 import LeanQbe.T.Examples.Cpc.Rare.Tactics
 import LeanQbe.T.Examples.Cpc.Dag.Sound
@@ -313,16 +315,8 @@ private def buildUnsatEqProb : Prob :=
     sorts, syms := #[], nodes, pool := #[], lits := #[],
     asserts := #[4], lemmas := #[], dt := #[] }
 
-private def emptyCert : Cert :=
-  { header :=
-      { magic := certMagic, version := formatVersion,
-        nSortsX := 0, nSymsX := 0, nNodesX := 0, nPoolX := 0, nLitX := 0,
-        nSteps := 0, stepWords := 0, maxDepth := 0, scratchBytes := 0, auxBytes := 0 }
-    sortsX := #[], symsX := #[], nodesX := #[], poolX := #[],
-    litsX := #[], steps := #[], aux := [] }
-
 private def testDag : Dag.DagView :=
-  { prob := buildUnsatEqProb, cert := emptyCert }
+  { prob := buildUnsatEqProb, cert := CpcTestKit.emptyCert }
 
 #guard testDag.checkWf
 #guard rareVmExecStep (toRareDagView testDag) Rare.rom.toByteArray 0 3 #[] #[]
