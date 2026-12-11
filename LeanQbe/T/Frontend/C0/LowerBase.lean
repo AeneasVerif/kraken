@@ -260,6 +260,8 @@ def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
   | .bool => pure .bool
   | .int _ n => pure (.bits n)
   | .f64 => pure f64
+  | .v4f64 => pure (Ty.vec 2 f64)
+  | .v8f64 => pure (Ty.vec 3 f64)
   | .ptr _ => pure i64
   | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
     let lay ← getAggregateLayout env ty
@@ -276,8 +278,8 @@ def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
       throw s!"multi-return arity {ts.length} exceeds dual-arch ABI limit of 7 return registers"
     ts.mapM fun t => do
       let rt ← resolveType env t
-      if rt == .f64 then
-        throw "f64 is not supported in multi-return tuples (unsupported by target ABIs)"
+      if rt == .f64 || rt == .v4f64 || rt == .v8f64 then
+        throw "f64/v4f64/v8f64 is not supported in multi-return tuples (unsupported by target ABIs)"
       lowerScalarTy env rt
   | t => pure [← lowerScalarTy env t]
 
@@ -291,8 +293,9 @@ def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
       throw (s!"multi-return function '{fnName}' has {paramTys.length} arguments, " ++
         "exceeding dual-arch ABI limit of 6")
     for pt in paramTys do
-      if (← resolveType env pt) == .f64 then
-        throw (s!"f64 parameter is not supported in multi-return function '{fnName}' " ++
+      if (← resolveType env pt) == .f64 || (← resolveType env pt) == .v4f64 ||
+          (← resolveType env pt) == .v8f64 then
+        throw (s!"f64/v4f64/v8f64 param is not supported in multi-return function '{fnName}' " ++
           "(unsupported by target ABIs)")
 
 def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)

@@ -47,39 +47,6 @@ private theorem evalBits_ule {n : Nat} (a b : BitVec n) :
 
 /-! ## Section 1: Precomputed `limit` Latch & Multi-Stream Wide Body WP -/
 
-private theorem denoteArg_limit {w : Nat} {isTwo : Bool}
-    {ivs : Tup Val (ivSig w isTwo)} {lim : BitVec w}
-    {vsRest : List ((t : Ty) × Val t)} :
-    denoteArg (pushTup ivs (⟨.bits w, lim⟩ :: vsRest)) (.var (numIVs isTwo)) =
-      some (.var (t := .bits w) lim) := by
-  cases isTwo with
-  | false =>
-    cases ivs with | mk v0 u =>
-    cases u
-    change denoteArg (⟨.bits w, v0⟩ :: ⟨.bits w, lim⟩ :: vsRest) (.var 1) =
-      some (.var (t := .bits w) lim)
-    dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
-  | true =>
-    cases ivs with | mk v0 r =>
-    cases r with | mk v1 u =>
-    cases u
-    change denoteArg (⟨.bits w, v1⟩ :: ⟨.bits w, v0⟩ :: ⟨.bits w, lim⟩ :: vsRest) (.var 2) =
-      some (.var (t := .bits w) lim)
-    dsimp only [denoteArg, lookupV, listGet?]; rw [castTy_self]
-
-private theorem ule_limit_iff {w : Nat} {iv bnd : BitVec w} {stride rem : Nat}
-    (hStW : stride < 2 ^ w) (hStBnd : stride ≤ bnd.toNat)
-    (hle : iv ≤ bnd) (hrem : (bnd - iv).toNat = rem) :
-    iv.ule (bnd - BitVec.ofNat w stride) = decide (stride ≤ rem) := by
-  have hleN : iv.toNat ≤ bnd.toNat := BitVec.le_def.mp hle
-  have hsub : (bnd - iv).toNat = bnd.toNat - iv.toNat := BitVec.toNat_sub_of_le hle
-  have hstLe : BitVec.ofNat w stride ≤ bnd := by
-    rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hStW]; exact hStBnd
-  have hlim : (bnd - BitVec.ofNat w stride).toNat = bnd.toNat - stride := by
-    rw [BitVec.toNat_sub_of_le hstLe, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hStW]
-  simp only [BitVec.ule, hlim]
-  exact decide_eq_decide.mpr (by omega)
-
 private theorem evalCopyStreams_singleton_is64 {vs : List ((t : Ty) × Val t)}
     {st : CopyStream} {cs : ConcCopyStream}
     (hEv : evalCopyStreams vs [st] = some [cs]) : cs.is64 = st.is64 := by
@@ -315,46 +282,6 @@ private theorem emitWideCopyStreams_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
                       (bodyVal64Ok_cons (bodyVal64Ok_cons (bodyVal64Ok_cons (bodyVal64Ok_cons
                         hok2))))
                       hcr hcrSub hcrOk hagr' hdom' hJ
-
-private theorem stepDisj_of_copyDisjInv {w : Nat} {isTwo : Bool}
-    {ivs : Tup Val (ivSig w isTwo)} {rem k : Nat} {cAll : List ConcCopyStream}
-    (hinv : CopyDisjInv w isTwo ivs rem cAll) (hk : k < rem) :
-    ∀ s ∈ cAll, RangeDisjFrom (stepDstRanges w isTwo (ivTupAdd w isTwo ivs (BitVec.ofNat w k)) cAll)
-      (s.srcPtr w isTwo (ivTupAdd w isTwo ivs (BitVec.ofNat w k))) s.elemBytes := by
-  rcases hinv with ⟨hnw, _, hst, hsd, _⟩
-  intro s hs p hp i hi j hj
-  rw [stepDstRanges, List.mem_map] at hp
-  rcases hp with ⟨s2, hs2, rfl⟩
-  have ⟨hsi1, hdi1, hsnw1, _⟩ := hst s hs
-  have ⟨hsi2, hdi2, _, hdnw2⟩ := hst s2 hs2
-  have ⟨hps1, _⟩ := ptr_add_step hnw hk hsi1 hdi1
-  have ⟨_, hpd2⟩ := ptr_add_step hnw hk hsi2 hdi2
-  rw [hps1, hpd2]
-  have hsub1 : k * s.elemBytes + s.elemBytes ≤ rem * s.elemBytes := by
-    have : (k + 1) * s.elemBytes ≤ rem * s.elemBytes := Nat.mul_le_mul_right _ (by omega)
-    rw [Nat.add_mul, Nat.one_mul] at this; exact this
-  have hsub2 : k * s2.elemBytes + s2.elemBytes ≤ rem * s2.elemBytes := by
-    have : (k + 1) * s2.elemBytes ≤ rem * s2.elemBytes := Nat.mul_le_mul_right _ (by omega)
-    rw [Nat.add_mul, Nat.one_mul] at this; exact this
-  exact interval_sub_addr_ne hsnw1 hdnw2 (hsd s hs s2 hs2) hsub1 hsub2 hi hj
-
-private theorem wideDisj_of_copyDisjInv {w : Nat} {isTwo : Bool}
-    {ivs : Tup Val (ivSig w isTwo)} {rem : Nat} {cAll : List ConcCopyStream}
-    (hinv : CopyDisjInv w isTwo ivs rem cAll) (hge : 2 ≤ rem) :
-    ∀ s ∈ cAll, RangeDisjFrom (wideDstRanges w isTwo ivs cAll)
-      (s.srcPtr w isTwo ivs) (2 * s.elemBytes) := by
-  rcases hinv with ⟨_, _, hst, hsd, _⟩
-  intro s hs p hp i hi j hj
-  change p ∈ cAll.map (fun s => (s.dstPtr w isTwo ivs, 2 * s.elemBytes)) at hp
-  rw [List.mem_map] at hp
-  rcases hp with ⟨s2, hs2, rfl⟩
-  have ⟨_, _, hsnw1, _⟩ := hst s hs
-  have ⟨_, _, _, hdnw2⟩ := hst s2 hs2
-  have hsub1 : 0 + 2 * s.elemBytes ≤ rem * s.elemBytes := by
-    have := Nat.mul_le_mul_right s.elemBytes hge; omega
-  have hsub2 : 0 + 2 * s2.elemBytes ≤ rem * s2.elemBytes := by
-    have := Nat.mul_le_mul_right s2.elemBytes hge; omega
-  simpa using interval_sub_addr_ne hsnw1 hdnw2 (hsd s hs s2 hs2) hsub1 hsub2 hi hj
 
 private theorem mkCopyWideBody_single_eq {rs : List Ty} (cfg : CopyWidenConfig) (w : Nat)
     (isTwo : Bool) (ivIdx outerShift : Nat) (st : CopyStream) (poison? : Option (BitVec 32)) :
@@ -599,144 +526,12 @@ private theorem mkCopyWideBody_multi_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     constructor
     · intro hgeB
       have hge : 2 ≤ rem := of_decide_eq_true hgeB
-      have hleNat : (ivTupVal w isTwo ivs ivIdx).toNat ≤ bndA.val.toNat := BitVec.le_def.mp hle
-      have hsubNat : (bndA.val - ivTupVal w isTwo ivs ivIdx).toNat =
-          bndA.val.toNat - (ivTupVal w isTwo ivs ivIdx).toNat := BitVec.toNat_sub_of_le hle
-      have hlt0 : ivTupVal w isTwo ivs ivIdx < bndA.val := by rw [BitVec.lt_def]; omega
-      have hCond0 : (if isLt then decide (ivTupVal w isTwo ivs ivIdx < bndA.val)
-                     else decide (ivTupVal w isTwo ivs ivIdx ≤ bndA.val)) = true := by
-        cases isLt <;> simp [hlt0, hle]
-      have hDisj0 : ∀ s ∈ cAll, RangeDisjFrom (stepDstRanges w isTwo ivs cAll)
-          (s.srcPtr w isTwo ivs) s.elemBytes := by
-        have h := stepDisj_of_copyDisjInv hinv (by omega : 0 < rem)
-        simpa [BitVec.ofNat_eq_ofNat, ivTupAdd_zero] using h
-      have hStep0 := matchCopyBody_spec (vsLocal := []) (env := #[]) hBnd hCond0 hDisj0
-        symEnvMatch_empty hEv hm (hJLoopUnfold ivs m hJLoop)
-      rw [applyCopyPoisonBytes_none] at hStep0
-      let ivs1 := ivTupAdd w isTwo ivs (BitVec.ofNat w 1)
-      let m1 := applyCopyBytes w isTwo ivs m cAll m
-      have h1lt : 1 < 2 ^ w := by dsimp [w]; cases is32 <;> decide
-      have hBndLt : bndA.val.toNat < 2 ^ w := bndA.val.isLt
-      have hiv1Nat : (ivTupVal w isTwo ivs1 ivIdx).toNat =
-          (ivTupVal w isTwo ivs ivIdx).toNat + 1 := by
-        rw [ivTupVal_add, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1lt,
-          Nat.mod_eq_of_lt (by omega)]
-      have hlt1 : ivTupVal w isTwo ivs1 ivIdx < bndA.val := by rw [BitVec.lt_def]; omega
-      have hle1 : ivTupVal w isTwo ivs1 ivIdx ≤ bndA.val := BitVec.le_of_lt hlt1
-      have hCond1 : (if isLt then decide (ivTupVal w isTwo ivs1 ivIdx < bndA.val)
-                     else decide (ivTupVal w isTwo ivs1 ivIdx ≤ bndA.val)) = true := by
-        cases isLt <;> simp [hlt1, hle1]
-      have hDisj1 := stepDisj_of_copyDisjInv hinv (by omega : 1 < rem)
-      have hStep1 := matchCopyBody_spec (vsLocal := []) (env := #[]) hBnd hCond1 hDisj1
-        symEnvMatch_empty hEv hm (hJLoopUnfold ivs1 m1 hStep0.2)
-      rw [applyCopyPoisonBytes_none] at hStep1
-      have hm1Props : (∀ q, (m1.get? q).isSome = (m.get? q).isSome) ∧
-          MemAgreesOutside (stepDstRanges w isTwo ivs cAll) m m1 := by
-        have hgo : ∀ (xs : List ConcCopyStream) (mc : Mem 64),
-            (∀ s ∈ xs, s ∈ cAll) → Step1Ok w isTwo ivs m xs →
-            (∀ q, (mc.get? q).isSome = (m.get? q).isSome) →
-            MemAgreesOutside (stepDstRanges w isTwo ivs cAll) m mc →
-            (∀ q, ((applyCopyBytes w isTwo ivs m xs mc).get? q).isSome = (m.get? q).isSome) ∧
-            MemAgreesOutside (stepDstRanges w isTwo ivs cAll) m
-              (applyCopyBytes w isTwo ivs m xs mc) := by
-          intro xs
-          induction xs with
-          | nil => intro mc _ _ hd ha; exact ⟨hd, ha⟩
-          | cons s xs ih' =>
-            intro mc hsub hokX hdm hag
-            have hsIn := hsub s (List.mem_cons_self ..)
-            have hsOk := hokX s (List.mem_cons_self ..)
-            obtain ⟨bs, hbs⟩ := Option.isSome_iff_exists.mp hsOk.1
-            have hlen := loadBytes_length hbs
-            dsimp only [applyCopyBytes]; rw [hbs]
-            refine ih' _ (fun x hx => hsub x (List.mem_cons_of_mem _ hx))
-              (fun x hx => hokX x (List.mem_cons_of_mem _ hx)) ?_ ?_
-            · intro q; rw [storeBytes_preserves_dom mc _ bs (fun j hj => by
-                rw [hdm]; exact hsOk.2 j (hlen ▸ hj)), hdm]
-            · exact memAgreesOutside_storeBytes hag
-                (by rw [hlen]; exact List.mem_map.mpr ⟨s, hsIn, rfl⟩)
-        exact hgo cAll m (fun _ h => h) hStep0.1 (fun _ => rfl) (fun _ _ => rfl)
-      have hSrc1Agr : ∀ s ∈ cAll, m1.loadBytes (s.srcPtr w isTwo ivs1) s.elemBytes =
-          m.loadBytes (s.srcPtr w isTwo ivs1) s.elemBytes := by
-        intro s hs
-        apply loadBytes_eq_of_agreesOutside hm1Props.2
-        rcases hinv with ⟨hnw, _, hst, hsd, _⟩
-        intro p hp i hi j hj
-        rw [stepDstRanges, List.mem_map] at hp
-        rcases hp with ⟨s2, hs2, rfl⟩
-        have ⟨hsi1, hdi1, hsnw1, _⟩ := hst s hs
-        have ⟨_, _, _, hdnw2⟩ := hst s2 hs2
-        have ⟨hps1, _⟩ := ptr_add_step hnw (by omega : 1 < rem) hsi1 hdi1
-        rw [hps1]
-        have hsub1 : 1 * s.elemBytes + s.elemBytes ≤ rem * s.elemBytes := by
-          have := Nat.mul_le_mul_right s.elemBytes hge; omega
-        have hsub2 : 0 + s2.elemBytes ≤ rem * s2.elemBytes := by
-          have := Nat.mul_le_mul_right s2.elemBytes (by omega : 1 ≤ rem); omega
-        simpa using interval_sub_addr_ne hsnw1 hdnw2 (hsd s hs s2 hs2) hsub1 hsub2 hi hj
-      have hStep2Ok : CopyStep2Ok w isTwo ivs m cAll := by
-        intro s hs
-        have ⟨hsi, hdi, _, _⟩ := hinv.2.2.1 s hs
-        have ⟨hps1, hpd1⟩ := ptr_add_step hinv.1 (by omega : 1 < rem) hsi hdi
-        simp only [Nat.one_mul] at hps1 hpd1
-        have h0 := hStep0.1 s hs
-        have h1 := hStep1.1 s hs
-        constructor
-        · obtain ⟨bs0, hbs0⟩ := Option.isSome_iff_exists.mp h0.1
-          have h1m : (m.loadBytes (s.srcPtr w isTwo ivs1) s.elemBytes).isSome = true := by
-            rw [← hSrc1Agr s hs]; exact h1.1
-          obtain ⟨bs1, hbs1⟩ := Option.isSome_iff_exists.mp h1m
-          rw [hps1] at hbs1
-          rw [Nat.two_mul, loadBytes_add, hbs0, Option.bind_some, hbs1]; rfl
-        · intro j hj
-          by_cases hj0 : j < s.elemBytes
-          · exact h0.2 j hj0
-          · have hj1 : j - s.elemBytes < s.elemBytes := by omega
-            have hget1 := h1.2 (j - s.elemBytes) hj1
-            rw [hm1Props.1, hpd1, BitVec.add_assoc, ← BitVec.ofNat_add,
-              Nat.add_sub_of_le (by omega)] at hget1
-            exact hget1
-      have hm2Eq : applyCopyBytes w isTwo ivs1 m1 cAll m1 =
-          applyCopyBytes w isTwo ivs1 m cAll m1 := by
-        have hgo : ∀ (xs : List ConcCopyStream) (mc : Mem 64), (∀ s ∈ xs, s ∈ cAll) →
-            applyCopyBytes w isTwo ivs1 m1 xs mc = applyCopyBytes w isTwo ivs1 m xs mc := by
-          intro xs
-          induction xs with
-          | nil => intro _ _; rfl
-          | cons s xs ih' =>
-            intro mc hsub
-            dsimp only [applyCopyBytes]
-            rw [hSrc1Agr s (hsub s (List.mem_cons_self ..))]
-            cases m.loadBytes (s.srcPtr w isTwo ivs1) s.elemBytes <;>
-              exact ih' _ (fun x hx => hsub x (List.mem_cons_of_mem _ hx))
-        exact hgo cAll m1 (fun _ h => h)
-      have hWideEq : applyWideCopyBytes w isTwo ivs m cAll m =
-          applyCopyBytes w isTwo ivs1 m1 cAll m1 := by
-        rw [hm2Eq]; exact wideStep_eq_two_scalarSteps hinv hge hStep2Ok
-      have hJLoop2 : JLoop (ivTupAdd w isTwo ivs (BitVec.ofNat w 2))
-          (applyWideCopyBytes w isTwo ivs m cAll m) := by
-        rw [hWideEq]
-        have hadd2 : ivTupAdd w isTwo ivs1 (BitVec.ofNat w 1) =
-            ivTupAdd w isTwo ivs (BitVec.ofNat w 2) := by
-          dsimp only [ivs1]; rw [ivTupAdd_add]; congr 1; simp [← BitVec.ofNat_add]
-        rw [← hadd2]; exact hStep1.2
-      have hrem2 : (bndA.val -
-          ivTupVal w isTwo (ivTupAdd w isTwo ivs (BitVec.ofNat w 2)) ivIdx).toNat = rem - 2 := by
-        rw [ivTupVal_add]
-        have hiv2Nat : (ivTupVal w isTwo ivs ivIdx + BitVec.ofNat w 2).toNat =
-            (ivTupVal w isTwo ivs ivIdx).toNat + 2 := by
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h2lt,
-            Nat.mod_eq_of_lt (by omega)]
-        have hle2 : ivTupVal w isTwo ivs ivIdx + BitVec.ofNat w 2 ≤ bndA.val := by
-          rw [BitVec.le_def, hiv2Nat]; omega
-        rw [BitVec.toNat_sub_of_le hle2, hiv2Nat]; omega
-      have hle2 : ivTupVal w isTwo (ivTupAdd w isTwo ivs (BitVec.ofNat w 2)) ivIdx ≤ bndA.val := by
-        rw [ivTupVal_add, BitVec.le_def, BitVec.toNat_add, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt h2lt, Nat.mod_eq_of_lt (by omega)]
-        omega
+      obtain ⟨hStep2Ok, hJLoop2, hrem2, hle2⟩ :=
+        twoScalarSteps_of_copyDisjInv hBnd hEv hm hJLoopUnfold hge hrem hle hinv hJLoop
       have hJWide2 : JWide (ivTupAdd w isTwo ivs (BitVec.ofNat w 2))
           (applyWideCopyBytes w isTwo ivs m cAll m) :=
         ih (rem - 2) (by omega) _ _ hrem2 hle2 (copyDisjInv_step2 hinv hge) hJLoop2
-      have hWideDisj := wideDisj_of_copyDisjInv hinv hge
+      have hWideDisj := wideDisjN_of_copyDisjInv hinv hge
       cases is32 with
       | true =>
         simp only [w, ↓reduceIte, beq_self_eq_true]

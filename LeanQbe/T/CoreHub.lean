@@ -303,6 +303,7 @@ public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalc.C0StepperCore
 public import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 public import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
 public import LeanQbe.T.Logic.FrameCalc.FastProp
@@ -524,6 +525,7 @@ public import LeanQbe.T.Peel
 public import LeanQbe.T.PeelLemmas
 public import LeanQbe.T.PrintAlignCommon
 public import LeanQbe.T.PrintC
+public import LeanQbe.T.PrintCKit
 public import LeanQbe.T.PrintCpp
 public import LeanQbe.T.PrintQbe
 public import LeanQbe.T.PrintUtil
@@ -618,7 +620,6 @@ public import LeanQbe.T.Std.BigNum.Proofs.BigIntProofs
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatOps
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatProofs
-public import LeanQbe.T.Std.BigNum.Proofs.LimbOpsProofs
 public import LeanQbe.T.Std.BigNum.Proofs.QDeltaOps
 public import LeanQbe.T.Std.BigNum.Spec
 public import LeanQbe.T.Std.BigNum.Src.BigInt

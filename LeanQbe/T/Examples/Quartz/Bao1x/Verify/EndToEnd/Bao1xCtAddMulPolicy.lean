@@ -49,13 +49,206 @@ private def addMul32CtPadded : ByteArray :=
 
 private theorem addMul32CtPadded_size : addMul32CtPadded.size = 84 := rfl
 
-set_option maxHeartbeats 2000000 in
-private theorem addMul32CtPadded_bareMMode :
-    imgAllBareMModeBool addMul32CtPadded = true := by decide
+private def bytesToWordsCtAm : List UInt8 → List (BitVec 32)
+  | b0 :: b1 :: b2 :: b3 :: rest =>
+      (b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec) :: bytesToWordsCtAm rest
+  | _ => []
 
-set_option maxHeartbeats 2000000 in
+private theorem bytesToWordsCtAm_length :
+    ∀ bs : List UInt8, bs.length % 4 = 0 → (bytesToWordsCtAm bs).length = bs.length / 4
+  | [], _ => rfl
+  | [_], h | [_, _], h | [_, _, _], h => by simp at h
+  | _ :: _ :: _ :: _ :: rest, h => by
+    simp only [bytesToWordsCtAm, List.length_cons] at h ⊢
+    have hrest : rest.length % 4 = 0 := by omega
+    rw [bytesToWordsCtAm_length rest hrest]; omega
+
+private theorem bv8_append4_eq_ctAm (b3 b2 b1 b0 : BitVec 8) :
+    b3 ++ b2 ++ b1 ++ b0 = b3 ++ (b2 ++ (b1 ++ b0)) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append]; grind
+
+private theorem byteAt_mk_toArray_ctAm (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
+    byteAt (ByteArray.mk bs.toArray) i = bs[i] := by
+  unfold byteAt
+  have hsz : (ByteArray.mk bs.toArray).size = bs.length := by simp [ByteArray.size]
+  simp only [hsz, hi, ↓reduceDIte]
+  rfl
+
+private theorem readU32LE_mk_eq_bytesToWordsCtAm :
+    ∀ (bs : List UInt8) (h4 : bs.length % 4 = 0) (k : Nat) (hk : k < bs.length / 4),
+      readU32LE (ByteArray.mk bs.toArray) (4 * k) =
+        (bytesToWordsCtAm bs)[k]'(by rw [bytesToWordsCtAm_length bs h4]; exact hk)
+  | [], _, _, hk => by simp at hk
+  | [_], h, _, _ | [_, _], h, _, _ | [_, _, _], h, _, _ => by simp at h
+  | b0 :: b1 :: b2 :: b3 :: rest, h, 0, hk => by
+    simp only [bytesToWordsCtAm, List.getElem_cons_zero, Nat.mul_zero]
+    unfold readU32LE
+    rw [byteAt_mk_toArray_ctAm _ 0 (by simp), byteAt_mk_toArray_ctAm _ 1 (by simp),
+      byteAt_mk_toArray_ctAm _ 2 (by simp), byteAt_mk_toArray_ctAm _ 3 (by simp)]
+    simp only [List.getElem_cons_zero, List.getElem_cons_succ]
+    exact (bv8_append4_eq_ctAm _ _ _ _).symm
+  | b0 :: b1 :: b2 :: b3 :: rest, h, k + 1, hk => by
+    have hrest : rest.length % 4 = 0 := by simp at h; omega
+    have hk' : k < rest.length / 4 := by simp at hk; omega
+    simp only [bytesToWordsCtAm, List.getElem_cons_succ]
+    rw [← readU32LE_mk_eq_bytesToWordsCtAm rest hrest k hk']
+    unfold readU32LE
+    have h0 : 4 * (k + 1) < (b0 :: b1 :: b2 :: b3 :: rest).length := by simp; omega
+    have h1 : 4 * (k + 1) + 1 < (b0 :: b1 :: b2 :: b3 :: rest).length := by simp; omega
+    have h2 : 4 * (k + 1) + 2 < (b0 :: b1 :: b2 :: b3 :: rest).length := by simp; omega
+    have h3 : 4 * (k + 1) + 3 < (b0 :: b1 :: b2 :: b3 :: rest).length := by simp; omega
+    rw [byteAt_mk_toArray_ctAm _ _ h0, byteAt_mk_toArray_ctAm _ _ h1,
+      byteAt_mk_toArray_ctAm _ _ h2, byteAt_mk_toArray_ctAm _ _ h3,
+      byteAt_mk_toArray_ctAm rest (4 * k) (by omega),
+      byteAt_mk_toArray_ctAm rest (4 * k + 1) (by omega),
+      byteAt_mk_toArray_ctAm rest (4 * k + 2) (by omega),
+      byteAt_mk_toArray_ctAm rest (4 * k + 3) (by omega)]
+    have e3 : 4 * (k + 1) + 3 = 4 * k + 7 := by omega
+    simp only [e3]
+    rfl
+
+private def addMul32WordList : List (BitVec 32) :=
+  bytesToWordsCtAm addMul32ByteList
+
+private theorem addMul32WordList_length : addMul32WordList.length = 17 := by
+  rw [addMul32WordList, bytesToWordsCtAm_length addMul32ByteList
+    (by rw [addMul32ByteList_length]), addMul32ByteList_length]
+
+private def addMul32WordAt (k : Nat) : BitVec 32 :=
+  (addMul32WordList[k]?).getD 0x00000013#32
+
+private theorem readU32LE_addMul32_eq_wordAt (k : Nat) (hk : k < 17) :
+    readU32LE addMul32Bytes (4 * k) = addMul32WordAt k := by
+  have hlt : k < addMul32WordList.length := by rw [addMul32WordList_length]; exact hk
+  unfold addMul32WordAt addMul32Bytes
+  rw [List.getElem?_eq_getElem hlt, Option.getD_some]
+  exact readU32LE_mk_eq_bytesToWordsCtAm addMul32ByteList
+    (by rw [addMul32ByteList_length]) k (by rw [addMul32ByteList_length]; exact hk)
+
+private theorem byteAt_append_left_ctAm {a b : ByteArray} {i : Nat} (hi : i < a.size) :
+    byteAt (a ++ b) i = byteAt a i := by
+  unfold byteAt
+  have hsz : (a ++ b).size = a.size + b.size := ByteArray.size_append
+  have hi' : i < (a ++ b).size := by omega
+  simp only [hi, hi', ↓reduceDIte]
+  exact ByteArray.getElem_append_left hi
+
+private theorem byteAt_append_right_ctAm {a b : ByteArray} {i : Nat}
+    (hge : a.size ≤ i) (hlt : i < a.size + b.size) :
+    byteAt (a ++ b) i = byteAt b (i - a.size) := by
+  unfold byteAt
+  have hsz : (a ++ b).size = a.size + b.size := ByteArray.size_append
+  have hi' : i < (a ++ b).size := by omega
+  have hsub : i - a.size < b.size := by omega
+  simp only [hi', hsub, ↓reduceDIte]
+  exact ByteArray.getElem_append_right hge
+
+private theorem readU32LE_padded_left_ctAm (k : Nat) (hk : k < 17) :
+    readU32LE addMul32CtPadded (4 * k) = addMul32WordAt k := by
+  have hsz : addMul32Bytes.size = 68 := addMul32Bytes_size
+  have hEq : readU32LE addMul32CtPadded (4 * k) = readU32LE addMul32Bytes (4 * k) := by
+    unfold addMul32CtPadded readU32LE
+    rw [byteAt_append_left_ctAm (by omega), byteAt_append_left_ctAm (by omega),
+      byteAt_append_left_ctAm (by omega), byteAt_append_left_ctAm (by omega)]
+  exact hEq.trans (readU32LE_addMul32_eq_wordAt k hk)
+
+private theorem readU32LE_padded_right_ctAm (k : Nat) (hge : 17 ≤ k) (hlt : k < 21) :
+    readU32LE addMul32CtPadded (4 * k) = readU32LE nopPad16 (4 * (k - 17)) := by
+  have hsz : addMul32Bytes.size = 68 := addMul32Bytes_size
+  have hnop : nopPad16.size = 16 := rfl
+  unfold addMul32CtPadded readU32LE
+  rw [byteAt_append_right_ctAm (by omega) (by omega),
+    byteAt_append_right_ctAm (by omega) (by omega),
+    byteAt_append_right_ctAm (by omega) (by omega),
+    byteAt_append_right_ctAm (by omega) (by omega)]
+  have e0 : 4 * k - addMul32Bytes.size = 4 * (k - 17) := by omega
+  have e1 : 4 * k + 1 - addMul32Bytes.size = 4 * (k - 17) + 1 := by omega
+  have e2 : 4 * k + 2 - addMul32Bytes.size = 4 * (k - 17) + 2 := by omega
+  have e3 : 4 * k + 3 - addMul32Bytes.size = 4 * (k - 17) + 3 := by omega
+  rw [e0, e1, e2, e3]
+
+private theorem readU32LE_nopPad16_eq_ctAm (k : Nat) (hk : k < 4) :
+    readU32LE nopPad16 (4 * k) = 0x00000013#32 := by
+  have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+  rcases this with rfl | rfl | rfl | rfl <;> decide
+
+private def checkRangeCtAm (p : Nat → Bool) (lo : Nat) : Nat → Bool
+  | 0 => true
+  | n + 1 => p (lo + n) && checkRangeCtAm p lo n
+
+private theorem checkRangeCtAm_spec {p : Nat → Bool} :
+    ∀ lo n, checkRangeCtAm p lo n = true → ∀ i, lo ≤ i → i < lo + n → p i = true
+  | _, 0, _, _, hlo, hhi => by omega
+  | lo, n + 1, h, i, hlo, hhi => by
+    simp only [checkRangeCtAm, Bool.and_eq_true] at h
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hhi) with hlt | rfl
+    · exact checkRangeCtAm_spec lo n h.2 i hlo hlt
+    · exact h.1
+
+private theorem checkAll17_ctAm {p : Nat → Bool}
+    (h0 : checkRangeCtAm p 0 6 = true)
+    (h1 : checkRangeCtAm p 6 6 = true)
+    (h2 : checkRangeCtAm p 12 5 = true) :
+    ∀ i < 17, p i = true := by
+  intro i hi
+  by_cases h6 : i < 6
+  · exact checkRangeCtAm_spec 0 6 h0 i (Nat.zero_le _) h6
+  · by_cases h12 : i < 12
+    · exact checkRangeCtAm_spec 6 6 h1 i (by omega) h12
+    · exact checkRangeCtAm_spec 12 5 h2 i (by omega) hi
+
+private theorem imgAllWordsLoop_of_forall_ctAm {p : BitVec 32 → Bool} {img : ByteArray} :
+    ∀ n, (∀ k < n, p (readU32LE img (4 * k)) = true) → imgAllWordsLoop p img n = true
+  | 0, _ => rfl
+  | n + 1, h => by
+    unfold imgAllWordsLoop
+    rw [h n (Nat.lt_succ_self n),
+      imgAllWordsLoop_of_forall_ctAm n (fun k hk => h k (Nat.lt_succ_of_lt hk))]
+    rfl
+
+private theorem addMul32CtPadded_allWords_of_chunks {p : BitVec 32 → Bool}
+    (h0 : checkRangeCtAm (fun i => p (addMul32WordAt i)) 0 6 = true)
+    (h1 : checkRangeCtAm (fun i => p (addMul32WordAt i)) 6 6 = true)
+    (h2 : checkRangeCtAm (fun i => p (addMul32WordAt i)) 12 5 = true)
+    (hNop : p 0x00000013#32 = true) :
+    imgAllWordsBool p addMul32CtPadded = true := by
+  unfold imgAllWordsBool
+  rw [addMul32CtPadded_size, Bool.and_eq_true, beq_iff_eq]
+  refine ⟨by decide, imgAllWordsLoop_of_forall_ctAm _ fun k hk => ?_⟩
+  by_cases h17 : k < 17
+  · rw [readU32LE_padded_left_ctAm k h17]
+    exact checkAll17_ctAm h0 h1 h2 k h17
+  · rw [readU32LE_padded_right_ctAm k (by omega) (by omega),
+      readU32LE_nopPad16_eq_ctAm (k - 17) (by omega)]
+    exact hNop
+
+private def wordBareMModeBoolCtAm (w : BitVec 32) : Bool :=
+  isBareMModeRv32imInstBool w && btfnOffsetAlignedBool w
+
+private theorem addMul32Ct_bareMMode_c0 :
+    checkRangeCtAm (fun i => wordBareMModeBoolCtAm (addMul32WordAt i)) 0 6 = true := by decide
+private theorem addMul32Ct_bareMMode_c1 :
+    checkRangeCtAm (fun i => wordBareMModeBoolCtAm (addMul32WordAt i)) 6 6 = true := by decide
+private theorem addMul32Ct_bareMMode_c2 :
+    checkRangeCtAm (fun i => wordBareMModeBoolCtAm (addMul32WordAt i)) 12 5 = true := by decide
+
+private theorem addMul32CtPadded_bareMMode :
+    imgAllBareMModeBool addMul32CtPadded = true :=
+  addMul32CtPadded_allWords_of_chunks
+    addMul32Ct_bareMMode_c0 addMul32Ct_bareMMode_c1 addMul32Ct_bareMMode_c2 (by decide)
+
+private theorem addMul32Ct_fullWord_c0 :
+    checkRangeCtAm (fun i => isFullWordIfStoreBool (addMul32WordAt i)) 0 6 = true := by decide
+private theorem addMul32Ct_fullWord_c1 :
+    checkRangeCtAm (fun i => isFullWordIfStoreBool (addMul32WordAt i)) 6 6 = true := by decide
+private theorem addMul32Ct_fullWord_c2 :
+    checkRangeCtAm (fun i => isFullWordIfStoreBool (addMul32WordAt i)) 12 5 = true := by decide
+
 private theorem addMul32CtPadded_fullWord :
-    imgAllStoresFullWordBool addMul32CtPadded = true := by decide
+    imgAllStoresFullWordBool addMul32CtPadded = true :=
+  addMul32CtPadded_allWords_of_chunks
+    addMul32Ct_fullWord_c0 addMul32Ct_fullWord_c1 addMul32Ct_fullWord_c2 (by decide)
 
 private def isAddMulCtUnbypRd (r : BitVec 5) : Bool :=
   r == 1#5 || r == 5#5 || r == 6#5 || r == 10#5
@@ -85,9 +278,35 @@ private theorem imgUnusedRegSafeLoopCtAm_spec {img : ByteArray} :
     · exact imgUnusedRegSafeLoopCtAm_spec h.2 i hlt
     · exact h.1
 
-set_option maxHeartbeats 2000000 in
+private theorem imgUnusedRegSafeLoopCtAm_of_forall {img : ByteArray} :
+    ∀ m, (∀ i < m, wordUnusedRegSafeBoolCtAm (readU32LE img (4 * i)) = true) →
+      imgUnusedRegSafeLoopCtAm img m = true
+  | 0, _ => rfl
+  | m + 1, h => by
+    unfold imgUnusedRegSafeLoopCtAm
+    rw [h m (Nat.lt_succ_self m),
+      imgUnusedRegSafeLoopCtAm_of_forall m (fun i hi => h i (Nat.lt_succ_of_lt hi))]
+    rfl
+
+private theorem addMul32Ct_unusedReg_c0 :
+    checkRangeCtAm (fun i => wordUnusedRegSafeBoolCtAm (addMul32WordAt i)) 0 6 = true := by decide
+private theorem addMul32Ct_unusedReg_c1 :
+    checkRangeCtAm (fun i => wordUnusedRegSafeBoolCtAm (addMul32WordAt i)) 6 6 = true := by decide
+private theorem addMul32Ct_unusedReg_c2 :
+    checkRangeCtAm (fun i => wordUnusedRegSafeBoolCtAm (addMul32WordAt i)) 12 5 = true := by decide
+private theorem addMul32Ct_unusedReg_nop :
+    wordUnusedRegSafeBoolCtAm 0x00000013#32 = true := by decide
+
 private theorem addMul32CtPadded_unusedRegSafe :
-    imgUnusedRegSafeLoopCtAm addMul32CtPadded 21 = true := by decide
+    imgUnusedRegSafeLoopCtAm addMul32CtPadded 21 = true :=
+  imgUnusedRegSafeLoopCtAm_of_forall 21 fun i hi => by
+    by_cases h17 : i < 17
+    · rw [readU32LE_padded_left_ctAm i h17]
+      exact checkAll17_ctAm addMul32Ct_unusedReg_c0 addMul32Ct_unusedReg_c1
+        addMul32Ct_unusedReg_c2 i h17
+    · rw [readU32LE_padded_right_ctAm i (by omega) hi,
+        readU32LE_nopPad16_eq_ctAm (i - 17) (by omega)]
+      exact addMul32Ct_unusedReg_nop
 
 private def isBranchCtrlIncCtAm : BranchCtrl → Bool
   | .inc => true
@@ -96,6 +315,10 @@ private def isBranchCtrlIncCtAm : BranchCtrl → Bool
 private theorem branchCtrl_eq_inc_ctAm {bc : BranchCtrl} (h : isBranchCtrlIncCtAm bc = true) :
     bc = BranchCtrl.inc := by
   cases bc <;> simp [isBranchCtrlIncCtAm] at h ⊢
+
+private def wordPrefixIncBoolCtAm (w : BitVec 32) : Bool :=
+  let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
+  isBranchCtrlIncCtAm c.branchCtrl && (c.predBranched == 0#1)
 
 private def imgPrefixIncLoopCtAm (img : ByteArray) : Nat → Bool
   | 0 => true
@@ -116,9 +339,33 @@ private theorem imgPrefixIncLoopCtAm_spec {img : ByteArray} :
     · exact imgPrefixIncLoopCtAm_spec h.2 i hlt
     · exact ⟨branchCtrl_eq_inc_ctAm h.1.1, h.1.2⟩
 
-set_option maxHeartbeats 2000000 in
-private theorem addMul32Ct_prefix16_inc : imgPrefixIncLoopCtAm addMul32CtPadded 16 = true := by
-  decide
+private theorem imgPrefixIncLoopCtAm_of_forall {img : ByteArray} :
+    ∀ m, (∀ i < m, wordPrefixIncBoolCtAm (readU32LE img (4 * i)) = true) →
+      imgPrefixIncLoopCtAm img m = true
+  | 0, _ => rfl
+  | m + 1, h => by
+    unfold imgPrefixIncLoopCtAm
+    have hm := h m (Nat.lt_succ_self m)
+    dsimp only [wordPrefixIncBoolCtAm] at hm
+    dsimp only
+    rw [hm, imgPrefixIncLoopCtAm_of_forall m (fun i hi => h i (Nat.lt_succ_of_lt hi))]
+    rfl
+
+private theorem addMul32Ct_prefix16_c0 :
+    checkRangeCtAm (fun i => wordPrefixIncBoolCtAm (addMul32WordAt i)) 0 6 = true := by decide
+private theorem addMul32Ct_prefix16_c1 :
+    checkRangeCtAm (fun i => wordPrefixIncBoolCtAm (addMul32WordAt i)) 6 5 = true := by decide
+private theorem addMul32Ct_prefix16_c2 :
+    checkRangeCtAm (fun i => wordPrefixIncBoolCtAm (addMul32WordAt i)) 11 5 = true := by decide
+
+private theorem addMul32Ct_prefix16_inc : imgPrefixIncLoopCtAm addMul32CtPadded 16 = true :=
+  imgPrefixIncLoopCtAm_of_forall 16 fun i hi => by
+    rw [readU32LE_padded_left_ctAm i (by omega)]
+    by_cases h6 : i < 6
+    · exact checkRangeCtAm_spec 0 6 addMul32Ct_prefix16_c0 i (Nat.zero_le _) h6
+    · by_cases h11 : i < 11
+      · exact checkRangeCtAm_spec 6 5 addMul32Ct_prefix16_c1 i (by omega) h11
+      · exact checkRangeCtAm_spec 11 5 addMul32Ct_prefix16_c2 i (by omega) hi
 
 private theorem addMul32Ct_word60_eq : readU32LE addMul32CtPadded 60 = 0x02010113#32 := by decide
 private theorem addMul32Ct_word64_eq : readU32LE addMul32CtPadded 64 = 0x00008067#32 := by decide

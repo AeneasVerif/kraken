@@ -271,7 +271,7 @@ where
   c0TypeToString : C0Type → String
     | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64"
     | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64"
-    | .bool => "bool" | .void => "void" | .f64 => "f64"
+    | .bool => "bool" | .void => "void" | .f64 => "f64" | .v4f64 => "v4f64" | .v8f64 => "v8f64"
     | .ptr t => s!"{c0TypeToString t}*"
     | .structRef s => s!"struct {s}"
     | .unionRef s => s!"union {s}"
@@ -650,6 +650,10 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
   | .fmul t => mkTyOp ``LeanQbe.T.OpCode.fmul t
   | .fdiv t => mkTyOp ``LeanQbe.T.OpCode.fdiv t
   | .fneg t => mkTyOp ``LeanQbe.T.OpCode.fneg t
+  | .fabs t => mkTyOp ``LeanQbe.T.OpCode.fabs t
+  | .fsqrt t => mkTyOp ``LeanQbe.T.OpCode.fsqrt t
+  | .ffma t => mkTyOp ``LeanQbe.T.OpCode.ffma t
+  | .select t => mkTyOp ``LeanQbe.T.OpCode.select t
   | .clz n => mkNatOp ``LeanQbe.T.OpCode.clz n
   | .ctz n => mkNatOp ``LeanQbe.T.OpCode.ctz n
   | .popcnt n => mkNatOp ``LeanQbe.T.OpCode.popcnt n
@@ -686,6 +690,10 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
   | .prefetch .t1 =>
     pure <| mkApp (Lean.mkConst ``LeanQbe.T.OpCode.prefetch)
       (Lean.mkConst ``LeanQbe.T.PrefetchHint.t1)
+  | .mkpair a b =>
+    pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.mkpair) (tyToExpr a) (tyToExpr b)
+  | .unpair a b =>
+    pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.unpair) (tyToExpr a) (tyToExpr b)
   | _ => throw "unsupported OpCode in C0 elaborator"
 
 meta structure TupleProjSpec : Type where

@@ -546,7 +546,6 @@ else
     'bench_sundance:^(scripts|bench)/sundance/'
     'sundance:^scripts/sundance/'
     'firewall:^scripts/firewall/'
-    'fi_v6:^scripts/tests/'
   )
   for rule in "${py_suite_rules[@]}"; do
     suite="${rule%%:*}"

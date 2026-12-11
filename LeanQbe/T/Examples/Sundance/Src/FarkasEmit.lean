@@ -2445,20 +2445,15 @@ theorem farkasEmitFns_wf : ∀ f ∈ farkasEmitFns, f.Wf := by
 
 private theorem bigNumMod_wf_local : ∀ f ∈ BigRat.bigNumMod.fns, f.Wf := by
   intro f hf; simp only [BigRat.bigNumMod, BigInt.biLimbPrims, List.mem_append] at hf
-  rcases hf with ((h1 | h2) | h3) | h4
+  rcases hf with (h1 | h3) | h4
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at h1
-    rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact LeanQbe.T.LeanLCNF.bn_trim_wf | exact LeanQbe.T.LeanLCNF.bn_copy_wf
       | exact LeanQbe.T.LeanLCNF.bn_zero_wf | exact LeanQbe.T.LeanLCNF.bn_cmp_fixed_wf
       | exact LeanQbe.T.LeanLCNF.bn_cmp_wf | exact LeanQbe.T.LeanLCNF.bn_add_wf
       | exact LeanQbe.T.LeanLCNF.bn_add_one_wf | exact LeanQbe.T.LeanLCNF.bn_sub_wf
-  · simp only [BigInt.biLimbOps_fns, List.mem_cons, List.not_mem_nil, or_false] at h2
-    rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals first
-      | exact BigInt.bi_bn_mul_add_row_wf | exact BigInt.bi_bn_mul_wf
-      | exact BigInt.bi_bn_shl1_add_wf | exact BigInt.bi_bn_sub_inplace_wf
-      | exact BigInt.bi_bn_divmod_word_wf | exact BigInt.bi_bn_divmod_wf
+      | exact LeanQbe.T.LeanLCNF.bn_mul_wf | exact LeanQbe.T.LeanLCNF.bn_divmod_wf
   · simp only [BigInt.biCore_fns, List.mem_cons, List.not_mem_nil, or_false] at h3
     rcases h3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
                    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

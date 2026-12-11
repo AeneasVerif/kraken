@@ -74,7 +74,8 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (rodataTables : Bool := false) :
+    (cyclic : Bool := false) (rodataTables : Bool := false)
+    (forceCompact : Bool := false) :
     CommandElabM Unit := do
   let lmod ← elabC0LModPrelude tu exits forceExpose pruneInline flattenElseIf
     balancedSwitch cyclic rodataTables
@@ -86,7 +87,8 @@ meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
       "elabCpp0TU (emitWf := true): import LeanQbe.T.Frontend.C0.ProjectElab"
   let hasLocalWp := hasWp || env.contains `LeanQbe.T.FC.cell_i64_eq
   let useCompactDenote :=
-    emitWf && !forceExpose && !hasLocalWp && env.contains ``C0.c0_wf_decode_func
+    emitWf && !forceExpose && (forceCompact || !hasLocalWp) &&
+      env.contains ``C0.c0_wf_decode_func
   let emitFnDecls (lfn : LFn) (funcTy funcExpr asExpr rsExpr : Lean.Expr) :
       CommandElabM (Name × Name) := do
     let leanName := ns ++ Name.mkSimple lfn.name
@@ -178,13 +180,14 @@ meta def elabCpp0ModuleWith
     (forceExpose : Bool := false) (registerShapes : Bool := true)
     (emitModule : Bool := true) (emitWf : Bool := false)
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) (cyclic : Bool := false) : CommandElabM Unit := do
+    (balancedSwitch : Bool := true) (cyclic : Bool := false)
+    (forceCompact : Bool := false) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match compile src hdrMap with
     | .ok tu => pure tu
     | .error err => throwError err
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
 /-- Compile C++0 source with `compile` and generate `c0_record_bytes!` views & `@[fc_bytes]`
 lemmas for all structs/classes via `EmitC0.emitC0StructsOnly`. -/
@@ -207,7 +210,7 @@ meta def elabCpp0DeclAndRecordBytesWith
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match compile src hdrMap with
     | .ok tu => pure tu
@@ -215,7 +218,7 @@ meta def elabCpp0DeclAndRecordBytesWith
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
 /-- Register a C++0 header in `C0.c0HeaderExt` so `#include "<name>.h"` works across C0/C++0. -/
 meta def elabCpp0Header (name : String) (src : String) : CommandElabM Unit :=
@@ -244,6 +247,7 @@ meta def parseCpp0OptsCfg (opts? : Option Syntax) : CommandElabM Cpp0DeclOptsCfg
     | `flattenElseIf => pure { cfg with flattenElseIf := b }
     | `balancedSwitch => pure { cfg with balancedSwitch := b }
     | `cyclic => pure { cfg with cyclic := b }
+    | `compact => pure { cfg with forceCompact := b }
     | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
 
 meta def parseCpp0DeclOpts (opts? : Option (TSyntax ``cpp0CoreOpts)) :
@@ -268,7 +272,7 @@ elab_rules : command
       (pfx.map (·.getId)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
   | `(cpp0_core_record_bytes! $[ [ $ss:ident,* ] ]? $src:str) =>
     elabCpp0RecordBytesWith (fun s h => compileCpp0Core s h)
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
@@ -280,7 +284,7 @@ elab_rules : command
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
   | `(#cpp0_core_desugar $src:str) =>
     elabCpp0DesugarWith (fun s h => compileCpp0Core s h) src.getString
 

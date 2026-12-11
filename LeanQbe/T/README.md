@@ -249,8 +249,8 @@ Every theorem below is kernel-checked using only Lean's three standard axioms (`
   and AArch64, with `ObsSem.onCallTable` + `LeakEvent.callTable` preventing duplicate-target index
   leakage in CT semantics; `FastInterp.compileStack` handles `stackalloc` (opcode `132`) while
   rejecting `roAddr`, `RB64` still rejects `callTable`/`stackalloc`/`roAddr`, `PrintQbe` supports
-  at most one return value for table calls, and while the RV32IM backend (`Rv32/CtCompileProof.lean`,
-  `CT-3A`) proves end-to-end CT preservation, x86-64/AArch64 `PassLeakRefines` is proved only for
+  at most one return value for table calls, and while the RV32IM backend (`Rv32/CtCompileProof.lean`
+  `CT-3A` + Bao1x `CT-2`/`CT-3` end-to-end silicon) proves end-to-end CT preservation, x86-64/AArch64 `PassLeakRefines` is proved only for
   `OptPublic` and pass combinators (not `fold`, `gvn`, legalization, or register allocation).
 - **Floating-point, SIMD, & syscall scope:** Scalar floating-point is unsupported (`Ty.float` fails
   `Isa.isLegalTy`/`hasBank`; only 128-bit packed `f32` `fadd`/`fsub` exist on x64 `IselVec`, and
@@ -336,26 +336,25 @@ between `.s` and `obj-certified` (`92,541` / `82,976` at `4f358198b`).
 
 ## Layout & Further Reading
 
-*Build-speedup & `.olean` diet wave (`9563fa758..c2a2d7d0d`):* Diet PRs across the core compiler,
+*Build-speedup, `.olean` diet, & Wave-0/1 consolidation (`9563fa758..415d4a2c6`):* Diet PRs across the core compiler,
 `FastInterp`, `CheckCore.Proofs`, and `Rv32`/`Bao1x` cut public `.olean` sizes and cold elaboration
-time while keeping `0` downstream edits: `LegalCheck2` + `LegalCheck3b` (`12.20 → 0.26 MB`,
+time while enforcing `0` simp-bombs repo-wide across `8,244` files (`ccf59eb95`): `LegalCheck2` + `LegalCheck3b` (`12.20 → 0.26 MB`,
 `-97.88%`, `4.09×` faster, `ac402e425`), `OptFlatBranchLemmas{,0}` + `LegalWpBaseLemmas` +
 `OptFlatLoopLemmas2` (`24.99 → 0.45 MB`, `-98.21%`, `5.33×` faster, `0b1d35ddc`),
-`CondThreadOptLemmas{1..3}` + `OptFlat{PathCond,Cfg}Lemmas` (`18.67 → 0.44 MB`, `-97.65%`, `1.52×`
-faster, `a2a489bce`), `Arm64.{Regs,IselLemmas3{a,}}` (`7.96 → 0.27 MB`, `-96.56%`, `2.45×` faster,
-`f5bafefeb`), `FastInterp` MemKernels/Float64/FuseLive (`24.28 → 6.30 MiB`, `-74.0%`, `535d1ea44`),
+`CondThreadOptLemmas` (`7.09 → 0.71 MiB`, `-89.94%`, `97ef7584b`) + `OptFlat{PathCond,Cfg}Lemmas` (`1.52×`
+faster, `a2a489bce`), `Det.RelocBoundary` (`-93.9%`, `333fddbc4`), `Arm64.{Regs,IselLemmas3{a,}}` (`7.96 → 0.27 MB`, `-96.56%`, `2.45×` faster,
+`f5bafefeb`), `FastInterp` MemKernels/Float64/FuseLive/Wave-4 (`24.28 → 6.30 MiB`, `-74.0%`, `535d1ea44`; `-17.25 MB`, `-90.9%`, `1d22a7947`),
 `Cpc.CheckCore.Proofs` (`37.51 → 3.85 MB`, `-89.7%`, `2.80×` faster / `DagBridges 5.21×`, `e26611e0c`),
-and `Rv32`/`Bao1x` `SumArray32Spec`/`DecodeBridge`/`DecodeDatapath` (`13.30 → 0.43 MB`, `-96.74%`,
-`SumArray32Spec 12.46×` faster, `ab4c561b7`), with `RegaLabClean` (`~103 KB`, label names split into
+and `Rv32`/`Bao1x` (`SumArray32Spec`/`DecodeBridge`/`DecodeDatapath` `13.30 → 0.43 MB`, `-96.74%`, `ab4c561b7`; `CompileDefs -76.5%`, `91f1db4e7`; `Core.olean.private -50.5%`, `8d0ae5baf`), plus Wave-1 `314da47a1` (`ByteSemRoCommon`, `NativeBridgeCommon`, `CtSemCommon`, `-1,541` ISA LOC) and shared [`OracleDecoder`](OracleDecoder.lean) (`784cffa9b`, `-7,228` LOC), with `RegaLabClean` (`~103 KB`, label names split into
 `RegaLabNames`) and `LegalCheck3a` (`~85 KB`) preserved through `SIMD1`, `RO-1..3`, `SA-1..3`, and
 `INL-2`.
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/`](.) (`314` root `.lean` files) | Core IR (`IL`, `Flat`, `WP`, `Rodata*`), `Target`, staged mid-end (`Opt*`, `Inline*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `LinkLfp`), and CLI `Driver` |
-| [`Amd64/`](Amd64/) (`1,002` `.lean` files) & [`Arm64/`](Arm64/) (`494` `.lean` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`33` x64 XED + `10` Arm64 XML modules), `Native/` (`15` x64 + `12` Arm64: `ByteSem*`, `ByteSemRo`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs |
-| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`26`), [`Det/`](Det/) (`24`), [`Xcap/`](Xcap/) (`4`), [`CT/`](CT/) (`6`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `RoSpec` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard`, address-independent `DetReloc`, XCAP `TargetSafe` bridges, and CT-by-default semantics |
-| [`Rv32/`](Rv32/README.md) (`24`, lib `LeanQbeRv32`) | Verified RV32IM backend to `Kraken.RISCV` machine bytes (`compileRv32_byteSem_sound`), `CT-3A` constant-time-preserving compiler proof (`compileRv32_preserves_isSmoothCT` + `ct_memequal32`), Quartz `rv32imFullCore` oracle bridge, and end-to-end Bao1x silicon execution (`Bao1xEndToEnd`) |
+| [`LeanQbe/T/`](.) (`315` root `.lean` files, `308,654` LOC) | Core IR (`IL`, `Flat`, `WP`, `Rodata*`, `OracleDecoder`), `Target`, staged mid-end (`Opt*`, `Inline*`, `Legal*`, `Main`, `MainFlat`), checked `Rega*` + untrusted `Live*`/`Spill*`/`MainHints`, `BlockLayout*`, compositional certs (`MainLink*`, `MainCert*`, `MainCertLayoutStaged`, `LinkLfp`), and CLI `Driver` |
+| [`Amd64/`](Amd64/) (`1,083` `.lean` files) & [`Arm64/`](Arm64/) (`575` `.lean` files) | Target `Isa`/`Targ`/`Frame`/`Isel*`/`BlockLayout` backends, `AsmV2/` (`33` x64 XED + `10` Arm64 XML modules), `Native/` (`15` x64 + `12` Arm64: `ByteSem*`, `ByteSemRo`, `AbiClean`, `Realize*`), and arch-specific `Examples/` realizations & certs (incl. `80+80`-shard `NativeCheckCoreExt` & `24`-fn `NativeWordAig`) |
+| [`Asm/`](Asm/) (`3`), [`Native/`](Native/) (`28`), [`Det/`](Det/) (`24`), [`Xcap/`](Xcap/) (`4`), [`CT/`](CT/) (`6`) | Shared `CodeBlob` / `Elf64` / `EmitElf` serializers, `CodeImage` / `RoSpec` / `NativeProc` / `ExecConfig` / `InterpVM` / `Std3Guard` + `{ByteSemRo,NativeBridge,CtSem}Common`, address-independent `DetReloc`, XCAP `TargetSafe` bridges, and CT-by-default semantics |
+| [`Rv32/`](Rv32/README.md) (`24`, lib `LeanQbeRv32`, wired in `scripts/check.sh`) | Verified RV32IM backend to `Kraken.RISCV` machine bytes (`compileRv32_byteSem_sound`), `CT-3A` constant-time-preserving compiler proof (`compileRv32_preserves_isSmoothCT` + `ct_memequal32`), Quartz `rv32imFullCore` oracle bridge, and end-to-end functional (`Bao1xEndToEnd`) + constant-time (`CT-2` `Bao1xCtRefinesKraken` & `CT-3` `Bao1xCtEndToEnd`) Bao1x silicon execution |
 | [`Main.lean`](../../Main.lean), [`MainArm64.lean`](../../MainArm64.lean), [`tools/leanqbe_run/`](../../tools/leanqbe_run/README.md) | Standalone `leanqbe` / `leanqbe-arm64` CLI binaries and unified multi-frontend Python driver |
 | [`test/kraken_isa/`](../../test/kraken_isa/README.md), [`test/asm_elf64/`](../../test/asm_elf64/), [`examples/native_collatz/`](../../examples/native_collatz/README.md) | Kraken ISA differential-fuzzing suite, ELF64 GAS/LLVM link+exec tests, and `runExec` `byteSem` showcases |
 

@@ -37,6 +37,19 @@ public theorem mem_cons_elim.{u} {α : Type u} {x a : α} {l : List α} (h : x �
     x = a ∨ x ∈ l :=
   List.mem_cons.mp h
 
+/-- Base case for `O(1)`-depth bottom-up `∀ x ∈ l, P x` assembly. -/
+public theorem list_forall_nil_intro.{u} {α : Type u} {P : α → Prop} :
+    ∀ x ∈ ([] : List α), P x :=
+  fun _ h => False.elim (List.not_mem_nil h)
+
+/-- Step case for `O(1)`-depth bottom-up `∀ x ∈ l, P x` assembly (zero `MetaM` recursion). -/
+public theorem list_forall_cons_intro.{u} {α : Type u} {P : α → Prop} {a : α} {l : List α}
+    (ha : P a) (hl : ∀ x ∈ l, P x) : ∀ x ∈ a :: l, P x := by
+  intro x hx
+  rcases List.mem_cons.mp hx with rfl | htl
+  · exact ha
+  · exact hl x htl
+
 end
 
 public meta section
@@ -121,41 +134,25 @@ public def mkSbToListEqOfList (sbE bytesListE : Expr) : Expr :=
     (mkApp (mkConst ``SizedBytes.toList) sbOfList)
     bytesListE hCongr hToList
 
-private partial def buildListForallLoop (elemTy : Expr) (elems prfs : Array Expr)
-    (mkProp : Expr → MetaM Expr) (idx : Nat) (remList : Expr) : MetaM Expr := do
-  if h : idx < elems.size then
-    let hd := elems[idx]
-    let w ← whnf remList
-    let tl ← match w.consumeMData.getAppFnArgs with
-      | (``List.cons, #[_, _, tl]) => pure tl
-      | _ => throwError "PostKit.buildListForallMem: list tail mismatch at #{idx}"
-    let tailPrf ← buildListForallLoop elemTy elems prfs mkProp (idx + 1) tl
-    withLocalDeclD `x elemTy fun xF => do
-      let memTy ← mkAppM ``Membership.mem #[remList, xF]
-      withLocalDeclD `hx memTy fun hxF => do
-        let orPrf ← mkAppM ``mem_cons_elim #[hxF]
-        let predLam ← withLocalDeclD `y elemTy fun yF => do
-          mkLambdaFVars #[yF] (← mkProp yF)
-        let leftCase ← withLocalDeclD `heq (← mkEq xF hd) fun heqF => do
-          let body ← mkEqMPR (← mkCongrArg predLam heqF) prfs[idx]!
-          mkLambdaFVars #[heqF] body
-        let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, xF]) fun htlF =>
-          mkLambdaFVars #[htlF] (mkApp2 tailPrf xF htlF)
-        mkLambdaFVars #[xF, hxF] (← mkAppM ``Or.elim #[orPrf, leftCase, rightCase])
-  else
-    withLocalDeclD `x elemTy fun xF => do
-      let memTy ← mkAppM ``Membership.mem #[remList, xF]
-      withLocalDeclD `hx memTy fun hxF => do
-        let goalTy ← mkProp xF
-        let falsePrf ← mkAppM ``List.not_mem_nil #[hxF]
-        mkLambdaFVars #[xF, hxF] (← mkAppOptM ``False.elim #[some goalTy, some falsePrf])
-
-/-- Build a proof of `∀ x ∈ remList, P x` from per-element proofs `prfs[i] : P elems[i]`. -/
+/-- Build a proof of `∀ x ∈ remList, P x` from per-element proofs `prfs[i] : P elems[i]`
+bottom-up in `O(1)` `MetaM` recursion depth via `list_forall_{nil,cons}_intro`. -/
 public def buildListForallMem (elemTy : Expr) (elems prfs : Array Expr)
-    (mkProp : Expr → MetaM Expr) (remList : Expr) : MetaM Expr := do
+    (mkProp : Expr → MetaM Expr) (_remList : Expr) : MetaM Expr := do
   unless elems.size == prfs.size do
     throwError "PostKit.buildListForallMem: {elems.size} element(s) vs {prfs.size} proof(s)"
-  buildListForallLoop elemTy elems prfs mkProp 0 remList
+  let u := (← getLevel elemTy).dec.getD .zero
+  let predLam ← withLocalDeclD `y elemTy fun yF => do
+    mkLambdaFVars #[yF] (← mkProp yF)
+  let mut curList := mkApp (mkConst ``List.nil [u]) elemTy
+  let mut curPrf := mkApp2 (mkConst ``list_forall_nil_intro [u]) elemTy predLam
+  for idx in [0:elems.size] do
+    let i := elems.size - 1 - idx
+    let hd := elems[i]!
+    let hHd := prfs[i]!
+    curPrf := mkAppN (mkConst ``list_forall_cons_intro [u])
+      #[elemTy, predLam, hd, curList, hHd, curPrf]
+    curList := mkApp3 (mkConst ``List.cons [u]) elemTy hd curList
+  return curPrf
 
 /-- Construct `(listE, prfE)` with `prfE : ∀ x ∈ listE, P x` over `Type 0` elements `elems`. -/
 public def buildListForallGen (elemTy : Expr) (elems prfs : Array Expr)

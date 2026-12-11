@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Examples.Crypto.X25519.Proofs1
+public import LeanQbe.T.Examples.Crypto.Curve25519.FieldSpec
 import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.FlatLemmas
 
@@ -380,69 +381,6 @@ private theorem bv64_ofNat_eq_32_iff {n : Nat} (hn : n ≤ maxNativeArenaBytes) 
     simpa [Nat.mod_eq_of_lt hlt] using this
   · intro h; subst h; rfl
 
-private theorem toBytes_ofInt64_eq' (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-private theorem bytes_to_words64' :
-    ∀ (m : Nat) (bs : List UInt8),
-      bs.length = 8 * m → ∃ xs : List (BitVec 64), xs.length = m ∧ bytes64 xs = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | m + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    let bs1 := bs.take 8
-    let bs2 := bs.drop 8
-    have hlen1 : bs1.length = 8 := List.length_take_of_le h8
-    have hlen2 : bs2.length = 8 * m := by dsimp only [bs2]; rw [List.length_drop, hlen]; omega
-    obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64' m bs2 hlen2
-    let w : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs1)
-    refine ⟨w :: xs, by simp [hxs], ?_⟩
-    change Int.toBytes 8 w.toInt ++ bytes64 xs = bs
-    rw [hbx, show Int.toBytes 8 w.toInt = bs1 from by
-      dsimp only [w]; rw [toBytes_ofInt64_eq']
-      have htb := Int.toBytes_ofBytes_all bs1; rwa [hlen1] at htb]
-    exact List.take_append_drop 8 bs
-
-private theorem bytesOf_i64_eq_bytes64' (xs : List (BitVec 64)) :
-    bytesOf (t := i64) xs = bytes64 xs := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    change Int.toBytes 8 ((toBits i64 x).setWidth 64).toInt ++ bytesOf (t := i64) rest =
-      Int.toBytes 8 x.toInt ++ bytes64 rest
-    rw [ih]; rfl
-
-private theorem array64_eq_bytes64_At' (p : BitVec 64) (xs : List (BitVec 64))
-    (h : 8 * xs.length ≤ 2 ^ 64) :
-    array64 p xs = Eq ((bytes64 xs).At p) := by
-  funext m; apply propext; constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p xs h hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64' xs))).symm
-  · intro hm; rw [← hm]; exact array64_bytes p xs h
-
-private theorem eq_At_to_array64_4 {p : BitVec 64} {bs : List UInt8} (hlen : bs.length = 32) :
-    ∃ xs : List (BitVec 64),
-      xs.length = 4 ∧ limbsVal xs = littleEndian bs ∧ Eq (bs.At p) = array64 p xs := by
-  obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64' 4 bs hlen
-  refine ⟨xs, hxs, ?_, ?_⟩
-  · rw [← hbx, littleEndian_bytes64]
-  · rw [array64_eq_bytes64_At' p xs (by rw [hxs]; decide), hbx]
-
 theorem x25519Bytes_correct (Γ : Env)
     (hSc : ∀ args m Q X, x25519ScalarmultSpec args m Q X →
       Γ "x25519_scalarmult" [i64, i64, i64] [] args m Q X) :
@@ -458,9 +396,12 @@ theorem x25519Bytes_correct (Γ : Env)
     · have hlenU : uBs.length = 32 := (bv64_ofNat_eq_32_iff hleU).mp hoku
       refine ⟨fun hoko => ?_, fun hoko => ?_⟩
       · have hlenO : out0Bs.length = 32 := (bv64_ofNat_eq_32_iff hleO).mp hoko
-        obtain ⟨ss, hss, hvalS, hAtS⟩ := eq_At_to_array64_4 (p := pscalar) hlenS
-        obtain ⟨us, hus, hvalU, hAtU⟩ := eq_At_to_array64_4 (p := pu) hlenU
-        obtain ⟨out0, hout0, _, hAtO⟩ := eq_At_to_array64_4 (p := pout) hlenO
+        obtain ⟨ss, hss, hvalS, hAtS⟩ :=
+          Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenS (p := pscalar)
+        obtain ⟨us, hus, hvalU, hAtU⟩ :=
+          Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenU (p := pu)
+        obtain ⟨out0, hout0, _, hAtO⟩ :=
+          Curve25519.eq_At_to_array64_littleEndian 4 (by decide) hlenO (p := pout)
         have hm' : (array64 pout out0 ⋆ array64 pscalar ss ⋆ array64 pu us ⋆ R) m := by
           rw [← hAtS, ← hAtU, ← hAtO]; exact sep_ac hm
         dsimp only [wp, vals, Arg.val]
@@ -477,7 +418,7 @@ theorem x25519Bytes_correct (Γ : Env)
           fun _ m' ⟨rs, hrs, hval, _, hm''⟩ => ?_,
           fun _ _ _ _ hx => nomatch hx⟩
         have hAtRs : array64 pout rs = Eq ((bytes64 rs).At pout) :=
-          array64_eq_bytes64_At' pout rs (by omega)
+          Curve25519.array64_eq_bytes_pred pout rs (by omega)
         have hmOut : (Eq ((bytes64 rs).At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (uBs.At pu) ⋆ R) m' := by
           rw [← hAtRs, hAtS, hAtU]; exact sep_ac hm''
         have hbytesEq : bytes64 rs = x25519Spec sBs uBs := by

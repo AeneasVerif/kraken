@@ -101,25 +101,9 @@ public theorem rx_deriv_wp (Γ : Env) (hAc : Γ.Has "rx_ac" acSpec) (hCatd : Γ.
           rcases k with v | ⟨Ks, f⟩
           · exact iter_done hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml
           rcases f with y | ⟨x, vals⟩
-          · have hy : y < nOf cx' := hok.2.2
-            have hle := (hinv'.arena.nodes y hy).tag_le
-            rcases (by omega : wd ws' (4 * y) ≤ 2 ∨ wd ws' (4 * y) = 3 ∨ wd ws' (4 * y) = 4 ∨
-                wd ws' (4 * y) = 5 ∨ wd ws' (4 * y) = 6 ∨ wd ws' (4 * y) = 7)
-                    with h | h | h | h | h | h
-            · exact iter_leaf hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_expand3 hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_expand4 hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_expand5 hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_expand6 hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_expand7 hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-          · have htg := kids_ne_tag hok.2.2.2.1
-            rcases (by omega : wd ws' (4 * x) = 3 ∨ wd ws' (4 * x) = 4 ∨
-                wd ws' (4 * x) = 5 ∨ wd ws' (4 * x) = 6 ∨ wd ws' (4 * x) = 7) with h | h | h | h | h
-            · exact iter_ready3 hAc hCatd hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_ready4 hAc hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_ready5 hInterd hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_ready6 hCompl hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
-            · exact iter_ready7 hCatd hinv htbl hdcl hfsl hvsl hsn hoom hoom2 hQ ih hLS hw hml h
+          · exact iter_pend hinv htbl hdcl hfsl hvsl hsn hoom hoom2 ih hLS hw hml
+          · exact iter_ready hAc hCatd hInterd hCompl hinv htbl hdcl hfsl hvsl hsn hoom hoom2
+              ih hLS hw hml
         · sym =>
             fsteps
             tactic =>

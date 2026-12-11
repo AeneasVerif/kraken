@@ -208,13 +208,17 @@ theorem memMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel
     (hmod : p.modrm? = some (g, .mem ma))
     (hma : resolveMemAddr (fun _ disp => resRip sz disp) 0 a = .ok ma)
     (hrole : RoleOpMatches env .mem o)
-    (hrip : RipResInv resRip pc sz labels) :
+    (hrip : RipResInv resRip pc sz labels)
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first | rfl | decide | (simp; done) |
+        (apply rolesUseZmm_of_rolesHasVec_false; simp; done)) :
     ∃ m, o.mem? = some m ∧ xedMemMatches a m pc sz labels := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   have hrexx := hspF.2.1; have hrexb := hspF.2.2.1
   rw [rmRexXB] at hrexx hrexb
   exact roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
-    (fun c d32 _ _ hr => hrip c d32 hr) hrole
+    (fun c d32 _ _ hr => hrip c d32 hr) hrole hnz
 
 theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {w : Width} {rm : RegOrMem w} {pRm : Rm}
@@ -245,9 +249,19 @@ theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel 
       | decide
       | (simp; done)
       | (simp [*]; done)
-      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done)))
+    (hnz : rolesUseZmm d.roles = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (apply rolesUseZmm_of_rolesHasVec_false; simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) |
+          (apply rolesUseZmm_of_rolesHasVec_false; simp; done) | (simp [*]; done))) :
     xedRmMatches rm o env pc sz labels :=
-  rmMatches_of_roleOp hfin hdf hf64 hsp hmod hrm hrole hmw hrip hnoAdx hnoVec66
+  rmMatches_of_roleOp hfin hdf hf64 hsp hmod hrm hrole hmw hrip hnoAdx hnoVec66 hnz
 
 /-! ## 2. `MOVZX` Soundness -/
 
@@ -436,6 +450,7 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
                 obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
                 obtain ⟨m, hm, hxm⟩ :=
                   roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                    (rolesUseZmm_of_rolesHasVec_false (by simp))
                 have hmw1 : o1.width = "w" :=
                   (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
                     (movzxDesc_memWidth ..)
@@ -449,6 +464,7 @@ theorem encodeMovzxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
                 obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
                 obtain ⟨m, hm, hxm⟩ :=
                   roleOp_mem_matches hfin rfl hma hxb (fun c d32 _ _ hr => hrip c d32 hr) ho1
+                    (rolesUseZmm_of_rolesHasVec_false (by simp))
                 have hmw1 : o1.width = "w" :=
                   (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
                     (movzxDesc_memWidth ..)

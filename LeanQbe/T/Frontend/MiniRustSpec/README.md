@@ -15,7 +15,7 @@ LeanQbe currently maintains two complementary Rust MIR frontends:
 | Frontend | Source Semantics & TCB | Verified Language Scope | Native Realizations |
 | --- | --- | --- | --- |
 | [`MiniRust/`](../MiniRust/) (`8` modules) | Self-contained custom MIR AST (`MrITree`/`MrMem`) | Stack `&mut` borrowing (`mrMutRefSwap`), Rust `Option<u64>` enums (`mrOptionAdd`), pointer derefs & `ptrAdd` (`mrSumArray`), full bitwise/shift/cast/div ops, multi-function acyclic `compileProgram_sound` | Closed dual-arch x86-64 & AArch64 `byteSem` across all `4` demos (`NativeMiniRust.lean`) |
-| [`MiniRustSpec/`](./) (`44` modules, incl. `22` verbatim `Upstream/**` TCB modules) | Unmodified AeneasBelt `MiniRust.Machine.step` / `Machine.new` (`BasicMem X86_64` + `ConcurrentMemory`) | Soundness-verified (`compileFunc_sound_aeneas`, `compileFunc_sound_safeStepsIO_u64_bin`) on `PureLocalScalarFn` (local scalar `u64`/`u8`/`bool`/`unit`, `Validate`, `StorageLive`/`Dead`, `Assign`, `Switch`, `Assume`, `Goto`, `Return`, `Abort`); `CompileWf` additionally covers `Deref`/`Field`/`Index`/`AddrOf`/`Call`/`compileProgram` (`Wf`-only, soundness future work) | Closed dual-arch x86-64 & AArch64 `byteSem` for `mr_spec_gcd` & verbatim 7-local Charon `aeneas_gcd` (`NativeMiniRustSpec.lean`) |
+| [`MiniRustSpec/`](./) (`44` `.lean` modules, incl. `22` verbatim `Upstream/**` TCB modules, `30,284` LOC; **`99/99`** [`minirust.txt`](../../../../scripts/headlines.d/minirust.txt) `<= std3` headlines) | Unmodified AeneasBelt `MiniRust.Machine.step` / `Machine.new` (`BasicMem X86_64` + `ConcurrentMemory`) | Soundness-verified (`compileFunc_sound_aeneas`, `compileFunc_sound_safeStepsIO_u64_bin`) on `PureLocalScalarFn` (local scalar `u64`/`u8`/`bool`/`unit`, `Validate`, `StorageLive`/`Dead`, `Assign`, `Switch`, `Assume`, `Goto`, `Return`, `Abort`); `CompileWf` additionally covers `Deref`/`Field`/`Index`/`AddrOf`/`Call`/`compileProgram` (`Wf`-only, soundness future work) | Closed dual-arch x86-64 & AArch64 `byteSem` for `mr_spec_gcd` & verbatim 7-local Charon `aeneas_gcd` (`NativeMiniRustSpec.lean`) |
 
 *Convergence note:* LeanQbe's `Expr.stackalloc` (`LeanQbe/T/IL.lean`) enables
 future `MiniRustSpec` lowering of address-taken locals without `MiniRust/`'s
@@ -30,9 +30,9 @@ Upstream/Specr/{ITree,Primitives,Collections}
               └── Upstream/Lang/{Types..Machine}         (verbatim AeneasBelt TCB)
                     └── UpstreamWp                       (drops unused TreeBorrows import)
                           ├── StepKit                    (ITree/monad + expandNonAtomic rules)
-                          └── Compile (+ PhoasKit) ──► CompileWf
-                                └── RegSem               (QBE-free promoted-local semantics)
-                                      ├── CompileSound{Ops,,Main,Thm}
+                          └── Compile (+ PhoasKit) ──► CompileWf (Waves 1-5: CompileSound.olean 823 -> 10 KB, Examples.olean -94.3%)
+                                └── RegSem               (WPLemmas/QBE-free promoted-local semantics)
+                                      ├── CompileSound{Ops,,Main,Thm} (Waves 1-5: CompileSound.olean 823 -> 10 KB, Examples.olean -94.3%)
                                       └── BasicMemCodec ──► ScalarLangKit (shared LocalSlotSim)
                                             ├── AeneasToReg{Base,}      (Machine → Reg)
                                             ├── RegToAeneas{Base,Stmt,} (Reg → Machine)

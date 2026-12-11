@@ -156,9 +156,22 @@ public theorem x64LowInitOk : LowInitStateOk rfl x64LowInitOps where
   arenaBase_fit := by unfold maxNativeStack maxNativeArenaBytes; decide
   conforming_init := conformingInit_of_lowInitState x64LowInitOk
 
+/-- AVX-512F SysV x86-64 `NativeMachine` instance over `x64Avx512BenchAbi` (shares `x64Target`,
+`x64StepRel`, and `x64LoadedOk`). -/
+@[expose, reducible] public def x64Avx512Machine : NativeMachine :=
+  { x64Machine with abi := x64Avx512BenchAbi }
+
 /-- `LoadedOk x64Machine (X64V2CodeLoaded DecodeRel)`. -/
 public theorem x64LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
     LoadedOk x64Machine (X64V2CodeLoaded DecodeRel) where
+  arch_eq h := h.arch_eq
+  labels_unique h i j l hi hj := h.labels_unique i j l hi hj
+  entry_label_eq h hent := h.entry_label_eq hent
+  stutter_of_ra_outside h hra := x64_stepRel_stutter_of_ra_outside h hra
+
+/-- `LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel)`. -/
+public theorem x64Avx512LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
+    LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel) where
   arch_eq h := h.arch_eq
   labels_unique h i j l hi hj := h.labels_unique i j l hi hj
   entry_label_eq h hent := h.entry_label_eq hent

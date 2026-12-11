@@ -242,6 +242,235 @@ theorem packFramedBytes_eq_sbConcatList : ∀ (bs : List SizedBytes),
     rw [toList_sbConcat (u32Sb_valid b.len) hTailV, toList_sbConcat hb.1 hRestV,
       SizedBytes.toList_length, toList_u32Sb hb.2, List.append_assoc, hRec]
 
+/-- Kernel-fast `2 ^ k` via repeated squaring using GMP `Nat.mul`/`Nat.shiftRight`/`Nat.land`
+(avoids `Nat.shiftLeft`'s `O(k)` unary kernel recursion on multi-megabyte offsets). -/
+@[expose] def fastPow2Aux : Nat → Nat → Nat
+  | 0, _ => 1
+  | fuel + 1, k =>
+    if k == 0 then 1
+    else
+      let half := fastPow2Aux fuel (k >>> 1)
+      let sq := half * half
+      if (k &&& 1) == 1 then sq + sq else sq
+
+theorem fastPow2Aux_eq : ∀ fuel k, k < 2 ^ fuel → fastPow2Aux fuel k = 2 ^ k
+  | 0, k, hk => by
+    have : k = 0 := by omega
+    subst this; rfl
+  | fuel + 1, k, hk => by
+    unfold fastPow2Aux
+    by_cases h0 : k = 0
+    · subst h0; simp
+    · have h0b : (k == 0) = false := beq_false_of_ne h0
+      simp only [h0b, Bool.false_eq_true, ↓reduceIte]
+      have hHalf : k >>> 1 = k / 2 := by rw [Nat.shiftRight_eq_div_pow, Nat.pow_one]
+      have hHalfLt : k >>> 1 < 2 ^ fuel := by
+        rw [hHalf]
+        have : 2 ^ (fuel + 1) = 2 * 2 ^ fuel := by rw [Nat.pow_succ]; omega
+        omega
+      rw [fastPow2Aux_eq fuel (k >>> 1) hHalfLt, hHalf, ← Nat.pow_add]
+      have hBit : (k &&& 1) = k % 2 := by
+        rw [show (1 : Nat) = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one]
+      rw [hBit]
+      by_cases hOdd : k % 2 = 1
+      · simp only [hOdd, beq_self_eq_true, ↓reduceIte]
+        have hEq : 2 ^ (k / 2 + k / 2) + 2 ^ (k / 2 + k / 2) = 2 ^ (k / 2 + k / 2 + 1) := by
+          rw [Nat.pow_succ]; omega
+        rw [hEq]; congr 1; omega
+      · have hEven : k % 2 = 0 := by omega
+        simp only [hEven, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+        congr 1; omega
+
+/-- Kernel-fast `sbConcat` using `fastPow2Aux 32` instead of `Nat.shiftLeft`. -/
+@[expose] def sbConcatFast (a b : SizedBytes) : SizedBytes :=
+  let p := fastPow2Aux 32 (8 * a.len)
+  ⟨a.len + b.len, (a.n - p) + b.n * p⟩
+
+/-- Kernel-fast `sbConcatList` using `sbConcatFast`. -/
+@[expose] def sbConcatListFast : List SizedBytes → SizedBytes
+  | [] => sbEmpty
+  | b :: bs => sbConcatFast b (sbConcatListFast bs)
+
+theorem sbConcat_eq_sbConcatFast (a b : SizedBytes)
+    (hLen : Nat.blt (8 * a.len) 4294967296 = true) :
+    sbConcat a b = sbConcatFast a b := by
+  have hLt : 8 * a.len < 2 ^ 32 := by
+    have := Nat.le_of_ble_eq_true (by simpa [Nat.blt] using hLen)
+    omega
+  unfold sbConcat sbConcatFast
+  rw [fastPow2Aux_eq 32 (8 * a.len) hLt, Nat.shiftLeft_eq, Nat.shiftLeft_eq, Nat.one_mul]
+
+theorem sbConcat_eq_of_fast (a b full : SizedBytes)
+    (hLen : Nat.blt (8 * a.len) 4294967296 = true)
+    (hEq : sbConcatFast a b = full) :
+    sbConcat a b = full := by
+  rw [sbConcat_eq_sbConcatFast a b hLen, hEq]
+
+theorem sbConcat3_eq_of_fast (a b c full : SizedBytes)
+    (hLenA : Nat.blt (8 * a.len) 4294967296 = true)
+    (hLenB : Nat.blt (8 * b.len) 4294967296 = true)
+    (hEq : sbConcatFast a (sbConcatFast b c) = full) :
+    sbConcat a (sbConcat b c) = full := by
+  rw [sbConcat_eq_sbConcatFast b c hLenB, sbConcat_eq_sbConcatFast a _ hLenA, hEq]
+
+theorem sbConcatList_eq_sbConcatListFast : ∀ (bs : List SizedBytes),
+    bs.all (fun b => Nat.blt (8 * b.len) 4294967296) = true →
+    sbConcatList bs = sbConcatListFast bs
+  | [], _ => rfl
+  | b :: bs, hall => by
+    simp only [List.all_cons, Bool.and_eq_true] at hall
+    simp only [sbConcatList, sbConcatListFast]
+    rw [sbConcatList_eq_sbConcatListFast bs hall.2, sbConcat_eq_sbConcatFast b _ hall.1]
+
+theorem sbConcatList_eq_of_fast (bs : List SizedBytes) (full : SizedBytes)
+    (hLen : bs.all (fun b => Nat.blt (8 * b.len) 4294967296) = true)
+    (hEq : sbConcatListFast bs = full) :
+    sbConcatList bs = full := by
+  rw [sbConcatList_eq_sbConcatListFast bs hLen, hEq]
+
+theorem sbConcat_sbConcatList_eq_of_fast (a : SizedBytes) (bs : List SizedBytes)
+    (full : SizedBytes)
+    (hLenA : Nat.blt (8 * a.len) 4294967296 = true)
+    (hLenBs : bs.all (fun b => Nat.blt (8 * b.len) 4294967296) = true)
+    (hEq : sbConcatFast a (sbConcatListFast bs) = full) :
+    sbConcat a (sbConcatList bs) = full := by
+  rw [sbConcatList_eq_sbConcatListFast bs hLenBs, sbConcat_eq_sbConcatFast a _ hLenA, hEq]
+
+@[expose] def sbListSumLen : List SizedBytes → Nat
+  | [] => 0
+  | b :: bs => b.len + sbListSumLen bs
+
+@[expose] def sbPairPassFast : List SizedBytes → List SizedBytes
+  | [] => []
+  | [a] => [a]
+  | a :: b :: rest => sbConcatFast a b :: sbPairPassFast rest
+
+@[expose] def sbConcatBalancedAuxFast : Nat → List SizedBytes → SizedBytes
+  | _, [] => sbEmpty
+  | _, [a] => a
+  | 0, a :: rest => sbConcatFast a (sbConcatListFast rest)
+  | d + 1, xs => sbConcatBalancedAuxFast d (sbPairPassFast xs)
+
+@[expose] def encodeModWordFnSizedFast (f : ModWordFn) : SizedBytes :=
+  let hdr : SizedBytes :=
+    ⟨16, packWordsRev 1 ([f.stmts.size, f.outSlot, f.outW, f.inW].map (· &&& 0xFFFFFFFF))⟩
+  sbConcatFast hdr (sbConcatBalancedAuxFast 20 (f.stmts.toList.map encodeModWordOpSized))
+
+@[expose] def encodeModWordPkgSizedFast (pkg : ModWordPkg) : SizedBytes :=
+  sbConcatFast (QuartzWordCerts.encodeModWordPkgHdrSized pkg.fns.size)
+    (sbConcatListFast (pkg.fns.toList.map encodeModWordFnSizedFast))
+
+private theorem blt_of_lt_u32 {n : Nat} (h : n < 4294967296) : Nat.blt n 4294967296 = true := by
+  simp [Nat.blt, Nat.ble_eq]; omega
+
+private theorem sbPairPass_eq_fast : ∀ (xs : List SizedBytes),
+    8 * sbListSumLen xs < 4294967296 →
+    sbPairPass xs = sbPairPassFast xs ∧ sbListSumLen (sbPairPassFast xs) = sbListSumLen xs
+  | [], _ => ⟨rfl, rfl⟩
+  | [_], _ => ⟨rfl, rfl⟩
+  | a :: b :: rest, hSum => by
+    simp only [sbListSumLen] at hSum
+    have hRest := sbPairPass_eq_fast rest (by omega)
+    have hA : Nat.blt (8 * a.len) 4294967296 = true := blt_of_lt_u32 (by omega)
+    simp only [sbPairPass, sbPairPassFast, sbListSumLen]
+    exact ⟨by rw [sbConcat_eq_sbConcatFast a b hA, hRest.1],
+      by simp only [sbConcatFast]; rw [hRest.2]; omega⟩
+
+private theorem sbConcatList_eq_fast_of_sum : ∀ (xs : List SizedBytes),
+    8 * sbListSumLen xs < 4294967296 → sbConcatList xs = sbConcatListFast xs
+  | [], _ => rfl
+  | b :: rest, hSum => by
+    simp only [sbListSumLen] at hSum
+    simp only [sbConcatList, sbConcatListFast]
+    rw [sbConcatList_eq_fast_of_sum rest (by omega),
+      sbConcat_eq_sbConcatFast b _ (blt_of_lt_u32 (by omega))]
+
+private theorem sbConcatBalancedAux_eq_fast : ∀ (d : Nat) (xs : List SizedBytes),
+    8 * sbListSumLen xs < 4294967296 →
+    sbConcatBalancedAux d xs = sbConcatBalancedAuxFast d xs
+  | _, [], _ => by simp [sbConcatBalancedAux, sbConcatBalancedAuxFast]
+  | _, [_], _ => by simp [sbConcatBalancedAux, sbConcatBalancedAuxFast]
+  | 0, a :: b :: rest, hSum => by
+    simp only [sbListSumLen] at hSum
+    simp only [sbConcatBalancedAux, sbConcatBalancedAuxFast]
+    rw [sbConcatList_eq_fast_of_sum (b :: rest) (by simp [sbListSumLen]; omega),
+      sbConcat_eq_sbConcatFast a _ (blt_of_lt_u32 (by omega))]
+  | d + 1, a :: b :: rest, hSum => by
+    have hP := sbPairPass_eq_fast (a :: b :: rest) hSum
+    simp only [sbConcatBalancedAux, sbConcatBalancedAuxFast]
+    rw [hP.1, sbConcatBalancedAux_eq_fast d _ (by rw [hP.2]; exact hSum)]
+
+private theorem sbPairPassFast_sumLen : ∀ (ys : List SizedBytes),
+    sbListSumLen (sbPairPassFast ys) = sbListSumLen ys
+  | [] => rfl
+  | [_] => rfl
+  | x :: y :: zs => by
+    simp only [sbPairPassFast, sbConcatFast, sbListSumLen, sbPairPassFast_sumLen zs]; omega
+
+private theorem sbConcatListFast_len : ∀ (xs : List SizedBytes),
+    (sbConcatListFast xs).len = sbListSumLen xs
+  | [] => rfl
+  | b :: bs => by simp [sbConcatListFast, sbConcatFast, sbListSumLen, sbConcatListFast_len bs]
+
+private theorem sbConcatBalancedAuxFast_len : ∀ (d : Nat) (xs : List SizedBytes),
+    (sbConcatBalancedAuxFast d xs).len = sbListSumLen xs
+  | _, [] => by simp [sbConcatBalancedAuxFast, sbEmpty, sbListSumLen]
+  | _, [a] => by simp [sbConcatBalancedAuxFast, sbListSumLen]
+  | 0, a :: b :: rest => by
+    simp [sbConcatBalancedAuxFast, sbConcatFast, sbListSumLen, sbConcatListFast_len]
+  | d + 1, a :: b :: rest => by
+    simp [sbConcatBalancedAuxFast, sbConcatBalancedAuxFast_len d _, sbPairPassFast_sumLen]
+
+private theorem encodeModWordFnSized_eq_fast (f : ModWordFn)
+    (hLen : 8 * (encodeModWordFnSizedFast f).len < 4294967296) :
+    encodeModWordFnSized f = encodeModWordFnSizedFast f := by
+  have hSum : 8 * sbListSumLen (f.stmts.toList.map encodeModWordOpSized) < 4294967296 := by
+    simp only [encodeModWordFnSizedFast, sbConcatFast, sbConcatBalancedAuxFast_len] at hLen
+    omega
+  unfold encodeModWordFnSized encodeModWordFnSizedFast
+  rw [sbConcatBalancedAux_eq_fast 20 _ hSum,
+    sbConcat_eq_sbConcatFast _ _ (blt_of_lt_u32 (by simp))]
+
+private theorem map_encodeModWordFnSized_eq_fast : ∀ (fs : List ModWordFn),
+    8 * sbListSumLen (fs.map encodeModWordFnSizedFast) < 4294967296 →
+    fs.map encodeModWordFnSized = fs.map encodeModWordFnSizedFast
+  | [], _ => rfl
+  | f :: fs, hSum => by
+    simp only [List.map_cons, sbListSumLen] at hSum ⊢
+    rw [encodeModWordFnSized_eq_fast f (by omega),
+      map_encodeModWordFnSized_eq_fast fs (by omega)]
+
+theorem baochip1xQuartzPkgSb_eq_of_fast (pkgSb : SizedBytes)
+    (hLen : Nat.blt (8 * pkgSb.len) 4294967296 = true)
+    (hEq : encodeModWordPkgSizedFast baochip1xModWordPkg = pkgSb) :
+    pkgSb = baochip1xQuartzPkgSb := by
+  have hLt : 8 * (encodeModWordPkgSizedFast baochip1xModWordPkg).len < 4294967296 := by
+    rw [hEq]
+    have := Nat.le_of_ble_eq_true (by simpa [Nat.blt] using hLen)
+    omega
+  have hSum : 8 * sbListSumLen (baochip1xModWordPkg.fns.toList.map encodeModWordFnSizedFast) <
+      4294967296 := by
+    simp only [encodeModWordPkgSizedFast, sbConcatFast, sbConcatListFast_len] at hLt
+    omega
+  rw [← hEq]
+  unfold baochip1xQuartzPkgSb QuartzWordCerts.encodeModWordPkgSized encodeModWordPkgSizedFast
+  rw [map_encodeModWordFnSized_eq_fast _ hSum, sbConcatList_eq_fast_of_sum _ hSum,
+    sbConcat_eq_sbConcatFast _ _
+      (blt_of_lt_u32 (by simp [QuartzWordCerts.encodeModWordPkgHdrSized]))]
+
+theorem list_cons_eq {α : Type} {x y : α} {xs ys : List α}
+    (h1 : x = y) (h2 : xs = ys) : x :: xs = y :: ys := by rw [h1, h2]
+
+theorem baochip1xQuartzPkgSb_eq_of_fnLits (pkgSb : SizedBytes) (fnLits : List SizedBytes)
+    (hLen : Nat.blt (8 * pkgSb.len) 4294967296 = true)
+    (hMap : baochip1xModWordPkg.fns.toList.map encodeModWordFnSizedFast = fnLits)
+    (hConcat : sbConcatFast (QuartzWordCerts.encodeModWordPkgHdrSized baochip1xModWordPkg.fns.size)
+      (sbConcatListFast fnLits) = pkgSb) :
+    pkgSb = baochip1xQuartzPkgSb := by
+  apply baochip1xQuartzPkgSb_eq_of_fast pkgSb hLen
+  unfold encodeModWordPkgSizedFast
+  rw [hMap, hConcat]
+
 /-- Direct `Nat` word extraction from a `SizedBytes` (`rdU32At sb.toList (4 * k)` without
 materializing `sb.toList` in Lean's kernel, `<= std3`). -/
 @[expose] def sbWord32 (sb : SizedBytes) (k : Nat) : UInt32 :=
@@ -358,32 +587,110 @@ theorem rdU32At_sbMiddle {preSb midSb postSb fullSb : SizedBytes} {k : Nat}
   have h2 := rdU32At_sbConcat_left hMid hPost rfl hk
   rw [h1, h2, sbWord32_eq_rdU32At midSb hk]
 
-/-- Balanced divide-and-conquer `Nat` checker verifying every `u32` word in `sb[lo .. lo + len)`
-satisfies `pred k word = true` in `O(N)` GMP operations (`<= std3`). -/
-@[expose] def checkSbWords (sb : SizedBytes) (pred : Nat → UInt32 → Bool) :
-    Nat → Nat → Bool
-  | _, 0 => true
-  | lo, 1 => pred lo (sbWord32 sb lo)
-  | lo, len + 2 =>
-    let half := (len + 2) / 2
-    checkSbWords sb pred lo half && checkSbWords sb pred (lo + half) (len + 2 - half)
-termination_by _ len => len
+/-- Variant of `rdU32At_sbMiddle` for `k = 0` whose LHS offset is an explicit `off`
+(avoids unfolding `rdU32At fullSb.toList` when matching against `off` in kernel `isDefEq`). -/
+theorem rdU32At_sbMiddle0 (preSb midSb postSb fullSb : SizedBytes) (off : Nat)
+    (hPre : preSb.Valid) (hMid : midSb.Valid) (hPost : postSb.Valid)
+    (hSplit : sbConcat preSb (sbConcat midSb postSb) = fullSb)
+    (hOff : preSb.len = off) (hLen : 4 ≤ midSb.len) :
+    rdU32At fullSb.toList off = sbWord32 midSb 0 := by
+  subst hOff
+  simpa using rdU32At_sbMiddle hPre hMid hPost hSplit (k := 0) (by omega)
 
-theorem checkSbWords_sound (sb : SizedBytes) (pred : Nat → UInt32 → Bool) :
-    ∀ (len lo : Nat), checkSbWords sb pred lo len = true →
-      ∀ k, lo ≤ k → k < lo + len → pred k (sbWord32 sb k) = true
-  | 0, _, _, _, hk1, hk2 => by omega
-  | 1, lo, h, k, hk1, hk2 => by
-    have heq : k = lo := by omega
-    subst heq; simpa [checkSbWords] using h
-  | len + 2, lo, h, k, hk1, hk2 => by
-    unfold checkSbWords at h
+/-- Structural linear fallback for `checkNatWordsTree` when depth fuel `d = 0` (`<= std3`,
+zero `WellFounded.fix`). -/
+@[expose] def checkNatWordsLinear (pred : Nat → UInt32 → Bool) :
+    Nat → Nat → Nat → Bool
+  | _, 0, _ => true
+  | lo, rem + 1, v =>
+    pred lo (UInt32.ofNat (v &&& 0xFFFFFFFF)) &&
+      checkNatWordsLinear pred (lo + 1) rem (v >>> 32)
+
+/-- Structural depth-bounded divide-and-conquer `Nat` word-slice checker (`d = 16` handles up to
+`65,536` `u32` words using pure GMP `Nat.shiftRight`/`Nat.land` with recursion depth `≤ 16` and
+zero `WellFounded.fix` / `Nat.shiftLeft`, `<= std3`). -/
+@[expose] def checkNatWordsTree (pred : Nat → UInt32 → Bool) :
+    Nat → Nat → Nat → Nat → Bool
+  | _, _, 0, _ => true
+  | 0, lo, len, v => checkNatWordsLinear pred lo len v
+  | d + 1, lo, len, v =>
+    match Nat.ble len 1 with
+    | true => pred lo (UInt32.ofNat (Nat.land v 0xFFFFFFFF))
+    | false =>
+      let half := Nat.div len 2
+      match checkNatWordsTree pred d lo half v with
+      | false => false
+      | true =>
+        checkNatWordsTree pred d (Nat.add lo half) (Nat.sub len half)
+          (Nat.shiftRight v (Nat.mul 32 half))
+
+/-- Balanced divide-and-conquer `Nat` checker verifying every `u32` word in `sb[lo .. lo + len)`
+satisfies `pred k word = true` in GMP `Nat.shiftRight`/`Nat.land` (`<= std3`, depth `≤ 16`). -/
+@[expose] def checkSbWords (sb : SizedBytes) (pred : Nat → UInt32 → Bool)
+    (lo len : Nat) : Bool :=
+  checkNatWordsTree pred 16 lo len (Nat.shiftRight sb.n (Nat.mul 32 lo))
+
+private theorem nat_shiftRight_32_step (v i : Nat) :
+    (v >>> 32) >>> (32 * i) = v >>> (32 * (i + 1)) := by
+  apply Nat.eq_of_testBit_eq; intro b
+  simp only [Nat.testBit_shiftRight]
+  congr 1; omega
+
+private theorem checkNatWordsLinear_sound (pred : Nat → UInt32 → Bool) :
+    ∀ (len lo v : Nat), checkNatWordsLinear pred lo len v = true →
+      ∀ i < len, pred (lo + i) (UInt32.ofNat ((v >>> (32 * i)) &&& 0xFFFFFFFF)) = true
+  | 0, _, _, _, _, hi => by omega
+  | rem + 1, lo, v, h, 0, _ => by
+    unfold checkNatWordsLinear at h
     simp only [Bool.and_eq_true] at h
-    let half := (len + 2) / 2
-    by_cases hlt : k < lo + half
-    · exact checkSbWords_sound sb pred half lo h.1 k hk1 hlt
-    · exact checkSbWords_sound sb pred (len + 2 - half) (lo + half) h.2 k (by omega) (by omega)
-termination_by len => len
+    simpa using h.1
+  | rem + 1, lo, v, h, j + 1, hj => by
+    unfold checkNatWordsLinear at h
+    simp only [Bool.and_eq_true] at h
+    have ih := checkNatWordsLinear_sound pred rem (lo + 1) (v >>> 32) h.2 j (by omega)
+    rw [nat_shiftRight_32_step] at ih
+    simpa [Nat.add_assoc, Nat.add_comm 1 j] using ih
+
+private theorem checkNatWordsTree_sound (pred : Nat → UInt32 → Bool) :
+    ∀ (d len lo v : Nat), checkNatWordsTree pred d lo len v = true →
+      ∀ i < len, pred (lo + i) (UInt32.ofNat ((v >>> (32 * i)) &&& 0xFFFFFFFF)) = true
+  | _, 0, _, _, _, _, hi => by omega
+  | 0, len + 1, lo, v, h, i, hi => checkNatWordsLinear_sound pred (len + 1) lo v h i hi
+  | d + 1, len + 1, lo, v, h, i, hi => by
+    simp only [checkNatWordsTree] at h
+    cases hBle : Nat.ble (len + 1) 1 with
+    | true =>
+      have h1 : len + 1 ≤ 1 := Nat.le_of_ble_eq_true hBle
+      have hi0 : i = 0 := by omega
+      subst hi0; rw [hBle] at h; simpa using h
+    | false =>
+      rw [hBle] at h; dsimp only at h
+      cases hL : checkNatWordsTree pred d lo (Nat.div (len + 1) 2) v with
+      | false => rw [hL] at h; cases h
+      | true =>
+        rw [hL] at h; dsimp only at h
+        let half := Nat.div (len + 1) 2
+        by_cases hlt : i < half
+        · exact checkNatWordsTree_sound pred d half lo v hL i hlt
+        · have ih := checkNatWordsTree_sound pred d (len + 1 - half) (lo + half)
+            (v >>> (32 * half)) h (i - half) (by omega)
+          have hSh : (v >>> (32 * half)) >>> (32 * (i - half)) = v >>> (32 * i) := by
+            apply Nat.eq_of_testBit_eq; intro b
+            simp only [Nat.testBit_shiftRight]; congr 1; omega
+          have hIdx : lo + half + (i - half) = lo + i := by omega
+          rwa [hSh, hIdx] at ih
+
+theorem checkSbWords_sound (sb : SizedBytes) (pred : Nat → UInt32 → Bool)
+    (len lo : Nat) (h : checkSbWords sb pred lo len = true) :
+    ∀ k, lo ≤ k → k < lo + len → pred k (sbWord32 sb k) = true := by
+  intro k hk1 hk2
+  have ih := checkNatWordsTree_sound pred 16 len lo (sb.n >>> (32 * lo)) h (k - lo) (by omega)
+  have hSh : (sb.n >>> (32 * lo)) >>> (32 * (k - lo)) = sb.n >>> (32 * k) := by
+    apply Nat.eq_of_testBit_eq; intro b
+    simp only [Nat.testBit_shiftRight]; congr 1; omega
+  have hIdx : lo + (k - lo) = k := by omega
+  rw [hSh, hIdx] at ih
+  exact ih
 
 /-- Lift `modWordToMiterCheckProc` (`rc = 1#64`) `runExec` postcondition to `ModWordMiterRawOk`
 (`<= std3`). -/
@@ -420,17 +727,22 @@ theorem mulCutLinkPost_of_runExecPost {cutsSb lanesSb witSb : SizedBytes} {outs 
 (`2,647` bits), matching `SiliconFunctionalPins` and `WholeChipAlign.buildFullPiAlignment` 1-to-1.
 -/
 @[expose] def canonicalBaochipPiTarget (k : Nat) : Option Nat :=
-  match k with
-  | 270 | 271 | 2108 | 2109 | 2482 | 2521 | 2641 => none
-  | 2113 => some 275
-  | 2110 => some 272
-  | 2111 => some 273
-  | 2112 => some 274
-  | 938 | 1042 | 1146 | 1250 | 1306 | 1362 | 1418 | 1474
-  | 1530 | 1586 | 1642 | 1698 | 1800 | 1902 | 2004 | 2106 => some 268
-  | 939 | 1043 | 1147 | 1251 | 1307 | 1363 | 1419 | 1475
-  | 1531 | 1587 | 1643 | 1699 | 1801 | 1903 | 2005 | 2107 => some 269
-  | _ => some k
+  if k == 270 || k == 271 || k == 2108 || k == 2109 || k == 2482 || k == 2521 || k == 2641 then
+    none
+  else if k == 2113 then some 275
+  else if k == 2110 then some 272
+  else if k == 2111 then some 273
+  else if k == 2112 then some 274
+  else if k == 938 || k == 1042 || k == 1146 || k == 1250 || k == 1306 || k == 1362 ||
+          k == 1418 || k == 1474 || k == 1530 || k == 1586 || k == 1642 || k == 1698 ||
+          k == 1800 || k == 1902 || k == 2004 || k == 2106 then
+    some 268
+  else if k == 939 || k == 1043 || k == 1147 || k == 1251 || k == 1307 || k == 1363 ||
+          k == 1419 || k == 1475 || k == 1531 || k == 1587 || k == 1643 || k == 1699 ||
+          k == 1801 || k == 1903 || k == 2005 || k == 2107 then
+    some 269
+  else
+    some k
 
 /-- Expected canonical `MWW1` root PI literal for bit `k < 2647`. -/
 @[expose] def canonicalBaochipPiLit (k : Nat) : UInt32 :=
@@ -1287,7 +1599,7 @@ theorem canonicalBaochipPiLit_ok (k : Nat) (hk : k < Baochip1xSiliconWrapIn.size
     simp only [not_or] at hSpecial
     have hTgt : canonicalBaochipPiTarget k = some k := by
       unfold canonicalBaochipPiTarget
-      split <;> first | rfl | (exfalso; omega)
+      simp only [Bool.or_eq_true, beq_iff_eq, hSpecial, or_false, ↓reduceIte]
     have hEq : canonicalBaochipPiLit k = UInt32.ofNat (2 * (k + 1)) := by
       unfold canonicalBaochipPiLit; rw [hTgt]
     rw [hEq]
@@ -1352,7 +1664,8 @@ theorem baochip1x_zero_gap_live
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (invBit : Fin Baochip1xState.size → Bool)
     (hBij : BijectiveRMap Baochip1xState.size rmap)
-    (nlSb elabSb origSb emapSb vspSb wordWitSb coverSb : SizedBytes)
+    (nlSb elabSb pkgSb origSb emapSb vspSb wordWitSb coverSb : SizedBytes)
+    (hPkgEq : pkgSb = baochip1xQuartzPkgSb)
     (origHdr20Sb origBodySb : SizedBytes)
     (origOutCount totalEnt : Nat)
     (nonMul1SbShards : List (SizedBytes × SizedBytes × SizedBytes))
@@ -1397,7 +1710,7 @@ theorem baochip1x_zero_gap_live
       (sizedInputs #[mul1ShellSb, mul1ShellHintsSb]) (NativeObs.mk 20#64 oShell))
     (hArisca : ∀ sb ∈ ariscaLaneSbs, AttestedBvp1PairPack sb)
     (hModWordPost : NativeProc.post modWordToMiterCheckProc
-      (sizedInputs #[baochip1xQuartzPkgSb, origSb, wordWitSb]) (NativeObs.mk 1#64 oW))
+      (sizedInputs #[pkgSb, origSb, wordWitSb]) (NativeObs.mk 1#64 oW))
     (hWordHdr : (rdU32At wordWitSb.toList 24).toNat = 2319 ∧
       (rdU32At wordWitSb.toList 28).toNat = Baochip1xState.size ∧
       (rdU32At wordWitSb.toList 32).toNat = Baochip1xState.size ∧
@@ -1431,6 +1744,7 @@ theorem baochip1x_zero_gap_live
       parseElabToMiterMap emapSb.toList = some emap ∧
       Baochip1xZeroGapCert tcbProp nlSb.toList vspSb.toList w emap.poMap hFlopSz
         (encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit := by
+  subst hPkgEq
   have hModRaw := modWordRawOk_of_runExecPost hModWordPost
   obtain ⟨origProb, hOrigParse, hOrigLay⟩ := exists_parseCecProb_of_modWordRawOk hModRaw
   have hElabRaw : elabAigPost #[elabSb.toList] (NativeObs.mk 1#64 oE) := by
@@ -1590,6 +1904,75 @@ theorem mwwHdr_of_split {hdr40Sb restSb wordWitSb : SizedBytes}
   · rw [rdU32At_sbConcat_left hV1 hV2 hSp (by omega)]; exact h28
   · rw [rdU32At_sbConcat_left hV1 hV2 hSp (by omega)]; exact h32
   · rw [rdU32At_sbConcat_left hV1 hV2 hSp (by omega)]; exact h36
+
+theorem mwwPiOff_of_words {wordWitSb : SizedBytes}
+    {nFns nFr nSl rootFrOff4 rootBase rootSlOff rootInLitOff preLen : Nat}
+    (hW4 : (rdU32At wordWitSb.toList 4).toNat = nFns)
+    (hW8 : (rdU32At wordWitSb.toList 8).toNat = nFr)
+    (hW12 : (rdU32At wordWitSb.toList 12).toNat = nSl)
+    (hFrOff : mwwFrameMetaOff nFns + 8 * (nFr - 1) + 4 = rootFrOff4)
+    (hRootBase : (rdU32At wordWitSb.toList rootFrOff4).toNat = rootBase)
+    (hSlOff : mwwSlotMetaOff nFns nFr + 12 * rootBase = rootSlOff)
+    (hRootInOff : (rdU32At wordWitSb.toList rootSlOff).toNat = rootInLitOff)
+    (hEq : mwwSlotLitsOff nFns nFr nSl + 4 * rootInLitOff = preLen) :
+    let nFns' := (rdU32At wordWitSb.toList 4).toNat
+    let nFr' := (rdU32At wordWitSb.toList 8).toNat
+    let nSl' := (rdU32At wordWitSb.toList 12).toNat
+    let rootBase' :=
+      (rdU32At wordWitSb.toList (mwwFrameMetaOff nFns' + 8 * (nFr' - 1) + 4)).toNat
+    mwwSlotLitsOff nFns' nFr' nSl' + 4 * mwwSlotLitOff wordWitSb.toList nFns' nFr' rootBase' =
+      preLen := by
+  dsimp only [mwwSlotLitOff]
+  rw [hW4, hW8, hW12, hFrOff, hRootBase, hSlOff, hRootInOff, hEq]
+
+theorem mwwStOff_of_words {wordWitSb : SizedBytes}
+    {nFns nFr nSl rootFrOff4 rootBase rootSlOff rootInLitOff preLen : Nat}
+    (hW4 : (rdU32At wordWitSb.toList 4).toNat = nFns)
+    (hW8 : (rdU32At wordWitSb.toList 8).toNat = nFr)
+    (hW12 : (rdU32At wordWitSb.toList 12).toNat = nSl)
+    (hFrOff : mwwFrameMetaOff nFns + 8 * (nFr - 1) + 4 = rootFrOff4)
+    (hRootBase : (rdU32At wordWitSb.toList rootFrOff4).toNat = rootBase)
+    (hSlOff : mwwSlotMetaOff nFns nFr + 12 * rootBase = rootSlOff)
+    (hRootInOff : (rdU32At wordWitSb.toList rootSlOff).toNat = rootInLitOff)
+    (hEq : mwwSlotLitsOff nFns nFr nSl + 4 * (rootInLitOff + Baochip1xSiliconWrapIn.size) =
+      preLen) :
+    let nFns' := (rdU32At wordWitSb.toList 4).toNat
+    let nFr' := (rdU32At wordWitSb.toList 8).toNat
+    let nSl' := (rdU32At wordWitSb.toList 12).toNat
+    let rootBase' :=
+      (rdU32At wordWitSb.toList (mwwFrameMetaOff nFns' + 8 * (nFr' - 1) + 4)).toNat
+    mwwSlotLitsOff nFns' nFr' nSl' +
+      4 * (mwwSlotLitOff wordWitSb.toList nFns' nFr' rootBase' + Baochip1xSiliconWrapIn.size) =
+      preLen := by
+  dsimp only [mwwSlotLitOff]
+  rw [hW4, hW8, hW12, hFrOff, hRootBase, hSlOff, hRootInOff, hEq]
+
+theorem mwwPoOff_of_words {wordWitSb : SizedBytes}
+    {nFns nFr nSl nSL nAux preLen : Nat}
+    (hW4 : (rdU32At wordWitSb.toList 4).toNat = nFns)
+    (hW8 : (rdU32At wordWitSb.toList 8).toNat = nFr)
+    (hW12 : (rdU32At wordWitSb.toList 12).toNat = nSl)
+    (hW16 : (rdU32At wordWitSb.toList 16).toNat = nSL)
+    (hW20 : (rdU32At wordWitSb.toList 20).toNat = nAux)
+    (hEq : mwwPoIdxOff nFns nFr nSl nSL nAux = preLen) :
+    mwwPoIdxOff (rdU32At wordWitSb.toList 4).toNat (rdU32At wordWitSb.toList 8).toNat
+      (rdU32At wordWitSb.toList 12).toNat (rdU32At wordWitSb.toList 16).toNat
+      (rdU32At wordWitSb.toList 20).toNat = preLen := by
+  rw [hW4, hW8, hW12, hW16, hW20, hEq]
+
+theorem mwwRmOff_of_words {wordWitSb : SizedBytes}
+    {nFns nFr nSl nSL nAux nPo preLen : Nat}
+    (hW4 : (rdU32At wordWitSb.toList 4).toNat = nFns)
+    (hW8 : (rdU32At wordWitSb.toList 8).toNat = nFr)
+    (hW12 : (rdU32At wordWitSb.toList 12).toNat = nSl)
+    (hW16 : (rdU32At wordWitSb.toList 16).toNat = nSL)
+    (hW20 : (rdU32At wordWitSb.toList 20).toNat = nAux)
+    (hW24 : (rdU32At wordWitSb.toList 24).toNat = nPo)
+    (hEq : mwwRmapOff nFns nFr nSl nSL nAux nPo = preLen) :
+    mwwRmapOff (rdU32At wordWitSb.toList 4).toNat (rdU32At wordWitSb.toList 8).toNat
+      (rdU32At wordWitSb.toList 12).toNat (rdU32At wordWitSb.toList 16).toNat
+      (rdU32At wordWitSb.toList 20).toNat (rdU32At wordWitSb.toList 24).toNat = preLen := by
+  rw [hW4, hW8, hW12, hW16, hW20, hW24, hEq]
 
 theorem mwwRootInPi_of_slice {wordWitSb prePiSb piSb postPiSb : SizedBytes}
     (hPre : prePiSb.Valid) (hPi : piSb.Valid) (hPost : postPiSb.Valid)

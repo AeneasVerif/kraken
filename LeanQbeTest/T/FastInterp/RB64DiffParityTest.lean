@@ -722,7 +722,7 @@ private def rtR0R1Mod : Module :=
       dbSf.cRb.fns == 27 && dbSf.cRb.coldOp255 < dbSf.cFi.coldOp255 &&
       dbFull.cRb.fns == 107 && dbFull.cRb.op128Limbs == 5 && dbFull.cRb.op130Std == 12 &&
       dbFull.cRb.coldOp255 < dbFull.cFi.coldOp255 &&
-      dbRat.cRb.fns == 143 && dbRat.cRb.op128Limbs == 6 && dbRat.cRb.op130Std == 12 &&
+      dbRat.cRb.fns == 137 && dbRat.cRb.op128Limbs == 5 && dbRat.cRb.op130Std == 12 &&
       dbRat.cRb.coldOp255 < dbRat.cFi.coldOp255 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 0, f15, f25] ByteArray.empty 20000 &&
       diffParityArgs dbSf "lcnf_float_bin" [0, 1, f25, f15] ByteArray.empty 20000 &&

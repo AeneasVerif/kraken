@@ -95,7 +95,7 @@ theorem cec_x64_sound_of_host [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (x64Target.mach.mkState s (x64Target.mach.labelAddr hh "cec_check_bytes")) :=
   cec_sound_of_target x64ArchTarget4K cecCert cec_x64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 hsp hs
@@ -131,7 +131,7 @@ theorem cec_x64_accept_sound [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (x64Target.mach.mkState s (x64Target.mach.labelAddr hh "cec_check_bytes")) :=
   cec_accept_sound_of_target x64ArchTarget4K cecCert cec_x64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 hsp hs
@@ -167,7 +167,7 @@ theorem cec_x64_cex_sound [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.get64 .rsp -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes" + 8) ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (x64Target.mach.mkState s (x64Target.mach.labelAddr hh "cec_check_bytes")) :=
   cec_cex_sound_of_target x64ArchTarget4K cecCert cec_x64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 hsp hs

@@ -38,6 +38,10 @@ path = "../native"
 name = "leanqbe_attest"
 path = "../attest"
 
+[[require]]
+name = "tier1_numopt_gpu"
+path = "Tier1/Gpu/c"
+
 [[lean_lib]]
 name = "Tier1PostKit"
 roots = ["Tier1.PostKit"]
@@ -72,6 +76,27 @@ roots = [
   "Tier1.Host.AriscaCheckX64",
   "Tier1.Host.AriscaWasmX64",
 ]
+
+[[lean_lib]]
+name = "Tier1HostNumOptX64"
+roots = ["Tier1.Host.NumOptX64"]
+
+# Optional zero-TCB Vulkan GPU Stage-1 proposal backend (`dlopen("libvulkan.so.1")`, zero SDK dep).
+[[lean_lib]]
+name = "Tier1GpuNumOpt"
+roots = ["Tier1.Gpu.NumOptGpu"]
+precompileModules = true
+moreLinkLibs = ["tier1_numopt_gpu/libnumopt_gpu:dynlib"]
+moreLinkArgs = ["-ldl", "-lm"]
+
+[[lean_lib]]
+name = "NativeNumOptGpu"
+roots = ["Examples.NativeNumOptGpu"]
+
+[[lean_exe]]
+name = "native_numopt_gpu"
+root = "Examples.NativeNumOptGpu"
+moreLinkArgs = ["-ldl", "-lm"]
 
 [[lean_lib]]
 name = "Tier1HostOracleArm64"
@@ -150,6 +175,7 @@ roots = [
   "Examples.NativeCollatz",
   "Examples.NativeLrat",
   "Examples.NativeLimbs",
+  "Examples.NativeNumOpt",
   "Examples.NativeCec.FastBvMiter",
   "Examples.NativeCec.CecCore",
   "Examples.NativeCec.CecCircuitCore",
@@ -175,6 +201,7 @@ roots = [
   "Examples.NativeCollatzX64",
   "Examples.NativeLratX64",
   "Examples.NativeLimbsX64",
+  "Examples.NativeNumOptX64",
 ]
 
 [[lean_lib]]
@@ -244,6 +271,19 @@ name = "field_bench"
 srcDir = "Bench/GrindCheckers/field"
 root = "FieldBench"
 
+# Verified NumOpt (BWEN / Elitist / Group-SGL) W^X JIT vs g++ -O3 vs InterpVM benchmark driver.
+[[lean_lib]]
+name = "NumOptBenchCases"
+roots = ["Bench.NumOpt.Cases"]
+
+[[lean_exe]]
+name = "numopt_bench"
+root = "Bench.NumOpt.NumOptBench"
+
+[[lean_exe]]
+name = "numopt_live_bench"
+root = "Bench.NumOpt.NumOptLiveBench"
+
 # Baochip-1x Tier-1 JIT-attested SHA-256, 12-wrapper audit, Layer-4 composition & CEC suite.
 [[lean_lib]]
 name = "Bao1xNetlistCore"
@@ -260,7 +300,6 @@ roots = [
   "Bao1xNetlist.Sha256Attest",
   "Bao1xNetlist.WrapperAudit",
   "Bao1xNetlist.WholeAttest",
-  "Bao1xNetlist.Layer4Bridge",
   "Bao1xNetlist.ZeroGapBridge",
   "Bao1xNetlist.Layer4ComposeTest",
 ]

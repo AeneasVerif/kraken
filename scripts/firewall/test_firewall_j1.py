@@ -231,7 +231,8 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "LeanQbe/T/Bad.lean": "module\ntheorem t_t0 : True := by sorry\n",
                     "attest/Bad.lean": "module\ndef x := Lean.ofReduceBool\n",
                     "native/Bad.lean": "module\ntheorem t_nat : True := by admit\n",
-                    "Kraken/Legacy.lean": "module\ntheorem k : True := by sorry\n",
+                    "Kraken/RISCV/Bad.lean": "module\ntheorem k_rv : True := by sorry\n",
+                    "Kraken/X64/Legacy.lean": "module\ntheorem k : True := by sorry\n",
                     "LeanQbe/Bedrock2/Frozen.lean": "module\ntheorem b : True := by admit\n",
                     "examples/wordloop/WordLoopExec.lean": (
                         "module\n"
@@ -251,6 +252,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "LeanQbe/T/Bad.lean",
                     "attest/Bad.lean",
                     "native/Bad.lean",
+                    "Kraken/RISCV/Bad.lean",
                 },
             )
             bv_lines = {

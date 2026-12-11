@@ -754,7 +754,7 @@ private def slotOpNoLoadFast {I : Isa} (fc : FastEmitCtx I) (r0? : Option I.Reg)
     let (rlWG, _) := splitReloadRegsFast fc.homeArr rl
     let clobG := (pd.gRg.map fun (_, d, _) => d) ++ rlWG
     let isSlot (x : Nat) : Bool := match fc.homeArr.getD x .none with
-      | .slot _ .w64 => true | _ => false
+      | .slot _ .w64 => !(fc.banksArr.getD x .gpr).isVec | _ => false
     let inCache (x : Nat) : Bool :=
       gC.any (fun (y, r) => Nat.beq y x && natMem x lv && !natMem r clobG) ||
       pd.gSt.any fun (y, _, r) => Nat.beq y x && isSlot y && natMem x lv && !natMem r clobG
@@ -1100,9 +1100,21 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       if hasUnc then
         pickPreloadExtras fc uCs lv evAfter ops [] pd gC imK 4 (mustReadSlotsStraight fc 14 k)
       else []
-    let (mvs, gC1, vC1, df1, vDf1) := buildPreFast fc uCs lv inLa (ops ++ extras) pd
+    let (mvs0, gC1, vC10, df1, vDf1) := buildPreFast fc uCs lv inLa (ops ++ extras) pd
       (splitMovesFast fc false rl) rlWG rlWV gC vC [] evAfter false
       (if (hasUnc || !extras.isEmpty) && Nat.ble 12 fc.c.nGpr then umK else 0)
+    let (mvs, vC1, vDf2) := match v, vecWidth? I ty with
+      | .imm cVal, some w =>
+        let (_, vmIp) := homeMasks fc.homeArr lv [] evAfter
+        let cachedVMask := vC10.foldl (fun m (p : Nat × Nat) => m ||| regBit p.2) 0
+        match (freshMaskAvoid fc.c.vAlloc vmIp cachedVMask).bind fun vi =>
+            (fc.vRegArr.getD vi none).map (vi, ·) with
+        | some (vi, vr) =>
+          let (mvsF, vDf2) := flushVDfFast fc (Nat.beq ·.2.2.2 vi) mvs0 vDf1
+          (mvsF ++ [Move.vmovi w vr ((toBits ty cVal).setWidth 512)],
+            vC10.filter fun (p : Nat × Nat) => !Nat.beq p.2 vi, vDf2)
+        | none => (mvs0, vC10, vDf1)
+      | _, _ => (mvs0, vC10, vDf1)
     let vA1 :=
       let rec nextSt : Tree → Option (Nat × Ty × Arg VNat i64)
         | .skip _ _ k' => nextSt k'
@@ -1127,7 +1139,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       | _, _ => vA
     let gC2 := if gC1.isEmpty then [] else gC1.filter fun (y, _) => natMem y k.lv
     let vC2 := if vC1.isEmpty then [] else vC1.filter fun (y, _) => natMem y k.lv
-    emitAllocFast fc r0 r1 k { gDf := df1, vDf := vDf1 } evAfter sv gC2 vC2
+    emitAllocFast fc r0 r1 k { gDf := df1, vDf := vDf2 } evAfter sv gC2 vC2
       ⟨dA, recordPreFast ip (fc.clrAtArr.getD ip false) mvs pA,
         eA, vA1, uCs, cin, evA, lA, njt⟩
   | .call lv ip nv0 _ _ bs _ k, pd, ev, sv, gC, vC,
@@ -1255,7 +1267,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
     let cin := if fc.c.opt then gC1.foldl (fun a (y, r) =>
         match fc.homeArr.getD y .none with
         | .slot _ .w64 =>
-          if lvJSet.contains y then
+          if !(fc.banksArr.getD y .gpr).isVec && lvJSet.contains y then
             (j, y, r, df1.any (fun d => Nat.beq d.1 y), jw) :: a
           else a
         | _ => a) cin0 else cin0

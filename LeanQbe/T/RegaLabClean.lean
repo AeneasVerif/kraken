@@ -1378,13 +1378,13 @@ theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : 
     {a : Arg VNat i64} {c : List I.Directive} (hl : lowerStore I st vh t v a = some (c, st')) :
     NoLab I c := by
   cases t with
-  | pair _ _ =>
+  | pair _ _ | float _ =>
     refine map2_clean hl fun _ hta => ?_
     obtain ⟨pa, hk⟩ := tryArg_some hta
     cases pa with
     | vec _ => obtain ⟨_, hk'⟩ := tryAddr_some hk; exact hcl.vstore _ _ _ _ _ hk'
     | _ => exact none_some_elim hk
-  | bool | bits _ | float _ =>
+  | bool | bits _ =>
     refine map4_clean (ite_none_eq hl).2 fun _ hta => or_some hta
       (fun h1 => (tryArgPref_some h1).elim fun _ hk => lowerStoreAddrScr_clean hcl hk)
       (fun h2 => map2_clean h2 fun _ hr => tryRmwStore_clean hcl hr)

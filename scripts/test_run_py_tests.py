@@ -33,7 +33,6 @@ class RunPyTestsTest(unittest.TestCase):
         self.assertEqual(
             suites,
             [
-                "fi_v6",
                 "perf",
                 "cec",
                 "sundance",

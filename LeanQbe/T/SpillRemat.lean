@@ -822,7 +822,8 @@ def fitBlockGprsArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
         if Nat.ble rem cap then (ha, nn, rem)
         else match ha.getD p .none with
           | .slot _ .w64 =>
-            if badArr.getD p false then (setArr ha p (.slot nn .w64), nn + 1, rem - 1)
+            if !(banksArr.getD p .gpr).isVec && badArr.getD p false then
+              (setArr ha p (.slot nn .w64), nn + 1, rem - 1)
             else (ha, nn, rem)
           | .none =>
             if !(banksArr.getD p .gpr).isVec then (setArr ha p (.slot nn .w64), nn + 1, rem - 1)

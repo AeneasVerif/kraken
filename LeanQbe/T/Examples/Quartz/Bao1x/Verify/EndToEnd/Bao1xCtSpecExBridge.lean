@@ -25,9 +25,8 @@ Internal bridge module for `Bao1xCtEndToEndBridge.lean`:
 
 set_option autoImplicit false
 set_option maxRecDepth 200000
-set_option maxHeartbeats 800000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -660,6 +659,24 @@ theorem ctMemPairSpecInv_preserve
   dsimp only [r1'] at hIdx ⊢
   rw [hIdx]; exact hSp3
 
+private theorem lw_ctrl_01812283 :
+    let c := StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
+      (fn := QType.interpFn) (.const (DecodeSpecs.rv32DecodeEval 0x01812283#32).2.2.2.1)
+      (.const 0#1)).interp
+    c.src1Ctrl = Src1Ctrl.rs1.toQ ∧ c.src2Ctrl = Src2Ctrl.imi.toQ ∧
+    c.src2ForceZero = 0#1 ∧ c.srcUseSubLess = 0#1 ∧
+    c.branchCtrl = BranchCtrl.inc.toQ :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem lw_ctrl_01412283 :
+    let c := StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
+      (fn := QType.interpFn) (.const (DecodeSpecs.rv32DecodeEval 0x01412283#32).2.2.2.1)
+      (.const 0#1)).interp
+    c.src1Ctrl = Src1Ctrl.rs1.toQ ∧ c.src2Ctrl = Src2Ctrl.imi.toQ ∧
+    c.src2ForceZero = 0#1 ∧ c.srcUseSubLess = 0#1 ∧
+    c.branchCtrl = BranchCtrl.inc.toQ :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 private theorem lw_src_indep_rs2 (inst : BitVec 32)
     (hInst : inst = 0x01812283#32 ∨ inst = 0x01412283#32)
     (pc rs1 rs2₁ rs2₂ : BitVec 32) :
@@ -670,7 +687,11 @@ private theorem lw_src_indep_rs2 (inst : BitVec 32)
     (evalQFns AluBranchShift.srcPluginFn (0#1, rs1, rs2₂, pc, inst.extractLsb' 7 25,
       c.src1Ctrl, c.src2Ctrl, c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ())).2.2.1 ∧
     c.branchCtrl = BranchCtrl.inc.toQ := by
-  rcases hInst with rfl | rfl <;> exact ⟨rfl, rfl⟩
+  rcases hInst with rfl | rfl
+  · obtain ⟨h1, h2, h3, h4, h5⟩ := lw_ctrl_01812283
+    dsimp only; rw [h1, h2, h3, h4, h5]; exact ⟨rfl, rfl⟩
+  · obtain ⟨h1, h2, h3, h4, h5⟩ := lw_ctrl_01412283
+    dsimp only; rw [h1, h2, h3, h4, h5]; exact ⟨rfl, rfl⟩
 
 /-- **Unconditional `SpecExLeakAgree` for `ctMemEqual32Bytes` (`<= std3`):**
 Discharges `SpecExLeakAgree ctMemEqual32Bytes baseAddr ra s₁ s₂` directly from `StageRegsPubEq`
@@ -1254,6 +1275,7 @@ theorem bao1xVexCore_ct_joint_lockstep_specInv
      hF₁T.pipe.archReg0Eq ▸ hR₁T.regsEq, hF₁T.pipe.archMem0Eq ▸ hR₁T.memEq, hPc₁F,
      hF₂T.pipe.archReg0Eq ▸ hR₂T.regsEq, hF₂T.pipe.archMem0Eq ▸ hR₂T.memEq, hPc₂F⟩⟩
 
+set_option maxHeartbeats 600000 in
 /-- **Whole-Chip `11,548`-FF `QuartzChipClosedRun` Joint-Induction CT Lockstep with `PairInv`:** -/
 theorem baochip1xQuartz_ct_joint_lockstep_specInv
     {Pub Sec : Type} {prof : CtProfile} (hRef : prof.Refines .bao1x)

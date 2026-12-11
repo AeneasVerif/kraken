@@ -17,12 +17,19 @@ jobs, 0 warnings, all print-axioms guards `<= std3`, 0/17 firewall). Subsequent 
 whole-system Bao1x silicon execution theorems in
 [`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean); **`CT-1`**
 (`2e72fa85f`, cleaned up in `193b5257d` with `0` `import all` and `[J1-b]` scanning across
-`Kraken/RISCV/`) added `Kraken/RISCV/{CT,CTByteSem,CTTheory,CTTests,Examples/ConstantTime}.lean`
-(3-bit `CtProfile`: `serialShiftEarlyOutMul ⊑ zkt ⊑ bao1x`, PLDI 2025 `ct.pdf` theory, absorbing-exit
-noninterference); **`CT-3A`** (`19531d227`) added `7` modules (`24` Lean modules total, `26,907`
-LOC at `c2a2d7d0d`) proving end-to-end constant-time preservation plus the `ct_memequal32` SmoothCT
-benchmark; and Audit R72 (`ab4c561b7`) dieted `Examples/SumArray32Spec.lean` public `.olean` from
-`7.056` to `0.089 MB` (`-98.74%`, `12.46×` faster cold elab, `congr_eq 75 → 0`).
+`Kraken/RISCV/`, later unified with M-mode + `MmioSem` in `dcf2ed6ae` and hardened in Audit
+R77 `6ccc63db1` including `SC_W` `lrRes` CT events and `Monotonicity.olean -89.5%`) added
+`Kraken/RISCV/{CT,CTByteSem,CTTheory,CTTests,Examples/ConstantTime}.lean` (3-bit `CtProfile`:
+`serialShiftEarlyOutMul ⊑ zkt ⊑ bao1x`, PLDI 2025 `ct.pdf` theory, absorbing-exit noninterference);
+**`CT-3A`** (`19531d227`, with strict-`std3` `effects_all_iff_eval_of_deterministic` cleanup in
+`390dc5455`) added `7` modules (`24` Lean modules total, `27,121` LOC) proving end-to-end
+constant-time preservation plus the `ct_memequal32` SmoothCT benchmark; Audit R72 (`ab4c561b7`)
+dieted `Examples/SumArray32Spec.lean` public `.olean` (`7.056 → 0.089 MB`, `-98.74%`, `12.46×`
+faster cold elab, `congr_eq 75 → 0`) and Cleanup Track C (`91f1db4e7`) cut `CompileDefs.olean`
+`7.07 → 1.66 MB` (`-76.5%`) and `Operation.interp` simp bombs `13 → 0`; and **`CT-2`/`CT-3`**
+(`21f77d55a`, `71df9ef57`) composed `CT-3A` with `Bao1xCtRefinesKraken` into `6` exported TCB-free
+`<= std3` silicon constant-time theorems in
+[`Bao1xCtEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xCtEndToEnd.lean).
 
 ## Key theorems
 
@@ -82,8 +89,10 @@ axioms.
 
 ## Build & axiom status
 
-`LeanQbeRv32` is an opt-in library (`globs = ["LeanQbe.T.Rv32.+"]` in `lakefile.toml`). It is not
-in `defaultTargets`, and `scripts/sync_hubs.py` keeps `LeanQbe.T.Rv32.*` out of every hub:
+`LeanQbeRv32` is an opt-in library (`globs = ["LeanQbe.T.Rv32.+"]` in `lakefile.toml`, kept outside
+`defaultTargets` and the `11` barrel/subsystem hubs by `scripts/sync_hubs.py`) and is built with
+`--wfail` and closure-checked by [`scripts/check.sh`](../../../scripts/check.sh) alongside
+`KrakenRISCV`:
 
 ```bash
 lake build LeanQbeRv32
@@ -91,21 +100,30 @@ lake build LeanQbeRv32
 
 Headline theorems carry in-file `#guard_msgs in #print axioms` guards pinned to
 `[propext, Classical.choice, Quot.sound]` (`<= std3`); module docstrings state zero `sorry`,
-`native_decide`, and `bv_decide`. No `LeanQbe.T.Rv32` theorem is listed in `scripts/headlines.d/`.
+`native_decide`, and `bv_decide`. All **`28`** `LeanQbe.T.Rv32.*` headline theorems (compiler
+soundness, `Assemble`, `ByteSemBridge`, `CT-3A`, `OracleRv32im`, `Rv32imEndToEnd`,
+`CtMemEqual32Spec`) are registered and audited in
+[`scripts/headlines.d/riscv.txt`](../../../scripts/headlines.d/riscv.txt) (`62` total entries
+alongside `15` `Kraken.RISCV` and `19` `Bao1x/Verify/KrakenRefines` entries).
 
 ## Related
 
 - [`Kraken/RISCV/Test/README.md`](../../../Kraken/RISCV/Test/README.md) & [`Kraken/RISCV/CT.lean`](../../../Kraken/RISCV/CT.lean):
-  QEMU differential tests for Kraken's RISC-V semantics, plus `CT-1` Zkt constant-time semantics
+  QEMU differential tests for Kraken's M-mode + U-mode + `MmioSem` RISC-V semantics ([`MmioSem.lean`](../../../Kraken/RISCV/MmioSem.lean)),
+  plus `CT-1` Zkt constant-time semantics
   ([`CTByteSem.lean`](../../../Kraken/RISCV/CTByteSem.lean), [`CTTheory.lean`](../../../Kraken/RISCV/CTTheory.lean),
   [`CTTests.lean`](../../../Kraken/RISCV/CTTests.lean), [`Examples/ConstantTime.lean`](../../../Kraken/RISCV/Examples/ConstantTime.lean);
   `0` `import all` under `Kraken/RISCV/`, scanned by `[J1-b]`).
 - [`../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md`](../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md):
-  Milestone 3 refinement of the Bao1x core, chip, and silicon against the same `byteStep1`
-  semantics (the `SW`-only store discipline and `allStoresFullWord` check here serve that core's
-  word-level SRAM model) and Milestone 4 TCB-free end-to-end execution
+  Milestone 3 + `CT-2` refinement of the Bao1x core, chip, and silicon against the same `byteStep1` /
+  `byteStepCT` semantics (the `SW`-only store discipline and `allStoresFullWord` check here serve that
+  core's word-level SRAM model), Milestone 4 TCB-free end-to-end execution
   ([`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean), `9`
   exported `<= std3` theorems with `TCB_FIREWALL_OK`, removing both `Kraken.RISCV` and `LeanQbeRv32`
-  internals from the exported TCB).
+  internals from the exported TCB), and `CT-3`/`CT-3B` TCB-free constant-time silicon execution
+  ([`Bao1xCtEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xCtEndToEnd.lean), `6`
+  exported `<= std3` theorems with `TCB_FIREWALL_OK`, plus `19` live two-secret equal-cycle witness
+  shards in [`Bao1xCtConcreteWitness.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xCtConcreteWitness.lean),
+  out of `339` entries in `scripts/headlines.d/bao1x.txt`).
 - [`../Examples/Quartz/Bao1x/Netlist/README.md`](../Examples/Quartz/Bao1x/Netlist/README.md): Bao1x
   silicon TCB.

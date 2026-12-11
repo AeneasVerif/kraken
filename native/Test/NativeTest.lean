@@ -218,6 +218,39 @@ private def testKernelsAndLayout (arch : Arch) : IO (Code × Code) := do
   let cXor ← Code.load arch (xorCopyBytes arch)
   checkXorArenaSpan cXor 4100
   checkXorArenaSpan cXor 65540
+
+  -- 4. RoBuf immutable PROT_READ mapping + zero-copy Code.runWithRo
+  expectIOError "robuf_empty" "empty or oversized" (RoBuf.load ByteArray.empty)
+  let roData := ByteArray.mk (Array.ofFn fun (i : Fin 5000) => ((i.val * 7 + 3) % 256).toUInt8)
+  RoBuf.withLoaded roData fun ro => do
+    assertTrue "robuf size" (ro.size == 5000)
+    let a ← ro.addr
+    assertTrue "robuf addr nonzero" (a != 0)
+    let slice ← ro.read 10 16
+    assertTrue "robuf readback" (slice == roData.extract 10 26)
+    expectIOError "robuf_oob" "out of bounds" (ro.read 4990 20)
+    let key : UInt8 := 0x5a
+    let res ← cXor.runWithRo 0 #[ro] #[{ zeros := 5000 }]
+      #[.roPtr 0, .roLen 0, .ptr 0, .imm key.toUInt64] #[(0, 0, 5000)]
+    let out := res.outputs[0]!
+    let mut expectSum : UInt64 := 0
+    for i in [:5000] do
+      let want := roData.get! i ^^^ key
+      assertTrue s!"robuf xor mismatch at {i}" (out.get! i == want)
+      expectSum := expectSum + want.toUInt64
+    assertTrue "robuf xor sum" (res.rc == expectSum)
+    -- Re-use same RoBuf a second time without copying
+    let res2 ← cXor.runWithRo 0 #[ro] #[{ zeros := 5000 }]
+      #[.roPtr 0, .roLen 0, .ptr 0, .imm key.toUInt64]
+    assertTrue "robuf reuse sum" (res2.rc == expectSum)
+  -- Explicit free + idempotence + use-after-free rejection
+  let ro2 ← RoBuf.load (bytesOfList [1, 2, 3, 4])
+  ro2.free
+  ro2.free
+  expectIOError "robuf_uaf_addr" "already freed" ro2.addr
+  expectIOError "robuf_uaf_read" "freed" (ro2.read 0 1)
+  expectIOError "robuf_uaf_call" "already freed"
+    (cXor.runWithRo 0 #[ro2] #[{ zeros := 4 }] #[.roPtr 0, .roLen 0, .ptr 0, .imm 1])
   return (cAdd, cXor)
 
 private def runOverheadBench (cAdd cXor : Code) : IO Unit := do
