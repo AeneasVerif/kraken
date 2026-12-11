@@ -2,6 +2,7 @@ module
 
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import Std.Data.HashMap
+public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 
 /-!
 # `BVP1` Bytecode Specification and Kernel-Fast Word Parser (`Bitblast.Ref.BVProg`)
@@ -92,81 +93,8 @@ open Std.Tactic.BVDecide
 
 /-! ## 3. Structurally Recursive `O(log N)` 4-Way Radix Tree (`RadixTree` / `BinTree`) -/
 
-/-- 4-way radix tree indexed by `idx : Nat` using base-4 digits (`idx % 4`, `idx / 4`).
-Uses structural recursion on `fuel : Nat` (`fuel = 16` covers all `idx < 2^32`) and `Nat.beq`/
-`Nat.blt`/`match` so kernel reduction avoids `WellFounded.fix` and `Decidable` proof wrappers. -/
-inductive RadixTree (α : Type) where
-  | empty
-  | node (val : Option α) (c0 c1 c2 c3 : RadixTree α)
-
-/-- Alias for compatibility with `bv_decide_v1_next_steps_plan.md` naming. -/
-abbrev BinTree := RadixTree
-
-/-- Structurally recursive 4-way lookup bounded by `fuel`. -/
-@[expose] def RadixTree.getAux {α : Type} : Nat → RadixTree α → Nat → Option α
-  | _, .empty, _ => none
-  | 0, .node v _ _ _ _, _ => v
-  | fuel + 1, .node v c0 c1 c2 c3, idx =>
-    match Nat.beq idx 0 with
-    | true => v
-    | false =>
-      let r := idx % 4
-      let q := idx / 4
-      match Nat.blt r 2 with
-      | true =>
-        match Nat.beq r 0 with
-        | true => RadixTree.getAux fuel c0 q
-        | false => RadixTree.getAux fuel c1 q
-      | false =>
-        match Nat.beq r 2 with
-        | true => RadixTree.getAux fuel c2 q
-        | false => RadixTree.getAux fuel c3 q
-
-/-- Lookup `idx < 2^32` in `t`. -/
-@[expose] def RadixTree.get? {α : Type} (t : RadixTree α) (idx : Nat) : Option α :=
-  RadixTree.getAux 16 t idx
-
-/-- Structurally recursive 4-way insertion bounded by `fuel`. -/
-@[expose] def RadixTree.insertAux {α : Type} :
-    Nat → RadixTree α → Nat → α → RadixTree α
-  | 0, .empty, _, x => .node (some x) .empty .empty .empty .empty
-  | 0, .node _ c0 c1 c2 c3, _, x => .node (some x) c0 c1 c2 c3
-  | fuel + 1, .empty, idx, x =>
-    match Nat.beq idx 0 with
-    | true => .node (some x) .empty .empty .empty .empty
-    | false =>
-      let r := idx % 4
-      let q := idx / 4
-      let sub := RadixTree.insertAux fuel .empty q x
-      match Nat.blt r 2 with
-      | true =>
-        match Nat.beq r 0 with
-        | true => .node none sub .empty .empty .empty
-        | false => .node none .empty sub .empty .empty
-      | false =>
-        match Nat.beq r 2 with
-        | true => .node none .empty .empty sub .empty
-        | false => .node none .empty .empty .empty sub
-  | fuel + 1, .node v c0 c1 c2 c3, idx, x =>
-    match Nat.beq idx 0 with
-    | true => .node (some x) c0 c1 c2 c3
-    | false =>
-      let r := idx % 4
-      let q := idx / 4
-      match Nat.blt r 2 with
-      | true =>
-        match Nat.beq r 0 with
-        | true => .node v (RadixTree.insertAux fuel c0 q x) c1 c2 c3
-        | false => .node v c0 (RadixTree.insertAux fuel c1 q x) c2 c3
-      | false =>
-        match Nat.beq r 2 with
-        | true => .node v c0 c1 (RadixTree.insertAux fuel c2 q x) c3
-        | false => .node v c0 c1 c2 (RadixTree.insertAux fuel c3 q x)
-
-/-- Insert `(idx, x)` into `t` for `idx < 2^32`. -/
-@[expose] def RadixTree.insert {α : Type} (t : RadixTree α) (idx : Nat) (x : α) :
-    RadixTree α :=
-  RadixTree.insertAux 16 t idx x
+export BVProgInit (RadixTree BinTree RadixTree.getAux RadixTree.get? RadixTree.insertAux
+  RadixTree.insert)
 
 /-! ## 4. Kernel-Fast `BVProg.parseWords` and `BVProg.parse` -/
 
