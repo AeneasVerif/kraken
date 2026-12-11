@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Amd64.BenchAbi
+import LeanQbe.T.BenchmarkCertKit
 import LeanQbe.T.DualArchCertElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Amd64.Isa
@@ -68,7 +69,8 @@ noncomputable def dualLinked : LeanQbe.T.DualLinkedCert namedDualX64Targets addT
 
 theorem dualLinked_checkCompile_ok :
     (fnCert.fns = [addTagFlat.toFn] ∧ segCert.fns = [addTagFlat.toFn] ∧
-        linkedCert.fns_eq = linkedCert.fns_eq ∧
+        LeanQbe.T.checkCompile namedX64Target.T namedX64Target.L namedX64Target.lt
+          [] [] 0 addTagMod.fns (LeanQbe.T.chunksHints linkedCert.chunks) 2048 = true ∧
         dualFnFst.fns = dualFnSnd.fns ∧ dualSegFst.fns = dualSegSnd.fns) ∧
       (LeanQbe.T.checkCompile namedDualX64Targets.fst.T namedDualX64Targets.fst.L
           namedDualX64Targets.fst.lt [] [] 0 addTagMod.fns
@@ -76,8 +78,8 @@ theorem dualLinked_checkCompile_ok :
         LeanQbe.T.checkCompile namedDualX64Targets.snd.T namedDualX64Targets.snd.L
           namedDualX64Targets.snd.lt [] [] 0 addTagMod.fns
           (LeanQbe.T.chunksHints dualLinked.snd.chunks) 2048 = true) :=
-  ⟨⟨fnCert.fns_eq, segCert.fns_eq, rfl,
-    fnCert.fns_eq ▸ dualFnFst.fns_eq.trans dualFnSnd.fns_eq.symm,
+  ⟨⟨fnCert.fns_eq, segCert.fns_eq, LeanQbe.T.BenchmarkCertKit.linkedCert_checkCompile linkedCert,
+    dualFnFst.fns_eq.trans dualFnSnd.fns_eq.symm,
     dualSegFst.fns_eq.trans dualSegSnd.fns_eq.symm⟩,
    dualLinked.checkCompile_pair⟩
 
