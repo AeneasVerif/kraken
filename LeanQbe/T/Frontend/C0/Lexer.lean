@@ -47,7 +47,7 @@ private def c0Keywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ "typedef", "struct", "union", "enum", "static", "inline", "__inline__", "extern"
     , "const", "volatile", "void", "bool", "_Bool", "char", "short", "int", "long"
-    , "signed", "unsigned", "double", "f64", "v4f64", "u8", "u16", "u32", "u64"
+    , "signed", "unsigned", "double", "f64", "v4f64", "v8f64", "u8", "u16", "u32", "u64"
     , "i8", "i16", "i32", "i64", "ref", "if", "else", "while", "do", "for"
     , "switch", "case", "default", "break", "continue", "return", "goto"
     , "fallthrough", "sizeof", "offsetof", "__builtin_offsetof"
