@@ -293,12 +293,19 @@ def solveNative (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult :
 def nativeAvailable (cfg : SolveConfig := {}) : IO Bool := do
   (← resolveNativeBin cfg).pathExists
 
+@[noinline] private def solveInterpIO (input : ByteArray) (cfg : SolveConfig) : IO SolveResult :=
+  return solveInterp input cfg
+
+private def runSolveInterp (input : ByteArray) (cfg : SolveConfig) : IO SolveResult := do
+  IO.ofExcept (← IO.wait (← IO.asTask (prio := .dedicated) (solveInterpIO input cfg)))
+
 /-- Run the untrusted Sundance solver on `input` (`CPC1` `PROB` bytes or SMT-LIB2 text). -/
 def solve (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult := do
   match cfg.backend with
-  | .interp => return solveInterp input cfg
+  | .interp => runSolveInterp input cfg
   | .native => solveNative input cfg
-  | .auto => if ← nativeAvailable cfg then solveNative input cfg else return solveInterp input cfg
+  | .auto =>
+    if ← nativeAvailable cfg then solveNative input cfg else runSolveInterp input cfg
 
 end -- public section
 

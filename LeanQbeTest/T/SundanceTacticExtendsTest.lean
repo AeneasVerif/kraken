@@ -21,6 +21,8 @@ import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 4. The kernel-fast path: `decodeProbNat?` agrees with `decodeProbBytes?` on the driver's PROB,
    `checkProbNat` accepts and rejects as `checkProb` does, and `nodesOkB` falls back to the
    per-node check (and still rejects) when the linear fast path fails.
+4c. `checkProbPrefixExtNat` accepts the encoding of a quantified goal with `mulLit`, `sub`,
+   `neg`, `add` and `<` in bodies, and rejects it with an appended assertion.
 5. Standard-axiom audit (`#print axioms`).
 -/
 
@@ -271,6 +273,41 @@ theorem poolLit_checkProbPrefixNat_rejects_bad_lit :
        let sb := SizedBytes.ofByteArray qBad.toProb.toByteArray
        checkProbPrefixNat p sb.len sb.n
      | none => true) = false := by
+  decide +kernel
+
+/-! ## 4c. Quantified goals with arithmetic bodies pass the prefix check on their own encoding -/
+
+/-- P8-style: `∀ x, f x = 3 * x - (-x) + 1` (both polarities), `∀ x, x < f x`, `f 2 ≠ 9`. -/
+def qArithGoal : Goal :=
+  { funs := [⟨[.int], .int⟩]
+    nodes := [.tt, .ff, .intLit 1,
+      .qall true true [.int] (.eq .int (.app 0 (.cons (.bvar 0) .nil))
+        (.add (.sub (.mulLit 3 (.bvar 0)) (.neg (.bvar 0))) (.gnd 2))),
+      .intLit 2, .app 0 [4], .intLit 9, .eq .int 5 6, .not 7,
+      .qall true false [.int] (.lt (.bvar 0) (.app 0 (.cons (.bvar 0) .nil)))]
+    srts := .branch 2 (.leaf .bool) (.branch 3 (.leaf .int) (.branch 4 (.leaf .bool)
+      (.branch 7 (.leaf .int) (.leaf .bool))))
+    roots := [3, 8, 9] }
+
+theorem qArith_checkProbPrefixExtNat :
+    (match encode qArithGoal with
+     | some p =>
+       let sb := SizedBytes.ofByteArray p.toProb.toByteArray
+       checkProbPrefixExtNat qArithGoal sb.len sb.n
+     | none => false) = true := by
+  decide +kernel
+
+/-- The encoding of `qArithGoal` with one assertion appended, as sized bytes. -/
+def qArithAppended : SizedBytes :=
+  match encode qArithGoal with
+  | some p =>
+    let q := mkSundanceProb p.sorts p.syms p.nodes p.pool p.lits (p.asserts.push 0) #[] #[]
+    SizedBytes.ofByteArray q.toProb.toByteArray
+  | none => SizedBytes.ofByteArray .empty
+
+/-- An appended assertion is what the prefix check rejects. -/
+theorem qArith_checkProbPrefixExtNat_rejects_appended_assert :
+    checkProbPrefixExtNat qArithGoal qArithAppended.len qArithAppended.n = false := by
   decide +kernel
 
 /-! ## 5. Axiom audit -/

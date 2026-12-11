@@ -13,6 +13,8 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+import LeanQbe.T.Det.FlatInterpDet
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -179,12 +181,18 @@ theorem checkCoreExtSundanceDom_empty {workLen : Nat} (hw : workLen ≤ maxNativ
     checkCoreExtSundanceDom workLen #[ [], [] ] = true :=
   checkCoreExtSundanceDom_of_len_le (by simpa using hw)
 
+private theorem checkCoreExt_noStackAlloc : ModuleNoStackAlloc checkCoreExtMod :=
+  .of_opsDet (Module.opsDet_of_exprOpsDet (fun _ hfn => checkCoreExtModule_ok.wf_mem hfn)
+    (by t_kernel_rfl))
+
 /-- Consistency: `checkCoreExtSundance_callSpec` is non-vacuous at every valid `workLen`. -/
 theorem checkCoreExtSundanceProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec checkCoreExtUnit "cpc_check_sundance_core_bytes"
         (checkCoreExtSundanceAbi workLen) (checkCoreExtSundanceDom workLen)
-        (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
+        (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (checkCoreExtSundanceProc workLen).unit.mod :=
+    checkCoreExt_noStackAlloc
+  exact (nativeProc_consistent_closed (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
     checkCoreExtMod_externs (checkCoreExtSundanceDom_empty hw)).1
 
 /-- Totality: every valid `workLen` has a verified `checkCoreExtSundanceProc` run satisfying
@@ -193,6 +201,8 @@ theorem checkCoreExtSundanceProc_exists_returns {workLen : Nat}
     (hw : workLen ≤ maxNativeArenaBytes) :
     ∃ obs, (checkCoreExtSundanceProc workLen).Returns #[ [], [] ] obs ∧
       checkCoreExtSundancePost #[ [], [] ] obs := by
+  haveI : ModuleNoStackAlloc (checkCoreExtSundanceProc workLen).unit.mod :=
+    checkCoreExt_noStackAlloc
   obtain ⟨obs, hret, hpost⟩ :=
     interpModule_exists_returns (P := checkCoreExtSundanceProc workLen) (ins := #[ [], [] ])
       checkCoreExtMod_externs (checkCoreExtSundanceDom_empty hw)

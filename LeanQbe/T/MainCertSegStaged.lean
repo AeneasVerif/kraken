@@ -672,8 +672,8 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let bnd ← evalOneFnBoundCheck I raBytes exits nX maxBound ext0 f.name h ext
   let tflatTyE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr f.rs)
   let tflatTyMidE := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) (listTyToExpr rs')
-  let extCtorLit := mkApp2 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
-    (listSigToExpr ext.callees) (listSymToExpr ext.exits)
+  let extCtorLit := mkApp3 (Lean.mkConst ``LeanQbe.T.Rega.Ext.mk)
+    (listSigToExpr ext.callees) (listSymToExpr ext.exits) (Lean.toExpr ext.hasStackAlloc)
   let hintsListE := Lean.toExpr [h]
   if !hintsListE.isAppOfArity ``List.cons 3 then
     throw "evalStagedFnPass: expected singleton hints list literal"

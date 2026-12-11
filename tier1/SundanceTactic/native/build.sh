@@ -32,10 +32,7 @@ mkdir -p "$GEN" "$OBJ"
 
 # 1. Emit C99 (skipped when the generated sources are newer than the solver oleans).
 SOLVE_OLEAN="$PKG/.lake/build/lib/lean/SundanceTactic/Solve.olean"
-PRT_OLEAN="$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintC.olean"
-if [ ! -f "$SOLVE_OLEAN" ] || [ ! -f "$PRT_OLEAN" ]; then
-  (cd "$PKG" && LEAN_NUM_THREADS="$JOBS" lake build LeanQbe.T.PrintC SundanceTactic.Solve)
-fi
+(cd "$PKG" && LEAN_NUM_THREADS="$JOBS" lake build LeanQbe.T.PrintC SundanceTactic.Solve)
 STAMP="$GEN/.stamp"
 if [ "$FORCE" = 1 ] || [ ! -f "$STAMP" ] || [ "$SOLVE_OLEAN" -nt "$STAMP" ] || \
    [ "$HERE/Emit.lean" -nt "$STAMP" ]; then

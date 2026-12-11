@@ -337,16 +337,16 @@ theorem splitIn0_decode_sections {bs : List UInt8} {p : Prob} {rom : List UInt8}
     hLitsDec, hAssertsDec, hLemmasDec, hDtDec⟩
 
 /-- `splitIn0` success together with `checkProbPrefixNat` yields a `SundanceProb` `q` whose
-`q.toProb = p` and `q.dts = #[]`. -/
+`q.toProb = p` and `q.dts = pT.dts`. -/
 theorem decodeProbBytes?_of_splitIn0_prefix {pT : SundanceProb} {len n : Nat}
     {p : Prob} {rom : List UInt8}
     (hsp : splitIn0 (SizedBytes.toList ⟨len, n⟩) = some (p, rom))
     (hchk : checkProbPrefixNat pT len n = true) :
     ∃ q : SundanceProb, decodeProbBytes? (SizedBytes.toList ⟨len, n⟩) = some q ∧
-      q.toProb = p ∧ q.dts = #[] := by
+      q.toProb = p ∧ q.dts = pT.dts := by
   obtain ⟨hv, hpb, _, _, hdtSz, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec, hLitsDec,
     hAssertsDec, hLemmasDec, hDtDec⟩ := splitIn0_decode_sections hsp
-  obtain ⟨hdr, h0, _, _, hlenEq, _, hdt0⟩ := checkProbPrefixNat_hdr hchk
+  obtain ⟨hdr, h0, _, _, hlenEq, _, _⟩ := checkProbPrefixNat_hdr hchk
   have hHdrNat : decodeU32Array? (SizedBytes.toList ⟨len, n⟩) 0 probHeaderWords =
       some hdr.toWords := by
     rw [SizedBytes.toList, decodeU32Array?_bytes, ← natU32Array?_probHdrBitsK]
@@ -355,16 +355,15 @@ theorem decodeProbBytes?_of_splitIn0_prefix {pT : SundanceProb} {len n : Nat}
   have hHdrEq : p.header = hdr := by
     have := congrArg ProbHeader.ofWords? hHdrNat
     simpa [ProbHeader.ofWords?_toWords] using this
-  have hdtNil : p.dt = #[] := by
-    apply Array.ext'
-    apply List.eq_nil_of_length_eq_zero
-    have : p.header.nDt.toNat = 0 := by rw [hHdrEq, hdt0]; rfl
-    simpa [this] using hdtSz
-  have hdtTab : decodeDtTable? p.dt = some #[] := by rw [hdtNil]; rfl
+  have hdtTab : decodeDtTable? p.dt = some pT.dts := by
+    have hDtDec' := hDtDec
+    rw [hHdrEq] at hDtDec'
+    obtain ⟨hout, htab⟩ := checkProbPrefixNat_dtWords hchk h0 hDtDec'
+    rw [hout]; exact htab
   have hBsLen : (SizedBytes.toList ⟨len, n⟩).length = p.header.layout.totalBytes := by
     rw [SizedBytes.toList_length, hlenEq, hHdrEq]
   let q : SundanceProb :=
-    ⟨p.header, p.sorts, p.syms, p.nodes, p.pool, p.lits, p.asserts, p.lemmas, p.dt, #[]⟩
+    ⟨p.header, p.sorts, p.syms, p.nodes, p.pool, p.lits, p.asserts, p.lemmas, p.dt, pT.dts⟩
   refine ⟨q, ?_, rfl, rfl⟩
   unfold decodeProbBytes?
   simp only [bind, Option.bind, hHdrDec, ProbHeader.ofWords?_toWords, hv, Bool.not_true,
