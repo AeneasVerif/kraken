@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -1130,7 +1131,31 @@ class TestRepoCorpusDiscoveryIfPresent(unittest.TestCase):
         if not corpus.is_dir():
             self.skipTest("test/cpc/corpus not present on this branch yet")
         items = run_corpus.discover_corpus(corpus, mode="auto")
-        self.assertEqual(len(items), 352)
+        self.assertEqual(len(items), 246)
+        smt2_files = sorted(corpus.rglob("*.smt2"))
+        self.assertEqual(len(smt2_files), 151)
+
+    def test_real_corpus_has_no_sha256_duplicates_and_matches_manifest(self) -> None:
+        corpus = _REPO_ROOT / "test" / "cpc" / "corpus"
+        if not corpus.is_dir():
+            self.skipTest("test/cpc/corpus not present on this branch yet")
+        seen: dict[str, str] = {}
+        actual_lines: list[str] = []
+        for p in sorted(corpus.rglob("*")):
+            if not p.is_file() or p.suffix not in (".cpc", ".smt2"):
+                continue
+            rel = p.relative_to(corpus).as_posix()
+            digest = hashlib.sha256(p.read_bytes()).hexdigest()
+            self.assertNotIn(
+                digest,
+                seen,
+                f"duplicate SHA-256 fixture in test/cpc/corpus: {rel} == {seen.get(digest)}",
+            )
+            seen[digest] = rel
+            actual_lines.append(f"{digest}  {rel}")
+        manifest = corpus / "MANIFEST.sha256"
+        self.assertTrue(manifest.is_file(), "missing test/cpc/corpus/MANIFEST.sha256")
+        self.assertEqual(manifest.read_text(encoding="utf-8").splitlines(), actual_lines)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,0 @@
-(declare-const x (_ BitVec 10))
-(define @t1 () (= x (bvnot x)))
-(define @t2 () (> (@bvsize x) 0))
-(assume @p1 @t1)
-(assume @p2 (= @t2 true))
-(step @p3 (= @t1 false) :rule bv-not-neq :premises (@p2) :args (x))
