@@ -61,7 +61,7 @@ An independent auditor does **not** need to read `30,000+` lines of RTL or proof
 
 | Layer | Components | Trust Status | How Audited / Discharged |
 | :--- | :--- | :--- | :--- |
-| **1. Lean 4 Kernel** | `Arch/`, `Verify/` (`339/339` `bao1x.txt` headlines, incl. M3/M4 & `CT-2`/`CT-3`), `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts,SiliconMiterBao1x}`, `tier1/Bao1xNetlist/{WholeAttest,Layer4Bridge}` | **Trusted (standard Lean 4)** | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` enforce strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
+| **1. Lean 4 Kernel** | `Arch/`, `Verify/` (`339/339` `bao1x.txt` headlines, incl. M3/M4 & `CT-2`/`CT-3`), `Quartz/Backend/{ModularFlatten,WordAigNative}`, `Cec/{VerilogSpanNative,ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,RMapBijectivity,SiliconMiterBridge}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,QuartzWordCerts,SiliconMiterBao1x}`, `tier1/Bao1xNetlist/WholeAttest` | **Trusted (standard Lean 4)** | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` enforce strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
 | **2. `8` Verified x86-64 JIT Images** | `NativeHmacHkdf` (`sha256HashProc`), `NativeVerilogSpan` (`verilogSpanCheckProc`), `NativeElabAig` (`elabAigCheckProc` + `elabToMiterCheckProc`), `NativeWordAig` (`modWordToMiterCheckProc`), `NativeShardCover` (`trimWitnessProc` + `maskCoverProc`), `NativeMulCut` (`aigCutSubstCheckProc` + `mulCutLinkCheckProc`), `Tier1.Host.CecX64` (`cecProc`), & `Tier1.Host.AriscaWasmX64` (`shippedAriscaProc`) | **Machine-checked QBE→x86-64 proofs; narrow `_native_obs` runtime execution axiom** | Compiled & verified inside `LeanQbe`; `LeanQbe.Attest.runExec(Batch)` pins image digests and emits only narrow `_native_obs` axioms, audited by `auditStd3PlusNativeObs` (`imgs == 8`, `112` obs on `Live.baochip1x_silicon_verified` + `6` mut obs). |
 | **3. TSMC Cell Library & Pinned Artifacts** | `Netlist/StdCells{51,Seq}.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v`, `Netlist/CellLibAudit.lean`, `tier1/Bao1xNetlist/WrapperAudit.lean` | **Auditable TCB (`~1,000` LOC Lean + `203` LOC Verilog)** | `6` pinned SHA-256 digests verified fail-closed via verified x86-64 `sha256HashProc` wired directly into `SiliconArtifactRoot`; `13` `CellLibAudit` + `12/12` in-kernel `WrapperAudit` proofs. |
 | **4. Front-End Lowering Boundary** | **ELIMINATED (`0` unproved lowering hypotheses!)** | **Fully Discharged** | Left half (`Quartz → origCec2`) closed by `QuartzWordCerts` + `WordAigNative.modWordToMiterCheckProc`; right half (`vex-redacted-clean.v → origCec2`) closed by `VerilogSpanNative` + `ElabAigNative` (`ELAG` + `EMAP`); `MulStage1` closed by `MulCutNative` v2 (`MCL1`); composed in `SiliconMiterBridge.baochip1xSiliconCorrectness_of_zero_gap_posts`. |
@@ -110,7 +110,7 @@ Recorded verbatim in `Verify/AuditCaveats.lean` (`canonicalAuditCaveatList`):
   - `Verify/` (`89` `.lean` files, `<= std3`): `Baochip1xCorrectnessSpec`, `SiliconDatasheetTheorems`, `Baochip1xChipRams18`, `Baochip1xRefinesRv32`, `CoreInv*`, `Specs/*`, `KrakenRefines/*` (`26` modules: M3 + `CT-2` `Bao1xCtRefinesKraken`), `EndToEnd/*` (`33` modules: M4 `Bao1xEndToEnd` + `CT-3`/`CT-3B` `Bao1xCtEndToEnd` & `19` equal-cycle `Bao1xCtWitness*` shards; **`339/339`** `scripts/headlines.d/bao1x.txt` headlines).
   - `Netlist/` (`14` `.lean` files, `<= std3`, zero `LeanQbeAttest`): `StdCells51`, `StdCellsSeq`, `CellLibAudit`, `WholeChipAlign`, `SiliconMiterBao1x`, `QuartzWordCerts` (`62`-module `W2AG` v1 `baochip1xModWordPkg`), `Cells/tsmc_seq_wrappers*.v`, `fetch_netlist.sh`.
 - **Tier-1 JIT-Attested (`tier1/Bao1xNetlist/`, unified `tier1/lakefile.toml`):**
-  - Default CI libs (`Bao1xNetlistCore`, `Bao1xNetlist`): `JitCecCore`, `AriscaMulBridge`, `Sha256Attest`, `WrapperAudit`, `WholeAttest`, `Layer4Bridge`, `Layer4ComposeTest`, `SyntheticCec`.
+  - Default CI libs (`Bao1xNetlistCore`, `Bao1xNetlist`): `JitCecCore`, `AriscaMulBridge`, `Sha256Attest`, `WrapperAudit`, `WholeAttest`, `ZeroGapBridge`, `Layer4ComposeTest`, `SyntheticCec`.
   - Opt-in live silicon lib (`Bao1xLiveWholeChip`): `LiveWholeChip.lean` (`8` verified x86-64 JIT images → zero-hypothesis `Live.baochip1x_silicon_verified` + `Live.silicon_correctness`).
 
 ---
@@ -122,7 +122,7 @@ Recorded verbatim in `Verify/AuditCaveats.lean` (`canonicalAuditCaveatList`):
 lake build audit_axioms
 lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 
-# 2. Build all netlist-free Tier-1 CI targets (Sha256Attest, WrapperAudit, WholeAttest, Layer4Bridge, Layer4ComposeTest, SyntheticCec)
+# 2. Build all netlist-free Tier-1 CI targets (Sha256Attest, WrapperAudit, WholeAttest, ZeroGapBridge, Layer4ComposeTest, SyntheticCec)
 (cd tier1 && lake build Bao1xNetlistCore Bao1xNetlist)
 
 # 3. Fetch pinned vex-redacted-clean.v and build the ZERO-GAP LiveWholeChip ground theorem

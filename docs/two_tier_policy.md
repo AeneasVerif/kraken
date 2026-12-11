@@ -47,7 +47,7 @@ native JIT loader, the attestation hook, or any execution-observation axiom (`_n
   │     * `Tier1.Host.{X64,Arm64,None}` + `Tier1.Host.QbeCompiler`                    │
   │     * `SundanceTactic` (`by sundance` over `CheckCoreExt`)                        │
   │     * `Bao1xNetlist` (`Sha256Attest`, `WrapperAudit`, `WholeAttest`,              │
-  │       `Layer4Bridge`, `JitCecCore`, `AriscaMulBridge`, `SyntheticCec`,            │
+  │       `ZeroGapBridge`, `JitCecCore`, `AriscaMulBridge`, `SyntheticCec`,           │
   │       `Layer4ComposeTest`, opt-in `LiveWholeChip`)                                │
   │     * `Examples/*` (`NativeCollatz*`, `NativeLrat*`, `NativeLimbs*`,              │
   │       `NativeCec/*`, `PolyDenote/*`, `WasmSfiLz4/*`) & `Bench/GrindCheckers/*`    │
