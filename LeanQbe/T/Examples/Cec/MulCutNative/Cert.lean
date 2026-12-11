@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Cec.MulCutNative.Proofs
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 
-@[expose] public section
+public section
 
 /-!
 # Arch-Free Verified AIG Cut/Substitution `NativeProc` (`LeanQbe.T.Examples.Cec.MulCutNative.Cert`)
@@ -39,24 +39,24 @@ open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
 
 /-- Verified `40`-function QBE unit for `mul_cut_check` and `mul_cut_link_check`. -/
-def mulCutUnit : QbeUnit :=
+@[expose] def mulCutUnit : QbeUnit :=
   ⟨mulCutMod, mulCutEnv, mulCutMod_ok⟩
 
 /-- Certified interpreter realization of `mulCutUnit` (`0` externs, `<= std3`). -/
-@[interp_realization] def mulCutInterpReal : InterpRealization mulCutUnit :=
+@[expose, interp_realization] def mulCutInterpReal : InterpRealization mulCutUnit :=
   InterpRealization.ofUnit mulCutUnit rfl
 
 /-- Read-only single-buffer C ABI for `mul_cut_check(buf_ptr, buf_len)` (`0` scratch buffers). -/
-def mulCutAbi : NativeAbi :=
+@[expose] def mulCutAbi : NativeAbi :=
   NativeAbi.ofArgs #[.ptr 0, .len 0]
 
 /-- Default length-only arena domain for `mulCutAbi` (`≤ 2^40` bytes). -/
-def mulCutDom : NativeDom :=
+@[expose] def mulCutDom : NativeDom :=
   nativeArenaDom mulCutAbi maxNativeArenaBytes
 
 /-- Soundness postcondition: `obs.rc = 1#64` certifies that `ins[0]!` parses to a `MulCutProblem`
 `p` satisfying `checkAigCutSubst p = true`. -/
-def mulCutPost : NativePost := fun ins obs =>
+@[expose] def mulCutPost : NativePost := fun ins obs =>
   obs.rc = 1#64 → ∃ p : MulCutProblem,
     parseMulCutProblem ins[0]! = some p ∧ checkAigCutSubst p = true
 
@@ -75,7 +75,9 @@ theorem mulCut_callSpec :
         maxNativeArenaBytes)) ins = true := hdom
   have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
   have hins1 : 1 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, mulCutAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    cases h0 : ins.size with
+    | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
+    | succ _ => omega
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, _⟩
   have hscr0 : scrBufs.length = 0 := by simpa [mulCutAbi, NativeAbi.ofArgs] using hscrLen
@@ -92,9 +94,7 @@ theorem mulCut_callSpec :
         dsimp only [arenaMem] at hm
         rw [sep_emp] at hm
         simpa [bytes] using hm
-      refine mulCutCheck_wp mulCutUnit.env (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) _ m _ _ ?_
+      refine mulCutCheck_wp_env _ m _ _ ?_
       dsimp only [mulCutAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
         List.getElem?_cons_zero, Option.getD_some, mulCutCheckSpec]
       refine ⟨b0, arenaMem inRest, hLenBv, hLen64, hm', fun rc hrc => ?_⟩
@@ -102,7 +102,7 @@ theorem mulCut_callSpec :
     · simp at hscr0
 
 /-- Arch-free verified `NativeProc` for AIG sub-circuit cut/substitution checking. -/
-def aigCutSubstCheckProc : NativeProc where
+@[expose] def aigCutSubstCheckProc : NativeProc where
   unit := mulCutUnit
   fn   := "mul_cut_check"
   abi  := mulCutAbi
@@ -128,15 +128,15 @@ theorem evalLit_eq_of_mulCutPost {ins : NativeInputs} {obs : NativeObs}
 /-- Read-only 3-buffer C ABI for
 `mul_cut_link_check(cutsAndSubPtr, cutsAndSubLen, bvpLanesPtr, bvpLanesLen, linkWitPtr, linkWitLen)`
 (`0` scratch buffers, `0` outputs). -/
-def mulCutLinkAbi : NativeAbi :=
+@[expose] def mulCutLinkAbi : NativeAbi :=
   NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .ptr 2, .len 2]
 
 /-- Default length-only arena domain for `mulCutLinkAbi` (`≤ 2^40` bytes). -/
-def mulCutLinkDom : NativeDom :=
+@[expose] def mulCutLinkDom : NativeDom :=
   nativeArenaDom mulCutLinkAbi maxNativeArenaBytes
 
 /-- Soundness postcondition: `obs.rc = 1#64` certifies `MulCutLinkOk ins[0]! ins[1]! ins[2]!`. -/
-def mulCutLinkPost : NativePost := fun ins obs =>
+@[expose] def mulCutLinkPost : NativePost := fun ins obs =>
   obs.rc = 1#64 → MulCutLinkOk ins[0]! ins[1]! ins[2]!
 
 private theorem mulCutLinkCheckFn_mem :
@@ -155,7 +155,15 @@ theorem mulCutLink_callSpec :
         maxNativeArenaBytes)) ins = true := hdom
   have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
   have hins3 : 3 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, mulCutLinkAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    cases h0 : ins.size with
+    | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
+    | succ n1 =>
+      cases n1 with
+      | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
+      | succ n2 =>
+        cases n2 with
+        | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
+        | succ _ => omega
   have hSumLe : (ins.toList.map List.length).sum ≤ maxNativeArenaBytes := by
     unfold NativeAbi.guardDom at hdom'
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hdom'
@@ -218,9 +226,7 @@ theorem mulCutLink_callSpec :
         rw [sep_comm (bytes p0 b0 ⋆ bytes p1 b1), sep_assoc, sep_comm (arenaMem inRest),
             ← sep_assoc] at hA
         simpa [sep_assoc] using hA
-      refine mulCutLinkCheck_wp mulCutUnit.env (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ ?_
+      refine mulCutLinkCheck_wp_env _ m _ _ ?_
       dsimp only [mulCutLinkAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, mulCutLinkCheckSpec]
       refine ⟨b0, b1, b2, _, _, _, hL0Bv, hLen0Lt, hL1Bv, hLen1Lt, hL2Bv, hLen2Lt,
@@ -230,7 +236,7 @@ theorem mulCutLink_callSpec :
 
 /-- Arch-free verified `NativeProc` discharging all `4` `MulStage1` linkage obligations
 (`hMulDims`, `hMul1Link`, `hMul1Shell`, `hMul1Lanes`). -/
-def mulCutLinkCheckProc : NativeProc where
+@[expose] def mulCutLinkCheckProc : NativeProc where
   unit := mulCutUnit
   fn   := "mul_cut_link_check"
   abi  := mulCutLinkAbi
