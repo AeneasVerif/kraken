@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.CondThreadOptLemmas1
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
@@ -953,7 +954,7 @@ public theorem factsImpliedAtJump_shape_eq {V₁ V₂ : Ty → Type} (baseD : Na
   ∀ q ∈ D, q.2.1.target.baseD = q.2.2.target.baseD ∧
     q.2.1.target.reqFacts = q.2.2.target.reqFacts
 
-public theorem CrossLabelShape.plainNone {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+private theorem CrossLabelShape.plainNone {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {rs : List Ty} (next : Nat) : (sig : List (List Ty)) →
     CrossLabelShape (Tup.zip (plainCrossLabelsNone (V := V₁) (L := L₁) (rs := rs) next sig)
       (plainCrossLabelsNone (V := V₂) (L := L₂) (rs := rs) next sig))
