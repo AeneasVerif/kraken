@@ -18,6 +18,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Spec.StepMiter
 public import LeanQbe.T.NvKit.InterpPin
+import LeanQbe.T.Examples.NvBridgeKit
 import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
@@ -39,6 +40,7 @@ namespace LeanQbe.T.Examples.Cec.FrontDoor.SharedSpine
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.ArchClaimBundle
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
@@ -728,5 +730,206 @@ public abbrev TargetPairNvRunStmt (τ : ArchClaimTarget) {linkedMod : Module} {m
       (τ.abi.init.initState (as := [i64, i64, i64]) (cert.bound fnName) c.slabBytes
         (fdNvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ()))
       (τ.abi.T.mach.labelAddr cert.host fnName))
+
+/-! ## 5. Shared `BenchAbi` + `LinkedCert` Soundness & Non-Vacuity Combinators -/
+
+/-- Lift a trailing pair-checker row of `pairSpecs` into `Env.linkUnion` with `AccP` / `SatP`. -/
+public theorem fd_linkedEnv_pair_spec_intro
+    {baseMod pairMod : Module} {baseEnv : Env} {pairSpecs : List SpecEntry}
+    {redFns : List Fn} {pairName : Sym} {pairBody : Func [i64, i64, i64] [i64]}
+    {miterRel : List UInt8 → List UInt8 → List UInt8 → (CecMiter → Prop) → Prop} {AccP : Prop}
+    (hSplit : pairMod.fns = redFns ++ [⟨pairName, [i64, i64, i64], [i64], pairBody⟩])
+    (hNodup : (pairSpecs.map SpecEntry.name).Nodup) (idx : Nat)
+    (hRow : pairSpecs[idx]? =
+      some ⟨pairName, [i64, i64, i64], [i64], cecCheckPairSpecOf miterRel, true⟩)
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs rmapBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hDescNz : descPtr ≠ 0#64) (hA0Len : aig0Bs.length = d.aig0_len.toNat)
+    (hA1Len : aig1Bs.length = d.aig1_len.toNat) (hRmLen : rmapBs.length = d.rmap_len.toNat)
+    (hHintsLen : hintsBs.length = hintsLen.toNat) (hWCapLen : workBs.length = d.work_cap.toNat)
+    (hm : (fdPairMem descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs workBs ⋆ R) m)
+    (hLiftAcc : miterRel aig0Bs aig1Bs rmapBs MiterEquiv → AccP) :
+    (Env.linkUnion baseMod baseEnv pairMod (Env.ofTable pairSpecs))
+      pairName [i64, i64, i64] [i64] (descPtr, hintsPtr, hintsLen, ()) m
+      (fdCheckPairPost descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs R
+        AccP (miterRel aig0Bs aig1Bs rmapBs MiterNonEquiv)) fdNoXPost := by
+  have hPairSig :
+      (⟨pairName, [i64, i64, i64], [i64], pairBody⟩ : Fn).sig ∈ pairMod.fns.map Fn.sig :=
+    List.mem_map_of_mem (by rw [hSplit]; exact List.mem_append_right _ List.mem_cons_self)
+  exact Env.linkUnion_inr hPairSig
+    (fdEnv_row_at hNodup idx
+      ⟨pairName, [i64, i64, i64], [i64], cecCheckPairSpecOf miterRel, true⟩ hRow
+      (fun _ _ _ _ h => h) (descPtr, hintsPtr, hintsLen, ()) m _ fdNoXPost
+      (fd_pair_spec_strengthen descPtr hintsPtr hintsLen d aig0Bs aig1Bs rmapBs hintsBs workBs
+        R m hDescNz hA0Len hA1Len hRmLen hHintsLen hWCapLen hm hLiftAcc))
+
+/-- Generic `Defined ∧ FnSpec` lift for a 3-`i64` front-door entry over `BenchAbi`. -/
+public theorem fd_fnSpec_of_linked_cert
+    {linkedEnv : Env} {linkedMod : Module} {pairName : Sym}
+    {pairBody : Func [i64, i64, i64] [i64]}
+    (hModOk : ModuleOk linkedEnv linkedMod)
+    (hFnMem : (⟨pairName, [i64, i64, i64], [i64], pairBody⟩ : Fn) ∈ linkedMod.fns)
+    (hNoExit : ∀ f as bs xs m Q X X', linkedEnv f as bs xs m Q X → linkedEnv f as bs xs m Q X')
+    (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl linkedMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh) :
+    A.T.Defined hh pairName ∧
+      A.T.FnSpec hh pairName
+        (linkedEnv pairName [i64, i64, i64] [i64]) (cert.bound pairName) 0 :=
+  cert.fnSpec_noExit_id hh linkedEnv k₀ hc hu
+    (moduleOk_checkAcyclic hModOk) (moduleOk_wf hModOk) (moduleOk_wp hModOk) hFnMem
+    (legalSig_three_i64 A.legalSig_i64) A.legalSig_i64
+    (fun args m Q X X' h => hNoExit _ _ _ args m Q X X' h)
+
+/-- Generic 3-way `Eventually` machine soundness for `cec_check_aiger*_pair` over `BenchAbi`. -/
+public theorem fd_sound_of_linked_cert
+    {linkedEnv : Env} {linkedMod : Module} {pairName : Sym} {AccP SatP : Prop}
+    (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl linkedMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (s : A.T.mach.MData) (ra : A.T.mach.Addr)
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs rmapBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop)
+    (hFn : A.T.FnSpec hh pairName
+      (linkedEnv pairName [i64, i64, i64] [i64]) (cert.bound pairName) 0)
+    (hSpecIntro : ∀ m,
+      (fdPairMem descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs workBs ⋆ emp) m →
+      linkedEnv pairName [i64, i64, i64] [i64] (descPtr, hintsPtr, hintsLen, ()) m
+        (fdCheckPairPost descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs emp AccP SatP)
+        fdNoXPost)
+    (harg0 : A.argAt 0 s = descPtr) (harg1 : A.argAt 1 s = hintsPtr)
+    (harg2 : A.argAt 2 s = hintsLen) (hsp : A.stackPre s ra)
+    (hmem : (A.T.mach.mem s =⋆
+      fdPairMem descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs workBs ⋆
+      A.entryFrame s ra (cert.bound pairName) ⋆ R)) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 ∨
+          A.retGpr (A.T.mach.data st) = fdSat64 ∨
+          A.retGpr (A.T.mach.data st) = fdReject64) ∧
+        (∃ workBs' : List UInt8, workBs'.length = d.work_cap.toNat ∧
+          (A.T.mach.mem (A.T.mach.data st) =⋆
+            fdPairMem descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs workBs' ⋆
+            A.exitFrame s (cert.bound pairName) ⋆ R)) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → AccP) ∧
+        (A.retGpr (A.T.mach.data st) = fdSat64 → SatP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName)) := by
+  obtain ⟨m, hm, hmEq⟩ := sep_extract_eq hmem
+  have hmEmp :
+      (fdPairMem descPtr hintsPtr d aig0Bs aig1Bs rmapBs hintsBs workBs ⋆ emp) m := by
+    rw [sep_emp]; exact hm
+  refine eventually_weaken _ _ _ _ ?_
+    (abi_of_returns_ret1_q A hh hFn (hSpecIntro m hmEmp) s ra R
+      (A.argsIn_3 harg0 harg1 harg2) hsp hmEq)
+  rintro st ⟨hpc, hcs, hsp', m', ⟨workBs', hwLen, hres, hm', hacc, hsat⟩, hmSt⟩
+  rw [sep_emp] at hm'
+  exact ⟨hpc, hcs, hsp', hres,
+    ⟨workBs', hwLen, sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hmSt⟩, hacc, hsat⟩
+
+/-- Project `fd_sound_of_linked_cert` onto its `fdAccept64` branch. -/
+public theorem fd_accept_of_sound
+    {A : BenchAbi} {pairName : Sym} {hh : A.T.mach.Host} {s : A.T.mach.MData}
+    {ra : A.T.mach.Addr} {Foot : List UInt8 → Mem 64 → Prop} {cap : Nat} {AccP SatP : Prop}
+    (h : Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 ∨
+          A.retGpr (A.T.mach.data st) = fdSat64 ∨
+          A.retGpr (A.T.mach.data st) = fdReject64) ∧
+        (∃ workBs' : List UInt8, workBs'.length = cap ∧
+          (A.T.mach.mem (A.T.mach.data st) =⋆ Foot workBs')) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → AccP) ∧
+        (A.retGpr (A.T.mach.data st) = fdSat64 → SatP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName))) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → AccP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName)) :=
+  eventually_weaken _ _ _ _ (fun _ ⟨hpc, hcs, hsp', _, _, hacc, _⟩ => ⟨hpc, hcs, hsp', hacc⟩) h
+
+/-- Project `fd_sound_of_linked_cert` onto its `fdSat64` branch. -/
+public theorem fd_cex_of_sound
+    {A : BenchAbi} {pairName : Sym} {hh : A.T.mach.Host} {s : A.T.mach.MData}
+    {ra : A.T.mach.Addr} {Foot : List UInt8 → Mem 64 → Prop} {cap : Nat} {AccP SatP : Prop}
+    (h : Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 ∨
+          A.retGpr (A.T.mach.data st) = fdSat64 ∨
+          A.retGpr (A.T.mach.data st) = fdReject64) ∧
+        (∃ workBs' : List UInt8, workBs'.length = cap ∧
+          (A.T.mach.mem (A.T.mach.data st) =⋆ Foot workBs')) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → AccP) ∧
+        (A.retGpr (A.T.mach.data st) = fdSat64 → SatP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName))) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdSat64 → SatP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName)) :=
+  eventually_weaken _ _ _ _ (fun _ ⟨hpc, hcs, hsp', _, _, _, hsat⟩ => ⟨hpc, hcs, hsp', hsat⟩) h
+
+/-- Lift an accept-branch `Eventually` witness with `AccP → CombP` onto combinational `CombP`. -/
+public theorem fd_comb_of_accept
+    {A : BenchAbi} {pairName : Sym} {hh : A.T.mach.Host} {s : A.T.mach.MData}
+    {ra : A.T.mach.Addr} {AccP CombP : Prop} (hComb : AccP → CombP)
+    (h : Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → AccP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName))) :
+    Eventually (A.T.mach.step hh)
+      (fun st =>
+        A.T.mach.pc st = ra ∧
+        A.calleeSavedOk s (A.T.mach.data st) ∧
+        A.spRestored s (A.T.mach.data st) ∧
+        (A.retGpr (A.T.mach.data st) = fdAccept64 → CombP))
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh pairName)) :=
+  eventually_weaken _ _ _ _
+    (fun _ ⟨hpc, hcs, hsp', hacc⟩ => ⟨hpc, hcs, hsp', fun hEq => hComb (hacc hEq)⟩) h
+
+/-- Closed `A.init` `cert.host` execution non-vacuity lift for any `FdNvCase` + static `OutP`. -/
+public theorem fd_nv_run_of_linked_cert
+    {linkedEnv : Env} {linkedMod : Module} {tbl : List TFlatFn}
+    {pairName : Sym} {pairBody : Func [i64, i64, i64] [i64]} {OutP : Prop}
+    (hModOk : ModuleOk linkedEnv linkedMod) (hTblIn : ∀ e ∈ tbl, e.toFn ∈ linkedMod.fns)
+    (hFnMem : (⟨pairName, [i64, i64, i64], [i64], pairBody⟩ : Fn) ∈ linkedMod.fns)
+    (hNoExit : ∀ f as bs xs m Q X X', linkedEnv f as bs xs m Q X → linkedEnv f as bs xs m Q X')
+    (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl linkedMod [] [] 0 maxB)
+    (hb : cert.bound pairName ≤ A.maxStack)
+    (c : FdNvCase) (retVal : BitVec 64)
+    (hRun : (runCall (as := [i64, i64, i64]) (bs := [i64]) tbl 200000 pairName
+      (fdNvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ()) c.slab).map Prod.fst =
+      some (retVal, ()))
+    (hOut : OutP) :
+    Eventually (A.T.mach.step cert.host)
+      (fun st => A.T.mach.pc st = A.init.ra0 ∧ A.retGpr (A.T.mach.data st) = retVal ∧ OutP)
+      (A.T.mach.mkState
+        (A.init.initState (as := [i64, i64, i64]) (cert.bound pairName) c.slabBytes
+          (fdNvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ()))
+        (A.T.mach.labelAddr cert.host pairName)) :=
+  eventually_weaken _ _ _ _ (fun _ ⟨hpc, hret⟩ => ⟨hpc, hret, hOut⟩)
+    (nvLinkedCert_run_ret64 A hModOk hTblIn cert hFnMem rfl rfl rfl
+      (legalSig_three_i64 A.legalSig_i64)
+      (fun xs m Q X X' h => hNoExit _ _ _ xs m Q X X' h)
+      (A.assignArgs_i64 3 (by decide)) hb c.slabBytes
+      (by rw [c.slabBytes_len]; exact Nat.le_trans (by decide) A.maxMem_ge)
+      (fdNvDescPtr, c.hintsPtr, BitVec.ofNat 64 c.hintsBs.length, ())
+      c.mem c.slab rfl c.slab_rel 200000 retVal hRun)
 
 end LeanQbe.T.Examples.Cec.FrontDoor.SharedSpine
