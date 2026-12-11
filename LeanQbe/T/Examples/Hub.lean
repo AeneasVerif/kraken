@@ -1595,7 +1595,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.PipeArbFetchRegSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DatapathRef
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
