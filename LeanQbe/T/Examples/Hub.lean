@@ -1583,6 +1583,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
