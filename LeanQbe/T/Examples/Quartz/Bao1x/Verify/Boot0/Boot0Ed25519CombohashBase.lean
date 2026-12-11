@@ -813,7 +813,8 @@ theorem mmioStepList_sound (env : MmioEnv 32) (baseReg : Reg) :
         (pc + BitVec.ofNat 32 sz) pc1 hRest hLay rfl hBase
       exact ⟨s2, .step hS1 hS2, hPc2, hD2, hR2, hL2⟩
 
-theorem combohash_poll_live {env : MmioEnv 32} (baseReg : Reg) (hBaseNeA0 : .a0 ≠ baseReg)
+private theorem combohash_poll_live_core {env : MmioEnv 32} (baseReg : Reg)
+    (hBaseNeA0 : .a0 ≠ baseReg)
     (pcHead pcAnd pcBr pcExit : BitVec 32)
     (hDec0 : boot0FetchDecode pcHead = some (2, ⟨.LW .a0 { base := baseReg, offset := .int64 12 }⟩))
     (hDec1 : boot0FetchDecode pcAnd = some (2, ⟨.ANDI .a0 .a0 (.int64 1)⟩))
@@ -828,7 +829,8 @@ theorem combohash_poll_live {env : MmioEnv 32} (baseReg : Reg) (hBaseNeA0 : .a0 
       Boot0Steps env n st st' ∧ st'.mach.pc = pc64 pcExit ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
       (∀ r, r ≠ .a0 → st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       st'.mmioLog = pfx ++ st.mmioLog ∧
-      v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) := by
+      v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) ∧
+      (∀ e ∈ pfx, ∃ rv, e = .read COMBOHASH_SFR_FR rv 32) := by
   have hStepOne : ∀ s : MmioState 32, Bao1xMmioMemLayout s.mach.data.dmem →
       s.mach.pc = pc64 pcHead → s.mach.data.regs.get baseReg = HW_COMBOHASH_BASE →
       let rv := env.mmioRead s.tick COMBOHASH_SFR_FR 32
@@ -874,25 +876,88 @@ theorem combohash_poll_live {env : MmioEnv 32} (baseReg : Reg) (hBaseNeA0 : .a0 
         st'.mach.data.dmem = s.mach.data.dmem ∧
         (∀ r, r ≠ .a0 → st'.mach.data.regs.get r = s.mach.data.regs.get r) ∧
         st'.mmioLog = pfx ++ s.mmioLog ∧
-        v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) := by
+        v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) ∧
+        (∀ e ∈ pfx, ∃ rv, e = .read COMBOHASH_SFR_FR rv 32) := by
     intro k; induction k with
     | zero =>
       intro s hL hP hB hRdy; obtain ⟨s', hSt, hPc', hD', _, hReg', hLog'⟩ := hStepOne s hL hP hB
       simp only [Nat.mul_zero, Nat.add_zero] at hRdy; simp only [hRdy, ↓reduceIte] at hPc'
-      exact ⟨3, s', [_], _, hSt, hPc', hD', hReg', hLog', hRdy, List.mem_cons_self ..⟩
+      exact ⟨3, s', [_], _, hSt, hPc', hD', hReg', hLog', hRdy, List.mem_cons_self ..,
+        fun e he => by simp only [List.mem_singleton] at he; exact ⟨_, he⟩⟩
     | succ k' ih =>
       intro s hL hP hB hRdy; obtain ⟨s', hSt, hPc', hD', hT', hReg', hLog'⟩ := hStepOne s hL hP hB
       by_cases hNow : env.mmioRead s.tick COMBOHASH_SFR_FR 32 &&& 1#32 = 1#32
       · simp only [hNow, ↓reduceIte] at hPc'
-        exact ⟨3, s', [_], _, hSt, hPc', hD', hReg', hLog', hNow, List.mem_cons_self ..⟩
+        exact ⟨3, s', [_], _, hSt, hPc', hD', hReg', hLog', hNow, List.mem_cons_self ..,
+          fun e he => by simp only [List.mem_singleton] at he; exact ⟨_, he⟩⟩
       · simp only [hNow, ↓reduceIte] at hPc'
-        obtain ⟨n2, st2, pfx2, v, hSt2, hPc2, hD2, hReg2, hLog2, hV, hEv⟩ := ih s' (hD' ▸ hL) hPc'
-          ((hReg' baseReg hBaseNeA0.symm).trans hB)
+        obtain ⟨n2, st2, pfx2, v, hSt2, hPc2, hD2, hReg2, hLog2, hV, hEv, hRds⟩ :=
+          ih s' (hD' ▸ hL) hPc' ((hReg' baseReg hBaseNeA0.symm).trans hB)
           (by rw [hT', show s.tick + 3 + 3 * k' = s.tick + 3 * (k' + 1) by omega]; exact hRdy)
-        exact ⟨3 + n2, st2, pfx2 ++ [_], v, hSt.trans hSt2, hPc2, hD2.trans hD',
+        refine ⟨3 + n2, st2, pfx2 ++ [_], v, hSt.trans hSt2, hPc2, hD2.trans hD',
           fun r hr => (hReg2 r hr).trans (hReg' r hr),
-          by rw [hLog2, hLog', List.append_assoc]; rfl, hV, List.mem_append_left _ hEv⟩
+          by rw [hLog2, hLog', List.append_assoc]; rfl, hV, List.mem_append_left _ hEv, ?_⟩
+        intro e he; simp only [List.mem_append, List.mem_singleton] at he
+        rcases he with h1 | h2
+        · exact hRds e h1
+        · exact ⟨_, h2⟩
   obtain ⟨k, hk⟩ := hLive st.tick; exact hInd k st hLayout hPc hBase hk
+
+theorem combohash_poll_live_reads {env : MmioEnv 32} (baseReg : Reg) (hBaseNeA0 : .a0 ≠ baseReg)
+    (pcHead pcAnd pcBr pcExit : BitVec 32)
+    (hDec0 : boot0FetchDecode pcHead = some (2, ⟨.LW .a0 { base := baseReg, offset := .int64 12 }⟩))
+    (hDec1 : boot0FetchDecode pcAnd = some (2, ⟨.ANDI .a0 .a0 (.int64 1)⟩))
+    (hDec2 : boot0FetchDecode pcBr = some (2, ⟨.BEQ .a0 .x0 (.int64 (-4))⟩))
+    (hM0 : pcHead + 2#32 = pcAnd) (hM1 : pcAnd + 2#32 = pcBr)
+    (hBack : pcBr + (-4 : Int64).toBitVec.setWidth 32 = pcHead)
+    (hFall : pcBr + 2#32 = pcExit) (hAlH : pcHead.toNat % 2 = 0)
+    (hLive : CombohashDoneLiveness env) (st : MmioState 32)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hPc : st.mach.pc = pc64 pcHead)
+    (hBase : st.mach.data.regs.get baseReg = HW_COMBOHASH_BASE) :
+    ∃ (n : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)) (v : BitVec 32),
+      Boot0Steps env n st st' ∧ st'.mach.pc = pc64 pcExit ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
+      (∀ r, r ≠ .a0 → st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      st'.mmioLog = pfx ++ st.mmioLog ∧
+      v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) ∧
+      (∀ e ∈ pfx, ∃ rv, e = .read COMBOHASH_SFR_FR rv 32) :=
+  combohash_poll_live_core baseReg hBaseNeA0 pcHead pcAnd pcBr pcExit
+    hDec0 hDec1 hDec2 hM0 hM1 hBack hFall hAlH hLive st hLayout hPc hBase
+
+theorem combohash_poll_live {env : MmioEnv 32} (baseReg : Reg) (hBaseNeA0 : .a0 ≠ baseReg)
+    (pcHead pcAnd pcBr pcExit : BitVec 32)
+    (hDec0 : boot0FetchDecode pcHead = some (2, ⟨.LW .a0 { base := baseReg, offset := .int64 12 }⟩))
+    (hDec1 : boot0FetchDecode pcAnd = some (2, ⟨.ANDI .a0 .a0 (.int64 1)⟩))
+    (hDec2 : boot0FetchDecode pcBr = some (2, ⟨.BEQ .a0 .x0 (.int64 (-4))⟩))
+    (hM0 : pcHead + 2#32 = pcAnd) (hM1 : pcAnd + 2#32 = pcBr)
+    (hBack : pcBr + (-4 : Int64).toBitVec.setWidth 32 = pcHead)
+    (hFall : pcBr + 2#32 = pcExit) (hAlH : pcHead.toNat % 2 = 0)
+    (hLive : CombohashDoneLiveness env) (st : MmioState 32)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hPc : st.mach.pc = pc64 pcHead)
+    (hBase : st.mach.data.regs.get baseReg = HW_COMBOHASH_BASE) :
+    ∃ (n : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)) (v : BitVec 32),
+      Boot0Steps env n st st' ∧ st'.mach.pc = pc64 pcExit ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
+      (∀ r, r ≠ .a0 → st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      st'.mmioLog = pfx ++ st.mmioLog ∧
+      v &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read COMBOHASH_SFR_FR v 32) := by
+  obtain ⟨n, st', pfx, v, h1, h2, h3, h4, h5, h6, h7, _⟩ :=
+    combohash_poll_live_core baseReg hBaseNeA0 pcHead pcAnd pcBr pcExit
+      hDec0 hDec1 hDec2 hM0 hM1 hBack hFall hAlH hLive st hLayout hPc hBase
+  exact ⟨n, st', pfx, v, h1, h2, h3, h4, h5, h6, h7⟩
+
+theorem mmioStepExec_no_read (xs : List MmioStepSpec) (rf : RegFile 32) (l : List (MmioEvent 32))
+    (hL : ∀ a v w, MmioEvent.read a v w ∉ l) :
+    ∀ a v w, MmioEvent.read a v w ∉ (mmioStepExec xs rf l).2 := by
+  induction xs generalizing rf l with
+  | nil => exact hL
+  | cons hd rest ih =>
+    cases hd with
+    | alu _ _ op => exact ih _ l hL
+    | sw _ _ rs2 _ addr =>
+      apply ih rf (.write addr (rf.get rs2) 32 :: l)
+      intro a v w hm; simp only [List.mem_cons] at hm
+      rcases hm with hEq | hIn
+      · cases hEq
+      · exact hL a v w hIn
 
 theorem int_toBytes4_bytesU32LEAt (bs : List UInt8) (off : Nat) :
     Int.toBytes 4 (bytesU32LEAt bs off).toInt =

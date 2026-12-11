@@ -166,10 +166,14 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers LeanQbe.T
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_strict_sound
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_prehashed_implies_rfc8032
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_verify_strict_implies_rfc8032
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.outerWrapperContracts_nonvacuous
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashBase LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_sha256_compress_block_correct
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashDrivers LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_sha512_compress_blocks_correct
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sha512_finalize_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sha512_finalize_framed
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_combohash_drivers_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Rfc8032Bridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_rfc8032_obligation1_decompress
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Rfc8032Bridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw
 
 # Public end-to-end auditor entrypoint
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_verified_endToEnd
