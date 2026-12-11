@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -190,174 +191,59 @@ private def isMutablePtrCastTarget (tgt : QualType) : Bool :=
 private partial def exprHasMutablePtrCast : CppExpr → Bool
   | .reinterpretCast tgt sub | .cast tgt sub =>
     isMutablePtrCastTarget tgt || exprHasMutablePtrCast sub
-  | .staticCast _ sub | .sizeofExpr sub | .unary _ sub | .stdMove sub =>
-    exprHasMutablePtrCast sub
-  | .binary _ a b => exprHasMutablePtrCast a || exprHasMutablePtrCast b
-  | .ternary c t f =>
-    exprHasMutablePtrCast c || exprHasMutablePtrCast t || exprHasMutablePtrCast f
-  | .field b _ | .arrow b _ => exprHasMutablePtrCast b
-  | .index a i => exprHasMutablePtrCast a || exprHasMutablePtrCast i
-  | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as =>
-    as.any exprHasMutablePtrCast
-  | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
-    exprHasMutablePtrCast o || as.any exprHasMutablePtrCast
-  | .optSome _ v | .expErr _ _ v => exprHasMutablePtrCast v
-  | .expOk _ _ v? => v?.any exprHasMutablePtrCast
-  | .spanMake _ p l => exprHasMutablePtrCast p || exprHasMutablePtrCast l
-  | _ => false
+  | e => AstMap.anyExprChildren exprHasMutablePtrCast e
 
-private partial def lvalHasMutablePtrCast : CppLVal → Bool
-  | .var _ => false
-  | .deref p | .arrow p _ | .exprDot p _ => exprHasMutablePtrCast p
-  | .index a i => exprHasMutablePtrCast a || exprHasMutablePtrCast i
-  | .dot b _ => lvalHasMutablePtrCast b
+private def lvalHasMutablePtrCast (lv : CppLVal) : Bool :=
+  AstMap.anyLValExprs exprHasMutablePtrCast lv
 
-private partial def stmtHasMutablePtrCast : CppStmt → Bool
-  | .block ss => ss.any stmtHasMutablePtrCast
-  | .decl _ _ (.expr e) | .autoDecl _ _ e | .structBindDecl _ _ _ e =>
-    exprHasMutablePtrCast e
-  | .decl _ _ (.ctorArgs es) | .ctorDecl _ _ es | .retStmt es =>
-    es.any exprHasMutablePtrCast
-  | .assign lv _ e => lvalHasMutablePtrCast lv || exprHasMutablePtrCast e
-  | .incDec lv _ => lvalHasMutablePtrCast lv
-  | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-  | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e =>
-    exprHasMutablePtrCast e
-  | .callStmt tgts _ _ as =>
-    tgts.any (fun | .lval lv => lvalHasMutablePtrCast lv | _ => false) ||
-    as.any exprHasMutablePtrCast
-  | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-    exprHasMutablePtrCast c || stmtHasMutablePtrCast t ||
-    (e?.any stmtHasMutablePtrCast)
-  | .whileStmt c b | .doWhileStmt b c =>
-    exprHasMutablePtrCast c || stmtHasMutablePtrCast b
-  | .forStmt i? c? st? b =>
-    (i?.any stmtHasMutablePtrCast) || (c?.any exprHasMutablePtrCast) ||
-    (st?.any stmtHasMutablePtrCast) || stmtHasMutablePtrCast b
-  | .rangeFor _ _ r b => exprHasMutablePtrCast r || stmtHasMutablePtrCast b
-  | .switchStmt sc arms =>
-    exprHasMutablePtrCast sc ||
-    arms.any fun a => a.vals.any exprHasMutablePtrCast || a.body.any stmtHasMutablePtrCast
-  | .labelStmt _ inner => stmtHasMutablePtrCast inner
-  | _ => false
+private partial def stmtHasMutablePtrCast (s : CppStmt) : Bool :=
+  AstMap.anyStmtChildren exprHasMutablePtrCast lvalHasMutablePtrCast stmtHasMutablePtrCast s
 
 private def clsTagOfQual? (qt : QualType) : Option String :=
   match qt.stripRef.ty with
   | .structTag p _ | .unionTag p _ | .named p _ => p.getLast?
   | _ => none
 
-private partial def collectDirectCallStemsExpr : CppExpr → List String
-  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-  | .stdMove s | .field s _ | .arrow s _ => collectDirectCallStemsExpr s
-  | .unary _ s => ["#op"] ++ collectDirectCallStemsExpr s
-  | .binary _ a b | .index a b =>
-    ["#op"] ++ collectDirectCallStemsExpr a ++ collectDirectCallStemsExpr b
-  | .spanMake _ a b =>
-    collectDirectCallStemsExpr a ++ collectDirectCallStemsExpr b
-  | .ternary c t f =>
-    collectDirectCallStemsExpr c ++ collectDirectCallStemsExpr t ++ collectDirectCallStemsExpr f
-  | .call fn _ as =>
-    let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
-    [manglePath fn] ++ rawTok ++ as.flatMap collectDirectCallStemsExpr
-  | .methodCall o m as | .arrowMethodCall o m as =>
-    [m, s!"#meth:{m}"] ++ collectDirectCallStemsExpr o ++ as.flatMap collectDirectCallStemsExpr
-  | .callExpr o as =>
-    ["#op"] ++ collectDirectCallStemsExpr o ++ as.flatMap collectDirectCallStemsExpr
-  | .ctorCall ty as =>
-    let clsTok := match clsTagOfQual? ty with
-      | some c => [s!"#ctor:{c}", s!"#dtor:{c}"]
-      | none => []
-    clsTok ++ as.flatMap collectDirectCallStemsExpr
-  | .stdCall _ _ as | .tupleLit as => as.flatMap collectDirectCallStemsExpr
-  | .optSome _ v | .expErr _ _ v => collectDirectCallStemsExpr v
-  | .expOk _ _ v? => match v? with | some v => collectDirectCallStemsExpr v | none => []
-  | _ => []
+private partial def collectDirectCallStemsExpr (e : CppExpr) : List String :=
+  let own : List String := match e with
+    | .unary _ _ | .binary _ _ _ | .index _ _ | .callExpr _ _ => ["#op"]
+    | .call fn _ _ =>
+      let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
+      [manglePath fn] ++ rawTok
+    | .methodCall _ m _ | .arrowMethodCall _ m _ => [m, s!"#meth:{m}"]
+    | .ctorCall ty _ =>
+      match clsTagOfQual? ty with | some c => [s!"#ctor:{c}", s!"#dtor:{c}"] | none => []
+    | _ => []
+  AstMap.foldExprChildren (fun acc sub => acc ++ collectDirectCallStemsExpr sub) own e
 
 private partial def collectDirectCallStemsLVal : CppLVal → List String
-  | .var _ => []
-  | .deref p | .arrow p _ | .exprDot p _ => collectDirectCallStemsExpr p
   | .index a i => ["#op"] ++ collectDirectCallStemsExpr a ++ collectDirectCallStemsExpr i
-  | .dot b _ => collectDirectCallStemsLVal b
+  | lv => AstMap.foldLValExprs (fun acc e => acc ++ collectDirectCallStemsExpr e) [] lv
 
-private partial def collectDirectCallStemsStmt : CppStmt → List String
-  | .block ss => ss.flatMap collectDirectCallStemsStmt
-  | .decl ty _ (.expr e) =>
-    let dt := match clsTagOfQual? ty with | some c => [s!"#dtor:{c}"] | none => []
-    dt ++ collectDirectCallStemsExpr e
-  | .decl ty _ .zeroInit =>
-    match clsTagOfQual? ty with | some c => [s!"#ctor:{c}", s!"#dtor:{c}"] | none => []
-  | .autoDecl _ _ e | .structBindDecl _ _ _ e =>
-    collectDirectCallStemsExpr e
-  | .decl ty _ (.ctorArgs es) | .ctorDecl ty _ es =>
-    let ct := match clsTagOfQual? ty with
-      | some c => [s!"#ctor:{c}", s!"#dtor:{c}"]
-      | none => []
-    ct ++ es.flatMap collectDirectCallStemsExpr
-  | .retStmt es => es.flatMap collectDirectCallStemsExpr
-  | .assign lv _ e =>
-    ["#op"] ++ collectDirectCallStemsLVal lv ++ collectDirectCallStemsExpr e
-  | .incDec lv _ => collectDirectCallStemsLVal lv
-  | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-  | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e =>
-    collectDirectCallStemsExpr e
-  | .callStmt tgts fn _ as =>
-    let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
-    let tCalls := tgts.flatMap fun | .lval lv => collectDirectCallStemsLVal lv | _ => []
-    [manglePath fn] ++ rawTok ++ tCalls ++ as.flatMap collectDirectCallStemsExpr
-  | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-    collectDirectCallStemsExpr c ++ collectDirectCallStemsStmt t ++
-    (match e? with | some e => collectDirectCallStemsStmt e | none => [])
-  | .whileStmt c b | .doWhileStmt b c =>
-    collectDirectCallStemsExpr c ++ collectDirectCallStemsStmt b
-  | .forStmt i? c? st? b =>
-    (match i? with | some i => collectDirectCallStemsStmt i | none => []) ++
-    (match c? with | some c => collectDirectCallStemsExpr c | none => []) ++
-    (match st? with | some st => collectDirectCallStemsStmt st | none => []) ++
-    collectDirectCallStemsStmt b
-  | .rangeFor _ _ r b => collectDirectCallStemsExpr r ++ collectDirectCallStemsStmt b
-  | .switchStmt sc arms =>
-    collectDirectCallStemsExpr sc ++ arms.flatMap fun a =>
-      a.vals.flatMap collectDirectCallStemsExpr ++ a.body.flatMap collectDirectCallStemsStmt
-  | .labelStmt _ inner => collectDirectCallStemsStmt inner
-  | _ => []
+private partial def collectDirectCallStemsStmt (s : CppStmt) : List String :=
+  let own : List String := match s with
+    | .decl ty _ (.expr _) =>
+      match clsTagOfQual? ty with | some c => [s!"#dtor:{c}"] | none => []
+    | .decl ty _ .zeroInit | .decl ty _ (.ctorArgs _) | .ctorDecl ty _ _ =>
+      match clsTagOfQual? ty with | some c => [s!"#ctor:{c}", s!"#dtor:{c}"] | none => []
+    | .assign _ _ _ => ["#op"]
+    | .callStmt _ fn _ _ =>
+      let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
+      [manglePath fn] ++ rawTok
+    | _ => []
+  AstMap.foldStmtChildren
+    (fun acc e => acc ++ collectDirectCallStemsExpr e)
+    (fun acc lv => acc ++ collectDirectCallStemsLVal lv)
+    (fun acc st => acc ++ collectDirectCallStemsStmt st) own s
 
 private partial def exprHasBareThisEscape : CppExpr → Bool
   | .thisExpr => true
   | .arrow .thisExpr _ => false
   | .arrowMethodCall .thisExpr _ as => as.any exprHasBareThisEscape
-  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-  | .unary _ s | .stdMove s | .field s _ | .arrow s _ => exprHasBareThisEscape s
-  | .binary _ a b | .index a b | .spanMake _ a b =>
-    exprHasBareThisEscape a || exprHasBareThisEscape b
-  | .ternary c t f =>
-    exprHasBareThisEscape c || exprHasBareThisEscape t || exprHasBareThisEscape f
-  | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as =>
-    as.any exprHasBareThisEscape
-  | .methodCall o _ as | .arrowMethodCall o _ as | .callExpr o as =>
-    exprHasBareThisEscape o || as.any exprHasBareThisEscape
-  | .optSome _ v | .expErr _ _ v => exprHasBareThisEscape v
-  | .expOk _ _ v? => v?.any exprHasBareThisEscape
-  | _ => false
+  | e => AstMap.anyExprChildren exprHasBareThisEscape e
 
-private partial def stmtHasBareThisEscape : CppStmt → Bool
-  | .block ss => ss.any stmtHasBareThisEscape
-  | .decl _ _ (.expr e) | .autoDecl _ _ e | .structBindDecl _ _ _ e => exprHasBareThisEscape e
-  | .decl _ _ (.ctorArgs es) | .ctorDecl _ _ es | .retStmt es => es.any exprHasBareThisEscape
-  | .assign _ _ e | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
-  | .staticAssertStmt e _ | .tryStmt _ _ e | .tryVoidStmt e => exprHasBareThisEscape e
-  | .callStmt _ _ _ as => as.any exprHasBareThisEscape
-  | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-    exprHasBareThisEscape c || stmtHasBareThisEscape t || (e?.any stmtHasBareThisEscape)
-  | .whileStmt c b | .doWhileStmt b c => exprHasBareThisEscape c || stmtHasBareThisEscape b
-  | .forStmt i? c? st? b =>
-    (i?.any stmtHasBareThisEscape) || (c?.any exprHasBareThisEscape) ||
-    (st?.any stmtHasBareThisEscape) || stmtHasBareThisEscape b
-  | .rangeFor _ _ r b => exprHasBareThisEscape r || stmtHasBareThisEscape b
-  | .switchStmt sc arms =>
-    exprHasBareThisEscape sc ||
-    arms.any fun a => a.vals.any exprHasBareThisEscape || a.body.any stmtHasBareThisEscape
-  | .labelStmt _ inner => stmtHasBareThisEscape inner
-  | _ => false
+private partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
+  AstMap.anyStmtChildren exprHasBareThisEscape (fun _ => false) stmtHasBareThisEscape s
 
 /-- Pre-Pass 3 whole-unit scan detecting mutable pointer casts (`reinterpret_cast` / C-cast to
 non-const pointer) and propagating alias-promotion flags to `SymbolTable`. -/

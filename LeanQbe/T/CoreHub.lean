@@ -163,6 +163,7 @@ public import LeanQbe.T.Frontend.Hare.Surface.Parser
 public import LeanQbe.T.Frontend.Hare.Syntax
 public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Wf
+public import LeanQbe.T.Frontend.LexKit
 public import LeanQbe.T.Frontend.MiniRust.Compile
 public import LeanQbe.T.Frontend.MiniRust.CompileSound
 public import LeanQbe.T.Frontend.MiniRust.CompileSoundOps

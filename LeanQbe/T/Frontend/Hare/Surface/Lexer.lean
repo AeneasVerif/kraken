@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.Hare.Surface.Ast
+import LeanQbe.T.Frontend.LexKit
 public import Std.Data.HashSet
 
 /-!
@@ -72,28 +73,11 @@ private def hareAttributes : Std.HashSet String :=
   Std.HashSet.ofList
     ["fini", "init", "packed", "symbol", "test", "threadlocal", "undefined"]
 
-private def isIdentStart (c : Char) : Bool :=
-  ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || c == '_'
+open LeanQbe.T.Frontend.LexKit
+  (isIdentStart isIdentCont isHexDigit isOctDigit isBinDigit)
 
-private def isDigit (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '9'
-
-private def isIdentCont (c : Char) : Bool :=
-  isIdentStart c || isDigit c
-
-private def isHexDigit (c : Char) : Bool :=
-  isDigit c || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
-
-private def isOctDigit (c : Char) : Bool :=
-  '0' ≤ c && c ≤ '7'
-
-private def isBinDigit (c : Char) : Bool :=
-  c == '0' || c == '1'
-
-private def digitVal (c : Char) : Nat :=
-  if isDigit c then c.toNat - '0'.toNat
-  else if 'a' ≤ c && c ≤ 'f' then 10 + (c.toNat - 'a'.toNat)
-  else 10 + (c.toNat - 'A'.toNat)
+private abbrev isDigit := LeanQbe.T.Frontend.LexKit.isAsciiDigit
+private abbrev digitVal := LeanQbe.T.Frontend.LexKit.hexVal
 
 private structure LexState where
   chars : Array Char
