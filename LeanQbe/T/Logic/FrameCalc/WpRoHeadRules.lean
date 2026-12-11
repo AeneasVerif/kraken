@@ -352,7 +352,7 @@ theorem head_wpRo_stackalloc {ts : List Ty} {size align : Nat}
           (fun f cs xs => X f cs xs ⋆ region p size)
           (body p done) m_all) :
     WR (.stackalloc size align body k) := by
-  refine ⟨hok, fun p bs hal hlen m_all hm_eq done hdone => ?_⟩
+  refine ⟨hok, fun p bs hal hlen _hdisj m_all hm_eq done hdone => ?_⟩
   have hm_H : (H ⋆ bytes p bs) m_all :=
     Std.ExtHashMap.sep_mono (fun _ h => h ▸ hm) (fun _ h => h) hm_eq
   exact hbody p bs hal hlen m_all hm_H done hdone
@@ -390,7 +390,7 @@ theorem head_wpRo_stackalloc_direct {ts : List Ty} {size align : Nat}
           (fun f cs xs => X f cs xs ⋆ region p size)
           (body p done) m_all) :
     WR (.stackalloc size align body k) :=
-  ⟨hok, hbody⟩
+  ⟨hok, fun p bs hal hlen _hdisj => hbody p bs hal hlen⟩
 
 /-- Unroll a non-recursive single-block `.group` in `wpRo` (mirroring `wp_unroll_group`). -/
 theorem wpRo_unroll_group {ts : List Ty}
