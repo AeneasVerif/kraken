@@ -5,10 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModProofsGates
-public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Proofs
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.WfLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
@@ -1636,11 +1636,28 @@ theorem checkModWordMiter_wp (Γ : Env)
 
 /-! ## 6. Unified `wordAigAllEnv`, `ModuleOk`, & Arch-Free `wordAigAllUnit` -/
 
-/-- Unified specification environment covering all 36 functions of `wordAigAllMod` (both
-`check_word_aig` and `check_mod_word_miter`). -/
+/-- Unified specification environment covering all 24 functions of `wordAigAllMod`
+(9 shared core `wa_check_*` + 15 modular `mw_check_*` / `check_mod_word_miter`). -/
 @[expose] def wordAigAllEnv : Env :=
   fun name ps rs =>
     match name, ps, rs with
+    | "wa_check_and", [.bits 64, .bits 32, .bits 32, .bits 32], [.bits 64] => waCheckAndSpec
+    | "wa_check_xor", [.bits 64, .bits 32, .bits 32, .bits 32, .bits 32, .bits 32], [.bits 64] =>
+        waCheckXorSpec
+    | "wa_check_ite", [.bits 64, .bits 32, .bits 32, .bits 32, .bits 32, .bits 64], [.bits 64] =>
+        waCheckIteSpec
+    | "wa_check_fa", [.bits 64, .bits 32, .bits 32, .bits 32, .bits 32, .bits 64], [.bits 64] =>
+        waCheckFaSpec
+    | "wa_check_addsub", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        waCheckAddSubSpec
+    | "wa_check_cmp", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        waCheckCmpSpec
+    | "wa_check_eq", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        waCheckEqSpec
+    | "wa_check_shift", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        waCheckShiftSpec
+    | "wa_check_mul", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+        waCheckMulSpec
     | "mw_check_cec_wf", [.bits 64], [.bits 64] => mwCheckCecWfSpec
     | "mw_check_fn_span", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => mwCheckFnSpanSpec
     | "mw_check_pkg_table", [.bits 64, .bits 64, .bits 64], [.bits 64] => mwCheckPkgTableSpec
@@ -1671,10 +1688,19 @@ theorem checkModWordMiter_wp (Γ : Env)
     | "check_mod_word_miter",
         [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
         checkModWordMiterSpec
-    | n, p, r => wordAigEnv n p r
+    | _, _, _ => fun _ _ _ _ => False
 
 public theorem wordAigAllMod_acyclic : wordAigAllMod.checkAcyclic = true := by t_kernel_rfl
 
+public theorem waCheckAnd_wf : Fn.Wf waCheckAndFn := by t_wf_reify
+public theorem waCheckXor_wf : Fn.Wf waCheckXorFn := by t_wf_reify
+public theorem waCheckIte_wf : Fn.Wf waCheckIteFn := by t_wf_reify
+public theorem waCheckFa_wf : Fn.Wf waCheckFaFn := by t_wf_reify
+public theorem waCheckAddSub_wf : Fn.Wf waCheckAddSubFn := by t_wf_reify
+public theorem waCheckCmp_wf : Fn.Wf waCheckCmpFn := by t_wf_reify
+public theorem waCheckEq_wf : Fn.Wf waCheckEqFn := by t_wf_reify
+public theorem waCheckShift_wf : Fn.Wf waCheckShiftFn := by t_wf_reify
+public theorem waCheckMul_wf : Fn.Wf waCheckMulFn := by t_wf_reify
 public theorem mwCheckCecWf_wf : Fn.Wf mwCheckCecWfFn := by t_wf_reify
 public theorem mwCheckFnSpan_wf : Fn.Wf mwCheckFnSpanFn := by t_wf_reify
 public theorem mwCheckPkgTable_wf : Fn.Wf mwCheckPkgTableFn := by t_wf_reify
@@ -1695,7 +1721,17 @@ public theorem wordAigAllMod_fn_wf : ∀ fn ∈ wordAigAllMod.fns, fn.Wf := by
   intro fn hfn
   simp only [wordAigAllMod, wordAigAllFns, List.mem_append] at hfn
   rcases hfn with hOld | hNew
-  · exact wordAigMod_fn_wf fn hOld
+  · simp only [wordAigFns, List.mem_cons, List.not_mem_nil, or_false] at hOld
+    rcases hOld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact waCheckAnd_wf
+    · exact waCheckXor_wf
+    · exact waCheckIte_wf
+    · exact waCheckFa_wf
+    · exact waCheckAddSub_wf
+    · exact waCheckCmp_wf
+    · exact waCheckEq_wf
+    · exact waCheckShift_wf
+    · exact waCheckMul_wf
   · simp only [modWordFns, List.mem_cons, List.not_mem_nil, or_false] at hNew
     rcases hNew with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl
@@ -1721,8 +1757,7 @@ public theorem wordAigAllMod_ok : ModuleOk wordAigAllEnv wordAigAllMod :=
       simp only [wordAigAllMod, wordAigAllFns, List.mem_append] at h
       rcases h with hOld | hNew
       · simp only [wordAigFns, List.mem_cons, List.not_mem_nil, or_false] at hOld
-        rcases hOld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hOld with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact waCheckAnd_wp wordAigAllEnv xs m Q X hc
         · exact waCheckXor_wp wordAigAllEnv (fun _ _ _ _ h => h) xs m Q X hc
         · exact waCheckIte_wp wordAigAllEnv (fun _ _ _ _ h => h) xs m Q X hc
@@ -1732,22 +1767,6 @@ public theorem wordAigAllMod_ok : ModuleOk wordAigAllEnv wordAigAllMod :=
         · exact waCheckEq_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
         · exact waCheckShift_wp wordAigAllEnv (fun _ _ _ _ h => h) xs m Q X hc
         · exact waCheckMul_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
-        · exact waCheckAigWf_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckInSlots_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckRegSlots_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckOutSlots_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckSlotsIo_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-            (fun _ _ _ _ h => h) xs m Q X hc
-        · exact waCheckWireLo_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckWireHi_wp wordAigAllEnv xs m Q X hc
-        · exact waCheckWireOp_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
-        · exact waCheckGateHi_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-            (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
-        · exact waCheckGateLo_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-            (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
-        · exact waCheckGateOp_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
-        · exact checkWordAig_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-            (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc
       · simp only [modWordFns, List.mem_cons, List.not_mem_nil, or_false] at hNew
         rcases hNew with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl
@@ -1772,8 +1791,8 @@ public theorem wordAigAllMod_ok : ModuleOk wordAigAllEnv wordAigAllMod :=
         · exact checkModWordMiter_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc)
 
-/-- Unified arch-free verified `QbeUnit` serving BOTH `check_word_aig` (`WAG1/WRD1/WAW1`) and
-`check_mod_word_miter` (`W2AG/CEC2/MWW1`) inside ONE single verified x86-64 image. -/
+/-- Arch-free verified `QbeUnit` serving `check_mod_word_miter` (`W2AG/CEC2/MWW1`) inside ONE
+single verified x86-64 image. -/
 @[expose] def wordAigAllUnit : QbeUnit :=
   ⟨wordAigAllMod, wordAigAllEnv, wordAigAllMod_ok⟩
 
