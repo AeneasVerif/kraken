@@ -40,7 +40,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d
   | .div d | .idiv d | .xchg d _ => d.usedLabels
   | .cmovcc _ _ m | .adcx _ m | .adox _ m | .mulx _ _ m
-  | .tzcnt _ m | .lzcnt _ m | .bsr _ m | .popcnt _ m
+  | .tzcnt _ m | .lzcnt _ m | .bsf _ m | .bsr _ m | .popcnt _ m
   | .shlx _ m _ | .shrx _ m _ | .sarx _ m _ => m.usedLabels
   | .rorx _ m i => m.usedLabels ++ i.usedLabels
   | .imul d m o => (d.elim [] RegOrMem.usedLabels) ++ m.usedLabels ++ o.usedLabels

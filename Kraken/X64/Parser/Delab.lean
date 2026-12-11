@@ -654,6 +654,7 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.adox   _ _ _ => delabRmRegOp "adox"   aw
   | Operation.tzcnt  _ _ _ => delabRmRegOp "tzcnt"  aw
   | Operation.lzcnt  _ _ _ => delabRmRegOp "lzcnt"  aw
+  | Operation.bsf    _ _ _ => delabRmRegOp "bsf"    aw
   | Operation.bsr    _ _ _ => delabRmRegOp "bsr"    aw
   | Operation.popcnt _ _ _ => delabRmRegOp "popcnt" aw
   -- Conditional move

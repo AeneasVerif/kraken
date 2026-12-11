@@ -184,6 +184,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .bswap dst => s!"bswap {dst}"
   | .tzcnt dst src => s!"tzcnt {dst}, {src.toStr addr_w}"
   | .lzcnt dst src => s!"lzcnt {dst}, {src.toStr addr_w}"
+  | .bsf dst src => s!"bsf {dst}, {src.toStr addr_w}"
   | .bsr dst src => s!"bsr {dst}, {src.toStr addr_w}"
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"

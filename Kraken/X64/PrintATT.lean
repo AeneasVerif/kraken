@@ -117,6 +117,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .bswap d => s!"bswap {reg d}"
   | .tzcnt d x => s!"tzcnt {rm aw x}, {reg d}"
   | .lzcnt d x => s!"lzcnt {rm aw x}, {reg d}"
+  | .bsf d x => s!"bsf {rm aw x}, {reg d}"
   | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
   | .btc d x => two "btc" (operand aw x) (rm aw d)
