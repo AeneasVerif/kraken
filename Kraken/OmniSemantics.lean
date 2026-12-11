@@ -156,19 +156,3 @@ theorem Kraken.CallSpec.of_label? {Instr Const Data : Type}
   dsimp only [Kraken.CallSpec]
   rw [hget]
   exact hspec s hs
-
-theorem Kraken.CallSpec.of_infix {Instr Const Data : Type}
-    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop}
-    {p sub : Kraken.Program Instr Const} [Kraken.WellFormedLayout p]
-    {k : Nat} {entry : Kraken.Label} {ra : Int64}
-    {Pre : Data → Prop} {Post : Data → Data → Prop}
-    (hk : sub.IsInfixAt p k) (h0 : 0 < sub.length) (hd : sub[0] = .label entry)
-    (hspec : ∀ s : Data, Pre s →
-      Eventually (step p.toExecutable) (fun st => st.pc = ra ∧ Post s st.data)
-        ⟨s, p.toExecutable.addrOf k⟩) :
-    Kraken.CallSpec step p ra Pre Post (some entry)
-      (Kraken.Program.mem_labels_of_infix hk h0 hd) := by
-  have hlbl := Kraken.label?_of_infix hk h0 hd
-  rw [Nat.add_zero] at hlbl
-  exact Kraken.CallSpec.of_label? hlbl hspec

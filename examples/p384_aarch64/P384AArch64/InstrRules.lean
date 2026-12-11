@@ -87,10 +87,10 @@ theorem step_ldr_reg {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-    AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Effects.All]
+    AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, bv64_ofInt_signed_add]
   exact load64_word hmem (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_ldr_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {dst : XReg} {off : Int64} {val : BitVec 64} {R : DataMem → Prop}
@@ -104,11 +104,11 @@ theorem step_ldr_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-    AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Effects.All]
+    AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, sp_align_cond_false hsp,
     Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed_add]
   exact load64_word hmem (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_ldr_sp_post {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {dst : XReg} {off : Int64} {val : BitVec 64} {R : DataMem → Prop}
@@ -124,11 +124,11 @@ theorem step_ldr_sp_post {L : Labels} {prog : Program} [WellFormedLayout prog] {
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
     AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
-    Reg64s.setRegOrSp, Effects.All]
+    Reg64s.setRegOrSp, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, sp_align_cond_false hsp,
     Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed, bv64_ofInt_signed_add]
   exact load64_word hmem (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_str_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {src : XReg} {off : Int64} {old : BitVec 64} {R : DataMem → Prop}
@@ -143,7 +143,7 @@ theorem step_str_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, AddrExpr.interpStore,
-    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Effects.All]
+    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Kraken.Effects.All]
   simp only [getRegOrSp_w64, getRegOrZr_w64, Reg64s.getRegOrSp64, Reg64s.getRegOrZr64,
     sp_align_cond_false hsp, Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed_add]
   exact store64_word hmem (hk _ (storeInt_word hmem))
@@ -160,11 +160,11 @@ theorem step_ldp_reg {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Effects.All]
+    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, bv64_ofInt_signed_add]
   refine load64_word (by ecancel using hmem) ?_
   exact load64_word (by ecancel using hmem) (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_ldp_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {d1 d2 : XReg} {off : Int64} {v1 v2 : BitVec 64} {R : DataMem → Prop}
@@ -179,12 +179,12 @@ theorem step_ldp_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Effects.All]
+    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, sp_align_cond_false hsp,
     Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed_add]
   refine load64_word (by ecancel using hmem) ?_
   exact load64_word (by ecancel using hmem) (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_ldp_sp_post {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {d1 d2 : XReg} {off : Int64} {v1 v2 : BitVec 64} {R : DataMem → Prop}
@@ -200,12 +200,12 @@ theorem step_ldp_sp_post {L : Labels} {prog : Program} [WellFormedLayout prog] {
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
     AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Reg64s.setRegOrSp,
-    MemWidth.bytesv, Effects.All]
+    MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, sp_align_cond_false hsp,
     Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed, bv64_ofInt_signed_add]
   refine load64_word (by ecancel using hmem) ?_
   exact load64_word (by ecancel using hmem) (by
-    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All] using hk)
+    simpa only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All] using hk)
 
 theorem step_stp_reg {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     {s1 s2 base : XReg} {off : Int64} {old1 old2 : BitVec 64} {R : DataMem → Prop}
@@ -221,7 +221,7 @@ theorem step_stp_reg {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Effects.All]
+    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, getRegOrZr_w64, Reg64s.getRegOrSp64, Reg64s.getRegOrZr64,
     bv64_ofInt_signed_add]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
@@ -243,7 +243,7 @@ theorem step_stp_sp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Effects.All]
+    AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, getRegOrZr_w64, Reg64s.getRegOrSp64, Reg64s.getRegOrZr64,
     sp_align_cond_false hsp, Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed_add]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
@@ -268,7 +268,7 @@ theorem step_stp_sp_pre {L : Labels} {prog : Program} [WellFormedLayout prog] {k
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
     AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Reg64s.setRegOrSp,
-    MemWidth.bytesv, Effects.All]
+    MemWidth.bytesv, Kraken.Effects.All]
   simp only [getRegOrSp_w64, getRegOrZr_w64, Reg64s.getRegOrSp64, Reg64s.getRegOrZr64,
     sp_align_cond_false hsp, Bool.false_eq_true, ↓reduceIte, bv64_ofInt_signed_add]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
@@ -290,7 +290,7 @@ theorem step_add_imm {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Kraken.Effects.All]
   simp only [getRegOrSp_w64, bv64_ofInt_int64, hv]
   exact hk
 
@@ -307,7 +307,7 @@ theorem step_sub_imm {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Kraken.Effects.All]
   simp only [getRegOrSp_w64, bv64_ofInt_int64, hv]
   exact hk
 
@@ -322,7 +322,7 @@ theorem step_adrp {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All]
   rw [Kraken.Labels.label!_of_label? hlbl, bv64_ofInt_int64]
   exact hk
 
@@ -340,7 +340,7 @@ theorem step_add_lo12 {L : Labels} {prog : Program} [WellFormedLayout prog] {k :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Kraken.Labels.label!_of_label? hlbl, bv64_ofInt_int64, hv]
   have hlo : (Int64.ofNat (laddr.toBitVec &&& 0xFFF#64).toNat).toBitVec = laddr.toBitVec &&& 0xFFF#64 := by
     change BitVec.ofNat 64 (laddr.toBitVec &&& 0xFFF#64).toNat = laddr.toBitVec &&& 0xFFF#64
@@ -362,7 +362,7 @@ theorem step_orr_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2]
   exact hk
 
@@ -380,7 +380,7 @@ theorem step_orn_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2]
   exact hk
 
@@ -398,7 +398,7 @@ theorem step_and_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2]
   exact hk
 
@@ -414,7 +414,7 @@ theorem step_and_ri {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Kraken.Effects.All]
   simp only [getRegOrZr_w64, bv64_ofInt_int64, hv]
   exact hk
 
@@ -430,7 +430,7 @@ theorem step_orr_ri {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Kraken.Effects.All]
   simp only [getRegOrZr_w64, bv64_ofInt_int64, hv]
   exact hk
 
@@ -444,7 +444,7 @@ theorem step_movz {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   rw [bv64_ofInt_int64]
   exact hk
 
@@ -458,7 +458,7 @@ theorem step_movn {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   rw [bv64_ofInt_int64]
   exact hk
 
@@ -477,7 +477,7 @@ theorem step_ands_i {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Effects.All]
+    RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w64, bv64_ofInt_int64, hv, hr']
   exact hk _ rfl
 
@@ -498,7 +498,7 @@ theorem step_subs_imm {L : Labels} {prog : Program} [WellFormedLayout prog] {k :
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
     RegWidth.bits, MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    StatusFlags.subs, StatusFlags.from_result, Effects.All]
+    StatusFlags.subs, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrSp_w64, bv64_ofInt_int64, hv, hr']
   exact hk _ rfl
 
@@ -521,7 +521,7 @@ theorem step_adds_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
     MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    StatusFlags.adds, StatusFlags.from_result, Effects.All]
+    StatusFlags.adds, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w64, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2]
   exact hk _ _ _ rfl rfl (adds64_c_eq _ _)
 
@@ -542,7 +542,7 @@ theorem step_adcs_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk _ _ _ rfl (adcs64_c_eq _ _ sf.c)
 
@@ -563,7 +563,7 @@ theorem step_adc_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk _ _ rfl (adcs64_c_eq _ _ sf.c)
 
@@ -585,7 +585,7 @@ theorem step_subs_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp,
     MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    StatusFlags.subs, StatusFlags.from_result, Effects.All]
+    StatusFlags.subs, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w64, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2]
   exact hk _ _ _ rfl (subs64_c_eq _ _)
 
@@ -608,7 +608,7 @@ theorem step_sbcs_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk _ _ _ rfl rfl (sbcs64_c_eq _ _ sf.c)
 
@@ -629,7 +629,7 @@ theorem step_sbc_rr {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk _ _ rfl (sbcs64_c_eq _ _ sf.c)
 
@@ -646,7 +646,7 @@ theorem step_mul {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, getRegOrZr64_xzr, BitVec.add_zero, hv1, hv2]
   exact hk
 
@@ -665,7 +665,7 @@ theorem step_umulh {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Na
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegWidth.bits,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk
 
@@ -681,7 +681,7 @@ theorem step_ubfm_lsl32 {L : Labels} {prog : Program} [WellFormedLayout prog] {k
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv]
   have heq : evalUBFM (w := .W64) v 32 31 = v <<< 32 := by
     dsimp only [evalUBFM, BitVec.take, RegWidth.bits, MemWidth.bits]; grind
@@ -700,7 +700,7 @@ theorem step_ubfm_lsr32 {L : Labels} {prog : Program} [WellFormedLayout prog] {k
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv]
   have heq : evalUBFM (w := .W64) v 32 63 = v >>> 32 := by
     dsimp only [evalUBFM, BitVec.take, RegWidth.bits, MemWidth.bits]; grind
@@ -720,7 +720,7 @@ theorem step_extr1 {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Na
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegWidth.bits,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk
 
@@ -737,7 +737,7 @@ theorem step_csel {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk
 
@@ -754,7 +754,7 @@ theorem step_csinc {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Na
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, RegWidth.bits,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk
 
@@ -771,7 +771,7 @@ theorem step_csinv {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Na
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Kraken.Effects.All]
   simp only [getRegOrZr_w64, hv1, hv2]
   exact hk
 
@@ -784,7 +784,7 @@ theorem step_ret {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
     (hk : post ⟨⟨r, vr, sf, dm⟩, ra⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, BitVec.signed, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, BitVec.signed, Kraken.Effects.All]
   simp only [getRegOrZr_w64, Reg64s.getRegOrZr64, Reg64s.getXReg, hlr]
   have hra : Int64.ofInt ra.toBitVec.toInt = ra := by
     apply Int64.toBitVec_inj.mp
@@ -802,7 +802,7 @@ theorem step_b_label {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨s, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Effects.All]
+    ConstExpr.interp!, Kraken.Effects.All]
   rw [Kraken.Labels.label!_of_label? hlbl]
   exact hk
 
@@ -816,7 +816,7 @@ theorem step_bl_label {L : Labels} {prog : Program} [WellFormedLayout prog] {k :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+    ConstExpr.interp!, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All]
   rw [Kraken.Labels.label!_of_label? hlbl, bv64_ofInt_int64]
   exact hk
 
@@ -832,7 +832,7 @@ theorem step_cbnz_label {L : Labels} {prog : Program} [WellFormedLayout prog] {k
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Effects.All]
+    ConstExpr.interp!, Kraken.Effects.All]
   simp only [getRegOrZr_w64, Reg64s.getRegOrZr64, show (0 : BitVec 64) = 0#64 from rfl]
   by_cases h0 : (r.getXReg reg).toBitVec = 0#64
   · simp only [h0, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
@@ -852,7 +852,7 @@ theorem step_movz_w32 {L : Labels} {prog : Program} [WellFormedLayout prog] {k :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!, RegWidth.bits,
-    MovShift.toNat, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Effects.All]
+    MovShift.toNat, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Kraken.Effects.All]
   simpa only [BitVec.shiftLeft_zero] using hk
 
 theorem step_add_imm_w32 {L : Labels} {prog : Program} [WellFormedLayout prog] {k : Nat}
@@ -869,7 +869,7 @@ theorem step_add_imm_w32 {L : Labels} {prog : Program} [WellFormedLayout prog] {
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!,
-    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    RegWidth.bits, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   simp only [getRegOrSp_w32, Reg64s.getRegOrSp64, hv]
   exact hk
 
@@ -891,7 +891,7 @@ theorem step_subs_rr_w32 {L : Labels} {prog : Program} [WellFormedLayout prog] {
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ShiftRegExpr.interp, RegWidth.bits,
     MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    StatusFlags.subs, StatusFlags.from_result, Effects.All]
+    StatusFlags.subs, StatusFlags.from_result, Kraken.Effects.All]
   simp only [getRegOrZr_w32, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, hv1, hv2, hr']
   refine hk _ ?_
   have hsub (a b : BitVec 32) : (a - b == BitVec.zero 32) = (a == b) := by
@@ -912,7 +912,7 @@ theorem step_tbz_w32 {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, RegWidth.bits, Effects.All]
+    ConstExpr.interp!, RegWidth.bits, Kraken.Effects.All]
   simp only [getRegOrZr_w32, Reg64s.getRegOrZr64]
   cases hb : ((r.getXReg reg).toBitVec.take 32).getLsbD bit
   · simp only [beq_self_eq_true, ↓reduceIte, Kraken.Labels.label!_of_label? hlbl]
@@ -930,7 +930,7 @@ theorem step_movi_zero {L : Labels} {prog : Program} [WellFormedLayout prog] {k 
       ⟨⟨r, vr.set dst 0#128, sf, dm⟩, prog.toExecutable.addrOf (k + 1)⟩) :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, MachineData.setVReg, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, MachineData.setVReg, Kraken.Effects.All]
   have h0 : MoviOp.eval (.byte .W128 0) = 0#128 := by decide
   rw [h0]
   exact hk
@@ -947,7 +947,7 @@ theorem step_dup_2d {L : Labels} {prog : Program} [WellFormedLayout prog] {k : N
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, VecDupArrange.eval,
-    MachineData.setVReg, Effects.All]
+    MachineData.setVReg, Kraken.Effects.All]
   simp only [getRegOrZr_w64, Reg64s.getRegOrZr64, hv]
   exact hk
 
@@ -964,7 +964,7 @@ theorem step_bit_16b {L : Labels} {prog : Program} [WellFormedLayout prog] {k : 
     (hmask : vr.get mask = vm := by simp_vreg_fast; rfl) :
     Eventually (step1 prog.toExecutable L) post ⟨⟨r, vr, sf, dm⟩, prog.toExecutable.addrOf k⟩ := by
   refine step_at hd ?_
-  dsimp only [Directive.interp, Instr.interp, Operation.interp, MachineData.setVReg, Effects.All]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp, MachineData.setVReg, Kraken.Effects.All]
   rw [hdst, hsrc, hmask]
   exact hk
 
@@ -985,12 +985,12 @@ theorem step_ld1_1_2d_post {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    loadVecList, Effects.All]
+    loadVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_mul, BitVec.ofNat_eq_ofNat, BitVec.add_zero]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, applyVecPostIndex,
-    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   rw [hbase, hr0]
   exact hk
 
@@ -1014,17 +1014,17 @@ theorem step_ld1_2_2d_post {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    loadVecList, Effects.All]
+    loadVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_add, Nat.reduceAdd, Nat.zero_mul, Nat.one_mul,
     Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes,
-    MemWidth.bytesv, MemWidth.bytes, Effects.All]
+    MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, applyVecPostIndex,
-    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   rw [hbase, hr0, hr1]
   exact hk
 
@@ -1055,25 +1055,25 @@ theorem step_ld1_4_2d_post {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    loadVecList, Effects.All]
+    loadVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_add, Nat.reduceAdd, Nat.zero_mul, Nat.one_mul,
     Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes,
-    MemWidth.bytesv, MemWidth.bytes, Effects.All]
+    MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes,
-    MemWidth.bytesv, MemWidth.bytes, Effects.All]
+    MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes,
-    MemWidth.bytesv, MemWidth.bytes, Effects.All]
+    MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine load64_word (by ecancel using hmem) ?_
   refine load64_word (by ecancel using hmem) ?_
   dsimp only [MachineData.setVReg, loadVecList, applyVecPostIndex,
-    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   rw [hbase, hr0, hr1, hr2, hr3]
   exact hk
 
@@ -1093,11 +1093,11 @@ theorem step_st1_1_2d_none {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    storeVecList, Effects.All]
+    storeVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_mul, BitVec.ofNat_eq_ofNat, BitVec.add_zero]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
   refine store64_word_ec (by ecancel using hm1) fun hm2 => ?_
-  dsimp only [storeVecList, applyVecPostIndex, Effects.All]
+  dsimp only [storeVecList, applyVecPostIndex, Kraken.Effects.All]
   subst hval0
   exact hk _ (by ecancel using hm2)
 
@@ -1123,15 +1123,15 @@ theorem step_st1_2_2d_none {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    storeVecList, Effects.All]
+    storeVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_add, Nat.reduceAdd, Nat.zero_mul, Nat.one_mul,
     Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
   refine store64_word_ec (by ecancel using hm1) fun hm2 => ?_
-  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Effects.All]
+  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine store64_word_ec (by ecancel using hm2) fun hm3 => ?_
   refine store64_word_ec (by ecancel using hm3) fun hm4 => ?_
-  dsimp only [storeVecList, applyVecPostIndex, Effects.All]
+  dsimp only [storeVecList, applyVecPostIndex, Kraken.Effects.All]
   subst hval0; subst hval1
   exact hk _ (by ecancel using hm4)
 
@@ -1171,22 +1171,22 @@ theorem step_st1_4_2d_post {L : Labels} {prog : Program} [WellFormedLayout prog]
   refine step_at hd ?_
   dsimp only [Directive.interp, Instr.interp, Operation.interp, checkBaseSPAlignment,
     VecListCount.toNat, VecArrange.bytes, VecArrange.width, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes,
-    storeVecList, Effects.All]
+    storeVecList, Kraken.Effects.All]
   simp only [getRegOrSp_w64, Reg64s.getRegOrSp64, Nat.zero_add, Nat.reduceAdd, Nat.zero_mul, Nat.one_mul,
     Nat.reduceMul, BitVec.ofNat_eq_ofNat, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
   refine store64_word_ec (by ecancel using hmem) fun hm1 => ?_
   refine store64_word_ec (by ecancel using hm1) fun hm2 => ?_
-  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Effects.All]
+  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine store64_word_ec (by ecancel using hm2) fun hm3 => ?_
   refine store64_word_ec (by ecancel using hm3) fun hm4 => ?_
-  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Effects.All]
+  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine store64_word_ec (by ecancel using hm4) fun hm5 => ?_
   refine store64_word_ec (by ecancel using hm5) fun hm6 => ?_
-  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Effects.All]
+  dsimp only [storeVecList, VecArrange.width, VecArrange.bytes, VecWidth.bytes, MemWidth.bytesv, MemWidth.bytes, Kraken.Effects.All]
   refine store64_word_ec (by ecancel using hm6) fun hm7 => ?_
   refine store64_word_ec (by ecancel using hm7) fun hm8 => ?_
   dsimp only [storeVecList, applyVecPostIndex,
-    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Effects.All]
+    MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64, Kraken.Effects.All]
   subst hbase; subst hval0; subst hval1; subst hval2; subst hval3
   exact hk _ (by ecancel using hm8)
 

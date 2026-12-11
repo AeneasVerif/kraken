@@ -1,7 +1,6 @@
 module
 
 import Kraken.ForLean
-public import Kraken.Data.List.Infix
 public import Lean.ToExpr
 
 @[expose] public section
@@ -693,11 +692,6 @@ theorem Program.mem_labels_of_getElem? {p : Program Instr Const} {j : Nat} {l : 
     (hd : p[j]? = some (.label l)) : l ∈ p.labels :=
   List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hd, rfl⟩
 
-theorem Program.mem_labels_of_infix {p sub : Program Instr Const} {k : Nat} {l : Label}
-    (hk : sub.IsInfixAt p k) (h0 : 0 < sub.length) (hd : sub[0] = .label l) :
-    l ∈ p.labels :=
-  Program.mem_labels_of_getElem? (hk.getElem?_eq h0 hd)
-
 private theorem findIdx?_eq_of_unique_label {p : Program Instr Const}
     (hnodup : p.labels.Nodup) {j : Nat} {l : Label} (hd : p[j]? = some (.label l)) :
     p.findIdx? (·.isLabel l) = some j := by
@@ -730,11 +724,5 @@ theorem label?_of_getElem? {p : Program Instr Const} [layout : WellFormedLayout 
     {j : Nat} {l : Label} (hd : p[j]? = some (.label l)) :
     p.toExecutable.labels.label? l = some (p.toExecutable.addrOf j) :=
   label?_eq_some_addrOf (findIdx?_eq_of_unique_label layout.unique_labels hd)
-
-theorem label?_of_infix {p sub : Program Instr Const} [WellFormedLayout p]
-    {k i : Nat} {l : Label} (hk : sub.IsInfixAt p k) (hi : i < sub.length)
-    (hd : sub[i] = .label l) :
-    p.toExecutable.labels.label? l = some (p.toExecutable.addrOf (k + i)) :=
-  label?_of_getElem? (hk.getElem?_eq hi hd)
 
 end Kraken

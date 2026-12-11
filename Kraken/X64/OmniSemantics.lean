@@ -161,7 +161,7 @@ theorem Eventually.mono_of_zeroSizePrefix {L : Labels} {p q : Program}
       dsimp only [step1, Executable.step] at hstep
       letI := L
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
-          Directives.interp, Effects.All] at hstep
+          Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
