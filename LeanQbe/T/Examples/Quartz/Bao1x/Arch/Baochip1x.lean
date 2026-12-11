@@ -509,11 +509,10 @@ def qBaochip1xSiliconWrap : QSeqModule Baochip1xSiliconWrapIn Baochip1xState Bao
 theorem baochip1xCoreStepFn_wf : QFns.Wf baochip1xCoreStepFn := by
   intro var1 var2 fn1 fn2
   dsimp only [baochip1xCoreStepFn]
-  refine FastWf.QFnsRel.bindClosed DbusAxi.dbusAxiFullOut_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed Debug.debugAclkMooreOut_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qCramAxiSoc_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qVexRiscvCore_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed stepVexCacheSramsFn_wf fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed5
+    DbusAxi.dbusAxiFullOut_wf Debug.debugAclkMooreOut_wf qCramAxiSoc_wf.1
+    qVexRiscvCore_wf.1 stepVexCacheSramsFn_wf
+    fun _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
 /-- O(1) modular `.Wf` certificate for `qBaochip1x` (`11,548` FF, `<= std3`). -/

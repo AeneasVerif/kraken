@@ -536,20 +536,16 @@ def stepCramAxiSocAclkNeg (st : CramAxiSocState.interp) (inp : CramAxiSocIn.inte
 
 /-! ## 6. Modular `.Wf` Certificate (`<= std3`) -/
 
-set_option maxHeartbeats 800000 in
 /-- Modular `.Wf` proof composing all `7` pre-verified child `*_wf` certificates
-via `FastWf.QFnsRel.bindClosed` (`<= std3`). -/
+via batched `FastWf.QFnsRel.bindClosed7` (`<= std3`). -/
 theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine ⟨?_, QSeqModule.wf_bads_nil⟩
   intro var1 var2 fn1 fn2
   dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  refine FastWf.QFnsRel.bindClosed qAxiCrossbar_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed crossbarAsyncRstFn_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qAxiAxilAdapter_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qFdreCosim_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qRam1024x32Unmasked_wf.1 fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed csrBridgeFn_wf fun _ _ => ?_
-  refine FastWf.QFnsRel.bindClosed qCsrSubsys_wf.1 fun _ _ => ?_
+  refine FastWf.QFnsRel.bindClosed7
+    qAxiCrossbar_wf.1 crossbarAsyncRstFn_wf qAxiAxilAdapter_wf.1 qFdreCosim_wf.1
+    qRam1024x32Unmasked_wf.1 csrBridgeFn_wf qCsrSubsys_wf.1
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   fast_quartz_wf
 
 end
