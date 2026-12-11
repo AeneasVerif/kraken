@@ -660,6 +660,7 @@ public import LeanQbe.T.Examples.Cec.MulCutNative.LinkSpec
 public import LeanQbe.T.Examples.Cec.MulCutNative.Program
 public import LeanQbe.T.Examples.Cec.MulCutNative.Proofs
 public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
+public import LeanQbe.T.Examples.Cec.NativeWpProofKit
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Cec.Netlist.AigLowerCore
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
