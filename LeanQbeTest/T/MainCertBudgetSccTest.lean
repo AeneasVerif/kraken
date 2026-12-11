@@ -61,7 +61,8 @@ def fnF : Fn := tqbe $f(%n:l) -> l {
   }
 }
 
-/-- Heavy mutually recursive `fnG(n)` (`9` live values across call → `effFrame + raBytes = 80`). -/
+/-- Heavy mutually recursive `fnG(n)` (`9` `add %n, k` values rematerialized from `1` spilled `%n`
+across call → `effFrame + raBytes = 16`, given non-uniform budget `maxFrame = 80`). -/
 def fnG : Fn := tqbe $g(%n:l) -> l {
   %c =b ceql %n, 0
   jnz %c, {
@@ -112,7 +113,7 @@ def fnTopB : Fn := tqbe $topB(%n:l) -> l {
   ret %r
 }
 
--- Verify exact compiled frame sizes (`8`, `16`, `80`, `16`, `16`).
+-- Verify exact compiled frame sizes (`8`, `16`, `16`, `16`, `16`).
 splice_module_hints cycHints litmusTarget.toIsa LegalTarget.aarch64
   [fnInc1B, fnF, fnG, fnH, fnTopB]
 
@@ -120,7 +121,7 @@ splice_module_hints cycHints litmusTarget.toIsa LegalTarget.aarch64
   | [h0, h1, h2, h3, h4] =>
       compiledFrameBytes fnInc1B h0 == 8 &&
       compiledFrameBytes fnF h1 == 16 &&
-      compiledFrameBytes fnG h2 == 80 &&
+      compiledFrameBytes fnG h2 == 16 &&
       compiledFrameBytes fnH h3 == 16 &&
       compiledFrameBytes fnTopB h4 == 16
   | _ => false
@@ -353,14 +354,14 @@ compile_linked_budget_scc! minEntryIsoCert litmusTarget litmusLayout LegalTarget
 
 theorem minEntryIsoCert_inc1B_bound : minEntryIsoCert.bound "inc1B" = 0 := by rfl
 theorem minEntryIsoCert_ext32_bound : minEntryIsoCert.bound "ext32" = 32 := by rfl
--- Fails closed if `fnG` (`effFrame + raBytes = 80`) is given `maxFrame = 72 < 80`.
+-- Fails closed if `fnG` (`effFrame + raBytes = 16`) is given `maxFrame = 8 < 16`.
 #guard (compileModuleBudgetRec litmusTarget.toIsa LegalTarget.aarch64
   litmusTarget.frame.raBytes [] [] 0 256
-  [⟨fnF, 16, 16⟩, ⟨fnG, 72, 72⟩, ⟨fnH, 16, 16⟩]
+  [⟨fnF, 16, 16⟩, ⟨fnG, 8, 8⟩, ⟨fnH, 16, 16⟩]
   (match cycHints with | [_, h1, h2, h3, _] => [h1, h2, h3] | _ => [])).toOption.isNone
 #guard (evalLinkedBudgetSccChunks litmusTarget.toIsa LegalTarget.aarch64
   (Spill.hints litmusTarget.toIsa) litmusTarget.frame.raBytes [] [] [] 0
-  [⟨fnF, 16, 16⟩, ⟨fnG, 72, 72⟩, ⟨fnH, 16, 16⟩] 2 256 0).toOption.isNone
+  [⟨fnF, 16, 16⟩, ⟨fnG, 8, 8⟩, ⟨fnH, 16, 16⟩] 2 256 0).toOption.isNone
 
 -- Fails closed if `fnSibA` (`16 + 32 = 48`) is given `minEntry = 40 < 48` below `ext32`.
 #guard (evalLinkedBudgetSccChunks litmusTarget.toIsa LegalTarget.aarch64

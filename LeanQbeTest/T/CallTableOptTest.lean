@@ -113,6 +113,7 @@ def hasCallTableFlat {rs : List Ty} : TFlat rs → Bool
   | .jnz _ t e => hasCallTableFlat t || hasCallTableFlat e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasCallTableBlocks bodies || hasCallTableFlat k
+  | .stackalloc _ _ _ body k => hasCallTableFlat body || hasCallTableFlat k
 
 def hasCallTableBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => false

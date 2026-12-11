@@ -48,6 +48,8 @@ def countLoopLets (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsB (inLoop || isLp) bodies + countLoopLets inLoop k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLets inLoop k
+  | .stackalloc _ _ _ body k => countLoopLets inLoop body + countLoopLets inLoop k
 
 def countLoopLetsB (inLoop : Bool) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -65,6 +67,8 @@ def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
+  | .roAddr _ k | .callTable _ _ _ _ k => countOuterLets k
+  | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 end
 
 def funcOuterLets {as rs : List Ty} (f : Func as rs) : Nat :=
@@ -81,6 +85,8 @@ def hasAndOrBool {rs : List Ty} : TFlat rs → Bool
   | .jnz _ t e => hasAndOrBool t || hasAndOrBool e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasAndOrBoolB bodies || hasAndOrBool k
+  | .roAddr _ k | .callTable _ _ _ _ k => hasAndOrBool k
+  | .stackalloc _ _ _ body k => hasAndOrBool body || hasAndOrBool k
 
 def hasAndOrBoolB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => false
@@ -563,7 +569,7 @@ theorem zextSeparateRangeFn_lateOpt_spec (Γ : Env) (x : BitVec 32) (m : Mem 64)
   dsimp only [Func.spec, Func.wp, zextSeparateRangeFn, wp, Op.wp, OpCode.wp_cmp, op1, op2,
     vals, Arg.val, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits,
     lift2, Closed]
-  exact ⟨Nat.le_of_lt (by decide), Nat.le_of_lt (by decide), rfl, rfl⟩
+  exact ⟨rfl, rfl⟩
 
 theorem zextSignedZeroLoRangeFn_lateOpt_spec (Γ : Env) (x : BitVec 32) (m : Mem 64) (X : XPost) :
     Func.spec Γ (Func.lateOpt zextSignedZeroLoRangeFn) (x, ()) m
@@ -573,7 +579,7 @@ theorem zextSignedZeroLoRangeFn_lateOpt_spec (Γ : Env) (x : BitVec 32) (m : Mem
   dsimp only [Func.spec, Func.wp, zextSignedZeroLoRangeFn, wp, Op.wp, OpCode.wp_cmp, op1, op2,
     vals, Arg.val, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits,
     lift2, Closed]
-  exact ⟨Nat.le_of_lt (by decide), Nat.le_of_lt (by decide), rfl, rfl⟩
+  exact ⟨rfl, rfl⟩
 
 /-! ## 4. Standard Axiom Audit -/
 

@@ -154,6 +154,7 @@ private def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
+  | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 
 -- `addrRangeOptFlatWith true` does NOT destroy outer-invariant `(base + 0x2dc) + (iv <<< 2)`.
 theorem outerBaseDispLoop_unchanged :
@@ -189,6 +190,7 @@ private def countCmpOps {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countCmpOps t + countCmpOps e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countCmpOps k
+  | .stackalloc _ _ _ body k => countCmpOps body + countCmpOps k
 
 private def selectCmpFn (o : CmpOp) (swapSides : Bool) (k1 k2 k3 : BitVec 32) :
     Func [.bool] [.bool] := fun _ _ (c, ()) =>

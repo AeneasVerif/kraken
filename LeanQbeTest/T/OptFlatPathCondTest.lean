@@ -47,6 +47,8 @@ def countJnz {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => 1 + countJnz t + countJnz e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countJnzB bs + countJnz k
+  | .roAddr _ k | .callTable _ _ _ _ k => countJnz k
+  | .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 def countJnzB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -268,13 +270,13 @@ theorem crossGuardCseFn_spec (Γ : Env) (idx len : BitVec 64) (m : Mem 64) (X : 
       (fun (r, ()) m' => m' = m ∧ r = if idx < len then idx + 1 else 0) X := by
   dsimp only [Func.spec, Func.wp, crossGuardCseFn]
   simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp,
-    CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq]
+    CmpOp.evalBits, cast_eq]
   intro Js hClosed
   by_cases hlt : idx.toNat < len.toNat
   · have hb : Js.1 (idx, ()) m := by
       apply hClosed.1 (idx, ()) m
       simp [wp, Op.wp, vals, Arg.val, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
-        CmpOp.evalBits, Ty.hasFloat, BitVec.ult, hlt, BitVec.lt_def]
+        CmpOp.evalBits, BitVec.ult, hlt, BitVec.lt_def]
     exact ⟨fun _ => hb, fun hne => by simp [BitVec.ult, hlt] at hne⟩
   · refine ⟨fun heq => by simp [BitVec.ult, hlt] at heq, fun _ => ?_⟩
     simp [BitVec.lt_def, hlt]

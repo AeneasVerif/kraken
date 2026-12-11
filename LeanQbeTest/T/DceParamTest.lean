@@ -10,7 +10,10 @@ import LeanQbe.T.Examples.LratTrimProg
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Main
+meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Examples.LratTrimProg
 meta import LeanQbe.T.Examples.Kissat.Plain1
 
@@ -113,10 +116,10 @@ theorem deadJoinParamProg_dceP_spec (Γ : Env) (c : Bool) (live dead : BitVec 64
   apply Func.dceP_spec deadJoinParamProg_wf
   dsimp only [Func.spec, Func.wp, deadJoinParamProg, wp, Op.wp, OpCode.wp, op2,
     lift2, i64, Ty.hasFloat]
-  simp only [wp, vals, Arg.val, Bool.false_eq_true, ↓reduceIte, Closed]
+  simp only [wp, vals, Arg.val, Closed]
   intro ⟨J, ⟨⟩⟩ hJ
   dsimp only [Op.wp, OpCode.wp, lift2, Ty.hasFloat] at hJ
-  simp only [vals, Arg.val, Bool.false_eq_true, ↓reduceIte] at hJ
+  simp only [vals, Arg.val] at hJ
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · exact hJ.1 (live + 1#64, dead + 2#64, ()) m ⟨by simp [hc]; bv_omega, rfl⟩
   · exact hJ.1 (live, dead, ()) m ⟨by simp [hc], rfl⟩
@@ -259,6 +262,8 @@ def countGroupParams {rs : List Ty} : TFlat rs → Nat
   | .group (sig := sig) bodies k =>
     sig.foldl (fun acc ts => acc + ts.length) 0 +
       countGroupParamsB bodies + countGroupParams k
+  | .roAddr _ k | .callTable _ _ _ _ k => countGroupParams k
+  | .stackalloc _ _ _ body k => countGroupParams body + countGroupParams k
 
 /-- Block-list companion of `countGroupParams`. -/
 def countGroupParamsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -266,39 +271,27 @@ def countGroupParamsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig
   | _, .cons b bs => countGroupParams b + countGroupParamsB bs
 end
 
-/-- `LratTrim.trimProof`: `Func.dceP` drops dead join parameters on `earlyOpt` IR (`17 → 15`). -/
-theorem lratTrim_trimProof_param_count_dce :
-    countGroupParams (reifyFunc (Func.dce
-      (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore trimProof)) 24))) = 17 := by
-  t_kernel_rfl
+-- `LratTrim.trimProof`: `Func.dceP` drops dead join parameters on `earlyOpt` IR (`17 → 15`).
+#guard countGroupParams (reifyFunc (Func.dce
+  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore trimProof)) 24))) == 17
 
-theorem lratTrim_trimProof_param_count_dceP :
-    countGroupParams (reifyFunc (Func.dceP
-      (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore trimProof)) 24))) = 15 := by
-  t_kernel_rfl
+#guard countGroupParams (reifyFunc (Func.dceP
+  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore trimProof)) 24))) == 15
 
-/-- `Kissat.Plain.plain_sort_reds`: `Func.dceP` drops dead join parameters on `earlyOpt`
-IR (`8 → 6` in round 0). -/
-theorem plain_sort_reds_param_count_dce :
-    countGroupParams (reifyFunc (Func.dce
-      (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) =
-      8 := by
-  t_kernel_rfl
+-- `Kissat.Plain.plain_sort_reds`: `Func.dceP` drops dead join parameters on `earlyOpt`
+-- IR (`8 → 6` in round 0).
+#guard countGroupParams (reifyFunc (Func.dce
+  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) == 8
 
-theorem plain_sort_reds_param_count_dceP :
-    countGroupParams (reifyFunc (Func.dceP
-      (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) =
-      6 := by
-  t_kernel_rfl
+#guard countGroupParams (reifyFunc (Func.dceP
+  (Func.peelFast (Func.simplifyGroupFast (Func.earlyCore plain_sort_reds_body)) 24))) == 6
 
 -- `LratTrim` callee-first module (`5` functions) compiles cleanly on x64 after `Func.dceP`
 -- wiring (`checkCompile = true`).
 splice_module_hints lratTrimHints (x64Isa) x64LegalTarget lratTrimFns
 
-theorem lratTrim_x64_checkCompile :
-    checkCompile x64Target x64Layout x64LegalTarget [] ["lrat_fail"] 0
-      lratTrimFns lratTrimHints 2048 = true := by
-  t_kernel_rfl
+#guard checkCompile x64Target x64Layout x64LegalTarget [] ["lrat_fail"] 0
+  lratTrimFns lratTrimHints 2048
 
 /-- `Kissat.Plain` callee-first slice (`plain_assign`, `plain_find_repl`, `plain_red_less`,
 `plain_sort_reds`). -/
@@ -308,10 +301,8 @@ def kissatPropSlice : List Fn :=
 -- Compile the Kissat propagation slice on x64 (`checkCompile = true`).
 splice_module_hints kissatPropHints (x64Isa) x64LegalTarget kissatPropSlice
 
-theorem kissatPropSlice_x64_checkCompile :
-    checkCompile x64Target x64Layout x64LegalTarget [] [] 0
-      kissatPropSlice kissatPropHints 2048 = true := by
-  t_kernel_rfl
+#guard checkCompile x64Target x64Layout x64LegalTarget [] [] 0
+  kissatPropSlice kissatPropHints 2048
 
 /-! ## 7. Axiom audits -/
 

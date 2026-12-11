@@ -114,6 +114,8 @@ private def countJnz : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countJnz k
+  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnz k
+  | _, .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 private theorem p256Ecc_ir_branchless_point_ops :
     countJnz (reifyFunc p256PointNeg) = 0 ∧

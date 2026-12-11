@@ -51,6 +51,8 @@ def countJnz {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => 1 + countJnz t + countJnz e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countJnzB bs + countJnz k
+  | .roAddr _ k | .callTable _ _ _ _ k => countJnz k
+  | .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 def countJnzB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -251,14 +253,14 @@ theorem clampJoinFn_spec (Γ : Env) (ptr q tend w : BitVec 64) (m : Mem 64) (X :
   dsimp only [Func.spec, Func.wp, clampJoinFn]
   intro Js hClosed
   simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, liftCmp,
-    CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq]
+    CmpOp.evalBits, cast_eq]
   have hJ : ∀ x : BitVec 64, x.toNat ≤ tend.toNat →
       x = (if tend < q then tend else q) → Js.1 (x, ()) m := by
     intro x hle hxeq
     apply hClosed.1 (x, ()) m
     refine ⟨w, hload, ?_⟩
     simp only [wp, Op.wp, op2, vals, Arg.val, OpCode.wp_cmp, OpCode.wp_add, liftCmp, lift2,
-      CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, cast_eq, BitVec.ule]
+      CmpOp.evalBits, cast_eq, BitVec.ule]
     exact ⟨fun _ => ⟨trivial, by rw [hxeq]⟩, fun h => by simp [hle] at h⟩
   by_cases hgt : tend.toNat < q.toNat
   · exact ⟨fun _ => hJ tend (Nat.le_refl _) (by simp [BitVec.lt_def, hgt]),

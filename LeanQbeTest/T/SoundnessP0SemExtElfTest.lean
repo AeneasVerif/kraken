@@ -231,6 +231,7 @@ def countTFlatLoads {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countTFlatLoads t + countTFlatLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bodies k => countTBlocksLoads bodies + countTFlatLoads k
+  | .stackalloc _ _ _ body k => countTFlatLoads body + countTFlatLoads k
 
 def countTBlocksLoads {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0

@@ -63,6 +63,8 @@ def countLoopLets (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsB (inLoop || isLp) bodies + countLoopLets inLoop k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLets inLoop k
+  | .stackalloc _ _ _ body k => countLoopLets inLoop body + countLoopLets inLoop k
 
 /-- Block-list companion of `countLoopLets`. -/
 def countLoopLetsB (inLoop : Bool) {rs : List Ty} :
@@ -630,6 +632,8 @@ meta def countLoopLetsM (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsBM (inLoop || isLp) bodies + countLoopLetsM inLoop k
+  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLetsM inLoop k
+  | .stackalloc _ _ _ body k => countLoopLetsM inLoop body + countLoopLetsM inLoop k
 
 meta def countLoopLetsBM (inLoop : Bool) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat

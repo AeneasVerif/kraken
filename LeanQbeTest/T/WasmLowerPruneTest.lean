@@ -147,6 +147,8 @@ def collectGroupSigs {rs : List Ty} : TFlat rs → List (List (List Ty))
   | .hlt => []
   | @TFlat.group _ sig bodies k =>
     sig :: (collectBlocksGroupSigs bodies ++ collectGroupSigs k)
+  | .roAddr _ k | .callTable _ _ _ _ k => collectGroupSigs k
+  | .stackalloc _ _ _ body k => collectGroupSigs body ++ collectGroupSigs k
 
 /-- Collect `.group` signatures across `TBlocks`. -/
 def collectBlocksGroupSigs {rs : List Ty} :
@@ -190,6 +192,8 @@ def countOfBool {rs : List Ty} : TFlat rs → Nat
   | .exit _ _ => 0
   | .hlt => 0
   | .group bodies k => countBlocksOfBool bodies + countOfBool k
+  | .roAddr _ k | .callTable _ _ _ _ k => countOfBool k
+  | .stackalloc _ _ _ body k => countOfBool body + countOfBool k
 
 /-- Count materialized `.ofBool` ops across `TBlocks`. -/
 def countBlocksOfBool {rs : List Ty} :
@@ -250,6 +254,10 @@ def countVmCtxBaseLoads {rs : List Ty} (nv : Nat) : TFlat rs → Nat
   | .exit _ _ => 0
   | .hlt => 0
   | .group bodies k => countBlocksVmCtxBaseLoads nv bodies + countVmCtxBaseLoads nv k
+  | .roAddr _ k => countVmCtxBaseLoads (nv + 1) k
+  | .callTable _ bs _ _ k => countVmCtxBaseLoads (nv + bs.length) k
+  | .stackalloc _ _ ts body k =>
+    countVmCtxBaseLoads (nv + 1) body + countVmCtxBaseLoads (nv + ts.length) k
 
 /-- Count direct `vmCtx` base loads across `TBlocks`. -/
 def countBlocksVmCtxBaseLoads {rs : List Ty} (nv : Nat) :

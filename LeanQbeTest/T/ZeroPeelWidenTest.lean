@@ -68,6 +68,8 @@ def countStoresTFlat {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countStoresTFlat t + countStoresTFlat e
   | .group bs k => countStoresBs bs + countStoresTFlat k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .roAddr _ k | .callTable _ _ _ _ k => countStoresTFlat k
+  | .stackalloc _ _ _ body k => countStoresTFlat body + countStoresTFlat k
 where
   countStoresBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
     | _, .nil => 0

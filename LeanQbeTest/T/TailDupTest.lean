@@ -310,12 +310,11 @@ theorem loopLatchTrampoline_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XP
     apply hClosed.1 (BitVec.ofNat 64 k, acc, ()) m
     dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, lift2,
       CmpOp.evalBits, Ty.hasFloat, cast_eq]
-    simp only [Bool.false_eq_true, ↓reduceIte]
     cases k with
     | zero =>
       constructor
       · intro h; simp at h
-      · intro _; exact ⟨trivial, by simpa [loopStepSum] using hAcc⟩
+      · intro _; exact ⟨rfl, by simpa [loopStepSum] using hAcc⟩
     | succ k' =>
       have hne0 : BitVec.ofNat 64 (k' + 1) ≠ 0#64 := by
         intro h0
@@ -330,7 +329,6 @@ theorem loopLatchTrampoline_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XP
           intro delta hdelta
           apply hClosed.2.1 (BitVec.ofNat 64 (k' + 1), acc, delta, ()) m
           dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat, cast_eq]
-          simp only [Bool.false_eq_true, ↓reduceIte]
           rw [bv64_ofNat_sub_one hk]
           refine ih k' (Nat.lt_succ_self k') (acc + delta) (by omega) ?_
           calc
@@ -413,6 +411,8 @@ meta def countTFlatJumps {rs : List Ty} : TFlat rs → Nat
   | .jump _ _ => 1
   | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countTFlatJumpsB bs + countTFlatJumps k
+  | .roAddr _ k | .callTable _ _ _ _ k => countTFlatJumps k
+  | .stackalloc _ _ _ body k => countTFlatJumps body + countTFlatJumps k
 
 meta def countTFlatJumpsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -425,6 +425,8 @@ meta def countTFlatBlocks {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countTFlatBlocks t + countTFlatBlocks e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := sig) bs k => sig.length + countTFlatBlocksB bs + countTFlatBlocks k
+  | .roAddr _ k | .callTable _ _ _ _ k => countTFlatBlocks k
+  | .stackalloc _ _ _ body k => countTFlatBlocks body + countTFlatBlocks k
 
 meta def countTFlatBlocksB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
@@ -593,12 +595,11 @@ theorem ttsimJoinLoop_spec (Γ : Env) (flag : Bool) (n : BitVec 64) (m : Mem 64)
     apply hClosed.1 (fl, BitVec.ofNat 64 k, acc, ()) m
     dsimp only [wp, Op.wp, OpCode.wp, op2, op3, vals, Arg.val, liftCmp, lift2,
       CmpOp.evalBits, Ty.hasFloat, cast_eq]
-    simp only [Bool.false_eq_true, ↓reduceIte]
     cases k with
     | zero =>
       constructor
       · intro h; simp at h
-      · intro _; exact ⟨trivial, by simpa [ttsimJoinLoopModel] using hAcc⟩
+      · intro _; exact ⟨rfl, by simpa [ttsimJoinLoopModel] using hAcc⟩
     | succ k' =>
       have hne0 : BitVec.ofNat 64 (k' + 1) ≠ 0#64 := by
         intro h0; have := congrArg BitVec.toNat h0; simp [Nat.mod_eq_of_lt hk] at this

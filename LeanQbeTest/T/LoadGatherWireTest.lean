@@ -87,6 +87,8 @@ private def countLoadsT : {rs : List Ty} → Ty → TFlat rs → Nat
   | _, target, .jnz _ t e => countLoadsT target t + countLoadsT target e
   | _, _, .jump _ _ | _, _, .ret _ | _, _, .exit _ _ | _, _, .hlt => 0
   | _, target, .group bs k => countLoadsB target bs + countLoadsT target k
+  | _, target, .roAddr _ k | _, target, .callTable _ _ _ _ k => countLoadsT target k
+  | _, target, .stackalloc _ _ _ body k => countLoadsT target body + countLoadsT target k
 
 private def countLoadsB : {rs : List Ty} → {sig : List (List Ty)} → Ty → TBlocks rs sig → Nat
   | _, _, _, .nil => 0
@@ -352,7 +354,6 @@ private theorem gatherFiMod_ok : ModuleOk gatherFiEnv gatherFiMod := by
   unfold Func.wp gatherFiFn
   dsimp only [gatherFiFn] at Q ⊢
   dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2]
-  simp only [show i64.hasFloat = false from rfl, Bool.false_eq_true, ↓reduceIte]
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
   · have hltNat : bs1.length < 4 := by
       have h1 : (BitVec.ofNat 64 bs1.length).toNat < (4#64).toNat := by
@@ -380,7 +381,6 @@ private theorem gatherFiMod_ok : ModuleOk gatherFiEnv gatherFiMod := by
     all_goals try (simp at hgeNat)
     obtain ⟨hl0, hl1, hl2, hl3⟩ := loadVal_bytes4 hlen hm
     refine ⟨b0.toBitVec, hl0, b1.toBitVec, hl1, b2.toBitVec, hl2, b3.toBitVec, hl3, ?_⟩
-    simp only [show (8 : Nat) ≤ 32 by decide, show (32 : Nat) ≤ 64 by decide, true_and]
     simpa [gatherFiExpected, lift2, BitVec.toNat_ofNat] using hQ
 
 private theorem gatherFi_mem : gatherFiFn ∈ gatherFiMod.fns := by simp [gatherFiMod]
