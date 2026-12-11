@@ -1472,7 +1472,7 @@ private def leToU64 (m : Mem 64) (addr : Nat) : BitVec 64 :=
   -- `FastInterp` parity check
   let prog ← match FastInterp.RB64.compileModuleOpt bsslContFullMod true true true with
     | .ok p => pure p
-    | .error e => throw <| IO.userError s!"FastInterp RB64 bsslContFullMod failed: {e}"
+    | .error e => throw <| IO.userError s!"FastInterp RB64 bsslContFullMod failed: {repr e}"
   let st0 := AVM.init prog "c0_heap_init" [0, poolCap.toUInt64] m0
   let (hU64, fm1) ← match AVM.run prog 500000 st0 with
     | .done [h] m' => pure (h, m')
