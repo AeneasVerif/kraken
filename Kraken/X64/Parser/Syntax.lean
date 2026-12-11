@@ -265,7 +265,7 @@ syntax_affixed (suffixes := bwlq) "test" : x64_bin_op
 /-- Bit test and complement (`CF ← Bit(dst, src); Bit(dst, src) ← ~Bit(dst, src)`). -/
 syntax_affixed (suffixes := wlq) "btc" : x64_bin_op
 
-/-- Binary carry-chain and bit-count/scan mnemonics (`adcx*`, `adox*`, `tzcnt*`, `lzcnt*`, `bsf*`, `bsr*`, `popcnt*`) taking `(src : RegOrMem, dst : Reg)`. -/
+/-- Binary mnemonics taking `(src : RegOrMem, dst : Reg)`. -/
 declare_syntax_cat x64_rm_reg_op (behavior := both)
 /-- Unsigned integer addition with carry flag (`CF`). -/
 syntax_affixed (suffixes := lq) "adcx" : x64_rm_reg_op
