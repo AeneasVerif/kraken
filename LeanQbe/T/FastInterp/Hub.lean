@@ -145,7 +145,9 @@ public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLin
+public import LeanQbe.T.FastInterp.ScanKernelRecognizers
 public import LeanQbe.T.FastInterp.ScanKernelRefLemmas
+public import LeanQbe.T.FastInterp.ScanKernelWatchLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas

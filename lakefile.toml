@@ -682,6 +682,7 @@ globs = [
   "LeanQbe.T.FastInterp.RB64.VM",
   "LeanQbe.T.FastInterp.ScanKernel",
   "LeanQbe.T.FastInterp.ScanKernelLin",
+  "LeanQbe.T.FastInterp.ScanKernelRecognizers",
   "LeanQbe.T.FastInterp.SlotAlloc",
   "LeanQbe.T.FastInterp.SlotAllocCopyProp",
   "LeanQbe.T.FastInterp.SlotAllocHeuristics",
@@ -730,6 +731,7 @@ globs = [
   "LeanQbe.T.FastInterp.ScanKernelDecLemmas",
   "LeanQbe.T.FastInterp.ScanKernelLemmas",
   "LeanQbe.T.FastInterp.ScanKernelRefLemmas",
+  "LeanQbe.T.FastInterp.ScanKernelWatchLemmas",
   "LeanQbe.T.FastInterp.SortShiftKernelLemmas",
 ]
 
