@@ -4,23 +4,25 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.Step
+public import LeanQbe.T.Frontend.MiniRustSpec.UpstreamWp
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
 
 /-!
-# Verified MiniRustSpec → `LeanQbe.T` Compiler (`MiniRustSpec.Compile`)
+# Verified AeneasBelt `MiniRust` → `LeanQbe.T` Compiler (`MiniRustSpec.Compile`)
 
-Compiles curated AeneasBelt-convergent `MiniRustSpec.Function` / `MiniRustSpec.Program`
-(targeting `X86_64`) into `LeanQbe.T.Fn` / `LeanQbe.T.Module`:
+Compiles verbatim AeneasBelt `MiniRust.Function` / `MiniRust.Program` (`Upstream.All`,
+targeting `X86_64` LP64 layout) into `LeanQbe.T.Fn` / `LeanQbe.T.Module`:
 
 - **Scalar Type Classification (`STy`)**: maps `IntType` (1/2/4/8-byte signed/unsigned),
-  `Bool`, thin `Ptr`, `unitTy`, and `PatternedPrim` wrappers to flat `LeanQbe.T.Ty` registers.
+  `Bool`, thin `Ptr`, `MiniRust.unitTy`, and `PatternedPrim` wrappers to flat `LeanQbe.T.Ty`
+  registers.
 - **SSA Local Promotion**: non-address-taken `BasicMem` stack locals (`StorageLive`/`StorageDead`)
-  are promoted to `Expr.group` block parameters (`SEnv V locals`), while pointer dereferences
-  (`Deref`, `Field` with explicit `Tuple` byte offsets, `Index` with unsigned stride) lower
-  directly to `LeanQbe.T.Expr.load` / `LeanQbe.T.Expr.store` over `Kraken.Mem 64`.
-- **Control Flow & `panic=abort`**: `Goto`, `Switch`, `Return`, `Unreachable` (`.hlt`),
+  are promoted to `Expr.group` block parameters (`SEnv V locals`). Note: `CompileWf` proves
+  `Fn.Wf` for the full lowering (including pointer dereferences and direct `Call`), while
+  semantic equivalence & QBE refinement (`BasicMemBridge`) currently cover the `PureLocalScalarFn`
+  (`CoreFnOk`) promoted-local scalar fragment.
+- **Control Flow & `panic=abort`**: `Goto`, integer `Switch`, `Return`, `Unreachable` (`.hlt`),
   `Intrinsic .Abort` (`.exit "mr_abort" ()`), `Intrinsic .Assume` (`jnz _ _ hlt`), and
   direct `Call` lower to a single `Expr.group` over all basic blocks.
 -/
@@ -29,12 +31,12 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
-open Specr
+open Specr MiniRust
 open LeanQbe.T (Arg Tup Sym CmpOp OpCode op1 op2 i8 i16 i32 i64)
 
 @[expose] public section
 
-/-- Alias for `LeanQbe.T.Ty` to avoid shadowing `MiniRustSpec.Ty`. -/
+/-- Alias for `LeanQbe.T.Ty` to avoid shadowing `MiniRust.Ty`. -/
 abbrev QTy := LeanQbe.T.Ty
 
 /-- Convert an `IntType` value (in mathematical `Int`) to its `BitVec (size.raw * 8)`. -/
@@ -45,15 +47,21 @@ def intToBitVec (it : IntType) (x : Int) : BitVec (it.size.raw * 8) :=
 /-- Abort exit symbol emitted by `Terminator.Intrinsic .Abort`. -/
 def mrSpecAbortSym : Sym := "mr_abort"
 
-/-- Default symbol naming for `MiniRustSpec.FnName`. -/
+/-- Default symbol naming for `MiniRust.FnName`. -/
 def defaultFnSym (nm : FnName) : Sym := s!"mr_fn_{nm.raw.raw}"
 
 /-! ## 1. Scalar Type Classification (`STy`) & Flat `LeanQbe.T` Register Layout -/
 
+/-- Proof witness that 1 byte (`u8`/`i8`) is a supported scalar integer size. -/
+abbrev validSize1 :
+    u8IntTy.size.raw = 1 ∨ u8IntTy.size.raw = 2 ∨
+    u8IntTy.size.raw = 4 ∨ u8IntTy.size.raw = 8 :=
+  Or.inl rfl
+
 /-- Proof witness that 8 bytes (`u64`/`i64`) is a supported scalar integer size. -/
 abbrev validSize8 :
-    IntType.U64.size.raw = 1 ∨ IntType.U64.size.raw = 2 ∨
-    IntType.U64.size.raw = 4 ∨ IntType.U64.size.raw = 8 :=
+    u64IntTy.size.raw = 1 ∨ u64IntTy.size.raw = 2 ∨
+    u64IntTy.size.raw = 4 ∨ u64IntTy.size.raw = 8 :=
   Or.inr (Or.inr (Or.inr rfl))
 
 /-- Scalar MiniRust types supported in the compiled 64-bit subset. -/
@@ -64,12 +72,16 @@ inductive STy where
   | ptr
   deriving DecidableEq, Repr
 
+/-- Shorthand `STy` for 8-bit unsigned integer (`u8`). -/
+abbrev STy.u8 : STy := .int u8IntTy validSize1
+
 /-- Shorthand `STy` for 64-bit unsigned integer (`u64`). -/
-abbrev STy.u64 : STy := .int IntType.U64 validSize8
+abbrev STy.u64 : STy := .int u64IntTy validSize8
 
 namespace STy
 
-/-- Classify a `MiniRustSpec.Ty` into a compiled scalar `STy`. -/
+/-- Classify a `MiniRust.Ty` into a compiled scalar `STy`
+(requiring exact `MiniRust.unitTy` zero-sized layout for `.unit`). -/
 def ofTy : Ty → Option STy
   | .Int it =>
       if h1 : it.size.raw = 1 then some (.int it (Or.inl h1))
@@ -80,7 +92,8 @@ def ofTy : Ty → Option STy
   | .Bool => some .bool
   | .Ptr p => if p.metaKind == .None then some .ptr else none
   | .PatternedPrim inner _ => ofTy inner
-  | .Tuple [] _ none => some .unit
+  | .Tuple [] head none =>
+      if head == ⟨Size.ZERO, Align.ONE, none⟩ then some .unit else none
   | _ => none
 
 /-- Flat `LeanQbe.T.Ty` register list for an `STy`. -/
@@ -208,7 +221,7 @@ def findBbIdx (bbs : List (BbName × BasicBlock)) (nm : BbName) : Option Nat :=
     | (k, _) :: rest => if k == nm then some i else go (i + 1) rest
   go 0 bbs
 
-/-- Parsed scalar-local `MiniRustSpec.Function` ready for QBE codegen. -/
+/-- Parsed scalar-local `MiniRust.Function` ready for QBE codegen. -/
 structure ParsedFn where
   sym : Sym
   fn : Function
@@ -225,7 +238,7 @@ def ParsedFn.localSTys (pf : ParsedFn) : List STy :=
 def ParsedFn.argSTys (pf : ParsedFn) : List STy :=
   pf.argIdxs.map Prod.snd
 
-/-- Parse a `MiniRustSpec.Function` into `ParsedFn` (checks all locals are scalar `STy`,
+/-- Parse a `MiniRust.Function` into `ParsedFn` (checks all locals are scalar `STy`,
 `ret` and `args` exist, and `start` block exists). -/
 def parseFn (sym : Sym) (fn : Function) : Option ParsedFn := do
   let localEntries ← fn.locals.entries.mapM fun (nm, ty) => do
@@ -281,6 +294,7 @@ def emitIntUnOp {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
   match op with
   | .Neg => letOp1 (.neg (.bits (it.size.raw * 8))) a fun r => k (.int hsz (.var r))
   | .BitNot => letOp1 (.not (.bits (it.size.raw * 8))) a fun r => k (.int hsz (.var r))
+  | .CountOnes => .hlt
 
 /-- Emit a QBE binary integer op (`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Shl`/`Shr`/`Bit*`). -/
 def emitIntBinOp {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
@@ -311,19 +325,20 @@ def emitIntBinOp {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
   | .BitOr => letOp2 (.or t) a b fun r => k (.int hsz (.var r))
   | .BitXor => letOp2 (.xor t) a b fun r => k (.int hsz (.var r))
 
-/-- Map `RelOp` + `Signedness` to `LeanQbe.T.CmpOp`. -/
-def relOpToCmpOp (op : RelOp) (s : Signedness) : CmpOp :=
+/-- Map boolean `RelOp` + `Signedness` to `LeanQbe.T.CmpOp` (`none` for 3-way `.Cmp`). -/
+def relOpToCmpOp? (op : RelOp) (s : Signedness) : Option CmpOp :=
   match op, s with
-  | .Eq, _ => .eq
-  | .Ne, _ => .ne
-  | .Lt, .Unsigned => .ult
-  | .Le, .Unsigned => .ule
-  | .Gt, .Unsigned => .ugt
-  | .Ge, .Unsigned => .uge
-  | .Lt, .Signed => .slt
-  | .Le, .Signed => .sle
-  | .Gt, .Signed => .sgt
-  | .Ge, .Signed => .sge
+  | .Eq, _ => some .eq
+  | .Ne, _ => some .ne
+  | .Lt, .Unsigned => some .ult
+  | .Le, .Unsigned => some .ule
+  | .Gt, .Unsigned => some .ugt
+  | .Ge, .Unsigned => some .uge
+  | .Lt, .Signed => some .slt
+  | .Le, .Signed => some .sle
+  | .Gt, .Signed => some .sgt
+  | .Ge, .Signed => some .sge
+  | .Cmp, _ => none
 
 /-- Emit an integer-to-integer width conversion (`zext` / `sext` / `trunc` / `copy`). -/
 def emitIntCast {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
@@ -388,14 +403,18 @@ def compileUnOpVal {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
           | some (.int dst' hdst) =>
               emitIntCast hsrc hdst a fun rv => k (.int dst' hdst) rv
           | _ => .hlt
-      | .bool b =>
-          match STy.ofTy (.Int dst) with
-          | some (.int dst' hdst) =>
-              letOp1 (.ofBool (dst'.size.raw * 8)) b fun r =>
-                k (.int dst' hdst) (.int hdst (.var r))
-          | _ => .hlt
       | _ => .hlt
-  | .Cast (.Transmute _) => .hlt
+  | .Cast (.Transmute (.Int dst)) =>
+      match av with
+      | .bool b =>
+          if h1 : dst.size.raw = 1 then
+            let hdst : dst.size.raw = 1 ∨ dst.size.raw = 2 ∨
+              dst.size.raw = 4 ∨ dst.size.raw = 8 := Or.inl h1
+            letOp1 (.ofBool (dst.size.raw * 8)) b fun r =>
+              k (.int dst hdst) (.int hdst (.var r))
+          else .hlt
+      | _ => .hlt
+  | _ => .hlt
 
 /-- Compile a binary operator on already-evaluated `SVal`s (clean 1-level dispatch). -/
 def compileBinOpVal {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
@@ -413,21 +432,26 @@ def compileBinOpVal {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
       match lv, rv with
       | .int (it := it1) _ la, .int (it := it2) _ ra =>
           if h : it2 = it1 then
-            letOp2 (.cmp (relOpToCmpOp rop it1.signed) (.bits (it1.size.raw * 8)))
-              la (h ▸ ra) fun r => k .bool (.bool (.var r))
+            match relOpToCmpOp? rop it1.signed with
+            | some cop =>
+                letOp2 (.cmp cop (.bits (it1.size.raw * 8)))
+                  la (h ▸ ra) fun r => k .bool (.bool (.var r))
+            | none => .hlt
           else .hlt
       | .ptr la, .ptr ra =>
-          letOp2 (.cmp (relOpToCmpOp rop .Unsigned) i64) la ra fun r =>
-            k .bool (.bool (.var r))
+          match relOpToCmpOp? rop .Unsigned with
+          | some cop =>
+              letOp2 (.cmp cop i64) la ra fun r => k .bool (.bool (.var r))
+          | none => .hlt
       | _, _ => .hlt
   | .PtrOffset _ =>
       match lv, rv with
       | .ptr la, .int hsz ra =>
-          emitIntCast hsz (dst := IntType.U64) validSize8 ra
+          emitIntCast hsz (dst := u64IntTy) validSize8 ra
             fun (.int _ off64) =>
               letOp2 (.add i64) la off64 fun r => k .ptr (.ptr (.var r))
       | _, _ => .hlt
-  | .IntWithOverflow _ => .hlt
+  | _ => .hlt
 
 /-- Fuel-bounded compiler for `PlaceExpr` (pointer address + pointee `Ty`) and `ValueExpr`. -/
 def compileExprAux {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
@@ -468,7 +492,7 @@ def compileExprAux {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
                       | .inr ⟨.int it hsz, .int _ iv⟩ =>
                           if it.signed != .Unsigned then .hlt
                           else
-                            emitIntCast hsz (dst := IntType.U64) validSize8 iv
+                            emitIntCast hsz (dst := u64IntTy) validSize8 iv
                               fun (.int _ iv64) =>
                                 letOp2 (.mul i64) iv64 (.imm (BitVec.ofNat 64 esz.bytesNat))
                                   fun off =>
@@ -543,13 +567,16 @@ def compileValue {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
     | .inr ⟨s, sv⟩ => k s sv
     | _ => .hlt
 
-/-- Compile a single `MiniRustSpec.Statement`. -/
+/-- Compile a single `MiniRust.Statement`. -/
 def compileStmt {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
     (pf : ParsedFn) (env : SEnv V pf.localSTys) (s : Statement)
     (k : SEnv V pf.localSTys → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
   match s with
-  | .StorageLive _ | .StorageDead _ | .Validate _ _ | .Deinit _ | .PlaceMention _ =>
+  | .StorageLive _ | .StorageDead _
+  | .Validate (.Local _) _ | .Deinit (.Local _) | .PlaceMention (.Local _) =>
       k env
+  | .Validate _ _ | .Deinit _ | .PlaceMention _ =>
+      .hlt
   | .Assign (.Local nm) rhs =>
       match findLocalIdx pf.localEntries nm with
       | some (idx, _) =>
@@ -618,7 +645,7 @@ def compileCallArgs {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
         else .hlt
   | _, _, _ => .hlt
 
-/-- Compile a `MiniRustSpec.Terminator`. -/
+/-- Compile a `MiniRust.Terminator`. -/
 def compileTerm {V : QTy → Type} {L : List QTy → Type}
     (sigs : FnSigEnv) (pf : ParsedFn)
     (labels : Tup L (repSig (flatTysList pf.localSTys) pf.bbEntries.length))
@@ -637,9 +664,6 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
         match s, sv with
         | .int _ _, .int _ dv =>
             compileSwitchCases pf labels env dv fallback cases.entries
-        | .bool, .bool bv =>
-            letOp1 (.ofBool 8) bv fun dv =>
-              compileSwitchCases pf labels env (it := IntType.U8) (.var dv) fallback cases.entries
         | _, _ => .hlt
   | .Unreachable => .hlt
   | .Intrinsic .Abort _ _ _ =>
@@ -658,8 +682,8 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
                 | none => .hlt
             | _, _ => .hlt
       | _ => .hlt
-  | .Intrinsic .Assume _ _ none => .hlt
-  | .Call (.Constant (.FnPointer callee) _) _ args (.Local dest) (some nb) =>
+  | .Intrinsic _ _ _ _ => .hlt
+  | .Call (.Constant (.FnPointer callee) _) _ args (.Local dest) (some nb) none =>
       match sigs.lookup callee, findLocalIdx pf.localEntries dest, findBbIdx pf.bbEntries nb with
       | some sig, some (destIdx, destSTy), some nbIdx =>
           if hret : sig.retTy = destSTy then
@@ -673,7 +697,8 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
             | none => .hlt
           else .hlt
       | _, _, _ => .hlt
-  | .Call _ _ _ _ _ => .hlt
+  | .Call _ _ _ _ _ _ => .hlt
+  | .StartUnwind _ _ | .StopUnwind _ | .ResumeUnwind => .hlt
   | .Return =>
       match env.get pf.retIdx with
       | some ⟨s, sv⟩ =>
@@ -721,24 +746,24 @@ def compileParsedBody (sigs : FnSigEnv) (pf : ParsedFn) :
 def compileParsedFn (sigs : FnSigEnv) (pf : ParsedFn) : LeanQbe.T.Fn :=
   ⟨pf.sym, flatTysList pf.argSTys, pf.retSTy.flatTys, compileParsedBody sigs pf⟩
 
-/-- Compile a `MiniRustSpec.Function` into a `LeanQbe.T.Fn`. -/
+/-- Compile a `MiniRust.Function` into a `LeanQbe.T.Fn`. -/
 def compileFunc (sigs : FnSigEnv) (sym : Sym) (fn : Function) : Option LeanQbe.T.Fn :=
   (parseFn sym fn).map (compileParsedFn sigs)
 
-/-- Build `FnSigEnv` for all functions in a `MiniRustSpec.Program`. -/
+/-- Build `FnSigEnv` for all functions in a `MiniRust.Program`. -/
 def buildSigEnv (symOf : FnName → Sym) (prog : Program) : Option FnSigEnv :=
   prog.functions.entries.mapM fun (nm, fn) => do
     let pf ← parseFn (symOf nm) fn
     some (nm, ⟨pf.sym, pf.argSTys, pf.retSTy⟩)
 
-/-- Compile a `MiniRustSpec.Program` into a `LeanQbe.T.Module`. -/
+/-- Compile a `MiniRust.Program` into a `LeanQbe.T.Module`. -/
 def compileProgram (prog : Program) (symOf : FnName → Sym := defaultFnSym) :
     Option LeanQbe.T.Module :=
   match buildSigEnv symOf prog with
   | none => none
   | some sigs =>
       (prog.functions.entries.mapM fun (nm, fn) => compileFunc sigs (symOf nm) fn).map
-        fun fns => ⟨fns, [], []⟩
+        fun fns => { fns := fns }
 
 end
 

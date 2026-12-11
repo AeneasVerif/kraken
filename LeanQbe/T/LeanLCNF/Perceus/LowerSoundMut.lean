@@ -168,7 +168,7 @@ theorem lowerModule_firstOrderMut_decls {m : LcModule} {tfs : List Frontend.C0.T
   simp only [Bind.bind, Except.bind, hconsts, hlits1, hlits2, hpap, hmax, dedupStr, dedupNat,
     List.zip_nil_left, List.foldl_nil, List.length_nil, List.isEmpty_nil, List.range_zero,
     List.mapM_nil, List.append_nil, ↓reduceIte, Pure.pure, Except.pure] at hlow
-  have h0lt : ¬(0 + 0 + 0 > rtGlobalSlots) := by decide
+  have h0lt : ¬(0 + 0 + 0 > rtMaxGlobalSlots) := by decide
   rw [ite_eq_right h0lt] at hlow
   unfold firstOrderLEnv
   cases hmap : m.decls.mapM (lowerDecl

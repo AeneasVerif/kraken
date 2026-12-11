@@ -376,6 +376,16 @@ theorem expr_let_gen_heq {V : Ty → Type} {L : List Ty → Type}
   subst this
   exact HEq.rfl
 
+theorem expr_roAddr_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (sym : Sym)
+    {k₁ : V i64 → Expr V L rs₁} {k₂ : V i64 → Expr V L rs₂}
+    (hk : ∀ v₁ v₂, v₁ = v₂ → HEq (k₁ v₁) (k₂ v₂)) :
+    HEq (Expr.roAddr sym k₁) (Expr.roAddr sym k₂) := by
+  subst hrs
+  have : k₁ = k₂ := funext fun v => eq_of_heq (hk v v rfl)
+  subst this
+  exact HEq.rfl
+
 theorem expr_load_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {t₁ t₂ : Ty} (ht : t₁ = t₂)
     {a₁ a₂ : Arg V i64} (ha : a₁ = a₂)
@@ -398,12 +408,12 @@ theorem expr_store_heq {V : Ty → Type} {L : List Ty → Type}
 
 theorem expr_call_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (f : Sym)
-    {as₁ as₂ bs₁ bs₂ : List Ty} (has : as₁ = as₂) (hbs : bs₁ = bs₂)
+    {as₁ as₂ bs₁ bs₂ : List Ty} {hint : InlineHint} (has : as₁ = as₂) (hbs : bs₁ = bs₂)
     {args₁ : Tup (Arg V) as₁} {args₂ : Tup (Arg V) as₂} (hargs : HEq args₁ args₂)
     {k₁ : Tup V bs₁ → Expr V L rs₁} {k₂ : Tup V bs₂ → Expr V L rs₂}
     (hk : ∀ xs₁ xs₂, HEq xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (Expr.call f (as := as₁) (bs := bs₁) args₁ k₁)
-        (Expr.call f (as := as₂) (bs := bs₂) args₂ k₂) := by
+    HEq (Expr.call f (as := as₁) (bs := bs₁) (hint := hint) args₁ k₁)
+        (Expr.call f (as := as₂) (bs := bs₂) (hint := hint) args₂ k₂) := by
   subst hrs; subst has; subst hbs
   cases eq_of_heq hargs
   have : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
@@ -423,6 +433,21 @@ theorem expr_callTable_heq {V : Ty → Type} {L : List Ty → Type}
   cases eq_of_heq hargs
   have : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
   subst this
+  exact HEq.rfl
+
+theorem expr_stackalloc_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (size align : Nat)
+    {ts₁ ts₂ : List Ty} (hts : ts₁ = ts₂)
+    {b₁ : V i64 → L ts₁ → Expr V L rs₁} {b₂ : V i64 → L ts₂ → Expr V L rs₂}
+    (hb : ∀ p d₁ d₂, HEq d₁ d₂ → HEq (b₁ p d₁) (b₂ p d₂))
+    {k₁ : Tup V ts₁ → Expr V L rs₁} {k₂ : Tup V ts₂ → Expr V L rs₂}
+    (hk : ∀ xs₁ xs₂, HEq xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
+    HEq (Expr.stackalloc size align (ts := ts₁) b₁ k₁)
+        (Expr.stackalloc size align (ts := ts₂) b₂ k₂) := by
+  subst hrs; subst hts
+  have hb' : b₁ = b₂ := funext fun p => funext fun d => eq_of_heq (hb p d d HEq.rfl)
+  have hk' : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
+  subst hb'; subst hk'
   exact HEq.rfl
 
 theorem expr_jnz_heq {V : Ty → Type} {L : List Ty → Type}

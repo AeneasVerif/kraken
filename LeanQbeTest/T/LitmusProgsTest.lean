@@ -76,9 +76,9 @@ theorem sumcall_supportsSource_x64SSE : sumcall.body.supportsSource LegalTarget.
 #guard (PrintQbe.module sumcallModule).isOk = true
 
 #guard (PrintQbe.module ⟨twiceModule.fns.map (Fn.legal LegalTarget.aarch64),
-    twiceModule.externs, twiceModule.exits⟩).isOk = true
+    twiceModule.externs, twiceModule.exits, twiceModule.rodata⟩).isOk = true
 #guard (PrintQbe.module ⟨sumcallModule.fns.map (Fn.legal LegalTarget.x64SSE),
-    sumcallModule.externs, sumcallModule.exits⟩).isOk = true
+    sumcallModule.externs, sumcallModule.exits, sumcallModule.rodata⟩).isOk = true
 
 /-! ## 2. Axiom audit (`#print axioms`) -/
 

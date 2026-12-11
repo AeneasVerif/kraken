@@ -60,6 +60,18 @@ def rtMaxExtraSlots : Nat := rtExtraSlots + rtHiExtraSlots
 def extraSlotOff (i : Nat) : Nat :=
   if i < rtExtraSlots then rtExtraOff + 8 * i
   else rtHiExtraOff + 8 * (i - rtExtraSlots)
+/-- Offset of overflow `globals_hi[0]` (immediately after `extra_hi[0..255]` at `35,736`). -/
+def rtHiGlobalsOff : Nat := rtHiExtraOff + 8 * rtHiExtraSlots
+/-- Number of overflow `globals_hi` once-cells (slots `4096..65535`). -/
+def rtHiGlobalSlots : Nat := 61440
+/-- Total `globals` + `globals_hi` once-cell capacity (`4096 + 61440 = 65536` once-cells). -/
+def rtMaxGlobalSlots : Nat := rtGlobalSlots + rtHiGlobalSlots
+/-- Byte offset in `rt` for global once-cell `slot`: slots `0..4095` sit at
+`rtGlobalsOff + 8 * slot` (`256..33016`), while overflow slots `4096..` sit at
+`rtHiGlobalsOff + 8 * (slot - 4096)` (`35736..`). -/
+def globalSlotOff (slot : Nat) : Nat :=
+  if slot < rtGlobalSlots then rtGlobalsOff + 8 * slot
+  else rtHiGlobalsOff + 8 * (slot - rtGlobalSlots)
 /-- Closure object tag (`LeanClosure`). -/
 def closureTag : Nat := 245
 
@@ -180,6 +192,11 @@ def cmpOp (o : CmpOp) (w : Nat) (a b : LArg) (k : LArg → LM LExpr) : LM LExpr 
 /-- Address `x + off`. -/
 def addrOf (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
   if off == 0 then k x else add64 x (imm64 off) k
+
+/-- `roaddr $sym`: materialize the 64-bit address of a read-only `.rodata` symbol. -/
+def roAddr (sym : Sym) (k : LArg → LM LExpr) : LM LExpr := do
+  let v ← freshVar i64
+  pure (.roAddr sym v (← k (vArg v)))
 
 /-- `load t [x + off]`. -/
 def loadAt (t : Ty) (x : LArg) (off : Nat) (k : LArg → LM LExpr) : LM LExpr :=
@@ -303,6 +320,50 @@ def emitDec (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : 
   match n with
   | 0 => k
   | n + 1 => emitDec1 rt x ty check (emitDec rt x ty n check k)
+
+/-- Hardware-safe `PROT_READ` inline `m_rc += n` for a definite pointer: branches on `m_rc > 0`
+so persistent (`m_rc = 0`) `.rodata` objects incur **zero stores**. -/
+def incRefRo (x : LArg) (n : Nat) (k : LM LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .sgt 32 rc (imm 32 0) fun pos =>
+  withJoin [] (fun _ => k) fun j => do
+    let upd ← op1 i32 (.add i32) [rc, imm 32 n] fun rc' =>
+      storeAt i32 rc' x 0 (pure (j []))
+    pure (.jnz pos upd (j []))
+
+/-- Hardware-safe `PROT_READ` inline `dec` for a definite pointer: `m_rc == 1` → cold
+`lcnf_dec_ref_cold`, `m_rc > 1` → `m_rc -= 1`, persistent (`m_rc = 0`) → **zero stores**. -/
+def decRefJRo (rt x : LArg) (j : LExpr) : LM LExpr :=
+  loadAt i32 x 0 fun rc =>
+  cmpOp .eq 32 rc (imm 32 1) fun is1 => do
+    let cold ← call0 "lcnf_dec_ref_cold" [i64, i64] [rt, x] (pure j)
+    let hot ← cmpOp .sgt 32 rc (imm 32 1) fun gt => do
+      let dec ← op1 i32 (.sub i32) [rc, imm 32 1] fun rc' =>
+        storeAt i32 rc' x 0 (pure j)
+      pure (.jnz gt dec j)
+    pure (.jnz is1 cold hot)
+
+/-- `PROT_READ`-safe `inc x n` skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitIncRo (x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc || n == 0 then k
+  else if !check || ty == .object then incRefRo x n k
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← incRefRo x n (pure (j []))
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x` (once) skipping stores on persistent (`m_rc = 0`) `.rodata` objects. -/
+def emitDec1Ro (rt x : LArg) (ty : LcTy) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  if !ty.needsRc then k
+  else if !check || ty == .object then withJoin [] (fun _ => k) fun j => decRefJRo rt x (j [])
+  else isScalarObj x fun s => withJoin [] (fun _ => k) fun j => do
+    let e ← decRefJRo rt x (j [])
+    pure (.jnz s (j []) e)
+
+/-- `PROT_READ`-safe `dec x n`. -/
+def emitDecRo (rt x : LArg) (ty : LcTy) (n : Nat) (check : Bool) (k : LM LExpr) : LM LExpr :=
+  match n with
+  | 0 => k
+  | n + 1 => emitDec1Ro rt x ty check (emitDecRo rt x ty n check k)
 
 /-! ## Allocation -/
 
@@ -561,6 +622,24 @@ def extPrimSpec? (parts : List String) (arity : Nat) : Option ExtPrimAction :=
     some (.rtCall "lcnf_string_pushn" [.arg 0, .arg 1, .arg 2] 64)
   | ["String", "Internal", "isPrefixOf"], 2 =>
     some (.rtCall "lcnf_string_is_prefix_of" [.arg 0, .arg 1] 8)
+  | ["String", "Internal", "isEmpty"], 1 =>
+    some (.rtCall "lcnf_string_is_empty" [.arg 0] 8)
+  | ["String", "Internal", "ugetUTF8Byte"], 3 =>
+    some (.rtCall "lcnf_string_uget_byte" [.arg 0, .arg 1] 8)
+  | ["String", "Internal", "foldl"], 3 =>
+    some (.rtCall (mangleLc "String.Internal.foldlImpl") [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "trim"], 1 =>
+    some (.rtCall (mangleLc "String.Internal.trimImpl") [.arg 0] 64)
+  | ["String", "Internal", "drop"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.dropImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "dropRight"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.dropRightImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "nextWhile"], 3 =>
+    some (.rtCall (mangleLc "String.Internal.nextWhileImpl") [.arg 0, .arg 1, .arg 2] 64)
+  | ["String", "Internal", "intercalate"], 2 =>
+    some (.rtCall (mangleLc "String.Internal.intercalateImpl") [.arg 0, .arg 1] 64)
+  | ["String", "Internal", "capitalize"], 1 =>
+    some (.rtCall (mangleLc "String.Internal.capitalizeImpl") [.arg 0] 64)
   | ["Int64", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 64)
   | ["Int32", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 32)
   | ["Int16", "ofInt"], 1 => some (.rtCall "lcnf_int64_of_int" [.arg 0] 16)
@@ -660,6 +739,11 @@ def sh3RtCalls : List (Sym × List Ty × List Ty) :=
   , ("lcnf_io_mono_ms_now", [i64], [i64])
   , ("lcnf_io_mono_nanos_now", [i64], [i64])
   , ("lcnf_io_exit", [i64, i64], [i64]) ]
+
+/-- Runtime call signatures (`(name, params, results)`) added by SH-4 (`rtC0SelfHostMod`). -/
+def sh4RtCalls : List (Sym × List Ty × List Ty) :=
+  [ ("lcnf_string_is_empty", [i64, i64], [i64])
+  , ("lcnf_string_uget_byte", [i64, i64, i64], [i64]) ]
 
 /-- Inline/runtime `String.*` externs. -/
 def stringPrim (rt : LArg) (parts : List String) (as : List LArg) (k : LArg → LM LExpr) :
@@ -881,6 +965,18 @@ theorem extraSlotOff_of_lt {i : Nat} (hi : i < rtExtraSlots) :
 theorem extraSlotOff_of_ge {i : Nat} (hi : rtExtraSlots ≤ i) :
     extraSlotOff i = rtHiExtraOff + 8 * (i - rtExtraSlots) :=
   ite_eq_right (Nat.not_lt_of_ge hi)
+
+/-- Global slots `0..4095` map identically to `rtGlobalsOff + 8 * slot` (preserving `LcnfC0FullRt`
+layout and `Claims/*`). -/
+theorem globalSlotOff_of_lt {slot : Nat} (hslot : slot < rtGlobalSlots) :
+    globalSlotOff slot = rtGlobalsOff + 8 * slot :=
+  ite_eq_left hslot
+
+/-- Overflow global slots `4096..` map to `rtHiGlobalsOff + 8 * (slot - rtGlobalSlots)`
+(`35736..`). -/
+theorem globalSlotOff_of_ge {slot : Nat} (hslot : rtGlobalSlots ≤ slot) :
+    globalSlotOff slot = rtHiGlobalsOff + 8 * (slot - rtGlobalSlots) :=
+  ite_eq_right (Nat.not_lt_of_ge hslot)
 
 end
 

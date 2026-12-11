@@ -98,45 +98,50 @@ materializing each stage boundary via `Fn.renorm`. -/
   if xs.contains g then xs else g :: xs
 
 mutual
-/-- Collect deduplicated `(calleeSym, as, bs)` signatures and exit targets reachable during
-`Rega.lowerExpr` traversal (pruning the statically dead arm of `.jnz (.imm b)`). -/
+/-- Collect deduplicated `(calleeSym, as, bs)` signatures, exit targets, and `hasStackAlloc` flag
+reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of `.jnz (.imm b)`). -/
 @[expose] def Expr.extAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs →
-    List SigEntry → List Sym → List SigEntry × List Sym
-  | .let_ (ts := ts) _ k, cs, xs => Expr.extAux (k (Tup.units ts)) cs xs
-  | .load _ _ k, cs, xs => Expr.extAux (k ()) cs xs
-  | .store _ _ k, cs, xs => Expr.extAux k cs xs
-  | .call g (as := as) (bs := bs) _ k, cs, xs =>
-    Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs
-  | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs =>
+    List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
+  | .let_ (ts := ts) _ k, cs, xs, hsa => Expr.extAux (k (Tup.units ts)) cs xs hsa
+  | .roAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
+  | .load _ _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
+  | .store _ _ k, cs, xs, hsa => Expr.extAux k cs xs hsa
+  | .call g (as := as) (bs := bs) _ k _, cs, xs, hsa =>
+    Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs hsa
+  | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
-    Expr.extAux (k (Tup.units bs)) cs₁ xs
-  | .jnz (.imm b) t e, cs, xs =>
-    if b then Expr.extAux t cs xs else Expr.extAux e cs xs
-  | .jnz (.var _) t e, cs, xs =>
-    let (cs₁, xs₁) := Expr.extAux e cs xs
-    Expr.extAux t cs₁ xs₁
-  | .jump _ _, cs, xs | .ret _, cs, xs | .hlt, cs, xs => (cs, xs)
-  | .exit g _, cs, xs => (cs, addExitSym g xs)
-  | .group (sig := sig) bodies k, cs, xs =>
+    Expr.extAux (k (Tup.units bs)) cs₁ xs hsa
+  | .stackalloc _ _ (ts := ts) body k, cs, xs, _ =>
+    let (cs₁, xs₁, _) := Expr.extAux (body () ()) cs xs true
+    Expr.extAux (k (Tup.units ts)) cs₁ xs₁ true
+  | .jnz (.imm b) t e, cs, xs, hsa =>
+    if b then Expr.extAux t cs xs hsa else Expr.extAux e cs xs hsa
+  | .jnz (.var _) t e, cs, xs, hsa =>
+    let (cs₁, xs₁, hsa₁) := Expr.extAux e cs xs hsa
+    Expr.extAux t cs₁ xs₁ hsa₁
+  | .jump _ _, cs, xs, hsa | .ret _, cs, xs, hsa | .hlt, cs, xs, hsa => (cs, xs, hsa)
+  | .exit g _, cs, xs, hsa => (cs, addExitSym g xs, hsa)
+  | .group (sig := sig) bodies k, cs, xs, hsa =>
     let ls := Tup.units sig
-    let (cs₁, xs₁) := Expr.extAux (k ls) cs xs
-    Blocks.extAux (bodies ls) cs₁ xs₁
+    let (cs₁, xs₁, hsa₁) := Expr.extAux (k ls) cs xs hsa
+    Blocks.extAux (bodies ls) cs₁ xs₁ hsa₁
 
 /-- Mutual helper for `Expr.extAux` over `Blocks`. -/
 @[expose] def Blocks.extAux {rs : List Ty} :
     {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
-    List SigEntry → List Sym → List SigEntry × List Sym
-  | _, .nil, cs, xs => (cs, xs)
-  | _, .cons (ts := ts) b bs, cs, xs =>
-    let (cs₁, xs₁) := Expr.extAux (b (Tup.units ts)) cs xs
-    Blocks.extAux bs cs₁ xs₁
+    List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
+  | _, .nil, cs, xs, hsa => (cs, xs, hsa)
+  | _, .cons (ts := ts) b bs, cs, xs, hsa =>
+    let (cs₁, xs₁, hsa₁) := Expr.extAux (b (Tup.units ts)) cs xs hsa
+    Blocks.extAux bs cs₁ xs₁ hsa₁
 end
 
-/-- Extract `Rega.Ext` (callee signatures and exit targets) from a typed function `f`. -/
+/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`) from a typed function. -/
 @[expose] def Fn.ext (f : Fn) : Rega.Ext :=
-  let (cs, xs) := Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] []
-  ⟨cs.reverse, xs.reverse⟩
+  let (cs, xs, hsa) :=
+    Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] [] false
+  ⟨cs.reverse, xs.reverse, hsa⟩
 
 /-- Parameterized staged post-`Legal` mid-end accepting optional precomputed `CrossPlan` pairs
 `p12?` and `p34?`. When both are `none`, reduces definitionally to `Fn.midStage lt ef`. -/
@@ -591,11 +596,14 @@ mutual
 @[expose] def Expr.tablesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
   | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
+  | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
   | .load _ _ k, acc => Expr.tablesAux (k ()) acc
   | .store _ _ k, acc => Expr.tablesAux k acc
-  | .call _ (bs := bs) _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
+  | .call _ (bs := bs) _ k _, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .callTable tbl (bs := bs) _ _ k, acc =>
     Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
+  | .stackalloc _ _ (ts := ts) body k, acc =>
+    Expr.tablesAux (k (Tup.units ts)) (Expr.tablesAux (body () ()) acc)
   | .jnz (.imm b) t e, acc =>
     if b then Expr.tablesAux t acc else Expr.tablesAux e acc
   | .jnz (.var _) t e, acc =>

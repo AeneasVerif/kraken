@@ -2188,12 +2188,15 @@ private theorem matchContigI64Stores_wf {rs : List Ty} {w ptrIdx halfN iIdx : Na
       exact hget
     · cases hm
   | k, .let_ _ (.let_ ..), _, _, _, _, _, _, hm | k, .let_ _ (.load ..), _, _, _, _, _, _, hm
-  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm
-  | k, .let_ _ (.callTable ..), _, _, _, _, _, _, hm | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm | k, .let_ _ (.roAddr ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.callTable ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.stackalloc ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
   | k, .let_ _ (.ret ..), _, _, _, _, _, _, hm | k, .let_ _ (.exit ..), _, _, _, _, _, _, hm
   | k, .let_ _ .hlt, _, _, _, _, _, _, hm | k, .let_ _ (.group ..), _, _, _, _, _, _, hm
   | k, .load .., _, _, _, _, _, _, hm | k, .store .., _, _, _, _, _, _, hm
   | k, .call .., _, _, _, _, _, _, hm | k, .callTable .., _, _, _, _, _, _, hm
+  | k, .roAddr .., _, _, _, _, _, _, hm | k, .stackalloc .., _, _, _, _, _, _, hm
   | k, .jnz .., _, _, _, _, _, _, hm
   | k, .jump .., _, _, _, _, _, _, hm | k, .ret .., _, _, _, _, _, _, hm
   | k, .exit .., _, _, _, _, _, _, hm | k, .hlt, _, _, _, _, _, _, hm

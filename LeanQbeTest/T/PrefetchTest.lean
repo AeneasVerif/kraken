@@ -76,7 +76,7 @@ meta def countPrefetchFlat {rs : List Ty} : TFlat rs → Nat × Nat
     let (a0, a1) := countPrefetchOp op.code
     let (c0, c1) := countPrefetchFlat k
     (a0 + c0, a1 + c1)
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countPrefetchFlat k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countPrefetchFlat k
   | .jnz _ t e =>
     let (t0, t1) := countPrefetchFlat t
     let (e0, e1) := countPrefetchFlat e

@@ -400,7 +400,7 @@ theorem litmus_single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} 
       litmusEnv f.name f.as f.rs args m Q X → litmusEnv f.name f.as f.rs args m Q X') :
     T.Defined hh f.name ∧
       T.FnSpec hh f.name (litmusEnv f.name f.as f.rs) (M.bound f.name) 0 :=
-  litmus_noExit_fnspec_gen (mod := ⟨[f], [], []⟩) M hh hsupp hacyc
+  litmus_noExit_fnspec_gen (mod := ⟨[f], [], [], []⟩) M hh hsupp hacyc
     (fun g hg => by simp at hg; subst hg; exact hf) k₀ hc hu List.mem_cons_self has hrs hnoex
 
 theorem litmus_twoFn_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}

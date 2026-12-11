@@ -834,6 +834,10 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
     let opE := mkAppN (Lean.mkConst ``LeanQbe.T.Op.mk) #[ctx.V, rsE, sigE, codeE, argsE]
     let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.let_) #[ctx.V, ctx.L, ctx.rsExpr, rsE, opE, lamE]
+  | .roAddr sym binder k => do
+    let lamE ← withLoadVar ctx binder fun ctx' => lExprToLeanExpr ctx' k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.roAddr)
+      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit sym, lamE]
   | .load t addr binder k => do
     let tE := tyToExpr t
     let addrE ← argToExpr ctx addr
@@ -849,10 +853,11 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
   | .call f as bs args binders k => do
     let asE := listLit tyConst (as.map tyToExpr)
     let bsE := listLit tyConst (bs.map tyToExpr)
+    let hintE := Lean.mkConst ``LeanQbe.T.InlineHint.auto
     let argsE ← argListToTupExpr ctx args
     let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.call)
-      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit f, asE, bsE, argsE, lamE]
+      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit f, asE, bsE, argsE, lamE, hintE]
   | .callTable tbl as bs idx args binders k => do
     let tblE := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
       (mkStrLit tbl.name)
@@ -864,6 +869,27 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
     let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callTable)
       #[ctx.V, ctx.L, ctx.rsExpr, tblE, asE, bsE, idxE, argsE, lamE]
+  | .stackalloc size align ptr doneLbl outs body k => do
+    if ptr.ty != i64 then
+      throw s!"C0 elab: stackalloc pointer binder {ptr.id} must have type i64"
+    let tsE := listLit tyConst (outs.map fun v => tyToExpr v.ty)
+    let lvlP := ctx.depth
+    let lvlD := ctx.depth + 1
+    let pTy := mkApp ctx.V i64TyExpr
+    let dTy := mkApp ctx.L tsE
+    let ctxBody : ElabCtx := {
+      ctx with
+      depth := ctx.depth + 2
+      vars := ctx.vars.insert ptr.id (lvlP, none, i64TyExpr)
+      lbls := ({} : Std.HashMap Nat (Nat × Option TupleProjSpec × Lean.Expr)).insert
+        doneLbl (lvlD, none, tsE)
+    }
+    let bodyInner ← lExprToLeanExpr ctxBody body
+    let bodyLam := Lean.Expr.lam (Name.mkSimple ptr.name) pTy
+      (Lean.Expr.lam `done dTy bodyInner .default) .default
+    let kLam ← withTupleLVars ctx outs fun ctx' => lExprToLeanExpr ctx' k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.stackalloc)
+      #[ctx.V, ctx.L, ctx.rsExpr, mkNatLit size, mkNatLit align, tsE, bodyLam, kLam]
   | .jnz c t e => do
     let cE ← argToExpr ctx c
     let tE ← lExprToLeanExpr ctx t
@@ -927,10 +953,12 @@ meta def lFnToLeanExprM (lfn : LFn) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr
 /-! ## Acyclicity Check for Lowered Modules -/
 
 private meta partial def collectLExprCalls (acc : Array Sym) : LExpr → Array Sym
-  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k => collectLExprCalls acc k
+  | .let_ _ _ k | .roAddr _ _ k | .load _ _ _ k | .store _ _ _ k => collectLExprCalls acc k
   | .call f _ _ _ _ k => collectLExprCalls (acc.push f) k
   | .callTable tbl _ _ _ _ _ k =>
     collectLExprCalls (tbl.targets.foldl Array.push acc) k
+  | .stackalloc _ _ _ _ _ body k =>
+    collectLExprCalls (collectLExprCalls acc body) k
   | .jnz _ t e => collectLExprCalls (collectLExprCalls acc t) e
   | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => acc
   | .group blocks k =>
@@ -942,7 +970,7 @@ meta def lExprCalls (e : LExpr) : List Sym :=
 private meta partial def checkLExprCallsCyclic
     (fnName : String) (sigs : Std.HashMap String (List Ty × List Ty))
     (exitSet : Std.HashSet String) : LExpr → Except String Unit
-  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k =>
+  | .let_ _ _ k | .roAddr _ _ k | .load _ _ _ k | .store _ _ _ k =>
     checkLExprCallsCyclic fnName sigs exitSet k
   | .call f as bs _ _ k => do
     match sigs.get? f with
@@ -962,6 +990,9 @@ private meta partial def checkLExprCallsCyclic
       | none =>
         throw (s!"call_table '{tbl.name}' in '{fnName}' references " ++
           s!"undeclared function '{f}'")
+    checkLExprCallsCyclic fnName sigs exitSet k
+  | .stackalloc _ _ _ _ _ body k => do
+    checkLExprCallsCyclic fnName sigs exitSet body
     checkLExprCallsCyclic fnName sigs exitSet k
   | .jnz _ t e => do
     checkLExprCallsCyclic fnName sigs exitSet t
@@ -1002,6 +1033,16 @@ meta def checkLModuleCyclic (m : LModule) : Except String Unit := do
       if prev != tbl.targets then
         throw s!"inconsistent duplicate call_table '{tbl.name}'"
     tblMap := tblMap.insert tbl.name tbl.targets
+  let mut roSet : Std.HashSet String := {}
+  for rd in m.rodata do
+    if rd.name.isEmpty || rd.name.startsWith ".L" then
+      throw s!"invalid rodata symbol name '{rd.name}'"
+    if roSet.contains rd.name || fnSet.contains rd.name || extSet.contains rd.name ||
+        exitSet.contains rd.name || tblMap.contains rd.name then
+      throw s!"rodata symbol '{rd.name}' collides with existing symbol"
+    if !rd.alignOk then
+      throw s!"invalid rodata alignment {rd.align} for '{rd.name}'"
+    roSet := roSet.insert rd.name
   for fn in m.fns do
     checkLExprCallsCyclic fn.name sigs exitSet fn.body
 
@@ -1012,7 +1053,18 @@ meta def checkLModuleAcyclic (m : LModule) : Except String Unit := do
     if extSet.contains ex.name then
       throw s!"duplicate extern declaration '{ex.name}'"
     extSet := extSet.insert ex.name
+  let exitSet : Std.HashSet String := m.exits.foldl (fun s e => s.insert e) {}
   let fnNames : Std.HashSet String := m.fns.foldl (fun s f => s.insert f.name) {}
+  let mut roSet : Std.HashSet String := {}
+  for rd in m.rodata do
+    if rd.name.isEmpty || rd.name.startsWith ".L" then
+      throw s!"invalid rodata symbol name '{rd.name}'"
+    if roSet.contains rd.name || fnNames.contains rd.name || extSet.contains rd.name ||
+        exitSet.contains rd.name then
+      throw s!"rodata symbol '{rd.name}' collides with existing symbol"
+    if !rd.alignOk then
+      throw s!"invalid rodata alignment {rd.align} for '{rd.name}'"
+    roSet := roSet.insert rd.name
   for fn in m.fns do
     if definedSoFar.contains fn.name then
       throw s!"duplicate function definition '{fn.name}'"
@@ -1051,21 +1103,22 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) :
+    (cyclic : Bool := false) (rodataTables : Bool := false) :
     CommandElabM Unit := do
   let env ← getEnv
   let hdrMap := getC0Headers env
   let tu ← match parseC0 src hdrMap with
     | .ok tu => pure tu
     | .error err => throwError err
-  let layout ← match buildLayoutEnv tu with
+  let layout ← match buildLayoutEnv tu (allowRodata := rodataTables) with
     | .ok e => pure e
     | .error err => throwError err
-  let tblList ← match buildConstTables layout tu with
+  let tblList ← match buildConstTables layout tu (allowRodata := rodataTables) with
     | .ok ts => pure ts
     | .error err => throwError err
   let lmod ← match lowerTranslationUnit tu (pruneInline := pruneInline)
-      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch) with
+      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
+      (rodataTables := rodataTables) with
     | .ok m => pure m
     | .error err => throwError err
   let lmod : LModule := if exits.isEmpty then lmod else
@@ -1079,7 +1132,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   let ns ← getCurrNamespace
   let hasWp := env.contains `LeanQbe.T.wp_join_group
   for tbl in tblList do
-    elabConstTableDecls ns tbl forceExpose hasWp
+    elabConstTableDecls ns tbl forceExpose hasWp (asRodata := rodataTables)
   for ct in lmod.callTables do
     let ctName := ns ++ Name.mkSimple ct.name
     let ctVal := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
@@ -1136,14 +1189,25 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     let fnsVal := listLit fnType (fnConstNames.toList.map Lean.mkConst) .one
     let (fnsTy, fnsVal) ← c0ShareCommon (fnsTy, fnsVal)
     liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
+    let roExpr ←
+      if lmod.rodata.isEmpty then
+        pure (listLit (Lean.mkConst ``LeanQbe.T.RodataDef) [])
+      else
+        let rdType := Lean.mkConst ``LeanQbe.T.RodataDef
+        let roName := ns ++ Name.mkSimple (pfx.toString ++ "_rodata")
+        let roTy := mkApp (Lean.mkConst ``List [.zero]) rdType
+        let roVal := listLit rdType (lmod.rodata.map fun rd =>
+          Lean.mkConst (ns ++ Name.mkSimple (rd.name ++ "_rodata")))
+        liftCoreM <| addExposedDecl roName roTy roVal forceExpose
+        pure (Lean.mkConst roName)
     if emitModule then
       let modName := ns ++ Name.mkSimple (pfx.toString ++ "_module")
       let extsExpr := listLit (Lean.mkConst ``LeanQbe.T.Extern) <| lmod.externs.map fun ex =>
         mkApp3 (Lean.mkConst ``LeanQbe.T.Extern.mk) (mkStrLit ex.name)
           (listLit tyConst (ex.as.map tyToExpr)) (listLit tyConst (ex.rs.map tyToExpr))
       let exitsExpr := listLit (Lean.mkConst ``LeanQbe.T.Sym) (lmod.exits.map mkStrLit)
-      let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
-        (Lean.mkConst fnsName) extsExpr exitsExpr
+      let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
+        (Lean.mkConst fnsName) extsExpr exitsExpr roExpr
       let (modTy, modVal) ← c0ShareCommon (Lean.mkConst ``LeanQbe.T.Module, modVal)
       liftCoreM <| addExposedDecl modName modTy modVal forceExpose
 
@@ -1228,6 +1292,7 @@ meta structure C0DeclOptsCfg where
   flattenElseIf : Bool := false
   balancedSwitch : Bool := true
   cyclic : Bool := false
+  rodata : Bool := false
 
 meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
     CommandElabM C0DeclOptsCfg := do
@@ -1248,6 +1313,7 @@ meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
         | `flattenElseIf => cfg := { cfg with flattenElseIf := b }
         | `balancedSwitch => cfg := { cfg with balancedSwitch := b }
         | `cyclic => cfg := { cfg with cyclic := b }
+        | `rodata => cfg := { cfg with rodata := b }
         | _ => throwErrorAt k s!"unknown c0_decl!/c0_file! option '{k.getId}'"
       | _ => throwErrorAt item "invalid c0_decl!/c0_file! option"
   | _ => throwErrorAt opts "invalid c0_decl!/c0_file! options"
@@ -1275,14 +1341,14 @@ elab_rules : command
     elabC0Module (pfx.map (·.getId)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (rodataTables := cfg.rodata)
   | `(c0_file! $[$opts:c0DeclOpts]? $[$pfx:ident]? $path:str) => do
     let cfg ← parseC0DeclOpts opts
     let content ← IO.FS.readFile path.getString
     elabC0Module (pfx.map (·.getId)) content
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (rodataTables := cfg.rodata)
   | `(c0_export_consts! $src:str) =>
     elabC0ExportConsts src.getString
   | `(#c0_shape $id:ident) => do

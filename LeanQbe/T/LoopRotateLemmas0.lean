@@ -420,6 +420,10 @@ theorem flatExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     exact fun hG hD => .let_ (flatOptOp_opRel hG hop) fun x₁ x₂ => ih (someVarsToOpt x₁)
       (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
       (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD)
+  | roAddr sym _ ih =>
+    exact fun hG hD => .roAddr sym fun v₁ v₂ => ih (some (.var v₁))
+      (some (.var v₂)) (OptWfRel.cons_var hG v₁ v₂)
+      (RotLRel.weaken (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ h => h) hD)
   | load t ha _ ih =>
     exact fun hG hD => .load t (flatOptArg_argRel hG ha) fun v₁ v₂ => ih (some (.var v₁))
       (some (.var v₂)) (OptWfRel.cons_var hG v₁ v₂)
@@ -434,6 +438,12 @@ theorem flatExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
     exact fun hG hD => .callTable tbl (flatOptArg_argRel hG hidx) (flatOptArgs_trel hG hargs)
       fun x₁ x₂ => ih (someVarsToOpt x₁) (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
         (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD)
+  | stackalloc size align _ _ ihb ihk =>
+    exact fun hG hD => .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb (some (.var p₁)) (some (.var p₂)) (.keep d₁) (.keep d₂)
+        (OptWfRel.cons_var hG p₁ p₂) (CtxPred.cons (.keep List.mem_cons_self) (CtxPred.nil _)))
+      (fun x₁ x₂ => ihk (someVarsToOpt x₁) (someVarsToOpt x₂) (OptWfRel.append_someVars hG x₁ x₂)
+        (RotLRel.weaken (fun _ hp => List.mem_append_right _ hp) (fun _ h => h) hD))
   | jnz hc _ _ iht ihe => exact fun hG hD => .jnz (flatOptArg_argRel hG hc) (iht hG hD) (ihe hG hD)
   | jump hj hargs =>
     intro _ _ hG hD
@@ -804,22 +814,26 @@ theorem peelHdrK_of_validateHdr {rs : List Ty} : (hdr : HdrPlan) → {ek : Expr 
     rcases Option.bind_eq_some_iff.1 h1 with ⟨⟨_, _, _, _⟩, h', ⟨⟩⟩
     exact peelHdrK_of_validateHdr ss h'
   | [], .let_ _ _, _, _, _, _, _, h | [], .load _ _ _, _, _, _, _, _, h
-  | [], .store _ _ _, _, _, _, _, _, h | [], .call _ _ _, _, _, _, _, _, h
+  | [], .store _ _ _, _, _, _, _, _, h | [], .call _ _ _ _, _, _, _, _, _, h
+  | [], .stackalloc _ _ _ _, _, _, _, _, _, h
   | [], .jump _ _, _, _, _, _, _, h | [], .ret _, _, _, _, _, _, h
   | [], .exit _ _, _, _, _, _, _, h | [], .hlt, _, _, _, _, _, h
   | [], .group _ _, _, _, _, _, _, h
   | .let_ _ :: _, .jnz _ _ _, _, _, _, _, _, h | .let_ _ :: _, .load _ _ _, _, _, _, _, _, h
-  | .let_ _ :: _, .store _ _ _, _, _, _, _, _, h | .let_ _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .store _ _ _, _, _, _, _, _, h | .let_ _ :: _, .call _ _ _ _, _, _, _, _, _, h
+  | .let_ _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .let_ _ :: _, .jump _ _, _, _, _, _, _, h | .let_ _ :: _, .ret _, _, _, _, _, _, h
   | .let_ _ :: _, .exit _ _, _, _, _, _, _, h | .let_ _ :: _, .hlt, _, _, _, _, _, h
   | .let_ _ :: _, .group _ _, _, _, _, _, _, h
   | .load _ :: _, .jnz _ _ _, _, _, _, _, _, h | .load _ :: _, .let_ _ _, _, _, _, _, _, h
-  | .load _ :: _, .store _ _ _, _, _, _, _, _, h | .load _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .load _ :: _, .store _ _ _, _, _, _, _, _, h | .load _ :: _, .call _ _ _ _, _, _, _, _, _, h
+  | .load _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .load _ :: _, .jump _ _, _, _, _, _, _, h | .load _ :: _, .ret _, _, _, _, _, _, h
   | .load _ :: _, .exit _ _, _, _, _, _, _, h | .load _ :: _, .hlt, _, _, _, _, _, h
   | .load _ :: _, .group _ _, _, _, _, _, _, h
   | .test _ :: _, .let_ _ _, _, _, _, _, _, h | .test _ :: _, .load _ _ _, _, _, _, _, _, h
-  | .test _ :: _, .store _ _ _, _, _, _, _, _, h | .test _ :: _, .call _ _ _, _, _, _, _, _, h
+  | .test _ :: _, .store _ _ _, _, _, _, _, _, h | .test _ :: _, .call _ _ _ _, _, _, _, _, _, h
+  | .test _ :: _, .stackalloc _ _ _ _, _, _, _, _, _, h
   | .test _ :: _, .jump _ _, _, _, _, _, _, h | .test _ :: _, .ret _, _, _, _, _, _, h
   | .test _ :: _, .exit _ _, _, _, _, _, _, h | .test _ :: _, .hlt, _, _, _, _, _, h
   | .test _ :: _, .group _ _, _, _, _, _, _, h => by
@@ -828,16 +842,16 @@ theorem peelHdrK_of_validateHdr {rs : List Ty} : (hdr : HdrPlan) → {ek : Expr 
 /-! ## Weakest-precondition soundness (`flatExpr_wp`, `hdrEmit_wp`, `hdrPeel_wf_src`) -/
 
 /-- `flatExpr` preserves `wp` whenever `validateLeaf` succeeds. -/
-theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem flatExpr_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (OptArg Val) Val} {D : Ctx (RotL Val Cont rs) Cont}
     {e₁ : Expr (OptArg Val) (RotL Val Cont rs) rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
-    ∀ {Gk : Ctx K (OptArg Val)} {Dk : Ctx BoolL (RotL Val Cont rs)} {ek : Expr K BoolL rs}
-      {nv : Nat} {s : Trie Unit}, Wf Gk Dk ek e₁ → validateLeaf ek nv = some s →
-      NoneDeadOpt s Gk → SomeValEq G → ValidDk Dk → RotWpD Γ Q X D →
-      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (flatExpr e₁) m := by
+    ∀ {Q : Post rs} {X : XPost} {Gk : Ctx K (OptArg Val)} {Dk : Ctx BoolL (RotL Val Cont rs)}
+      {ek : Expr K BoolL rs} {nv : Nat} {s : Trie Unit}, Wf Gk Dk ek e₁ →
+      validateLeaf ek nv = some s → NoneDeadOpt s Gk → SomeValEq G → ValidDk Dk →
+      RotWpD Γ Q X D → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (flatExpr e₁) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
     rcases hwk.rhs_let with ⟨_, _, rfl, hopk, hkk⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩
     cases hop with | mk code hargs => cases hopk with | mk _ hargsk =>
@@ -846,8 +860,11 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact OpCode.wp_mono code _ (fun r hr => ih _ r (hkk _ _) hvk (NoneDeadOpt.append_someVars
       (NoneDeadOpt.sub (TrieSub.addArgKeys _ _) hnd) _ _) (SomeValEq.append_someVars hG r)
       hDk hD m hr) hw2
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | load t ha _ ih =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD m ⟨v, hv, hw2⟩
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD m ⟨v, hv, hw2⟩
     rcases hwk.rhs_load with ⟨_, _, rfl, hak, hkk⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩; dsimp only [flatExpr]; simp only [wp]
     rw [flatOptArg_val_of_inSet hnd hG hak ha (Arg.InSet.addArgKey _ _)]
@@ -855,7 +872,7 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (TrieSub.addArgKey _ _) hnd) _ (.var v)) (SomeValCtx.cons_some (a := .var v) rfl hG)
       hDk hD m hw2⟩
   | store hv ha _ ih =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨hok, hw2⟩
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨hok, hw2⟩
     rcases hwk.rhs_store with ⟨vk, ak, _, rfl, hvk, hak, hkk⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk', ⟨⟩⟩; dsimp only [flatExpr]; simp only [wp]
     rw [flatOptArg_val_of_inSet hnd hG hvk hv (Arg.InSet.addArgKey _ _), flatOptArg_val_of_inSet
@@ -863,7 +880,7 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨hok, ih hkk hvk' (NoneDeadOpt.sub
       ((TrieSub.addArgKey ak sk).trans (TrieSub.addArgKey vk _)) hnd) hG hDk hD _ hw2⟩
   | call f hargs _ ih =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨P, E, hΓ, hP, hE⟩
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_call with ⟨argsk, _, rfl, hargsk, hkk⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩; dsimp only [flatExpr]; simp only [wp]
     rw [flatOptArgs_vals_of_inSet hnd hG hargsk hargs (ArgsInSet.addArgKeys _ _)]
@@ -871,7 +888,7 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (NoneDeadOpt.sub (TrieSub.addArgKeys argsk sk) hnd) _ _) (SomeValEq.append_someVars hG r)
       hDk hD m' (hP r m' hp), hE⟩
   | callTable tbl hidx hargs _ ih =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨f, hf, P, E, hΓ, hP, hE⟩
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD _ ⟨f, hf, P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_callTable with ⟨idxk, argsk, _, rfl, hidxk, hargsk, hkk⟩
     dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sk, hvk, ⟨⟩⟩; dsimp only [flatExpr]; simp only [wp]
@@ -881,8 +898,30 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     exact ⟨f, hf, P, E, hΓ, fun r m' hp => ih _ r (hkk _ _) hvk (NoneDeadOpt.append_someVars
       (NoneDeadOpt.sub ((TrieSub.addArgKeys argsk sk).trans (TrieSub.addArgKey idxk _)) hnd) _ _)
       (SomeValEq.append_someVars hG r) hDk hD m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X _ _ _ nv _ hwk hval hnd hG hDk hD m ⟨hok, hw2⟩
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    dsimp only [validateLeaf] at hval
+    rcases Option.bind_eq_some_iff.1 hval with ⟨sb, hvb, hr⟩
+    rcases Option.bind_eq_some_iff.1 hr with ⟨sk, hvk, ⟨⟩⟩
+    dsimp only [flatExpr]; simp only [wp]
+    refine ⟨hok, fun p bs hal hlen m_all hsep done hd₂ => ?_⟩
+    have hd₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hk⟩ =>
+        hd₂ res m_out ⟨m', hm',
+          ihk _ res (hkk (Tup.levels ts nv) _) hvk
+            (NoneDeadOpt.append_someVars (NoneDeadOpt.sub (TrieSub.union_right sb sk) hnd) _ _)
+            (SomeValEq.append_someVars hG res) hDk hD m' hk⟩
+    exact ihb (some (.var p)) p (.keep done) done (hbodyk nv _ true _) hvb
+      (NoneDeadOpt.cons_some (NoneDeadOpt.sub (TrieSub.union_left sb sk) hnd) nv
+        (t := i64) (.var p))
+      (SomeValCtx.cons_some (t := i64) (a := .var p) rfl hG)
+      (CtxPred.cons (fun _ => rfl) (CtxPred.nil _)) (CtxPred.cons rfl (CtxPred.nil _))
+      m_all (hw2 p bs hal hlen m_all hsep done hd₁)
   | jnz hc _ _ iht ihe =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
     rcases hwk.rhs_jnz with ⟨ck, _, _, rfl, hck, htk, hek⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨st, hvt, hr⟩
     rcases Option.bind_eq_some_iff.1 hr with ⟨se, hve, ⟨⟩⟩
@@ -893,7 +932,7 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (NoneDeadOpt.sub ((TrieSub.union_right st se).trans (TrieSub.addArgKey ck _)) hnd)
       hG hDk hD m (hw2.2 h)⟩
   | @jump _ _ _ j₁ _ _ _ hj hargs =>
-    intro _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
+    intro Q X _ _ _ _ _ hwk hval hnd hG hDk hD m hw2
     rcases hwk.rhs_jump with ⟨lb, argsk, rfl, hjk, hargsk⟩; dsimp only [validateLeaf] at hval
     cases hlb : lb with
     | false => simp [hlb] at hval
@@ -908,20 +947,20 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       | expand fn => dsimp only [flatExpr]; exact hd _ m (hvals ▸ hw2)
       | expandOrKeep fn _ => dsimp only [flatExpr]; exact hd.1 _ m (hvals ▸ hw2)
   | ret hvs =>
-    intro _ _ _ _ _ hwk hval hnd hG _ _ _ hw2
+    intro Q X _ _ _ _ _ hwk hval hnd hG _ _ _ hw2
     rcases hwk.rhs_ret with ⟨vsk, rfl, hvsk⟩; dsimp only [validateLeaf] at hval
     simp only [pure, Option.some.injEq] at hval; subst hval; dsimp only [flatExpr]
     simp only [wp] at hw2 ⊢
     rwa [flatOptArgs_vals_of_inSet hnd hG hvsk hvs (ArgsInSet.addArgKeys _ _)]
   | exit f hargs =>
-    intro _ _ _ _ _ hwk hval hnd hG _ _ _ hw2
+    intro Q X _ _ _ _ _ hwk hval hnd hG _ _ _ hw2
     rcases hwk.rhs_exit with ⟨argsk, rfl, hargsk⟩; dsimp only [validateLeaf] at hval
     simp only [pure, Option.some.injEq] at hval; subst hval; dsimp only [flatExpr]
     simp only [wp] at hw2 ⊢
     rwa [flatOptArgs_vals_of_inSet hnd hG hargsk hargs (ArgsInSet.addArgKeys _ _)]
-  | hlt => intro _ _ _ _ _ hwk _ _ _ _ _ _ hw2; rcases hwk.rhs_hlt with rfl; exact hw2
+  | hlt => intro _ _ _ _ _ _ _ hwk _ _ _ _ _ _ hw2; rcases hwk.rhs_hlt with rfl; exact hw2
   | @group _ _ sig _ b₂ _ _ _ _ ihb ihk =>
-    intro _ _ _ nv _ hwk hval hnd hG hDk hD m hw2
+    intro Q X _ _ _ nv _ hwk hval hnd hG hDk hD m hw2
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩; dsimp only [validateLeaf] at hval
     rcases Option.bind_eq_some_iff.1 hval with ⟨sb, hvb, hr⟩
     rcases Option.bind_eq_some_iff.1 hr with ⟨sk, hvk, ⟨⟩⟩
@@ -937,6 +976,16 @@ theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (SomeValEq.append_someVars hG xs) hDk' hD' m' hw)
     exact ihk (wrapKeepLabels Js_out) Js_out (hkk (trueLabels sig) _) hvk
       (NoneDeadOpt.sub (TrieSub.union_right sb sk) hnd) hG hDk' hD' m (hw2 Js_out hcl₂)
+
+/-- `flatExpr` preserves `wp` whenever `validateLeaf` succeeds. -/
+theorem flatExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (OptArg Val) Val} {D : Ctx (RotL Val Cont rs) Cont}
+    {e₁ : Expr (OptArg Val) (RotL Val Cont rs) rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
+    ∀ {Gk : Ctx K (OptArg Val)} {Dk : Ctx BoolL (RotL Val Cont rs)} {ek : Expr K BoolL rs}
+      {nv : Nat} {s : Trie Unit}, Wf Gk Dk ek e₁ → validateLeaf ek nv = some s →
+      NoneDeadOpt s Gk → SomeValEq G → ValidDk Dk → RotWpD Γ Q X D →
+      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (flatExpr e₁) m :=
+  fun hwk hval hnd hG hDk hD m hw2 => flatExpr_wp_aux hwf hwk hval hnd hG hDk hD m hw2
 
 /-- Step down header `hdr` using `hv`, returning the chosen post-`.jnz` arm. -/
 @[expose] def hdrSrcBranch {rs : List Ty} (dir wantCont : Bool) :
@@ -1201,9 +1250,14 @@ theorem flatExpr_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact fun hD hc => ih _ _ hD hc
   | store _ _ _ ih => exact fun hD hc => ih hD hc
+  | roAddr _ _ ih => exact fun hD hc => ih (some (.var ())) () hD hc
   | load _ _ _ ih => exact fun hD hc => ih (some (.var ())) () hD hc
   | call _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩
   | callTable _ _ _ _ ih => exact fun hD ⟨hf, hc⟩ => ⟨hf, ih _ _ hD hc⟩
+  | stackalloc _ _ _ _ ihb ihk =>
+    exact fun hD ⟨hb, hk⟩ =>
+      ⟨ihb (some (.var ())) () (.keep ()) () (CtxPred.cons trivial (CtxPred.nil _)) hb,
+       ihk _ _ hD hk⟩
   | jnz _ _ _ iht ihe => exact fun hD ⟨ht, he⟩ => ⟨iht hD ht, ihe hD he⟩
   | @jump _ _ _ j₁ _ _ _ hj _ =>
     intro hD _

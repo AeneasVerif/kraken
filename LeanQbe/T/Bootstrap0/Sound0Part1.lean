@@ -384,10 +384,12 @@ mutual
 /-- Decidable check that all de Bruijn var/label indices fit in `UInt32` (for `Bridge0`). -/
 @[expose] def tflatIdxLtU32 {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => argsIdxLtU32 op.args && tflatIdxLtU32 k
+  | .roAddr _ k => tflatIdxLtU32 k
   | .load _ a k => argIdxLtU32 a && tflatIdxLtU32 k
   | .store v a k => argIdxLtU32 v && argIdxLtU32 a && tflatIdxLtU32 k
-  | .call _ _ args k => argsIdxLtU32 args && tflatIdxLtU32 k
+  | .call _ _ args k _ => argsIdxLtU32 args && tflatIdxLtU32 k
   | .callTable _ _ idx args k => argIdxLtU32 idx && argsIdxLtU32 args && tflatIdxLtU32 k
+  | .stackalloc _ _ _ body k => tflatIdxLtU32 body && tflatIdxLtU32 k
   | .jnz c t e => argIdxLtU32 c && tflatIdxLtU32 t && tflatIdxLtU32 e
   | .jump j args => decide (j < UInt32.size) && argsIdxLtU32 args
   | .ret vs => argsIdxLtU32 vs
@@ -1061,8 +1063,10 @@ theorem bridge_tflatToTFlat0_wp_aux {tbl : List (Sym × Sym0)} {Γ : Env}
                 subst hty
                 rw [wp0_store, hev1, hev2]
                 exact ⟨hwp.1, bridge_tflatToTFlat0_wp_aux hsym k k0 hk0 hi.2 _ _ Q X _ hwp.2⟩
+  | .roAddr .. => dsimp only [tflatToTFlat0] at htf; cases htf
   | .callTable .. => dsimp only [tflatToTFlat0] at htf; cases htf
-  | .call f (as := as) bs args k =>
+  | .stackalloc .. => dsimp only [tflatToTFlat0] at htf; cases htf
+  | .call f (as := as) bs args k _ =>
     dsimp only [tflatToTFlat0, tflatIdxLtU32] at htf hi
     simp only [Bool.and_eq_true] at hi
     cases hfid : lookupSymId? tbl f with

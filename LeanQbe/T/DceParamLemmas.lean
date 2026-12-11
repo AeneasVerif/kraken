@@ -225,11 +225,46 @@ theorem closed_sweepBP {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
 
 /-! ## `dceP_wp`: weakest-precondition preservation -/
 
-/-- Weakest-precondition preservation for `dceSweepP`, proved via `Wf.induct`. -/
-theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+theorem maskLe_top : {ts : List Ty} → (m : Mask ts) → maskLe m (maskOf ts []) = true
+  | [], _ => rfl
+  | _ :: _, (x, m) => by
+    cases x <;> (dsimp only [maskLe, maskOf]; simp [maskLe_top m])
+
+private theorem eqRec_cont_app {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂) (d : Cont ts₂)
+    (xs : Tup Val ts₁) (m : Mem 64) :
+    (h.symm ▸ d) xs m = d (h ▸ xs) m := by
+  cases h; rfl
+
+private theorem eqRec_cons_tup {t : Ty} {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂)
+    (x : Val t) (xs : Tup Val ts₁) :
+    (congrArg (t :: ·) h ▸ (x, xs) : Tup Val (t :: ts₂)) = (x, h ▸ xs) := by
+  cases h; rfl
+
+theorem tupNarrow_maskOf_nil : (ts : List Ty) → (xs : Tup Val ts) →
+    (narrow_maskOf_nil ts ▸ tupNarrow ts (maskOf ts []) xs) = xs
+  | [], () => rfl
+  | t :: ts, (x, xs) => by
+    dsimp only [narrow_maskOf_nil, maskOf, List.headD, List.tail, tupNarrow]
+    rw [eqRec_cons_tup (narrow_maskOf_nil ts) x (tupNarrow ts (maskOf ts []) xs),
+      tupNarrow_maskOf_nil ts xs]
+
+theorem widenCont_keepAll (ts : List Ty) (d : Cont ts) :
+    widenCont ts (maskOf ts []) ((narrow_maskOf_nil ts).symm ▸ d) = d := by
+  funext xs m
+  dsimp only [widenCont]
+  rw [eqRec_cont_app (narrow_maskOf_nil ts) d (tupNarrow ts (maskOf ts []) xs) m,
+    tupNarrow_maskOf_nil ts xs]
+
+private theorem mem_singleton_cast {L₁ L₂ : List Ty → Type} {ts₁ ts₂ : List Ty}
+    (h : ts₁ = ts₂) (d₁ : L₁ ts₂) (d₂ : L₂ ts₂) :
+    (⟨ts₁, h.symm ▸ d₁, h.symm ▸ d₂⟩ : (a : List Ty) × L₁ a × L₂ a) ∈ [⟨ts₂, d₁, d₂⟩] := by
+  cases h; exact List.mem_cons_self
+
+private theorem dceP_wp_aux (dl dld : Bool) {Γ : Env} {rs : List Ty}
     {G : Ctx (OptV Val) Val} {D : Ctx (NLabel Cont) Cont}
     {e₁ : Expr (OptV Val) (NLabel Cont) rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     LblOk D →
     SomeEq G →
     ∀ {Gk : Ctx K (OptV Val)} {Dk : Ctx KLM (NLabel Cont)} (g : PTree) (b : Nat)
@@ -239,7 +274,7 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       ∀ m, wp Γ Q X e₂ m → wp Γ Q X (dceSweepP (liveVarsP dl dld g b ek).2.1 e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop₁₂ _ ih =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_let with ⟨opk, kk, rfl, hopk, hkk⟩
     cases hop₁₂ with
     | @mk sig _ code args₁ args₂ hargs₁₂ =>
@@ -268,8 +303,11 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts)) hMk hok
             (NoneDead.append_none_of_not_keep b hkeep hnd) m hxs₂
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
     rcases hw with ⟨v, hv, hk⟩
@@ -289,7 +327,7 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       exact ih none v hD (SomeEq.cons_none hG v) g.sub1 (b + 1) (kk b) (hkk b none) hMk hok
         (NoneDead.cons_none_of_not_keep b hkeep hnd) m hk
   | store hv ha _ ih =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_store with ⟨vk, ak, kk, rfl, hvk, hak, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
@@ -297,8 +335,8 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     have haval := argSweep_val_of_inSet hnd hG hak ha (Arg.InSet.addArgKey2 vk ak _)
     rw [hvval, haval]
     exact ⟨hw.1, ih hD hG g.sub1 b kk hkk hMk hok (NoneDead.sub_addArgKey2 vk ak hnd) _ hw.2⟩
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
@@ -310,7 +348,7 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs r)) hMk hok
       (NoneDead.append_some_addArgKeys argsk b r hnd) m' (hP r m' hp)
   | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
@@ -323,8 +361,33 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     exact ih (someTup bs r) r hD (SomeEq.append_some hG r) g.sub1 (b + bs.length)
       (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs r)) hMk hok
       (NoneDead.append_some_addArgKeys argsk b r hnd') m' (hP r m' hp)
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m ⟨hokS, hw⟩
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢; simp only [Bool.and_eq_true] at hnd hok ⊢
+    dsimp only [dceSweepP, wp]
+    refine ⟨hokS, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (someTup ts res) res hD (SomeEq.append_some hG res) g.subE
+            (b + ts.length) (kk (Tup.levels ts b))
+            (hkk (Tup.levels ts b) (someTup ts res)) hMk hok.2
+            (NoneDead.append_some (hnd.sub (TrieSub.union_right _ _)) (Tup.levels ts b) res)
+            m' hkr⟩
+    have hD_done : LblOk [⟨ts, NLabel.keepAll done, done⟩] :=
+      CtxPred.cons (P := LblRel) (widenCont_keepAll ts done).symm (CtxPred.nil _)
+    have hMk_done : MaskOk [⟨ts, maskOf ts [], NLabel.keepAll done⟩] :=
+      CtxPred.cons (P := MaskRel) (maskLe_top (maskOf ts [])) (CtxPred.nil _)
+    exact ihb (some p) p (NLabel.keepAll done) done hD_done (SomeEq.cons_some hG (t := i64) p)
+      g.subT (b + 1) (bodyk b (maskOf ts []))
+      (hbodyk b (some p) (maskOf ts []) (NLabel.keepAll done))
+      hMk_done hok.1 (NoneDead.cons_some (hnd.sub (TrieSub.union_left _ _)) b (t := i64) p)
+      m_all (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
     dsimp only [liveVarsP] at hnd hok ⊢; simp only [Bool.and_eq_true] at hnd hok ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
@@ -335,7 +398,7 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
            fun h => ihe hD hG g.subE b ek' hek hMk hok.2
               (NoneDead.sub_union_right_addArgKey ck hnd) m (hw.2 h)⟩
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_jump with ⟨mk, argsk, rfl, hjk, hargsk⟩
     have hrel := hD _ hj
     have hmrel := hMk _ hjk
@@ -350,25 +413,25 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (ArgsInSetM.addMasked mk argsk _)]
       exact hw
   | ret hvs =>
-    intro _ hG Gk Dk g b ek hwk _ _ hnd m hw
+    intro Q X _ hG Gk Dk g b ek hwk _ _ hnd m hw
     rcases hwk.rhs_ret with ⟨vsk, rfl, hvsk⟩
     dsimp only [liveVarsP] at hnd ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
     rw [argsSweep_vals_of_inSet hnd hG hvsk hvs (ArgsInSet.addArgKeys vsk _)]
     exact hw
   | exit f hargs =>
-    intro _ hG Gk Dk g b ek hwk _ _ hnd m hw
+    intro Q X _ hG Gk Dk g b ek hwk _ _ hnd m hw
     rcases hwk.rhs_exit with ⟨argsk, rfl, hargsk⟩
     dsimp only [liveVarsP] at hnd ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
     rw [argsSweep_vals_of_inSet hnd hG hargsk hargs (ArgsInSet.addArgKeys argsk _)]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ _ _ hwk _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ hwk _ _ _ _ hw
     rw [hwk.rhs_hlt]
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD hG Gk Dk g b ek hwk hMk hok hnd m hw
+    intro Q X hD hG Gk Dk g b ek hwk hMk hok hnd m hw
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢; simp only [Bool.and_eq_true] at hnd hok ⊢
     dsimp only [dceSweepP, wp] at hw ⊢
@@ -388,6 +451,20 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (NoneDead.append_widen
         (NoneDead.sub (TrieSub.trans hsubi (TrieSub.union_left _ _)) hnd) ts b _
         (maskDead_liveMask _ ts b) _) m' hb'
+
+/-- Weakest-precondition preservation for `dceSweepP`, proved via `Wf.induct`. -/
+theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (OptV Val) Val} {D : Ctx (NLabel Cont) Cont}
+    {e₁ : Expr (OptV Val) (NLabel Cont) rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    LblOk D →
+    SomeEq G →
+    ∀ {Gk : Ctx K (OptV Val)} {Dk : Ctx KLM (NLabel Cont)} (g : PTree) (b : Nat)
+      (ek : Expr K KLM rs),
+      Wf Gk Dk ek e₁ → MaskOk Dk → (liveVarsP dl dld g b ek).2.2 = true →
+      NoneDead (liveVarsP dl dld g b ek).1 Gk →
+      ∀ m, wp Γ Q X e₂ m → wp Γ Q X (dceSweepP (liveVarsP dl dld g b ek).2.1 e₁) m :=
+  dceP_wp_aux dl dld hwf
 
 /-! ## `dceP_wf`: relational well-formedness preservation -/
 
@@ -489,6 +566,14 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts)) hMk hok
             (NoneDead.append_none_of_not_keep b hkeep hnd)
+  | roAddr sym _ ih =>
+    intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
+    rcases hwk.rhs_roAddr with ⟨kk, rfl, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢
+    dsimp only [dceSweepP]
+    refine .roAddr sym fun v₁ v₂ => ?_
+    exact ih (some v₁) (some v₂) (DceRel.cons_some hrel v₁ v₂) hD g.sub1 (b + 1) (kk b)
+      (hkk b (some v₁)) hMk hok (NoneDead.cons_some hnd b v₁)
   | load t ha _ ih =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -515,7 +600,7 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
     exact .store (argSweep_rel_of_inSet hnd hrel hvk hv (Arg.InSet.addArgKey vk _))
       (argSweep_rel_of_inSet hnd hrel hak ha (Arg.InSet.addArgKey2 vk ak _))
       (ih hrel hD g.sub1 b kk hkk hMk hok (NoneDead.sub_addArgKey2 vk ak hnd))
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsP] at hnd hok ⊢
@@ -538,6 +623,27 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
     exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂) hD g.sub1
       (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁)) hMk hok
       (NoneDead.append_some_addArgKeys argsk b xs₁ hnd')
+  | @stackalloc _ _ size align ts _ _ _ _ _ _ ihb ihk =>
+    intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    dsimp only [liveVarsP] at hnd hok ⊢; simp only [Bool.and_eq_true] at hnd hok ⊢
+    dsimp only [dceSweepP]
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ =>
+        have hD_done : LblOk2 [⟨ts, NLabel.keepAll d₁, NLabel.keepAll d₂⟩] [⟨ts, d₁, d₂⟩] :=
+          CtxPred.cons (.mk (maskOf ts []) (mem_singleton_cast (narrow_maskOf_nil ts) d₁ d₂))
+            (CtxPred.nil _)
+        have hMk_done : MaskOk [⟨ts, maskOf ts [], NLabel.keepAll d₁⟩] :=
+          CtxPred.cons (P := MaskRel) (maskLe_top (maskOf ts [])) (CtxPred.nil _)
+        ihb (some p₁) (some p₂) (NLabel.keepAll d₁) (NLabel.keepAll d₂)
+          (DceRel.cons_some hrel p₁ p₂) hD_done g.subT (b + 1) (bodyk b (maskOf ts []))
+          (hbodyk b (some p₁) (maskOf ts []) (NLabel.keepAll d₁)) hMk_done hok.1
+          (NoneDead.cons_some (hnd.sub (TrieSub.union_left _ _)) b p₁))
+      (fun xs₁ xs₂ =>
+        ihk (someTup ts xs₁) (someTup ts xs₂) (DceRel.append_some hrel xs₁ xs₂) hD g.subE
+          (b + ts.length) (kk (Tup.levels ts b)) (hkk (Tup.levels ts b) (someTup ts xs₁))
+          hMk hok.2
+          (NoneDead.append_some (hnd.sub (TrieSub.union_right _ _)) (Tup.levels ts b) xs₁))
   | jnz hc _ _ iht ihe =>
     intro G' D' hrel hD Gk Dk g b ek hwk hMk hok hnd
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
@@ -607,11 +713,6 @@ end WfP
 
 /-! ## Single-round (`rounds = 0`, `.leaf` guess) validation lemma -/
 
-theorem maskLe_top : {ts : List Ty} → (m : Mask ts) → maskLe m (maskOf ts []) = true
-  | [], _ => rfl
-  | _ :: _, (x, m) => by
-    cases x <;> (dsimp only [maskLe, maskOf]; simp [maskLe_top m])
-
 mutual
 /-- The `.leaf` ("keep all") plan always passes `liveVarsP` validation. -/
 theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
@@ -622,6 +723,9 @@ theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
     by_cases hc : (!dl || op.code.isEffectful || anyLive b ts.length
         (liveVarsP dl dld PTree.leaf (b + ts.length) (k (Tup.levels ts b))).1) = true <;>
       simp only [hc, Bool.false_eq_true, ↓reduceIte] <;> exact ih
+  | b, .roAddr _ k => by
+    dsimp only [liveVarsP, PTree.sub1]
+    exact liveVarsP_leaf_ok dl dld (b + 1) (k b)
   | b, .load _ _ k => by
     have ih := liveVarsP_leaf_ok dl dld (b + 1) (k b)
     dsimp only [liveVarsP, PTree.sub1]
@@ -631,12 +735,16 @@ theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
   | b, .store _ _ k => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld b k
-  | b, .call _ (bs := bs) _ k => by
+  | b, .call _ (bs := bs) _ k _ => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld (b + bs.length) (k (Tup.levels bs b))
   | b, .callTable _ (bs := bs) _ _ k => by
     dsimp only [liveVarsP, PTree.sub1]
     exact liveVarsP_leaf_ok dl dld (b + bs.length) (k (Tup.levels bs b))
+  | b, .stackalloc _ _ (ts := ts) body k => by
+    dsimp only [liveVarsP, PTree.subT, PTree.subE]; simp only [Bool.and_eq_true]
+    exact ⟨liveVarsP_leaf_ok dl dld (b + 1) (body b (maskOf ts [])),
+      liveVarsP_leaf_ok dl dld (b + ts.length) (k (Tup.levels ts b))⟩
   | b, .jnz _ t e => by
     dsimp only [liveVarsP, PTree.subT, PTree.subE]; simp only [Bool.and_eq_true]
     exact ⟨liveVarsP_leaf_ok dl dld b t, liveVarsP_leaf_ok dl dld b e⟩

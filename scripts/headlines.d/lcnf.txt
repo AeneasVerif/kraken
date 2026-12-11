@@ -65,3 +65,10 @@ LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0IoMod_checkAcyclic
 LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0IoMod_sysv_args_le_6
 LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0IoMod_rtCalls_sigs_match
 LeanQbeTest.T.SelfHostWaveA3IoTest LeanQbeTest.T.SelfHostWaveA3IoTest.sh3_wave_a3_io_test_suite_std3
+LeanQbe.T.LeanLCNF.Lower LeanQbe.T.LeanLCNF.globalSlotOff_of_lt
+LeanQbe.T.LeanLCNF.Lower LeanQbe.T.LeanLCNF.globalSlotOff_of_ge
+LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0SelfHostMod_fns_wf
+LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0SelfHostMod_checkAcyclic
+LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0SelfHostMod_sysv_args_le_6
+LeanQbe.T.LeanLCNF.LcnfC0Io LeanQbe.T.LeanLCNF.rtC0SelfHostMod_rtCalls_sigs_match
+LeanQbeTest.T.SelfHostWaveB1CompilerTest LeanQbeTest.T.SelfHostWaveB1CompilerTest.sh4_wave_b1_compiler_test_suite_std3

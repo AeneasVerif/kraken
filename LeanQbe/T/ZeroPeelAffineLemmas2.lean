@@ -978,7 +978,7 @@ private theorem checkJump0Inc1Aff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                   (argToSymAff_correct hm nextArg (denoteArgs_singleton_some hda)) hc.2
                 exact hInc ▸ hwp
   | .load _ _ _, _, _, _, _, hc, _, _ | .store _ _ _, _, _, _, _, hc, _, _
-  | .call _ _ _ _, _, _, _, _, hc, _, _ | .jnz _ _ _, _, _, _, _, hc, _, _
+  | .call _ _ _ _ _, _, _, _, _, hc, _, _ | .jnz _ _ _, _, _, _, _, hc, _, _
   | .ret _, _, _, _, _, hc, _, _ | .exit _ _, _, _, _, _, hc, _, _
   | .hlt, _, _, _, _, hc, _, _ | .group _ _, _, _, _, _, hc, _, _ => by
     dsimp only [checkJump0Inc1Aff] at hc; cases hc
@@ -1136,7 +1136,7 @@ private theorem matchAffineBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
               obtain ⟨hOkRest, hJ⟩ := hCont vsLocal iVal _ hEnv hNext
               exact ⟨⟨hOk1, hOkRest⟩, hJ⟩
       · cases hm
-  | .load _ _ _, _, _, _, _, _, _, hm, _ | .call _ _ _ _, _, _, _, _, _, _, hm, _
+  | .load _ _ _, _, _, _, _, _, _, hm, _ | .call _ _ _ _ _, _, _, _, _, _, _, hm, _
   | .jnz _ _ _, _, _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, _, hm, _ | .group _ _, _, _, _, _, _, _, hm, _ => by
@@ -1272,7 +1272,7 @@ public theorem matchAffineBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     | add64 _ _ | shlConst64 _ _ | other =>
       rw [hc] at hm; cases hm
   | .load _ _ _, _, _, _, _, _, hm | .store _ _ _, _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, hm
+  | .call _ _ _ _ _, _, _, _, _, _, hm | .jump _ _, _, _, _, _, _, hm
   | .ret _, _, _, _, _, _, hm | .exit _ _, _, _, _, _, _, hm
   | .hlt, _, _, _, _, _, hm | .group _ _, _, _, _, _, _, hm => by
     dsimp only [matchAffineBody] at hm; cases hm

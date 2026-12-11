@@ -203,6 +203,8 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
       have hge := reqSlotsTFlat_ge_depth ctx.toDepth tf
       change ctx.depth ≤ _ at hge; omega
     cases tf with
+    | roAddr _ _ => simp [tflatFiSupported] at hsup
+    | stackalloc _ _ _ _ _ => simp [tflatFiSupported] at hsup
     | let_ op k =>
       rename_i ts
       dsimp only [interpFlat] at hinterp
@@ -314,7 +316,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
                 (fun idx hlt => hpres idx (Nat.lt_of_lt_of_le hlt (rb64LsDepthOk_mem_le hls f hf))))
               hfnt hca.2 hsup.2 hnoct hinterp
             exact rb64SimCont_of_reachIn hr rfl hsim'
-    | call f bs args k =>
+    | call f bs args k hint =>
       rename_i as
       dsimp only [interpFlat] at hinterp
       cases heva : evalArgs vs args with
@@ -341,7 +343,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             change max (ctx.depth + max fn.as.length fn.rs.length)
               (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤ _ at hreq
             rwa [← hdepth] at hreq
-          have hszCall : QbeToRB64.size ctx.toDepth (.call f fn.rs args k) =
+          have hszCall : QbeToRB64.size ctx.toDepth (.call f fn.rs (hint := hint) args k) =
               fn.as.length + 1 + QbeToRB64.size (ctx.toDepth.pushDepth fn.rs.length) k := rfl
           rcases rb64_reachIn_call hc hcall (by omega) h65 (by omega) hlen hmem hrel heva
               hfnMem hfnIdx hpreCode hcallGet hcallee with

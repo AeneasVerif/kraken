@@ -88,7 +88,7 @@ private theorem mem_of_listGet? {α : Type} :
 mutual
 private def tflatCallsIn (allowed : List Sym) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k => tflatCallsIn allowed k
-  | .call f _ _ k => allowed.any (· == f) && tflatCallsIn allowed k
+  | .call f _ _ k _ => allowed.any (· == f) && tflatCallsIn allowed k
   | .jnz _ t e => tflatCallsIn allowed t && tflatCallsIn allowed e
   | .jump _ _ | .ret _ | .hlt => true
   | .exit _ _ => false

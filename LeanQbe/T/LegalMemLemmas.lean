@@ -23,6 +23,9 @@ private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
     target.supportsOpCode op.code = true →
     (∀ xs, ExprSupports target allowTables (k xs)) →
     ExprSupports target allowTables (.let_ op k)
+  | roAddr {rs : List Ty} (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
+    (∀ p, ExprSupports target allowTables (k p)) →
+    ExprSupports target allowTables (.roAddr sym k)
   | load {rs : List Ty} (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
     (∀ v, ExprSupports target allowTables (k v)) →
@@ -31,17 +34,23 @@ private inductive ExprSupports (target : LegalTarget) (allowTables : Bool) :
     target.supportsTy t = true → t.bytes ≤ 2 ^ 64 →
     ExprSupports target allowTables k →
     ExprSupports target allowTables (.store v a k)
-  | call {rs as bs : List Ty} (f : Sym) (args : Tup (Arg Val) as)
+  | call {rs as bs : List Ty} {hint : InlineHint} (f : Sym) (args : Tup (Arg Val) as)
       (k : Tup Val bs → Expr Val Cont rs) :
     as.all target.supportsTy = true → bs.all target.supportsTy = true →
     (∀ xs, ExprSupports target allowTables (k xs)) →
-    ExprSupports target allowTables (.call f args k)
+    ExprSupports target allowTables (.call f (hint := hint) args k)
   | callTable {rs as bs : List Ty} (tbl : CallTable) (idx : Arg Val i32)
       (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) :
     allowTables = true → 32 ∈ target.bitWidths →
     as.all target.supportsTy = true → bs.all target.supportsTy = true →
     (∀ xs, ExprSupports target allowTables (k xs)) →
     ExprSupports target allowTables (.callTable tbl idx args k)
+  | stackalloc {rs ts : List Ty} (size align : Nat)
+      (body : Val i64 → Cont ts → Expr Val Cont rs) (k : Tup Val ts → Expr Val Cont rs) :
+    ts.all target.supportsTy = true →
+    (∀ p d, ExprSupports target allowTables (body p d)) →
+    (∀ xs, ExprSupports target allowTables (k xs)) →
+    ExprSupports target allowTables (.stackalloc size align body k)
   | jnz {rs : List Ty} (c : Arg Val .bool) (t e : Expr Val Cont rs) :
     ExprSupports target allowTables t → ExprSupports target allowTables e →
     ExprSupports target allowTables (.jnz c t e)
@@ -102,6 +111,13 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
         ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
       exact ExprSupports.let_ _ k₂ hs.1 fun xs =>
         ih (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2)
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro nv nl hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true] at hs <;>
+      exact ExprSupports.roAddr sym k₂ fun p =>
+        ih nv p (nv + 1) nl (by simpa using hs)
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro nv nl hs
     cases allowTables <;>
@@ -115,7 +131,7 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
       simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
         ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
       exact ExprSupports.store v₂ a₂ k₂ hs.1.1 hs.1.2 (ih nv nl (by simpa using hs.2))
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro nv nl hs
     cases allowTables <;>
       simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
@@ -131,6 +147,14 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
         decide_eq_true_eq] at hs
       exact ExprSupports.callTable tbl idx₂ args₂ k₂ rfl hs.1.1.1 hs.1.1.2 hs.1.2 fun xs =>
         ih (Tup.levels bs nv) xs (nv + bs.length) nl (by simpa using hs.2)
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro nv nl hs
+    cases allowTables <;>
+      simp only [toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
+        ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
+      exact ExprSupports.stackalloc size align body₂ k₂ hs.1.1
+        (fun p d => ihb nv p 0 d (nv + 1) 1 (by simpa using hs.1.2))
+        (fun xs => ihk (Tup.levels ts nv) xs (nv + ts.length) nl (by simpa using hs.2))
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro nv nl hs
     cases allowTables <;>
@@ -238,6 +262,9 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
     cases hSupp with | let_ _ _ hs_op hs_k =>
     refine legalOp_wp target hv hG hop hs_op hwp fun r lr hrel hr => ?_
     exact ih r lr (CGoodWp.pushTRel target hG hrel) hD (hs_k r) hr
+  | @roAddr G D sym k₁ k₂ hk ih =>
+    intro _ _ _ _ _ _ hwp
+    exact False.elim hwp
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro hG hD hSupp Q X m hwp
     rw [wp_load] at hwp
@@ -276,7 +303,7 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
       (valsTup_legalArg target hG hv_rel) (by rwa [hap]) ?_
     rw [hap]
     exact ih hG hD hs_k hwpk
-  | @call G D f as bs args₁ args₂ k₁ k₂ hargs hk ih =>
+  | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | call _ _ _ _ _ hs_k =>
     dsimp only [legalExpr]
@@ -316,6 +343,45 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
         (CGoodWp.pushSplit target hG bs xs) hD (hs_k xs) (hPost xs m' hP)
     · rintro g cs' ys m' ⟨cs, hcs, xs, rfl, hE⟩
       exact ⟨cs, hcs, xs, rfl, hExit g cs xs m' hE⟩
+  | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
+    intro hG hD hSupp Q X m hwp
+    cases hSupp with | stackalloc _ _ _ _ _ hs_b hs_k =>
+    have h64mem : 64 ∈ target.bitWidths := by
+      simp only [LegalTarget.valid, Bool.and_eq_true, decide_eq_true_eq] at hv; exact hv.1.1.2
+    have h64 : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64mem
+    dsimp only [legalExpr]
+    rw [dite_eq_left h64]
+    dsimp only [wp, wp._f] at hwp ⊢
+    rcases hwp with ⟨hok, hbody⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm_all done_tgt hdone_tgt => ?_⟩
+    let done_src : Cont ts := fun res m_out => done_tgt (encodeTup target ts res) m_out
+    have hdone_src : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γsrc Q X (k₁ res) m') →
+        done_src res m_out := by
+      rintro res m_out ⟨m', hm', hkr⟩
+      exact hdone_tgt (encodeTup target ts res) m_out ⟨m', hm',
+        ihk res (splitParams target ts (encodeTup target ts res))
+          (CGoodWp.pushSplit target hG ts res) hD (hs_k res) hkr⟩
+    have hG' : CGoodWp target (⟨i64, p, (castArgBits h64.symm (.var p), ())⟩ :: G) := by
+      intro t' x' lv' hm
+      rcases List.mem_cons.1 hm with hhead | htail
+      · cases hhead
+        dsimp only [encodeVal, LegalTarget.legalTys, valsTup, Tup.map]
+        have h1 : (castArgBits h64.symm (Arg.var p)).val = p.setWidth (target.widenWidth 64) := by
+          rw [val_castArgBits, cast_eq_setWidth h64.symm]; rfl
+        exact Prod.ext h1 rfl
+      · exact hG _ _ _ htail
+    have hD' : DGoodWp target [⟨ts, done_src, done_tgt⟩] := by
+      intro ts' j₁ j₂ hj xs m' h1
+      cases List.mem_singleton.1 hj
+      exact h1
+    have hbw := ihb p (castArgBits h64.symm (.var p), ()) done_src done_tgt hG' hD'
+      (hs_b p done_src) (hbody p bs hal hlen m_all hm_all done_src hdone_src)
+    refine wp_mono ?_ ?_ _ m_all hbw
+    · rintro r m_out ⟨xs, rfl, m', hm', hq⟩
+      exact ⟨m', hm', xs, rfl, hq⟩
+    · rintro g cs' ys m_out ⟨cs, hcs, xs, rfl, hxm⟩
+      exact Std.ExtHashMap.sep_mono (fun m' hx => ⟨cs, hcs, xs, rfl, hx⟩) (fun _ hr => hr) hxm
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hc ht he iht ihe =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | jnz _ _ _ hst hse =>

@@ -92,6 +92,8 @@ struct ProofForest {
 
   u64 stat_explanations;
   u64 stat_cc01_emitted;
+
+  u32 explain_overflow;
 };
 
 bool pf_init(ProofForest * pf, ArenaBump * ab, u32 cap_terms, u32 max_levels);
@@ -111,7 +113,7 @@ u32 pf_extract_conflict_clause(const ProofForest * pf, i32 diseq_lit,
 #endif
 "
 
-cpp0_decl! (wf := true, prune_inline := true) proof_forest "
+cpp0_decl! (wf := true, prune_inline := true) proof_forest_a "
 #include \"sundance_p1_3_pf.hpp\"
 
 namespace sundance {
@@ -186,6 +188,7 @@ bool pf_init(ProofForest * pf, ArenaBump * ab, u32 cap_terms, u32 max_levels) {
   pf->cap_lca = cap_lca;
   pf->stat_explanations = 0ULL;
   pf->stat_cc01_emitted = 0ULL;
+  pf->explain_overflow = 0u;
   return true;
 }
 
@@ -300,6 +303,14 @@ bool pf_assert_disequal(ProofForest * pf, Egraph * eg, u32 u, u32 v, i32 diseq_l
   return ok;
 }
 
+} // namespace sundance
+"
+
+cpp0_decl! (wf := true, prune_inline := true) proof_forest_b "
+#include \"sundance_p1_3_pf.hpp\"
+
+namespace sundance {
+
 static inline u32 pf_walk_branch_to_lca(ProofForest * pf, const Egraph * eg,
                                         u32 start, u32 lca, u32 lca_top) {
   u32 cur = start;
@@ -321,6 +332,8 @@ static inline u32 pf_walk_branch_to_lca(ProofForest * pf, const Egraph * eg,
           pf->out_eq_rhs[k] = par;
           pf->out_eq_lit[k] = rlit;
           pf->n_out_eqs = k + 1u;
+        } else {
+          pf->explain_overflow = 1u;
         }
       } else if (rkind == PF_REASON_CONG) {
         pf->need_cong[cur] = eid_stamp;
@@ -333,10 +346,14 @@ static inline u32 pf_walk_branch_to_lca(ProofForest * pf, const Egraph * eg,
           u32 ap = eg->arg_pool[off_p + j];
           pf->need_node[ac] = eid_stamp;
           pf->need_node[ap] = eid_stamp;
-          if (ac != ap && lca_top < pf->cap_lca) {
-            pf->lca_stack[lca_top * 2u] = ac;
-            pf->lca_stack[lca_top * 2u + 1u] = ap;
-            lca_top = lca_top + 1u;
+          if (ac != ap) {
+            if (lca_top < pf->cap_lca) {
+              pf->lca_stack[lca_top * 2u] = ac;
+              pf->lca_stack[lca_top * 2u + 1u] = ap;
+              lca_top = lca_top + 1u;
+            } else {
+              pf->explain_overflow = 1u;
+            }
           }
         }
       }
@@ -351,9 +368,17 @@ bool pf_explain_lca(ProofForest * pf, const Egraph * eg, u32 a, u32 b) {
   pf_sync_from_egraph(pf, eg);
   if (a >= eg->n_terms || b >= eg->n_terms) { return false; }
   pf->explain_id = pf->explain_id + 1u;
-  if (pf->explain_id == 0u) { pf->explain_id = 1u; }
+  if (pf->explain_id == 0u) {
+    for (u32 i = 0u; i < pf->cap_terms; i = i + 1u) {
+      pf->edge_seen[i] = 0u;
+      pf->need_node[i] = 0u;
+      pf->need_cong[i] = 0u;
+    }
+    pf->explain_id = 1u;
+  }
   u32 eid_stamp = pf->explain_id;
   pf->n_out_eqs = 0u;
+  pf->explain_overflow = 0u;
   pf->need_node[a] = eid_stamp;
   pf->need_node[b] = eid_stamp;
   pf->stat_explanations = pf->stat_explanations + 1ULL;
@@ -373,7 +398,10 @@ bool pf_explain_lca(ProofForest * pf, const Egraph * eg, u32 a, u32 b) {
     if (x == y) { continue; }
 
     pf->cur_stamp = pf->cur_stamp + 1u;
-    if (pf->cur_stamp == 0u) { pf->cur_stamp = 1u; }
+    if (pf->cur_stamp == 0u) {
+      for (u32 i = 0u; i < pf->cap_terms; i = i + 1u) { pf->lca_mark[i] = 0u; }
+      pf->cur_stamp = 1u;
+    }
     u32 pstamp = pf->cur_stamp;
 
     u32 cx = x;
@@ -398,7 +426,7 @@ bool pf_explain_lca(ProofForest * pf, const Egraph * eg, u32 a, u32 b) {
     lca_top = pf_walk_branch_to_lca(pf, eg, x, cy, lca_top);
     lca_top = pf_walk_branch_to_lca(pf, eg, y, cy, lca_top);
   }
-  return lca_top == 0u;
+  return lca_top == 0u && pf->explain_overflow == 0u;
 }
 
 static inline u32 pf_push_cc_node(ProofForest * pf, u32 tag, u32 sym, u32 a0, u32 a1) {
@@ -543,6 +571,14 @@ u32 pf_extract_conflict_clause(const ProofForest * pf, i32 diseq_lit,
 
 } // namespace sundance
 "
+
+def proof_forest_fns : List Fn :=
+  proof_forest_a_fns ++ proof_forest_b_fns
+
+theorem proof_forest_fns_wf : ∀ f ∈ proof_forest_fns, f.Wf := fun f hf => by
+  rcases List.mem_append.mp hf with h | h
+  · exact proof_forest_a_fns_wf f h
+  · exact proof_forest_b_fns_wf f h
 
 end
 

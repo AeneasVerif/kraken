@@ -261,7 +261,7 @@ theorem evenOdd_stack_overflow_rejected :
   }
 }
 
-@[expose] def recIncMod : Module := ⟨[recInc], [⟨"inc", [i64], [i64]⟩], []⟩
+@[expose] def recIncMod : Module := ⟨[recInc], [⟨"inc", [i64], [i64]⟩], [], []⟩
 
 theorem recInc_wf_reify : Fn.Wf recInc := by t_wf_reify
 theorem recIncMod_checkCyclic : checkCyclic recIncMod = true := by t_kernel_rfl

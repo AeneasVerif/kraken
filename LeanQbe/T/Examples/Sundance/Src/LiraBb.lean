@@ -275,11 +275,12 @@ u32 lira_bb_record_leaf(LiraBbState *bb) {
     u32 oc = bb->cap_leaf_entries;
     u32 nc_cap = oc * 2u;
     while (nc_cap < bb->n_leaf_entries + nc) { nc_cap = nc_cap * 2u; }
-    u64 ph = grow_arr(tab->heap, reinterpret_cast<u64>(bb->leaf_hyps), oc, nc_cap, 4ULL);
-    u64 pw = grow_arr(tab->heap, reinterpret_cast<u64>(bb->leaf_weights),
-                      oc, nc_cap, sizeof(BigRat));
-    if (ph == 0ULL || pw == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
+    C0Heap *h = tab->heap;
+    u64 ph = grow_arr(h, reinterpret_cast<u64>(bb->leaf_hyps), oc, nc_cap, 4ULL);
+    if (ph == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     bb->leaf_hyps = reinterpret_cast<u32 *>(ph);
+    u64 pw = grow_arr(h, reinterpret_cast<u64>(bb->leaf_weights), oc, nc_cap, sizeof(BigRat));
+    if (pw == 0ULL) { tab->oom_flag = 1u; return LIRA_NONE; }
     bb->leaf_weights = reinterpret_cast<BigRat *>(pw);
     bb->cap_leaf_entries = nc_cap;
   }
@@ -363,9 +364,10 @@ bool lira_bb_compact_postorder(LiraBbState *bb, u32 root_raw_idx) {
     u32 nc = oc * 2u;
     while (nc < nr) { nc = nc * 2u; }
     u64 pm = grow_arr(h, reinterpret_cast<u64>(bb->compact_map), oc, nc, 4ULL);
-    u64 ps = grow_arr(h, reinterpret_cast<u64>(bb->compact_stk), oc * 2u, nc * 2u, 4ULL);
-    if (pm == 0ULL || ps == 0ULL) { bb->tab->oom_flag = 1u; return false; }
+    if (pm == 0ULL) { bb->tab->oom_flag = 1u; return false; }
     bb->compact_map = reinterpret_cast<u32 *>(pm);
+    u64 ps = grow_arr(h, reinterpret_cast<u64>(bb->compact_stk), oc * 2u, nc * 2u, 4ULL);
+    if (ps == 0ULL) { bb->tab->oom_flag = 1u; return false; }
     bb->compact_stk = reinterpret_cast<u32 *>(ps);
     bb->cap_compact = nc;
   }

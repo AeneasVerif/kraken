@@ -87,6 +87,15 @@ theorem sep_mono_mid {A B B' C : Mem 64 → Prop} {m : Mem 64}
   obtain ⟨f12, f3, hu1, hd1, ⟨f1, f2, hu2, hd2, hA, hB⟩, hC⟩ := hm
   exact ⟨f12, f3, hu1, hd1, ⟨f1, f2, hu2, hd2, hA, h f2 hB⟩, hC⟩
 
+theorem sep_extract_eq2 {P R : Mem 64 → Prop} {M : Mem 64} (h : (P ⋆ R) M) :
+    ∃ m, P m ∧ (Eq m ⋆ R) M := by
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := h
+  exact ⟨m1, h1, m1, m2, hu, hd, rfl, h2⟩
+
+theorem sep_eq_subst {P R : Mem 64 → Prop} {m M : Mem 64} (hm : P m) (hM : (Eq m ⋆ R) M) :
+    (P ⋆ R) M :=
+  sep_mono (fun _ h => h ▸ hm) hM
+
 namespace ProofUtil
 scoped macro "sep_ac" h:term : term =>
   `(sep_cast $h (by

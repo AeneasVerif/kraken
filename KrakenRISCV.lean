@@ -7,6 +7,9 @@ module
 -/
 
 public import Kraken.RISCV.ByteSem
+public import Kraken.RISCV.CT
+public import Kraken.RISCV.CTByteSem
+public import Kraken.RISCV.CTTheory
 public import Kraken.RISCV.Decode
 public import Kraken.RISCV.Encode
 public import Kraken.RISCV.OmniSemantics

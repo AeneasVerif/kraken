@@ -29,16 +29,17 @@ structure BudgetModule where
   fns : List BudgetFn
   externs : List Extern := []
   exits : List Sym := []
+  rodata : List RodataDef := []
 
 @[expose] def BudgetModule.toModule (M : BudgetModule) : Module :=
-  { fns := M.fns.map BudgetFn.toFn, externs := M.externs, exits := M.exits }
+  { fns := M.fns.map BudgetFn.toFn, externs := M.externs, exits := M.exits, rodata := M.rodata }
 
 @[expose] def BudgetModule.fnSigs (M : BudgetModule) : List SigEntry := M.fns.map (·.toFn.sig)
 @[expose] def BudgetModule.extSigs (M : BudgetModule) : List SigEntry := M.externs.map Extern.sig
 
 @[expose] def BudgetModule.ofModule (frame : Fn → Nat) (M : Module) : BudgetModule :=
   { fns := M.fns.map (fun fn => { toFn := fn, maxFrame := frame fn }),
-    externs := M.externs, exits := M.exits }
+    externs := M.externs, exits := M.exits, rodata := M.rodata }
 
 @[expose] def checkBudgetCallees (F raBytes minEntry : Nat) (recSigs : List SigEntry)
     (extCallees : List (SigEntry × Nat)) (gs : List SigEntry) : Bool :=

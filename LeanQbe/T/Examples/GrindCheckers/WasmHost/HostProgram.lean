@@ -148,7 +148,8 @@ def renameCallsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | .let_ op k => .let_ op (fun r => renameCallsExpr ren (k r))
   | .load t a k => .load t a (fun v => renameCallsExpr ren (k v))
   | .store v a k => .store v a (renameCallsExpr ren k)
-  | .call f args k => .call (ren f) args (fun r => renameCallsExpr ren (k r))
+  | .call f (hint := h) args k =>
+    .call (ren f) (hint := h) args (fun r => renameCallsExpr ren (k r))
   | .jnz c t e => .jnz c (renameCallsExpr ren t) (renameCallsExpr ren e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs

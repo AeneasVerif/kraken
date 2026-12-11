@@ -238,6 +238,7 @@ theorem ObsSem.ctDefault_mono (prof : DoitProfile) : (ObsSem.ctDefault prof).Mon
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 
@@ -251,6 +252,7 @@ theorem ObsSem.ctDefault_frameInv_true (prof : DoitProfile) :
   jump_frame _ _ := trivial
   call_frame _ _ _ := trivial
   callTable_frame _ _ _ _ _ := trivial
+  stackalloc_frame _ _ _ _ _ := trivial
   ret_frame _ _ := trivial
   exit_frame _ _ _ := trivial
 
@@ -293,31 +295,34 @@ private theorem eraseD_zip_ignore : {sig : List (List Ty)} → (Js : Tup Cont si
     | tail _ hp => exact eraseD_zip_ignore js p hp
 
 private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : List Ty}
-    {Q : Post rs} {X : XPost} {G : Ctx Val Val} {D : Ctx Cont (ContG LeakTrace)}
+    {G : Ctx Val Val} {D : Ctx Cont (ContG LeakTrace)}
     {e₁ : Expr Val Cont rs} {e₂ : Expr Val (ContG LeakTrace) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → EraseD D → ∀ m tr,
+    ∀ {Q : Post rs} {X : XPost}, DiagV G → EraseD D → ∀ m tr,
       wpGen (ObsSem.ctDefault prof) (WpEnvG.ignoreTrace Γ)
         (fun vs m' _ => Q vs m') (fun g cs ys m' _ => X g cs ys m') e₂ m tr →
       wp Γ Q X e₁ m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m tr hw
+    intro Q X hG hD m tr hw
     cases hop with | mk code hargs =>
     dsimp only [wp, wpGen, Op.wp, ObsSem.ctDefault] at hw ⊢
     rw [trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hG.append vs) hD m _ hvs) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ hw
+    exact hw
   | load _ ha _ ih =>
-    intro hG hD m tr ⟨v, hv, hk⟩
+    intro Q X hG hD m tr ⟨v, hv, hk⟩
     dsimp only [wp]
     rw [argRel_val hG ha]
     exact ⟨v, hv, ih v v (hG.cons v) hD m _ hk⟩
   | store hv ha _ ih =>
-    intro hG hD m tr ⟨hok, hk⟩
+    intro Q X hG hD m tr ⟨hok, hk⟩
     dsimp only [wp]
     rw [argRel_val hG hv, argRel_val hG ha]
     exact ⟨hok, ih hG hD _ _ hk⟩
   | call f hargs _ ih =>
-    intro hG hD m tr hw
+    intro Q X hG hD m tr hw
     dsimp only [wp, wpGen, ObsSem.ctDefault, WpEnvG.ignoreTrace, WpEnvG.liftFrame,
       Spec.liftFrame] at hw ⊢
     rw [trel_vals hG hargs]
@@ -326,7 +331,7 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     · exact ih r r (hG.append r) hD m' [] (hk r m' [] (hP₀ r m' [] trivial hp))
     · exact hex g cs ys m' [] (hE₀ g cs ys m' [] trivial he)
   | callTable tbl hidx hargs _ ih =>
-    intro hG hD m tr hw
+    intro Q X hG hD m tr hw
     dsimp only [wp, wpGen, ObsSem.ctDefault, WpEnvG.ignoreTrace, WpEnvG.liftFrame,
       Spec.liftFrame] at hw ⊢
     rw [argRel_val hG hidx, trel_vals hG hargs]
@@ -334,29 +339,41 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     refine ⟨f, hf, P₀, E₀, hcall, fun r m' hp => ?_, fun g cs ys m' he => ?_⟩
     · exact ih r r (hG.append r) hD m' [] (hk r m' [] (hP₀ r m' [] trivial hp))
     · exact hex g cs ys m' [] (hE₀ g cs ys m' [] trivial he)
+  | stackalloc size align _ _ ihb ihk =>
+    intro Q X hG hD m tr ⟨hok, hw⟩
+    dsimp only [wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done₁ hdone₁ => ?_⟩
+    let done₂ : ContG LeakTrace _ := fun res m_out _ => done₁ res m_out
+    have hD_sa : EraseD [⟨_, done₁, done₂⟩] := fun q hq => by
+      cases hq with
+      | head => exact fun _ _ _ h => h
+      | tail _ h => nomatch h
+    exact ihb p p done₁ done₂ (hG.cons (t := i64) p) hD_sa m_all tr
+      (hw p bs hal hlen m_all hm done₂ fun res m_out tr' ⟨m', hm', hwk⟩ =>
+        hdone₁ res m_out ⟨m', hm', ihk res res (hG.append res) hD m' tr' hwk⟩)
   | jnz hc _ _ iht ihe =>
-    intro hG hD m tr hw
+    intro Q X hG hD m tr hw
     dsimp only [wp, wpGen, ObsSem.ctDefault] at hw ⊢
     rw [argRel_val hG hc]
     exact ⟨fun h1 => iht hG hD m _ (hw.1 h1), fun h0 => ihe hG hD m _ (hw.2 h0)⟩
   | jump hj hargs =>
-    intro hG hD m tr hw
+    intro Q X hG hD m tr hw
     dsimp only [wp, wpGen, ObsSem.ctDefault] at hw ⊢
     rw [trel_vals hG hargs]
     exact hD _ hj _ m tr hw
   | ret hvs =>
-    intro hG _ m _ hw
+    intro Q X hG _ m _ hw
     dsimp only [wp, wpGen, ObsSem.ctDefault] at hw ⊢
     rwa [trel_vals hG hvs]
   | exit f hargs =>
-    intro hG _ m _ hw
+    intro Q X hG _ m _ hw
     dsimp only [wp, wpGen, ObsSem.ctDefault] at hw ⊢
     rwa [trel_vals hG hargs]
   | hlt =>
-    intro _ _ _ _ hw
+    intro _ _ _ _ _ _ hw
     exact hw
   | group _ _ ihb ihk =>
-    intro hG hD m tr hw Js₁ hcl₁
+    intro Q X hG hD m tr hw Js₁ hcl₁
     dsimp only [wpGen] at hw
     have hD' : EraseD (Tup.zip Js₁ (tupIgnoreTrace Js₁) ++ _) :=
       (eraseD_zip_ignore Js₁).append hD
@@ -449,36 +466,38 @@ private theorem shiftD_zip_shift (tr₀ : LeakTrace) :
 
 private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     (hΓ : Γ.ShiftInv) {rs : List Ty} (tr₀ : LeakTrace)
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     {G : Ctx Val Val} {D : Ctx (ContG LeakTrace) (ContG LeakTrace)}
     {e₁ e₂ : Expr Val (ContG LeakTrace) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → ShiftD tr₀ D → ∀ m tr,
+    ∀ {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}, DiagV G → ShiftD tr₀ D → ∀ m tr,
       wpGen (ObsSem.ctDefault prof) Γ Q X e₁ m (tr₀ ++ tr) ↔
         wpGen (ObsSem.ctDefault prof) Γ
           (fun r m' tr' => Q r m' (tr₀ ++ tr'))
           (fun g cs ys m' tr' => X g cs ys m' (tr₀ ++ tr')) e₂ m tr := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     cases hop with | mk code hargs =>
     dsimp only [wpGen, Op.wp, ObsSem.ctDefault]
     rw [← trel_vals hG hargs, List.append_assoc]
     exact ⟨OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mp h,
            OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mpr h⟩
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _
+    exact Iff.rfl
   | load _ ha _ ih =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG ha, List.append_assoc]
     constructor
     · rintro ⟨v, hv, hk⟩; exact ⟨v, hv, (ih v v (hG.cons v) hD m _).mp hk⟩
     · rintro ⟨v, hv, hk⟩; exact ⟨v, hv, (ih v v (hG.cons v) hD m _).mpr hk⟩
   | store hv ha _ ih =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hv, ← argRel_val hG ha, List.append_assoc]
     exact and_congr_right fun _ => ih hG hD _ _
   | call f hargs _ ih =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs, List.append_assoc]
     constructor
@@ -508,7 +527,7 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
       · rintro g cs ys m' _ ⟨tr'', rfl, he⟩
         exact hex₂ g cs ys m' tr'' he
   | @callTable _ _ tbl _ _ idx₁ _ _ _ _ _ hidx hargs _ ih =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
     refine exists_congr fun f => and_congr_right fun _ => ?_
@@ -540,30 +559,58 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
         exact (ih r r (hG.append r) hD m' tr'').mpr (hk₂ r m' tr'' hp)
       · rintro g cs ys m' _ ⟨tr'', rfl, he⟩
         exact hex₂ g cs ys m' tr'' he
+  | stackalloc size align _ _ ihb ihk =>
+    intro Q X hG hD m tr
+    dsimp only [wpGen, ObsSem.ctDefault]
+    refine and_congr_right fun _ => ?_
+    constructor
+    · intro h₁ p bs hal hlen m_all hm done₂ hdone₂
+      let done₁ : ContG LeakTrace _ :=
+        fun res m_out w => ∀ tr', w = tr₀ ++ tr' → done₂ res m_out tr'
+      have hD_sa : ShiftD tr₀ [⟨_, done₁, done₂⟩] := fun q hq => by
+        cases hq with
+        | head =>
+          intro xs m' tr'
+          exact ⟨fun h => h tr' rfl, fun h tr'' heq => List.append_cancel_left heq ▸ h⟩
+        | tail _ h => nomatch h
+      exact (ihb p p done₁ done₂ (hG.cons (t := i64) p) hD_sa m_all tr).mp
+        (h₁ p bs hal hlen m_all hm done₁ fun res m_out w ⟨m', hm', hwk⟩ tr' heq => by
+          subst heq
+          exact hdone₂ res m_out tr' ⟨m', hm', (ihk res res (hG.append res) hD m' tr').mp hwk⟩)
+    · intro h₂ p bs hal hlen m_all hm done₁ hdone₁
+      let done₂ : ContG LeakTrace _ := fun res m_out tr' => done₁ res m_out (tr₀ ++ tr')
+      have hD_sa : ShiftD tr₀ [⟨_, done₁, done₂⟩] := fun q hq => by
+        cases hq with
+        | head => exact fun _ _ _ => Iff.rfl
+        | tail _ h => nomatch h
+      exact (ihb p p done₁ done₂ (hG.cons (t := i64) p) hD_sa m_all tr).mpr
+        (h₂ p bs hal hlen m_all hm done₂ fun res m_out tr' ⟨m', hm', hwk⟩ =>
+          hdone₁ res m_out (tr₀ ++ tr')
+            ⟨m', hm', (ihk res res (hG.append res) hD m' tr').mpr hwk⟩)
   | jnz hc _ _ iht ihe =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hc, List.append_assoc]
     exact and_congr (imp_congr_right fun _ => iht hG hD m _)
       (imp_congr_right fun _ => ihe hG hD m _)
   | jump hj hargs =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs]
     exact hD _ hj _ m tr
   | ret hvs =>
-    intro hG _ m tr
+    intro Q X hG _ m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hvs, List.append_assoc]
   | exit f hargs =>
-    intro hG _ m tr
+    intro Q X hG _ m tr
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs, List.append_assoc]
   | hlt =>
-    intro _ _ _ _
+    intro _ _ _ _ _ _
     exact Iff.rfl
   | group _ _ ihb ihk =>
-    intro hG hD m tr
+    intro Q X hG hD m tr
     dsimp only [wpGen]
     constructor
     · intro h₁ Js₂ hcl₂
@@ -658,34 +705,37 @@ private theorem balD_zip_tupBal :
     | tail _ hp => exact balD_zip_tupBal js p hp
 
 private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
-    (hΓ : Γ.CtWf) {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
+    (hΓ : Γ.CtWf) {rs : List Ty}
     {G : Ctx Val Val} {D : Ctx (ContG LeakTrace) (ContG LeakTrace)}
     {e₁ e₂ : Expr Val (ContG LeakTrace) rs} (hwf : Wf G D e₁ e₂) :
-    DiagV G → BalD D → ∀ m tr, IsBalanced tr →
+    ∀ {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}, DiagV G → BalD D → ∀ m tr, IsBalanced tr →
       wpGen (ObsSem.ctDefault prof) Γ Q X e₁ m tr →
         wpGen (ObsSem.ctDefault prof) Γ
           (fun r m' tr' => IsRetTrace tr' ∧ Q r m' tr')
           (fun g cs ys m' tr' => IsExitTrace tr' ∧ X g cs ys m' tr') e₂ m tr := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro hG hD m tr hbal hw
+    intro Q X hG hD m tr hbal hw
     cases hop with | mk code hargs =>
     dsimp only [wpGen, Op.wp, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs =>
       ih vs vs (hG.append vs) hD m _ (hbal.append (IsBalanced.leakEvents prof code _)) hvs) hw
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact hw
   | load _ ha _ ih =>
-    intro hG hD m tr hbal ⟨v, hv, hk⟩
+    intro Q X hG hD m tr hbal ⟨v, hv, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG ha]
     exact ⟨v, hv, ih v v (hG.cons v) hD m _ (hbal.append rfl) hk⟩
   | store hv ha _ ih =>
-    intro hG hD m tr hbal ⟨hok, hk⟩
+    intro Q X hG hD m tr hbal ⟨hok, hk⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hv, ← argRel_val hG ha]
     exact ⟨hok, ih hG hD _ _ (hbal.append rfl) hk⟩
-  | @call _ _ f as bs args₁ _ _ _ hargs _ ih =>
-    intro hG hD m tr hbal ⟨P, E, hsp, hk, hex⟩
+  | @call _ _ f as bs _ args₁ _ _ _ hargs _ ih =>
+    intro Q X hG hD m tr hbal ⟨P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← trel_vals hG hargs]
     let tr_c := tr ++ [.call f]
@@ -722,7 +772,7 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
           IsExitTrace.append_of_balanced hbal (IsExitTrace.call_exit f hexit)
       exact ⟨hex', hex g cs ys m' _ he⟩
   | @callTable _ _ tbl as bs idx₁ _ args₁ _ _ _ hidx hargs _ ih =>
-    intro hG hD m tr hbal ⟨f, hf, P, E, hsp, hk, hex⟩
+    intro Q X hG hD m tr hbal ⟨f, hf, P, E, hsp, hk, hex⟩
     dsimp only [wpGen, ObsSem.ctDefault]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
     let tr_c := tr ++ [.callTable tbl.name idx₁.val, .call f]
@@ -762,32 +812,49 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
             (hbal.append (rfl : IsBalanced [.callTable tbl.name idx₁.val]))
             (IsExitTrace.call_exit f hexit)
       exact ⟨hex', hex g cs ys m' _ he⟩
+  | stackalloc size align _ _ ihb ihk =>
+    intro Q X hG hD m tr hbal ⟨hok, h₁⟩
+    dsimp only [wpGen, ObsSem.ctDefault]
+    refine ⟨hok, fun p bs hal hlen m_all hm done₂ hdone₂ => ?_⟩
+    let done₁ : ContG LeakTrace _ := fun res m_out tr' => IsBalanced tr' → done₂ res m_out tr'
+    have hD_sa : BalD [⟨_, done₁, done₂⟩] := fun q hq => by
+      cases hq with
+      | head => exact fun _ _ _ hb h => h hb
+      | tail _ h => nomatch h
+    have hb := ihb p p done₁ done₂ (hG.cons (t := i64) p) hD_sa m_all tr hbal
+      (h₁ p bs hal hlen m_all hm done₁ fun res m_out tr' ⟨m', hm', hwk⟩ hbal' =>
+        hdone₂ res m_out tr' ⟨m', hm', ihk res res (hG.append res) hD m' tr' hbal' hwk⟩)
+    exact wpGen_mono (ObsSem.ctDefault_mono prof) Γ
+      (fun r _ tr' ⟨hret, m', hm', hq⟩ => ⟨m', hm', hret, hq⟩)
+      (fun g cs xs _ tr' ⟨hex, hsep⟩ =>
+        Std.ExtHashMap.sep_mono (fun _ hx => ⟨hex, hx⟩) (fun _ hr => hr) hsep)
+      _ m_all tr hb
   | jnz hc _ _ iht ihe =>
-    intro hG hD m tr hbal hw
+    intro Q X hG hD m tr hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← argRel_val hG hc]
     exact ⟨fun h1 => iht hG hD m _ (hbal.append rfl) (hw.1 h1),
       fun h0 => ihe hG hD m _ (hbal.append rfl) (hw.2 h0)⟩
   | jump hj hargs =>
-    intro hG hD m tr hbal hw
+    intro Q X hG hD m tr hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
     exact hD _ hj _ m tr hbal hw
   | ret hvs =>
-    intro hG _ m tr hbal hw
+    intro Q X hG _ m tr hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hvs]
     exact ⟨⟨tr, rfl, hbal⟩, hw⟩
   | exit f hargs =>
-    intro hG _ m tr hbal hw
+    intro Q X hG _ m tr hbal hw
     dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
     rw [← trel_vals hG hargs]
     exact ⟨(hbal.append (rfl : IsBalanced [.exitFn f])).toExitTrace, hw⟩
   | hlt =>
-    intro _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ hw
     exact hw
   | group _ _ ihb ihk =>
-    intro hG hD m tr hbal hw Js₂ hcl₂
+    intro Q X hG hD m tr hbal hw Js₂ hcl₂
     dsimp only [wpGen] at hw
     have hD' : BalD (Tup.zip (tupBal Js₂) Js₂ ++ _) :=
       (balD_zip_tupBal Js₂).append hD

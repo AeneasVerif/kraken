@@ -173,10 +173,14 @@ open LeanQbe.T.Amd64
 private def tflatSizeCap : {rs : List Ty} → TFlat rs → Nat → Nat
   | _, _, 0 => 0
   | _, .let_ _ k, b => tflatSizeCap k (b - 1)
+  | _, .roAddr _ k, b => tflatSizeCap k (b - 1)
   | _, .load _ _ k, b => tflatSizeCap k (b - 1)
   | _, .store _ _ k, b => tflatSizeCap k (b - 1)
   | _, .call _ _ _ k, b => tflatSizeCap k (b - 1)
   | _, .callTable _ _ _ _ k, b => tflatSizeCap k (b - 1)
+  | _, .stackalloc _ _ _ body k, b =>
+    let b1 := tflatSizeCap body (b - 1)
+    if b1 == 0 then 0 else tflatSizeCap k b1
   | _, .jnz _ t e, b =>
     let b1 := tflatSizeCap t (b - 1)
     if b1 == 0 then 0 else tflatSizeCap e b1

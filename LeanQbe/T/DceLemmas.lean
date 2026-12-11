@@ -114,11 +114,11 @@ theorem dceSweepB_liveVarsBWith_get (dropLets dropLoads : Bool)
 
 /-! ## `dceWith_wp` and `dceWith_wf` via `Wf.induct` -/
 
-/-- Weakest-precondition preservation for `dceSweep`, proved via `Wf.induct`. -/
-theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem dceWith_wp_aux (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty}
     {G : Ctx (OptV Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (OptV Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     (∀ p ∈ D, p.2.1 = p.2.2) →
     SomeEq G →
     ∀ {Gk : Ctx K (OptV Val)} {Dk : Ctx KL0 Cont} (b : Nat) (ek : Expr K KL0 rs),
@@ -127,7 +127,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
         wp Γ Q X (dceSweep (liveVarsWith dropLets dropLoads b ek).2 e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop₁₂ _ ih =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_let with ⟨opk, kk, rfl, hopk, hkk⟩
     cases hop₁₂ with
     | @mk sig _ code args₁ args₂ hargs₁₂ =>
@@ -157,8 +157,11 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts))
             (NoneDead.append_none_of_not_keep b hkeep hnd) m hxs₂
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     rcases hw with ⟨v, hv, hk⟩
@@ -178,7 +181,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
       exact ih none v hD (SomeEq.cons_none hG v) (b + 1) (kk b) (hkk b none)
         (NoneDead.cons_none_of_not_keep b hkeep hnd) m hk
   | store hv ha _ ih =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_store with ⟨vk, ak, kk, rfl, hvk, hak, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -186,8 +189,8 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     have haval := argSweep_val_of_inSet hnd hG hak ha (Arg.InSet.addArgKey2 vk ak _)
     rw [hvval, haval]
     exact ⟨hw.1, ih hD hG b kk hkk (NoneDead.sub_addArgKey2 vk ak hnd) _ hw.2⟩
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -199,7 +202,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
       (hkk (Tup.levels bs b) (someTup bs r))
       (NoneDead.append_some_addArgKeys argsk b r hnd) m' (hP r m' hp)
   | @callTable _ _ tbl _ bs _ _ _ _ _ _ hidx hargs _ ih =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_callTable with ⟨idxk, argsk, kk, rfl, hidxk, hargsk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -212,8 +215,30 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     exact ih (someTup bs r) r hD (SomeEq.append_some hG r) (b + bs.length) (kk (Tup.levels bs b))
       (hkk (Tup.levels bs b) (someTup bs r))
       (NoneDead.append_some_addArgKeys argsk b r hnd') m' (hP r m' hp)
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD hG Gk Dk b ek hwk hnd m ⟨hok, hw⟩
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (someTup ts res) res hD (SomeEq.append_some hG res)
+            (b + ts.length) (kk (Tup.levels ts b))
+            (hkk (Tup.levels ts b) (someTup ts res))
+            (NoneDead.append_some (hnd.sub (TrieSub.union_right _ _)) (Tup.levels ts b) res)
+            m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (some p) p done done hD_done (SomeEq.cons_some hG (t := i64) p) (b + 1) (bodyk b ())
+      (hbodyk b (some p) () done)
+      (NoneDead.cons_some (hnd.sub (TrieSub.union_left _ _)) b (t := i64) p)
+      m_all (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -222,7 +247,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     exact ⟨fun h => iht hD hG b tk htk (NoneDead.sub_union_left_addArgKey ck hnd) m (hw.1 h),
            fun h => ihe hD hG b ek' hek (NoneDead.sub_union_right_addArgKey ck hnd) m (hw.2 h)⟩
   | jump hj hargs =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_jump with ⟨jk, argsk, rfl, _, hargsk⟩
     have hj' := hD _ hj; dsimp only at hj'
     dsimp only [liveVarsWith] at hnd ⊢
@@ -231,7 +256,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     rw [hj', hvals]
     exact hw
   | ret hvs =>
-    intro _ hG Gk Dk b ek hwk hnd m hw
+    intro Q X _ hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_ret with ⟨vsk, rfl, hvsk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -239,7 +264,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     rw [hvals]
     exact hw
   | exit f hargs =>
-    intro _ hG Gk Dk b ek hwk hnd m hw
+    intro Q X _ hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_exit with ⟨argsk, rfl, hargsk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -247,11 +272,11 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
     rw [hvals]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ _ hwk _ _ hw
+    intro _ _ _ _ _ _ _ _ hwk _ _ hw
     rw [hwk.rhs_hlt]
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD hG Gk Dk b ek hwk hnd m hw
+    intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
     dsimp only [dceSweep, wp] at hw ⊢
@@ -277,6 +302,19 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
       (b + ts.length) ((bk (Tup.units sig)).get i (Tup.levels ts b))
       ((hbk (Tup.units sig) Js).get i (Tup.levels ts b) (someTup ts xs))
       (NoneDead.append_some (NoneDead.sub hsub_b hnd) (Tup.levels ts b) xs) m' hb'
+
+/-- Weakest-precondition preservation for `dceSweep`, proved via `Wf.induct`. -/
+theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (OptV Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (OptV Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    SomeEq G →
+    ∀ {Gk : Ctx K (OptV Val)} {Dk : Ctx KL0 Cont} (b : Nat) (ek : Expr K KL0 rs),
+      Wf Gk Dk ek e₁ → NoneDead (liveVarsWith dropLets dropLoads b ek).1 Gk →
+      ∀ m, wp Γ Q X e₂ m →
+        wp Γ Q X (dceSweep (liveVarsWith dropLets dropLoads b ek).2 e₁) m :=
+  dceWith_wp_aux dropLets dropLoads hwf
 
 /-- Well-formedness preservation for `dceSweep`, proved via `Wf.induct`. -/
 theorem dceWith_wf (dropLets dropLoads : Bool)
@@ -316,6 +354,14 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
             (b + ts.length) (kk (Tup.levels ts b))
             (hkk (Tup.levels ts b) (noneTup ts))
             (NoneDead.append_none_of_not_keep b hkeep hnd)
+  | roAddr sym _ ih =>
+    intro G' hrel Gk Dk b ek hwk hnd
+    rcases hwk.rhs_roAddr with ⟨kk, rfl, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep]
+    refine .roAddr sym fun v₁ v₂ => ?_
+    exact ih (some v₁) (some v₂) (DceRel.cons_some hrel v₁ v₂) (b + 1) (kk b)
+      (hkk b (some v₁)) (NoneDead.cons_some hnd b v₁)
   | load t ha _ ih =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -342,7 +388,7 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     exact .store (argSweep_rel_of_inSet hnd hrel hvk hv (Arg.InSet.addArgKey vk _))
       (argSweep_rel_of_inSet hnd hrel hak ha (Arg.InSet.addArgKey2 vk ak _))
       (ih hrel b kk hkk (NoneDead.sub_addArgKey2 vk ak hnd))
-  | @call _ _ f _ bs _ _ _ _ hargs _ ih =>
+  | @call _ _ f _ bs _ _ _ _ _ hargs _ ih =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_call with ⟨argsk, kk, rfl, hargsk, hkk⟩
     dsimp only [liveVarsWith] at hnd ⊢
@@ -365,6 +411,20 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂)
       (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁))
       (NoneDead.append_some_addArgKeys argsk b xs₁ hnd')
+  | @stackalloc _ _ size align ts _ _ _ _ _ _ ihb ihk =>
+    intro G' hrel Gk Dk b ek hwk hnd
+    rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep]
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ =>
+        ihb (some p₁) (some p₂) d₁ d₂ (DceRel.cons_some hrel p₁ p₂)
+          (b + 1) (bodyk b ()) (hbodyk b (some p₁) () d₁)
+          (NoneDead.cons_some (hnd.sub (TrieSub.union_left _ _)) b p₁))
+      (fun xs₁ xs₂ =>
+        ihk (someTup ts xs₁) (someTup ts xs₂) (DceRel.append_some hrel xs₁ xs₂)
+          (b + ts.length) (kk (Tup.levels ts b)) (hkk (Tup.levels ts b) (someTup ts xs₁))
+          (NoneDead.append_some (hnd.sub (TrieSub.union_right _ _)) (Tup.levels ts b) xs₁))
   | jnz hc _ _ iht ihe =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_jnz with ⟨ck, tk, ek', rfl, hck, htk, hek⟩

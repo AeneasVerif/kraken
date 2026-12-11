@@ -50,10 +50,11 @@ run_cmd do
     let fnsNm := ns ++ `ariscaFlatFns
     addCertDef fnsNm listFlatTy (InlineMeta.mkListLit .zero flatTy flatConsts) false
     let modNm := ns ++ `ariscaFlatMod
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       (InlineMeta.mkListLit .one fnTy fnConsts)
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let flatModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) (Lean.mkConst modNm)
     let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])

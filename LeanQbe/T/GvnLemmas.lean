@@ -418,15 +418,16 @@ private theorem gvn_let {V : Ty → Type} {L : List Ty → Type} {sig ts rs : Li
   · cases tbl.find sig ts code (tupGKey args) <;> rfl
   · rfl
 
-theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem gvn_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (GVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (GVal Val) Cont rs} {e₂ : Expr Val Cont rs}
     (hwf : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost},
     (∀ p ∈ D, p.2.1 = p.2.2) →
     ∀ b ρ tbl, GoodG ρ b G → GoodT ρ b tbl → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (gvn b tbl e₁) m := by
   induction hwf using Wf.induct with
   | @let_ G D ts op₁ op₂ k₁ k₂ hop _ ih =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp] at hw
     cases hop with
     | @mk sig _ code args₁ args₂ hargs =>
@@ -465,20 +466,23 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           rw [tupGev_fupdTup ρ xs hlt, hkev, ← hargs.gout_vals hG] at hP
           rw [gvalVals_freshGVals]
           exact hself P hP
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.gout_val hG ▸ hv,
       ih (v, b) v hD (b + 1) (fupd ρ b v) tbl (hG.freshOne v)
         (by simpa [fupdTup] using hT.upd_all (ts := [t]) (v, ())) m hk⟩
   | store hv ha _ ih =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     rw [ha.gout_val hG, hv.gout_val hG]
     exact ⟨hw.1, ih hD b ρ tbl hG hT _ hw.2⟩
   | call f hargs _ ih =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     rcases hw with ⟨P, E, hΓ, hP, hE⟩
     rw [hargs.gout_vals hG]
@@ -486,39 +490,56 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) tbl (hG.freshGVals r)
         (hT.upd_all r) m' (hP r m' hp), hE⟩
   | callTable ctbl hidx hargs _ ih =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
     rw [hidx.gout_val hG, hargs.gout_vals hG]
     exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshGVals _ r b) r hD (b + _) (fupdTup ρ b r) tbl (hG.freshGVals r)
         (hT.upd_all r) m' (hP r m' hp), hE⟩
+  | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
+    intro Q X hD b ρ tbl hG hT m ⟨hok, hw⟩
+    dsimp only [gvn, wp]
+    refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+    have hdone₂ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₂ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hkr⟩ =>
+        hdone res m_out ⟨m', hm',
+          ihk (freshGVals ts res b) res hD (b + ts.length) (fupdTup ρ b res) tbl
+            (hG.freshGVals res) (hT.upd_all res) m' hkr⟩
+    have hD_done : ∀ q ∈ ([⟨ts, done, done⟩] : Ctx Cont Cont), q.2.1 = q.2.2 := by
+      intro q hq; rcases List.mem_singleton.1 hq with rfl; rfl
+    exact ihb (p, b) p done done hD_done (b + 1) (fupd ρ b (t := i64) p) tbl
+      (hG.freshOne (t := i64) p)
+      (by simpa [fupdTup] using hT.upd_all (ts := [i64]) (p, ())) m_all
+      (hw p bs hal hlen m_all hm done hdone₂)
   | jnz hc _ _ iht ihe =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     rw [hc.gout_val hG]
     exact ⟨fun h => iht hD b ρ tbl hG hT m (hw.1 h), fun h => ihe hD b ρ tbl hG hT m (hw.2 h)⟩
   | jump hj hargs =>
-    intro hD b ρ tbl hG _ m hw
+    intro Q X hD b ρ tbl hG _ m hw
     have hj' := hD _ hj; dsimp only at hj'
     dsimp only [wp, gvn] at hw ⊢
     rw [hj', hargs.gout_vals hG]
     exact hw
   | ret hvs =>
-    intro _ b ρ tbl hG _ m hw
+    intro Q X _ b ρ tbl hG _ m hw
     dsimp only [wp, gvn] at hw ⊢
     rw [hvs.gout_vals hG]
     exact hw
   | exit f hargs =>
-    intro _ b ρ tbl hG _ m hw
+    intro Q X _ b ρ tbl hG _ m hw
     dsimp only [wp, gvn] at hw ⊢
     rw [hargs.gout_vals hG]
     exact hw
   | hlt =>
-    intro _ _ _ _ _ _ _ hw
+    intro _ _ _ _ _ _ _ _ _ hw
     exact hw
   | @group G D sig b₁ b₂ k₁ k₂ _ _ ihb ihk =>
-    intro hD b ρ tbl hG hT m hw
+    intro Q X hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
     intro Js hclosed
     refine ihk Js Js (tup_zip_self_eq hD Js) b ρ tbl hG hT m (hw Js ?_)
@@ -528,6 +549,14 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (b + ts.length) (fupdTup ρ b xs) tbl (hG.freshGVals xs) (hT.upd_all xs) m' hb
     rw [← gvnB_get b tbl (b₁ Js) i xs] at hgvn
     exact hclosed i xs m' hgvn
+
+theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (GVal Val) Val} {D : Ctx Cont Cont}
+    {e₁ : Expr (GVal Val) Cont rs} {e₂ : Expr Val Cont rs}
+    (hwf : Wf G D e₁ e₂) :
+    (∀ p ∈ D, p.2.1 = p.2.2) →
+    ∀ b ρ tbl, GoodG ρ b G → GoodT ρ b tbl → ∀ m, wp Γ Q X e₂ m → wp Γ Q X (gvn b tbl e₁) m :=
+  gvn_wp_aux hwf
 
 /-! ## Relational well-formedness for `gvn` (`RelG`, `RelT`, `gvn_wf`) -/
 
@@ -719,6 +748,11 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
             fun _ hq => List.mem_append_right _ hq
           refine ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length) _ _ ?_
           exact (hT.weaken hsub).insert (TRel.freshGVals_rel xs₁ xs₂ b)
+  | roAddr sym _ ih =>
+    intro G' hG b tbl₁ tbl₂ hT
+    refine .roAddr sym fun v₁ v₂ => ?_
+    exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) tbl₁ tbl₂
+      (hT.weaken fun _ hq => List.mem_cons_of_mem _ hq)
   | load t ha _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_
@@ -737,6 +771,13 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
     refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
       (hT.weaken fun _ hq => List.mem_append_right _ hq)
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' hG b tbl₁ tbl₂ hT
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb _ _ d₁ d₂ (hG.freshOne p₁ p₂ b) (b + 1) tbl₁ tbl₂
+        (hT.weaken fun _ hq => List.mem_cons_of_mem _ hq))
+      (fun xs₁ xs₂ => ihk _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
+        (hT.weaken fun _ hq => List.mem_append_right _ hq))
   | jnz hc _ _ iht ihe =>
     intro G' hG b tbl₁ tbl₂ hT
     exact .jnz (hc.gout hG) (iht hG b tbl₁ tbl₂ hT) (ihe hG b tbl₁ tbl₂ hT)

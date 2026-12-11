@@ -261,7 +261,7 @@ private theorem descr_nonBarrier_frame_pres {P : Prog} {s s₁ : AVM.State} {ins
     cases ins <;> first | exact Bool.noConfusion hnb | trivial
   generalize hsem : ins.sem = d at hd hnotCtrl ⊢
   cases d <;> try (exact False.elim hnotCtrl)
-  case const _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _ =>
+  case const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _ =>
     dsimp only [AVM.dstep] at hd; cases hd
     dsimp only [descrDef]; exact frame_pres_set1
   case bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
@@ -1064,6 +1064,7 @@ private theorem checkFoldInstrAt_dstep {P P' : Prog} {ns : Nat}
     {env : Array (Option AddrExpr)} {tenv : Array (Option TruncExpr)}
     {cenv : Array (Option Cmp8Expr)} {s : AVM.State} {ins ins' : Instr}
     (hfns_eq : P'.fns = P.fns) (hct_eq : P'.callTables = P.callTables)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit)
     (hev : EnvValid ns env s.frame) (htev : TruncEnvValid ns tenv s.frame)
     (hcev : Cmp8EnvValid ns cenv s.frame)
     (hchk : checkFoldInstrAt env tenv cenv ins ins' = true) :
@@ -1073,6 +1074,7 @@ private theorem checkFoldInstrAt_dstep {P P' : Prog} {ns : Nat}
     | br oc _ => cases oc <;> rfl
     | call _ _ _ => dsimp only [AVM.dstep]; rw [hfns_eq]
     | callTable _ _ _ _ _ _ => dsimp only [AVM.dstep]; rw [hct_eq, hfns_eq]
+    | stackAddr _ _ => dsimp only [AVM.dstep, Prog.evalSp]; rw [hfns_eq, hfsb_eq, hspi_eq]
     | _ => rfl
   rw [← heq_p]
   unfold checkFoldInstrAt at hchk
@@ -1575,6 +1577,7 @@ private theorem prog_fn_last_term {P : Prog} (hcl : P.closed = true) {idx : Nat}
 
 private theorem checkFoldProg_step {P P' : Prog}
     (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit)
     {s : AVM.State} {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
     (hk : k < P.fns[idx].codeLen.toNat) (hpc : s.pc = P.fns[idx].entry.toNat + k)
     (hrc : s.retCount = P.fns[idx].retCount.toNat)
@@ -1631,7 +1634,7 @@ private theorem checkFoldProg_step {P P' : Prog}
   have hstep_eq : AVM.step P' s = AVM.step P s := by
     unfold AVM.step
     rw [hpc, hcode', hcode]
-    exact checkFoldInstrAt_dstep hfns_eq hct_eq hev htev hcev hk_ok
+    exact checkFoldInstrAt_dstep hfns_eq hct_eq hfsb_eq hspi_eq hev htev hcev hk_ok
   refine ⟨hstep_eq, fun s₁ hs₁ => ?_⟩
   unfold AVM.step at hs₁
   rw [hpc, hcode] at hs₁
@@ -1941,7 +1944,8 @@ private theorem checkFoldProg_step {P P' : Prog}
         · rw [hcenvC]; exact cmp8EnvValid_empty (by rw [writeSlice_length]; exact hlenC)
 
 private theorem checkFoldProg_run_eq {P P' : Prog}
-    (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true) :
+    (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true)
+    (hfsb_eq : P'.fnStackBytes = P.fnStackBytes) (hspi_eq : P'.spInit = P.spInit) :
     ∀ n (s : AVM.State) (idx : Nat) (hidx : idx < P.fns.size) (k : Nat),
       k < P.fns[idx].codeLen.toNat → s.pc = P.fns[idx].entry.toNat + k →
       s.retCount = P.fns[idx].retCount.toNat →
@@ -1958,7 +1962,8 @@ private theorem checkFoldProg_run_eq {P P' : Prog}
   | zero => intro _ _ _ _ _ _ _ _ _ _ _; rfl
   | succ m ih =>
     intro s idx hidx k hk hpc hrc hev htev hcev hstk
-    obtain ⟨hstep_eq, hnext⟩ := checkFoldProg_step hwf hcl hfold hidx hk hpc hrc hev htev hcev hstk
+    obtain ⟨hstep_eq, hnext⟩ :=
+      checkFoldProg_step hwf hcl hfold hfsb_eq hspi_eq hidx hk hpc hrc hev htev hcev hstk
     dsimp only [AVM.run]
     rw [hstep_eq]
     cases hs : AVM.step P s with
@@ -2087,7 +2092,7 @@ public theorem foldAmodeProg_sound {P : Prog} {prot : Array (Array Bool)} {whole
         rw [hfn] at hrun
         dsimp only at hrun ⊢
         refine ⟨n, ?_⟩
-        rw [checkFoldProg_run_eq hwf hcl hfp n _ idx hidx 0 hpos
+        rw [checkFoldProg_run_eq hwf hcl hfp rfl rfl n _ idx hidx 0 hpos
           (by dsimp only; rw [hinfo_eq]; omega) (by dsimp only; rw [hinfo_eq])
           (by rw [henv0]; exact envValid_empty (hinfo_eq ▸ hinitLen))
           (by rw [htenv0]; exact truncEnvValid_empty (hinfo_eq ▸ hinitLen))
@@ -2303,5 +2308,88 @@ public theorem isSelfJs8BrPair_sim {fns : Array FnInfo} {fn : FnInfo}
       (cases isSgt <;> cases inv <;> try cases hpos) <;>
       simp [Instr.sem, amodeDescrMapTgt, AVM.dstep, hget_d, hb1, hb2])
   · cases isSgt <;> simp [Instr.sem, amodeDescrMapTgt, AVM.dstep]
+
+public theorem amodeRemapFnSlice_eq (slice : Array Instr) (oldEntry newEntry : Nat) :
+    amodeRemapFnSlice slice oldEntry newEntry = remapFnSlice slice oldEntry newEntry := by
+  unfold amodeRemapFnSlice remapFnSlice
+  by_cases he : (oldEntry == newEntry) = true
+  · simp only [he, ↓reduceIte]
+  · simp only [Bool.eq_false_iff.mpr he, Bool.false_eq_true, ↓reduceIte]
+    congr 1; funext ins; unfold jmpTgtLocal? jmpSetTgt
+    cases instrTgt? ins with
+    | none => rfl
+    | some tgt =>
+      by_cases hc : (tgt.toNat ≥ oldEntry && tgt.toNat - oldEntry < slice.size) = true
+      · simp only [hc, ↓reduceIte]; cases ins <;> rfl
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+
+public theorem amodePackSlices0_eq (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32)) :
+    amodePackSlices0 fnNames fns slices callTables =
+      packSlicesZero fnNames fns slices callTables := by
+  unfold amodePackSlices0 packSlicesZero
+  suffices h : ∀ i newEntry codeAcc fnsAcc,
+      amodePackSlices0.go fnNames fns slices callTables i newEntry codeAcc fnsAcc =
+      packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc from h 0 0 _ _
+  intro i
+  induction hn : fns.size - i generalizing i with
+  | zero =>
+    intro _ _ _; unfold amodePackSlices0.go packSlicesZero.go
+    have hge : ¬(i < fns.size) := by omega
+    simp [hge]
+  | succ d ih =>
+    intro _ _ _; unfold amodePackSlices0.go packSlicesZero.go
+    have hi : i < fns.size := by omega
+    simp only [hi, ↓reduceDIte, amodeRemapFnSlice_eq]; exact ih (i + 1) (by omega) _ _ _
+
+private theorem packSlicesZero_go_stackMeta (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32))
+    (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) :
+    (packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).fnStackBytes =
+      #[] ∧
+    (packSlicesZero.go fnNames fns slices callTables i newEntry codeAcc fnsAcc).spInit = 0 := by
+  unfold packSlicesZero.go
+  split
+  · exact packSlicesZero_go_stackMeta fnNames fns slices callTables (i + 1) _ _ _
+  · exact ⟨rfl, rfl⟩
+termination_by fns.size - i
+
+public theorem packSlicesZero_stackMeta (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) (callTables : Array (Array UInt32) := #[]) :
+    (packSlicesZero fnNames fns slices callTables).fnStackBytes = #[] ∧
+    (packSlicesZero fnNames fns slices callTables).spInit = 0 :=
+  packSlicesZero_go_stackMeta fnNames fns slices callTables 0 0 _ _
+
+public theorem packSlicesFor_eq_zero_of_empty {P : Prog} (hns : P.fnStackBytes = #[])
+    (slices : Array (Array Instr)) :
+    packSlicesFor P slices = packSlicesZero P.fnNames P.fns slices P.callTables := by
+  have hsm := packSlicesZero_stackMeta P.fnNames P.fns slices P.callTables
+  cases hq : packSlicesZero P.fnNames P.fns slices P.callTables with
+  | mk code fns fnNames ct fsb sp =>
+    rw [hq] at hsm; dsimp only at hsm
+    rcases hsm with ⟨rfl, rfl⟩
+    simp [packSlicesFor, Prog.copyStackMeta, Prog.stackActive, stackLayoutOk, hns, hq]
+
+public theorem foldAmodeProg_fnStackBytes_empty (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (foldAmodeProg P prot wholeFn).fnStackBytes = #[] := by
+  rcases foldAmodeProg_cases P prot wholeFn with h | ⟨_, heq, _⟩
+  · rw [h]; exact hns
+  · rw [heq]; exact hns
+
+public theorem elimDeadProg1_fnStackBytes_empty (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hns : P.fnStackBytes = #[]) :
+    (elimDeadProg1 P prot wholeFn).1.fnStackBytes = #[] := by
+  unfold elimDeadProg1
+  split
+  · exact hns
+  · dsimp only
+    split
+    · exact hns
+    · split
+      · rw [amodePackSlices0_eq]
+        exact (packSlicesZero_stackMeta P.fnNames P.fns
+          (elimDeadSlices0 P prot wholeFn) P.callTables).1
+      · exact hns
 
 end LeanQbe.T.FastInterp

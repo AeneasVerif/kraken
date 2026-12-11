@@ -1597,7 +1597,7 @@ noncomputable def legacyLiftedZero :
 
 noncomputable def legacyPlusTablesLinked :
     LinkedCertSccTables mockTarget mockNodupLayout ltScalar mockLabelClean
-      ⟨zeroTableMod.fns ++ tailOnlyBudgetMod.toModule.fns, [], []⟩ [budgetParityTbl]
+      ⟨zeroTableMod.fns ++ tailOnlyBudgetMod.toModule.fns, [], [], []⟩ [budgetParityTbl]
       [] [] 0 (Nat.max 2048 128) [] :=
   let wk := legacyLiftedZero.weakenTablesOfNodup (tables' := [budgetParityTbl])
     (fun _ h => nomatch h) (by t_kernel_rfl) (by t_kernel_rfl)
@@ -1665,7 +1665,8 @@ theorem mixedSccCert_exec_even_1 :
   refine LinkedCertSccTables.recBudgetChunkTables_sem_of_budgetSemScc cbr
     (bfn := ⟨fnEvenB, 16, 16⟩) (by rw [hbfs]; exact List.mem_cons_self) hsb ?_
   rw [hbfs]
-  let BM : BudgetModule := ⟨[⟨fnEvenB, 16, 16⟩, ⟨fnOddB, 16, 16⟩], externsOfSigs [fnInc.sig], []⟩
+  let BM : BudgetModule :=
+    ⟨[⟨fnEvenB, 16, 16⟩, ⟨fnOddB, 16, 16⟩], externsOfSigs [fnInc.sig], [], []⟩
   exact BudgetEnv.lfp_wf_mkSccOp (lt := InvImage Nat.lt parityRank)
     (InvImage.wf parityRank Nat.lt_wfRel.wf) parityBudgetReq BM
     (BudgetEnv.const Γ₀) (evalFn := fun Γcall _ bfn => Func.wp Γcall bfn.toFn.body)

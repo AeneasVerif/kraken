@@ -33,6 +33,10 @@ theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
   dsimp only [x64FrameSize]
   rcases Nat.mod_two_eq_zero_or_one ns with h | h <;> simp [h] <;> omega
 
+theorem x64SpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : x64FramePreds.spEntry sp) :
+    (sp - BitVec.ofNat 64 (x64FrameSize ns)).toNat % 16 = 0 :=
+  aligned16_add8_sub h (x64FrameSize_mod ns)
+
 @[t_step_simp]
 theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ x64AtSpR10 regs p).zeroExtend 64 =
@@ -415,6 +419,25 @@ private theorem x64SlotLd_spec {h : Host} {k i : Nat} {rd : Reg64} {v : BitVec 6
         (fun p => by dsimp only; rw [x64AtSpR10_interp]; grind) hmem)) ?_
     rintro s' rfl
     exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
+
+theorem x64SpOff_spec {h : Host} {k : Nat} {rd : Reg64} {off : Nat} {s : MachineData}
+    {post : MachineState → Prop} :
+    x64Mach.FallsTo x64CondReads h k (x64SpOff rd off) (rd :: x64Scratch) [] maskNone s
+      (fun s' => s'.regs.get64 rd = s.regs.get64 .rsp + BitVec.ofNat 64 off ∧
+        s'.dmem = s.dmem) post := by
+  letI := h
+  apply fallsTo_of_wp
+  dsimp only [x64SpOff, x64SpOffIns]
+  simp only [emitClean_ite]
+  split
+  · refine _root_.Program.wp_singleton fun _ _ => ?_
+    simp only [t_step_simp, Int64_toBitVec_ofNat]
+    refine Or.inl ⟨trivial, ⟨⟨Reg64s.get64_set64_same _ _ _, trivial⟩, by isel_x64_frame⟩⟩
+  · simp only [emitClean_cons, emitClean_nil, x64MoviI]
+    isel_steps
+    · intro _ p; dsimp only; rw [x64AtSpR10_interp]
+    · exact ⟨⟨by simp [Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne], rfl⟩,
+        by isel_x64_frame⟩
 
 private theorem x64CanonAbi_spec {h : Host} {k : Nat} {t : Ty} {r : Reg64} {v : Val t}
     {s : MachineData} {post : MachineState → Prop}
@@ -954,6 +977,11 @@ theorem x64FrameSpec_spec :
         exact ⟨⟨hlowV, rfl⟩, fun _ _ => rfl, hkeepV, fun _ _ => rfl⟩
     exact Program.wp.eventually hwp hc (fun s' ⟨hq, hfr⟩ => hk s' hq hfr)
       (fun _ _ hf => False.elim hf)
+  roAddr_spec {fn h k rd sym s post} hfn _ _ := by
+    cases hfn
+    exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
+  spOff_spec hfn _ _ := by cases hfn; exact x64SpOff_spec
+  spFrame_aligned _ := x64SpFrame_aligned
 
 @[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
@@ -1002,6 +1030,10 @@ theorem x64VzeroUpper_noLab (l : Sym) :
     Kraken.Directive.label l ∉ x64VzeroUpper :=
   emitClean_noLab _ l
 
+theorem x64SpOff_noLab (rd : Reg64) (off : Nat) (l : Sym) :
+    Kraken.Directive.label l ∉ x64SpOff rd off :=
+  emitClean_noLab _ l
+
 end NoLab
 
 /-! ## 6. `ParserChecks` (`Kraken.X64.Parser`) -/
@@ -1034,6 +1066,9 @@ example : ⸨prog| jmp *%rax ⸩ = x64JmpReg .rax := rfl
 example : ⸨prog| leaq tbl(%rip), %r10; leaq (%r10, %rax, 8), %r10; call *%r10 ⸩ =
     x64Frame.callTable "tbl" .rax := rfl
 example : ⸨prog| vzeroupper ⸩ = x64VzeroUpper := rfl
+example : ⸨prog| leaq 16(%rsp), %rax ⸩ = x64SpOff .rax 16 := rfl
+example : ⸨prog| movabs $2147483648, %r10; leaq (%rsp, %r10, 1), %rax ⸩ =
+    x64SpOff .rax (2 ^ 31) := rfl
 
 end ParserChecks
 

@@ -963,7 +963,7 @@ private def resolveAndNormRepSpecHyp (m : MVarId) (spec? : Option Lean.Expr) :
     MetaM Lean.Expr := m.withContext do
   let some (wpArgs, callExpr) ← FC.C0Stepper.wpHead? m
     | throwError "fcall_rep: goal is not a `wp … (.call …)` call site"
-  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 9 do
     throwError "fcall_rep: head expression is not a function call"
   let Γ := wpArgs[0]!
   let f := callExpr.getArg! 3

@@ -204,7 +204,7 @@ private theorem bc1_sem_f3 :
   refine LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc cbr
     (by rw [hbfs]; exact List.mem_cons_self) hsb ?_
   rw [hbfs]
-  let BM : BudgetModule := ⟨[bfF, bfG, bfH], externsOfSigs [fnInc1B.sig], []⟩
+  let BM : BudgetModule := ⟨[bfF, bfG, bfH], externsOfSigs [fnInc1B.sig], [], []⟩
   refine BudgetEnv.lfp_wf_mkSccOp (lt := InvImage Nat.lt cycRank)
     (InvImage.wf cycRank Nat.lt_wfRel.wf) cycBudgetReq BM
     (BudgetEnv.const Γ₀) (evalFn := fun Γcall _ bfn => Func.wp Γcall bfn.toFn.body)

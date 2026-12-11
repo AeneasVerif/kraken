@@ -45,7 +45,7 @@ def toyWriteFn : Fn :=
   ⟨"toy_write", [i64, i64], [i64],
     fun _ _ xs => .store (t := i64) (.var xs.2.1) (.var xs.1) (.ret (.var xs.2.1, ()))⟩
 
-def toyMod : Module := ⟨[toyIdFn, toySevenFn, toyWriteFn], [], []⟩
+def toyMod : Module := ⟨[toyIdFn, toySevenFn, toyWriteFn], [], [], []⟩
 
 def toyEnv : Env := fun _ _ _ _ _ _ _ => False
 

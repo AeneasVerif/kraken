@@ -92,6 +92,10 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (hk : ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)),
     (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
     motive G D (.let_ op₁ k₁) (.let_ op₂ k₂) (.let_ hop hk))
+  (roAddr : ∀ {G D} (sym : Sym) {k₁ : V₁ i64 → Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (hk : ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)),
+    (∀ v₁ v₂, motive _ _ _ _ (hk v₁ v₂)) →
+    motive G D (.roAddr sym k₁) (.roAddr sym k₂) (.roAddr sym hk))
   (load : ∀ {G D} (t : Ty) {a₁ a₂} {k₁ : V₁ t → Expr V₁ L₁ rs} {k₂ : V₂ t → Expr V₂ L₂ rs}
     (ha : ArgRel G i64 a₁ a₂)
     (hk : ∀ v₁ v₂, Wf (⟨t, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)),
@@ -101,12 +105,13 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (hv : ArgRel G t v₁ v₂) (ha : ArgRel G i64 a₁ a₂) (hk : Wf G D k₁ k₂),
     motive G D k₁ k₂ hk →
     motive G D (.store v₁ a₁ k₁) (.store v₂ a₂ k₂) (.store hv ha hk))
-  (call : ∀ {G D} (f : Sym) {as bs args₁ args₂}
+  (call : ∀ {G D} (f : Sym) {as bs} {hint : InlineHint} {args₁ args₂}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
     (hargs : TRel (ArgRel G) args₁ args₂)
     (hk : ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)),
     (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
-    motive G D (.call f (as := as) (bs := bs) args₁ k₁) (.call f args₂ k₂) (.call f hargs hk))
+    motive G D (.call f (as := as) (bs := bs) (hint := hint) args₁ k₁)
+      (.call f (hint := hint) args₂ k₂) (.call f hargs hk))
   (callTable : ∀ {G D} (tbl : CallTable) {as bs idx₁ idx₂ args₁ args₂}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
     (hidx : ArgRel G i32 idx₁ idx₂)
@@ -115,6 +120,16 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
     motive G D (.callTable tbl (as := as) (bs := bs) idx₁ args₁ k₁)
       (.callTable tbl idx₂ args₂ k₂) (.callTable tbl hidx hargs hk))
+  (stackalloc : ∀ {G D} (size align : Nat) {ts}
+    {body₁ : V₁ i64 → L₁ ts → Expr V₁ L₁ rs} {body₂ : V₂ i64 → L₂ ts → Expr V₂ L₂ rs}
+    {k₁ : Tup V₁ ts → Expr V₁ L₁ rs} {k₂ : Tup V₂ ts → Expr V₂ L₂ rs}
+    (hbody : ∀ p₁ p₂ d₁ d₂,
+      Wf (⟨i64, p₁, p₂⟩ :: G) [⟨ts, d₁, d₂⟩] (body₁ p₁ d₁) (body₂ p₂ d₂))
+    (hk : ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)),
+    (∀ p₁ p₂ d₁ d₂, motive _ _ _ _ (hbody p₁ p₂ d₁ d₂)) →
+    (∀ xs₁ xs₂, motive _ _ _ _ (hk xs₁ xs₂)) →
+    motive G D (.stackalloc size align (ts := ts) body₁ k₁)
+      (.stackalloc size align body₂ k₂) (.stackalloc size align hbody hk))
   (jnz : ∀ {G D c₁ c₂ t₁ t₂ e₁ e₂} (hc : ArgRel G .bool c₁ c₂)
     (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂),
     motive G D t₁ t₂ ht → motive G D e₁ e₂ he →
@@ -136,7 +151,7 @@ variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (∀ Js₁ Js₂, motive _ _ _ _ (hk Js₁ Js₂)) →
     motive G D (.group (sig := sig) b₁ k₁) (.group b₂ k₂) (.group hb hk))
 
-include let_ load store call callTable jnz jump ret exit hlt group
+include let_ roAddr load store call callTable stackalloc jnz jump ret exit hlt group
 
 mutual
 /-- Dependent one-motive induction on `Wf`, usable with `induction hwf using Wf.induct`. -/
@@ -144,11 +159,16 @@ theorem Wf.induct : {G : Ctx V₁ V₂} → {D : Ctx L₁ L₂} →
     {e₁ : Expr V₁ L₁ rs} → {e₂ : Expr V₂ L₂ rs} →
     (h : Wf G D e₁ e₂) → motive G D e₁ e₂ h
   | _, _, _, _, .let_ hop hk => let_ hop hk fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂)
+  | _, _, _, _, .roAddr sym hk => roAddr sym hk fun v₁ v₂ => Wf.induct (hk v₁ v₂)
   | _, _, _, _, .load t ha hk => load t ha hk fun v₁ v₂ => Wf.induct (hk v₁ v₂)
   | _, _, _, _, .store hv ha hk => store hv ha hk (Wf.induct hk)
   | _, _, _, _, .call f hargs hk => call f hargs hk fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂)
   | _, _, _, _, .callTable tbl hidx hargs hk =>
       callTable tbl hidx hargs hk fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂)
+  | _, _, _, _, .stackalloc size align hbody hk =>
+      stackalloc size align hbody hk
+        (fun p₁ p₂ d₁ d₂ => Wf.induct (hbody p₁ p₂ d₁ d₂))
+        (fun xs₁ xs₂ => Wf.induct (hk xs₁ xs₂))
   | _, _, _, _, .jnz hc ht he => jnz hc ht he (Wf.induct ht) (Wf.induct he)
   | _, _, _, _, .jump hj hargs => jump hj hargs
   | _, _, _, _, .ret hvs => ret hvs
@@ -178,6 +198,9 @@ theorem Wf.weaken {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
   | let_ hop _ ih =>
     intro G' D' hG hD
     exact .let_ (hop.weaken hG) fun xs₁ xs₂ => ih xs₁ xs₂ (append_sub_left _ hG) hD
+  | roAddr sym _ ih =>
+    intro G' D' hG hD
+    exact .roAddr sym fun v₁ v₂ => ih v₁ v₂ (cons_sub hG) hD
   | load t ha _ ih =>
     intro G' D' hG hD
     exact .load t (ha.weaken hG) fun v₁ v₂ => ih v₁ v₂ (cons_sub hG) hD
@@ -191,6 +214,11 @@ theorem Wf.weaken {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs :
     intro G' D' hG hD
     exact .callTable tbl (hidx.weaken hG) (TRel.argRel_weaken hG hargs)
       fun xs₁ xs₂ => ih xs₁ xs₂ (append_sub_left _ hG) hD
+  | stackalloc size align _ _ ihb ihk =>
+    intro G' D' hG hD
+    exact .stackalloc size align
+      (fun p₁ p₂ d₁ d₂ => ihb p₁ p₂ d₁ d₂ (cons_sub hG) fun _ hp => hp)
+      (fun xs₁ xs₂ => ihk xs₁ xs₂ (append_sub_left _ hG) hD)
   | jnz hc _ _ iht ihe =>
     intro G' D' hG hD
     exact .jnz (hc.weaken hG) (iht hG hD) (ihe hG hD)
@@ -344,6 +372,8 @@ theorem Wf.symm {rs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
   | let_ hop _ ih =>
     exact .let_ hop.symm fun xs₂ xs₁ => by
       simpa [Ctx.flip_append, Tup.zip_flip] using ih xs₁ xs₂
+  | roAddr sym _ ih =>
+    exact .roAddr sym fun v₂ v₁ => ih v₁ v₂
   | load t ha _ ih =>
     exact .load t ha.symm fun v₂ v₁ => ih v₁ v₂
   | store hv ha _ ih =>
@@ -354,6 +384,10 @@ theorem Wf.symm {rs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
   | callTable tbl hidx hargs _ ih =>
     exact .callTable tbl hidx.symm (TRel.argRel_symm hargs) fun xs₂ xs₁ => by
       simpa [Ctx.flip_append, Tup.zip_flip] using ih xs₁ xs₂
+  | stackalloc size align _ _ ihb ihk =>
+    exact .stackalloc size align
+      (fun p₂ p₁ d₂ d₁ => by simpa [Ctx.flip] using ihb p₁ p₂ d₁ d₂)
+      (fun xs₂ xs₁ => by simpa [Ctx.flip_append, Tup.zip_flip] using ihk xs₁ xs₂)
   | jnz hc _ _ iht ihe =>
     exact .jnz hc.symm iht ihe
   | jump hj hargs =>
@@ -441,14 +475,22 @@ theorem OpRel.mk_iff {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {sig rs : Lis
   ⟨fun h => by cases h with | mk _ ha => exact ha, .mk code⟩
 
 theorem Wf.call_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty} {hint : InlineHint}
     {args₁ : Tup (Arg V₁) as} {args₂ : Tup (Arg V₂) as}
     {k₁ : Tup V₁ bs → Expr V₁ L₁ rs} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
-    (h : Wf G D (.call f args₁ k₁) (.call f args₂ k₂)) :
+    (h : Wf G D (.call f (hint := hint) args₁ k₁) (.call f (hint := hint) args₂ k₂)) :
     TRel (ArgRel G) args₁ args₂ ∧
     ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | call _ hargs hk => exact ⟨hargs, hk⟩
+
+theorem Wf.roAddr_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {sym : Sym}
+    {k₁ : V₁ i64 → Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (h : Wf G D (.roAddr sym k₁) (.roAddr sym k₂)) :
+    ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂) := by
+  cases h with
+  | roAddr _ hk => exact hk
 
 theorem Wf.callTable_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {tbl : CallTable} {as bs : List Ty}
@@ -460,6 +502,17 @@ theorem Wf.callTable_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
     ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | callTable _ hidx hargs hk => exact ⟨hidx, hargs, hk⟩
+
+theorem Wf.stackalloc_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {size align : Nat} {ts : List Ty}
+    {body₁ : V₁ i64 → L₁ ts → Expr V₁ L₁ rs} {body₂ : V₂ i64 → L₂ ts → Expr V₂ L₂ rs}
+    {k₁ : Tup V₁ ts → Expr V₁ L₁ rs} {k₂ : Tup V₂ ts → Expr V₂ L₂ rs}
+    (h : Wf G D (.stackalloc size align body₁ k₁) (.stackalloc size align body₂ k₂)) :
+    (∀ p₁ p₂ d₁ d₂,
+      Wf (⟨i64, p₁, p₂⟩ :: G) [⟨ts, d₁, d₂⟩] (body₁ p₁ d₁) (body₂ p₂ d₂)) ∧
+    (∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) := by
+  cases h with
+  | stackalloc _ _ hbody hk => exact ⟨hbody, hk⟩
 
 theorem Wf.jump_inv {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs ts : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {j₁ : L₁ ts} {j₂ : L₂ ts}
@@ -504,6 +557,14 @@ theorem Wf.rhs_let {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {ts : List Ty}
   cases h with
   | let_ hop hk => exact ⟨_, _, rfl, hop, hk⟩
 
+theorem Wf.rhs_roAddr {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {sym : Sym}
+    {e₁ : Expr V₁ L₁ rs} {k₂ : V₂ i64 → Expr V₂ L₂ rs}
+    (h : Wf G D e₁ (.roAddr sym k₂)) :
+    ∃ k₁, e₁ = .roAddr sym k₁ ∧
+      ∀ v₁ v₂, Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂) := by
+  cases h with
+  | roAddr _ hk => exact ⟨_, rfl, hk⟩
+
 theorem Wf.rhs_load {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : Ty}
     {e₁ : Expr V₁ L₁ rs} {a₂ : Arg V₂ i64} {k₂ : V₂ t → Expr V₂ L₂ rs}
     (h : Wf G D e₁ (.load t a₂ k₂)) :
@@ -520,9 +581,10 @@ theorem Wf.rhs_store {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : Ty}
   | store hv ha hk => exact ⟨_, _, _, rfl, hv, ha, hk⟩
 
 theorem Wf.rhs_call {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f : Sym} {as bs : List Ty}
-    {e₁ : Expr V₁ L₁ rs} {args₂ : Tup (Arg V₂) as} {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
-    (h : Wf G D e₁ (.call f args₂ k₂)) :
-    ∃ args₁ k₁, e₁ = .call f args₁ k₁ ∧ TRel (ArgRel G) args₁ args₂ ∧
+    {hint : InlineHint} {e₁ : Expr V₁ L₁ rs} {args₂ : Tup (Arg V₂) as}
+    {k₂ : Tup V₂ bs → Expr V₂ L₂ rs}
+    (h : Wf G D e₁ (.call f (hint := hint) args₂ k₂)) :
+    ∃ args₁ k₁, e₁ = .call f (hint := hint) args₁ k₁ ∧ TRel (ArgRel G) args₁ args₂ ∧
       ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | call _ hargs hk => exact ⟨_, _, rfl, hargs, hk⟩
@@ -536,6 +598,18 @@ theorem Wf.rhs_callTable {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {tbl : CallTabl
       ∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) := by
   cases h with
   | callTable _ hidx hargs hk => exact ⟨_, _, _, rfl, hidx, hargs, hk⟩
+
+theorem Wf.rhs_stackalloc {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {size align : Nat} {ts : List Ty}
+    {e₁ : Expr V₁ L₁ rs} {body₂ : V₂ i64 → L₂ ts → Expr V₂ L₂ rs}
+    {k₂ : Tup V₂ ts → Expr V₂ L₂ rs}
+    (h : Wf G D e₁ (.stackalloc size align body₂ k₂)) :
+    ∃ (body₁ : V₁ i64 → L₁ ts → Expr V₁ L₁ rs) (k₁ : Tup V₁ ts → Expr V₁ L₁ rs),
+      e₁ = .stackalloc size align body₁ k₁ ∧
+      (∀ p₁ p₂ d₁ d₂,
+        Wf (⟨i64, p₁, p₂⟩ :: G) [⟨ts, d₁, d₂⟩] (body₁ p₁ d₁) (body₂ p₂ d₂)) ∧
+      (∀ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) := by
+  cases h with
+  | stackalloc _ _ hbody hk => exact ⟨_, _, rfl, hbody, hk⟩
 
 theorem Wf.rhs_jnz {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {e₁ : Expr V₁ L₁ rs} {c₂ : Arg V₂ .bool} {t₂ e₂ : Expr V₂ L₂ rs}

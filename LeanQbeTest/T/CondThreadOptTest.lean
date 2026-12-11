@@ -378,7 +378,7 @@ def ctStats (f : Fn) : Bool × Nat × Nat × Nat :=
   let tf0 := reifyFunc mf.body
   let tf1 := reifyFunc (as := mf.as) ct
   let rec countJnz {rs : List Ty} : TFlat rs → Nat
-    | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJnz k
+    | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countJnz k
     | .jnz _ t e => 1 + countJnz t + countJnz e
     | .group bs k =>
       let rec countB : {sig : List (List Ty)} → TBlocks rs sig → Nat

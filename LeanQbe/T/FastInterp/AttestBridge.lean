@@ -500,6 +500,7 @@ public theorem pack64_noOut_eq_interpFlatCallBA_of_func (np : NativeProc) (n : N
       np.Returns #[bs1.data.toList, bs2.data.toList] obs ∧
       obs = ⟨rc.toBitVec, #[]⟩ := by
   intro hspec h V rc
+  haveI : ModuleNoStackAlloc np.unit.mod := V.hComp.noStackAlloc
   obtain ⟨fuel, obs, hcall, hret, hpostObs⟩ :=
     interpFlatCallBA_exists_of_dom (P := np) hext hdom hArenaFit
   have hpostPack : np.post #[bs1.data.toList, bs2.data.toList] ⟨rc.toBitVec, #[]⟩ :=

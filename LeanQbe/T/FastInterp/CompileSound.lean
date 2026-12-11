@@ -411,6 +411,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
       hcode hsup hctIn hinterp => by
     have ih := interpFlat_simCont M P hc fuelBound hcall fuel' (by omega)
     cases tf with
+    | roAddr _ _ => simp [tflatFiSupported] at hsup
     | callTable tbl bs idxArg args k =>
       exact simCont_callTable_step M P hc fuelBound hcall fuel' (by omega) info ls vs tbl bs idxArg
         args k m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth hdepLe hlen hmem hrel hls
@@ -518,7 +519,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
                 (fun idx hlt => hpres idx (Nat.lt_of_lt_of_le hlt (lsDepthOk_mem_le hls f hf))))
               hfnt hct hca.2 hsup.2 hctIn hinterp
             exact simCont_of_reachIn hr rfl hsim'
-    | call f bs args k =>
+    | call f bs args k hint =>
       rename_i as
       dsimp only [interpFlat] at hinterp
       cases heva : evalArgs vs args with
@@ -556,7 +557,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
           have hpreLen : (emitArgsTo vs.length vs.length args).length = fn.as.length :=
             emitArgsTo_length vs.length vs.length args
           rw [hpreLen] at hcallGet hkCode
-          have hszCall : size ctx.toDepth (.call f fn.rs args k) =
+          have hszCall : size ctx.toDepth (.call f fn.rs (hint := hint) args k) =
               fn.as.length + 1 + size (ctx.toDepth.pushDepth fn.rs.length) k := rfl
           have hkPos : 0 < size (ctx.toDepth.pushDepth fn.rs.length) k :=
             size_pos (ctx.toDepth.pushDepth fn.rs.length) k
@@ -654,6 +655,7 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
             hfnt hct hkCode hsup.2 hctIn hinterp
           exact simCont_of_reachIn (reachIn_trans hpreReach (reachIn_trans hrCallStep hrCallRet))
             rfl hsimK
+    | stackalloc _ _ _ _ _ => simp [interpFlat] at hinterp
     | jnz c t e =>
       simp only [tflatFiSupported, Bool.and_eq_true] at hsup
       cases c with

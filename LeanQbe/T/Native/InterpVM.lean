@@ -374,7 +374,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
         | some arena' => interpFlatCore lookup shrinkFn fuel ls vs k arena'
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match evalArgsArray vs args with
       | some vargs =>
         match lookup f as bs with
@@ -405,6 +405,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .stackalloc _ _ _ _ _ => .outOfFuel
     | .jnz c t e =>
       match evalArgArray vs c with
       | some true => interpFlatCore lookup shrinkFn fuel ls vs t arena
@@ -431,6 +432,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
       match evalArgsArray vs args with
       | some eargs => .exit f eargs arena
       | none => .ub
+    | .roAddr _ _ => .ub
     | .hlt => .ub
     | .group bodies k =>
       let frame : FastGroupFrame rs := ⟨pushTBlocksArray bodies #[], vs.size⟩
@@ -636,7 +638,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
         | some _ => specInterpFlat fm fuel ls vs k (storeMem m t a_val v_val)
         | none => .ub
       | _, _ => .ub
-    | .call f (as := as) bs args k =>
+    | .call f (as := as) bs args k _ =>
       match specEvalArgs vs args with
       | some vargs =>
         match lookupFnLinear fm f as bs with
@@ -663,6 +665,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .stackalloc _ _ _ _ _ => .outOfFuel
     | .jnz c t e =>
       match specEvalArg vs c with
       | some true => specInterpFlat fm fuel ls vs t m
@@ -688,6 +691,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
       match specEvalArgs vs args with
       | some eargs => .exit f eargs m
       | none => .ub
+    | .roAddr _ _ => .ub
     | .hlt => .ub
     | .group bodies k =>
       let frame := specGroupFrame bodies vs
@@ -932,6 +936,7 @@ public theorem interpFlatCore_eq_specInterpFlat (fm : FlatModule)
         rw [← pushTupArray_toList_reverse r vs_a]
         exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel ls_l ls_f
           (pushTupArray r vs_a) k arena m hmem (framesSim_pushTup r hsim)
+    | roAddr _ _ => trivial
     | load t a k =>
       dsimp only [interpFlatCore, specInterpFlat]
       rw [evalArgArray_eq]
@@ -1069,6 +1074,7 @@ public theorem interpFlatCore_eq_specInterpFlat (fm : FlatModule)
                   exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel
                     ls_l ls_f (pushTupArray res' vs_a) k arena' m' hmem'
                     (framesSim_pushTup res' hsim)
+    | stackalloc _ _ _ _ _ => trivial
     | jnz c t e =>
       dsimp only [interpFlatCore, specInterpFlat]
       rw [evalArgArray_eq]

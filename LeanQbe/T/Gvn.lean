@@ -249,16 +249,22 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         .let_ op' fun xs =>
           let gs := freshGVals ts xs next
           gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
+  | .roAddr sym k =>
+    .roAddr sym fun p => gvn (next + 1) tbl (k (p, next))
   | .load t a k =>
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>
     .store v.gout a.gout (gvn next tbl k)
-  | .call f (bs := bs) args k =>
-    .call f (tupGOut args) fun xs =>
+  | .call f (bs := bs) (hint := h) args k =>
+    .call f (hint := h) (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
   | .callTable ctbl (bs := bs) idx args k =>
     .callTable ctbl idx.gout (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .stackalloc size align (ts := ts) body k =>
+    .stackalloc size align
+      (fun p d => gvn (next + 1) tbl (body (p, next) d))
+      (fun xs => gvn (next + ts.length) tbl (k (freshGVals ts xs next)))
   | .jnz c t e =>
     .jnz c.gout (gvn next tbl t) (gvn next tbl e)
   | .jump j args => .jump j (tupGOut args)

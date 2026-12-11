@@ -253,11 +253,9 @@ def moveHooks : ResolveHooks := {
             if ci.isMoveOnly || ci.hasMoveCtor then
               let deduced : QualType := { ty := base.ty, isConst := declTy.isConst }
               checkMoveOrCopyInit ctx.sym deduced ti s!"initialization of '{nm}'"
-              if ci.kind == .memOnly then
-                throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' " ++
-                  "cannot be allocated on the stack")
+              let isMem := ci.kind == .memOnly
               let lv : LocalVarInfo := {
-                name := nm, ty := deduced, isLVal := true, isMemBacked := false
+                name := nm, ty := deduced, isLVal := true, isMemBacked := isMem
               }
               return some (.decl deduced nm (.expr ti.expr), [lv])
       pure none
@@ -267,13 +265,11 @@ def moveHooks : ResolveHooks := {
         if let some clsCanon := classNameOfQualType? ctx.sym rty then
           if let some ci := ctx.sym.classes.get? clsCanon then
             if ci.isMoveOnly || ci.hasMoveCtor then
-              if ci.kind == .memOnly then
-                throw (s!"local variable '{nm}' of non-SROA class '{clsCanon}' " ++
-                  "cannot be allocated on the stack")
               let ti ← chk ctx initRaw
               checkMoveOrCopyInit ctx.sym rty ti s!"initialization of '{nm}'"
+              let isMem := ci.kind == .memOnly
               let lv : LocalVarInfo := {
-                name := nm, ty := rty, isLVal := true, isMemBacked := false
+                name := nm, ty := rty, isLVal := true, isMemBacked := isMem
               }
               return some (.decl rty nm (.expr ti.expr), [lv])
       pure none
@@ -985,21 +981,38 @@ private def mkMarkDead (varNm : String) : CppStmt :=
 private def mkMarkLive (varNm : String) : CppStmt :=
   .exprStmt (.stdCall "__cpp_mv_live" [] [.var varNm])
 
+private partial def emitZeroQualField (sym : SymbolTable) (lv : CppLVal) (qt : QualType)
+    (fuel : Nat := 16) : List CppStmt :=
+  if fuel == 0 then []
+  else match nonUnionClassOfQualType? sym qt with
+    | some subCls =>
+      match sym.classes.get? subCls with
+      | some ci =>
+        if ci.isUnion then []
+        else ci.fields.flatMap fun fi =>
+          emitZeroQualField sym (.dot lv fi.name) fi.ty (fuel - 1)
+      | none => []
+    | none =>
+      match qt.ty with
+      | .array elem (some n) =>
+        (List.range n).flatMap fun i =>
+          emitZeroQualField sym (.index (regDotLValToExprMove lv) (.intLit (Int.ofNat i) .ull true))
+            elem (fuel - 1)
+      | .array _ none => []
+      | _ => [CppStmt.assign lv none (zeroExprForQualType sym qt)]
+where
+  regDotLValToExprMove : CppLVal → CppExpr
+    | .var nm => .var nm
+    | .dot b f => .field (regDotLValToExprMove b) f
+    | .arrow p f => .arrow p f
+    | .deref p => .unary .deref p
+    | .index a i => .index a i
+    | .exprDot b f => .field b f
+
 /-- Emit recursive field-zeroing statements on moved-from variable `varNm` of class `clsCanon`. -/
 private partial def emitZeroClassFields (sym : SymbolTable) (baseLVal : CppLVal)
     (clsCanon : String) (fuel : Nat := 16) : List CppStmt :=
-  if fuel == 0 then []
-  else match sym.classes.get? clsCanon with
-    | none => []
-    | some ci =>
-      if ci.isUnion then []
-      else ci.fields.flatMap fun fi =>
-        let fldLv := CppLVal.dot baseLVal fi.name
-        match nonUnionClassOfQualType? sym fi.ty with
-        | some subCls => emitZeroClassFields sym fldLv subCls (fuel - 1)
-        | none =>
-          if fi.ty.ty matches .array _ _ then []
-          else [CppStmt.assign fldLv none (zeroExprForQualType sym fi.ty)]
+  emitZeroQualField sym baseLVal (QualType.plain (.structTag [clsCanon] false)) fuel
 
 /- Rewrite `this->...` -> `dstExpr....` / `dstLv....` and `other` -> `srcVar` inside an inlined
 move ctor or move assignment body. -/
@@ -1092,19 +1105,38 @@ private def substMoveBodyStmt (dstVar srcVar otherParam : String) (selfNeVal : B
     (s : CppStmt) : CppStmt :=
   substMoveBodyStmtGen (.var dstVar) (.var dstVar) srcVar otherParam selfNeVal s
 
+private partial def emitTransferQualField (sym : SymbolTable) (dstLv : CppLVal)
+    (srcExpr : CppExpr) (qt : QualType) (fuel : Nat := 16) : List CppStmt :=
+  if fuel == 0 then []
+  else match nonUnionClassOfQualType? sym qt with
+    | some subCls =>
+      match sym.classes.get? subCls with
+      | none => []
+      | some ci =>
+        ci.fields.flatMap fun fi =>
+          emitTransferQualField sym (.dot dstLv fi.name) (.field srcExpr fi.name) fi.ty (fuel - 1)
+    | none =>
+      match qt.ty with
+      | .array elem (some n) =>
+        (List.range n).flatMap fun i =>
+          let idxE := CppExpr.intLit (Int.ofNat i) .ull true
+          emitTransferQualField sym (.index (lvalToExprMove dstLv) idxE) (.index srcExpr idxE)
+            elem (fuel - 1)
+      | .array _ none => []
+      | _ => [CppStmt.assign dstLv none srcExpr]
+where
+  lvalToExprMove : CppLVal → CppExpr
+    | .var nm => .var nm
+    | .dot b f => .field (lvalToExprMove b) f
+    | .arrow p f => .arrow p f
+    | .deref p => .unary .deref p
+    | .index a i => .index a i
+    | .exprDot b f => .field b f
+
 /-- Emit statements transferring fields from `srcExpr`/`srcLVal` into `dstLVal` (memberwise). -/
 private partial def emitMemberwiseTransfer (sym : SymbolTable) (dstLv : CppLVal)
     (srcExpr : CppExpr) (clsCanon : String) (fuel : Nat := 16) : List CppStmt :=
-  if fuel == 0 then []
-  else match sym.classes.get? clsCanon with
-    | none => []
-    | some ci =>
-      ci.fields.flatMap fun fi =>
-        let dFld := CppLVal.dot dstLv fi.name
-        let sFld := CppExpr.field srcExpr fi.name
-        match nonUnionClassOfQualType? sym fi.ty with
-        | some subCls => emitMemberwiseTransfer sym dFld sFld subCls (fuel - 1)
-        | none => [CppStmt.assign dFld none sFld]
+  emitTransferQualField sym dstLv srcExpr (QualType.plain (.structTag [clsCanon] false)) fuel
 
 /-- Expand move-construction of local `dstNm : rty` (`clsCanon`) from local `srcNm`. -/
 private def emitMoveConstructFromVar (sym : SymbolTable) (mt : MoveTable)

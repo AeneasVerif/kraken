@@ -214,7 +214,7 @@ private theorem expr_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits
   | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
   | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
-  | .call _ _ k, ⟨hc, hk⟩ => ⟨hsub _ hc, expr_callsOk_mono hsub (k (Tup.units _)) hk⟩
+  | .call _ _ k _, ⟨hc, hk⟩ => ⟨hsub _ hc, expr_callsOk_mono hsub (k (Tup.units _)) hk⟩
   | .jnz _ t e, ⟨ht, he⟩ => ⟨expr_callsOk_mono hsub t ht, expr_callsOk_mono hsub e he⟩
   | .jump _ _, h | .ret _, h | .hlt, h => h
   | .exit _ _, h => h

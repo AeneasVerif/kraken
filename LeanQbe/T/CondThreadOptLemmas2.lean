@@ -513,6 +513,9 @@ private theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 (fun p hp => (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip ho p) (hGs p))
                 hDs (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
           | _ => cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m ⟨v, hv, hw3⟩
     rcases hwf_s.rhs_load with ⟨a_chk, k_chk, rfl, ha_s, hk_s⟩
@@ -591,6 +594,10 @@ private theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               (fun p hp => (List.mem_append.1 hp).elim (none_toOptArgTup_shape_zip r p) (hGs p))
               hDs (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
       | _ => cases hval
+  | stackalloc _ _ _ _ _ _ =>
+    intro G_s D_s e_chk hwf_s budget p n hval
+    rcases hwf_s.rhs_stackalloc with ⟨_, _, rfl, _, _⟩
+    cases budget <;> cases p <;> cases hval
   | jnz hc _ _ iht ihe =>
     intro G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m hw3
     rcases hwf_s.rhs_jnz with ⟨c_chk, t_chk, e_chk', rfl, hc_s, ht_s, he_s⟩
@@ -1018,11 +1025,12 @@ private theorem ctSrcConts_closed_targets (Γ : Env) {rs : List Ty} (Q : Post rs
       exact ctSrcConts_closed_targets Γ Q X acts pbs bkt b₂t b₃t (splitLabelTup _ _ Js_out).2
         _ lsBody hteqs rfl hvaltl hsp.2 (fun j => hblk (.there j)) i xs m hw3
 
-private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem rewriteCTAux_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (Arg (CTOptV Val)) Val} {D : Ctx (CTLabel Val Cont rs) Cont}
     {e₂ : Expr (Arg (CTOptV Val)) (CTLabel Val Cont rs) rs} {e₃ : Expr Val Cont rs}
     (hwf : Wf G D e₂ e₃) :
-    ∀ {Gk : Ctx (Arg (CTOptV UnitV)) (Arg (CTOptV Val))}
+    ∀ {Q : Post rs} {X : XPost}
+      {Gk : Ctx (Arg (CTOptV UnitV)) (Arg (CTOptV Val))}
       {Dk : Ctx (ValidL rs) (CTLabel Val Cont rs)}
       {ek : Expr (Arg (CTOptV UnitV)) (ValidL rs) rs} (_hwk : Wf Gk Dk ek e₂)
       {G_s : Ctx (Arg (CTOptV Val)) (Arg (CTOptV Val))}
@@ -1035,7 +1043,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       ∀ m, wp Γ Q X e₃ m → wp Γ Q X (rewriteCTAux plan e₂) m := by
   induction hwf using Wf.induct with
   | let_ hop _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
     rcases hwk.rhs_let with ⟨op_k, k_k, rfl, hop_k, hk_k⟩
     rcases hwf_s.rhs_let with ⟨op_s, k_s, rfl, hop_s, hk_s⟩
     cases hop with
@@ -1077,8 +1085,11 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                   (fun p hp => (List.mem_append.1 hp).elim (ArgShapeEq.mem_zip hos p) (hGs p))
                   hDs (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
           | _ => dsimp only [validateCTPlan] at hval; cases hval
+  | roAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨v, hv, hw3⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨v, hv, hw3⟩
     rcases hwk.rhs_load with ⟨_, k_k, rfl, _, hk_k⟩
     rcases hwf_s.rhs_load with ⟨_, k_s, rfl, _, hk_s⟩
     cases plan with
@@ -1094,7 +1105,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (hG.cons_var v) hD m hw3⟩
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | store hv ha _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨hok, hw3⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨hok, hw3⟩
     rcases hwk.rhs_store with ⟨_, _, k_k, rfl, _, _, hk_k⟩
     rcases hwf_s.rhs_store with ⟨_, _, k_s, rfl, _, _, hk_s⟩
     cases plan with
@@ -1107,7 +1118,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       exact ⟨hok, ih hk_k hk_s pk hval hGk hDk hGs hDs hG hD _ hw3⟩
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | call f hargs _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨P, E, hΓ, hP, hE⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_call with ⟨_, k_k, rfl, _, hk_k⟩
     rcases hwf_s.rhs_call with ⟨_, k_s, rfl, _, hk_s⟩
     cases plan with
@@ -1124,7 +1135,8 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | callTable tbl hidx hargs _ ih =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m
+      ⟨f, hf, P, E, hΓ, hP, hE⟩
     rcases hwk.rhs_callTable with ⟨_, _, k_k, rfl, _, _, hk_k⟩
     rcases hwf_s.rhs_callTable with ⟨_, _, k_s, rfl, _, _, hk_s⟩
     cases plan with
@@ -1141,8 +1153,60 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           (fun p hp => (List.mem_append.1 hp).elim (toOptArgTup_shape_zip _ _ p) (hGs p)) hDs
           (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
     | _ => dsimp only [validateCTPlan] at hval; cases hval
+  | @stackalloc _ _ size align ts _ _ _ k₃ _ _ ihb ihk =>
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m ⟨hok, hw3⟩
+    rcases hwk.rhs_stackalloc with ⟨body_k, k_k, rfl, hbody_k, hk_k⟩
+    rcases hwf_s.rhs_stackalloc with ⟨body_s, k_s, rfl, hbody_s, hk_s⟩
+    cases plan with
+    | node2 pb pk =>
+      dsimp only [validateCTPlan] at hval; simp only [Bool.and_eq_true] at hval
+      dsimp only [rewriteCTAux, wp]
+      refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
+      have hdone₂ : ∀ res m_out,
+          (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₃ res) m') →
+          done res m_out :=
+        fun res m_out ⟨m', hm', hkr⟩ =>
+          hdone res m_out ⟨m', hm',
+            ihk (toOptArgTup res) res (hk_k (toOptArgTup (Tup.units _)) (toOptArgTup res))
+              (hk_s (toOptArgTup res) (toOptArgTup res)) pk hval.2
+              (fun q hq => (List.mem_append.1 hq).elim (toOptArgTup_shape_zip _ _ q) (hGk q)) hDk
+              (fun q hq => (List.mem_append.1 hq).elim (toOptArgTup_shape_zip _ _ q) (hGs q)) hDs
+              (OptValCtx.of_toOptArgTup hG res) hD m' hkr⟩
+      have hGk_p : ∀ q ∈ (⟨i64, (.var (some ()), .var (some p))⟩ :: Gk :
+          Ctx (Arg (CTOptV UnitV)) (Arg (CTOptV Val))), ArgShapeEq q.2.1 q.2.2 := fun q hq => by
+        cases hq with | head => rfl | tail _ hq' => exact hGk q hq'
+      have hGs_p : ∀ q ∈ (⟨i64, (.var (some p), .var (some p))⟩ :: G_s :
+          Ctx (Arg (CTOptV Val)) (Arg (CTOptV Val))), ArgShapeEq q.2.1 q.2.2 := fun q hq => by
+        cases hq with | head => rfl | tail _ hq' => exact hGs q hq'
+      have hDk_done : CTDSim ([⟨ts, (CTLabel.noInline (.keep ()) : ValidL rs ts),
+          (CTLabel.noInline (.keep done) : CTLabel Val Cont rs ts)⟩] :
+          Ctx (ValidL rs) (CTLabel Val Cont rs)) := fun q hq => by
+        rcases List.mem_singleton.1 hq with rfl
+        exact ⟨CTTargetShape.keep (L₁ := fun _ => Unit) () done, fun _ _ _ => rfl⟩
+      have hDs_done : CTDSim ([⟨ts, (CTLabel.noInline (.keep done) : CTLabel Val Cont rs ts),
+          (CTLabel.noInline (.keep done) : CTLabel Val Cont rs ts)⟩] :
+          Ctx (CTLabel Val Cont rs) (CTLabel Val Cont rs)) := fun q hq => by
+        rcases List.mem_singleton.1 hq with rfl
+        exact ⟨CTTargetShape.keep done done, fun _ _ _ => rfl⟩
+      have hD_done : CTWpD Γ
+          (fun r m_out => ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m')
+          (fun f cs xs => Std.ExtHashMap.sep (X f cs xs) (region p size))
+          ([⟨ts, CTLabel.noInline (.keep done), done⟩] : Ctx (CTLabel Val Cont rs) Cont) :=
+        fun q hq => by
+          rcases List.mem_singleton.1 hq with rfl
+          exact ⟨fun a ra m' hra _ h => by
+            dsimp only [CTLabel.noInline, CTTarget.emit, wp]; rw [hra]; exact h,
+            fun _ _ _ _ he => by cases he⟩
+      exact ihb (.var (some p)) p (CTLabel.noInline (.keep done)) done
+        (hbody_k (.var (some ())) (.var (some p)) (CTLabel.noInline (.keep ()))
+          (CTLabel.noInline (.keep done)))
+        (hbody_s (.var (some p)) (.var (some p)) (CTLabel.noInline (.keep done))
+          (CTLabel.noInline (.keep done)))
+        pb hval.1 hGk_p hDk_done hGs_p hDs_done (hG.cons_var (t := i64) p) hD_done m_all
+        (hw3 p bs hal hlen m_all hm done hdone₂)
+    | _ => dsimp only [validateCTPlan] at hval; cases hval
   | jnz hc _ _ iht ihe =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
     rcases hwk.rhs_jnz with ⟨c_k, t_k, e_k, rfl, hc_k, ht_k, he_k⟩
     rcases hwf_s.rhs_jnz with ⟨c_s, t_s, e_s', rfl, hc_s, ht_s, he_s⟩
     cases plan with
@@ -1173,7 +1237,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         · exact iht ht_k ht_s pt hval hGk hDk hGs hDs hG hD m (hw3.1 hvalc.symm)
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | jump hj hargs =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk _ _ hG hD m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk _ _ hG hD m hw3
     rcases hwk.rhs_jump with ⟨j_k, args_k, rfl, hj_k, hargs_k⟩
     cases plan with
     | jump tryInl =>
@@ -1199,7 +1263,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         · exact (hD _ hj).2 _ ra _ m he_2 hra (by dsimp only [wp] at hw3; rw [hvals]; exact hw3)
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | ret hvs =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ hG _ m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ hG _ m hw3
     rcases hwk.rhs_ret with ⟨_, rfl, _⟩
     cases plan with
     | leaf =>
@@ -1207,7 +1271,7 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       dsimp only [rewriteCTAux]; rw [hra]; dsimp only [wp]; rw [hvals]; exact hw3
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | exit f hargs =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ hG _ m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ hG _ m hw3
     rcases hwk.rhs_exit with ⟨_, rfl, _⟩
     cases plan with
     | leaf =>
@@ -1215,13 +1279,13 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       dsimp only [rewriteCTAux]; rw [hra]; dsimp only [wp]; rw [hvals]; exact hw3
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | hlt =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ _ _ m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval _ _ _ _ _ _ m hw3
     rcases hwk.rhs_hlt with rfl
     cases plan with
     | leaf => exact hw3
     | _ => dsimp only [validateCTPlan] at hval; cases hval
   | @group G D sig b₂ b₃ k₂ k₃ hb _ ihb ihk =>
-    intro Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
+    intro Q X Gk Dk ek hwk G_s D_s e_s hwf_s plan hval hGk hDk hGs hDs hG hD m hw3
     rcases hwk.rhs_group with ⟨bk, kk, rfl, hbk, hkk⟩
     rcases hwf_s.rhs_group with ⟨bs, ks, rfl, hbs, hks⟩
     cases plan with
@@ -1295,6 +1359,23 @@ private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       exact ihk lsBody₂ Js_src (hkk lsBodyk lsBody₂) (hks lsBody_s lsBody₂) pk hvalk
         hGk (hBodySim.append hDk) hGs (hBodySelf.append hDs) hG hD_body m (hw3 Js_src hcl_src)
     | _ => dsimp only [validateCTPlan] at hval; cases hval
+
+private theorem rewriteCTAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx (Arg (CTOptV Val)) Val} {D : Ctx (CTLabel Val Cont rs) Cont}
+    {e₂ : Expr (Arg (CTOptV Val)) (CTLabel Val Cont rs) rs} {e₃ : Expr Val Cont rs}
+    (hwf : Wf G D e₂ e₃) :
+    ∀ {Gk : Ctx (Arg (CTOptV UnitV)) (Arg (CTOptV Val))}
+      {Dk : Ctx (ValidL rs) (CTLabel Val Cont rs)}
+      {ek : Expr (Arg (CTOptV UnitV)) (ValidL rs) rs} (_hwk : Wf Gk Dk ek e₂)
+      {G_s : Ctx (Arg (CTOptV Val)) (Arg (CTOptV Val))}
+      {D_s : Ctx (CTLabel Val Cont rs) (CTLabel Val Cont rs)}
+      {e_s : Expr (Arg (CTOptV Val)) (CTLabel Val Cont rs) rs} (_hwf_s : Wf G_s D_s e_s e₂)
+      (plan : CTPlan) (_hval : validateCTPlan plan ek = true),
+      (∀ q ∈ Gk, ArgShapeEq q.2.1 q.2.2) → CTDSim Dk →
+      (∀ q ∈ G_s, ArgShapeEq q.2.1 q.2.2) → CTDSim D_s →
+      OptValCtx G → CTWpD Γ Q X D →
+      ∀ m, wp Γ Q X e₃ m → wp Γ Q X (rewriteCTAux plan e₂) m :=
+  rewriteCTAux_wp_aux hwf
 
 /-! ### Call-set well-scopedness (`*_callsOk`) -/
 
@@ -1401,6 +1482,11 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var (some ())) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -1434,6 +1520,7 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
     | _ => trivial
+  | stackalloc _ _ _ _ _ _ => intro p _ _; cases p <;> trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨hct, hce⟩
     cases p with
@@ -1654,6 +1741,11 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
+  | roAddr _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk => exact ih (.var (some ())) () pk hD hc
+    | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
     cases p with
@@ -1686,6 +1778,17 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
       dsimp only [rewriteCTAux]
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro p hD ⟨hb, hk⟩
+    cases p with
+    | node2 pb pk =>
+      have hDb : CTCallsOkD allowed exits
+          ([⟨ts, (CTLabel.noInline (.keep ()) : CTLabel UnitV (fun _ => Unit) rs ts), ()⟩] :
+            Ctx (CTLabel UnitV (fun _ => Unit) rs) (fun _ => Unit)) := fun q hq _ _ he => by
+        rcases List.mem_singleton.1 hq with rfl; cases he
+      exact ⟨ihb (.var (some ())) () (CTLabel.noInline (.keep ())) () pb hDb hb,
+        ihk (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hk⟩
     | _ => trivial
   | jnz _ _ _ iht ihe =>
     intro p hD ⟨hct, hce⟩
@@ -1771,6 +1874,9 @@ public theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sy
     cases denoteArgs vs (idxArgs nv op₁.args) with
     | none => trivial
     | some _ => exact ih (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hc
+  | roAddr _ _ ih =>
+    intro nv nl vs ls hc
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
@@ -1792,6 +1898,11 @@ public theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sy
     dsimp only [toTFlat, denote]
     cases denoteArg vs _ <;> cases denoteArgs vs _ <;>
       first | trivial | exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
+    intro nv nl vs ls ⟨hb, hk⟩
+    dsimp only [toTFlat, denote, Expr.callsOk]
+    exact ⟨ihb nv () 0 () (nv + 1) 1 _ _ hb,
+      ihk (Tup.levels ts nv) (Tup.units ts) (nv + ts.length) nl _ ls hk⟩
   | jnz _ _ _ iht ihe =>
     intro nv nl vs ls ⟨ht, he⟩
     dsimp only [toTFlat, denote]

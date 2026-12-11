@@ -660,7 +660,7 @@ def biLimbPrims : List Fn :=
    bn_add, bn_add_one, bn_sub] ++ biLimbOps_fns
 
 /-- Complete self-contained `BigInt` QBE module (`14` limb primitives + `16` `bi_*` fns). -/
-def biMod : Module := ⟨biLimbPrims ++ biCore_fns, [], []⟩
+def biMod : Module := { fns := biLimbPrims ++ biCore_fns, externs := [], exits := [] }
 
 end
 

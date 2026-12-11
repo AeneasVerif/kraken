@@ -110,7 +110,7 @@ private def countJnz : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ _ k => countJnz k
   | _, .load _ _ k => countJnz k
   | _, .store _ _ k => countJnz k
-  | _, .call _ _ _ k => countJnz k
+  | _, .call _ _ _ k _ => countJnz k
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countJnz k

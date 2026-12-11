@@ -7,9 +7,13 @@ checked module carries over to Kraken's byte-fetching semantics
 holds a bridge to the independent Quartz RV32IM specification and core, plus M4-lite end-to-end
 examples on that core.
 
-Landed in 31734515c (merge of 655d4fbc5: "17 Lean modules", `lake build LeanQbeRv32` 467 jobs,
-0 warnings, all print-axioms guards `<= std3`, 0/17 firewall). e4fa276b0 later added
-`.callTable` arms to `CompileDefs` / `CompileProofBase`.
+Landed in `31734515c` (merge of `655d4fbc5`: 17 Lean modules, `lake build LeanQbeRv32` 467 jobs,
+0 warnings, all print-axioms guards `<= std3`, 0/17 firewall). `e4fa276b0` later added `.callTable`
+arms to `CompileDefs` / `CompileProofBase`, and `0b73b6ba8` (`SIMD1`) added the 7 total vector
+`OpCode` arms to `IselProof`. Milestone 4 (`69b7dafe9`) now composes `ByteSemBridge` and
+`Examples/CompiledBytes*` here with `Bao1x/Verify/KrakenRefines` into TCB-free whole-system
+Bao1x silicon execution theorems in
+[`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean).
 
 ## Key theorems
 
@@ -77,6 +81,9 @@ Headline theorems carry in-file `#guard_msgs in #print axioms` guards pinned to
 - [`../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md`](../Examples/Quartz/Bao1x/Verify/KrakenRefines/README.md):
   Milestone 3 refinement of the Bao1x core, chip, and silicon against the same `byteStep1`
   semantics (the `SW`-only store discipline and `allStoresFullWord` check here serve that core's
-  word-level SRAM model).
+  word-level SRAM model) and Milestone 4 TCB-free end-to-end execution
+  ([`Bao1xEndToEnd.lean`](../Examples/Quartz/Bao1x/Verify/EndToEnd/Bao1xEndToEnd.lean), `9`
+  exported `<= std3` theorems with `TCB_FIREWALL_OK`, removing both `Kraken.RISCV` and `LeanQbeRv32`
+  internals from the exported TCB).
 - [`../Examples/Quartz/Bao1x/Netlist/README.md`](../Examples/Quartz/Bao1x/Netlist/README.md): Bao1x
   silicon TCB.

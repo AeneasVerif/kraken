@@ -63,7 +63,7 @@ def interpResEquiv (base : BitVec 64) (bytes : Nat) {rs : List Ty} :
 
 mutual
 def tflatNodeCount {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + tflatNodeCount k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => 1 + tflatNodeCount k
   | .jnz _ t e => 1 + tflatNodeCount t + tflatNodeCount e
   | .group bs k => 1 + tblocksNodeCount bs + tflatNodeCount k
   | _ => 1

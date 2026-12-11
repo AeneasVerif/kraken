@@ -56,7 +56,7 @@ private def countPrefetchTF {rs : List Ty} : TFlat rs → Nat
       | [], ⟨.prefetch _, _⟩ => 1
       | _, _ => 0
     here + countPrefetchTF k
-  | .load _ _ k | .store _ _ k | .call _ _ _ k => countPrefetchTF k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countPrefetchTF k
   | .jnz _ t e => countPrefetchTF t + countPrefetchTF e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countPrefetchBs bs + countPrefetchTF k

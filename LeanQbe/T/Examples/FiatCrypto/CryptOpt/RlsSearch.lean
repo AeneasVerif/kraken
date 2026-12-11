@@ -121,7 +121,7 @@ def collectTailLvls {rs : List Ty} (totD extra : Nat) : TFlat rs → List Nat
   | .store v a k =>
     collectTailArgLvls totD extra v ++ collectTailArgLvls totD extra a ++
       collectTailLvls totD extra k
-  | .call _ bs args k =>
+  | .call _ bs args k _ =>
     collectTailArgsLvls totD extra args ++ collectTailLvls totD (extra + bs.length) k
   | .jnz c t e =>
     collectTailArgLvls totD extra c ++ collectTailLvls totD extra t ++

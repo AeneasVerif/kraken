@@ -96,7 +96,7 @@ private def mix3In2ScrFn : Fn where
     .store (t := i64) (.var tag) (.var s1) <|
     .ret (.var sum, ())
 
-private def mix3In2ScrMod : Module := ⟨[mix3In2ScrFn], [], []⟩
+private def mix3In2ScrMod : Module := ⟨[mix3In2ScrFn], [], [], []⟩
 private def mix3In2ScrEnv : Env := fun _ _ _ _ _ _ _ => False
 
 private theorem mix3In2ScrFn_wf : mix3In2ScrFn.Wf := by
@@ -134,7 +134,7 @@ private def par16Specs : List (String × Nat) :=
    ("par_add_8", 8), ("par_add_9", 9), ("par_add_10", 10), ("par_add_11", 11),
    ("par_add_12", 12), ("par_add_13", 13), ("par_add_14", 14), ("par_add_15", 15)]
 
-private def par16Mod : Module := ⟨par16Specs.map fun (nm, k) => mkParAddFn nm k, [], []⟩
+private def par16Mod : Module := ⟨par16Specs.map fun (nm, k) => mkParAddFn nm k, [], [], []⟩
 private def par16Env : Env := fun _ _ _ _ _ _ _ => False
 
 private theorem mkParAddFn_wf (nm : String) (k : Nat) : (mkParAddFn nm k).Wf := by

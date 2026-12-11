@@ -550,6 +550,6 @@ def sha512Fns : List Fn :=
   , sha512FiExecFn ]
 
 def sha512Mod : Module :=
-  ⟨sha512Fns, [], []⟩
+  ⟨sha512Fns, [], [], []⟩
 
 end LeanQbe.T.Examples.Crypto.Sha512

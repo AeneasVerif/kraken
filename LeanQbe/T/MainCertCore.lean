@@ -729,10 +729,15 @@ end LinkedCert
 mutual
 private theorem tflat_supportsSourceTables_of_supportsSource (lt : LegalTarget) {rs : List Ty} :
     ∀ (e : TFlat rs), e.supportsSource lt = true → e.supportsSourceTables lt = true
-  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k, h => by
+  | .roAddr _ k, h => tflat_supportsSourceTables_of_supportsSource lt k h
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .stackalloc _ _ _ body k, h => by
+    simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, tflat_supportsSourceTables_of_supportsSource lt body h.1.2⟩,
+      tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
   | .jnz _ t e, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨tflat_supportsSourceTables_of_supportsSource lt t h.1,

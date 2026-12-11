@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Target
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Shared Combinators and Framing Lemmas for `LeanQbe.T.Target`
@@ -443,11 +444,41 @@ theorem callTable_spec (ft : FrameTarget M f condReads) : ∀ {h k tblName r} {i
     M.Run h k s post :=
   ft.spec.callTable_spec
 
+theorem roAddr_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd sym s post},
+    f.roAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+  ft.spec.roAddr_spec
+
+theorem spOff_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd off s post},
+    f.spOff? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd off) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.getGpr s f.sp + BitVec.ofNat 64 off ∧
+        M.mem s' = M.mem s) post :=
+  ft.spec.spOff_spec
+
+theorem spFrame_aligned (ft : FrameTarget M f condReads) :
+    f.spOff?.isSome = true →
+    ∀ sp ns, ft.spEntry sp → (sp - BitVec.ofNat 64 (f.frameSize ns)).toNat % 16 = 0 :=
+  ft.spec.spFrame_aligned
+
 end FrameTarget
 
 theorem Target.TablesOk.mono {T : Target} {h : T.mach.Host} {t₁ t₂ : List CallTable}
     (ht : T.TablesOk h t₂) (hsub : ∀ tbl ∈ t₁, tbl ∈ t₂) : T.TablesOk h t₁ :=
   fun tbl hmem => ht tbl (hsub tbl hmem)
+
+theorem Target.FnSpecRo_empty_iff (T : Target) {h : T.mach.Host} {sym : Sym} {as bs : List Ty}
+    {spec : Spec as bs} {n nX : Nat} :
+    T.FnSpecRo h RoState.empty sym spec n nX ↔ T.FnSpec h sym spec n nX := by
+  have hemp : ∀ (R : Mem 64 → Prop), (Eq (∅ : Mem 64) ⋆ R) = R := fun R => by
+    rw [eq_empty_eq_emp]; exact Std.ExtHashMap.emp_sep R
+  constructor
+  · intro hf args m Q X hspec s ra R hargs hra hsp hmem
+    have h1 := hf args m Q X hspec s ra R hargs hra hsp (by simpa [RoState.empty, hemp] using hmem)
+    simpa [RoState.empty, hemp] using h1
+  · intro hf
+    exact Target.FnSpecRo.of_fnSpec T hf
 
 /-! ## 3. Shared BitVec Flag Bridges (`sub` zero, carry/no-borrow, and signed `(N != V)`) -/
 

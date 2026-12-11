@@ -68,6 +68,13 @@ theorem DiagV.nil : DiagV [] := fun _ h => nomatch h
 /-- The empty label context is monotone. -/
 theorem MonoD.nil : MonoD [] := fun _ h => nomatch h
 
+/-- A singleton diagonal label context is monotone. -/
+theorem MonoD.singleton_self {ts : List Ty} (d : Cont ts) : MonoD [⟨ts, d, d⟩] := by
+  intro p hp xs m h
+  cases hp with
+  | head => exact h
+  | tail _ h' => exact nomatch h'
+
 /-- Pairing a value tuple with itself is diagonal (the context of `Func.Wf.refl`). -/
 theorem diag_zip : {ts : List Ty} → (xs : Tup Val ts) → DiagV (Tup.zip xs xs)
   | [], _ => fun _ h => nomatch h
@@ -124,66 +131,81 @@ theorem trel_vals {G : Ctx Val Val} (hG : DiagV G) :
 
 /-! ## Label monotonicity of `wp` (parametricity from `Wf`) -/
 
+private theorem wp_label_mono_aux {Γ : Env} {rs : List Ty}
+    {G : Ctx Val Val} {D : Ctx Cont Cont} {e₁ e₂ : Expr Val Cont rs} (h : Wf G D e₁ e₂) :
+    ∀ {Q : Post rs} {X : XPost}, DiagV G → MonoD D → ∀ m, wp Γ Q X e₁ m → wp Γ Q X e₂ m := by
+  induction h using Wf.induct with
+  | let_ hop _ ih =>
+    intro Q X hG hD m h
+    cases hop with | mk code hargs =>
+    dsimp only [wp, Op.wp] at h ⊢
+    rw [← trel_vals hG hargs]
+    exact OpCode.wp_mono code _ (fun r hr => ih r r (hG.append r) hD m hr) h
+  | roAddr _ _ _ => intro _ _ _ _ _ h; exact h
+  | load t ha _ ih =>
+    intro Q X hG hD m ⟨v, hv, h⟩
+    dsimp only [wp]
+    rw [← argRel_val hG ha]
+    exact ⟨v, hv, ih v v (hG.cons v) hD m h⟩
+  | store hv ha _ ih =>
+    intro Q X hG hD m ⟨hok, h⟩
+    dsimp only [wp]
+    rw [← argRel_val hG hv, ← argRel_val hG ha]
+    exact ⟨hok, ih hG hD _ h⟩
+  | call f hargs _ ih =>
+    intro Q X hG hD m ⟨P, E, hΓ, hP, hE⟩
+    dsimp only [wp]
+    rw [← trel_vals hG hargs]
+    exact ⟨P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
+  | callTable tbl hidx hargs _ ih =>
+    intro Q X hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
+    dsimp only [wp]
+    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
+    exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
+  | @stackalloc _ _ size align _ _ _ k₁ _ _ _ ihb ihk =>
+    intro Q X hG hD m ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen m_all hm done hd₂ => ?_⟩
+    have hd₁ : ∀ res m_out,
+        (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ wp Γ Q X (k₁ res) m') →
+        done res m_out :=
+      fun res m_out ⟨m', hm', hk₁⟩ => hd₂ res m_out ⟨m', hm', ihk res res (hG.append res) hD m' hk₁⟩
+    exact ihb p p done done (hG.cons (t := i64) p) (MonoD.singleton_self done) m_all
+      (h p bs hal hlen m_all hm done hd₁)
+  | jnz hc _ _ iht ihe =>
+    intro Q X hG hD m ⟨ht, he⟩
+    dsimp only [wp]
+    rw [← argRel_val hG hc]
+    exact ⟨fun h => iht hG hD m (ht h), fun h => ihe hG hD m (he h)⟩
+  | jump hj hargs =>
+    intro Q X hG hD m h
+    dsimp only [wp] at h ⊢
+    rw [← trel_vals hG hargs]
+    exact hD _ hj _ m h
+  | ret hvs =>
+    intro Q X hG _ m h
+    dsimp only [wp] at h ⊢
+    rw [← trel_vals hG hvs]
+    exact h
+  | exit f hargs =>
+    intro Q X hG _ m h
+    dsimp only [wp] at h ⊢
+    rw [← trel_vals hG hargs]
+    exact h
+  | hlt => intro _ _ _ _ _ h; exact h
+  | group _ _ ihb ihk =>
+    intro Q X hG hD m h Js hcl
+    have hD' : MonoD (Tup.zip Js Js ++ _) := (mono_zip_self Js).append hD
+    refine ihk Js Js hG hD' m (h Js ?_)
+    rw [closed_iff] at hcl ⊢
+    exact fun i xs m' hb => hcl i xs m' (ihb Js Js i xs xs (hG.append xs) hD' m' hb)
+
 /-- `wp` is monotone in the labels: two `Wf`-related instantiations of a term at the same values
 (`DiagV G`) and at pointwise weaker labels (`MonoD D`) have weaker `wp`s. In the `group` case
 both sides are instantiated at the same `Js`, and `Closed` is antitone in the bodies. -/
 theorem wp_label_mono {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val Val} {D : Ctx Cont Cont} {e₁ e₂ : Expr Val Cont rs} (h : Wf G D e₁ e₂) :
-    DiagV G → MonoD D → ∀ m, wp Γ Q X e₁ m → wp Γ Q X e₂ m := by
-  induction h using Wf.induct with
-  | let_ hop _ ih =>
-    intro hG hD m h
-    cases hop with | mk code hargs =>
-    dsimp only [wp, Op.wp] at h ⊢
-    rw [← trel_vals hG hargs]
-    exact OpCode.wp_mono code _ (fun r hr => ih r r (hG.append r) hD m hr) h
-  | load t ha _ ih =>
-    intro hG hD m ⟨v, hv, h⟩
-    dsimp only [wp]
-    rw [← argRel_val hG ha]
-    exact ⟨v, hv, ih v v (hG.cons v) hD m h⟩
-  | store hv ha _ ih =>
-    intro hG hD m ⟨hok, h⟩
-    dsimp only [wp]
-    rw [← argRel_val hG hv, ← argRel_val hG ha]
-    exact ⟨hok, ih hG hD _ h⟩
-  | call f hargs _ ih =>
-    intro hG hD m ⟨P, E, hΓ, hP, hE⟩
-    dsimp only [wp]
-    rw [← trel_vals hG hargs]
-    exact ⟨P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
-  | callTable tbl hidx hargs _ ih =>
-    intro hG hD m ⟨f, hf, P, E, hΓ, hP, hE⟩
-    dsimp only [wp]
-    rw [← argRel_val hG hidx, ← trel_vals hG hargs]
-    exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
-  | jnz hc _ _ iht ihe =>
-    intro hG hD m ⟨ht, he⟩
-    dsimp only [wp]
-    rw [← argRel_val hG hc]
-    exact ⟨fun h => iht hG hD m (ht h), fun h => ihe hG hD m (he h)⟩
-  | jump hj hargs =>
-    intro hG hD m h
-    dsimp only [wp] at h ⊢
-    rw [← trel_vals hG hargs]
-    exact hD _ hj _ m h
-  | ret hvs =>
-    intro hG _ m h
-    dsimp only [wp] at h ⊢
-    rw [← trel_vals hG hvs]
-    exact h
-  | exit f hargs =>
-    intro hG _ m h
-    dsimp only [wp] at h ⊢
-    rw [← trel_vals hG hargs]
-    exact h
-  | hlt => intro _ _ _ h; exact h
-  | group _ _ ihb ihk =>
-    intro hG hD m h Js hcl
-    have hD' : MonoD (Tup.zip Js Js ++ _) := (mono_zip_self Js).append hD
-    refine ihk Js Js hG hD' m (h Js ?_)
-    rw [closed_iff] at hcl ⊢
-    exact fun i xs m' hb => hcl i xs m' (ihb Js Js i xs xs (hG.append xs) hD' m' hb)
+    DiagV G → MonoD D → ∀ m, wp Γ Q X e₁ m → wp Γ Q X e₂ m :=
+  wp_label_mono_aux h
 
 /-- A label-free family (`Wf` under the *outer* label context only) has the same `wp` at every
 label instantiation. With `Js₁ := lfp ..` this discharges the arm that a sunk group leaves. -/
@@ -312,12 +334,12 @@ theorem group_store {t : Ty} (v : Arg Val t) (a : Arg Val i64)
 
 /-- A group commutes with a `call` in its entry, for an arbitrary contract `Γ f`. This is the
 step that needs `Js^*`: the source is instantiated once, at `Js^*`, to obtain `P` and `E`. -/
-theorem group_call {f : Sym} {as bs : List Ty} (args : Tup (Arg Val) as)
+theorem group_call {f : Sym} {as bs : List Ty} {hint : InlineHint} (args : Tup (Arg Val) as)
     (k : Tup Val bs → Tup Cont sig → Expr Val Cont rs) (hG : DiagV G) (hD : MonoD D)
-    (hwf : Wf G D (.group bodies fun Js => .call f args fun r => k r Js)
-      (.group bodies fun Js => .call f args fun r => k r Js)) (m : Mem 64) :
-    wp Γ Q X (.group bodies fun Js => .call f args fun r => k r Js) m ↔
-      wp Γ Q X (.call f args fun r => .group bodies (k r)) m := by
+    (hwf : Wf G D (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js)
+      (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js)) (m : Mem 64) :
+    wp Γ Q X (.group bodies fun Js => .call f (hint := hint) args fun r => k r Js) m ↔
+      wp Γ Q X (.call f (hint := hint) args fun r => .group bodies (k r)) m := by
   obtain ⟨hb, hk⟩ := Wf.group_inv hwf
   have hkr : ∀ (r : Tup Val bs) Js₁ Js₂,
       Wf (Tup.zip r r ++ G) (Tup.zip Js₁ Js₂ ++ D) (k r Js₁) (k r Js₂) :=
@@ -405,6 +427,31 @@ theorem group_group_swap {sig' : List (List Ty)} (c : Tup Cont sig' → Blocks V
   -- Right: `wp (group bodies (k · Hs^*))`, then `wp (k Js^* Hs^*)`.
   rw [wp_group_iff hG hD hc fun H₁ H₂ => .group (hbk' H₁ H₂) (hk_sw H₁ H₂),
     wp_group_iff hG hmH (hbk' _ _) (hk_sw _ _)]
+
+/-- A group commutes with a `.stackalloc` in its entry (`Js^*` does not depend on `p` or `m`,
+and `body` cannot jump to `Js` by `D_body = [done]`). -/
+theorem group_stackalloc (size align : Nat) {ts : List Ty}
+    (body : Val i64 → Cont ts → Expr Val Cont rs)
+    (k : Tup Val ts → Tup Cont sig → Expr Val Cont rs) (hG : DiagV G) (hD : MonoD D)
+    (hwf : Wf G D (.group bodies fun Js => .stackalloc size align body (fun r => k r Js))
+      (.group bodies fun Js => .stackalloc size align body (fun r => k r Js))) (m : Mem 64) :
+    wp Γ Q X (.group bodies fun Js => .stackalloc size align body (fun r => k r Js)) m ↔
+      wp Γ Q X (.stackalloc size align body (fun r => .group bodies (k r))) m := by
+  obtain ⟨hb, hk⟩ := Wf.group_inv hwf
+  have hkr : ∀ (r : Tup Val ts) Js₁ Js₂,
+      Wf (Tup.zip r r ++ G) (Tup.zip Js₁ Js₂ ++ D) (k r Js₁) (k r Js₂) :=
+    fun r Js₁ Js₂ => (Wf.stackalloc_inv (hk Js₁ Js₂)).2 r r
+  have hbr : ∀ (r : Tup Val ts) Js₁ Js₂,
+      WfB (Tup.zip r r ++ G) (Tup.zip Js₁ Js₂ ++ D) (bodies Js₁) (bodies Js₂) :=
+    fun r Js₁ Js₂ => WfB.weaken_append _ (hb Js₁ Js₂)
+  rw [wp_group_iff hG hD hb hk]
+  dsimp only [wp]
+  refine and_congr_right fun _ => forall₂_congr fun p bs =>
+    imp_congr_right fun _ => imp_congr_right fun _ =>
+    forall₂_congr fun m_all _ => forall_congr' fun done =>
+    imp_congr_left (forall₂_congr fun res m_out => imp_congr_left (exists_congr fun m' =>
+      and_congr_right fun _ => ?_))
+  exact (wp_group_iff (hG.append res) hD (hbr res) (hkr res) m').symm
 
 end
 
