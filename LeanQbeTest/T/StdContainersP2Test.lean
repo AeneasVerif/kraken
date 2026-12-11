@@ -286,22 +286,22 @@ theorem dual_bheap_exists_eq {bs : List UInt8} (hlen : bs.length + 560 ≤ maxNa
 private def bitsetVerified6 {P : Prog} (hc : FastInterp.compile c0BitSetMod = .ok P) :
     Verified6 :=
   (Verified6.ofSpec c0BitSetMod_moduleOk rfl
-    (by simp [c0BitSetMod, c0BitSet_fns]) c0BitSetFi6Spec6 hc).fuse
+    (by simp [c0BitSetMod, c0BitSet_fns]) c0BitSetFi6Spec6 hc)
 
 private def ringVerified6 {P : Prog} (hc : FastInterp.compile c0RingBufMod = .ok P) :
     Verified6 :=
   (Verified6.ofSpec c0RingBufMod_moduleOk rfl
-    (by simp [c0RingBufMod, c0RingBuf_fns]) c0RingFi6Spec6 hc).fuse
+    (by simp [c0RingBufMod, c0RingBuf_fns]) c0RingFi6Spec6 hc)
 
 private def bheapVerified6 {P : Prog} (hc : FastInterp.compile c0BinaryHeapMod = .ok P) :
     Verified6 :=
   (Verified6.ofSpec c0BinaryHeapMod_moduleOk rfl
-    (by simp [c0BinaryHeapMod, c0BinaryHeap_fns]) c0BHeapFi6Spec6 hc).fuse
+    (by simp [c0BinaryHeapMod, c0BinaryHeap_fns]) c0BHeapFi6Spec6 hc)
 
 private def bheapP2Verified6 {P : Prog} (hc : FastInterp.compile c0ContainersP2Mod = .ok P) :
     Verified6 :=
   (Verified6.ofSpec c0ContainersP2Mod_moduleOk rfl
-    (by simp [c0ContainersP2Mod, c0BinaryHeap_fns]) c0BHeapP2Fi6Spec6 hc).fuse
+    (by simp [c0ContainersP2Mod, c0BinaryHeap_fns]) c0BHeapP2Fi6Spec6 hc)
 
 theorem bitsetFastInterp_eq_model {P : Prog} (hc : FastInterp.compile c0BitSetMod = .ok P)
     (opsBA : ByteArray) (workLen : Nat) (hw : 128 ≤ workLen)
@@ -578,13 +578,13 @@ private def checkFlatAndFastDrivers : IO Unit := do
   | _, _, _, .error e => throw (IO.userError s!"compile c0ContainersP2Mod: {repr e}")
   | .ok _, .ok _, .ok _, .ok _ =>
     let vB := (Verified6.ofSpec c0BitSetMod_moduleOk rfl
-      (by simp [c0BitSetMod, c0BitSet_fns]) c0BitSetFi6Spec6 hcB).fuse
+      (by simp [c0BitSetMod, c0BitSet_fns]) c0BitSetFi6Spec6 hcB)
     let vR := (Verified6.ofSpec c0RingBufMod_moduleOk rfl
-      (by simp [c0RingBufMod, c0RingBuf_fns]) c0RingFi6Spec6 hcR).fuse
+      (by simp [c0RingBufMod, c0RingBuf_fns]) c0RingFi6Spec6 hcR)
     let vH := (Verified6.ofSpec c0BinaryHeapMod_moduleOk rfl
-      (by simp [c0BinaryHeapMod, c0BinaryHeap_fns]) c0BHeapFi6Spec6 hcH).fuse
+      (by simp [c0BinaryHeapMod, c0BinaryHeap_fns]) c0BHeapFi6Spec6 hcH)
     let vP := (Verified6.ofSpec c0ContainersP2Mod_moduleOk rfl
-      (by simp [c0ContainersP2Mod, c0BinaryHeap_fns]) c0BHeapP2Fi6Spec6 hcP).fuse
+      (by simp [c0ContainersP2Mod, c0BinaryHeap_fns]) c0BHeapP2Fi6Spec6 hcP)
     let ppB := vB.pack64; let ppR := vR.pack64; let ppH := vH.pack64; let ppP := vP.pack64
     unless checkPacked vB.P ppB && checkPacked vR.P ppR &&
         checkPacked vH.P ppH && checkPacked vP.P ppP do

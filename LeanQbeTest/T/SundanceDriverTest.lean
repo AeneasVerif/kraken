@@ -9,9 +9,8 @@ import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.PrintC
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.ParallelCompile
-import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
@@ -26,9 +25,8 @@ meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Logic.FrameCalc
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.ParallelCompile
-meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
@@ -156,7 +154,7 @@ private theorem checkCoreSpec6At :
 private def checkCoreVerified6 {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
   (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
-    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc)
 
 private theorem checkCore_fastinterp_unsatDt_sound {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P)
@@ -201,7 +199,7 @@ private def checkCoreInterpCallBA (workLen : Nat) (probBA certBA : ByteArray)
 private def checkCoreVerified6Meta {P : Prog}
     (hc : FastInterp.compile checkCoreExtMod = .ok P) : Verified6 :=
   (Verified6.ofSpec checkCoreExtModule_ok checkCoreExtMod_externs
-    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc).slotAlloc.fuse
+    cpc_check_sundance_core_bytes_mem checkCoreSpec6At hc)
 
 #eval show MetaM Unit from do
   checkAllowedAxioms
@@ -1210,7 +1208,7 @@ run_meta do
   let fiRaw ← match FastInterp.compilePar sundanceSolverMod with
     | .ok p => pure p
     | .error e => throwError "FastInterp.compilePar sundanceSolverMod failed: {reprStr e}"
-  let fiFused := FastInterp.fusePar fiRaw
+  let fiFused := fiRaw
   let fiPacked := FastInterp.packProg fiFused
   unless FastInterp.checkPacked fiFused fiPacked do
     throwError "FastInterp.checkPacked failed on unified sundanceSolverMod!"

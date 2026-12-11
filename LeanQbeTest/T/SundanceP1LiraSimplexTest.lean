@@ -20,9 +20,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Native.Std3Guard
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Examples.Sundance.Src.LiraTableau
@@ -41,9 +39,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -612,7 +608,7 @@ private def verifyLfk1Bytes (label : String) (probBA certBA : ByteArray)
     if hdom : lfkCanon3Dom workLen #[probBA.data.toList, certBA.data.toList] = true then
       if hFit : probBA.size + certBA.size + workLen < USize.size then
         let V := (Verified6.ofSpec lfkUnit.modOk rfl lfk_check_bytes_mem
-          (lfkSpec6At workLen) hc).slotAlloc.fuse
+          (lfkSpec6At workLen) hc)
         let rcFi := runFastInterpPackedRc V V.pack64 probBA certBA workLen ⟨rfl, hdom⟩ hFit
         unless rcFi == expectedRc do
           throw (IO.userError s!"{label} (lfkProc Pack64): got {rcFi}, expected {expectedRc}")
@@ -648,7 +644,7 @@ private def verifyOrd1Bytes (label : String) (probBA : ByteArray)
     if hdom : orderCanon3Dom workLen #[probBA.data.toList, []] = true then
       if hFit : probBA.size + ByteArray.empty.size + workLen < USize.size then
         let V := (Verified6.ofSpec orderUnit.modOk rfl order_check_unsat_bytes_mem
-          (orderSpec6At workLen) hc).slotAlloc.fuse
+          (orderSpec6At workLen) hc)
         let rcFi := runFastInterpPackedRc V V.pack64 probBA ByteArray.empty workLen
           ⟨rfl, hdom⟩ hFit
         unless rcFi == expectedRc do
@@ -710,7 +706,7 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile: {repr e}")
   for fused in [false, true] do
-    let prog := if fused then FastInterp.fuse prog0 else prog0
+    let prog := prog0
     let st0 := FastInterp.AVM.init prog fn
       [0, poolCap.toUInt64, outBase.toUInt64, outCap.toUInt64] m0
     match FastInterp.AVM.run prog 8000000 st0 with
@@ -783,7 +779,7 @@ private def run4BothParity (fn : Sym) (poolCap outCap : Nat) : IO (UInt64 × Byt
   let prog0 ← match FastInterp.compile testSuiteMod with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile: {repr e}")
-  let progF := FastInterp.fuse prog0
+  let progF := prog0
   for p in [prog0, progF] do
     match FastInterp.AVM.run p 8000000 (FastInterp.AVM.init p "scen_lfk_bignum_chain"
         [0, poolSz.toUInt64, outBase3.toUInt64, 2048, 3, 35] m3) with
@@ -955,7 +951,7 @@ private def runSmt2BothParity (progF : FastInterp.Prog) (label : String)
   let prog0 ← match FastInterp.compile testSuiteMod with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"FastInterp.compile: {repr e}")
-  let progF := FastInterp.fuse prog0
+  let progF := prog0
 
   -- 1. S-1(a): PROB-bound CPCP B&B cert (ASSUME steps + PROB.lits / CERT.litX + bbSplitBound)
   let (rS1a, outS1a) ← run4BothParity "scen_s1_prob_bound_cpcp" poolSz 4096

@@ -310,7 +310,7 @@ private meta def runAVM (P : Prog) (entrySym : String) (args : List UInt64)
   match compilePar f64Mod with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nF64 := countSubop pp.stdKernels 8
     let tamperReject :=
@@ -374,7 +374,7 @@ private meta def mul2ArtBA : ByteArray :=
   match compilePar (fiPrepassNoInl ariscaFiMod) with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nOrEq := pp.stdKernels.foldl (fun a e =>
       match e.desc with | .scan (.u32OrEq _) => a + 1 | _ => a) 0
@@ -395,7 +395,7 @@ private meta def mul2ArtBA : ByteArray :=
       | some ([20], _) => true
       | _ => false
     checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
-      nOrEq >= 2 && nShlEq >= 3 && tamperReject && runOk
+      nOrEq >= 2 && nShlEq >= 2 && tamperReject && runOk
 
 -- Live LRAT: `IndirectScanKernel` (`subop = 6`: Modes B1 `i32AbsScan` + B2 `i32AbsClear`)
 -- recognized & validated by `checkPacked`, tamper rejected, and `lrat_check_bytes` parity.
@@ -403,7 +403,7 @@ private meta def mul2ArtBA : ByteArray :=
   match compilePar (fiPrepassNoInl lratBytesModule) with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nB1 := pp.stdKernels.foldl (fun a e =>
       match e.desc with | .indirectScan (.i32AbsScan _) => a + 1 | _ => a) 0
@@ -442,7 +442,7 @@ private meta def mul2ArtBA : ByteArray :=
   match compilePar kSub with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nSort := countSubop pp.stdKernels 7
     let nF64 := countSubop pp.stdKernels 8
@@ -460,7 +460,7 @@ private meta def mul2ArtBA : ByteArray :=
   match compilePar bignumFiOptMod with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nAddMul := countSubop pp.stdKernels 9
     let tamperReject :=

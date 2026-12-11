@@ -114,3 +114,27 @@ def compileModuleToVMPar (M : Module) (workers : Nat := 24) (threshold : Nat := 
     | .ok cp => .ok cp
 
 end LeanQbe.T.FastInterp.RB64
+
+@[expose] public section
+
+namespace LeanQbe.T.FastInterp
+
+open LeanQbe.T
+
+/-- Primary verified FastInterp compiler: QBE IR → `RB64` → `RB64.slotAlloc` → `RB64.optProg` →
+`Prog.toFI`. -/
+def compile (M : Module) : Except CompileError Prog :=
+  RB64.compileModuleOpt M true true true
+
+/-- Parallel verified FastInterp compiler (`Task.spawn`-parallel `RB64S` pipeline). -/
+def compilePar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :
+    Except CompileError Prog :=
+  RB64.compileModuleOptPar M true true true workers threshold
+
+/-- Direct pre-reified `TFlatFn` verified FastInterp compiler (`0` `reifyFunc` calls). -/
+def compileFlat (externs : List Extern) (fns : List TFlatFn) : Except CompileError Prog :=
+  match QbeToRB64.compileFlat externs fns with
+  | .error e => .error e
+  | .ok R => .ok (RB64.optRB64 R true true true).toFI
+
+end LeanQbe.T.FastInterp

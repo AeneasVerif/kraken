@@ -13,9 +13,7 @@ import LeanQbe.T.PrintQbe
 import LeanQbe.T.Frontend.C0.CompileSound
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.Cpp.Elab
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbeTest.T.Common.StrUtil
@@ -30,9 +28,7 @@ meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Frontend.C0.CompileSound
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.Native.Std3Guard
@@ -408,7 +404,7 @@ private meta def sa2RefMod : Module := ⟨[sa2RefC0Fn, sa2RefCpp0Fn], [], [], []
 private meta def runFastInterpRef (fn : String) (x : BitVec 64) : Option (BitVec 64) :=
   match FastInterp.compile sa2RefMod with
   | .ok prog =>
-    let progF := FastInterp.fuse (FastInterp.slotAlloc prog)
+    let progF := prog
     match FastInterp.AVM.run progF 200
         (FastInterp.AVM.init progF fn [UInt64.ofBitVec x] ∅) with
     | .done rets _ => (rets[0]?).map (·.toBitVec)

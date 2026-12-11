@@ -9,12 +9,8 @@ import LeanQbe.T.Module
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.CompileSoundCall
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.SlotAllocLemmas
-import LeanQbe.T.FastInterp.Fuse
-import LeanQbe.T.FastInterp.FuseLemmas
+import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
@@ -25,9 +21,7 @@ meta import LeanQbe.T.Module
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
@@ -264,18 +258,12 @@ private meta def testFastInterpCallTablePipeline : Bool :=
   match FastInterp.compile callTableDemoMod with
   | .error _ => false
   | .ok P =>
-    let Psa := FastInterp.slotAlloc P
-    let Pf := FastInterp.fuse Psa
-    let ppRaw := packProg P
-    let ppOpt := packProg Pf
+    let ppOpt := packProg P
     let badCt : PackedProg := { ppOpt with callTables := #[] }
     let okMeta :=
       P.wf && progClosed P && P.callTables.size == 5 &&
-      Psa.wf && progClosed Psa && Psa.callTables == P.callTables &&
-      Pf.wf && progClosed Pf && Pf.callTables == P.callTables &&
-      checkPacked P ppRaw && checkPacked Pf ppOpt &&
-      !checkPacked Pf badCt &&
-      countOpcodeByte ppRaw callTableOpcode == 8 &&
+      checkPacked P ppOpt &&
+      !checkPacked P badCt &&
       countOpcodeByte ppOpt callTableOpcode == 8 &&
       ppOpt.dirtyOk
     let runSuite (Q : Prog) (qp : PackedProg) : Bool :=
@@ -297,7 +285,7 @@ private meta def testFastInterpCallTablePipeline : Bool :=
       checkTrap Q "dispatch_arith" [3, 1, 2] &&
       checkTrap Q "dispatch_arith" [0xffffffff, 1, 2] &&
       checkTrap Q "dispatch_empty" [0]
-    okMeta && runSuite P ppRaw && runSuite Pf ppOpt
+    okMeta && runSuite P ppOpt
 
 /-- info: true -/
 #guard_msgs in #eval testFastInterpCallTablePipeline
@@ -363,14 +351,6 @@ private meta def testPrintersEmitCallTable : Bool :=
 /-! ## 6. Strict `<= std3` Axiom Audit -/
 
 #assert_std3 LeanQbe.T.FastInterp.compile_sound
-#assert_std3 LeanQbe.T.FastInterp.fuse_sound
-
-/-- info:
-'LeanQbe.T.FastInterp.slotAlloc_avm_sim'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.slotAlloc_avm_sim
 
 /-- info:
 'LeanQbe.T.FastInterp.compilePar_eq'
