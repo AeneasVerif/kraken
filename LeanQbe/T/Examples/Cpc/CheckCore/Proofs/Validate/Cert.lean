@@ -448,10 +448,14 @@ public theorem cpcValidateDagDom_empty {workLen : Nat} (hw : workLen ≤ maxNati
     cpcValidateDagDom workLen #[ [], [] ] = true :=
   cpcValidateDagDom_of_len_le (by simpa using hw)
 
+public instance cpcValidateMod_noStackAlloc : ModuleNoStackAlloc cpcValidateMod :=
+  ⟨by t_kernel_rfl⟩
+
 public theorem cpcValidateDagProc_consistent {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
     ¬ QbeCallSpec cpcValidateUnit "cpc_validate_dag"
-        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) :=
-  (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
+        (cpcValidateDagAbi workLen) (cpcValidateDagDom workLen) (fun _ _ => False) := by
+  haveI : ModuleNoStackAlloc (cpcValidateDagProc workLen).unit.mod := cpcValidateMod_noStackAlloc
+  exact (nativeProc_consistent_closed (P := cpcValidateDagProc workLen) (ins := #[ [], [] ])
     cpcValidateMod_externs (cpcValidateDagDom_empty hw)).1
 
 /-! ## 3. `FlatModule` (`InterpVM`) & `FastInterp` (`Verified6.slotAlloc.fuse.pack64`) -/

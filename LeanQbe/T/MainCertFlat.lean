@@ -944,6 +944,1115 @@ theorem parseBlocksAux_of_chunk {D C : Type} (ops : LayoutOps D C) (defined : Li
         exact ih _ _ _ _
   rw [hAux, h]
 
+/-! ### Staged `BlockLayout.emitPerm` / `tryPlanDedup` / `emitPermDedup` Helpers -/
+
+/-- Structural `O(n)` builder avoiding `Array.ofFn`'s `Nat.brecOn` kernel recursion. -/
+@[expose] def ofFnFastAux {α : Type} (n : Nat) (f : Fin n → α) :
+    (k : Nat) → (hk : k ≤ n) → List α → List α
+  | 0, _, acc => acc
+  | k + 1, hk, acc => ofFnFastAux n f k (Nat.le_of_succ_le hk) (f ⟨k, hk⟩ :: acc)
+
+/-- Structural `Array.ofFn` equivalent for fast kernel `Eq.refl` staging. -/
+@[expose] def ofFnFast {α : Type} {n : Nat} (f : Fin n → α) : Array α :=
+  Array.mk (ofFnFastAux n f n (Nat.le_refl n) [])
+
+private theorem ofFnFastAux_length {α : Type} (n : Nat) (f : Fin n → α) :
+    ∀ (k : Nat) (hk : k ≤ n) (acc : List α),
+      (ofFnFastAux n f k hk acc).length = k + acc.length
+  | 0, _, acc => by simp [ofFnFastAux]
+  | k + 1, hk, acc => by
+    simp only [ofFnFastAux, ofFnFastAux_length n f k (Nat.le_of_succ_le hk), List.length_cons]
+    omega
+
+private theorem ofFnFastAux_getElem {α : Type} (n : Nat) (f : Fin n → α) :
+    ∀ (k : Nat) (hk : k ≤ n) (acc : List α) (i : Nat) (hi : i < k + acc.length),
+      (ofFnFastAux n f k hk acc)[i]'(by rw [ofFnFastAux_length]; exact hi) =
+        if hik : i < k then f ⟨i, Nat.lt_of_lt_of_le hik hk⟩
+        else acc[i - k]'(by omega)
+  | 0, _, acc, i, hi => by simp [ofFnFastAux]
+  | k + 1, hk, acc, i, hi => by
+    simp only [ofFnFastAux]
+    rw [ofFnFastAux_getElem n f k (Nat.le_of_succ_le hk) (f ⟨k, hk⟩ :: acc) i (by simp; omega)]
+    by_cases hik : i < k
+    · have hik' : i < k + 1 := Nat.lt_succ_of_lt hik
+      simp only [hik, hik', ↓reduceDIte]
+    · by_cases heq : i = k
+      · subst heq
+        simp [Nat.lt_irrefl]
+      · have hik' : ¬ i < k + 1 := by omega
+        have hsub : i - k = (i - (k + 1)) + 1 := by omega
+        simp [hik, hik', hsub]
+
+private theorem array_ofFn_eq_fast {α : Type} {n : Nat} (f : Fin n → α) :
+    Array.ofFn f = ofFnFast f := by
+  apply Array.ext
+  · simp [ofFnFast, ofFnFastAux_length]
+  · intro i hi1 hi2
+    have hi : i < n := by simpa [Array.size_ofFn] using hi1
+    rw [Array.getElem_ofFn]
+    have h := ofFnFastAux_getElem n f n (Nat.le_refl n) [] i (by simpa using hi)
+    simp only [hi, ↓reduceDIte] at h
+    exact h.symm
+
+/-- Structural `isCallContArr` builder for staged `tryPlanDedup`. -/
+@[expose] def dedupIsCallContFast {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
+    Array Bool :=
+  ofFnFast fun (i : Fin bs.size) =>
+    let bid := i.1
+    if _ : 0 < bid then
+      let prev := bs[bid - 1]'(by omega)
+      match prev.term with
+      | .fallthrough false => blockEndsInCall ops prev
+      | _ => false
+    else false
+
+/-- Structural `tgtHint` builder for staged `tryPlanDedup`. -/
+@[expose] def dedupTgtHintFast {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (lmap : List (Sym × Nat)) : Array Nat :=
+  let n := bs.size
+  ofFnFast fun (i : Fin n) =>
+    let bid := i.1
+    let b := bs[bid]
+    if bid == 0 || b.body.isEmpty then n + 1
+    else
+      match b.term with
+      | .fallthrough true => n
+      | .jmp tgt =>
+        match lookupBid lmap tgt with
+        | some v => if v < n then v else n + 1
+        | none => n + 1
+      | .fallthrough false =>
+        if bid + 1 < n && !blockEndsInCall ops b then bid + 1 else n + 1
+      | _ => n + 1
+
+/-- Target-bucket builder factored out of `dedupRound`. -/
+@[expose] def dedupBucketsRev (n : Nat) (tgtHint curRep : Array Nat) (curKept : List Nat) :
+    Array (List Nat) :=
+  curKept.foldl (fun acc bid =>
+    if bid == 0 then acc
+    else
+      let rt := tgtHint[bid]?.getD (n + 1)
+      if rt ≤ n then
+        let key := if rt < n then curRep[rt]?.getD rt else n
+        if hk : key < acc.size then acc.set key (bid :: acc[key]) else acc
+      else acc) (Array.replicate (n + 1) [])
+
+/-- One chunk `[start, start + count)` of `dedupRound`'s bucket-grouping fold. -/
+@[expose] def dedupStepBucketsChunk {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool)
+    (nextInKept : Array Nat) (bucketsRev : Array (List Nat))
+    (start count : Nat) (init : Array Nat × Bool) : Array Nat × Bool :=
+  let n := bs.size
+  foldRange start count init fun key (sr, ch) =>
+    let bktRev := bucketsRev[key]?.getD []
+    match bktRev with
+    | [] | [_] => (sr, ch)
+    | _ =>
+      let bkt := bktRev.reverse
+      let classes := groupBucketClasses ops decEq bs bkt.length bkt []
+      classes.foldl (fun (sr1, ch1) cls =>
+        let canon := pickClassCanon isCallContArr nextInKept n key cls
+        cls.foldl (fun (sr2, ch2) b =>
+          if b != canon && !(isCallContArr[b]?.getD false) && b < sr2.size then
+            (sr2.set! b canon, true)
+          else (sr2, ch2)) (sr1, ch1)) (sr, ch)
+
+/-- Structural `newRep` composition factored out of `dedupRound`. -/
+@[expose] def dedupNewRepFast (n : Nat) (curRep stepRep : Array Nat) : Array Nat :=
+  ofFnFast fun (i : Fin n) =>
+    let r1 := curRep[i.1]?.getD i.1
+    stepRep[r1]?.getD r1
+
+/-- Filter `curKept` to canonical representatives under `newRep`. -/
+@[expose] def dedupFilterKept (curKept : List Nat) (newRep : Array Nat) : List Nat :=
+  curKept.filter fun b => newRep[b]?.getD b == b
+
+/-- Named `fixIter` step function used by `tryPlanDedup`. -/
+@[expose] def dedupFixStep {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat) :
+    (Array Nat × List Nat × Bool) → (Array Nat × List Nat × Bool) × Bool :=
+  fun (r, k, anyM) =>
+    let (r', k', ch) := dedupRound ops decEq bs isCallContArr tgtHint r k
+    ((r', k', anyM || ch), ch)
+
+/-- Named block-flattening helper for `emitPermDedup`. -/
+@[expose] def emitBlocksDedupFlat {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (origArr synArr : Array (List Sym)) (usedRefs : List Sym)
+    (terms : List (Nat × List D)) : List D :=
+  terms.flatMap fun (c, td) => emitOneBlockDedup ops bs origArr synArr usedRefs c td
+
+/-- Named block-flattening helper for non-dedup `emitPerm`. -/
+@[expose] def emitBlocksPlainFlat {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (usedRefs : List Sym) (terms : List (Nat × List D)) : List D :=
+  terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td
+
+/-- Structural `origArr` builder factored out of `buildMergedLabelArrays`. -/
+@[expose] def dedupOrigArrFast {D C : Type} (bs : Array (RawBlock D C))
+    (extras : Array (List Nat)) : Array (List Sym) :=
+  ofFnFast fun (i : Fin bs.size) =>
+    let c : Nat := i.1
+    let ex := if h : c < extras.size then extras[c] else []
+    (c :: ex).flatMap fun m => if hm : m < bs.size then bs[m].lbls else []
+
+/-- Structural `synArr` builder factored out of `buildMergedLabelArrays`. -/
+@[expose] def dedupSynArrFast {D C : Type} (bs : Array (RawBlock D C))
+    (extras : Array (List Nat)) : Array (List Sym) :=
+  ofFnFast fun (i : Fin bs.size) =>
+    let c : Nat := i.1
+    let ex := if h : c < extras.size then extras[c] else []
+    (c :: ex).filterMap fun m => if hm : m < bs.size then bs[m].synLbl? else none
+
+/-- Structural `allArr` builder factored out of `buildMergedLabelArrays`. -/
+@[expose] def dedupAllArrFast (n : Nat) (origArr synArr : Array (List Sym)) :
+    Array (List Sym) :=
+  ofFnFast fun (i : Fin n) =>
+    (if h : i.1 < origArr.size then origArr[i.1] else []) ++
+    (if h : i.1 < synArr.size then synArr[i.1] else [])
+
+/-- Header-only portion of `checkDedup` (all checks except the per-block `checkOneRep` sweep). -/
+@[expose] def checkDedupHdr {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (rep tgtHint : Array Nat) (keptOrder : List Nat) : Bool :=
+  let n := bs.size
+  rep.size == n &&
+  tgtHint.size == n &&
+  keptOrder.head? == some 0 &&
+  keptOrder.length == (canonRepsList n rep).length &&
+  isKeptPermAux n rep keptOrder (Array.replicate n false) &&
+  checkPermAux ops bs keptOrder
+
+private theorem foldRange_add {α : Type} (f : Nat → α → α) :
+    ∀ (c1 c2 start : Nat) (acc : α),
+      foldRange start (c1 + c2) acc f =
+        foldRange (start + c1) c2 (foldRange start c1 acc f) f
+  | 0, _, _, _ => by simp [foldRange]
+  | c1 + 1, c2, start, acc => by
+    rw [Nat.succ_add]
+    dsimp only [foldRange]
+    rw [foldRange_add f c1 c2 (start + 1) (f start acc), Nat.add_right_comm, Nat.add_assoc]
+
+/-- Chain two adjacent `dedupStepBucketsChunk` intervals. -/
+theorem dedupStepBucketsChunk_append {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool)
+    (nextInKept : Array Nat) (bucketsRev : Array (List Nat))
+    (start c1 c2 : Nat) (init mid fin : Array Nat × Bool)
+    (h1 : dedupStepBucketsChunk ops decEq bs isCallContArr nextInKept bucketsRev
+      start c1 init = mid)
+    (h2 : dedupStepBucketsChunk ops decEq bs isCallContArr nextInKept bucketsRev
+      (start + c1) c2 mid = fin) :
+    dedupStepBucketsChunk ops decEq bs isCallContArr nextInKept bucketsRev
+      start (c1 + c2) init = fin := by
+  dsimp only [dedupStepBucketsChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Staged `dedupRound` theorem for an unchanged round (`changed = false`). -/
+theorem dedupRound_staged_unchanged {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat)
+    (curRep : Array Nat) (curKept : List Nat)
+    (nextInKept : Array Nat) (bucketsRev : Array (List Nat)) (stepRep : Array Nat)
+    (hNxt : buildNextInOrder bs.size curKept (Array.replicate bs.size bs.size) = nextInKept)
+    (hBkts : dedupBucketsRev bs.size tgtHint curRep curKept = bucketsRev)
+    (hStep : dedupStepBucketsChunk ops decEq bs isCallContArr nextInKept bucketsRev
+      0 (bs.size + 1) ((List.range bs.size).toArray, false) = (stepRep, false)) :
+    dedupRound ops decEq bs isCallContArr tgtHint curRep curKept =
+      (curRep, curKept, false) := by
+  subst hNxt hBkts
+  dsimp only [dedupRound]
+  change (match dedupStepBucketsChunk ops decEq bs isCallContArr
+      (buildNextInOrder bs.size curKept (Array.replicate bs.size bs.size))
+      (dedupBucketsRev bs.size tgtHint curRep curKept)
+      0 (bs.size + 1) ((List.range bs.size).toArray, false) with
+    | (stepRep', changed') =>
+      if !changed' then (curRep, curKept, false)
+      else
+        let newRep := Array.ofFn fun (i : Fin bs.size) =>
+          let r1 := curRep[i.1]?.getD i.1; stepRep'[r1]?.getD r1
+        let newKept := curKept.filter fun b => newRep[b]?.getD b == b
+        (newRep, newKept, true)) = (curRep, curKept, false)
+  rw [hStep]
+  rfl
+
+/-- Staged `dedupRound` theorem for a changing round (`changed = true`). -/
+theorem dedupRound_staged_changed {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat)
+    (curRep : Array Nat) (curKept : List Nat)
+    (nextInKept : Array Nat) (bucketsRev : Array (List Nat)) (stepRep newRep : Array Nat)
+    (newKept : List Nat)
+    (hNxt : buildNextInOrder bs.size curKept (Array.replicate bs.size bs.size) = nextInKept)
+    (hBkts : dedupBucketsRev bs.size tgtHint curRep curKept = bucketsRev)
+    (hStep : dedupStepBucketsChunk ops decEq bs isCallContArr nextInKept bucketsRev
+      0 (bs.size + 1) ((List.range bs.size).toArray, false) = (stepRep, true))
+    (hNrep : dedupNewRepFast bs.size curRep stepRep = newRep)
+    (hNkept : dedupFilterKept curKept newRep = newKept) :
+    dedupRound ops decEq bs isCallContArr tgtHint curRep curKept =
+      (newRep, newKept, true) := by
+  subst hNxt hBkts
+  dsimp only [dedupRound]
+  change (match dedupStepBucketsChunk ops decEq bs isCallContArr
+      (buildNextInOrder bs.size curKept (Array.replicate bs.size bs.size))
+      (dedupBucketsRev bs.size tgtHint curRep curKept)
+      0 (bs.size + 1) ((List.range bs.size).toArray, false) with
+    | (stepRep', changed') =>
+      if !changed' then (curRep, curKept, false)
+      else
+        let newRep' := Array.ofFn fun (i : Fin bs.size) =>
+          let r1 := curRep[i.1]?.getD i.1; stepRep'[r1]?.getD r1
+        let newKept' := curKept.filter fun b => newRep'[b]?.getD b == b
+        (newRep', newKept', true)) = (newRep, newKept, true)
+  rw [hStep]
+  dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [array_ofFn_eq_fast]
+  change (dedupNewRepFast bs.size curRep stepRep,
+    dedupFilterKept curKept (dedupNewRepFast bs.size curRep stepRep), true) =
+    (newRep, newKept, true)
+  rw [hNrep, hNkept]
+
+/-- Split `(List.range' s (c1 + c2)).all p = true` into two sub-ranges. -/
+theorem range'_all_split {p : Nat → Bool} {s c1 c2 : Nat}
+    (h1 : (List.range' s c1).all p = true)
+    (h2 : (List.range' (s + c1) c2).all p = true) :
+    (List.range' s (c1 + c2)).all p = true := by
+  have hr : List.range' s (c1 + c2) = List.range' s c1 ++ List.range' (s + c1) c2 := by
+    simp
+  rw [hr, List.all_append, h1, h2]
+  rfl
+
+/-- Assemble `checkDedup = true` from header check and `List.range' 0 bs.size` sweep. -/
+theorem checkDedup_staged {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (rep tgtHint : Array Nat) (keptOrder : List Nat)
+    (hHdr : checkDedupHdr ops bs rep tgtHint keptOrder = true)
+    (hReps : (List.range' 0 bs.size).all (checkOneRep ops decEq bs rep tgtHint) = true) :
+    checkDedup ops decEq bs rep tgtHint keptOrder = true := by
+  dsimp only [checkDedup]
+  have hR : (List.range bs.size).all (checkOneRep ops decEq bs rep tgtHint) = true := by
+    simpa [List.range_eq_range'] using hReps
+  change checkDedupHdr ops bs rep tgtHint keptOrder &&
+    (List.range bs.size).all (checkOneRep ops decEq bs rep tgtHint) = true
+  rw [hHdr, hR]
+  rfl
+
+/-- Assemble `tryPlanDedup = some (finalRep, finalKept)` via staged rounds. -/
+theorem tryPlanDedup_staged_some {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (order : List Nat)
+    (lmap : List (Sym × Nat)) (isCallContArr : Array Bool) (tgtHint initRep : Array Nat)
+    (finalRep : Array Nat) (finalKept : List Nat)
+    (hDec : ops.dirDecEq? = some decEq)
+    (hN : decide (bs.size ≤ 2) = false)
+    (hLmap : buildLabelMap bs = lmap)
+    (hIcca : dedupIsCallContFast ops bs = isCallContArr)
+    (hTgt : dedupTgtHintFast ops bs lmap = tgtHint)
+    (hInit : (List.range bs.size).toArray = initRep)
+    (hIter : fixIter 3 (initRep, order, false)
+      (dedupFixStep ops decEq bs isCallContArr tgtHint) = (finalRep, finalKept, true))
+    (hChk : checkDedup ops decEq bs finalRep tgtHint finalKept = true) :
+    tryPlanDedup ops bs order = some (finalRep, finalKept) := by
+  have hgt : ¬ bs.size ≤ 2 := of_decide_eq_false hN
+  subst hLmap hIcca hTgt hInit
+  dsimp only [tryPlanDedup]
+  rw [hDec]
+  simp only [hgt, ↓reduceIte, array_ofFn_eq_fast]
+  change (match fixIter 3 ((List.range bs.size).toArray, order, false)
+      (dedupFixStep ops decEq bs (dedupIsCallContFast ops bs)
+        (dedupTgtHintFast ops bs (buildLabelMap bs))) with
+    | (fr, fk, anyM) =>
+      if !anyM then none
+      else if checkDedup ops decEq bs fr
+        (dedupTgtHintFast ops bs (buildLabelMap bs)) fk then some (fr, fk) else none) =
+    some (finalRep, finalKept)
+  rw [hIter]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hChk]
+
+/-- Assemble `tryPlanDedup = none` when round 1 makes no merges (`ch1 = false`). -/
+theorem tryPlanDedup_staged_none {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (order : List Nat)
+    (lmap : List (Sym × Nat)) (isCallContArr : Array Bool) (tgtHint initRep : Array Nat)
+    (hDec : ops.dirDecEq? = some decEq)
+    (hN : decide (bs.size ≤ 2) = false)
+    (hLmap : buildLabelMap bs = lmap)
+    (hIcca : dedupIsCallContFast ops bs = isCallContArr)
+    (hTgt : dedupTgtHintFast ops bs lmap = tgtHint)
+    (hInit : (List.range bs.size).toArray = initRep)
+    (hR1 : dedupRound ops decEq bs isCallContArr tgtHint initRep order =
+      (initRep, order, false)) :
+    tryPlanDedup ops bs order = none := by
+  have hgt : ¬ bs.size ≤ 2 := of_decide_eq_false hN
+  subst hLmap hIcca hTgt hInit
+  dsimp only [tryPlanDedup]
+  rw [hDec]
+  simp only [hgt, ↓reduceIte, array_ofFn_eq_fast]
+  change (match fixIter 3 ((List.range bs.size).toArray, order, false) (fun (r, k, am) =>
+      let (r', k', ch) := dedupRound ops decEq bs
+        (dedupIsCallContFast ops bs) (dedupTgtHintFast ops bs (buildLabelMap bs)) r k
+      ((r', k', am || ch), ch)) with
+    | (fr, fk, anyM) =>
+      if !anyM then none
+      else if checkDedup ops decEq bs fr
+        (dedupTgtHintFast ops bs (buildLabelMap bs)) fk then some (fr, fk) else none) = none
+  dsimp only [fixIter]
+  rw [hR1]
+  rfl
+
+/-- One changing step of `fixIter` inside `tryPlanDedup`. -/
+theorem fixIter_dedup_step_true {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat)
+    (fuel : Nat) (r r' fr : Array Nat) (k k' fk : List Nat) (anyM : Bool)
+    (hRound : dedupRound ops decEq bs isCallContArr tgtHint r k = (r', k', true))
+    (hRest : fixIter fuel (r', k', true)
+      (dedupFixStep ops decEq bs isCallContArr tgtHint) = (fr, fk, true)) :
+    fixIter (fuel + 1) (r, k, anyM)
+      (dedupFixStep ops decEq bs isCallContArr tgtHint) = (fr, fk, true) := by
+  simp only [fixIter, dedupFixStep, hRound, Bool.or_true, ↓reduceIte, hRest]
+
+/-- One terminating (unchanged) step of `fixIter` inside `tryPlanDedup`. -/
+theorem fixIter_dedup_step_false {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat)
+    (fuel : Nat) (r : Array Nat) (k : List Nat)
+    (hRound : dedupRound ops decEq bs isCallContArr tgtHint r k = (r, k, false)) :
+    fixIter (fuel + 1) (r, k, true)
+      (dedupFixStep ops decEq bs isCallContArr tgtHint) = (r, k, true) := by
+  simp only [fixIter, dedupFixStep, hRound, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- Assemble `buildMergedLabelArrays` without nested `Array.ofFn` zeta-expansion. -/
+theorem buildMergedLabelArrays_staged {D C : Type} (bs : Array (RawBlock D C)) (rep : Array Nat)
+    (extras : Array (List Nat)) (origArr synArr allArr : Array (List Sym))
+    (hEx : addExtraBids bs.size rep (Array.replicate bs.size []) = extras)
+    (hOrig : dedupOrigArrFast bs extras = origArr)
+    (hSyn : dedupSynArrFast bs extras = synArr)
+    (hAll : dedupAllArrFast bs.size origArr synArr = allArr) :
+    buildMergedLabelArrays bs rep = (origArr, synArr, allArr) := by
+  subst hEx hOrig hSyn hAll
+  dsimp only [buildMergedLabelArrays]
+  have h1 : (Array.ofFn fun (i : Fin bs.size) =>
+      let c : Nat := i.1
+      let ex := if h : c < (addExtraBids bs.size rep (Array.replicate bs.size [])).size then
+        (addExtraBids bs.size rep (Array.replicate bs.size []))[c] else []
+      (c :: ex).flatMap fun m => if hm : m < bs.size then bs[m].lbls else []) =
+      dedupOrigArrFast bs (addExtraBids bs.size rep (Array.replicate bs.size [])) :=
+    array_ofFn_eq_fast _
+  have h2 : (Array.ofFn fun (i : Fin bs.size) =>
+      let c : Nat := i.1
+      let ex := if h : c < (addExtraBids bs.size rep (Array.replicate bs.size [])).size then
+        (addExtraBids bs.size rep (Array.replicate bs.size []))[c] else []
+      (c :: ex).filterMap fun m => if hm : m < bs.size then bs[m].synLbl? else none) =
+      dedupSynArrFast bs (addExtraBids bs.size rep (Array.replicate bs.size [])) :=
+    array_ofFn_eq_fast _
+  refine Prod.ext h1 (Prod.ext h2 ?_)
+  dsimp only
+  rw [array_ofFn_eq_fast]
+  dsimp only [dedupAllArrFast]
+  congr 1
+  funext i
+  rw [← h1, ← h2]
+  simp only [Array.size_ofFn, i.2, ↓reduceDIte, Array.getElem_ofFn]
+
+/-- Assemble `emitPerm` when `tryPlanDedup` succeeds with `(rep, keptOrder)`. -/
+theorem emitPerm_staged_dedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (order : List Nat) (flipMask : BlockMask)
+    (rep : Array Nat) (keptOrder : List Nat)
+    (origArr synArr allArr : Array (List Sym))
+    (terms : List (Nat × List D)) (usedRefs : List Sym) (laid : List D)
+    (hDedup : tryPlanDedup ops bs order = some (rep, keptOrder))
+    (hMla : buildMergedLabelArrays bs rep = (origArr, synArr, allArr))
+    (hCtd : collectTermsDedup ops bs allArr flipMask keptOrder = (terms, usedRefs))
+    (hFlat : emitBlocksDedupFlat ops bs origArr synArr usedRefs terms = laid) :
+    emitPerm ops bs order flipMask = laid := by
+  dsimp only [emitPerm]
+  rw [hDedup]
+  dsimp only [emitPermDedup]
+  rw [hMla, hCtd]
+  exact hFlat
+
+/-- Assemble `emitPerm` when `tryPlanDedup` returns `none`. -/
+theorem emitPerm_staged_nodedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (order : List Nat) (flipMask : BlockMask)
+    (terms : List (Nat × List D)) (usedRefs : List Sym) (laid : List D)
+    (hDedup : tryPlanDedup ops bs order = none)
+    (hCt : collectTerms ops bs flipMask order = (terms, usedRefs))
+    (hFlat : emitBlocksPlainFlat ops bs usedRefs terms = laid) :
+    emitPerm ops bs order flipMask = laid := by
+  dsimp only [emitPerm]
+  rw [hDedup]
+  rw [hCt]
+  exact hFlat
+
+/-- Stage 1a of `planOrderCold`: initial static no-fall / cold-call bitmask (`cold0`). -/
+@[expose] def planOrderCold0 {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)) :
+    BlockMask :=
+  foldRange 0 bs.size 0 fun i acc =>
+    let b := bs[i]!
+    if blockIsNoFall b || b.body.any ops.isColdCall then maskSet acc i else acc
+
+/-- Stage 1b of `planOrderCold`: backward cold-mask propagation from concrete `cold0`. -/
+@[expose] def planOrderColdFix (n : Nat) (succs : Array (List Nat)) (loopDepth : Array Nat)
+    (cold0 : BlockMask) : BlockMask :=
+  fixIter (n + 1) cold0 fun c =>
+    foldRange 1 (n - 1) (c, false) fun i (c1, ch) =>
+      if !inBitMask c1 i && loopDepth[i]! == 0 then
+        let ss := succs[i]!
+        if !ss.isEmpty && ss.all (fun s => s < n && inBitMask c1 s) then
+          (maskSet c1 i, true)
+        else (c1, ch)
+      else (c1, ch)
+
+/-- Split `planOrderCold` so `cold0` (with `isColdCall` substring checks) is reduced once
+before `fixIter` rather than zeta-expanded per block per iteration. -/
+theorem planOrderCold_staged {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (succs : Array (List Nat)) (loopDepth : Array Nat) (cold0 cold : BlockMask)
+    (h0 : planOrderCold0 ops bs = cold0)
+    (h1 : planOrderColdFix bs.size succs loopDepth cold0 = cold) :
+    planOrderCold ops bs succs loopDepth = cold := by
+  dsimp only [planOrderCold]
+  change planOrderColdFix bs.size succs loopDepth (planOrderCold0 ops bs) = cold
+  rw [h0, h1]
+
+/-- Split `emitBlocksDedupFlat` across two term chunks (`terms₁ ++ terms₂`). -/
+theorem emitBlocksDedupFlat_append {D C : Type} (ops : LayoutOps D C)
+    (bs : Array (RawBlock D C)) (origArr synArr : Array (List Sym)) (usedRefs : List Sym)
+    (ts₁ ts₂ : List (Nat × List D)) (ds₁ ds₂ ds : List D)
+    (h1 : emitBlocksDedupFlat ops bs origArr synArr usedRefs ts₁ = ds₁)
+    (h2 : emitBlocksDedupFlat ops bs origArr synArr usedRefs ts₂ = ds₂)
+    (hApp : ds₁ ++ ds₂ = ds) :
+    emitBlocksDedupFlat ops bs origArr synArr usedRefs (ts₁ ++ ts₂) = ds := by
+  dsimp only [emitBlocksDedupFlat] at h1 h2 ⊢
+  rw [List.flatMap_append, h1, h2, hApp]
+
+/-- One chunk `[start, start + count)` of `planOrderEdges`'s candidate-edge collector. -/
+@[expose] def planOrderEdgesRawChunk {D C : Type} (ops : LayoutOps D C)
+    (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat)) (succs preds : Array (List Nat))
+    (dom hdrMask : Array BlockMask) (loopDepth : Array Nat) (innerHdr : Array Int)
+    (isColdAny : BlockMask) (start count : Nat) (acc : List WeightedEdge) :
+    List WeightedEdge :=
+  let n := bs.size
+  let lastMustStayLast : Bool :=
+    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
+  let isBackEdge (u v : Nat) : Bool := v < n && inBitMask dom[u]! v
+  let staysInLoop (u v : Nat) : Bool :=
+    let hu := innerHdr[u]!
+    if hu ≥ 0 then inBitMask hdrMask[hu.toNat]! v else true
+  let leadsToDeeper (u v : Nat) : Bool :=
+    if loopDepth[v]! > loopDepth[u]! then true
+    else if !inBitMask isColdAny v && loopDepth[v]! == loopDepth[u]! then
+      match succs[v]! with
+      | [w] => w < n && loopDepth[w]! > loopDepth[u]!
+      | _ => false
+    else false
+  let scoreEdge (u v : Nat) (isUncond isBestArm origFt : Bool) : Int :=
+    let cu := inBitMask isColdAny u; let cv := inBitMask isColdAny v
+    let tier : Int := if !cu && !cv then 2 else if cu && cv then 1 else 0
+    let sameL : Int := if staysInLoop u v then 1 else 0
+    let d : Int := if sameL == 1 then Int.ofNat (Nat.min loopDepth[u]! loopDepth[v]!) else 0
+    let uncond : Int := if isUncond then 1 else 0
+    let deeper : Int := if leadsToDeeper u v then 1 else 0
+    let retPen : Int := if blockIsNoFall bs[v]! && preds[v]!.length > 1 then -1 else 0
+    let hot : Int := (if isUncond then 1 else if isBestArm then 2 else 0) + retPen
+    let oft : Int := if origFt then 1 else 0
+    tier * 1000000 + d * 10000 + sameL * 2000 + uncond * 500 + deeper * 200 +
+      hot * 40 + oft * 10
+  let isLatchOnly (bm : BlockMask) (v : Nat) : Bool :=
+    inBitMask bm v &&
+      let bv := bs[v]!
+      bv.body.length ≤ 2 && !bv.body.any ops.isCall &&
+        let ss := succs[v]!
+        !ss.isEmpty &&
+          ss.any (fun w => isBackEdge v w) &&
+          ss.all (fun w => isBackEdge v w || !inBitMask bm w)
+  let isContinueHop (bm : BlockMask) (v : Nat) : Bool :=
+    inBitMask bm v &&
+      let bv := bs[v]!
+      bv.body.length ≤ 2 && !bv.body.any ops.hasMem && !bv.body.any ops.isCall &&
+        match succs[v]! with
+        | [w] => w < n && isLatchOnly bm w
+        | _ => false
+  let isTinyOuterScanFastLatch (hu : Int) (bm : BlockMask) (u v : Nat) : Bool :=
+    hu ≥ 0 && u == hu.toNat && preds[v]!.length == 1 &&
+      bs[u]!.body.length + bs[v]!.body.length ≤ 6 &&
+      isLatchOnly bm v &&
+      (succs[u]!).any fun s =>
+        s < n && s != v &&
+          (loopDepth[s]! > loopDepth[u]! ||
+           (succs[s]!).any (fun s2 => s2 < n && loopDepth[s2]! > loopDepth[u]!))
+  let armHotScore (u v : Nat) (origFt : Bool) : Int :=
+    let hu := innerHdr[u]!
+    let inL : Int := if hu ≥ 0 && inBitMask hdrMask[hu.toNat]! v then 1 else 0
+    let notC : Int := if inBitMask isColdAny v then 0 else 1
+    let deeper : Int := if leadsToDeeper u v then 1 else 0
+    let nonLatch : Int :=
+      if hu ≥ 0 then
+        let bm := hdrMask[hu.toNat]!
+        if isLatchOnly bm v && !isTinyOuterScanFastLatch hu bm u v then 0
+        else if isContinueHop bm v then 1
+        else 2
+      else 2
+    let oft : Int := if origFt then 1 else 0
+    inL * 1000 + notC * 200 + deeper * 50 + nonLatch * 20 + oft
+  foldRange start count acc fun u acc =>
+    if lastMustStayLast && u == n - 1 then acc
+    else
+      let b := bs[u]!
+      match b.term with
+      | .fallthrough true => acc
+      | .fallthrough false =>
+        if u + 1 < n then
+          let v := u + 1
+          if blockEndsInCall ops b then { prio := 1000000000, u, v } :: acc
+          else if !isBackEdge u v then { prio := scoreEdge u v true true true, u, v } :: acc
+          else acc
+        else acc
+      | .jmp tgt =>
+        match lookupBid lmap tgt with
+        | some v =>
+          if v != 0 && v != u && !isBackEdge u v then
+            { prio := scoreEdge u v true true false, u, v } :: acc
+          else acc
+        | none => acc
+      | .condFall _ tgt =>
+        let t? := lookupBid lmap tgt
+        let f? : Option Nat := if u + 1 < n then some (u + 1) else none
+        let candT := match t? with
+          | some v => v != 0 && v != u && !isBackEdge u v
+          | none => false
+        let candF := match f? with
+          | some v => v != 0 && v != u && t? != some v && !isBackEdge u v
+          | none => false
+        match t?, f? with
+        | some tv, some fv =>
+          if candT && candF then
+            let st := armHotScore u tv false; let sf := armHotScore u fv true
+            { prio := scoreEdge u fv false (sf ≥ st) true, u, v := fv } ::
+            { prio := scoreEdge u tv false (st > sf) false, u, v := tv } :: acc
+          else if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc
+          else if candF then { prio := scoreEdge u fv false true true, u, v := fv } :: acc
+          else acc
+        | some tv, none =>
+          if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc else acc
+        | none, some fv =>
+          if candF then { prio := scoreEdge u fv false true true, u, v := fv } :: acc else acc
+        | none, none => acc
+      | .condJmp _ tgt fall =>
+        let t? := lookupBid lmap tgt; let f? := lookupBid lmap fall
+        let candT := match t? with
+          | some v => v != 0 && v != u && !isBackEdge u v
+          | none => false
+        let candF := match f? with
+          | some v => v != 0 && v != u && t? != some v && !isBackEdge u v
+          | none => false
+        match t?, f? with
+        | some tv, some fv =>
+          if candT && candF then
+            let st := armHotScore u tv false; let sf := armHotScore u fv false
+            { prio := scoreEdge u fv false (sf ≥ st) false, u, v := fv } ::
+            { prio := scoreEdge u tv false (st > sf) false, u, v := tv } :: acc
+          else if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc
+          else if candF then { prio := scoreEdge u fv false true false, u, v := fv } :: acc
+          else acc
+        | some tv, none =>
+          if candT then { prio := scoreEdge u tv false true false, u, v := tv } :: acc else acc
+        | none, some fv =>
+          if candF then { prio := scoreEdge u fv false true false, u, v := fv } :: acc else acc
+        | none, none => acc
+
+/-- Pure priority sort factored out of `planOrderEdges` (runs on concrete `WeightedEdge`s). -/
+@[expose] def planOrderEdgesSort (rawRev : List WeightedEdge) : List WeightedEdge :=
+  mergeSort (fun a b =>
+    a.prio > b.prio || (a.prio == b.prio && (a.u < b.u || (a.u == b.u && a.v < b.v))))
+    rawRev.reverse
+
+/-- Chain two adjacent `planOrderEdgesRawChunk` intervals. -/
+theorem planOrderEdgesRawChunk_append {D C : Type} (ops : LayoutOps D C)
+    (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat)) (succs preds : Array (List Nat))
+    (dom hdrMask : Array BlockMask) (loopDepth : Array Nat) (innerHdr : Array Int)
+    (isColdAny : BlockMask) (start c1 c2 : Nat) (init mid fin : List WeightedEdge)
+    (h1 : planOrderEdgesRawChunk ops bs lmap succs preds dom hdrMask loopDepth innerHdr
+      isColdAny start c1 init = mid)
+    (h2 : planOrderEdgesRawChunk ops bs lmap succs preds dom hdrMask loopDepth innerHdr
+      isColdAny (start + c1) c2 mid = fin) :
+    planOrderEdgesRawChunk ops bs lmap succs preds dom hdrMask loopDepth innerHdr
+      isColdAny start (c1 + c2) init = fin := by
+  dsimp only [planOrderEdgesRawChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Assemble `planOrderEdges` from concrete collected edges + concrete `mergeSort`. -/
+theorem planOrderEdges_staged {D C : Type} (ops : LayoutOps D C)
+    (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat)) (succs preds : Array (List Nat))
+    (dom hdrMask : Array BlockMask) (loopDepth : Array Nat) (innerHdr : Array Int)
+    (isColdAny : BlockMask) (rawRev sorted : List WeightedEdge)
+    (hRaw : planOrderEdgesRawChunk ops bs lmap succs preds dom hdrMask loopDepth innerHdr
+      isColdAny 0 bs.size [] = rawRev)
+    (hSort : planOrderEdgesSort rawRev = sorted) :
+    planOrderEdges ops bs lmap succs preds dom hdrMask loopDepth innerHdr isColdAny = sorted := by
+  dsimp only [planOrderEdges]
+  change planOrderEdgesSort
+    (planOrderEdgesRawChunk ops bs lmap succs preds dom hdrMask loopDepth innerHdr
+      isColdAny 0 bs.size []) = sorted
+  rw [hRaw, hSort]
+
+/-- One slice of `planOrderChainMerge`'s `sortedEdges.foldl` starting from explicit state `st`. -/
+@[expose] def planOrderChainMergeChunk {D C : Type} (bs : Array (RawBlock D C))
+    (preds : Array (List Nat)) (dom hdrMask : Array BlockMask)
+    (loopDepth : Array Nat) (innerHdr : Array Int) (isColdAny : BlockMask)
+    (st : Array Nat × Array Nat × Array Nat × BlockMask)
+    (edges : List WeightedEdge) :
+    Array Nat × Array Nat × Array Nat × BlockMask :=
+  let n := bs.size
+  let lastMustStayLast : Bool :=
+    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
+  let isBackEdge (u v : Nat) : Bool := v < n && inBitMask dom[u]! v
+  let staysInLoop (u v : Nat) : Bool :=
+    let hu := innerHdr[u]!
+    if hu ≥ 0 then inBitMask hdrMask[hu.toNat]! v else true
+  let hasOtherNonDomWarmPred (u v : Nat) : Bool :=
+    !inBitMask isColdAny u && !inBitMask isColdAny v &&
+      (preds[v]!).any fun p =>
+        p < n && p != u && !inBitMask isColdAny p && !isBackEdge p v && !inBitMask dom[u]! p
+  edges.foldl (fun (ch, ct, cn, mh) e =>
+    let u := e.u; let v := e.v; let cu := ch[u]!; let cv := ch[v]!
+    if cu != cv && ct[cu]! == u && v == cv && !inBitMask mh cv then
+      let mandatory := e.prio ≥ (1000000000 : Int)
+      if (!mandatory && !inBitMask isColdAny u && inBitMask isColdAny v && loopDepth[u]! > 0) ||
+         (!mandatory && !staysInLoop u v) || (!mandatory && hasOtherNonDomWarmPred u v) ||
+         (lastMustStayLast && ct[cu]! == n - 1) then (ch, ct, cn, mh)
+      else
+        let cn' := cn.set! u v; let ct' := ct.set! cu ct[cv]!; let mh' := maskSet mh cv
+        let ch' := updateChainHeads n cn' cu n cv ch; (ch', ct', cn', mh')
+    else (ch, ct, cn, mh)) st
+
+/-- Chain two adjacent `planOrderChainMergeChunk` edge slices (`es₁ ++ es₂`). -/
+theorem planOrderChainMergeChunk_append {D C : Type} (bs : Array (RawBlock D C))
+    (preds : Array (List Nat)) (dom hdrMask : Array BlockMask)
+    (loopDepth : Array Nat) (innerHdr : Array Int) (isColdAny : BlockMask)
+    (st0 st1 st2 : Array Nat × Array Nat × Array Nat × BlockMask)
+    (es₁ es₂ : List WeightedEdge)
+    (h1 : planOrderChainMergeChunk bs preds dom hdrMask loopDepth innerHdr isColdAny st0 es₁ = st1)
+    (h2 : planOrderChainMergeChunk bs preds dom hdrMask loopDepth innerHdr
+      isColdAny st1 es₂ = st2) :
+    planOrderChainMergeChunk bs preds dom hdrMask loopDepth innerHdr isColdAny st0 (es₁ ++ es₂) =
+      st2 := by
+  dsimp only [planOrderChainMergeChunk] at h1 h2 ⊢
+  rw [List.foldl_append, h1, h2]
+
+/-- Assemble `planOrderChainMerge` from chunked edge merges. -/
+theorem planOrderChainMerge_staged {D C : Type} (bs : Array (RawBlock D C))
+    (preds : Array (List Nat)) (dom hdrMask : Array BlockMask)
+    (loopDepth : Array Nat) (innerHdr : Array Int) (isColdAny : BlockMask)
+    (sortedEdges : List WeightedEdge)
+    (initIds : Array Nat) (fin : Array Nat × Array Nat × Array Nat × BlockMask)
+    (hInit : (List.range bs.size).toArray = initIds)
+    (hRun : planOrderChainMergeChunk bs preds dom hdrMask loopDepth innerHdr isColdAny
+      (initIds, initIds, Array.replicate bs.size bs.size, (0 : BlockMask)) sortedEdges = fin) :
+    planOrderChainMerge bs preds dom hdrMask loopDepth innerHdr isColdAny sortedEdges = fin := by
+  subst hInit
+  exact hRun
+
+/-- Split `symsNodup` across `xs ++ ys` to keep kernel symbol checks chunked. -/
+theorem symsNodup_append (xs ys : List Sym)
+    (hx : symsNodup xs = true) (hy : symsNodup ys = true)
+    (hdisj : xs.all (fun s => !ys.contains s) = true) :
+    symsNodup (xs ++ ys) = true := by
+  induction xs with
+  | nil => exact hy
+  | cons x xs ih =>
+    simp only [symsNodup, Bool.and_eq_true, Bool.not_eq_true'] at hx
+    simp only [List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at hdisj
+    simp only [List.cons_append, symsNodup, Bool.and_eq_true, Bool.not_eq_true']
+    refine ⟨?_, ih hx.2 hdisj.2⟩
+    simp only [List.contains_append, Bool.or_eq_false_iff]
+    exact ⟨hx.1, hdisj.1⟩
+
+/-- Split `symsNodup` at index `k` via `List.take`/`List.drop` without duplicating literals. -/
+theorem symsNodup_take_drop (xs : List Sym) (k : Nat)
+    (h1 : symsNodup (xs.take k) = true) (h2 : symsNodup (xs.drop k) = true)
+    (h3 : (xs.take k).all (fun s => !(xs.drop k).contains s) = true) :
+    symsNodup xs = true := by
+  rw [← List.take_append_drop k xs]
+  exact symsNodup_append (xs.take k) (xs.drop k) h1 h2 h3
+
+/-- Split `synLabelsFresh` across `bs₁ ++ bs₂`. -/
+theorem synLabelsFresh_append {D C : Type} (defined : List Sym)
+    (bs₁ bs₂ : List (RawBlock D C))
+    (h1 : synLabelsFresh defined bs₁ = true) (h2 : synLabelsFresh defined bs₂ = true) :
+    synLabelsFresh defined (bs₁ ++ bs₂) = true := by
+  dsimp only [synLabelsFresh] at h1 h2 ⊢
+  rw [List.all_append, h1, h2]
+  rfl
+
+/-- Split `synLabelsFresh` at index `k` via `List.take`/`List.drop` without duplicating blocks. -/
+theorem synLabelsFresh_take_drop {D C : Type} (defined : List Sym)
+    (bs : List (RawBlock D C)) (k : Nat)
+    (h1 : synLabelsFresh defined (bs.take k) = true)
+    (h2 : synLabelsFresh defined (bs.drop k) = true) :
+    synLabelsFresh defined bs = true := by
+  rw [← List.take_append_drop k bs]
+  exact synLabelsFresh_append defined (bs.take k) (bs.drop k) h1 h2
+
+/-- One interval `[start, start + count)` of `BlockLayout.buildCfg`. -/
+@[expose] def buildCfgChunk {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
+    (start count : Nat) (init : Array (List Nat) × Array (List Nat)) :
+    Array (List Nat) × Array (List Nat) :=
+  let n := bs.size
+  foldRange start count init fun i (succs, preds) =>
+    let b := bs[i]!
+    let ss : List Nat :=
+      match b.term with
+      | .fallthrough true => []
+      | .fallthrough false => if i + 1 < n then [i + 1] else []
+      | .jmp tgt => match lookupBid lmap tgt with | some s => [s] | none => []
+      | .condFall _ tgt =>
+        let s1 := match lookupBid lmap tgt with | some s => [s] | none => []
+        let s2 := if i + 1 < n then [i + 1] else []
+        s1 ++ s2.filter (fun x => !s1.contains x)
+      | .condJmp _ tgt fall =>
+        let s1 := match lookupBid lmap tgt with | some s => [s] | none => []
+        let s2 := match lookupBid lmap fall with | some s => [s] | none => []
+        s1 ++ s2.filter (fun x => !s1.contains x)
+    let succs' := succs.set! i ss
+    let preds' := ss.foldl (fun ps s => if s < n then ps.set! s (i :: ps[s]!) else ps) preds
+    (succs', preds')
+
+/-- Chain two adjacent `buildCfgChunk` intervals. -/
+theorem buildCfgChunk_append {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
+    (start c1 c2 : Nat) (init mid fin : Array (List Nat) × Array (List Nat))
+    (h1 : buildCfgChunk bs lmap start c1 init = mid)
+    (h2 : buildCfgChunk bs lmap (start + c1) c2 mid = fin) :
+    buildCfgChunk bs lmap start (c1 + c2) init = fin := by
+  dsimp only [buildCfgChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Assemble `BlockLayout.buildCfg` from chunked `buildCfgChunk` intervals. -/
+theorem buildCfg_staged {D C : Type} (bs : Array (RawBlock D C)) (lmap : List (Sym × Nat))
+    (fin : Array (List Nat) × Array (List Nat))
+    (hRun : buildCfgChunk bs lmap 0 bs.size
+      (Array.replicate bs.size [], Array.replicate bs.size []) = fin) :
+    buildCfg bs lmap = fin :=
+  hRun
+
+/-- One interval `[start, start + count)` of a single `computeDoms` fixed-point round. -/
+@[expose] def computeDomsRoundChunk (reach : BlockMask) (preds : Array (List Nat))
+    (start count : Nat) (init : Array BlockMask × Bool) : Array BlockMask × Bool :=
+  foldRange start count init fun u (d, changed) =>
+    if inBitMask reach u then
+      let rpreds := (preds[u]!).filter (fun p => inBitMask reach p)
+      match rpreds with
+      | [] => (d, changed)
+      | p0 :: ps =>
+        let nd0 := ps.foldl (fun acc p => maskAnd acc d[p]!) d[p0]!
+        let nd := maskSet nd0 u
+        if !maskEq nd d[u]! then (d.set! u nd, true) else (d, changed)
+    else (d, changed)
+
+/-- Chain two adjacent `computeDomsRoundChunk` intervals. -/
+theorem computeDomsRoundChunk_append (reach : BlockMask) (preds : Array (List Nat))
+    (start c1 c2 : Nat) (init mid fin : Array BlockMask × Bool)
+    (h1 : computeDomsRoundChunk reach preds start c1 init = mid)
+    (h2 : computeDomsRoundChunk reach preds (start + c1) c2 mid = fin) :
+    computeDomsRoundChunk reach preds start (c1 + c2) init = fin := by
+  dsimp only [computeDomsRoundChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Named fixed-point step body of `BlockLayout.computeDoms`. -/
+@[expose] def computeDomsStep (n : Nat) (reach : BlockMask) (preds : Array (List Nat))
+    (dom : Array BlockMask) : Array BlockMask × Bool :=
+  computeDomsRoundChunk reach preds 1 (n - 1) (dom, false)
+
+/-- Advance `computeDoms`'s `fixIter` by one changed round. -/
+theorem fixIter_doms_step_true (n : Nat) (reach : BlockMask) (preds : Array (List Nat))
+    (fuel : Nat) (d0 d1 fin : Array BlockMask)
+    (hStep : computeDomsRoundChunk reach preds 1 (n - 1) (d0, false) = (d1, true))
+    (hRest : fixIter fuel d1 (computeDomsStep n reach preds) = fin) :
+    fixIter (fuel + 1) d0 (computeDomsStep n reach preds) = fin := by
+  simp only [fixIter, computeDomsStep, hStep, ↓reduceIte]
+  exact hRest
+
+/-- Terminate `computeDoms`'s `fixIter` on an unchanged round. -/
+theorem fixIter_doms_step_false (n : Nat) (reach : BlockMask) (preds : Array (List Nat))
+    (fuel : Nat) (d0 d1 : Array BlockMask)
+    (hStep : computeDomsRoundChunk reach preds 1 (n - 1) (d0, false) = (d1, false)) :
+    fixIter (fuel + 1) d0 (computeDomsStep n reach preds) = d1 := by
+  simp only [fixIter, computeDomsStep, hStep, Bool.false_eq_true, ↓reduceIte]
+
+/-- Assemble `BlockLayout.computeDoms` from staged `dom0` + `fixIter` rounds. -/
+theorem computeDoms_staged (n : Nat) (reach : BlockMask) (preds : Array (List Nat))
+    (d0 fin : Array BlockMask)
+    (h0 : (let base := Array.replicate n reach
+      if n > 0 then base.set! 0 (maskSet 0 0) else base) = d0)
+    (hIter : fixIter (n + 2) d0 (computeDomsStep n reach preds) = fin) :
+    computeDoms n reach preds = fin := by
+  dsimp only [computeDoms]
+  rw [h0]
+  exact hIter
+
+/-- One interval `[start, start + count)` of `computeLoops`'s natural-loop header sweep. -/
+@[expose] def computeLoopsHdrChunk (n : Nat) (reach : BlockMask)
+    (succs preds : Array (List Nat)) (dom : Array BlockMask)
+    (start count : Nat) (init : Array BlockMask × BlockMask) :
+    Array BlockMask × BlockMask :=
+  foldRange start count init fun u (hm, ih) =>
+    if inBitMask reach u then
+      succs[u]!.foldl (fun (hm1, ih1) h =>
+        if h < n && inBitMask dom[u]! h then
+          let ih2 := maskSet ih1 h
+          let bm0 := maskSet hm1[h]! h
+          let bm1 :=
+            if u != h && !inBitMask bm0 u then
+              let bmStart := maskSet bm0 u
+              foldWork (n * 2 + 2) [u] bmStart fun x rest bm =>
+                preds[x]!.foldl (fun (wk, b) p =>
+                  if p < n && inBitMask reach p && !inBitMask b p then
+                    (p :: wk, maskSet b p)
+                  else (wk, b)) (rest, bm)
+            else bm0
+          (hm1.set! h bm1, ih2)
+        else (hm1, ih1)) (hm, ih)
+    else (hm, ih)
+
+/-- Chain two adjacent `computeLoopsHdrChunk` intervals. -/
+theorem computeLoopsHdrChunk_append (n : Nat) (reach : BlockMask)
+    (succs preds : Array (List Nat)) (dom : Array BlockMask)
+    (start c1 c2 : Nat) (init mid fin : Array BlockMask × BlockMask)
+    (h1 : computeLoopsHdrChunk n reach succs preds dom start c1 init = mid)
+    (h2 : computeLoopsHdrChunk n reach succs preds dom (start + c1) c2 mid = fin) :
+    computeLoopsHdrChunk n reach succs preds dom start (c1 + c2) init = fin := by
+  dsimp only [computeLoopsHdrChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Popcount + sort stage of `computeLoops`. -/
+@[expose] def computeLoopsSorted (n : Nat) (hdrMask : Array BlockMask) (isHdr : BlockMask) :
+    List (Nat × Nat × BlockMask) :=
+  let loops : List (Nat × Nat × BlockMask) :=
+    foldRange 0 n [] fun h acc =>
+      if inBitMask isHdr h then (maskPopcount n hdrMask[h]!, h, hdrMask[h]!) :: acc else acc
+  mergeSort (fun a b => a.1 < b.1 || (a.1 == b.1 && a.2.1 < b.2.1)) loops
+
+/-- One interval `[start, start + count)` of `computeLoops`'s inner depth/header update. -/
+@[expose] def computeLoopsDepthChunk (h : Nat) (bmask : BlockMask)
+    (start count : Nat) (init : Array Nat × Array Int) : Array Nat × Array Int :=
+  foldRange start count init fun b (ld1, ih1) =>
+    if inBitMask bmask b then
+      let ld2 := ld1.set! b (ld1[b]! + 1)
+      let ih2 := if ih1[b]! == -1 then ih1.set! b (Int.ofNat h) else ih1
+      (ld2, ih2)
+    else (ld1, ih1)
+
+/-- Chain two adjacent `computeLoopsDepthChunk` intervals. -/
+theorem computeLoopsDepthChunk_append (h : Nat) (bmask : BlockMask)
+    (start c1 c2 : Nat) (init mid fin : Array Nat × Array Int)
+    (h1 : computeLoopsDepthChunk h bmask start c1 init = mid)
+    (h2 : computeLoopsDepthChunk h bmask (start + c1) c2 mid = fin) :
+    computeLoopsDepthChunk h bmask start (c1 + c2) init = fin := by
+  dsimp only [computeLoopsDepthChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Fold `computeLoopsDepthChunk` across a list of sorted loops. -/
+@[expose] def computeLoopsDepthFold (n : Nat) (init : Array Nat × Array Int)
+    (loops : List (Nat × Nat × BlockMask)) : Array Nat × Array Int :=
+  loops.foldl (fun acc (_, h, bmask) => computeLoopsDepthChunk h bmask 0 n acc) init
+
+/-- Step one loop off `computeLoopsDepthFold`. -/
+theorem computeLoopsDepthFold_cons (n : Nat) (sz h : Nat) (bmask : BlockMask)
+    (rest : List (Nat × Nat × BlockMask)) (init mid fin : Array Nat × Array Int)
+    (h1 : computeLoopsDepthChunk h bmask 0 n init = mid)
+    (h2 : computeLoopsDepthFold n mid rest = fin) :
+    computeLoopsDepthFold n init ((sz, h, bmask) :: rest) = fin := by
+  dsimp only [computeLoopsDepthFold, List.foldl_cons]
+  rw [h1]
+  exact h2
+
+/-- Assemble `BlockLayout.computeLoops` from staged header, sort, and depth steps. -/
+theorem computeLoops_staged (n : Nat) (reach : BlockMask)
+    (succs preds : Array (List Nat)) (dom : Array BlockMask)
+    (hdrMask : Array BlockMask) (isHdr : BlockMask)
+    (sortedLoops : List (Nat × Nat × BlockMask))
+    (loopDepth : Array Nat) (innerHdr : Array Int)
+    (hHdr : computeLoopsHdrChunk n reach succs preds dom 0 n
+      (Array.replicate n (0 : BlockMask), (0 : BlockMask)) = (hdrMask, isHdr))
+    (hSort : computeLoopsSorted n hdrMask isHdr = sortedLoops)
+    (hDepth : computeLoopsDepthFold n
+      (Array.replicate n 0, Array.replicate n (-1)) sortedLoops = (loopDepth, innerHdr)) :
+    computeLoops n reach succs preds dom = (hdrMask, loopDepth, innerHdr) := by
+  have hEq : computeLoops n reach succs preds dom =
+      (let p := computeLoopsHdrChunk n reach succs preds dom 0 n
+          (Array.replicate n (0 : BlockMask), (0 : BlockMask))
+       let sl := computeLoopsSorted n p.1 p.2
+       let d := computeLoopsDepthFold n (Array.replicate n 0, Array.replicate n (-1)) sl
+       (p.1, d.1, d.2)) := rfl
+  simp only [hEq, hHdr, hSort, hDepth]
+
+/-- Chain-head collection step of `planOrderChainPreds`. -/
+@[expose] def planOrderChainPredsHeads (n : Nat) (mergedHeads : BlockMask) : List Nat :=
+  (foldRange 0 n [] fun i acc => if !inBitMask mergedHeads i then i :: acc else acc).reverse
+
+/-- One slice of `planOrderChainPreds`'s `chainHeads.foldl`. -/
+@[expose] def planOrderChainPredsChunk {D C : Type} (bs : Array (RawBlock D C))
+    (succs : Array (List Nat)) (dom : Array BlockMask) (isColdAny : BlockMask)
+    (chainHead chainNext : Array Nat)
+    (st : BlockMask × BlockMask × Array BlockMask × Array BlockMask)
+    (cids : List Nat) : BlockMask × BlockMask × Array BlockMask × Array BlockMask :=
+  let n := bs.size
+  let isBackEdge (u v : Nat) : Bool := v < n && inBitMask dom[u]! v
+  cids.foldl (fun (cc, cr, cp, cwfp) cid =>
+    let mems := collectChainMembers n chainNext n cid []
+    let isC := mems.all fun b => inBitMask isColdAny b
+    let cc' := if isC then maskSet cc cid else cc
+    let cr' := if mems.length == 1 && blockIsNoFall bs[cid]! then maskSet cr cid else cr
+    let (cp', cwfp') := mems.foldl (fun (cp1, cwfp1) b =>
+      succs[b]!.foldl (fun (cp2, cwfp2) w =>
+        if w < n then
+          let cw := chainHead[w]!
+          if cw != cid then
+            let cp3 := cp2.set! cw (maskSet cp2[cw]! cid)
+            let cwfp3 :=
+              if !inBitMask isColdAny b && !isBackEdge b w then
+                cwfp2.set! cw (maskSet cwfp2[cw]! cid)
+              else cwfp2
+            (cp3, cwfp3)
+          else (cp2, cwfp2)
+        else (cp2, cwfp2)) (cp1, cwfp1)) (cp, cwfp)
+    (cc', cr', cp', cwfp')) st
+
+/-- Chain two adjacent `planOrderChainPredsChunk` slices (`cs₁ ++ cs₂`). -/
+theorem planOrderChainPredsChunk_append {D C : Type} (bs : Array (RawBlock D C))
+    (succs : Array (List Nat)) (dom : Array BlockMask) (isColdAny : BlockMask)
+    (chainHead chainNext : Array Nat)
+    (st0 st1 st2 : BlockMask × BlockMask × Array BlockMask × Array BlockMask)
+    (cs₁ cs₂ : List Nat)
+    (h1 : planOrderChainPredsChunk bs succs dom isColdAny chainHead chainNext st0 cs₁ = st1)
+    (h2 : planOrderChainPredsChunk bs succs dom isColdAny chainHead chainNext st1 cs₂ = st2) :
+    planOrderChainPredsChunk bs succs dom isColdAny chainHead chainNext st0 (cs₁ ++ cs₂) = st2 := by
+  dsimp only [planOrderChainPredsChunk] at h1 h2 ⊢
+  rw [List.foldl_append, h1, h2]
+
+/-- Assemble `planOrderChainPreds` from concrete `chainHeads` + chunked fold. -/
+theorem planOrderChainPreds_staged {D C : Type} (bs : Array (RawBlock D C))
+    (succs : Array (List Nat)) (dom : Array BlockMask) (isColdAny : BlockMask)
+    (chainHead chainNext : Array Nat) (mergedHeads : BlockMask)
+    (chainHeads : List Nat) (cc cr : BlockMask) (cp cwfp : Array BlockMask)
+    (hHeads : planOrderChainPredsHeads bs.size mergedHeads = chainHeads)
+    (hRun : planOrderChainPredsChunk bs succs dom isColdAny chainHead chainNext
+      ((0 : BlockMask), (0 : BlockMask),
+       Array.replicate bs.size (0 : BlockMask), Array.replicate bs.size (0 : BlockMask))
+      chainHeads = (cc, cr, cp, cwfp)) :
+    planOrderChainPreds bs succs dom isColdAny chainHead chainNext mergedHeads =
+      (chainHeads, cc, cr, cp, cwfp) := by
+  dsimp only [planOrderChainPreds]
+  change (let ch := planOrderChainPredsHeads bs.size mergedHeads;
+    let r := planOrderChainPredsChunk bs succs dom isColdAny chainHead chainNext
+      ((0 : BlockMask), (0 : BlockMask),
+       Array.replicate bs.size (0 : BlockMask), Array.replicate bs.size (0 : BlockMask)) ch;
+    (ch, r.1, r.2.1, r.2.2.1, r.2.2.2)) = (chainHeads, cc, cr, cp, cwfp)
+  rw [hHeads]; dsimp only; rw [hRun]
+
+/-- One interval `[start, start + count)` of `planOrderPick`'s greedy chain linearization loop. -/
+@[expose] def planOrderPickChunk {D C : Type} (bs : Array (RawBlock D C)) (succs : Array (List Nat))
+    (hdrMask : Array BlockMask) (innerHdr : Array Int)
+    (chainHead chainTail : Array Nat) (chainHeads : List Nat)
+    (chainIsCold chainIsRet : BlockMask) (chainPreds chainWarmFwdPreds : Array BlockMask)
+    (start count : Nat) (init : List Nat × BlockMask) : List Nat × BlockMask :=
+  let n := bs.size
+  let lastMustStayLast : Bool :=
+    match bs[n - 1]!.term with | .fallthrough false => true | _ => false
+  let numChains := chainHeads.length
+  let lastCid : Nat := cond lastMustStayLast (chainHead[n - 1]!) n
+  let pickMin (xs : List Nat) : Option Nat :=
+    xs.foldl (fun acc x => match acc with | none => some x | some m => some (Nat.min m x)) none
+  foldRange start count init fun _ (ord, placed) =>
+    let curC := ord.head!; let curTail := chainTail[curC]!; let hu := innerHdr[curTail]!
+    let eligible (cw : Nat) : Bool :=
+      !inBitMask placed cw && (cw != lastCid || ord.length + 1 == numChains)
+    let hasPlacedPred (cid : Nat) : Bool := (chainPreds[cid]! &&& placed) != 0
+    let allWarmFwdPredsPlaced (cid : Nat) : Bool :=
+      let req := chainWarmFwdPreds[cid]!; (req &&& placed) == req
+    let pickBest (cands : List Nat) : Option Nat :=
+      let topo := cands.filter allWarmFwdPredsPlaced
+      if !topo.isEmpty then pickMin topo
+      else let ready := cands.filter hasPlacedPred
+           pickMin (if ready.isEmpty then cands else ready)
+    let tailSuccCs : List Nat :=
+      (succs[curTail]!).filterMap fun w =>
+        if w < n then
+          let cw := chainHead[w]!; if cw == w && eligible cw then some cw else none
+        else none
+    let nxt1? : Option Nat :=
+      if hu ≥ 0 then
+        let bm := hdrMask[hu.toNat]!
+        let sameLTopo := tailSuccCs.filter fun cw =>
+          !inBitMask chainIsCold cw && inBitMask bm cw && allWarmFwdPredsPlaced cw
+        match pickMin sameLTopo with
+        | some c => some c
+        | none =>
+          pickBest (chainHeads.filter fun cw =>
+            eligible cw && !inBitMask chainIsCold cw && inBitMask bm cw)
+      else none
+    let nxt2? : Option Nat :=
+      match nxt1? with
+      | some c => some c
+      | none =>
+        pickMin (tailSuccCs.filter fun cw =>
+          !inBitMask chainIsCold cw && allWarmFwdPredsPlaced cw)
+    let nxt3? : Option Nat :=
+      match nxt2? with
+      | some c => some c
+      | none =>
+        ord.findSome? fun prevC =>
+          let hp : Int := innerHdr[prevC]!
+          if hp ≥ 0 then
+            let bm := hdrMask[hp.toNat]!
+            let remL := chainHeads.filter fun cw =>
+              eligible cw && !inBitMask chainIsCold cw && inBitMask bm cw
+            if !remL.isEmpty then pickBest remL else none
+          else none
+    let nxt4? : Option Nat :=
+      match nxt3? with
+      | some c => some c
+      | none => pickBest (chainHeads.filter fun cw => eligible cw && !inBitMask chainIsCold cw)
+    let nxtC? : Option Nat :=
+      match nxt4? with
+      | some c => some c
+      | none =>
+        let remC := chainHeads.filter eligible
+        let nonRet := remC.filter fun cw => !inBitMask chainIsRet cw
+        if !nonRet.isEmpty then
+          let tsNr := tailSuccCs.filter fun cw => nonRet.contains cw
+          pickMin (if tsNr.isEmpty then nonRet else tsNr)
+        else pickMin remC
+    match nxtC? with | some c => (c :: ord, maskSet placed c) | none => (ord, placed)
+
+/-- Chain two adjacent `planOrderPickChunk` intervals. -/
+theorem planOrderPickChunk_append {D C : Type} (bs : Array (RawBlock D C))
+    (succs : Array (List Nat)) (hdrMask : Array BlockMask) (innerHdr : Array Int)
+    (chainHead chainTail : Array Nat) (chainHeads : List Nat)
+    (chainIsCold chainIsRet : BlockMask) (chainPreds chainWarmFwdPreds : Array BlockMask)
+    (start c1 c2 : Nat) (init mid fin : List Nat × BlockMask)
+    (h1 : planOrderPickChunk bs succs hdrMask innerHdr chainHead chainTail chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds start c1 init = mid)
+    (h2 : planOrderPickChunk bs succs hdrMask innerHdr chainHead chainTail chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds (start + c1) c2 mid = fin) :
+    planOrderPickChunk bs succs hdrMask innerHdr chainHead chainTail chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds start (c1 + c2) init = fin := by
+  dsimp only [planOrderPickChunk] at h1 h2 ⊢
+  rw [foldRange_add, h1, h2]
+
+/-- Final chain expansion step of `planOrderPick`. -/
+@[expose] def planOrderPickFlat (n : Nat) (chainNext : Array Nat) (orderedC : List Nat) :
+    List Nat :=
+  orderedC.reverse.flatMap fun cid => collectChainMembers n chainNext n cid []
+
+/-- Assemble `planOrderPick` from chunked chain selection + final flattening. -/
+theorem planOrderPick_staged {D C : Type} (bs : Array (RawBlock D C)) (succs : Array (List Nat))
+    (hdrMask : Array BlockMask) (innerHdr : Array Int)
+    (chainHead chainTail chainNext : Array Nat) (chainHeads : List Nat)
+    (chainIsCold chainIsRet : BlockMask) (chainPreds chainWarmFwdPreds : Array BlockMask)
+    (orderedC : List Nat) (placed : BlockMask) (out : List Nat)
+    (hOrd : planOrderPickChunk bs succs hdrMask innerHdr chainHead chainTail chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds 1 (chainHeads.length - 1)
+      ([0], maskSet 0 0) = (orderedC, placed))
+    (hFlat : planOrderPickFlat bs.size chainNext orderedC = out) :
+    planOrderPick bs succs hdrMask innerHdr chainHead chainTail chainNext chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds = out := by
+  dsimp only [planOrderPick]
+  change planOrderPickFlat bs.size chainNext
+    (planOrderPickChunk bs succs hdrMask innerHdr chainHead chainTail chainHeads
+      chainIsCold chainIsRet chainPreds chainWarmFwdPreds 1 (chainHeads.length - 1)
+      ([0], maskSet 0 0)).1 = out
+  rw [hOrd, hFlat]
+
 end BlockLayoutStaged
 
 /-- Assemble a singleton `compileModuleFlat` certificate from staged per-stage equalities. -/
