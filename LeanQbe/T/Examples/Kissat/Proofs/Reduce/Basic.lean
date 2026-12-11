@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Shared Pure & Scratch-Slice Helpers for `Proofs.Reduce` (`Proofs.Reduce.Basic`)
@@ -25,6 +26,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-- `framecalc` definitional equation for `ReducePurgeMem`. -/
 @[framecalc] public theorem reducePurgeMem_eq (hp : BitVec 64) (h : FullHdr)
@@ -86,27 +88,8 @@ public theorem list_swap_subset {α : Type} {xs : List α} {n a b : Nat}
     (ha_len : a < xs.length) (hb_len : b < xs.length) (ha : a < n) (hb : b < n) :
     let xs' := (xs.set a (xs[b]'hb_len)).set b (xs[a]'ha_len)
     (∀ k, n ≤ k → xs'[k]? = xs[k]?) ∧
-    (∀ k < n, ∃ j < n, xs'[k]? = xs[j]?) := by
-  intro xs'
-  constructor
-  · intro k hk
-    dsimp only [xs']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-  · intro k hk
-    by_cases hkb : k = b
-    · subst hkb
-      refine ⟨a, ha, ?_⟩
-      dsimp only [xs']
-      rw [List.getElem?_set_self (by simp; omega), List.getElem?_eq_getElem ha_len]
-    · by_cases hka : k = a
-      · subst hka
-        refine ⟨b, hb, ?_⟩
-        dsimp only [xs']
-        rw [List.getElem?_set_ne (Ne.symm hkb), List.getElem?_set_self ha_len,
-          List.getElem?_eq_getElem hb_len]
-      · refine ⟨k, hk, ?_⟩
-        dsimp only [xs']
-        rw [List.getElem?_set_ne (Ne.symm hkb), List.getElem?_set_ne (Ne.symm hka)]
+    (∀ k < n, ∃ j < n, xs'[k]? = xs[j]?) :=
+  Lib.SortKit.list_swap_subset ha_len hb_len ha hb
 
 public theorem ins_finish_step {α : Type} {orig rr2 : List α} {n j jx : Nat} {x : α}
     (hj_len : j < rr2.length) (hjx : jx < n) (hx : orig[jx]? = some x)
@@ -116,17 +99,6 @@ public theorem ins_finish_step {α : Type} {orig rr2 : List α} {n j jx : Nat} {
   by_cases hkj : k = j
   · subst hkj
     exact ⟨jx, hjx, by rw [List.getElem?_set_self hj_len, hx]⟩
-  · rw [List.getElem?_set_ne (Ne.symm hkj)]
-    exact hmem2 k hk hkj
-
-public theorem ins_swap_step {α : Type} {orig rr2 : List α} {n j jy : Nat} {y : α}
-    (hj_len : j < rr2.length) (hjy : jy < n) (hy : orig[jy]? = some y)
-    (hmem2 : ∀ k < n, k ≠ j → ∃ j0 < n, rr2[k]? = orig[j0]?) :
-    ∀ k < n, k ≠ j - 1 → ∃ j0 < n, (rr2.set j y)[k]? = orig[j0]? := by
-  intro k hk _
-  by_cases hkj : k = j
-  · subst hkj
-    exact ⟨jy, hjy, by rw [List.getElem?_set_self hj_len, hy]⟩
   · rw [List.getElem?_set_ne (Ne.symm hkj)]
     exact hmem2 k hk hkj
 
@@ -142,132 +114,7 @@ public theorem bv64_idx_mul4_div4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
   rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
   omega
 
-/-! ## 3. Pure Radix Bucket-Sort Accounting -/
-
-@[expose] public def countPrefix (f : Nat → Nat) : Nat → Nat → Nat
-  | 0, _ => 0
-  | i + 1, b => countPrefix f i b + if f i = b then 1 else 0
-
-@[expose] public def sumBuckets (f : Nat → Nat) (n : Nat) : Nat → Nat
-  | 0 => 0
-  | b + 1 => sumBuckets f n b + countPrefix f n b
-
-public theorem countPrefix_zero (f : Nat → Nat) (b : Nat) : countPrefix f 0 b = 0 := rfl
-
-public theorem sumBuckets_zero (f : Nat → Nat) (n : Nat) : sumBuckets f n 0 = 0 := rfl
-
-public theorem countPrefix_le (f : Nat → Nat) (i b : Nat) : countPrefix f i b ≤ i := by
-  induction i with
-  | zero => exact Nat.le_refl 0
-  | succ i ih =>
-    simp only [countPrefix]
-    split <;> omega
-
-public theorem countPrefix_mono (f : Nat → Nat) {a b : Nat} (hab : a ≤ b) (c : Nat) :
-    countPrefix f a c ≤ countPrefix f b c := by
-  induction b with
-  | zero =>
-    have ha : a = 0 := by omega
-    subst ha
-    exact Nat.le_refl _
-  | succ b ih =>
-    by_cases hlt : a ≤ b
-    · have := ih hlt
-      simp only [countPrefix]
-      split <;> omega
-    · have heq : a = b + 1 := by omega
-      rw [heq]
-      exact Nat.le_refl _
-
-public theorem countPrefix_lt_of_eq (f : Nat → Nat) {i n b : Nat}
-    (hin : i < n) (heq : f i = b) :
-    countPrefix f i b < countPrefix f n b := by
-  have h1 : countPrefix f i b < countPrefix f (i + 1) b := by
-    simp only [countPrefix, heq, ↓reduceIte]
-    omega
-  exact Nat.lt_of_lt_of_le h1 (countPrefix_mono f (by omega) b)
-
-public theorem sumBuckets_mono (f : Nat → Nat) (n : Nat) {a b : Nat} (hab : a ≤ b) :
-    sumBuckets f n a ≤ sumBuckets f n b := by
-  induction b with
-  | zero =>
-    have ha : a = 0 := by omega
-    subst ha
-    exact Nat.le_refl _
-  | succ b ih =>
-    by_cases heq : a = b + 1
-    · rw [heq]
-      exact Nat.le_refl _
-    · have := ih (by omega)
-      simp only [sumBuckets]
-      omega
-
-public theorem sumBuckets_eq_n (f : Nat → Nat) (n : Nat) (hf : ∀ k < n, f k < 256) :
-    sumBuckets f n 256 = n := by
-  induction n with
-  | zero =>
-    have hz : ∀ k, sumBuckets f 0 k = 0 := by
-      intro k
-      induction k with
-      | zero => rfl
-      | succ k ih => simp [sumBuckets, countPrefix, ih]
-    exact hz 256
-  | succ n ih =>
-    have ih' := ih (fun k hk => hf k (by omega))
-    have hstep : ∀ k, sumBuckets f (n + 1) k =
-        sumBuckets f n k + (if f n < k then 1 else 0) := by
-      intro k
-      induction k with
-      | zero => simp [sumBuckets]
-      | succ k ihk =>
-        simp only [sumBuckets, countPrefix, ihk]
-        split <;> split <;> split <;> omega
-    have hfn := hf n (Nat.lt_succ_self n)
-    rw [hstep 256, ite_eq_left hfn, ih']
-
-public theorem sumBuckets_le_n (f : Nat → Nat) (n b : Nat)
-    (hf : ∀ k < n, f k < 256) (hb : b ≤ 256) :
-    sumBuckets f n b ≤ n := by
-  have h1 := sumBuckets_mono f n hb
-  rwa [sumBuckets_eq_n f n hf] at h1
-
-public theorem sumBuckets_add_count_le (f : Nat → Nat) (n b : Nat)
-    (hf : ∀ k < n, f k < 256) (hb : b < 256) :
-    sumBuckets f n b + countPrefix f n b ≤ n := by
-  have h1 : sumBuckets f n (b + 1) ≤ n := sumBuckets_le_n f n (b + 1) hf (by omega)
-  simpa [sumBuckets] using h1
-
-public theorem sumBuckets_cover (f : Nat → Nat) (n : Nat) (hf : ∀ k < n, f k < 256)
-    {p : Nat} (hp : p < n) :
-    ∃ b < 256, sumBuckets f n b ≤ p ∧ p < sumBuckets f n b + countPrefix f n b := by
-  have hs : p < sumBuckets f n 256 := by rw [sumBuckets_eq_n f n hf]; exact hp
-  have aux : ∀ k, p < sumBuckets f n k →
-      ∃ b < k, sumBuckets f n b ≤ p ∧ p < sumBuckets f n b + countPrefix f n b := by
-    intro k hk
-    induction k with
-    | zero => simp [sumBuckets] at hk
-    | succ k ih =>
-      simp only [sumBuckets] at hk
-      by_cases hk2 : p < sumBuckets f n k
-      · obtain ⟨b, hbk, hb1, hb2⟩ := ih hk2
-        exact ⟨b, by omega, hb1, hb2⟩
-      · exact ⟨k, Nat.lt_succ_self k, by omega, hk⟩
-  exact aux 256 hs
-
-public theorem bv64_and_255_lt (x : BitVec 64) : (x &&& 255#64).toNat < 256 := by
-  rw [BitVec.toNat_and, show (255#64).toNat = 255 from rfl]
-  exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
-
-/-! ## 4. Five-Way `scratch_buf` Split & Merge for Radix Sort -/
-
-private theorem array_i32_split_at (a : BitVec 64) (xs : List (BitVec 32)) (k : Nat)
-    (hk : k ≤ xs.length) :
-    array (t := i32) a xs =
-      (array (t := i32) a (xs.take k) ⋆
-        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) := by
-  have h := array_append (t := i32) a (xs.take k) (xs.drop k)
-  rw [List.take_append_drop, List.length_take_of_le hk] at h
-  exact h
+/-! ## 3. Five-Way `scratch_buf` Split & Merge for Radix Sort -/
 
 /-- Split `array (t := i32) base sb` (with `4 * n + 512 ≤ sb.length`) into the `5` disjoint slices
 used by radix sort in `kissat_sort_reducibles`: `ranks : u64[n]`, `idx0 : u32[n]`, `idx1 : u32[n]`,

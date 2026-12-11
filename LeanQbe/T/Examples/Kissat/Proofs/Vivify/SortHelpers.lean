@@ -13,6 +13,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # Shared Sort & Re-Watch Helpers for `kissat_vivify_sort_{schedule,sift}`
@@ -48,8 +50,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. Pure BitVec, Knuth-Gap & `array (t := i32)` Split Helpers -/
 
 public theorem viv_bv64_ushr1_toNat (x : BitVec 64) :
-    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  grind (instances := 0)
+    (x >>> (1 : Nat)).toNat = x.toNat / 2 :=
+  Common.bv64_ushr1_nat_toNat x
 
 public theorem viv_bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 * dimacsBound) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
@@ -79,14 +81,13 @@ public theorem viv_array_i32_split_at (a : BitVec 64) (xs : List (BitVec 32)) (k
     (hk : k ≤ xs.length) :
     array (t := i32) a xs =
       (array (t := i32) a (xs.take k) ⋆
-        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) := by
-  have h := (array_isArray i32 4 rfl).append a (xs.take k) (xs.drop k)
-  rwa [List.take_append_drop, List.length_take_of_le hk] at h
+        array (t := i32) (a + BitVec.ofNat 64 (4 * k)) (xs.drop k)) :=
+  Lib.SortKit.array_i32_split_at a xs k hk
 
 public theorem viv_array_i32_join (a : BitVec 64) (xs ys : List (BitVec 32)) :
     (array (t := i32) a xs ⋆ array (t := i32) (a + BitVec.ofNat 64 (4 * xs.length)) ys) =
       array (t := i32) a (xs ++ ys) :=
-  ((array_isArray i32 4 rfl).append a xs ys).symm
+  Lib.SortKit.array_i32_join a xs ys
 
 /-! ## 2. `red_refs` Membership & Arena Bounds Helpers -/
 
@@ -220,17 +221,16 @@ public theorem viv_watchesInv_of_push {F_cur : List (List Nat)} {h : FullHdr}
     exact watchSliceOk_relocate hpre (hw.slices l hl)
 
 public theorem viv_bv32_pw_mask_bit31 (x : BitVec 32) :
-    ((x &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
-  grind (instances := 0)
+    ((x &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 :=
+  (Common.bv32_mask_7fffffff_basic x).1
 
 public theorem viv_bv32_pw_mask_ne_ff (x : BitVec 32) :
-    (x &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
-  grind (instances := 0)
+    (x &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 :=
+  (Common.bv32_mask_7fffffff_basic x).2
 
 public theorem viv_bv32_pw_mask_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32).toNat = x.toNat := by
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx]
+    (x &&& 0x7FFFFFFF#32).toNat = x.toNat :=
+  Common.bv32_and_7fffffff_toNat_of_lt hx
 
 public theorem viv_l0_ne_l1_of_nodup {F_cur : List (List Nat)} {cv al cr : Nat}
     {ar : List (BitVec 32)} (hal : al ≤ ar.length) (ha : ArenaClausesInv F_cur cv al ar)

@@ -211,9 +211,7 @@ public theorem arrLensOk_subset {h : FullHdr} {as bs : List ArrayFieldTag} {vs :
     (hsub : as ⊆ bs) (hlen : ArrLensOk h bs vs) : ArrLensOk h as vs :=
   fun a ha => hlen a (hsub ha)
 
-public theorem arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    (hc : h.CfgEq h') (hlen : ArrLensOk h as vs) : ArrLensOk h' as vs :=
-  fun a ha => (hlen a ha).trans (expectedArrLen_congr_hdr hc a).symm
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (arrLensOk_congr_hdr)
 
 public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hlen : ArrLensOk h as vs) (t : ArrayFieldTag) (xs : List (Val t.elemTy))

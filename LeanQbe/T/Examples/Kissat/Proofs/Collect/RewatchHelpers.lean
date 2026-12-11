@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -32,6 +33,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
+
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit (array_i32_split_at array_i32_join)
 
 /-! ## 1. Memory Predicate, Header & `ArrLensOk` / `WatchArenaBounds` Bridges -/
 
@@ -184,38 +187,10 @@ public theorem rw_u32_ofNat_lt {p alen : Nat} (ha : alen < 2 * dimacsBound) (hp 
   rw [hto, hmax] at h1
   omega
 
-private theorem list_count_set {α : Type} [DecidableEq α] (xs : List α) (i : Nat) (v x : α)
-    (hi : i < xs.length) :
-    (xs.set i v).count x + (if xs[i] = x then 1 else 0) =
-      xs.count x + (if v = x then 1 else 0) := by
-  induction xs generalizing i with
-  | nil => simp at hi
-  | cons y ys ih =>
-    cases i with
-    | zero =>
-      simp only [List.set_cons_zero, List.getElem_cons_zero]
-      simp only [List.count_cons, beq_iff_eq]
-      split <;> split <;> omega
-    | succ j =>
-      simp only [List.set_cons_succ, List.getElem_cons_succ]
-      simp only [List.count_cons]
-      have ihj := ih j (by simpa using hi)
-      omega
-
-private theorem list_swap_perm {α : Type} [DecidableEq α] (xs : List α) {a b : Nat}
+private theorem list_swap_perm {α : Type} (xs : List α) {a b : Nat}
     (ha : a < xs.length) (hb : b < xs.length) :
-    ((xs.set a (xs[b]'hb)).set b (xs[a]'ha)).Perm xs := by
-  by_cases hab : a = b
-  · subst hab
-    simp [List.set_getElem_self]
-  · rw [List.perm_iff_count]
-    intro x
-    have ha1 : a < (xs.set a (xs[b]'hb)).length := by simpa using ha
-    have hb1 : b < (xs.set a (xs[b]'hb)).length := by simpa using hb
-    have h1 := list_count_set xs a (xs[b]'hb) x ha
-    have h2 := list_count_set (xs.set a (xs[b]'hb)) b (xs[a]'ha) x hb1
-    rw [List.getElem_set_ne (by omega)] at h2
-    omega
+    ((xs.set a (xs[b]'hb)).set b (xs[a]'ha)).Perm xs :=
+  Lib.SortKit.list_swap_perm xs ha hb
 
 private theorem list_drop_set_ge {α : Type} (xs : List α) {k idx : Nat} (hk : k ≤ idx)
     (v : α) :

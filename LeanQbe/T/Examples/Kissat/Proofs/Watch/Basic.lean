@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -626,5 +627,71 @@ public theorem arenaWatchLargePairs_append_slice {F_cur : List (List Nat)} {cv a
       rw [show rem + 2 = (rem + 1) + 1 by omega, arenaWatchLargePairs_succ]
       simp [hp0, hp1, hflag]
     rw [h1', h2', show p + (rem + 2) = p + 2 + rem by omega, List.cons_append, ih]
+
+/-! ## 6. Watch-Vector Defrag/Sort Specializations of `Proofs.Lib.SortKit` -/
+
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
+  (swapIdx swapIdx_eq_set swapIdx_length swapIdx_getElem_self swapIdx_getElem_other
+   swapIdx_getElem?_other swapIdx_perm list_perm_take_of_drop_eq perm_of_nodup_subset_len)
+
+@[expose] public def WsCovers (ws : List (BitVec 32)) (n nlits : Nat)
+    (sz : Nat → Nat) : Prop :=
+  (∀ j < n, wsVal ws j < nlits ∧ 0 < sz (wsVal ws j)) ∧
+  (∀ a < n, ∀ b < n, a ≠ b → wsVal ws a ≠ wsVal ws b) ∧
+  (∀ l < nlits, 0 < sz l → ∃ j < n, wsVal ws j = l)
+
+@[expose] public def SplitLe (key : Nat → Nat) (ws : List (BitVec 32)) (lo n : Nat) : Prop :=
+  ∀ i < lo, ∀ j, lo ≤ j → j < n → key (wsVal ws i) ≤ key (wsVal ws j)
+
+public theorem wsVal_getElem {xs : List (BitVec 32)} {i : Nat} (hi : i < xs.length) :
+    wsVal xs i = (xs[i]'hi).toNat := by
+  unfold wsVal; rw [List.getElem?_eq_getElem hi, Option.getD_some]
+
+public theorem wsVal_lt_2p32 (xs : List (BitVec 32)) (i : Nat) : wsVal xs i < 2 ^ 32 :=
+  (xs[i]?.getD 0#32).isLt
+
+public theorem wsVal_swap {xs : List (BitVec 32)} {i j k : Nat}
+    (hi : i < xs.length) (hj : j < xs.length) :
+    wsVal (swapIdx xs i j) k =
+      if k = i then wsVal xs j
+      else if k = j then wsVal xs i
+      else wsVal xs k := by
+  unfold wsVal; rw [Lib.SortKit.swapIdx_getD 0#32 hi hj]
+  split <;> try rfl
+  split <;> rfl
+
+public theorem wsCovers_swap {ws : List (BitVec 32)} {n nlits : Nat} {sz : Nat → Nat}
+    (hcov : WsCovers ws n nlits sz) {i j : Nat} (hi : i < n) (hj : j < n)
+    (hil : i < ws.length) (hjl : j < ws.length) :
+    WsCovers (swapIdx ws i j) n nlits sz :=
+  Lib.SortKit.idxCovers_swap (active := fun l => 0 < sz l) hcov hi hj hil hjl
+
+public theorem wsCovers_of_perm_suffix {ws ws' : List (BitVec 32)} {n nlits : Nat}
+    {sz : Nat → Nat}
+    (hcov : WsCovers ws n nlits sz) (hperm : (ws'.take n).Perm (ws.take n))
+    (hle : n ≤ ws.length) (hle' : n ≤ ws'.length) :
+    WsCovers ws' n nlits sz :=
+  Lib.SortKit.idxCovers_of_perm_take (active := fun l => 0 < sz l) hcov hperm hle hle'
+
+public theorem wsortMaxHeap_root_ge {wvec ws : List (BitVec 32)} {n : Nat}
+    (hmh : Spec.Watch.WsortMaxHeap wvec ws 0 n) (_hn : 0 < n) :
+    ∀ j < n, watchOff wvec (wsVal ws j) ≤ watchOff wvec (wsVal ws 0) :=
+  Lib.SortKit.natMaxHeap_root_ge (key := fun ys k => watchOff wvec (wsVal ys k)) hmh
+
+public theorem wvec_set_even_eq {wvec : List (BitVec 32)} {l : Nat} {v : BitVec 32}
+    (hl : 2 * l < wvec.length) :
+    ∀ j,
+      (wvec.set (2 * l) v)[2 * j + 1]? = wvec[2 * j + 1]? ∧
+      (j ≠ l → (wvec.set (2 * l) v)[2 * j]? = wvec[2 * j]?) ∧
+      (wvec.set (2 * l) v)[2 * l]? = some v :=
+  Lib.SortKit.list_set_even_eq hl
+
+public theorem wvec_set_odd_eq {wvec : List (BitVec 32)} {l : Nat} {v : BitVec 32}
+    (hl : 2 * l + 1 < wvec.length) :
+    ∀ j,
+      (wvec.set (2 * l + 1) v)[2 * j]? = wvec[2 * j]? ∧
+      (j ≠ l → (wvec.set (2 * l + 1) v)[2 * j + 1]? = wvec[2 * j + 1]?) ∧
+      (wvec.set (2 * l + 1) v)[2 * l + 1]? = some v :=
+  Lib.SortKit.list_set_odd_eq hl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

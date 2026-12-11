@@ -18,7 +18,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_tarjan_pop_scc
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_determine_representatives
@@ -262,20 +263,17 @@ private theorem substClausesCall_of_spec :
 
 public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left.left.left.left
-  have hExtend : Γ.Sat Spec.Extend.specs := hDeps.left.left.left.left.left.left.left.right
-  have hClause : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.left.left.right
-  have hWatch : Γ.Sat Spec.Watch.specs := hDeps.left.left.left.left.left.right
-  have hCollect : Γ.Sat Spec.Collect.specs := hDeps.left.left.left.left.right
-  have hPropSearch : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.right
-  have hFloat64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
-  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.right
+  have hArena : Γ.Sat Spec.Arena.specs := by sat_proj hDeps
+  have hExtend : Γ.Sat Spec.Extend.specs := by sat_proj hDeps
+  have hClause : Γ.Sat Spec.Clause.specs := by sat_proj hDeps
+  have hWatch : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
+  have hCollect : Γ.Sat Spec.Collect.specs := by sat_proj hDeps
+  have hPropSearch : Γ.Sat Spec.PropSearch.specs := by sat_proj hDeps
+  have hFloat64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hExt := hDeps.right
-  have hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec :=
-    Spec.Arena.has_kissat_arena_next hArena
-  have hWeakenBin : Γ.Has "kissat_weaken_binary" weakenBinarySpec :=
-    hExtend.has (e := ⟨"kissat_weaken_binary", [i64, i32, i32], [.bool], weakenBinarySpec, true⟩)
-      Spec.Extend.mem_kissat_weaken_binary weakenBinarySpec_xfree
+  have hArenaNext := Spec.Arena.has_kissat_arena_next hArena
+  have hWeakenBin := Spec.Extend.has_kissat_weaken_binary hExtend
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hAssignUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
@@ -348,5 +346,8 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
       (fun a m Q X hs => hProp a m Q X
         (propSearchSpecWith_of_spec substArrs_nodup propSearch_sub_subst (by decide) a m Q X hs))
       (fun a m Q X hs => hFlushTrail a m Q X (substFlushTrailSpecWith_of_spec a m Q X hs))⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Substitute.fns, Spec.Substitute.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

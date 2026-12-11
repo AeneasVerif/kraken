@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SortHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_sift
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -41,18 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Src.Vivify
 
-public abbrev qL {ts rs : List Ty} (op : OpCode ts rs) (args : Tup (Arg Val) ts)
-    (k : Tup Val rs → Expr Val Cont []) : Expr Val Cont [] :=
-  Expr.let_ { sig := ts, code := op, args := args } k
-
-public abbrev qZ32 (a : Arg Val i32) := qL (OpCode.zext 32 64) (a, ())
-public abbrev qA64 (a b : Arg Val i64) := qL (OpCode.add i64) (a, b, ())
-public abbrev qM64 (a b : Arg Val i64) := qL (OpCode.mul i64) (a, b, ())
-public abbrev qA32 (a b : Arg Val i32) := qL (OpCode.add i32) (a, b, ())
-public abbrev qC32 (c : CmpOp) (a b : Arg Val i32) :=
-  qL (OpCode.cmp c i32 Ty.bool rfl) (a, b, ())
-public abbrev qC64 (c : CmpOp) (a b : Arg Val i64) :=
-  qL (OpCode.cmp c i64 Ty.bool rfl) (a, b, ())
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast.Tup (qL qZ32 qA64 qM64 qA32 qC32 qC64)
 
 public abbrev RedMem (h : FullHdr) (vs : ArrVals) : Mem 64 → Prop :=
   array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆

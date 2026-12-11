@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_slow
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 
 /-!
 # Shared Pure Helpers for Defragmentation and Slow Push (`Proofs.Watch.PushDefragHelpers`)

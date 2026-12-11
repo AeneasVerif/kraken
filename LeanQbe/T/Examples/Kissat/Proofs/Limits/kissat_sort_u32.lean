@@ -12,6 +12,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
 # FrameCalc WP Proof of `kissat_sort_u32` (`Proofs.Limits.kissat_sort_u32`)
@@ -27,12 +29,16 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Proofs.Common
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
-private theorem bv_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 32) :
-    (k * 4#64).toNat / 4 = k.toNat := by grind
+private abbrev bv_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 32) :
+    (k * 4#64).toNat / 4 = k.toNat :=
+  bv64_mul4_div4 (Nat.lt_trans hk (by decide))
 
-private theorem bv_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := by grind
+private abbrev bv_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat :=
+  bv64_sub_toNat h
 
 private def SortArrOk (arr0 arr1 : List (BitVec 32)) (len : Nat) : Prop :=
   arr1.length = arr0.length ∧ List.Perm (arr1.take len) (arr0.take len) ∧
@@ -42,82 +48,23 @@ private theorem sortArrOk_refl (arr : List (BitVec 32)) (len : Nat) :
     SortArrOk arr arr len :=
   ⟨rfl, List.Perm.refl _, fun _ _ => rfl⟩
 
-private theorem list_count_set_eq {α : Type} [DecidableEq α] (xs : List α)
-    {i : Nat} (hi : i < xs.length) (a v : α) :
-    (xs.set i a).count v + (if xs[i] = v then 1 else 0) =
-      xs.count v + (if a = v then 1 else 0) := by
-  induction xs generalizing i with
-  | nil => simp at hi
-  | cons x xs ih =>
-    cases i with
-    | zero =>
-      simp only [List.set_cons_zero, List.getElem_cons_zero, List.count_cons, beq_iff_eq]
-      by_cases hxv : x = v <;> by_cases hav : a = v <;> simp [hxv, hav] <;> omega
-    | succ i' =>
-      simp only [List.set_cons_succ, List.getElem_cons_succ, List.count_cons, beq_iff_eq]
-      have hi' : i' < xs.length := by simp at hi; omega
-      have hrec := ih hi'
-      omega
-
-private theorem list_swap_perm {xs : List (BitVec 32)} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) :
-    List.Perm ((xs.set j xs[i]).set i xs[j]) xs := by
-  rw [List.perm_iff_count]
-  intro v
-  by_cases hij : i = j
-  · subst hij
-    have heq : (xs.set i xs[i]).set i xs[i] = xs := by simp
-    rw [heq]
-  · have h1 := list_count_set_eq (xs.set j xs[i]) (i := i) (by simp [hi]) xs[j] v
-    have h2 := list_count_set_eq xs (i := j) hj xs[i] v
-    have hget : (xs.set j xs[i])[i]'(by simp [hi]) = xs[i] := by
-      simp [List.getElem_set_ne (Ne.symm hij)]
-    rw [hget] at h1
-    by_cases h1v : xs[i] = v <;> by_cases h2v : xs[j] = v <;> simp_all <;> omega
-
-private theorem list_set_take {α : Type} (l : List α) (m n : Nat) (a : α) :
-    (l.set m a).take n = (l.take n).set m a := by
-  induction l generalizing m n with
-  | nil => simp
-  | cons x xs ih =>
-    cases n with
-    | zero => simp
-    | succ n =>
-      cases m with
-      | zero => simp
-      | succ m => simp [ih]
-
 private theorem sortArrOk_swap {arr0 arr1 : List (BitVec 32)} {len i j : Nat}
     (hok : SortArrOk arr0 arr1 len) (hlen : len ≤ arr0.length)
     (hi : i < len) (hj : j < len) :
     SortArrOk arr0 ((arr1.set j (arr1[i]'(by have := hok.1; omega))).set i
-      (arr1[j]'(by have := hok.1; omega))) len := by
-  rcases hok with ⟨h1len, h1perm, h1suf⟩
-  refine ⟨by simp [h1len], ?_, ?_⟩
-  · have htake :
-        (((arr1.set j (arr1[i]'(by omega))).set i (arr1[j]'(by omega))).take len) =
-          ((arr1.take len).set j ((arr1.take len)[i]'(by simp [h1len]; omega))).set i
-            ((arr1.take len)[j]'(by simp [h1len]; omega)) := by
-      rw [list_set_take, list_set_take, List.getElem_take, List.getElem_take]
-    rw [htake]
-    exact (list_swap_perm (by simp [h1len]; omega) (by simp [h1len]; omega)).trans h1perm
-  · intro k hk
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact h1suf k hk
+      (arr1[j]'(by have := hok.1; omega))) len :=
+  ⟨by simp [hok.1],
+   (list_take_swap_perm arr1 hj hi (hok.1 ▸ hlen)).trans hok.2.1,
+   fun k hk => (list_swap_tail hj hi hk).trans (hok.2.2 k hk)⟩
 
 private theorem sortArrOk_shift {arr0 arr1 : List (BitVec 32)} {len j g : Nat}
     {x : BitVec 32} (hok : SortArrOk arr0 (arr1.set j x) len) (hlen : len ≤ arr0.length)
     (hj_lt : j < len) (hg_pos : 0 < g) (hg_le : g ≤ j)
     (h1len : arr1.length = arr0.length) :
     SortArrOk arr0 ((arr1.set j (arr1[j - g]'(by omega))).set (j - g) x) len := by
-  have hswap := sortArrOk_swap hok hlen (i := j - g) (j := j) (by omega) hj_lt
-  have heq :
-      (((arr1.set j x).set j ((arr1.set j x)[j - g]'(by simp [h1len]; omega))).set (j - g)
-        ((arr1.set j x)[j]'(by simp [h1len]; omega))) =
-      ((arr1.set j (arr1[j - g]'(by omega))).set (j - g) x) := by
-    rw [List.set_set, List.getElem_set_ne (by omega),
-      List.getElem_set_self (by simp [List.length_set, h1len]; omega)]
-  rwa [heq] at hswap
+  rw [shell_shift_swap_eq arr1 hg_pos hg_le (by omega) x,
+    swapIdx_eq_set (by simp [h1len]; omega) (by simp [h1len]; omega)]
+  exact sortArrOk_swap hok hlen hj_lt (by omega)
 
 public theorem kissat_sort_u32_wp (_Γ : Env) :
     ∀ a m Q X, sortU32Spec a m Q X → Func.wp _Γ kissat_sort_u32_body a m Q X := by

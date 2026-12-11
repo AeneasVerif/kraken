@@ -56,9 +56,9 @@ public structure FlatLen (vs0 : ArrVals)
 
 public theorem FlatLen.init (vs0 : ArrVals) :
     FlatLen vs0 vs0.wsort vs0.q_prev vs0.q_next vs0.q_stamp
-      (packPairs64 vs0.tarjan_mark) (packPairs64 vs0.tarjan_reach)
+      (packU32ToU64 vs0.tarjan_mark) (packU32ToU64 vs0.tarjan_reach)
       vs0.score vs0.heap vs0.pos :=
-  ⟨rfl, rfl, rfl, rfl, packPairs64_length _, packPairs64_length _, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, packU32ToU64_length _, packU32ToU64_length _, rfl, rfl, rfl⟩
 
 public theorem FlatLen.set_wl {vs0 ws qp qn qs wl wr sc hpA psA}
     (h : FlatLen vs0 ws qp qn qs wl wr sc hpA psA) (i : Nat) (v : BitVec 64) :
@@ -208,18 +208,6 @@ public theorem call_arena_next {Γ : Env}
     array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ F hp h ⋆ R,
     hok.arena_ok, by framecalc, hcont _⟩
 
-private theorem packPairs64_unpackPairs32 : ∀ xs : List (BitVec 64),
-    packPairs64 (unpackPairs32 xs) = xs
-  | [] => rfl
-  | w :: rest => by
-    simp only [unpackPairs32, packPairs64]
-    rw [packPairs64_unpackPairs32 rest]
-    congr 1
-    apply BitVec.eq_of_getElem_eq; intro k hk
-    by_cases h32 : k < 32
-    · simp [hk, h32]
-    · simp [hk, h32, show k - 32 < 32 by omega, show 32 + (k - 32) = k by omega]
-
 /-- Frame a call to `kissat_rescale_scores(hp)` out of `ReorderFlatMem`, preserving `wl`/`wr`! -/
 public theorem call_rescale_scores {Γ : Env} {F : ReorderExtraFrame} {L : ArrVals → Prop}
     (hRescale : Γ.Has "kissat_rescale_scores" (rescaleScoresSpecWith F L))
@@ -244,15 +232,16 @@ public theorem call_rescale_scores {Γ : Env} {F : ReorderExtraFrame} {L : ArrVa
   apply hRescale
   refine ⟨h, mkReorderArrVals vs0 ws qp qn qs wl wr sc hpA psA, R,
     fl.to_reorderOk hok, hL, hmM, fun scinc' sc' m' hsc' hm' => ?_⟩
-  have htm_ev : (unpackPairs32 wl).length % 2 = 0 := by rw [unpackPairs32_length]; omega
-  have htr_ev : (unpackPairs32 wr).length % 2 = 0 := by rw [unpackPairs32_length]; omega
+  have htm_ev : (unpackU64ToU32 wl).length % 2 = 0 := by rw [unpackU64ToU32_length]; omega
+  have htr_ev : (unpackU64ToU32 wr).length % 2 = 0 := by rw [unpackU64ToU32_length]; omega
   have hmF : (ReorderFlatMem hp (h.set_scinc scinc') vs0.values vs0.flags vs0.arena vs0.watch_vec
-      vs0.watch_stk ws qp qn qs (packPairs64 (unpackPairs32 wl)) (packPairs64 (unpackPairs32 wr))
+      vs0.watch_stk ws qp qn qs (packU32ToU64 (unpackU64ToU32 wl))
+      (packU32ToU64 (unpackU64ToU32 wr))
       sc' hpA psA ⋆ F hp (h.set_scinc scinc') ⋆ R) m' := by
     rw [sep_assoc]
     exact reorderMem_to_flat (h := h.set_scinc scinc') htm_ev htr_ev
       (by rw [← sep_assoc]; exact hm')
-  rw [packPairs64_unpackPairs32, packPairs64_unpackPairs32] at hmF
+  rw [packU32ToU64_unpackU64ToU32, packU32ToU64_unpackU64ToU32] at hmF
   exact hcont scinc' sc' m' hsc' hmF
 
 /-- Frame a call to `kissat_bubble_up(hp, idx)` directly out of `ReorderFlatMemHdr` (at

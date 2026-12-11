@@ -8,9 +8,9 @@ public import LeanQbe.T.Examples.Kissat.Src.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_queue_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_sort_bump_queue
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Bump.SortHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.SortRadix
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_queue_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -41,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Bump
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 
 private abbrev InsMem (hp : BitVec 64) (h : FullHdr) (qs ana : List (BitVec 32))
@@ -78,10 +79,10 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
     Func.wp Γ kissat_sort_bump_queue_body (hp, n, ()) m Q X := by
   have hn_cv := hok.n_le_cv; have hcv_qs := hok.cv_le_qs; have hn_ana := hok.n_le_ana
   have hrp_lt := hok.rp_lt; have hcov0 := hok.cov
-  let rk0 := packPairs64 rp
-  have hrk0_len : rk0.length = rp.length / 2 := packPairs64_length rp
+  let rk0 := packU32ToU64 rp
+  have hrk0_len : rk0.length = rp.length / 2 := packU32ToU64_length rp
   have hn_rk0 : n.toNat ≤ rk0.length := by have := hok.n2_le_rp; omega
-  rw [array32_eq_array64_pack h.repr rp hok.rp_even (by omega)] at hm
+  rw [array_i32_eq_array64_pack h.repr rp hok.rp_even] at hm
   unfold Func.wp kissat_sort_bump_queue_body
   sym =>
     fsteps_nogrp
@@ -117,10 +118,11 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
         refine rdx_store_at_u64 (im_rk hm1) hi_rk1 fun m2 hm2 => ?_
         dsimp only [Arg.val] at hm2; rw [hsh32] at hm2
         rw [wp_let_add_eq, wp_jump]
-        exact ihp (i + 1#64, rk1.set i.toNat (packPair64 (ana[i.toNat]'hi_ana) q)) m2
+        exact ihp (i + 1#64, rk1.set i.toNat (u32PairToU64 (ana[i.toNat]'hi_ana) q)) m2
           (by dsimp only; rw [hip1]; pruned_omega)
           ⟨by rw [List.length_set, hrk1], by rw [hip1]; pruned_omega,
-           by rw [hip1]; exact pack_rk_step hi_ana hi_rk1 q hpk1, im_of_rk hm2⟩
+           by rw [hip1]; exact pack_rk_step hi_ana hi_rk1 q hpk1,
+           by dsimp only [u32PairToU64]; exact im_of_rk hm2⟩
       · have hneq : i.toNat = n.toNat := Nat.le_antisymm hi_le hi_ge
         rw [hneq] at hpk1
         refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 64))
@@ -185,7 +187,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
               have heq : rk3' = rk3.set j.toNat (rk3[j.toNat - 1]'(hj1 ▸ hjm1_rk3)) := by
                 dsimp only [rk3']; congr 2
               rw [hj1, heq, hsw]
-              exact (list_take_set_perm_swap (rk3.set j.toNat x) (by pruned_omega)
+              exact (swapIdx_take_perm (rk3.set j.toNat x) (by pruned_omega)
                 (Nat.lt_of_le_of_lt hj_le hi_lt2)
                 (by rw [List.length_set]; exact hrk3 ▸ (hrk0_len ▸ hn_rk0))).trans hpm3
             rw [wp_let_sub_eq, wp_jump]
@@ -204,9 +206,9 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
               array (t := i32) h.work_stk1 ana3 ⋆ array64 h.repr rk2 ⋆
               array (t := i32) h.wsort ws ⋆ array (t := i32) h.scratch_buf sb ⋆ R) m3 := by
             framecalc using hm3
-          rw [array64_eq_array32_unpack h.repr rk2 (by omega)] at hm3'
-          exact hQ ana3 (unpackPairs32 rk2) ws sb m3
-            ⟨hana3, by rw [unpackPairs32_length, hrk2]; have := hok.rp_even; omega,
+          rw [array64_eq_array_i32_unpack h.repr rk2] at hm3'
+          exact hQ ana3 (unpackU64ToU32 rk2) ws sb m3
+            ⟨hana3, by rw [unpackU64ToU32_length, hrk2]; have := hok.rp_even; omega,
              rfl, rfl, hpm_end, htl3, hcov_end⟩ hm3'
 
 private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : BitVec 64}
@@ -285,15 +287,14 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
             array (t := i32) h.wsort ws ⋆ array (t := i32) h.scratch_buf sb ⋆ R)) m2 := by
           framecalc using hm2
         refine rdx_swap0_u32 hm2_a h0_ana2 he_ana2 fun m2' hm2' => ?_
-        let ana2' := listSwap ana2 0 endv.toNat h0_ana2 he_ana2
-        have hana2'_len : ana2'.length = ana.length := (listSwap_length _ _ _ _ _).trans hana2
+        let ana2' := swapIdx ana2 0 endv.toNat
+        have hana2'_len : ana2'.length = ana.length := swapIdx_length.trans hana2
         have hpm2' : (ana2'.take n.toNat).Perm (ana.take n.toNat) :=
-          (list_take_set_perm_swap ana2 (by pruned_omega) he_lt (hana2 ▸ hn_ana)).trans hpm2
+          (swapIdx_take_perm ana2 (by pruned_omega) he_lt (hana2 ▸ hn_ana)).trans hpm2
         have htl2' : ∀ k, n.toNat ≤ k → ana2'[k]? = ana[k]? := fun k hk => by
-          rw [listSwap_getElem_ge ana2 0 endv.toNat k h0_ana2 he_ana2
-            (by pruned_omega) (by pruned_omega)]
+          rw [swapIdx_getElem?_other (by pruned_omega) (by pruned_omega)]
           exact htl2 k hk
-        have hcov2' := listSwap_cov (by pruned_omega : 0 < n.toNat) he_lt (hana2 ▸ hn_ana) hcov2
+        have hcov2' := swapIdx_cov (by pruned_omega : 0 < n.toNat) he_lt (hana2 ▸ hn_ana) hcov2
         refine wp_call_of_spec _ _ (hSift _ m2' _ X ?_)
         dsimp only [bumpQueueSiftSpec, vals, Arg.val]
         refine ⟨qs, ana2', Eq (h.At hp) ⋆ array (t := i32) h.repr rp ⋆
@@ -301,7 +302,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
           ⟨hcv_qs, Nat.zero_le _, by rw [hana2'_len]; pruned_omega,
            Nat.lt_trans he_lt (Nat.lt_of_le_of_lt hn_ana hana_lt),
            fun k hk => hcov2' k (Nat.lt_trans hk he_lt)⟩,
-          by dsimp only [ana2', listSwap]; framecalc using hm2',
+          by dsimp only [ana2']; rw [swapIdx_eq_set h0_ana2 he_ana2]; framecalc using hm2',
           fun ana3 m3 ⟨hlen3, hpm3, htl3, hcov3⟩ hm3' => ?_⟩
         have hpm_n : (ana3.take n.toNat).Perm (ana2'.take n.toNat) :=
           list_perm_take_split ana2' ana3 (Nat.le_of_lt he_lt) hpm3 htl3

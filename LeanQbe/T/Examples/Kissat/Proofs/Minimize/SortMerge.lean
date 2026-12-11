@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Bottom-Up Merge-Sort Fallback WP for `kissat_sort_deduced_clause`
@@ -33,13 +34,13 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 
 private theorem sm_bv32_lshr1_mul4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 := by
-  bv_omega
+    (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 :=
+  Common.bv32_zext64_lshr1_mul4_div4 x
 
 private theorem sm_bv32_lshr1_mul4_nat (x : BitVec 32) :
     (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      x.toNat / 2 := by
-  grind
+      x.toNat / 2 :=
+  Common.bv32_zext64_lshr1_mul4_nat_div4 x
 
 private theorem sm_lvl_get_bv_eq {xs lvl : List (BitVec 32)} {i k : Nat}
     {hi : i < xs.length} {hl : _ < lvl.length}

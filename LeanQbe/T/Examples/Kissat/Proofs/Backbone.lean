@@ -8,15 +8,16 @@ public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_schedule_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_keep_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_backtrack
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_propagate
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_analyze
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_round
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_binary_clauses_backbone
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_count_watches
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_schedule_backbone_candidates
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_keep_backbone_candidates
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_backtrack
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_propagate
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_analyze
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_backbone_round
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_binary_clauses_backbone
+import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_count_watches
 
 /-!
 # Canonical FrameCalc Certificate Hub for `Backbone` (`Proofs.Backbone`)
@@ -32,6 +33,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
@@ -56,65 +58,6 @@ public theorem specs_nodup :
 public theorem specs_noExit :
     Spec.Backbone.specs.all SpecEntry.noExit = true := rfl
 
-public theorem scheduleBackboneCandidatesSpec_xfree :
-    scheduleBackboneCandidatesSpec.XFree := by xfree
-
-public theorem keepBackboneCandidatesSpec_xfree :
-    keepBackboneCandidatesSpec.XFree := by xfree
-
-public theorem backboneBacktrackSpec_xfree :
-    backboneBacktrackSpec.XFree := by xfree
-
-public theorem backbonePropagateSpec_xfree :
-    backbonePropagateSpec.XFree := by xfree
-
-public theorem backboneAnalyzeSpec_xfree :
-    backboneAnalyzeSpec.XFree := by xfree
-
-public theorem backboneRoundSpec_xfree :
-    backboneRoundSpec.XFree := by xfree
-
-public theorem binaryClausesBackboneSpec_xfree :
-    binaryClausesBackboneSpec.XFree := by xfree
-
-public theorem specs_xfree : ∀ e ∈ Spec.Backbone.specs, e.spec.XFree := by
-  intro e he
-  simp only [Spec.Backbone.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact scheduleBackboneCandidatesSpec_xfree
-  · exact keepBackboneCandidatesSpec_xfree
-  · exact backboneBacktrackSpec_xfree
-  · exact backbonePropagateSpec_xfree
-  · exact backboneAnalyzeSpec_xfree
-  · exact backboneRoundSpec_xfree
-  · exact binaryClausesBackboneSpec_xfree
-  · exact countWatchesSpec_xfree
-
-public theorem has_kissat_schedule_backbone_candidates {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_schedule_backbone_candidates" scheduleBackboneCandidatesSpec :=
-  Env.Sat.has h (.head _) scheduleBackboneCandidatesSpec_xfree
-
-public theorem has_kissat_keep_backbone_candidates {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_keep_backbone_candidates" keepBackboneCandidatesSpec :=
-  Env.Sat.has h (.tail _ (.head _)) keepBackboneCandidatesSpec_xfree
-
-public theorem has_kissat_backbone_backtrack {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_backbone_backtrack" backboneBacktrackSpec :=
-  Env.Sat.has h (.tail _ (.tail _ (.head _))) backboneBacktrackSpec_xfree
-
-public theorem has_kissat_backbone_propagate {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_backbone_propagate" backbonePropagateSpec :=
-  Env.Sat.has h (.tail _ (.tail _ (.tail _ (.head _)))) backbonePropagateSpec_xfree
-
-public theorem has_kissat_backbone_analyze {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_backbone_analyze" backboneAnalyzeSpec :=
-  Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))) backboneAnalyzeSpec_xfree
-
-public theorem has_kissat_backbone_round {Γ : Env} (h : Γ.Sat Spec.Backbone.specs) :
-    Γ.Has "kissat_backbone_round" backboneRoundSpec :=
-  Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-    backboneRoundSpec_xfree
-
 /-- Canonical `FrameCalc` segment certificate for `Kissat.Src.Backbone.fns`. -/
 public theorem cert : SegCert deps Src.Backbone.fns Spec.Backbone.specs := by
   intro Γ hDeps hRows
@@ -122,22 +65,28 @@ public theorem cert : SegCert deps Src.Backbone.fns Spec.Backbone.specs := by
   have hBb := hDeps.right
   have hWm4Get := Spec.Float64.has_kissat_get_watermark4 hF64
   have hWm4Set := Spec.Float64.has_kissat_set_watermark4 hF64
-  have hAddTicks : Γ.Has "kissat_add_ticks" bbAddTicksSpec :=
-    Env.Sat.has hBb (.tail _ (.tail _ (.head _))) bbAddTicksSpec_xfree
   have hBacktrack : Γ.Has "kissat_backtrack" bbBacktrackSpec :=
-    Env.Sat.has hBb (.head _) bbBacktrackSpec_xfree
-  have hSearchProp : Γ.Has "kissat_search_propagate" bbSearchPropSpec :=
-    Env.Sat.has hBb (.tail _ (.tail _ (.tail _ (.head _)))) bbSearchPropSpec_xfree
-  have hFlushTrail : Γ.Has "kissat_flush_trail" bbFlushTrailSpec :=
-    Env.Sat.has hBb (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))) bbFlushTrailSpec_xfree
+    SpecTable.has_at hBb 0 rfl bbBacktrackSpec_xfree
   have hAssign : Γ.Has "kissat_assign_unit" bbAssignUnitSpec :=
-    Env.Sat.has hBb (.tail _ (.head _)) bbAssignUnitSpec_xfree
-  have hSched := has_kissat_schedule_backbone_candidates hRows
-  have hKeep := has_kissat_keep_backbone_candidates hRows
-  have hUnwind := has_kissat_backbone_backtrack hRows
-  have hProp := has_kissat_backbone_propagate hRows
-  have hAnalyze := has_kissat_backbone_analyze hRows
-  have hRound := has_kissat_backbone_round hRows
+    SpecTable.has_at hBb 1 rfl bbAssignUnitSpec_xfree
+  have hAddTicks : Γ.Has "kissat_add_ticks" bbAddTicksSpec :=
+    SpecTable.has_at hBb 2 rfl bbAddTicksSpec_xfree
+  have hSearchProp : Γ.Has "kissat_search_propagate" bbSearchPropSpec :=
+    SpecTable.has_at hBb 3 rfl bbSearchPropSpec_xfree
+  have hFlushTrail : Γ.Has "kissat_flush_trail" bbFlushTrailSpec :=
+    SpecTable.has_at hBb 4 rfl bbFlushTrailSpec_xfree
+  have hSched : Γ.Has "kissat_schedule_backbone_candidates" scheduleBackboneCandidatesSpec :=
+    SpecTable.has_at hRows 0 rfl (by xfree)
+  have hKeep : Γ.Has "kissat_keep_backbone_candidates" keepBackboneCandidatesSpec :=
+    SpecTable.has_at hRows 1 rfl (by xfree)
+  have hUnwind : Γ.Has "kissat_backbone_backtrack" backboneBacktrackSpec :=
+    SpecTable.has_at hRows 2 rfl (by xfree)
+  have hProp : Γ.Has "kissat_backbone_propagate" backbonePropagateSpec :=
+    SpecTable.has_at hRows 3 rfl (by xfree)
+  have hAnalyze : Γ.Has "kissat_backbone_analyze" backboneAnalyzeSpec :=
+    SpecTable.has_at hRows 4 rfl (by xfree)
+  have hRound : Γ.Has "kissat_backbone_round" backboneRoundSpec :=
+    SpecTable.has_at hRows 5 rfl (by xfree)
   unfold Src.Backbone.fns Spec.Backbone.specs
   exact
     ⟨ SpecEntry.Impl.of (kissat_schedule_backbone_candidates_wp Γ)
@@ -150,5 +99,8 @@ public theorem cert : SegCert deps Src.Backbone.fns Spec.Backbone.specs := by
         hAssign hSched hKeep hRound hWm4Get hWm4Set)
     , SpecEntry.Impl.of (kissat_count_watches_wp Γ)
     , ⟨⟩ ⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Backbone.fns, Spec.Backbone.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone

@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem tarjanPop_mem_open {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -312,7 +312,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                     have hj_lt : j.toNat < h.tmp_cnt.toNat := by
                       have hlt : j < h.tmp_cnt := by assumption
                       exact BitVec.lt_def.mp hlt
-                    have hj_idx : (j * 4#64).toNat / 4 = j.toNat := bv64_mul4_div4 j (by omega)
+                    have hj_idx : (j * 4#64).toNat / 4 = j.toNat := bv64_mul4_div4 (by omega)
                     have hj_idx' : j.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = j.toNat := by omega
                     have hj_scc : j.toNat < vs.work_stk1.length := by omega
                     let other := vs.work_stk1[j.toNat]'hj_scc
@@ -381,7 +381,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                                   have hrsz1 : (res_sz' + 1#64).toNat = res_sz'.toNat + 1 :=
                                     bv64_add1_toNat (by omega)
                                   have hpku : pku = units'.set res_sz'.toNat min_l := by
-                                    rw [pku_h, bv64_mul4_div4 res_sz' (by omega)]
+                                    rw [pku_h, bv64_mul4_div4 (by omega)]
                                   subst hpku; clear pku_h
                                   have hh2 :
                                       ((h.set_res_sz res_sz').set_inconsistent 0#64).set_res_sz
@@ -481,7 +481,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                                             bv64_add1_toNat (by omega)
                                           have hpku :
                                               pku = units'.set res_sz'.toNat (root_lit ^^^ 1#32) :=
-                                            by rw [pku_h, bv64_mul4_div4 res_sz' (by omega)]
+                                            by rw [pku_h, bv64_mul4_div4 (by omega)]
                                           subst hpku; clear pku_h
                                           have hh2 :
                                               ((h.set_res_sz res_sz').set_inconsistent
@@ -533,7 +533,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
         rw [Blocks.get_here]; dsimp only
         have hk_sub : (k - 1#64).toNat = k.toNat - 1 := bv64_sub1_toNat_of_pos (by omega)
         have hk_idx : ((k - 1#64) * 4#64).toNat / 4 = k.toNat - 1 := by
-          rw [bv64_mul4_div4 _ (by omega), hk_sub]
+          rw [bv64_mul4_div4 (by omega), hk_sub]
         have hk_scc : k.toNat - 1 < vs.work_stk1.length := by omega
         have hx_get : vs.work_stk1[((k - 1#64) * 4#64).toNat / 4]'(by rw [hk_idx]; exact hk_scc) =
             vs.work_stk1[k.toNat - 1]?.getD 0#32 := by

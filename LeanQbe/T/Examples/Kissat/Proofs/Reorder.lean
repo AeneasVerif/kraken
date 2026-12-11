@@ -11,10 +11,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_sift
-public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_impl
-public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder
 public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_sift
+import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder
 
 /-!
 # Canonical FrameCalc Certification Hub for `Reorder` (`Proofs.Reorder`)
@@ -30,6 +31,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reorder
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Reorder
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 
@@ -41,47 +43,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Reorder
     , ⟨"kissat_move_to_front", [i64, i32], [], Spec.Bump.moveToFrontSpec, true⟩ ] ++
     Spec.Heap.specs
 
-public theorem reorderSiftSpec_xfree : reorderSiftSpec.XFree := by xfree
-public theorem reorderImplSpec_xfree : reorderImplSpec.XFree := by xfree
-public theorem reorderSpec_xfree : reorderSpec.XFree := by xfree
-
 public theorem specs_nodup : (Spec.Reorder.specs.map SpecEntry.name).Nodup := by decide
 
 public theorem specs_noExit : Spec.Reorder.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Reorder.specs, e.spec.XFree := by
-  intro e he
-  simp only [Spec.Reorder.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl <;> xfree
-
 public theorem specs_sigs :
     Spec.Reorder.specs.map SpecEntry.sig = Src.Reorder.fns.map Fn.sig := by
   decide
-
-public theorem mem_kissat_reorder_sift :
-    ⟨"kissat_reorder_sift", [i64, i64, i64], [], reorderSiftSpec, true⟩ ∈
-      Spec.Reorder.specs := by
-  simp [Spec.Reorder.specs]
-
-public theorem mem_kissat_reorder_impl :
-    ⟨"kissat_reorder_impl", [i64], [i64], reorderImplSpec, true⟩ ∈ Spec.Reorder.specs := by
-  simp [Spec.Reorder.specs]
-
-public theorem mem_kissat_reorder :
-    ⟨"kissat_reorder", [i64, i64], [i64], reorderSpec, true⟩ ∈ Spec.Reorder.specs := by
-  simp [Spec.Reorder.specs]
-
-public theorem has_kissat_reorder_sift {Γ : Env} (h : Γ.Sat Spec.Reorder.specs) :
-    Γ.Has "kissat_reorder_sift" reorderSiftSpec :=
-  Env.Sat.has h mem_kissat_reorder_sift reorderSiftSpec_xfree
-
-public theorem has_kissat_reorder_impl {Γ : Env} (h : Γ.Sat Spec.Reorder.specs) :
-    Γ.Has "kissat_reorder_impl" reorderImplSpec :=
-  Env.Sat.has h mem_kissat_reorder_impl reorderImplSpec_xfree
-
-public theorem has_kissat_reorder {Γ : Env} (h : Γ.Sat Spec.Reorder.specs) :
-    Γ.Has "kissat_reorder" reorderSpec :=
-  Env.Sat.has h mem_kissat_reorder reorderSpec_xfree
 
 /-- Canonical `FrameCalc` segment certificate for `Kissat.Src.Reorder.fns`. -/
 public theorem cert : SegCert deps Src.Reorder.fns Spec.Reorder.specs := by
@@ -90,17 +58,22 @@ public theorem cert : SegCert deps Src.Reorder.fns Spec.Reorder.specs := by
   have hMul := Spec.Float64.has_f64u_mul hdeps.left.left.left
   have hArenaNext := Spec.Arena.has_kissat_arena_next hdeps.left.left.right
   have hRescale : Γ.Has "kissat_rescale_scores" rescaleScoresSpec :=
-    Env.Sat.has hdeps.left.right (List.Mem.head _) rescaleScoresSpec_xfree
+    SpecTable.has_at hdeps.left.right 0 rfl rescaleScoresSpec_xfree
   have hMtf : Γ.Has "kissat_move_to_front" Spec.Bump.moveToFrontSpec :=
-    Env.Sat.has hdeps.left.right (List.Mem.tail _ (List.Mem.head _)) (by xfree)
+    SpecTable.has_at hdeps.left.right 1 rfl (by xfree)
   have hHeapUp := Spec.Heap.has_kissat_bubble_up hdeps.right
-  have hSift := has_kissat_reorder_sift hrows
-  have hImpl := has_kissat_reorder_impl hrows
+  have hSift : Γ.Has "kissat_reorder_sift" reorderSiftSpec :=
+    SpecTable.has_at hrows 0 rfl (by xfree)
+  have hImpl : Γ.Has "kissat_reorder_impl" reorderImplSpec :=
+    SpecTable.has_at hrows 1 rfl (by xfree)
   unfold Src.Reorder.fns Spec.Reorder.specs
   exact ⟨SpecEntry.Impl.of (kissat_reorder_sift_wp Γ),
          SpecEntry.Impl.of
            (kissat_reorder_impl_wp hAdd hMul hArenaNext hRescale hHeapUp hSift hMtf),
          SpecEntry.Impl.of (kissat_reorder_wp Γ hImpl),
          ⟨⟩⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Reorder.fns, Spec.Reorder.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reorder

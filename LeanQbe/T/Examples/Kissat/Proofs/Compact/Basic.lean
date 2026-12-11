@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers for `Proofs.Compact` (`Proofs.Compact.Basic`)
@@ -94,11 +95,8 @@ public theorem bv32_bin_word_props {l : BitVec 32} (hl : l.toNat < 0x7FFFFFFF) :
 
 public theorem bv32_clear_shrk_rsn (hdr : BitVec 32) (hng : (hdr &&& 0x00080000#32) = 0#32) :
     let h' := hdr &&& ~~~(0x00800000#32 ||| 0x00200000#32)
-    (h' &&& 0x00800000#32) = 0#32 ∧ (h' &&& 0x00080000#32) = 0#32 := by
-  intro h'; simp only [h', BitVec.and_assoc]
-  constructor <;>
-    rw [show (~~~(0x00800000#32 ||| 0x00200000#32) &&& _ : BitVec 32) = _ from rfl] <;>
-    simp [hng]
+    (h' &&& 0x00800000#32) = 0#32 ∧ (h' &&& 0x00080000#32) = 0#32 :=
+  ⟨(Common.bv32_clear_shrk_rsn3 hdr hng).1, (Common.bv32_clear_shrk_rsn3 hdr hng).2.1⟩
 
 public theorem compactUnmapLit_div2 {inv : List (BitVec 32)} (l : Nat) :
     Examples.Kissat.Ref.compactUnmapLit inv l / 2 = (inv[l / 2]?.getD 0#32).toNat := by

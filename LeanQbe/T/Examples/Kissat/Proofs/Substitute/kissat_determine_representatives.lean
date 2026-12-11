@@ -42,7 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure TarjanInitPure (h0 : FullHdr) (vs0 vs : ArrVals) (i : Nat) : Prop where
   len : ArrLensOk h0 tarjanSccArrs vs
@@ -283,7 +283,7 @@ private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hc : idx < h0.cur_vars <<< 1#64 := by assumption
           have hlt := BitVec.lt_def.mp hc; rwa [hnl_eq] at hlt
         have hidx1 : (idx + 1#64).toNat = idx.toNat + 1 := bv64_add1_toNat (by omega)
-        have hidx_i : (idx * 4#64).toNat / 4 = idx.toNat := bv64_mul4_div4 idx (by omega)
+        have hidx_i : (idx * 4#64).toNat / 4 = idx.toNat := bv64_mul4_div4 (by omega)
         refine wp_join0
           (fun m4a => ∃ vs5, TarjanFillSetPure F_cur h0 h4 vs0 vsf vs4 vs5 idx.toNat ∧
             TarjanSccOpen F hp h0 h4 vs5 R m4a) ?_ ?_
@@ -400,7 +400,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
               have hc : i < h0.cur_vars <<< 1#64 := by assumption
               have hlt := BitVec.lt_def.mp hc; rwa [hnl_eq] at hlt
             have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
-            have hi_idx : (i * 4#64).toNat / 4 = i.toNat := bv64_mul4_div4 i (by omega)
+            have hi_idx : (i * 4#64).toNat / 4 = i.toNat := bv64_mul4_div4 (by omega)
             rename_i _ pk1 pk1_h _ _ _ pk2 pk2_h _ _ _ pk3 pk3_h _ hm3
             clear hml
             obtain ⟨hlen1, hinit1⟩ := tarjan_init_step hb0 hpi.len hi_lt hpi.init
@@ -488,7 +488,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                              hbase', hdfs'⟩, hmj⟩
                   intro Jskip hSkip
                   have hrt_i : (root * 4#64).toNat / 4 = root.toNat :=
-                    bv64_mul4_div4 root (by omega)
+                    bv64_mul4_div4 (by omega)
                   have hrt_i' : root.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = root.toNat := by omega
                   have hrt_d2 : (root >>> 1#64).toNat = root.toNat / 2 :=
                     tarjan_u64_ushr1_toNat root
