@@ -50,6 +50,17 @@ private theorem exit_nil_of_last_instr {p : Program} [l : WellFormedLayout p] {i
   directivesAtAddress_addrOf_length hne (by
     unfold Kraken.Layout.size; rw [hlast]; exact l.instrSize_pos (p.length - 1))
 
+/-- Local symbolic single-step tactic for `IsConstantTimeAt` instruction proofs:
+applies `stepCT_at_instr` at instruction index `k` and normalizes the decoded semantics and
+leakage events via a small fixed `dsimp only` head list (no `simp` bombs). -/
+local macro "kstep_ct " cfg:term:max prof:term:max k:term:max : tactic =>
+  `(tactic|
+    (refine stepCT_at_instr $cfg $prof (k := $k) rfl ?_
+     dsimp only [Instr.interp, Operation.interp, MachineData.setReg, MemExpr.eval,
+       ConstExpr.evalBranchTarget, ConstExpr.interp!, RegFile.get, RegFile.set,
+       Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Operation.isTaken,
+       Kraken.Effects.All, List.cons_append, List.nil_append]))
+
 /-! ## 1. Branchless Constant-Time Select (`ct_select_constant_time`) -/
 
 /-- Branchless constant-time conditional select (`a0 = if cond ≠ 0 then a else b`):
@@ -115,30 +126,12 @@ theorem ct_select_constant_time [l : WellFormedLayout ctSelect] (prof : CtProfil
     HasPubLeakAt.of_nil (fun _ => exit_nil_of_last_instr (by decide) rfl) fun _ s _ => ?_⟩
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm⟩
-  refine stepCT_at_instr .rv32im prof (k := 0) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.nil_append]
-  refine stepCT_at_instr .rv32im prof (k := 1) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append]
-  refine stepCT_at_instr .rv32im prof (k := 2) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append]
-  refine stepCT_at_instr .rv32im prof (k := 3) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, ConstExpr.interp!, Instr.leakEvents, Operation.leakEvents,
-    Operation.ctClass, List.cons_append, List.nil_append]
-  refine stepCT_at_instr .rv32im prof (k := 4) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append]
-  refine stepCT_at_instr .rv32im prof (k := 5) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append]
+  kstep_ct .rv32im prof 0
+  kstep_ct .rv32im prof 1
+  kstep_ct .rv32im prof 2
+  kstep_ct .rv32im prof 3
+  kstep_ct .rv32im prof 4
+  kstep_ct .rv32im prof 5
   exact Eventually.done _ ⟨rfl, ⟨ctSelect_arith x10 x11 x12, rfl⟩, rfl⟩
 
 /-- **Total Operational Noninterference for `ctSelect` (`ct_select_noninterference`, `<= std3`):**
@@ -244,28 +237,19 @@ theorem ct_swap_constant_time [l : WellFormedLayout ctSwap] (prof : CtProfile) :
     rw [Std.ExtHashMap.sep_comm (Eq (v1.At pa)) (Eq (v2.At pb)), Std.ExtHashMap.sep_assoc] at hmem
     exact hmem
   -- Step 0: lw t0, 0(a0)
-  refine stepCT_at_instr .rv32im prof (k := 0) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 0
   rw [hadd0 pa]
   rw [load_sep32 _ pa .W32 _ v1.toBytes (Eq (v2.At pb) ⋆ R) hmem_pa (UInt32.toBytes_length v1) hpa]
-  simp only [Kraken.Effects.All_require_read_access, MachineData.setReg, RegFile.set,
+  simp only [Kraken.Effects.All_require_read_access,
     bitvec32_ofInt_ofBytes_u32, BitVec.signExtend_eq]
   -- Step 1: lw t1, 0(a1)
-  refine stepCT_at_instr .rv32im prof (k := 1) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 1
   rw [hadd0 pb]
   rw [load_sep32 _ pb .W32 _ v2.toBytes (Eq (v1.At pa) ⋆ R) hmem_pb (UInt32.toBytes_length v2) hpb]
-  simp only [Kraken.Effects.All_require_read_access, MachineData.setReg, RegFile.set,
+  simp only [Kraken.Effects.All_require_read_access,
     bitvec32_ofInt_ofBytes_u32, BitVec.signExtend_eq]
   -- Step 2: sw t1, 0(a0)
-  refine stepCT_at_instr .rv32im prof (k := 2) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 2
   rw [hadd0 pa]
   rw [store_sep32 _ pa .W32 _ _ v1.toBytes (Eq (v2.At pb) ⋆ R) hmem_pa
     (UInt32.toBytes_length v1) hpa]
@@ -278,10 +262,7 @@ theorem ct_swap_constant_time [l : WellFormedLayout ctSwap] (prof : CtProfile) :
   have hmem1_pb : dm1 =⋆ Eq (v2.toBytes.At pb) ⋆ (Eq (v2.At pa) ⋆ R) := by
     rw [Std.ExtHashMap.sep_comm_l] at hmem1; exact hmem1
   -- Step 3: sw t0, 0(a1)
-  refine stepCT_at_instr .rv32im prof (k := 3) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.cons_append, List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 3
   rw [hadd0 pb]
   rw [store_sep32 _ pb .W32 _ _ v2.toBytes (Eq (v2.At pa) ⋆ R) hmem1_pb
     (UInt32.toBytes_length v2) hpb]
@@ -535,15 +516,9 @@ theorem ct_memequal_constant_time [l : WellFormedLayout ctMemequal] (prof : CtPr
   have haddr_done : ctMemequal.toExecutable.addrOf 12 = ctMemequal.toExecutable.addrOf 11 :=
     addrOf_succ_of_label (k := 11) rfl
   -- Step 0: addi t0, zero, 0
-  refine stepCT_at_instr .rv32im prof (k := 0) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 0
   -- Step 1: beq a2, zero, done
-  refine stepCT_at_instr .rv32im prof (k := 1) rfl ?_
-  dsimp only [Instr.interp, Operation.interp, ConstExpr.evalBranchTarget, ConstExpr.interp!,
-    RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-    Operation.isTaken, List.cons_append, List.nil_append, Kraken.Effects.All]
+  kstep_ct .rv32im prof 1
   by_cases hn0 : n = 0
   · subst hn0
     have hxs0 : xs = [] := List.eq_nil_of_length_eq_zero hxs_len
@@ -551,10 +526,7 @@ theorem ct_memequal_constant_time [l : WellFormedLayout ctMemequal] (prof : CtPr
     subst hxs0; subst hys0
     simp only [beq_self_eq_true, ↓reduceIte]
     rw [hlbl_done, ← haddr_done]
-    refine stepCT_at_instr .rv32im prof (k := 12) rfl ?_
-    dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-      RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-      List.cons_append, List.nil_append, Kraken.Effects.All]
+    kstep_ct .rv32im prof 12
     refine Eventually.done _ ⟨rfl, ⟨?_, rfl⟩, ?_⟩
     · change (if (0#32 + BitVec.setWidth 32 (Int64.toBitVec 0)).ult
           (BitVec.setWidth 32 (Int64.toBitVec 1)) then 1#32 else 0#32) =
@@ -617,48 +589,21 @@ theorem ct_memequal_constant_time [l : WellFormedLayout ctMemequal] (prof : CtPr
       let bx : UInt8 := xs[n - rem]'(by omega)
       let by_ : UInt8 := ys[n - rem]'(by omega)
       -- Step 3: lbu t1, 0(a0)
-      refine stepCT_at_instr .rv32im prof (k := 3) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
+      kstep_ct .rv32im prof 3
       rw [hx10, hadd0]
       rw [load_sep_byte _ _ _ [bx] Rx' hsep_x rfl]
-      simp only [Kraken.Effects.All_require_read_access, MachineData.setReg, RegFile.set,
-        ofInt8_ofBytes_singleton]
+      simp only [Kraken.Effects.All_require_read_access, ofInt8_ofBytes_singleton]
       -- Step 4: lbu t2, 0(a1)
-      refine stepCT_at_instr .rv32im prof (k := 4) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MemExpr.eval, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
+      kstep_ct .rv32im prof 4
       rw [hx11, hadd0]
       rw [load_sep_byte _ _ _ [by_] Ry' hsep_y rfl]
-      simp only [Kraken.Effects.All_require_read_access, MachineData.setReg, RegFile.set,
-        ofInt8_ofBytes_singleton]
-      -- Step 5: xor t1, t1, t2
-      refine stepCT_at_instr .rv32im prof (k := 5) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MachineData.setReg,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
-      -- Step 6: or t0, t0, t1
-      refine stepCT_at_instr .rv32im prof (k := 6) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MachineData.setReg,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
-      -- Step 7: addi a0, a0, 1
-      refine stepCT_at_instr .rv32im prof (k := 7) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
-      -- Step 8: addi a1, a1, 1
-      refine stepCT_at_instr .rv32im prof (k := 8) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
-      -- Step 9: addi a2, a2, -1
-      refine stepCT_at_instr .rv32im prof (k := 9) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Kraken.Effects.All]
+      simp only [Kraken.Effects.All_require_read_access, ofInt8_ofBytes_singleton]
+      -- Steps 5-9: xor, or, addi a0, addi a1, addi a2
+      kstep_ct .rv32im prof 5
+      kstep_ct .rv32im prof 6
+      kstep_ct .rv32im prof 7
+      kstep_ct .rv32im prof 8
+      kstep_ct .rv32im prof 9
       have hdec_a2 : y12 + BitVec.setWidth 32 (Int64.toBitVec (-1)) =
           BitVec.ofNat 32 (rem - 1) := by
         rw [hsub1, hx12]
@@ -667,10 +612,7 @@ theorem ct_memequal_constant_time [l : WellFormedLayout ctMemequal] (prof : CtPr
         omega
       rw [hdec_a2]
       -- Step 10: bne a2, zero, loop
-      refine stepCT_at_instr .rv32im prof (k := 10) rfl ?_
-      dsimp only [Instr.interp, Operation.interp, ConstExpr.evalBranchTarget, ConstExpr.interp!,
-        RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-        Operation.isTaken, Kraken.Effects.All]
+      kstep_ct .rv32im prof 10
       have hacc_next :
           (y5 ||| (bx.toBitVec.zeroExtend 32 ^^^ by_.toBitVec.zeroExtend 32) = 0#32) ↔
             ∀ j (hj : j < n - (rem - 1)),
@@ -690,10 +632,7 @@ theorem ct_memequal_constant_time [l : WellFormedLayout ctMemequal] (prof : CtPr
         simp only [Nat.sub_self, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
         rw [← haddr_done]
         -- Step 12: sltiu a0, t0, 1
-        refine stepCT_at_instr .rv32im prof (k := 12) rfl ?_
-        dsimp only [Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
-          RegFile.get, RegFile.set, Instr.leakEvents, Operation.leakEvents, Operation.ctClass,
-          Kraken.Effects.All]
+        kstep_ct .rv32im prof 12
         refine Eventually.done _ (.break ⟨rfl, ?_, rfl, ?_⟩)
         · dsimp only [Config.bits, Xlen.bits]
           have hult_eq : ∀ v : BitVec 32,
