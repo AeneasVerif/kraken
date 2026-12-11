@@ -18,6 +18,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _lean_lexer import (  # noqa: E402
+    strip_lean_code as strip_lean_comments_and_strings,
+)
 from lean_imports import (  # noqa: E402
     ARISCA_ARM_PFX,
     ARISCA_X64_PFX,
@@ -50,9 +53,44 @@ LEANQBE_MOD_PREFIXES: tuple[str, ...] = (
 DEF_MAIN_RE = re.compile(r"^(?:(?:public|private|protected|noncomputable)\s+)*def\s+main\b")
 
 
+def resolve_lake_cache_dir(
+    root: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the canonical unified `LAKE_CACHE_DIR` via `scripts/common.sh`."""
+    repo_root = SCRIPTS_DIR.parent if root is None else root
+    eff_home = Path.home() if home is None else home
+    sub_env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(eff_home),
+    }
+    if env is None:
+        sub_env.update(os.environ)
+        if home is not None:
+            sub_env["HOME"] = str(eff_home)
+    else:
+        sub_env["LEANQBE_NO_LEAN_PROBE"] = "1"
+        sub_env.update(env)
+    out = subprocess.check_output(
+        [
+            "bash",
+            "-c",
+            'source "$1"; leanqbe_resolve_lake_cache_dir "$2"',
+            "_",
+            str(SCRIPTS_DIR / "common.sh"),
+            str(repo_root),
+        ],
+        env=sub_env,
+        text=True,
+    ).strip()
+    return Path(out)
+
+
 def systemd_scope_available() -> bool:
     """Return True if `systemd-run --user --scope` works in this session."""
-    if shutil.which("systemd-run") is None:
+    if os.environ.get("CHECK_NO_SCOPE") == "1" or shutil.which("systemd-run") is None:
         return False
     return subprocess.run(
         ["systemd-run", "--user", "--scope", "true"], capture_output=True, check=False
@@ -379,69 +417,6 @@ def source_freshness_mtime(
         return (True, src_path.stat().st_mtime)
     except OSError:
         return (False, None)
-
-
-def strip_lean_comments_and_strings(src: str) -> str:
-    """Replace Lean comments (`-- ...`, nested `/- ... -/`) and string literals with spaces.
-
-    Preserves all newline characters and exact character offsets so line numbers remain
-    1-to-1 with the original source text.
-    """
-    n = len(src)
-    out: list[str] = []
-    i = 0
-    block_depth = 0
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                out.append(" ")
-                i += 1
-            continue
-        if ch == "/" and nxt == "-":
-            block_depth = 1
-            out.append("  ")
-            i += 2
-            continue
-        if ch == "-" and nxt == "-":
-            out.append("  ")
-            i += 2
-            while i < n and src[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        if ch == '"':
-            out.append(" ")
-            i += 1
-            while i < n:
-                c = src[i]
-                if c == "\\" and i + 1 < n:
-                    out.append(" ")
-                    out.append("\n" if src[i + 1] == "\n" else " ")
-                    i += 2
-                    continue
-                if c == '"':
-                    out.append(" ")
-                    i += 1
-                    break
-                out.append("\n" if c == "\n" else " ")
-                i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
 
 
 def ensure_worktree(
