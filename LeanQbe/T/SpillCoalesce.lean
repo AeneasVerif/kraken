@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.SpillEmit
+public import LeanQbe.T.BlockLayout
 
 /-!
 # Back-Edge Coalescing & Iterative Recoloring (`SpillCoalesce`)
@@ -1172,16 +1173,6 @@ def homeMasks {C : Type} (homeArr : Array (Home C)) (xs excl1 excl2 : List Nat) 
       | .vec v => (gm, vm ||| regBit v)
       | _ => (gm, vm)) (0, 0)
 
-def mergeSorted : Nat → List (Nat × Nat) → List (Nat × Nat) → List (Nat × Nat) →
-    List (Nat × Nat)
-  | 0, _, _, acc => acc.reverse
-  | _, [], ys, acc => acc.reverseAux ys
-  | _, xs, [], acc => acc.reverseAux xs
-  | fuel + 1, x :: xs, y :: ys, acc =>
-    if Nat.ble (y.1 + 1) x.1 || (Nat.beq x.1 y.1 && Nat.ble (x.2 + 1) y.2) then
-      mergeSorted fuel xs (y :: ys) (x :: acc)
-    else mergeSorted fuel (x :: xs) ys (y :: acc)
-
 def addAbiArgs (as : List (Option Nat)) (ids : List (Option (Sum Nat Nat))) (mult : Nat)
     (gAcc vAcc : List (Nat × Nat × Nat)) : List (Nat × Nat × Nat) × List (Nat × Nat × Nat) :=
   (as.zip ids).foldl (fun (ga, va) (ao, ido) =>
@@ -1243,15 +1234,9 @@ def loopBlocksScoped (bs : List (Nat × Nat × Tree)) : Trie Bool × Trie (List 
     if vis.contains l then (lps.insert l true, rch.insert l reach) else (lps, rch))
     (.empty, .empty)
 
-def sortByWeight (nv : Nat) (xs : List (Nat × Nat)) : List (Nat × Nat) :=
-  let rec pass : List (List (Nat × Nat)) → List (List (Nat × Nat))
-    | a :: b :: rest => mergeSorted (nv + 2) a b [] :: pass rest
-    | xss => xss
-  let rec go : Nat → List (List (Nat × Nat)) → List (Nat × Nat)
-    | _, [xs] => xs
-    | fuel + 1, xss@(_ :: _ :: _) => go fuel (pass xss)
-    | _, xss => xss.headD []
-  go (nv + 2) (xs.map (· :: []))
+def sortByWeight (_nv : Nat) (xs : List (Nat × Nat)) : List (Nat × Nat) :=
+  BlockLayout.mergeSort
+    (fun x y => Nat.ble (y.1 + 1) x.1 || (Nat.beq x.1 y.1 && Nat.ble (x.2 + 1) y.2)) xs
 
 def firstFreeSlotRange (k : Nat) (forb : List (Nat × Nat)) : Nat :=
   let rec go : Nat → Nat → Nat

@@ -5,6 +5,8 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.WP
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
+public import LeanQbe.T.PassEnvKit
+import LeanQbe.T.StepSimp
 
 /-!
 # Correctness of `copy`
@@ -143,35 +145,30 @@ theorem CopyGood.ofImm (ρ : CEnv) (bound : Nat) :
       trivial, trivial⟩
 
 /-- Context invariant for `copy_wp`: every entry in `G` has `CopyGood ρ bound`. -/
-def CGoodCtx (ρ : CEnv) (bound : Nat) (G : Ctx (CVal Val) Val) : Prop :=
-  ∀ p ∈ G, CopyGood ρ bound p.2.1 p.2.2
+abbrev CGoodCtx (ρ : CEnv) (bound : Nat) (G : Ctx (CVal Val) Val) : Prop :=
+  CtxPred (fun _ => CopyGood ρ bound) G
 
 theorem CGoodCtx.cons {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
     (hG : CGoodCtx ρ bound G) {t : Ty} {c : CVal Val t} {v : Val t}
     (hc : CopyGood ρ bound c v) :
-    CGoodCtx ρ bound (⟨t, c, v⟩ :: G)
-  | _, .head _ => hc
-  | _, .tail _ hp => hG _ hp
+    CGoodCtx ρ bound (⟨t, c, v⟩ :: G) :=
+  CtxPred.cons hc hG
 
 theorem CGoodCtx.upd_all {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
     (hG : CGoodCtx ρ bound G) {ts : List Ty} (xs : Tup Val ts) :
     CGoodCtx (cupdTup ρ bound xs) (bound + ts.length) G :=
-  fun p hp => (hG p hp).cupdTup xs
+  CtxPred.mono (fun h => h.cupdTup xs) hG
 
 theorem CGoodCtx.append {ρ : CEnv} {bound : Nat} {G₁ G₂ : Ctx (CVal Val) Val}
-    (h1 : CGoodCtx ρ bound G₁) (h2 : CGoodCtx ρ bound G₂) : CGoodCtx ρ bound (G₁ ++ G₂) := by
-  intro p hp
-  rcases List.mem_append.1 hp with hp | hp
-  · exact h1 p hp
-  · exact h2 p hp
+    (h1 : CGoodCtx ρ bound G₁) (h2 : CGoodCtx ρ bound G₂) : CGoodCtx ρ bound (G₁ ++ G₂) :=
+  CtxPred.append h1 h2
 
 theorem CGoodCtx.append_tup {ρ : CEnv} {bound : Nat} {G : Ctx (CVal Val) Val}
-    (hG : CGoodCtx ρ bound G) :
-    {ts : List Ty} → {cs : Tup (CVal Val) ts} → {xs : Tup Val ts} →
-    TRel (fun _ => CopyGood ρ bound) cs xs → CGoodCtx ρ bound (Tup.zip cs xs ++ G)
-  | [], (), (), .nil => hG
-  | _ :: _, (_, _), (_, _), .cons hc hs =>
-    (CGoodCtx.append_tup hG hs).cons hc
+    (hG : CGoodCtx ρ bound G)
+    {ts : List Ty} {cs : Tup (CVal Val) ts} {xs : Tup Val ts}
+    (hT : TRel (fun _ => CopyGood ρ bound) cs xs) :
+    CGoodCtx ρ bound (Tup.zip cs xs ++ G) :=
+  CtxPred.append_zip hT hG
 
 private theorem CGoodCtx.freshCVals_only (ρ : CEnv) :
     {ts : List Ty} → (xs : Tup Val ts) → (b : Nat) →
@@ -250,7 +247,7 @@ private theorem mkpairEmitStep_wp {ρ : CEnv} {b : Nat} {G : Ctx (CVal Val) Val}
     | .elim res => ∃ ys, P ys ∧ CGoodCtx ρ b (Tup.zip res ys ++ G)
     | .emit op' next' wrap =>
       op'.wp fun ys => P ys ∧ ∃ ρ', CGoodCtx ρ' next' (Tup.zip (wrap ys) ys ++ G) := by
-  dsimp only [mkpairEmitStep, Op.wp, op2, vals]; simp only [OpCode.wp_mkpair]
+  dsimp only [mkpairEmitStep]; simp only [t_step_simp]
   have hox : cx.out.val = vx := by cases cx; exact hcx.1
   have hoy : cy.out.val = vy := by cases cy; exact hcy.1
   rw [hox, hoy]

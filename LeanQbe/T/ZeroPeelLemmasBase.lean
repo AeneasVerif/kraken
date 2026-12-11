@@ -89,15 +89,8 @@ public theorem CtxTypes_pushTup {α : Type} {f : α → Type} :
 /-- Well-typed variable `i` yields a typing entry in `listGet?`. -/
 public theorem checkArg_listGet?_some {G : List Ty} {t : Ty} {i : Nat}
     (h : checkArg G t (.var i) = true) :
-    listGet? G i = some t := by
-  dsimp only [checkArg] at h
-  cases hg : listGet? G i with
-  | none => simp [hg] at h
-  | some t' =>
-    simp only [hg] at h
-    cases hEq : tyDecEq t' t with
-    | isFalse => simp [hEq] at h
-    | isTrue ht => subst ht; rfl
+    listGet? G i = some t :=
+  PassFlatKit.checkArg_var_iff.mp h
 
 /-- Well-typed variable remains well-typed under right context weakening. -/
 public theorem checkArg_append_left {G1 G2 : List Ty} {t : Ty} {i : Nat}

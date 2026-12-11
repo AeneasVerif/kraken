@@ -4,7 +4,7 @@ public import LeanQbe.T.Licm
 public import LeanQbe.T.GvnLemmas
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Legal
-import LeanQbe.T.PassFlatKit
+public import LeanQbe.T.PassFlatKit
 import LeanQbe.T.LegalPassKit
 
 /-!
@@ -22,53 +22,44 @@ public section
 
 namespace LeanQbe.T
 
+open PassFlatKit (listGet?_map listGet?_some_of_lt listGet?_lt_length castTy_self castListTy_self
+  find?_insert_lt)
+
 theorem castTy_some_eq {V : Ty → Type} :
     {t' t : Ty} → {v : V t'} → {v' : V t} →
     castTy t' t v = some v' → ∃ h : t' = t, h ▸ v = v' :=
   PassFlatKit.castTy_some_eq
 
+theorem envInsertTup_eq_flat {V : Ty → Type} :
+    {ts : List Ty} → (env : VEnv V) → (b : Nat) → (xs : Tup V ts) →
+      envInsertTup env b xs = PassFlatKit.flatEnvInsertTup env b xs
+  | [], _, _, () => rfl
+  | _ :: _, env, b, (x, xs) => envInsertTup_eq_flat (env.insert b ⟨_, x⟩) (b + 1) xs
+
 section
 variable {V₁ V₂ : Ty → Type}
 
 /-- Pointwise relational correspondence between two lexical `VEnv` tries under `G'`. -/
-def EnvRel (G' : Ctx V₁ V₂) (env₁ : VEnv V₁) (env₂ : VEnv V₂) : Prop :=
-  ∀ lvl : Nat, ORel (fun p q => ∃ t v₁ v₂, p = ⟨t, v₁⟩ ∧ q = ⟨t, v₂⟩ ∧ ⟨t, v₁, v₂⟩ ∈ G')
-    (env₁.find? lvl) (env₂.find? lvl)
+abbrev EnvRel (G' : Ctx V₁ V₂) (env₁ : VEnv V₁) (env₂ : VEnv V₂) : Prop :=
+  PassFlatKit.TrieEnvRel G' env₁ env₂
 
-theorem EnvRel.empty {G' : Ctx V₁ V₂} : EnvRel G' .empty .empty := fun _ => trivial
+theorem EnvRel.empty {G' : Ctx V₁ V₂} : EnvRel G' .empty .empty :=
+  PassFlatKit.TrieEnvRel.empty
 
 theorem EnvRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
-    {env₁ : VEnv V₁} {env₂ : VEnv V₂} (hE : EnvRel G₁ env₁ env₂) : EnvRel G₂ env₁ env₂ := by
-  intro lvl
-  have hl := hE lvl
-  cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl <;>
-    simp only [ORel] at hl ⊢
-  rcases hl with ⟨t, v₁, v₂, rfl, rfl, hm⟩
-  exact ⟨t, v₁, v₂, rfl, rfl, hsub _ hm⟩
+    {env₁ : VEnv V₁} {env₂ : VEnv V₂} (hE : EnvRel G₁ env₁ env₂) : EnvRel G₂ env₁ env₂ :=
+  PassFlatKit.TrieEnvRel.weaken hsub hE
 
 theorem EnvRel.insert {G' : Ctx V₁ V₂} {env₁ : VEnv V₁} {env₂ : VEnv V₂}
     (hE : EnvRel G' env₁ env₂) (b : Nat) {t : Ty} {v₁ : V₁ t} {v₂ : V₂ t}
-    (hm : ⟨t, v₁, v₂⟩ ∈ G') : EnvRel G' (env₁.insert b ⟨t, v₁⟩) (env₂.insert b ⟨t, v₂⟩) := by
-  intro lvl
-  by_cases h : lvl = b
-  · subst h; simp only [Trie.find?_insert_self, ORel]; exact ⟨t, v₁, v₂, rfl, rfl, hm⟩
-  · simp only [Trie.find?_insert_ne _ _ h]; exact hE lvl
-
-private theorem envRel_insertTup_aux {G' : Ctx V₁ V₂} :
-    {ts : List Ty} → {xs₁ : Tup V₁ ts} → {xs₂ : Tup V₂ ts} →
-    {env₁ : VEnv V₁} → {env₂ : VEnv V₂} → (b : Nat) →
-    (∀ p ∈ Tup.zip xs₁ xs₂, p ∈ G') →
-    EnvRel G' env₁ env₂ → EnvRel G' (envInsertTup env₁ b xs₁) (envInsertTup env₂ b xs₂)
-  | [], (), (), _, _, _, _, hE => hE
-  | _ :: _, (_, _), (_, _), _, _, b, hsub, hE =>
-    envRel_insertTup_aux (b + 1) (fun _ hp => hsub _ (List.mem_cons_of_mem _ hp))
-      (hE.insert b (hsub _ List.mem_cons_self))
+    (hm : ⟨t, v₁, v₂⟩ ∈ G') : EnvRel G' (env₁.insert b ⟨t, v₁⟩) (env₂.insert b ⟨t, v₂⟩) :=
+  PassFlatKit.TrieEnvRel.insert hE b hm
 
 theorem EnvRel.insertTup {G' : Ctx V₁ V₂} {env₁ : VEnv V₁} {env₂ : VEnv V₂}
     (hE : EnvRel G' env₁ env₂) {ts : List Ty} (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts) (b : Nat) :
-    EnvRel (Tup.zip xs₁ xs₂ ++ G') (envInsertTup env₁ b xs₁) (envInsertTup env₂ b xs₂) :=
-  envRel_insertTup_aux b (fun _ hp => List.mem_append_left G' hp)
-    (hE.weaken fun _ hp => List.mem_append_right _ hp)
+    EnvRel (Tup.zip xs₁ xs₂ ++ G') (envInsertTup env₁ b xs₁) (envInsertTup env₂ b xs₂) := by
+  rw [envInsertTup_eq_flat, envInsertTup_eq_flat]
+  exact PassFlatKit.TrieEnvRel.insertTup hE xs₁ xs₂ b
 
 theorem resolveArg_rel {G' : Ctx V₁ V₂} {env₁ : VEnv V₁} {env₂ : VEnv V₂}
     (hE : EnvRel G' env₁ env₂) {t : Ty} (a : Arg K t) :
@@ -513,20 +504,18 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     cases hop with
     | mk code _ =>
-      dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-      dsimp only [roSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+      dsimp only [roSweep]; simp only [t_step_simp] at hsupp ⊢
       exact ⟨hsupp.1,
         ih (Tup.levels ts nv₁) (Tup.levels ts nv₂) (b + ts.length) _ _
           (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 (RoPlan.supports_node1 hplan)⟩
   | roAddr _ _ ih =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp
-    dsimp only [roSweep, toTFlat, TFlat.supportsSource]
+    dsimp only [roSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ih nv₁ nv₂ (b + 1) _ _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp
       (RoPlan.supports_node1 hplan)
   | @load _ _ t _ _ k₁ k₂ _ _ ih =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+    simp only [t_step_simp] at hsupp
     rw [roSweep_load]
     cases plan with
     | fwdLoad lvl kPlan =>
@@ -534,7 +523,7 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       dsimp only
       cases env.find? lvl with
       | none =>
-        dsimp only [toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+        simp only [t_step_simp]
         exact ⟨hsupp.1, ih nv₁ nv₂ (b + 1) _ kPlan (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp.2 hplan⟩
       | some p =>
         rcases p with ⟨t', v⟩
@@ -543,30 +532,28 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
         · next heq =>
           subst heq
           exact ih nv₁ v b env kPlan (nv₁ + 1) nl₁ nv₂ nl₂ hsupp.2 hplan
-        · dsimp only [toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+        · simp only [t_step_simp]
           exact ⟨hsupp.1, ih nv₁ nv₂ (b + 1) _ kPlan (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp.2 hplan⟩
     | _ =>
-      dsimp only [toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+      simp only [t_step_simp]
       exact ⟨hsupp.1,
         ih nv₁ nv₂ (b + 1) _ _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp.2 (RoPlan.supports_node1 hplan)⟩
   | store _ _ _ ih =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-    dsimp only [roSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+    dsimp only [roSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ⟨hsupp.1, ih b env _ nv₁ nl₁ nv₂ nl₂ hsupp.2 (RoPlan.supports_node1 hplan)⟩
-  | call f _ _ ih =>
+  | call _ _ _ ih =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
-    dsimp only [roSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
+    dsimp only [roSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ⟨hsupp.1,
       ih (Tup.levels _ nv₁) (Tup.levels _ nv₂) (b + _) _ _
         (nv₁ + _) nl₁ (nv₂ + _) nl₂ hsupp.2 (RoPlan.supports_node1 hplan)⟩
   | callTable _ _ _ _ _ =>
     intro _ _ _ _ _ _ _ hsupp _
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; cases hsupp
+    dsimp only [toTFlat] at hsupp; simp only [t_step_simp] at hsupp; cases hsupp
   | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+    simp only [t_step_simp] at hsupp
     have hp2 :
         let p := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
         p.1.supports target = true ∧ p.2.supports target = true := by
@@ -576,14 +563,14 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       · exact ⟨trivial, trivial⟩
       · exact hplan
       · exact ⟨trivial, trivial⟩
-    dsimp only [roSweep, toTFlat, TFlat.supportsSource]; simp only [Bool.and_eq_true]
-    exact ⟨⟨hsupp.1.1,
-      ihb nv₁ nv₂ 0 0 (b + 1) _ _ (nv₁ + 1) 1 (nv₂ + 1) 1 hsupp.1.2 hp2.1⟩,
+    dsimp only [roSweep]; simp only [t_step_simp]
+    exact ⟨hsupp.1,
+      ihb nv₁ nv₂ 0 0 (b + 1) _ _ (nv₁ + 1) 1 (nv₂ + 1) 1 hsupp.2.1 hp2.1,
       ihk (Tup.levels ts nv₁) (Tup.levels ts nv₂) (b + ts.length) _ _
-        (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2 hp2.2⟩
+        (nv₁ + ts.length) nl₁ (nv₂ + ts.length) nl₂ hsupp.2.2 hp2.2⟩
   | jnz _ _ _ iht ihe =>
     intro b env plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
-    dsimp only [toTFlat, TFlat.supportsSource] at hsupp; simp only [Bool.and_eq_true] at hsupp
+    simp only [t_step_simp] at hsupp
     have hp2 :
         let p := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
         p.1.supports target = true ∧ p.2.supports target = true := by
@@ -593,8 +580,7 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
       · exact ⟨trivial, trivial⟩
       · exact hplan
       · exact ⟨trivial, trivial⟩
-    dsimp only [roSweep, toTFlat, TFlat.supportsSource]
-    rw [Bool.and_eq_true]
+    dsimp only [roSweep]; simp only [t_step_simp]
     exact ⟨iht b env _ nv₁ nl₁ nv₂ nl₂ hsupp.1 hp2.1,
            ihe b env _ nv₁ nl₁ nv₂ nl₂ hsupp.2 hp2.2⟩
   | jump _ _ => intro _ _ _ _ _ _ _ hsupp _; exact hsupp
@@ -640,43 +626,26 @@ private theorem roSweep_supportsSource (target : LegalTarget) {rs : List Ty}
 
 /-! ## `roSweep` weakest-precondition soundness (`roSweep_denote_wp`) -/
 
-private def EnvBound (next : Nat) (env : VEnv Val) : Prop :=
-  ∀ lvl p, env.find? lvl = some p → lvl < next
+private abbrev EnvBound (next : Nat) (env : VEnv Val) : Prop :=
+  PassFlatKit.TrieEnvBound next env
 
 private theorem EnvBound.empty (next : Nat) : EnvBound next .empty :=
-  fun _ _ h => nomatch h
+  PassFlatKit.TrieEnvBound.empty next
 
 private theorem EnvBound.insert_fresh {next : Nat} {env : VEnv Val}
     (hb : EnvBound next env) {t : Ty} (v : Val t) :
-    EnvBound (next + 1) (env.insert next ⟨t, v⟩) := by
-  intro lvl p hf
-  rw [Trie.find?_insert] at hf
-  split at hf
-  · subst_vars; omega
-  · exact Nat.lt_succ_of_lt (hb lvl p hf)
+    EnvBound (next + 1) (env.insert next ⟨t, v⟩) :=
+  PassFlatKit.TrieEnvBound.insert_fresh hb v
 
-private theorem EnvBound.insertTup {next : Nat} {env : VEnv Val} (hb : EnvBound next env) :
-    {ts : List Ty} → (xs : Tup Val ts) → EnvBound (next + ts.length) (envInsertTup env next xs)
-  | [], () => hb
-  | _ :: ts, (x, xs) => by
-    dsimp only [envInsertTup]; simp only [List.length_cons]
-    have h1 := (hb.insert_fresh x).insertTup xs
-    rwa [show next + 1 + ts.length = next + (ts.length + 1) by omega] at h1
+private theorem EnvBound.insertTup {next : Nat} {env : VEnv Val} (hb : EnvBound next env)
+    {ts : List Ty} (xs : Tup Val ts) :
+    EnvBound (next + ts.length) (envInsertTup env next xs) := by
+  rw [envInsertTup_eq_flat]; exact PassFlatKit.TrieEnvBound.insertTup hb xs
 
-private theorem find?_insert_lt {α : Type} {env : Trie α} {lvl next : Nat} {v : α}
-    (hlt : lvl < next) : (env.insert next v).find? lvl = env.find? lvl := by
-  rw [Trie.find?_insert]
-  split
-  · next heq => omega
-  · rfl
-
-private theorem find?_insertTup_lt {env : VEnv Val} :
-    {ts : List Ty} → (xs : Tup Val ts) → (next lvl : Nat) → lvl < next →
-    (envInsertTup env next xs).find? lvl = env.find? lvl
-  | [], (), _, _, _ => rfl
-  | _ :: _, (x, xs), next, lvl, hlt => by
-    dsimp only [envInsertTup]
-    rw [find?_insertTup_lt xs (next + 1) lvl (by omega), find?_insert_lt hlt]
+private theorem find?_insertTup_lt {env : VEnv Val}
+    {ts : List Ty} (xs : Tup Val ts) (next lvl : Nat) (hlt : lvl < next) :
+    (envInsertTup env next xs).find? lvl = env.find? lvl := by
+  rw [envInsertTup_eq_flat]; exact PassFlatKit.find?_flatEnvInsertTup_lt xs next lvl hlt
 
 private def EnvVsMatch (next : Nat) (vs : List ((t : Ty) × Val t))
     (envK : List Nat) (envV : VEnv Val) : Prop :=
@@ -725,19 +694,6 @@ private theorem EnvVsMatch.push {next : Nat} {vs : List ((t : Ty) × Val t)}
     simp only [List.length_cons]
     have h1 := EnvVsMatch.push (next := next + 1) xs (hm.cons_fresh x)
     rwa [show next + 1 + ts.length = next + (ts.length + 1) by omega] at h1
-
-private theorem listGet?_map {α β : Type} (f : α → β) :
-    (xs : List α) → (idx : Nat) → listGet? (xs.map f) idx = (listGet? xs idx).map f
-  | [], idx => by cases idx <;> rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, idx + 1 => listGet?_map f xs idx
-
-private theorem castTy_self {V : Ty → Type} : (t : Ty) → (v : V t) → castTy t t v = some v :=
-  PassFlatKit.castTy_self
-
-private theorem castListTy_self {L : List Ty → Type} (ts : List Ty) (l : L ts) :
-    castListTy ts ts l = some l :=
-  PassFlatKit.castListTy_self ts l
 
 private def ScanRel (next : Nat) (vs : List ((t : Ty) × Val t))
     (senv : List (Option Nat)) (envV : VEnv Val) : Prop :=
@@ -1423,20 +1379,6 @@ private theorem lsSafeB_push_group_aux {rs : List Ty} {sig₀ : List (List Ty)}
       intro lo hi h; exact (Bool.and_eq_true _ _ ▸ hmc lo hi h).2
     exact ⟨LsSafe.push_group_blk cleanGroup Js_out hSafe hm_clean hnj_b hmc_b hCleanB hCleanDef,
       lsSafeB_push_group_aux cleanGroup Js_out hSafe hm_clean hCleanB hCleanDef bs hnj_bs hmc_bs⟩
-
-private theorem listGet?_some_of_lt {α : Type} :
-    {xs : List α} → {idx : Nat} → idx < xs.length → ∃ x, listGet? xs idx = some x
-  | [], idx, hlt => by simp only [List.length_nil] at hlt; omega
-  | x :: _, 0, _ => ⟨x, rfl⟩
-  | _ :: xs, idx + 1, hlt => by
-    simp only [List.length_cons] at hlt
-    exact listGet?_some_of_lt (xs := xs) (idx := idx) (by omega)
-
-private theorem listGet?_lt_length {α : Type} :
-    {xs : List α} → {idx : Nat} → {x : α} → listGet? xs idx = some x → idx < xs.length
-  | [], idx, _, h => by cases idx <;> cases h
-  | _ :: _, 0, _, _ => Nat.zero_lt_succ _
-  | _ :: xs, idx + 1, _, h => Nat.succ_lt_succ (listGet?_lt_length h)
 
 private theorem EvalHoists.len {m : Mem 64} :
     {hs : List HoistLoad} → {n0 n1 : Nat} → {e0 e1 : VEnv Val} →

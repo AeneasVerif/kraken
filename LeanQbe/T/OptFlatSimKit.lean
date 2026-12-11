@@ -32,10 +32,8 @@ public section
 /-! ## 1. List, Tuple, and Context Bridge Lemmas -/
 
 theorem listGet?_append_self {α : Type} (l₁ : List α) (x : α) (l₂ : List α) :
-    listGet? (l₁ ++ x :: l₂) l₁.length = some x := by
-  have h := PassFlatKit.listGet?_append_right l₁ (ys := x :: l₂) 0
-  dsimp only [listGet?] at h
-  simpa only [Nat.add_zero] using h
+    listGet? (l₁ ++ x :: l₂) l₁.length = some x :=
+  PassFlatKit.listGet?_append_self l₁ x l₂
 
 theorem tupFreshWith_const_eq_mkFreshTup {W : Ty → Type}
     (f : {t : Ty} → K t → Nat → W t) (mkW : (t : Ty) → Nat → Nat → W t)
