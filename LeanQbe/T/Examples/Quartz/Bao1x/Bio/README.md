@@ -1,13 +1,15 @@
 # Baochip-1x BIO (`bio_bdma`) Subsystem Verification
 
-**Status: in progress.** Only the S0 scaffold — the non-public netlist placeholder, Tier-0
-artifact pins ([`Netlist/BioArtifacts.lean`](Netlist/BioArtifacts.lean)), Tier-1 fail-closed loader
-([`tier1/Bao1xBioNetlist/BioNetlistLocate.lean`](../../../../../../tier1/Bao1xBioNetlist/BioNetlistLocate.lean)),
-confidentiality commit guard
-([`scripts/check_bio_netlist_placeholder.sh`](../../../../../../scripts/check_bio_netlist_placeholder.sh)),
-and provenance documentation — is currently in place. No Quartz hardware models, netlist CEC
-theorems, ISA refinement theorems, datasheet theorems, or live silicon theorems are claimed here
-yet; subsequent workstreams will add them as they land.
+**Status: in progress.** Wave 1 workstreams **S0** (netlist placeholder, `BioArtifacts`, Tier-1
+`BioNetlistLocate`, confidentiality guard `scripts/check_bio_netlist_placeholder.sh`), **S1**
+(`BioCells` 130-cell library, `BioCellAudit`, Tier-1 `BioElab`/`BioCensus`/`BioCellLiveAudit`),
+**S2** (`RegFifo`, `PioDivider`, `CdcBlinded`, `ImemRam`), **S3** (`PicoRegsBio`, `PicoFastMul`),
+**S6b** (`Axil/Types`, `Axil/CdcRd`, `Axil/CdcWr`, `Axil/Cdc`, `Axil/Filter`), and **S8**
+(`Prims` and the 8 `Glue/*` blocks) have merged on `andreser/experimental/lqbewip`. Remaining
+Wave 1 workstreams (S4 PicoRV32 core, S5 SFR bank, S6a core-side AXI-Lite fabric, S7 `BioMachine`
+ISA spec, S9 multiplier spike, S12 pipeline generalization) and Waves 2–3 (top-level `qBioBdma`
+composition, module/whole-block CEC, ISA refinement, datasheet, end-to-end, and live silicon
+theorems) are in progress.
 
 ## 1. Subsystem overview
 
