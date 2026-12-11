@@ -163,64 +163,67 @@ def optStage1Par (P : Prog) (costs : Array Nat) (rawSlices : Array (Array Instr)
 
 /-- Parallel Stage 2 (`cleanFnSlice0Mapped`) over `Fin nFns`. -/
 def optStage2Par (nFns : Nat) (costs : Array Nat) (fns1 : Array FnInfo)
-    (slices1 : Array (Array Instr)) (workers threshold : Nat) :
+    (slices1 : Array (Array Instr)) (truncSt4 : Bool) (workers threshold : Nat) :
     Array (Array Instr × Array (Option Nat)) :=
   let mk2 : Fin nFns → FnInfo × Array Instr := fun i =>
     (cloneFnInfoOpt (fns1.getD i.1 default), slices1.getD i.1 #[])
   let w2 : Unit → { f : FnInfo × Array Instr → Array Instr × Array (Option Nat) //
-      ∀ i : Fin nFns, f (mk2 i) = optStage2Fn nFns fns1 slices1 i } := fun () =>
+      ∀ i : Fin nFns, f (mk2 i) = optStage2Fn nFns fns1 slices1 truncSt4 i } := fun () =>
     let fnsL := fns1.map cloneFnInfoOpt
     have hF : fnsL = fns1 := map_cloneFnInfoOpt_eq fns1
-    ⟨fun p => cleanFnSlice0Mapped fnsL (cloneFnInfoOpt p.1) p.2,
+    ⟨fun p => cleanFnSlice0Mapped fnsL (cloneFnInfoOpt p.1) p.2 truncSt4,
      fun i => by simp [hF, mk2, optStage2Fn, cloneFnInfoOpt_eq]⟩
-  (parEvalFinLptOpt workers threshold costs nFns (optStage2Fn nFns fns1 slices1) mk2 w2).1
+  (parEvalFinLptOpt workers threshold costs nFns (optStage2Fn nFns fns1 slices1 truncSt4) mk2 w2).1
 
 /-- Parallel Stage 3a (`foldAmodeSliceRaw`) over `Fin nFns`. -/
 def optStage3aPar (nFns : Nat) (costs : Array Nat) (P2 : Prog)
-    (slices2 : Array (Array Instr)) (prot : Array (Array Bool)) (wholeFn : Array Bool)
+    (slices2 : Array (Array Instr)) (prot joins2 : Array (Array Bool)) (wholeFn : Array Bool)
     (truncSt4 : Bool) (workers threshold : Nat) : Array (Array Instr × Bool × TruncSt4Stats) :=
-  let mk3a : Fin nFns → FnInfo × Array Instr × Array Bool × Bool := fun i =>
+  let mk3a : Fin nFns → FnInfo × Array Instr × Array Bool × Array Bool × Bool := fun i =>
     (cloneFnInfoOpt (P2.fns.getD i.1 default), slices2.getD i.1 #[],
-     prot.getD i.1 #[], wholeFn.getD i.1 false)
-  let w3a : Unit → { f : FnInfo × Array Instr × Array Bool × Bool →
+     prot.getD i.1 #[], joins2.getD i.1 #[], wholeFn.getD i.1 false)
+  let w3a : Unit → { f : FnInfo × Array Instr × Array Bool × Array Bool × Bool →
       Array Instr × Bool × TruncSt4Stats //
-      ∀ i : Fin nFns, f (mk3a i) = optStage3aFn nFns P2 slices2 prot wholeFn truncSt4 i } :=
+      ∀ i : Fin nFns, f (mk3a i) =
+        optStage3aFn nFns P2 slices2 prot joins2 wholeFn truncSt4 i } :=
     fun () =>
       let fnsL := P2.fns.map cloneFnInfoOpt
       have hF : fnsL = P2.fns := map_cloneFnInfoOpt_eq P2.fns
       ⟨fun p =>
         let fn2 := cloneFnInfoOpt p.1
         let sl2 := p.2.1
-        if p.2.2.2 then (sl2, false, {})
+        if p.2.2.2.2 then (sl2, false, {})
         else
           let sl2Glob := remapFnSlice sl2 0 fn2.entry.toNat
-          let (foldedGlob, chg, st) := foldAmodeSliceRaw fnsL fn2 sl2Glob p.2.2.1 truncSt4
+          let (foldedGlob, chg, st) :=
+            foldAmodeSliceRaw fnsL fn2 sl2Glob p.2.2.1 truncSt4 p.2.2.2.1
           if chg then (remapFnSlice foldedGlob fn2.entry.toNat 0, true, st) else (sl2, false, {}),
        fun i => by simp [hF, mk3a, optStage3aFn, cloneFnInfoOpt_eq]⟩
   (parEvalFinLptOpt workers threshold costs nFns
-    (optStage3aFn nFns P2 slices2 prot wholeFn truncSt4) mk3a w3a).1
+    (optStage3aFn nFns P2 slices2 prot joins2 wholeFn truncSt4) mk3a w3a).1
 
-/-- Parallel Stage 3b (`elimDeadSlice3Mapped`) over `Fin nFns`. -/
+/-- Parallel Stage 3b (`peepholeScalar` + `elimDeadSlice3Mapped`) over `Fin nFns`. -/
 def optStage3bPar (nFns : Nat) (costs : Array Nat) (P2 : Prog)
-    (slices3Fold : Array (Array Instr)) (prot : Array (Array Bool)) (wholeFn : Array Bool)
+    (slices3Fold : Array (Array Instr)) (prot joins2 : Array (Array Bool)) (wholeFn : Array Bool)
     (truncSt4 : Bool) (workers threshold : Nat) : Array (Array Instr × Array (Option Nat)) :=
-  let mk3b : Fin nFns → FnInfo × Array Instr × Array Bool × Bool := fun i =>
+  let mk3b : Fin nFns → FnInfo × Array Instr × Array Bool × Array Bool × Bool := fun i =>
     (cloneFnInfoOpt (P2.fns.getD i.1 default), slices3Fold.getD i.1 #[],
-     prot.getD i.1 #[], wholeFn.getD i.1 false)
-  let w3b : Unit → { f : FnInfo × Array Instr × Array Bool × Bool →
+     prot.getD i.1 #[], joins2.getD i.1 #[], wholeFn.getD i.1 false)
+  let w3b : Unit → { f : FnInfo × Array Instr × Array Bool × Array Bool × Bool →
       Array Instr × Array (Option Nat) //
-      ∀ i : Fin nFns, f (mk3b i) = optStage3bFn nFns P2 slices3Fold prot wholeFn truncSt4 i } :=
+      ∀ i : Fin nFns, f (mk3b i) =
+        optStage3bFn nFns P2 slices3Fold prot joins2 wholeFn truncSt4 i } :=
     fun () =>
       let fnsL := P2.fns.map cloneFnInfoOpt
       have hF : fnsL = P2.fns := map_cloneFnInfoOpt_eq P2.fns
       ⟨fun p =>
         let fn2 := cloneFnInfoOpt p.1
         let sl := p.2.1
-        if p.2.2.2 then (sl, idOptMap sl.size)
-        else elimDeadSlice3Mapped fnsL fn2 sl p.2.2.1 truncSt4,
+        if p.2.2.2.2 then (sl, idOptMap sl.size)
+        else optStage3bBody fnsL fn2 sl p.2.2.1 p.2.2.2.1 truncSt4,
        fun i => by simp [hF, mk3b, optStage3bFn, cloneFnInfoOpt_eq]⟩
   (parEvalFinLptOpt workers threshold costs nFns
-    (optStage3bFn nFns P2 slices3Fold prot wholeFn truncSt4) mk3b w3b).1
+    (optStage3bFn nFns P2 slices3Fold prot joins2 wholeFn truncSt4) mk3b w3b).1
 
 /-- Parallel Stage 4 (`buildFnOptCert`) over `Fin P.fns.size`. -/
 def optStageCertPar (P : Prog) (costs : Array Nat) (rawSlices : Array (Array Instr))
@@ -228,7 +231,7 @@ def optStageCertPar (P : Prog) (costs : Array Nat) (rawSlices : Array (Array Ins
     (hSlice : ∀ i : Fin P.fns.size,
       rawSlices[i.1]'(Nat.lt_of_lt_of_eq i.2 hRaw.symm) = extractSlice P.code P.fns[i.1])
     (slices3 : Array (Array Instr)) (maps1 maps2 maps3 : Array (Array (Option Nat)))
-    (workers threshold : Nat) : Array FnOptCert :=
+    (truncSt4 : Bool) (workers threshold : Nat) : Array FnOptCert :=
   let mkCert : Fin P.fns.size → FnInfo × Array Instr × Array Instr × Array (Option Nat) := fun i =>
     let fn := P.fns[i.1]
     let src0 := rebaseSlice0 fn.entry.toNat fn.codeLen.toNat
@@ -239,14 +242,15 @@ def optStageCertPar (P : Prog) (costs : Array Nat) (rawSlices : Array (Array Ins
       (maps3.getD i.1 #[])
     (cloneFnInfoOpt fn, src0, dst0, fullMap)
   let wCert : Unit → { f : FnInfo × Array Instr × Array Instr × Array (Option Nat) → FnOptCert //
-      ∀ i : Fin P.fns.size, f (mkCert i) = optStageCertFn P slices3 maps1 maps2 maps3 i } :=
+      ∀ i : Fin P.fns.size, f (mkCert i) =
+        optStageCertFn P slices3 maps1 maps2 maps3 truncSt4 i } :=
     fun () =>
       let fnsL := P.fns.map cloneFnInfoOpt
       have hF : fnsL = P.fns := map_cloneFnInfoOpt_eq P.fns
-      ⟨fun p => buildFnOptCert fnsL (cloneFnInfoOpt p.1) p.2.1 p.2.2.1 p.2.2.2,
+      ⟨fun p => buildFnOptCert fnsL (cloneFnInfoOpt p.1) p.2.1 p.2.2.1 p.2.2.2 truncSt4,
        fun i => by simp [hF, mkCert, optStageCertFn, hSlice i, cloneFnInfoOpt_eq]⟩
   (parEvalFinLptOpt workers threshold costs P.fns.size
-    (optStageCertFn P slices3 maps1 maps2 maps3) mkCert wCert).1
+    (optStageCertFn P slices3 maps1 maps2 maps3 truncSt4) mkCert wCert).1
 
 /-- Per-function parallel `optProg` returning bit-identical output to `optProg`
 (`optProgPar_eq` proved in `RB64.BlockOptLemmas`). -/
@@ -265,18 +269,20 @@ def optProgPar (P : Prog) (truncSt4 : Bool := false)
       fun i => by simp [rawSlices]
     let stage1 := optStage1Par P costs rawSlices hRaw hSlice workers threshold
     let (slices1, maps1, fns1) := optStage1Finish P stage1
-    let stage2 := optStage2Par nFns costs fns1 slices1 workers threshold
+    let stage2 := optStage2Par nFns costs fns1 slices1 truncSt4 workers threshold
     let (P2, slices2, maps2) := optStage2Finish P slices1 fns1 stage2
+    let joins2 := computeStage2Joins P slices2 maps1 maps2 truncSt4
     let (prot, wholeFn) := protFn P2
-    let stage3Fold := optStage3aPar nFns costs P2 slices2 prot wholeFn truncSt4 workers threshold
+    let stage3Fold :=
+      optStage3aPar nFns costs P2 slices2 prot joins2 wholeFn truncSt4 workers threshold
     let slices3Fold := stage3Fold.map (·.1)
     let stage3Elim :=
-      optStage3bPar nFns costs P2 slices3Fold prot wholeFn truncSt4 workers threshold
+      optStage3bPar nFns costs P2 slices3Fold prot joins2 wholeFn truncSt4 workers threshold
     let slices3 := stage3Elim.map (·.1)
     let maps3 := stage3Elim.map (·.2)
     let P3 := Prog.copyStackMeta P (packSlicesZero P.fnNames P2.fns slices3 P.callTables)
     let certs := optStageCertPar P costs rawSlices hRaw hSlice slices3 maps1 maps2 maps3
-      workers threshold
+      truncSt4 workers threshold
     if checkProgOpt P P3 certs then P3 else P
 
 end LeanQbe.T.FastInterp.RB64

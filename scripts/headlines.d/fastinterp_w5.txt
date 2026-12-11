@@ -36,15 +36,10 @@ LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_mem
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_indirectScan
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_sortShift
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_float64
-LeanQbe.T.FastInterp.CompileSoundCall LeanQbe.T.FastInterp.compile_sound
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.compile_sound
 LeanQbe.T.FastInterp.IrPrepassLemmas LeanQbe.T.FastInterp.fiPrepassNoInl_ok
 LeanQbe.T.FastInterp.IrPrepassLemmas LeanQbe.T.FastInterp.fiPrepass_ok
 LeanQbe.T.FastInterp.IrPrepassLemmas LeanQbe.T.FastInterp.Spec6At.fiPrepass
-LeanQbe.T.FastInterp.CleanJmpLemmas LeanQbe.T.FastInterp.packSlicesZero_wf_closed
-LeanQbe.T.FastInterp.CleanJmpLemmas LeanQbe.T.FastInterp.initSlices0_wf
-LeanQbe.T.FastInterp.FuseLemmas LeanQbe.T.FastInterp.fuseCore_fn_spec
-LeanQbe.T.FastInterp.FuseLemmas LeanQbe.T.FastInterp.fuse_fn_spec
-LeanQbe.T.FastInterp.FuseLemmas LeanQbe.T.FastInterp.fuse_sound
 LeanQbe.T.FastInterp.Pack64 LeanQbe.T.FastInterp.pack_usize_add_lt
 LeanQbe.T.FastInterp.Pack64 LeanQbe.T.FastInterp.pack_usize_add4_le
 LeanQbe.T.FastInterp.Pack64 LeanQbe.T.FastInterp.pack_u8_mul8_toNat
@@ -90,8 +85,3 @@ LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.verifySuperWords_chain_s
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_addMul
 LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchCountAt_spec
 LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchSkipAt_spec
-# Verified CISC address-mode folding and dead narrow-store truncation elimination (FuseAmode, 0 @[extern], <= std3).
-LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_wf
-LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_closed
-LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_fn_spec
-LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_sound

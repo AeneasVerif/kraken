@@ -219,7 +219,7 @@ private meta def runAVM (P : Prog) (entrySym : String) (args : List UInt64)
   match compilePar lratBytesModule with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nLeb := countSubop pp.stdKernels 3
     let nScan := countSubop pp.stdKernels 2
@@ -253,7 +253,7 @@ private meta def runAVM (P : Prog) (entrySym : String) (args : List UInt64)
   match compilePar ariscaFiMod with
   | .error _ => false
   | .ok P0 =>
-    let P := fusePar (slotAllocPar P0)
+    let P := P0
     let pp := packProg P
     let nBit := countSubop pp.stdKernels 4
     let nMem := countSubop pp.stdKernels 0

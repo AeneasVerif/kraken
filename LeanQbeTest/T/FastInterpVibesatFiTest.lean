@@ -8,7 +8,7 @@ import LeanQbe.T.Examples.FastInterp.VibesatFi
 import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
 import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 import LeanQbe.T.Examples.FastInterp.VibesatFiDet
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
@@ -17,7 +17,7 @@ meta import LeanQbe.T.Examples.FastInterp.VibesatFi
 meta import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
 meta import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 meta import LeanQbe.T.Examples.Vibesat.Proofs.Full
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation

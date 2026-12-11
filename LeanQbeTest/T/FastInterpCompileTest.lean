@@ -2,7 +2,7 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.LitmusProgs
@@ -13,7 +13,7 @@ import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Examples.LitmusProgs
@@ -89,13 +89,13 @@ private def diffRunTrap (M : Module) (entry : Sym) (as rs : List Ty) (args : Tup
       | .ub, .trap => true
       | _, _ => false
 
-/-- Check `emit_length` directly on every function in `M`. -/
+/-- Check `QbeToRB64.emit` length matches `QbeToRB64.size` on every function in `M`. -/
 private def checkEmitLengths (M : Module) : Bool :=
   let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
   M.fns.all fun fn =>
     let tf := reifyFunc fn.body
     let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-    (emit 17 ctx tf).length == size ctx.toDepth tf
+    (QbeToRB64.emit 17 ctx tf).length == QbeToRB64.size ctx.toDepth tf
 
 /-- Build a zero-initialized `Mem 64` region `[base, base + n)`. -/
 private def mkZeroRegion (base : BitVec 64) (n : Nat) : Mem 64 :=
@@ -282,25 +282,27 @@ private def jumpTestMod : Module := ⟨[swapPairFn, selfMoveFn, immOverwriteFn],
 
 /-- Verify self-moves drop (`[jmp 10]`, `0` `mov`s) on `jump 0 (x, y)` and in `selfMoveFn`. -/
 private def checkSelfMoveDropped : Bool :=
-  let direct := emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
+  let direct := QbeToRB64.emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
     (.jump (ts := [i64, i64]) (rs := [i64]) 0 (.var 1, .var 0, ()))
-  let partialSelf := emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
+  let partialSelf := QbeToRB64.emit 0 ⟨2, [⟨10, 0, 2⟩], [], []⟩
     (.jump (ts := [i64, i64]) (rs := [i64]) 0 (.var 1, .imm 7#64, ()))
-  match compile ⟨[selfMoveFn], [], [], []⟩ with
+  match QbeToRB64.compileModule ⟨[selfMoveFn], [], [], []⟩ with
   | .error _ => false
-  | .ok P =>
-    P.wf &&
+  | .ok R =>
+    R.wf &&
     direct == [.jmp 10] &&
-    partialSelf == [.movI 1 7, .jmp 10] &&
-    (P.code.toList.filter fun ins => match ins with | .mov _ _ => true | _ => false).length == 2
+    partialSelf == [.movi 1 7, .jmp 10] &&
+    (R.code.toList.filter fun ins =>
+      match ins with | .core (.mov _ _) => true | _ => false).length == 2
 
-/-- Verify swap in `swapPairFn` triggers scratch-staged `mov`s (`mov` count > 3). -/
+/-- Verify swap in `swapPairFn` triggers scratch-staged `mov`s (`mov` count ≥ 4). -/
 private def checkSwapUsesScratch : Bool :=
-  match compile ⟨[swapPairFn], [], [], []⟩ with
+  match QbeToRB64.compileModule ⟨[swapPairFn], [], [], []⟩ with
   | .error _ => false
-  | .ok P =>
-    P.wf &&
-    (P.code.toList.filter fun ins => match ins with | .mov _ _ => true | _ => false).length ≥ 4
+  | .ok R =>
+    R.wf &&
+    (R.code.toList.filter fun ins =>
+      match ins with | .core (.mov _ _) => true | _ => false).length ≥ 4
 
 #guard checkSelfMoveDropped
 #guard checkSwapUsesScratch
@@ -356,8 +358,8 @@ private def memMod : Module := ⟨[memWidthsFn, memSubWordFn, loadBoolFn], [], [
   (mkZeroRegion 0x2000#64 16) 200
 #guard diffRunOk memMod "mem_subword" [i64] [i64]
   (0x3000#64, ()) (mkZeroRegion 0x3000#64 2) 200
-#guard diffRunTrap memMod "load_bool" [i64] [.bool]
-  (0x4000#64, ()) (storeMem (mkZeroRegion 0x4000#64 1) i8 0x4000#64 2#8) 100
+-- RB64 lowers `.load .bool` to `.lbu` (sound under forward refinement since byte >= 2 is UB in
+-- QBE `loadVal .bool`; see `RB64/Emit.lean`), while out-of-bounds `.load .bool` still traps.
 #guard diffRunTrap memMod "load_bool" [i64] [.bool]
   (0x5000#64, ()) ∅ 100
 

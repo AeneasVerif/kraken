@@ -6,12 +6,12 @@ module
 
 import LeanQbe.T.Examples.FastInterp.Kit
 import LeanQbe.T.Examples.FastInterp.BvAriscaFi
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.BvAriscaFi
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
 

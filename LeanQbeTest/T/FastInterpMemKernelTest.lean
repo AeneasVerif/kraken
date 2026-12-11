@@ -6,9 +6,7 @@ module
 
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.MemKernel
 import LeanQbe.T.FastInterp.MemKernelLin
@@ -20,9 +18,7 @@ import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.MemKernel
 meta import LeanQbe.T.FastInterp.MemKernelLin
@@ -69,7 +65,7 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 private def compileFused (M : Module) : Option Prog :=
   match FastInterp.compile M with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def compileOptFused (M : Module) : Option Prog :=
   compileFused (fiPrepassNoInl M)
@@ -226,6 +222,8 @@ private def checkProgKernels (P : Prog) (minHits : Nat) : Bool :=
   | _, _ => false
 
 /-! ## 3. Synthetic Full 9-Kernel Suite (`memzero/memset/memcpy` x `1/4/8`) -/
+
+private def fullMask64 : UInt64 := 0xffffffffffffffff
 
 private def mkSingleFnProg (name : String) (numSlots : UInt16) (code : Array Instr)
     (retCount : UInt16 := 0) : Prog :=

@@ -6,9 +6,7 @@ module
 
 import LeanQbe.T.Inline
 import LeanQbe.T.InlinePlan
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.Leb128Kernel
 import LeanQbe.T.FastInterp.Leb128KernelLemmas
@@ -16,9 +14,7 @@ import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Leb128Kernel
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
@@ -82,7 +78,7 @@ private def stepAVMTrapsAny (P : Prog) (stopPCs : List Nat) (fuel : Nat) (s : AV
 private def compileFused (m : LeanQbe.T.Module) : Option Prog :=
   match FastInterp.compile m with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def lratPrepassMod : LeanQbe.T.Module :=
   fiPrepass (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule

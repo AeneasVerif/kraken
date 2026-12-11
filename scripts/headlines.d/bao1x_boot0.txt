@@ -1,9 +1,11 @@
 # One per line: <module to import> <fully qualified constant>.
 # Baochip-1x `bao1x-boot0.img` (v0.10.0, commit 5397e1b4, 93,296 bytes) <= std3 headline theorems.
 
-# Binary image, header/pubkeys/.rodata certificates, and verifier core
+# Binary image, v0.10.0 SHA-512 certs, header/pubkeys/.rodata certs, and verifier core
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageData LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0Bytes_size
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ImageData LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.boot0_spot_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512PartCert LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_partition_sha512_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Sha512CodeCert LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_codeOnly_sha512_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_header_and_pubkeys_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.validateImageJumpTable_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Header LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_kat_and_hash_tables_exact
@@ -106,6 +108,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Ex
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519GatesProof LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_is_small_order_calls_exact
 
 # Public end-to-end auditor entrypoint
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_v0100_verified_endToEnd
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_silicon_reset_caveats_and_earlyInit
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_noncrypto_boot_security_endToEnd
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_crypto_kat_ed25519_and_boot1_abi

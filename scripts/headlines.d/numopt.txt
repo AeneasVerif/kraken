@@ -10,6 +10,11 @@ LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumO
 LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerOutX64_spec
 LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverReal
 LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverX64_spec
+LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.bwenL0VerifiedSolver_callSpec
+LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.l0_vsolv_global_opt_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverReal
+LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverX64_global_opt_sound
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.fcvt_s_to_d_exact
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec_sharded

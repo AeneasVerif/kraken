@@ -96,8 +96,8 @@ example (a b : Nat) (h : a ≤ b) : a < b := by sundance
 
 /--
 counterexample:
-  n := 0
-  P := [0 ↦ True, 1 ↦ False]
+  n := 1
+  P := [1 ↦ True, 2 ↦ False]
 -/
 #guard_msgs (substring := true) in
 example (n : Nat) (P : Nat → Prop) (h : P n) : P (n + 1) := by sundance

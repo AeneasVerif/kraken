@@ -5,7 +5,7 @@ public import BvDecideQbe.Encode
 public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
 public import BvDecideQbe.CecFFI
-public import BvDecideQbe.AriscaFFI
+public import BvDecideQbe.AriscaRunExec
 public import BvDecideQbe.FFI
 public import BvDecideQbe.Prover
 public import BvDecideQbe.TacticImpl
@@ -16,7 +16,7 @@ public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.CecEncode
 public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.CecFFI
-public meta import BvDecideQbe.AriscaFFI
+public meta import BvDecideQbe.AriscaRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Prover
 public meta import BvDecideQbe.TacticImpl
@@ -145,7 +145,7 @@ def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
   let mut aOk := false
   if runArisca && w <= 128 then
     let t0 ← IO.monoNanosNow
-    let (acc, _, _) ← AriscaFFI.solveBVBytesAriscaWithStats encB.bytes maxWorkBytes.toUInt64
+    let (acc, _, _) ← AriscaRunExec.solveBVBytesAriscaWithStats encB.bytes maxWorkBytes.toUInt64
     let t1 ← IO.monoNanosNow
     let ms := (t1 - t0) / 1000000
     aOk := acc
