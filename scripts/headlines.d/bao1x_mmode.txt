@@ -52,3 +52,15 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefi
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xSilicon_boot0_security_and_crypto_of_cert
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.baochip1xSilicon_boot0_closedRun_nonvacuity
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.boot0_trampoline_k2_n2_coupled
+
+# MMode/CoreMModeRefines (unified M-mode core step/trace refinement, MModeStepView, 6 MmioByteStep bridges, n=2 k=2 non-vacuity)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.stepCpuAclk_mmodeView
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_zicsr_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mModeTrap_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mret_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_rvc_step_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mmioLoad32_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1x_mmioStore32_refines_mmioStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1xCore_mmode_step_refines_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.bao1xCore_mmode_trace_refines_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.coreMModeRefines_nonvacuous
