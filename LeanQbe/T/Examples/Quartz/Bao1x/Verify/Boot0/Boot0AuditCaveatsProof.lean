@@ -1209,6 +1209,16 @@ private def spinOpPreservesReg (r : Reg) : Operation → Bool
   | .FENCE _ _      => true
   | _               => false
 
+private theorem evalEffectsMmio_ite_elim_ac {env : MmioEnv 32} {st : MachineState 32}
+    {tick uCause : Nat} {log : List (MmioEvent 32)} {p : Prop} [Decidable p]
+    {a b : Effects 32} {res : Option (MachineState 32 × List (MmioEvent 32))}
+    (h : evalEffectsMmio .M env st tick log (if p then a else b) uCause = res) :
+    evalEffectsMmio .M env st tick log a uCause = res ∨
+    evalEffectsMmio .M env st tick log b uCause = res := by
+  by_cases hp : p
+  · left; simp only [hp, ↓reduceIte] at h; exact h
+  · right; simp only [hp, ↓reduceIte] at h; exact h
+
 private theorem evalEffectsMmio_spinOp_preserves_reg {env : MmioEnv 32}
     {stIn : MachineState 32} {sz : Nat} {op : Operation} {r : Reg}
     {tick : Nat} {log : List (MmioEvent 32)}
@@ -1241,17 +1251,17 @@ private theorem evalEffectsMmio_spinOp_preserves_reg {env : MmioEnv 32}
     rw [← hE1.1]; dsimp only; rw [regFile_set_get_ne _ hne, hd1]
   | BEQ rs1 rs2 tgt | BNE rs1 rs2 tgt =>
     unfold execDecoded Instr.interp Operation.interp at hEval
-    dsimp only at hEval
-    split at hEval
-    · split at hEval <;>
+    dsimp only [evalEffectsMmio] at hEval
+    rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval
+    · rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval <;>
         (simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval
          rw [← hEval.1])
     · simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval; rw [← hEval.1]
   | JAL rd tgt =>
     have hne : r ≠ rd := of_decide_eq_true hPres
     unfold execDecoded Instr.interp Operation.interp MachineData.setReg at hEval
-    dsimp only at hEval
-    split at hEval
+    dsimp only [evalEffectsMmio] at hEval
+    rcases evalEffectsMmio_ite_elim_ac hEval with hEval | hEval
     · simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval
       rw [← hEval.1]; dsimp only; exact regFile_set_get_ne _ hne _
     · simp only [evalEffectsMmio, mModeTrap, Option.some.injEq, Prod.mk.injEq] at hEval

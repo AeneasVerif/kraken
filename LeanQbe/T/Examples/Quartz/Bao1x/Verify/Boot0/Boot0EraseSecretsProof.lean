@@ -54,8 +54,11 @@ def aoramZeroWrites : List (MmioEvent 32) :=
   , .write (HW_AORAM_MEM + 28#32) 0#32 32 ]
 
 /-- **Strengthened Secret-Wipe Specification (`SecretsWipedStrongSpec`):**
-Captures `CoreUserBoot0Init`, `RrcSecModeInit`, and all 8 ordered 32-bit zero-writes (`32` bytes)
-across `HW_AORAM_MEM + 0..28`. Strictly refines `Boot0Specs.SecretsWipedSpec`. -/
+Dynamically verifies `CoreUserBoot0Init`, `RrcSecModeInit`, and all 8 ordered 32-bit zero-writes
+(`32` bytes) across `HW_AORAM_MEM + 0..28`. Strictly refines `Boot0Specs.SecretsWipedSpec`.
+*(Note: `KEY_SLOTS` `0x03` RRAM overwrite, `ERASE_PROOF` copy, and OWC 85 increment are certified
+statically via `.rodata` and call-site decoding in `bao1xBoot0_eraseSecrets_sites_exact`, while the
+OWC 85 `< 15` branch gate is dynamically proved in `bao1xBoot0_erase_secrets_sound`.)* -/
 def SecretsWipedStrongSpec (log : List (MmioEvent 32)) : Prop :=
   CoreUserBoot0Init log ∧ RrcSecModeInit log ∧ HasOrderedMmio log aoramZeroWrites
 

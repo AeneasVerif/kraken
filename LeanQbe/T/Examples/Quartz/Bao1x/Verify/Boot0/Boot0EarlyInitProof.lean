@@ -640,16 +640,318 @@ private theorem hashEngineInit_of_extends {l1 l2 : List (MmioEvent 32)}
    hasOrderedMmio_of_extends hE h.2.1,
    let ⟨v, hb, hv⟩ := h.2.2; ⟨v, hb, hasMmioEvent_of_extends hE hv⟩⟩
 
+/-- Zero-gap machine-code composition of Blocks 1–3 (`0x6000_0000 → 0x6000_2c18`):
+`_start` entry trampolines (`bao1xBoot0_entry_trampolines`), `rust_entry` prologue + RRC
+(`bao1xBoot0_rrc_secMode_init`), and `Coreuser::set` (`bao1xBoot0_coreUser_set_init`). -/
+theorem bao1xBoot0_entry_to_coreUser (env : MmioEnv 32) (st0 : MmioState 32)
+    (hDuart : DuartReadyLiveness env)
+    (hPc0 : st0.mach.pc = pc64 BOOT0_START)
+    (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
+    (hSram0 : SramMapped st0.mach.data.dmem) :
+    ∃ n stCu, Boot0Steps env n st0 stCu ∧
+      stCu.mach.pc = pc64 0x6000_2c18#32 ∧
+      stCu.mach.data.regs.get .sp = 0x611f_f9cc#32 ∧
+      Bao1xMmioMemLayout stCu.mach.data.dmem ∧
+      SramMapped stCu.mach.data.dmem ∧
+      RrcSecModeInit stCu.mmioLog ∧
+      CoreUserBoot0Init stCu.mmioLog := by
+  obtain ⟨_, nE, stE, hStepsE, hPcE, hSpE, _, hLE, hSrE, _, _⟩ :=
+    bao1xBoot0_entry_trampolines env st0 hPc0 hLayout0 hSram0 hDuart
+  obtain ⟨stRrc, _, hStepsRrc, hPcRrc, hSpRrc, _, hLRrc, hSrRrc, _, hRrc⟩ :=
+    (bao1xBoot0_rrc_secMode_init env).2 stE hPcE hSpE hLE hSrE
+  obtain ⟨stCu, hStepsCu, hPcCu, hSpCu, hLCu, hSrCu, _, hExtCu, hCu⟩ :=
+    bao1xBoot0_coreUser_set_init env stRrc hPcRrc hSpRrc hLRrc hSrRrc
+  exact ⟨_, stCu, boot0Steps_trans hStepsE (boot0Steps_trans hStepsRrc hStepsCu),
+    hPcCu, hSpCu, hLCu, hSrCu, rrcSecModeInit_of_extends hExtCu hRrc, hCu⟩
+
+/-- Concrete state at `0x6000_2c18` produced by executing Blocks 1–3
+(`bao1xBoot0_entry_to_coreUser`) from `st0` (`BOOT0_START = 0x6000_0000`). -/
+noncomputable def earlyInitAfterCoreUser (env : MmioEnv 32) (st0 : MmioState 32)
+    (hDuart : DuartReadyLiveness env) (hPc0 : st0.mach.pc = pc64 BOOT0_START)
+    (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
+    (hSram0 : SramMapped st0.mach.data.dmem) : MmioState 32 :=
+  Classical.choose
+    (Classical.choose_spec (bao1xBoot0_entry_to_coreUser env st0 hDuart hPc0 hLayout0 hSram0))
+
+theorem earlyInitAfterCoreUser_spec (env : MmioEnv 32) (st0 : MmioState 32)
+    (hDuart : DuartReadyLiveness env) (hPc0 : st0.mach.pc = pc64 BOOT0_START)
+    (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
+    (hSram0 : SramMapped st0.mach.data.dmem) :
+    let stCu := earlyInitAfterCoreUser env st0 hDuart hPc0 hLayout0 hSram0
+    (∃ n, Boot0Steps env n st0 stCu) ∧
+    stCu.mach.pc = pc64 0x6000_2c18#32 ∧
+    stCu.mach.data.regs.get .sp = 0x611f_f9cc#32 ∧
+    Bao1xMmioMemLayout stCu.mach.data.dmem ∧
+    SramMapped stCu.mach.data.dmem ∧
+    RrcSecModeInit stCu.mmioLog ∧
+    CoreUserBoot0Init stCu.mmioLog := by
+  let h := bao1xBoot0_entry_to_coreUser env st0 hDuart hPc0 hLayout0 hSram0
+  have hs := Classical.choose_spec (Classical.choose_spec h)
+  exact ⟨⟨Classical.choose h, hs.1⟩, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1,
+    hs.2.2.2.2.2.1, hs.2.2.2.2.2.2⟩
+
+/-- Concrete state at `0x6000_3344` produced by `bao1xBoot0_clock_350mhz_init` from `stB1`. -/
+noncomputable def earlyInitAfterClock (env : MmioEnv 32) (stB1 : MmioState 32)
+    (hPc : stB1.mach.pc = pc64 0x6000_2f18#32)
+    (hS10 : stB1.mach.data.regs.get .s10 = 0x0f1f#32)
+    (hLayout : Bao1xMmioMemLayout stB1.mach.data.dmem)
+    (hSram : SramMapped stB1.mach.data.dmem)
+    (hTimer : Timer0PendingLiveness env)
+    (hPllLock : ∀ t : Nat, env.mmioRead t (HW_SYSCTRL_BASE + 0x010#32) 32 &&& 1#32 = 1#32) :
+    MmioState 32 :=
+  Classical.choose
+    (Classical.choose_spec
+      (bao1xBoot0_clock_350mhz_init env stB1 hPc hS10 hLayout hSram hTimer hPllLock))
+
+theorem earlyInitAfterClock_spec (env : MmioEnv 32) (stB1 : MmioState 32)
+    (hPc : stB1.mach.pc = pc64 0x6000_2f18#32)
+    (hS10 : stB1.mach.data.regs.get .s10 = 0x0f1f#32)
+    (hLayout : Bao1xMmioMemLayout stB1.mach.data.dmem)
+    (hSram : SramMapped stB1.mach.data.dmem)
+    (hTimer : Timer0PendingLiveness env)
+    (hPllLock : ∀ t : Nat, env.mmioRead t (HW_SYSCTRL_BASE + 0x010#32) 32 &&& 1#32 = 1#32) :
+    let stClk := earlyInitAfterClock env stB1 hPc hS10 hLayout hSram hTimer hPllLock
+    (∃ n, Boot0Steps env n stB1 stClk) ∧
+    stClk.mach.pc = pc64 0x6000_3344#32 ∧
+    stClk.mach.data.regs.get .s6 = HW_TIMER0_BASE ∧
+    Bao1xMmioMemLayout stClk.mach.data.dmem ∧
+    SramMapped stClk.mach.data.dmem ∧
+    ClockInit350Mhz stClk.mmioLog ∧
+    HasMmioEvent stClk.mmioLog (.write (HW_CORESUB_SRAMTRM_BASE + 0x00c#32) 0x8#32 32) := by
+  let h := bao1xBoot0_clock_350mhz_init env stB1 hPc hS10 hLayout hSram hTimer hPllLock
+  obtain ⟨pfx, hSteps, hPc', hS6, hL, hSr, hLog, _, hClk, hSram0Pfx⟩ :=
+    Classical.choose_spec (Classical.choose_spec h)
+  have hSram0W : HasMmioEvent (Classical.choose (Classical.choose_spec h)).mmioLog
+      (.write (HW_CORESUB_SRAMTRM_BASE + 0x00c#32) 0x8#32 32) := by
+    rw [hLog]; exact List.mem_append_left _ hSram0Pfx
+  exact ⟨⟨Classical.choose h, hSteps⟩, hPc', hS6, hL, hSr, hClk, hSram0W⟩
+
+/-- Concrete state at `0x6000_36ec` produced by `irq_setup` + `reset_sensors` (`348` steps). -/
+noncomputable def earlyInitAfterIrq1 (env : MmioEnv 32) (stB2 : MmioState 32)
+    (hPc : stB2.mach.pc = pc64 0x6000_3674#32)
+    (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) : MmioState 32 :=
+  Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).1 stB2 hPc hLayout)
+
+theorem earlyInitAfterIrq1_spec (env : MmioEnv 32) (stB2 : MmioState 32)
+    (hPc : stB2.mach.pc = pc64 0x6000_3674#32)
+    (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) :
+    let stIrq1 := earlyInitAfterIrq1 env stB2 hPc hLayout
+    Boot0Steps env 348 stB2 stIrq1 ∧
+    stIrq1.mach.pc = pc64 0x6000_36ec#32 ∧
+    stIrq1.mach.data.dmem = stB2.mach.data.dmem ∧
+    Bao1xMmioMemLayout stIrq1.mach.data.dmem ∧
+    stIrq1.mach.data.csrs.mstatus &&& 0x8#32 = 0x8#32 ∧
+    stIrq1.mach.data.csrs.mie &&& 0x800#32 = 0x800#32 ∧
+    stIrq1.mach.data.csrs.mim = 0#32 ∧
+    HasOrderedMmio stIrq1.mmioLog
+      [ .write (HW_SENSORC_BASE + 0x00c#32) 0x3f#32 32
+      , .write (HW_SENSORC_BASE + 0x000#32) 0#32 32
+      , .write (HW_SENSORC_BASE + 0x04c#32) 0x1ff#32 32
+      , .write (HW_SENSORC_BASE + 0x018#32) 0xc#32 32
+      , .write (HW_SENSORC_BASE + 0x010#32) 0#32 32 ] ∧
+    HasMmioEvent stIrq1.mmioLog (.write (HW_CORESUB_SRAMTRM_BASE + 0x030#32) 0xf#32 32) := by
+  let h := (bao1xBoot0_sram_irq_sensor_mesh_init env).1 stB2 hPc hLayout
+  obtain ⟨pfx1, hSteps, hPc', hD, hL, hMst, hMie, hMim, hLog, hSens, hRamSec⟩ :=
+    Classical.choose_spec h
+  have hSens' : HasOrderedMmio (Classical.choose h).mmioLog
+      [ .write (HW_SENSORC_BASE + 0x00c#32) 0x3f#32 32
+      , .write (HW_SENSORC_BASE + 0x000#32) 0#32 32
+      , .write (HW_SENSORC_BASE + 0x04c#32) 0x1ff#32 32
+      , .write (HW_SENSORC_BASE + 0x018#32) 0xc#32 32
+      , .write (HW_SENSORC_BASE + 0x010#32) 0#32 32 ] := by
+    rw [hLog]; exact hasOrderedMmio_concat (l1 := stB2.mmioLog) (evs1 := []) trivial hSens
+  have hRamSec' : HasMmioEvent (Classical.choose h).mmioLog
+      (.write (HW_CORESUB_SRAMTRM_BASE + 0x030#32) 0xf#32 32) := by
+    rw [hLog]; exact List.mem_append_left _ hRamSec
+  exact ⟨hSteps, hPc', hD, hL, hMst, hMie, hMim, hSens', hRamSec'⟩
+
+/-- Concrete state at `0x6000_3828` produced by `IrqArray13` + `enable_irq(13)` (`19` steps). -/
+noncomputable def earlyInitAfterIrq2 (env : MmioEnv 32) (stB3 : MmioState 32)
+    (hPc : stB3.mach.pc = pc64 0x6000_37fe#32)
+    (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) : MmioState 32 :=
+  Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).2.1 stB3 hPc hLayout)
+
+theorem earlyInitAfterIrq2_spec (env : MmioEnv 32) (stB3 : MmioState 32)
+    (hPc : stB3.mach.pc = pc64 0x6000_37fe#32)
+    (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) :
+    let stIrq2 := earlyInitAfterIrq2 env stB3 hPc hLayout
+    Boot0Steps env 19 stB3 stIrq2 ∧
+    stIrq2.mach.pc = pc64 0x6000_3828#32 ∧
+    stIrq2.mach.data.dmem = stB3.mach.data.dmem ∧
+    Bao1xMmioMemLayout stIrq2.mach.data.dmem ∧
+    stIrq2.mach.data.csrs.mstatus = stB3.mach.data.csrs.mstatus ∧
+    stIrq2.mach.data.csrs.mie &&& 0x800#32 = 0x800#32 ∧
+    stIrq2.mach.data.csrs.mim &&& IRQARRAY13_IRQ_BIT = IRQARRAY13_IRQ_BIT ∧
+    HasOrderedMmio stIrq2.mmioLog
+      [ .write (HW_IRQARRAY13_BASE + 0x004#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x008#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x010#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x014#32) 0xffff_ffff#32 32 ] := by
+  let h := (bao1xBoot0_sram_irq_sensor_mesh_init env).2.1 stB3 hPc hLayout
+  obtain ⟨pfx2, hSteps, hPc', hD, hL, hMstEq, hMie, hMim, hLog, hIrqArr⟩ := Classical.choose_spec h
+  have hIrqArr' : HasOrderedMmio (Classical.choose h).mmioLog
+      [ .write (HW_IRQARRAY13_BASE + 0x004#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x008#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x010#32) 0xffff_ffff#32 32
+      , .write (HW_IRQARRAY13_BASE + 0x014#32) 0xffff_ffff#32 32 ] := by
+    rw [hLog]; exact hasOrderedMmio_concat (l1 := stB3.mmioLog) (evs1 := []) trivial hIrqArr
+  exact ⟨hSteps, hPc', hD, hL, hMstEq, hMie, hMim, hIrqArr'⟩
+
+/-- Concrete state at `0x6000_39d2` produced by `bao1xBoot0_timer0_init` (`8` steps). -/
+noncomputable def earlyInitAfterTimer0 (env : MmioEnv 32) (stB4 : MmioState 32)
+    (hPc : stB4.mach.pc = pc64 0x6000_3994#32)
+    (hS6 : stB4.mach.data.regs.get .s6 = HW_TIMER0_BASE)
+    (hA5 : stB4.mach.data.regs.get .a5 = HW_TIMER0_BASE)
+    (hA0 : stB4.mach.data.regs.get .a0 = 1#32)
+    (hA2 : stB4.mach.data.regs.get .a2 = 0x0005_5000#32)
+    (hLayout : Bao1xMmioMemLayout stB4.mach.data.dmem) : MmioState 32 :=
+  Classical.choose (bao1xBoot0_timer0_init env stB4 hPc hS6 hA5 hA0 hA2 hLayout)
+
+theorem earlyInitAfterTimer0_spec (env : MmioEnv 32) (stB4 : MmioState 32)
+    (hPc : stB4.mach.pc = pc64 0x6000_3994#32)
+    (hS6 : stB4.mach.data.regs.get .s6 = HW_TIMER0_BASE)
+    (hA5 : stB4.mach.data.regs.get .a5 = HW_TIMER0_BASE)
+    (hA0 : stB4.mach.data.regs.get .a0 = 1#32)
+    (hA2 : stB4.mach.data.regs.get .a2 = 0x0005_5000#32)
+    (hLayout : Bao1xMmioMemLayout stB4.mach.data.dmem) :
+    let stTim := earlyInitAfterTimer0 env stB4 hPc hS6 hA5 hA0 hA2 hLayout
+    Boot0Steps env 8 stB4 stTim ∧
+    stTim.mach.pc = pc64 0x6000_39d2#32 ∧
+    stTim.mach.data.dmem = stB4.mach.data.dmem ∧
+    Bao1xMmioMemLayout stTim.mach.data.dmem ∧
+    IrqCsrsEq stB4.mach.data.csrs stTim.mach.data.csrs ∧
+    Timer0Init stTim.mmioLog := by
+  let h := bao1xBoot0_timer0_init env stB4 hPc hS6 hA5 hA0 hA2 hLayout
+  obtain ⟨_, hSteps, hPc', hD, hL, hIrq, _, _, hTim⟩ := Classical.choose_spec h
+  exact ⟨hSteps, hPc', hD, hL, hIrq, hTim⟩
+
+/-- Concrete state at `0x6000_3eb4` produced by `bao1xBoot0_init_hash` from `stB5`. -/
+noncomputable def earlyInitAfterHash (env : MmioEnv 32) (stB5 : MmioState 32)
+    (hHashLive : CombohashDoneLiveness env)
+    (hPc : stB5.mach.pc = pc64 0x6000_3b16#32)
+    (hSpAl : (stB5.mach.data.regs.get .sp).toNat % 4 = 0)
+    (hSpan : InSramSpan (stB5.mach.data.regs.get .sp) 32)
+    (hLayout : Bao1xMmioMemLayout stB5.mach.data.dmem)
+    (hSram : SramMapped stB5.mach.data.dmem) : MmioState 32 :=
+  Classical.choose
+    (Classical.choose_spec
+      (bao1xBoot0_init_hash env stB5 hHashLive hPc hSpAl hSpan hLayout hSram))
+
+theorem earlyInitAfterHash_spec (env : MmioEnv 32) (stB5 : MmioState 32)
+    (hHashLive : CombohashDoneLiveness env)
+    (hPc : stB5.mach.pc = pc64 0x6000_3b16#32)
+    (hSpAl : (stB5.mach.data.regs.get .sp).toNat % 4 = 0)
+    (hSpan : InSramSpan (stB5.mach.data.regs.get .sp) 32)
+    (hLayout : Bao1xMmioMemLayout stB5.mach.data.dmem)
+    (hSram : SramMapped stB5.mach.data.dmem) :
+    let stHash := earlyInitAfterHash env stB5 hHashLive hPc hSpAl hSpan hLayout hSram
+    (∃ n, Boot0Steps env n stB5 stHash) ∧
+    stHash.mach.pc = pc64 0x6000_3eb4#32 ∧
+    Bao1xMmioMemLayout stHash.mach.data.dmem ∧
+    SramMapped stHash.mach.data.dmem ∧
+    IrqCsrsEq stB5.mach.data.csrs stHash.mach.data.csrs ∧
+    HashEngineInit stHash.mmioLog := by
+  let h := bao1xBoot0_init_hash env stB5 hHashLive hPc hSpAl hSpan hLayout hSram
+  have hs := Classical.choose_spec (Classical.choose_spec h)
+  exact ⟨⟨Classical.choose h, hs.1⟩, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.2⟩
+
+/-- **Concrete Single-Execution Glue-Leg Witness (`EarlyInitGlueRun`):**
+Replaces the six vacuous universal bridge quantifiers `hBridge1..hBridge6` (Audit R81 `[P0-3]`)
+with six concrete single-execution `Boot0Steps` legs connecting the exact state produced by each
+verified hardware-init block (`earlyInitAfterCoreUser`, `earlyInitAfterClock`,
+`earlyInitAfterIrq1`, `earlyInitAfterIrq2`, `earlyInitAfterTimer0`, `earlyInitAfterHash`) to the
+entry checkpoint `(stB1, stB2, stB3, stB4, stB5, stB6)` of the next verified block.
+
+- Contains **zero** `∀ st` quantifiers anywhere!
+- Every hardware-init block itself (`entry_trampolines`, `rrc_secMode_init`, `coreUser_set_init`,
+  `clock_350mhz_init`, `irq_setup`/`reset_sensors`, `IrqArray13`, `timer0_init`, `init_hash`,
+  `mesh_setup`) is executed and proved by its verified machine-code theorem in
+  `bao1xBoot0_earlyInit_complete`. -/
+structure EarlyInitGlueRun (env : MmioEnv 32) (st0 : MmioState 32)
+    (hDuart : DuartReadyLiveness env)
+    (hTimer : Timer0PendingLiveness env)
+    (hPllLock : ∀ t : Nat, env.mmioRead t (HW_SYSCTRL_BASE + 0x010#32) 32 &&& 1#32 = 1#32)
+    (hHashLive : CombohashDoneLiveness env)
+    (hPc0 : st0.mach.pc = pc64 BOOT0_START)
+    (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
+    (hSram0 : SramMapped st0.mach.data.dmem) where
+  -- Leg 1 (`0x6000_2c18 → 0x6000_2f18`): concrete `earlyInitAfterCoreUser →* stB1`
+  nB1       : Nat
+  stB1      : MmioState 32
+  hStepsB1  : Boot0Steps env nB1
+                (earlyInitAfterCoreUser env st0 hDuart hPc0 hLayout0 hSram0) stB1
+  hPcB1     : stB1.mach.pc = pc64 0x6000_2f18#32
+  hS10B1    : stB1.mach.data.regs.get .s10 = 0x0f1f#32
+  hLayoutB1 : Bao1xMmioMemLayout stB1.mach.data.dmem
+  hSramB1   : SramMapped stB1.mach.data.dmem
+  -- Leg 2 (`0x6000_3344 → 0x6000_3674`): concrete `earlyInitAfterClock →* stB2`
+  nB2       : Nat
+  stB2      : MmioState 32
+  hStepsB2  : Boot0Steps env nB2
+                (earlyInitAfterClock env stB1 hPcB1 hS10B1 hLayoutB1 hSramB1 hTimer hPllLock) stB2
+  hPcB2     : stB2.mach.pc = pc64 0x6000_3674#32
+  hLayoutB2 : Bao1xMmioMemLayout stB2.mach.data.dmem
+  hSramB2   : SramMapped stB2.mach.data.dmem
+  -- Leg 3 (`0x6000_36ec → 0x6000_37fe`): concrete `earlyInitAfterIrq1 →* stB3`
+  nB3       : Nat
+  stB3      : MmioState 32
+  hStepsB3  : Boot0Steps env nB3 (earlyInitAfterIrq1 env stB2 hPcB2 hLayoutB2) stB3
+  hPcB3     : stB3.mach.pc = pc64 0x6000_37fe#32
+  hLayoutB3 : Bao1xMmioMemLayout stB3.mach.data.dmem
+  hSramB3   : SramMapped stB3.mach.data.dmem
+  hIrqB3    : IrqCsrsEq (earlyInitAfterIrq1 env stB2 hPcB2 hLayoutB2).mach.data.csrs
+                stB3.mach.data.csrs
+  -- Leg 4 (`0x6000_3828 → 0x6000_3994`): concrete `earlyInitAfterIrq2 →* stB4`
+  nB4       : Nat
+  stB4      : MmioState 32
+  hStepsB4  : Boot0Steps env nB4 (earlyInitAfterIrq2 env stB3 hPcB3 hLayoutB3) stB4
+  hPcB4     : stB4.mach.pc = pc64 0x6000_3994#32
+  hS6B4     : stB4.mach.data.regs.get .s6 = HW_TIMER0_BASE
+  hA5B4     : stB4.mach.data.regs.get .a5 = HW_TIMER0_BASE
+  hA0B4     : stB4.mach.data.regs.get .a0 = 1#32
+  hA2B4     : stB4.mach.data.regs.get .a2 = 0x0005_5000#32
+  hLayoutB4 : Bao1xMmioMemLayout stB4.mach.data.dmem
+  hSramB4   : SramMapped stB4.mach.data.dmem
+  hIrqB4    : IrqCsrsEq (earlyInitAfterIrq2 env stB3 hPcB3 hLayoutB3).mach.data.csrs
+                stB4.mach.data.csrs
+  -- Leg 5 (`0x6000_39d2 → 0x6000_3b16`): concrete `earlyInitAfterTimer0 →* stB5`
+  nB5       : Nat
+  stB5      : MmioState 32
+  hStepsB5  : Boot0Steps env nB5
+                (earlyInitAfterTimer0 env stB4 hPcB4 hS6B4 hA5B4 hA0B4 hA2B4 hLayoutB4) stB5
+  hPcB5     : stB5.mach.pc = pc64 0x6000_3b16#32
+  hSpAlB5   : (stB5.mach.data.regs.get .sp).toNat % 4 = 0
+  hSpanB5   : InSramSpan (stB5.mach.data.regs.get .sp) 32
+  hLayoutB5 : Bao1xMmioMemLayout stB5.mach.data.dmem
+  hSramB5   : SramMapped stB5.mach.data.dmem
+  hIrqB5    : IrqCsrsEq
+                (earlyInitAfterTimer0 env stB4 hPcB4 hS6B4 hA5B4 hA0B4 hA2B4
+                  hLayoutB4).mach.data.csrs
+                stB5.mach.data.csrs
+  -- Leg 6 (`0x6000_3eb4 → 0x6000_4404`): concrete `earlyInitAfterHash →* stB6`
+  nB6       : Nat
+  stB6      : MmioState 32
+  hStepsB6  : Boot0Steps env nB6
+                (earlyInitAfterHash env stB5 hHashLive hPcB5 hSpAlB5 hSpanB5 hLayoutB5 hSramB5)
+                stB6
+  hPcB6     : stB6.mach.pc = pc64 0x6000_4404#32
+  hLayoutB6 : Bao1xMmioMemLayout stB6.mach.data.dmem
+  hSramB6   : SramMapped stB6.mach.data.dmem
+  hIrqB6    : IrqCsrsEq
+                (earlyInitAfterHash env stB5 hHashLive hPcB5 hSpAlB5 hSpanB5
+                  hLayoutB5 hSramB5).mach.data.csrs
+                stB6.mach.data.csrs
+
 /-- **Theorem 9 (`bao1xBoot0_earlyInit_complete`, `<= std3`):**
 Master compositional machine-code theorem assembling ALL 7 hardware initialization blocks
 directly on `bao1x-boot0.img` under `Boot0Steps` from reset vector `0x6000_0000` (`BOOT0_START`)
 through `mesh_setup` (`0x6000_44b4`):
-1. `_start` entry (`0x6000_0000 → 0x6000_2bc2`), `rust_entry` prologue + RRC (`0x6000_2bc2 →
-0x6000_2c08`),
-   and `Coreuser::set` (`0x6000_2c08 → 0x6000_2c18`) compose **directly with zero gaps**;
-2. Composed across the 6 intervening non-init segments (`Boot0Steps` preserving
-   `Bao1xMmioMemLayout`, `SramMapped`, and post-`irq_setup` `IrqCsrsEq`) with:
-   - `ClockInit350Mhz` + `SFR_SRAM0 = 0x8` (`0x6000_2cec → 0x6000_3344`),
+1. `_start` entry (`0x6000_0000 → 0x6000_2bc2`), `rust_entry` prologue + RRC
+   (`0x6000_2bc2 → 0x6000_2c08`), and `Coreuser::set` (`0x6000_2c08 → 0x6000_2c18`) compose
+   **directly with zero gaps** (`bao1xBoot0_entry_to_coreUser`);
+2. Composed along ONE concrete single-execution glue trace `EarlyInitGlueRun` (zero universal
+   `∀ st` quantifiers!) with:
+   - `ClockInit350Mhz` + `SFR_SRAM0 = 0x8` (`0x6000_2f18 → 0x6000_3344`),
    - `irq_setup` + `reset_sensors` + `SFR_RAMSEC = 0xf` (`0x6000_3674 → 0x6000_36ec`),
    - `IrqArray13` + `enable_irq(13)` (`0x6000_37fe → 0x6000_3828`),
    - `Timer0Init` (`0x6000_3994 → 0x6000_39d2`),
@@ -664,182 +966,86 @@ theorem bao1xBoot0_earlyInit_complete (env : MmioEnv 32) (st0 : MmioState 32)
     (hPc0 : st0.mach.pc = pc64 BOOT0_START)
     (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
     (hSram0 : SramMapped st0.mach.data.dmem)
-    -- Intervening non-init `Boot0Steps` segments between the 7 verified hardware-init blocks:
-    (hBridge1 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_2c18#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_2f18#32 ∧
-        st'.mach.data.regs.get .s10 = 0x0f1f#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem)
-    (hBridge2 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_3344#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_3674#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem)
-    (hBridge3 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_36ec#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_37fe#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem ∧
-        IrqCsrsEq st.mach.data.csrs st'.mach.data.csrs)
-    (hBridge4 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_3828#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_3994#32 ∧
-        st'.mach.data.regs.get .s6 = HW_TIMER0_BASE ∧
-        st'.mach.data.regs.get .a5 = HW_TIMER0_BASE ∧
-        st'.mach.data.regs.get .a0 = 1#32 ∧
-        st'.mach.data.regs.get .a2 = 0x0005_5000#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem ∧
-        IrqCsrsEq st.mach.data.csrs st'.mach.data.csrs)
-    (hBridge5 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_39d2#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_3b16#32 ∧
-        (st'.mach.data.regs.get .sp).toNat % 4 = 0 ∧
-        InSramSpan (st'.mach.data.regs.get .sp) 32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem ∧
-        IrqCsrsEq st.mach.data.csrs st'.mach.data.csrs)
-    (hBridge6 : ∀ st : MmioState 32,
-      st.mach.pc = pc64 0x6000_3eb4#32 →
-      Bao1xMmioMemLayout st.mach.data.dmem → SramMapped st.mach.data.dmem →
-      ∃ n st', Boot0Steps env n st st' ∧ st'.mach.pc = pc64 0x6000_4404#32 ∧
-        Bao1xMmioMemLayout st'.mach.data.dmem ∧ SramMapped st'.mach.data.dmem ∧
-        IrqCsrsEq st.mach.data.csrs st'.mach.data.csrs) :
+    (hGlue : EarlyInitGlueRun env st0 hDuart hTimer hPllLock hHashLive hPc0 hLayout0 hSram0) :
     ∃ nEnd stEnd, Boot0Steps env nEnd st0 stEnd ∧
       stEnd.mach.pc = pc64 0x6000_44b4#32 ∧
       Bao1xMmioMemLayout stEnd.mach.data.dmem ∧
       SramMapped stEnd.mach.data.dmem ∧
       EarlyInitComplete stEnd.mach.data.csrs stEnd.mmioLog := by
-  -- 1. Entry trampolines + `_start` (`0x6000_0000 → 0x6000_2bc2`)
-  obtain ⟨_, nE, stE, hStepsE, hPcE, hSpE, _, hLE, hSrE, _, _⟩ :=
-    bao1xBoot0_entry_trampolines env st0 hPc0 hLayout0 hSram0 hDuart
-  -- 2. `rust_entry` prologue + RRC (`0x6000_2bc2 → 0x6000_2c08`)
-  obtain ⟨stRrc, _, hStepsRrc, hPcRrc, hSpRrc, _, hLRrc, hSrRrc, _, hRrc⟩ :=
-    (bao1xBoot0_rrc_secMode_init env).2 stE hPcE hSpE hLE hSrE
-  -- 3. `Coreuser::set` (`0x6000_2c08 → 0x6000_2c18`)
-  obtain ⟨stCu, hStepsCu, hPcCu, _, hLCu, hSrCu, _, hExtCu, hCu⟩ :=
-    bao1xBoot0_coreUser_set_init env stRrc hPcRrc hSpRrc hLRrc hSrRrc
-  -- Bridge 1 (`0x6000_2c18 → 0x6000_2f18`, `s10 = 0x0f1f`)
-  obtain ⟨nB1, stB1, hStepsB1, hPcB1, hS10B1, hLB1, hSrB1⟩ := hBridge1 stCu hPcCu hLCu hSrCu
+  -- 1–3. Entry trampolines + `rust_entry`/RRC + `Coreuser::set` (`0x6000_0000 → 0x6000_2c18`)
+  obtain ⟨⟨_, hStepsCu⟩, _, _, _, _, hRrc, hCu⟩ :=
+    earlyInitAfterCoreUser_spec env st0 hDuart hPc0 hLayout0 hSram0
   -- 4. `ClockInit350Mhz` + `CORESUB_SRAMTRM.SFR_SRAM0 = 0x8` (`0x6000_2f18 → 0x6000_3344`)
-  obtain ⟨nClk, stClk, pfxClk, hStepsClk, hPcClk, _, hLClk, hSrClk, hLogClk, _, hClk, hSram0Pfx⟩ :=
-    bao1xBoot0_clock_350mhz_init env stB1 hPcB1 hS10B1 hLB1 hSrB1 hTimer hPllLock
-  have hSram0W : HasMmioEvent stClk.mmioLog (.write (HW_CORESUB_SRAMTRM_BASE +
-    0x00c#32) 0x8#32 32) := by
-    rw [hLogClk]; exact List.mem_append_left _ hSram0Pfx
-  -- Bridge 2 (`0x6000_3344 → 0x6000_3674`)
-  obtain ⟨nB2, stB2, hStepsB2, hPcB2, hLB2, hSrB2⟩ := hBridge2 stClk hPcClk hLClk hSrClk
+  obtain ⟨⟨_, hStepsClk⟩, _, _, _, _, hClk, hSram0W⟩ :=
+    earlyInitAfterClock_spec env hGlue.stB1 hGlue.hPcB1 hGlue.hS10B1
+      hGlue.hLayoutB1 hGlue.hSramB1 hTimer hPllLock
   -- 5a. `irq_setup` + `reset_sensors` + `SFR_RAMSEC = 0xf` (`0x6000_3674 → 0x6000_36ec`)
-  have hSism := bao1xBoot0_sram_irq_sensor_mesh_init env
-  obtain ⟨stIrq1, pfx1, hStepsIrq1, hPcIrq1, hDIrq1, hLIrq1, hMst1, hMie1, _, hLogIrq1,
-          hSens1, hRamSec1⟩ := hSism.1 stB2 hPcB2 hLB2
-  have hSrIrq1 : SramMapped stIrq1.mach.data.dmem := hDIrq1.symm ▸ hSrB2
-  -- Bridge 3 (`0x6000_36ec → 0x6000_37fe`)
-  obtain ⟨nB3, stB3, hStepsB3, hPcB3, hLB3, hSrB3, hIrqB3⟩ := hBridge3 stIrq1 hPcIrq1 hLIrq1 hSrIrq1
+  obtain ⟨hStepsIrq1, _, _, _, hMst1, _, _, hSens1, hRamSec1⟩ :=
+    earlyInitAfterIrq1_spec env hGlue.stB2 hGlue.hPcB2 hGlue.hLayoutB2
   -- 5b. `IrqArray13` + `enable_irq(13)` (`0x6000_37fe → 0x6000_3828`)
-  obtain ⟨stIrq2, pfx2, hStepsIrq2, hPcIrq2, hDIrq2, hLIrq2, hMstEq2, hMie2, hMim2,
-          hLogIrq2, hIrqArr2⟩ := hSism.2.1 stB3 hPcB3 hLB3
-  have hSrIrq2 : SramMapped stIrq2.mach.data.dmem := hDIrq2.symm ▸ hSrB3
-  -- Bridge 4 (`0x6000_3828 → 0x6000_3994`)
-  obtain ⟨nB4, stB4, hStepsB4, hPcB4, hS6B4, hA5B4, hA0B4, hA2B4, hLB4, hSrB4, hIrqB4⟩ :=
-    hBridge4 stIrq2 hPcIrq2 hLIrq2 hSrIrq2
+  obtain ⟨hStepsIrq2, _, _, _, hMstEq2, hMie2, hMim2, hIrqArr2⟩ :=
+    earlyInitAfterIrq2_spec env hGlue.stB3 hGlue.hPcB3 hGlue.hLayoutB3
   -- 6. `setup_timer` = `Timer0Init` (`0x6000_3994 → 0x6000_39d2`)
-  obtain ⟨stTim, _, hStepsTim, hPcTim, hDTim, hLTim, hIrqTim, _, _, hTim⟩ :=
-    bao1xBoot0_timer0_init env stB4 hPcB4 hS6B4 hA5B4 hA0B4 hA2B4 hLB4
-  have hSrTim : SramMapped stTim.mach.data.dmem := hDTim.symm ▸ hSrB4
-  -- Bridge 5 (`0x6000_39d2 → 0x6000_3b16`)
-  obtain ⟨nB5, stB5, hStepsB5, hPcB5, hSpAl5, hSpan5, hLB5, hSrB5, hIrqB5⟩ :=
-    hBridge5 stTim hPcTim hLTim hSrTim
+  obtain ⟨hStepsTim, _, _, _, hIrqTim, hTim⟩ :=
+    earlyInitAfterTimer0_spec env hGlue.stB4 hGlue.hPcB4 hGlue.hS6B4 hGlue.hA5B4
+      hGlue.hA0B4 hGlue.hA2B4 hGlue.hLayoutB4
   -- 7. `init_hash` = `HashEngineInit` (`0x6000_3b16 → 0x6000_3eb4`)
-  obtain ⟨nHash, stHash, hStepsHash, hPcHash, hLHash, hSrHash, hIrqHash, _, hHash⟩ :=
-    (bao1xBoot0_hash_engine_init_and_kat env).1 hHashLive stB5 hPcB5 hSpAl5 hSpan5 hLB5 hSrB5
-  -- Bridge 6 (`0x6000_3eb4 → 0x6000_4404`)
-  obtain ⟨nB6, stB6, hStepsB6, hPcB6, hLB6, hSrB6, hIrqB6⟩ := hBridge6 stHash hPcHash hLHash hSrHash
+  obtain ⟨⟨_, hStepsHash⟩, _, _, _, hIrqHash, hHash⟩ :=
+    earlyInitAfterHash_spec env hGlue.stB5 hHashLive hGlue.hPcB5 hGlue.hSpAlB5
+      hGlue.hSpanB5 hGlue.hLayoutB5 hGlue.hSramB5
   -- 8. `mesh_setup` (`0x6000_4404 → 0x6000_44b4`)
   obtain ⟨stEnd, pfxM, hStepsMesh, hPcEnd, hDEnd, hLEnd, hIrqMesh, hLogMesh, hMesh⟩ :=
-    hSism.2.2 stB6 hPcB6 hLB6
-  have hSrEnd : SramMapped stEnd.mach.data.dmem := hDEnd.symm ▸ hSrB6
+    (bao1xBoot0_sram_irq_sensor_mesh_init env).2.2 hGlue.stB6 hGlue.hPcB6 hGlue.hLayoutB6
+  have hSrEnd : SramMapped stEnd.mach.data.dmem := hDEnd.symm ▸ hGlue.hSramB6
   -- Assemble combined `Boot0Steps` trace and monotonic `MmioLogExtends` / `IrqCsrsEq`
-  have hTrace1 : Boot0Steps env _ stRrc stEnd :=
-    boot0Steps_trans hStepsCu (boot0Steps_trans hStepsB1 (boot0Steps_trans hStepsClk
-      (boot0Steps_trans hStepsB2 (boot0Steps_trans hStepsIrq1 (boot0Steps_trans hStepsB3
-        (boot0Steps_trans hStepsIrq2 (boot0Steps_trans hStepsB4 (boot0Steps_trans hStepsTim
-          (boot0Steps_trans hStepsB5 (boot0Steps_trans hStepsHash
-            (boot0Steps_trans hStepsB6 hStepsMesh)))))))))))
-  have hTraceAll : Boot0Steps env _ st0 stEnd :=
-    boot0Steps_trans hStepsE (boot0Steps_trans hStepsRrc hTrace1)
-  have hExtRrcEnd : MmioLogExtends stRrc.mmioLog stEnd.mmioLog := boot0Steps_mmioLogExtends hTrace1
-  have hExtCuEnd : MmioLogExtends stCu.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB1 (boot0Steps_trans hStepsClk
-      (boot0Steps_trans hStepsB2 (boot0Steps_trans hStepsIrq1 (boot0Steps_trans hStepsB3
-        (boot0Steps_trans hStepsIrq2 (boot0Steps_trans hStepsB4 (boot0Steps_trans hStepsTim
-          (boot0Steps_trans hStepsB5 (boot0Steps_trans hStepsHash
-            (boot0Steps_trans hStepsB6 hStepsMesh)))))))))))
-  have hExtClkEnd : MmioLogExtends stClk.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB2 (boot0Steps_trans hStepsIrq1
-      (boot0Steps_trans hStepsB3 (boot0Steps_trans hStepsIrq2 (boot0Steps_trans hStepsB4
-        (boot0Steps_trans hStepsTim (boot0Steps_trans hStepsB5 (boot0Steps_trans hStepsHash
-          (boot0Steps_trans hStepsB6 hStepsMesh)))))))))
-  have hExtIrq1End : MmioLogExtends stIrq1.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB3 (boot0Steps_trans hStepsIrq2
-      (boot0Steps_trans hStepsB4 (boot0Steps_trans hStepsTim (boot0Steps_trans hStepsB5
-        (boot0Steps_trans hStepsHash (boot0Steps_trans hStepsB6 hStepsMesh)))))))
-  have hExtIrq2End : MmioLogExtends stIrq2.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB4 (boot0Steps_trans hStepsTim
-      (boot0Steps_trans hStepsB5 (boot0Steps_trans hStepsHash
-        (boot0Steps_trans hStepsB6 hStepsMesh)))))
-  have hExtTimEnd : MmioLogExtends stTim.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB5 (boot0Steps_trans hStepsHash
-      (boot0Steps_trans hStepsB6 hStepsMesh)))
-  have hExtHashEnd : MmioLogExtends stHash.mmioLog stEnd.mmioLog :=
-    boot0Steps_mmioLogExtends (boot0Steps_trans hStepsB6 hStepsMesh)
-  have hIrq2End : IrqCsrsEq stIrq2.mach.data.csrs stEnd.mach.data.csrs :=
-    (((hIrqB4.trans hIrqTim).trans hIrqB5).trans hIrqHash).trans (hIrqB6.trans hIrqMesh)
+  have hTraceHashEnd := boot0Steps_trans hGlue.hStepsB6 hStepsMesh
+  have hTraceTimEnd := boot0Steps_trans hGlue.hStepsB5 (boot0Steps_trans hStepsHash hTraceHashEnd)
+  have hTraceIrq2End := boot0Steps_trans hGlue.hStepsB4 (boot0Steps_trans hStepsTim hTraceTimEnd)
+  have hTraceIrq1End := boot0Steps_trans hGlue.hStepsB3 (boot0Steps_trans hStepsIrq2 hTraceIrq2End)
+  have hTraceClkEnd := boot0Steps_trans hGlue.hStepsB2 (boot0Steps_trans hStepsIrq1 hTraceIrq1End)
+  have hTraceCuEnd := boot0Steps_trans hGlue.hStepsB1 (boot0Steps_trans hStepsClk hTraceClkEnd)
+  have hTraceAll := boot0Steps_trans hStepsCu hTraceCuEnd
+  have hExtCuEnd := boot0Steps_mmioLogExtends hTraceCuEnd
+  have hExtClkEnd := boot0Steps_mmioLogExtends hTraceClkEnd
+  have hExtIrq1End := boot0Steps_mmioLogExtends hTraceIrq1End
+  have hExtIrq2End := boot0Steps_mmioLogExtends hTraceIrq2End
+  have hExtTimEnd := boot0Steps_mmioLogExtends hTraceTimEnd
+  have hExtHashEnd := boot0Steps_mmioLogExtends hTraceHashEnd
+  have hIrq2End :=
+    (((hGlue.hIrqB4.trans hIrqTim).trans hGlue.hIrqB5).trans hIrqHash).trans
+      (hGlue.hIrqB6.trans hIrqMesh)
   have hMstEnd : stEnd.mach.data.csrs.mstatus &&& 0x8#32 = 0x8#32 := by
-    rw [hIrq2End.1, hMstEq2, hIrqB3.1]; exact hMst1
+    rw [hIrq2End.1, hMstEq2, hGlue.hIrqB3.1]; exact hMst1
   have hMieEnd : stEnd.mach.data.csrs.mie &&& 0x800#32 = 0x800#32 := by
     rw [hIrq2End.2.1]; exact hMie2
   have hMimEnd : stEnd.mach.data.csrs.mim &&& IRQARRAY13_IRQ_BIT = IRQARRAY13_IRQ_BIT := by
     rw [hIrq2End.2.2]; exact hMim2
-  have hRamSecEnd : HasMmioEvent stEnd.mmioLog
-      (.write (HW_CORESUB_SRAMTRM_BASE + 0x030#32) 0xf#32 32) :=
-    hasMmioEvent_of_extends hExtIrq1End (by rw [hLogIrq1]; exact List.mem_append_left _ hRamSec1)
-  have hSensEnd : HasOrderedMmio stEnd.mmioLog
-      [ .write (HW_SENSORC_BASE + 0x00c#32) 0x3f#32 32
-      , .write (HW_SENSORC_BASE + 0x000#32) 0#32 32
-      , .write (HW_SENSORC_BASE + 0x04c#32) 0x1ff#32 32
-      , .write (HW_SENSORC_BASE + 0x018#32) 0xc#32 32
-      , .write (HW_SENSORC_BASE + 0x010#32) 0#32 32 ] :=
-    hasOrderedMmio_of_extends hExtIrq1End
-      (by rw [hLogIrq1]; exact hasOrderedMmio_concat (l1 := stB2.mmioLog) (evs1 :=
-        []) trivial hSens1)
-  have hIrqArrEnd : HasOrderedMmio stEnd.mmioLog
-      [ .write (HW_IRQARRAY13_BASE + 0x004#32) 0xffff_ffff#32 32
-      , .write (HW_IRQARRAY13_BASE + 0x008#32) 0xffff_ffff#32 32
-      , .write (HW_IRQARRAY13_BASE + 0x010#32) 0xffff_ffff#32 32
-      , .write (HW_IRQARRAY13_BASE + 0x014#32) 0xffff_ffff#32 32 ] :=
-    hasOrderedMmio_of_extends hExtIrq2End
-      (by rw [hLogIrq2]; exact hasOrderedMmio_concat (l1 := stB3.mmioLog) (evs1 :=
-        []) trivial hIrqArr2)
   have hMeshEnd : HasOrderedMmio stEnd.mmioLog
       [ .write (HW_MESH_BASE + 0x010#32) 0#32 32
       , .write (HW_MESH_BASE + 0x014#32) 0#32 32
       , .write (HW_MESH_BASE + 0x000#32) 0xa5a5_a5a5#32 32
       , .write (HW_MESH_BASE + 0x004#32) 0x5a5a_5a5a#32 32 ] := by
-    rw [hLogMesh]; exact hasOrderedMmio_concat (l1 := stB6.mmioLog) (evs1 := []) trivial hMesh
+    rw [hLogMesh]; exact hasOrderedMmio_concat (l1 := hGlue.stB6.mmioLog) (evs1 := []) trivial hMesh
   exact ⟨_, stEnd, hTraceAll, hPcEnd, hLEnd, hSrEnd,
-    { rrcSecMode   := rrcSecModeInit_of_extends hExtRrcEnd hRrc
+    { rrcSecMode   := rrcSecModeInit_of_extends hExtCuEnd hRrc
     , coreUser     := coreUserBoot0Init_of_extends hExtCuEnd hCu
     , clock350Mhz  := clockInit350Mhz_of_extends hExtClkEnd hClk
-    , sramTrim     := ⟨hasMmioEvent_of_extends hExtClkEnd hSram0W, hRamSecEnd⟩
-    , irqAndSensor := ⟨hMstEnd, hMieEnd, hMimEnd, hIrqArrEnd, hSensEnd, hMeshEnd⟩
+    , sramTrim     := ⟨hasMmioEvent_of_extends hExtClkEnd hSram0W,
+                       hasMmioEvent_of_extends hExtIrq1End hRamSec1⟩
+    , irqAndSensor := ⟨hMstEnd, hMieEnd, hMimEnd,
+                       hasOrderedMmio_of_extends hExtIrq2End hIrqArr2,
+                       hasOrderedMmio_of_extends hExtIrq1End hSens1, hMeshEnd⟩
     , timer0       := timer0Init_of_extends hExtTimEnd hTim
     , hashEngine   := hashEngineInit_of_extends hExtHashEnd hHash }⟩
 
 end
 
-/-! ## 4. Strict `<= std3` Axiom Audit on All 9 Headline Theorems -/
+/-! ## 4. Strict `<= std3` Axiom Audit on All Headline Theorems -/
+
+/-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_entry_to_coreUser' depends on
+axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_entry_to_coreUser
 
 /-- info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_entry_trampolines' depends on
 axioms: [propext, Classical.choice, Quot.sound] -/

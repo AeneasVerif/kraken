@@ -319,11 +319,14 @@ def ImageAcceptedUnderKey (oracle : SigCheckOracle)
   oracle.sigAccepted slot.pk hdr.signature imgBase hdr.signedLen hdr.aadLen dmem
 
 /-- **Secret Wipe Completion Predicate (`SecretsWipedSpec`):**
-`erase_secrets` (`0x6000_978e`) executed before `jump_to`:
+Dynamically verified MMIO effects of `erase_secrets` (`0x6000_978e`) executed before `jump_to`:
 1. Re-asserted `Coreuser::set()` (M1 `0xE000_2000`),
-2. Zeroized the 32-byte erasure proof in Backup RAM `AORAM` (`0x5030_0000`, M0),
-3. Recorded `erase_secrets` completion before exit (wiping writable `KEY_SLOTS` with `ERASE_VALUE`
-   `0x03`, writing `ERASE_PROOF` to `AORAM`, and advancing `DEVELOPER_MODE` OWC #85 when `< 15`). -/
+2. Zeroized Backup RAM `AORAM` (`0x5030_0000`, M0) — strengthened to all 8 ordered 32-bit zero
+   writes + `RrcSecModeInit` in `Boot0EraseSecretsProof.SecretsWipedStrongSpec`.
+*(Note: the subsequent RRAM `KEY_SLOTS` overwrite loop with `ERASE_VALUE` `0x03`, `ERASE_PROOF`
+copy into `AORAM`, and `DEVELOPER_MODE` OWC 85 increment are statically certified at the `.rodata`
+and call-site decode level in `bao1xBoot0_eraseSecrets_sites_exact`, while the OWC 85 `< 15`
+branch gate itself is dynamically verified in `Boot0EraseSecretsProof`.)* -/
 def SecretsWipedSpec (log : List (MmioEvent 32)) : Prop :=
   CoreUserBoot0Init log ∧
   (∃ w, HasMmioEvent log (.write HW_AORAM_MEM 0#32 w))

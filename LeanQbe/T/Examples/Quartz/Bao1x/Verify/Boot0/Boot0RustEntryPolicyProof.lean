@@ -809,18 +809,17 @@ theorem bao1xBoot0_rustEntry_die_trapped (env : MmioEnv 32) (st : MmioState 32)
 
 /-! ## 4. Headline Policy Theorems: Developer-Key Wipe Forcing & End-to-End `rust_entry` Handoff -/
 
-/-- **HEADLINE THEOREM 1 — Developer-Key & `DEVELOPER_MODE` Wipe-Forcing Theorem
+/-- **HEADLINE THEOREM 1 — Developer-Key Wipe-Forcing Theorem
 (`bao1xBoot0_rustEntry_devKey_forces_wipe`, `<= std3`):**
-Proves directly on `bao1x-boot0.img` under `Boot0Steps` that:
-1. Whenever `ValidateImageOkResult` yields key slot `3` (`DEVELOPER_KEY_SLOT`, tag `"dev "`),
-   entering `PC_RUST_ENTRY_ERASE_POLICY` (`0x6000_6368`) executes `8` machine steps straight into
-   `PC_ERASE_SECRETS` (`0x6000_978e`), and any `EraseSecretsRun` from that call establishes BOTH
-   **`SecretsWipedStrongSpec`** and **`SecretsWipedSpec`** (and preserves `s3 = target`,
-   `s4 = tag`),
-2. Independently, the redundant tag check (`tag = "dev "` at `0x6000_63ee`) AND the redundant
-   inverse-key check (`keyInv = ~~~3` at `0x6000_648c`) AND BOTH `DEVELOPER_MODE` OWC #85 checks
-   (`dev1 ≠ 0` at `0x6000_5828`, `dev2 ≠ 0` at `0x6000_58d4`) ALSO force entry into
-   `PC_ERASE_SECRETS` (`0x6000_978e`) → `SecretsWipedStrongSpec`! -/
+Proves directly on `bao1x-boot0.img` under `Boot0Steps` that whenever `ValidateImageOkResult`
+yields developer key slot `3` (`DEVELOPER_KEY_SLOT`, tag `"dev "`), entering
+`PC_RUST_ENTRY_ERASE_POLICY` (`0x6000_6368`) executes `8` machine steps straight into
+`PC_ERASE_SECRETS` (`0x6000_978e`), preserving `s3 = imgBase ^^^ DEV_TAG_WORD` and
+`s4 = DEV_TAG_WORD`, and any `EraseSecretsRun` from that call establishes BOTH
+**`SecretsWipedStrongSpec`** and **`SecretsWipedSpec`** before `jump_to`.
+(For the additional redundant tag `"dev "` / inverse-key `~~~3` checks and the dual
+`DEVELOPER_MODE` OWC #85 checks, see `bao1xBoot0_rustEntry_devRedundant_gates` and
+`bao1xBoot0_rustEntry_devMode_owc_gates` above.) -/
 theorem bao1xBoot0_rustEntry_devKey_forces_wipe (env : MmioEnv 32)
     (stPol stAfterCall stAfterErase : MmioState 32)
     (spMain : BitVec 32) (k : Fin 4) (imgBase : BitVec 32)

@@ -1235,6 +1235,16 @@ private theorem stepCasePost_of_done {env : MmioEnv 32} {dIn d' : MachineData 32
   refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
   unfold OpStepPost; rw [hcl]; exact ⟨by rw [pc32_pc64], hmt⟩
 
+private theorem evalEffectsMmio_ite_elim_cs {env : MmioEnv 32} {st : MachineState 32}
+    {tick uCause : Nat} {log : List (MmioEvent 32)} {p : Prop} [Decidable p]
+    {a b : Effects 32} {res : Option (MachineState 32 × List (MmioEvent 32))}
+    (h : evalEffectsMmio .M env st tick log (if p then a else b) uCause = res) :
+    evalEffectsMmio .M env st tick log a uCause = res ∨
+    evalEffectsMmio .M env st tick log b uCause = res := by
+  by_cases hp : p
+  · left; simp only [hp, ↓reduceIte] at h; exact h
+  · right; simp only [hp, ↓reduceIte] at h; exact h
+
 private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     {pc : BitVec 32} {tick sz uCause : Nat} {log log' : List (MmioEvent 32)}
     {op : Operation} {mach' : MachineState 32}
@@ -1264,11 +1274,11 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
   | ECALL | EBREAK =>
     dsimp only [Operation.interp, evalWordOp] at hRes
     exact stepCasePost_of_unimp hRes
-  | SLLI _ _ _ | SRLI _ _ _ | SRAI _ _ _ =>
-    dsimp only [Operation.interp, MachineData.setReg] at hRes
-    split at hRes
-    · exact stepCasePost_of_unimp hRes
-    · exact stepCasePost_of_done hRes rfl rfl
+  | SLLI _ _ sh | SRLI _ _ sh | SRAI _ _ sh =>
+    dsimp only [Operation.interp, MachineData.setReg, Config.bits, Xlen.bits] at hRes
+    cases hSh : decide (sh < 32) with
+    | false => rw [hSh] at hRes; exact stepCasePost_of_unimp hRes
+    | true => rw [hSh] at hRes; exact stepCasePost_of_done hRes rfl rfl
   | AUIPC rd imm =>
     cases imm with
     | int64 i =>
@@ -1313,7 +1323,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     cases target with
     | int64 i =>
       dsimp only [Operation.interp, ConstExpr.evalBranchTarget] at hRes
-      split at hRes
+      rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
       · rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
         · exact stepCasePost_of_trap ht1 ht2
         · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
@@ -1337,11 +1347,11 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
     · exact stepCasePost_of_done hev rfl hmt
   | SC_W _ _ _ =>
     dsimp only [Operation.interp, MachineData.setReg] at hRes
-    split at hRes
+    rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
     · dsimp only [evalEffectsMmio, mModeTrap] at hRes
       injection hRes with hp; injection hp with hm _; subst hm
       exact stepCasePost_of_trap rfl rfl
-    · split at hRes
+    · rcases evalEffectsMmio_ite_elim_cs hRes with hRes | hRes
       · rcases evalEffectsMmio_store_elim hRes with ⟨ht1, ht2⟩ | ⟨d', _, hmt, hev⟩
         · exact stepCasePost_of_trap ht1 ht2
         · exact stepCasePost_of_done hev rfl hmt
@@ -1383,8 +1393,10 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
         unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         refine ⟨by rw [pc32_pc64], ?_⟩
-        split; · rfl
-        · exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
+        by_cases h0 : (rs1 == .x0) = true
+        · simp only [h0, ↓reduceIte]
+        · simp only [h0]
+          exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
   | CSRRWI _ _ csr =>
     dsimp only [Operation.interp, MachineData.setReg, Config.rv32imacM, Config.priv] at hRes
     cases hAcc : csrAccessible .M csr true with
@@ -1413,8 +1425,10 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
       · refine ⟨by rw [pc32_pc64], Or.inr ?_⟩
         unfold OpStepPost; dsimp only [classifyOp]; simp only [hc]
         refine ⟨by rw [pc32_pc64], ?_⟩
-        split; · rfl
-        · exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
+        by_cases h0 : (uimm % 32 == 0) = true
+        · simp only [h0, ↓reduceIte]
+        · simp only [h0]
+          exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
   | MRET =>
     dsimp only [Operation.interp, Config.rv32imacM, Config.bits] at hRes
     rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
