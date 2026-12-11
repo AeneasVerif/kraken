@@ -1825,4 +1825,380 @@ public noncomputable def cAtanh (x : CReal) : CReal :=
     CReal.ofRat (1 / 2) * cLog ((1 + x) / (1 - x))
   else 0
 
+/-! ## 8. Transcendental Series Approximation, Lipschitz, & Unfolding Lemmas -/
+
+private theorem RegSeq.ofLipSeries_ofRat_approx
+    (term : Rat → Nat → Rat) (bound : Nat → Nat)
+    (htail : ∀ B : Nat, 1 ≤ B → ∀ q : Rat, q.abs ≤ (B : Rat) → ∀ k,
+      (term q k).abs ≤ (bound B : Rat) * twoPowInv (k + 1))
+    (hlip : ∀ B : Nat, 1 ≤ B → ∀ a b : Rat, a.abs ≤ (B : Rat) → b.abs ≤ (B : Rat) → ∀ k,
+      (term a k - term b k).abs ≤ ((a - b).abs * (bound B : Rat)) * twoPowInv (k + 1))
+    {q : Rat} {B : Nat} (hB : 1 ≤ B) (hq : q.abs ≤ (B : Rat)) (N : Nat) :
+    let u := RegSeq.ofLipSeries term bound htail hlip (RegSeq.ofRat q)
+    let M : Rat := (bound B : Rat)
+    CReal.ofRat (ratSum (term q) N - M * twoPowInv N) ≤ Quotient.mk RegSeq.setoid u ∧
+    Quotient.mk RegSeq.setoid u ≤ CReal.ofRat (ratSum (term q) N + M * twoPowInv N) := by
+  dsimp only
+  let u := RegSeq.ofLipSeries term bound htail hlip (RegSeq.ofRat q)
+  let M : Rat := (bound B : Rat)
+  let s := bound (2 ^ (RegSeq.ofRat q).boundExp) + 1
+  have hrad : 0 ≤ M * twoPowInv N := Rat.mul_nonneg Rat.natCast_nonneg (twoPowInv_nonneg N)
+  have hball : CReal.inBall (Quotient.mk RegSeq.setoid u)
+      ⟨ratSum (term q) N, M * twoPowInv N, hrad⟩ := by
+    apply CReal.inBall_of_approx
+    intro n
+    apply le_of_forall_add_twoPowInv 1
+    intro k
+    let m := N + k
+    have htri := rat_abs_sub_le (u.approx n) (u.approx m) (ratSum (term q) N)
+    have hreg := u.regular n m
+    have htail_m : (u.approx m - ratSum (term q) N).abs ≤ M * twoPowInv N := by
+      change (ratSum (term q) (m + s + 1) - ratSum (term q) N).abs ≤ M * twoPowInv N
+      have h1 := ratSum_sub_abs_le (term q) (fun j => M * twoPowInv (j + 1))
+        (htail B hB q hq) (m := N) (n := m + s + 1) (by omega)
+      rw [ratSum_scale, ratSum_scale] at h1
+      have h2 := Rat.mul_le_mul_of_nonneg_left (c := M)
+        (ratSum_twoPowInv_tail (show N ≤ m + s + 1 by omega)) Rat.natCast_nonneg
+      grind
+    have hanti := twoPowInv_anti (show k ≤ m by omega)
+    have h1 : ((1 : Nat) : Rat) * twoPowInv k = twoPowInv k := by
+      change (1 : Rat) * twoPowInv k = twoPowInv k; rw [Rat.one_mul]
+    rw [h1]; grind
+  exact hball
+
+private theorem RegSeq.ofLipSeries_lip
+    (term : Rat → Nat → Rat) (bound : Nat → Nat)
+    (htail : ∀ B : Nat, 1 ≤ B → ∀ q : Rat, q.abs ≤ (B : Rat) → ∀ k,
+      (term q k).abs ≤ (bound B : Rat) * twoPowInv (k + 1))
+    (hlip : ∀ B : Nat, 1 ≤ B → ∀ a b : Rat, a.abs ≤ (B : Rat) → b.abs ≤ (B : Rat) → ∀ k,
+      (term a k - term b k).abs ≤ ((a - b).abs * (bound B : Rat)) * twoPowInv (k + 1))
+    {B : Nat} (hB : 1 ≤ B) {x y : RegSeq}
+    (hxB : ∀ m, (x.approx m).abs ≤ (B : Rat))
+    (hyB : ∀ m, (y.approx m).abs ≤ (B : Rat))
+    {δ : Rat} (_hδ : 0 ≤ δ)
+    (hxy : CReal.ofRat (-δ) ≤ Quotient.mk RegSeq.setoid x - Quotient.mk RegSeq.setoid y ∧
+           Quotient.mk RegSeq.setoid x - Quotient.mk RegSeq.setoid y ≤ CReal.ofRat δ) :
+    let fx := Quotient.mk RegSeq.setoid (RegSeq.ofLipSeries term bound htail hlip x)
+    let fy := Quotient.mk RegSeq.setoid (RegSeq.ofLipSeries term bound htail hlip y)
+    CReal.ofRat (-((bound B : Rat) * δ)) ≤ fx - fy ∧
+    fx - fy ≤ CReal.ofRat ((bound B : Rat) * δ) := by
+  dsimp only
+  let ux := RegSeq.ofLipSeries term bound htail hlip x
+  let uy := RegSeq.ofLipSeries term bound htail hlip y
+  let M : Rat := (bound B : Rat)
+  have hclose : ∀ (z : RegSeq), (∀ i, (z.approx i).abs ≤ (B : Rat)) →
+      ∀ m : Nat, ((RegSeq.ofLipSeries term bound htail hlip z).approx m -
+        ratSum (term (z.approx m)) m).abs ≤ ((3 * bound B : Nat) : Rat) * twoPowInv m := by
+    intro z hzB m
+    let sz := bound (2 ^ z.boundExp) + 1
+    dsimp only [RegSeq.ofLipSeries]
+    have htri := rat_abs_sub_le (ratSum (term (z.approx (m + sz + 1))) (m + sz + 1))
+      (ratSum (term (z.approx (m + sz + 1))) m) (ratSum (term (z.approx m)) m)
+    have ht1 : (ratSum (term (z.approx (m + sz + 1))) (m + sz + 1) -
+        ratSum (term (z.approx (m + sz + 1))) m).abs ≤ M * twoPowInv m := by
+      have h1 := ratSum_sub_abs_le (term (z.approx (m + sz + 1)))
+        (fun k => M * twoPowInv (k + 1)) (htail B hB _ (hzB _))
+        (m := m) (n := m + sz + 1) (by omega)
+      rw [ratSum_scale, ratSum_scale] at h1
+      have := Rat.mul_le_mul_of_nonneg_left (c := M)
+        (ratSum_twoPowInv_tail (show m ≤ m + sz + 1 by omega)) Rat.natCast_nonneg
+      grind
+    have ht2 : (ratSum (term (z.approx (m + sz + 1))) m - ratSum (term (z.approx m)) m).abs ≤
+        (z.approx (m + sz + 1) - z.approx m).abs * M := by
+      rw [ratSum_sub_eq]
+      exact ratSum_lip_bound _ _ (Rat.mul_nonneg Rat.abs_nonneg Rat.natCast_nonneg)
+        (hlip B hB _ _ (hzB _) (hzB _)) m
+    have hzreg := z.regular (m + sz + 1) m
+    have hanti := twoPowInv_anti (show m ≤ m + sz + 1 by omega)
+    have := Rat.mul_le_mul_of_nonneg_right
+      (show (z.approx (m + sz + 1) - z.approx m).abs ≤ twoPowInv m + twoPowInv m by grind)
+      (show (0 : Rat) ≤ M from Rat.natCast_nonneg)
+    simp only [Rat.natCast_mul]; grind
+  have hxy_m : ∀ m : Nat, (x.approx m - y.approx m).abs ≤ δ + 6 * twoPowInv m := by
+    intro m
+    have hlo : -δ ≤ (x.approx (m + 1) + -y.approx (m + 1)) + twoPowInv m + twoPowInv m := hxy.1 m
+    have hhi : (x.approx (m + 1) + -y.approx (m + 1)) ≤ δ + twoPowInv m + twoPowInv m := hxy.2 m
+    have hxreg := rat_abs_le_iff.mp (x.regular m (m + 1))
+    have hyreg := rat_abs_le_iff.mp (y.regular m (m + 1))
+    have hanti := twoPowInv_anti (show m ≤ m + 1 by omega)
+    rw [rat_abs_le_iff]; grind
+  have hmain : ∀ n : Nat,
+      (ux.approx (n + 1) - uy.approx (n + 1)).abs ≤ M * δ + twoPowInv n := by
+    intro n
+    apply le_of_forall_add_twoPowInv (12 * bound B + 2)
+    intro m
+    have hrx := ux.regular (n + 1) m
+    have hry := uy.regular m (n + 1)
+    have hcx := hclose x hxB m
+    have hcy := hclose y hyB m
+    have hlip_m : (ratSum (term (x.approx m)) m - ratSum (term (y.approx m)) m).abs ≤
+        (x.approx m - y.approx m).abs * M := by
+      rw [ratSum_sub_eq]
+      exact ratSum_lip_bound _ _ (Rat.mul_nonneg Rat.abs_nonneg Rat.natCast_nonneg)
+        (hlip B hB _ _ (hxB _) (hyB _)) m
+    have hdm := Rat.mul_le_mul_of_nonneg_right (hxy_m m)
+      (show (0 : Rat) ≤ M from Rat.natCast_nonneg)
+    have h1 := rat_abs_sub_le (ux.approx (n + 1)) (ux.approx m) (uy.approx (n + 1))
+    have h2 := rat_abs_sub_le (ux.approx m) (ratSum (term (x.approx m)) m) (uy.approx (n + 1))
+    have h3 := rat_abs_sub_le (ratSum (term (x.approx m)) m)
+      (ratSum (term (y.approx m)) m) (uy.approx (n + 1))
+    have h4 := rat_abs_sub_le (ratSum (term (y.approx m)) m) (uy.approx m) (uy.approx (n + 1))
+    have hcomm : (ratSum (term (y.approx m)) m - uy.approx m).abs =
+        (uy.approx m - ratSum (term (y.approx m)) m).abs := Rat.abs_sub_comm
+    have h2n := twoPowInv_add_self n
+    simp only [Rat.natCast_add, Rat.natCast_mul] at hcx hcy ⊢; grind
+  constructor
+  · intro n
+    have h1 := (rat_abs_le_iff.mp (hmain n)).1
+    have hnn := twoPowInv_nonneg n
+    change -(M * δ) ≤ (ux.approx (n + 1) + -uy.approx (n + 1)) + twoPowInv n + twoPowInv n
+    grind
+  · intro n
+    have h1 := (rat_abs_le_iff.mp (hmain n)).2
+    have hnn := twoPowInv_nonneg n
+    change (ux.approx (n + 1) + -uy.approx (n + 1)) ≤ M * δ + twoPowInv n + twoPowInv n
+    grind
+
+private theorem RegSeq.ofLipSeries_lip_box
+    (term : Rat → Nat → Rat) (bound : Nat → Nat)
+    (htail : ∀ B : Nat, 1 ≤ B → ∀ q : Rat, q.abs ≤ (B : Rat) → ∀ k,
+      (term q k).abs ≤ (bound B : Rat) * twoPowInv (k + 1))
+    (hlip : ∀ B : Nat, 1 ≤ B → ∀ a b : Rat, a.abs ≤ (B : Rat) → b.abs ≤ (B : Rat) → ∀ k,
+      (term a k - term b k).abs ≤ ((a - b).abs * (bound B : Rat)) * twoPowInv (k + 1))
+    (B : Nat) (hB : 1 ≤ B) {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hx : CReal.ofRat (-(B : Rat)) ≤ x ∧ x ≤ CReal.ofRat (B : Rat))
+    (hy : CReal.ofRat (-(B : Rat)) ≤ y ∧ y ≤ CReal.ofRat (B : Rat))
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    let F : CReal → CReal := Quotient.lift
+      (fun u => Quotient.mk RegSeq.setoid (RegSeq.ofLipSeries term bound htail hlip u))
+      (fun _ _ h => Quotient.sound (RegSeq.ofLipSeries_congr term bound htail hlip h))
+    CReal.ofRat (-((bound B : Rat) * δ)) ≤ F x - F y ∧
+    F x - F y ≤ CReal.ofRat ((bound B : Rat) * δ) := by
+  induction x using Quotient.ind with | _ a =>
+  induction y using Quotient.ind with | _ b =>
+  let box : RatBall := ⟨0, (B : Rat), Rat.natCast_nonneg⟩
+  have hax : CReal.inBall (Quotient.mk RegSeq.setoid a) box := by
+    unfold CReal.inBall; dsimp only [box]
+    have h1 : (0 : Rat) - (B : Rat) = -(B : Rat) := by grind
+    have h2 : (0 : Rat) + (B : Rat) = (B : Rat) := by grind
+    rw [h1, h2]; exact hx
+  have hby : CReal.inBall (Quotient.mk RegSeq.setoid b) box := by
+    unfold CReal.inBall; dsimp only [box]
+    have h1 : (0 : Rat) - (B : Rat) = -(B : Rat) := by grind
+    have h2 : (0 : Rat) + (B : Rat) = (B : Rat) := by grind
+    rw [h1, h2]; exact hy
+  have hae : Quotient.mk RegSeq.setoid a = Quotient.mk RegSeq.setoid (a.clampBall box) :=
+    Quotient.sound (RegSeq.equiv_clampBall hax)
+  have hbe : Quotient.mk RegSeq.setoid b = Quotient.mk RegSeq.setoid (b.clampBall box) :=
+    Quotient.sound (RegSeq.equiv_clampBall hby)
+  rw [hae, hbe] at hxy ⊢
+  exact RegSeq.ofLipSeries_lip term bound htail hlip hB
+    (fun m => by
+      have := inBall_iff_abs.mp (a.clampBall_inBall box m)
+      dsimp only [box] at this
+      have hsub : (a.clampBall box).approx m - 0 = (a.clampBall box).approx m := by grind
+      rwa [hsub] at this)
+    (fun m => by
+      have := inBall_iff_abs.mp (b.clampBall_inBall box m)
+      dsimp only [box] at this
+      have hsub : (b.clampBall box).approx m - 0 = (b.clampBall box).approx m := by grind
+      rwa [hsub] at this)
+    hδ hxy
+
+public theorem cLog2_approx (n : Nat) :
+    CReal.ofRat (ratSum (fun k => (1 : Rat) / (((k + 1 : Nat) : Rat) * (2 : Rat) ^ (k + 1))) n -
+      twoPowInv n) ≤ cLog2 ∧
+    cLog2 ≤ CReal.ofRat
+      (ratSum (fun k => (1 : Rat) / (((k + 1 : Nat) : Rat) * (2 : Rat) ^ (k + 1))) n +
+        twoPowInv n) := by
+  let f : Nat → Rat := fun k => (1 : Rat) / (((k + 1 : Nat) : Rat) * (2 : Rat) ^ (k + 1))
+  have hball : CReal.inBall cLog2 ⟨ratSum f n, twoPowInv n, twoPowInv_nonneg n⟩ := by
+    unfold cLog2
+    apply CReal.inBall_of_approx
+    intro m
+    rw [Rat.add_comm]
+    exact RegSeq.regular _ m n
+  exact hball
+
+public theorem cAtanHalf_ofRat_approx {q : Rat} (hq : q.abs ≤ 1 / 2) (N : Nat) :
+    let term : Nat → Rat := fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k + 1) / ((2 * k + 1 : Nat) : Rat)
+    CReal.ofRat (ratSum term N - 2 * twoPowInv N) ≤ cAtanHalf (CReal.ofRat q) ∧
+    cAtanHalf (CReal.ofRat q) ≤ CReal.ofRat (ratSum term N + 2 * twoPowInv N) := by
+  have hq1 : q.abs ≤ ((1 : Nat) : Rat) := by grind
+  have h := RegSeq.ofLipSeries_ofRat_approx (atanClampedTerm true) (fun _ => 2)
+    (atanClamped_tail true) (atanClamped_lip true) (Nat.le_refl 1) hq1 N
+  have hclamp : clampRat (-(1 / 2 : Rat)) (1 / 2 : Rat) q = q := by
+    unfold clampRat; have := rat_abs_le_iff.mp hq; grind
+  have hterm : atanClampedTerm true q = fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k + 1) / ((2 * k + 1 : Nat) : Rat) := by
+    funext k; unfold atanClampedTerm; rw [hclamp]
+    by_cases hk : k % 2 = 1 <;> simp [hk]
+  rw [hterm] at h
+  exact h
+
+public theorem cAtanHalf_lip {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    CReal.ofRat (-(2 * δ)) ≤ cAtanHalf x - cAtanHalf y ∧
+    cAtanHalf x - cAtanHalf y ≤ CReal.ofRat (2 * δ) := by
+  induction x using Quotient.ind with | _ a =>
+  induction y using Quotient.ind with | _ b =>
+  let B := max (2 ^ a.boundExp) (2 ^ b.boundExp)
+  have hB : 1 ≤ B := Nat.le_trans Nat.one_le_two_pow (Nat.le_max_left _ _)
+  have haB : ∀ m, (a.approx m).abs ≤ (B : Rat) := fun m =>
+    Rat.le_trans (a.abs_le_pow_boundExp m) (by
+      have := Rat.natCast_le_natCast.mpr (Nat.le_max_left (2 ^ a.boundExp) (2 ^ b.boundExp))
+      rwa [Rat.natCast_pow] at this)
+  have hbB : ∀ m, (b.approx m).abs ≤ (B : Rat) := fun m =>
+    Rat.le_trans (b.abs_le_pow_boundExp m) (by
+      have := Rat.natCast_le_natCast.mpr (Nat.le_max_right (2 ^ a.boundExp) (2 ^ b.boundExp))
+      rwa [Rat.natCast_pow] at this)
+  exact RegSeq.ofLipSeries_lip (atanClampedTerm true) (fun _ => 2)
+    (atanClamped_tail true) (atanClamped_lip true) hB haB hbB hδ hxy
+
+public theorem cAtanhHalf_ofRat_approx {q : Rat} (hq : q.abs ≤ 1 / 2) (N : Nat) :
+    let term : Nat → Rat := fun k => q ^ (2 * k + 1) / ((2 * k + 1 : Nat) : Rat)
+    CReal.ofRat (ratSum term N - 2 * twoPowInv N) ≤ cAtanhHalf (CReal.ofRat q) ∧
+    cAtanhHalf (CReal.ofRat q) ≤ CReal.ofRat (ratSum term N + 2 * twoPowInv N) := by
+  have hq1 : q.abs ≤ ((1 : Nat) : Rat) := by grind
+  have h := RegSeq.ofLipSeries_ofRat_approx (atanClampedTerm false) (fun _ => 2)
+    (atanClamped_tail false) (atanClamped_lip false) (Nat.le_refl 1) hq1 N
+  have hclamp : clampRat (-(1 / 2 : Rat)) (1 / 2 : Rat) q = q := by
+    unfold clampRat; have := rat_abs_le_iff.mp hq; grind
+  have hterm : atanClampedTerm false q = fun k => q ^ (2 * k + 1) / ((2 * k + 1 : Nat) : Rat) := by
+    funext k; unfold atanClampedTerm; rw [hclamp]; simp [Rat.one_mul]
+  rw [hterm] at h
+  exact h
+
+public theorem cAtanhHalf_lip {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    CReal.ofRat (-(2 * δ)) ≤ cAtanhHalf x - cAtanhHalf y ∧
+    cAtanhHalf x - cAtanhHalf y ≤ CReal.ofRat (2 * δ) := by
+  induction x using Quotient.ind with | _ a =>
+  induction y using Quotient.ind with | _ b =>
+  let B := max (2 ^ a.boundExp) (2 ^ b.boundExp)
+  have hB : 1 ≤ B := Nat.le_trans Nat.one_le_two_pow (Nat.le_max_left _ _)
+  have haB : ∀ m, (a.approx m).abs ≤ (B : Rat) := fun m =>
+    Rat.le_trans (a.abs_le_pow_boundExp m) (by
+      have := Rat.natCast_le_natCast.mpr (Nat.le_max_left (2 ^ a.boundExp) (2 ^ b.boundExp))
+      rwa [Rat.natCast_pow] at this)
+  have hbB : ∀ m, (b.approx m).abs ≤ (B : Rat) := fun m =>
+    Rat.le_trans (b.abs_le_pow_boundExp m) (by
+      have := Rat.natCast_le_natCast.mpr (Nat.le_max_right (2 ^ a.boundExp) (2 ^ b.boundExp))
+      rwa [Rat.natCast_pow] at this)
+  exact RegSeq.ofLipSeries_lip (atanClampedTerm false) (fun _ => 2)
+    (atanClamped_tail false) (atanClamped_lip false) hB haB hbB hδ hxy
+
+public theorem cExp_ofRat_approx {q : Rat} {B : Nat} (hB : 1 ≤ B) (hq : q.abs ≤ (B : Rat))
+    (N : Nat) :
+    let term : Nat → Rat := fun k => q ^ k / (natFact k : Rat)
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (ratSum term N - M * twoPowInv N) ≤ cExp (CReal.ofRat q) ∧
+    cExp (CReal.ofRat q) ≤ CReal.ofRat (ratSum term N + M * twoPowInv N) := by
+  have h := RegSeq.ofLipSeries_ofRat_approx (entireTerm false id) entireBound
+    (entireTerm_tail false id (fun _ => Nat.le_refl _))
+    (entireTerm_lip false id (fun _ => Nat.le_refl _)) hB hq N
+  have hterm : entireTerm false id q = fun k => q ^ k / (natFact k : Rat) := by
+    funext k; unfold entireTerm; simp [Rat.one_mul]
+  rw [hterm] at h
+  exact h
+
+public theorem cExp_lip (B : Nat) (hB : 1 ≤ B) {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hx : CReal.ofRat (-(B : Rat)) ≤ x ∧ x ≤ CReal.ofRat (B : Rat))
+    (hy : CReal.ofRat (-(B : Rat)) ≤ y ∧ y ≤ CReal.ofRat (B : Rat))
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (-(M * δ)) ≤ cExp x - cExp y ∧ cExp x - cExp y ≤ CReal.ofRat (M * δ) :=
+  RegSeq.ofLipSeries_lip_box (entireTerm false id) entireBound
+    (entireTerm_tail false id (fun _ => Nat.le_refl _))
+    (entireTerm_lip false id (fun _ => Nat.le_refl _)) B hB hδ hx hy hxy
+
+public theorem cSin_ofRat_approx {q : Rat} {B : Nat} (hB : 1 ≤ B) (hq : q.abs ≤ (B : Rat))
+    (N : Nat) :
+    let term : Nat → Rat := fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k + 1) / (natFact (2 * k + 1) : Rat)
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (ratSum term N - M * twoPowInv N) ≤ cSin (CReal.ofRat q) ∧
+    cSin (CReal.ofRat q) ≤ CReal.ofRat (ratSum term N + M * twoPowInv N) := by
+  have h := RegSeq.ofLipSeries_ofRat_approx (entireTerm true (fun k => 2 * k + 1)) entireBound
+    (entireTerm_tail true (fun k => 2 * k + 1) (fun k => by omega))
+    (entireTerm_lip true (fun k => 2 * k + 1) (fun k => by omega)) hB hq N
+  have hterm : entireTerm true (fun k => 2 * k + 1) q = fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k + 1) / (natFact (2 * k + 1) : Rat) := by
+    funext k; unfold entireTerm; by_cases hk : k % 2 = 1 <;> simp [hk]
+  rw [hterm] at h
+  exact h
+
+public theorem cSin_lip (B : Nat) (hB : 1 ≤ B) {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hx : CReal.ofRat (-(B : Rat)) ≤ x ∧ x ≤ CReal.ofRat (B : Rat))
+    (hy : CReal.ofRat (-(B : Rat)) ≤ y ∧ y ≤ CReal.ofRat (B : Rat))
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (-(M * δ)) ≤ cSin x - cSin y ∧ cSin x - cSin y ≤ CReal.ofRat (M * δ) :=
+  RegSeq.ofLipSeries_lip_box (entireTerm true (fun k => 2 * k + 1)) entireBound
+    (entireTerm_tail true (fun k => 2 * k + 1) (fun k => by omega))
+    (entireTerm_lip true (fun k => 2 * k + 1) (fun k => by omega)) B hB hδ hx hy hxy
+
+public theorem cCos_ofRat_approx {q : Rat} {B : Nat} (hB : 1 ≤ B) (hq : q.abs ≤ (B : Rat))
+    (N : Nat) :
+    let term : Nat → Rat := fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k) / (natFact (2 * k) : Rat)
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (ratSum term N - M * twoPowInv N) ≤ cCos (CReal.ofRat q) ∧
+    cCos (CReal.ofRat q) ≤ CReal.ofRat (ratSum term N + M * twoPowInv N) := by
+  have h := RegSeq.ofLipSeries_ofRat_approx (entireTerm true (fun k => 2 * k)) entireBound
+    (entireTerm_tail true (fun k => 2 * k) (fun k => by omega))
+    (entireTerm_lip true (fun k => 2 * k) (fun k => by omega)) hB hq N
+  have hterm : entireTerm true (fun k => 2 * k) q = fun k =>
+      (if k % 2 = 1 then (-1 : Rat) else 1) * q ^ (2 * k) / (natFact (2 * k) : Rat) := by
+    funext k; unfold entireTerm; by_cases hk : k % 2 = 1 <;> simp [hk]
+  rw [hterm] at h
+  exact h
+
+public theorem cCos_lip (B : Nat) (hB : 1 ≤ B) {x y : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (hx : CReal.ofRat (-(B : Rat)) ≤ x ∧ x ≤ CReal.ofRat (B : Rat))
+    (hy : CReal.ofRat (-(B : Rat)) ≤ y ∧ y ≤ CReal.ofRat (B : Rat))
+    (hxy : CReal.ofRat (-δ) ≤ x - y ∧ x - y ≤ CReal.ofRat δ) :
+    let M : Rat := ((4 * (2 * B) ^ (2 * B) : Nat) : Rat)
+    CReal.ofRat (-(M * δ)) ≤ cCos x - cCos y ∧ cCos x - cCos y ≤ CReal.ofRat (M * δ) :=
+  RegSeq.ofLipSeries_lip_box (entireTerm true (fun k => 2 * k)) entireBound
+    (entireTerm_tail true (fun k => 2 * k) (fun k => by omega))
+    (entireTerm_lip true (fun k => 2 * k) (fun k => by omega)) B hB hδ hx hy hxy
+
+public theorem cPi_def_eq :
+    cPi = CReal.ofRat 16 * cAtanHalf (CReal.ofRat (1 / 5)) -
+      CReal.ofRat 4 * cAtanHalf (CReal.ofRat (1 / 239)) := by
+  unfold cPi; rfl
+
+public theorem cAtan_def_eq (x : CReal) :
+    let h := fun u : CReal => u / (1 + cSqrt (1 + u * u))
+    cAtan x = CReal.ofRat 4 * cAtanHalf (h (h x)) := by
+  unfold cAtan atanHalve; rfl
+
+public theorem cLog_spec {x : CReal} (hx : (0 : CReal) < x) :
+    ∃ k : Int,
+      CReal.ofRat (1 / 2) ≤ x * CReal.ofRat ((2 : Rat) ^ (-k)) ∧
+      x * CReal.ofRat ((2 : Rat) ^ (-k)) ≤ CReal.ofRat 2 ∧
+      cLog x =
+        CReal.ofRat 2 * cAtanhHalf
+          ((x * CReal.ofRat ((2 : Rat) ^ (-k)) - 1) /
+           (x * CReal.ofRat ((2 : Rat) ^ (-k)) + 1)) +
+        CReal.ofRat (k : Rat) * cLog2 := by
+  unfold cLog
+  rw [dite_eq_left_of_eq_true (eq_true hx)]
+  exact ⟨Classical.choose (exists_binary_scale hx),
+    (Classical.choose_spec (exists_binary_scale hx)).1,
+    (Classical.choose_spec (exists_binary_scale hx)).2, rfl⟩
+
+public theorem cLog_of_nonpos {x : CReal} (hx : ¬ (0 : CReal) < x) : cLog x = 0 := by
+  unfold cLog; rw [dite_eq_right_of_eq_false (eq_false hx)]
+
+public theorem cAtanh_of_mem {x : CReal} (h1 : -(1 : CReal) < x) (h2 : x < 1) :
+    cAtanh x = CReal.ofRat (1 / 2) * cLog ((1 + x) / (1 - x)) := by
+  unfold cAtanh; rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨h1, h2⟩)]
+
+public theorem cAtanh_of_not_mem {x : CReal} (h : ¬ (-(1 : CReal) < x ∧ x < 1)) :
+    cAtanh x = 0 := by
+  unfold cAtanh; rw [ite_eq_right_of_eq_false _ _ (eq_false h)]
+
 end LeanQbe.T.Examples.Flint.Ref

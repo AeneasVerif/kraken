@@ -268,6 +268,27 @@ public theorem rt_all_arbTransStaged (hR : RealRefSpec) :
    fun {_} h1 h2 => rt_cAtanHalf_halve hR h1 h2,
    fun {_ _ _} hr hxy => rt_cAtan_lipschitz hR hr hxy⟩
 
+/-- Unconditional `RealRefSpec` witness discharged directly from `Ref/Real.lean` Section 8. -/
+public theorem realRefSpec : RealRefSpec :=
+  ⟨cLog2_approx,
+   cAtanHalf_ofRat_approx,
+   cAtanHalf_lip,
+   cAtanhHalf_ofRat_approx,
+   cAtanhHalf_lip,
+   cExp_ofRat_approx,
+   cExp_lip,
+   cSin_ofRat_approx,
+   cSin_lip,
+   cCos_ofRat_approx,
+   cCos_lip,
+   cPi_def_eq,
+   cAtan_def_eq,
+   cLog_spec,
+   cLog_of_nonpos,
+   cAtanh_of_mem,
+   cAtanh_of_not_mem⟩
+
+#assert_std3 realRefSpec
 #assert_std3 rt_cAtan_double_arg
 #assert_std3 rt_all_realTransLaws
 #assert_std3 rt_all_qqbarTrigLaws

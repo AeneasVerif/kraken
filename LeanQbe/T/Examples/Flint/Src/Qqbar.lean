@@ -107,6 +107,7 @@ extern void arb_set(arb_t *res, const arb_t *x);
 extern u64 arb_set_fmpz(arb_t *res, u64 z);
 extern u64 arb_set_fmpq(ArbCtx *ctx, arb_t *res, const BigRat *q, ulong prec);
 extern ulong arb_contains_zero(BiPool *pool, const arb_t *x);
+extern ulong arb_is_positive(BiPool *pool, const arb_t *x);
 extern ulong arb_is_negative(BiPool *pool, const arb_t *x);
 extern ulong arb_overlaps(ArbCtx *ctx, const arb_t *x, const arb_t *y);
 extern ulong arb_gt(ArbCtx *ctx, const arb_t *x, const arb_t *y);
@@ -355,7 +356,9 @@ u64 qqbar_arb_hull(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y, ulon
     arf_set(&res->mid, aw);
     mag_zero(&res->rad);
     arb_mul_2exp_si(res, res, -1);
-    mag_set(&res->rad, mw + 3);
+    if (arb_is_finite(res) != 0ULL) {
+      mag_set(&res->rad, mw + 3);
+    }
     if (arb_is_finite(res) == 0ULL) {
       arb_indeterminate(res);
     }
@@ -413,7 +416,8 @@ u64 qqbar_arb_intersect(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y,
       arf_t *hi_m = (arf_cmp(pool, aw + 4, aw + 5) <= 0) ? (aw + 4) : (aw + 5);
       mag_max(mw + 4, mw, mw + 1);
       mag_max(mw + 5, mw + 2, mw + 3);
-      if (arf_add_err(ctx, aw + 6, mw + 6, lo_m, hi_m, wp) != 0ULL &&
+      if (lo_m->special == 0ULL && hi_m->special == 0ULL &&
+          arf_add_err(ctx, aw + 6, mw + 6, lo_m, hi_m, wp) != 0ULL &&
           arf_sub_err(ctx, aw + 7, mw + 7, hi_m, lo_m, wp) != 0ULL) {
         arf_set(&cand->mid, aw + 6);
         mag_zero(&cand->rad);
@@ -424,7 +428,9 @@ u64 qqbar_arb_intersect(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y,
         mag_mul_2exp_si(mw + 6, mw + 6, -1);
         mag_add(mw, mw, mw + 4);
         mag_add(mw, mw, mw + 5);
-        mag_add(&cand->rad, mw, mw + 6);
+        if (arb_is_finite(cand) != 0ULL) {
+          mag_add(&cand->rad, mw, mw + 6);
+        }
         const arb_t *best = (mag_cmp(&x->rad, &y->rad) <= 0) ? x : y;
         arb_set(res, (arb_is_finite(cand) != 0ULL && mag_cmp(&cand->rad, &best->rad) < 0)
                        ? cand : best);
@@ -704,16 +710,28 @@ u64 qqbar_refine_enclosure(ArbCtx *ctx, acb_t *z, const fmpz_poly_t *p, ulong pr
         ok = 0ULL;
         break;
       }
-      if (mag_cmp(&w[5ULL].real.rad, &w[0ULL].real.rad) >= 0 &&
-          mag_cmp(&w[5ULL].imag.rad, &w[0ULL].imag.rad) >= 0) {
-        if (qqbar_point_newton_to_box(ctx, w + 5, p, w, cur_p) == 0ULL &&
-            cur_p < prec + 128ULL) {
-          cur_p = cur_p * 2ULL;
+      if (is_real != 0ULL) {
+        arb_zero(&w[5ULL].imag);
+      }
+      u64 shrunk = (mag_cmp(&w[5ULL].real.rad, &w[0ULL].real.rad) < 0 ||
+                    mag_cmp(&w[5ULL].imag.rad, &w[0ULL].imag.rad) < 0) ? 1ULL : 0ULL;
+      u64 w5_ok = 0ULL;
+      if (shrunk != 0ULL) {
+        if (qqbar_acb_contains(ctx, w, w + 5) != 0ULL ||
+            (qqbar_eval_poly_deriv_acb(ctx, w + 3, p, w + 5, wp) != 0ULL &&
+             acb_contains_zero(pool, w + 3) == 0ULL)) {
+          w5_ok = 1ULL;
         }
       }
-      acb_set(w, w + 5);
-      if (is_real != 0ULL) {
-        arb_zero(&w[0ULL].imag);
+      if (w5_ok != 0ULL) {
+        acb_set(w, w + 5);
+      } else if (qqbar_point_newton_to_box(ctx, w + 5, p, w, cur_p) != 0ULL) {
+        acb_set(w, w + 5);
+        if (is_real != 0ULL) {
+          arb_zero(&w[0ULL].imag);
+        }
+      } else if (cur_p < prec + 128ULL) {
+        cur_p = cur_p * 2ULL;
       }
       if (cur_p < prec + 32ULL) {
         cur_p = cur_p * 2ULL;
@@ -1051,17 +1069,21 @@ u64 qqbar_select_sqfree_factor(QqbarCtx *ctx, fmpz_poly_t *out, acb_t *z,
     while (prec <= QQBAR_MAX_PREC) {
       u64 hit_cnt = 0ULL;
       u64 hit_idx = 0ULL;
+      u64 eval_ok = 1ULL;
       ulong wp = qqbar_clamp_prec(prec + extra);
       u64 k = 0ULL;
       while (k < nfac) {
-        if (qqbar_eval_poly_acb(ac, ev, &facs[k], z, wp) != 0ULL &&
-            acb_contains_zero(ac->pool, ev) != 0ULL) {
+        if (qqbar_eval_poly_acb(ac, ev, &facs[k], z, wp) == 0ULL) {
+          eval_ok = 0ULL;
+          break;
+        }
+        if (acb_contains_zero(ac->pool, ev) != 0ULL) {
           hit_cnt = hit_cnt + 1ULL;
           hit_idx = k;
         }
         k = k + 1ULL;
       }
-      if (hit_cnt == 1ULL) {
+      if (eval_ok != 0ULL && hit_cnt == 1ULL) {
         winner = hit_idx;
         break;
       }
@@ -1417,21 +1439,35 @@ u64 qqbar_root_of_unity(QqbarCtx *ctx, qqbar_t *res, slong p, ulong q) {
   u8 *s0 = ac->scratch;
   u64 c0 = ac->scratch_cap;
   arb_t *aw = (arb_t *)arb_ctx_alloc(ac, 2ULL * sizeof(arb_t));
-  acb_t *zarg = (acb_t *)arb_ctx_alloc(ac, sizeof(acb_t));
+  acb_t *zarg = (acb_t *)arb_ctx_alloc(ac, 2ULL * sizeof(acb_t));
   BigRat *frac = (BigRat *)arb_ctx_alloc(ac, sizeof(BigRat));
   u64 ok = 0ULL;
   if ((u64)aw != 0ULL && (u64)zarg != 0ULL && (u64)frac != 0ULL) {
-    ulong wp = QQBAR_DEFAULT_PREC + 32ULL;
     u64 hp = bi_from_mag1(ac->pool, 0ULL, pr);
     u64 hq = bi_from_mag1(ac->pool, 0ULL, qr);
-    if (hp != BI_OOM && hq != BI_OOM &&
-        br_normalize(ac->pool, frac, hp, hq) != 0ULL &&
-        arb_const_pi(ac, aw, wp) != 0ULL &&
-        arb_set_fmpq(ac, aw + 1, frac, wp) != 0ULL) {
-      arb_mul_2exp_si(aw, aw, 1);
-      if (arb_mul(ac, &zarg->imag, aw, aw + 1, wp) != 0ULL) {
+    u64 extra = qqbar_poly_max_bits(ac->pool, &res->poly) + 2ULL * res->poly.length + 32ULL;
+    if (hp != BI_OOM && hq != BI_OOM && br_normalize(ac->pool, frac, hp, hq) != 0ULL) {
+      ulong ip = QQBAR_DEFAULT_PREC;
+      while (ip <= QQBAR_MAX_PREC) {
+        ulong wp = qqbar_clamp_prec(ip + 32ULL);
+        ulong dwp = qqbar_clamp_prec(ip + extra);
+        if (arb_const_pi(ac, aw, wp) == 0ULL || arb_set_fmpq(ac, aw + 1, frac, wp) == 0ULL) {
+          break;
+        }
+        arb_mul_2exp_si(aw, aw, 1);
+        if (arb_mul(ac, &zarg->imag, aw, aw + 1, wp) == 0ULL) {
+          break;
+        }
         arb_zero(&zarg->real);
-        ok = acb_exp(ac, &res->enclosure, zarg, QQBAR_DEFAULT_PREC);
+        if (acb_exp(ac, &res->enclosure, zarg, ip) == 0ULL ||
+            qqbar_eval_poly_deriv_acb(ac, zarg + 1, &res->poly, &res->enclosure, dwp) == 0ULL) {
+          break;
+        }
+        if (acb_contains_zero(ac->pool, zarg + 1) == 0ULL) {
+          ok = 1ULL;
+          break;
+        }
+        ip = ip * 2ULL;
       }
     }
   }
@@ -1464,7 +1500,8 @@ u64 qqbar_sqrt_ui(QqbarCtx *ctx, qqbar_t *res, ulong n) {
   arb_t *tn = (arb_t *)arb_ctx_alloc(ac, sizeof(arb_t));
   u64 ok = 0ULL;
   if ((u64)tn != 0ULL && arb_set_fmpz(tn, pos_n) != 0ULL &&
-      arb_sqrt(ac, &res->enclosure.real, tn, QQBAR_DEFAULT_PREC) != 0ULL) {
+      arb_sqrt(ac, &res->enclosure.real, tn, QQBAR_DEFAULT_PREC) != 0ULL &&
+      arb_is_positive(ac->pool, &res->enclosure.real) != 0ULL) {
     arb_zero(&res->enclosure.imag);
     ok = 1ULL;
   }
@@ -1513,43 +1550,55 @@ u64 qqbar_inv(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x) {
   FlintArena *arena = ctx->poly->arena;
   u8 *s0 = ac->scratch;
   u64 c0 = ac->scratch_cap;
-  acb_t *zx = (acb_t *)arb_ctx_alloc(ac, sizeof(acb_t));
+  acb_t *zx = (acb_t *)arb_ctx_alloc(ac, 3ULL * sizeof(acb_t));
   u64 ok = 0ULL;
   if ((u64)zx != 0ULL) {
     acb_set(zx, &x->enclosure);
-    ulong prec = QQBAR_DEFAULT_PREC;
-    while (acb_contains_zero(ac->pool, zx) != 0ULL && prec <= QQBAR_MAX_PREC) {
-      if (qqbar_refine_enclosure(ac, zx, &x->poly, prec) == 0ULL) {
-        break;
-      }
-      prec = prec * 2ULL;
+    u64 saved_top = arena->top;
+    u64 len = x->poly.length;
+    u64 shift = 0ULL;
+    while (shift < len && x->poly.coeffs[shift] == BI_ZERO) {
+      shift = shift + 1ULL;
     }
-    if (acb_contains_zero(ac->pool, zx) == 0ULL) {
-      u64 saved_top = arena->top;
-      u64 len = x->poly.length;
-      u64 shift = 0ULL;
-      while (shift < len && x->poly.coeffs[shift] == BI_ZERO) {
-        shift = shift + 1ULL;
+    u64 rlen = len - shift;
+    fmpz_poly_t *rev = qqbar_alloc_zp(arena, rlen);
+    if ((u64)rev != 0ULL) {
+      u64 i = 0ULL;
+      while (i < rlen) {
+        rev->coeffs[i] = x->poly.coeffs[len - 1ULL - i];
+        i = i + 1ULL;
       }
-      u64 rlen = len - shift;
-      fmpz_poly_t *rev = qqbar_alloc_zp(arena, rlen);
-      if ((u64)rev != 0ULL) {
-        u64 i = 0ULL;
-        while (i < rlen) {
-          rev->coeffs[i] = x->poly.coeffs[len - 1ULL - i];
-          i = i + 1ULL;
+      rev->length = rlen;
+      fmpz_poly_normalise(rev);
+      if (fmpz_poly_primitive_part(ctx->poly, rev, rev) != 0ULL) {
+        u64 extra = qqbar_poly_max_bits(ac->pool, rev) + 2ULL * rev->length + 32ULL;
+        ulong prec = QQBAR_DEFAULT_PREC;
+        u64 cert = 0ULL;
+        while (prec <= QQBAR_MAX_PREC) {
+          if (acb_contains_zero(ac->pool, zx) == 0ULL &&
+              acb_inv(ac, zx + 1, zx, prec) != 0ULL &&
+              qqbar_eval_poly_deriv_acb(ac, zx + 2, rev, zx + 1,
+                                        qqbar_clamp_prec(prec + extra)) != 0ULL &&
+              acb_contains_zero(ac->pool, zx + 2) == 0ULL) {
+            cert = 1ULL;
+            break;
+          }
+          if (qqbar_refine_enclosure(ac, zx, &x->poly, prec) == 0ULL) {
+            break;
+          }
+          prec = prec * 2ULL;
         }
-        rev->length = rlen;
-        fmpz_poly_normalise(rev);
-        if (fmpz_poly_primitive_part(ctx->poly, rev, rev) != 0ULL &&
-            qqbar_poly_commit(ctx, &res->poly, rev, saved_top) != 0ULL) {
-          ok = acb_inv(ac, &res->enclosure, zx, QQBAR_DEFAULT_PREC);
+        if (cert != 0ULL && qqbar_poly_commit(ctx, &res->poly, rev, saved_top) != 0ULL) {
+          acb_set(&res->enclosure, zx + 1);
+          ok = 1ULL;
         } else {
           arena->top = saved_top;
         }
       } else {
         arena->top = saved_top;
       }
+    } else {
+      arena->top = saved_top;
     }
   }
   ac->scratch = s0;
@@ -1570,18 +1619,28 @@ u64 qqbar_sqrt(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x) {
     return qqbar_one(ctx, res);
   }
   ArbCtx *ac = ctx->arb;
+  FlintArena *arena = ctx->poly->arena;
   u8 *s0 = ac->scratch;
   u64 c0 = ac->scratch_cap;
-  acb_t *zx = (acb_t *)arb_ctx_alloc(ac, sizeof(acb_t));
+  u64 saved_top = arena->top;
+  acb_t *zx = (acb_t *)arb_ctx_alloc(ac, 3ULL * sizeof(acb_t));
+  fmpz_poly_t *inf = qqbar_alloc_zp(arena, 2ULL * x->poly.length);
   u64 ok = 0ULL;
-  if ((u64)zx != 0ULL) {
+  if ((u64)zx != 0ULL && (u64)inf != 0ULL &&
+      fmpz_poly_inflate(arena, inf, &x->poly, 2ULL) != 0ULL) {
     acb_set(zx, &x->enclosure);
     ulong is_r = qqbar_poly_cert_real(ac, zx, &x->poly);
+    u64 extra = qqbar_poly_max_bits(ac->pool, inf) + 2ULL * inf->length + 32ULL;
     ulong prec = QQBAR_DEFAULT_PREC;
+    u64 cert = 0ULL;
     while (prec <= QQBAR_MAX_PREC) {
       ulong bad = (is_r != 0ULL) ? arb_contains_zero(ac->pool, &zx->real)
                                  : arb_contains_zero(ac->pool, &zx->imag);
-      if (bad == 0ULL) {
+      if (bad == 0ULL && acb_sqrt(ac, zx + 1, zx, prec) != 0ULL &&
+          qqbar_eval_poly_deriv_acb(ac, zx + 2, inf, zx + 1,
+                                    qqbar_clamp_prec(prec + extra)) != 0ULL &&
+          acb_contains_zero(ac->pool, zx + 2) == 0ULL) {
+        cert = 1ULL;
         break;
       }
       if (qqbar_refine_enclosure(ac, zx, &x->poly, prec) == 0ULL) {
@@ -1589,10 +1648,14 @@ u64 qqbar_sqrt(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x) {
       }
       prec = prec * 2ULL;
     }
-    if (fmpz_poly_inflate(ctx->poly->arena, &res->poly, &x->poly, 2ULL) != 0ULL &&
-        acb_sqrt(ac, &res->enclosure, zx, QQBAR_DEFAULT_PREC) != 0ULL) {
+    if (cert != 0ULL && qqbar_poly_commit(ctx, &res->poly, inf, saved_top) != 0ULL) {
+      acb_set(&res->enclosure, zx + 1);
       ok = 1ULL;
+    } else {
+      arena->top = saved_top;
     }
+  } else {
+    arena->top = saved_top;
   }
   ac->scratch = s0;
   ac->scratch_cap = c0;
@@ -1910,11 +1973,28 @@ u64 qqbar_add_rat(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *alg, const BigRat 
   if (ok != 0ULL) {
     u8 *s0 = ac->scratch;
     u64 c0 = ac->scratch_cap;
-    acb_t *zr = (acb_t *)arb_ctx_alloc(ac, sizeof(acb_t));
-    ok = ((u64)zr != 0ULL &&
-          acb_set_fmpq(ac, zr, r, QQBAR_DEFAULT_PREC + 16ULL) != 0ULL &&
-          acb_add(ac, &res->enclosure, &alg->enclosure, zr, QQBAR_DEFAULT_PREC) != 0ULL)
-           ? 1ULL : 0ULL;
+    acb_t *zw = (acb_t *)arb_ctx_alloc(ac, 4ULL * sizeof(acb_t));
+    ok = 0ULL;
+    if ((u64)zw != 0ULL) {
+      acb_set(zw, &alg->enclosure);
+      u64 extra = qqbar_poly_max_bits(pool, acc) + 2ULL * acc->length + 32ULL;
+      ulong prec = QQBAR_DEFAULT_PREC;
+      while (prec <= QQBAR_MAX_PREC) {
+        if (acb_set_fmpq(ac, zw + 1, r, prec + 16ULL) != 0ULL &&
+            acb_add(ac, zw + 2, zw, zw + 1, prec) != 0ULL &&
+            qqbar_eval_poly_deriv_acb(ac, zw + 3, acc, zw + 2,
+                                      qqbar_clamp_prec(prec + extra)) != 0ULL &&
+            acb_contains_zero(pool, zw + 3) == 0ULL) {
+          acb_set(&res->enclosure, zw + 2);
+          ok = 1ULL;
+          break;
+        }
+        if (qqbar_refine_enclosure(ac, zw, &alg->poly, prec) == 0ULL) {
+          break;
+        }
+        prec = prec * 2ULL;
+      }
+    }
     ac->scratch = s0;
     ac->scratch_cap = c0;
   }
@@ -1965,10 +2045,28 @@ u64 qqbar_mul_rat(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *alg, const BigRat 
     u8 *s0 = ac->scratch;
     u64 c0 = ac->scratch_cap;
     arb_t *rr = (arb_t *)arb_ctx_alloc(ac, sizeof(arb_t));
-    ok = ((u64)rr != 0ULL &&
-          arb_set_fmpq(ac, rr, r, QQBAR_DEFAULT_PREC + 16ULL) != 0ULL &&
-          acb_mul_arb(ac, &res->enclosure, &alg->enclosure, rr, QQBAR_DEFAULT_PREC) != 0ULL)
-           ? 1ULL : 0ULL;
+    acb_t *zw = (acb_t *)arb_ctx_alloc(ac, 3ULL * sizeof(acb_t));
+    ok = 0ULL;
+    if ((u64)rr != 0ULL && (u64)zw != 0ULL) {
+      acb_set(zw, &alg->enclosure);
+      u64 extra = qqbar_poly_max_bits(pool, out) + 2ULL * out->length + 32ULL;
+      ulong prec = QQBAR_DEFAULT_PREC;
+      while (prec <= QQBAR_MAX_PREC) {
+        if (arb_set_fmpq(ac, rr, r, prec + 16ULL) != 0ULL &&
+            acb_mul_arb(ac, zw + 1, zw, rr, prec) != 0ULL &&
+            qqbar_eval_poly_deriv_acb(ac, zw + 2, out, zw + 1,
+                                      qqbar_clamp_prec(prec + extra)) != 0ULL &&
+            acb_contains_zero(pool, zw + 2) == 0ULL) {
+          acb_set(&res->enclosure, zw + 1);
+          ok = 1ULL;
+          break;
+        }
+        if (qqbar_refine_enclosure(ac, zw, &alg->poly, prec) == 0ULL) {
+          break;
+        }
+        prec = prec * 2ULL;
+      }
+    }
     ac->scratch = s0;
     ac->scratch_cap = c0;
   }
@@ -2228,7 +2326,13 @@ u64 qqbar_abs(QqbarCtx *ctx, qqbar_t *res, const qqbar_t *x) {
         }
         prec = prec * 2ULL;
       }
-      is_neg = arb_is_negative(ac->pool, &zx->real);
+      if (ok != 0ULL) {
+        if (arb_is_negative(ac->pool, &zx->real) != 0ULL) {
+          is_neg = 1ULL;
+        } else if (arb_is_positive(ac->pool, &zx->real) == 0ULL) {
+          ok = 0ULL;
+        }
+      }
     }
     ac->scratch = s0;
     ac->scratch_cap = c0;

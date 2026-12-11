@@ -849,7 +849,8 @@ theorem qPolyDivrem_step {csA csB qOld qNew wOld wNew : FmpzPoly} {k steps : Nat
     rw [zPolyNormalise_getD, hwNew i, zPolySub_getD, zPolyScale_getD]
     have hmul : (zPolyMul (zPolyShift k [c]) csB).getD i 0 =
         if k ≤ i then c * csB.getD (i - k) 0 else 0 := by
-      have h1 : zPolyMul (zPolyShift k [c]) csB = zPolyNormalise (zPolyShift k (zPolyScale c csB)) := by
+      have h1 : zPolyMul (zPolyShift k [c]) csB =
+          zPolyNormalise (zPolyShift k (zPolyScale c csB)) := by
         apply zPoly_eq_of_normal_evalC (zPolyIsNormal_mul _ _) (zPolyIsNormal_normalise _)
         intro w
         rw [evalZPolyComplex_normalise, evalZPolyComplex_mul, evalZPolyComplex_shift,

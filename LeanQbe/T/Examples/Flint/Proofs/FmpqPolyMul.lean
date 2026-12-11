@@ -378,7 +378,8 @@ private theorem qp_mul_load_coeff {st st' : PoolState} {p idx : BitVec 64} {P : 
       loadVal m i64 p = some cPtr ∧
       loadVal m i64 (cPtr + idx * 8#64) = some vH ∧
       BigInt.Denotes st' vH (cs.getD idx.toNat 0) := by
-  obtain ⟨cs', d', cP', _, hs', tail', hd', hn', hz', hg', hP', _, hlen', _, _, hden', _, _, hflat'⟩ :=
+  obtain ⟨cs', d', cP', _, hs', tail', hd', hn', hz', hg', hP', _, hlen', _, _, hden',
+      _, _, hflat'⟩ :=
     fmpqPolyAtCap_withDom_unpack hm
   have hU := fmpq_poly_canon_unique hd hd' hn hn' hz hz' hg hg' (hP.symm.trans hP')
   have hlt' : idx.toNat < (hs' ++ tail').length := by simp [hlen', ← hU.1]; omega
@@ -388,6 +389,10 @@ private theorem qp_mul_load_coeff {st st' : PoolState} {p idx : BitVec 64} {P : 
   have h1 := BigIntListDenotes.getElem (BigIntListDenotes.mono hExt hden') idx.toNat
     (by rw [hlen', ← hU.1]; exact hilt) (by rw [← hU.1]; exact hilt)
   simpa [hU.1] using h1
+
+private theorem qp_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
 
 public section
 
@@ -514,7 +519,8 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
           rw [memDom_empty] at hm2; framecalc using hm2
         exact (hQ 0#64 st1 ar alloc dRes m2 (Or.inl rfl) hwf1 hExt01 harWf
           (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar dRes)
-          (fun _ => ⟨rfl, rfl, rfl⟩)).2 rfl (qp_mul_fail_dispatch hExt01 (by framecalc using hBackAr))
+          (fun _ => ⟨rfl, rfl, rfl⟩)).2 rfl
+          (qp_mul_fail_dispatch hExt01 (by framecalc using hBackAr))
       · exact absurd htmp0 hne
     rcases htmpRes with ⟨h0, _⟩ | ⟨htmpEq, _, htmpLe, hwfTmp, hExtTmp, hm2⟩
     · exact absurd h0 htmpNz
@@ -558,9 +564,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
       · rw [houtNat] at hklt
         obtain ⟨hstK, hmk1⟩ := qp_array64_store_idx (i := k) (v := 1#64) (by omega)
           (by framecalc using hmk : (array64 tmp tmpWs ⋆ _) mk)
-        have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]
+        have hk1 : (k + 1#64).toNat = k.toNat + 1 := qp_add1_toNat (by omega)
         wp_unfold; refine ⟨hstK, ?_⟩
         refine hBack (k + 1#64) _ (by omega) ⟨tmpWs.set k.toNat 1#64, by omega,
           by simp [htmpWsLen], by rw [hk1]; exact qp_mul_zero_take_step (by omega) htmpZero,
@@ -575,8 +579,8 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
               sti.Wf ∧ st1.Extends sti ∧ i.toNat ≤ csA.length ∧
               tmpI.length = outLen ∧ zI.length = outLen ∧
               BigIntListDenotes sti tmpI zI ∧
-              (∀ t, t < outLen → zI.getD t 0 =
-                intSum (fun ii => if ii ≤ t then csA.getD ii 0 * csB.getD (t - ii) 0 else 0) i.toNat) ∧
+              (∀ t, t < outLen → zI.getD t 0 = intSum
+                (fun ii => if ii ≤ t then csA.getD ii 0 * csB.getD (t - ii) 0 else 0) i.toNat) ∧
               (BiPool.At pool sti ⋆ FlintArenaAt arena (ar.clearRetired.bump (8 * outLen)) ⋆
                MemDom ar.retired ⋆ array64 tmp tmpI ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
                WithDom (FmpqPolySlotCap res alloc) dRes ⋆
@@ -586,11 +590,10 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
           have hExt0I := PoolState.Extends.trans hExt01 hExt1I
           fbranch hilt hige
           · rw [hlaNat] at hilt
-            obtain ⟨cA', vA, hldPA, hldAi, hAiDen⟩ := qp_mul_load_coeff hExt0I hda hnA hzA hgA hPA hilt
-              (by framecalc using hmi : (WithDom (FmpqPolyAtCap st a A allocA) dA ⋆ _) mi)
-            have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+            obtain ⟨cA', vA, hldPA, hldAi, hAiDen⟩ :=
+              qp_mul_load_coeff hExt0I hda hnA hzA hgA hPA hilt
+                (by framecalc using hmi : (WithDom (FmpqPolyAtCap st a A allocA) dA ⋆ _) mi)
+            have hi1 : (i + 1#64).toNat = i.toNat + 1 := qp_add1_toNat (by omega)
             refine ⟨cA', hldPA, vA, hldAi, ?_⟩
             refine wp_join_state0 (α := Unit) (fun _ mN =>
               ∃ (stN : PoolState) (tmpN : List (BitVec 64)) (zN : FmpzPoly),
@@ -600,8 +603,8 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                   intSum (fun ii => if ii ≤ t then csA.getD ii 0 * csB.getD (t - ii) 0 else 0)
                     (i.toNat + 1)) ∧
                 (BiPool.At pool stN ⋆ FlintArenaAt arena (ar.clearRetired.bump (8 * outLen)) ⋆
-                 MemDom ar.retired ⋆ array64 tmp tmpN ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-                 WithDom (FmpqPolySlotCap res alloc) dRes ⋆
+                 MemDom ar.retired ⋆ array64 tmp tmpN ⋆ cell64 ctx pool ⋆
+                 cell64 (ctx + 8#64) arena ⋆ WithDom (FmpqPolySlotCap res alloc) dRes ⋆
                  WithDom (FmpqPolyAtCap st a A allocA) dA ⋆
                  WithDom (FmpqPolyAtCap st b B allocB) dB ⋆ R) mN)
               (fun _ _ mN ⟨stN, tmpN, zN, hwfN, hExtN, htmpNL, hzNL, hdenN, hsumN, hmN⟩ => by
@@ -632,11 +635,10 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                 have hExt1J := PoolState.Extends.trans hExt1I hExtIJ
                 fbranch hjlt hjge
                 · rw [hlbNat] at hjlt
-                  obtain ⟨cB', vB, hldPB, hldBj, hBjDen⟩ := qp_mul_load_coeff hExt0J hdb hnB hzB hgB hPB hjlt
-                    (by framecalc using hmj : (WithDom (FmpqPolyAtCap st b B allocB) dB ⋆ _) mj)
-                  have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  obtain ⟨cB', vB, hldPB, hldBj, hBjDen⟩ :=
+                    qp_mul_load_coeff hExt0J hdb hnB hzB hgB hPB hjlt
+                      (by framecalc using hmj : (WithDom (FmpqPolyAtCap st b B allocB) dB ⋆ _) mj)
+                  have hj1 : (j + 1#64).toNat = j.toNat + 1 := qp_add1_toNat (by omega)
                   refine ⟨cB', hldPB, vB, hldBj, ?_⟩
                   refine wp_join_state0 (α := Unit) (fun _ mN =>
                     ∃ (stN : PoolState) (tmpN : List (BitVec 64)) (zN : FmpzPoly),
@@ -701,15 +703,16 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                       (zJ.getD (i.toNat + j.toNat) 0 + csA.getD i.toNat 0 * csB.getD j.toNat 0)
                     wp_unfold; refine ⟨hstS, ?_⟩
                     refine hJin () _ ⟨st3, tmpJ.set (i + j).toNat sumH, zNext, hwf3, hExtI3,
-                      by simp [htmpJL], by simp [zNext, hzJL], ?_,
-                      fun t ht => qp_mul_inner_step_eq csA csB zI zJ i.toNat j.toNat outLen t ht hzJL hsumJ,
+                      by simp [htmpJL], by simp [zNext, hzJL], ?_, fun t ht =>
+                        qp_mul_inner_step_eq csA csB zI zJ i.toNat j.toNat outLen t ht hzJL hsumJ,
                       by framecalc using hm4⟩
                     rw [hijNat]
                     exact qp_mul_set_denotes (PoolState.Extends.trans hExtJ2 hExt23) hdenJ hsumDen
                       (by omega)
-                  · have hbj0 : csB.getD j.toNat 0 = 0 := (BigInt.Denotes.eq_one_iff hBjDen).mp hbjZero
-                    exact hJin () mj ⟨stj, tmpJ, zJ, hwfJ, hExtIJ, htmpJL, hzJL, hdenJ,
-                      fun t ht => qp_mul_inner_zero_eq csA csB zI zJ i.toNat j.toNat outLen t ht hbj0 hsumJ,
+                  · have hbj0 : csB.getD j.toNat 0 = 0 :=
+                      (BigInt.Denotes.eq_one_iff hBjDen).mp hbjZero
+                    exact hJin () mj ⟨stj, tmpJ, zJ, hwfJ, hExtIJ, htmpJL, hzJL, hdenJ, fun t ht =>
+                        qp_mul_inner_zero_eq csA csB zI zJ i.toNat j.toNat outLen t ht hbj0 hsumJ,
                       hmj⟩
                 · rw [hlbNat] at hjge
                   have hjEq : j.toNat = csB.length := by omega
@@ -764,9 +767,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                   obtain ⟨hstK, hmk1⟩ := qp_array64_store_idx (i := k)
                     (v := tmpI[k.toNat]'(by omega)) (by omega)
                     (by framecalc using hmk : (array64 cRes0 wsK ⋆ _) mk)
-                  have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  have hk1 : (k + 1#64).toNat = k.toNat + 1 := qp_add1_toNat (by omega)
                   wp_unfold; refine ⟨cRes0, hldPRes, tmpI[k.toNat]'(by omega), hldTmpK, hstK, ?_⟩
                   refine hBack (k + 1#64) _ (by omega) ⟨wsK.set k.toNat (tmpI[k.toNat]'(by omega)),
                     by omega, by simp [hwsKLen],
@@ -800,7 +801,8 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
               · wp_unfold
                 exact hJ 0#64 mi ⟨ws0, Nat.zero_le _, hws0Len, by simp, by framecalc using hflatRes⟩
             · rw [halNat, houtNat] at hltAlloc
-              have hNoRFalse : ¬ (if A = [] ∨ B = [] then 0 else A.length + B.length - 1) ≤ alloc := by
+              have hNoRFalse :
+                  ¬ (if A = [] ∨ B = [] then 0 else A.length + B.length - 1) ≤ alloc := by
                 simp only [hAne, hBne, or_self, ↓reduceIte]; omega
               obtain ⟨hstC, hstA, hstL, hstD, har'Wf, har'Ext, har'Cons, hraw⟩ :=
                 qp_mul_steal_pack harWf htmpLe htmpEq (by have := hmulMath.1; omega)
@@ -847,7 +849,8 @@ theorem fmpq_poly_mul_wp (Γ : Env)
     (hCan : Γ.Has "fmpq_poly_canonicalise" fmpqPolyCanonicaliseCapSpec) :
     ∀ xs m Q X, fmpqPolyMulSpec xs m Q X → Func.wp Γ fmpq_poly_mul.body xs m Q X := by
   rintro ⟨ctx, res, a, b, ⟨⟩⟩ m Q X ⟨st, ar, A, B, dRes, R, hwf, harWf, hm, hQ⟩
-  obtain ⟨pool, arena, h1⟩ := qp_ctxAt_to_ptrs (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
+  obtain ⟨pool, arena, h1⟩ :=
+    qp_ctxAt_to_ptrs (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
   obtain ⟨alloc, h2⟩ := qp_slot_withDom_to_cap
     (by framecalc using h1 : (WithDom (FmpqPolySlot res) dRes ⋆ _) m)
   obtain ⟨allocA, dA, h3⟩ := qp_at_to_withDom_atCap

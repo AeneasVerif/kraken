@@ -910,20 +910,33 @@ u64 ca_bi_isqrt_exact(ca_ctx_t *ctx, u64 *root_out, u64 n) {
       x = x + 1ULL;
     }
     if (x * x == v) {
-      *root_out = bi_from_i64(pool, (i64)x);
-      return (*root_out != BI_OOM) ? 1ULL : 0ULL;
+      u64 r = bi_from_i64(pool, (i64)x);
+      if (r == BI_OOM) {
+        return 0ULL;
+      }
+      *root_out = r;
+      return 1ULL;
     }
     return 0ULL;
   }
   /* General BigInt Newton isqrt */
   u64 two = bi_from_i64(pool, 2);
+  if (two == BI_OOM) {
+    return 0ULL;
+  }
   u64 x = n;
   u64 it = 0ULL;
   while (it < 256ULL) {
     u64 q = bi_divmod(pool, n, x, (u64 *)0ULL);
+    if (q == BI_OOM) {
+      return 0ULL;
+    }
     u64 s = bi_add(pool, x, q);
+    if (s == BI_OOM) {
+      return 0ULL;
+    }
     u64 nxt = bi_divmod(pool, s, two, (u64 *)0ULL);
-    if (q == BI_OOM || s == BI_OOM || nxt == BI_OOM) {
+    if (nxt == BI_OOM) {
       return 0ULL;
     }
     if (bi_cmp(pool, nxt, x) >= 0) {
@@ -1077,8 +1090,11 @@ u64 ca_sqrt_rat(ca_ctx_t *ctx, ca_t *res, const BigRat *q) {
   FlintArena *arena = ctx->poly->arena;
   u64 is_neg = bi_is_neg(pool, q->num);
   u64 abs_n = (is_neg != 0ULL) ? bi_neg(pool, q->num) : q->num;
+  if (abs_n == BI_OOM) {
+    return 0ULL;
+  }
   u64 nd = bi_mul(pool, abs_n, q->den);
-  if (abs_n == BI_OOM || nd == BI_OOM) {
+  if (nd == BI_OOM) {
     return 0ULL;
   }
   ca_t *sr = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
@@ -1738,20 +1754,21 @@ u64 ca_log(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   if ((u64)ic == 0ULL || (u64)pic == 0ULL || (u64)diff == 0ULL) {
     return 0ULL;
   }
-  if (ca_i(ctx, ic) != 0ULL) {
-    if (ca_sub(ctx, diff, x, ic) != 0ULL && diff->field_idx == 0ULL && diff->q.num == BI_ZERO) {
-      if (ca_pi(ctx, pic) == 0ULL || ca_mul(ctx, pic, pic, ic) == 0ULL) {
-        return 0ULL;
-      }
-      return ca_div_si(ctx, res, pic, 2);
+  if (ca_i(ctx, ic) == 0ULL) {
+    return 0ULL;
+  }
+  if (ca_sub(ctx, diff, x, ic) != 0ULL && diff->field_idx == 0ULL && diff->q.num == BI_ZERO) {
+    if (ca_pi(ctx, pic) == 0ULL || ca_mul(ctx, pic, pic, ic) == 0ULL) {
+      return 0ULL;
     }
-    if (ca_add(ctx, diff, x, ic) != 0ULL && diff->field_idx == 0ULL && diff->q.num == BI_ZERO) {
-      if (ca_pi(ctx, pic) == 0ULL || ca_mul(ctx, pic, pic, ic) == 0ULL ||
-          ca_neg(ctx, pic, pic) == 0ULL) {
-        return 0ULL;
-      }
-      return ca_div_si(ctx, res, pic, 2);
+    return ca_div_si(ctx, res, pic, 2);
+  }
+  if (ca_add(ctx, diff, x, ic) != 0ULL && diff->field_idx == 0ULL && diff->q.num == BI_ZERO) {
+    if (ca_pi(ctx, pic) == 0ULL || ca_mul(ctx, pic, pic, ic) == 0ULL ||
+        ca_neg(ctx, pic, pic) == 0ULL) {
+      return 0ULL;
     }
+    return ca_div_si(ctx, res, pic, 2);
   }
   /* Check if x is a single CA_EXT_EXP(y) generator => log(exp(y)) = y + 2*pi*i*k (certified). */
   ca_field_t *f = &ctx->fields[x->field_idx];

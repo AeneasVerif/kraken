@@ -654,7 +654,10 @@ u64 fmpz_mpoly_mul(FlintPolyCtx *ctx, fmpz_mpoly_t *res,
   u64 la = a->length;
   u64 lb = b->length;
   if (la == 0ULL || lb == 0ULL) {
-    res->nvars = nv;
+    if (res->nvars != nv) {
+      res->nvars = nv;
+      res->alloc = 0ULL;
+    }
     res->length = 0ULL;
     return 1ULL;
   }
@@ -718,7 +721,10 @@ u64 fmpz_mpoly_mul_term(FlintPolyCtx *ctx, fmpz_mpoly_t *res,
                         const fmpz_mpoly_t *a, u64 coeff, const u32 *exp) {
   u64 nv = a->nvars;
   if (a->length == 0ULL || coeff == BI_ZERO) {
-    res->nvars = nv;
+    if (res->nvars != nv) {
+      res->nvars = nv;
+      res->alloc = 0ULL;
+    }
     res->length = 0ULL;
     return 1ULL;
   }
@@ -757,7 +763,10 @@ u64 fmpz_mpoly_divexact(FlintPolyCtx *ctx, fmpz_mpoly_t *q,
   }
   u64 nv = a->nvars;
   if (a->length == 0ULL) {
-    q->nvars = nv;
+    if (q->nvars != nv) {
+      q->nvars = nv;
+      q->alloc = 0ULL;
+    }
     q->length = 0ULL;
     return 1ULL;
   }
@@ -832,12 +841,18 @@ u64 fmpz_mpoly_divrem_ideal_monic(FlintPolyCtx *ctx, fmpz_mpoly_t *q, fmpz_mpoly
     k = k + 1ULL;
   }
   if (f->length == 0ULL) {
-    r->nvars = nv;
+    if (r->nvars != nv) {
+      r->nvars = nv;
+      r->alloc = 0ULL;
+    }
     r->length = 0ULL;
     if ((u64)q != 0ULL) {
       k = 0ULL;
       while (k < ngens) {
-        q[k].nvars = nv;
+        if (q[k].nvars != nv) {
+          q[k].nvars = nv;
+          q[k].alloc = 0ULL;
+        }
         q[k].length = 0ULL;
         k = k + 1ULL;
       }
@@ -1067,13 +1082,21 @@ u64 fmpz_mpoly_q_is_zero(const fmpz_mpoly_q_t *x) {
 /* Upstream src/fmpz_mpoly_q.h fmpz_mpoly_q_zero: set x = 0 / 1. */
 u64 fmpz_mpoly_q_zero(FlintArena *arena, fmpz_mpoly_q_t *x) {
   x->num.length = 0ULL;
-  x->den.nvars = x->num.nvars;
+  if (x->den.nvars != x->num.nvars) {
+    x->den.nvars = x->num.nvars;
+    x->den.alloc = 0ULL;
+    x->den.length = 0ULL;
+  }
   return fmpz_mpoly_one(arena, &x->den);
 }
 
 /* Upstream src/fmpz_mpoly_q.h fmpz_mpoly_q_one: set x = 1 / 1. */
 u64 fmpz_mpoly_q_one(FlintArena *arena, fmpz_mpoly_q_t *x) {
-  x->den.nvars = x->num.nvars;
+  if (x->den.nvars != x->num.nvars) {
+    x->den.nvars = x->num.nvars;
+    x->den.alloc = 0ULL;
+    x->den.length = 0ULL;
+  }
   if (fmpz_mpoly_one(arena, &x->num) == 0ULL) {
     return 0ULL;
   }
@@ -1376,7 +1399,11 @@ u64 fmpz_mpoly_q_mul(FlintPolyCtx *ctx, fmpz_mpoly_q_t *res,
   FlintArena *arena = ctx->arena;
   u64 nv = a->num.nvars;
   if (a->num.length == 0ULL || b->num.length == 0ULL) {
-    res->num.nvars = nv;
+    if (res->num.nvars != nv) {
+      res->num.nvars = nv;
+      res->num.alloc = 0ULL;
+      res->num.length = 0ULL;
+    }
     return fmpz_mpoly_q_zero(arena, res);
   }
   fmpz_mpoly_q_t *out = fmpz_mpoly_q_alloc_temp(arena, nv);
@@ -1439,7 +1466,11 @@ u64 fmpz_mpoly_q_div(FlintPolyCtx *ctx, fmpz_mpoly_q_t *res,
   FlintArena *arena = ctx->arena;
   u64 nv = a->num.nvars;
   if (a->num.length == 0ULL) {
-    res->num.nvars = nv;
+    if (res->num.nvars != nv) {
+      res->num.nvars = nv;
+      res->num.alloc = 0ULL;
+      res->num.length = 0ULL;
+    }
     return fmpz_mpoly_q_zero(arena, res);
   }
   fmpz_mpoly_q_t *out = fmpz_mpoly_q_alloc_temp(arena, nv);

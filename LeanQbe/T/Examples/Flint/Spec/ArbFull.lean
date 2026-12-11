@@ -102,16 +102,20 @@ def OptArbAt (st : PoolState) (p : BitVec 64) (v : ArbVal) : Mem 64 → Prop :=
 
 /-- Non-aliased read-only input `x` of `arb_sin_cos(ctx, s_out, c_out, x, prec)`. -/
 def ArbSinCosRest (st : PoolState) (sPtr cPtr xPtr : BitVec 64) (vx : ArbVal) : Mem 64 → Prop :=
-  if xPtr = sPtr ∨ xPtr = cPtr then emp else ArbAt st xPtr vx
+  if xPtr = sPtr ∨ xPtr = cPtr then
+    if xPtr = 0#64 then ArbAt st xPtr vx else emp
+  else ArbAt st xPtr vx
 
 /-- Nullable and aliasing-safe precondition bundle for `arb_sin_cos(ctx, s_out, c_out, x, prec)`:
 `s_out` and `c_out` are independently nullable, mutually disjoint when both non-null, and either
-may alias `x` in place. -/
+non-null output may alias `x` in place. -/
 def ArbSinCosPre (st : PoolState) (sPtr cPtr xPtr : BitVec 64) (vx : ArbVal) : Mem 64 → Prop :=
   if sPtr = xPtr then
-    fun m => sPtr ≠ 0#64 ∧ (ArbAt st sPtr vx ⋆ OptArbSlot cPtr) m
+    if sPtr = 0#64 then OptArbSlot cPtr ⋆ ArbAt st xPtr vx
+    else ArbAt st sPtr vx ⋆ OptArbSlot cPtr
   else if cPtr = xPtr then
-    fun m => cPtr ≠ 0#64 ∧ (OptArbSlot sPtr ⋆ ArbAt st cPtr vx) m
+    if cPtr = 0#64 then OptArbSlot sPtr ⋆ ArbAt st xPtr vx
+    else OptArbSlot sPtr ⋆ ArbAt st cPtr vx
   else
     OptArbSlot sPtr ⋆ OptArbSlot cPtr ⋆ ArbAt st xPtr vx
 

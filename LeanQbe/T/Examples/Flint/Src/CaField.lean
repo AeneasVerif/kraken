@@ -1025,6 +1025,17 @@ u64 ca_lift_to_field(ca_ctx_t *ctx, ca_t *res, const ca_t *x, ulong dst_fidx) {
     return ca_copy_struct(ctx, res, x);
   }
   FlintArena *arena = ctx->poly->arena;
+  if (res == x) {
+    ca_t *src = (ca_t *)ca_field_arena_alloc(arena, sizeof(ca_t));
+    if ((u64)src == 0ULL) {
+      return 0ULL;
+    }
+    ca_init(src);
+    if (ca_copy_struct(ctx, src, x) == 0ULL) {
+      return 0ULL;
+    }
+    x = src;
+  }
   ca_field_t *sf = &ctx->fields[x->field_idx];
   ca_field_t *df = &ctx->fields[dst_fidx];
   ca_init(res);
@@ -1361,28 +1372,31 @@ u64 ca_field_eval_ext_acb(ca_ctx_t *ctx, acb_t *res, ulong ext_idx, ulong prec) 
   }
   FlintArena *arena = ctx->poly->arena;
   ulong saved_top = arena->top;
-  acb_t *arg_ball = (acb_t *)ca_field_arena_alloc(arena, sizeof(acb_t));
+  acb_t *arg_ball = (acb_t *)ca_field_arena_alloc(arena, 2ULL * sizeof(acb_t));
   if ((u64)arg_ball == 0ULL) {
     return 0ULL;
   }
+  acb_t *tmp = arg_ball + 1;
   ulong wp = prec + 24ULL;
   ulong j = 0ULL;
   while (j <= ext_idx) {
     ca_ext_t *e = &ctx->exts[j];
     if (e->prec < prec) {
       if (e->kind == CA_EXT_PI) {
-        if (arb_const_pi(ctx->arb, &e->enclosure.real, wp) == 0ULL) {
+        if (arb_const_pi(ctx->arb, &tmp->real, wp) == 0ULL) {
           arena->top = saved_top;
           return 0ULL;
         }
-        arb_zero(&e->enclosure.imag);
+        arb_zero(&tmp->imag);
+        acb_set(&e->enclosure, tmp);
         e->prec = prec;
       } else if (e->kind == CA_EXT_LOG2) {
-        if (arb_const_log2(ctx->arb, &e->enclosure.real, wp) == 0ULL) {
+        if (arb_const_log2(ctx->arb, &tmp->real, wp) == 0ULL) {
           arena->top = saved_top;
           return 0ULL;
         }
-        arb_zero(&e->enclosure.imag);
+        arb_zero(&tmp->imag);
+        acb_set(&e->enclosure, tmp);
         e->prec = prec;
       } else if (e->kind == CA_EXT_QQBAR) {
         if (ca_qqbar_refine_acb(ctx, &e->enclosure, &e->qqbar.poly, wp) == 0ULL) {
@@ -1397,16 +1411,17 @@ u64 ca_field_eval_ext_acb(ca_ctx_t *ctx, acb_t *res, ulong ext_idx, ulong prec) 
         }
         u64 ok = 0ULL;
         if (e->kind == CA_EXT_EXP) {
-          ok = acb_exp(ctx->arb, &e->enclosure, arg_ball, wp);
+          ok = acb_exp(ctx->arb, tmp, arg_ball, wp);
         } else if (e->kind == CA_EXT_LOG) {
-          ok = acb_log(ctx->arb, &e->enclosure, arg_ball, wp);
+          ok = acb_log(ctx->arb, tmp, arg_ball, wp);
         } else if (e->kind == CA_EXT_SQRT) {
-          ok = acb_sqrt(ctx->arb, &e->enclosure, arg_ball, wp);
+          ok = acb_sqrt(ctx->arb, tmp, arg_ball, wp);
         }
         if (ok == 0ULL) {
           arena->top = saved_top;
           return 0ULL;
         }
+        acb_set(&e->enclosure, tmp);
         e->prec = prec;
       }
     }
