@@ -153,11 +153,11 @@ private def ppLocals (ls : List WValTy) : String :=
     let post := ls.drop 10 |>.map ppValTy
     "[" ++ String.intercalate ", " pre ++ ",\n      " ++ String.intercalate ", " post ++ "]"
 
-private def emitModuleFile (path modName prefix_ doc : String) (wm : WModule) : IO Unit := do
-  let mut out : Array String := #[
+private def moduleHeader (modName doc : String) (imports : List String) : Array String :=
+  #[
     "module",
-    "",
-    "public import LeanQbe.T.Wasm.Ast",
+    ""
+  ] ++ (imports.map (s!"public import {·}")).toArray ++ #[
     "",
     s!"/-! # {doc} -/",
     "",
@@ -170,22 +170,17 @@ private def emitModuleFile (path modName prefix_ doc : String) (wm : WModule) : 
     "@[expose] public section",
     ""
   ]
-  let mut fnNames : Array String := #[]
-  for (f, i) in wm.funcs.zipIdx do
-    let dn := s!"{prefix_}Fn{i}"
-    fnNames := fnNames.push dn
-    out := out.push s!"def {dn} : WFunc :="
-    out := out.push s!"  \{ name := \"{f.name}\""
-    out := out.push s!"    typeIdx := {f.typeIdx}"
-    out := out.push s!"    locals := {ppLocals f.locals}"
-    out := out.push "    body := ["
-    for ln in ppSeqLoop "      " "" f.body do
-      out := out.push ln
-    out := out.push "    ] }"
-    out := out.push ""
-  out := out.push s!"def {prefix_}Types : List WFuncTy :="
-  out := out.push ("  [" ++ String.intercalate ",\n   " (wm.types.map ppFuncTy) ++ "]")
-  out := out.push ""
+
+private def pushCoreDef (out : Array String) (doc nm ty : String) (xs : List WInstr) :
+    Array String := Id.run do
+  let mut res := out.push s!"/-- {doc} -/"
+  res := res.push s!"def {nm} : {ty} := ["
+  for ln in ppSeqLoop "      " "" xs do
+    res := res.push ln
+  res.push "    ]" |>.push ""
+
+private def emitWmFooter (modName prefix_ : String) (wm : WModule) (fnNames : List String) :
+    Array String :=
   let memStr := match wm.memory with
     | none => "none"
     | some ms => s!"some \{ initPages := {ms.initPages}, maxPages := {repr ms.maxPages} }"
@@ -193,17 +188,172 @@ private def emitModuleFile (path modName prefix_ doc : String) (wm : WModule) : 
     s!"\{ ty := {ppValTy g.ty}, mut_ := {g.mut_}, init := {natHex g.init.toNat}#64 }") ++ "]"
   let auxInitStr := "[" ++ String.intercalate ", " (wm.auxInits.map fun (o, t, v) =>
     s!"({o}, {ppValTy t}, {natHex v.toNat}#64)") ++ "]"
-  out := out.push s!"def {prefix_}Wm : WModule :="
-  out := out.push s!"  \{ types := {prefix_}Types"
-  out := out.push ("    funcs := [" ++ String.intercalate ", " fnNames.toList ++ "]")
-  out := out.push s!"    memory := {memStr}"
-  out := out.push s!"    globals := {globStr}"
-  out := out.push s!"    auxBytes := {wm.auxBytes}"
-  out := out.push s!"    auxInits := {auxInitStr} }"
-  out := out.push ""
-  out := out.push "end"
-  out := out.push ""
-  out := out.push s!"end {modName}"
+  #[
+    s!"def {prefix_}Types : List WFuncTy :=",
+    "  [" ++ String.intercalate ",\n   " (wm.types.map ppFuncTy) ++ "]",
+    "",
+    s!"def {prefix_}Wm : WModule :=",
+    s!"  \{ types := {prefix_}Types",
+    "    funcs := [" ++ String.intercalate ", " fnNames ++ "]",
+    s!"    memory := {memStr}",
+    s!"    globals := {globStr}",
+    s!"    auxBytes := {wm.auxBytes}",
+    s!"    auxInits := {auxInitStr} }",
+    "",
+    "end",
+    "",
+    s!"end {modName}"
+  ]
+
+private def emitGuestAstFile (path modName : String) (wm0 wm1 : WModule) : IO Unit := do
+  let #[f0, f1, f2, f3, f4, f5] := wm0.funcs.toArray
+    | throw (IO.userError s!"expected 6 funcs in wm0, got {wm0.funcs.length}")
+  let #[g0, g1, g2, g3, _g4] := wm1.funcs.toArray
+    | throw (IO.userError s!"expected 5 funcs in wm1, got {wm1.funcs.length}")
+  if f1.body.length != 19 || g0.body.length != 18 then
+    throw (IO.userError s!"compress wrapper len mismatch: {f1.body.length} vs {g0.body.length}")
+  let corePp (xs : List WInstr) := ppSeqLoop "      " "" xs
+  if corePp [f1.body[10]!] != corePp [g0.body[9]!] then
+    throw (IO.userError "compress core mismatch between wm0 and wm1")
+  if corePp (f2.body.drop 1) != corePp g1.body ||
+      corePp (f3.body.drop 4) != corePp g2.body ||
+      corePp (f4.body.drop 1) != corePp g3.body then
+    throw (IO.userError "shared core mismatch between wm0 and wm1")
+  let mut out := moduleHeader modName
+    "Materialized Core WModule AST for Freestanding LZ4 Codec (auxBytes = 0)"
+    ["LeanQbe.T.Wasm.Ast"]
+  out := out.push "def lz4CoreFn0 : WFunc :="
+  out := out.push s!"  \{ name := \"{f0.name}\""
+  out := out.push s!"    typeIdx := {f0.typeIdx}"
+  out := out.push s!"    locals := {ppLocals f0.locals}"
+  out := out.push "    body := ["
+  for ln in ppSeqLoop "      " "" f0.body do
+    out := out.push ln
+  out := out.push "    ] }" |>.push ""
+  out := out ++ #[
+    "/-- One-shot `__init_data` guard prepended to non-isolated entry points. -/",
+    "def lz4InitGuard : WInstr :=",
+    "  .block (.empty) [",
+    "    .i32_const (0x3f8#32), .load .i32 .w32 false { offset := 0, align := 2 }, .br_if 0,",
+    "    .call 0",
+    "  ]",
+    "",
+    "/-- Stack-pointer reset sequence (`0x3fc := 0x9000`) for non-isolated entry points. -/",
+    "def lz4SpReset : List WInstr :=",
+    "  [.i32_const (0x3fc#32), .i32_const (0x9000#32),",
+    "   .store .i32 .w32 { offset := 0, align := 2 }]",
+    "",
+    "/-- Shared inner body of `lz4_compress_block` across standard and isolated-aux builds. -/",
+    "def lz4CompressCore : WInstr :="
+  ]
+  for ln in ppSeqLoop "      " "" [f1.body[10]!] do
+    out := out.push ln
+  out := out ++ #[
+    "",
+    "/-- Parameterized `lz4_compress_block` builder (`iso := true` uses isolated aux memory). -/",
+    "def mkLz4CompressFn (iso : Bool) : WFunc :=",
+    "  let spLoad : List WInstr :=",
+    "    if iso then [.i32_const (0#32), .aux_load .i32 {}]",
+    "    else [.i32_const (0x3fc#32), .load .i32 .w32 false { offset := 0, align := 2 }]",
+    "  let spStore : List WInstr :=",
+    "    if iso then [.i32_const (0#32), .local_get 22, .aux_store .i32 {}]",
+    "    else [.i32_const (0x3fc#32), .local_get 22, .store .i32 .w32 { offset := 0, align := 2 }]",
+    "  let guard : List WInstr := if iso then [] else [lz4InitGuard]",
+    s!"  \{ name := \"{f1.name}\"",
+    "    typeIdx := if iso then 0 else 1",
+    s!"    locals := {ppLocals f1.locals}",
+    "    body := guard ++ spLoad ++",
+    "      [.i32_const (0x4000#32), .binop .i32 .sub, .local_tee 4, .local_set 22] ++",
+    "      spStore ++ [lz4CompressCore] ++",
+    "      [.local_get 4, .i32_const (0x4000#32), .binop .i32 .add, .local_set 22] ++",
+    "      spStore ++ [.local_get 5] }",
+    "",
+    "def lz4CoreFn1 : WFunc := mkLz4CompressFn false",
+    ""
+  ]
+  out := pushCoreDef out
+    "Shared inner body of `lz4_decompress_block` across standard and isolated-aux builds."
+    "lz4DecompressCore" "List WInstr" (f2.body.drop 1)
+  out := out ++ #[
+    "/-- Parameterized `lz4_decompress_block` builder (`iso := true` drops guard). -/",
+    "def mkLz4DecompressFn (iso : Bool) : WFunc :=",
+    s!"  \{ name := \"{f2.name}\"",
+    "    typeIdx := if iso then 0 else 1",
+    s!"    locals := {ppLocals f2.locals}",
+    "    body := (if iso then [] else [lz4InitGuard]) ++ lz4DecompressCore }",
+    "",
+    "def lz4CoreFn2 : WFunc := mkLz4DecompressFn false",
+    ""
+  ]
+  out := pushCoreDef out
+    "Shared inner body of `lz4_decompress_hostile` across standard and isolated-aux builds."
+    "lz4DecompressHostileCore" "List WInstr" (f3.body.drop 4)
+  out := out ++ #[
+    "/-- Parameterized `lz4_decompress_hostile` builder (`iso := true` omits SP reset & guard). -/",
+    "def mkLz4DecompressHostileFn (iso : Bool) : WFunc :=",
+    s!"  \{ name := \"{f3.name}\"",
+    "    typeIdx := if iso then 0 else 1",
+    s!"    locals := {ppLocals f3.locals}",
+    "    body := (if iso then [] else lz4InitGuard :: lz4SpReset) ++ lz4DecompressHostileCore }",
+    "",
+    "def lz4CoreFn3 : WFunc := mkLz4DecompressHostileFn false",
+    ""
+  ]
+  out := pushCoreDef out
+    "Shared inner body of `lz4_crc32` across standard and isolated-aux builds."
+    "lz4Crc32Core" "List WInstr" (f4.body.drop 1)
+  out := out ++ #[
+    "/-- Parameterized `lz4_crc32` builder (`iso := true` omits `__init_data` guard). -/",
+    "def mkLz4Crc32Fn (iso : Bool) : WFunc :=",
+    s!"  \{ name := \"{f4.name}\"",
+    "    typeIdx := if iso then 1 else 2",
+    s!"    locals := {ppLocals f4.locals}",
+    "    body := (if iso then [] else [lz4InitGuard]) ++ lz4Crc32Core }",
+    "",
+    "def lz4CoreFn4 : WFunc := mkLz4Crc32Fn false",
+    "",
+    "/-- Parameterized `lz4_roundtrip_check` builder (`iso` shifts callees, drops guard). -/",
+    "def mkLz4RoundtripFn (iso : Bool) : WFunc :=",
+    "  let cOff : Nat := if iso then 0 else 1",
+    s!"  \{ name := \"{f5.name}\"",
+    "    typeIdx := if iso then 0 else 1",
+    s!"    locals := {ppLocals f5.locals}",
+    "    body := (if iso then [] else lz4InitGuard :: lz4SpReset) ++ [",
+    "      .i32_const (0xffffffff#32), .local_set 4,",
+    "      .block (.empty) [",
+    "        .local_get 0, .local_get 1, .local_get 2, .local_get 3, .i32_const (0x1#32),",
+    "        .binop .i32 .shr_u, .local_tee 3, .call cOff, .local_tee 5,",
+    "        .i32_const (0xffffffff#32), .relop .i32 .eq, .br_if 0, .local_get 2,",
+    "        .local_get 5, .local_get 3, .local_get 2, .binop .i32 .add, .local_tee 6,",
+    "        .local_get 3, .call (cOff + 1), .local_get 1, .relop .i32 .ne, .br_if 0,",
+    "        .local_get 5, .i32_const (0xffffffff#32), .local_get 0, .local_get 1,",
+    "        .call (cOff + 3), .local_get 6, .local_get 1, .call (cOff + 3),",
+    "        .relop .i32 .eq, .select, .local_set 4",
+    "      ],",
+    "      .local_get 4",
+    "    ] }",
+    "",
+    "def lz4CoreFn5 : WFunc := mkLz4RoundtripFn false",
+    ""
+  ]
+  let fnNames := (List.range wm0.funcs.length).map (s!"lz4CoreFn{·}")
+  out := out ++ emitWmFooter modName "lz4Core" wm0 fnNames
+  IO.FS.writeFile path (String.intercalate "\n" out.toList ++ "\n")
+  IO.println s!"Wrote {path}: {out.size} lines"
+
+private def emitGuestIsoAstFile (path modName : String) (wm1 : WModule) : IO Unit := do
+  let mut out := moduleHeader modName
+    "Materialized Core WModule AST for Freestanding LZ4 Codec (auxBytes = 8)"
+    ["LeanQbe.T.Wasm.Ast", "LeanQbe.T.Examples.WasmShowcase.GuestAst"]
+  let fnNames := (List.range wm1.funcs.length).map (s!"lz4IsoCoreFn{·}")
+  out := out ++ #[
+    "def lz4IsoCoreFn0 : WFunc := mkLz4CompressFn true",
+    "def lz4IsoCoreFn1 : WFunc := mkLz4DecompressFn true",
+    "def lz4IsoCoreFn2 : WFunc := mkLz4DecompressHostileFn true",
+    "def lz4IsoCoreFn3 : WFunc := mkLz4Crc32Fn true",
+    "def lz4IsoCoreFn4 : WFunc := mkLz4RoundtripFn true",
+    ""
+  ] ++ emitWmFooter modName "lz4IsoCore" wm1 fnNames
   IO.FS.writeFile path (String.intercalate "\n" out.toList ++ "\n")
   IO.println s!"Wrote {path}: {out.size} lines"
 
@@ -212,9 +362,8 @@ public def main : IO Unit := do
     | throw (IO.userError "decode 0 failed")
   let .ok wm1 := decodeNormalizeWasm lz4IsoWNormCfg lz4GuestWasmBytes
     | throw (IO.userError "decode iso failed")
-  emitModuleFile "LeanQbe/T/Examples/WasmShowcase/GuestAst.lean"
-    "LeanQbe.T.Examples.WasmShowcase" "lz4Core"
-    "Materialized Core WModule AST for Freestanding LZ4 Codec (auxBytes = 0)" wm0
-  emitModuleFile "LeanQbe/T/Examples/WasmShowcase/GuestIsoAst.lean"
-    "LeanQbe.T.Examples.WasmShowcase" "lz4IsoCore"
-    "Materialized Core WModule AST for Freestanding LZ4 Codec (auxBytes = 8)" wm1
+  emitGuestAstFile "LeanQbe/T/Examples/WasmShowcase/GuestAst.lean"
+    "LeanQbe.T.Examples.WasmShowcase" wm0
+    wm1
+  emitGuestIsoAstFile "LeanQbe/T/Examples/WasmShowcase/GuestIsoAst.lean"
+    "LeanQbe.T.Examples.WasmShowcase" wm1
