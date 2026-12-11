@@ -74,6 +74,9 @@ def compile_asm_binary(
     except subprocess.CalledProcessError as e:
         raw = (e.stderr or b"").decode(errors="replace")
         return None, f"Compilation Error ({e.cmd[0]}):\n{adjust_asm_error_lines(raw, tmp_dir, full_source)}"
+    except (OSError, subprocess.SubprocessError) as e:
+        raw = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip()
+        return None, f"Compilation Error:\n{adjust_asm_error_lines(f'{e}\n{raw}', tmp_dir, full_source)}"
 
 
 def run_qemu_binary(

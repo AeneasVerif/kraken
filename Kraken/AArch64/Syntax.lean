@@ -5,20 +5,25 @@ public import Kraken.Layout
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
-@[expose] public section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+
+public section
 
 /--
 Memory access width.
 -/
 inductive MemWidth | W8 | W16 | W32 | W64
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 instance : ToString MemWidth where
   toString | .W8 => "w8" | .W16 => "w16" | .W32 => "w32" | .W64 => "w64"
 
 namespace MemWidth
-@[kstep, simp, reducible] def bits : MemWidth → Nat | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64
-@[kstep, simp, reducible] def bytes : MemWidth → Nat | W8 => 1 | W16 => 2 | W32 => 4 | W64 => 8
+@[expose, kstep, simp, reducible] def bits : MemWidth → Nat
+  | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64
+@[expose, kstep, simp, reducible] def bytes : MemWidth → Nat
+  | W8 => 1 | W16 => 2 | W32 => 4 | W64 => 8
 @[kstep] abbrev bytesv (w : MemWidth) {n} : BitVec n := BitVec.ofNat n w.bytes
 @[kstep] abbrev type (w : MemWidth) : Type := BitVec w.bits
 instance {w : MemWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -41,7 +46,7 @@ Architectural operand and register width for AArch64 instructions.
 - `W32`: 32-bit register (`W0`-`W30`, `WSP`, `WZR`) or 32-bit operation.
 - `W64`: 64-bit register (`X0`-`X30`, `SP`, `XZR`) or 64-bit operation.
 -/
-inductive RegWidth | W32 | W64 deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+inductive RegWidth | W32 | W64 deriving Repr, Hashable, Lean.ToExpr
 
 instance : ToString RegWidth where
   toString | .W32 => "w32" | .W64 => "w64"
@@ -51,8 +56,8 @@ instance : Coe RegWidth MemWidth where coe := fun w : RegWidth =>
   match w with
   | .W32 => .W32
   | .W64 => .W64
-@[kstep, simp, reducible] def bits (w : RegWidth) : Nat := (w : MemWidth).bits
-@[kstep, simp, reducible] def bytes (w : RegWidth) : Nat := (w : MemWidth).bytes
+@[expose, kstep, simp, reducible] def bits (w : RegWidth) : Nat := (w : MemWidth).bits
+@[expose, kstep, simp, reducible] def bytes (w : RegWidth) : Nat := (w : MemWidth).bytes
 @[kstep] abbrev bytesv (w : RegWidth) {n} : BitVec n := (w : MemWidth).bytesv
 @[kstep] abbrev type (w : RegWidth) : Type := (w : MemWidth).type
 instance {w : RegWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -72,7 +77,7 @@ inductive XReg
   |  X8 |  X9 | X10 | X11 | X12 | X13 | X14 | X15
   | X16 | X17 | X18 | X19 | X20 | X21 | X22 | X23
   | X24 | X25 | X26 | X27 | X28 | X29 | X30
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 GPR or Stack Pointer (`SP`/`WSP`), used in contexts where index 31 means SP.
@@ -80,7 +85,7 @@ GPR or Stack Pointer (`SP`/`WSP`), used in contexts where index 31 means SP.
 inductive XRegOrSp
   | reg (_ : XReg)
   | SP
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 /--
 GPR or Zero Register (`XZR`/`WZR`), used in contexts where index 31 means ZR.
@@ -88,15 +93,20 @@ GPR or Zero Register (`XZR`/`WZR`), used in contexts where index 31 means ZR.
 inductive XRegOrXzr
   | reg (_ : XReg)
   | XZR
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive RegOrSp : RegWidth → Type
   | low (_ : XRegOrSp) (w : RegWidth) : RegOrSp w
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
 
 inductive RegOrZr : RegWidth → Type
   | low (_ : XRegOrXzr) (w : RegWidth) : RegOrZr w
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
+
+@[expose] section
+deriving instance DecidableEq for
+  MemWidth, RegWidth, XReg, XRegOrSp, XRegOrXzr, RegOrSp, RegOrZr
+end
 
 instance {w} : Coe XRegOrSp (RegOrSp w) where coe := fun r => .low r w
 instance {w} : Coe XRegOrXzr (RegOrZr w) where coe := fun r => .low r w
@@ -119,7 +129,7 @@ inductive ConstExpr
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
   -- clang and gcc seem to always use 64-bit arithmetic (MCValue has an int64).
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe Label ConstExpr where coe := .label
 instance : Coe Int64 ConstExpr where coe := .int64
 instance {n} [OfNat Int64 n] : OfNat ConstExpr n where ofNat := .int64 (OfNat.ofNat n)
@@ -139,7 +149,7 @@ Architectural extension types for arithmetic instructions.
   also aliased as `LSL`, respectively, depending on operand width.
 -/
 inductive ExtendType | UXTB | SXTB | UXTH | SXTH | UXTW | SXTW | UXTX | SXTX
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Architectural extension types for memory addressing index registers.
@@ -148,13 +158,13 @@ Architectural extension types for memory addressing index registers.
 - `SXTX`/`UXTX` require a 64-bit index register `Xn`.
 -/
 inductive MemExtendType | UXTW | SXTW | UXTX | SXTX
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Shift amount applied after extension in arithmetic instructions.
 -/
 inductive ExtendAmount | E0 | E1 | E2 | E3 | E4
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Shift amount applied to index registers in memory addressing.
@@ -165,7 +175,7 @@ Shift amount applied to index registers in memory addressing.
   - `E3` (`#3`) for 64-bit (`.W64`, 8-byte) operations.
 -/
 inductive MemExtendAmount | E0 | E1 | E2 | E3
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Shift types for shifted-register operands.
@@ -173,7 +183,7 @@ Shift types for shifted-register operands.
 - `ROR` (rotate right) is only valid in logical instructions.
 -/
 inductive ShiftType | LSL | LSR | ASR | ROR
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Optional shift for immediate operands in arithmetic instructions.
@@ -181,7 +191,7 @@ Optional shift for immediate operands in arithmetic instructions.
   or shifted left by 12 bits (`S12`, `LSL #12`).
 -/
 inductive ImmShift | S0 | S12
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Allowed shift amounts for move wide immediate instructions.
@@ -194,9 +204,9 @@ inductive MovShift : RegWidth → Type
   | LSL16 {w} : MovShift w
   | LSL32     : MovShift .W64
   | LSL48     : MovShift .W64
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
-@[kstep, simp, reducible] def MovShift.toNat {w} : MovShift w → Nat
+@[expose, kstep, simp, reducible] def MovShift.toNat {w} : MovShift w → Nat
   | .LSL0  => 0
   | .LSL16 => 16
   | .LSL32 => 32
@@ -209,31 +219,31 @@ Addressing indexing mode for immediate memory offsets.
 - `none` (Option.none): Offset addressing (`[Xn, #imm]`) without base writeback.
 -/
 inductive Index | Pre | Post
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /-- Combined extension type and shift amount for arithmetic instructions. -/
 structure Extend where
   type : ExtendType
   amount : ExtendAmount
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /-- Combined extension type and shift amount for memory index registers. -/
 structure MemExtend where
   type : MemExtendType
   amount : MemExtendAmount
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /-- Register operand with extension and shift for arithmetic instructions (`Xm, <extend> #<amount>`). -/
 structure ExtRegExpr where
   reg : RegOrZrW
   ext : Extend
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /-- Register operand with extension and shift for memory addressing (`[Xn, Xm, <extend> #<amount>]`). -/
 structure MemExtRegExpr where
   reg : RegOrZrW
   ext : MemExtend
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 12-bit unsigned immediate operand with optional `LSL #0` or `LSL #12` shift for arithmetic instructions.
@@ -242,7 +252,7 @@ structure MemExtRegExpr where
 structure ImmExpr where
   imm : ConstExpr -- 12-bit unsigned immediate value, must be in [0, 4095] when evaluated.
   shift : ImmShift
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Shifted register operand for logical and arithmetic instructions (`Xm, <shift> #<amount>`).
@@ -253,7 +263,7 @@ structure ShiftRegExpr (w : RegWidth) where
   reg : RegOrZr w
   amount : Int64 -- Must be in the range $[0, 31]$ for 32-bit instructions and [0, 63] for 64-bit instructions.
   shift : ShiftType
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 /--
 Memory access byte offset. Valid architectural ranges depend on the addressing mode and access size:
@@ -268,24 +278,27 @@ Memory access byte offset. Valid architectural ranges depend on the addressing m
 structure ImmAddrExpr where
   imm : ConstExpr
   index : Option Index
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- Address given by label (PC relative).
 structure LitAddrExpr where
   label : Label
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- Value held in literal pool (PC relative).
 structure LitPoolExpr where
   expr : ConstExpr
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive CondCode | EQ | NE | CS | CC | MI | PL | VS | VC | HI | LS | GE | LT | GT | LE | AL | NV
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
+@[expose] section
+deriving instance DecidableEq for CondCode
+end
 abbrev CondCode.HS := CondCode.CS
 abbrev CondCode.LO := CondCode.CC
 
-def CondCode.invert : CondCode → CondCode
+@[expose] def CondCode.invert : CondCode → CondCode
   | .EQ => .NE | .NE => .EQ
   | .CS => .CC | .CC => .CS
   | .MI => .PL | .PL => .MI
@@ -296,7 +309,7 @@ def CondCode.invert : CondCode → CondCode
   | .AL => .NV | .NV => .AL
 
 inductive AddrOff | imm (_ : ImmAddrExpr) | reg (_ : MemExtRegExpr)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe ImmAddrExpr AddrOff where coe := .imm
 instance : Coe MemExtRegExpr AddrOff where coe := .reg
 instance : Coe ConstExpr ImmAddrExpr where coe := fun e => { imm := e, index := none }
@@ -311,7 +324,7 @@ attribute [coe] AddrOff.imm
 attribute [coe] AddrOff.reg
 
 inductive Literal | addr (_ : LitAddrExpr) | pool (_ : LitPoolExpr)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe LitAddrExpr Literal where coe := .addr
 instance : Coe LitPoolExpr Literal where coe := .pool
 attribute [coe] Literal.addr
@@ -320,22 +333,22 @@ attribute [coe] Literal.pool
 structure AddrExpr where
   base : RegOrSp .W64 -- Memory base register is always Xn|SP.
   off : AddrOff
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 structure UnscaledAddrExpr where
   base : RegOrSp .W64 -- Memory base register is always Xn|SP.
   imm : ConstExpr -- Literal `imm` must be a 9-bit signed unscaled integer in [-256, 255].
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive AddrOrLit | addr (_ : AddrExpr) | lit (_ : Literal)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe AddrExpr AddrOrLit where coe := .addr
 instance : Coe Literal AddrOrLit where coe := .lit
 attribute [coe] AddrOrLit.addr
 attribute [coe] AddrOrLit.lit
 
 inductive ExtOrImmReg | ext (_ : ExtRegExpr) | imm (_ : ImmExpr)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 instance : Coe ExtRegExpr ExtOrImmReg where coe := .ext
 instance : Coe ImmExpr ExtOrImmReg where coe := .imm
 instance : Coe ConstExpr ImmExpr where coe := fun e => { imm := e, shift := .S0 }
@@ -355,7 +368,7 @@ inductive PrefetchOp
   | pldl1keep | pldl1strm | pldl2keep | pldl2strm | pldl3keep | pldl3strm
   | plil1keep | plil1strm | plil2keep | plil2strm | plil3keep | plil3strm
   | pstl1keep | pstl1strm | pstl2keep | pstl2strm | pstl3keep | pstl3strm
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 instance : ToString PrefetchOp where
   toString
@@ -368,6 +381,17 @@ instance : ToString PrefetchOp where
     | .pstl1keep => "pstl1keep" | .pstl1strm => "pstl1strm"
     | .pstl2keep => "pstl2keep" | .pstl2strm => "pstl2strm"
     | .pstl3keep => "pstl3keep" | .pstl3strm => "pstl3strm"
+
+@[expose] section
+deriving instance BEq for
+  MemWidth, RegWidth, XReg, XRegOrSp, XRegOrXzr, RegOrSp, RegOrZr, ConstExpr,
+  ExtendType, MemExtendType, ExtendAmount, MemExtendAmount, ShiftType, ImmShift,
+  MovShift, Index, Extend, MemExtend, ExtRegExpr, MemExtRegExpr, ImmExpr,
+  ShiftRegExpr, ImmAddrExpr, LitAddrExpr, LitPoolExpr, CondCode, AddrOff,
+  Literal, AddrExpr, UnscaledAddrExpr, AddrOrLit, ExtOrImmReg, PrefetchOp
+end
+
+set_option genInjectivity false
 
 inductive Operation : RegWidth → Type
   -- Loads and Stores.
@@ -491,7 +515,246 @@ inductive Operation : RegWidth → Type
   -- Misc.
   | NOP {w} : Operation w
   | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
-  deriving Repr, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, Hashable, Lean.ToExpr
+
+private inductive OpField (w : RegWidth) where
+  | regZr (_ : RegOrZr w) | regSp (_ : RegOrSp w)
+  | regZr32 (_ : RegOrZr .W32) | regZr64 (_ : RegOrZr .W64)
+  | addr (_ : AddrExpr) | unscaled (_ : UnscaledAddrExpr) | addrLit (_ : AddrOrLit)
+  | extImm (_ : ExtOrImmReg) | shiftReg (_ : ShiftRegExpr w) | const (_ : ConstExpr)
+  | nat (_ : Nat) | movShift (_ : MovShift w) | cc (_ : CondCode) | prf (_ : PrefetchOp)
+  deriving DecidableEq
+
+private def Operation.encode {w : RegWidth} : Operation w → Nat × List (OpField w)
+  | .LDR a b => (0, [.regZr a, .addrLit b])
+  | .STR a b => (1, [.regZr a, .addr b])
+  | .LDUR a b => (2, [.regZr a, .unscaled b])
+  | .STUR a b => (3, [.regZr a, .unscaled b])
+  | .LDP a b c => (4, [.regZr a, .regZr b, .addr c])
+  | .STP a b c => (5, [.regZr a, .regZr b, .addr c])
+  | .LDRB a b => (6, [.regZr32 a, .addr b])
+  | .LDURB a b => (7, [.regZr32 a, .unscaled b])
+  | .STRB a b => (8, [.regZr32 a, .addr b])
+  | .STURB a b => (9, [.regZr32 a, .unscaled b])
+  | .LDRSB a b => (10, [.regZr a, .addr b])
+  | .LDURSB a b => (11, [.regZr a, .unscaled b])
+  | .LDRH a b => (12, [.regZr32 a, .addr b])
+  | .LDURH a b => (13, [.regZr32 a, .unscaled b])
+  | .STRH a b => (14, [.regZr32 a, .addr b])
+  | .STURH a b => (15, [.regZr32 a, .unscaled b])
+  | .LDRSH a b => (16, [.regZr a, .addr b])
+  | .LDURSH a b => (17, [.regZr a, .unscaled b])
+  | .LDRSW a b => (18, [.regZr64 a, .addrLit b])
+  | .LDURSW a b => (19, [.regZr64 a, .unscaled b])
+  | .LDPSW a b c => (20, [.regZr64 a, .regZr64 b, .addr c])
+  | .ADD_e a b c => (21, [.regSp a, .regSp b, .extImm c])
+  | .ADD_s a b c => (22, [.regZr a, .regZr b, .shiftReg c])
+  | .ADDS_e a b c => (23, [.regZr a, .regSp b, .extImm c])
+  | .ADDS_s a b c => (24, [.regZr a, .regZr b, .shiftReg c])
+  | .SUB_e a b c => (25, [.regSp a, .regSp b, .extImm c])
+  | .SUB_s a b c => (26, [.regZr a, .regZr b, .shiftReg c])
+  | .SUBS_e a b c => (27, [.regZr a, .regSp b, .extImm c])
+  | .SUBS_s a b c => (28, [.regZr a, .regZr b, .shiftReg c])
+  | .ADC a b c => (29, [.regZr a, .regZr b, .regZr c])
+  | .ADCS a b c => (30, [.regZr a, .regZr b, .regZr c])
+  | .SBC a b c => (31, [.regZr a, .regZr b, .regZr c])
+  | .SBCS a b c => (32, [.regZr a, .regZr b, .regZr c])
+  | .SDIV a b c => (33, [.regZr a, .regZr b, .regZr c])
+  | .UDIV a b c => (34, [.regZr a, .regZr b, .regZr c])
+  | .MADD a b c d => (35, [.regZr a, .regZr b, .regZr c, .regZr d])
+  | .MSUB a b c d => (36, [.regZr a, .regZr b, .regZr c, .regZr d])
+  | .SMULH a b c => (37, [.regZr64 a, .regZr64 b, .regZr64 c])
+  | .UMULH a b c => (38, [.regZr64 a, .regZr64 b, .regZr64 c])
+  | .SMADDL a b c d => (39, [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d])
+  | .UMADDL a b c d => (40, [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d])
+  | .SMSUBL a b c d => (41, [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d])
+  | .UMSUBL a b c d => (42, [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d])
+  | .AND_i a b c => (43, [.regSp a, .regZr b, .const c])
+  | .AND_s a b c => (44, [.regZr a, .regZr b, .shiftReg c])
+  | .ANDS_i a b c => (45, [.regZr a, .regZr b, .const c])
+  | .ANDS_s a b c => (46, [.regZr a, .regZr b, .shiftReg c])
+  | .ORR_i a b c => (47, [.regSp a, .regZr b, .const c])
+  | .ORR_s a b c => (48, [.regZr a, .regZr b, .shiftReg c])
+  | .ORN_s a b c => (49, [.regZr a, .regZr b, .shiftReg c])
+  | .EOR_i a b c => (50, [.regSp a, .regZr b, .const c])
+  | .EOR_s a b c => (51, [.regZr a, .regZr b, .shiftReg c])
+  | .EON_s a b c => (52, [.regZr a, .regZr b, .shiftReg c])
+  | .BIC_s a b c => (53, [.regZr a, .regZr b, .shiftReg c])
+  | .BICS_s a b c => (54, [.regZr a, .regZr b, .shiftReg c])
+  | .BFM a b c d => (55, [.regZr a, .regZr b, .nat c, .nat d])
+  | .SBFM a b c d => (56, [.regZr a, .regZr b, .nat c, .nat d])
+  | .UBFM a b c d => (57, [.regZr a, .regZr b, .nat c, .nat d])
+  | .CLZ a b => (58, [.regZr a, .regZr b])
+  | .CLS a b => (59, [.regZr a, .regZr b])
+  | .RBIT a b => (60, [.regZr a, .regZr b])
+  | .REV a b => (61, [.regZr a, .regZr b])
+  | .REV16 a b => (62, [.regZr a, .regZr b])
+  | .REV32 a b => (63, [.regZr64 a, .regZr64 b])
+  | .EXTR a b c d => (64, [.regZr a, .regZr b, .regZr c, .nat d])
+  | .MOVZ a b c => (65, [.regZr a, .const b, .movShift c])
+  | .MOVK a b c => (66, [.regZr a, .const b, .movShift c])
+  | .MOVN a b c => (67, [.regZr a, .const b, .movShift c])
+  | .LSLV a b c => (68, [.regZr a, .regZr b, .regZr c])
+  | .LSRV a b c => (69, [.regZr a, .regZr b, .regZr c])
+  | .ASRV a b c => (70, [.regZr a, .regZr b, .regZr c])
+  | .RORV a b c => (71, [.regZr a, .regZr b, .regZr c])
+  | .CSEL a b c d => (72, [.regZr a, .regZr b, .regZr c, .cc d])
+  | .CSINC a b c d => (73, [.regZr a, .regZr b, .regZr c, .cc d])
+  | .CSINV a b c d => (74, [.regZr a, .regZr b, .regZr c, .cc d])
+  | .CSNEG a b c d => (75, [.regZr a, .regZr b, .regZr c, .cc d])
+  | .CCMP_reg a b c d => (76, [.regZr a, .regZr b, .nat c, .cc d])
+  | .CCMP_imm a b c d => (77, [.regZr a, .nat b, .nat c, .cc d])
+  | .CCMN_reg a b c d => (78, [.regZr a, .regZr b, .nat c, .cc d])
+  | .CCMN_imm a b c d => (79, [.regZr a, .nat b, .nat c, .cc d])
+  | .ADR a b => (80, [.regZr64 a, .const b])
+  | .ADRP a b => (81, [.regZr64 a, .const b])
+  | .B a => (82, [.const a])
+  | .B_cond a b => (83, [.cc a, .const b])
+  | .BL a => (84, [.const a])
+  | .BLR a => (85, [.regZr64 a])
+  | .BR a => (86, [.regZr64 a])
+  | .RET a => (87, [.regZr64 a])
+  | .CBZ a b => (88, [.regZr a, .const b])
+  | .CBNZ a b => (89, [.regZr a, .const b])
+  | .TBZ a b c => (90, [.regZr a, .nat b, .const c])
+  | .TBNZ a b c => (91, [.regZr a, .nat b, .const c])
+  | .NOP => (92, [])
+  | .PRFM a b => (93, [.prf a, .addr b])
+
+private noncomputable def Operation.onW32 (w : RegWidth)
+    (f : List (OpField .W32) → Option (Operation .W32)) :
+    List (OpField w) → Option (Operation w) :=
+  match w with | .W32 => f | .W64 => fun _ => none
+
+private noncomputable def Operation.onW64 (w : RegWidth)
+    (f : List (OpField .W64) → Option (Operation .W64)) :
+    List (OpField w) → Option (Operation w) :=
+  match w with | .W64 => f | .W32 => fun _ => none
+
+private noncomputable def Operation.decoders (w : RegWidth) :
+    List (List (OpField w) → Option (Operation w)) := [
+  fun | [.regZr a, .addrLit b] => some (.LDR a b) | _ => none,
+  fun | [.regZr a, .addr b] => some (.STR a b) | _ => none,
+  fun | [.regZr a, .unscaled b] => some (.LDUR a b) | _ => none,
+  fun | [.regZr a, .unscaled b] => some (.STUR a b) | _ => none,
+  fun | [.regZr a, .regZr b, .addr c] => some (.LDP a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .addr c] => some (.STP a b c) | _ => none,
+  Operation.onW32 w (fun | [.regZr32 a, .addr b] => some (.LDRB a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .unscaled b] => some (.LDURB a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .addr b] => some (.STRB a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .unscaled b] => some (.STURB a b) | _ => none),
+  fun | [.regZr a, .addr b] => some (.LDRSB a b) | _ => none,
+  fun | [.regZr a, .unscaled b] => some (.LDURSB a b) | _ => none,
+  Operation.onW32 w (fun | [.regZr32 a, .addr b] => some (.LDRH a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .unscaled b] => some (.LDURH a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .addr b] => some (.STRH a b) | _ => none),
+  Operation.onW32 w (fun | [.regZr32 a, .unscaled b] => some (.STURH a b) | _ => none),
+  fun | [.regZr a, .addr b] => some (.LDRSH a b) | _ => none,
+  fun | [.regZr a, .unscaled b] => some (.LDURSH a b) | _ => none,
+  Operation.onW64 w (fun | [.regZr64 a, .addrLit b] => some (.LDRSW a b) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a, .unscaled b] => some (.LDURSW a b) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a, .regZr64 b, .addr c] => some (.LDPSW a b c) | _ => none),
+  fun | [.regSp a, .regSp b, .extImm c] => some (.ADD_e a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.ADD_s a b c) | _ => none,
+  fun | [.regZr a, .regSp b, .extImm c] => some (.ADDS_e a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.ADDS_s a b c) | _ => none,
+  fun | [.regSp a, .regSp b, .extImm c] => some (.SUB_e a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.SUB_s a b c) | _ => none,
+  fun | [.regZr a, .regSp b, .extImm c] => some (.SUBS_e a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.SUBS_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.ADC a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.ADCS a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.SBC a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.SBCS a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.SDIV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.UDIV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .regZr d] => some (.MADD a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .regZr d] => some (.MSUB a b c d) | _ => none,
+  Operation.onW64 w (fun | [.regZr64 a, .regZr64 b, .regZr64 c] => some (.SMULH a b c) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a, .regZr64 b, .regZr64 c] => some (.UMULH a b c) | _ => none),
+  Operation.onW64 w fun
+    | [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d] => some (.SMADDL a b c d)
+    | _ => none,
+  Operation.onW64 w fun
+    | [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d] => some (.UMADDL a b c d)
+    | _ => none,
+  Operation.onW64 w fun
+    | [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d] => some (.SMSUBL a b c d)
+    | _ => none,
+  Operation.onW64 w fun
+    | [.regZr64 a, .regZr32 b, .regZr32 c, .regZr64 d] => some (.UMSUBL a b c d)
+    | _ => none,
+  fun | [.regSp a, .regZr b, .const c] => some (.AND_i a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.AND_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .const c] => some (.ANDS_i a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.ANDS_s a b c) | _ => none,
+  fun | [.regSp a, .regZr b, .const c] => some (.ORR_i a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.ORR_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.ORN_s a b c) | _ => none,
+  fun | [.regSp a, .regZr b, .const c] => some (.EOR_i a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.EOR_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.EON_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.BIC_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .shiftReg c] => some (.BICS_s a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .nat c, .nat d] => some (.BFM a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .nat c, .nat d] => some (.SBFM a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .nat c, .nat d] => some (.UBFM a b c d) | _ => none,
+  fun | [.regZr a, .regZr b] => some (.CLZ a b) | _ => none,
+  fun | [.regZr a, .regZr b] => some (.CLS a b) | _ => none,
+  fun | [.regZr a, .regZr b] => some (.RBIT a b) | _ => none,
+  fun | [.regZr a, .regZr b] => some (.REV a b) | _ => none,
+  fun | [.regZr a, .regZr b] => some (.REV16 a b) | _ => none,
+  Operation.onW64 w (fun | [.regZr64 a, .regZr64 b] => some (.REV32 a b) | _ => none),
+  fun | [.regZr a, .regZr b, .regZr c, .nat d] => some (.EXTR a b c d) | _ => none,
+  fun | [.regZr a, .const b, .movShift c] => some (.MOVZ a b c) | _ => none,
+  fun | [.regZr a, .const b, .movShift c] => some (.MOVK a b c) | _ => none,
+  fun | [.regZr a, .const b, .movShift c] => some (.MOVN a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.LSLV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.LSRV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.ASRV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c] => some (.RORV a b c) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .cc d] => some (.CSEL a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .cc d] => some (.CSINC a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .cc d] => some (.CSINV a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .regZr c, .cc d] => some (.CSNEG a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .nat c, .cc d] => some (.CCMP_reg a b c d) | _ => none,
+  fun | [.regZr a, .nat b, .nat c, .cc d] => some (.CCMP_imm a b c d) | _ => none,
+  fun | [.regZr a, .regZr b, .nat c, .cc d] => some (.CCMN_reg a b c d) | _ => none,
+  fun | [.regZr a, .nat b, .nat c, .cc d] => some (.CCMN_imm a b c d) | _ => none,
+  Operation.onW64 w (fun | [.regZr64 a, .const b] => some (.ADR a b) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a, .const b] => some (.ADRP a b) | _ => none),
+  Operation.onW64 w (fun | [.const a] => some (.B a) | _ => none),
+  Operation.onW64 w (fun | [.cc a, .const b] => some (.B_cond a b) | _ => none),
+  Operation.onW64 w (fun | [.const a] => some (.BL a) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a] => some (.BLR a) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a] => some (.BR a) | _ => none),
+  Operation.onW64 w (fun | [.regZr64 a] => some (.RET a) | _ => none),
+  fun | [.regZr a, .const b] => some (.CBZ a b) | _ => none,
+  fun | [.regZr a, .const b] => some (.CBNZ a b) | _ => none,
+  fun | [.regZr a, .nat b, .const c] => some (.TBZ a b c) | _ => none,
+  fun | [.regZr a, .nat b, .const c] => some (.TBNZ a b c) | _ => none,
+  fun | [] => some (.NOP) | _ => none,
+  Operation.onW64 w (fun | [.prf a, .addr b] => some (.PRFM a b) | _ => none)
+]
+
+private noncomputable def Operation.decode (w : RegWidth) (p : Nat × List (OpField w)) :
+    Option (Operation w) :=
+  match (Operation.decoders w)[p.1]? with | some f => f p.2 | none => none
+
+private theorem Operation.decode_encode {w : RegWidth} (op : Operation w) :
+    Operation.decode w (Operation.encode op) = some op := by
+  cases op <;> rfl
+
+def Operation.decEq {w : RegWidth} : DecidableEq (Operation w) := fun a b =>
+  if h : Operation.encode a = Operation.encode b then
+    isTrue (by
+      have h' := congrArg (Operation.decode w) h
+      rw [Operation.decode_encode, Operation.decode_encode] at h'
+      exact Option.some.inj h')
+  else
+    isFalse (fun hab => h (congrArg Operation.encode hab))
+
+instance {w : RegWidth} : DecidableEq (Operation w) := Operation.decEq
 
 structure Instr where
   operation_size : RegWidth
