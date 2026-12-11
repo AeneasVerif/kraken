@@ -1225,15 +1225,9 @@ theorem aeneasCallWp_of_regFuncWp {pf : ParsedFn}
   apply NdResultMWp.bind
   apply NdResultMWp.bind
   have hsimEmpty : LocalSlotSim pf.fn m0.mem.memory.allocations.length
-      SpecMap.empty SpecMap.empty m0.mem.memory := {
-    n0_le := Nat.le_refl _
-    rSorted := localKeysSorted_empty
-    fSorted := localKeysSorted_empty
-    hScalar := hpure.2.2.2.2.2
-    dom_none := fun _ => ⟨fun _ => rfl, fun _ => rfl⟩
-    slots := fun _ _ h => nomatch h
-    disjoint := fun _ _ _ _ h => nomatch h
-  }
+      SpecMap.empty SpecMap.empty m0.mem.memory :=
+    localSlotSim_empty pf.fn m0.mem.memory.allocations.length m0.mem.memory
+      (Nat.le_refl _) hpure.2.2.2.2.2
   refine storageLive_nd_wp hsimEmpty (prefixPreserved_refl m0.mem.memory) hact0 rfl hretTy
     fun fLocsRet cmRet hactRet hpreRet hsimRet => ?_
   apply NdResultMWp.bind

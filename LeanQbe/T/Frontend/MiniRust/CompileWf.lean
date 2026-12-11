@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRust.Compile
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.Wf
 
 /-!
@@ -27,62 +28,9 @@ public section
 
 /-! ## 1. Tuple, Label-Lookup, `SVal` & `SEnv` Parametricity Helpers -/
 
-theorem tupSplit_tupAppend {α : Type} {f : α → Type} :
-    ∀ {xs ys : List α} (a : Tup f xs) (b : Tup f ys),
-      tupSplit xs (tupAppend a b) = (a, b)
-  | [], _, (), _ => rfl
-  | _ :: _, _, (_, xs), b => by
-      dsimp only [tupAppend, tupSplit]
-      rw [tupSplit_tupAppend xs b]
-
-theorem tupAppend_vals :
-    ∀ {xs ys : List Ty} (a : Tup (Arg LeanQbe.T.Val) xs) (b : Tup (Arg LeanQbe.T.Val) ys),
-      LeanQbe.T.vals (tupAppend a b) = tupAppend (LeanQbe.T.vals a) (LeanQbe.T.vals b)
-  | [], _, (), _ => rfl
-  | _ :: _, _, (_, as), b => by
-      dsimp only [tupAppend, LeanQbe.T.vals]
-      exact congrArg (Prod.mk _) (tupAppend_vals as b)
-
-private theorem tupAppend_trel {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
-    {xs ys : List α} {a₁ : Tup f xs} {a₂ : Tup g xs} {b₁ : Tup f ys} {b₂ : Tup g ys}
-    (ha : TRel R a₁ a₂) (hb : TRel R b₁ b₂) :
-    TRel R (tupAppend a₁ b₁) (tupAppend a₂ b₂) := by
-  induction ha with
-  | nil => exact hb
-  | cons h _ ih => exact .cons h ih
-
-private theorem tupSplit_zip {α : Type} {f g : α → Type} :
-    ∀ (xs : List α) {ys : List α} (t₁ : Tup f (xs ++ ys)) (t₂ : Tup g (xs ++ ys)),
-      Tup.zip (tupSplit xs t₁).1 (tupSplit xs t₂).1 ++
-        Tup.zip (tupSplit xs t₁).2 (tupSplit xs t₂).2 = Tup.zip t₁ t₂
-  | [], _, _, _ => rfl
-  | _ :: xs, _, (_, r₁), (_, r₂) => by
-      dsimp only [tupSplit, Tup.zip, List.cons_append]
-      exact congrArg _ (tupSplit_zip xs r₁ r₂)
-
-private theorem lookupRepLabel_mem_zip {L₁ L₂ : List Ty → Type} {ts : List Ty} {D : Ctx L₁ L₂} :
-    ∀ (k : Nat) (Js₁ : Tup L₁ (List.replicate k ts)) (Js₂ : Tup L₂ (List.replicate k ts))
-      (idx : Nat) (_hsub : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D),
-      match lookupRepLabel k Js₁ idx, lookupRepLabel k Js₂ idx with
-      | some j₁, some j₂ => ⟨ts, j₁, j₂⟩ ∈ D
-      | none, none => True
-      | _, _ => False
-  | 0, (), (), _, _ => trivial
-  | _ + 1, (j₁, _), (j₂, _), 0, hsub => hsub ⟨ts, j₁, j₂⟩ (List.mem_cons_self ..)
-  | k + 1, (_, js₁), (_, js₂), idx + 1, hsub =>
-      lookupRepLabel_mem_zip k js₁ js₂ idx (fun x hx => hsub x (List.mem_cons_of_mem _ hx))
-
-private theorem argRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
-    (hsub : ∀ x, x ∈ G → x ∈ G') {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t}
-    (h : ArgRel G t a₁ a₂) : ArgRel G' t a₁ a₂ := by
-  cases h with
-  | var hm => exact .var (hsub _ hm)
-  | imm c => exact .imm c
-
-private theorem argRel_castArg {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {t u : Ty} (h : t = u)
-    {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} (hr : ArgRel G t a₁ a₂) :
-    ArgRel G u (castArg h a₁) (castArg h a₂) := by
-  subst h; exact hr
+export PhoasKit (tupSplit_tupAppend tupAppend_vals)
+open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip argRel_mono argRel_cast
+  letOp1_wf letOp2_wf)
 
 /-- PHOAS well-formedness relation on two `SVal`s under variable context `G`. -/
 private inductive SVal.rel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
@@ -237,26 +185,6 @@ private theorem SEnv.rel_initFromArgs {V₁ V₂ : Ty → Type} {G : Ctx V₁ V�
 
 /-! ## 2. Emitter & Compiler `Wf` Theorems -/
 
-private theorem letOp1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t r : Ty} (c : OpCode [t] [r])
-    {a₁ : Arg V₁ t} {a₂ : Arg V₂ t}
-    {k₁ : Arg V₁ r → Expr V₁ L₁ rs} {k₂ : Arg V₂ r → Expr V₂ L₂ rs}
-    (ha : ArgRel G t a₁ a₂)
-    (hk : ∀ (v₁ : V₁ r) (v₂ : V₂ r),
-      Wf (⟨r, v₁, v₂⟩ :: G) D (k₁ (.var v₁)) (k₂ (.var v₂))) :
-    Wf G D (letOp1 c a₁ k₁) (letOp1 c a₂ k₂) :=
-  .let_ (.mk c (.cons ha .nil)) (fun (v₁, ()) (v₂, ()) => hk v₁ v₂)
-
-private theorem letOp2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t u r : Ty} (c : OpCode [t, u] [r])
-    {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} {b₁ : Arg V₁ u} {b₂ : Arg V₂ u}
-    {k₁ : Arg V₁ r → Expr V₁ L₁ rs} {k₂ : Arg V₂ r → Expr V₂ L₂ rs}
-    (ha : ArgRel G t a₁ a₂) (hb : ArgRel G u b₁ b₂)
-    (hk : ∀ (v₁ : V₁ r) (v₂ : V₂ r),
-      Wf (⟨r, v₁, v₂⟩ :: G) D (k₁ (.var v₁)) (k₂ (.var v₂))) :
-    Wf G D (letOp2 c a₁ b₁ k₁) (letOp2 c a₂ b₂ k₂) :=
-  .let_ (.mk c (.cons ha (.cons hb .nil))) (fun (v₁, ()) (v₂, ()) => hk v₁ v₂)
-
 private theorem jumpBlock_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {Js₁ : Tup L₁ (List.replicate numBlocks (flatTysList locals))}
@@ -265,16 +193,9 @@ private theorem jumpBlock_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     (target : BbId) {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) :
     Wf G D (jumpBlock (rs := rs) Js₁ target e₁) (jumpBlock Js₂ target e₂) := by
   unfold jumpBlock
-  have hl := lookupRepLabel_mem_zip numBlocks Js₁ Js₂ target hJs
-  cases h1 : lookupRepLabel numBlocks Js₁ target with
-  | none =>
-      cases h2 : lookupRepLabel numBlocks Js₂ target with
-      | none => exact .hlt
-      | some _ => rw [h1, h2] at hl; exact hl.elim
-  | some _ =>
-      cases h2 : lookupRepLabel numBlocks Js₂ target with
-      | none => rw [h1, h2] at hl; exact hl.elim
-      | some _ => rw [h1, h2] at hl; exact .jump hl (SEnv.rel_pack he)
+  rcases lookupRepLabel_mem_zip Js₁ Js₂ target hJs with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hl⟩
+  · rw [h1, h2]; exact .hlt
+  · rw [h1, h2]; exact .jump hl (SEnv.rel_pack he)
 
 private theorem emitLoadScalar_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (s : STy)
@@ -319,7 +240,7 @@ private theorem emitIntCast_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
   unfold emitIntCast
   by_cases h : src.bits = dst.bits
   · rw [dite_eq_left h, dite_eq_left h]
-    exact hk G (fun _ hx => hx) _ _ (argRel_castArg (congrArg Ty.bits h) ha)
+    exact hk G (fun _ hx => hx) _ _ (argRel_cast (congrArg Ty.bits h) ha)
   · rw [dite_eq_right h, dite_eq_right h]
     by_cases hlt : src.bits < dst.bits
     · rw [ite_eq_left hlt, ite_eq_left hlt]
@@ -477,7 +398,7 @@ private theorem emitCast_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
           · subst it'; rw [dite_eq_left rfl, dite_eq_left rfl]
             by_cases h64 : src.bits = 64
             · rw [dite_eq_left h64, dite_eq_left h64]
-              exact hk G (fun _ hx' => hx') _ _ _ (.ptr (argRel_castArg (congrArg Ty.bits h64) hx))
+              exact hk G (fun _ hx' => hx') _ _ _ (.ptr (argRel_cast (congrArg Ty.bits h64) hx))
             · rw [dite_eq_right h64, dite_eq_right h64]
               exact letOp1_wf _ hx fun _ _ =>
                 hk _ (fun _ hx' => List.mem_cons_of_mem _ hx') _ _ _
@@ -491,7 +412,7 @@ private theorem emitCast_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
           by_cases h64 : dst.bits = 64
           · rw [dite_eq_left h64, dite_eq_left h64]
             exact hk G (fun _ hx => hx) _ _ _
-              (.int (argRel_castArg (congrArg Ty.bits h64.symm) hp))
+              (.int (argRel_cast (congrArg Ty.bits h64.symm) hp))
           · rw [dite_eq_right h64, dite_eq_right h64]
             exact letOp1_wf _ hp fun _ _ =>
               hk _ (fun _ hx => List.mem_cons_of_mem _ hx) _ _ _
@@ -586,7 +507,7 @@ private theorem emitIndexTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
               letOp2 (.add i64) a₂ off k₂)) := by
   by_cases h64 : it.bits = 64
   · rw [dite_eq_left h64, dite_eq_left h64]
-    exact emitIndexStep_wf ha (argRel_castArg (congrArg Ty.bits h64) hidx) stride bound hk
+    exact emitIndexStep_wf ha (argRel_cast (congrArg Ty.bits h64) hidx) stride bound hk
   · rw [dite_eq_right h64, dite_eq_right h64]
     exact letOp1_wf (.zext it.bits 64) hidx fun i₁ i₂ =>
       emitIndexStep_wf (argRel_mono (fun _ hx => List.mem_cons_of_mem _ hx) ha)
@@ -1165,7 +1086,7 @@ private theorem jumpBlock_callsOk {allowed : List SigEntry} {exits : List Sym} {
     (target : BbId) (env : SEnv (fun _ => Unit) locals) :
     (jumpBlock (rs := rs) Js target env).callsOk allowed exits := by
   unfold jumpBlock
-  cases lookupRepLabel numBlocks Js target <;> trivial
+  cases lookupRepLabel Js target <;> trivial
 
 private theorem emitLoadScalar_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (s : STy) (a : Arg (fun _ => Unit) i64)

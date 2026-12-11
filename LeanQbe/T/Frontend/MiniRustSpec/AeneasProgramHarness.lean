@@ -814,9 +814,9 @@ theorem encode_u64_inv {rv : Value BasicProv} {bs : List (AbstractByte BasicProv
       rw [hend] at henc
       unfold Endianness.encode at henc
       by_cases hinb : SpecInt.inBounds i u64IntTy.signed u64IntTy.size = true
-      · have hb := intToBitVec_toNat_unsigned u64IntTy i rfl hinb
+      · have hb := canRepresent_unsigned_bounds u64IntTy i rfl hinb
         have hhi : i < (2 ^ 64 : Nat) := by
-          have := hb.2.1; simp only [Size.fromBytesConst] at this; exact this
+          have := hb.2; simp only [Size.fromBytesConst] at this; exact this
         refine ⟨i.toNat, by omega, ?_⟩
         rw [Int.ofNat_eq_natCast, Int.toNat_of_nonneg hb.1]
       · simp only [hinb, Bool.not_false, ↓reduceIte] at henc

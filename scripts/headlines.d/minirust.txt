@@ -3,6 +3,11 @@
 # operational equivalence, whole-program SafeStepsIO/SafeProgram bridges, and closed
 # dual-arch host-free x86-64 / AArch64 machine-byte realizations (<= std3, 0 unsafe).
 
+# Shared PHOAS tuple/op kit
+LeanQbe.T.Frontend.PhoasKit LeanQbe.T.Frontend.PhoasKit.tupSplit_tupAppend
+LeanQbe.T.Frontend.PhoasKit LeanQbe.T.Frontend.PhoasKit.letOp1_wf
+LeanQbe.T.Frontend.PhoasKit LeanQbe.T.Frontend.PhoasKit.letOp2_wf
+
 # MiniRust (custom-AST MIR with stack &mut borrows, enums, pointer indexing, multi-fn)
 LeanQbe.T.Frontend.MiniRust.CompileWf LeanQbe.T.Frontend.MiniRust.compileParsedFn_wf
 LeanQbe.T.Frontend.MiniRust.CompileWf LeanQbe.T.Frontend.MiniRust.compileFunc_wf
@@ -27,8 +32,8 @@ LeanQbe.T.Frontend.MiniRustSpec.StepKit LeanQbe.T.Frontend.MiniRustSpec.machine_
 LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileParsedFn_wf
 LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileFunc_wf
 LeanQbe.T.Frontend.MiniRustSpec.CompileWf LeanQbe.T.Frontend.MiniRustSpec.compileProgram_wf
-LeanQbe.T.Frontend.MiniRustSpec.CompileSound LeanQbe.T.Frontend.MiniRustSpec.findLocalIdx_inj
-LeanQbe.T.Frontend.MiniRustSpec.CompileSound LeanQbe.T.Frontend.MiniRustSpec.coreFnOk_of_check
+LeanQbe.T.Frontend.MiniRustSpec.RegSem LeanQbe.T.Frontend.MiniRustSpec.findLocalIdx_inj
+LeanQbe.T.Frontend.MiniRustSpec.RegSem LeanQbe.T.Frontend.MiniRustSpec.coreFnOk_of_check
 LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm LeanQbe.T.Frontend.MiniRustSpec.compileParsedBody_sound
 LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm LeanQbe.T.Frontend.MiniRustSpec.compileFunc_sound
 LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec LeanQbe.T.Frontend.MiniRustSpec.basicMem_slotAddr_valid_disjoint

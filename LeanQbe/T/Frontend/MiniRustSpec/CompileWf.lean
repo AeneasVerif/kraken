@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.Compile
+public import LeanQbe.T.Frontend.PhoasKit
 public import LeanQbe.T.Wf
 
 /-!
@@ -25,55 +26,8 @@ public section
 
 /-! ## 1. Tuple, Label-Lookup, `SVal` & `SEnv` Parametricity Helpers -/
 
-private theorem tupSplit_tupAppend {f : QTy → Type} :
-    ∀ {xs ys : List QTy} (a : Tup f xs) (b : Tup f ys),
-      tupSplit xs (tupAppend a b) = (a, b)
-  | [], _, (), _ => rfl
-  | _ :: _, _, (_, xs), b =>
-      congrArg (fun p => ((_, p.1), p.2)) (tupSplit_tupAppend xs b)
-
-private theorem tupAppend_vals :
-    ∀ {xs ys : List QTy}
-      (a : Tup (Arg LeanQbe.T.Val) xs) (b : Tup (Arg LeanQbe.T.Val) ys),
-      LeanQbe.T.vals (tupAppend a b) = tupAppend (LeanQbe.T.vals a) (LeanQbe.T.vals b)
-  | [], _, (), _ => rfl
-  | _ :: _, _, (_, as), b =>
-      congrArg (_, ·) (tupAppend_vals as b)
-
-private theorem tupAppend_trel {f g : QTy → Type} {R : ∀ a, f a → g a → Prop} :
-    ∀ {xs ys : List QTy} {a₁ : Tup f xs} {a₂ : Tup g xs} {b₁ : Tup f ys} {b₂ : Tup g ys},
-      TRel R a₁ a₂ → TRel R b₁ b₂ → TRel R (tupAppend a₁ b₁) (tupAppend a₂ b₂)
-  | [], _, (), (), _, _, .nil, hb => hb
-  | _ :: _, _, (_, _), (_, _), _, _, .cons ha has, hb =>
-      .cons ha (tupAppend_trel has hb)
-
-private theorem tupSplit_zip {f g : QTy → Type} :
-    ∀ (xs : List QTy) {ys : List QTy} (t₁ : Tup f (xs ++ ys)) (t₂ : Tup g (xs ++ ys)),
-      Tup.zip (tupSplit xs t₁).1 (tupSplit xs t₂).1 ++
-        Tup.zip (tupSplit xs t₁).2 (tupSplit xs t₂).2 = Tup.zip t₁ t₂
-  | [], _, _, _ => rfl
-  | _ :: xs, _, (_, r₁), (_, r₂) => by
-      dsimp only [tupSplit, Tup.zip, List.cons_append]
-      exact congrArg _ (tupSplit_zip xs r₁ r₂)
-
-private theorem lookupRepLabel_mem_zip {L₁ L₂ : List QTy → Type} {ts : List QTy} {D : Ctx L₁ L₂} :
-    ∀ (k : Nat) (Js₁ : Tup L₁ (repSig ts k)) (Js₂ : Tup L₂ (repSig ts k))
-      (idx : Nat) (_hsub : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D),
-      match lookupRepLabel Js₁ idx, lookupRepLabel Js₂ idx with
-      | some j₁, some j₂ => ⟨ts, j₁, j₂⟩ ∈ D
-      | none, none => True
-      | _, _ => False
-  | 0, (), (), _, _ => trivial
-  | _ + 1, (j₁, _), (j₂, _), 0, hsub => hsub ⟨ts, j₁, j₂⟩ (List.mem_cons_self ..)
-  | k + 1, (_, js₁), (_, js₂), idx + 1, hsub =>
-      lookupRepLabel_mem_zip k js₁ js₂ idx (fun x hx => hsub x (List.mem_cons_of_mem _ hx))
-
-private theorem argRel_mono {V₁ V₂ : QTy → Type} {G G' : Ctx V₁ V₂}
-    (hsub : ∀ x, x ∈ G → x ∈ G') {t : QTy} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t}
-    (h : ArgRel G t a₁ a₂) : ArgRel G' t a₁ a₂ := by
-  cases h with
-  | var hm => exact .var (hsub _ hm)
-  | imm c => exact .imm c
+open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip argRel_mono argRel_castBits
+  letOp1_wf letOp2_wf)
 
 /-- PHOAS well-formedness relation on two `SVal`s under variable context `G`. -/
 private inductive SVal.rel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
@@ -198,26 +152,7 @@ private theorem initArgEnv_rel {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} {l
       · apply hsub; rw [← tupSplit_zip s.flatTys t₁ t₂]; exact List.mem_append_left _ hx
       · apply hsub; rw [← tupSplit_zip s.flatTys t₁ t₂]; exact List.mem_append_right _ hx
 
-/-! ## 2. `letOp1`, `letOp2`, Operators & Scalar Memory `Wf` Lemmas -/
-
-private theorem letOp1_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t u : QTy} {rs : List QTy}
-    (c : OpCode [t] [u]) {a₁ : Arg V₁ t} {a₂ : Arg V₂ t}
-    (ha : ArgRel G t a₁ a₂)
-    {k₁ : V₁ u → Expr V₁ L₁ rs} {k₂ : V₂ u → Expr V₂ L₂ rs}
-    (hk : ∀ v₁ v₂, Wf (⟨u, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) :
-    Wf G D (letOp1 c a₁ k₁) (letOp1 c a₂ k₂) :=
-  .let_ (.mk c (.cons ha .nil)) fun (v₁, ()) (v₂, ()) => hk v₁ v₂
-
-private theorem letOp2_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t u w : QTy} {rs : List QTy}
-    (c : OpCode [t, u] [w]) {a₁ : Arg V₁ t} {a₂ : Arg V₂ t}
-    {b₁ : Arg V₁ u} {b₂ : Arg V₂ u}
-    (ha : ArgRel G t a₁ a₂) (hb : ArgRel G u b₁ b₂)
-    {k₁ : V₁ w → Expr V₁ L₁ rs} {k₂ : V₂ w → Expr V₂ L₂ rs}
-    (hk : ∀ v₁ v₂, Wf (⟨w, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) :
-    Wf G D (letOp2 c a₁ b₁ k₁) (letOp2 c a₂ b₂ k₂) :=
-  .let_ (.mk c (.cons ha (.cons hb .nil))) fun (v₁, ()) (v₂, ()) => hk v₁ v₂
+/-! ## 2. Operators & Scalar Memory `Wf` Lemmas -/
 
 private theorem emitIntUnOp_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -249,11 +184,6 @@ private theorem emitIntBinOp_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy
   rcases it with ⟨sg, sz⟩
   cases op <;> cases sg <;> exact letOp2_wf _ ha hb fun v₁ v₂ =>
     hk _ _ _ (fun _ hx => List.mem_cons_of_mem _ hx) (.int (.var (List.mem_cons_self ..)))
-
-private theorem argRel_castBits {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} {m n : Nat} (h : m = n)
-    {a₁ : Arg V₁ (.bits m)} {a₂ : Arg V₂ (.bits m)} (hr : ArgRel G (.bits m) a₁ a₂) :
-    ArgRel G (.bits n) (h ▸ a₁) (h ▸ a₂) := by
-  subst h; exact hr
 
 private theorem emitIntCast_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -729,12 +659,9 @@ private theorem jumpBb_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
     Wf (rs := rs) G D
       (match lookupRepLabel Js₁ idx with | some lbl => .jump lbl e₁.toTup | none => .hlt)
       (match lookupRepLabel Js₂ idx with | some lbl => .jump lbl e₂.toTup | none => .hlt) := by
-  have hm := lookupRepLabel_mem_zip pf.bbEntries.length Js₁ Js₂ idx hD
-  cases h1 : lookupRepLabel Js₁ idx <;> cases h2 : lookupRepLabel Js₂ idx <;> rw [h1, h2] at hm
-  · exact .hlt
-  · exact hm.elim
-  · exact hm.elim
-  · exact .jump hm (SEnv.rel_toTup henv)
+  rcases lookupRepLabel_mem_zip Js₁ Js₂ idx hD with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
+  · rw [h1, h2]; exact .hlt
+  · rw [h1, h2]; exact .jump hm (SEnv.rel_toTup henv)
 
 private theorem compileSwitchCases_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {D : Ctx L₁ L₂} {rs : List QTy}
@@ -839,14 +766,11 @@ private theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy 
                           | none => exact .hlt
                           | some idx =>
                               dsimp only
-                              have hm := lookupRepLabel_mem_zip pf.bbEntries.length Js₁ Js₂ idx hD
-                              cases h1 : lookupRepLabel Js₁ idx <;>
-                                cases h2 : lookupRepLabel Js₂ idx <;>
-                                rw [h1, h2] at hm
-                              · exact .hlt
-                              · exact hm.elim
-                              · exact hm.elim
-                              · exact .jnz hbv (.jump hm
+                              rcases lookupRepLabel_mem_zip Js₁ Js₂ idx hD with
+                                ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
+                              · rw [h1, h2]; exact .hlt
+                              · rw [h1, h2]
+                                exact .jnz hbv (.jump hm
                                   (SEnv.rel_toTup (SEnv.rel_mono hsub henv))) .hlt
                       | _ => exact .hlt
               | nil => exact .hlt
@@ -877,15 +801,11 @@ private theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy 
                                       dsimp only
                                       split
                                       · rename_i hret; subst hret
-                                        have hm := lookupRepLabel_mem_zip
-                                          pf.bbEntries.length Js₁ Js₂ nbIdx hD
-                                        cases h1 : lookupRepLabel Js₁ nbIdx <;>
-                                          cases h2 : lookupRepLabel Js₂ nbIdx <;>
-                                          rw [h1, h2] at hm
-                                        · exact .hlt
-                                        · exact hm.elim
-                                        · exact hm.elim
-                                        · refine compileCallArgs_wf pf sig.argTys args henv
+                                        rcases lookupRepLabel_mem_zip Js₁ Js₂ nbIdx hD with
+                                          ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
+                                        · rw [h1, h2]; exact .hlt
+                                        · rw [h1, h2]
+                                          refine compileCallArgs_wf pf sig.argTys args henv
                                             fun G' qa₁ qa₂ hsub hqa =>
                                               .call sig.sym hqa fun rv₁ rv₂ => ?_
                                           have hsub' : ∀ y, y ∈ G' → y ∈ Tup.zip rv₁ rv₂ ++ G' :=
@@ -948,15 +868,10 @@ theorem compileParsedFn_wf (sigs : FnSigEnv) (pf : ParsedFn) :
   refine .group
     (fun Js₁ Js₂ => compileBlocks_wf sigs pf (fun _ hx => List.mem_append_left _ hx) pf.bbEntries)
     (fun Js₁ Js₂ => by
-      have hm := lookupRepLabel_mem_zip pf.bbEntries.length Js₁ Js₂ pf.startBbIdx
-        (fun _ hx => List.mem_append_left [] hx)
-      cases h1 : lookupRepLabel Js₁ pf.startBbIdx <;>
-        cases h2 : lookupRepLabel Js₂ pf.startBbIdx <;>
-        rw [h1, h2] at hm
-      · exact .hlt
-      · exact hm.elim
-      · exact hm.elim
-      · exact .jump hm (SEnv.rel_toTup henv0))
+      rcases lookupRepLabel_mem_zip Js₁ Js₂ pf.startBbIdx
+          (fun _ hx => List.mem_append_left [] hx) with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
+      · rw [h1, h2]; exact .hlt
+      · rw [h1, h2]; exact .jump hm (SEnv.rel_toTup henv0))
 
 /-- Structural PHOAS well-formedness (`Fn.Wf`) of any upstream `MiniRust.Function`
 (`Upstream/Lang/Syntax.lean`) compiled by `compileFunc`. -/
