@@ -31,7 +31,7 @@ This module proves:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
@@ -1432,7 +1432,7 @@ end FunctionAndModuleProof
 section PhoasBridge
 
 /-- Reify a closed PHOAS `Fn` into its first-order `TFlatFn` representation. -/
-def reifyFn (fn : Fn) : TFlatFn :=
+@[expose] def reifyFn (fn : Fn) : TFlatFn :=
   { name := fn.name, as := fn.as, rs := fn.rs, body := reifyFunc fn.body }
 
 /-- **Single-Function PHOAS Bridge (`compileTFlatFn_phoas_fnSpec`):**

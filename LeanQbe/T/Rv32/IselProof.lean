@@ -19,7 +19,7 @@ All proofs are strictly `<= std3` (zero `sorry`, zero `bv_decide`, zero `native_
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Rv32
 
