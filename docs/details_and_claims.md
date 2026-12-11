@@ -693,7 +693,7 @@ variant described above).*
   `RawNetlistReactiveRound` truth-table verification of all `12` composite sequential wrappers
   directly from SHA-256-pinned Verilog sources, including byte-level async-vs-sync clear
   separation) into `Baochip1xSiliconCert`, separated from the internal Layer-4 witness stitching
-  and `MetaM` builders in [Layer4Bridge.lean](../tier1/Bao1xNetlist/Layer4Bridge.lean)
+  and `MetaM` builders in [ZeroGapBridge.lean](../tier1/Bao1xNetlist/ZeroGapBridge.lean)
   (`baochip1x_silicon_correctness_native_layer4`, `declareLiveWholeChipCertNativeLayer4`),
   [Sha256Attest.lean](../tier1/Bao1xNetlist/Sha256Attest.lean), `JitCecCore`, `AriscaMulBridge`,
   [ZeroGapBridge.lean](../tier1/Bao1xNetlist/ZeroGapBridge.lean),

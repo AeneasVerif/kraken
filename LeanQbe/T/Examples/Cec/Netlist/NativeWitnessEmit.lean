@@ -599,43 +599,6 @@ def remapShellCombLit (nI nL nCut : Nat) (l : UInt32) : UInt32 :=
     UInt32.ofNat (2 * (nI + (v - (nI + nCut)))) ^^^ inv
   else l
 
-/-- Build a `MulCutProblem` + packed `ByteArray` directly from sequential `(gTgt, gShell, gLanes)`
-where `gShell` introduces `nCut = gLanes.O` cut-point PIs at indices `gTgt.I + 1 .. gTgt.I + nCut`
-(matching `buildGoldMul1ShellAndLanes` / `buildImplMul1ShellAndLanes`) and `targetLatchIdxs` selects
-the latch next-state outputs to verify. When `trimLanesAndShell = true`, trims `lanes` and `shell`
-to their active COI while keeping `tgt` intact so `tgtOuts` match `gTgt` directly. -/
-def buildMulCutWitnessFromAigerSeq (gTgt gShell gLanes : AigerSeq)
-    (targetLatchIdxs : Array Nat) (trimLanesAndShell : Bool := true) :
-    Except String (MulCutProblem × ByteArray) := do
-  let nI := gTgt.I
-  let nL := gTgt.L
-  let nCut := gLanes.O
-  if gLanes.I != nI || gLanes.L != nL then
-    .error s!"buildMulCutWitnessFromAigerSeq: lanes (I={gLanes.I},L={gLanes.L}) != tgt ({nI},{nL})"
-  if gShell.I != nI + nCut || gShell.L != nL then
-    .error s!"buildMulCutWitnessFromAigerSeq: shell (I={gShell.I},L={gShell.L}) != ({nI+nCut},{nL})"
-  let nPi := nI + nL
-  let tgtAig : Aig := { A := nPi, nodes := gTgt.ands }
-  let mut tgtOuts : Array UInt32 := Array.mkEmpty targetLatchIdxs.size
-  let mut shellOutsRaw : Array UInt32 := Array.mkEmpty targetLatchIdxs.size
-  for u in targetLatchIdxs do
-    if u ≥ nL then
-      .error s!"buildMulCutWitnessFromAigerSeq: latch index {u} >= L={nL}"
-    tgtOuts := tgtOuts.push (gTgt.latchNext.getD u 0)
-    shellOutsRaw := shellOutsRaw.push (remapShellCombLit nI nL nCut (gShell.latchNext.getD u 0))
-  let lanesRaw : Aig := { A := nPi, nodes := gLanes.ands }
-  let laneOutsRaw := gLanes.outs
-  let shellNodesRemapped := gShell.ands.map fun (a, b) =>
-    (remapShellCombLit nI nL nCut a, remapShellCombLit nI nL nCut b)
-  let shellRaw : Aig := { A := nPi + nCut, nodes := shellNodesRemapped }
-  let (lanesAig, laneOuts, laneOrig) :=
-    if trimLanesAndShell then trimAigToOutsWithOrigIdx lanesRaw laneOutsRaw
-    else (lanesRaw, laneOutsRaw, Array.range lanesRaw.nodes.size)
-  let (shellAig, shellOuts, shellOrig) :=
-    if trimLanesAndShell then trimAigToOutsWithOrigIdx shellRaw shellOutsRaw
-    else (shellRaw, shellOutsRaw, Array.range shellRaw.nodes.size)
-  buildMulCutWitness tgtAig tgtOuts lanesAig laneOuts shellAig shellOuts laneOrig shellOrig
-
 /-! ## 4. `MulCutNative` v2 Sub-Problem Cut Builder & Linkage Witness Emitter -/
 
 /-- Pack 4-byte-aligned `ByteArray` items with 4-byte LE byte-length prefixes, matching

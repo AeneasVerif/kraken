@@ -260,7 +260,6 @@ roots = [
   "Bao1xNetlist.Sha256Attest",
   "Bao1xNetlist.WrapperAudit",
   "Bao1xNetlist.WholeAttest",
-  "Bao1xNetlist.Layer4Bridge",
   "Bao1xNetlist.ZeroGapBridge",
   "Bao1xNetlist.Layer4ComposeTest",
 ]
