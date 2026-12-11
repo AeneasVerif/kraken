@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`60` Core Modules + Public Entrypoint)
+## Module Inventory (`71` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -80,7 +80,9 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0Ed25519UnalignedMemcpy{Base,}.lean` | Zero-assumption unaligned 40-byte `memcpy` machine-code proofs (`bao1xBoot0_memcpy_unaligned_40_to3`, `bao1xBoot0_memcpy_unaligned_40_from3`) for `Option<EdwardsPoint>` sret layout |
 | | `Boot0Ed25519Decompress{Math,Helpers,Base,Proof}.lean` | Zero-assumption machine-code proof of `CompressedEdwardsY::decompress` / `VerifyingKey::from_bytes` (`PC_VERIFYING_KEY_NEW`, 391 insns, 36 callees: `dalekDecompress_sound`, `bao1xBoot0_decompress_correct`) |
 | | `Boot0Ed25519Straus{Base,Proof}.lean` | Zero-assumption machine-code proof of `VerifyingKey::verify_raw` identity init, 256-iter width-5 NAF Straus loop (discharging all 4 panic edges via `naf5_dispatch_spec`), `ProjectivePoint::as_extended`, `EdwardsPoint::compress`, & 13-reg epilogue (`bao1xBoot0_verify_raw_compress_epilogue_correct`, `bao1xBoot0_straus_loop_correct`, `bao1xBoot0_verify_raw_straus_compress_zeroAssump`) |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`) |
+| | `Boot0Ed25519Scalar{SubL,Phase1,Phase2A,Phase2B,Proof}.lean` | Zero-assumption `Scalar29` machine-code proofs: `Scalar29::sub_l` (`bao1xBoot0_scalar29_sub_l_correct`) and `Scalar29::montgomery_mul` mod `edL` (`dalekScalarMontMulSpec_mod_L`, `bao1xBoot0_scalar29_montgomery_mul_mod_L`) |
+| | `Boot0Ed25519SigTryFrom{Phase1,Phase2A,Phase2B,Phase2C,Memcpy,Proof}.lean` | Zero-assumption `InternalSignature::try_from` machine-code proofs: canonical `< edL` scalar rejection (`canonical_bytes_iff_lt_edL`), unaligned 64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`, `internalSigTryFromCallSpec`) |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`, `ScalarProof`, `SigTryFromProof`) |
 | **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---
