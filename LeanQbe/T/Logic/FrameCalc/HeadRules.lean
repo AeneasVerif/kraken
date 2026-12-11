@@ -521,13 +521,13 @@ private theorem vecF64_isFloatTree : ∀ k : Nat, (Ty.vec k f64).isFloatTree = t
   | k + 1 => by simp only [Ty.isFloatTree, vecF64_isFloatTree k, Bool.and_self]
 
 private theorem lift1_fneg_vec : ∀ (k : Nat) (a : Val (Ty.vec k f64)),
-    lift1 (fun {n} x => x ^^^ (1#n <<< (n - 1))) id (Ty.vec k f64) a =
+    liftFloatUnary (fun {n} x => x ^^^ (1#n <<< (n - 1))) (Ty.vec k f64) a =
       vecF64Map (· ^^^ 0x8000000000000000#64) k a
   | 0, _ => rfl
   | k + 1, a => Prod.ext (lift1_fneg_vec k a.1) (lift1_fneg_vec k a.2)
 
 private theorem lift1_fabs_vec : ∀ (k : Nat) (a : Val (Ty.vec k f64)),
-    lift1 (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) id (Ty.vec k f64) a =
+    liftFloatUnary (fun {n} x => x &&& ~~~(1#n <<< (n - 1))) (Ty.vec k f64) a =
       vecF64Map (· &&& 0x7FFFFFFFFFFFFFFF#64) k a
   | 0, _ => rfl
   | k + 1, a => Prod.ext (lift1_fabs_vec k a.1) (lift1_fabs_vec k a.2)
@@ -566,8 +566,7 @@ theorem head_wp_fneg_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.ve
     W (.let_ (Op.mk (.fneg (Ty.vec d f64)) (a, ())) k) := by
   subst ha
   rw [wp_let_mk1]
-  simpa only [OpCode.wp_fneg, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    lift1_fneg_vec] using h
+  simpa only [OpCode.wp_fneg, lift1_fneg_vec] using h
 
 theorem head_wp_fabs_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
     {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
@@ -575,8 +574,7 @@ theorem head_wp_fabs_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.ve
     W (.let_ (Op.mk (.fabs (Ty.vec d f64)) (a, ())) k) := by
   subst ha
   rw [wp_let_mk1]
-  simpa only [OpCode.wp_fabs, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    lift1_fabs_vec] using h
+  simpa only [OpCode.wp_fabs, lift1_fabs_vec] using h
 
 theorem head_wp_fsqrt_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.vec d f64)}
     {k : K1 rs (Ty.vec d f64)} (ha : a.val = va)
@@ -585,7 +583,7 @@ theorem head_wp_fsqrt_vec {d : Nat} {a : Arg Val (Ty.vec d f64)} {va : Val (Ty.v
     W (.let_ (Op.mk (.fsqrt (Ty.vec d f64)) (a, ())) k) := by
   subst ha
   rw [wp_let_mk1]
-  simp only [OpCode.wp_fsqrt, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_fsqrt]
   exact liftFloatRel1_of_vecFloatRel1 _ d a.val _ h
 
 theorem head_wp_fadd_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
@@ -596,7 +594,7 @@ theorem head_wp_fadd_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
     W (.let_ (Op.mk (.fadd (Ty.vec d f64)) (a, b, ())) k) := by
   subst ha hb
   rw [wp_let_mk2]
-  simp only [OpCode.wp_fadd, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_fadd]
   exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
 
 theorem head_wp_fsub_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
@@ -607,7 +605,7 @@ theorem head_wp_fsub_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
     W (.let_ (Op.mk (.fsub (Ty.vec d f64)) (a, b, ())) k) := by
   subst ha hb
   rw [wp_let_mk2]
-  simp only [OpCode.wp_fsub, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_fsub]
   exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
 
 theorem head_wp_fmul_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
@@ -618,7 +616,7 @@ theorem head_wp_fmul_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
     W (.let_ (Op.mk (.fmul (Ty.vec d f64)) (a, b, ())) k) := by
   subst ha hb
   rw [wp_let_mk2]
-  simp only [OpCode.wp_fmul, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_fmul]
   exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
 
 theorem head_wp_fdiv_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
@@ -629,7 +627,7 @@ theorem head_wp_fdiv_vec {d : Nat} {a b : Arg Val (Ty.vec d f64)}
     W (.let_ (Op.mk (.fdiv (Ty.vec d f64)) (a, b, ())) k) := by
   subst ha hb
   rw [wp_let_mk2]
-  simp only [OpCode.wp_fdiv, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_fdiv]
   exact liftFloatRel2_of_vecFloatRel2 _ d a.val b.val _ h
 
 theorem head_wp_ffma_vec {d : Nat} {a b c : Arg Val (Ty.vec d f64)}
@@ -640,7 +638,7 @@ theorem head_wp_ffma_vec {d : Nat} {a b c : Arg Val (Ty.vec d f64)}
     W (.let_ (Op.mk (.ffma (Ty.vec d f64)) (a, b, c, ())) k) := by
   subst ha hb hc
   rw [wp_let_mk3]
-  simp only [OpCode.wp_ffma, vecF64_isFloatTree, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [OpCode.wp_ffma]
   exact liftFloatRel3_of_vecFloatRel3 _ d a.val b.val c.val _ h
 
 /-! ### Packed `Ty.vec k f64` ↔ `array64` memory bridges -/

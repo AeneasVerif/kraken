@@ -1060,8 +1060,7 @@ private theorem x64Vop_fadd_spec {h : Host} {k : Nat} {t : Ty}
         · intro d s1 s2 st _ p next jmp Q hk; simp only [t_step_simp]
           dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]; exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_add_wp a0 b0 _ hwp; have h1 := sseBinOp64_add_wp a1 b1 _ h0
           have h2 := sseBinOp64_add_wp a2 b2 _ h1; exact sseBinOp64_add_wp a3 b3 _ h2
       | gpr _ => cases hc
@@ -1079,8 +1078,7 @@ private theorem x64Vop_fadd_spec {h : Host} {k : Nat} {t : Ty}
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]
           dsimp only [AvxReg.base, AvxWidth.bits]; rw [BitVec.setWidth_eq, BitVec.setWidth_eq]
           exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_add_wp a0 b0 _ hwp; have h1 := sseBinOp64_add_wp a1 b1 _ h0
           have h2 := sseBinOp64_add_wp a2 b2 _ h1; have h3 := sseBinOp64_add_wp a3 b3 _ h2
           have h4 := sseBinOp64_add_wp a4 b4 _ h3; have h5 := sseBinOp64_add_wp a5 b5 _ h4
@@ -1128,8 +1126,7 @@ private theorem x64Vop_fsub_spec {h : Host} {k : Nat} {t : Ty}
         · intro d s1 s2 st _ p next jmp Q hk; simp only [t_step_simp]
           dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]; exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_sub_wp a0 b0 _ hwp; have h1 := sseBinOp64_sub_wp a1 b1 _ h0
           have h2 := sseBinOp64_sub_wp a2 b2 _ h1; exact sseBinOp64_sub_wp a3 b3 _ h2
       | gpr _ => cases hc
@@ -1147,8 +1144,7 @@ private theorem x64Vop_fsub_spec {h : Host} {k : Nat} {t : Ty}
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]
           dsimp only [AvxReg.base, AvxWidth.bits]; rw [BitVec.setWidth_eq, BitVec.setWidth_eq]
           exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_sub_wp a0 b0 _ hwp; have h1 := sseBinOp64_sub_wp a1 b1 _ h0
           have h2 := sseBinOp64_sub_wp a2 b2 _ h1; have h3 := sseBinOp64_sub_wp a3 b3 _ h2
           have h4 := sseBinOp64_sub_wp a4 b4 _ h3; have h5 := sseBinOp64_sub_wp a5 b5 _ h4
@@ -1190,8 +1186,7 @@ private theorem x64Vop_fmul_spec {h : Host} {k : Nat} {t : Ty}
         · intro d s1 s2 st _ p next jmp Q hk; simp only [t_step_simp]
           dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]; exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_mul_wp a0 b0 _ hwp; have h1 := sseBinOp64_mul_wp a1 b1 _ h0
           have h2 := sseBinOp64_mul_wp a2 b2 _ h1; exact sseBinOp64_mul_wp a3 b3 _ h2
       | gpr _ => cases hc
@@ -1209,8 +1204,7 @@ private theorem x64Vop_fmul_spec {h : Host} {k : Nat} {t : Ty}
           rw [RegZmms.get_eq_setWidth, RegZmms.get_eq_setWidth]
           dsimp only [AvxReg.base, AvxWidth.bits]; rw [BitVec.setWidth_eq, BitVec.setWidth_eq]
           exact hk _ rfl
-        · dsimp only [OpCode.wp, liftFloatRel2, Ty.isFloatTree, Fmt.format] at hwp
-          simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hwp
+        · dsimp only [OpCode.wp, liftFloatRel2, Fmt.format] at hwp
           have h0 := sseBinOp64_mul_wp a0 b0 _ hwp; have h1 := sseBinOp64_mul_wp a1 b1 _ h0
           have h2 := sseBinOp64_mul_wp a2 b2 _ h1; have h3 := sseBinOp64_mul_wp a3 b3 _ h2
           have h4 := sseBinOp64_mul_wp a4 b4 _ h3; have h5 := sseBinOp64_mul_wp a5 b5 _ h4

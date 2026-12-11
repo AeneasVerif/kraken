@@ -3,7 +3,7 @@ module
 import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
+public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Sym.Simp
 public meta import LeanQbe.T.Logic.FrameCalc.Std

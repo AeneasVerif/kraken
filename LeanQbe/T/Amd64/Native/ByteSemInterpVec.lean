@@ -852,7 +852,7 @@ private theorem setAvx_congr (L₁ L₂ : Labels) [AddressSize] {aw : AvxWidth}
 private theorem decodeVexGprRmAny?_of_matches [L : Labels] {w : Width}
     (hw : w = .W32 ∨ w = .W64) {rm : RegOrMem w} {op : XedDecOp} {pc : Int64} {sz : Nat}
     (hvis : op.vis != "SUPP") (hclean : XedOpsClean [op])
-    (h : xedVexGprRmMatches rm op pc sz L.label) :
+    (h : xedVexGprRmMatches rm op pc sz L.label!) :
     ∃ rm', decodeVexGprRmAny? op = some ⟨w, rm'⟩ ∧ RmAt ⟨pc, pc + Int64.ofNat sz⟩ L rm' rm := by
   cases rm with
   | reg r =>
@@ -1157,7 +1157,7 @@ private theorem decAvxF64Scalar3 (L : Labels) {x : XedDecodedInst} {pc : Int64} 
     (hops : x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2])
     (hm0 : ∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm)
     (hm1 : ∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches r1 nm)
-    (hs2 : xedAvxRmMatches "q" s2 o2 pc x.len L.label) :
+    (hs2 : xedAvxRmMatches "q" s2 o2 pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
@@ -1206,7 +1206,7 @@ private theorem decAvxPd3 (L : Labels) {aw : AvxWidth} {x : XedDecodedInst} {pc 
       ∃ o0 o1 o2, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2] ∧
         (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
         (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
-        xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s2 o2 pc x.len L.label) :
+        xedAvxRmMatches (if aw == .W256 then "qq" else "dq") s2 o2 pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
@@ -1306,7 +1306,7 @@ private theorem decEvexPd3 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t : E
         xedEvexUnmasked x oMask ∧
         (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
         (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
-        xedAvxRmMatches "vv" s2 o2 pc x.len L.label) :
+        xedAvxRmMatches "vv" s2 o2 pc x.len L.label!) :
     ∃ dec : DecodedX64Step,
       decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
         (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
@@ -1344,8 +1344,8 @@ private theorem decEvexMov512 (L : Labels) {x : XedDecodedInst} {pc : Int64} (is
       (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
       ∃ o0 oMask o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, oMask, o1] ∧
         xedEvexUnmasked x oMask ∧
-        xedAvxRmMatches "zd" d o0 pc x.len L.label ∧
-        xedAvxRmMatches "zd" s o1 pc x.len L.label) :
+        xedAvxRmMatches "zd" d o0 pc x.len L.label! ∧
+        xedAvxRmMatches "zd" s o1 pc x.len L.label!) :
     let mk (a : AvxDst .W512) (b : AvxRegOrMem .W512) : AvxOperation .W512 :=
       if isUpd then .vmovupd a b else .vmovdqu32 a b
     ∃ dec : DecodedX64Step,
@@ -1436,7 +1436,7 @@ private theorem decEvexVpternlogd (L : Labels) {x : XedDecodedInst} {pc : Int64}
           xedEvexUnmasked x oMask ∧
           (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
           (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r2 nm) ∧
-          xedAvxRmMatches "vv" s3 o2 pc x.len L.label ∧
+          xedAvxRmMatches "vv" s3 o2 pc x.len L.label! ∧
           evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat
       | _, _ => False) :
     ∃ dec : DecodedX64Step,
@@ -1485,7 +1485,7 @@ private theorem decEvexInsertExtract64x4 (L : Labels) {x : XedDecodedInst} {pc :
             xedEvexUnmasked x oMask ∧
             (∃ nm, o0.reg? = some nm ∧ xedZmmRegMatches md nm) ∧
             (∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches m1 nm) ∧
-            xedAvxRmMatches "qq" s2 o2 pc x.len L.label ∧
+            xedAvxRmMatches "qq" s2 o2 pc x.len L.label! ∧
             evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat) →
       ∃ dec : DecodedX64Step,
         decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
@@ -1501,7 +1501,7 @@ private theorem decEvexInsertExtract64x4 (L : Labels) {x : XedDecodedInst} {pc :
           x.iclass = "VEXTRACTF64X4" ∧ x.env.get "OSZ" = 0 ∧
           ∃ o0 oMask o1 o2 n, x.ops.filter (fun o => o.vis != "SUPP") = [o0, oMask, o1, o2] ∧
             xedEvexUnmasked x oMask ∧
-            xedAvxRmMatches "qq" d o0 pc x.len L.label ∧
+            xedAvxRmMatches "qq" d o0 pc x.len L.label! ∧
             (∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches ms nm) ∧
             evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat) →
       ∃ dec : DecodedX64Step,

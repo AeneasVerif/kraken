@@ -38,28 +38,6 @@ private theorem toBits_v8f64_eq_append (lo hi : Val (Ty.vec 2 f64)) :
   apply BitVec.eq_of_getLsbD_eq; intro i _
   simp only [Ty.vec, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append]
 
-private theorem packedBinOp64_step {n : Nat} (f : BitVec 64 → BitVec 64 → BitVec 64)
-    (hi1 hi2 : BitVec n) (lo1 lo2 : BitVec 64) :
-    BitVec.packedBinOp 64 f (hi1 ++ lo1) (hi2 ++ lo2) =
-      (BitVec.packedBinOp 64 f hi1 hi2 ++ f lo1 lo2).cast (by omega) := by
-  have ht : ∀ (a : BitVec n) (b : BitVec 64), (a ++ b).take 64 = b := by
-    intro a b; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.take, BitVec.getLsbD_append, hi]
-  have hd : ∀ (a : BitVec n) (b : BitVec 64), (a ++ b).drop 64 = a.cast (by omega) := by
-    intro a b; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.drop, BitVec.getLsbD_append, show ¬(64 + i < 64) by omega,
-      show 64 + i - 64 = i by omega, show i < n by omega]
-  have hcast : ∀ {m1 m2 : Nat} (h : m1 = m2) (x y : BitVec m1),
-      BitVec.packedBinOp 64 f (x.cast h) (y.cast h) = (BitVec.packedBinOp 64 f x y).cast h := by
-    intro m1 m2 h x y; subst h; rfl
-  conv => lhs; unfold BitVec.packedBinOp
-  simp only [dite_eq_right (by omega : ¬(64 = 0 ∨ n + 64 < 64))]
-  rw [ht, ht, hd, hd, hcast (by omega : n = n + 64 - 64)]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_cast, hi, decide_true, Bool.true_and]
-  rw [show BitVec.append = HAppend.hAppend from rfl]
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_cast]
-
 private theorem packedTerOp64_step {n : Nat}
     (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64)
     (hi1 hi2 hi3 : BitVec n) (lo1 lo2 lo3 : BitVec 64) :
@@ -139,16 +117,25 @@ private theorem packedBinOp64_v8f64 (f : BitVec 64 → BitVec 64 → BitVec 64)
       (toBits (Ty.vec 3 f64) (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))) =
     toBits (Ty.vec 3 f64)
       (((f a0 b0, f a1 b1), (f a2 b2, f a3 b3)), ((f a4 b4, f a5 b5), (f a6 b6, f a7 b7))) := by
-  rw [toBits_v8f64_flat, toBits_v8f64_flat, toBits_v8f64_flat]
-  have hcast : ∀ {m1 m2 : Nat} (h : m1 = m2) (x y : BitVec m1),
-      BitVec.packedBinOp 64 f (x.cast h) (y.cast h) = (BitVec.packedBinOp 64 f x y).cast h := by
-    intro m1 m2 h x y; subst h; rfl
-  have h0 : BitVec.packedBinOp 64 f 0#0 0#0 = 0#0 := by
-    unfold BitVec.packedBinOp; rfl
-  rw [hcast, packedBinOp64_step, packedBinOp64_step, packedBinOp64_step, packedBinOp64_step,
-    packedBinOp64_step, packedBinOp64_step, packedBinOp64_step, packedBinOp64_step, h0]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append]
+  unfold BitVec.packedBinOp BitVec.ofLanes BitVec.lane
+  have h8 : (Ty.vec 3 f64).size / 64 = 8 := rfl
+  rw [h8]
+  simp only [List.range, List.range.loop, List.foldl_cons, List.foldl_nil]
+  have he : ∀ (x0 x1 x2 x3 x4 x5 x6 x7 : BitVec 64),
+      let v := toBits (Ty.vec 3 f64) (((x0, x1), (x2, x3)), ((x4, x5), (x6, x7)))
+      v.extractLsb' 0 64 = x0 ∧ v.extractLsb' 64 64 = x1 ∧
+      v.extractLsb' 128 64 = x2 ∧ v.extractLsb' 192 64 = x3 ∧
+      v.extractLsb' 256 64 = x4 ∧ v.extractLsb' 320 64 = x5 ∧
+      v.extractLsb' 384 64 = x6 ∧ v.extractLsb' 448 64 = x7 := by
+    intro x0 x1 x2 x3 x4 x5 x6 x7
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> bv_bit_grind [Ty.vec, toBits]
+  obtain ⟨ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7⟩ := he a0 a1 a2 a3 a4 a5 a6 a7
+  obtain ⟨hb0, hb1, hb2, hb3, hb4, hb5, hb6, hb7⟩ := he b0 b1 b2 b3 b4 b5 b6 b7
+  simp only [Nat.mul_zero, Nat.mul_one, show 64 * 2 = 128 from rfl, show 64 * 3 = 192 from rfl,
+    show 64 * 4 = 256 from rfl, show 64 * 5 = 320 from rfl, show 64 * 6 = 384 from rfl,
+    show 64 * 7 = 448 from rfl, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7,
+    hb0, hb1, hb2, hb3, hb4, hb5, hb6, hb7]
+  bv_bit_grind [Ty.vec, toBits]
 
 private theorem packedTerOp64_v8f64 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64)
     (c0 c1 c2 c3 c4 c5 c6 c7 a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 64) :
@@ -367,8 +354,7 @@ public theorem x64EmitV8F64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
           ((sseFma231_64 c4 a4 b4, sseFma231_64 c5 a5 b5),
            (sseFma231_64 c6 a6 b6, sseFma231_64 c7 a7 b7))), ()) := by
     intro a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 hw
-    dsimp only [OpCode.wp, liftFloatRel3, Ty.isFloatTree, Fmt.format] at hw
-    simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw
+    dsimp only [OpCode.wp, liftFloatRel3, Fmt.format] at hw
     have h0 := sseFma231_64_wp a0 b0 c0 _ hw
     have h1 := sseFma231_64_wp a1 b1 c1 _ h0
     have h2 := sseFma231_64_wp a2 b2 c2 _ h1
@@ -706,9 +692,8 @@ public theorem x64EmitV8F64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm} (isAb
                     (a2 ^^^ 0x8000000000000000#64, a3 ^^^ 0x8000000000000000#64)),
                    ((a4 ^^^ 0x8000000000000000#64, a5 ^^^ 0x8000000000000000#64),
                     (a6 ^^^ 0x8000000000000000#64, a7 ^^^ 0x8000000000000000#64))), ()) := by
-      dsimp only [OpCode.wp, lift1, Ty.isFloatTree, Fmt.width] at hwp
-      simpa only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        show (1#64 <<< (64 - 1)) = 0x8000000000000000#64 by decide] using hwp
+      dsimp only [OpCode.wp, liftFloatUnary, Fmt.width] at hwp
+      simpa only [show (1#64 <<< (64 - 1)) = 0x8000000000000000#64 by decide] using hwp
     refine ⟨⟨⟨_, hP', .cons (vecHolds_v8f64_of_setWidth ?_) .nil⟩, hd1⟩,
       vecFrame_upd (fun r hr => hg1 r (ne_of_not_mem_x64Scratch hr).1)
         (fun vr hvr => by
@@ -758,9 +743,8 @@ public theorem x64EmitV8F64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm} (isAb
                     (a2 &&& 0x7FFFFFFFFFFFFFFF#64, a3 &&& 0x7FFFFFFFFFFFFFFF#64)),
                    ((a4 &&& 0x7FFFFFFFFFFFFFFF#64, a5 &&& 0x7FFFFFFFFFFFFFFF#64),
                     (a6 &&& 0x7FFFFFFFFFFFFFFF#64, a7 &&& 0x7FFFFFFFFFFFFFFF#64))), ()) := by
-      dsimp only [OpCode.wp, lift1, Ty.isFloatTree, Fmt.width] at hwp
-      simpa only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        show ~~~(1#64 <<< (64 - 1)) = 0x7FFFFFFFFFFFFFFF#64 by decide] using hwp
+      dsimp only [OpCode.wp, liftFloatUnary, Fmt.width] at hwp
+      simpa only [show ~~~(1#64 <<< (64 - 1)) = 0x7FFFFFFFFFFFFFFF#64 by decide] using hwp
     refine ⟨⟨⟨_, hP', .cons (vecHolds_v8f64_of_setWidth ?_) .nil⟩, hd1⟩,
       vecFrame_upd (fun r hr => hg1 r (ne_of_not_mem_x64Scratch hr).1)
         (fun vr hvr => by

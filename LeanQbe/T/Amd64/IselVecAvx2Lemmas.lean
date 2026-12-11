@@ -64,15 +64,21 @@ private theorem packedBinOp64_v4f64 (f : BitVec 64 → BitVec 64 → BitVec 64)
       (toBits (Ty.vec 2 f64) ((a0, a1), (a2, a3)))
       (toBits (Ty.vec 2 f64) ((b0, b1), (b2, b3))) =
     toBits (Ty.vec 2 f64) ((f a0 b0, f a1 b1), (f a2 b2, f a3 b3)) := by
-  unfold BitVec.packedBinOp; simp only [dite_eq_right (by decide : ¬(64 = 0 ∨ (Ty.vec 2 f64).size < 64))]
-  unfold BitVec.packedBinOp; simp only [dite_eq_right (by decide : ¬(64 = 0 ∨ (Ty.vec 2 f64).size - 64 < 64))]
-  unfold BitVec.packedBinOp; simp only [dite_eq_right (by decide : ¬(64 = 0 ∨ (Ty.vec 2 f64).size - 64 - 64 < 64))]
-  unfold BitVec.packedBinOp; simp only [dite_eq_right (by decide : ¬(64 = 0 ∨ (Ty.vec 2 f64).size - 64 - 64 - 64 < 64))]
-  unfold BitVec.packedBinOp; simp only [dite_eq_left (by decide : (64 = 0 ∨ (Ty.vec 2 f64).size - 64 - 64 - 64 - 64 < 64))]
-  obtain ⟨ha0, ha1, ha2, ha3⟩ := toBits_v4f64_lanes a0 a1 a2 a3
-  obtain ⟨hb0, hb1, hb2, hb3⟩ := toBits_v4f64_lanes b0 b1 b2 b3
-  rw [ha0, ha1, ha2, ha3, hb0, hb1, hb2, hb3]
-  exact packedBinOp64_recombine (f a0 b0) (f a1 b1) (f a2 b2) (f a3 b3) _
+  unfold BitVec.packedBinOp BitVec.ofLanes BitVec.lane
+  have h4 : (Ty.vec 2 f64).size / 64 = 4 := rfl
+  rw [h4]
+  simp only [List.range, List.range.loop, List.foldl_cons, List.foldl_nil]
+  have he : ∀ (x0 x1 x2 x3 : BitVec 64),
+      (toBits (Ty.vec 2 f64) ((x0, x1), (x2, x3))).extractLsb' 0 64 = x0 ∧
+      (toBits (Ty.vec 2 f64) ((x0, x1), (x2, x3))).extractLsb' 64 64 = x1 ∧
+      (toBits (Ty.vec 2 f64) ((x0, x1), (x2, x3))).extractLsb' 128 64 = x2 ∧
+      (toBits (Ty.vec 2 f64) ((x0, x1), (x2, x3))).extractLsb' 192 64 = x3 := by
+    intro x0 x1 x2 x3; refine ⟨?_, ?_, ?_, ?_⟩ <;> bv_bit_grind [Ty.vec, toBits]
+  obtain ⟨ha0, ha1, ha2, ha3⟩ := he a0 a1 a2 a3
+  obtain ⟨hb0, hb1, hb2, hb3⟩ := he b0 b1 b2 b3
+  simp only [Nat.mul_zero, Nat.mul_one, show 64 * 2 = 128 from rfl, show 64 * 3 = 192 from rfl,
+    ha0, ha1, ha2, ha3, hb0, hb1, hb2, hb3]
+  bv_bit_grind [Ty.vec, toBits]
 
 private theorem packedTerOp64_v4f64 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64)
     (c0 c1 c2 c3 a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 64) :
@@ -341,9 +347,10 @@ private theorem x64Movi128Vex_wp [Host] (vd tmp : RegMm) (hne : tmp ≠ vd) (lo 
     BitVec.setWidth_eq]
   simp only [RegZmms.get_eq_setWidth, AvxReg.base, AvxWidth.bits]
   rw [hv2 vd hne.symm, hvd1, htmp2]
-  unfold BitVec.packedBinOp; simp only [show ¬(128 = 0 ∨ 128 < 128) by omega, ↓reduceDIte]
-  unfold BitVec.packedBinOp; simp only [show (128 = 0 ∨ 0 < 128) by omega, ↓reduceDIte]
-  bv_bit_grind [Ty.vec, toBits, BitVec.take, BitVec.drop]
+  unfold BitVec.packedBinOp BitVec.ofLanes BitVec.lane
+  simp only [show (128 : Nat) / 128 = 1 from rfl, List.range, List.range.loop,
+    List.foldl_cons, List.foldl_nil, Nat.mul_zero]
+  bv_bit_grind [Ty.vec, toBits]
 
 public theorem x64VmoviWith_w256_only_vd [Host] {vd : RegMm} {c : BitVec 512} {ci : List Instr}
     (hv : x64VmoviWithIns .mm14 .w256 vd c = some ci) (s : MachineData) :
@@ -540,8 +547,7 @@ public theorem x64EmitV4F64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
       P (((sseFma231_64 c0 a0 b0, sseFma231_64 c1 a1 b1),
           (sseFma231_64 c2 a2 b2, sseFma231_64 c3 a3 b3)), ()) := by
     intro a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 hw
-    dsimp only [OpCode.wp, liftFloatRel3, Ty.isFloatTree, Fmt.format] at hw
-    simp only [Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw
+    dsimp only [OpCode.wp, liftFloatRel3, Fmt.format] at hw
     have h0 := sseFma231_64_wp a0 b0 c0 _ hw
     have h1 := sseFma231_64_wp a1 b1 c1 _ h0
     have h2 := sseFma231_64_wp a2 b2 c2 _ h1
@@ -1230,15 +1236,16 @@ public theorem x64EmitMkpairF64_spec {h : Host} {k : Nat} {vd : RegMm}
     BitVec.setWidth_eq]
   simp only [RegZmms.get_eq_setWidth, AvxReg.base, AvxWidth.bits]
   rw [hv2 ra hne15]
-  unfold BitVec.packedBinOp; simp only [show ¬(128 = 0 ∨ 128 < 128) by omega, ↓reduceDIte]
-  unfold BitVec.packedBinOp; simp only [show (128 = 0 ∨ 0 < 128) by omega, ↓reduceDIte]
-  have ha' : (((s1.zmms.get512 ra).setWidth 128).take 128).extractLsb' 0 64 = va := by
-    have : (((s1.zmms.get512 ra).setWidth 128).take 128).extractLsb' 0 64 =
-        (s1.zmms.get512 ra).setWidth 64 := by bv_bit_grind [BitVec.take]
+  unfold BitVec.packedBinOp BitVec.ofLanes BitVec.lane
+  simp only [show (128 : Nat) / 128 = 1 from rfl, List.range, List.range.loop,
+    List.foldl_cons, List.foldl_nil, Nat.mul_zero]
+  have ha' : (((s1.zmms.get512 ra).setWidth 128).extractLsb' 0 128).extractLsb' 0 64 = va := by
+    have : (((s1.zmms.get512 ra).setWidth 128).extractLsb' 0 128).extractLsb' 0 64 =
+        (s1.zmms.get512 ra).setWidth 64 := by bv_bit_grind
     rw [this, hra1]
-  have hb' : (((s2.zmms.get512 rb).setWidth 128).take 128).extractLsb' 0 64 = vb := by
-    have : (((s2.zmms.get512 rb).setWidth 128).take 128).extractLsb' 0 64 =
-        (s2.zmms.get512 rb).setWidth 64 := by bv_bit_grind [BitVec.take]
+  have hb' : (((s2.zmms.get512 rb).setWidth 128).extractLsb' 0 128).extractLsb' 0 64 = vb := by
+    have : (((s2.zmms.get512 rb).setWidth 128).extractLsb' 0 128).extractLsb' 0 64 =
+        (s2.zmms.get512 rb).setWidth 64 := by bv_bit_grind
     rw [this, hrb2]
   rw [ha', hb']; bv_bit_grind [Ty.vec, toBits]
 

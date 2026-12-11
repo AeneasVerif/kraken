@@ -165,7 +165,7 @@ theorem lowerRoAddr_ok {zl : Bool}
             (fun w h => absurd (hk.vw_lt _ _ h) (Nat.lt_irrefl _))
             (fun x hx => Option.eq_none_iff_forall_ne_some.mpr fun w h =>
               absurd (hk.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-            (fun _ => isGprTy_ne_pair hcond.2)
+            (fun _ => not_vecBank_of_isGprTy hcond.2)
           have hA' := hpush.consReg (sa := .var nv) (rl := .gpr d)
             (fun t' v' hm' => by
               cases mem_cons_top hA.ctx_lt hm'
