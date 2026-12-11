@@ -5,7 +5,7 @@ Omnisemantics for x64.
 -/
 
 import Kraken.Attribute
-public import Kraken.OmniSemantics
+public import Kraken.Specs
 public import Kraken.X64.Monotonicity
 public import Kraken.X64.Semantics
 
@@ -132,6 +132,10 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
           Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
+
+instance : Kraken.StepMono step1 where
+  usedLabels := Program.usedLabels
+  mono_of_zeroSizePrefix := Eventually.mono_of_zeroSizePrefix
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
     (hbound : p₁.LabelClosed)

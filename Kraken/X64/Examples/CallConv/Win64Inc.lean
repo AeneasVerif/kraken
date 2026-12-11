@@ -49,7 +49,7 @@ private theorem shadow_split (r : BitVec 64) : Shadow r = Owned 8 (r + 8) ⋆ Ow
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog (some entry) ra
       (fun t => Win64.Call d R ra t ∧ ArgU64 t n)
       (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 

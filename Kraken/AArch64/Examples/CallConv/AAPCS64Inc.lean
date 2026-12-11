@@ -26,14 +26,65 @@ public section
 namespace CallConv.AAPCS64Inc
 
 def prog : Program := ⸨prog|
-aapcs64_inc:
-  add x0, x0, #1
-  ret
 aapcs64_caller:
   stp x29, x30, [sp, #-16]!
   bl aapcs64_inc
   ldp x29, x30, [sp], #16
+  ret
+aapcs64_inc:
+  add x0, x0, #1
   ret⸩
+
+private def incWork : Program := ⸨prog|
+  add x0, x0, #1⸩
+
+private def incRet : Program := ⸨prog|
+  ret⸩
+
+private abbrev incBody : Program := incWork ++ incRet
+private abbrev incProg : Program := .label "aapcs64_inc" :: incBody
+
+private theorem incWork_spec [WellFormedLayout incWork] (n : BitVec 64) :
+    FragmentSpec incWork
+      (fun t => ArgU64 t n)
+      (fun t s =>
+        s.regs.SP = t.regs.SP ∧ s.regs.X30 = t.regs.X30 ∧ AAPCS64.SavedRegs t s ∧
+        s.dmem = t.dmem ∧ RetU64 s (n + 1)) := by
+  intro t harg
+  kprologue incWork with t
+  sym => kstep; tactic =>
+  refine Eventually.done _ ⟨rfl, rfl, rfl,
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, ?_⟩
+  dsimp only at harg
+  simp (config := { zetaDelta := true }) [harg]
+
+private theorem incRet_spec [WellFormedLayout incRet] (ra : Int64) :
+    CallSpec incRet none ra
+      (fun t => t.regs.X30.toBitVec = ra.toBitVec)
+      (fun t s =>
+        s.regs.SP = t.regs.SP ∧ AAPCS64.SavedRegs t s ∧
+        s.regs.X0 = t.regs.X0 ∧ s.dmem = t.dmem) := by
+  intro t hlr
+  kprologue incRet with t
+  sym => kstep; tactic =>
+  refine Eventually.done _ ⟨?_, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    rfl, rfl⟩
+  dsimp only at hlr
+  simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hlr]
+  exact Int64.toBitVec_inj.mp (by simp [Int64.ofInt])
+
+private theorem incProg_spec [WellFormedLayout incProg]
+    (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64) :
+    CallSpec incProg (some "aapcs64_inc") ra
+      (fun t => AAPCS64.Call 0 R ra t ∧ ArgU64 t n)
+      (fun t s => AAPCS64.Ret 0 R ra t s ∧ RetU64 s (n + 1)) :=
+  Kraken.CallSpec.of_label_cons (Kraken.CallSpec.append (incWork_spec n) (incRet_spec ra))
+
+example [WellFormedLayout (incRet ++ incWork)] (ra : Int64) :
+    CallSpec (incRet ++ incWork) none ra (fun t => t.regs.X30.toBitVec = ra.toBitVec)
+      (fun t s => s.regs.SP = t.regs.SP ∧ AAPCS64.SavedRegs t s ∧
+        s.regs.X0 = t.regs.X0 ∧ s.dmem = t.dmem) :=
+  Kraken.CallSpec.of_slice 0 (incRet_spec ra)
 
 variable [WellFormedLayout prog]
 
@@ -41,21 +92,12 @@ variable [WellFormedLayout prog]
 abbrev IncSpec (d : Nat) (entry : Label)
     (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    CallSpec prog entry ra
+    CallSpec prog (some entry) ra
       (fun t => AAPCS64.Call d R ra t ∧ ArgU64 t n)
       (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 "aapcs64_inc" := by
-  intro n R ra
-  rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
-  rintro t ⟨⟨-, hlr, hmem⟩, harg⟩
-  sym => kstep; tactic =>
-  refine Eventually.done _ ⟨?_, ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    hmem⟩, ?_⟩
-  · simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hlr]
-    exact Int64.toBitVec_inj.mp (by simp [Int64.ofInt])
-  · simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, harg]
-    rfl
+theorem inc_spec : IncSpec 0 "aapcs64_inc" := fun n R ra =>
+  Kraken.CallSpec.of_slice 5 (incProg_spec n R ra)
 
 omit [WellFormedLayout prog] in
 private theorem reserve16_eq (r : BitVec 64) :
@@ -107,7 +149,7 @@ theorem caller_spec (hinc : IncSpec 0 "aapcs64_inc") :
     (hinc n
       (Eq ((Int.toBytes 8 t.regs.X30.toBitVec.toInt).At (t.regs.SP.toBitVec - 8)) ⋆
        (Eq ((Int.toBytes 8 t.regs.X29.toBitVec.toInt).At (t.regs.SP.toBitVec - 16)) ⋆ R))
-      (prog.toExecutable.addrOf 6) _ ⟨⟨?_, ?_, ?_⟩, harg⟩) ?_
+      (prog.toExecutable.addrOf 3) _ ⟨⟨?_, ?_, ?_⟩, harg⟩) ?_
   · dsimp only [EntryAligned] at hal ⊢; bv_omega
   · simp (config := { zetaDelta := true }) only [Int64.toInt, BitVec.ofInt_toInt]
   · simp only [Owned.zero, emp_sep]
