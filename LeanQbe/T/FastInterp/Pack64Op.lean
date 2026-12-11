@@ -18,6 +18,8 @@ and ThinLTO inlines and dead-strips it completely.
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.FastInterp
 
@@ -52,8 +54,9 @@ public inductive PackOp where
   deriving Inhabited
 
 /-- Inlineable 256-arm `UInt8 → PackOp` body shared by `PackOp.ofByte` and module-local
-`@[noinline]` decoders so single-TU / ThinLTO builds share one source of truth. -/
-@[expose, always_inline] public def PackOp.ofByteBody (b : UInt8) : PackOp :=
+`@[noinline]` decoders so single-TU / ThinLTO builds share one source of truth.
+Kept non-`@[expose]` so the 256-arm `match_1` stays out of `Pack64Op.olean`. -/
+@[always_inline] public def PackOp.ofByteBody (b : UInt8) : PackOp :=
   match b with
   | 0 => .op0
   | 1 => .op1
@@ -318,13 +321,15 @@ intact in `EmitC` while Clang `-O3`/ThinLTO collapses it to `zext i8`). -/
   PackOp.ofByteBody b
 
 set_option maxRecDepth 2048 in
+private theorem PackOp.ctorIdx_ofByteBody_fin :
+    ∀ n : Fin 256, (PackOp.ofByteBody (UInt8.ofNat n.val)).ctorIdx = n.val := by
+  decide
+
 /-- Kernel-verified (`<= std3`) exact bijection between `PackOp.ofByte` constructor tag and
 the input byte's natural value. -/
 public theorem PackOp.ctorIdx_ofByte (b : UInt8) : (PackOp.ofByte b).ctorIdx = b.toNat := by
-  have hb : b.toNat < 256 := b.toFin.isLt
-  have h : ∀ n : Fin 256, (PackOp.ofByte (UInt8.ofNat n.val)).ctorIdx = n.val := by decide
-  have h1 := h ⟨b.toNat, hb⟩
-  simpa [UInt8.ofNat_toNat] using h1
+  have h := PackOp.ctorIdx_ofByteBody_fin ⟨b.toNat, b.toFin.isLt⟩
+  rwa [UInt8.ofNat_toNat] at h
 
 /-- Recover the exact `UInt8` opcode literal from a `PackOp.ofByte` match branch in O(1). -/
 public theorem PackOp.byte_eq {b : UInt8} {op : PackOp} {n : UInt8}

@@ -14,6 +14,7 @@ public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernel
 
 import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Soundness & Refinement Proofs for `ScanKernel` (`LeanQbe.T.FastInterp.ScanKernelLemmas`)
@@ -30,25 +31,6 @@ namespace LeanQbe.T.FastInterp
 open LeanQbe.T
 set_option autoImplicit false
 
-private abbrev scMov : Instr → Option (Slot × Slot) | .mov d a => some (d, a) | _ => none
-private theorem scMov_eq {i d a} : scMov i = some (d, a) → i = .mov d a := by
-  (induction i <;> intro h <;> try exact sc_none_elim h); obtain ⟨⟩ := Option.some.inj h; rfl
-private abbrev scCmp0 : Instr → Option (Slot × Slot × Slot × UInt8)
-  | .cmp c d a b sh => if c == 0 then some (d, a, b, sh) else none | _ => none
-private theorem scCmp0_eq {i d a b sh} : scCmp0 i = some (d, a, b, sh) → i = .cmp 0 d a b sh := by
-  (induction i <;> intro h <;> try exact sc_none_elim h); obtain ⟨rfl, ⟨⟩⟩ := sc_eq1 h; rfl
-private abbrev scAddI1 : Instr → Option (Slot × Slot × UInt64)
-  | .addI d a imm m => if imm == 1 then some (d, a, m) else none | _ => none
-private theorem scAddI1_eq {i d a m} : scAddI1 i = some (d, a, m) → i = .addI d a 1 m := by
-  (induction i <;> intro h <;> try exact sc_none_elim h); obtain ⟨rfl, ⟨⟩⟩ := sc_eq1 h; rfl
-private abbrev scJult : Instr → Option (Slot × Slot × UInt32)
-  | .jult a b t => some (a, b, t) | _ => none
-private theorem scJult_eq {i a b t} : scJult i = some (a, b, t) → i = .jult a b t := by
-  (induction i <;> intro h <;> try exact sc_none_elim h); obtain ⟨⟩ := Option.some.inj h; rfl
-private abbrev scShlI : Instr → Option (Slot × Slot × UInt8 × UInt64)
-  | .shlI d a s m => some (d, a, s, m) | _ => none
-private theorem scShlI_eq {i d a s m} : scShlI i = some (d, a, s, m) → i = .shlI d a s m := by
-  (induction i <;> intro h <;> try exact sc_none_elim h); obtain ⟨⟩ := Option.some.inj h; rfl
 private abbrev scJeqOrAddI1 :
     Instr → Option ((Slot × Slot × UInt32) ⊕ (Slot × Slot × UInt64))
   | .jeq a b t => some (.inl (a, b, t))
@@ -57,23 +39,10 @@ private abbrev scJeqOrAddI1 :
 private theorem scJeqOrAddI1_eq {i v} : scJeqOrAddI1 i = some v →
     (∃ a b t, v = .inl (a, b, t) ∧ i = .jeq a b t) ∨
     (∃ d a m, v = .inr (d, a, m) ∧ i = .addI d a 1 m) := by
-  induction i <;> intro h <;> try exact sc_none_elim h
+  induction i <;> intro h <;> try exact km_none_elim h
   all_goals first
     | exact Or.inl ⟨_, _, _, (Option.some.inj h).symm, rfl⟩
-    | (obtain ⟨rfl, rfl⟩ := sc_eq1 h; exact Or.inr ⟨_, _, _, rfl, rfl⟩)
-local macro "sc_pg " e:term " , " p:term " , " peq:term " => "
-    v:rintroPat " , " h:ident : tactic =>
-  `(tactic| ((try dsimp only); generalize h_g : $e = o_g; revert o_g h_g
-             refine sc_peel_g $p (Eq.refl none)
-               (by intro ins; induction ins <;> intro hp <;>
-                   first | exact Eq.refl none |
-                     (repeat' (first | exact sc_none_elim hp.symm |
-                                 (apply sc_dn; intro h_eq; subst h_eq)))) ?_
-             rintro ins_g $v $h:ident hp_g; have he_g := $peq hp_g; subst ins_g; clear hp_g))
-local macro "sc_po " e:term " => " v:rintroPat " , " h:ident : tactic =>
-  `(tactic| ((try (set_option smartUnfolding true in conv => arg 1; lhs; whnf))
-             (try dsimp only); generalize h_o : $e = o_o; revert o_o h_o
-             refine sc_peel_opt (Eq.refl none) ?_; rintro $v $h:ident))
+    | (obtain ⟨rfl, rfl⟩ := km_eq1 h; exact Or.inr ⟨_, _, _, rfl, rfl⟩)
 
 /-! ## 4. Bytecode Soundness for `scanU8SkipWs` (`checkScanU8WsAt_sound`) -/
 
@@ -228,26 +197,26 @@ private theorem checkScanU8WsFormAAt_unpack {fn : FnInfo} {slice : Array Instr}
          true →
       desc = { sP, sEnd, sC? := some sC, sP1? := some sP1, headerOff := st,
                eofOff := eofPc.toNat - fn.entry.toNat, nonWsOff := st + 8 } → R) : R := by
-  unfold checkScanU8WsFormAAt at hchk; obtain ⟨hpreF, hchk0⟩ := sc_ite_none hchk; clear hchk
+  unfold checkScanU8WsFormAAt at hchk; obtain ⟨hpreF, hchk0⟩ := km_ite_none hchk; clear hchk
   have hst8 : st + 8 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
   revert hchk0
-  sc_pg slice[st]?, scJeq, scJeq_eq => ⟨a0, b0, eofPc⟩, h0
-  sc_pg slice[st + 1]?, scLd1_255, scLd1_255_eq => ⟨sC, sP⟩, h1
-  sc_pg slice[st + 2]?, scAddI1_64, scAddI1_64_eq => ⟨sP1, sP2⟩, h2
-  sc_pg slice[st + 3]?, (scCmpI_ci 0 32), scCmpI_ci_eq => ⟨t5, sC3, sh1⟩, h3
-  sc_pg slice[st + 4]?, (scSubI64 9), scSubI64_eq => ⟨t6, sC4⟩, h4
-  sc_pg slice[st + 5]?, (scCmpI_ci 2 5), scCmpI_ci_eq => ⟨t7, t6', sh2⟩, h5
-  sc_pg slice[st + 6]?, scOr, scOr_eq => ⟨t8, a6, b6⟩, h6
-  sc_pg slice[st + 7]?, scJnz, scJnz_eq => ⟨t8', contPc⟩, h7
-  sc_po matchCommArg? a0 b0 sP => sEnd, hmEnd
-  intro hchk1; obtain ⟨heLe, hchk2⟩ := sc_ite_bind hchk1
-  obtain ⟨hContBd, hchk3⟩ := sc_ite_bind hchk2; clear hchk1 hchk2
+  km_pg slice[st]?, kmJeq, kmJeq_eq => ⟨a0, b0, eofPc⟩, h0
+  km_pg slice[st + 1]?, kmLd1_255, kmLd1_255_eq => ⟨sC, sP⟩, h1
+  km_pg slice[st + 2]?, kmAddI1_64, kmAddI1_64_eq => ⟨sP1, sP2⟩, h2
+  km_pg slice[st + 3]?, (kmCmpI_ci 0 32), kmCmpI_ci_eq => ⟨t5, sC3, sh1⟩, h3
+  km_pg slice[st + 4]?, (kmSubI64 9), kmSubI64_eq => ⟨t6, sC4⟩, h4
+  km_pg slice[st + 5]?, (kmCmpI_ci 2 5), kmCmpI_ci_eq => ⟨t7, t6', sh2⟩, h5
+  km_pg slice[st + 6]?, kmOr, kmOr_eq => ⟨t8, a6, b6⟩, h6
+  km_pg slice[st + 7]?, kmJnz, kmJnz_eq => ⟨t8', contPc⟩, h7
+  km_po matchCommArg? a0 b0 sP => sEnd, hmEnd
+  intro hchk1; obtain ⟨heLe, hchk2⟩ := km_ite_bind hchk1
+  obtain ⟨hContBd, hchk3⟩ := km_ite_bind hchk2; clear hchk1 hchk2
   simp only [Bool.and_eq_true, decide_eq_true_eq] at heLe hContBd
   revert hchk3
-  sc_pg slice[contPc.toNat - fn.entry.toNat]?, scMov, scMov_eq => ⟨sPm, sP1m⟩, hCont0
-  sc_pg slice[contPc.toNat - fn.entry.toNat + 1]?, scJmp, scJmp_eq => backPc, hCont1
-  intro hchk4; obtain ⟨hcond0, hchkEq⟩ := sc_ite_some hchk4
+  km_pg slice[contPc.toNat - fn.entry.toNat]?, kmMov, kmMov_eq => ⟨sPm, sP1m⟩, hCont0
+  km_pg slice[contPc.toNat - fn.entry.toNat + 1]?, kmJmp, kmJmp_eq => backPc, hCont1
+  intro hchk4; obtain ⟨hcond0, hchkEq⟩ := km_ite_some hchk4
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
   have hR := Bool.and_eq_true .. |>.mp hC3.2; have hRE := hR.1
@@ -449,22 +418,22 @@ private theorem checkScanU8WsFormBAt_unpack {fn : FnInfo} {slice : Array Instr}
          true →
       desc = { sP, sEnd, sC? := none, sP1? := none, headerOff := st,
                eofOff := eofPc.toNat - fn.entry.toNat, nonWsOff } → R) : R := by
-  unfold checkScanU8WsFormBAt at hchk; obtain ⟨hpreF, hchk0⟩ := sc_ite_none hchk; clear hchk
+  unfold checkScanU8WsFormBAt at hchk; obtain ⟨hpreF, hchk0⟩ := km_ite_none hchk; clear hchk
   have hst7 : st + 7 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
   revert hchk0
-  sc_pg slice[st]?, scJeq, scJeq_eq => ⟨a0, b0, eofPc⟩, h0
-  sc_pg slice[st + 1]?, scLd1_255, scLd1_255_eq => ⟨sC, sP⟩, h1
-  sc_pg slice[st + 2]?, (scCmpI_ci 0 32), scCmpI_ci_eq => ⟨t5, sC2, sh1⟩, h2
-  sc_pg slice[st + 3]?, (scSubI64 9), scSubI64_eq => ⟨t6, sC3⟩, h3
-  sc_pg slice[st + 4]?, (scCmpI_ci 2 5), scCmpI_ci_eq => ⟨t7, t6', sh2⟩, h4
-  sc_pg slice[st + 5]?, scOr, scOr_eq => ⟨t8, a5, b5⟩, h5
-  sc_pg slice[st + 6]?, scAny, scAny_eq => i6, h6
-  sc_po matchCommArg? a0 b0 sP => sEnd, hmEnd
-  intro hchk1; obtain ⟨heLe, hchk2⟩ := sc_prop_ite hchk1; clear hchk1
+  km_pg slice[st]?, kmJeq, kmJeq_eq => ⟨a0, b0, eofPc⟩, h0
+  km_pg slice[st + 1]?, kmLd1_255, kmLd1_255_eq => ⟨sC, sP⟩, h1
+  km_pg slice[st + 2]?, (kmCmpI_ci 0 32), kmCmpI_ci_eq => ⟨t5, sC2, sh1⟩, h2
+  km_pg slice[st + 3]?, (kmSubI64 9), kmSubI64_eq => ⟨t6, sC3⟩, h3
+  km_pg slice[st + 4]?, (kmCmpI_ci 2 5), kmCmpI_ci_eq => ⟨t7, t6', sh2⟩, h4
+  km_pg slice[st + 5]?, kmOr, kmOr_eq => ⟨t8, a5, b5⟩, h5
+  km_pg slice[st + 6]?, kmAny, kmAny_eq => i6, h6
+  km_po matchCommArg? a0 b0 sP => sEnd, hmEnd
+  intro hchk1; obtain ⟨heLe, hchk2⟩ := km_prop_ite hchk1; clear hchk1
   (try dsimp only at hchk2); split at hchk2; · cases hchk2
   rename_i nonWsOff hNw
-  obtain ⟨hcond0, hchkEq⟩ := sc_ite_some hchk2
+  obtain ⟨hcond0, hchkEq⟩ := km_ite_some hchk2
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
   have hR := Bool.and_eq_true .. |>.mp hC3.2; have hRE := hR.1
@@ -474,27 +443,27 @@ private theorem checkScanU8WsFormBAt_unpack {fn : FnInfo} {slice : Array Instr}
       ⟨Bool.and_eq_true .. |>.mpr ⟨hC3.1, hR.2⟩, hC2.2⟩, hC1.2⟩, hC.2⟩
   have hTail : WsFormBTailSpec fn.entry.toNat st slice sP t8 i6 nonWsOff := by
     clear h6 hchk2
-    induction i6 <;> try exact sc_none_elim hNw
+    induction i6 <;> try exact km_none_elim hNw
     case jnz t8' backPc =>
-      obtain ⟨hB1, hNw1⟩ := sc_ite_bind hNw; clear hNw
+      obtain ⟨hB1, hNw1⟩ := km_ite_bind hNw; clear hNw
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hB1
       rcases hB1 with ⟨⟨_, hstPos⟩, hBackEq⟩; subst t8'
       revert hNw1
-      sc_pg slice[st - 1]?, scAddI1_64, scAddI1_64_eq => ⟨sPa, sPb⟩, hPrev; intro hNw2
-      obtain ⟨hPaPb, hEq⟩ := sc_ite_some hNw2
+      km_pg slice[st - 1]?, kmAddI1_64, kmAddI1_64_eq => ⟨sPa, sPb⟩, hPrev; intro hNw2
+      obtain ⟨hPaPb, hEq⟩ := km_ite_some hNw2
       simp only [Bool.and_eq_true, beq_iff_eq] at hPaPb; rcases hPaPb with ⟨_, _⟩; subst sPa sPb
       exact Or.inl ⟨backPc, rfl, hstPos, hBackEq, hPrev, hEq.symm⟩
     case jeqI t8' imm nonWsPc =>
       by_cases himm : imm = 0; rotate_left
       · exfalso; set_option smartUnfolding true in simp [himm] at hNw
       subst himm; (try dsimp only at hNw)
-      obtain ⟨hB2, hNw1⟩ := sc_ite_bind hNw; clear hNw
+      obtain ⟨hB2, hNw1⟩ := km_ite_bind hNw; clear hNw
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hB2
       rcases hB2 with ⟨⟨_, hNwLe⟩, hst8⟩; subst t8'
       revert hNw1
-      sc_pg slice[st + 7]?, scAddI1_64, scAddI1_64_eq => ⟨sPa, sPb⟩, h7
-      sc_pg slice[st + 8]?, scJmp, scJmp_eq => backPc, h8
-      intro hNw2; obtain ⟨hT, hEq⟩ := sc_ite_some hNw2
+      km_pg slice[st + 7]?, kmAddI1_64, kmAddI1_64_eq => ⟨sPa, sPb⟩, h7
+      km_pg slice[st + 8]?, kmJmp, kmJmp_eq => backPc, h8
+      intro hNw2; obtain ⟨hT, hEq⟩ := km_ite_some hNw2
       simp only [Bool.and_eq_true, beq_iff_eq] at hT
       rcases hT with ⟨⟨_, _⟩, hBackEq⟩; subst sPa sPb
       exact Or.inr ⟨nonWsPc, backPc, rfl, hNwLe, hst8, h7, h8, hBackEq, hEq.symm⟩
@@ -1041,20 +1010,20 @@ private theorem checkScanU32OrEqAt_unpack {fn : FnInfo} {slice : Array Instr}
        (!(exitLive.getD t0.toNat false) && !(exitLive.getD t1.toNat false))) = true →
       desc = { sIdx, sLim, sBase, sTarget, sAcc, idx32, headerOff := st, exitOff := st + 5 } →
       R) : R := by
-  unfold checkScanU32OrEqAt at hchk; obtain ⟨hpreF, hchk⟩ := sc_ite_none hchk
+  unfold checkScanU32OrEqAt at hchk; obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
   have hst5 : st + 5 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
   revert hchk
-  sc_pg slice[st]?, scLd4x0, scLd4x0_eq => ⟨t0, sBase, sIdx⟩, hs0
-  sc_pg slice[st + 1]?, scCmp0, scCmp0_eq => ⟨t1, a1, b1, sh1⟩, hs1
-  sc_pg slice[st + 2]?, scOr, scOr_eq => ⟨sAcc, a2, b2⟩, hs2
-  sc_pg slice[st + 3]?, scAddI1, scAddI1_eq => ⟨sIdx3d, sIdx3s, maskIdx⟩, hs3
-  sc_pg slice[st + 4]?, scJult, scJult_eq => ⟨sIdx4, sLim, backPc⟩, hs4
-  sc_po (if maskIdx == 0xffffffff then some true
+  km_pg slice[st]?, kmLd4x0, kmLd4x0_eq => ⟨t0, sBase, sIdx⟩, hs0
+  km_pg slice[st + 1]?, kmCmp0, kmCmp0_eq => ⟨t1, a1, b1, sh1⟩, hs1
+  km_pg slice[st + 2]?, kmOr, kmOr_eq => ⟨sAcc, a2, b2⟩, hs2
+  km_pg slice[st + 3]?, kmAddI1, kmAddI1_eq => ⟨sIdx3d, sIdx3s, maskIdx⟩, hs3
+  km_pg slice[st + 4]?, kmJult, kmJult_eq => ⟨sIdx4, sLim, backPc⟩, hs4
+  km_po (if maskIdx == 0xffffffff then some true
     else if maskIdx == 0xffffffffffffffff then some false else none) => idx32, hidx32
-  sc_po matchCommArg? a1 b1 t0 => sTarget, hm1
-  sc_po matchCommArg? a2 b2 t1 => sAccIn, hm2
-  intro hchk1; obtain ⟨hcond0, hchkEq⟩ := sc_ite_some hchk1
+  km_po matchCommArg? a1 b1 t0 => sTarget, hm1
+  km_po matchCommArg? a2 b2 t1 => sAccIn, hm2
+  intro hchk1; obtain ⟨hcond0, hchkEq⟩ := km_ite_some hchk1
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
   have hR := hC3.2; simp only [Bool.and_eq_true, beq_iff_eq] at hR
@@ -1437,23 +1406,23 @@ private theorem checkScanU32ShlEqAt_unpack {fn : FnInfo} {slice : Array Instr}
                postInc := true } → R)
     (k3 : checkScanU32AndNzAt fn slice liveIn st = some desc → R)
     (k4 : checkScanU32NeSentAt fn slice liveIn st = some desc → R) : R := by
-  unfold checkScanU32ShlEqAt at hchk; obtain ⟨_, hchk0⟩ := sc_ite_none hchk; clear hchk
+  unfold checkScanU32ShlEqAt at hchk; obtain ⟨_, hchk0⟩ := km_ite_none hchk; clear hchk
   (try dsimp only at hchk0); split at hchk0
   · rename_i d1 hf1; injection hchk0 with hd1; subst hd1
-    obtain ⟨hst1, hf1a⟩ := sc_prop_ite hf1; clear hf1; revert hf1a
-    sc_pg slice[st]?, scJult, scJult_eq => ⟨sIdx, sLim, bodyPc⟩, hsHdr
-    intro hf1b; obtain ⟨hBodyLe, hf1c⟩ := sc_prop_ite hf1b
-    obtain ⟨hBt4, hf1d⟩ := sc_prop_ite hf1c; clear hf1b hf1c; revert hf1d
-    sc_pg slice[bodyPc.toNat - fn.entry.toNat]?, scLd4x0, scLd4x0_eq => ⟨t0, sBase, sIdx0⟩, hb0
-    sc_pg slice[bodyPc.toNat - fn.entry.toNat + 1]?, scShlI, scShlI_eq => ⟨t1, t0', sh, maskSh⟩, hb1
-    sc_pg slice[bodyPc.toNat - fn.entry.toNat + 2]?, scJeq, scJeq_eq => ⟨a2, b2, foundPc⟩, hb2
-    sc_pg slice[bodyPc.toNat - fn.entry.toNat + 3]?, scAddI1, scAddI1_eq =>
+    obtain ⟨hst1, hf1a⟩ := km_prop_ite hf1; clear hf1; revert hf1a
+    km_pg slice[st]?, kmJult, kmJult_eq => ⟨sIdx, sLim, bodyPc⟩, hsHdr
+    intro hf1b; obtain ⟨hBodyLe, hf1c⟩ := km_prop_ite hf1b
+    obtain ⟨hBt4, hf1d⟩ := km_prop_ite hf1c; clear hf1b hf1c; revert hf1d
+    km_pg slice[bodyPc.toNat - fn.entry.toNat]?, kmLd4x0, kmLd4x0_eq => ⟨t0, sBase, sIdx0⟩, hb0
+    km_pg slice[bodyPc.toNat - fn.entry.toNat + 1]?, kmShlI, kmShlI_eq => ⟨t1, t0', sh, maskSh⟩, hb1
+    km_pg slice[bodyPc.toNat - fn.entry.toNat + 2]?, kmJeq, kmJeq_eq => ⟨a2, b2, foundPc⟩, hb2
+    km_pg slice[bodyPc.toNat - fn.entry.toNat + 3]?, kmAddI1, kmAddI1_eq =>
       ⟨sIdx3d, sIdx3s, maskIdx⟩, hb3
-    sc_pg slice[bodyPc.toNat - fn.entry.toNat + 4]?, scJmp, scJmp_eq => backPc, hb4
-    sc_po (if maskIdx == 0xffffffff then some true
+    km_pg slice[bodyPc.toNat - fn.entry.toNat + 4]?, kmJmp, kmJmp_eq => backPc, hb4
+    km_po (if maskIdx == 0xffffffff then some true
       else if maskIdx == 0xffffffffffffffff then some false else none) => idx32, hidx32'
-    sc_po matchCommArg? a2 b2 t1 => sTarget, hm2
-    intro hf1e; obtain ⟨hFndLe, hf1f⟩ := sc_prop_ite hf1e; obtain ⟨hcond0, hEq⟩ := sc_ite_some hf1f
+    km_po matchCommArg? a2 b2 t1 => sTarget, hm2
+    intro hf1e; obtain ⟨hFndLe, hf1f⟩ := km_prop_ite hf1e; obtain ⟨hcond0, hEq⟩ := km_ite_some hf1f
     have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
     have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
     have hR := hC3.2; simp only [Bool.and_eq_true, beq_iff_eq] at hR
@@ -1464,25 +1433,25 @@ private theorem checkScanU32ShlEqAt_unpack {fn : FnInfo} {slice : Array Instr}
       hst1 hBodyLe hBt4 hFndLe hsHdr hb0 hb1 hb2 hb3 hb4 hidx32' hm2 hcond hEq.symm
   · (try dsimp only at hchk0); split at hchk0
     · rename_i d2 hf2; injection hchk0 with hd2; subst hd2
-      obtain ⟨hst4, hf2a⟩ := sc_prop_ite hf2; clear hf2; revert hf2a
-      sc_pg slice[st]?, scLd4x0, scLd4x0_eq => ⟨t0, sBase, sIdx⟩, hs0
+      obtain ⟨hst4, hf2a⟩ := km_prop_ite hf2; clear hf2; revert hf2a
+      km_pg slice[st]?, kmLd4x0, kmLd4x0_eq => ⟨t0, sBase, sIdx⟩, hs0
       (try dsimp only); generalize h_g : slice[st + 1]? = o_g; revert o_g h_g
-      refine sc_peel_g scJeqOrAddI1 (Eq.refl none)
+      refine km_peel_g scJeqOrAddI1 (Eq.refl none)
         (by intro ins; induction ins <;> intro hp <;>
             first | exact Eq.refl none |
-              (repeat' (first | exact sc_none_elim hp.symm |
-                          (apply sc_dn; intro h_eq; subst h_eq)))) ?_
+              (repeat' (first | exact km_none_elim hp.symm |
+                          (apply km_dn; intro h_eq; subst h_eq)))) ?_
       rintro ins1 v1 hs1 hp1
       rcases scJeqOrAddI1_eq hp1 with
           ⟨a1, b1, foundPc, rfl, rfl⟩ | ⟨sIdx1d, sIdx1s, maskIdx, rfl, rfl⟩
       · clear hp1
-        sc_pg slice[st + 2]?, scAddI1, scAddI1_eq => ⟨sIdx2d, sIdx2s, maskIdx⟩, hs2
-        sc_pg slice[st + 3]?, scJult, scJult_eq => ⟨sIdx3, sLim, backPc⟩, hs3
-        sc_po (if maskIdx == 0xffffffff then some true
+        km_pg slice[st + 2]?, kmAddI1, kmAddI1_eq => ⟨sIdx2d, sIdx2s, maskIdx⟩, hs2
+        km_pg slice[st + 3]?, kmJult, kmJult_eq => ⟨sIdx3, sLim, backPc⟩, hs3
+        km_po (if maskIdx == 0xffffffff then some true
           else if maskIdx == 0xffffffffffffffff then some false else none) => idx32, hidx32'
-        sc_po matchCommArg? a1 b1 t0 => sTarget, hm1
-        intro hf2b; obtain ⟨hFndLe, hf2c⟩ := sc_prop_ite hf2b
-        obtain ⟨hcond0, hEq⟩ := sc_ite_some hf2c
+        km_po matchCommArg? a1 b1 t0 => sTarget, hm1
+        intro hf2b; obtain ⟨hFndLe, hf2c⟩ := km_prop_ite hf2b
+        obtain ⟨hcond0, hEq⟩ := km_ite_some hf2c
         have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
         have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
         have hR := hC3.2; simp only [Bool.and_eq_true, beq_iff_eq] at hR
@@ -1492,13 +1461,13 @@ private theorem checkScanU32ShlEqAt_unpack {fn : FnInfo} {slice : Array Instr}
         exact k2a t0 sBase sIdx a1 b1 sLim sTarget maskIdx foundPc backPc idx32
           hst4 hFndLe hs0 hs1 hs2 hs3 hidx32' hm1 hcond hEq.symm
       · clear hp1
-        sc_pg slice[st + 2]?, scJeq, scJeq_eq => ⟨a2, b2, foundPc⟩, hs2
-        sc_pg slice[st + 3]?, scJult, scJult_eq => ⟨sIdx3, sLim, backPc⟩, hs3
-        sc_po (if maskIdx == 0xffffffff then some true
+        km_pg slice[st + 2]?, kmJeq, kmJeq_eq => ⟨a2, b2, foundPc⟩, hs2
+        km_pg slice[st + 3]?, kmJult, kmJult_eq => ⟨sIdx3, sLim, backPc⟩, hs3
+        km_po (if maskIdx == 0xffffffff then some true
           else if maskIdx == 0xffffffffffffffff then some false else none) => idx32, hidx32'
-        sc_po matchCommArg? a2 b2 t0 => sTarget, hm2
-        intro hf2b; obtain ⟨hFndLe, hf2c⟩ := sc_prop_ite hf2b
-        obtain ⟨hcond0, hEq⟩ := sc_ite_some hf2c
+        km_po matchCommArg? a2 b2 t0 => sTarget, hm2
+        intro hf2b; obtain ⟨hFndLe, hf2c⟩ := km_prop_ite hf2b
+        obtain ⟨hcond0, hEq⟩ := km_ite_some hf2c
         have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
         have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
         have hR := hC3.2; simp only [Bool.and_eq_true, beq_iff_eq] at hR
