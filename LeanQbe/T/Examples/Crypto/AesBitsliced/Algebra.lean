@@ -13,29 +13,28 @@ import LeanQbe.T.FlatLemmas
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Crypto.AesBitsliced
 
 open LeanQbe.T
 
+
 /-! ## 1. Single-Word (`BitVec 64`) $\mathbb{F}_2$-Basis Checkers & Bitwise Helpers -/
 
 /-- Select one of 4 `AesBlock`s by `Nat` index (`0..3`). -/
-@[expose] def blockAtNat (b0 b1 b2 b3 : AesBlock) : Nat → AesBlock
+@[expose] public def blockAtNat (b0 b1 b2 b3 : AesBlock) : Nat → AesBlock
   | 0 => b0 | 1 => b1 | 2 => b2 | _ => b3
 
 /-- Proof-free `Nat` bit-plane accessor on `BsWords`. -/
-@[expose] def bsPlaneAt (q : BsWords) : Nat → BitVec 64
+@[expose] public def bsPlaneAt (q : BsWords) : Nat → BitVec 64
   | 0 => q.q0 | 1 => q.q1 | 2 => q.q2 | 3 => q.q3
   | 4 => q.q4 | 5 => q.q5 | 6 => q.q6 | _ => q.q7
 
 /-- Pack 8 `u64` LE words (stored as `BsWords`) via `pack4Words`. -/
-@[expose] def pack4Bs (w : BsWords) : BsWords :=
+@[expose] public def pack4Bs (w : BsWords) : BsWords :=
   pack4Words w.q0 w.q1 w.q2 w.q3 w.q4 w.q5 w.q6 w.q7
 
 /-- Unpack bitsliced `BsWords` into 8 `u64` LE words (stored as `BsWords`). -/
-@[expose] def unpack4Bs (q : BsWords) : BsWords :=
+@[expose] public def unpack4Bs (q : BsWords) : BsWords :=
   let w := ortho8Words q
   let (lo0, hi0) := interleaveOutWords w.q0 w.q4
   let (lo1, hi1) := interleaveOutWords w.q1 w.q5
@@ -44,7 +43,7 @@ open LeanQbe.T
   ⟨lo0, hi0, lo1, hi1, lo2, hi2, lo3, hi3⟩
 
 /-- Serialize 4 `AesBlock`s into 8 `u64` LE words (`BsWords`). -/
-@[expose] def blocks4ToBs (b0 b1 b2 b3 : AesBlock) : BsWords :=
+@[expose] public def blocks4ToBs (b0 b1 b2 b3 : AesBlock) : BsWords :=
   let (l0, h0) := b0.toWords64LE
   let (l1, h1) := b1.toWords64LE
   let (l2, h2) := b2.toWords64LE
@@ -52,18 +51,18 @@ open LeanQbe.T
   ⟨l0, h0, l1, h1, l2, h2, l3, h3⟩
 
 /-- Canonical bitsliced encoding of 4 parallel 16-byte AES blocks into 8 64-bit bit-planes. -/
-@[expose] def encode4Blocks (b0 b1 b2 b3 : AesBlock) : BsWords :=
+@[expose] public def encode4Blocks (b0 b1 b2 b3 : AesBlock) : BsWords :=
   pack4Bs (blocks4ToBs b0 b1 b2 b3)
 
 /-- Single-bit basis vector in `BitVec 64`. -/
-@[expose] def bvBasis64 (i : Nat) : BitVec 64 := 1#64 <<< i
+@[expose] public def bvBasis64 (i : Nat) : BitVec 64 := 1#64 <<< i
 
 /-- Prefix XOR reconstruction of `x : BitVec 64` over bits `0 .. n - 1`. -/
-@[expose] def xorPrefix64 (x : BitVec 64) : Nat → BitVec 64
+@[expose] public def xorPrefix64 (x : BitVec 64) : Nat → BitVec 64
   | 0 => 0#64
   | n + 1 => xorPrefix64 x n ^^^ (if x.getLsbD n then bvBasis64 n else 0#64)
 
-@[expose] def checkNatRange (p : Nat → Bool) : Nat → Bool
+@[expose] public def checkNatRange (p : Nat → Bool) : Nat → Bool
   | 0 => true
   | i + 1 => p i && checkNatRange p i
 
@@ -87,36 +86,125 @@ private theorem bv64_const_getLsbD (c : BitVec 64) (p : Nat → Bool)
     c.getLsbD j = p j :=
   eq_of_beq (checkNatRange_sound hc j hj)
 
-theorem mask32_getLsbD (j : Nat) :
+
+/-- Prefix OR reconstruction of `x : BitVec 64` over bits `0 .. n - 1`. -/
+private def orPrefix64 (x : BitVec 64) : Nat → BitVec 64
+  | 0 => 0#64
+  | n + 1 => orPrefix64 x n ||| (if x.getLsbD n then bvBasis64 n else 0#64)
+
+private theorem bvBasis64_getLsbD (i j : Nat) (hj : j < 64) :
+    (bvBasis64 i).getLsbD j = decide (j = i) := by
+  simp only [bvBasis64, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_one,
+    decide_eq_true hj, Bool.true_and]
+  by_cases hlt : j < i
+  · simp [hlt, show j ≠ i by omega]
+  · by_cases heq : j = i
+    · subst heq; simp
+    · simp [hlt, heq, show j - i ≠ 0 by omega]
+
+private theorem orPrefix64_getLsbD (x : BitVec 64) :
+    ∀ n j, j < 64 → (orPrefix64 x n).getLsbD j = (decide (j < n) && x.getLsbD j)
+  | 0, j, _ => by simp [orPrefix64]
+  | n + 1, j, hj => by
+    simp only [orPrefix64, BitVec.getLsbD_or, orPrefix64_getLsbD x n j hj]
+    by_cases hjn : j < n
+    · have hne : j ≠ n := by omega
+      have hlt : j < n + 1 := by omega
+      cases x.getLsbD n <;> simp [hjn, hlt, bvBasis64_getLsbD n j hj, hne]
+    · by_cases heq : j = n
+      · subst heq
+        cases hx : x.getLsbD j <;> simp [bvBasis64_getLsbD j j hj]
+      · have hge : ¬(j < n + 1) := by omega
+        cases x.getLsbD n <;> simp [hjn, hge, bvBasis64_getLsbD n j hj, heq]
+
+private theorem orPrefix64_64 (x : BitVec 64) : orPrefix64 x 64 = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  rw [orPrefix64_getLsbD x 64 j hj, decide_eq_true hj, Bool.true_and]
+
+/-- Any `|||`-linear `BitVec 64` bit-map (`f 0 = 0`, `f (a ||| b) = f a ||| f b`) is uniquely
+determined on every bit `j < 64` by its action on the 64 single-bit basis vectors `bvBasis64 i`. -/
+private theorem or_linear_getLsbD (f : BitVec 64 → BitVec 64) (src : Nat → Option Nat)
+    (hf0 : f 0#64 = 0#64)
+    (hfor : ∀ a b, f (a ||| b) = f a ||| f b)
+    (hbasis : checkNatRange (fun i =>
+      checkNatRange (fun j => (f (bvBasis64 i)).getLsbD j == (src j == some i)) 64) 64 = true)
+    (x : BitVec 64) (j : Nat) (hj : j < 64) :
+    (f x).getLsbD j = match src j with | some i => x.getLsbD i | none => false := by
+  have hB : ∀ i < 64, (f (bvBasis64 i)).getLsbD j = (src j == some i) := fun i hi =>
+    eq_of_beq (checkNatRange_sound (checkNatRange_sound hbasis i hi) j hj)
+  have hind : ∀ n ≤ 64, (f (orPrefix64 x n)).getLsbD j =
+      match src j with | some i => decide (i < n) && x.getLsbD i | none => false := by
+    intro n hn
+    induction n with
+    | zero =>
+      simp only [orPrefix64, hf0, BitVec.getLsbD_zero]
+      cases src j <;> simp
+    | succ n ih =>
+      simp only [orPrefix64, hfor, BitVec.getLsbD_or, ih (by omega)]
+      have hterm : (f (if x.getLsbD n then bvBasis64 n else 0#64)).getLsbD j =
+          ((src j == some n) && x.getLsbD n) := by
+        cases x.getLsbD n
+        · simp [hf0]
+        · simp [hB n (by omega)]
+      rw [hterm]
+      cases hs : src j with
+      | none => simp
+      | some i =>
+        by_cases hin : i < n
+        · have hne : ¬(i = n) := by omega
+          have hlt : i < n + 1 := by omega
+          simp [hin, hlt, hne]
+        · by_cases heq : i = n
+          · subst heq; simp
+          · have hge : ¬(i < n + 1) := by omega
+            simp [hin, hge, heq]
+  have h64 := hind 64 (Nat.le_refl 64)
+  rw [orPrefix64_64] at h64
+  rw [h64]
+  cases hs : src j with
+  | none => rfl
+  | some i =>
+    dsimp only
+    by_cases hi : i < 64
+    · rw [decide_eq_true hi, Bool.true_and]
+    · rw [decide_eq_false hi, Bool.false_and, BitVec.getLsbD_of_ge x i (by omega)]
+
+private theorem xorPrefix64_getLsbD (x : BitVec 64) :
+    ∀ n j, j < 64 → (xorPrefix64 x n).getLsbD j = (decide (j < n) && x.getLsbD j)
+  | 0, j, _ => by simp [xorPrefix64]
+  | n + 1, j, hj => by
+    simp only [xorPrefix64, BitVec.getLsbD_xor, xorPrefix64_getLsbD x n j hj]
+    by_cases hjn : j < n
+    · have hne : j ≠ n := by omega
+      have hlt : j < n + 1 := by omega
+      cases x.getLsbD n <;> simp [hjn, hlt, bvBasis64_getLsbD n j hj, hne]
+    · by_cases heq : j = n
+      · subst heq
+        cases hx : x.getLsbD j <;> simp [bvBasis64_getLsbD j j hj]
+      · have hge : ¬(j < n + 1) := by omega
+        cases x.getLsbD n <;> simp [hjn, hge, bvBasis64_getLsbD n j hj, heq]
+
+private theorem xorPrefix64_64 (x : BitVec 64) : xorPrefix64 x 64 = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  rw [xorPrefix64_getLsbD x 64 j hj, decide_eq_true hj, Bool.true_and]
+
+
+public theorem mask32_getLsbD (j : Nat) :
     (0x00000000ffffffff#64 : BitVec 64).getLsbD j = decide (j < 32) := by
   by_cases hj : j < 64
   · exact bv64_const_getLsbD 0x00000000ffffffff#64 (fun i => decide (i < 32)) (by t_kernel_rfl) j hj
   · rw [BitVec.getLsbD_of_ge _ _ (by omega), decide_eq_false (by omega)]
 
-theorem mask32_ofNat_getLsbD (j : Nat) :
+public theorem mask32_ofNat_getLsbD (j : Nat) :
     (0x00000000ffffffff : BitVec 64).getLsbD j = decide (j < 32) :=
   mask32_getLsbD j
 
-private theorem mask16_getLsbD (j : Nat) :
-    (0x0000ffff0000ffff#64 : BitVec 64).getLsbD j = decide (j < 64 ∧ (j / 16) % 2 = 0) := by
-  by_cases hj : j < 64
-  · exact bv64_const_getLsbD 0x0000ffff0000ffff#64 (fun i => decide (i < 64 ∧ (i / 16) % 2 = 0))
-      (by t_kernel_rfl) j hj
-  · rw [BitVec.getLsbD_of_ge _ _ (by omega), decide_eq_false (by omega)]
-
-private theorem mask8_getLsbD (j : Nat) :
-    (0x00ff00ff00ff00ff#64 : BitVec 64).getLsbD j = decide (j < 64 ∧ (j / 8) % 2 = 0) := by
-  by_cases hj : j < 64
-  · exact bv64_const_getLsbD 0x00ff00ff00ff00ff#64 (fun i => decide (i < 64 ∧ (i / 8) % 2 = 0))
-      (by t_kernel_rfl) j hj
-  · rw [BitVec.getLsbD_of_ge _ _ (by omega), decide_eq_false (by omega)]
-
-theorem byteOfU64LE_getLsbD (w : BitVec 64) (s i : Nat) (hi : i < 8) :
+public theorem byteOfU64LE_getLsbD (w : BitVec 64) (s i : Nat) (hi : i < 8) :
     (byteOfU64LE w s).getLsbD i = w.getLsbD (8 * s + i) := by
   simp only [byteOfU64LE, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
     decide_eq_true hi, Bool.true_and]
 
-theorem byteOfU32LE_getLsbD (w : BitVec 32) (s i : Nat) (hi : i < 8) :
+public theorem byteOfU32LE_getLsbD (w : BitVec 32) (s i : Nat) (hi : i < 8) :
     (byteOfU32LE w s).getLsbD i = w.getLsbD (8 * s + i) := by
   simp only [byteOfU32LE, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
     decide_eq_true hi, Bool.true_and]
@@ -147,7 +235,7 @@ private theorem ite_true_eq {α : Type} {p : Prop} [Decidable p] {a b : α} (h :
 private theorem ite_false_eq {α : Type} {p : Prop} [Decidable p] {a b : α} (h : ¬p) :
     (if p then a else b) = b := by simp [h]
 
-theorem packU32LE_getLsbD (b0 b1 b2 b3 : BitVec 8) (j : Nat) (hj : j < 32) :
+public theorem packU32LE_getLsbD (b0 b1 b2 b3 : BitVec 8) (j : Nat) (hj : j < 32) :
     (packU32LE b0 b1 b2 b3).getLsbD j =
       match j / 8 with
       | 0 => b0.getLsbD (j % 8) | 1 => b1.getLsbD (j % 8)
@@ -161,7 +249,7 @@ theorem packU32LE_getLsbD (b0 b1 b2 b3 : BitVec 8) (j : Nat) (hj : j < 32) :
   rcases d with _ | _ | _ | _ | _ <;> try omega
   all_goals simp
 
-theorem packU64LE_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (j : Nat) (hj : j < 64) :
+public theorem packU64LE_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (j : Nat) (hj : j < 64) :
     (packU64LE b0 b1 b2 b3 b4 b5 b6 b7).getLsbD j =
       match j / 8 with
       | 0 => b0.getLsbD (j % 8) | 1 => b1.getLsbD (j % 8)
@@ -180,7 +268,7 @@ theorem packU64LE_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (j : Nat) (hj : j
   rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
   all_goals simp
 
-theorem pack2U32Word_getLsbD (w0 w1 : BitVec 64) (j : Nat) (hj : j < 64) :
+public theorem pack2U32Word_getLsbD (w0 w1 : BitVec 64) (j : Nat) (hj : j < 64) :
     (pack2U32Word w0 w1).getLsbD j =
       if j < 32 then w0.getLsbD j else w1.getLsbD (j - 32) := by
   dsimp only [pack2U32Word]
@@ -190,200 +278,240 @@ theorem pack2U32Word_getLsbD (w0 w1 : BitVec 64) (j : Nat) (hj : j < 64) :
   · simp [h]
   · simp [h, show j - 32 < 32 by omega]
 
+private theorem spread32Word_or (a b : BitVec 64) :
+    spread32Word (a ||| b) = spread32Word a ||| spread32Word b := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  dsimp only [spread32Word]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    decide_eq_true hj, Bool.true_and, Bool.and_or_distrib_left, Bool.and_or_distrib_right]
+  ac_rfl
+
 private theorem spread32Word_getLsbD (x : BitVec 64) (j : Nat) (hj : j < 64) :
     (spread32Word x).getLsbD j =
       if (j / 8) % 2 = 0 then x.getLsbD (8 * (j / 16) + j % 8) else false := by
-  dsimp only [spread32Word]
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-    mask8_getLsbD, mask16_getLsbD, mask32_getLsbD, decide_eq_true hj, Bool.true_and]
-  by_cases h8 : (j / 8) % 2 = 0
-  · simp only [h8, ↓reduceIte, hj, and_self, decide_true, Bool.and_true]
-    have hcase : j < 8 ∨ (16 ≤ j ∧ j < 24) ∨ (32 ≤ j ∧ j < 40) ∨ (48 ≤ j ∧ j < 56) := by omega
-    rcases hcase with h | h | h | h
-    · simp only [show j < 32 by omega, show j < 16 by omega, show j < 8 by omega,
-        show (j / 16) % 2 = 0 by omega, and_self, decide_true,
-        Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_true]
-      congr 1; omega
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 8) by omega,
-        show ¬((j / 16) % 2 = 0) by omega, show j - 8 < 64 by omega,
-        show ((j - 8) / 16) % 2 = 0 by omega, show j - 8 < 32 by omega, show j - 8 < 16 by omega,
-        and_self, and_false, decide_true, decide_false, Bool.not_false, Bool.not_true,
-        Bool.false_and, Bool.true_and, Bool.and_false, Bool.and_true, Bool.or_false, Bool.false_or]
-      congr 1; omega
-    · simp only [show ¬(j < 32) by omega, show ¬(j < 16) by omega, show ¬(j < 8) by omega,
-        show (j / 16) % 2 = 0 by omega, show j - 16 < 32 by omega,
-        show j - 8 < 64 by omega, show ¬(((j - 8) / 16) % 2 = 0) by omega,
-        and_self, and_false, decide_true, decide_false, Bool.not_false,
-        Bool.true_and, Bool.and_false, Bool.and_true, Bool.or_false, Bool.false_or]
-      congr 1; omega
-    · simp only [show ¬(j < 8) by omega, show ¬((j / 16) % 2 = 0) by omega,
-        show j - 8 < 64 by omega, show ((j - 8) / 16) % 2 = 0 by omega,
-        show ¬(j - 8 < 32) by omega, show ¬(j - 8 < 16) by omega, show j - 8 - 16 < 32 by omega,
-        and_self, and_false, decide_true, decide_false, Bool.not_false,
-        Bool.true_and, Bool.and_false, Bool.and_true, Bool.false_or]
-      congr 1; omega
-  · simp [h8]
+  have h := or_linear_getLsbD spread32Word
+    (fun k => if (k / 8) % 2 = 0 then some (8 * (k / 16) + k % 8) else none)
+    (by t_kernel_rfl) spread32Word_or (by t_kernel_rfl) x j hj
+  by_cases h8 : (j / 8) % 2 = 0 <;> simp [h, h8]
+
+private theorem compact32Word_or (a b : BitVec 64) :
+    compact32Word (a ||| b) = compact32Word a ||| compact32Word b := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  dsimp only [compact32Word]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
+    Bool.and_or_distrib_right]
+  ac_rfl
 
 private theorem compact32Word_getLsbD (x : BitVec 64) (j : Nat) (hj : j < 64) :
     (compact32Word x).getLsbD j =
       if j < 32 then x.getLsbD (16 * (j / 8) + j % 8) else false := by
-  dsimp only [compact32Word]
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_ushiftRight,
-    mask32_getLsbD, mask16_getLsbD, mask8_getLsbD]
-  by_cases h32 : j < 32
-  · simp only [h32, ↓reduceIte, decide_true, Bool.and_true]
-    have hcase : j < 8 ∨ (8 ≤ j ∧ j < 16) ∨ (16 ≤ j ∧ j < 24) ∨ (24 ≤ j ∧ j < 32) := by omega
-    rcases hcase with h | h | h | h
-    · simp only [hj, show (j / 16) % 2 = 0 by omega, show (j / 8) % 2 = 0 by omega,
-        show ¬(((8 + j) / 8) % 2 = 0) by omega, show ¬(((16 + j) / 16) % 2 = 0) by omega,
-        and_self, and_false, decide_true, decide_false,
-        Bool.and_true, Bool.and_false, Bool.or_false]
-      congr 1; omega
-    · simp only [hj, show (j / 16) % 2 = 0 by omega, show ¬((j / 8) % 2 = 0) by omega,
-        show 8 + j < 64 by omega, show ((8 + j) / 8) % 2 = 0 by omega,
-        show ¬(((16 + j) / 16) % 2 = 0) by omega,
-        and_self, and_false, decide_true, decide_false,
-        Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-      congr 1; omega
-    · simp only [show ¬((j / 16) % 2 = 0) by omega, show 16 + j < 64 by omega,
-        show ((16 + j) / 16) % 2 = 0 by omega, show ((16 + j) / 8) % 2 = 0 by omega,
-        show ¬(((8 + (16 + j)) / 8) % 2 = 0) by omega,
-        and_self, and_false, decide_true, decide_false,
-        Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-      congr 1; omega
-    · simp only [show ¬((j / 16) % 2 = 0) by omega, show 16 + j < 64 by omega,
-        show ((16 + j) / 16) % 2 = 0 by omega, show ¬(((16 + j) / 8) % 2 = 0) by omega,
-        show 8 + (16 + j) < 64 by omega, show ((8 + (16 + j)) / 8) % 2 = 0 by omega,
-        and_self, and_false, decide_true, decide_false,
-        Bool.and_true, Bool.and_false, Bool.false_or]
-      congr 1; omega
-  · simp [h32]
+  have h := or_linear_getLsbD compact32Word
+    (fun k => if k < 32 then some (16 * (k / 8) + k % 8) else none)
+    (by t_kernel_rfl) compact32Word_or (by t_kernel_rfl) x j hj
+  by_cases h32 : j < 32 <;> simp [h, h32]
 
 /-! ## 2. Pure Algebraic `ortho8Words` Bit-Transpose, Involution, & `pack4Bs`/`unpack4Bs` -/
 
-private theorem orthoPair_getLsbD_fst (d : Nat) (m a b : BitVec 64) (i : Nat) (hi : i < 64) :
-    (orthoPair d m a b).1.getLsbD i =
-      if d ≤ i ∧ m.getLsbD (i - d) = true then b.getLsbD (i - d) else a.getLsbD i := by
+
+private def bsZero : BsWords := ⟨0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64⟩
+
+private def bsBasis (plane bit : Nat) : BsWords :=
+  let v := bvBasis64 bit
+  match plane with
+  | 0 => ⟨v, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64⟩
+  | 1 => ⟨0#64, v, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64⟩
+  | 2 => ⟨0#64, 0#64, v, 0#64, 0#64, 0#64, 0#64, 0#64⟩
+  | 3 => ⟨0#64, 0#64, 0#64, v, 0#64, 0#64, 0#64, 0#64⟩
+  | 4 => ⟨0#64, 0#64, 0#64, 0#64, v, 0#64, 0#64, 0#64⟩
+  | 5 => ⟨0#64, 0#64, 0#64, 0#64, 0#64, v, 0#64, 0#64⟩
+  | 6 => ⟨0#64, 0#64, 0#64, 0#64, 0#64, 0#64, v, 0#64⟩
+  | _ => ⟨0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, v⟩
+
+private theorem bsPlaneAt_xor (a b : BsWords) (k : Nat) :
+    bsPlaneAt (BsWords.xor a b) k = bsPlaneAt a k ^^^ bsPlaneAt b k := by
+  rcases k with _ | _ | _ | _ | _ | _ | _ | _ <;> rfl
+
+private theorem orthoPair_xor (d : Nat) (m a1 a2 b1 b2 : BitVec 64) :
+    orthoPair d m (a1 ^^^ a2) (b1 ^^^ b2) =
+      ((orthoPair d m a1 b1).1 ^^^ (orthoPair d m a2 b2).1,
+       (orthoPair d m a1 b1).2 ^^^ (orthoPair d m a2 b2).2) := by
   dsimp only [orthoPair]
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_and,
-    BitVec.getLsbD_ushiftRight, decide_eq_true hi, Bool.true_and]
-  by_cases hd : d ≤ i
-  · have hadd : d + (i - d) = i := by omega
-    simp only [hd, show ¬(i < d) by omega, decide_false, Bool.not_false, Bool.true_and,
-      true_and, hadd]
-    cases m.getLsbD (i - d) <;> cases a.getLsbD i <;> cases b.getLsbD (i - d) <;> rfl
-  · simp [hd, show i < d by omega]
+  refine Prod.ext ?_ ?_ <;> (
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_and,
+      BitVec.getLsbD_ushiftRight, decide_eq_true hj, Bool.true_and,
+      Bool.and_xor_distrib_left, Bool.and_xor_distrib_right]
+    simp only [Bool.xor_assoc]
+    try (rw [Bool.xor_left_comm (a2.getLsbD j), Bool.xor_left_comm (a2.getLsbD j)])
+    try (rw [Bool.xor_left_comm (b2.getLsbD j), Bool.xor_left_comm (b2.getLsbD j)])
+    simp only [Bool.xor_left_comm])
 
-private theorem orthoPair_getLsbD_snd (d : Nat) (m a b : BitVec 64) (i : Nat) :
-    (orthoPair d m a b).2.getLsbD i =
-      if m.getLsbD i = true then a.getLsbD (d + i) else b.getLsbD i := by
-  dsimp only [orthoPair]
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight]
-  cases m.getLsbD i <;> cases a.getLsbD (d + i) <;> cases b.getLsbD i <;> rfl
+private theorem ortho8Words_xor (a b : BsWords) :
+    ortho8Words (BsWords.xor a b) = BsWords.xor (ortho8Words a) (ortho8Words b) := by
+  dsimp only [ortho8Words, BsWords.xor]
+  simp only [orthoPair_xor]
 
-private theorem mask55_getLsbD (b pos : Nat) (hb : b < 8) (hp : pos < 8) :
-    (0x5555555555555555#64 : BitVec 64).getLsbD (8 * b + pos) = decide (pos % 2 = 0) := by
-  have hc : checkNatRange (fun i =>
-      (0x5555555555555555#64 : BitVec 64).getLsbD i == decide ((i % 8) % 2 = 0)) 64 = true := by
+private theorem ortho8Words_zero : ortho8Words bsZero = bsZero := by t_kernel_rfl
+
+private def bsPlaneXorPrefix (plane : Nat) (x : BitVec 64) : Nat → BsWords
+  | 0 => bsZero
+  | n + 1 => BsWords.xor (bsPlaneXorPrefix plane x n)
+      (if x.getLsbD n then bsBasis plane n else bsZero)
+
+private theorem bsPlaneXorPrefix_eq (plane : Nat) (x : BitVec 64) (hp : plane < 8) :
+    ∀ n k, k < 8 → bsPlaneAt (bsPlaneXorPrefix plane x n) k =
+      if k = plane then xorPrefix64 x n else 0#64
+  | 0, k, _ => by
+    simp only [bsPlaneXorPrefix, xorPrefix64]
+    rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | (split <;> rfl) | omega
+  | n + 1, k, hk => by
+    rw [bsPlaneXorPrefix, bsPlaneAt_xor, bsPlaneXorPrefix_eq plane x hp n k hk, xorPrefix64]
+    have hbas : bsPlaneAt (bsBasis plane n) k = if k = plane then bvBasis64 n else 0#64 := by
+      rcases plane with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+      all_goals rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+    have hzer : bsPlaneAt bsZero k = 0#64 := by
+      rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+    by_cases hkp : k = plane
+    · subst hkp; cases x.getLsbD n <;> simp [hbas, hzer]
+    · cases x.getLsbD n <;> simp [hkp, hbas, hzer]
+
+private theorem ortho8Words_basis_eq (u0 b0 k0 : Nat) (hu0 : u0 < 8) (hb0 : b0 < 8) (hk0 : k0 < 8) :
+    ortho8Words (bsBasis u0 (8 * b0 + k0)) = bsBasis k0 (8 * b0 + u0) := by
+  have hc : checkNatRange (fun u =>
+      checkNatRange (fun b =>
+        checkNatRange (fun k =>
+          ortho8Words (bsBasis u (8 * b + k)) == bsBasis k (8 * b + u)) 8) 8) 8 = true := by
     t_kernel_rfl
-  simpa [show (8 * b + pos) % 8 = pos by omega] using
-    eq_of_beq (checkNatRange_sound hc (8 * b + pos) (by omega))
+  exact eq_of_beq (checkNatRange_sound (checkNatRange_sound (checkNatRange_sound hc u0 hu0) b0 hb0)
+    k0 hk0)
 
-private theorem mask33_getLsbD (b pos : Nat) (hb : b < 8) (hp : pos < 8) :
-    (0x3333333333333333#64 : BitVec 64).getLsbD (8 * b + pos) = decide ((pos / 2) % 2 = 0) := by
-  have hc : checkNatRange (fun i =>
-      (0x3333333333333333#64 : BitVec 64).getLsbD i ==
-        decide (((i % 8) / 2) % 2 = 0)) 64 = true := by t_kernel_rfl
-  simpa [show (8 * b + pos) % 8 = pos by omega] using
-    eq_of_beq (checkNatRange_sound hc (8 * b + pos) (by omega))
+private theorem ortho8Words_plane_getLsbD (plane : Nat) (hp : plane < 8) (x : BitVec 64)
+    (b u k : Nat) (hb : b < 8) (hu : u < 8) (hk : k < 8) :
+    (bsPlaneAt (ortho8Words (bsPlaneXorPrefix plane x 64)) k).getLsbD (8 * b + u) =
+      if u = plane then x.getLsbD (8 * b + k) else false := by
+  have hind : ∀ n ≤ 64,
+      (bsPlaneAt (ortho8Words (bsPlaneXorPrefix plane x n)) k).getLsbD (8 * b + u) =
+        if u = plane then decide (8 * b + k < n) && x.getLsbD (8 * b + k) else false := by
+    intro n hn
+    induction n with
+    | zero =>
+      simp only [bsPlaneXorPrefix, ortho8Words_zero]
+      have hz : bsPlaneAt bsZero k = 0#64 := by
+        rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+      rw [hz, BitVec.getLsbD_zero]; split <;> simp
+    | succ n ih =>
+      rw [bsPlaneXorPrefix, ortho8Words_xor, bsPlaneAt_xor, BitVec.getLsbD_xor, ih (by omega)]
+      have hterm :
+          (bsPlaneAt (ortho8Words (if x.getLsbD n then bsBasis plane n else bsZero)) k).getLsbD
+            (8 * b + u) =
+          if u = plane ∧ 8 * b + k = n then x.getLsbD n else false := by
+        cases hx : x.getLsbD n
+        · simp only [Bool.false_eq_true, ↓reduceIte, ortho8Words_zero]
+          have hz : bsPlaneAt bsZero k = 0#64 := by
+            rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+          rw [hz, BitVec.getLsbD_zero]; split <;> rfl
+        · simp only [↓reduceIte]
+          have hnEq : n = 8 * (n / 8) + n % 8 := by omega
+          conv => lhs; rw [hnEq]
+          rw [ortho8Words_basis_eq plane (n / 8) (n % 8) hp (by omega) (by omega)]
+          have hpl : bsPlaneAt (bsBasis (n % 8) (8 * (n / 8) + plane)) k =
+              if k = n % 8 then bvBasis64 (8 * (n / 8) + plane) else 0#64 := by
+            have hm : n % 8 < 8 := by omega
+            rcases hmod : n % 8 with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+            all_goals rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
+          rw [hpl]
+          by_cases hkEq : k = n % 8
+          · rw [ite_true_eq hkEq, bvBasis64_getLsbD _ _ (by omega)]
+            by_cases hall : u = plane ∧ 8 * b + k = n
+            · rw [ite_true_eq hall, decide_eq_true (by omega)]
+            · rw [ite_false_eq hall, decide_eq_false (by omega)]
+          · rw [ite_false_eq hkEq, BitVec.getLsbD_zero, ite_false_eq (by omega)]
+      rw [hterm]
+      by_cases huEq : u = plane
+      · subst huEq
+        by_cases hlt : 8 * b + k < n
+        · have hne : ¬(8 * b + k = n) := by omega
+          have hlt' : 8 * b + k < n + 1 := by omega
+          simp [hlt, hlt', hne]
+        · by_cases heq : 8 * b + k = n
+          · rw [heq]; simp
+          · have hge : ¬(8 * b + k < n + 1) := by omega
+            simp [hlt, hge, heq]
+      · simp [huEq]
+  have h64 := hind 64 (Nat.le_refl 64)
+  rw [h64]
+  split <;> simp [show 8 * b + k < 64 by omega]
 
-private theorem mask0f_getLsbD (b pos : Nat) (hb : b < 8) (hp : pos < 8) :
-    (0x0f0f0f0f0f0f0f0f#64 : BitVec 64).getLsbD (8 * b + pos) = decide (pos < 4) := by
-  have hc : checkNatRange (fun i =>
-      (0x0f0f0f0f0f0f0f0f#64 : BitVec 64).getLsbD i == decide ((i % 8) < 4)) 64 = true := by
-    t_kernel_rfl
-  simpa [show (8 * b + pos) % 8 = pos by omega] using
-    eq_of_beq (checkNatRange_sound hc (8 * b + pos) (by omega))
+private theorem bsWords_decomp (w : BsWords) :
+    w = BsWords.xor (bsPlaneXorPrefix 0 w.q0 64)
+      (BsWords.xor (bsPlaneXorPrefix 1 w.q1 64)
+        (BsWords.xor (bsPlaneXorPrefix 2 w.q2 64)
+          (BsWords.xor (bsPlaneXorPrefix 3 w.q3 64)
+            (BsWords.xor (bsPlaneXorPrefix 4 w.q4 64)
+              (BsWords.xor (bsPlaneXorPrefix 5 w.q5 64)
+                (BsWords.xor (bsPlaneXorPrefix 6 w.q6 64)
+                  (bsPlaneXorPrefix 7 w.q7 64))))))) := by
+  have hpl : ∀ k < 8, bsPlaneAt w k =
+      bsPlaneAt (BsWords.xor (bsPlaneXorPrefix 0 w.q0 64)
+        (BsWords.xor (bsPlaneXorPrefix 1 w.q1 64)
+          (BsWords.xor (bsPlaneXorPrefix 2 w.q2 64)
+            (BsWords.xor (bsPlaneXorPrefix 3 w.q3 64)
+              (BsWords.xor (bsPlaneXorPrefix 4 w.q4 64)
+                (BsWords.xor (bsPlaneXorPrefix 5 w.q5 64)
+                  (BsWords.xor (bsPlaneXorPrefix 6 w.q6 64)
+                    (bsPlaneXorPrefix 7 w.q7 64)))))))) k := by
+    intro k hk
+    simp only [bsPlaneAt_xor,
+      bsPlaneXorPrefix_eq 0 w.q0 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 1 w.q1 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 2 w.q2 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 3 w.q3 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 4 w.q4 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 5 w.q5 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 6 w.q6 (by omega) 64 k hk,
+      bsPlaneXorPrefix_eq 7 w.q7 (by omega) 64 k hk,
+      xorPrefix64_64]
+    rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+    all_goals simp [bsPlaneAt]
+  rcases w with ⟨q0, q1, q2, q3, q4, q5, q6, q7⟩
+  have e0 := hpl 0 (by omega); have e1 := hpl 1 (by omega)
+  have e2 := hpl 2 (by omega); have e3 := hpl 3 (by omega)
+  have e4 := hpl 4 (by omega); have e5 := hpl 5 (by omega)
+  have e6 := hpl 6 (by omega); have e7 := hpl 7 (by omega)
+  cases hR : BsWords.xor (bsPlaneXorPrefix 0 q0 64)
+    (BsWords.xor (bsPlaneXorPrefix 1 q1 64)
+      (BsWords.xor (bsPlaneXorPrefix 2 q2 64)
+        (BsWords.xor (bsPlaneXorPrefix 3 q3 64)
+          (BsWords.xor (bsPlaneXorPrefix 4 q4 64)
+            (BsWords.xor (bsPlaneXorPrefix 5 q5 64)
+              (BsWords.xor (bsPlaneXorPrefix 6 q6 64)
+                (bsPlaneXorPrefix 7 q7 64))))))) with
+  | mk r0 r1 r2 r3 r4 r5 r6 r7 =>
+    rw [hR] at e0 e1 e2 e3 e4 e5 e6 e7
+    dsimp only [bsPlaneAt] at e0 e1 e2 e3 e4 e5 e6 e7
+    subst e0 e1 e2 e3 e4 e5 e6 e7; rfl
 
-private theorem orthoPair1_getLsbD (x y : BitVec 64) (b p : Nat) (hb : b < 8) (hp : p < 8) :
-    (orthoPair 1 0x5555555555555555#64 x y).1.getLsbD (8 * b + p) =
-      (if p % 2 = 1 then y.getLsbD (8 * b + (p - 1)) else x.getLsbD (8 * b + p)) ∧
-    (orthoPair 1 0x5555555555555555#64 x y).2.getLsbD (8 * b + p) =
-      (if p % 2 = 0 then x.getLsbD (8 * b + (p + 1)) else y.getLsbD (8 * b + p)) := by
-  constructor
-  · rw [orthoPair_getLsbD_fst 1 _ x y (8 * b + p) (by omega)]
-    by_cases hp1 : 1 ≤ p
-    · rw [show 8 * b + p - 1 = 8 * b + (p - 1) by omega, mask55_getLsbD b (p - 1) hb (by omega)]
-      by_cases hodd : p % 2 = 1 <;> simp [hodd, show (p - 1) % 2 = 0 ↔ p % 2 = 1 by omega,
-        show 1 ≤ 8 * b + p by omega]
-    · rcases Nat.eq_zero_or_pos b with rfl | hb0
-      · simp [show p = 0 by omega]
-      · rw [show p = 0 by omega, show 8 * b + 0 - 1 = 8 * (b - 1) + 7 by omega,
-          mask55_getLsbD (b - 1) 7 (by omega) (by omega)]; simp
-  · rw [orthoPair_getLsbD_snd, mask55_getLsbD b p hb hp,
-      show 1 + (8 * b + p) = 8 * b + (p + 1) by omega]; simp
-
-private theorem orthoPair2_getLsbD (x y : BitVec 64) (b p : Nat) (hb : b < 8) (hp : p < 8) :
-    (orthoPair 2 0x3333333333333333#64 x y).1.getLsbD (8 * b + p) =
-      (if (p / 2) % 2 = 1 then y.getLsbD (8 * b + (p - 2)) else x.getLsbD (8 * b + p)) ∧
-    (orthoPair 2 0x3333333333333333#64 x y).2.getLsbD (8 * b + p) =
-      (if (p / 2) % 2 = 0 then x.getLsbD (8 * b + (p + 2)) else y.getLsbD (8 * b + p)) := by
-  constructor
-  · rw [orthoPair_getLsbD_fst 2 _ x y (8 * b + p) (by omega)]
-    by_cases hp2 : 2 ≤ p
-    · rw [show 8 * b + p - 2 = 8 * b + (p - 2) by omega, mask33_getLsbD b (p - 2) hb (by omega)]
-      by_cases hodd : (p / 2) % 2 = 1 <;>
-        simp [hodd, show ((p - 2) / 2) % 2 = 0 ↔ (p / 2) % 2 = 1 by omega,
-          show 2 ≤ 8 * b + p by omega]
-    · have hnot : ¬((p / 2) % 2 = 1) := by omega
-      rcases Nat.eq_zero_or_pos b with rfl | hb0
-      · simp [hnot, hp2]
-      · rw [show 8 * b + p - 2 = 8 * (b - 1) + (6 + p) by omega,
-          mask33_getLsbD (b - 1) (6 + p) (by omega) (by omega)]
-        simp [hnot, show ¬(((6 + p) / 2) % 2 = 0) by omega]
-  · rw [orthoPair_getLsbD_snd, mask33_getLsbD b p hb hp,
-      show 2 + (8 * b + p) = 8 * b + (p + 2) by omega]; simp
-
-private theorem orthoPair4_getLsbD (x y : BitVec 64) (b p : Nat) (hb : b < 8) (hp : p < 8) :
-    (orthoPair 4 0x0f0f0f0f0f0f0f0f#64 x y).1.getLsbD (8 * b + p) =
-      (if 4 ≤ p then y.getLsbD (8 * b + (p - 4)) else x.getLsbD (8 * b + p)) ∧
-    (orthoPair 4 0x0f0f0f0f0f0f0f0f#64 x y).2.getLsbD (8 * b + p) =
-      (if p < 4 then x.getLsbD (8 * b + (p + 4)) else y.getLsbD (8 * b + p)) := by
-  constructor
-  · rw [orthoPair_getLsbD_fst 4 _ x y (8 * b + p) (by omega)]
-    by_cases hp4 : 4 ≤ p
-    · rw [show 8 * b + p - 4 = 8 * b + (p - 4) by omega, mask0f_getLsbD b (p - 4) hb (by omega)]
-      simp [hp4, show p - 4 < 4 by omega, show 4 ≤ 8 * b + p by omega]
-    · rcases Nat.eq_zero_or_pos b with rfl | hb0
-      · simp [hp4]
-      · rw [show 8 * b + p - 4 = 8 * (b - 1) + (4 + p) by omega,
-          mask0f_getLsbD (b - 1) (4 + p) (by omega) (by omega)]
-        simp [hp4, show ¬(4 + p < 4) by omega]
-  · rw [orthoPair_getLsbD_snd, mask0f_getLsbD b p hb hp,
-      show 4 + (8 * b + p) = 8 * b + (p + 4) by omega]; simp
 
 /-- Exact $8 \times 8$ bit-matrix transpose law for `ortho8Words` within every byte lane `b < 8`. -/
-theorem ortho8Words_getLsbD (w : BsWords) (b u k : Nat) (hb : b < 8) (hu : u < 8) (hk : k < 8) :
+public theorem ortho8Words_getLsbD (w : BsWords) (b u k : Nat)
+    (hb : b < 8) (hu : u < 8) (hk : k < 8) :
     (bsPlaneAt (ortho8Words w) k).getLsbD (8 * b + u) =
       (bsPlaneAt w u).getLsbD (8 * b + k) := by
-  dsimp only [ortho8Words]
-  have s4 := fun x y p (hp : p < 8) => orthoPair4_getLsbD x y b p hb hp
-  have s2 := fun x y p (hp : p < 8) => orthoPair2_getLsbD x y b p hb hp
-  have s1 := fun x y p (hp : p < 8) => orthoPair1_getLsbD x y b p hb hp
-  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
-  all_goals
-    rcases u with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
-    all_goals
-      simp only [bsPlaneAt]
-      first | rw [(s4 _ _ _ (by omega)).1] | rw [(s4 _ _ _ (by omega)).2]
-      simp (config := { decide := true }) only [↓reduceIte]
-      first | rw [(s2 _ _ _ (by omega)).1] | rw [(s2 _ _ _ (by omega)).2]
-      simp (config := { decide := true }) only [↓reduceIte]
-      first | rw [(s1 _ _ _ (by omega)).1] | rw [(s1 _ _ _ (by omega)).2]
-      simp (config := { decide := true }) only [↓reduceIte]
+  conv => lhs; rw [bsWords_decomp w]
+  simp only [ortho8Words_xor, bsPlaneAt_xor, BitVec.getLsbD_xor,
+    ortho8Words_plane_getLsbD 0 (by omega) w.q0 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 1 (by omega) w.q1 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 2 (by omega) w.q2 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 3 (by omega) w.q3 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 4 (by omega) w.q4 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 5 (by omega) w.q5 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 6 (by omega) w.q6 b u k hb hu hk,
+    ortho8Words_plane_getLsbD 7 (by omega) w.q7 b u k hb hu hk]
+  rcases u with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
+  all_goals simp [bsPlaneAt]
 
 /-- `ortho8Words` is an exact involution (`ortho8Words (ortho8Words q) = q`) for all `BsWords`. -/
-theorem ortho8Words_invol (q : BsWords) : ortho8Words (ortho8Words q) = q := by
+public theorem ortho8Words_invol (q : BsWords) : ortho8Words (ortho8Words q) = q := by
   have hpl : ∀ k < 8, bsPlaneAt (ortho8Words (ortho8Words q)) k = bsPlaneAt q k := by
     intro k hk
     apply BitVec.eq_of_getLsbD_eq; intro j hj
@@ -400,7 +528,7 @@ theorem ortho8Words_invol (q : BsWords) : ortho8Words (ortho8Words q) = q := by
   dsimp only [bsPlaneAt] at e0 e1 e2 e3 e4 e5 e6 e7
   subst e0 e1 e2 e3 e4 e5 e6 e7; rfl
 
-theorem interleaveOut_interleaveIn (lo hi : BitVec 64) :
+public theorem interleaveOut_interleaveIn (lo hi : BitVec 64) :
     interleaveOutWords (interleaveInWords lo hi).1 (interleaveInWords lo hi).2 = (lo, hi) := by
   dsimp only [interleaveOutWords, interleaveInWords]
   have hL : ∀ a b : BitVec 64, compact32Word (spread32Word a ||| spread32Word b <<< 8) =
@@ -452,14 +580,14 @@ theorem interleaveOut_interleaveIn (lo hi : BitVec 64) :
   rw [hL, hL, hR, hR, hjoin lo, hjoin hi]
 
 /-- `unpack4Bs` is the exact left-inverse of `pack4Bs`. -/
-theorem unpack4Bs_pack4Bs (w : BsWords) : unpack4Bs (pack4Bs w) = w := by
+public theorem unpack4Bs_pack4Bs (w : BsWords) : unpack4Bs (pack4Bs w) = w := by
   rcases w with ⟨w0, w1, w2, w3, w4, w5, w6, w7⟩
   dsimp only [pack4Bs, pack4Words, unpack4Bs]
   rw [ortho8Words_invol]
   dsimp only
   simp only [interleaveOut_interleaveIn]
 
-theorem unpack4Bs_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
+public theorem unpack4Bs_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
     unpack4Bs (encode4Blocks b0 b1 b2 b3) = blocks4ToBs b0 b1 b2 b3 :=
   unpack4Bs_pack4Bs (blocks4ToBs b0 b1 b2 b3)
 
@@ -486,7 +614,7 @@ private theorem byteOfU64LE_packU64LE (x0 x1 x2 x3 x4 x5 x6 x7 : BitVec 8) :
   exact ⟨h 0 (by omega), h 1 (by omega), h 2 (by omega), h 3 (by omega),
     h 4 (by omega), h 5 (by omega), h 6 (by omega), h 7 (by omega)⟩
 
-theorem AesBlock.ofWords64LE_toWords64LE (s : AesBlock) :
+public theorem AesBlock.ofWords64LE_toWords64LE (s : AesBlock) :
     AesBlock.ofWords64LE (s.toWords64LE).1 (s.toWords64LE).2 = s := by
   rcases s with ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15⟩
   obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ := byteOfU64LE_packU64LE b0 b1 b2 b3 b4 b5 b6 b7
@@ -567,7 +695,7 @@ private theorem interleaveIn_getLsbD (s : AesBlock) (r c k : Nat)
 /-- **Master Bitslice Coordinate Theorem (`<= std3`)**:
 bit `16 * r + 4 * c + B` of plane `k` of `encode4Blocks b0 b1 b2 b3` equals bit `k` of cell
 $S_B[r, c]$! -/
-theorem encode4Blocks_getLsbD (b0 b1 b2 b3 : AesBlock) (B r c k : Nat)
+public theorem encode4Blocks_getLsbD (b0 b1 b2 b3 : AesBlock) (B r c k : Nat)
     (hB : B < 4) (hr : r < 4) (hc : c < 4) (hk : k < 8) :
     (bsPlaneAt (encode4Blocks b0 b1 b2 b3) k).getLsbD (16 * r + 4 * c + B) =
       ((blockAtNat b0 b1 b2 b3 B).atRCNat r c).getLsbD k := by
@@ -612,7 +740,7 @@ private theorem addRoundKey_getByteNat (a b : AesBlock) (j : Nat) (hj : j < 16) 
   rcases j with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
     first | rfl | omega
 
-theorem encode4Blocks_xor (a0 a1 a2 a3 b0 b1 b2 b3 : AesBlock) :
+public theorem encode4Blocks_xor (a0 a1 a2 a3 b0 b1 b2 b3 : AesBlock) :
     encode4Blocks (addRoundKey a0 b0) (addRoundKey a1 b1)
       (addRoundKey a2 b2) (addRoundKey a3 b3) =
       (encode4Blocks a0 a1 a2 a3).xor (encode4Blocks b0 b1 b2 b3) := by
@@ -634,7 +762,7 @@ theorem encode4Blocks_xor (a0 a1 a2 a3 b0 b1 b2 b3 : AesBlock) :
   rfl
 
 /-- Construct an 8-bit byte from 8 `Bool`s `(b0..b7)`. -/
-@[expose] def packBits8 (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) : BitVec 8 :=
+@[expose] public def packBits8 (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) : BitVec 8 :=
   (if b0 then 0x01#8 else 0#8) |||
   (if b1 then 0x02#8 else 0#8) |||
   (if b2 then 0x04#8 else 0#8) |||
@@ -658,7 +786,7 @@ private theorem packBits8_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) (k : Nat) (hk
   rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
   all_goals simp (config := { decide := true })
 
-@[expose] def bpSboxByte (x : BitVec 8) : BitVec 8 :=
+@[expose] public def bpSboxByte (x : BitVec 8) : BitVec 8 :=
   let m (k : Nat) : BitVec 64 := if x.getLsbD k then 0xffffffffffffffff#64 else 0#64
   let s := bpSboxWords ⟨m 0, m 1, m 2, m 3, m 4, m 5, m 6, m 7⟩
   packBits8 (s.q0.getLsbD 0) (s.q1.getLsbD 0) (s.q2.getLsbD 0) (s.q3.getLsbD 0)
@@ -666,7 +794,7 @@ private theorem packBits8_getLsbD (b0 b1 b2 b3 b4 b5 b6 b7 : Bool) (k : Nat) (hk
 
 /-- Exhaustive kernel verification (`256/256` bytes, `<= std3`) that the 115-gate Boyar-Peralta
 circuit equals the algebraic NIST FIPS-197 S-box `aesAffine (gf256Inv x)`. -/
-theorem bpSboxByte_eq_sbox (x : BitVec 8) : bpSboxByte x = sbox x :=
+public theorem bpSboxByte_eq_sbox (x : BitVec 8) : bpSboxByte x = sbox x :=
   bv8_all_eq (by t_kernel_rfl) x
 
 private theorem RegTree.get_map {α β : Type} (f : α → β) :
@@ -772,7 +900,7 @@ private theorem subBytes_getByteNat (s : AesBlock) (j : Nat) (hj : j < 16) :
 
 /-- Bitsliced 115-gate `bpSboxWords` refines 4 parallel NIST FIPS-197 `subBytes` calls
 (`<= std3`). -/
-theorem bpSboxWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
+public theorem bpSboxWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
     bpSboxWords (encode4Blocks b0 b1 b2 b3) =
       encode4Blocks (subBytes b0) (subBytes b1) (subBytes b2) (subBytes b3) := by
   apply bsWords_ext_coords
@@ -806,142 +934,32 @@ theorem bpSboxWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
     rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | rfl | omega
   exact hbsEq (bpSboxWords _)
 
-private theorem bv64_rangeMask_getLsbD (c : BitVec 64) (lo hi : Nat) (hhi : hi ≤ 64)
-    (hc : checkNatRange (fun i => c.getLsbD i == decide (lo ≤ i ∧ i < hi)) 64 = true)
-    (j : Nat) : c.getLsbD j = decide (lo ≤ j ∧ j < hi) := by
-  by_cases hj : j < 64
-  · exact bv64_const_getLsbD c (fun i => decide (lo ≤ i ∧ i < hi)) hc j hj
-  · rw [BitVec.getLsbD_of_ge _ _ (by omega), decide_eq_false (by omega)]
+private theorem shiftRowsWord_or (a b : BitVec 64) :
+    shiftRowsWord (a ||| b) = shiftRowsWord a ||| shiftRowsWord b := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  dsimp only [shiftRowsWord]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_ushiftRight, decide_eq_true hj, Bool.true_and]
+  simp only [Bool.and_or_distrib_right, Bool.and_or_distrib_left]
+  ac_rfl
 
 private theorem shiftRowsWord_getLsbD (x : BitVec 64) (B r c : Nat)
     (hB : B < 4) (hr : r < 4) (hc : c < 4) :
     (shiftRowsWord x).getLsbD (16 * r + 4 * c + B) =
       x.getLsbD (16 * r + 4 * ((c + r) % 4) + B) := by
-  have hrow : ∀ j, j < 64 →
-      (shiftRowsWord x).getLsbD j =
-      (if j < 16 then x.getLsbD j
-       else if j < 28 then x.getLsbD (4 + j)
-       else if j < 32 then x.getLsbD (j - 12)
-       else if j < 40 then x.getLsbD (8 + j)
-       else if j < 48 then x.getLsbD (j - 8)
-       else if j < 52 then x.getLsbD (12 + j)
-       else x.getLsbD (j - 4)) := by
-    intro j hj
-    have hm0 := bv64_rangeMask_getLsbD 0x000000000000ffff#64 0 16 (by omega) (by t_kernel_rfl)
-    have hm1a := bv64_rangeMask_getLsbD 0x00000000fff00000#64 20 32 (by omega) (by t_kernel_rfl)
-    have hm1b := bv64_rangeMask_getLsbD 0x00000000000f0000#64 16 20 (by omega) (by t_kernel_rfl)
-    have hm2a := bv64_rangeMask_getLsbD 0x0000ff0000000000#64 40 48 (by omega) (by t_kernel_rfl)
-    have hm2b := bv64_rangeMask_getLsbD 0x000000ff00000000#64 32 40 (by omega) (by t_kernel_rfl)
-    have hm3a := bv64_rangeMask_getLsbD 0xf000000000000000#64 60 64 (by omega) (by t_kernel_rfl)
-    have hm3b := bv64_rangeMask_getLsbD 0x0fff000000000000#64 48 60 (by omega) (by t_kernel_rfl)
-    dsimp only [shiftRowsWord]
-    simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, hm0, hm1a, hm1b, hm2a, hm2b, hm3a, hm3b,
-      decide_eq_true hj, Bool.true_and]
-    have h7 : j < 16 ∨ (16 ≤ j ∧ j < 28) ∨ (28 ≤ j ∧ j < 32) ∨ (32 ≤ j ∧ j < 40) ∨
-        (40 ≤ j ∧ j < 48) ∨ (48 ≤ j ∧ j < 52) ∨ (52 ≤ j ∧ j < 64) := by omega
-    rcases h7 with h | h | h | h | h | h | h
-    · simp only [show j < 16 by omega, ↓reduceIte, Nat.zero_le, and_self, decide_true,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.and_true, Bool.and_false, Bool.or_false]
-    · simp only [show ¬(j < 16) by omega, show j < 28 by omega, ↓reduceIte, and_false, decide_false,
-        decide_eq_true (show 20 ≤ 4 + j ∧ 4 + j < 32 by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 28) by omega, show j < 32 by omega, ↓reduceIte,
-        and_false, decide_false,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(j < 12) by omega),
-        decide_eq_true (show 16 ≤ j - 12 ∧ j - 12 < 20 by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.not_false, Bool.true_and, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 28) by omega, show ¬(j < 32) by omega,
-        show j < 40 by omega, ↓reduceIte, and_false, decide_false,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_true (show 40 ≤ 8 + j ∧ 8 + j < 48 by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 28) by omega, show ¬(j < 32) by omega,
-        show ¬(j < 40) by omega, show j < 48 by omega, ↓reduceIte, and_false, decide_false,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(j < 8) by omega),
-        decide_eq_true (show 32 ≤ j - 8 ∧ j - 8 < 40 by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.not_false, Bool.true_and, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 28) by omega, show ¬(j < 32) by omega,
-        show ¬(j < 40) by omega, show ¬(j < 48) by omega, show j < 52 by omega, ↓reduceIte,
-        and_false, decide_false,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_true (show 60 ≤ 12 + j ∧ 12 + j < 64 by omega),
-        decide_eq_false (show ¬(48 ≤ j - 4 ∧ j - 4 < 60) by omega),
-        Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-    · simp only [show ¬(j < 16) by omega, show ¬(j < 28) by omega, show ¬(j < 32) by omega,
-        show ¬(j < 40) by omega, show ¬(j < 48) by omega, show ¬(j < 52) by omega, ↓reduceIte,
-        and_false, decide_false,
-        decide_eq_false (show ¬(20 ≤ 4 + j ∧ 4 + j < 32) by omega),
-        decide_eq_false (show ¬(16 ≤ j - 12 ∧ j - 12 < 20) by omega),
-        decide_eq_false (show ¬(40 ≤ 8 + j ∧ 8 + j < 48) by omega),
-        decide_eq_false (show ¬(32 ≤ j - 8 ∧ j - 8 < 40) by omega),
-        decide_eq_false (show ¬(60 ≤ 12 + j ∧ 12 + j < 64) by omega),
-        decide_eq_false (show ¬(j < 4) by omega),
-        decide_eq_true (show 48 ≤ j - 4 ∧ j - 4 < 60 by omega),
-        Bool.not_false, Bool.true_and, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or]
-  rw [hrow (16 * r + 4 * c + B) (by omega)]
-  rcases r with _ | _ | _ | _ | _ <;> try omega
-  · simp only [show 16 * 0 + 4 * c + B < 16 by omega, ↓reduceIte]; congr 1; omega
-  · by_cases hc3 : c < 3
-    · simp only [show ¬(16 * (0 + 1) + 4 * c + B < 16) by omega,
-        show 16 * (0 + 1) + 4 * c + B < 28 by omega, ↓reduceIte]; congr 1; omega
-    · simp only [show ¬(16 * (0 + 1) + 4 * c + B < 16) by omega,
-        show ¬(16 * (0 + 1) + 4 * c + B < 28) by omega,
-        show 16 * (0 + 1) + 4 * c + B < 32 by omega, ↓reduceIte]; congr 1; omega
-  · by_cases hc2 : c < 2
-    · simp only [show ¬(16 * (0 + 1 + 1) + 4 * c + B < 16) by omega,
-        show ¬(16 * (0 + 1 + 1) + 4 * c + B < 28) by omega,
-        show ¬(16 * (0 + 1 + 1) + 4 * c + B < 32) by omega,
-        show 16 * (0 + 1 + 1) + 4 * c + B < 40 by omega, ↓reduceIte]; congr 1; omega
-    · simp only [show ¬(16 * (0 + 1 + 1) + 4 * c + B < 16) by omega,
-        show ¬(16 * (0 + 1 + 1) + 4 * c + B < 28) by omega,
-        show ¬(16 * (0 + 1 + 1) + 4 * c + B < 32) by omega,
-        show ¬(16 * (0 + 1 + 1) + 4 * c + B < 40) by omega,
-        show 16 * (0 + 1 + 1) + 4 * c + B < 48 by omega, ↓reduceIte]; congr 1; omega
-  · by_cases hc1 : c < 1
-    · simp only [show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 16) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 28) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 32) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 40) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 48) by omega,
-        show 16 * (0 + 1 + 1 + 1) + 4 * c + B < 52 by omega, ↓reduceIte]; congr 1; omega
-    · simp only [show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 16) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 28) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 32) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 40) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 48) by omega,
-        show ¬(16 * (0 + 1 + 1 + 1) + 4 * c + B < 52) by omega, ↓reduceIte]; congr 1; omega
+  have h := or_linear_getLsbD shiftRowsWord
+    (fun j => some (16 * (j / 16) + 4 * (((j / 4) % 4 + j / 16) % 4) + j % 4))
+    (by t_kernel_rfl) shiftRowsWord_or (by t_kernel_rfl) x (16 * r + 4 * c + B) (by omega)
+  rw [h]; dsimp only; congr 1
+  have hcheck : checkNatRange (fun B' => checkNatRange (fun r' => checkNatRange (fun c' =>
+      let j := 16 * r' + 4 * c' + B'
+      (16 * (j / 16) + 4 * (((j / 4) % 4 + j / 16) % 4) + j % 4) ==
+        (16 * r' + 4 * ((c' + r') % 4) + B')) 4) 4) 4 = true := by t_kernel_rfl
+  exact eq_of_beq (checkNatRange_sound (checkNatRange_sound (checkNatRange_sound hcheck B hB) r hr)
+    c hc)
 
 /-- Bitsliced `shiftRowsWords` refines 4 parallel NIST FIPS-197 `shiftRows` calls (`<= std3`). -/
-theorem shiftRowsWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
+public theorem shiftRowsWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
     shiftRowsWords (encode4Blocks b0 b1 b2 b3) =
       encode4Blocks (shiftRows b0) (shiftRows b1) (shiftRows b2) (shiftRows b3) := by
   apply bsWords_ext_coords
@@ -1026,7 +1044,7 @@ private theorem mixColumns_atRCNat (s : AesBlock) (r c : Nat) (hr : r < 4) (hc :
       try ac_rfl
 
 /-- Bitsliced `mixColumnsWords` refines 4 parallel NIST FIPS-197 `mixColumns` calls (`<= std3`). -/
-theorem mixColumnsWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
+public theorem mixColumnsWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
     mixColumnsWords (encode4Blocks b0 b1 b2 b3) =
       encode4Blocks (mixColumns b0) (mixColumns b1) (mixColumns b2) (mixColumns b3) := by
   apply bsWords_ext_coords
@@ -1081,7 +1099,7 @@ theorem mixColumnsWords_encode4Blocks (b0 b1 b2 b3 : AesBlock) :
   · simp only [mixColumnsWords, bsPlaneAt, BitVec.getLsbD_xor, e5, e6, Bool.xor_assoc]
   · simp only [mixColumnsWords, bsPlaneAt, BitVec.getLsbD_xor, e6, e7, Bool.xor_assoc]
 
-theorem aesBsFullRoundWords_encode4Blocks (b0 b1 b2 b3 rk : AesBlock) :
+public theorem aesBsFullRoundWords_encode4Blocks (b0 b1 b2 b3 rk : AesBlock) :
     aesBsFullRoundWords (encode4Blocks b0 b1 b2 b3) (encode4Blocks rk rk rk rk) =
       encode4Blocks (aesFullRound b0 rk) (aesFullRound b1 rk)
         (aesFullRound b2 rk) (aesFullRound b3 rk) := by
@@ -1089,14 +1107,14 @@ theorem aesBsFullRoundWords_encode4Blocks (b0 b1 b2 b3 rk : AesBlock) :
   rw [bpSboxWords_encode4Blocks, shiftRowsWords_encode4Blocks,
       mixColumnsWords_encode4Blocks, encode4Blocks_xor]
 
-theorem aesBsFinalRoundWords_encode4Blocks (b0 b1 b2 b3 rk : AesBlock) :
+public theorem aesBsFinalRoundWords_encode4Blocks (b0 b1 b2 b3 rk : AesBlock) :
     aesBsFinalRoundWords (encode4Blocks b0 b1 b2 b3) (encode4Blocks rk rk rk rk) =
       encode4Blocks (aesFinalRound b0 rk) (aesFinalRound b1 rk)
         (aesFinalRound b2 rk) (aesFinalRound b3 rk) := by
   dsimp only [aesBsFinalRoundWords, aesFinalRound]
   rw [bpSboxWords_encode4Blocks, shiftRowsWords_encode4Blocks, encode4Blocks_xor]
 
-theorem AesBlock.toWords64LE_ofWords64LE (lo hi : BitVec 64) :
+public theorem AesBlock.toWords64LE_ofWords64LE (lo hi : BitVec 64) :
     (AesBlock.ofWords64LE lo hi).toWords64LE = (lo, hi) := by
   have h1 : ∀ w : BitVec 64,
       packU64LE (byteOfU64LE w 0) (byteOfU64LE w 1) (byteOfU64LE w 2) (byteOfU64LE w 3)
@@ -1113,7 +1131,7 @@ theorem AesBlock.toWords64LE_ofWords64LE (lo hi : BitVec 64) :
   dsimp only [AesBlock.ofWords64LE, AesBlock.toWords64LE]
   exact Prod.ext (h1 lo) (h1 hi)
 
-theorem packRkWords_eq_encode4Blocks (w01 w23 : BitVec 64) :
+public theorem packRkWords_eq_encode4Blocks (w01 w23 : BitVec 64) :
     let rk := AesBlock.ofWords64LE w01 w23
     packRkWords w01 w23 = encode4Blocks rk rk rk rk := by
   dsimp only [packRkWords, encode4Blocks, pack4Bs, pack4Words, blocks4ToBs]
@@ -1139,7 +1157,7 @@ private theorem byteOfU64LE_low32 (w : BitVec 64) (s : Nat) (hs : s < 4) :
   simp [show 8 * s + i < 32 by omega]
 
 /-- Table-free constant-time `subWordCtWord` refines NIST FIPS-197 `subWord` (`<= std3`). -/
-theorem subWordCtWord_eq_subWord (w : BitVec 64) :
+public theorem subWordCtWord_eq_subWord (w : BitVec 64) :
     subWordCtWord w = (subWord (w.setWidth 32)).setWidth 64 := by
   dsimp only [subWordCtWord]
   let w0 := w &&& 0x00000000ffffffff#64
@@ -1171,7 +1189,7 @@ private theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) :
       · simp only [h8, ↓reduceIte, bswapBits_go_getLsbD x n (j - 8) (by omega)]
         congr 1; omega
 
-theorem bswapBits64_eq_bswap64 (x : BitVec 64) : bswapBits x = bswap64 x := by
+public theorem bswapBits64_eq_bswap64 (x : BitVec 64) : bswapBits x = bswap64 x := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj
   rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
     bswapBits_go_getLsbD x 8 j hj, bswap64, packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
@@ -1209,7 +1227,7 @@ private theorem neg_and_one64 (x : BitVec 64) :
     rw [hx1]; rfl
 
 /-- Branchless `gf128StepWords` refines NIST SP 800-38D §6.3 Algorithm 1 `gf128Step` (`<= std3`). -/
-theorem gf128StepWords_eq_spec (x v z : GhashBlock) :
+public theorem gf128StepWords_eq_spec (x v z : GhashBlock) :
     gf128StepWords x.hi x.lo v.hi v.lo z.hi z.lo =
       let (x', v', z') := gf128Step x v z
       (x'.hi, x'.lo, v'.hi, v'.lo, z'.hi, z'.lo) := by
@@ -1220,10 +1238,10 @@ theorem gf128StepWords_eq_spec (x v z : GhashBlock) :
   cases x.hi.getLsbD 63 <;> cases v.lo.getLsbD 0 <;> simp [hones]
 
 /-- `gf256Inv 0 = 0` (`<= std3`). -/
-theorem gf256Inv_zero : gf256Inv 0#8 = 0#8 := by t_kernel_rfl
+public theorem gf256Inv_zero : gf256Inv 0#8 = 0#8 := by t_kernel_rfl
 
 /-- `gf256Inv` is the multiplicative inverse over $\text{GF}(2^8)$ (`<= std3`). -/
-theorem gf256Inv_mul_self (a : BitVec 8) (ha : a ≠ 0#8) :
+public theorem gf256Inv_mul_self (a : BitVec 8) (ha : a ≠ 0#8) :
     gf256Mul a (gf256Inv a) = 1#8 := by
   have hc : checkNatRange (fun n =>
       let b := BitVec.ofNat 8 n
@@ -1233,7 +1251,7 @@ theorem gf256Inv_mul_self (a : BitVec 8) (ha : a ≠ 0#8) :
   exact hx.resolve_left ha
 
 /-- `gf256Inv` is the two-sided multiplicative inverse over $\text{GF}(2^8)$ (`<= std3`). -/
-theorem gf256Inv_mul_left (a : BitVec 8) (ha : a ≠ 0#8) :
+public theorem gf256Inv_mul_left (a : BitVec 8) (ha : a ≠ 0#8) :
     gf256Mul (gf256Inv a) a = 1#8 := by
   have hc : checkNatRange (fun n =>
       let b := BitVec.ofNat 8 n
@@ -1242,6 +1260,5 @@ theorem gf256Inv_mul_left (a : BitVec 8) (ha : a ≠ 0#8) :
   simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq, Bool.or_eq_true, beq_iff_eq] at hx
   exact hx.resolve_left ha
 
-end LeanQbe.T.Examples.Crypto.AesBitsliced
 
-end
+end LeanQbe.T.Examples.Crypto.AesBitsliced
