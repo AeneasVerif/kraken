@@ -186,6 +186,8 @@ if [ "$RUN_CORE" -eq 1 ]; then
       Tier1QbeCompilerX64
       Tier1TestX64
       NativeExamplesX64
+      Tier1GpuNumOpt
+      NativeNumOptGpu
     )
     HOST_MANIFEST="$ROOT/scripts/headlines.d/tier1/tier1_host_x64.txt"
     if [ "$WITH_ORACLE" -eq 1 ]; then

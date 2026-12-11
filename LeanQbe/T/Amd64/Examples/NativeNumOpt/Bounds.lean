@@ -70,7 +70,7 @@ private def mkHintsExpr (pfx : Name) (h : x64Isa.Hints) : CoreM Lean.Expr := do
   if h.crossData.isEmpty then return base
   let cdE ← mkChunkedNatListExpr pfx h.crossData.toArray
   let args := base.getAppArgs
-  return mkAppN base.getAppFn (args.set! (args.size - 1) cdE)
+  return mkAppN base.getAppFn (args.set! (args.size - 2) cdE)
 
 private def mkHintsListExpr (pfx : Name) (hs : List x64Isa.Hints) : CoreM Lean.Expr := do
   let hTy := Lean.toTypeExpr x64Isa.Hints
